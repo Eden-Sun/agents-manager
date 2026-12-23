@@ -163,7 +163,6 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'lib/netErr.ts',
     'lib/quotaLogin.ts',
     'lib/quotaReset.ts',
-    'lib/remoteCargoForm.ts',
     'lib/shellAccess.ts',
     'lib/supervisorLabels.ts',
     'store/identityRows.ts',

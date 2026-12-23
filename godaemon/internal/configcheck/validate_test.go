@@ -147,9 +147,6 @@ func TestAZeroSSHPortIsRefusedBeforeItCanBeWritten(t *testing.T) {
 	h.SSHPort = 0
 	h.HerdrSession = "s"
 	mustFail(t, "hosts", withHosts(h), "ssh_port")
-	cfg := config.DefaultConfig()
-	cfg.Build.Remote.SSHPort = ptr(uint16(0))
-	mustFail(t, "build.remote", cfg, "ssh_port")
 }
 
 func TestAnIdentityNameIsResolvedOnTheBotsOwnHost(t *testing.T) {

@@ -1,7 +1,6 @@
 pkg 92.405 internal/api/core
 pkg 74.782 internal/db
 pkg 63 internal/lifecycle/codexrollout
-pkg 52.344 internal/cmd/remotecargo
 pkg 52.323 internal/runners/relay
 pkg 46.622 internal/lifecycle/clihooks
 pkg 42.535 internal/config

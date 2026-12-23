@@ -31,7 +31,6 @@ GET /api/bots/{id}/terminal access=user+bot child=served group=core
 GET /api/bots/{id}/turns/{turn_id}/api-timeline access=user child=refused group=core bot=user_only
 GET /api/bots/{id}/voice/live access=self child=to_rust group=ai-text bot=user_only
 GET /api/build-slots access=user child=refused group=build bot=user_only
-GET /api/build/remote access=user+proxied_bot child=to_rust group=build-remote bot=user_or_agm
 GET /api/capabilities access=user+bot+live_service child=served
 GET /api/changelog access=user child=to_rust group=updates-read bot=user_only
 GET /api/changelog/translation access=user child=to_rust group=ai-api bot=user_only
@@ -163,8 +162,6 @@ POST /api/bots/{id}/stop access=user+bot child=refused group=core bot=user_or_ag
 POST /api/bots/{id}/suggestion/accept access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/text access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/voice/transcriptions access=user+proxied_bot child=refused group=ai-text bot=user_only
-POST /api/build/remote/install-toolchain access=user+proxied_bot child=refused group=build-remote bot=user_or_agm
-POST /api/build/remote/test access=user+proxied_bot child=refused group=build-remote bot=user_or_agm
 POST /api/changelog/translation access=user child=refused group=ai-api bot=user_only
 POST /api/claude-update/review access=user+proxied_bot child=refused group=ai-api bot=user_or_agm
 POST /api/codex/stop-hook/trust access=user+proxied_bot child=refused group=misc-writes bot=user_only
@@ -275,7 +272,6 @@ POST /relay/spawn/claim access=self child=to_rust group=core
 POST /relay/spawn/finish access=self child=served group=core
 PUT /api/bots/{id}/base-snapshot access=user+bot child=refused group=schedules bot=user_only
 PUT /api/bots/{id}/role access=user+bot child=refused group=bot-ops
-PUT /api/build/remote access=user+proxied_bot child=refused group=build-remote bot=user_or_agm
 PUT /api/claude-api/balance-anchor access=user child=refused group=ai-api bot=user_only
 PUT /api/claude-api/cap access=user child=refused group=ai-api bot=user_only
 PUT /api/claude-api/settings access=user+proxied_bot child=refused group=ai-api bot=user_or_agm

@@ -270,7 +270,6 @@ export default {
   '回合進行中': 'Turn in progress',
   'agy 暫時收不了，送出會先排隊': 'agy cannot take it yet; the message will queue first',
   '這回合還在跑，送出會排到結束後': 'This turn is still running; the message will be sent after it ends',
-  '這顆 daemon 還沒有 /api/build/remote（回的是網頁不是 JSON），二進位比前端舊；要 cargo build --release 後重啟 daemon。': 'This daemon has no /api/build/remote yet (it returned a web page, not JSON). The binary is older than the frontend; run cargo build --release and restart the daemon.',
   '這顆 pane 已經關掉了': 'This pane has already been closed',
   '連線狀態再次改變，部分接回已略過。': 'The connection changed again; some reattaches were skipped.',
   '遠端主機上的子 agent 還不支援升級': 'Sub-agents on remote hosts cannot be promoted yet',

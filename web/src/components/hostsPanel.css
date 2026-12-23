@@ -118,67 +118,6 @@
   color: var(--danger);
 }
 
-.remote-cargo-settings {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  display: grid;
-  gap: 8px;
-}
-
-.settings-subhead {
-  display: grid;
-  gap: 2px;
-}
-
-.remote-cargo-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.field.checkbox-field {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.checkbox-field input {
-  width: auto;
-}
-
-.remote-cargo-settings pre.host-result {
-  white-space: pre-wrap;
-  margin: 0;
-}
-
-@media (max-width: 640px) {
-  .remote-cargo-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.remote-cargo-settings .field input:not([type='checkbox']) {
-  width: 100%;
-  padding: 7px 10px;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-
-.remote-cargo-settings .field input:not([type='checkbox']):focus {
-  border-color: var(--accent);
-  outline: none;
-}
-
-.remote-cargo-settings .field.checkbox-field > span {
-  font-size: 13px;
-  color: var(--text);
-}
-
 .host-herdr {
   font-size: 11px;
   color: var(--text-dim);

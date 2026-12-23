@@ -8,7 +8,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildcounts"
 )
 
 var liveStore atomic.Pointer[db.CoreStore]
@@ -20,13 +19,6 @@ func storeFor(d *deps.Deps) (*db.CoreStore, error) {
 		return store, nil
 	}
 	return db.NewCoreStore(d.DB)
-}
-
-func probeFor(d *deps.Deps) buildcounts.Probe {
-	if d.Live {
-		return buildcounts.SSHProbe
-	}
-	return probe
 }
 
 func requestForm(w http.ResponseWriter, r *http.Request, required []string, optional ...string) (form, bool) {

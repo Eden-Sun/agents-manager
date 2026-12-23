@@ -354,14 +354,7 @@
     "source": "external",
     "rust_handler": "runners::build_scheduler::get_status",
     "group": "proxy",
-    "notes": "probes local & remote build host slot counts (5s static cache)"
-  },
-  {
-    "path": "/api/build/remote",
-    "source": "db",
-    "rust_handler": "remote_cargo::get_settings",
-    "group": "C2",
-    "notes": "reads config.toml build.remote + data_dir"
+    "notes": "local build slot counts"
   },
   {
     "path": "/api/capabilities",

@@ -17,8 +17,6 @@ func init() {
 	deps.RouteGroup("/api/build-slots", group, deps.UserOnly, http.HandlerFunc(getStatus))
 }
 
-var probe buildcounts.Probe = buildcounts.ShadowProbe
-
 var configured atomic.Pointer[buildcounts.Snapshotter]
 
 func Configure(s *buildcounts.Snapshotter) {
@@ -48,7 +46,6 @@ func getStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		home, hasHome := os.LookupEnv("HOME")
 		s = buildcounts.NewShadow(store, d.DataDir, config.PathIn(d.DataDir), home, hasHome)
-		s.Probe = probeFor(d)
 	}
 	v, err := s.Snapshot(r.Context())
 	if err != nil {

@@ -15,7 +15,6 @@ const (
 	undoBot
 	undoHost
 	undoIdentity
-	undoBuildHost
 )
 
 func undoKeyFor(path string) (undoKey, bool) {
@@ -26,8 +25,6 @@ func undoKeyFor(path string) (undoKey, bool) {
 		return undoHost, true
 	case "identities":
 		return undoIdentity, true
-	case "build.remote.hosts":
-		return undoBuildHost, true
 	}
 	if tail, ok := strings.CutPrefix(path, "projects["); ok {
 		if index, ok := strings.CutSuffix(tail, "].bots"); ok {
@@ -204,8 +201,6 @@ func undoRowMatches(key undoKey, left, right any) bool {
 		return same("name")
 	case undoIdentity:
 		return same("name") && undoSameField(l, r, "host")
-	case undoBuildHost:
-		return same("host") && undoSameField(l, r, "user")
 	}
 	return false
 }

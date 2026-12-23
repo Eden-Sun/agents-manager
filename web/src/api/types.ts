@@ -214,26 +214,6 @@ export interface HostResult {
   error: string | null
 }
 
-export interface RemoteCargoSettings {
-  enabled: boolean
-  host: string
-  user: string
-  ssh_port: number
-  remote_root: string
-  cargo_jobs: number
-  password_set: boolean
-}
-
-export interface RemoteCargoInput {
-  enabled: boolean
-  host: string
-  user: string
-  ssh_port: number
-  remote_root: string
-  cargo_jobs: number
-  password?: string
-}
-
 export interface GhAccount {
   login: string
   active: boolean

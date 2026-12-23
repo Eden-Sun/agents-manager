@@ -20,7 +20,6 @@ import { MockHerdrUpdate, type MockHerdrOpts } from './mockHerdrUpdate'
 import { later, sleep } from './mockClock'
 import { MockServerDrafts } from './mockServerDrafts'
 import { MockServerSchedules } from './mockServerSchedules'
-import { MockRemoteCargo } from './mockRemoteCargo'
 import { MockTurbo } from './mockTurbo'
 import { MockIntegrationUpdates } from './mockIntegrationUpdates'
 import type { HttpMethod, SocketHandlers, Transport, UploadOptions } from './transport'
@@ -704,7 +703,6 @@ export class MockTransport implements Transport {
   readonly serverSchedules = new MockServerSchedules(
     (botId, projectId) => this.bots.some((b) => b.id === botId && b.project_id === projectId && b.managed_by === 'user' && !b.parent_bot_id && !b.share_profile),
   )
-  readonly remoteCargo = new MockRemoteCargo()
   buildScene: MockBuildScene = 'idle'
   readonly integrationUpdates = new MockIntegrationUpdates()
   externalAccess = false
@@ -1364,7 +1362,6 @@ export class MockTransport implements Transport {
     { const r = this.serverSchedules.handle(method, rawPath, b, (t, d) => this.emit(t, d)); if (r !== undefined) return r }
     if (method === 'GET' && rawPath === '/relay-requests') return mockActiveRelayRequests(q.get('from'), this.bots)
     if (method === 'GET' && rawPath === '/build-slots') return mockBuildSlots(this.buildScene, this.bots.map((x) => x.id))
-    { const r = this.remoteCargo.handle(method, rawPath, b); if (r !== undefined) return r }
     { const r = this.integrationUpdates.handle(method, rawPath, seg, b); if (r !== undefined) return r }
     { const r = this.shares.handle(method, rawPath, b); if (r !== undefined) return r }
     { const m = rawPath.match(/^\/bots\/([^/]+)\/api-usage$/); if (method === 'GET' && m) return this.apiUsage(decodeURIComponent(m[1])) }

@@ -6,14 +6,12 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 )
 
@@ -34,7 +32,6 @@ type Build struct {
 	CargoJobs     int
 	TestThreads   int
 	LeaseTTLSecs  int64
-	Remote        remotecargo.BuildRemote
 }
 
 type fileBuild struct {
@@ -93,11 +90,7 @@ func ParseBuild(raw []byte) (Build, error) {
 	if ttl < minLeaseTTLSecs || ttl > maxLeaseTTLSecs {
 		return Build{}, fmt.Errorf("[build] lease_ttl_secs must be %d..=%d, got %d", minLeaseTTLSecs, maxLeaseTTLSecs, ttl)
 	}
-	remote, err := remotecargo.ParseBuildRemote(raw)
-	if err != nil {
-		return Build{}, err
-	}
-	return Build{MaxConcurrent: int(maxc), CargoJobs: int(used), TestThreads: int(threads), LeaseTTLSecs: ttl, Remote: remote}, nil
+	return Build{MaxConcurrent: int(maxc), CargoJobs: int(used), TestThreads: int(threads), LeaseTTLSecs: ttl}, nil
 }
 
 func resolveMaxConcurrent(env string, haveEnv bool, file int) uint64 {
@@ -127,84 +120,6 @@ func (b Build) EffectiveMaxConcurrent() uint64 {
 
 func (b Build) EffectiveTestThreads() int {
 	return min(b.TestThreads, maxTestThreads)
-}
-
-func isSameMachine(host string) bool {
-	switch strings.TrimSpace(host) {
-	case "local", "127.0.0.1", "localhost":
-		return true
-	}
-	return false
-}
-
-func (b Build) SameMachineSlotPool(home string) (string, uint64, bool) {
-	return b.sameMachineSlotPool(b.EffectiveMaxConcurrent(), home)
-}
-
-func (b Build) sameMachineSlotPool(buildMax uint64, home string) (string, uint64, bool) {
-	for _, t := range b.Remote.Targets() {
-		if !isSameMachine(t.Host()) {
-			continue
-		}
-		if !b.Remote.Enabled {
-			return "", 0, false
-		}
-		n := uint64(t.MaxConcurrent())
-		if n == 0 {
-			n = buildMax
-		}
-		if n == 0 {
-			return "", 0, false
-		}
-		return pathJoin(pathJoin(home, t.RemoteRoot()), ".slots"), n, true
-	}
-	return "", 0, false
-}
-
-func pathJoin(base, p string) string {
-	return joinFor(runtime.GOOS, base, p)
-}
-
-func joinFor(goos, base, p string) string {
-	if goos != "windows" {
-		switch {
-		case strings.HasPrefix(p, "/") || base == "":
-			return p
-		case strings.HasSuffix(base, "/"):
-			return base + p
-		}
-		return base + "/" + p
-	}
-	switch {
-	case base == "" || winPrefix(p) != "":
-		return p
-	case p != "" && isWinSep(p[0]):
-		return winPrefix(base) + p
-	case isWinSep(base[len(base)-1]) || (len(base) == 2 && winPrefix(base) == base && base[1] == ':'):
-		return base + p
-	}
-	return base + `\` + p
-}
-
-func isWinSep(c byte) bool { return c == '\\' || c == '/' }
-
-func winPrefix(p string) string {
-	if len(p) >= 2 && p[1] == ':' && ('a' <= p[0]|0x20 && p[0]|0x20 <= 'z') {
-		return p[:2]
-	}
-	if len(p) < 2 || !isWinSep(p[0]) || !isWinSep(p[1]) {
-		return ""
-	}
-	end, seps := 2, 0
-	for end < len(p) {
-		if isWinSep(p[end]) {
-			if seps++; seps == 2 {
-				break
-			}
-		}
-		end++
-	}
-	return p[:end]
 }
 
 var errBlankConfig = errors.New("config.toml 是空白的")

@@ -13,7 +13,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-var retiredKey = regexp.MustCompile(`^projects\.\d+\.(bots\.\d+\.(instruction_files|pool_entry)|executor_(grants|pool)(\..*)?)$`)
+var retiredKey = regexp.MustCompile(`^projects\.\d+\.(bots\.\d+\.(instruction_files|pool_entry)|executor_(grants|pool)(\..*)?)$|^build\.remote(\..*)?$`)
 
 func unknownKeys(raw []byte) (map[string]bool, error) {
 	out := map[string]bool{}

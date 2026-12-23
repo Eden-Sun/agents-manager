@@ -37,7 +37,6 @@ Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。prox
 | A | `POST /hosts/{name}/herdr-integration` | 只有網頁（設定頁「更新檢查」確認框之後） | UI token；帶 Bot headers 一律 403 `ui_only`；`name` 只收 claude／codex／antigravity-cli／grok、沒裝的（grok／antigravity-cli 且已登入除外）與已最新的 409、同一台同時只跑一個 | 在該主機跑 `herdr integration install <name>`，改那台的 agent hook 設定（`~/.claude`、`~/.codex` 等） | 維持 User-only |
 | A | `POST /bots/{id}/prompt`、`/text`、`/keys` | 網頁、`scripts/remote-loop-test.sh`、`scripts/hook-timing-test.sh`；Bot pane 內的 `agm`／shim | 網頁與測試腳本用 User `X-AM-Token`；Bot 用成對 Bot headers；`relay_from` 不能覆蓋已驗身份；寫給 AGM 的排進 inbox | 驅動任一顆 agent | 網頁維持 User；Bot principal 按 caller 身份驗證 |
 | A | `POST /bots/{id}/credential/rotate` | 網頁、AGM 角色 | User `X-AM-Token` 或已登記 AGM 角色；一般 Bot 403 `user_only`；執行中的 bot 先在同一 SQLite transaction 記錄可恢復的 restart intent，再輪替 token；舊值失效並重啟，daemon 重啟會接續；live child／grandchild 仍繼承時先回 `409 live_children_use_credential`，不改 token；不回傳新值 | 使該 bot 的舊 hook/API proof 失效 | 維持 UserOrAgm |
-| A | `GET/PUT /build/remote`、`POST /build/remote/{test,install-toolchain}` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only` | 改外部編譯主機＝之後的 cargo 送到哪台機器跑 | 維持 UserOrAgm |
 | B | `POST /projects/{id}/git/{commit,push,pull}` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only`；pull 固定 `--rebase --no-autostash` | 本機 git 歷史與遠端推送 | 維持 UserOrAgm |
 | B | `POST /deploy/now` | 只有網頁（確認框之後） | User token；有效 Bot principal 回 403 `ui_only`，無效 Bot 身份由全域中介層回 401；已有部署在跑 409、kick 沒裝或太舊 503（什麼都不寫） | 以使用者名義核准 rebuild（kick 同輪開並核准 restart）→ 重建並重啟正式 daemon；沒人 working 才換、租約、`.bak`、回滾照舊 | 維持（網頁已有確認框） |
 | C | `DELETE /bots/{id}`、`DELETE /projects/{id}` | 網頁、`agm` | User UI token；一般 Bot → 403 `user_only`；已登記 AGM 角色可呼叫，AGM 自己的 bot／專案另要 `?confirm=supervisor`（`supervisor_owned`）；已移交專案 → 409 `handed_off` | 軟刪，`POST /bots/{id}/restore` 救得回（網頁：刪除通知的「復原」與專案設定的「已刪除的 bot」列表，使用者 2026-11-30） | 維持 |
@@ -185,7 +184,6 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/push/settings` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | POST | `/api/push/presence` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/push/vapid-key` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| GET | `/api/build/remote` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/capabilities` | User 或 Bot principal；只回 static capability names；Service 僅可走其明列 method/path scope |
 | GET | `/api/changelog` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`；此路由會查本機或遠端 CLI 版本 |
 | GET | `/api/changelog/translation` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`；翻譯會打付費 API，只供使用者按鈕，GET 只讀不送出；自動翻（`auto`，#1948）由 daemon 背景對新版送一次、開框 `absent` 時前端補翻一次，兩者都走同一份帳本 |
@@ -279,7 +277,6 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/push/subscriptions` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | HEAD | `/api/push/settings` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | HEAD | `/api/push/vapid-key` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| HEAD | `/api/build/remote` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | HEAD | `/api/capabilities` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/changelog` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`；此路由會查本機或遠端 CLI 版本 |
 | HEAD | `/api/changelog/translation` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`；翻譯會打付費 API，只供使用者按鈕，GET 只讀不送出；自動翻（`auto`，#1948）由 daemon 背景對新版送一次、開框 `absent` 時前端補翻一次，兩者都走同一份帳本 |
@@ -407,8 +404,6 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/pending-questions/translate` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`；Service 也 → 403 `user_only`。會打付費 Claude API（用途 `message_translate`），一份待答問卷一次呼叫，只供使用者按原題卡的「翻譯」或自動翻 |
 | POST | `/api/bots/{id}/suggestion/accept` | 集中 User-only policy＋handler `require_user`；Bot 與 AGM role 均 → 403 `user_only`；Service 也 → 403 `user_only`。它對使用者的輸入框按 Tab＋Enter，等於替使用者送訊息 |
 | POST | `/api/bots/{id}/text` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| POST | `/api/build/remote/install-toolchain` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
-| POST | `/api/build/remote/test` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/changelog/translation` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`；翻譯會打付費 API，只供使用者按鈕，GET 只讀不送出；自動翻（`auto`，#1948）由 daemon 背景對新版送一次、開框 `absent` 時前端補翻一次，兩者都走同一份帳本 |
 | PUT | `/api/claude-api/balance-anchor` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | PUT | `/api/openai-api/balance-anchor` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -511,7 +506,6 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；body `{"enabled":true}` 或 `{"enabled":false}`，開啟限本機 |
 | PUT | `/api/settings/turbo` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"enabled":true,"skip_identities":["x"]}`（兩欄皆可省），寫 `[turbo]`；回同 GET 形狀 |
 | PUT | `/api/push/settings` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| PUT | `/api/build/remote` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | PUT | `/api/drafts/{key}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/projects/{id}/schedules` | 同專案 Bot 唯讀可讀（child 依 parent 鏈頂端的專案，使用者 2026-11-30）；已登記 AGM role 與 fleet operator 跨專案可讀；其他專案的 Bot、分享用 Bot → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。`agm schedules`／`agm schedules show|history <S編號或id>` 走這裡 |
 | HEAD | `/api/projects/{id}/schedules` | 同專案 Bot 唯讀可讀（child 依 parent 鏈頂端的專案，使用者 2026-11-30）；已登記 AGM role 與 fleet operator 跨專案可讀；其他專案的 Bot、分享用 Bot → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。`agm schedules`／`agm schedules show|history <S編號或id>` 走這裡 |
@@ -1221,7 +1215,7 @@ Go 正式模式由本機的事件匯流排提供 `/ws`。初次連線與重連�
 | `quota_updated` | 見 §12.5 |
 | `codex_reset_updated` | 與 §2 `codex_reset` 同格式；成功刷新後推送，通知依 `notice.id` 去重；資料來源 https://codex-reset.com/ |
 | `mem_updated` | 與 `GET /api/mem` 同形 |
-| `build_slots_updated` | 與 `GET /api/build-slots` 同形；有訂閱者時每 5 秒比一次，人數、每格 holder／狀態、各遠端人數或外部編譯明細變了才推（續約改 `expires_at` 不推）。不進重播環，重連後網頁自己重抓 |
+| `build_slots_updated` | 與 `GET /api/build-slots` 同形；有訂閱者時每 5 秒比一次，人數、每格 holder／狀態變了才推（續約改 `expires_at` 不推）。不進重播環，重連後網頁自己重抓 |
 | `bots_restart_progress` / `bots_restart_done` | 見 §10.3a |
 | `update_restart_changed` | 見 §10.3b |
 | `cli_update_progress` / `cli_update_done` | 見 §12.7a |
@@ -1611,143 +1605,6 @@ GET 另回 `auto`：`[changelog_translate] enabled=true, auto=true` 且影響分
 - changelog 原文框成引用（反引號數比原文最長那串多一個）並註明是資料，上限 8000 字，超過截斷並註明；
   API 模式抓不到 changelog 記 failed；僅 API 模式關閉時才請協調者改用 diff binary。
 
-## 外部 Cargo 主機（issue #104）
-
-把 `check`／`test`／`clippy` 丟到一台 SSH 主機跑；`build`／`run` 留本機（Linux/x86_64 的產物在 macOS/aarch64 上不能用）。
-
-shim 轉遠端要 pane 裡有 `AM_DAEMON_EXE`、`AM_CONFIG_PATH`（`AM_DAEMON_EXE` 指到的檔案還要能執行）。缺任何一個時
-**不再靜默退回本機**：stderr 印一行 `外部編譯沒有啟用：這個 pane 缺 <名字>……這次 <子指令> 在本機跑`，缺哪個講哪個。
-`AM_DATA_DIR` **不是**前提（issue #417）：有就帶 `--data-dir`，沒有（`scripts/check.sh` 為了測試隔離會清掉它）就不帶，
-`agents-managerd remote-cargo` 照 daemon 帶 `--config` 時的規則（`[server] data_dir` > 設定檔所在目錄）推出來找密碼檔；推不出來回 125 退回本機並講原因。
-
-**多台建置主機與本機執行器（#1956）**：
-```toml
-[build.remote]                 # 第一台＝舊欄位；enabled（總開關）與 timeout_secs 整組共用
-enabled = true
-host = "local"                 # 保留字：本機執行器，不經 ssh；user／ssh_port／密碼不用
-cargo_jobs = 12
-max_concurrent = 0             # 0＝自動
-max_load = 0                   # 只對 local：0＝呼叫端的 CHECK_MAX_LOAD，沒有就核心數 × 1.25
-
-[[build.remote.hosts]]         # 之後的主機，照寫的順序；沒寫的欄位沿用第一台（timeout_secs 除外）
-host = "r7"
-user = "r7"
-max_concurrent = 1
-# enabled = false 單獨停掉這一台
-```
-- 只有一個 `[build.remote]`（沒有 `hosts`）時行為跟以前完全一樣。`hosts` 裡的主機只支援金鑰／agent（密碼檔只屬於第一台），可覆寫 `user`、`ssh_port`、`remote_root`、`cargo_jobs`、`test_threads`、`shared_idle_hours`、`max_shared_dirs`、`max_concurrent`、`identity_file`、`max_load`。
-  不合法的那台（同下面的字元檢查、ssh 主機缺 user、`ssh_port = 0`、macOS 上的 `host = "local"`）只略過並在 stderr 講一聲（⚠️），其他台照用；全部都不合法才整份退回本機並講是哪一台。
-- **本機執行器**（`host = "local"`，只在 Linux：守門要 flock 與 /proc；macOS 上退回本機並講原因）：守門、共用 target 池、名額、manifest、失效 touch、回收全部同一套，
-  只是每段腳本直接 `sh -c`（cwd＝`$HOME`，`remote_root` 相對於它；自成 process group），環境只留 `HOME`／`USER`／`LOGNAME`／`SHELL`／`LANG`／`LC_ALL`／`LC_CTYPE`／`TZ`／`CARGO_HOME`／`RUSTUP_HOME`，
-  `PATH` 是系統路徑加 `~/.cargo/bin`——跟 ssh 進去一樣乾淨，pane 的 `AM_*`、shim 的 PATH 不漏進 cargo 與測試；rsync 直接寫本機路徑（不帶 `-e`、不壓縮）。
-  一樣不佔 shim 的本機名額，上限是這台自己的 `max_concurrent`。
-- **挑主機**（兩台以上才有）：照設定順序逐台開「試用」守門——池裡有空的份、名額有空（本機執行器另要 1 分鐘負載 ≤ `max_load`）就直接用這份租約開工（試用就是真的拿，不多一趟）；
-  拿不到時守門回 `BUSY\t<排隊人數>` 就結束，不改走 `job-*`。都忙就排排隊人數最少的那台（同分照設定順序），用正常守門排隊；那台這時連不上就換下一名。
-  排隊人數＝那台正在等鎖的守門數（等待期間各自 flock 住 `<remote_root>/.queue/<token>`，殘檔順手刪），只是挑選用的估計。連不上的每一台都各講一次原因、各記健康檔；全部連不上回 125。
-  stderr 講「建置主機 X 有空槽，這次在那裡編」或「建置主機都滿了，排 X（前面約 N 個在等）」。
-- `agents-managerd remote-cargo --config <c> --list-hosts`：照順序印每台的名字（`local` 或 `user@host:port`），沒啟用印空；`--host <名字>`：只用這台、不分流（預熱逐台跑用），設定裡沒有就回 125。
-
-遠端工作目錄（issue #141，`godaemon/internal/cmd/remotecargo`）：`<remote_root>/<git common dir 路徑的 fnv1a64>/` 底下（同一個 repo 的 worktree 同一份，#1856），
-- `shared/`：同一個 repo 的 worktree 共用的原始碼＋`target/`，用完保留，下次 rsync 只傳差異、cargo 增量編譯。旁邊的
-  `shared.lock` 是 flock，同一時間只給一次呼叫（同一個 repo 的所有 worktree 共用，#1856）。
-- **共用 target 池（#1956）**：每個 repo 有 `shared/`、`shared-2/` … `shared-<N>/`，N＝那台的名額數（`max_concurrent`，`0`＝自動），一份一把鎖、各自保留各自增量。
-  守門照順序拿第一份沒人持鎖的；都在用就每秒輪詢**每一份**，任何一份空出來就拿（最多 15 分鐘，#1937；池全忙＝名額全滿，這時改冷目錄也拿不到名額，所以不縮短）。
-  第一次用到某一份（目錄還不存在）時先從池裡另一份複製：優先挑沒人持鎖的那份（拷的時候拿著它的鎖，一致的快照），都在用才從最近用過的那份拷；
-  `cp -a --reflink=auto`，各 profile 的 `.fingerprint/` 先拷、其餘後拷且不覆蓋（拷到的指紋不比產物新，最多多重編一次），連 source manifest 一起，
-  拷進 `<份>.seed/` 再改名。從正在編的那份拷時，正被覆寫的單一產物仍可能拷到半截——最壞是那一次編譯報錯，不會假綠，只發生在播種那一次。
-  stderr 講「第一次用 shared-N：從 shared 複製共用 target 再增量編」與花了幾秒。池裡每一份都等了超過 15 分鐘還沒空出來才改用
-  `job-<pid>-<ms>/`，冷編譯、結束就刪，stderr 都會講。整體上限 `timeout_secs` 仍包住這段等待。拿到池裡某份前有等過時，stderr 印「等了 N 秒拿到共用遠端 target（shared-N）」（沒等就不印；跟名額那層的「排到遠端名額…等了 N 秒」是兩件事）。
-- 同步、算 hash 的是**工作區根**（issue #177），不是呼叫時的 cwd：像 cargo 一樣往上找最近一層宣告 `[workspace]` 的
-  `Cargo.toml`（沒有工作區就用最近的套件根；完全不在 cargo 專案裡才是 cwd 本身），遠端 cargo 再 `cd` 到同一個相對子目錄。
-  所以在子目錄裡呼叫與在根目錄呼叫共用同一份 `shared/`，遠端有根的 `Cargo.lock`／`[profile]`／`.cargo/config.toml`，
-  不會重新解析依賴。
-- 每次呼叫先開一條守門 ssh 拿鎖，再 rsync、再跑 cargo；守門讀 stdin 等到 EOF 才清理，所以 helper 成功、失敗、
-  被 Ctrl-C／SIGTERM／kill -9 都會清（遠端還在跑的 cargo 按 process group 收掉，`job-*` 刪掉，`shared` 解鎖）。
-- **helper 被砍時遠端也要停（issue #201）**：SIGINT（Ctrl-C）、SIGTERM、SIGHUP 不再直接把 helper 打死（那會留下還連著的 ssh 與遠端還在跑的 cargo）——helper 記下訊號、
-  把本機的 rsync／ssh 收掉、等守門把遠端那組行程收乾淨（process group，同 #183）並還目錄與鎖，才用 `128＋訊號` 結束；第二次訊號直接結束（遠端照樣清得掉）。
-  SIGKILL 攔不到，只能靠連線中斷偵測：kernel 收掉 helper 的 fd，守門那條 ssh 的 stdin 關掉，守門讀到 EOF 就收尾。守門收尾時，除了按 process group 收，
-  還把 cwd 在這個目錄裡、卻離開了 process group（自己 `setsid` 的輔助行程）的一併收掉。
-- 租約身份（fencing token，issue #148）是本機每次呼叫新產生的 128 位元隨機數（32 個小寫 hex），不是遠端 shell 的 PID
-  （PID 會被回收重用：值一樣不等於同一次租約）。守門把它寫進 `<dir>.owner`、原樣回給 helper，run 帶著它核對 owner
-  （對不上＝晚到的舊 run，exit 126 不跑 cargo）；`<dir>.pgid-<token>` 也以它命名，守門只收自己那一代的 process group。
-  token 只有固定格式，不可能夾帶 shell 字元或路徑。
-- 守門順手回收孤兒：沒鎖被持有、沒有行程的 cwd 在裡面、閒置超過 10 分鐘的 `job-*`／舊版 `<pid>/`；閒置超過
-  `[build.remote] shared_idle_hours`（預設 3）小時的 `shared/`、`shared-<N>/`（遠端磁碟剩不到 25% 時也降到 10 分鐘）。只碰 `<16 位 hex>/<shared｜shared-<N>｜job-*｜數字>` 這種名字；池的每一份都算進 `max_shared_dirs`。
-  **`shared/` 另有數量上限（issue #196）**：`[build.remote] max_shared_dirs`（預設 12，`0`＝不限；設定檔寫死了就以設定檔為準，改線上的值走 `PUT /api/build/remote`）——一天開十幾顆子 agent、每張票數個變異副本，每個路徑一個新的 hash、
-  各 2～3G（實測 36 個 hash、29G），只靠時間擋不住。超過就從最久沒用的開始收（LRU；至少閒置 10 分鐘，剛用完的不動；鎖被持有、有行程在用、這次自己的永遠不收），
-  時機是每次 remote-cargo 呼叫開始時（跟 #141 的孤兒回收同一處），不靠 crontab。
-  **共用 target 另有單份大小上限**：`[build.remote] max_shared_gb`（預設 20，`0`＝不限；`hosts` 沿用第一台的值）。輪流在用的份永遠不閒置、不會被上面兩條整份收掉，
-  cargo 又不清舊版本的 deps 與 incremental（2026-12-02 三份各長到約 58G 塞滿根磁碟）：守門拿到那份的鎖、開始建置前 `du` 它的 `target`，超過上限先刪
-  `target/*/incremental`（含 target triple 底下的），仍超過就刪整個 `target`（下次全量重建）。遠端磁碟剩不到 25% 時，另對鎖拿得到的**所有**共用 target
-  （任何 hash 的 `shared`／`shared-<N>`）做同樣修剪，並刪自訂 profile（`target/` 或 target triple 底下有 `.fingerprint`、但不是 `debug`／`release` 的目錄；
-  `cargo-timings`、`doc` 等不動）；鎖被持有的一個檔都不碰。有修剪就在 stderr 印一行 `修剪共用 target <hash>/<份>：前 M → 後 M（原因）`。
-- **遠端名額（issue #104）**：同一個 `remote_root` 不分 worktree 同時最多 `[build.remote] max_concurrent` 個遠端編譯（`<remote_root>/.slots/<n>`
-  的 flock，守門拿到目錄之後再搶、拿著直到結束，怎麼死都會放）。#155 讓遠端編譯不佔本機名額之後遠端沒有自己的上限，2026-09-19 就是 9 個冷編譯同時跑把遠端壓垮。
-  `0`（預設）＝守門依那台的核數與 RAM 算：`min(核數 × 3 ÷ cargo_jobs, (MemTotal − 8 GiB) ÷ 14 GiB)`，至少 1——CPU 容許 3 倍超賣（一次編譯大多時間只有
-  一顆 rustc 在跑），記憶體不超賣（#1956 實測 `agents_managerd` 那顆 rustc 一次約 13.5 GB RSS）；16 核／62 GiB、`cargo_jobs = 12` 是 3，15 GiB 的 r7 是 1。這個數字也是共用 target 池的份數。
-  全滿就排隊：每秒再試，stderr 講「遠端同時編譯已滿（N 個），排隊等名額」，排到了講等了幾秒。順序是**先目錄、後名額**：等 shared 的人不佔名額，拿著名額的人不再等任何鎖。
-  排隊期間守門每秒看一次 helper 還在不在：helper 那條 ssh 斷了（被砍、Ctrl-C、網路斷）時遠端 sshd 會關掉守門的 **stdin**（stdout 反而照樣寫得進去，
-  2026-09-19 用真的 sshd 量過），所以用 `timeout 1 dd` 讀 stdin——讀到 EOF 就自己結束、放掉手上的鎖（實測砍掉本機 ssh 後 1 秒內）；helper 交握前不寫 stdin，不會吃掉資料。
-  helper 這端交握改在另一條執行緒讀，收到終止訊號照樣馬上停。遠端是額外的一組名額（#1853）：全滿時預設最多等 3 秒
-  （整秒計時可能多 1 秒），仍全滿就放掉目錄鎖，stderr 明講「遠端名額全滿（N 個），這次改在本機排隊」。
-  守門的交握退出碼仍是 75；helper 確認尚未交目錄後轉成 **125**，shim 再 acquire 本機名額。遠端 cargo 已開始後的退出碼原樣帶回。
-  等 `shared/` 目錄鎖的上限是 15 分鐘（#1937）；有空名額仍優先遠端。預設啟用此退回行為，避免遠端名額少時壓縮本機吞吐量。
-- **連不進去就退回本機（issue #428）**：ssh 回 `255`（認證被拒、連不上、host key 不合）或這台叫不起 `ssh` 時，遠端**什麼都還沒跑**，
-  helper 回 **125**（＝退回本機，shim 才會去拿本機名額），不是 126。stderr 兩行，**第一行自己講完**
-  「⚠️ 連不上外部編譯主機 `user@host:port`，這次 cargo 改在本機跑（要排本機名額）」，第二行是 ssh 的原話
-  （`Permission denied (publickey,password).` 之類）加上這次的登入方式（密碼檔／`identity_file`／ssh 預設金鑰）——
-  不講的話整批 child 會靜靜擠回本機那兩個名額，而沒有人知道外部編譯根本沒生效（issue #138 的教訓）。
-  同一次的結論寫進 data-dir 那台自己的 `remote-cargo-health.<fnv1a64(target) 16 hex>.json`（多台時各一份、互不蓋掉，#1956；找不到時讀 #1956 之前的單一檔 `remote-cargo-health.json`，target 吻合才用），`GET /api/build-slots` 的 `remote.remote_reachable`／`remote.hosts[].remote_reachable` 就是它。
-  設定錯（`[build.remote] identity_file` 指的檔案不存在）維持 **126** 明確失敗：那是要去修設定，不是換台機器跑。
-- 遠端要是有 `flock`（util-linux）與 `/proc` 的 Linux，沒有就直接報錯、不跑。
-- **整體上限（issue #194）**：一次遠端編譯（同步＋編譯＋測試）最多 `[build.remote] timeout_secs`（預設 **720 秒＝12 分鐘**；實測 112 次遠端編譯最長 8.9 分鐘、
-  全套 test 中位數 5.0、P90 8.7）。從**拿到遠端名額與目錄**才開始算（issue #104）：排隊的時間不算，不然滿載時排久一點的編譯一開始跑就被砍。連線正常、遠端的 cargo 或測試卡住（死結、等鎖、測試掛住）時 ssh 的 ConnectTimeout／ServerAlive 管不到，沒有上限 helper 與呼叫端的 agent 會一直等。
-  超過就：砍掉本機的 rsync／ssh、守門收到 EOF 把遠端那一整組行程（process group，同 #183）收掉並還目錄與鎖（#141），stderr 印一行
-  「遠端編譯超過 12 分鐘上限，已中止（…可調 [build.remote] timeout_secs）」，**結束碼 124**（跟 GNU `timeout` 一樣）。shim 只把 125 當成「退回本機」，
-  所以**不會在本機重跑**（那只會讓卡住的東西在本機再卡一次）。`timeout_secs = 0`＝不設上限。
-- **測試執行緒上限（issue #202）**：遠端命令帶 `RUST_TEST_THREADS=<[build.remote] test_threads>`（預設 8）。遠端是 32 vCPU 的超賣主機，libtest 預設開 32 個執行緒，大多在系統呼叫與鎖上互搶
-  （`sy` 59～64%、每秒 50 萬次 context switch），全套 1611 條測試：32 個執行緒 283 秒、16 個 199 秒、12 個 219 秒、8 個 168～176 秒（預設挑 8）。呼叫端自己帶了 `--test-threads`（命令列旗標本來就優先於環境變數）或設了 `RUST_TEST_THREADS`
-  就尊重呼叫端；`0`＝不設。`check`／`clippy` 不受影響（那是 `cargo_jobs` 管的）。
-- helper 的每一條 ssh（守門／run／probe／安裝）與 rsync 的 `-e` 都帶 `ConnectTimeout=15`、`ServerAliveInterval=15`、`ServerAliveCountMax=3`
-  （issue #174，跟 `godaemon/internal/hosts` 的連線一致）：連線靜默斷掉（Wi-Fi 換 AP、Mac 睡著醒來 IP 變了、遠端掉電）約 45 秒內就放棄，
-  不會卡到 TCP keepalive 的 2 小時。
-
-### `GET /api/build/remote` / `PUT /api/build/remote`
-`{enabled, host, user, ssh_port, remote_root, cargo_jobs, test_threads, timeout_secs, shared_idle_hours, max_shared_dirs, max_concurrent, password_set, hosts}`，只編第一台；
-`hosts` 是唯讀的之後幾台（`[{target, host, user, ssh_port, cargo_jobs, max_concurrent}]`，只在 config.toml 的 `[[build.remote.hosts]]` 改，PUT 會原樣保留）。`host = "local"`（本機執行器）時 `user` 可空。PUT 另收 `password`
-（省略＝沿用現在的密碼，換主機也一樣；`""`＝清掉改用 SSH key/agent；其他＝新密碼）——不進 config、不回前端。`host`／`user` 空字串又要 `enabled` → 400。
-`host` 可填 IPv6 literal；SSH 使用原 host，rsync 目的地會自動把含 `:` 的 host 包成方括號，以符合 `user@[addr]:path` 語法。
-**設定與密碼一起提交（issue #104）**：新密碼先寫成一份還沒人指到的 `<data-dir>/remote-cargo-password.<16 hex>`（open(2) 時就是 0600，不是事後 chmod；寫完 fsync 才從
-`.tmp` rename 成正式檔名），再把 config.toml 一次換成「新設定＋`[build.remote] password_id` 指向新檔」——唯一的提交點是 config.toml 的 rename；最後才刪掉沒有設定指到的舊密碼檔。
-任何一步失敗或行程死掉，重讀磁碟只會是「舊設定＋舊密碼」或「新設定＋新密碼」，不會出現新主機配舊密碼（舊密碼被送去新主機）或權限比 0600 寬的密碼檔；
-提交前失敗 → 5xx、什麼都沒變。沒有 `password_id` 的舊設定照舊讀 `remote-cargo-password`，下一次儲存就換成新格式；設定指到的密碼檔不見了是錯誤（不悄悄改用 key/agent）。
-`max_concurrent`＝遠端名額（見上「遠端名額」）：PUT 省略＝維持現在的值，`0`＝依遠端核數與 RAM 自動算，超過 64 → 400。
-`test_threads`＝遠端 `cargo test` 的測試執行緒上限（`RUST_TEST_THREADS`，預設 8，`0`＝不設，最多 256；PUT 省略＝維持現在的值）。
-`timeout_secs`＝一次遠端編譯的整體時間上限（見上「整體上限」）：PUT 省略＝維持現在的值，`0`＝不設上限，超過 86400 → 400。
-`shared_idle_hours`（至少 1）與 `max_shared_dirs`（`0`＝不限）是遠端 `shared/` 的回收政策（見上），PUT 省略＝維持現在的值。
-
-### `POST /api/build/remote/test`
-連上去看一眼：
-
-```json
-{"ok":true,"output":"OS=Linux\nARCH=x86_64\nCARGO=/home/user/.cargo/bin/cargo\ncargo 1.90.0",
- "password_auth":true,"os":"Linux","arch":"x86_64","cargo_path":"…","cargo_version":"cargo 1.90.0","cargo_missing":false}
-```
-
-**連得上但沒有 cargo 不是錯誤**：`cargo_missing:true`、`cargo_path:null`，UI 據此提示安裝。ssh 本身失敗才 5xx。
-另回 `clippy_version`（`cargo clippy --version`，沒有是 `null`）與 `clippy_missing`（有 cargo 卻沒有 clippy，issue #104）：clippy 是會轉過去的三個指令之一，
-rustup 的 minimal profile 不含它——UI 據此提示「按安裝補上」，不說「可用」然後第一次 `cargo clippy` 才失敗。
-密碼認證優先用 `sshpass`，沒有就走 ssh 自己的 askpass（`SSH_ASKPASS_REQUIRE=force`，OpenSSH 8.4+）；兩條都不行才 5xx。
-
-### `POST /api/build/remote/install-toolchain`
-在那台跑 `rustup`（`--profile minimal --component clippy --no-modify-path`，不動遠端的 shell profile）。冪等：已經有 cargo 就不重裝，
-只在缺 clippy 時 `rustup component add clippy`（issue #104；不是 rustup 裝的工具鏈補不上，回 `clippy_missing:true`，UI 當場提醒）。
-
-`200 {"ok":true,"already_installed":bool,"cargo_version":"cargo 1.90.0","cc_missing":bool,"clippy_missing":bool,"output":"…"}`
-（`cc_missing:true`＝那台沒有 `cc`／`gcc`：rustup 不裝 linker，`cargo test` 會在連結那一步才失敗，UI 當場提醒裝 build-essential）；遠端沒有 `curl` 或 rustup
-失敗 → 5xx 並帶 stderr。第一次大約要一兩分鐘。`~/.cargo/bin` 由 daemon 自己接到遠端 PATH 前面（probe 與真正的
-遠端 cargo 都是），所以不必改遠端 profile。
-
 ## Build scheduler（全機 cargo/rustc 併發，SPEC §6.5g，issue #90）
 
 不在 `/api` 底下的三支（`acquire`／`renew`／`release`）：bot 的 pane 只有自己的 hook token，拿不到一般 UI token。
@@ -1791,27 +1648,12 @@ cargo shim 把這兩個明確的拒絕（`not_found`／`token_mismatch`）視為
     {"holder": "manual:host:987", "status": "waiting", "bot_id": null, "purpose": "build",
      "host": "local", "since": "2026-09-18T03:00:30.000Z", "last_seen": "2026-09-18T03:00:55.000Z", "expires_at": null}
   ],
-  "remote": {"enabled": true, "target": "ubuntu@192.168.1.46:22", "remote_reachable": false,
-             "checked_at": "2026-09-24T09:12:00.000Z", "reason": "ssh 回 255（連不上、認證被拒，或 host key 不合；ssh 自己的訊息在上面）",
-             "hosts": [{"target": "ubuntu@192.168.1.46:22", "local": false, "remote_reachable": false,
-                        "checked_at": "2026-09-24T09:12:00.000Z", "reason": "ssh 回 255（連不上、認證被拒，或 host key 不合；ssh 自己的訊息在上面）"}]}
+  "total_active": 1,
+  "total_waiting": 1
 }
 ```
 
-`remote.hosts`（#1956）是每台一格、照設定順序：`[{target, local, remote_reachable, checked_at, reason}]`（`target`＝`local` 或 `user@host:port`，`local`＝是不是本機執行器），
-沒開時是空陣列；頂層的 `target`／`remote_reachable`／`checked_at`／`reason` 維持是第一台的那格，舊的讀法不用改。
-
-即時人數（側欄左上主機數據區的「建置 N」徽章）：
-- `remote.hosts[].active`／`waiting`：那台建置主機上守門 flock 住的 `<remote_root>/.slots/<n>`（正在跑）與 `.queue/<token>`（排隊）數，只試鎖、不建不刪。本機執行器在本機跑，其他一次 ssh，最多 2 秒，結果快取 5 秒；連不上、逾時或讀不懂是 `null`，不擋回應。指到 daemon 這台自己的熱池（`local`／`127.0.0.1`／`localhost`）時，本機原生 cargo 也拿同一組 `.slots`，所以扣掉本機 `held` 數（不小於 0）才不重算；本機 cargo 拿到 daemon 名額、還在等熱池那一下會少算一個。
-- `remote_runs`：`[{call_id, bot_id, purpose, since, target}]`，這台的 `remote-cargo` helper 每次呼叫在資料目錄 `remote-cargo-runs/<call_id>.json` 的登錄（`purpose`＝cargo 參數，最多 200 字；`target`＝排到的那台，`null`＝還在挑主機或排名額）。helper 整段持有該檔的 flock，鎖沒人持有的殘檔讀的時候刪掉。
-- `total_active`＝本機 `held` 數＋各台 `active`（`null` 不算）；`total_waiting`＝本機 `waiting` 數＋各台 `waiting`。
-
-`remote` 是外部編譯主機這一格（issue #428）：本機的隊伍排得再長，也要看得出來是不是因為遠端連不上、整批
-`check`／`test`／`clippy` 都退回本機在搶那兩個名額。`remote_reachable` 是**上一次真的嘗試**的結論
-（`remote-cargo` helper 每次連完寫進 data-dir 的 `remote-cargo-health.json`），不是另外再 ssh 探一次：
-`true`＝連得進去（之後編譯成不成功是另一回事）、`false`＝那一次沒進去（`reason` 是原因）、
-`null`＝`[build.remote]` 沒開或還沒有人試過（**不是**連不上）。`enabled: false` 時 `target`／`checked_at`／`reason` 都是 `null`。
-健康檔記的 `target`（`user@host:port`）若不是現在設定的那一台（改指到別台之後，上一次嘗試連的是舊主機），那份結論不套用到現在這台：`remote_reachable`／`checked_at`／`reason` 都是 `null`，直到對這台的下一次嘗試寫進結論（#1373）。
+即時人數（側欄左上主機數據區的「建置 N」徽章）：`total_active`＝`held` 數，`total_waiting`＝`waiting` 數。
 
 ## 記憶體
 

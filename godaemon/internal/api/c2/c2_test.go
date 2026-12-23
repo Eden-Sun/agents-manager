@@ -157,7 +157,7 @@ func TestUnboundDatabaseFailsClosedWithServiceUnavailable(t *testing.T) {
 
 func TestPortedRoutesDoNotCaptureTheProxiedOnes(t *testing.T) {
 	h := chain(t, openSeeded(t, defaultRows))
-	for _, path := range []string{"/api/judge/settings", "/api/judge/shadow", "/api/build/remote", "/api/push/settings", "/api/push/subscriptions", "/api/settings/time-zone", "/api/settings/auto-update", "/api/claude-api/cap", "/api/claude-api/settings", "/api/openai-api/settings"} {
+	for _, path := range []string{"/api/judge/settings", "/api/judge/shadow", "/api/push/settings", "/api/push/subscriptions", "/api/settings/time-zone", "/api/settings/auto-update", "/api/claude-api/cap", "/api/claude-api/settings", "/api/openai-api/settings"} {
 		if rec := do(h, path, asUser); rec.Code != http.StatusNotFound {
 			t.Errorf("%s should reach the fallback, got %d", path, rec.Code)
 		}

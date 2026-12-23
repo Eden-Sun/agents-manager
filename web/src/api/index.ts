@@ -23,8 +23,6 @@ import type {
   HostResult,
   HostShell,
   UpdateReview,
-  RemoteCargoInput,
-  RemoteCargoSettings,
   IdentityStatusMap,
   InstallToolResult,
   Issue,
@@ -941,70 +939,6 @@ export async function refreshTools(host: string): Promise<{ tools: ToolMap; iden
   const raw = await transport.request('POST', `/hosts/${encodeURIComponent(host || 'local')}/tools/refresh`)
   const rec = isRec(raw) ? raw : {}
   return { tools: toToolMap(rec.tools), identity_status: toIdentityStatusMap(rec.identities) }
-}
-
-function toRemoteCargoSettings(raw: unknown): RemoteCargoSettings {
-  if (!isRec(raw)) throw new ApiError(404, {}, t('這顆 daemon 還沒有 /api/build/remote（回的是網頁不是 JSON），二進位比前端舊；要 cargo build --release 後重啟 daemon。'))
-  const o = raw
-  return {
-    enabled: o.enabled === true,
-    host: str(o.host),
-    user: str(o.user),
-    ssh_port: num(o.ssh_port, 22),
-    remote_root: str(o.remote_root, '.cache/agents-manager/remote-cargo'),
-    cargo_jobs: num(o.cargo_jobs, 4),
-    password_set: o.password_set === true,
-  }
-}
-
-export async function fetchRemoteCargoSettings(): Promise<RemoteCargoSettings> {
-  return toRemoteCargoSettings(await transport.request('GET', '/build/remote'))
-}
-
-export async function saveRemoteCargoSettings(input: RemoteCargoInput): Promise<RemoteCargoSettings> {
-  return toRemoteCargoSettings(await transport.request('PUT', '/build/remote', input))
-}
-
-export async function testRemoteCargo(): Promise<{
-  ok: boolean
-  output: string
-  password_auth: boolean
-  cargo_missing: boolean
-  cargo_version: string
-  clippy_missing: boolean
-  os: string
-  arch: string
-}> {
-  const raw = await transport.request('POST', '/build/remote/test', {})
-  const o = isRec(raw) ? raw : {}
-  return {
-    ok: o.ok === true,
-    output: str(o.output),
-    password_auth: o.password_auth === true,
-    cargo_missing: o.cargo_missing === true,
-    cargo_version: str(o.cargo_version),
-    clippy_missing: o.clippy_missing === true,
-    os: str(o.os),
-    arch: str(o.arch),
-  }
-}
-
-export async function installRemoteCargoToolchain(): Promise<{
-  already_installed: boolean
-  cargo_version: string
-  cc_missing: boolean
-  clippy_missing: boolean
-  output: string
-}> {
-  const raw = await transport.request('POST', '/build/remote/install-toolchain', {})
-  const o = isRec(raw) ? raw : {}
-  return {
-    already_installed: o.already_installed === true,
-    cargo_version: str(o.cargo_version),
-    cc_missing: o.cc_missing === true,
-    clippy_missing: o.clippy_missing === true,
-    output: str(o.output),
-  }
 }
 
 function toReview(raw: unknown): UpdateReview {

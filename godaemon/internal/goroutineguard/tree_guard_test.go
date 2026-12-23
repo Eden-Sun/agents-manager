@@ -199,7 +199,6 @@ var goroutineWhitelist = map[string]string{
 	"cmd/agents-managerd-go/wire_ports.go::core.livePreviewLoopback":         "srv.Serve 由 net/http 自行 recover handler panic",
 	"cmd/agents-managerd-go/wire_share.go::core.sharePortalListener":         "srv.Serve 由 net/http 自行 recover handler panic，並已 log",
 	"internal/agy/rtk.go::RunRtkRewrite":                                     "cmd.Wait 只以 timer 收斂，不解析外部資料",
-	"internal/cmd/remotecargo/proc.go::waitProcess":                          "只轉送 p.Wait 結果，由 ticker 與呼叫端收斂",
 	"internal/cmd/statusline/relay.go::runUserCommand":                       "只等 cmd.Wait 並送進緩衝通道；外部輸出由同函式已保護的讀取段處理",
 	"internal/herdr/relay.go::Relay.drop":                                    "只回收已結束的子行程",
 	"internal/herdr/unit.go::StartServer":                                    "只回收子行程",

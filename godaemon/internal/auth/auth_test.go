@@ -302,8 +302,8 @@ func TestScopeMatrixGETTableAgreesWithRust(t *testing.T) {
 	for expect, counts := range byExpect {
 		t.Logf("  %-22s %d/%d", expect, counts[0], counts[1])
 	}
-	if total != 318 {
-		t.Fatalf("fixture GET rows: want 318, got %d", total)
+	if total != 316 {
+		t.Fatalf("fixture GET rows: want 316, got %d", total)
 	}
 }
 

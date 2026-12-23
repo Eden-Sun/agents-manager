@@ -11,7 +11,6 @@ Go daemon（`godaemon/`，執行檔 `agents-managerd-go`，由 `cmd/agents-manag
 | `--shadow-db <絕對路徑>` | `--port`（必填，不可是 7788 或預設 port）、`--shadow-run` | 在一份隔離的資料庫複本上建同一套接線，對外部依賴用 replay 實作；`--shadow-run` 另跑啟動復原與背景迴圈。 |
 | `hook` | provider、`--bot`、`--token`、`--port`、`--data-dir`、`--event`、`--env-file`、尾端 payload | 見 `docs/HOOK.md`。一般事件回 0 且 stdout 空，工具守門事件可輸出決策。 |
 | `statusline` | `--bot`、`--token`、`--port`、`--data-dir` | 保留使用者狀態列輸出。Unix 回 0，預算 1.9 秒。Windows 印 `unsupported_on_windows: statusline command` 並回 0（Windows 的 Claude 設定不安裝 `statusLine`）。 |
-| `remote-cargo` | `--config`、`--data-dir`、`--cwd`、`--host`、`--list-hosts`、`--engine`、尾端 Cargo 參數 | 受管 bot 的 cargo 轉到外部編譯主機（SPEC §6.5g、API.md「Build scheduler」）。列主機每行一筆，轉回本機用 125。 |
 | `herdr-update-check` | `--installed`、`--latest`、`--changelog-file`、`--last-notified` | 成功回 0 並輸出單行 JSON，版本或檔案錯誤回 2。 |
 | `release-triage-check` | `--kind`、`--since`、`--to`、`--json`、`--installed`、`--db`、`--feed-file` | 讀寫正式的 triage 帳本（`scripts/ops/release-triage-kick.sh` 用它）。沒給 `--db` 時取 `AM_DATA_DIR`，再退回預設資料目錄的 `agents-manager.sqlite3`。 |
 | `--version`／`-V` | | 印 `agents-managerd-go <go 版本> <完整 sha>[-dirty]` 後結束，不啟動服務（部署以它核對內嵌的 commit）。 |
@@ -43,7 +42,6 @@ Go daemon（`godaemon/`，執行檔 `agents-managerd-go`，由 `cmd/agents-manag
 | `ai-text` | `POST /api/messages/{id}/translate`、`…/translate-report`、`POST /api/messages/{id}/speech`、`POST /api/pending-questions/translate`、`POST /api/bots/{id}/voice/transcriptions` |
 | `herdr-maintenance` | `GET /api/supervisor/herdr-maintenance`、`POST …/open`、`POST …/end`、`POST /api/services/herdr-upgrade/notify`、`POST /api/services/herdr-upgrade/resume/{id}` |
 | `misc-writes` | `POST`／`DELETE /api/push/subscriptions`、`POST /api/push/test`、`PUT /api/push/settings`、`POST /api/push/presence`、`PUT /api/judge/settings`、`POST /api/judge/collision-check`、`POST /api/mem/processes/kill`、`GET /api/mem/processes/pane`、`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust` |
-| `build-remote` | `GET`／`PUT /api/build/remote`、`POST /api/build/remote/test`、`POST /api/build/remote/install-toolchain` |
 | `share` | `GET`／`POST /api/bots/{id}/share`、`POST /api/bots/{id}/share/rotate` |
 | `panes` | `POST /api/panes/{id}/adopt`、`…/close`、`…/focus`、`PUT …/alias`、`POST /api/pane-authorize` |
 | `bot-ops` | `POST /api/bots/{id}/fork`、`…/restore`、`…/credential/rotate`、`…/pane/move-to-tab`、`PUT …/role`（同路徑其他方法回 405） |
@@ -2239,7 +2237,7 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 | --- | --- | --- |
 | TOML 語法 | toml 0.8（TOML 1.0） | 一致：BurntSushi 另收 1.1，由 `tomltext.CheckTOML10` 拒絕 `\e`／`\x`、inline 表內換行與尾逗號、沒有秒的時間、單獨的 CR |
 | 錯誤前綴 | `parse <路徑>: …` | 讀檔入口相同；直接呼叫 `Parse` 為 `parse config.toml: …`；語法與型別錯誤的內文是各自函式庫的文字 |
-| 必填鍵（identities `name`／`kind`、hosts `name`／`ssh`、projects `path`／`label`、bots `name`／`kind`、deputy `bot_id`、build.remote.hosts `host`） | `` missing field `x` `` | 一致 |
+| 必填鍵（identities `name`／`kind`、hosts `name`／`ssh`、projects `path`／`label`、bots `name`／`kind`、deputy `bot_id`） | `` missing field `x` `` | 一致 |
 | 無號欄位寫負數 | `invalid value: integer …, expected u32／u64／usize` | 一致（`checkUnsigned`，`[build]` 的 usize 欄位已納入） |
 | `agents.model_mode` 不在清單（含空字串） | `unknown variant` | 一致（Go 以前把空字串當預設） |
 | `[build] lease_ttl_secs` 超出 10..=86400 | 拒絕 | 一致 |
@@ -2425,7 +2423,7 @@ SQL 守門：`TestTheReadSQLMatchesTheRustSourceVerbatim`（含兩個常數）�
 
 ### 回滾與投影：Rust 測試對照（P3-5a 段六，#2473）
 
-- **undo**（`internal/config/undo.go`）：移植 `crates/am-config/src/config_undo.rs` 的通用 TOML 樹回滾，對象為 `projects`、`projects[N].bots`、`hosts`、`identities`、`build.remote.hosts`；依列鍵（id／name／host＋path／host＋user）對齊，衝突報錯指出列或欄位。
+- **undo**（`internal/config/undo.go`）：移植 `crates/am-config/src/config_undo.rs` 的通用 TOML 樹回滾，對象為 `projects`、`projects[N].bots`、`hosts`、`identities`；依列鍵（id／name／host＋path）對齊，衝突報錯指出列或欄位。
 - **重複唯一鍵檢查**：Rust 在型別化 `ConfigFile` 上做；Go 的 `Config` 尚未擁有 `projects`／`bots`，改在通用樹上做。`projects` 列缺 `host` 時視為 `local`（Rust 欄位有預設，此處為推定，待 Go 擁有 projects 時對齊）。
 - **投影路徑**（`projection.go`）：`ProjectedPath` 對齊 `am-config` 的 `projected_path`：本機取真實路徑、解不開照原文，遠端照原文。
 
@@ -3163,7 +3161,6 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - `GET /api/build-slots`（user_only：`deps.UserOnly` 與 `auth` 的 bot 路由政策表各擋一次，bot 憑證回 403 `user_only`；P2 群組 `build`，預設關閉或沒有 DB 時轉 Rust；store 一律包 deps 登記的 handle（`db.NewCoreStore(deps.Current().DB)`）：影子模式是影子寫池，由 Go 處理；正式模式是唯讀 handle，`NewCoreStore` 拒絕後照舊轉 Rust，Go 不寫 live DB；真實入口是 `cmd/shadow-replay`（import 本套件，`--p2-groups build` 時由 Go 回應並只回收影子複本的過期列），`--shadow-db` 的 listener 也由 Go 處理）：照 Rust `build_scheduler::status`＋`build_counts::enrich`。先在建置名額鎖內收掉過期的 held 列，再列 `build_slots`，補 `max_concurrent`／`cargo_jobs`／`test_threads`／`lease_ttl_secs`、`remote`（每台的最後健康結論）、`remote.hosts[].active／waiting`、`remote_runs`、`total_active／total_waiting`。DB 錯誤回 502 upstream。
 - `[build]` 每次請求重讀 config.toml（同 Rust `build_fresh`）：讀不了、或整份設定（`config.Parse`，對應 Rust `parse_config`，其他區段型別錯誤也算）解析失敗，都沿用上一次成功的值並只記一次 WARN；檔案不存在（Rust mtime 為 None）沿用記憶體裡的值，從未讀到過就是預設。`max_concurrent` 可被 `AM_BUILD_MAX_CONCURRENT` 覆寫，照 `trim().parse::<usize>()`：去 Unicode 空白、接受一個前導 `+`，負號、重複正號、底線、溢位都看不懂；看不懂或 0 不採用，`cargo_jobs` 0→2、超過 256 夾到 256，`test_threads` 夾到 256，`lease_ttl_secs` 超出 10..=86400 視為解析失敗。`[build.remote]` 的展開、target 名稱、數名額腳本、遠端呼叫登錄與健康檔沿用 `internal/cmd/remotecargo`（`ParseBuildRemote`、`SlotCounts`、`ListRemoteRuns`、`ReadHealth`）。
-- 每台的數名額探測最多 2 秒（再寬限 0.5 秒），結果（含失敗與逾時的 `null`）以 `target|remote_root` 快取 5 秒；讀不到的那台是 `null`、不算進合計，也不擋回應。指到本機熱池（`local`／`127.0.0.1`／`localhost`，且有 `$HOME`）的第一台扣掉本機 held 數（不低於 0），之後同機的不再扣。
 - `buildcounts.Snapshotter.Snapshot` 即 `buildslots.Pusher` 的 `Snapshot`（#2552 B 組）；`buildcounts.SlotLock` 是要與 acquire／sweeper 共用的那把建置名額鎖，接線時傳同一把。影子模式不探測建置主機：handler 與 shadow 端的快照（給 Pusher）都用 `buildcounts.NewShadow`，探測換成 `ShadowProbe`，不跑會 `flock -n` 遠端 `.slots`／`.queue` 的計數腳本，各台 `active`／`waiting` 一律 `null`。與 Rust 對齊的細節：config.toml 變成空白時沿用記憶體裡的 `[build]`（`refresh_hot_sections`）；`AM_BUILD_MAX_CONCURRENT` 以 uint64 保存，不會溢位成負數；健康檔用 `internal/serdejson` 嚴格解碼（同 serde_json）：缺必填欄位、已知欄位重複、原始無效 UTF-8、孤立代理 `\ud800`、型別錯誤或尾端多餘資料都當讀不懂，改讀舊檔；沒有 `reason` 時回應為 `null`。這把鎖只在 Go 程序內互斥，Rust 的 acquire／renew／release 各拿自己的鎖；兩邊收過期 held 都只刪 `expires_at` 已過的列，重複執行結果相同（冪等），所以不需要跨程序共鎖。同機熱池判斷照 Rust `same_machine_slot_pool`：`local`／`127.0.0.1`／`localhost` 算同機，只看第一台同機主機，`[build.remote]` 關閉時不算，`max_concurrent = 0` 退回本機 build max，相對 `remote_root` 接在 HOME 下。HOME 照 Rust `var_os` 以「有沒有設」判斷（`os.LookupEnv`），設成空字串照樣扣同機熱池。shortcut：Go 的 `config.Parse` 與 Rust `parse_config` 的驗證條件未逐條對照，兩邊判定不同時以 Rust 為準再補。測試對照：`reports/go-p3-2544b-test-mapping.tsv`。
 - `POST /build-slots/{acquire,renew,release}`（非 `/api`，P2 群組 `build`，`SelfAuthenticated`）：照 Rust `runners::build_scheduler` 的 `post_*` 與 `am_base::build_scheduler`。本體在 `internal/runners/buildlease`（`Lease.Acquire`／`Renew`／`ReleaseAs`，FIFO 號碼牌、每顆 bot 32 列上限、20 秒存活門檻、60 秒收 waiting、acquire 就地收過期 held），每次都在 `buildcounts.SlotLock` 底下（三個動作從頭到尾持鎖，handler 一律用這把共用實例）。acquire 的兩次回收照 Rust 各自先提交（第二次失敗時第一次已提交的刪除不還原），之後的查詢與唯一一筆寫入（發租或排隊）在同一個寫交易；發租失敗時回收照樣生效。DB 錯誤的 502 `message` 照 sqlx Display 寫成 `error returned from database: (code: <擴充碼>) <errmsg>`；回應用 `serdejson`（U+2028／U+2029 不轉義，同 serde_json）；`buildslots.Sweeper`（#2552）接線時也要拿同一把鎖。身份驗證照 Rust `authenticate`（bot hook token＋body `bot_id`、或 UI token，不可混用；受限分享 bot 403；查 DB 失敗 502）。回應與錯誤 body 逐位元組照 Rust（鍵排序同 `json!`）；acquire 的 `local_slot_dir` 照 Rust `Path::join`／`PathBuf::push` 依平台拼接、不正規化（Windows 認磁碟機與 UNC 前綴，分隔字元 `\`；只有磁碟代號的基底如 `D:` 不加分隔符，得 `D:.slots`；verbatim `\\?\` 的 `.`／`..` 正規化未移植），放進 JSON 前照 `Path::display().to_string()` 有損轉成 UTF-8（每段無效位元組一個 U+FFFD，`internal/utf8lossy`）。
 - 表單只在 Go 確定與 `serde_urlencoded` 同解時才接手：`Content-Type` 開頭不是 `application/x-www-form-urlencoded`、超過 2 MiB、`url.ParseQuery` 失敗（含 `;`、壞的 `%`）、解碼後不是 UTF-8、必填欄位缺、已知欄位重複，一律轉 Rust（axum 的 415／422／413 由 Rust 回）。
@@ -3463,18 +3460,6 @@ P2 群組 `misc-writes`（預設關），接線在 `cmd/agents-managerd-go/wire_
 - 砍行程的守門都在 `memproc.Service.Kill`（重新取樣、同一顆行程、herdr 樹內、不是 herdr／daemon／bot）；pid 與 signal 的格式在查主機之前先擋。shadow 下取樣與送訊號都被拒。
 - `c.misc.mem` 的 `Processes(ctx, host)` 與 `Sample(ctx)` 本機、遠端都能用，是 `GET /api/mem`、`GET /api/mem/processes` 遠端部分的待接點。
 - stop-hook 逐主機（`local` 在前，其餘照設定檔順序）、逐 codex 身份回報；安裝與讀取都走 `lcRun.run.Base` 的 `Codex()`／`RemoteCodex(fence)`（`lifecycle/clihooks`），與啟動 bot 時同一把 CODEX_HOME 鎖；`config.toml` 只做文字層編輯。codex 版本用 `cliupdate.Real.Version`，讀不到就不帶失敗策略。shadow 下不讀使用者家目錄，本機項目一律 `unavailable`、`trust` 回 502。
-
-## 遠端建置的設定路由（#2564 M15，`internal/api/buildremote`）
-
-P2 群組 `build-remote`（預設關），接線在 `cmd/agents-managerd-go/wire_buildremote.go`；`Configure` 之前整條轉 Rust。權限是 `UserOrAgm`：使用者由 Go 處理，bot 的請求原樣轉 Rust（`UserAndProxiedBot`）。
-
-- `PUT /api/build/remote`（`put.go`）：檢查順序與訊息照 Rust `put_settings`，存檔照 `commit_remote`，整段在一把行程內的鎖裡。① 新密碼寫成 `remote-cargo-password.<16 位 hex>.tmp`（建檔就是 0600、fsync）再 rename 成正式檔名；② `config.Store.Update` 一次換成新設定加 `password_id`；③ 才刪掉沒人指到的密碼檔。②失敗就刪掉剛寫的新檔，③失敗只記 warn。沒帶 `password` 沿用現在的、空字串改用金鑰。手改撞到回 409 `config_changed_on_disk`，其餘寫入錯誤回 502。密碼不進設定、回應與 log。
-- 影子模式下讀寫的是 shadow 目錄的設定與密碼檔，看不到正式設定，`password_set` 也以 shadow 目錄為準。
-- `[[build.remote.hosts]]` 沒寫 `user` 就是空的、一律不用密碼檔（密碼只屬於第一台），`remotecargo.targets()` 與 Rust 相同；空 user 的那台由 `checkTarget` 略過。
-- 密碼檔解析、ssh 引數、探測與安裝腳本、逾時（90 秒、20 分鐘）、輸出解析都用 `internal/cmd/remotecargo` 那一份（`settings.go` 匯出）。
-- 建置主機是 `[build.remote]` 的 ssh 目標，不是受管主機，沒有 `HostFence`。所以整條指令（`ssh … 'sh -c …'`；`host = "local"` 時是 `env -i … sh -c …`）經 `ports.HostExecPort` 在 daemon 這台的 fence 上執行，套件自己不起行程。shadow 的 `HostExec` 一律拒絕，兩條 `POST` 回 502，不連線。
-- 密碼只走該行程的 stdin，由 shell 讀進環境變數再 `exec ssh`（stdin 換成 `/dev/null`）；不進指令列、回應與 log。
-- 與 Rust 的差異：這台沒有 `ssh` 執行檔時，Rust 回 spawn 錯誤，Go 回 `exit Some(127)`，兩者都是 502；逾時會收掉整個 process group（Rust 只殺 ssh）；輸出超過 8 MiB 會截斷。
 
 ## muse 地基（go-p3，#2564 M1，`internal/muse`）
 

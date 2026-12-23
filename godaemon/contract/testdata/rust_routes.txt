@@ -29,7 +29,6 @@ GET /api/bots/{}/share
 GET /api/bots/{}/terminal
 GET /api/bots/{}/turns/{}/api-timeline
 GET /api/build-slots
-GET /api/build/remote
 GET /api/capabilities
 GET /api/changelog
 GET /api/changelog/translation
@@ -152,8 +151,6 @@ POST /api/bots/{}/stop
 POST /api/bots/{}/suggestion/accept
 POST /api/bots/{}/text
 POST /api/bots/{}/voice/transcriptions
-POST /api/build/remote/install-toolchain
-POST /api/build/remote/test
 POST /api/changelog/translation
 POST /api/claude-update/review
 POST /api/codex/stop-hook/trust
@@ -261,7 +258,6 @@ POST /relay/spawn/claim
 POST /relay/spawn/finish
 PUT /api/bots/{}/base-snapshot
 PUT /api/bots/{}/role
-PUT /api/build/remote
 PUT /api/claude-api/balance-anchor
 PUT /api/claude-api/cap
 PUT /api/claude-api/settings

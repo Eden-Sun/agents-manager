@@ -499,7 +499,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版�
 - Windows 本機啟動 Claude 前依 CLI 的斜線格式登錄工作目錄，並建立帳號的 `projects` 目錄，供首次 SessionStart 驗證。Claude／Codex session log 可從磁碟機絕對路徑讀取。daemon 驗證已開啟檔案的實際路徑與單一連結，僅讀取通過來源檢查的 `projects`／`sessions` JSONL。
 - Windows 以磁碟區序號與 64 位元檔案索引辨識已開啟的檔案，以路徑查詢時用同一組識別，才能分辨原檔與被換掉的檔案。
 - Windows 的 Codex 原生 Stop 與觀測 hook 經使用者信任後，以 PowerShell 呼叫 daemon。預設仍透過 Codex notify 回傳回合結果。
-- Windows 仍不支援、各自回 422 `unsupported_on_windows`：預覽、SSH 遠端主機（新增與重連）、外部 Cargo、daemon／herdr／CLI 一鍵更新、本機 CLI 安裝、分享資料夾、對話轉正，以及在本機執行 POSIX shell。前端把帶這個代碼的錯誤一律顯示成「Windows 尚不支援」。完整功能可在 WSL2 內執行 Linux 套件。
+- Windows 仍不支援、各自回 422 `unsupported_on_windows`：預覽、SSH 遠端主機（新增與重連）、daemon／herdr／CLI 一鍵更新、本機 CLI 安裝、分享資料夾、對話轉正，以及在本機執行 POSIX shell。前端把帶這個代碼的錯誤一律顯示成「Windows 尚不支援」。完整功能可在 WSL2 內執行 Linux 套件。
 - Windows 11 x64 自 v0.4.0 起隨 Go daemon 正式版發行（#2785）。`release.yml` 的矩陣包含 `windows-latest`，打包前先跑 `python scripts/windows-smoke.py target/release/agents-managerd.exe without-herdr`，確認未安裝 herdr 時也能啟動 `serve`。推送版本標籤後，[Releases](https://github.com/Eden-Sun/agents-manager/releases) 提供 `agents-managerd-<tag>-windows-x64.zip` 與 SHA-256 校驗檔。手動觸發的 `windows-preview.yml` 在 GitHub-hosted `windows-latest` 建置，跑 Windows 測試、真 herdr 測試與冒煙測試，產出 `agents-manager-<commit>-windows-x64.zip` artifact（內含 `agents-managerd.exe`、`docs/README-windows.md` 與授權檔）。Windows 真機驗證有限；MSI、Windows Service、自動更新與程式碼簽章未做。
 
 ## 4. 回覆擷取
@@ -1347,7 +1347,8 @@ label = "foo"
 - **設定檔在哪，資料就在哪**：`--config` 指到非預設路徑時，SQLite／`ui-token`／spool 一律跟著設定檔的目錄（或 `[server] data_dir`），不得沿用 `~/.config/agents-manager`；`AM_DATA_DIR` 與它不一致就拒絕啟動（§3.1）。隔離測試請用
   `agents-managerd serve --config /tmp/am-iso/config.toml`（要跑 hook 就再 `AM_DATA_DIR=/tmp/am-iso`，兩者必須一致），**不要**只換 `listen` port：2026-09-14 就是這樣開到正式 DB，被空 config 投影軟刪了 15 顆 bot。
 - 寫回：以使用者的檔為底**就地改**（toml_edit），只動被改的值——手寫的註解、排版、鍵的順序與未知鍵（打錯字或新版才有的欄位）都留著；陣列表格（`[[projects]]`、`[[projects.bots]]`、`[[hosts]]`、`[[identities]]`）依 `id`／`name`／`label` 認人而不是靠位置，刪掉或重排一顆 bot 不會讓別顆的註解錯位，被刪那顆的註解與未知鍵跟著它走。因 `skip_serializing_if` 省略的已知欄位（回到預設的 `[codex]` 等）會被拿掉，不當成未知鍵殘留。保險：合併後重新解析必須**完全等於**要寫的設定，否則退回整份重新序列化（log 一行 WARN）。暫存檔從建立起就是 0600（原檔有 mode 就沿用，新檔維持 0600）、`fsync` 後才 rename，再 `fsync` 所在目錄（寫到一半斷電不會留下空檔）；單一 mutex；每次寫入前在同一把 mutex 內重讀磁碟再套用（不會蓋掉手改）。內容沒變就不碰檔案。
-- 驗證補充：`[[hosts]]` 與 `[build.remote]` 的 `ssh_port` 為 0 在寫入前就被擋（`projection::validate`）。
+- 驗證補充：`[[hosts]]` 的 `ssh_port` 為 0 在寫入前就被擋（`projection::validate`）。
+- 外部 Cargo（`[build.remote]`、`[[build.remote.hosts]]`）已於 2026-12-23 移除（使用者決定）。舊 config.toml 還留著這一段時 daemon 照常啟動：載入時忽略、不警告，寫回時原樣保留，不替使用者刪。
   目標檔原本的權限會先套到暫存檔上再 rename（否則 chmod 600 過的設定檔會被 umask 放寬，同 `godaemon/internal/trust`）。
   `config.toml` 本身是 symlink 時（相對或絕對都算，以連結所在的目錄解析），暫存檔與 rename 都落在**解開連結之後**的目標檔（issue #507）：`rename(2)` 換掉的是連結本身，
   照字面寫等於第一次寫入就把指到 dotfiles 的連結換成一般檔，之後 daemon 的每次寫入都進不去而 `git status` 什麼都看不出來。
@@ -2432,7 +2433,7 @@ pane 打 `cargo` 就 permission denied）時，只 chmod 回 0755，不重寫內
 - `herdr pane split` / `pane new` / `tab create`：原樣轉發並補 `--env`，帶下 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`AM_BOT_ID`、`AM_BOT_TOKEN`、`AM_HOOK_TOKEN`、`AM_PORT`、`AM_RUN_ID`、
   `AM_AGENT_NAME`、`AM_KIND`、`AM_MODEL`、`AM_EFFORT`、`AM_PROJECT_ID`、`AM_WORKSPACE_ID`、`AM_OUTBOX`、`AM_DAEMON_EXE`、`AM_CONFIG_PATH`、`AM_REAL_HERDR`、`PATH`——herdr 的 pane 是 **server** 生的、不繼承呼叫端 shell，沒這段子 pane 會用預設帳號起來、拿不到 hook token。
   shim 將 `X-AM-Bot-Token` 經 curl 標頭 stdin 傳入，不放在 curl 的程序參數或錯誤訊息裡；含 token 的 `herdr --env` 轉發前會關閉 shell xtrace，避免 debug log 記下參數。
-  `AM_DAEMON_EXE`／`AM_CONFIG_PATH`（issue #138）是 cargo shim 把 check／test／clippy 轉到外部編譯主機（#104）的前提：漏了它們，每個子 agent 的 cargo 都靜默留在本機。
+  `AM_DAEMON_EXE`／`AM_CONFIG_PATH`（issue #138）跟其他 key 一樣帶進子 pane（hook 指令靠 `AM_DAEMON_EXE` 找 daemon 執行檔）。
   傳遞清單（`AM_RESERVED_ENV_KEYS`）與 daemon 注入端（`godaemon/internal/lifecycle/setup` 的 `env.insert`）綁了一條測試：daemon 注入的每個 key 要嘛在清單裡、要嘛明列成「刻意不傳」。
   呼叫端自己給的同名 `--env` 不動。
 - **子 agent 不再開子 agent（使用者 2026-09-30）**：bot 經 shim 開的 pane（`pane split`／`pane new`／`tab create`／`workspace create` 補 `--env`，`agent start` 補 export）一律帶
@@ -2855,65 +2856,25 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
   放心呼叫，不用先判斷還握不握著。`renew` 只有還在 `held` 且沒過期的列能續，過期了要求重新 `acquire`（不做「其實已經
   被別人拿走了」這種模糊地帶）。
 - `GET /api/build-slots`（在 `/api` 底下，一般 `X-AM-Token`；Bot principal 回 `403 user_only`，#812）：`{max_concurrent, cargo_jobs, test_threads, lease_ttl_secs, active, slots:[...]}`，UI／人工查現況用。Bot 的 acquire／renew／release 仍在 `/build-slots/*`。
-- **主機數據區「建置 N」**：側欄左上角主機數據區（`head-ram`，與 RAM／剩餘記憶體徽章同一區、同一套 `mem-badge` 外觀），`N`＝`total_active`（本機名額＋外部編譯主機正在跑的守門），有排隊時「建置 N＋M」，0 時淡色；主機數據區獨佔側欄頂部第二列、RAM 膠囊單行不換行；只有本機時排在 RAM 徽章右邊（放不下就整顆換到下一行），有遠端主機時排在各主機列之後（全部主機合計一顆）。手機與窄螢幕（≤1024px）側欄收成抽屜時，跟 RAM 一樣在打開側欄後的頂部看得到。狀態列不再放這顆。tooltip 每列一格：本機名額與 `remote_runs`（排隊／進行中、在哪台、purpose、bot 名、已跑多久），最後是每台建置主機的人數或「讀不到名額」。資料來自 `GET /api/build-slots`，即時更新靠 `build_slots_updated`；最近 10 秒沒收到推送才 10 秒重抓一次。
+- **主機數據區「建置 N」**：側欄左上角主機數據區（`head-ram`，與 RAM／剩餘記憶體徽章同一區、同一套 `mem-badge` 外觀），`N`＝`total_active`（本機名額正在跑的數），有排隊時「建置 N＋M」，0 時淡色；主機數據區獨佔側欄頂部第二列、RAM 膠囊單行不換行；只有本機時排在 RAM 徽章右邊（放不下就整顆換到下一行），有遠端主機時排在各主機列之後（全部主機合計一顆）。手機與窄螢幕（≤1024px）側欄收成抽屜時，跟 RAM 一樣在打開側欄後的頂部看得到。狀態列不再放這顆。tooltip 每列一格本機名額（排隊／進行中、purpose、bot 名、已跑多久）。資料來自 `GET /api/build-slots`，即時更新靠 `build_slots_updated`；最近 10 秒沒收到推送才 10 秒重抓一次。
 
-#### `cargo` shim（issue 建議的 PATH wrapper；`godaemon/internal/cmd/remotecargo`，跟 `godaemon/internal/herdrshim` 同一種寫法）
+#### `cargo` shim（issue 建議的 PATH wrapper；`godaemon/internal/herdrshim`）
 - 沒有 bot token 也沒有 UI token 檔可讀：直接不排程，印一行 stderr 說明，直接跑（issue 要求「明講的 bypass 路徑」）。
 - **子指令的判斷（issue #195）**：cargo 的命令列是 `cargo [+toolchain] [全域旗標…] <子指令>`。shim 跳過 `+toolchain` 與全域旗標（`-Z`／`-C`／`--config`／`--color`／`--explain` 連值一起）找出真正的子指令，
   **反過來寫**：只有已知不編譯的（`metadata`／`tree`／`fmt`／`fetch`／`update`／`clean`／`add`／…，加上沒有子指令的 `--version`、`-h`）放行，其餘一律當 heavy——
   `cargo +nightly build`、`cargo -q build`、`cargo --locked test`、`.cargo/config.toml` 的 alias（`cargo dev`）與自訂子指令（`cargo nextest`）都不會悄悄繞過排程器。
-  外部編譯（`remote-cargo` helper 的 `eligible`）只搬「原樣搬到遠端意思不變」的全域旗標（`-v`／`-q`／`--locked`／`--color`）；`+toolchain`、`-C`、`--config`、`--offline`、`--frozen`、`-Z` 留在本機、照本機名額排。
   `cargo clippy --fix`（`--` 之前有 `--fix`）也留在本機（issue #104）：它會改原始碼，改到的是 rsync 過去的遠端那份、不會同步回來。
 - **排程器問不到（連不上、空回應、5xx／不是 JSON、身份被拒）時，受管的 bot 不會變成沒有名額的 cargo（issue #128 重開）**：daemon 重啟／升級／DB 出問題的
   瞬間所有 bot 同時開編就繞過了 `max_concurrent`，而那正是最需要保護本機的時候。「受管」＝pane 有 `AM_BOT_ID`、bot API token 與 `AM_PORT`（本機 bot）。
   受管的 bot：每 3 秒重試，最多等 `AM_BUILD_SCHEDULER_WAIT_SECS`（預設 120 秒），之後 **fail closed，exit 75**（可重試），stderr 講明原因與怎麼明確繞過；
   排程器回來了就照常排隊（名額滿了＝排程器有在回答，是另一條路：一直等到有名額）。`unauthorized`（bot 身份被拒）不會在幾秒內自己好，不等滿、馬上 exit 77。
-  沒有 bot 身份的**人工 host shell**維持明講的 bypass：問不到就直接跑、stderr 說一聲。bot 要繞過得**明講**：`AM_CARGO_BYPASS_SCHEDULER=1`（cargo 直接跑、不問排程器；
-  外部編譯照舊優先），不是連線錯誤自動取得的。同一類的另兩個入口一樣：受管的 bot 建不出暫存目錄（守衛沒地方放 pid，停不了 cargo；拿到的名額放回去）、
+  沒有 bot 身份的**人工 host shell**維持明講的 bypass：問不到就直接跑、stderr 說一聲。bot 要繞過得**明講**：`AM_CARGO_BYPASS_SCHEDULER=1`（cargo 直接跑、不問排程器），
+  不是連線錯誤自動取得的。同一類的另兩個入口一樣：受管的 bot 建不出暫存目錄（守衛沒地方放 pid，停不了 cargo；拿到的名額放回去）、
   或這台機器沒有 curl，都 exit 75；人工 shell 才直接跑。遠端 bot（沒有 `AM_PORT`）不算受管：那台機器的編譯本來就不受這台 daemon 管（issue #153）。
 - **不猜 daemon 的位址（issue #153）**：埠只認 `AM_PORT`。沒有 `AM_PORT` 時，只有**沒有 bot 身份**的人工 host shell 用文件寫的預設 7788；
   有 bot 身份（`AM_BOT_ID`／`AM_BOT_TOKEN`）卻沒有 `AM_PORT` 的 pane——**遠端主機**上的 bot 就是（遠端沒有 daemon、不開反向埠，§11.4，
   daemon 也不注入 `AM_PORT`）——一通 curl 都不打（127.0.0.1 在遠端是那台機器自己，可能是別顆 daemon），stderr 講明缺 `AM_PORT`，cargo 照跑：
   遠端那台的編譯本來就不受這台 daemon 的名額管。不把位址寫進遠端 shim：daemon 只聽本機 127.0.0.1，遠端連不到，寫了也是假的。
-- **外部編譯等待與終態逐事件記錄（#1960）**：每次 `remote-cargo` helper 的最終決策（`phase = "final"`），將其終態與量測到的等待時間 append 至 `<data_dir>/remote-cargo-events.jsonl`（包含 `.1` 輪替檔與獨立鎖檔 `remote-cargo-events.lock`，全數權限固定 `0600`）。
-  每行連同換行最多 512 bytes；單檔容量上限 5 MiB，寫入前行長度加目前大小超過時原子輪替（兩檔合計上限 10 MiB）。選定最終 lease 後立即記錄，不因後續同步或編譯失敗而漏掉已量到的等待。
-  獲鎖採非阻塞 `LOCK_NB`（一般檔案系統同步 I/O 不宣稱零阻塞），鎖忙或 I/O 錯誤時僅警告並略過，不阻斷 build 流程（規格承認高並行鎖忙或 I/O 異常時允許偶發漏事件，不保證全量 24 小時覆蓋）。
-  資料採嚴格白名單 8 欄位：`ts`、`call_id`（由 `am-base` 的 `db::ulid()` 生成）、`bot_id`（`AM_BOT_ID`）、`host`（配置主機名稱）、`phase`（`"final"`）、`outcome`（`"shared"`／`"isolated"`／`"local_fallback"`）、`shared_wait_secs`（Option）、`slot_wait_secs`（Option）。多主機試用（`probe`）的 `BUSY` 由調度層吸收，不重複計為本機 fallback。
-  遠端守門於成功交付目錄前輸出 `OUTCOME	<shared|isolated>	<swait>	<qwait>`；名額滿排隊逾時（Exit 75）前輸出 `OUTCOME	queue_full	<swait>	<qwait>`。Rust 端握手解析器在保留向後相容的同時提取觀測數據，未及輸出時時間欄位為 null，不以本機總經過時間冒充分段等待。
-- **多台建置主機與本機執行器（#1956）**：`[build.remote]` 是第一台，`[[build.remote.hosts]]` 照順序接在後面（沒寫的欄位沿用第一台；只支援金鑰／agent；`enabled` 與 `timeout_secs` 整組共用）；只有一台時行為不變。
-  `host = "local"` 是本機執行器：同一套守門／共用 target 池／名額／manifest 直接在本機 `sh -c` 跑，不經 ssh 與 rsync-over-ssh，環境跟 ssh 進去一樣乾淨（pane 的 `AM_*` 不帶過去），只在 Linux。
-  多台時照順序逐台「試用」：池裡有空的份、名額有空（本機另看 1 分鐘負載 ≤ `max_load`，預設呼叫端的 `CHECK_MAX_LOAD` 或核心數 × 1.25）就直接在那台開工；都忙就排排隊人數最少的那台、同分照設定順序；
-  設錯的那台（缺 user、macOS 上的 `host = "local"` 等）只略過並警告，全部都錯才退回本機；連不上的那台略過並記健康檔（每台一份；名額排到逾時退回本機時，記的是排的那台）。`/api/build-slots` 的 `remote.hosts` 每台一格。
-- **本機原生 cargo 與同機熱池共用名額（`AGM_RUST_ENGINE=cargo` 等會落到本機的指令）**：`[build.remote]` 指到這台（`host` 為 `local`／`127.0.0.1`／`localhost`）時，熱池的名額就是 `$HOME/<remote_root>/.slots/<n>`（`n` 在 1..`max_concurrent`，守門拿 flock、整段編譯持有）。名額回應（`POST /api/build-slots/acquire` 的 `granted:true`）額外帶 `local_slot_dir`／`local_slot_max`，shim 在起本機 cargo 之前，先在同一組 `<n>` 拿一顆 flock（fd 7，跟著 exec 鏈傳給守衛與 cargo），全滿就每 2 秒再試並印「排隊」訊息；cargo 結束（或被砍、shim 被殺）fd 全關，名額即放。因此同機的熱池與本機原生 cargo 合計同時最多 `max_concurrent` 個編譯，不會各自再編一份。`max_concurrent = 0`（自動）時沿用 `[build] max_concurrent`。不指到這台的熱池、或舊 daemon（回應沒有這兩個欄位）不加這一道，仍只受本機 `[build] max_concurrent` 管。`engine=cargo` 的語意不變（不經遠端池、不 offload），只多了名額。
-- **轉到外部編譯主機的指令不佔本機名額（issue #155，使用者 2026-09-19 決定）**：本機名額管的是本機的 RAM／CPU。`check`／`test`／`clippy`
-  （#104 的 verification 三個）在 pane 有 `AM_DAEMON_EXE`／`AM_CONFIG_PATH` 時，shim **先**叫 `remote-cargo` helper，
-  **不先 acquire**：不受本機 `max_concurrent` 限制；遠端有自己的名額（`[build.remote] max_concurrent`，預設依遠端核數與 RAM 算，滿了最多等 3 秒後 helper 回 125、改排本機名額；
-  同一 repo 的 Git worktree 以 canonical `git common dir` 路徑共用遠端 `shared/target`，非 Git 目錄仍以自身路徑隔離；找 Cargo workspace 根前會先 canonicalize cwd，因此 symlink 指向成員目錄時仍同步整個 workspace。遠端先清除該次 Cargo 繼承的 `CARGO_TARGET_DIR`／`CARGO_BUILD_TARGET_DIR`／`CARGO_BUILD_BUILD_DIR`，再以當次命令的 `--config build.target-dir`／`build.build-dir` 固定使用租用目錄下的 `target`（不匯出到測試及 build script 衍生的 Cargo），避免專案或遠端 Cargo 設定把失效基準移到掃描範圍外；命令列在 `--` 之前帶 `--target-dir`／`--config`，或本機設有非空的上述快取環境變數時，呼叫留在本機。共用 target 是一個池（#1956）：`shared/`、`shared-2/` … `shared-<N>/`，N＝那台的名額數，每份一把 `.lock`、一次只讓一個呼叫寫；呼叫拿第一份沒人持鎖的，都在用就輪詢每一份、任何一份空出來就拿，第一次用到的那份先從池裡另一份複製（優先沒人持鎖的那份；`.fingerprint/` 先拷、其餘不覆蓋）再增量編，不冷編；整池等待逾時的呼叫才改用獨立 `job-*` 目錄。同步來源使用 rsync `--checksum --no-times`：checksum 確保同大小、同 mtime 但內容不同的 worktree 檔案仍傳輸；不保留來源 mtime，避免切回舊分支時來源時間早於 target 產物。逐檔與整棵 touch 都先找遠端 `target` 內最新的 fingerprint／`.d` dep-info／build script `output`，設為 `max(現在, 最新產物)+1 秒`，並確認來源 mtime 嚴格大於該基準；即使檔案系統只有秒精度，同秒的既有產物也會被跨過一秒，且等系統時間到達該秒才返回，避免新產物仍比來源舊。若 target 產物時間已在現在之後（例如時鐘回撥），或遠端不能讀取、設定、驗證時間，先刪除 target 內 `.fingerprint` 目錄及 `.d` dep-info，再用一般 touch，讓 Cargo 重新驗證；這會一併失效 workspace 與 registry 等依賴的 fingerprint／dep-info，罕見的時鐘回撥 fallback 會讓依賴也重編一次；每次讀 manifest 的既有 SSH 呼叫會先驗證租用目錄 canonical 路徑與 target，無變更熱跑也照驗，並在 rsync 前拒絕租用目錄 symlink；`target` 本身是 symlink 時同步中止；target 內任一層含 symlink 時，安全刪除整棵本機 target（不跟隨內層 symlink）後繼續來源失效處理；清除失敗則同步中止，不會沿用未知產物。此保守防護每次熱跑也會遍歷整棵 target，成本隨其中的目錄項目數增加；合法的內部 symlink 也會觸發整棵清除，讓 workspace 與 registry 依賴冷編，若建置持續產生 symlink 則每次呼叫都會冷編。本 repo 在 r7 的正常共用 target 未觀察到 symlink，因此目前保留此防護。另以長度前綴的二進位來源 manifest 記錄路徑、型別、mode（包含 workspace 根目錄）、symlink 目標與檔案內容 SHA-256，和遠端最後一次成功的 manifest 比較。一般檔內容或 mode 改變、且同路徑仍是一般檔時，只 touch 該檔，讓 Cargo 依 dep-info 重驗受影響的 crate 與依賴它的 crate。刪除的一般非控制檔做精準失效：touch 仍存在的父目錄；已記錄但被刪除的 dep-info 輸入會讓 Cargo 重驗其 crate，父目錄 mtime 則涵蓋 build script 對目錄的監看。一般新增檔案仍整棵 touch：新模組候選可能改變 Rust 模組解析（例如同時出現 `foo.rs` 與 `foo/mod.rs`），非 `.rs` 檔也可能改變 procedural macro 的目錄列舉及嵌入資產，而新增路徑與父目錄不一定在舊 dep-info 中。唯一窄例外是本 repo 的 `web/dist`：只有該目錄內一般檔案或目錄的結構新增／刪除，且 `crates/am-base/src/assets.rs` 經 `symlink_metadata` 確認為一般非 symlink 檔案、其中實際 RustEmbed derive 的 `#[folder]` 指向 `../../web/dist` 時，才以這個 source anchor 取代整棵 touch；它會讓 RustEmbed 重新列舉目前資產，並與同次其他安全普通檔案變更合併為 targeted touch。anchor 缺失、型別不符、內容不能確認時，`web/dist` 結構變更仍整棵 touch。非 `web/dist` 的新增／刪除結構、任何 Cargo control 變更（`Cargo.toml`／`Cargo.lock`／`build.rs`／`.cargo`／`rust-toolchain`／`rust-toolchain.toml`）、symlink 新增／刪除或目標變動、型別轉換、unsafe path、目前來源樹含目錄 symlink 或 workspace 外 symlink，以及 manifest 遺失或損壞，都退回整棵 touch，不能被同次安全變更或 `web/dist` 變更降級。單獨刪除的一般非 web 檔案仍 touch 存活父目錄；若與 `web/dist` 結構增刪同批，整份來源變更退回整棵 touch，該刪除不併入 targeted union。整棵 touch 由遠端以不跟隨 symlink 的 `find` 將租用 `shared/` 下仍存在的普通檔案與 symlink 推進 mtime，並略過 `.git`、根 `/target` 與根 `/.claude`（#1861）；`/web/dist` 照常掃描、同步與失效處理，因 release profile 會嵌入它，其他程式也可能用 `include_str!` 等方式讀取它。逐檔 touch 使用 shell quoting 保留含換行的檔名。同一來源的熱跑不 touch，保留增量快取。manifest 只在 rsync、失效處理與一致性重掃都成功後原子替換；重試沿用最後成功基準，失敗時保留舊 manifest。檔名以長度欄位編碼，因此 newline 不會被誤拆成記錄。來源有差異時 helper 的 stderr 只列失效分類及筆數，不輸出路徑清單或檔案內容。固定排除 `.git`、根 `/target` 與根 `/.claude`；只有根 `.claude` 排除，巢狀 `.claude` 仍是來源；`/web/dist` 不做隱含排除，workspace 可依 Cargo workspace metadata 的 `[workspace.metadata.agents-manager.remote-cargo].exclude` 明確設定排除。清理排除項時拒絕 symlink 祖先，並從租用目錄內以不跟隨 symlink 的方式移除；不會沿中間 symlink 刪到 workspace 外。本 repo 明確排除 `/web/node_modules`（build script 追蹤 `web/dist`）。既有 `shared_idle_hours`／`max_shared_dirs` 回收規則照常管理 `shared/`，包含舊的 per-path 快取；輪流在用、永不閒置的份另由 `max_shared_gb`（預設 20）限制單份 `target` 大小：拿到鎖、建置前超過就先刪 incremental、仍超過刪整個 target，遠端磁碟剩不到 25% 時也修剪所有鎖拿得到的份並刪自訂 profile；issue #1853、#1856、#1858，詳見 API.md「外部 Cargo 主機」）。
-  helper 結束碼原樣帶出（非 125 一律 `exit`，不會偷偷在本機重跑；超過整體上限 `[build.remote] timeout_secs`，預設 12 分鐘，是 **124**，issue #194）；只有 **125＝根本沒有在遠端動手**（設定被關掉、不適合 offload）才落到下面，
-  認證：密碼留空＝走 ssh 的 key／agent（`BatchMode=yes`，不碰 sshpass／askpass）；`[build.remote] password_id`（預設 None）指定密碼檔為資料目錄下的 `remote-cargo-password.<id>`（沒有此鍵讀 `remote-cargo-password`；空字串為無密碼；密碼本身不進設定檔）；`[build.remote] identity_file = "<路徑>"` 讓 ssh 與 rsync 都帶同一把 `-i … -o IdentitiesOnly=yes`（只放路徑；設定指的檔案不存在＝設定錯，**126** 明確失敗，不退回本機，issue #104）。
-  **信任模型（host key）**：ssh 與 rsync 都帶 `StrictHostKeyChecking=accept-new`＝**第一次連一台沒見過的主機自動信任並寫進 `known_hosts`（TOFU），之後 host key 變了一律拒絕（回 255、退回本機）**。
-  代價要講清楚：第一次連線時若有人在路上（DNS、區網、被劫持的 tailscale 名稱），會被當成那台主機；用密碼認證（sshpass／askpass）時密碼就送給他，之後同步過去的整棵原始碼（含工作區裡的 `.env` 之類，只排除 `.git`、`/target` 與根 `/.claude`）也都給他。
-  要避免就在啟用前先手動 `ssh <user>@<host>` 一次、核對指紋（或事先把 host key 放進 `known_hosts`），並優先用 SSH 金鑰（密碼留空）。symlink 同步時照原樣當 symlink 送（`rsync -a`，不跟隨、不改寫），所以不會經由 symlink 把來源樹外的檔案內容帶過去，但指向外面的 symlink 在遠端也會原樣存在。
-  **config.toml 手改的 host／user／remote_root 也要過 API 同一套字元檢查**（英數與 `.`、`-`、`_`、`/`，`remote_root` 不可含 `..` 或以 `-` 開頭）：不合法就退回本機並講原因，不會進 ssh（避免 `host = "-oProxyCommand=…"` 變 ssh 選項、`$(…)` 被遠端 shell 展開）。
-  **連不進去（ssh 回 255：認證被拒、連不上、host key 不合）改成退回本機（125，issue #428，翻掉原本一律 126 的決定）**：
-  遠端這時什麼都還沒跑，讓每個人的編譯整個失敗換不到任何東西。但不能靜默（issue #138 的教訓）——helper 在 stderr 講明
-  「連的是誰、ssh 怎麼了、這次拿什麼登入（密碼檔／`identity_file`／ssh 預設金鑰）」，**第一行就要自己講完
-  「連不上誰、改在本機跑」**（ssh 自己的抱怨已經先印在上面，細節放第二行），原因帶 ssh 的原話
-  （守門那條連線的 stderr 一邊原樣轉出、一邊留最後一行），並把結論寫進 data-dir 的
-  `remote-cargo-health.json`，`GET /api/build-slots` 的 `remote.remote_reachable` 就是它（API.md「`GET /api/build-slots`」；健康檔的 `target` 不是現在設定的那台時不套用，#1373）：
-  本機隊伍排得再長，都看得出來是不是因為外部主機連不上。設定錯（`identity_file` 指的檔案不見了）維持 126——那是要去修設定，不是換台機器跑。
-  **來源樹在同步途中被改動不算失敗（2026-09-25 am-lead）**：共用主樹的 `web/dist` 會被別的 bot 的 `bun run build` 整批換掉（hash 檔名），
-  rsync 列完檔案清單後舊檔消失就回 23（`open (2)`／`No such file or directory`）或 24（vanished）。這兩種才重送（最多共 3 次、中間等 1.5 秒，仍受整體上限與訊號管；
-  重送一次就是新的一致狀態，`--delete` 順便清掉遠端的舊 hash 檔），仍失敗就 126、訊息講明「來源樹在同步時一直被改動（多半是別的 bot 正在 build web）」。
-  rsync 的目的地 host 含 `:` 時（IPv6 literal）會加方括號，如 `user@[fd7a:115c:a1e0::5]:/dir/`；SSH 目的地維持 `user@fd7a:115c:a1e0::5`。
-  其他 rsync 錯誤（權限、協定、連線）照舊立刻失敗，不重試。不對 `web/dist` 做快照：多一份複製換不到比重送更多的東西。
-  這時才去 acquire、才受本機名額管。缺環境變數而沒轉成的（issue #138）也是落到本機、照本機名額排。`build`／`run`／…本來就不轉，照舊排。
-  **`AM_DATA_DIR` 不是轉遠端的前提**（issue #417）：`scripts/check.sh` 為了不讓 daemon 測試吃到正式資料目錄會 `env -u AM_DATA_DIR`，
-  以前 shim 因此每次都退回本機排隊、外部主機整段閒著。現在沒有它就不帶 `--data-dir`，helper 從設定檔推（`[server] data_dir` > 設定檔所在目錄）；
-  測試行程照樣看不到它。改 `check`／`test`／`clippy` 前後的環境時不能拿掉 `AM_DAEMON_EXE`／`AM_CONFIG_PATH`——`godaemon/internal/cmd/remotecargo` 的
-  `the_check_script_env_still_offloads_without_leaking_the_data_dir` 拿 `check.sh` 實際那一行去跑 shim，把兩邊綁在一起。
-  daemon 連不上時遠端編譯照樣能跑（它不需要 daemon）。
-- `CARGO_BUILD_JOBS` 由 daemon 的 acquire 回應決定（`build.cargo_jobs`，預設 2），不吃 cargo 自己抓核心數的預設值。
 - **測試執行緒跟著名額走（issue #813、#1711）**：名額罩住整個測試執行階段（cargo 退出才放），但 `CARGO_BUILD_JOBS` 只限 rustc；測試 runner 預設依 CPU 數平行，
   多個名額可能因此把整台機器壓滿。`test`／`t` 在呼叫端沒設 `RUST_TEST_THREADS` 時，shim 注入 acquire 回應的 `test_threads`（`build.test_threads`，預設 8；
   舊 daemon 沒有此欄位也用 8；`0`＝不注入）。`nextest run` 同樣用名額值注入 `NEXTEST_TEST_THREADS`（其預設是 CPU 數）。
@@ -2921,7 +2882,7 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
   nextest 的 `NEXTEST_TEST_THREADS` 與 nextest 子指令後、`--` 之前的 `--test-threads`／`-j`（#1711）。沒超過的保留呼叫端設定；人工 shell 與 `0` 完全不動。
   `-j N`／`--jobs N`（Cargo 的 `--` 之前）同樣夾到名額的 `cargo_jobs`，非整數（`default`、負數）也夾（#1442）。不經過 shim 的 `cargo test`（ubuntu-ci、把 `~/.cargo/bin` 擺到 PATH 前面的腳本、
   非受管 shell）在這個 repo 裡由 `.cargo/config.toml` 的 `[env] RUST_TEST_THREADS = "8"` 兜底（不 `force`，環境變數優先）。
-  8 沿用 issue #202 在 32 vCPU 上量到的最快值（`[build.remote] test_threads` 同一個數字）。
+  8 沿用 issue #202 在 32 vCPU 上量到的最快值。
 - 建置跑完（不管成功失敗）都會 release；`trap ... EXIT INT TERM` 保證中斷／被砍也會放。
 - **租約失效就停（issue #128）**：TTL 租約有兩件事必須同時成立——daemon 能在持有者死掉時收回容量，**而且活著但租約已失效的持有者
   必須停止使用容量**。以前續約迴圈把失敗全吞掉，daemon 暫時連不上超過 TTL、名額被收回後 B 拿到同一個名額，A 卻還在編：
@@ -2950,7 +2911,7 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
   續約迴圈發現 shim 不在了——cargo 還活著就繼續續約（它還在用容量），cargo 也沒了就放名額、收狀態目錄、自己結束，不會永遠佔著名額。
   **租約狀態目錄的回收（issue #154）**：每次租約在 `${TMPDIR:-/tmp}` 底下建 `am-cargo-lease.<shim 的 pid>.<隨機>`（放 cargo 的 pid、失效標記）；
   正常結束、租約失效、shim 被單獨 `SIGKILL`（守衛接手收尾）都會清，但**整個 pane 被關**（process group 一起被 `SIGKILL`）時 `trap` 與守衛都沒機會跑，目錄會一直留著。
-  所以每次 shim 走到排程那一步（bot／管理員身份與 `AM_PORT` 都在之後、外部編譯與 acquire 之前）先 `am_sweep_stale_leases`，只動**自己名下、名字是 `am-cargo-lease.*` 的目錄**
+  所以每次 shim 走到排程那一步（bot／管理員身份與 `AM_PORT` 都在之後、acquire 之前）先 `am_sweep_stale_leases`，只動**自己名下、名字是 `am-cargo-lease.*` 的目錄**
   （不碰符號連結、檔案、別人的），「沒人在用」＝建它的 shim（名字裡的 pid）與前景 cargo（`pid` 檔）**都不在了**——
   只有 shim 死、cargo 還活著的不能清（守衛與 cargo 會接手收尾）；只剩續約守衛活著時清掉無妨（它發現 shim 與 cargo 都不在，只是放名額、收目錄）。舊版 shim 留下的沒有 pid 的目錄，看裡面記的 pid，再要求一小時內沒動過才收（年輕的可能正在被建）。
   pid 被別的行程借用只會讓目錄多留一陣子、不會誤刪。只掃這個 shim 自己的 `$TMPDIR`：pane 換過 `TMPDIR` 又再也沒跑過 cargo 的，那個目錄沒人掃（daemon 不知道各 pane 的 `TMPDIR`，這裡不做開機掃描）。
@@ -6079,7 +6040,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 
 **要在遠端主機確認的事**（沒有 ssh key 前無法驗）：herdr 在 Linux 的 socket 仍在 `~/.config/herdr/sessions/<s>/herdr.sock`（沒有改走
 `$XDG_RUNTIME_DIR`）；daemon 以 systemd user service 跑時要 `loginctl enable-linger`，否則登出就被收掉；搬過去之後本機就是編譯主機，
-`[build.remote]` 要拿掉（不然 cargo shim 會 ssh 回自己）；claude／codex／grok 的憑證都要是檔案（`~/.claude*/.credentials.json`、
+claude／codex／grok 的憑證都要是檔案（`~/.claude*/.credentials.json`、
 `~/.codex/auth.json`、`~/.grok/auth*`）。
 
 ## 20. 分享 bot（使用者 2026-10-03）

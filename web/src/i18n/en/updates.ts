@@ -36,7 +36,7 @@ export default {
   'Windows 尚不支援': 'Not supported on Windows yet',
   'Windows 尚不支援（{feature}）': 'Not supported on Windows yet ({feature})',
   'Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享資料夾。': 'Not supported on Windows yet: previews, SSH remote hosts, one-click updates and shared folders.',
-  'Windows 尚不支援 SSH 遠端主機與外部 Cargo。': 'SSH remote hosts and external Cargo are not supported on Windows yet.',
+  'Windows 尚不支援 SSH 遠端主機。': 'SSH remote hosts are not supported on Windows yet.',
   'herdr {version} 太舊，需要 {min} 以上；主要功能可能不能用': 'herdr {version} is too old; {min} or newer is needed and the main features may not work',
   '（{account}）': ' ({account})',
   'herdr 還沒連上': 'herdr is not connected yet',

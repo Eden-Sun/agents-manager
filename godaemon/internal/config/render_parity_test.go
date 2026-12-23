@@ -107,7 +107,7 @@ func TestConfigWritesLayOutTheFileLikeRust(t *testing.T) {
 }
 
 func TestConfigWriteParityItems(t *testing.T) {
-	const build = "[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n"
+	const build = "[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n"
 	const server = "[server]\nlisten = \"127.0.0.1:7788\"\nherdr_session = \"agents-manager\"\n\n"
 	const project = "[[projects]]\nid = \"p\"\npath = \"/p\"\nlabel = \"p\"\nmode = \"parent_child\"\nhost = \"local\"\n\n"
 	const worker = "[projects.role_policy.worker]\nn = 1\n\n"

@@ -165,7 +165,6 @@ func TestP2RoutesGoToRustUnlessTheirOwnGroupIsEnabled(t *testing.T) {
 
 var p2NeedsRuntime = []string{
 	"GET /api/bots/{id}/share",
-	"GET /api/build/remote",
 	"GET /api/changelog",
 	"GET /api/changelog/translation",
 	"GET /api/claude-api/balance",

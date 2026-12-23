@@ -140,20 +140,6 @@ max_concurrent = 2
 cargo_jobs = 2
 test_threads = 8
 lease_ttl_secs = 180
-
-[build.remote]
-enabled = false
-host = ""
-user = ""
-ssh_port = 22
-remote_root = ".cache/agents-manager/remote-cargo"
-cargo_jobs = 4
-test_threads = 8
-timeout_secs = 720
-shared_idle_hours = 3
-max_shared_dirs = 12
-max_shared_gb = 20
-max_concurrent = 0
 `
 	if string(raw) != want {
 		t.Fatalf("file:\n%s\nwant:\n%s", raw, want)

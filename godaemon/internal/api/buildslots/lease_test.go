@@ -1,7 +1,6 @@
 package buildslots
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -14,10 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -71,14 +68,9 @@ func newLeaseEnv(t *testing.T, buildToml, extraSeed string) *leaseEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prevProbe := probe
-	probe = func(remotecargo.BuildTarget, string) (uint64, uint64, error) {
-		t.Error("a build-slot lease must never probe a build machine")
-		return 0, 0, errors.New("no")
-	}
 	up := &upstreamSpy{}
 	deps.Configure(deps.Deps{DB: rw, DataDir: dir, UIToken: auth.Fixed(token), Upstream: up})
-	t.Cleanup(func() { deps.Reset(); probe = prevProbe })
+	t.Cleanup(deps.Reset)
 	if buildToml != "" {
 		if err := os.WriteFile(config.PathIn(dir), []byte(buildToml), 0o600); err != nil {
 			t.Fatal(err)
@@ -180,35 +172,6 @@ func TestAFullQueueAnswersWaitingWithTheRetryHint(t *testing.T) {
 	re := regexp.MustCompile(`^\{"active":1,"granted":false,"max_concurrent":1,"retry_after_secs":5,"since":"[^"]+"\}$`)
 	if w.Code != 200 || !re.MatchString(w.Body.String()) {
 		t.Fatal(w.Code, w.Body.String())
-	}
-}
-
-func TestTheGrantNamesTheSameMachineSlotPool(t *testing.T) {
-	newLeaseEnv(t, "[build]\nmax_concurrent = 2\n[build.remote]\nenabled = true\nhost = \"local\"\nremote_root = \"rc//root/\"\n", "")
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	v := decode(t, post("/build-slots/acquire", "holder=h", ui...))
-	if v["local_slot_dir"] != home+"/rc//root/.slots" || v["local_slot_max"] != float64(2) {
-		t.Fatal(v)
-	}
-	if _, err := os.Stat(filepath.Join(home, "rc")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("acquire must not touch the build machine's slot directory", err)
-	}
-}
-
-func TestAnEmptyHomeStillNamesARelativeSlotPoolAndAnUnsetOneNone(t *testing.T) {
-	newLeaseEnv(t, "[build]\nmax_concurrent = 2\n[build.remote]\nenabled = true\nhost = \"local\"\nremote_root = \"rc/root\"\nmax_concurrent = 3\n", "")
-	t.Setenv("HOME", "")
-	v := decode(t, post("/build-slots/acquire", "holder=h1", ui...))
-	if v["granted"] != true || v["local_slot_dir"] != "rc/root/.slots" || v["local_slot_max"] != float64(3) {
-		t.Fatal("var_os gives Some(\"\"), so Rust joins onto an empty home", v)
-	}
-	os.Unsetenv("HOME")
-	v = decode(t, post("/build-slots/acquire", "holder=h2", ui...))
-	_, hasDir := v["local_slot_dir"]
-	_, hasMax := v["local_slot_max"]
-	if v["granted"] != true || hasDir || hasMax {
-		t.Fatal("without HOME the grant names no slot pool", v)
 	}
 }
 
@@ -404,12 +367,6 @@ func TestFormsRustWouldRejectGoToRust(t *testing.T) {
 func TestShadowGuardNoLiveDBWritesAndNoBuildMachine(t *testing.T) {
 	t.Setenv("AM_BUILD_MAX_CONCURRENT", "")
 	up, live := configure(t, group, false)
-	saved := probe
-	t.Cleanup(func() { probe = saved })
-	probe = func(remotecargo.BuildTarget, string) (uint64, uint64, error) {
-		t.Error("probed a build machine")
-		return 0, 0, errors.New("no")
-	}
 	requests := []struct{ path, body string }{
 		{"/build-slots/acquire", "holder=h"},
 		{"/build-slots/acquire", "holder=h&bot_id=bot-a"},
@@ -492,16 +449,6 @@ func TestAFailedGrantKeepsTheReapsAndAnswersLikeSqlx(t *testing.T) {
 	}
 }
 
-func TestTheGrantKeepsLineSeparatorsRawLikeSerdeJSON(t *testing.T) {
-	newLeaseEnv(t, "[build]\nmax_concurrent = 2\n[build.remote]\nenabled = true\nhost = \"local\"\nremote_root = \"rc\"\n", "")
-	home := t.TempDir() + "/a\u2028b\u2029<&>"
-	t.Setenv("HOME", home)
-	w := post("/build-slots/acquire", "holder=h", ui...)
-	if want := `"local_slot_dir":"` + home + `/rc/.slots"`; !bytes.Contains(w.Body.Bytes(), []byte(want)) || bytes.Contains(w.Body.Bytes(), []byte(`\u2028`)) {
-		t.Fatal(w.Body.String())
-	}
-}
-
 func TestTheHandlersShareTheBuildSlotLock(t *testing.T) {
 	e := newLeaseEnv(t, "", "")
 	tok := e.grant("h")
@@ -519,16 +466,6 @@ func TestTheHandlersShareTheBuildSlotLock(t *testing.T) {
 		if code := <-done; code != 200 {
 			t.Fatal(req[0], code)
 		}
-	}
-}
-
-func TestANonUTF8HomeIsReportedLossilyLikeRustDisplay(t *testing.T) {
-	newLeaseEnv(t, "[build]\nmax_concurrent = 2\n[build.remote]\nenabled = true\nhost = \"local\"\nremote_root = \"rc\"\n", "")
-	base := t.TempDir()
-	t.Setenv("HOME", base+"/u\xff\xfe")
-	w := post("/build-slots/acquire", "holder=h", ui...)
-	if !utf8.Valid(w.Body.Bytes()) || !bytes.Contains(w.Body.Bytes(), []byte(`"local_slot_dir":"`+base+"/u��/rc/.slots\"")) {
-		t.Fatalf("%q", w.Body.String())
 	}
 }
 

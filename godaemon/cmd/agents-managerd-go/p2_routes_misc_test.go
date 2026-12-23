@@ -5,12 +5,6 @@ var miscP2Routes = map[string][]string{
 		"GET /api/changelog",
 		"GET /api/upstream-updates",
 	},
-	"build-remote": {
-		"GET /api/build/remote",
-		"PUT /api/build/remote",
-		"POST /api/build/remote/test",
-		"POST /api/build/remote/install-toolchain",
-	},
 	"ai-text": {
 		"POST /api/bots/{id}/voice/transcriptions",
 		"POST /api/messages/{id}/translate",

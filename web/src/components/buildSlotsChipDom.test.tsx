@@ -25,17 +25,15 @@ after(async () => {
 
 const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString()
 
-const idle: BuildSlots = { max_concurrent: 2, active: 0, slots: [], remote: { enabled: false, hosts: [] }, remote_runs: [], total_active: 0, total_waiting: 0 }
+const idle: BuildSlots = { max_concurrent: 2, active: 0, slots: [], total_active: 0, total_waiting: 0 }
 const busy: BuildSlots = {
   max_concurrent: 2,
   active: 1,
   slots: [{ holder: 'b:1', status: 'held', bot_id: 'bot-1', purpose: 'test -p agents-managerd', host: 'local', since: ago(75) }],
-  remote: { enabled: true, hosts: [{ target: 'me@box:22', local: false, active: 2, waiting: 0 }, { target: 'me@down:22', local: false, active: null, waiting: null }] },
-  remote_runs: [{ call_id: 'C1', bot_id: 'bot-1', purpose: 'clippy --workspace', since: ago(30), target: 'me@box:22' }],
-  total_active: 3,
+  total_active: 1,
   total_waiting: 0,
 }
-const queued: BuildSlots = { ...busy, total_waiting: 2, slots: [...busy.slots, { holder: 'm:2', status: 'waiting', bot_id: null, purpose: 'build', host: 'local', since: ago(5) }] }
+const queued: BuildSlots = { ...busy, total_waiting: 1, slots: [...busy.slots, { holder: 'm:2', status: 'waiting', bot_id: null, purpose: 'build', host: 'local', since: ago(5) }] }
 
 async function serving<T>(snap: BuildSlots, fn: () => Promise<T>): Promise<{ result: T; calls: number }> {
   const orig = rawTransport.request.bind(rawTransport)
@@ -71,20 +69,17 @@ it('0 個建置：淡色「建置 0」，與 RAM 徽章同一套 mem-badge 外�
   })
 })
 
-it('有建置：數字是本機＋遠端合計，tooltip 列出每格與每台', async () => {
+it('有建置：數字是進行中的合計，tooltip 列出每格', async () => {
   resetStoreForTest()
   useStore.setState({ bots: [{ id: 'bot-1', name: 'reviewer' }] } as never)
   await serving(busy, async () => {
     await mount(<BuildSlotsChip />)
     await until(() => chip() !== null, '晶片畫出來')
     const c = chip()!
-    assert.equal(shown(), '建置 3')
+    assert.equal(shown(), '建置 1')
     assert.ok(!c.classList.contains('idle'))
     const tip = c.title
     assert.match(tip, /本機 · test -p agents-managerd · reviewer · 1m1\d/)
-    assert.match(tip, /me@box:22 · clippy --workspace · reviewer · 3\ds/)
-    assert.match(tip, /me@down:22：讀不到名額/)
-    assert.match(tip, /me@box:22：2 個進行中、0 個排隊/)
   })
 })
 
@@ -93,11 +88,11 @@ it('有排隊：顯示「建置 N＋M」，推送會即時換數字', async () =
   await serving(queued, async () => {
     await mount(<BuildSlotsChip />)
     await until(() => chip() !== null, '晶片畫出來')
-    assert.equal(shown(), '建置 3＋2')
-    assert.equal(chip()!.getAttribute('aria-label'), '建置 3＋2 排隊')
+    assert.equal(shown(), '建置 1＋1')
+    assert.equal(chip()!.getAttribute('aria-label'), '建置 1＋1 排隊')
     assert.ok(chip()!.classList.contains('queued'))
-    handleFrame(useStore.setState, useStore.getState, { type: 'build_slots_updated', data: { ...idle, total_active: 1, slots: [{ ...busy.slots[0] }] } })
-    await until(() => shown() === '建置 1', '推送後換成 1')
+    handleFrame(useStore.setState, useStore.getState, { type: 'build_slots_updated', data: { ...idle, total_active: 2, slots: [{ ...busy.slots[0] }, { ...busy.slots[0], holder: 'b:2' }] } })
+    await until(() => shown() === '建置 2', '推送後換成 2')
     assert.ok(!chip()!.classList.contains('queued'))
   })
 })

@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"unicode/utf8"
 
@@ -22,7 +21,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildcounts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildlease"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
 	"modernc.org/sqlite"
 )
 
@@ -289,12 +287,6 @@ func postAcquire(w http.ResponseWriter, r *http.Request) {
 			"cargo_jobs":     cfg.CargoJobs,
 			"test_threads":   cfg.EffectiveTestThreads(),
 			"lease_ttl_secs": cfg.LeaseTTLSecs,
-		}
-		if home, ok := os.LookupEnv("HOME"); ok {
-			if dir, max, ok := cfg.SameMachineSlotPool(home); ok {
-				out["local_slot_dir"] = utf8lossy.String([]byte(dir))
-				out["local_slot_max"] = max
-			}
 		}
 		writeJSON(w, http.StatusOK, out)
 	case buildlease.Waiting:

@@ -107,9 +107,6 @@ func check(cfg config.Config) string {
 		}
 		seenHosts[h.Name] = true
 	}
-	if p := cfg.Build.Remote.SSHPort; p != nil && *p == 0 {
-		return "[build.remote] ssh_port must be 1..65535"
-	}
 	for _, i := range cfg.Identities {
 		if !validSlugName(i.Name) {
 			return fmt.Sprintf("invalid identity name `%s` (must match %s)", i.Name, slugNameRE)

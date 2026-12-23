@@ -149,7 +149,6 @@ func TestShadowReplayServesBuildSlotsFromTheShadowCopyOnly(t *testing.T) {
 		}
 	}
 	resBody := `{"active":1,"cargo_jobs":2,"lease_ttl_secs":180,"max_concurrent":2,` +
-		`"remote":{"checked_at":null,"enabled":false,"hosts":[],"reason":null,"remote_reachable":null,"target":null},"remote_runs":[],` +
 		`"slots":[{"bot_id":null,"expires_at":"2099-01-01T00:00:00.000Z","holder":"alive","host":"local","last_seen":"2026-12-08T00:00:00.000Z","purpose":"test","since":"2026-12-08T00:00:00.000Z","status":"held"}],` +
 		`"test_threads":8,"total_active":1,"total_waiting":0}`
 	line, err := json.Marshal(map[string]any{

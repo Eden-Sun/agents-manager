@@ -89,15 +89,6 @@ am_cargo_is_heavy() {
     esac
 }
 
-# issue #104：跨平台 V1 只 offload verification。build/run 留本機，因為 Linux/x86_64 artifact
-# 不能拿回 Apple Silicon macOS 當成本機 binary 用。
-am_remote_cargo_eligible() {
-    case "$1" in
-        c | check | t | test | clippy) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
 # 會跑測試的子指令（issue #813）：名額本來就罩住整個 test run（cargo 退出才放），但 `CARGO_BUILD_JOBS` 只限 rustc；測試 runner
 # 預設依 CPU 數平行，6 個名額一起跑時會遠超過整台機器的負載預算。
 am_cargo_runs_tests() {
@@ -120,17 +111,6 @@ am_cargo_runs_tests() {
             ;;
         *) return 1 ;;
     esac
-}
-
-# 外部編譯（`remote-cargo` helper）需要的兩樣東西；缺哪個就回哪個的名字，空字串＝齊了。
-# `AM_DAEMON_EXE` 指到的檔案不能執行（binary 被換掉／搬走）也算缺。
-# `AM_DATA_DIR` 不在裡面（issue #417）：`scripts/check.sh` 為了不讓測試吃到正式資料目錄會清掉它，
-# 當成前提的話每一次 check.sh 都退回本機排隊；沒有就不帶 `--data-dir`，helper 從設定檔推。
-am_remote_cargo_missing() {
-    _miss=""
-    { [ -n "${AM_DAEMON_EXE:-}" ] && [ -x "$AM_DAEMON_EXE" ]; } || _miss="$_miss AM_DAEMON_EXE"
-    [ -n "${AM_CONFIG_PATH:-}" ] || _miss="$_miss AM_CONFIG_PATH"
-    printf '%s' "${_miss# }"
 }
 
 # `http://127.0.0.1:$AM_PORT` 的埠。**本機** bot 的 pane 一定有 `AM_PORT`（daemon 注入）；人工 host shell 沒有，
@@ -485,43 +465,6 @@ am_caller_gone() {
     ! kill -0 "$_parent" 2>/dev/null
 }
 
-# 拿遠端熱池的一顆名額（`<dir>/<n>` 的 flock）給本機原生 cargo：全滿就排隊、每 2 秒再試。呼叫端已經不在了就回 1（呼叫端收尾）。
-# fd 7 留在這個 shell 裡，exec 出去的子行程都會繼承，所以持有到 cargo 結束；呼叫端要在 cargo 結束後 `exec 7>&-`。
-am_take_pool_slot() {
-    _pdir=$1
-    _pmax=$2
-    case "$_pmax" in *[!0-9]* | '') return 0 ;; esac
-    [ "$_pmax" -gt 0 ] || return 0
-    if ! command -v flock >/dev/null 2>&1; then
-        printf 'agents-manager: 這台沒有 flock，本機 cargo 無法跟遠端熱池共用名額，只受本機名額管\n' >&2
-        return 0
-    fi
-    mkdir -p "$_pdir" 2>/dev/null || {
-        printf 'agents-manager: 建不出 %s，本機 cargo 無法跟遠端熱池共用名額\n' "$_pdir" >&2
-        return 1
-    }
-    _pq=0
-    while :; do
-        _pi=1
-        while [ "$_pi" -le "$_pmax" ]; do
-            if exec 7>>"$_pdir/$_pi" && flock -n 7; then
-                return 0
-            fi
-            { exec 7>&-; } 2>/dev/null
-            _pi=$((_pi + 1))
-        done
-        if [ "$_pq" = 0 ]; then
-            printf 'agents-manager: 本機 cargo 與遠端熱池共用的 %s 個名額滿了，排隊等一個空出來……\n' "$_pmax" >&2
-            _pq=1
-        fi
-        if am_caller_gone; then
-            printf 'agents-manager: 呼叫端已經結束，不再等熱池名額\n' >&2
-            return 1
-        fi
-        sleep 2
-    done
-}
-
 am_cargo() {
     # 遞迴保險絲：萬一 `am_is_shim` 認不出某一份 shim（被改過檔頭、或別的專案裝了同名 wrapper），
     # 兩份 shim 會互相把對方當成真 cargo 一路 fork 下去。寧可大聲失敗，也不要 fork 到機器躺平。
@@ -564,7 +507,7 @@ am_cargo() {
         exec "$_real" "$@"
     }
     # 不知道 daemon 在哪（遠端 bot 的 pane）：不猜位址、一通 curl 都不打，明講原因、直接跑。遠端那台的編譯本來就
-    # 不受這台 daemon 的名額管；外部編譯（`remote-cargo`）也用不上——那是本機 pane 的事，遠端 pane 沒有 helper 的環境變數。
+    # 不受這台 daemon 的名額管。
     _port=$(am_build_port) || {
         printf 'agents-manager: 這個 pane 有 bot 身份卻沒有 AM_PORT（遠端主機連不到 daemon，或環境變數沒帶進來），不知道 daemon 在哪、不會去猜 127.0.0.1，這次 cargo 不排程，直接跑\n' >&2
         exec "$_real" "$@"
@@ -575,30 +518,6 @@ am_cargo() {
     _bot_id="${AM_BOT_ID:-}"
     _purpose=$(printf '%s' "$*" | cut -c1-200)
     _url="http://127.0.0.1:${_port}/build-slots"
-
-    # 外部 Cargo worker（issue #104）：會轉到遠端的指令**不佔本機的建置名額**（issue #155）——名額管的是本機的
-    # RAM／CPU，遠端編譯不吃它；以前先拿名額再決定轉不轉，`max_concurrent=2` 時全部走遠端也只能同時跑 2 個。
-    # helper 本身讀 config + 0600 secret file，pane 不會拿到 SSH 密碼。
-    # 125 = 設定在 pane 啟動後被關掉／這個指令不適合 offload（**還沒有**在遠端動手），退回本機：
-    # 這時才落到下面去拿本機名額；其他非 0 = 遠端驗證真的失敗，原樣回報，不能偷偷改成本機成功。
-    #
-    # pane 缺 helper／config 的位置時**不能靜默退回本機**（issue #138）：整批子 agent 因此在本機排隊，
-    # 而沒有人知道外部編譯根本沒生效。缺哪個就講哪個。
-    if am_remote_cargo_eligible "$_sub"; then
-        _remote_missing=$(am_remote_cargo_missing)
-        if [ -n "$_remote_missing" ]; then
-            printf 'agents-manager: 外部編譯沒有啟用：這個 pane 缺 %s（沒設，或指到的檔案不能執行），這次 %s 在本機跑\n' "$_remote_missing" "${_sub:-cargo}" >&2
-        else
-            # The omitted --engine is the Cargo-default wire format; keep old daemon CLIs compatible.
-            if [ -n "${AM_DATA_DIR:-}" ]; then
-                "$AM_DAEMON_EXE" remote-cargo --config "$AM_CONFIG_PATH" --data-dir "$AM_DATA_DIR" --cwd "$PWD" -- "$@"
-            else
-                "$AM_DAEMON_EXE" remote-cargo --config "$AM_CONFIG_PATH" --cwd "$PWD" -- "$@"
-            fi
-            _remote_rc=$?
-            [ "$_remote_rc" -eq 125 ] || exit "$_remote_rc"
-        fi
-    fi
 
     # 明講的 bypass（issue #128）：使用者／agent 自己決定這次不經過排程器（排程器壞了又急著編）。是明確的選擇，不是連線錯誤自動取得的。
     if [ -n "${AM_CARGO_BYPASS_SCHEDULER:-}" ]; then
@@ -729,8 +648,6 @@ am_cargo() {
     _ttl=$(am_json_field lease_ttl_secs "$_resp")
     case "$_jobs" in *[!0-9]* | '') _jobs=2 ;; esac
     case "$_ttl" in *[!0-9]* | '') _ttl=180 ;; esac
-    _pool_dir=$(am_json_field local_slot_dir "$_resp")
-    _pool_max=$(am_json_field local_slot_max "$_resp")
     # 測試執行緒上限跟著名額走（issue #813、#1711）：libtest 用 `RUST_TEST_THREADS`，nextest 用 `NEXTEST_TEST_THREADS`。
     # 呼叫端設的值不超過名額就尊重；沒設才注入名額回應的 `test_threads`。舊 daemon 沒有欄位＝用預設 8；`0`＝daemon 明講不設。
     _test_env=""
@@ -890,19 +807,10 @@ am_cargo() {
         am_lease_lost_exit
     fi
 
-    # 本機原生 cargo 跟遠端熱池守同一組名額（`[build.remote]` 指到這台時）：熱池拿 `<remote_root>/.slots/<n>` 的 flock 罩住整段編譯，
-    # 名額回應帶了那個目錄與份數（沒帶＝舊 daemon，或熱池不在這台，就不加這一道）。拿到的 flock 留在 fd 7，跟著 exec 鏈傳給守衛與 cargo；
-    # cargo 結束（正常或被砍）fd 全關，名額就放。
-    am_take_pool_slot "$_pool_dir" "$_pool_max" || {
-        _release
-        trap - EXIT INT TERM
-        exit 1
-    }
     # `$_test_env` 不加引號：空的就不展開成任何參數，有值時是一個不含空白的 `RUST_TEST_THREADS=N`。
     env AM_BUILD_SLOT_HELD=1 AM_REAL_CARGO="$_real" CARGO_BUILD_JOBS="$_jobs" $_test_env \
         sh -c "$_guard_sh" am-guarded "$_state/pid" "$_real" "$@"
     _cargo_rc=$?
-    { exec 7>&-; } 2>/dev/null
     if am_lease_lost_now "$_cargo_rc"; then
         am_lease_lost_exit
     fi

@@ -5,19 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
-	"reflect"
-	"strconv"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildcounts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -103,7 +97,7 @@ func TestTheShadowHandleIsServedByGo(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"max_concurrent", "cargo_jobs", "test_threads", "lease_ttl_secs", "active", "slots", "remote", "remote_runs", "total_active", "total_waiting"} {
+	for _, k := range []string{"max_concurrent", "cargo_jobs", "test_threads", "lease_ttl_secs", "active", "slots", "total_active", "total_waiting"} {
 		if _, ok := v[k]; !ok {
 			t.Errorf("missing %s: %v", k, v)
 		}
@@ -149,12 +143,6 @@ func TestTheRouteIsRegisteredUserOnly(t *testing.T) {
 	}
 }
 
-func TestTheHandlerNeverRunsTheLockingCountScript(t *testing.T) {
-	if reflect.ValueOf(probe).Pointer() != reflect.ValueOf(buildcounts.ShadowProbe).Pointer() {
-		t.Fatal("the Go handler only runs on the shadow handle and must not flock remote slots")
-	}
-}
-
 func TestWithoutADatabaseTheHandlerGoesToRust(t *testing.T) {
 	up, _ := configure(t, group, true)
 	d := *deps.Current()
@@ -164,42 +152,5 @@ func TestWithoutADatabaseTheHandlerGoesToRust(t *testing.T) {
 	getStatus(w, httptest.NewRequest(http.MethodGet, "/api/build-slots", nil))
 	if w.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatal(w.Code, up.hits)
-	}
-}
-
-func TestTheHandlerTellsAnEmptyHomeFromAnUnsetOne(t *testing.T) {
-	saved := probe
-	t.Cleanup(func() { probe = saved })
-	probe = func(remotecargo.BuildTarget, string) (uint64, uint64, error) { return 3, 0, nil }
-	home := os.Getenv("HOME")
-	for _, c := range []struct {
-		set        bool
-		hostActive float64
-		total      float64
-	}{{true, 2, 3}, {false, 3, 4}} {
-		t.Setenv("HOME", home)
-		_, h := configure(t, group, true)
-		if c.set {
-			t.Setenv("HOME", "")
-		} else {
-			t.Setenv("HOME", "x")
-			os.Unsetenv("HOME")
-		}
-		cfg := "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"localhost\"\nremote_root = \"/srv/home-env-" + strconv.FormatBool(c.set) + "\"\n"
-		if err := os.WriteFile(config.PathIn(deps.Current().DataDir), []byte(cfg), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := h.Exec("INSERT INTO build_slots (holder, token, bot_id, purpose, host, status, since, last_seen, expires_at) VALUES ('live', 't', NULL, 'test', 'local', 'held', '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', '2099-01-01T00:05:00.000Z')"); err != nil {
-			t.Fatal(err)
-		}
-		w := get("X-AM-Token", token)
-		var v map[string]any
-		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
-			t.Fatal(w.Code, w.Body.String())
-		}
-		row := v["remote"].(map[string]any)["hosts"].([]any)[0].(map[string]any)
-		if row["active"] != c.hostActive || v["total_active"] != c.total {
-			t.Fatalf("HOME set=%v: Rust var_os deducts the same-machine pool only when HOME is set, even to \"\": %v %v", c.set, row, v["total_active"])
-		}
 	}
 }

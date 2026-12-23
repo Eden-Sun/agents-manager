@@ -72,7 +72,7 @@ func TestCoreValidatesInShadowMode(t *testing.T) {
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
-	unchecked := []string{"eventbus", "lifecycle_agyimages", "lifecycle_codexhistory", "lifecycle_observe_bind", "misc_state", "build_remote", "api_botstart",
+	unchecked := []string{"eventbus", "lifecycle_agyimages", "lifecycle_codexhistory", "lifecycle_observe_bind", "misc_state", "api_botstart",
 		"projects_api", "botops_api", "runners_watch", "ai_text", "relay_sweep", "lifecycle_relaywatch", "lifecycle_finish", "outbox", "meta_autostop"}
 	for _, name := range unchecked {
 		if !slices.ContainsFunc(domains, func(d domain) bool { return d.name == name }) {

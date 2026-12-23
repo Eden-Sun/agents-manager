@@ -134,9 +134,5 @@ func rows(v any, pick func(any) []any) []any {
 
 func digest(v map[string]any) []any {
 	slots := rows(v["slots"], func(s any) []any { return []any{field(s, "holder"), field(s, "status")} })
-	hosts := rows(field(v["remote"], "hosts"), func(h any) []any {
-		return []any{field(h, "target"), field(h, "active"), field(h, "waiting")}
-	})
-	runs := rows(v["remote_runs"], func(r any) []any { return []any{field(r, "call_id"), field(r, "target")} })
-	return []any{v["total_active"], v["total_waiting"], slots, hosts, runs}
+	return []any{v["total_active"], v["total_waiting"], slots}
 }

@@ -134,8 +134,8 @@ func decode(t *testing.T, s string) map[string]any {
 }
 
 func TestDigestIgnoresLeaseRenewals(t *testing.T) {
-	a := decode(t, `{"total_active":1,"total_waiting":0,"slots":[{"holder":"h","status":"held","expires_at":"1"}],"remote":{"hosts":[]},"remote_runs":[]}`)
-	b := decode(t, `{"total_active":1,"total_waiting":0,"slots":[{"holder":"h","status":"held","expires_at":"2"}],"remote":{"hosts":[]},"remote_runs":[]}`)
+	a := decode(t, `{"total_active":1,"total_waiting":0,"slots":[{"holder":"h","status":"held","expires_at":"1"}]}`)
+	b := decode(t, `{"total_active":1,"total_waiting":0,"slots":[{"holder":"h","status":"held","expires_at":"2"}]}`)
 	if !equalDigest(a, b) {
 		t.Fatal("a lease renewal does not change the digest")
 	}
@@ -152,13 +152,13 @@ func equalDigest(a, b map[string]any) bool {
 }
 
 func TestDigestShape(t *testing.T) {
-	v := decode(t, `{"total_active":3,"total_waiting":1,"slots":[{"holder":"h","status":"held"}],"remote":{"hosts":[{"target":"me@a","active":2,"waiting":null,"x":1}]},"remote_runs":[{"call_id":"c","target":"me@a","pid":9}]}`)
+	v := decode(t, `{"total_active":3,"total_waiting":1,"slots":[{"holder":"h","status":"held"}]}`)
 	got, _ := json.Marshal(digest(v))
-	if string(got) != `[3,1,[["h","held"]],[["me@a",2,null]],[["c","me@a"]]]` {
+	if string(got) != `[3,1,[["h","held"]]]` {
 		t.Fatalf("digest = %s", got)
 	}
 	got, _ = json.Marshal(digest(map[string]any{}))
-	if string(got) != `[null,null,[],[],[]]` {
+	if string(got) != `[null,null,[]]` {
 		t.Fatalf("empty digest = %s", got)
 	}
 }
@@ -182,7 +182,7 @@ func (e *events) Emit(_ context.Context, kind string, payload any) error {
 func TestThePushOnlyEmitsWhenSomeoneListensAndTheDigestChanges(t *testing.T) {
 	ctx := context.Background()
 	listeners, snaps := 0, 0
-	snap := `{"total_active":1,"total_waiting":0,"slots":[{"holder":"h","status":"held","expires_at":"1"}],"remote":{"hosts":[]},"remote_runs":[]}`
+	snap := `{"total_active":1,"total_waiting":0,"slots":[{"holder":"h","status":"held","expires_at":"1"}]}`
 	var snapErr error
 	ev := &events{}
 	p := NewPusher(portstest.NewFakeClock(0), func() int { return listeners }, func(context.Context) (map[string]any, error) {

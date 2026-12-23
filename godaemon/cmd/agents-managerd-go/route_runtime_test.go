@@ -6,7 +6,6 @@ import (
 	resetAIAPI "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	resetAITEXT "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
 	resetBotops "github.com/Eden-Sun/agents-manager/godaemon/internal/api/botops"
-	resetBuildRemote "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildremote"
 	resetCclass "github.com/Eden-Sun/agents-manager/godaemon/internal/api/cclass"
 	resetDeploy "github.com/Eden-Sun/agents-manager/godaemon/internal/api/deploy"
 	resetGithub "github.com/Eden-Sun/agents-manager/godaemon/internal/api/github"
@@ -37,7 +36,6 @@ func releaseRouteRuntimes() {
 	resetAIAPI.Reset()
 	resetAITEXT.Reset()
 	resetBotops.Reset()
-	resetBuildRemote.Reset()
 	resetCclass.Reset()
 	resetDeploy.Reset()
 	resetGithub.Reset()

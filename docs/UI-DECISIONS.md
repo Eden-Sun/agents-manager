@@ -671,8 +671,6 @@ daemon 這幾天把「寫不進 DB」改成 fail closed：外面的副作用做�
 - **`503 delivery_state_uncommitted`／`send_now_state_uncommitted` 且 `sent` 不是 `false`＝已送出**：`sendPrompt` 回 `true`（輸入框清掉、排隊的不放回去）、鎖上那一回合、通知「已送出…不要重送」。回 `false` 會讓輸入框留著同一段字、flush 又用新的 client_request_id 送一次（API.md §5）。`sent:false`（herdr 拒收）才維持沒送出。「請 AGM 現在重建」同理，落在「已送出但送達不明」，不說「送給 AGM 失敗」。
 - **插隊送出 200 的 `send_now`**：`interrupted`／`idle` 是成功；`not_sent`＝送出鍵沒生效，這一則沒送出、字可能還留在終端輸入框（輸入框保留、通知指向終端）；`unknown`＝不知道生效沒有，說結果不明、先別重送，不記進行中的本地回合（那一則已是 failed，沒有回合可「放棄」）。不再一律說「claude 太舊、照一般方式送出」。
 - **409／503 顯示人話**：`composer_busy`／`resume_unverified`／`transcript_*`／`host_unreadable` 等打字前擋下的 409 有固定說法（沒送出、怎麼辦）；帶人話 `message` 的（維護窗口、`interrupt_unconfirmed`、`identity_login_unavailable`、`default_session`…）直接顯示 daemon 的 `message`，不顯示 `reason` 代碼——**不論有沒有 `retryable`**：`reason` 是機器 key、`message` 才是給人看的（API.md），以前只有 `retryable:true` 才用 `message`，登入找不到 CLI、default session 的 bot 不給開關這兩條只剩代碼（#233）。
-- **外部 Cargo「測試連線」先存再測**：`POST /api/build/remote/test` 測的是已儲存的設定；表單有沒存的改動就先存，結果寫明測的是 `user@host`。
-- 截圖：`docs/screenshots/remote-cargo-test-saves-first/`。
 
 ## 輸入框卡著草稿：輸入列上方常駐一條，送出框裡那段／清掉再送我這則（2026-09-26）
 
@@ -896,8 +894,8 @@ cc1 的 bot 好幾個回合都收在 `authentication_failed`，對話只寫「�
 
 - **新增身份的 env 文字框不靜靜丟掉打錯的行**（2026-10-02 審查）：少打 `=`、key 帶空白或數字開頭、重複的 key、值留空（`CLAUDE_CONFIG_DIR=`，#1750），逐行列出錯在第幾行並鎖住「新增身份」——丟掉的話身份的 env 變空的，悄悄用了預設帳號。身份列與 tooltip 顯示 env 時，名字含 KEY／TOKEN／SECRET／PASSW／CREDENTIAL 的值遮成 `••••••`（會被截圖、被旁人看到）。⟳ 重啟徽章在 `needs_restart` 為真、但改的是已知落差欄位（model／effort／fast／identity）以外的東西（人設、args、env）時也留著，顯示「設定已改需重啟」，不只在設定面板開著時才看得到。
 - **設定裡既有的空值 env 身份在身份列標警示**（#1883）：config.toml 已存在的 `CLAUDE_CONFIG_DIR=` 這類空值（#1750 之前存下或手寫），列上多一行警示色「⚠ env KEY 的值是空的，這個身份會悄悄用預設帳號」；只標示，不自動改寫 config.toml、不擋載入（截圖 `docs/screenshots/identity-empty-env/`）。
-- **主機與外部 Cargo 表單的欄位檢查跟 daemon 同一條規則**（2026-10-02 審查，`lib/hostForm`、`lib/remoteCargoForm`）：ssh 目標（不能空、不能 `-` 開頭、`@` 後面也不行、不能有空白）、herdr_session（1–64 字英數開頭）、port（1–65535 的整數）、外部 Cargo 的主機／帳號（`A-Za-z0-9._-`，主機可有 `:`，不能 `-` 開頭）、工作目錄（`A-Za-z0-9._-/`，不含 `..`）、cargo jobs（1–64，daemon 會把更大的悄悄截成 64）。不合就在欄位下講原因、鎖住送出，**不再把打錯的數字悄悄收斂成預設值**（以前 port「2222x」變成 22，連到別的埠、也沒有任何提示）。
-- **關分頁／重整的 `beforeunload` 確認**（`hooks/useUnsavedGuard`）：Bot 設定面板有未儲存變更、外部 Cargo 表單改了沒存（比對「按儲存會送出的值」，初始讀取失敗則比對表單預設值；讀失敗時表單沒動過就不能儲存（否則會用預設值蓋掉 daemon 的設定，#1343），並提供「重新讀取」）、新增主機／新增身份的任何欄位打了一半（也包含名稱仍空白的進階欄位／env）、專案改名打到一半時，瀏覽器會問一聲；存了、改回原樣、面板關掉就不攔。儲存請求等待期間較晚輸入的欄位不被舊回應清掉。面板自己的「放棄未儲存？」只擋得住面板內的關閉。
+- **主機表單的欄位檢查跟 daemon 同一條規則**（2026-10-02 審查，`lib/hostForm`）：ssh 目標（不能空、不能 `-` 開頭、`@` 後面也不行、不能有空白）、herdr_session（1–64 字英數開頭）、port（1–65535 的整數）。不合就在欄位下講原因、鎖住送出，**不再把打錯的數字悄悄收斂成預設值**（以前 port「2222x」變成 22，連到別的埠、也沒有任何提示）。
+- **關分頁／重整的 `beforeunload` 確認**（`hooks/useUnsavedGuard`）：Bot 設定面板有未儲存變更、新增主機／新增身份的任何欄位打了一半（也包含名稱仍空白的進階欄位／env）、專案改名打到一半時，瀏覽器會問一聲；存了、改回原樣、面板關掉就不攔。儲存請求等待期間較晚輸入的欄位不被舊回應清掉。面板自己的「放棄未儲存？」只擋得住面板內的關閉。
 - **claude 一律在獨立的主機 shell 跑 `claude auth login`**（SPEC §16.3a），不送 `/login` 進 bot 的 pane：有身份走 daemon 的 `…/identities/{identity}/login`（env 由 daemon 照主機偵測到的設定組、`$HOME` 在那台展開，登完重驗、收 pane），沒綁身份開 shell 打不帶 env 的那行。
   入口三個：auth 失敗那則訊息、Bot 設定的「登入 / 切換帳號」、額度 popover「未登入」列。額度 popover 的「未登入」列不看有沒有讀數：登出前留下的舊讀數照畫，下面寫「上面是登出前的舊讀數」並給同一個登入鈕（2026-10-30 本機 cc1：10-25 登出後格子一直灰著，登入鈕卻只在完全沒讀數時才出現）。grok 這次不動，仍把 `/login` 送進 bot（使用者要改的是 claude）。
 - **auth 失敗那則訊息底下兩顆鍵**：「立即登入」（primary）與「登入好了，重試」。重試＝重新偵測身份，確定還沒登入就只提示；否則重送上一則使用者訊息。
@@ -1290,9 +1288,9 @@ Codex 即使沒有 context 讀數，狀態列仍顯示手動「壓縮」按鈕�
 - 只改顯示：daemon 的 `prompt_cache` 投影、CLI 設定、實際 auto compact 門檻都不動。
 - 實作：`web/src/lib/codexContextWindow.ts`（純函式）；`StatusLineBar`（ChatPanel）使用它。截圖：`docs/screenshots/sol-context-500k/`（2026-10-14，真 daemon 的 ag sol-fork：150469 token → 30.1%、`150k/500k`）。
 
-## 外部 Cargo 沒勾選就收起來；側欄拿掉「AGM 總管」（2026-10-04 使用者）
+## 側欄拿掉「AGM 總管」（2026-10-04 使用者）；外部 Cargo 移除（2026-12-23 使用者）
 
-- **外部 Cargo 主機**（環境設定→主機）：「啟用外部 Cargo verification」沒勾時，只顯示標題、說明、勾選框與「儲存」（取消啟用也要能存）；主機／帳號／port／jobs／工作目錄／密碼與「測試連線」勾選後才展開。隱藏不等於清空：欄位 state 與已存值原樣保留，取消勾選再儲存只送 `enabled:false`，host／user 等照舊、沒打密碼就不帶 `password`。表單有不合法值時，錯誤清單照常顯示（即使欄位收起來），以免儲存鍵被擋卻看不到原因。
+- **外部 Cargo**：repo 已沒有 Rust，整個功能移除（設定面板、`/api/build/remote*`、`remote-cargo` helper、cargo shim 的轉遠端分支）。舊 config.toml 留著的 `[build.remote]` 不影響啟動，也不會被改寫掉。
 - **「AGM 總管」入口**：使用者說這個功能沒用、從來沒點過，側欄的按鈕與 Modal 拿掉。`SupervisorPanel`、`api/supervisor.ts`、daemon 端點都留著（元件只是不掛載）；AGM bot 本身與它的對話照常。原本只有這裡能做的操作改走 CLI：`agm supervisor`（狀態、交辦）、`agm supervisor-{setup,start,stop,fallback}`、`agm responder …`、`agm health`（故障）。
 
 ## shell 裡自己跑的 agent 照樣能打字（2026-10-04 使用者）

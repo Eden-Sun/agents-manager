@@ -19,20 +19,6 @@ max_concurrent = 2
 cargo_jobs = 2
 test_threads = 8
 lease_ttl_secs = 180
-
-[build.remote]
-enabled = false
-host = ""
-user = ""
-ssh_port = 22
-remote_root = ".cache/agents-manager/remote-cargo"
-cargo_jobs = 4
-test_threads = 8
-timeout_secs = 720
-shared_idle_hours = 3
-max_shared_dirs = 12
-max_shared_gb = 20
-max_concurrent = 0
 `
 
 const contractProject = `[[projects]]
@@ -147,13 +133,13 @@ func TestUndoRestoresTwoProjectsAfterAnExternalEditWithoutAFinalNewline(t *testi
 }
 
 func TestStoreRejectsAnInexactIntegerAndKeepsTheLastGoodConfig(t *testing.T) {
-	const good = "[server]\nherdr_session = 'mine'\n[build.remote]\nmax_load = 9007199254740991\n"
-	const bad = "[server]\nherdr_session = 'broken'\n[build.remote]\nmax_load = 9007199254740993\n"
+	const good = "[server]\nherdr_session = 'mine'\n[judge]\ntranslate_min_probability = 9007199254740991\n"
+	const bad = "[server]\nherdr_session = 'broken'\n[judge]\ntranslate_min_probability = 9007199254740993\n"
 	path := scratch(t, good)
 	s := openStore(t, path)
 	before, err := s.Get()
-	if err != nil || before.Build.Remote.MaxLoad != 1<<53-1 {
-		t.Fatalf("safe integer: max_load=%v err=%v", before.Build.Remote.MaxLoad, err)
+	if err != nil || before.Judge.TranslateMinProbability != 1<<53-1 {
+		t.Fatalf("safe integer: translate_min_probability=%v err=%v", before.Judge.TranslateMinProbability, err)
 	}
 	externalWrite(t, path, bad)
 	if _, err := config.Load(filepath.Dir(path)); err == nil {
@@ -175,7 +161,7 @@ func TestStoreRejectsAnInexactIntegerAndKeepsTheLastGoodConfig(t *testing.T) {
 }
 
 func TestStoreRefusesToRewriteAFileContainingNaN(t *testing.T) {
-	const text = "# keep\n[build.remote]\nmax_load = nan # unknown\n"
+	const text = "# keep\n[judge]\ntranslate_min_probability = nan # unknown\n"
 	path := scratch(t, text)
 	s := openStore(t, path)
 	err := s.Update(t.Context(), setHerdr("edited"))
@@ -184,7 +170,7 @@ func TestStoreRefusesToRewriteAFileContainingNaN(t *testing.T) {
 	}
 	checkContractBytes(t, path, text)
 	got, err := s.Get()
-	if err != nil || !math.IsNaN(got.Build.Remote.MaxLoad) || got.Server.HerdrSession != config.DefaultConfig().Server.HerdrSession {
+	if err != nil || !math.IsNaN(got.Judge.TranslateMinProbability) || got.Server.HerdrSession != config.DefaultConfig().Server.HerdrSession {
 		t.Fatalf("unexpected state after refusal: %v", err)
 	}
 }
