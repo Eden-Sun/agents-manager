@@ -86,14 +86,14 @@ func (rv Resolver) botCheck(bot string, r *http.Request) *Rejection {
 	escaped := r.URL.EscapedPath()
 	segs, decodeOK := decodedSegments(escaped)
 	ctx := configcheck.WithHTTPCaller(r.Context(), configcheck.DescribeRequest(r, &bot, nil))
-	if rej := rv.botSection(ctx, bot, r.Method, r.URL, segs, decodeOK); rej != nil {
+	pol, hasPol := policyFor(r.Method, r.URL)
+	if rej := rv.botSection(ctx, bot, r.Method, r.URL, segs, decodeOK, pol, hasPol); rej != nil {
 		return rej
 	}
-	if rej := rv.agmGate(bot, r.Method, escaped); rej != nil {
-		return rej
-	}
-	if isGetOrHead(r.Method) && handlerUserOnly(escaped) {
-		return userOnly()
+	if hasPol && pol == policyAgmGate {
+		if rej := rv.roleRequired(bot); rej != nil {
+			return rej
+		}
 	}
 	if isSpawnAuthority(r.Method, escaped) {
 		return rv.spawnAuthority(bot)
@@ -101,17 +101,7 @@ func (rv Resolver) botCheck(bot string, r *http.Request) *Rejection {
 	return nil
 }
 
-func handlerUserOnly(escaped string) bool {
-	for _, pattern := range handlerUserOnlyGET {
-		if patternMatches(pattern, escaped) {
-			return true
-		}
-	}
-	return false
-}
-
-func (rv Resolver) botSection(ctx context.Context, caller, method string, u *url.URL, segs []string, decodeOK bool) *Rejection {
-	pol, hasPol := policyFor(method, u)
+func (rv Resolver) botSection(ctx context.Context, caller, method string, u *url.URL, segs []string, decodeOK bool, pol policy, hasPol bool) *Rejection {
 	role, err := rv.roleOf(caller)
 	if err != nil {
 		return unavailable()
@@ -179,7 +169,7 @@ func (rv Resolver) policyAllows(ctx context.Context, pol policy, isRole bool, ca
 		}
 		ok, err = rv.fleetCodexStopHookRoute(ctx, caller, method, segs)
 		return ok, false, err
-	case policyAnyBot, policyAgmRole, policyServiceOnly, policyUIOnly:
+	case policyAnyBot, policyAgmRole, policyServiceOnly, policyUIOnly, policyAgmGate:
 	}
 	return true, false, nil
 }
@@ -224,13 +214,6 @@ func (rv Resolver) agmExceptionAllows(ctx context.Context, caller, method string
 	return allowed, nil
 }
 
-func (rv Resolver) agmGate(bot, method, escaped string) *Rejection {
-	if !gatedRoute(method, escaped) {
-		return nil
-	}
-	return rv.roleRequired(bot)
-}
-
 func (rv Resolver) roleRequired(bot string) *Rejection {
 	role, err := rv.roleOf(bot)
 	if err != nil {
@@ -252,8 +235,8 @@ func AGMRoleRequired(bot string) *Rejection {
 }
 
 func IsAgmGatedPattern(pattern string) bool {
-	for _, g := range agmGatePairs {
-		if g.pattern == pattern {
+	for _, rp := range botRoutePolicies {
+		if rp.policy == policyAgmGate && rp.pattern == pattern {
 			return true
 		}
 	}
@@ -265,19 +248,6 @@ func (rv Resolver) AgmGate405(p Principal, pattern string) *Rejection {
 		return nil
 	}
 	return rv.roleRequired(p.BotID)
-}
-
-func gatedRoute(method, escaped string) bool {
-	m := method
-	if m == http.MethodHead {
-		m = http.MethodGet
-	}
-	for _, g := range agmGatePairs {
-		if g.method == m && patternMatches(g.pattern, escaped) {
-			return true
-		}
-	}
-	return false
 }
 
 func (rv Resolver) spawnAuthority(id string) *Rejection {

@@ -94,11 +94,5 @@ func (rv Resolver) childCheck(p Principal, r *http.Request) *Rejection {
 			return rej
 		}
 	}
-	if rej := rv.shareGuard(r.Method, segs); rej != nil {
-		return rej
-	}
-	if isGetOrHead(r.Method) && handlerUserOnly(escaped) {
-		return userOnly()
-	}
-	return nil
+	return rv.shareGuard(r.Method, segs)
 }

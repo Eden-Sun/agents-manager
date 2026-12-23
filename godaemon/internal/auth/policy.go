@@ -17,6 +17,7 @@ const (
 	policyAgmRole
 	policyServiceOnly
 	policyUIOnly
+	policyAgmGate
 )
 
 func (p policy) appliesToChildren() bool {
@@ -69,6 +70,7 @@ func BotRoutePolicy(method, pattern string) string {
 			return "service_only"
 		case policyUIOnly:
 			return "ui_only"
+		case policyAgmGate:
 		}
 	}
 	return ""

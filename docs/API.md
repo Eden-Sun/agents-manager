@@ -92,7 +92,7 @@ Service token 由 daemon 在資料目錄建立於 `service-tokens/`（目錄 `07
 | `service_only` | 沒有 Bot 能過，只收列明的 Service principal | `403 {"reason":"service_only","service":…}` |
 | `user_only` | 沒有 Bot 能過（表列的派工者／管理者例外除外） | `403 user_only` |
 
-AGM 角色閘（`agm_gate.go`）涵蓋的 `/api/supervisor…` 與搜尋路由另列，回 `403 role_required`。
+AGM 角色閘涵蓋的 `/api/supervisor…` 與搜尋路由在同一張表記為 `policyAgmGate`：路徑資源範圍判完後才檢查角色，一般 Bot 回 `403 role_required`。
 
 ### Bot principal 的路徑資源範圍
 

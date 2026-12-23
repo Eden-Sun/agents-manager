@@ -48,7 +48,7 @@ GET /api/gemini-api/settings access=user child=to_rust group=ai-api bot=user_onl
 GET /api/healthz access=self child=served group=core
 GET /api/hosts/{name}/baseline/backups access=user child=refused group=hostcrud bot=user_only
 GET /api/hosts/{name}/baseline/plan access=user child=refused group=hostcrud bot=user_only
-GET /api/hosts/{name}/gh access=user child=refused group=hostgh
+GET /api/hosts/{name}/gh access=user child=refused group=hostgh bot=user_only
 GET /api/hosts/{name}/identities/sync-plan access=user child=refused group=hostidentity bot=user_only
 GET /api/hosts/{name}/shells access=user child=refused group=cclass bot=user_only
 GET /api/hosts/{name}/shells/{pane_id}/login access=user child=refused group=cclass bot=user_only
