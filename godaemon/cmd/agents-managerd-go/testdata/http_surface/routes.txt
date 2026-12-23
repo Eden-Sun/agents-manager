@@ -235,9 +235,9 @@ POST /api/services/daemon-swap/probe/{id} access=user+bot+service child=refused 
 POST /api/services/daemon-swap/restart-window access=user+bot+service child=refused group=deploy bot=service_only
 POST /api/services/herdr-upgrade/notify access=user+bot+service child=refused group=herdr-maintenance bot=service_only
 POST /api/services/herdr-upgrade/resume/{id} access=user+bot+service child=refused group=herdr-maintenance bot=service_only
-POST /api/supervisor/approvals access=user+bot child=refused group=supervisor agm_gated
+POST /api/supervisor/approvals access=user+bot child=refused group=supervisor bot=any_bot agm_gated
 POST /api/supervisor/approvals/{id}/decide access=user+bot child=refused group=supervisor agm_gated
-POST /api/supervisor/assignments access=user+bot child=refused group=supervisor agm_gated
+POST /api/supervisor/assignments access=user+bot child=refused group=supervisor bot=any_bot agm_gated
 POST /api/supervisor/assignments/{id}/review access=user+bot child=refused group=supervisor agm_gated
 POST /api/supervisor/cli access=user+bot child=refused group=supervisor agm_gated
 POST /api/supervisor/fallback access=user+bot child=refused group=supervisor agm_gated
@@ -294,6 +294,6 @@ PUT /api/settings/external-access access=user child=refused group=cclass bot=use
 PUT /api/settings/time-zone access=user child=refused group=cclass bot=user_only
 PUT /api/settings/turbo access=user child=refused group=cclass bot=user_only
 PUT /api/supervisor/handoff access=user+bot child=refused group=supervisor agm_gated
-PUT /api/supervisor/persona access=user+bot child=refused group=supervisor agm_gated
-PUT /api/supervisor/responder/persona access=user+bot child=refused group=supervisor agm_gated
+PUT /api/supervisor/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
+PUT /api/supervisor/responder/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
 PUT /api/voice-output/settings access=user child=refused group=ai-api bot=user_only

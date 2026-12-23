@@ -48,6 +48,18 @@ func policyFor(method string, u *url.URL) (policy, bool) {
 	return 0, false
 }
 
+func HasBotVerdict(method, pattern string) bool {
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	for _, rp := range botRoutePolicies {
+		if rp.method == method && rp.pattern == pattern {
+			return true
+		}
+	}
+	return false
+}
+
 func BotRoutePolicy(method, pattern string) string {
 	for _, rp := range botRoutePolicies {
 		if rp.method != method || rp.pattern != pattern {

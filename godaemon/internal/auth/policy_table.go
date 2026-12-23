@@ -283,4 +283,8 @@ var botRoutePolicies = []routePolicy{
 	{"POST", "/api/supervisor/start", policyAgmGate},
 	{"POST", "/api/supervisor/stop", policyAgmGate},
 	{"PUT", "/api/supervisor/handoff", policyAgmGate},
+	{"POST", "/api/supervisor/approvals", policyAnyBot},
+	{"POST", "/api/supervisor/assignments", policyAnyBot},
+	{"PUT", "/api/supervisor/persona", policyAnyBot},
+	{"PUT", "/api/supervisor/responder/persona", policyAnyBot},
 }
