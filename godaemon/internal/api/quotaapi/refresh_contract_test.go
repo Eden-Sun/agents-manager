@@ -40,6 +40,11 @@ INSERT INTO supervisors (id,bot_id,project_id,created_at,updated_at) VALUES ('AG
 		Snooze:   noSnooze{}, Now: clock.Now, NewTimer: clock.NewTimer,
 		Hosts:      func(context.Context) []string { return []string{"local"} },
 		Background: func(_ string, f func(context.Context)) { go f(t.Context()) },
+		HasRole: func(ctx context.Context, bot string) (bool, error) {
+			var n int
+			err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM supervisors WHERE bot_id = ?", bot).Scan(&n)
+			return n > 0, err
+		},
 		Refreshers: []Refresher{{Kind: "claude", Run: func(context.Context, string) (bool, error) { calls.Add(1); return true, nil }}},
 		Probe: func(context.Context, string, *string) (string, qm.Quota, error) {
 			t.Error("unexpected direct probe")
@@ -98,6 +103,15 @@ func TestQuotaRefreshRequiresTimer(t *testing.T) {
 	rt.NewTimer = nil
 	if Configure(rt) == nil {
 		t.Fatal("accepted refreshers without a timer")
+	}
+}
+
+func TestQuotaRefreshRequiresRoleLookup(t *testing.T) {
+	quotaRefreshFixture(t)
+	rt := *current.Load()
+	rt.HasRole = nil
+	if Configure(rt) == nil {
+		t.Fatal("accepted refreshers without a role lookup")
 	}
 }
 
