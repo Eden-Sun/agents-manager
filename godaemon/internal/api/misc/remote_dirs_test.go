@@ -15,6 +15,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -32,7 +33,7 @@ func TestLiveDirsReachTheChosenHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed("ui"), Standalone: true, Live: true, Upstream: http.NotFoundHandler()})
+	depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed("ui")})
 	t.Cleanup(deps.Reset)
 	SetRemoteShell(func(ctx context.Context, host, script string) (string, bool, error) {
 		if host != "far" {

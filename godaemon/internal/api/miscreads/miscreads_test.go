@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -60,24 +62,13 @@ type fx struct {
 	dir       string
 	handler   http.Handler
 	exec      *fakeExec
-	forwarded *[]string
+	forwarded *depstest.Unhandled
 }
 
 func setup(t *testing.T) fx {
 	t.Helper()
 	dir, ro := testdb.Fresh(t, seed)
-	t.Setenv(deps.P2GroupsEnv, group)
-	var forwarded []string
-	deps.Configure(deps.Deps{
-		DB:            ro,
-		DataDir:       dir,
-		UIToken:       auth.Fixed(uiToken),
-		ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("svc")},
-		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			forwarded = append(forwarded, r.Method+" "+r.URL.RequestURI())
-			w.WriteHeader(http.StatusTeapot)
-		}),
-	})
+	forwarded := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiToken), ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("svc")}})
 	exec := &fakeExec{}
 	real := localExec
 	localExec = func() ports.HostExecPort { return exec }
@@ -85,12 +76,12 @@ func setup(t *testing.T) fx {
 		deps.Reset()
 		localExec = real
 	})
-	return fx{t: t, dir: dir, handler: routes.Handler(http.NotFoundHandler()), exec: exec, forwarded: &forwarded}
+	return fx{t: t, dir: dir, handler: routes.Handler(http.NotFoundHandler()), exec: exec, forwarded: forwarded}
 }
 
 func (f fx) get(target string, headers []string) (int, string) {
 	f.t.Helper()
-	*f.forwarded = nil
+	f.forwarded.Reset()
 	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+target, nil)
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Set(headers[i], headers[i+1])
@@ -103,24 +94,25 @@ func (f fx) get(target string, headers []string) (int, string) {
 func (f fx) wantGo(target string, headers []string, status int, body string) {
 	f.t.Helper()
 	code, got := f.get(target, headers)
-	if code != status || got != body || len(*f.forwarded) != 0 {
-		f.t.Errorf("%s: got %d %s (forwarded %v)\nwant %d %s", target, code, got, *f.forwarded, status, body)
+	if code != status || got != body || len(f.forwarded.Seen()) != 0 {
+		f.t.Errorf("%s: got %d %s (forwarded %v)\nwant %d %s", target, code, got, f.forwarded.Seen(), status, body)
 	}
 }
 
 func (f fx) wantChildRefused(target string) {
 	f.t.Helper()
 	code, got := f.get(target, asChild)
-	if code != http.StatusForbidden || got != `{"error":"child_scope_denied"}` || len(*f.forwarded) != 0 {
-		f.t.Errorf("%s with child credentials must be refused by Go and never forwarded, got %d %s (forwarded %v)", target, code, got, *f.forwarded)
+	if code != http.StatusServiceUnavailable || got != "" || len(f.forwarded.Seen()) != 0 {
+		f.t.Errorf("%s with child credentials and no child authenticator wired must be refused by Go and never reach the unhandled handler, got %d %s (forwarded %v)", target, code, got, f.forwarded.Seen())
 	}
 }
 
-func (f fx) wantRust(target string, headers []string) {
+func (f fx) wantUnhandled(target string, headers []string) {
 	f.t.Helper()
 	code, got := f.get(target, headers)
-	if code != http.StatusTeapot || len(*f.forwarded) != 1 || (*f.forwarded)[0] != "GET "+target {
-		f.t.Errorf("%s must reach Rust exactly once, got %d %s (forwarded %v)", target, code, got, *f.forwarded)
+	path, _, _ := strings.Cut(target, "?")
+	if code != http.StatusBadGateway || !strings.Contains(got, `"error":"not_handled_in_go"`) || !reflect.DeepEqual(f.forwarded.Seen(), []string{"GET " + path}) {
+		f.t.Errorf("%s must be declined by its handler exactly once, got %d %s (unhandled %v)", target, code, got, f.forwarded.Seen())
 	}
 }
 
@@ -131,25 +123,19 @@ func (f fx) write(name, body string) {
 	}
 }
 
-func TestEveryRouteGoesToRustWhileTheGroupIsOffAndForChildren(t *testing.T) {
+func TestEveryRouteRefusesChildCredentialsItself(t *testing.T) {
 	f := setup(t)
 	f.write("vapid.json", generatorKey)
 	targets := append([]string{"/api/models?kind=claude-api", "/api/models?kind=grok"}, userOnlyPaths...)
 	for _, target := range targets {
 		f.wantChildRefused(target)
 	}
-	t.Setenv(deps.P2GroupsEnv, "misc,outbox")
-	for _, target := range targets {
-		for _, who := range [][]string{asUser, asBot, asService, asNobody} {
-			f.wantRust(target, who)
-		}
-	}
 	if len(f.exec.cmds) != 0 {
-		t.Errorf("a forwarded request must not sample processes: %v", f.exec.cmds)
+		t.Errorf("a refused request must not sample processes: %v", f.exec.cmds)
 	}
 }
 
-func TestDeniedCallersAreRefusedLikeRust(t *testing.T) {
+func TestDeniedCallersAreRefused(t *testing.T) {
 	f := setup(t)
 	f.write("vapid.json", generatorKey)
 	const (
@@ -190,7 +176,7 @@ func TestModelsAnswersTheStaticAPIBotLists(t *testing.T) {
 	}
 }
 
-func TestModelsReportsAKindDisabledOnThisHostAndSendsTheRestToRust(t *testing.T) {
+func TestModelsReportsAKindDisabledOnThisHostAndDeclinesTheRest(t *testing.T) {
 	f := setup(t)
 	disabled := `{"error":"conflict","host":"local","kind":"grok","reason":"kind_disabled"}`
 	for _, who := range [][]string{asUser, asBot} {
@@ -202,11 +188,11 @@ func TestModelsReportsAKindDisabledOnThisHostAndSendsTheRestToRust(t *testing.T)
 			"?kind=grok&host=far", "?kind=grok&host=%20local", "?kind=grok&self_host=1", "?kind=grok&self_host=yes",
 			"?kind=claude-api&kind=grok",
 		} {
-			f.wantRust("/api/models"+q, who)
+			f.wantUnhandled("/api/models"+q, who)
 		}
 	}
 	for _, q := range []string{"?kind=claude-api&refresh=1", "?kind=grok&refresh=true", "?kind=codex&refresh=%20yes"} {
-		f.wantRust("/api/models"+q, asUser)
+		f.wantUnhandled("/api/models"+q, asUser)
 	}
 }
 
@@ -248,13 +234,13 @@ func TestMemProcessesListsThisHostWithBotNames(t *testing.T) {
 	f.wantGo("/api/mem/processes", asUser, http.StatusOK, `{"host":"local","processes":[],"sampled_at":"T"}`)
 }
 
-func TestMemProcessesLeavesOtherHostsAndFailedSamplesToRust(t *testing.T) {
+func TestMemProcessesDeclinesOtherHostsAndFailedSamples(t *testing.T) {
 	f := setup(t)
 	for _, q := range []string{"?host=far", "?host=", "?host=%20local", "?host=local&host=far", "?host=%zz"} {
-		f.wantRust("/api/mem/processes"+q, asUser)
+		f.wantUnhandled("/api/mem/processes"+q, asUser)
 	}
 	if len(f.exec.cmds) != 0 {
-		t.Errorf("requests for Rust must not sample this host: %v", f.exec.cmds)
+		t.Errorf("declined requests must not sample this host: %v", f.exec.cmds)
 	}
 	for name, exec := range map[string]fakeExec{
 		"spawn failure": {err: errors.New("no sh")},
@@ -264,30 +250,40 @@ func TestMemProcessesLeavesOtherHostsAndFailedSamplesToRust(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f.t = t
 			f.exec.res, f.exec.err = exec.res, exec.err
-			f.wantRust("/api/mem/processes", asUser)
+			f.wantUnhandled("/api/mem/processes", asUser)
 		})
 	}
 }
 
-func TestVapidKeyIsReadButNeverCreated(t *testing.T) {
+func TestVapidKeyIsCreatedWhenMissingAndReplacedWhenUnusable(t *testing.T) {
 	f := setup(t)
 	path := filepath.Join(f.dir, "vapid.json")
-	f.wantRust("/api/push/vapid-key", asUser)
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("Go must not create the key: %v", err)
+	served := func(name string) {
+		t.Helper()
+		code, got := f.get("/api/push/vapid-key", asUser)
+		if code != http.StatusOK || !strings.HasPrefix(got, `{"public_key":"`) || len(f.forwarded.Seen()) != 0 {
+			t.Fatalf("%s: got %d %s (unhandled %v)", name, code, got, f.forwarded.Seen())
+		}
 	}
-	for _, body := range []string{
-		"", "not json", `[]`, `{}`, `{"private_key":1}`, `{"private_key":""}`, `{"private_key":"AQ"}`,
-		`{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`,
-		`{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE="}`,
-		`{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF"}`,
-		`{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE\n"}`,
-		"{\"private_key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE\",\"x\":\"\xff\"}",
+	served("missing")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the live daemon creates the key: %v", err)
+	}
+	for _, c := range []struct {
+		body string
+		kept bool
+	}{
+		{"", false}, {"not json", false}, {`[]`, false}, {`{}`, false}, {`{"private_key":1}`, false}, {`{"private_key":""}`, false}, {`{"private_key":"AQ"}`, false},
+		{`{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`, false},
+		{`{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE="}`, true},
+		{`{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF"}`, true},
+		{`{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE\n"}`, true},
+		{"{\"private_key\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE\",\"x\":\"\xff\"}", false},
 	} {
-		f.write("vapid.json", body)
-		f.wantRust("/api/push/vapid-key", asUser)
-		if after, err := os.ReadFile(path); err != nil || string(after) != body {
-			t.Fatalf("Go rewrote the key file %q: %q %v", body, after, err)
+		f.write("vapid.json", c.body)
+		served(c.body)
+		if after, err := os.ReadFile(path); err != nil || (string(after) == c.body) != c.kept {
+			t.Fatalf("key file %q kept = %v, want %v (%v)", c.body, string(after) == c.body, c.kept, err)
 		}
 	}
 	f.write("vapid.json", generatorKey)
@@ -296,9 +292,6 @@ func TestVapidKeyIsReadButNeverCreated(t *testing.T) {
 
 func TestVapidKeyIsCreatedOnceWhenLive(t *testing.T) {
 	f := setup(t)
-	d := deps.Current()
-	d.Live = true
-	deps.Configure(*d)
 	const n = 8
 	codes, bodies := make([]int, n), make([]string, n)
 	var wg sync.WaitGroup

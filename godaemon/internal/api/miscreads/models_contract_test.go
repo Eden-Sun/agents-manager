@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -38,11 +39,8 @@ func modelsContractFixture(t *testing.T) (fx, *modelsContractFake) {
 	t.Helper()
 	_, db := testdb.Fresh(t, seed+`
 INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('agm','p1','agm','claude','agm-token','t'); INSERT INTO supervisors(id,bot_id,project_id,created_at,updated_at) VALUES('AGM','agm','p1','t','t');`)
-	t.Setenv(deps.P2GroupsEnv, group)
-	deps.Configure(deps.Deps{DB: db, UIToken: auth.Fixed(uiToken), Standalone: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
-	var forwarded []string
-	f := fx{t: t, handler: routes.Handler(http.NotFoundHandler()), forwarded: &forwarded}
+	forwarded := depstest.Live(t, deps.Deps{DB: db, UIToken: auth.Fixed(uiToken)})
+	f := fx{t: t, handler: routes.Handler(http.NotFoundHandler()), forwarded: forwarded}
 	fake := &modelsContractFake{cache: map[string]map[string]any{}}
 	current.Store(&Runtime{Known: func(_ context.Context, host string) bool { return host == "local" || host == "remote" }, Models: &Models{Cache: fake, Lister: fake, Refresher: fake, Prefs: fake, BotHost: func(context.Context, string) (string, error) { return "remote", nil }, HasRole: func(_ context.Context, id string) (bool, error) { return id == "agm", nil }}})
 	t.Cleanup(Reset)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -70,7 +71,7 @@ func openSeeded(t *testing.T, rows string) *sql.DB {
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	deps.Configure(deps.Deps{DB: d, UIToken: auth.Fixed(uiToken), Upstream: http.NotFoundHandler()})
+	depstest.Live(t, deps.Deps{DB: d, UIToken: auth.Fixed(uiToken)})
 	t.Cleanup(deps.Reset)
 	return routes.Handler(http.NotFoundHandler())
 }

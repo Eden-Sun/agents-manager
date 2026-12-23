@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -84,7 +85,7 @@ func openSeeded(t *testing.T, rows string) *sql.DB {
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	deps.Configure(deps.Deps{DB: d, UIToken: auth.Fixed(uiToken), Upstream: http.NotFoundHandler()})
+	depstest.Live(t, deps.Deps{DB: d, UIToken: auth.Fixed(uiToken)})
 	t.Cleanup(deps.Reset)
 	return routes.Handler(http.NotFoundHandler())
 }
@@ -280,7 +281,7 @@ func TestAssignmentDetailCarriesItsReviewsAndUnknownIsNotFound(t *testing.T) {
 
 func TestEveryC6RouteRefusesPlainBotsAndAnonymousItself(t *testing.T) {
 	_ = chain(t, openSeeded(t, ""))
-	deps.Configure(deps.Deps{DB: deps.DB(), UIToken: auth.Fixed(uiToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(299) })})
+	unhandled := depstest.Live(t, deps.Deps{DB: deps.DB(), UIToken: auth.Fixed(uiToken)})
 	h := routes.Handler(http.NotFoundHandler())
 	for _, path := range []string{"/api/supervisor/approvals", "/api/supervisor/leases", "/api/supervisor/incidents", "/api/supervisor/evidence?q=x", "/api/supervisor/assignments", "/api/supervisor/assignments/s1"} {
 		if rec := do(h, path, asBot); rec.Code != http.StatusForbidden {
@@ -289,9 +290,12 @@ func TestEveryC6RouteRefusesPlainBotsAndAnonymousItself(t *testing.T) {
 		if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s anonymous = %d, want 401 from Go", path, rec.Code)
 		}
-		if rec := do(h, path, asUser); rec.Code == 299 {
-			t.Errorf("%s user must be served by Go", path)
+		if rec := do(h, path, asUser); rec.Code != http.StatusOK {
+			t.Errorf("%s user = %d, want served by Go", path, rec.Code)
 		}
+	}
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Errorf("requests that reached no Go handler: %v", seen)
 	}
 }
 
