@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	rw "github.com/Eden-Sun/agents-manager/godaemon/internal/rewind"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -57,23 +58,16 @@ func (l *paneLog) resolved() int {
 	return l.pane
 }
 
-func newRewindRig(t *testing.T, emitter bool) (*paneLog, *[]string) {
+func newRewindRig(t *testing.T, emitter bool) (*paneLog, *depstest.Unhandled) {
 	t.Helper()
 	log := &paneLog{}
-	forwards := &[]string{}
-	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		*forwards = append(*forwards, r.Method+" "+r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	})
 	_, ro := testdb.Fresh(t, "")
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed("ui"), Upstream: upstream})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, UIToken: auth.Fixed("ui")})
 	if emitter {
-		deps.SetEmitter(&deps.Emitter{Local: func(context.Context, string, any) error { return nil }})
-		t.Cleanup(func() { deps.SetEmitter(nil) })
+		depstest.Emitter(t)
 	}
 	t.Cleanup(func() { runtime.Store(nil) })
-	return log, forwards
+	return log, unhandled
 }
 
 func fullRuntime(t *testing.T, log *paneLog) string {
@@ -114,21 +108,21 @@ func postRewind(t *testing.T, msgID string) *httptest.ResponseRecorder {
 	return w
 }
 
-func TestWithoutAConfiguredRuntimeTheRewindIsForwardedAndNothingIsSent(t *testing.T) {
-	log, forwards := newRewindRig(t, true)
+func TestWithoutAConfiguredRuntimeTheRewindAnswersNotWiredAndNothingIsSent(t *testing.T) {
+	log, unhandled := newRewindRig(t, true)
 	runtime.Store(nil)
-	postRewind(t, "m1")
-	if len(*forwards) != 1 || log.resolved() != 0 || log.sent() != 0 {
-		t.Fatalf("forwards=%v pane=%d sent=%d", *forwards, log.resolved(), log.sent())
+	w := postRewind(t, "m1")
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "not_wired") || len(unhandled.Seen()) != 0 || log.resolved() != 0 || log.sent() != 0 {
+		t.Fatalf("code=%d body=%s unhandled=%v pane=%d sent=%d", w.Code, w.Body, unhandled.Seen(), log.resolved(), log.sent())
 	}
 }
 
-func TestInShadowModeTheRewindIsForwardedEvenWithAFullRuntime(t *testing.T) {
-	log, forwards := newRewindRig(t, false)
+func TestWithoutAnEmitterTheRewindAnswersNotWiredEvenWithAFullRuntime(t *testing.T) {
+	log, unhandled := newRewindRig(t, false)
 	msg := fullRuntime(t, log)
 	w := postRewind(t, msg)
-	if w.Code != http.StatusTeapot || len(*forwards) != 1 || log.resolved() != 0 || log.sent() != 0 {
-		t.Fatalf("code=%d forwards=%v pane=%d sent=%d", w.Code, *forwards, log.resolved(), log.sent())
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "not_wired") || len(unhandled.Seen()) != 0 || log.resolved() != 0 || log.sent() != 0 {
+		t.Fatalf("code=%d body=%s unhandled=%v pane=%d sent=%d", w.Code, w.Body, unhandled.Seen(), log.resolved(), log.sent())
 	}
 }
 
