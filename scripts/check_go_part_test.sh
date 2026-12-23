@@ -5,7 +5,14 @@ ROOT="$(pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-go-part.XXXXXX")"
 trap '/bin/rm -rf "$tmp"' EXIT
 fail=0
-sysbin="$(dirname "$(command -v dirname)"):/bin"
+sysbin="$tmp/sys"
+mkdir -p "$sysbin"
+for d in /bin "$(dirname "$(command -v dirname)")"; do
+    for f in "$d"/*; do
+        case "${f##*/}" in go|gofmt|staticcheck|exhaustive) continue ;; esac
+        if [ -f "$f" ] && [ -x "$f" ]; then ln -sf "$f" "$sysbin/${f##*/}"; fi
+    done
+done
 
 realgo="$(command -v go || true)"
 [ -n "$realgo" ] || realgo="$HOME/.local/go/bin/go"
