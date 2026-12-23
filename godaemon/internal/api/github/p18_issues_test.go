@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	gh "github.com/Eden-Sun/agents-manager/godaemon/internal/github"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -74,11 +75,12 @@ func p18Routes(t *testing.T, calls ...p18Call) (http.Handler, *p18Exec) {
 			t.Errorf("executed %d of %d calls and extra effects = %+v", exec.next, len(calls), log.Snapshot())
 		}
 	})
-	deps.Configure(deps.Deps{DB: conn, UIToken: auth.Fixed("fixture-github"), Standalone: true, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("GitHub forwarded %s %s", r.Method, r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: conn, UIToken: auth.Fixed("fixture-github")})
+	t.Cleanup(func() {
+		if seen := unhandled.Seen(); len(seen) != 0 {
+			t.Errorf("GitHub requests that reached no Go handler: %v", seen)
+		}
+	})
 	return routes.Handler(http.NotFoundHandler()), exec
 }
 
