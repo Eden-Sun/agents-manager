@@ -93,6 +93,16 @@ func (s *Service) startLocked(ctx context.Context, botID ports.BotID, opts ports
 		}
 	}
 	defer release()
+	host := project.Host
+	if project, err = s.project(ctx, bot.ProjectID); err != nil {
+		return "", up(err)
+	}
+	if project == nil {
+		return "", notFound("project")
+	}
+	if project.Host != host {
+		return "", conflict("project_host_changed", map[string]any{"bot_id": botID, "host": host, "now_on": project.Host, "retry": true})
+	}
 	session, err := s.startSession(ctx, *bot, *project, fence)
 	if err != nil {
 		return "", err

@@ -1948,7 +1948,7 @@ stall watchdog 的自動補送走同一條驗證路徑，次數記在 `turns.res
 tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run 只關 pane。
 `POST /api/bots/{id}/pane/move-to-tab`（`move_pane_to_own_tab`）把非獨占的 pane 搬到新 tab 並更新 `tab_id`；pane id、訂閱、進行中 Turn 不變，不重啟 agent。
 
-**同一台主機的啟動閘**（`ExpertHostGate`，2026-12-23）：每台主機一把鎖，啟動、切換專案模式（`PATCH /api/projects/{id}` 帶 `mode`）、刪除專案三者互斥。啟動只在「查 session／身份 → 寫入 `starting` 的 run → 準備啟動參數 → pretrust → 取得 workspace／tab／pane → `agent.start`」這一段握著它；agent 起來之後就放開，**等 agent 就緒（最長 60 秒）不握閘**，所以同一台的第二顆不必等第一顆就緒。就緒等待只碰自己的 pane 與自己的 run；這段期間切模式會看到那筆 `starting` 的 run，照舊回 `needs_restart: true`。
+**同一台主機的啟動閘**（`ExpertHostGate`，2026-12-23）：每台主機一把鎖，啟動、切換專案模式（`PATCH /api/projects/{id}` 帶 `mode`）、刪除專案三者互斥。啟動只在「查 session／身份 → 寫入 `starting` 的 run → 準備啟動參數 → pretrust → 取得 workspace／tab／pane → `agent.start`」這一段握著它；agent 起來之後就放開，**等 agent 就緒（最長 60 秒）不握閘**，所以同一台的第二顆不必等第一顆就緒。就緒等待只碰自己的 pane 與自己的 run；這段期間切模式會看到那筆 `starting` 的 run，照舊回 `needs_restart: true`。專案列在**拿到閘之後重讀一次**，之後的每一步（run 的角色政策、專家模式的啟動參數、`AM_PROJECT_MODE`、`workspace_id`）都用這一份：排在切模式後面的啟動用新模式，同專案兩顆同時啟動只建一個 workspace。重讀時專案已經換到別台主機（閘是照先前讀到的主機拿的）就回 409 `project_host_changed`（`retry: true`），不寫 run、不碰 herdr，重試即可。
 
 ### 6.3 送訊息（per-bot 鎖內，單一 DB 交易）
 1. 冪等：先查 `client_request_id`，已存在 → 回同一 `turn_id`（200），不做後續檢查（即使已有新 Turn 在飛）。

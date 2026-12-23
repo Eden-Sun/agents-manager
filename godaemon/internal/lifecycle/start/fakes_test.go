@@ -262,23 +262,24 @@ func (h *fakeHerdr) occupy(name, pane, terminal, kind, session string) {
 }
 
 type startWorld struct {
-	beforeInsert func()
-	gate         sync.Locker
-	herdr        *fakeHerdr
-	identities   map[string]*ports.IdentityInfo
-	loggedOut    map[string]bool
-	recheck      map[string]*bool
-	onboarded    []string
-	stdout       string
-	flags        StartFlags
-	launchErr    error
-	pretrusted   []string
-	afterStart   func(runID string)
-	nudgeArmed   []string
-	priorBusy    *string
-	detectCalls  int
-	detectErr    error
-	afterDetect  map[string]*ports.IdentityInfo
+	beforeInsert  func()
+	gate          sync.Locker
+	launchedModes []string
+	herdr         *fakeHerdr
+	identities    map[string]*ports.IdentityInfo
+	loggedOut     map[string]bool
+	recheck       map[string]*bool
+	onboarded     []string
+	stdout        string
+	flags         StartFlags
+	launchErr     error
+	pretrusted    []string
+	afterStart    func(runID string)
+	nudgeArmed    []string
+	priorBusy     *string
+	detectCalls   int
+	detectErr     error
+	afterDetect   map[string]*ports.IdentityInfo
 }
 
 func (w *world) Fence(_ context.Context, host string) (*ports.HostFence, error) {
@@ -354,6 +355,7 @@ func (w *world) Prepare(_ context.Context, req LaunchRequest) (LaunchPlan, error
 	if w.sw.launchErr != nil {
 		return LaunchPlan{}, w.sw.launchErr
 	}
+	w.sw.launchedModes = append(w.sw.launchedModes, req.Project.Mode)
 	return LaunchPlan{Agent: w.AgentName(req.Project.Label, req.Bot.ID), Env: map[string]any{}, Args: botArgs(req.Bot)}, nil
 }
 
