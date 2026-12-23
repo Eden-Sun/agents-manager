@@ -195,6 +195,7 @@ func (c *Controller) parkedOnAnotherModelsBucket(ctx context.Context, a store.As
 func (c *Controller) ResumeQuotaBlocked(ctx context.Context) {
 	rows, err := store.QuotaBlockedAll(ctx, c.d.Store)
 	if err != nil {
+		c.readFailed(ctx, "resume quota-blocked assignments", err)
 		return
 	}
 	for _, a := range rows {
@@ -495,9 +496,16 @@ func turnErrorOf(ctx context.Context, q db.CoreConn, turnID string) (*string, er
 	return v, nil
 }
 
+func (c *Controller) readFailed(ctx context.Context, sweep string, err error) {
+	if ctx.Err() == nil {
+		c.d.Log.Warn("supervisor sweep could not read its rows; this round is skipped", "sweep", sweep, "error", err)
+	}
+}
+
 func (c *Controller) Reconcile(ctx context.Context) {
 	open, err := store.OpenAssignments(ctx, c.d.Store)
 	if err != nil {
+		c.readFailed(ctx, "reconcile open assignments", err)
 		return
 	}
 	for _, a := range open {
@@ -514,6 +522,7 @@ func (c *Controller) Reconcile(ctx context.Context) {
 			turn, err = db.Fetch[db.Turn](ctx, q, turnID)
 			return err
 		}); err != nil {
+			c.readFailed(ctx, "reconcile turn "+turnID, err)
 			continue
 		}
 		if turn == nil {
@@ -547,6 +556,7 @@ func (c *Controller) sweepLateReplies(ctx context.Context) {
 		}
 		return r.Err()
 	}); err != nil {
+		c.readFailed(ctx, "late replies", err)
 		return
 	}
 	for _, a := range rows {
@@ -567,6 +577,7 @@ func prefixedColumns(prefix string) string {
 func (c *Controller) sweepMissingEvents(ctx context.Context) {
 	orphans, err := store.SettledWithoutEvent(ctx, c.d.Store, 50)
 	if err != nil {
+		c.readFailed(ctx, "settled assignments without an event", err)
 		return
 	}
 	for _, a := range orphans {

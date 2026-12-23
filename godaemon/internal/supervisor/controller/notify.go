@@ -122,6 +122,7 @@ func (c *Controller) Notify(ctx context.Context) {
 	}
 	pending, err := store.PatrolDueFor(ctx, c.d.Store, store.RolePatrol, responderConfigured, now, maxAttempts)
 	if err != nil {
+		c.readFailed(ctx, "due notifications", err)
 		return
 	}
 	wakes := false
@@ -217,6 +218,7 @@ func (c *Controller) RecoverUnacked(ctx context.Context) {
 	deadline := int64(c.d.Config().NotifyAckDeadlineSecs)
 	delivered, err := store.DeliveredInbox(ctx, c.d.Store)
 	if err != nil {
+		c.readFailed(ctx, "unacknowledged notifications", err)
 		return
 	}
 	rounds := map[string]*notifyRound{}
