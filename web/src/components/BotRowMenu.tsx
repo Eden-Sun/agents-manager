@@ -7,6 +7,7 @@ import { handedOffReason, handedOffTo } from '../lib/handoff'
 import { isChildBot } from '../lib/updateBatch'
 import { useT } from '../lib/i18n'
 import { autoLowPriority } from '../lib/lowPriority'
+import { BotDeputyMenuItem } from './BotDeputyMenuItem'
 
 export function BotRowMenu({ botId, compact }: { botId: string; compact?: boolean }) {
   const t = useT()
@@ -136,6 +137,7 @@ export function BotRowMenu({ botId, compact }: { botId: string; compact?: boolea
             {paused ? t('恢復派工') : t('停派')}
           </button>
         ) : null}
+        <BotDeputyMenuItem bot={bot} />
         <button
           type="button"
           className="head-menu-item danger"

@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { Bot, Project } from '../api/types'
+import { DEPUTY_DEFAULT_AFTER_SEC as DEFAULT_AFTER_SEC } from '../lib/deputyMenu'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { useSavePart } from './projectSaveGroup'
 
 const MIN_AFTER_SEC = 60
-const DEFAULT_AFTER_SEC = 180
 
 export function ProjectDeputyEditor({ project, bots }: { project: Project; bots: Bot[] }) {
   const t = useT()
