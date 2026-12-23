@@ -13,6 +13,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -99,10 +100,7 @@ func TestRemoteGitSummaryHonorsTheExitMarkerAndDistinguishesTransportFailures(t 
 			Configure(service)
 			t.Cleanup(Reset)
 			const token = "fixture-projgit"
-			deps.Configure(deps.Deps{DB: conn, DataDir: root, UIToken: auth.Fixed(token), Standalone: true, Upstream: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-				t.Error("remote git went upstream")
-			})})
-			t.Cleanup(deps.Reset)
+			unhandled := depstest.Live(t, deps.Deps{DB: conn, DataDir: root, UIToken: auth.Fixed(token)})
 			req := httptest.NewRequest(http.MethodGet, "/api/projects/p/git", nil)
 			req.Header.Set("X-AM-Token", token)
 			w := httptest.NewRecorder()
@@ -119,6 +117,9 @@ func TestRemoteGitSummaryHonorsTheExitMarkerAndDistinguishesTransportFailures(t 
 				if w.Code != http.StatusOK || err != nil || !reflect.DeepEqual(got, tc.want) {
 					t.Errorf("git status = %d, body = %s, want %+v", w.Code, w.Body, tc.want)
 				}
+			}
+			if seen := unhandled.Seen(); len(seen) != 0 {
+				t.Errorf("remote git reached no Go handler: %v", seen)
 			}
 			if execCalls != 1 || len(fences.Snapshot()) != 1 || (resolveCalls == 1) != tc.stale || resolveCalls > 1 {
 				t.Errorf("exec calls = %d, authority calls = %+v, fence resolver calls = %d", execCalls, fences.Snapshot(), resolveCalls)
