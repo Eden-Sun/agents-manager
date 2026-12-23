@@ -160,7 +160,7 @@ func (s *Service) restartWithAuthority(ctx context.Context, botID ports.BotID, o
 		opts.ResumeNative, opts.ResumeRequired, opts.ResumeSession = true, true, &sid
 	}
 	if bot.ManagedBy == "child" {
-		return "", conflict("child_restarts_in_pane", map[string]any{"bot_id": botID, "message": "子 agent 的 pane 是父 agent 開的，不能 stop + start：改走 restart_child_in_pane（原 pane 裡 exit + resume）。"})
+		return "", conflict("child_restarts_in_pane", map[string]any{"bot_id": botID, "message": "子 agent 的 pane 是父 agent 開的，daemon 不能 stop + start：由父 bot 用 herdr 重開。"})
 	}
 	if opts.RequireIdle {
 		why, err := s.busyReasonLocked(ctx, botID, opts.RefuseBackgroundJobs)

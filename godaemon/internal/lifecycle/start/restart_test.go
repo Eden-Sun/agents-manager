@@ -222,6 +222,9 @@ func TestAChildIsNeverRestartedWithStopAndStart(t *testing.T) {
 	if r, _ := reasonBusy(t, err); r != "child_restarts_in_pane" {
 		t.Fatal(r)
 	}
+	if msg, _ := lcBody(err)["message"].(string); !strings.Contains(msg, "herdr") || strings.Contains(msg, "restart_child_in_pane") {
+		t.Fatalf("the refusal must name what the caller can do, not an internal function nobody can reach: %q", msg)
+	}
 	if e.runState(run) != "running" {
 		t.Fatal("untouched")
 	}
