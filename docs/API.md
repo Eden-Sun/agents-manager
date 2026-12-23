@@ -1061,7 +1061,7 @@ codex 的 rollout 還沒寫出來時先放回等 3 次（只算這個原因，�
 
 代發訊息（`relay_from` 有值）另補 `relay_from_name`（來源 bot 的名字，來源已收掉也有）、`relay_from_deleted`（來源 bot 已收掉）與 `relay_from_project_id`（來源 bot 的專案，前端據此在跨專案派工的名字前加專案縮寫）；只給 User principal，Bot principal 讀到的訊息不帶這三欄，名字不外洩自己樹外的 bot。同樣的三欄也補在 WS `message_added` 幀（WS 只接 User）。群集派工（`herdr agent prompt bot:cluster:<名稱>`，`relay_requests.cluster`）的兩端訊息——成員收到的 relay 訊息、管理者收到的結果通知——另補 `via_cluster`（群集名）、`assignee_bot_id`（實際接手的成員）與 `assignee_name`（它的名字）；一般派工不帶，不改 schema（由回合的 `client_request_id` `relay-request:<id>`／`relay-result:<id>:r<n>` 對回請求）。同樣補在 WS `message_added` 幀。`relay_from` 為 `daemon` 或來源 bot 已不存在時不帶。前端另在本分頁記住曾解析到的名字，收掉後清單沒有、daemon 也沒補時仍顯示「名字（已收掉）」。
 Bot principal 只能讀自己的 bot 與 descendant bots 的對話；讀到 ancestor、sibling 或其他 bot 回 `403 bot_resource_scope`。User principal 維持完整讀取。`before` 空字串等同沒帶（回第一頁）。`before` 必須是這顆 bot 的 conversation 裡**還在**的訊息：被刪掉（例如撤回排隊的 prompt、撤掉過期的「未送達」note）或根本不存在 → **404** `{"error":"not_found","what":"before message","reason":"before_message_gone","message_id"}`；是別顆 bot 的訊息 → 404 `reason:"before_message_not_in_conversation"`。不會默默拿全域 rowid 切出錯的一頁；呼叫端的正解是重載第一頁（不是重試同一個游標）。
-沒有這個 bot → 404；已刪除的 bot 仍讀得到歷史。
+沒有這個 bot → 404；已刪除的 bot 仍讀得到歷史（例外：已刪除超過 30 天的子 agent，歷史已由 `history-retention` 收掉，回空列表，SPEC「歷史索引與保留期限」）。
 
 ```json
 {
@@ -1289,7 +1289,7 @@ Go 正式模式由本機的事件匯流排提供 `/ws`。初次連線與重連�
 ### `GET /api/search/messages?q=<文字>&limit=200`
 側欄搜尋用的**命中計數**：回 `{q, bots:[{bot_id, bot_deleted, hits, snippet}]}`——每顆 bot 幾則命中，外加最新那一則的片段
 （命中字前後各約 90 字）。`q` trim 後為空就回 `{q:"", bots:[]}`（不是錯誤）；`limit` 1–1000，預設 200，
-**活的 bot 排在已刪的前面**，各自依 `hits` 由多到少，所以命中較多的已刪 bot 不會把活 bot 擠出 `limit`（#766）；每列帶 `bot_deleted`。同一顆 bot 的 `snippet` 取最新一則命中（同毫秒以後寫入的為準）。字面子字串比對，`%`、`_`、`\` 是字元不是萬用字元。含已刪 bot 的歷史。
+**活的 bot 排在已刪的前面**，各自依 `hits` 由多到少，所以命中較多的已刪 bot 不會把活 bot 擠出 `limit`（#766）；每列帶 `bot_deleted`。同一顆 bot 的 `snippet` 取最新一則命中（同毫秒以後寫入的為準）。字面子字串比對，`%`、`_`、`\` 是字元不是萬用字元。含已刪 bot 的歷史；已刪除超過 30 天的子 agent 除外（歷史已收掉）。
 
 此全域搜尋只接受 User principal 或已驗證的 AGM patrol/responder role；一般 Bot 回 `403 role_required`。role 查詢失敗時拒絕請求，不降級為可讀。
 
