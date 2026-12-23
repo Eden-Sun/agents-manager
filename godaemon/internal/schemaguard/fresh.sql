@@ -1004,6 +1004,10 @@ CREATE UNIQUE INDEX idx_lineage_claims_open_resume ON lineage_claims(project_id,
 CREATE UNIQUE INDEX idx_lineage_sessions_checkpoint ON lineage_sessions(project_id, line) WHERE state = 'checkpoint';
 CREATE INDEX idx_lineage_sessions_line ON lineage_sessions(project_id, line, state);
 CREATE UNIQUE INDEX intents_one_open ON intents(kind, subject_id) WHERE status IN ('pending','running');
+CREATE INDEX judge_shadow_assignment ON judge_shadow(assignment_id);
+CREATE INDEX judge_shadow_at ON judge_shadow(at);
+CREATE INDEX judge_shadow_bot_verdict_at ON judge_shadow(bot_id, regex_verdict, at);
+CREATE INDEX judge_shadow_run_verdict ON judge_shadow(run_id, regex_verdict);
 CREATE INDEX late_proof_pending_expires ON late_proof_pending(expires_at);
 CREATE INDEX live_apply_debts_bot ON live_apply_debts(bot_id);
 CREATE INDEX messages_assistant_unread ON messages(conversation_id, created_at, turn_id, id) WHERE role = 'assistant';
@@ -1017,6 +1021,7 @@ CREATE INDEX relay_requests_source ON relay_requests(from_bot_id,created_at);
 CREATE INDEX relay_requests_target_state ON relay_requests(to_bot_id,state);
 CREATE INDEX release_triage_issue_creates_by_created_at ON release_triage_issue_creates(created_at);
 CREATE INDEX release_triage_issue_creates_by_row ON release_triage_issue_creates(kind, version);
+CREATE INDEX runs_bot_started ON runs(bot_id, started_at);
 CREATE UNIQUE INDEX runs_one_active ON runs(bot_id) WHERE state IN ('starting','running','stopping');
 CREATE INDEX runs_pane ON runs(pane_id);
 CREATE UNIQUE INDEX schedule_occ_one_open ON schedule_occurrences(schedule_id) WHERE status IN ('pending','queued');

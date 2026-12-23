@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildslots"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/dboptimize"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/dbpool"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/historyretention"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/remotepurge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/remotetrash"
 )
@@ -28,6 +29,7 @@ const (
 	buildCountsPushLoopName = "build-counts-push"
 	dbOptimizeLoopName      = "db-optimize"
 	dbPoolLoopName          = "db-pool"
+	retentionLoopName       = historyretention.LoopName
 
 	stepDefaultSession = 185
 )
@@ -56,6 +58,7 @@ func wireRunnersDB(c *core) error {
 	c.loops = append(c.loops,
 		loop{name: dbPoolLoopName, restartable: true, run: dbpool.New(c.conn, c.log).Run},
 		loop{name: dbOptimizeLoopName, restartable: true, run: dboptimize.New(owner, c.log).Run},
+		loop{name: retentionLoopName, restartable: true, run: historyretention.NewSweeper(c.rt.Clock, c.store).Run},
 	)
 	return nil
 }

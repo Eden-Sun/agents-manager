@@ -56,6 +56,7 @@ var miscLoops = map[string]string{
 	"message-pretranslate":    "W2",
 	"db-optimize":             "W2",
 	"db-pool":                 "W2",
+	"history-retention":       "W2",
 	"apibot-retention":        "W4",
 	"apibot-sweeper":          "W4",
 	"share-portal-listener":   "W5",
