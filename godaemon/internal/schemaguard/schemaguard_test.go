@@ -128,19 +128,10 @@ func TestDeliberateColumnChangeIsCaught(t *testing.T) {
 	}
 }
 
-func TestMigrationsMatchRustHistory(t *testing.T) {
-	pins := history
-	if len(pins) != 120 || pins[0].Version != 5 || pins[0].Fingerprint != "519fd4f808b8ac5b" {
-		t.Fatalf("history 起點或長度變了：%v", pins[:1])
-	}
-	for i := 1; i < len(pins); i++ {
-		if pins[i].Version != pins[i-1].Version+1 {
-			t.Fatalf("history 的版本號要逐一往上加：%d 後面接了 %d", pins[i-1].Version, pins[i].Version)
-		}
-	}
-	overlap := pins[BaseVersion-pins[0].Version:]
-	if got := History(); len(got) < len(overlap) || !reflect.DeepEqual(got[:len(overlap)], overlap) {
-		t.Fatalf("Go migration pins %v must match Rust history %v", got, overlap)
+func TestMigrationPinsThroughVersion124AreFrozen(t *testing.T) {
+	frozen := []Pin{{Version: 122, Fingerprint: "36796fca992a8709"}, {Version: 123, Fingerprint: "f99c843d890fa4fa"}, {Version: 124, Fingerprint: "9521558589b200d2"}}
+	if got := History(); len(got) < len(frozen) || !reflect.DeepEqual(got[:len(frozen)], frozen) {
+		t.Fatalf("migration pins %v must start with %v", got, frozen)
 	}
 }
 

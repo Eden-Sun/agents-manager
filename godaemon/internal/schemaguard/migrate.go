@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+type Pin struct {
+	Version     int64
+	Fingerprint string
+}
+
 const (
 	BaseVersion     int64  = 122
 	BaseFingerprint string = "36796fca992a8709"

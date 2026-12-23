@@ -6319,7 +6319,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 
 - Claude Code：`--settings <abs>` 注入 hooks；Stop stdin 見 §4.1。**Stop hook 的 stdout 若是 JSON 會被當決策**，子命令必須空 stdout。
 - codex：預設 legacy notify；明確啟用 stop_hook 時另安裝 stdin Stop，兩路可並存且按 native turn 去重。信任由使用者 review，legacy 仍保留，見 §4.1。
-- 資料表 schema 以 Go 端 `godaemon/internal/schemaguard/` 為準：`history.go` 的完整指紋清單（5–124）加上 `migrate.go` 的 `BaseVersion`／`Migrations`，新 DB 的形狀以同套件 `fresh.sql` 為準。
+- 資料表 schema 以 Go 端 `godaemon/internal/schemaguard/` 為準：`migrate.go` 的 `BaseVersion`（122）／`Migrations`（低於 122 的 DB 不開），新 DB 的形狀以同套件 `fresh.sql` 為準。
 
 ## 附錄 E：遠端環境事實
 
