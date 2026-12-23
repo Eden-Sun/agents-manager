@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -13,6 +12,7 @@ import (
 
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -23,38 +23,16 @@ type fx struct {
 	t         *testing.T
 	ro        *sql.DB
 	handler   http.Handler
-	forwarded *[]string
-	events    *[]string
+	forwarded *depstest.Unhandled
+	events    *depstest.Events
 }
 
 func setup(t *testing.T) fx {
 	t.Helper()
 	dir, ro := testdb.Fresh(t, "")
-	t.Setenv("AM_GO_P2_GROUPS", "lineage, prefs")
-	var forwarded, events []string
-	rust := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		events = append(events, string(body))
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(rust.Close)
-	emitter, err := deps.NewEmitter(rust.URL, "s3cret")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deps.SetEmitter(emitter)
-	t.Cleanup(func() { deps.SetEmitter(nil) })
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		body, _ := io.ReadAll(r.Body)
-		forwarded = append(forwarded, r.Method+" "+r.URL.Path+" "+string(body))
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	return fx{t, ro, routes.Handler(http.NotFoundHandler()), &forwarded, &events}
+	events := depstest.Emitter(t)
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token)})
+	return fx{t, ro, routes.Handler(http.NotFoundHandler()), unhandled, events}
 }
 
 func (f fx) do(path, body string, headers ...string) (int, map[string]any) {
@@ -145,7 +123,7 @@ func TestKindDisableIsPerHostAndRejectsBadKinds(t *testing.T) {
 		want(t, code, 400)
 		want(t, out, map[string]any{"error": "bad_request", "message": "kind must be claude | codex | grok | agy | muse"})
 	}
-	want(t, len(*f.events), 4)
+	want(t, len(f.events.Seen()), 4)
 }
 
 func TestNameIsTrimmedInTheRowButEchoedAsSent(t *testing.T) {
@@ -180,14 +158,14 @@ func TestEachWriteEmitsTheRustEventAfterCommit(t *testing.T) {
 	f.ok("identities/cc1/disabled", `{"kind":"claude","disabled":true}`)
 	f.ok("identities/ag1/agy-kickstart", `{"enabled":true,"host":"m4p"}`)
 	f.ok("kinds/codex/disabled", `{"disabled":true}`)
-	want(t, *f.events, []string{
+	want(t, f.events.Seen(), []string{
 		`{"kind":"identity_prefs_changed","payload":{"disabled":true,"host":"local","identity":"cc1","kind":"claude"}}`,
 		`{"kind":"agy_kickstart_prefs_changed","payload":{"enabled":true,"host":"m4p","identity":"ag1"}}`,
 		`{"kind":"kind_prefs_changed","payload":{"disabled":true,"host":"local","kind":"codex"}}`,
 	})
 }
 
-func TestWhatGoCannotReproduceGoesToRust(t *testing.T) {
+func TestWhatGoCannotServeIsRefusedByGo(t *testing.T) {
 	f := setup(t)
 	cases := []struct {
 		path, body string
@@ -210,27 +188,21 @@ func TestWhatGoCannotReproduceGoesToRust(t *testing.T) {
 	}
 	code, _ := f.do("kinds/grok/disabled", `{"disabled":true}`, "Content-Type", "text/plain")
 	want(t, code, http.StatusUnsupportedMediaType)
-	want(t, len(*f.forwarded), 0)
+	want(t, len(f.forwarded.Seen()), 0)
 	code, _ = f.do("kinds/grok/disabled", `{"disabled":true}`, "X-AM-Token", "", "X-AM-Bot-Id", "b", "X-AM-Bot-Token", "t")
 	want(t, code, http.StatusUnauthorized)
-	want(t, len(*f.forwarded), 0)
-	want(t, len(f.rows(identities))+len(f.rows(kinds))+len(*f.events), 0)
+	want(t, len(f.forwarded.Seen()), 0)
+	want(t, len(f.rows(identities))+len(f.rows(kinds))+len(f.events.Seen()), 0)
 }
 
-func TestSwitchOffOrNoEmitterLeavesEveryRouteOnRust(t *testing.T) {
+func TestWithoutAnEmitterEveryRouteAnswersNotWired(t *testing.T) {
 	f := setup(t)
-	paths := []string{"identities/cc1/disabled", "identities/cc1/agy-kickstart", "kinds/grok/disabled"}
-	body := `{"disabled":true}`
-	t.Setenv("AM_GO_P2_GROUPS", "lineage")
-	for _, p := range paths {
-		code, _ := f.do(p, body)
-		want(t, code, http.StatusTeapot)
-	}
-	t.Setenv("AM_GO_P2_GROUPS", "prefs")
 	deps.SetEmitter(nil)
-	for _, p := range paths {
-		code, _ := f.do(p, body)
-		want(t, code, http.StatusTeapot)
+	for _, p := range []string{"identities/cc1/disabled", "identities/cc1/agy-kickstart", "kinds/grok/disabled"} {
+		code, out := f.do(p, `{"disabled":true}`)
+		want(t, code, http.StatusServiceUnavailable)
+		want(t, out["reason"], "live_not_wired")
 	}
+	want(t, len(f.forwarded.Seen()), 0)
 	want(t, len(f.rows(identities))+len(f.rows(kinds)), 0)
 }
