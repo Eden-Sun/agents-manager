@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
@@ -30,19 +31,7 @@ func TestBodyRejectionsPrecedeTheHandler(t *testing.T) {
 	t.Cleanup(Reset)
 	const credential = "fixture-ui-token"
 	const method, path = "POST", "/api/pending-questions/translate"
-	upstreamCalls := 0
-	caller := auth.Resolver{DB: ro, UIToken: auth.Fixed(credential)}
-	upstream := auth.Middleware(caller)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("unexpected authorized upstream request: %s %s", r.Method, r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	}))
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(credential), Standalone: true,
-		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			upstreamCalls++
-			upstream.ServeHTTP(w, r)
-		}),
-	})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(credential)})
 	h := routes.Handler(http.NotFoundHandler())
 	badBody := &unreadableUnauthorizedBody{}
 	req := httptest.NewRequest(method, path, badBody)
@@ -79,7 +68,7 @@ func TestBodyRejectionsPrecedeTheHandler(t *testing.T) {
 			t.Errorf("413: content-type=%q body=%s", w.Header().Get("Content-Type"), w.Body)
 		}
 	}
-	if upstreamCalls != 0 {
-		t.Errorf("upstream requests=%d want=%d", upstreamCalls, 0)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Errorf("requests that reached no Go handler: %v", seen)
 	}
 }
