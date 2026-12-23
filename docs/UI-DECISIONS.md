@@ -1110,7 +1110,7 @@ tooltip 寫最後一次失敗的原因。主機一直離線時沒有任何事件
 
 ## 快捷鍵與高風險按鈕的審查結果（2026-10-02）
 
-- **全域快捷鍵只有兩組**（沒有「⌃⌃」鍵盤快捷鍵——那是重啟套用晶片上的圖示）：`⌥↑/⌥↓` 換 bot（`hooks/useBotSwitchKeys.ts`）、`Ctrl+1…9` 跳專案群組（`hooks/useProjectJumpKeys.ts`）。
+- **全域快捷鍵只有兩組**（沒有「⌃⌃」鍵盤快捷鍵——那是重啟套用晶片上的圖示）：`⌥↑/⌥↓` 換 bot（`hooks/useBotSwitchKeys.ts`）、`⌥1…9` 選主力晶片列畫出來的第 n 顆 bot（`hooks/usePrimaryJumpKeys.ts`；2026-12-24 使用者決定移除 `Ctrl+1…9` 跳專案群組，改成這組）。
   兩組都不接：選字中的按鍵（`isComposing` 或 WebKit 在 compositionend 之後才送的 keyCode 229，共用 `lib/ime.ts`）、已被別人處理的事件；`⌥` 組不接 Shift（輸入框裡 ⌥⇧↑/↓ 是「選取到段落頭尾」）。
 - **疊層偵測統一走 `lib/dialogOpen.ts`**：`.modal-backdrop`／`.confirm-backdrop`／圖片燈箱 `.lightbox`／任何 `aria-modal="true"`（手機側邊欄抽屜 `aside.sidebar` 自己的不算）。以前只認前兩個 class，燈箱開著時快捷鍵會在背後換 bot／專案。
 - **確認框（`ConfirmDialog`）**：預設焦點在「取消」（要打字確認的在輸入框），從不在「確定」；打字確認框的 Enter 不接輸入法選字確認（用中文輸入法打完名字，選字那一下 Enter 不能把東西刪掉）；
@@ -1232,7 +1232,7 @@ Codex 的終端分頁讀到目前 bot／run 的 footer 強度時，標題列同�
 - 顏色說明（`ChipLegend`）只從電腦版晶片列右下角的「?」開；**手機不放「?」**（2026-11-07 使用者：手機版不需要；曾短暫加在主力區右上角，已拿掉，排列還原）。
   電腦版維持晶片列右下角的「?」（`.unread-bar-help`，絕對定位不影響換行測量）。
 
-點選左邊 menu 的專案標題（`ProjectTitle`／`.project-head`）＝選取後側欄把那個專案捲到頂端（`lib/scrollProject.ts`，與 Control+1…9 共用；2026-10-08 使用者）。
+點選左邊 menu 的專案標題（`ProjectTitle`／`.project-head`）＝選取後側欄把那個專案捲到頂端（`lib/scrollProject.ts`；2026-10-08 使用者）。
 
 點**主力（★）晶片**＝選取後側欄把那顆 bot 的列捲到可視區頂端（`lib/scrollBot.ts`＋`hooks/useBotScrollTop.ts`；2026-10-13 使用者：「點了主力的 bot 後，menu 要 scroll 到該 bot 置頂的位置」，#1676）。
 只有這個入口置頂；鍵盤 ↑↓、搜尋、通知等其他入口沒有前例，維持原本的 `nearest`（選取換了才捲進畫面）。父專案收合、任何一層祖先子列收合（孫代整串收在頂層父列底下）都先展開再捲；已經選著的那顆再點一次也捲。置頂請求在「選取換了」的 effect 之前記下，那個 effect 的 `nearest` 要讓路，不然會打斷 smooth 置頂（#1786）。

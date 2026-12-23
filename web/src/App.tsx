@@ -7,7 +7,7 @@ import { useViewportPin } from './hooks/useViewportPin'
 import { useWakeLockHolder } from './hooks/useWakeLock'
 import { useFileDropGuard } from './hooks/useFileDropGuard'
 import { DRAWER_QUERY, useMediaQuery } from './hooks/useMediaQuery'
-import { useProjectJumpKeys } from './hooks/useProjectJumpKeys'
+import { usePrimaryJumpKeys } from './hooks/usePrimaryJumpKeys'
 import { useBotSwitchKeys } from './hooks/useBotSwitchKeys'
 import { dialogOpen } from './lib/dialogOpen'
 import { ChatPanel } from './components/ChatPanel'
@@ -295,7 +295,7 @@ export default function App() {
   }, [bootstrap])
 
   useBotSwitchKeys()
-  useProjectJumpKeys()
+  usePrimaryJumpKeys()
   useUnread()
   usePushClickBridge()
   useBlockedPrefetch()
