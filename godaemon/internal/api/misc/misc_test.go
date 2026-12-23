@@ -1,7 +1,6 @@
 package misc
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -17,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -29,7 +29,7 @@ type fx struct {
 	dir       string
 	home      string
 	handler   http.Handler
-	forwarded *[]string
+	forwarded *depstest.Unhandled
 }
 
 func setup(t *testing.T, seed string) fx {
@@ -37,24 +37,8 @@ func setup(t *testing.T, seed string) fx {
 	dir, ro := testdb.Fresh(t, seed)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("AM_GO_P2_GROUPS", "misc")
-	var forwarded []string
-	deps.Configure(deps.Deps{
-		DB:      ro,
-		DataDir: dir,
-		UIToken: auth.Fixed(uiToken),
-		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/api/healthz" {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-			body, _ := io.ReadAll(r.Body)
-			forwarded = append(forwarded, r.Method+" "+r.URL.RequestURI()+" "+string(body))
-			w.WriteHeader(http.StatusTeapot)
-		}),
-	})
-	t.Cleanup(deps.Reset)
-	return fx{t: t, dir: dir, home: home, handler: routes.Handler(http.NotFoundHandler()), forwarded: &forwarded}
+	forwarded := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiToken)})
+	return fx{t: t, dir: dir, home: home, handler: routes.Handler(http.NotFoundHandler()), forwarded: forwarded}
 }
 
 func (f fx) doRaw(method, target, body string, headers ...string) *httptest.ResponseRecorder {
@@ -88,7 +72,7 @@ func (f fx) doJSON(method, target, body string, headers ...string) (int, map[str
 	return w.Code, out, w.Header()
 }
 
-func TestPutModelModeReturnsDeprecatedConflictAndProxiesNonUserOrBadJSON(t *testing.T) {
+func TestPutModelModeReturnsDeprecatedConflictAndRefusesNonUserOrBadJSON(t *testing.T) {
 	f := setup(t, "")
 	code, out, _ := f.doJSON(http.MethodPut, "/api/model-mode", `{"mode":"claude_codex"}`)
 	if code != http.StatusConflict || out["error"] != "deprecated" || out["effective"] != false || out["message"] != modelModeMessage {
@@ -100,8 +84,8 @@ func TestPutModelModeReturnsDeprecatedConflictAndProxiesNonUserOrBadJSON(t *test
 			t.Fatalf("body=%s code=%d out=%v", body, code, out)
 		}
 	}
-	if len(*f.forwarded) != 0 {
-		t.Fatalf("unexpected forward: %v", *f.forwarded)
+	if len(f.forwarded.Seen()) != 0 {
+		t.Fatalf("unexpected forward: %v", f.forwarded.Seen())
 	}
 
 	cases := []struct {
@@ -111,33 +95,22 @@ func TestPutModelModeReturnsDeprecatedConflictAndProxiesNonUserOrBadJSON(t *test
 	}{
 		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}, http.StatusUnauthorized},
 		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "tok"}, http.StatusUnauthorized},
-		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "c1", "X-AM-Child-Token", "tok"}, http.StatusForbidden},
+		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "c1", "X-AM-Child-Token", "tok"}, http.StatusServiceUnavailable},
 		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "wrong"}, http.StatusUnauthorized},
-		{`{"mode":"claude_codex"}`, []string{"Content-Type", "text/plain"}, http.StatusTeapot},
-		{`{`, nil, http.StatusTeapot},
-		{`{"a":1}{}`, nil, http.StatusTeapot},
-		{`{"a":"\ud800"}`, nil, http.StatusTeapot},
-		{strings.Repeat(`"x"`, 1<<20), nil, http.StatusTeapot},
+		{`{"mode":"claude_codex"}`, []string{"Content-Type", "text/plain"}, http.StatusUnsupportedMediaType},
+		{`{`, nil, http.StatusBadRequest},
+		{`{"a":1}{}`, nil, http.StatusBadRequest},
+		{`{"a":"\ud800"}`, nil, http.StatusBadRequest},
+		{strings.Repeat(`"x"`, 1<<20), nil, http.StatusRequestEntityTooLarge},
 	}
-	forwards := 0
 	for i, c := range cases {
-		before := len(*f.forwarded)
 		code, _, _ := f.doJSON(http.MethodPut, "/api/model-mode", c.body, c.headers...)
 		if code != c.want {
 			t.Fatalf("case %d: code=%d want %d", i, code, c.want)
 		}
-		if c.want == http.StatusTeapot && len(*f.forwarded) != before+1 {
-			t.Fatalf("case %d: not forwarded to upstream", i)
-		}
-		if c.want == http.StatusForbidden && len(*f.forwarded) != before {
-			t.Fatalf("case %d: service principal was forwarded past the UserOnly gate", i)
-		}
-		if c.want == http.StatusTeapot {
-			forwards++
-		}
 	}
-	if len(*f.forwarded) != forwards {
-		t.Fatalf("forwarded=%d want %d", len(*f.forwarded), forwards)
+	if seen := f.forwarded.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
 	}
 }
 
@@ -722,16 +695,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	_ = dir2
 	_ = ro
 
-	t.Setenv("AM_GO_P2_GROUPS", "misc")
-	deps.Configure(deps.Deps{
-		DB:      ro2,
-		DataDir: dir,
-		UIToken: auth.Fixed(uiToken),
-		Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusTeapot)
-		}),
-	})
-	t.Cleanup(deps.Reset)
+	depstest.Live(t, deps.Deps{DB: ro2, DataDir: dir, UIToken: auth.Fixed(uiToken)})
 	h := routes.Handler(http.NotFoundHandler())
 
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/attachments/att1", nil)
@@ -755,58 +719,42 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	}
 }
 
-func TestGroupSwitchAndNonLocalOrNonUserForwardToRust(t *testing.T) {
+func TestNonLocalIsNotServedAndBadInputOrNonUserIsRefused(t *testing.T) {
 	f := setup(t, "")
-	for _, env := range []string{"", "lineage", "fs"} {
-		t.Setenv("AM_GO_P2_GROUPS", env)
-		for _, tc := range [][3]string{
-			{http.MethodPut, "/api/model-mode", `{"mode":"claude"}`},
-			{http.MethodGet, "/api/fs/dirs", ""},
-			{http.MethodPost, "/api/fs/dirs", `{"name":"x"}`},
-			{http.MethodGet, "/api/attachments/a1", ""},
-		} {
-			if w := f.doRaw(tc[0], tc[1], tc[2]); w.Code != http.StatusTeapot {
-				t.Fatalf("env=%q %v code=%d want 418", env, tc, w.Code)
-			}
-		}
-	}
-
-	t.Setenv("AM_GO_P2_GROUPS", "misc")
-	*f.forwarded = nil
-	remoteCases := []struct {
+	for i, c := range []struct {
 		method, target, body string
 		headers              []string
+		want                 int
+		unhandled            bool
 	}{
-		{http.MethodGet, "/api/fs/dirs?host=m4p", "", nil},
-		{http.MethodPost, "/api/fs/dirs", `{"host":"m4p","name":"x"}`, nil},
-		{http.MethodGet, "/api/fs/dirs?path=%FF", "", nil},
-		{http.MethodGet, "/api/fs/dirs?path=a&path=b", "", nil},
-		{http.MethodPost, "/api/fs/dirs", `{"name":"x","extra":1}`, nil},
-		{http.MethodPost, "/api/fs/dirs", `{"name":null}`, nil},
-		{http.MethodPost, "/api/fs/dirs", `{}`, nil},
-		{http.MethodPost, "/api/fs/dirs", `{"name":"x","name":"y"}`, nil},
-		{http.MethodPost, "/api/fs/dirs", `{"name":"x"}`, []string{"Content-Type", "text/plain"}},
-	}
-	for i, c := range remoteCases {
+		{http.MethodGet, "/api/fs/dirs?host=m4p", "", nil, http.StatusBadGateway, true},
+		{http.MethodPost, "/api/fs/dirs", `{"host":"m4p","name":"x"}`, nil, http.StatusBadGateway, true},
+		{http.MethodGet, "/api/fs/dirs?path=%FF", "", nil, http.StatusBadRequest, false},
+		{http.MethodGet, "/api/fs/dirs?path=a&path=b", "", nil, http.StatusBadRequest, false},
+		{http.MethodPost, "/api/fs/dirs", `{"name":"x","extra":1}`, nil, http.StatusOK, false},
+		{http.MethodPost, "/api/fs/dirs", `{"name":null}`, nil, http.StatusUnprocessableEntity, false},
+		{http.MethodPost, "/api/fs/dirs", `{}`, nil, http.StatusUnprocessableEntity, false},
+		{http.MethodPost, "/api/fs/dirs", `{"name":"x","name":"y"}`, nil, http.StatusUnprocessableEntity, false},
+		{http.MethodPost, "/api/fs/dirs", `{"name":"x"}`, []string{"Content-Type", "text/plain"}, http.StatusUnsupportedMediaType, false},
+	} {
+		before := len(f.forwarded.Seen())
 		w := f.doRaw(c.method, c.target, c.body, c.headers...)
-		if w.Code != http.StatusTeapot {
-			t.Fatalf("case %d (%s %s): code=%d want 418", i, c.method, c.target, w.Code)
+		if w.Code != c.want {
+			t.Fatalf("case %d (%s %s): code=%d want %d: %s", i, c.method, c.target, w.Code, c.want, w.Body.String())
 		}
-		if !strings.HasSuffix((*f.forwarded)[i], c.body) && !bytes.Contains([]byte((*f.forwarded)[i]), []byte(c.body)) {
-			t.Fatalf("case %d body not forwarded: %q", i, (*f.forwarded)[i])
+		if got := len(f.forwarded.Seen()) != before; got != c.unhandled {
+			t.Fatalf("case %d (%s %s): reached the unhandled handler = %v, want %v", i, c.method, c.target, got, c.unhandled)
 		}
 	}
-	if len(*f.forwarded) != len(remoteCases) {
-		t.Fatalf("forwarded=%d want %d", len(*f.forwarded), len(remoteCases))
-	}
+	served := len(f.forwarded.Seen())
 	unknownBot := []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}
 	for _, c := range [][3]string{{http.MethodGet, "/api/fs/dirs", ""}, {http.MethodPost, "/api/fs/dirs", `{"name":"x"}`}, {http.MethodGet, "/api/attachments/a1", ""}} {
 		if w := f.doRaw(c[0], c[1], c[2], unknownBot...); w.Code != http.StatusUnauthorized {
 			t.Fatalf("%s %s with a bot identity that does not resolve: code=%d want 401", c[0], c[1], w.Code)
 		}
 	}
-	if len(*f.forwarded) != len(remoteCases) {
-		t.Fatalf("a refused bot was forwarded: %v", (*f.forwarded)[len(remoteCases):])
+	if len(f.forwarded.Seen()) != served {
+		t.Fatalf("a refused bot reached the unhandled handler: %v", f.forwarded.Seen()[served:])
 	}
 }
 
@@ -824,7 +772,7 @@ func TestBrowserRequestsWithOriginAreServedByGo(t *testing.T) {
 	if code != http.StatusOK || out["name"] != "from-origin" {
 		t.Fatalf("POST fs/dirs origin: code=%d out=%v", code, out)
 	}
-	if len(*f.forwarded) != 0 {
-		t.Fatalf("browser origin requests must be served by Go, got forwarded: %v", *f.forwarded)
+	if len(f.forwarded.Seen()) != 0 {
+		t.Fatalf("browser origin requests must be served by Go, got forwarded: %v", f.forwarded.Seen())
 	}
 }
