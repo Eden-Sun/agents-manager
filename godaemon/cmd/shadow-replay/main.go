@@ -29,6 +29,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/readmarks"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/releasetriage"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/share"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
 )

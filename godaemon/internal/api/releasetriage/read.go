@@ -1,10 +1,11 @@
-package c1
+package releasetriage
 
 import (
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -78,7 +79,7 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 		deps.Fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpx.EncodeJSON(w, http.StatusOK, map[string]any{
 		"publish_enabled": cfg.ReleaseTriage.Publish,
 		"repo":            cfg.ReleaseTriage.Repo,
 		"rows":            rows,

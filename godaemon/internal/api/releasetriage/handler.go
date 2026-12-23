@@ -34,6 +34,7 @@ func Configure(s *releasetriage.Service) {
 func Reset() { current.Store(nil) }
 
 func init() {
+	deps.Route("/api/release-triage", deps.UserAndBot, http.HandlerFunc(getReleaseTriage))
 	deps.RouteWrite(http.MethodPost, "/api/release-triage/verdicts", Group, deps.UserAndBot, http.HandlerFunc(postVerdicts))
 	deps.RouteWrite(http.MethodPost, "/api/release-triage/dispatched", Group, deps.UserAndBot, http.HandlerFunc(postDispatched))
 	deps.RouteWrite(http.MethodPost, "/api/release-triage/auto", Group, deps.UserAndBot, http.HandlerFunc(postAuto))

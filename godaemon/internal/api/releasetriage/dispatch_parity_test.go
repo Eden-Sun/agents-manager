@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
