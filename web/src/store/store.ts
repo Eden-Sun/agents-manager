@@ -100,6 +100,7 @@ export interface ApiModelConflict {
   currentModel: string
 }
 import { laterMark, serverUnread } from './sharedUnread'
+import { applyBotRead } from './botReadFrame'
 import { isKeepWarmRequestId } from '../lib/keepWarm'
 import { viewingBot } from './viewing'
 import {
@@ -3480,9 +3481,22 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       set((s) => ({ previews: { ...s.previews, [botId]: next } }))
       return
     }
-    case 'identities_changed':
-    case 'project_changed':
     case 'bot_read': {
+      const cur = get()
+      const applied = applyBotRead(cur.bots, cur.botUnread, data, (id) => viewingBot(cur, id) && windowActive(), unsentReads)
+      if (!applied) {
+        void get().refreshState()
+        return
+      }
+      if (typeof frame.seq === 'number' && Number.isFinite(frame.seq)) {
+        appliedStateSeq = Math.max(appliedStateSeq, frame.seq)
+      }
+      set(applied.botUnread ? { bots: applied.bots, botUnread: applied.botUnread } : { bots: applied.bots })
+      if (applied.botUnread) persistUnread(get())
+      return
+    }
+    case 'identities_changed':
+    case 'project_changed': {
       void get().refreshState()
       return
     }
