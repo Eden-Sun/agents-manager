@@ -55,6 +55,14 @@ func (r *Runner) lock(ctx context.Context, botID string) (func(), error) {
 	return sync.OnceFunc(g.Unlock), nil
 }
 
+func (r *Runner) tryLock(botID string) (func(), bool) {
+	g, ok := r.host.BotLock().TryLockBot(ports.BotID(botID))
+	if !ok {
+		return nil, false
+	}
+	return sync.OnceFunc(g.Unlock), true
+}
+
 func (r *Runner) read(fn func(q db.CoreConn) error) error {
 	return r.store.Read(fn)
 }
@@ -78,14 +86,14 @@ func (r *Runner) Tick(ctx context.Context) error {
 		return err
 	}
 	settled, err := Settle(ctx, r.store, now, r.host.OutcomeModel())
-	if err != nil {
-		return err
-	}
 	for _, t := range settled {
 		r.notifyTransition(ctx, t)
 		if ShouldClearAfter(t) {
 			r.spawnClearAfter(t.BotID)
 		}
+	}
+	if err != nil {
+		return err
 	}
 	var open []Occurrence
 	if err := r.read(func(q db.CoreConn) error {
@@ -99,7 +107,7 @@ func (r *Runner) Tick(ctx context.Context) error {
 		if occ.Status != "pending" {
 			continue
 		}
-		if _, err := r.Enqueue(ctx, occ.ID); err != nil {
+		if _, err := r.enqueue(ctx, occ.ID, false); err != nil {
 			slog.Warn("schedule enqueue failed; ledger keeps it pending", "occurrence", occ.ID, "error", err)
 		}
 	}
@@ -161,9 +169,9 @@ func (r *Runner) expireQueuedRetries(ctx context.Context, now string) error {
 }
 
 func (r *Runner) expireOne(ctx context.Context, occID, botID, now string) error {
-	unlock, err := r.lock(ctx, botID)
-	if err != nil {
-		return err
+	unlock, ok := r.tryLock(botID)
+	if !ok {
+		return nil
 	}
 	defer unlock()
 	var (
@@ -174,7 +182,7 @@ func (r *Runner) expireOne(ctx context.Context, occID, botID, now string) error 
 		occ     Occurrence
 		expired bool
 	)
-	err = r.store.Write(ctx, func(q db.CoreConn) error {
+	err := r.store.Write(ctx, func(q db.CoreConn) error {
 		o, err := GetOccurrence(ctx, q, occID)
 		if err != nil || o == nil || o.Status != "queued" || o.AttemptNo <= 1 {
 			return err
@@ -374,6 +382,10 @@ func maxTime(a, b time.Time) time.Time {
 }
 
 func (r *Runner) Enqueue(ctx context.Context, occID string) (bool, error) {
+	return r.enqueue(ctx, occID, true)
+}
+
+func (r *Runner) enqueue(ctx context.Context, occID string, wait bool) (bool, error) {
 	var head *Occurrence
 	var sched *Schedule
 	if err := r.read(func(q db.CoreConn) error {
@@ -391,7 +403,7 @@ func (r *Runner) Enqueue(ctx context.Context, occID string) (bool, error) {
 		r.host.Dispatch(ctx, occID)
 		return false, nil
 	}
-	return r.EnqueueNow(ctx, occID)
+	return r.enqueueNow(ctx, occID, wait)
 }
 
 type enqueueOutcome int
@@ -403,6 +415,10 @@ const (
 )
 
 func (r *Runner) EnqueueNow(ctx context.Context, occID string) (bool, error) {
+	return r.enqueueNow(ctx, occID, true)
+}
+
+func (r *Runner) enqueueNow(ctx context.Context, occID string, wait bool) (bool, error) {
 	var head *Occurrence
 	if err := r.read(func(q db.CoreConn) error {
 		var err error
@@ -418,9 +434,18 @@ func (r *Runner) EnqueueNow(ctx context.Context, occID string) (bool, error) {
 		return false, nil
 	}
 	botID := head.BotID
-	unlock, err := r.lock(ctx, botID)
-	if err != nil {
-		return false, err
+	var unlock func()
+	if wait {
+		var err error
+		if unlock, err = r.lock(ctx, botID); err != nil {
+			return false, err
+		}
+	} else {
+		var ok bool
+		if unlock, ok = r.tryLock(botID); !ok {
+			r.setWaitFor(ctx, occID, "bot_busy", db.Now())
+			return false, nil
+		}
 	}
 	defer unlock()
 	now := db.Now()

@@ -2,6 +2,7 @@ package schedules
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -85,125 +86,135 @@ func Settle(ctx context.Context, store *db.CoreStore, now string, model schedcor
 		return nil, err
 	}
 	var out []Transition
+	var errs []error
 	for _, occ := range queued {
-		var (
-			turn   *turnRow
-			reply  *replyRow
-			errTxt *string
-			next   string
-			limit  bool
-		)
-		if err := store.Read(func(q db.CoreConn) error {
-			var err error
-			if turn, err = loadTurn(ctx, q, occ.TurnID); err != nil {
-				return err
-			}
-			reply, err = loadReply(ctx, q, occ.TurnID)
-			return err
-		}); err != nil {
-			return nil, err
-		}
-		next, errTxt, limit = classifyTurn(turn)
-		if next == "" {
+		tr, err := settleOne(ctx, store, occ, now, model)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("occurrence %s：%w", occ.ID, err))
 			continue
 		}
-		outcome := settleOutcome(ctx, next, limit, reply, model)
-		ctx, stop := claudeapi.PersistContext(ctx)
-		defer stop()
-		dryRun := occ.Source == "dry_run"
-		content := ""
-		if reply != nil {
-			content = reply.content
-		} else if errTxt != nil {
-			content = *errTxt
-		}
-		summary := schedcore.Summary(content)
-		var (
-			committed bool
-			tr        Transition
-		)
-		err := store.Write(ctx, func(q db.CoreConn) error {
-			cur, err := GetOccurrence(ctx, q, occ.ID)
-			if err != nil || cur == nil || cur.Status != "queued" || !sameID(cur.TurnID, occ.TurnID) || cur.AttemptNo != occ.AttemptNo {
-				return err
-			}
-			sched, err := GetSchedule(ctx, q, occ.ScheduleID)
-			if err != nil || sched == nil {
-				return err
-			}
-			curTurn, err := loadTurn(ctx, q, occ.TurnID)
-			if err != nil {
-				return err
-			}
-			if (turn == nil) != (curTurn == nil) || (turn != nil && !turn.equal(curTurn)) {
-				return nil
-			}
-			curReply, err := loadReply(ctx, q, occ.TurnID)
-			if err != nil {
-				return err
-			}
-			if !sameReply(reply, curReply) {
-				return nil
-			}
-			var last *string
-			if reply != nil {
-				last = &reply.id
-			}
-			retry := RetryAt(sched, cur, outcome, now)
-			if _, err := q.ExecContext(ctx, `INSERT INTO schedule_attempts (occurrence_id, attempt_no, turn_id, reply_message_id, outcome, outcome_summary, finished_at, started_at, runner_json) VALUES (?,?,?,?,?,?,?,?,?)`,
-				occ.ID, occ.AttemptNo, occ.TurnID, last, outcome, summary, now, cur.AttemptStartedAt, cur.RunnerJSON); err != nil {
-				return fmt.Errorf("insert schedule attempt：%w", err)
-			}
-			if retry != nil {
-				if _, err := q.ExecContext(ctx, "UPDATE schedule_occurrences SET attempt_started_at = NULL, runner_json = NULL WHERE id = ?", occ.ID); err != nil {
-					return err
-				}
-			}
-			status := next
-			if retry != nil {
-				status = "pending"
-			}
-			notified := int64(0)
-			if retry == nil {
-				notified = 1
-			}
-			var replyID *string
-			if retry == nil {
-				replyID = last
-			}
-			attempt := occ.AttemptNo
-			if retry != nil {
-				attempt++
-			}
-			if _, err := q.ExecContext(ctx, `UPDATE schedule_occurrences SET status = ?, error = ?, waiting_reason = NULL, notified = ?, outcome = ?, outcome_summary = ?, reply_message_id = ?, next_retry_at = ?, attempt_no = ?, turn_id = CASE WHEN ? IS NOT NULL THEN NULL ELSE turn_id END, updated_at = ? WHERE id = ?`,
-				status, errTxt, notified, outcome, summary, replyID, retry, attempt, retry, now, occ.ID); err != nil {
-				return err
-			}
-			if next == "unknown" {
-				if _, err := q.ExecContext(ctx, "UPDATE schedules SET enabled = 0, updated_at = ? WHERE id = ?", now, sched.ID); err != nil {
-					return err
-				}
-			}
-			notify := sched.Notify
-			if dryRun {
-				notify = "none"
-			}
-			tr = Transition{
-				ScheduleID: sched.ID, ScheduleName: sched.Name, ScheduleCode: sched.Code(), ProjectID: sched.ProjectID,
-				OccurrenceID: occ.ID, Status: next, Notify: notify, Error: errTxt, BotID: occ.BotID,
-				ClearAfter: sched.ClearAfter == 1 && retry == nil, Outcome: outcome, AttemptNo: occ.AttemptNo,
-			}
-			committed = true
-			return nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		if committed {
-			out = append(out, tr)
+		if tr != nil {
+			out = append(out, *tr)
 		}
 	}
-	return out, nil
+	return out, errors.Join(errs...)
+}
+
+func settleOne(ctx context.Context, store *db.CoreStore, occ Occurrence, now string, model schedcore.Model) (*Transition, error) {
+	var (
+		turn   *turnRow
+		reply  *replyRow
+		errTxt *string
+		next   string
+		limit  bool
+	)
+	if err := store.Read(func(q db.CoreConn) error {
+		var err error
+		if turn, err = loadTurn(ctx, q, occ.TurnID); err != nil {
+			return err
+		}
+		reply, err = loadReply(ctx, q, occ.TurnID)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	next, errTxt, limit = classifyTurn(turn)
+	if next == "" {
+		return nil, nil
+	}
+	outcome := settleOutcome(ctx, next, limit, reply, model)
+	ctx, stop := claudeapi.PersistContext(ctx)
+	defer stop()
+	dryRun := occ.Source == "dry_run"
+	content := ""
+	if reply != nil {
+		content = reply.content
+	} else if errTxt != nil {
+		content = *errTxt
+	}
+	summary := schedcore.Summary(content)
+	var (
+		committed bool
+		tr        Transition
+	)
+	err := store.Write(ctx, func(q db.CoreConn) error {
+		cur, err := GetOccurrence(ctx, q, occ.ID)
+		if err != nil || cur == nil || cur.Status != "queued" || !sameID(cur.TurnID, occ.TurnID) || cur.AttemptNo != occ.AttemptNo {
+			return err
+		}
+		sched, err := GetSchedule(ctx, q, occ.ScheduleID)
+		if err != nil || sched == nil {
+			return err
+		}
+		curTurn, err := loadTurn(ctx, q, occ.TurnID)
+		if err != nil {
+			return err
+		}
+		if (turn == nil) != (curTurn == nil) || (turn != nil && !turn.equal(curTurn)) {
+			return nil
+		}
+		curReply, err := loadReply(ctx, q, occ.TurnID)
+		if err != nil {
+			return err
+		}
+		if !sameReply(reply, curReply) {
+			return nil
+		}
+		var last *string
+		if reply != nil {
+			last = &reply.id
+		}
+		retry := RetryAt(sched, cur, outcome, now)
+		if _, err := q.ExecContext(ctx, `INSERT INTO schedule_attempts (occurrence_id, attempt_no, turn_id, reply_message_id, outcome, outcome_summary, finished_at, started_at, runner_json) VALUES (?,?,?,?,?,?,?,?,?)`,
+			occ.ID, occ.AttemptNo, occ.TurnID, last, outcome, summary, now, cur.AttemptStartedAt, cur.RunnerJSON); err != nil {
+			return fmt.Errorf("insert schedule attempt：%w", err)
+		}
+		if retry != nil {
+			if _, err := q.ExecContext(ctx, "UPDATE schedule_occurrences SET attempt_started_at = NULL, runner_json = NULL WHERE id = ?", occ.ID); err != nil {
+				return err
+			}
+		}
+		status := next
+		if retry != nil {
+			status = "pending"
+		}
+		notified := int64(0)
+		if retry == nil {
+			notified = 1
+		}
+		var replyID *string
+		if retry == nil {
+			replyID = last
+		}
+		attempt := occ.AttemptNo
+		if retry != nil {
+			attempt++
+		}
+		if _, err := q.ExecContext(ctx, `UPDATE schedule_occurrences SET status = ?, error = ?, waiting_reason = NULL, notified = ?, outcome = ?, outcome_summary = ?, reply_message_id = ?, next_retry_at = ?, attempt_no = ?, turn_id = CASE WHEN ? IS NOT NULL THEN NULL ELSE turn_id END, updated_at = ? WHERE id = ?`,
+			status, errTxt, notified, outcome, summary, replyID, retry, attempt, retry, now, occ.ID); err != nil {
+			return err
+		}
+		if next == "unknown" {
+			if _, err := q.ExecContext(ctx, "UPDATE schedules SET enabled = 0, updated_at = ? WHERE id = ?", now, sched.ID); err != nil {
+				return err
+			}
+		}
+		notify := sched.Notify
+		if dryRun {
+			notify = "none"
+		}
+		tr = Transition{
+			ScheduleID: sched.ID, ScheduleName: sched.Name, ScheduleCode: sched.Code(), ProjectID: sched.ProjectID,
+			OccurrenceID: occ.ID, Status: next, Notify: notify, Error: errTxt, BotID: occ.BotID,
+			ClearAfter: sched.ClearAfter == 1 && retry == nil, Outcome: outcome, AttemptNo: occ.AttemptNo,
+		}
+		committed = true
+		return nil
+	})
+	if err != nil || !committed {
+		return nil, err
+	}
+	return &tr, nil
 }
 
 func classifyTurn(t *turnRow) (next string, errTxt *string, limit bool) {
