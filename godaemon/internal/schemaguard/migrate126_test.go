@@ -14,7 +14,7 @@ func TestMigrate126AddsAnEmptyRunsLaunchModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := snapshotRows(t, db, "runs")
-	res, err := Migrate(context.Background(), db, path)
+	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:126-BaseVersion])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,9 +30,6 @@ func TestMigrate126AddsAnEmptyRunsLaunchModel(t *testing.T) {
 			t.Fatalf("run row %d must keep its values and get a NULL launch_model\nbefore %q\nafter %q", i, before[i], after[i])
 		}
 	}
-	if err := Check(context.Background(), db); err != nil {
-		t.Fatalf("check after 126: %v", err)
-	}
 	if _, err := db.Exec("UPDATE runs SET launch_model = 'muse-ember-1.1-api' WHERE id = 'r1'"); err != nil {
 		t.Fatal(err)
 	}
@@ -40,9 +37,15 @@ func TestMigrate126AddsAnEmptyRunsLaunchModel(t *testing.T) {
 	if err := db.QueryRow("SELECT launch_model FROM runs WHERE id = 'r1'").Scan(&got); err != nil || got.String != "muse-ember-1.1-api" {
 		t.Fatalf("launch_model = %v %v", got, err)
 	}
-	again, err := Migrate(context.Background(), db, path)
+	again, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:126-BaseVersion])
 	if err != nil || again.Backup != "" || again.From != 126 || again.To != 126 {
 		t.Fatalf("second run must be a no-op: %+v %v", again, err)
+	}
+	if _, err := Migrate(context.Background(), db, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(context.Background(), db); err != nil {
+		t.Fatalf("check after the remaining steps: %v", err)
 	}
 	if !strings.HasSuffix(res.Backup, ".v125.bak") {
 		t.Fatalf("backup %q must be taken from v125", res.Backup)

@@ -46,7 +46,7 @@ INSERT INTO runs(id,bot_id,state,started_at,cli_version,runtime_role_policy,daem
 	bots := snapshotRows(t, db, "bots")
 	runs := snapshotRows(t, db, "runs")
 	res, err := Migrate(ctx, db, path)
-	if err != nil || res.From != 122 || res.To != 126 || res.Backup != path+".v122.bak" {
+	if err != nil || res.From != 122 || res.To != PinnedVersion || res.Backup != path+".v122.bak" {
 		t.Fatalf("upgrade from v0.3.3: %+v %v", res, err)
 	}
 	backup := openFile(t, "file:"+res.Backup+"?mode=ro")
@@ -57,7 +57,7 @@ INSERT INTO runs(id,bot_id,state,started_at,cli_version,runtime_role_policy,daem
 	if err := Check(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	assertFreshSchemaPin(t, db, Pin{126, PinnedFingerprint})
+	assertFreshSchemaPin(t, db, Pin{PinnedVersion, PinnedFingerprint})
 	for i := range runs {
 		runs[i] += "|<nil>:<nil>|<nil>:<nil>"
 	}
@@ -174,5 +174,5 @@ func TestMigrate124RollbackRestoresKindCheck(t *testing.T) {
 	if _, err := Migrate(context.Background(), db, path); err != nil {
 		t.Fatal(err)
 	}
-	assertFreshSchemaPin(t, db, Pin{126, PinnedFingerprint})
+	assertFreshSchemaPin(t, db, Pin{PinnedVersion, PinnedFingerprint})
 }
