@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -207,8 +206,5 @@ func serveLocalTicketFile(w http.ResponseWriter, r *http.Request, d deps.Deps, i
 		apierr.JSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": "file"})
 		return
 	}
-	writeDownloadHeaders(w, outbox.MimeOf(realName), realName, size, inline && outbox.IsInlineAllowed(realName))
-	if _, err := io.CopyN(w, f, size); err != nil {
-		panic(http.ErrAbortHandler)
-	}
+	serveLocalFile(w, r, f, realName, size, inline)
 }

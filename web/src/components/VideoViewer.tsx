@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useT } from '../lib/i18n'
-import { loadOutboxBlob } from '../lib/outboxFileBlob'
+import { loadOutboxBlob, loadOutboxTicketUrl } from '../lib/outboxFileBlob'
 import { splitOutboxName, videoMimeType, type OutboxRow } from '../lib/outboxList'
-import { openOutboxTicket, openOutboxVideoWindow, outboxShareStatus, primeOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
+import { MAX_SHARE_BYTES, openOutboxTicket, openOutboxVideoWindow, outboxShareStatus, prepareOutboxShare, primeOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
 import { useStore } from '../store/store'
 import './videoViewer.css'
 
@@ -17,13 +17,20 @@ export function NewWindowIcon({ size }: { size: number }) {
   )
 }
 
-type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; url: string; blob: Blob; name: string }
+type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; url: string; via: 'ticket' | 'blob' }
+type Plan = { via: 'ticket' | 'blob'; turn: number }
+
+const TICKET_FRESH_MS = 100_000
 
 export function VideoViewer({ botId, row, onClose }: { botId: string; row: OutboxRow; onClose: () => void }) {
   const t = useT()
   const [state, setState] = useState<State>({ status: 'loading' })
+  const [plan, setPlan] = useState<Plan>({ via: 'ticket', turn: 0 })
+  const [preparing, setPreparing] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
+  const resumeAt = useRef(0)
+  const ticketAt = useRef(0)
   useEffect(() => {
     close.current = onClose
   }, [onClose])
@@ -36,24 +43,36 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
     let alive = true
     let url: string | null = null
     const ctl = new AbortController()
-    loadOutboxBlob(botId, row, ctl.signal).then(
-      (file) => {
-        if (!alive) return
-        primeOutboxShare(row, file.blob, file.name)
-        const blob = new Blob([file.blob], { type: videoMimeType(file.name) })
-        url = URL.createObjectURL(blob)
-        setState({ status: 'ready', url, blob, name: file.name })
-      },
-      () => {
-        if (alive) setState({ status: 'error' })
-      },
-    )
+    if (plan.via === 'ticket') {
+      loadOutboxTicketUrl(botId, row, true).then(
+        (ticket) => {
+          if (!alive) return
+          ticketAt.current = Date.now()
+          setState({ status: 'ready', url: ticket, via: 'ticket' })
+        },
+        () => {
+          if (alive) setPlan((p) => ({ via: 'blob', turn: p.turn + 1 }))
+        },
+      )
+    } else {
+      loadOutboxBlob(botId, row, ctl.signal).then(
+        (file) => {
+          if (!alive) return
+          primeOutboxShare(row, file.blob, file.name)
+          url = URL.createObjectURL(new Blob([file.blob], { type: videoMimeType(file.name) }))
+          setState({ status: 'ready', url, via: 'blob' })
+        },
+        () => {
+          if (alive) setState({ status: 'error' })
+        },
+      )
+    }
     return () => {
       alive = false
       ctl.abort()
       if (url) URL.revokeObjectURL(url)
     }
-  }, [botId, row])
+  }, [botId, row, plan])
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -67,12 +86,41 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
     return () => window.removeEventListener('keydown', key)
   }, [])
 
-  const share = () => {
+  const playbackFailed = (player: HTMLVideoElement) => {
     if (state.status !== 'ready') return
+    if (state.via === 'blob') {
+      setState({ status: 'error' })
+      return
+    }
+    resumeAt.current = player.currentTime
+    const expired = Date.now() - ticketAt.current >= TICKET_FRESH_MS
+    setState({ status: 'loading' })
+    setPlan((p) => ({ via: expired ? 'ticket' : 'blob', turn: p.turn + 1 }))
+  }
+
+  const resume = (player: HTMLVideoElement) => {
+    if (resumeAt.current <= 0) return
+    player.currentTime = resumeAt.current
+    resumeAt.current = 0
+  }
+
+  const share = () => {
+    const failed = (e: unknown) => notify('error', shareFailureText(row.name, e))
+    const ticket = () => openOutboxTicket(botId, row)
     const now = outboxShareStatus(row)
-    shareOutboxFileNow(now.state === 'ready' ? now.file : null, () => openOutboxTicket(botId, row)).catch((e) =>
-      notify('error', shareFailureText(row.name, e)),
-    )
+    if (now.state === 'ready') {
+      shareOutboxFileNow(now.file, ticket).catch(failed)
+      return
+    }
+    if (typeof navigator.share !== 'function' || row.size > MAX_SHARE_BYTES) {
+      ticket().catch(failed)
+      return
+    }
+    setPreparing(true)
+    prepareOutboxShare(botId, row)
+      .then((file) => shareOutboxFileNow(file, ticket))
+      .catch(failed)
+      .finally(() => setPreparing(false))
   }
 
   return createPortal(
@@ -100,11 +148,12 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
           </button>
           <button
             type="button"
-            disabled={state.status !== 'ready'}
+            disabled={state.status !== 'ready' || preparing}
+            aria-busy={preparing}
             aria-label={t('分享 {name}', { name: shown })}
             onClick={share}
           >
-            {t('分享')}
+            {preparing ? t('準備中…') : t('分享')}
           </button>
           <button type="button" aria-label={t('關閉')} onClick={() => close.current()}>
             ✕
@@ -112,7 +161,15 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
         </header>
         <div className="video-viewer-stage">
           {state.status === 'ready' ? (
-            <video key={state.url} controls playsInline preload="metadata" src={state.url} />
+            <video
+              key={state.url}
+              controls
+              playsInline
+              preload="metadata"
+              src={state.url}
+              onError={(event) => playbackFailed(event.currentTarget)}
+              onLoadedMetadata={(event) => resume(event.currentTarget)}
+            />
           ) : state.status === 'error' ? (
             <p role="alert">{t('影片載不出來，請稍後再試')}</p>
           ) : (

@@ -1362,6 +1362,8 @@ bot 或 active Run 不存在 404。
 預設 `Content-Disposition: attachment`（檔名走 `filename` + RFC 5987 `filename*`），加 `X-Content-Type-Options: nosniff` 與 `Cache-Control: private, no-store`。`Content-Type` 只認白名單（文字/JSON/CSV/TSV/PNG/JPEG/GIF/WebP/PDF），其餘一律 `application/octet-stream`。只讀，沒有刪除或覆寫的端點。
 帶 `&inline=1` 或 `&inline=true` 時（issue #1866），若副檔名在安全預覽白名單內（PDF、MP4 影片、點陣圖 PNG/JPEG/GIF/WebP、文字 txt/log/md/csv/tsv、JSON），改回 `Content-Disposition: inline` 並額外帶 `Content-Security-Policy: sandbox; default-src 'none'`；非白名單格式或可執行內容（如 SVG、HTML）絕不 inline，仍維持 `attachment`。注意：前端若轉成 `blob:` URL 開啟新分頁，該頁與主畫面同源，伺服器的 CSP sandbox 對它無效，真正的安全防線在於 MIME 白名單（只對應純文字、圖片、MP4 影片、JSON 與 PDF，不對應可執行腳本；issue #1868）；未來若要支援 SVG/HTML 預覽必須另行設計隔離容器，不能直接納入 inline 白名單。
 
+Range（本機檔案，含 ticket 的 `GET`）：回應帶 `Accept-Ranges: bytes` 與 `Last-Modified`（檔案 mtime）。只接受單一段 `Range: bytes=a-b`／`a-`／`-n`：可滿足時回 `206`，`Content-Range: bytes a-b/<size>`，`Content-Length` 為該段長度，其餘標頭（含 inline 時的 CSP sandbox）與 200 相同；起點不在檔案內（含空檔案）或 `-0` 回 `416` 與 `Content-Range: bytes */<size>`，沒有本文。多段（含逗號）、`b<a`、非數字、超出 int64、單位不是 `bytes` 的 `Range` 一律當作沒帶，回完整 `200`。`If-Range` 只認與 `Last-Modified` 完全相同的日期字串，其他值（含任何 ETag）一律回完整 `200`。遠端主機的檔案與 agy 產圖不支援 Range：照舊回完整 `200`、不帶 `Accept-Ranges`（遠端取檔的 ssh 指令只會從頭串流整個檔案）。
+
 ### outbox ticket：`POST /api/bots/{id}/outbox/ticket`、`GET /api/outbox-ticket/{ticket}/{name}`
 
 outbox 分享的主路是前端先抓好檔案、點擊時直接 `navigator.share({files})`（見 UI-DECISIONS「outbox 分享」）。`navigator.share` 不能用（`canShare` 為 false、被拒、檔案超過 100 MB）時，分享以 `inline:false` 取得 ticket 作為備援：伺服器回 `attachment`，Safari 下載後由原生 Share 交出檔案。PDF 預覽仍以 `inline:true` 進 iOS 原生 PDFKit。
