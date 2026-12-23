@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -46,8 +47,7 @@ func (q *queryRecorder) seen(list *[]string) []string {
 func quotaQueryFixture(t *testing.T) (http.Handler, *queryRecorder) {
 	t.Helper()
 	_, db := testdb.Fresh(t, "")
-	deps.Configure(deps.Deps{DB: db, UIToken: auth.Fixed("ui-token"), Standalone: true, Live: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
+	depstest.Live(t, deps.Deps{DB: db, UIToken: auth.Fixed("ui-token")})
 	t.Cleanup(Reset)
 	rec := &queryRecorder{}
 	clock := portstest.NewFakeClock(0)
