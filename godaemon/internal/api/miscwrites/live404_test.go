@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -44,9 +45,7 @@ func liveSend(t *testing.T, method, target string) *httptest.ResponseRecorder {
 
 func TestLiveMiscWritesReadQueriesLikeAxumInsteadOfAnsweringNotFound(t *testing.T) {
 	_, ro := testdb.Fresh(t, "")
-	t.Setenv(deps.P2GroupsEnv, group)
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(gateUIToken), Standalone: true, Live: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
+	depstest.Live(t, deps.Deps{DB: ro, UIToken: auth.Fixed(gateUIToken)})
 	panes, push := &livePanes{}, &livePush{}
 	Configure(Runtime{Push: push, Mem: &Mem{Known: func(_ context.Context, host string) bool { return host == "local" }, Panes: panes}})
 	t.Cleanup(Reset)

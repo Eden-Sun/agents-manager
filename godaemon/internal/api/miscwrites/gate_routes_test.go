@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -42,7 +43,7 @@ func (e *gateExec) Exec(_ context.Context, _ ports.HostFence, cmd string, _ []by
 type gateRig struct {
 	t        *testing.T
 	handler  http.Handler
-	forwards *[]string
+	forwards *depstest.Unhandled
 	exec     *gateExec
 	judge    *judgeRig
 }
@@ -50,19 +51,8 @@ type gateRig struct {
 func newGateRig(t *testing.T) gateRig {
 	t.Helper()
 	_, ro := testdb.Fresh(t, "")
-	t.Setenv(deps.P2GroupsEnv, group)
-	forwards := &[]string{}
-	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		*forwards = append(*forwards, r.Method+" "+r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	})
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(gateUIToken), Upstream: upstream})
+	forwards := depstest.Live(t, deps.Deps{DB: ro, UIToken: auth.Fixed(gateUIToken)})
 	deps.SetChildAuthenticator(fakeChild{})
-	t.Cleanup(deps.Reset)
 
 	log := portstest.NewCallLog()
 	runtime := portstest.NewFakeHostRuntime(log)
@@ -106,16 +96,16 @@ func TestKillRouteByIdentity(t *testing.T) {
 	const path = "/api/mem/processes/kill"
 	const body = `{"host":"local","pid":404}`
 	g := newGateRig(t)
-	if w := g.send(http.MethodPost, path, body, botID); w.Code != http.StatusUnauthorized || len(*g.forwards) != 0 || g.exec.kills != 0 {
-		t.Fatalf("a bot identity that does not resolve is refused by Go and sends no signal: status=%d forwards=%v exec=%d", w.Code, *g.forwards, g.exec.kills)
+	if w := g.send(http.MethodPost, path, body, botID); w.Code != http.StatusUnauthorized || len(g.forwards.Seen()) != 0 || g.exec.kills != 0 {
+		t.Fatalf("a bot identity that does not resolve is refused by Go and sends no signal: status=%d forwards=%v exec=%d", w.Code, g.forwards.Seen(), g.exec.kills)
 	}
 	g = newGateRig(t)
-	if w := g.send(http.MethodPost, path, body, childID); w.Code != http.StatusForbidden || len(*g.forwards) != 0 || g.exec.kills != 0 {
-		t.Fatalf("a child's kill is refused by Go and sends no signal: status=%d forwards=%v exec=%d", w.Code, *g.forwards, g.exec.kills)
+	if w := g.send(http.MethodPost, path, body, childID); w.Code != http.StatusForbidden || len(g.forwards.Seen()) != 0 || g.exec.kills != 0 {
+		t.Fatalf("a child's kill is refused by Go and sends no signal: status=%d forwards=%v exec=%d", w.Code, g.forwards.Seen(), g.exec.kills)
 	}
 	g = newGateRig(t)
-	if w := g.send(http.MethodPost, path, body, userID); w.Code != http.StatusOK || len(*g.forwards) != 0 || g.exec.kills != 1 {
-		t.Fatalf("a user's kill runs once in Go: status=%d forwards=%v exec=%d", w.Code, *g.forwards, g.exec.kills)
+	if w := g.send(http.MethodPost, path, body, userID); w.Code != http.StatusOK || len(g.forwards.Seen()) != 0 || g.exec.kills != 1 {
+		t.Fatalf("a user's kill runs once in Go: status=%d forwards=%v exec=%d", w.Code, g.forwards.Seen(), g.exec.kills)
 	}
 }
 
@@ -123,8 +113,8 @@ func TestJudgeSettingsRouteByIdentity(t *testing.T) {
 	const path = "/api/judge/settings"
 	const body = `{"token":"sk-route-key","projects":["b"]}`
 	g := newGateRig(t)
-	if w := g.send(http.MethodPut, path, body, botID); w.Code != http.StatusUnauthorized || len(*g.forwards) != 0 {
-		t.Fatalf("a bot identity that does not resolve is refused by Go: status=%d forwards=%v", w.Code, *g.forwards)
+	if w := g.send(http.MethodPut, path, body, botID); w.Code != http.StatusUnauthorized || len(g.forwards.Seen()) != 0 {
+		t.Fatalf("a bot identity that does not resolve is refused by Go: status=%d forwards=%v", w.Code, g.forwards.Seen())
 	}
 	if g.judge.cfg.cfg.Judge.Projects[0] != "a" {
 		t.Fatal("a refused bot write must not change the settings here")
@@ -133,8 +123,8 @@ func TestJudgeSettingsRouteByIdentity(t *testing.T) {
 		t.Fatal("a forwarded bot write must not write the key here")
 	}
 	g = newGateRig(t)
-	if w := g.send(http.MethodPut, path, body, childID); w.Code != http.StatusForbidden || len(*g.forwards) != 0 {
-		t.Fatalf("a child's settings write is refused by Go: status=%d forwards=%v", w.Code, *g.forwards)
+	if w := g.send(http.MethodPut, path, body, childID); w.Code != http.StatusForbidden || len(g.forwards.Seen()) != 0 {
+		t.Fatalf("a child's settings write is refused by Go: status=%d forwards=%v", w.Code, g.forwards.Seen())
 	}
 	if g.judge.cfg.cfg.Judge.Projects[0] != "a" {
 		t.Fatal("a refused child write must not change the settings")
@@ -145,8 +135,8 @@ func TestJudgeSettingsRouteByIdentity(t *testing.T) {
 	g = newGateRig(t)
 	w := g.send(http.MethodPut, path, body, userID)
 	var got map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || len(*g.forwards) != 0 {
-		t.Fatalf("a user's settings write is served by Go: status=%d body=%s forwards=%v", w.Code, w.Body, *g.forwards)
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || len(g.forwards.Seen()) != 0 {
+		t.Fatalf("a user's settings write is served by Go: status=%d body=%s forwards=%v", w.Code, w.Body, g.forwards.Seen())
 	}
 	if g.judge.cfg.cfg.Judge.Projects[0] != "b" {
 		t.Fatalf("the user's write must change the settings: %+v", g.judge.cfg.cfg.Judge)
