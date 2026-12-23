@@ -1,100 +1,70 @@
-# Go 版 daemon 的路由接手與開關
+# Go 版 daemon 的命令列、模式與路由群
 
-Go daemon（`godaemon/`）是正式版，只有 `--live`（含 `serve`）與 `--shadow-db` 兩種模式。舊的前門模式（擋在 Rust 前面、沒登記的路由反代給 Rust，旗標 `--upstream`、`--web`）與 `AM_GO_READ_ROUTES` 已移除；不帶這兩個模式旗標啟動會直接拒絕。下面提到前門、`--upstream` 或轉 Rust 的段落是歷史紀錄，只剩影子回放工具（`cmd/shadow-replay`）還會用到 P2 群組。SQLite 驅動、寫池守門、交易時間上限與雙行程壓測見 [GO-SQLITE.md](GO-SQLITE.md)。
+Go daemon（`godaemon/`，執行檔 `agents-managerd-go`，由 `cmd/agents-managerd-go` 派發）是正式版。這一頁前三節是現況；「接手的共通規則」以後各節是逐套件的移植筆記，寫在各套件移植當時，裡面對 Rust 的對照、「尚未接線」「待查」等字樣不代表現況，以程式與測試為準。
 
-## 執行檔命令列相容性
+## 執行檔命令列
 
-Rust 入口原在 `daemon/src/main.rs`、旗標定義在 `daemon/src/cli.rs`（Rust 樹已自 main 刪除，本表為相容歷史紀錄）。Go 由 `cmd/agents-managerd-go` 派發。
-
-| Rust 子命令 | Rust 旗標與位置參數 | Go 現況 |
+| 命令 | 旗標與位置參數 | 行為 |
 |---|---|---|
-| `serve` | `--config`、`--dev-watch-all-panes` | Go 收 `serve [--config <path>]`，走 `--live` 路徑；資料目錄＝設定檔所在目錄（同 Rust），port 讀設定的 `listen`，拿不到 `daemon.lock` 時以 `fatal:` 結束碼 1。檔名非 `config.toml` 或設定檔不存在時拒絕。`--dev-watch-all-panes` 尚未實作，會以結束碼 2 拒絕。`--shadow-*` 在 `serve` 下不被接受。不帶任何參數執行時，Linux／macOS 印用法、結束碼 2（同 Rust）；Windows 等同 `serve`（雙擊啟動：就緒後開瀏覽器，已有自己的 daemon 在執行就只開瀏覽器，失敗時印錯誤並等 Enter 後回 1，`AM_NO_BROWSER` 有值時不開瀏覽器）。只帶旗標（`--port`、`--upstream`、`--web` 等）的前門模式仍是舊行為。 |
-| `hook` | provider、`--bot`、`--token`、`--port`、`--data-dir`、`--event`、尾端 payload | Go 收相同執行參數，另有 `--env-file`。一般事件回 0 且 stdout 空，工具守門事件可輸出決策。Codex 取最後一個尾端參數。HTTP 送出上限 2 秒、總預算 2.5 秒，讀到回應標頭即判斷狀態。 |
-| `statusline` | `--bot`、`--token`、`--port`、`--data-dir` | Go 收相同旗標，並保留使用者狀態列輸出。Unix 執行回 0，預算 1.9 秒。Windows 印 `unsupported_on_windows: statusline command` 並回 0；Windows 的 Claude 設定不安裝 `statusLine`，所以不會被呼叫。 |
-| `remote-cargo` | `--config`、`--data-dir`、`--cwd`、`--host`、`--list-hosts`、`--engine`、尾端 Cargo 參數 | Go 收相同旗標。列主機每行一筆，轉回本機用 125。真主機 offload 與 Blaze 的逐項行為尚待切換驗證。 |
-| `herdr-update-check` | `--installed`、`--latest`、`--changelog-file`、`--last-notified` | Go 收相同旗標。成功回 0 並輸出單行 JSON，版本或檔案錯誤回 2。 |
-| `release-triage-check` | `--kind`、`--since`、`--to`、`--json`、`--installed`、`--db`、`--feed-file` | Go 收相同旗標。正式帳本 opener 尚未接上，命令回 1 與錯誤 JSON。Rust 未指定 `--db` 時可使用預設資料目錄，Go 目前需要 `AM_DATA_DIR`。 |
+| `serve` | `--config <path>` | 正式模式（等同 `--live`）。資料目錄＝設定檔所在目錄（沒給 `--config` 時取 `AM_DATA_DIR`，再退回預設目錄），port 讀設定的 `listen`；拿不到 `daemon.lock` 時以 `fatal:` 結束碼 1。檔名不是 `config.toml` 或設定檔不存在時拒絕。`--dev-watch-all-panes` 認得但未實作，以結束碼 2 拒絕。 |
+| `--live` | `--port`、`--data-dir` | 與 `serve` 同一條路徑，資料目錄與 port 由旗標給（沒給 `--data-dir` 時取 `AM_DATA_DIR`，沒給 `--port` 時讀設定）。不可與 `--shadow-*` 併用。 |
+| `--shadow-db <絕對路徑>` | `--port`（必填，不可是 7788 或預設 port）、`--shadow-run` | 在一份隔離的資料庫複本上建同一套接線，對外部依賴用 replay 實作；`--shadow-run` 另跑啟動復原與背景迴圈。 |
+| `hook` | provider、`--bot`、`--token`、`--port`、`--data-dir`、`--event`、`--env-file`、尾端 payload | 見 `docs/HOOK.md`。一般事件回 0 且 stdout 空，工具守門事件可輸出決策。 |
+| `statusline` | `--bot`、`--token`、`--port`、`--data-dir` | 保留使用者狀態列輸出。Unix 回 0，預算 1.9 秒。Windows 印 `unsupported_on_windows: statusline command` 並回 0（Windows 的 Claude 設定不安裝 `statusLine`）。 |
+| `remote-cargo` | `--config`、`--data-dir`、`--cwd`、`--host`、`--list-hosts`、`--engine`、尾端 Cargo 參數 | 受管 bot 的 cargo 轉到外部編譯主機（SPEC §6.5g、API.md「Build scheduler」）。列主機每行一筆，轉回本機用 125。 |
+| `herdr-update-check` | `--installed`、`--latest`、`--changelog-file`、`--last-notified` | 成功回 0 並輸出單行 JSON，版本或檔案錯誤回 2。 |
+| `release-triage-check` | `--kind`、`--since`、`--to`、`--json`、`--installed`、`--db`、`--feed-file` | 讀寫正式的 triage 帳本（`scripts/ops/release-triage-kick.sh` 用它）。沒給 `--db` 時取 `AM_DATA_DIR`，再退回預設資料目錄的 `agents-manager.sqlite3`。 |
+| `--version`／`-V` | | 印 `agents-managerd-go <go 版本> <完整 sha>[-dirty]` 後結束，不啟動服務（部署以它核對內嵌的 commit）。 |
+| `--help`／`-h`、`help [子命令]` | | 印用法。 |
 
-Rust 同時提供頂層 `-V/--version`、`-h/--help` 與 `help [子命令]`。Go 尚未提供頂層版本旗標與完整 clap 說明輸出。既有本機 hook 和 statusline 保留了絕對執行檔路徑、port 與資料目錄。Go 接手同一路徑及 port 時，可沿用其 argv；只換到新路徑或新 port 時，需重新產生設定。Cargo shim 使用 `AM_DAEMON_EXE`，既有 pane 也會沿用啟動時的值。
+不帶 `--live`、`serve` 或 `--shadow-db` 啟動會直接拒絕（擋在另一顆 daemon 前面的前門模式已移除）。hook 與 statusline 的設定檔記的是絕對執行檔路徑、port 與資料目錄，每次啟動 bot 時重寫；cargo shim 讀 `AM_DAEMON_EXE`，既有 pane 沿用啟動時的值。
 
-## P2 路由群（`AM_GO_P2_GROUPS`）
+## 路由群
 
-`AM_GO_P2_GROUPS` 是逗號分隔的群組名（前後空白會去掉，大小寫要完全相符，不認得的名字沒有作用）。**預設全關**：未設時下表群組不由 Go 回應（`ws` 見 `/ws` 段），live 模式回 404。
+路由以群組登記（`deps.RouteGroup(pattern, group, access, handler)`）。`--live`（含 `serve`）與 `--shadow-db` 的 deps 都是 standalone，**所有群組一律開啟**（`deps.P2GroupEnabled`）；環境變數 `AM_GO_P2_GROUPS`（逗號分隔的群組名，大小寫要完全相符）只在非 standalone 的 deps 下有作用，也就是套件測試。沒有「關掉某個群組」的正式開關。
 
-| 群組 | 路由 | 需要 emitter | Rust 最低版本（含該 commit） |
-|---|---|---|---|
-| `lineage` | `POST /api/projects/{id}/lineage`、`…/advance`、`…/retire`、`…/claim`、`PATCH …/claim/{claim_id}`、`POST …/claim/{claim_id}/abandon` | 否 | — |
-| `drafts` | `PUT /api/drafts/{key}` | 是（`draft_updated`） | `242d2ce95` |
-| `prefs` | `PUT /api/identities/{name}/disabled`、`PUT /api/identities/{name}/agy-kickstart`、`PUT /api/kinds/{kind}/disabled` | 是（`identity_prefs_changed`、`agy_kickstart_prefs_changed`、`kind_prefs_changed`） | `242d2ce95`、`2c963c7df` |
-| `readmarks` | `POST /api/bots/{id}/read` | 是（`bot_read_seen`、`bot_read`） | `242d2ce95`、`b98ebeecc` |
-| `ledger` | `GET`／`POST /api/projects/{id}/ledger`、`PATCH …/ledger/{item_id}` | 寫入是（`ledger_updated`），`GET` 否 | `242d2ce95` |
-| `outbox` | `GET /api/bots/{id}/outbox`、`GET`／`DELETE …/outbox/file`、`GET /api/bots/{id}/local-image` | 否 | — |
-| `misc` | `PUT /api/model-mode`、`GET`／`POST /api/fs/dirs`、`GET /api/attachments/{id}` | 否 | — |
-| `misc-reads` | `GET /api/models`、`/api/mem`、`/api/mem/processes`、`/api/judge/settings`、`/api/judge/shadow`、`/api/quota`、`/api/push/vapid-key`、`/api/push/subscriptions`、`/api/push/settings` | 否 | — |
-| `updates-read` | `GET /api/changelog`、`GET /api/upstream-updates` | 否 | — |
-| `quota` | `POST /api/quota/probe`、`POST /api/quota/reset-credit/use`、`PUT`／`DELETE /api/quota/reset-credit/snooze` | 否（`quota_updated` 走 Go 的事件匯流排） | — |
-| `ai-api` | `GET`／`PUT /api/claude-api/settings`、`…/cap`、`GET …/ledger`、`GET …/balance`、`PUT …/balance-anchor`、`GET`／`PUT /api/openai-api/settings`、`GET …/balance`、`PUT …/balance-anchor`、`GET`／`PUT /api/voice-output/settings`、`GET`／`POST /api/changelog/translation`、`GET`／`POST /api/claude-update/review` | 否（分析完成的 `supervisor_changed` 走 Go 的事件匯流排） | — |
-| `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
-| `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
-| `github` | `POST /api/projects/{id}/github/refresh`、`GET …/submodules`、`GET …/issues`、`GET …/issues/{number}` | 否（`refresh` 的 `project_changed` 走 Go 的事件匯流排，見下） | — |
-| `peers` | `GET /api/projects/{id}/peers` | 否 | — |
-| `ai-text` | `POST /api/messages/{id}/translate`、`…/translate-report`、`POST /api/messages/{id}/speech`、`POST /api/pending-questions/translate`、`POST /api/bots/{id}/voice/transcriptions` | 否 | — |
-| `herdr-maintenance` | `GET /api/supervisor/herdr-maintenance`、`POST …/open`、`POST …/end`、`POST /api/services/herdr-upgrade/notify`、`POST /api/services/herdr-upgrade/resume/{id}` | 否 | — |
-| `misc-writes` | `POST`／`DELETE /api/push/subscriptions`、`POST /api/push/test`、`PUT /api/push/settings`、`POST /api/push/presence`、`PUT /api/judge/settings`、`POST /api/judge/collision-check`、`POST /api/mem/processes/kill`、`GET /api/mem/processes/pane`、`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust` | 否（`mem_updated` 走 Go 的事件匯流排，見下） | — |
-| `build-remote` | `GET`／`PUT /api/build/remote`、`POST /api/build/remote/test`、`POST /api/build/remote/install-toolchain` | 否 | — |
-| `share` | `GET`／`POST /api/bots/{id}/share`、`POST /api/bots/{id}/share/rotate` | 否（`bot_share_changed` 走 Go 的事件匯流排，見下） | — |
-| `panes` | `POST /api/panes/{id}/adopt`、`…/close`、`…/focus`、`PUT …/alias`、`POST /api/pane-authorize` | 否（`panes_changed` 走 Go 的事件匯流排） | — |
-| `bot-ops` | `POST /api/bots/{id}/fork`、`…/restore`、`…/credential/rotate`、`…/pane/move-to-tab`、`PUT …/role`（同路徑其他方法回 405） | 否（`bot_changed`、`project_changed` 走 Go 的事件匯流排） | — |
-| `build` | `GET /api/build-slots`、`POST /build-slots/acquire`、`POST /build-slots/release`、`POST /build-slots/renew` | 待查 | 未查 |
-| `cclass` | `DELETE /api/bots/update-restart`、`DELETE /api/hosts/{name}/shell-identities/{identity}`、`DELETE /api/hosts/{name}/shells/{pane_id}`、`GET /api/hosts/{name}/shells`、`GET /api/hosts/{name}/shells/{pane_id}/login`、`GET /api/hosts/{name}/shells/{pane_id}/stream`、`GET /api/hosts/{name}/shells/{pane_id}/terminal`、`GET /api/settings/auto-update`、`GET /api/settings/external-access`、`GET /api/settings/time-zone`、`POST /api/bots/update-restart`、`POST /api/bots/{id}/promote`、`POST /api/hosts/{name}/shells`、`POST /api/hosts/{name}/shells/{pane_id}/keys`、`POST /api/hosts/{name}/shells/{pane_id}/login/code`、`POST /api/hosts/{name}/shells/{pane_id}/text`、`POST /api/order`、`PUT /api/settings/auto-update`、`PUT /api/settings/external-access`、`PUT /api/settings/time-zone` | 待查 | 未查 |
-| `core` | `DELETE /api/bots/{id}`、`DELETE /api/projects/{id}`、`GET /api/bots/{id}/api-usage`、`GET /api/bots/{id}/api_fresh_target`、`GET /api/bots/{id}/composer-draft`、`GET /api/bots/{id}/pending-question`、`GET /api/bots/{id}/terminal`、`GET /api/bots/{id}/turns/{turn_id}/api-timeline`、`GET /api/healthz`、`GET /api/relay-requests`、`GET /api/relay/resolve`、`GET /api/search/messages`、`GET /api/session`、`GET /api/state`、`PATCH /api/bots/{id}`、`PATCH /api/projects/{id}`、`POST /api/bots/{id}/abort`、`POST /api/bots/{id}/api-session/retire`、`POST /api/bots/{id}/attachments`、`POST /api/bots/{id}/compact`、`POST /api/bots/{id}/interrupt`、`POST /api/bots/{id}/keep-warm/skip`、`POST /api/bots/{id}/keys`、`POST /api/bots/{id}/login`、`POST /api/bots/{id}/low-priority`、`POST /api/bots/{id}/member`、`POST /api/bots/{id}/prompt`、`POST /api/bots/{id}/recheck-status`、`POST /api/bots/{id}/restart`、`POST /api/bots/{id}/send-queued-now`、`POST /api/bots/{id}/start`、`POST /api/bots/{id}/stop`、`POST /api/bots/{id}/suggestion/accept`、`POST /api/bots/{id}/text`、`POST /api/projects`、`POST /api/projects/{id}/bots`、`POST /api/projects/{id}/members`、`POST /api/turns/{id}/abandon`、`POST /api/turns/{id}/withdraw`、`POST /hook/{provider}`、`POST /relay/announce`、`POST /relay/kids`、`POST /relay/pane`、`POST /relay/spawn/abort`、`POST /relay/spawn/begin`、`POST /relay/spawn/claim`、`POST /relay/spawn/finish` | 待查 | 未查 |
-| `deploy` | `GET /api/deploy/status`、`POST /api/deploy/now`、`POST /api/deploy/wait/dismiss`、`POST /api/deploy/wait/escalate`、`POST /api/services/daemon-swap/probe/{id}`、`POST /api/services/daemon-swap/restart-window` | 待查 | 未查 |
-| `hostchain` | `POST /api/bots/restart-idle`、`POST /api/hosts/{name}/agy/install`、`POST /api/update-chain` | 待查 | 未查 |
-| `hostcrud` | `DELETE /api/hosts/{name}`、`GET /api/hosts/{name}/baseline/backups`、`GET /api/hosts/{name}/baseline/plan`、`POST /api/hosts`、`POST /api/hosts/{name}/baseline/apply`、`POST /api/hosts/{name}/baseline/restore`、`POST /api/hosts/{name}/reconnect`、`POST /api/hosts/{name}/tools/refresh` | 待查 | 未查 |
-| `hostgh` | `GET /api/hosts/{name}/gh`、`POST /api/hosts/{name}/gh/cancel`、`POST /api/hosts/{name}/gh/login` | 待查 | 未查 |
-| `hostherdr` | `GET /api/integration-updates`、`POST /api/hosts/{name}/herdr-integration`、`POST /api/hosts/{name}/herdr-update` | 待查 | 未查 |
-| `hostidentity` | `DELETE /api/identities/{name}`、`GET /api/hosts/{name}/identities/sync-plan`、`POST /api/hosts/{name}/identities/sync`、`POST /api/identities` | 待查 | 未查 |
-| `hostlogin` | `POST /api/hosts/{name}/agy/logout`、`POST /api/hosts/{name}/identities/{identity}/login`、`POST /api/hosts/{name}/identities/{identity}/logout`、`POST /api/hosts/{name}/identities/{identity}/recheck`、`POST /api/hosts/{name}/kinds/{kind}/logout`、`POST /api/hosts/{name}/kinds/{kind}/prelogin-update`、`POST /api/hosts/{name}/tools/install` | 待查 | 未查 |
-| `hostupdate` | `POST /api/hosts/{name}/cli-update` | 待查 | 未查 |
-| `preview` | `DELETE /api/bots/{id}/preview`、`GET /api/bots/{id}/preview`、`POST /api/bots/{id}/preview`、`POST /api/bots/{id}/preview/ticket` | 待查 | 未查 |
-| `projgit` | `GET /api/projects/{id}/git`、`POST /api/projects/{id}/git/commit`、`POST /api/projects/{id}/git/pull`、`POST /api/projects/{id}/git/push` | 待查 | 未查 |
-| `release-triage` | `POST /api/release-triage/auto`、`POST /api/release-triage/dispatched`、`POST /api/release-triage/publish`、`POST /api/release-triage/verdicts` | 待查 | 未查 |
-| `supervisor` | `GET /api/supervisor`、`GET /api/supervisor/build-inputs`、`GET /api/supervisor/cli`、`GET /api/supervisor/handoff`、`GET /api/supervisor/health`、`GET /api/supervisor/inbox`、`GET /api/supervisor/maintenance/safety`、`GET /api/supervisor/persona`、`GET /api/supervisor/responder`、`GET /api/supervisor/responder/persona`、`GET /api/supervisor/state`、`POST /api/supervisor/approvals`、`POST /api/supervisor/approvals/{id}/decide`、`POST /api/supervisor/assignments`、`POST /api/supervisor/assignments/{id}/review`、`POST /api/supervisor/cli`、`POST /api/supervisor/fallback`、`POST /api/supervisor/inbox/{id}/ack`、`POST /api/supervisor/leases/{resource}/acquire`、`POST /api/supervisor/leases/{resource}/release`、`POST /api/supervisor/leases/{resource}/renew`、`POST /api/supervisor/ops-alerts`、`POST /api/supervisor/persona/adopt-embedded`、`POST /api/supervisor/responder/setup`、`POST /api/supervisor/responder/start`、`POST /api/supervisor/responder/stop`、`POST /api/supervisor/setup`、`POST /api/supervisor/start`、`POST /api/supervisor/stop`、`PUT /api/supervisor/handoff`、`PUT /api/supervisor/persona`、`PUT /api/supervisor/responder/persona` | 待查 | 未查 |
-| `ws` | `GET /ws` | 否 | 未查 |
+| 群組 | 路由 |
+|---|---|
+| `lineage` | `POST /api/projects/{id}/lineage`、`…/advance`、`…/retire`、`…/claim`、`PATCH …/claim/{claim_id}`、`POST …/claim/{claim_id}/abandon` |
+| `drafts` | `PUT /api/drafts/{key}` |
+| `prefs` | `PUT /api/identities/{name}/disabled`、`PUT /api/identities/{name}/agy-kickstart`、`PUT /api/kinds/{kind}/disabled` |
+| `readmarks` | `POST /api/bots/{id}/read` |
+| `ledger` | `GET`／`POST /api/projects/{id}/ledger`、`PATCH …/ledger/{item_id}` |
+| `outbox` | `GET /api/bots/{id}/outbox`、`GET`／`DELETE …/outbox/file`、`GET /api/bots/{id}/local-image` |
+| `misc` | `PUT /api/model-mode`、`GET`／`POST /api/fs/dirs`、`GET /api/attachments/{id}` |
+| `misc-reads` | `GET /api/models`、`/api/mem`、`/api/mem/processes`、`/api/judge/settings`、`/api/judge/shadow`、`/api/quota`、`/api/push/vapid-key`、`/api/push/subscriptions`、`/api/push/settings` |
+| `updates-read` | `GET /api/changelog`、`GET /api/upstream-updates` |
+| `quota` | `POST /api/quota/probe`、`POST /api/quota/reset-credit/use`、`PUT`／`DELETE /api/quota/reset-credit/snooze` |
+| `ai-api` | `GET`／`PUT /api/claude-api/settings`、`…/cap`、`GET …/ledger`、`GET …/balance`、`PUT …/balance-anchor`、`GET`／`PUT /api/openai-api/settings`、`GET …/balance`、`PUT …/balance-anchor`、`GET`／`PUT /api/voice-output/settings`、`GET`／`POST /api/changelog/translation`、`GET`／`POST /api/claude-update/review` |
+| `rewind` | `POST /api/bots/{id}/rewind` |
+| `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` |
+| `github` | `POST /api/projects/{id}/github/refresh`、`GET …/submodules`、`GET …/issues`、`GET …/issues/{number}` |
+| `peers` | `GET /api/projects/{id}/peers` |
+| `ai-text` | `POST /api/messages/{id}/translate`、`…/translate-report`、`POST /api/messages/{id}/speech`、`POST /api/pending-questions/translate`、`POST /api/bots/{id}/voice/transcriptions` |
+| `herdr-maintenance` | `GET /api/supervisor/herdr-maintenance`、`POST …/open`、`POST …/end`、`POST /api/services/herdr-upgrade/notify`、`POST /api/services/herdr-upgrade/resume/{id}` |
+| `misc-writes` | `POST`／`DELETE /api/push/subscriptions`、`POST /api/push/test`、`PUT /api/push/settings`、`POST /api/push/presence`、`PUT /api/judge/settings`、`POST /api/judge/collision-check`、`POST /api/mem/processes/kill`、`GET /api/mem/processes/pane`、`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust` |
+| `build-remote` | `GET`／`PUT /api/build/remote`、`POST /api/build/remote/test`、`POST /api/build/remote/install-toolchain` |
+| `share` | `GET`／`POST /api/bots/{id}/share`、`POST /api/bots/{id}/share/rotate` |
+| `panes` | `POST /api/panes/{id}/adopt`、`…/close`、`…/focus`、`PUT …/alias`、`POST /api/pane-authorize` |
+| `bot-ops` | `POST /api/bots/{id}/fork`、`…/restore`、`…/credential/rotate`、`…/pane/move-to-tab`、`PUT …/role`（同路徑其他方法回 405） |
+| `build` | `GET /api/build-slots`、`POST /build-slots/acquire`、`POST /build-slots/release`、`POST /build-slots/renew` |
+| `cclass` | `DELETE /api/bots/update-restart`、`DELETE /api/hosts/{name}/shell-identities/{identity}`、`DELETE /api/hosts/{name}/shells/{pane_id}`、`GET /api/hosts/{name}/shells`、`GET /api/hosts/{name}/shells/{pane_id}/login`、`GET /api/hosts/{name}/shells/{pane_id}/stream`、`GET /api/hosts/{name}/shells/{pane_id}/terminal`、`GET /api/settings/auto-update`、`GET /api/settings/external-access`、`GET /api/settings/time-zone`、`POST /api/bots/update-restart`、`POST /api/bots/{id}/promote`、`POST /api/hosts/{name}/shells`、`POST /api/hosts/{name}/shells/{pane_id}/keys`、`POST /api/hosts/{name}/shells/{pane_id}/login/code`、`POST /api/hosts/{name}/shells/{pane_id}/text`、`POST /api/order`、`PUT /api/settings/auto-update`、`PUT /api/settings/external-access`、`PUT /api/settings/time-zone` |
+| `core` | `DELETE /api/bots/{id}`、`DELETE /api/projects/{id}`、`GET /api/bots/{id}/api-usage`、`GET /api/bots/{id}/api_fresh_target`、`GET /api/bots/{id}/composer-draft`、`GET /api/bots/{id}/pending-question`、`GET /api/bots/{id}/terminal`、`GET /api/bots/{id}/turns/{turn_id}/api-timeline`、`GET /api/healthz`、`GET /api/relay-requests`、`GET /api/relay/resolve`、`GET /api/search/messages`、`GET /api/session`、`GET /api/state`、`PATCH /api/bots/{id}`、`PATCH /api/projects/{id}`、`POST /api/bots/{id}/abort`、`POST /api/bots/{id}/api-session/retire`、`POST /api/bots/{id}/attachments`、`POST /api/bots/{id}/compact`、`POST /api/bots/{id}/interrupt`、`POST /api/bots/{id}/keep-warm/skip`、`POST /api/bots/{id}/keys`、`POST /api/bots/{id}/login`、`POST /api/bots/{id}/low-priority`、`POST /api/bots/{id}/member`、`POST /api/bots/{id}/prompt`、`POST /api/bots/{id}/recheck-status`、`POST /api/bots/{id}/restart`、`POST /api/bots/{id}/send-queued-now`、`POST /api/bots/{id}/start`、`POST /api/bots/{id}/stop`、`POST /api/bots/{id}/suggestion/accept`、`POST /api/bots/{id}/text`、`POST /api/projects`、`POST /api/projects/{id}/bots`、`POST /api/projects/{id}/members`、`POST /api/turns/{id}/abandon`、`POST /api/turns/{id}/withdraw`、`POST /hook/{provider}`、`POST /relay/announce`、`POST /relay/kids`、`POST /relay/pane`、`POST /relay/spawn/abort`、`POST /relay/spawn/begin`、`POST /relay/spawn/claim`、`POST /relay/spawn/finish` |
+| `deploy` | `GET /api/deploy/status`、`POST /api/deploy/now`、`POST /api/deploy/wait/dismiss`、`POST /api/deploy/wait/escalate`、`POST /api/services/daemon-swap/probe/{id}`、`POST /api/services/daemon-swap/restart-window` |
+| `hostchain` | `POST /api/bots/restart-idle`、`POST /api/hosts/{name}/agy/install`、`POST /api/update-chain` |
+| `hostcrud` | `DELETE /api/hosts/{name}`、`GET /api/hosts/{name}/baseline/backups`、`GET /api/hosts/{name}/baseline/plan`、`POST /api/hosts`、`POST /api/hosts/{name}/baseline/apply`、`POST /api/hosts/{name}/baseline/restore`、`POST /api/hosts/{name}/reconnect`、`POST /api/hosts/{name}/tools/refresh` |
+| `hostgh` | `GET /api/hosts/{name}/gh`、`POST /api/hosts/{name}/gh/cancel`、`POST /api/hosts/{name}/gh/login` |
+| `hostherdr` | `GET /api/integration-updates`、`POST /api/hosts/{name}/herdr-integration`、`POST /api/hosts/{name}/herdr-update` |
+| `hostidentity` | `DELETE /api/identities/{name}`、`GET /api/hosts/{name}/identities/sync-plan`、`POST /api/hosts/{name}/identities/sync`、`POST /api/identities` |
+| `hostlogin` | `POST /api/hosts/{name}/agy/logout`、`POST /api/hosts/{name}/identities/{identity}/login`、`POST /api/hosts/{name}/identities/{identity}/logout`、`POST /api/hosts/{name}/identities/{identity}/recheck`、`POST /api/hosts/{name}/kinds/{kind}/logout`、`POST /api/hosts/{name}/kinds/{kind}/prelogin-update`、`POST /api/hosts/{name}/tools/install` |
+| `hostupdate` | `POST /api/hosts/{name}/cli-update` |
+| `preview` | `DELETE /api/bots/{id}/preview`、`GET /api/bots/{id}/preview`、`POST /api/bots/{id}/preview`、`POST /api/bots/{id}/preview/ticket` |
+| `projgit` | `GET /api/projects/{id}/git`、`POST /api/projects/{id}/git/commit`、`POST /api/projects/{id}/git/pull`、`POST /api/projects/{id}/git/push` |
+| `release-triage` | `POST /api/release-triage/auto`、`POST /api/release-triage/dispatched`、`POST /api/release-triage/publish`、`POST /api/release-triage/verdicts` |
+| `supervisor` | `GET /api/supervisor`、`GET /api/supervisor/build-inputs`、`GET /api/supervisor/cli`、`GET /api/supervisor/handoff`、`GET /api/supervisor/health`、`GET /api/supervisor/inbox`、`GET /api/supervisor/maintenance/safety`、`GET /api/supervisor/persona`、`GET /api/supervisor/responder`、`GET /api/supervisor/responder/persona`、`GET /api/supervisor/state`、`POST /api/supervisor/approvals`、`POST /api/supervisor/approvals/{id}/decide`、`POST /api/supervisor/assignments`、`POST /api/supervisor/assignments/{id}/review`、`POST /api/supervisor/cli`、`POST /api/supervisor/fallback`、`POST /api/supervisor/inbox/{id}/ack`、`POST /api/supervisor/leases/{resource}/acquire`、`POST /api/supervisor/leases/{resource}/release`、`POST /api/supervisor/leases/{resource}/renew`、`POST /api/supervisor/ops-alerts`、`POST /api/supervisor/persona/adopt-embedded`、`POST /api/supervisor/responder/setup`、`POST /api/supervisor/responder/start`、`POST /api/supervisor/responder/stop`、`POST /api/supervisor/setup`、`POST /api/supervisor/start`、`POST /api/supervisor/stop`、`PUT /api/supervisor/handoff`、`PUT /api/supervisor/persona`、`PUT /api/supervisor/responder/persona` |
+| `ws` | `GET /ws` |
 
-上表「需要 emitter」與「Rust 最低版本」只標到「否」或「待查」、「未查」：本次補群組與路由清單時沒有逐條確認，待補。
-
-接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_routes_<領域>_test.go` 的表（`p2_wiring_test.go` 合併成 `p2Groups`，同一群組可分散在多個領域檔）是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
-
-P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會讓它們失效。
-
-### 開啟
-
-設 `AM_GO_P2_GROUPS=<群組,…>` 後以 `--live` 啟動 Go 行程。未開的群組路由回 404。
-
-### 回滾
-
-把群組從 `AM_GO_P2_GROUPS` 拿掉（或整個 unset），重啟 Go 行程，該群組的路由就回 404。沒有退回 Rust 的路徑；前門模式已移除。
-
-### 合約測試（歷史，需要 Rust 對照行程）
-
-以下比對對象是 Rust 對照行程。Rust 退場後已不能執行，保留作紀錄。
-
-`godaemon/contract/run-p2-contract.sh`（Linux；不在 `check.sh` 裡，改 P2 路由或 Rust 對應端點後手動跑）起兩個相同的隔離 Rust 測試 daemon，一個直打、一個前面擋 Go，分別在群組全開與全關下比：
-
-- scope matrix 每條路由以 bot、child、無憑證送出，使用者送全部 `GET` 與 P2 寫入，比狀態碼與 `error`／`reason`。使用者對非 P2 路由的寫入不送（會在測試機上做真的事）。唯一允許的差異是 `/internal/*`：Go 固定 404 不轉發。
-- 每個群組的寫入序列比狀態碼、回應、WS 事件與全部資料表；全開時請求不得轉到 Rust，全關時必須全部轉到 Rust。
-
-新增 P2 路由要同時加進 `p2_matrix_linux_test.go` 的 `p2Routes` 與 `p2_writes_linux_test.go` 的 `writeSteps`。
-
-P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-contract.sh`（P2 群組加 `rewind`、`schedules` 全開）：
-
-- 每條路由以 bot、child、無憑證送出，使用者送全部 `GET`、Go 已註冊的寫入，以及 Rust 沒有、但 Go 登記了同一路徑的方法（由共用 405 層回應）；比狀態碼與完整錯誤 body（遮掉兩顆 Rust 各自的 bot id、token、資料目錄）。差異依「Go 自己回」或「轉發＋單號」分組列出。
-- Go 沒登記、Rust 有的路由列在 `contract/fixtures/p3_pending/<領域>.tsv`（領域 `sup`／`proj`／`bots`／`life`／`host`／`misc`；第一行固定是表頭；方法、路徑、單號、備註），必須被轉到 Rust。目前只剩 `misc.tsv` 的三列例外（`GET /`、`POST /internal/emit`、`GET /ws`）。讀取端讀整個目錄，同一條路由出現兩次（同檔或跨檔）、缺表頭、或舊的單一檔 `p3_pending.tsv` 又出現都算錯。單號欄只收 `P3-xx #n`、`unassigned`（備註寫邏輯在哪）、`go-404`（`/internal/*`）、`go-webui`（`GET /` 由 Go 送嵌入前端）。Rust 沒有某方法、而 Go 登記了同一路徑時由共用 405 層回應，不列進清單（`rust-405` 已廢止）；`/api` 兩邊都是 404，也不列。Rust 的方法集由 `contract/rust_methods_test.go` 讀 `contract/testdata/rust_routes.txt` fixture 取得（自 `daemon/src/api.rs` 抽出固化）。`TestP3PendingListCoversEveryUnportedRoute` 不需二進位，在 `check.sh` 就會擋：Go 新接一條路由要從清單刪掉，Rust 新增路由要補進清單。
-- 矩陣裡的 Go 路由來自 `contract/p3_routes_test.go` 的 blank import，必須與 `cmd/agents-managerd-go` 一致（測試會比對）。
-- `/ws` 與 `shells/{pane_id}/stream`：14 種路徑別名 × 13 種憑證組合（含 Origin），比握手狀態碼，只有使用者本人能 101。
-- 分享入口 SSE（`/s/{token}/api/events`）在 Rust 是獨立 listener，契約目標不提供；Go 接上 `/s/` 路由前，`TestP3SharePortalSSEIsStillPending` 會擋，要先把它加進矩陣（P3-5e）。
-- harness 送出的請求都帶 `Idempotency-Key` 並可重放：Rust 對沒讀完 body 的請求回應後會關連線，連線池重用到剛被關的連線時 Go 才會重送，不會隨機 EOF。
+接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_routes_<領域>_test.go` 的表（`p2_wiring_test.go` 合併成 `p2Groups`，同一群組可分散在多個領域檔）是群組與路由的清單：新增寫入路由沒列進去、群組名不一致，測試都會失敗；測試掃不出漏列的 `GET`，新增時要手動加進表。同一條路由登記兩次在啟動時 panic。新路由另須在 `internal/auth/policy_table.go` 登記 bot principal 的准駁。
 
 ### 回應比對工具（cutover-diff，歷史）
 
@@ -125,10 +95,6 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 | `empty_data` | 有樣本，但清單都是空的；只提醒 | 是 |
 
 原本的隔離環境腳本 `run-isolated.sh`（起測試用 Rust 與 Go、灌 `isolated-seed.sql`）靠 Go 的前門模式，已和前門模式一起移除。
-
-### 切換入口（已移除）
-
-前門切換（`scripts/ops/go-front/`）只服務已移除的 Rust 前門模式。目錄裡的腳本與 `com.agm.go-front.service` 仍引用 `--upstream`、`--web upstream` 與 `AM_GO_READ_ROUTES`，執行檔已不接受這些旗標，已刪除，不要安裝或執行；`post-swap-check.sh` 是通用的換版後檢查，不屬切換工具，保留。
 
 ## 接手的共通規則（live 模式）
 

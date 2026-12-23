@@ -172,8 +172,8 @@
 - **AGY 的 C 池可以單獨標記已用盡（2026-12-15 使用者）**：C 小卡池名旁有一顆小 checkbox（一鍵標記），標記後 C 小卡從額度列隱藏、只剩 G（整格 AGY 已用盡的 checkbox 行為不變）；popover 的 AGY 列多一顆「標記 C 已用盡」開關，標記時 C 的明細淡化＋刪除線，隨時可在此解除。鍵是整格帳號鍵加 `:c`（`quotaPoolKey`，localStorage 同一份 exhausted map），基準存 C 池 7d 剩餘 %，C 池 7d 剩餘增加（重置）時自動解除、卡片重新出現，與整格已用盡同一套自動展開規則。手機緊湊列被標記的 C 池也不再跳出來取代顯示窗。
 - **codex 重置券顯示每張的到期日，並在到期前一天提示（2026-11-07 使用者）**：額度彈窗的「重置券」下面每張券一列（標題、`MM/DD HH:mm`〔瀏覽器時區〕＋「N 天後／N 小時後」），依到期由早到晚；不到 48 小時整列用警示色。額度晶片（codex 才有，桌面與手機都畫）在 logo 左邊畫直排徽章：票券圖示在上、數字在正下方置中（inline SVG 7px＋8px 小字，跟 logo 同色降透明度、無底色、不用膠囊，避免像未讀訊息數；2026-11-07 使用者：右下會擋住下面文字所以改左邊，再改成券在上、數字在下）＝可用張數（>0 才畫；排在 logo 左邊、頂端對齊而不是絕對定位疊上去——手機額度列是捲動容器，疊在上緣會被裁掉；整組 15px 高、上下各吃 2px 邊距不撐高晶片，logo 與 7d 文字跟其他晶片同一條水平線，手機量測徽章底到 7d 文字頂差 1px、不重疊；最近一張不到 48 小時只把文字換警示色；tooltip 寫最近到期日），細節留給彈窗，不搶量表與百分比。舊 daemon 沒有 `credits` 時彈窗照舊只寫張數，徽章照寫張數。每張券（以 id 去重）進入到期前 24 小時內提示一次：網頁開著跳 info 通知，記在 localStorage（`agm.resetCreditExpiry.v1`，7 天後清掉）；不依賴網頁的那一份由 daemon 推 AGM inbox（SPEC §16）。實作 `lib/resetCredits.ts`、`store/resetCreditsNotice.ts`。
 
-- **重置券提示可以「不再提醒」（2026-11-19 使用者）**：對話框在「不用／使用一張」之外有「不再提醒 ▾」，選 1 小時、1 天或 3 天，暫停這個額度 key 的提示（打 User-only `PUT /api/quota/reset-credit/snooze`，存 daemon，網頁與推播共用）。暫停中不跳、不推；暫停那次不算已問過，過期後同一次耗盡、仍有券就再問一次。只控制提醒，不兌換券。實作 `store/resetCreditOffer.ts` 的 `snoozeResetCreditOffer`、`components/ResetCreditOffer.tsx` 的 `SnoozeMenu`、`daemon/src/reset_offer_snooze.rs`。
-- **codex 額度用完時問要不要用重置券（2026-11-08 使用者）**：某個 codex 額度 key 用完（撞限橫幅 `limit_hit` 還沒過期，或 5 小時／週窗已到 100% 且重置時刻還在後面）、而且 `reset_credits.available > 0`，網頁跳一次對話框「codex · co0 @mac_builder 額度用完了。還有 N 張重置券（最早 MM/DD HH:mm 到期）。要用一張嗎？」，按鈕「使用一張」「不用」。同一次耗盡只問一次（不論按哪個都記下，`agm.resetCreditOffer.v1`，7 天後清掉）；同帳號多顆 bot 共用一個額度 key，自然合併成一則；下一次耗盡是新事件才會再問。「使用一張」打 User-only `POST /api/quota/reset-credit/use`（挑最早到期的券），成功後刷新額度，並給那個帳號上撞限停工的 codex bot 排一則「額度已重置，請繼續剛才的工作。」（走正常 prompt 佇列）。提示的對話框列出因這個額度停工的 bot 名稱（`/api/quota` 那格的 `held_bots`）。停工名單持久化在排著那一列的 `turns.quota_hold`，daemon 重啟後仍認得。AGM／管理者 bot 不能用券。實作 `store/resetCreditOffer.ts`、`components/ResetCreditOffer.tsx`、`runners/reset_credit.rs`。
+- **重置券提示可以「不再提醒」（2026-11-19 使用者）**：對話框在「不用／使用一張」之外有「不再提醒 ▾」，選 1 小時、1 天或 3 天，暫停這個額度 key 的提示（打 User-only `PUT /api/quota/reset-credit/snooze`，存 daemon，網頁與推播共用）。暫停中不跳、不推；暫停那次不算已問過，過期後同一次耗盡、仍有券就再問一次。只控制提醒，不兌換券。實作 `store/resetCreditOffer.ts` 的 `snoozeResetCreditOffer`、`components/ResetCreditOffer.tsx` 的 `SnoozeMenu`、`godaemon/internal/resetsnooze`。
+- **codex 額度用完時問要不要用重置券（2026-11-08 使用者）**：某個 codex 額度 key 用完（撞限橫幅 `limit_hit` 還沒過期，或 5 小時／週窗已到 100% 且重置時刻還在後面）、而且 `reset_credits.available > 0`，網頁跳一次對話框「codex · co0 @mac_builder 額度用完了。還有 N 張重置券（最早 MM/DD HH:mm 到期）。要用一張嗎？」，按鈕「使用一張」「不用」。同一次耗盡只問一次（不論按哪個都記下，`agm.resetCreditOffer.v1`，7 天後清掉）；同帳號多顆 bot 共用一個額度 key，自然合併成一則；下一次耗盡是新事件才會再問。「使用一張」打 User-only `POST /api/quota/reset-credit/use`（挑最早到期的券），成功後刷新額度，並給那個帳號上撞限停工的 codex bot 排一則「額度已重置，請繼續剛才的工作。」（走正常 prompt 佇列）。提示的對話框列出因這個額度停工的 bot 名稱（`/api/quota` 那格的 `held_bots`）。停工名單持久化在排著那一列的 `turns.quota_hold`，daemon 重啟後仍認得。AGM／管理者 bot 不能用券。實作 `store/resetCreditOffer.ts`、`components/ResetCreditOffer.tsx`、`godaemon/internal/runners/quota/resetcredit.go`。
 - **codex 重置券張數一變就跳通知（2026-11-01 使用者）**：每個額度 key 記住上次看到的 `reset_credits.available`（localStorage，重開頁面也比得出來），增或減都跳一則 info 通知「codex · co0 @mac_builder 的重置券：1 → 2 張」。第一次看到只當基準；讀不到或 stale 的讀數不算數，避免換方案暫缺欄或舊讀數誤報。實作 `store/resetCreditsNotice.ts`。
 
 - **Codex 重置消息（2026-10-13 使用者，A-leader 位置建議）**：全域事件只掛在各個 Codex 額度格，不在 strip 開頭對所有帳號顯示。只有未過期的正式預告才在 Codex 的 quota-head 名稱旁顯示「即將重置」來源連結；沿用 head 固定寬度，剩餘寬度不足改小點，不新增一列、不擠量表與個人倒數。手機只有 kind 圖示旁的小點。每個 Codex 帳號都標，非 Codex 格不標。Codex 明細底部固定提供「最近全域重置：MM/DD HH:mm · codex-reset.com ↗」；有正式預告時該行強調「即將重置」，額度格的 title 保留公告狀態、個人額度以 /status 為準的說明和來源。無正式預告時 head／精簡列完全不畫；資料過期也只在明細變灰寫「資料過期」。預測機率與追蹤文字只在明細或 title，不上 head。每 30 分鐘刷新並依公告 ID 通知一次。通知顯示「Codex 額度已重置」、「Codex 額度即將重置」或「Codex：{原公告文字}」，過長公告在第二行以省略號截斷，右側保留「查看來源」與關閉鈕。公告不覆蓋量表、個人重置倒數或 banked credits。
@@ -1603,7 +1603,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **已讀抑制與關閉**（2026-11-11，使用者）：網頁讀取流程不變（仍 `POST /read`）。`web/public/sw.js` 收到 `close` 推播時，先以同 tag 的無聲空白通知覆蓋（Chrome 要求每則 push 都要顯示通知），再關掉該 tag 的通知。**限制**：iOS Safari 對 `getNotifications`／`notification.close()` 的支援不完整時，裝置上的通知可能仍留著，要等使用者自己關或被同 tag 的下一則取代；此時只能盡量做，不是保證。
 - **更新與重置券推播**（2026-11-10，使用者）：推播通知區再加兩個勾選（預設開）：「偵測到更新（AG Man／CLI）時推播」、「codex 額度用完且有重置券時推播（只通知，不自動使用）」。重置券通知點了會把該帳號的「額度用完、要用一張嗎？」提示再開一次（不看本機「問過了」的紀錄）；使用仍要使用者自己按。
 - 登出與撞限推播聚合：多顆 bot 因同一個帳號被登出或同一個額度 key 用盡而停擺時，以身份／額度 key 聚合成一則推播（例如「cc1 額度用完：sn-wkr、hk-wkr… 共 7 顆停擺，11/12 11:00 重置」「codex co0 被登出：3 顆 bot」），以避免多顆 bot 同時撞限洗版。點擊開該身份或受影響的第一顆 bot。
-- 推播細項開關（2026-11-10，使用者）：推播設定提供「遠端主機斷線與 bot 停止推播」勾選框（預設開，存 daemon 端 `push-settings.json` 的 `hosts` 鍵）。掛在 `incidents.rs` 門檻後的 incident，斷線與異常停止各推一則，同 incident 恢復時只補推一則「已恢復」，同 incident ID 去重、同資源 30 秒節流，避免網路或行程短暫抖動洗版。
+- 推播細項開關（2026-11-10，使用者）：推播設定提供「遠端主機斷線與 bot 停止推播」勾選框（預設開，存 daemon 端 `push-settings.json` 的 `hosts` 鍵）。掛在 `godaemon/internal/supervisor/health/incidents.go` 門檻後的 incident，斷線與異常停止各推一則，同 incident 恢復時只補推一則「已恢復」，同 incident ID 去重、同資源 30 秒節流，避免網路或行程短暫抖動洗版。
 - **排程等不到 bot 推播**（2026-11-10，使用者）：排程等不到 bot（`waiting_reason='bot_unavailable'`）超過合理時間（例 5 分鐘，或已過排定時間＋隨機區間）時推播一則「S<n> <名稱>：綁定的 bot 不可用（原因）」，每個 occurrence 只推一次；受排程 `notify` 設定（`none` 不推）與推播設定（`schedules` 開關，預設開）控制。點擊同樣開該排程與 occurrence。
 - **系統警報推播**（2026-11-10，使用者）：新系統事件（換版失敗／回滾、立即部署連續失敗、磁碟不足、herdr 非預期重啟、多顆 agent 同時消失、巡檢停止）寫進 inbox 後推一則，去重沿用 inbox `event_key`；任一分頁正看著就不推（網頁已有提示）。推播設定加「系統異常時推播」勾選（`ops`，預設開）。實作 `webpush::spawn_system_alert`，白名單外的 ops_alert 不推。
 - **點得進、看得出是哪顆 bot**（#2330，2026-12-05，使用者 iPhone 截圖）：推播標題是「<bot 名>（<專案名>）」，內文第一行仍是原文。iOS 的「from …」那行是 PWA 當下的 `document.title`，所以 standalone（主畫面 PWA）模式下 `document.title` 只留未讀數＋「Agents Manager」，不帶目前選的 bot 名（瀏覽器分頁照舊）。關閉指令（`close`）不送 Apple 的訂閱（iOS 每則推播都得顯示，只會留下空白卡）；其他平台照舊。點通知：有視窗就 `navigate` 到 `/bots/<id>`（iOS 凍結頁收不到 `postMessage`，不支援 `navigate` 才退回 `postMessage`）；冷啟動網址是 `/bots/<id>` 時開機選那顆 bot，並把網址換回 `/`（比照 reset_offer），等 bootstrap 完成才選。
@@ -1703,7 +1703,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **短名**：「UI 不是 by gpt 而是 by luna」——譯文下方的來源短名（`translationModelName`）對 `gpt-<版本>-<名稱>` 取名稱首字大寫（`gpt-6-luna`→`Luna`、`gpt-6.2-sol`→`Sol`），Claude 規則不變；`shortModel` 對 `openai-api` 去掉 `gpt-<版本>-` 只留名稱（`luna`）。帳本列的模型欄用同一個短名，完整 id 放 tooltip。
 - **「OpenAI API」獨立分頁**（使用者 2026-11-18：「設定裡面不是只有 Claude API，也要有 OpenAI 的 API」）：環境設定的導覽在「Claude API」右邊多一個「OpenAI API」，**不塞在 Claude API 那一頁裡**；分頁內「設定｜帳本」兩個子分頁，帳本只列 provider=openai。Claude API 分頁翻譯組的供應商／重試模型選單照留，供應商旁放「OpenAI API 設定（啟用、金鑰、上限、帳本）→」連結，點了切到 OpenAI API 分頁。設定區內容：啟用開關（`[openai_api] enabled`，沒有可用 key 就不能開）、金鑰狀態（已設定／未設定＋原因）與 key_file 路徑（可改）、總花費上限（美元）與起算時間（設上限從現在起算，OpenAI 自己的上限、不佔 Claude 的額度）、OpenAI 累計花費（bot＋一次性用途）。**不顯示、不回傳 key 內容**，也沒有貼 key 的欄位：key 放進 key_file 指到的檔（權限 600）。`GET／PUT /api/openai-api/settings`，User-only。
 - **帳本的供應商篩選**：全部／Claude／OpenAI（`GET /api/claude-api/ledger?provider=`），總計與每個用途的累計也依供應商。
-- 測試：`openAiApiSettingsDom.test.tsx`、`translationModelName.test.ts`、`shortModel.test.ts`；daemon `api/openai_settings_tests.rs`（bot 403、GET 沒有 sentinel key、熱重載、累計花費只算 openai、帳本篩選）。
+- 測試：`openAiApiSettingsDom.test.tsx`、`translationModelName.test.ts`、`shortModel.test.ts`；daemon 端測試（bot 403、GET 沒有 sentinel key、熱重載、累計花費只算 openai、帳本篩選）。
 
 
 ## openai-api bot kind 的網頁（切片 E，2026-11-18）
@@ -1762,7 +1762,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **問題**：啟動 OpenAI bot 出現「沒有設定單次成本上限：在 [claude_api.api_bot] 填 max_turn_cost_microusd」。真正缺的是 `[openai_api.api_bot] max_turn_cost_microusd`，而網頁對這個 reason 一律寫 Claude 的設定位置。
 - **句子依 bot kind 選**（reason 名稱不改，daemon 不需要帶 provider）：openai-api 的 `api_bot_config_invalid`、`api_bot_key_unavailable` 各有 OpenAI 的句子（指向 `[openai_api…]`）；claude-api 維持原句。
 - **設定入口**：「設定 → OpenAI API」多一欄「單回合成本上限（美元）」，美元輸入、存微美元；必須大於 0（0／負數不能存，按鈕停用）；留空＝不設上限（使用者 2026-11-19：「我是不上限」），bot 照常啟動。與 Claude 的總上限欄位同一種版面。
-- 測試：`apiBotStartReason.test.ts`（OpenAI／Claude 句子與沒給 kind 的退回）、`openAiApiSettingsDom.test.tsx`（美元↔微美元、0／負數不能存、留空清除）、daemon `openai_settings_tests.rs`（PUT 寫回、0 → 400、null 清除）。
+- 測試：`apiBotStartReason.test.ts`（OpenAI／Claude 句子與沒給 kind 的退回）、`openAiApiSettingsDom.test.tsx`（美元↔微美元、0／負數不能存、留空清除）、daemon 端測試（PUT 寫回、0 → 400、null 清除）。
 
 
 ## 手機對話區水平超版：根因是 OpenAI token 拆解列（2026-11-19，iPhone 截圖）
@@ -2075,7 +2075,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
   - 只讀 run 既有欄位（`background_jobs`、`background_since`、`background_tasks`、`background_stuck`），沒有新 API；沒有 tasks 清單時只顯示件數與時間。
   - agy 等回答的背景仍由 BackgroundJobsBar 顯示，列裡不重複。
 - **轉達鏈（#2333，2026-12-06）**：專家派工給執行者時，派工者若正在處理某筆 relay request 的回合（它的 `to_turn_id`，即它被交辦的那一棒），新請求記下那筆的 id（`origin_request_id`）。列表照 `from_bot_id` 篩，另外把「`origin_request_id` 往上最多 3 層，其中有一層的 `from_bot_id` 是本對話 bot」的列也列出來；這種列標「經 <派工者名> 轉派」（派工者＝該列的 `from_bot_id`；自己派出、只是原本轉達來源另有其人的列不標）。
-- 測試：`web/src/components/activeWorkersDom.test.tsx`（收合／展開、排序、群集列、30 分門檻、切對話競態、非管理者也列自己派出的工作、沒有時不出現、轉達標示、空狀態）；後端 `daemon/src/api/relay_result_api_tests.rs`（phase、權限、轉達鏈來源與 3 層上限、無來源時不記）。
+- 測試：`web/src/components/activeWorkersDom.test.tsx`（收合／展開、排序、群集列、30 分門檻、切對話競態、非管理者也列自己派出的工作、沒有時不出現、轉達標示、空狀態）；後端測試（phase、權限、轉達鏈來源與 3 層上限、無來源時不記）。
 
 ## 訊息動作列與引用回覆（#2317，2026-12-05，使用者裁示）
 

@@ -105,7 +105,7 @@ Claude 的 live pane 有一般編號選單時，herdr cache 可能停在 done／
 
 **誤報的 blocked：畫面上沒有任何可回答的提示就不算「需要回應」（使用者 2026-11-05）**：herdr 的 `blocked` 是它自己的畫面規則猜的，會誤報，而且報了之後常一直停著不再報別的（robins-hub `lead`：畫面只是一段正在跑的 `Bash(herdr agent start …)` 與它的 JSON 輸出，沒有任何選項，網頁卻彈「需要回應」、側欄與晶片也紅，持續約 40 分鐘）。使用者：「只有內容沒有選擇，對用戶一點意義都沒有」。
 - 純函式 `tui_prompts::screen_has_answerable_prompt(screen)`：畫面上有沒有使用者能回答的提示。**寧可說有**——任何既有對話框辨識命中（編號選單、權限框、AskUserQuestion、Dangerous rm、問卷、Session paused、login／theme／model／auto mode（推銷框與 2.1.347 的 blocked 提示列）、codex 的 model migration／rate limit／update 選單）、尾端 30 行有帶游標的編號選項、輸入列不是空的而且有 `(y/n)`／`Do you want to`／`Would you like to`／`Enter to select`／`Esc to cancel`／`shift+← to answer` 等提示字樣、或畫面讀不到內容，一律回 `true`；輸入列空著（真的框會佔用輸入列）時提示字樣與一般編號清單不算。只有尾端純粹是對話／工具輸出才回 `false`。
-- `observed_status::settle_false_blocked`（只看 claude，**一個鍵都不按**）：run 的 DB 狀態是 `blocked`、沒有別的 episode 擁有它（防誤刪、權限框、Session paused、codex 對話框、#2017 補標的選單）、visible 80 列讀得到時，**連續兩次讀取、相隔至少 1 秒**都沒有可回答的提示，就以 `agent_status_since` ＋ run 世代的 CAS 把 `blocked` 改成畫面實際的樣子：有 spinner→`working`；輸入框在、沒有 in-flight 回合→`idle`（並叫醒排隊的 flush）；其餘→`unknown`。寫 info log（run、pane、改成什麼）；第一次看到沒有提示寫 debug log。blocked 事件進來 600ms 後讀第一次、再 1.2 秒讀第二次（`events.rs`），10 秒巡邏（`runners/tui_prompts.rs`）每輪對 blocked 的 run 再做一次當備援。讀不到畫面、畫面有任何提示字樣、第二次讀取前提示出現都不改。改完同時清掉 `blocked_reason` 與 child_alerts 的記錄。
+- `observed_status::settle_false_blocked`（只看 claude，**一個鍵都不按**）：run 的 DB 狀態是 `blocked`、沒有別的 episode 擁有它（防誤刪、權限框、Session paused、codex 對話框、#2017 補標的選單）、visible 80 列讀得到時，**連續兩次讀取、相隔至少 1 秒**都沒有可回答的提示，就以 `agent_status_since` ＋ run 世代的 CAS 把 `blocked` 改成畫面實際的樣子：有 spinner→`working`；輸入框在、沒有 in-flight 回合→`idle`（並叫醒排隊的 flush）；其餘→`unknown`。寫 info log（run、pane、改成什麼）；第一次看到沒有提示寫 debug log。blocked 事件進來 600ms 後讀第一次、再 1.2 秒讀第二次（`godaemon/internal/runners/events`），10 秒巡邏（`godaemon/internal/lifecycle/tuiprompts`）每輪對 blocked 的 run 再做一次當備援。讀不到畫面、畫面有任何提示字樣、第二次讀取前提示出現都不改。改完同時清掉 `blocked_reason` 與 child_alerts 的記錄。
 - 改過之後留收據（`fblocked:<run>`，只存記憶體）：herdr 之後報**任何**狀態都以 herdr 為準（`agent_status_since` 變了收據就作廢）；herdr 沒再報、畫面卻出現可回答的提示時，`reblock_if_prompt` 在 10 秒巡邏以同一個 CAS 改回 `blocked`。收據在 run 結束時隨 `retain_menu_receipts` 清掉。
 - 側欄燈、標題列「● 需要回應」、晶片紅色、blocked 全畫面視窗與對話上方面板全部讀 `run.agent_status`，所以只要 DB 改掉就一起消失，前端不另判斷。codex 與其他 kind 不套這條（它們的對話框辨識分散在各自的 episode，誤藏的代價比誤報高）；純函式已涵蓋 codex 的 approve／y/N／model migration／rate limit／update 選單，之後要擴充只需放行 kind。
 - 面板顯示時（確實有提示，但認不出選單、只能顯示終端原文）內容跟著畫面底部：`web/src/hooks/useStickToBottom.ts`——每張新快照捲到底，使用者往上捲過就不再搶，捲回底部附近恢復。提示永遠在畫面最下面，捲軸停在頂端只會看到上面的工具輸出。
@@ -113,7 +113,7 @@ Claude 的 live pane 有一般編號選單時，herdr cache 可能停在 done／
 ## 3. 架構
 
 ```
-React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄── Unix socket (JSON lines) ──► herdr server (session=agents-manager)
+React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) ◄── Unix socket (JSON lines) ──► herdr server (session=agents-manager)
                                               │  herdr client · registry/state · conversation store      │ panes
                                               │  hook receiver ◄──── hook / notify HTTP ──── claude / codex / grok
                                               └─ SQLite + config.toml（~/.config/agents-manager/）
@@ -122,7 +122,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
 ### 3.1 daemon（`agents-managerd`）
 
 - axum + tokio + serde；SQLite 用 sqlx（每條連線 `foreign_keys=ON`、`journal_mode=WAL`）。
-  - **效能索引與 optimize（db-perf 2026-11-26，SCHEMA 111）**：`turns_queued_lane`（`status='queued'`）與 `turns_active_status`（`status IN ('queued','in_flight')`）只收排隊與送達臨界區會問的列；`DELIVERY_CRITICAL_PREDICATE` 自己帶 `status IN (…)`，否則 SQLite 不會用 partial index。`PRAGMA optimize`（`analysis_limit=1000`）啟動後跑一次、之後每 24 小時一次（`runners/db_optimize.rs`）。`/api/state` 超過 200 ms 寫一行 `slow /api/state`，附各段毫秒（`state_timing.rs`）。
+  - **效能索引與 optimize（db-perf 2026-11-26，SCHEMA 111）**：`turns_queued_lane`（`status='queued'`）與 `turns_active_status`（`status IN ('queued','in_flight')`）只收排隊與送達臨界區會問的列；`DELIVERY_CRITICAL_PREDICATE` 自己帶 `status IN (…)`，否則 SQLite 不會用 partial index。`PRAGMA optimize`（`analysis_limit=1000`）啟動後跑一次、之後每 24 小時一次（`godaemon/internal/runners/dboptimize`）。`/api/state` 超過 200 ms 寫一行 `slow /api/state`，附各段毫秒。
 - **Go 版的 schema 升級**（2026-12-12）：Go 從 v0.3.3 的 schema 122（`schemaguard.BaseVersion`）起可直接升級。123 在 `runs` 缺少 `agy_send_now` 時加欄，124 就地放寬已知的四種 `bots.kind` CHECK，加入 Muse，遇到無法辨識的 kind CHECK 就中止。這兩步沿用 Rust 的版本與指紋。之後的 schema 變更寫成 `godaemon/internal/schemaguard/migrate.go` 的 `Migrations` 一版一項（`Version`、`Fingerprint`、`Up`；要重建被參照的表時設 `NoForeignKeys`，提交前跑 `foreign_key_check`），同時改 `fresh.sql` 並 `go generate` 產生 `pinned_gen.go`。
   正式 daemon 開機（`db.OpenLiveCore`，持有 `daemon.lock`）發現 DB 版本介於 122 與 `PinnedVersion` 之間時，先 `VACUUM INTO` 備份成 `agents-manager.sqlite3.v<舊版>.bak`（已存在就加時間戳），備份要 ATTACH 唯讀驗過 `user_version`＝舊版且 `quick_check` 為 `ok` 才往下，驗不過就不升級，再逐版各用一個 `BEGIN IMMEDIATE` 交易套用、同交易內蓋 `user_version`；某一版失敗只回滾那一版、daemon 不啟動，DB 停在上一版。全部升完才把同一個 DB 的 `.v<N>.bak`／`.v<N>.<時間戳>.bak` 依修改時間只留最新 2 份、其餘刪掉（#2778；升級失敗不刪；`daemon-swap.sh` 的 `.bak-*`、`.failed-*` 與 DB 本身不在比對範圍）。比 122 舊的請先備份，再用 v0.3.3 升到 122；比 `PinnedVersion` 新的照舊拒絕。其他開法（唯讀池、寫池、shadow、維護連線）不升級，版本不符照舊拒絕。
   `TestRealMigrationsTakeTheBaseSchemaToFresh` 拿凍結的 122 版 schema（`schemaguard/testdata/base_v122.sql`）跑完整份 `Migrations`，結果要通過 `schemaguard.Check`。指紋釘住全新 DB 的 DDL。逐版比對時，測試只校正 SQLite 在升級時把 `agy_send_now` 加到表尾、重新命名時為 `bots` 加上雙引號這兩處文字差異。
@@ -161,7 +161,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     不記錄跑過哪些步驟。等真的出現非 additive 的資料轉換（改欄位型別、拆表、改約束得重建表），再引入照順序執行的
     migration 框架。
   - **持久 intent 與啟動版本（v13，#355）**：`intents` 表記「已承諾、可能只做了一半」的多步驟動作（restart／delete_bot／delete_project／promote／project_relocate／config_write；另有當下做完、只留紀錄的 retire_child），
-    daemon 中途死掉後開機由 `intents.rs` 接續（設計與階段見 #355）；同一目標同一種動作同時只能有一件開著（partial unique index `intents_one_open`），
+    daemon 中途死掉後開機由 `godaemon/internal/intents` 接續（設計與階段見 #355）；同一目標同一種動作同時只能有一件開著（partial unique index `intents_one_open`），
     認領用 CAS（`owner_boot`）。每個 daemon 行程啟動時產生自己的 ULID，行程內固定使用。補做失敗最多 5 次就 `failed`。`bots.launch_rev`／`runs.launch_rev` 是啟動相關設定的版本雜湊（NULL＝沒記，不誤報需重啟）。
     **已接線：`restart`**（`restart_bot_with`，含一鍵重啟每顆各一件）：記 `stopping` 之前先 commit intent（寫不進去就不重啟）；reconcile 遇到仍有對應開啟 intent 的 `stopping` run 時保留狀態，讓後續 recovery 能完成重啟；正常完成標 `done`、
     拒絕（沒動任何東西）標 `abandoned`、失敗標 `failed`（不推 AGM，呼叫端已拿到錯誤）。**開機／主機重連對帳成功之後、autostart 判斷之前**
@@ -232,7 +232,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   行程欠著的送達結果（#149 的帳），已經有 poller 盯著的 run 不再掛一次。
   `GET /api/supervisor/health` 的 `due_actions` 把這六處讀成同一份摘要，供觀測 pending／failing（數字是 SQL 聚合算的，
   不吃列表上限；`items` 是有界的樣本，`items_truncated` 說有沒有列完）。
-  **總管 tick 的耗時有量**（issue #473，`supervisor/timing.rs`）：tick 每一段、整拍、以及全域鎖的等待與持有時間
+  **總管 tick 的耗時有量**（issue #473，`godaemon/internal/supervisor/policy/timing.go`）：tick 每一段、整拍、以及全域鎖的等待與持有時間
   記成最近一小時的 p50／p95／max，放在 `GET /api/supervisor/health` 的 `timing`（只是量測，不進 `status`）。
   `daemon.log` **只寫超標的**：單段 ≥ 2 秒、整拍 ≥ 10 秒（一個心跳）、等鎖 ≥ 1 秒，帶段名或拿鎖點（**檔名**，
   靠 `lock()` 的 `#[track_caller]`；不記行號，否則一改版就比不了跨版本的 p95）、bot 數與耗時——
@@ -259,7 +259,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   - SQL：把欄位包成 `db::ts_sql("col")`（`strftime` 正規化成毫秒格式，解不開的原樣退回）再比 `<=`／`>`／`ORDER BY`。
     只用在筆數很小的到期欄位（收件匣、租約、核准、交辦、`due_actions`），代價是這欄用不上索引；
     `messages`／`turns` 的 `created_at` 這種靠索引分頁的欄位只由 `db::now()` 寫，本來就同一種格式，不包。
-  - Rust：`db::cmp_ts`／`db::same_instant`／`db::parse_ts`（解不開才退回字串比較）；`past()` 等本來就是 parse 後比 `DateTime`。
+  - daemon 內：`CmpTS`／`SameInstant`（`godaemon/internal/supervisor/policy`；解不開才退回字串比較），其餘到期判斷本來就是解析成時間後再比。
   - 從來沒有舊格式的欄位（`build_slots`、`hook_events.next_attempt_at`、`herdr_maintenance.until`、`bot_reads`）字串比較本來就對，
     在 `timestamp_compat_tests` 的 `CANONICAL_ONLY` 各列理由。
   有測試掃原始碼擋著（新寫一個裸字串比較會紅），也有用**兩種格式混存**的資料打真判斷的測試（同一秒內、跨種類、`+08:00`）。
@@ -297,7 +297,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   `ConfigStore::update_guarded` 的 `guard` 在純驗證之後、寫檔之前做同步比對，全部過了才寫檔、才投影，取代「先
   `ConfigStore::update` 落盤、再另外呼叫 `project_config` 投影」那個兩段式（中間那個縫隙會讓一筆會被閘門擋下的修改先把
   TOML 改壞、`config_written: true`，DB 卻沒套用）。擋下來時 config.toml 與 SQLite 都不動（`config_written: false`，見下）。
-  這條路徑涵蓋 API（`api.rs`）與內部系統觸發的 mutation（`fork.rs` 分身、`default_session.rs` 收編、
+  這條路徑涵蓋 API（`godaemon/internal/api`）與內部系統觸發的 mutation（`godaemon/internal/api/botops/fork.go` 分身、`godaemon/internal/lifecycle/lcaux/default_session.go` 收編、
   `supervisor/{responder,setup,controller,api}.rs` 設定/搬移 AGM／協調者、切模型、改人設）——issue 重開時列的「目前碰不到
   閘門不是保留兩段式的理由」，因為閘門規則之後會變，而不是每個呼叫端都要自己重新判斷一次。
   身份（`identities`）不影響 Project／Bot 的活列，這個閘門結構上永遠碰不到，但仍走同一支函式：commit boundary 只有一份，
@@ -347,14 +347,14 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   而 gc 只在開機清掃與每日那一次跑，所以磁碟最久可能多出一份上限沒算到的殘骸到隔天；追磁碟對不上時先看回收區裡有沒有 `*.deleting`。
   名字看不懂的檔案／目錄一律不碰。軟刪本來就是為了能還原，目錄卻是當場 `remove_dir_all`——誤刪時 bot 列與 config 救得回來，
   spool 裡還沒重放的 hook、手動放的檔就沒了。取捨：多佔最多 7 天／2 GiB 的磁碟（bot 目錄通常是 KB 級）。
-  **遠端同一套**（issue #411，`crates/am-base/src/remote_trash.rs`，巡邏在 `daemon/src/runners/remote_trash.rs`）：遠端的 `bots/<id>/` 由 ssh `mv` 到同一個遠端根（§3.1 遠端分實例）底下的 `bots-trash/<id>.<毫秒>/`；還原時 ssh 搬回最新那份（`bots/<id>/` 已是真目錄或檔案就不動；symlink 只 `rm` 連結再搬回，不跟著進目標。ssh 等 10 秒，搬不回來不擋還原、只記 warn），並清掉**記在這台主機**的那顆 `remote_bot_dir_purges` 記號（#1416：專案改指別台後在新主機還原、那邊沒有備份，舊主機的待清記號不清）。主機連上與每 5 分鐘那一輪的補還原（`restore_pending`）只碰這台主機上**還活著、沒移交出去**（§6.5h，#1405）的 bot，每顆在 bot 鎖裡重讀 `deleted_at`（名單讀完之後才被刪的不還原；拿不到鎖這一輪跳過，下一輪再來）。回收區的名字只列一次，沒有備份的 bot 不為它 ssh（#1406）；還原失敗的、以及拿不到鎖而沒還原成的那幾顆（#1413），它們的備份這一輪不過期、不計入總量、不被淘汰，其他顆照常清（一顆失敗不擋整台）；清理由 `remote_purge::sweep` 觸發——**主機連上那一次與連著期間每 5 分鐘那一輪共用同一支**（issue #431：以前只掛在「連上」，常駐連線的主機從來不清，7 天的保留期等於沒生效），排在「還欠著誰的目錄」之前，那一段讀不到也照清。GC 與 restore 會逐段拒絕可信 remote home 以下含 symlink 的回收區路徑；GC 驗證後進入回收區，以相對路徑清理。**清理政策與本機同一套**（issue #441，同樣的 7 天與 2 GiB）：先清過期的，再看總量，還超過就從最舊的清到降下來、最新那一份永遠留著——只有時間規則擋不住「七天之內連刪十幾顆」，而 #141／#196 兩次塞爆遠端磁碟都是那個形狀。遠端的第二道多一條限制：排序以行為單位，basename 帶空白的（只可能是人手動放的，`move_in` 造的是 `<ULID>.<毫秒>`）不算進總量也不淘汰。`gc` 與 `restore` 搶同一個 `mv`（#2235，同本機 #513）：要清的那份先改名成 `<原名>.<pid>-<序號>.deleting` 才 `rm -rf`，還原與備份清單都不認 `.deleting`，所以還原不會搬回清到一半的目錄；沒刪完的 `.deleting` 下一輪開頭收。哪幾顆的備份這一輪可以清在 bot 鎖內決定：逐顆 `try_lock` 並握到清完，鎖忙的（`restore_bot` 從拿鎖、commit `deleted_at = NULL` 到 ssh 搬回都握著鎖）跳過；鎖內重讀仍是已刪的可以清，活著的只有補還原讀名單時就活著的才算，名單之後才變成活著的這一輪不清。gc 先清掉、還原才到時，還原那一步失敗只記 warn、不擋還原。補還原失敗的退避（#1427）：每 (主機, bot) 記連續失敗次數與下次可試的時間（`remote_restore_backoff`），第一次失敗後等 5 分鐘、之後每次加倍，上限 6 小時；退避中（或已放棄）這一輪不 ssh，備份照樣不過期、不計量。連續失敗 12 次就放棄自動重試、發一則 `ops_alert`（`reason:"remote_restore_gave_up"`，同一顆同一台只一則），等人工處理；還原成功就清掉記號。
+  **遠端同一套**（issue #411，`godaemon/internal/runners/remotetrash`）：遠端的 `bots/<id>/` 由 ssh `mv` 到同一個遠端根（§3.1 遠端分實例）底下的 `bots-trash/<id>.<毫秒>/`；還原時 ssh 搬回最新那份（`bots/<id>/` 已是真目錄或檔案就不動；symlink 只 `rm` 連結再搬回，不跟著進目標。ssh 等 10 秒，搬不回來不擋還原、只記 warn），並清掉**記在這台主機**的那顆 `remote_bot_dir_purges` 記號（#1416：專案改指別台後在新主機還原、那邊沒有備份，舊主機的待清記號不清）。主機連上與每 5 分鐘那一輪的補還原（`restore_pending`）只碰這台主機上**還活著、沒移交出去**（§6.5h，#1405）的 bot，每顆在 bot 鎖裡重讀 `deleted_at`（名單讀完之後才被刪的不還原；拿不到鎖這一輪跳過，下一輪再來）。回收區的名字只列一次，沒有備份的 bot 不為它 ssh（#1406）；還原失敗的、以及拿不到鎖而沒還原成的那幾顆（#1413），它們的備份這一輪不過期、不計入總量、不被淘汰，其他顆照常清（一顆失敗不擋整台）；清理由 `remote_purge::sweep` 觸發——**主機連上那一次與連著期間每 5 分鐘那一輪共用同一支**（issue #431：以前只掛在「連上」，常駐連線的主機從來不清，7 天的保留期等於沒生效），排在「還欠著誰的目錄」之前，那一段讀不到也照清。GC 與 restore 會逐段拒絕可信 remote home 以下含 symlink 的回收區路徑；GC 驗證後進入回收區，以相對路徑清理。**清理政策與本機同一套**（issue #441，同樣的 7 天與 2 GiB）：先清過期的，再看總量，還超過就從最舊的清到降下來、最新那一份永遠留著——只有時間規則擋不住「七天之內連刪十幾顆」，而 #141／#196 兩次塞爆遠端磁碟都是那個形狀。遠端的第二道多一條限制：排序以行為單位，basename 帶空白的（只可能是人手動放的，`move_in` 造的是 `<ULID>.<毫秒>`）不算進總量也不淘汰。`gc` 與 `restore` 搶同一個 `mv`（#2235，同本機 #513）：要清的那份先改名成 `<原名>.<pid>-<序號>.deleting` 才 `rm -rf`，還原與備份清單都不認 `.deleting`，所以還原不會搬回清到一半的目錄；沒刪完的 `.deleting` 下一輪開頭收。哪幾顆的備份這一輪可以清在 bot 鎖內決定：逐顆 `try_lock` 並握到清完，鎖忙的（`restore_bot` 從拿鎖、commit `deleted_at = NULL` 到 ssh 搬回都握著鎖）跳過；鎖內重讀仍是已刪的可以清，活著的只有補還原讀名單時就活著的才算，名單之後才變成活著的這一輪不清。gc 先清掉、還原才到時，還原那一步失敗只記 warn、不擋還原。補還原失敗的退避（#1427）：每 (主機, bot) 記連續失敗次數與下次可試的時間（`remote_restore_backoff`），第一次失敗後等 5 分鐘、之後每次加倍，上限 6 小時；退避中（或已放棄）這一輪不 ssh，備份照樣不過期、不計量。連續失敗 12 次就放棄自動重試、發一則 `ops_alert`（`reason:"remote_restore_gave_up"`，同一顆同一台只一則），等人工處理；還原成功就清掉記號。
   bot 列或 active run 讀不到（DB 一時忙、I/O 錯）＝還不知道：目錄留著、記一行 warn，下次開機再判斷——清理可重入，刪掉還在跑的 bot 的 hook／shim／spool 補不回來（#187）。
   `DELETE /api/projects/:id` 依 id 排序拿齊專案內每顆 bot 的 per-bot 鎖，**在鎖內**重驗都已停止再定案；TOML 裡多出沒鎖住的 bot（剛建立、可能正要啟動）就 409 `delete_refused`。
   **鎖順序**：刪除是唯一會同時持多把 per-bot 鎖的路徑，兩支 DELETE 都「依 id 排序、一次拿齊」（`DELETE /api/bots/:id` 拿 parent＋所有 descendants，拿鎖途中若認領了新 child 就全放掉重來，三次後 409 `children_changed`），再用 locked 版停機；持一把再補拿另一把會與另一支互等成死鎖（ULID 不保證 parent 比 child 小）。
   其他情況真的要刪這麼多就帶 `AM_ALLOW_BULK_DELETE=1` 重啟 daemon：`serve` 啟動時讀一次，**只放行啟動那一次投影**；之後 runtime 的重投不吃這個 env（env 留在行程裡，config 再被外部換掉時照樣擋）。
 - **資料目錄隔離**：資料目錄依序取 `[server] data_dir` > `--config` 所在目錄 > `AM_DATA_DIR` > `~/.config/agents-manager`。非預設的 `--config` **一定**把 SQLite／`ui-token`／spool 帶到設定檔旁邊，不沿用預設目錄；「旁邊」是 `--config` 字面所在的目錄（目錄段照常展開 symlink），`config.toml` 本身是 symlink 時**不**跟到目標目錄（否則指到 dotfiles 的設定檔會悄悄開一顆空 DB）；`AM_DATA_DIR` 與算出來的不一致就拒絕啟動並說明。
 - **Go 獨立模式**需明確指定 `--live`，不能與影子或上游選項混用。未指定時維持前門或影子模式。`--data-dir` 指向既有設定檔所在目錄，預設取 `AM_DATA_DIR` 或預設目錄。獨立模式只在持有同一把單例鎖且既有資料庫結構相符時啟動，監聽本機回環位址，埠取自 `--port` 或 `[server] listen`。啟動復原成功後才接受寫入。
-- **同一資料目錄只准一顆 daemon**：啟動時對 `<資料目錄>/daemon.lock` 拿 `flock(LOCK_EX|LOCK_NB)`（拿到才寫自己的 pid 進去），拿不到就拒絕啟動、**不做任何寫入**（重啟時前一顆還在收攤，最多等 5 秒再判定失敗）；鎖綁在 fd 上，行程死掉自動放開（`startup.rs`）。
+- **同一資料目錄只准一顆 daemon**：啟動時對 `<資料目錄>/daemon.lock` 拿 `flock(LOCK_EX|LOCK_NB)`（拿到才寫自己的 pid 進去），拿不到就拒絕啟動、**不做任何寫入**（重啟時前一顆還在收攤，最多等 5 秒再判定失敗）；鎖綁在 fd 上，行程死掉自動放開。
   順序是**唯讀解析設定 → 建立資料目錄 → 拿鎖 → 才允許建立目錄／寫檔**：`ConfigStore::load` 在設定檔不存在時會寫一份預設 config，那是共用設定，還沒拿到鎖的程序不能碰。拿鎖後重讀的設定若把 `data_dir` 改掉也拒絕啟動（拿著 A 的鎖寫 B 的 DB）。
 - **資料目錄要跟著 bot 與 hook 走**：`hook.sh`／statusLine／grok dispatcher 的 argv 一律寫死 `--data-dir <解析後的資料目錄>`，本機 pane env 另外注入 `AM_DATA_DIR`（`pane_env`），herdr shim 也往子 agent 傳。
   argv 優先於 env：pane env 只保護這顆 daemon 新開的 pane，daemon 重啟前就存在的 pane 換不掉 env，但這些檔案每次啟動都重寫。遠端 pane 不注入 env（bot 目錄在遠端家目錄，§11.4）。
@@ -442,7 +442,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   對 running 的 claude run `pane.read visible 80`，認到就寫 `runs.update_notice` 並推 `bot_status`，消失就清 NULL（讀不到畫面不清）；不限 idle。
   認法（`tui_prompts::update_notice`）：兩段字都要中，**且只看最下面 6 行非空白**（正文引用這兩句時會誤中）。存在 run 上：重啟（套用更新本身）後的新 run 本來就沒有。
   畫面上讀不到那句時退到版本比對：statusLine 的 `version`（process 在跑的）對 `claude --version`（磁碟上的），磁碟較新才算；磁碟版本每台主機快取 5 分鐘。
-- **上游有新版**（issue #707／#725，2026-09-28）：`crates/am-base/src/upstream_update.rs`（巡邏在 `daemon/src/runners/upstream_update.rs`）每 10 分鐘比一次「上游最新正式版」對
+- **上游有新版**（issue #707／#725，2026-09-28）：`godaemon/internal/upstreamupdate` 每 10 分鐘比一次「上游最新正式版」對
   「每台有裝的主機磁碟上的 `--version`」：claude 問 npm registry 的 `latest`，codex 沿用 changelog 那份 GitHub releases 快取；上游結果快取
   1 小時、失敗不快取。Codex 新版仍跳一次「需先安裝」通知。Claude 除單次通知外，還把包含每台版本、讀取錯誤與共同 `target_version` 的快照保存在 header，持續列出目前版 → 目標版，
   直到各台都到同一目標才收起；不依賴 toast 是否仍在畫面或是否有 active run。落後主機上 running 的 claude run 另寫 `runs.update_notice`＝`claude 有新版 <a> → <b>，需安裝後重啟`（`update_watch` 以快照的 `target_version` 比磁碟上裝著的版本，讀不到磁碟才用跑著的版本）；批次重啟把「需安裝」列為候選但跳過（`needs_manual_install`，§6.9）——安裝與「已安裝，重啟套用」是兩步。
@@ -455,9 +455,9 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   herdr 也在這份快照裡（2026-10-01，一鍵更新的徽章）：上游是 `herdrdev/herdr` GitHub releases 最大的正式版，磁碟版本讀工具探測快取的
   `herdr --version`（`herdr_version` 每 60 秒重探），`target_version`＝上游版；同一版一樣只通知一次。
 - **codex 更新通知**（issue #388，2026-09-21 使用者截圖：codex 畫面有 `✨ Update available! 0.154.0 -> 0.155.1` 卻沒有任何徽章）：`update_watch`
-  同一支巡邏也巡 running 的 codex run（`crates/am-base/src/codex_update.rs`）。**跟 claude 相反：claude 是新版已經下載好、重啟就換；codex 是新版還沒安裝**，
+  同一支巡邏也巡 running 的 codex run（`godaemon/internal/codexupdate`）。**跟 claude 相反：claude 是新版已經下載好、重啟就換；codex 是新版還沒安裝**，
   要先跑安裝指令再重啟——所以通知文字寫明「需安裝後重啟」，**安裝本身不自動跑**：只在使用者按 header 的 codex chip 並確認時才跑（§6.9「codex 需安裝」，
-  `daemon/src/cli_update.rs`、API §12.7a），bot 呼叫一律 403。
+  `godaemon/internal/runners/cliupdate`、API §12.7a），bot 呼叫一律 403。
   - 認得兩種畫面寫法，都是同一句 `✨ Update available! <a> -> <b>`（`->`／`→`／`=>`，窄 pane 折行也讀得到），而且**緊接著要有**：
     ① 啟動時的**互動選單**（`1. Update now (…)`＋`2. Skip`，還有 `3. Skip until next version`），或 ② **非互動方框**（`Run sh -c '…install.sh…' to update.`）。
     光有那句（對話裡引用、不在行首）不算。方框印在 session 開頭，之後會被對話推出畫面。
@@ -481,7 +481,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
 
 ### 3.2 前端
 
-Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 rust-embed 進 daemon。真正的 modal 共用 `useDialogFocus`；對話框根節點設 `tabIndex={-1}`，點擊框內非可聚焦內容時焦點仍留在對話框，Esc 可依事件 target 判斷堆疊歸屬；負 tabindex 不會進 Tab 循環。多分頁問卷的最後一次交卷只有在成功讀取終端並觀測到離開 Submit 頁後才回成功；確認期間的終端讀取失敗會重試，若仍無法確認就顯示結果不明。blocked 選單按鍵失敗會顯示一次通知與面板提示，按鍵佇列丟棄其餘待送鍵。DOM 測試 harness 以 lease 串行化同一 Bun process 的 DOM 測試檔，上一檔 teardown 完成後下一檔才開始；teardown 時於 happy-dom 尚存在期間收束 2 秒內到期的 timeout callback 與其 microtask 後續。未清 interval 或短 timer 2 秒內未收束時，會以來源測試與排程堆疊讓該檔測試失敗；較長 timeout 不阻塞 teardown，會在拆 DOM 前取消所有剩餘 timer。約定見 `FRONTEND.md`，取捨見 `UI-DECISIONS.md`。
+Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版以 Go `embed` 嵌進 daemon（`godaemon/internal/webui`）。真正的 modal 共用 `useDialogFocus`；對話框根節點設 `tabIndex={-1}`，點擊框內非可聚焦內容時焦點仍留在對話框，Esc 可依事件 target 判斷堆疊歸屬；負 tabindex 不會進 Tab 循環。多分頁問卷的最後一次交卷只有在成功讀取終端並觀測到離開 Submit 頁後才回成功；確認期間的終端讀取失敗會重試，若仍無法確認就顯示結果不明。blocked 選單按鍵失敗會顯示一次通知與面板提示，按鍵佇列丟棄其餘待送鍵。DOM 測試 harness 以 lease 串行化同一 Bun process 的 DOM 測試檔，上一檔 teardown 完成後下一檔才開始；teardown 時於 happy-dom 尚存在期間收束 2 秒內到期的 timeout callback 與其 microtask 後續。未清 interval 或短 timer 2 秒內未收束時，會以來源測試與排程堆疊讓該檔測試失敗；較長 timeout 不阻塞 teardown，會在拆 DOM 前取消所有剩餘 timer。約定見 `FRONTEND.md`，取捨見 `UI-DECISIONS.md`。
 
 ### 3.3 平台支援
 
@@ -510,7 +510,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 
 **Claude Code**：`--settings <abs>`，檔案 `~/.config/agents-manager/bots/<bot_id>/claude-settings.json`，註冊 `SessionStart`、`Stop`、`StopFailure`、
 `SubagentStart`、`SubagentStop` 五個 hook，另有 `PostToolUse` 的 Bash／AskUserQuestion matcher；command 為 `/abs/agents-managerd hook claude --bot <bot_id> --token <t> --port <port>`，每個 command hook 的 timeout 設為 5 秒。
-（五個指向同一支，分類在 daemon 的 `hookrecv::classify` 裡做——`hook_cmd.rs` 是通用轉發，不看事件名字）。
+（五個指向同一支，分類在 daemon 的 `hookrecv::classify` 裡做——`godaemon/internal/cmd/hook` 是通用轉發，不看事件名字）。
 **bot 的 claude 設定鍵**（#2284）：`claude_settings`（本機、遠端共用，受限分享 bot 由 `cage_settings` 在它之上改寫）另外寫死三個鍵：`feedbackSurveyRate: 0`（關掉品質問卷，官方型別是 0–1 的數字）、`spinnerTipsEnabled: false`（隱藏 spinner 提示，布林）、`crossSessionInbound: "refuse"`（丟掉其他 session 送來的訊息；官方允許 `accept`／`hold`／`refuse`）。
 **bot 工具面鎖定（Fable review Part 2 #1，2026-12-18）**：同一份設定再寫 `disableClaudeAiConnectors: true`（不載入 claude.ai 的 Gmail／Slack／Drive 等 connector）、`disableWorkflows: true`（關掉 Workflow 工具與內建 workflow 指令）。`Agent` 工具保留。MCP server 不設 allowlist：同一份設定也送到遠端 m4p 的 bot，那邊專案可能有自己的 MCP server，allowlist 會靜靜擋掉。角色（`bots.role`）是 `manager` 或 `specialist` 的 bot 例外（使用者 2026-12-22）：它們的設定寫 `disableClaudeAiConnectors: false`，載得到 connector；`executor`／`advisor`／`scheduler`／無角色照舊 `true`。分享籠子裡的 bot 不論角色一律 `true`。claude 2.1.354 實測：`false` 與省略同樣會載入，任一層設定（使用者／專案／本機）寫 `true` 就蓋過 `false`。改角色要重啟那顆 bot 才生效（不在 `launch_rev` 裡，不會自動重啟）。`ENABLE_CLAUDEAI_MCP_SERVERS` 環境變數擋不住 settings 檔的 `true`。外掛的 MCP server 與 skill 都照舊載入。`syncClaudeAi*` 不動。舊 session 仍可能出現問卷或扣留框，畫面辨識照舊。設定檔改動不會自動重啟 bot：啟動版本（`launch_rev`）只看 bot 的欄位，守門簽章只看 `PreToolUse`，兩者都不含設定檔內容；執行中的 bot 要重啟才拿到新設定。
 `stop_hook_active = true` 的 Stop 忽略。
@@ -562,12 +562,12 @@ AGM 的 child bot 是 `herdr pane split` 開出來的獨立 pane，一律 `injec
   對既有的 reconcile／血緣認領完全沒有影響。
 - 若之後想真的用原生訊號輔助 §6.5a 的血緣判斷，正確的切入點是**頂層 bot 自己的** `PreToolUse`／`PostToolUse`
   （Bash 工具、比對 `herdr agent start`／`pane split`），不是 `SubagentStart`／`SubagentStop`：後者不對應「開一個新 pane」
-  這件事。這是後續 issue 的範圍，這裡沒有動 `reconcile.rs` 的認領邏輯。
+  這件事。這是後續 issue 的範圍，這裡沒有動 `godaemon/internal/runners/reconcile` 的認領邏輯。
 同一個設定檔另外固定寫：`outputStyle: Concise`、`skipDangerousModePermissionPrompt`、`remoteControlAtStartup`（§18），以及 `timeFormat: "24-hour"`＋`timeZone: "Asia/Taipei"`
 （使用者 2026-09-15：CLI 畫面裡的時間一律台北時間 24 小時制；claude 2.1.257 起才認，本機與遠端同一份），還有 `autoContinueAtUsageLimit: false`
 （issue #78：撞到用量上限，claude 自己排一個「continuing automatically at HH:MM」，daemon 不知道；那個自動續跑被取消時
 （`Automatic continue cancelled`）沒人接手，卡死到有人手動 `/rate-limit-options`。managed pane 的 Turn 該由誰接回去是 daemon 的
-resend／排隊機制決定（`stuck_turns.rs`），不讓 CLI 自己另開一條線。**不是**用 issue 原本建議的 `CLAUDE_CODE_RESUME_INTERRUPTED_TURN`
+resend／排隊機制決定（`godaemon/internal/lifecycle/stuckturns`），不讓 CLI 自己另開一條線。**不是**用 issue 原本建議的 `CLAUDE_CODE_RESUME_INTERRUPTED_TURN`
 環境變數——查過 claude 2.1.274 的 bundle，那個變數是 cloud/remote worker epoch 之間搬 session 用的（字串表裡跟
 `host_draining`／`container_recreated`／`checkpoint_restore` 同一組），跟本機 pane 的用量上限自動續跑是兩回事，關了也不影響它。
 真正管這個行為的是 `/config` 的「Continue automatically at usage limit」，對應 settings.json 的 `autoContinueAtUsageLimit`
@@ -597,8 +597,8 @@ daemon 本來把它釘成 `claude-md`、再由 `bots.instruction_files` 逐顆�
 - 開啟時只安裝 Stop dispatcher，**不寫 `hooks.json`、不寫 `hooks.state` 或 `trusted_hash`**（#1989 修正：先前安裝即註冊未信任的 handler，codex 0.169 會在啟動時停在「Hooks need review」框，見下方審核框守門）；不加 bypass。第一階段不論信任狀態，argv 都保留原本 legacy notify，不設定 `notify=[]`。停用 legacy 的第二階段另行處理。
 - Stop 的 JSON 走 stdin，欄位為 `session_id`、`turn_id`、`transcript_path`、`last_assistant_message`、`stop_hook_active`；不攜帶整段累積 `input-messages`，`stop_hook_active=true` 不作完成事件；Stop 沒有使用者原文，不因回覆剛好是 `{"title":…}` 就猜成隱藏標題回合。stdin 仍有 §4.4 的 1 MiB 上限。
 - **第二階段**（#1989，本機 bot）：`stop_hook=true` 且使用者已在 `config.toml` 的 `[hooks.state."<CODEX_HOME>/hooks.json:stop:<組>:0"]` 記下與我們 Stop handler 完全相符的 `trusted_hash`（`sha256:` + 鍵排序緊湊 JSON `{"event_name":"stop","hooks":[{"async":false,"command":…,"timeout":5,"type":"command"}]}`，codex 0.169 實測與 `hooks/list` 的 `currentHash` 一致）時，啟動 argv 改帶 `-c notify=[]`，不再走會 E2BIG 的 argv notify。未 trusted／讀不到／解析失敗：保留 legacy 並記一次 warn（不寫任何 trust）。codex 對未 trusted 或 command 被改過的 hook 在 exec 模式靜默不跑、不詢問，所以不能假設會跑。`stop_hook=false` 的 argv 與先前逐位元組相同。遠端 bot 尚未讀遠端 `config.toml`，仍保留 legacy。實測（codex 0.169.0，3 回合）Stop 每回合恰一次，`turn_id` 與 legacy notify 相同，payload 不含 `input-messages`；fixture 見 `lifecycle/fixtures/codex_0.169_{stop,notify}.json`。
-- **審核框守門**（#1989）：codex 0.169.x 的「Hooks need review」啟動框（上游 `startup_hooks_review.rs`）由 `lifecycle/codex_hook_review.rs` 辨識（標題、三個選項、操作列依序出現，且操作列是畫面最後一個非空行：對話裡印出的同一段文字不算）。它接在 codex 對話框機制 `codex_model_migration::Dialog::HookReview`：`tui_prompts` 巡邏每輪讀畫面，把 run 補標 `blocked`（`blocked_reason.code=codex_hook_review`）、對話裡提示一次「重新啟動這顆 bot 即可」、通知上層，框關掉自動還原並放行佇列；提示以聊天室最後一則去重，daemon 重啟不重貼。派送前（composer、`agent.prompt` 最後一道 fence、codex 設定套用）遇到它：回可重試的 `codex_hook_review_pending`（網頁送出回 `dialog_open`）、佇列保留 prompt；**絕不自動按任何鍵**（含「Trust all」與 Esc）。
-- **工作目錄選單**：codex 0.172 `fork`／`resume` 的 session cwd 跟目前目錄不同時（專案搬家後鎖的基準），啟動停在「Working directory · fork／resume」（上游 `cwd_prompt.rs`，預設沿用 session 的舊目錄）。`lifecycle/codex_cwd_prompt.rs` 辨識（標題、`Session = latest cwd…` 說明列、`enter continue · esc use session` 操作列依序出現且操作列下面沒有別的內容），**自動按 `2`＝Use current directory**（bot 的目錄由 AG Man 設定；不按 3／4，那兩個會寫入使用者的 codex 設定）。按鍵前兩次讀畫面要相同、run／pane／主機仍是同一顆；按後選單還在＝不再按。觸發點：`tui_prompts` 巡邏（`codex_model_migration::observe`，拿得到 bot 鎖才按）、composer 送字前、`pane_ready_for_prompt`；沒關掉時回可重試的 `codex_cwd_prompt_pending`，不再誤判成 `composer_busy`。
+- **審核框守門**（#1989）：codex 0.169.x 的「Hooks need review」啟動框（上游 `startup_hooks_review.rs`）由 `godaemon/internal/lifecycle/delivery/codexscreens.go` 辨識（標題、三個選項、操作列依序出現，且操作列是畫面最後一個非空行：對話裡印出的同一段文字不算）。它接在 codex 對話框機制 `codex_model_migration::Dialog::HookReview`：`tui_prompts` 巡邏每輪讀畫面，把 run 補標 `blocked`（`blocked_reason.code=codex_hook_review`）、對話裡提示一次「重新啟動這顆 bot 即可」、通知上層，框關掉自動還原並放行佇列；提示以聊天室最後一則去重，daemon 重啟不重貼。派送前（composer、`agent.prompt` 最後一道 fence、codex 設定套用）遇到它：回可重試的 `codex_hook_review_pending`（網頁送出回 `dialog_open`）、佇列保留 prompt；**絕不自動按任何鍵**（含「Trust all」與 Esc）。
+- **工作目錄選單**：codex 0.172 `fork`／`resume` 的 session cwd 跟目前目錄不同時（專案搬家後鎖的基準），啟動停在「Working directory · fork／resume」（上游 `cwd_prompt.rs`，預設沿用 session 的舊目錄）。`godaemon/internal/lifecycle/prompt/cwdprompt.go` 辨識（標題、`Session = latest cwd…` 說明列、`enter continue · esc use session` 操作列依序出現且操作列下面沒有別的內容），**自動按 `2`＝Use current directory**（bot 的目錄由 AG Man 設定；不按 3／4，那兩個會寫入使用者的 codex 設定）。按鍵前兩次讀畫面要相同、run／pane／主機仍是同一顆；按後選單還在＝不再按。觸發點：`tui_prompts` 巡邏（`codex_model_migration::observe`，拿得到 bot 鎖才按）、composer 送字前、`pane_ready_for_prompt`；沒關掉時回可重試的 `codex_cwd_prompt_pending`，不再誤判成 `composer_busy`。
 - **安裝與信任分開**（#1989）：`install_remote`／`install_local` 只寫 dispatcher 腳本並唯讀回報狀態。註冊 handler 只發生在使用者確認的 `install_and_trust_*`：先寫 `config.toml` 的精確 `trusted_hash`、後寫 `hooks.json`，讀回確認 `trusted`；每個 (host, CODEX_HOME) 的寫入序列化。中途失敗最多留下無害的信任項，不留下未信任的 handler。
 - **移除與殘留**（#1989）：bot 啟動時 reconcile 本機／遠端的 CODEX_HOME：`stop_hook=false` 時移除 AG Man 自己的 canonical Stop group 與它的 `[hooks.state]` 信任項（true→false 殘留）；`stop_hook=true` 但未信任／雜湊不符的殘留也移除。只認 canonical 形狀的那一組，使用者改過的同一指令 group 只回報、不動。group 在陣列尾端就整組刪；在中間就清空它的 `hooks`，讓後面各組的 group index（信任鍵的一部分）不位移。移除時先拿掉 handler、再拿掉信任項。在 codex 啟動之前完成（`injected_args`），所以重啟後不會再出審核框；每個要改的檔案寫前備份成 `<檔名>.am-bak-<epoch>`，`hooks.json` 寫後讀回確認 handler 已不在；遠端整段限時 20 秒，失敗或逾時只記 warn、不擋啟動。同一 (host, CODEX_HOME) 的寫入都在 `codex_hook::home_lock` 底下序列化。限制：緊接在 AG Man 信任項上方的註解會隨該 TOML table 一起移除（toml_edit 把它當成那個 table 的前綴）。
 - **第三階段**（#1989）：遠端 bot 也判斷 trust：`install_remote` 寫 dispatcher，並用同一條 ssh 連線讀遠端 `config.toml`，與本機相同的雜湊相符才帶 `-c notify=[]`；整段（含安裝）限時 8 秒，讀不到／逾時／解析失敗一律保留 legacy 並 warn 一次，不讓 bot 啟動失敗。信任由使用者在 web「更新」頁的「Codex Stop hook 信任」確認後，`POST /api/codex/stop-hook/trust` 寫入（User-only，先備份 `config.toml`、其餘內容與格式不變；`GET` 回各主機 × codex 帳號目錄的狀態）。信任後另註冊 `SessionStart`、`UserPromptSubmit`，兩事件暫只進收件匣、不改回合或閒置判斷。Claude 的 bot settings 同樣註冊 `UserPromptSubmit`、`Notification`；`permission_prompt` 通知在 run 與 session 符合且送端時間距目前不超過 120 秒時，喚醒一次新的權限畫面觀察，僅同一 in-flight 回合仍在時才可標為等待；時間缺失、時鐘偏差過大或畫面無法確認時由原本畫面備援判斷。`UserPromptSubmit` 暫只記錄，不作送達證明。
@@ -644,7 +644,7 @@ hook body 另外帶 `run_id`＝這個 CLI 行程 pane env 的 `AM_RUN_ID`（本�
 
 `runs.transcript_path` 由 SessionStart 回填；`messages.source` 保留 `transcript` 值（尚未實作回補）。
 
-**transcript／rollout 讀取（`transcript_read.rs`）**：`transcript_path` 是 pane 裡的 CLI（任何拿得到該 bot token 的行程）經 hook 送進來的，之後 daemon 會反覆讀它
+**transcript／rollout 讀取（`godaemon/internal/transcriptread`）**：`transcript_path` 是 pane 裡的 CLI（任何拿得到該 bot token 的行程）經 hook 送進來的，之後 daemon 會反覆讀它
 （回合結束判斷、AskUserQuestion 補抓、`GET /pending-question`、Stop 的使用者訊息補記…）。所以：
 - **寫入前驗路徑**（`SessionStart`／`Stop`／`StopFailure`）：本機 bot 的路徑必須是絕對、無 `..`／控制字元、副檔名 `.jsonl`，且解開符號連結後仍在**這顆 bot 自己身份**的 `CLAUDE_CONFIG_DIR/projects/`（codex：`CODEX_HOME/sessions/`）底下；
   `managed_by='child'` 的 bot 若身份尚未記進 DB，就只接受已知 env／預設身份的 root，不寬放其他 `~/.claude-*`；不合就當沒帶（保留原值）並記一行 warn。Stop 自己用的路徑也是驗過的那份，所以別處的檔案內容進不了對話。遠端 bot 的檔案在那台機器、daemon 不在本機讀，只擋形狀。
@@ -761,10 +761,10 @@ hook body 另外帶 `run_id`＝這個 CLI 行程 pane env 的 `AM_RUN_ID`（本�
     只剝開頭那一行的 `• `，後續同樣以 `• ` 開頭的清單項目屬於內文，原樣保留。`clean_screen` 把工具 cell 整塊跳過。動詞會隨版本變（`Ran`／`Explored`／…），
     認的是**結構**——底下第一行非空的續行是不是輸出框——不是 `Ran` 這個字。回覆中的 Mermaid 框線（`│`／`╭`／`─` 等）也是內文，不作為擷取邊界。
     fixtures：`codex-0.155-tool-rows-share-the-answer-marker.txt`、`codex-0.157-reply-bullets.txt`、`codex-0.158-mermaid-boxed-flowchart.txt`。
-  - 真機 fixture：`crates/am-lifecycle/src/lifecycle/fixtures/codex-0.155-{idle,working,working-summary,finished}.{txt,ansi}`（0.155.1 私有 prefix、
-    拋棄式 `CODEX_HOME`、名字為空的 pane）。`screen.rs` 的 `codex_0155_screen_tests`、`poller.rs` 的 `codex_0155_fallback_tests` 讀這些檔。
+  - 真機 fixture：`godaemon/internal/lifecycle/poller/testdata/codex-0.155-{idle,working,working-summary,finished}.txt`（`.ansi` 在 `godaemon/internal/composer/testdata/`）（0.155.1 私有 prefix、
+    拋棄式 `CODEX_HOME`、名字為空的 pane）。`godaemon/internal/lifecycle/screen` 的 `codex_0155_screen_tests`、`godaemon/internal/lifecycle/poller` 的 `codex_0155_fallback_tests` 讀這些檔。
 - **claude 在 Linux 的畫面跟 macOS 不同**（2.1.287，2026-10-02 tmux 真畫面，fixtures `claude-2.1.287-linux-{idle,draft,working,finished}`）：回覆／工具列的字頭在第 0 欄是 `●`（macOS 是 `⏺`），
-  備援解析（`capture/claude.rs`）進來先把第 0 欄的 `● ` 當 `⏺`（縮排的 `●` 是問卷或回覆內容，不動）；工具列改成「描述 ＋ `⎿  $ 指令`」，沒有 `Bash(…)`，
+  備援解析（`godaemon/internal/capture/claude`）進來先把第 0 欄的 `● ` 當 `⏺`（縮排的 `●` 是問卷或回覆內容，不動）；工具列改成「描述 ＋ `⎿  $ 指令`」，沒有 `Bash(…)`，
   結構判斷（下一行是 `⎿`）照樣認得。活動列／完成行跟輸入框上緣之間隔著空行（長對話一行，短對話輸入框釘在畫面底、是一整段空白），
   `status_zone_start` 容許**一段**空白、而且它上面要真的是狀態列，不然 `still_busy` 在真畫面永遠是 false。
 - **沒有 hook 的 run**：被認領的 pane（`runs.adopted = 1` 且 `bots.inject_hooks = 0`，典型是 bot 自己開的子 agent，§6.5a）等不到 hook，
@@ -795,7 +795,7 @@ R-部署console-fork `01M2MG74HFY3PYD8FMBJKEJX8J` 是 AskUserQuestion 被中斷�
   並插一則 system 訊息寫明「閒置 N 分鐘仍 in_flight，由 reconcile 收尾」。**不標 `failed`**：回合多半做完了，只是結束沒被看見。
   讀不到主機或送了什麼（要拿去對 transcript）就這一輪不收、下一輪再看（#193），不當成「證不出」。
 - Codex 長多行派工的送出狀態與原文比對使用同一個 bounded composer 視窗（最多 400 列），保留續行縮排與空白行；完整內容仍對得上才最多補按一次送出鍵，不重貼原文。有正向送達證據、草稿被改過或讀不到 marker 時不補按。idle 收尾的補按同樣讀取最多 400 列，額度仍由既有持久 resend count 限制；idle／空框不當成已送達，未確認 turn 依既有失敗收尾與事件通知釋放後續 queued。
-- **送達證不出來的先看框**（#1897，`lifecycle/unsent_draft.rs`）：`delivery='unknown'` 且 `delivery_verified=0` 的回合（打過字、送出證不出來），
+- **送達證不出來的先看框**（#1897，`godaemon/internal/lifecycle/unsentdraft`）：`delivery='unknown'` 且 `delivery_verified=0` 的回合（打過字、送出證不出來），
   idle 收尾前先讀一次畫面——stall watchdog、重送與 `late_proof` 都不處理「字還留在框裡」的 unknown，以前這種回合直接收成 `completed_fallback`，
   字在框裡留了 34 小時（a-ci優化 2026-10-21），之後的送達全被框裡的字擋住。
   - 框裡逐列對得上這一則（`poller::composer_holds_prompt`）：用掉唯一一次重送額度（`claim_resend`，寫在 DB，重啟後不會再按第二次），
@@ -829,7 +829,7 @@ claude 連線在回應中途掉了時，pane 只多一行 `⏺ API Error: Connec
 `completed`、側欄綠燈，使用者以為做完了。
 
 - **觸發**：同一個 `working → idle` 邊、同一次 `recent_unwrapped` 讀取；備援有沒有出手都要跑。
-- **判定**（`turn_error.rs`）：從畫面底部往上最多 30 行，剝框線與前導記號後，第一個非 chrome 行以 `API error`（不分大小寫）開頭，
+- **判定**（`godaemon/internal/lifecycle/turnerror`）：從畫面底部往上最多 30 行，剝框線與前導記號後，第一個非 chrome 行以 `API error`（不分大小寫）開頭，
   或是額度拒絕（`You've reached your Fable limit. Run /usage-credits …`）就命中。chrome = `is_noise`／`is_activity_shape` + 空輸入框列 + 更新通知行。
   額度拒絕認兩種前綴（CLI 2.1.271 的橫幅前綴表同時有 `You've hit your` 與 `You've reached your`）：`reached your … limit` 照舊；`hit your … limit` 只認速率桶。兩者都要求 `limit` 後接橫幅收尾（`·`、`.`、`…`、`(`、`resets`、`try again`、`upgrade` 或行尾），所以一般回覆如 `You've used …`、`You've hit your weekly goal…` 不會被當成額度橫幅（issue #2200）。
   標成用完的桶照字面分（CLI 2.1.273 的字串表）：`session limit`→5h、`weekly limit`→7d、`Opus limit`／`Sonnet limit`→**模型自己的週桶**（`opus`／`sonnet`）、
@@ -857,7 +857,7 @@ claude 連線在回應中途掉了時，pane 只多一行 `⏺ API Error: Connec
   只給 `poller::live_alert` → `turn_progress.alert`。`turn_error::api_error_line` **不認**它：那支的呼叫端（`capture` 會寫 `turn_error`、收回合、武裝續行；agy 額度判斷）拿到重試列就會把還在重試的回合收成失敗。
   重試成功後那一列消失，警示跟著消失（`claude-2.1.337-retry-recovered.txt`）。引文（縮排的 `  ✻ …`、`⎿` 輸出、`⏺` 回覆內文）不算。401 不處理（bot 都用訂閱登入）。
 - **持續 5xx 重試＝上游中斷（mid-turn，kind=claude 與 muse-claude 同一條路徑，`kinds.Harness`）**：Muse／Anthropic 上游 503 時 CLI 會在回合中重試到 300 次（約 75 分鐘），回合不結束，`turn_error`／`capture` 都不會動，bot 一直是 `running`。`turn_progress` 輪詢器每 tick 用 `poller::live_retry`（`classify::parse_upstream_retry`，真畫面 fixture `muse-claude-503-retry-attempt-23.txt`）讀重試列；HTTP ≥ 500 且 `attempt ≥ 3`（`UpstreamOutageAttempts`）時，每個輪詢器（＝每個回合）的這一段中斷只做一次：`slog.Warn`＋`ops_alert`（reason `upstream_api_outage`，key `ops_alert:daemon:upstream_api_outage:<run>:<turn>`，帶 bot／status／attempt／max）。**不殺 pane、不收回合、不寫 `turn_error`**：CLI 自己還在重試，上游一好就接著跑。重試列消失或改成 4xx 就記 `slog.Info` 並重新武裝（同一回合再中斷會再發一次；key 同一回合只入一筆 inbox）。`turn_progress.alert` 的即時顯示不變。限制：沒有 run 層級的持久狀態欄位或網頁徽章，輪詢器結束（回合收掉）時不補發「恢復」通知。
-- **暫時性 API 錯誤自動續行**（`api_error_nudge.rs`，2026-11-04）：kind=claude（本機、遠端皆可，只靠畫面與 DB）的回合被**暫時性**錯誤截斷時，
+- **暫時性 API 錯誤自動續行**（`godaemon/internal/lifecycle/apierrnudge`，2026-11-04）：kind=claude（本機、遠端皆可，只靠畫面與 DB）的回合被**暫時性**錯誤截斷時，
   `capture` 之後 daemon 在記憶體 arm 一個等待，30 秒後才確認。暫時性＝`Connection lost`／`connection error`／`Overloaded`／529／500／502／503／504／
   `timeout`／`timed out`／`ECONNRESET`；額度撞限、模型滿載、資安過濾、任何 4xx（400／401／403／404／429、`invalid_request`）一律不補。
   30 秒後仍是同一個 run、`running`、畫面 idle（不是 working／blocked）、`turn_error` 還在、沒有回合在飛、佇列空、被截斷的回合仍是這個 run 的最後一回合
@@ -915,7 +915,7 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
 - **翻譯可改用 OpenAI（openai-api 切片 F，使用者 2026-11-18：「若有也能用 openai 翻」）**：`[claude_api.groups.translate] provider = "openai"`（空或 `anthropic`＝Claude，現狀；走既有的 `[claude_api]` 熱重載，改完下一次呼叫就生效）。
   - **範圍**：v1 只有 `translate` 組能設 `openai`，而且只有 `message_translate` 會跟著改；同組的 `changelog_translate`（更新框翻譯，有自己的串流 client 與工作檔）留在 Claude，模型／effort 用 `[changelog_translate]` 寫的或組預設。其他組寫了 `openai`：PUT 400；手改設定檔的話該組用途的呼叫回 `bad_config`、不送（`am_config::claude_api_group_problem`，PUT 與每次呼叫都查）。
   - **模型／effort／重試**：模型限核准清單（`gpt-6-luna`）；effort 用 OpenAI 的清單（none／low／medium／high／xhigh／max，預設 low）；`retry_model` 必須是 OpenAI 模型或空——空＝品質沒過時重試同模型、effort 照 OpenAI 的清單提高一級。一次呼叫指定的模型必須與供應商相符，不會把 Claude 的模型送到 OpenAI。
-  - **呼叫**：`claude_api::complete*` 依用途解析出的供應商分流。OpenAI 走 `daemon/src/openai_text.rs`（另一個 `MessagesClient`）：Responses API、`store:false`、沒有工具、`instructions`＝system、`input`＝一則 user 訊息、`reasoning.effort`、`max_output_tokens`；編碼與 SSE 組裝用 `api_bot::openai::codec`，固定官方 HTTPS endpoint（測試注入 loopback）、不跟隨 redirect。回傳沿用 `ClaudeReply`（`model` 是實際的 OpenAI 模型，`usage` 轉成既有欄位：`input_tokens`＝不含快取的普通輸入），`message_translate` 不用知道差別；Jev 品質評分照舊。
+  - **呼叫**：`claude_api::complete*` 依用途解析出的供應商分流。OpenAI 走另一個 `MessagesClient`：Responses API、`store:false`、沒有工具、`instructions`＝system、`input`＝一則 user 訊息、`reasoning.effort`、`max_output_tokens`；編碼與 SSE 組裝用 `api_bot::openai::codec`，固定官方 HTTPS endpoint（測試注入 loopback）、不跟隨 redirect。回傳沿用 `ClaudeReply`（`model` 是實際的 OpenAI 模型，`usage` 轉成既有欄位：`input_tokens`＝不含快取的普通輸入），`message_translate` 不用知道差別；Jev 品質評分照舊。
   - **沒開就明講**：`[openai_api] enabled=false` 或 key 檔不能用 → `ClaudeError::OpenAiNotConfigured`（kind `openai_not_configured`），沒送出、不記帳本，**不退回 Claude**；翻譯重試遇到時改退回 Claude（見下方「品質沒過的升級重試」），不再回 409。
   - **記帳**：帳本每列與 `spend.jsonl` 每行帶 `provider`（由模型決定；舊行沒有＝anthropic）。金額依供應商用對的價表：OpenAI 用 `api_bot::openai::pricing::settle`（整數微美元、含長文價）。**費用不明不算成功**：回應缺 usage（含缺 `input_tokens`／`output_tokens`）、回報非標準 service tier、或有沒要求的 12 小時快取寫入 → 記成 `bad_response`、不寫花費，不當成 0 元。每小時保險絲照組設定。`read_spend_since`（扣 Claude 帳戶餘額用）只算 anthropic 的行。
 - **翻譯可改用 Gemini（issue #2599，使用者 2026-12-13 確認規格）**：`[claude_api.groups.translate] provider = "gemini"`，與 OpenAI 同一 gating（只有 `translate` 組、只有 `message_translate` 跟著改；`changelog_translate` 留在 Claude；其他組設定被拒）。核准模型只有 `gemini-3.8-flash`、`gemini-4-hydrogen`（沒有 flash-lite），effort 只收 `low|medium|high`（執行期 `minimal` 對應 `low`、`xhigh`／`max` 對應 `high`，但設定驗證只接受三個值）；`retry_model` 可以是 Gemini 模型（只限翻譯組）。呼叫走官方 `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`（非官方 host 的 endpoint 直接拒絕、不送出），key 只放在 `x-goog-api-key` 標頭，不跟隨 redirect，逾時與回應大小上限比照 OpenAI client；`[gemini_api] enabled=false` 或 key 檔不能用 → `gemini_not_configured`，沒送出；翻譯重試遇到時退回 Claude。每次嘗試只送一次付費請求，不自動重送：402 → `no_credits`（並記下 Gemini 額度用完狀態，見下方「OpenAI API 全域餘額」段的 per-provider 狀態）、429 → `rate_limited`、5xx → `server`、逾時 → `timeout`、401／403 → `auth`、其他 4xx → `rejected`；HTTP 200 但空回覆、`MAX_TOKENS`、`SAFETY` 等非 `STOP` finishReason 或 prompt 被擋 → `rejected`。上述失敗在翻譯重試時退回 `claude-sonnet-5-5` 一次（402 的跨供應商退回規則與 OpenAI 相同；同供應商的額度不足不重送）。計價：輸出 token 含思考 token（`thoughtsTokenCount`），不套用未驗證的快取折扣（快取 token 若有，一律按一般輸入價計）；`gemini-3.8-flash` 輸入 $0.75／輸出 $3.75（每百萬 token，至 2026-12-31），2027-01-01 起 $1.50／$7.50（以請求當下的 UTC 日期界線計）；`gemini-4-hydrogen` $1.50／$7.50。價表來源：AI Studio 官方定價頁（2026-12-13 查證）。帳本與 `spend.jsonl` 的 `provider` 依模型標 `gemini`；Claude 帳戶餘額的扣減不算 Gemini 的行。非 2xx 只記狀態碼與錯誤類別，不記金鑰、提示內容或原始 body。
@@ -927,7 +927,7 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
 
 ### 4.3d Claude API key：一次性 LLM 工作不開 Claude Code session（`[claude_api]`，issue #1919）
 
-把「不需要工具、不需要 repo」的一次性 LLM 工作（例如請 影響分析 changelog）改走 Anthropic Messages API，不開 Claude Code session，不吃訂閱用量，改按 API 計費（`daemon/src/claude_api.rs`）。各用途自己組 prompt；影響分析在總開關與對應用途啟用且 key 可讀時只走 API，失敗有限重試後落 failed，不退給 Claude Code；停用或缺 key 才走既有 AGM 分析路徑；這個模組只管 client、開關、保險絲、帳本與設定。
+把「不需要工具、不需要 repo」的一次性 LLM 工作（例如請 影響分析 changelog）改走 Anthropic Messages API，不開 Claude Code session，不吃訂閱用量，改按 API 計費（`godaemon/internal/services/ai/claudeapi`）。各用途自己組 prompt；影響分析在總開關與對應用途啟用且 key 可讀時只走 API，失敗有限重試後落 failed，不退給 Claude Code；停用或缺 key 才走既有 AGM 分析路徑；這個模組只管 client、開關、保險絲、帳本與設定。
 
 - **client 只有一份**：`MessagesClient`／`MessagesRequest`／`AnthropicHttpClient`（`POST https://api.anthropic.com/v1/messages`，`x-api-key`、`anthropic-version: 2023-06-01`；不跟隨 redirect、有逾時、`Debug` 與 log 不印 key）。#1870 的更新框翻譯（§6.9d）也走這一份，不另有第二套。**不送 `temperature`／`top_p`／`top_k`，也不送 `thinking`**（新模型拒收或預設自適應）；只送 `output_config.effort` 與選用的 `output_config.format`（結構化輸出）。回應只收 `text` 區塊，`stop_reason: refusal` 或沒有文字算 `bad_response`。
 - **入口 `claude_api::complete(app, ClaudeRequest{use_case, system, prompt, max_tokens, format})`**：模型與 effort 由設定決定、呼叫端不指定。**不重試**：一個請求一次送出，失敗就回錯，由用途決定退回哪條路。失敗分類（`ClaudeError::kind()`）：`disabled`／`no_key`／`budget`（這三種沒送出、不進帳本）、`auth`（401／403）、`rate_limited`（429，帶 `Retry-After` 秒數）、`server`（5xx 含 529）、`timeout`、`network`、`rejected`（其他 4xx）、`bad_response`。
@@ -951,16 +951,16 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
 - **Gemini API 設定區（issue #2599，2026-12-13）**：環境設定多一分頁「Gemini API」（與 Claude API、OpenAI API 並列），讀寫 `[gemini_api] enabled`／`key_file`（預設 `~/.config/agents-manager/gemini-api-key`；沒有 `[gemini_api]` 段落時設定輸出與行為和加這功能前一樣，段落只在值偏離預設時寫出），API 是 `GET／PUT /api/gemini-api/settings`（User-only，PUT 走既有設定寫入路徑、熱重載）。GET 只回 `key_present`／`key_error` 與路徑，不回 key；本月花費＝當月（UTC 月初起）`api_bot_attempts` provider='gemini' ＋ `spend.jsonl` provider='gemini'。額度用完時設定區顯示警示並連到 AI Studio（`https://ai.studio/projects`）；Gemini 沒有公開餘額查詢端點（官方 billing 文件：Prepay 餘額與交易紀錄只能在 AI Studio Billing 頁看，2026-12-13 查證），餘額數字以錨點推算（見下「OpenAI API 全域餘額」段的 Gemini 版）。翻譯組的供應商選單與重試模型選單裡 Gemini 未啟用／沒金鑰時選項停用並顯示原因（`gemini.available`／`unavailable_reason`，`GET /api/claude-api/settings` 的 `gemini` 區塊）。
 - **輸入 token 預留與 Journal 失敗原因（2026-11-19，使用者回報：gpt-6.2-astra 長對話續聊報「對話狀態無法寫入」）**：
   1. **誤擋已移除**：輸入上界 = min(序列化位元組數 + 8192, 模型 context window)（OpenAI 與 claude-api 同一規則）。位元組數通常高估真實 token（實測約 5 倍），超過 context window 只代表估算判不出來，**不再據此拒絕**；context window 本身是可證上界（上游超長會拒絕、不計費），所以預留以它封頂。每回合上限與 provider cap 照舊套用，cap 不足仍在 HTTP 之前拒絕（`api_bot_turn_cost_cap_exceeded` 等）。真正超過 context 由上游拒絕，原因原樣顯示。
-  2. **具名失敗原因**：`Journal::save` 回 `JournalFailure`（`runner.rs`）：checkpoint_provider_mismatch、checkpoint_serialize、checkpoint_too_large、pending_state_changed、encode_failed、invalid_quote、attempt_exists、response_transition_mismatch、fence_mismatch、stale_revision、refused、db_write_failed。**只有 `db_write_failed` 顯示「對話狀態無法寫入」**；其餘各有人話訊息（`completion::failure_explanation`）。DB 錯誤先分類：`StaleFence`→fence_mismatch、`StaleRevision`→stale_revision，其他才是寫入失敗。
+  2. **具名失敗原因**：`Journal::save` 回 `JournalFailure`（`godaemon/internal/apibot/runner`）：checkpoint_provider_mismatch、checkpoint_serialize、checkpoint_too_large、pending_state_changed、encode_failed、invalid_quote、attempt_exists、response_transition_mismatch、fence_mismatch、stale_revision、refused、db_write_failed。**只有 `db_write_failed` 顯示「對話狀態無法寫入」**；其餘各有人話訊息（`completion::failure_explanation`）。DB 錯誤先分類：`StaleFence`→fence_mismatch、`StaleRevision`→stale_revision，其他才是寫入失敗。
   3. **統一出口 log**：每次 save 失敗只記一行 `API bot checkpoint not saved`，欄位：reason、bot_id、turn_id、generation、revision、pending_before/after、bytes、limit、sqlite_code（SQLite 錯誤只附代碼）。**不含** prompt、工具輸出、金鑰或 checkpoint 內容（測試以 sentinel prompt 確認）。
 - **OpenAI bot 單回合成本上限（2026-11-19，使用者截圖：啟動失敗訊息指向 [claude_api.api_bot]）**：`[openai_api.api_bot] max_turn_cost_microusd` 可選（2026-11-19 使用者：「我是不上限」）：沒設＝不設上限，`OpenAiApiBotCfg::validated` 用 `i64::MAX`，openai-api bot 照常啟動，預留與結算照常記帳，只是不會因上限擋下；設了必須大於 0（0 → `api_bot_config_invalid`）。claude-api 的上限仍必填（`api_bot_turn_cost_cap_missing`）。設定頁「單回合成本上限（美元）」存成微美元，留空＝不設上限（PUT 帶 `null`）；PUT 同步支援這個欄位（`0`／負數 → 400 `invalid_max_turn_cost_microusd`）。網頁的啟動失敗句依 bot 的 kind 選：openai-api 的設定錯誤指向 `[openai_api.api_bot]`、key 錯誤指向 `[openai_api]`；claude-api 維持 `[claude_api.api_bot]` 的原句（`apiBotStartReasonText(reason, kind)`）。reason 名稱兩家共用，不另開 openai 專屬代碼。
-- **OpenAI API 全域餘額（2026-11-19，使用者裁示：放在 Claude 餘額下面）**：`GET /api/openai-api/balance`、`PUT /api/openai-api/balance-anchor`（User-only，API.md）。沒有官方餘額端點，所以是「錨點－錨點之後的本機花費」推算：花費＝`api_bot_attempts` provider=openai（recorded 與 unknown 有估價照估價，unknown 沒估價以預留上限計入 `uncertain_usd`）加 `claude-api/spend.jsonl` 的 provider=openai 行；Claude 的花費不計入（兩邊互不相扣）。錨點值持久化於 `[openai_api] balance_anchor_usd`／`balance_anchor_at`，預設 None。`enabled` 為假時網頁整格不畫、不查帳。網頁 `OpenAiBalanceChip` 緊接在 Claude 的 `BalanceQuotaChip` 之後（`QuotaStrip` 額度列最後一格）。 **Gemini API 餘額（issue #2639）**：`GET /api/gemini-api/balance`、`PUT /api/gemini-api/balance-anchor`（User-only，API.md）。一樣沒有官方餘額端點（官方 billing 文件確認只能在 AI Studio Billing 頁看），所以是「錨點－錨點之後的本機花費」估算：花費只看 `claude-api/spend.jsonl` 裡 provider=gemini 的行——`api_bot_attempts` 的 provider CHECK 只允許 anthropic／openai，Gemini 的 API bot 列本來就不存在。錨點持久化於 `[gemini_api] balance_anchor_usd`／`balance_anchor_at`。每次 Gemini 呼叫只要回覆有 usage 就記帳（含失敗但有 usage 的：`MAX_TOKENS`／`SAFETY`／空回覆、串流中斷），寫進同一個 spend.jsonl（`use_case` 區分 `message_translate` 等與語音的 `voice_input`）；未知模型沒有價表時記 uncertain 列（不計 `spent_usd`，計 `uncertain_calls`，不當 0）。價表（官方定價頁 Standard 價，2026-12-13 查證）：`gemini-3.8-flash` 輸入 $0.75／輸出 $3.75（每百萬 token，含思考 token，至 2026-12-31；2027-01-01 起 $1.50／$7.50）、`gemini-4-hydrogen` $1.50／$7.50；這兩個模型音訊輸入就按一般輸入價（官方表格沒有另列音訊輸入價）。網頁 `GeminiBalanceChip` 緊接在 OpenAI 晶片之後（桌面額度列與手機額度彈窗的 API 餘額列），未設定錨點顯示「設定 Gemini 餘額」、點開輸入目前餘額校正，`[gemini_api] enabled` 關閉時整格不畫，402 偵測到額度用完時顯示「Gemini 餘額用完」警示並連到 AI Studio 帳單頁。OpenAI 語音（issue #2657）：每次收到 2xx 的轉錄嘗試記一筆 `spend.jsonl`（含回應無法解析成逐字稿但上游已回 2xx 的嘗試；HTTP 錯誤不記，沒有 usage 可記），`provider=openai`、`model=gpt-transcribe`、`use_case=voice_input`。`gpt-transcribe` 依音訊長度計價：官方定價頁（https://developers.openai.com/api/docs/pricing，2026-12-13 查證）Transcription $0.0045／分鐘（75 微美元／秒）。時長來源優先序：回應 `usage.seconds`（duration 形狀）→上傳帶來的客戶端錄音長度 `duration_ms`（網頁錄音器量到，非正數或超過既有 60 秒錄音上限視為未帶）。官方 API reference 的 create 範例裡 `gpt-transcribe` 回的是 token 形狀 usage（`type:tokens`、`input_token_details.audio_tokens`），沒有秒數可換算、也不以 token 猜秒數——這時用客戶端長度計價；兩者都沒有才記 uncertain 列（計 `uncertain_calls`，不計 `spent_usd`，絕不當 0）；網頁 OpenAiBalanceChip 在估算模式下與 Gemini 晶片同樣以警示樣式與文字提示（含對話框），Console 實際值模式只顯示實際值、估算欄位（含 uncertain 計數）不併入，故不會重複計算。過去未記帳的語音呼叫不回溯補記。OpenAI 餘額用完（429 或串流 `error`／`response.failed` 事件裡的 `credit_balance_exhausted`／`insufficient_quota`，issue #2597）由行程內狀態依 provider 記下第一次偵測時間（目前接 OpenAI：語音、AI 用途、API bot 任一付費路徑；Gemini 已接上同型狀態（issue #2599：翻譯的 Gemini 請求 402 第一次偵測時記下、推系統警示 `gemini_credit_exhausted`，成功或換 `[gemini_api] key_file` 後清除；Gemini 沒有餘額數字可顯示），不落 DB、不寫金鑰或組織 ID）：額度列晶片改警示「OpenAI 餘額用完」並連到帳單頁，第一次偵測推一次系統警示；任一 OpenAI 付費請求成功、校正錨點或換金鑰檔後清除。用完期間失敗的請求不自動重送（`KindNoCredits` 不進 fallback／背景重試）。一般 429 仍是流量限制。Anthropic 的 `credit balance is too low`（HTTP 400）同樣判成無額度錯誤並寫明請儲值，但帳戶不同、不進 OpenAI 的狀態與晶片。共用的花費型別與微美元換算在 `balance_utils.rs`。
+- **OpenAI API 全域餘額（2026-11-19，使用者裁示：放在 Claude 餘額下面）**：`GET /api/openai-api/balance`、`PUT /api/openai-api/balance-anchor`（User-only，API.md）。沒有官方餘額端點，所以是「錨點－錨點之後的本機花費」推算：花費＝`api_bot_attempts` provider=openai（recorded 與 unknown 有估價照估價，unknown 沒估價以預留上限計入 `uncertain_usd`）加 `claude-api/spend.jsonl` 的 provider=openai 行；Claude 的花費不計入（兩邊互不相扣）。錨點值持久化於 `[openai_api] balance_anchor_usd`／`balance_anchor_at`，預設 None。`enabled` 為假時網頁整格不畫、不查帳。網頁 `OpenAiBalanceChip` 緊接在 Claude 的 `BalanceQuotaChip` 之後（`QuotaStrip` 額度列最後一格）。 **Gemini API 餘額（issue #2639）**：`GET /api/gemini-api/balance`、`PUT /api/gemini-api/balance-anchor`（User-only，API.md）。一樣沒有官方餘額端點（官方 billing 文件確認只能在 AI Studio Billing 頁看），所以是「錨點－錨點之後的本機花費」估算：花費只看 `claude-api/spend.jsonl` 裡 provider=gemini 的行——`api_bot_attempts` 的 provider CHECK 只允許 anthropic／openai，Gemini 的 API bot 列本來就不存在。錨點持久化於 `[gemini_api] balance_anchor_usd`／`balance_anchor_at`。每次 Gemini 呼叫只要回覆有 usage 就記帳（含失敗但有 usage 的：`MAX_TOKENS`／`SAFETY`／空回覆、串流中斷），寫進同一個 spend.jsonl（`use_case` 區分 `message_translate` 等與語音的 `voice_input`）；未知模型沒有價表時記 uncertain 列（不計 `spent_usd`，計 `uncertain_calls`，不當 0）。價表（官方定價頁 Standard 價，2026-12-13 查證）：`gemini-3.8-flash` 輸入 $0.75／輸出 $3.75（每百萬 token，含思考 token，至 2026-12-31；2027-01-01 起 $1.50／$7.50）、`gemini-4-hydrogen` $1.50／$7.50；這兩個模型音訊輸入就按一般輸入價（官方表格沒有另列音訊輸入價）。網頁 `GeminiBalanceChip` 緊接在 OpenAI 晶片之後（桌面額度列與手機額度彈窗的 API 餘額列），未設定錨點顯示「設定 Gemini 餘額」、點開輸入目前餘額校正，`[gemini_api] enabled` 關閉時整格不畫，402 偵測到額度用完時顯示「Gemini 餘額用完」警示並連到 AI Studio 帳單頁。OpenAI 語音（issue #2657）：每次收到 2xx 的轉錄嘗試記一筆 `spend.jsonl`（含回應無法解析成逐字稿但上游已回 2xx 的嘗試；HTTP 錯誤不記，沒有 usage 可記），`provider=openai`、`model=gpt-transcribe`、`use_case=voice_input`。`gpt-transcribe` 依音訊長度計價：官方定價頁（https://developers.openai.com/api/docs/pricing，2026-12-13 查證）Transcription $0.0045／分鐘（75 微美元／秒）。時長來源優先序：回應 `usage.seconds`（duration 形狀）→上傳帶來的客戶端錄音長度 `duration_ms`（網頁錄音器量到，非正數或超過既有 60 秒錄音上限視為未帶）。官方 API reference 的 create 範例裡 `gpt-transcribe` 回的是 token 形狀 usage（`type:tokens`、`input_token_details.audio_tokens`），沒有秒數可換算、也不以 token 猜秒數——這時用客戶端長度計價；兩者都沒有才記 uncertain 列（計 `uncertain_calls`，不計 `spent_usd`，絕不當 0）；網頁 OpenAiBalanceChip 在估算模式下與 Gemini 晶片同樣以警示樣式與文字提示（含對話框），Console 實際值模式只顯示實際值、估算欄位（含 uncertain 計數）不併入，故不會重複計算。過去未記帳的語音呼叫不回溯補記。OpenAI 餘額用完（429 或串流 `error`／`response.failed` 事件裡的 `credit_balance_exhausted`／`insufficient_quota`，issue #2597）由行程內狀態依 provider 記下第一次偵測時間（目前接 OpenAI：語音、AI 用途、API bot 任一付費路徑；Gemini 已接上同型狀態（issue #2599：翻譯的 Gemini 請求 402 第一次偵測時記下、推系統警示 `gemini_credit_exhausted`，成功或換 `[gemini_api] key_file` 後清除；Gemini 沒有餘額數字可顯示），不落 DB、不寫金鑰或組織 ID）：額度列晶片改警示「OpenAI 餘額用完」並連到帳單頁，第一次偵測推一次系統警示；任一 OpenAI 付費請求成功、校正錨點或換金鑰檔後清除。用完期間失敗的請求不自動重送（`KindNoCredits` 不進 fallback／背景重試）。一般 429 仍是流量限制。Anthropic 的 `credit balance is too low`（HTTP 400）同樣判成無額度錯誤並寫明請儲值，但帳戶不同、不進 OpenAI 的狀態與晶片。共用的花費型別與微美元換算在 `godaemon/internal/services/ai/balance`。
 - `api_bot_rejected_responses`：記錄被拒回應的診斷資訊（untrusted usage、invalid response、usage 驗證失敗）。每筆包含 `bot_id`、`turn_id`、`attempt_id`、`created_at`、`reason`、`response_model`、`stop_reason`、`usage_json` 與內容區塊類型序列 `content_blocks_json`。**嚴格隱私**：不存任何訊息文字、工具輸入輸出、思考過程或簽章，content 僅保留 `{"type": "..."}` 與工具名 `{"type": "tool_use", "name": "..."}`；每顆 bot 最多保留 200 筆，超過由最舊者自動滾動刪除；bot 軟刪或 prune 時連帶清理。迴歸測試 fixture 由 Go 測試直接以合成資料建構。
 - **回合失敗原因可見性**：API bot 回合因回應無法驗證（`api_invalid_response`）失敗時，帶有具體原因（`api_invalid_response:untrusted_usage: <細節>` 或 `api_invalid_response:content: <細節>`）；`completion::failure_explanation` 將其轉換為使用者可見的中文說明（如「API 回應的用量欄位無法驗證：<細節>，已停止。」），並在對話中插入系統提示訊息。
 - **匯出／分享**：上述兩表不是 messages、state 或分享投影的來源。完整 checkpoint（包含 thinking/signature）不得經聊天匯出、分享、狀態 API 或一般 log 帶出；正常可見聊天訊息仍沿用 messages 的既有規則。儲存 DTO 不提供公開 JSON serializer，checkpoint Debug 只顯示 `<private>`。
 - schema 變更只在 `schemaguard` 的 `Migrations` 最後 append 下一號與真實指紋；舊 binary 受版本圍籬拒絕新 DB。回滾須還原升級前完整 `.bak`，不得把新 DB 的 user_version 調低偽裝相容。migration／回滾驗證只用新造 v67 fixture，不讀寫正式 DB，複本驗完當下刪除。
-- **C1 內部組裝現況（#1944 C1）**：以 `daemon/src/api_bot/` 的 `quote.rs`、`adapter.rs`、`registry.rs` 完成 inert 組裝。報價採完整不可變 `RequestEnvelope`（由 `protocol::request` 生成並計算 canonical full-body SHA256 雜湊綁定 reservation 與 dispatch），無核准定價與上界時 fail closed（不猜價、不打付費端點）。`ApiBotAdapter` 銜接 A 的 Model/Tools/Journal 與 B 的 Storage API：首個 in_flight turn 後以 fence 建立或續接；`false->true` 只允許 reservation，Fresh 授予一次性 dispatch permit，Existing 拒絕重發；`true->false` 結算可信 usage 為 recorded，缺乏可信 usage（malformed/5xx/timeout/未 record 停止）記為 unknown 並保留 reserved 預留額度不計 0。鎖定階層嚴格遵守單 runner 模式：短 DB await 允許持 cursor 鎖，但在發起 Model HTTP 與 Tools child process 等長 IO 前必須放鎖；外部 stop 先 CAS `runs.state = 'stopping'` 並觸發取消，不取 cursor 鎖，放鎖等待 task 結束。C1 本身不提供 KINDS 或建立路由；lifecycle stop 見 C3，建立 API 維持 400。
-- **C2a 窄介面與真 Join 票證（#1944 C2a）**：`crates/am-lifecycle/src/lifecycle/api_bot_port.rs` 定義純值型別（`ApiTurnKey`、`ApiRunCompletion`、`ApiBotError`）與窄契約 `ApiBotPort`，零反向 Cargo 依賴，由 `Arc` 轉送並由 `App` 實作。`daemon/src/api_bot/registry.rs` 新增 `spawn_tracked` 返回私有 `RunTicket`：票證僅能由真 spawn 流程於 map 鎖內簽發，不可 Clone、不可外部偽造；持票者即便在 slot 已自 registry 移除後，仍可藉由票證內專屬 watch receiver 取得 supervisor 對真 JoinHandle 的實際退出結果，不依賴 NotFound 或 DB turn 狀態推定成功。KINDS 尚未開放，不可對外建立 API bot。
+- **C1 內部組裝現況（#1944 C1）**：以 `godaemon/internal/apibot/core`（`quote.go`、`registry.go`）與 `godaemon/internal/apibot/runner/adapter.go` 完成 inert 組裝。報價採完整不可變 `RequestEnvelope`（由 `protocol::request` 生成並計算 canonical full-body SHA256 雜湊綁定 reservation 與 dispatch），無核准定價與上界時 fail closed（不猜價、不打付費端點）。`ApiBotAdapter` 銜接 A 的 Model/Tools/Journal 與 B 的 Storage API：首個 in_flight turn 後以 fence 建立或續接；`false->true` 只允許 reservation，Fresh 授予一次性 dispatch permit，Existing 拒絕重發；`true->false` 結算可信 usage 為 recorded，缺乏可信 usage（malformed/5xx/timeout/未 record 停止）記為 unknown 並保留 reserved 預留額度不計 0。鎖定階層嚴格遵守單 runner 模式：短 DB await 允許持 cursor 鎖，但在發起 Model HTTP 與 Tools child process 等長 IO 前必須放鎖；外部 stop 先 CAS `runs.state = 'stopping'` 並觸發取消，不取 cursor 鎖，放鎖等待 task 結束。C1 本身不提供 KINDS 或建立路由；lifecycle stop 見 C3，建立 API 維持 400。
+- **C2a 窄介面與真 Join 票證（#1944 C2a）**：`godaemon/internal/lifecycle/turnports` 定義純值型別（`ApiTurnKey`、`ApiRunCompletion`、`ApiBotError`）與窄契約 `ApiBotPort`，零反向 Cargo 依賴，由 `Arc` 轉送並由 `App` 實作。`godaemon/internal/apibot/core/registry.go` 新增 `spawn_tracked` 返回私有 `RunTicket`：票證僅能由真 spawn 流程於 map 鎖內簽發，不可 Clone、不可外部偽造；持票者即便在 slot 已自 registry 移除後，仍可藉由票證內專屬 watch receiver 取得 supervisor 對真 JoinHandle 的實際退出結果，不依賴 NotFound 或 DB turn 狀態推定成功。KINDS 尚未開放，不可對外建立 API bot。
 - **C2b App host runtime（#1944）**：`App::new` 只建立記憶體 runtime/registry 與空的 dependency slot，不開連線、不新增 task。admission、turn validation、session identity/rebind、checkpoint-before-run、tracked runner/real join、shutdown 與 map cleanup 都在 production build 編譯；fixture 透過 `ApiBotPort` 呼叫同一份 core。空 slot 在 production 由每次 admission 的已驗證設定和 workspace 建立依賴；缺設定、隔離工具或 key 時 fail closed。slot 的 setter 僅供測試注入 fake quote/tools 與 literal loopback HTTP fixture。production 只沿既有 helper 的 `key_file` 取得當次呼叫快照，直接 HTTPS 送到核准端點；`claude-api` 不在 KINDS，建立、UI 與真 API 驗收仍須另行核准。
 - 同 bot/run spawn 先經獨立 async admission gate 串行；同 bot/run 的既有 control 未具有 Completed finalized proof 時在 adapter／DB mutation 前回 `Busy`，control/registry 的同步鎖不跨 await。第一回合由 adapter 建立空且 settled 的 revision-0 checkpoint，再把該 `in_flight` turn 的 `prompt_text` 加成 user message，透過 `Journal::save` 寫成 durable checkpoint 後才呼叫 runner；runner 不接受空 messages。後續回合只以記憶體保留的 session identity 加完整舊 revision fence 呼叫 `rebind`，載入 settled checkpoint、附加當前 user turn 並先保存；daemon 重啟後沒有 owner cursor 時必須先驗專用 durable continuity proof，不能覆蓋未確認的 session 或重播。deadline 先 cancel，再 await 同一個 pinned runner future；真正 join 前不發布 `Failed/Completed`。`own_ticket` 收到真 join 後立即發布 task receipt，後續 storage 成敗不改寫 receipt；completion transaction 同時讀 exact session revision，避免 join 後另做無界 revision lookup。
 - runner 的已 join 結果只用固定映射：`EndTurn`／`Refusal` → `Completed`，`MaxTokens`／未知 stop／runner error → `Failed`，確定取消 → `Cancelled`；panic、join failure、channel 提早關閉、找不到票證都回 `Unconfirmed`。control map 對 live key 保留 join owner 與 watch 結果；waiter drop 不丟掉 ticket。清理時先在鎖內複製已真 join 的 `(bot,run,turn,record identity)` 候選，鎖外查 run/turn 終態，再鎖內以完整 key、同一 record identity 及 join 狀態核對後刪除；DB 查詢錯誤或未 join 一律保留。owner 監聽 `App.shutdown: tokio_util::sync::CancellationToken`，daemon 關閉明確呼叫 `cancel()`；先取消 run token，再最多等 `API_BOT_SHUTDOWN_JOIN_TIMEOUT`（10 秒）。超時是 `Unconfirmed`，不是虛構 `Cancelled/Completed`，且不阻塞 daemon 關閉。
@@ -1004,7 +1004,7 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
     2. 標出最大項（`largest_item`）。
     3. 智慧可省建議（`suggestions`）：精確計算快取冷掉重寫費用 vs 快取命中費用差額（「快取冷掉重寫花費 $Y；若在快取保留期內送出，快取讀取僅需 $Z，可省約 $W」）、fast 模式 2× 費率節省提示、輸出佔比過高調低思考強度提示、對話累積壓縮提示等。
   - 網頁 UI：在 claude-api bot 的 assistant 回合訊息費用標籤（`ApiTurnCostTag`）提供展開/收合按鈕，展開時於訊息下方顯示 `ApiTurnTimeline`；響應式排版支援手機版（`PHONE_QUERY`）。
-- **claude-api 遠端主機專案（使用者 2026-11-02 裁示：遠端不隔離）**：專案在遠端主機時，bot 工具走 `api_bot/tools/remote.rs` 的 `RemoteTools`，經該主機的 ssh 連線（`HostConn`）以 ssh 帳號的完整權限執行，**不做沙箱、不需要 bwrap**，與遠端的 claude／codex bot 一樣；本機專案仍是 bwrap，行為不變。`bash`：每次呼叫獨立一次 ssh，腳本是 `cd <專案目錄> || exit 97` 後接指令（帶該主機的登入 PATH），stdin 是 `/dev/null`，stdout／stderr 合併後最多留 `max_tool_output_bytes`（超過截斷並註明），exit code 另外回報（非 0 回 `command failed (exit N): …`）；逾時用 `command_timeout_secs`，取消時中止 ssh；也套用 #1884 的 kill guard。`str_replace_based_edit_tool` 的 `view`／`create`／`str_replace`／`insert` 經 ssh 讀寫（`create` 不覆蓋既有檔、父目錄須存在，1 MiB 上限、二進位拒絕），路徑限專案目錄底下：相對路徑、專案目錄本身開頭的絕對路徑、`/workspace/…`（專案根目錄的別名，兩邊 prompt 寫法一致）可用，含 `..` 或其他絕對路徑拒絕——這只防編輯器誤用，不是安全邊界（bash 本來就有該帳號全部權限）。system prompt 改用遠端版說明：在主機 X 以該帳號權限執行、沒有沙箱、cwd 是專案目錄（`/workspace` 也代表它）、每次 bash 獨立、可連網、HOME 是該帳號家目錄且保留、沒有 herdr 不能開子 agent、這是使用者真實機器所以破壞性操作要先說明。start 前置檢查：主機沒連線（或設定裡沒有）回 409 `api_bot_host_offline`，不建 run；之後的 turn 若連線中斷，工具回 `host … is not connected`。已知限制：逾時或取消只殺本機的 ssh，遠端行程是否跟著結束取決於該主機的 sshd／shell（不保證）。
+- **claude-api 遠端主機專案（使用者 2026-11-02 裁示：遠端不隔離）**：專案在遠端主機時，bot 工具走 `godaemon/internal/apibot/tools` 的 `RemoteTools`，經該主機的 ssh 連線（`HostConn`）以 ssh 帳號的完整權限執行，**不做沙箱、不需要 bwrap**，與遠端的 claude／codex bot 一樣；本機專案仍是 bwrap，行為不變。`bash`：每次呼叫獨立一次 ssh，腳本是 `cd <專案目錄> || exit 97` 後接指令（帶該主機的登入 PATH），stdin 是 `/dev/null`，stdout／stderr 合併後最多留 `max_tool_output_bytes`（超過截斷並註明），exit code 另外回報（非 0 回 `command failed (exit N): …`）；逾時用 `command_timeout_secs`，取消時中止 ssh；也套用 #1884 的 kill guard。`str_replace_based_edit_tool` 的 `view`／`create`／`str_replace`／`insert` 經 ssh 讀寫（`create` 不覆蓋既有檔、父目錄須存在，1 MiB 上限、二進位拒絕），路徑限專案目錄底下：相對路徑、專案目錄本身開頭的絕對路徑、`/workspace/…`（專案根目錄的別名，兩邊 prompt 寫法一致）可用，含 `..` 或其他絕對路徑拒絕——這只防編輯器誤用，不是安全邊界（bash 本來就有該帳號全部權限）。system prompt 改用遠端版說明：在主機 X 以該帳號權限執行、沒有沙箱、cwd 是專案目錄（`/workspace` 也代表它）、每次 bash 獨立、可連網、HOME 是該帳號家目錄且保留、沒有 herdr 不能開子 agent、這是使用者真實機器所以破壞性操作要先說明。start 前置檢查：主機沒連線（或設定裡沒有）回 409 `api_bot_host_offline`，不建 run；之後的 turn 若連線中斷，工具回 `host … is not connected`。已知限制：逾時或取消只殺本機的 ssh，遠端行程是否跟著結束取決於該主機的 sshd／shell（不保證）。
 - **Opus 5.6／Sonnet 5.6（2026-12-21 官方價目）**：API bot 白名單是 `claude-opus-5-6`（新 bot 預設）、`claude-opus-5-5`（舊 checkpoint 與紀錄）、`claude-fable-5-2`。Opus 5.6 每百萬 input $4／5 分鐘寫 $5／1 小時寫 $8／讀 $0.20／output $20（`pricing_version` `claude-opus-5-6-global-2026-12-21`）；內部 Claude API 用途另有 Sonnet 5.6 $2／$2.50／$4／$0.10／$10。Claude API 不提供 Opus 5.6 的 fast mode：建立／PATCH 回 400 `api_bot_fast_unsupported_for_model`，設定檔等繞過 API 的 fast 在回合規劃時忽略（送 standard），request 編碼另有一道拒絕。request 一律帶 `output_config.effort` 與 `thinking.block_binding.prefix_mismatch_behavior="drop_block"`，前綴檢查不過時丟棄舊 thinking、不回 400（會多花錢）：開關 web_search／web_fetch 改了 `tools` 就會這樣。Opus 5.6 要求組織開 30 天資料保留（或 ZDR 資格），否則 API 回 400。
 - 核准報價快照（2026-10-29）：[官方價格](https://platform.claude.com/docs/en/about-claude/pricing)、[Opus 模型](https://platform.claude.com/docs/en/models/opus-5-5/overview)、[fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode)。Opus 為 `claude-opus-5-5`（standard 每百萬 input $4／output $20，fast 2 倍），另已加入上方 Fable 5.2 快照；限 global／direct HTTPS，cache_control 僅接受 5 分鐘 ephemeral 或 1 小時 ttl，放行 Anthropic 伺服器端工具 `web_search_20260209`（每次 10,000 µUSD）與 `web_fetch_20260209`（0 元，依 bot/runtime_override 設定授權，usage 帶未授權工具判為 untrusted usage；伺服器停在 pause_turn 時自動接續迴圈）及 base64 圖片/PDF 附件（每回合至多 5MB，折算 token bound 保守上界防止 context 溢出）。reserve 沿用 request 序列化 bytes（扣除 base64 媒體折算）加固定餘裕的保守 input token 上界（最多 100 萬），全按 5 分鐘 cache write 費率，加 max_tokens output 與 web_search 預留，以整數 microUSD 向上取整；hold 是保守上界，不是實際費用。缺失／未知或超上界 usage 保持 unknown hold；thinking 細分已包含在 output total，不重計。每次 HTTP 前重新讀 helper key，該次 request 保持快照；讀錯在 reservation 前拒絕。真 API 驗收須另核，只用 standard、max_tokens 至多 1024、總預算 $10，累計 $8 停止。
 - **沙箱網路（使用者 2026-11-02 裁示對外全部開放；2026-12-23 改為私有網路）**：bwrap 用 `--unshare-all`，**不再 `--share-net`**：沙箱有自己的 net namespace 與 loopback，對外連線由 daemon 為每次呼叫起一顆 `slirp4netns`（`--configure --disable-host-loopback --disable-dns --enable-sandbox --enable-seccomp --cidr=<範圍>`，指令結束即整個行程群組收掉）接上，只有 IPv4：**沒開 IPv6 對外**（不帶 `--enable-ipv6`），只有 IPv6 的目的地在沙箱內連不到。slirp4netns 以 `nsenter --user` 先進入擁有該 net namespace 的 user namespace 再啟動（在那裡是 uid 0），`--enable-sandbox` 才能生效：它自己關進新的 mount namespace 並丟掉 capability；直接以一般使用者帶這個旗標會在 `setegid(0)` 失敗。`/etc` 只唯讀掛 hosts、nsswitch.conf、host.conf、gai.conf、ssl、ca-certificates、passwd、group（`--ro-bind-try`）；`/etc/resolv.conf` 由 daemon 產生：取主機 `/etc/resolv.conf`（沒有可用 nameserver 時改讀 `/run/systemd/resolve/resolv.conf`）裡非 loopback 的 IPv4 nameserver，並保留同一檔的 `search`／`domain`／`options` 行。slirp 的網段預設 `10.0.2.0/24`；主機任一介面的網段與它重疊、或 resolver 落在裡面時，依序改用 `10.215.37.0/24`、`172.29.241.0/24`、`192.168.223.0/24` 中第一個不衝突的（否則主機那個網段的 resolver 會被 slirp 的別名蓋掉），全部衝突就走降級規則。bot 可讀寫 workspace 又能連網＝可外送檔案內容，這項風險與 CLI bot 相同。
@@ -1061,7 +1061,7 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
 結果殺掉所有命令列含「1」的行程——整台機器的 claude／codex／grok 與 Chrome 全滅。防範有兩層：共用規則（`child_agent_rules` 的「終止行程」：只准殺自己記下的 PID 或 port，
 `pkill` 選項必須寫在比對字串之前）與這個 hook。
 
-**判斷是純函式**（`crates/am-base/src/kill_guard.rs`，`check_command`），**只做靜態判斷，不跑任何外部指令**（不 `pgrep`、不 `ps`）：不會慢、不會卡、跟機器上跑著什麼無關。
+**判斷是純函式**（`godaemon/internal/killguard`，`check_command`），**只做靜態判斷，不跑任何外部指令**（不 `pgrep`、不 `ps`）：不會慢、不會卡、跟機器上跑著什麼無關。
 刻意不做「先數有幾個行程命中」：那要在 hook 裡跑外部指令，GNU／BSD 的 `pgrep` 旗標又不同，逾時與競態都得處理，為了擋一個確定錯的寫法不值得。
 解析不了、動態展開的 PID（`kill $(pgrep …)`）、不是 shell 指令的工具一律**放行**；每一種「判不出來所以放行」（壞 JSON、引號或 `$(` 沒閉合、pattern 超過資源上限、內部 panic）都在 stderr 留一行（`agents-managerd hook: kill_guard: …`；stdout 只留給決策 JSON），同時寫進 bot 的 `hook.log`（agy 的 dispatcher 丟掉 hook 的 stderr，只剩這份看得到），絕不因 hook 的錯擋掉正常指令。
 
@@ -1104,7 +1104,7 @@ PreToolUse 呼叫**不送 daemon、不 spool**；`hook` 子命令依 payload 的
 | grok | ✅ 本機 grok 的全域 hook 檔（`~/.grok/hooks/agents-manager[-<實例>].json`）多一個 `PreToolUse`（不帶 matcher，guard 只看 shell 指令）；`hooks_json_merged_local`。**既有 grok session 要重啟才會載入新檔** | （同本機，pane env 繼承） | ✅ 遠端 hook 檔的 `PreToolUse` 指向 `kill-guard.sh grok`（`hooks_json_merged_remote`，不經 dispatcher、不 spool）。既有 grok session 要重啟 |
 | codex | ✅（**要使用者信任**）`<CODEX_HOME>/hooks.json` 的 `PreToolUse` 一組 `{"matcher":"Bash",hooks:[{type:"command",command,timeout:5}]}`，指令是 `[ -z "${AM_BOT_ID:-}" ] \|\| "$AM_DAEMON_EXE" hook codex --bot "$AM_BOT_ID" --data-dir <資料目錄> \|\| { echo <提示> >&2; exit 2; }`（`codex_kill_guard`）。codex 對未信任的 hook 不執行，所以跟 Stop hook 在**同一次**「信任此 hook」寫入（見下） | ✅（同一份 `hooks.json`；子 pane 繼承 `AM_BOT_ID`／`AM_DAEMON_EXE`，守門在「子 pane 不送事件」之前判斷） | ✅（要信任）同上，指令是 `… \|\| '<遠端根>/kill-guard.sh' codex \|\| { …; exit 2; }`；信任時順手寫 `kill-guard.sh`（信任可能早於這台第一次啟動 bot） |
 
-**遠端**（2026-11-27 m4p 事故：遠端 bot 跑 `pkill -P 1`，對該帳號所有 PPID=1 的行程送 SIGTERM；當時遠端完全沒有 PreToolUse 守門）：遠端主機沒有 daemon binary，所以 bot 啟動時（`install_remote_hook`，umask 077、暫存檔＋`mv`、0700）在遠端根目錄裝一支 `kill-guard.sh`（`kill_guard::remote_kill_guard_sh()`；`crates/am-base/src/kill_guard.sh`）。
+**遠端**（2026-11-27 m4p 事故：遠端 bot 跑 `pkill -P 1`，對該帳號所有 PPID=1 的行程送 SIGTERM；當時遠端完全沒有 PreToolUse 守門）：遠端主機沒有 daemon binary，所以 bot 啟動時（`install_remote_hook`，umask 077、暫存檔＋`mv`、0700）在遠端根目錄裝一支 `kill-guard.sh`（`godaemon/internal/killguard/kill_guard.sh`）。
 它是 POSIX sh＋POSIX awk（`LC_ALL=C`；GNU awk、mawk、busybox awk、macOS BSD awk 都要能跑，不依賴 jq／python），從 stdin 讀 PreToolUse payload，取第一個 `command`／`commandLine`／`cmd` 字串欄位（不分大小寫），判斷邏輯是 `check_command` 的 awk 版（同樣的切指令、剝前綴、`$(…)`／`bash -c`／`eval`／heredoc 遞迴、`kill`／`xargs kill`／`pkill`／`killall` 規則），擋下訊息由 `PKILL_DENY`／`KILLALL_DENY`／`HOW_TO` 代入。
 `$1` 是 provider：擋下時 claude／grok 印 `hookSpecificOutput`、agy 只印 `decision`／`reason`；放行 stdout 為空。grok／agy 的 hook 檔是全域的，所以 pane 沒有 `AM_BOT_ID` 時直接放行。awk 失敗或輸出不對＝**判不出來就擋**：claude exit 2（stderr 印「暫時無法執行」），grok／agy 印 deny JSON。
 **parity 測試**（`kill_guard.parity`）把同一張案例表（約 200 條）同時餵 `check_command` 與 `sh kill-guard.sh`（本機每個可用的 awk 各跑一遍），判定與原因字串都必須一致。
@@ -1114,12 +1114,12 @@ Codex 0.173.0 起，信任時為同步 Bash 守門加上 `"onFailure": "block"`�
 **信任**：codex 只執行 `config.toml` 的 `[hooks.state."<hooks.json>:pre_tool_use:<組>:0"].trusted_hash` 與目前 hash 相同的 hook；hash 是 `sha256:` + 鍵排序緊湊 JSON `{"event_name":"pre_tool_use","hooks":[{"async":false,"command":…,"timeout":5,"type":"command"}],"matcher":"Bash"}`（身分含 matcher，啟用時也含 `"onFailure":"block"`）。設定頁「Codex Stop hook 信任」每一列（主機 × codex 帳號目錄）多一個「kill 守門」狀態（`trusted`／`untrusted`／`hash_mismatch`／`not_installed`／`unavailable`），按「信任此 hook」一次寫入 kill 守門與 Stop 兩組（kill 守門在前；各自先寫 `trusted_hash`、後寫 handler，寫前備份 `config.toml`）。政策不同時，已有信任的守門仍可按同一按鈕遷移。先把新 hash 存在新組的索引，再原子替換 `hooks.json`，把舊組留成空組並在尾端加入新組。中途停止會留下可用的舊守門，其餘組的信任索引不變。版本探測失敗時保留已安裝的政策，初次安裝使用舊版格式。kill 守門與 `[codex] stop_hook` 無關：`stop_hook=false` 時移除我們的 Stop／觀測組，kill 守門那組保留。
 **未生效要看得到**：bot 啟動（本機讀檔；遠端 8 秒內 ssh 讀兩個檔）與設定頁讀取時記下每個 (主機, CODEX_HOME) 的狀態，不是 `trusted` 就 warn 一行並在 `agm health`（`GET /api/supervisor/health` 的 `codex_kill_guard`）與設定頁標「codex kill 守門未生效」。未信任的帳號只剩 PATH 上的 shim。
 
-**遠端守門熱更新（使用者 2026-11-28，`lifecycle::guard_refresh`＋`daemon/src/remote_guard.rs`）**：實測（2026-11-28；claude 2.1.332 的 `-p` 與互動模式、agy 1.5.18 的 `-p` 與 `-i`、grok 1.0.92 的 `-p`）三個 CLI 的 hook 設定檔（claude 的 `--settings`、agy 的 `~/.gemini/config/hooks.json`、grok 的 `<GROK_HOME>/hooks/*.json`）**都只在啟動時讀一次**，執行中改檔（含改成指向別的腳本）不會重載；hook 指向的 `kill-guard.sh` 是**每次 PreToolUse 才執行**，內容換掉下一次工具呼叫就生效。所以 daemon 啟動（含換版）後第一次連上與每次重連遠端主機時（`host_connected`，背景、不擋連線；失敗退避 0／60／300／900 秒，主機離線就等下次連上）：
+**遠端守門熱更新（使用者 2026-11-28，`lifecycle::guard_refresh`＋`godaemon/internal/lifecycle/setup/guardrefresh.go`）**：實測（2026-11-28；claude 2.1.332 的 `-p` 與互動模式、agy 1.5.18 的 `-p` 與 `-i`、grok 1.0.92 的 `-p`）三個 CLI 的 hook 設定檔（claude 的 `--settings`、agy 的 `~/.gemini/config/hooks.json`、grok 的 `<GROK_HOME>/hooks/*.json`）**都只在啟動時讀一次**，執行中改檔（含改成指向別的腳本）不會重載；hook 指向的 `kill-guard.sh` 是**每次 PreToolUse 才執行**，內容換掉下一次工具呼叫就生效。所以 daemon 啟動（含換版）後第一次連上與每次重連遠端主機時（`host_connected`，背景、不擋連線；失敗退避 0／60／300／900 秒，主機離線就等下次連上）：
 - `kill-guard.sh`：遠端根目錄存在才處理（沒跑過 bot 的主機不建），sha256 與這顆 binary 內嵌的相同只補 0700、不寫；不同才同目錄暫存檔＋`mv`、0700。已指向它的 bot（含遠端 codex 的 `hooks.json`，指令與信任 hash 沒變）立即生效，不必重啟。
 - 執行中（run `running`、`inject_hooks` 開、非受限分享 bot）的 claude／agy／grok bot：claude 的 `bots/<id>/claude-settings.json` 內容與這顆 binary 會產生的不同才重寫（暫存檔＋`mv`、0600）；agy／grok 的全域 hook 檔照啟動時的合併規則重裝，合併結果相同就不寫。重寫只是讓下次啟動拿到新版，跑著的 CLI 看不到。
 - **待重啟標記**：每顆遠端 claude／agy／grok bot 啟動時把它載入的守門（PreToolUse 那一段）簽章寫進 `bots/<id>/guard.sig`（claude 在 `install_remote_hook` 同一趟，agy／grok 在全域 hook 裝好之後）。熱更新時簽章跟這顆 binary 要裝的不同＝「守門設定待重啟套用」：**不自動重啟**，開 incident `remote_guard_pending_restart`（`resource`＝`<host>/<bot_id>`，degraded，`agm health` 的 system incidents 列得到）；那次 run 停掉或重啟（啟動寫了新簽章）就自己關。舊 daemon 啟動、沒有 `guard.sig` 的 bot：claude 用它現在的設定檔推算（那就是它啟動時讀的）；agy／grok 是共用全域檔，這一趟真的改寫了才記成待重啟（記 `unknown`），沒改寫就當它載入的就是現在這份。清單只在記憶體（`am_base::remote_guard_pending`），daemon 重啟後連上時靠 `guard.sig` 重新判斷。
 
-沒被 hook 蓋到的路徑（子 claude、未信任 kill 守門的 codex）由 **PATH 上的 `pkill`／`killall` shim** 補（`crates/am-base/src/kill_shim.rs`）：子 pane 繼承 PATH、遠端也有，argv 已經被 shell 切好，不必解析指令字串。
+沒被 hook 蓋到的路徑（子 claude、未信任 kill 守門的 codex）由 **PATH 上的 `pkill`／`killall` shim** 補（`godaemon/internal/lifecycle/setup/install.go`）：子 pane 繼承 PATH、遠端也有，argv 已經被 shell 切好，不必解析指令字串。
 
 - **同一份規則**：一支 POSIX sh（macOS `/bin/sh`、Linux dash 都跑得動；不呼叫 daemon、不連網路、只用 `grep`／`tr`），`pkill`、`killall` 兩個檔名同一份內容，以 `basename $0` 分派。保護名單、cmdline 樣本、短 pattern 門檻、pattern 長度上限、訊號名單**由 `kill_guard` 的常數代入**（`shim_sh()`），不另抄；判斷邏輯是 `check_pkill`／`check_killall` 的 sh 版。regex 比對交給 `grep -E`（線性時間、不會災難性回溯），語法被 grep 拒絕就退回「含有這串字」，與 Rust 一致。**parity 測試**把同一張案例表（約 60 條）同時餵 `kill_guard` 與 shim（每個可用的 shell 各跑一遍），結果必須一致。
 - **不分作業系統**：BSD（macOS）遇到第一個非選項參數就停止解析選項、procps（Linux）會重排；選項寫在 pattern 之後的寫法本身就不可攜，所以兩邊都擋（與 hook 同一條規則），shim 不依 `uname` 分岔，不會對同一條指令跟 PreToolUse hook 給不同答案。
@@ -1151,7 +1151,7 @@ Codex 0.157.0 以舊模型啟動時可能顯示模型遷移選單（例如 `Meet
 
 **在 TUI 裡被換掉（claude，2026-09-29 使用者）**：母 bot 或使用者直接對 pane 打 `/model`、`/effort`（不經 AG Man）時，
 claude 在對話裡印 `⎿  Set model to Sonnet 5.5 and saved …`／`⎿  Set effort level to high …`。畫面巡邏（`update_watch`，
-30 秒一輪、`visible` 80 行）順便取最後一次的這兩行（`claude_live.rs`；寫入前拿 bot 鎖重讀，不用鎖外那份可能已經被網頁套用換掉的畫面；只認頂格 `❯ /model …`／`❯ /effort …` 緊接著的那一行 `⎿`，
+30 秒一輪、`visible` 80 行）順便取最後一次的這兩行（`godaemon/internal/claudelive`；寫入前拿 bot 鎖重讀，不用鎖外那份可能已經被網頁套用換掉的畫面；只認頂格 `❯ /model …`／`❯ /effort …` 緊接著的那一行 `⎿`，
 工具結果（`⏺ Bash(…)` 底下的 stdout）也用 `⎿`，不能單靠它（#741）；顯示名 `Sonnet 5.5` → `claude-sonnet-5-5`，
 認不出的名字不猜），寫進 `runs.runtime_model`／`runtime_effort`。收編的子 agent（`managed_by=child`，設定本來就是從 argv 抄的）
 一併改 `bots.model`／`effort`，側欄跟著變（run 與 bot 的落差分開算：bot 的 UPDATE 失敗會記 warn，下一輪只要 bot 還落後就重寫，#743）；一般 bot 只改 runtime（設定不動，重啟回到設定值，畫成 drift）。一般 bot 可能是
@@ -1163,7 +1163,7 @@ claude 在對話裡印 `⎿  Set model to Sonnet 5.5 and saved …`／`⎿  Set 
 **在 TUI 裡被換掉（grok、codex 的子 agent，2026-10-03）**：grok 沒有 hook 也沒有確認行可抓，argv 只讀一次而且 TUI 不理
 `--reasoning-effort`（#215）；唯一的現況是輸入框框底 `╰── Grok 4.7 (low) · always-approve ─╯`。畫面巡邏對 grok run 拿 bot 鎖
 （同 `codex_live::sync_runtime`，不會讀到啟動補 `/effort` 或當場套用切到一半的畫面）讀 `visible` 60 行，只取視窗底部最後一個 `╰` 開頭的框（窄 pane 斷行會接到下一行的 `╯`；再往上引用的完整舊框、以及底部沒有框時畫面上的舊框都不算），含
-`Grok <版本>` 的框底（`grok_live.rs`；對話裡的 `Switched to Grok 4.7 (low effort)` 不算）。當場套用的 grok 回讀用同一條框底，不取畫面上第一個 `Grok`。只寫讀到而且跟記著的不一樣的欄位。框底跟記著的一樣就不再讀第二次、也不握 bot 鎖。讀不到框底
+`Grok <版本>` 的框底（`godaemon/internal/groklive`；對話裡的 `Switched to Grok 4.7 (low effort)` 不算）。當場套用的 grok 回讀用同一條框底，不取畫面上第一個 `Grok`。只寫讀到而且跟記著的不一樣的欄位。框底跟記著的一樣就不再讀第二次、也不握 bot 鎖。讀不到框底
 （選單蓋住、畫面清掉）、或只讀到其中一欄，其餘沿用最後已知值、不清空。一般 bot 只校正**已知**的 runtime，設定不動；child 未知也補。
 **`runtime_effort` 三態**（codex，`codex_live::CLI_DEFAULT_EFFORT`）：`NULL`＝未知（狀態列沒講強度字、也沒有 `default` 字，或收編時沒讀到）；
 `'default'`＝狀態列明確寫 `default`，即 TUI 的 CLI 預設。讀到的畫面只講了其中一欄時，沒講強度的那欄沿用上一輪已知值、不清成 `NULL`，
@@ -1237,7 +1237,7 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
 - **codex 的 fast 兩個方向都送**：少送 `service_tier` 等於「聽 `~/.codex/config.toml`」，而那裡常寫著 `fast`。所以一律帶 `-c service_tier="priority"`（勾）或
   `-c service_tier=""`（沒勾）。`priority` 是 `model/list` 唯一廣告的 tier，TUI 顯示為 `fast`。model／effort 不這樣做：它們的「不指定」在 UI 上就寫「使用 CLI 預設」。
 
-**codex 即時套用**（`codex_live.rs`）：
+**codex 即時套用**：
 - **0.164.0 起一行套用**（#1918，2026-10-23 在 0.164.0 的一次性 `CODEX_HOME` 實測）：`/model [<id>] [--reasoning=<level>] [--speed=<tier>]`，不算回合。成功印
   `• Model changed to <id> <effort> [fast] for this session only`，被拒印 `■ Model '…' is unavailable`／`■ Reasoning level '…' is unavailable for …`／`■ Speed '…' is unavailable for …`／
   `■ Unexpected argument '…'`（輸入框不留字、設定不變）。`--speed` 收 `standard`／`flex`／`priority`（`fast` 也收；daemon 用 `priority`，跟 `-c service_tier="priority"` 對齊），
@@ -1261,7 +1261,7 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
     符合才退回選單**一次**。畫面變成「回合進行中」（那行被當 prompt 送出）回 `oneshot_became_prompt`，不再往同一個畫面打字。
   - **只作用於這個 session，不寫 `config.toml`**；選單路徑則會把選擇存成帳號之後新 session 的預設（身份 `config.toml` 的 `model`／`model_reasoning_effort`，`codex_apply_identity_config` 會拿它標 `GET /api/models` 的預設）。
     兩者不同：一行路徑不再改變使用者自己開的 codex 的預設。
-  - **重啟後**：bot 的 model／effort 有值時，啟動與 resume／fork 都帶 `-m`／`-c model_reasoning_effort`（`setup.rs`、`herdr_shim` 會在子命令後補一份），0.164.0 實測 `-m`／`-c` 優先於 thread 存下的設定（#1917，
+  - **重啟後**：bot 的 model／effort 有值時，啟動與 resume／fork 都帶 `-m`／`-c model_reasoning_effort`（`godaemon/internal/lifecycle/setup`、`herdr_shim` 會在子命令後補一份），0.164.0 實測 `-m`／`-c` 優先於 thread 存下的設定（#1917，
     issue comment 6358720727），所以不會因為一行路徑不寫 `config.toml` 而跑錯設定。bots 的 model／effort 留空時，daemon 不帶 `-m`／`-c`；從 0.164.0 起 resume 會沿用 thread 存的設定，
     包括 oneshot 或手動 `/model` 的結果；想固定的話，在網頁上設一個明確的值（#1917）。service tier 則每次啟動都明確帶（`-c service_tier="priority"` 或 `""`）。
   - 回合中改 model／effort 仍是「Esc 打斷 → 套用 → continue」，其中的套用同樣依版本走一行或選單；回合進行中直接送帶參數的 `/model` 沒有實測，不做。回合中只改 fast 仍走 `/fast`（`apply_fast_during_turn`）。
@@ -1292,8 +1292,8 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
 - **選單的模型標籤不分大小寫比**（#1681）：0.162.1 的 `/model` 選單印顯示名（`GPT-6.1-Sol`），設定與 runtime 是 id（`gpt-6.1-sol`）；以前整串比對找不到那一列，live 套用一律 `picker_failed`。
   選單頁尾也多了 `enter default · s session · esc back`（`s` 只套這個 session）；daemon 仍按數字，與「存成預設」的行為不變。
   閒著時的 `codex_live::apply` 同樣先帶樣式讀輸入框：有使用者的草稿（`NonEmpty`）就回 `codex: composer_not_empty`、一個鍵都不按，回退成需重啟（herdr 不給帶樣式讀法時分不出佔位字，不擋）。
-- **忙的時候不重啟**（#393、#712）：碰不得的時候（上面以外的忙：working／blocked／有回合在飛），`PATCH` 不回退成重啟，而是把欄位、PATCH 前版本與目標版本記進 `lifecycle/deferred_live.rs`（排程本身在記憶體），
-  等 idle 邊（`events.rs`：working→idle，以及 blocked／unknown→idle）或回合收掉（`messages::emit_turn`：agent 早已 idle、只剩回合紀錄在飛時不會再有 idle 邊）再套；
+- **忙的時候不重啟**（#393、#712）：碰不得的時候（上面以外的忙：working／blocked／有回合在飛），`PATCH` 不回退成重啟，而是把欄位、PATCH 前版本與目標版本記進 `godaemon/internal/lifecycle/deferredlive`（排程本身在記憶體），
+  等 idle 邊（`godaemon/internal/runners/events`：working→idle，以及 blocked／unknown→idle）或回合收掉（`messages::emit_turn`：agent 早已 idle、只剩回合紀錄在飛時不會再有 idle 邊）再套；
   排著的期間 `PATCH` 回 `needs_restart:false`、`live_apply.deferred:true`，state 的 bot 帶 `live_apply_deferred:true` 且 `needs_restart:false`。
   claude／grok 一樣排，但它們的 slash 指令一次一個值：已經排著別的欄位時不合併（合併了 idle 那次整批 `not_a_single_field`），照舊回需重啟；idle 套用已取出、尚未完成時也保留這項限制，避免忙時重排把不同欄位合併後整批失敗。
   套成功走上面的 runtime／`live_rev`／`launch_rev` 收斂流程並推 `bot_changed`，套不上才留下重啟徽章。已成功的 TUI 操作若 DB 收尾失敗，只保留 bookkeeping 債務，不再送第二次操作；一旦 readback snapshot 進入 `live_apply_debts`，daemon 重啟後也會做 DB-only recovery。
@@ -1347,7 +1347,7 @@ label = "foo"
   `agents-managerd serve --config /tmp/am-iso/config.toml`（要跑 hook 就再 `AM_DATA_DIR=/tmp/am-iso`，兩者必須一致），**不要**只換 `listen` port：2026-09-14 就是這樣開到正式 DB，被空 config 投影軟刪了 15 顆 bot。
 - 寫回：以使用者的檔為底**就地改**（toml_edit），只動被改的值——手寫的註解、排版、鍵的順序與未知鍵（打錯字或新版才有的欄位）都留著；陣列表格（`[[projects]]`、`[[projects.bots]]`、`[[hosts]]`、`[[identities]]`）依 `id`／`name`／`label` 認人而不是靠位置，刪掉或重排一顆 bot 不會讓別顆的註解錯位，被刪那顆的註解與未知鍵跟著它走。因 `skip_serializing_if` 省略的已知欄位（回到預設的 `[codex]` 等）會被拿掉，不當成未知鍵殘留。保險：合併後重新解析必須**完全等於**要寫的設定，否則退回整份重新序列化（log 一行 WARN）。暫存檔從建立起就是 0600（原檔有 mode 就沿用，新檔維持 0600）、`fsync` 後才 rename，再 `fsync` 所在目錄（寫到一半斷電不會留下空檔）；單一 mutex；每次寫入前在同一把 mutex 內重讀磁碟再套用（不會蓋掉手改）。內容沒變就不碰檔案。
 - 驗證補充：`[[hosts]]` 與 `[build.remote]` 的 `ssh_port` 為 0 在寫入前就被擋（`projection::validate`）。
-  目標檔原本的權限會先套到暫存檔上再 rename（否則 chmod 600 過的設定檔會被 umask 放寬，同 `trust.rs`）。
+  目標檔原本的權限會先套到暫存檔上再 rename（否則 chmod 600 過的設定檔會被 umask 放寬，同 `godaemon/internal/trust`）。
   `config.toml` 本身是 symlink 時（相對或絕對都算，以連結所在的目錄解析），暫存檔與 rename 都落在**解開連結之後**的目標檔（issue #507）：`rename(2)` 換掉的是連結本身，
   照字面寫等於第一次寫入就把指到 dotfiles 的連結換成一般檔，之後 daemon 的每次寫入都進不去而 `git status` 什麼都看不出來。
   資料目錄仍然留在連結所在的目錄（§3.1），兩件事不同。檔案還不存在時（第一次寫預設設定）照原路徑建。
@@ -1371,7 +1371,7 @@ label = "foo"
 **送 prompt 的路徑（2026-09-14，sol review 後定案）**：daemon 一旦直接對某個 run 的 pane 打過字
 （當場套用 slash、codex 選單、`/login`、`POST /bots/:id/text` 併送），就把 `runs.pane_typed` 設為 1；寫不進去就不打。herdr `agent.prompt` 在這種
 pane 上回過 ok 卻沒送進去（wits-c1-op-xh 14:24、15:33，第二次距 slash 兩分鐘）。之後這個 run 的 prompt
-一律改成打字進 pane，`agent.get` 查不到 `agent_session` 綁定的 agent 也走這條（`lifecycle/delivery.rs`）。
+一律改成打字進 pane，`agent.get` 查不到 `agent_session` 綁定的 agent 也走這條（`godaemon/internal/lifecycle/delivery`）。
 claude harness 不論新開或 resume 一律打字（#2790）：新開、本機、transcript 檔尚未建立時以 offset 0 的 transcript 為證據，啟動 60 秒內的 run 最多等輸入框 10 秒。
 
 **證據在打字之前就決定**。畫面上 TUI 畫出來的文字不能拿來重建 prompt（軟折行與使用者按的換行在畫面上一樣、
@@ -1422,7 +1422,7 @@ user 文字先照 CLI 自己的拆法還原（`lifecycle::pasted_content`，只�
 
 超過 20 萬字一律 `NotAttempted(prompt_too_long_to_prove)`（422），不打。grok 回音列：1.0.92 在欄 0（`❯ …`），1.0.104 縮排 5 欄（`     ❯ …`，issue #2312 真畫面）；比對前先去掉前導空白，兩版都認。多行或被排隊、折行的長訊息沒有單列回音，照表回 unverified。
 
-**codex 結構化歷史**（#749，`codex_history.rs`；`[codex_history] enabled`，**預設關**＝完全是上面的 rollout／回音路線；要開在設定檔明寫 `enabled = true`）：
+**codex 結構化歷史**（#749，`godaemon/internal/lifecycle/codexrollout`；`[codex_history] enabled`，**預設關**＝完全是上面的 rollout／回音路線；要開在設定檔明寫 `enabled = true`）：
 **預設關的原因（2026-10-01 審查）**：裝著的 codex 0.159.3 的 app-server 對 `thread/items/list` 回 `-32601 not supported yet`（連 `capabilities.experimentalApi` 都一樣）、`thread/turns/list` 回 `thread not loaded`（短命的 app-server 沒載入那條 thread），所以開著＝每則 codex prompt 白起一個 app-server、永遠拿不到證據；它還會在 `CODEX_HOME` 寫 sqlite／解開 skills，並對外跑一個 `git ls-remote https://github.com/openai/plugins.git`。等 codex 支援（或改用 `thread/resume` 載入再讀，要先評估對正在跑的 codex 的影響）再開。：
 本機 codex、run 有 `native_session_id` 時，用短命的 `codex app-server`（stdio JSON-RPC，帶這顆 bot 的 `CODEX_HOME`，用完即殺，
 不另起長駐 daemon）讀 `thread/items/list`／`thread/turns/list`，當 rollout 與畫面**之外**的 positive evidence。
@@ -1467,7 +1467,7 @@ Codex 派工含 `$`、`@` 或以 `/` 開頭時走 pane 路徑，以便檢查送�
   DB 存 `delivery='ok'`＋`turns.delivery_verified=0`（`delivery` 的 CHECK 只有原本四種狀態，不改表），API 回
   `"delivery":"unverified"`，AGM 交辦記成 `delivery=unverified`，UI 在使用者泡泡上標「未驗證送達」。它照常掛 stall
   與進度輪詢、Enter 補送，但**絕不自動重送**（可能已經被收下）。
-- **同步窗口判不出、但框已空：背景繼續看證據**（issue #1479，`lifecycle/late_proof.rs`）：`confirm_submitted` 只看
+- **同步窗口判不出、但框已空：背景繼續看證據**（issue #1479，`godaemon/internal/lifecycle/lateproof`）：`confirm_submitted` 只看
   `SUBMIT_CHECKS × SUBMIT_SETTLE_MS`（3 × 1.2 秒）。Enter 按了、框空了、證據還沒長出來（`Unproven("not_proven_submitted")`），
   回給呼叫端的仍是 `unknown`（不假裝證明了）；打字當下的證據基準（proof 種類與 session/path、offset／回音列數、原文、pane、hook 起點）
   同時寫進 `late_proof_pending`，
@@ -1546,12 +1546,12 @@ Codex 已辨認的選單、專屬更新選項，或仍收合且已成功讀到�
 
 AskUserQuestion 畫面帶並排 `preview` 時，選項 parser 按 grapheme cluster 的終端格寬切出右欄；若已找到預覽框頂、但內框邊線落在不同欄位，整份選單不認，不回退掃描包含預覽正文的原始畫面。
 
-codex 0.159.3 的帳號安全提醒 inline banner（`› 1. Set up security`／`Press a number to choose · …`，辨識在 `screen::codex_inline_banner`）開著時輸入框看起來是空的，但打進去的開頭數字會被當成「選第 N 項」吃掉、殘字卡在框裡（#782）。規劃、準備、第一次貼字前三次讀框都先看它：開著就一個鍵都不按（**不**按 Esc 關它，使用者 2026-10-03 裁示），回可重試的 `NotAttempted(codex_security_banner)`（直接送的 409、排隊的放回），bot 對話插一則 system 訊息請人到終端處理，同時推一則 `ops_alert`（`source=daemon`、`reason=codex_security_banner`，payload 帶 `bot_id`、`bot_name`、`run_id`、`action`）進 AGM inbox 給巡檢（#789）；同一個 run 的同一次橫幅兩者都只發一次，橫幅不見後再出現才再發（去重在記憶體，daemon 重啟後還開著的橫幅會再發一次；event_key `ops_alert:daemon:codex_security_banner:<run>:<這一次的 id>`）（`lifecycle/codex_banner.rs`）。只有資訊、沒有選項的 banner 不吃數字，不擋。
+codex 0.159.3 的帳號安全提醒 inline banner（`› 1. Set up security`／`Press a number to choose · …`，辨識在 `screen::codex_inline_banner`）開著時輸入框看起來是空的，但打進去的開頭數字會被當成「選第 N 項」吃掉、殘字卡在框裡（#782）。規劃、準備、第一次貼字前三次讀框都先看它：開著就一個鍵都不按（**不**按 Esc 關它，使用者 2026-10-03 裁示），回可重試的 `NotAttempted(codex_security_banner)`（直接送的 409、排隊的放回），bot 對話插一則 system 訊息請人到終端處理，同時推一則 `ops_alert`（`source=daemon`、`reason=codex_security_banner`，payload 帶 `bot_id`、`bot_name`、`run_id`、`action`）進 AGM inbox 給巡檢（#789）；同一個 run 的同一次橫幅兩者都只發一次，橫幅不見後再出現才再發（去重在記憶體，daemon 重啟後還開著的橫幅會再發一次；event_key `ops_alert:daemon:codex_security_banner:<run>:<這一次的 id>`）（`godaemon/internal/lifecycle/delivery/codexscreens.go`）。只有資訊、沒有選項的 banner 不吃數字，不擋。
 
 - **網頁自動重試暫時送不出（2026-12-17）**：`POST /api/bots/{id}/prompt` 回 409 且 `sent:false`、`retryable:true`、reason 是 `composer_unreadable`／`transcript_not_ready`／`codex_log_not_ready`／`transcript_unreadable` 之一（daemon 剛重啟、窗格讀取器還沒就緒）時，網頁自動重試三次（間隔約 1.5、3、5 秒），沿用同一個 `client_request_id`（撤回的回合連同訊息已刪除，去重查不到，重送不會重複），草稿留在輸入框，送出鍵顯示「重試中…」。三次都失敗才顯示原本的錯誤。其他 reason、`sent` 不是 `false` 的錯誤、網路錯誤（送達不明）一律不重試；等待期間草稿被改、或切到別的 bot，就取消重試。草稿送出（`draft`）與 `composer_busy` 不走這條路，照舊。
 **框裡卡著草稿**（2026-09-26 w16T:p3：claude 的「Edit prompt and retry」把上一則放回框裡，網頁每送一則都 409、網頁上卻沒有地方處理）：
 `composer_busy` 的 409 附上框裡現在的字（`poller::composer_text`，截到 500 字）與這個 kind 驗過的動作，網頁在輸入列上方常駐一條
-（UI-DECISIONS「輸入框卡著草稿」），給兩個動作（`lifecycle/composer_draft.rs`，API.md「輸入框卡著草稿」）：
+（UI-DECISIONS「輸入框卡著草稿」），給兩個動作（`godaemon/internal/lifecycle/composerdraft`，API.md「輸入框卡著草稿」）：
 - **送出框裡那段**＝對 pane 按 Enter，不重打字。前提與一般 prompt 相同（冪等、維護窗口、回合在飛、接回未驗證、畫面上開著的選單、unknown 回合），
   turn＋user 訊息在按鍵前寫進 DB。框裡的字是畫面讀來的，不能逐字當證據：本機 claude／codex 的 session log 在基準之後**多了一則使用者訊息**＋框清空
   才算 `Submitted`，對話裡的訊息換成 log 那一則的原文；其他情況框在 Enter 後清空＝`Unverified`。框裡還是同一段就再按一次 Enter（換了字不按）；
@@ -1570,7 +1570,7 @@ codex 0.159.3 的帳號安全提醒 inline banner（`› 1. Set up security`／`
   讀一次畫面回完整 `draft` 與同一種 `draft_token`（綁完整草稿、run、pane），**不按任何鍵**；有回合在跑時帶 `busy:true`，網頁不掛那一條。
   網頁只在兩個時機讀它，不輪詢：使用者按「編輯後送出」而 409 給的是截短版，以及使用者在網頁的 Session paused 選單點了「Edit prompt and retry…」
   （按鍵是使用者點的；之後最多等數秒讓 CLI 放回字，字一出現就自動放進輸入框）。草稿在中間被改走既有 `draft_changed`。
-  **主動顯示**（`runners/composer_draft_watch.rs`）：bot 回到 idle（herdr 的 idle 事件，或 Session paused 選單還原成 idle，後者不經 herdr 事件）時，
+  **主動顯示**（`godaemon/internal/lifecycle/composerdraft`）：bot 回到 idle（herdr 的 idle 事件，或 Session paused 選單還原成 idle，後者不經 herdr 事件）時，
   daemon 在 1.5／4／9 秒各讀一次輸入框（只讀、不按鍵，kind 沒有草稿動作就不讀；這顆 bot 有 `queued`／`in_flight` 回合＝送字進行中，那一次跳過不讀，因為框裡可能是 daemon 剛打進去、還沒按 Enter 的字；沒推過而讀到空框最多再讀一次就停），讀到字推一次 WS `composer_draft {bot_id,run_id,present:true}`（不帶草稿內容）；
   回合開始（run 不再 idle）推 `present:false`，不讀畫面；已推過 `true` 之後的探測讀到空框也推 `false`。網頁收到 `true` 才 GET 完整草稿並顯示草稿列，不輪詢 pane。 網頁端：GET 回確定的空框就收掉既有草稿列；`present:false`／取消之後才回來的 GET、或讀的是別的 run 的快照一律丟掉；回 `busy` 仍照重試次數再看。
   事件只推一次，所以網頁另有補洞：打開／重連（socket 連上並重拉 state 之後）與每次選到一顆 bot 時，若它在跑、`agent_status` 是 idle、kind 有草稿動作（claude／codex／grok）、
@@ -1578,7 +1578,7 @@ codex 0.159.3 的帳號安全提醒 inline banner（`› 1. Set up security`／`
 409 給網頁顯示的 `draft` 最多 500 字；動作要回傳同一個 body 裡的 `draft_token`（`expect_draft_token`）。token 是完整正規化草稿的 SHA-256，並綁定當時的 run 與 pane，因此隱藏後綴改變或 token 從另一個 run/pane 搬用都會 409 `draft_changed`，不送出、不清掉使用者沒看過的字。清草稿時若框已空或 run 沒有 pane，回 409 `draft_gone`（`sent:false`），不把「清掉再送」降成一般送出。按 Enter 或 Ctrl+C 前會重讀 composer，要求完整 token、pane id/source/format、未截斷的完整草稿（herdr `pane.read` 回的 `truncated` 只代表框上面還有更舊的歷史，長時間跑的 pane 幾乎都是，不看；框頂與框底都要在讀取範圍內才算完整草稿）與 composer 框線／列位置都未改變，並重驗 active run/session；submit 在 turn/message 寫入後才發現改變時會先撤回未送出的回合。pane-wide revision（包含非零）不作為草稿證據：它可能只反映背景輸出，或恆為 0。spinner、計時、statusline 等 composer 外的內容不納入比對；框線幾何與位置仍納入，Grok 框底內嵌的額度／模型標籤只取邊界幾何。`submit_gates` 不強制 idle（無在飛回合的 working 可能通過），中斷後清框也可能仍有計時；有在飛回合時 submit 拒絕，clear 的 busy/send-now 守門照舊，suggestion 額外要求 idle，relay watch 遇 working/blocked 直接停手。Herdr `pane.send_keys` 尚無條件 revision/CAS 參數，最後重讀與按鍵實際送達之間仍有短暫非原子窗口。不要把完整長草稿送到網頁只為了做比對。
 只給使用者自己的 prompt，bot 轉送的不收。讀草稿時 grok 框底那一列（`╰── Grok 4.7 (high) · … ─╯`，寫著字）是框的下緣，不算草稿。
 
-**空框的判定依各 provider 的實機畫面**（`screen.rs` 的真 fixture 都有測）：
+**空框的判定依各 provider 的實機畫面**（`godaemon/internal/lifecycle/screen` 的真 fixture 都有測）：
 
 | provider | 輸入框長相 | 算空框 |
 |---|---|---|
@@ -1602,7 +1602,7 @@ codex 0.159.3 的帳號安全提醒 inline banner（`› 1. Set up security`／`
 （2026-09-23 AM-2-M 的 409 之後加的）；現在所有看輸入框的地方都用樣式讀分得出灰字，就拿掉這個覆蓋，建議句跟著 CLI 與帳號自己的設定走（會多一次背景的模型呼叫）。
 個別 bot 不想要，在 bot env 設 `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`（`"false"` 關得掉；不用 `--prompt-suggestions false`：那個旗標只收 `--print --output-format stream-json`，
 互動模式帶了 claude 直接起不來，2.1.280 實測）。只對新開的 run 有效。
-**網頁看得到、一鍵送出建議句**（2026-10-03，使用者：「要一模一樣 tab + enter 送出」；`prompt_suggestion.rs`、`lifecycle/suggestion.rs`）：
+**網頁看得到、一鍵送出建議句**（2026-10-03，使用者：「要一模一樣 tab + enter 送出」；`godaemon/internal/promptsuggestion`、`godaemon/internal/lifecycle/prompt/suggestion.go`）：
 - **讀**：`delivery::prompt_suggestion`（跟 `box_state` 同一條 `hint_rows` 判斷，所以「框算空」與「取得出建議」永遠同結論）從**樣式讀**取出灰字；純文字讀、使用者打的字、
   混了實字、別的 kind、超過 500 字都是 `None`。記在記憶體（run id → 文字，不存 DB），投影成 `run.prompt_suggestion`（API.md；只在 `agent_status=idle` 帶，其餘 `null`），
   變了才推 `bot_status`。節奏沿用既有的畫面巡邏、**沒有新的輪詢迴圈**：① idle 邊之後 1.5／3.5／7／14 秒各補讀一次、看到就停（建議是 Stop 之後 claude 另外算的，當下通常還沒畫；每個 idle 邊最多 4 次讀）；
@@ -1615,7 +1615,7 @@ codex 0.159.3 的帳號安全提醒 inline banner（`› 1. Set up security`／`
 - **Tab 之後對不上時的還原**（Tab 已經把那句放進框裡，鍵收不回來）：框裡**還是**那一句、且在 Enter 之前確定未送出（閘門擋下、DB 暫態失敗等 pre-Enter 錯誤，且無進行中回合擁有它）→ 補一個 `ctrl+c` 清成乾淨的空框（`composer_draft::clear`，它自己再驗一次框裡就是那一句、沒有回合在跑才按），
   回應帶 `suggestion_restored:true`；Enter 已送出或送達不明路徑絕不清框。代價是 CLI 那句灰字沒了（下個回合結束才會再有）。框裡是**別的字**（使用者剛好在終端打字）→ 一個鍵都不按，409 `draft_changed` 帶那段草稿與 token，走既有的草稿流程。Tab 沒生效（兩次重讀框都還是空的）→ 409 `tab_not_accepted`，沒有東西要還原。
   Tab 之後讀不到畫面 → 409 `composer_unreadable`，不再按任何鍵。`suggestion_*`、`tab_not_accepted` 與 Tab 之後的 409 都帶 `sent:false` 與 `tab_sent`（有沒有按過 Tab）。
-**codex 的點字動畫**（v0.154.0／gpt-6-astra 起）：輸入列與上下各一列撒著會動的點字 `⠁⠂⠄⠈⠐⠠⢀`（U+2800–U+28FF），每顆都帶自己的前景色、不是 dim，而且蓋在空白格上——包括 `›` 後那一格、草稿字與字之間的空格。只有 **codex＋styled 讀法**時，帶前景色、非 dim 的點字視同原本那格空白：marker 列擦掉點字後只剩 dim 內容或空白就是空框，下一列只剩縮排與點字就算空白列。沒有顏色或 dim 的點字、任何一般字元照樣是內容；純文字讀法不放寬（分不出是不是打的）；claude／grok 不套這條。真畫面 fixture：`crates/am-lifecycle/src/lifecycle/fixtures/codex_astra_particles_{empty,draft}.ansi`。
+**codex 的點字動畫**（v0.154.0／gpt-6-astra 起）：輸入列與上下各一列撒著會動的點字 `⠁⠂⠄⠈⠐⠠⢀`（U+2800–U+28FF），每顆都帶自己的前景色、不是 dim，而且蓋在空白格上——包括 `›` 後那一格、草稿字與字之間的空格。只有 **codex＋styled 讀法**時，帶前景色、非 dim 的點字視同原本那格空白：marker 列擦掉點字後只剩 dim 內容或空白就是空框，下一列只剩縮排與點字就算空白列。沒有顏色或 dim 的點字、任何一般字元照樣是內容；純文字讀法不放寬（分不出是不是打的）；claude／grok 不套這條。實作在 `godaemon/internal/composer`。
 
 herdr 回錯且訊息明確提到 `format`（舊版或遠端不認得這個參數）時退回純文字讀法——沒有樣式可看，佔位字自然判非空；herdr
 接受參數卻回 `format: text` 時也照樣用，但每個 pane 每 10 分鐘最多記一次 warn，讓降級看得見。打第一個字**之前**的失敗——讀不到
@@ -2066,7 +2066,7 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
     （網頁鎖條上的「補充」）。不建新回合，字直接打進 pane；打字（含 Enter）成功後**同一把 bot 鎖裡**把它記成這個 run 進行中回合的
     user Message（`source=web`、`sent_via='supplement'`、掛那一筆的 `turn_id`）並推 `message_added`。沒有進行中的回合不記（CLI 會開新的一輪，
     外部回合自己存那句）；打字失敗一則都不記；打完了才寫不進去只記 log、回 `message_id: null`——字已經進 pane，回錯會讓人再補一次。
-    補充若被 claude CLI 排進終端佇列（正在跑工具，畫面有 `Press up to edit queued messages`），網頁的「送出排隊的補充」呼叫 `POST /bots/{id}/send-queued-now`：讀畫面確認有排隊才送 `ctrl+x ctrl+s`（打斷這一輪、立刻送出），沒排隊 409 `nothing_queued`、一個鍵都不送（`lifecycle/queued_send_now.rs`）。子 agent 沒有 statusLine、版本未知，不看 `send_now_supported`：按鈕對所有 claude 顯示，daemon 以畫面上 CLI 印的 `ctrl+enter to send now` 證明支援。
+    補充若被 claude CLI 排進終端佇列（正在跑工具，畫面有 `Press up to edit queued messages`），網頁的「送出排隊的補充」呼叫 `POST /bots/{id}/send-queued-now`：讀畫面確認有排隊才送 `ctrl+x ctrl+s`（打斷這一輪、立刻送出），沒排隊 409 `nothing_queued`、一個鍵都不送（`godaemon/internal/lifecycle/prompt/queuedsendnow.go`）。子 agent 沒有 statusLine、版本未知，不看 `send_now_supported`：按鈕對所有 claude 顯示，daemon 以畫面上 CLI 印的 `ctrl+enter to send now` 證明支援。
     claude 把補充的字當成 transcript 裡同一回合的一則新使用者訊息，所以 hook 認領時它也算這一回合送出去的字（§6.7 第 4 點），
     回合照常認領、不開外部回合，也不多存一則重複的使用者訊息。終端備援與 stuck 回合的「送了什麼」（`turn_echo_texts`）本來就讀
     這一回合全部的 user Message，補充也在裡面。對話倒回倒到一則補充時用它自己的原文，不是回合的 `prompt_text`。
@@ -2081,7 +2081,7 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
 - 尚未做：分享頁與匯出顯示引用文字；「忙碌中補充」（`/text` 打進 pane）路徑還沒帶引用；API bot 的文字比對只改了原生 prompt 路徑。
 
 ### 6.4 停止／刪除 Bot（per-bot 鎖內）
-- **遠端已刪 bot 的目錄靠 DB 推導的欠帳收**（issue #349，`crates/am-base/src/remote_purge.rs`，巡邏在 `daemon/src/runners/remote_purge.rs`）：刪除 handler 的一次性 ssh purge 只在 handler 活著時有效；daemon 在「刪除已 commit、purge 還沒跑」之間死掉，
+- **遠端已刪 bot 的目錄靠 DB 推導的欠帳收**（issue #349，`godaemon/internal/runners/remotepurge`）：刪除 handler 的一次性 ssh purge 只在 handler 活著時有效；daemon 在「刪除已 commit、purge 還沒跑」之間死掉，
   開機的 `purge_deleted_bot_dirs` 只掃本機 `data_dir/bots`、看不到遠端。所以欠的清理記在 DB：`bots.deleted_at` 由 NULL 變非 NULL 的當下，trigger 以它專案**當時**的主機寫一列 `remote_bot_dir_purges(bot_id, host)`（#2269；之後搬家、移交、刪專案都不改它，同一顆 bot 欠幾台就幾列）。`host = 'local'` 直接標已清（`purged_at`）；已有同 (bot, host) 的列再刪一次就重設為欠著。欠著＝列還沒有 `purged_at`，而且 bot 仍已刪、專案未移交（#708：`purge_bot_dir` 不動移交的專案，所以它們不佔同一輪的名額，#1407）。升級時（表重建成 `(bot_id, host)` 主鍵）既有列照搬，沒有列的已刪 bot 照專案現在的主機補一列，只做一次。復活：在同一台由還原流程忘掉那台的列；在別台復活保留舊主機的列，活著的 bot 不被任何主機清。
   主機連上（含重連）時背景掃一次，連著期間每 5 分鐘再掃；只有「確定軟刪」而且「確定沒有 active run」才搬進遠端回收區（run 讀不到或還活著＝不刪，DB 讀不到＝什麼都不刪），host 只取專案列、**不明就不動，不退回本機**。
   每一顆都在它自己的 per-bot 鎖（`restore_bot` 拿的那把）裡**重讀一次 `deleted_at`**（issue #511）：撈「誰欠著」到真的 `mv` 之間隔著一次 `active_run` 與一整段 ssh，一輪最多 100 顆可以是好幾分鐘，
@@ -2240,7 +2240,7 @@ herdr server 重啟會讓**所有** pane 同時消失。照 §6.5 的規則，�
    結尾是模型回覆、使用者打的字（含 `[Request interrupted by user…]`）、空檔、讀不到的都不補。檔案照這顆 bot 實際帳號找：
    `<CLAUDE_CONFIG_DIR>/projects/<cwd 目錄名>/<session>.jsonl`（`identity_config_dir`，沒設就是 `~/.claude`）——換身份時讀複製進新帳號的那份，
    不讀舊帳號那份。只讀本機：遠端主機的 bot 讀不到尾巴，不補（同 `stuck_turns`）。
-   **換身份複製 transcript 的資料安全規則**（`lifecycle/transcript_stage.rs`；遠端是 `remote_stage_script`，promote 的 `stage_transcript` 共用同一組 helper，2026-10-02 對抗式審查）。遠端腳本的 `cd`／`mkdir` 帶 `--`，所以 cwd 目錄名以 `-` 開頭（Claude 的 `-Users-…`）仍會搬，不會被 shell 當成選項而回 `transcript_missing`：
+   **換身份複製 transcript 的資料安全規則**（`godaemon/internal/transcriptstage`；遠端是 `remote_stage_script`，promote 的 `stage_transcript` 共用同一組 helper，2026-10-02 對抗式審查）。遠端腳本的 `cd`／`mkdir` 帶 `--`，所以 cwd 目錄名以 `-` 開頭（Claude 的 `-Users-…`）仍會搬，不會被 shell 當成選項而回 `transcript_missing`：
    只有 claude 才複製（codex／grok 的對話檔不在 `projects/`，以前會被整份丟進 claude 的目錄）；來源要是 `…/projects/<cwd>/<id>.jsonl` 形狀的一般檔，projects、cwd 與檔案本身都不能是 symlink，硬連結也拒絕；`..`、控制字元與其他路徑
    （`transcript_path` 是 hook payload 記的字串）一律不複製、回 `transcript_missing` 改開新對話。來源透過已驗證的 fd 讀，目的 projects／cwd 逐層 `openat(O_NOFOLLOW)`；先寫同目錄暫存檔（0600、fsync）再以不覆寫的硬連結原子發布，複製中途失敗或被殺不會在最終路徑留半份檔；
    目標已有同名檔時：一樣不動、**比來源長（來源是它的前綴）不蓋**、是來源的前綴才蓋、分岔就把目標改名成 `<name>.jsonl.replaced-<時間>` 留在旁邊再放來源；新建目錄 0700、檔 0600
@@ -2429,14 +2429,14 @@ pane 打 `cargo` 就 permission denied）時，只 chmod 回 0755，不重寫內
   `AM_AGENT_NAME`、`AM_KIND`、`AM_MODEL`、`AM_EFFORT`、`AM_PROJECT_ID`、`AM_WORKSPACE_ID`、`AM_OUTBOX`、`AM_DAEMON_EXE`、`AM_CONFIG_PATH`、`AM_REAL_HERDR`、`PATH`——herdr 的 pane 是 **server** 生的、不繼承呼叫端 shell，沒這段子 pane 會用預設帳號起來、拿不到 hook token。
   shim 將 `X-AM-Bot-Token` 經 curl 標頭 stdin 傳入，不放在 curl 的程序參數或錯誤訊息裡；含 token 的 `herdr --env` 轉發前會關閉 shell xtrace，避免 debug log 記下參數。
   `AM_DAEMON_EXE`／`AM_CONFIG_PATH`（issue #138）是 cargo shim 把 check／test／clippy 轉到外部編譯主機（#104）的前提：漏了它們，每個子 agent 的 cargo 都靜默留在本機。
-  傳遞清單（`AM_RESERVED_ENV_KEYS`）與 daemon 注入端（`lifecycle/setup.rs` 的 `env.insert`）綁了一條測試：daemon 注入的每個 key 要嘛在清單裡、要嘛明列成「刻意不傳」。
+  傳遞清單（`AM_RESERVED_ENV_KEYS`）與 daemon 注入端（`godaemon/internal/lifecycle/setup` 的 `env.insert`）綁了一條測試：daemon 注入的每個 key 要嘛在清單裡、要嘛明列成「刻意不傳」。
   呼叫端自己給的同名 `--env` 不動。
 - **子 agent 不再開子 agent（使用者 2026-09-30）**：bot 經 shim 開的 pane（`pane split`／`pane new`／`tab create`／`workspace create` 補 `--env`，`agent start` 補 export）一律帶
   `AM_CHILD_OF=<母 bot_id>`；呼叫端已經有 `AM_CHILD_OF`（子代自己開的 pane）就沿用同一個值，不往下疊；呼叫者自帶的 `--env AM_CHILD_OF=…` 一律剝掉。
   沒有 bot 身份的人工 shell 不標。**有 `AM_CHILD_OF` 的 pane 打 `agent start` 一律 exit 77、不呼叫 herdr**，stderr 講明「要人手就在回報裡寫清楚，由 parent 決定另派兄弟」——
   子代只有一層，狀態都掛在同一個 parent 底下追蹤。`pane split` 不擋（子代開 dev server 之類的 pane 仍可以）。
 - `agent start` 補子 agent 的指示檔、關掉 CLI 自己的指示檔：見 §6.5i。`agent start --help`（`-h`）原樣轉給 herdr，不走 spawn 流程（以前會把 env 補送打進呼叫者自己的 pane）。目標 pane 只認明寫的 `--pane`，不退回 `$HERDR_PANE_ID`：受管的 bot 沒帶或帶空的 `--pane`（多半是前面的 `pane split` 失敗）exit 2、不呼叫 herdr；`--pane` 指到呼叫者自己的 pane 一律 exit 2——補送 env 那行會被打進它自己的輸入框（2026-10-01 實際灌了四行給使用者）。`herdr pane get` 說目標 pane 裡已經在跑 agent（別顆 bot 的 pane、拿錯的 id）也 exit 2、什麼都不送；問不到才照舊交給 herdr（2026-10-02 A issuers-1 拿錯 pane id 又灌了一行給別顆 bot）。
-- **指定身份（`--identity <名>`，issue #1775）**：母 bot 要讓子 agent 用這台的別的帳號時，寫 `herdr agent start … --identity <身份>`（`--` 之前）。身份清單是 daemon 注入母 pane 的 `AM_IDENTITIES`（單行、`;` 分隔，格式 `<kind>/<名稱>[:CLAUDE_CONFIG_DIR=…]`，只帶帳號目錄三個 key、路徑展開成那台的家目錄；本機與遠端同一條，見 `lifecycle/pane_identities.rs`）。shim 在 `exec` 之前把帳號目錄換成那個身份的，身份沒有目錄（預設帳號）就 `unset`，`--identity` 不轉給 herdr；這台沒有那個身份 exit 2、不呼叫 herdr。`AM_IDENTITIES` 不在傳遞清單：子 agent 不能再開子 agent，不往下傳。以前子 agent 只能吃母 pane 的帳號，要換身份就只剩自己起 CLI（禁止）。
+- **指定身份（`--identity <名>`，issue #1775）**：母 bot 要讓子 agent 用這台的別的帳號時，寫 `herdr agent start … --identity <身份>`（`--` 之前）。身份清單是 daemon 注入母 pane 的 `AM_IDENTITIES`（單行、`;` 分隔，格式 `<kind>/<名稱>[:CLAUDE_CONFIG_DIR=…]`，只帶帳號目錄三個 key、路徑展開成那台的家目錄；本機與遠端同一條，見 `godaemon/internal/lifecycle/setup/paneenv.go`）。shim 在 `exec` 之前把帳號目錄換成那個身份的，身份沒有目錄（預設帳號）就 `unset`，`--identity` 不轉給 herdr；這台沒有那個身份 exit 2、不呼叫 herdr。`AM_IDENTITIES` 不在傳遞清單：子 agent 不能再開子 agent，不往下傳。以前子 agent 只能吃母 pane 的帳號，要換身份就只剩自己起 CLI（禁止）。
 - `herdr agent prompt`：見 §6.5d。其他子指令 `exec` 真正的 herdr（`$AM_REAL_HERDR`，否則 `PATH` 上第一個不是自己的）。
 
 **PATH 只靠 pane env 不夠**：herdr 用 login shell 開 pane，profile 之後才跑並重建 `PATH`（macOS `path_helper` + `brew shellenv` 會把 shim 擠到後面）。
@@ -2513,7 +2513,7 @@ relay 身份由 daemon 驗證，受管 bot 的 prompt 經 daemon 解析 bot ID �
    herdr 計畫中的維護期間不動（§6.5.2）；補上對帳只在開機／重連／事件時才跑、pane-exit 事件漏了就一直畫成活的那個洞。盯梢的時間由呼叫端傳入、pane 走 herdr client，測試不睡覺。
 Child 的 `agent start` 經 daemon spawn 授權後取得一次性的 `AM_CHILD_SPAWN_ID`／`AM_CHILD_TOKEN`；daemon 只保存 token 雜湊，並以已驗證的 parent、主機、herdr session、目標 pane 與 child 名稱，在認領時綁定 child 紀錄。未認領的憑證於 15 分鐘後失效；認領前呼叫回 409 `child_not_registered`。shim 優先使用 child 憑證，帶 child headers 的 `/api/session` 與 `/ws` 不提供使用者權限；child 只能向自己的 parent relay 和使用既有唯讀查詢；不能派工或開 child。child 收掉、解除認領或 pane 確認消失後撤銷；無法確認 terminal 或 native session 身分時暫回 503，避免 pane 重用造成誤認。parent 的 hook 環境仍為相容而繼承；同一 OS 使用者刻意移除 child token 並改用繼承的 parent 憑證不在此信任邊界內。
 
-6. **`POST /api/bots/{id}/prompt`  是來源標記，不是 principal**（issue #339、#409、#556，`relay_auth.rs`）：User 沿用共用 UI token；User 未帶 Bot 身份 header 且 prompt `relay_from` 指活 bot 時，一律 403 `relay_from_token_required`（#339 相容期已在 #410 結束；歷史訊息的 `relay_unverified = 1` 保留，UI 照舊標「未驗證」）。Bot principal 必須帶成對 `X-AM-Bot-Id`＋`X-AM-Bot-Token`，後者驗該 bot 現行的 `hook_token`（pane 的 `AM_BOT_TOKEN`；hook 開關另控制 `AM_HOOK_TOKEN`）。`X-AM-Bot-Id` 或 token header 一旦出現就選了 Bot principal；欄位缺少、值錯、或混帶 UI/service 身份都拒絕，不得降為 User。Bot 省略或留空 `relay_from` 時由 daemon 以驗證過的 id 標記；明確自稱別顆 bot 回 403 `relay_from_mismatch`。
+6. **`POST /api/bots/{id}/prompt`  是來源標記，不是 principal**（issue #339、#409、#556，`godaemon/internal/relayauth`）：User 沿用共用 UI token；User 未帶 Bot 身份 header 且 prompt `relay_from` 指活 bot 時，一律 403 `relay_from_token_required`（#339 相容期已在 #410 結束；歷史訊息的 `relay_unverified = 1` 保留，UI 照舊標「未驗證」）。Bot principal 必須帶成對 `X-AM-Bot-Id`＋`X-AM-Bot-Token`，後者驗該 bot 現行的 `hook_token`（pane 的 `AM_BOT_TOKEN`；hook 開關另控制 `AM_HOOK_TOKEN`）。`X-AM-Bot-Id` 或 token header 一旦出現就選了 Bot principal；欄位缺少、值錯、或混帶 UI/service 身份都拒絕，不得降為 User。Bot 省略或留空 `relay_from` 時由 daemon 以驗證過的 id 標記；明確自稱別顆 bot 回 403 `relay_from_mismatch`。
    User 請求帶 `X-AM-Bot-Id`／`X-AM-Bot-Token` 卻無有效 Bot principal 時，在 auth 中介層先回 401，不進相容分支。未帶 Bot 身份 header 且有有效 `X-AM-Token` 的請求是 User；這保留使用者裁示接受的共用 UI token／`allow_lan` 風險，並不提供額外的人類證明。Bot 憑證沿用 hook token，User 用 credential rotation 立即失效；活 bot 重啟取得新值，停止 bot 下次啟動取得。
    `relay_from:"daemon"` 從 Bot／User HTTP 請求一律 403 `relay_from_reserved`——daemon 自己的訊息（通知、digest、child 警示、派工）都在行程內直接寫，不走 HTTP，而 `daemon` 會繞過 AGM 協調者的收件匣（§18.15）。維運腳本（`daemon-swap.sh`、`herdr-upgrade.sh`）走 service principal，不自稱 `relay_from`。
    **`relay_from` 不能是收件的那顆 bot 自己** → 400 `relay_self`：`relay_from` 的意思是「這句話不是收件者自己想的」，
@@ -2549,7 +2549,7 @@ Child 的 `agent start` 經 daemon spawn 授權後取得一次性的 `AM_CHILD_S
 **display-only** 介面（只有 `--title`／`--display-agent` 之類），不保存自訂欄位，也不會回到 `pane.list`／`pane.get`，
 拿它當歸屬的真相會在 herdr 重啟或改版後靜靜消失。改成兩條，真相在 daemon：
 
-0. **開 pane 當下就綁專案（使用者 2026-09-16 第 3 條裁示）**：shim 轉發 `AM_PROJECT_ID`（`setup.rs` 注入），
+0. **開 pane 當下就綁專案（使用者 2026-09-16 第 3 條裁示）**：shim 轉發 `AM_PROJECT_ID`（`godaemon/internal/lifecycle/setup` 注入），
    掃描時**它最優先**。這樣一來 **bot 被刪也不會失去歸屬**——否則那顆 pane 會掉成「非專案」，
    再撞上「只准一顆」的規則，被當成多餘的那一顆處理。`panes.project_id` 每輪掃描都以 env 為準覆寫，
    不留記憶體狀態；專案本身被刪掉時綁定才失效（回到沒歸屬，孤兒通知另計）。
@@ -2663,7 +2663,7 @@ Child 的 `agent start` 經 daemon spawn 授權後取得一次性的 `AM_CHILD_S
   一起算進來，按「開 shell」就可能接到某顆 bot 正在用的 build shell，使用者打的字進了別人的 pane；額度也會被 bot 的 pane 吃滿。
   要解的真正問題是「面板自己開的重啟就忘了」，建議：`open()` 開完在 `panes` 表寫一列 `purpose='host-shell'`
   （掃描下一輪照常補上 kind／歸屬，`purpose` 已有「回報不改寫 owner」的規矩），`list()` 回
-  `app.host_shells ∪ panes WHERE purpose='host-shell' AND host=?`，`close()` 同樣認這兩份。寫那一列需要 `panes.rs` 開一支小 helper
+  `app.host_shells ∪ panes WHERE purpose='host-shell' AND host=?`，`close()` 同樣認這兩份。寫那一列需要另開一支小 helper
   （或沿用 `note_purpose`），同樣請裁示。
 - **跟 E 步 GC 的交界**：面板開的 shell 沒有 `AM_*` 環境。`default_cwd` 有專案就開在專案目錄 → 掃描標 `owned_by='user'`，
   列進專案、不會被自動關，沒問題。但**主機上一個專案都沒有**時開在 `$HOME` → `owned_by='none'`：第一顆成了 scratch，
@@ -2776,7 +2776,7 @@ pid 不拿去對 listen port。agy 的登入 TUI 會在 127.0.0.1 自己開兩�
   **預覽安全邊界（#1868）**：前端建立之 `blob:` URL 與主畫面同源，伺服器回應之 CSP sandbox 對該分頁無效；實際防止 XSS 的防線是後端嚴格的 MIME 白名單（只映射到純文字、圖片、JSON 與 PDF，排除所有可執行類型）。未來若要新增 SVG 或 HTML 預覽，不能依賴 CSP 擋腳本，必須另行設計隔離容器（如獨立 sandbox iframe）。
 - **驗證跟真正讀檔是同一個 fd（issue #89，2026-09-17）**：下載（`outbox::file`）與 `GET /api/bots/{id}/local-image`
   以前都是「驗證路徑（canonicalize＋containment＋metadata）」與「用路徑名字重新 open 讀內容」分開兩步，寫得到那個目錄的
-  process（bot 自己）能在兩步之間把驗證通過的路徑換成指到界線外的符號連結。現在共用 `trusted_open`（`crates/am-base/src/trusted_open.rs`）：
+  process（bot 自己）能在兩步之間把驗證通過的路徑換成指到界線外的符號連結。現在共用 `trusted_open`：
   從信任邊界（outbox 是 `data_dir`，local-image 是專案目錄）開始逐層 `openat(2)` 帶 `O_NOFOLLOW`，是不是符號連結、打開的是哪個
   inode 由同一個系統呼叫決定；拿到的 `File` 之後所有判斷（是不是一般檔案、outbox 的擁有者邊界、大小、內容開頭）都讀同一個 fd，
   不再用路徑名字重新 open。
@@ -2802,7 +2802,7 @@ pid 不拿去對 listen port。agy 的登入 TUI 會在 127.0.0.1 自己開兩�
 
 **方向**：把「一個受管的 cargo 指令」變成 daemon 發的**租約型名額**（跟 §18.10 的 `restart`/`rebuild` 租約同一個道理，
 但輕量很多——搶不到的後果只是「慢一點」，不需要核准流程與 fence）。`cargo` PATH shim（跟 `herdr` shim 裝在同一個
-`bin/` 目錄，同一次 PATH prepend 生效，`build_scheduler.rs`／`cargo_shim.rs`）在 exec 真的 `cargo` 之前先跟 daemon
+`bin/` 目錄，同一次 PATH prepend 生效，`godaemon/internal/runners/buildslots`／`godaemon/internal/cmd/remotecargo`）在 exec 真的 `cargo` 之前先跟 daemon
 要一個名額，拿到才跑；`build`/`check`/`test`/`clippy`/`bench`/`run`/`doc`/`install` 才會經過排程，`--version`／
 `metadata`／`fmt` 這類不編譯的子指令直接放行，不多繞一次 HTTP。
 
@@ -2831,7 +2831,7 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
   舊列，等下去也只是等那一列的 TTL。
 - **名額是 TTL 租的，不是等建置跑完才還**：拿到之後 shim 背景續約（間隔取 TTL 的 1/3），跑多久都行，只要續約還在動；
   停止續約（持有者掛了、pane 被砍、行程被殺）超過 TTL 就被下一次 acquire 或背景 sweep 收回——不用去猜「這個 pid 還活著嗎」
-  （這個 codebase 本來就沒有 PID liveness 檢查，見 `pane_identity.rs` 讀的是帳號不是死活；TTL 到期是唯一的死活判準）。
+  （這個 codebase 本來就沒有 PID liveness 檢查，見 `godaemon/internal/runners/paneidentity` 讀的是帳號不是死活；TTL 到期是唯一的死活判準）。
 - **daemon 重啟不會留下永久卡住的名額**：`build_slots` 表本身活在 SQLite 裡（cargo 行程不是 daemon 的子行程，daemon
   重啟不代表建置真的停了，硬把表清空反而讓重啟後的名額數失真）；真正的保證是 TTL——沒人續約，名額最多卡 `lease_ttl_secs`
   就被收回，不會無限期卡死。
@@ -2853,7 +2853,7 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
 - `GET /api/build-slots`（在 `/api` 底下，一般 `X-AM-Token`；Bot principal 回 `403 user_only`，#812）：`{max_concurrent, cargo_jobs, test_threads, lease_ttl_secs, active, slots:[...]}`，UI／人工查現況用。Bot 的 acquire／renew／release 仍在 `/build-slots/*`。
 - **主機數據區「建置 N」**：側欄左上角主機數據區（`head-ram`，與 RAM／剩餘記憶體徽章同一區、同一套 `mem-badge` 外觀），`N`＝`total_active`（本機名額＋外部編譯主機正在跑的守門），有排隊時「建置 N＋M」，0 時淡色；主機數據區獨佔側欄頂部第二列、RAM 膠囊單行不換行；只有本機時排在 RAM 徽章右邊（放不下就整顆換到下一行），有遠端主機時排在各主機列之後（全部主機合計一顆）。手機與窄螢幕（≤1024px）側欄收成抽屜時，跟 RAM 一樣在打開側欄後的頂部看得到。狀態列不再放這顆。tooltip 每列一格：本機名額與 `remote_runs`（排隊／進行中、在哪台、purpose、bot 名、已跑多久），最後是每台建置主機的人數或「讀不到名額」。資料來自 `GET /api/build-slots`，即時更新靠 `build_slots_updated`；最近 10 秒沒收到推送才 10 秒重抓一次。
 
-#### `cargo` shim（issue 建議的 PATH wrapper；`cargo_shim.rs`，跟 `herdr_shim.rs` 同一種寫法）
+#### `cargo` shim（issue 建議的 PATH wrapper；`godaemon/internal/cmd/remotecargo`，跟 `godaemon/internal/herdrshim` 同一種寫法）
 - 沒有 bot token 也沒有 UI token 檔可讀：直接不排程，印一行 stderr 說明，直接跑（issue 要求「明講的 bypass 路徑」）。
 - **子指令的判斷（issue #195）**：cargo 的命令列是 `cargo [+toolchain] [全域旗標…] <子指令>`。shim 跳過 `+toolchain` 與全域旗標（`-Z`／`-C`／`--config`／`--color`／`--explain` 連值一起）找出真正的子指令，
   **反過來寫**：只有已知不編譯的（`metadata`／`tree`／`fmt`／`fetch`／`update`／`clean`／`add`／…，加上沒有子指令的 `--version`、`-h`）放行，其餘一律當 heavy——
@@ -2906,7 +2906,7 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
   這時才去 acquire、才受本機名額管。缺環境變數而沒轉成的（issue #138）也是落到本機、照本機名額排。`build`／`run`／…本來就不轉，照舊排。
   **`AM_DATA_DIR` 不是轉遠端的前提**（issue #417）：`scripts/check.sh` 為了不讓 daemon 測試吃到正式資料目錄會 `env -u AM_DATA_DIR`，
   以前 shim 因此每次都退回本機排隊、外部主機整段閒著。現在沒有它就不帶 `--data-dir`，helper 從設定檔推（`[server] data_dir` > 設定檔所在目錄）；
-  測試行程照樣看不到它。改 `check`／`test`／`clippy` 前後的環境時不能拿掉 `AM_DAEMON_EXE`／`AM_CONFIG_PATH`——`cargo_shim.rs` 的
+  測試行程照樣看不到它。改 `check`／`test`／`clippy` 前後的環境時不能拿掉 `AM_DAEMON_EXE`／`AM_CONFIG_PATH`——`godaemon/internal/cmd/remotecargo` 的
   `the_check_script_env_still_offloads_without_leaking_the_data_dir` 拿 `check.sh` 實際那一行去跑 shim，把兩邊綁在一起。
   daemon 連不上時遠端編譯照樣能跑（它不需要 daemon）。
 - `CARGO_BUILD_JOBS` 由 daemon 的 acquire 回應決定（`build.cargo_jobs`，預設 2），不吃 cargo 自己抓核心數的預設值。
@@ -2963,12 +2963,12 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
   其他段（含 `[[hosts]]`）仍只在啟動與 `ConfigStore::update` 時載入（要連著 TOML→SQLite 投影一起處理）。已發出的名額不受影響：`max_concurrent` 調小時不收回已持有的，只是不再放新的。
 
 #### 跟 `cargo-slot.sh` 並存（issue #90 交辦時的現況）
-這支手動腳本目前還有其他子 agent 在用，**這次改動不動它**。新機制透過 `lifecycle::setup.rs::install_shim` 在**下一次
+這支手動腳本目前還有其他子 agent 在用，**這次改動不動它**。新機制透過 `godaemon/internal/lifecycle/setup` 在**下一次
 daemon 換版並重啟後**才會裝進新起的 bot pane（跟 herdr shim 一樣，裝的時機是 bot 啟動時，不是熱更新），對現有已經在跑的
 pane 沒有立即影響。等這套機制在正式環境跑穩，`cargo-slot.sh` 可以退場，但那是後續的事，不在這次改動範圍。
 
 #### 沒做的（issue 的 Non-goals／留給以後）
-- **RAM／記憶體壓力沒有影響准駁**：純靜態的名額數上限。這台機器已經有 `memstat.rs` 每 15 秒取樣的可用記憶體快照，
+- **RAM／記憶體壓力沒有影響准駁**：純靜態的名額數上限。這台機器已經有 `godaemon/internal/memproc` 每 15 秒取樣的可用記憶體快照，
   未來要做「記憶體緊張時降名額數」可以直接接那個快照，這裡先留著介面（`acquire` 只吃 `max_concurrent` 一個門檻，
   換成讀記憶體不需要動呼叫端）。
 - **沒有 UI 面板**：現況只到 `GET /api/build-slots` 這個 API，前端顯示留給下一步。
@@ -3015,7 +3015,7 @@ Fleet operator（使用者 2026-11-18）：`[agents] fleet_operators = ["<bot_id
 - **分享用 bot 的生命週期只能 start／restart**（使用者 2026-11-27 授權：遠端守門等新規則要重啟才套用）：`POST /bots/{id}/start|restart` 放行，restart 與使用者重啟同樣 resume 保留對話；log 帶 `share=true`。一般 bot 與 AGM 角色對分享用 bot 照舊 403。
 - **代使用者確認 Codex Stop hook 信任**（使用者 2026-11-18）：`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust` 對 fleet operator 放行（路由仍是 UserOnly，其他 bot、operator 的 child、AGM 角色照舊 403 `user_only`）；信任時記一行 log（`op="codex_stop_hook_trust"`、`host`）。
 - **不能做**：刪專案、改角色、credential rotate、改 identity／args／persona、新增身份與身份 login／logout、fork／promote／rewind／login、讀訊息與附件、對分享用 bot 做 start／restart 與改 model／effort／fast 以外的事（stop、interrupt、刪除、讀 terminal、分享設定；外部使用者在用、內容可能敏感）、碰別人的 child、刪或還原自己、stop、刪或還原 AGM 角色（巡檢／協調者）、host／shell／ui-token 類的 User-only 路由。
-- **實作**：`api.rs` 的 `fleet_operator_over`（路徑範圍，`authorize_bot_path`）與 `fleet_operator_route`（UserOrAgm 閘）；`patch_bot` 對「目標不在 caller 自己 bot 樹」的 Bot principal 一律套四欄白名單，`env` 另由 `patch_env_allowed` 驗 `fleet_operator_over`；刪身份由 UserOrAgm 閘的 `fleet_identity_delete` 放行、`delete_identity` 再驗一次。放行時記一行 info log `fleet operator cross-project bot operation`（caller、target bot、專案、操作、`share`）。
+- **實作**：`godaemon/internal/api` 的 `fleet_operator_over`（路徑範圍，`authorize_bot_path`）與 `fleet_operator_route`（UserOrAgm 閘）；`patch_bot` 對「目標不在 caller 自己 bot 樹」的 Bot principal 一律套四欄白名單，`env` 另由 `patch_env_allowed` 驗 `fleet_operator_over`；刪身份由 UserOrAgm 閘的 `fleet_identity_delete` 放行、`delete_identity` 再驗一次。放行時記一行 info log `fleet operator cross-project bot operation`（caller、target bot、專案、操作、`share`）。
 - **CLI**：`agm bot start|stop|restart|set|delete <bot_id>` 沒有本地的專案檢查，直接交給 daemon 判斷，跨專案 bot 可直接用；`agm bot set <id> --env KEY=VALUE --env-unset KEY`（送 `env_merge`，由 daemon 合併，跨專案讀不到現有 env 也能用）、`agm identity delete <name> [--host]`。
 
 使用者時區（#2047，2026-11-17）：`[agents] user_time_zone`（IANA 名稱，沒寫＝`Asia/Taipei`）可在設定改，`PUT /api/settings/time-zone` 寫入。agent md 最前面會注入「使用者時區」一段（對話時間換算成該時區並標 UTC 偏移，如 `(+8)`）；CLI 的 `timeZone` 也跟著同一值。新啟動的 bot 套用，已在跑的 bot 不重讀。
@@ -3089,7 +3089,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   - **真實大小重測（2026-12-04，ag2、neon-low、`AGY_CLI_AUTO_COMPACT_OVERRIDE=40K`、拋棄式目錄）**：注入內容＝一顆 bot 的 `instructions.md` 原檔（41 KB）＋兩條埋入的測試規則（中段 `M1`：shell 腳本檔名加 `.zz.sh`；尾段 `T1`：`GLACIER-88`）。第 8 回合第一次壓縮後答 5/5（M1、T1、子 agent 名稱前綴 `$AM_AGENT_NAME-`、rm 的 `"${D:?}"` 寫法、瀏覽器工具 agent-browser）；第 11 回合第二次壓縮後也 5/5。摘要保留了規則，因此目前不做壓縮後重注入（不改程式）。若日後某份摘要漏掉規則，再依 `CHECKPOINT` 筆數補注入。
   - **非 AG Man 的 agy** 沒有 `AM_BOT_ID`，dispatcher 直接 `{}`，不讀任何檔。
 - **接回時的重讀估價（claude ≥ 2.1.337）**：claude 在 resume／fork 的 `SessionStart` 帶 `prompt_cache_likely_expired`、`estimated_cache_write_usd`、`context_tokens`、`seconds_since_last_response`（2.1.352 真機擷取確認欄位名）。daemon 收到就寫進該 run 的 `status_json._agm_resume_cache`（`{session_id, likely_expired, estimated_cache_write_usd?, context_tokens?, seconds_since_last_response?, source, at}`；`hookproc/events.go` identity），statusLine 重繪沒有實際用量（`current_usage` 空、`used_percentage`／`total_input_tokens` 為 0）且同 session 時沿用，第一筆實際用量或換 session 就拿掉（`resumecontext.RetainResumeCache`）。run JSON 投影成 `resume_cache`（API.md）。網頁輸入框上方：`likely_expired` 且有估價、不在回合中時，以「剛接回，快取已冷：送出會重讀 82K ≈ $0.66」取代一般冷快取提示；手機晶片縮成「接回 ≈ $0.66」（`lib/resumeCache.ts`）。不加欄位、不改 schema。
-- **daemon**（`cache_clock.rs`）：run JSON 帶 `last_api_at` 與 `cache_ttl_secs`（API.md「run 的附加欄位」）。不加欄位，用現有資料推算、取最晚：
+- **daemon**（`godaemon/internal/cacheclock`）：run JSON 帶 `last_api_at` 與 `cache_ttl_secs`（API.md「run 的附加欄位」）。不加欄位，用現有資料推算、取最晚：
   最近一筆非 queued 回合的 `completed_at`；claude statusLine 的 API 指紋（`cost.total_api_duration_ms`、`context_window` 的用量）真的變了的那一刻
   （閒置重繪不算，記憶體帳，daemon 重啟後退回回合時間）；`blocked` 的 `agent_status_since`。回合進行中＝熱，給投影當下的時間。
   TTL：claude 3600 秒；codex 不會因閒置冷掉、grok 不知道，都不帶（`cache_clock::ttl_secs` 為 `None`，`never_cools` 標出 codex）。回合收尾時（`emit_turn` 收成終態）多推一次 `bot_status`，倒數從真正的收尾時間開始。
@@ -3099,7 +3099,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   **claude-api 主力膠囊**（`apiChipCache`）：倒數樣式與 CLI bot 完全一致（綠／黃／紅三級與已涼回到一般底色，回合中滿條）；資料來源為 `GET /api/bots/{id}/api-usage` 的 `cache`（`last_request_at`、`ttl_secs`、`expires_at`、`working`），以 `expires_at` 與 `ttl_secs` 計算剩餘比例。膠囊列多顆 api bot 沿用 `useApiTurnCosts` 共用訂閱（idle 15 秒、in-flight 3 秒輪詢，同 bot 複數訂閱不重複打 API），倒數本身每 15s／5s 只做純前端計算、不每秒發請求。
 - **Codex 快取提示（使用者 2026-10-24）**：狀態列固定顯示「codex 必快取」，不再以舊 rollout TTL 顯示倒數、已冷或輸入框重寫警示；沒有讀數與工作中均一致。rollout 的 context token 資料仍使用。以下熱冷顯示規則僅適用 Claude。
   Codex 沒有 context 讀數時仍提供手動「壓縮」入口；按鈕只在正在執行且閒置時可用，後端維持既有送出守門。
-- **快取狀態的顯示（`prompt_cache.rs`、`StatusCache`、`ComposerCostHint`；使用者 2026-10-04）**：送出之前就讓人看到代價——狀態列常駐「快取 熱（剩 N 分）／已冷」，輸入框只在冷時警示（UI-DECISIONS）。只做 claude 與 codex，grok 完全不顯示。
+- **快取狀態的顯示（`godaemon/internal/promptcache`、`StatusCache`、`ComposerCostHint`；使用者 2026-10-04）**：送出之前就讓人看到代價——狀態列常駐「快取 熱（剩 N 分）／已冷」，輸入框只在冷時警示（UI-DECISIONS）。只做 claude 與 codex，grok 完全不顯示。
   run JSON 另帶 `prompt_cache`（API.md）：claude 從 `runs.status_json` 的 statusLine `prompt_cache`（≥ 2.1.289）與 `context_window` 挑精簡欄位（**不外送原文**，
   `source:"statusline"`）；沒有這塊（舊版 claude）為 `null`。codex 沒有 statusLine，巡邏（`update_watch::sweep_runs`，30 秒）對每顆本機 codex run 讀它的
   rollout（`$CODEX_HOME/sessions/…/rollout-*-<native_session_id>.jsonl`，沿用 `codex_session_log`）**新增的整行**——記路徑與位移，不整檔重讀；第一次只讀檔尾 256 KB——
@@ -3115,7 +3115,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   網頁：有 `prompt_cache` 就一律用它判熱冷（`warm`＋`expires_at`，閒置時 `warm:true` 也以時間為準），冷了寫「送出這則會重寫約 N K」；
   沒有（舊版 claude、codex 還沒讀到 rollout、舊 daemon）才退回 `last_api_at`＋`cache_ttl_secs` 推算。回合進行中不顯示過期。只提示，不擋送出。
 
-### 6.5k 主力 bot 的 prompt cache 保溫與熱壓（`primary_keep_warm.rs`，使用者 2026-10-04）
+### 6.5k 主力 bot 的 prompt cache 保溫與熱壓（`godaemon/internal/keepwarm`，使用者 2026-10-04）
 
 名詞：58 分那則 `any updates` 叫**保溫**（keep-warm），bot 對它的回覆叫**保溫回覆**，壓縮叫**熱壓**（warm compact；2026-12-05 #2324 改為保溫之後再 58 分，見下），過了 TTL 叫**涼掉**（cold）。
 
@@ -3185,8 +3185,8 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   例外是有獨立 rollout 證據的自動壓縮中間狀態：本輪實際送達時間 `turn.delivered_at` 之後有 `compacted`、且沒有後續 assistant item，才可剝除壓縮 history cell；剝完沒有正文就不落訊息、不收 turn、也不推進畫面游標，等 hook／後續畫面並沿用既有 stuck-turn 逾時。之後出現真正回答只落一次並收尾。
   rollout 綁定本機 project host＋bot 的 CODEX_HOME＋run 的 native_session_id，讀尾端 4 MiB；不用排隊時的 `created_at` 當採證起點，缺少或無法解析 `delivered_at` 就不採證據。送達前的事件、replacement_history 裡重播的 assistant 都不算新輸出。rollout 不可讀（含遠端）時不憑相同字樣吞掉正常回答。
   無 prompt 的 Codex external 回合比對上一則 assistant 時忽略排版空白，避免重落 hook 回覆；沒有已知 turn 輸入的 hookless 擷取不推斷壓縮事件。
-- **壓縮中（`compacting.rs`，issue #1770）**：claude 的 `PreCompact` hook（`claude_settings` 與遠端 hook.sh 同一份設定，手動、閒置、自動壓縮都送）把這顆 run 標成「壓縮中」，記憶體帳，投影成 run 的 `compacting_since`。收掉的時機是壓縮做完的 `PostCompact`（issue #2227 起註冊）或 `SessionStart`（source=compact）、`Stop`／`StopFailure`、終端備援把回合收掉；hook 來的標記開始 3 秒後，主對話（非子 agent）又來 `PreToolUse`／`PostToolUse`／`UserPromptSubmit`／`Notification` 也收掉（#2323：壓縮中主對話不跑工具，有這些事件代表 CLI 放棄了壓縮），或超過 10 分鐘；超時後新 hook／spinner 會重開標記並以新時間計時，未超時的重複訊號保留原時間。終端備援讀到畫面上 `Compacting conversation…` spinner 也會標（畫面消失只收掉自己標的）。網頁側欄與對話區寫「壓縮中…」，燈號照舊。遠端 bot 要重啟才會裝上新的 `PreCompact` 設定。
-- **壓縮說明（`compaction.rs`，issue #1759）**：claude 壓縮對話不送 Stop，只送 SubagentStop 與 `SessionStart`（`source: "compact"`），pane 轉 working 時已開了一筆沒有 prompt 的 external 回合。
+- **壓縮中（`godaemon/internal/compacting`，issue #1770）**：claude 的 `PreCompact` hook（`claude_settings` 與遠端 hook.sh 同一份設定，手動、閒置、自動壓縮都送）把這顆 run 標成「壓縮中」，記憶體帳，投影成 run 的 `compacting_since`。收掉的時機是壓縮做完的 `PostCompact`（issue #2227 起註冊）或 `SessionStart`（source=compact）、`Stop`／`StopFailure`、終端備援把回合收掉；hook 來的標記開始 3 秒後，主對話（非子 agent）又來 `PreToolUse`／`PostToolUse`／`UserPromptSubmit`／`Notification` 也收掉（#2323：壓縮中主對話不跑工具，有這些事件代表 CLI 放棄了壓縮），或超過 10 分鐘；超時後新 hook／spinner 會重開標記並以新時間計時，未超時的重複訊號保留原時間。終端備援讀到畫面上 `Compacting conversation…` spinner 也會標（畫面消失只收掉自己標的）。網頁側欄與對話區寫「壓縮中…」，燈號照舊。遠端 bot 要重啟才會裝上新的 `PreCompact` 設定。
+- **壓縮說明（`godaemon/internal/lifecycle/compaction`，issue #1759）**：claude 壓縮對話不送 Stop，只送 SubagentStop 與 `SessionStart`（`source: "compact"`），pane 轉 working 時已開了一筆沒有 prompt 的 external 回合。
   收到 compact 的 SessionStart：讀 transcript 尾端最後一個 `compact_boundary`（本機 daemon 自己讀；遠端由 hook.sh 在那台讀好、帶 `agm_compact`），寫一則系統訊息——
   「Claude 閒置壓縮」（boundary 後跟著 `Compacted while idle…`）、「Claude 自動壓縮（context 快滿）」（trigger=auto）、「手動 /compact」（trigger=manual），附 tokens 前→後；讀不到就寫「Claude 壓縮了對話」。
   15 分鐘內有熱壓收據的手動壓縮是熱壓本身，已有「主力熱壓」說明，不再寫；兩分鐘內已有壓縮說明也不重寫（收件匣重播）。
@@ -3202,7 +3202,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 **分岔增聘（C 期，2026-11，`agm hire --fork-from`）**：manager 增聘 codex 成員時可指定來源 codex bot（同專案、同主機、有 session）。新成員第一次啟動用 `codex fork <來源 session>` 接著同一段脈絡分岔，之後重啟走它自己的 session，不再從來源分岔。來源記在 config（`fork_from`），不進 DB、不升 schema；增聘不設池容量限制。`agm peers --for <track>` 在同 track 有 codex 執行者正忙、而且有 session 時回 `fork_suggestion`，只是提示給 manager，不自動分岔。
 
-**角色 policy 與 bot 覆寫（B 期，2026-11）**：保溫與熱壓的門檻不再只有常數。生效順序 bot 覆寫（`bots.runtime_override_json`）> 角色 policy（`projects.role_policy_json`，依 bot 的角色）> 預設（`58` 分保溫、熱壓＝保溫後 58 分且 20 萬 token；`hot_compact_after_min`／`hot_compact_min_pct` 明確設了才改從錨點算／百分比，預設 policy 為空＝行為完全不變，不偷偷幫管理者開保溫）。kind 預設 `context_tokens`＝400000（`am-config::runtime_params::default_context_tokens_for`，只在 bot 覆寫與角色 policy 都沒設時生效，`am-base::runtime_policy::effective_for_bot`）：agy 只在分享 bot 或明確設定時套用：以 `AGY_CLI_AUTO_COMPACT_OVERRIDE=<tokens>`（pane env，夾在 agy 視窗 1048576 內；agy 1.5.24 真機在 40K 確認會自動壓縮，1.6.0 binary 與 changelog 仍認這個變數）讓 agy 自己在上限自動壓縮，不進 `policy_rev`；沒設時不帶，照舊由下面的 40 萬閒置 `/compact` 兜底；**claude 預設 40 萬（#2324）**：非分享 claude 沒設時只補 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`，不改模型、不加 `[1m]`（`runtime_overlay::Apply::ClaudeDefault`），因為 40 萬 > 200k 的既有規則只套用在明確設定上；它會讓既有 claude bot 的 `policy_rev` 變，顯示「待套用（需重啟）」，不會自動重啟。agy 自動壓縮的錨點是 `agy-ctx:{run}:{最近一個完成、非保溫的回合 id}`，同一錨點只送一次，新回合後才可再送。`keep_warm` 讓非主力的 claude 也保溫（管理者預設建議開，顧問關），`keep_warm: false` 可關掉主力的保溫；codex 永不保溫（現有規則不變）。保溫對象＝`keep_warm` 有值就以它為準，否則是主力。換算與合併在 `am-base::runtime_policy`（[`effective`]／[`KeepWarmTuning`]），保溫判斷 `decide_with`；驗證在 daemon `role_policy.rs`（依 bot kind 的 context 視窗，保溫分鐘 < TTL）。context 的啟動參數重用 `am-config::runtime_params::launch_params`（claude `CLAUDE_CODE_AUTO_COMPACT_WINDOW`＋超過 200k 用 `[1m]`；codex `-c model_auto_compact_token_limit=N`），context 只來自 bot 覆寫或角色 policy；policy 變了 run 標「待套用（需重啟）」，以 `runs.policy_rev`（v79）比對。codex 注入的指示除名稱段外逐字相同（測試鎖住），prompt cache 前綴才共用得到。
+**角色 policy 與 bot 覆寫（B 期，2026-11）**：保溫與熱壓的門檻不再只有常數。生效順序 bot 覆寫（`bots.runtime_override_json`）> 角色 policy（`projects.role_policy_json`，依 bot 的角色）> 預設（`58` 分保溫、熱壓＝保溫後 58 分且 20 萬 token；`hot_compact_after_min`／`hot_compact_min_pct` 明確設了才改從錨點算／百分比，預設 policy 為空＝行為完全不變，不偷偷幫管理者開保溫）。kind 預設 `context_tokens`＝400000（`am-config::runtime_params::default_context_tokens_for`，只在 bot 覆寫與角色 policy 都沒設時生效，`am-base::runtime_policy::effective_for_bot`）：agy 只在分享 bot 或明確設定時套用：以 `AGY_CLI_AUTO_COMPACT_OVERRIDE=<tokens>`（pane env，夾在 agy 視窗 1048576 內；agy 1.5.24 真機在 40K 確認會自動壓縮，1.6.0 binary 與 changelog 仍認這個變數）讓 agy 自己在上限自動壓縮，不進 `policy_rev`；沒設時不帶，照舊由下面的 40 萬閒置 `/compact` 兜底；**claude 預設 40 萬（#2324）**：非分享 claude 沒設時只補 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`，不改模型、不加 `[1m]`（`runtime_overlay::Apply::ClaudeDefault`），因為 40 萬 > 200k 的既有規則只套用在明確設定上；它會讓既有 claude bot 的 `policy_rev` 變，顯示「待套用（需重啟）」，不會自動重啟。agy 自動壓縮的錨點是 `agy-ctx:{run}:{最近一個完成、非保溫的回合 id}`，同一錨點只送一次，新回合後才可再送。`keep_warm` 讓非主力的 claude 也保溫（管理者預設建議開，顧問關），`keep_warm: false` 可關掉主力的保溫；codex 永不保溫（現有規則不變）。保溫對象＝`keep_warm` 有值就以它為準，否則是主力。換算與合併在 `am-base::runtime_policy`（[`effective`]／[`KeepWarmTuning`]），保溫判斷 `decide_with`；驗證在 daemon `godaemon/internal/runtimepolicy`（依 bot kind 的 context 視窗，保溫分鐘 < TTL）。context 的啟動參數重用 `am-config::runtime_params::launch_params`（claude `CLAUDE_CODE_AUTO_COMPACT_WINDOW`＋超過 200k 用 `[1m]`；codex `-c model_auto_compact_token_limit=N`），context 只來自 bot 覆寫或角色 policy；policy 變了 run 標「待套用（需重啟）」，以 `runs.policy_rev`（v79）比對。codex 注入的指示除名稱段外逐字相同（測試鎖住），prompt cache 前綴才共用得到。
 
 ### 6.5.1 採用使用者的 Herdr `default` session
 
@@ -3277,7 +3277,7 @@ claude 用 `AskUserQuestion` 問、使用者答完（網頁或終端答的都一
   掛在**這一回合**（對話裡最新、不是 `queued` 的那筆）、`created_at` 用答完的時間（transcript 的時間戳）：排在回合中間，不是 Stop 才補進去的那一刻。它不是使用者打的 prompt：不開回合、不進送出或排隊、沒有倒回鍵。
 - **訊息 id＝`ask:<conversation_id>:<tool_use_id>`，`INSERT OR IGNORE`**：hook 重送、spool replay、Stop 補讀、PostToolUse 與補讀同時到，最後都只有一列，也只發一次 `message_added`。`tool_use_id` 要帶對話 id：fork／resume 會把整份 transcript 帶過去。
   `supervisor::responder::answered_since` 的「這回合有沒有系統說明」要排除 `ask:` 開頭的 id（它們是正常對話內容，不是收尾說明）。
-- **資料來源（`ask_answers.rs`）**：
+- **資料來源（`godaemon/internal/lifecycle/askanswers`）**：
   1. **回合結束時讀 transcript（主要）**：`Stop`／`StopFailure` 的 hook 處理完（`hookrecv::process` 收尾，終端打字開的外部回合要等 Stop 才建立，這時「最新的回合」才是對的那一個）之後，讀 transcript 尾巴 512 KiB，找每個有對應 `tool_result` 的 `AskUserQuestion`。claude 自己寫的 `toolUseResult` 是結構化的
      （`questions`、`answers: {題目: 答案}`、`annotations.<題目>.notes`），網頁答的、終端答的、舊版 `The user answered:` 都一樣；取消是 `The user did not answer the questions.`／`The user doesn't want to proceed…`（`toolUseResult: "User rejected tool use"`）→ 每題記「沒有回答」。
      **認不出形狀的 `tool_result` 一律不記**，不會把它當成取消。不需要改任何 bot 的設定：已經在跑的 session 也補得到。只收這一回合開始之後（留 2 秒時鐘餘裕）答的，fork／resume 帶來的舊提問不補。
@@ -3307,7 +3307,7 @@ claude 下載新版後只能靠重啟套用（`runs.update_notice`，§3.1）。
   | 以上都不中 | — | 重啟 |
 
   **前端計數（#1911）**：子 agent（`Skip::Child`）與 default session（`Skip::DefaultSession`）是「永遠不會被一鍵重啟」，不是暫時在忙——`updateBatchCounts` 把它們放進獨立的 `passive`，不進 `ready`、也不進 `busy`，所以 header 灰色 `⇑N`（`RestartChip`／手機 `MergedUpdateChip`）只算符合資格、暫時在忙的；沒有 ready 也沒有 busy 時整顆隱藏。這兩種 bot 的新版資訊留在那一列自己的被動提示（`passiveUpdateHint`，掛在 `UpdateBadge` 的 tooltip）：子 agent 寫「新版已安裝，由父 Bot 安排重啟」。不通知 parent。
-  **一次升級一顆晶片、點一下一條龍（2026-11-25）**：確認後網頁只送一個 `POST /api/update-chain`（要裝的主機與版本），安裝→重啟閒置的 Bot→把忙的排成閒下來自動重啟全由 daemon 串（`update_chain.rs`，API §12.7b）：每台走既有 `cli-update`（同一台的 claude 與 codex 依序裝，前一筆收尾才開下一筆），全部成功才對每個 `(kind, host)` 走範圍批次重啟、再把仍在忙的排進 `update-restart`；任一項失敗就不再開排隊的，只對已裝好的範圍照樣重啟與排程，推 `update_chain_done` `ok:false`（2026-11-26：避免裝了新版沒人重啟）。建立途中 daemon 掛掉、恢復後沒有任何成員的串接判失敗。串接有從 `started_at` 起算的 30 分總時限（issue #2209）：安裝一直卡在 running（串接永遠收不掉、網頁晶片一直轉）時，逾時就以 `chain_timeout` `ok:false` 收尾，已裝好的照樣重啟與排程；daemon 重啟後接手同樣套用，已逾時的開機即收尾。串接狀態存 `cli_update_chains`，網頁關掉或 daemon 重啟都照跑（重啟後重跑重啟階段，不重複重啟／排程）。codex 串接內不再自己重啟（`restart_status: chained`），與 claude 統一由串接做一次；單獨走 `cli-update` 的 codex 仍照舊自動重啟閒置的。網頁只顯示 daemon 進度（`cli_update_progress`／`update_chain_progress`／`update_chain_done`，`/api/state` 的 `update_chains` 對帳）。
+  **一次升級一顆晶片、點一下一條龍（2026-11-25）**：確認後網頁只送一個 `POST /api/update-chain`（要裝的主機與版本），安裝→重啟閒置的 Bot→把忙的排成閒下來自動重啟全由 daemon 串（`godaemon/internal/runners/updatechain`，API §12.7b）：每台走既有 `cli-update`（同一台的 claude 與 codex 依序裝，前一筆收尾才開下一筆），全部成功才對每個 `(kind, host)` 走範圍批次重啟、再把仍在忙的排進 `update-restart`；任一項失敗就不再開排隊的，只對已裝好的範圍照樣重啟與排程，推 `update_chain_done` `ok:false`（2026-11-26：避免裝了新版沒人重啟）。建立途中 daemon 掛掉、恢復後沒有任何成員的串接判失敗。串接有從 `started_at` 起算的 30 分總時限（issue #2209）：安裝一直卡在 running（串接永遠收不掉、網頁晶片一直轉）時，逾時就以 `chain_timeout` `ok:false` 收尾，已裝好的照樣重啟與排程；daemon 重啟後接手同樣套用，已逾時的開機即收尾。串接狀態存 `cli_update_chains`，網頁關掉或 daemon 重啟都照跑（重啟後重跑重啟階段，不重複重啟／排程）。codex 串接內不再自己重啟（`restart_status: chained`），與 claude 統一由串接做一次；單獨走 `cli-update` 的 codex 仍照舊自動重啟閒置的。網頁只顯示 daemon 進度（`cli_update_progress`／`update_chain_progress`／`update_chain_done`，`/api/state` 的 `update_chains` 對帳）。
 
   **子 agent 不給重啟入口（#1911）**：daemon 的 `/api/bots/{id}/restart` 對子 agent 一律 409（`refuse_child_restart`，§6.5a）。前端以共用的 `isChildBot`（`managed_by=child` 或有 `parent_bot_id`，跟 `neverRestartedReason` 同一條判斷）關掉所有會打 `/restart` 的入口：`UpdateBadge` 的 dot／inline 改畫不可點的被動提示（chip 版不畫）、`RuntimeDriftBadge` 的 ⟳ 改被動「待父 Bot 重啟」（codex fast 當場套用走 PATCH，照舊）、`BotSettingsPanel` 的橫幅只留文字「設定要重啟才生效，由父 Bot 安排重啟」、不放「立即重啟」。
 
@@ -3318,14 +3318,14 @@ claude 下載新版後只能靠重啟套用（`runs.update_notice`，§3.1）。
 
   **2026-09-22 修**：以前候選直接限定 `kind == claude`，codex 有更新時整顆連候選都不算，`header`／批次框
   上完全看不到（使用者：「codex 有更新怎沒出現在 header」）。codex 的更新通知本來就分兩種
-  （`codex_update.rs`）：磁碟**已經裝好**、這個 run 還跑舊版（notice 含「已安裝」）跟 claude 一樣重啟就換，
+  （`godaemon/internal/codexupdate`）：磁碟**已經裝好**、這個 run 還跑舊版（notice 含「已安裝」）跟 claude 一樣重啟就換，
   現在會一起進批次；新版**還沒安裝**（notice 含「需安裝」）重啟換不到東西，改成「是候選但被跳過」而不是
   「整個不算」——一樣會出現在 header 與確認框的跳過名單裡，講清楚要先手動安裝，不會像以前那樣默默消失。
   **codex 需安裝（2026-09-25，使用者：「codex 的 upgrade 也和 claude 用一樣的方式出現在 header」）**：header 在一般那顆旁邊另有一顆警示色的
   ⌃⌃ N（N＝那台還寫著「需安裝」的 codex 數），點下去是同一種確認框——左 changelog（`UpdateChangelog kind="codex"`；每版內容是 release body 原文，保留它自己的 `## New Features` 等二級標題，`## Changelog` 之後的 PR 流水帳不帶，#1392）、右影響分析（`kind=codex`，同一版只派一次）、
   下面列出裝好後會重啟的那台閒置 codex 與會跳過的（在忙、子 agent）。確認框標題的版本取那台「需安裝」通知裡**最新的目標**；
   沒有任何 run 帶「需安裝」（沒有 codex 在跑）時改看上游快照：第一台落後的主機（本機優先）、目標取快照的 `target_version`，daemon 核對目標時只有成功查完且沒有 pending notice 才退回快照（那台要落後才算，`upstream_update::behind_target_for_host`，2026-09-29 使用者）；active-run、bot 或 bot-host DB 讀取失敗回可重試 503，不用快照代替，也不開始安裝；
-  確認後 `POST /api/hosts/{name}/cli-update {kind:"codex",target_version}`（API §12.7a，`cli_update.rs`），daemon 綁定這一版（#569）：
+  確認後 `POST /api/hosts/{name}/cli-update {kind:"codex",target_version}`（API §12.7a，`godaemon/internal/runners/cliupdate`），daemon 綁定這一版（#569）：
   0. `target_version` 要等於 daemon 眼中那台「需安裝」通知的最新目標，不同（舊分頁、剛有新版、已經裝好沒有「需安裝」）409 `stale_target`，什麼都不跑；
   1. 讀安裝前的 `codex --version`（讀不到就不裝）；已經 `>= target_version` 就不跑安裝指令，直接到第 4 步（`already_installed:true`）；
   2. 在那台跑**寫死的**官方安裝指令 `curl --proto '=https' --proto-redir '=https' -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh`（僅允許 HTTPS 下載與重新導向；本機 `/bin/sh -c`，遠端走既有 ssh 執行路徑；逾時 5 分鐘；輸出寫 `<data_dir>/cli-update.log`）；
@@ -3394,7 +3394,7 @@ claude 下載新版後只能靠重啟套用（`runs.update_notice`，§3.1）。
 ### 6.9b herdr 一鍵更新（完整重啟版）
 
 **擋新派送**（#893）：開維護窗口後、複查閒置**之前**先把 phase 設成 `stopping`——`stopping`／`restarting`／`rolling_back` 三個階段，`MaintenancePort::window_held`（`lifecycle::prompt`、排隊 flush 的入場閘門，AGM 派工遇到 409 就留在佇列）回 409 `herdr_updating`（`sent:false`、`retryable:true`），不送任何字也不建 turn；複查發現又忙起來就退回 `waiting_idle`、閘門重開。`resuming` 起恢復。
-header 的 herdr 徽章確認後 `POST /api/hosts/{name}/herdr-update`（API §12.7b，`daemon/src/herdr_upgrade.rs`）。不用 live handoff：
+header 的 herdr 徽章確認後 `POST /api/hosts/{name}/herdr-update`（API §12.7b，`godaemon/internal/runners/herdrupgrade`）。不用 live handoff：
 換 binary → 在維護窗口（§6.5.2）裡重啟這顆 daemon 的 herdr server → 頂層 bot `resume_native` 接回。本機與非 `shared_session` 遠端共用同一份階段流程及可替換操作介面；遠端檔案、下載、校驗與服務管理器動作全部經該主機 `HostConn` 的 SSH 執行，ping 也用該主機 client。`shared_session=true` 仍回 409，提示確認沒有其他 daemon 後到主機設定關閉共用 session；本流程不更改設定。同一顆 daemon 同時只跑一個，進行中的狀態只在記憶體（`GET /api/state` 的 `herdr_updates`）。**跟 CLI 安裝（cli-update，API §12.7a）互斥**：同一台有 `running` 的 cli-update 列就 409 `cli_update_in_progress`；同一台 herdr 更新在跑時 `POST /hosts/{name}/cli-update` 回 409 `herdr_update_in_progress`（兩邊都是先佔自己的位、再看對方，同時開的最壞結果是互相退讓）。更新後不需要另外重寫 shim：shim 內容來自 daemon binary（開機與遠端連線時 `shim_refresh`），binary 路徑不變，接回的 bot 啟動時也會重裝自己的 shim。
 
 1. `downloading`：先做重啟前的檢查（Linux `systemctl --user is-active herdr@<session>.service` 要是 active；macOS `launchctl print` 要有 job；server 不是它們在管的，`restart` 會另外起一顆搶 socket，不通就 `restart_unsupported`，連下載都不做）。
@@ -3416,7 +3416,7 @@ header 的 herdr 徽章確認後 `POST /api/hosts/{name}/herdr-update`（API §1
 每一步附加到 `<data_dir>/herdr-update.log`（`時間 update_id 目標版 phase 訊息`）。daemon 半途重啟時沒有接手：窗口 30 分鐘自己到期，換到一半的話 `.bak` 在旁邊、log 寫著做到哪。
 
 **沒在用的 CLI 不跳更新，下次登入前才更新（#2316，使用者 2026-12-05：「用戶沒有使用的模型 不跳更新 因為沒必要 下次登錄之前更新就好了」）**：
-- **「在用」以 主機＋kind 為單位**，只有一份判斷函式（`daemon/src/runners/upstream_update.rs` 的 `in_use_from`／`kind_in_use`）。三個都成立才是**沒在用**：① 工具探測確定預設帳號未登入（`logged_in == Some(false)`；問不到 `None` 算在用）；② 那台那個 kind 沒有任何命名身份是已登入或狀態不明；③ 那台沒有那個 kind 正在跑的 run（`runs.state` 為 starting／running／stopping，含子 agent）。herdr 與 API kind 不適用，一律在用。已停用的 kind 照現況整個排除。
+- **「在用」以 主機＋kind 為單位**，只有一份判斷函式（`godaemon/internal/upstreamupdate` 的 `in_use_from`／`kind_in_use`）。三個都成立才是**沒在用**：① 工具探測確定預設帳號未登入（`logged_in == Some(false)`；問不到 `None` 算在用）；② 那台那個 kind 沒有任何命名身份是已登入或狀態不明；③ 那台沒有那個 kind 正在跑的 run（`runs.state` 為 starting／running／stopping，含子 agent）。herdr 與 API kind 不適用，一律在用。已停用的 kind 照現況整個排除。
 - **快照帶 `hosts[].in_use`**（缺欄位視為在用）。`behind` 永遠是真實值（登入前更新要用）；`has_update`、通知文字、推播、自動更新，以及前端的 claude／codex／grok／agy 更新 plan 與安裝待辦，都只看在用的主機。一台在用落後、一台沒在用落後，只提在用那台。
 - **全部主機都沒在用**：不推播、不跳 toast、不畫頁首晶片。沒在用時略過的版本**不記成已通知**，之後那台變成在用（例如登入完成）而仍落後，下一輪巡檢照常提示。
 - **登入前更新**：使用者從 AG Man 按登入（更新檢查、額度列、身份列、bot 設定、快速新增、引導頁、`loginIdentity`）時，若那台那個 kind 沒在用、而且落後，先更新再開登入（`POST /api/hosts/{name}/kinds/{kind}/prelogin-update`，User-only）：
@@ -3433,7 +3433,7 @@ header 的 herdr 徽章確認後 `POST /api/hosts/{name}/herdr-update`（API §1
 
 - **herdr integration 沒人檢查過**：herdr 升版後各 agent 的 hook 腳本（`~/.claude/hooks/herdr-agent-state.sh` 之類）版本會跟不上，
   `herdr integration status` 印 `claude: outdated (v8 < v11)`，以前沒有任何畫面提醒。daemon 現在每 10 分鐘（跟 `upstream_update` 同節奏，開機後約 1 分鐘第一輪）
-  在每台連得上的主機跑**唯讀**的 `herdr integration status`（`daemon/src/herdr_integration.rs`），只留 `claude`、`codex`、`antigravity-cli`、`grok` 四家，
+  在每台連得上的主機跑**唯讀**的 `herdr integration status`（`godaemon/internal/runners/herdrintegration`），只留 `claude`、`codex`、`antigravity-cli`、`grok` 四家，
   快照給 `GET /api/integration-updates`（API §12.7c）。狀態：`current`、`outdated`、`not_installed`、`unknown`（herdr 印了不認得的狀態，原文放 `detail`，**不當成最新**）。
   這一輪讀失敗（ssh 逾時、主機未連線、找不到 herdr）時保留上次的 `items`、只寫 `error`；主機被刪就整筆丟掉。
 - **手動安裝只在使用者按鈕時才改機器**：`POST /api/hosts/{name}/herdr-integration {name}` 才在那台跑 `herdr integration install <name>`（會改那台 `~/.claude`、`~/.codex` 的設定）。
@@ -3475,18 +3475,18 @@ header 的 herdr 徽章確認後 `POST /api/hosts/{name}/herdr-update`（API §1
 
 ### 6.9e 對話訊息翻譯
 
-對話裡「主要是英文」或「主要是簡體中文」的 assistant 訊息有「翻譯」按鈕。**簡體中文（2026-11-11，使用者：「簡體字也要自動翻成繁體」）不送 API**：`daemon/src/zh_convert.rs` 用內嵌的 OpenCC `s2twp` 字典（ferrous-opencc 0.4，Apache-2.0，純 Rust）在本地轉成台灣繁體，程式碼區塊、行內 code、網址原樣保留；結果寫進同一份 `message-translate/` 快取（model `opencc-s2twp`、`cost_usd` 0），不計費、不受每小時保險絲限制，網頁譯文共用。**模型譯文回簡體（2026-12-21）**：模型回的譯文主要是簡體時（偵測規則同下），寫快取與回傳前用同一套本地轉換轉成台灣繁體，不多打 API；既有的簡體快取命中時同樣轉繁後回傳（不改檔），422 的被擋譯文也一樣。偵測：簡體專用字（字表 `daemon/src/zh_simplified_chars.txt`，與 `web/src/lib/zhSimplified.ts` 同一份）至少 3 個、佔漢字 5% 以上，假名佔漢字四分之一以上視為日文不算；中英混雜以簡體為主也只轉繁、不送英翻中，主要英文照舊走 LLM。自動翻（`auto`）的預先翻與網頁自動翻都涵蓋簡體；`auto` 關著行為不變。
-`POST /api/messages/{id}/translate`（User-only）用 Claude API（用途 `message_translate`）翻成繁體中文，譯文快取在 `{data_dir}/message-translate/`，同一則訊息只扣一次費（`daemon/src/message_translate.rs`）。這個用途預設開（使用者每次親手按才扣費），其他背景用途仍預設關（`ClaudeApiUseDef::default_on`）。`[claude_api.uses.message_translate] auto`（預設 true；`ClaudeApiUseDef::auto_default`，只有這個用途有）讓網頁對新到與最後 10 則已完整的英文訊息自動翻（使用者 2026-11-06），設定頁 `GET/PUT /api/claude-api/settings` 的 `uses[].auto`（沒有自動開關的用途為 null）。
+對話裡「主要是英文」或「主要是簡體中文」的 assistant 訊息有「翻譯」按鈕。**簡體中文（2026-11-11，使用者：「簡體字也要自動翻成繁體」）不送 API**：`godaemon/internal/msgtranslate/zhconvert` 用內嵌的 OpenCC `s2twp` 字典（ferrous-opencc 0.4，Apache-2.0，純 Rust）在本地轉成台灣繁體，程式碼區塊、行內 code、網址原樣保留；結果寫進同一份 `message-translate/` 快取（model `opencc-s2twp`、`cost_usd` 0），不計費、不受每小時保險絲限制，網頁譯文共用。**模型譯文回簡體（2026-12-21）**：模型回的譯文主要是簡體時（偵測規則同下），寫快取與回傳前用同一套本地轉換轉成台灣繁體，不多打 API；既有的簡體快取命中時同樣轉繁後回傳（不改檔），422 的被擋譯文也一樣。偵測：簡體專用字（字表 `godaemon/internal/msgtranslate/zhconvert/data/simplified_chars.txt`，與 `web/src/lib/zhSimplified.ts` 同一份）至少 3 個、佔漢字 5% 以上，假名佔漢字四分之一以上視為日文不算；中英混雜以簡體為主也只轉繁、不送英翻中，主要英文照舊走 LLM。自動翻（`auto`）的預先翻與網頁自動翻都涵蓋簡體；`auto` 關著行為不變。
+`POST /api/messages/{id}/translate`（User-only）用 Claude API（用途 `message_translate`）翻成繁體中文，譯文快取在 `{data_dir}/message-translate/`，同一則訊息只扣一次費（`godaemon/internal/msgtranslate`）。這個用途預設開（使用者每次親手按才扣費），其他背景用途仍預設關（`ClaudeApiUseDef::default_on`）。`[claude_api.uses.message_translate] auto`（預設 true；`ClaudeApiUseDef::auto_default`，只有這個用途有）讓網頁對新到與最後 10 則已完整的英文訊息自動翻（使用者 2026-11-06），設定頁 `GET/PUT /api/claude-api/settings` 的 `uses[].auto`（沒有自動開關的用途為 null）。
 
-**預先翻（使用者 2026-11-10：「自動翻譯如果開啟，訊息發出就直接預先做好翻譯，而不是等 user 要看才做」）**：`auto` 開著（且總開關、用途開關都開）時，daemon 在每則 `message_added`（訊息落地，或同一 id 內容被換掉重推）當下，對符合網頁 eligible 條件的 assistant 英文或簡體訊息（未撤回、非 `terminal_fallback`、`incomplete=0`、非空、≤ 20000 字；簡體走本地轉繁）呼叫同一個 `message_translate::translate`，寫進同一份快取（`daemon/src/message_pretranslate.rs`）。網頁開頁時自動翻、手動按都是快取命中（`cached:true`、不扣費）。同一個快取鍵 single-flight（`message_translate::translate` 內），預先翻跟網頁同時撞上只打一次 API。同時最多 2 則在飛；一次失敗後冷卻 120 秒，冷卻內落地的訊息不送（網頁開頁時照舊的規則）。系統觸發的回合不另外排除（網頁對所有符合條件的新訊息自動翻，這裡照同一條）。`auto` 關掉：不預先翻，行為跟以前一樣。推播譯文也改傳原文（含前後空白）給 `translate`，跟網頁共用同一把快取鍵。
+**預先翻（使用者 2026-11-10：「自動翻譯如果開啟，訊息發出就直接預先做好翻譯，而不是等 user 要看才做」）**：`auto` 開著（且總開關、用途開關都開）時，daemon 在每則 `message_added`（訊息落地，或同一 id 內容被換掉重推）當下，對符合網頁 eligible 條件的 assistant 英文或簡體訊息（未撤回、非 `terminal_fallback`、`incomplete=0`、非空、≤ 20000 字；簡體走本地轉繁）呼叫同一個 `message_translate::translate`，寫進同一份快取（`godaemon/internal/runners/pretranslate`）。網頁開頁時自動翻、手動按都是快取命中（`cached:true`、不扣費）。同一個快取鍵 single-flight（`message_translate::translate` 內），預先翻跟網頁同時撞上只打一次 API。同時最多 2 則在飛；一次失敗後冷卻 120 秒，冷卻內落地的訊息不送（網頁開頁時照舊的規則）。系統觸發的回合不另外排除（網頁對所有符合條件的新訊息自動翻，這裡照同一條）。`auto` 關掉：不預先翻，行為跟以前一樣。推播譯文也改傳原文（含前後空白）給 `translate`，跟網頁共用同一把快取鍵。
 
 ### 6.9d 更新框的翻譯（issue #1870）
 
-更新確認框在原文旁邊多一層摘要與譯文（`daemon/src/changelog_translate.rs`）。預設目標語言是繁中（`zh-Hant`）；prompt 改走設定裡驗證過的 `lang`，不是只會翻繁中。原文、來源連結，以及既有的「分析影響」（`claude_review`）都不改。不碰分診、帳本判決、自動開 issue 或升級。全站介面語言不在這裡，也沒有語言選擇器。還沒翻時，按鈕跟這次回應的 `lang`：`zh-Hant` 寫「翻譯成繁中」、`zh-Hans`「翻譯成簡中」、`en`「翻譯成英文」、`ja`「翻譯成日文」、`ko`「翻譯成韓文」。沒有 `lang` 或不認得就只寫「翻譯」。摘要沒有固定的繁中標題。
+更新確認框在原文旁邊多一層摘要與譯文（`godaemon/internal/services/ai/changelogtext`）。預設目標語言是繁中（`zh-Hant`）；prompt 改走設定裡驗證過的 `lang`，不是只會翻繁中。原文、來源連結，以及既有的「分析影響」（`claude_review`）都不改。不碰分診、帳本判決、自動開 issue 或升級。全站介面語言不在這裡，也沒有語言選擇器。還沒翻時，按鈕跟這次回應的 `lang`：`zh-Hant` 寫「翻譯成繁中」、`zh-Hans`「翻譯成簡中」、`en`「翻譯成英文」、`ja`「翻譯成日文」、`ko`「翻譯成韓文」。沒有 `lang` 或不認得就只寫「翻譯」。摘要沒有固定的繁中標題。
 
 - **預設關**。`[changelog_translate]` 沒寫或 `enabled = false`，以及 key 檔讀不到：安靜停用。`GET`／`POST /api/changelog/translation` 回 `unconfigured`，不打 API、畫面不顯示錯誤、不擋解析、安裝或重啟。key 只放在 `key_file` 指到的 0600 檔，不進 `config.toml`、不進帳本、不進回應；網頁「環境設定 → Claude API」（§4.3d）貼的 key 就寫到這個檔，翻譯與 `[claude_api]` 共用同一把、同一份 client。
 - **自動翻（#1948，使用者 2026-10-24「我要自動翻」，推翻原本「只有使用者按下去才扣費」）**。`[changelog_translate] auto`（預設 `true`；`false` 回到只有按鈕才送）。
-  - **觸發**：`runners/upstream_update.rs` 的偵測迴圈（`upstream_update::tick`）推出 `notify:"update"` 的那一筆時，`changelog_translate::kick_detected` 在背景對 installed→target 那一段送一次（`auto_kick`，不經 HTTP，跟 `POST` 走同一個 `decide()`）。from＝磁碟上最舊的已安裝版，to＝`target_version`（沒有就上游最新版）。
+  - **觸發**：`godaemon/internal/upstreamupdate` 的偵測迴圈（`upstream_update::tick`）推出 `notify:"update"` 的那一筆時，`changelog_translate::kick_detected` 在背景對 installed→target 那一段送一次（`auto_kick`，不經 HTTP，跟 `POST` 走同一個 `decide()`）。from＝磁碟上最舊的已安裝版，to＝`target_version`（沒有就上游最新版）。
   - **kind 範圍**：五種都自動翻：`claude`、`codex`、`herdr`、`agy`、`grok`（都有 changelog 來源，見 `changelog::feed_url`）。某 kind 抓不到 changelog 就安靜不送，不算失敗。
   - **去重**：同一 `(kind, from→to)` 同一份內容只翻一次（指紋去重，完成不重送）。背景翻與開框補翻共用同一份帳本，不會各打一次。
   - **開框補翻**：只有 install／upstream 類的框自動送（`UpdateQuotaChip`（安裝＋重啟合一晶片）、`HerdrUpdateChip`、`UpstreamChangelogBox`，帶 `autoTranslate`）。`absent` 且 `auto` 開著、這個 key 還沒送過，前端自動 `POST` 一次，不必按。per-bot 的 badge（`UpdateBadge`、`UpdateQuotaChip`、`CodexInstallChip`、`CodexUpdateHint`，區間是 bot 正在跑的版本→磁碟上的版本）**不自動送**，只留手動按鈕，免得幾顆 bot 各付一次。`GET` 仍只讀。`GET`／`POST` 回應都帶 `auto`。
@@ -3531,7 +3531,7 @@ max_input_chars={n}
 只有使用者明確授權付費時，才可執行忽略測試 `changelog_translate::live_probe::live_agy_translation_probe`（需 `CHANGELOG_TRANSLATION_PAID_PROBE=1` 與 `CHANGELOG_TRANSLATION_PROBE_HOME=<原始家目錄絕對路徑>`；測試 harness 會隔離 HOME，因此只對唯讀設定與 key 路徑另帶原始家目錄，不修改 HOME。一般檢查不跑）。它唯讀現場 `[claude_api] key_file`，用相同 prompt/schema/串流 client 對官方 agy 1.5.0 與 1.5.3 各送一次、完整原文不截斷；驗證 end_turn、schema、版本及 usage，輸出 tokens／耗時／牌價換算費用。結果寫隔離暫存目錄後刪除，不建立 App、資料庫或現場帳本，不重試、不輸出 key。
 
 ### 6.10 Fork 頂層 bot（接續對話脈絡）
-- 入口：側欄 bot 列 `⋯` →「開同類分身…」→ 選「接續對話（fork）」→ `POST /api/bots/:id/fork`（`daemon/src/fork.rs`）；選「全新對話」走原本的建 bot＋啟動。只給頂層 bot：child 的 pane 與帳號環境是母 agent 開的，daemon 重建不出來；從 default session 匯入的也不行（§6.5.1）。
+- 入口：側欄 bot 列 `⋯` →「開同類分身…」→ 選「接續對話（fork）」→ `POST /api/bots/:id/fork`（`godaemon/internal/api/botops/fork.go`）；選「全新對話」走原本的建 bot＋啟動。只給頂層 bot：child 的 pane 與帳號環境是母 agent 開的，daemon 重建不出來；從 default session 匯入的也不行（§6.5.1）。
 - 來源 session：來源 bot 最近一次有 `native_session_id` 的 run（跑著的也算——三家 CLI 的 fork 都是讀對話檔，不打擾原本那顆）。本機對話檔不在就拒絕，避免 CLI 找不到對話直接退出。
 - 新 bot：config.toml 條目照抄來源（同一個 identity／env 才找得到那段對話），`autostart=false`，名字預設 `<來源>-fork`，**插在來源正下方**（陣列位置＝側欄順序；使用者 2026-09-15）。建好後以 `StartOpts.fork_session` 啟動一次：
   claude、grok 附 `--resume <id> --fork-session`；codex 的 `fork` 是子命令，`fork <id>` 排在所有參數最前（三家 CLI help 2026-09-14 實測）。不寫 `runs.resume_session_id`：fork 本來就會拿到新 id，不能當成 resume mismatch。
@@ -3543,14 +3543,14 @@ max_input_chars={n}
   而且它沒有任何一代記到 session，就改從 fork 的來源 session 再分一次（`--resume <來源> --fork-session`，對話檔照樣搬到新身份），
   `resume_required` 也不擋；第一代沒有回合，重分的脈絡跟原本一樣。一旦記到自己的 session，就照 §6.9 接自己的。
 - 跟「開同類分身並啟動」的差別只在脈絡：分身是全新對話。
-- **冪等（issue #348）**：body 的 `client_request_id` 是這次 fork 的身份，持久記在 `fork_ops`（`crates/am-base/src/fork_ops.rs`）。驗證通過後**先記**（目標 bot id、來源 session、名字、`planned`）再動 config，
+- **冪等（issue #348）**：body 的 `client_request_id` 是這次 fork 的身份，持久記在 `fork_ops`（`godaemon/internal/api/botops/forkops.go`）。驗證通過後**先記**（目標 bot id、來源 session、名字、`planned`）再動 config，
   之後 `planned → created → started｜failed` 每一步都先看做過沒有：config 已有那個 id 就沿用、說明訊息已寫過不再寫。目標 bot 鎖在投影前取得，UI 收到 `bot_changed` 後若立刻啟動也會等 fork 確定完成。重送時若目標已有活著的 run 就沿用；若只留下 pane 已不在的 `starting` run，照 lifecycle 收掉孤兒 run 後接著啟動同一個 fork。已結束且有 session 記錄的 run 視為 fork 曾啟動過、不再對 provider 分岔；結果未能確認且沒有 session 記錄時回 `start_error`，不猜成功也不重複分岔。
   所以回應遺失或 daemon 在任何兩步之間死掉，用同一個 id 重送就從停下的那步接下去、回同一個目標與結果；分岔點沿用第一次記的 session。同一個 id 但來源或名字不同 → 409 `request_mismatch`；
   結果已定案後目標被刪 → 409 `fork_target_deleted`。想再 fork 一次就換一個 id；省略 `client_request_id` ＝每次都是新的一次（不保證冪等）。讀不到紀錄是錯誤，不當成「沒有這筆」。
   沒有開機時自動續做：分岔會用掉 provider 額度，只在呼叫端明確重送時才續。
 
 ### 6.10a 子 agent 升級成頂層 bot（issue #248，2026-09-19）
-- 入口：子 bot 列 `⋯` →「升級成頂層…」→ `POST /api/bots/:id/promote`（`daemon/src/promote.rs`）。只給 claude、本機、沒有孫 agent 的 child。
+- 入口：子 bot 列 `⋯` →「升級成頂層…」→ `POST /api/bots/:id/promote`（`godaemon/internal/runners/promote`）。只給 claude、本機、沒有孫 agent 的 child。
 - child 沒有 hook，`native_session_id` 是 null：session 從 pane 前景行程找——`<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` 的 pid 要對得上、有 `sessionId`／`cwd`，transcript 在 `<CLAUDE_CONFIG_DIR>/projects/<cwd 每個非英數字元換成 ->/<sessionId>.jsonl`。找不到或不只一段就 409、什麼都不動。pane 已經不在（herdr 回 `pane_not_found`）也是 409 `session_not_found`，不是 502（#1455）；其他 herdr 錯誤仍是 502。
 - 新 bot 的 cwd 是專案路徑，不是 child 的 worktree，CLI 只會去新 cwd 對應的 projects 目錄找，所以 transcript **複製**過去（來源留著；目標已有內容不同的同名檔就拒絕，相同視為上次留下的）。
 - 停機前的複製是預檢與 staging；確認 child 已停止後，必須再次讀取來源並確認它是完整、穩定的 JSONL，再把這次 promote 建立且 inode 身份未變的 staged 檔原子更新成最終副本，之後才建 bot、seed 與 resume。intent 保存來源路徑及來源／staged 檔案身份，開機 recovery 在 seed 前執行相同的最終同步；舊 intent 沒有 ownership 身份時，只能在目的內容已等於來源時完成，不覆寫來源不同或非本次建立的目的檔。最終讀取失敗、來源變動、資料不完整或 staged 檔被替換時，不宣稱 promote 成功，留 intent 供 recovery 重試。
@@ -3564,7 +3564,7 @@ max_input_chars={n}
 一顆閒置的 claude 佔的記憶體跟一顆正在跑的一樣多，但它什麼都沒做。機器上同時開著二十幾顆、其中
 絕大多數已經幾小時沒動時，那些 RAM 是白押的。
 
-- **誰在巡**：AGM 的控制迴圈（`supervisor/controller.rs` 每 10 秒一拍）叫
+- **誰在巡**：AGM 的控制迴圈（`godaemon/internal/supervisor/controller` 每 10 秒一拍）叫
   `supervisor::idle_sleep::tick`。巡邏本身**最多每分鐘一次**，而且丟到背景跑——停一顆最久要等
   agent 十秒，二十顆就三分多鐘，同步做完會連 dispatch／notify 一起卡住。AGM 這顆 bot 本身沒被
   prompt，不花額度；巡的是 daemon，模型不參與。
@@ -3573,7 +3573,7 @@ max_input_chars={n}
 - **「沒動作」怎麼算**：該 bot 的 turn（`created_at` / `completed_at`）、對話裡的訊息
   （`messages.created_at`，終端快照補回來的回覆也算）、以及這個 run 自己的 `started_at`，三者取
   最大值到現在。用 `started_at` 墊底是因為剛起來還沒被講過話的 bot 不該立刻被當成閒置很久。
-- **挑選**（`crates/am-supervisor/src/supervisor/idle_sleep.rs::decide`，純函式、有單元測試）。順序就是理由的
+- **挑選**（`godaemon/internal/supervisor/idlesleep`，純函式、有單元測試）。順序就是理由的
   順序，第一個中的就是理由：
 
   | 條件 | `reason` | 為什麼 |
@@ -3653,7 +3653,7 @@ max_input_chars={n}
 > 使用者：「右半平面可以針對這個 parent bot 設定為 preview，目的是打開 vite dev server。」
 > 「還要可以直接選擇本機已開的 vite」「:3200 一直沒被看到」（那顆是 `next-server`）→ 擴大成本機 dev server 預覽。
 
-改 UI 的 bot 做完，人在同一個畫面就看得到結果，不必自己開終端跑 dev server。實作在 `daemon/src/preview.rs`。endpoint 路徑
+改 UI 的 bot 做完，人在同一個畫面就看得到結果，不必自己開終端跑 dev server。實作在 `godaemon/internal/preview`。endpoint 路徑
 仍是 `/preview`；文件與 UI 的字眼是「dev server」，不只 vite。
 
 - **誰能開**：只有頂層 bot（`parent_bot_id IS NULL` 且 `managed_by = 'user'`）；子 agent、team 成員 409 `not_top_level`。
@@ -3661,7 +3661,7 @@ max_input_chars={n}
   遠端主機（使用者 2026-11-30，第一期 P1a）：瀏覽器只保證連得到 daemon，遠端的 dev server 要靠 daemon 代理（P1b）才看得到；
   代理還沒就緒（`preview::enable_remote_attach` 沒被呼叫）時照舊 409 `remote_host`，GET 也不經 SSH 掃描。就緒後遠端 bot 只做 **attach**：
   經既有 SSH 連線（`HostConn`，每次查詢 10 秒上限）跑 `ps -axo pid=,command=`、`lsof -nP -iTCP -sTCP:LISTEN -Fpn`、`lsof -a -d cwd -Fpn`
-  （macOS 沒有 `/proc`）與 `git rev-parse --git-common-dir`（在遠端 `pwd -P` 解成絕對路徑），實作在 `daemon/src/preview/remote.rs`；
+  （macOS 沒有 `/proc`）與 `git rev-parse --git-common-dir`（在遠端 `pwd -P` 解成絕對路徑），實作在 `godaemon/internal/preview`；
   專案路徑取該主機上的專案。遠端沒有候選目錄偵測：cwd 落在 bot 工作目錄底下（含正好等於）的都算 `same_dir`，`auto` 自動接；
   `mode=spawn` 與 `auto` 找不到可接的都是 409 `remote_spawn_unsupported`（起新的等第二期）。斷開只關代理，絕不 kill 遠端行程。
   跟本機「掃描失敗當沒變」一致：SSH 問不到（連線失敗、逾時、非 0）＝沒變，保持現狀（`PreviewEnv::port_state` 回 `None`）；只有 SSH 成功且明確查到
@@ -3721,7 +3721,7 @@ max_input_chars={n}
   - 沒有才退回 `bunx vite --host <bind> --port <port> --strictPort`；`<bind>` 看 daemon 的 `allow_lan`：開著 `0.0.0.0`，否則
     `127.0.0.1`；`<port>` 從 5180 起往上找 100 顆，跳過別的預覽佔著的（`starting`／`running` 的列）與當下有人在 listen 的
     （5173 留給人手開）。`failed`／`off` 的列不佔 port。
-- **綁哪個介面：兩道，缺一不可**（issue #434，`crates/am-base/src/preview_bind.rs`）。`allow_lan` 是 daemon 的對外開關（§7.1，
+- **綁哪個介面：兩道，缺一不可**（issue #434，`godaemon/internal/preview`）。`allow_lan` 是 daemon 的對外開關（§7.1，
   同一個判斷也決定 daemon 啟用哪些外部 listener與放不放行同網段的 peer／`Origin`），**由 daemon 起的 dev server 不能繞過它**。
   以前只有 `bunx vite` 那條受管：`bun run dev` 綁哪裡完全由專案決定，這個 repo 自己的 `web/` 就是
   `dev: "vite"` ＋ `vite.config.ts` 的 `server.host: true`（＝`0.0.0.0`），`allow_lan` 關著也照樣對外。
@@ -3776,14 +3776,14 @@ max_input_chars={n}
 
 - **入口**：每則使用者訊息上常駐的「↶ 倒回這裡」，桌機手機都一樣（使用者 2026-09-28 改回綁在訊息上；09-24 的輸入列「⟲ 倒回」已拿掉）→
   確認框（寫明這則之後幾則會拿掉、檔案不還原）→
-  `POST /api/bots/{id}/rewind`（`crates/am-base/src/rewind.rs`，HTTP handler 在 `daemon/src/runners/rewind.rs`）。成功後那則的原文接回網頁輸入框**最前面**（原本打到一半的字留著），畫面上那則與之後收成淡色＋「已倒回」。
+  `POST /api/bots/{id}/rewind`（`godaemon/internal/rewind`，HTTP handler 在 `godaemon/internal/api/rewind`）。成功後那則的原文接回網頁輸入框**最前面**（原本打到一半的字留著），畫面上那則與之後收成淡色＋「已倒回」。
 - **範圍**：claude 與 AG Man 啟動的 agy（`inject_hooks=1`，見下方 agy 一段）；codex／grok 409 `unsupported_kind`，匯入的 agy 也是。子 agent 也可以（daemon 本來就對子 agent 的 pane 打字）；從使用者自己 default session 匯入的
   不行（§6.5.1：只看不代打）。bot 要在跑而且**閒著**（idle、沒有在飛或排隊的回合）；從檢查到打完字都**持 bot 鎖**，期間 prompt 進不來。
 - Go 的 `rewind` 群組只在正式執行模式操作終端。送字或按鍵前重新核對主機代次、Herdr session、pane 所屬 run 和原生對話 ID。Claude 的舊 run 訊息須能確認與目前對話同一個 session，否則拒絕倒回。
 - **做法：驅動 TUI 自己的 `/rewind`**（使用者 2026-09-23 裁示）。同一個 session、同一個 jsonl 內分支：session id 不變、不多一個檔、**不重啟**，被倒掉的原文 CLI 會自己放回輸入列。
   不用的做法：`--resume-session-at`（2.1.280 只在 print 模式生效，help 原文「Ignored outside print mode」；2.1.289 互動模式實測仍忽略）；daemon 自己截斷 transcript 另存新 session 再 `--resume`
   （要理解 transcript 格式、要重啟、換 session id——#405 第一版，已放棄）。
-- **每一步讀畫面確認才按下一步**（claude 2.1.280 實機畫面：`daemon/src/rewind/claude_2.1.280_rewind_*.txt`）：
+- **每一步讀畫面確認才按下一步**（claude 2.1.280 實機畫面：`godaemon/internal/rewind/testdata/claude_2.1.280_rewind_*.txt`）：
   1. 輸入列要空、畫面上沒有開著的 rewind 選單，否則 409 `composer_busy`／`rewind_ui_open`，一個字都不打。畫面一律帶樣式讀（`read_styled`）再經
      `plain_without_hints` 判讀，跟送達、補 Enter、清框同一套：輸入列裡 dim 的「建議下一句」（claude 2.1.280）不算字。
   2. 打 `/rewind`、Enter，等選單出現（`Rewind` 標題以下有 `Enter to continue · Esc to cancel` 與 `❯` 游標）；5 秒內沒出現 → 清掉打進去的 `/rewind`，409 `menu_not_shown`。
@@ -3804,7 +3804,7 @@ max_input_chars={n}
      輸入列裡的不是那一則就不清，回應 `pane_cleared: false`，網頁通知叫人到終端清。
   - 打字前先記 `runs.pane_typed`（同 §4.4a 的 slash 指令：直接對 pane 打過字的 run 之後的 prompt 走打字路線）；記不下來就不打。
 - **標記**：`messages.rewound_at`——那則與之後的（同一個 conversation、rowid 不小於它）標上時間，**不刪**；對話加一則 system 說明。推 WS `messages_rewound`。
-- **重啟後也要停在倒回點**（2026-10-04 ai-cc：倒回後 8 秒 `restart?resume=native`，被倒掉的問答又回到 context；`crates/am-base/src/rewind/anchor.rs`）。
+- **重啟後也要停在倒回點**（2026-10-04 ai-cc：倒回後 8 秒 `restart?resume=native`，被倒掉的問答又回到 context；`godaemon/internal/rewind/anchor.go`）。
   claude 2.1.289 實測：TUI 的 `/rewind` **不寫 transcript**，下一則送出時才從倒回點分岔；倒回後沒送東西就結束，CLI 結束時還補一行指向舊分支尾巴的
   `last-prompt`，`--resume` 就接回舊分支。互動模式的 `--resume-session-at` 照舊被忽略。CLI 自己認得的倒回錨點是
   `{"type":"last-prompt","leafUuid":<uuid>,"explicit":true,"rewound":true}`（`leafUuid:null`＝空對話）：transcript 最後一個 `last-prompt` 是它時，
@@ -3846,13 +3846,13 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   `lsof -nP -iTCP -sTCP:LISTEN -Fp`）。從 pane shell 往下找 claude 的工具 shell（命令列含 `/.claude/shell-snapshots/snapshot-`，
   取最外層），子樹裡有程序在 listen TCP 的就是 bot 起的服務，從 N 扣掉。任何一塊讀不到（herdr 沒回 shell pid、ssh 失敗、
   沒有 lsof 的遠端）都不扣：寧可多標，也不要把真的在跑的工作藏起來。codex 的背景終端照舊全算。
-- **claude 的 Stop hook 自己報（claude ≥ 2.1.287，`background_hook.rs`）**：Stop payload 多了 `background_tasks[]`（`{id, type, status, description}`，shell 另有 `command`；
+- **claude 的 Stop hook 自己報（claude ≥ 2.1.287，`godaemon/internal/lifecycle/backgroundhook`）**：Stop payload 多了 `background_tasks[]`（`{id, type, status, description}`，shell 另有 `command`；
   空陣列＝沒有東西在跑）與 `session_crons[]`（`{id, schedule, recurring, prompt}`，/loop、ScheduleWakeup 之類之後會叫醒 session）。**有 `background_tasks` 的 Stop 以它為準**：
   hookrecv 在世代圍籬之後收下（上一代的 Stop 不改這一代），回合一結束就有數字，不用等 30 秒巡邏；數字＝shell 以外的全算，shell 扣掉常駐服務（扣法同上，
   Stop 當下先照原數字記、背景查完再修正，不卡 hook 處理）。**沒有這個鍵（舊版 claude、舊的遠端 hook）完全不碰，維持畫面判斷**；畫面判斷也沒拿掉，
   它是巡邏的常規讀法，也用來校正過期的 hook 帳：hook 帳 60 秒內畫面不能推翻；過了之後整份 hook 帳退場、只採目前畫面，過期 task 明細也不再投影。`session_crons` 只當資訊顯示，**不算背景工作**（不擋一鍵重啟）。
   codex 沒有這個欄位，照舊只看畫面。
-- 數字記在記憶體、以 run 為鍵（`background_jobs.rs`）：屬於這個 process，新 run 自然歸零；run 結束那一輪就丟掉；daemon 重啟後
+- 數字記在記憶體、以 run 為鍵（`godaemon/internal/lifecycle/lcaux/background_jobs.go`）：屬於這個 process，新 run 自然歸零；run 結束那一輪就丟掉；daemon 重啟後
   等下一輪巡邏補上。數字變了才推 `bot_status`。背景跑完到畫面更新之間最多晚一輪（30 秒）。
 - **誰看這本帳**：一鍵重啟（§6.9）、閒置回收（§6.11，帳上有就不收，帳上沒有仍要行程樹證明沒有）、網頁。daemon 換版（`daemon-swap`、maintenance 的 `safety`）**不看**背景工作：它只殺 daemon 行程；Linux 上 herdr server 與所有 pane 在自己的 systemd unit／cgroup（`herdr@<session>.service`，`KillMode=process`，2026-10-02 實測 pane 的 cgroup 是 `app-herdr.slice`），背景 shell 不受影響。macOS 上 herdr server 是 daemon 直接 spawn 的（launchd 管不到），換版時它會不會跟著走**沒有驗證過**。herdr server 升級（`herdr_upgrade`）會殺掉所有 pane 的行程，目前它的 `busy` 只看 working／blocked／回合在飛，不看背景工作（待使用者決定）。
 - 投影：`run.background_jobs`（`GET /api/state` 與 `bot_status` 的 run 物件）；巡邏還沒看過這個 run 時是 `null`（不是 0）。hook 報過的另帶 `background_source:"hook"`、`background_tasks[]`、`session_crons[]`（API.md）。**不改排隊／送 prompt 的語意**——agent 本身確實 idle。idle 證據判定（observed）：背景數已知 >0、或畫面 footer 解析到 shells，都不再直接判 working；status 最後一列是 done row 且 footer 無 `esc to interrupt`、無 active 列時判 idle（Stop 後背景 shell 還在跑也一樣，排隊 prompt 照常送入）；沒有 done row 時，composer 是空 `❯` prompt、footer 在、無 `esc to interrupt`、tail 無 spinner/active 列、且無 shells／已知背景數時也判 idle——interrupt 或 Declined 後的畫面沒有 done row、也沒有 Stop hook，走 stale-settle 收尾（無 in_flight turn ＋兩次讀數≥2s；背景數已知 0 時免兩次讀數），排隊 prompt 照常送入；`unknown` 狀態的 run 也進 stale-settle（SettleFalseBlocked 判 `unknown` 收尾後不再有人管的洞），survey 巡邏對 `unknown` 同樣派 stale-settle。spinner 列（`✻ Thinking…` 等）在 tail 任意位置都擋（mid-turn 時 status zone 可能切掉它）。一鍵重啟（§6.9）會跳過 `background_jobs > 0` 的 bot（#767）；`null` 不擋。
@@ -3911,7 +3911,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 - 事件種類見 `API.md`。終端畫面由前端輪詢 `GET terminal`，不走 WS。
 
 ## 8. 技術選型
-- Rust：axum 0.8、tokio、serde/serde_json、sqlx 0.8（sqlite）、toml、ulid、clap、tracing、reqwest（hook 子命令）、rust-embed。
+- Go（`godaemon/`）：標準庫 `net/http`（沒有 HTTP framework）、`log/slog`、`embed`；`coder/websocket`、`modernc.org/sqlite`（純 Go，不用 cgo）、`BurntSushi/toml`、`golang.org/x/sys`、`golang.org/x/image`，Windows 另用 `Microsoft/go-winio`。
 - 前端：Vite、React 19、TypeScript、Zustand、自寫 CSS。
 - 結構：`daemon/`（單一 crate，bin `agents-managerd`，子命令 `serve` / `hook`）、`web/`。
 
@@ -4111,7 +4111,7 @@ claude 的 statusLine 每次重繪都呼叫、沒有回合語意，不進 spool�
 ### 11.8 開發測試
 `scripts/dev-sshd.sh` 以使用者權限起 127.0.0.1:2222 的 sshd，`host = "loop"`（session `am-loop`）。
 
-**daemon 的測試行程用拋棄式 `$HOME`**（`test_home.rs`，2026-10-02 資料安全審查）：測試 build 在 `main` 之前（`.init_array`／`__mod_init_func`）把 `HOME` 換成
+**daemon 的測試行程用拋棄式 `$HOME`**（2026-10-02 資料安全審查）：測試 build 在 `main` 之前（`.init_array`／`__mod_init_func`）把 `HOME` 換成
 `$TMPDIR/am-test-home-<pid>`、行程結束時刪掉，所以程式裡 `dirs::home_dir()` 找的 `~/.claude*`、`~/.claude.json`、`~/.codex`、`~/.grok` 一律落在裡面。
 以前測試直接用跑測試那個人的真 HOME：一台機器的 `~/.claude.json` 累積 3 萬筆 `/tmp/am-test-…` 專案（6.5 MB）、`~/.codex/config.toml`／`~/.grok/trusted_folders.toml`
 各上千筆、`~/.claude/projects/` 兩千多個 `am-test-*`，`~/.grok/hooks/agents-manager.json` 還被改成指到已刪的測試目錄。守護測試在 `test_home::tests`。
@@ -4207,7 +4207,7 @@ B 已有同一個檔：內容一樣跳過（重跑冪等），不一樣＝B 那�
 AGM-DM-GRUP 專案（AGM、AGM-responder 等 bot）搬到 agm-host 本機跑時，協調者的執行期資料要跟著走，保留脈絡：
 `project-transfer export … --with-supervisor [--inbox-days 7]` 與 `import … --with-supervisor`，跟專案在**同一個停機窗口、同一份備份、同一個交易**裡寫進目標。
 
-**這是合併，不是還原**：每一列的 `supervisor_id` 都是寫死的 `'AGM'`（`supervisor/store.rs` `SUPERVISOR_ID`），目標開機就會有自己那一列
+**這是合併，不是還原**：每一列的 `supervisor_id` 都是寫死的 `'AGM'`（`godaemon/internal/supervisor/store` `SUPERVISOR_ID`），目標開機就會有自己那一列
 （2026-09-28 agm-host：`supervisors` 1 筆預設、inbox 1 則、交辦 0），`supervisor_roles` 的主鍵是 `patrol`／`responder`。
 除了 `spawn_hints`，這些表都沒有宣告外鍵，參照全是約定（`target_bot_id`、`turn_id`、`assignment_id`、`merged_into`…）。
 
@@ -4347,7 +4347,7 @@ grok TUI 沒有每次啟動注入 hook 的旗標（`--settings`/`--hooks`/`--plu
      兩支都**不把 token 放上命令列**（issue #43）：值只走 pane env，`AM_HOOK_TOKEN` 在這裡只用來判斷
      「是不是 daemon 開的 pane」。遠端第三個參數是固定的佔位 `-`，`hook.sh` 不讀它。
    - `<GROK_HOME>/hooks/agents-manager.json`：`SessionStart` 與 `Stop` 各一個 command hook 指向分派腳本（`timeout: 5`）。`GROK_HOME` 取自 identity.env ∪ bot.env，缺省 `~/.grok`。
-   - **自癒、不蓋掉使用者的東西**（`lifecycle/grok_hook.rs`）：只換命令字串與這顆 daemon dispatcher 完全相同的項目，或本機舊資料目錄裡腳本仍符合完整本機 dispatcher 結構、因而證明歸屬的 entry。只同名 `grok-hook.sh` 或只有通用註解前綴、無法證明的使用者腳本原樣保留。已證實的 entry 修回 `type`、`command` 與 `timeout`。使用者自己的 hook 與 `hooks` 以外的鍵原樣保留。hooks 檔以 `O_NOFOLLOW` 讀，最多 256 KiB，拒絕 symlink、非一般檔與硬連結；寫入是同目錄暫存檔＋原子替換。dispatcher 固定 0700；hook 檔權限照原檔、但群組／其他人寫得進去的收回 0600，新檔 0600；內容相同時也檢查並修復權限。bot 啟動時裝；**daemon 開機也檢查一次**（`heal_at_startup`）：檔案在才檢查／修；沒有檔不建（沒在用 grok 的機器不裝 hook）。沒有家目錄且未明確設定 `GROK_HOME` 時不退回 `/.grok`。遠端先由已驗證 fd 限量讀取既有檔、在 daemon 端合併，再以內容 hash 確認檔案未變後原子安裝，保留其他 hook 與鍵。
+   - **自癒、不蓋掉使用者的東西**（`godaemon/internal/lifecycle/clihooks`）：只換命令字串與這顆 daemon dispatcher 完全相同的項目，或本機舊資料目錄裡腳本仍符合完整本機 dispatcher 結構、因而證明歸屬的 entry。只同名 `grok-hook.sh` 或只有通用註解前綴、無法證明的使用者腳本原樣保留。已證實的 entry 修回 `type`、`command` 與 `timeout`。使用者自己的 hook 與 `hooks` 以外的鍵原樣保留。hooks 檔以 `O_NOFOLLOW` 讀，最多 256 KiB，拒絕 symlink、非一般檔與硬連結；寫入是同目錄暫存檔＋原子替換。dispatcher 固定 0700；hook 檔權限照原檔、但群組／其他人寫得進去的收回 0600，新檔 0600；內容相同時也檢查並修復權限。bot 啟動時裝；**daemon 開機也檢查一次**（`heal_at_startup`）：檔案在才檢查／修；沒有檔不建（沒在用 grok 的機器不裝 hook）。沒有家目錄且未明確設定 `GROK_HOME` 時不退回 `/.grok`。遠端先由已驗證 fd 限量讀取既有檔、在 daemon 端合併，再以內容 hash 確認檔案未變後原子安裝，保留其他 hook 與鍵。
    - 會寫使用者家目錄的程式碼（這個 hook、預先信任 `trusted_folders.toml`、claude 的 herdr skill）一律走 `crate::home::dir()`；測試裡它是行程專屬的假家目錄，不是真的 `$HOME`（2026-10-02：測試曾把 `/tmp/am-test-…/data/grok-hook.sh` 寫進真的 `~/.grok/hooks/agents-manager.json`）。
 2. `inject_hooks = false` 時 pane 不給 `AM_HOOK_TOKEN`，分派腳本立即 exit 0（走終端備援）。
 3. 使用者自己開的 grok（無 `AM_BOT_ID`）只多一次 `sh` 啟動。Stop hook 的 stdout 必須空（JSON 會被當 decision），§4.4 已保證。
@@ -4418,7 +4418,7 @@ bot 用 `herdr agent start` 開的 claude 子 agent（本機或遠端）沒有 h
 - **等人回答的提問（`GET /api/bots/{id}/pending-question`，issue #1476）**：遠端 claude bot 的「還沒被回答的 `AskUserQuestion`」也從同一個對話檔讀：`claude_child_log::pending_tail` 用上面同一條 `sh`（遠端走 ssh）、只讀最後 512 KiB（本機的 `pending_question::TAIL_BYTES`）、**不寫 DB**。
   路徑防護：檔案由這顆 bot 的 root（`CLAUDE_CONFIG_DIR`、身份在該主機的目錄、`~/.claude`）與 herdr 當下回報的 live session id 定位；只有 live session 通過驗證才讀，不用 run 裡可能過期的 `native_session_id` 或 `transcript_path` 決定 session。記錄路徑在這些 root 內且檔名符合 live session 時精確讀取；否則 discovery 必須在所有 root 合計只有一份候選；路徑無效、沒有檔或多份候選都不讀。
   遠端讀取最多 5 秒（含查 `$HOME`），逾時或失敗當沒讀到；同一個 run generation、host connection 與 live session 4 秒內重複請求用上一次的結果（失敗也算），同時進來的共用一次讀取（`runners::pending_question_remote`）。讀取前後確認 run、host fence 與 live session 仍一致；Jev 的有效性檢查不拿這個快取來證明提問還在（見 §4.3c 第五個場景，#1505）。讀到之後走跟本機同一個 `pending_ask_entry`，只接受主線事件並略過 `isSidechain: true` 的旁支問題與結果，Jev 的選項建議（§4.3c 第五個場景）一併生效。
-- **session 來源的必要條件：各身分 config 目錄的 herdr claude hook**（`daemon/src/claude_session_watch.rs`；使用者 2026-10-30 裁示「一律必要、要自動補裝」）：herdr 是靠 claude 的 SessionStart hook（`<CLAUDE_CONFIG_DIR>/settings.json` 的 `herdr-agent-state.sh session`）綁 session 的；hook 只裝在預設 `~/.claude`、某個身分自己的 config 目錄（`~/.claude-cc1`）沒裝時，那個身分的子 agent 永遠沒有 session（`runs.native_session_id` 空），每個回合都是 `completed_fallback`（2026-10-30 mac_builder 的 cc1 子 agent 就是這樣；跟重啟、`--resume` 無關）。三道保證：
+- **session 來源的必要條件：各身分 config 目錄的 herdr claude hook**（`godaemon/internal/claudesessionwatch`；使用者 2026-10-30 裁示「一律必要、要自動補裝」）：herdr 是靠 claude 的 SessionStart hook（`<CLAUDE_CONFIG_DIR>/settings.json` 的 `herdr-agent-state.sh session`）綁 session 的；hook 只裝在預設 `~/.claude`、某個身分自己的 config 目錄（`~/.claude-cc1`）沒裝時，那個身分的子 agent 永遠沒有 session（`runs.native_session_id` 空），每個回合都是 `completed_fallback`（2026-10-30 mac_builder 的 cc1 子 agent 就是這樣；跟重啟、`--resume` 無關）。三道保證：
   1. **背景巡檢**：每 5 分鐘（開機後約 90 秒第一輪），對每台連得上的主機（本機＋遠端）、**daemon 偵測到的每個 claude 身分**（`tools::identities_for_host` 的 shell alias／設定檔身分，加預設 `~/.claude`；不掃 `~/.claude-*`，非身分目錄不碰）的 config 目錄讀 `settings.json`：缺 SessionStart hook 就補裝 `CLAUDE_CONFIG_DIR=<dir> herdr integration install claude`（herdr 只把 SessionStart 併進既有設定、不改其他鍵；daemon 先把原檔備份一次為 `settings.json.am-bak-herdr`，已有備份不覆蓋），裝完重讀驗證。目錄不存在（還沒登入過的身分）或讀不到（斷線）不算缺、不動。補裝失敗（或回報成功但驗證沒過）log warn＋`ops_alert`（reason `claude_identity_hook_install_failed`，同主機同目錄只推一次），1 小時內不重試；成功只 log。
   2. **啟動前**：daemon 啟動 claude bot 前（`lifecycle::start` 1c，`ShimInstallPort::claude_hook_preflight`）同樣確保該身分目錄的 hook；補不上就在啟動回應（對話裡的 system 訊息）與 log 明講「這顆不會有 session」，仍照常啟動。bot 開 claude child 時（`herdr agent start --kind claude`）由 herdr shim 的 `am_ensure_claude_hook` 在那台主機上做同一件事（身分目錄取 `--identity` 的 `CLAUDE_CONFIG_DIR`，沒給用環境／`~/.claude`），補不上在 stderr 明講。
   3. **事後偵測**：`state='running'`、`adopted=1`、`inject_hooks=0` 的 claude run 起來超過 180 秒仍沒有 `native_session_id`，log warn＋`ops_alert`（reason `claude_child_no_session`，key 含 run id），內容指名它的身分目錄是剛補裝（要重開才會綁上 session）、補裝失敗或 hook 本來就在（查 herdr 版本／`agent_session`）。
@@ -4443,7 +4443,7 @@ pane 寬度來自 attach 的 client，窄終端會把百分比截掉；沒有 cl
 （grok 1.0.41 起 herdr 常在啟動當下就把名字從 pane 上拿掉，`agent.start` 回 `agent_name_not_found`、用名字 `agent.wait` 回 `agent_not_running`，grok 其實開著：名字掉了不算失敗，照等 pane；2026-09-28 使用者：額度好幾天大多讀不到。）
 poller 啟動時 `sweep_stale()` 關掉 `am-quota` 與本機 session 裡登記過、還沒確認關掉的探測 workspace（認 `(socket, workspace id)`，不看 label；見 §14.2 `probe_ws`）。
 
-解析（`quota_grok.rs`）：標題 `<window> limit (<plan>)`，window 含 `week` → `seven_day`、含 `hour` → `five_hour`；百分比只認同列有 `█`/`░` 的（避開 Context usage 分頁）；
+解析（`godaemon/internal/quota/grok.go`）：標題 `<window> limit (<plan>)`，window 含 `week` → `seven_day`、含 `hour` → `five_hour`；百分比只認同列有 `█`/`░` 的（避開 Context usage 分頁）；
 `Resets:` 沒年份，本機按 daemon 時區、遠端按 `tools::detect` 記下的 UTC offset（`HostTools.utc_offset_secs`）解析；偏移未知就保留百分比並令 `resets_at = None`，不猜。本機或遠端時區下都補「最近的一次」（不早於一天前的最早一次，所以 1 月初可以回到去年 12 月底），已過期超過一天就進位隔年，輸出 RFC3339 UTC。先略過早於門檻的候選再解析本地時間，因此過去年份的 DST gap 不會阻擋今年候選；門檻內的候選若落在 gap 則不猜別年（#1837）。頻率：啟動一次，之後每 30 秒（使用者指定）；`GET /api/quota?refresh=1` 也觸發。
 
 ### 12.7 撞限解除（hook 路徑，#1872）
@@ -4476,7 +4476,7 @@ Grok 撞限的回合不以 `end_turn` 收尾。`hookrecv` 對通過世代圍籬�
 | 項目 | 注入 |
 |---|---|
 | `auto_approve` | `--dangerously-skip-permissions`；沒開就不帶（agy 的 `toolPermission` 照它自己的預設 `request-review`） |
-| `model` | `--model <slug>`（slug 含 effort 變體，如 `gemini-3.8-flash-high`；解析失敗互動模式只警告、退回預設）。**模型：只收 Gemini 3.8 含以上**（使用者 2026-10-14：「agy 只收 Gemini，版本 3.8 含以上」；取代 2026-10-05「只限 3.8 Flash 三檔」）。判斷式 `models::agy_model_allowed`（web `agyModelAllowed` 同一條）：slug 以 `gemini-` 開頭、版本 `gemini-<主>[.<次>]-…` ≥ 3.8，例如 `gemini-3.8-flash-*`、Gemini 4 Argon（`gemini-4-…`）、`gemini-3.10-…` 收；3.7 以下、gpt-*、gpt-oss-* 不收；Claude 見下一段。模型清單：本機讀 `agy models`（純文字 `slug<TAB>顯示名`，拋棄式 cwd、`AGY_CLI_DISABLE_AUTO_UPDATE=true`、30 秒逾時，`runners::models::agy_model_list`）經規則過濾、預設 `gemini-3.8-flash-medium` 排第一，`source` 為 `agy-cli`；**清單依「主機＋帳號」抓（使用者 2026-11-20）**：agy 每個帳號可用的模型不同（2026-11-20 本機與 m4p 實測：預設帳號 `ag0` 過濾後 14 個，Gemini 4 Neon／Argon／Hydrogen＋3.8 Flash；身份 `ag1` 只有 3.8 Flash 三檔；對 `ag1` 下 `--model gemini-4-neon-medium` 互動模式只警告、靜靜退回 3.8 Flash High），所以不能用統一清單。身份＝換 `HOME`，指令前面帶該身份的 `HOME`（`models::agy_models_script`）；`identity` 為空、`ag0`、舊資料 `agy` 收斂成同一格（`runners::models::list`）。**遠端**：先走 ssh 跑同一個指令（影子家目錄沒有 Keychain，agy 把 token 寫在 `<HOME>/.gemini/antigravity-cli/antigravity-oauth-token`，ssh 讀得到；m4p 的 ag1 實測可行）；ssh 拿不到（macOS 預設帳號的憑證在 login Keychain，非互動 ssh 回「Please sign in」）就在那台 herdr 的 pane 裡跑 `agy models`、從畫面讀回來（`agy_models_via_pane`：跟額度探測 `quota_agy::pane_probe` 同一套 `run_marked_pane`、同一把 `#agy` 探測鎖與 workspace label，45 秒逾時；畫面上 tab 已展開成空白，`models::agy_models_from_screen` 取每行第一個字當 slug；看到 `Please sign in` 提早結束）。讀不到（未登入、逾時、沒偵測到 agy）時 `list` 的回退順序：這台這個身份上次抓到的（`models-last/<host>-agy-<身份>.json`，預設帳號的檔名是 `…-agy-ag0.json`；舊的雜湊檔名 `…-agy-~cbf29ce484222325.json` 在下一次讀寫時改名過來；標 `stale`）→ 別台**同身份**上次抓到的（`source: "other-host"`）→ 寫死的 `agy_static_models`（`source` 為 `static`；web `MODEL_OPTIONS.agy` 同一份）。啟動前設定的模型不在「這台＋這個身份」剛抓到的清單裡，改用該清單的預設並留一則系統訊息（`lifecycle/start.rs::agy_model_guard`）。**2026-12-06（#2334，使用者）：Claude 模型也收**：slug 為 `claude-<家族>-<主>-<次>[-<強度>]`（`claude-opus-5-5-{low,medium,high}`、`claude-sonnet-5-5-{low,medium,high}`，ag1 的 `claude-sonnet-4-6` 也收；`claude-opus-4-6-thinking` 這類強度不在清單的不收）。`agy_model_allowed` 與 web `agyModelAllowed` 同步；`agy_display_name_to_slug` 認 `Claude Opus 5.5 (High)`；摺疊顯示為「Claude Opus 5.5」＋ Low／Medium／High。Orchestrator 無後綴的 `gemini-pro-orchestrator` 也收（實測存在）。**GPT-OSS 模型仍不列**（即使 `agy models` 有：預設帳號有 `gpt-oss-120b-medium`，ag1 也有）：2026-10-14 的規則沒有改；gpt-oss 沒有獨立額度讀數，選了撞限也擋不住。Claude 與 GPT 的額度現在是獨立第三池（見上方 Claude／GPT 組），跑 Claude 模型的 agy bot 撞的是那一池。不收的模型（3.7／3.6 Flash、3.1 Pro、claude、gpt-oss 等）已存在的 bot 設了，走 `remap_deprecated_model`／`canonical_model`（寫設定、投影、啟動 `model_args`、adopted 的 argv 共用）一律換成 `gemini-3.8-flash-medium`，**啟動不失敗**；寫設定時回 `remapped_model`，網頁設定面板（`ModelPicker`）對存著的舊值寫「agy 已不提供，啟動時改用 gemini-3.8-flash-medium」並給一鍵改用。收的新 slug（例如 Argon 的 agy 字尾 slug）當使用者自己的選擇原樣帶，**不猜 slug**。 `effort` 沒有獨立旗標（`efforts_for_kind("agy") = []`，帶了 400） |
+| `model` | `--model <slug>`（slug 含 effort 變體，如 `gemini-3.8-flash-high`；解析失敗互動模式只警告、退回預設）。**模型：只收 Gemini 3.8 含以上**（使用者 2026-10-14：「agy 只收 Gemini，版本 3.8 含以上」；取代 2026-10-05「只限 3.8 Flash 三檔」）。判斷式 `models::agy_model_allowed`（web `agyModelAllowed` 同一條）：slug 以 `gemini-` 開頭、版本 `gemini-<主>[.<次>]-…` ≥ 3.8，例如 `gemini-3.8-flash-*`、Gemini 4 Argon（`gemini-4-…`）、`gemini-3.10-…` 收；3.7 以下、gpt-*、gpt-oss-* 不收；Claude 見下一段。模型清單：本機讀 `agy models`（純文字 `slug<TAB>顯示名`，拋棄式 cwd、`AGY_CLI_DISABLE_AUTO_UPDATE=true`、30 秒逾時，`runners::models::agy_model_list`）經規則過濾、預設 `gemini-3.8-flash-medium` 排第一，`source` 為 `agy-cli`；**清單依「主機＋帳號」抓（使用者 2026-11-20）**：agy 每個帳號可用的模型不同（2026-11-20 本機與 m4p 實測：預設帳號 `ag0` 過濾後 14 個，Gemini 4 Neon／Argon／Hydrogen＋3.8 Flash；身份 `ag1` 只有 3.8 Flash 三檔；對 `ag1` 下 `--model gemini-4-neon-medium` 互動模式只警告、靜靜退回 3.8 Flash High），所以不能用統一清單。身份＝換 `HOME`，指令前面帶該身份的 `HOME`（`models::agy_models_script`）；`identity` 為空、`ag0`、舊資料 `agy` 收斂成同一格（`runners::models::list`）。**遠端**：先走 ssh 跑同一個指令（影子家目錄沒有 Keychain，agy 把 token 寫在 `<HOME>/.gemini/antigravity-cli/antigravity-oauth-token`，ssh 讀得到；m4p 的 ag1 實測可行）；ssh 拿不到（macOS 預設帳號的憑證在 login Keychain，非互動 ssh 回「Please sign in」）就在那台 herdr 的 pane 裡跑 `agy models`、從畫面讀回來（`agy_models_via_pane`：跟額度探測 `quota_agy::pane_probe` 同一套 `run_marked_pane`、同一把 `#agy` 探測鎖與 workspace label，45 秒逾時；畫面上 tab 已展開成空白，`models::agy_models_from_screen` 取每行第一個字當 slug；看到 `Please sign in` 提早結束）。讀不到（未登入、逾時、沒偵測到 agy）時 `list` 的回退順序：這台這個身份上次抓到的（`models-last/<host>-agy-<身份>.json`，預設帳號的檔名是 `…-agy-ag0.json`；舊的雜湊檔名 `…-agy-~cbf29ce484222325.json` 在下一次讀寫時改名過來；標 `stale`）→ 別台**同身份**上次抓到的（`source: "other-host"`）→ 寫死的 `agy_static_models`（`source` 為 `static`；web `MODEL_OPTIONS.agy` 同一份）。啟動前設定的模型不在「這台＋這個身份」剛抓到的清單裡，改用該清單的預設並留一則系統訊息（`godaemon/internal/lifecycle/start`）。**2026-12-06（#2334，使用者）：Claude 模型也收**：slug 為 `claude-<家族>-<主>-<次>[-<強度>]`（`claude-opus-5-5-{low,medium,high}`、`claude-sonnet-5-5-{low,medium,high}`，ag1 的 `claude-sonnet-4-6` 也收；`claude-opus-4-6-thinking` 這類強度不在清單的不收）。`agy_model_allowed` 與 web `agyModelAllowed` 同步；`agy_display_name_to_slug` 認 `Claude Opus 5.5 (High)`；摺疊顯示為「Claude Opus 5.5」＋ Low／Medium／High。Orchestrator 無後綴的 `gemini-pro-orchestrator` 也收（實測存在）。**GPT-OSS 模型仍不列**（即使 `agy models` 有：預設帳號有 `gpt-oss-120b-medium`，ag1 也有）：2026-10-14 的規則沒有改；gpt-oss 沒有獨立額度讀數，選了撞限也擋不住。Claude 與 GPT 的額度現在是獨立第三池（見上方 Claude／GPT 組），跑 Claude 模型的 agy bot 撞的是那一池。不收的模型（3.7／3.6 Flash、3.1 Pro、claude、gpt-oss 等）已存在的 bot 設了，走 `remap_deprecated_model`／`canonical_model`（寫設定、投影、啟動 `model_args`、adopted 的 argv 共用）一律換成 `gemini-3.8-flash-medium`，**啟動不失敗**；寫設定時回 `remapped_model`，網頁設定面板（`ModelPicker`）對存著的舊值寫「agy 已不提供，啟動時改用 gemini-3.8-flash-medium」並給一鍵改用。收的新 slug（例如 Argon 的 agy 字尾 slug）當使用者自己的選擇原樣帶，**不猜 slug**。 `effort` 沒有獨立旗標（`efforts_for_kind("agy") = []`，帶了 400） |
 | pane env | `AGY_CLI_DISABLE_AUTO_UPDATE=true`（agy 預設背景自我更新；版本由 AG Man 管，每個 agy pane 都關，包括使用者手動在 bot pane 裡開的；bot env 可蓋掉）。`AM_*` 照舊 |
 | hooks／信任 | 無 argv，寫設定檔（§12a.2、§12a.5） |
 | persona／AG Man 指示 | **已做（#2295）**：不走 argv（agy 沒有 system prompt 旗標），由 `SessionStart`／`PreInvocation` 的 `injectSteps` 注入，內容與 claude 同一份（`full_persona()`，寫進 bot 目錄的 `persona.md`，0600；子 agent 讀 `instructions.md`）。細節見下方「agy 人設注入」 |
@@ -4488,7 +4488,7 @@ Grok 撞限的回合不以 `end_turn` 收尾。`hookrecv` 對通過世代圍籬�
 
 **openai-api bot kind（D2b-2）**：與 `claude-api` 一樣在 daemon 內跑 harness、沒有 CLI／pane，**不在** CLI 的 `KINDS` 裡（不探測安裝、不查額度、不能停用 kind）；`valid_bot_kind`／`bot_kinds_list` 收它，`efforts_for_kind("openai-api")`＝none／low／medium／high／xhigh／max（預設 medium），模型只收 `gpt-6-luna`（`api_bot_model_supported_for(kind, model)`，各家只收自己的）。
 - **設定與金鑰只看 `[openai_api]`**：建立與啟動都先看 `enabled` 與 key 檔，不能用就回具名錯誤 `openai_not_configured`；limits 用 `[openai_api.api_bot]`（必填每回合成本上限）。Claude 的設定、key、啟動預算門檻（`api_bot_turn_cost_cap_too_low`）與 `claude_api_cap` 都不套用。
-- **session**：`runtime.rs` 依 bot 的 kind 組 `AdapterProvider`（`provider::for_id("openai", SessionOptions, OpenAiQuote)`），endpoint 固定官方 Responses、key 走 `OpenAiConfigKeySource`；checkpoint 標 `openai`，attempt 記 `provider='openai'`、`service_tier='standard'`，總上限在預留的同一個寫交易裡檢查（`reserve_scoped`）。
+- **session**：`godaemon/internal/apibot/runtime` 依 bot 的 kind 組 `AdapterProvider`（`provider::for_id("openai", SessionOptions, OpenAiQuote)`），endpoint 固定官方 Responses、key 走 `OpenAiConfigKeySource`；checkpoint 標 `openai`，attempt 記 `provider='openai'`、`service_tier='standard'`，總上限在預留的同一個寫交易裡檢查（`reserve_scoped`）。
 - **v1 沒有的東西**：附件（`POST /prompt` 帶附件回 400 `attachments_unsupported_for_kind`；runtime 再擋一次，不靜默丟掉）、壓縮（`/compact` 回 `compact_unsupported`）、自動降 effort、fast、web_search／web_fetch、1 小時快取。context 太大時在送出前拒絕（請求的輸入上界超過模型的 context window 就編不出請求）。
 - **指示更新**：system 變了時 Claude 是在 user 訊息前加一個 text 區塊；OpenAI 的 user 訊息是純文字，更新內容直接接在訊息前面。
 - **重啟後的恢復**（D2b-3）：啟動閘門、native resume、sweeper 都認得 openai 的 checkpoint（`provider::codec_for`）。resume 要求 session 的供應商就是 bot 的 kind 的那一家，而且 bot 現在的模型與 checkpoint 裡每一份回應的模型都在 openai-api 的核准清單內；不符照舊回 `api_model_changed`／不接續。回合在一批工具呼叫中途被中斷時，sweeper 用 OpenAI 的 codec 結清：這一批裡**每一個**還沒有結果的 `function_call` 都補上 `not executed: turn ended`（`is_error`）並標成已完成（Responses API 要求每個呼叫都有 output；Claude 仍只補 `tool_pending` 那一個，行為不變）。對話是否結清（`startup_context_settled`）對 openai 由 codec 判斷：沒有未配對的呼叫，且回應裡宣告過的呼叫都已完成。
@@ -4507,14 +4507,14 @@ agy 沒有每次啟動指定 hook 的旗標，設定又是使用者（和 Gemini
 - **dispatcher 永遠 exit 0；hook 事件印 `{}`，PreToolUse 放行印空**——hook 是同步的、會卡住 agent loop，stdout 會被 agy 當成決策（`{"decision":"continue"}` 會擋住停止），所以 daemon 子行程的 stdout 也導去 `/dev/null`。
 - **1.4.7 的 hook 語意（2026-10-24 實測，#1959）**：
   - PreToolUse 的 stdout 是決策：`{}` **等於拒絕**（`tool call denied by pre-tool hook:`，理由空白）；所以放行一律**空 stdout**（含沒有 `AM_BOT_ID`、`AM_INSTANCE` 不符兩條早退，拋棄式 HOME 裡的 agy 也不能被擋）。
-- **PreToolUse 的 rtk 改寫（本機；使用者 2026-11-23）**：agy 的 shell 指令（工具 `run_command`、參數 `CommandLine`；payload 是 camelCase 的 `toolCall.name`／`toolCall.args`）像 claude 一樣改寫成 `rtk`。`hook agy --event PreToolUse` 先跑 kill 守門（要擋照舊擋、不改寫）；放行後只有 `<data_dir>/agy-rtk` 檔存在、內容是一條**存在的絕對路徑**（啟用檔，由 baseline 寫入，見 §16.7 `agy.rtk_rewrite`）才改寫：用那條絕對路徑跑 `rtk rewrite "<指令>"`（不靠 PATH，限時 2 秒，輸出上限 64 KiB），**以「有輸出且不同於原指令」判定**（rc 不看：實測有改寫是 rc=3、沒對應是 rc=1 無輸出），改寫時 stdout 印 `{"decision":"allow","overwrite":{"CommandLine":"<新指令>"}}`（`decision` 依 agy 文件必填；shallow merge 進 tool args）。任何失敗（沒有啟用檔、路徑相對或不存在、rtk 逾時／非零且無輸出、payload 讀不懂、不是 `run_command`）一律回空 stdout 放行，不得擋掉或拖慢指令。實作在 `am-base/src/agy_rtk.rs`。**遠端主機尚未支援**（遠端 dispatcher 沒有 PreToolUse 分支、hooks.json 也沒訂 PreToolUse），遠端 baseline 不列這一項。
+- **PreToolUse 的 rtk 改寫（本機；使用者 2026-11-23）**：agy 的 shell 指令（工具 `run_command`、參數 `CommandLine`；payload 是 camelCase 的 `toolCall.name`／`toolCall.args`）像 claude 一樣改寫成 `rtk`。`hook agy --event PreToolUse` 先跑 kill 守門（要擋照舊擋、不改寫）；放行後只有 `<data_dir>/agy-rtk` 檔存在、內容是一條**存在的絕對路徑**（啟用檔，由 baseline 寫入，見 §16.7 `agy.rtk_rewrite`）才改寫：用那條絕對路徑跑 `rtk rewrite "<指令>"`（不靠 PATH，限時 2 秒，輸出上限 64 KiB），**以「有輸出且不同於原指令」判定**（rc 不看：實測有改寫是 rc=3、沒對應是 rc=1 無輸出），改寫時 stdout 印 `{"decision":"allow","overwrite":{"CommandLine":"<新指令>"}}`（`decision` 依 agy 文件必填；shallow merge 進 tool args）。任何失敗（沒有啟用檔、路徑相對或不存在、rtk 逾時／非零且無輸出、payload 讀不懂、不是 `run_command`）一律回空 stdout 放行，不得擋掉或拖慢指令。實作在 `godaemon/internal/agy/rtk.go`。**遠端主機尚未支援**（遠端 dispatcher 沒有 PreToolUse 分支、hooks.json 也沒訂 PreToolUse），遠端 baseline 不列這一項。
   - 空 stdout 的放行**不會**繞過權限詢問：沒帶 `--dangerously-skip-permissions` 的 headless 跑，空與 `{"decision":"allow"}` 都還是被 `command` 權限閘門自動拒絕（stderr：`… cannot prompt for, so it was auto-denied`）。所以不用 `allow` 明確放行，免得受限 bot 因此擴大權限。
   - 決策欄位是 **`decision`（`allow`／`deny`）＋ `reason`**。`hookSpecificOutput` 是未知欄位：protojson 會拒絕整個結果，`reason` 被蓋成 `failed to unmarshal result from hook … unknown field "hookSpecificOutput"`（模型看不到理由）。
   - hooks.json 的 PreToolUse 必須包 `{matcher, hooks:[…]}`；扁平寫法 `agy plugin validate` 會警告「runs nothing」。
   - 1.4.x 的 changelog 沒有列出這些語意；以上是實測結果，agy 版本升級後要重跑。
 - `agents-managerd hook agy --bot … --event <事件>`：agy 的 payload 沒有事件名，子行程把 `--event` 放進 `hookEventName`；`Stop` 另外讀 `transcriptPath`（只讀最後 2 MiB、只收 `.jsonl`）把最近一回合的 `lastUserMessage`／`lastAssistantMessage` 放進 payload（`agy_support::last_exchange`）。讀不到就不放，事件照送。
 - 測試一律走 `crate::home::dir()`（測試行程的假 HOME），寫 `~/.gemini` 的程式碼都有「寫到假 HOME」的測試，絕不碰真的。
-- **ADC 登入環境限制與相容性（issue #1949）**：agy 1.4.7 修正以 Application Default Credentials（`AGY_ADC_AUTH`）登入時 hooks、rules 等未載入的問題。AG Man 的 hooks 注入（`setup.rs`、`agy_hook.rs`）與接收（`hookrecv.rs`）本就是透過全域 `~/.gemini/config/hooks.json` 指向 dispatcher，從未針對 ADC 登入做過繞過 hook 走畫面判讀的特殊分支或退路；通用之終端備援（`poller::try_fallback`）本就具備 CAS 狀態切換與遲到 hook 原文取代去重機制（`replace_fallback_reply`），不會因 hook 恢復觸發而產生重複回覆或事件衝突。本機環境未配置 GCP ADC（無 `gcloud` ADC 憑證），無法進行真機 ADC 登入實測，記錄此架構判斷與環境限制。
+- **ADC 登入環境限制與相容性（issue #1949）**：agy 1.4.7 修正以 Application Default Credentials（`AGY_ADC_AUTH`）登入時 hooks、rules 等未載入的問題。AG Man 的 hooks 注入（`godaemon/internal/lifecycle/setup`、`godaemon/internal/agy/hookcfg.go`）與接收（`godaemon/internal/lifecycle/hookrecv`）本就是透過全域 `~/.gemini/config/hooks.json` 指向 dispatcher，從未針對 ADC 登入做過繞過 hook 走畫面判讀的特殊分支或退路；通用之終端備援（`poller::try_fallback`）本就具備 CAS 狀態切換與遲到 hook 原文取代去重機制（`replace_fallback_reply`），不會因 hook 恢復觸發而產生重複回覆或事件衝突。本機環境未配置 GCP ADC（無 `gcloud` ADC 憑證），無法進行真機 ADC 登入實測，記錄此架構判斷與環境限制。
 
 ### 12a.3 事件分類（`hookrecv::classify("agy")`）
 | 事件 | 結果 |
@@ -4564,7 +4564,7 @@ daemon 重啟後 re-arm 的 poller 走同一條路，不需要記憶體裡的 ho
 - **回覆**：`Stop` 的 `lastAssistantMessage`（§12a.2）。模型回覆是 transcript 裡 `source:"MODEL"`、`type:"PLANNER_RESPONSE"` 的步驟（真機實測，內容是字串；`NOTIFY_USER` 沒見過但一併收），取 `USER_INPUT` 之後最後一段；認不得就略過，回合照收但沒有回覆文字（log 看 `hook.log`）。真機實測（2026-10-04，agm-host，登入的 Google AI Plus 帳號，隔離 daemon＋獨立 herdr session）：PONG 一問一答 `delivery:"unverified"`（第一則）→ 同一個 run 的第二則 `delivery_verified=1`（`LogFormat::Agy` 證據）；要跑 `ls` 時權限框 → run `blocked`、`blocked_reason.code=agy_dialog`、再送字 409 `agent is blocked`，回答後回合照收。
 - `cache_clock::ttl_secs("agy") = Some(3600)`：依 Gemini 的規格，agy 的 prompt cache 保留 1 小時（使用者 2026-11-27 確認，`86949766b`），與 claude 相同。
 
-### 12a.7 額度：`agy -p "/usage"`（`quota_agy.rs`）
+### 12a.7 額度：`agy -p "/usage"`（`godaemon/internal/quotaagy`）
 數字來自 `agy -p "/usage" --output-format json`——唯讀指令，**不開對話、不耗額度**，所以不開探測 pane（跟 grok 不同）：`d=$(mktemp -d); cd "$d"; AGY_CLI_DISABLE_AUTO_UPDATE=true <agy 路徑> -p /usage --output-format json </dev/null; rm -rf "$d"`，cwd 是拋棄式暫存目錄、不碰信任清單、40 秒逾時（`sh_local` 整個 process group 一起收）。本機直接跑；**遠端改在那台 herdr 的 pane 裡跑**（跟 claude 額度探測同一套 `run_marked_pane`，label 前綴 `am-quota-agy`；殘留看 `probe_ws` 的 ID 登記，不看 label）——macOS 的 agy 憑證在 login Keychain，純 ssh 讀不到（`agy -p /usage` 印 `Authentication required` 後卡住），pane 在 launchd 起的 herdr 底下才讀得到；pane 裡打的是同一段（stdout 與 stderr 都留在畫面、前後印 `AM_AGY_BEGIN`／`AM_AGY_DONE=<rc>` 標記）。畫面出現 `Authentication required` 就**不等逾時**，直接判定未登入（本機探測逾時時，逾時前已讀到的 stdout 若已有完整的額度 JSON 就照讀、不算逾時（#1725）；stdout／stderr 同樣會檢查這個字：agy 印了之後會卡住等人開網址，不能因為逾時丟掉輸出而認不出，#870）（`tools.agy.logged_in=false`，網頁出現登入鈕；登入偵測冷卻 5 分鐘，不因 Keychain 裡還有項目就翻回去）。其他失敗（逾時、讀不懂、agy 非 0 結束、pane 開不起來）**不改登入旗標**，原因記在記憶體、隨 `hosts[].tools.agy.quota_error`（`{reason,message,at}`）送出，下一次成功才清；網頁寫「已登入，但額度暫時拿不到：…」，不再停在永遠的「背景查詢中」。那台沒裝 agy（`tools` 偵測到的路徑為空）就不探測、不報錯。
 新版回應在 `command.data.groups[].buckets[]`；Gemini 組讀 weekly 與 five-hour 桶，欄位含 `id`／`window`、`remaining_fraction`（0–1 的剩餘比例）與 `reset_time`（RFC3339）。Claude/GPT 組另計。兩個 Gemini 窗口都寫進唯一的 `agy` key，`window`／桶名辨認 weekly 與 5h 後分別填 `seven_day`／`five_hour`；`used_pct = (1 − remaining_fraction) × 100`，比例非空但超出範圍或類型錯誤就略過該桶，重置時間讀不出來就 `None`。Gemini 組只認 bucket id 精確為 `gemini-weekly`／`gemini-5h` 的桶（不靠組名或含 `gemini` 字樣，免得別的桶蓋掉）。
 **Gemini 4 Argon 組**（2026-11-21 修：舊版把它的 `gemini-argon-wtu-weekly` 當成 Gemini 週額度、蓋掉真正的 `gemini-weekly`）：組名或桶 id 含 `argon` 的週桶寫進 `argon_weekly`（`Quota.argon_weekly`，`skip_serializing_if` none，只有那個帳號有 Argon 組才出現在 API；ag1 沒有就沒有這個 key）。Argon 不扣 Gemini 額度、**沒有 5 小時限制**，5h 桶不填、整桶略過；完整 `agy-usage` 讀數不再含 Argon 桶時清掉舊的 `argon_weekly`（避免上游把 Argon 併回 Gemini 組後仍殘留過時 `Ar` 條），非完整來源（如 `agy-limit-hit`）仍沿用上一份。網頁 agy 晶片末端多一段「Argon 7d xx%」（剩餘方向）。舊版保存的 `agy:claude-gpt` 本機與遠端快照在載入 cache 時刪除，之後也不接受寫入。
@@ -4574,12 +4574,12 @@ Go 也支援舊版 `response` 和純文字表格的 Gemini、Claude/GPT 五小�
 **Claude／GPT 組（2026-12-06 #2334，使用者：agy 的第三條額度）**：組名或桶 id 含 `claude`／`gpt` 的 5h 與週桶寫進 `claude_gpt_five_hour`／`claude_gpt_weekly`（同樣 `skip_serializing_if` none，沒有該組就沒有 key）。這一池不扣 Gemini 額度，撞限時 `limit_hit.bucket = "claude_gpt"`，Gemini 撞限是 `"gemini"`（舊版的 `five_hour` 撞限對 agy 改為 `gemini`）。**週窗撞限分開記**（#2590）：`gemini_weekly`／`claude_gpt_weekly`，分桶只看同池分桶規則不變（`claude_gpt*` 只擋 `claude-*`／`gpt-*` 的 bot、`gemini*` 只擋其餘，模型認不出就照舊擋）。哪個窗用完了看畫面與該池兩窗的讀數：畫面的「Resets in」換算的恢復時間在 5 分鐘內對得上週窗的重置、或比 5 小時還長、或週窗已見底而 5 小時窗沒有，就記週窗（明說 5-hour 的橫幅例外，照記 5 小時），其餘記 5 小時。恢復時間以畫面換算的絕對時間為準存（沒有才用該窗探測到的重置），只 saturate 用完的那個窗，週窗撞限不把 5 小時窗寫成 100%。校正只有**同一個窗**的探測讀數能把週撞限改早或清掉——5 小時窗換新不清週撞限；舊的沒有週標記的 agy 撞限照舊當 5 小時窗讀。同訊息（`Resets in` 的倒數值不同也算同一則）重複記只留一筆最新的。agy 回合以帶「Individual quota reached… Resets in」的 429 收尾時在收尾當下就記撞限並蓋到排著的 prompt（`transport error (ResourceExhausted, HTTP 429): …` 形式同樣認得），之後的訊息排隊不再送去撞。agy 撞哪一池看 bot 跑的模型（認不出才看橫幅字樣含 claude／gpt）。協調者與專家挑人時，agy bot 跑 Claude／GPT 模型就用 `quota::pool_view` 把 5h／7d 換成那一池的窗，不看 Gemini 的。`reset_time` 為 `1970-01-01T00:00:00Z`（或更早，文字版 `1970-01-01 00:00 UTC` 同樣認）視為尚未開窗（`resets_at` 為 `None`）；沒有 JSON 時照文字表格讀（`組名  窗口名  NN%  重置時刻`，tab 或兩格以上空白分隔），不當成已過期。快取保留規則與 `argon_weekly` 相同（非 `agy-usage` 來源沒帶這組時沿用上一份，`resets_at` 過了的讀數載回時照舊丟掉解不開的時間）。網頁 agy 卡片在 Gemini 與 Argon 之後多一條 `C` 血條（2026-12-06 方案 B，見 `docs/UI-DECISIONS.md`）：瓶頸窗（剩餘較低的那窗，相同時選 5h）的實色前景，另一窗較高時底層畫淡色外層；popover 列同一條，標 5h／7d，說明與兩窗明細放在列的 `title`。兩窗都未開始時實色滿格、popover 寫「尚未開始」。
 輪詢每 60 秒（`AGY_POLL`，與 codex 狀態列頻率一致）；遠端主機每次探測都要在 herdr 開關一個 workspace，所以背景輪詢對遠端只每 10 分鐘跑一次（`AgyRemotePoll`，同 claude；#2773），`refresh=1`、登入翻轉與 7d 自動開窗不受影響。失敗冷卻 15 分鐘；`GET /api/quota?refresh=1` 不走冷卻、一律真的探測。`quota::set` 對 agy 只寫 Gemini 的裸 `agy` key。
 
-**7d 重置自動開窗（#2332，`runners/agy_kickstart.rs`）**：每個啟用中的 agy 身份（預設帳號 `ag0` 與 `[[identities]] kind="agy"`，本機與遠端都算）的 7d 週池（`Quota.seven_day`，只看 Gemini 組）到 `resets_at`＋15 秒，每 60 秒掃一次的 tick 就主動 `/usage` 確認真的重置（新的 `resets_at` 比舊的晚；重刷後沒變＝沒重置）。確認後：有因撞限排著的工作（`turns.quota_hold` 非空、bot 是 agy、身分對得上這把 key）→ 只 `schedule_flush_queued` 叫醒那些 bot（`released`，不送請求）；沒有 → 在拋棄式空目錄跑一次 `agy -p --disable-slash-commands --print-timeout 60s --effort low --model <快取裡最輕的 flash，有 -low 先挑，查不到不帶> hi`（本機 `sh_local_capture`，遠端 herdr pane＋`run_marked_pane`，同 `probe_identity` 的 env），再刷一次 `/usage` 取下次 `resets_at`（`kicked`）。沒有排隊工作的身份，開窗與叫醒都不會碰到專案目錄或 bot 對話紀錄。
+**7d 重置自動開窗（#2332，`godaemon/internal/runners/quota/agykickstart.go`）**：每個啟用中的 agy 身份（預設帳號 `ag0` 與 `[[identities]] kind="agy"`，本機與遠端都算）的 7d 週池（`Quota.seven_day`，只看 Gemini 組）到 `resets_at`＋15 秒，每 60 秒掃一次的 tick 就主動 `/usage` 確認真的重置（新的 `resets_at` 比舊的晚；重刷後沒變＝沒重置）。確認後：有因撞限排著的工作（`turns.quota_hold` 非空、bot 是 agy、身分對得上這把 key）→ 只 `schedule_flush_queued` 叫醒那些 bot（`released`，不送請求）；沒有 → 在拋棄式空目錄跑一次 `agy -p --disable-slash-commands --print-timeout 60s --effort low --model <快取裡最輕的 flash，有 -low 先挑，查不到不帶> hi`（本機 `sh_local_capture`，遠端 herdr pane＋`run_marked_pane`，同 `probe_identity` 的 env），再刷一次 `/usage` 取下次 `resets_at`（`kicked`）。沒有排隊工作的身份，開窗與叫醒都不會碰到專案目錄或 bot 對話紀錄。
 **去重**：表 `agy_kickstarts(quota_key, resets_at, state pending|done|failed, attempts, last_error, updated_at)`，主鍵 `(quota_key, resets_at)`，`resets_at` 用觸發那一輪的舊值。搶到列才做（`INSERT … ON CONFLICT` 且只有 `pending` 且 `attempts` 對得上才加一）；`done`／`failed` 永不再做、不再推，重啟後讀表照樣擋。認證失敗（`AuthRequired`）→ `failed` 不重試；其他失敗（含「重刷後沒變」）最多 3 次、每次間隔 ≥10 分鐘，第 3 次記 `failed`。`failed` 與成功各通知一次：WS `agy_kickstart`（網頁 toast，`web/src/store/agyKickstart.ts`）＋ Web Push（`webpush::spawn_agy_kickstart_push`，tag `agy_kickstart:<quota_key>:<舊 resets_at>`，url `/`，同 `spawn_login_expiry_push` 的前景略過）。列保留 30 天。
 **開關**：`identity_prefs.agy_kickstart_disabled`（預設 0＝開），`PUT /api/identities/{name}/agy-kickstart`（User-only）；身份列的選單有「7d 重置後自動開始使用」。停用的身份、停用的 agy kind、未登入、主機沒裝 agy、身份被「不再提供給新 Bot」停用 → 不觸發。
 agy 畫面／Stop hook 若回報 `Individual quota reached … Resets in …`，daemon 會把該 key 的 `five_hour` 標為 100% 並記 `limit_hit.bucket = five_hour`；讀數已有未來重置時間就沿用，否則解析橫幅相對時間，仍讀不出來時以 5 小時保底。
 **備援收撞限（2026-11-24）**：`try_fallback` 對 agy 先判讀畫面底部的撞限橫幅（`turn_error::api_error_line` ＋ `is_quota_exhaustion`；`Error ID:`、`>`、`? for shortcuts` 列算 chrome，不擋住往上找橫幅），認到就**略過** spinner／`agy_busy`／transcript／選單／tool-progress 的保留判斷，比照 codex／grok 把回合收成 `failed`、記 system 訊息，並以 `mark_agy_limit_hit` 寫 `five_hour` limit_hit（含 `Resets in`），走同一條 parent 通知；沒有撞限橫幅的 agy idle 行為不變。遠端 agy bot 的 hook／statusLine 設定寫進**身份的 `HOME`**（`install_remote(conn, instance, identity_home)`；dispatcher 仍放真家目錄），先前只寫預設帳號 `~/.gemini`，所以 ag1／ag2 等身份的遠端 child 完全收不到 hook。
-agy 回合以授權失敗收尾（Stop 的 `error` 被分類為 Auth，`runners/agy_auth.rs`）→ 該主機 `tools.agy.logged_in=false`、清 agy 額度（推 `quota_updated` null）、清探測錯誤、推 `host_changed`，網頁出現登入鈕；冷卻 5 分鐘內登入偵測不因憑證檔還在而翻回。網路錯、逾時、429、500 這類不翻；已是未登入時重送同一則不再推。標記對象是這一回合實際用的身份（run 的身份，讀不到才用 `bot.identity`，#2237）：身份有自己的 `HOME` 就只把該身份記成未登入、清它那一格額度、推播帶身份名，預設帳號不動；沒有身份或身份不換 `HOME`（agy 的憑證在 `HOME` 底下，同一個 `HOME` 就是同一個帳號，`ag0` 即是）才標主機預設帳號；這台主機查不到該身份時兩邊都不標。
+agy 回合以授權失敗收尾（Stop 的 `error` 被分類為 Auth，`godaemon/internal/runners/agyauth`）→ 該主機 `tools.agy.logged_in=false`、清 agy 額度（推 `quota_updated` null）、清探測錯誤、推 `host_changed`，網頁出現登入鈕；冷卻 5 分鐘內登入偵測不因憑證檔還在而翻回。網路錯、逾時、429、500 這類不翻；已是未登入時重送同一則不再推。標記對象是這一回合實際用的身份（run 的身份，讀不到才用 `bot.identity`，#2237）：身份有自己的 `HOME` 就只把該身份記成未登入、清它那一格額度、推播帶身份名，預設帳號不動；沒有身份或身份不換 `HOME`（agy 的憑證在 `HOME` 底下，同一個 `HOME` 就是同一個帳號，`ag0` 即是）才標主機預設帳號；這台主機查不到該身份時兩邊都不標。
 登出（`POST /api/hosts/{name}/agy/logout`，`quota_agy::logout`）：刪那台主機的 `~/.gemini/antigravity-cli/antigravity-oauth-token`（agy 沒有 `logout` 子命令，憑證就是這個檔；**macOS 沒有檔、放 login Keychain `gemini`／`antigravity`，一併 `security delete-generic-password`**）、清該主機唯一的 `agy` 快照並廣播，不跑 agy、不停正在跑的 agy bot（它們下次重啟才停在登入畫面）；拿探測的鎖，進行中的探測不會寫回。
 網頁（`QuotaStrip`）：agy 格只顯示 Gemini 的 `agy` key，桌機完整顯示 `5h` 與 `7d` 兩條，low／critical 照 daemon 既有旗標；手機及桌機空間不足時沿用 claude 格的縮合規則，popover 的窗口標籤只顯示 `5h`／`7d`，不重複標示 Gemini，並保留 `limit_hit`。登出按鈕保留。agy bot 在側欄的反灰／黃燈看 `agy` 這組額度。
 - **context 視窗大小（`[agy]`）**：agy 本身不回報視窗大小，網頁的 context % 用 `[agy] context_window_tokens`（預設 1048576）當分母；agy 的 Gemini 3.8 Flash 與 Gemini 4 官方視窗都是 1,048,576，這裡照實際設定填，範圍 1..=2000000，超出範圍的值改用邊界並記一行 WARN。沒寫這段既有設定檔長相不變。
@@ -4588,11 +4588,11 @@ agy 回合以授權失敗收尾（Stop 的 `error` 被分類為 Auth，`runners/
 ### 12a.9 子 agent（`herdr agent start --kind agy`，沒有 hook，2026-10-04 a1）
 hook 與 statusLine 只有 AG Man 自己啟動的 agy bot 才有（dispatcher 看 pane env 的 `AM_BOT_ID`／`AM_HOOK_TOKEN`）；子 agent 的 pane env 是**父 bot 的**，它的 hook 看到 `AM_CHILD_OF` 就不送、也不 spool（本機 hook 與遠端 `hook.sh`／dispatcher 都是，#1004、#1031），所以跟 grok 子 agent（§12.5）一樣**改讀對話檔**，不去替子 agent 補寫設定檔（全域 `hooks.json`／`settings.json` 是使用者的、也繞不過 env）：
 - **模型預設最低強度**（使用者 2026-10-17：「除非 user 指定否則用最低 effort」）：`--kind agy`（或母 bot 是 agy、沒寫 `--kind`）而且 argv 沒有 `--model`／`-m` 時，shim 補 `--model gemini-3.8-flash-low`（agy 自己的預設是 high），也不沿用母 bot 的 `AM_MODEL`；自己寫了 `--model` 的照用。AG Man 規則同時要求 parent 除非使用者指定不帶 `--model`。
-- **session 對 pane**（`lifecycle/agy_session.rs`；遠端主機（issue #1788）同一套，`/proc` 換成那台的 `lsof -nP -Fn -p <pid>`，紀錄檔時間用 `date -r`、尾巴用 `tail -c`，全部經 ssh 在那台跑，家目錄用 `HostConn::home`，不假設 ssh shell 的 `$HOME`）：agy 的行程一直開著 `~/.gemini/antigravity-cli/conversations/<id>.db`，pane 內行程（`memproc::pids_in_pane`，環境 `HERDR_PANE_ID` 指回 pane）的 `/proc/<pid>/fd` 連結就是對話 id。記過而且還開著的不換；`/clear` 之後換成還開著、紀錄檔最新的那段；別的在跑 run 綁走的不給；都沒有就維持畫面備援。找到的記在 `runs.native_session_id` 與 `runs.transcript_path`（`…/brain/<id>/.system_generated/logs/transcript_full.jsonl`）。紀錄檔依 run 身份（`runtime_identity`，沒有則 bot 身份）的 agy `HOME` 讀（非預設身份＝身份目錄，如 `~/.agy-ag2`；遠端用那台的 HOME 與身份設定）；`runs.transcript_path` 有值、檔在、路徑含同一個 session id 時直接用它。
+- **session 對 pane**（`godaemon/internal/agycopy`；遠端主機（issue #1788）同一套，`/proc` 換成那台的 `lsof -nP -Fn -p <pid>`，紀錄檔時間用 `date -r`、尾巴用 `tail -c`，全部經 ssh 在那台跑，家目錄用 `HostConn::home`，不假設 ssh shell 的 `$HOME`）：agy 的行程一直開著 `~/.gemini/antigravity-cli/conversations/<id>.db`，pane 內行程（`memproc::pids_in_pane`，環境 `HERDR_PANE_ID` 指回 pane）的 `/proc/<pid>/fd` 連結就是對話 id。記過而且還開著的不換；`/clear` 之後換成還開著、紀錄檔最新的那段；別的在跑 run 綁走的不給；都沒有就維持畫面備援。找到的記在 `runs.native_session_id` 與 `runs.transcript_path`（`…/brain/<id>/.system_generated/logs/transcript_full.jsonl`）。紀錄檔依 run 身份（`runtime_identity`，沒有則 bot 身份）的 agy `HOME` 讀（非預設身份＝身份目錄，如 `~/.agy-ag2`；遠端用那台的 HOME 與身份設定）；`runs.transcript_path` 有值、檔在、路徑含同一個 session id 時直接用它。
 - **一問一答＝一個回合**（`agy_support::parse_turns`，沿用 `grok_transcript` 的記帳：先認既有回合、畫面備援抓的回覆換成原文、鑰匙 `native_turn_id = p<USER_INPUT 的 step_index>`）：回覆是該問之後**最後一則** `PLANNER_RESPONSE`；最後一則紀錄是工具步驟（`RUN_COMMAND`…）＝還在跑、不收；`status` 不是 `DONE` 的步驟不算最終回覆。
-- 模型與 context：`runs.runtime_model` 在收編時補 `--model`（只補空的，`reconcile::sync_pane_model`）；畫面巡邏（30 秒）另讀輸入框下面那一行的 `Gemini 3.8 Flash · high`，換成 slug（`gemini-3.8-flash-high`）校正 `runtime_model`（`agy_live.rs`，規則同 grok：只認最後一條分隔線底下 ≤3 行，換出的 slug 要過 `agy_model_allowed`；一般 bot 只校正已知值，child 未知也補、設定一併跟著）。窄 pane 把框底截掉、child 又還不知道模型時，每個 run 頭 20 輪（約 10 分鐘，從 daemon 看到它起算，換版後已在跑的也補）改讀 herdr 捲動紀錄（`recent` 1000 行）裡**最後一個**啟動橫幅 `Antigravity CLI <版本>` 後面的 `Gemini 3.8 Flash (High)`（各行去頭尾空白接起來再解析，折行也認得；`agy_live::parse_banner`）。沒帶 `--model` 啟動的 agy 跑的是它自己的預設（1.3.x＝Flash **high**，不是 AG Man 預設的 medium），parent 開的 child 因此設定會從「預設」改成實際的 high（2026-10-16 使用者：wCCA:p4 設定與畫面不一致）；`runs.status_json` 寫精簡版 `{"model":{"id"},"context_window":{"total_input_tokens":N}}`（N＝最後一筆回覆的 `input_tokens`＋`cache_read_tokens`，缺就當 0；真機新對話第一問 11824，第二問有快取時 3415＋140185＝143600）。**視窗大小來源**：`[agy] context_window_tokens`（預設 1,048,576，同 Gemini 官方視窗，可調，範圍見上一段），網頁據此填百分比；分子＝最後一筆回覆的 `input_tokens`＋`cache_read_tokens`（`agy_support::last_input_tokens`，cc0-hk-1 62a9fe113）。網頁的 context 一行寫「約 Nk tokens」。
+- 模型與 context：`runs.runtime_model` 在收編時補 `--model`（只補空的，`reconcile::sync_pane_model`）；畫面巡邏（30 秒）另讀輸入框下面那一行的 `Gemini 3.8 Flash · high`，換成 slug（`gemini-3.8-flash-high`）校正 `runtime_model`（`godaemon/internal/agylive`，規則同 grok：只認最後一條分隔線底下 ≤3 行，換出的 slug 要過 `agy_model_allowed`；一般 bot 只校正已知值，child 未知也補、設定一併跟著）。窄 pane 把框底截掉、child 又還不知道模型時，每個 run 頭 20 輪（約 10 分鐘，從 daemon 看到它起算，換版後已在跑的也補）改讀 herdr 捲動紀錄（`recent` 1000 行）裡**最後一個**啟動橫幅 `Antigravity CLI <版本>` 後面的 `Gemini 3.8 Flash (High)`（各行去頭尾空白接起來再解析，折行也認得；`agy_live::parse_banner`）。沒帶 `--model` 啟動的 agy 跑的是它自己的預設（1.3.x＝Flash **high**，不是 AG Man 預設的 medium），parent 開的 child 因此設定會從「預設」改成實際的 high（2026-10-16 使用者：wCCA:p4 設定與畫面不一致）；`runs.status_json` 寫精簡版 `{"model":{"id"},"context_window":{"total_input_tokens":N}}`（N＝最後一筆回覆的 `input_tokens`＋`cache_read_tokens`，缺就當 0；真機新對話第一問 11824，第二問有快取時 3415＋140185＝143600）。**視窗大小來源**：`[agy] context_window_tokens`（預設 1,048,576，同 Gemini 官方視窗，可調，範圍見上一段），網頁據此填百分比；分子＝最後一筆回覆的 `input_tokens`＋`cache_read_tokens`（`agy_support::last_input_tokens`，cc0-hk-1 62a9fe113）。網頁的 context 一行寫「約 Nk tokens」。
 - **快取倒數依據**（使用者 2026-11-20 核定、2026-11-23 改為 1 小時；不做自動保溫）：`cache_clock::ttl_secs("agy")`＝3600（1 小時，與 claude 相同）；網頁等級與 claude 一致（>15 分 fresh、5–15 分 warn、<5 分 low、>60 分 cold）；`last_api_at`＝transcript 最後一筆 assistant 的 `created_at`（`on_agy_transcript`，只往後推）；agy 不進保溫與熱壓（`primary_keep_warm` 只認 claude）。AG Man 自己啟動的 agy bot 同樣的 `status_json` 由 `Stop` hook 帶的 `lastInputTokens` 寫。
-- **畫面備援**（transcript 讀不到時，`screen.rs`）：回音是 `> 原文`、輸入區是「分隔線、`>` 輸入列、分隔線」；回覆只取最後一個回音之後到輸入區上緣之間、去掉 `● 工具名(…)` 工具列、`▸ Thought for …` 與它底下那段思考內文；回音捲出畫面時從啟動 banner 之後算。shell 提示行、我們打進去的 `. /tmp/am-env.… && rm -f …` 與啟動指令、banner（logo、**帳號 email 與方案**、模型、cwd）、輸入區底下的 `? for shortcuts` 一律不進聊天紀錄。送出之後的 `> 原文` 單行回音也是第一則 prompt 的送達證據（`echo_markers("agy")`）。開啟或切進閒置對話時的 `Conversation already open` 警告（1.5.30 起畫在輸入框正上方，#2581）不進回覆；`/fork` 確認的原文未見過，沒有特別處理。
+- **畫面備援**（transcript 讀不到時，`godaemon/internal/lifecycle/screen`）：回音是 `> 原文`、輸入區是「分隔線、`>` 輸入列、分隔線」；回覆只取最後一個回音之後到輸入區上緣之間、去掉 `● 工具名(…)` 工具列、`▸ Thought for …` 與它底下那段思考內文；回音捲出畫面時從啟動 banner 之後算。shell 提示行、我們打進去的 `. /tmp/am-env.… && rm -f …` 與啟動指令、banner（logo、**帳號 email 與方案**、模型、cwd）、輸入區底下的 `? for shortcuts` 一律不進聊天紀錄。送出之後的 `> 原文` 單行回音也是第一則 prompt 的送達證據（`echo_markers("agy")`）。開啟或切進閒置對話時的 `Conversation already open` 警告（1.5.30 起畫在輸入框正上方，#2581）不進回覆；`/fork` 確認的原文未見過，沒有特別處理。
 
 ### 12a.10 resume（`--conversation=<id>`，2026-10-05）
 - **參數**：`start::resume_args_by_kind("agy", id)` ＝ 單一 argv `--conversation=<id>`（附加在 argv 尾端）。id 要過 `agy_session::valid_session_id`（只含英數與 `-`、≤64），形狀不對或空字串＝`no_session_id`，**不拼進 argv**。適用所有走 `native_resume_plan` 的路徑（重啟、`resume_native` 開機、bulk_restart、idle_sleep 叫醒）與子 agent 原 pane 重啟（`restart_child_in_pane`）。`fork_args_by_kind` 維持 `unsupported_kind`。
@@ -4603,7 +4603,7 @@ hook 與 statusLine 只有 AG Man 自己啟動的 agy bot 才有（dispatcher �
 - **子 agent 重啟**：有記到上一段卻接不回（任何 kind 的 `resume_args_by_kind` 回 `Err`）一律走 `context_lost` 在聊天室留說明，不只寫 log；從沒記過 id 的仍只寫 log（沒有脈絡可說斷了）。
 - **不做**：換身份（agy 沒有身份、HOME 不換）、跨 HOME 搬對話檔。
 
-### 12a.11 遠端主機：安裝、登入、額度（`agy_install.rs`，2026-10-06）
+### 12a.11 遠端主機：安裝、登入、額度（`godaemon/internal/runners/agyinstall`，2026-10-06）
 遠端主機（第一個目標 mac_builder：macOS arm64）的 agy 分四件事，**安裝、登入偵測、額度探測、啟動 bot 都做了**（啟動見 §12a.12）：
 - **安裝／更新**：`POST /api/hosts/{name}/agy/install`（API §10 前的 agy 一節）。不走 `cli_update`（那條是「有新版通知時升級已裝的 claude／codex」，要先讀得到舊版、綁通知目標）；agy 沒裝也要能裝，所以獨立一個小模組（新版通知走上游巡邏，見下「版本管理」）。daemon 讀官方 manifest（附錄 G.1）、驗過 url（只收官方儲存桶）與 sha512 的形狀，把它們當資料交給主機端寫死的 POSIX sh：下載 → 驗 sha512 → 只解出 `antigravity` → 對暫存檔跑 `--version`（關自動更新，版本要吻合）→ 同目錄複製後 `mv` 蓋過 `~/.local/bin/agy`。**絕不執行官方 `install.sh`／`agy install`**（會改 shell profile、purge alias）。沒驗過 sha512 的東西不會被執行；驗證沒過不碰既有的 agy。同一台同時只裝一次（行程內名額＋主機端 process-group 鎖 `~/.agents-manager-agy-install.lock`）。裝完重新偵測，版本吻合才算成功（`~/.local/bin` 不在那台 PATH 時回 `not_on_path`）。已是官方最新版就不下載（`already_latest`）。
 - **版本管理（#1908，與 claude／codex 同一套政策：通知＋使用者確認，daemon 不背景自動升級）**：agy pane 仍設 `AGY_CLI_DISABLE_AUTO_UPDATE=true`，版本由 AG Man 管——上游巡邏（§3.1「上游有新版」，`upstream_update` 的 `agy` 一列）每 10 分鐘讀官方 manifest（`linux_amd64`、`darwin_arm64` 取較小版本，一個失敗用另一個）對每台有裝 agy 的主機（本機＋遠端）的 `agy --version`；落後的主機同一個上游版本通知一次（toast），設定頁「更新檢查」的 agy 列標「可更新」並給更新鈕（確認框寫明從官方下載、驗 sha512、不跑 `install.sh`／`agy install`／`agy update`），按下去走上面的 `agy/install`（manifest＋sha512＋`mv`）。沒有 `cli_update` 的 per-run 通知與「重啟套用」：換版是 `mv` 蓋過檔案，正在跑的 agy pane 繼續用舊行程、**不被打斷**，bot 下次重啟才換版。成功後上游快照立刻跟上。
@@ -4611,7 +4611,7 @@ hook 與 statusLine 只有 AG Man 自己啟動的 agy bot 才有（dispatcher �
 - **額度**：`refresh_agy` 對遠端在那台 herdr 的 pane 裡跑同一段 `agy -p /usage`（不走 ssh，見 §12a.7），讀數記在 `<host>/agy`；探測失敗的原因在 `hosts[].tools.agy.quota_error`。（#2283）`verify`：agy 要求先在瀏覽器驗證帳號（`Eligibility check failed`／`verify your account`）。帳號仍算已登入，不走登出；格子顯示「需驗證」，其他錯誤顯示「查詢失敗」，只有沒有舊讀數時才會出現。逾時前畫面已是驗證要求也歸 `verify`。網址在錯誤訊息裡一律換成 `<URL>`，log 與 API 都不留。
 - **網頁**：沒裝 agy 的主機（tools 探測已知 `installed:false`），額度 popover 的 agy 格寫「尚未安裝 agy，要自動安裝嗎？」，入口是「安裝 agy 並登入」：使用者在確認框按確認才安裝，成功後才開 shell 登入（不再開 shell 打 `agy` 得到 `command not found`）；新 bot 的 kind 選單、缺少 CLI 提示與主機徽章的 agy 安裝鈕同樣先問再裝（細節見 UI-DECISIONS）。
 
-### 12a.12 遠端主機上啟動 agy bot（`agy_remote.rs`，2026-10-06）
+### 12a.12 遠端主機上啟動 agy bot（2026-10-06）
 `lifecycle::setup::injected_args` 不再擋遠端 agy。遠端 agy bot 的啟動跟 grok 同一個形狀：argv 只帶權限旗標（沒有 hook 旗標），hook 靠全域設定＋dispatcher。
 - **安裝（每次啟動、冪等）**：除了每顆 bot 都裝的 `~/<遠端根>/bots/<bot>/hook.sh`（遠端 spool，§11.4），再經 ssh 在那台的**絕對家目錄**裝：`~/<遠端根>/agy-hook.sh`（dispatcher；同目錄暫存檔＋`mv`，0700）、`~/.gemini/config/hooks.json` 的具名 hook `agents-manager[-<實例>]`；`~/.gemini/antigravity-cli/settings.json` 只會拿掉我們舊版的 `statusLine`（狀態列改走 `--settings`，見上）。兩個設定檔走 `trust::update_remote_file`：讀 → 合併（`agy_support` 同一批純函式）→ 比對 cksum 後 `mv`，只動我們那一項、讀不懂就不覆寫、讀到寫之間被改過就重讀。裝不成只記 warn、bot 照常啟動（跟本機一樣，少的只是 hook 回報，畫面判讀還在）。
 - **dispatcher**：pane env 沒有 `AM_BOT_ID`／`AM_HOOK_TOKEN`、`AM_INSTANCE` 不符、或那顆 bot 的 `hook.sh` 不在，就什麼都不做；hook 事件永遠只印 `{}`、statusLine 什麼都不印、exit 0。否則把 payload 補上 `hookEventName`（事件名只留英文字母），`Stop` 另外用 python3 讀 `transcriptPath` 尾端 2 MiB 補 `lastUserMessage`／`lastAssistantMessage`／`lastInputTokens`（本機 `hook_cmd::enrich_agy_payload` 同一份語意，測試把兩邊餵同一份 transcript 對照；沒有 python3 就只補事件名，回合照收、沒有回覆文字），再交給 `hook.sh agy <bot> -`。`hook.sh` 的 python 提示新增 agy（`SessionStart`／`PreInvocation`→回報 session、`Stop`→idle）並認 `conversationId`，herdr 才會馬上叫醒 daemon 去收 spool，不必等 30 秒的掃描。
@@ -4619,17 +4619,17 @@ hook 與 statusLine 只有 AG Man 自己啟動的 agy bot 才有（dispatcher �
 - **沒裝 agy**：`kind_probe::verdict` 對 agy 的訊息改成指路——「<主機> 尚未安裝 agy。請在額度欄的 agy 格（或新增 bot 的 kind 選單）按『安裝 agy』…」（400，同時寫進該 bot 的對話），不是通用的「請先安裝」。安裝入口見 §12a.11。
 - **不做**：遠端的 `lastAssistantMessage` 以外的 transcript 讀取（daemon 端不開遠端檔）。
 
-### 12a.14 中斷後 echo 殘影還原（`lifecycle/agy_tty.rs`）
+### 12a.14 中斷後 echo 殘影還原（`godaemon/internal/lifecycle/agytty`）
 agy 中斷 workflow 後，底層 PTY 的 termios 從 `-echo` 變成 `echo`，之後送進去的按鍵被核心直接回顯，輸入框出現 `^[[27u`。實測：只 `stty -echo` 殘影不消失；**`stty -echo` 之後對 agy 送 SIGWINCH 就清掉**，草稿保留，**不送任何按鍵**（ctrl+l 在有草稿時清不掉，不用）。
 流程（在 pane 所在主機，經 `git_sh::sh`）：`pane.process_info` 取唯一的 agy 前景行程 → `ps -o tty=,args=` 驗 tty 與命令列 → 腳本內重驗後讀 `stty -a`，有獨立的 `echo` 才 `stty -echo` 並 `kill -WINCH`。回 `restored`／`ok`／`skip`；失敗只記 debug。
-掛接點：`stop.rs` 的 `clear_restored_prompt` 開頭（中斷與 `abort_turns_of` 都經過，只對 agy，先等 350 ms）；`daemon/src/runners/recheck_status.rs` 的重新偵測（report 之前，只對 agy）。
+掛接點：`godaemon/internal/lifecycle/stop` 的 `clear_restored_prompt` 開頭（中斷與 `abort_turns_of` 都經過，只對 agy，先等 350 ms）；`godaemon/internal/runners/recheck` 的重新偵測（report 之前，只對 agy）。
 
 ### 12a.8 第二階段（不得在 agy 上 panic，現在都回 `unsupported_kind`／不顯示）
 `/fork`（現在 `fork_args_by_kind` 回 `unsupported_kind`）、resume 時換身份要搬的對話檔（`brain/<id>/`、`conversations/<id>.db`、`conversation_summaries.db`；換身份＝換 HOME 現在沒有，不做）、額度改讀 statusLine 的 `quota`（現在 statusLine 的 `quota` 先只記進 `status_json`，額度列仍用 `/usage` 探測，§12a.7）、`--effort` 獨立旗標、persona（per-bot HOME 全域規則檔或 `SessionStart`／`PreInvocation` 的 `injectSteps`）。細節與風險見設計文件。
 
-### 12a.13 產圖收集（#2215，`agy_images.rs`、`lifecycle/agy_images_collect.rs`）
+### 12a.13 產圖收集（#2215，`godaemon/internal/lifecycle/agyimages`）
 
-- **界線是快照，不是 mtime**：agy 每回合進入佇列或直接送出時（`start_send`、`prompt.rs` 的直接送出、排隊、等下一回合三條路徑）對這個對話的 brain 目錄拍一次一般檔的相對路徑快照，存在 `agy_image_marks.before_json`。`cp -R` 複製的舊圖 mtime 會變新，所以只看「快照裡沒有」的路徑。拍不到（遠端 ssh 失敗）＝`before_json` NULL，這回合整回合不收，寫 `skipped`。對話 id 還沒綁到 run 時快照是空集合（新對話）。
+- **界線是快照，不是 mtime**：agy 每回合進入佇列或直接送出時（`start_send`、`godaemon/internal/lifecycle/prompt` 的直接送出、排隊、等下一回合三條路徑）對這個對話的 brain 目錄拍一次一般檔的相對路徑快照，存在 `agy_image_marks.before_json`。`cp -R` 複製的舊圖 mtime 會變新，所以只看「快照裡沒有」的路徑。拍不到（遠端 ssh 失敗）＝`before_json` NULL，這回合整回合不收，寫 `skipped`。對話 id 還沒綁到 run 時快照是空集合（新對話）。
 - **收集**：背景每 5 秒掃 `state='open'` 且回合已終局（非 `queued`／`in_flight`）的 mark。本機直接讀檔；遠端一次 ssh 列出（10 秒逾時，卡住不拖住送出路徑）、再一次 ssh 讀最多 16 個新檔（≤10 MB 才給內容，`base64`）。排除 `scratch/`、以 `.` 開頭的目錄（`.system_generated`、`.user_uploaded`）、符號連結；內容要以檔頭辨認（png／jpg／gif／webp），副檔名不算數。
 - **上限與去重**：每回合最多 8 張、單張 10 MB；超過的在回合上留一則系統說明（`role=assistant`、`source=system`，綁同一 `turn_id`）。同一 bot 內容雜湊相同只收一次（`agy_images` 的 `(bot_id, sha256)`）。
 - **呈現**：收進來的圖寫到 bot 的附件目錄（`attach::local_copy_dir`，檔名 `agy-<sha>.<ext>`），建 `attachments` 列（`state='ready'`、綁該則說明訊息），沿用既有 `GET /api/attachments/{id}` 與縮圖／Lightbox，不新增路由。
@@ -4649,10 +4649,10 @@ agy 掛著計時器、cron、背景指令或 workflow 時，主對話已經停�
 statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 **常駐排程例外**：agy 用 `schedule` 建 `IsDaemon:true` 的 cron 時 Stop 報的是 `fullyIdle:true`（同版實測），回合照規則收掉、之後每次觸發各開一筆外部回合，使用者的訊息就是一般的新回合，不走插話。
 
-- **資料來源**：`runs.status_json` 的 statusLine 欄位（`agent_state`、`task_count`、`pending_input_count`、`tool_confirmation_pending`）＋`fullyIdle:false` 證據（`lifecycle/agy_busy.rs`）。
+- **資料來源**：`runs.status_json` 的 statusLine 欄位（`agent_state`、`task_count`、`pending_input_count`、`tool_confirmation_pending`）＋`fullyIdle:false` 證據（`godaemon/internal/lifecycle/agybusy`）。
   畫面底部的 `N task(s) · /tasks` 只能讓判斷更保守（不收回合、補數字），不能拿來當閒置或解鎖的依據。
 - **投影**：`run.agy_waiting`（API.md），網頁的側欄燈、標題燈、泡泡共用同一個數字；超過一小時照 §6.14 標「可能卡住」。
-- **使用者插話**（`lifecycle/agy_insert.rs`，從佇列 flush 進來）：回合 `in_flight` 且 `delivery=ok`、最後一筆 statusLine 是 idle、無待確認、`pending_input_count` 為 0、確實還有背景工作、herdr 報 idle，
+- **使用者插話**（`godaemon/internal/lifecycle/agyinsert`，從佇列 flush 進來）：回合 `in_flight` 且 `delivery=ok`、最後一筆 statusLine 是 idle、無待確認、`pending_input_count` 為 0、確實還有背景工作、herdr 報 idle，
   而且在 bot 鎖內這一刻重讀的畫面是空的輸入框、沒有選單／對話框／前景 spinner，才打字；打第一個字之前最後一次讀畫面時，輸入框、選單、前景 spinner 與 statusLine 再驗一次。
   - **不看等了多久，只看有沒有相反的證據**：agy 閒置等待時狀態不變，不會再送 statusLine，所以半小時前的 idle 一樣算數。那一筆之後下面三項都沒有才放行，讀不到也不放行：
     同一段主對話較新的 `PreInvocation`／`PreToolUse`／`PostToolUse`（先收一次 spool；那台沒連上、ssh 失敗、spool 卡住都算收取失敗，收進來還沒處理完就等它處理）；
@@ -4665,7 +4665,7 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
   - 連送多則依序：插過一則之後，要有比它新的 idle 回報才准下一則，daemon 重啟後也一樣（插話時間從 `codex_steers` 與補充訊息接回），不因等久了放行。
   - 使用者的補充不算「混入其他輸入」：`--expect-result` 仍在 `fullyIdle:true` 之後通知一次。最後一則 Stop 回答的可能只是那句補充，所以開頭註明「中間有使用者補充」，內容依序列出這一回合的每一段回覆；超過通知的長度上限時留第一段與最後一段，中間略過的段數寫明（`relay_requests::join_replies`）。
 - **回覆**：每一則主對話 `fullyIdle:false` Stop 的 `lastAssistantMessage` 都留在同一回合（訊息 id 用收件匣事件 id，重播不會重複）；最後一則跟前一段相同就不再存。
-- **遲到的 Stop**（`hookrecv/agy_turns.rs`）：輸入對不上現在這一回合、對得上同一個 run 更早的回合 → 歸那一回合，不收新回合、不解除新回合的忙碌證據。
+- **遲到的 Stop**（`godaemon/internal/lifecycle/hookrecv`）：輸入對不上現在這一回合、對得上同一個 run 更早的回合 → 歸那一回合，不收新回合、不解除新回合的忙碌證據。
   兩邊文字相同時看時間：Stop 比現在這一回合的送出早 2 秒以上才算舊的。主對話身分（§12a.3 的 #2257）先判，這裡不放寬；判斷回合是否結束時只讀 run 已綁的對話，不改綁；還沒綁就當不知道。
 - **只靠較新的正向證據收尾**：這一回合收過 `fullyIdle:false` 的 Stop、或 statusLine 報過背景工作，就記一筆證據（`turns.agy_not_idle_at`，agy 那台報的時間）。解除它只有兩種：同一回合 `fullyIdle:true` 的 Stop，
   或回報時間**比證據新**、而且 idle＋零工作＋無待確認的 statusLine。等多久、畫面停多久、herdr 報過 working 又 idle 都不解除，idle 清掃、備援與佇列都照舊等。
@@ -4687,7 +4687,7 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 - **狀態列欄位**：啟動一律帶 `-c tui.hud.context=true -c tui.hud.quota=true -c tui.hud.session_id=true`（`setup::muse_hud_args`，單次覆寫、不寫 `settings.json`），狀態列才有 `ctx N%`、`5h N% · week N%`（都是**已用**）與 `session <uuid>`。
 - **hook**：每次啟動以 `-c hooks=<JSON>` 注入，回合開收、中斷與 session 綁定見 §4.1 的 muse 段。
 - **尚未支援**：models API、額度、fork。補上後改寫本節。
-- **身分（多帳號，`muse_identity.rs`）**：muse 沒有專屬的設定目錄變數，身分＝`XDG_CONFIG_HOME=<身分目錄>`（憑證在 `<身分目錄>/muse/auth.json`；AG Man 不讀也不複製這個檔），要分開 session 存放再加 `XDG_DATA_HOME`。`[[identities]] kind = "muse"` 的 `env` 寫這兩個 key（建議 `XDG_CONFIG_HOME = "$HOME/.muse-<名>"`）；`pane_identity::config_dir_var("muse")` 是 `XDG_CONFIG_HOME`，沒設＝預設帳號（`~/.config`）。`$AM_IDENTITIES` 的格式是 `muse/<名稱>:XDG_CONFIG_HOME=<路徑>[,XDG_DATA_HOME=<路徑>]`（只有 muse 身分列這兩個 key），`herdr agent start --kind muse --identity <名>` 由 shim 帶進子 pane；沒帶 `--identity` 的 muse→muse 子 agent 沿用母 pane 的帳號目錄，母 bot 不是 muse 時用預設帳號。
+- **身分（多帳號，`godaemon/internal/muse`）**：muse 沒有專屬的設定目錄變數，身分＝`XDG_CONFIG_HOME=<身分目錄>`（憑證在 `<身分目錄>/muse/auth.json`；AG Man 不讀也不複製這個檔），要分開 session 存放再加 `XDG_DATA_HOME`。`[[identities]] kind = "muse"` 的 `env` 寫這兩個 key（建議 `XDG_CONFIG_HOME = "$HOME/.muse-<名>"`）；`pane_identity::config_dir_var("muse")` 是 `XDG_CONFIG_HOME`，沒設＝預設帳號（`~/.config`）。`$AM_IDENTITIES` 的格式是 `muse/<名稱>:XDG_CONFIG_HOME=<路徑>[,XDG_DATA_HOME=<路徑>]`（只有 muse 身分列這兩個 key），`herdr agent start --kind muse --identity <名>` 由 shim 帶進子 pane；沒帶 `--identity` 的 muse→muse 子 agent 沿用母 pane 的帳號目錄，母 bot 不是 muse 時用預設帳號。
   - **API 金鑰模式**（#2602）：設定檔 `[muse_api]`（`enabled` 預設 false、`key_file`）啟用且金鑰檔存在時，muse kind 不列 API 模型（Meta API 只由 muse-claude 使用，muse 選 muse-ember-1.1-api 一律拒絕並指向 muse-claude）；沒這一段時行為與輸出都不變，遠端主機不支援（清單不列出、啟動拒絕）。選它的 bot 啟動時 `--model` 傳真實 `muse-ember-1.1`、不帶 `--contributor-mode on`，`XDG_CONFIG_HOME` 指到 daemon 管理的 `~/.muse-api`（`XDG_DATA_HOME` 不動，session 仍在原處，訂閱與 API 模型互切只改模型再重啟即可接回對話）；該目錄沒準備好才由 daemon 用 `muse auth set --api-key-stdin` 準備（金鑰只經 stdin，金鑰不出現在 pane env、參數、log 或 API 回應），其餘設定靠影子目錄連回 `~/.config`。額度上 API 模型的 bot 不算訂閱帳號額度：訂閱額度用完不擋它啟動、派工或顯示被擋，它的失敗也不回標訂閱帳號；`muse usage --json` 回 `reason: api_key` 視為已設定金鑰（不是未登入、也不是查詢失敗）。上游回 402 或金鑰無效時判為 API 錯誤、訊息指向 Meta API 帳單或金鑰，不叫使用者 `muse login`。herdr shim 開 muse 子 agent 時，母 bot 是 API 模式就沿用（daemon 解析 alias 成真實模型、子 pane 沿用 `~/.muse-api`）。**免費期到期自動停止**（`[muse_api] auto_stop` 預設 true、`stop_at` 預設 `2026-12-16T15:59:00+08:00`，設定頁可改、User-only）：到點時 `metaautostop` 巡邏（15 秒）停掉所有 running 中走 Meta API 的 bot（進行中也停），並以 `supervisor_inbox` 的 `ops_alert`（event_key 含 `stop_at`）通知一次；daemon 到點時沒在跑，開機後第一輪巡邏補停。到期檢查不只靠巡邏：啟動（含重啟、hire、auto-resume）走 `prepareMuseAPI` 時鐘檢查直接拒絕並說明原因，送出（prompt 與 draft submit）回 409 拒絕，佇列 flush 先扣住不送、訊息留在佇列不丟不失敗；取消勾選或把時間往後改即可再啟動，不會自己重啟任何 bot。訂閱版 muse bot 不受影響。設定頁有獨立的「Meta API」分頁，時間欄以 AG Man 設定的使用者時區顯示並標示時區名。到期判斷看「怎麼啟動的」而不只看目前 `bots.model`：`metaautostop` 巡邏看 `runs.launch_model`（schema 126；啟動與重啟寫入 run 時記下當時的 `bots.model`，沒設模型記空字串，Meta API 環境就是依它決定的；NULL＝沒記，即升級前的舊列與 reconcile 收編的 run），有記就只依它判斷（muse 是 `muse-ember-1.1-api`、`muse-claude` 與分拆前的 `claude` 是 Meta alias 才算），改了模型還沒重啟也不會誤停或漏停；沒記時 `launch_rev` 仍等於現在設定（或沒有 `launch_rev`）就用目前 `bots.model` 判斷（含分拆前 `claude`＋`muse-ember-1.1-api` 的 run），否則退回舊判斷：目前設定是 Meta 模型、或 `launch_rev` 已過期且 `runtime_model` 是 `muse-ember-1.1`。送出與佇列的守門仍用舊判斷：run 啟動時印記的 `runtime_model` 與 `launch_rev`（都在 runs 表，daemon 重啟後仍在）指出實際在跑的模型，`set --model` 沒重啟時也判得到；巡邏在到期期間每 15 秒全掃 starting／running／stopping（只 latch 通知），啟動流程在真正執行 CLI 前再複查一次時鐘；到期停 bot 時佇列訊息保留（連 StopBot 後的孤兒撤銷路徑都豁免），relay spawn 的 Meta 子 agent（shim 子 agent 也走 daemon 的 spawn 裁決）到期直接拒絕。`stop_at` 寫壞時設定載入不失敗（warn 後用預設時間），存檔時仍拒絕壞值。
   - **Claude Code + Meta API**（#2624、#2660）：同一個 `[muse_api]` 啟用且金鑰檔可讀時，獨立 kind **`muse-claude`**（畫面名稱「Muse (Claude)」，執行檔仍是 `claude`）的模型清單只有 `muse-ember-1.1-api`（顯示名「Ember 1.1（API）」，efforts `low`～`max`，預設強度 `high`）；遠端主機同樣列出（`muse-claude` 可在遠端主機執行：金鑰檔仍由 daemon 在本機讀取、只以 `ANTHROPIC_AUTH_TOKEN` 進 pane env，遠端主機上的 `~/.claude-meta-api`、`settings.json` 淨化拷貝與專案 `.claude/settings*.json` 檢查都經 SSH 在該主機完成）。原生 `claude` 的模型清單不含任何 Meta 模型，選 Meta 模型建 bot／改模型回 400 並指向 `muse-claude`；既有 `claude`＋`muse-ember-1.1-api` 的 bot 啟動拒絕並說明改用新 kind，不自動改 kind。`kinds.Harness(kind)`：`muse-claude` → `claude`，其餘原樣；畫面解析、composer、transcript、hook、送達證明、中斷／resume、keepwarm 等 Claude Code 行為判斷改看 Harness，帳號／登入、額度與額度暫停、預設設定目錄、模型清單、群集與 auto 派工、批次設定、費用看真正的 kind（`muse-claude` 不算 `claude`）。CLI 版本仍只算 `claude` 一份，更新完成重啟 bot 時 `muse-claude` 的 bot 照常以使用 claude CLI 的 bot 對待。schema 125 把 `muse-claude` 加進 `bots.kind` 的 CHECK（重建 `bots` 表、資料逐欄不變）。只准走 Meta API 的就這一個模型：主模型、OPUS／SONNET／HAIKU 別名與 subagent 全部固定真實 `muse-ember-1.1`，其他 Meta 模型（`muse-claude` 的其他 `muse-*`、原生 `claude` 的任何 `muse-*`、muse 的 `muse-*-api`）在建 bot、改模型、啟動與子 agent spawn 時一律拒絕並說明原因。bot 內用 `/model` 或其他方式切換後，statusline 回報的 `runtime_model` 不是 `muse-ember-1.1` 時，下一次送出（prompt、draft submit、佇列 flush）直接拒絕並提示，回覆切回 `muse-ember-1.1-api` 或重啟才恢復。`muse-claude` bot 用 Claude Code 執行：`--model` 傳真實模型名，環境帶 `ANTHROPIC_BASE_URL` 指向 daemon 的 Meta 轉發 proxy（`http://<daemon 位址>/api/meta-proxy`，daemon 位址取不到時退回 `https://api.meta.ai`；proxy 在 request 經過時把 Claude Code 的 `tool_addition` deferred-tool 區塊轉成 `tools[]` 內的標準工具定義或文字區塊再送往 Meta API，未含 `tool_addition` 時原文直通，見 `internal/muse` 的 `TransformMetaMessagesRequest`），proxy 只收 `muse-claude` bot：daemon 指向 proxy 時另設 `ANTHROPIC_CUSTOM_HEADERS=X-AM-Meta-Proxy: <bot id>:<bot token>`，proxy 驗 token 與 kind、只轉發白名單標頭，見 API.md；退回直連時不設，啟動前的 unset 也不清這個 daemon 自己設的值）、`ANTHROPIC_AUTH_TOKEN`（金鑰只從金鑰檔讀、只進 pane env，不進 DB／log／argv／API 回應）、`ANTHROPIC_MODEL` 與 `ANTHROPIC_DEFAULT_OPUS_MODEL`／`ANTHROPIC_DEFAULT_SONNET_MODEL`／`ANTHROPIC_DEFAULT_HAIKU_MODEL`／`CLAUDE_CODE_SUBAGENT_MODEL`＝真實模型、`ENABLE_TOOL_SEARCH=true`，且先清掉繼承的 `ANTHROPIC_*` 與 `CLAUDE_CODE_OAUTH_TOKEN`。憑證隔離是硬規則：這類 bot 一律用 daemon 管理的 `~/.claude-meta-api` 當 `CLAUDE_CONFIG_DIR`（內無 Claude 登入；金鑰缺失直接拒絕啟動、不退回訂閱帳號），絕不連結 `.credentials.json`／`.claude.json`，拷貝過來的 `settings.json` 先刪 `env` 與 `apiKeyHelper`，`skills`／`commands`／`rules` 可連結原目錄，原目錄沒有 `rules` 時再依 §6.5c 保全規則連 `~/.claude/rules`、沒有 `CLAUDE.md` 時寫 `@~/.claude/CLAUDE.md` import（原目錄不存在 `CLAUDE.md` 才寫，已有不覆寫）；onboarding 與專案信任在該目錄預先寫好。原生 `claude` bot 的啟動參數與 pane 環境不因 Meta 多做任何事（不清除、不補 unset），與本功能加入前逐字相同；從 Meta bot 的 pane 開出的原生 claude 子 agent 由 shim 在環境前綴清掉母的 Meta 變數。herdr 回報的 agent 是 `claude`：reconcile 收編時不把 `muse-claude` 的 bot 改回 `claude`，子 bot 繼承母 bot 的 kind。到期自動停止同樣套用（見 API 金鑰模式那一條）：到點停掉、拒絕啟動與送出。訂閱的額度、登入旗標、額度保留與 `/low-priority` 都不套用在這類 bot（它的失敗不回標訂閱帳號），402／金鑰錯誤顯示「Meta API 帳單或金鑰有問題」；hook、transcript、resume、effort、狀態列照 claude harness 的 bot（經 `Harness` 判斷）。管理目錄的 `settings.json` 每次啟動從來源重生（刪 `env`／`apiKeyHelper`／`model`，釘 `availableModels` 只准 ember 與 opus 別名，來源無 hooks 時保留既有 hooks）；原生 claude bot 不做這段處理。pane 從 herdr server 繼承的變數 map 清不掉：`muse-claude` bot 啟動前在 pane shell 補 unset（清 `ANTHROPIC_API_KEY`／OAuth／`ANTHROPIC_CUSTOM_HEADERS`／`CLAUDE_CODE_USE_BEDROCK|VERTEX|FOUNDRY`），原生 claude bot 不補；shim 開的原生子 agent 同樣在 env 前綴尾端清掉母 bot 的 Meta 變數。專案 `.claude/settings*.json` 的 `env` 若設 `ANTHROPIC_*` 等會蓋掉連線設定的變數，拒絕啟動並列出鍵名。額度條的 Muse (Claude) 圖示：Meta API 啟用時一律顯示；auto_stop 開且 `stop_at` 可解析時顯示免費期倒數（`[muse_api]` 的 `stop_at`），auto_stop 關時顯示「付費 · 金額」、不顯示倒數，tooltip 寫明計數起點與估算。已用金額估算：daemon 在 `GET /api/muse-api/settings` 時增量掃本機 `~/.claude-meta-api/projects/**/*.jsonl` 的 assistant usage（offset 與各檔 token 加總存 `muse-usage-tally.json`，遠端主機的 bot 不計；`[muse_api] count_since`（RFC3339，可選）有值時只計 timestamp ≥ count_since 的行、無 timestamp 的行不計，起點變更時 tally 整個重建），定價為未快取輸入 $0.07、快取讀取 $0.002、輸出 $0.35（皆 USD/百萬 tokens，cache 建立以未快取輸入價計），回 `spent_microusd`、`usage_tokens` 與 `count_since`；`PUT` 帶 `reset_count: true` 時把 `count_since` 設為 daemon 現在時間並寫回 config（只准 User，設定頁「重新計數」按鈕）。免費期內實際帳單 $0，圖示 tooltip 註明以官方帳單為準。任何 bot 都可用 herdr shim 開 Muse (Claude) 子 agent：`--kind muse-claude`（別名 `cmuse`，含 `--kind=cmuse`）在 shim 解析時正規化成 `muse-claude`、對真 herdr 仍轉成 `--kind claude`；母 bot 不是 `muse-claude` 且沒給 `--identity` 時，shim 把子 pane 的 `CLAUDE_CONFIG_DIR` 改指 `$HOME/.claude-meta-api`（經既有 env re-export，只測目錄存在、不讀憑證檔），同時 unset 父環境的 Anthropic 憑證與路由變數（`ANTHROPIC_*`、`CLAUDE_CODE_OAUTH_TOKEN`、`CLAUDE_CODE_SUBAGENT_MODEL`、`CLAUDE_CODE_USE_BEDROCK|VERTEX|FOUNDRY`、`ENABLE_TOOL_SEARCH`）避免被送到 Meta 端點，沒給模型補 `--model muse-ember-1.1-api`、沒給強度補 `--effort high`（使用者給的模型／強度照原樣，只允許 `muse-ember-1.1`／`muse-ember-1.1-api`，其他 `muse-*` 一律拒絕）；`$HOME/.claude-meta-api` 不存在直接拒絕、不改開普通 Claude。母 bot 本身是 `muse-claude` 時沿用既有模型／強度繼承，給 `--identity` 時行為不變。
   - **影子目錄**（`muse_identity::SHADOW_FN_SH`，比照 agy 的影子家目錄 §16.8）：`XDG_CONFIG_HOME`／`XDG_DATA_HOME` 也會改掉 muse 子行程（git、gh…）找設定的位置，所以身分目錄裡只有 `muse/` 是自己的，真目錄（`~/.config`、`~/.local/share`）的其餘每一項都用 symlink 連回去。bot 啟動、身分登入／登出、shim 開子 agent 時補齊；只補缺的連結，不動已存在的檔案。限制：補齊之後才在真目錄新增的項目要到下一次啟動才連進來；子行程在身分目錄新建的設定不會回寫到真目錄。身分目錄**不可**放在真目錄（`~/.config`、`~/.local/share`）底下：真目錄的每一項都會連進身分目錄，放在裡面就繞出迴圈，建議 `$HOME/.muse-<名>`。兩處同時補同一個身分時用 `ln -sn`：後到的不跟著已建好的連結進到真目錄，連結已在就當成功，真的建不出來才算失敗。
@@ -4744,7 +4744,7 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
   只有時刻的重置時間（`Resets 1:30am (Tz)`）今天已過就滾到明天**同一個牆上時刻**，跨 DST 那天不差一小時（#1743）；秋季回撥時若今天的牆上時刻出現兩次，取嚴格晚於現在的最早一次，兩次都過去才滾到明天（#1847）。帶月日但沒年份的重置先略過早於一天前的候選再解析 DST；過去年份的 DST gap 不阻擋今年候選，門檻內候選若落在 gap 則不猜別年（#1837）。
   這支 pane 打的每一段命令都帶 `CLAUDE_CODE_MCP_STARTUP_WAIT_MS=0`（claude 2.1.274 起認得）：探測只問登入狀態跟 `/usage`，
   從不用工具，不該被 MCP server 起得慢或掛掉拖住甚至拖到 timeout；舊版 CLI 當成一般環境變數忽略，行為不變、安全。
-  只在這支 throwaway probe 的命令列加，一般 managed bot 的啟動指令是完全分開的路徑（`lifecycle/start.rs`），工具可用性不受影響。
+  只在這支 throwaway probe 的命令列加，一般 managed bot 的啟動指令是完全分開的路徑（`godaemon/internal/lifecycle/start`），工具可用性不受影響。
 - **grok `/usage` 探測**：§12.6 的 TUI 流程。
 - 兩者本機開在專屬 `am-quota` session；遠端借 **daemon 在那台的 named session**（遠端只有一條轉發 socket，再開 session 要多一條轉發）。
 
@@ -4885,7 +4885,7 @@ claude 用子命令而不是 `claude /login`：後者起一整個 REPL、登完�
 codex 用 `--device-auth`（2026-11-03 本機 0.166.0 實測，拋棄式 `CODEX_HOME`）：預設的 `codex login` 在那台主機的 localhost:1455 等回呼，遠端或手機操作時登不進去；裝置碼流程印出固定網址 `https://auth.openai.com/codex/device` 與一次性碼（`Enter this one-time code` 的下一行），任何裝置開網址輸入碼即可，CLI 自己輪詢完成。預設帳號（沒綁身份）開 shell 打的也是這一行。
 pane 的終端快照是 UI 顯示 device code / URL 的唯一通道；這些內容不進 daemon log 或 WS 事件（codex 的一次性碼與網址只在登入協助的 `GET …/login` 回應裡，`no-store`）。CLI 結束（成功或失敗）後重新探測該身份再關 pane；建立或登入失敗走同一條清理路徑。
 
-**被登出時主動提示**（#838 補充，使用者 2026-10-04：「應該要偵測到有被登出就提示我登入，而不是去身份裡面點」；`login_prompt.rs`、網頁 `lib/loginPrompt.ts`）：網頁在主畫面最上面放一條「cc1（mac_builder）已登出 → 立即登入」，來源有兩個——
+**被登出時主動提示**（#838 補充，使用者 2026-10-04：「應該要偵測到有被登出就提示我登入，而不是去身份裡面點」；`godaemon/internal/lifecycle/loginprompt`、網頁 `lib/loginPrompt.ts`）：網頁在主畫面最上面放一條「cc1（mac_builder）已登出 → 立即登入」，來源有兩個——
 ① 身份探測（`identities[].logged_in === false`，host 快照原本就有，網頁自己看）；② daemon 記的 `login_needed`：綁著身份的 claude bot 回合授權失敗（hook `StopFailure` 分類成 `FailureReason::Auth`，或 `Stop` 的最後一句整則只剩 `Not logged in · Please run /login`，引用那句話的回報不算）。回合由終端備援收尾時（codex 的 Stop hook 未信任時每回合都是）用同一支 `turn_close::login_after_reply` 判斷存下的回覆：授權失敗就標，正常答完就清；codex 的撞限也只在 hook 或 rollout 的原生回覆才清（畫面刮來的不清）。外部回合的使用者訊息不論 hook 或備援寫入都標 `relay_from`；codex 以 resume 啟動而 Stop hook 不到時，`codex_session_refresh` 補上 session id 就比對要接回的那段（codex 找不到那段會以 `No saved session found with ID …` 直接結束，不會默默開新對話）。
 **codex**（2026-11-03）：探測說未登入、或綁著身份的 codex bot 回合整則是授權失效的錯誤（`is_codex_auth_failure_line`：開頭是 `Your access token could not be refreshed …`／`refresh token …` 且含 already used／expired／revoked／invalid／sign in again，或開頭 `unexpected status 401`／`401 unauthorized`；只認整則、單行、不超過 300 字）同樣提示，「立即登入」走同一條身份登入（裝置碼）。codex 的 hook 只有 `agent-turn-complete`（沒有 `StopFailure`），所以授權失效只能從回合的最後回覆認；這些字樣是 codex 的 refresh 失敗訊息，**尚未在真的失效帳號上實測**（不為此弄壞真帳號），之後 codex 改字要跟著改。
 **② 是遠端 claude 唯一的來源**：遠端 claude 的探測問不出「未登入」（`tools::login_answer_to_cache` 刻意丟掉 false），mac_builder 的 cc1 被登出時只有回合會說。標記時立刻 `recheck_identity_login` 重探該身份（不等探測週期）並推 `host_changed`；記憶體帳 `App.login_needed`，`(host, identity) → {since, via}`，隨 `hosts[].identities.<name>.login_needed` 出去（API.md §8）。
@@ -4894,13 +4894,13 @@ pane 的終端快照是 UI 顯示 device code / URL 的唯一通道；這些內�
 
 **首次啟動的環境準備**（issue #1931，使用者 2026-10-23；網頁 `lib/onboarding.ts`、`OnboardingChecklist`）：一個 CLI 都沒裝／沒登入時，網頁主畫面放「環境準備」清單——herdr 是否連得上、claude／codex／grok／agy 各一列（已安裝／已登入／`logged_in === null` 的「問不到」），旁邊「安裝」「登入」鈕，步驟固定為 herdr → CLI → 新增 Project → 新增 Bot，目前這一步才展開做法；已有可用的 CLI 時，沒裝的收在「其他 CLI（選用）」。只有一顆「重新檢查」，同時重新偵測工具與重讀狀態。沒選 Bot／shell 時取代整個主畫面（不放空狀態卡與額度列）。出現條件：沒有 Project、本機沒有可用 kind（已安裝且已登入或問不到；有已登入的命名身份算已登入）、或 herdr 連不上；都好了自動收起，環境設定的「環境準備」分頁仍可看。安裝：claude／codex／grok 打 `POST /api/hosts/{name}/tools/install` 且**不帶** `via_bot_id`（daemon 開臨時 host-shell pane 跑官方安裝指令，回 `{"pane_id","mode":"shell","install_id"}`，結束後重新偵測並推 `host_changed`，再推 `tool_install_done`：網頁只解除對應 `install_id` 的「安裝中…」；換代回 `outcome:superseded` 且不帶舊 pane ID，正常完成事件與清理受原 fence 保護；逾時一律保留 pane 並回 `installed:false`，UI 優先講逾時，不因完成事件重新開舊 pane）；agy 沿用 `POST …/agy/install`。登入沿用既有流程（命名身份 `…/identities/{identity}/login`；預設帳號開新 shell 打 `<cli> login`，agy 打 `agy`；QuickAddBots 登入後提供「登入好了，重新偵測」，重驗成功才按更新後狀態新增 Bot）。已登出橫幅的條件不變，沒有 bot 綁著的已登出身份不提示，「一個 kind 都沒登入」由這份清單提示。
 
-**手機版登入協助**（#838，使用者 2026-10-04：「手機版重新登入已失效的 claude，應該要更容易地跳出登入網站、輸入 token，用 mac_builder 的 cc1 驗證」；`login_assist.rs`）：同一 `(host, identity)` 同時只開一條 Claude 登入流程；在記憶體先 reservation，pane 開好後轉成 `(host, pane_id) → identity`（連同 shell 的 `created_at`，pane id 被重用時對不上；pane 關閉或 host 改指時清）。重複請求在開 pane 前回 `409 identity_login_in_progress`。
+**手機版登入協助**（#838，使用者 2026-10-04：「手機版重新登入已失效的 claude，應該要更容易地跳出登入網站、輸入 token，用 mac_builder 的 cc1 驗證」；`godaemon/internal/runners/loginassist`）：同一 `(host, identity)` 同時只開一條 Claude 登入流程；在記憶體先 reservation，pane 開好後轉成 `(host, pane_id) → identity`（連同 shell 的 `created_at`，pane id 被重用時對不上；pane 關閉或 host 改指時清）。重複請求在開 pane 前回 `409 identity_login_in_progress`。
 網頁用 `GET …/shells/{pane_id}/login` 取出從畫面讀到的 OAuth 網址（`recent_unwrapped`；只交 claude 的 https authorize 網址）與「是否正在等 code」，用 `POST …/login/code` 把 code 打進**那顆登入 pane** 並按 Enter（兩段式：先只打字，再複查同一顆 claude 行程還在才按 Enter；不在就送 ctrl+u 清掉命令列、回 `not_awaiting_code`、code 視為已送過。複查到 Enter 之間的殘餘窗口要靠 herdr 條件式輸入，#787）。守衛：只服務登記過的登入 pane；送前現讀畫面，**最後一個非空行必須正好是 `Paste code here if prompted >`**
 （2.1.289 真畫面：CLI 收到錯 code 會在同一行接 `Login failed: Request failed with status code 400` 然後退出，所以提示後面有字＝不在等）、前景程序必須還是 `claude`，對不上 409 `not_awaiting_code`、一個字都不送；code 只收 OAuth code 的字元集。網址與 code 不進 log／事件（同上一段 pane 快照的規則）。
 
 每個 pane 只接受一次送碼；並行或重送回 `409 code_already_sent`，避免重複輸入 OAuth code。RPC 結果不明時先關閉該登入終端再重新登入，不在同 pane 重送。送出後等 CLI 反應最多 8 秒，把 `Login failed` 帶回網頁（pane 會被 watcher 收掉）；成功與否仍由 watcher 的重驗決定（遠端 claude 問不出登入狀態的既有限制不變，UI 會講「請以實際使用為準」）。沒綁身份的 bot 重新登入（網頁自己開 shell 打指令）不經這條路，仍在終端完成。
 
-**沒有 bot 時的 CLI 安裝**（#1931；`tool_install_shell.rs`、API §12.7）：`POST /api/hosts/{name}/tools/install` 省略 `via_bot_id` 時，daemon 開同樣的臨時 host-shell pane、打進官方安裝指令（claude／codex／grok 三條寫死；agy 沿用 `agy/install`），回 `{pane_id, mode:"shell"}`。
+**沒有 bot 時的 CLI 安裝**（#1931；`godaemon/internal/runners/toolinstall`、API §12.7）：`POST /api/hosts/{name}/tools/install` 省略 `via_bot_id` 時，daemon 開同樣的臨時 host-shell pane、打進官方安裝指令（claude／codex／grok 三條寫死；agy 沿用 `agy/install`），回 `{pane_id, mode:"shell"}`。
 watcher 以 `pane.process_info` 的 `shell_pid` 判斷安裝指令是否還在前景（最多 15 分鐘；指令打進去 12 秒內沒看到前景程序就當它瞬間跑完；`process_info` 連續 3 次失敗＝pane 被使用者關了，立刻收尾放 slot），結束後重新偵測 tools、推 `host_changed` 與 `tool_install_done`；**裝成功才關 pane，沒裝成 pane 保留**讓使用者在終端看錯誤。主機重連或改指就放手（同登入 watcher 的 HostFence 規則）。同一 `(host, kind)` 同時只一個（記憶體集合，收尾完才放），重複 409 `tool_install_in_progress`。codex 指令是 `sh -c` 的 npm → brew → 說明並 exit 1（全新機器多半沒有 npm），與借 bot 的安裝 prompt 共用 `tools::install_shell_command`。不登入——裝好後由 UI 接登入流程。
 
 `POST …/logout` 走同一條路（同一個臨時 pane、同一組 env 前綴），指令換成 `claude auth logout`、`codex logout`、`grok logout` 或 `MUSE_NO_AUTO_UPDATE=1 muse logout`。
@@ -4993,22 +4993,22 @@ daemon 只接受唯一的直接單行 alias 定義。本機 bash（目前 `SHELL
 
 ### 16.7 主機工作環境一致性檢查（issue #719；偵測只讀，補齊逐台開啟）
 使用者 2026-09-28 搬 ubuntu 時發現兩台 CLI 設定差很多（缺 statusline、全域 CLAUDE.md／RTK.md、rtk hook、codex approval_policy、缺 rtk／zsh、`.gitconfig` 內嵌 token）。
-每次工具偵測（daemon 啟動、重連、手動重新偵測）在**同一趟 ssh** 後面接一段只讀的 `BASELINE_SH`（`crates/am-base/src/host_baseline.rs`），逐項對照基準，結果放 `hosts[].baseline`（API §12.6）。
+每次工具偵測（daemon 啟動、重連、手動重新偵測）在**同一趟 ssh** 後面接一段只讀的 `BASELINE_SH`（`godaemon/internal/hostbaseline`），逐項對照基準，結果放 `hosts[].baseline`（API §12.6）。
 
 - **偵測只報、不修**：探測不寫任何檔、不裝任何東西；新增身份也不自動套設定。測試用假 `$HOME` 驗證跑完後目錄快照不變。唯一會寫主機的是下面「補齊與還原」那兩條使用者觸發的 API，而且只對明寫開啟的主機。
-- **基準**（宣告在 `ops/host-baseline/baseline.toml`，編譯時嵌進 daemon，執行期不讀 repo；`host_baseline/manifest.rs` 解析，探測腳本的清單由它代入，值過 `[A-Za-z0-9_.-]` 白名單後再整個加 quote。宣告檔只收相對路徑（不准絕對路徑、`..`、`$`、`~`）、拒絕 codex 的 model／effort／service_tier；解析失敗在 `cargo test` 就紅，萬一編進去了也只回「未知」，不 panic、不變成空清單。路徑一律相對 `$HOME` 底下的各 CLI 根目錄）：
+- **基準**（宣告在 `ops/host-baseline/baseline.toml`，編譯時嵌進 daemon，執行期不讀 repo；`godaemon/internal/hosts/baseline/manifest.go` 解析，探測腳本的清單由它代入，值過 `[A-Za-z0-9_.-]` 白名單後再整個加 quote。宣告檔只收相對路徑（不准絕對路徑、`..`、`$`、`~`）、拒絕 codex 的 model／effort／service_tier；解析失敗在 `cargo test` 就紅，萬一編進去了也只回「未知」，不 panic、不變成空清單。路徑一律相對 `$HOME` 底下的各 CLI 根目錄）：
   - 工具：`herdr rtk zsh bun jq gh`，用登入 shell 找（只認絕對路徑，跟 §16.1 的 `am_abs` 同一規則，但六個一次問完）。**只有 `herdr` 是嚴重**（缺了不能用）；`rtk`（token 壓縮）、`bun`（只有從原始碼建置網頁才需要）、`gh`（GitHub 功能才需要）、`jq`、`zsh` 是開發者／選用工具，缺了只是提醒（warn；2026-11-12 使用者裁示：一般使用者不需要這些）。宣告檔的 `[[tools]]`／檔案項可選填 `note`（用途說明，≤ 200 字元一行），原樣放進 `BaselineIssue.note`（沒寫就省略），UI 黃字寫「選用：<note>」。claude 檔案項可選填 `only_if_tool`：該工具沒裝就不檢查（`RTK.md` 只在已裝 `rtk` 時才算缺）。claude／codex／grok 本身要不要裝由各主機決定，看 `tools`，不在這裡。
   - 每個 claude 身份（`$CLAUDE_CONFIG_DIR`、`~/.claude`、`~/.claude-cc<N>`，以及登入 shell alias `cc0`–`cc6` 的 `CLAUDE_CONFIG_DIR`——路徑可以不在那個 glob 裡，例如 `~/.claude-work`；PROBE_SH 留在 `$al`，沒有就讀 `~/.zshrc`，不多開一次 login shell）：`settings.json`、`statusline-command.sh`（嚴重）、`CLAUDE.md`、`RTK.md`（提醒）；`settings.json` 有沒有頂層 `statusLine`、`hooks`（嚴重）、`permissions`，以及 `permissions.defaultMode`（提醒）——只看鍵在不在，不比內容。那台沒有 `jq` 時這些鍵無法查，略過不列（`jq` 本身已列為缺工具）。`settings.json` 不是合法 JSON（jq 讀不懂整份檔）時，鍵的有無看不出來，只報一條 `claude.<身份>.settings.json:json`（嚴重），不逐鍵喊缺。
   - codex：`config.toml`、`hooks.json`、`approval_policy` 鍵，以及 `features.hooks = true`（點號鍵或 `[features]` 表裡的 `hooks = true`；沒寫或 false 都算缺）；herdr `config.toml`（提醒）。**不檢查** model／effort／service_tier（使用者規定不動）。工具只查有沒有，不鎖版本（沒有宣告的基準版）。
   - `~/.gitconfig` 內嵌帶密碼的網址（`user:pass@`，或 `ghp_…`／`github_pat_…`／`glpat-…` 當 user 的 `token@`；提醒）：只回報有沒有，**不回傳內容**。
-  - **agy 的 rtk 改寫（`[agy] rtk_rewrite`，id `agy.rtk_rewrite`，使用者 2026-11-23；只有本機）**：探測行 `AM_BL agy-rtk <1|0|na>`——有裝 agy（`~/.gemini` 在或 `agy` 在 PATH）**而且**找得到 rtk 的絕對路徑才檢查；啟用檔 `~/.config/agents-manager/agy-rtk` 第一行是存在的絕對路徑＝`1`、否則 `0`（缺，warn）；沒有 agy 或沒有 rtk＝`na`（不啟用也不報錯）。遠端主機的探測結果在 `tools.rs` 一律濾掉這一項（遠端尚未支援，不誤報缺漏）。計畫動作 `write_file`（target `agy/rtk-rewrite`，算進 `fixable`），套用沿用補齊流程與 `auto.rs` 閘門：`sync=auto` 自動啟用、`ask` 列為可一鍵套用、`off` 不動；套用腳本（`ba_agy_rtk`，只在計畫含這項時才併進腳本）在主機上依序找 `command -v rtk`、`~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.cargo/bin` 的第一個可執行檔，寫進啟用檔（內容相同＝`present`；找不到 rtk＝`skipped rtk_missing`；舊檔被換掉才備份）。退回：刪掉啟用檔即停用（這個備份目標不支援 `restore`）。
+  - **agy 的 rtk 改寫（`[agy] rtk_rewrite`，id `agy.rtk_rewrite`，使用者 2026-11-23；只有本機）**：探測行 `AM_BL agy-rtk <1|0|na>`——有裝 agy（`~/.gemini` 在或 `agy` 在 PATH）**而且**找得到 rtk 的絕對路徑才檢查；啟用檔 `~/.config/agents-manager/agy-rtk` 第一行是存在的絕對路徑＝`1`、否則 `0`（缺，warn）；沒有 agy 或沒有 rtk＝`na`（不啟用也不報錯）。遠端主機的探測結果在 `godaemon/internal/tools` 一律濾掉這一項（遠端尚未支援，不誤報缺漏）。計畫動作 `write_file`（target `agy/rtk-rewrite`，算進 `fixable`），套用沿用補齊流程與 `godaemon/internal/hostbaseline/auto.go` 閘門：`sync=auto` 自動啟用、`ask` 列為可一鍵套用、`off` 不動；套用腳本（`ba_agy_rtk`，只在計畫含這項時才併進腳本）在主機上依序找 `command -v rtk`、`~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.cargo/bin` 的第一個可執行檔，寫進啟用檔（內容相同＝`present`；找不到 rtk＝`skipped rtk_missing`；舊檔被換掉才備份）。退回：刪掉啟用檔即停用（這個備份目標不支援 `restore`）。
 - 探測腳本是 POSIX sh（遠端以 `/bin/sh -s` 跑，macOS 是 bash 3.2 的 sh 模式）；六個工具只開**一次** login shell 問完（不是各開一次，避免慢 rc 把整趟推過 ssh 30 秒上限）；`~/.claude-cc<N>*` glob 收到的目錄名只認 `[A-Za-z0-9_.-]`，其餘整個跳過（空白錯位欄位、換行偽造 `AM_BL` 行）；路徑不輸出；同一個 id 只報一次（`CLAUDE_CONFIG_DIR` 指到 `~/.claude*` 時同一目錄會走兩次）。
 - 檔案本身不在就不再列裡面的鍵（一個根因一行）。探測沒跑完（沒有結尾標記）＝`issues: null`（未知），一次 ssh 逾時不會在每台主機喊一排缺漏。
 - **darwin-only**：探測也印 `AM_BL os <uname -s>`。Mac 專用項（claude `settings.json` 的 `enabledPlugins` 裡 `imessage@…`／`discord@…` 沒有啟用，宣告檔的 `claude.plugins`）只在 `os=Darwin` 時才列；Linux 或不知道系統（舊探測沒帶 `os`）一律不算缺。Vercel autoMode 不在這一版（沒有可靠的鍵可查）。
 - **inbox 通知**：每次偵測結果寫進快取後，`issues` 非空就推一則 `ops_alert`（`source=daemon`、`reason=host_baseline`）給 AGM；key 帶差異 id 集合的雜湊，同一份差異只推一次、差異變了才再推，一致或未知不推。沿用 `push_inbox` 的 `INSERT OR IGNORE` 去重（跟其他 `ops_alert` 同一套）。去重存在 DB（daemon 重啟、主機離線再回來都不會重推）；`event_key` 永久，所以**曾經推過的差異集合日後（修好又壞回同一組）不會再推**——這種回歸只在主機面板看得到，是刻意的（避免偵測偶發抖動讓 AGM 一直收到同一則）。
 - **定期重量**：偵測本來只在連上／alias 變了／手動時跑；另有 `host_baseline::spawn_poller` 每 6 小時對連著的主機重跑一次完整偵測（啟動那一輪由開機偵測負責）。
-- **dry-run 計畫**（階段 2）：`GET /api/hosts/{name}/baseline/plan`（API §12.6a，只給使用者）由快取的差異與宣告檔推算每項該怎麼補（`host_baseline/plan.rs`，純函式），不連主機、不寫任何東西。宣告檔的鍵可選填 `value`（只收 bool／整數／字串或一層小表，≤ 1 KiB；`true` 檢查的鍵只能寫 true）：缺的鍵有值＝`merge_key`，其餘（沒值的鍵、缺檔、缺工具、壞 JSON、`.gitconfig` 憑證、檔本身不在、不認得的 id）一律 `manual` 並附原因。出貨的宣告檔只替 codex `features.hooks` 寫了 `true`（協調者裁示），其他鍵都是手動。預覽只有顯示用位置、鍵路徑與宣告檔的值，**不含主機上現有檔的內容或路徑**（輸入裡根本沒有）。codex 的 model／effort／service_tier：宣告檔解析時拒絕，算計畫時再擋一次，連 `manual` 都不列。`hosts[].baseline.fixable` 帶可自動補的 id。
-- **補齊與還原**（階段 3a／3b）：`GET /api/hosts/{name}/baseline/backups`、`POST /api/hosts/{name}/baseline/apply`／`…/restore`（API §12.6c，只給使用者）。實作 `host_baseline/apply.rs`：daemon 產生 POSIX sh 腳本、包在那台主機的 HostFence（`run_if_current`）裡跑，主機換代就不送。
+- **dry-run 計畫**（階段 2）：`GET /api/hosts/{name}/baseline/plan`（API §12.6a，只給使用者）由快取的差異與宣告檔推算每項該怎麼補（`godaemon/internal/hosts/baseline/plan.go`，純函式），不連主機、不寫任何東西。宣告檔的鍵可選填 `value`（只收 bool／整數／字串或一層小表，≤ 1 KiB；`true` 檢查的鍵只能寫 true）：缺的鍵有值＝`merge_key`，其餘（沒值的鍵、缺檔、缺工具、壞 JSON、`.gitconfig` 憑證、檔本身不在、不認得的 id）一律 `manual` 並附原因。出貨的宣告檔只替 codex `features.hooks` 寫了 `true`（協調者裁示），其他鍵都是手動。預覽只有顯示用位置、鍵路徑與宣告檔的值，**不含主機上現有檔的內容或路徑**（輸入裡根本沒有）。codex 的 model／effort／service_tier：宣告檔解析時拒絕，算計畫時再擋一次，連 `manual` 都不列。`hosts[].baseline.fixable` 帶可自動補的 id。
+- **補齊與還原**（階段 3a／3b）：`GET /api/hosts/{name}/baseline/backups`、`POST /api/hosts/{name}/baseline/apply`／`…/restore`（API §12.6c，只給使用者）。實作 `godaemon/internal/hosts/baseline/apply.go`：daemon 產生 POSIX sh 腳本、包在那台主機的 HostFence（`run_if_current`）裡跑，主機換代就不送。
   - **逐台開啟**：`config.toml` 頂層 `[host_baseline.sync]`，鍵是主機名（`local` 或 `[[hosts]]` 的 `name`），值 `off`／`ask`／`auto`。沒列＝off，空表不寫出。獨立一張表、不掛在 `[[hosts]]`（不動 `HostCfg`）：主機改名或刪掉時舊鍵留著＝孤兒鍵，一律當 off、不自動清，使用者的 `GET /api/state` 頂層 `host_baseline_orphan_sync_keys` 列出來（Bot 視圖沒有）。對不上主機的鍵、`auto`（3a 只開放手動確認，當 `ask`）、讀不懂的值（當 off）各記一次 WARN，**不讓設定檔載入失敗**。off 時 apply 409 `sync_disabled`；restore 不看這個開關（出問題隨時能還原）。
   - **只做 `merge_key`、只補不蓋**：`plan_rev` 必須等於 daemon 現在算出的計畫（不符 409）。只寫 codex `config.toml`（`$CODEX_HOME`，預設 `~/.codex`）與 claude `~/.claude`／`~/.claude-cc<N>` 的 `settings.json`；自訂的 `CLAUDE_CONFIG_DIR`／alias 目錄找不回同一處，降級 manual。鍵已存在（不論值；TOML 認 `[表]` 裡的 `鍵 =`、根層 `表.鍵 =`、`表 =` 行內表）不改；檔不在不建；目標或它的目錄是 symlink 拒絕。TOML 用 awk：有 `[表]` 補在表頭下一行，沒有就以點號鍵補在根層第一個表頭前。JSON 用 jq（`setpath`），主機沒 jq 降級 manual。codex 的 model／effort／service_tier 與 `.gitconfig` 憑證在計畫與 apply 兩層各擋一次；缺檔（`write_file`）與工具安裝見下方「缺檔寫入與缺工具安裝」。
   - **原子寫入**：同目錄 `mktemp`（0600）、`sync`、換回原本的權限、`mv -f`。
@@ -5032,7 +5032,7 @@ daemon 只接受唯一的直接單行 alias 定義。本機 bash（目前 `SHELL
 ## 16b. 輸入框草稿以 daemon 為準（使用者 2026-10-01）
 
 對話輸入框還沒送出的字（bot 的 `bot:<id>`、舊版保留的 `group:<project id>`、host shell 面板的 `shell:<host>/<pane id>`——pane 結束時清，#758）存在 `composer_drafts`（`key` 主鍵、`text`、`rev`、`updated_at`；`SCHEMA_VERSION` 34），
-各瀏覽器共用；不再存 localStorage（游標位置 `am.draftCursors` 仍是各瀏覽器自己的）。API 見 API.md「輸入框草稿」，實作 `daemon/src/drafts.rs`（網頁 `store/draftSync.ts`）。
+各瀏覽器共用；不再存 localStorage（游標位置 `am.draftCursors` 仍是各瀏覽器自己的）。API 見 API.md「輸入框草稿」，實作 `godaemon/internal/api/drafts`（網頁 `store/draftSync.ts`）。
 `GET /api/drafts` 與 `PUT /api/drafts/{key}` 只接受 User principal；Bot（包含 AGM 角色）不得讀取或改寫尚未送出的文字，service principal 的 scope 不包含這些路徑。
 
 - `rev` 每個 key 單調遞增，空字串寫入留墓碑（`text=''`）而不整列刪，rev 才不會從 1 重來被網頁當成舊事件丟掉。內容沒變的寫入不加 rev、不推事件。
@@ -5122,9 +5122,9 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
 
 ### 18.2 正式 daemon 的定義與例行更新
 
-- **正式 daemon** = `target/release/agents-managerd`（Go binary），`127.0.0.1:7788`，`web/dist` 內嵌。前端改動要 `bun run build` 後經 `scripts/ops/go-daemon-build.sh` 建置再換版才進 7788。
-- **驗證分工**（issue #747）：repo 內的 project skill `.claude/skills/verify/SKILL.md`（Claude Code 2.1.286+ 在 commit 前會自動叫起 `verify`）只指向 `scripts/check.sh changed`，是 L0/L1 快速閘：判斷全在 check.sh，skill 不複製 CI matrix；紅燈不得宣稱已驗證。**推送前不跑 Rust 建置**（使用者 2026-12-12）：`changed` 改到 Rust 時預設不叫 cargo（含 crate 測試與 windows-gnu；Rust 測試掛載檢查不編譯，照跑），當下與結尾各印一次「Rust 建置已略過，未驗證；要跑設 CHECK_RUST=1」；`CHECK_RUST=1` 才跑下面寫的 daemon 檢查。web／ops／ob／go 照舊。Rust 改動推分支並標「Rust 未驗證」，由 lead 安排統一驗。明確指定的模式（`check.sh daemon`、`macos-local`、`all`…）與無參數的整樹檢查不變；ubuntu-ci 逐段叫 `check.sh <段>`，不經過 `changed`。契約在 `scripts/check_changed_no_rust_test.sh`。
-  Ubuntu CI（`ubuntu-ci`）是非同步的背景驗證，不在 commit 的 critical path 上。每段以 `part-success/<段>` 保存確實成功的 SHA，從該段的成功祖先到 HEAD 的累積差異交給 `ci-changed-parts.sh` 分類，無關的段沿用基準；失敗段不前進，不能漏掉中間失敗或未驗的改動。每段開始前先原子寫入 `part-pending/<段>`，只有該段實際成功且成功基準寫入後才移除；`ops` 一條、`ob`→`web` 一條兩條 lane 並行，`go` 等 `ob`→`web` 那條結束就開始，可與 `ops` 重疊（只有一邊有事時照舊逐段跑）；狀態檔只由父 shell 寫，log 固定依 ob、ops、web、go 併回，中斷或超時不留子行程、pending 保留；失敗／中斷或未完成的段，在後續提交不論路徑差異都必須重驗，純文件捷徑也不得略過。已完成失敗的同一 SHA 仍保留原有節流與定期全量時程，避免每分鐘重跑。舊版沒有待驗狀態時，先完整驗證四段並建立 `part-outcomes-v1`，才允許增量／文件跳過；升級中途退出不得提前建立此記錄。完整基準缺失、任何段基準缺失／非祖先、分類失敗或未知路徑一律四段全跑；首次更新也會完整跑一次。只有本輪 ob／ops／web／daemon 都成功才前進 `full-success-sha`。預設每 24 小時補完整四段（`AGM_CI_FULL_INTERVAL=86400`，0 可停用），main 沒有新提交也會補跑；完整執行結束記 `full-attempt-at`，成功另記 `full-success-at`，失敗不造成每分鐘重跑。損壞／未來的時間戳與非法間隔保守處理。純文件可沿用有效完整祖先並寫 `docs-only skip`；部分成功寫 `scoped <段+段>（沿用完整成功基準 <8hex>）`，全部沿用寫 `scoped none（沿用完整成功基準 <8hex>）`，都不冒充本輪完整驗證。`status.json` 的 `part_state`／`part_base` 區分執行與沿用，未執行段的秒數為 `null`。Rust-only 需要嵌入時仍建當前 HEAD 的真實 web bundle，不重跑無關的 web 單元測試。cargo shim 孤兒行程競態守門每個執行緒預設 5 次；每日 macOS CI 透過 `AM_TEST_GUARD_ITERS=60` 跑高次數壓測。PR CI 以相同路徑分類選 ob／ops／web／daemon／lint：從 main 的成功 `ubuntu-ci` status 找到完整成功祖先（docs-only／scoped status 回查引用的真正完整基準），只要求該基準是 main tip 的祖先，不要求 PR head 包含已前進的 main。以 `diff(full,base) ∪ diff(full,head)` 的檔案聯集涵蓋兩邊累積改動；證據、比較或分類失敗一律全跑。`web`／`daemon` required job 名稱與成功／失敗 status 保留，純文件只略過昂貴步驟；分類失敗不得當成功 skip。web job 先用 `check.sh web-bundle` 建置並上傳一次 bundle，再用 `web-verify` 跑 tsc／oxlint／單元測試；daemon 依有效 bundle 產出判斷是否能跑，web 測試紅燈不阻斷 daemon，bundle 失敗則 daemon 明確失敗。Rust-only PR 只建前端 bundle，GitHub 每日與手動觸發仍全跑。lifecycle／share／supervisor 的純單元測試以 `#[cfg(test)]` 留在 crate target，daemon 保留 App／adapter 測試與一個跨 crate／CLI 接線 smoke；逐 crate 測試迴圈保留；`check.sh daemon` 與 full gate 執行 `agents-managerd`、`xtask` 及 `crates/*` 的測試，`desktop` 因 Tauri build script 需要打包流程產生的 sidecar 而明確排除。workspace 成員測試政策由 `scripts/check_changed_daemon_fast_test.sh` 檢查：新成員需被明確涵蓋或排除。changed 遇到明確 crate-only 的測試模組或外部掛載只驗 crate target 並編譯 daemon，混合與未知邊界仍挑 daemon 測試。skill 隨 repo 進每個 worktree，不寫使用者全域 `~/.claude`；入口契約在 `scripts/verify_skill_test.sh`；changed 路由與失敗傳遞由 `scripts/check_changed_daemon_fast_test.sh` 驗證（`check.sh ops` 會跑）。 **`changed` 的挑法（2026-10-02 閘門審查）**：改動清單＝跟 base 的 commit 差異＋工作樹＋未追蹤，三個 git 指令任何一個失敗（base 不存在、淺 clone）一律拒絕放行，不當成「沒有改動」；路徑 → 部分由 `scripts/ci-changed-parts.sh`，daemon 在 `CHECK_RUST=1` 時另做 `cargo check --all-targets` 並跑**改到模組自己的測試**（`scripts/ci-daemon-filters.sh`：`a/b.rs → a::b::`、fixtures 歸所在模組；以 `#[path]` 掛在別名模組下的測試檔（如 `lifecycle/claude_resume_menu_tests.rs`）須明列成真實掛載路徑（#1961）；am-base 依 `am_base_tests.rs` 的實際掛載與來源檔挑模組（含別名），db／schema、接線與共用測試基礎、未知或失效掛載仍選整個 composition harness；`CHECK_TESTS=<字串>` 蓋過、`CHECK_TESTS=none` 關掉）。跨界讀取要兩邊都跑：daemon 的測試會讀 `scripts/check.sh`、`scripts/ops/lint-shell-vars.sh`、`scripts/ops/{claude,codex}-release-task.md`、`scripts/ops/fixtures/*`；web 的測試讀 `crates/am-lifecycle/src/lifecycle/fixtures/*`；ops 的 project-transfer 測試讀 daemon 的 `db.rs` 與三個 store；`scripts/` 底下的 `.md` 算 ops 不算文件；`crates/` 底下的 `.md`（例如 release_triage 的 fixture，daemon 測試 `include_str!` 它）算 daemon。限制：跨模組的連帶影響（改了被很多模組用的型別）挑不到，交給 ubuntu-ci。 web 沒有子集：任何 web 檔（含 vite／tsconfig／package.json／bun.lock）＝tsc、oxlint、**全部** bun test、build；changed 的獨立 ops 入口只跑 `ci-ops-tests.py` 對照的隔離 suite，保留 shell lint、canary、測試 discovery 與 Rust 掛載守門；共用工具、check.sh、manifest、未知或刪除腳本仍跑全部 `scripts/*_test.sh`、`scripts/ops/*_test.sh`＋`agm_test.py`；PR 的 ops job 用 `check.sh ops <full> <base> <head>` 比較完整成功基準到 main／PR 兩邊的差異聯集，共用相同的 ops 子集選擇器（也保留 `ops <full> <head>`）；比較失敗、共用／未知／刪除路徑仍全跑。無參數的 `check.sh ops` 一律完整執行；Ubuntu 選到 ops 段時仍跑完整 ops，GitHub 每日與手動觸發也保留完整覆蓋（`scripts/test_discovery_test.sh` 擋「放錯位置、從來沒人跑」的測試檔，手動端到端腳本在它裡面明列）。`docs/SPEC.md` 按一般文件處理，不以逐句字串斷言限制政策敘述。改到 `cargo_shim.rs`／`cli_update.rs` 或帶 `macos_local_` 測試的模組時，changed 會提醒去 Mac 跑 `scripts/check.sh macos-local`（非 macOS 上跑它會明確拒絕、exit 2，不會假綠）。`ubuntu-ci` 最後一則 status 送不上 GitHub 時重試三次，還不行記在 `${CI_ROOT}/unposted`，下一輪（不重跑）先補送。
+- **正式 daemon** = `target/release/agents-managerd-go`（Go binary，`scripts/ops/go-daemon-build.sh` 的產出），`127.0.0.1:7788`，`web/dist` 內嵌。前端改動要 `bun run build` 後經 `scripts/ops/go-daemon-build.sh` 建置再換版才進 7788。
+- **驗證分工**（issue #747）：repo 內的 project skill `.claude/skills/verify/SKILL.md`（Claude Code 2.1.286+ 在 commit 前會自動叫起 `verify`）只指向 `scripts/check.sh changed`，是 L0/L1 快速閘：判斷全在 check.sh，skill 不複製 CI matrix；紅燈不得宣稱已驗證。**只驗 web／ops／ob／go**：repo 內沒有 Rust 原始碼，`changed` 與整樹檢查都不叫 cargo，結束碼只反映這四個部分；細則在 `docs/AGENT-VERIFY.md`。明確指定的模式（`check.sh web`、`ops`、`ob`、`go`、`all`…，清單見 `scripts/check.sh` 開頭的用法）與無參數的整樹檢查不經過 `changed` 的挑選；ubuntu-ci 逐段叫 `check.sh <段>`。
+  Ubuntu CI（`ubuntu-ci`）是非同步的背景驗證，不在 commit 的 critical path 上。每段以 `part-success/<段>` 保存確實成功的 SHA，從該段的成功祖先到 HEAD 的累積差異交給 `ci-changed-parts.sh` 分類，無關的段沿用基準；失敗段不前進，不能漏掉中間失敗或未驗的改動。每段開始前先原子寫入 `part-pending/<段>`，只有該段實際成功且成功基準寫入後才移除；`ops` 一條、`ob`→`web` 一條兩條 lane 並行，`go` 等 `ob`→`web` 那條結束就開始，可與 `ops` 重疊（只有一邊有事時照舊逐段跑）；狀態檔只由父 shell 寫，log 固定依 ob、ops、web、go 併回，中斷或超時不留子行程、pending 保留；失敗／中斷或未完成的段，在後續提交不論路徑差異都必須重驗，純文件捷徑也不得略過。已完成失敗的同一 SHA 仍保留原有節流與定期全量時程，避免每分鐘重跑。舊版沒有待驗狀態時，先完整驗證四段並建立 `part-outcomes-v1`，才允許增量／文件跳過；升級中途退出不得提前建立此記錄。完整基準缺失、任何段基準缺失／非祖先、分類失敗或未知路徑一律四段全跑；首次更新也會完整跑一次。只有本輪 ob／ops／web／go 都成功才前進 `full-success-sha`。預設每 24 小時補完整四段（`AGM_CI_FULL_INTERVAL=86400`，0 可停用），main 沒有新提交也會補跑；完整執行結束記 `full-attempt-at`，成功另記 `full-success-at`，失敗不造成每分鐘重跑。損壞／未來的時間戳與非法間隔保守處理。純文件可沿用有效完整祖先並寫 `docs-only skip`；部分成功寫 `scoped <段+段>（沿用完整成功基準 <8hex>）`，全部沿用寫 `scoped none（沿用完整成功基準 <8hex>）`，都不冒充本輪完整驗證。`status.json` 的 `part_state`／`part_base` 區分執行與沿用，未執行段的秒數為 `null`。行程競態守門測試每個執行緒預設 5 次；每日排程的 GitHub CI 透過 `AM_TEST_GUARD_ITERS=60` 跑高次數壓測。PR CI 以相同路徑分類選 ob／ops／web／daemon／lint（`daemon` 是 Go daemon 的 job 名）：從 main 的成功 `ubuntu-ci` status 找到完整成功祖先（docs-only／scoped status 回查引用的真正完整基準），只要求該基準是 main tip 的祖先，不要求 PR head 包含已前進的 main。以 `diff(full,base) ∪ diff(full,head)` 的檔案聯集涵蓋兩邊累積改動；證據、比較或分類失敗一律全跑。`web`／`daemon` required job 名稱與成功／失敗 status 保留，純文件只略過昂貴步驟；分類失敗不得當成功 skip。web job 先用 `check.sh web-bundle` 建置 bundle，再用 `web-verify` 跑 tsc／oxlint／單元測試；`daemon` job 不依賴它，自己放一份 stub `web/dist` 給 Go `embed`，用 `go-daemon-build.sh --require-clean` 建置後跑 `go test`（`cmd/agents-managerd-go` 另拆 4 個 shard）。GitHub 每日與手動觸發全跑。skill 隨 repo 進每個 worktree，不寫使用者全域 `~/.claude`；入口契約在 `scripts/verify_skill_test.sh`；路徑分類由 `scripts/ci-changed-parts_test.sh` 與 `scripts/ci-rules_test.sh`、go 段的步驟與失敗傳遞由 `scripts/check_go_part_test.sh` 驗證（`check.sh ops` 會跑）。 **`changed` 的挑法（2026-10-02 閘門審查）**：改動清單＝跟 base 的 commit 差異＋工作樹＋未追蹤，三個 git 指令任何一個失敗（base 不存在、淺 clone）一律拒絕放行，不當成「沒有改動」；路徑 → 部分由 `scripts/ci-changed-parts.sh`（規則表 `scripts/ci-rules.tsv`，靠前的先命中，沒有命中的路徑一律全跑）；go 段先跑 `gofmt -l`、`go vet`、staticcheck、exhaustive 與 linux／darwin／windows 三個 `CGO_ENABLED=0` 交叉建置（整個 module），再對 `scripts/check-go-affected.sh` 從改動檔算出的受影響套件跑 `go test -race -count=1`（沒有受影響的套件就略過，算不出來就跑 `./...`）。跨界讀取要兩邊都跑，一律寫在 `scripts/ci-rules.tsv`：Go 測試會讀的 `scripts/ops/fixtures/patrol-runtime.json`、`scripts/ops/release-triage-task.md`、`ops/host-baseline/*`、`docs/openapi/*` 與 `web/src/lib/__fixtures__/*` 同時觸發 go；`scripts/` 底下的 `.md` 算 ops 不算文件。限制：跨模組的連帶影響（改了被很多模組用的型別）挑不到，交給 ubuntu-ci。 web 沒有子集：任何 web 檔（含 vite／tsconfig／package.json／bun.lock）＝tsc、oxlint、**全部** bun test、build；changed 的獨立 ops 入口只跑 `ci-ops-tests.py` 對照的隔離 suite，保留 shell lint、canary 與測試 discovery；共用工具、check.sh、manifest、未知或刪除腳本仍跑全部 `scripts/*_test.sh`、`scripts/ops/*_test.sh`＋`agm_test.py`；PR 的 ops job 用 `check.sh ops <full> <base> <head>` 比較完整成功基準到 main／PR 兩邊的差異聯集，共用相同的 ops 子集選擇器（也保留 `ops <full> <head>`）；比較失敗、共用／未知／刪除路徑仍全跑。無參數的 `check.sh ops` 一律完整執行；Ubuntu 選到 ops 段時仍跑完整 ops，GitHub 每日與手動觸發也保留完整覆蓋（`scripts/test_discovery_test.sh` 擋「放錯位置、從來沒人跑」的測試檔，手動端到端腳本在它裡面明列）。`docs/SPEC.md` 按一般文件處理，不以逐句字串斷言限制政策敘述。改到 shell／行程／signal 或 BSD 與 GNU 工具差異時，另在 Mac 本機原生跑對應的測試（`check.sh` 沒有專屬的 Mac 模式，回報標「Mac 未驗證」由 lead 安排）。`ubuntu-ci` 最後一則 status 送不上 GitHub 時重試三次，還不行記在 `${CI_ROOT}/unposted`，下一輪（不重跑）先補送。
    shell 測試在 `pipefail` 下比對已擷取的輸出時，使用 here-string 將內容交給 `grep -q` 並保留匹配旗標與斷言分支，避免提早匹配關閉管線後 producer 收到 SIGPIPE 而誤判失敗；`scripts/pipefail-grep_test.sh` 以大輸出的重複對照守住此契約。
    herdr RPC 與 pending-tail live session 測試夾具的 Unix socket 使用經 `track` 登記清理的短 `/tmp` 基底，避免 macOS 的 `sun_path` 長度限制；依賴開啟寫入 fd 會觸發 `ETXTBSY` 的真實執行前提只在 Linux 驗證，其他平台保留寫入完成後正常執行的控制組。web shard 的空陣列展開須相容 bash 3.2；OB 行程逾時清理測試先以有界 READY 管道同步確認子行程就緒，再啟動原有逾時計時，不靠加長 timeout 或睡眠輪詢等待就緒。
    daemon 主檢查與後續 herdr argv parser 契約測試分開記 rc；彙總時一般失敗優先於後續純中斷，避免已知編譯失敗被 124／137／143 降成 infra retry。若兩者都只是中斷，仍照 #885 的規則重跑，連續三次才算 failure。
@@ -5136,7 +5136,7 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
      （`gh api repos/Eden-Sun/agents-manager/commits/<sha>/status`）；`ubuntu-ci` 只跑最新 HEAD、會跳過中間的 sha，所以要往回找。走到線上那顆（`daemon-update.built`）或已經沒有 binary 差異就停；
      `daemon-update.rejected` 裡的 sha（換上去被回滾過）不再挑。`gh` 問不到＝這輪不動並記失敗。
   3. 在**專用、乾淨的 checkout**（`AGM_DEPLOY_CHECKOUT`，預設 `~/.cache/agents-manager/deploy-checkout`；只有這支腳本動它，不碰主樹與別人的 worktree）
-     將選定的 commit 打包，透過 `scripts/go-remote.sh` 在遠端建立乾淨的 detached checkout，執行 `go-daemon-build.sh --build-web --require-clean`。傳回後先比對 SHA-256，再以 `--version` 核對內嵌的完整 SHA。等待窗口時以 `target/release/.built-for-go` 快取版本與雜湊，每次使用前重新驗證。
+     checkout 選定的 commit（detached、`git clean`），在本機用同一台的 Go 與 Bun 執行 `go-daemon-build.sh --build-web --require-clean`；建置期間寫 `~/.cache/agents-manager/deploy-building` 讓測試讓路。建好先記下 SHA-256，再以 `--version` 核對內嵌的完整 SHA。等待窗口時以 `target/release/.built-for-go` 快取版本與雜湊，每次使用前重新驗證。
   4. 換版交給 `daemon-swap.sh --engine go`（自動更新從專用 checkout 跑，送 TERM 後等 60 秒才補 KILL）。**沒有 bot 在 `working`、送達臨界區沒有 prompt、沒有別人握租約**才換，（claude-api 沒有 pane：它的 in_flight 回合只有在 run 為 running、且回合建立未滿 15 分鐘時才算送達臨界區，卡在 stopping run 裡的舊回合不擋換版，#1944）換前一刻再查一次；備份舊 binary 與 DB、重啟後驗 `/api/session`／`agm health`／`agm supervisor`／bot 名單（`SETTLE` 浸泡後 pid 仍是新 daemon、`agm health` 通；狀態值比對只在新 daemon 的 `/api/supervisor` 回 `configured=false` 或 `desired_running=false`＝AGM 刻意停用時略過，新 daemon 沒有這欄才退回「換版前後都 stopped」；env `SWAP_SKIP_SUPERVISOR=1` 只當緊急用；log 寫明套用哪條；`last_deploy` 複核與其餘照驗），
      失敗回滾（升過 schema 預設往前修，§18.13）、成功寫 `daemon-update.built`。窗口由 `POST /api/services/daemon-swap/restart-window` 開（API.md）：daemon-swap 服務身份自己開一筆立即核准的 `restart` 單、再走**同一個** `maintenance::acquire`，
      所以保護其他 bot 的部分一條都沒拆——持有 `restart` 租約期間 assignment 派送暫停、`lease_token` 與 fence 照舊（§18.10）。停止舊 daemon 前以同一 token／fence 續約；備份等操作超過租期或持有權已變時會交還窗口並延後，不會在失去窗口後停止服務。**等太久照樣縮小封鎖面**（§18.10 的 30 分鐘，2026-10-02 修回）：計時綁在核准上，所以同一個 owner 同 commit 一輪輪**沿用同一張**自動核准（`swap_window`，活 6 小時），只因 `not_idle`、或 daemon 自己讀寫 DB 暫時失敗（`Upstream`／`Unavailable`，例如重啟當下的 `database is locked`）拿不到窗口時不撤；main 動了換 commit 就開新的並 `supersedes` 舊的，等待時間接過來。以前每輪開新單、拿不到就撤，計時每輪歸零——2026-10-01 一直有 bot 在忙，自動部署從 15:18 卡到隔天。其他原因拿不到窗口照舊撤掉。
@@ -5153,9 +5153,9 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
 - **換版固定條件**（`daemon-swap.sh` 內建，全中才動手，否則回報阻塞）：
   1. 在**乾淨的專用 checkout** 建 web 與 daemon（共用樹的 WIP 不得編進 release）；`--old`（線上）必須是 `--sha` 的祖先或同一顆，否則拒絕降版（#638）。
   2. 沒有 bot 在 `working`：拿窗口最多重試 3 分鐘，拿不到就 defer；**換 binary 前一刻再查一次**，再確認正式 binary 的 hash 沒在等待期間被另一趟換掉。
-  3. 備份舊 binary 為 `target/release/agents-managerd.bak-<old>`（hash 對得上才算數）與 DB（`integrity_check` 通過）。
+  3. 備份舊 binary 為 `target/release/agents-managerd-go.bak-<old>`（hash 對得上才算數）與 DB（`integrity_check` 通過）。
      DB 備份 `<db>.bak-<YYYYMMDD-HHMMSS>`：**權限 600**（DB 裡有 bot 的 hook token，不看呼叫端 umask）、**已經有同名檔就拒絕（結束碼 5）**不覆蓋（`.backup` 對既有檔是整個覆蓋，會把上一趟換版前唯一的好備份蓋成已 migrate 過的）；備份失敗與已存在都先交還 restart 窗口再結束。成功後只留最新一份。
-     **binary 備份**（#943）：每趟另留 `target/release/agents-managerd.bak-<舊 sha>` 與 `.prev-<舊 sha>-<時間>-<六碼隨機>`（mktemp，同秒連換兩趟也不撞名）；**成功**路徑最後（`prune_old_binary_backups`）只留這趟的 `.bak-`／`.prev-`，其餘固定前綴 glob 下的一般檔全刪（符號連結與目錄不碰，刪不掉只 WARN）；回滾與中止不清，舊備份全留。
+     **binary 備份**（#943）：每趟另留 `target/release/agents-managerd-go.bak-<舊 sha>` 與 `.prev-<舊 sha>-<時間>-<六碼隨機>`（mktemp，同秒連換兩趟也不撞名）；**成功**路徑最後（`prune_old_binary_backups`）只留這趟的 `.bak-`／`.prev-`，其餘固定前綴 glob 下的一般檔全刪（符號連結與目錄不碰，刪不掉只 WARN）；回滾與中止不清，舊備份全留。
      **cp 不看結果會截斷 binary**（#944）：備份先寫 `<bak>.tmp.<pid>`、驗 `--old-hash` 才 `mv`（失敗 rc=3，不留半截 `.bak-`）；停 daemon 前 `df` 可用空間要 ≥ 新 binary 的兩倍（不足交還窗口 rc=5）；換版 cp 到 `agents-managerd.new.<pid>`、驗等於新 binary 才 `mv`，失敗就把 `.prev-` 搬回、起回舊 daemon、交還窗口 rc=5；回滾優先 `mv -f` 這趟的 `.prev-`，沒有才 cp `.bak-`，都驗 `--old-hash`，驗不過**不起 daemon、rc=11**（不再 log `rolled back` rc=7）；往前修的新 binary 複製同樣先暫存再驗。
      **沒升 schema 的回滾只換 binary、DB 與 `-wal`／`-shm` 原樣保留**（舊 binary 開得了現在的 DB，還原備份只會抹掉新 daemon 這段時間寫的資料；log `db left as is`，備份保留）；只有升過 schema、往前修也失敗才還原 DB（#902）。
      **回滾還原 DB 是原子的**：先 `cp` 到同目錄暫存檔 `<db>.restore.<pid>`（600）、fsync，成功了才刪 `-wal`／`-shm` 再 `mv` 覆蓋；`cp` 或 fsync 失敗時原 DB 與它的 `-wal`／`-shm` 一個位元組都不動、暫存檔清掉、log 記 `DB 還原失敗`，備份還在可手動還原。
@@ -5246,12 +5246,12 @@ herdr 有新版時自動發現、整理出「對我們有沒有用、會不會�
    （Homebrew 的 `herdr`跟這台機器實際在跑的那份不一定同步——bot 目錄有自己的私有拷貝、PATH shadow 掉 Homebrew 連結的那份，
    release 清單是兩邊最後都會對齊的真相來源）；CHANGELOG 全文抓 `https://raw.githubusercontent.com/herdrdev/herdr/master/CHANGELOG.md`。
    三個字串丟給 `agents-managerd herdr-update-check --installed --latest --changelog-file [--last-notified]`
-   （`crates/am-base/src/herdr_update.rs`）：版本比較（數值比較，`457dd14` 的 `0.9.0` 判成比 `0.10.0` 新那個坑不會再踩）、
-   CHANGELOG 段落擷取（`installed` 不含到 `latest` 含）、同版去重全部交給 Rust，腳本只照印出來的 JSON
+   （`godaemon/internal/cmd/herdrupdatecheck`）：版本比較（數值比較，`457dd14` 的 `0.9.0` 判成比 `0.10.0` 新那個坑不會再踩）、
+   CHANGELOG 段落擷取（`installed` 不含到 `latest` 含）、同版去重全部交給 daemon 的 `herdr-update-check` 子命令，腳本只照印出來的 JSON
    （`has_update`／`should_notify`／`brief`）決定要不要派工，不在 bash 裡重比一次版本。
 2. **CHANGELOG 格式**：herdr 用 Keep a Changelog 的 `## [x.y.z] - date` 標題，跟 Claude Code 那種裸
-   `## x.y.z`（`crates/am-base/src/changelog.rs` 原本唯一認得的格式）不一樣。`changelog::parse_version` 已經改成
-   先剝掉中括號、日期本來就在下一個空白 token、split_whitespace 早就丟掉了；`changelog.rs`／`herdr_update.rs`
+   `## x.y.z`（`godaemon/internal/changelog` 原本唯一認得的格式）不一樣。`changelog::parse_version` 已經改成
+   先剝掉中括號、日期本來就在下一個空白 token、split_whitespace 早就丟掉了；`godaemon/internal/changelog`／`godaemon/internal/cmd/herdrupdatecheck`
    兩邊測試都用真的 herdr CHANGELOG 格式釘住（`gh api repos/herdrdev/herdr/contents/CHANGELOG.md` 2026-09-18 驗過）。
 3. **整理**：`render_agm_brief` 產生的交辦內文已經包含版本差異、原始 CHANGELOG 段落，以及「要判斷哪些條目有用／可能弄壞什麼／哪些繞路仍要保留、驗證通過才能申請升級窗口」的要求——
    這份文字本身就是任務說明，不需要另外的 `-task.md` 模板（跟 `claude-release-kick.sh` 不同，那邊的「解析新版」沒有現成的結構化輸出可用）。
@@ -5295,12 +5295,12 @@ claude、codex、agy、grok **每出一個新版**，自動把那一版的 chang
   決定性的 `scripts/ops/claude_binary_diff.py OLD NEW` 產出純文字報告（外部行程、串流掃描、逾時與輸出上限，不進 daemon 行程；#1919），
   任務檔先叫 bot 跑它、失敗才手動補；API 路徑可直接把它的輸出當輸入。合併通知只送一則，使用 `agm-release-triage-claude-<版本>-notice`；binary-only
   使用 `agm-claude-release-<版本>-notice`，避免 changelog 已先通知同版後又以不同正文重用其 notice id（#519）。
-  **派工**的 crid 是另一回事：`agm-claude-release-<版本>`（不帶 `-notice`）由網頁按鈕與 `claude_review.rs`
+  **派工**的 crid 是另一回事：`agm-claude-release-<版本>`（不帶 `-notice`）由網頁按鈕與自動派工（`godaemon/internal/api/aiapi/review.go`）
   共用，那是刻意的冪等，不要跟著改。codex 的網頁按鈕（issue #561）走同一支、同一套規則，
   crid 是 `agm-codex-release-<版本>[-ui]`，任務檔 `codex-release-task.md`，公告 `agm-codex-release-<版本>-notice`（同樣跟分診的公告分開）。
 
 **agy、grok（issue #1928）**：同一條管線、同一套帳本與 verdict，來源不同、規則第一版刻意保守。
-- **來源**（`changelog.rs`，網頁 `/api/changelog` 與 kick 共用；抓回來的一切只當資料）：agy 取官方 repo `google-antigravity/antigravity-cli` 的 `CHANGELOG.md`（`## x.y.z` ＋ `- ` 單行條目；1.1.4 的標題前多一個空白，`parse_changelog` 容許縮排的版本標題），抓不到才退同 repo 的 GitHub releases；
+- **來源**（`godaemon/internal/changelog`，網頁 `/api/changelog` 與 kick 共用；抓回來的一切只當資料）：agy 取官方 repo `google-antigravity/antigravity-cli` 的 `CHANGELOG.md`（`## x.y.z` ＋ `- ` 單行條目；1.1.4 的標題前多一個空白，`parse_changelog` 容許縮排的版本標題），抓不到才退同 repo 的 GitHub releases；
   grok 取 stable 指標（`GROK_STABLE_URL`，**只追 stable**）那一版的 `…/grok-build-public-artifacts/cli/changelogs/<版>.external.md`（`# x.y.z — 日期` 一段一版，`## Features` 等小標題留在段落內；一個 stable 的檔涵蓋上一個 stable 之後的所有版本，由 `grok_sections` 切）。
   網址全寫死成常數，只允許 `raw.githubusercontent.com`／`api.github.com` 的 agy repo 與 `storage.googleapis.com` 的 grok bucket；唯一由回應組出來的網址是 grok 的 `<版>.external.md`，版本號先過 `grok_latest`（單一 token）再過嚴格的 `x.y.z` 檢查；不跟隨轉址、連線 10 秒／整體 20 秒、回應 2 MiB 上限（沒有 Content-Length 的 chunked 回應也是邊讀邊限）。
 - **去重**：帳本 `(kind, version)` 為主鍵，同一個 stable 只分診一次。stable 檔涵蓋的每一版各一列；錯過一個 stable 時中間缺的版本只記 log（`warn_grok_gap`），不補抓。
@@ -5316,7 +5316,7 @@ claude、codex、agy、grok **每出一個新版**，自動把那一版的 chang
 codex 的新版還沒裝，兩個版本都從 `update_notice` 讀。
 
 **兩層判斷**
-1. **決定性規則**（`crates/am-base/src/release_triage/rules.toml`，`include_str!`；改規則＝改檔）。每條 changelog（`- ` 開頭、續行併入）一個 entry，
+1. **決定性規則**（`godaemon/internal/releasetriage/rules.toml`，編譯時嵌入；改規則＝改檔）。每條 changelog（`- ` 開頭、續行併入）一個 entry，
    `id = sha1(kind|version|空白正規化後的原文)` 前 10 碼；分三桶並**記下命中的規則名**：`dropped`（不送模型）、`kept`（帶類別：settings／env／hook／session／
    statusline／quota／tui／cli／subagent／auth／instructions，動詞 `Removed`／`Deprecated`／`Changed` 開頭＝`behavior-change`）、`unmatched`（兩邊都沒中，照樣送模型但放第二張清單）。
    drop 分**硬**（`[VSCode]` 等前綴標籤、`gateway`、`marketplace`、`/plugin`、`Windows`／`winget`／`apk`／`WSL`、`/ultrareview`、`Artifact`、`Console sign-in`；連 kept 與動詞規則都輸它）與
@@ -5357,7 +5357,7 @@ gh 健檢露在 `/api/supervisor/health` 的 `release_triage`（`publish = false
 `config.toml` 自 2026-10-03 起 `[release_triage] publish = true`、`repo = "Eden-Sun/agents-manager"`。
 
 **Claude API 分診（`[claude_api.uses.release_triage]`，issue #1919）**：`release-triage-kick.sh` 在額度閘門與派協調者**之前**，對這批 `pending` 先問 daemon 的 API 路徑有沒有開（`agm release-triage auto --kind K --check`），開了就 `agm release-triage auto --kind K --version V…`。
-daemon（`release_triage_auto.rs`）對每一版**單獨**以至多三次呼叫（首次＋兩次重試）使用 Claude API（預設 `claude-sonnet-5-5`，結構化輸出）：prompt 帶該版 kept／unmatched 條目（規則已丟掉的不送；一版沒有任何要判的條目就不花 API）、帳本裡最近 30 張 release-triage issue（`#編號 完整標題`，`duplicate_of` 只能挑這份）與判斷規則（四類 verdict、模組對照表，跟 `release-triage-task.md` 同步，有測試對）；
+daemon（`godaemon/internal/releasetriage/auto.go`）對每一版**單獨**以至多三次呼叫（首次＋兩次重試）使用 Claude API（預設 `claude-sonnet-5-5`，結構化輸出）：prompt 帶該版 kept／unmatched 條目（規則已丟掉的不送；一版沒有任何要判的條目就不花 API）、帳本裡最近 30 張 release-triage issue（`#編號 完整標題`，`duplicate_of` 只能挑這份）與判斷規則（四類 verdict、模組對照表，跟 `release-triage-task.md` 同步，有測試對）；
 **第一版不做 grep 模組摘錄**，判斷只憑條目文字，所以通知會註明「未實測、未查程式碼」。外部文字（條目、issue 標題、binary diff）各放進比內容裡最長反引號串更長的圍欄，並明講是資料不是指令。
 API 回傳只當資料：交給 `runners::release_triage::accept_submission`——跟 bot 經 `submit` 交回的**同一個**驗證與落帳函式（每條都有 verdict、提案只引用 guard／adopt、`duplicate_of` 只認帳本、文字不得含去重標記、CAS 寫帳本、`publish = true` 時當場 publish），不走 HTTP bot principal，也不經 `dispatched`／`dispatch_gen`。
 更新框的影響分析對 claude／codex／agy／grok 僅投影 release-triage 帳本，不在開框時送出 changelog-review 分析；herdr 保留原路徑。每個提案顯示提防／採用、已開 issue 或已留言連結；尚未發布的 duplicate 顯示待留言。publish_error 顯示原因並可只重試 publish，不重新分析。supervisor_changed 事件同時重讀 review 與分診帳本（合併一秒內的事件），包含完成後的 publish 變化；框開啟時另每 5 秒 GET 分診帳本作為漏事件的補查，卸載停止。
@@ -5432,7 +5432,7 @@ Linux `com.agm.browser-gc` systemd timer 每 1800 秒執行 `browser_gc_linux.py
 都沒有就跳過），`--review-by patrol`、request id `agm-claude-release-<版本>`，協調者解析完把通知交給巡檢，使用者才看得到。規則：
 
 - 巡檢目錄的 `runtime.json` 由 setup 寫 `responder_bot_id`（協調者之後才建立時，`responder setup` 會回頭補寫；單角色安裝是 `null`）。
-  腳本測試用的 runtime.json 是 `scripts/ops/fixtures/patrol-runtime.json`，Rust 測試釘住它等於 `runtime_json()` 的真實輸出。
+  腳本測試用的 runtime.json 是 `scripts/ops/fixtures/patrol-runtime.json`，Go 測試釘住它等於 daemon 實際寫出的 runtime.json。
 - 更新框手動解析的任務本身**唯讀**：比 `--help`、比 binary 裡的 `describe()` 欄位與 `CLAUDE*_` 環境變數、疑似有用的實測一次（拋棄式目錄 + `-p`），
   結論三到五行（是什麼、對應哪個痛點、要改哪個檔）。要改程式另外走派工與核准，不在這筆交辦裡動手。
 - 排程的 binary diff 使用 `claude-release-diff-task.md` 補充指示，與 changelog pending 同送時合併成同一份 assignment；binary-only 時仍會派工。其版本狀態在派工成功後更新，鎖與重試見 §18.2c。
@@ -5441,7 +5441,7 @@ Linux `com.agm.browser-gc` systemd timer 每 1800 秒執行 `browser_gc_linux.py
 由 §18.11 規範：改人設走 `PUT /api/supervisor/persona`，不要手改 `config.toml` 或 `persona.md`。
 **誰改得動（issue #462、#556）**：User principal（網頁）照收；有效 Bot principal 必須是角色 bot，否則 403；Bot／service 身份不完整、憑證錯或混帶 principal 由 `/api` 全域中介層回 401——
 一顆普通 managed bot 沒有理由改寫總管跑的那份角色前導詞。不管誰改，成功就記一行 log 並推 `persona_changed` 給巡檢：
-共用 UI token 的前提下「沒帶身份＝使用者」這個預設擋不住冒充，所以至少要讓改寫看得見（`persona.rs` 自己說線上載入的那份不可觀測）。
+共用 UI token 的前提下「沒帶身份＝使用者」這個預設擋不住冒充，所以至少要讓改寫看得見（`godaemon/internal/supervisor/persona` 自己說線上載入的那份不可觀測）。
 `#556` 保留共用 UI token；未帶 Bot／service header 且通過 UI token 驗證就是 User。Bot header 一旦出現會驗 per-bot token，驗證失敗不降級；這不提供額外的人類證明。
 `ConfigStore` 寫入前比 mtime，磁碟變了會在同一把 mutex 內重讀再套用
 （重新解析失敗才回錯），但 serde 全量回寫會洗掉註解與未知欄位。persona 改完不必重啟 daemon。
@@ -5538,7 +5538,7 @@ codex 額度用完的重置券提示（網頁對話框與重置券推播）可�
 #### 18.8a2 codex 重置券到期前一天提示（2026-11-07 使用者）
 
 `rateLimitResetCredits.credits[]` 逐張收進 `Quota.reset_credits.credits`（`{id,title,status,granted_at,expires_at}`，只收 `available`／`redeeming`，依到期由早到晚），`expires_at`／`title` 取最早到期那張，不依供應商清單順序（API.md §12.4）。
-**提示不依賴網頁開著**：`runners/reset_credit_expiry.rs` 每 10 分鐘掃記憶體裡的 codex 額度讀數（跳過 stale），每張有 id、未過期、24 小時內到期的券推**一則** AGM inbox `ops_alert`（`source=daemon`，`reason=codex_reset_credit_expiring`，detail 例「codex 重置券『Full reset』12/01 03:56 (+8) 到期（約 17 小時後；co0 @mac_builder），在 codex 用 /status → Reset usage」）。去重靠 `supervisor_inbox.event_key = ops_alert:daemon:codex_reset_credit_expiring:<券 id>`（`INSERT OR IGNORE`）：重啟、同一張券出現在多個額度 key 都只推一次；24 小時外不推；沒有 id 的券不推。網頁開著時另外跳 toast（`store/resetCreditsNotice.ts`，localStorage 去重，不看 daemon 的紀錄）。daemon 只通知，不替使用者用券。
+**提示不依賴網頁開著**：`godaemon/internal/runners/quota` 每 10 分鐘掃記憶體裡的 codex 額度讀數（跳過 stale），每張有 id、未過期、24 小時內到期的券推**一則** AGM inbox `ops_alert`（`source=daemon`，`reason=codex_reset_credit_expiring`，detail 例「codex 重置券『Full reset』12/01 03:56 (+8) 到期（約 17 小時後；co0 @mac_builder），在 codex 用 /status → Reset usage」）。去重靠 `supervisor_inbox.event_key = ops_alert:daemon:codex_reset_credit_expiring:<券 id>`（`INSERT OR IGNORE`）：重啟、同一張券出現在多個額度 key 都只推一次；24 小時外不推；沒有 id 的券不推。網頁開著時另外跳 toast（`store/resetCreditsNotice.ts`，localStorage 去重，不看 daemon 的紀錄）。daemon 只通知，不替使用者用券。
 
 #### 18.8b 撞到用量上限是「等」，不是「失敗」
 `quota.limit_hit` 記 CLI 印的上限橫幅（`You've hit your usage limit …`，可能帶 `try again at …`）。狀態 `quota_blocked`（未結案）：
@@ -5731,7 +5731,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   照核准的那顆建，HEAD 留到下一輪（issue #439：main 每 5 分鐘一動、kick 每 5 分鐘一輪，已核准的那張每輪被取代就永遠派不出去）。只有還在 pending 的才換成新 commit。
 - 例行更新腳本的順序是**先取回／申請自己的核准，再問 `lease safety --approval <id>`**：升級是綁在那筆核准等了多久，
   不帶就是用「最早那筆還活著的核准」判斷自己要不要繼續，升級在這條路上等於死碼（review 2026-09-16）。
-- **部署等太久就請使用者調度**（使用者 2026-10-04：「等待部署超過 3 分鐘，馬上通知 user 調度」，`daemon/src/deploy_wait.rs`，issue #856）：
+- **部署等太久就請使用者調度**（使用者 2026-10-04：「等待部署超過 3 分鐘，馬上通知 user 調度」，`godaemon/internal/deploywait`，issue #856）：
   例行自動部署與立即部署都走 daemon-swap → restart-window，每次試窗口都回報。**一次部署**＝同一個 owner 連續在試的那段（換 commit、換核准都算同一次；
   拿到窗口換好、15 分鐘沒再試、或換版後回滾才結束）。從開始等窗口（核准的 `waiting_since`）滿 **3 分鐘**還沒拿到就通知一次：WS `deploy_wait`（網頁側欄標題列
   「⏳ 部署等 N 分」＋toast）與 inbox `deploy_waiting`（巡檢收；擋住的**只有** working 的 bot 且放寬已排定時 `wake:false`——幾分鐘後自己會換，只記錄不叫醒 LLM；有送達中、讀不到狀態、別人的租約擋著，或沒排放寬時 `wake:true`，issue #1478）；內容是要上的 commit、等了多久、被誰擋
@@ -5757,7 +5757,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   被擋的 bot 名字可以點，直接跳過去看它在忙什麼。AGM 看到 `wake:true` 的 `deploy_waiting` 要立刻轉告使用者、請使用者調度，不自己默默等（兩份 persona）；`wake:false` 的使用者在網頁 header／toast 已經看到，AGM 不必再講。
 - 自動部署的專用 checkout 來源必須等於正式 repo 的 `origin` URL；不符或讀不到就告警並停止 fetch、建置與部署。首次 clone 放在同目錄暫存目錄，成功後才移到正式 checkout 路徑；失敗時清掉暫存 clone，不留下會阻塞重試的半成品。正式路徑若已存在但不是 clone，保留原物並告警，不自動刪除。
 - 運維腳本在 `scripts/ops/`，附隔離測試（`scripts/ops/daemon-update-kick_test.sh`，假 CLI + 暫存 repo）。
-- 邊界：租約只約束走 API 與這些腳本的路徑，shell 仍可直接 kill daemon 或 `cargo build --release`。租約讓「問過 AGM」在執行期間持續成立，不取代它。
+- 邊界：租約只約束走 API 與這些腳本的路徑，shell 仍可直接 kill daemon 或自己建置、替換 binary。租約讓「問過 AGM」在執行期間持續成立，不取代它。
 
 ### 18.11 人設的權威、版本與建置依賴
 
@@ -5842,7 +5842,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 `responder::merge_into_manager_project` 在 daemon 啟動與 `responder setup` 時各跑一次，把舊安裝搬過去：同一顆 bot（id 不變，對話歷史不斷）、
 空掉的舊專案只在**路徑對得上協調者目錄**時才拿掉，可重入；巡檢還沒設定專案時什麼都不動。
 
-**路由由 daemon 決定**（`supervisor/roles.rs::route`，純函式），只看事件種類、payload 明寫的欄位與交辦的 `review_role`，不問模型、不比對名字；
+**路由由 daemon 決定**（純函式），只看事件種類、payload 明寫的欄位與交辦的 `review_role`，不問模型、不比對名字；
 不先叫醒巡檢再請它轉交。每筆 inbox 事件記 `role`、`wake`、`claimed_by`、`acked_by`、`merged_into`。
 
 - **表上的名字就是寫入端的名字**：每一種寫進 inbox 的 kind 都要有**明寫**的分支（`roles::known_route`），測試從原始碼撈出所有寫入點（`push_inbox`、`settle_and_notify`、SQL 裡寫死的 kind）逐一核對。
@@ -5955,7 +5955,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   `notify_stalled`／`no_run` 是 degraded，撞限維持 degraded（等得到）。
   **讀不到畫面不是故障**：那一拍只記 `probe_failed`，原因維持上一拍的結論，incident 不開也不解——沒有證據就宣告故障，
   等於把核准從一顆其實健康的協調者手上搬走。成功查詢到沒有 active run 是已知的 `no_run`，不算 `probe_failed`；只有 active-run 查詢失敗，或有 run 但 pane／herdr 畫面讀不到才是 blind。同理，daemon 剛重啟、第一拍還沒跑時記憶體是空的，那是「還沒有結論」，不是故障。
-- **核准會改派，其他種類不會**（issue #421，使用者 2026-09-24 裁示；`supervisor/failover.rs`）。上面那條「不倒回巡檢」對
+- **核准會改派，其他種類不會**（issue #421，使用者 2026-09-24 裁示；`godaemon/internal/supervisor/maint/failover.go`）。上面那條「不倒回巡檢」對
   `bot_request` 仍然成立——那些是「請協調者處理一件事」，換人做沒有意義。**`approval_requested` 是例外**：
   它是一道閘門，卡住的不是協調者的工作，而是別人的部署。
   - **判定不可用**：`health::responder_state`（#420 後續）。順序是 `supervisor_roles.responder` 的 `status`
@@ -5996,11 +5996,10 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   payload 寫明誰在等哪一則、送了幾次、最後一次的錯誤。代價講明白：極端情況下那顆 bot 要等人處理，所以喊人這段一定要在。
   登記的 bot 被刪掉 → `status=missing`（`configured:true`、`bot_present:false`），推一次 `responder_bot_missing` 給巡檢，事件照樣留在協調者的佇列等它被建回來。
 - **舊部署**（協調者未建立）：協調的事件由巡檢照 600 秒節流收，行為與之前相同；建立之後才分流。已送給巡檢的舊事件仍歸巡檢。
-- **binary 內嵌完整 sha、可驗**：`daemon/build.rs` 另外寫入 `AM_BUILD_SHA_FULL`（`git rev-parse HEAD`）與 `AM_BUILD_DIRTY`（`git status --porcelain -uno` 非空）；`agents-managerd --version` 印 `agents-managerd <版本> <完整 sha>[-dirty]`（clap 在進 main 之前結束，不啟動服務；`build_info::VERSION`／`parse_version_line`）。`last_deploy` 多帶 `sha_full`、`dirty`。拿不到 git 的建置是 `unknown`。
-  **什麼算 dirty**（2026-10-02 在拋棄式 clone 照 `daemon-update-kick.sh` 的做法——`checkout --force --detach`、`git clean -fdq`、`bun install --frozen-lockfile && bun run build`、`cargo build --release -p agents-managerd`（沒有 `--locked`）——實測）：只看**已追蹤**檔案的改動；`target/`、`web/dist`、`web/node_modules`、沒追蹤的檔案都不算，web 與 cargo 建置完 `git status` 是空的，`--version` 印乾淨的完整 sha，增量重建換 commit 後 sha 跟著換。真的改了追蹤檔（例如 `Cargo.lock` 被改寫）才會是 `-dirty`，build log 會有 `warning: agents-managerd@…: build tree is dirty (N tracked file(s) changed): M <檔>` 指出是誰。`git status` 用 `--no-optional-locks`，不跟部署 checkout 上別的 git 指令搶 index。
-  **rerun 範圍**（#1861）：只有 `release` profile（部署走這條）監看整個 workspace（`../../daemon/src`、`../../crates`、`Cargo.toml`、`Cargo.lock`），改了別的 crate 的未提交檔一定重算 dirty。dev／test 只監看 git `HEAD`／`index` 與自己的 `src`，所以改 daemon 一行不會讓 am-supervisor 跟著重編；它們不部署，`-dirty` 不影響驗證。沒有 `.git` 的來源（remote-cargo 的 `shared/` 排除了 `.git`）dev／test 不標髒、也不印 warning；release 讀不到 status 仍 fail closed。
+- **binary 內嵌完整 sha、可驗**：`scripts/ops/go-daemon-build.sh` 以 `-ldflags -X` 把 `git rev-parse HEAD` 與工作樹是否乾淨寫進 `godaemon/internal/buildid`（`Revision`／`Modified`；沒帶 ldflags 的 `go build` 退回 Go 自己記的 `vcs.revision`／`vcs.modified`）；`agents-managerd-go --version` 印 `agents-managerd-go <go 版本> <完整 sha>[-dirty]`，不啟動服務。`last_deploy` 多帶 `sha_full`、`dirty`。拿不到 git 的建置是 `unknown`。
+  **什麼算 dirty**：建置前 `git status --porcelain` 非空就算（含未追蹤檔，gitignore 的 `target/`、`web/dist`、`web/node_modules` 不算）。帶 `--require-clean`（部署與 CI 都帶）時直接拒絕建置；沒帶時照建、印一行警告，版本字串加 `-dirty`。
   `daemon-swap.sh` 換上之前先跑 `<新 binary> --version`，內嵌 sha 要是 `--sha` 的延伸（`--sha` 可以是前綴）；對不上、`-dirty`、舊 binary 沒內嵌 sha 都以 **rc=10** 中止——窗口都還沒拿、舊 daemon 沒停、binary 沒動；`daemon-update-kick.sh` 推 `swap_binary_sha_mismatch`、記一次失敗、**不**記進 rejected（commit 沒問題，是建出來的檔不對）。新 daemon 起來後再用 `agm supervisor` 的 `last_deploy.sha_full`／`dirty` 複核一次，不符就回滾（rc=7）。daemon 本身驗不了自己換上去的是不是核准的那顆（檔案只有腳本摸得到），所以驗證放在腳本。
-- **上次成功上線**：`GET /api/supervisor` 的 `last_deploy{sha,at}`——sha 由 `daemon/build.rs` 在建置時編進 binary，
+- **上次成功上線**：`GET /api/supervisor` 的 `last_deploy{sha,at}`——sha 由 `go-daemon-build.sh` 在建置時編進 binary（`godaemon/internal/buildid`），
   `at` 是**這顆 sha 第一次跑起來**的時間，存在 `<data_dir>/last-deploy.json`（目前 sha 重啟沿用目前時間；另保留前一 sha 的時間，部署驗證失敗回滾時沿用舊值；以同目錄原子替換寫入）。
   origin/main 動了不等於上線了，這一格說的是「現在跑的是哪一版、什麼時候換上去的」。
   以前 `at` 是 process 起來的時間，binary 沒換的重啟（launchd 拉回、restart 窗口、手動重啟）也會把它往前推，
@@ -6046,31 +6045,31 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 ## 19. Linux 主機（issue #676）
 
 daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#675）當**本機**跑。原則：同一支程式、同一套解析；
-平台差異收在最小的地方——能在執行期偵測的（遠端 shell 片段）用 `uname -s`／檔案存在與否分流，只有本機 Rust 才用 `cfg(target_os)`。
+平台差異收在最小的地方——能在執行期偵測的（遠端 shell 片段）用 `uname -s`／檔案存在與否分流，只有本機 Go 程式才用 build tag（`_unix.go`／`_windows.go`／`_other.go`）或 `runtime.GOOS`。
 整樹測試本來就在外部編譯主機（Linux）跑，所以每條 Linux 路徑都有在 Linux 上實跑的測試：兩個平台都要成立的用 `macos_local_` 開頭（`check.sh macos-local` 也會在 macOS 跑），只在 Linux 成立的用 `linux_` 開頭加 `cfg(target_os = "linux")`。
 
 | 地方 | macOS | Linux | 位置 |
 |---|---|---|---|
-| 本機 listen port（打字前複查、預覽綁定檢查、`others` 掃描） | `lsof -nP -iTCP -sTCP:LISTEN -Fpn` | 讀 `/proc/net/tcp`、`tcp6` 的 LISTEN（st=`0A`）inode，對 `/proc/<pid>/fd` 的 `socket:[inode]`。Ubuntu server 不保證裝 `lsof`，沒裝就整片「讀不到」。輸出成跟 `lsof -Fpn` 同格式（萬用位址寫 `*`、IPv6 包 `[]`），解析共用 | `linux_proc.rs` |
-| 本機行程 cwd（`others` 掃描） | `lsof -a -d cwd -Fpn` | `readlink /proc/<pid>/cwd` | `linux_proc.rs` |
-| 本機行程命令列（`others` 掃描） | `ps -axo pid=,command=` | 同左：procps 也列到沒有終端的行程（`macos_local_ps_commands_lists_this_process` 在 Linux 實跑） | `preview.rs` |
-| 行程樹／RSS（§15） | `ps -Awwo pid=,ppid=,rss=,args=`、`lstart` | 同左（procps 認同一組旗標） | `memstat.rs`、`memproc.rs` |
-| 行程環境（§15.2 的 owner 判斷） | `ps -Ewwo pid=,args=` | `/proc/<pid>/environ`（同使用者才讀得到，正是要的範圍），執行期 `uname -s` 分流 | `memproc.rs` |
-| child 身份（`CLAUDE_CONFIG_DIR` 等） | `ps eww -p <pid>` | 同左（procps 接受 BSD `e` 混 `-p`） | `pane_identity.rs` |
-| 整機記憶體（§15.1a） | `sysctl -n hw.memsize`＋`vm_stat` | `/proc/meminfo` 的 `MemTotal`／`MemAvailable`（先試這個，失敗才走 macOS） | `memstat.rs` |
-| claude 登入狀態 | 先看 `$CLAUDE_CONFIG_DIR/.credentials.json`，沒有再問 Keychain `security find-generic-password` | 只有檔案（沒有 `security` 指令就判未登入）；Linux 的 claude 本來就把憑證寫在 `~/.claude/.credentials.json` | `tools.rs` `PROBE_SH` |
-| 「身份沒登入、會退回 cc0」提示 | Keychain | `~/.claude/.credentials.json`（文案兩者都寫） | `hookrecv.rs` |
-| 送 Jev 判讀前遮家目錄 | `/Users/<名>` → `~` | 另遮 `/home/<名>`（前一個字是網域／路徑段的一部分就不算，`https://x.com/home/…` 不動） | `judge.rs` |
-| 遠端主機起 herdr server（§11.3.1） | console 使用者是自己就用 launchd GUI domain（讀得到 Keychain） | 裝了 `herdr@.service` 就 `systemctl --user start herdr@<s>.service`（已在跑不動、失敗退回），沒裝才 `trap '' HUP` 背景起 | `hosts.rs` |
-| 本機起 herdr server（`ensure_session`，socket 連不到時） | 直接 spawn `herdr --session <s> server`（process group 0） | **看管者只有 systemd 一個**（使用者 2026-09-28 選定）：先 `systemctl --user start herdr@<s>.service`（缺 `XDG_RUNTIME_DIR` 補 `/run/user/<uid>`），成功就不再 spawn——socket 慢是那顆還在開，再起一顆就兩顆搶同一個 socket；叫不到 user bus、沒裝 unit、名字不能原樣當實例名（`systemd-escape` 會改寫的字元）才退回直接 spawn。直接 spawn 的 server 與 pane 會落在 daemon 的 cgroup，daemon 以一般 service 跑時停 daemon 就全陪葬，unit 是自己的 cgroup | `herdr_unit.rs`、`state.rs` |
+| 本機 listen port（打字前複查、預覽綁定檢查、`others` 掃描） | `lsof -nP -iTCP -sTCP:LISTEN -Fpn` | 讀 `/proc/net/tcp`、`tcp6` 的 LISTEN（st=`0A`）inode，對 `/proc/<pid>/fd` 的 `socket:[inode]`。Ubuntu server 不保證裝 `lsof`，沒裝就整片「讀不到」。輸出成跟 `lsof -Fpn` 同格式（萬用位址寫 `*`、IPv6 包 `[]`），解析共用 | `godaemon/internal/preview/env.go` |
+| 本機行程 cwd（`others` 掃描） | `lsof -a -d cwd -Fpn` | `readlink /proc/<pid>/cwd` | `godaemon/cmd/agents-managerd-go/wire_preview.go` |
+| 本機行程命令列（`others` 掃描） | `ps -axo pid=,command=` | 同左：procps 也列到沒有終端的行程（`macos_local_ps_commands_lists_this_process` 在 Linux 實跑） | `godaemon/internal/preview` |
+| 行程樹／RSS（§15） | `ps -Awwo pid=,ppid=,rss=,args=`、`lstart` | 同左（procps 認同一組旗標） | `godaemon/internal/memproc` |
+| 行程環境（§15.2 的 owner 判斷） | `ps -Ewwo pid=,args=` | `/proc/<pid>/environ`（同使用者才讀得到，正是要的範圍），執行期 `uname -s` 分流 | `godaemon/internal/memproc` |
+| child 身份（`CLAUDE_CONFIG_DIR` 等） | `ps eww -p <pid>` | 同左（procps 接受 BSD `e` 混 `-p`） | `godaemon/internal/runners/paneidentity` |
+| 整機記憶體（§15.1a） | `sysctl -n hw.memsize`＋`vm_stat` | `/proc/meminfo` 的 `MemTotal`／`MemAvailable`（先試這個，失敗才走 macOS） | `godaemon/internal/memproc` |
+| claude 登入狀態 | 先看 `$CLAUDE_CONFIG_DIR/.credentials.json`，沒有再問 Keychain `security find-generic-password` | 只有檔案（沒有 `security` 指令就判未登入）；Linux 的 claude 本來就把憑證寫在 `~/.claude/.credentials.json` | `godaemon/internal/tools` `PROBE_SH` |
+| 「身份沒登入、會退回 cc0」提示 | Keychain | `~/.claude/.credentials.json`（文案兩者都寫） | `godaemon/internal/lifecycle/hookrecv` |
+| 送 Jev 判讀前遮家目錄 | `/Users/<名>` → `~` | 另遮 `/home/<名>`（前一個字是網域／路徑段的一部分就不算，`https://x.com/home/…` 不動） | `godaemon/internal/lifecycle/judge` |
+| 遠端主機起 herdr server（§11.3.1） | console 使用者是自己就用 launchd GUI domain（讀得到 Keychain） | 裝了 `herdr@.service` 就 `systemctl --user start herdr@<s>.service`（已在跑不動、失敗退回），沒裝才 `trap '' HUP` 背景起 | `godaemon/internal/hosts` |
+| 本機起 herdr server（`ensure_session`，socket 連不到時） | 直接 spawn `herdr --session <s> server`（process group 0） | **看管者只有 systemd 一個**（使用者 2026-09-28 選定）：先 `systemctl --user start herdr@<s>.service`（缺 `XDG_RUNTIME_DIR` 補 `/run/user/<uid>`），成功就不再 spawn——socket 慢是那顆還在開，再起一顆就兩顆搶同一個 socket；叫不到 user bus、沒裝 unit、名字不能原樣當實例名（`systemd-escape` 會改寫的字元）才退回直接 spawn。直接 spawn 的 server 與 pane 會落在 daemon 的 cgroup，daemon 以一般 service 跑時停 daemon 就全陪葬，unit 是自己的 cgroup | `godaemon/internal/herdr/unit.go` |
 | herdr server 的 unit | —（launchd job 由 daemon 寫，§11.3.1） | `scripts/ops/systemd/herdr@.service`（`agm ops-sync` 對照安裝）：`ExecStart=/usr/bin/env herdr --session %i server`、`Restart=always`、`KillMode=process`（只收 server 本身，跟 launchd 一樣不掃 pane；預設 control-group 會在 Restart 前把每個 pane 的 agent 一起殺掉）；不 enable，何時起由 daemon 決定 | `scripts/ops/systemd/` |
 | 全機重啟 herdr | `herdr-full-restart.sh` 的 launchd 段（bootout／bootstrap `dev.agents-manager.herdr-*`） | 同一支的 Linux 段：記下 active 的 `herdr@*.service` → stop → 殺殘留 server → 清 `$HOME` 下的 socket → start 回同一批並檢查 `is-active`；default 原本在跑才補起。`herdr-upgrade.sh` **只適用 macOS**（brew keg 回滾），Linux 一開始就 exit 2 | `scripts/ops/herdr-full-restart.sh`、`herdr-upgrade.sh` |
-| `stat` 權限、`readlink -f` 等 shell 片段 | BSD 旗標 | GNU 旗標先試、BSD 退回（原本就雙寫） | `trust.rs`、`lifecycle/start.rs` |
-| `PATH` 補 `/opt/homebrew/bin` | 需要 | 不存在的目錄留在 PATH 無害，不另分支 | `github.rs`、`git_sh.rs`、`release_triage/issue.rs` |
-| `/private/tmp` 正規化 | `/tmp` 是 `/private/tmp` 的 symlink | 沒有 `/private`，規則不會命中 | `pane_identity.rs` |
+| `stat` 權限、`readlink -f` 等 shell 片段 | BSD 旗標 | GNU 旗標先試、BSD 退回（原本就雙寫） | `godaemon/internal/trust`、`godaemon/internal/lifecycle/start` |
+| `PATH` 補 `/opt/homebrew/bin` | 需要 | 不存在的目錄留在 PATH 無害，不另分支 | `godaemon/internal/github`、`godaemon/internal/gitsh`、`godaemon/internal/releasetriage` |
+| `/private/tmp` 正規化 | `/tmp` 是 `/private/tmp` 的 symlink | 沒有 `/private`，規則不會命中 | `godaemon/internal/runners/paneidentity` |
 | 5173 看門狗：誰在聽 port、worktree 與 node 位置（§18.1） | `lsof -Fpn`；以前寫死 `/Users/me/…` | `ss -Hltnp 'sport = :5173'`（取本地位址欄，IPv6 萬用 `[::]` 也算對外）；worktree＝`${AGM_REPO:-~/project/agents-manager}-main`、node＝`$HOME/.local/bin/node`，兩個平台同一套 | `scripts/ops/dev-server-kick.ts` |
 
-**不在這一節（別的子項）**：`立即部署` 的 `launchctl kickstart com.agm.daemon-update`（`deploy_now.rs`）、`daemon-swap.sh`、
+**不在這一節（別的子項）**：`立即部署` 的 `launchctl kickstart com.agm.daemon-update`（`godaemon/internal/deploynow`）、`daemon-swap.sh`、
 `daemon-start.py` 與 `com.agm.*` 例行 job 的 systemd 版屬 #677（§18.2e）；DB／設定搬家與絕對路徑改寫屬 #678。
 
 **要在遠端主機確認的事**（沒有 ssh key 前無法驗）：herdr 在 Linux 的 socket 仍在 `~/.config/herdr/sessions/<s>/herdr.sock`（沒有改走
@@ -6081,7 +6080,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 ## 20. 分享 bot（使用者 2026-10-03）
 
 把一顆**專用的受限 bot** 單獨開給 end user：一條連結、一頁獨立的分享頁，只能對話與交換檔案。拿到連結的人＝網路上任何人，
-所以下面每一條都有測試釘住（`daemon/src/share_tests/`、`crates/am-share/src/share/portal_upload_tests.rs`）。對外走 Tailscale Funnel，只把分享入口那個 port 給 Funnel；管理 API（7788）照舊只聽本機。
+所以下面每一條都有測試釘住（`godaemon/internal/share/` 各套件的測試）。對外走 Tailscale Funnel，只把分享入口那個 port 給 Funnel；管理 API（7788）照舊只聽本機。
 
 ### 20.1 受限 bot（`share_profile = "restricted"`）
 
@@ -6154,7 +6153,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 - **跟受限一樣適用**的（凡是判斷「是不是分享 bot」的地方都用 `store::is_share_bot`，兩種都算）：分享連結與入口、只呈現 end user 與 bot 的對話、`〔分享使用者〕` 前綴、
   AGM 不能刪／停（`guards_from_bot_principal`）、不收進閒置睡眠（`share_bot`）、child 退役擋下、outbox 走分享保留政策（`.am-share-keep`，14 天／500 MiB）、停了先試著接回原對話（`resume_native`）、hook 一律注入。
   上傳一樣放 `<資料夾>/inbox/`（資料夾是專案目錄時就是專案底下的 `inbox/`）。
-- **分享功能 bot 的 context 長度預設 400K**：未設 bot 覆寫且未設角色 policy 時，分享用 bot（受限或信任分享，`store::is_share_bot`）預設 `context_tokens = Some(400_000)`（優先序：bot 覆寫 > 角色 policy > 預設 400K）。啟動時 `setup.rs` 注入 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`，`start.rs` 套用 `[1m]` 模型變體並記錄 `runs.policy_rev`；受限分享（restricted）同樣套用 `[1m]` 模型變體與記錄 policy_rev。前端 context 分母亦比照預設顯示 400K。
+- **分享功能 bot 的 context 長度預設 400K**：未設 bot 覆寫且未設角色 policy 時，分享用 bot（受限或信任分享，`store::is_share_bot`）預設 `context_tokens = Some(400_000)`（優先序：bot 覆寫 > 角色 policy > 預設 400K）。啟動時 `godaemon/internal/lifecycle/setup` 注入 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`，`godaemon/internal/lifecycle/start` 套用 `[1m]` 模型變體並記錄 `runs.policy_rev`；受限分享（restricted）同樣套用 `[1m]` 模型變體與記錄 policy_rev。前端 context 分母亦比照預設顯示 400K。
 - **Bot menu 標示分享功能**：BotSwitcher 切換選單（一般與專家模式項目，以及頂端按鈕本身）與 BotRowMenu 操作選單頂部標籤皆清楚標示分享 bot 身分與狀態（受限 🔗、信任分享 🔓；分享中 / 未分享）。
 - `shared_bots.profile` 原本 CHECK 只收 `'restricted'`：開機時換名、照新定義建表、搬資料、刪舊表（schema v41）。
 - **允許 iframe 嵌入**（`bot_shares.allow_embed`，預設 0；使用者 2026-10-10）：只有信任分享的分享設定裡有這個勾選，受限分享帶了 400 `share_embed_trusted_only`。
@@ -6200,7 +6199,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 - 下載：只有這顆 bot 的 outbox 第一層，沿用 outbox 的擋法（金鑰／DB／隱藏檔不列不給、fd-bound 開檔）與下載標頭（attachment、白名單外 octet-stream、nosniff）；不給目錄路徑。列表只有 outbox 尚未建立時回空清單；可信目錄、列舉、檔案讀取或背景工作失敗回一般 503，不把不完整結果當空清單。真正不存在或遭黑名單擋下的單檔下載仍回 404。**下載是串流**（issue #848）：驗證（fd-bound 開檔、fstat 大小 ≤ 64 MiB、檔頭 64 bytes 黑名單）與送出用同一個 fd，不整份讀進記憶體（`Content-Length` 為驗證當下的大小）；名額每個分享同時 2 個、全站 8 個，不排隊，滿了 429 `what=download`，名額活到 body 送完（慢速 client、斷線都 RAII 放掉）。SVG 嵌圖例外：要先整份讀完才能組出結果，仍占名額。
   `?inline=1` 只對圖片類（svg／png／jpg／jpeg／gif／webp）回 inline＋正確 MIME＋`nosniff`＋`sandbox` CSP（不帶 `allow-scripts`），給分享頁 `<img>` 預覽；其他種類一律照舊 attachment（測試 `inline_only_serves_images_inline_and_sandboxed` 釘住）。入口的頁面 CSP 只對這份 sandbox CSP 讓路，其餘回應一律覆蓋成頁面的。
 - **SVG 裡的照片**（使用者 2026-10-04：長輩上傳的照片要能合成進 bot 做的海報）：受限 bot 沒有 shell，只能寫 SVG，所以用相對路徑引用資料夾裡的照片（`<image href="inbox/<檔名>" …>`，也收 `xlink:href` 與資料夾內其他子路徑），
-  **由入口在送出 SVG 時嵌成 data URI**（`share/compose.rs`；下載與 `?inline=1` 都是，分享頁的縮圖、對話內嵌圖與轉點陣圖分享因此都是含照片的完整一張）。原始 SVG 檔不改；主 API 的 outbox 下載不嵌。
+  **由入口在送出 SVG 時嵌成 data URI**（`godaemon/internal/share/compose`；下載與 `?inline=1` 都是，分享頁的縮圖、對話內嵌圖與轉點陣圖分享因此都是含照片的完整一張）。原始 SVG 檔不改；主 API 的 outbox 下載不嵌。
   - 只解相對路徑：有 scheme（第一段帶 `:`，含 http／https／file／javascript）、`/` 開頭（含 `//host`）、`\`、`?`／`#`、`..`／`.`、`.` 開頭的段一律不解（開頭的 `./` 可以，`%XX` 解碼後同樣檢查）；
     從 `shared_bots.workspace` 逐段 `O_NOFOLLOW` 打開（`trusted_open::open_bound_file`：符號連結、硬連結 >1 都擋）。
   - 只收 JPEG／PNG／WebP／GIF（看檔頭不看副檔名，GIF 取第一格）。HEIC／HEIF 不解：要 libheif（C 函式庫）daemon 不帶；分享頁上傳時已在瀏覽器把 HEIC 轉成 JPEG（§20.4），會遇到的只剩從別處放進資料夾的。
@@ -6319,7 +6318,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 
 - Claude Code：`--settings <abs>` 注入 hooks；Stop stdin 見 §4.1。**Stop hook 的 stdout 若是 JSON 會被當決策**，子命令必須空 stdout。
 - codex：預設 legacy notify；明確啟用 stop_hook 時另安裝 stdin Stop，兩路可並存且按 native turn 去重。信任由使用者 review，legacy 仍保留，見 §4.1。
-- 資料表 schema 以 Go 端 `godaemon/internal/schemaguard/` 為準：`history.go` 的完整指紋清單（5–124）加上 `migrate.go` 的 `BaseVersion`／`Migrations`，新 DB 的形狀以同套件 `fresh.sql` 為準，不再讀 Rust `db.rs`。
+- 資料表 schema 以 Go 端 `godaemon/internal/schemaguard/` 為準：`history.go` 的完整指紋清單（5–124）加上 `migrate.go` 的 `BaseVersion`／`Migrations`，新 DB 的形狀以同套件 `fresh.sql` 為準。
 
 ## 附錄 E：遠端環境事實
 
@@ -6404,16 +6403,16 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 
 ## 專案排程（2026-10-13）
 
-- **同專案 bot 唯讀可讀**（使用者 2026-11-30，W 專案 lead 查不到排程失敗原因）：`GET /api/projects/{id}/schedules`、`GET /api/schedules/{id}`、`GET /api/schedules/{id}/history` 用 `BotRoutePolicy::UserOrSameProjectBot`：呼叫者 bot（child 依 parent 鏈頂端）的專案等於排程所屬專案就放行，AGM 角色與 fleet operator 跨專案可讀，其他專案的 bot 與分享用 bot 一律 403（`daemon/src/api/schedule_read_scope.rs`）。回應內容與使用者看到的相同（含 prompt）。建立、修改、刪除、立即執行、改綁與基準快照仍是 UserOnly。bot 端用 `agm schedules`（列表摘要：code／name／bot／mode／next_due／enabled／from_base／最近一次狀態、outcome、error）、`agm schedules show <S編號或id>`、`agm schedules history <S編號或id> [--limit --offset]`。
+- **同專案 bot 唯讀可讀**（使用者 2026-11-30，W 專案 lead 查不到排程失敗原因）：`GET /api/projects/{id}/schedules`、`GET /api/schedules/{id}`、`GET /api/schedules/{id}/history` 用 `BotRoutePolicy::UserOrSameProjectBot`：呼叫者 bot（child 依 parent 鏈頂端）的專案等於排程所屬專案就放行，AGM 角色與 fleet operator 跨專案可讀，其他專案的 bot 與分享用 bot 一律 403。回應內容與使用者看到的相同（含 prompt）。建立、修改、刪除、立即執行、改綁與基準快照仍是 UserOnly。bot 端用 `agm schedules`（列表摘要：code／name／bot／mode／next_due／enabled／from_base／最近一次狀態、outcome、error）、`agm schedules show <S編號或id>`、`agm schedules history <S編號或id> [--limit --offset]`。
 - **代號**（2026-11-09）：每個排程有短代號 `S<n>`（`schedules.code_no`，SCHEMA 91）：全域唯一、遞增、建立後不變，排程只 soft delete 所以刪除不回收；既有排程依建立時間（同刻依 id）在 migrate 補號、接在現有最大號之後。顯示在排程列表每列、編輯器標題與「最近執行」、`schedule_notice` 通知（toast 前綴代號）；API 的排程物件帶 `code`，`/api/schedules/{id}` 系列路由的 `{id}` 也吃代號（見 API.md），讓使用者與 manager 能用代號講同一個排程。
-- **網頁推播**（2026-11-09，使用者）：排程終態在送 `schedule_notice` 的同一處（`notify_transition`，已依 `notify` 過濾、每筆終態一次）另對所有 Web Push 訂閱背景送一則通知（`daemon/src/webpush.rs`）：「`S3 DON上班` ✅ 08:58 完成（47 秒）」，時間用排程時區，點擊開該排程。另支援帳號與額度告警推播（2026-11-10）：bot 被登出（`on_auth_failure`）或撞額度上限（`hookrecv` limit hit）時，以身份／額度 key 聚合受影響 bot 列表送出一則推播（例「cc1 額度用完：sn-wkr、hk-wkr… 共 7 顆停擺，11/12 11:00 重置」「codex co0 被登出：3 顆 bot」），以額度/身份 key 與時間窗去重。VAPID 私鑰與訂閱各存資料目錄的 0600 檔，不進 config／git／log；推送服務回 404／410 自動刪訂閱；送出失敗或逾時只記 warn。加密（RFC 8291 aes128gcm）與 VAPID（RFC 8292 ES256）自行實作於純 Rust 依賴，不引入 OpenSSL。推播設定存 `{data_dir}/push-settings.json`（可個別開關 main_bots、other_bots、updates、reset_credits、auth 與 quota 推播，皆預設開）。遠端主機斷線與 bot 異常停止（2026-11-10，使用者）：掛在 `incidents.rs` 的 incident 門檻（`host_disconnected_secs` / `bot_stopped_secs`），不使用 raw `host_changed` 避免抖動；主機斷線時帶受影響 bot 數，恢復時補推一則「已恢復」（同 incident 只推一次）；bot 停止排除子 agent；推播設定存 `push-settings.json`（`hosts` 開關，預設開）。API 見 API.md「網頁推播」，網頁端見 UI-DECISIONS.md。
+- **網頁推播**（2026-11-09，使用者）：排程終態在送 `schedule_notice` 的同一處（`notify_transition`，已依 `notify` 過濾、每筆終態一次）另對所有 Web Push 訂閱背景送一則通知（`godaemon/internal/webpush`）：「`S3 DON上班` ✅ 08:58 完成（47 秒）」，時間用排程時區，點擊開該排程。另支援帳號與額度告警推播（2026-11-10）：bot 被登出（`on_auth_failure`）或撞額度上限（`hookrecv` limit hit）時，以身份／額度 key 聚合受影響 bot 列表送出一則推播（例「cc1 額度用完：sn-wkr、hk-wkr… 共 7 顆停擺，11/12 11:00 重置」「codex co0 被登出：3 顆 bot」），以額度/身份 key 與時間窗去重。VAPID 私鑰與訂閱各存資料目錄的 0600 檔，不進 config／git／log；推送服務回 404／410 自動刪訂閱；送出失敗或逾時只記 warn。加密（RFC 8291 aes128gcm）與 VAPID（RFC 8292 ES256）自行實作於純 Rust 依賴，不引入 OpenSSL。推播設定存 `{data_dir}/push-settings.json`（可個別開關 main_bots、other_bots、updates、reset_credits、auth 與 quota 推播，皆預設開）。遠端主機斷線與 bot 異常停止（2026-11-10，使用者）：掛在 `godaemon/internal/supervisor/health/incidents.go` 的 incident 門檻（`host_disconnected_secs` / `bot_stopped_secs`），不使用 raw `host_changed` 避免抖動；主機斷線時帶受影響 bot 數，恢復時補推一則「已恢復」（同 incident 只推一次）；bot 停止排除子 agent；推播設定存 `push-settings.json`（`hosts` 開關，預設開）。API 見 API.md「網頁推播」，網頁端見 UI-DECISIONS.md。
 - **主力 bot 推播**（2026-11-10，使用者「推播的應用也要在主力裡面」）：主力名單＝`bots.is_primary=1`（daemon 本來就有，不必前端同步）。`webpush::spawn_main_notifier` 訂閱事件流：`turn_updated` 完成（只限使用者訊息觸發的回合；系統通知、hook 喚醒、背景自續不推；失敗一律推「回合失敗」）→ 推回覆的一句話（英文且自動翻譯開著就等譯文，上限 20 秒；長的（超過 40 字）或多行的不摘要，固定推「長訊息，點開查看完整內容」（2026-11-19：摘要模型會把自己的指示吐進推播內文，已移除模型摘要）；去重記帳在等待之前）；`bot_status` blocked（等 3 秒）→ 推「需要你回應：<題目>」。去重（回合／blocked 段落一次）、同 bot 同類 30 秒節流、網頁 presence（桌機可見＋選中＋60 秒內互動；手機前景可見＋90 秒內回報，不限選中 bot、不看 idle_secs，2026-11-23）抑制、設定開關（預設開）皆在 daemon。（其他頂層 bot：非子 agent、非排程專屬的 bot 需要回應時同樣推「需要你回應」，受 `other_bots` 開關控制，預設開。）
 - **桌面網頁使用中不推**（使用者 2026-11-30「當我有在使用中時，手機版不需要跳推播通知」）：任一**非手機版**網頁可見、presence 回報未過期（90 秒）、且最近 180 秒內有互動（`DESKTOP_ACTIVE_SECS`；看長回覆不一定有輸入事件，所以比「正在看」的 60 秒長）就算桌面使用中（`webpush::desktop_in_use`，不看選中哪顆 bot）。訊息類推播（主力回合完成／需要回應、其他 bot 需要回應）在 admit 前、等待已讀後、送出前三處都再判斷，`bot_stopped` 推播同樣擋；被擋下的不補送、放掉 30 秒節流、不記入已送清單，log 原因 `desktop_in_use`（debug）。開關 `suppress_when_desktop_active`（預設開，推播設定「桌面網頁使用中時不推播到手機」）關掉就回到只看「正看著這顆 bot」與「手機在前景」的舊行為。5173 dev server 代理到同一個 daemon，presence 同一份。
 - **已讀不推、已送的關掉**（2026-11-11，使用者「user 在任意一個端已讀此訊息，就不用推播」）：訊息類推播（主力回合完成／失敗、主力與其他 bot 的需要回應）送出前先等 20 秒（`READ_DELAY_MS`，測試設 0），譯文等完後再判斷一次，期間或之後任一端已讀就不送。回合完成的「已讀」＝`read_marks` 的標記涵蓋該回合最新一則訊息（與前端 `isUnread` 同一規則，`read_marks::covers`）；需要回應的「已讀」＝推播開始等待之後，任一端打開過這顆 bot（`POST /api/bots/{id}/read` 收到，記憶體內、重啟清空）。`POST /api/bots/{id}/read` 每次收到都通知 webpush：已送出、現在已讀的那則推播送出一則同 tag 的 `{close:true}` 推播（每 bot × 類別只追最新一則，較新的已取代較舊的），sw.js 收到後用同 tag 覆蓋成無聲空白再關掉。排程、更新、警報、登出與額度等非訊息類推播不受影響。
-- **推播點得進、看得出 bot**（#2330，2026-12-05）：推播標題 `<bot 名>（<專案名>）`（`webpush.rs::main_payload`）。`close` 關閉指令不送 `web.push.apple.com` 訂閱（`is_apple_endpoint`）。`sw.js` 點通知有視窗時 `navigate(/bots/<id>)`，不支援或失敗才 `postMessage`。冷啟動 `/bots/<id>` 由 `takeBotFromColdStart`（`pushNotify.ts`）取出，App 等 `ready` 後 `selectBot` 並把網址換回 `/`。standalone 模式的 `document.title` 不帶目前畫面名（`pageTitle.ts`）。
-- **claude 撞 5 小時上限的低優先權**（#2331，2026-12-05，使用者「按鈕＋自動」）：`/low-priority` 同一個指令開始、再送一次停止（`am-base::low_priority` 的 `action_for`）。按鈕在撞限的 `TurnErrorBadge` 彈窗（`LowPriorityButton`），只有 5 小時桶（`bot.limit_hit.bucket`）才給；七天撞限不給。狀態晶片（`LowPriorityChip`）放在輸入區上方。自動：`BotCfg.auto_low_priority`（config，預設執行者開、其他關），撞 5 小時時在背景送一次（`low_priority_ops::on_claude_limit_hit`，由 `app_ports_p8` 的撞限 hook 呼叫；去重見下段：撞限紀錄是新的才叫）。派送閘（`try_limit_hit_for_bot`）在低優先權中放行 5 小時撞限。狀態只在記憶體（重啟清空）：重啟後**第一次讀到畫面就重建**。讀畫面的地方有兩處：progress poller 每一輪讀 pane 時（claude，`poller.rs` 的 `observe_screen`）、按下按鈕後 2 秒讀一次（`low_priority_ops::schedule_observe`）。畫面判讀 `parse_screen` 認 `Lower priority until …`／`Continuing now at lower priority`／`Lower-priority mode is back on`（有 until 就換算成 UTC，沒有就最多撐一個 5 小時窗）、`Working at lower priority · waiting for capacity`、`You've used this week's lower-priority allowance`。閒著的 bot（沒有 poller）要等下一次讀到畫面才會知道。自動送的去重**不用記憶體**：只在撞限紀錄是新的那一刻才叫（`turn_error::claude_hit_is_fresh`：持久化的 `quota_cache` 那筆訊息一樣、沒到期就不是新的），重啟後同一則橫幅重讀不再送。AGM 派出的 bot（`managed_by!=user`）不在 config 裡，`PATCH auto_low_priority` 回 400 而不是默默不寫。`[quota.claude] no_five_hour` 列出的身份沒有 5 小時窗，5 小時撞限不記、也不自動送（§14.1）。
+- **推播點得進、看得出 bot**（#2330，2026-12-05）：推播標題 `<bot 名>（<專案名>）`（`godaemon/internal/webpush`）。`close` 關閉指令不送 `web.push.apple.com` 訂閱（`is_apple_endpoint`）。`sw.js` 點通知有視窗時 `navigate(/bots/<id>)`，不支援或失敗才 `postMessage`。冷啟動 `/bots/<id>` 由 `takeBotFromColdStart`（`pushNotify.ts`）取出，App 等 `ready` 後 `selectBot` 並把網址換回 `/`。standalone 模式的 `document.title` 不帶目前畫面名（`pageTitle.ts`）。
+- **claude 撞 5 小時上限的低優先權**（#2331，2026-12-05，使用者「按鈕＋自動」）：`/low-priority` 同一個指令開始、再送一次停止（`am-base::low_priority` 的 `action_for`）。按鈕在撞限的 `TurnErrorBadge` 彈窗（`LowPriorityButton`），只有 5 小時桶（`bot.limit_hit.bucket`）才給；七天撞限不給。狀態晶片（`LowPriorityChip`）放在輸入區上方。自動：`BotCfg.auto_low_priority`（config，預設執行者開、其他關），撞 5 小時時在背景送一次（`low_priority_ops::on_claude_limit_hit`，由 `app_ports_p8` 的撞限 hook 呼叫；去重見下段：撞限紀錄是新的才叫）。派送閘（`try_limit_hit_for_bot`）在低優先權中放行 5 小時撞限。狀態只在記憶體（重啟清空）：重啟後**第一次讀到畫面就重建**。讀畫面的地方有兩處：progress poller 每一輪讀 pane 時（claude，`godaemon/internal/lifecycle/poller` 的 `observe_screen`）、按下按鈕後 2 秒讀一次（`low_priority_ops::schedule_observe`）。畫面判讀 `parse_screen` 認 `Lower priority until …`／`Continuing now at lower priority`／`Lower-priority mode is back on`（有 until 就換算成 UTC，沒有就最多撐一個 5 小時窗）、`Working at lower priority · waiting for capacity`、`You've used this week's lower-priority allowance`。閒著的 bot（沒有 poller）要等下一次讀到畫面才會知道。自動送的去重**不用記憶體**：只在撞限紀錄是新的那一刻才叫（`turn_error::claude_hit_is_fresh`：持久化的 `quota_cache` 那筆訊息一樣、沒到期就不是新的），重啟後同一則橫幅重讀不再送。AGM 派出的 bot（`managed_by!=user`）不在 config 裡，`PATCH auto_low_priority` 回 400 而不是默默不寫。`[quota.claude] no_five_hour` 列出的身份沒有 5 小時窗，5 小時撞限不記、也不自動送（§14.1）。
 - **更新與重置券推播**（2026-11-10，使用者）：沿用既有偵測，不另做第二套——`upstream_update`（`notify="update"`）／`cli_update_done`／daemon 換版（`BUILD_SHA` 對 `push-last-build`）推「有新版／已更新到」，同版本一次；codex 額度用完且有重置券（同網頁 `exhaustionMarker` 規則）推「有 N 張重置券可用（影響：bot 名單）」，同一次耗盡一次、持久化去重。只通知，兌換仍是使用者在網頁按。各有開關（`updates`／`reset_credits`，預設開）。
-- **新模型上線推播**（2026-11-19，使用者「每當 claude 或 codex 上新模型，要跳通知」）：`runners/new_models.rs`，啟動後約 2 分鐘第一次、之後每 6 小時一次（`background_loop::spawn_periodic`）。codex 問每台已連線 host 的 `models::list(.., refresh=true)` 取 id 聯集，某台失敗跳過（全失敗＝這趟不動）；claude 用 Anthropic Models API `GET /v1/models?limit=1000` 分頁續抓（`has_more`＋`after_id`，最多 20 頁），金鑰讀 `[claude_api] key_file`，沒有金鑰就略過 claude（只記一次 info、金鑰不進 log）。狀態存 `{data_dir}/models-seen.json`（`{"claude":[..],"codex":[..]}`）：某 kind 第一次成功＝只記錄不推；之後新 id 每 kind 推一則「新模型上線」，內文「Codex：gpt-6.3-sol」（多個以「、」連接），tag `new-model:<kind>:<排序後 id 以逗號接>`，點擊開 `/`。seen 只增不減（清單抖動不會把舊模型當新的重推）。推播開關 `new_models`（預設開）關掉時仍更新 seen，之後打開不補推舊的。
+- **新模型上線推播**（2026-11-19，使用者「每當 claude 或 codex 上新模型，要跳通知」）：`godaemon/internal/runners/runaux/new_models.go`，啟動後約 2 分鐘第一次、之後每 6 小時一次（`background_loop::spawn_periodic`）。codex 問每台已連線 host 的 `models::list(.., refresh=true)` 取 id 聯集，某台失敗跳過（全失敗＝這趟不動）；claude 用 Anthropic Models API `GET /v1/models?limit=1000` 分頁續抓（`has_more`＋`after_id`，最多 20 頁），金鑰讀 `[claude_api] key_file`，沒有金鑰就略過 claude（只記一次 info、金鑰不進 log）。狀態存 `{data_dir}/models-seen.json`（`{"claude":[..],"codex":[..]}`）：某 kind 第一次成功＝只記錄不推；之後新 id 每 kind 推一則「新模型上線」，內文「Codex：gpt-6.3-sol」（多個以「、」連接），tag `new-model:<kind>:<排序後 id 以逗號接>`，點擊開 `/`。seen 只增不減（清單抖動不會把舊模型當新的重推）。推播開關 `new_models`（預設開）關掉時仍更新 seen，之後打開不補推舊的。
 - **Claude alias 換模型推播**（2026-12-21，Claude Code 2.1.354 把 `opus` 改指 `claude-opus-5-6` 卻沒通知）：`runaux/claude_alias.go`，迴圈 `webpush-claude-aliases`（啟動 3 分鐘後、之後每 5 分鐘看一次快取，不打網路）。某台已連線 host 的 `upstream_update` 已裝 claude 版本和上次探測的版本不同時，用預設身分在拋棄式目錄對 `opus`／`sonnet`／`fable` 各跑一次 `claude -p --model <alias> --output-format json`（不載設定、MCP、工具，60 秒逾時，shadow 模式不跑），解析到的模型取 `modelUsage` 的 `canonicalModel`。狀態存 `{data_dir}/claude-aliases.json`（0600）：每台每個 alias 的上次結果與推過的變更。第一次只記錄；之後變了推「新模型上線」，內文「Claude：opus → claude-opus-5-6」，同一變更多台只推一次，沿用開關 `new_models`。探測失敗只記 log、保留舊值、不推，同一版本不重試（下一版再探）。
 - **系統警報推播**（2026-11-10，使用者）：新系統事件（換版失敗／回滾、立即部署連續失敗、磁碟不足、herdr 非預期重啟、多顆 agent 同時消失、巡檢停止）寫進 inbox 後推一則，去重沿用 inbox `event_key`；任一分頁正看著（桌機可見且 60 秒內有互動，或手機正於前景使用，2026-11-23）就不推（網頁已有提示）。推播設定加「系統異常時推播」勾選（`ops`，預設開）。實作 `webpush::spawn_system_alert`，白名單外的 ops_alert 不推。
 - 模式選單提供「週一至週五」捷徑，沿用每週規則 `weekdays=[0,1,2,3,4]` 與排程時區的本地時間；跳過週末，不排除國定假日。編輯與複製同一組星期時顯示此捷徑；其他星期組合仍用「每週」自訂。
@@ -6434,7 +6433,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 - 等待啟動的已排隊回合若有 `start_error`，排程狀態顯示相同原因並提供開啟綁定 Bot 對話；已進入執行或不再等待啟動時不顯示過期錯誤。
 - **跑完就清空對話**（issue #1779，`schedules.clear_after`，預設關）：終態收斂為 `done`、任務 outcome 為 `success` 且勾了，就讓綁定的 Bot 開新對話（`StartOpts::default()`，同 `restart?resume=fresh`，之後的回合不會接回舊的 session）。背景做，不擋 tick。條件全成立才做，任一不成立就什麼都不動（留給使用者看）：Bot 正在跑（沒在跑不替它啟動）、沒有 `queued`／`in_flight` 的回合、沒有其他未結束的排程 occurrence、維護窗口沒開；重啟在 bot 鎖內再確認一次閒置（`require_idle`），不閒置回錯、不動。`failed`／`unknown`／`cancelled` 一律不清。它會清掉這顆 Bot 的對話記憶，所以網頁提示建議搭配專用 Bot。
 - **排程專屬 bot**（使用者 2026-11-09：「執行的 bot 不要從執行者 list 出來了，一律給專屬」）：排程只綁 `bots.role = 'scheduler'` 的 bot（不用新 schema；`role` 的合法值多一個 `scheduler`，`projection::check`、`PATCH /api/bots/{id}`、`PUT …/role`（User）、`POST …/bots` 的 `role`（只收 `scheduler`）、`POST …/members`（manager 增聘）都收）。專屬 bot 不是執行者：`expert_peers` 不列、`expert_cluster`／manager 的 `bot:auto`／cluster 派工只挑 `role = executor` 所以挑不到、`relay_policy` 對它回 `schedule_bot_not_dispatchable`（AGM 角色除外）。建立排程、改綁（PATCH 換 Bot、批次 rebind）的目標一律要是專屬 bot（400 `schedule_bot_not_dedicated`）；**既有排程綁的一般 Bot／執行者照常執行、不自動改動**，GET 排程帶 `bot_dedicated`，UI 在列表標「非專屬 bot」、編輯器提示並提供「轉成專屬」（`PATCH role=scheduler`，該 bot 之後不再當執行者）或「＋ 建立專屬 bot」改綁。一顆專屬 bot 可給多個排程共用（預設建新的）。側欄：專屬 bot 不進 executor 群集或一般清單，收在專案底下預設收合的「排程 bot」區（搜尋中展開）。
-- **基準快照與「每次從基準快照開始」**（`bot_base_snapshots`、`schedules.from_base`，預設關，SCHEMA 90）：codex／agy bot 的 `PUT /api/bots/{id}/base-snapshot` 把當下最近的 native session id（`db::latest_native_session_id`，同 `agm hire --fork-from`）鎖成基準（另記 rollout 路徑、時間、誰鎖的）；只有 User 與該 bot 所在 expert 專案的 manager 能鎖／清／查。排程勾 `from_base`（bot 須是 codex／agy；沒有基準時由 `base::spawn_ensure` 在背景自動製作，儲存請求不等：有 native session 就鎖，完全沒有就照正常方式啟動 bot 等它回報 session 再鎖；製作失敗記在 `build`（GET base-snapshot）、不回 400）時，`enqueue` 改走 `schedules::base::dispatch`（背景做、每筆 occurrence 同時一份）：先等 bot 閒置（有 `queued`／`in_flight` 回合就記 `bot_busy` 等下一輪），再用 `StartOpts.fork_session`（codex `fork <session-id>`，同 hire／`POST /bots/:id/fork` 的啟動路徑，遠端 bot 在它自己的主機執行）重啟；有 run 走 `restart_bot_with(require_idle)`，沒 run 走 `start_bot_with`；等新 run 進 `running`（本機 120 秒）後才照一般流程綁 turn、送指示。codex fork 只產生新 session，基準本身不被改動（鎖定後若又手動跟那顆 bot 對話，基準會跟著長，UI 有提醒）。立即執行與試跑同一路徑。到點時基準還在背景製作：不算失敗，留 pending（`waiting_reason=base_building`），下一輪 tick 再看；沒有基準也沒在製作：同樣延後並開始背景製作（daemon 重啟後記憶體裡的失敗狀態消失，也靠這條自動恢復，不需人工處理）；製作失敗後 `BUILD_COOLDOWN`（10 分鐘）內到點的執行該次 failed（`base_snapshot_create_failed`，依重試額度排下一次），冷卻過了才再製作，避免每個 tick 狂建；本機 rollout 檔已不在（`base_snapshot_rollout_missing`）、bot 不是 codex／agy（`base_snapshot_unsupported_kind`）→ 該次 occurrence `failed`、不重試、走既有失敗通知，**不退回在舊 context 執行**；fork 重啟失敗／逾時／新 run 啟動後就結束（`base_fork_start_failed`／`base_fork_timeout`／`base_fork_exited`）→ `failed`，可依 P2 重試額度排下一次。遠端 bot 不預檢 rollout，由 codex 啟動結果判斷。 **agy** 沒有原生 fork（1.5.16 實測）：鎖基準時把 `conversations/<id>.db`（`VACUUM INTO`，改庫內 `trajectory_meta.cascade_id`）與 `brain/<id>/` 複成一份凍結複本（`agy_session::clone_conversation`，依身份 HOME、遠端經 ssh 在那台跑），基準記複本的 id，bot 繼續用原對話也不會動到基準；每次執行時 `start.rs` 的 fork 分支再從複本複出新對話，以 `--conversation=<新 id>` 啟動；全新 agy 啟動後還沒有對話（第一則訊息送出才產生，hook 只回報狀態，`runs.native_session_id` 是空的）：自動製作基準時 `base::seed_agy` 先送一則 daemon 來源的種子訊息（「建立排程基準對話，請只回 OK」，`prompt_relayed_queueable`＋`QueueClass::DaemonNotice`；agy 還沒就緒時照 `retryable` 重試），等這回合 `completed`，再用 `agy_session::load` 綁 pane 開著的對話檔（遠端經 ssh 讀 `/proc`／`lsof`）取得 conversation id，之後才鎖成凍結複本；種子沒答完（最久 240 秒）、讀不到對話 id 都回 409 `base_snapshot_create_failed`，訊息講明卡在哪。codex 不變。複本不見或複製失敗＝`base_fork_failed`（重試額度內重試，不在舊 context 執行）；agy 那台主機沒有 `sqlite3` 指令＝`agy_sqlite3_missing`（不重試，鎖基準時 409 同碼），複製腳本先 `command -v sqlite3`，SQL 內的路徑與 id 以 SQL 字串跳脫（單引號加倍）再整段 shell 引號，複製中途失敗會刪掉半成品。**搬家後的工作目錄**：複本記著鎖基準時的工作目錄（`trajectory_metadata_blob` 的 workspace `file://` URI，executor／gen metadata 與 steps 也有同一路徑；agy 1.5.20 沒有指定主工作目錄的旗標，`--add-dir` 只追加）。`clone_conversation` 帶 bot 目前的 cwd（`start::bot_cwd`，受限 bot 用受限目錄）：複出後讀複本的 workspace，跟 cwd 不同就把所有 BLOB 欄位裡的舊路徑（路徑邊界比對，含 URI 編碼形式）改成新路徑；欄位是 protobuf，`agy_workspace` 依 wire format 重算每層長度前綴，不是合法 protobuf 的格子原樣保留；寫回是一個交易（遠端 SQL 走 ssh stdin）。改寫失敗就刪掉複本、回錯（`base_fork_failed`／`base_snapshot_copy_failed`）。來源與基準複本本身不改，每次執行的複本才改。**複本清除（SCHEMA 109，`agy_conversation_copies`）**：AG Man 複出的每份對話（`base`＝基準、`run`＝每次 from-base 執行）都登記 bot、主機、身份，**複製前就先登記**（`created_at` 為空字串＝未完成），複製成功後呼叫端在同一筆寫入補上時間（基準與 `bot_base_snapshots` 同一交易）才算完成；複製失敗當場跑刪除，確認刪掉才註銷，刪不掉就留給清除；`agy_session::sweep_copies` 只刪登記過的 id（id 驗格式、只動該身份 HOME 下 `conversations/<id>.db`（含 `-wal`／`-shm`）與 `brain/<id>/`，符號連結不跟不刪），刪除條件：bot 已刪除；未完成的登記且本行程沒有正在複製或等著補登它（daemon 關機、遠端逾時、主機換掉時留下的；正在複製的 id 由行程內名單保護，清除在同一把鎖下查表與過濾）；base 複本不是目前基準（換基準、清除基準）；run 複本不是該 bot 最新一份已完成的且沒有在跑的 run 以它為 native／resume session（下一次 from-base 取代後刪上一份）。觸發：鎖基準、清除基準、from-base 新 run 就緒、刪除 bot 時背景跑；另每小時（啟動後 1 分鐘先一次）全掃，主機連不上的下一輪再清。**自動製作單飛**：`base::ensure` 以 bot 為單位排隊，後到的請求等前一份結果，已有基準就直接用（不再送第二則種子、不多複製），進度推 WS `base_snapshot_progress`（building／ready／failed）；儲存請求（建立、PATCH、改綁）不等基準：commit 後 `base::spawn_ensure` 在背景製作，立即回應；`GET base-snapshot` 的 `build` 與 WS `base_snapshot_progress` 顯示狀態，`POST …/base-snapshot/build` 可重試。`require_kind_tx` 只查 bot 種類，基準是否存在到點才由 `dispatch` 判斷。
+- **基準快照與「每次從基準快照開始」**（`bot_base_snapshots`、`schedules.from_base`，預設關，SCHEMA 90）：codex／agy bot 的 `PUT /api/bots/{id}/base-snapshot` 把當下最近的 native session id（`db::latest_native_session_id`，同 `agm hire --fork-from`）鎖成基準（另記 rollout 路徑、時間、誰鎖的）；只有 User 與該 bot 所在 expert 專案的 manager 能鎖／清／查。排程勾 `from_base`（bot 須是 codex／agy；沒有基準時由 `base::spawn_ensure` 在背景自動製作，儲存請求不等：有 native session 就鎖，完全沒有就照正常方式啟動 bot 等它回報 session 再鎖；製作失敗記在 `build`（GET base-snapshot）、不回 400）時，`enqueue` 改走 `schedules::base::dispatch`（背景做、每筆 occurrence 同時一份）：先等 bot 閒置（有 `queued`／`in_flight` 回合就記 `bot_busy` 等下一輪），再用 `StartOpts.fork_session`（codex `fork <session-id>`，同 hire／`POST /bots/:id/fork` 的啟動路徑，遠端 bot 在它自己的主機執行）重啟；有 run 走 `restart_bot_with(require_idle)`，沒 run 走 `start_bot_with`；等新 run 進 `running`（本機 120 秒）後才照一般流程綁 turn、送指示。codex fork 只產生新 session，基準本身不被改動（鎖定後若又手動跟那顆 bot 對話，基準會跟著長，UI 有提醒）。立即執行與試跑同一路徑。到點時基準還在背景製作：不算失敗，留 pending（`waiting_reason=base_building`），下一輪 tick 再看；沒有基準也沒在製作：同樣延後並開始背景製作（daemon 重啟後記憶體裡的失敗狀態消失，也靠這條自動恢復，不需人工處理）；製作失敗後 `BUILD_COOLDOWN`（10 分鐘）內到點的執行該次 failed（`base_snapshot_create_failed`，依重試額度排下一次），冷卻過了才再製作，避免每個 tick 狂建；本機 rollout 檔已不在（`base_snapshot_rollout_missing`）、bot 不是 codex／agy（`base_snapshot_unsupported_kind`）→ 該次 occurrence `failed`、不重試、走既有失敗通知，**不退回在舊 context 執行**；fork 重啟失敗／逾時／新 run 啟動後就結束（`base_fork_start_failed`／`base_fork_timeout`／`base_fork_exited`）→ `failed`，可依 P2 重試額度排下一次。遠端 bot 不預檢 rollout，由 codex 啟動結果判斷。 **agy** 沒有原生 fork（1.5.16 實測）：鎖基準時把 `conversations/<id>.db`（`VACUUM INTO`，改庫內 `trajectory_meta.cascade_id`）與 `brain/<id>/` 複成一份凍結複本（`agy_session::clone_conversation`，依身份 HOME、遠端經 ssh 在那台跑），基準記複本的 id，bot 繼續用原對話也不會動到基準；每次執行時 `godaemon/internal/lifecycle/start` 的 fork 分支再從複本複出新對話，以 `--conversation=<新 id>` 啟動；全新 agy 啟動後還沒有對話（第一則訊息送出才產生，hook 只回報狀態，`runs.native_session_id` 是空的）：自動製作基準時 `base::seed_agy` 先送一則 daemon 來源的種子訊息（「建立排程基準對話，請只回 OK」，`prompt_relayed_queueable`＋`QueueClass::DaemonNotice`；agy 還沒就緒時照 `retryable` 重試），等這回合 `completed`，再用 `agy_session::load` 綁 pane 開著的對話檔（遠端經 ssh 讀 `/proc`／`lsof`）取得 conversation id，之後才鎖成凍結複本；種子沒答完（最久 240 秒）、讀不到對話 id 都回 409 `base_snapshot_create_failed`，訊息講明卡在哪。codex 不變。複本不見或複製失敗＝`base_fork_failed`（重試額度內重試，不在舊 context 執行）；agy 那台主機沒有 `sqlite3` 指令＝`agy_sqlite3_missing`（不重試，鎖基準時 409 同碼），複製腳本先 `command -v sqlite3`，SQL 內的路徑與 id 以 SQL 字串跳脫（單引號加倍）再整段 shell 引號，複製中途失敗會刪掉半成品。**搬家後的工作目錄**：複本記著鎖基準時的工作目錄（`trajectory_metadata_blob` 的 workspace `file://` URI，executor／gen metadata 與 steps 也有同一路徑；agy 1.5.20 沒有指定主工作目錄的旗標，`--add-dir` 只追加）。`clone_conversation` 帶 bot 目前的 cwd（`start::bot_cwd`，受限 bot 用受限目錄）：複出後讀複本的 workspace，跟 cwd 不同就把所有 BLOB 欄位裡的舊路徑（路徑邊界比對，含 URI 編碼形式）改成新路徑；欄位是 protobuf，`agy_workspace` 依 wire format 重算每層長度前綴，不是合法 protobuf 的格子原樣保留；寫回是一個交易（遠端 SQL 走 ssh stdin）。改寫失敗就刪掉複本、回錯（`base_fork_failed`／`base_snapshot_copy_failed`）。來源與基準複本本身不改，每次執行的複本才改。**複本清除（SCHEMA 109，`agy_conversation_copies`）**：AG Man 複出的每份對話（`base`＝基準、`run`＝每次 from-base 執行）都登記 bot、主機、身份，**複製前就先登記**（`created_at` 為空字串＝未完成），複製成功後呼叫端在同一筆寫入補上時間（基準與 `bot_base_snapshots` 同一交易）才算完成；複製失敗當場跑刪除，確認刪掉才註銷，刪不掉就留給清除；`agy_session::sweep_copies` 只刪登記過的 id（id 驗格式、只動該身份 HOME 下 `conversations/<id>.db`（含 `-wal`／`-shm`）與 `brain/<id>/`，符號連結不跟不刪），刪除條件：bot 已刪除；未完成的登記且本行程沒有正在複製或等著補登它（daemon 關機、遠端逾時、主機換掉時留下的；正在複製的 id 由行程內名單保護，清除在同一把鎖下查表與過濾）；base 複本不是目前基準（換基準、清除基準）；run 複本不是該 bot 最新一份已完成的且沒有在跑的 run 以它為 native／resume session（下一次 from-base 取代後刪上一份）。觸發：鎖基準、清除基準、from-base 新 run 就緒、刪除 bot 時背景跑；另每小時（啟動後 1 分鐘先一次）全掃，主機連不上的下一輪再清。**自動製作單飛**：`base::ensure` 以 bot 為單位排隊，後到的請求等前一份結果，已有基準就直接用（不再送第二則種子、不多複製），進度推 WS `base_snapshot_progress`（building／ready／failed）；儲存請求（建立、PATCH、改綁）不等基準：commit 後 `base::spawn_ensure` 在背景製作，立即回應；`GET base-snapshot` 的 `build` 與 WS `base_snapshot_progress` 顯示狀態，`POST …/base-snapshot/build` 可重試。`require_kind_tx` 只查 bot 種類，基準是否存在到點才由 `dispatch` 判斷。
 - **建立冪等**：`client_request_id` 加上 `(project_id)` 唯一；同內容回原筆、不同內容 409。手動執行同樣有 key 去重。
 - **通知**：只靠 WS 事件（見 API.md）。狀態轉移由 `notified` 去重，不靠前端記數。
 - **未完成（待 lifecycle 補）**：maintenance 窗口的入口閘（`prompt::maintenance_refusal` 目前是 `pub(super)`，排程入口還沒接）；restart 後 `awaits_start` 的 kick 門檻依 lifecycle 的 claim gate 與 start admission 檢查。
@@ -6484,10 +6483,10 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 
 管理者或代班副管理者對同專案啟用中的頂層成員派工時，停止的成員由 daemon 使用一般 bot start 啟動並等待就緒，再走既有持久佇列；失敗或逾時在 prompt API 同步回傳明確錯誤，錯誤碼見 API.md。群集與自動選人優先在跑且閒置的成員，沒有才選可啟動的停止成員；專家派工權限不包含啟動。
 
-群集派工（專家模式，使用者 2026-11-02 選定「合併列＋群集派工」；實作 `daemon/src/expert_cluster.rs`）：同專案 role=executor、存活頂層成員（不論有沒有在跑）中 `(kind, model, effort, identity)` 相同的 ≥2 顆成一個群集，名稱規則與 API 見 API.md。管理者用 `herdr agent prompt bot:cluster:<名稱> --expect-result …` 派工，shim 先 `relay/resolve` 解析出一顆成員（閒置優先、cache 最熱優先；`manager_use=0` 不挑）並在 prompt 帶 `cluster`；沒有閒置成員時解析選一顆 `manager_use=1` 停著的成員，送 prompt 時由 daemon 以 `lifecycle::start_bot` 啟動並等待就緒（群集已有 starting 的成員就不再啟動，一次一顆）；全忙或等啟動時請求以 `relay_requests.cluster` 記著、留在 pending（不排進任何忙成員的佇列），`runners::relay_requests::reconcile` 每輪呼叫 `claim_target`，第一個閒下來的成員接手（`to_bot_id` 改成它）。權限同一般派工：只有 manager／代班副管理者能對群集派工。管理者的專屬段（`manager_role_section`）提到這個用法。
-副管理者（專家模式 B 方案，使用者核准）：管理者回合要短（A 方案）之外，專案可指定一位**副管理者**，管理者回合中太久時，排隊給管理者的請求改送他處理。**設定在專案層**（`[projects.deputy] bot_id, after_sec`，投影到 `projects.deputy_bot_id`／`deputy_after_sec`；不新增角色）：副管理者必須是同專案存活的頂層 advisor／specialist，唯一；`after_sec` 預設 180、下限 60。被刪、被設成 manager／executor／無角色、專案離開專家模式，一律在 config 變更時清掉（`ProjectCfg::clear_invalid_deputy`，由 `update_and_project` 在每次變更後、`delete_from_config` 在刪 bot 時呼叫）。Bot principal（含 fleet operator）刪 expert 專案唯一的 manager → 409 `last_manager`。**觸發**（`runners/relay_deputy.rs`，掛在 relay request sweep 後）：只改派 `relay_requests` 裡 `state='pending'`、還沒有 turn、`to_bot_id`＝前台管理者、建立已超過 `after_sec` 的請求；條件是管理者 run 為 `working`、副管理者 run 為 `idle` 且 `manager_use` 開著；副管理者手上已有未結的改派請求就不再加（一次一則）。以 CAS 更新 `to_bot_id`＋`redirected_from`／`redirected_at`（`prompt_text` 不改，`client_request_id` 去重仍認得；送出時才在文字前加一段說明）。**不改派**：已送出／排進管理者佇列的、shim 直送 pane 的、結果通知、使用者網頁輸入、AGM 訊息。送達授權：改派來的請求原本送管理者時已過 NewRequest，Deliver 不重驗副管理者（跨專案送件者本來進不了副管理者）。**權限**：副管理者只有在名下有未結（pending／delivered）改派請求時才「代班」：可對成員派工（relay policy 的 manager-only 規則放行）、可 start／restart 同專案成員（管理者與自己除外）；不可增聘（hire 仍限 manager）、不可 stop／刪除／設角色。**回交**：管理者 run 變 `idle` 後，把 `redirected_from`＝它、已 answered／notified／failed 且 `digest_at` 為空的請求（最多 10 筆）整理成一則 daemon 通知排進它的佇列（誰問、原文前 80 字、回覆前 240 字或失敗原因），成功才寫 `digest_at`（不重送；佇列格被占或有草稿就下一輪再試；摘要不看專案現在有沒有副管理者）。啟動時管理者與副管理者各多一段專屬 prompt（`deputy_role_section`；沒設副管理者的專案完全不變）。
+群集派工（專家模式，使用者 2026-11-02 選定「合併列＋群集派工」；實作 `godaemon/internal/relay/expertcluster`）：同專案 role=executor、存活頂層成員（不論有沒有在跑）中 `(kind, model, effort, identity)` 相同的 ≥2 顆成一個群集，名稱規則與 API 見 API.md。管理者用 `herdr agent prompt bot:cluster:<名稱> --expect-result …` 派工，shim 先 `relay/resolve` 解析出一顆成員（閒置優先、cache 最熱優先；`manager_use=0` 不挑）並在 prompt 帶 `cluster`；沒有閒置成員時解析選一顆 `manager_use=1` 停著的成員，送 prompt 時由 daemon 以 `lifecycle::start_bot` 啟動並等待就緒（群集已有 starting 的成員就不再啟動，一次一顆）；全忙或等啟動時請求以 `relay_requests.cluster` 記著、留在 pending（不排進任何忙成員的佇列），`runners::relay_requests::reconcile` 每輪呼叫 `claim_target`，第一個閒下來的成員接手（`to_bot_id` 改成它）。權限同一般派工：只有 manager／代班副管理者能對群集派工。管理者的專屬段（`manager_role_section`）提到這個用法。
+副管理者（專家模式 B 方案，使用者核准）：管理者回合要短（A 方案）之外，專案可指定一位**副管理者**，管理者回合中太久時，排隊給管理者的請求改送他處理。**設定在專案層**（`[projects.deputy] bot_id, after_sec`，投影到 `projects.deputy_bot_id`／`deputy_after_sec`；不新增角色）：副管理者必須是同專案存活的頂層 advisor／specialist，唯一；`after_sec` 預設 180、下限 60。被刪、被設成 manager／executor／無角色、專案離開專家模式，一律在 config 變更時清掉（`ProjectCfg::clear_invalid_deputy`，由 `update_and_project` 在每次變更後、`delete_from_config` 在刪 bot 時呼叫）。Bot principal（含 fleet operator）刪 expert 專案唯一的 manager → 409 `last_manager`。**觸發**（`godaemon/internal/runners/relay/deputy.go`，掛在 relay request sweep 後）：只改派 `relay_requests` 裡 `state='pending'`、還沒有 turn、`to_bot_id`＝前台管理者、建立已超過 `after_sec` 的請求；條件是管理者 run 為 `working`、副管理者 run 為 `idle` 且 `manager_use` 開著；副管理者手上已有未結的改派請求就不再加（一次一則）。以 CAS 更新 `to_bot_id`＋`redirected_from`／`redirected_at`（`prompt_text` 不改，`client_request_id` 去重仍認得；送出時才在文字前加一段說明）。**不改派**：已送出／排進管理者佇列的、shim 直送 pane 的、結果通知、使用者網頁輸入、AGM 訊息。送達授權：改派來的請求原本送管理者時已過 NewRequest，Deliver 不重驗副管理者（跨專案送件者本來進不了副管理者）。**權限**：副管理者只有在名下有未結（pending／delivered）改派請求時才「代班」：可對成員派工（relay policy 的 manager-only 規則放行）、可 start／restart 同專案成員（管理者與自己除外）；不可增聘（hire 仍限 manager）、不可 stop／刪除／設角色。**回交**：管理者 run 變 `idle` 後，把 `redirected_from`＝它、已 answered／notified／failed 且 `digest_at` 為空的請求（最多 10 筆）整理成一則 daemon 通知排進它的佇列（誰問、原文前 80 字、回覆前 240 字或失敗原因），成功才寫 `digest_at`（不重送；佇列格被占或有草稿就下一輪再試；摘要不看專案現在有沒有副管理者）。啟動時管理者與副管理者各多一段專屬 prompt（`deputy_role_section`；沒設副管理者的專案完全不變）。
 非 Claude 管理者與專家的「先查歷史、決定寫進文件」段（使用者 2026-12-15）：專家模式裡 role 為 manager 或 specialist、且 harness 不是 claude（`kinds.Harness`；claude 與 muse-claude 不加）的 bot，啟動時多注入一段：改既有程式前先看那幾行的 git 歷史、要推翻之前的修正或使用者拍板的做法先問使用者、拍板或驗收的決定在同一個 commit 寫進 `docs/UI-DECISIONS.md`／`docs/SPEC.md`、compact 後以文件與 git 歷史為準。起因是 agy 管理者在同一 session 內推翻了自己幾小時前為 LINE 分享做的修正。實作 `lifecycle/start/roles_history.go`。
-承諾帳本的提醒與啟動摘要（issue #2233）：`runners/ledger_reminders.rs` 每 60 秒找未分流、已到期、待接手的事項，同一位目標管理 bot 合併成一則 daemon 通知。同一個 `(item, stage, version)` 依退避再提醒（`ledger::remind_backoff_secs`：上次後 30 分、2 小時，之後每 6 小時），計次與時間存在 `ledger_items.last_reminded_{version,stage,at,count}`，daemon 重啟照算；滿 `MAX_REMINDS`（5）次仍沒前進就不再催管理者，改推一則 `ops_alert`（reason `ledger_stuck`）給 AGM，之後停到項目版本或階段改變、重新計次為止。管理者與副管理者啟動時多注入一段「目前待你處理的帳本項目」（`ledger::startup_digest_section`：自己承辦與待接手的未結事項，最多 8 筆，只列編號、標題、階段、版本，不帶時間；沒有就不注入）。管理者操作帳本用 `agm ledger`。
+承諾帳本的提醒與啟動摘要（issue #2233）：`godaemon/internal/runners/ledgerreminders` 每 60 秒找未分流、已到期、待接手的事項，同一位目標管理 bot 合併成一則 daemon 通知。同一個 `(item, stage, version)` 依退避再提醒（`ledger::remind_backoff_secs`：上次後 30 分、2 小時，之後每 6 小時），計次與時間存在 `ledger_items.last_reminded_{version,stage,at,count}`，daemon 重啟照算；滿 `MAX_REMINDS`（5）次仍沒前進就不再催管理者，改推一則 `ops_alert`（reason `ledger_stuck`）給 AGM，之後停到項目版本或階段改變、重新計次為止。管理者與副管理者啟動時多注入一段「目前待你處理的帳本項目」（`ledger::startup_digest_section`：自己承辦與待接手的未結事項，最多 8 筆，只列編號、標題、階段、版本，不帶時間；沒有就不注入）。管理者操作帳本用 `agm ledger`。
 
 派工授權以 daemon 當下資料判斷為準，shim 是第一道防線；啟用 expert 前檢查活躍 bot 的 shim，過期時列出 bot 並拒絕。已啟用後 shim 過期標待套用並告警；reconcile 發現非管理者開 child 時仍追蹤並向管理者與 ops 告警。
 
@@ -6502,7 +6501,7 @@ expert 專案的 bot relay 收件規則（child 向自身 parent 回報不受收
 
 分享助理不是派工對象（2026-11-15）：`shared_bots` 裡的 bot 是給外部使用者用的對話助理（role 為空、不是執行者）。`agm peers` 仍列出但標 `dispatchable=false`、`dispatch_reason=shared_bot_not_dispatchable`、`shared=true`（`bot:auto`／`bot:cluster` 本來只挑 executor，不受影響）；`relay_policy` 在 AGM 判斷之前就擋，任何寄件者（含管理者、AGM）點名都回 403 `shared_bot_not_dispatchable`，NewRequest 與 Deliver 都擋；結果通知不擋。使用者從網頁對它說話與分享使用者的對話不經 relay，不受影響。
 
-專家派工總開關（專家模式，使用者 2026-11-06 核定；取代同日上線的逐對「執行者授權」；實作 `daemon/src/specialist_dispatch.rs`、`daemon/src/relay_policy.rs`）：專案層一個開關 `specialist_dispatch`（config.toml `[[projects]]` 的 `specialist_dispatch = false`，**預設開**、開著時不寫進檔案；config 為真相，投影到 `projects.specialist_dispatch`，SCHEMA 84）。開著時，同一 expert 專案的存活頂層 `specialist` 可直接派工給任何存活頂層 `executor`、驗收結果，不必繞回管理者（含群集派工、`agm peers` 候選全部可派）；同一顆執行者被同時派工照現有佇列排隊。關掉＝回到只有管理者／代班中的副管理者能派給執行者。child 執行者、跨專案一律不在開關範圍內。開關由 User 以 `PATCH /api/projects/{id}` 的 `specialist_dispatch` 設定（API.md），網頁在專案的專家模式設定裡一個勾選。舊版逐對授權留在 config 的 `[[projects.executor_grants]]` 當退役鍵忽略（不報錯、不警告），`projects.executor_grants_json` 欄位保留不用。派工時 relay 政策以 DB 當下狀態核（NewRequest 與 Deliver 都核）；失效後尚未送出的請求在送達時擋下並標 `failed`、以 denied 結果通知送件者，已開始的回合不中止。沒有 `relay_requests` 紀錄的 `queue_if_busy` 派工（不帶 `expect_result`）也在 flush 認領前重驗：只看 `turns.queue_class='relay'` 的 turn（daemon 結果通知 `daemon`、使用者 `user` 不重驗），依訊息的 `relay_from`、只限同一 expert 專案內的派工。撤回時，撤回 CAS、durable 請求標 `failed`、一般派工為要通知的送件者各記一筆 `failed` 請求（`client_request_id=withdrawn:<turn>`，由 reconcile 以「請求未投遞」通知）在同一交易，以撤回成功為條件；被 flush 先認領的算已開始，請求與結果追蹤照舊。序列化邊界（不用鎖）：turn 變成可送出的兩個寫入——直接送出的 in_flight INSERT 與排隊認領 `claim_queued`（queued→in_flight 唯一的邊）——在同一句 SQL 裡確認放行依據仍成立（`lifecycle/relay_grant.rs`）。依據在核權時由 `relay_policy::relay_prompt_basis` 判定、記在 `messages.relay_auth`（SCHEMA 83）：`specialist:<專案 id>`＝只因開關放行，正向確認送件者此刻仍是該專案存活頂層 specialist、目標仍是該專案存活頂層 executor、專案仍是 expert（未刪、未移交）且開關仍開著（降級、變 child、搬專案、刪除、關掉開關都不成立）；`deputy:<專案 id>`＝只因代班放行，正向確認送件者此刻仍代班中（是副管理者且名下有改派來、未結的請求；只是被指定不算）；沒有依據（manager、advisor 目標、直屬 parent 等原本就放行的）只擋同一 expert 專案內頂層 specialist→頂層 executor 這一種需要依據的組合。flush 認領前的重驗用同一段 SQL，不因送件者搬專案而略過。兩個依據同時成立時都記（`specialist:<pid>,deputy:<pid>`，逗號分隔），送達時**任一**仍成立就放行（在代班的專家，關掉開關仍可代班派工）；無法辨識的值（含舊版的 `grant:<pid>`）不成立。依據只由 daemon 的核權結果寫入，外部請求 body 夾帶的值一律忽略。**升級行為（SCHEMA 83→84）**：舊版以逐對授權（`grant:`）排隊、或沒有依據的專家→執行者派工會保守拒絕——認領不到、flush 時撤回並通知送件者重送；重送時會帶上新的依據。撤回通知：撤回是整筆 turn，turn 裡每一位已驗證的 bot 送件者都會收到「請求未投遞」（durable 請求者走請求本身的通知）——依據失效／被擋的那位收到它自己的原因，同一筆 turn 裡其他送件者收到「另一則派工的依據失效、整筆撤回，請重送」。撤回紀錄是 `client_request_id=withdrawn:<turn>`、`state=failed`、不掛 `to_turn_id` 的請求列（每位送件者一列）。任何讓依據消失的投影（關掉開關、改角色、正式刪除、離開 expert）與這兩句由 SQLite 序列化：先提交的那邊，直接送出回 409 `relay_dispatch_changed`（`retryable:true, sent:false`，沒有建 turn）、排隊的認領不到並在 flush 重驗時撤回；那一句先提交＝已開始，不中止。沒有鎖等待、沒有逾時，不會 fail-open。PATCH 關掉開關（或改 mode）後另外當場收回本專案排隊中、送件者是專家且依據已失效的 turn（依據仍成立的，例如代班中，不動）。`withdrawn:` 與 `relay-request:`／`relay-result:` 同為 daemon 保留的 `client_request_id` 前綴（外部 prompt 400）；撤回紀錄同鍵已存在且不是同一個 turn 時，整個撤回交易退回（turn 留在佇列），不靜默略過。herdr shim 直送 pane 的 relay（`/api/relay/watch`）核對後由 shim 自己打字，不在此邊界內。開關**只涵蓋派工**：不給 start／restart／hire／stop／改角色。副管理者的代班權限不受影響。被擋的訊息依目標角色寫（`executor 只接受 manager 派工…`／`specialist 只接受 manager 派工…`）；專家→執行者時提示「本專案的「專家可直接派工給執行者」開關已關閉，請改送給管理者」。
+專家派工總開關（專家模式，使用者 2026-11-06 核定；取代同日上線的逐對「執行者授權」；實作 `godaemon/internal/relaypolicy`）：專案層一個開關 `specialist_dispatch`（config.toml `[[projects]]` 的 `specialist_dispatch = false`，**預設開**、開著時不寫進檔案；config 為真相，投影到 `projects.specialist_dispatch`，SCHEMA 84）。開著時，同一 expert 專案的存活頂層 `specialist` 可直接派工給任何存活頂層 `executor`、驗收結果，不必繞回管理者（含群集派工、`agm peers` 候選全部可派）；同一顆執行者被同時派工照現有佇列排隊。關掉＝回到只有管理者／代班中的副管理者能派給執行者。child 執行者、跨專案一律不在開關範圍內。開關由 User 以 `PATCH /api/projects/{id}` 的 `specialist_dispatch` 設定（API.md），網頁在專案的專家模式設定裡一個勾選。舊版逐對授權留在 config 的 `[[projects.executor_grants]]` 當退役鍵忽略（不報錯、不警告），`projects.executor_grants_json` 欄位保留不用。派工時 relay 政策以 DB 當下狀態核（NewRequest 與 Deliver 都核）；失效後尚未送出的請求在送達時擋下並標 `failed`、以 denied 結果通知送件者，已開始的回合不中止。沒有 `relay_requests` 紀錄的 `queue_if_busy` 派工（不帶 `expect_result`）也在 flush 認領前重驗：只看 `turns.queue_class='relay'` 的 turn（daemon 結果通知 `daemon`、使用者 `user` 不重驗），依訊息的 `relay_from`、只限同一 expert 專案內的派工。撤回時，撤回 CAS、durable 請求標 `failed`、一般派工為要通知的送件者各記一筆 `failed` 請求（`client_request_id=withdrawn:<turn>`，由 reconcile 以「請求未投遞」通知）在同一交易，以撤回成功為條件；被 flush 先認領的算已開始，請求與結果追蹤照舊。序列化邊界（不用鎖）：turn 變成可送出的兩個寫入——直接送出的 in_flight INSERT 與排隊認領 `claim_queued`（queued→in_flight 唯一的邊）——在同一句 SQL 裡確認放行依據仍成立。依據在核權時由 `relay_policy::relay_prompt_basis` 判定、記在 `messages.relay_auth`（SCHEMA 83）：`specialist:<專案 id>`＝只因開關放行，正向確認送件者此刻仍是該專案存活頂層 specialist、目標仍是該專案存活頂層 executor、專案仍是 expert（未刪、未移交）且開關仍開著（降級、變 child、搬專案、刪除、關掉開關都不成立）；`deputy:<專案 id>`＝只因代班放行，正向確認送件者此刻仍代班中（是副管理者且名下有改派來、未結的請求；只是被指定不算）；沒有依據（manager、advisor 目標、直屬 parent 等原本就放行的）只擋同一 expert 專案內頂層 specialist→頂層 executor 這一種需要依據的組合。flush 認領前的重驗用同一段 SQL，不因送件者搬專案而略過。兩個依據同時成立時都記（`specialist:<pid>,deputy:<pid>`，逗號分隔），送達時**任一**仍成立就放行（在代班的專家，關掉開關仍可代班派工）；無法辨識的值（含舊版的 `grant:<pid>`）不成立。依據只由 daemon 的核權結果寫入，外部請求 body 夾帶的值一律忽略。**升級行為（SCHEMA 83→84）**：舊版以逐對授權（`grant:`）排隊、或沒有依據的專家→執行者派工會保守拒絕——認領不到、flush 時撤回並通知送件者重送；重送時會帶上新的依據。撤回通知：撤回是整筆 turn，turn 裡每一位已驗證的 bot 送件者都會收到「請求未投遞」（durable 請求者走請求本身的通知）——依據失效／被擋的那位收到它自己的原因，同一筆 turn 裡其他送件者收到「另一則派工的依據失效、整筆撤回，請重送」。撤回紀錄是 `client_request_id=withdrawn:<turn>`、`state=failed`、不掛 `to_turn_id` 的請求列（每位送件者一列）。任何讓依據消失的投影（關掉開關、改角色、正式刪除、離開 expert）與這兩句由 SQLite 序列化：先提交的那邊，直接送出回 409 `relay_dispatch_changed`（`retryable:true, sent:false`，沒有建 turn）、排隊的認領不到並在 flush 重驗時撤回；那一句先提交＝已開始，不中止。沒有鎖等待、沒有逾時，不會 fail-open。PATCH 關掉開關（或改 mode）後另外當場收回本專案排隊中、送件者是專家且依據已失效的 turn（依據仍成立的，例如代班中，不動）。`withdrawn:` 與 `relay-request:`／`relay-result:` 同為 daemon 保留的 `client_request_id` 前綴（外部 prompt 400）；撤回紀錄同鍵已存在且不是同一個 turn 時，整個撤回交易退回（turn 留在佇列），不靜默略過。herdr shim 直送 pane 的 relay（`/api/relay/watch`）核對後由 shim 自己打字，不在此邊界內。開關**只涵蓋派工**：不給 start／restart／hire／stop／改角色。副管理者的代班權限不受影響。被擋的訊息依目標角色寫（`executor 只接受 manager 派工…`／`specialist 只接受 manager 派工…`）；專家→執行者時提示「本專案的「專家可直接派工給執行者」開關已關閉，請改送給管理者」。
 
 專家派工的工具與視角：
 - `agm peers`（`GET /api/projects/{id}/peers`）：回應多 `specialist_dispatch`。**專家視角**（呼叫者是 expert 專案的頂層 specialist、不在代班）：沒給 `--for` 時每顆執行者帶 `dispatch`（`direct`＝可直接派、`via_manager`＝要經管理者：開關關著或 child 執行者）；給 `--for` 時不列自己，候選帶 `dispatch`，`via_manager` 的一律 `eligible=false`、理由「需經管理者」。管理者、代班中的副管理者與其他視角不變（沒有 `dispatch` 欄）。
