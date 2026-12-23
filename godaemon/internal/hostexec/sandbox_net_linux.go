@@ -20,23 +20,22 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const (
-	sandboxNetSetup = 5 * time.Second
-	slirpGateway    = "10.0.2.2"
-	slirpDNSAlias   = "10.0.2.3"
-)
+const sandboxNetSetup = 5 * time.Second
 
 var (
 	slirpPath   = "/usr/bin/slirp4netns"
 	nsenterPath = "/usr/bin/nsenter"
 	ipPaths     = []string{"/usr/sbin/ip", "/usr/bin/ip", "/sbin/ip", "/bin/ip"}
 	resolvPaths = []string{"/etc/resolv.conf", "/run/systemd/resolve/resolv.conf"}
+	slirpRanges = []string{"10.0.2.0/24", "10.215.37.0/24", "172.29.241.0/24", "192.168.223.0/24"}
 
 	sandboxNetMissing sync.Once
 )
 
 type sandboxNet struct {
 	ip     string
+	addrs  []net.Addr
+	cidr   *net.IPNet
 	resolv *os.File
 	info   *os.File
 	infoW  *os.File
@@ -65,11 +64,22 @@ func newSandboxNet() *sandboxNet {
 		})
 		return nil
 	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		slog.Warn("sandbox network: host addresses unreadable; this command runs without network", "error", err)
+		return nil
+	}
+	resolv, nameservers := sandboxResolv(resolvPaths)
+	n.addrs, n.cidr = addrs, pickSlirpRange(slirpRanges, addrs, nameservers)
+	if n.cidr == nil {
+		slog.Warn("sandbox network: every candidate range collides with a host address or resolver; this command runs without network")
+		return nil
+	}
 	resolvR, resolvW, err := os.Pipe()
 	if err != nil {
 		return nil
 	}
-	_, _ = resolvW.WriteString(sandboxResolv(resolvPaths))
+	_, _ = resolvW.WriteString(resolv)
 	_ = resolvW.Close()
 	infoR, infoW, err := os.Pipe()
 	if err != nil {
@@ -85,32 +95,75 @@ func newSandboxNet() *sandboxNet {
 	return n
 }
 
-func sandboxResolv(paths []string) string {
+func sandboxResolv(paths []string) (string, []net.IP) {
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			continue
 		}
 		var b strings.Builder
+		var nameservers []net.IP
 		for _, line := range strings.Split(string(data), "\n") {
 			f := strings.Fields(line)
-			if len(f) < 2 || f[0] != "nameserver" {
+			if len(f) < 2 {
 				continue
 			}
-			ip := net.ParseIP(f[1]).To4()
-			if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
-				continue
+			switch f[0] {
+			case "nameserver":
+				ip := net.ParseIP(f[1]).To4()
+				if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
+					continue
+				}
+				nameservers = append(nameservers, ip)
+				b.WriteString("nameserver " + ip.String() + "\n")
+			case "search", "domain", "options":
+				b.WriteString(strings.Join(f, " ") + "\n")
 			}
-			b.WriteString("nameserver " + ip.String() + "\n")
 		}
-		if b.Len() > 0 {
-			return b.String()
+		if len(nameservers) > 0 {
+			return b.String(), nameservers
 		}
 	}
-	return ""
+	return "", nil
 }
 
-func blockedRoutes(addrs []net.Addr) string {
+func pickSlirpRange(candidates []string, addrs []net.Addr, nameservers []net.IP) *net.IPNet {
+next:
+	for _, candidate := range candidates {
+		_, cidr, err := net.ParseCIDR(candidate)
+		if err != nil {
+			continue
+		}
+		for _, ip := range nameservers {
+			if cidr.Contains(ip) {
+				continue next
+			}
+		}
+		for _, a := range addrs {
+			if ipn, ok := a.(*net.IPNet); ok && (cidr.Contains(ipn.IP) || ipn.Contains(cidr.IP)) {
+				continue next
+			}
+		}
+		return cidr
+	}
+	return nil
+}
+
+func slirpAlias(cidr *net.IPNet, host byte) string {
+	ip := append(net.IP(nil), cidr.IP.To4()...)
+	ip[3] = host
+	return ip.String()
+}
+
+func slirpCommand(cidr *net.IPNet) []string {
+	return []string{
+		"--user=/proc/self/fd/4", "--preserve-credentials", slirpPath,
+		"--configure", "--disable-host-loopback", "--disable-dns", "--enable-sandbox", "--enable-seccomp",
+		"--cidr=" + cidr.String(), "--ready-fd=5", "--exit-fd=6", "--netns-type=path", "/proc/self/fd/3", "tap0",
+	}
+}
+
+func blockedRoutes(cidr *net.IPNet, addrs []net.Addr) string {
 	seen := map[string]bool{}
 	var b strings.Builder
 	add := func(ip string) {
@@ -119,8 +172,8 @@ func blockedRoutes(addrs []net.Addr) string {
 			b.WriteString("route add unreachable " + ip + "/32\n")
 		}
 	}
-	add(slirpGateway)
-	add(slirpDNSAlias)
+	add(slirpAlias(cidr, 2))
+	add(slirpAlias(cidr, 3))
 	for _, a := range addrs {
 		ipn, ok := a.(*net.IPNet)
 		if !ok {
@@ -197,10 +250,6 @@ func (n *sandboxNet) attach(ctx context.Context) error {
 	}
 	userns := os.NewFile(uintptr(ufd), "userns")
 	defer userns.Close()
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return err
-	}
 
 	readyR, readyW, err := os.Pipe()
 	if err != nil {
@@ -212,14 +261,13 @@ func (n *sandboxNet) attach(ctx context.Context) error {
 		closeAll(readyW)
 		return err
 	}
-	slirp := exec.Command(slirpPath,
-		"--configure", "--disable-host-loopback", "--disable-dns", "--enable-seccomp",
-		"--ready-fd=5", "--exit-fd=6", "--netns-type=path", "--userns-path=/proc/self/fd/4", "/proc/self/fd/3", "tap0")
+	slirp := exec.Command(nsenterPath, slirpCommand(n.cidr)...)
 	slirp.Env = []string{}
 	said := &sandboxCap{limit: 2048}
 	slirp.Stdout, slirp.Stderr = said, said
 	slirp.ExtraFiles = []*os.File{netns, userns, readyW, exitR}
 	slirp.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	slirp.WaitDelay = time.Second
 	err = slirp.Start()
 	closeAll(readyW, exitR)
 	if err != nil {
@@ -237,7 +285,7 @@ func (n *sandboxNet) attach(ctx context.Context) error {
 		"--user=/proc/self/fd/4", "--net=/proc/self/fd/3", "--preserve-credentials", n.ip, "-batch", "-")
 	routes.Env = []string{}
 	routes.ExtraFiles = []*os.File{netns, userns}
-	routes.Stdin = strings.NewReader(blockedRoutes(addrs))
+	routes.Stdin = strings.NewReader(blockedRoutes(n.cidr, n.addrs))
 	routes.WaitDelay = time.Second
 	if out, err := routes.CombinedOutput(); err != nil {
 		return fmt.Errorf("host address routes: %w: %s", err, strings.TrimSpace(string(out)))
@@ -251,7 +299,7 @@ func (n *sandboxNet) stop() {
 	}
 	if n.slirp != nil {
 		_ = n.exit.Close()
-		_ = n.slirp.Process.Kill()
+		_ = syscall.Kill(-n.slirp.Process.Pid, syscall.SIGKILL)
 		_ = n.slirp.Wait()
 		n.slirp = nil
 	}
