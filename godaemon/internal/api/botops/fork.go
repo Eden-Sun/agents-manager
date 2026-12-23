@@ -20,7 +20,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/promote"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 )
 
@@ -376,7 +375,7 @@ func startForkTarget(ctx context.Context, rt *Runtime, op *forkOp) (runID, start
 	}
 	run, err := rt.Starter.RestartStart(ctx, op.targetBotID, ports.StartOpts{ForkSession: &op.sessionID, ForkSourceBot: &op.sourceBotID}, nil)
 	if err != nil {
-		why := reconcile.LcDebug(err)
+		why := ports.LcDebug(err)
 		return nil, &why, nil
 	}
 	return &run, nil, nil

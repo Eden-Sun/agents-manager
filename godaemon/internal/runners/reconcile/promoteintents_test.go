@@ -342,7 +342,7 @@ func TestAPromoteWhoseFailureCannotBeRecordedIsStillRetriedByTheSameBoot(t *test
 	id := pe.interrupted(pe.payload(""))
 	ctx := context.Background()
 	out := pe.rec.DriveOnce(ctx, id)
-	if !out.Retry() || pe.intents.status(id) != "running" || !strings.HasPrefix(out.Why, "cannot start the promoted bot: no transcript（且記不下失敗：") {
+	if !out.Retry() || pe.intents.status(id) != "running" || !strings.HasPrefix(out.Why, `cannot start the promoted bot: Upstream("no transcript")（且記不下失敗：`) {
 		t.Fatalf("%v", out)
 	}
 	if out := pe.rec.DriveOnce(ctx, id); !out.Retry() {
@@ -522,7 +522,7 @@ func TestPromoteRecoveryReportsEachStepThatCannotBeDone(t *testing.T) {
 	pe.world.finalErr, pe.world.createErr = nil, errors.New("not-in-config")
 	step("cannot create the promoted bot: not-in-config")
 	pe.world.createErr, pe.world.startErr = nil, ports.NewLcConflict("resume_required", nil)
-	step(`cannot start the promoted bot: ` + lcDebug(pe.world.startErr))
+	step(`cannot start the promoted bot: ` + ports.LcDebug(pe.world.startErr))
 	pe.world.startErr, pe.world.retireErr = nil, errors.New("boom")
 	step("cannot retire the child: boom")
 	pe.world.retireErr = nil

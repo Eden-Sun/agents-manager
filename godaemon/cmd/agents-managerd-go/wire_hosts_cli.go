@@ -18,7 +18,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/herdrupgrade"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/updatechain"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/controller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/updatewatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 )
@@ -163,7 +162,7 @@ func (c *core) startCLIUpdate(ctx context.Context, host, kind, target string) (s
 	case isConflict(err):
 		return "", upstreamupdate.ErrInstallBusy
 	}
-	return "", errors.New(controller.LcDebug(err))
+	return "", errors.New(ports.LcDebug(err))
 }
 
 func (c *core) grokUpdate(ctx context.Context, host string) error {

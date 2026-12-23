@@ -443,7 +443,7 @@ func (r *IntentRecovery) resume(ctx context.Context, claimed Intent) (string, er
 		return finish(r.deps.Intents.Complete(ctx, cur.ID))
 	case run != nil && p.credentialRotation && run.State != "stopping":
 		if err := r.deps.Lifecycle.ResumeCredentialRotationLocked(ctx, botID, p.opts, run.ID); err != nil && !committedStart(err) {
-			return lcDebug(err), err
+			return ports.LcDebug(err), err
 		}
 		return finish(r.deps.Intents.Complete(ctx, cur.ID))
 	case run == nil && p.credentialRotation:
@@ -465,7 +465,7 @@ func (r *IntentRecovery) resume(ctx context.Context, claimed Intent) (string, er
 		}
 	}
 	if err := r.deps.Lifecycle.ResumeRestartLocked(ctx, botID, p.opts, p.fromRun); err != nil && !committedStart(err) {
-		return lcDebug(err), err
+		return ports.LcDebug(err), err
 	}
 	return finish(r.deps.Intents.Complete(ctx, cur.ID))
 }
@@ -477,16 +477,4 @@ func committedStart(err error) bool {
 	}
 	_, hasStartError := lc.Body["start_error"]
 	return !hasStartError
-}
-
-func lcDebug(err error) string {
-	var lc *ports.LcError
-	if !errors.As(err, &lc) {
-		return err.Error()
-	}
-	if lc.Message != "" {
-		return fmt.Sprintf("%s(%q)", lc.Kind, lc.Message)
-	}
-	body, _ := serdejson.MarshalSortedString(lc.Body)
-	return fmt.Sprintf("%s(%s)", lc.Kind, body)
 }

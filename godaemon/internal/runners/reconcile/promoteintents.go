@@ -446,7 +446,7 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 	}
 	if startedBefore == 0 {
 		if err := r.deps.World.StartPromoted(ctx, newID); err != nil {
-			return fmt.Errorf("cannot start the promoted bot: %s", lcDebug(err))
+			return fmt.Errorf("cannot start the promoted bot: %s", ports.LcDebug(err))
 		}
 	}
 	if childLive {

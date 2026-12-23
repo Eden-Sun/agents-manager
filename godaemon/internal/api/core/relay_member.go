@@ -141,7 +141,7 @@ func startAndWait(ctx context.Context, rt *Runtime, id string, readyWait, poll t
 				return rerr
 			}
 			if !runLive(again) {
-				return errors.New(lcDebug(err))
+				return errors.New(ports.LcDebug(err))
 			}
 		}
 	}

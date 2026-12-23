@@ -382,7 +382,7 @@ func (d promoteDeps) SeedSessionRun(ctx context.Context, childID, newID, session
 func (d promoteDeps) StartResume(ctx context.Context, botID string) (string, error) {
 	run, err := d.startResume(ctx, botID)
 	if err != nil {
-		return "", errors.New(reconcile.LcDebug(err))
+		return "", errors.New(ports.LcDebug(err))
 	}
 	return run, nil
 }

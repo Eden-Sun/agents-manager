@@ -1,4 +1,4 @@
-package core
+package ports
 
 import (
 	"errors"
@@ -9,30 +9,29 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-var lcVariant = map[ports.LcErrorKind]string{
-	ports.LcNotFound: "NotFound", ports.LcNotFoundValue: "NotFoundValue", ports.LcConflict: "Conflict",
-	ports.LcBad: "Bad", ports.LcBadValue: "BadValue", ports.LcUnprocessable: "Unprocessable",
-	ports.LcForbidden: "Forbidden", ports.LcUnavailable: "Unavailable", ports.LcUncommitted: "Uncommitted",
-	ports.LcUpstream: "Upstream",
+var lcVariant = map[LcErrorKind]string{
+	LcNotFound: "NotFound", LcNotFoundValue: "NotFoundValue", LcConflict: "Conflict",
+	LcBad: "Bad", LcBadValue: "BadValue", LcUnprocessable: "Unprocessable",
+	LcForbidden: "Forbidden", LcUnavailable: "Unavailable", LcUncommitted: "Uncommitted",
+	LcUpstream: "Upstream",
 }
 
-func lcDebug(err error) string {
-	var lc *ports.LcError
+func LcDebug(err error) string {
+	var lc *LcError
 	if !errors.As(err, &lc) {
 		return "Upstream(" + axumjson.RustDebug(err.Error()) + ")"
 	}
 	name := lcVariant[lc.Kind]
 	switch lc.Kind {
-	case ports.LcNotFound, ports.LcBad, ports.LcUpstream:
+	case LcNotFound, LcBad, LcUpstream:
 		msg := lc.Message
 		if msg == "" && lc.Cause != nil {
 			msg = lc.Cause.Error()
 		}
 		return name + "(" + axumjson.RustDebug(msg) + ")"
-	case ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUnavailable, ports.LcUncommitted:
+	case LcNotFoundValue, LcConflict, LcBadValue, LcUnprocessable, LcForbidden, LcUnavailable, LcUncommitted:
 	}
 	var b strings.Builder
 	b.WriteString(name + "(")

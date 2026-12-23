@@ -467,7 +467,7 @@ func (r *Runner) autostartOne(ctx context.Context, host string, bot liveBot, sin
 	}
 	var lc *ports.LcError
 	if errors.As(startErr, &lc) && (lc.Kind == ports.LcUpstream || lc.Kind == ports.LcUnavailable) {
-		return r.owedAfter(ctx, bot.id, since, ownRuns, "autostart could not start the bot yet: "+lcDebug(startErr))
+		return r.owedAfter(ctx, bot.id, since, ownRuns, "autostart could not start the bot yet: "+ports.LcDebug(startErr))
 	}
 	return nil
 }

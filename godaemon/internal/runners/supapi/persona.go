@@ -232,7 +232,7 @@ func postPersonaAdopt(ctx context.Context, rt *Runtime, r *http.Request) (map[st
 func syncPersona(ctx context.Context, rt *Runtime, text string, version int64) error {
 	if err := applyPersona(ctx, rt, text); err != nil {
 		return conflict("persona stored but projection sync is incomplete; retry the same text to repair", map[string]any{
-			"reason": "persona_sync_incomplete", "stored": true, "version": version, "sync_error": lcDebug(err),
+			"reason": "persona_sync_incomplete", "stored": true, "version": version, "sync_error": ports.LcDebug(err),
 		})
 	}
 	return nil
@@ -257,38 +257,4 @@ func applyPersona(ctx context.Context, rt *Runtime, text string) error {
 		return up(err)
 	}
 	return nil
-}
-
-func lcDebug(err error) string {
-	var lc *ports.LcError
-	if !errors.As(err, &lc) {
-		return fmt.Sprintf("%q", err.Error())
-	}
-	switch lc.Kind {
-	case ports.LcUpstream:
-		return fmt.Sprintf("Upstream(%q)", lc.Error())
-	case ports.LcBad:
-		return fmt.Sprintf("Bad(%q)", lc.Message)
-	case ports.LcNotFound:
-		return fmt.Sprintf("NotFound(%q)", lc.Message)
-	case ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUnavailable, ports.LcUncommitted:
-	}
-	return fmt.Sprintf("%s(%s)", lcKindName(lc.Kind), lc.Error())
-}
-
-func lcKindName(k ports.LcErrorKind) string {
-	switch k {
-	case ports.LcConflict:
-		return "Conflict"
-	case ports.LcForbidden:
-		return "Forbidden"
-	case ports.LcUnavailable:
-		return "Unavailable"
-	case ports.LcUnprocessable:
-		return "Unprocessable"
-	case ports.LcUncommitted:
-		return "Uncommitted"
-	case ports.LcNotFound, ports.LcNotFoundValue, ports.LcBad, ports.LcBadValue, ports.LcUpstream:
-	}
-	return string(k)
 }

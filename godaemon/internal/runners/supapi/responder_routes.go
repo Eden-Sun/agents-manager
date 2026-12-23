@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/persona"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/policy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -184,7 +185,7 @@ func storeResponderPersona(ctx context.Context, rt *Runtime, actor, text string,
 	}
 	if err := rt.Responder.ApplyPersona(ctx, text); err != nil {
 		return 0, conflict("persona stored but projection sync is incomplete; retry the same text to repair", map[string]any{
-			"reason": "persona_sync_incomplete", "stored": true, "version": version, "sync_error": lcDebug(err),
+			"reason": "persona_sync_incomplete", "stored": true, "version": version, "sync_error": ports.LcDebug(err),
 		})
 	}
 	return version, nil

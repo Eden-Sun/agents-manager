@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/agyinstall"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/controller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 )
 
@@ -62,7 +62,7 @@ func (l loginInstaller) cliUpdate(ctx context.Context, host, kind, target string
 		return nil, &upstreamupdate.LoginInstallError{Busy: true, Why: "這台的安裝正在進行中"}
 	}
 	if err != nil {
-		return nil, loginFailed(controller.LcDebug(err))
+		return nil, loginFailed(ports.LcDebug(err))
 	}
 	id, _ := started["update_id"].(string)
 	for {

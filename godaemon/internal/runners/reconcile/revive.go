@@ -304,7 +304,7 @@ func (r *AutostartReviver) startIsolated(ctx context.Context, guard ports.BotLoc
 		}
 	}()
 	if _, err := r.deps.Starter.StartBotLocked(ctx, guard, botID); err != nil {
-		why := lcDebug(err)
+		why := ports.LcDebug(err)
 		return &why
 	}
 	return nil
