@@ -70,6 +70,7 @@ class Store:
         AND NOT EXISTS (SELECT 1 FROM requests u WHERE u.project_id=r.project_id AND u.status IN ('unknown','running'))"""
 
     MAX_QUESTION_CHARS = 100_000
+    RETENTION_DAYS = float(os.environ.get("OB_RETENTION_DAYS") or 90)
 
     def __init__(self, root):
         self.root = Path(root).expanduser().resolve()
@@ -326,6 +327,15 @@ class Store:
             self.db.execute("UPDATE requests SET status='pending',error=NULL,updated_at=? WHERE id=?", (time.time(), ident))
             self.set_setting("retry_after", 0)
         return self.get(ident)
+
+    def prune(self, now=None):
+        if self.RETENTION_DAYS <= 0:
+            return []
+        cutoff = (now or time.time()) - self.RETENTION_DAYS * 86400
+        with self.transaction():
+            ids = [r[0] for r in self.db.execute("SELECT id FROM requests WHERE status IN ('done','failed') AND updated_at < ?", (cutoff,))]
+            self.db.execute("DELETE FROM requests WHERE status IN ('done','failed') AND updated_at < ?", (cutoff,))
+        return ids
 
     def claimable(self):
         return self.db.execute(self.CLAIMABLE + " LIMIT 1").fetchone() is not None

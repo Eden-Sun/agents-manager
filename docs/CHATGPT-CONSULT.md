@@ -23,6 +23,7 @@
 - 專案、request ID 與正文都從 DB 的那一列取，沒有任何東西能改收件專案或正文。瀏覽器 journal 的收據才是 `answer`，ego 的 stdout 不算數。
 - **每個 claim 只試一次**：同一個行程對同一個 claim 再被要求操作瀏覽器時回 `already_attempted` 並停止（以前由 MCP 層擋，現在是 `ob_operator.attempt`）；加上 journal 判斷（已送出就 `unknown`／`delivery_unknown`），不會重送。
 - 請求、結果與 project→URL 對應在 `~/.config/agents-manager/ob/ob.sqlite3`。SQLite 交易、唯一鍵與 OS worker/browser lock 防止重複派送、跨專案 JSON 覆蓋與同時操作網頁。
+- 保留期：worker 啟動時（持 `worker.lock`）刪掉 `done`／`failed` 且超過 90 天沒更新的請求列與它的 `<id>.browser.json` journal（`OB_RETENTION_DAYS` 可改，`0` 關掉）。`pending`／`running`／`unknown`／`waiting_quota` 不論多舊都不刪；`projects`、`conversations`（含已輪替的舊對話 URL）與設定不動。被刪掉的 request ID 之後再送，會當成新題目。
 - `browser.lock` 會**等**（最多 720 秒，跟瀏覽器逾時同級）：`collect`／`resolve` 正在操作瀏覽器時，worker 的請求排隊等，等不到就**放回佇列**（`pending`）下一輪重排，不標 `failed`（那筆連送都沒送出去）。
 - 結束碼：只有 `work` 撞到「已經有一顆 worker」時回 0（被 kick 出來的重複 worker 安靜退場）；其他子命令撞到忙碌一律非 0，stdout 是空的——用退出碼判斷的呼叫端不會把它當成對帳成功。
 

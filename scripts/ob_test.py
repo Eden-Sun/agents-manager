@@ -76,6 +76,27 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(len(self.s.list()), 1)
         self.assertIsNone(self.s.claim())
 
+    def test_prune_drops_only_done_and_failed_requests_older_than_the_retention(self):
+        day = 86400
+        now = time.time()
+        rows = {}
+        self.ask(rid="first")
+        self.s.link(A, "same", UA)
+        for status in ("done", "failed", "unknown", "pending", "waiting_quota", "running"):
+            for age, tag in ((self.s.RETENTION_DAYS + 1, "old"), (self.s.RETENTION_DAYS - 1, "new")):
+                job = self.ask(rid=f"{status}-{tag}")
+                self.s.db.execute("UPDATE requests SET status=?, answer='a', updated_at=? WHERE id=?", (status, now - age * day, job["id"]))
+                rows[(status, tag)] = job["id"]
+        gone = self.s.prune(now)
+        self.assertEqual(sorted(gone), sorted([rows[("done", "old")], rows[("failed", "old")]]))
+        left = {r[0] for r in self.s.db.execute("SELECT id FROM requests")}
+        self.assertEqual(left - {self.s.db.execute("SELECT id FROM requests WHERE request_id='first'").fetchone()[0]}, set(rows.values()) - set(gone))
+        self.assertEqual(self.s.project(A)["url"], UA, "project 與對話對應不受影響")
+        self.assertEqual(len(self.s.conversations(A)), 1)
+        self.assertEqual(self.s.prune(now), [])
+        with patch.object(Store, "RETENTION_DAYS", 0):
+            self.assertEqual(self.s.prune(now + 10 * 365 * day), [], "OB_RETENTION_DAYS=0 關掉清理")
+
     def test_mismatched_body_whitespace_or_source_are_rejected(self):
         self.ask()
         for kwargs in ({"text": "Which design? "}, {"source": "bot-b"}, {"text": "other"}):
@@ -293,6 +314,19 @@ class OperatorTests(unittest.TestCase):
     ask = QueueTests.ask
     def config(self):
         return dict(ego_binary="/fake/ego")
+
+    def test_worker_start_prunes_expired_requests_and_their_journals(self):
+        old, fresh = self.ask(rid="old"), self.ask(rid="fresh")
+        expired = time.time() - (self.s.RETENTION_DAYS + 1) * 86400
+        self.s.db.execute("UPDATE requests SET status='done', answer='a', updated_at=? WHERE id=?", (expired, old["id"]))
+        self.s.db.execute("UPDATE requests SET status='done', answer='a' WHERE id=?", (fresh["id"],))
+        for job in (old, fresh):
+            operator.journal_for(self.s, job["id"]).write_text("{}")
+        self.s.set_setting("operator", self.config())
+        operator.work(self.s, once=True)
+        self.assertEqual([r["request_id"] for r in self.s.list()], ["fresh"])
+        self.assertFalse(operator.journal_for(self.s, old["id"]).exists())
+        self.assertTrue(operator.journal_for(self.s, fresh["id"]).exists())
 
     def stale_pre_send_retry(self):
         self.ask()

@@ -207,6 +207,8 @@ def work(store, once=False):
     with exclusive(store.root / "worker.lock", wait=3):
         store.set_setting("stop_requested", False)
         recover_under_lock(store)
+        for ident in store.prune():
+            journal_for(store, ident).unlink(missing_ok=True)
         def stop(_signal, _frame):
             raise SystemExit(0)
         signal.signal(signal.SIGTERM, stop)
