@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +19,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -40,27 +40,16 @@ type fx struct {
 	t         *testing.T
 	dir       string
 	handler   http.Handler
-	forwarded *[]string
+	forwarded *depstest.Unhandled
 }
 
 func setup(t *testing.T) fx {
 	t.Helper()
 	dir, ro := testdb.Fresh(t, seed)
-	t.Setenv("AM_GO_P2_GROUPS", "drafts, lineage")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", "")
-	var forwarded []string
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		body, _ := io.ReadAll(r.Body)
-		forwarded = append(forwarded, r.Method+" "+r.URL.Path+" "+string(body))
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	return fx{t, dir, routes.Handler(http.NotFoundHandler()), &forwarded}
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token)})
+	return fx{t, dir, routes.Handler(http.NotFoundHandler()), unhandled}
 }
 
 func (f fx) do(method, path, body string, headers ...string) (int, map[string]any, http.Header) {
@@ -149,8 +138,8 @@ func TestUserRegistersAdvancesAndRetires(t *testing.T) {
 	f.fails("POST", "p1/lineage/advance", `{"line":"web","session_id":"q-1"}`, 409, "lineage_line_mismatch")
 	want(t, f.ok("POST", "p1/lineage/retire", `{"session_id":"sess-2"}`), "session.state", "retired")
 	f.fails("POST", "p1/lineage/retire", `{"session_id":"nope"}`, 404, "lineage_session_not_found")
-	if len(*f.forwarded) != 0 {
-		t.Fatal(*f.forwarded)
+	if len(f.forwarded.Seen()) != 0 {
+		t.Fatal(f.forwarded.Seen())
 	}
 }
 
@@ -219,12 +208,12 @@ func TestBadFieldsAndMissingProjectsWriteNothing(t *testing.T) {
 			t.Fatal(code, out)
 		}
 	}
-	if f.count() != 0 || len(*f.forwarded) != 0 {
-		t.Fatal(f.count(), *f.forwarded)
+	if f.count() != 0 || len(f.forwarded.Seen()) != 0 {
+		t.Fatal(f.count(), f.forwarded.Seen())
 	}
 }
 
-func TestWhatGoCannotReproduceGoesToRustUntouched(t *testing.T) {
+func TestWhatGoCannotServeIsRefusedHereOrLeftUnhandled(t *testing.T) {
 	f := setup(t)
 	good := `{"line":"web","session_id":"s"}`
 	cases := []struct {
@@ -232,7 +221,7 @@ func TestWhatGoCannotReproduceGoesToRustUntouched(t *testing.T) {
 		status     int
 		headers    []string
 	}{
-		{"p1/lineage/advance", good, 403, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"}},
+		{"p1/lineage/advance", good, 503, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"}},
 		{"p1/lineage", good, 415, []string{"Content-Type", "text/plain"}},
 		{"p1/lineage", `{"line":"web","session_id":"s","state":"checkpoint"}`, 422, nil},
 		{"p1/lineage", `{"Line":"web","session_id":"s"}`, 422, nil},
@@ -246,44 +235,29 @@ func TestWhatGoCannotReproduceGoesToRustUntouched(t *testing.T) {
 		{"p1/lineage/claim", `{"line":"web"}`, 422, nil},
 		{"p1/lineage/retire", `{}`, 422, nil},
 		{"p1/lineage", `{"line":"web","session_id":"s","summary":"` + strings.Repeat("x", 3<<20) + `"}`, 413, nil},
-		{"p1/lineage", `{"line":"web","session_id":"roll-2"}`, 418, nil},
+		{"p1/lineage", `{"line":"web","session_id":"roll-2"}`, 502, nil},
 	}
 	for i, c := range cases {
-		*f.forwarded = nil
+		before := len(f.forwarded.Seen())
 		code, out, _ := f.do("POST", c.path, c.body, c.headers...)
 		var want []string
-		if c.status == http.StatusTeapot {
-			want = []string{"POST /api/projects/" + c.path + " " + c.body}
+		if c.status == http.StatusBadGateway {
+			want = []string{"POST /api/projects/" + c.path}
 		}
-		if code != c.status || !slices.Equal(*f.forwarded, want) {
-			t.Fatalf("case %d %s: code %d %v, want %d, forwarded %d", i, c.path, code, out, c.status, len(*f.forwarded))
+		if code != c.status || !slices.Equal(f.forwarded.Seen()[before:], want) {
+			t.Fatalf("case %d %s: code %d %v, want %d, unhandled %v", i, c.path, code, out, c.status, f.forwarded.Seen())
 		}
 	}
 	if f.count() != 0 {
-		t.Fatal("forwarded and refused requests wrote rows")
-	}
-}
-
-func TestGroupSwitchOffForwardsAllSixRoutes(t *testing.T) {
-	for _, env := range []string{"", "drafts", "lineages"} {
-		f := setup(t)
-		t.Setenv("AM_GO_P2_GROUPS", env)
-		for _, c := range [][2]string{{"POST", "p1/lineage"}, {"POST", "p1/lineage/advance"}, {"POST", "p1/lineage/retire"}, {"POST", "p1/lineage/claim"}, {"PATCH", "p1/lineage/claim/c"}, {"POST", "p1/lineage/claim/c/abandon"}} {
-			if code, _, _ := f.do(c[0], c[1], `{"line":"web","session_id":"s"}`); code != http.StatusTeapot {
-				t.Fatalf("env %q %v = %d", env, c, code)
-			}
-		}
-		if f.count() != 0 {
-			t.Fatal("wrote with the group off")
-		}
+		t.Fatal("unhandled and refused requests wrote rows")
 	}
 }
 
 func TestBrowserWriteWithOriginIsServedByGo(t *testing.T) {
 	f := setup(t)
 	code, out, _ := f.do("POST", "p1/lineage", `{"line":"web","session_id":"s"}`, "Origin", "http://127.0.0.1:7788")
-	if code != 200 || len(*f.forwarded) != 0 {
-		t.Fatal(code, out, *f.forwarded)
+	if code != 200 || len(f.forwarded.Seen()) != 0 {
+		t.Fatal(code, out, f.forwarded.Seen())
 	}
 }
 
