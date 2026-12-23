@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules/schedulestest"
@@ -24,7 +25,7 @@ INSERT INTO schedules (id, project_id, bot_id, name, prompt, mode, tz, spec_json
   ('s1', 'p1', 'b1', 'n', 'do it', 'daily', 'UTC', '{"mode":"daily","time":"09:00"}', 1, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 7),
   ('s-off', 'p1', 'b1', 'off', 'do it', 'daily', 'UTC', '{"mode":"daily","time":"09:00"}', 0, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 8);`
 
-func runEnv(t *testing.T) (*db.CoreStore, *upstreamSpy) {
+func runEnv(t *testing.T) (*db.CoreStore, *depstest.Unhandled) {
 	t.Helper()
 	store, _ := testdb.ShadowStore(t, runSeed)
 	d, _ := schedulestest.Deps(context.Background())
@@ -34,12 +35,8 @@ func runEnv(t *testing.T) (*db.CoreStore, *upstreamSpy) {
 	}
 	Configure(store, schedules.NewRunner(store, host), host)
 	t.Cleanup(Reset)
-	t.Setenv(deps.P2GroupsEnv, group)
 	dir, ro := testdb.Fresh(t, runSeed)
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(handlerToken), Upstream: up})
-	t.Cleanup(deps.Reset)
-	return store, up
+	return store, depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(handlerToken)})
 }
 
 func count(t *testing.T, store *db.CoreStore, query string) int {
@@ -95,8 +92,8 @@ func TestARunNeedsAJSONBodyButEveryFieldHasADefault(t *testing.T) {
 			t.Errorf("%q: %d %v, want %d", raw, code, v, want)
 		}
 	}
-	if n := count(t, store, "SELECT COUNT(*) FROM schedule_occurrences"); n != 0 || up.hits != 0 {
-		t.Fatalf("a refused body ran %d times, upstream %d", n, up.hits)
+	if n := count(t, store, "SELECT COUNT(*) FROM schedule_occurrences"); n != 0 || len(up.Seen()) != 0 {
+		t.Fatalf("a refused body ran %d times, unhandled %v", n, up.Seen())
 	}
 	code, v := run(t, "S7", `{"client_request_id":null,"unknown":1}`)
 	if o := occurrence(t, code, v); o["source"] != "manual" || o["schedule_id"] != "s1" {
