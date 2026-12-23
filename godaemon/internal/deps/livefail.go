@@ -32,3 +32,14 @@ func NotWired(w http.ResponseWriter, r *http.Request) {
 	}
 	liveChildNotWired(w, r)
 }
+
+func NotReady(w http.ResponseWriter, r *http.Request) {
+	if !live() {
+		Proxy(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", "2")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = w.Write([]byte(`{"error":"not_ready"}`))
+}

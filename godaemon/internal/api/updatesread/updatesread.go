@@ -37,12 +37,12 @@ func init() {
 func getChangelog(w http.ResponseWriter, r *http.Request) {
 	rt := current.Load()
 	if rt == nil || rt.Changelog == nil {
-		deps.Proxy(w, r)
+		deps.NotReady(w, r)
 		return
 	}
 	lookup, ready := rt.Changelog()
 	if !ready {
-		deps.Proxy(w, r)
+		deps.NotReady(w, r)
 		return
 	}
 	var kind, host, from, to *string
@@ -62,12 +62,12 @@ func orElse(v *string, fallback string) string {
 func getUpstreamUpdates(w http.ResponseWriter, r *http.Request) {
 	rt := current.Load()
 	if rt == nil || rt.Upstream == nil {
-		deps.Proxy(w, r)
+		deps.NotReady(w, r)
 		return
 	}
 	items, ready := rt.Upstream()
 	if !ready {
-		deps.Proxy(w, r)
+		deps.NotReady(w, r)
 		return
 	}
 	reply(w, r, items)
@@ -76,7 +76,7 @@ func getUpstreamUpdates(w http.ResponseWriter, r *http.Request) {
 func reply(w http.ResponseWriter, r *http.Request, v any) {
 	body, err := serdejson.MarshalSorted(v)
 	if err != nil {
-		deps.Proxy(w, r)
+		deps.Fail(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -33,6 +33,9 @@ func TestLiveFailAndNotWiredAnswerRustShapesOnlyInLive(t *testing.T) {
 	if rec := call(NotWired); rec.Code != http.StatusServiceUnavailable || rec.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` {
 		t.Fatalf("live NotWired: %d %q", rec.Code, rec.Body.String())
 	}
+	if rec := call(NotReady); rec.Code != http.StatusServiceUnavailable || rec.Body.String() != `{"error":"not_ready"}` || rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("live NotReady: %d %q retry=%q", rec.Code, rec.Body.String(), rec.Header().Get("Retry-After"))
+	}
 	if forwarded != 2 {
 		t.Fatalf("live forwarded %d", forwarded)
 	}

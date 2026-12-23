@@ -39,7 +39,7 @@ const (
 	botDeletedSQL  = "SELECT deleted_at FROM bots WHERE id = ?"
 )
 
-var errForward = errors.New("deploy: this request body is left to Rust")
+var errUnreadableBody = errors.New("deploy: request body could not be read")
 
 type nowIn struct {
 	_   struct{} `serde:"NowIn"`
@@ -64,8 +64,8 @@ func (r *rejected) Error() string { return r.Message }
 
 func decoded(rej axumjson.Rejection, err error) error {
 	if err != nil {
-		slog.Debug("deploy request body could not be read; forwarding", "error", err)
-		return errForward
+		slog.Debug("deploy request body could not be read", "error", err)
+		return errUnreadableBody
 	}
 	if rej.Status != 0 {
 		return &rejected{rej}
@@ -140,8 +140,8 @@ func serve(route string, h handlerFunc) http.Handler {
 			return
 		}
 		out, err := h(rt, p, r)
-		if errors.Is(err, errForward) {
-			deps.Proxy(w, r)
+		if errors.Is(err, errUnreadableBody) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_request", "reason": "unreadable_body"})
 			return
 		}
 		var rej *rejected

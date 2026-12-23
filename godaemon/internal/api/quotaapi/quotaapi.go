@@ -114,7 +114,7 @@ func serve(ready func(*Runtime) bool, h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rt := current.Load()
 		if rt == nil || !ready(rt) {
-			deps.Proxy(w, r)
+			deps.NotReady(w, r)
 			return
 		}
 		out, err := h(rt, r)

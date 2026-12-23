@@ -60,7 +60,7 @@ func voiceLiveTokenOK(r *http.Request) bool {
 func voiceLive(w http.ResponseWriter, r *http.Request) {
 	rt := current.Load()
 	if rt == nil || rt.Voice == nil {
-		deps.Proxy(w, r)
+		deps.NotReady(w, r)
 		return
 	}
 	if !voiceLiveTokenOK(r) {
