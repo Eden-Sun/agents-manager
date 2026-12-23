@@ -27,7 +27,7 @@ const (
 	SendTimeout       = 30 * time.Second
 	MaxConnections    = 64
 	MaxInboundBytes   = 64 * 1024
-	sessionCheckEvery = time.Second
+	SessionCheckEvery = time.Second
 )
 
 var machineCredentialHeaders = []string{
@@ -35,24 +35,26 @@ var machineCredentialHeaders = []string{
 }
 
 type Options struct {
-	Bus            *eventbus.Bus
-	Background     *appstate.Background
-	UIToken        auth.Token
-	AllowLAN       func() bool
-	ExtraHosts     []string
-	Revoked        func(*http.Request) <-chan struct{}
-	CheckSession   func(context.Context) bool
-	Decorate       func(ctx context.Context, data map[string]any)
-	PingEvery      time.Duration
-	SendTimeout    time.Duration
-	MaxConnections int
-	ShellStream    *shellstream.Hub
+	Bus               *eventbus.Bus
+	Background        *appstate.Background
+	UIToken           auth.Token
+	AllowLAN          func() bool
+	ExtraHosts        []string
+	Revoked           func(*http.Request) <-chan struct{}
+	CheckSession      func(context.Context) bool
+	SessionCheckEvery time.Duration
+	Decorate          func(ctx context.Context, data map[string]any)
+	PingEvery         time.Duration
+	SendTimeout       time.Duration
+	MaxConnections    int
+	ShellStream       *shellstream.Hub
 }
 
 type Handler struct {
 	o           Options
 	connections atomic.Int64
 	subscribed  func()
+	sessions    sessions
 }
 
 func New(o Options) (*Handler, error) {
@@ -67,6 +69,9 @@ func New(o Options) (*Handler, error) {
 	}
 	if o.MaxConnections <= 0 {
 		o.MaxConnections = MaxConnections
+	}
+	if o.SessionCheckEvery <= 0 {
+		o.SessionCheckEvery = SessionCheckEvery
 	}
 	return &Handler{o: o}, nil
 }
@@ -99,16 +104,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer h.connections.Add(-1)
-	var check func(context.Context) bool
+	var session *sessionWatch
 	if h.o.CheckSession != nil {
 		if !h.o.CheckSession(r.Context()) {
 			reject(w, http.StatusServiceUnavailable, "websocket unavailable")
 			return
 		}
-		presented := query["token"]
-		check = func(ctx context.Context) bool {
-			return h.tokenOK(presented) && h.o.CheckSession(ctx)
-		}
+		watch, leave := h.joinSession(query["token"])
+		defer leave()
+		session = watch
 	}
 	var revoked <-chan struct{}
 	if h.o.Revoked != nil {
@@ -120,7 +124,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(MaxInboundBytes)
-	h.serve(context.WithoutCancel(r.Context()), conn, parseSince(query), revoked, check)
+	h.serve(context.WithoutCancel(r.Context()), conn, parseSince(query), revoked, session)
 }
 
 func (h *Handler) tokenOK(presented string) bool {
@@ -143,9 +147,15 @@ func (h *Handler) takeSlot() bool {
 	}
 }
 
-func (h *Handler) serve(parent context.Context, conn *websocket.Conn, since *uint64, revoked <-chan struct{}, check func(context.Context) bool) {
+func (h *Handler) serve(parent context.Context, conn *websocket.Conn, since *uint64, revoked <-chan struct{}, session *sessionWatch) {
+	var ended <-chan struct{}
+	if session != nil {
+		ended = session.gone
+	}
 	select {
 	case <-revoked:
+		return
+	case <-ended:
 		return
 	default:
 	}
@@ -155,34 +165,18 @@ func (h *Handler) serve(parent context.Context, conn *websocket.Conn, since *uin
 		defer cancel()
 		drain(task, conn)
 	})
-	if revoked != nil {
+	if revoked != nil || ended != nil {
 		h.o.Background.Go(parent, "ws-lease", func(task context.Context) {
 			defer cancel()
 			select {
 			case <-revoked:
+			case <-ended:
 			case <-task.Done():
 			case <-ctx.Done():
 			}
 		})
 	}
-	if check != nil {
-		h.o.Background.Go(ctx, "ws-session", func(task context.Context) {
-			ticker := time.NewTicker(sessionCheckEvery)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ticker.C:
-					if !check(task) {
-						cancel()
-						return
-					}
-				case <-task.Done():
-					return
-				}
-			}
-		})
-	}
-	h.pump(ctx, conn, since, check)
+	h.pump(ctx, conn, since, session)
 }
 
 func drain(ctx context.Context, conn *websocket.Conn) {
@@ -198,19 +192,19 @@ func drain(ctx context.Context, conn *websocket.Conn) {
 	}
 }
 
-func (h *Handler) pump(ctx context.Context, conn *websocket.Conn, since *uint64, check func(context.Context) bool) {
+func (h *Handler) pump(ctx context.Context, conn *websocket.Conn, since *uint64, session *sessionWatch) {
 	sub := h.o.Bus.Subscribe()
 	defer sub.Close()
 	if h.subscribed != nil {
 		h.subscribed()
 	}
-	send := func(frame []byte) bool {
+	send := func(seq uint64, frame []byte) bool {
 		if ctx.Err() != nil {
 			return false
 		}
 		timed, cancel := context.WithTimeout(ctx, h.o.SendTimeout)
 		defer cancel()
-		if check != nil && !check(timed) {
+		if session != nil && !h.frameOK(timed, session, seq) {
 			return false
 		}
 		return conn.Write(timed, websocket.MessageText, frame) == nil
@@ -225,12 +219,12 @@ func (h *Handler) pump(ctx context.Context, conn *websocket.Conn, since *uint64,
 	var sentThrough uint64
 	if since != nil {
 		backlog, ok := h.o.Bus.Backlog(*since)
-		if !ok && !send(eventbus.ResyncFrame(h.o.Bus.CurrentSeq())) {
+		if !ok && !send(0, eventbus.ResyncFrame(h.o.Bus.CurrentSeq())) {
 			return
 		}
 		for _, e := range backlog {
 			sentThrough = max(sentThrough, e.Seq)
-			if !send(frame(e)) {
+			if !send(e.Seq, frame(e)) {
 				return
 			}
 		}
@@ -247,13 +241,13 @@ func (h *Handler) pump(ctx context.Context, conn *websocket.Conn, since *uint64,
 			wake = ready
 			if e.Seq > sentThrough {
 				sentThrough = e.Seq
-				if !send(frame(e)) {
+				if !send(e.Seq, frame(e)) {
 					return
 				}
 			}
 		case errors.As(err, &lagged):
 			wake = ready
-			if !send(eventbus.ResyncFrame(h.o.Bus.CurrentSeq())) {
+			if !send(0, eventbus.ResyncFrame(h.o.Bus.CurrentSeq())) {
 				return
 			}
 		case !errors.Is(err, eventbus.ErrEmpty):
@@ -263,7 +257,7 @@ func (h *Handler) pump(ctx context.Context, conn *websocket.Conn, since *uint64,
 		case <-ctx.Done():
 			return
 		case <-ping.C:
-			if !send(eventbus.PingFrame()) {
+			if !send(0, eventbus.PingFrame()) {
 				return
 			}
 			ping.Reset(h.o.PingEvery)
