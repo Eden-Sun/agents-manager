@@ -8,15 +8,12 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/changelog"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 )
 
 func TestFeedsThatAreNotLoadedYetAnswerNotReadyInsteadOfUnhandled(t *testing.T) {
-	t.Cleanup(deps.Reset)
 	t.Cleanup(Reset)
-	deps.Configure(deps.Deps{Standalone: true, Live: true, Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(`{"error":"not_handled_in_go"}`))
-	})})
+	unhandled := depstest.Live(t, deps.Deps{})
 	cases := map[string]http.HandlerFunc{"/api/changelog": getChangelog, "/api/upstream-updates": getUpstreamUpdates}
 	for path, h := range cases {
 		for _, loaded := range []bool{false, true} {
@@ -35,5 +32,8 @@ func TestFeedsThatAreNotLoadedYetAnswerNotReadyInsteadOfUnhandled(t *testing.T) 
 				t.Errorf("%s loaded=%v: %d %q", path, loaded, rec.Code, rec.Body.String())
 			}
 		}
+	}
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Errorf("requests that reached no Go handler: %v", seen)
 	}
 }
