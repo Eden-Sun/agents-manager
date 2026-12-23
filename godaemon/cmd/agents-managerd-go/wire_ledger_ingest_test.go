@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -83,6 +84,9 @@ func TestWordsForAStoppedManagerAreTakenInOnlyWhenAPersonTypedThem(t *testing.T)
 		}
 	}
 	say("關著", prompt.TrustedRelay(nil))
+	if left := c.state.Background.WaitFor(20 * time.Second); len(left) != 0 {
+		t.Fatalf("the bot start the first prompt spawned must end before the config is replaced under it: %v", left)
+	}
 	ledgerConfig(t, c, "\n[ledger]\nauto_ingest = true\n")
 	say("保溫", prompt.DaemonSystemRelay())
 	say("提醒", prompt.DaemonNoticeRelay(nil))
