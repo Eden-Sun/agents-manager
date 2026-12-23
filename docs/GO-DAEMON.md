@@ -2858,7 +2858,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 ## P3 herdr 一鍵更新與 herdr integration（go-p3，#2481，`internal/runners/herdrupgrade`、`internal/api/hostherdr`）
 
-- 路由在 P2 群 `hostherdr`，`hostherdr.Configure(Runtime{…})` 前（或對應的 service 沒給）一律轉 Rust。權限用 `deps.UserAndBot`＋handler 內的 User 檢查，bot 才拿得到 Rust 的 403 `ui_only`；先解析 body（同 axum 擷取順序），再擋 bot，最後才查主機（`herdr-update` 的 Rust 先查主機，bot 帶不存在的主機時 Rust 回 404、Go 回 403）。
+- 路由在 P2 群 `hostherdr`，`hostherdr.Configure(Runtime{…})` 前（或對應的 service 沒給）一律轉 Rust。權限用 `deps.UserAndBot`＋`policy_table.go` 的 `ui_only`：bot 在讀 body 與查主機之前就拿到 403 `ui_only`；handler 內的 User 檢查留作第二層。
 - `POST /api/hosts/{name}/herdr-update` → `herdrupgrade.Service.Start`（對照 `herdr_upgrade.rs`、`herdr_upgrade/real.rs`）：檢查與佔位後 202，流程用 `Tasks.Go` 在背景跑，最後推 `herdr_update_done`。
 - 進行中的那一筆在 `herdrupgrade.Registry`（每個行程一顆，沒有依賴，可以比 `Service` 先建）：`IsRunning(host)`（cli-update）、`Gate()`（送出入口，只在 `stopping`／`restarting`／`rolling_back` 回 true）、`RunningList()`（`/api/state` 的 `herdr_updates`）、`HerdrUpgradeRunning`（`herdrrecovery.Maintenance`）。
 - 動機器的步驟在 `Ops`；正式實作 `RealOps.For(ctx, host)`，每次執行都向 hostauth 取現行 fence 再交給 `ports.HostExecPort`。更新途中重連換代不會讓還原失敗；SSH 目標（`ssh`／埠／`ssh_opts`）被改掉就不再執行。
@@ -3328,7 +3328,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 ## 主機 CLI 一鍵安裝（#2481，`internal/runners/cliupdate`、`internal/api/hostupdate`）
 
-- `POST /api/hosts/{name}/cli-update`（P2 群組 `hostupdate`，`UserAndBot`，handler 解析 body 後以 `cliupdate.RefuseBotCaller` 回 bot 403 `ui_only`；`Configure` 前轉 Rust），對照 `daemon/src/cli_update.rs`。安裝鎖、reaper 與探測腳本逐字照 Rust；`LockedScript`／`LockedMark` 匯出給 agy 安裝用。
+- `POST /api/hosts/{name}/cli-update`（P2 群組 `hostupdate`，`UserAndBot`，`policy_table.go` 的 `ui_only` 在讀 body 前回 bot 403，handler 的 `cliupdate.RefuseBotCaller` 留作第二層；`Configure` 前轉 Rust），對照 `daemon/src/cli_update.rs`。安裝鎖、reaper 與探測腳本逐字照 Rust；`LockedScript`／`LockedMark` 匯出給 agy 安裝用。
 - `cliupdate.Service`：`Start`／`StartChained`（`chainID` 給 update_chain）、`RunningList`（`GET /api/state` 的 `cli_updates`）、`RecoverAtStartup`、`Close`。會動機器的四件事走 `Runner`，正式版 `Real` 以 `ports.HostExecPort`＋開始時的 fence 執行。
 - 依賴以 `Deps` 注入：上游快照目標（`Upstream`）、`NoteInstalled`、`ForgetDiskVersion`、`HerdrUpgrading`。通知文字直接用 `codexupdate`／`upstreamupdate`／`updatewatch`。缺任何一個 `New` 回 `ErrMissingDeps`。
 - `cmd` 接線在 `wire_hosts_cli.go`（`c.hostUp`，domain `host_updates`，排在 `host_services` 之後、`herdr_maintenance` 之前）：`Upstream`＝`c.hostUp.watch`、`HerdrUpgrading`＝`c.hostUp.registry.IsRunning`、重啟走 `c.hostSvc.bulk`。重啟 bot 的依賴還有缺（`c.restartGaps()`）時 `hostupdate.Runtime.Gaps` 不為空，路由轉 Rust。
@@ -3346,7 +3346,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - `agyinstall.New(Deps)`：`Env`＝`NewReal(HostExecPort, hostauth.Manager, APIHTTPPort)`、`Hosts`＝`hostauth.Manager`、`Connected`、`Tools`＝工具快取、`Detector`＝`hostbaseline.Service`（裝完重新偵測）。
   - 給上游巡邏用：`(*Service).AgyInstall` 就是 `upstreamupdate.Installer` 的那個方法（忙碌回 `ErrInstallBusy`），`(*Service).Latest` 給 `Live.AgyLatest`。
   - 與 Rust 的差異：主機在執行前換代時 `HostExecPort` 拒絕舊 fence，回 `superseded`（Rust 沿原連線跑完才判）；manifest 最多讀 8 MiB；HTTP 與 JSON 的底層錯誤字樣是 Go 的。
-- `POST /api/update-chain`（`UserAndBot`，bot 由 handler 回 403 `ui_only`，同 Rust）：`internal/runners/updatechain` 對照 `daemon/src/update_chain.rs`。`Service` 有 `Start`、`RunningList`（`GET /api/state` 的 `update_chains`）、`RecoverAtStartup`、`Close`。
+- `POST /api/update-chain`（`UserAndBot`，bot 由 `policy_table.go` 回 403 `ui_only`）：`internal/runners/updatechain` 對照 `daemon/src/update_chain.rs`。`Service` 有 `Start`、`RunningList`（`GET /api/state` 的 `update_chains`）、`RecoverAtStartup`、`Close`。
   - 狀態以 `cli_update_chains`／`cli_update_chain_members` 為準；總時限 30 分鐘從 `started_at` 起算，重啟後接手不重新計時。
   - `updatechain.New(lifetime, Deps)`：`Updates`＝`*cliupdate.Service`、`Runner`＝同一顆 `cliupdate.Real`、`Hosts`＝`hostauth.Manager`、`Bulk`＝整個 daemon 唯一那顆 `*reconcile.Bulk`、`ScheduleIDs` 包 `cclass.ScheduleIDs`、`Events`。
   - 啟動時先 `cliupdate.RecoverAtStartup` 再 `updatechain.RecoverAtStartup`；**同一時間只能有一顆 daemon 跑恢復**，Go 與 Rust 並存時 Go 不可啟動。關機要先 `Close` 串接，再關 `cliupdate` 與 `Bulk`，否則「服務正在關閉」會被記成安裝沒開成。

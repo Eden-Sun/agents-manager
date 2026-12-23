@@ -249,6 +249,15 @@ func CompareRoleRows(want []RoleRow, got map[string]RoleRow) []string {
 	return diffs
 }
 
+var refusedBeforeTheBody = map[string]string{
+	"/api/deploy/now":                          "ui_only",
+	"/api/update-chain":                        "ui_only",
+	"/api/services/daemon-swap/restart-window": "service_only",
+	"/api/services/herdr-upgrade/notify":       "service_only",
+	"/api/supervisor/herdr-maintenance/open":   "role_required",
+	"/api/supervisor/herdr-maintenance/end":    "role_required",
+}
+
 func IsStricterGoAuthz(r RoleRow) bool {
 	if r.Status != http.StatusForbidden {
 		return false
@@ -258,6 +267,8 @@ func IsStricterGoAuthz(r RoleRow) bool {
 		return (r.Principal == "self" || r.Principal == "manager") && r.Reason == "user_only"
 	case r.Method == http.MethodPost && r.Path == "/api/hosts/{name}/herdr-update":
 		return r.Principal != "user" && r.Principal != "none" && r.Principal != "share" && r.Principal != "stale" && r.Reason == "ui_only"
+	case r.Method == http.MethodPost && refusedBeforeTheBody[r.Path] != "":
+		return r.Principal != "user" && r.Principal != "none" && r.Principal != "share" && r.Principal != "stale" && r.Reason == refusedBeforeTheBody[r.Path]
 	case r.Principal == "child" && r.Method == http.MethodGet && (r.Path == "/api/search/messages" || r.Path == "/api/supervisor" || strings.HasPrefix(r.Path, "/api/supervisor/")):
 		return r.Reason == "user_only" || r.Reason == "role_required"
 	}

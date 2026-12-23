@@ -13,7 +13,15 @@ const (
 	policyUserOrAgm
 	policyUserOrSameProjectBot
 	policyManagerAnswer
+	policyAnyBot
+	policyAgmRole
+	policyServiceOnly
+	policyUIOnly
 )
+
+func (p policy) appliesToChildren() bool {
+	return p == policyUserOnly || p == policyUserOrAgm || p == policyUserOrSameProjectBot || p == policyManagerAnswer
+}
 
 type routePolicy struct {
 	method  string
@@ -53,6 +61,14 @@ func BotRoutePolicy(method, pattern string) string {
 			return "user_or_same_project_bot"
 		case policyManagerAnswer:
 			return "manager_answer"
+		case policyAnyBot:
+			return "any_bot"
+		case policyAgmRole:
+			return "agm_role"
+		case policyServiceOnly:
+			return "service_only"
+		case policyUIOnly:
+			return "ui_only"
 		}
 	}
 	return ""

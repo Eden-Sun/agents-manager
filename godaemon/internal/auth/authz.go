@@ -118,6 +118,9 @@ func (rv Resolver) botSection(ctx context.Context, caller, method string, u *url
 	}
 	pathDecided := false
 	if hasPol {
+		if rej := policyRefuses(pol, role != "", caller, segs); rej != nil {
+			return rej
+		}
 		allowed, decided, err := rv.policyAllows(ctx, pol, role != "", caller, method, u, segs, decodeOK)
 		if err != nil {
 			return unavailable()
@@ -176,8 +179,24 @@ func (rv Resolver) policyAllows(ctx context.Context, pol policy, isRole bool, ca
 		}
 		ok, err = rv.fleetCodexStopHookRoute(ctx, caller, method, segs)
 		return ok, false, err
+	case policyAnyBot, policyAgmRole, policyServiceOnly, policyUIOnly:
 	}
 	return true, false, nil
+}
+
+func policyRefuses(pol policy, isRole bool, caller string, segs []string) *Rejection {
+	if pol == policyAgmRole && !isRole {
+		return forbiddenJSON(map[string]string{"error": "forbidden", "reason": "role_required", "bot_id": caller,
+			"message": "這支只給 AGM 角色（巡檢／協調者）：這顆 bot 證明得了自己，但它不是巡檢也不是協調者"})
+	}
+	if pol == policyUIOnly {
+		return forbiddenJSON(map[string]string{"error": "forbidden", "reason": "ui_only",
+			"message": "這支只給使用者在 UI 上按；bot 要做請照 SPEC §18.10 申請核准"})
+	}
+	if pol == policyServiceOnly && len(segs) > 2 {
+		return forbiddenJSON(map[string]string{"error": "forbidden", "reason": "service_only", "service": segs[2]})
+	}
+	return nil
 }
 
 func (rv Resolver) agmExceptionAllows(ctx context.Context, caller, method string, u *url.URL, segs []string) (bool, error) {
