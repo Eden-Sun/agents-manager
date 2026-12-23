@@ -6,6 +6,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,7 +66,7 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b
 
 func chain(t *testing.T, d *sql.DB) http.Handler {
 	t.Helper()
-	deps.Configure(deps.Deps{DB: d, UIToken: auth.Fixed(uiToken), Upstream: http.NotFoundHandler()})
+	depstest.Live(t, deps.Deps{DB: d, UIToken: auth.Fixed(uiToken)})
 	t.Cleanup(deps.Reset)
 	return routes.Handler(http.NotFoundHandler())
 }

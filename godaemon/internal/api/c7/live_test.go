@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"net/http"
 	"os"
 	"testing"
@@ -27,7 +28,7 @@ func TestLiveSmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := auth.Middleware(auth.Resolver{DB: conn, UIToken: auth.Fixed(token)})(routesHandler())
-	deps.Configure(deps.Deps{DB: conn, UIToken: auth.Fixed(uiToken), Upstream: http.NotFoundHandler()})
+	depstest.Live(t, deps.Deps{DB: conn, UIToken: auth.Fixed(uiToken)})
 	t.Cleanup(deps.Reset)
 
 	var sid string
