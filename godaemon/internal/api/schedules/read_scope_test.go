@@ -5,7 +5,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c7"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"

@@ -15,6 +15,8 @@ import (
 const group = "schedules"
 
 func init() {
+	deps.Route("/api/schedules/{id}", deps.UserAndBot, http.HandlerFunc(scheduleGet))
+	deps.Route("/api/schedules/{id}/history", deps.UserAndBot, http.HandlerFunc(scheduleHistory))
 	deps.RouteWrite(http.MethodPost, "/api/projects/{id}/schedules", group, deps.UserOnly, http.HandlerFunc(createSchedule))
 	deps.RouteWrite(http.MethodPost, "/api/projects/{id}/schedules/rebind", group, deps.UserOnly, http.HandlerFunc(rebindSchedules))
 	deps.RouteWrite(http.MethodPatch, "/api/schedules/{id}", group, deps.UserOnly, http.HandlerFunc(patchSchedule))
