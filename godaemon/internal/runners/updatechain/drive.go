@@ -210,9 +210,10 @@ func notStarted(pending []InstallIn, why string) []any {
 
 func (s *Service) waitInstalls(ctx context.Context, chainID string, limit time.Duration) (*snapshot, bool) {
 	for ctx.Err() == nil {
+		changed := s.d.Updates.Finished()
 		snap, err := s.snapshot(ctx, chainID)
 		if err != nil {
-			pause(ctx)
+			await(ctx, changed, s.recheck)
 			continue
 		}
 		if snap == nil || snap.status == "failed" || snap.status == "done" {
@@ -230,10 +231,14 @@ func (s *Service) waitInstalls(ctx context.Context, chainID string, limit time.D
 			continue
 		}
 		if snap.has(installRunning) {
-			if pastLimit(snap.startedAt, limit) {
+			left, bounded := untilLimit(snap.startedAt, limit)
+			if bounded && left <= 0 {
 				return snap, true
 			}
-			pause(ctx)
+			if !bounded || left > s.recheck {
+				left = s.recheck
+			}
+			await(ctx, changed, left)
 			continue
 		}
 		_ = s.exec(ctx, "UPDATE cli_update_chains SET status = 'restarting', updated_at = ? WHERE id = ? AND status = 'running'", db.Now(), chainID)
@@ -280,9 +285,9 @@ func (s *Service) drive(ctx context.Context, chainID string, limit time.Duration
 	s.finish(ctx, chainID, false, out)
 }
 
-func pastLimit(startedAt string, limit time.Duration) bool {
+func untilLimit(startedAt string, limit time.Duration) (time.Duration, bool) {
 	start, ok := rstime.ParseRFC3339(startedAt)
-	return ok && time.Since(start.Instant) >= limit
+	return limit - time.Since(start.Instant), ok
 }
 
 func busy(c reconcile.Cand) bool {
