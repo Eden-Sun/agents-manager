@@ -5,8 +5,6 @@ import (
 	"database/sql"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
 )
 
@@ -92,36 +90,10 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 	if err != nil {
 		sharing = map[string]bool{}
 	}
-	rolePolicy := RolePolicy(*p)
-	policyDrift := false
-	if hasRev {
-		if now, known := src.PolicyRevNow(*bot, rolePolicy, shareBot); known {
-			policyDrift = now != recorded
-		}
+	hostStale := false
+	if p.Host != localHost {
+		hostStale = src.StaleHosts()[p.Host]
 	}
-	var shimStale bool
-	if p.Host == localHost {
-		shimStale = src.LocalShimStale(bot.ID, run != nil)
-	} else {
-		shimStale = src.StaleHosts()[p.Host]
-	}
-	var runtimePolicy *string
-	if run != nil {
-		runtimePolicy = run.RuntimeRolePolicy
-	}
-	runDrift := run != nil && RolePolicyDrifted(runtimePolicy, p.ID, p.Host, p.Mode, bot.Role)
-	urlPending := p.Host != localHost && run != nil && run.DaemonURLInjected == 0
-	name := bot.Name
-	if bot.ManagedBy == "child" {
-		name = reconcile.ShortChildName(p.Label, bot.Name)
-	}
-	var override any
-	if bot.RuntimeOverrideJSON != nil {
-		if v, decErr := serdejson.DecodeAny(*bot.RuntimeOverrideJSON); decErr == nil {
-			override = v
-		}
-	}
-	deferred := src.Deferred(bot.ID)
 	var cluster any
 	projectClusters := map[string]any{}
 	if p.Mode == "expert" {
@@ -133,38 +105,10 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 			cluster = c
 		}
 	}
-	effectiveModel, turboState := src.Turbo(ctx, *bot, run)
-	patch := map[string]any{
-		"effective_model":     effectiveModel,
-		"turbo":               turboState,
-		"name":                name,
-		"role":                optStr(bot.Role),
-		"track":               optStr(bot.Track),
-		"manager_use":         bot.ManagerUse == 1,
-		"primary":             bot.IsPrimary == 1,
-		"primary_position":    bot.PrimaryPosition,
-		"model":               optStr(bot.Model),
-		"effort":              optStr(bot.Effort),
-		"fast":                bot.Fast == 1,
-		"identity":            optStr(bot.Identity),
-		"persona":             optStr(bot.Persona),
-		"args":                botArgs(*bot),
-		"autostart":           bot.Autostart == 1,
-		"inject_hooks":        bot.InjectHooks == 1,
-		"auto_approve":        bot.AutoApprove == 1,
-		"env":                 botEnv(*bot),
-		"managed_by":          bot.ManagedBy,
-		"parent_bot_id":       optStr(bot.ParentBotID),
-		"runtime_override":    override,
-		"runtime_role_policy": optStr(runtimePolicy),
-		"daemon_url_pending":  urlPending,
-		"role_pending":        shimStale || policyDrift || urlPending || runDrift,
-		"policy_pending":      policyDrift || runDrift,
-		"needs_restart":       run != nil && src.LaunchStale(*bot, *run) && !deferred,
-		"live_apply_deferred": deferred,
-		"cluster":             cluster,
-		"share_enabled":       sharing[bot.ID],
-	}
+	patch := b.sharedBotFields(ctx, *p, *bot, run, botFacts{
+		rolePolicy: RolePolicy(*p), recordedRev: recorded, hasRev: hasRev, shareBot: shareBot,
+		shareEnabled: sharing[bot.ID], hostStale: hostStale, cluster: cluster,
+	})
 	if cfg, cfgErr := src.Config(ctx); cfgErr == nil && cfg.AutoLowPriority != nil {
 		patch["auto_low_priority"] = cfg.AutoLowPriority(bot.ID, bot.Role)
 	}

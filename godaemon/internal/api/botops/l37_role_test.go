@@ -21,6 +21,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/stateview"
 	supstore "github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
@@ -124,6 +126,21 @@ func (roleUnusedPorts) StampLaunchRevIfMissing(context.Context, db.Run, db.Bot) 
 
 func (roleUnusedPorts) LaunchRevStale(db.Bot, db.Run) bool { return true }
 
+type roleStateSources struct{ stateview.Sources }
+
+func (roleStateSources) Config(context.Context) (stateview.Config, error) {
+	return stateview.Config{}, nil
+}
+func (roleStateSources) StaleHosts() map[string]bool                              { return nil }
+func (roleStateSources) LocalShimStale(string, bool) bool                         { return false }
+func (roleStateSources) PolicyRevNow(db.Bot, map[string]any, bool) (string, bool) { return "", false }
+func (roleStateSources) LaunchStale(db.Bot, db.Run) bool                          { return false }
+func (roleStateSources) Deferred(string) bool                                     { return false }
+func (roleStateSources) Turbo(context.Context, db.Bot, *db.Run) (any, any)        { return nil, nil }
+func (roleStateSources) ClusterNames(projectID string, bots []db.Bot, runs map[string]db.Run) map[string]string {
+	return expertcluster.NamesByBot(expertcluster.ClustersOf(bots, runs, projectID))
+}
+
 type roleWorld struct {
 	*rotateWorld
 	config *config.Store
@@ -169,6 +186,7 @@ kind = 'claude'
 	unused := roleUnusedPorts{}
 	return &roleWorld{rotateWorld: w, config: cfg, path: path, writer: writer, core: apicore.Runtime{
 		Store: w.store, Emit: w.rt.Emit, Config: writer, Tasks: &portstest.FakeBgTasks{},
+		Views: stateview.Views{Builder: stateview.Builder{Store: w.store, Sources: roleStateSources{}}},
 		BotsRuntime: apicore.BotsRuntime{Prompt: unused, Starting: unused, Drafts: unused, Queued: unused,
 			Withdraw: unused, Abandon: unused, Agents: unused, Typist: unused, Draft: unused, Recheck: unused},
 		LifeRuntime: apicore.LifeRuntime{Stop: unused, Inbox: unused, Hooks: unused, Patching: unused, Creation: unused},
