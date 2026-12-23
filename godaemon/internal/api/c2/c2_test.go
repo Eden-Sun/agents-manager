@@ -3,6 +3,7 @@ package c2
 import (
 	"database/sql"
 	"fmt"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"

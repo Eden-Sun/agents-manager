@@ -78,6 +78,8 @@ func readKindDisable(w http.ResponseWriter, r *http.Request) (input, bool) {
 }
 
 func init() {
+	deps.Route("/api/identity-prefs", deps.UserAndBot, http.HandlerFunc(identityPrefs))
+	deps.Route("/api/kind-prefs", deps.UserAndBot, http.HandlerFunc(kindPrefs))
 	for pattern, ep := range map[string]endpoint{
 		"/api/identities/{name}/disabled":      {param: "name", read: readDisable, plan: identityDisabled},
 		"/api/identities/{name}/agy-kickstart": {param: "name", read: readKickstart, plan: agyKickstart},
