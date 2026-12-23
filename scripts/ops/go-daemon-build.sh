@@ -96,6 +96,7 @@ prebuilt_save() {
     local now_sha cached tmp_bin tmp_sha sum
     now_sha="$("${GIT_BIN}" -C "${REPO}" rev-parse HEAD 2>/dev/null || true)"
     [ "${now_sha}" = "${PREBUILT_SHA}" ] || return 0
+    [ "${MODIFIED}" = false ] || return 0
     [ -z "$("${GIT_BIN}" -C "${REPO}" status --porcelain -- godaemon web 2>/dev/null || true)" ] || return 0
     mkdir -p "${PREBUILT_DIR}" || return 0
     cached="${PREBUILT_DIR}/${PREBUILT_KEY}"
@@ -113,6 +114,29 @@ prebuilt_save() {
     mv -f "${tmp_sha}" "${cached}.sha256" || return 0
     prebuilt_prune || true
     return 0
+}
+
+can_run_local() {
+    local host_os host_arch
+    host_os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+    host_arch="$(uname -m)"
+    case "${host_arch}" in
+        x86_64) host_arch=amd64 ;;
+        aarch64 | arm64) host_arch=arm64 ;;
+    esac
+    if [ -n "${TARGET_GOOS}" ] && [ "${TARGET_GOOS}" != "${host_os}" ]; then return 1; fi
+    if [ -n "${TARGET_GOARCH}" ] && [ "${TARGET_GOARCH}" != "${host_arch}" ]; then return 1; fi
+    if [ "${REMOTE}" = 1 ] && [ -z "${TARGET_GOOS}" ] && [ "${host_os}" != linux ]; then return 1; fi
+    return 0
+}
+
+version_is() {
+    local v_name="" v_go="" v_sha="" v_extra=""
+    VER_LINE="$("$1" --version 2>/dev/null | head -n 1 || true)"
+    read -r v_name v_go v_sha v_extra <<EOF_VER
+${VER_LINE}
+EOF_VER
+    [ "${v_name}" = "agents-managerd-go" ] && [ -z "${v_extra}" ] && [ "${v_sha}" = "$2" ]
 }
 
 builder_stamp() {
@@ -177,7 +201,13 @@ if [ "${GO_DAEMON_PREBUILT_DISABLE:-0}" != 1 ] && [ "${GO_DAEMON_FORCE_BUILD:-0}
                 if [ -f "${cached}" ] && [ -f "${cached}.sha256" ]; then
                     want="$(file_sha256 "${cached}" || true)"
                     have="$(tr -d '[:space:]' < "${cached}.sha256" 2>/dev/null || true)"
-                    if [ -n "${want}" ] && [ "${want}" = "${have}" ]; then
+                    if [ -z "${want}" ] || [ "${want}" != "${have}" ]; then
+                        :
+                    elif [ "${REQUIRE_CLEAN}" = 1 ] && [ -n "$("${GIT_BIN}" -C "${REPO}" --no-optional-locks status --porcelain 2>&1 || echo failed)" ]; then
+                        :
+                    elif can_run_local && ! version_is "${cached}" "${PREBUILT_SHA}"; then
+                        printf 'go-daemon-build: prebuilt cache 的 --version 不是 %s（實際 %s），不採用、重新建置\n' "${PREBUILT_SHA}" "'${VER_LINE}'" >&2
+                    else
                         mkdir -p "$(dirname "${OUT}")"
                         STAGE_TMP="$(mktemp "${OUT}.tmp.XXXXXX")"
                         cp "${cached}" "${STAGE_TMP}"
@@ -185,6 +215,7 @@ if [ "${GO_DAEMON_PREBUILT_DISABLE:-0}" != 1 ] && [ "${GO_DAEMON_FORCE_BUILD:-0}
                         mv -f "${STAGE_TMP}" "${OUT}"
                         STAGE_TMP=""
                         printf 'go-daemon-build: prebuilt cache hit (%.12s), skipping build\n' "${PREBUILT_SHA}" >&2
+                        printf '%s\n' "${OUT}"
                         exit 0
                     fi
                 fi
@@ -391,27 +422,10 @@ fi
 }
 chmod 755 "${STAGE_TMP}"
 
-HOST_OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
-HOST_ARCH="$(uname -m)"
-case "${HOST_ARCH}" in
-    x86_64) HOST_ARCH=amd64 ;;
-    aarch64 | arm64) HOST_ARCH=arm64 ;;
-esac
-
-CAN_RUN_LOCAL=1
-if [ -n "${TARGET_GOOS}" ] && [ "${TARGET_GOOS}" != "${HOST_OS}" ]; then CAN_RUN_LOCAL=0; fi
-if [ -n "${TARGET_GOARCH}" ] && [ "${TARGET_GOARCH}" != "${HOST_ARCH}" ]; then CAN_RUN_LOCAL=0; fi
-if [ "${REMOTE}" = 1 ] && [ -z "${TARGET_GOOS}" ] && [ "${HOST_OS}" != linux ]; then CAN_RUN_LOCAL=0; fi
-
-if [ "${CAN_RUN_LOCAL}" = 1 ]; then
+if can_run_local; then
     WANT_VER="${SHA}"
     if [ "${MODIFIED}" = true ]; then WANT_VER="${SHA}-dirty"; fi
-    VER_LINE="$("${STAGE_TMP}" --version 2>/dev/null | head -n 1 || true)"
-    V_NAME=""; V_GO=""; V_SHA=""; V_EXTRA=""
-    read -r V_NAME V_GO V_SHA V_EXTRA <<EOF_VER
-${VER_LINE}
-EOF_VER
-    if [ "${V_NAME}" != "agents-managerd-go" ] || [ -n "${V_EXTRA}" ] || [ "${V_SHA}" != "${WANT_VER}" ]; then
+    if ! version_is "${STAGE_TMP}" "${WANT_VER}"; then
         echo "go-daemon-build: 產物 --version 驗證失敗（預期 '${WANT_VER}'，實際 '${VER_LINE}'）" >&2
         exit 1
     fi

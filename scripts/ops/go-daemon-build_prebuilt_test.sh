@@ -165,5 +165,68 @@ equals "GO_DAEMON_FORCE_BUILD=1 成功" "0" "${rc}"
 check_no "GO_DAEMON_FORCE_BUILD=1 不命中 cache" "prebuilt cache hit" "${TMP}/err7"
 equals "GO_DAEMON_FORCE_BUILD=1 有呼叫 go" "yes" "$([ "$(go_calls)" -gt "${go_before}" ] && echo yes || echo no)"
 
+cached_for() { ls "${GO_DAEMON_PREBUILT_DIR}"/agents-managerd-go-"$1"-* 2>/dev/null | grep -v '\.sha256$' | head -n 1; }
+run_dev_build() {
+    PATH="${TMP}/bin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" \
+        bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --repo "${REPO}" --out "${OUT}"
+}
+
+printf '// change 3\n' >> "${REPO}/godaemon/cmd/agents-managerd-go/main.go"
+git -C "${REPO}" commit -qam change-3
+SHA3="$(git -C "${REPO}" rev-parse HEAD)"
+printf 'scratch\n' > "${REPO}/notes.txt"
+rc=0
+run_dev_build >"${TMP}/out8.txt" 2>"${TMP}/err8" || rc=$?
+equals "godaemon 與 web 以外有未追蹤檔：一般建置成功" "0" "${rc}"
+equals "godaemon 與 web 以外有未追蹤檔：產物帶 -dirty" "agents-managerd-go go1.27.4 ${SHA3}-dirty" "$("${OUT}" --version)"
+equals "-dirty 的產物不存進乾淨 SHA 的 cache" "" "$(cached_for "${SHA3}")"
+rm -f "${REPO}/notes.txt"
+rc=0
+run_build >"${TMP}/out9.txt" 2>"${TMP}/err9" || rc=$?
+equals "同一個 SHA 之後的乾淨建置成功" "0" "${rc}"
+equals "同一個 SHA 之後的乾淨建置不帶 -dirty" "agents-managerd-go go1.27.4 ${SHA3}" "$("${OUT}" --version)"
+CACHED3="$(cached_for "${SHA3}")"
+equals "乾淨建置才存進 cache" "agents-managerd-go go1.27.4 ${SHA3}" "$("${CACHED3}" --version)"
+
+go_before="$(go_calls)"
+rc=0
+run_build >"${TMP}/out10.txt" 2>"${TMP}/err10" || rc=$?
+equals "命中時 stdout 也印出產物路徑" "${OUT}" "$(cat "${TMP}/out10.txt")"
+equals "乾淨樹命中 cache 不呼叫 go" "${go_before}" "$(go_calls)"
+
+printf 'scratch\n' > "${REPO}/notes.txt"
+rm -f "${OUT}"
+rc=0
+run_build >"${TMP}/out11.txt" 2>"${TMP}/err11" || rc=$?
+equals "cache 有這個 SHA 時，髒樹搭配 --require-clean 仍拒絕" "1" "${rc}"
+check "cache 有這個 SHA 時，拒絕訊息指出 --require-clean" "require-clean" "${TMP}/err11"
+check_no "cache 有這個 SHA 時，髒樹搭配 --require-clean 不命中" "prebuilt cache hit" "${TMP}/err11"
+equals "被拒絕時不留下產物" "no" "$([ -e "${OUT}" ] && echo yes || echo no)"
+rc=0
+run_dev_build >"${TMP}/out12.txt" 2>"${TMP}/err12" || rc=$?
+equals "沒帶 --require-clean 的髒樹照舊命中 cache" "0" "${rc}"
+check "沒帶 --require-clean 的髒樹照舊命中 cache（訊息）" "prebuilt cache hit" "${TMP}/err12"
+rm -f "${REPO}/notes.txt"
+
+cat > "${CACHED3}" <<EOF_BIN
+#!/bin/sh
+printf 'agents-managerd-go go1.27.4 %s-dirty\n' "${SHA3}"
+EOF_BIN
+chmod +x "${CACHED3}"
+if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "${CACHED3}" | awk '{print $1}' > "${CACHED3}.sha256"
+else
+    shasum -a 256 "${CACHED3}" | awk '{print $1}' > "${CACHED3}.sha256"
+fi
+go_before="$(go_calls)"
+rc=0
+run_build >"${TMP}/out13.txt" 2>"${TMP}/err13" || rc=$?
+equals "cache 裡是 -dirty 的 binary：重建成功" "0" "${rc}"
+check_no "cache 裡是 -dirty 的 binary：不命中" "prebuilt cache hit" "${TMP}/err13"
+check "cache 裡是 -dirty 的 binary：說明不採用的原因" "不採用" "${TMP}/err13"
+equals "cache 裡是 -dirty 的 binary：有呼叫 go" "yes" "$([ "$(go_calls)" -gt "${go_before}" ] && echo yes || echo no)"
+equals "cache 裡是 -dirty 的 binary：產物是乾淨的 SHA" "agents-managerd-go go1.27.4 ${SHA3}" "$("${OUT}" --version)"
+equals "cache 裡是 -dirty 的 binary：重建後換成乾淨的" "agents-managerd-go go1.27.4 ${SHA3}" "$("${CACHED3}" --version)"
+
 echo "${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
