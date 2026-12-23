@@ -90,6 +90,7 @@ import { quotedFrom } from '../lib/agmQuote'
 import { relayProjectLabels, relaySource } from '../lib/relaySource'
 import { relayPreview } from '../lib/relayPreview'
 import { relayFromName } from '../lib/relayFromName'
+import { isBotReport, reportPreview, reportTurnIds } from '../lib/botReport'
 import { pastedFiles } from '../lib/pasteFiles'
 import { runningFast, runtimeIdentity, runtimeSettingsKnown } from '../lib/runtimeDrift'
 import { agyEffort, shortModel } from '../lib/shortModel'
@@ -204,6 +205,7 @@ interface BubbleProps {
   kind?: BotKind
   flash?: boolean
   expandRelay?: boolean
+  report?: boolean
   recent?: boolean
   ended?: TurnEnd
 }
@@ -227,6 +229,7 @@ const PlainBubble = memo(function PlainBubble({
   kind,
   flash,
   expandRelay,
+  report,
   recent,
   ended,
 }: BubbleProps) {
@@ -240,7 +243,7 @@ const PlainBubble = memo(function PlainBubble({
   const notice = useStore((s) =>
     msg.role === 'user' && msg.turn_id && msg.bot_id ? deliveryNotice(s.turns[msg.bot_id]?.[msg.turn_id]) : 'none',
   )
-  const preview = msg.role === 'user' && (msg.relay_from || quoted) ? relayPreview(msg.content) : null
+  const preview = msg.role === 'user' && (msg.relay_from || quoted) ? relayPreview(msg.content) : report && msg.role === 'assistant' ? reportPreview(msg.content) : null
   const translation = useMessageTranslation(msg, { recent })
   const unified = msg.role === 'assistant'
   const userFooter = msg.role === 'user'
@@ -250,6 +253,14 @@ const PlainBubble = memo(function PlainBubble({
   const tapCopy = useTapCopy(system ? systemNoticeText(msg.content) : msg.content, (ok) => {
     useStore.getState().notify(ok ? 'info' : 'error', ok ? t('已複製訊息') : t('複製失敗，請長按選取文字複製'))
   })
+  const foldToggle = preview?.truncated && !expandRelay ? (
+    <button type="button" className="disclosure sub relay-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+      <span className="chev">{expanded ? '▼' : '▶'}</span> {expanded ? t('收合') : t('展開全文')}
+      <span className="disclosure-note">
+        {t('{n} 字', { n: preview.length })}{msg.attachments.length ? ` · ${t('{n} 個附件', { n: msg.attachments.length })}` : ''}
+      </span>
+    </button>
+  ) : null
   const timeEl = (
     <time
       className="msg-time"
@@ -317,12 +328,14 @@ const PlainBubble = memo(function PlainBubble({
         {userFooter ? <RewindButton msg={msg} /> : null}
       </div>
       <div
-        className={`bubble bubble-copyable${msg.role === 'assistant' && !fallback ? ' md' : ''}${rail ? ' rail' : ''}${folded ? ' folded' : ''}`}
+        className={`bubble bubble-copyable${msg.role === 'assistant' && !fallback ? ' md' : ''}${rail ? ' rail' : ''}${folded && !unified ? ' folded' : ''}`}
         {...tapCopy}
       >
         {msg.role === 'user' && msg.reply_quote ? <ReplyQuoteBlock botId={msg.bot_id ?? ''} quote={msg.reply_quote} /> : null}
         {!msg.content ? (
           <em style={{ opacity: 0.6 }}>{t('（空白訊息）')}</em>
+        ) : folded && preview && unified ? (
+          <div className="report-fold">{preview.text}</div>
         ) : msg.role === 'assistant' && !fallback ? (
           <div key={translation.swapKey ?? (translation.flip ?? 'orig')} className={translation.animClass}>
             {translation.content ?? <SafeMarkdown text={msg.content} botId={msg.bot_id} />}
@@ -348,6 +361,7 @@ const PlainBubble = memo(function PlainBubble({
               ) : null}
             </div>
             <div className="msg-footer-end">
+              {foldToggle}
               {translation.lowConf ? (
                 <>
                   {translation.lowConf}
@@ -371,14 +385,7 @@ const PlainBubble = memo(function PlainBubble({
       {userFooter ? (
         <div className="msg-footer msg-footer-user">
           <div className="msg-footer-end">
-            {preview?.truncated && !expandRelay ? (
-              <button type="button" className="disclosure sub relay-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-                <span className="chev">{expanded ? '▼' : '▶'}</span> {expanded ? t('收合') : t('展開全文')}
-                <span className="disclosure-note">
-                  {t('{n} 字', { n: preview.length })}{msg.attachments.length ? ` · ${t('{n} 個附件', { n: msg.attachments.length })}` : ''}
-                </span>
-              </button>
-            ) : null}
+            {foldToggle}
             {timeEl}
             {slash ? null : <MessageLedgerBar msg={msg} part="actions" />}
           </div>
@@ -754,6 +761,7 @@ function MessageList({ botId }: { botId: string }) {
   const turnId = phone
     ? (!working && !inFlight && completedAnswered ? phoneAskTurn(list, latestCompletedTurnId) : null)
     : inFlightTurnId
+  const reports = useMemo(() => reportTurnIds(messages ?? [], inFlightTurnId), [messages, inFlightTurnId])
   const recentIds = useMemo(() => new Set((messages ?? []).slice(-AUTO_TRANSLATE_RECENT).map((m) => m.id)), [messages])
   const lastAsk = turnId ? lastAskOf(list, turnId) : null
   const askVisible = useMsgVisible(tail.ref, lastAsk?.id ?? null, list.length)
@@ -797,7 +805,7 @@ function MessageList({ botId }: { botId: string }) {
           {loaded ? t('在下方輸入框寫下第一則訊息。') : t('載入訊息中…')}
         </EmptyState>
       ) : (
-        <ChildNoticeMessages messages={list} renderMessage={(m, expanded) => <Bubble msg={m} flash={m.id === flashId} expandRelay={expanded} recent={recentIds.has(m.id)} ended={m.role === 'user' && m.turn_id ? ends.get(m.turn_id) : undefined} />}
+        <ChildNoticeMessages messages={list} renderMessage={(m, expanded) => <Bubble msg={m} flash={m.id === flashId} expandRelay={expanded} report={isBotReport(m, reports)} recent={recentIds.has(m.id)} ended={m.role === 'user' && m.turn_id ? ends.get(m.turn_id) : undefined} />}
           liveReply={<LiveReplyBubble botId={botId} abandon />} />
       )}
       {list.length === 0 ? <LiveReplyBubble botId={botId} abandon /> : null}

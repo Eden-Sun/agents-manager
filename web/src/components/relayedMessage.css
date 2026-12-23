@@ -23,20 +23,23 @@
   justify-content: flex-start;
 }
 
-.bubble.folded {
+.bubble.folded,
+.bubble .report-fold {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
 }
 
-.msg.user .relay-fold {
+.msg.user .relay-fold,
+.msg.assistant .relay-fold {
   width: auto;
   min-height: 28px;
   padding: 0 6px;
   white-space: nowrap;
 }
 
-.msg.user .relay-fold .disclosure-note {
+.msg.user .relay-fold .disclosure-note,
+.msg.assistant .relay-fold .disclosure-note {
   margin-left: 2px;
 }
