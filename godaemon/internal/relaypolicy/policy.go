@@ -218,7 +218,7 @@ func (p Policy) PromptBasis(ctx context.Context, fromID, toID string, a relay.Ad
 			return nil, denied("role_not_applied")
 		}
 	}
-	if directFamily || role(to) == "manager" || role(to) == "advisor" || role(from) == "manager" {
+	if directFamily || role(to) == "manager" || role(to) == "advisor" || role(from) == "manager" || from.ProjectID != to.ProjectID {
 		return nil, nil
 	}
 	var bases []string
