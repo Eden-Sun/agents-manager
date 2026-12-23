@@ -108,6 +108,14 @@ async function readBody(res: Response, touch: () => void): Promise<Uint8Array<Ar
   return out
 }
 
+export const SHARE_RETRY_BASE_MS = 4000
+export const SHARE_RETRY_MAX_MS = 60_000
+
+export function shareRetryDelayMs(attempt: number, rand: number): number {
+  const base = Math.min(SHARE_RETRY_MAX_MS, SHARE_RETRY_BASE_MS * 2 ** Math.min(attempt, 10))
+  return base / 2 + rand * (base / 2)
+}
+
 export function httpShareClient(token: string, opts: ShareClientOptions = {}): ShareClient {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const timers = opts.timers ?? { setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), clearTimeout: (id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>) }
@@ -180,8 +188,14 @@ export function httpShareClient(token: string, opts: ShareClientOptions = {}): S
       let stopped = false
       let es: EventSource | null = null
       let timer: ReturnType<typeof setTimeout> | null = null
+      let attempt = 0
+      let parked = false
+      const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
       const bind = (sock: EventSource) => {
-        sock.onopen = () => ev.onUp?.()
+        sock.onopen = () => {
+          attempt = 0
+          ev.onUp?.()
+        }
         sock.addEventListener('message', (e) => {
           try {
             const m = toShareMessage(JSON.parse((e as MessageEvent<string>).data))
@@ -203,18 +217,30 @@ export function httpShareClient(token: string, opts: ShareClientOptions = {}): S
           timer = setTimeout(() => {
             timer = null
             open()
-          }, 4000)
+          }, shareRetryDelayMs(attempt++, Math.random()))
         }
       }
       const open = () => {
         if (stopped) return
+        if (hidden()) {
+          parked = true
+          return
+        }
         es = new EventSource(`${base}/events`)
         bind(es)
       }
-      open()
+      const onVisible = () => {
+        if (!parked || hidden()) return
+        parked = false
+        open()
+      }
+      if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', onVisible)
+      es = new EventSource(`${base}/events`)
+      bind(es)
       return () => {
         stopped = true
         if (timer !== null) clearTimeout(timer)
+        if (typeof document !== 'undefined') document.removeEventListener?.('visibilitychange', onVisible)
         es?.close()
       }
     },
