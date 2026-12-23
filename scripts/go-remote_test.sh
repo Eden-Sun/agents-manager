@@ -182,11 +182,11 @@ kept go test ./...
 kept go test -run 'go build agents-managerd-go' ./...
 kept go vet ./cmd/agents-managerd-go
 kept go build ./...
-kept go build ./cmd/agents-managerd-go ./cmd/cutover-diff
+kept go build ./cmd/agents-managerd-go ./cmd/shadow-replay
 kept go build -o bin/ ./internal/...
-kept go build -o agents-managerd-go ./cmd/cutover-diff
-kept go install ./cmd/cutover-diff
-kept go run ./cmd/cutover-diff agents-managerd-go
+kept go build -o agents-managerd-go ./cmd/shadow-replay
+kept go install ./cmd/shadow-replay
+kept go run ./cmd/shadow-replay agents-managerd-go
 kept go build -o /dev/null ./cmd/agents-managerd-go
 kept go build -o=/dev/null ./cmd/agents-managerd-go
 kept sh -c 'echo build'
