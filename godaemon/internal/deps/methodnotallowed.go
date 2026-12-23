@@ -12,21 +12,7 @@ func init() {
 	routes.SetMethodMismatchHook(handleMethodMismatch)
 }
 
-var rustOnly405Routes [][2]string
-
-func RustOnlyRoute(method, pattern string) bool {
-	for _, e := range rustOnly405Routes {
-		if e[0] == method && e[1] == pattern {
-			return true
-		}
-	}
-	return false
-}
-
-func serves405(entries []registeredRoute, method, pattern string) bool {
-	if RustOnlyRoute(method, pattern) {
-		return false
-	}
+func serves405(entries []registeredRoute, pattern string) bool {
 	for _, e := range entries {
 		if !servedByGo(e.method, pattern, e.group) {
 			return false
@@ -45,7 +31,7 @@ func handleMethodMismatch(w http.ResponseWriter, r *http.Request, pattern string
 		return false
 	}
 	method := lookupMethod(r.Method)
-	if !serves405(entries, method, pattern) {
+	if !serves405(entries, pattern) {
 		d.Upstream.ServeHTTP(w, r)
 		return true
 	}

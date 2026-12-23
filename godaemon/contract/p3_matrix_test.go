@@ -176,9 +176,6 @@ func TestP3PendingListCoversEveryUnportedRoute(t *testing.T) {
 			if isPending {
 				t.Errorf("%s: the shared layer answers 405 for it, so drop it from %s", key, p.file)
 			}
-			if deps.RustOnlyRoute(c.Method, c.Path) {
-				t.Errorf("%s: Rust has no %s on this path and Go serves the path, so the shared layer must answer 405; deps.RustOnlyRoute forwards it instead", key, c.Method)
-			}
 			continue
 		}
 		if !isPending {
@@ -187,8 +184,8 @@ func TestP3PendingListCoversEveryUnportedRoute(t *testing.T) {
 		}
 		pendingRows++
 		tickets[p.ticket]++
-		if !pendingWithoutRustOnly[key] && goServesPath(owned, c) && !deps.RustOnlyRoute(c.Method, c.Path) {
-			t.Errorf("%s is listed in %s and Go serves its path with another method: deps.RustOnlyRoute must forward %s to Rust, or the shared layer answers 405 instead", key, p.file, key)
+		if !pendingWithoutRustOnly[key] && goServesPath(owned, c) {
+			t.Errorf("%s is listed in %s and Go serves its path with another method, so the shared layer answers 405 for it", key, p.file)
 		}
 		switch p.ticket {
 		case "go-404":

@@ -214,7 +214,7 @@ func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 			group = e.group
 		}
 	}
-	return serves405(entries, method, pat), group, r.Method + " " + pat
+	return serves405(entries, pat), group, r.Method + " " + pat
 }
 
 func metaForPattern(pattern string) []registeredRoute {
