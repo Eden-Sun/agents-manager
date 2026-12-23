@@ -116,70 +116,21 @@ func (rv Resolver) botSection(ctx context.Context, caller, method string, u *url
 	if err != nil {
 		return unavailable()
 	}
-	isRole := role != ""
-	confirm := method == http.MethodDelete && u.Query().Has("confirm")
-
-	scheduleRead := false
-	if hasPol && pol == policyUserOrSameProjectBot && decodeOK {
-		if scheduleRead, err = rv.scheduleReadAllows(ctx, caller, true, segs); err != nil {
+	pathDecided := false
+	if hasPol {
+		allowed, decided, err := rv.policyAllows(ctx, pol, role != "", caller, method, u, segs, decodeOK)
+		if err != nil {
 			return unavailable()
 		}
-	}
-
-	managerAnswer := false
-	if hasPol && pol == policyManagerAnswer && decodeOK {
-		if managerAnswer, err = rv.managerAnswerAllows(caller, segs); err != nil {
-			return unavailable()
+		if !allowed {
+			return userOnly()
 		}
-	}
-
-	var managerLifecycle, managerBase, fleetLifecycle, fleetProjectPath, fleetIdentityDelete, fleetCodexHook, senderWithdraw bool
-	if decodeOK {
-		senderWithdraw = method == http.MethodPost && len(segs) == 4 && segs[0] == "api" && segs[1] == "turns" && segs[3] == "withdraw" &&
-			rv.senderMayWithdraw(segs[2], caller)
-		if hasPol && pol == policyUserOrAgm && !isRole && !confirm {
-			if managerLifecycle, err = rv.managerMayStart(caller, method, segs); err != nil {
-				return unavailable()
-			}
-			if !managerLifecycle {
-				if fleetLifecycle, err = rv.fleetOperatorRoute(ctx, caller, method, segs); err != nil {
-					return unavailable()
-				}
-			}
-		}
-		if hasPol && pol == policyUserOrAgm && !isRole && method == http.MethodPatch && len(segs) == 3 && segs[0] == "api" && segs[1] == "projects" {
-			if fleetProjectPath, err = rv.isFleetOperator(ctx, caller); err != nil {
-				return unavailable()
-			}
-		}
-		if hasPol && pol == policyUserOrAgm && !isRole && method == http.MethodDelete && len(segs) == 3 && segs[0] == "api" && segs[1] == "identities" {
-			if fleetIdentityDelete, err = rv.isFleetOperator(ctx, caller); err != nil {
-				return unavailable()
-			}
-		}
-		if hasPol && pol == policyUserOnly && !senderWithdraw {
-			if managerBase, err = rv.managerBaseSnapshot(caller, segs); err != nil {
-				return unavailable()
-			}
-			if !managerBase {
-				if fleetCodexHook, err = rv.fleetCodexStopHookRoute(ctx, caller, method, segs); err != nil {
-					return unavailable()
-				}
-			}
-		}
-	}
-
-	userOnlyDeny := hasPol && pol == policyUserOnly && !senderWithdraw && !managerBase && !fleetCodexHook
-	agmDeny := hasPol && pol == policyUserOrAgm && !isRole && !managerLifecycle && !fleetLifecycle && !fleetProjectPath && !fleetIdentityDelete
-	sameProjectDeny := hasPol && pol == policyUserOrSameProjectBot && !scheduleRead
-	answerDeny := hasPol && pol == policyManagerAnswer && !managerAnswer
-	if userOnlyDeny || agmDeny || sameProjectDeny || answerDeny {
-		return userOnly()
+		pathDecided = decided
 	}
 	if !decodeOK {
 		return botScopeDenied(caller, "")
 	}
-	if !scheduleRead && !managerAnswer {
+	if !pathDecided {
 		if rej, err := rv.authorizeBotPath(ctx, caller, method, segs); err != nil {
 			return unavailable()
 		} else if rej != nil {
@@ -187,6 +138,71 @@ func (rv Resolver) botSection(ctx context.Context, caller, method string, u *url
 		}
 	}
 	return rv.shareGuard(method, segs)
+}
+
+func (rv Resolver) policyAllows(ctx context.Context, pol policy, isRole bool, caller, method string, u *url.URL, segs []string, decodeOK bool) (allowed, pathDecided bool, err error) {
+	switch pol {
+	case policyUserOrSameProjectBot:
+		if !decodeOK {
+			return false, false, nil
+		}
+		ok, err := rv.scheduleReadAllows(ctx, caller, true, segs)
+		return ok, ok, err
+	case policyManagerAnswer:
+		if !decodeOK {
+			return false, false, nil
+		}
+		ok, err := rv.managerAnswerAllows(caller, segs)
+		return ok, ok, err
+	case policyUserOrAgm:
+		if isRole {
+			return true, false, nil
+		}
+		if !decodeOK {
+			return false, false, nil
+		}
+		ok, err := rv.agmExceptionAllows(ctx, caller, method, u, segs)
+		return ok, false, err
+	case policyUserOnly:
+		if !decodeOK {
+			return false, false, nil
+		}
+		if method == http.MethodPost && len(segs) == 4 && segs[0] == "api" && segs[1] == "turns" && segs[3] == "withdraw" && rv.senderMayWithdraw(segs[2], caller) {
+			return true, false, nil
+		}
+		ok, err := rv.managerBaseSnapshot(caller, segs)
+		if err != nil || ok {
+			return ok, false, err
+		}
+		ok, err = rv.fleetCodexStopHookRoute(ctx, caller, method, segs)
+		return ok, false, err
+	}
+	return true, false, nil
+}
+
+func (rv Resolver) agmExceptionAllows(ctx context.Context, caller, method string, u *url.URL, segs []string) (bool, error) {
+	allowed := false
+	if confirm := method == http.MethodDelete && u.Query().Has("confirm"); !confirm {
+		ok, err := rv.managerMayStart(caller, method, segs)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			if ok, err = rv.fleetOperatorRoute(ctx, caller, method, segs); err != nil {
+				return false, err
+			}
+		}
+		allowed = ok
+	}
+	topLevel := len(segs) == 3 && segs[0] == "api"
+	if (method == http.MethodPatch && topLevel && segs[1] == "projects") || (method == http.MethodDelete && topLevel && segs[1] == "identities") {
+		ok, err := rv.isFleetOperator(ctx, caller)
+		if err != nil {
+			return false, err
+		}
+		allowed = allowed || ok
+	}
+	return allowed, nil
 }
 
 func (rv Resolver) agmGate(bot, method, escaped string) *Rejection {
