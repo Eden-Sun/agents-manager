@@ -285,7 +285,16 @@ type namedBot struct {
 	name string
 }
 
-type fakeViews struct{}
+type fakeViews struct {
+	botChanged func(ctx context.Context, botID string) (map[string]any, bool)
+}
+
+func (f fakeViews) BotChangedPayload(ctx context.Context, botID string) (map[string]any, bool) {
+	if f.botChanged == nil {
+		return nil, false
+	}
+	return f.botChanged(ctx, botID)
+}
 
 func (fakeViews) StateJSON(context.Context) (map[string]any, error) {
 	return map[string]any{"projects": []any{}}, nil

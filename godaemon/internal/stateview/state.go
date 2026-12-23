@@ -50,7 +50,7 @@ type Sources interface {
 	LocalShimStale(botID string, hasRun bool) bool
 	BotConnected(ctx context.Context, bot db.Bot, host string) bool
 	RunValue(ctx context.Context, bot db.Bot, run *db.Run, last *cacheclock.LastTurn) (any, error)
-	PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool)
+	PolicyRevNow(ctx context.Context, bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool)
 	LaunchStale(bot db.Bot, run db.Run) bool
 	Deferred(botID string) bool
 	LowPriority(botID string) any
@@ -58,6 +58,10 @@ type Sources interface {
 	Turbo(ctx context.Context, bot db.Bot, run *db.Run) (effectiveModel, state any)
 	GitHub(ctx context.Context, projectID string) any
 	Top(ctx context.Context) (Top, error)
+}
+
+type RequestScoper interface {
+	ForRequest(ctx context.Context) Sources
 }
 
 type Builder struct {
@@ -167,6 +171,9 @@ func Platform() string {
 }
 
 func (b Builder) StateJSON(ctx context.Context) (map[string]any, error) {
+	if scoper, ok := b.Sources.(RequestScoper); ok {
+		b.Sources = scoper.ForRequest(ctx)
+	}
 	src := b.Sources
 	cfg, err := src.Config(ctx)
 	if err != nil {
@@ -286,18 +293,14 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	}
 	profile, isShare := in.shareProfiles[bot.ID]
 	recorded, hasRev := in.rs.policyRevs[bot.ID]
-	policyDrift := false
-	if hasRev {
-		if now, known := src.PolicyRevNow(bot, in.rolePolicy, isShare); known {
-			policyDrift = now != recorded
-		}
+	var cluster any
+	if c, ok := in.clusters[bot.ID]; ok {
+		cluster = c
 	}
-	var shimStale bool
-	if p.Host == localHost {
-		shimStale = src.LocalShimStale(bot.ID, run != nil)
-	} else {
-		shimStale = in.staleHosts[p.Host]
-	}
+	out := b.sharedBotFields(ctx, p, bot, run, botFacts{
+		rolePolicy: in.rolePolicy, recordedRev: recorded, hasRev: hasRev, shareBot: isShare,
+		shareEnabled: in.sharing[bot.ID], hostStale: in.staleHosts[p.Host], cluster: cluster,
+	})
 	botConnected := src.BotConnected(ctx, bot, p.Host)
 	var last *cacheclock.LastTurn
 	if lt, ok := in.rs.lastTurns[bot.ID]; ok {
@@ -311,27 +314,10 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	if h, ok := in.limitHits[bot.ID]; ok {
 		hit = &h
 	}
-	var runtimePolicy *string
-	if run != nil {
-		runtimePolicy = run.RuntimeRolePolicy
-	}
-	runDrift := run != nil && RolePolicyDrifted(runtimePolicy, p.ID, p.Host, p.Mode, bot.Role)
-	urlPending := p.Host != localHost && run != nil && run.DaemonURLInjected == 0
-	name := bot.Name
-	if bot.ManagedBy == "child" {
-		name = reconcile.ShortChildName(p.Label, bot.Name)
-	}
 	var createRequestID any
 	if id, ok := in.cfg.CreateRequestIDs[bot.ID]; ok {
 		createRequestID = id
 	}
-	var override any
-	if bot.RuntimeOverrideJSON != nil {
-		if v, err := serdejson.DecodeAny(*bot.RuntimeOverrideJSON); err == nil {
-			override = v
-		}
-	}
-	deferred := src.Deferred(bot.ID)
 	agentName := reconcile.AgentName(p.Label, bot.ID)
 	if run != nil && run.AgentName != nil {
 		agentName = *run.AgentName
@@ -352,63 +338,32 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	if m, ok := in.rs.marks[bot.ID]; ok {
 		readMark = MarkJSON(m)
 	}
-	var cluster any
-	if c, ok := in.clusters[bot.ID]; ok {
-		cluster = c
-	}
 	autoLow := false
 	if in.cfg.AutoLowPriority != nil {
 		autoLow = in.cfg.AutoLowPriority(bot.ID, bot.Role)
 	}
-	effectiveModel, turboState := src.Turbo(ctx, bot, run)
-	return map[string]any{
-		"effective_model":     effectiveModel,
-		"turbo":               turboState,
-		"id":                  bot.ID,
-		"project_id":          bot.ProjectID,
-		"name":                name,
-		"kind":                bot.Kind,
-		"role":                optStr(bot.Role),
-		"runtime_role_policy": optStr(runtimePolicy),
-		"daemon_url_pending":  urlPending,
-		"role_pending":        shimStale || policyDrift || urlPending || runDrift,
-		"model":               optStr(bot.Model),
-		"effort":              optStr(bot.Effort),
-		"fast":                bot.Fast == 1,
-		"persona":             optStr(bot.Persona),
-		"args":                botArgs(bot),
-		"autostart":           bot.Autostart == 1,
-		"inject_hooks":        bot.InjectHooks == 1,
-		"auto_approve":        bot.AutoApprove == 1,
-		"identity":            optStr(bot.Identity),
-		"env":                 botEnv(bot),
-		"herdr_session":       optStr(bot.HerdrSession),
-		"managed_by":          bot.ManagedBy,
-		"parent_bot_id":       optStr(bot.ParentBotID),
-		"create_request_id":   createRequestID,
-		"primary":             bot.IsPrimary == 1,
-		"limit_hit":           botstatus.LimitHitValue(bot, hit),
-		"primary_position":    bot.PrimaryPosition,
-		"manager_use":         bot.ManagerUse == 1,
-		"track":               optStr(bot.Track),
-		"runtime_override":    override,
-		"needs_restart":       run != nil && src.LaunchStale(bot, *run) && !deferred,
-		"live_apply_deferred": deferred,
-		"cwd":                 optStr(bot.Cwd),
-		"share_profile":       shareProfile,
-		"share_enabled":       in.sharing[bot.ID],
-		"agent_name":          agentName,
-		"run":                 runV,
-		"preview":             in.previews[bot.ID],
-		"asleep":              AsleepJSON(marker, run),
-		"queued_turn":         queued,
-		"lamp":                Lamp(botConnected, run),
-		"unread":              in.rs.unread[bot.ID],
-		"read_mark":           readMark,
-		"auto_low_priority":   autoLow,
-		"low_priority":        src.LowPriority(bot.ID),
-		"policy_pending":      policyDrift || runDrift,
-		"cluster":             cluster,
-		"scheduled":           in.rs.scheduled[bot.ID],
-	}, nil
+	for k, v := range map[string]any{
+		"id":                bot.ID,
+		"project_id":        bot.ProjectID,
+		"kind":              bot.Kind,
+		"herdr_session":     optStr(bot.HerdrSession),
+		"create_request_id": createRequestID,
+		"limit_hit":         botstatus.LimitHitValue(bot, hit),
+		"cwd":               optStr(bot.Cwd),
+		"share_profile":     shareProfile,
+		"agent_name":        agentName,
+		"run":               runV,
+		"preview":           in.previews[bot.ID],
+		"asleep":            AsleepJSON(marker, run),
+		"queued_turn":       queued,
+		"lamp":              Lamp(botConnected, run),
+		"unread":            in.rs.unread[bot.ID],
+		"read_mark":         readMark,
+		"auto_low_priority": autoLow,
+		"low_priority":      src.LowPriority(bot.ID),
+		"scheduled":         in.rs.scheduled[bot.ID],
+	} {
+		out[k] = v
+	}
+	return out, nil
 }

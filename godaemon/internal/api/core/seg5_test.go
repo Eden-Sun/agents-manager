@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"testing"
@@ -289,6 +290,15 @@ func TestLeavingSpecialistClearsTrackAndEmitsIncrementalBotChanged(t *testing.T)
 
 	e.childBot("k1", "b1")
 	e.exec("UPDATE bots SET role='specialist', track='db' WHERE id='k1'")
+	e.views.botChanged = func(_ context.Context, id string) (map[string]any, bool) {
+		patch := map[string]any{"role": nil, "track": nil}
+		for _, col := range []string{"role", "track"} {
+			if v := e.col(id, col); v != nil {
+				patch[col] = *v
+			}
+		}
+		return map[string]any{"bot_id": id, "patch": patch}, true
+	}
 	if _, err := e.patchAs(user, "k1", `{"role":"executor"}`); err != nil {
 		t.Fatal(err)
 	}
