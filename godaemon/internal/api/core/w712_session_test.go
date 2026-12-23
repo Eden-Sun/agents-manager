@@ -29,7 +29,7 @@ func TestSessionBootstrapRejectsEachMachineHeaderAndUntrustedCaller(t *testing.T
 	e.rt.Port = 7791
 	deps.SetChildAuthenticator(w712ChildAuth{})
 	root := routes.Handler(http.NotFoundHandler())
-	options := access.Options{ExternalState: func() access.State { return access.Disabled }, GatewaySecret: "test-gateway"}
+	options := access.Options{ExternalState: func() access.State { return access.Disabled }}
 	guarded := access.Guard(options)(root)
 	call := func(h http.Handler, peer string, headers http.Header) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/session", nil)
@@ -45,12 +45,9 @@ func TestSessionBootstrapRejectsEachMachineHeaderAndUntrustedCaller(t *testing.T
 	want(t, call(guarded, "127.0.0.1:32123", nil), http.StatusOK, `{"port":7791,"token":"ui-core-token"}`)
 	loop := "127.0.0.1:32123"
 	remote := "192.0.2.42:32123"
-	gateway := func(secret, addr string) http.Header {
-		h := http.Header{}
-		h.Set(access.GatewaySecretHeader, secret)
-		h.Set(access.ClientAddrHeader, addr)
-		return h
-	}
+	claimsLoopback := http.Header{}
+	claimsLoopback.Set(access.GatewaySecretHeader, "any-proof")
+	claimsLoopback.Set(access.ClientAddrHeader, loop)
 	for _, header := range []string{"X-AM-Bot-Id", "X-AM-Bot-Token", "X-AM-Service-Id", "X-AM-Service-Token", "X-AM-Child-Spawn-Id", "X-AM-Child-Token"} {
 		t.Run(header, func(t *testing.T) {
 			h := http.Header{}
@@ -65,8 +62,7 @@ func TestSessionBootstrapRejectsEachMachineHeaderAndUntrustedCaller(t *testing.T
 	}{
 		{"no_guard", loop, root, nil},
 		{"remote", remote, guarded, nil},
-		{"forged_gateway", remote, guarded, gateway("wrong-proof", loop)},
-		{"proxied_remote", loop, guarded, gateway("test-gateway", remote)},
+		{"remote_claiming_loopback", remote, guarded, claimsLoopback},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := call(tc.handler, tc.peer, tc.headers)

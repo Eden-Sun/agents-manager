@@ -2,7 +2,6 @@ package access
 
 import (
 	"context"
-	"crypto/subtle"
 	"net/http"
 	"net/netip"
 )
@@ -16,27 +15,19 @@ type caller struct {
 	extra []string
 }
 
-func clientPeer(h http.Header, remoteAddr, secret string) (netip.Addr, bool) {
+func clientPeer(remoteAddr string) (netip.Addr, bool) {
 	connect, err := netip.ParseAddrPort(remoteAddr)
 	if err != nil {
 		return netip.Addr{}, false
 	}
-	peer := connect.Addr().Unmap()
-	if !peer.IsLoopback() || secret == "" || subtle.ConstantTimeCompare([]byte(h.Get(GatewaySecretHeader)), []byte(secret)) != 1 {
-		return peer, true
-	}
-	client, err := netip.ParseAddrPort(h.Get(ClientAddrHeader))
-	if err != nil || client.Addr().Zone() != "" {
-		return netip.IPv4Unspecified(), true
-	}
-	return client.Addr().Unmap(), true
+	return connect.Addr().Unmap(), true
 }
 
 func withCaller(r *http.Request, o Options, extra []string) *http.Request {
 	if _, ok := r.Context().Value(callerKey{}).(caller); ok {
 		return r
 	}
-	peer, known := clientPeer(r.Header, r.RemoteAddr, o.GatewaySecret)
+	peer, known := clientPeer(r.RemoteAddr)
 	return r.WithContext(context.WithValue(r.Context(), callerKey{}, caller{peer: peer, known: known, state: o.ExternalState, extra: extra}))
 }
 

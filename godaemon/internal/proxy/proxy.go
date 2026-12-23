@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
@@ -76,10 +75,6 @@ func rewrite(target *url.URL) func(*httputil.ProxyRequest) {
 			pr.Out.URL.RawPath = escapeStrayBytes(raw)
 		}
 		pr.Out.URL.RawQuery = joinQuery(target.RawQuery, pr.In.URL.RawQuery)
-		if g, ok := access.GatewayFrom(pr.In.Context()); ok {
-			pr.Out.Header.Set(access.GatewaySecretHeader, g.Secret)
-			pr.Out.Header.Set(access.ClientAddrHeader, g.Addr)
-		}
 	}
 }
 

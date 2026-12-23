@@ -2566,7 +2566,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 
 - 兩條都歸 `core` 群組、不經 `/api` 驗證層。群組沒開、`api/core` 沒有 `Configure`（不帶 `--shadow-db` 時都是）就轉 Rust。`/healthz` 是另一條，不看 DB。
 - session：帶 bot／child／service 六個 header 任一個就 403 `user_only`（帶 child header 的在 `deps` 就轉 Rust，答案相同）；再看 `access.CallerIsLocal`，不是就 403 `non-local request`；`deps.Deps.UIToken` 或 `Runtime.Port` 沒有值回 503 `not_wired`。Go 只讀既有的 token，不會產生新的。
-- `access.CallerIsLocal` 讀 `access.Guard` 記在 context 的真正 client 位址：從 loopback 進來又帶對 gateway secret 的，照 Rust `client_peer` 用 `X-AM-Client-Addr`，解析不了當遠端。**沒有經過 `access.Guard` 的請求一律拒絕**，所以之後對外 listener 的 handler 也要包在 `access.Guard` 裡，只包 `extaccess.Guard` 拿不到 token。
+- `access.CallerIsLocal` 讀 `access.Guard` 記在 context 的真正 client 位址：只看連線的對端位址，`X-AM-Client-Addr`／`X-AM-Gateway-Secret` 一律丟棄不採信。**沒有經過 `access.Guard` 的請求一律拒絕**，所以之後對外 listener 的 handler 也要包在 `access.Guard` 裡，只包 `extaccess.Guard` 拿不到 token。
 - healthz：對 `Runtime.Store` 的池做 `SELECT 1`，最多等 2 秒，不代表 Rust 還活著；寫入前的就緒探測仍直接問 Rust。
 - `server.APIRouteNotFound(next)`：`/api` 底下回 Rust 的 404 `{"error":"not_found","what":"route"}`，其餘交給 `next`。與 Rust 並存時未登記路徑照舊轉 Rust；影子（Standalone）模式由 `shadowFallback` 掛上，未登記的 `/api/…` 回這條 404、非 `/api` 的未知路徑非 GET/HEAD 回 405（Allow: GET,HEAD）。
 - 路徑對、方法不對的 405 由共用路由層統一回（`internal/routes` 先以只有路徑的 mux 找最具體 pattern，`internal/deps` 的 hook 判斷）：`/api` 底下先過 auth（含 agm gate 對該路徑任何未登記方法）才回 405，body 空、Allow 照登記順序組（GET 帶 HEAD）；只有該路徑每個已登記方法都由 Go 服務、且不在 Rust 專屬清單（目前只有 `PUT /api/build/remote`）才由 Go 回，否則原樣轉 Rust。靜態段優先於參數段（如 `PATCH /api/bots/update-restart` 不會落到 `{id}`）。

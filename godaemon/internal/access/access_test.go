@@ -12,21 +12,17 @@ import (
 
 const (
 	tailscale = "100.80.47.75"
-	secret    = "gateway-secret-0123456789abcdef"
 )
 
 type seen struct {
-	hit     bool
-	header  http.Header
-	gateway Gateway
-	has     bool
+	hit    bool
+	header http.Header
 }
 
 func passthrough(s *seen) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.hit = true
 		s.header = r.Header.Clone()
-		s.gateway, s.has = GatewayFrom(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
 }
@@ -36,7 +32,6 @@ type req struct {
 	origin     []string
 	enabled    bool
 	extra      []string
-	secret     string
 	header     map[string]string
 }
 
@@ -50,7 +45,7 @@ func (c req) state() State {
 func run(t *testing.T, c req) (int, string, *seen) {
 	t.Helper()
 	s := &seen{}
-	o := Options{ExternalState: func() State { return c.state() }, GatewaySecret: c.secret, ExtraHosts: c.extra}
+	o := Options{ExternalState: func() State { return c.state() }, ExtraHosts: c.extra}
 	h := Guard(o)(passthrough(s))
 	r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	r.Host = c.host
@@ -200,18 +195,16 @@ func TestParseHostsSplitsTrimsLowersAndDropsEmpties(t *testing.T) {
 	}
 }
 
-func TestGatewayHeadersCarryTheRealPeerOnlyWithASecret(t *testing.T) {
+func TestGatewayHeadersNeverReachTheHandler(t *testing.T) {
 	spoof := map[string]string{ClientAddrHeader: "127.0.0.1:1", GatewaySecretHeader: "forged"}
-	_, _, s := run(t, req{host: "localhost:7791", peer: tailscale + ":40000", enabled: true, secret: secret, header: spoof})
-	if !s.has || s.gateway != (Gateway{Addr: tailscale + ":40000", Secret: secret}) {
-		t.Fatalf("gateway = %+v has=%v", s.gateway, s.has)
-	}
-	if s.header.Get(ClientAddrHeader) != "" || s.header.Get(GatewaySecretHeader) != "" {
-		t.Fatalf("spoofed headers reached the handler: %v", s.header)
-	}
-	_, _, s = run(t, req{host: "localhost:7791", peer: "127.0.0.1:5555", header: spoof})
-	if s.has || s.header.Get(ClientAddrHeader) != "" || s.header.Get(GatewaySecretHeader) != "" {
-		t.Fatalf("spoofed headers survived without a secret: %v", s.header)
+	for _, c := range []req{
+		{host: "localhost:7791", peer: tailscale + ":40000", enabled: true, header: spoof},
+		{host: "localhost:7791", peer: "127.0.0.1:5555", header: spoof},
+	} {
+		_, _, s := run(t, c)
+		if s.header.Get(ClientAddrHeader) != "" || s.header.Get(GatewaySecretHeader) != "" {
+			t.Fatalf("spoofed headers reached the handler from %s: %v", c.peer, s.header)
+		}
 	}
 }
 

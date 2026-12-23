@@ -1,7 +1,6 @@
 package access
 
 import (
-	"context"
 	"net/http"
 	"net/netip"
 	"os"
@@ -16,18 +15,6 @@ const (
 	GatewaySecretHeader = "X-AM-Gateway-Secret"
 )
 
-type Gateway struct {
-	Addr   string
-	Secret string
-}
-
-type gatewayKey struct{}
-
-func GatewayFrom(ctx context.Context) (Gateway, bool) {
-	g, ok := ctx.Value(gatewayKey{}).(Gateway)
-	return g, ok
-}
-
 type State int
 
 const (
@@ -38,7 +25,6 @@ const (
 
 type Options struct {
 	ExternalState func() State
-	GatewaySecret string
 	ExtraHosts    []string
 	Upstream      http.Handler
 }
@@ -46,7 +32,6 @@ type Options struct {
 func FromEnv(externalState func() State, upstream http.Handler) Options {
 	return Options{
 		ExternalState: externalState,
-		GatewaySecret: os.Getenv("AM_GATEWAY_SECRET"),
 		ExtraHosts:    ParseHosts(os.Getenv("AM_ALLOWED_HOSTS")),
 		Upstream:      upstream,
 	}
@@ -87,9 +72,6 @@ func Guard(o Options) func(http.Handler) http.Handler {
 			r = withCaller(r, o, extra)
 			r.Header.Del(ClientAddrHeader)
 			r.Header.Del(GatewaySecretHeader)
-			if o.GatewaySecret != "" {
-				r = r.WithContext(context.WithValue(r.Context(), gatewayKey{}, Gateway{Addr: r.RemoteAddr, Secret: o.GatewaySecret}))
-			}
 			if state == Deferred {
 				if o.Upstream == nil {
 					writeDenied(w, `{"error":"external_access_disabled"}`)
