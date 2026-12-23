@@ -5,11 +5,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for d in "$HOME/go/bin" "$HOME/.local/go/bin"; do
     if [ -d "$d" ]; then PATH="$d:$PATH"; fi
 done
-if ! command -v go >/dev/null 2>&1; then echo "skip - 沒有 go（go-mutation 只在建置機跑）"; exit 0; fi
-if ! command -v flock >/dev/null 2>&1; then echo "skip - 沒有 flock（go-mutation 只在建置機跑）"; exit 0; fi
+if ! command -v go >/dev/null 2>&1; then echo "skip - 沒有 go"; exit 0; fi
+if ! command -v flock >/dev/null 2>&1; then echo "skip - 沒有 flock"; exit 0; fi
 T="$(mktemp -d)"
 trap 'rm -rf "${T:?}"' EXIT
-export AGM_GO_MUTATION_LOCAL=1 AGM_GO_LOCAL=1 AGM_GO_MUTATION_LOCK="$T/lock" AGM_GO_MUTATION_SLOTS_DIR="$T/no-slots" GOFLAGS=-mod=mod
+export AGM_GO_LOCAL=1 AGM_GO_MUTATION_LOCK="$T/lock" AGM_GO_MUTATION_SLOTS_DIR="$T/no-slots" GOFLAGS=-mod=mod
 pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "ok   - $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL - $1"; }
@@ -105,7 +105,7 @@ if [ "$rc" = 4 ] && grep -q "結果不完整" <<<"$out"; then ok "總時間用�
 exec 8>"$T/lock"
 flock 8
 out="$("$M" --wait 1 gate/strong.go 2>&1)" && rc=0 || rc=$?
-if [ "$rc" = 75 ] && grep -q "拿不到鎖" <<<"$out"; then ok "建置機上同時只准一個變異工作"; else bad "lock rc=$rc: $out"; fi
+if [ "$rc" = 75 ] && grep -q "拿不到鎖" <<<"$out"; then ok "同時只准一個變異工作"; else bad "lock rc=$rc: $out"; fi
 flock -u 8
 exec 8>&-
 
@@ -113,7 +113,7 @@ mkdir -p "$T/slots"
 exec 7>"$T/slots/heavy.1"
 flock 7
 out="$(AGM_GO_MUTATION_SLOTS_DIR="$T/slots" AGM_GO_MUTATION_SLOT_COUNT=1 "$M" --wait 1 gate/strong.go 2>&1)" && rc=0 || rc=$?
-if [ "$rc" = 75 ] && grep -q "heavy 名額" <<<"$out"; then ok "建置機 heavy 名額滿時等到上限就放棄"; else bad "slot full rc=$rc: $out"; fi
+if [ "$rc" = 75 ] && grep -q "heavy 名額" <<<"$out"; then ok "heavy 名額滿時等到上限就放棄"; else bad "slot full rc=$rc: $out"; fi
 flock -u 7
 out="$(AGM_GO_MUTATION_SLOTS_DIR="$T/slots" AGM_GO_MUTATION_SLOT_COUNT=1 "$M" --timeout 30 gate/strong.go 2>&1)" && rc=0 || rc=$?
 if [ "$rc" = 0 ]; then ok "拿到 heavy 名額後整個工作照跑"; else bad "slot free rc=$rc: $out"; fi

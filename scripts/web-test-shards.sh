@@ -23,7 +23,7 @@ failed=()
 retried=()
 flake_log="${WEB_FLAKE_LOG:-${XDG_CACHE_HOME:-$HOME/.cache}/agents-manager/web-flakes.tsv}"
 flake_days="${WEB_FLAKE_WINDOW_DAYS:-7}"
-flake_fail_after="${WEB_FLAKE_FAIL_AFTER:-0}"
+flake_fail_after="${WEB_FLAKE_FAIL_AFTER:-3}"
 flaky=()
 note_flake() {
     local shard="$1" log="$2" now iso names name seen

@@ -14,12 +14,11 @@ usage() {
   --timeout 秒   每個變異的測試逾時（預設 60）
   --budget 分    總時間上限，超過就輸出已跑的部分（預設 20）
   --jobs N       同時跑幾個變異（預設 2）
-  --wait 秒      等建置機變異鎖的上限（預設 600）
+  --wait 秒      等變異鎖的上限（預設 600）
   --list         只列出會產生的變異，不跑測試
-一律在遠端建置機跑（scripts/go-remote.sh），整台同時只有一個變異工作（flock），nice 19；
-  建置機有 go 名額目錄（~/agm-ci/.slots）時整個工作只占一個 heavy 名額，各變異的 go test 不再各自排隊。
-AGM_GO_MUTATION_LOCAL=1 改在本機跑（自測用）。
-結束碼：0 沒有存活；1 有存活；2 錯誤（含未變異時測試就失敗）；4 總時間用完、沒跑完且已跑的都被殺掉；75 鎖等不到或建置機連不上。
+在本機跑，整台同時只有一個變異工作（flock），nice 19；
+  有 go 名額目錄（~/agm-ci/.slots）時整個工作只占一個 heavy 名額，各變異的 go test 不再各自排隊。
+結束碼：0 沒有存活；1 有存活；2 錯誤（含未變異時測試就失敗）；4 總時間用完、沒跑完且已跑的都被殺掉；75 鎖或名額等不到。
 EOF
 }
 
@@ -39,7 +38,7 @@ take_slot() {
             exec 8>&-
         done
         if [ "$SECONDS" -ge "$end" ]; then
-            echo "go-mutation: 建置機 heavy 名額等了 $1 秒仍是滿的" >&2
+            echo "go-mutation: heavy 名額等了 $1 秒仍是滿的" >&2
             exit 75
         fi
         sleep 2
@@ -60,7 +59,7 @@ inner() {
     mkdir -p "$(dirname "$lock")"
     exec 9>"$lock"
     if ! flock -w "$wait" 9; then
-        echo "go-mutation: 建置機上已有變異工作在跑，等了 ${wait} 秒仍拿不到鎖" >&2
+        echo "go-mutation: 已有變異工作在跑，等了 ${wait} 秒仍拿不到鎖" >&2
         exit 75
     fi
     take_slot "$wait"
@@ -74,15 +73,6 @@ inner() {
     set -e
     return "$rc"
 }
-
-if [ "${1:-}" = --inner ]; then
-    shift
-    wait=$1
-    shift
-    cd "$ROOT/godaemon"
-    inner "$wait" "$@"
-    exit $?
-fi
 
 changed_lines() {
     sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\1 \3/p' |
@@ -148,9 +138,5 @@ if [ "${#files[@]}" -eq 0 ]; then
 fi
 echo "go-mutation: 變異 ${#files[@]} 個檔：${files[*]}" >&2
 
-if [ "${AGM_GO_MUTATION_LOCAL:-}" = 1 ]; then
-    cd "$ROOT/godaemon"
-    inner "$wait" "${flags[@]}" "${files[@]}"
-    exit $?
-fi
-exec "$ROOT/scripts/go-remote.sh" -- bash ../scripts/go-mutation.sh --inner "$wait" "${flags[@]}" "${files[@]}"
+cd "$ROOT/godaemon"
+inner "$wait" "${flags[@]}" "${files[@]}"
