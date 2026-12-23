@@ -8,7 +8,7 @@
 
 ```bash
 bun install
-bun run dev              # connect to the real daemon (127.0.0.1:7788); start it first with `cargo run -p agents-managerd -- serve`
+bun run dev              # connect to the real daemon (127.0.0.1:7788); start it first with `./target/release/agents-managerd-go serve` (built by `scripts/ops/go-daemon-build.sh --build-web`)
 VITE_MOCK=1 bun run dev  # in-memory fake backend, no daemon needed
 bun run build            # output in dist/, embedded into the daemon binary at its next build
 bun run lint

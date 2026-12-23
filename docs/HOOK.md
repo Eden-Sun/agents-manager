@@ -1,6 +1,6 @@
 # hook 子命令與測試腳本
 
-契約在 SPEC §4.4（遠端 §11.4）與 §6.7；這份記實作上的取捨與怎麼驗。檔案：`crates/am-base/src/hook_cmd.rs`、`scripts/hook-timing-test.sh`、`scripts/hook-smoke.sh`。
+契約在 SPEC §4.4（遠端 §11.4）與 §6.7；這份記實作上的取捨與怎麼驗。檔案：`godaemon/internal/cmd/hook/`、`scripts/hook-timing-test.sh`、`scripts/hook-smoke.sh`。
 
 ## `agents-managerd hook claude|codex|grok`
 
@@ -8,15 +8,14 @@ agent CLI 每個事件 fork 一次，位在 agent 的關鍵路徑上（Claude �
 
 | 條件 | 實作 |
 |---|---|
-| wall-clock ≤ 3 秒 | 總預算 2.5 秒；stdin ≤ 800 ms（helper thread + `recv_timeout`，防呼叫端不關 pipe）、connect ≤ 300 ms、HTTP total ≤ min(2 s, 剩餘) |
-| 永遠 exit 0、永不 panic | `run()` 不呼叫 `process::exit`，全包在 `catch_unwind` 內（panic hook 只印一行），`main.rs` 最後 `exit(0)` |
-| **永遠空 stdout** | 全檔沒有 `print!`；Claude／grok 會把 Stop hook 的 stdout JSON 當決策 |
+| wall-clock ≤ 3 秒 | 總預算 2.5 秒；stdin ≤ 800 ms（另一條 goroutine 讀、逾時就不等，防呼叫端不關 pipe）、connect ≤ 300 ms、HTTP total ≤ min(2 s, 剩餘) |
+| 永遠 exit 0、永不 panic | `hook.Run` 以 `defer`＋`recover()` 包住整段（panic 只在 stderr 印一行），結束碼一律改回 0 |
+| **永遠空 stdout** | 一般路徑不寫 stdout；Claude／grok 會把 Stop hook 的 stdout JSON 當決策 |
 | stderr | 失敗時一行，例如 `agents-managerd hook: http 500; spooled` |
 
 - payload：claude／grok／agy／codex Stop 讀 stdin，codex legacy notify 保留 argv 最後一個相容；上限 1 MiB（多讀 1 byte 判斷，在 char boundary 截斷並標 `truncated`）。解析成 JSON object 就原樣用，否則包成 `{"raw":"<字串>"}`。
-- POST `http://127.0.0.1:<port>/hook/<provider>`，header `X-AM-Bot-Token`，body `{bot_id, provider, payload, received_at, truncated}`。寫死 IPv4 loopback、reqwest `.no_proxy()`；
-  crate 的 reqwest 沒開 `blocking`，用 tokio current-thread runtime `block_on`。`--port` 為 0 時退回 `AM_PORT`，再退回 7788。
-- 任何失敗（拒絕、逾時、非 2xx）→ 同一份 body `O_APPEND` 到 `<data dir>/bots/<bot_id>/hook-spool.jsonl`；寫不進去追加 `hook.log`；再失敗靜默。重放在 `hookrecv.rs::replay_spool`。
+- POST `http://127.0.0.1:<port>/hook/<provider>`，header `X-AM-Bot-Token`，body `{bot_id, provider, payload, received_at, truncated}`。寫死 IPv4 loopback，`http.Transport` 不設 `Proxy`（不讀代理環境變數）。`--port` 為 0 時退回 `AM_PORT`，再退回 7788。
+- 任何失敗（拒絕、逾時、非 2xx）→ 同一份 body `O_APPEND` 到 `<data dir>/bots/<bot_id>/hook-spool.jsonl`；寫不進去追加 `hook.log`；再失敗靜默。重放在 `godaemon/internal/lifecycle/spoolreplay`（`Replayer.ReplaySpool`）。
 - `AM_DATA_DIR` 覆寫資料目錄根（daemon 與子命令都讀），測試用拋棄式目錄。hook 子命令另收 `--data-dir`，daemon 寫進 `hook.sh`／dispatcher 的 argv，**優先於** env：舊 pane 的 env 換不掉，但這些檔案每次啟動都重寫，spool 才一定落在啟動它的那顆 daemon 的目錄（SPEC §3.1）。
 
 ## `scripts/hook-timing-test.sh`
