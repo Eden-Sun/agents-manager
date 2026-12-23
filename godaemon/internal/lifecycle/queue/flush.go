@@ -245,7 +245,16 @@ func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
 	if withdrawn {
 		return nil
 	}
-	if hit := s.BlockingHit(ctx, bot, turn.ID); hit != nil {
+	if hit, unreadable := s.blockingHit(ctx, bot, turn.ID); hit != nil {
+		if unreadable && s.unreadableHoldExpired(turn.ID) {
+			if _, err := s.RevokeQueuedTurn(ctx, turn.ID, unreadableHoldWhy); err != nil {
+				s.scheduleReadFailureRetry(botID, withdrawalRecheck)
+				return fmt.Errorf("讀不出額度憑據的這一則等到上限卻撤不掉：留在佇列，稍後再撤: %w", err)
+			}
+			s.resolve(turn.ID)
+			s.ScheduleFlushQueued(botID)
+			return nil
+		}
 		wait := RecheckIn(hit.Until, s.d.Clock.Now())
 		s.noteHeld(botID)
 		slog.Info("目標身份還沒有額度：排隊的 prompt 等額度回來或換身份再送", "bot", botID, "turn", turn.ID, "wait", wait)

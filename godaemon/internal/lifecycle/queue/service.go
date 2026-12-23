@@ -130,7 +130,8 @@ type Service struct {
 	heldAt       map[ports.BotID]ports.MonoTime
 	maintLogged  map[ports.BotID]maintHoldLog
 	backfills    map[ports.HostID]bool
-	unresolved   map[ports.BotID]bool
+	unresolved   map[ports.TurnID]ports.MonoTime
+	started      time.Time
 
 	beforeClaim      func(ports.BotID)
 	afterQuotaLookup func(ports.BotID)
@@ -150,7 +151,8 @@ func New(d Deps) (*Service, error) {
 		heldAt:       make(map[ports.BotID]ports.MonoTime),
 		maintLogged:  make(map[ports.BotID]maintHoldLog),
 		backfills:    make(map[ports.HostID]bool),
-		unresolved:   make(map[ports.BotID]bool),
+		unresolved:   make(map[ports.TurnID]ports.MonoTime),
+		started:      d.Clock.Now(),
 	}, nil
 }
 
