@@ -100,3 +100,36 @@ test('HttpTransport.upload：非 2xx 照舊丟 ApiError（帶 daemon 的原因�
     g.XMLHttpRequest = prev
   }
 })
+
+test('HttpTransport.upload：token 換掉後撞 401，重拿 token 再傳一次；token 沒換就照實丟 401', async () => {
+  const g = globalThis as { XMLHttpRequest?: unknown; fetch?: unknown }
+  const prevXhr = g.XMLHttpRequest
+  const prevFetch = g.fetch
+  g.XMLHttpRequest = FakeXhr
+  let token = 'good'
+  g.fetch = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ token }) })
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+  try {
+    const t = new HttpTransport()
+    const p = t.upload('/bots/b/attachments?name=a.zip', blob)
+    const first = FakeXhr.last!
+    first.respond(401, '{"error":"missing or bad X-AM-Token"}')
+    await tick()
+    const second = FakeXhr.last!
+    assert.notEqual(second, first)
+    assert.equal(second.headers['X-AM-Token'], 'good')
+    assert.equal(second.sent, blob)
+    second.respond(200, '{"id":"att1"}')
+    assert.deepEqual(await p, { id: 'att1' })
+
+    token = 'good'
+    const again = t.upload('/bots/b/attachments?name=a.zip', blob)
+    const only = FakeXhr.last!
+    only.respond(401, '{"error":"nope"}')
+    await assert.rejects(again, (e: unknown) => e instanceof ApiError && e.status === 401)
+    assert.equal(FakeXhr.last, only)
+  } finally {
+    g.XMLHttpRequest = prevXhr
+    g.fetch = prevFetch
+  }
+})

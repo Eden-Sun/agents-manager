@@ -54,11 +54,44 @@ test('session 本身掛掉時不吞錯：照樣回報原本的 401', async () =>
   await assert.rejects(() => t.request('GET', '/state'), (e: unknown) => e instanceof ApiError && e.status === 401)
 })
 
-test('寫入請求不重送：401 也只送一次（重送可能變成送兩次）', async () => {
+test('寫入撞 401 而 token 沒換：只送一次，不重送', async () => {
   const t = new HttpTransport()
   const calls = stubFetch(() => ({ status: 401, body: { error: 'nope' } }))
-  await assert.rejects(() => t.request('POST', '/bots/b1/prompt', { text: 'hi' }))
-  assert.equal(calls.length, 1)
+  await assert.rejects(() => t.request('POST', '/bots/b1/prompt', { text: 'hi' }), (e: unknown) => e instanceof ApiError && e.status === 401)
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), ['POST /api/bots/b1/prompt', 'GET /api/session'])
+
+  const same = new HttpTransport()
+  const sameCalls = stubFetch((c) => (c.url === '/api/session' ? { status: 200, body: { token: 'tok' } } : { status: c.token === 'tok' ? 200 : 401, body: {} }))
+  await same.session()
+  stubFetch((c) => {
+    sameCalls.push(c)
+    return c.url === '/api/session' ? { status: 200, body: { token: 'tok' } } : { status: 401, body: { error: 'handler said no' } }
+  })
+  await assert.rejects(() => same.request('DELETE', '/bots/b1'), (e: unknown) => e instanceof ApiError && e.status === 401)
+  assert.equal(sameCalls.filter((c) => c.method === 'DELETE').length, 1, 'token 沒變就代表不是 token 過期，重送可能變成做兩次')
+})
+
+test('token 換掉之後的第一個寫入：401 時重拿 token 再送一次（401 是進 handler 前就擋下的，不會做兩次）', async () => {
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) {
+    const t = new HttpTransport()
+    const calls = stubFetch((c) => {
+      if (c.url === '/api/session') return { status: 200, body: { token: 'good' } }
+      return c.token === 'good' ? { status: 200, body: { ok: true } } : { status: 401, body: { error: 'missing or bad X-AM-Token' } }
+    })
+    assert.deepEqual(await t.request(method, '/bots/b1/prompt', { text: 'hi' }), { ok: true })
+    assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), [`${method} /api/bots/b1/prompt`, 'GET /api/session', `${method} /api/bots/b1/prompt`])
+  }
+})
+
+test('postBlob 撞 401 也重拿 token 再送一次', async () => {
+  const t = new HttpTransport()
+  const audio = new Blob(['a'])
+  const calls = stubFetch((c) => {
+    if (c.url === '/api/session') return { status: 200, body: { token: 'good' } }
+    return c.token === 'good' ? { status: 200, body: audio } : { status: 401, body: { error: 'missing or bad X-AM-Token' } }
+  })
+  assert.equal((await t.postBlob('/speech')).blob, audio)
+  assert.deepEqual(calls.map((c) => c.url), ['/api/speech', '/api/session', '/api/speech'])
 })
 
 function fakeTimers() {

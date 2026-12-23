@@ -52,7 +52,7 @@ store 與元件就直接 import 它（例：`store.ts` 的 `toPreviewEvent`、`f
 - **螢幕保持亮著**：Screen Wake Lock 只在安全來源（HTTPS／localhost）存在；手機走 `https://<機器>.<tailnet>.ts.net:8443`（tailscale serve）才有。開關存 `am-keep-awake`，預設關，切回前景要重拿鎖；系統收回的 `release` 事件只清「目前握著的那顆」，舊鎖晚到不蓋掉新鎖（#1819）。key 與「這個瀏覽器／這個網址能不能用」（`wakeSupport()`：`ok`／`insecure`／`unsupported`）在 `lib/wakeLock.ts`，拿鎖與回前景重拿在 `hooks/useWakeLock.ts`，開關 UI 在 `components/KeepAwakeToggle.tsx`。
 - **token**：啟動時打一次 `GET /api/session`，只存記憶體；不讀網址上的 `?token=`，`routeSync` 第一次 `replaceState` 時把它從網址拿掉。
   **GET 撞 401 會自己重拿一次 token 再送一次**（single-flight，2026-09-20 使用者：blocked 面板卡在「讀取終端失敗：missing or bad X-AM-Token」，
-  只能重整）；重拿後仍 401 就照實丟。寫入請求（POST/PATCH…）不重送——401 時 daemon 沒跑到處理函式，但重送仍可能變成送兩次。
+  只能重整）；重拿後仍 401 就照實丟。寫入請求（POST/PUT/PATCH/DELETE）、上傳與 `postBlob` 同樣只在**重拿到的 token 跟原本不同**時重送一次：token 被換掉時 401 是認證層在進處理函式之前擋下的，重送不會變成做兩次；token 沒變的 401（處理函式自己回的）照實丟，不重送。
   WS 連線前 token 是空的就先補一次再連。
 - **燈號前端自己算**（`normalize.lampOf`）：`bot_status` 事件只帶 run 不帶 lamp。與 SPEC §2.2 一處刻意不同——run 起跑 90 秒內
   `agent_status=unknown` 畫成 `starting`（claude 要約 20 秒才回第一個狀態）。
@@ -77,7 +77,7 @@ store 與元件就直接 import 它（例：`store.ts` 的 `toPreviewEvent`、`f
   - 沒做、已知：清單沒有虛擬化（上限 500 則 DOM）；逛過的 bot 的訊息陣列（各最多 500 則）留在 store 裡，只有 bot 被刪才釋放（`prune.ts`）——
     要釋放就得連未讀計數（`recountBot` 讀 `messages`）一起改，這一輪沒碰。
 - **來源標籤**：`hook` 不標；`terminal_fallback` 標「可能不完整」；系統訊息另有來源標。
-- **HTTP GET**（#1629）：沒有呼叫端 signal 時有 30 秒期限，期限罩住整段（401 後等 token 更新、重送、讀 body），掛住就丟「逾時」。token 更新（`GET /api/session`）是共享的一趟，也有自己的 30 秒期限，掛住時收掉、之後能重建；呼叫端中止只放掉自己的等待，不殺別人在等的那一趟。POST／PATCH 仍不逾時、401 也不重送。`blobUrl`（附件、outbox 檔、本機圖的 GET 抓成 blob URL）同樣有 30 秒期限（#1731）。
+- **HTTP GET**（#1629）：沒有呼叫端 signal 時有 30 秒期限，期限罩住整段（401 後等 token 更新、重送、讀 body），掛住就丟「逾時」。token 更新（`GET /api/session`）是共享的一趟，也有自己的 30 秒期限，掛住時收掉、之後能重建；呼叫端中止只放掉自己的等待，不殺別人在等的那一趟。POST／PATCH 仍不逾時；401 只在 token 換掉時重送一次（見上）。`blobUrl`（附件、outbox 檔、本機圖的 GET 抓成 blob URL）同樣有 30 秒期限（#1731）。
 - **WS**：指數退避重連（250ms 起跳、上限 3 秒 + jitter；`transport.ts`），存活偵測（#760）：daemon 每 20 秒送 `{type:"ping"}`，前景 60 秒沒收到任何幀（或切回前景時靜默 >35 秒）就主動關掉重連（`api/socketLiveness.ts`；不能只看 `readyState`）；重連帶 `?since=<lastDurableSeq>`——**最後一則耐久事件的 seq，不是最高的那個 seq**：store 裡 `lastSeq` 跟著每一幀走，`lastDurableSeq` 只跟著會進 daemon 重播環的幀走（`seqAfterFrame`，即時幀如 `bots_restart_progress` 不推進；送成 `lastSeq` 會指到環裡沒有的號碼，重連落回保守分支多一次 resync）。`refreshState` 的快照只有在 `daemon_seq` 比請求送出時的耐久 seq 還小（daemon 重啟）才降階；快照只是比請求期間已套用的幀舊時不往回掉（#1732）。daemon 那邊 `state::is_ephemeral` 加了新的即時幀，這裡的名單要一起改；`resync` 或 `project_changed`／`bot_changed` → 重新 `GET /api/state`。　**只在這個分頁見過 `ping` 之後才用靜默判半開**（舊 daemon 不送心跳，安靜時整條線沒有幀；不加這個條件的話舊 daemon 搭新前端閒置每分鐘重連、整份重抓 state 與對話）；旗標跨重連保留。
   **重連審查（2026-10-02，`api/wsReconnect.test.ts`、`components/reconnectRefetch.test.tsx`）**：
   ① ws 握手被拒（daemon 換 token）瀏覽器只看得到「沒開成」，所以連續 2 次沒開成就重拿 `/api/session`（至少隔 10 秒、single-flight），不再拿舊 token 重試到天荒地老；

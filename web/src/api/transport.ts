@@ -226,7 +226,7 @@ export class HttpTransport implements Transport {
         })
       }
       const exchange = async () => {
-        const res = method === 'GET' ? await this.withFreshToken(send, async (r) => r, effective) : await send(this.token)
+        const res = await this.withFreshToken(send, async (r) => r, effective)
         return { res, parsed: await readBody(res) }
       }
       const { res, parsed } = await untilAborted(exchange(), effective)
@@ -245,7 +245,12 @@ export class HttpTransport implements Transport {
   }
 
   async upload(path: string, file: Blob, opts?: UploadOptions): Promise<unknown> {
-    const { status, body: parsed } = await xhrUpload(`/api${path}`, file, this.token, opts)
+    const before = this.token
+    let { status, body: parsed } = await xhrUpload(`/api${path}`, file, before, opts)
+    if (status === 401) {
+      const tok = await this.refreshToken(opts?.signal).catch(() => '')
+      if (tok && tok !== before) ({ status, body: parsed } = await xhrUpload(`/api${path}`, file, tok, opts))
+    }
     if (status < 200 || status >= 300) {
       const errBody: ApiErrorBody =
         parsed && typeof parsed === 'object' ? (parsed as ApiErrorBody) : { reason: plainReason(parsed) }
@@ -289,7 +294,8 @@ export class HttpTransport implements Transport {
   }
 
   async postBlob(path: string, signal?: AbortSignal): Promise<{ blob: Blob; headers: Headers }> {
-    const res = await fetch(`/api${path}`, { method: 'POST', headers: this.token ? { 'X-AM-Token': this.token } : {}, signal })
+    const send = (tok: string) => fetch(`/api${path}`, { method: 'POST', headers: tok ? { 'X-AM-Token': tok } : {}, signal })
+    const res = await this.withFreshToken(send, async (r) => r, signal)
     if (!res.ok) {
       const parsed = parseText(res.status, await res.text().catch(() => ''))
       const body: ApiErrorBody = parsed && typeof parsed === 'object' ? (parsed as ApiErrorBody) : { reason: plainReason(parsed) || res.statusText }
