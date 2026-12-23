@@ -21,6 +21,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploynow"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploywait"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -239,15 +240,12 @@ VALUES('answer','p',1,0,'fixture','answered','commit 123abcd','t','t');`)
 		hosts: hostsWiring{auth: hostauth.New(dir, hostauth.Hooks{})},
 	}
 	t.Cleanup(apiledger.ResetDeploy)
-	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "ledger")
-	deps.Configure(deps.Deps{DB: conn, UIToken: auth.Fixed(coreRouteToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
+	unhandled := depstest.Live(t, deps.Deps{DB: conn, UIToken: auth.Fixed(coreRouteToken)})
+	t.Cleanup(func() {
+		if seen := unhandled.Seen(); len(seen) != 0 {
+			t.Errorf("requests that reached no Go handler: %v", seen)
 		}
-		t.Errorf("unexpected upstream request %s %s", r.Method, r.URL.Path)
-	})})
+	})
 	h := routes.Handler(http.NotFoundHandler())
 
 	withInjectedBuild(t, liveFull, "false")

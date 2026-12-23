@@ -9,21 +9,18 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
 func w7Handler(t *testing.T, c *core) http.Handler {
 	t.Helper()
-	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed(coreRouteToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, UIToken: auth.Fixed(coreRouteToken)})
+	t.Cleanup(func() {
+		if seen := unhandled.Seen(); len(seen) != 0 {
+			t.Errorf("requests that reached no Go handler: %v", seen)
 		}
-		t.Errorf("unexpected upstream call: %s %s", r.Method, r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core")
+	})
 	return routes.Handler(http.NotFoundHandler())
 }
 
