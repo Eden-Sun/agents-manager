@@ -41,7 +41,7 @@ test('DangerousRmSettings：預設關，勾選送 PUT，寫明哪些不會自動
       const box = () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!
       assert.equal(box().checked, false)
       assert.match(document.body.textContent ?? '', /自動同意防誤刪確認框（Dangerous rm）/)
-      assert.match(document.body.textContent ?? '', /\/ 或家目錄的指令一律不自動同意/)
+      assert.match(document.body.textContent ?? '', /\/ 或家目錄的指令一律不自動同意.*\$\{VAR:\?\}/)
       await click(box())
       await settle()
       assert.deepEqual(puts, [{ auto_approve: true }])

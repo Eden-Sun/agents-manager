@@ -6,7 +6,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 )
 
-const hole = '\x00'
+const (
+	hole  = '\x00'
+	solid = '\x01'
+)
 
 func Approvable(rm tuiprompts.DangerousRm) bool {
 	return rm.YesNoOnYes && !rm.CommandTruncated && rm.CommandRows == 1 && Refusal(rm.Command) == ""
@@ -17,15 +20,12 @@ func Refusal(command string) string {
 	if command == "" {
 		return "no command on screen"
 	}
-	if strings.ContainsAny(command, "\n\r…") || strings.ContainsRune(command, hole) {
-		return "command is not shown whole on one line"
+	if strings.ContainsAny(command, "\r…"+string(hole)+string(solid)) {
+		return "command is not shown whole"
 	}
-	words, ok := split(command)
+	words, ok := rmWords(command)
 	if !ok {
-		return "command is not one plain rm"
-	}
-	if len(words) == 0 || words[0] != "rm" {
-		return "command is not one plain rm"
+		return "command is not one plain rm after literal assignments"
 	}
 	targets, flags := 0, true
 	for _, w := range words[1:] {
@@ -34,14 +34,14 @@ func Refusal(command string) string {
 			continue
 		}
 		if flags && strings.HasPrefix(w, "-") {
-			if strings.ContainsRune(w, hole) {
+			if strings.ContainsAny(w, string(hole)+string(solid)) {
 				return "option is not literal"
 			}
 			continue
 		}
 		targets++
 		if !safeTarget(w) {
-			return "target could become / or the home directory: " + strings.ReplaceAll(w, string(hole), "")
+			return "target could become / or the home directory: " + strings.NewReplacer(string(hole), "", string(solid), "?").Replace(w)
 		}
 	}
 	if targets == 0 {
@@ -50,66 +50,134 @@ func Refusal(command string) string {
 	return ""
 }
 
-func split(command string) ([]string, bool) {
-	var words []string
+func isName(s string) bool {
+	for i, c := range s {
+		if c != '_' && !isAlnum(c) || i == 0 && '0' <= c && c <= '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+func expansion(r []rune, i int) (end int, name string, kind rune, ok bool) {
+	if i+1 >= len(r) {
+		return 0, "", 0, false
+	}
+	switch c := r[i+1]; {
+	case c == '(':
+		end, ok = closing(r, i+2)
+		return end, "", hole, ok
+	case c == '{':
+		for j := i + 2; j < len(r); j++ {
+			if r[j] == '}' {
+				body := string(r[i+2 : j])
+				if isName(body) {
+					return j + 1, body, hole, true
+				}
+				if v, _, found := strings.Cut(body, ":?"); found && isName(v) {
+					return j + 1, "", solid, true
+				}
+				return j + 1, "", hole, true
+			}
+			if strings.ContainsRune("$`\"'\\{", r[j]) {
+				return 0, "", 0, false
+			}
+		}
+		return 0, "", 0, false
+	case c == '_' || isAlnum(c):
+		j := i + 1
+		for j < len(r) && (r[j] == '_' || isAlnum(r[j])) {
+			j++
+		}
+		return j, string(r[i+1 : j]), hole, true
+	case strings.ContainsRune("@*#?!$-", c):
+		return i + 2, "", hole, true
+	}
+	return 0, "", 0, false
+}
+
+func rmWords(command string) ([]string, bool) {
+	var words, rm []string
+	var plain []int
 	var cur strings.Builder
-	open := false
+	open, expanded, unquoted := false, false, 0
+	env := map[string]string{}
 	flush := func() {
 		if open {
-			words = append(words, cur.String())
+			words, plain = append(words, cur.String()), append(plain, unquoted)
 			cur.Reset()
-			open = false
+			open, unquoted = false, 0
 		}
+	}
+	end := func() bool {
+		flush()
+		st, lead, exp := words, plain, expanded
+		words, plain, expanded = nil, nil, false
+		if rm != nil || len(st) == 0 {
+			return false
+		}
+		if st[0] == "rm" {
+			rm = st
+			return true
+		}
+		if len(st) == 2 && st[0] == "export" {
+			st, lead = st[1:], lead[1:]
+		}
+		if len(st) != 1 || exp {
+			return false
+		}
+		name, value, found := strings.Cut(st[0], "=")
+		if !found || !isName(name) || lead[0] < len(name)+1 || !strings.HasPrefix(value, "/") ||
+			strings.Trim(value, "/") == "" || strings.ContainsAny(value, " \t*?[]~") {
+			return false
+		}
+		env[name] = value
+		return true
 	}
 	r := []rune(command)
 	expand := func(i int) (int, bool) {
-		if i+1 >= len(r) {
+		next, name, kind, ok := expansion(r, i)
+		if !ok {
 			return 0, false
 		}
-		switch c := r[i+1]; {
-		case c == '(':
-			end, ok := closing(r, i+2)
-			return end, ok
-		case c == '{':
-			for j := i + 2; j < len(r); j++ {
-				if r[j] == '}' {
-					return j + 1, true
-				}
-				if strings.ContainsRune("$`\"'\\", r[j]) {
-					return 0, false
-				}
-			}
-			return 0, false
-		case c == '_' || isAlnum(c):
-			j := i + 1
-			for j < len(r) && (r[j] == '_' || isAlnum(r[j])) {
-				j++
-			}
-			return j, true
-		case strings.ContainsRune("@*#?!$-", c):
-			return i + 2, true
+		if value, known := env[name]; known && kind == hole {
+			cur.WriteString(value)
+		} else {
+			cur.WriteRune(kind)
 		}
-		return 0, false
+		open, expanded = true, true
+		return next, true
 	}
+	literal := true
 	for i := 0; i < len(r); {
 		c := r[i]
+		if !open {
+			literal = true
+		}
 		switch {
 		case c == ' ' || c == '\t':
 			flush()
 			i++
-		case c == '\'':
-			end := i + 1
-			for end < len(r) && r[end] != '\'' {
-				end++
-			}
-			if end >= len(r) {
+		case c == ';' || c == '\n' || c == '&' && i+1 < len(r) && r[i+1] == '&':
+			if !end() {
 				return nil, false
 			}
-			cur.WriteString(string(r[i+1 : end]))
-			open = true
-			i = end + 1
+			if i++; c == '&' {
+				i++
+			}
+		case c == '\'':
+			stop := i + 1
+			for stop < len(r) && r[stop] != '\'' {
+				stop++
+			}
+			if stop >= len(r) {
+				return nil, false
+			}
+			cur.WriteString(string(r[i+1 : stop]))
+			open, literal = true, false
+			i = stop + 1
 		case c == '"':
-			open = true
+			open, literal = true, false
 			i++
 			for {
 				if i >= len(r) {
@@ -123,46 +191,49 @@ func split(command string) ([]string, bool) {
 				case '\\', '`':
 					return nil, false
 				case '$':
-					end, ok := expand(i)
+					next, ok := expand(i)
 					if !ok {
 						return nil, false
 					}
-					cur.WriteRune(hole)
-					i = end
+					i = next
 				default:
 					cur.WriteRune(r[i])
 					i++
 				}
 			}
 		case c == '$':
-			end, ok := expand(i)
+			next, ok := expand(i)
 			if !ok {
 				return nil, false
 			}
-			cur.WriteRune(hole)
-			open = true
-			i = end
+			literal = false
+			i = next
 		case c == '`':
-			end := i + 1
-			for end < len(r) && r[end] != '`' {
-				end++
+			stop := i + 1
+			for stop < len(r) && r[stop] != '`' {
+				stop++
 			}
-			if end >= len(r) {
+			if stop >= len(r) {
 				return nil, false
 			}
 			cur.WriteRune(hole)
-			open = true
-			i = end + 1
-		case strings.ContainsRune(";|&<>(){}\\!#=", c):
+			open, expanded, literal = true, true, false
+			i = stop + 1
+		case strings.ContainsRune("|&<>(){}\\!#", c):
 			return nil, false
 		default:
 			cur.WriteRune(c)
 			open = true
+			if literal {
+				unquoted++
+			}
 			i++
 		}
 	}
-	flush()
-	return words, true
+	if !end() || rm == nil {
+		return nil, false
+	}
+	return rm, true
 }
 
 func closing(r []rune, i int) (int, bool) {
@@ -200,7 +271,8 @@ func isAlnum(c rune) bool {
 }
 
 func literal(part string) bool {
-	return part != "" && part != "." && part != ".." && !strings.ContainsAny(part, string(hole)+"*?[]~")
+	return part != "" && part != "." && part != ".." && !strings.ContainsAny(part, "*?[]~") &&
+		(!strings.ContainsRune(part, hole) || strings.ContainsRune(part, solid))
 }
 
 func safeTarget(word string) bool {
@@ -213,10 +285,10 @@ func safeTarget(word string) bool {
 	need := 1
 	first := parts[0]
 	switch {
-	case first == "~" || first == "" || strings.Trim(first, string(hole)) == "" && len(first) > 0:
+	case first == "~" || strings.Trim(first, string(hole)) == "":
 		need = 2
 		parts = parts[1:]
-	case strings.HasPrefix(first, "~") || strings.ContainsRune(first, hole):
+	case strings.HasPrefix(first, "~") || !literal(first) && first != ".":
 		return false
 	}
 	var kept []string

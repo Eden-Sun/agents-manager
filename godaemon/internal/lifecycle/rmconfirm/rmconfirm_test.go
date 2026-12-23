@@ -198,6 +198,17 @@ func TestPressesNothing(t *testing.T) {
 	}
 }
 
+func TestVariablesTheCommandProvesNonEmptyAreApproved(t *testing.T) {
+	for _, command := range []string{`rm -f "${D:?}"/*.png`, `D=/tmp/claude-1000/x; rm -rf "$D"/*`} {
+		g := newRig(t, "claude")
+		g.pane.show(with(t, "rm -rf /tmp/claude-1000/$X/a.png", command))
+		g.observe(2)
+		if !reflect.DeepEqual(g.pane.keys, enter) {
+			t.Errorf("%s: %v", command, g.pane.keys)
+		}
+	}
+}
+
 func TestTheOlderWrappedFixtureStaysManual(t *testing.T) {
 	b, err := os.ReadFile("../prompt/testdata/claude-2.1.281-dangerous-rm.txt")
 	if err != nil {

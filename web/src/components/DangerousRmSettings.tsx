@@ -52,7 +52,7 @@ export function DangerousRmSettings() {
         <input type="checkbox" checked={on ?? false} disabled={busy || on === null} onChange={(e) => void save(e.target.checked)} />
         <span>{t('自動同意防誤刪確認框（Dangerous rm）')}</span>
       </label>
-      <p className="turbo-settings-note">{t('目標可能變成 / 或家目錄的指令一律不自動同意，仍要你本人回答。')}</p>
+      <p className="turbo-settings-note">{t('目標可能變成 / 或家目錄的指令一律不自動同意，仍要你本人回答；變數寫成 ${VAR:?}，或同一行指令先指定成絕對路徑（D=/a/b; rm …）時視為非空。')}</p>
       {msg ? <p className="turbo-settings-error" role="alert">{msg}</p> : null}
     </section>
   )

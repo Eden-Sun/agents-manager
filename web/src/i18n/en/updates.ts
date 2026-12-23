@@ -510,7 +510,7 @@ export default {
   '所有執行中的 bot 都用自己的模型': 'All running bots use their own model',
   '防誤刪確認框': 'Dangerous rm confirmation',
   '自動同意防誤刪確認框（Dangerous rm）': 'Auto-approve the Dangerous rm confirmation',
-  '目標可能變成 / 或家目錄的指令一律不自動同意，仍要你本人回答。': 'Commands whose target could become / or the home directory are never auto-approved; you still answer those yourself.',
+  '目標可能變成 / 或家目錄的指令一律不自動同意，仍要你本人回答；變數寫成 ${VAR:?}，或同一行指令先指定成絕對路徑（D=/a/b; rm …）時視為非空。': 'Commands whose target could become / or the home directory are never auto-approved; you still answer those yourself. A variable counts as non-empty when written as ${VAR:?}, or when the same command line first assigns it an absolute path (D=/a/b; rm …).',
   '讀取極速模式設定失敗：{reason}': 'Could not load the turbo mode settings: {reason}',
   '極速模式：閒置時會自動重啟換成 Fable，對話接著用': 'Turbo mode: restarts onto Fable when idle and keeps the conversation',
   '極速模式已關：閒置時會自動重啟換回原本的模型，對話接著用': 'Turbo mode is off: restarts back to its own model when idle and keeps the conversation',
