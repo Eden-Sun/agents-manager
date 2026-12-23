@@ -2939,8 +2939,22 @@ function botIdsNeedingConversationReload(get: GetFn): string[] {
   return [...botIds]
 }
 
+const CONVERSATION_RELOAD_WIDTH = 3
+let conversationReloadEpoch = 0
+
 export async function reloadLoadedConversations(get: GetFn): Promise<void> {
-  for (const botId of botIdsNeedingConversationReload(get)) await get().loadMessages(botId)
+  const epoch = ++conversationReloadEpoch
+  const ids = botIdsNeedingConversationReload(get)
+  const selected = get().selectedBotId
+  const queue = selected && ids.includes(selected) ? [selected, ...ids.filter((id) => id !== selected)] : ids
+  const worker = async () => {
+    while (epoch === conversationReloadEpoch) {
+      const botId = queue.shift()
+      if (botId === undefined) return
+      await get().loadMessages(botId)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CONVERSATION_RELOAD_WIDTH, queue.length) }, worker))
 }
 
 const resyncTrigger = (() => {
@@ -2956,7 +2970,7 @@ const resyncTrigger = (() => {
       reloadUpstreamUpdates(set, get)
       void draftSync.load().catch(() => {})
       void get().refreshPanes()
-      for (const botId of botIdsNeedingConversationReload(get)) await get().loadMessages(botId)
+      await reloadLoadedConversations(get)
       } catch (e) {
       reportStateRefreshError(set, get, e)
     }
