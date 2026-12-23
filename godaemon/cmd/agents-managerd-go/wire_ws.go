@@ -38,6 +38,13 @@ func wirePushSocket(c *core) error {
 	return nil
 }
 
+func (c *core) socketOriginOK(host string, origins []string) bool {
+	if c.rt.Mode != ports.ModeLive || c.hosts.external == nil {
+		return access.OriginOK(host, origins, false, nil)
+	}
+	return access.OriginOK(host, origins, c.hosts.external.AllowLAN(), access.ParseHosts(os.Getenv("AM_ALLOWED_HOSTS")))
+}
+
 func (c *core) liveSocketCheck(d *deps.Deps) func(context.Context) bool {
 	if d == nil || !d.Standalone || d.DataDir == "" || d.DB == nil {
 		return func(context.Context) bool { return false }

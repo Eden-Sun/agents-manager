@@ -7,6 +7,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpx"
 )
 
 const (
@@ -139,7 +141,7 @@ func originOK(host string, origins []string, allowLAN bool, extra []string) bool
 }
 
 func isLoopbackHost(authority string) bool {
-	switch asciiLower(hostPart(strings.TrimSpace(authority))) {
+	switch asciiLower(httpx.StripPort(strings.TrimSpace(authority))) {
 	case "127.0.0.1", "localhost", "[::1]":
 		return true
 	}
@@ -147,7 +149,7 @@ func isLoopbackHost(authority string) bool {
 }
 
 func lanHostOK(authority string, extra []string) bool {
-	host := asciiLower(hostPart(strings.TrimSpace(authority)))
+	host := asciiLower(httpx.StripPort(strings.TrimSpace(authority)))
 	if host == "" {
 		return false
 	}
@@ -172,27 +174,6 @@ func lanHostOK(authority string, extra []string) bool {
 		}
 	}
 	return false
-}
-
-func hostPart(a string) string {
-	i := strings.LastIndexByte(a, ':')
-	if i < 0 {
-		return a
-	}
-	tail := a[i+1:]
-	if tail == "" || !allDigits(tail) {
-		return a
-	}
-	return a[:i]
-}
-
-func allDigits(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 func allLabelBytes(s string) bool {

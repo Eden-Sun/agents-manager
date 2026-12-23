@@ -427,3 +427,32 @@ func TestFetchLatestRefusesKindsWithoutASource(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestUnpinnedSourcesAreCappedWhileReading(t *testing.T) {
+	for name, fetch := range map[string]func(*fakeHTTP) error{
+		"npm latest": func(h *fakeHTTP) error {
+			h.routes[npmClaudeLatestURL] = route{endless: true}
+			_, err := fetchLatest(h, "claude", fastDelays)
+			return err
+		},
+		"changelog": func(h *fakeHTTP) error {
+			h.routes[claudeChangelogURL] = route{endless: true}
+			_, err := fetchFeed(h, "claude", testSource(), fastDelays)
+			return err
+		},
+		"agy manifest": func(h *fakeHTTP) error {
+			h.routes[agyManifestBase+"/linux_amd64.json"] = route{endless: true}
+			_, err := fetchManifest(h, "linux_amd64")
+			return err
+		},
+	} {
+		h := newFakeHTTP(map[string]route{})
+		err := fetch(h)
+		if err == nil || !strings.Contains(err.Error(), "超過") {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+		if h.produced > 2*int(maxSourceBytes+1) {
+			t.Fatalf("%s: produced %d bytes before refusing", name, h.produced)
+		}
+	}
+}

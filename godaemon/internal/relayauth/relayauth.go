@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -30,10 +31,8 @@ func forbidden(reason, message string) *ports.LcError {
 func mismatch() *ports.LcError { return forbidden("relay_from_mismatch", mismatchMessage) }
 
 func headerStr(v string) (string, bool) {
-	for i := 0; i < len(v); i++ {
-		if b := v[i]; b != '\t' && (b < 32 || b >= 127) {
-			return "", false
-		}
+	if !httpx.HeaderTextOK(v) {
+		return "", false
 	}
 	return v, true
 }

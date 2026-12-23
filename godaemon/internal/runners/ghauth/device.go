@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptrace"
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
@@ -19,6 +19,7 @@ const (
 	deviceTransientMaxBackoff = 30 * time.Second
 	httpConnectTimeout        = 10 * time.Second
 	httpTimeout               = 20 * time.Second
+	httpMaxBody               = 1 << 20
 	maxDeviceSeconds          = 1 << 32
 )
 
@@ -201,13 +202,13 @@ func (s Service) postForm(ctx context.Context, url, form string) (httpReply, err
 	req.Header.Set("User-Agent", "agents-manager")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	client := http.Client{Transport: s.d.HTTP}
+	client := http.Client{Transport: s.d.HTTP, Timeout: httpTimeout}
 	res, err := client.Do(req)
 	if err != nil {
 		return httpReply{}, sendErr
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(res.Body)
+	raw, err := httpx.ReadCapped(res.Body, httpMaxBody)
 	if err != nil {
 		return httpReply{status: res.StatusCode, readErr: errors.New("error decoding response body")}, nil
 	}

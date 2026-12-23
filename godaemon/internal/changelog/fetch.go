@@ -21,6 +21,7 @@ const (
 	requestTimeout  = 20 * time.Second
 	maxRedirects    = 10
 	maxFeedBytes    = 2 * 1024 * 1024
+	maxSourceBytes  = 16 * 1024 * 1024
 	maxPointerBytes = 256
 )
 
@@ -125,9 +126,12 @@ func (s *Service) getFeed(ctx context.Context, url string) (string, error) {
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return "", fmt.Errorf("抓 CHANGELOG 失敗：HTTP %s", statusText(resp.StatusCode))
 	}
-	raw, err := readBody(ctx, resp.Body, "CHANGELOG")
+	raw, err := readBody(ctx, io.LimitReader(resp.Body, maxSourceBytes+1), "CHANGELOG")
 	if err != nil {
 		return "", err
+	}
+	if len(raw) > maxSourceBytes {
+		return "", fmt.Errorf("抓 CHANGELOG 失敗：內容超過 %d 位元組", maxSourceBytes)
 	}
 	return utf8lossy.String(raw), nil
 }

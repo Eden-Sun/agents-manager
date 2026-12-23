@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -16,6 +16,7 @@ import (
 const (
 	modelsURL     = "https://" + OfficialHost + "/v1/models?limit=1000"
 	modelsTimeout = 30 * time.Second
+	modelsMaxBody = 8 << 20
 	apiVersion    = "2023-06-01"
 )
 
@@ -51,7 +52,7 @@ func (c ModelsClient) ModelsPage(ctx context.Context, key string, after *string)
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return nil, fmt.Errorf("models API 回 HTTP %d", res.StatusCode)
 	}
-	raw, err := io.ReadAll(res.Body)
+	raw, err := httpx.ReadCapped(res.Body, modelsMaxBody)
 	if err != nil {
 		return nil, errors.New("models 回應不是 JSON")
 	}

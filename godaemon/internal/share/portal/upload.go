@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
 )
@@ -229,7 +230,7 @@ func (p *Portal) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	contentType := ""
-	if cts := r.Header.Values("Content-Type"); len(cts) > 0 && validHeaderText(cts[0]) {
+	if cts := r.Header.Values("Content-Type"); len(cts) > 0 && httpx.HeaderTextOK(cts[0]) {
 		contentType = cts[0]
 	}
 	var rawName string

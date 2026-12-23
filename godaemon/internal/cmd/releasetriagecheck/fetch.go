@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 )
@@ -135,7 +134,7 @@ func fetchLatest(c HTTPClient, kind string, delays []time.Duration) (string, err
 	if resp.Status < 200 || resp.Status > 299 {
 		return "", fmt.Errorf("%s 上游版本回 HTTP %d", kind, resp.Status)
 	}
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := readCapped(resp.Body, maxSourceBytes)
 	if err != nil {
 		return "", fmt.Errorf("讀 %s 上游版本回應失敗：%w", kind, err)
 	}
@@ -165,7 +164,7 @@ func fetchFeed(c HTTPClient, kind string, src FeedSource, delays []time.Duration
 	if resp.Status < 200 || resp.Status > 299 {
 		return "", fmt.Errorf("抓 CHANGELOG 失敗：HTTP %d", resp.Status)
 	}
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := readCapped(resp.Body, maxSourceBytes)
 	if err != nil {
 		return "", fmt.Errorf("讀 CHANGELOG 失敗：%w", err)
 	}

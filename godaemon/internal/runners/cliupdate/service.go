@@ -77,6 +77,7 @@ type Service struct {
 	wg         sync.WaitGroup
 	closed     bool
 	recoveries map[string]recoveryState
+	finished   finishedSignal
 }
 
 func New(lifetime context.Context, d Deps) (*Service, error) {
@@ -236,6 +237,7 @@ func decodeResult(raw string) (map[string]any, error) {
 }
 
 func (s *Service) finishRow(ctx context.Context, id string, v map[string]any) (map[string]any, finishState) {
+	defer s.finished.fire()
 	status := "failed"
 	if v["ok"] == true {
 		status = "done"

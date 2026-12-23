@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	poll       = 500 * time.Millisecond
-	chainLimit = 30 * time.Minute
+	fallbackPoll = 15 * time.Second
+	chainLimit   = 30 * time.Minute
 )
 
 var ErrMissingDeps = errors.New("update chain: every dependency is required")
@@ -45,6 +45,7 @@ func memberRows(members []Member) []map[string]any {
 
 type Updates interface {
 	StartChained(ctx context.Context, h http.Header, host string, kind, target *string, runner cliupdate.Runner, chainID *string) (map[string]any, error)
+	Finished() <-chan struct{}
 }
 
 type Hosts interface {
@@ -79,6 +80,7 @@ type Service struct {
 	wg      sync.WaitGroup
 	closed  bool
 	driving map[string]bool
+	recheck time.Duration
 }
 
 func New(lifetime context.Context, d Deps) (*Service, error) {
@@ -86,7 +88,7 @@ func New(lifetime context.Context, d Deps) (*Service, error) {
 		return nil, ErrMissingDeps
 	}
 	ctx, cancel := context.WithCancel(lifetime)
-	return &Service{d: d, ctx: ctx, cancel: cancel, driving: map[string]bool{}}, nil
+	return &Service{d: d, ctx: ctx, cancel: cancel, driving: map[string]bool{}, recheck: fallbackPoll}, nil
 }
 
 func (s *Service) Close() {
@@ -107,14 +109,13 @@ func (s *Service) track() (func(), bool) {
 	return s.wg.Done, true
 }
 
-func pause(ctx context.Context) bool {
-	t := time.NewTimer(poll)
+func await(ctx context.Context, changed <-chan struct{}, atMost time.Duration) {
+	t := time.NewTimer(atMost)
 	defer t.Stop()
 	select {
 	case <-ctx.Done():
-		return false
+	case <-changed:
 	case <-t.C:
-		return true
 	}
 }
 

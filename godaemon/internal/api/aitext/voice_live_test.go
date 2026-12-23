@@ -204,3 +204,56 @@ func TestVoiceLiveRejectsBadToken(t *testing.T) {
 		t.Fatalf("resp = %v", resp)
 	}
 }
+
+func dialVoiceLiveFrom(t *testing.T, srv *httptest.Server, origin string) (int, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/bots/fake/voice/live?token=test-token"
+	conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {origin}}})
+	if conn != nil {
+		_ = conn.CloseNow()
+	}
+	status := 0
+	if resp != nil {
+		status = resp.StatusCode
+	}
+	return status, err
+}
+
+func TestVoiceLiveAppliesTheSharedOriginRule(t *testing.T) {
+	srv := voiceLiveTestServer(t, &fakeLiveConn{}, nil)
+	for _, origin := range []string{srv.URL, "http://localhost:5173", "http://127.0.0.1:9"} {
+		if status, err := dialVoiceLiveFrom(t, srv, origin); err != nil {
+			t.Fatalf("loopback origin %q refused: status=%d err=%v", origin, status, err)
+		}
+	}
+	for _, origin := range []string{"http://evil.example", "http://192.168.1.5:7788", "null", "http://localhost:5173/x", "ftp://localhost"} {
+		if status, err := dialVoiceLiveFrom(t, srv, origin); err == nil || status != http.StatusUnauthorized {
+			t.Fatalf("origin %q: status=%d err=%v", origin, status, err)
+		}
+	}
+}
+
+func TestVoiceLiveAsksTheConfiguredOriginRule(t *testing.T) {
+	srv := voiceLiveTestServer(t, &fakeLiveConn{}, nil)
+	rt := *current.Load()
+	var askedHost string
+	var askedOrigins []string
+	allow := false
+	rt.OriginOK = func(host string, origins []string) bool {
+		askedHost, askedOrigins = host, origins
+		return allow
+	}
+	current.Store(&rt)
+	if status, err := dialVoiceLiveFrom(t, srv, srv.URL); err == nil || status != http.StatusUnauthorized {
+		t.Fatalf("a refused origin opened the socket: status=%d err=%v", status, err)
+	}
+	if askedHost != strings.TrimPrefix(srv.URL, "http://") || len(askedOrigins) != 1 || askedOrigins[0] != srv.URL {
+		t.Fatalf("asked host=%q origins=%v", askedHost, askedOrigins)
+	}
+	allow = true
+	if status, err := dialVoiceLiveFrom(t, srv, "http://192.168.1.5:7788"); err != nil {
+		t.Fatalf("an origin the configured rule allows was refused: status=%d err=%v", status, err)
+	}
+}

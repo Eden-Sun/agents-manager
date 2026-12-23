@@ -5,12 +5,12 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
@@ -36,7 +36,7 @@ type voiceLiveEnd struct {
 	DurationMs int64  `json:"duration_ms" serde:"default"`
 }
 
-func voiceLiveTokenOK(r *http.Request) bool {
+func voiceLiveTokenOK(r *http.Request, originOK func(host string, origins []string) bool) bool {
 	d := deps.Current()
 	if d == nil || d.UIToken == nil {
 		return false
@@ -44,11 +44,11 @@ func voiceLiveTokenOK(r *http.Request) bool {
 	if auth.CarriesChildCredentials(r.Header) || r.Header.Get("X-AM-Bot-Id") != "" || r.Header.Get("X-AM-Bot-Token") != "" {
 		return false
 	}
-	if origins := r.Header.Values("Origin"); len(origins) > 0 {
-		u, err := url.Parse(origins[0])
-		if err != nil || u.Host != r.Host {
-			return false
-		}
+	if originOK == nil {
+		originOK = func(host string, origins []string) bool { return access.OriginOK(host, origins, false, nil) }
+	}
+	if !originOK(r.Host, r.Header.Values("Origin")) {
+		return false
 	}
 	want, err := d.UIToken.Current()
 	if err != nil || want == "" {
@@ -63,7 +63,7 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 		deps.NotReady(w, r)
 		return
 	}
-	if !voiceLiveTokenOK(r) {
+	if !voiceLiveTokenOK(r, rt.OriginOK) {
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		return
 	}

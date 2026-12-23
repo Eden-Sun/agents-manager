@@ -20,6 +20,7 @@ type Runtime struct {
 	Translate *msgtranslate.Service
 	Voice     *voice.Service
 	Speech    *speech.Service
+	OriginOK  func(host string, origins []string) bool
 }
 
 var current atomic.Pointer[Runtime]
