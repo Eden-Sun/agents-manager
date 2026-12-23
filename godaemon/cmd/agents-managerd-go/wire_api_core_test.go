@@ -84,7 +84,7 @@ func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 	if s.Connected() || s.BotConnected(ctx, dbBot(), "local") || s.LaunchStale(dbBot(), dbRun()) || s.Deferred("b") || s.LocalShimStale("b", false) {
 		t.Fatal("unwired state sources never claim a connection, staleness or a deferral")
 	}
-	if rev, known := s.PolicyRevNow(dbBot(), nil, false); !known || rev == "" {
+	if rev, known := s.PolicyRevNow(ctx, dbBot(), nil, false); !known || rev == "" {
 		t.Fatal("the policy revision needs no wiring and is always known")
 	}
 }

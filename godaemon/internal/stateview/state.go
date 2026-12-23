@@ -50,7 +50,7 @@ type Sources interface {
 	LocalShimStale(botID string, hasRun bool) bool
 	BotConnected(ctx context.Context, bot db.Bot, host string) bool
 	RunValue(ctx context.Context, bot db.Bot, run *db.Run, last *cacheclock.LastTurn) (any, error)
-	PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool)
+	PolicyRevNow(ctx context.Context, bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool)
 	LaunchStale(bot db.Bot, run db.Run) bool
 	Deferred(botID string) bool
 	LowPriority(botID string) any
@@ -58,6 +58,10 @@ type Sources interface {
 	Turbo(ctx context.Context, bot db.Bot, run *db.Run) (effectiveModel, state any)
 	GitHub(ctx context.Context, projectID string) any
 	Top(ctx context.Context) (Top, error)
+}
+
+type RequestScoper interface {
+	ForRequest(ctx context.Context) Sources
 }
 
 type Builder struct {
@@ -167,6 +171,9 @@ func Platform() string {
 }
 
 func (b Builder) StateJSON(ctx context.Context) (map[string]any, error) {
+	if scoper, ok := b.Sources.(RequestScoper); ok {
+		b.Sources = scoper.ForRequest(ctx)
+	}
 	src := b.Sources
 	cfg, err := src.Config(ctx)
 	if err != nil {

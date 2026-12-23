@@ -22,7 +22,7 @@ func (b Builder) sharedBotFields(ctx context.Context, p db.Project, bot db.Bot, 
 	src := b.Sources
 	policyDrift := false
 	if f.hasRev {
-		if now, known := src.PolicyRevNow(bot, f.rolePolicy, f.shareBot); known {
+		if now, known := src.PolicyRevNow(ctx, bot, f.rolePolicy, f.shareBot); known {
 			policyDrift = now != f.recordedRev
 		}
 	}

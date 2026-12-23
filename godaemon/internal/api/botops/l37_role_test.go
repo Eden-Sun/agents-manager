@@ -131,12 +131,14 @@ type roleStateSources struct{ stateview.Sources }
 func (roleStateSources) Config(context.Context) (stateview.Config, error) {
 	return stateview.Config{}, nil
 }
-func (roleStateSources) StaleHosts() map[string]bool                              { return nil }
-func (roleStateSources) LocalShimStale(string, bool) bool                         { return false }
-func (roleStateSources) PolicyRevNow(db.Bot, map[string]any, bool) (string, bool) { return "", false }
-func (roleStateSources) LaunchStale(db.Bot, db.Run) bool                          { return false }
-func (roleStateSources) Deferred(string) bool                                     { return false }
-func (roleStateSources) Turbo(context.Context, db.Bot, *db.Run) (any, any)        { return nil, nil }
+func (roleStateSources) StaleHosts() map[string]bool      { return nil }
+func (roleStateSources) LocalShimStale(string, bool) bool { return false }
+func (roleStateSources) PolicyRevNow(context.Context, db.Bot, map[string]any, bool) (string, bool) {
+	return "", false
+}
+func (roleStateSources) LaunchStale(db.Bot, db.Run) bool                   { return false }
+func (roleStateSources) Deferred(string) bool                              { return false }
+func (roleStateSources) Turbo(context.Context, db.Bot, *db.Run) (any, any) { return nil, nil }
 func (roleStateSources) ClusterNames(projectID string, bots []db.Bot, runs map[string]db.Run) map[string]string {
 	return expertcluster.NamesByBot(expertcluster.ClustersOf(bots, runs, projectID))
 }

@@ -11,7 +11,7 @@ import (
 
 type paritySources struct{ clusterSources }
 
-func (paritySources) PolicyRevNow(_ db.Bot, _ map[string]any, isShare bool) (string, bool) {
+func (paritySources) PolicyRevNow(_ context.Context, _ db.Bot, _ map[string]any, isShare bool) (string, bool) {
 	if isShare {
 		return "rev-share", true
 	}

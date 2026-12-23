@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -98,10 +100,58 @@ func (s apiStateSources) refuse() error {
 	return apiPortMissing("stateview.Sources: " + strings.Join(names, ", "))
 }
 
-func (s apiStateSources) Config(ctx context.Context) (stateview.Config, error) {
+type apiStateRequest struct {
+	apiStateSources
+	refused error
+	flags   *requestSendNowFlags
+}
+
+var _ stateview.RequestScoper = apiStateSources{}
+
+func (s apiStateSources) ForRequest(context.Context) stateview.Sources {
+	return apiStateRequest{apiStateSources: s, refused: s.refuse(), flags: &requestSendNowFlags{src: apiSendNowFlags(s)}}
+}
+
+func (r apiStateRequest) Config(context.Context) (stateview.Config, error) {
+	if r.refused != nil {
+		return stateview.Config{}, r.refused
+	}
+	return r.config()
+}
+
+func (r apiStateRequest) RunValue(ctx context.Context, bot db.Bot, run *db.Run, last *cacheclock.LastTurn) (any, error) {
+	if r.refused != nil {
+		return nil, r.refused
+	}
+	return r.runValue(ctx, r.flags, bot, run, last), nil
+}
+
+func (r apiStateRequest) Top(ctx context.Context) (stateview.Top, error) {
+	if r.refused != nil {
+		return stateview.Top{}, r.refused
+	}
+	return r.top(ctx)
+}
+
+type requestSendNowFlags struct {
+	src        botstatus.SendNowFlags
+	once       sync.Once
+	codex, agy bool
+}
+
+func (f *requestSendNowFlags) SendNowFlags(ctx context.Context) (bool, bool) {
+	f.once.Do(func() { f.codex, f.agy = f.src.SendNowFlags(ctx) })
+	return f.codex, f.agy
+}
+
+func (s apiStateSources) Config(context.Context) (stateview.Config, error) {
 	if err := s.refuse(); err != nil {
 		return stateview.Config{}, err
 	}
+	return s.config()
+}
+
+func (s apiStateSources) config() (stateview.Config, error) {
 	cfg, err := s.c.hosts.cfg.Get()
 	if err != nil {
 		return stateview.Config{}, err
@@ -224,19 +274,37 @@ func (s apiStateSources) StaleHosts() map[string]bool {
 	return out
 }
 
+type shimVerdict struct {
+	size    int64
+	modTime time.Time
+	stale   bool
+}
+
+var localShimVerdicts sync.Map
+
 func (s apiStateSources) LocalShimStale(botID string, hasRun bool) bool {
 	dir, err := s.c.rt.RuntimeMeta.BotDir(botID)
 	if err != nil {
 		return hasRun
 	}
 	ctx, path := s.c.lifetime(), filepath.Join(dir, "bin", "herdr")
-	if !hasRun {
-		if _, err := s.c.rt.LocalFS.Stat(ctx, path); err != nil {
+	st, statErr := s.c.rt.LocalFS.Stat(ctx, path)
+	if statErr != nil {
+		localShimVerdicts.Delete(path)
+		if !hasRun {
 			return false
+		}
+	} else if v, ok := localShimVerdicts.Load(path); ok {
+		if v := v.(shimVerdict); v.size == st.Size() && v.modTime.Equal(st.ModTime()) {
+			return v.stale
 		}
 	}
 	body, err := s.c.rt.LocalFS.ReadFile(ctx, path, 0)
-	return err != nil || string(body) != herdrshim.HerdrShim()
+	stale := err != nil || string(body) != herdrshim.HerdrShim()
+	if statErr == nil && err == nil {
+		localShimVerdicts.Store(path, shimVerdict{size: st.Size(), modTime: st.ModTime(), stale: stale})
+	}
+	return stale
 }
 
 func (s apiStateSources) BotConnected(ctx context.Context, bot db.Bot, host string) bool {
@@ -259,13 +327,17 @@ func (s apiStateSources) RunValue(ctx context.Context, bot db.Bot, run *db.Run, 
 	if err := s.refuse(); err != nil {
 		return nil, err
 	}
+	return s.runValue(ctx, apiSendNowFlags(s), bot, run, last), nil
+}
+
+func (s apiStateSources) runValue(ctx context.Context, flags botstatus.SendNowFlags, bot db.Bot, run *db.Run, last *cacheclock.LastTurn) any {
 	return botstatus.RunValue(ctx, botstatus.Deps{
 		Counts:     s.c.lcRun.counts,
 		Overlay:    s.c.lcRun.run.Overlay,
 		CacheClock: s.c.lcTurn.ledger,
 		Clock:      s.c.rt.Clock,
-		Flags:      apiSendNowFlags(s),
-	}, bot, run, last), nil
+		Flags:      flags,
+	}, bot, run, last)
 }
 
 type apiSendNowFlags struct{ c *core }
@@ -279,13 +351,16 @@ func (f apiSendNowFlags) SendNowFlags(context.Context) (codexInstantInterrupt, a
 	return cfg.Codex.InstantInterrupt, cfg.Agy.SendNowSteer
 }
 
-func (s apiStateSources) PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool) {
-	decision, err := turbostate.Resolve(context.Background(), s.c.conn, bot)
+func (s apiStateSources) PolicyRevNow(ctx context.Context, bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool) {
+	decision, err := turbostate.Resolve(ctx, s.c.conn, bot)
 	var rev string
 	if err == nil {
 		rev, err = runtimeoverlay.PolicyRevNow(bot, rolePolicy, isShare, decision)
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", false
+		}
 		slog.Warn("cannot compute the runtime policy revision; drift is not reported", "bot", bot.ID, "error", err)
 		return "", false
 	}
@@ -322,6 +397,10 @@ func (s apiStateSources) Top(ctx context.Context) (stateview.Top, error) {
 	if err := s.refuse(); err != nil {
 		return stateview.Top{}, err
 	}
+	return s.top(ctx)
+}
+
+func (s apiStateSources) top(ctx context.Context) (stateview.Top, error) {
 	in := s.c.api.state
 	hosts, err := in.Hosts(ctx)
 	if err != nil {

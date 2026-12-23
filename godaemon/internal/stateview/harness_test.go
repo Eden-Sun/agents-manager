@@ -136,14 +136,16 @@ func (f *fakeSources) Previews(context.Context) (map[string]any, error) { return
 func (f *fakeSources) LimitHits(context.Context, []db.Bot) map[string]quota.LimitHit {
 	return f.limitHits
 }
-func (f *fakeSources) StaleHosts() map[string]bool                              { return nil }
-func (f *fakeSources) LocalShimStale(string, bool) bool                         { return false }
-func (f *fakeSources) BotConnected(context.Context, db.Bot, string) bool        { return f.connected }
-func (f *fakeSources) PolicyRevNow(db.Bot, map[string]any, bool) (string, bool) { return "", true }
-func (f *fakeSources) LaunchStale(db.Bot, db.Run) bool                          { return false }
-func (f *fakeSources) Deferred(string) bool                                     { return false }
-func (f *fakeSources) LowPriority(string) any                                   { return nil }
-func (f *fakeSources) GitHub(context.Context, string) any                       { return nil }
+func (f *fakeSources) StaleHosts() map[string]bool                       { return nil }
+func (f *fakeSources) LocalShimStale(string, bool) bool                  { return false }
+func (f *fakeSources) BotConnected(context.Context, db.Bot, string) bool { return f.connected }
+func (f *fakeSources) PolicyRevNow(context.Context, db.Bot, map[string]any, bool) (string, bool) {
+	return "", true
+}
+func (f *fakeSources) LaunchStale(db.Bot, db.Run) bool    { return false }
+func (f *fakeSources) Deferred(string) bool               { return false }
+func (f *fakeSources) LowPriority(string) any             { return nil }
+func (f *fakeSources) GitHub(context.Context, string) any { return nil }
 func (f *fakeSources) Turbo(_ context.Context, bot db.Bot, _ *db.Run) (any, any) {
 	return optStr(bot.Model), nil
 }
