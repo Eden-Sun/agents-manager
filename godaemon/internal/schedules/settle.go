@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
@@ -76,7 +77,13 @@ func sameID(a, b *string) bool {
 	return *a == *b
 }
 
+const settleModelBudget = outcomeTimeout
+
 func Settle(ctx context.Context, store *db.CoreStore, now string, model schedcore.Model) ([]Transition, error) {
+	return settleWithin(ctx, store, now, model, settleModelBudget)
+}
+
+func settleWithin(ctx context.Context, store *db.CoreStore, now string, model schedcore.Model, budget time.Duration) ([]Transition, error) {
 	var queued []Occurrence
 	if err := store.Read(func(q db.CoreConn) error {
 		var err error
@@ -87,8 +94,16 @@ func Settle(ctx context.Context, store *db.CoreStore, now string, model schedcor
 	}
 	var out []Transition
 	var errs []error
+	started, asked := time.Now(), false
+	mayAsk := func() bool {
+		if asked && time.Since(started) >= budget {
+			return false
+		}
+		asked = true
+		return true
+	}
 	for _, occ := range queued {
-		tr, err := settleOne(ctx, store, occ, now, model)
+		tr, err := settleOne(ctx, store, occ, now, model, mayAsk)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("occurrence %s：%w", occ.ID, err))
 			continue
@@ -100,7 +115,7 @@ func Settle(ctx context.Context, store *db.CoreStore, now string, model schedcor
 	return out, errors.Join(errs...)
 }
 
-func settleOne(ctx context.Context, store *db.CoreStore, occ Occurrence, now string, model schedcore.Model) (*Transition, error) {
+func settleOne(ctx context.Context, store *db.CoreStore, occ Occurrence, now string, model schedcore.Model, mayAsk func() bool) (*Transition, error) {
 	var (
 		turn   *turnRow
 		reply  *replyRow
@@ -120,6 +135,9 @@ func settleOne(ctx context.Context, store *db.CoreStore, occ Occurrence, now str
 	}
 	next, errTxt, limit = classifyTurn(turn)
 	if next == "" {
+		return nil, nil
+	}
+	if asksModel(next, limit, reply, model) && !mayAsk() {
 		return nil, nil
 	}
 	outcome := settleOutcome(ctx, next, limit, reply, model)
@@ -237,6 +255,10 @@ func classifyTurn(t *turnRow) (next string, errTxt *string, limit bool) {
 		return "failed", &msg, false
 	}
 	return "", nil, false
+}
+
+func asksModel(next string, limit bool, reply *replyRow, model schedcore.Model) bool {
+	return model != nil && !limit && reply != nil && (next == "done" || next == "failed")
 }
 
 func settleOutcome(ctx context.Context, next string, limit bool, reply *replyRow, model schedcore.Model) string {
