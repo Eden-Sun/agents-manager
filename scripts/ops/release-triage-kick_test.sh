@@ -146,6 +146,35 @@ AM_BINARY="" AM_DATA_DIR="$ROOT" /bin/bash "$SCRIPT"
 equals "Go release-triage-check" "$(wc -l < "$AGM_DIR/check.log" | tr -d ' ')" "4"
 teardown
 
+engine_case() {
+  setup
+  mk_empty claude; mk_empty codex
+  mkdir -p "$AGM_REPO/target/release"
+  cp "$AM_BINARY" "$AGM_REPO/target/release/agents-managerd-go"
+  printf '#!/bin/bash\necho legacy >> "$AGM_DIR/legacy.log"\nexit 1\n' > "$AGM_REPO/target/release/agents-managerd"
+  chmod +x "$AGM_REPO/target/release/agents-managerd"
+  ln -s "$ROOT/triage" "$AGM_REPO/target/release/triage"
+  [ -z "$2" ] || printf '%s\n' "$2" > "$ROOT/daemon.engine"
+  AM_BINARY="" AM_DATA_DIR="$ROOT" AM_DAEMON_ENGINE="$3" /bin/bash "$SCRIPT"
+  equals "${1}：用 Go binary 檢查四個 kind" "$(wc -l < "$AGM_DIR/check.log" 2>/dev/null | tr -d ' ')" "4"
+  equals "${1}：不叫舊的 agents-managerd" "$([ -e "$AGM_DIR/legacy.log" ] && echo called || echo no)" "no"
+  teardown
+}
+engine_case "沒有選擇檔也沒有環境變數" "" ""
+engine_case "選擇檔寫 rust" "rust" ""
+engine_case "AM_DAEMON_ENGINE=rust" "" "rust"
+
+setup
+mk_empty claude; mk_empty codex
+mkdir -p "$AGM_REPO/target/release"
+cp "$AM_BINARY" "$AGM_REPO/target/release/agents-managerd-go"
+printf 'python\n' > "$ROOT/daemon.engine"
+rc=0
+AM_BINARY="" AM_DATA_DIR="$ROOT" AM_DAEMON_ENGINE="" /bin/bash "$SCRIPT" || rc=$?
+equals "選擇檔內容無效：結束碼 1" "$rc" "1"
+equals "選擇檔內容無效：不檢查" "$([ -e "$AGM_DIR/check.log" ] && echo checked || echo no)" "no"
+teardown
+
 setup
 mk_empty claude; mk_empty codex
 /bin/bash "$SCRIPT" >"$ROOT/empty.out" 2>"$ROOT/empty.err"

@@ -14,7 +14,7 @@ if [ -z "${AM_BINARY:-}" ]; then
     [ -f "$selector" ] && [ ! -L "$selector" ] || exit 1
     engine=$(tr -d '[:space:]' < "$selector") || exit 1
   fi
-  case "${engine:-rust}" in rust) ;; go) BIN="$BIN-go" ;; *) exit 1 ;; esac
+  case "${engine:-go}" in rust | go) BIN="$BIN-go" ;; *) exit 1 ;; esac
 fi
 AGM="$DIR/bin/agm"
 LOG="$DIR/release-triage.log"
