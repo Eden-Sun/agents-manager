@@ -1,6 +1,5 @@
 # 預編譯的 agents-managerd（UI 已嵌入）：推 v* tag 時建四個平台並發 GitHub Release（說明取自 docs/releases/<tag>.md）；
 # 手動觸發只建 artifact、不發 release（用來先試建置）。
-# 推 tag 時先等該 commit 的 ubuntu-ci commit status 轉綠（最多 60 分鐘）才建置與發佈；紅的或一直沒有就失敗。
 name: Release
 
 on:
