@@ -14,7 +14,7 @@ LSOF="${LSOF_BIN:-lsof}"
 
 TARGET="${CUTOVER_TARGET:-ubuntu@agm-host}"
 TARGET_NAME="${CUTOVER_TARGET_NAME:-agm-host}"
-SRC_REPO="${CUTOVER_SRC_REPO:-/Users/me/project/agents-manager}"
+SRC_REPO="${CUTOVER_SRC_REPO:-$HOME/project/agents-manager}"
 DST_REPO="${CUTOVER_DST_REPO:-/home/user/project/agents-manager}"
 SRC_DATA="${CUTOVER_SRC_DATA:-$HOME/.config/agents-manager}"
 DST_DATA="${CUTOVER_DST_DATA:-/home/user/.config/agents-manager}"

@@ -107,7 +107,7 @@ silently ignored unlisted keys — `StandardOutPath`/`StandardErrorPath` among t
 ops-alert channel, so a drifted log path would have shown green. Issue #499.)
 
 A `com.agm.*` job in `~/Library/LaunchAgents/` that is not in the manifest is reported `extra` (a schedule with no
-version control). Paths and `gui/501` are hard-coded to the dev machine, as in `herdr-full-restart.sh`.
+version control). Paths and `gui/501` in that manifest are hard-coded to the dev machine.
 **This only covers version control and comparison; it does not install or call `launchctl`.**
 
 ### systemd user units (Linux; issue #677)
@@ -920,7 +920,7 @@ originally only in `AGM/bin/`. **No launchd schedule**; run by hand.
   `ps -axo pid=,args=`: the first word's basename is `herdr` and the first positional argument after skipping flags
   (`--session`/`--machine` with their values) is `server`; only those pids get TERM, and any still alive after 5 s get KILL
   (shared by the macOS and Linux sections).
-- Paths and uid (`gui/501`) are hard-coded to the dev machine — existing behaviour kept when the script entered the repo.
+- The macOS section takes the home directory from `$HOME`, the launchd domain from `gui/$(id -u)` and `herdr` from `PATH` (`/opt/homebrew/bin` first), like the Linux section. Mac not verified: the change was checked only by the stubbed test on Linux.
 - **Linux host** (issue #677): follows the section at the top of the file. herdr servers are supervised by the systemd user
   unit `herdr@<session>.service` (`scripts/ops/systemd/herdr@.service`, installed and compared by `ops-sync` together with
   the `com.agm.*` units). It records the `herdr@*.service` units that were active → stops them → kills leftover servers →

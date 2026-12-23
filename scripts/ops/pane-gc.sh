@@ -16,7 +16,7 @@ if [ "${#MAX_AGE}" -gt 9 ]; then
   echo "pane-gc: PANE_GC_MAX_AGE 超出範圍，跳過 pane 回收" >> "$LOG"
   exit 0
 fi
-export PATH="/opt/homebrew/bin:/Users/me/.local/bin:$PATH"
+export PATH="/opt/homebrew/bin:$HOME/.local/bin:$PATH"
 command -v herdr >/dev/null || { echo "pane-gc: herdr 不在 PATH" >> "$LOG"; exit 0; }
 
 etime_secs() {

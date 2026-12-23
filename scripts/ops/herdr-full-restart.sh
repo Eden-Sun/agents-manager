@@ -69,21 +69,25 @@ log "== done (failed)"
 exit 1
 fi
 
-LOG=/Users/me/.config/agents-manager/supervisor/AGM/herdr-full-restart.log
+AGM_LOG_DIR="$HOME/.config/agents-manager/supervisor/AGM"
+LOG="${AGM_LOG_DIR}/herdr-full-restart.log"
+mkdir -p "$AGM_LOG_DIR"
 log(){ echo "$(date '+%F %T') $*" >> "$LOG"; }
-export PATH=/opt/homebrew/bin:/Users/me/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export PATH="/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+GUI="gui/$(id -u)"
+AGENTS="$HOME/Library/LaunchAgents"
 sleep 3
 log "== full restart start (user order 2026-09-22)"
 log "servers before: $(server_pids | tr '\n' ' ')"
-launchctl bootout gui/501/dev.agents-manager.herdr-agents-manager 2>>"$LOG"; log "bootout agents-manager rc=$?"
-launchctl bootout gui/501/dev.agents-manager.herdr-am-attach-remote 2>>"$LOG"; log "bootout am-attach-remote rc=$?"
+launchctl bootout "$GUI/dev.agents-manager.herdr-agents-manager" 2>>"$LOG"; log "bootout agents-manager rc=$?"
+launchctl bootout "$GUI/dev.agents-manager.herdr-am-attach-remote" 2>>"$LOG"; log "bootout am-attach-remote rc=$?"
 kill_servers
 log "servers after kill: $(server_pids | tr '\n' ' ')"
-for s in /Users/me/.config/herdr/herdr.sock /Users/me/.config/herdr/sessions/*/herdr.sock /Users/me/.config/herdr/sessions/*/herdr-client.sock /Users/me/.config/herdr/herdr-client.sock; do [ -S "$s" ] && rm -f "$s"; done
-launchctl bootstrap gui/501 /Users/me/Library/LaunchAgents/dev.agents-manager.herdr-agents-manager.plist 2>>"$LOG"; log "bootstrap agents-manager rc=$?"
-launchctl bootstrap gui/501 /Users/me/Library/LaunchAgents/dev.agents-manager.herdr-am-attach-remote.plist 2>>"$LOG"; log "bootstrap am-attach-remote rc=$?"
-cd /Users/me || { log "FAIL: cd /Users/me 失敗，沒有起 default server"; exit 1; }
-nohup /opt/homebrew/bin/herdr server >/tmp/herdr-default.log 2>&1 < /dev/null &
+for s in "$HOME/.config/herdr/herdr.sock" "$HOME"/.config/herdr/sessions/*/herdr.sock "$HOME"/.config/herdr/sessions/*/herdr-client.sock "$HOME/.config/herdr/herdr-client.sock"; do [ -S "$s" ] && rm -f "$s"; done
+launchctl bootstrap "$GUI" "$AGENTS/dev.agents-manager.herdr-agents-manager.plist" 2>>"$LOG"; log "bootstrap agents-manager rc=$?"
+launchctl bootstrap "$GUI" "$AGENTS/dev.agents-manager.herdr-am-attach-remote.plist" 2>>"$LOG"; log "bootstrap am-attach-remote rc=$?"
+cd "$HOME" || { log "FAIL: cd HOME 失敗，沒有起 default server"; exit 1; }
+nohup herdr server >/tmp/herdr-default.log 2>&1 < /dev/null &
 DEFAULT_PID=$!
 disown
 

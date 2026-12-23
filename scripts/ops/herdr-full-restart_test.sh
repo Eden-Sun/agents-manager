@@ -8,29 +8,30 @@ FAIL=0
 exists() { [ -e "$2" ] && { echo "ok   - $1"; PASS=$((PASS + 1)); } || { echo "FAIL - $1（$2 不見了）"; FAIL=$((FAIL + 1)); }; }
 gone() { [ ! -e "$2" ] && { echo "ok   - $1"; PASS=$((PASS + 1)); } || { echo "FAIL - $1（$2 還在）"; FAIL=$((FAIL + 1)); }; }
 
-for pat in '/Users/me/.config/agents-manager/supervisor/AGM/herdr-full-restart.log' \
-           '/Users/me/.config/herdr' '/opt/homebrew/bin/herdr' \
-           '/Users/me/Library/LaunchAgents' '/tmp/herdr-default.log' 'cd /Users/me'; do
+for pat in '/tmp/herdr-default.log' '^nohup herdr server' 'gui/$(id -u)' '$HOME/Library/LaunchAgents'; do
   grep -q -- "${pat}" "${SRC}" || { echo "FAIL - 原腳本找不到 '${pat}'，測試的路徑替換要更新"; exit 1; }
 done
+equals "腳本不寫死任何 macOS 帳號的家目錄" "$(grep -c '/Users/' "$SRC")" "0"
+equals "腳本不寫死 launchd 的 uid" "$(grep -cE 'gui/[0-9]' "$SRC")" "0"
 
 mksock() { python3 -c 'import socket,sys
 s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$1"; }
 
 setup() {
   ROOT="$(mktemp -d)"
-  FIX="$ROOT/fix"; HERDR="$ROOT/herdr"
+  FIX="$ROOT/fix"; MHOME="$ROOT/home"; HERDR="$MHOME/.config/herdr"
   BIN="$ROOT/fakebin"
-  mkdir -p "$FIX" "$HERDR/sessions/a" "$HERDR/sessions/b" "$ROOT/LaunchAgents" "$ROOT/agm/bin" "$BIN"
+  mkdir -p "$FIX" "$HERDR/sessions/a" "$HERDR/sessions/b" "$MHOME/Library/LaunchAgents" "$MHOME/.config/agents-manager/supervisor/AGM" "$ROOT/agm/bin" "$BIN"
   printf '#!/bin/bash\necho "herdr $*" >> "%s/calls.log"\n' "$FIX" > "$BIN/herdr"
   chmod 755 "$BIN/herdr"
-  LOG="$ROOT/agm/herdr-full-restart.log"
+  LOG="$MHOME/.config/agents-manager/supervisor/AGM/herdr-full-restart.log"
   SCRIPT="$ROOT/agm/bin/herdr-full-restart.sh"
   echo "7422
 7459" > "$FIX/servers"
   echo 0 > "$FIX/launchctl.rc"
   echo running > "$FIX/default.status"
   echo Darwin > "$FIX/uname"
+  echo 501 > "$FIX/uid"
   : > "$FIX/units"; echo 0 > "$FIX/active.rc"
   {
     echo '#!/bin/bash'
@@ -44,22 +45,18 @@ setup() {
       echo "9004 herdr pane list server"; }'
     echo 'sleep() { :; }'
     echo 'uname() { cat "$FIX/uname"; }'
+    echo 'id() { cat "$FIX/uid"; }'
     echo 'systemctl() { echo "systemctl $* XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}" >> "$FIX/calls.log"; case "$2" in list-units) cat "$FIX/units" ;; is-active) return "$(cat "$FIX/active.rc")" ;; esac; return 0; }'
     echo 'herdr() { echo "herdr $*" >> "$FIX/calls.log"; case "$*" in "session list") echo "default              $(cat "$FIX/default.status")" ;; esac; return 0; }'
     tail -n +2 "$SRC" \
-      | sed -e "s#/Users/me/.config/agents-manager/supervisor/AGM/herdr-full-restart.log#${LOG}#g" \
-            -e "s#/Users/me/.config/herdr#${HERDR}#g" \
-            -e "s#^export PATH=.*#export PATH=${BIN}:/usr/bin:/bin#" \
-            -e "s#/opt/homebrew/bin/herdr#${BIN}/herdr#g" \
-            -e "s#/Users/me/Library/LaunchAgents#${ROOT}/LaunchAgents#g" \
-            -e "s#/tmp/herdr-default.log#${ROOT}/herdr-default.log#g" \
-            -e "s#cd /Users/me #cd ${ROOT} #"
+      | sed -e "s#^export PATH=.*#export PATH=${BIN}:/usr/bin:/bin#" \
+            -e "s#/tmp/herdr-default.log#${ROOT}/herdr-default.log#g"
   } > "$SCRIPT"
   chmod 755 "$SCRIPT"
   : > "$LOG"
 }
 teardown() { rm -rf "$ROOT"; }
-run() { bash "$SCRIPT"; echo $?; }
+run() { HOME="$MHOME" bash "$SCRIPT"; echo $?; }
 
 setup
 equals "副本裡 launchctl 已被函式攔截" "$(grep -c '^launchctl() {' "$SCRIPT")" "1"
@@ -67,7 +64,7 @@ equals "副本裡 kill／ps 已被函式攔截" "$(grep -cE '^(kill|ps)\(\) \{' 
 # canary-gap: 這一行是**斷言字串**，不是指派——它在檢查副本裡被改寫成的 PATH 長什麼樣。
 equals "副本的 PATH（macOS 與 Linux 兩段）都只指到測試用的 fakebin" "$(grep '^export PATH=' "$SCRIPT" | sort -u)" "export PATH=${BIN}:/usr/bin:/bin"
 equals "副本裡 systemctl 已被函式攔截" "$(grep -c '^systemctl() {' "$SCRIPT")" "1"
-equals "nohup 起 server 那行指到測試樁" "$(grep -c "^nohup ${BIN}/herdr server" "$SCRIPT")" "1"
+equals "nohup 起 server 那行指到測試樁" "$(grep -c "^nohup herdr server" "$SCRIPT")" "1"
 equals "不再用 macOS 沒有的 setsid（只看會被執行的行，註解照樣可以解釋原因）" \
   "$(grep -cE '^[^#]*[^[:alnum:]_]setsid|^setsid' "$SCRIPT")" "0"
 equals "起 server 那行沒有跟 cd 串成 && 清單" "$(grep -cE '^[^#]*cd .* && nohup' "$SRC")" "0" 
@@ -87,13 +84,26 @@ check "兩顆 server 都收到 TERM" "kill -TERM 7459" "$FIX/calls.log"
 check_no "不再用 pkill -f 的 pattern 比對" "pkill" "$SCRIPT"
 check_no "別人的行程（argv 恰好有 herdr 與 server）一顆都沒被碰" "kill .* 900[1-4]" "$FIX/calls.log"
 check "TERM 之後 server 清空（log 的 after kill 是空的）" "servers after kill: $" "$LOG"
-check "bootstrap agents-manager" "bootstrap gui/501 $ROOT/LaunchAgents/dev.agents-manager.herdr-agents-manager.plist" "$FIX/calls.log"
-check "bootstrap am-attach-remote" "bootstrap gui/501 $ROOT/LaunchAgents/dev.agents-manager.herdr-am-attach-remote.plist" "$FIX/calls.log"
+check "bootstrap agents-manager" "bootstrap gui/501 $MHOME/Library/LaunchAgents/dev.agents-manager.herdr-agents-manager.plist" "$FIX/calls.log"
+check "bootstrap am-attach-remote" "bootstrap gui/501 $MHOME/Library/LaunchAgents/dev.agents-manager.herdr-am-attach-remote.plist" "$FIX/calls.log"
 check "收尾問 session list" "herdr session list" "$FIX/calls.log"
 check "log 有結尾" "== done" "$LOG"
 equals "bootout 排在 kill 前面" \
   "$(awk '{print $1}' "$FIX/calls.log" | head -3 | tr '\n' ',')" \
   "launchctl,launchctl,kill,"
+teardown
+
+setup
+echo 777 > "$FIX/uid"
+MHOME="$ROOT/other-account"
+mkdir -p "$MHOME/.config/herdr/sessions/a"
+mksock "$MHOME/.config/herdr/sessions/a/herdr.sock"
+equals "別的帳號（家目錄與 uid 都不同）照樣 exit 0" "$(run)" "0"
+check "launchd domain 跟著目前的 uid" "bootout gui/777/dev.agents-manager.herdr-agents-manager" "$FIX/calls.log"
+check "plist 從目前帳號的家目錄找" "bootstrap gui/777 $MHOME/Library/LaunchAgents/dev.agents-manager.herdr-agents-manager.plist" "$FIX/calls.log"
+check "log 寫在目前帳號的家目錄（目錄不存在就建）" "== done" "$MHOME/.config/agents-manager/supervisor/AGM/herdr-full-restart.log"
+gone "socket 清的是目前帳號的" "$MHOME/.config/herdr/sessions/a/herdr.sock"
+check "herdr 從 PATH 找，server 有起來" "default server up pid=" "$MHOME/.config/agents-manager/supervisor/AGM/herdr-full-restart.log"
 teardown
 
 setup
