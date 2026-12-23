@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
@@ -257,7 +258,7 @@ func TestPutRoleEnforcesEachPrincipalsScopeWithoutChangingDeniedTargets(t *testi
 	}
 }
 
-func TestPutRoleForwardsTheWholeRequestWhenAnyPatchDependencyIsMissing(t *testing.T) {
+func TestPutRoleReachesNoGoHandlerWhenAnyPatchDependencyIsMissing(t *testing.T) {
 	for _, missing := range []string{"Config", "Patching", "Creation"} {
 		t.Run(missing, func(t *testing.T) {
 			w := newRoleWorld(t)
@@ -272,23 +273,15 @@ func TestPutRoleForwardsTheWholeRequestWhenAnyPatchDependencyIsMissing(t *testin
 			w.install()
 			const data = `{"role":"specialist","track":"infra"}`
 			q := botopsRequest(t, t.Context(), http.MethodPut, "b1", "role", data, auth.Principal{Kind: auth.User})
-			q.Header.Set("X-Probe", "unchanged")
-			calls, local := 0, 0
-			deps.Configure(deps.Deps{Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				got, err := io.ReadAll(r.Body)
-				if err != nil || string(got) != data || r.Method != http.MethodPut || r.URL.Path != "/api/bots/b1/role" || r.Header.Get("X-Probe") != "unchanged" {
-					t.Errorf("upstream request: %s %s body=%q err=%v", r.Method, r.URL, got, err)
-				}
-				w.WriteHeader(http.StatusAccepted)
-			})})
-			t.Cleanup(deps.Reset)
+			local := 0
+			unhandled := depstest.Live(t, deps.Deps{})
 			current.Store(w.rt)
 			t.Cleanup(Reset)
 			r := httptest.NewRecorder()
 			wired((*Runtime).roleGate, func(http.ResponseWriter, *http.Request, *Runtime) { local++ }).ServeHTTP(r, q.Request)
-			if r.Code != http.StatusAccepted || calls != 1 || local != 0 || w.writer.calls != 0 {
-				t.Fatalf("status=%d upstream=%d local=%d writes=%d", r.Code, calls, local, w.writer.calls)
+			if r.Code != http.StatusBadGateway || r.Body.String() != `{"error":"not_handled_in_go","method":"PUT","path":"/api/bots/b1/role"}` ||
+				!slices.Equal(unhandled.Seen(), []string{"PUT /api/bots/b1/role"}) || local != 0 || w.writer.calls != 0 {
+				t.Fatalf("status=%d body=%s unhandled=%v local=%d writes=%d", r.Code, r.Body, unhandled.Seen(), local, w.writer.calls)
 			}
 		})
 	}
