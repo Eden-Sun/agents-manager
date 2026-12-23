@@ -62,9 +62,11 @@ func queryRequiresUser(u *url.URL) bool {
 	if u.Path != "/api/quota" && u.Path != "/api/models" {
 		return false
 	}
-	switch strings.TrimSpace(u.Query().Get("refresh")) {
-	case "1", "true", "yes":
-		return true
+	for _, v := range u.Query()["refresh"] {
+		switch strings.TrimSpace(v) {
+		case "1", "true", "yes":
+			return true
+		}
 	}
 	return false
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
@@ -62,6 +63,7 @@ type Runtime struct {
 	Background func(name string, fn func(context.Context))
 	NewTimer   func(time.Duration) ports.Timer
 	Refreshers []Refresher
+	HasRole    func(ctx context.Context, botID string) (bool, error)
 	Probe      ForceProbe
 	Redeem     *Redeem
 }
@@ -74,6 +76,9 @@ func Configure(rt Runtime) error {
 	}
 	if len(rt.Refreshers) > 0 && rt.NewTimer == nil {
 		return errors.New("quotaapi: refresh timer is not wired")
+	}
+	if len(rt.Refreshers) > 0 && rt.HasRole == nil {
+		return errors.New("quotaapi: refresh role lookup is not wired")
 	}
 	if r := rt.Redeem; r != nil && (r.Get == nil || r.Base == nil || r.Home == nil || r.Consume == nil || r.RefreshCodex == nil || r.Held == nil || r.BotHost == nil || r.Prompt == nil) {
 		return errors.New("quotaapi: reset credit redemption is only partly wired")
@@ -160,10 +165,35 @@ func (rt *Runtime) refresh(hosts []string) (finished bool) {
 	}
 }
 
+func (rt *Runtime) mayRefresh(ctx context.Context) error {
+	denied := &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{"error": "forbidden", "reason": "user_only"}}
+	p, _ := auth.FromContext(ctx)
+	switch p.Kind {
+	case auth.User:
+		return nil
+	case auth.Bot:
+		if rt.HasRole == nil {
+			return denied
+		}
+		role, err := rt.HasRole(ctx, p.BotID)
+		if err != nil {
+			return upstream(err.Error())
+		}
+		if role {
+			return nil
+		}
+	case auth.Unauthenticated, auth.Service, auth.Child:
+	}
+	return denied
+}
+
 func getQuota(rt *Runtime, r *http.Request) (response, error) {
 	q := plainQuery(r)
 	ctx, pending := r.Context(), false
 	if flag(q["refresh"]) {
+		if err := rt.mayRefresh(ctx); err != nil {
+			return response{}, err
+		}
 		if len(rt.Refreshers) == 0 {
 			return response{}, errToRust
 		}

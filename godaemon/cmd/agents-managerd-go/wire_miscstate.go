@@ -22,16 +22,17 @@ type quotaPollers struct {
 }
 
 func wireMiscState(c *core) error {
+	hasRole := func(ctx context.Context, bot string) (bool, error) {
+		role, err := supstore.RoleOfBot(ctx, c.store, bot)
+		return role != nil, err
+	}
 	if err := miscreads.Configure(miscreads.Runtime{
 		Judge: &miscreads.Judge{Config: c.hosts.cfg, Keys: judgeKeys{c}, Store: c.store},
 		Mem:   c.misc.mem,
 		Models: &miscreads.Models{
 			Cache: c.run.modelsCache, Lister: c.run.models, Refresher: c.run.modelsRefresh, Prefs: c.run.kindPrefs,
 			BotHost: c.botHost,
-			HasRole: func(ctx context.Context, bot string) (bool, error) {
-				role, err := supstore.RoleOfBot(ctx, c.store, bot)
-				return role != nil, err
-			},
+			HasRole: hasRole,
 		},
 		Known: c.hostKnown,
 	}); err != nil {
@@ -46,6 +47,7 @@ func wireMiscState(c *core) error {
 		Now:      c.rt.Clock.Now,
 		NewTimer: c.rt.Clock.NewTimer,
 		Hosts:    c.pollableHosts,
+		HasRole:  hasRole,
 		Background: func(name string, fn func(context.Context)) {
 			c.rt.BgTasks.Go(c.lifetime(), name, fn)
 		},

@@ -219,14 +219,14 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/mem` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/mem/processes` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/mem/processes/pane` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| GET | `/api/models` | User 或 Bot principal；一般 Bot 只讀 10 分鐘內快取，未命中／過期 → 503 `model_cache_miss`；`refresh=1|true|yes` → 403 `user_only`；已登記 AGM 角色沿用原有權限 |
+| GET | `/api/models` | User 或 Bot principal；一般 Bot 只讀 10 分鐘內快取，未命中／過期 → 503 `model_cache_miss`；`refresh=1|true|yes` → 403 `user_only`（重複的 `refresh` 只要有一個為真就算）；已登記 AGM 角色沿用原有權限 |
 | GET | `/api/panes` | User 或 Service（Herdr upgrade 明列授權）；Bot 與 AGM role Bot → 403 `user_only` |
 | GET | `/api/projects/{id}/git` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/projects/{id}/issues` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/projects/{id}/issues/{number}` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/projects/{id}/panes` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/projects/{id}/submodules` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
-| GET | `/api/quota` | User 或 Bot principal；讀取快照；一般 Bot 的 `refresh=1|true|yes` → 403 `user_only`；已登記 AGM 角色沿用原有權限。`[quota.claude] no_five_hour` 列出的 claude 身份（`cc0`＝`claude`／`<host>/claude`，其他＝`claude:<id>`）一律 `five_hour: null`，`limit_hit` 不會是 `bucket: "five_hour"`；claude 的 `plan` 是方案短標籤（`Max 5x`／`Ultra`…，`[quota.claude.plan_label]` 覆寫優先；方案含 Ultra 也算沒有 5h）（SPEC §14.1） |
+| GET | `/api/quota` | User 或 Bot principal；讀取快照；一般 Bot 的 `refresh=1|true|yes` → 403 `user_only`（重複的 `refresh` 只要有一個為真就算；handler 內再核對一次 principal，只放行 User 與已登記 AGM 角色）；已登記 AGM 角色沿用原有權限。`[quota.claude] no_five_hour` 列出的 claude 身份（`cc0`＝`claude`／`<host>/claude`，其他＝`claude:<id>`）一律 `five_hour: null`，`limit_hit` 不會是 `bucket: "five_hour"`；claude 的 `plan` 是方案短標籤（`Max 5x`／`Ultra`…，`[quota.claude.plan_label]` 覆寫優先；方案含 Ultra 也算沒有 5h）（SPEC §14.1） |
 | GET | `/api/release-triage` | User／AGM 角色看全域帳本；一般 Bot 只看派給它（或它底下的 child）、還在 `dispatched` 的列（#801） |
 | GET | `/api/search/messages` | User 或已登記 AGM 角色 Bot；一般 Bot → 403 `role_required`；Service 僅可走其明列 method/path scope |
 | GET | `/api/session` | UI bootstrap 不需 principal；TCP loopback、Host 與 Origin 守衛；帶 Bot／Service header 一律 403 `user_only`，不回傳 UI token |

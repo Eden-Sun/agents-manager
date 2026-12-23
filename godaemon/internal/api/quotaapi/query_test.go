@@ -58,6 +58,7 @@ func quotaQueryFixture(t *testing.T) (http.Handler, *queryRecorder) {
 		Snooze:   rec, Now: clock.Now, NewTimer: clock.NewTimer,
 		Hosts:      func(context.Context) []string { return []string{"local"} },
 		Background: func(_ string, f func(context.Context)) { go f(t.Context()) },
+		HasRole:    func(context.Context, string) (bool, error) { return false, nil },
 		Refreshers: []Refresher{{Kind: "claude", Run: func(_ context.Context, host string) (bool, error) {
 			rec.mu.Lock()
 			defer rec.mu.Unlock()
