@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 )
 
 type brokenBody struct{}
@@ -24,17 +25,6 @@ func brokenRequest() *http.Request {
 	return r
 }
 
-func configure(t *testing.T, live bool) *int {
-	t.Helper()
-	forwarded := 0
-	deps.Configure(deps.Deps{Live: live, Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		forwarded++
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	return &forwarded
-}
-
 func wantBufferFailure(t *testing.T, w *httptest.ResponseRecorder) {
 	t.Helper()
 	var out map[string]any
@@ -44,7 +34,7 @@ func wantBufferFailure(t *testing.T, w *httptest.ResponseRecorder) {
 }
 
 func TestAnUnreadableBodyIsRefusedLikeAxumInLiveInsteadOfForwarded(t *testing.T) {
-	forwarded := configure(t, true)
+	unhandled := depstest.Live(t, deps.Deps{})
 
 	r := brokenRequest()
 	err := Decode(r, &struct{}{})
@@ -66,15 +56,19 @@ func TestAnUnreadableBodyIsRefusedLikeAxumInLiveInsteadOfForwarded(t *testing.T)
 	w = httptest.NewRecorder()
 	Unreadable(w, brokenRequest())
 	wantBufferFailure(t, w)
-	if *forwarded != 0 {
-		t.Fatalf("forwarded %d requests", *forwarded)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
 	}
 }
 
-func TestAnUnreadableBodyStillGoesUpstreamOutsideLive(t *testing.T) {
-	forwarded := configure(t, false)
+func TestReadAnswersAnUnreadableBodyItselfAndReportsFailure(t *testing.T) {
+	unhandled := depstest.Live(t, deps.Deps{})
 	w := httptest.NewRecorder()
-	if Read(w, brokenRequest(), &struct{}{}) || w.Code != http.StatusTeapot || *forwarded != 1 {
-		t.Fatalf("code %d forwarded %d", w.Code, *forwarded)
+	if Read(w, brokenRequest(), &struct{}{}) {
+		t.Fatal("Read accepted an unreadable body")
+	}
+	wantBufferFailure(t, w)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
 	}
 }
