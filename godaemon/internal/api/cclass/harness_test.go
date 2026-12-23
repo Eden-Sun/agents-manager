@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -88,7 +89,7 @@ type env struct {
 	rt    *Runtime
 	cfg   *memConfig
 	emits *emitLog
-	up    *rustSpy
+	up    *depstest.Unhandled
 }
 
 func newEnv(t *testing.T) *env {
@@ -143,28 +144,9 @@ func (e *env) bot(name string) string {
 
 func (e *env) routed() {
 	e.t.Helper()
-	e.t.Setenv(deps.P2GroupsEnv, group)
-	e.up = &rustSpy{}
-	deps.Configure(deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(uiToken), Upstream: e.up})
-	e.t.Cleanup(deps.Reset)
+	e.up = depstest.Live(e.t, deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(uiToken)})
 	Configure(*e.rt)
 	e.t.Cleanup(Reset)
-}
-
-type rustSpy struct {
-	mu   sync.Mutex
-	hits int
-}
-
-func (u *rustSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/healthz" {
-		_, _ = w.Write([]byte(`{"ok":true}`))
-		return
-	}
-	u.mu.Lock()
-	u.hits++
-	u.mu.Unlock()
-	w.WriteHeader(http.StatusTeapot)
 }
 
 func userHeaders() http.Header {

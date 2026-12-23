@@ -89,11 +89,11 @@ func TestTheUserAndAnAgmRoleReachTheGoHandlers(t *testing.T) {
 	}
 }
 
-func TestAnUnconfiguredRuntimeHandsTheRequestToRust(t *testing.T) {
+func TestAnUnconfiguredRuntimeIsNotServed(t *testing.T) {
 	e := newEnv(t)
 	e.routed()
 	Reset()
-	if w := send(http.MethodGet, "/api/settings/time-zone", "", userHeaders()); w.Code != http.StatusTeapot {
-		t.Fatalf("= %d", w.Code)
+	if w := send(http.MethodGet, "/api/settings/time-zone", "", userHeaders()); w.Code != http.StatusBadGateway || len(e.up.Seen()) != 1 {
+		t.Fatalf("= %d %s unhandled %v", w.Code, w.Body, e.up.Seen())
 	}
 }

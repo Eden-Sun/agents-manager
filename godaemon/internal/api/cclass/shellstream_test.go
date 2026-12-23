@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ws"
 )
@@ -62,15 +61,15 @@ func TestTheStreamRouteIsGoOwnedOnlyOnceTheStreamIsWired(t *testing.T) {
 	e := newEnv(t)
 	e.routed()
 	up := e.up
-	if w := send(http.MethodGet, path, "", upgradeHeaders()); w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatalf("沒接推送串流時轉給 Rust: %d hits=%d", w.Code, up.hits)
+	if w := send(http.MethodGet, path, "", upgradeHeaders()); w.Code != http.StatusBadGateway || len(up.Seen()) != 1 {
+		t.Fatalf("沒接推送串流時 Go 不處理: %d unhandled=%d", w.Code, len(up.Seen()))
 	}
 	stream := &streamSpy{}
 	e.rt.Stream = stream
 	Configure(*e.rt)
 	w := send(http.MethodGet, path, "", upgradeHeaders())
-	if w.Code != http.StatusSwitchingProtocols || stream.hits != 1 || up.hits != 1 {
-		t.Fatalf("接上後由 Go 自己處理: %d stream=%d rust=%d", w.Code, stream.hits, up.hits)
+	if w.Code != http.StatusSwitchingProtocols || stream.hits != 1 || len(up.Seen()) != 1 {
+		t.Fatalf("接上後由 Go 自己處理: %d stream=%d rust=%d", w.Code, stream.hits, len(up.Seen()))
 	}
 	if got := w.Header().Get("X-Seen"); got != "local|w1:p1" {
 		t.Fatalf("路徑參數照 Rust 解碼: %q", got)
@@ -82,12 +81,8 @@ func TestTheStreamRouteIsGoOwnedOnlyOnceTheStreamIsWired(t *testing.T) {
 	child := upgradeHeaders()
 	child.Set("X-AM-Child-Spawn-Id", "c1")
 	child.Set("X-AM-Child-Token", "t")
-	if w := send(http.MethodGet, path, "", child); w.Code != http.StatusSwitchingProtocols || stream.hits != 3 || up.hits != 1 {
-		t.Fatalf("帶 child 憑證由 Go 的串流接手（拒絕由串流本身做）: %d stream=%d rust=%d", w.Code, stream.hits, up.hits)
-	}
-	t.Setenv(deps.P2GroupsEnv, "")
-	if w := send(http.MethodGet, path, "", upgradeHeaders()); w.Code != http.StatusTeapot || stream.hits != 3 {
-		t.Fatalf("群組關掉時轉給 Rust: %d", w.Code)
+	if w := send(http.MethodGet, path, "", child); w.Code != http.StatusSwitchingProtocols || stream.hits != 3 || len(up.Seen()) != 1 {
+		t.Fatalf("帶 child 憑證由 Go 的串流接手（拒絕由串流本身做）: %d stream=%d rust=%d", w.Code, stream.hits, len(up.Seen()))
 	}
 }
 
