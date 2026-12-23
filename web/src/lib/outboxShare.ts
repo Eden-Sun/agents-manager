@@ -1,7 +1,7 @@
 import { normalizeShareMime, saveBlob } from '../share/shareImage'
 import { loadOutboxBlob, loadOutboxTicketUrl } from './outboxFileBlob'
 import { createLimiter } from './outboxPreviewCache'
-import { downloadFailure, isStandalonePwa, openExternalInSafari, outboxFileKey, type OutboxRow } from './outboxList'
+import { downloadFailure, isStandalonePwa, openExternalInSafari, outboxFileKey, splitOutboxName, type OutboxRow } from './outboxList'
 import { t } from './i18n'
 
 export const MAX_SHARE_BYTES = 100 * 1024 * 1024
@@ -147,9 +147,9 @@ export function shareOutboxFileNow(file: File | null, fallback: () => Promise<un
   )
 }
 
-export function openOutboxTicket(botId: string, row: OutboxRow): Promise<void> {
+export function openOutboxTicket(botId: string, row: OutboxRow, inline = false): Promise<void> {
   if (isStandalonePwa()) {
-    return loadOutboxTicketUrl(botId, row, false).then((url) => {
+    return loadOutboxTicketUrl(botId, row, inline).then((url) => {
       if (!openExternalInSafari(url)) throw new PopupBlockedError('popup_blocked')
     })
   }
@@ -159,7 +159,7 @@ export function openOutboxTicket(botId: string, row: OutboxRow): Promise<void> {
     w.opener = null
   } catch {
   }
-  return loadOutboxTicketUrl(botId, row, false).then(
+  return loadOutboxTicketUrl(botId, row, inline).then(
     (url) => {
       w.location.replace(url)
     },
@@ -169,6 +169,40 @@ export function openOutboxTicket(botId: string, row: OutboxRow): Promise<void> {
       } catch {
       }
       throw e
+    },
+  )
+}
+
+export function openOutboxVideoWindow(botId: string, row: OutboxRow, failed: (text: string) => void): void {
+  const report = (e: unknown) =>
+    failed(e instanceof PopupBlockedError ? t('瀏覽器擋了彈出視窗') : downloadFailure(row.name, e).text)
+  if (isStandalonePwa()) {
+    openOutboxTicket(botId, row, true).catch(report)
+    return
+  }
+  const w = window.open('', '_blank')
+  if (!w) {
+    report(new PopupBlockedError('popup_blocked'))
+    return
+  }
+  w.document.title = splitOutboxName(row.name).base
+  loadOutboxTicketUrl(botId, row, true).then(
+    (url) => {
+      const player = w.document.createElement('video')
+      player.controls = true
+      player.autoplay = true
+      player.playsInline = true
+      player.src = new URL(url, window.location.href).href
+      player.style.cssText = 'width:100vw;height:100vh;object-fit:contain'
+      w.document.body.style.cssText = 'margin:0;background:#000;overflow:hidden'
+      w.document.body.replaceChildren(player)
+    },
+    (e: unknown) => {
+      try {
+        w.close()
+      } catch {
+      }
+      report(e)
     },
   )
 }

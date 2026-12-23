@@ -25,6 +25,10 @@ const revoked: string[] = []
 let seq = 0
 let opened = 0
 let missingVideo = false
+let hang = false
+let aborted = 0
+let popup: { doc: Document | null; closed: number } | null = null
+const tickets: unknown[] = []
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 
@@ -39,7 +43,7 @@ before(async () => {
     addEventListener() {},
     removeEventListener() {},
   })) as unknown as typeof window.matchMedia
-  globalThis.fetch = ((input: string) => {
+  globalThis.fetch = ((input: string, init?: RequestInit) => {
     const url = String(input)
     if (url.startsWith('blob:')) {
       const b = blobs.get(url)
@@ -47,7 +51,19 @@ before(async () => {
     }
     if (url.includes('/outbox/file')) {
       if (missingVideo) return Promise.resolve(new Response('{}', { status: 404 }))
+      if (hang) {
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted++
+            reject(new DOMException('aborted', 'AbortError'))
+          })
+        })
+      }
       return Promise.resolve(new Response(new Blob(['vid'], { type: 'video/mp4' }), { status: 200 }))
+    }
+    if (url.includes('/outbox/ticket')) {
+      tickets.push(JSON.parse(String(init?.body)))
+      return Promise.resolve(json({ url: '/api/outbox-ticket/tok/clip.mp4' }))
     }
     const bot = /\/bots\/(\w+)\/outbox/.exec(url)?.[1] ?? ''
     return Promise.resolve(json({ dir: '/x', reason: null, ttl_secs: 3600, kept: false, files: served[bot] ?? [] }))
@@ -63,8 +79,11 @@ before(async () => {
   }) as typeof URL.revokeObjectURL
   window.open = (() => {
     opened++
-    return null
-  }) as typeof window.open
+    if (!popup) return null
+    const target = popup
+    target.doc = document.implementation.createHTMLDocument('')
+    return { document: target.doc, close: () => target.closed++ }
+  }) as unknown as typeof window.open
 })
 
 afterEach(async () => {
@@ -74,6 +93,10 @@ afterEach(async () => {
   phone = true
   coarse = false
   missingVideo = false
+  hang = false
+  aborted = 0
+  popup = null
+  tickets.length = 0
   opened = 0
   created.length = 0
   revoked.length = 0
@@ -174,4 +197,45 @@ test('讀不到影片：顯示錯誤提示，視窗仍可關閉', async () => {
   )
   await click(document.querySelector<HTMLButtonElement>('.video-viewer button[aria-label="關閉"]')!)
   assert.equal(document.querySelector('.video-viewer'), null, '關閉按鈕關掉檢視器')
+})
+
+const popped = () => popup?.doc?.querySelector('video') ?? null
+const windowBtn = (scope: string) => document.querySelector<HTMLButtonElement>(`${scope} button[aria-label="開新視窗播放 clip.mp4"]`)!
+
+test('讀取中關閉檢視器會中止下載；開新視窗鈕讀取中可按，走 inline ticket', async () => {
+  hang = true
+  popup = { doc: null, closed: 0 }
+  const Host = () => {
+    const [open, setOpen] = useState(true)
+    return open ? <VideoViewer botId="a" row={clip()} onClose={() => setOpen(false)} /> : null
+  }
+  await mount(<Host />)
+  await until(() => document.querySelector('.video-viewer [role="status"]') !== null, '讀取中')
+  assert.equal(windowBtn('.video-viewer-bar').disabled, false)
+  await click(windowBtn('.video-viewer-bar'))
+  await until(() => popped() !== null, '新視窗裡出現播放器')
+  assert.ok(popped()!.src.endsWith('/api/outbox-ticket/tok/clip.mp4'))
+  assert.ok(popped()!.controls)
+  assert.equal(popup.doc!.title, 'clip.mp4')
+  assert.deepEqual(tickets, [{ name: 'clip.mp4', inline: true }])
+  assert.equal(aborted, 0)
+  await keydown(document.querySelector('.video-viewer')!, 'Escape')
+  await until(() => document.querySelector('.video-viewer') === null, '讀取中也關得掉')
+  await until(() => aborted === 1, '下載被中止')
+})
+
+test('手機影片列的開新視窗鈕不開站內播放器；被擋時提示', async () => {
+  served.a = [{ name: 'clip.mp4', size: 3, modified: 1, remaining_secs: 1800 }]
+  useStore.setState({ selectedProjectId: null, selectedBotId: 'a', bots, notices: [] } as never)
+  await mount(<PhoneOutboxTray />)
+  await until(() => document.querySelector('.phone-outbox-bar') !== null, '收合列出現')
+  await click(document.querySelector('.phone-outbox-bar')!)
+  await until(() => windowBtn('.phone-outbox-item') !== null, '開新視窗鈕出現')
+  popup = { doc: null, closed: 0 }
+  await click(windowBtn('.phone-outbox-item'))
+  await until(() => popped() !== null, '新視窗裡出現播放器')
+  assert.equal(document.querySelector('.video-viewer'), null)
+  popup = null
+  await click(windowBtn('.phone-outbox-item'))
+  await until(() => useStore.getState().notices.some((x) => x.text === '瀏覽器擋了彈出視窗'), '彈出視窗被擋的提示')
 })

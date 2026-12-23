@@ -30,6 +30,7 @@ import { readmeAsk, readmeChat, readmeDone } from './mockReadmeScene'
 import { DEFAULT_USER_TIME_ZONE, isValidTimeZone, utcOffsetLabel } from '../lib/timeZone'
 import { hasCodeIn } from '../lib/charCodes'
 import { localClock } from '../lib/replyQuote'
+import { mockClipBlob } from './mockClip'
 
 const mockTinyAskScreen = () => [
   '',
@@ -1244,6 +1245,7 @@ export class MockTransport implements Transport {
       if (this.outboxDeleted.get(decodeURIComponent(out[1]))?.has(name)) {
         throw new ApiError(404, { error: 'not_found', what: 'file' }, 'File is already gone')
       }
+      if (/\.mp4$/i.test(name)) return URL.createObjectURL(mockClipBlob())
       if (/\.html?$/i.test(name)) return URL.createObjectURL(new Blob([MOCK_REPORT_HTML], { type: 'application/octet-stream' }))
       return URL.createObjectURL(new Blob([`（mock）${name} 的內容\n`], { type: 'text/plain' }))
     }
@@ -1437,6 +1439,10 @@ export class MockTransport implements Transport {
       if (!deleted) this.outboxDeleted.set(id, deleted = new Set())
       deleted.add(name)
       return undefined
+    }
+    if (method === 'POST' && seg[0] === 'bots' && seg[2] === 'outbox' && seg[3] === 'ticket' && seg.length === 4) {
+      const name = typeof body === 'object' && body !== null && 'name' in body ? String(body.name) : ''
+      return { url: await this.blobUrl(`/bots/${seg[1]}/outbox/file?path=${encodeURIComponent(name)}`) }
     }
     if (method === 'GET' && seg[0] === 'bots' && seg[2] === 'outbox' && seg.length === 3) {
       return this.outbox(decodeURIComponent(seg[1]))
@@ -2290,6 +2296,7 @@ export class MockTransport implements Transport {
       files: [
         ...(this.outboxAdded.get(botId) ?? []).map((name) => file(name, 141, 5)),
         file('sales-report.html', 1_024, 90),
+        file('demo-clip.mp4', 3_522, 100),
         file('tracking.tsv', 18_432, 120),
         file(L('出貨追蹤 v2.md', 'shipment-tracking v2.md'), 4_096, 1_500),
         file('run.log', 1_204_233, 3_300),

@@ -11,13 +11,13 @@ import {
   type OutboxRow,
 } from '../lib/outboxList'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
-import { MAX_SHARE_BYTES, openOutboxTicket, outboxShareStatus, prefetchableOutboxShare, prepareOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
+import { MAX_SHARE_BYTES, openOutboxTicket, openOutboxVideoWindow, outboxShareStatus, prefetchableOutboxShare, prepareOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
 import { useStore } from '../store/store'
 import type { Picture } from './ImageViewer'
 import { ImageViewerDeferred } from './deferred'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { useOutboxFiles } from './useOutboxFiles'
-import { VideoViewer } from './VideoViewer'
+import { NewWindowIcon, VideoViewer } from './VideoViewer'
 import './phoneOutboxTray.css'
 
 const OPEN_KEY = 'am.phoneOutboxTray.open'
@@ -47,6 +47,7 @@ export function PhoneOutboxTray() {
 function PhoneOutboxTrayInner() {
   const t = useT()
   const { botId, botName, files, fetchedAt, now, loadedFor, busy, openPreview, remove } = useOutboxFiles()
+  const notify = useStore((s) => s.notify)
   const [open, setOpen] = useState(readOpen)
   const [peek, setPeek] = useState<OutboxRow | null>(null)
   const [viewer, setViewer] = useState<{ pictures: Picture[]; index: number; bot: string } | null>(null)
@@ -259,6 +260,18 @@ function PhoneOutboxTrayInner() {
                       {left === null ? null : <span className="outbox-meta-ttl">{remainingLabel(left)}</span>}
                     </span>
                   </button>
+                  {isPreviewableVideo(f.name) ? (
+                    <button
+                      type="button"
+                      className="icon-btn outbox-window-btn"
+                      disabled={isBusy}
+                      aria-label={t('開新視窗播放 {name}', { name: f.name })}
+                      title={t('開新視窗播放（不下載）')}
+                      onClick={() => openOutboxVideoWindow(botId, f, (text) => notify('error', text))}
+                    >
+                      <NewWindowIcon size={18} />
+                    </button>
+                  ) : null}
                   <OutboxShareButton botId={botId} file={f} disabled={isBusy} />
                   <OutboxDeleteAction file={f} botName={botName} disabled={isBusy} remove={remove} />
                 </li>

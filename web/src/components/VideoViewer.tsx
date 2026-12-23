@@ -4,9 +4,18 @@ import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useT } from '../lib/i18n'
 import { loadOutboxBlob } from '../lib/outboxFileBlob'
 import { splitOutboxName, videoMimeType, type OutboxRow } from '../lib/outboxList'
-import { openOutboxTicket, outboxShareStatus, primeOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
+import { openOutboxTicket, openOutboxVideoWindow, outboxShareStatus, primeOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
 import { useStore } from '../store/store'
 import './videoViewer.css'
+
+export function NewWindowIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+      <rect x="1.75" y="4.75" width="9.5" height="9.5" rx="1.5" />
+      <path d="M5 2.5h7a1.5 1.5 0 0 1 1.5 1.5v7" />
+    </svg>
+  )
+}
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; url: string; blob: Blob; name: string }
 
@@ -26,7 +35,8 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
   useEffect(() => {
     let alive = true
     let url: string | null = null
-    loadOutboxBlob(botId, row).then(
+    const ctl = new AbortController()
+    loadOutboxBlob(botId, row, ctl.signal).then(
       (file) => {
         if (!alive) return
         primeOutboxShare(row, file.blob, file.name)
@@ -40,6 +50,7 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
     )
     return () => {
       alive = false
+      ctl.abort()
       if (url) URL.revokeObjectURL(url)
     }
   }, [botId, row])
@@ -79,6 +90,14 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
       <div className="video-viewer-panel">
         <header className="video-viewer-bar">
           <span className="video-viewer-name" title={row.name}>{shown}</span>
+          <button
+            type="button"
+            className="video-viewer-window"
+            aria-label={t('開新視窗播放 {name}', { name: shown })}
+            onClick={() => openOutboxVideoWindow(botId, row, (text) => notify('error', text))}
+          >
+            {t('開新視窗')}
+          </button>
           <button
             type="button"
             disabled={state.status !== 'ready'}

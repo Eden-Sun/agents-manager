@@ -17,7 +17,7 @@ export interface Transport {
   session: () => Promise<string>
   request: (method: HttpMethod, path: string, body?: unknown, signal?: AbortSignal) => Promise<unknown>
   upload: (path: string, file: Blob, opts?: UploadOptions) => Promise<unknown>
-  blobUrl: (path: string) => Promise<string>
+  blobUrl: (path: string, signal?: AbortSignal) => Promise<string>
   postBlob?: (path: string, signal?: AbortSignal) => Promise<{ blob: Blob; headers: Headers }>
   openSocket: (handlers: SocketHandlers) => () => void
   openStream?: (path: string, handlers: StreamHandlers) => () => void
@@ -259,10 +259,12 @@ export class HttpTransport implements Transport {
     return parsed
   }
 
-  async blobUrl(path: string): Promise<string> {
+  async blobUrl(path: string, signal?: AbortSignal): Promise<string> {
     const timers = this.opts.timers ?? realTimers
     const limitMs = this.opts.getTimeoutMs ?? GET_TIMEOUT_MS
     const ctl = new AbortController()
+    if (signal?.aborted) ctl.abort()
+    else signal?.addEventListener('abort', () => ctl.abort(), { once: true })
     let timedOut = false
     const timeoutId = timers.setTimeout(() => {
       timedOut = true

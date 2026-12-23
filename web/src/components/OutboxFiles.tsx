@@ -2,9 +2,11 @@ import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { isHtmlFile } from '../lib/htmlPreview'
 import { emptyReason, fileSize, isBrowserPreviewable, isPreviewableImage, isPreviewableVideo, LOAD_FAILED, outboxExtTone, remainingLabel, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
+import { openOutboxVideoWindow } from '../lib/outboxShare'
+import { useStore } from '../store/store'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { OutboxImagePreview } from './OutboxImagePreview'
-import { VideoViewer } from './VideoViewer'
+import { NewWindowIcon, VideoViewer } from './VideoViewer'
 import { useOutboxFiles } from './useOutboxFiles'
 import './outboxFiles.css'
 
@@ -13,6 +15,7 @@ const isHoverPointer = (pointerType: string) => pointerType === 'mouse' || point
 export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {}) {
   const t = useT()
   const { botId, botName, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove } = useOutboxFiles()
+  const notify = useStore((s) => s.notify)
   const settled = !botId || loadedFor === botId
   useEffect(() => {
     if (settled) onCount?.(files.length)
@@ -143,6 +146,21 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
                     }}
                   >
                     ↗
+                  </button>
+                ) : null}
+                {isVideo && botId ? (
+                  <button
+                    type="button"
+                    className="icon-btn outbox-preview-btn outbox-window-btn"
+                    disabled={isBusy}
+                    aria-label={t('開新視窗播放 {name}', { name: f.name })}
+                    title={t('開新視窗播放（不下載）')}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      openOutboxVideoWindow(botId, f, (text) => notify('error', text))
+                    }}
+                  >
+                    <NewWindowIcon size={13} />
                   </button>
                 ) : null}
                 <OutboxDeleteAction file={f} botName={botName} disabled={isBusy} remove={remove} onOpen={hidePeek} />

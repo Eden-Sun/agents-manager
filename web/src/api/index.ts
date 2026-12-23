@@ -394,9 +394,9 @@ export async function deleteOutboxFile(botId: string, name: string): Promise<str
   }
 }
 
-export async function outboxFileUrl(botId: string, name: string, inline = false): Promise<string> {
+export async function outboxFileUrl(botId: string, name: string, inline = false, signal?: AbortSignal): Promise<string> {
   const q = inline ? '&inline=1' : ''
-  const url = await transport.blobUrl(`/bots/${encodeURIComponent(botId)}/outbox/file?path=${encodeURIComponent(name)}${q}`)
+  const url = await transport.blobUrl(`/bots/${encodeURIComponent(botId)}/outbox/file?path=${encodeURIComponent(name)}${q}`, signal)
   return inline ? utf8PreviewUrl(url) : url
 }
 
