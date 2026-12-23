@@ -15,6 +15,26 @@ type DangerousRm struct {
 	Target           string
 	Command          string
 	CommandTruncated bool
+	CommandRows      int
+	YesNoOnYes       bool
+}
+
+func yesNoOnYes(after []string) bool {
+	var labels []string
+	onYes := false
+	for _, l := range after {
+		n, cursor, ok := menuRow(l)
+		if !ok {
+			continue
+		}
+		if n != len(labels)+1 || cursor != (n == 1) {
+			return false
+		}
+		_, label, _ := strings.Cut(stripBox(l), ". ")
+		labels = append(labels, strings.TrimSpace(label))
+		onYes = onYes || cursor
+	}
+	return onYes && len(labels) == 2 && labels[0] == "Yes" && labels[1] == "No"
 }
 
 func DangerousRmPrompt(screen string) (DangerousRm, bool) {
@@ -65,8 +85,14 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 
 	absWarn := start + warn
 	above := raw[max(absWarn-rmCommandLookback, 0):absWarn]
+	commandRows := 0
 	gutterOrFirst := func(block []string) string {
 		var gutter []string
+		defer func() {
+			if commandRows = len(gutter); commandRows == 0 {
+				commandRows = len(block)
+			}
+		}()
 		for _, l := range block {
 			if strings.HasPrefix(strings.TrimLeftFunc(l, unicode.IsSpace), "│") {
 				gutter = append(gutter, stripGutter(l))
@@ -113,6 +139,7 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 			}
 			if len(gutter) > 0 {
 				command = strings.Join(gutter, "\n")
+				commandRows = len(gutter)
 			}
 		}
 	}
@@ -121,6 +148,8 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 		Target:           target,
 		Command:          command,
 		CommandTruncated: commandTruncated && command != "",
+		CommandRows:      commandRows,
+		YesNoOnYes:       yesNoOnYes(tailRaw[question+1:]),
 	}, true
 }
 

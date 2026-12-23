@@ -107,6 +107,7 @@ type CodexCfg struct {
 
 type ClaudeCfg struct {
 	ExcludeDynamicSystemPrompt bool `toml:"exclude_dynamic_system_prompt"`
+	AutoApproveDangerousRm     bool `toml:"auto_approve_dangerous_rm"`
 }
 
 type TurboCfg struct {

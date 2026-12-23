@@ -17,6 +17,8 @@ var userOnlyRoutes = []routeCase{
 	{http.MethodPut, "/api/settings/auto-update", `{"codex":true}`},
 	{http.MethodGet, "/api/settings/turbo", ""},
 	{http.MethodPut, "/api/settings/turbo", `{"enabled":true}`},
+	{http.MethodGet, "/api/settings/dangerous-rm", ""},
+	{http.MethodPut, "/api/settings/dangerous-rm", `{"auto_approve":true}`},
 	{http.MethodGet, "/api/settings/external-access", ""},
 	{http.MethodPut, "/api/settings/external-access", `{"enabled":false}`},
 	{http.MethodPost, "/api/bots/update-restart", `{"bot_ids":[]}`},

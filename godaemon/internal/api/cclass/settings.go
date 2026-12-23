@@ -21,6 +21,8 @@ func init() {
 	routeWrite(http.MethodPut, "/api/settings/auto-update", deps.UserOnly, putAutoUpdate)
 	routeGet("/api/settings/turbo", deps.UserOnly, getTurbo)
 	routeWrite(http.MethodPut, "/api/settings/turbo", deps.UserOnly, putTurbo)
+	routeGet("/api/settings/dangerous-rm", deps.UserOnly, getDangerousRm)
+	routeWrite(http.MethodPut, "/api/settings/dangerous-rm", deps.UserOnly, putDangerousRm)
 	routeGet("/api/settings/external-access", deps.UserOnly, getExternalAccess)
 	routeWrite(http.MethodPut, "/api/settings/external-access", deps.UserOnly, putExternalAccess)
 }
@@ -184,6 +186,41 @@ func applyAutoUpdate(current []string, in autoUpdateChange) []string {
 		}
 	}
 	return out
+}
+
+type dangerousRmChange struct {
+	_           struct{} `serde:"PutDangerousRmSettings"`
+	AutoApprove *bool    `json:"auto_approve"`
+}
+
+func getDangerousRm(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	cfg, err := readConfig(ctx, q.rt)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"auto_approve": cfg.Claude.AutoApproveDangerousRm}, nil
+}
+
+func putDangerousRm(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	var input dangerousRmChange
+	if err := axumjson.Body(q.Request, &input); err != nil {
+		return nil, err
+	}
+	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
+		if input.AutoApprove != nil {
+			cfg.Claude.AutoApproveDangerousRm = *input.AutoApprove
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return getDangerousRm(ctx, q)
 }
 
 func external(rt *Runtime) (ExternalAccess, error) {

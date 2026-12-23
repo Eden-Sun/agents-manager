@@ -9,7 +9,7 @@ var hostP2Routes = map[string][]string{
 	"cclass": {
 		"PUT /api/settings/time-zone",
 		"PUT /api/settings/auto-update",
-		"PUT /api/settings/external-access", "PUT /api/settings/turbo",
+		"PUT /api/settings/external-access", "PUT /api/settings/turbo", "PUT /api/settings/dangerous-rm",
 		"POST /api/bots/{id}/promote",
 		"DELETE /api/hosts/{name}/shell-identities/{identity}",
 		"POST /api/order",

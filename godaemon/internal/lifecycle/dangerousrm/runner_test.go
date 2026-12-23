@@ -2,6 +2,7 @@ package dangerousrm
 
 import (
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 	"slices"
 	"strings"
 	"testing"
@@ -162,5 +163,26 @@ func TestDangerousRmStaleScreenCanNeitherOpenNorCloseAnEndedRun(t *testing.T) {
 				t.Fatalf("late screen: run=%+v effects=%+v", f.run(), f.effects)
 			}
 		})
+	}
+}
+
+func TestAnAutoApprovedDialogIsNeitherAnnouncedNorMarkedBlocked(t *testing.T) {
+	f := newRMTest(t)
+	auto := "rm -f /fake/example-a"
+	f.watch.s.d.Auto = func(rm tuiprompts.DangerousRm) bool { return rm.Command == auto }
+	f.show(f.run(), rmScreen(auto))
+	rm, _ := tuiprompts.DangerousRmPrompt(rmScreen(auto))
+	if f.watch.s.NotifyOnce(f.ctx, f.run(), rm) || f.run().AgentStatus != "idle" || f.watch.s.IsOpen("run") ||
+		len(f.effects.notes) != 0 || len(f.effects.status) != 0 {
+		t.Fatalf("auto-approved: run=%+v effects=%+v", f.run(), f.effects)
+	}
+	f.show(f.run(), rmDenied)
+	if len(f.effects.notes) != 0 || len(f.effects.flush) != 0 {
+		t.Fatalf("closing an unannounced dialog: %+v", f.effects)
+	}
+	f.show(f.run(), rmScreen("rm -f /fake/example-b"))
+	f.show(f.run(), rmScreen(auto))
+	if f.run().AgentStatus != "blocked" || len(f.effects.notes) != 2 || !strings.Contains(f.effects.notes[1].Content, auto) {
+		t.Fatalf("a refused dialog, and one that follows it while the run is still held: run=%+v effects=%+v", f.run(), f.effects)
 	}
 }

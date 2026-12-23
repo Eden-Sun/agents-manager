@@ -94,6 +94,7 @@ GET /api/schedules/{id}/history access=user+bot child=served bot=user_or_same_pr
 GET /api/search/messages access=user+bot child=role_required group=core agm_gated
 GET /api/session access=self child=served group=core
 GET /api/settings/auto-update access=user child=refused group=cclass bot=user_only
+GET /api/settings/dangerous-rm access=user child=refused group=cclass bot=user_only
 GET /api/settings/external-access access=user child=refused group=cclass bot=user_only
 GET /api/settings/time-zone access=user+bot child=served group=cclass bot=any_bot
 GET /api/settings/turbo access=user child=refused group=cclass bot=user_only
@@ -290,6 +291,7 @@ PUT /api/panes/{id}/alias access=user child=refused group=panes bot=user_only
 PUT /api/push/settings access=user child=refused group=misc-writes bot=user_only
 PUT /api/quota/reset-credit/snooze access=user child=refused group=quota bot=user_only
 PUT /api/settings/auto-update access=user child=refused group=cclass bot=user_only
+PUT /api/settings/dangerous-rm access=user child=refused group=cclass bot=user_only
 PUT /api/settings/external-access access=user child=refused group=cclass bot=user_only
 PUT /api/settings/time-zone access=user child=refused group=cclass bot=user_only
 PUT /api/settings/turbo access=user child=refused group=cclass bot=user_only

@@ -80,3 +80,19 @@ func TestTurboSkipIdentitiesAreStoredAndReturnedByAccount(t *testing.T) {
 		t.Fatalf("a PUT without skip_identities rewrote the stored list: %d %v", w.Code, got)
 	}
 }
+
+func TestDangerousRmSettingIsOffUntilTheUserTurnsItOn(t *testing.T) {
+	e := newEnv(t)
+	e.routed()
+	for _, c := range [][3]string{
+		{http.MethodGet, "", `{"auto_approve":false}`},
+		{http.MethodPut, `{}`, `{"auto_approve":false}`},
+		{http.MethodPut, `{"auto_approve":true}`, `{"auto_approve":true}`},
+		{http.MethodGet, "", `{"auto_approve":true}`},
+		{http.MethodPut, `{"auto_approve":false}`, `{"auto_approve":false}`},
+	} {
+		if w := send(c[0], "/api/settings/dangerous-rm", c[1], userHeaders()); w.Code != http.StatusOK || w.Body.String() != c[2] {
+			t.Fatalf("%s %s = %d %s, want %s", c[0], c[1], w.Code, w.Body, c[2])
+		}
+	}
+}

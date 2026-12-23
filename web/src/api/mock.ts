@@ -706,6 +706,7 @@ export class MockTransport implements Transport {
   buildScene: MockBuildScene = 'idle'
   readonly integrationUpdates = new MockIntegrationUpdates()
   externalAccess = false
+  dangerousRmAuto = false
   autoUpdate = { claude: false, codex: true, agy: false, grok: false }
   readonly turbo = new MockTurbo(() => this.bots, (id) => this.activeRun(id))
   stopHooks: { host: string; identity: string | null; codex_home: string; status: string; kill_guard: string }[] = [
@@ -1412,6 +1413,10 @@ export class MockTransport implements Transport {
     if (method === 'PUT' && rawPath === '/settings/auto-update') {
       for (const k of ['claude', 'codex', 'agy', 'grok'] as const) if (typeof b[k] === 'boolean') this.autoUpdate[k] = b[k]
       return { ...this.autoUpdate }
+    }
+    if (rawPath === '/settings/dangerous-rm') {
+      if (method === 'PUT' && typeof b.auto_approve === 'boolean') this.dangerousRmAuto = b.auto_approve
+      return { auto_approve: this.dangerousRmAuto }
     }
     if (method === 'GET' && rawPath === '/settings/turbo') return this.turbo.settings()
     if (method === 'PUT' && rawPath === '/settings/turbo') {

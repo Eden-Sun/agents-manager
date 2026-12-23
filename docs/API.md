@@ -190,12 +190,14 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"claude":false,"codex":false,"agy":false,"grok":false}` |
 | GET | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；回目前狀態與已綁定的外部網址 |
 | GET | `/api/settings/turbo` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回極速模式設定與計數（§12.7e） |
+| GET | `/api/settings/dangerous-rm` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"auto_approve":false}`（§12.7f） |
 | GET | `/api/codex/stop-hook` | User，或 `[agents] fleet_operators` 列名的頂層 bot（使用者 2026-11-18 授權代為確認）；其他 Bot 與 AGM role 均 → 403 `user_only`；回 `{"enabled":false,"entries":[{"host":"local","identity":null,"codex_home":"…","status":"untrusted","kill_guard":"untrusted","kill_guard_policy_change_available":false}]}`，`status`（Stop hook）與 `kill_guard`（廣域 kill 守門 `PreToolUse`，SPEC §4.4c）∈ `not_installed`／`untrusted`／`hash_mismatch`／`trusted`／`unavailable`（讀不到或逾時 8 秒）；`kill_guard` 不受 `enabled` 影響，`kill_guard_policy_change_available` 表示可透過再次信任套用該主機 Codex 版本支援的守門政策 |
 | HEAD | `/api/codex/stop-hook` | User，或 `[agents] fleet_operators` 列名的頂層 bot（使用者 2026-11-18 授權代為確認）；其他 Bot 與 AGM role 均 → 403 `user_only` |
 | POST | `/api/codex/stop-hook/trust` | User，或 `[agents] fleet_operators` 列名的頂層 bot（使用者 2026-11-18 授權代為確認）；其他 Bot 與 AGM role 均 → 403 `user_only`；body `{"host":"local","identity":null}`；同一次安裝並信任 AG Man 的廣域 kill 守門（`PreToolUse`，matcher `Bash`，鍵 `…:pre_tool_use:<組>:0`；遠端順手寫 `kill-guard.sh`）與 Stop handler（#1989）：先備份 `config.toml`（`config.toml.am-bak-<秒>`）、寫精確 `trusted_hash`，再原子寫入 `hooks.json`。Codex ≥0.173.0 的廣域 kill 守門用 `onFailure: block`，舊版維持原格式。政策變更時先信任新位置，再把舊組留空並在尾端加入新組。其他 hook 與其信任不動；同一 (host, CODEX_HOME) 序列化。成功回該筆 entry（`status`、`kill_guard` 皆 `trusted`）；設定檔壞掉或寫入後未確認信任 → 409 `stop_hook_not_trustable`；未知 host／身份 → 404 |
 | HEAD | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only` |
 | HEAD | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限 |
 | HEAD | `/api/settings/turbo` | User-only；Bot 與 AGM role 均 → 403 `user_only` |
+| HEAD | `/api/settings/dangerous-rm` | User-only；Bot 與 AGM role 均 → 403 `user_only` |
 | GET | `/api/push/subscriptions` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/push/settings` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | POST | `/api/push/presence` | User-only；Bot 與 AGM role 均 403 `user_only` |
@@ -521,6 +523,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | PUT | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"codex":true}`（部分欄位可），更新 `[updates] auto`；回同 GET 形狀 |
 | PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；body `{"enabled":true}` 或 `{"enabled":false}`，開啟限本機 |
 | PUT | `/api/settings/turbo` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"enabled":true,"skip_identities":["x"]}`（兩欄皆可省），寫 `[turbo]`；回同 GET 形狀 |
+| PUT | `/api/settings/dangerous-rm` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"auto_approve":true}`（可省），寫 `[claude] auto_approve_dangerous_rm`；回同 GET 形狀 |
 | PUT | `/api/push/settings` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | PUT | `/api/drafts/{key}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/projects/{id}/schedules` | 同專案 Bot 唯讀可讀（child 依 parent 鏈頂端的專案，使用者 2026-11-30）；已登記 AGM role 與 fleet operator 跨專案可讀；其他專案的 Bot、分享用 Bot → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。`agm schedules`／`agm schedules show|history <S編號或id>` 走這裡 |
@@ -2753,6 +2756,10 @@ WS（每則帶 `update_id`／`host`／`session`／`target_version`／`manual_upg
 - `skip_identities` 比的是**帳號**，不是身份名稱（#2797）：沒有 `CLAUDE_CONFIG_DIR` 的身份（例 `cc0`）與未指定身份的 bot 同用預設帳號，規則同額度 key（`quota.IdentitySharesDefault`，依 bot 所在主機的身份表，含偵測到的身份）。`PUT` 把這種名稱存成 `default`（不重複）；已存的舊名稱在判斷與 `GET` 回應裡也當成 `default`（`GET` 不改寫 config）。同名身份在別台主機有自己的設定目錄時保留原名，逐台判斷。讀不到某台主機的身份表時，該主機照名稱比對。
 - 生效對象：`kind` 正好是 `claude` 的頂層 bot（不含總管／應答、子 agent、帳號列在 `skip_identities` 的 bot）。啟動參數用 `--model fable` 並一律帶 `--effort`（`bots.effort`，否則上一個 run 回報的 effort，否則原模型的預設）；`[1m]`、額度判斷與 `policy_drift` 依 fable 計算。`bots.model`／`bots.effort` 與 `AM_MODEL`／`AM_EFFORT` 不變。
 - 自己的模型已是 Fable（`fable`、`claude-fable-*`，含 `[1m]`）的 bot 不套用，啟動參數與 revision 不變。讀不到原模型的預設 effort 時，這次照原模型啟動並記 warning。
+
+### 12.7f 自動同意防誤刪確認框 `GET`／`PUT /api/settings/dangerous-rm`
+
+設定存 config.toml `[claude] auto_approve_dangerous_rm = false`（預設關）。回應與 `PUT` body 都是 `{"auto_approve":true}`；`PUT` 省略欄位＝不改。只有使用者能讀寫。開著時 daemon 的行為與一律不自動同意的情況見 SPEC §3.1「防誤刪框（Dangerous rm）」。
 
 ### 12.7 安裝 CLI `POST /api/hosts/{name}/tools/install`
 `{ "kind": "claude"|"codex"|"grok", "via_bot_id"?: "01M1…", "install_id"?: "<每次請求唯一 ID>" }`。agy 不走這條（`POST /api/hosts/{name}/agy/install`），`kind` 不是這三家 400。User 或已登記 AGM 角色可呼叫（一般 Bot → 403 `user_only`）。

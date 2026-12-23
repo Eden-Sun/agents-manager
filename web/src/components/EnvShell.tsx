@@ -31,6 +31,7 @@ import { LanguageToggle } from './LanguageToggle'
 import { PushSettings } from './PushSettings'
 import { TimeZoneSettings } from './TimeZoneSettings'
 import { TurboModeSettings } from './TurboModeSettings'
+import { DangerousRmSettings } from './DangerousRmSettings'
 import { useTurboOn } from '../store/turboMode'
 import './envShell.css'
 
@@ -230,6 +231,7 @@ export function EnvShell() {
         >
           <h2 className="page-title">{t('身份')}</h2>
           {activeTab === 'identities' && <TurboModeSettings />}
+          {activeTab === 'identities' && <DangerousRmSettings />}
           <IdentitiesPanel />
         </section>
 

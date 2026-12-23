@@ -727,3 +727,30 @@ func TestQuotedSurveyTextIsNotASurvey(t *testing.T) {
 		t.Error("prose is not a survey")
 	}
 }
+
+func TestDangerousRmCursorAndOptions(t *testing.T) {
+	new337 := mustFixture("testdata/claude-2.1.337-dangerous-rm.txt")
+	for name, c := range map[string]struct {
+		screen string
+		onYes  bool
+		rows   int
+	}{
+		"2.1.337":       {new337, true, 1},
+		"2.1.281":       {dangerousRm, true, 4},
+		"one row":       {dangerousRmOneRow, true, 2},
+		"cursor on No":  {strings.Replace(new337, " ❯ 1. Yes\n   2. No\n", "   1. Yes\n ❯ 2. No\n", 1), false, 1},
+		"no cursor":     {strings.Replace(new337, " ❯ 1. Yes\n", "   1. Yes\n", 1), false, 1},
+		"three options": {strings.Replace(new337, "   2. No\n", "   2. No\n   3. No, and tell Claude what to do\n", 1), false, 1},
+		"longer Yes":    {strings.Replace(new337, "1. Yes\n", "1. Yes, and don't ask again\n", 1), false, 1},
+		"two rows":      {strings.Replace(new337, ")/*\n╌", ")/*\n more\n╌", 1), true, 2},
+	} {
+		rm, ok := DangerousRmPrompt(c.screen)
+		if !ok {
+			t.Errorf("%s: not recognised", name)
+			continue
+		}
+		if rm.YesNoOnYes != c.onYes || rm.CommandRows != c.rows {
+			t.Errorf("%s: onYes = %v rows = %d, want %v %d (command %q)", name, rm.YesNoOnYes, rm.CommandRows, c.onYes, c.rows, rm.Command)
+		}
+	}
+}

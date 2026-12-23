@@ -187,6 +187,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/HerdrSetup.tsx',
     'components/RuntimeDriftBadge.tsx',
     'components/TurboModeSettings.tsx',
+    'components/DangerousRmSettings.tsx',
     'components/TurboMarks.tsx',
     'components/ThemeToggle.tsx',
     'components/UpdateAllBanner.tsx',

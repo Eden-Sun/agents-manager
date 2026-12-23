@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observewire"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/rmconfirm"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/surveydismiss"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
@@ -29,6 +30,7 @@ type promptsWiring struct {
 	reasons        *blockedreason.Tracker
 	dangerous      *dangerousrm.Service
 	dangerousWatch *dangerousrm.Watcher
+	rmConfirm      *rmconfirm.Presser
 	survey         *surveydismiss.Dismisser
 	limitMenu      *limitmenu.Presser
 	codexMigration *codexmigration.Tracker
@@ -42,6 +44,7 @@ func wireLifecyclePrompts(c *core) error {
 	var err error
 	if p.dangerous, err = dangerousrm.New(dangerousrm.Deps{
 		Store: c.store, Messages: promptMessages{c}, Status: botStatusEmitter{c}, Flush: promptFlush(flush),
+		Auto: func(rm tuiprompts.DangerousRm) bool { return c.rmAutoApprove() && rmconfirm.Approvable(rm) },
 	}); err != nil {
 		return err
 	}
@@ -56,6 +59,11 @@ func wireLifecyclePrompts(c *core) error {
 		return err
 	}
 	if p.limitMenu, err = c.newLimitMenu(); err != nil {
+		return err
+	}
+	if p.rmConfirm, err = rmconfirm.New(rmconfirm.Deps{
+		Store: c.store, Routes: surveyRoutes{c}, Enabled: c.rmAutoApprove, TryBotLock: c.tryBotLock,
+	}); err != nil {
 		return err
 	}
 	alerts := runChildAlerts{c}
@@ -117,6 +125,7 @@ func wireLifecyclePrompts(c *core) error {
 func (p promptsWiring) retainRuns(active []string) {
 	p.survey.RetainRuns(active)
 	p.limitMenu.RetainRuns(active)
+	p.rmConfirm.RetainRuns(active)
 	p.codexMigration.RetainRuns(active)
 	p.reasons.RetainRuns(active)
 }
@@ -196,7 +205,10 @@ func (c *core) surveyPorts(p promptsWiring, flush func(string)) surveywatch.Port
 		DangerousRmOpen:     p.dangerous.IsOpen,
 		DismissSurvey:       p.survey.DismissSurveyIfShown,
 		ObserveLimitMenu:    p.limitMenu.Observe,
-		ObserveDangerousRm:  p.dangerousWatch.Observe,
+		ObserveDangerousRm: func(ctx context.Context, run db.Run) {
+			p.rmConfirm.Observe(ctx, run)
+			p.dangerousWatch.Observe(ctx, run)
+		},
 		SessionPausedForced: c.lcObs.paused.IsForced,
 		ObserveSessionPause: c.observeSessionPause,
 		ObserveCodexMigrate: p.codexMigration.Observe,
