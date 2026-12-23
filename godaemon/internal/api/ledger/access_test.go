@@ -112,8 +112,8 @@ func TestEveryProjectBotReadsButOnlyTheManagementEntryWrites(t *testing.T) {
 	if got := f.rows(); got != before || len(f.take()) != 0 {
 		t.Fatalf("a refused write must leave nothing:\n%s\nwas\n%s", got, before)
 	}
-	if len(*f.forwarded) != 0 {
-		t.Fatal("refusals are answered here", *f.forwarded)
+	if seen := f.forwarded.Seen(); len(seen) != 0 {
+		t.Fatal("refusals are answered here", seen)
 	}
 }
 

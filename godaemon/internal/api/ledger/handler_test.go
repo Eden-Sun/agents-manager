@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -14,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	store "github.com/Eden-Sun/agents-manager/godaemon/internal/ledger"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -40,43 +40,16 @@ INSERT INTO ledger_items(id,project_id,code_no,source_message_id,ordinal,title,o
 type fx struct {
 	t         *testing.T
 	handler   http.Handler
-	mu        *sync.Mutex
-	events    *[]map[string]any
-	forwarded *[]string
+	events    *depstest.Events
+	taken     *int
+	forwarded *depstest.Unhandled
 }
 
 func setup(t *testing.T) fx {
 	t.Helper()
 	dir, ro := testdb.Fresh(t, seed)
-	t.Setenv("AM_GO_P2_GROUPS", "ledger")
-	f := fx{t: t, mu: &sync.Mutex{}, events: &[]map[string]any{}, forwarded: &[]string{}}
-	rust := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var ev map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&ev); err != nil {
-			t.Error(err)
-		}
-		f.mu.Lock()
-		*f.events = append(*f.events, ev)
-		f.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(rust.Close)
-	emitter, err := deps.NewEmitter(rust.URL, "secret")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deps.SetEmitter(emitter)
-	t.Cleanup(func() { deps.SetEmitter(nil) })
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		body, _ := io.ReadAll(r.Body)
-		*f.forwarded = append(*f.forwarded, r.Method+" "+r.URL.RequestURI()+" "+string(body))
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	f := fx{t: t, events: depstest.Emitter(t), taken: new(int)}
+	f.forwarded = depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token)})
 	f.handler = routes.Handler(http.NotFoundHandler())
 	return f
 }
@@ -149,10 +122,17 @@ func (f fx) items(query string) (codes []string) {
 }
 
 func (f fx) take() []map[string]any {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := *f.events
-	*f.events = nil
+	f.t.Helper()
+	seen := f.events.Seen()
+	out := make([]map[string]any, 0, len(seen)-*f.taken)
+	for _, raw := range seen[*f.taken:] {
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, ev)
+	}
+	*f.taken = len(seen)
 	return out
 }
 
@@ -390,46 +370,38 @@ func TestAnsweredIsVisibleAsOpenAndCanBeClosed(t *testing.T) {
 	want(t, f.ok("PATCH", "p1/ledger/L1", `{"expected_version":2,"status":"done"}`), "status", "done")
 }
 
-func TestWhatNeedsRustDeployStateIsForwardedWithoutWriting(t *testing.T) {
+func TestWhatNeedsDeployStateAnswersNotWiredWithoutWriting(t *testing.T) {
 	f := setup(t)
 	for _, body := range []string{
 		`{"expected_version":1,"status":"answered","deliverable":"已推 3f352a446"}`,
 		`{"expected_version":1,"status":"answered","deploy_sha":"abcdef1"}`,
 	} {
-		if code, _ := f.do("PATCH", "p1/ledger/L1", body); code != http.StatusTeapot || (*f.forwarded)[len(*f.forwarded)-1] != "PATCH /api/projects/p1/ledger/L1 "+body {
-			t.Fatal(code, *f.forwarded)
+		if code, out := f.do("PATCH", "p1/ledger/L1", body); code != http.StatusServiceUnavailable || out["reason"] != "live_not_wired" || len(f.forwarded.Seen()) != 0 {
+			t.Fatal(code, out, f.forwarded.Seen())
 		}
 	}
 	if len(f.column("SELECT id FROM ledger_events")) != 0 || len(f.take()) != 0 {
-		t.Fatal("forwarded patches must not write or announce")
+		t.Fatal("refused patches must not write or announce")
 	}
 	f.ok("PATCH", "p1/ledger/L1", `{"expected_version":1,"deliverable":"已推 3f352a446"}`)
 	f.ok("GET", "p1/ledger", "")
 	f.ok("POST", "p1/ledger", `{"title":"x","status":"answered","deliverable":"3f352a446"}`)
-	if code, _ := f.do("GET", "p1/ledger", ""); code != http.StatusTeapot {
-		t.Fatal("a listed answered item with a sha needs deploy_state", code)
+	if code, out := f.do("GET", "p1/ledger", ""); code != http.StatusServiceUnavailable || out["reason"] != "live_not_wired" || len(f.forwarded.Seen()) != 0 {
+		t.Fatal("a listed answered item with a sha needs deploy_state", code, out, f.forwarded.Seen())
 	}
 	if !slices.Equal(f.items("?status=untriaged"), []string{"L1"}) {
-		t.Fatal("filtered-out items do not force a forward")
+		t.Fatal("filtered-out items do not need deploy_state")
 	}
 }
 
-func TestChildrenAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
+func TestChildrenAndWhatGoCannotServeAreRefusedByGo(t *testing.T) {
 	f := setup(t)
-	check := func(method, path, body string, headers ...string) {
-		t.Helper()
-		before := len(*f.forwarded)
-		code, _ := f.do(method, path, body, headers...)
-		if code != http.StatusTeapot || len(*f.forwarded) != before+1 || (*f.forwarded)[before] != method+" /api/projects/"+path+" "+body {
-			t.Fatalf("%s %s %s %v: %d %v", method, path, body, headers, code, (*f.forwarded)[before:])
-		}
-	}
 	refused := func(method, path, body string, headers ...string) {
 		t.Helper()
-		before := len(*f.forwarded)
+		before := len(f.forwarded.Seen())
 		code, out := f.do(method, path, body, headers...)
-		if code != http.StatusForbidden || out["error"] != "child_scope_denied" || len(*f.forwarded) != before {
-			t.Fatalf("%s %s %s %v: %d %v forwarded %v, want child_scope_denied and nothing forwarded", method, path, body, headers, code, out, (*f.forwarded)[before:])
+		if code != http.StatusUnauthorized || len(f.forwarded.Seen()) != before {
+			t.Fatalf("%s %s %s %v: %d %v unhandled %v, want 401 and nothing unhandled", method, path, body, headers, code, out, f.forwarded.Seen()[before:])
 		}
 	}
 	const create, patchBody = `{"title":"x"}`, `{"op":"cancel","expected_version":1}`
@@ -442,8 +414,8 @@ func TestChildrenAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
 	}
 	answered := func(status int, method, path, body string, headers ...string) {
 		t.Helper()
-		before := len(*f.forwarded)
-		if code, out := f.do(method, path, body, headers...); code != status || len(*f.forwarded) != before {
+		before := len(f.forwarded.Seen())
+		if code, out := f.do(method, path, body, headers...); code != status || len(f.forwarded.Seen()) != before {
 			t.Fatalf("%s %s %s %v: %d %v, want %d", method, path, body, headers, code, out, status)
 		}
 	}
@@ -462,13 +434,12 @@ func TestChildrenAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
 	answered(400, "GET", "p1/ledger?status=a;b", "")
 	answered(415, "POST", "p1/ledger", create, "Content-Type", "text/plain")
 	deps.SetEmitter(nil)
-	check("POST", "p1/ledger", create)
-	check("PATCH", "p1/ledger/L1", patchBody)
-	t.Setenv("AM_GO_P2_GROUPS", "drafts")
-	check("GET", "p1/ledger", "")
-	check("POST", "p1/ledger", create)
-	check("PATCH", "p1/ledger/L1", patchBody)
+	for _, c := range [][3]string{{"POST", "p1/ledger", create}, {"PATCH", "p1/ledger/L1", patchBody}} {
+		if code, out := f.do(c[0], c[1], c[2]); code != http.StatusServiceUnavailable || out["reason"] != "live_not_wired" || len(f.forwarded.Seen()) != 0 {
+			t.Fatalf("no emitter: %v: %d %v unhandled %v", c, code, out, f.forwarded.Seen())
+		}
+	}
 	if got := f.column("SELECT version FROM ledger_items"); !slices.Equal(got, []string{"1"}) {
-		t.Fatal("forwarded requests must not write", got)
+		t.Fatal("refused requests must not write", got)
 	}
 }
