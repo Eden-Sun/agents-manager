@@ -40,7 +40,6 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	configArg := fs.String("config", "", "override the config path (default ~/.config/agents-manager/config.toml)")
-	devWatch := fs.Bool("dev-watch-all-panes", false, "M1 aid: also subscribe to agent status for every pane already in the session")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return &exitStatus{code: 0, msg: serveUsage}
@@ -49,9 +48,6 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	if fs.NArg() > 0 {
 		return &exitStatus{code: 2, msg: fmt.Sprintf("error: unexpected argument '%s'\n%s", fs.Arg(0), serveUsage)}
-	}
-	if *devWatch {
-		return &exitStatus{code: 2, msg: "error: --dev-watch-all-panes 尚未在 Go 版實作，請改用 Rust daemon"}
 	}
 	cfgPath, err := serveConfigPath(*configArg, os.Getenv("AM_DATA_DIR"))
 	if err != nil {
