@@ -5,8 +5,9 @@ import (
 	"database/sql"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
 )
+
+const shareLinkSQL = "SELECT 1 FROM bot_shares WHERE bot_id = ?"
 
 func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[string]any, bool) {
 	src := b.Sources
@@ -21,6 +22,7 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 	var recorded string
 	hasRev := false
 	shareBot := false
+	shareEnabled := false
 	err := b.Store.Read(func(q db.CoreConn) error {
 		var err error
 		bot, err = db.Fetch[db.Bot](ctx, q, botID)
@@ -55,30 +57,22 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 			}
 		}
 		if p.Mode == "expert" {
-			allBots, err := db.LiveBots(ctx, q)
+			if projBots, err = db.LiveBotsOfProject(ctx, q, p.ID); err != nil {
+				return err
+			}
+			runs, err := db.ActiveRunsOfProject(ctx, q, p.ID)
 			if err != nil {
 				return err
 			}
-			for _, x := range allBots {
-				if x.ProjectID == p.ID {
-					projBots = append(projBots, x)
+			for _, r := range runs {
+				if _, seen := projRuns[r.BotID]; !seen {
+					projRuns[r.BotID] = r
 				}
 			}
-			allRuns, err := db.AllActiveRuns(ctx, q)
-			if err != nil {
-				return err
-			}
-			botSet := make(map[string]struct{}, len(projBots))
-			for _, x := range projBots {
-				botSet[x.ID] = struct{}{}
-			}
-			for _, r := range allRuns {
-				if _, ok := botSet[r.BotID]; ok {
-					if _, seen := projRuns[r.BotID]; !seen {
-						projRuns[r.BotID] = r
-					}
-				}
-			}
+		}
+		if rows, linkErr := q.QueryContext(ctx, shareLinkSQL, bot.ID); linkErr == nil {
+			shareEnabled = rows.Next()
+			_ = rows.Close()
 		}
 		return nil
 	})
@@ -86,10 +80,6 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 		return nil, false
 	}
 
-	sharing, err := core.SharedIDs(ctx, b.Store)
-	if err != nil {
-		sharing = map[string]bool{}
-	}
 	hostStale := false
 	if p.Host != localHost {
 		hostStale = src.StaleHosts()[p.Host]
@@ -107,7 +97,7 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 	}
 	patch := b.sharedBotFields(ctx, *p, *bot, run, botFacts{
 		rolePolicy: RolePolicy(*p), recordedRev: recorded, hasRev: hasRev, shareBot: shareBot,
-		shareEnabled: sharing[bot.ID], hostStale: hostStale, cluster: cluster,
+		shareEnabled: shareEnabled, hostStale: hostStale, cluster: cluster,
 	})
 	if cfg, cfgErr := src.Config(ctx); cfgErr == nil && cfg.AutoLowPriority != nil {
 		patch["auto_low_priority"] = cfg.AutoLowPriority(bot.ID, bot.Role)
