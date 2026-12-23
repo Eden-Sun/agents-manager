@@ -6497,7 +6497,7 @@ expert 專案的 bot relay 收件規則（child 向自身 parent 回報不受收
 - 群集：開關開著時專家可對群集派工（`bot:cluster:<名稱>`），同樣在上述序列化邊界內（關掉時排隊中的群集 turn 一樣以 CAS 收回），可挑群集裡任何頂層成員（`expert_cluster::Scope::Specialist`）；不會為專家自動啟動停著的成員（開關不含 start）。開關關著時專家對群集派工回 403 `cluster_manager_only`。pending 的群集請求由專家發起時，reconcile 依專家當下權限改派；開關關掉或專家不再合格就把請求標 `failed`（通知送件者），不改派。管理者／代班副管理者發起的群集派工照舊。
 - 啟動 prompt：專家的專屬段寫「開關開著時可直接派工給本專案執行者並驗收（`agm peers` 的 `dispatch`）；關著就經管理者；不含啟動／重啟／增聘」；管理者的專屬段寫明這個開關（預設開、關掉後只有管理者／代班副管理者能派）。共用的 `child_agent_rules` 不動。
 
-expert 跨專案 relay 拒絕，例外：別的專案可送給 expert 專案的頂層 manager（對外窗口；送件者若在 expert 專案也須是其 manager）；expert 專案的頂層 manager 也可送給一般專案的 bot（回覆／聯絡外部），expert 的非管理者不能出專案；AGM 角色不受此限。`GET /relay/resolve` 候選存在但全被政策擋時回 403 `{error:forbidden,reason}`，真的找不到才 404；parent_child 保持既有 relay 規則。被拒時回覆原因與管理者名稱。
+expert 跨專案 relay 拒絕，例外：別的專案可送給 expert 專案的頂層 manager（對外窗口；送件者若在 expert 專案也須是其 manager）；expert 專案的頂層 manager 也可送給一般專案的 bot（回覆／聯絡外部），expert 的非管理者不能出專案；專案設定的副管理者（`[projects.deputy]`，頂層）跨專案時視同頂層 manager，不必正在代班（使用者 2026-12-23）；AGM 角色不受此限。`GET /relay/resolve` 候選存在但全被政策擋時回 403 `{error:forbidden,reason}`，真的找不到才 404；parent_child 保持既有 relay 規則。被拒時回覆原因與管理者名稱。
 
 新請求須驗證來源 run 已載入目前角色政策；排隊及重啟補投重新驗證目前專案與角色，不要求來源在線。結果通知僅確認原寄件者仍存在，離線時持續保留，不套角色收件規則。
 

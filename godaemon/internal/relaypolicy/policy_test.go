@@ -279,3 +279,24 @@ func TestSpecialistDispatchOnlyReachesExecutors(t *testing.T) {
 		t.Fatal("specialist to specialist")
 	}
 }
+
+func TestTheConfiguredDeputySpeaksAcrossProjectsLikeTheFrontManager(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert' WHERE id='p'")
+	e.exec("INSERT INTO projects(id,path,label,created_at,mode) VALUES ('other','/tmp/other','other','t','expert')")
+	e.bot("boss", "p", "manager")
+	e.bot("dep", "p", "specialist")
+	e.bot("spec", "p", "specialist")
+	e.bot("hub", "other", "manager")
+	e.bot("far", "other", "executor")
+	for _, b := range []string{"dep", "spec"} {
+		e.run(b, "p:local:expert:specialist")
+	}
+	e.deny("dep", "hub", relay.AdmitNewRequest, "expert_cross_project")
+	e.exec("UPDATE projects SET deputy_bot_id='dep' WHERE id='p'")
+	e.ok("dep", "hub", relay.AdmitNewRequest)
+	e.deny("spec", "hub", relay.AdmitNewRequest, "expert_cross_project")
+	e.deny("dep", "far", relay.AdmitNewRequest, "expert_cross_project")
+	e.exec("UPDATE bots SET parent_bot_id='boss', managed_by='child' WHERE id='dep'")
+	e.deny("dep", "hub", relay.AdmitNewRequest, "expert_cross_project")
+}

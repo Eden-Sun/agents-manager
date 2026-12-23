@@ -190,7 +190,7 @@ func (p Policy) PromptBasis(ctx context.Context, fromID, toID string, a relay.Ad
 	if role(to) == "scheduler" {
 		return nil, denied("schedule_bot_not_dispatchable")
 	}
-	fromIsFront := role(from) == "manager" && from.ParentBotID == nil
+	fromIsFront := from.ParentBotID == nil && (role(from) == "manager" || (project.Mode == "expert" && project.DeputyBotID != nil && *project.DeputyBotID == from.ID))
 	if from.ProjectID != to.ProjectID && (project.Mode == "expert" || target.Mode == "expert") {
 		toFront := role(to) == "manager" && to.ParentBotID == nil
 		allowed := fromIsFront
