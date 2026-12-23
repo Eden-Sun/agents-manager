@@ -138,8 +138,13 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 		if slices.Contains(exclude, b.ID) {
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		turn, err := store.DeliveryCriticalForBot(ctx, d.Store, b.ID)
 		switch {
+		case err != nil && ctx.Err() != nil:
+			return nil, ctx.Err()
 		case err != nil:
 			slog.Warn("safety probe could not read this bot's delivery state", "bot", b.ID, "error", err)
 			unreadableList = append(unreadableList, map[string]any{"bot_id": b.ID, "name": b.Name})
@@ -147,6 +152,9 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 			delivering = append(delivering, map[string]any{"bot_id": b.ID, "name": b.Name, "turn_id": *turn})
 		}
 		run, err := activeRun(ctx, d.Store, b.ID)
+		if err != nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			slog.Warn("safety probe could not read this bot's run", "bot", b.ID, "error", err)
 			unreadableList = append(unreadableList, map[string]any{"bot_id": b.ID, "name": b.Name})
@@ -163,6 +171,8 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 		}
 		ft, err := inFlightTurn(ctx, d.Store, run.ID)
 		switch {
+		case err != nil && ctx.Err() != nil:
+			return nil, ctx.Err()
 		case err != nil:
 			slog.Warn("safety probe could not read this bot's in-flight turn", "bot", b.ID, "error", err)
 			unreadableList = append(unreadableList, map[string]any{"bot_id": b.ID, "name": b.Name})
