@@ -4780,6 +4780,7 @@ codex 5 分、claude 60 秒、grok 30 秒；每輪對 `local` + 每台已連線�
 ### 14.4 API / WS
 - `GET /api/quota?refresh=1[&host=<name>]`：給 `host` 只重讀那台（不存在 404）。回應永遠是完整 map（每台主機三個基本 kind 都有 key，沒資料 `null`）。
 - WS `quota_updated` 的 `kind` 是完整 key，另帶 `host`。
+- **statusLine 的重複讀數不重寫、不重推**（2026-12-23）：claude 每次重繪都送一份 statusLine，數字多半沒變。同一把 key 的 statusline 讀數若除了 `updated_at`／`observed_at` 之外跟上一筆完全相同，只更新記憶體（`/api/state`、過期判斷照舊用最新時間），不寫 `quota_cache`、不推 `quota_updated`；距離上次寫入滿 `RepeatFlushEvery`（60 秒）才補寫補推一次。數字、撞限、來源有任何變動，或那把 key 原本標成過期，照舊立即寫入並推送。statusLine 帶的 `session_id` 也只在 run 還沒有 `native_session_id` 時才寫。
 
 ### 14.5 UI
 - 桌機（>640px）額度列在完整／收合狀態均填滿標題列剩餘寬；啟用格等寬、量表隨格增長，停用格與更新 chip 維持內容寬。完整需求按「當下最寬啟用格 × 格數」加其他內容與間距量出，放不下才收合；資料與字型更新也重量。兩種狀態都以量到的最寬內容為每格下限，不能擠壓文字；收合仍逐列顯示全部窗口（條至少 24px、字級 9.5px），真的放不下的尾巴裁掉，點格看明細。

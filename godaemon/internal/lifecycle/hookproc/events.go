@@ -509,7 +509,7 @@ func (p *Processor) statusline(ctx context.Context, e *event) error {
 		}
 		p.Host.SetQuota(ctx, host, key, *q)
 	}
-	if session, ok := str(e.body.Payload, "session_id"); ok && e.run != nil {
+	if session, ok := str(e.body.Payload, "session_id"); ok && e.run != nil && e.run.NativeSessionID == nil {
 		if _, err := p.exec(ctx, "UPDATE runs SET native_session_id = COALESCE(native_session_id, ?) WHERE id = ?", session, e.run.ID); err != nil {
 			slog.Debug("could not store the status line session", "run", e.run.ID, "error", err)
 		}

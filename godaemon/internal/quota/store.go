@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ type Store struct {
 	stale      map[string]struct{}
 	clearedAt  map[string]time.Time
 	grokClears map[string]*GrokPctClear
+	flushed    map[string]time.Time
 	dataDir    string
 	ids        Identities
 	hosts      Hosts
@@ -42,6 +44,7 @@ func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emi
 		stale:      map[string]struct{}{},
 		clearedAt:  map[string]time.Time{},
 		grokClears: map[string]*GrokPctClear{},
+		flushed:    map[string]time.Time{},
 		dataDir:    dataDir,
 		ids:        ids,
 		hosts:      hosts,
@@ -204,6 +207,7 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 			return true
 		}
 	}
+	_, flagged := s.stale[key]
 	for _, k := range stale {
 		if _, ok := s.quotas[k]; ok {
 			delete(s.quotas, k)
@@ -234,8 +238,15 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 	for _, old := range append([]string{key}, stale...) {
 		delete(s.stale, old)
 	}
+	repeat := hasPrev && !flagged && fence == nil && len(stale) == 0 && s.repeatedStatuslineLocked(key, prev, q, now)
+	if !repeat {
+		s.flushed[key] = now
+	}
 	s.mu.Unlock()
 
+	if repeat {
+		return true
+	}
 	for _, old := range stale {
 		s.deleteCache(old)
 	}
@@ -257,6 +268,26 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 	releases = nil
 	s.emitQuota(host, key, q, false)
 	return true
+}
+
+const RepeatFlushEvery = time.Minute
+
+func (s *Store) repeatedStatuslineLocked(key string, prev, q Quota, now time.Time) bool {
+	last, seen := s.flushed[key]
+	return seen && q.Source == "statusline" && now.Sub(last) < RepeatFlushEvery && sameReading(prev, q)
+}
+
+func sameReading(a, b Quota) bool {
+	a, b = a.Clone(), b.Clone()
+	for _, q := range []*Quota{&a, &b} {
+		q.UpdatedAt = ""
+		for _, w := range []*Window{q.FiveHour, q.SevenDay, q.Fable, q.ArgonWeekly, q.ClaudeGPTFiveHour, q.ClaudeGPTWeekly} {
+			if w != nil {
+				w.ObservedAt = nil
+			}
+		}
+	}
+	return reflect.DeepEqual(a, b)
 }
 
 func (s *Store) inheritLocked(q *Quota, prev Quota, fresh *Quota, now time.Time) {
