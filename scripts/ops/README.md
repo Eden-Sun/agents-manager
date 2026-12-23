@@ -194,9 +194,9 @@ background, so AGM does not verify again.
 
 Flow (SPEC §18.2): `git fetch` in the dedicated checkout → compare with `daemon-update.built`; if nothing that lands in the
 binary differs, stop → walk back along first-parent to the newest sha whose `ubuntu-ci` is `success`
-→ build remotely → verify → swap with `daemon-swap.sh --engine go` → after a successful swap — and also on a round with no binary diff (docs/config-only commits) — sync the main tree `AGM_REPO` to `origin/main` (fast-forward; or `reset --keep` when every local commit is already upstream by patch-id; anything else is left alone and raises `main_tree_diverged`). bots read `AGENTS.md`/`.mcp.json` from that tree.
+→ build locally (Go and web) → verify → swap with `daemon-swap.sh --engine go` → after a successful swap — and also on a round with no binary diff (docs/config-only commits) — sync the main tree `AGM_REPO` to `origin/main` (fast-forward; or `reset --keep` when every local commit is already upstream by patch-id; anything else is left alone and raises `main_tree_diverged`). bots read `AGENTS.md`/`.mcp.json` from that tree.
 
-Configure `AGM_GO_REMOTE` for a compatible Linux builder. The kick sends the selected commit and Bun via `scripts/go-remote.sh`. The builder checks out that exact SHA in a fresh directory and runs `go-daemon-build.sh --require-clean --build-web`. The receiver verifies SHA-256 before running `--version` and checks the full embedded commit. Cached candidates undergo both checks on every retry.
+The kick builds on the deploy host itself: it checks out that exact SHA in the dedicated checkout and runs `go-daemon-build.sh --require-clean --build-web` with the local Go and Bun, marking `~/.cache/agents-manager/deploy-building` for the duration so test runs yield. The candidate's SHA-256 is recorded, then `--version` is run and the full embedded commit checked. Cached candidates undergo both checks on every retry.
 
 `go-daemon-build.sh` keeps a prebuilt binary cache (`${GO_DAEMON_PREBUILT_DIR:-~/.cache/agents-manager/prebuilt}`, newest 5 by mtime, keyed by HEAD SHA + GOOS/GOARCH with a `.sha256` sidecar). An entry is used when `godaemon/` and `web/` are clean, its sidecar matches, and its `--version` prints exactly the HEAD SHA (checked when the target can run on this host); it is then copied to `--out` without running web/Go builds. With `--require-clean` the whole tree must also be clean, otherwise the build is refused as it is without a cache. An entry that fails any check is ignored and rebuilt. Only a build of a fully clean tree is stored, so a `-dirty` binary never lands under a clean SHA key; `ubuntu-ci` populates the cache after a green run (non-fatal, disable with `AGM_CI_PREBUILT_POPULATE=0`). Set `GO_DAEMON_PREBUILT_DISABLE=1` (or `GO_DAEMON_FORCE_BUILD=1` / `GO_DAEMON_FORCE_WEB=1`) to bypass the cache entirely.
 
@@ -611,7 +611,7 @@ Once `publish = true`, the kick's per-round `publish` retry opens every `judged`
 When herdr ships a new version, summarize "is it useful to us, could it break us" and hand it to AGM's schedule (issue #66,
 SPEC §18.2b). Read-only and dispatch-only: it **neither upgrades nor restarts the herdr server** — a real upgrade is always
 done by hand in maintenance mode (§6.5.2) after AGM approves. Version comparison and CHANGELOG slicing are delegated to
-`agents-managerd herdr-update-check` (`crates/am-base/src/herdr_update.rs`); the script only asks for the local version,
+`agents-managerd herdr-update-check` (`godaemon/internal/cmd/herdrupdatecheck`); the script only asks for the local version,
 asks GitHub for the latest stable version, fetches the full CHANGELOG, and follows the returned JSON to decide whether to
 dispatch.
 
@@ -779,7 +779,7 @@ A lease constrains **the path through the API and these scripts**:
 
 What it cannot cover:
 
-- Any shell on the machine directly `kill`ing the daemon, running `cargo build --release` on its own, or replacing the
+- Any shell on the machine directly `kill`ing the daemon, building a daemon binary on its own, or replacing the
   binary some other way. No OS-level lock can be enforced from the daemon; **this is a known boundary — do not pretend
   otherwise in docs or reports.**
 - So the rule still stands: ask AGM before a restart or release rebuild (see the repo's `AGENTS.md`). The lease makes
@@ -905,9 +905,9 @@ originally only in `AGM/bin/`. **No launchd schedule**; run by hand.
 - Order is the point: **bootout first, then kill the servers** — the other way round, launchd would pull the servers right
   back.
 - **Starting the default server is the only step with no self-healing path.** Among the killed sessions, `agents-manager` and
-  `am-attach-remote` have launchd jobs that bootstrap back, and other named sessions are restarted by the daemon's
-  `ensure_session` (`daemon/src/state.rs`) the next time they are needed; **`default` alone is not** — `ensure_session`
-  explicitly refuses to start the user's own session on their behalf. So if that step fails, someone must be told.
+  `am-attach-remote` have launchd jobs that bootstrap back; the daemon does not start a local herdr server itself on
+  macOS or Linux (`herdr.StartServer` in `godaemon/internal/herdr` is only wired on Windows), so nothing else brings
+  **`default`** back. So if that step fails, someone must be told.
 - Fixed in issue #455 (2026-09-24): the script used `nohup setsid …`, but macOS has no `setsid` (it is util-linux), so
   `nohup` failed to find it and herdr was never executed; worse, the line was written `cd … && nohup … &`, where `&` binds
   the whole `&&` list, so `$!` was the subshell's pid and had a value **whether or not the server started** — hence a failure
@@ -949,7 +949,7 @@ stopped** (it takes the same `daemon.lock`); run `--dry-run` first to see the su
 target machine locally, use `--host local --path-map /source=/target`, and move the native conversations first with
 transcript-transfer below (SPEC §11.9a). For the coordinator's (AGM's) own data, add `--with-supervisor` to both export and
 import (merge rules in SPEC §11.9b); group tasks always travel with the project. Isolated test:
-`scripts/ops/project-transfer_test.sh` (fake DB; the schema is extracted from `crates/am-base/src/db.rs`).
+`scripts/ops/project-transfer_test.sh` (fake DB; the schema comes from `scripts/ops/testdata/project-transfer/`).
 
 ## transcript-transfer (issue #717)
 
@@ -1030,10 +1030,8 @@ the repo.
 The runner uses the `ubuntu-ci.sh` that is **currently checked out** in the resident clone, so script changes apply
 automatically on the next round.
 
-Locally, agents wrap up with `scripts/check.sh changed`, which skips Rust builds and prints that Rust is unverified unless
-`CHECK_RUST=1` is set. With `CHECK_RUST=1`, a Rust-only change in a clean checkout with no
-`web/dist/index.html` temporarily creates a rust-embed stub and removes it afterwards, so it neither installs dependencies
-nor builds web. Web checks and the background full CI still build the real production bundle.
+Locally, agents wrap up with `scripts/check.sh changed`, which runs only the web, ops, ob and go parts a change touches
+(`docs/AGENT-VERIFY.md`). Web checks and the background full CI still build the real production bundle.
 
 **Yielding to a deploy build.** Before the `daemon` part (the only one that runs a build), `ubuntu-ci.sh` checks the deploy's
 own `daemon-update.lock` (`${AGM_CI_DEPLOY_DIR:-$AGM_DIR}`, default `~/.config/agents-manager/supervisor/AGM`; owner pid alive).
