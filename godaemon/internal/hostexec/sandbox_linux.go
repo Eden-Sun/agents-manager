@@ -21,7 +21,7 @@ import (
 const bwrapPath = "/usr/bin/bwrap"
 
 var networkEtc = []string{
-	"/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/host.conf", "/etc/gai.conf",
+	"/etc/hosts", "/etc/nsswitch.conf", "/etc/host.conf", "/etc/gai.conf",
 	"/etc/ssl", "/etc/ca-certificates", "/etc/passwd", "/etc/group",
 }
 
@@ -56,8 +56,8 @@ func (c *sandboxCap) snapshot() ([]byte, bool) {
 	return append([]byte(nil), c.buf.Bytes()...), c.over
 }
 
-func sandboxArgs(expected, command string) []string {
-	args := []string{"--unshare-all", "--share-net", "--die-with-parent", "--new-session", "--clearenv"}
+func sandboxArgs(expected, command string, netw *sandboxNet) []string {
+	args := append([]string{"--unshare-all", "--die-with-parent", "--new-session", "--clearenv"}, netw.bwrapArgs()...)
 	for _, path := range []string{"/usr", "/bin", "/lib", "/lib64"} {
 		if _, err := os.Stat(path); err == nil {
 			args = append(args, "--ro-bind", path, path)
@@ -66,7 +66,7 @@ func sandboxArgs(expected, command string) []string {
 	for _, path := range networkEtc {
 		args = append(args, "--ro-bind-try", path, path)
 	}
-	check := `test "$(/usr/bin/stat -Lc '%d:%i' /workspace)" = "$1" || exit 125; exec 3<&-; exec /bin/bash --noprofile --norc -c "$2"`
+	check := `test "$(/usr/bin/stat -Lc '%d:%i' /workspace)" = "$1" || exit 125; exec 3<&- 5>&- 6<&-; exec /bin/bash --noprofile --norc -c "$2"`
 	return append(args,
 		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
 		"--bind-fd", "3", "/workspace",
@@ -110,18 +110,23 @@ func (p *Port) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec) (ports
 		closeAll(outR, outW)
 		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortFailed, "pipe: "+err.Error(), err)
 	}
-	cmd := exec.Command(bwrapPath, sandboxArgs(expected, spec.Command)...)
+	netw := newSandboxNet()
+	defer netw.stop()
+	cmd := exec.Command(bwrapPath, sandboxArgs(expected, spec.Command, netw)...)
 	cmd.Dir = spec.Root
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
-	cmd.ExtraFiles = []*os.File{spec.Workspace}
+	cmd.ExtraFiles = append([]*os.File{spec.Workspace}, netw.childFiles()...)
 	cmd.Stdout = outW
 	cmd.Stderr = errW
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	netw.started()
+	if err != nil {
 		closeAll(outR, outW, errR, errW)
 		return ports.ExecResult{}, ports.NewPortError(ports.PortUnavailable, "isolated command could not start")
 	}
 	closeAll(outW, errW)
+	netw.open(runCtx)
 
 	overflow := make(chan struct{}, 1)
 	outBuf := &sandboxCap{limit: spec.OutputBytes / 2, notify: overflow}
