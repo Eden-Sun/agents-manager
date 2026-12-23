@@ -220,3 +220,29 @@ func TestAnOldPollThatExpiresNeverMarksANewerLoginAsExpired(t *testing.T) {
 		t.Fatalf("an expired old code changed the newer session: %+v", s)
 	}
 }
+
+type endlessBody struct{ produced *int }
+
+func (e endlessBody) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = ' '
+	}
+	*e.produced += len(p)
+	return len(p), nil
+}
+
+func (endlessBody) Close() error { return nil }
+
+func TestAnEndlessGitHubReplyIsCutOffAndReportedAsUnreadable(t *testing.T) {
+	produced := 0
+	r := newPollRig(t, func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: endlessBody{&produced}}, nil
+	})
+	reply, err := r.svc.postForm(context.Background(), "https://github.com/login/oauth/access_token", "a=b")
+	if err != nil || reply.readErr == nil || reply.body != "" || reply.status != 200 {
+		t.Fatalf("reply=%+v err=%v", reply, err)
+	}
+	if produced > 2*httpMaxBody {
+		t.Fatalf("read %d bytes of an endless reply", produced)
+	}
+}

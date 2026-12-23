@@ -141,3 +141,28 @@ func TestModelsPageCanceledContextFails(t *testing.T) {
 		t.Fatal("canceled context must fail")
 	}
 }
+
+type endlessBody struct{ produced *int }
+
+func (e endlessBody) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = ' '
+	}
+	*e.produced += len(p)
+	return len(p), nil
+}
+
+func (endlessBody) Close() error { return nil }
+
+func TestModelsPageStopsReadingAnEndlessBody(t *testing.T) {
+	produced := 0
+	c, _ := modelsClient(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: endlessBody{&produced}}, nil
+	})
+	if _, err := c.ModelsPage(context.Background(), fixtureKey, nil); err == nil || err.Error() != "models 回應不是 JSON" {
+		t.Fatalf("err %v", err)
+	}
+	if produced > 2*modelsMaxBody {
+		t.Fatalf("read %d bytes of an endless body", produced)
+	}
+}

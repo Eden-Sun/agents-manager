@@ -25,6 +25,7 @@ type HTTPClient interface {
 
 const (
 	maxFeedBytes    int64 = 2 * 1024 * 1024
+	maxSourceBytes  int64 = 16 * 1024 * 1024
 	maxPointerBytes int64 = 256
 )
 
@@ -85,6 +86,17 @@ func getPinned(c HTTPClient, allowed []string, url string, max int64, what strin
 		return "", tooBig
 	}
 	return strings.ToValidUTF8(string(raw), "�"), nil
+}
+
+func readCapped(r io.Reader, max int64) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > max {
+		return nil, fmt.Errorf("內容超過 %d 位元組", max)
+	}
+	return raw, nil
 }
 
 type netHTTP struct {

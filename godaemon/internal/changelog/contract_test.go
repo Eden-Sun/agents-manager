@@ -164,3 +164,15 @@ func TestAgyFallbackAndGrokVersionedFeed(t *testing.T) {
 		t.Fatalf("grok %q %v calls=%v", text, err, h.calls)
 	}
 }
+
+func TestAnUnpinnedFeedLargerThanTheSourceCapIsRefused(t *testing.T) {
+	s, h, _ := contractService(t)
+	h.routes[claudeURL] = contractResponse{status: 200, body: strings.Repeat("x", maxSourceBytes), length: -1}
+	if text, err := s.getFeed(context.Background(), claudeURL); err != nil || len(text) != maxSourceBytes {
+		t.Fatalf("a feed at the cap: len=%d err=%v", len(text), err)
+	}
+	h.routes[claudeURL] = contractResponse{status: 200, body: strings.Repeat("x", maxSourceBytes+1), length: -1}
+	if _, err := s.getFeed(context.Background(), claudeURL); err == nil || !strings.Contains(err.Error(), "超過") {
+		t.Fatalf("a feed over the cap: %v", err)
+	}
+}

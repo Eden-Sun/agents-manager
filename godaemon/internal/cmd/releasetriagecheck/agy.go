@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 )
 
@@ -87,7 +86,7 @@ func fetchManifest(c HTTPClient, platform string) (string, error) {
 	if resp.Status < 200 || resp.Status > 299 {
 		return "", fmt.Errorf("官方 manifest 回 %d", resp.Status)
 	}
-	b, err := io.ReadAll(resp.Body)
+	b, err := readCapped(resp.Body, maxSourceBytes)
 	if err != nil {
 		return "", fmt.Errorf("讀官方 manifest 失敗：%w", err)
 	}
