@@ -1180,6 +1180,22 @@ export class MockTransport implements Transport {
       source: 'hook',
       content: L('| 項目 | 原因 | 影響 | 修法 |\n|---|---|---|---|\n| 派工標示 | 只用 bot 名稱，跨專案同名就分不出來 | 看不出是誰派的 | 跨專案加專案縮寫 |\n| ⋯ 選單 | 固定靠右對齊往左長 | 靠左訊息的選單出畫面 | 依按鈕位置選方向 |\n| 表格 | 儲存格沒有最小寬度 | 手機上一字一行 | 外層可捲動＋最小寬度 |', '| Item | Cause | Impact | Fix |\n|---|---|---|---|\n| Relay label | Uses only the bot name, so same names across projects collide | You cannot tell who sent it | Prefix the project initial across projects |\n| ⋯ menu | Always right-aligned, grows left | Menu leaves the screen for left messages | Pick direction from the button position |\n| Table | Cells have no minimum width | One character per line on phones | Scrollable wrapper plus min width |'),
     })
+    const turn: MockTurn = { id: ulid('turn'), conversation_id: base.conversation_id, run_id: this.activeRun(target.id)?.id ?? '', bot_id: target.id, origin: 'web', status: 'completed', delivery: 'ok', client_request_id: null, created_at: now(), completed_at: now(), queue_class: 'relay' }
+    this.turns.push(turn)
+    this.addMessage({
+      ...base,
+      turn_id: turn.id,
+      role: 'user',
+      content: L('工作 D4：把手機聊天畫面的回報也收起來。\n\n1. 先確認哪些訊息算回報。\n2. 收合後只留第一行。\n3. 做完回報 commit 與驗證方式。', 'Task D4: fold reports in the phone chat view too.\n\n1. Decide which messages count as reports.\n2. Keep only the first line when folded.\n3. Report the commit and how it was verified.'),
+      relay_from: from.id,
+    })
+    this.addMessage({
+      ...base,
+      turn_id: turn.id,
+      role: 'assistant',
+      source: 'hook',
+      content: L('【回報 expert-mgr】工作 D4 完成：回報預設收成一行，commit `abc1234`。\n\n## 做了什麼\n\n- **判定**：這一回合是別的 bot 派來的，回覆就是回報。\n- **收合**：只留第一行，底下可以展開全文。\n- **例外**：回合還在跑、或這則是回給使用者的，都不收。\n\n## 怎麼驗的\n\n| 項目 | 結果 |\n|---|---|\n| 單元測試 | 通過 |\n| 桌機與手機真畫面 | 通過 |\n\n## 還沒做\n\n沒有。', '[Report to expert-mgr] Task D4 done: reports fold to one line by default, commit `abc1234`.\n\n## What changed\n\n- **Rule**: the turn was started by another bot, so the answer is a report.\n- **Fold**: only the first line stays, with a control to expand.\n- **Exceptions**: a turn still running, or an answer to the user, is never folded.\n\n## How it was checked\n\n| Item | Result |\n|---|---|\n| Unit tests | pass |\n| Desktop and phone screens | pass |\n\n## Not done\n\nNothing.'),
+    })
   }
 
   private seedGroupRelay(projectId: string) {
