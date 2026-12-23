@@ -133,6 +133,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
   - **已刪除的子 agent 留 30 天**（`DeletedChildKeepDays`）：只收 `managed_by='child'`、`parent_bot_id` 有值、`deleted_at` 早於 30 天、而且沒有 `starting`／`running`／`stopping` 的 run 的 bot。活著的 bot、已刪除的頂層 bot（`managed_by` 不是 `child` 或沒有 parent）一律不碰。每一批的刪除語句自己重查這個條件，所以中途被還原的 bot 從下一批起就不再刪。
     順序是 messages → turns → 已結束的 runs → conversation。別的 bot 的列還指著的 turn／run 留著不刪。附件列與檔案不刪，只把 `attachments.message_id` 清成 NULL。`bots` 那一列永遠保留。跟著 turn／run 走的列照 schema 的外鍵處理（`child_done_sources` 等 CASCADE、`relay_requests` 等 SET NULL；`child_credentials` 由 trigger 標成 `revoked`）。
     收掉之後：`/api/search/messages` 與訊息證據搜尋不再找得到這顆子 agent 的訊息，`GET /api/bots/{id}/messages` 回空歷史；之後再 `restore` 得到的是沒有歷史的 bot。刪掉的頁面留在資料庫檔內重用，檔案不會自己變小。
+- **開機的資料修補**（2026-12-23，`godaemon/internal/db/live_backfill.go`）：舊版留下的一次性修補（排程補號、排隊訊息重排欠帳、`keep_warm` 標記、`responder_needs_login` 事件改名與結案、`patrol` 認領的未送通知、舊睡眠標記）每個資料庫只跑一次，跑過記在 `release_triage_migrations`（`boot-legacy-fixes-v1`；啟動 recovery 的「retire legacy sleep markers」另記 `retire-legacy-sleep-markers-v1`），與修補同一個交易，失敗整批回滾、下次開機重跑。仍然每次開機都跑的有三項：codex 舊模型代號改名（`gpt-5.6-*` → `gpt-6-*`）、已完成回合的 `delivery_verified` 補標、`bot_reads.read_at` 正規化。
 - **DB schema 只支援現行版本**：`db::migrate` 只跑 `CREATE … IF NOT EXISTS`（加上 supervisor 的 migration），不升級更舊的檔案；
   已移除功能留下的表與欄位（`teams`、`team_*`、`bots.team_id`…）在既有檔案裡原樣保留、不讀。
   **trigger 例外**（issue #186）：內容由程式產生的守衛（`turns_status_transition`、`supervisor_assignments_status_transition`，

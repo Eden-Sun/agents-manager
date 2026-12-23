@@ -11,43 +11,54 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
+const legacyFixesMarker = "boot-legacy-fixes-v1"
+
+var legacyFixes = []string{
+	`WITH numbered AS MATERIALIZED (
+			SELECT id, (SELECT COALESCE(MAX(code_no),0) FROM schedules) + row_number() OVER (ORDER BY created_at,id) AS n
+			FROM schedules WHERE code_no=0)
+		UPDATE schedules SET code_no=numbered.n FROM numbered WHERE schedules.id=numbered.id`,
+	`UPDATE turns SET restamp_pending=1
+		  WHERE restamp_pending=0 AND delivered_at IS NOT NULL
+		    AND julianday(delivered_at) - julianday(created_at) > 5.0 / 86400.0
+		    AND EXISTS (SELECT 1 FROM messages m WHERE m.turn_id=turns.id AND m.role='user'
+		                 AND m.sent_via IS NULL AND m.created_at < turns.delivered_at)`,
+	"UPDATE messages SET keep_warm=1 WHERE keep_warm=0 AND turn_id IN (SELECT t.id FROM turns t WHERE " + KeepWarmCridSQL("t.client_request_id") + ")",
+	`UPDATE supervisor_incidents SET kind='role_unavailable'
+		  WHERE kind='responder_needs_login' AND resource IN ('patrol','responder')
+		    AND NOT EXISTS (SELECT 1 FROM supervisor_incidents b
+		      WHERE b.supervisor_id=supervisor_incidents.supervisor_id AND b.kind='role_unavailable'
+		        AND b.resource=supervisor_incidents.resource AND b.status='open')`,
+	`UPDATE supervisor_inbox SET claimed_by=NULL WHERE claimed_by='patrol'
+		AND state='pending' AND acked_by IS NULL AND notify_turn_id IS NULL AND delivered_at IS NULL`,
+}
+
+var everyBootFixes = []string{
+	`UPDATE bots SET model=CASE model WHEN 'gpt-5.6-luna' THEN 'gpt-6-luna' ELSE 'gpt-6-sol' END
+		  WHERE kind='codex' AND model IN ('gpt-5.6-sol','gpt-5.6-terra','gpt-5.6-luna')`,
+	`UPDATE turns SET delivery_verified=1 WHERE delivery_verified=0 AND status='completed'
+		  AND native_turn_id IS NOT NULL AND source_event_id IS NOT NULL`,
+}
+
 func backfillLive(ctx context.Context, conn *sql.DB) error {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, stmt := range []string{
-		`WITH numbered AS MATERIALIZED (
-			SELECT id, (SELECT COALESCE(MAX(code_no),0) FROM schedules) + row_number() OVER (ORDER BY created_at,id) AS n
-			FROM schedules WHERE code_no=0)
-		UPDATE schedules SET code_no=numbered.n FROM numbered WHERE schedules.id=numbered.id`,
-		`UPDATE turns SET restamp_pending=1
-		  WHERE restamp_pending=0 AND delivered_at IS NOT NULL
-		    AND julianday(delivered_at) - julianday(created_at) > 5.0 / 86400.0
-		    AND EXISTS (SELECT 1 FROM messages m WHERE m.turn_id=turns.id AND m.role='user'
-		                 AND m.sent_via IS NULL AND m.created_at < turns.delivered_at)`,
-		"UPDATE messages SET keep_warm=1 WHERE keep_warm=0 AND turn_id IN (SELECT t.id FROM turns t WHERE " + KeepWarmCridSQL("t.client_request_id") + ")",
-		`UPDATE bots SET model=CASE model WHEN 'gpt-5.6-luna' THEN 'gpt-6-luna' ELSE 'gpt-6-sol' END
-		  WHERE kind='codex' AND model IN ('gpt-5.6-sol','gpt-5.6-terra','gpt-5.6-luna')`,
-		`UPDATE turns SET delivery_verified=1 WHERE delivery_verified=0 AND status='completed'
-		  AND native_turn_id IS NOT NULL AND source_event_id IS NOT NULL`,
-		`UPDATE supervisor_incidents SET kind='role_unavailable'
-		  WHERE kind='responder_needs_login' AND resource IN ('patrol','responder')
-		    AND NOT EXISTS (SELECT 1 FROM supervisor_incidents b
-		      WHERE b.supervisor_id=supervisor_incidents.supervisor_id AND b.kind='role_unavailable'
-		        AND b.resource=supervisor_incidents.resource AND b.status='open')`,
-	} {
-		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+	first, err := execN(ctx, tx, "INSERT OR IGNORE INTO release_triage_migrations (name) VALUES (?)", legacyFixesMarker)
+	if err != nil {
+		return err
+	}
+	if first > 0 {
+		if err := runLegacyFixes(ctx, tx); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE supervisor_incidents SET status='resolved', resolved_at=? WHERE kind='responder_needs_login' AND status='open'", Now()); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE supervisor_inbox SET claimed_by=NULL WHERE claimed_by='patrol'
-		AND state='pending' AND acked_by IS NULL AND notify_turn_id IS NULL AND delivered_at IS NULL`); err != nil {
-		return err
+	for _, stmt := range everyBootFixes {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
 	}
 	if err := normalizeReadMarks(ctx, tx); err != nil {
 		return err
@@ -55,10 +66,20 @@ func backfillLive(ctx context.Context, conn *sql.DB) error {
 	if err := backfillIssueCreates(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, retireLegacySleepMarkers); err != nil {
+	return tx.Commit()
+}
+
+func runLegacyFixes(ctx context.Context, tx *sql.Tx) error {
+	for _, stmt := range legacyFixes {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE supervisor_incidents SET status='resolved', resolved_at=? WHERE kind='responder_needs_login' AND status='open'", Now()); err != nil {
 		return err
 	}
-	return tx.Commit()
+	_, err := tx.ExecContext(ctx, retireLegacySleepMarkers)
+	return err
 }
 
 func normalizeReadMarks(ctx context.Context, tx *sql.Tx) error {

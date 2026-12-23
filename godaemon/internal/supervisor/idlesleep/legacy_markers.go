@@ -18,9 +18,18 @@ const retireLegacySleepMarkersSQL = `DELETE FROM bot_sleeps AS s WHERE EXISTS (
              AND COALESCE(json_extract(e.body_json,'$.payload.agent_type'),'')=''
              AND COALESCE(json_extract(e.body_json,'$.truncated'),0)=0 END)`
 
+const legacyMarkersRetired = "retire-legacy-sleep-markers-v1"
+
 func RetireLegacySleepMarkers(ctx context.Context, s *db.CoreStore) error {
 	return s.Write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, retireLegacySleepMarkersSQL)
+		first, err := q.ExecContext(ctx, "INSERT OR IGNORE INTO release_triage_migrations (name) VALUES (?)", legacyMarkersRetired)
+		if err != nil {
+			return err
+		}
+		if n, err := first.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		_, err = q.ExecContext(ctx, retireLegacySleepMarkersSQL)
 		return err
 	})
 }
