@@ -185,14 +185,15 @@ func fileLive(w http.ResponseWriter, r *http.Request, d deps.Deps, env outboxrem
 		writeRemoteErr(w, lcNotFound("file"))
 		return
 	}
-	writeDownloadHeaders(w, outbox.MimeOf(name), name, size, inline && outbox.IsInlineAllowed(name))
-	if _, err := io.CopyN(w, f, size); err != nil {
-		panic(http.ErrAbortHandler)
-	}
+	serveLocalFile(w, r, f, name, size, inline)
 }
 
 func writeDownloadHeaders(w http.ResponseWriter, mime, name string, size int64, inline bool) {
-	h := w.Header()
+	setDownloadHeaders(w.Header(), mime, name, size, inline)
+	w.WriteHeader(http.StatusOK)
+}
+
+func setDownloadHeaders(h http.Header, mime, name string, size int64, inline bool) {
 	h.Set("Content-Type", mime)
 	h.Set("Content-Disposition", outbox.ContentDisposition(name, inline))
 	h.Set("Content-Length", strconv.FormatInt(size, 10))
@@ -201,7 +202,6 @@ func writeDownloadHeaders(w http.ResponseWriter, mime, name string, size int64, 
 	if inline {
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	}
-	w.WriteHeader(http.StatusOK)
 }
 
 func serveAgyImage(w http.ResponseWriter, r *http.Request, d deps.Deps, id, sha, ext string, inline bool) {

@@ -2,7 +2,6 @@ package outbox
 
 import (
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -190,10 +189,7 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	writeDownloadHeaders(w, outbox.MimeOf(name), name, size, inlineRequested(r) && outbox.IsInlineAllowed(name))
-	if _, err := io.CopyN(w, f, size); err != nil {
-		panic(http.ErrAbortHandler)
-	}
+	serveLocalFile(w, r, f, name, size, inlineRequested(r))
 	return true
 }
 

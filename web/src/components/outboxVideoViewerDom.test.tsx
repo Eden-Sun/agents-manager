@@ -1,7 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { useState } from 'react'
-import { click, keydown, mount, settle, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
+import { act, click, keydown, mount, settle, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { clearOutboxPreviews } from '../lib/outboxPreviewCache'
 import { mergeOutboxFiles, type OutboxRow } from '../lib/outboxList'
@@ -137,7 +137,8 @@ test('手機：點影片列開站內播放器（playsinline、controls），不�
   assert.equal(opened, 0, '不開新分頁')
   assert.ok(video()!.hasAttribute('controls'))
   assert.ok(video()!.hasAttribute('playsinline'))
-  await until(() => video()!.getAttribute('src')?.startsWith('blob:') === true, '播放器拿到 blob 網址')
+  assert.equal(video()!.getAttribute('src'), TICKET, '直接從 ticket 網址串流，不先整檔下載')
+  assert.deepEqual(created, [])
 })
 
 test('分享鈕在支援 share 的觸控裝置呼叫 navigator.share，帶 clip.mp4 與 video/mp4', async () => {
@@ -148,8 +149,9 @@ test('分享鈕在支援 share 的觸控裝置呼叫 navigator.share，帶 clip.
   await mount(<VideoViewer botId="a" row={clip()} onClose={() => {}} />)
   await until(() => video() !== null, '播放器出現')
   await until(() => !shareBtn().disabled, '分享鈕可按')
+  assert.deepEqual(created, [], '按分享之前不抓整檔')
   await click(shareBtn())
-  assert.equal(shared.length, 1)
+  await until(() => shared.length === 1, '抓完整檔後分享')
   assert.equal(shared[0].files[0].name, 'clip.mp4')
   assert.equal(shared[0].files[0].type, 'video/mp4')
 })
@@ -174,6 +176,8 @@ test('Escape 關閉時釋放播放器的 blob 網址', async () => {
   }
   await mount(<Host />)
   await until(() => video() !== null, '播放器出現')
+  await playbackError()
+  await until(() => video()?.getAttribute('src')?.startsWith('blob:') === true, '串流失敗後改用 blob')
   const playerUrl = video()!.getAttribute('src')!
   await keydown(document.querySelector('.video-viewer')!, 'Escape')
   await settle()
@@ -188,6 +192,8 @@ test('讀不到影片：顯示錯誤提示，視窗仍可關閉', async () => {
     return open ? <VideoViewer botId="a" row={clip()} onClose={() => setOpen(false)} /> : null
   }
   await mount(<Host />)
+  await until(() => video() !== null, '播放器出現')
+  await playbackError()
   await until(() => document.querySelector('.video-viewer [role="alert"]') !== null, '錯誤提示出現')
   assert.equal(video(), null)
   assert.equal(
@@ -200,6 +206,8 @@ test('讀不到影片：顯示錯誤提示，視窗仍可關閉', async () => {
 })
 
 const popped = () => popup?.doc?.querySelector('video') ?? null
+const TICKET = '/api/outbox-ticket/tok/clip.mp4'
+const playbackError = () => act(() => void video()!.dispatchEvent(new Event('error')))
 const windowBtn = (scope: string) => document.querySelector<HTMLButtonElement>(`${scope} button[aria-label="開新視窗播放 clip.mp4"]`)!
 
 test('讀取中關閉檢視器會中止下載；開新視窗鈕讀取中可按，走 inline ticket', async () => {
@@ -210,6 +218,8 @@ test('讀取中關閉檢視器會中止下載；開新視窗鈕讀取中可按�
     return open ? <VideoViewer botId="a" row={clip()} onClose={() => setOpen(false)} /> : null
   }
   await mount(<Host />)
+  await until(() => video() !== null, '播放器出現')
+  await playbackError()
   await until(() => document.querySelector('.video-viewer [role="status"]') !== null, '讀取中')
   assert.equal(windowBtn('.video-viewer-bar').disabled, false)
   await click(windowBtn('.video-viewer-bar'))
@@ -217,7 +227,7 @@ test('讀取中關閉檢視器會中止下載；開新視窗鈕讀取中可按�
   assert.ok(popped()!.src.endsWith('/api/outbox-ticket/tok/clip.mp4'))
   assert.ok(popped()!.controls)
   assert.equal(popup.doc!.title, 'clip.mp4')
-  assert.deepEqual(tickets, [{ name: 'clip.mp4', inline: true }])
+  assert.deepEqual(tickets, [{ name: 'clip.mp4', inline: true }, { name: 'clip.mp4', inline: true }])
   assert.equal(aborted, 0)
   await keydown(document.querySelector('.video-viewer')!, 'Escape')
   await until(() => document.querySelector('.video-viewer') === null, '讀取中也關得掉')
@@ -238,4 +248,24 @@ test('手機影片列的開新視窗鈕不開站內播放器；被擋時提示',
   popup = null
   await click(windowBtn('.phone-outbox-item'))
   await until(() => useStore.getState().notices.some((x) => x.text === '瀏覽器擋了彈出視窗'), '彈出視窗被擋的提示')
+})
+
+test('ticket 過期後播放出錯：換一張新 ticket 接著原位置播，不改抓整檔', async () => {
+  const realNow = Date.now
+  try {
+    await mount(<VideoViewer botId="a" row={clip()} onClose={() => {}} />)
+    await until(() => video() !== null, '播放器出現')
+    const first = video()!
+    first.currentTime = 42
+    const base = realNow()
+    Date.now = () => base + 101_000
+    await playbackError()
+    await until(() => video() !== null && tickets.length === 2, '拿了第二張 ticket')
+    assert.equal(video()!.getAttribute('src'), TICKET)
+    assert.deepEqual(created, [])
+    await act(() => void video()!.dispatchEvent(new Event('loadedmetadata')))
+    assert.equal(video()!.currentTime, 42)
+  } finally {
+    Date.now = realNow
+  }
 })
