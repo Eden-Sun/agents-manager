@@ -6,27 +6,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
 const token = "ui-build-slots-token"
-
-type upstreamSpy struct{ hits int }
-
-func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/healthz" {
-		_, _ = w.Write([]byte(`{"ok":true}`))
-		return
-	}
-	u.hits++
-	w.WriteHeader(http.StatusTeapot)
-}
 
 const botSeed = "INSERT INTO projects(id,path,label,created_at) VALUES('p1','/test/p1','p1','t');\nINSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1','b1','claude','bot-token','t');\nINSERT INTO build_slots (holder, token, bot_id, purpose, host, status, since, last_seen, expires_at) VALUES ('stale', 'tok', NULL, 'test', 'local', 'held', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:01.000Z');\n"
 
@@ -50,9 +41,8 @@ func liveShadowHandle(t *testing.T) (*sql.DB, string) {
 	return rw, filepath.Dir(shadowPath)
 }
 
-func configure(t *testing.T, groups string, shadowMode bool) (*upstreamSpy, *sql.DB) {
+func configure(t *testing.T, shadowMode bool) (*depstest.Unhandled, *sql.DB) {
 	t.Helper()
-	t.Setenv(deps.P2GroupsEnv, groups)
 	var (
 		handle *sql.DB
 		dir    string
@@ -62,10 +52,7 @@ func configure(t *testing.T, groups string, shadowMode bool) (*upstreamSpy, *sql
 	} else {
 		dir, handle = testdb.Fresh(t, botSeed)
 	}
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: handle, DataDir: dir, UIToken: auth.Fixed(token), Upstream: up})
-	t.Cleanup(deps.Reset)
-	return up, handle
+	return depstest.Live(t, deps.Deps{DB: handle, DataDir: dir, UIToken: auth.Fixed(token)}), handle
 }
 
 func get(headers ...string) *httptest.ResponseRecorder {
@@ -88,10 +75,10 @@ func staleSlots(t *testing.T, h *sql.DB) int {
 }
 
 func TestTheShadowHandleIsServedByGo(t *testing.T) {
-	up, h := configure(t, group, true)
+	up, h := configure(t, true)
 	w := get("X-AM-Token", token)
-	if w.Code != http.StatusOK || up.hits != 0 {
-		t.Fatal(w.Code, up.hits, w.Body.String())
+	if w.Code != http.StatusOK || len(up.Seen()) != 0 {
+		t.Fatal(w.Code, len(up.Seen()), w.Body.String())
 	}
 	var v map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
@@ -107,33 +94,23 @@ func TestTheShadowHandleIsServedByGo(t *testing.T) {
 	}
 }
 
-func TestTheFormalReadOnlyHandleGoesToRustAndWritesNothing(t *testing.T) {
-	up, h := configure(t, group, false)
-	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatal(w.Code, up.hits)
+func TestTheFormalReadOnlyHandleIsRefusedHereAndWritesNothing(t *testing.T) {
+	up, h := configure(t, false)
+	if w := get("X-AM-Token", token); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"error":"upstream"`) || len(up.Seen()) != 0 {
+		t.Fatal(w.Code, w.Body.String(), up.Seen())
 	}
 	if staleSlots(t, h) != 1 {
 		t.Fatal("the live database is never written by Go")
 	}
 }
 
-func TestWithTheGroupOffTheShadowRequestGoesToRust(t *testing.T) {
-	up, h := configure(t, "", true)
-	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatal(w.Code, up.hits)
-	}
-	if staleSlots(t, h) != 1 {
-		t.Fatal("a proxied request writes nothing")
-	}
-}
-
 func TestABotCannotReadTheBuildSlots(t *testing.T) {
-	up, _ := configure(t, group, true)
+	up, _ := configure(t, true)
 	if w := get("X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "wrong"); w.Code != http.StatusUnauthorized {
 		t.Fatal("a bad bot token is unauthorized", w.Code)
 	}
-	if w := get("X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "bot-token"); w.Code != http.StatusForbidden || up.hits != 0 {
-		t.Fatal("an authenticated bot is forbidden on a user-only route", w.Code, up.hits, w.Body.String())
+	if w := get("X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "bot-token"); w.Code != http.StatusForbidden || len(up.Seen()) != 0 {
+		t.Fatal("an authenticated bot is forbidden on a user-only route", w.Code, len(up.Seen()), w.Body.String())
 	}
 }
 
@@ -143,14 +120,14 @@ func TestTheRouteIsRegisteredUserOnly(t *testing.T) {
 	}
 }
 
-func TestWithoutADatabaseTheHandlerGoesToRust(t *testing.T) {
-	up, _ := configure(t, group, true)
+func TestWithoutADatabaseTheHandlerAnswersAnUpstreamError(t *testing.T) {
+	up, _ := configure(t, true)
 	d := *deps.Current()
 	d.DB = nil
 	deps.Configure(d)
 	w := httptest.NewRecorder()
 	getStatus(w, httptest.NewRequest(http.MethodGet, "/api/build-slots", nil))
-	if w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatal(w.Code, up.hits)
+	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"error":"upstream"`) || len(up.Seen()) != 0 {
+		t.Fatal(w.Code, w.Body.String(), up.Seen())
 	}
 }
