@@ -91,234 +91,311 @@ func (s *Service) clearMaintHoldLog(bot ports.BotID) {
 	delete(s.maintLogged, bot)
 }
 
+type flushPass struct {
+	bot        ports.BotID
+	agy        bool
+	conv       string
+	turn       db.Turn
+	run        db.Run
+	owner      db.Bot
+	awaitsIdle int64
+	inFlight   *db.Turn
+}
+
 func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
-	unreadableRetry := time.Duration(ports.UnreadableRetrySecs) * time.Second
-	first, err := s.bot(ctx, botID)
+	p := &flushPass{bot: botID}
+	for _, gate := range []func(context.Context, *flushPass) (bool, error){
+		s.ownerTakesQueue,
+		s.headOfQueue,
+		s.headStillWanted,
+		s.runReady,
+		s.maintenanceOpen,
+		s.resumeSettled,
+		s.quotaOpen,
+		s.agentQuiet,
+		s.promptSendable,
+	} {
+		if stop, err := gate(ctx, p); stop || err != nil {
+			return err
+		}
+	}
+	return s.claimAndDeliver(ctx, p)
+}
+
+func (s *Service) ownerTakesQueue(ctx context.Context, p *flushPass) (bool, error) {
+	first, err := s.bot(ctx, p.bot)
 	if err != nil {
-		return err
+		return true, err
 	}
 	if first == nil {
-		return errors.New("queued bot is unavailable")
+		return true, errors.New("queued bot is unavailable")
 	}
-	if kinds.IsAPI(first.Kind) {
-		return nil
+	if kinds.IsAPI(first.Kind) || s.metaAutoStopped(ctx, *first) {
+		return true, nil
 	}
-	if s.metaAutoStopped(ctx, *first) {
-		return nil
-	}
-	agy := first.Kind == "agy"
-	to, err := s.handedOffTo(ctx, botID)
+	p.owner, p.agy = *first, first.Kind == "agy"
+	to, err := s.handedOffTo(ctx, p.bot)
 	if err != nil {
-		slog.Warn("讀不到專案是否已移交：排著的 prompt 留在佇列，稍後重新判斷", "bot", botID, "error", err)
-		s.scheduleReadFailureRetry(botID, unreadableRetry)
-		return nil
+		slog.Warn("讀不到專案是否已移交：排著的 prompt 留在佇列，稍後重新判斷", "bot", p.bot, "error", err)
+		s.scheduleReadFailureRetry(p.bot, time.Duration(ports.UnreadableRetrySecs)*time.Second)
+		return true, nil
 	}
 	if to != nil {
-		slog.Info("queued prompts held: the project was handed off", "bot", botID, "handed_off_to", *to)
-		return nil
+		slog.Info("queued prompts held: the project was handed off", "bot", p.bot, "handed_off_to", *to)
+		return true, nil
 	}
-	conv, err := db.EnsureConversationID(ctx, s.d.Store, botID)
+	return false, nil
+}
+
+func (s *Service) headOfQueue(ctx context.Context, p *flushPass) (bool, error) {
+	conv, err := db.EnsureConversationID(ctx, s.d.Store, p.bot)
 	if err != nil {
-		slog.Warn("could not get conversation for queued prompt flush", "bot", botID, "error", err)
-		s.scheduleReadFailureRetry(botID, withdrawalRecheck)
-		return nil
+		slog.Warn("could not get conversation for queued prompt flush", "bot", p.bot, "error", err)
+		s.scheduleReadFailureRetry(p.bot, withdrawalRecheck)
+		return true, nil
 	}
+	p.conv = conv
 	var queued *db.Turn
 	if err := s.read(func(q db.CoreConn) error {
 		queued, err = db.QueuedTurn(ctx, q, conv)
 		return err
-	}); err != nil || queued == nil {
-		if err == nil && queued == nil {
-			s.clearMaintHoldLog(botID)
-		}
-		return err
+	}); err != nil {
+		return true, err
 	}
-	turn := *queued
-	if agy {
-		if done, err := s.d.Gates.AgyRecover(ctx, botID, turn); err != nil || done {
-			return err
-		}
+	if queued == nil {
+		s.clearMaintHoldLog(p.bot)
+		return true, nil
 	}
-	current, err := s.bot(ctx, botID)
+	p.turn = *queued
+	if !p.agy {
+		return false, nil
+	}
+	if done, err := s.d.Gates.AgyRecover(ctx, p.bot, p.turn); err != nil || done {
+		return true, err
+	}
+	current, err := s.bot(ctx, p.bot)
 	if err != nil {
-		return err
+		return true, err
 	}
-	if current != nil && current.DeletedAt != nil {
-		_, err := s.RevokeQueuedTurn(ctx, turn.ID, "bot 已被刪除，排著的 prompt 不再送出")
-		return err
+	if current != nil {
+		p.owner = *current
 	}
-	why, err := s.AssignmentWithdrawal(ctx, turn.ID)
+	return false, nil
+}
+
+func (s *Service) headStillWanted(ctx context.Context, p *flushPass) (bool, error) {
+	if p.owner.DeletedAt != nil {
+		_, err := s.RevokeQueuedTurn(ctx, p.turn.ID, "bot 已被刪除，排著的 prompt 不再送出")
+		return true, err
+	}
+	why, err := s.AssignmentWithdrawal(ctx, p.turn.ID)
 	if err != nil {
-		slog.Warn("讀不到交辦是否已撤回：排著的 prompt 留在佇列，稍後重新判斷", "bot", botID, "turn", turn.ID, "error", err)
-		s.scheduleReadFailureRetry(botID, withdrawalRecheck)
-		return fmt.Errorf("讀不到交辦是否已撤回：排著的 prompt 留在佇列: %w", err)
+		slog.Warn("讀不到交辦是否已撤回：排著的 prompt 留在佇列，稍後重新判斷", "bot", p.bot, "turn", p.turn.ID, "error", err)
+		s.scheduleReadFailureRetry(p.bot, withdrawalRecheck)
+		return true, fmt.Errorf("讀不到交辦是否已撤回：排著的 prompt 留在佇列: %w", err)
 	}
 	if why != nil {
-		if _, err := s.RevokeQueuedTurn(ctx, turn.ID, *why); err != nil {
-			s.scheduleReadFailureRetry(botID, withdrawalRecheck)
-			return fmt.Errorf("交辦已經不要了，排著的這一則卻撤不掉：留在佇列，稍後再撤: %w", err)
+		if _, err := s.RevokeQueuedTurn(ctx, p.turn.ID, *why); err != nil {
+			s.scheduleReadFailureRetry(p.bot, withdrawalRecheck)
+			return true, fmt.Errorf("交辦已經不要了，排著的這一則卻撤不掉：留在佇列，稍後再撤: %w", err)
 		}
-		return nil
+		return true, nil
 	}
-	if withdrawn, err := s.withdrawInvalidSchedule(ctx, turn.ID); err != nil || withdrawn {
-		return err
+	if withdrawn, err := s.withdrawInvalidSchedule(ctx, p.turn.ID); err != nil || withdrawn {
+		return true, err
 	}
-	if turn.NextFlushAt != nil {
-		if left, ok := until(*turn.NextFlushAt, s.d.Clock.Now()); ok && left > 0 {
-			s.ScheduleFlushRetry(botID, left)
-			return nil
+	if p.turn.NextFlushAt != nil {
+		if left, ok := until(*p.turn.NextFlushAt, s.d.Clock.Now()); ok && left > 0 {
+			s.ScheduleFlushRetry(p.bot, left)
+			return true, nil
 		}
 	}
-	active, err := s.activeRun(ctx, botID)
+	return false, nil
+}
+
+func (s *Service) runReady(ctx context.Context, p *flushPass) (bool, error) {
+	active, err := s.activeRun(ctx, p.bot)
 	if err != nil || active == nil {
-		return err
+		return true, err
 	}
-	run := *active
-	if run.State == "running" && (run.AgentStatus == "blocked" || run.AgentStatus == "unknown") {
-		if accepted, err := s.d.Gates.AcceptResumeMenu(ctx, run); err == nil && accepted {
-			again, err := s.activeRun(ctx, botID)
+	p.run = *active
+	if p.run.State == "running" && (p.run.AgentStatus == "blocked" || p.run.AgentStatus == "unknown") {
+		if accepted, err := s.d.Gates.AcceptResumeMenu(ctx, p.run); err == nil && accepted {
+			again, err := s.activeRun(ctx, p.bot)
 			if err != nil || again == nil {
-				return err
+				return true, err
 			}
-			run = *again
+			p.run = *again
 		}
 	}
-	if run.State != "running" || run.AgentStatus == "blocked" || run.AgentStatus == "working" {
-		return nil
+	if p.run.State != "running" || p.run.AgentStatus == "blocked" || p.run.AgentStatus == "working" {
+		return true, nil
 	}
-	var awaitsIdle int64
-	var inFlight *db.Turn
 	if err := s.read(func(q db.CoreConn) error {
-		fresh, err := db.Fetch[db.Turn](ctx, q, turn.ID)
+		fresh, err := db.Fetch[db.Turn](ctx, q, p.turn.ID)
 		if err != nil {
 			return err
 		}
 		if fresh == nil {
-			return fmt.Errorf("queued turn %s is gone", turn.ID)
+			return fmt.Errorf("queued turn %s is gone", p.turn.ID)
 		}
-		awaitsIdle = fresh.AwaitsIdle
+		p.awaitsIdle = fresh.AwaitsIdle
 		return nil
 	}); err != nil {
-		return err
+		return true, err
 	}
-	if awaitsIdle == 1 && run.AgentStatus != "idle" {
-		return nil
+	if p.awaitsIdle == 1 && p.run.AgentStatus != "idle" {
+		return true, nil
 	}
-	if err := s.read(func(q db.CoreConn) error {
-		inFlight, err = db.InFlightTurn(ctx, q, run.ID)
+	if err := s.read(func(q db.CoreConn) (err error) {
+		p.inFlight, err = db.InFlightTurn(ctx, q, p.run.ID)
 		return err
 	}); err != nil {
-		return err
+		return true, err
 	}
-	if inFlight != nil && !(agy && queuedFromTheUser(turn)) {
-		return nil
+	if p.inFlight != nil && !(p.agy && queuedFromTheUser(p.turn)) {
+		return true, nil
 	}
-	found, err := s.bot(ctx, botID)
+	found, err := s.bot(ctx, p.bot)
 	if err != nil || found == nil {
-		return err
+		return true, err
 	}
-	bot := *found
+	p.owner = *found
+	return false, nil
+}
+
+func (s *Service) maintenanceOpen(ctx context.Context, p *flushPass) (bool, error) {
 	held, unreadable := s.windowState(ctx)
 	if unreadable {
-		slog.Warn("維護窗口狀態讀不到：排隊的 prompt 留在佇列，稍後重新判斷", "bot", botID, "turn", turn.ID)
-		s.scheduleReadFailureRetry(botID, unreadableRetry)
-		return nil
+		slog.Warn("維護窗口狀態讀不到：排隊的 prompt 留在佇列，稍後重新判斷", "bot", p.bot, "turn", p.turn.ID)
+		s.scheduleReadFailureRetry(p.bot, time.Duration(ports.UnreadableRetrySecs)*time.Second)
+		return true, nil
 	}
 	if held != nil {
-		if s.shouldLogMaintHold(botID, turn.ID, *held) {
-			slog.Info("維護窗口開著：排隊的 prompt 等窗口關掉再送", "bot", botID, "turn", turn.ID, "until", held.ExpiresAt, "holder", held.Owner)
+		if s.shouldLogMaintHold(p.bot, p.turn.ID, *held) {
+			slog.Info("維護窗口開著：排隊的 prompt 等窗口關掉再送", "bot", p.bot, "turn", p.turn.ID, "until", held.ExpiresAt, "holder", held.Owner)
 		}
-		s.ScheduleFlushRetry(botID, s.retryAfter(*held))
-		return nil
+		s.ScheduleFlushRetry(p.bot, s.retryAfter(*held))
+		return true, nil
 	}
-	s.clearMaintHoldLog(botID)
-	if gate := s.d.Gates.ResumeGate(ctx, bot, run, conv); gate.Waiting {
-		slog.Info("resume 還沒驗證：排隊的 prompt 等 claude 回報 session 再送", "bot", botID, "turn", turn.ID, "session", gate.Expected, "wait", gate.Left)
-		s.ScheduleFlushRetry(botID, gate.Left)
-		return nil
+	s.clearMaintHoldLog(p.bot)
+	return false, nil
+}
+
+func (s *Service) resumeSettled(ctx context.Context, p *flushPass) (bool, error) {
+	if gate := s.d.Gates.ResumeGate(ctx, p.owner, p.run, p.conv); gate.Waiting {
+		slog.Info("resume 還沒驗證：排隊的 prompt 等 claude 回報 session 再送", "bot", p.bot, "turn", p.turn.ID, "session", gate.Expected, "wait", gate.Left)
+		s.ScheduleFlushRetry(p.bot, gate.Left)
+		return true, nil
 	}
-	withdrawn, err := s.d.Gates.WithdrawUnlessResumed(ctx, turn, run)
+	withdrawn, err := s.d.Gates.WithdrawUnlessResumed(ctx, p.turn, p.run)
 	if err != nil {
-		s.scheduleReadFailureRetry(botID, withdrawalRecheck)
-		return fmt.Errorf("續行提示該撤卻撤不掉：留在佇列，稍後再撤: %w", err)
+		s.scheduleReadFailureRetry(p.bot, withdrawalRecheck)
+		return true, fmt.Errorf("續行提示該撤卻撤不掉：留在佇列，稍後再撤: %w", err)
 	}
-	if withdrawn {
-		return nil
+	return withdrawn, nil
+}
+
+func (s *Service) quotaOpen(ctx context.Context, p *flushPass) (bool, error) {
+	hit, unreadable := s.blockingHit(ctx, p.owner, p.turn.ID)
+	if hit == nil {
+		return false, nil
 	}
-	if hit := s.BlockingHit(ctx, bot, turn.ID); hit != nil {
-		wait := RecheckIn(hit.Until, s.d.Clock.Now())
-		s.noteHeld(botID)
-		slog.Info("目標身份還沒有額度：排隊的 prompt 等額度回來或換身份再送", "bot", botID, "turn", turn.ID, "wait", wait)
-		s.ScheduleFlushRetry(botID, wait)
-		return nil
-	}
-	if inFlight != nil {
-		return s.d.Gates.AgyInsert(ctx, bot, run, *inFlight, turn)
-	}
-	if bot.Kind == "agy" {
-		if err := s.d.Gates.AgyRestoreBusy(ctx, run); err != nil {
-			return err
+	if unreadable && s.unreadableHoldExpired(p.turn.ID) {
+		if _, err := s.RevokeQueuedTurn(ctx, p.turn.ID, unreadableHoldWhy); err != nil {
+			s.scheduleReadFailureRetry(p.bot, withdrawalRecheck)
+			return true, fmt.Errorf("讀不出額度憑據的這一則等到上限卻撤不掉：留在佇列，稍後再撤: %w", err)
 		}
-		if s.d.Gates.AgyHoldsBusy(run.ID, turn.ID) {
-			slog.Info("agy 還有背景工作或子 agent 在跑（herdr 仍報 idle）：排隊的 prompt 等它完全閒置再送", "bot", botID, "turn", turn.ID)
-			s.ScheduleFlushRetry(botID, 15*time.Second)
-			return nil
+		s.resolve(p.turn.ID)
+		s.ScheduleFlushQueued(p.bot)
+		return true, nil
+	}
+	wait := RecheckIn(hit.Until, s.d.Clock.Now())
+	s.noteHeld(p.bot)
+	slog.Info("目標身份還沒有額度：排隊的 prompt 等額度回來或換身份再送", "bot", p.bot, "turn", p.turn.ID, "wait", wait)
+	s.ScheduleFlushRetry(p.bot, wait)
+	return true, nil
+}
+
+func (s *Service) agentQuiet(ctx context.Context, p *flushPass) (bool, error) {
+	if p.inFlight != nil {
+		return true, s.d.Gates.AgyInsert(ctx, p.owner, p.run, *p.inFlight, p.turn)
+	}
+	if p.owner.Kind == "agy" {
+		if err := s.d.Gates.AgyRestoreBusy(ctx, p.run); err != nil {
+			return true, err
+		}
+		if s.d.Gates.AgyHoldsBusy(p.run.ID, p.turn.ID) {
+			slog.Info("agy 還有背景工作或子 agent 在跑（herdr 仍報 idle）：排隊的 prompt 等它完全閒置再送", "bot", p.bot, "turn", p.turn.ID)
+			s.ScheduleFlushRetry(p.bot, 15*time.Second)
+			return true, nil
 		}
 	}
-	if !queuedFromTheUser(turn) {
-		if left, ok := s.d.Gates.InterruptGraceLeft(ctx, bot, run, conv); ok {
-			slog.Info("使用者剛 interrupt：排隊的派工等寬限結束再送", "bot", botID, "turn", turn.ID, "wait", left)
-			s.ScheduleFlushRetry(botID, left)
-			return nil
+	if !queuedFromTheUser(p.turn) {
+		if left, ok := s.d.Gates.InterruptGraceLeft(ctx, p.owner, p.run, p.conv); ok {
+			slog.Info("使用者剛 interrupt：排隊的派工等寬限結束再送", "bot", p.bot, "turn", p.turn.ID, "wait", left)
+			s.ScheduleFlushRetry(p.bot, left)
+			return true, nil
 		}
 	}
-	text := ""
-	if turn.PromptText != nil {
-		text = *turn.PromptText
+	return false, nil
+}
+
+func promptText(turn db.Turn) string {
+	if turn.PromptText == nil {
+		return ""
 	}
-	if strings.TrimSpace(text) == "" {
+	return *turn.PromptText
+}
+
+func (s *Service) promptSendable(ctx context.Context, p *flushPass) (bool, error) {
+	if strings.TrimSpace(promptText(p.turn)) == "" {
 		if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
-			_, err := turnctl.SetStatusOn(ctx, q, turn.ID, "queued", "failed", "prompt 是空的，送不出去")
+			_, err := turnctl.SetStatusOn(ctx, q, p.turn.ID, "queued", "failed", "prompt 是空的，送不出去")
 			return err
 		}); err != nil {
-			s.ScheduleFlushRetry(botID, queueRetryBase)
-			return fmt.Errorf("空的 prompt 收不成 failed：留在佇列，稍後再收: %w", err)
+			s.ScheduleFlushRetry(p.bot, queueRetryBase)
+			return true, fmt.Errorf("空的 prompt 收不成 failed：留在佇列，稍後再收: %w", err)
 		}
-		s.d.Messages.EmitTurn(ctx, turn.ID)
-		return nil
+		s.d.Messages.EmitTurn(ctx, p.turn.ID)
+		return true, nil
 	}
-	denial, err := s.d.Gates.RelayQueueDenial(ctx, turn.ID)
+	denial, err := s.d.Gates.RelayQueueDenial(ctx, p.turn.ID)
 	if err != nil {
-		s.scheduleReadFailureRetry(botID, withdrawalRecheck)
-		return fmt.Errorf("relay authorization unavailable; prompt remains queued: %w", err)
+		s.scheduleReadFailureRetry(p.bot, withdrawalRecheck)
+		return true, fmt.Errorf("relay authorization unavailable; prompt remains queued: %w", err)
 	}
 	if denial != nil {
-		if _, err := s.RevokeQueuedTurn(ctx, turn.ID, *denial); err != nil {
-			s.scheduleReadFailureRetry(botID, withdrawalRecheck)
-			return fmt.Errorf("relay authorization denied; queued prompt could not be withdrawn: %w", err)
+		if _, err := s.RevokeQueuedTurn(ctx, p.turn.ID, *denial); err != nil {
+			s.scheduleReadFailureRetry(p.bot, withdrawalRecheck)
+			return true, fmt.Errorf("relay authorization denied; queued prompt could not be withdrawn: %w", err)
 		}
-		return nil
+		return true, nil
 	}
+	return false, nil
+}
+
+func (s *Service) claimAndDeliver(ctx context.Context, p *flushPass) error {
 	if s.beforeClaim != nil {
-		s.beforeClaim(botID)
+		s.beforeClaim(p.bot)
 	}
 	ctx = context.WithoutCancel(ctx)
-	outcome, claimed, err := s.claimForFlush(ctx, bot, run, turn.ID, awaitsIdle)
+	outcome, claimed, err := s.claimForFlush(ctx, p.owner, p.run, p.turn.ID, p.awaitsIdle)
 	if err != nil {
 		return err
 	}
 	if !claimed {
-		s.ScheduleFlushRetry(botID, withdrawalRecheck)
+		s.ScheduleFlushRetry(p.bot, withdrawalRecheck)
 		return nil
 	}
 	if outcome.Kind != turnctl.Applied {
-		slog.Info("排隊的 prompt 沒認領到：留在佇列", "bot", botID, "turn", turn.ID, "run", run.ID, "outcome", outcome)
+		slog.Info("排隊的 prompt 沒認領到：留在佇列", "bot", p.bot, "turn", p.turn.ID, "run", p.run.ID, "outcome", outcome)
 		if outcome.Kind == turnctl.Fenced {
-			s.scheduleReadFailureRetry(botID, withdrawalRecheck)
+			s.scheduleReadFailureRetry(p.bot, withdrawalRecheck)
 		}
 		return nil
 	}
-	return s.deliverClaimed(ctx, bot, run, turn, conv, text)
+	return s.deliverClaimed(ctx, p.owner, p.run, p.turn, p.conv, promptText(p.turn))
 }
 
 func (s *Service) claimForFlush(ctx context.Context, bot db.Bot, run db.Run, turn ports.TurnID, awaitsIdle int64) (out turnctl.Outcome, claimed bool, err error) {

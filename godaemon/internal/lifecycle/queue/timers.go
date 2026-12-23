@@ -76,9 +76,36 @@ func (s *Service) ScheduleFlushRetry(bot ports.BotID, delay time.Duration) {
 	s.ArmRetry(bot, delay, func() { s.ScheduleFlushQueued(bot) })
 }
 
+func (s *Service) beginFlushWait(bot ports.BotID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.flushWaiting[bot] {
+		return false
+	}
+	s.flushWaiting[bot] = true
+	return true
+}
+
+func (s *Service) endFlushWait(bot ports.BotID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.flushWaiting, bot)
+}
+
 func (s *Service) ScheduleFlushQueued(bot ports.BotID) {
+	if !s.beginFlushWait(bot) {
+		return
+	}
 	s.d.Tasks.Go(context.Background(), "queued-flush", func(ctx context.Context) {
+		waiting := true
+		defer func() {
+			if waiting {
+				s.endFlushWait(bot)
+			}
+		}()
 		guard, err := s.d.Locks.LockBot(ctx, bot)
+		s.endFlushWait(bot)
+		waiting = false
 		if err != nil {
 			return
 		}

@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -21,7 +22,12 @@ const (
 	UnverifiedRetry = 10 * time.Second
 	PersistRetry    = 5 * time.Second
 	backfillRetry   = 30 * time.Second
+
+	UnreadableHoldMax = 30 * time.Minute
+	unreadableHoldWhy = "這一則等額度時記下的憑據讀不出來，等了 30 分鐘仍無法確認目標身份有沒有額度：沒有送出，已撤回。確認額度後請重送。"
 )
+
+var errHoldUnreadable = errors.New("unreadable quota hold")
 
 type held struct {
 	Identity *string `json:"identity"`
@@ -57,44 +63,77 @@ func (s *Service) unverified(bot db.Bot, err error) *quota.LimitHit {
 }
 
 func (s *Service) BlockingHit(ctx context.Context, bot db.Bot, turn ports.TurnID) *quota.LimitHit {
+	hit, _ := s.blockingHit(ctx, bot, turn)
+	return hit
+}
+
+func (s *Service) blockingHit(ctx context.Context, bot db.Bot, turn ports.TurnID) (hit *quota.LimitHit, unreadable bool) {
 	if kinds.IsAPI(bot.Kind) {
-		return nil
+		return nil, false
 	}
 	if bot.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model) {
-		return nil
+		return nil, false
 	}
 	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
-		return nil
+		return nil, false
 	}
 	hit, err := s.d.Quota.TryLimitHitForBot(ctx, bot)
 	if err != nil {
-		return s.unverified(bot, err)
+		return s.unverified(bot, err), false
 	}
 	if hit != nil {
 		if err := s.remember(ctx, turn, bot, *hit); err != nil {
 			slog.Warn("could not persist the quota hold of a queued prompt; retrying soon", "turn", turn, "error", err)
 			s.ScheduleFlushRetry(bot.ID, PersistRetry)
+		} else {
+			s.resolve(turn)
 		}
-		return hit
+		return hit, false
 	}
 	if s.afterQuotaLookup != nil {
 		s.afterQuotaLookup(bot.ID)
 	}
 	host, err := s.botHost(ctx, bot.ID)
 	if err != nil {
-		return s.unverified(bot, err)
+		return s.unverified(bot, err), false
 	}
-	if !s.backfilled(host) || s.isUnresolved(bot.ID) {
+	if !s.backfilled(host) || s.isUnresolved(turn) {
 		own, err := s.heldOnTurn(ctx, bot, turn)
+		if errors.Is(err, errHoldUnreadable) {
+			hit := s.unreadableHold(ctx, bot, turn, err)
+			return hit, hit != nil
+		}
 		if err != nil {
-			return s.unverified(bot, err)
+			return s.unverified(bot, err), false
 		}
 		if own != nil {
-			return own
+			return own, false
 		}
 	}
 	s.forgetHold(ctx, turn)
-	return nil
+	return nil, false
+}
+
+func (s *Service) unreadableHold(ctx context.Context, bot db.Bot, turn ports.TurnID, err error) *quota.LimitHit {
+	since, first := s.markUnresolved(turn)
+	if s.d.Quota.LimitClearedSince(ctx, bot, s.started) {
+		slog.Info("a queued prompt's quota hold was unreadable, but its identity has completed a turn since this daemon started; releasing it", "bot", bot.ID, "turn", turn)
+		s.forgetHold(ctx, turn)
+		return nil
+	}
+	if first {
+		slog.Warn("a queued prompt carries an unreadable quota hold; holding it until its identity proves it has quota, at most the unreadable-hold limit", "bot", bot.ID, "turn", turn, "limit", UnreadableHoldMax, "error", err)
+	}
+	left := max(UnreadableHoldMax-s.d.Clock.Since(since), time.Second)
+	at := isoAt(s.d.Clock.Now().Add(min(left, RecheckMax)))
+	return &quota.LimitHit{Message: "等額度時記下的憑據讀不出來，先不送", Until: &at, At: db.Now()}
+}
+
+func (s *Service) unreadableHoldExpired(turn ports.TurnID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	since, ok := s.unresolved[turn]
+	return ok && s.d.Clock.Since(since) >= UnreadableHoldMax
 }
 
 func (s *Service) heldOnTurn(ctx context.Context, bot db.Bot, turn ports.TurnID) (*quota.LimitHit, error) {
@@ -107,7 +146,7 @@ func (s *Service) heldOnTurn(ctx context.Context, bot db.Bot, turn ports.TurnID)
 	}
 	var h held
 	if err := serdejson.UnmarshalString(rows[0][0].String, &h); err != nil {
-		return nil, fmt.Errorf("the quota hold on turn %s is unreadable: %w", turn, err)
+		return nil, fmt.Errorf("turn %s: %w: %w", turn, errHoldUnreadable, err)
 	}
 	if h.Boot == s.d.BootID {
 		return nil, nil
@@ -184,6 +223,7 @@ func (s *Service) StampQueued(ctx context.Context, bot ports.BotID, identity *st
 }
 
 func (s *Service) forgetHold(ctx context.Context, turn ports.TurnID) {
+	s.resolve(turn)
 	if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
 		_, err := q.ExecContext(ctx, "UPDATE turns SET quota_hold=NULL WHERE id=? AND quota_hold IS NOT NULL", turn)
 		return err
@@ -192,16 +232,28 @@ func (s *Service) forgetHold(ctx context.Context, turn ports.TurnID) {
 	}
 }
 
-func (s *Service) markUnresolved(bot ports.BotID) {
+func (s *Service) markUnresolved(turn ports.TurnID) (since ports.MonoTime, first bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.unresolved[bot] = true
+	if since, ok := s.unresolved[turn]; ok {
+		return since, false
+	}
+	since = s.d.Clock.MonoNow()
+	s.unresolved[turn] = since
+	return since, true
 }
 
-func (s *Service) isUnresolved(bot ports.BotID) bool {
+func (s *Service) isUnresolved(turn ports.TurnID) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.unresolved[bot]
+	_, ok := s.unresolved[turn]
+	return ok
+}
+
+func (s *Service) resolve(turn ports.TurnID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.unresolved, turn)
 }
 
 func (s *Service) backfilled(host ports.HostID) bool {
@@ -269,7 +321,7 @@ func (s *Service) retryBackfill(host ports.HostID) {
 func (s *Service) backfill(ctx context.Context, host ports.HostID) ([]ports.BotID, error) {
 	var rows [][]sql.NullString
 	if err := s.read(func(q db.CoreConn) (err error) {
-		rows, err = queryStrings(ctx, q, 2, "SELECT c.bot_id, t.quota_hold FROM turns t JOIN conversations c ON c.id = t.conversation_id\n"+
+		rows, err = queryStrings(ctx, q, 3, "SELECT c.bot_id, t.quota_hold, t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id\n"+
 			"          WHERE t.status = 'queued' AND t.quota_hold IS NOT NULL")
 		return err
 	}); err != nil {
@@ -293,8 +345,8 @@ func (s *Service) backfill(ctx context.Context, host ports.HostID) ([]ports.BotI
 		}
 		var h held
 		if err := serdejson.UnmarshalString(row[1].String, &h); err != nil {
-			slog.Error("a queued prompt carries an unreadable quota hold; it keeps holding that prompt", "bot", bot.ID, "error", err)
-			s.markUnresolved(bot.ID)
+			slog.Error("a queued prompt carries an unreadable quota hold; it is not restored into memory", "bot", bot.ID, "turn", row[2].String, "error", err)
+			s.markUnresolved(row[2].String)
 			continue
 		}
 		woken = append(woken, bot.ID)
