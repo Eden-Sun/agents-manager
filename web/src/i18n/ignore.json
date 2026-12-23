@@ -221,15 +221,15 @@
       "text": "狀態變了，這次不重啟"
     },
     {
-      "file": "src/store/store.ts",
+      "file": "src/store/selectors.ts",
       "text": "本機 local"
     },
     {
-      "file": "src/store/store.ts",
+      "file": "src/store/selectors.ts",
       "text": "週"
     },
     {
-      "file": "src/store/store.ts",
+      "file": "src/store/selectors.ts",
       "text": "預設"
     }
   ]
