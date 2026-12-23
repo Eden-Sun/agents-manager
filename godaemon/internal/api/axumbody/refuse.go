@@ -21,13 +21,6 @@ func Decode(r *http.Request, dst any) error {
 	return nil
 }
 
-func QueryRefusal(r *http.Request, params ...axumjson.Param) error {
-	if err := axumjson.Query(r, params...); err != nil {
-		return err
-	}
-	return ErrLeft
-}
-
 func Refuse(w http.ResponseWriter, r *http.Request, err error) bool {
 	var rej *axumjson.Refused
 	switch {

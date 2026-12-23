@@ -87,44 +87,6 @@ func IsProjectManagementActor(ctx context.Context, q Querier, projectID, botID s
            AND ((p.mode = 'expert' AND b.role = 'manager') OR p.mode = 'parent_child')`, botID, projectID)
 }
 
-func CountProject(ctx context.Context, q Querier, projectID string) (Counts, error) {
-	now := db.Now()
-	rows, err := q.QueryContext(ctx, sqlCountProject, projectID)
-	if err != nil {
-		return Counts{}, err
-	}
-	defer rows.Close()
-	var c Counts
-	for rows.Next() {
-		var status string
-		var owner, due *string
-		if err := rows.Scan(db.StrictDests(&status, &owner, &due)...); err != nil {
-			return Counts{}, err
-		}
-		switch status {
-		case "untriaged":
-			c.Untriaged++
-		case "following":
-			c.Following++
-		case "clarifying":
-			c.Clarifying++
-		case "answered":
-			c.Answered++
-		case "done":
-			c.Done++
-		}
-		if slices.Contains(OpenStatuses, status) {
-			if owner == nil {
-				c.Orphaned++
-			}
-			if isDue(due, now) {
-				c.Due++
-			}
-		}
-	}
-	return c, rows.Err()
-}
-
 func QueryActionableForActor(ctx context.Context, q Querier, projectID, botID string, currentMessageID *string, limit int) ([]Item, Counts, error) {
 	now := db.Now()
 	rows, err := queryItems(ctx, q, sqlActionable, projectID, botID)

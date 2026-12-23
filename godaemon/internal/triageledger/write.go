@@ -234,30 +234,6 @@ type Moved struct {
 	Status  string
 }
 
-func RequeueStale(ctx context.Context, s Store, kind string) ([]Moved, error) {
-	cutoff := time.Now().Add(-DispatchStaleHours * time.Hour)
-	rows, err := RowsWithStatus(ctx, s, kind, StatusDispatched)
-	if err != nil {
-		return nil, err
-	}
-	var moved []Moved
-	for _, row := range rows {
-		if row.DispatchedAt != nil {
-			if t, ok := ParseTime(*row.DispatchedAt); ok && !t.Before(cutoff) {
-				continue
-			}
-		}
-		next, ok, err := RequeueSnapshot(ctx, s, row)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			moved = append(moved, Moved{Version: row.Version, Status: next})
-		}
-	}
-	return moved, nil
-}
-
 func RequeueSnapshot(ctx context.Context, s Store, snapshot Row) (string, bool, error) {
 	next := StatusPending
 	if snapshot.Attempts+1 >= MaxAttempts {

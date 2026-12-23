@@ -508,15 +508,6 @@ func DeliverAlertAttempt(
 	return delivery.PromptRelayedQueueable(ctx, parentID, AlertMessageFor(childName, question), crid, &cid, "daemon")
 }
 
-func DeliverAlert(
-	ctx context.Context,
-	state *AlertState,
-	delivery AlertDeliveryPort,
-	parentID, childID, childName, question string,
-) (ports.PromptOut, error) {
-	return DeliverAlertAttempt(ctx, state, delivery, parentID, childID, childName, question, 0)
-}
-
 type AlertDeps struct {
 	Store      *db.CoreStore
 	State      *AlertState

@@ -54,8 +54,6 @@ func ProbeScriptWithEnv(exe *string, env map[string]string) string {
 		`cd / ; rm -rf "$d"; exit $rc`
 }
 
-func IsProbeLabel(l string) bool { return l == ProbeLabelPrefix }
-
 func PaneProbeCommand(exe *string) string { return PaneProbeCommandWithEnv(exe, nil) }
 
 func PaneProbeCommandWithEnv(exe *string, env map[string]string) string {

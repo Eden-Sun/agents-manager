@@ -15,10 +15,6 @@ type DefaultSessionPoller struct {
 	Sync  func(ctx context.Context) error
 }
 
-func NewDefaultSessionPoller(clock ports.Clock, deps DefaultSessionDeps) DefaultSessionPoller {
-	return DefaultSessionPoller{Clock: clock, Sync: func(ctx context.Context) error { return SyncDefaultSession(ctx, deps) }}
-}
-
 type defaultSessionPollLog int
 
 const (

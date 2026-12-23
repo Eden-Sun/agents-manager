@@ -103,11 +103,6 @@ func resumeArgsByKind(kind, sessionID string) ([]string, string) {
 	}
 }
 
-func CanResumeNative(kind, sessionID string) bool {
-	_, why := resumeArgsByKind(kind, sessionID)
-	return why == ""
-}
-
 func ForkArgsByKind(kind, sessionID string) ([]string, string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, "no_session_id"

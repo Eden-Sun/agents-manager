@@ -723,11 +723,6 @@ func EligibleBotTx(ctx context.Context, q db.CoreConn, botID string, projectID *
 	return kind, true, nil
 }
 
-func EligibleBot(ctx context.Context, q db.CoreConn, botID, projectID string) (bool, error) {
-	_, ok, err := EligibleBotTx(ctx, q, botID, &projectID)
-	return ok, err
-}
-
 func IsBotUnavailableOverdue(scheduledFor, specJSON, tz, now string) bool {
 	sched, ok := rstime.ParseRFC3339(scheduledFor)
 	if !ok {

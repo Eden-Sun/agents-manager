@@ -906,21 +906,9 @@ func (s *StubSource) SetTurn(b Binding, id, status string) {
 	s.turns[k] = next
 }
 
-func (s *StubSource) ArriveOnOpen(n uint64, b Binding, turn, id, text string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.arrivals = append(s.arrivals, stubArrival{openCount: n, binding: b, turn: turn, id: id, text: text})
-}
-
 func (s *StubSource) Fail(on bool) {
 	s.mu.Lock()
 	s.fail = on
-	s.mu.Unlock()
-}
-
-func (s *StubSource) Stall(on bool) {
-	s.mu.Lock()
-	s.stalled = on
 	s.mu.Unlock()
 }
 

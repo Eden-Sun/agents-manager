@@ -228,14 +228,6 @@ func DeclaredPlainBot(ctx context.Context, s *db.CoreStore, in Proof) (*string, 
 	return id, nil
 }
 
-func ForbidPlainBot(ctx context.Context, s *db.CoreStore, in Proof) error {
-	id, err := DeclaredPlainBot(ctx, s, in)
-	if err != nil || id == nil {
-		return err
-	}
-	return PlainBotForbidden(*id, "這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者")
-}
-
 func PlainBotForbidden(botID, message string) error {
 	return &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{
 		"error":   "forbidden",

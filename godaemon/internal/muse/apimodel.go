@@ -130,14 +130,6 @@ func APIConfigHome(home string) string {
 	return strings.TrimRight(home, "/") + "/" + APIConfigDirName
 }
 
-func authFilePath(configHome string) string {
-	return configHome + "/muse/auth.json"
-}
-
-func APIAuthFilePath(home string) string {
-	return authFilePath(APIConfigHome(home))
-}
-
 func PrepareAPIKey(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence, home string, key []byte) error {
 	configHome := APIConfigHome(home)
 	script := ConfigHomeVar + "=" + hosts.SHQuote(configHome) +

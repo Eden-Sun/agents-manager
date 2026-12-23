@@ -117,11 +117,6 @@ func (d *Deps) AuthenticateChild(ctx context.Context, id, token string) (*ChildP
 	})
 }
 
-func VerifyChild(ctx context.Context, q db.CoreConn, agents HerdrAgents, id, token string) (*ChildPrincipal, int) {
-	return verifyChild(ctx, func(read func(db.CoreConn) error) error { return read(q) }, agents, id, token,
-		func(string) int { return http.StatusUnauthorized })
-}
-
 func verifyChild(ctx context.Context, read func(func(db.CoreConn) error) error, herdr HerdrAgents, id, token string, revoke func(string) int) (*ChildPrincipal, int) {
 	var hash, parentID, state, expiresAt, host, session, paneID string
 	var childID, runID sql.NullString
