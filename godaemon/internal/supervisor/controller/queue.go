@@ -19,6 +19,7 @@ func (c *Controller) BlockStaleQueues(ctx context.Context) {
 	limit := int64(c.d.Config().AssignmentQueueWaitSecs)
 	open, err := store.OpenAssignments(ctx, c.d.Store)
 	if err != nil {
+		c.readFailed(ctx, "stale queued assignments", err)
 		return
 	}
 	for _, a := range open {
@@ -154,6 +155,7 @@ func (c *Controller) DrainQueue(ctx context.Context) {
 	}
 	open, err := store.OpenAssignments(ctx, c.d.Store)
 	if err != nil {
+		c.readFailed(ctx, "drain the assignment queue", err)
 		return
 	}
 	for _, a := range open {
