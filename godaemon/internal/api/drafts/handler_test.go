@@ -1,10 +1,11 @@
 package drafts
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -30,42 +32,17 @@ type fx struct {
 	t         *testing.T
 	dir       string
 	handler   http.Handler
-	events    *[]map[string]any
-	forwarded *[]string
+	events    *depstest.Events
+	taken     *int
+	forwarded *depstest.Unhandled
 }
 
 func setup(t *testing.T) fx {
 	t.Helper()
 	dir, ro := testdb.Fresh(t, seed)
-	t.Setenv("AM_GO_P2_GROUPS", "drafts")
-	events := &[]map[string]any{}
-	forwarded := &[]string{}
-	rust := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var ev map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&ev); err != nil {
-			t.Error(err)
-		}
-		*events = append(*events, ev)
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(rust.Close)
-	emitter, err := deps.NewEmitter(rust.URL, "secret")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deps.SetEmitter(emitter)
-	t.Cleanup(func() { deps.SetEmitter(nil) })
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		body, _ := io.ReadAll(r.Body)
-		*forwarded = append(*forwarded, r.Method+" "+r.URL.EscapedPath()+" "+string(body))
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	return fx{t, dir, routes.Handler(http.NotFoundHandler()), events, forwarded}
+	events := depstest.Emitter(t)
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token)})
+	return fx{t, dir, routes.Handler(http.NotFoundHandler()), events, new(int), unhandled}
 }
 
 func (f fx) request(method, path, body string, headers ...string) (int, map[string]any) {
@@ -132,8 +109,17 @@ func (f fx) row(key string) (d draft, found bool) {
 }
 
 func (f fx) take() []map[string]any {
-	out := *f.events
-	*f.events = nil
+	f.t.Helper()
+	seen := f.events.Seen()
+	out := make([]map[string]any, 0, len(seen)-*f.taken)
+	for _, raw := range seen[*f.taken:] {
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, ev)
+	}
+	*f.taken = len(seen)
 	return out
 }
 
@@ -373,21 +359,13 @@ func TestRestoredBotTakesNewDraftsWithRevContinuing(t *testing.T) {
 	}
 }
 
-func TestForwardsWhatGoCannotReproduceAndWritesNothing(t *testing.T) {
+func TestRefusesWhatGoCannotServeAndWritesNothing(t *testing.T) {
 	f := setup(t)
 	const good = `{"text":"x"}`
-	check := func(name, path, body string, headers ...string) {
-		t.Helper()
-		before := len(*f.forwarded)
-		code, _ := f.request("PUT", path, body, headers...)
-		if code != http.StatusTeapot || len(*f.forwarded) != before+1 || (*f.forwarded)[before] != "PUT "+path+" "+body {
-			t.Fatalf("%s: code %d forwarded %v", name, code, (*f.forwarded)[before:])
-		}
-	}
 	answered := func(name, path, body string, status int, headers ...string) {
 		t.Helper()
-		if code, out := f.request("PUT", path, body, headers...); code != status || len(*f.forwarded) != 0 {
-			t.Fatalf("%s: code %d %v forwarded %v, want %d", name, code, out, *f.forwarded, status)
+		if code, out := f.request("PUT", path, body, headers...); code != status || len(f.forwarded.Seen()) != 0 {
+			t.Fatalf("%s: code %d %v forwarded %v, want %d", name, code, out, f.forwarded.Seen(), status)
 		}
 	}
 	for name, c := range map[string]struct {
@@ -404,29 +382,25 @@ func TestForwardsWhatGoCannotReproduceAndWritesNothing(t *testing.T) {
 	answered("non utf8 key", "/api/drafts/bot:%ff", good, 400)
 	answered("bot identity that does not resolve", "/api/drafts/bot:b1", good, http.StatusUnauthorized, "X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok")
 	deps.SetEmitter(nil)
-	check("no emitter", "/api/drafts/bot:b1", good)
-	t.Setenv("AM_GO_P2_GROUPS", "lineage")
-	check("group off", "/api/drafts/bot:b1", good)
+	if code, out := f.request("PUT", "/api/drafts/bot:b1", good); code != http.StatusServiceUnavailable || out["reason"] != "live_not_wired" || len(f.forwarded.Seen()) != 0 {
+		t.Fatalf("no emitter: code %d %v forwarded %v", code, out, f.forwarded.Seen())
+	}
 	if len(f.listed()) != 0 {
-		t.Fatal("forwarded and refused requests must not write")
+		t.Fatal("refused requests must not write")
 	}
 }
 
 func TestBrowserWriteWithOriginIsServedByGo(t *testing.T) {
 	f := setup(t)
 	code, out := f.request("PUT", "/api/drafts/bot:b1", `{"text":"x"}`, "Origin", "http://127.0.0.1:7788")
-	if code != 200 || len(*f.forwarded) != 0 {
-		t.Fatal(code, out, *f.forwarded)
+	if code != 200 || len(f.forwarded.Seen()) != 0 {
+		t.Fatal(code, out, f.forwarded.Seen())
 	}
 }
 
 func TestEmitFailureKeepsTheCommit(t *testing.T) {
 	f := setup(t)
-	dead, err := deps.NewEmitter("http://127.0.0.1:1", "secret")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deps.SetEmitter(dead)
+	deps.SetEmitter(&deps.Emitter{Local: func(context.Context, string, any) error { return errors.New("bus down") }})
 	f.ok("bot:b1", "kept", "c", 1)
 	if d, _ := f.row("bot:b1"); d.Text != "kept" {
 		t.Fatal(d)

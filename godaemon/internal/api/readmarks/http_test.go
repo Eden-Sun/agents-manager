@@ -4,17 +4,16 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/readmarks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -38,40 +37,16 @@ type fx struct {
 	t       *testing.T
 	dir     string
 	handler http.Handler
-	mu      *sync.Mutex
-	events  *[]map[string]any
-	sent    *[]string
+	events  *depstest.Events
+	taken   *int
+	sent    *depstest.Unhandled
 }
 
 func setup(t *testing.T) fx {
 	t.Helper()
 	dir, ro := testdb.Fresh(t, seed)
-	t.Setenv("AM_GO_P2_GROUPS", "lineage, readmarks")
-	f := fx{t: t, dir: dir, mu: &sync.Mutex{}, events: &[]map[string]any{}, sent: &[]string{}}
-	rust := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var ev map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&ev)
-		f.mu.Lock()
-		*f.events = append(*f.events, ev)
-		f.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(rust.Close)
-	emitter, err := deps.NewEmitter(rust.URL, "secret")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deps.SetEmitter(emitter)
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		body, _ := io.ReadAll(r.Body)
-		*f.sent = append(*f.sent, r.Method+" "+r.URL.Path+" "+string(body))
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(func() { deps.SetEmitter(nil); deps.Reset() })
+	f := fx{t: t, dir: dir, events: depstest.Emitter(t), taken: new(int)}
+	f.sent = depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token)})
 	f.handler = routes.Handler(http.NotFoundHandler())
 	return f
 }
@@ -118,14 +93,26 @@ func (f fx) mark(at, id string) (string, string, float64) {
 	return m["at"].(string), m["id"].(string), out["unread"].(float64)
 }
 
+func (f fx) pending() []map[string]any {
+	f.t.Helper()
+	var out []map[string]any
+	for _, raw := range f.events.Seen()[*f.taken:] {
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
 func (f fx) kinds() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.t.Helper()
 	var out []string
-	for _, e := range *f.events {
+	for _, e := range f.pending() {
 		out = append(out, e["kind"].(string))
 	}
-	*f.events = nil
+	*f.taken = len(f.events.Seen())
 	return strings.Join(out, ",")
 }
 
@@ -173,7 +160,7 @@ func TestOnlyAnAdvancingMarkIsBroadcastButEveryReadReachesWebPush(t *testing.T) 
 func TestTheBroadcastPayloadIsTheResponseBody(t *testing.T) {
 	f := setup(t)
 	_, out := f.do("b", `{"message_id":"a0-t3"}`)
-	events := *f.events
+	events := f.pending()
 	if len(events) != 2 {
 		t.Fatal(events)
 	}
@@ -244,8 +231,8 @@ func TestRefusalsMatchRustAndStoreNothing(t *testing.T) {
 	if code, out := f.do("nobody", `{"message_id":"bad id"}`); code != 404 || out["what"] != "bot" || out["error"] != "not_found" {
 		t.Fatal(code, out)
 	}
-	if got := f.kinds(); got != "" || len(*f.sent) != 0 {
-		t.Fatal(got, *f.sent)
+	if got := f.kinds(); got != "" || len(f.sent.Seen()) != 0 {
+		t.Fatal(got, f.sent.Seen())
 	}
 	if _, out := f.do("b", `{"at":"2000-01-01T00:00:00Z"}`); out["read_mark"].(map[string]any)["at"] != "2000-01-01T00:00:00.000Z" {
 		t.Fatal("a refused request stored a mark", out)
@@ -313,7 +300,7 @@ func TestTheUnreadQuerySeeksMessagesInsteadOfScanningThem(t *testing.T) {
 	}
 }
 
-func TestWhatGoCannotReproduceIsForwardedUntouched(t *testing.T) {
+func TestWhatGoCannotServeIsRefusedByGo(t *testing.T) {
 	f := setup(t)
 	for _, c := range []struct {
 		body    string
@@ -328,13 +315,13 @@ func TestWhatGoCannotReproduceIsForwardedUntouched(t *testing.T) {
 		{`{}`, 415, []string{"Content-Type", "text/plain"}},
 	} {
 		code, _ := f.do("b", c.body, c.headers...)
-		if code != c.status || len(*f.sent) != 0 {
-			t.Fatal(c, code, *f.sent)
+		if code != c.status || len(f.sent.Seen()) != 0 {
+			t.Fatal(c, code, f.sent.Seen())
 		}
 	}
 	code, _ := f.do("b", `{}`, "X-AM-Token", "", "X-AM-Bot-Id", "b", "X-AM-Bot-Token", "tok")
-	if code != http.StatusForbidden || len(*f.sent) != 0 {
-		t.Fatal(code, *f.sent)
+	if code != http.StatusForbidden || len(f.sent.Seen()) != 0 {
+		t.Fatal(code, f.sent.Seen())
 	}
 	if got := f.kinds(); got != "" {
 		t.Fatal(got)
@@ -344,21 +331,19 @@ func TestWhatGoCannotReproduceIsForwardedUntouched(t *testing.T) {
 func TestNoContentTypeMeansNoBodyAndTheMarkIsNow(t *testing.T) {
 	f := setup(t)
 	code, out := f.do("b", `garbage`, "Content-Type", "")
-	if code != 200 || out["unread"] != 0.0 || out["read_mark"].(map[string]any)["id"] != "" || len(*f.sent) != 0 {
-		t.Fatal(code, out, *f.sent)
+	if code != 200 || out["unread"] != 0.0 || out["read_mark"].(map[string]any)["id"] != "" || len(f.sent.Seen()) != 0 {
+		t.Fatal(code, out, f.sent.Seen())
 	}
 }
 
-func TestTheRouteStaysOnRustWithoutTheSwitchOrAnEmitter(t *testing.T) {
+func TestWithoutAnEmitterTheRouteAnswersNotWired(t *testing.T) {
 	f := setup(t)
 	deps.SetEmitter(nil)
-	if code, _ := f.do("b", `{}`); code != http.StatusTeapot {
-		t.Fatal("no emitter", code)
+	if code, out := f.do("b", `{}`); code != http.StatusServiceUnavailable || out["reason"] != "live_not_wired" || len(f.sent.Seen()) != 0 {
+		t.Fatal("no emitter", code, out, f.sent.Seen())
 	}
-	t.Setenv("AM_GO_P2_GROUPS", "lineage")
-	emitter, _ := deps.NewEmitter("http://127.0.0.1:1", "secret")
-	deps.SetEmitter(emitter)
-	if code, _ := f.do("b", `{}`); code != http.StatusTeapot {
-		t.Fatal("group off", code)
+	var marks int
+	if err := deps.Current().DB.QueryRow("SELECT COUNT(*) FROM bot_reads").Scan(&marks); err != nil || marks != 0 {
+		t.Fatal("a refused request stored a mark", marks, err)
 	}
 }

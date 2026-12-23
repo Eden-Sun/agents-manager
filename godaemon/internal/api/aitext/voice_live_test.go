@@ -15,6 +15,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
@@ -72,11 +73,12 @@ func (voiceLivePort) RoundTrip(*http.Request) (*http.Response, error) {
 
 func voiceLiveTestServer(t *testing.T, conn voice.LiveConn, dialErr error) *httptest.Server {
 	t.Helper()
-	deps.Configure(deps.Deps{
-		UIToken:  auth.Fixed("test-token"),
-		Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }),
+	unhandled := depstest.Live(t, deps.Deps{UIToken: auth.Fixed("test-token")})
+	t.Cleanup(func() {
+		if seen := unhandled.Seen(); len(seen) != 0 {
+			t.Errorf("voice live requests that reached no Go handler: %v", seen)
+		}
 	})
-	t.Cleanup(deps.Reset)
 	svc := &voice.Service{
 		Runtime:  voice.NewRuntime(),
 		Store:    voiceLiveStore{},
