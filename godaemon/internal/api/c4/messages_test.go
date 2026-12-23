@@ -14,6 +14,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 )
@@ -89,19 +90,9 @@ func decode(t *testing.T, body string) any {
 	return v
 }
 
-type stubUpstream struct{ hits int }
-
-func (s *stubUpstream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	s.hits++
-	w.WriteHeader(http.StatusTeapot)
-	_, _ = w.Write([]byte("rust"))
-}
-
-func messagesChain(t *testing.T, d *sql.DB) (http.Handler, *stubUpstream) {
+func messagesChain(t *testing.T, d *sql.DB) (http.Handler, *depstest.Unhandled) {
 	t.Helper()
-	up := &stubUpstream{}
-	deps.Configure(deps.Deps{DB: d, UIToken: auth.Fixed(uiToken), Upstream: up})
-	t.Cleanup(deps.Reset)
+	up := depstest.Live(t, deps.Deps{DB: d, UIToken: auth.Fixed(uiToken)})
 	return routes.Handler(http.NotFoundHandler()), up
 }
 
@@ -341,8 +332,8 @@ func contains(list []string, s string) bool {
 func TestBotReadsItsOwnMessagesWithoutRust(t *testing.T) {
 	h, up := messagesChain(t, messagesDB(t, ""))
 	rec := do(h, "/api/bots/b1/messages", asBot("b1", msgBotToken))
-	if rec.Code != http.StatusOK || up.hits != 0 {
-		t.Fatalf("own bot = %d hits=%d body=%s", rec.Code, up.hits, rec.Body.String())
+	if rec.Code != http.StatusOK || len(up.Seen()) != 0 {
+		t.Fatalf("own bot = %d hits=%d body=%s", rec.Code, len(up.Seen()), rec.Body.String())
 	}
 	if got, want := msgIDs(t, rec.Body.String()), []string{"m1", "m2", "m4", "m5", "m6", "m7", "m8", "m9"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ids = %v want %v", got, want)
@@ -365,12 +356,12 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b
 	}
 }
 
-func TestBotWithoutAConversationIsForwardedAndNothingIsWritten(t *testing.T) {
+func TestBotWithoutAConversationAndNoStoreIsNotWiredAndNothingIsWritten(t *testing.T) {
 	d := messagesDB(t, "")
 	h, up := messagesChain(t, d)
 	rec := do(h, "/api/bots/b3/messages", asUser())
-	if rec.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatalf("no conversation = %d hits=%d", rec.Code, up.hits)
+	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(up.Seen()) != 0 {
+		t.Fatalf("no conversation = %d %s unhandled %v", rec.Code, rec.Body.String(), up.Seen())
 	}
 	var n int
 	if err := d.QueryRow(`SELECT COUNT(*) FROM conversations WHERE bot_id = 'b3'`).Scan(&n); err != nil || n != 0 {
@@ -400,8 +391,8 @@ func TestMessagesUnboundFailsClosed(t *testing.T) {
 func TestAnonymousIsRefusedWith401AndNeverReachesRust(t *testing.T) {
 	h, up := messagesChain(t, messagesDB(t, ""))
 	rec := do(h, "/api/bots/b1/messages", nil)
-	if rec.Code != http.StatusUnauthorized || rec.Body.String() != `{"error":"missing or bad API credential"}` || up.hits != 0 {
-		t.Fatalf("anonymous = %d %s hits=%d", rec.Code, rec.Body.String(), up.hits)
+	if rec.Code != http.StatusUnauthorized || rec.Body.String() != `{"error":"missing or bad API credential"}` || len(up.Seen()) != 0 {
+		t.Fatalf("anonymous = %d %s hits=%d", rec.Code, rec.Body.String(), len(up.Seen()))
 	}
 }
 
@@ -412,8 +403,8 @@ func TestMessagesPathUTF8AfterAuthorization(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || decode(t, rec.Body.String()).(map[string]any)["message"] != "Invalid URL: Invalid UTF-8 in `id`" {
 		t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized || up.hits != 0 {
-		t.Fatalf("anonymous: %d %s, forwarded %d", rec.Code, rec.Body.String(), up.hits)
+	if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized || len(up.Seen()) != 0 {
+		t.Fatalf("anonymous: %d %s, forwarded %d", rec.Code, rec.Body.String(), len(up.Seen()))
 	}
 }
 
