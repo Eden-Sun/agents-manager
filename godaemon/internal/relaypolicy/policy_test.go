@@ -297,6 +297,10 @@ func TestTheConfiguredDeputySpeaksAcrossProjectsLikeTheFrontManager(t *testing.T
 	e.ok("dep", "hub", relay.AdmitNewRequest)
 	e.deny("spec", "hub", relay.AdmitNewRequest, "expert_cross_project")
 	e.deny("dep", "far", relay.AdmitNewRequest, "expert_cross_project")
+	e.exec("INSERT INTO projects(id,path,label,created_at) VALUES ('plain','/tmp/plain','plain','t')")
+	e.exec("INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES ('loose','plain','loose','claude','hloose','t')")
+	e.ok("dep", "loose", relay.AdmitNewRequest)
+	e.deny("spec", "loose", relay.AdmitNewRequest, "expert_cross_project")
 	e.exec("UPDATE bots SET parent_bot_id='boss', managed_by='child' WHERE id='dep'")
 	e.deny("dep", "hub", relay.AdmitNewRequest, "expert_cross_project")
 }
