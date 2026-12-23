@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -15,7 +16,7 @@ const x12UI = "ui-token-for-c6-x12-tests-0123456789abcdef"
 
 func TestX12SupervisorListDuplicatesAndBadIntegersMatchRust(t *testing.T) {
 	dir, ro := testdb.Fresh(t, "")
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(x12UI), Upstream: http.NotFoundHandler()})
+	depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(x12UI)})
 	t.Cleanup(deps.Reset)
 	h := routes.Handler(http.NotFoundHandler())
 	get := func(path string) *httptest.ResponseRecorder {
