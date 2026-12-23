@@ -263,6 +263,7 @@ func (h *fakeHerdr) occupy(name, pane, terminal, kind, session string) {
 
 type startWorld struct {
 	beforeInsert func()
+	gate         sync.Locker
 	herdr        *fakeHerdr
 	identities   map[string]*ports.IdentityInfo
 	loggedOut    map[string]bool
@@ -337,8 +338,13 @@ func (w *world) EnsureClaudeOnboarded(dir string) bool {
 func (w *world) KindInstalled(context.Context, string, string) error       { return nil }
 func (w *world) ClaudeHookWarning(context.Context, db.Bot, string) *string { return nil }
 func (w *world) RefuseHandedOff(context.Context, ports.BotID) error        { return w.rw.handedOff }
-func (w *world) ExpertHostGate(string) sync.Locker                         { return &sync.Mutex{} }
-func (w *world) LaunchRev(db.Bot) string                                   { return "rev" }
+func (w *world) ExpertHostGate(string) sync.Locker {
+	if w.sw.gate != nil {
+		return w.sw.gate
+	}
+	return &sync.Mutex{}
+}
+func (w *world) LaunchRev(db.Bot) string { return "rev" }
 func (w *world) Pretrust(_ context.Context, _ db.Bot, _ string, dir string) []string {
 	w.sw.pretrusted = append(w.sw.pretrusted, dir)
 	return nil

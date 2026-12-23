@@ -85,7 +85,14 @@ func (s *Service) startLocked(ctx context.Context, botID ports.BotID, opts ports
 	}
 	gate := s.d.Preflight.ExpertHostGate(project.Host)
 	gate.Lock()
-	defer gate.Unlock()
+	held := true
+	release := func() {
+		if held {
+			held = false
+			gate.Unlock()
+		}
+	}
+	defer release()
 	session, err := s.startSession(ctx, *bot, *project, fence)
 	if err != nil {
 		return "", err
@@ -94,7 +101,7 @@ func (s *Service) startLocked(ctx context.Context, botID ports.BotID, opts ports
 	if err != nil {
 		return "", err
 	}
-	err = s.startInner(ctx, *bot, *project, runID, session, opts, fence)
+	err = s.startInner(ctx, *bot, *project, runID, session, opts, fence, release)
 	if err == nil {
 		if nudge != nil {
 			s.d.Nudges.Arm(ctx, *bot, runID, *nudge)
@@ -248,7 +255,7 @@ func (s *Service) insertRun(ctx context.Context, bot db.Bot, project db.Project,
 	return nudge, runID, nil
 }
 
-func (s *Service) startInner(ctx context.Context, bot db.Bot, project db.Project, runID ports.RunID, session ports.SessionID, opts ports.StartOpts, fence *ports.HostFence) error {
+func (s *Service) startInner(ctx context.Context, bot db.Bot, project db.Project, runID ports.RunID, session ports.SessionID, opts ports.StartOpts, fence *ports.HostFence, launched func()) error {
 	host, readyFence, client, err := s.connect(ctx, bot, project, session, fence)
 	if err != nil {
 		return err
@@ -273,6 +280,7 @@ func (s *Service) startInner(ctx context.Context, bot db.Bot, project db.Project
 	if err != nil {
 		return err
 	}
+	launched()
 	return s.finish(ctx, bot, runID, session, host, client, fence, readyFence, opts, ws, tab, pane)
 }
 
