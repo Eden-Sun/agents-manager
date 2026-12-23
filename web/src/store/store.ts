@@ -9,6 +9,7 @@ import { handleToolInstallDone } from '../lib/toolInstallDone'
 import { autoInstallNotice } from './integrationAutoInstall'
 import { agyKickstartNotice } from './agyKickstart'
 import { herdrRecoveryNotice, scheduleNotice } from './noticeFrames'
+import { agyKickstartPrefsFrame, identityPrefsFrame, kindPrefsFrame, withKey } from './prefsFrames'
 import type { TerminalFooterView } from '../lib/codexTerminalFooter'
 
 import { gatewayErrText, networkErrText } from '../lib/netErr'
@@ -3077,12 +3078,8 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       return
     }
     case 'kind_prefs_changed': {
-      if (!isRec(data)) return
-      const key = api.kindPrefKey(str(pick(data, 'host')), str(pick(data, 'kind')))
-      const on = bool(pick(data, 'disabled'), false)
-      set((s) => ({
-        disabledKinds: on ? (s.disabledKinds.includes(key) ? s.disabledKinds : [...s.disabledKinds, key]) : s.disabledKinds.filter((k) => k !== key),
-      }))
+      const apply = kindPrefsFrame(data)
+      if (apply) set((s) => ({ disabledKinds: apply(s.disabledKinds) }))
       return
     }
     case 'agy_kickstart': {
@@ -3091,24 +3088,15 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       return
     }
     case 'agy_kickstart_prefs_changed': {
-      if (!isRec(data)) return
-      const key = api.identityPrefKey(str(pick(data, 'host')), 'agy', str(pick(data, 'identity')))
-      const on = bool(pick(data, 'enabled'), true)
-      set((s) => ({ agyKickstartOff: withKey(s.agyKickstartOff, key, !on) }))
+      const apply = agyKickstartPrefsFrame(data)
+      if (apply) set((s) => ({ agyKickstartOff: apply(s.agyKickstartOff) }))
       return
     }
     case 'identity_prefs_changed': {
-      if (!isRec(data)) return
-      const key = api.identityPrefKey(str(pick(data, 'host')), str(pick(data, 'kind')), str(pick(data, 'identity')))
-      const on = bool(pick(data, 'disabled'), false)
+      const apply = identityPrefsFrame(data)
+      if (!apply) return
       identityPrefsEpoch += 1
-      set((s) => ({
-        disabledIdentities: on
-          ? s.disabledIdentities.includes(key)
-            ? s.disabledIdentities
-            : [...s.disabledIdentities, key]
-          : s.disabledIdentities.filter((k) => k !== key),
-      }))
+      set((s) => ({ disabledIdentities: apply(s.disabledIdentities) }))
       return
     }
     case 'host_changed': {
@@ -3914,11 +3902,6 @@ export function identityDisabled(state: StoreState, host: string, kind: string, 
 
 export function agyKickstartOn(state: StoreState, host: string, name: string): boolean {
   return !state.agyKickstartOff.includes(api.identityPrefKey(host, 'agy', name))
-}
-
-function withKey(list: string[], key: string, on: boolean): string[] {
-  if (on) return list.includes(key) ? list : [...list, key]
-  return list.filter((k) => k !== key)
 }
 
 export function identityStatusOfHost(state: StoreState, host: string): IdentityStatusMap {
