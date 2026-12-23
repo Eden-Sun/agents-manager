@@ -1,13 +1,12 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { abPage } from './ab-cdp.mjs'
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..', 'web')
 const VITE_PORT = Number(process.env.VITE_PORT ?? 5213)
 const BASE = process.env.BASE ?? `http://127.0.0.1:${VITE_PORT}/`
-const CDP_PORT = Number(process.env.CDP_PORT ?? 9431)
 const OUT = process.env.OUT ?? null
 const PREFIX = process.env.SHOT_PREFIX ?? 'shot'
 if (OUT) mkdirSync(OUT, { recursive: true })
@@ -26,8 +25,7 @@ const vite = process.env.BASE
       env: { ...process.env, VITE_MOCK: '1' },
       stdio: 'ignore',
     })
-const profile = mkdtempSync(join(tmpdir(), 'am-blocked-mobile-'))
-let chrome = null
+let closeBrowser = () => {}
 
 try {
   for (let i = 0; i < 120; i += 1) {
@@ -36,38 +34,8 @@ try {
     } catch {}
     await sleep(250)
   }
-  chrome = spawn(
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    ['--headless=new', `--remote-debugging-port=${CDP_PORT}`, '--disable-gpu', '--hide-scrollbars', '--no-first-run',
-      `--user-data-dir=${profile}`, '--window-size=1440,900', 'about:blank'],
-    { stdio: 'ignore' },
-  )
-  let ws
-  for (let i = 0; i < 100 && !ws; i += 1) {
-    try {
-      const pages = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json()
-      const page = pages.find((t) => t.type === 'page')
-      if (page) ws = new WebSocket(page.webSocketDebuggerUrl)
-    } catch {}
-    if (!ws) await sleep(250)
-  }
-  if (!ws) throw new Error(`Chrome did not expose CDP on ${CDP_PORT}`)
-  let id = 0
-  const pending = new Map()
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data)
-    if (m.id && pending.has(m.id)) {
-      const p = pending.get(m.id)
-      pending.delete(m.id)
-      m.error ? p.reject(new Error(JSON.stringify(m.error))) : p.resolve(m.result)
-    }
-  }
-  await new Promise((r) => (ws.onopen = r))
-  const send = (method, params = {}) => {
-    const i = ++id
-    ws.send(JSON.stringify({ id: i, method, params }))
-    return new Promise((resolve, reject) => pending.set(i, { resolve, reject }))
-  }
+  const { send, close } = await abPage(BASE)
+  closeBrowser = close
   const ev = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'eval failed')
@@ -187,10 +155,9 @@ try {
   failures.push(String(e?.stack ?? e))
   console.log('ERROR', e)
 } finally {
-  chrome?.kill()
+  closeBrowser()
   vite?.kill()
   await sleep(300)
-  rmSync(profile, { recursive: true, force: true })
 }
 
 console.log(failures.length ? `\n${failures.length} 項沒過` : '\n全部通過')

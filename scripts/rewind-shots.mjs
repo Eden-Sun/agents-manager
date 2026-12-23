@@ -1,21 +1,12 @@
-import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { abPage } from './ab-cdp.mjs'
 const OUT = process.env.OUT ?? 'docs/screenshots/rewind'
 const BASE = process.env.BASE ?? 'http://127.0.0.1:5198/'
 const BOT = process.env.BOT ?? 'am-claude'
 mkdirSync(OUT, { recursive: true })
-const PORT = 9392
-const profile = mkdtempSync(join(tmpdir(), 'am-rewind-'))
-const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${PORT}`, '--disable-gpu', '--hide-scrollbars', '--no-first-run', `--user-data-dir=${profile}`, '--window-size=1280,860', BASE], { stdio: 'ignore' })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-let ws, id = 0; const pending = new Map()
-const send = (m, p = {}) => { const i = ++id; ws.send(JSON.stringify({ id: i, method: m, params: p })); return new Promise((res, rej) => pending.set(i, { res, rej })) }
+const { send, close } = await abPage(BASE)
 try {
-  for (let i = 0; i < 80; i++) { try { const l = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json(); const p = l.find((t) => t.type === 'page' && t.url.startsWith('http')); if (p) { ws = new WebSocket(p.webSocketDebuggerUrl); break } } catch {} await sleep(250) }
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(JSON.stringify(m.error))) : p.res(m.result) } }
-  await new Promise((r) => (ws.onopen = r))
   await send('Runtime.enable'); await send('Page.enable')
   const ev = async (expr) => (await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result?.value
   const shot = async (name) => { const { data } = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${OUT}/${name}.png`, Buffer.from(data, 'base64')); console.log('saved', name) }
@@ -48,8 +39,6 @@ try {
   console.log('composer', await ev(`document.querySelector('textarea').value`))
   console.log('rewound', await ev(`document.querySelectorAll('.msg.rewound').length`))
 } finally {
-  chrome.kill()
-  await sleep(300)
-  rmSync(profile, { recursive: true, force: true })
+  close()
 }
 process.exit(0)

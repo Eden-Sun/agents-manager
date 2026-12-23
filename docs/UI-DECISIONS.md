@@ -922,7 +922,7 @@ cc1 的 bot 好幾個回合都收在 `authentication_failed`，對話只寫「�
 - **手機選單模式是底部 sheet，不是全螢幕（2026-11-08，使用者：「手機版回答問卷不需要全屏」）**：`is-menu`（只有選單、終端原文收起）時貼底、高度跟內容走、最多 85% 可視高度，上方露出對話，背景照舊可點關閉；展開「終端原文」仍是全螢幕（終端要空間）。這取代上一條對問卷情境的全螢幕決定。測試：`web/src/blockedSheetPhoneCss.test.ts`、`web/src/components/blockedSheetDom.test.tsx`。
 - **手機是全螢幕 sheet（展開終端原文時）**：跟其他對話框一致（`.modal.blocked-modal` 的特異性原本蓋掉了通用 sheet 規則）。底部「鍵盤直通」的長說明在直通關著時講的是實體鍵盤，
   手機上藏起來；開關本身照舊常駐（#545）。
-- 回歸檢查：`node scripts/verify-blocked-mobile.mjs`（mock `__amMock.twoAsk()`，量 390×844／390×640／1440×900 第一個選項整列可見且點得到，並在手機上真的點完兩題＋送出）。
+- 回歸檢查：`node scripts/verify-blocked-mobile.mjs`（走自己的 agent-browser session，見 AGENT-VERIFY；mock `__amMock.twoAsk()`，量 390×844／390×640／1440×900 第一個選項整列可見且點得到，並在手機上真的點完兩題＋送出）。
 
 ## 「需要回應」只在真的有東西可以回答時才出現（2026-11-05 使用者）
 
