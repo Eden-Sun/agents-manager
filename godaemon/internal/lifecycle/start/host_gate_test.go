@@ -2,6 +2,7 @@ package start
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -9,11 +10,17 @@ import (
 )
 
 type watchedGate struct {
-	mu   sync.Mutex
-	held atomic.Bool
+	mu     sync.Mutex
+	held   atomic.Bool
+	asked  atomic.Int32
+	onLock func(nth int)
 }
 
 func (g *watchedGate) Lock() {
+	nth := int(g.asked.Add(1))
+	if g.onLock != nil {
+		g.onLock(nth)
+	}
 	g.mu.Lock()
 	g.held.Store(true)
 }
@@ -106,5 +113,74 @@ func TestASecondStartOnTheSameHostFinishesWhileTheFirstStillWaitsForItsAgent(t *
 	}
 	if got := e.activeRun(first.ID); got.State != "running" {
 		t.Fatalf("first run state = %s", got.State)
+	}
+}
+
+func startWithin(t *testing.T, e *env, bot string) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.svc.StartBot(context.Background(), bot)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("the start never got the host gate: an earlier start left it held")
+		return nil
+	}
+}
+
+func TestAStartThatFailsBeforeItsAgentIsLaunchedGivesTheHostGateBack(t *testing.T) {
+	e := newEnv(t, "")
+	gate := &watchedGate{}
+	e.sw.gate = gate
+	first, second := e.bot("alfa", "codex"), e.bot("bravo", "codex")
+	e.sw.herdr.failNext["workspace.create"] = errors.New("herdr refused")
+	if err := startWithin(t, e, first.ID); err == nil {
+		t.Fatal("the first start must fail")
+	}
+	if gate.held.Load() {
+		t.Fatal("a start that failed before launch left the host gate held")
+	}
+	if got := e.values("SELECT state FROM runs WHERE bot_id=?", first.ID); len(got) != 1 || got[0] != "exited" {
+		t.Fatalf("the failed run must end exited: %v", got)
+	}
+	if err := startWithin(t, e, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.activeRun(second.ID); got.State != "running" {
+		t.Fatalf("second run state = %s", got.State)
+	}
+}
+
+func TestAStartWhoseAgentIsGoneDuringTheReadyWaitEndsExitedWithItsPaneClosedAndTheGateFree(t *testing.T) {
+	e := newEnv(t, "")
+	gate := &watchedGate{}
+	e.sw.gate = gate
+	first, second := e.bot("alfa", "codex"), e.bot("bravo", "codex")
+	armed := false
+	e.sw.herdr.onCall = func(method string) {
+		if method == "agent.wait" && !armed {
+			armed = true
+			e.sw.herdr.failNext["agent.wait"] = errors.New("wait broke")
+			e.sw.herdr.failNext["agent.get"] = errors.New("agent is gone")
+		}
+	}
+	if err := startWithin(t, e, first.ID); err == nil {
+		t.Fatal("a start whose agent vanished must fail")
+	}
+	if got := e.values("SELECT state FROM runs WHERE bot_id=?", first.ID); len(got) != 1 || got[0] != "exited" {
+		t.Fatalf("the run must end exited: %v", got)
+	}
+	if len(e.sw.herdr.callsTo("pane.close")) != 1 {
+		t.Fatalf("the pane of the vanished agent must be closed: %v", e.sw.herdr.methods())
+	}
+	if gate.held.Load() {
+		t.Fatal("the host gate was left held")
+	}
+	if err := startWithin(t, e, second.ID); err != nil {
+		t.Fatal(err)
 	}
 }
