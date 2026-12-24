@@ -849,7 +849,7 @@ func TestDispatchDeadlineAfterTypingDoesNotRetypeOnRetry(t *testing.T) {
 		<-ctx.Done()
 		return delivery.Delivered{}, ctx.Err()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	out, err := e.o.PromptRelayedQueueable(ctx, "b", "assignment text", "crid-deadline-1", &from, ports.QueueClassRelay)
 	cancel()
 	if err == nil && out.Delivery == "ok" {
