@@ -548,8 +548,8 @@ func TestPendingQuestionIsForTheUserOnly(t *testing.T) {
 			t.Fatalf("%v on %s: %d %s", c.headers, c.bot, w.Code, w.Body)
 		}
 	}
-	if len(g.up.hits) != 0 {
-		t.Fatalf("upstream = %v", g.up.hits)
+	if len(g.up.Seen()) != 0 {
+		t.Fatalf("upstream = %v", g.up.Seen())
 	}
 }
 
@@ -573,16 +573,16 @@ func TestPendingQuestionWithoutItsDependenciesIsNotWired(t *testing.T) {
 	g.exec(t, "UPDATE projects SET host='m4p' WHERE id='p'")
 	rt.PendingRemote = nil
 	want(t, g.do(http.MethodGet, "/api/bots/b/pending-question", "", asUser), http.StatusServiceUnavailable, `{"error":"unavailable","reason":"not_wired","retryable":false,"what":"pending_question_remote"}`)
-	if len(g.up.hits) != 0 {
-		t.Fatalf("upstream = %v", g.up.hits)
+	if len(g.up.Seen()) != 0 {
+		t.Fatalf("upstream = %v", g.up.Seen())
 	}
 }
 
-func TestPendingQuestionGoesToRustUntilCoreIsConfigured(t *testing.T) {
+func TestPendingQuestionAnswersNotWiredUntilCoreIsConfigured(t *testing.T) {
 	g := newPQ(t)
 	reset()
-	if w := g.do(http.MethodGet, "/api/bots/b/pending-question", "", asUser); w.Code != http.StatusTeapot || strings.Join(g.up.hits, ",") != "GET /api/bots/b/pending-question" {
-		t.Fatalf("%d %v", w.Code, g.up.hits)
+	if w := g.do(http.MethodGet, "/api/bots/b/pending-question", "", asUser); w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(g.up.Seen()) != 0 {
+		t.Fatalf("%d %s %v", w.Code, w.Body, g.up.Seen())
 	}
 }
 

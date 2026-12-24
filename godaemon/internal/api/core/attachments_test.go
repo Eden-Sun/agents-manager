@@ -12,13 +12,14 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
 type attachRig struct {
 	e    *coreEnv
-	up   *upstreamSpy
+	up   *depstest.Unhandled
 	dir  string
 	proj string
 }
@@ -117,8 +118,8 @@ func TestUploadAttachmentWritesTheRustRowAndOnlyTheShadowTree(t *testing.T) {
 	if n := liveCount(t, g.e.live, "attachments"); n != 0 {
 		t.Fatalf("the live DB got %d attachments", n)
 	}
-	if g.up.hits != 0 {
-		t.Fatalf("forwarded %d times", g.up.hits)
+	if len(g.up.Seen()) != 0 {
+		t.Fatalf("forwarded %d times", len(g.up.Seen()))
 	}
 }
 
@@ -327,7 +328,7 @@ func TestUploadAttachmentIsUserOnlyAndCapsConcurrentUploads(t *testing.T) {
 	}
 }
 
-func TestUploadAttachmentWithoutItsPortIsNotWiredAndUnconfiguredGoesToRust(t *testing.T) {
+func TestUploadAttachmentWithoutItsPortIsNotWiredAndUnconfiguredAnswersNotWired(t *testing.T) {
 	g := newAttachRig(t)
 	g.e.rt.Attach = nil
 	w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders())
@@ -351,8 +352,8 @@ func TestUploadAttachmentWithoutItsPortIsNotWiredAndUnconfiguredGoesToRust(t *te
 	g.e.rt.Mode = ports.ModeReplay
 	rows := g.count()
 	reset()
-	if w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders()); w.Code != http.StatusTeapot || g.up.hits != 1 {
-		t.Fatalf("an unconfigured runtime must forward to Rust: %d", w.Code)
+	if w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders()); w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(g.up.Seen()) != 0 {
+		t.Fatalf("an unconfigured runtime answers live_not_wired: %d %s unhandled %v", w.Code, w.Body, g.up.Seen())
 	}
 	if g.count() != rows {
 		t.Fatal("rows written")

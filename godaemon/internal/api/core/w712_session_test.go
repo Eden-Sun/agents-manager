@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
@@ -71,8 +72,8 @@ func TestSessionBootstrapRejectsEachMachineHeaderAndUntrustedCaller(t *testing.T
 			}
 		})
 	}
-	if up.hits != 0 {
-		t.Fatalf("%d upstream requests", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatalf("%d upstream requests", len(up.Seen()))
 	}
 }
 
@@ -88,10 +89,10 @@ func TestSessionBootstrapRefusesMissingTokenOrPort(t *testing.T) {
 	}
 	want(t, call(), http.StatusServiceUnavailable, notWiredBody("port"))
 	e.rt.Port = 7791
-	deps.Configure(deps.Deps{DB: e.conn, UIToken: auth.Fixed(""), Upstream: up})
+	up = depstest.Live(t, deps.Deps{DB: e.conn, UIToken: auth.Fixed("")})
 	want(t, call(), http.StatusServiceUnavailable, notWiredBody("ui_token"))
-	if up.hits != 0 {
-		t.Fatalf("%d upstream requests", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatalf("%d upstream requests", len(up.Seen()))
 	}
 }
 
@@ -120,8 +121,8 @@ func TestHealthzAnswersAndBoundsAnExhaustedPoolToTwoSeconds(t *testing.T) {
 		defer held.Close()
 		before := time.Now()
 		want(t, probe(), http.StatusServiceUnavailable, `{"detail":"no DB connection within 2000ms","error":"db_unavailable","ok":false}`)
-		if elapsed := time.Since(before); elapsed > 2*time.Second || elapsed <= 0 || up.hits != 0 {
-			t.Fatalf("pool exhaustion returned after %s, forwarded %d", elapsed, up.hits)
+		if elapsed := time.Since(before); elapsed > 2*time.Second || elapsed <= 0 || len(up.Seen()) != 0 {
+			t.Fatalf("pool exhaustion returned after %s, forwarded %d", elapsed, len(up.Seen()))
 		}
 	})
 }

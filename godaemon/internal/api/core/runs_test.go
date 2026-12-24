@@ -21,6 +21,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
@@ -64,17 +65,6 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, deleted_at) VALUES ('gone', 'p', 'gone', 'claude', 'tok', 't', 'user', 't');
 INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('share', 'trusted', '/tmp/w', 't');
 `
-
-type upstream struct{ hits []string }
-
-func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/healthz" {
-		_, _ = w.Write([]byte(`{"ok":true}`))
-		return
-	}
-	u.hits = append(u.hits, r.Method+" "+r.URL.Path)
-	w.WriteHeader(http.StatusTeapot)
-}
 
 type fakes struct {
 	agyFallback map[string]*expertcluster.ClaudeFallback
@@ -248,7 +238,7 @@ func (f *fakes) SubmitComposerDraft(_ context.Context, bot, expect, crid string)
 
 type env struct {
 	h     http.Handler
-	up    *upstream
+	up    *depstest.Unhandled
 	f     *fakes
 	store *db.CoreStore
 }
@@ -329,10 +319,7 @@ func newEnv(t *testing.T) *env {
 
 func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Helper()
-	t.Setenv(deps.P2GroupsEnv, Group)
-	up := &upstream{}
-	deps.Configure(deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(testUIToken), Upstream: up})
-	t.Cleanup(deps.Reset)
+	up := depstest.Live(t, deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(testUIToken)})
 	store := openShadow(t)
 	f := &fakes{stopped: true}
 	if err := Configure(Runtime{Store: store, Tasks: &portstest.FakeBgTasks{}, Stop: f, Queued: f, Withdraw: f, Abandon: f, TurnNow: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
@@ -409,8 +396,8 @@ func TestInterruptRejectsANonStringTurnIDWithoutForwarding(t *testing.T) {
 	e := newEnv(t)
 	w := e.do(http.MethodPost, "/api/bots/b/interrupt", `{"turn_id":1}`, asUser)
 	wantBody := `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: turn_id: invalid type: integer ` + "`1`" + `, expected a string at line 1 column 12"}`
-	if w.Code != http.StatusUnprocessableEntity || w.Body.String() != wantBody || len(e.up.hits) != 0 {
-		t.Fatalf("got %d %s hits %v, want 422 %s", w.Code, w.Body, e.up.hits, wantBody)
+	if w.Code != http.StatusUnprocessableEntity || w.Body.String() != wantBody || len(e.up.Seen()) != 0 {
+		t.Fatalf("got %d %s hits %v, want 422 %s", w.Code, w.Body, e.up.Seen(), wantBody)
 	}
 	e.calls(t, "")
 }
@@ -458,8 +445,8 @@ func TestUserOrAgmRoutesRefuseAPlainBotAndAdmitTheAGM(t *testing.T) {
 		t.Fatalf("plain abandon = %d %s", w.Code, w.Body)
 	}
 	e.calls(t, "stop:agm,interrupt:agm:-,abort:agm:-")
-	if len(e.up.hits) != 0 {
-		t.Fatalf("reached Rust: %v", e.up.hits)
+	if len(e.up.Seen()) != 0 {
+		t.Fatalf("reached Rust: %v", e.up.Seen())
 	}
 }
 
@@ -520,21 +507,12 @@ func TestLifecycleErrorsKeepTheRustResponseShape(t *testing.T) {
 	}
 }
 
-func TestAnUnconfiguredRuntimeLeavesEveryRouteToRust(t *testing.T) {
+func TestAnUnconfiguredRuntimeAnswersNotWired(t *testing.T) {
 	e := newEnv(t)
 	reset()
 	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
-	if w.Code != http.StatusTeapot || len(e.up.hits) != 1 {
-		t.Fatalf("got %d hits %v", w.Code, e.up.hits)
-	}
-}
-
-func TestTheGroupIsOffByDefault(t *testing.T) {
-	e := newEnv(t)
-	t.Setenv(deps.P2GroupsEnv, "")
-	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
-	if w.Code != http.StatusTeapot || len(e.f.calls) != 0 {
-		t.Fatalf("got %d calls %v", w.Code, e.f.calls)
+	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(e.up.Seen()) != 0 || len(e.f.calls) != 0 {
+		t.Fatalf("got %d %s unhandled %v calls %v", w.Code, w.Body, e.up.Seen(), e.f.calls)
 	}
 }
 

@@ -146,8 +146,8 @@ func TestAHookBodyGoCannotMirrorGoesToRustAndNeedsNoUIToken(t *testing.T) {
 			t.Fatalf("%s: %d %q, want %d %q", c.body, code, body, c.code, c.want)
 		}
 	}
-	if len(e.up.hits) != 0 {
-		t.Fatalf("hits %v, want none", e.up.hits)
+	if len(e.up.Seen()) != 0 {
+		t.Fatalf("hits %v, want none", e.up.Seen())
 	}
 }
 

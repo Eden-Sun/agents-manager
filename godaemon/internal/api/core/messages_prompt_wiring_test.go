@@ -32,7 +32,7 @@ func (e *env) nothingWritten(t *testing.T) {
 	}
 }
 
-func TestEachMissingPortForwardsBotAndRelayPathsToRustOnly(t *testing.T) {
+func TestEachMissingPortLeavesOnlyBotAndRelayPathsUnhandled(t *testing.T) {
 	for _, c := range []struct {
 		what string
 		drop func(*Runtime)
@@ -60,9 +60,9 @@ func TestEachMissingPortForwardsBotAndRelayPathsToRustOnly(t *testing.T) {
 				{`{"text":"x","client_request_id":"w-expect","expect_result":true}`, asAlfa},
 				{signed, signedAs},
 			} {
-				before := len(e.up.hits)
-				if w := e.do(http.MethodPost, "/api/bots/b/prompt", r.body, r.as); w.Code != http.StatusTeapot || len(e.up.hits) != before+1 {
-					t.Fatalf("%s: %d %s hits %v", r.body, w.Code, w.Body, e.up.hits)
+				before := len(e.up.Seen())
+				if w := e.do(http.MethodPost, "/api/bots/b/prompt", r.body, r.as); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "not_handled_in_go") || len(e.up.Seen()) != before+1 {
+					t.Fatalf("%s: %d %s unhandled %v", r.body, w.Code, w.Body, e.up.Seen())
 				}
 			}
 			if w := e.do(http.MethodPost, "/api/bots/b/prompt", claimed, claimedAs); w.Code != http.StatusForbidden || reasonOf(t, w.Body.String()) != "relay_from_token_required" {
@@ -87,18 +87,21 @@ func TestTheUserPathNeedsNoneOfTheBotPorts(t *testing.T) {
 	want(t, e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"x","expect_result":true}`, asUser), http.StatusBadRequest, `{"error":"bad_request","message":"expect_result requires a bot principal"}`)
 }
 
-func TestChildCredentialsAreForwardedWholeToRust(t *testing.T) {
+func TestChildCredentialsAreRefusedWholeWithoutAChildAuthenticator(t *testing.T) {
 	e := promptEnv(t)
-	for _, as := range [][]string{
-		{"X-AM-Child-Token", "child-token"},
-		{"X-AM-Child-Token", ""},
-		{"X-AM-Child-Token", "child-token", "X-AM-Bot-Id", "alfa", "X-AM-Bot-Token", alfaToken},
-		{"X-AM-Child-Token", "child-token", "X-AM-Token", testUIToken},
+	for _, c := range []struct {
+		as   []string
+		code int
+		body string
+	}{
+		{[]string{"X-AM-Child-Token", "child-token"}, http.StatusServiceUnavailable, ""},
+		{[]string{"X-AM-Child-Token", ""}, http.StatusServiceUnavailable, ""},
+		{[]string{"X-AM-Child-Token", "child-token", "X-AM-Bot-Id", "alfa", "X-AM-Bot-Token", alfaToken}, http.StatusUnauthorized, `{"error":"missing or bad API credential"}`},
+		{[]string{"X-AM-Child-Token", "child-token", "X-AM-Token", testUIToken}, http.StatusUnauthorized, `{"error":"missing or bad API credential"}`},
 	} {
 		for _, body := range []string{`{"text":"x"}`, `{"text":"x","relay_from":"alfa"}`, `{"text":"x","client_request_id":"kid","expect_result":true}`} {
-			before := len(e.up.hits)
-			if w := e.do(http.MethodPost, "/api/bots/b/prompt", body, as); w.Code != http.StatusTeapot || len(e.up.hits) != before+1 {
-				t.Fatalf("%v %s: %d %s hits %v", as, body, w.Code, w.Body, e.up.hits)
+			if w := e.do(http.MethodPost, "/api/bots/b/prompt", body, c.as); w.Code != c.code || w.Body.String() != c.body || len(e.up.Seen()) != 0 {
+				t.Fatalf("%v %s: %d %s unhandled %v", c.as, body, w.Code, w.Body, e.up.Seen())
 			}
 		}
 	}

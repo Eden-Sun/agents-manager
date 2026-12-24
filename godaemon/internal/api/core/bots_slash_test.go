@@ -115,20 +115,20 @@ func TestUnwiredLoginOrLowPriorityIsNotWiredAndNeverReachesRust(t *testing.T) {
 			t.Fatalf("%s: a 503 carries Retry-After", c.path)
 		}
 	}
-	if len(e.up.hits) != 0 {
-		t.Fatalf("an unwired route must not be proxied: %v", e.up.hits)
+	if len(e.up.Seen()) != 0 {
+		t.Fatalf("an unwired route must not be proxied: %v", e.up.Seen())
 	}
 }
 
-func TestAnUnconfiguredRuntimeLeavesLoginAndLowPriorityToRust(t *testing.T) {
+func TestAnUnconfiguredRuntimeAnswersNotWiredForLoginAndLowPriority(t *testing.T) {
 	e := newEnv(t)
 	reset()
 	for _, p := range []string{"/api/bots/b/login", "/api/bots/b/low-priority"} {
-		if w := e.do(http.MethodPost, p, "", asUser); w.Code != http.StatusTeapot {
-			t.Fatalf("%s: %d", p, w.Code)
+		if w := e.do(http.MethodPost, p, "", asUser); w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` {
+			t.Fatalf("%s: %d %s", p, w.Code, w.Body)
 		}
 	}
-	if len(e.up.hits) != 2 {
-		t.Fatalf("hits %v", e.up.hits)
+	if len(e.up.Seen()) != 0 {
+		t.Fatalf("unhandled %v", e.up.Seen())
 	}
 }

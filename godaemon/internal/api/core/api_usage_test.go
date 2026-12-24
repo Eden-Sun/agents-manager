@@ -83,8 +83,8 @@ func TestAPIUsageSumsAttemptsAndIsUserOnly(t *testing.T) {
 			want(t, e.do(http.MethodGet, path, "", who), http.StatusForbidden, forbidden)
 		}
 	}
-	if len(f.asked) != 1 || len(e.up.hits) != 0 {
-		t.Fatalf("a refused bot reaches nothing: %v %v", f.asked, e.up.hits)
+	if len(f.asked) != 1 || len(e.up.Seen()) != 0 {
+		t.Fatalf("a refused bot reaches nothing: %v %v", f.asked, e.up.Seen())
 	}
 }
 
@@ -150,8 +150,8 @@ func TestAPIUsageWithoutItsPortsIsNotWired(t *testing.T) {
 		if w := e.do(http.MethodGet, "/api/bots/api/turns/t1/api-timeline", "", asUser); w.Code != http.StatusOK {
 			t.Fatalf("the timeline needs neither port: %d %s", w.Code, w.Body)
 		}
-		if len(e.up.hits) != 0 {
-			t.Fatalf("not proxied: %v", e.up.hits)
+		if len(e.up.Seen()) != 0 {
+			t.Fatalf("not proxied: %v", e.up.Seen())
 		}
 	}
 }
@@ -180,12 +180,12 @@ func TestAPITimelineAnswersTheTurnsBreakdown(t *testing.T) {
 		`{"halt_reason":"end_turn","status":"completed","timestamp":"2026-11-15T03:00:02.000Z","type":"turn_end"}],"total_cost_usd":0.002,"turn_id":"t1"}`)
 }
 
-func TestUnconfiguredAPIUsageGoesToRust(t *testing.T) {
+func TestUnconfiguredAPIUsageAnswersNotWired(t *testing.T) {
 	e, _ := usageEnv(t)
 	reset()
 	for _, path := range []string{"/api/bots/api/api-usage", "/api/bots/api/turns/t1/api-timeline"} {
-		if w := e.do(http.MethodGet, path, "", asUser); w.Code != http.StatusTeapot {
-			t.Fatalf("%s: %d", path, w.Code)
+		if w := e.do(http.MethodGet, path, "", asUser); w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(e.up.Seen()) != 0 {
+			t.Fatalf("%s: %d %s unhandled %v", path, w.Code, w.Body, e.up.Seen())
 		}
 	}
 }

@@ -69,8 +69,8 @@ func TestARequestRustWouldRefuseNeverReachesTheLifecycle(t *testing.T) {
 		want(t, e.do(http.MethodPost, c.path, c.body, asUser), http.StatusBadRequest, c.want)
 	}
 	e.calls(t, "")
-	if len(e.up.hits) != 0 {
-		t.Fatalf("reached Rust: %v", e.up.hits)
+	if len(e.up.Seen()) != 0 {
+		t.Fatalf("reached Rust: %v", e.up.Seen())
 	}
 }
 

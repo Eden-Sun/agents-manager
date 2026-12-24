@@ -244,8 +244,8 @@ func TestAPlainBotIsRefusedOnBotPatch(t *testing.T) {
 	if w := send(http.MethodPatch, "/api/bots/b1", `{"model":"x"}`, botHeaders("b-plain", "plain-tok")); w.Code != http.StatusForbidden {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if up.hits != 0 {
-		t.Fatal(up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatal(len(up.Seen()))
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
@@ -659,9 +660,7 @@ func TestMemberRoutesLetTheManagerInAndKeepTheOthersOut(t *testing.T) {
 	for _, id := range []string{"boss", "worker", "p2-boss"} {
 		e.exec("UPDATE bots SET hook_token=? WHERE id=?", "tok-"+id, id)
 	}
-	t.Setenv(deps.P2GroupsEnv, group)
-	deps.Configure(deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(coreUIToken), Upstream: &upstreamSpy{}})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(coreUIToken)})
 	runtime.Store(e.rt)
 	t.Cleanup(reset)
 	hire, adopt := `{"name":"w1","kind":"claude"}`, `{"role":"executor"}`
@@ -688,6 +687,9 @@ func TestMemberRoutesLetTheManagerInAndKeepTheOthersOut(t *testing.T) {
 	}
 	if got := e.dump("SELECT managed_by, role FROM bots WHERE project_id='p1' AND name='w2'"); got != "user advisor\n" {
 		t.Fatalf("a manager-hired advisor keeps its role and stays user-managed: %q", got)
+	}
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
 	}
 }
 
