@@ -1,6 +1,7 @@
 import { msg, tr, useT, type TFn } from "../lib/i18n"
 import { chipStateText, kidsText, KEEP_WARM_REPLIED_TEXT } from '../lib/chipStateText'
 import { keepWarmReplied } from '../lib/keepWarm'
+import { settingsBlocksLeave } from '../lib/settingsLeaveGuard'
 import { CAPACITY_LABEL, modelAtCapacity } from '../lib/modelCapacity'
 import './modelCapacity.css'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
@@ -255,6 +256,7 @@ export function UnreadChip() {
         id: b.id,
         name: pinned ? withProjectInitial(b.name, projectLabels.get(b.project_id)) : b.name,
         go: () => {
+          if (settingsBlocksLeave()) return
           selectBot(b.id)
           if (pinned) requestBotToTop(b.id)
         },
