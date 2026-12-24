@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { usePaneKeys } from '../hooks/usePaneKeys'
 import { answerCodexUpdate, isCodexUpdateMenu, parseCodexUpdatePrompt } from '../lib/codexUpdatePrompt'
-import { projectHostName, useStore } from '../store/store'
+import { runPin } from '../lib/runPin'
+import { isRunMismatch, projectHostName, useStore } from '../store/store'
 import { UpdateChangelog } from './UpdateChangelog'
 import { useT } from '../lib/i18n'
 
@@ -17,8 +17,10 @@ export function CodexUpdateHint({
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const host = useStore((s) => projectHostName(s, bot?.project_id ?? null))
   const readTerminal = useStore((s) => s.readTerminal)
-  const press = usePaneKeys(botId, onAnswered)
+  const sendKeys = useStore((s) => s.sendKeys)
   const t = useT()
+  const restarted = t('bot 重啟過了，這個答案沒有送出（之後的步驟也停了）；已重新讀取目前的問題，請再答一次。')
+  const notSent = t('按鍵沒有送出去，請查看終端位置後再試。')
   const [showLog, setShowLog] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -30,22 +32,24 @@ export function CodexUpdateHint({
     if (busy || !update || !isCodexUpdateMenu(text, key)) return
     setBusy(key)
     setNote(null)
+    const pin = runPin(
+      () => readTerminal(botId, 'visible', 60),
+      () => useStore.getState().runs[botId]?.id,
+    )
     void answerCodexUpdate(
       {
-        read: async () => {
-          try {
-            return (await readTerminal(botId, 'visible', 60)).text
-          } catch {
-            return null
-          }
-        },
-        press,
+        read: () => pin.read(),
+        press: (keys) => sendKeys(botId, keys, pin.id()),
       },
       update,
       key,
     )
       .then(setNote)
-      .finally(() => setBusy(null))
+      .catch((e: unknown) => setNote(isRunMismatch(e) ? restarted : notSent))
+      .finally(() => {
+        setBusy(null)
+        onAnswered?.()
+      })
   }
 
   if (!update) return null

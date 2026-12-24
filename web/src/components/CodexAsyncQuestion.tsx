@@ -4,7 +4,7 @@ import { EMPTY_INPUT, inputEquals, panelInput, panelShows, parseAsyncScreen } fr
 import { runPin, type RunPin } from '../lib/runPin'
 import type { PendingQuestion } from '../lib/pendingQuestion'
 import { parseChoiceMenu } from '../lib/tuiChoices'
-import { useStore } from '../store/store'
+import { isRunMismatch, useStore } from '../store/store'
 import { TypeAnswerField } from './TypeAnswerField'
 import './blockedChoices.css'
 
@@ -40,6 +40,7 @@ export function CodexAsyncQuestion({
   if (!screen || (screen.expanded && !freeText)) return null
 
   const gone = t('這次作答的 Run 已經換了（bot 重啟過）或讀不到畫面，什麼都沒送出。')
+  const restarted = t('bot 重啟過了，這個答案沒有送出（之後的步驟也停了）；已重新讀取目前的問題，請再答一次。')
 
   const newPin = () => runPin(() => readTerminal(botId, 'visible', 200), () => useStore.getState().runs[botId]?.id)
 
@@ -49,8 +50,8 @@ export function CodexAsyncQuestion({
     setNote(null)
     try {
       setNote(await fn())
-    } catch {
-      setNote(t('沒有送出去（Run 可能已經換了），請查看終端畫面後再試。'))
+    } catch (e) {
+      setNote(isRunMismatch(e) ? restarted : t('沒有送出去（Run 可能已經換了），請查看終端畫面後再試。'))
     } finally {
       setBusy(false)
       onAnswered?.()

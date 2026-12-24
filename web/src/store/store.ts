@@ -666,11 +666,15 @@ function reasonText(e: ApiError): string {
   return e.message
 }
 
+export function isRunMismatch(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 409 && e.message === 'run mismatch'
+}
+
 export async function sendWithFreshRun(get: () => StoreState, botId: string, send: (runId: string | null) => Promise<unknown>): Promise<void> {
   try {
     await send(get().runs[botId]?.id ?? null)
   } catch (e) {
-    const fresh = e instanceof ApiError && e.status === 409 && e.message === 'run mismatch' ? e.body.run_id : undefined
+    const fresh = isRunMismatch(e) && e instanceof ApiError ? e.body.run_id : undefined
     if (typeof fresh !== 'string' || !fresh) throw e
     await send(fresh)
     void get().refreshState()
@@ -1697,7 +1701,7 @@ export const useStore = create<StoreState>((set, get) => {
       if (pinRunId) await api.sendKeys(botId, keys, pinRunId)
       else await sendWithFreshRun(get, botId, (runId) => api.sendKeys(botId, keys, runId))
     } catch (e) {
-      get().notify('error', t('送出按鍵失敗：{reason}', { reason: errText(e) }))
+      if (!(pinRunId && isRunMismatch(e))) get().notify('error', t('送出按鍵失敗：{reason}', { reason: errText(e) }))
       throw e
     }
   },
@@ -1708,6 +1712,7 @@ export const useStore = create<StoreState>((set, get) => {
       else await sendWithFreshRun(get, botId, (runId) => api.sendText(botId, text, enter, runId, record))
       return true
     } catch (e) {
+      if (pinRunId && isRunMismatch(e)) throw e
       get().notify('error', t('送出文字失敗：{reason}', { reason: errText(e) }))
       return false
     }

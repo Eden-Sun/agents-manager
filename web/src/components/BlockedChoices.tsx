@@ -16,7 +16,7 @@ import { panelShows } from '../lib/codexAsyncQuestion'
 import { isSubmitMenu } from '../lib/choiceDraft'
 import { runPin, type RunPin } from '../lib/runPin'
 import { jevAskNote, jevMatchesTitle, type PendingAt } from '../lib/pendingQuestion'
-import { useStore } from '../store/store'
+import { isRunMismatch, useStore } from '../store/store'
 import { JevLabel } from './JevLabel'
 import { useMenuTranslation } from './useMenuTranslation'
 import { TypeAnswerField } from './TypeAnswerField'
@@ -123,35 +123,32 @@ export function BlockedChoices({
     setOpen((v) => (v.includes(i) ? v.filter((n) => n !== i) : [...v, i]))
   }
 
-  const read = async (): Promise<TuiChoiceMenu | null> => {
-    try {
-      return parseChoiceMenu((await readTerminal(botId, 'visible', 200)).text)
-    } catch {
-      return null
-    }
+  const readPin = async (pin: RunPin): Promise<TuiChoiceMenu | null> => {
+    const raw = await pin.read()
+    return raw === null ? null : parseChoiceMenu(raw)
   }
 
   const stillHere = (now: TuiChoiceMenu | null): now is TuiChoiceMenu => Boolean(now && sameChoices(now, menu))
 
-  const walkTo = async (target: WalkTarget): Promise<TuiChoiceMenu | null> => {
+  const walkTo = async (target: WalkTarget, pin: RunPin): Promise<TuiChoiceMenu | null> => {
     for (let i = 0; i < WALK_TRIES; i++) {
-      const now = await read()
+      const now = await readPin(pin)
       if (!stillHere(now)) return null
       const at: WalkTarget | null = now.submit?.current ? 'submit' : now.cursor >= 0 ? now.cursor : null
       if (at === target) return now
       const keys = at === null ? ['up'] : (keysToMove(now, target) ?? [])
       if (!keys.length) return null
-      await sendKeys(botId, keys)
+      await sendKeys(botId, keys, pin.id())
       await sleep(STEP)
     }
     return null
   }
 
-  const pressUntil = async (key: string, done: (now: TuiChoiceMenu) => boolean): Promise<boolean> => {
-    await sendKeys(botId, [key])
+  const pressUntil = async (key: string, done: (now: TuiChoiceMenu) => boolean, pin: RunPin): Promise<boolean> => {
+    await sendKeys(botId, [key], pin.id())
     for (let i = 0; i < TRIES; i++) {
       await sleep(STEP)
-      const now = await read()
+      const now = await readPin(pin)
       if (!now || !sameChoices(now, menu)) return true
       if (done(now)) return true
     }
@@ -164,8 +161,8 @@ export function BlockedChoices({
     setNote(null)
     try {
       setNote(await fn())
-    } catch {
-      setNote(t('按鍵沒有送出去，請查看終端位置後再試。'))
+    } catch (e) {
+      setNote(isRunMismatch(e) ? restartedMsg : t('按鍵沒有送出去，請查看終端位置後再試。'))
     } finally {
       setBusy(null)
       onAnswered?.()
@@ -174,6 +171,7 @@ export function BlockedChoices({
 
   const newPin = () => runPin(() => readTerminal(botId, 'visible', 200), () => useStore.getState().runs[botId]?.id)
   const goneMsg = t('這次作答的 Run 已經換了（bot 重啟過）或讀不到畫面，什麼都沒送出。')
+  const restartedMsg = t('bot 重啟過了，這個答案沒有送出（之後的步驟也停了）；已重新讀取目前的問題，請再答一次。')
   const asyncGuard = async (pin: RunPin, i: number, typed?: string): Promise<boolean> => {
     const raw = await pin.read()
     const now = raw === null ? null : parseChoiceMenu(raw)
@@ -247,9 +245,10 @@ export function BlockedChoices({
 
   const pickOne = (i: number) =>
     run({ kind: 'choice', key: String(i) }, async () => {
-      const now = await read()
+      const pin = newPin()
+      const now = await readPin(pin)
       if (!stillHere(now)) return t('畫面在這中間換過了，剛剛那一下沒有送出去——上面是重讀後的選單，請再點一次。')
-      await sendKeys(botId, keysToSelect(now, i))
+      await sendKeys(botId, keysToSelect(now, i), pin.id())
       if (EDIT_PROMPT_CHOICE.test(menu.choices[i]?.title ?? '')) void loadComposerDraft(botId, { editNow: true, tries: 8, delayMs: 500 })
       return null
     })
@@ -258,14 +257,15 @@ export function BlockedChoices({
     run({ kind: 'choice', key: String(i) }, async () => {
       const text = typeText.trim()
       if (!text) return t('請先打字，或改選別項。')
-      const landed = await walkTo(i)
+      const pin = newPin()
+      const landed = await walkTo(i, pin)
       if (!landed) return t('游標走不到這一項（畫面可能換了），什麼都沒送出。')
-      const ok = await sendText(botId, text, false)
+      const ok = await sendText(botId, text, false, false, pin.id())
       if (!ok) return t('文字沒有送出去。')
       let shown = false
       for (let t = 0; t < TRIES; t++) {
         await sleep(STEP)
-        const now = await read()
+        const now = await readPin(pin)
         if (now?.choices[i] && customAnswerShown(now.choices[i], text)) {
           shown = true
           break
@@ -273,24 +273,25 @@ export function BlockedChoices({
       }
       if (!shown) return t('自訂文字沒有出現在畫面上，沒有按 Enter。')
       if (menu.multi) {
-        const now = await read()
+        const now = await readPin(pin)
         if (!(now?.choices[i] && customAnswerChecked(now.choices[i], text))) return t('自訂文字出現了但那列沒勾起來，沒有再按鍵；請看終端。')
         setTypeFor(null)
         return null
       }
-      await sendKeys(botId, ['enter'])
+      await sendKeys(botId, ['enter'], pin.id())
       return null
     })
 
   const toggle = (i: number) =>
     run({ kind: 'choice', key: String(i) }, async () => {
-      const landed = await walkTo(i)
+      const pin = newPin()
+      const landed = await walkTo(i, pin)
       if (!landed) return t('游標走不到這一項（畫面可能換了），什麼都沒送出。')
       const before = landed.choices[i].checked
       const flipped = (now: TuiChoiceMenu) => now.choices[i]?.checked !== before
-      if (await pressUntil('space', flipped)) return null
+      if (await pressUntil('space', flipped, pin)) return null
       const n = menu.choices[i].number
-      if (n <= 9 && (await pressUntil(String(n), flipped))) return null
+      if (n <= 9 && (await pressUntil(String(n), flipped, pin))) return null
       return t('這個選單不吃點選（space 與數字鍵都沒反應），請用下面的按鍵。')
     })
 
@@ -306,24 +307,26 @@ export function BlockedChoices({
 
   const submit = () =>
     run({ kind: 'submit', key: 'submit' }, async () => {
-      const landed = await walkTo('submit')
+      const pin = newPin()
+      const landed = await walkTo('submit', pin)
       if (!landed?.submit?.current) return t('游標沒有停在 Submit 上，沒有送出。')
-      await sendKeys(botId, ['enter'])
+      await sendKeys(botId, ['enter'], pin.id())
       return null
     })
 
-  const moveTabs = async (delta: number): Promise<boolean> => {
-    const before = await read()
+  const moveTabs = async (delta: number, pin: RunPin): Promise<boolean> => {
+    const before = await readPin(pin)
     if (!before) return false
     const n = Math.abs(delta)
     for (const key of delta > 0 ? ['right', 'tab'] : ['left', 'shift+tab']) {
       await sendKeys(
         botId,
         Array.from({ length: n }, () => key),
+        pin.id(),
       )
       for (let i = 0; i < TRIES; i++) {
         await sleep(STEP)
-        const now = await read()
+        const now = await readPin(pin)
         if (!now || !sameChoices(now, before) || now.tabAt !== before.tabAt) return true
       }
     }
@@ -334,7 +337,8 @@ export function BlockedChoices({
     run({ kind: 'tab', key: String(to) }, async () => {
       if (atTab === null) return t('看不出現在在第幾題，請用左右那兩顆一格一格走。')
       if (to === atTab) return null
-      if (await moveTabs(to - atTab)) {
+      const pin = newPin()
+      if (await moveTabs(to - atTab, pin)) {
         setTabAt(to)
         return null
       }
@@ -343,7 +347,8 @@ export function BlockedChoices({
 
   const step = (dir: 1 | -1) =>
     run({ kind: 'tab', key: dir > 0 ? 'next' : 'prev' }, async () => {
-      if (await moveTabs(dir)) {
+      const pin = newPin()
+      if (await moveTabs(dir, pin)) {
         if (atTab !== null) setTabAt(Math.min(Math.max(atTab + dir, 0), menu.tabs.length - 1))
         return null
       }

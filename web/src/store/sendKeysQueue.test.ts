@@ -110,7 +110,7 @@ test('sendKeys 成功：佇列依序送下移與 Enter，沒有失敗通知', as
   assert.deepEqual(useStore.getState().notices, [])
 })
 
-test('固定 Run 的 sendKeys／sendText：run mismatch 不重試新 Run，只送一次並通知', async () => {
+test('固定 Run 的 sendKeys／sendText：run mismatch 不重試新 Run，只送一次，拋給呼叫端自己說明', async () => {
   seed()
   routeDaemon((request) =>
     request.path.endsWith('/bots/b1/keys') || request.path.endsWith('/bots/b1/text')
@@ -118,8 +118,9 @@ test('固定 Run 的 sendKeys／sendText：run mismatch 不重試新 Run，只�
       : json({}),
   )
   await assert.rejects(useStore.getState().sendKeys('b1', ['enter'], 'r1'))
-  assert.equal(await useStore.getState().sendText('b1', 'Bob', false, false, 'r1'), false)
+  await assert.rejects(useStore.getState().sendText('b1', 'Bob', false, false, 'r1'))
   const sent = requests.filter((r) => r.path.endsWith('/bots/b1/keys') || r.path.endsWith('/bots/b1/text'))
   assert.equal(sent.length, 2, '各只送一次，沒有用 r2 重送')
+  assert.equal(useStore.getState().notices.length, 0, '不另外 toast，由呼叫端的面板說明')
   assert.deepEqual(sent.map((r) => (r.body as { expect_run_id?: string }).expect_run_id), ['r1', 'r1'])
 })
