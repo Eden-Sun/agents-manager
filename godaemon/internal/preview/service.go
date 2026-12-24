@@ -1339,8 +1339,8 @@ func (s *Service) FilePage(ctx context.Context, botID, name string, h http.Heade
 	if s.d.SnapshotOnly {
 		return nil, conflictErr("preview_not_running", map[string]any{"bot_id": botID})
 	}
-	if !s.d.Proxy.ProbeFile(ctx, botID, name) {
-		return nil, notFoundErr("file")
+	if err := s.d.Proxy.ProbeFile(ctx, botID, name); err != nil {
+		return nil, err
 	}
 	origin, ok := UIOrigin(h, host)
 	if !ok {

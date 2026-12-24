@@ -2,33 +2,53 @@ package preview
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 type fakeFiles struct {
 	files map[string]string
 }
 
-func (f fakeFiles) OpenFile(_ context.Context, _, rel string) (io.ReadCloser, string, bool) {
+func (f fakeFiles) OpenFile(_ context.Context, _, rel string) (io.ReadCloser, string, error) {
 	for _, part := range strings.Split(rel, "/") {
 		if part == ".." || part == "." || part == "" {
-			return nil, "", false
+			return nil, "", notFoundErr("file")
 		}
 	}
 	body, ok := f.files[rel]
 	if !ok {
-		return nil, "", false
+		return nil, "", notFoundErr("file")
 	}
 	mime := "application/octet-stream"
 	if strings.HasSuffix(rel, ".css") {
 		mime = "text/css"
 	}
-	return io.NopCloser(strings.NewReader(body)), mime, true
+	return io.NopCloser(strings.NewReader(body)), mime, nil
+}
+
+type mimeFiles struct{ files map[string]string }
+
+func (f mimeFiles) OpenFile(_ context.Context, _, rel string) (io.ReadCloser, string, error) {
+	body, ok := f.files[rel]
+	if !ok {
+		return nil, "", notFoundErr("file")
+	}
+	return io.NopCloser(strings.NewReader(body)), outbox.MimeOf(rel), nil
+}
+
+type errFiles struct{ err error }
+
+func (f errFiles) OpenFile(context.Context, string, string) (io.ReadCloser, string, error) {
+	return nil, "", f.err
 }
 
 func fileProxy(t *testing.T, now *time.Time) *Proxy {
@@ -106,8 +126,42 @@ func TestFileTicketRedeemServesPageAndAssets(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("css: status %d", resp.StatusCode)
 	}
-	if ct := resp.Header.Get("Content-Type"); ct != "text/css" {
+	if ct := resp.Header.Get("Content-Type"); ct != "text/css; charset=utf-8" {
 		t.Fatalf("css content-type: %q", ct)
+	}
+}
+
+func TestFilePageServesPageLoadableTypesWithRealMimeSource(t *testing.T) {
+	now := time.Now()
+	p, _ := newTestProxy(t)
+	p.now = func() time.Time { return now }
+	p.SetFileSource(mimeFiles{files: map[string]string{
+		"sub/page.html": "<html></html>",
+		"sub/app.js":    "console.log(1)",
+		"sub/style.css": "body{}",
+		"sub/logo.svg":  "<svg/>",
+	}})
+	sid := redeemFile(t, p, "b1", "sub/page.html")
+	want := map[string]string{
+		"sub/page.html": "text/html; charset=utf-8",
+		"sub/app.js":    "text/javascript; charset=utf-8",
+		"sub/style.css": "text/css; charset=utf-8",
+		"sub/logo.svg":  "image/svg+xml",
+	}
+	for rel, ct := range want {
+		if outbox.MimeOf(rel) == ct && !strings.HasSuffix(rel, ".html") {
+			t.Fatalf("%s: test premise broken, download mime already %q", rel, ct)
+		}
+		resp := getPath(p, FilePrefix+sid+"/"+rel)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d", rel, resp.StatusCode)
+		}
+		if got := resp.Header.Get("Content-Type"); got != ct {
+			t.Fatalf("%s: content-type %q, want %q", rel, got, ct)
+		}
+		if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s: missing nosniff", rel)
+		}
 	}
 }
 
@@ -192,6 +246,47 @@ func TestFilePageURLBaseRules(t *testing.T) {
 
 	if _, err := r.svc.FilePage(r.ctx, "b1", "missing.html", uiHeaders("http://127.0.0.1:7788"), ""); err == nil {
 		t.Fatal("missing file must be refused")
+	}
+}
+
+func TestFilePagePassesSourceErrorsThrough(t *testing.T) {
+	r := newRig(t)
+	unreachable := ports.NewLcConflict("outbox_remote_unreachable", map[string]any{"host": "m4p"})
+	r.svc.d.Proxy.SetFileSource(errFiles{err: unreachable})
+	_, err := r.svc.FilePage(r.ctx, "b1", "page.html", uiHeaders("http://127.0.0.1:7788"), "")
+	if reason(t, err) != "outbox_remote_unreachable" {
+		t.Fatal(err)
+	}
+
+	tooLarge := ports.NewLcConflict("file_too_large", map[string]any{"reason": "file_too_large", "size": 70 * 1024 * 1024, "max": 64 * 1024 * 1024})
+	r.svc.d.Proxy.SetFileSource(errFiles{err: tooLarge})
+	_, err = r.svc.FilePage(r.ctx, "b1", "page.html", uiHeaders("http://127.0.0.1:7788"), "")
+	if reason(t, err) != "file_too_large" {
+		t.Fatal(err)
+	}
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Body["size"] == nil || lc.Body["max"] == nil {
+		t.Fatalf("too-large body must carry size/max: %v", err)
+	}
+}
+
+func TestFilePageTimeErrorsSayRetryNotDeleted(t *testing.T) {
+	now := time.Now()
+	p := fileProxy(t, &now)
+	sid := redeemFile(t, p, "b1", "sub/page.html")
+
+	p.SetFileSource(errFiles{err: ports.NewLcConflict("outbox_remote_unreachable", map[string]any{"host": "m4p"})})
+	resp := getPath(p, FilePrefix+sid+"/sub/page.html")
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(string(body), "再試") || strings.Contains(string(body), "被刪掉") {
+		t.Fatalf("offline at page time: %d %q", resp.StatusCode, body)
+	}
+
+	p.SetFileSource(errFiles{err: ports.NewLcConflict("file_too_large", map[string]any{"reason": "file_too_large", "size": 70 * 1024 * 1024, "max": 64 * 1024 * 1024})})
+	resp = getPath(p, FilePrefix+sid+"/sub/page.html")
+	body, _ = io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), "太大") {
+		t.Fatalf("too large at page time: %d %q", resp.StatusCode, body)
 	}
 }
 

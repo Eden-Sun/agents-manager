@@ -126,31 +126,48 @@ func (r liveOutboxConn) ExecStdin(ctx context.Context, script string, data []byt
 
 type previewFileSource struct{ c *core }
 
-func (s previewFileSource) OpenFile(ctx context.Context, botID, rel string) (io.ReadCloser, string, bool) {
+func (s previewFileSource) OpenFile(ctx context.Context, botID, rel string) (io.ReadCloser, string, error) {
 	d := deps.Current()
 	if d == nil {
-		return nil, "", false
+		return nil, "", errors.New("deps not wired")
 	}
 	if s.c.rt.Mode == ports.ModeLive {
 		env := liveOutboxEnv(s)
 		target, err := outboxremote.ResolveTarget(ctx, env, botID)
-		if err == nil && target != nil {
-			dl, err := outboxremote.File(ctx, target, rel, false)
-			if err != nil || dl == nil {
-				return nil, "", false
-			}
-			return dl.Body, outbox.MimeOf(dl.Name), true
+		if err != nil {
+			return nil, "", err
 		}
+		if target != nil {
+			dl, err := outboxremote.File(ctx, target, rel, false)
+			if err != nil {
+				return nil, "", err
+			}
+			if dl == nil {
+				return nil, "", outboxNotFound("file")
+			}
+			return dl.Body, outbox.MimeOf(dl.Name), nil
+		}
+	}
+	if _, ok := outbox.DirFor(d.DataDir, botID); !ok {
+		return nil, "", outboxNotFound("bot")
 	}
 	f, name, ok := outbox.OpenDownload(d.DataDir, botID, rel)
 	if !ok {
-		return nil, "", false
+		return nil, "", outboxNotFound("file")
 	}
-	if _, ok := outbox.DownloadSize(f); !ok {
+	if _, err := outbox.CheckDownload(f); err != nil {
 		f.Close()
-		return nil, "", false
+		var big outbox.TooLarge
+		if errors.As(err, &big) {
+			return nil, "", ports.NewLcConflict("file_too_large", map[string]any{"reason": "file_too_large", "size": big.Size, "max": outbox.MaxBytes})
+		}
+		return nil, "", outboxNotFound("file")
 	}
-	return f, outbox.MimeOf(name), true
+	return f, outbox.MimeOf(name), nil
+}
+
+func outboxNotFound(what string) error {
+	return &ports.LcError{Kind: ports.LcNotFound, Message: what}
 }
 
 func (r liveOutboxConn) Stream(ctx context.Context, script string, stdin []byte) (io.ReadCloser, error) {

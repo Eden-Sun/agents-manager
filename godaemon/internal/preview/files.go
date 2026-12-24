@@ -2,11 +2,14 @@ package preview
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const (
@@ -15,7 +18,7 @@ const (
 )
 
 type FileSource interface {
-	OpenFile(ctx context.Context, botID, rel string) (io.ReadCloser, string, bool)
+	OpenFile(ctx context.Context, botID, rel string) (io.ReadCloser, string, error)
 }
 
 type fileSession struct {
@@ -31,16 +34,16 @@ func (p *Proxy) SetFileSource(src FileSource) {
 	p.files = src
 }
 
-func (p *Proxy) ProbeFile(ctx context.Context, botID, rel string) bool {
+func (p *Proxy) ProbeFile(ctx context.Context, botID, rel string) error {
 	if p.files == nil {
-		return false
+		return upstreamErr("file source not wired")
 	}
-	body, _, ok := p.files.OpenFile(ctx, botID, rel)
-	if !ok {
-		return false
+	body, _, err := p.files.OpenFile(ctx, botID, rel)
+	if err != nil {
+		return err
 	}
 	body.Close()
-	return true
+	return nil
 }
 
 func (p *Proxy) IssueFileTicket(botID, rel string) (string, bool) {
@@ -102,11 +105,71 @@ func (p *Proxy) takeFileTicket(tok string) (sid, rel string, isFile, ok bool) {
 	return k.fileSession, k.fileRel, true, true
 }
 
-func fileGone(w http.ResponseWriter) {
+func filePlain(w http.ResponseWriter, status int, msg string) {
 	h := w.Header()
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
-	plain(w, http.StatusNotFound, "這個檔案已經過期或被刪掉了，請回到 AG Man 重新開啟。")
+	plain(w, status, msg)
+}
+
+func fileGone(w http.ResponseWriter) {
+	filePlain(w, http.StatusNotFound, "這個檔案已經過期或被刪掉了，請回到 AG Man 重新開啟。")
+}
+
+func fileErrPage(w http.ResponseWriter, err error) {
+	var lc *ports.LcError
+	if errors.As(err, &lc) {
+		reason, _ := lc.Body["reason"].(string)
+		switch {
+		case lc.Kind == ports.LcConflict && reason == "file_too_large":
+			filePlain(w, http.StatusNotFound, "這個檔案太大了，超過上限，請回 AG Man 用下載，或請 bot 換個小一點的。")
+			return
+		case lc.Kind == ports.LcUpstream || lc.Kind == ports.LcUnavailable || reason == "outbox_remote_unreachable":
+			filePlain(w, http.StatusBadGateway, "連不上這個檔案所在的遠端主機，請稍後回 AG Man 再試一次。")
+			return
+		}
+	}
+	fileGone(w)
+}
+
+var filePageMimes = map[string]string{
+	"js":   "text/javascript; charset=utf-8",
+	"mjs":  "text/javascript; charset=utf-8",
+	"css":  "text/css; charset=utf-8",
+	"svg":  "image/svg+xml",
+	"json": "application/json",
+	"map":  "application/json",
+	"wasm": "application/wasm",
+	"woff": "font/woff",
+	"woff2": "font/woff2",
+	"ttf":  "font/ttf",
+	"otf":  "font/otf",
+	"eot":  "application/vnd.ms-fontobject",
+	"png":  "image/png",
+	"jpg":  "image/jpeg",
+	"jpeg": "image/jpeg",
+	"gif":  "image/gif",
+	"webp": "image/webp",
+	"avif": "image/avif",
+	"ico":  "image/x-icon",
+	"bmp":  "image/bmp",
+	"mp3":  "audio/mpeg",
+	"wav":  "audio/wav",
+	"ogg":  "audio/ogg",
+	"flac": "audio/flac",
+	"m4a":  "audio/mp4",
+	"mp4":  "video/mp4",
+	"webm": "video/webm",
+	"mov":  "video/quicktime",
+}
+
+func filePageMime(rel string) (string, bool) {
+	i := strings.LastIndex(rel, ".")
+	if i < 0 {
+		return "", false
+	}
+	ct, ok := filePageMimes[strings.ToLower(rel[i+1:])]
+	return ct, ok
 }
 
 func isHTMLRel(rel string) bool {
@@ -150,19 +213,25 @@ func (p *Proxy) serveFile(w http.ResponseWriter, r *http.Request) {
 		fileGone(w)
 		return
 	}
-	body, mime, ok := p.files.OpenFile(r.Context(), botID, rel)
-	if !ok || body == nil {
+	body, mime, err := p.files.OpenFile(r.Context(), botID, rel)
+	if err != nil {
+		fileErrPage(w, err)
+		return
+	}
+	if body == nil {
 		fileGone(w)
 		return
 	}
 	defer body.Close()
 	h := w.Header()
 	ct := strings.TrimSpace(mime)
-	if ct == "" {
-		ct = "application/octet-stream"
-	}
 	if isHTMLRel(rel) {
 		ct = "text/html; charset=utf-8"
+	} else if pageCT, ok := filePageMime(rel); ok {
+		ct = pageCT
+	}
+	if ct == "" {
+		ct = "application/octet-stream"
 	}
 	h.Set("Content-Type", ct)
 	h.Set("Referrer-Policy", "no-referrer")

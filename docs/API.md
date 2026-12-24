@@ -1392,9 +1392,9 @@ outbox 分享的主路是前端先抓好檔案、點擊時直接 `navigator.shar
 
 html 預覽在遠端預覽代理的 origin 上以完整頁面開啟（SPEC「bot 給你的檔案」、UI-DECISIONS「outbox 的 .html 預覽」）：
 
-- `POST`（僅 User）body `{"name":"<相對路徑>"}`，先驗檔案存在（與下載相同的 bot／路徑檢查；遠端 bot 經遠端下載驗證），不存在回 404 `{"error":"not_found","what":"file"}`。回 `{"url":"<代理 base>/__agm_preview/enter?t=<ticket>","expires_in":60}`，base 為 `[preview] public_base_url`，沒設時用管理頁 Origin 的 host 加代理 port（預設 7800）。
+- `POST`（僅 User）body `{"name":"<相對路徑>"}`，先驗檔案存在（與下載相同的 bot／路徑檢查；遠端 bot 經遠端下載驗證），不存在或 bot 不存在回 404 `{"error":"not_found","what":"file"|"bot"}`；檔案超過 64 MiB 回下載路由同形的 409 `file_too_large`（帶 `size`／`max`），遠端主機連不上回 409 `outbox_remote_unreachable`——mint 失敗與下載用同一套錯誤，前端據此顯示同一套文字、只在真的 404 時移除清單列。回 `{"url":"<代理 base>/__agm_preview/enter?t=<ticket>","expires_in":60}`，base 為 `[preview] public_base_url`，沒設時用管理頁 Origin 的 host 加代理 port（預設 7800）。
 - https 管理頁且未設 public_base_url 回 409 `{"reason":"preview_public_url_required","proxy_port":<代理 port>}`（與遠端預覽相同）；這時前端不退回 blob，提示設定方法並改走下載。
-- ticket 一次兌換（60 秒 TTL）：代理 302 到 `/__agm_file/<session>/<相對路徑>` 並帶 `Referrer-Policy: no-referrer`、`Cache-Control: no-store`。session 為 256-bit hex 隨機值、綁該 bot、閒置 30 分鐘過期、上限 64 個；只服務該 bot 的 outbox（本機與遠端 bot 相同），沿用下載的路徑檢查、不跟出 outbox 的符號連結、不列目錄、64 MiB 上限。.html／.htm 以 `text/html; charset=utf-8` 且不帶沙箱 CSP 送出（頁面 script 要執行），其餘類型用下載的 MIME。session 不轉送上游、不寫 log；過期或檔案已刪回 404 純文字頁叫使用者回 AG Man 重開。分享用 bot 的檔案與今天相同：能看見該檔案的使用者可開，mint 本身僅 User。
+- ticket 一次兌換（60 秒 TTL）：代理 302 到 `/__agm_file/<session>/<相對路徑>` 並帶 `Referrer-Policy: no-referrer`、`Cache-Control: no-store`。session 為 256-bit hex 隨機值、綁該 bot、閒置 30 分鐘過期、上限 64 個；只服務該 bot 的 outbox（本機與遠端 bot 相同），沿用下載的路徑檢查、不跟出 outbox 的符號連結、不列目錄、64 MiB 上限。.html／.htm 以 `text/html; charset=utf-8` 且不帶沙箱 CSP 送出（頁面 script 要執行）；頁面會載入的類型（js/mjs、css、svg、json、wasm、字體、圖片、音訊、影片、source map）在代理 origin 上用它們真的 MIME（寫死的對照表，不看系統 mime 表），其餘類型用下載的 MIME。下載路由（UI origin）對這些類型維持 `application/octet-stream` 不變。session 不轉送上游、不寫 log；過期或檔案已刪回 404 純文字頁叫使用者回 AG Man 重開；頁面開啟當下遠端主機連不上回「稍後再試」頁（不是刪掉），檔案太大回上限說明頁。分享用 bot 的檔案與今天相同：能看見該檔案的使用者可開，mint 本身僅 User。
 
 ### `DELETE /api/bots/{id}/outbox/file?path=<相對路徑>`
 
