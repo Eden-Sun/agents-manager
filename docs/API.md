@@ -31,7 +31,8 @@ Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。prox
 |---|---|---|---|---|---|
 | A | `/hosts/{name}/shells`、`…/shells/{pane_id}/terminal`、`text`、`keys`、`…/{pane_id}` | 只有網頁 | User principal；Bot／service principal 403 `user_only`；text／keys／close 只認白名單 pane（daemon 自己開的、或 `panes` 表的 shell／service），跑 agent 的 pane 403、有 listen port 的唯讀（`shell::registered`） | shell metadata／畫面可能含使用者資料；寫入可操作主機 pane | 維持 |
 | A | `GET /hosts/{name}/gh`、`GET /hosts/{name}/baseline/{plan,backups}`、`POST /hosts/{name}/baseline/{apply,restore}`、`DELETE /hosts/{name}/shell-identities/{identity}` | 只有網頁 | User principal；Bot／service principal 403 `user_only` | 操作 daemon 使用者的遠端 SSH、GitHub 或主機 shell 身份 | 維持 User-only |
-| A | `POST /hosts/{name}/gh/{login,cancel}`、`POST /hosts/{name}/identities/{identity}/{login,logout}`、`POST /hosts/{name}/tools/{refresh,install}`、`POST /hosts/{name}/reconnect`、`POST /hosts/{name}/agy/{logout,install}`、`POST /hosts/{name}/kinds/{kind}/logout` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only` | 操作遠端主機的連線、工具偵測／安裝或 CLI 登入態 | 維持 UserOrAgm |
+| A | `POST /hosts/{name}/gh/login`、`POST /hosts/{name}/identities/{identity}/{login,logout}`、`POST /hosts/{name}/tools/install`、`POST /hosts/{name}/agy/logout`、`POST /hosts/{name}/kinds/{kind}/logout` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only` | 操作遠端主機的連線、工具偵測／安裝或 CLI 登入態 | 維持 UserOrAgm |
+| A | `DELETE /hosts/{name}`、`POST /hosts/{name}/reconnect`、`POST /hosts/{name}/tools/refresh`、`POST /hosts/{name}/gh/cancel`、`POST /hosts/{name}/agy/install` | 只有網頁 | User principal；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） | 連線、工具偵測與安裝、刪主機、放棄裝置碼、agy 安裝：這些操作只在網頁做（2026-12-24 核准：表格對齊 UserOnly，AGM 角色本來就被擋，沒有權限變動） | 維持 UserOnly |
 | A | `POST /hosts/{name}/cli-update` | 只有網頁（確認框之後） | UI token；帶 `X-AM-Bot-Id` 或 `X-AM-Bot-Token` 一律 403 `ui_only`；指令寫死、同一台 409 | 安裝該主機共用的 Claude、Codex 或 Muse CLI；Codex／Muse 安裝後 scoped restart，Claude 留待使用者另按「重啟套用」 | 維持（網頁已有確認框） |
 | A | `POST /hosts/{name}/herdr-update` | 只有網頁（確認框之後） | UI token；帶 Bot headers 一律 403 `ui_only`；只收 local、同時只跑一個 | 換 herdr binary、重啟這顆 daemon 的 herdr server（所有 bot 中斷約 1 分鐘，子 agent 結束） | 維持（網頁已有確認框） |
 | A | `POST /hosts/{name}/herdr-integration` | 只有網頁（設定頁「更新檢查」確認框之後） | UI token；帶 Bot headers 一律 403 `ui_only`；`name` 只收 claude／codex／antigravity-cli／grok、沒裝的（grok／antigravity-cli 且已登入除外）與已最新的 409、同一台同時只跑一個 | 在該主機跑 `herdr integration install <name>`，改那台的 agent hook 設定（`~/.claude`、`~/.codex` 等） | 維持 User-only |
@@ -40,7 +41,7 @@ Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。prox
 | B | `POST /projects/{id}/git/{commit,push,pull}` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only`；pull 固定 `--rebase --no-autostash` | 本機 git 歷史與遠端推送 | 維持 UserOrAgm |
 | B | `POST /deploy/now` | 只有網頁（確認框之後） | User token；有效 Bot principal 回 403 `ui_only`，無效 Bot 身份由全域中介層回 401；已有部署在跑 409、kick 沒裝或太舊 503（什麼都不寫） | 以使用者名義核准 rebuild（kick 同輪開並核准 restart）→ 重建並重啟正式 daemon；沒人 working 才換、租約、`.bak`、回滾照舊 | 維持（網頁已有確認框） |
 | C | `DELETE /bots/{id}`、`DELETE /projects/{id}` | 網頁、`agm` | User UI token；一般 Bot → 403 `user_only`；已登記 AGM 角色可呼叫，AGM 自己的 bot／專案另要 `?confirm=supervisor`（`supervisor_owned`）；已移交專案 → 409 `handed_off` | 軟刪，`POST /bots/{id}/restore` 救得回（網頁：刪除通知的「復原」與專案設定的「已刪除的 bot」列表，使用者 2026-11-30） | 維持 |
-| C | `POST /hosts`（新增／更新）、`DELETE /hosts/{name}` | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only`；還有專案在用時改 SSH 目標或 `ssh_opts` 要 `?confirm=repoint`、刪除 409 | 改 config.toml 或改現有 run 的連線權威 | 維持 UserOrAgm |
+| C | `POST /hosts`（新增／更新） | 網頁、AGM 角色 | User principal 或已登記 AGM 角色；一般 Bot → 403 `user_only`；還有專案在用時改 SSH 目標或 `ssh_opts` 要 `?confirm=repoint` | 改 config.toml 或改現有 run 的連線權威 | 維持 UserOrAgm |
 | C | `DELETE /hosts/{name}/shells/{pane_id}`、`POST /panes/{id}/close` | 網頁 | 服務 pane 要 `?confirm=true`；agent pane 403 | 關掉 pane | 維持 |
 | C | `PUT /drafts/{key}` | 網頁 | UI token（key 只收 `bot:<id>`／`group:<id>`／`shell:<host>/<pane id>`、內容 ≤ 256 KiB） | 改輸入框草稿，空字串＝清掉；不碰任何 bot | 維持 |
 | C | `POST /bots/{id}/restore`、`/identities`、`DELETE /identities/{name}`、`POST /order`、`PATCH /bots/{id}`、`PATCH /projects/{id}`、start／stop／restart／fork／promote／rewind 等其餘寫入 | 網頁、`agm` | UI token 或已登記 AGM 角色（UserOrAgm；各自的狀態機檢查）；已移交專案的 bot 還原 → 409 `handed_off`。注意：`PUT /identities/{name}/disabled` 與 `PUT /kinds/{kind}/disabled` 為嚴格 UserOnly | 本機設定與行程，改得回來 | 維持 |
@@ -150,7 +151,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/relay/resolve` | 同 GET |
 | DELETE | `/api/bots/{id}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制；fleet operator 見上（2026-11-27） |
 | DELETE | `/api/bots/{id}/preview` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
-| DELETE | `/api/hosts/{name}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| DELETE | `/api/hosts/{name}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | DELETE | `/api/hosts/{name}/shells/{pane_id}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | DELETE | `/api/identities/{name}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制；fleet operator 放行（2026-11-27） |
 | DELETE | `/api/projects/{id}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
@@ -439,27 +440,27 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/hosts/{name}/cli-update` | User-only；Bot → 403 `ui_only` |
 | POST | `/api/update-chain` | User-only；Bot → 403 `ui_only`；body `{"installs":[{"host","kind","target_version"}]}`，一條龍安裝＋重啟（§12.7b） |
 | POST | `/api/hosts/{name}/herdr-integration` | User-only；Bot → 403 `ui_only` |
-| POST | `/api/hosts/{name}/gh/cancel` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/hosts/{name}/gh/cancel` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/gh/login` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/hosts/{name}/herdr-update` | User-only；Bot → 403 `ui_only` |
 | POST | `/api/hosts/{name}/agy/logout` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/hosts/{name}/kinds/{kind}/logout` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/hosts/{name}/kinds/{kind}/prelogin-update` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`（#2316，登入前更新） |
-| POST | `/api/hosts/{name}/agy/install` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/hosts/{name}/agy/install` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/identities/{identity}/login` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/hosts/{name}/identities/{identity}/recheck` | 一般 Bot → 403 `user_only`；已登記 AGM 角色（AGM role）略過共用 fence，仍受既有路由／資源權限限制（`UserOrAgm`） |
 | POST | `/api/hosts/{name}/identities/{identity}/logout` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | DELETE | `/api/hosts/{name}/shell-identities/{identity}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service → 403 `user_only` |
 | GET | `/api/hosts/{name}/identities/sync-plan` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service → 403 `user_only`。本機候選身份與遠端 `$HOME`、alias 的比對（唯讀，只讀遠端 rc 的 alias 行）；`local` → 400 `cannot_sync_local`，未知主機 → 409 `unknown_host`，離線 → 409 `host_offline` |
 | POST | `/api/hosts/{name}/identities/sync` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service → 403 `user_only`。body `{"names":["cc2"],"dry_run":false}`，`names` 空 → 400 `names_required`；`dry_run: true` 只回 `would_create`／`skipped`，不寫任何東西 |
-| POST | `/api/hosts/{name}/reconnect` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/hosts/{name}/reconnect` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/shells` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/shells/{pane_id}/keys` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/hosts/{name}/shells/{pane_id}/login` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。只服務 daemon 為 claude／codex／agy／muse 身份登入開的 pane（muse 與 codex 同為 `flow:"device"`）（見 §「手機版登入協助」），其餘 404 |
 | POST | `/api/hosts/{name}/shells/{pane_id}/login/code` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/shells/{pane_id}/text` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/tools/install` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
-| POST | `/api/hosts/{name}/tools/refresh` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| POST | `/api/hosts/{name}/tools/refresh` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/identities` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制。`env` 的值不得空白（`CLAUDE_CONFIG_DIR=` 這種空值＝沒設，身份會悄悄用預設帳號）→ 400，訊息點名該 key（#1750；bot 自己的 env 不受此限）。身份沒有修改路由（只有新增與刪除），config.toml 既有的空值只在設定頁標示、不擋載入（#1883） |
 | POST | `/api/judge/collision-check` | Bot principal（驗過的 `X-AM-Bot-Id` 與 token）；只看呼叫端自己的專案，回 202，不等 Jev；專案已移交（`handed_off_to`）時靜默略過、不問不寫帳本（#1421）；一般 Bot 可用（#1330；body、錯誤碼見「撞限第二意見帳本」一節） |
 | POST | `/api/mem/processes/kill` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
