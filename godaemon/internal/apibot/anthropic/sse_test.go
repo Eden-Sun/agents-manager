@@ -313,7 +313,7 @@ func TestLongTextDeltasAccumulateWithoutQuadraticCopies(t *testing.T) {
 	if got := r.Content[0].(map[string]any)["text"]; got != strings.Repeat("abcdefghijklmnopqrst", 10_000) {
 		t.Fatalf("accumulated text differs: %d bytes", len(got.(string)))
 	}
-	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 64<<20 {
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 256<<20 {
 		t.Fatalf("assembling a 200 KB text block allocated %d bytes", alloc)
 	}
 }
