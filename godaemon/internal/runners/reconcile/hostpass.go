@@ -23,7 +23,7 @@ const (
 	sqlNewestTerminalRun = "SELECT id FROM runs WHERE bot_id=? AND terminal_id IS NOT NULL AND COALESCE(herdr_session, ?)=? ORDER BY rowid DESC LIMIT 1"
 	sqlKeepRun           = "UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=COALESCE(?, agent_status), agent_name=COALESCE(?, agent_name), herdr_session=COALESCE(herdr_session, ?), native_session_id=COALESCE(native_session_id, ?), terminal_id=COALESCE(?, terminal_id), state=CASE WHEN state='starting' OR (state='stopping' AND ?=0) THEN 'running' ELSE state END WHERE id=?"
 	sqlClearSleep        = "DELETE FROM bot_sleeps WHERE bot_id = (SELECT bot_id FROM runs WHERE id = ? AND state = 'running')"
-	sqlAdoptRun          = "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted, agent_name, herdr_session, native_session_id, started_at, agent_status_since) VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?)"
+	sqlAdoptRun          = "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted, agent_name, herdr_session, native_session_id, terminal_id, started_at, agent_status_since) VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?,?)"
 	sqlBindProjectWS     = "UPDATE projects SET workspace_id=? WHERE id=? AND workspace_id IS NULL"
 	sqlEndedRunCount     = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND state NOT IN ('starting','running','stopping')"
 	sqlChildLatestRun    = "SELECT id FROM runs WHERE bot_id = ? AND COALESCE(herdr_session, ?)=? ORDER BY rowid DESC LIMIT 1"
@@ -443,6 +443,24 @@ func (h *HostPass) ReconcileWithoutSweep(ctx context.Context, host string) ([]Lo
 	return st.lost, nil
 }
 
+func (h *HostPass) terminalBootstrap(ctx context.Context, st *passState, botID string, run db.Run, agent ports.HerdrAgentInfo, child bool) bool {
+	if child || !activeState(run.State) || !paneIs(run, agent.PaneID) {
+		return false
+	}
+	if trimmedPtr(run.TerminalID) != "" {
+		return false
+	}
+	theirs := agent.PaneIdentity().TerminalID
+	if theirs == "" {
+		return false
+	}
+	newest, err := h.runByQuery(ctx, sqlNewestTerminalRun, botID, st.session, st.session)
+	if err != nil || newest == nil {
+		return false
+	}
+	return trimmedPtr(newest.TerminalID) == theirs
+}
+
 func (h *HostPass) latestRun(ctx context.Context, st *passState, botID string, active *db.Run) (*db.Run, error) {
 	if active != nil {
 		return active, nil
@@ -550,6 +568,8 @@ func (h *HostPass) reconcileBot(ctx context.Context, st *passState, bot db.Bot) 
 			found = nil
 		case matchesRun(*latest, *agent, child) && !st.isClaimed(agent.PaneID):
 			found = agent
+		case h.terminalBootstrap(ctx, st, bot.ID, *latest, *agent, child) && !st.isClaimed(agent.PaneID):
+			found = agent
 		default:
 			if h.unverified.first(latest.ID, h.now()) {
 				slog.Warn("reconcile: keeping run without reconnecting an unverified pane", "host", st.host, "session", st.session,
@@ -651,9 +671,13 @@ func (h *HostPass) keepRun(ctx context.Context, st *passState, bot db.Bot, run d
 	if preserveStopping {
 		preserve = 1
 	}
+	terminalArg := terminalPtr(agent)
+	if ours := runIdentity(run); ours.NativeSessionID != "" && ours.NativeSessionID != agent.PaneIdentity().NativeSessionID {
+		terminalArg = nil
+	}
 	if err := h.write(ctx, func(q db.CoreConn) error {
 		if _, err := q.ExecContext(ctx, sqlKeepRun, agent.PaneID, agent.WorkspaceID, agent.TabID, statusArg, foundName, st.session,
-			agentSessionPtr(agent), terminalPtr(agent), preserve, run.ID); err != nil {
+			agentSessionPtr(agent), terminalArg, preserve, run.ID); err != nil {
 			return err
 		}
 		_, err := q.ExecContext(ctx, sqlClearSleep, run.ID)
@@ -732,7 +756,7 @@ func (h *HostPass) adoptRun(ctx context.Context, st *passState, bot db.Bot, agen
 	now := db.Now()
 	if err := h.write(ctx, func(q db.CoreConn) error {
 		if _, err := q.ExecContext(ctx, sqlAdoptRun, runID, bot.ID, status, agent.WorkspaceID, agent.PaneID, agent.TabID, foundName, st.session,
-			agentSessionPtr(agent), now, now); err != nil {
+			agentSessionPtr(agent), terminalPtr(agent), now, now); err != nil {
 			return err
 		}
 		if _, err := q.ExecContext(ctx, sqlBindProjectWS, agent.WorkspaceID, bot.ProjectID); err != nil {

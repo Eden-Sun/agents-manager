@@ -1,6 +1,7 @@
 package stop
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -36,6 +37,22 @@ func TestStopStillClosesThePaneWhenTheAgentHasAlreadyExited(t *testing.T) {
 	if a, err := e.h.AgentGet(bg, ports.HostFence{}, ports.SessionID(""), "p1"); err != nil || a != nil {
 		t.Fatalf("an exited agent reads back as nil without an error, got %v %v", a, err)
 	}
+	done, err := e.s.StopBot(bg, "b")
+	if err != nil || !done {
+		t.Fatal(done, err)
+	}
+	if e.state() != "stopped" || e.h.count("pane.close") != 1 {
+		t.Fatalf("state=%s calls=%v", e.state(), e.h.calls)
+	}
+}
+
+func TestStopClosesThePaneWhenAgentGetFailsAfterTheExitWasConfirmed(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.h.mu.Lock()
+	e.h.agentGetErr = errors.New("rpc down")
+	e.h.agentGetErrAt = 2
+	e.h.mu.Unlock()
 	done, err := e.s.StopBot(bg, "b")
 	if err != nil || !done {
 		t.Fatal(done, err)

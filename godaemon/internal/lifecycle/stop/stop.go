@@ -280,9 +280,11 @@ func (s *Service) confirmStopped(ctx context.Context, bot db.Bot, run db.Run, c 
 		slog.Warn("agent did not exit within 10s; its pane is the user's own and is left open", "bot", bot.Name)
 		return stillAlive
 	case run.PaneID != nil:
-		current, currentErr := c.agentGet(ctx, *run.PaneID)
-		if currentErr != nil || (current != nil && ports.JudgePaneOwnership(runIdentity(run), current.PaneIdentity()) != ports.PaneOwnershipOwn) {
-			return unknown
+		if !exited {
+			current, currentErr := c.agentGet(ctx, *run.PaneID)
+			if currentErr != nil || (current != nil && ports.JudgePaneOwnership(runIdentity(run), current.PaneIdentity()) != ports.PaneOwnershipOwn) {
+				return unknown
+			}
 		}
 		c.closePaneAndTab(ctx, run, *run.PaneID)
 		if exited {

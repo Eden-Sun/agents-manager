@@ -96,3 +96,74 @@ func TestHerdrRestartRebindsTopLevelRunAndStoresTheNewTerminalID(t *testing.T) {
 }
 
 func strPtrFixture(v string) *string { return &v }
+
+func TestAdoptionStoresTerminalIDAndRelaunchedCLIInSamePaneStaysKept(t *testing.T) {
+	pe := newPassEnv(t)
+	_, root := pe.herdr.workspace()
+	bot := pe.bot("alfa", "claude", "p-local")
+	name := agentName("local", bot)
+	old := pe.insertRun(bot, "exited", &root, name)
+	pe.exec("UPDATE runs SET native_session_id='sess-old' WHERE id=?", old)
+	term := "term-1"
+	a := withSession(withTerminal(agent(name, root, "idle"), term), "sess-old")
+	pe.herdr.setAgents(a)
+	pe.mustReconcile()
+	adopted := pe.runOf(bot)
+	if adopted.ID == old || opt(adopted.TerminalID) != term || opt(adopted.NativeSessionID) != "sess-old" || opt(adopted.AgentName) != name {
+		t.Fatalf("adoption must store terminal, session and name: %+v", adopted)
+	}
+	relaunched := withSession(withTerminal(agent(name, root, "idle"), term), "sess-new")
+	pe.herdr.setAgents(relaunched)
+	pe.mustReconcile()
+	kept := pe.runOf(bot)
+	if kept.ID != adopted.ID || kept.State != "running" {
+		t.Fatalf("the relaunched CLI in the same pane must stay kept: %+v", kept)
+	}
+}
+
+func TestOldAdoptedRowBootstrapsTerminalFromNewestTerminalRun(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		agentTerm string
+		wantTerm  string
+	}{
+		{"matching earlier terminal", "term-1", "term-1"},
+		{"no matching earlier terminal", "term-other", "<nil>"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			pe := newPassEnv(t)
+			_, root := pe.herdr.workspace()
+			bot := pe.bot("alfa", "claude", "p-local")
+			earlier := pe.insertRun(bot, "exited", &root, "old-name")
+			pe.exec("UPDATE runs SET terminal_id='term-1' WHERE id=?", earlier)
+			active := pe.insertRun(bot, "running", &root, "stale-name")
+			pe.exec("UPDATE runs SET adopted=1 WHERE id=?", active)
+			pe.herdr.setAgents(withTerminal(agent("other-name", root, "idle"), c.agentTerm))
+			pe.mustReconcile()
+			got := pe.runOf(bot)
+			if got.ID != active || got.State != "running" || opt(got.TerminalID) != c.wantTerm {
+				t.Fatalf("terminal=%q want %q run=%+v", opt(got.TerminalID), c.wantTerm, got)
+			}
+		})
+	}
+}
+
+func TestNameOnlyMatchDoesNotOverwriteTerminalWhenOurSessionExists(t *testing.T) {
+	pe := newPassEnv(t)
+	_, root := pe.herdr.workspace()
+	bot := pe.bot("alfa", "claude", "p-local")
+	name := agentName("local", bot)
+	run := pe.insertRun(bot, "running", &root, name)
+	pe.exec("UPDATE runs SET terminal_id='term-old', native_session_id='sess-ours' WHERE id=?", run)
+	a := withTerminal(agent(name, root, "idle"), "term-new")
+	pe.herdr.setAgents(a)
+	pe.mustReconcile()
+	got := pe.runOf(bot)
+	if got.ID != run || got.State != "running" || opt(got.TerminalID) != "term-old" {
+		t.Fatalf("a name-only match must not turn the new terminal into strong evidence: %+v", got)
+	}
+	later := withSession(withTerminal(agent(name, root, "idle"), "term-new"), "sess-other")
+	if matchesRun(*got, later, false) {
+		t.Fatal("a later different session must read as foreign, not as the same agent")
+	}
+}
