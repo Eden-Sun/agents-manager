@@ -30,7 +30,7 @@ func TestAPaidOutcomeIsSettledAndNotRepaidWhenShutdownCancelsRightAfterTheReply(
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	inner := &p15Model{out: claudeapi.Outcome{Text: `{"outcome":"failed"}`, StopReason: "end_turn"}}
-	plan := claudeapi.Plan{Enabled: true, MasterEnabled: true, Model: "claude-fake", Effort: "low", KeyFile: "fake", TimeoutMS: 1000}
+	plan := claudeapi.Plan{Enabled: true, MasterEnabled: true, Model: "claude-fake", Effort: "low", KeyFile: "fake", Endpoint: "https://api.anthropic.com/v1/messages", TimeoutMS: 1000}
 	api := &claudeapi.API{Settings: p15Settings{plan, true}, Keys: p15Keys{}, Claude: cancelAfterSend{inner: inner, cancel: cancel}, Clock: portstest.NewFakeClock(1_700_000_000_000), Ledger: &claudeapi.Ledger{}}
 	if _, err := Settle(ctx, store, "2026-12-02T09:01:00.000Z", APIModel{API: api}); err != nil {
 		t.Fatal(err)

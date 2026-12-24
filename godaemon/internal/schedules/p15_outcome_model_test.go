@@ -39,7 +39,7 @@ func (m *p15Model) Send(_ context.Context, r claudeapi.Request) (claudeapi.Outco
 }
 
 func TestOutcomeClassificationUsesRulesOrOneFakeModelCall(t *testing.T) {
-	enabled := claudeapi.Plan{Enabled: true, MasterEnabled: true, Model: "claude-fake", Effort: "low", KeyFile: "fake", TimeoutMS: 1000}
+	enabled := claudeapi.Plan{Enabled: true, MasterEnabled: true, Model: "claude-fake", Effort: "low", KeyFile: "fake", Endpoint: "https://api.anthropic.com/v1/messages", TimeoutMS: 1000}
 	for _, tc := range []struct {
 		name     string
 		settings p15Settings
