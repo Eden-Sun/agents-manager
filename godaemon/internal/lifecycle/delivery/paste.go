@@ -58,6 +58,29 @@ func AgyComposerIsOurs(screen, sent string) bool {
 	return text != "" && strings.Contains(squash(sent), text)
 }
 
+func PasteDoubled(kind, screen, sent string, tail int) bool {
+	one := squash(sent)
+	if one == "" {
+		return false
+	}
+	if kind == "agy" {
+		c := rewind.AgyComposerOf(composer.StripANSI(screen))
+		return c != nil && squash(c.Text) == one+one
+	}
+	if kinds.Harness(kind) != "claude" {
+		return false
+	}
+	rows := boxRows(kind, screen, tail)
+	if rows == nil {
+		return false
+	}
+	boxText := strings.Join(rows, "\n")
+	if !strings.Contains(sent, "[Pasted text") && strings.Count(boxText, "[Pasted text") == 2 {
+		return true
+	}
+	return squash(boxText) == one+one
+}
+
 func agyLostHead(screen, sent string) *LostHead {
 	c := rewind.AgyComposerOf(composer.StripANSI(screen))
 	if c == nil || strings.Contains(c.Text, "[Pasted text") || strings.Contains(c.Text, "[Image") {

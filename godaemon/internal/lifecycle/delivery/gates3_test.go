@@ -229,7 +229,7 @@ func TestARepasteThatShowsLateIsReadOnceMore(t *testing.T) {
 	}
 	r = newRig(t, lp)
 	_ = r.deliver(t, "Reply with PONG please")
-	eq(t, readsBetweenPasteAndEnter(lp), 3, "a repaste that lands at once is not reread")
+	eq(t, readsBetweenPasteAndEnter(lp), 1+LatePasteRounds+2, "after a repaste lands one more read looks for the first paste arriving on top of it")
 }
 
 func TestACodexRunProvenByItsLogCountsAsRolloutEvidence(t *testing.T) {

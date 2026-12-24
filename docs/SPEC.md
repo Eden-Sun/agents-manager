@@ -1886,7 +1886,7 @@ abort 之後照常 flush 出去（但先照下一段等寬限）。要取消排�
 `auto_resend=0` 的 turn 同時把 `turns.resend_count` 設到上限：就算退回不認得 `auto_resend` 的舊 binary，也不會被自動重打一次。
 （反過來，`Handed` 這種 verified=0 但可重送的列，退回舊 binary 時會被舊的 `delivery_verified` 閘門擋著不重送——少送不會重複送。）
 
-打字流程：空框 → 一次貼上 → 框變成非空（仍是空的且證據沒變才再貼一次；**沒有可讀證據的 `Unverified` 一律不貼第二次**——
+打字流程：空框 → 一次貼上 → 框變成非空（仍是空的且證據沒變才再貼一次，而且要先每 700ms 重讀、最多 `LatePasteRounds`＝7 輪（約 5 秒）都還是空的才貼：遠端 pane／忙碌的 TUI 第一次貼上可能晚 1.4 秒以上才畫出來，只是晚到的字不可以再貼，第 2 輪以後才出現記一筆 WARN。再貼之後多讀一次，框裡若正好是原文兩份（`PasteDoubled`：去空白後等於原文接原文，或 claude 出現兩個 `[Pasted text` 摺疊；只認 claude harness 與 agy），視為第一次貼上晚到疊在第二次上面：照掉頭的清法清掉（claude `ctrl+c`、agy `clearAgyPaste`，agy 插入模式不清），確認空了才再貼一次並照常往下走，記一筆 WARN；清不掉或再貼後仍是兩份回 `paste_doubled_uncleared`（unknown、不按 Enter），兩份接在一起的字絕不送出；**沒有可讀證據的 `Unverified` 一律不貼第二次**——
 那個判斷對它恆成立，會變成「框看起來空的就再貼」，遠端／grok 晚一幀重畫就送出兩段接在一起的文字）。`Unverified` 送字後框仍空時，不重貼，改每 700ms 輪詢最多 4 次等字畫出來，一看到非空立刻往下送；全程空才回報 `nothing_typed`、不按 Enter → Enter → 框回到空的**且**證據比基準多一。
 每次貼上後先用 herdr `pane.wait_for_output`（`recent_unwrapped`、只看輸入框附近幾列）等第一行開頭最多 24 字出現，最多 700ms，
 等到就立刻讀畫面往下判斷；逾時、herdr 不支援，或訊息超過 800 字／換行超過 2 個（會被摺成 `[Pasted text …]`、比對不到）時，
