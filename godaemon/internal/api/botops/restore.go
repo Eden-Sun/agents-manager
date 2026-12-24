@@ -56,18 +56,22 @@ func restoreBot(ctx context.Context, rt *Runtime, q request) (map[string]any, er
 	if len(taken) > 0 {
 		return nil, conflict("bot name already in use in this project", map[string]any{"bot_id": id, "name": bot.Name, "taken_by": taken[0]})
 	}
+	committed := false
 	if bot.ManagedBy != "user" {
 		err = restoreChildRow(ctx, rt, bot)
 	} else {
-		err = restoreConfigEntry(ctx, rt, bot)
+		committed, err = restoreConfigEntry(ctx, rt, bot)
 	}
-	if err != nil {
+	if err != nil && !committed {
 		return nil, err
 	}
 	rt.Files.restore(ctx, rt.Store, id)
 	rt.RestoreRemote(ctx, id)
 	rt.Emit("bot_changed", map[string]any{"bot_id": id})
 	rt.Emit("project_changed", map[string]any{"project_id": bot.ProjectID})
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{"bot_id": id}, nil
 }
 
@@ -152,10 +156,10 @@ func restoreChildRow(ctx context.Context, rt *Runtime, bot *db.Bot) error {
 	return up(err)
 }
 
-func restoreConfigEntry(ctx context.Context, rt *Runtime, bot *db.Bot) error {
+func restoreConfigEntry(ctx context.Context, rt *Runtime, bot *db.Bot) (bool, error) {
 	entry, err := rebuildEntry(bot)
 	if err != nil {
-		return err
+		return false, err
 	}
 	err = rt.Config.UpdateAndProject(ctx, func(cfg *config.Config) error {
 		p := projectEntry(cfg, bot.ProjectID)
@@ -168,10 +172,10 @@ func restoreConfigEntry(ctx context.Context, rt *Runtime, bot *db.Bot) error {
 		return nil
 	})
 	if errors.Is(err, errProjectGone) {
-		return conflict("the project of this bot is deleted", map[string]any{"bot_id": bot.ID, "project_id": bot.ProjectID})
+		return false, conflict("the project of this bot is deleted", map[string]any{"bot_id": bot.ID, "project_id": bot.ProjectID})
 	}
 	if err != nil {
-		return projection.Err(err)
+		return false, projection.Err(err)
 	}
 	for _, step := range []func(db.CoreConn) error{
 		func(c db.CoreConn) error { return abandonPendingRestart(ctx, c, bot.ID) },
@@ -181,10 +185,10 @@ func restoreConfigEntry(ctx context.Context, rt *Runtime, bot *db.Bot) error {
 		},
 	} {
 		if err := rt.Store.Write(ctx, step); err != nil {
-			return up(err)
+			return true, up(err)
 		}
 	}
-	return nil
+	return true, nil
 }
 
 type savedEntry struct {

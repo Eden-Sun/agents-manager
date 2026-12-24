@@ -241,3 +241,18 @@ func TestRestoreLeavesTheBotDeletedAndConfigBytesUntouchedOnAtomicWriteFailure(t
 	}
 	w.stillDeleted(before)
 }
+
+func TestRestoreRunsTheFileAndRemoteStepsWhenAWriteAfterTheConfigCommitFails(t *testing.T) {
+	w := newL35World(t, true)
+	w.exec("CREATE TRIGGER boom BEFORE UPDATE OF status ON intents BEGIN SELECT RAISE(ABORT,'no abandon'); END")
+	status, body := botopsResponse(t, w.request(t.Context()), w.rt, restoreBot)
+	if status != http.StatusBadGateway {
+		t.Fatalf("status=%d body=%v", status, body)
+	}
+	if got := w.scalar("SELECT COALESCE(deleted_at,'') FROM bots WHERE id='b1'"); got != "" {
+		t.Fatalf("the restore was committed before the failing write: deleted_at=%q", got)
+	}
+	if !reflect.DeepEqual(w.remote, []string{"b1"}) || len(w.emits) != 2 {
+		t.Fatalf("a committed restore must still run its remaining steps: remote=%v emits=%+v", w.remote, w.emits)
+	}
+}
