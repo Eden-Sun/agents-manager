@@ -302,6 +302,7 @@ function BotRowImpl({
       draggable={!compact}
       onClick={(e) => {
         if (!eventTargetIsInsideCurrentTarget(e)) return
+        if (settingsBlocksLeave()) return
         selectBot(botId)
       }}
       onKeyDown={(e) => {

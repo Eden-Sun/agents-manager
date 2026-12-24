@@ -258,3 +258,30 @@ func TestSweepAnnouncesANewlyFullBotOnce(t *testing.T) {
 		t.Fatalf("the same full episode is announced only once: %+v", second)
 	}
 }
+
+func TestAnUnmeasurableLocalWorkspaceFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	s, _ := testdb.ShadowStore(t, budgetSeed(t.TempDir()))
+	clearCached("r1")
+	t.Cleanup(func() { clearCached("r1") })
+	mustMkdir(t, filepath.Join(data, "outbox"))
+	mustSymlink(t, t.TempDir(), filepath.Join(data, "outbox", "r1"))
+	if full, err := IsFull(ctx, s, data, "r1"); !errors.Is(err, ErrUnavailable) || full {
+		t.Fatalf("a local measurement that fails must not count as not full: %v %v", full, err)
+	}
+	if _, _, ok := Cached("r1"); ok {
+		t.Fatal("a failed measurement is not cached")
+	}
+}
+
+func TestAMissingLocalWorkspaceIsZeroNotAFailure(t *testing.T) {
+	ctx := context.Background()
+	data := t.TempDir()
+	s, _ := testdb.ShadowStore(t, budgetSeed(filepath.Join(t.TempDir(), "not-yet")))
+	clearCached("r1")
+	t.Cleanup(func() { clearCached("r1") })
+	if full, err := IsFull(ctx, s, data, "r1"); err != nil || full {
+		t.Fatalf("a workspace that does not exist yet is an empty sandbox: %v %v", full, err)
+	}
+}

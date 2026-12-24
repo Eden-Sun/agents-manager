@@ -434,8 +434,8 @@ func TestAFullShareSandboxRefusesNewMessagesWith507(t *testing.T) {
 	}
 	e.fake.full.Store(false)
 	e.fake.fullErr.Store(true)
-	if r, _ := e.post("/s/"+token+"/api/messages", map[string]any{"text": "hi", "client_request_id": "full-2"}); r.StatusCode != 503 {
-		t.Fatal("unmeasurable budget fails closed")
+	if r, out := e.post("/s/"+token+"/api/messages", map[string]any{"text": "hi", "client_request_id": "full-2"}); r.StatusCode != 503 || out["reason"] != "storage_unmeasured" {
+		t.Fatal("unmeasurable budget fails closed", out)
 	}
 }
 

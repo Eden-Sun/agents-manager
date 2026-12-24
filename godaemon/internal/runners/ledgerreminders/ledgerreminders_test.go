@@ -193,16 +193,22 @@ func TestOneNoticePerManagerListsFiveAndCountsTheRest(t *testing.T) {
 	}
 }
 
-func TestTheRequestIDIsTheRustDefaultHasherOverItemVersionAndStage(t *testing.T) {
+func TestTheRequestIDIsTheRustDefaultHasherOverItemVersionStageCountAndText(t *testing.T) {
 	for want, items := range map[string][]ledger.Reminder{
-		"ecb92338a8c3011a": {{ItemID: "li1", Version: 1, Stage: "orphaned"}},
-		"12a07184b6d390d5": {{ItemID: "li1", Version: 2, Stage: "orphaned"}},
-		"0557f86550c3c615": {{ItemID: "li1", Version: 1, Stage: "due"}},
-		"169305185f03ecf7": {{ItemID: "li1", Version: 1, Stage: "orphaned"}, {ItemID: "li2", Version: 7, Stage: "untriaged"}},
+		"c93779f99c1cf2bc": {{ItemID: "li1", Version: 1, Stage: "orphaned"}},
+		"250bd1db01c7492f": {{ItemID: "li1", Version: 2, Stage: "orphaned"}},
 	} {
-		if got := fmt.Sprintf("%016x", hashOf(items)); got != want {
+		if got := fmt.Sprintf("%016x", hashOf(items, "")); got != want {
 			t.Errorf("%+v: %s want %s", items, got, want)
 		}
+	}
+	if hashOf([]ledger.Reminder{{ItemID: "li1", Version: 1, Stage: "orphaned", Count: 1}}, "") ==
+		hashOf([]ledger.Reminder{{ItemID: "li1", Version: 1, Stage: "orphaned", Count: 2}}, "") {
+		t.Error("the reminder count must change the request id")
+	}
+	if hashOf([]ledger.Reminder{{ItemID: "li1", Version: 1, Stage: "orphaned", Count: 1}}, "a") ==
+		hashOf([]ledger.Reminder{{ItemID: "li1", Version: 1, Stage: "orphaned", Count: 1}}, "b") {
+		t.Error("the notice text must change the request id")
 	}
 }
 
@@ -342,6 +348,50 @@ func TestASweepFirstTakesItemsBackFromAnyoneNoLongerManaging(t *testing.T) {
 	w.exec("UPDATE projects SET deputy_bot_id=NULL WHERE id='p1'")
 	if got := w.sweep(); len(got) != 1 || got[0].to != "mgr" || !strings.Contains(got[0].text, "claim L1 --expect-version 2") {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestRepeatRemindersEachGetTheirOwnRequestIDButARetryReusesItsOwn(t *testing.T) {
+	w := newWorld(t)
+	w.item(ledger.NewItem{Title: "卡住的", OwnerBotID: ptr("mgr"), DueAt: w.ago(0)})
+	var crids []string
+	delivered := func() string {
+		got := w.sweep()
+		if len(got) != 1 || got[0].to != "mgr" {
+			t.Fatalf("one reminder to the manager: %+v", got)
+		}
+		crids = append(crids, got[0].crid)
+		return got[0].crid
+	}
+	first := delivered()
+	w.clock.Advance(31 * time.Minute)
+	second := delivered()
+	if second == first {
+		t.Fatal("the second reminder reuses the first request id and is swallowed as a replay")
+	}
+	w.fail = errors.New("herdr is gone")
+	w.clock.Advance(2*time.Hour + time.Minute)
+	failedAttempt := w.sweep()
+	if len(failedAttempt) != 1 {
+		t.Fatalf("the third reminder is attempted: %+v", failedAttempt)
+	}
+	retry := w.sweep()
+	if len(retry) != 1 || retry[0].crid != failedAttempt[0].crid {
+		t.Fatalf("a retry of the same reminder must reuse its request id: %+v vs %+v", retry, failedAttempt)
+	}
+	w.fail = nil
+	if got := delivered(); got != failedAttempt[0].crid {
+		t.Fatalf("the delivered retry keeps the failed attempt's request id: %q vs %q", got, failedAttempt[0].crid)
+	}
+	seen := map[string]bool{}
+	for _, c := range crids {
+		if seen[c] {
+			t.Fatalf("duplicate request id delivered: %v", crids)
+		}
+		seen[c] = true
+	}
+	if got := w.marks(); got != "1:1/due/3/1" {
+		t.Fatal(got)
 	}
 }
 

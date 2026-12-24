@@ -224,7 +224,10 @@ func IsFull(ctx context.Context, s *db.CoreStore, dataDir, botID string) (bool, 
 		return m.Full(), nil
 	}
 	m, _, ok := measureHere(dataDir, botID, place, false)
-	return ok && m.Full(), nil
+	if !ok {
+		return false, ErrUnavailable
+	}
+	return m.Full(), nil
 }
 
 type NewlyFull struct {
