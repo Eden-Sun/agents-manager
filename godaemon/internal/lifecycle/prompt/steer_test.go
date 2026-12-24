@@ -411,3 +411,18 @@ func TestNewSteererRefusesNilDeps(t *testing.T) {
 	_, err := NewSteerer(SteerDeps{})
 	eq(t, errors.Is(err, ErrMissingDeps), true)
 }
+
+func TestAClaudeSteerWhoseTypingWentUnansweredIsNotRetyped(t *testing.T) {
+	t.Parallel()
+	e := newClaudeSteer(t)
+	e.sf.result = delivery.Delivered{Kind: delivery.Unproven, Reason: "typing_unanswered"}
+	first, err := e.sendNow("改方向", "cl-typing-lost", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, *first.SendNow+"|"+first.Delivery, "steered|unknown")
+	if _, err := e.sendNow("改方向", "cl-typing-lost", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, e.sf.presses, 1, "輸入框裡可能已經有這一句，重送不再打一次")
+}

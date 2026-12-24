@@ -208,7 +208,7 @@ func (s SendNow) SteerDelivery(ctx context.Context, guard ports.BotLockGuard, cl
 		return refuse("pane_send_refused")
 	case err != nil:
 		slog.Warn("claude steer：打字沒有回應，不按送出鍵", "bot", bot.Name, "error", err)
-		return refuse("typing_unanswered")
+		return unproven("typing_unanswered")
 	case typing.Typed == nil && typing.Done.Kind == Submitted:
 		return unproven("submitted_before_key")
 	case typing.Typed == nil:
