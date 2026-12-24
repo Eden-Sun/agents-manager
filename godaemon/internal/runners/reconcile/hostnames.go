@@ -171,17 +171,13 @@ func namePtr(a ports.HerdrAgentInfo) *string {
 	return &n
 }
 
-func isRunAgent(a ports.HerdrAgentInfo, run db.Run) bool {
-	terminal, name := trimmedPtr(run.TerminalID), trimmedPtr(run.AgentName)
-	if terminal == "" || name == "" {
-		return false
-	}
-	return a.TerminalID != nil && strings.TrimSpace(*a.TerminalID) == terminal && strings.TrimSpace(a.Name) == name
-}
-
 func paneIs(run db.Run, pane string) bool { return run.PaneID != nil && *run.PaneID == pane }
 
 func activeState(s string) bool { return s == "starting" || s == "running" || s == "stopping" }
+
+func runIdentity(run db.Run) ports.PaneIdentity {
+	return ports.PaneIdentity{PaneID: trimmedPtr(run.PaneID), NativeSessionID: trimmedPtr(run.NativeSessionID), TerminalID: trimmedPtr(run.TerminalID), AgentName: trimmedPtr(run.AgentName)}
+}
 
 func matchesRun(run db.Run, a ports.HerdrAgentInfo, child bool) bool {
 	if a.PaneID == "" {
@@ -190,20 +186,21 @@ func matchesRun(run db.Run, a ports.HerdrAgentInfo, child bool) bool {
 	if !activeState(run.State) && run.NativeSessionID == nil {
 		return false
 	}
-	if isRunAgent(a, run) {
+	ours, theirs := runIdentity(run), a.PaneIdentity()
+	if ports.ProvenPaneOwnership(ours, theirs, child) {
+		if (ours.NativeSessionID != "" && ours.NativeSessionID == theirs.NativeSessionID) ||
+			(ours.TerminalID != "" && ours.TerminalID == theirs.TerminalID && ours.AgentName != "" && ours.AgentName == theirs.AgentName) {
+			return true
+		}
+		return paneIs(run, a.PaneID) || trimmedPtr(run.PaneID) == ""
+	}
+	if child && paneIs(run, a.PaneID) && ours.NativeSessionID != "" && theirs.NativeSessionID == "" && ours.AgentName != "" && ours.AgentName == theirs.AgentName {
 		return true
 	}
-	observed, hasObserved := agentSessionID(a)
-	switch {
-	case run.NativeSessionID != nil && hasObserved:
-		return *run.NativeSessionID != "" && *run.NativeSessionID == observed
-	case run.NativeSessionID != nil:
-		return paneIs(run, a.PaneID)
-	case !child:
-		return paneIs(run, a.PaneID)
+	if !child && paneIs(run, a.PaneID) && theirs.NativeSessionID == "" && theirs.TerminalID == "" && theirs.AgentName == "" {
+		return true
 	}
-	expected, observedTerm := trimmedPtr(run.TerminalID), trimmedPtr(a.TerminalID)
-	return paneIs(run, a.PaneID) && expected != "" && observedTerm != "" && *run.TerminalID == *a.TerminalID
+	return false
 }
 
 func normalizedStatus(raw string) string {

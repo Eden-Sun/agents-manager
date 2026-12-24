@@ -139,21 +139,19 @@ func sessionID(a herdr.AgentInfo) string {
 	return ""
 }
 
+func runIdentity(run db.Run) ports.PaneIdentity {
+	return ports.PaneIdentity{PaneID: trimmed(run.PaneID), NativeSessionID: trimmed(run.NativeSessionID), TerminalID: trimmed(run.TerminalID), AgentName: trimmed(run.AgentName)}
+}
+
+func paneIdentityOf(a herdr.AgentInfo) ports.PaneIdentity {
+	return ports.PaneIdentity{PaneID: a.PaneID, NativeSessionID: sessionID(a), TerminalID: trimmed(a.TerminalID), AgentName: trimmed(a.Name)}
+}
+
 func targetStale(client *fencedHerdr, run db.Run) bool {
 	pane := trimmed(run.PaneID)
 	ours := trimmed(run.NativeSessionID)
 	if other, err := client.AgentGet(pane); err == nil && other != nil {
-		terminal, name := trimmed(run.TerminalID), trimmed(run.AgentName)
-		if terminal != "" && name != "" && trimmed(other.TerminalID) == terminal && trimmed(other.Name) == name {
-			return false
-		}
-		theirs := sessionID(*other)
-		if ours != "" && theirs != "" && ours != theirs {
-			return true
-		}
-		if theirs != "" {
-			return false
-		}
+		return !ports.ProvenPaneOwnership(runIdentity(run), paneIdentityOf(*other), true)
 	}
 	if ours == "" {
 		return false
@@ -162,12 +160,11 @@ func targetStale(client *fencedHerdr, run db.Run) bool {
 	if err != nil {
 		return false
 	}
-	for _, a := range agents {
-		if a.PaneID != pane && sessionID(a) == ours {
-			return true
-		}
+	identities := make([]ports.PaneIdentity, len(agents))
+	for i, a := range agents {
+		identities[i] = paneIdentityOf(a)
 	}
-	return false
+	return ports.PaneSessionElsewhere(ours, pane, identities)
 }
 
 func (c ChildOps) ExecutionTarget(ctx context.Context, client start.HerdrClient, run db.Run, _ db.Bot) (string, error) {

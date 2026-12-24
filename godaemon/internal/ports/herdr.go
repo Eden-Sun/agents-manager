@@ -46,6 +46,99 @@ type HerdrAgentSession struct {
 	Value string  `json:"value"`
 }
 
+type PaneIdentity struct {
+	PaneID          string
+	NativeSessionID string
+	TerminalID      string
+	AgentName       string
+}
+
+type PaneOwnership int
+
+const (
+	PaneOwnershipUncertain PaneOwnership = iota
+	PaneOwnershipOwn
+	PaneOwnershipForeign
+)
+
+func (a HerdrAgentInfo) PaneIdentity() PaneIdentity {
+	id := PaneIdentity{PaneID: a.PaneID, AgentName: strings.TrimSpace(a.Name)}
+	if a.TerminalID != nil {
+		id.TerminalID = strings.TrimSpace(*a.TerminalID)
+	}
+	if a.AgentSession != nil && (a.AgentSession.Kind == nil || *a.AgentSession.Kind == "id") {
+		id.NativeSessionID = strings.TrimSpace(a.AgentSession.Value)
+	}
+	return id
+}
+
+func JudgePaneOwnership(ours, theirs PaneIdentity) PaneOwnership {
+	ours.NativeSessionID = strings.TrimSpace(ours.NativeSessionID)
+	theirs.NativeSessionID = strings.TrimSpace(theirs.NativeSessionID)
+	ours.TerminalID = strings.TrimSpace(ours.TerminalID)
+	theirs.TerminalID = strings.TrimSpace(theirs.TerminalID)
+	ours.AgentName = strings.TrimSpace(ours.AgentName)
+	theirs.AgentName = strings.TrimSpace(theirs.AgentName)
+	switch {
+	case ours.NativeSessionID != "" && ours.NativeSessionID == theirs.NativeSessionID:
+		return PaneOwnershipOwn
+	case ours.TerminalID != "" && ours.TerminalID == theirs.TerminalID && ours.AgentName != "" && ours.AgentName == theirs.AgentName:
+		return PaneOwnershipOwn
+	case ours.NativeSessionID != "" && theirs.NativeSessionID != "":
+		return PaneOwnershipForeign
+	case ours.TerminalID != "" && ours.TerminalID == theirs.TerminalID:
+		return PaneOwnershipOwn
+	case ours.TerminalID != "" && theirs.TerminalID != "":
+		return PaneOwnershipForeign
+	case ours.AgentName != "" && theirs.AgentName != "" && ours.AgentName != theirs.AgentName:
+		return PaneOwnershipForeign
+	case ours.AgentName != "" && ours.AgentName == theirs.AgentName:
+		return PaneOwnershipOwn
+	}
+	return PaneOwnershipUncertain
+}
+
+func ProvenPaneOwnership(ours, theirs PaneIdentity, strong bool) bool {
+	if JudgePaneOwnership(ours, theirs) != PaneOwnershipOwn {
+		return false
+	}
+	if !strong {
+		return true
+	}
+	ours.NativeSessionID = strings.TrimSpace(ours.NativeSessionID)
+	theirs.NativeSessionID = strings.TrimSpace(theirs.NativeSessionID)
+	ours.TerminalID = strings.TrimSpace(ours.TerminalID)
+	theirs.TerminalID = strings.TrimSpace(theirs.TerminalID)
+	return (ours.NativeSessionID != "" && ours.NativeSessionID == theirs.NativeSessionID) ||
+		(ours.TerminalID != "" && ours.TerminalID == theirs.TerminalID)
+}
+
+func PaneSessionElsewhere(oursNativeSessionID, pane string, agents []PaneIdentity) bool {
+	oursNativeSessionID = strings.TrimSpace(oursNativeSessionID)
+	if oursNativeSessionID == "" {
+		return false
+	}
+	for _, a := range agents {
+		if a.PaneID != pane && strings.TrimSpace(a.NativeSessionID) == oursNativeSessionID {
+			return true
+		}
+	}
+	return false
+}
+
+func PaneSessionPresent(oursNativeSessionID string, agents []PaneIdentity) bool {
+	oursNativeSessionID = strings.TrimSpace(oursNativeSessionID)
+	if oursNativeSessionID == "" {
+		return false
+	}
+	for _, a := range agents {
+		if strings.TrimSpace(a.NativeSessionID) == oursNativeSessionID {
+			return true
+		}
+	}
+	return false
+}
+
 type HerdrPaneRead struct {
 	Text      string `json:"text"`
 	TailHash  string `json:"tail_hash,omitempty"`

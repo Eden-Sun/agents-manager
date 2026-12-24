@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -155,12 +154,8 @@ func agentInfo(a ports.HerdrAgentInfo) herdr.AgentInfo {
 	return out
 }
 
-func sessionOf(a ports.HerdrAgentInfo) string {
-	s := a.AgentSession
-	if s == nil || (s.Kind != nil && *s.Kind != "id") {
-		return ""
-	}
-	return strings.TrimSpace(s.Value)
+func runIdentity(run db.Run) ports.PaneIdentity {
+	return ports.PaneIdentity{PaneID: trimmed(run.PaneID), NativeSessionID: trimmed(run.NativeSessionID), TerminalID: trimmed(run.TerminalID), AgentName: trimmed(run.AgentName)}
 }
 
 func (c *paneClient) targetStale(ctx context.Context, run db.Run) bool {
@@ -169,17 +164,7 @@ func (c *paneClient) targetStale(ctx context.Context, run db.Run) bool {
 		return true
 	}
 	if other, err := c.agent(ctx, pane); err == nil && other != nil {
-		terminal, name := trimmed(run.TerminalID), trimmed(run.AgentName)
-		if terminal != "" && name != "" && other.TerminalID != nil && strings.TrimSpace(*other.TerminalID) == terminal && strings.TrimSpace(other.Name) == name {
-			return false
-		}
-		known, theirs := trimmed(run.NativeSessionID), sessionOf(*other)
-		if known != "" && theirs != "" && known != theirs {
-			return true
-		}
-		if theirs != "" {
-			return false
-		}
+		return ports.JudgePaneOwnership(runIdentity(run), other.PaneIdentity()) != ports.PaneOwnershipOwn
 	}
 	ours := trimmed(run.NativeSessionID)
 	if ours == "" {
@@ -189,12 +174,11 @@ func (c *paneClient) targetStale(ctx context.Context, run db.Run) bool {
 	if err != nil {
 		return false
 	}
-	for _, a := range agents {
-		if a.PaneID != pane && sessionOf(a) == ours {
-			return true
-		}
+	identities := make([]ports.PaneIdentity, len(agents))
+	for i, a := range agents {
+		identities[i] = a.PaneIdentity()
 	}
-	return false
+	return ports.PaneSessionElsewhere(ours, pane, identities)
 }
 
 func (c *paneClient) executionTarget(ctx context.Context, run db.Run) (string, error) {

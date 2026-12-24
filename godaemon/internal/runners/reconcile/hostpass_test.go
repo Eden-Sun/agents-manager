@@ -56,7 +56,8 @@ func TestNr1791RenamedRunIgnoresReusedNamesAndProjectLabels(t *testing.T) {
 	oldName := agentName("local", bot)
 	run := pe.insertRun(bot, "running", &root, oldName)
 	pe.exec("UPDATE projects SET label='changed' WHERE id='p-local'")
-	pe.herdr.setAgents(agent("renamed", root, "working"), agent(oldName, stranger, "idle"))
+	pe.exec("UPDATE runs SET native_session_id='sess-root' WHERE id=?", run)
+	pe.herdr.setAgents(withSession(agent("renamed", root, "working"), "sess-root"), agent(oldName, stranger, "idle"))
 	pe.mustReconcile()
 	kept := pe.runOf(bot)
 	if kept.ID != run || opt(kept.PaneID) != root.id || opt(kept.AgentName) != "renamed" || len(pe.children()) != 0 {
@@ -137,12 +138,13 @@ func TestNr1791ParentReplacementRequiresExplicitOwnershipAfterParentRename(t *te
 	old := pe.herdr.tab(ws)
 	next := pe.herdr.tab(ws)
 	parent := pe.bot("alfa", "claude", "p-local")
-	pe.insertRun(parent, "running", &root, "stale-name")
+	parentRun := pe.insertRun(parent, "running", &root, "stale-name")
+	pe.exec("UPDATE runs SET terminal_id='term-parent' WHERE id=?", parentRun)
 	child, _ := pe.child(parent, "old", "stale-name-old", old)
 	pe.herdr.closePane(old.id)
 	successor := agent("changed-successor", next, "idle")
 	successor.TabID = root.tab
-	agents := []ports.HerdrAgentInfo{agent("changed", root, "idle"), successor}
+	agents := []ports.HerdrAgentInfo{withTerminal(agent("changed", root, "idle"), "term-parent"), successor}
 	for _, c := range []struct {
 		owner string
 		want  bool
