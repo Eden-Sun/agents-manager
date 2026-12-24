@@ -59,10 +59,6 @@ func manual(id, severity, target string, key *string, reason string) FixAction {
 	return FixAction{ID: id, Action: Manual, Severity: severity, Target: target, Key: key, Reason: reason}
 }
 
-func Build(m *Manifest, values *Values, issues []Issue) Plan {
-	return BuildOn(m, values, issues, nil)
-}
-
 func BuildOn(m *Manifest, values *Values, issues []Issue, os *string) Plan {
 	ids := make(map[string]bool, len(issues))
 	for _, i := range issues {

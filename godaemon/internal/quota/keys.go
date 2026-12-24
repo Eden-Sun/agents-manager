@@ -171,13 +171,3 @@ type HostInfo struct {
 	IsLocal   bool
 	Connected bool
 }
-
-func PollableHosts(all []HostInfo) []string {
-	var out []string
-	for _, h := range all {
-		if h.IsLocal || h.Connected {
-			out = append(out, h.Name)
-		}
-	}
-	return out
-}

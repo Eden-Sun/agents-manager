@@ -127,14 +127,6 @@ func (s *Session) sh(ctx context.Context, script string, timeout time.Duration, 
 	return Out{Code: code, Stdout: body}, nil
 }
 
-func (r Runner) Sh(ctx context.Context, host ports.HostID, script string, timeout time.Duration) (Out, error) {
-	s, err := r.Open(ctx, host)
-	if err != nil {
-		return Out{}, err
-	}
-	return s.sh(ctx, script, timeout, false)
-}
-
 func gitScript(dir string, args []string) string {
 	var script strings.Builder
 	script.WriteString("git -C " + hosts.SHQuote(dir))

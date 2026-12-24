@@ -351,29 +351,6 @@ func (a *API) View(ctx context.Context, key string) (map[string]any, *apierr.Err
 	return v, nil
 }
 
-func (a *API) List(ctx context.Context, projectID string) ([]map[string]any, *apierr.Error) {
-	var out []map[string]any
-	err := a.store.Read(func(q db.CoreConn) error {
-		rows, err := ListSchedules(ctx, q, projectID)
-		if err != nil {
-			return err
-		}
-		out = make([]map[string]any, 0, len(rows))
-		for i := range rows {
-			v, err := a.withOpen(ctx, q, &rows[i])
-			if err != nil {
-				return err
-			}
-			out = append(out, v)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, dbErr(err)
-	}
-	return out, nil
-}
-
 func ScheduleJSON(s *Schedule) map[string]any {
 	var spec any
 	if err := serdejson.UnmarshalString(s.SpecJSON, &spec); err != nil {
@@ -816,36 +793,6 @@ func insertManual(ctx context.Context, q db.CoreConn, s *Schedule, crid *string,
 		return "", err
 	}
 	return occ.ID, nil
-}
-
-func (a *API) History(ctx context.Context, key string, limit, offset int64) (map[string]any, *apierr.Error) {
-	if limit < 1 || limit > 100 || offset < 0 {
-		return nil, badRequest("limit 要在 1 到 100 之間，offset 不能是負的")
-	}
-	s, e := a.head(ctx, key)
-	if e != nil {
-		return nil, e
-	}
-	var out []any
-	err := a.store.Read(func(q db.CoreConn) error {
-		rows, err := History(ctx, q, s.ID, limit, offset)
-		if err != nil {
-			return err
-		}
-		out = make([]any, 0, len(rows))
-		for i := range rows {
-			v, err := OccurrenceView(ctx, q, &rows[i])
-			if err != nil {
-				return err
-			}
-			out = append(out, v)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, dbErr(err)
-	}
-	return map[string]any{"occurrences": out, "limit": limit, "offset": offset}, nil
 }
 
 func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID string) (map[string]any, *apierr.Error) {
