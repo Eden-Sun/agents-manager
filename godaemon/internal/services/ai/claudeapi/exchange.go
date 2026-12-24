@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,14 @@ func transportError(parent, call context.Context, err error) *Error {
 	return &Error{Kind: KindNetwork}
 }
 
+func anthropicEndpoint(endpoint string) *Error {
+	u, err := url.Parse(endpoint)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.User != nil {
+		return &Error{Kind: KindBadConfig, Detail: "[claude_api] endpoint 必須是 https:// 開頭的完整網址，且不能含帳號或密碼；請到設定改成 https 網址（金鑰沒有送出）"}
+	}
+	return nil
+}
+
 func post(ctx context.Context, port ports.APIHTTPPort, endpoint string, body []byte, header http.Header) (*http.Response, error) {
 	if port == nil {
 		return nil, errors.New("api http port is not wired")
@@ -69,6 +78,9 @@ func budget(ctx context.Context, d time.Duration) (context.Context, context.Canc
 }
 
 func (c Client) Send(ctx context.Context, r Request) (Outcome, *Usage, *Error) {
+	if e := anthropicEndpoint(r.Endpoint); e != nil {
+		return Outcome{}, nil, e
+	}
 	body, err := r.Body()
 	if err != nil {
 		return Outcome{}, nil, &Error{Kind: KindBadConfig, Detail: "request could not be encoded"}
