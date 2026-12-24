@@ -42,8 +42,8 @@ func TestAChildReadsItsOwnScopeAndNothingElse(t *testing.T) {
 			t.Errorf("%s: %d %s", tc.far, w.Code, w.Body)
 		}
 	}
-	if len(e.upstream) != 0 {
-		t.Errorf("forwarded %v", e.upstream)
+	if len(e.upstream()) != 0 {
+		t.Errorf("forwarded %v", e.upstream())
 	}
 }
 

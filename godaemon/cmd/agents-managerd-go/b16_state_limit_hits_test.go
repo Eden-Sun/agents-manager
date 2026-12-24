@@ -37,7 +37,7 @@ func TestStateStillReturnsItsProjectsWhenTheLimitHitBatchCannotReadRuns(t *testi
 	}
 	c.lcErr.hits.c = &core{store: broken, run: c.run, rt: c.rt}
 	after := state()
-	if got := w77LimitHit(t, after, "b7-b"); got != nil || len(e.upstream) != 0 {
-		t.Fatalf("broken batch: hit %v, upstream calls %v", got, e.upstream)
+	if got := w77LimitHit(t, after, "b7-b"); got != nil || len(e.upstream()) != 0 {
+		t.Fatalf("broken batch: hit %v, upstream calls %v", got, e.upstream())
 	}
 }

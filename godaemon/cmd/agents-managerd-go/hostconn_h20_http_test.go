@@ -21,8 +21,8 @@ func TestStateHTTPTracksIndependentConnectionTransitions(t *testing.T) {
 		if v["connected"] != main || v["default_connected"] != def {
 			t.Fatalf("%s: connected=%v default_connected=%v, want %v %v", step, v["connected"], v["default_connected"], main, def)
 		}
-		if len(e.upstream) != 0 {
-			t.Fatalf("%s: state was forwarded: %v", step, e.upstream)
+		if len(e.upstream()) != 0 {
+			t.Fatalf("%s: state was forwarded: %v", step, e.upstream())
 		}
 	}
 	in := e.c.events.in

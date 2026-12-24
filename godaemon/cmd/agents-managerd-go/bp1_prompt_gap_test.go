@@ -36,7 +36,6 @@ type bp1Env struct {
 	c         *core
 	handler   http.Handler
 	unhandled *depstest.Unhandled
-	upstream  []string
 }
 
 func bp1Core(t *testing.T) *bp1Env {
@@ -44,16 +43,11 @@ func bp1Core(t *testing.T) *bp1Env {
 	e := &bp1Env{t: t, c: shadowCore(t, nil)}
 	apibotExec(t, e.c, bp1Seed)
 	e.unhandled = depstest.Live(t, deps.Deps{DB: e.c.conn, UIToken: auth.Fixed(bp1UIToken)})
-	e.serve(routes.Handler(http.NotFoundHandler()))
+	e.handler = routes.Handler(http.NotFoundHandler())
 	return e
 }
 
-func (e *bp1Env) serve(h http.Handler) {
-	e.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h.ServeHTTP(w, r)
-		e.upstream = e.unhandled.Seen()
-	})
-}
+func (e *bp1Env) upstream() []string { return e.unhandled.Seen() }
 
 func bp1AsBot(id, token string) http.Header {
 	return http.Header{"X-Am-Bot-Id": {id}, "X-Am-Bot-Token": {token}}
@@ -133,9 +127,9 @@ func (e *bp1Env) wantUnhandled(what string) {
 		header := bp1AsBot("bp1-a", "bp1-token-a")
 		header["X-Twice"] = []string{"one", "two"}
 		header.Set("Content-Type", "application/json; charset=utf-8")
-		before := len(e.upstream)
+		before := len(e.upstream())
 		w := e.post(path, body, header)
-		if got := e.upstream[before:]; !slices.Equal(got, []string{"POST " + route}) {
+		if got := e.upstream()[before:]; !slices.Equal(got, []string{"POST " + route}) {
 			e.t.Errorf("%s: %s must reach no Go handler exactly once, got %v and %d %s", what, body, got, w.Code, w.Body)
 			continue
 		}
@@ -150,8 +144,8 @@ func TestABotPromptIsAnsweredByGoWhenEveryPortOfTheRealCoreIsWired(t *testing.T)
 	e := bp1Core(t)
 	w := e.post("/api/bots/bp1-b/prompt", `{"text":"please answer","client_request_id":"bp1-wired","expect_result":true}`, bp1AsBot("bp1-a", "bp1-token-a"))
 	v := e.json(w)
-	if w.Code != http.StatusOK || v["delivery"] != "queued" || v["turn_id"] == nil || len(e.upstream) != 0 {
-		t.Fatalf("%d %s, forwarded %+v", w.Code, w.Body, e.upstream)
+	if w.Code != http.StatusOK || v["delivery"] != "queued" || v["turn_id"] == nil || len(e.upstream()) != 0 {
+		t.Fatalf("%d %s, forwarded %+v", w.Code, w.Body, e.upstream())
 	}
 	if e.count("SELECT COUNT(*) FROM relay_requests WHERE id=? AND to_turn_id=?", v["request_id"], v["turn_id"]) != 1 || e.count("SELECT COUNT(*) FROM turns") != 1 {
 		t.Fatalf("the request and its queued turn are stored once: %s", w.Body)

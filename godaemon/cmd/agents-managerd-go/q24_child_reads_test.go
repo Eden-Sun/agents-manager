@@ -41,11 +41,11 @@ func TestQ24ChildReadsRequireTheAGMRole(t *testing.T) {
 	for _, route := range q24Paths {
 		t.Run(route, func(t *testing.T) {
 			path := b2Path("GET " + route)
-			before := len(e.upstream)
+			before := len(e.upstream())
 			for _, method := range []string{http.MethodGet, http.MethodHead} {
 				w := e.as(b1Proof(), method, path)
-				if w.Code != http.StatusForbidden || len(e.upstream) != before {
-					t.Fatalf("%s returned %d with %d upstream calls", method, w.Code, len(e.upstream)-before)
+				if w.Code != http.StatusForbidden || len(e.upstream()) != before {
+					t.Fatalf("%s returned %d with %d upstream calls", method, w.Code, len(e.upstream())-before)
 				}
 				if method == http.MethodGet {
 					var body struct {
@@ -59,7 +59,7 @@ func TestQ24ChildReadsRequireTheAGMRole(t *testing.T) {
 			}
 			w := e.as(map[string]string{"X-AM-Token": bp1UIToken}, http.MethodGet, path)
 			if w.Code == http.StatusForbidden {
-				t.Fatalf("user was refused: %d, %d upstream calls", w.Code, len(e.upstream)-before)
+				t.Fatalf("user was refused: %d, %d upstream calls", w.Code, len(e.upstream())-before)
 			}
 		})
 	}
@@ -78,20 +78,20 @@ func TestQ24ChildReadsValidateTheProofBeforeRefusing(t *testing.T) {
 		{"valid", b1Proof(), http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			before := len(e.upstream)
+			before := len(e.upstream())
 			w := e.as(tc.headers, http.MethodGet, "/api/supervisor/state")
-			if w.Code != tc.status || len(e.upstream) != before {
-				t.Fatalf("returned %d, want %d, with %d upstream calls", w.Code, tc.status, len(e.upstream)-before)
+			if w.Code != tc.status || len(e.upstream()) != before {
+				t.Fatalf("returned %d, want %d, with %d upstream calls", w.Code, tc.status, len(e.upstream())-before)
 			}
 		})
 	}
 	apibotExec(t, e.c, "UPDATE child_credentials SET state='pending'")
-	if w := e.as(b1Proof(), http.MethodGet, "/api/supervisor/state"); w.Code != http.StatusConflict || len(e.upstream) != 0 {
-		t.Fatalf("pending proof returned %d with %d upstream calls", w.Code, len(e.upstream))
+	if w := e.as(b1Proof(), http.MethodGet, "/api/supervisor/state"); w.Code != http.StatusConflict || len(e.upstream()) != 0 {
+		t.Fatalf("pending proof returned %d with %d upstream calls", w.Code, len(e.upstream()))
 	}
 	deps.SetChildAuthenticator(nil)
-	if w := e.as(b1Proof(), http.MethodGet, "/api/supervisor/state"); w.Code != http.StatusServiceUnavailable || len(e.upstream) != 0 {
-		t.Fatalf("unwired auth returned %d with %d upstream calls", w.Code, len(e.upstream))
+	if w := e.as(b1Proof(), http.MethodGet, "/api/supervisor/state"); w.Code != http.StatusServiceUnavailable || len(e.upstream()) != 0 {
+		t.Fatalf("unwired auth returned %d with %d upstream calls", w.Code, len(e.upstream()))
 	}
 }
 
@@ -127,14 +127,14 @@ func TestQ24PreservesLocalReadersAndOrdinaryBotAuthorization(t *testing.T) {
 	e := b3Core(t)
 	path := "/api/search/messages?q=q24"
 	user := map[string]string{"X-AM-Token": bp1UIToken}
-	if w := e.as(user, http.MethodGet, path); w.Code != http.StatusOK || len(e.upstream) != 0 {
-		t.Fatalf("local user read returned %d with %d upstream calls", w.Code, len(e.upstream))
+	if w := e.as(user, http.MethodGet, path); w.Code != http.StatusOK || len(e.upstream()) != 0 {
+		t.Fatalf("local user read returned %d with %d upstream calls", w.Code, len(e.upstream()))
 	}
 	bot := map[string]string{"X-AM-Bot-Id": "b7-b", "X-AM-Bot-Token": "b7-token"}
 	w := e.as(bot, http.MethodGet, path)
 	var body map[string]string
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusForbidden ||
-		body["reason"] != "role_required" || body["bot_id"] != "b7-b" || len(e.upstream) != 0 {
-		t.Fatalf("ordinary bot returned %d %s with %d upstream calls", w.Code, w.Body, len(e.upstream))
+		body["reason"] != "role_required" || body["bot_id"] != "b7-b" || len(e.upstream()) != 0 {
+		t.Fatalf("ordinary bot returned %d %s with %d upstream calls", w.Code, w.Body, len(e.upstream()))
 	}
 }

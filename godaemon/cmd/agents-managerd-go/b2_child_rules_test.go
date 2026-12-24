@@ -206,10 +206,10 @@ func TestAChildRowThatIsServedByGoIsAnsweredWithoutRust(t *testing.T) {
 			if strings.HasPrefix(key, "POST /relay/spawn/") || key == "POST /relay/pane" {
 				e.replayRelay()
 			}
-			before := len(e.upstream)
+			before := len(e.upstream())
 			w := e.as(b1Proof(), b2Method(key), b2Path(key))
-			if len(e.upstream) != before {
-				t.Fatalf("served by Go but reached no Go handler: %v (%d)", e.upstream[before:], w.Code)
+			if len(e.upstream()) != before {
+				t.Fatalf("served by Go but reached no Go handler: %v (%d)", e.upstream()[before:], w.Code)
 			}
 			if w.Code == http.StatusUnauthorized || strings.Contains(w.Body.String(), "user_only") || strings.Contains(w.Body.String(), "child_scope_denied") {
 				t.Fatalf("the child was refused by the gate: %d %s", w.Code, w.Body)
@@ -225,10 +225,10 @@ func TestAChildRowThatIsRefusedIsForbiddenAndNeverForwarded(t *testing.T) {
 		}
 		t.Run(key, func(t *testing.T) {
 			e := b3Core(t)
-			before := len(e.upstream)
+			before := len(e.upstream())
 			w := e.as(b1Proof(), b2Method(key), b2Path(key))
-			if w.Code != http.StatusForbidden || len(e.upstream) != before {
-				t.Fatalf("%d %s (forwarded %v), want 403 with no forward", w.Code, w.Body, len(e.upstream) != before)
+			if w.Code != http.StatusForbidden || len(e.upstream()) != before {
+				t.Fatalf("%d %s (forwarded %v), want 403 with no forward", w.Code, w.Body, len(e.upstream()) != before)
 			}
 			if b2Method(key) != http.MethodGet && !strings.Contains(w.Body.String(), "child_scope_denied") {
 				t.Fatalf("a child write is denied as child_scope_denied, got %s", w.Body)
@@ -264,29 +264,29 @@ func TestAChildRowThatIsLeftToItsOwnRouteGetsTheLiveAnswer(t *testing.T) {
 				t.Fatalf("%s has no pinned live answer", key)
 			}
 			e := b3Core(t)
-			before := len(e.upstream)
+			before := len(e.upstream())
 			w := e.as(b1Proof(), b2Method(key), b2Path(key))
 			var unhandled []string
 			if want == http.StatusBadGateway {
 				unhandled = []string{b2Method(key) + " " + b2Path(key)}
 			}
-			if w.Code != want || !slices.Equal(e.upstream[before:], unhandled) {
-				t.Fatalf("%d %s (unhandled %v), want %d with unhandled %v", w.Code, w.Body, e.upstream[before:], want, unhandled)
+			if w.Code != want || !slices.Equal(e.upstream()[before:], unhandled) {
+				t.Fatalf("%d %s (unhandled %v), want %d with unhandled %v", w.Code, w.Body, e.upstream()[before:], want, unhandled)
 			}
 		})
 	}
 }
 
 func b2Fallback(e *b1Env) {
-	e.serve(routes.Handler(deps.ProtectChildRoleReads(e.unhandled)))
+	e.handler = routes.Handler(deps.ProtectChildRoleReads(e.unhandled))
 }
 
 func TestAChildReadThatIsNotInTheTableIsRefused(t *testing.T) {
 	e := b3Core(t)
 	b2Fallback(e)
-	before := len(e.upstream)
-	if w := e.as(b1Proof(), http.MethodGet, "/api/b2-unlisted-read"); w.Code != http.StatusForbidden || len(e.upstream) != before {
-		t.Fatalf("unlisted read %d (forwarded %d)", w.Code, len(e.upstream)-before)
+	before := len(e.upstream())
+	if w := e.as(b1Proof(), http.MethodGet, "/api/b2-unlisted-read"); w.Code != http.StatusForbidden || len(e.upstream()) != before {
+		t.Fatalf("unlisted read %d (forwarded %d)", w.Code, len(e.upstream())-before)
 	}
 }
 
@@ -299,10 +299,10 @@ func TestAChildWriteToARegisteredRouteNotInTheTableIsDenied(t *testing.T) {
 	} {
 		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
 			e := b3Core(t)
-			before := len(e.upstream)
+			before := len(e.upstream())
 			w := e.as(b1Proof(), tc.method, tc.path)
-			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "child_scope_denied") || len(e.upstream) != before {
-				t.Fatalf("%d %s (forwarded %d), want 403 child_scope_denied with no forward", w.Code, w.Body, len(e.upstream)-before)
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "child_scope_denied") || len(e.upstream()) != before {
+				t.Fatalf("%d %s (forwarded %d), want 403 child_scope_denied with no forward", w.Code, w.Body, len(e.upstream())-before)
 			}
 		})
 	}

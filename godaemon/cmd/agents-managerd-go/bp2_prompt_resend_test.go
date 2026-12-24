@@ -64,8 +64,8 @@ INSERT INTO conversations(id,bot_id,created_at) VALUES('bp2-conv-new','bp1-b','t
 			if n, m := e.count("SELECT COUNT(*) FROM turns"), e.count("SELECT COUNT(*) FROM messages"); n != turns || m != messages {
 				t.Fatalf("a resend delivered again: turns %d→%d, messages %d→%d", turns, n, messages, m)
 			}
-			if sent := e.herdrWrites(); len(sent) != 0 || len(e.upstream) != 0 {
-				t.Fatalf("herdr %+v upstream %+v", sent, e.upstream)
+			if sent := e.herdrWrites(); len(sent) != 0 || len(e.upstream()) != 0 {
+				t.Fatalf("herdr %+v upstream %+v", sent, e.upstream())
 			}
 		})
 	}
