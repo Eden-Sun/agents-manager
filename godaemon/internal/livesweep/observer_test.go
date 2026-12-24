@@ -96,6 +96,7 @@ func (d agyDeps) Read(_ context.Context, _, pane, _ string, _ uint32) (string, b
 type noCompaction struct{}
 
 func (noCompaction) Update(string, *string, string, uint64) (string, bool) { return "", false }
+func (noCompaction) Unapply(string)                                        {}
 
 func newObserver(t *testing.T) (*Observer, *src, *db.CoreStore) {
 	t.Helper()

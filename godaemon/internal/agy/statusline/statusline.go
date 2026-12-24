@@ -477,6 +477,12 @@ func (c *Compactions) ForgetPreCompact(runID string) {
 	delete(c.before, runID)
 }
 
+func (c *Compactions) Unapply(runID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.applied, runID)
+}
+
 func (c *Compactions) Update(runID string, statusJSON *string, screen string, sizeFallback uint64) (string, bool) {
 	before, after, ok := ParseCompactionLine(screen)
 	if !ok {

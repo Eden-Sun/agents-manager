@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -72,6 +73,7 @@ func loadOrCreateKey(ctx context.Context, lfs ports.LocalFS, dir string) (*ecdsa
 				return sk, nil
 			}
 		}
+		keepUnparseable(ctx, lfs, p, raw)
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
@@ -103,9 +105,22 @@ func readSubs(ctx context.Context, lfs ports.LocalFS, dir string) ([]Subscriptio
 	}
 	var subs []Subscription
 	if err := serdejson.Unmarshal(raw, &subs); err != nil {
+		keepUnparseable(ctx, lfs, subsPath(dir), raw)
 		return nil, nil
 	}
 	return subs, nil
+}
+
+func keepUnparseable(ctx context.Context, lfs ports.LocalFS, path string, raw []byte) {
+	kept := path + ".unparseable"
+	if _, err := lfs.ReadFile(ctx, kept, 0); !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err := WritePrivate(ctx, lfs, kept, raw); err != nil {
+		slog.Error("web push: a state file does not parse and could not be set aside before it is replaced", "path", path, "error", err)
+		return
+	}
+	slog.Error("web push: a state file does not parse; a copy is kept before it is replaced", "path", path, "kept", kept)
 }
 
 func loadSubs(ctx context.Context, lfs ports.LocalFS, dir string) []Subscription {

@@ -153,6 +153,8 @@ func (c *noCompaction) Update(string, *string, string, uint64) (string, bool) {
 	return c.next, c.next != ""
 }
 
+func (c *noCompaction) Unapply(string) {}
+
 type fx struct {
 	st      Store
 	live    *Live

@@ -108,9 +108,14 @@ func (b *Burst) outsideMaintenance(ctx context.Context, key, host string, wave [
 			}
 		}
 		spans, ok := b.D.Spans(ctx, earliest)
+		if !ok {
+			b.Table.clearQuiet(key)
+			slog.Error("could not read the maintenance windows; the gone burst is kept for the next exit to re-evaluate", "host", host, "agents", len(wave))
+			return nil
+		}
 		var kept, dropped []Gone
 		for _, g := range wave {
-			if ok && !b.inSpan(spans, g.At) {
+			if !b.inSpan(spans, g.At) {
 				kept = append(kept, g)
 			} else {
 				dropped = append(dropped, g)
