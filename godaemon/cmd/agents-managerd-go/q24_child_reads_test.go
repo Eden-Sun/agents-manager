@@ -97,7 +97,11 @@ func TestQ24ChildReadsValidateTheProofBeforeRefusing(t *testing.T) {
 
 func TestQ24ChildReadsAreRefusedOnTheCleanupPath(t *testing.T) {
 	e := b3Core(t)
-	upstream := deps.Current().Upstream
+	calls := 0
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusTeapot)
+	})
 	for _, tc := range []struct {
 		name, path string
 		handler    http.Handler
@@ -106,14 +110,14 @@ func TestQ24ChildReadsAreRefusedOnTheCleanupPath(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e.handler = tc.handler
-			before := len(e.upstream)
+			before := calls
 			w := e.as(b1Proof(), http.MethodGet, tc.path)
-			if w.Code != http.StatusForbidden || len(e.upstream) != before {
-				t.Fatalf("returned %d with %d upstream calls", w.Code, len(e.upstream)-before)
+			if w.Code != http.StatusForbidden || calls != before {
+				t.Fatalf("returned %d with %d upstream calls", w.Code, calls-before)
 			}
 			w = e.as(map[string]string{"X-AM-Token": bp1UIToken}, http.MethodGet, tc.path)
-			if w.Code != http.StatusTeapot || len(e.upstream) != before+1 {
-				t.Fatalf("user returned %d with %d upstream calls", w.Code, len(e.upstream)-before)
+			if w.Code != http.StatusTeapot || calls != before+1 {
+				t.Fatalf("user returned %d with %d upstream calls", w.Code, calls-before)
 			}
 		})
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,12 +52,12 @@ func TestRelayKidsInTheComposedCoreRefusesARestrictedShareBot(t *testing.T) {
 	}
 }
 
-func TestRelayKidsWithNoStatuslineSourceIsAnsweredByRust(t *testing.T) {
+func TestRelayKidsWithNoStatuslineSourceReachesNoGoHandler(t *testing.T) {
 	e := b1Core(t)
 	e.runtime(func(rt *apicore.Runtime) { rt.Statuslines = nil })
 	before := len(e.upstream)
 	w := e.kids("b7-b", "b7-token")
-	if w.Code != http.StatusTeapot || len(e.upstream) != before+1 || e.upstream[before].uri != "http://127.0.0.1/relay/kids" {
-		t.Fatalf("%d %q (forwarded %d), want one forward to Rust", w.Code, w.Body.String(), len(e.upstream)-before)
+	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "not_handled_in_go") || !slices.Equal(e.upstream[before:], []string{"POST /relay/kids"}) {
+		t.Fatalf("%d %q (forwarded %d), want 502 with one unhandled request", w.Code, w.Body.String(), len(e.upstream)-before)
 	}
 }

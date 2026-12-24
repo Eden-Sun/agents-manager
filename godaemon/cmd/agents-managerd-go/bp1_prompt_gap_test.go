@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -15,6 +13,7 @@ import (
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expectreq"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
@@ -32,35 +31,28 @@ INSERT INTO conversations(id,bot_id,created_at) VALUES('bp1-conv-b','bp1-b','t')
 `
 )
 
-type bp1Forward struct {
-	method, uri, host, body string
-	header                  http.Header
-}
-
 type bp1Env struct {
-	t        *testing.T
-	c        *core
-	handler  http.Handler
-	upstream []bp1Forward
+	t         *testing.T
+	c         *core
+	handler   http.Handler
+	unhandled *depstest.Unhandled
+	upstream  []string
 }
 
 func bp1Core(t *testing.T) *bp1Env {
 	t.Helper()
 	e := &bp1Env{t: t, c: shadowCore(t, nil)}
 	apibotExec(t, e.c, bp1Seed)
-	deps.Configure(deps.Deps{DB: e.c.conn, UIToken: auth.Fixed(bp1UIToken), Standalone: true, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("the forwarded body is unreadable: %v", err)
-		}
-		e.upstream = append(e.upstream, bp1Forward{r.Method, r.RequestURI, r.Host, string(body), r.Header.Clone()})
-		w.Header().Set("X-From", "rust")
-		w.WriteHeader(http.StatusTeapot)
-		_, _ = w.Write([]byte(`{"from":"rust"}`))
-	})})
-	t.Cleanup(deps.Reset)
-	e.handler = routes.Handler(http.NotFoundHandler())
+	e.unhandled = depstest.Live(t, deps.Deps{DB: e.c.conn, UIToken: auth.Fixed(bp1UIToken)})
+	e.serve(routes.Handler(http.NotFoundHandler()))
 	return e
+}
+
+func (e *bp1Env) serve(h http.Handler) {
+	e.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		e.upstream = e.unhandled.Seen()
+	})
 }
 
 func bp1AsBot(id, token string) http.Header {
@@ -129,9 +121,10 @@ func (e *bp1Env) nothingDone(what string) {
 	}
 }
 
-func (e *bp1Env) wantForwardedWhole(what string) {
+func (e *bp1Env) wantUnhandled(what string) {
 	e.t.Helper()
-	const path = "/api/bots/bp1-b/prompt?trace=%E4%B8%AD"
+	const route = "/api/bots/bp1-b/prompt"
+	const path = route + "?trace=%E4%B8%AD"
 	for _, body := range []string{
 		`{"text":"請看 <a> & \u0000 這段","client_request_id":"bp1-expect","expect_result":true,"track":"T-1","unknown_key":[1, 2]}`,
 		`{"text":"plain","client_request_id":"bp1-plain","queue_if_busy":true}`,
@@ -142,16 +135,12 @@ func (e *bp1Env) wantForwardedWhole(what string) {
 		header.Set("Content-Type", "application/json; charset=utf-8")
 		before := len(e.upstream)
 		w := e.post(path, body, header)
-		if len(e.upstream) != before+1 {
-			e.t.Errorf("%s: %s must go to Rust exactly once, got %d forwards and %d %s", what, body, len(e.upstream)-before, w.Code, w.Body)
+		if got := e.upstream[before:]; !slices.Equal(got, []string{"POST " + route}) {
+			e.t.Errorf("%s: %s must reach no Go handler exactly once, got %v and %d %s", what, body, got, w.Code, w.Body)
 			continue
 		}
-		got := e.upstream[before]
-		if got.method != http.MethodPost || got.uri != "http://127.0.0.1"+path || got.host != "127.0.0.1" || got.body != body || !maps.EqualFunc(got.header, header, slices.Equal) {
-			e.t.Errorf("%s: forwarded request changed: %+v, sent %s %v", what, got, body, header)
-		}
-		if w.Code != http.StatusTeapot || w.Body.String() != `{"from":"rust"}` || w.Header().Get("X-From") != "rust" {
-			e.t.Errorf("%s: the answer must be Rust's, got %d %s", what, w.Code, w.Body)
+		if w.Code != http.StatusBadGateway || w.Body.String() != `{"error":"not_handled_in_go","method":"POST","path":"`+route+`"}` {
+			e.t.Errorf("%s: the answer must say no Go handler took it, got %d %s", what, w.Code, w.Body)
 		}
 	}
 	e.nothingDone(what)
@@ -169,7 +158,7 @@ func TestABotPromptIsAnsweredByGoWhenEveryPortOfTheRealCoreIsWired(t *testing.T)
 	}
 }
 
-func TestEachMissingBotPromptPortForwardsTheWholeRequestToRust(t *testing.T) {
+func TestEachMissingBotPromptPortLeavesThePromptUnhandled(t *testing.T) {
 	fields := reflect.TypeFor[apicore.BotPromptPorts]()
 	typedNil := map[string]any{
 		"Starter": (*apiMemberStarter)(nil), "Claims": (*apiRelayCluster)(nil), "Intercept": (*apiIntercept)(nil), "Requests": (*expectreq.Store)(nil),
@@ -188,13 +177,13 @@ func TestEachMissingBotPromptPortForwardsTheWholeRequestToRust(t *testing.T) {
 			t.Run(name+" "+how, func(t *testing.T) {
 				e := bp1Core(t)
 				e.runtime(func(rt *apicore.Runtime) { reflect.ValueOf(&rt.BotPromptPorts).Elem().FieldByName(name).Set(value) })
-				e.wantForwardedWhole(name + " " + how)
+				e.wantUnhandled(name + " " + how)
 			})
 		}
 	}
 }
 
-func TestAWiredBotPromptPortWhoseOwnDependencyIsMissingForwardsToRust(t *testing.T) {
+func TestAWiredBotPromptPortWhoseOwnDependencyIsMissingLeavesThePromptUnhandled(t *testing.T) {
 	for name, drop := range map[string]func(*core){
 		"member starter":    func(c *core) { c.events.project = nil },
 		"cluster claims":    func(c *core) { c.run.quotaStore = nil },
@@ -204,7 +193,7 @@ func TestAWiredBotPromptPortWhoseOwnDependencyIsMissingForwardsToRust(t *testing
 		t.Run(name, func(t *testing.T) {
 			e := bp1Core(t)
 			drop(e.c)
-			e.wantForwardedWhole(name)
+			e.wantUnhandled(name)
 		})
 	}
 }

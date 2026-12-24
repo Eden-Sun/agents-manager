@@ -94,8 +94,8 @@ func TestStartAndRestartStayOffWhileAnyPartOfTheLifecycleIsMissing(t *testing.T)
 			for _, route := range []string{"start", "restart"} {
 				forwarded := len(e.upstream)
 				w := e.send(http.MethodPost, "/api/bots/w72-b/"+route+"?resume=fresh", "")
-				if w.Code != http.StatusTeapot || len(e.upstream) != forwarded+1 || e.upstream[forwarded].uri != "http://127.0.0.1/api/bots/w72-b/"+route+"?resume=fresh" {
-					t.Errorf("%s of a bot whose run is %s without %s must be left to Rust, got %d %s", route, state, dep, w.Code, w.Body)
+				if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "not_handled_in_go") || !slices.Equal(e.upstream[forwarded:], []string{"POST /api/bots/w72-b/" + route}) {
+					t.Errorf("%s of a bot whose run is %s without %s must reach no Go handler, got %d %s", route, state, dep, w.Code, w.Body)
 				}
 			}
 			restore()

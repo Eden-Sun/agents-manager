@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -18,7 +20,7 @@ func TestPeersForTrackFallsBackAsAWholeWhenQuotaSourcesDiverge(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := e.send(http.MethodGet, path, "")
-	if got.Code != http.StatusTeapot || len(e.upstream) != 1 || e.upstream[0].uri != "http://127.0.0.1"+path || e.upstream[0].method != http.MethodGet {
+	if got.Code != http.StatusBadGateway || !strings.Contains(got.Body.String(), "not_handled_in_go") || !slices.Equal(e.upstream, []string{"GET /api/projects/bp1-p/peers"}) {
 		t.Fatalf("response=%d %s forwards=%d", got.Code, got.Body, len(e.upstream))
 	}
 }
