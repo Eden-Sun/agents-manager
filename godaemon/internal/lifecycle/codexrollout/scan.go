@@ -871,6 +871,8 @@ func scanOpenFile(
 		if plan.Previous != nil && plan.Previous.Candidate.LatestMatch != nil {
 			floor = *plan.Previous.Candidate.LatestMatch
 		}
+	case planOverCapHit:
+		return scanResult{}, errors.New("an over-cap cache hit is answered without scanning")
 	case planScanFrom:
 		floor = plan.Floor
 	default:
@@ -1554,6 +1556,8 @@ func (s *Scanner) appendObservation(
 		if cand.FirstSeenMatch != nil && *cand.FirstSeenMatch < x {
 			x = *cand.FirstSeenMatch
 		}
+	case EntryIncompleteOverCap:
+		return failedClosed(cache, identity, reader)
 	}
 
 	var suffix string
@@ -1589,6 +1593,8 @@ func (s *Scanner) appendObservation(
 			BytesRead:   reader.bytesRead,
 			ChunksRead:  len(rs.chunks),
 		}
+	case EntryIncompleteOverCap:
+		return outcomeNone(reader.bytesRead)
 	default:
 		return outcomeNone(reader.bytesRead)
 	}
