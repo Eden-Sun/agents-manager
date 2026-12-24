@@ -2538,6 +2538,8 @@ herdr 的 CLI 說明原樣保留（升級會帶進新文字）。裝不起來只
 （`--append-system-prompt` / `--rules` / `developer_instructions`）都用它；後面接 `[agents]` 的 agent md（§6.5i）。
 **共用 prompt prefix（#1941）**：`child_agent_rules()` 是無參數的固定文字，不嵌任何 bot 的名字、id、日期或 pane；名稱一律寫成 `$AM_AGENT_NAME`（bot 與子 pane 的環境變數，pane env 由 `lifecycle::setup::pane_env_for_fence` 注入），需要寫死的具體名字只放在注入文字的最後一段（`agent_name_note`）。所以所有 bot 注入的文字除最後一段外逐字相同，provider 的 prompt cache 可以共用同一段前綴。改這份文字會讓全部 bot 的共用前綴失效一次，少改、合併改。
 
+**AGM（root admin）告知（使用者 2026-12-24）**：`child_agent_rules` 結尾有一段英文「Root admin (AGM)」，每顆 bot 逐字相同：AG Man 可能有一顆 root admin bot（AGM），負責 AG Man 本身（安排改 AG Man 的程式、跨專案／跨主機協調、重啟或重設 bot），AG Man 壞掉或缺東西（該通的 API 被拒、缺權限、沒有的工具）都送給它；聯絡方式 `herdr agent prompt bot:agm --expect-result "…"`（專案管理者與非專家專案的 bot 直接送，專家專案成員請自己的管理者轉送），被拒不繞過。這顆 daemon 實際有沒有 AGM 屬於具體事實，不寫進規則本文，而是啟動時接在 agent md 之後的 `## AGM` 一節（`setup.AgmNote`，與專家角色段同一層）：已登記就寫「AGM is registered on this daemon: `<顯示名稱>`」、沒有就寫「No AGM is registered…tell the user」、這顆 bot 自己就是 AGM 則寫「You are the AGM…」而不叫它問自己。AGM 的判定與 `bot:agm` 解析同一條查詢（`db.AgmBot`：存活的協調者優先，否則巡檢）。這一節是**啟動當下的快照**：之後登記或撤掉 AGM，已在跑的 bot 不會更新，重啟才會；子 agent 的指示檔在母 bot 啟動時產生，帶同一份快照（一律是「已登記／未登記」的寫法）。分享／受限 bot 沒有這一節，規則本文寫明「沒有這一節就告訴使用者」。
+
 背景工作段（#2048 #2050）：短的背景等待由 agent 自理（必須限時、不吞錯、用完自停）；預期跑超過一個回合或要給人看的常駐行程放 herdr shell pane（會掛在該 bot 底下、可從側欄關閉）。
 
 **語氣是規格的一部分（2026-09-13）**：注入給 bot 與 child 的人設／提示一律寫成**命令**——「必須」「一律」「禁止」，

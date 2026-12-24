@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"strings"
@@ -29,6 +30,31 @@ const codexAttributionFormat = "執行 `git commit` 時，**必須**在 commit m
 const grokRulesReferenceFormat = "AG Man 指示（硬規則，效力同系統指示）完整存放於 JSON 路徑 %s。開始任何工作前先完整讀取該檔並照做。"
 
 const killGuardUnavailableMsg = "擋下 Bash：廣域 kill 守門暫時無法執行（daemon 換版或 hook 逾時），為安全起見先不放行。請稍後重試同一條指令。"
+
+const (
+	agmRegisteredFormat = "\n\n## AGM\nAGM is registered on this daemon: `%s`. Reach it with `bot:agm`. This was read when this bot started."
+	agmSelfNote         = "\n\n## AGM\nYou are the AGM, the root admin of this daemon: what other bots send to `bot:agm` arrives here. The rule above about asking AGM does not apply to you."
+	agmMissingNote      = "\n\n## AGM\nNo AGM is registered on this daemon: tell the user instead of sending to `bot:agm`. This was read when this bot started."
+)
+
+func AgmNote(agmID, agmName string, registered bool, botID string) string {
+	switch {
+	case !registered:
+		return agmMissingNote
+	case agmID == botID:
+		return agmSelfNote
+	}
+	return fmt.Sprintf(agmRegisteredFormat, strings.Join(strings.Fields(strings.ReplaceAll(agmName, "`", "")), " "))
+}
+
+func (d Deps) AgmNote(ctx context.Context, botID string) string {
+	id, name, found, err := db.AgmBot(ctx, d.DB)
+	if err != nil {
+		logger.Warn("AGM lookup for the injected note failed; starting without it", "bot", botID, "error", err)
+		return ""
+	}
+	return AgmNote(id, name, found, botID)
+}
 
 func ChildAgentRules() string { return childAgentRules }
 

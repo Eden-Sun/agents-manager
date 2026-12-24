@@ -23,6 +23,7 @@ type EnvironmentDeps interface {
 	PushUnreadableAlert(ctx context.Context, bot db.Bot, unreadable []string)
 	InstallChildInstructions(ctx context.Context, bot db.Bot, project db.Project, shimDir *string, text string) (string, bool)
 	StartupDigest(ctx context.Context, projectID, botID string) (string, bool, error)
+	AgmNote(ctx context.Context, botID string) string
 }
 
 type StartEnvironment struct {
@@ -146,7 +147,12 @@ func (s *Service) StartEnvironment(ctx context.Context, deps EnvironmentDeps, bo
 	} else if md.Configured {
 		env["AM_KEEP_CLI_DOCS"] = "1"
 	}
-	if md.Configured || md.Text != "" || bot.Kind == "grok" {
+	childWanted := md.Configured || md.Text != "" || bot.Kind == "grok"
+	if restricted == nil {
+		md.Text += deps.AgmNote(ctx, bot.ID)
+		childBase += deps.AgmNote(ctx, "")
+	}
+	if childWanted {
 		if path, ok := deps.InstallChildInstructions(ctx, bot, project, out.ShimDir, setup.ChildInstructions(childBase)); ok {
 			out.ChildInstructionsReady = true
 			env["AM_INSTRUCTIONS_FILE"] = path

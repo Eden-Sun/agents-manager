@@ -22,7 +22,6 @@ const (
 	relayMemberCandidatesSQL  = "SELECT b.id,r.id,r.agent_name,r.pane_id,b.name FROM bots b JOIN projects p ON p.id=b.project_id LEFT JOIN runs r ON r.bot_id=b.id AND r.state='running' WHERE b.project_id=(SELECT project_id FROM bots WHERE id=?) AND b.name=? AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL"
 	relayAgentCandidatesSQL   = "SELECT b.id,r.id,r.agent_name,r.pane_id,b.name FROM runs r JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=b.project_id WHERE r.state='running' AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND r.agent_name=?"
 	relayChildPendingMessage  = "找不到目標；剛啟動的 child 約數秒內會被認領，請稍後重試"
-	relayAgmBotsSQL           = "SELECT bot_id FROM (SELECT 0 AS o, bot_id FROM supervisor_roles WHERE role='responder' UNION ALL SELECT 1 AS o, bot_id FROM supervisors WHERE id='AGM') WHERE bot_id IS NOT NULL ORDER BY o"
 	relayAgmAlias             = "agm"
 	relayBotTargetMessage     = "no live bot has this id or agent name; address a bot by its id (bot:<id>, see `agm peers`) or use bot:agm to reach AGM"
 	relayNoAgmMessage         = "no AGM bot is registered on this daemon; address a bot by its id (bot:<id>)"
@@ -153,33 +152,6 @@ func relayNotFound(what, message string) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcNotFoundValue, Body: map[string]any{"error": "not_found", "what": what, "message": message}}
 }
 
-func agmBot(ctx context.Context, rt *Runtime) (*db.Bot, error) {
-	var ids []string
-	if err := rt.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, relayAgmBotsSQL)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
-				return err
-			}
-			ids = append(ids, id)
-		}
-		return rows.Err()
-	}); err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		if b, err := rt.liveBot(ctx, id); err != nil || b != nil {
-			return b, err
-		}
-	}
-	return nil, nil
-}
-
 func resolveBotTarget(ctx context.Context, rt *Runtime, sender, id string) (map[string]any, error) {
 	if id == sender {
 		return nil, bad("relay_self")
@@ -189,15 +161,24 @@ func resolveBotTarget(ctx context.Context, rt *Runtime, sender, id string) (map[
 		return nil, upstreamErr(err)
 	}
 	if b == nil && id == relayAgmAlias {
-		if b, err = agmBot(ctx, rt); err != nil {
+		var agm string
+		var found bool
+		if err := rt.Store.Read(func(q db.CoreConn) (err error) {
+			agm, _, found, err = db.AgmBot(ctx, q)
+			return err
+		}); err != nil {
 			return nil, upstreamErr(err)
 		}
-		if b == nil {
+		if !found {
 			return nil, relayNotFound("agm", relayNoAgmMessage)
 		}
-		if b.ID == sender {
+		if agm == sender {
 			return nil, bad("relay_self")
 		}
+		if err := checkRelayPolicy(ctx, rt, sender, agm); err != nil {
+			return nil, err
+		}
+		return targetReply(ctx, rt, agm)
 	}
 	if b == nil {
 		var candidates []relayCandidate

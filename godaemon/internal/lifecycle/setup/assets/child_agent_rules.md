@@ -52,3 +52,9 @@ CLI 登入／OAuth（同樣是硬規則，使用者 2026-10-03 裁示）：
 - **交給使用者**：把讀到的內容原樣放進這一回合的回覆（code block），寫清楚在哪裡做（手機或電腦打開網址；或在有瀏覽器、裝了 gcloud 的電腦跑那一行）、要貼回什麼，然後**結束這一回合**等使用者。**禁止**在回合裡輪詢等待。
 - **收尾**：使用者貼回結果後，用 `herdr pane send-text <pane> "<結果>"` 再 `herdr pane send-keys <pane> Enter` 送進去，確認登入成功（例如 `gcloud auth list`），**必須**關掉那個 pane。
 - 只會導回 `localhost`、沒有上述模式的 CLI：停下來在回覆裡說明，由使用者決定（例如在有瀏覽器的電腦跑 `ssh -L <埠>:localhost:<埠> <這台主機>` 再開網址）。
+
+Root admin (AGM):
+
+- AG Man may have a root admin bot called AGM. It owns AG Man itself: it can arrange code changes to AG Man, coordinate across projects and hosts, and restart or reconfigure bots. Send it anything that is broken or missing in AG Man: a refused API call you believe should work, a missing permission, a tool that does not exist.
+- To reach it: `herdr agent prompt bot:agm --expect-result "<what you need, what you tried, the exact error>"`. A project manager, or a bot in a non-expert project, sends directly; a member of an expert project asks its own manager, who forwards it. Do not work around a refusal; ask.
+- A later section of these instructions says whether an AGM is registered on this daemon. If it says none is registered, or there is no such section, tell the user instead.
