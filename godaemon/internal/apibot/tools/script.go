@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 )
@@ -72,7 +73,7 @@ func parseReadReply(out string) (readReply, error) {
 	case head == "AM_MISSING":
 		return readReply{kind: readMissing}, nil
 	case head == "AM_DIR":
-		return readReply{kind: readDir, names: rustLines(rest)}, nil
+		return readReply{kind: readDir, names: rustLines(lossyUTF8([]byte(rest)))}, nil
 	case head == "AM_BINARY":
 		return readReply{}, errors.New("file read failed or not UTF-8")
 	case strings.HasPrefix(head, "AM_BIG "):
@@ -82,7 +83,7 @@ func parseReadReply(out string) (readReply, error) {
 		if err != nil || size < 0 {
 			return readReply{}, errors.New("remote read returned a bad size")
 		}
-		if int64(len(rest)) != size || strings.ContainsRune(rest, '�') {
+		if int64(len(rest)) != size || !utf8.ValidString(rest) {
 			return readReply{}, errors.New("file read failed or not UTF-8")
 		}
 		return readReply{kind: readFile, text: rest}, nil
