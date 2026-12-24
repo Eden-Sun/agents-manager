@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploywait"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -32,15 +33,12 @@ type swapFixture struct {
 func swapNew(t *testing.T) *swapFixture {
 	t.Helper()
 	c := shadowCore(t, nil)
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(supUIToken), ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("swap-token"), "herdr-upgrade": auth.Fixed("herdr-token")}, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = w.Write([]byte(`{"ok":true}`))
-			return
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(supUIToken), ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("swap-token"), "herdr-upgrade": auth.Fixed("herdr-token")}})
+	t.Cleanup(func() {
+		if seen := unhandled.Seen(); len(seen) != 0 {
+			t.Errorf("requests that reached no Go handler: %v", seen)
 		}
-		w.WriteHeader(418)
-	})})
-	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "deploy,supervisor,core,bot-ops,herdr-maintenance")
+	})
 	f := &swapFixture{t, c, routes.Handler(http.NotFoundHandler())}
 	f.exec("INSERT INTO projects (id,path,label,created_at) VALUES ('swap-p','/tmp/swap','swap',?)", db.Now())
 	f.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('swap-b','swap-p','swap-b','claude','bot-token',?)", db.Now())
