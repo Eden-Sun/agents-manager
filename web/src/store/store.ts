@@ -1901,6 +1901,7 @@ export const useStore = create<StoreState>((set, get) => {
       void get().startBot(id)
       return id
     } catch (e) {
+      if (String(e).includes('request_id_reused')) settleCreateRequest(key)
       dropPlaceholder()
       get().notify('error', errText(e))
       return null
