@@ -212,7 +212,7 @@ func submitPromptID(ctx context.Context, q db.CoreConn, turn string) (string, er
 }
 
 func submitIsLate(ctx context.Context, q db.CoreConn, run db.Run, received string, prompt *string) (bool, error) {
-	rows, err := q.QueryContext(ctx, "SELECT id, native_turn_id FROM turns WHERE run_id=? AND completed_at>?", run.ID, received)
+	rows, err := q.QueryContext(ctx, "SELECT id, native_turn_id FROM turns WHERE run_id=? AND julianday(completed_at)>julianday(?)", run.ID, received)
 	if err != nil {
 		return false, err
 	}
