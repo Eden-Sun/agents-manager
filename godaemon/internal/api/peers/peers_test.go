@@ -17,6 +17,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
@@ -30,12 +31,12 @@ const uiToken = "ui-token"
 var noon = time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
 
 type world struct {
-	t        *testing.T
-	raw      *sql.DB
-	handler  http.Handler
-	resolver auth.Resolver
-	deps     Deps
-	proxied  int
+	t         *testing.T
+	raw       *sql.DB
+	handler   http.Handler
+	resolver  auth.Resolver
+	deps      Deps
+	unhandled *depstest.Unhandled
 
 	mu       sync.Mutex
 	fence    *ports.HostFence
@@ -98,16 +99,9 @@ func newWorld(t *testing.T) *world {
 		t.Fatal("every part is there")
 	}
 	t.Cleanup(Reset)
-	t.Setenv("AM_GO_P2_GROUPS", group)
 	w.resolver = auth.Resolver{DB: raw, UIToken: auth.Fixed(uiToken), Child: w}
-	deps.Configure(deps.Deps{DB: raw, DataDir: filepath.Dir(path), UIToken: auth.Fixed(uiToken), Upstream: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/healthz" {
-			w.proxied++
-			rw.WriteHeader(http.StatusTeapot)
-		}
-	})})
+	w.unhandled = depstest.Live(t, deps.Deps{DB: raw, DataDir: filepath.Dir(path), UIToken: auth.Fixed(uiToken)})
 	deps.SetChildAuthenticator(w)
-	t.Cleanup(deps.Reset)
 	w.handler = routes.Handler(http.NotFoundHandler())
 	w.exec("INSERT INTO projects(id,path,label,created_at,mode) VALUES('p1','/test/p1','p1','t','expert')")
 	w.exec("INSERT INTO projects(id,path,label,created_at,mode) VALUES('p2','/test/p2','p2','t','expert')")
@@ -162,8 +156,8 @@ func (w *world) request(who, target string) (int, map[string]any) {
 func (w *world) ok(who, target string) map[string]any {
 	w.t.Helper()
 	code, out := w.request(who, target)
-	if code != http.StatusOK || w.proxied != 0 {
-		w.t.Fatalf("%s %s = %d %v (proxied %d)", who, target, code, out, w.proxied)
+	if code != http.StatusOK || len(w.unhandled.Seen()) != 0 {
+		w.t.Fatalf("%s %s = %d %v (proxied %d)", who, target, code, out, len(w.unhandled.Seen()))
 	}
 	return out
 }
@@ -845,12 +839,11 @@ func TestQueriesAreReadLikeAxumInsteadOfLeftToTheUpstream(t *testing.T) {
 	w := newWorld(t)
 	w.bot("mgr", "manager", "")
 	for target, status := range map[string]int{"p1/peers?for=a&for=b": http.StatusBadRequest, "p1/peers?for=%FF": http.StatusOK, "p1/peers?for=%zz": http.StatusOK, "%FF/peers": http.StatusBadRequest} {
-		before := w.proxied
-		if code, _ := w.request("user", target); code != status || w.proxied != before {
-			t.Errorf("%s = %d, proxied %d, want %d", target, code, w.proxied-before, status)
+		before := len(w.unhandled.Seen())
+		if code, _ := w.request("user", target); code != status || len(w.unhandled.Seen()) != before {
+			t.Errorf("%s = %d, proxied %d, want %d", target, code, len(w.unhandled.Seen())-before, status)
 		}
 	}
-	w.proxied = 0
 	if out := w.ok("user", "p1/peers?for="); out["candidates"] == nil {
 		t.Error("an empty track is still a track:", out)
 	}
@@ -858,8 +851,8 @@ func TestQueriesAreReadLikeAxumInsteadOfLeftToTheUpstream(t *testing.T) {
 		t.Error(out)
 	}
 	Reset()
-	if code, _ := w.request("user", "p1/peers"); code != http.StatusTeapot {
-		t.Error("not configured:", code)
+	if code, out := w.request("user", "p1/peers"); code != http.StatusBadGateway || out["error"] != "not_handled_in_go" || !slices.Equal(w.unhandled.Seen(), []string{"GET /api/projects/p1/peers"}) {
+		t.Error("not configured:", code, out, w.unhandled.Seen())
 	}
 }
 
