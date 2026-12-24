@@ -272,18 +272,19 @@ func TestRotateRefusesLiveDescendantsAndInheritedPanes(t *testing.T) {
 	})
 }
 
-func TestRotateRefusesWhileAChildSpawnIsInFlight(t *testing.T) {
+func TestRotateDrainsSpawnPermitThenRotates(t *testing.T) {
 	w := newRotateWorld(t, true)
-	if err := w.gate.Reserve("b1", "spawn-1", time.Minute, nil); err != nil {
+	if err := w.gate.Reserve("b1", "spawn-1", 200*time.Millisecond, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err := w.rotate()
-	reason, body := lcReason(t, err)
-	if reason != "child_spawn_in_progress" || body["active_spawns"] == nil {
-		t.Fatalf("reason=%s body=%v", reason, body)
+	if err != nil {
+		if reason, _ := lcReason(t, err); reason != "restart_pending" {
+			t.Fatalf("reason=%s err=%v", reason, err)
+		}
 	}
-	if w.token() != oldFakeToken {
-		t.Fatal("refused rotation must not change the token")
+	if w.token() == oldFakeToken {
+		t.Fatal("rotation after drain must change the token")
 	}
 }
 

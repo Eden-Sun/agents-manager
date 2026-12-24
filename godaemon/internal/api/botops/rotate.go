@@ -58,12 +58,12 @@ func commitRotation(ctx context.Context, rt *Runtime, id string) (string, error)
 		return "", up(err)
 	}
 	defer guard.Unlock()
-	var fence *relay.RotationFence
-	defer func() {
-		if fence != nil {
-			fence.Close()
-		}
-	}()
+	fence, err := relay.BeginRotationFence(rt.Spawns, id)
+	if err != nil {
+		return "", fenceConflict(err, id)
+	}
+	defer fence.Close()
+	rt.Spawns.WaitDrain(ctx, id)
 	var intent string
 	err = rt.Store.Write(ctx, func(c db.CoreConn) error {
 		bot, err := db.Fetch[db.Bot](ctx, c, id)
@@ -78,9 +78,6 @@ func commitRotation(ctx context.Context, rt *Runtime, id string) (string, error)
 		}
 		if err := lcaux.RefuseDefaultSession(*bot); err != nil {
 			return err
-		}
-		if fence, err = relay.BeginRotationFence(rt.Spawns, id); err != nil {
-			return fenceConflict(err, id)
 		}
 		host, err := db.BotHost(ctx, c, id)
 		if err != nil {
@@ -115,11 +112,7 @@ func commitRotation(ctx context.Context, rt *Runtime, id string) (string, error)
 	return intent, nil
 }
 
-func fenceConflict(err error, id string) error {
-	var busy relay.SpawnsInFlightError
-	if errors.As(err, &busy) {
-		return conflict("child_spawn_in_progress", map[string]any{"bot_id": id, "active_spawns": busy.N})
-	}
+func fenceConflict(_ error, id string) error {
 	return conflict("credential_rotation_pending", map[string]any{"bot_id": id})
 }
 

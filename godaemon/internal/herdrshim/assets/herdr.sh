@@ -209,7 +209,8 @@ am_spawn_begin() {
         return 2
     fi
     if [ "$_rc" -ne 0 ] || [ "$_code" != 200 ]; then
-        printf 'agents-manager: credential rotation 或 daemon 暫時不可確認，沒有建立子 pane；請稍後重試\n' >&2
+        _begin_error=$(printf '%s\n' "$_body" | jq -r '.error | strings' 2>/dev/null)
+        printf 'agents-manager: %s\n' "${_begin_error:-credential rotation 或 daemon 暫時不可確認，沒有建立子 pane；請稍後重試}" >&2
         return 75
     fi
     _AM_SPAWN_PERMIT=$(printf '%s\n' "$_body" | sed -n 's/.*"permit_id" *: *"\([^"]*\)".*/\1/p' | head -n 1)
