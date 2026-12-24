@@ -41,10 +41,6 @@ func CheckDownload(f *os.File) (int64, error) {
 	return 0, errors.ErrUnsupported
 }
 
-func DeletablePath(dataDir, botID, requested string) ([]string, bool) {
-	return nil, false
-}
-
 func DeleteFromOutbox(dataDir, botID string, parts []string) error {
 	return errors.ErrUnsupported
 }
