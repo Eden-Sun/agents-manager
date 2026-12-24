@@ -197,20 +197,6 @@ func SystemPrompt(workspace string, outbox, persona *string, folderMD string) st
 	return b.String()
 }
 
-func CheckCreate(kind, host string, hostKnown bool, args []string, env map[string]string) error {
-	if err := CheckProfile(kind, host, hostKnown); err != nil {
-		return err
-	}
-	if len(args) != 0 || len(env) != 0 {
-		return &ports.LcError{Kind: ports.LcBadValue, Body: map[string]any{
-			"error":   "bad_request",
-			"reason":  "restricted_no_custom",
-			"message": "分享用的受限 bot 不吃自訂 args／env（啟動時一律由 daemon 決定）",
-		}}
-	}
-	return nil
-}
-
 func lessVersion(a, b []uint64) bool {
 	for i := 0; i < len(a) && i < len(b); i++ {
 		if a[i] != b[i] {

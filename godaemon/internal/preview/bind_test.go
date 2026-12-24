@@ -40,21 +40,6 @@ func TestListenersAreParsedWithTheirAddresses(t *testing.T) {
 	}
 }
 
-func TestASingleNonLoopbackListenerIsEnoughToBeExposed(t *testing.T) {
-	if _, ok := ExposedAddr([]Listener{{"127.0.0.1", 5180}, {"[::1]", 5180}}); ok {
-		t.Fatal()
-	}
-	if _, ok := ExposedAddr(nil); ok {
-		t.Fatal("沒在 listen 不算違規")
-	}
-	if a, _ := ExposedAddr([]Listener{{"127.0.0.1", 5180}, {"*", 5180}}); a != "*" {
-		t.Fatal(a)
-	}
-	if a, _ := ExposedAddr([]Listener{{"192.168.1.9", 3000}}); a != "192.168.1.9" {
-		t.Fatal(a)
-	}
-}
-
 func rfc(ms int64) string {
 	return time.UnixMilli(1_700_000_000_000 + ms).UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
 }

@@ -1,26 +1,18 @@
 package muse
 
 import (
-	"context"
-	"errors"
 	"strings"
-	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const (
 	APIModelID          = "muse-ember-1.1-api"
 	APIModelRealID      = "muse-ember-1.1"
 	APIDisplayName      = "Ember 1.1（API）"
-	APIConfigDirName    = ".muse-api"
 	ClaudeAPIConfigName = ".claude-meta-api"
 	MetaAPIBaseURL      = "https://api.meta.ai"
 	MetaProxyAuthHeader = "X-AM-Meta-Proxy"
-
-	apiAuthReadyTimeout = 120 * time.Second
 )
 
 var ClaudeAPIModelIDs = []string{APIModelID}
@@ -124,26 +116,6 @@ func ResolveModel(id string) (string, bool) {
 func IsAPIModel(id string) bool {
 	_, api := ResolveModel(id)
 	return api
-}
-
-func APIConfigHome(home string) string {
-	return strings.TrimRight(home, "/") + "/" + APIConfigDirName
-}
-
-func PrepareAPIKey(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence, home string, key []byte) error {
-	configHome := APIConfigHome(home)
-	script := ConfigHomeVar + "=" + hosts.SHQuote(configHome) +
-		" MUSE_NO_AUTO_UPDATE=1 muse auth set --api-key-stdin\n"
-	run, cancel := context.WithTimeout(ctx, apiAuthReadyTimeout)
-	defer cancel()
-	res, err := exec.Exec(run, fence, script, key)
-	if err != nil {
-		return errors.New("muse API 金鑰準備失敗")
-	}
-	if res.ExitCode != 0 {
-		return errors.New("muse API 金鑰準備失敗")
-	}
-	return nil
 }
 
 func IsAPIBillingFailureLine(text string) bool {

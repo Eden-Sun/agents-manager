@@ -187,9 +187,6 @@ func TestChildCredentialsResolveToTheChildAndRejectMixedProof(t *testing.T) {
 	if !CarriesChildCredentials(http.Header{"X-Am-Child-Token": {"test-child-token"}}) {
 		t.Fatal("child token header not detected")
 	}
-	if IsUserRequest(http.Header{"X-Am-Token": {uiToken}, "X-Am-Child-Token": {"test-child-token"}}, Fixed(uiToken)) {
-		t.Fatal("user request carrying child credentials must not count as a user request")
-	}
 }
 
 func TestVoiceTranscriptionIsUserOnly(t *testing.T) {

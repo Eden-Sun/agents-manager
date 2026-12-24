@@ -382,18 +382,6 @@ func TestAgyTheRealAttachmentFixturesMatchTheDriverRules(t *testing.T) {
 	}
 }
 
-func TestAgySameWholeComparesEveryLineNotJustTheFirst(t *testing.T) {
-	if !AgySameWhole("a\nb", "a b") {
-		t.Fatal("a b")
-	}
-	if AgySameWhole("a\nb", "a\nc") {
-		t.Fatal("a c")
-	}
-	if AgySameWhole("", "") {
-		t.Fatal("empty")
-	}
-}
-
 func TestAgyRewindsToTheMiddleAndClearsTheRefillWithCtrlU(t *testing.T) {
 	a := newFakeAgy([]string{"one", "two", "three"}, "")
 	done, f := agyDriver(a).AgyDrive("two", 0, 1)

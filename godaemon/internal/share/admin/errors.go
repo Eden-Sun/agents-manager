@@ -20,7 +20,3 @@ var (
 type UnsafeError struct{ Why string }
 
 func (e *UnsafeError) Error() string { return "unsafe folder: " + e.Why }
-
-type OtherError struct{ Msg string }
-
-func (e *OtherError) Error() string { return "other error: " + e.Msg }

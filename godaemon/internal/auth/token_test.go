@@ -113,27 +113,6 @@ func TestEmptyPresentedTokenNeverMatchesAFixedEmptySource(t *testing.T) {
 	if rec := call(rv, "GET", "/api/state", map[string]string{"X-AM-Token": ""}); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("empty token source: want 401, got %d", rec.Code)
 	}
-	if IsUserRequest(http.Header{"X-Am-Token": {""}}, Fixed("")) {
-		t.Fatal("empty token must not count as a user request")
-	}
-}
-
-func TestIsUserRequestFollowsRotation(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "ui-token")
-	writeToken(t, path, "first-ui-token-0123456789abcdef0")
-	ft, err := NewFileToken(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := http.Header{"X-Am-Token": {"first-ui-token-0123456789abcdef0"}}
-	if !IsUserRequest(h, ft) {
-		t.Fatal("current token must be a user request")
-	}
-	writeToken(t, path, "second-ui-token-0123456789abcdef")
-	if IsUserRequest(h, ft) {
-		t.Fatal("revoked token must stop being a user request")
-	}
 }
 
 func TestServiceTokenRotationRevokesTheOldToken(t *testing.T) {

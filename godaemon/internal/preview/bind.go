@@ -132,12 +132,3 @@ func IsLoopback(addr string) bool {
 	}
 	return ip.IsLoopback()
 }
-
-func ExposedAddr(ls []Listener) (string, bool) {
-	for _, l := range ls {
-		if !IsLoopback(l.Addr) {
-			return l.Addr, true
-		}
-	}
-	return "", false
-}

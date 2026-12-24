@@ -4,7 +4,6 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -66,41 +65,6 @@ func TestRemotePathDirsExpandOnlyLeadingHome(t *testing.T) {
 	want = []string{"/x/$HOME/bin", "$HOMEX/bin", "~u/bin"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("got %q", got)
-	}
-}
-
-func TestSSHPutScriptWritesThroughTempAndRefusesSymlinks(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "sub", "file.txt")
-	if out, err := runSh(t, SSHPutScript(target), dir, "hello\n"); err != nil {
-		t.Fatalf("put failed: %v %s", err, out)
-	}
-	b, err := os.ReadFile(target)
-	if err != nil || string(b) != "hello\n" {
-		t.Fatalf("content %q %v", b, err)
-	}
-	link := filepath.Join(dir, "link.txt")
-	if err := os.Symlink(filepath.Join(dir, "victim.txt"), link); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runSh(t, SSHPutScript(link), dir, "x"); err == nil {
-		t.Fatal("a symlink target must be refused")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "victim.txt")); err == nil {
-		t.Fatal("the symlink destination must not be written")
-	}
-	linkDir := filepath.Join(dir, "linkdir")
-	if err := os.Symlink(filepath.Join(dir, "sub"), linkDir); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runSh(t, SSHPutScript(filepath.Join(linkDir, "z.txt")), dir, "x"); err == nil {
-		t.Fatal("a symlinked parent directory must be refused")
-	}
-}
-
-func TestSSHPutScriptRelativePathUsesDot(t *testing.T) {
-	if !strings.HasPrefix(SSHPutScript("file.txt"), "d='.'; p='file.txt'") {
-		t.Fatal(SSHPutScript("file.txt"))
 	}
 }
 

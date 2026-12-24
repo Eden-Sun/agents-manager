@@ -324,11 +324,6 @@ func agyBodyOf(target string) string {
 	return target
 }
 
-func AgySameWhole(a, b string) bool {
-	sa := Squash(a)
-	return sa != "" && sa == Squash(b)
-}
-
 func AgyRefillMatches(c *AgyComposer, target string) bool {
 	if c.Windowed {
 		return isRefillOf(c.Text, target)

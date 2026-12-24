@@ -30,13 +30,6 @@ func (h MgrHosts) Connected(host string) bool {
 	return ok && st.Connected
 }
 
-type ToolsDetector struct{ Deps tools.Deps }
-
-func (d ToolsDetector) Detect(ctx context.Context, host string, fence ports.HostFence) (string, error) {
-	got, err := tools.Detect(ctx, d.Deps, host, fence)
-	return got.Tools.CheckedAt, err
-}
-
 type ToolsAliases struct {
 	Cache *tools.Cache
 	Auth  ports.HostAuthority
@@ -83,7 +76,6 @@ var (
 	_ DetectHooks   = (*Hooks)(nil)
 	_ mgr.ToolCache = (*tools.Cache)(nil)
 	_ Hosts         = MgrHosts{}
-	_ Detector      = ToolsDetector{}
 	_ Aliases       = ToolsAliases{}
 	_ Versions      = MgrVersions{}
 )

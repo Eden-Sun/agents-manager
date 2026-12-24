@@ -151,14 +151,6 @@ func CarriesChildCredentials(h http.Header) bool {
 	return present(h, headerChildSpawn) || present(h, headerChildToken)
 }
 
-func IsUserRequest(h http.Header, uiToken Token) bool {
-	if present(h, headerBotID) || present(h, headerBotToken) || present(h, headerServiceID) ||
-		present(h, headerServiceTok) || CarriesChildCredentials(h) {
-		return false
-	}
-	return present(h, headerUIToken) && tokenMatches(uiToken, h.Get(headerUIToken))
-}
-
 func present(h http.Header, name string) bool {
 	return len(h.Values(name)) > 0
 }

@@ -4,8 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 func globMatch(p, s []rune) bool {
@@ -244,20 +242,6 @@ func TestOnlyClaudeBotsCanBeRestricted(t *testing.T) {
 	if CheckProfile("claude", "local", false) != nil {
 		t.Fatal("local is always known")
 	}
-	if CheckCreate("claude", "local", true, []string{"--x"}, nil) == nil || CheckCreate("claude", "local", true, nil, map[string]string{"A": "1"}) == nil || CheckCreate("claude", "local", true, nil, nil) != nil {
-		t.Fatal("create")
-	}
-	var lc *ports.LcError
-	err := CheckCreate("claude", "local", true, []string{"--x"}, nil)
-	if !asLc(err, &lc) || lc.Kind != ports.LcBadValue || lc.Body["reason"] != "restricted_no_custom" {
-		t.Fatalf("%v", err)
-	}
-}
-
-func asLc(err error, out **ports.LcError) bool {
-	lc, ok := err.(*ports.LcError)
-	*out = lc
-	return ok
 }
 
 func TestCageEnvKeepsOnlyTheHookAndBlanksTheRest(t *testing.T) {

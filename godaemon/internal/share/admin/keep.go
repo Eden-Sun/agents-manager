@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"strings"
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
@@ -262,42 +261,4 @@ func RevokeProjectShares(ctx context.Context, d KeepDeps, projectID string) erro
 		setRemoteKeep(ctx, d, id, false, true)
 	}
 	return nil
-}
-
-type GuardStore interface {
-	IsShareBot(ctx context.Context, botID string) (bool, error)
-	ProjectHasLiveShareBot(ctx context.Context, projectID string) (*string, error)
-}
-
-func GuardsFromBotPrincipal(ctx context.Context, s GuardStore, method, path string) (string, bool) {
-	segs := strings.Split(strings.TrimRight(path, "/"), "/")[1:]
-	protected := func(id string) (string, bool) {
-		if s == nil {
-			return id, true
-		}
-		share, err := s.IsShareBot(ctx, id)
-		if err == nil && !share {
-			return "", false
-		}
-		return id, true
-	}
-	switch {
-	case method == "DELETE" && len(segs) == 3 && segs[0] == "api" && segs[1] == "bots":
-		return protected(segs[2])
-	case method == "POST" && len(segs) == 4 && segs[0] == "api" && segs[1] == "bots" && segs[3] == "stop":
-		return protected(segs[2])
-	case method == "DELETE" && len(segs) == 3 && segs[0] == "api" && segs[1] == "projects":
-		if s == nil {
-			return "", true
-		}
-		hit, err := s.ProjectHasLiveShareBot(ctx, segs[2])
-		if err != nil {
-			return "", true
-		}
-		if hit != nil {
-			return *hit, true
-		}
-		return "", false
-	}
-	return "", false
 }
