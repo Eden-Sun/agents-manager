@@ -233,6 +233,7 @@ GET /api/push/vapid-key user=200:e4b07664 self=403:1cca58b7 other=403:1cca58b7 c
 GET /api/quota user=200:cac19130 self=200:cac19130 other=200:cac19130 child=200:cac19130 executor=200:cac19130 manager=200:cac19130 deputy=200:cac19130 specialist=200:cac19130 advisor=200:cac19130 agm=200:cac19130 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=200:cac19130 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/quota?refresh=1 user=200:cac19130 self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=200:cac19130 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/relay-requests user=200:5f7cc3d8 self=200:5f7cc3d8 other=200:5f7cc3d8 child=200:5f7cc3d8 executor=200:5f7cc3d8 manager=200:5f7cc3d8 deputy=200:5f7cc3d8 specialist=200:5f7cc3d8 advisor=200:5f7cc3d8 agm=200:5f7cc3d8 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=200:5f7cc3d8 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
+GET /api/relay-requests/zr-missing/reply user=404:0f5f5d2d self=403:1fc947ea other=403:7aa1077f child=403:ed741543 executor=403:91eb62c4 manager=403:25580c62 deputy=403:413e3783 specialist=403:d3475ffa advisor=403:582bf891 agm=403:a3ef284a caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:c2264c38 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/relay/resolve user=400:b17b4a11 self=400:b17b4a11 other=400:b17b4a11 child=400:b17b4a11 executor=400:b17b4a11 manager=400:b17b4a11 deputy=400:b17b4a11 specialist=400:b17b4a11 advisor=400:b17b4a11 agm=400:b17b4a11 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=400:b17b4a11 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/release-triage user=200:0f29d884 self=200:0f29d884 other=200:0f29d884 child=200:0f29d884 executor=200:0f29d884 manager=200:0f29d884 deputy=200:0f29d884 specialist=200:0f29d884 advisor=200:0f29d884 agm=200:0f29d884 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=200:0f29d884 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/schedules/foreign user=404:7060c2c9 self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=404:7060c2c9 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
@@ -705,6 +706,7 @@ body 0996f923 application/json "{\"error\":\"not_found\",\"what\":\"attachment\"
 body 09cdf1f1 application/json object{auth,hosts,jev_filter,main_bots,new_models,ops,other_bots,quota,reset_credits,schedules,suppress_when_desktop_active,updates}
 body 0f29d884 application/json object{publish_enabled,repo,rows}
 body 0f4f99e1 application/json "{\"error\":\"not_found\",\"what\":\"shell\"}"
+body 0f5f5d2d application/json "{\"error\":\"not_found\",\"what\":\"relay request\"}"
 body 0f9dcc44 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `alias` at line 1 column 2\"}"
 body 10c6063e application/json object{candidate_info,candidates,command,host,lan,others,remote,spawn_supported,status}
 body 18910b6b application/json "{\"error\":\"forbidden\",\"reason\":\"service_only\",\"service\":\"daemon-swap\"}"
@@ -713,9 +715,11 @@ body 1a9c46df application/json "{\"bot_id\":\"zr-stp\",\"error\":\"forbidden\",\
 body 1be7918f application/json "{\"bot_id\":\"zr-adv\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 1cca58b7 application/json "{\"error\":\"forbidden\",\"reason\":\"user_only\"}"
 body 1f6c23bb application/json object{account,accounts,error,installed,logged_in,mode,name,path,pending}
+body 1fc947ea application/json "{\"bot_id\":\"zr-bot-b\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 1fce14c0 application/json "{\"bot_id\":\"zr-spc\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 20a6b529 application/json "{\"error\":\"upstream\",\"message\":\"`codex` is not installed on this machine\"}"
 body 23087a21 application/json "{\"error\":\"conflict\",\"host\":\"local\",\"message\":\"這台主機還沒量過一致性\",\"reason\":\"baseline_unknown\"}"
+body 25580c62 application/json "{\"bot_id\":\"zr-mgr\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 26f2ee2d application/json object{counts,items}
 body 281be0ee application/json "{\"bot_id\":\"zr-bot-a\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
 body 2ab848d4 application/json "{\"bots\":[\"bot-a\",\"bot-b\",\"zr-adv\",\"zr-cage\",\"zr-dep\",\"zr-exe\",\"zr-mgr\",\"zr-spc\",\"zr-stp\",\"zr-agm\"],\"config_written\":false,\"error\":\"conflict\",\"message\":\"config.toml 遺漏 AGM 的 bot，但 DB 裡有 10 顆 bot／3 個專案：會軟刪 10 顆 bot（bot-a、bot-b、zr-adv、zr-cage、zr-dep…）與 3 個專案（A、B、zr-pagm）；前 60 秒內已軟刪 0 顆；AGM 的 bot：zr-agm（這次的變更沒有寫進 config.toml：處理完 DB 那邊的落差，或改小這次的範圍，再重送同一個請求）\",\"projects\":[\"A\",\"B\",\"zr-pagm\"],\"reason\":\"projection_refused\"}"
@@ -735,6 +739,7 @@ body 3c1fcfd6 application/json "{\"error\":\"forbidden\",\"reason\":\"cross_proj
 body 3ca662b4 application/json "{\"error\":\"not_found\",\"what\":\"scratchpad\"}"
 body 3dfcb530 application/json object{kind,review,version}
 body 3ecdbd81 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `backup_id` at line 1 column 2\"}"
+body 413e3783 application/json "{\"bot_id\":\"zr-dep\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 42853192 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `session_id` at line 1 column 2\"}"
 body 43663f4f application/json object{active,max_minutes,window}
 body 43b46788 application/json object{logged_in}
@@ -753,6 +758,7 @@ body 523436e9 application/json "{\"error\":\"not_found\",\"what\":\"project\"}"
 body 530d2ea2 application/json "{\"bot_id\":\"zr-exe\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
 body 55f9d4b4 application/json "{\"error\":\"missing or bad API credential\"}"
 body 57c91c30 application/json "{\"error\":\"service scope denied\",\"service\":\"daemon-swap\"}"
+body 582bf891 application/json "{\"bot_id\":\"zr-adv\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 5b4f7c88 application/json "{\"error\":\"bad_request\",\"message\":\"path required\"}"
 body 5bc77e9f application/json "{\"error\":\"bad_request\",\"message\":\"name required\"}"
 body 5ca0f51e application/json object{embedded,loaded,needs_restart,stored,upgrade_available}
@@ -794,6 +800,7 @@ body 752bbfad application/json object{assignments,has_more,limit,next_cursor,sta
 body 752d71d0 application/json "{\"bot_id\":\"zr-spc\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 76bfa970 application/json object{attempts,auto,coverage,enabled,error,error_kind,fingerprint,included_versions,lang,model,omitted_versions,requested_model,retry_after,sections,status,summary,truncated_input}
 body 78113f2f application/json object{agy,claude,codex,grok}
+body 7aa1077f application/json "{\"bot_id\":\"zr-bot-a\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 7ab8a5b0 application/json object{counts,enabled,model,skip_identities}
 body 7b5c728c application/json "{\"bot_id\":\"zr-bot-b\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 7b86ebcb application/json object{subscriptions}
@@ -817,6 +824,7 @@ body 8eea7866 application/json object{time_zone,utc_offset}
 body 8feca172 application/json object{all,events,limit,open,role}
 body 90f44320 application/json object{bot_id,conversation_id,has_more,messages,turns}
 body 91595e2e application/json "{\"error\":\"bad_request\",\"reason\":\"not_api_bot\"}"
+body 91eb62c4 application/json "{\"bot_id\":\"zr-exe\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 923eb0f6 application/json object{auto_lower_effort_turn_cost_microusd,cap_usd,clear_tool_uses_at_input_tokens,max_api_calls_per_turn,since,spent_usd,turn_timeout_secs}
 body 9334eaa8 application/json object{efforts,enabled,gemini,groups,key_error,key_present,models,openai,uses}
 body 93ec74d5 application/json object{build,locked}
@@ -829,6 +837,7 @@ body 97d63663 application/json "{\"error\":\"bad_request\",\"message\":\"Failed 
 body 9804f190 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field \\\"decision\\\"\"}"
 body 9cc30ee2 application/json "{\"bot_id\":\"zr-exe\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body a21cb8a9 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `message` at line 1 column 2\"}"
+body a3ef284a application/json "{\"bot_id\":\"zr-agm\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body a3f2ed54 application/json "{\"bot_id\":\"zr-stp\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
 body a40af7c9 application/json "{\"bot_id\":\"zr-dep\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
 body a4405b3e application/json "{\"error\":\"bad_request\",\"host\":\"local\",\"reason\":\"cannot_sync_local\"}"
@@ -851,6 +860,7 @@ body bc2fd25a application/json "{\"bot_id\":\"zr-bot-b\",\"error\":\"forbidden\"
 body bfc00129 application/json object{lines,project_id}+nl
 body c0077315 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `schedule_ids` at line 1 column 2\"}"
 body c16aa195 application/json object{host,panes,project_id}+nl
+body c2264c38 application/json "{\"bot_id\":\"zr-stp\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body c29a92cc application/json object{bots,q}
 body c6eb0937 application/json "{\"error\":\"forbidden\",\"message\":\"這支只給使用者在 UI 上按；bot 要做請照 SPEC §18.10 申請核准\",\"reason\":\"ui_only\"}"
 body c754c50c application/json "{\"bot_id\":\"zr-child\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
@@ -859,6 +869,7 @@ body ceb2238b application/json object{ahead,behind,branch,changed,deletions,git,
 body d031fbf5 application/json object{batch_id,planned,restart_status,skipped,total}
 body d0de4311 application/json object{agy_kickstart_disabled,disabled}
 body d2ef2eab application/json "{\"bot_id\":\"zr-adv\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
+body d3475ffa application/json "{\"bot_id\":\"zr-spc\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body d4b9833a application/json object{port,token}
 body d553713e application/json "{\"error\":\"not_found\",\"what\":\"assignment\"}"
 body d66244c3 application/json "{\"bot_id\":\"zr-child\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
@@ -884,6 +895,7 @@ body e8099899 application/json "{\"error\":\"not_found\",\"what\":\"bot\"}"
 body eacab414 application/json "{\"error\":\"not_found\",\"what\":\"run\"}"
 body ece4f2cd application/json "{\"error\":\"unavailable\",\"reason\":\"live_not_wired\"}"
 body ed3bdbff application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `plan_rev` at line 1 column 2\"}"
+body ed741543 application/json "{\"bot_id\":\"zr-child\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body ede9cde5 application/json "{\"error\":\"bad_request\",\"message\":\"kind 目前只收 claude、codex 或 muse，收到 ``\"}"
 body f0ffece0 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2\"}"
 body f2e0d25e application/json object{as_of,configured,console}

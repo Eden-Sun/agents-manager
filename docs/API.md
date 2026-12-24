@@ -144,6 +144,8 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | ANY | `/api/*` | 無 principal；未知 API 路徑回 JSON 404 |
 | GET | `/api/relay-requests` | User 可查全部；Bot 只能查自己為來源或目標的請求 |
 | HEAD | `/api/relay-requests` | 同 GET |
+| GET | `/api/relay-requests/{id}/reply` | User；該請求的來源 bot；本來就能讀目標訊息的 bot。其他 bot 403（id 不存在也回同一個 403） |
+| HEAD | `/api/relay-requests/{id}/reply` | 同 GET |
 | GET | `/api/relay/resolve` | 已驗證 Bot；依 relay 授權解析目標 |
 | HEAD | `/api/relay/resolve` | 同 GET |
 | DELETE | `/api/bots/{id}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制；fleet operator 見上（2026-11-27） |
@@ -2891,6 +2893,8 @@ row（`local_path`／`agent_path`／`host` 都已經定案），再真的寫檔�
 `GET /api/relay-requests?from=<bot-id>&to=<bot-id>&open=1` 查詢請求；bot principal 只能讀自己是來源或目標的列，`open=1` 限 `pending`／`delivered`。回應 `requests` 包含 id、來源與目標 bot、目標 run／turn、state、時間、attempts 與 error；`notice_turn_id` 可查通知的回合，`notified_at` 是送達證據，`processed_at` 是通知回合完成時間，兩者各自記錄。`state='answered'` 而第一則通知因目標背景工作未結束被延後（#2593）時該列多 `waiting_background:true`（其餘列為 `false`），最長延後 10 分鐘。
 
 **後續通知**：第一則結果通知（常是「check 還在跑，完成再回報」這類中間回覆）送達後，請求進 `notified` 但**不結案**：目標之後「自己接續」的回合（`origin=external`、無 `client_request_id`、`queue_class=user`、回合內沒有使用者訊息，例如背景任務完成或 hook 喚醒）完成時，daemon 以「請求結果通知（後續，第 N 則，最終：否）」再通知原請求者（冪等鍵 `relay-result:<request_id>:f:<目標回合 id>`，同一回合只通知一次）。進行中的自續回合先等；與上一則通知間隔不足 `AM_RELAY_FOLLOWUP_MERGE_SEC`（預設 120 秒）的回合合併進下一則，只送最新回覆。**安靜規則**（2026-11-10，agy 背景自續回合太吵）：回覆內容與上一則通知（或最初的回覆）相同（正規化空白後相同，或擷取尾段已出現在上一則）就不送；沒有回覆的自續回合不單獨通知，累積到下一則有內容的通知再註明「另有 N 個自續回合無回覆」；`completed_fallback`（備援判定結束）的擷取若只是工具執行流水帳也視為無內容。追蹤到：(a) 目標開始新工作（任何非自續回合：網頁／人打的／別的請求／daemon 通知）、(b) 第一則通知後 `AM_RELAY_FOLLOWUP_SEC`（預設 7200 秒＝2 小時）逾時，(c) 回合紀錄已不存在。`GET /api/relay-requests` 每列多 `followup`：`state=notified` 的列為 `{state:"waiting"|"ended"|"expired", notices:<已送則數>, until:<追蹤截止>}`，其餘為 `null`。`open=1` 的範圍不變（只含 `pending`／`delivered`）；看等待後續的請求要不帶 `--open` 並看 `followup.state`。
+
+**讀完整回覆**：`GET /api/relay-requests/{id}/reply[?turn=<回合 id>]` 回 `{request_id, turn_id, chars, reply}`，`reply` 是該請求 `to_turn_id` 的完整回覆（選取規則同結果通知；agy 補充回合是全部段落）。`turn` 只接受已經用後續通知送給原請求者的回合（以通知摘錄比對），否則 409 `turn_not_notified`。409 的其他原因：`not_answered`、`turn_failed`、`request_failed`、`mixed_input`（回合混入其他輸入）、`no_reply`、`reply_unavailable`（回合紀錄不存在）。User 查不存在的 id → 404。CLI：`agm requests --reply <id> [--turn <回合 id>]`。結果通知有截斷時，摘錄結尾寫全文字數與這個指令。
 
 `GET /api/relay/resolve?target=<selector>` 為已驗證 bot 做唯讀解析：明確 `bot:<id>` 可跨主機；herdr 名稱與 pane ID 限來源 host／herdr session。`bot:agm` 是 AGM 的固定別名：沒有 bot 的 id 剛好是 `agm` 時，解析成已登記的協調者（`supervisor_roles.role='responder'`），沒有存活的協調者就用巡檢（`supervisors.id='AGM'`）；兩者都沒有回 404 `{error:"not_found",what:"agm",message}`。`bot:<x>` 的 `<x>` 不是存活的 bot id 時，再把它當 agent 名稱（執行中 run 的 `agent_name`）跨所有主機與專案找：唯一命中就解析、多個回 409 附候選、沒有回 404 `{error:"not_found",what:"relay target",message}`（message 提示改用 bot id 或 `bot:agm`）。別名與 agent 名稱解析出來的目標一樣過 relay 政策，解析到自己回 400 `relay_self`。同 host／session 及同專案顯示名稱都沒有候選時，才以 agent 名稱（`agent_name`，全域唯一）跨所有主機找一次；bot 名稱與 pane ID 不做跨主機比對。同專案成員顯示名稱也可解析停止的 bot（`to_run_id`／`to_agent` 為 null），多個候選的 `candidates` 列出 `{name,bot_id}`；唯一命中回 `to_bot_id`、`to_run_id`、`to_agent`；無命中 404；候選存在但全被 relay 政策擋掉回 403 `{error:"forbidden",reason}`（例 `expert_cross_project`），多個命中 409 附候選。shim 對 prompt API 的非 2xx 原樣顯示回應內容（含 error、message）；400 不提示用相同 request-id 重試，其餘失敗保留重試提示。遠端連線使用配置注入的 `AM_DAEMON_URL` 與 bot 自己的憑證。
 

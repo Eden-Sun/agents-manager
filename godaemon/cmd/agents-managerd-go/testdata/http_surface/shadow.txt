@@ -233,6 +233,7 @@ GET /api/push/vapid-key user=503:76fd6397 self=403:1cca58b7 other=403:1cca58b7 c
 GET /api/quota user=200:cac19130 self=200:cac19130 other=200:cac19130 child=403:89bd0d86 executor=200:cac19130 manager=200:cac19130 deputy=200:cac19130 specialist=200:cac19130 advisor=200:cac19130 agm=200:cac19130 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=200:cac19130 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/quota?refresh=1 user=200:cac19130 self=403:1cca58b7 other=403:1cca58b7 child=403:89bd0d86 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=200:cac19130 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/relay-requests user=200:5f7cc3d8 self=200:5f7cc3d8 other=200:5f7cc3d8 child=503:d9dcc14e executor=200:5f7cc3d8 manager=200:5f7cc3d8 deputy=200:5f7cc3d8 specialist=200:5f7cc3d8 advisor=200:5f7cc3d8 agm=200:5f7cc3d8 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=200:5f7cc3d8 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
+GET /api/relay-requests/zr-missing/reply user=404:0f5f5d2d self=403:1fc947ea other=403:7aa1077f child=503:d9dcc14e executor=403:91eb62c4 manager=403:25580c62 deputy=403:413e3783 specialist=403:d3475ffa advisor=403:582bf891 agm=403:a3ef284a caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:c2264c38 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/relay/resolve user=400:b17b4a11 self=400:b17b4a11 other=400:b17b4a11 child=503:d9dcc14e executor=400:b17b4a11 manager=400:b17b4a11 deputy=400:b17b4a11 specialist=400:b17b4a11 advisor=400:b17b4a11 agm=400:b17b4a11 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=400:b17b4a11 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/release-triage user=200:0f29d884 self=200:0f29d884 other=200:0f29d884 child=503:d9dcc14e executor=200:0f29d884 manager=200:0f29d884 deputy=200:0f29d884 specialist=200:0f29d884 advisor=200:0f29d884 agm=200:0f29d884 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=200:0f29d884 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/schedules/foreign user=404:7060c2c9 self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=404:7060c2c9 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
@@ -707,6 +708,7 @@ body 09cdf1f1 application/json object{auth,hosts,jev_filter,main_bots,new_models
 body 09f15d36 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"GET\",\"route\":\"/api/bots/{id}/outbox\",\"registered\":true}"
 body 0f29d884 application/json object{publish_enabled,repo,rows}
 body 0f4f99e1 application/json "{\"error\":\"not_found\",\"what\":\"shell\"}"
+body 0f5f5d2d application/json "{\"error\":\"not_found\",\"what\":\"relay request\"}"
 body 152809df application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/api/release-triage/dispatched\",\"registered\":true}"
 body 18910b6b application/json "{\"error\":\"forbidden\",\"reason\":\"service_only\",\"service\":\"daemon-swap\"}"
 body 19c6a7cd application/json "{\"error\":\"conflict\",\"reason\":\"responder_not_configured\"}"
@@ -715,9 +717,11 @@ body 1b6b7a61 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_n
 body 1be7918f application/json "{\"bot_id\":\"zr-adv\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 1cca58b7 application/json "{\"error\":\"forbidden\",\"reason\":\"user_only\"}"
 body 1ebe8551 application/json object{candidate_info,candidates,host,lan,others,remote,spawn_supported,status}
+body 1fc947ea application/json "{\"bot_id\":\"zr-bot-b\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 1fce14c0 application/json "{\"bot_id\":\"zr-spc\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 23087a21 application/json "{\"error\":\"conflict\",\"host\":\"local\",\"message\":\"這台主機還沒量過一致性\",\"reason\":\"baseline_unknown\"}"
 body 23513bf1 text/plain;charset=utf-8 "Connection header did not include 'upgrade'"
+body 25580c62 application/json "{\"bot_id\":\"zr-mgr\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 266efac4 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"PUT\",\"route\":\"/api/model-mode\",\"registered\":true}"
 body 26f2ee2d application/json object{counts,items}
 body 281be0ee application/json "{\"bot_id\":\"zr-bot-a\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
@@ -741,6 +745,7 @@ body 3ca662b4 application/json "{\"error\":\"not_found\",\"what\":\"scratchpad\"
 body 3dfcb530 application/json object{kind,review,version}
 body 3e8fd5de application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/api/bots/{id}/prompt\",\"registered\":true}"
 body 3ecdbd81 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `backup_id` at line 1 column 2\"}"
+body 413e3783 application/json "{\"bot_id\":\"zr-dep\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 42853192 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `session_id` at line 1 column 2\"}"
 body 43663f4f application/json object{active,max_minutes,window}
 body 4370c4d6 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"DELETE\",\"route\":\"/api/push/subscriptions\",\"registered\":true}"
@@ -760,6 +765,7 @@ body 523436e9 application/json "{\"error\":\"not_found\",\"what\":\"project\"}"
 body 530d2ea2 application/json "{\"bot_id\":\"zr-exe\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
 body 55f9d4b4 application/json "{\"error\":\"missing or bad API credential\"}"
 body 57c91c30 application/json "{\"error\":\"service scope denied\",\"service\":\"daemon-swap\"}"
+body 582bf891 application/json "{\"bot_id\":\"zr-adv\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 58695995 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/api/pane-authorize\",\"registered\":true}"
 body 58914dac application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/relay/announce\",\"registered\":true}"
 body 592fda95 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/api/mem/processes/kill\",\"registered\":true}"
@@ -808,6 +814,7 @@ body 752d71d0 application/json "{\"bot_id\":\"zr-spc\",\"error\":\"forbidden\",\
 body 76bfa970 application/json object{attempts,auto,coverage,enabled,error,error_kind,fingerprint,included_versions,lang,model,omitted_versions,requested_model,retry_after,sections,status,summary,truncated_input}
 body 76fd6397 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"GET\",\"route\":\"/api/push/vapid-key\",\"registered\":true}"
 body 78113f2f application/json object{agy,claude,codex,grok}
+body 7aa1077f application/json "{\"bot_id\":\"zr-bot-a\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 7ab8a5b0 application/json object{counts,enabled,model,skip_identities}
 body 7b5c728c application/json "{\"bot_id\":\"zr-bot-b\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 7b86ebcb application/json object{subscriptions}
@@ -836,6 +843,7 @@ body 8fb6ca34 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_n
 body 8feca172 application/json object{all,events,limit,open,role}
 body 90f44320 application/json object{bot_id,conversation_id,has_more,messages,turns}
 body 91595e2e application/json "{\"error\":\"bad_request\",\"reason\":\"not_api_bot\"}"
+body 91eb62c4 application/json "{\"bot_id\":\"zr-exe\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body 923eb0f6 application/json object{auto_lower_effort_turn_cost_microusd,cap_usd,clear_tool_uses_at_input_tokens,max_api_calls_per_turn,since,spent_usd,turn_timeout_secs}
 body 92d02c79 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"GET\",\"route\":\"/api/bots/{id}/local-image\",\"registered\":true}"
 body 9334eaa8 application/json object{efforts,enabled,gemini,groups,key_error,key_present,models,openai,uses}
@@ -853,6 +861,7 @@ body 9c7b257a application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_n
 body 9cc30ee2 application/json "{\"bot_id\":\"zr-exe\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 9cf46c3b application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/api/projects/{id}/git/commit\",\"registered\":true}"
 body a1090535 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"GET\",\"route\":\"/api/bots/{id}/pending-question\",\"registered\":true}"
+body a3ef284a application/json "{\"bot_id\":\"zr-agm\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body a3f2ed54 application/json "{\"bot_id\":\"zr-stp\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
 body a40af7c9 application/json "{\"bot_id\":\"zr-dep\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
 body a4405b3e application/json "{\"error\":\"bad_request\",\"host\":\"local\",\"reason\":\"cannot_sync_local\"}"
@@ -881,6 +890,7 @@ body bd6f9cd7 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_n
 body bfc00129 application/json object{lines,project_id}+nl
 body c0077315 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `schedule_ids` at line 1 column 2\"}"
 body c16aa195 application/json object{host,panes,project_id}+nl
+body c2264c38 application/json "{\"bot_id\":\"zr-stp\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body c29a92cc application/json object{bots,q}
 body c53535d5 application/json "{\"error\":\"conflict\",\"reason\":\"preview_unavailable\"}"
 body c6eb0937 application/json "{\"error\":\"forbidden\",\"message\":\"這支只給使用者在 UI 上按；bot 要做請照 SPEC §18.10 申請核准\",\"reason\":\"ui_only\"}"
@@ -889,6 +899,7 @@ body cfdb7eb6 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_r
 body d031fbf5 application/json object{batch_id,planned,restart_status,skipped,total}
 body d0de4311 application/json object{agy_kickstart_disabled,disabled}
 body d2ef2eab application/json "{\"bot_id\":\"zr-adv\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
+body d3475ffa application/json "{\"bot_id\":\"zr-spc\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body d4b9833a application/json object{port,token}
 body d553713e application/json "{\"error\":\"not_found\",\"what\":\"assignment\"}"
 body d7b0a363 application/json object{cli_updates,codex_reset,connected,daemon_seq,default_connected,deploy_wait,herdr_session,herdr_updates,host_baseline_orphan_sync_keys,host_baseline_sync,hosts,identities,platform,projects,restart_batch,update_chains}

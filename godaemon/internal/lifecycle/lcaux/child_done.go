@@ -3,6 +3,7 @@ package lcaux
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"unicode"
@@ -59,12 +60,43 @@ func takeRunes(s string, limit int) string {
 	return b.String()
 }
 
+const ClipHint = "…（已截斷，請讀取目標對話）"
+
+func ResultClipHintPrefix(chars int, requestID string) string {
+	return fmt.Sprintf("…（已截斷，全文 %d 字：agm requests --reply %s", chars, requestID)
+}
+
+func ResultClipHint(chars int, requestID, turnID string) string {
+	if turnID != "" {
+		turnID = " --turn " + turnID
+	}
+	return ResultClipHintPrefix(chars, requestID) + turnID + "）"
+}
+
 func ClipReply(reply string, limit int) string {
+	return clipWith(reply, limit, ClipHint)
+}
+
+func clipWith(reply string, limit int, hint string) string {
 	excerpt := takeRunes(reply, limit)
 	if utf8.RuneCountInString(reply) > limit {
-		return excerpt + "…（已截斷，請讀取目標對話）"
+		return excerpt + hint
 	}
 	return excerpt
+}
+
+func FullReplies(parts []string) string {
+	return JoinReplies(parts, math.MaxInt)
+}
+
+func JoinResultReplies(parts []string, limit int, requestID string) string {
+	full := FullReplies(parts)
+	hint := ResultClipHint(utf8.RuneCountInString(full), requestID, "")
+	out := joinReplies(parts, limit, hint)
+	if out != full && !strings.Contains(out, hint) {
+		out += "\n\n" + hint
+	}
+	return out
 }
 
 func NormalizedReply(reply string) []rune {
@@ -347,6 +379,10 @@ func SupplementedReplies(ctx context.Context, store *db.CoreStore, turnID string
 }
 
 func JoinReplies(parts []string, limit int) string {
+	return joinReplies(parts, limit, ClipHint)
+}
+
+func joinReplies(parts []string, limit int, hint string) string {
 	n := len(parts)
 	if n == 0 {
 		return ""
@@ -354,7 +390,7 @@ func JoinReplies(parts []string, limit int) string {
 	first := parts[0]
 	last := parts[n-1]
 	if n == 1 {
-		return ClipReply(first, limit)
+		return clipWith(first, limit, hint)
 	}
 	titled := func(i int, text string) string {
 		return fmt.Sprintf("【第 %d／%d 段】\n%s", i+1, n, text)
@@ -399,11 +435,11 @@ func JoinReplies(parts []string, limit int) string {
 		keepFirst = firstCount
 	}
 	kept := make([]string, 0, n+1)
-	kept = append(kept, titled(0, ClipReply(first, keepFirst)))
+	kept = append(kept, titled(0, clipWith(first, keepFirst, hint)))
 	kept = append(kept, middle...)
 	if n > 2 {
 		kept = append(kept, pointer)
 	}
-	kept = append(kept, titled(n-1, ClipReply(last, keepLast)))
+	kept = append(kept, titled(n-1, clipWith(last, keepLast, hint)))
 	return strings.Join(kept, "\n\n")
 }
