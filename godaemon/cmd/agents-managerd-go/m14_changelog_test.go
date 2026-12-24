@@ -6,14 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
 func TestShadowChangelogUsesOnlyTheDenyPortForTheFeedAndFallback(t *testing.T) {
 	c := shadowCore(t, nil)
 	p2Setup(t)
-	t.Setenv(deps.P2GroupsEnv, "updates-read")
 	before := c.deny.CallsFor("api http")
 	r := httptest.NewRequest(http.MethodGet, "/api/changelog?kind=agy&to=1.5.0", nil)
 	r.Header.Set("X-AM-Token", p2Token)

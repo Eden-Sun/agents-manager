@@ -1,6 +1,6 @@
 # Go 版 daemon 的 SQLite 驅動
 
-Go 遷移 P0 W2（#2346）。量測日期 2026-12-07。這份只講 SQLite 驅動與寫入通道；路由接手、`AM_GO_P2_GROUPS` 群組與開關見 [GO-DAEMON.md](GO-DAEMON.md)。
+Go 遷移 P0 W2（#2346）。量測日期 2026-12-07。這份只講 SQLite 驅動與寫入通道；路由接手與群組見 [GO-DAEMON.md](GO-DAEMON.md)。
 
 ## 結論
 

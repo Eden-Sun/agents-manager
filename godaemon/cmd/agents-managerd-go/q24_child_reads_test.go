@@ -34,10 +34,7 @@ var q24Paths = []string{
 
 func TestQ24ChildReadsRequireTheAGMRole(t *testing.T) {
 	e := b3Core(t)
-	config := *deps.Current()
-	config.Standalone = false
-	deps.Configure(config)
-	e.handler = server.Standalone(fstest.MapFS{}, config.Upstream, func(*http.Request) bool { return false })
+	e.handler = server.Standalone(fstest.MapFS{}, deps.Current().Upstream, func(*http.Request) bool { return false })
 	for _, route := range q24Paths {
 		t.Run(route, func(t *testing.T) {
 			path := b2Path("GET " + route)

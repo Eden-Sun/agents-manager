@@ -13,7 +13,7 @@ import (
 func TestLiveIsTheConfigurationProductionRuns(t *testing.T) {
 	u := depstest.Live(t, deps.Deps{})
 	d := deps.Current()
-	if d == nil || !d.Standalone || !d.Live || d.Upstream == nil {
+	if d == nil || !d.Live || d.Upstream == nil {
 		t.Fatalf("configured %+v", d)
 	}
 	w := httptest.NewRecorder()

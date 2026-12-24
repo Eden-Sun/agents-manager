@@ -116,7 +116,7 @@ func ticketTargetOK(w http.ResponseWriter, r *http.Request, d deps.Deps, id, nam
 		apierr.JSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": "file"})
 		return false
 	}
-	if env := remoteFor(d); env != nil {
+	if env := currentRemote(); env != nil {
 		if _, _, ok := outbox.AgyOutboxName(name); ok {
 			apierr.JSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": "file"})
 			return false
@@ -176,7 +176,7 @@ func ticketGet(w http.ResponseWriter, r *http.Request) {
 	clone := r.Clone(r.Context())
 	clone.URL = cloneURL(r, q.Encode())
 	clone.RequestURI = clone.URL.RequestURI()
-	if env := remoteFor(d); env != nil {
+	if env := currentRemote(); env != nil {
 		fileLive(w, clone, d, env, claims.BotID)
 		return
 	}

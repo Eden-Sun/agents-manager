@@ -72,7 +72,7 @@ func TestWhatOnlyRustCouldAnswerIsRefusedWithItsMethodAndRoute(t *testing.T) {
 }
 
 func TestTheRefusalNamesTheRouteNotTheValuesInThePath(t *testing.T) {
-	deps.Configure(deps.Deps{Upstream: shadowReject(), Standalone: true})
+	deps.Configure(deps.Deps{Upstream: shadowReject()})
 	t.Cleanup(deps.Reset)
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPut, "/api/drafts/bot:secret-id", nil)

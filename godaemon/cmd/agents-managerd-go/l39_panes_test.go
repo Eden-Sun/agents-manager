@@ -55,7 +55,7 @@ VALUES ('w1:p1','local','shell','user','t','t','t','/work/app','bun run dev','32
 INSERT INTO bots (id,project_id,name,kind,inject_hooks,hook_token,created_at) VALUES ('peer','p','peer','claude',1,'peer-token','t');
 `)
 	w.herdr.SetPane(ports.HerdrPaneInfo{ID: l39Pane})
-	deps.Configure(deps.Deps{DB: w.conn, UIToken: auth.Fixed("pane-ui-token"), Standalone: true,
+	deps.Configure(deps.Deps{DB: w.conn, UIToken: auth.Fixed("pane-ui-token"),
 		Upstream: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			t.Errorf("unexpected upstream request %s %s", r.Method, r.URL.Path)
 			rw.WriteHeader(http.StatusTeapot)

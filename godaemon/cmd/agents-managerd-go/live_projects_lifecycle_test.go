@@ -40,11 +40,10 @@ func TestLiveProjectsBotsMembersRolePromoteOutboxAndCleanup(t *testing.T) {
 		c.hosts.auth.Apply(hostwire.HostCfgs(cfg.Hosts))
 	}
 	deps.Configure(deps.Deps{
-		DB:         c.conn,
-		DataDir:    c.dataRoot(),
-		UIToken:    auth.Fixed("live-tok"),
-		Standalone: true,
-		Upstream:   http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }),
+		DB:       c.conn,
+		DataDir:  c.dataRoot(),
+		UIToken:  auth.Fixed("live-tok"),
+		Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }),
 	})
 	t.Cleanup(deps.Reset)
 	h := routes.Handler(http.NotFoundHandler())

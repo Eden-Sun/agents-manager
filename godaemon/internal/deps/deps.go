@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -23,7 +22,6 @@ type Deps struct {
 	FleetOperators func(ctx context.Context) []string
 	Upstream       http.Handler
 	Gate           Gate
-	Standalone     bool
 	Live           bool
 	Refuse         func(method, pattern string) http.Handler
 }
@@ -105,7 +103,7 @@ func RouteStream(pattern, group string, h http.Handler) {
 			http.Error(w, `{"error":"unavailable","reason":"not_configured"}`, http.StatusServiceUnavailable)
 			return
 		}
-		if !servedByGo(http.MethodGet, pattern, group) || !DatabaseReady(r) {
+		if !DatabaseReady(r) {
 			d.Upstream.ServeHTTP(w, r)
 			return
 		}
@@ -190,8 +188,7 @@ func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 			return false, "", ""
 		}
 		group := groups[pat]
-		method, pattern, _ := strings.Cut(pat, " ")
-		return servedByGo(method, pattern, group), group, pat
+		return true, group, pat
 	}
 	_, pat := pathMux.Handler(r)
 	if pat == "" || pat == "/" {
@@ -201,7 +198,7 @@ func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 	entries := metaForPattern(pat)
 	for _, e := range entries {
 		if e.method == method {
-			return servedByGo(method, pat, e.group), e.group, method + " " + pat
+			return true, e.group, method + " " + pat
 		}
 	}
 	if len(entries) == 0 {
@@ -213,7 +210,7 @@ func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 			group = e.group
 		}
 	}
-	return serves405(entries, pat), group, r.Method + " " + pat
+	return true, group, r.Method + " " + pat
 }
 
 func metaForPattern(pattern string) []registeredRoute {
@@ -286,13 +283,13 @@ func register(method, pattern, group string, write bool, access Access, h http.H
 		}
 		rule := rule
 		if d.Live && auth.CarriesChildCredentials(r.Header) {
-			if !liveChildOpen(method, pattern, rule) || !servedByGo(method, pattern, group) {
+			if !liveChildOpen(method, pattern, rule) {
 				d.Upstream.ServeHTTP(w, r)
 				return
 			}
 			rule = childServed
 		}
-		if !servedByGo(method, pattern, group) || forwardToRust(r, child != nil && rule != childToRust) {
+		if forwardToRust(r, child != nil && rule != childToRust) {
 			d.Upstream.ServeHTTP(w, r)
 			return
 		}

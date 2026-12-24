@@ -8,7 +8,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
 	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
@@ -174,11 +173,9 @@ func wireSchedules(c *core) error {
 	}
 	runner := schedules.NewRunner(c.store, host)
 	apischedules.ConfigureWithBase(c.store, runner, host, base)
-	if deps.P2GroupEnabled("schedules") {
-		c.loops = append(c.loops, loop{name: "schedules-poller", restartable: true, run: runner.Poll})
-		if base != nil {
-			c.loops = append(c.loops, loop{name: "agy-copy-sweep", restartable: true, run: base.SweepLoop})
-		}
+	c.loops = append(c.loops, loop{name: "schedules-poller", restartable: true, run: runner.Poll})
+	if base != nil {
+		c.loops = append(c.loops, loop{name: "agy-copy-sweep", restartable: true, run: base.SweepLoop})
 	}
 	c.schedules.live = &schedulesLive{runner: runner, host: host}
 	return nil

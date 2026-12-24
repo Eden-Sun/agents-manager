@@ -1,10 +1,6 @@
 package main
 
-import (
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/botops"
-	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-)
+import ()
 
 func (c *core) spawnPermitGap() string {
 	switch {
@@ -14,8 +10,6 @@ func (c *core) spawnPermitGap() string {
 		return "start.Preflight.Pretrust"
 	case c.run.modelsRefresh == nil:
 		return "models-refresh"
-	case !deps.P2GroupEnabled(apicore.Group) || !deps.P2GroupEnabled(botops.Group):
-		return "spawn permits and credential rotation must share one process: groups " + apicore.Group + " and " + botops.Group
 	}
 	if err := c.botOpsLifecycleGate(); err != nil {
 		return "bots/{id}/credential/rotate: " + err.Error()

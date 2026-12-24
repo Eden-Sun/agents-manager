@@ -30,7 +30,7 @@ func mergeP2Routes(domains ...map[string][]string) map[string][]string {
 
 const p2Token = "ui-p2-wiring-token"
 
-func p2Setup(t *testing.T) (func(groups, route, token string) (int, []string), []string) {
+func p2Setup(t *testing.T) (func(route, token string) (int, []string), []string) {
 	t.Helper()
 	project := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
@@ -68,8 +68,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	})})
 	t.Cleanup(deps.Reset)
 	handler := routes.Handler(http.NotFoundHandler())
-	do := func(groups, route, token string) (int, []string) {
-		t.Setenv(deps.P2GroupsEnv, groups)
+	do := func(route, token string) (int, []string) {
 		seen = nil
 		method, path := p2Target(route)
 		target := path
@@ -147,22 +146,6 @@ func TestEveryRegisteredWriteRouteBelongsToExactlyOneP2Group(t *testing.T) {
 	}
 }
 
-func TestP2RoutesGoToRustUnlessTheirOwnGroupIsEnabled(t *testing.T) {
-	do, names := p2Setup(t)
-	for _, group := range names {
-		others := slices.DeleteFunc(slices.Clone(names), func(g string) bool { return g == group })
-		for _, route := range p2Groups[group] {
-			for _, env := range []string{"", strings.Join(others, ",")} {
-				for _, token := range []string{p2Token, "not-the-ui-token", ""} {
-					if code, seen := do(env, route, token); !forwardedOnly(route, code, seen) {
-						t.Errorf("%s with %s=%q token=%q must go to Rust untouched, got %d %v", route, deps.P2GroupsEnv, env, token, code, seen)
-					}
-				}
-			}
-		}
-	}
-}
-
 var p2NeedsRuntime = []string{
 	"GET /api/bots/{id}/share",
 	"GET /api/changelog",
@@ -196,7 +179,7 @@ func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
 	uncheckedReads := slices.Clone(p2NeedsRuntime)
 	for _, group := range names {
 		for _, route := range p2Groups[group] {
-			code, seen := do(group, route, p2Token)
+			code, seen := do(route, p2Token)
 			if i := slices.Index(uncheckedReads, route); i >= 0 && strings.HasPrefix(route, "GET ") {
 				uncheckedReads = slices.Delete(uncheckedReads, i, i+1)
 				if !forwardedOnly(route, code, seen) {

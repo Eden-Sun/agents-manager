@@ -4,17 +4,12 @@ import (
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
-	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 func schedulesForProject(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	if !axumbody.Path(w, r, "id") {
-		return nil
-	}
-	if apischedules.BotReadStaysOnRust(r) {
-		deps.Proxy(w, r)
 		return nil
 	}
 	ctx := r.Context()

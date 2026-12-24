@@ -43,7 +43,7 @@ func TestAnalysisBelongsToGoOnlyWithLivePorts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c.ai.http, c.rt.HostExec = liveHTTP{http, row.http}, liveExec{exec, row.exec}
 			if got := c.triage.svc.AnalysisGap() == ""; got != row.owns {
-				t.Fatalf("owns = %v (gap %q), want %v; groups on: %v %v", got, c.triage.svc.AnalysisGap(), row.owns, deps.P2GroupEnabled("ai-api"), deps.P2GroupEnabled("release-triage"))
+				t.Fatalf("owns = %v (gap %q), want %v", got, c.triage.svc.AnalysisGap(), row.owns)
 			}
 		})
 	}

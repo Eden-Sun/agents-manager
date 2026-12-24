@@ -35,10 +35,9 @@ func TestLiveRemoteOutbox(t *testing.T) {
 		const tok = "replay-outbox-tok"
 		var forwarded int
 		deps.Configure(deps.Deps{
-			DB:         replay.conn,
-			DataDir:    replay.opts.dataDir,
-			UIToken:    auth.Fixed(tok),
-			Standalone: true,
+			DB:      replay.conn,
+			DataDir: replay.opts.dataDir,
+			UIToken: auth.Fixed(tok),
 			Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				forwarded++
 				w.WriteHeader(http.StatusTeapot)

@@ -133,7 +133,7 @@ func TestShadowModeNeverOpensTheLiveDataDirNorReachesTheLiveUpstream(t *testing.
 }
 
 func TestShadowHandlerRefusesWritesUntilRecoveryFinishesAndNeverForwards(t *testing.T) {
-	deps.Configure(deps.Deps{Upstream: shadowReject(), Standalone: true})
+	deps.Configure(deps.Deps{Upstream: shadowReject()})
 	t.Cleanup(deps.Reset)
 	web := fstest.MapFS{"index.html": {Data: []byte("<html>")}}
 	ready := false

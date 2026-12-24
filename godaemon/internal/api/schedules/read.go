@@ -10,7 +10,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 const maxHistoryLimit = 100
@@ -22,10 +21,6 @@ type scheduleDetail struct {
 
 func scheduleGet(w http.ResponseWriter, r *http.Request) {
 	if !axumbody.Path(w, r, "id") {
-		return
-	}
-	if BotReadStaysOnRust(r) {
-		deps.Proxy(w, r)
 		return
 	}
 	d, ok := httpx.ReadDB(w)
@@ -62,10 +57,6 @@ func scheduleGet(w http.ResponseWriter, r *http.Request) {
 
 func scheduleHistory(w http.ResponseWriter, r *http.Request) {
 	if !axumbody.Path(w, r, "id") {
-		return
-	}
-	if BotReadStaysOnRust(r) {
-		deps.Proxy(w, r)
 		return
 	}
 	var limitPtr, offsetPtr *int64

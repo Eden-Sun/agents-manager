@@ -87,7 +87,6 @@ func TestAChildIsForwardedWhenTheRouteIsNotListed(t *testing.T) {
 }
 
 func TestAChildIsForwardedWhenTheGateIsClosed(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "m20relay")
 	up := &m20Rust{}
 	m20Configure(t, up, &fakeGate{answers: []bool{false, false}})
 

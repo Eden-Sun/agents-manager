@@ -90,7 +90,7 @@ func startGoShadow(t *testing.T, b bins, rust Target) RoleIDs {
 	_, port, _ := net.SplitHostPort(addr)
 	_ = l.Close()
 	cmd := exec.Command(b.goDaemon, "--port", port, "--data-dir", rust.DataDir, "--shadow-db", copyPath)
-	cmd.Env = isolatedEnv(rust.Home, "TMPDIR="+filepath.Dir(dir), "AM_GO_P2_GROUPS="+strings.Join(p3Groups, ","))
+	cmd.Env = isolatedEnv(rust.Home, "TMPDIR="+filepath.Dir(dir))
 	log, exited := startProcess(t, cmd, "go-shadow")
 	t.Cleanup(func() {
 		_ = cmd.Process.Signal(syscall.SIGTERM)

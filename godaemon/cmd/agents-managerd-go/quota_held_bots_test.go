@@ -27,7 +27,7 @@ func TestGetQuotaNamesTheCodexBotsHeldByTheLimit(t *testing.T) {
 	defer l12Stop(t, w)
 	w.run.quotaStore.Set(qm.LocalHost, "codex", qm.Quota{})
 	const tok = "held-bots-ui-token"
-	deps.Configure(deps.Deps{DB: w.core.conn, DataDir: w.core.opts.dataDir, UIToken: auth.Fixed(tok), Standalone: true,
+	deps.Configure(deps.Deps{DB: w.core.conn, DataDir: w.core.opts.dataDir, UIToken: auth.Fixed(tok),
 		Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })})
 	t.Cleanup(deps.Reset)
 

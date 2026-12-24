@@ -7,7 +7,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 )
@@ -22,12 +21,6 @@ func init() {
 	deps.RouteWrite(http.MethodPatch, "/api/schedules/{id}", group, deps.UserOnly, http.HandlerFunc(patchSchedule))
 	deps.RouteWrite(http.MethodDelete, "/api/schedules/{id}", group, deps.UserOnly, http.HandlerFunc(deleteSchedule))
 	deps.RouteWrite(http.MethodPost, "/api/schedules/{id}/run", group, deps.UserOnly, http.HandlerFunc(runSchedule))
-}
-
-func BotReadStaysOnRust(r *http.Request) bool {
-	p, _ := auth.FromContext(r.Context())
-	_, bot := p.CallerBot()
-	return bot && !deps.P2GroupEnabled(group)
 }
 
 func service(w http.ResponseWriter, r *http.Request) (*schedules.API, bool) {

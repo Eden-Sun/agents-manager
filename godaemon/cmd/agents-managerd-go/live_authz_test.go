@@ -103,7 +103,7 @@ func newLiveAuthzFixture(t *testing.T) liveAuthzFixture {
 	deps.Configure(deps.Deps{
 		DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed(uiToken),
 		ServiceTokens:  auth.ServiceTokenSources(c.shadowRoot, serviceTokenIDs...),
-		FleetOperators: c.fleetOperators, Standalone: true, Live: true, Upstream: upstream,
+		FleetOperators: c.fleetOperators, Live: true, Upstream: upstream,
 	})
 	t.Cleanup(deps.Reset)
 	c.state.Startup.SetReady(true)

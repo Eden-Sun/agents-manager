@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	apireleasetriage "github.com/Eden-Sun/agents-manager/godaemon/internal/api/releasetriage"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/releasetriage"
@@ -20,8 +18,6 @@ func (c *core) triageGap() string {
 	switch {
 	case c.ai.http == nil || c.ai.http.PortMode() != ports.ModeLive || c.rt.HostExec.PortMode() != ports.ModeLive:
 		return "paid analysis needs live HTTP and host exec ports"
-	case !deps.P2GroupEnabled(aiapi.Group) || !deps.P2GroupEnabled(apireleasetriage.Group):
-		return "manual and scheduled triage must share one process: groups " + aiapi.Group + " and " + apireleasetriage.Group
 	}
 	return ""
 }

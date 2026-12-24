@@ -38,7 +38,7 @@ func TestABusyPromptBindsOnlyItsProjectsAttachmentsAndRollsBackOnFailure(t *test
 			if tc.failBind {
 				l12DDL(t, w.core, "CREATE TRIGGER refuse_busy_queue_attachment BEFORE UPDATE OF message_id ON attachments BEGIN SELECT RAISE(ABORT, 'injected bind failure'); END")
 			}
-			deps.Configure(deps.Deps{DB: w.conn, UIToken: auth.Fixed("attachment-test-token"), Standalone: true,
+			deps.Configure(deps.Deps{DB: w.conn, UIToken: auth.Fixed("attachment-test-token"),
 				Upstream: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 					t.Errorf("unexpected upstream request %s %s", r.Method, r.URL.Path)
 					rw.WriteHeader(http.StatusTeapot)

@@ -62,10 +62,9 @@ func TestLivePreviewUsesConfiguredManagementSession(t *testing.T) {
 	wireExec(t, c, "INSERT INTO projects (id, path, label, host, created_at) VALUES ('p1',?,'p','local','t')", dir)
 	wireExec(t, c, "INSERT INTO bots (id, project_id, name, kind, cwd, hook_token, created_at) VALUES ('b1','p1','b1','claude',?,'tok','t')", dir)
 	deps.Configure(deps.Deps{
-		DB:         c.conn,
-		UIToken:    auth.Fixed("prev-tok"),
-		Standalone: true,
-		Upstream:   http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }),
+		DB:       c.conn,
+		UIToken:  auth.Fixed("prev-tok"),
+		Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }),
 	})
 	t.Cleanup(deps.Reset)
 	h := routes.Handler(http.NotFoundHandler())

@@ -53,11 +53,10 @@ func setupLiveRemoteHarness(t *testing.T, lab *remotelab.Lab, token string) (*co
 	}
 
 	deps.Configure(deps.Deps{
-		DB:         c.conn,
-		DataDir:    c.dataRoot(),
-		UIToken:    auth.Fixed(token),
-		Standalone: true,
-		Upstream:   http.NotFoundHandler(),
+		DB:       c.conn,
+		DataDir:  c.dataRoot(),
+		UIToken:  auth.Fixed(token),
+		Upstream: http.NotFoundHandler(),
 	})
 	t.Cleanup(deps.Reset)
 
@@ -127,11 +126,10 @@ func TestLiveAttachmentsLocalAndRemote(t *testing.T) {
 		replay := shadowCore(t, nil)
 		const tok = "replay-attach-tok"
 		deps.Configure(deps.Deps{
-			DB:         replay.conn,
-			DataDir:    replay.opts.dataDir,
-			UIToken:    auth.Fixed(tok),
-			Standalone: true,
-			Upstream:   http.NotFoundHandler(),
+			DB:       replay.conn,
+			DataDir:  replay.opts.dataDir,
+			UIToken:  auth.Fixed(tok),
+			Upstream: http.NotFoundHandler(),
 		})
 		t.Cleanup(deps.Reset)
 		realProj := t.TempDir()

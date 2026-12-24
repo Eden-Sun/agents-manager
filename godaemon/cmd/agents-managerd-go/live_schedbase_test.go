@@ -38,7 +38,6 @@ func (e *liveScheduleBaseExec) Exec(_ context.Context, _ ports.HostFence, script
 }
 
 func TestLiveScheduleBaseWiringCreatesAndRebindsIsolatedSnapshots(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "schedules")
 	opts := shadowOptions(t)
 	opts.mode = ports.ModeLive
 	c, err := newShadowCore(opts)

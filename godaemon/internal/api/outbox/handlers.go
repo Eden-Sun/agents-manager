@@ -41,13 +41,6 @@ func currentRemote() outboxremote.Env {
 	return remoteEnv
 }
 
-func remoteFor(d deps.Deps) outboxremote.Env {
-	if !d.Live && !d.Standalone {
-		return nil
-	}
-	return currentRemote()
-}
-
 type place struct {
 	host, path, cwd string
 }
@@ -145,7 +138,7 @@ func isAgyPath(requested string) bool {
 func list(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
-	if env := remoteFor(d); env != nil {
+	if env := currentRemote(); env != nil {
 		listLive(w, r, d, env, id)
 		return true
 	}
@@ -169,7 +162,7 @@ func list(w http.ResponseWriter, r *http.Request) bool {
 func file(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
-	if env := remoteFor(d); env != nil {
+	if env := currentRemote(); env != nil {
 		fileLive(w, r, d, env, id)
 		return true
 	}
@@ -196,7 +189,7 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 func remove(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
-	if env := remoteFor(d); env != nil {
+	if env := currentRemote(); env != nil {
 		removeLive(w, r, d, env, id)
 		return true
 	}
@@ -220,7 +213,7 @@ func remove(w http.ResponseWriter, r *http.Request) bool {
 func image(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
-	if remoteFor(d) != nil {
+	if currentRemote() != nil {
 		imageLive(w, r, d, id)
 		return true
 	}
