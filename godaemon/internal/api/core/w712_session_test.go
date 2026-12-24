@@ -88,6 +88,9 @@ func TestSessionBootstrapRefusesMissingTokenOrPort(t *testing.T) {
 		return w
 	}
 	want(t, call(), http.StatusServiceUnavailable, notWiredBody("port"))
+	if seen := up.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
+	}
 	e.rt.Port = 7791
 	up = depstest.Live(t, deps.Deps{DB: e.conn, UIToken: auth.Fixed("")})
 	want(t, call(), http.StatusServiceUnavailable, notWiredBody("ui_token"))
