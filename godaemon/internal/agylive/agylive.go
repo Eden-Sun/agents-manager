@@ -130,6 +130,7 @@ func moved(seen string, child bool, cur *string) (string, bool) {
 
 type Compactor interface {
 	Update(runID string, statusJSON *string, screen string, sizeFallback uint64) (string, bool)
+	Unapply(runID string)
 }
 
 type Deps interface {
@@ -176,6 +177,7 @@ func (l *Live) applyCompaction(ctx context.Context, d Deps, runID, screen string
 		return false
 	}
 	if d.WriteStatusJSON(ctx, runID, next) != nil {
+		l.Compactions.Unapply(runID)
 		return false
 	}
 	d.EmitBotStatus(ctx, bot.ID)
