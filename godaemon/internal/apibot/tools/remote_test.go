@@ -1057,6 +1057,36 @@ func TestReplaceScriptKilledBeforeTheInPlaceCopyKeepsTheOriginal(t *testing.T) {
 	}
 }
 
+func TestReplaceScriptKeepsTheContentWhenTheModeHidesTheTempFromItsOwner(t *testing.T) {
+	for _, shell := range []string{"dash", "bash"} {
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not available", shell)
+			}
+			proj := t.TempDir()
+			target := filepath.Join(proj, "f.txt")
+			if err := os.WriteFile(target, []byte("one\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(target, 0o200); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(shell, "-c", "mv() { return 1; }\n"+replaceScript(proj, "f.txt", len("TWO\n"), ""))
+			cmd.Stdin = strings.NewReader("TWO\n")
+			out, err := cmd.CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "AM_OK") {
+				t.Fatalf("in-place copy failed: %v %s", err, out)
+			}
+			if err := os.Chmod(target, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(target); string(got) != "TWO\n" {
+				t.Fatalf("content = %q", got)
+			}
+		})
+	}
+}
+
 func TestRemoteEditKeepsPermissionsAndLeavesNoTemp(t *testing.T) {
 	proj := t.TempDir()
 	target := filepath.Join(proj, "f.txt")

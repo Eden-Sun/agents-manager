@@ -158,6 +158,7 @@ func replaceScript(root, rel string, size int, fp string) string {
 		`if [ "$atomic" = "1" ] && [ "$nl" = "1" ]; then chown "$own" "$t" 2>/dev/null || true; if chmod "$mode" "$t" 2>/dev/null; then ` + statOwnTemp() + "; " + statFingerprint("fpnow") + `; if [ "$town" = "$own" ] && { [ -z "$exp" ] || [ "$fpnow" = "$exp" ]; } && mv -- "$t" "$p" 2>/dev/null; then echo AM_OK; exit 0; fi; fi; fi`,
 		statFingerprint("fpnow"),
 		`if [ -n "$exp" ] && [ "$fpnow" != "$exp" ]; then rm -f -- "$t"; echo AM_CHANGED; exit 0; fi`,
+		`chmod 600 "$t" && [ -r "$t" ] || { echo AM_FAIL; exit 0; }`,
 		`cat -- "$t" > "$p" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
 		`rm -f -- "$t"`,
 		"echo AM_OK",
