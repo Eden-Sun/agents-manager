@@ -528,3 +528,55 @@ func TestUserContentShapesPerProvider(t *testing.T) {
 		t.Fatalf("%v", files)
 	}
 }
+
+func TestSpawnFailingAfterTheHandoverRestoresThePreviousOwner(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, nil)
+	p := newSpawnPorts(g, &spawnProvider{replies: []core.Response{answer("one"), answer("three")}})
+	if err := g.rt.Spawn(context.Background(), p, key); err != nil {
+		t.Fatal(err)
+	}
+	g.waitFinalized(key)
+	before := g.scalar("SELECT owner_turn_id||'/'||generation||'/'||revision||'/'||checkpoint_json FROM api_bot_sessions")
+	g.turn("t2", "in_flight", "pending")
+	p.openai, p.attaches = true, []Attachment{{}}
+	if err := g.rt.Spawn(context.Background(), p, FullKey{BotID: "b", RunID: "r", TurnID: "t2"}); !errors.Is(err, stop.APIUpstream) {
+		t.Fatalf("%v", err)
+	}
+	if after := g.scalar("SELECT owner_turn_id||'/'||generation||'/'||revision||'/'||checkpoint_json FROM api_bot_sessions"); after != before {
+		t.Fatalf("the session must be back at its previous owner:\n%s\n%s", before, after)
+	}
+	if p.failed.Load() != 1 {
+		t.Fatalf("the pending turn must be failed once: %d", p.failed.Load())
+	}
+	p.openai, p.attaches = false, nil
+	g.exec("UPDATE turns SET status='failed',delivery='failed' WHERE id='t2'")
+	g.turn("t3", "in_flight", "ok")
+	k3 := FullKey{BotID: "b", RunID: "r", TurnID: "t3"}
+	if err := g.rt.Spawn(context.Background(), p, k3); err != nil {
+		t.Fatalf("the next turn of the run must start: %v", err)
+	}
+	if st := g.waitJoined(k3); !st.JoinedOK() || st.completion != CompletionCompleted {
+		t.Fatalf("%d %v", st.completion, st.err)
+	}
+}
+
+func TestSpawnFailingAfterAFreshSessionRemovesIt(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, nil)
+	p := newSpawnPorts(g, &spawnProvider{replies: []core.Response{answer("one")}})
+	p.openai, p.attaches = true, []Attachment{{}}
+	if err := g.rt.Spawn(context.Background(), p, key); !errors.Is(err, stop.APIUpstream) {
+		t.Fatalf("%v", err)
+	}
+	if g.scalar("SELECT count(*) FROM api_bot_sessions") != "0" || p.failed.Load() != 1 {
+		t.Fatalf("the unused session must be removed and the turn failed: %d", p.failed.Load())
+	}
+	p.openai, p.attaches = false, nil
+	if err := g.rt.Spawn(context.Background(), p, key); err != nil {
+		t.Fatalf("a later turn must start a session: %v", err)
+	}
+	if st := g.waitJoined(key); !st.JoinedOK() || st.completion != CompletionCompleted {
+		t.Fatalf("%d %v", st.completion, st.err)
+	}
+}

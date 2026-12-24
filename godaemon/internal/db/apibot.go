@@ -1139,3 +1139,34 @@ func int64PtrEq(a, b *int64) bool {
 func PendingSettledAfterFailedOwner(apiPending, toolPending, ownerFailed bool) bool {
 	return pendingSettledAfterFailedOwner(apiPending, toolPending, ownerFailed)
 }
+
+func APIBotCheckpointRaw(ctx context.Context, s *CoreStore, f Fence) (string, error) {
+	var raw string
+	err := s.Read(func(q CoreConn) error {
+		ok, err := scanOne(ctx, q,
+			"SELECT checkpoint_json FROM api_bot_sessions WHERE id=? AND bot_id=? AND owner_run_id=? AND owner_turn_id=? AND generation=? AND revision=? AND retired_at IS NULL",
+			[]any{f.Session, f.Bot, f.Run, f.Turn, f.Generation, f.Revision}, StrictDests(&raw)...)
+		if err == nil && !ok {
+			err = errors.New("session unavailable")
+		}
+		return err
+	})
+	return raw, err
+}
+
+const apiBotUnstartedOwner = " WHERE id=? AND bot_id=? AND owner_run_id=? AND owner_turn_id=? AND generation=? AND retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM api_bot_join_receipts j WHERE j.session_id=api_bot_sessions.id AND j.turn_id=api_bot_sessions.owner_turn_id) AND NOT EXISTS(SELECT 1 FROM api_bot_attempts a WHERE a.session_id=api_bot_sessions.id AND a.turn_id=api_bot_sessions.owner_turn_id)"
+
+func APIBotRevertOwner(ctx context.Context, s *CoreStore, cur Fence, prev *Fence, prevCheckpoint string) (bool, error) {
+	var n int64
+	err := s.Write(ctx, func(q CoreConn) error {
+		var err error
+		if prev == nil {
+			n, err = execN(ctx, q, "DELETE FROM api_bot_sessions"+apiBotUnstartedOwner, cur.Session, cur.Bot, cur.Run, cur.Turn, cur.Generation)
+			return err
+		}
+		n, err = execN(ctx, q, "UPDATE api_bot_sessions SET owner_run_id=?,owner_turn_id=?,generation=?,revision=?,checkpoint_json=?"+apiBotUnstartedOwner,
+			prev.Run, prev.Turn, prev.Generation, prev.Revision, prevCheckpoint, cur.Session, cur.Bot, cur.Run, cur.Turn, cur.Generation)
+		return err
+	})
+	return n == 1, err
+}
