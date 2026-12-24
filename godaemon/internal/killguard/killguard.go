@@ -297,7 +297,7 @@ func checkFindExec(args []string, depth int, c *ctx) Verdict {
 	return allow
 }
 
-var watchValuedOpts = map[string]bool{"-n": true, "--interval": true, "-w": true, "--window": true}
+var watchValuedOpts = map[string]bool{"-n": true, "--interval": true, "-q": true, "--equexit": true}
 
 func quoteJoin(words []string) string {
 	quoted := make([]string, len(words))
@@ -343,7 +343,7 @@ func watchInnerCommand(args []string) (string, bool) {
 			direct = true
 		} else if !strings.HasPrefix(a, "--") {
 			for _, ch := range a[1:] {
-				if ch == 'n' || ch == 'w' {
+				if ch == 'n' || ch == 'q' {
 					break
 				}
 				if ch == 'x' {
@@ -351,7 +351,7 @@ func watchInnerCommand(args []string) (string, bool) {
 				}
 			}
 		}
-		i = advanceCluster(args, i, watchValuedOpts, "nw")
+		i = advanceCluster(args, i, watchValuedOpts, "nq")
 	}
 	if i >= len(args) {
 		return "", false

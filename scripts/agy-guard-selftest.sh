@@ -544,12 +544,12 @@ function trap_arg(d,    i, a) {
 }
 function advance_watch(d, i,    a, rest, j, ch) {
   a = A[d, i]
-  if (a == "-n" || a == "--interval" || a == "-w" || a == "--window") return i + 2
+  if (a == "-n" || a == "--interval" || a == "-q" || a == "--equexit") return i + 2
   if (substr(a, 1, 2) == "--" || length(a) < 3) return i + 1
   rest = substr(a, 2)
   for (j = 1; j <= length(rest); j++) {
     ch = substr(rest, j, 1)
-    if (ch == "n" || ch == "w") return (j < length(rest)) ? i + 1 : i + 2
+    if (ch == "n" || ch == "q") return (j < length(rest)) ? i + 1 : i + 2
   }
   return i + 1
 }
@@ -575,7 +575,7 @@ function watch_cmd(d,    i, a, out, direct, rest, j, ch) {
       rest = substr(a, 2)
       for (j = 1; j <= length(rest); j++) {
         ch = substr(rest, j, 1)
-        if (ch == "n" || ch == "w") break
+        if (ch == "n" || ch == "q") break
         if (ch == "x") direct = 1
       }
     }
