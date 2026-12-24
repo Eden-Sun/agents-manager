@@ -13,6 +13,7 @@ import (
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
@@ -59,9 +60,8 @@ func TestAProjectMoveWhoseCallerLeavesAfterTheConfigWriteAlsoMovesTheBots(t *tes
 	if err := apicore.Configure(rt); err != nil {
 		t.Fatal(err)
 	}
-	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed("ui-q7"), Standalone: true, Upstream: http.NotFoundHandler()})
+	depstest.Live(t, deps.Deps{DB: c.conn, UIToken: auth.Fixed("ui-q7")})
 	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core")
 	r := httptest.NewRequestWithContext(ctx, http.MethodPatch, "http://127.0.0.1/api/projects/q7-p", strings.NewReader(mustJSON(t, map[string]string{"path": moved})))
 	r.Header.Set("X-AM-Token", "ui-q7")
 	r.Header.Set("Content-Type", "application/json")

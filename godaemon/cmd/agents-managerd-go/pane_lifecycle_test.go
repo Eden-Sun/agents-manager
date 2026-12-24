@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 )
 
@@ -63,7 +62,6 @@ func TestShadowMoveToTabFailsWithoutChangingTheRun(t *testing.T) {
 	c := shadowCore(t, nil)
 	l12Exec(t, c, l12Seed+"UPDATE runs SET tab_id='original' WHERE id='r'")
 	h := w7Handler(t, c)
-	t.Setenv(deps.P2GroupsEnv, "bot-ops")
 	before := c.deny.CallsFor("pane.move_to_tab")
 	body := w7JSON(t, w7Call(h, http.MethodPost, "/api/bots/b/pane/move-to-tab", "{}"), http.StatusBadGateway)
 	if body["error"] != "upstream" || c.deny.CallsFor("pane.move_to_tab") != before+1 {

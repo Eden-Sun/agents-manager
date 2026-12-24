@@ -17,7 +17,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
@@ -133,7 +132,6 @@ func TestLiveHostHooksReachTheirWiredServices(t *testing.T) {
 }
 
 func TestLiveAPIAndSupervisorHooksReachTheirWiredServices(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "core,bot-ops")
 	capture := &liveHookLog{}
 	previous := slog.Default()
 	slog.SetDefault(slog.New(capture))

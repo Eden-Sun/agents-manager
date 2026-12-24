@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/stateview"
 )
@@ -50,9 +51,8 @@ func TestProjectNullClearsConfigAndDatabase(t *testing.T) {
 	if err := apicore.Configure(rt); err != nil {
 		t.Fatal(err)
 	}
-	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed("project-null-token"), Standalone: true, Upstream: http.NotFoundHandler()})
+	depstest.Live(t, deps.Deps{DB: c.conn, UIToken: auth.Fixed("project-null-token")})
 	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core")
 	handler := routes.Handler(http.NotFoundHandler())
 	patch := func(body string) {
 		t.Helper()

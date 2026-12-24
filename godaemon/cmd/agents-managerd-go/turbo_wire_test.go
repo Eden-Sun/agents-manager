@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -78,9 +79,8 @@ func turboCore(t *testing.T) (*w72Env, *turboHerdr) {
 	base := &bp1Env{t: t, c: shadowCore(t, nil)}
 	e := &w72Env{bp1Env: base, herdr: fake}
 	apibotExec(t, e.c, bp1Seed)
-	deps.Configure(deps.Deps{DB: e.c.conn, UIToken: auth.Fixed(bp1UIToken), Standalone: true, Upstream: http.NotFoundHandler()})
+	depstest.Live(t, deps.Deps{DB: e.c.conn, UIToken: auth.Fixed(bp1UIToken)})
 	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core")
 	e.handler = routes.Handler(http.NotFoundHandler())
 
 	fence, err := e.c.hosts.auth.CurrentFence(t.Context(), "local")

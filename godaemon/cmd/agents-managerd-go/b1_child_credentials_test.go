@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
@@ -29,7 +28,6 @@ func b1Core(t *testing.T) *b1Env {
 	e := &b1Env{b7Core(t)}
 	apibotExec(t, e.c, fmt.Sprintf(b1Seed, relay.HashChildToken("b1-token"), db.IsoIn(900)))
 	e.agent("b1-native")
-	t.Setenv(deps.P2GroupsEnv, "core,bot-ops,lineage,schedules,ledger,peers,projects")
 	return e
 }
 
