@@ -221,12 +221,15 @@ func authenticate(ctx context.Context, store *db.CoreStore, ui auth.Token, h htt
 			return nil, upstream(err)
 		}
 		if bot != nil && bot.DeletedAt == nil && ctEq(botToken, bot.HookToken) {
-			caged := true
-			_ = store.Read(func(q db.CoreConn) error {
-				c, err := isCaged(ctx, q, bodyID)
-				caged = err != nil || c
-				return nil
+			var caged bool
+			err = store.Read(func(q db.CoreConn) error {
+				var err error
+				caged, err = isCaged(ctx, q, bodyID)
+				return err
 			})
+			if err != nil {
+				return nil, upstream(err)
+			}
 			if caged {
 				return nil, forbidden(map[string]any{"error": "forbidden", "reason": "restricted_bot"})
 			}

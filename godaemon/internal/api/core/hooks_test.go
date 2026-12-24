@@ -153,7 +153,17 @@ func TestAHookBodyGoCannotMirrorGoesToRustAndNeedsNoUIToken(t *testing.T) {
 
 func TestTheHookBotReadMatchesTheSchema(t *testing.T) {
 	e := newEnv(t)
-	if b := readHookBot(context.Background(), e.store, "gone"); !b.Found || !b.Deleted || b.Kind != "claude" || b.Token != "tok" {
+	if b, err := readHookBot(context.Background(), e.store, "gone"); err != nil || !b.Found || !b.Deleted || b.Kind != "claude" || b.Token != "tok" {
 		t.Fatalf("%+v", b)
+	}
+}
+
+func TestAHookWhoseBotCannotBeReadIsSpooledNotRefusedAsABadToken(t *testing.T) {
+	e := newEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := e.req(http.MethodPost, "/hook/claude", stopHook("b", "p1"), []string{"X-AM-Bot-Token", "tok"}).WithContext(ctx)
+	if w := e.serve(r); w.Code != http.StatusServiceUnavailable || strings.TrimSpace(w.Body.String()) != `{"error":"unavailable"}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

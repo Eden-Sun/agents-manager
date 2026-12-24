@@ -595,7 +595,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 不需登入、不做 origin 檢查，User／Bot／Service 都能打（不在 Bot 範圍表的 deny 名單內）。實際對 DB 池跑一次 `SELECT 1`，最多等 2 秒。
 
 - 成功：`200 {"ok":true,"db_ms":N}`
-- 池被佔滿或查詢失敗／逾時：`503 {"ok":false,"error":"db_unavailable","detail":"..."}`
+- 池被佔滿或查詢失敗/逾時：`503 {"ok":false,"error":"db_unavailable","detail":"database unavailable; see the daemon log"}`；真正的錯誤只寫 daemon log（`slog`），不回給未驗證的呼叫端
 
 外部監看用它偵測「行程活著但不能用」（DB 死結）。
 
@@ -1632,7 +1632,7 @@ GET 另回 `auto`：`[changelog_translate] enabled=true, auto=true` 且影響分
 不在 `/api` 底下的三支（`acquire`／`renew`／`release`）：bot 的 pane 只有自己的 hook token，拿不到一般 UI token。
 
 ### `POST /build-slots/acquire`（表單）
-`{holder, bot_id?, purpose?, host?}`。Bot 請求用 `X-AM-Bot-Id`、`X-AM-Bot-Token` 與相同的 body `bot_id`；舊 shim 在 body 有 `bot_id`、只有 token header 時仍相容。人工 host shell 不帶 Bot 身份與 body `bot_id` 時用 `X-AM-Token`。Bot 身份不完整、token 錯、header/body id 不同或混帶 UI token → 403，不能降級成 User。`holder` 空字串 400；`holder`／`purpose`／`host` 各最多 200 個字元，超過 400（被擋的不留任何一列）。
+`{holder, bot_id?, purpose?, host?}`。Bot 請求用 `X-AM-Bot-Id`、`X-AM-Bot-Token` 與相同的 body `bot_id`；舊 shim 在 body 有 `bot_id`、只有 token header 時仍相容。人工 host shell 不帶 Bot 身份與 body `bot_id` 時用 `X-AM-Token`。Bot 身份不完整、token 錯、header/body id 不同或混帶 UI token → 403，不能降級成 User。token 對了但讀不到該 bot 的受限設定（DB 讀失敗）→ 502 `{"error":"upstream"}`，不當成受限分享 bot。`holder` 空字串 400；`holder`／`purpose`／`host` 各最多 200 個字元，超過 400（被擋的不留任何一列）。
 
 - 拿到：`200 {"granted":true,"token","expires_at","cargo_jobs","test_threads","lease_ttl_secs"}`。`token` 是 128 位元隨機 bearer secret；`test_threads`＝`[build] test_threads`（預設 8，`0`＝不設，最多 256）：
   shim 對 `cargo test` 在呼叫端沒設 `RUST_TEST_THREADS` 時注入它（issue #813）；受管 bot 自己設了更大的值或命令列 `-- --test-threads` 更大，也夾到它（#1441）。同一個 `holder` 對已經握著、
@@ -2301,7 +2301,7 @@ body `{bot_id, provider, payload, received_at, truncated?, run_id?}`，header `X
 啟動時的 `AM_RUN_ID`；只用來判世代（`--resume` 前後兩個行程回報同一個 session，SPEC「世代圍籬」），缺了就只看 session。
 **`200` ＝ 事件已經寫進 `hook_events` 並 commit**（不是「已經處理完」，配對由 worker 背景做；SPEC §4.4b）；
 回 `{"stored": true|false}`，`false` ＝同一則之前就收過了（重送，靠 `dedupe_key` 去重，不會變成第二筆）。
-寫不進收件匣回 **503**，送端必須把同一份 body spool 起來稍後重送（SPEC §4.4 第 4 點）；`401` token 不對、bot 不存在（兩者回同一個 body，沒有有效 token 的人分不出 bot id 存在與否）；`410` 只給 token 正確但 bot 已刪除者。
+寫不進收件匣回 **503**，送端必須把同一份 body spool 起來稍後重送（SPEC §4.4 第 4 點）；`401` token 不對、bot 不存在（兩者回同一個 body，沒有有效 token 的人分不出 bot id 存在與否）；讀 bot 紀錄失敗回 `503`（不是 401），送端照樣 spool；`410` 只給 token 正確但 bot 已刪除者。
 StatusLine 例外：不進收件匣，照舊 fire-and-forget 回 200。grok 的 `payload` 是 stdin JSON（`hookEventName`、`sessionId`、`promptId`、
 `transcriptPath`、`lastAssistantMessage`、`reason`、`stopHookActive`）；`reason ≠ end_turn` 與 `session_end` 忽略，`session_start` 只回填 `native_session_id`（SPEC §12.3）。
 agy 的 `payload` 是 stdin JSON（camelCase：`conversationId`、`transcriptPath`、`terminationReason`、`error`、`fullyIdle`…）再加 hook 子行程補的 `hookEventName`（`SessionStart`／`PreInvocation`／`Stop`／`state`；agy 自己不帶事件名）與 `Stop` 的 `lastAssistantMessage`／`lastUserMessage`（讀 transcript）。`state`（statusLine，snake_case）跟 StatusLine 一樣不進收件匣。分類見 SPEC §12a.3。

@@ -37,11 +37,21 @@ func relayKids(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		caged, cagedErr = db.IsCaged(ctx, q, botID)
 		return nil
 	})
-	if err != nil || b == nil || b.DeletedAt != nil || token == "" || !agentrelay.CtEq(token, b.HookToken) {
+	if err != nil {
+		slog.Warn("could not read the bot for its child cache", "bot", botID, "error", err)
+		writeText(w, http.StatusServiceUnavailable, "")
+		return
+	}
+	if b == nil || b.DeletedAt != nil || token == "" || !agentrelay.CtEq(token, b.HookToken) {
 		writeText(w, http.StatusUnauthorized, "")
 		return
 	}
-	if cagedErr != nil || caged {
+	if cagedErr != nil {
+		slog.Warn("could not read the bot restriction for its child cache", "bot", botID, "error", cagedErr)
+		writeText(w, http.StatusServiceUnavailable, "")
+		return
+	}
+	if caged {
 		writeText(w, http.StatusForbidden, "")
 		return
 	}

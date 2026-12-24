@@ -109,3 +109,19 @@ func TestRelayKidsLeavesUnparsedBodiesUnhandled(t *testing.T) {
 		t.Fatal(w.Code, w.Body, e.up.Seen())
 	}
 }
+
+func TestRelayKidsAnswers5xxWhenTheBotReadFails(t *testing.T) {
+	e := newEnv(t)
+	rt0 := *runtime.Load()
+	rt0.Statuslines = statuslines{}
+	runtime.Store(&rt0)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := httptest.NewRequest(http.MethodPost, "/relay/kids", strings.NewReader("bot_id=b"))
+	r.Host = "127.0.0.1"
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("X-AM-Bot-Token", "tok")
+	if w := e.serve(r.WithContext(ctx)); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("%d", w.Code)
+	}
+}

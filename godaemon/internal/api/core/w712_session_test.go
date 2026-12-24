@@ -123,7 +123,7 @@ func TestHealthzAnswersAndBoundsAnExhaustedPoolToTwoSeconds(t *testing.T) {
 		}
 		defer held.Close()
 		before := time.Now()
-		want(t, probe(), http.StatusServiceUnavailable, `{"detail":"no DB connection within 2000ms","error":"db_unavailable","ok":false}`)
+		want(t, probe(), http.StatusServiceUnavailable, `{"detail":"database unavailable; see the daemon log","error":"db_unavailable","ok":false}`)
 		if elapsed := time.Since(before); elapsed > 2*time.Second || elapsed <= 0 || len(up.Seen()) != 0 {
 			t.Fatalf("pool exhaustion returned after %s, forwarded %d", elapsed, len(up.Seen()))
 		}
