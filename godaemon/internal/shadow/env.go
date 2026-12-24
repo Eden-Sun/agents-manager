@@ -188,12 +188,6 @@ type UnattributedWSFilter interface {
 	FilterUnattributedWS() bool
 }
 
-type DriverFunc func(ctx context.Context, env *Env, entry TraceEntry) (bool, error)
-
-func (f DriverFunc) Handle(ctx context.Context, env *Env, entry TraceEntry) (bool, error) {
-	return f(ctx, env, entry)
-}
-
 type RunOptions struct {
 	BundleDir               string
 	LiveDataDir             string

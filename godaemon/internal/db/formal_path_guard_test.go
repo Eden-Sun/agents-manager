@@ -18,7 +18,7 @@ import (
 var (
 	rawSQLAllowedDirs   = []string{"internal/db", "internal/testdb", "internal/schemaguard", "internal/shadow"}
 	shadowPoolAllowed   = []string{"internal/shadow", "internal/testdb"}
-	shadowImportAllowed = []string{"internal/shadow", "cmd/shadow-replay"}
+	shadowImportAllowed = []string{"internal/shadow"}
 	testdbImportAllowed = []string{"internal/testdb"}
 )
 

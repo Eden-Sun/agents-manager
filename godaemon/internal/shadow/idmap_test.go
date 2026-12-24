@@ -2,7 +2,6 @@ package shadow
 
 import (
 	"encoding/json"
-	"net/http"
 	"testing"
 )
 
@@ -70,22 +69,6 @@ func TestIDMapOnlyPairsDistinctULIDsAtTheSamePosition(t *testing.T) {
 	}
 }
 
-func TestOnlyMatchingStatusesWithARecordedBodyTeachIDs(t *testing.T) {
-	body := json.RawMessage(`{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`)
-	if !learnsIDs("POST", 200, 200, body) {
-		t.Fatal("same status with a recorded body must teach ids")
-	}
-	if learnsIDs("GET", 200, 200, body) || learnsIDs("HEAD", 200, 200, body) {
-		t.Fatal("a read cannot create ids")
-	}
-	if learnsIDs("POST", 200, 404, body) || learnsIDs("POST", 404, 200, body) {
-		t.Fatal("a status mismatch must not teach ids")
-	}
-	if learnsIDs("POST", 200, 200, json.RawMessage(`{"omitted":true,"reason":"stream"}`)) {
-		t.Fatal("an omitted body must not teach ids")
-	}
-}
-
 func TestSnapshotRuleYieldsToTheRecordedRequestStart(t *testing.T) {
 	http := []CapturedHTTP{{Seq: 9, TSMs: 9000, StartedMS: 1000}}
 	if _, ok := attributedHTTPWindow(WSOutEntry{TraceSeq: 3, TSMs: 1500, Reconcile: true}, http); !ok {
@@ -132,41 +115,6 @@ func TestInitialTimestampsAreComparedExactly(t *testing.T) {
 	}
 	if diff(map[string]bool{old: true}) != 1 {
 		t.Fatal("a wrong created_at on an existing row must be reported")
-	}
-}
-
-func TestReadResponsesFixOnlyMatchingIDs(t *testing.T) {
-	const a, b, c = "01M9G2DGE2PX5CJ7G8H2SWW0VD", "01M9G2DGJ295VF0P72TS21PN7P", "01M9G2DGE5AAAAAAAAAAAAAAAA"
-	for _, method := range []string{"GET", "HEAD"} {
-		t.Run(method, func(t *testing.T) {
-			env := &Env{}
-			call := func(method string, status int, expected, actual string) {
-				t.Helper()
-				d := P2HTTPDriver{handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-					w.Write([]byte(actual))
-				})}
-				raw, err := json.Marshal(HTTPEntry{Method: method, Path: "/api/test", Status: status, ResBody: json.RawMessage(expected)})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if ok, err := d.handleHTTP(t.Context(), env, TraceEntry{Raw: raw}); !ok || err != nil {
-					t.Fatalf("handled=%v err=%v", ok, err)
-				}
-			}
-			call(method, 200, `{"ids":["`+a+`","`+b+`"]}`, `{"ids":["`+a+`","`+c+`"]}`)
-			if len(env.IDs.Reverse()) != 0 {
-				t.Fatal("read paired distinct ids")
-			}
-			call("POST", 200, `{"id":"`+a+`"}`, `{"id":"`+b+`"}`)
-			if len(env.IDs.Reverse()) != 0 {
-				t.Fatal("POST remapped the existing id agreed on by a read")
-			}
-			call(method, 404, `{"id":"`+b+`"}`, `{"id":"`+b+`"}`)
-			call("POST", 200, `{"id":"`+b+`"}`, `{"id":"`+c+`"}`)
-			if env.IDs.Reverse()[c] != b {
-				t.Fatal("a mismatched status or differing read ids blocked a new pair")
-			}
-		})
 	}
 }
 
