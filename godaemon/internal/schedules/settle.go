@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
@@ -183,8 +184,12 @@ func settleOne(ctx context.Context, store *db.CoreStore, occ Occurrence, now str
 			last = &reply.id
 		}
 		retry := RetryAt(sched, cur, outcome, now)
+		runner, err := stripForkedRun(cur.RunnerJSON)
+		if err != nil {
+			return err
+		}
 		if _, err := q.ExecContext(ctx, `INSERT INTO schedule_attempts (occurrence_id, attempt_no, turn_id, reply_message_id, outcome, outcome_summary, finished_at, started_at, runner_json) VALUES (?,?,?,?,?,?,?,?,?)`,
-			occ.ID, occ.AttemptNo, occ.TurnID, last, outcome, summary, now, cur.AttemptStartedAt, cur.RunnerJSON); err != nil {
+			occ.ID, occ.AttemptNo, occ.TurnID, last, outcome, summary, now, cur.AttemptStartedAt, runner); err != nil {
 			return fmt.Errorf("insert schedule attempt：%w", err)
 		}
 		if retry != nil {
@@ -386,6 +391,9 @@ func RunnerValue(raw *string) any {
 	v, err := serdejson.DecodeAny(*raw)
 	if err != nil {
 		return nil
+	}
+	if m, ok := v.(map[string]any); ok {
+		delete(m, dbview.ForkRunKey)
 	}
 	return v
 }

@@ -41,6 +41,7 @@ type fakeLife struct {
 	endNew   bool
 	entered  chan struct{}
 	gate     chan struct{}
+	afterRun func()
 }
 
 func (l *fakeLife) start(ctx context.Context, restart bool, bot ports.BotID, opts ports.StartOpts) (ports.RunID, error) {
@@ -57,6 +58,11 @@ func (l *fakeLife) start(ctx context.Context, restart bool, bot ports.BotID, opt
 		return "", l.err
 	}
 	id := db.NewULID()
+	defer func() {
+		if l.afterRun != nil {
+			l.afterRun()
+		}
+	}()
 	state := l.runState
 	if state == "" {
 		state = "running"
@@ -844,5 +850,175 @@ func TestABuildThatFindsTheBaseAlreadyLockedUnderTheLockDoesNothing(t *testing.T
 	}
 	if s := e.snap("cx"); s.SessionID != "sid-1" || e.events("base_snapshot_progress") != 0 {
 		t.Fatalf("鎖內重查到基準就不再做：%+v", s)
+	}
+}
+
+func TestAFromBaseOccurrenceWaitsForTheWindowBeforeForking(t *testing.T) {
+	cases := map[string]func(*baseEnv){
+		"held": func(e *baseEnv) {
+			e.h.maint.SetHeld(&ports.WindowHeld{Resource: "maintenance", Owner: "test", Fence: 1, ExpiresAt: "2099-01-01T00:00:00.000Z"})
+		},
+		"unreadable": func(e *baseEnv) {
+			e.h.maint.SetUnreadable(&ports.WindowUnreadable{Resource: "maintenance", Error: "test"})
+		},
+	}
+	reasons := map[string]string{"held": "maintenance_window", "unreadable": "maintenance_unreadable"}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := newBaseEnv(t)
+			e.endedSession("cx", "sid-base", nil)
+			e.lock("cx")
+			occ := e.pending(e.fromBaseSchedule("cx", 0))
+			set(e)
+			if e.dispatch(occ) {
+				t.Fatal("窗口封鎖時不綁")
+			}
+			if n := len(e.life.Calls()); n != 0 {
+				t.Fatalf("窗口封鎖時不 fork：calls = %d", n)
+			}
+			o := getOcc(t, e.store, occ)
+			if o.Status != "pending" || o.WaitingReason == nil || *o.WaitingReason != reasons[name] || o.AttemptStartedAt != nil {
+				t.Fatalf("occurrence = %+v", o)
+			}
+		})
+	}
+}
+
+func TestAFromBaseOccurrenceOfAnIneligibleBotWaitsBeforeForking(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	exec(t, e.store, "UPDATE bots SET managed_by = 'child' WHERE id = 'cx'")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	if e.dispatch(occ) {
+		t.Fatal("不合格的 bot 不綁")
+	}
+	if n := len(e.life.Calls()); n != 0 {
+		t.Fatalf("不合格的 bot 不 fork：calls = %d", n)
+	}
+	o := getOcc(t, e.store, occ)
+	if o.Status != "pending" || o.WaitingReason == nil || *o.WaitingReason != "bot_unavailable" {
+		t.Fatalf("occurrence = %+v", o)
+	}
+}
+
+func TestAForkedOccurrenceParkedByTheWindowIsNotForkedAgain(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	e.life.afterRun = func() {
+		e.h.maint.SetHeld(&ports.WindowHeld{Resource: "maintenance", Owner: "test", Fence: 1, ExpiresAt: "2099-01-01T00:00:00.000Z"})
+	}
+	if e.dispatch(occ) {
+		t.Fatal("fork 後窗口封鎖：先不綁")
+	}
+	if n := len(e.life.Calls()); n != 1 {
+		t.Fatalf("calls = %d", n)
+	}
+	o := getOcc(t, e.store, occ)
+	if o.Status != "pending" || o.WaitingReason == nil || *o.WaitingReason != "maintenance_window" || o.AttemptStartedAt == nil {
+		t.Fatalf("occurrence = %+v", o)
+	}
+	e.life.afterRun = nil
+	e.h.maint.SetHeld(nil)
+	if !e.dispatch(occ) {
+		t.Fatal("窗口解除後綁成 turn")
+	}
+	if n := len(e.life.Calls()); n != 1 {
+		t.Fatalf("窗口解除後不再 fork：calls = %d", n)
+	}
+	if got := getOcc(t, e.store, occ); got.Status != "queued" {
+		t.Fatalf("occurrence = %+v", got)
+	}
+}
+
+func parkForkedOccurrence(t *testing.T, e *baseEnv, occ string) string {
+	t.Helper()
+	e.life.afterRun = func() {
+		e.h.maint.SetHeld(&ports.WindowHeld{Resource: "maintenance", Owner: "test", Fence: 1, ExpiresAt: "2099-01-01T00:00:00.000Z"})
+	}
+	if e.dispatch(occ) {
+		t.Fatal("fork 後窗口封鎖：先不綁")
+	}
+	e.life.afterRun = nil
+	e.h.maint.SetHeld(nil)
+	return scalarStr(t, e.store, "SELECT id FROM runs WHERE bot_id = 'cx' AND ended_at IS NULL")
+}
+
+func TestAForkedOccurrenceForksAgainWhenItsForkedRunIsReplaced(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	forked := parkForkedOccurrence(t, e, occ)
+	exec(t, e.store, "UPDATE runs SET state = 'stopped', ended_at = ? WHERE id = ?", db.Now(), forked)
+	e.activeRun("cx")
+	if !e.dispatch(occ) {
+		t.Fatal("換了新的 run 後重新 fork 並綁成 turn")
+	}
+	if n := len(e.life.Calls()); n != 2 {
+		t.Fatalf("換了新的 run 要重新 fork：calls = %d", n)
+	}
+}
+
+func TestAForkedOccurrenceForksAgainWhenItsForkedRunHasATurn(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	forked := parkForkedOccurrence(t, e, occ)
+	conv := scalarStr(t, e.store, "SELECT id FROM conversations WHERE bot_id = 'cx'")
+	exec(t, e.store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t-used',?,?,'web','completed','pending',?)", conv, forked, db.Now())
+	if !e.dispatch(occ) {
+		t.Fatal("用過的 run 重新 fork 後綁成 turn")
+	}
+	if n := len(e.life.Calls()); n != 2 {
+		t.Fatalf("同一 run 已有回合要重新 fork：calls = %d", n)
+	}
+}
+
+func TestTheForkedRunIsNotExposedInTheOccurrenceView(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	parkForkedOccurrence(t, e, occ)
+	if !strings.Contains(scalarStr(t, e.store, "SELECT runner_json FROM schedule_occurrences WHERE id = ?", occ), "fork_run_id") {
+		t.Fatal("fork 身分要記在 runner_json")
+	}
+	var v map[string]any
+	if err := e.store.Read(func(q db.CoreConn) error {
+		var err error
+		v, err = OccurrenceView(context.Background(), q, getOcc(t, e.store, occ))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runner, ok := v["runner"].(map[string]any)
+	if !ok || runner["bot_name"] != "cx" {
+		t.Fatalf("runner = %#v", v["runner"])
+	}
+	if _, has := runner["fork_run_id"]; has {
+		t.Fatalf("API runner 不得露出 fork_run_id：%#v", runner)
+	}
+}
+
+func TestAFailedForkDropsItsRunMarkBeforeTheRetry(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	s := e.fromBaseSchedule("cx", 1)
+	occ := e.pending(s)
+	parkForkedOccurrence(t, e, occ)
+	if err := e.b.Fail(context.Background(), getSched(t, e.store, s.ID), getOcc(t, e.store, occ), "base_fork_start_failed", "test", true); err != nil {
+		t.Fatal(err)
+	}
+	o := getOcc(t, e.store, occ)
+	if o.AttemptStartedAt != nil || o.Status != "pending" {
+		t.Fatalf("occurrence = %+v", o)
+	}
+	if strings.Contains(scalarStr(t, e.store, "SELECT COALESCE(runner_json,'') FROM schedule_occurrences WHERE id = ?", occ), "fork_run_id") {
+		t.Fatal("重試前不得留下舊的 fork 身分")
 	}
 }

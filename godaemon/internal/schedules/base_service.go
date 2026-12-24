@@ -14,8 +14,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -470,13 +472,27 @@ func (b *BaseService) DispatchOnce(ctx context.Context, occurrenceID string) (bo
 		r.setWait(ctx, *sched, occurrenceID, "bot_busy", db.Now())
 		return false, nil
 	}
-	sid, src := snap.SessionID, bot.ID
-	opts := ports.StartOpts{ForkSession: &sid, ForkSourceBot: &src}
-	began := db.Now()
 	active, err := b.activeRun(ctx, bot.ID)
 	if err != nil {
 		return false, err
 	}
+	if occ.AttemptStartedAt != nil && active != nil && forkedRun(occ.RunnerJSON) == active.ID {
+		var used int64
+		if err := b.store.Read(func(q db.CoreConn) error {
+			return scanCount(ctx, q, &used, "SELECT COUNT(*) FROM turns WHERE run_id = ?", active.ID)
+		}); err != nil {
+			return false, err
+		}
+		if used == 0 {
+			return r.EnqueueNow(ctx, occurrenceID)
+		}
+	}
+	if ok, err := b.admitFork(ctx, r, *occ, *sched); err != nil || !ok {
+		return false, err
+	}
+	sid, src := snap.SessionID, bot.ID
+	opts := ports.StartOpts{ForkSession: &sid, ForkSourceBot: &src}
+	began := db.Now()
 	var runID ports.RunID
 	if active != nil {
 		opts.RequireIdle = true
@@ -501,7 +517,12 @@ func (b *BaseService) DispatchOnce(ctx context.Context, occurrenceID string) (bo
 		}
 		return false, b.Fail(ctx, sched, occ, "base_fork_start_failed", fmt.Sprintf("fork 重啟失敗：%v", err), true)
 	}
-	if err := b.store.Write(ctx, func(q db.CoreConn) error { return MarkStarted(ctx, q, occurrenceID, began) }); err != nil {
+	if err := b.store.Write(ctx, func(q db.CoreConn) error {
+		if err := MarkStarted(ctx, q, occurrenceID, began); err != nil {
+			return err
+		}
+		return MarkForked(ctx, q, occurrenceID, string(runID))
+	}); err != nil {
 		return false, err
 	}
 	if code, why, ok := b.waitRunning(ctx, string(runID)); !ok {
@@ -511,6 +532,78 @@ func (b *BaseService) DispatchOnce(ctx context.Context, occurrenceID string) (bo
 		b.spawnSweep(bot.ID)
 	}
 	return r.EnqueueNow(ctx, occurrenceID)
+}
+
+func MarkForked(ctx context.Context, q db.CoreConn, occurrenceID, runID string) error {
+	_, err := q.ExecContext(ctx, "UPDATE schedule_occurrences SET runner_json = json_set(runner_json, '$."+dbview.ForkRunKey+"', ?) WHERE id = ? AND status = 'pending' AND runner_json IS NOT NULL", runID, occurrenceID)
+	return err
+}
+
+func forkedRun(raw *string) string {
+	if raw == nil {
+		return ""
+	}
+	v, err := serdejson.DecodeAny(*raw)
+	if err != nil {
+		return ""
+	}
+	m, _ := v.(map[string]any)
+	id, _ := m[dbview.ForkRunKey].(string)
+	return id
+}
+
+func stripForkedRun(raw *string) (*string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	v, err := serdejson.DecodeAny(*raw)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return raw, nil
+	}
+	if _, has := m[dbview.ForkRunKey]; !has {
+		return raw, nil
+	}
+	delete(m, dbview.ForkRunKey)
+	s, err := serdejson.MarshalSortedString(m)
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+func (b *BaseService) admitFork(ctx context.Context, r *Runner, occ Occurrence, sched Schedule) (bool, error) {
+	now := db.Now()
+	switch r.window(ctx) {
+	case windowHeld:
+		r.setWaitFor(ctx, occ.ID, "maintenance_window", now)
+		return false, nil
+	case windowUnreadable:
+		r.setWaitFor(ctx, occ.ID, "maintenance_unreadable", now)
+		return false, nil
+	case windowClear:
+	}
+	res := enqueueResult{occ: occ, sched: sched}
+	err := b.store.Write(ctx, func(q db.CoreConn) error {
+		_, ok, err := EligibleBotTx(ctx, q, occ.BotID, &sched.ProjectID)
+		if err != nil || ok {
+			return err
+		}
+		res.unavail = true
+		res.changed, err = setBotUnavailable(ctx, q, occ.ID, now)
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	if res.unavail {
+		r.finishEnqueue(ctx, occ.ID, occ.BotID, false, res)
+		return false, nil
+	}
+	return true, nil
 }
 
 func (b *BaseService) waitRunning(ctx context.Context, runID string) (string, string, bool) {
@@ -565,6 +658,9 @@ func (b *BaseService) Fail(ctx context.Context, sched *Schedule, occ *Occurrence
 			if runner, err = runnerSnapshot(ctx, q, cur.ID); err != nil {
 				return err
 			}
+		}
+		if runner, err = stripForkedRun(runner); err != nil {
+			return err
 		}
 		if _, err := q.ExecContext(ctx, "INSERT INTO schedule_attempts (occurrence_id, attempt_no, turn_id, reply_message_id, outcome, outcome_summary, finished_at, started_at, runner_json) VALUES (?,?,NULL,NULL,'failed',?,?,?,?)",
 			cur.ID, cur.AttemptNo, summary, now, cur.AttemptStartedAt, runner); err != nil {
