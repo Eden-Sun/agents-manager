@@ -1863,7 +1863,7 @@ Go daemon 取得新裝置碼後才取代原來的裝置碼。取得失敗時，�
 - 每台最多 8 個：`409 {"reason":"too_many_shells","host","max":8}`。host 不存在 404；沒連線 502。
 - **送字／送鍵的 `echo=ansi` 快路徑**：`POST …/text` 與 `POST …/keys` 帶 query `echo=ansi` 時，送完等約 20ms 再讀一張 visible ANSI 快照，回應 `{"terminal": <terminal 形狀，format:"ansi">}`。沒帶時回應維持 `{}`。
   送已經成功，所以快照讀失敗不會讓請求變成錯誤，而是 `{"terminal": null}`（呼叫端一報錯就會重送，那就是把字打兩次）。
-- **畫面推送** `GET /api/hosts/{name}/shells/{pane_id}/stream?source=visible&format=ansi&token=…`（WebSocket，認證與 `/ws` 相同，掛在 `/api` 認證層外，因為瀏覽器 WebSocket 帶不了 `X-AM-Token`）。
+- **畫面推送** `GET /api/hosts/{name}/shells/{pane_id}/stream?source=visible&format=ansi&token=…`（WebSocket，認證與 `/ws` 相同，掛在 `/api` 認證層外，因為瀏覽器 WebSocket 帶不了 `X-AM-Token`）。連線與 `/ws` 一樣有 session 檢查：UI token 換掉或 session 檢查失敗，連線在約 1 秒內關閉；用舊 token 重連 401。網頁每次重開串流前先重拿 token，若 `/api/session` 回 401／403 就不再重連。
   - **client→server**：連上後送 `{"type":"size","cols":C,"rows":R}`（1–500）；之後尺寸變了再送一次，daemon 就換成那個尺寸的串流。不送也行（等 150ms 後用 80×24）；不合法的 size 當沒送。
   - **server→client** 有三種訊息，靠 `type` 分辨：
     - `{"type":"raw","seq":N,"full":bool,"cols":W,"rows":H,"data":"<base64 ANSI 位元組>"}`：**observe 模式（預設）**。herdr 0.9.5 `terminal session observe` 的一幀原封不動轉過來；`full:true` 時 client 先 reset 再寫。ANSI 內含真實游標（`ESC[r;cH`、`ESC[?25h/l`）與同步更新（`ESC[?2026h/l`），前端不用估游標。第一幀一定是 `full:true`；之後只送差異。

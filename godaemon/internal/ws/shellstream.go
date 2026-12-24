@@ -63,6 +63,15 @@ func (h *Handler) ServeShellStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer h.connections.Add(-1)
+	session, leave, ok := h.enterSession(w, r, query["token"])
+	if !ok {
+		return
+	}
+	defer leave()
+	var ended <-chan struct{}
+	if session != nil {
+		ended = session.gone
+	}
 	var revoked <-chan struct{}
 	if h.o.Revoked != nil {
 		revoked = h.o.Revoked(r)
@@ -84,6 +93,8 @@ func (h *Handler) ServeShellStream(w http.ResponseWriter, r *http.Request) {
 	select {
 	case <-revoked:
 		return
+	case <-ended:
+		return
 	default:
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -92,6 +103,7 @@ func (h *Handler) ServeShellStream(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		select {
 		case <-revoked:
+		case <-ended:
 		case <-task.Done():
 		case <-ctx.Done():
 		}
