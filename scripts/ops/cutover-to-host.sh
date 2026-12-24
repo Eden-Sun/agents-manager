@@ -513,7 +513,7 @@ run_drill() {
     step_end export
 
     step_begin copy-db
-    rsh "set -e; mkdir -p -m 700 $(q "$ddir/data") $(q "$dhome"); sqlite3 $(q "$DST_DATA/agents-manager.sqlite3") \".backup '$ddir/data/agents-manager.sqlite3'\"; cp $(q "$DST_DATA/config.toml") $(q "$ddir/data/config.toml"); chmod 600 $(q "$ddir/data/agents-manager.sqlite3")" || die "目標複本失敗"
+    rsh "set -e; mkdir -p -m 700 $(q "$ddir/data") $(q "$dhome"); sqlite3 $(q "$DST_DATA/agents-manager.sqlite3") $(q ".backup '$ddir/data/agents-manager.sqlite3'"); cp $(q "$DST_DATA/config.toml") $(q "$ddir/data/config.toml"); chmod 600 $(q "$ddir/data/agents-manager.sqlite3")" || die "目標複本失敗"
     step_end copy-db
 
     step_begin transcripts
