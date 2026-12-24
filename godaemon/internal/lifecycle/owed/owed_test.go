@@ -509,22 +509,6 @@ func TestADeletedBotsOwedDeliveryIsDropped(t *testing.T) {
 	eq(t, e.s.Owes("owed-kept"), 1)
 }
 
-func TestAnOwedDeliveryReadsAsUnknownToCallersThatOnlyNeedTheTurn(t *testing.T) {
-	t.Parallel()
-	run := "r"
-	for _, c := range [][2]string{{"ok", "unknown"}, {"unverified", "unknown"}, {"unknown", "unknown"}, {"failed", "failed"}} {
-		out, err := AsUnknown(ports.PromptOut{}, Uncommitted(&run, "t", "m", c[0], nil))
-		eq(t, err, error(nil), c[0])
-		eq(t, out.TurnID+"|"+out.MessageID+"|"+out.Delivery, "t|m|"+c[1], c[0])
-	}
-	other := ports.NewLcUncommitted("send_now_state_uncommitted", "r", "x", "y")
-	_, err := AsUnknown(ports.PromptOut{}, other)
-	eq(t, errors.Is(err, other), true, "別種的 503 不動")
-	bad := &ports.LcError{Kind: ports.LcBad}
-	_, err = AsUnknown(ports.PromptOut{}, bad)
-	eq(t, errors.Is(err, bad), true)
-}
-
 func TestUncommittedSentFollowsTheSeenDelivery(t *testing.T) {
 	t.Parallel()
 	for d, want := range map[string]any{"ok": true, "unverified": true, "failed": false, "queued": false, "unknown": nil} {

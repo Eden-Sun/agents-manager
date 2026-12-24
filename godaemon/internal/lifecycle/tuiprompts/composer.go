@@ -143,8 +143,3 @@ func composerRowBelow(below []string) (string, bool) {
 	}
 	return "", false
 }
-
-func sitsOnEmptyComposer(below []string) bool {
-	rest, ok := composerRowBelow(below)
-	return ok && (rest == "❯" || rest == "›" || rest == ">")
-}

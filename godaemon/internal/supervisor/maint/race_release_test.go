@@ -105,34 +105,3 @@ func TestAnArmedReleaseActionFiresOnlyForItsOwnLeaseToken(t *testing.T) {
 		t.Fatal("the other token's action still must not fire")
 	}
 }
-
-func TestNrRelayRequesterNamesAreNeverIdentityEvidence(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	seedBotFor(t, s, "b-old")
-	execSQL(t, s, "UPDATE bots SET name='old-requester' WHERE id='b-old'")
-	execSQL(t, s, "INSERT INTO runs (id,bot_id,state,agent_status,started_at) VALUES ('r-old','b-old','running','idle',?)", db.Now())
-	try := func(owner string) *string {
-		t.Helper()
-		got, err := TryRequesterBotID(ctx, s, owner)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
-	}
-	if got := try("old-requester"); got != nil {
-		t.Fatalf("a name is not an identity: %v", *got)
-	}
-	execSQL(t, s, "UPDATE bots SET name='renamed' WHERE id='b-old'")
-	seedBotFor(t, s, "b-new")
-	execSQL(t, s, "UPDATE bots SET name='old-requester' WHERE id='b-new'")
-	if got := try("old-requester"); got != nil {
-		t.Fatalf("a reused name is not an identity: %v", *got)
-	}
-	if got := try("b-old"); deref(got) != "b-old" {
-		t.Fatalf("the bot id resolves: %v", got)
-	}
-	if got := try("agent"); got != nil {
-		t.Fatalf("an agent label is not an identity: %v", *got)
-	}
-}

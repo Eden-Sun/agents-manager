@@ -22,10 +22,6 @@ const (
 
 	approvalDecisionsSQL = `SELECT body, created_at FROM supervisor_notes WHERE supervisor_id=? AND kind='approval_decision' ORDER BY created_at ASC, rowid ASC`
 
-	approvalDecisionsForSQL = `SELECT body, created_at FROM supervisor_notes WHERE supervisor_id=? AND kind='approval_decision'
-           AND CASE WHEN json_valid(body) THEN json_extract(body, '$.approval_id') END IN (SELECT value FROM json_each(?))
-         ORDER BY created_at ASC, rowid ASC`
-
 	pruneHandledTemplate = `DELETE FROM supervisor_inbox
           WHERE supervisor_id = ? AND state = 'handled' AND kind IN ({kinds}) AND {ts} <= ?
             AND NOT (kind = 'ops_alert' AND event_key GLOB 'ops_alert:daemon:host_baseline:*')`
@@ -91,17 +87,6 @@ func Leases(ctx context.Context, s *db.CoreStore) ([]Lease, error) {
 
 func ApprovalDecisions(ctx context.Context, s *db.CoreStore) (map[string][]map[string]any, error) {
 	return approvalDecisionRows(ctx, s, approvalDecisionsSQL, SupervisorID)
-}
-
-func ApprovalDecisionsFor(ctx context.Context, s *db.CoreStore, ids []string) (map[string][]map[string]any, error) {
-	if len(ids) == 0 {
-		return map[string][]map[string]any{}, nil
-	}
-	b, err := json.Marshal(ids)
-	if err != nil {
-		return nil, err
-	}
-	return approvalDecisionRows(ctx, s, approvalDecisionsForSQL, SupervisorID, string(b))
 }
 
 func approvalDecisionRows(ctx context.Context, s *db.CoreStore, stmt string, args ...any) (map[string][]map[string]any, error) {

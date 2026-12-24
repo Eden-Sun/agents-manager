@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"reflect"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -100,16 +99,4 @@ func (s *Services) TurnCloseOK(ctx context.Context, botID ports.BotID, fence *po
 
 func (s *Services) TurnCloseClearLimit(ctx context.Context, botID ports.BotID) error {
 	return s.withBot(ctx, botID, func(bot db.Bot) error { return s.d.Limits.ClearLimitHitForBot(ctx, bot) })
-}
-
-type BotStatusSink interface {
-	BotStatusChanged(ctx context.Context, bot ports.BotID) error
-}
-
-type SinkEmitter struct{ Sink BotStatusSink }
-
-func (e SinkEmitter) EmitBotStatus(ctx context.Context, bot ports.BotID) {
-	if err := e.Sink.BotStatusChanged(ctx, bot); err != nil {
-		slog.Warn("could not publish bot status after compaction ended", "bot_id", bot, "error", err)
-	}
 }

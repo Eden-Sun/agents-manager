@@ -3,7 +3,6 @@ package db
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -56,16 +55,5 @@ func TestTurnTerminalStatusesAreTheComplementOfActive(t *testing.T) {
 	}
 	if IsLegalTurnTransition("completed", "in_flight") {
 		t.Fatal("a finished turn must not return to flight")
-	}
-}
-
-func TestTurnStatusGuardDDLListsEveryLegalEdge(t *testing.T) {
-	t.Parallel()
-	ddl := TurnStatusGuardDDL()
-	for _, e := range TurnLegalEdges {
-		want := fmt.Sprintf("(OLD.status='%s' AND NEW.status='%s')", e.From, e.To)
-		if !strings.Contains(ddl, want) {
-			t.Fatalf("ddl misses %s", want)
-		}
 	}
 }

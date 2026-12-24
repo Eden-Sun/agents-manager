@@ -12,12 +12,9 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
-
-const stopWhy = "bot 已被停止：這一則是 bot 沒在跑時送的，還在等它起來，沒有送出，一併撤銷，不會再送。"
 
 var flushOnceRunningDelays = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second, 120 * time.Second, 300 * time.Second}
 
@@ -79,44 +76,6 @@ func (s *Service) NoteRunGone(ctx context.Context, bot ports.BotID, why string) 
 		return
 	}
 	s.setStartError(ctx, bot, &why, true)
-}
-
-type WithdrawnWaiting struct {
-	TurnID  ports.TurnID
-	Revoked queue.Revoked
-}
-
-func WithdrawWaitingTx(ctx context.Context, q db.CoreConn, bot ports.BotID) ([]WithdrawnWaiting, error) {
-	rows, err := q.QueryContext(ctx, sqlWithdrawWaiting, bot)
-	if err != nil {
-		return nil, err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(db.StrictDests(&id)...); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	var out []WithdrawnWaiting
-	for _, id := range ids {
-		r, err := queue.RevokeQueuedTurnTx(ctx, q, id, stopWhy)
-		if err != nil {
-			return nil, err
-		}
-		if r != nil {
-			out = append(out, WithdrawnWaiting{TurnID: id, Revoked: *r})
-		}
-	}
-	return out, nil
 }
 
 func (s *Service) SenderMayWithdraw(ctx context.Context, turn ports.TurnID, sender string) (bool, error) {

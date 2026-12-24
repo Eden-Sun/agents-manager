@@ -124,32 +124,6 @@ func TestNoteRunGoneKeepsTheFirstReasonAndSkipsAStartInProgress(t *testing.T) {
 	sameList(t, ptrs(e.strings("SELECT start_error FROM turns WHERE id=?", turn)), []string{"<nil>"})
 }
 
-func TestWithdrawWaitingTxRevokesEveryWaitingSendWithTheStopReason(t *testing.T) {
-	e := newEnv(t, "")
-	ctx := context.Background()
-	bot := e.bot("stop", "claude")
-	a := waitingTurn(e, bot, "c1")
-	b := db.NewULID()
-	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, queue_class, created_at, awaits_start) VALUES (?,?,'web','queued','pending','relay',?,1)", b, e.conv(bot.ID), db.Now())
-	other := waitingTurn(e, e.bot("other", "claude"), "c3")
-	var got []WithdrawnWaiting
-	if err := e.store.Write(ctx, func(q db.CoreConn) (err error) {
-		got, err = WithdrawWaitingTx(ctx, q, bot.ID)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 {
-		t.Fatal(got)
-	}
-	for _, id := range []string{a, b} {
-		if n := e.count("SELECT COUNT(*) FROM messages WHERE turn_id=? AND role='system' AND content LIKE 'bot 已被停止%'", id); n != 1 {
-			t.Fatal(id, n)
-		}
-	}
-	sameList(t, e.values("SELECT status FROM turns WHERE id=?", other), []string{"queued"})
-}
-
 func TestFlushIfRunningWaitsForStartingAndStopsWhenTheRunIsGone(t *testing.T) {
 	e := newEnv(t, "")
 	ctx := context.Background()

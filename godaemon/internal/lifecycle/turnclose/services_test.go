@@ -113,16 +113,6 @@ func TestTurnCloseServicesRefuseMissingDeps(t *testing.T) {
 	}
 }
 
-func TestSinkEmitterPublishesBotStatus(t *testing.T) {
-	rec := &recorder{}
-	SinkEmitter{Sink: rec}.EmitBotStatus(ctx, "b")
-	rec.err = errors.New("down")
-	SinkEmitter{Sink: rec}.EmitBotStatus(ctx, "b")
-	if !slices.Equal(rec.calls, []string{"status:b", "status:b"}) {
-		t.Fatal(rec.calls)
-	}
-}
-
 type valueDeps struct{}
 
 func (valueDeps) Fence(context.Context, ports.HostID) (*ports.HostFence, error) { return nil, nil }
