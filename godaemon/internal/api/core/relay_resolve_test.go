@@ -50,7 +50,7 @@ func TestExplicitBotIDResolvesAcrossHostsWithoutRunningTarget(t *testing.T) {
 	if code, body := e.resolve("bot:plain", asPlain); code != http.StatusBadRequest || body != `{"error":"bad_request","message":"relay_self"}` {
 		t.Fatalf("%d %s", code, body)
 	}
-	if code, body := e.resolve("bot:gone", asPlain); code != http.StatusNotFound || body != `{"error":"not_found","what":"relay target"}` {
+	if code, body := e.resolve("bot:gone", asPlain); code != http.StatusNotFound || body != `{"error":"not_found","message":"`+relayBotTargetMessage+`","what":"relay target"}` {
 		t.Fatalf("%d %s", code, body)
 	}
 }
@@ -271,6 +271,76 @@ func TestARunningMemberFoundByNameIsOneCandidate(t *testing.T) {
 	e := resolveEnv(t)
 	e.exec(t, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, herdr_session, started_at) VALUES ('ra', 'api', 'running', 'idle', 'pa', 'am-api', 'test', 't')")
 	if code, body := e.resolve("api", asPlain); code != http.StatusOK || body != `{"to_agent":"am-api","to_bot_id":"api","to_run_id":"ra"}` {
+		t.Fatalf("%d %s", code, body)
+	}
+}
+
+func TestBotPrefixResolvesTheAgmAliasAndAgentNames(t *testing.T) {
+	const (
+		expertDenied = `{"error":"forbidden","reason":"expert_cross_project"}`
+		self         = `{"error":"bad_request","message":"relay_self"}`
+		noTarget     = `{"error":"not_found","message":"` + relayBotTargetMessage + `","what":"relay target"}`
+		noAgm        = `{"error":"not_found","message":"` + relayNoAgmMessage + `","what":"agm"}`
+		toB          = `{"to_agent":null,"to_bot_id":"b","to_run_id":null}`
+		toXr         = `{"to_agent":"am-home-xr","to_bot_id":"xr","to_run_id":"run-xr"}`
+	)
+	responder := func(bot string) string {
+		return "INSERT INTO supervisor_roles (role, bot_id, created_at, updated_at) VALUES ('responder', '" + bot + "', 't', 't')"
+	}
+	const (
+		botNamedAgm = "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('agm', 'p', 'agm', 'claude', 'hagm', 't', 'user')"
+		patrolIsB   = "INSERT INTO supervisors (id, bot_id, created_at, updated_at) VALUES ('AGM', 'b', 't', 't')"
+		expertXr    = "UPDATE projects SET mode='expert' WHERE id='rp-xr'"
+		executorXr  = "UPDATE bots SET role='executor' WHERE id='xr'"
+		deleteXr    = "UPDATE bots SET deleted_at='t' WHERE id='xr'"
+		stopXr      = "UPDATE runs SET state='exited' WHERE id='run-xr'"
+		plainIsXr   = "UPDATE runs SET bot_id='plain' WHERE id='run-xr'"
+	)
+	for _, c := range []struct {
+		name   string
+		setup  []string
+		remote [][3]string
+		target string
+		code   int
+		body   string
+	}{
+		{name: "a bot whose id is agm still wins", setup: []string{botNamedAgm, responder("b")}, target: "bot:agm", code: http.StatusOK, body: `{"to_agent":null,"to_bot_id":"agm","to_run_id":null}`},
+		{name: "alias reaches the responder", setup: []string{responder("b")}, target: "bot:agm", code: http.StatusOK, body: toB},
+		{name: "alias falls back to the patrol bot", setup: []string{patrolIsB}, target: "bot:agm", code: http.StatusOK, body: toB},
+		{name: "alias skips a deleted responder", setup: []string{responder("gone"), patrolIsB}, target: "bot:agm", code: http.StatusOK, body: toB},
+		{name: "alias with only a deleted bot registered", setup: []string{responder("gone")}, target: "bot:agm", code: http.StatusNotFound, body: noAgm},
+		{name: "alias with nothing registered", target: "bot:agm", code: http.StatusNotFound, body: noAgm},
+		{name: "alias to the sender itself", setup: []string{responder("plain")}, target: "bot:agm", code: http.StatusBadRequest, body: self},
+		{name: "alias still obeys the policy", setup: []string{responder("xr"), expertXr, executorXr}, remote: [][3]string{{"xr", "am-home-xr", "pane-xr"}}, target: "bot:agm", code: http.StatusForbidden, body: expertDenied},
+		{name: "agent name on another host", remote: [][3]string{{"xr", "am-home-xr", "pane-xr"}}, target: "bot:am-home-xr", code: http.StatusOK, body: toXr},
+		{name: "agent name still obeys the policy", setup: []string{expertXr, executorXr}, remote: [][3]string{{"xr", "am-home-xr", "pane-xr"}}, target: "bot:am-home-xr", code: http.StatusForbidden, body: expertDenied},
+		{name: "agent name of the sender itself", setup: []string{plainIsXr}, remote: [][3]string{{"xr", "am-home-xr", "pane-xr"}}, target: "bot:am-home-xr", code: http.StatusBadRequest, body: self},
+		{name: "agent name of a deleted bot", setup: []string{deleteXr}, remote: [][3]string{{"xr", "am-home-xr", "pane-xr"}}, target: "bot:am-home-xr", code: http.StatusNotFound, body: noTarget},
+		{name: "agent name of a stopped bot", setup: []string{stopXr}, remote: [][3]string{{"xr", "am-home-xr", "pane-xr"}}, target: "bot:am-home-xr", code: http.StatusNotFound, body: noTarget},
+		{name: "bot name and pane id are not agent names", remote: [][3]string{{"xr", "am-home-xr", "pane-xr"}}, target: "bot:pane-xr", code: http.StatusNotFound, body: noTarget},
+		{name: "unknown", target: "bot:nobody", code: http.StatusNotFound, body: noTarget},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := resolveEnv(t)
+			for _, r := range c.remote {
+				e.remoteRun(t, r[0], r[1], r[2])
+			}
+			for _, stmt := range c.setup {
+				e.exec(t, stmt)
+			}
+			if code, body := e.resolve(c.target, asPlain); code != c.code || body != c.body {
+				t.Fatalf("%d %s", code, body)
+			}
+		})
+	}
+}
+
+func TestAgentNameBehindTheBotPrefixOnTwoHostsIsAmbiguous(t *testing.T) {
+	e := resolveEnv(t)
+	e.remoteRun(t, "amb1", "am-home-amb", "pane-amb-1")
+	e.remoteRun(t, "amb2", "am-home-amb", "pane-amb-2")
+	code, body := e.resolve("bot:am-home-amb", asPlain)
+	if code != http.StatusConflict || !strings.Contains(body, `"error":"ambiguous_relay_target"`) || !strings.Contains(body, `"bot_id":"amb1"`) || !strings.Contains(body, `"bot_id":"amb2"`) {
 		t.Fatalf("%d %s", code, body)
 	}
 }

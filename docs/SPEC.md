@@ -2547,7 +2547,7 @@ herdr 的 CLI 說明原樣保留（升級會帶進新文字）。裝不起來只
 結果通知引發的回合不成為 child_done 的來源；若通知收件者是對方的 child，也不會因此向對方自動回音。先前尚未回報的其他 child 回合仍照常對帳。
 parent 明確向 child 要求結果時，該回合優先由請求結果通知送達；確認送達後才記為 child_done 已涵蓋。確認通知最終失敗時由 child_done 補送；送達不明則告警、保留守門，不猜測後重送。其他未關聯的 child 回合照常合併回報。
 
-`herdr agent prompt <target> --expect-result` 使用 daemon 的唯讀解析與 prompt API。`bot:<id>` 可跨主機，名稱或 pane ID 只在寄件 bot 的 host 與 herdr session 內解析；不唯一則拒絕。遠端 daemon 位址取 `AM_DAEMON_URL`，未設定時不猜。
+`herdr agent prompt <target> --expect-result` 使用 daemon 的唯讀解析與 prompt API。`bot:<id>` 可跨主機，名稱或 pane ID 只在寄件 bot 的 host 與 herdr session 內解析；不唯一則拒絕。`bot:agm` 固定指向已登記的 AGM（協調者優先，沒有才用巡檢），讓別的專案、別台主機的 bot 不必知道 AGM 的 bot id 就能聯絡它；`bot:<agent 名稱>`（執行中 run 的 `agent_name`）也可跨主機解析。兩者都不放寬 relay 政策：解析出目標後照 `bot:<id>` 同一套授權判斷。遠端 daemon 位址取 `AM_DAEMON_URL`，未設定時不猜。
 
 relay 身份由 daemon 驗證，受管 bot 的 prompt 經 daemon 解析 bot ID 並授權、投遞。歷史 spool 的 relay 事件仍可對帳，不作為新 prompt 的直送入口。
 
