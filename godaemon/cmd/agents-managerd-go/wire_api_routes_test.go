@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -25,17 +27,7 @@ const coreRouteToken = "ui-core-route-token"
 func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 	c0 := shadowCore(t, nil)
 	_, ro := testdb.Fresh(t, "")
-	var forwarded []string
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(coreRouteToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		forwarded = append(forwarded, r.Method+" "+r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core")
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, UIToken: auth.Fixed(coreRouteToken)})
 	handler := routes.Handler(http.NotFoundHandler())
 	original := c0.api.runtime
 	t.Cleanup(func() { _ = apicore.Configure(original) })
@@ -51,7 +43,7 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 		{http.MethodPost, "/api/projects", `{"path":"/fake/app","host":"fake-remote"}`, "projects", http.StatusNotFound},
 	} {
 		do := func() *httptest.ResponseRecorder {
-			forwarded = nil
+			unhandled.Reset()
 			r := httptest.NewRequest(tc.method, "http://127.0.0.1"+tc.path, strings.NewReader(tc.body))
 			r.Header.Set("X-AM-Token", coreRouteToken)
 			r.Header.Set("Content-Type", "application/json")
@@ -59,8 +51,8 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			handler.ServeHTTP(w, r)
 			return w
 		}
-		if w := do(); w.Code != tc.wired || len(forwarded) != 0 {
-			t.Errorf("wired %s %s: got %d %s forwarded=%v", tc.method, tc.path, w.Code, w.Body, forwarded)
+		if w := do(); w.Code != tc.wired || len(unhandled.Seen()) != 0 {
+			t.Errorf("wired %s %s: got %d %s unhandled=%v", tc.method, tc.path, w.Code, w.Body, unhandled.Seen())
 		}
 		var restore func()
 		var what string
@@ -93,29 +85,29 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 		restore()
 		var body map[string]any
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
-		if len(forwarded) != 0 || w.Code != http.StatusServiceUnavailable || body["error"] != "unavailable" || body["reason"] != "not_wired" || body["what"] != what || body["retryable"] != false || w.Header().Get("Retry-After") == "" {
-			t.Errorf("unwired %s %s: want 503 for %s, got %d %s forwarded=%v", tc.method, tc.path, what, w.Code, w.Body.String(), forwarded)
+		if len(unhandled.Seen()) != 0 || w.Code != http.StatusServiceUnavailable || body["error"] != "unavailable" || body["reason"] != "not_wired" || body["what"] != what || body["retryable"] != false || w.Header().Get("Retry-After") == "" {
+			t.Errorf("unwired %s %s: want 503 for %s, got %d %s unhandled=%v", tc.method, tc.path, what, w.Code, w.Body.String(), unhandled.Seen())
 		}
 	}
 	path := "/api/relay/resolve?target=bot:b1"
 	doRelay := func() *httptest.ResponseRecorder {
-		forwarded = nil
+		unhandled.Reset()
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+path, nil)
 		r.Header.Set("X-AM-Token", coreRouteToken)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	if w := doRelay(); w.Code != http.StatusBadRequest || len(forwarded) != 0 {
-		t.Errorf("user cannot resolve as a bot: %d %v", w.Code, forwarded)
+	if w := doRelay(); w.Code != http.StatusBadRequest || len(unhandled.Seen()) != 0 {
+		t.Errorf("user cannot resolve as a bot: %d %v", w.Code, unhandled.Seen())
 	}
 	missing := original
 	missing.Policy = nil
 	if err := apicore.Configure(missing); err != nil {
 		t.Fatal(err)
 	}
-	if w := doRelay(); w.Code != http.StatusTeapot || len(forwarded) != 1 || forwarded[0] != "GET /api/relay/resolve" {
-		t.Errorf("missing relay policy must proxy: %d %v", w.Code, forwarded)
+	if w := doRelay(); w.Code != http.StatusBadGateway || !reflect.DeepEqual(unhandled.Seen(), []string{"GET /api/relay/resolve"}) {
+		t.Errorf("missing relay policy must leave the route unhandled: %d %v", w.Code, unhandled.Seen())
 	}
 	if err := apicore.Configure(original); err != nil {
 		t.Fatal(err)
@@ -134,7 +126,7 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			"ui token":      {"X-AM-Token": coreRouteToken},
 			"bot proof":     {"X-AM-Bot-Id": "b1", "X-AM-Bot-Token": "tok1"},
 		} {
-			forwarded = nil
+			unhandled.Reset()
 			r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+c.path, strings.NewReader(c.form))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			for k, v := range creds {
@@ -142,12 +134,8 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
-			if strings.HasPrefix(c.path, "/relay/spawn/") && c.path != "/relay/spawn/claim" {
-				if w.Code != http.StatusTeapot || len(forwarded) != 1 || forwarded[0] != "POST "+c.path {
-					t.Errorf("%s with %s: unwired route must proxy, got %d %v", c.path, name, w.Code, forwarded)
-				}
-			} else if w.Code != http.StatusUnauthorized || len(forwarded) != 0 {
-				t.Errorf("%s with %s: missing or invalid bot credential must be rejected, got %d %v", c.path, name, w.Code, forwarded)
+			if w.Code != http.StatusBadGateway || !reflect.DeepEqual(unhandled.Seen(), []string{"POST " + c.path}) {
+				t.Errorf("%s with %s: a relay route without a live runtime must be left unhandled, got %d %v", c.path, name, w.Code, unhandled.Seen())
 			}
 		}
 	}
