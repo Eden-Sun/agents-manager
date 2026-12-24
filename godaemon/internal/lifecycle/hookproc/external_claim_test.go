@@ -1260,6 +1260,43 @@ func TestASpoolSpawnClaimIsRecordedAgainstTheBotThatWroteIt(t *testing.T) {
 	}
 }
 
+func TestASpoolSpawnClaimForAPaneHeldByAnotherLiveBotIsRefused(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.send("c", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:held","parent_run_id":"rc"}`)
+	e.send("o", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:held"}`)
+	if got := e.one("SELECT bot_id FROM spawn_claims WHERE pane_id='w1:held'"); got != "c" {
+		t.Fatal("another live bot took the held pane", got)
+	}
+}
+
+func TestASpoolSpawnClaimAfterAdoptionOfTheClaimantsChildIsRecorded(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.sql("INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, parent_bot_id) VALUES ('kz','p','kid','claude','h7','t','child','c')")
+	e.sql("INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at) VALUES ('rkz','kz','running','idle','w1:kid','2026-09-16T00:00:03.000Z')")
+	e.send("c", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:kid","parent_run_id":"rc"}`)
+	if got := e.one("SELECT bot_id FROM spawn_claims WHERE pane_id='w1:kid'"); got != "c" {
+		t.Fatal("a parent could not claim its adopted child's pane", got)
+	}
+}
+
+func TestASpoolSpawnClaimOverAStalePaneTakesItOverAndAFreshOneIsKept(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.send("o", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:stale"}`)
+	e.sql("UPDATE spawn_claims SET created_at='2000-01-01T00:00:00.000Z' WHERE pane_id='w1:stale'")
+	e.send("c", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:stale"}`)
+	if got := e.one("SELECT bot_id FROM spawn_claims WHERE pane_id='w1:stale'"); got != "c" {
+		t.Fatal("a stale claim with no run was not taken over", got)
+	}
+	e.send("o", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:fresh"}`)
+	e.send("c", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:fresh"}`)
+	if got := e.one("SELECT bot_id FROM spawn_claims WHERE pane_id='w1:fresh'"); got != "o" {
+		t.Fatal("a fresh claim of another live bot was taken over", got)
+	}
+}
+
 func payloadOf(t *testing.T, raw string) any {
 	return body(t, "c", "claude", raw).Payload
 }

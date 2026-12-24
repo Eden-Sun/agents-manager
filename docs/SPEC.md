@@ -2349,7 +2349,7 @@ herdr server 重啟會讓**所有** pane 同時消失。照 §6.5 的規則，�
 對帳只用 `spawn_claims`／spawn hint 登記的 pane→parent bot ID 選 parent；parent 必須是目前 host/session 的有效 bot；有明確 claim 的具名 child，即使 parent 已無 active run 仍可認領。
 缺登記、登記指向不存在或不可確認的 parent，就保持未知，不用名稱前綴、同 tab、project label 或 argv `--name` 推測血緣（#1791）。
 claim 存在 `spawn_claims((host, herdr_session, pane_id) 唯一, bot_id, parent_run_id, created_at)`（schema v66，issue #1793）。herdr session 一律取 host 目前的設定，不取 parent run 欄位。`parent_run_id` 僅作選填的稽核紀錄；parent 停止、重啟、resume 或 idle sleep 叫醒換 run，都不會撤銷 claim，延遲 spool 仍可依 bot ID 登記。v65 舊列升級時由同 host 的 active run 回填唯一可確認的非空 herdr session（run 未記 host 時以所屬 project 的 host 為準）；無證據或有歧義才留空且不參與歸屬。
-認領只讀目前 snapshot session、bot／project 未刪除、project host 相符且 session 相符的 claim；parent 或 child 改名均不換 bot ID。不同 session 的同號 pane 可共存；同 session 再登記以新證據為準。claim 不按時間過期、認領不消耗；每輪只清該 snapshot session 裡已不在 herdr 的 pane（兩分鐘 grace／空 snapshot 保護照舊）。
+認領只讀目前 snapshot session、bot／project 未刪除、project host 相符且 session 相符的 claim；parent 或 child 改名均不換 bot ID。不同 session 的同號 pane 可共存；同 session 的同一 pane 再登記時，覆寫為新證據的條件：同一 bot 重登記；登記者已刪除；該 pane 的 active run 屬於登記者本人或登記者的 child（adopt 之後才登記）；或既有 claim 的 bot 已刪除。既有 claim 屬於另一顆仍存活的 bot 時，建立於 `ClaimGrace`（2 分鐘）內一律拒絕（adoption 可能尚未完成），超過則視為 pane 已被 herdr 重用而接手，前提是該 pane 沒有其他仍存活 bot 的 active run。拒絕回 409 `pane_claimed`；hook 路徑只記 warn，不重試。claim 不按時間過期、認領不消耗；每輪只清該 snapshot session 裡已不在 herdr 的 pane（兩分鐘 grace／空 snapshot 保護照舊）。
 claim 與 hint 衝突時以 claim 為準。它們只證明 parent，不證明同 pane 的 occupant 仍是先前那顆 child。
 對帳在目前 host/session 以 pane ID 去重，顯示名字重複或改名不會遮蔽另一顆 pane。
 
