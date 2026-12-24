@@ -7,30 +7,12 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 )
 
 type Pane interface {
 	Read() (string, error)
 	SendText(text string) error
 	SendKeys(keys []string) error
-}
-
-type HerdrPane struct {
-	Client *herdr.Client
-	PaneID string
-}
-
-func (p HerdrPane) Read() (string, error) {
-	return composer.ReadStyled(p.Client, p.PaneID, "visible", 80)
-}
-
-func (p HerdrPane) SendText(text string) error {
-	return p.Client.PaneSendText(p.PaneID, text)
-}
-
-func (p HerdrPane) SendKeys(keys []string) error {
-	return p.Client.PaneSendKeys(p.PaneID, keys)
 }
 
 type Timing struct {

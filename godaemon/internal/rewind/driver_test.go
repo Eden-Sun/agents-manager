@@ -1,17 +1,11 @@
 package rewind
 
 import (
-	"bufio"
-	"encoding/json"
-	"net"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 )
 
 func drive(f *fakeTUI, target string, skip int) (Done, *Fail) {
@@ -219,83 +213,6 @@ func TestAStyledScreenWithTypedTextIsStillBusy(t *testing.T) {
 	expectFail(t, fail, ComposerBusy)
 	if len(f.keyLog()) != 0 {
 		t.Errorf("一個字都不打：%q", f.keyLog())
-	}
-}
-
-func fakeHerdrPaneRead(t *testing.T, text string) (string, func() map[string]any) {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "rewind-herdr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "h.sock")
-	ln, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
-	seen := make(chan map[string]any, 1)
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				defer conn.Close()
-				line, err := bufio.NewReader(conn).ReadString('\n')
-				if err != nil {
-					return
-				}
-				var req struct {
-					ID     string         `json:"id"`
-					Method string         `json:"method"`
-					Params map[string]any `json:"params"`
-				}
-				if json.Unmarshal([]byte(line), &req) != nil {
-					return
-				}
-				if req.Method == "pane.read" {
-					select {
-					case seen <- req.Params:
-					default:
-					}
-				}
-				body, _ := json.Marshal(map[string]any{"id": req.ID, "result": map[string]any{"read": map[string]any{
-					"pane_id": "w1:p1", "source": "visible", "format": "ansi", "text": text, "revision": 1, "truncated": false,
-				}}})
-				conn.Write(append(body, '\n'))
-			}()
-		}
-	}()
-	return socket, func() map[string]any {
-		select {
-		case p := <-seen:
-			return p
-		default:
-			return nil
-		}
-	}
-}
-
-func TestTheRealPaneIsReadWithStyles(t *testing.T) {
-	suggestion := fx(t, "claude-2.1.280-prompt-suggestion.ansi")
-	socket, params := fakeHerdrPaneRead(t, suggestion)
-	pane := HerdrPane{Client: herdr.NewClient(socket), PaneID: "w1:p1"}
-	raw, err := pane.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	read := params()
-	if read == nil {
-		t.Fatal("pane.read 沒有被呼叫")
-	}
-	if read["format"] != "ansi" {
-		t.Errorf("要帶樣式讀：%v", read)
-	}
-	if _, ok := composer.ComposerText("claude", composer.PlainWithoutHints("claude", raw)); ok {
-		t.Error("讀回來的建議句判成空的輸入列")
 	}
 }
 

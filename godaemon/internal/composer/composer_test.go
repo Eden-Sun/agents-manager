@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 )
 
 func codexLongDraftScreen(msg []string, historyAbove bool) string {
@@ -277,23 +276,6 @@ func TestPromptSuggestionReadsDimHintRows(t *testing.T) {
 	}
 	if _, ok := PromptSuggestion("codex", screen); ok {
 		t.Fatal("suggestion is claude-only")
-	}
-}
-
-func TestWarnDueRateLimitsPerPane(t *testing.T) {
-	seen := map[string]time.Time{}
-	now := time.Unix(1000, 0)
-	if !WarnDue(seen, "p1", now) {
-		t.Fatal("first warning must fire")
-	}
-	if WarnDue(seen, "p1", now.Add(599*time.Second)) {
-		t.Fatal("same pane inside the window must stay quiet")
-	}
-	if !WarnDue(seen, "p2", now.Add(599*time.Second)) {
-		t.Fatal("another pane must fire")
-	}
-	if !WarnDue(seen, "p1", now.Add(600*time.Second)) {
-		t.Fatal("pane must fire again once the window has passed")
 	}
 }
 
