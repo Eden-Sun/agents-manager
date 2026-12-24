@@ -344,15 +344,15 @@ readLoop:
 	if result == "" {
 		result = strings.TrimSpace(latestInterim)
 	}
-	if result == "" || len(result) > MaxTranscriptBytes {
-		return "", ErrLiveUnavailable
-	}
 	if usage != nil && s.Spend != nil {
 		if usage.PromptTokenCount > 0 || usage.CandidatesTokenCount > 0 || usage.ThoughtsTokenCount > 0 {
 			in := usage.PromptTokenCount
 			out := usage.CandidatesTokenCount + usage.ThoughtsTokenCount
 			s.Spend.Record(ctx, "voice_input", GeminiLiveVoiceModel, &claudeapi.Usage{InputTokens: &in, OutputTokens: &out})
 		}
+	}
+	if result == "" || len(result) > MaxTranscriptBytes {
+		return "", ErrLiveUnavailable
 	}
 	creditwatch.RecordSuccess(creditwatch.ProviderGemini)
 	return result, nil
