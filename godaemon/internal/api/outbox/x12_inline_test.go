@@ -9,7 +9,7 @@ import (
 )
 
 func TestDuplicatedInlineTakesTheLastValueLikeRust(t *testing.T) {
-	f := setup(t, "outbox")
+	f := setup(t)
 	d := f.outbox("b1")
 	if err := os.WriteFile(filepath.Join(d, "note.txt"), []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)

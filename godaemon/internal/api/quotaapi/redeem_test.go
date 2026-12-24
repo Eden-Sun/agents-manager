@@ -13,6 +13,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
@@ -39,7 +40,7 @@ type redeemRig struct {
 	consumed  []consumeCall
 	refreshed []string
 	prompts   []promptCall
-	upstream  int
+	unhandled *depstest.Unhandled
 	late      []string
 }
 
@@ -77,11 +78,7 @@ func (g *redeemRig) install(t *testing.T) {
 	clear(resetState.pending)
 	clear(resetState.once)
 	resetState.Unlock()
-	deps.Configure(deps.Deps{Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		g.upstream++
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	g.unhandled = depstest.Live(t, deps.Deps{})
 	t.Cleanup(Reset)
 	err := Configure(Runtime{
 		Known:      func(_ context.Context, host string) bool { return host == "local" || host == "far" },
@@ -161,7 +158,7 @@ func TestRedeemWithoutACreditNeverCallsCodex(t *testing.T) {
 			if code != http.StatusConflict || body["reason"] != "no_reset_credit" || body["host"] != "local" {
 				t.Fatalf("got %d %v, want 409 no_reset_credit for local", code, body)
 			}
-			if len(g.consumed)+len(g.refreshed)+g.upstream != 0 {
+			if len(g.consumed)+len(g.refreshed)+len(g.unhandled.Seen()) != 0 {
 				t.Fatalf("a refusal must not reach codex or Rust: %+v", g)
 			}
 		})
@@ -184,7 +181,7 @@ func TestRedeemWithAnUnknownOrSpentCreditIsRefusedBeforeCodex(t *testing.T) {
 			if code != http.StatusNotFound || body["what"] != "credit" {
 				t.Fatalf("got %d %v, want 404 credit", code, body)
 			}
-			if len(g.consumed)+g.upstream != 0 {
+			if len(g.consumed)+len(g.unhandled.Seen()) != 0 {
 				t.Fatalf("a refusal must not reach codex or Rust: %+v", g)
 			}
 		})
@@ -258,8 +255,8 @@ func TestRedeemFailuresAreReportedAfterAtMostOneCallAndNeverHandedToRust(t *test
 			if code != http.StatusBadGateway || body["error"] != "upstream" || body["message"] != c.wantText {
 				t.Fatalf("got %d %v, want 502 upstream %q", code, body, c.wantText)
 			}
-			if len(g.consumed) != c.wantCalls || g.upstream != 0 {
-				t.Fatalf("codex calls = %d, Rust calls = %d; want %d and 0", len(g.consumed), g.upstream, c.wantCalls)
+			if len(g.consumed) != c.wantCalls || len(g.unhandled.Seen()) != 0 {
+				t.Fatalf("codex calls = %d, unhandled requests = %d; want %d and 0", len(g.consumed), len(g.unhandled.Seen()), c.wantCalls)
 			}
 			if len(g.refreshed)+len(g.prompts) != 0 {
 				t.Fatalf("a failed redemption must not refresh or resume: %+v", g)
@@ -364,7 +361,7 @@ func TestAnUnknownMachineIsRefusedBeforeAnyQuotaIsRead(t *testing.T) {
 	if code != http.StatusNotFound || body["what"] != "host" || body["host"] != "nowhere" {
 		t.Fatalf("got %d %v, want 404 for the host", code, body)
 	}
-	if len(g.consumed)+g.upstream != 0 {
+	if len(g.consumed)+len(g.unhandled.Seen()) != 0 {
 		t.Fatal("an unknown machine must not reach codex")
 	}
 }

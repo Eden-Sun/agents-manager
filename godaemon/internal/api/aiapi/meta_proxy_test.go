@@ -14,6 +14,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
@@ -51,8 +52,7 @@ UPDATE bots SET deleted_at = '2026-01-02T00:00:00Z' WHERE id = 'bot-gone';
 	if _, err := pool.Exec(seed); err != nil {
 		t.Fatal(err)
 	}
-	deps.Configure(deps.Deps{DB: pool, Live: true, Standalone: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
+	depstest.Live(t, deps.Deps{DB: pool})
 	seen := &upstreamSeen{}
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen.hits.Add(1)

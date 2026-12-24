@@ -39,7 +39,7 @@ func jsonBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 }
 
 func TestPreviewStartAndStopAreUserOrAgmAndABotNeverReachesTheServiceOrRust(t *testing.T) {
-	up := setup(t, true, true)
+	up := setup(t, true)
 	for _, m := range []string{http.MethodPost, http.MethodDelete} {
 		w := call(m, "/api/bots/b1/preview", "", asBot()...)
 		if w.Code != http.StatusForbidden || w.Body.String() != `{"error":"forbidden","reason":"user_only"}` {
@@ -49,49 +49,48 @@ func TestPreviewStartAndStopAreUserOrAgmAndABotNeverReachesTheServiceOrRust(t *t
 			t.Fatalf("anonymous %s = %d", m, w.Code)
 		}
 	}
-	if up.hits != 0 {
-		t.Fatalf("refused requests reached Rust %d times", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatalf("refused requests reached no Go handler: %v", up.Seen())
 	}
 }
 
 func TestABotCannotReadAnotherBotsPreview(t *testing.T) {
-	up := setup(t, true, true)
+	up := setup(t, true)
 	if w := call(http.MethodGet, "/api/bots/b2/preview", "", asBot()...); w.Code != http.StatusForbidden {
 		t.Fatalf("bot reading b2 = %d %s", w.Code, w.Body)
 	}
 	if w := call(http.MethodGet, "/api/bots/b1/preview", "", asBot()...); w.Code != http.StatusOK {
 		t.Fatalf("bot reading itself = %d %s", w.Code, w.Body)
 	}
-	if up.hits != 0 {
-		t.Fatalf("reached Rust %d times", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatalf("reached no Go handler: %v", up.Seen())
 	}
 }
 
-func TestPreviewRoutesGoToRustUntilTheGroupIsOpenAndTheServiceInstalled(t *testing.T) {
+func TestPreviewRoutesAnswerNotWiredUntilTheServiceIsInstalled(t *testing.T) {
 	for _, c := range []struct {
-		name                   string
-		groupOn, installed     bool
-		wantRust, wantNotWired bool
+		name         string
+		installed    bool
+		wantNotWired bool
 	}{
-		{"group off", false, true, true, false},
-		{"group on, not installed", true, false, false, true},
-		{"group on, installed", true, true, false, false},
+		{"not installed", false, true},
+		{"installed", true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-				up := setup(t, c.groupOn, c.installed)
+				up := setup(t, c.installed)
 				w := call(m, "/api/bots/b1/preview", "", asUser()...)
 				if c.wantNotWired {
 					const body = `{"error":"unavailable","reason":"not_wired","what":"preview service"}`
-					if w.Code != http.StatusServiceUnavailable || w.Body.String() != body || up.hits != 0 {
-						t.Fatalf("%s: must be answered 503 not_wired by Go, not forwarded: %d %s (hits %d)", m, w.Code, w.Body, up.hits)
+					if w.Code != http.StatusServiceUnavailable || w.Body.String() != body || len(up.Seen()) != 0 {
+						t.Fatalf("%s: must be answered 503 not_wired by Go, not forwarded: %d %s (unhandled %v)", m, w.Code, w.Body, up.Seen())
 					}
 					continue
 				}
-				if c.wantRust != (w.Code == http.StatusTeapot && up.hits == 1) {
-					t.Fatalf("%s: %d %s (hits %d)", m, w.Code, w.Body, up.hits)
+				if w.Code == http.StatusServiceUnavailable || len(up.Seen()) != 0 {
+					t.Fatalf("%s: %d %s (unhandled %v)", m, w.Code, w.Body, up.Seen())
 				}
-				if !c.wantRust && w.Header().Get("Content-Type") != "application/json" {
+				if w.Header().Get("Content-Type") != "application/json" {
 					t.Fatalf("%s: not answered as JSON by Go: %q", m, w.Header())
 				}
 			}
@@ -100,7 +99,7 @@ func TestPreviewRoutesGoToRustUntilTheGroupIsOpenAndTheServiceInstalled(t *testi
 }
 
 func TestTheUserGetsThePreviewStateFromTheService(t *testing.T) {
-	setup(t, true, true)
+	setup(t, true)
 	w := call(http.MethodGet, "/api/bots/b1/preview", "", asUser()...)
 	if w.Code != http.StatusOK || jsonBody(t, w)["status"] != "off" {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -108,7 +107,7 @@ func TestTheUserGetsThePreviewStateFromTheService(t *testing.T) {
 }
 
 func TestAnUnknownBotIsTheRustNotFoundShape(t *testing.T) {
-	setup(t, true, true)
+	setup(t, true)
 	for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 		w := call(m, "/api/bots/nobody/preview", "", asUser()...)
 		if v := jsonBody(t, w); w.Code != http.StatusNotFound || v["error"] != "not_found" || v["what"] != "bot" {
@@ -118,7 +117,7 @@ func TestAnUnknownBotIsTheRustNotFoundShape(t *testing.T) {
 }
 
 func TestABrokenStartBodyIsTheRustBadRequestShapeAndNeverStarts(t *testing.T) {
-	setup(t, true, true)
+	setup(t, true)
 	w := call(http.MethodPost, "/api/bots/b1/preview", "{", asUser()...)
 	v := jsonBody(t, w)
 	msg, _ := v["message"].(string)
@@ -131,7 +130,7 @@ func TestABrokenStartBodyIsTheRustBadRequestShapeAndNeverStarts(t *testing.T) {
 }
 
 func TestAWhitespaceStartBodyIsTheDefaultRequestNotABadRequest(t *testing.T) {
-	setup(t, true, true)
+	setup(t, true)
 	w := call(http.MethodPost, "/api/bots/b1/preview", " \n\t", asUser()...)
 	if v := jsonBody(t, w); w.Code == http.StatusBadRequest && v["error"] == "bad_request" {
 		t.Fatalf("whitespace body refused: %s", w.Body)

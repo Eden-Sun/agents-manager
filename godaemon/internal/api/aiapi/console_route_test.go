@@ -14,6 +14,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
@@ -52,21 +53,19 @@ func (consoleHTTP) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errors.New("refused")
 }
 
-func TestABalanceReadByRustIsAskedOfRust(t *testing.T) {
+func TestABalanceThisProcessCannotReadIsAnsweredPending(t *testing.T) {
 	live, replay := ports.ModeLive, ports.ModeReplay
 	pending := map[string]any{"status": "error", "error": "pending"}
 	for name, row := range map[string]struct {
 		files, outside ports.Mode
-		login, alone   bool
+		login          bool
 		want           map[string]any
 	}{
-		"nothing is live":                   {replay, replay, true, false, nil},
-		"only files are live":               {live, replay, true, false, nil},
-		"files are not live":                {replay, live, true, false, nil},
-		"this process reads the balance":    {live, live, true, false, pending},
-		"there is no login to read":         {replay, replay, false, false, map[string]any{"status": "not_configured"}},
-		"there is no Rust process to ask":   {replay, replay, true, true, pending},
-		"no login and no process to ask it": {replay, replay, false, true, map[string]any{"status": "not_configured"}},
+		"nothing is live":                {replay, replay, true, pending},
+		"only files are live":            {live, replay, true, pending},
+		"files are not live":             {replay, live, true, pending},
+		"this process reads the balance": {live, live, true, pending},
+		"there is no login to read":      {replay, replay, false, map[string]any{"status": "not_configured"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			state := filepath.Join(t.TempDir(), "state.json")
@@ -84,28 +83,16 @@ func TestABalanceReadByRustIsAskedOfRust(t *testing.T) {
 				Console: &consolebalance.Service{Files: files, Exec: consoleExec{mode: row.outside}, HTTP: consoleHTTP{row.outside}},
 			})
 			t.Cleanup(Reset)
-			var asked []string
-			deps.Configure(deps.Deps{Standalone: row.alone, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				asked = append(asked, r.URL.Path)
-				w.WriteHeader(http.StatusTeapot)
-			})})
-			t.Cleanup(deps.Reset)
+			unhandled := depstest.Live(t, deps.Deps{})
 			for path, h := range map[string]handler{"/api/claude-api/balance": claudeBalance, "/api/openai-api/balance": openAIBalance} {
-				asked = nil
 				w := httptest.NewRecorder()
 				serve(h).ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
-				if row.want == nil {
-					if w.Code != http.StatusTeapot || !reflect.DeepEqual(asked, []string{path}) {
-						t.Fatalf("%s: got %d %s, Rust was asked %v", path, w.Code, w.Body, asked)
-					}
-					continue
-				}
 				var body map[string]any
 				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 					t.Fatalf("%s: %d %s: %v", path, w.Code, w.Body, err)
 				}
-				if w.Code != http.StatusOK || len(asked) != 0 || !reflect.DeepEqual(body["console"], any(row.want)) {
-					t.Fatalf("%s: got %d %s, Rust was asked %v; want %v", path, w.Code, w.Body, asked, row.want)
+				if w.Code != http.StatusOK || len(unhandled.Seen()) != 0 || !reflect.DeepEqual(body["console"], any(row.want)) {
+					t.Fatalf("%s: got %d %s, unhandled %v; want %v", path, w.Code, w.Body, unhandled.Seen(), row.want)
 				}
 			}
 		})

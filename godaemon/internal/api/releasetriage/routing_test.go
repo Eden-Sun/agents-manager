@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/releasetriage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -53,8 +54,9 @@ func (s9Gh) Run(context.Context, string, []string) (string, error) {
 }
 
 type s9Rig struct {
-	store *db.CoreStore
-	raw   *sql.DB
+	store     *db.CoreStore
+	raw       *sql.DB
+	unhandled *depstest.Unhandled
 }
 
 func s9New(t *testing.T) *s9Rig {
@@ -75,11 +77,7 @@ func s9New(t *testing.T) *s9Rig {
 		Gap:    func() string { return "" },
 	}))
 	t.Cleanup(Reset)
-	deps.Configure(deps.Deps{Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	return &s9Rig{store: store, raw: raw}
+	return &s9Rig{store: store, raw: raw, unhandled: depstest.Live(t, deps.Deps{})}
 }
 
 func s9User() http.Header { return http.Header{"X-Am-Token": {s9UI}} }
@@ -101,8 +99,8 @@ func (r *s9Rig) do(t *testing.T, principal http.Header, handler http.HandlerFunc
 	}
 	rec := httptest.NewRecorder()
 	auth.Middleware(auth.Resolver{DB: r.raw, UIToken: auth.Fixed(s9UI)})(handler).ServeHTTP(rec, req)
-	if rec.Code == http.StatusTeapot {
-		t.Fatalf("the request was forwarded to Rust: %s %s", path, rec.Body.String())
+	if seen := r.unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("the request reached no Go handler: %s %v", path, seen)
 	}
 	var out map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)

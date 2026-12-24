@@ -24,6 +24,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -85,7 +86,7 @@ type putRig struct {
 	store            *config.Store
 	reports          *countedReports
 	handler          http.Handler
-	toRust           []string
+	unhandled        *depstest.Unhandled
 	logged           bytes.Buffer
 }
 
@@ -135,11 +136,7 @@ max_turn_cost_microusd = 1000000
 	g.store = store
 	clock := apibotcore.NewLiveClock()
 	g.configure(store, clock)
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiSecret), Standalone: true, Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		g.toRust = append(g.toRust, r.Method+" "+r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	g.unhandled = depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiSecret)})
 	g.handler = routes.Handler(http.NotFoundHandler())
 	return g
 }
@@ -594,14 +591,14 @@ func TestABotCannotChangeAnyOfThem(t *testing.T) {
 			t.Errorf("PUT %s with a wrong token = %d %s", path, got.code, got.raw)
 		}
 	}
-	if len(g.toRust) != 0 {
-		t.Errorf("sent to Rust: %v", g.toRust)
+	if seen := g.unhandled.Seen(); len(seen) != 0 {
+		t.Errorf("requests that reached no Go handler: %v", seen)
 	}
 	if got := g.call(http.MethodPut, claudeSettingsPath, `{"enabled":true,"token":"`+newSecret+`"}`, asBot); got.code != http.StatusForbidden {
 		t.Errorf("PUT %s as a bot = %d %s, want 403", claudeSettingsPath, got.code, got.raw)
 	}
-	if len(g.toRust) != 0 {
-		t.Errorf("sent to Rust: %v", g.toRust)
+	if seen := g.unhandled.Seen(); len(seen) != 0 {
+		t.Errorf("requests that reached no Go handler: %v", seen)
 	}
 	if now := g.read(g.configPath()); now != before {
 		t.Errorf("config.toml changed:\n%s", now)

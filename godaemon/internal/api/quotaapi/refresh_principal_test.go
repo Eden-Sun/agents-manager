@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -20,8 +21,7 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b
 
 func TestQuotaRefreshChecksThePrincipalInsideTheHandler(t *testing.T) {
 	_, pool := testdb.Fresh(t, refreshBotSeed)
-	deps.Configure(deps.Deps{DB: pool, UIToken: auth.Fixed("ui-token"), Standalone: true, Live: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
+	depstest.Live(t, deps.Deps{DB: pool, UIToken: auth.Fixed("ui-token")})
 	t.Cleanup(Reset)
 	clock := portstest.NewFakeClock(0)
 	rec := &queryRecorder{}

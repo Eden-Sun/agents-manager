@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules/schedulestest"
@@ -17,26 +18,11 @@ import (
 
 const handlerToken = "ui-schedules-token"
 
-type upstreamSpy struct{ hits int }
-
-func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/healthz" {
-		_, _ = w.Write([]byte(`{"ok":true}`))
-		return
-	}
-	u.hits++
-	w.WriteHeader(http.StatusTeapot)
-}
-
-func configureHandlers(t *testing.T) *upstreamSpy {
+func configureHandlers(t *testing.T) *depstest.Unhandled {
 	t.Helper()
 	useShadowStore(t)
-	t.Setenv(deps.P2GroupsEnv, group)
 	dir, ro := testdb.Fresh(t, "")
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(handlerToken), Upstream: up})
-	t.Cleanup(deps.Reset)
-	return up
+	return depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(handlerToken)})
 }
 
 func send(method, path, body string, headers ...string) *httptest.ResponseRecorder {
@@ -63,8 +49,8 @@ func TestScheduleWritesAreUserOnly(t *testing.T) {
 			t.Fatalf("%s %s by a bot = %d %s, want 401/403", c.method, c.path, w.Code, w.Body)
 		}
 	}
-	if up.hits != 0 {
-		t.Fatalf("bot writes reached the Rust upstream %d times", up.hits)
+	if seen := up.Seen(); len(seen) != 0 {
+		t.Fatalf("bot writes reached no Go handler: %v", seen)
 	}
 }
 
@@ -108,16 +94,13 @@ func useShadowStore(t *testing.T) {
 	t.Cleanup(Reset)
 }
 
-func TestAnEnabledGroupStillGoesToRustUntilALiveHostIsConfigured(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, group)
+func TestAWriteAnswersNotWiredUntilALiveHostIsConfigured(t *testing.T) {
 	dir, ro := testdb.Fresh(t, "")
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(handlerToken), Upstream: up})
-	t.Cleanup(deps.Reset)
+	up := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(handlerToken)})
 	Reset()
 	w := send(http.MethodPost, "/api/projects/p1/schedules", `{}`, "X-AM-Token", handlerToken)
-	if w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatalf("without a live host the write must be proxied to Rust, got %d hits=%d", w.Code, up.hits)
+	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(up.Seen()) != 0 {
+		t.Fatalf("without a live host the write must answer 503 live_not_wired, got %d %s unhandled=%v", w.Code, w.Body, up.Seen())
 	}
 	if ConfiguredHost() != nil {
 		t.Fatal("no host should be configured")

@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules/schedulestest"
@@ -57,7 +58,7 @@ func (noAgy) PromptRelayedQueueable(context.Context, ports.BotID, string, string
 
 func (noAgy) BindAgySession(context.Context, db.Run, string) error { return nil }
 
-func configureBase(t *testing.T, withBase bool) *upstreamSpy {
+func configureBase(t *testing.T, withBase bool) *depstest.Unhandled {
 	t.Helper()
 	store, _ := testdb.ShadowStore(t, baseHandlerSeed)
 	d, _ := schedulestest.Deps(context.Background())
@@ -71,12 +72,8 @@ func configureBase(t *testing.T, withBase bool) *upstreamSpy {
 	}
 	ConfigureWithBase(store, schedules.NewRunner(store, host), host, base)
 	t.Cleanup(Reset)
-	t.Setenv(deps.P2GroupsEnv, group)
 	dir, ro := testdb.Fresh(t, baseHandlerSeed)
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(handlerToken), Upstream: up})
-	t.Cleanup(deps.Reset)
-	return up
+	return depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(handlerToken)})
 }
 
 func body(t *testing.T, raw []byte) map[string]any {
@@ -133,15 +130,15 @@ func TestOnlyTheUserAndTheExpertManagerMayUseTheBaseSnapshot(t *testing.T) {
 	if w := send(http.MethodDelete, "/api/bots/bot-x/base-snapshot", "", mgr...); w.Code != http.StatusOK {
 		t.Fatalf("manager clear = %d %s", w.Code, w.Body)
 	}
-	if up.hits != 0 {
-		t.Fatalf("reached Rust %d times", up.hits)
+	if seen := up.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
 	}
 }
 
-func TestBaseSnapshotGoesToRustUntilABaseServiceIsConfigured(t *testing.T) {
+func TestBaseSnapshotAnswersNotWiredUntilABaseServiceIsConfigured(t *testing.T) {
 	up := configureBase(t, false)
 	w := send(http.MethodGet, "/api/bots/bot-x/base-snapshot", "", "X-AM-Token", handlerToken)
-	if w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatalf("without a base service the route must be proxied, got %d hits=%d", w.Code, up.hits)
+	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(up.Seen()) != 0 {
+		t.Fatalf("without a base service the route must answer 503 live_not_wired, got %d %s unhandled=%v", w.Code, w.Body, up.Seen())
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/herdrintegration"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/herdrupgrade"
@@ -148,11 +149,11 @@ const (
 )
 
 type h24Env struct {
-	t        *testing.T
-	ro       *sql.DB
-	rec      *h24Rec
-	upstream []string
-	handler  http.Handler
+	t         *testing.T
+	ro        *sql.DB
+	rec       *h24Rec
+	unhandled *depstest.Unhandled
+	handler   http.Handler
 }
 
 func h24Setup(t *testing.T) *h24Env {
@@ -165,16 +166,7 @@ INSERT INTO projects(id,path,label,host,created_at) VALUES('p1','/tmp/p1','p','l
 INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('h24-bot','p1','b1','claude','h24-bot-tok','t');
 `)
 	e := &h24Env{t: t, ro: ro, rec: &h24Rec{}}
-	deps.Configure(deps.Deps{
-		DB:      ro,
-		DataDir: dir,
-		UIToken: auth.Fixed(h24UIToken),
-		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			e.upstream = append(e.upstream, r.Method+" "+r.URL.Path)
-			w.WriteHeader(http.StatusTeapot)
-		}),
-	})
-	t.Cleanup(deps.Reset)
+	e.unhandled = depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(h24UIToken)})
 	h24Wire(t, e.rec, core)
 	resolver := auth.Resolver{DB: ro, UIToken: auth.Fixed(h24UIToken)}
 	guard := func(h http.Handler) http.Handler {
@@ -199,7 +191,7 @@ type h24Reply struct {
 
 func (e *h24Env) post(path, body string, headers map[string]string) h24Reply {
 	e.t.Helper()
-	e.upstream = nil
+	before := len(e.unhandled.Seen())
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	for k, v := range headers {
@@ -207,7 +199,7 @@ func (e *h24Env) post(path, body string, headers map[string]string) h24Reply {
 	}
 	rec := httptest.NewRecorder()
 	e.handler.ServeHTTP(rec, r)
-	return h24Reply{code: rec.Code, body: rec.Body.String(), upstream: e.upstream}
+	return h24Reply{code: rec.Code, body: rec.Body.String(), upstream: e.unhandled.Seen()[before:]}
 }
 
 func h24Reason(t *testing.T, raw string) string {
@@ -229,14 +221,14 @@ func TestH24BotCallersAreRefusedUiOnlyBeforeHerdrUpdateOrIntegrationRunsAnything
 	e := h24Setup(t)
 	upd := e.post("/api/hosts/box1/herdr-update", `{"target_version":"1.2.3"}`, h24Bots)
 	if upd.code != http.StatusForbidden || h24Reason(t, upd.body) != "ui_only" || len(upd.upstream) != 0 {
-		t.Errorf("herdr-update as bot: want 403 ui_only and no forward, got %d %s forwarded=%v", upd.code, upd.body, upd.upstream)
+		t.Errorf("herdr-update as bot: want 403 ui_only and nothing unhandled, got %d %s unhandled=%v", upd.code, upd.body, upd.upstream)
 	}
 	if n := e.rec.count("upgrade.ops_for"); n != 0 {
 		t.Errorf("herdr-update as bot must not reach the replacement, ops_for called %d times", n)
 	}
 	integ := e.post("/api/hosts/box1/herdr-integration", `{"name":"claude"}`, h24Bots)
 	if integ.code != http.StatusForbidden || h24Reason(t, integ.body) != "ui_only" || len(integ.upstream) != 0 {
-		t.Errorf("herdr-integration as bot: want 403 ui_only and no forward, got %d %s forwarded=%v", integ.code, integ.body, integ.upstream)
+		t.Errorf("herdr-integration as bot: want 403 ui_only and nothing unhandled, got %d %s unhandled=%v", integ.code, integ.body, integ.upstream)
 	}
 	if n := e.rec.count("hosts.names"); n != 0 {
 		t.Errorf("herdr-integration as bot must not reach the service, hosts.names called %d times", n)
@@ -247,14 +239,14 @@ func TestH24UserCallersGetThroughAndEachReplacementRunsOnce(t *testing.T) {
 	e := h24Setup(t)
 	upd := e.post("/api/hosts/box1/herdr-update", `{"target_version":"1.2.3"}`, h24User)
 	if upd.code == http.StatusForbidden || len(upd.upstream) != 0 {
-		t.Errorf("herdr-update as user: want the handler reached, got %d %s forwarded=%v", upd.code, upd.body, upd.upstream)
+		t.Errorf("herdr-update as user: want the handler reached, got %d %s unhandled=%v", upd.code, upd.body, upd.upstream)
 	}
 	if n := e.rec.count("upgrade.ops_for"); n != 1 {
 		t.Errorf("herdr-update as user: the replacement must be called once, got %d", n)
 	}
 	integ := e.post("/api/hosts/box1/herdr-integration", `{"name":"claude"}`, h24User)
 	if integ.code == http.StatusForbidden || len(integ.upstream) != 0 {
-		t.Errorf("herdr-integration as user: want the handler reached, got %d %s forwarded=%v", integ.code, integ.body, integ.upstream)
+		t.Errorf("herdr-integration as user: want the handler reached, got %d %s unhandled=%v", integ.code, integ.body, integ.upstream)
 	}
 	if e.rec.count("hosts.names") == 0 {
 		t.Errorf("herdr-integration as user: the service must be reached")

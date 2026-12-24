@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -19,17 +20,7 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, parent_bot
  ('away-child','p1','away-child','claude','fake-away-child-123456789abcdef','2026-01-01T00:00:00Z','away','child');
 INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('shared','trusted','/fake/share','2026-01-01T00:00:00Z');`
 	dir, ro := testdb.Fresh(t, seed)
-	t.Setenv(deps.P2GroupsEnv, "schedules")
-	hits := 0
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed("fake-ui"), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		hits++
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed("fake-ui")})
 	for _, who := range []struct {
 		id, token string
 		want      int
@@ -45,7 +36,7 @@ INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('shared
 			}
 		}
 	}
-	if hits != 0 {
-		t.Fatalf("upstream calls=%d", hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
 	}
 }

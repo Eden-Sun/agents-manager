@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildcounts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -35,7 +37,7 @@ INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES ('bot-ca
 type leaseEnv struct {
 	t     *testing.T
 	store *db.CoreStore
-	up    *upstreamSpy
+	up    *depstest.Unhandled
 	dir   string
 }
 
@@ -62,15 +64,12 @@ func shadowHandle(t *testing.T, seed string) (*sql.DB, string) {
 func newLeaseEnv(t *testing.T, buildToml, extraSeed string) *leaseEnv {
 	t.Helper()
 	t.Setenv("AM_BUILD_MAX_CONCURRENT", "")
-	t.Setenv(deps.P2GroupsEnv, group)
 	rw, dir := shadowHandle(t, leaseSeed+extraSeed)
 	store, err := db.NewCoreStore(rw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: rw, DataDir: dir, UIToken: auth.Fixed(token), Upstream: up})
-	t.Cleanup(deps.Reset)
+	up := depstest.Live(t, deps.Deps{DB: rw, DataDir: dir, UIToken: auth.Fixed(token)})
 	if buildToml != "" {
 		if err := os.WriteFile(config.PathIn(dir), []byte(buildToml), 0o600); err != nil {
 			t.Fatal(err)
@@ -157,7 +156,7 @@ func TestTheGrantTellsTheShimHowManyTestThreadsASlotGets(t *testing.T) {
 	if w.Code != 200 || !re.MatchString(w.Body.String()) {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if e.up.hits != 0 {
+	if len(e.up.Seen()) != 0 {
 		t.Fatal("served by Go")
 	}
 	if got := e.rows(); len(got) != 1 || got[0] != "manual:host:813:held:-" {
@@ -330,34 +329,37 @@ func TestAReleaseThatCannotWriteSaysSo(t *testing.T) {
 	expect(t, post("/build-slots/release", "holder=A&token="+tok), 503, `{"released":false}`)
 }
 
-func TestFormsRustWouldRejectGoToRust(t *testing.T) {
+func TestMalformedFormsAreAnsweredHereLikeAxum(t *testing.T) {
 	e := newLeaseEnv(t, "", "")
+	const badType = "Form requests must have `Content-Type: application/x-www-form-urlencoded`"
 	cases := []struct {
 		path, body string
 		headers    []string
+		status     int
+		answer     string
 	}{
-		{"/build-slots/acquire", "holder=h", []string{"Content-Type", "application/json"}},
-		{"/build-slots/acquire", "holder=h", []string{"Content-Type", ""}},
-		{"/build-slots/acquire", "purpose=x", nil},
-		{"/build-slots/acquire", "holder=a&holder=b", nil},
-		{"/build-slots/acquire", "holder=%zz", nil},
-		{"/build-slots/acquire", "holder=a;b", nil},
-		{"/build-slots/acquire", "holder=%ff", nil},
-		{"/build-slots/acquire", "holder=h&bot_id=a&bot_id=b", nil},
-		{"/build-slots/acquire", "holder=h&x=" + strings.Repeat("a", maxFormBody), nil},
-		{"/build-slots/renew", "holder=h", nil},
-		{"/build-slots/renew", "token=t", nil},
-		{"/build-slots/release", "holder=h", nil},
-		{"/build-slots/release", "token=", nil},
+		{"/build-slots/acquire", "holder=h", []string{"Content-Type", "application/json"}, 415, badType},
+		{"/build-slots/acquire", "holder=h", []string{"Content-Type", ""}, 415, badType},
+		{"/build-slots/acquire", "purpose=x", nil, 422, "Failed to deserialize form body: missing field `holder`"},
+		{"/build-slots/acquire", "holder=a&holder=b", nil, 422, "Failed to deserialize form body: duplicate field `holder`"},
+		{"/build-slots/acquire", "holder=%zz", nil, 200, `"granted":true`},
+		{"/build-slots/acquire", "holder=a;b", nil, 200, `"granted":true`},
+		{"/build-slots/acquire", "holder=%ff", nil, 200, `"granted":false`},
+		{"/build-slots/acquire", "holder=h&bot_id=a&bot_id=b", nil, 422, "Failed to deserialize form body: duplicate field `bot_id`"},
+		{"/build-slots/acquire", "holder=h&x=" + strings.Repeat("a", maxFormBody), nil, 413, "Failed to buffer the request body: length limit exceeded"},
+		{"/build-slots/renew", "holder=h", nil, 422, "Failed to deserialize form body: missing field `token`"},
+		{"/build-slots/renew", "token=t", nil, 422, "Failed to deserialize form body: missing field `holder`"},
+		{"/build-slots/release", "holder=h", nil, 422, "Failed to deserialize form body: missing field `token`"},
+		{"/build-slots/release", "token=", nil, 422, "Failed to deserialize form body: missing field `holder`"},
 	}
 	for i, c := range cases {
-		before := e.up.hits
-		if w := post(c.path, c.body, append(c.headers, ui...)...); w.Code != http.StatusTeapot || e.up.hits != before+1 {
-			t.Fatalf("case %d (%s %q): %d %s", i, c.path, c.body, w.Code, w.Body.String())
+		w := post(c.path, c.body, append(c.headers, ui...)...)
+		if w.Code != c.status || !strings.Contains(w.Body.String(), c.answer) || len(e.up.Seen()) != 0 {
+			t.Fatalf("case %d (%s %.40q): %d %s unhandled=%v", i, c.path, c.body, w.Code, w.Body.String(), e.up.Seen())
 		}
 	}
-	if got := e.rows(); len(got) != 0 {
-		t.Fatal(got)
+	if got := e.rows(); !slices.Equal(got, []string{"%zz:held:-", "a;b:held:-", "\ufffd:waiting:-"}) {
+		t.Fatalf("only the three forms serde_urlencoded accepts may write: %q", got)
 	}
 	if w := post("/build-slots/acquire", "holder=h&unknown=1&unknown=2", "Content-Type", formContentType+"; charset=utf-8", ui[0], ui[1]); w.Code != 200 {
 		t.Fatal("unknown fields are ignored and a charset parameter is accepted, like serde_urlencoded", w.Body.String())
@@ -366,7 +368,7 @@ func TestFormsRustWouldRejectGoToRust(t *testing.T) {
 
 func TestShadowGuardNoLiveDBWritesAndNoBuildMachine(t *testing.T) {
 	t.Setenv("AM_BUILD_MAX_CONCURRENT", "")
-	up, live := configure(t, group, false)
+	up, live := configure(t, false)
 	requests := []struct{ path, body string }{
 		{"/build-slots/acquire", "holder=h"},
 		{"/build-slots/acquire", "holder=h&bot_id=bot-a"},
@@ -375,9 +377,8 @@ func TestShadowGuardNoLiveDBWritesAndNoBuildMachine(t *testing.T) {
 		{"/build-slots/release", "holder=h&token="},
 	}
 	for _, r := range requests {
-		before := up.hits
-		if w := post(r.path, r.body, ui...); w.Code != http.StatusTeapot || up.hits != before+1 {
-			t.Fatalf("%s %s: a live (non-shadow) data dir must go to Rust: %d %s", r.path, r.body, w.Code, w.Body.String())
+		if w := post(r.path, r.body, ui...); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"error":"upstream"`) || len(up.Seen()) != 0 {
+			t.Fatalf("%s %s: a non-shadow handle must be refused here: %d %s unhandled=%v", r.path, r.body, w.Code, w.Body.String(), up.Seen())
 		}
 	}
 	var n int
@@ -386,17 +387,12 @@ func TestShadowGuardNoLiveDBWritesAndNoBuildMachine(t *testing.T) {
 	}
 }
 
-func TestWithTheGroupOffOrChildCredentialsLeasesGoToRust(t *testing.T) {
+func TestChildCredentialsWithoutAChildAuthenticatorReachNoLeaseHandler(t *testing.T) {
 	e := newLeaseEnv(t, "", "")
-	if w := post("/build-slots/acquire", "holder=h", "X-AM-Child-Token", "x"); w.Code != http.StatusTeapot || e.up.hits != 1 {
-		t.Fatal("child credentials", w.Code)
-	}
-	t.Setenv(deps.P2GroupsEnv, "")
-	for _, p := range []string{"/build-slots/acquire", "/build-slots/renew", "/build-slots/release"} {
-		before := e.up.hits
-		if w := post(p, "holder=h&token=t", ui...); w.Code != http.StatusTeapot || e.up.hits != before+1 {
-			t.Fatal("group off", p, w.Code)
-		}
+	if w := post("/build-slots/acquire", "holder=h", "X-AM-Child-Token", "x"); w.Code != http.StatusBadGateway ||
+		w.Body.String() != `{"error":"not_handled_in_go","method":"POST","path":"/build-slots/acquire"}` ||
+		!slices.Equal(e.up.Seen(), []string{"POST /build-slots/acquire"}) {
+		t.Fatal("child credentials", w.Code, w.Body.String(), e.up.Seen())
 	}
 	if got := e.rows(); len(got) != 0 {
 		t.Fatal(got)
@@ -423,8 +419,8 @@ func TestAShadowLeaseCycleThroughTheRealEntryIsServedByGo(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	expect(t, post("/build-slots/release", "holder=cycle&token="+tok), 200, `{"released":true}`)
-	if e.up.hits != 0 {
-		t.Fatal("a shadow-registered handle must be served by Go, upstream hits:", e.up.hits)
+	if len(e.up.Seen()) != 0 {
+		t.Fatal("a shadow-registered handle must be served by Go, upstream hits:", len(e.up.Seen()))
 	}
 	if got := e.rows(); len(got) != 0 {
 		t.Fatal(got)
