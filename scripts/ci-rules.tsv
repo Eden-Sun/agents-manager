@@ -31,6 +31,7 @@ LICENSE|-|-|@default
 web/*|web|-|@default
 scripts/agm.py|ops,go|-|scripts/agm_test.py
 scripts/agm_test.py|ops|-|@default
+scripts/agy-guard-selftest.sh|ops,go|-|@default
 scripts/chatgpt-consult*.sh|ob,ops|-|@default
 scripts/ob*|ob|-|@default
 scripts/chatgpt-consult*|ob|-|@default
