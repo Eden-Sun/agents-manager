@@ -41,7 +41,7 @@ func TestShadowGitForwardsAllFourRoutesWithoutExecutingGit(t *testing.T) {
 		t.Run(tc.method+tc.suffix, func(t *testing.T) {
 			path := "/api/projects/p/git" + tc.suffix
 			calls := 0
-			deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed("fixture-proj-reads"), Standalone: true,
+			deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed("fixture-proj-reads"),
 				Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					calls++
 					body, err := io.ReadAll(r.Body)
@@ -65,7 +65,7 @@ func TestShadowGitForwardsAllFourRoutesWithoutExecutingGit(t *testing.T) {
 func TestShadowGitHubRefreshAndReadsStayOnTheDenyPort(t *testing.T) {
 	c := shadowCore(t, nil)
 	l12Exec(t, c, "INSERT INTO projects (id,path,label,host,created_at) VALUES ('p',?,'fixture','local','2026-12-01T00:00:00Z')", t.TempDir())
-	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed("fixture-proj-reads"), Standalone: true,
+	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed("fixture-proj-reads"),
 		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			t.Errorf("shadow GitHub forwarded %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusTeapot)

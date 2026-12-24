@@ -267,7 +267,7 @@ func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadow
 		t.Fatalf("group on = %d %s unhandled=%v, want the shadow DB row served by Go", w.Code, w.Body, hits.Seen())
 	}
 
-	deps.Configure(deps.Deps{Upstream: shadowReject(), Standalone: true})
+	deps.Configure(deps.Deps{Upstream: shadowReject()})
 	shadow := shadowHandler(fstest.MapFS{"index.html": {Data: []byte("<html>")}}, func() bool { return true })
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/supervisor/inbox", nil)

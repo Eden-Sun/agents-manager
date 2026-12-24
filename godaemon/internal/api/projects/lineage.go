@@ -9,7 +9,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -48,12 +47,6 @@ func invalidLineage(field, message string) *apiError {
 func lineageRead(ep endpoint) endpoint {
 	return func(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 		if !axumbody.Path(w, r, "id") {
-			return nil
-		}
-		p, _ := auth.FromContext(r.Context())
-		_, bot := p.CallerBot()
-		if bot && !deps.P2GroupEnabled(lineage.Group) {
-			deps.Proxy(w, r)
 			return nil
 		}
 		return ep(d, w, r)

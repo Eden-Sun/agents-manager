@@ -46,7 +46,7 @@ UPDATE bots SET managed_by = 'child', parent_bot_id = 'bot-parent' WHERE id = 'b
 INSERT INTO supervisors (id, bot_id, project_id, created_at, updated_at) VALUES ('AGM', 'bot-agm', 'pa', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
 `)
 	up := &rust{ready: true}
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(routeToken), Upstream: up, Standalone: true, Live: true})
+	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(routeToken), Upstream: up, Live: true})
 	deps.SetChildAuthenticator(standaloneChildAuth{})
 	t.Cleanup(deps.Reset)
 

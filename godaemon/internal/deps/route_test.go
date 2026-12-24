@@ -90,16 +90,13 @@ func TestBrowserOriginAndLanHostAreServedByGo(t *testing.T) {
 	}
 }
 
-func TestWriteRouteForwardsWhenItsGroupIsOffAndAnswersAWrongTokenItself(t *testing.T) {
+func TestWriteRouteAnswersAWrongTokenItself(t *testing.T) {
 	up := &rust{ready: true}
 	configure(t, up)
-	t.Setenv(deps.P2GroupsEnv, "other")
-	send("POST", "/test/write", "127.0.0.1")
-	t.Setenv(deps.P2GroupsEnv, "testgroup")
 	if w := send("POST", "/test/write", "127.0.0.1", "X-AM-Token", "wrong"); w.Code != http.StatusUnauthorized {
 		t.Fatalf("a wrong token on a served write = %d %s, want 401", w.Code, w.Body)
 	}
-	if strings.Join(up.seen, ",") != "POST /test/write" {
+	if len(up.seen) != 0 {
 		t.Fatal(up.seen)
 	}
 }

@@ -26,7 +26,7 @@ func TestLiveFailAndNotWiredAnswerRustShapesOnlyInLive(t *testing.T) {
 		t.Fatalf("outside live both must keep forwarding, forwarded=%d", forwarded)
 	}
 
-	Configure(Deps{Upstream: up, Standalone: true, Live: true})
+	Configure(Deps{Upstream: up, Live: true})
 	if rec := call(fail); rec.Code != http.StatusBadGateway || rec.Body.String() != `{"error":"upstream","message":"disk <full>"}` || rec.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("live Fail: %d %q", rec.Code, rec.Body.String())
 	}

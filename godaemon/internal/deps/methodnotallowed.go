@@ -12,15 +12,6 @@ func init() {
 	routes.SetMethodMismatchHook(handleMethodMismatch)
 }
 
-func serves405(entries []registeredRoute, pattern string) bool {
-	for _, e := range entries {
-		if !servedByGo(e.method, pattern, e.group) {
-			return false
-		}
-	}
-	return true
-}
-
 func handleMethodMismatch(w http.ResponseWriter, r *http.Request, pattern string, methods []string) bool {
 	d := current.Load()
 	if d == nil || d.Upstream == nil {
@@ -31,10 +22,6 @@ func handleMethodMismatch(w http.ResponseWriter, r *http.Request, pattern string
 		return false
 	}
 	method := lookupMethod(r.Method)
-	if !serves405(entries, pattern) {
-		d.Upstream.ServeHTTP(w, r)
-		return true
-	}
 	access := accessFor(entries, method)
 	child := wiredChildAuth()
 	rule := childRuleFor(method, pattern)

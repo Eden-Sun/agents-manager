@@ -20,7 +20,7 @@ Go daemon（`godaemon/`，執行檔 `agents-managerd-go`，由 `cmd/agents-manag
 
 ## 路由群
 
-路由以群組登記（`deps.RouteGroup(pattern, group, access, handler)`）。`--live`（含 `serve`）與 `--shadow-db` 的 deps 都是 standalone，**所有群組一律開啟**（`deps.P2GroupEnabled`）；環境變數 `AM_GO_P2_GROUPS`（逗號分隔的群組名，大小寫要完全相符）只在非 standalone 的 deps 下有作用，也就是套件測試。沒有「關掉某個群組」的正式開關。
+路由以群組登記（`deps.RouteGroup(pattern, group, access, handler)`）。群組只是路由的分類標籤：已登記的路由一律由 Go 服務，沒有開關群組的環境變數或設定。
 
 | 群組 | 路由 |
 |---|---|
@@ -204,7 +204,7 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 
 - `config.toml` 讀不到或解析失敗、讀 body 中途斷線。
 - 分診不在這個行程做（`Service.AnalysisGap()` 有值，見下）：`POST claude-update/review` 的分診分支與 `POST /api/release-triage/auto`、`/verdicts`、`/publish` 整條轉 Rust，在寫帳本之前就判斷。
-- 餘額：設定了 console 登入態，而該家用的 port 不是 `ModeLive`（Claude 看 `HostExec`，OpenAI 看 HTTP 與 `LocalFS`，缺一不可）。獨立 shadow（`Deps.Standalone`）沒有 Rust 可轉，才回下面的 `error` 快照。
+- 餘額：設定了 console 登入態，而該家用的 port 不是 `ModeLive`（Claude 看 `HostExec`，OpenAI 看 HTTP 與 `LocalFS`，缺一不可）。這時回下面的 `error` 快照。
 
 changelog 內文用 `c.updates.changelog.Lookup`（見 updates-read）。
 
@@ -237,7 +237,7 @@ Console 餘額（`claude_console_balance.rs`、`openai_console_balance.rs`，`in
 - `--shadow-run` 的驗收證據：每個復原步驟記一行 `shadow-run 復原步驟 order=… step=… result=ok|failed|skipped_shutdown`，每個迴圈啟動記 `shadow-run 背景迴圈 loop=… restartable=… result=started`，關機 join 後每個迴圈再記 `result=joined|not_joined`；就緒時記 `shadow-run 就緒`。單獨 `--shadow-db` 不印這些。
 - P3 只接 `ports.ModeReplay`；`buildCore` 對其他 mode 一律回錯（P4 切換單才放寬）。
 - shadow 模式的資料目錄是 shadow DB 所在目錄（`RuntimeMeta.DataDir`／`BotDir`），不是正式資料目錄。`LocalFS` 的寫入類呼叫（Chmod、MkdirAll、Rename、WriteFileAtomic、Remove、OpenAppendPrivate、LockExclusive）只准落在該目錄內；`HostExec`、`ProcEnv` 與給 web push／API HTTP 用的 `c.deny` 一律回 `PortUnavailable` 並計數。
-- 影子 `/api`（`shadow_api.go`、`shadow_http.go`）：`--shadow-db` 掛上全部已登記的路由（含 `/hook`、`/relay`、`/ws`），身分驗證與正式相同，全部群組固定開（不看 `AM_GO_P2_GROUPS`），只聽 127.0.0.1。
+- 影子 `/api`（`shadow_api.go`、`shadow_http.go`）：`--shadow-db` 掛上全部已登記的路由（含 `/hook`、`/relay`、`/ws`），身分驗證與正式相同，只聽 127.0.0.1。
   - 啟動：`agents-managerd-go --port 17791 --data-dir <正式資料目錄> --shadow-db <暫存目錄下的專用子目錄>/agents-manager.sqlite3`，需要復原與背景迴圈再加 `--shadow-run`。DB 要先 checkpoint；實際讀寫的是專用子目錄內的私有複本，關機就刪，不會寫回你給的那個檔。
   - token：用影子目錄的 `ui-token`（`X-AM-Token` header，`/ws` 用 `?token=`）。沒有就產生一顆（0600），不印進 log；service token 放影子目錄的 `service-tokens/<id>.token`。兩者必須是唯一硬連結的一般檔案，符號連結不收。不要把正式的 `ui-token` 複製進去。bot token 看影子 DB。
   - 上游：沒有。原本會轉 Rust 的請求一律回 503 `{"error":"unavailable","reason":"shadow_no_upstream","method":"GET","route":"/api/models","registered":true}`，不帶 `X-AM-Served-By`；Go 沒登記這個方法與路徑時 `route` 是 `null`、`registered` 是 `false`。內容不含實際路徑、query、body 與憑證。
@@ -294,7 +294,7 @@ Console 餘額（`claude_console_balance.rs`、`openai_console_balance.rs`，`in
 - 對照 Rust：`BotLock`＝`app.bot_lock`；`Maintenance`＝`app.window_held()`（`ports.MaintenancePort`，正式實作 `supervisor/maint.WindowPort`）；`OutcomeModel`＝`outcome::ApiModel`；`Emit`＝`app.emit`（`*eventbus.Bus`）；`PushNotice`／`PushBotUnavailable`＝`webpush::spawn_schedule_push`／`spawn_schedule_bot_unavailable_push`；`RestartIdle`＝`lifecycle::restart_bot_with(StartOpts { require_idle: true, .. })`（`clear_bot_after`，鎖內再確認閒置）；`AnnounceRevoked`＝`lifecycle::announce_revoked`（`queue.Service.AnnounceRevoked`，發 `message_added`＋`turn_updated`）；`PublishPrompt`＝`prompt::publish_prompt_message`；`EmitTurn`＝`lifecycle::emit_turn`；`Kick`＝`start_send::kick`；`ScheduleFlush`＝`schedule_flush_queued`；`Dispatch`＝`base::spawn_dispatch`；`Spawn`＝`tokio::spawn`。
 - `Dispatch`、`Spawn`、`Kick` 一律跑在 daemon 生命週期 ctx（`LiveDeps.Life`，組裝端給 `c.lifetime()`），經 `appstate.Background.Go` 登記，不沿用呼叫端（HTTP 請求）的 ctx。
 - `Runner.Poll` 對照 `spawn_poller`：啟動後 5 秒（`FirstTickDelay`）跑第一輪，之後每 20 秒（`TickEvery`）；tick 失敗記 warn 繼續。組裝端以 `schedules-poller`（restartable）登記到 `c.loops`。`agy_copy_sweep` 不在本單。
-- `internal/api/schedules` 不再每個請求開 DB、建 runner：組裝端呼叫 `Configure(store, runner, host)`（三者皆非 nil 才生效）。沒 Configure 時，就算 `AM_GO_P2_GROUPS` 開了 `schedules`，寫入也一律 `deps.Proxy` 到 Rust。
+- `internal/api/schedules` 不再每個請求開 DB、建 runner：組裝端呼叫 `Configure(store, runner, host)`（三者皆非 nil 才生效）。沒 Configure 時，寫入一律交給 `deps.NotWired`。
 - `wireSchedules(c)`：`schedulesFrom(c)` 逐項取 core 裡已有的同一顆實例，不另建：`Maintenance`＝`c.rt.Maintenance`；`Queue`／`Prompts`＝`c.lcSend.send` 的同名欄位；`Starter`＝`c.lcRun.start`；`Turns`＝`c.lcRun.peers.Messages()`（`messages.Service`）；`Push`＝`schedulePush` 包 `c.schedules.peers.Push()` 給的 `webpush.Service`；`Model` 在 replay 固定是 `schedules.Unclassified`（走規則，不讀 key、不連外），正式模式由 `wire_ports.go` 指派 `c.schedules.peers.ClaudeAPI`，分類與文字服務共用 `claudeapi.API`；`Base` 在 `c.schedules.peers.AgySessions` 有值時是 `schedules.NewBaseService`（`agycopy.Service` 在這裡建，用 `c.hosts.authority`、`c.hosts.identities`、`c.rt.HostExec`；種子訊息走 `c.lcSend.send.Orchestrator`），否則是 `schedules.BaseNotPorted`。
 - 缺任何一項（含 `BaseNotPorted`、`sendwire.Ext` 有空欄、start／stop 的 peers 有空欄）就 `Reset()`、不登記 poller、記 info 後回 nil，整組留在 Rust，不讓 `validate()` 失敗。缺項、負責領域與要指派的欄位列在 `wire_schedules.go` 的 `schedulesGaps`：misc 的 webpush 與 claudeapi 實例；life 的 `messages.Service`、`sendwire.Ext`、start／stop peers。`c.schedules.peers.AgySessions` 由 `wire_lifecycle_sendrest.go` 指派（`transcript.Env.LoadAgy`）。`domains` 裡 `schedules` 在 lifecycle、runners、api 之後，提供者要在 `schedules` 之前指派；太晚指派的結果是留在 Rust。
 - 結果分類 `schedules.APIModel` 對照 `outcome::ApiModel`：`[claude_api]` 總開關、`schedule_outcome` 用途與 key 檔任一不能用就回「不分類」（走規則）；遮罩後超過 8000 字、呼叫失敗、沒有以 `end_turn` 結束或值不合法都算 `unknown`。單次上限 10 秒，由 ctx 截止時間給：到點時帳本記 `cancelled`，Rust 記 `timeout`（`claudeapi.Options` 沒有逾時上限）。錯誤不寫 log。
@@ -418,8 +418,8 @@ Console 餘額（`claude_console_balance.rs`、`openai_console_balance.rs`，`in
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
 
-- `GET /ws` 經 `deps.RouteStream` 登記在 Go（`serveWS`，群組 `ws`）。只有 `core.publishWS()` 交出 `ws.Handler`（`liveWS` 非 nil）且守門通過時由 Go 服務（token 驗不過就地拒絕，不再落到 Rust）：守門看 `AM_GO_P2_GROUPS` 含不含 `ws`，影子模式（`Deps.Standalone`）一律通過。守門或資料庫守門（`deps.DatabaseReady` 只在握手前核對一次、核對完就放掉 lease，連線期間不握）沒過、或 `liveWS` 是 nil 時，新連線原樣反代到 Rust。執行檔只有 `--shadow-db` 會呼叫 `publishWS()`（寫入路由的事件進同一顆 bus；`bot_read_seen` 跟 Rust 一樣只收推播，不廣播）；非 shadow 模式不建 `core`、`liveWS` 為 nil，`/ws` 一律到 Rust，等 P4 把 `core` 掛上正式路由表。Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
-- `publishWS()` 時 `deps.ServedByGo(GET, /ws)` 為真（清單列出 `/ws`，或沒設清單時 `ws` 群組開著；影子模式一律真），寫入路由的 `deps.EmitAfterCommit` 才改發到 Go 的 bus（`deps.Emitter.Local`）；否則維持打 Rust 的 `/internal/emit`。守門沒過時新連線轉 Rust（瀏覽器連到 Rust），但 Go 寫入的事件仍進 Go 的 bus，那段期間連到 Rust 的瀏覽器收不到這些事件。
+- `GET /ws` 經 `deps.RouteStream` 登記在 Go（`serveWS`，群組 `ws`）。`core.publishWS()` 交出 `ws.Handler`（`liveWS` 非 nil）後由 Go 服務（token 驗不過就地拒絕）。資料庫守門（`deps.DatabaseReady` 只在握手前核對一次、核對完就放掉 lease，連線期間不握）沒過、或 `liveWS` 是 nil 時，新連線交給 `Deps.Upstream`（正式模式回 502 `not_handled_in_go`）。寫入路由的事件進同一顆 bus；`bot_read_seen` 只收推播，不廣播。
+- `publishWS()` 一律把寫入路由的 `deps.EmitAfterCommit` 接到 Go 的 bus（`deps.Emitter.Local`）；`deps.Emitter` 沒有別的出口。
 - `ports.EventSink`／`ports.TurnEvents` 由 `wireEventBus` 最先接上（其他領域建構時就拿得到），包的是 `buildCore` 那一顆 `eventbus.Bus`；`Turns` 讀 shadow 寫池。`BotStatusChanged` 在 bot_status 投影建好前、`TurnChanged` 在對應輸入接上前回 `PortUnavailable`。
 - `runners/events` 需要的跨領域依賴收在 `c.events.in`（`eventsInputs`）。**由擁有該服務的領域在自己的 `wire<領域>` 裡指派**（例 W1B：`c.events.in.Queue = …`），並同時刪掉 `pendingEventInputs` 的那一列；`validate()` 兩邊都查。
 - `bot_status` 投影（Rust `App::emit_bot_status`，Go `internal/botstatus`）整個 `core` 只有一顆 `c.events.project`，由 `wireEvents` 建；`ports.EventSink.BotStatusChanged` 與 `StatusPath` 都走它，要整份 payload 的路由用 `c.events.project.Payload`。它的五個跨領域輸入收在 `c.events.status`（`statusInputs`），登記表是 `pendingStatusInputs`，規則同上（擁有的領域指派並刪列）：`Counts` 必須是 poller 寫入背景工作數的那一顆 `lcaux.BackgroundCounts`（Rust 畫面輪詢記下的「已知為 0」才會出現在 `run.background_jobs`，否則是 null）；`Overlay.CompactingSince` 必須讀 observe 用的那一顆 compacting tracker；`LimitHits` 必須與 `queue.QuotaServices`、`hookproc.Processor` 讀同一個撞限來源（否則 `limit_hit` 恆為 null）；另有 `CacheClock`、`Flags`。`Store`／`Clock`／`Events` 用 `core` 自己的 store、`rt.Clock`、bus；`Hosts` 用 `rt.HostRuntime`（W6，已接）。Rust 在開機與各背景迴圈送的 `bot_status` 由各自的領域呼叫 `BotStatusChanged`，不在本單。五個輸入都已接上（`wire_events_inputs.go`）：`c.bgCounts`、`c.lcRun.run.Overlay`、`c.lcTurn.ledger`、`apiSendNowFlags`、`c.lcErr.hits`，投影在 `core` 建好時就存在。
@@ -1931,7 +1931,7 @@ incidents 的純測試 16 條（`supervisor/incidents.rs` 的 `mod tests`）：`
 
 ### 接線與未接線
 
-- 路由只掛在 shadow router，群組 `rewind`（`AM_GO_P2_GROUPS`）預設關閉；不切 7788。
+- 路由只掛在 shadow router，群組 `rewind`；不切 7788。
 - `internal/api/rewind` 的 `Configure` 尚未由 `cmd` 呼叫：Go 端還沒有「每個 run 解析 herdr pane」與共用 `BotLock` 實例的接線。在那之前 handler 一律轉給 Rust，行為與 Rust 相同。
 - `lifecycle::native_resume_plan` 尚未移植；錨點的寫入時機（啟動前、CLI 已結束）待 resume 路徑補上，目前由 `AnchorEnsure` 直接呼叫。
 
@@ -2935,7 +2935,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 ## P3-4n 後半：runs／turns／messages／prompt／stop／hooks 路由（#2502，`internal/api/core`）
 
-- 只掛 shadow router：寫入路由群組 `core`（`AM_GO_P2_GROUPS`）預設關閉，不切 7788；`Configure` 前一律 `deps.Proxy` 給 Rust。
+- 只掛 shadow router：寫入路由群組 `core`，不切 7788；`Configure` 前一律 `deps.Proxy` 給 Rust。
 - `Runtime` 按領域拆：共用欄位與 `Configure` 在 `runs.go`，其餘內嵌自 `runtime_bots.go`、`runtime_life.go`、`runtime_proj.go`；新依賴加在自己領域的檔，必填的寫進該檔的 `ready()`。Go 1.27 可直接用內嵌欄位當複合字面值的鍵，組裝端照寫 `Runtime{Stop: …}`。
 - 已移植：`POST /api/bots/{id}/stop`（有停到 run 回 200 `{}`、沒有 204）、`/interrupt`（選填 `turn_id`）、`/abort`（`expected_run_id`／`expected_turn_id` 要成對）、`/send-queued-now`（只限使用者）、`POST /api/turns/{id}/withdraw`（使用者回原文與附件；派出它的 bot 回 `{"withdrawn":true}`）、`/abandon`。
 - 權限：bot 能不能呼叫由 `auth.Middleware`（`policy_table.go`，對照 `bot_scope_matrix.rs`）判；stop／interrupt／abort／abandon 為 user_or_agm，withdraw 為 user_only 加派工者例外，send-queued-now 為 user_only。child 一律回 403 `child_scope_denied`。

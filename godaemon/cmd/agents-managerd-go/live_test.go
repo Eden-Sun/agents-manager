@@ -62,7 +62,7 @@ func TestLiveCoreAssembly(t *testing.T) {
 		other.Close()
 		t.Error("Rust can take lock during live run")
 	}
-	if c.state.Startup.IsReady() || c.rt.Mode != ports.ModeLive || db.IsShadow(c.conn) || deps.Current().DB != c.conn || !deps.Current().Standalone || deps.Current().Refuse != nil {
+	if c.state.Startup.IsReady() || c.rt.Mode != ports.ModeLive || db.IsShadow(c.conn) || deps.Current().DB != c.conn || deps.Current().Refuse != nil {
 		t.Error("incorrect live assembly")
 	}
 	if c.api.runtime.Attach != nil {

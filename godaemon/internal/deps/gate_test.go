@@ -60,7 +60,6 @@ func init() {
 }
 
 func TestAClosedGateSendsTheRequestToRustUntouched(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "gated")
 	_, ro := testdb.Fresh(t, "")
 	for _, pool := range []*sql.DB{ro, nil} {
 		for _, method := range []string{"GET", "POST"} {
@@ -78,7 +77,6 @@ func TestAClosedGateSendsTheRequestToRustUntouched(t *testing.T) {
 }
 
 func TestAnOpenGateIsHeldWhileTheHandlerRuns(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "gated")
 	_, ro := testdb.Fresh(t, "")
 	for _, method := range []string{"GET", "POST"} {
 		g := configureGate(t, &rust{ready: true}, ro, true)

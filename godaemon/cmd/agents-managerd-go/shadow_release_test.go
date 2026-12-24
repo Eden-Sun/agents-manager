@@ -20,7 +20,7 @@ func TestAShadowAssemblyLeavesNoRuntimeForP2Routes(t *testing.T) {
 			if !slices.Contains(p2NeedsRuntime, route) || !strings.HasPrefix(route, "GET ") {
 				continue
 			}
-			if code, seen := do(group, route, p2Token); !forwardedOnly(route, code, seen) {
+			if code, seen := do(route, p2Token); !forwardedOnly(route, code, seen) {
 				t.Errorf("%s after a finished shadow assembly must go to Rust untouched, got %d %v", route, code, seen)
 			}
 		}

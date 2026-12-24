@@ -490,11 +490,10 @@ func TestLiveRemoteBotLifecycleE2E(t *testing.T) {
 
 	const tok = "live-e2e-tok"
 	deps.Configure(deps.Deps{
-		DB:         c.conn,
-		DataDir:    c.dataRoot(),
-		UIToken:    auth.Fixed(tok),
-		Standalone: true,
-		Upstream:   http.NotFoundHandler(),
+		DB:       c.conn,
+		DataDir:  c.dataRoot(),
+		UIToken:  auth.Fixed(tok),
+		Upstream: http.NotFoundHandler(),
 	})
 	t.Cleanup(deps.Reset)
 	h := routes.Handler(http.NotFoundHandler())

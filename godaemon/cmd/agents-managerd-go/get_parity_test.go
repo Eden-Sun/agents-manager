@@ -57,7 +57,7 @@ func TestLiveBuildSlotsIsServedFromTheLiveStore(t *testing.T) {
 	c.serveBuildSlots()
 	deps.Configure(deps.Deps{
 		DB: conn, DataDir: dir, UIToken: auth.Fixed(fx.ids.UIToken),
-		Standalone: true, Live: true, Upstream: http.NotFoundHandler(),
+		Live: true, Upstream: http.NotFoundHandler(),
 	})
 	t.Cleanup(deps.Reset)
 	rec := liveGet(t, fx, "/api/build-slots")

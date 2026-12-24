@@ -44,7 +44,7 @@ func (u *Unhandled) Reset() {
 func Live(t testing.TB, d deps.Deps) *Unhandled {
 	t.Helper()
 	u := &Unhandled{}
-	d.Standalone, d.Live, d.Upstream = true, true, u
+	d.Live, d.Upstream = true, u
 	deps.Configure(d)
 	t.Cleanup(deps.Reset)
 	return u

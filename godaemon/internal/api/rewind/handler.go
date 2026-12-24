@@ -43,10 +43,6 @@ func init() {
 
 func serve(w http.ResponseWriter, r *http.Request) {
 	rt := runtime.Load()
-	if d := deps.Current(); d != nil && !d.Standalone && (rt == nil || !deps.CanEmit()) {
-		deps.Proxy(w, r)
-		return
-	}
 	if rt == nil || rt.Store == nil || rt.Locks == nil || rt.PaneFor == nil || rt.Ready == nil || !rt.Ready() || !deps.CanEmit() {
 		apierr.JSON(w, http.StatusServiceUnavailable, map[string]any{"error": "unavailable", "reason": "not_wired", "what": "rewind"})
 		return

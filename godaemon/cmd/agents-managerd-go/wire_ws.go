@@ -46,7 +46,7 @@ func (c *core) socketOriginOK(host string, origins []string) bool {
 }
 
 func (c *core) liveSocketCheck(d *deps.Deps) func(context.Context) bool {
-	if d == nil || !d.Standalone || d.DataDir == "" || d.DB == nil {
+	if d == nil || d.DataDir == "" || d.DB == nil {
 		return func(context.Context) bool { return false }
 	}
 	path := db.Path(d.DataDir)
@@ -92,14 +92,12 @@ func init() {
 
 func (c *core) publishWS() {
 	liveWS.Store(c.events.ws)
-	if deps.ServedByGo(http.MethodGet, "/ws") {
-		deps.SetEmitter(&deps.Emitter{Local: func(ctx context.Context, kind string, payload any) error {
-			if kind == "bot_read_seen" {
-				return c.botReadSeen(ctx, payload)
-			}
-			return c.bus.Emit(ctx, kind, payload)
-		}})
-	}
+	deps.SetEmitter(&deps.Emitter{Local: func(ctx context.Context, kind string, payload any) error {
+		if kind == "bot_read_seen" {
+			return c.botReadSeen(ctx, payload)
+		}
+		return c.bus.Emit(ctx, kind, payload)
+	}})
 }
 
 func (c *core) botReadSeen(ctx context.Context, payload any) error {

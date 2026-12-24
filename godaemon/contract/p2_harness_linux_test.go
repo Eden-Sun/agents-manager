@@ -162,7 +162,7 @@ func startGo(t *testing.T, b bins, rust Target, groups []string) (Target, *recor
 	_, port, _ := net.SplitHostPort(addr)
 	_ = l.Close()
 	cmd := exec.Command(b.goDaemon, "--port", port, "--data-dir", rust.DataDir, "--upstream", tap.URL)
-	cmd.Env = isolatedEnv(rust.Home, "AM_GO_P2_GROUPS="+strings.Join(groups, ","))
+	cmd.Env = isolatedEnv(rust.Home)
 	log, exited := startProcess(t, cmd, "go")
 	t.Cleanup(func() {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
