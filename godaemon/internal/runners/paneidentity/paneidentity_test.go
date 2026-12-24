@@ -16,7 +16,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -649,29 +648,6 @@ func TestAnUnknownOrDefaultAccountSettlesWithoutRewritingTheBot(t *testing.T) {
 	e.sync()
 	if e.identity() != "agy" {
 		t.Fatalf("the built-in agy name is always a known identity: %s", e.identity())
-	}
-}
-
-func TestPsProcEnvRunsPsThroughTheHostExecPort(t *testing.T) {
-	t.Parallel()
-	log := portstest.NewCallLog()
-	ex := portstest.NewFakeHostExecPort(log)
-	hosts := &fakeHosts{fence: &ports.HostFence{HostID: "far", Generation: 1}}
-	reader := PsProcEnv{Hosts: hosts, Exec: ex}
-	ex.SetExecResult(PsCmd(7), ports.ExecResult{Stdout: " 7 s0 S 0:00 claude CLAUDE_CONFIG_DIR=/h/.claude-cc2\n"})
-	if env, ok := reader.EnvOf(context.Background(), "far", 7); !ok || env["CLAUDE_CONFIG_DIR"] != "/h/.claude-cc2" {
-		t.Fatal(env, ok)
-	}
-	ex.SetExecResult(PsCmd(8), ports.ExecResult{Stdout: " 8 s0 S 0:00 claude A=b\n", ExitCode: 1})
-	ex.SetExecResult(PsCmd(9), ports.ExecResult{Stdout: "  PID TT STAT TIME COMMAND\n"})
-	for _, pid := range []int64{8, 9, 10} {
-		if env, ok := reader.EnvOf(context.Background(), "far", pid); ok {
-			t.Fatalf("pid %d: %v", pid, env)
-		}
-	}
-	hosts.fence = nil
-	if _, ok := reader.EnvOf(context.Background(), "far", 7); ok {
-		t.Fatal("no host, no read")
 	}
 }
 

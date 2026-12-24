@@ -89,19 +89,6 @@ func TestStandaloneWithoutDistSaysSoOnEveryShellRoute(t *testing.T) {
 	}
 }
 
-func TestIsolatedAnswersTheShellWithoutAnUpstream(t *testing.T) {
-	var hits int
-	reject := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ })
-	h := Isolated(builtWeb(), reject)
-	rec := send(h, http.MethodGet, "/settings", nil)
-	if rec.Code != http.StatusOK || rec.Body.String() != builtIndex || hits != 0 {
-		t.Fatalf("isolated /settings = %d %q with %d reject hits", rec.Code, rec.Body.String(), hits)
-	}
-	if rec := send(h, http.MethodGet, "/api/zzz", nil); rec.Code != http.StatusNotFound || hits != 0 {
-		t.Fatalf("isolated /api/zzz = %d", rec.Code)
-	}
-}
-
 func TestStandaloneDirectoriesNeverGetTheShell(t *testing.T) {
 	for _, p := range []string{"/assets", "/assets/"} {
 		var hits int

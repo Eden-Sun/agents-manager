@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"unicode"
@@ -150,29 +149,6 @@ func CheckRemoteProjectPath(raw string) *ports.LcError {
 		return bad("project path must be absolute (or start with ~/)")
 	}
 	return nil
-}
-
-func CheckNewDirName(raw string) (string, *ports.LcError) {
-	name := strings.TrimSpace(raw)
-	if name == "" {
-		return "", bad("folder name must not be empty")
-	}
-	if name == "." || name == ".." {
-		return "", bad("folder name must not be `.` or `..`")
-	}
-	if strings.Contains(name, "/") {
-		return "", bad("folder name must not contain `/` (one folder at a time)")
-	}
-	if runtime.GOOS == "windows" && (strings.ContainsAny(name, `\:*?"<>|`) || strings.HasSuffix(name, ".")) {
-		return "", bad("folder name contains characters Windows does not allow")
-	}
-	if anyRune(name, func(c rune) bool { return c == 0 || unicode.IsControl(c) || IsInvisibleFormatChar(c) }) {
-		return "", bad("folder name must not contain control or invisible characters")
-	}
-	if len(name) > 255 {
-		return "", bad("folder name is too long (max 255 bytes)")
-	}
-	return name, nil
 }
 
 func CheckIsDir(canonical string) *ports.LcError {

@@ -24,13 +24,6 @@ func Standalone(web fs.FS, fallback http.Handler, ownWeb func(*http.Request) boo
 	return front(routes.Handler(webOrUpstream(web, fallback, ownWeb)), fallback)
 }
 
-func Isolated(web fs.FS, reject http.Handler) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", healthz)
-	mux.Handle("/", webOrUpstream(web, reject, func(*http.Request) bool { return true }))
-	return front(mux, reject)
-}
-
 func front(h, upstream http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !hyperAcceptsTarget(r.RequestURI) {
