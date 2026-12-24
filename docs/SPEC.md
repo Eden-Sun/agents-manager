@@ -3280,6 +3280,7 @@ default Bot 的 prompt／keys／terminal 讀取依 Run 的 session 回到 defaul
 2. 分類：
    - Claude `SessionStart` / grok `session_start` / Codex 首次任何事件 → 回填 `native_session_id`、`transcript_path`，**不建 Turn**。
    - Claude `Stop`（`stop_hook_active=false`）/ Codex `agent-turn-complete` / grok `stop`（`reason = end_turn` 且 `stopHookActive = false`）→ 配對。
+   - Codex legacy notify 帶 `"messages-omitted": true`（0.176 起 Windows 指令列過長時把 `input-messages` 清空、`last-assistant-message` 設成 null）：不拿空回覆收尾。在飛的那一筆還沒有 native turn id 或與這則的 `turn-id` 相同 → 照「codex 空 Stop」留在 in_flight、交給 rollout 補；對不上或沒有在飛的回合 → 什麼都不記。
    - 其他 → ack 丟棄。
 3. 去重：`(native_session_id, native_turn_id)` 已存在 → 忽略。
 4. 目標 = 該 Run **唯一**的 `in_flight` Turn：

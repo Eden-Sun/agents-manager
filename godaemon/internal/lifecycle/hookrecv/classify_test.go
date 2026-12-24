@@ -150,6 +150,12 @@ func TestCodexClassifyStopAndLegacyTurnComplete(t *testing.T) {
 	if val(k.SessionID) != "sess-codex-123" || val(k.TurnID) != "turn-codex-456" || k.TranscriptPath != nil || val(k.Assistant) != "Done legacy" || val(k.User) != "user prompt 1" {
 		t.Fatal("legacy fields")
 	}
+	if k = wantType(t, "codex", `{"type":"agent-turn-complete","thread-id":"th","turn-id":"n","input-messages":[],"last-assistant-message":null,"messages-omitted":true}`, TurnComplete); !k.MessagesOmitted || k.Assistant != nil || k.User != nil {
+		t.Fatalf("%+v", k)
+	}
+	if k = wantType(t, "codex", `{"type":"agent-turn-complete","thread-id":"th","turn-id":"n","last-assistant-message":"done"}`, TurnComplete); k.MessagesOmitted {
+		t.Fatalf("%+v", k)
+	}
 	k = wantType(t, "codex", `{"hook_event_name":"Stop","session_id":"sess-codex-123","turn_id":"turn-codex-title","last_assistant_message":"{\"title\":\"Some title\"}","stop_hook_active":false}`, TurnComplete)
 	if val(k.Assistant) != `{"title":"Some title"}` {
 		t.Fatal(val(k.Assistant))

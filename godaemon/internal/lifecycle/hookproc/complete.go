@@ -615,6 +615,14 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 			return "", err
 		}
 	}
+	if k.MessagesOmitted && c.text == "" {
+		if target != nil && e.admitted != nil && k.TurnID != nil && (target.NativeTurnID == nil || *target.NativeTurnID == *k.TurnID) {
+			slog.Info("codex notify omitted its messages; leaving the turn to the rollout", "turn", target.ID, "bot", e.bot.ID)
+			return p.acceptCodexEmptyStop(ctx, e, target.ID, eventID)
+		}
+		slog.Warn("codex notify omitted its messages and no in-flight turn is provably its own; nothing recorded", "bot", e.bot.ID, "native_turn", deref(k.TurnID))
+		return "", nil
+	}
 	var tooEarly bool
 	if e.provider == "muse" && target != nil {
 		tooEarly, err = p.museStopPredatesDelivery(ctx, e, target)
