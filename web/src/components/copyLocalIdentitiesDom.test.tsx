@@ -131,3 +131,27 @@ it('Escape 關閉對話框', async () => {
   await keydown(document.activeElement!, 'Escape')
   await until(() => dialog() === null, 'Escape 關閉')
 })
+
+class FlakySync extends MockTransport {
+  failed = false
+  override async request(method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH', path: string, body?: unknown): Promise<unknown> {
+    if (method === 'POST' && /\/identities\/sync$/.test(path) && !this.failed) {
+      this.failed = true
+      throw new ApiError(502, { error: 'upstream', message: 'ssh 逾時' }, 'upstream')
+    }
+    return super.request(method, path, body)
+  }
+}
+
+it('建立失敗後再按一次「建立所選身份」會重送，不必關掉重開', async () => {
+  const backend = await remoteBackend(new FlakySync())
+  const requests = await open(backend)
+  await pickHost('m4p')
+  await click(copyButton()!)
+  await until(() => rowOf('ccdev') !== null, '載入 sync-plan')
+  await click(btn(dialog()!, '建立所選身份（1）')!)
+  await until(() => dialog()?.textContent?.includes('建立失敗') ?? false, '顯示建立失敗')
+  await click(btn(dialog()!, '建立所選身份（1）')!)
+  await until(() => document.querySelector('[data-result="ccdev"]') !== null, '重試後顯示結果')
+  assert.equal(syncCalls(requests).length, 2)
+})

@@ -101,7 +101,7 @@ export function CopyLocalIdentitiesDialog({ open, host, onClose }: CopyLocalIden
   }
 
   const apply = async () => {
-    if (chosen.length === 0 || phase !== 'ready') return
+    if (chosen.length === 0 || (phase !== 'ready' && phase !== 'failed')) return
     setPhase('applying')
     try {
       const res = await api.syncIdentitiesToHost(host, chosen.map((i) => i.name))
