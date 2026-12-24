@@ -956,11 +956,13 @@ export const useStore = create<StoreState>((set, get) => {
 
   refreshState: singleFlight(async () => {
     const durableAtStart = get().lastDurableSeq
+    const appliedAtStart = appliedStateSeq
     const st = await api.fetchState()
     const seq = acceptStateSeq(appliedStateSeq, st.daemon_seq)
     if (seq === null) {
       lastRefreshError = null
       set({ stateStale: false })
+      if (appliedStateSeq > appliedAtStart) void get().refreshState()
       return
     }
     if (st.projects.length === 0 && get().projects.length > 0 && get().socket !== 'open') return

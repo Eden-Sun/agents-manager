@@ -135,3 +135,32 @@ test('loadModels：較新的清單不能被較舊的成功回應蓋掉', async (
   const key = modelsKey('claude', 'local', null)
   assert.deepEqual(useStore.getState().models[key]?.map((m) => m.id), ['new'])
 })
+
+test('快照在途時 bot_read 推高 seq：被丟掉的快照會再抓一次，不漏掉新專案', async () => {
+  seed()
+  let calls = 0
+  let release: (res: Response) => void = () => {}
+  const gate = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  const snap = (daemon_seq: number) => ({
+    daemon_seq,
+    hosts: [],
+    projects: [project(), { id: 'p2', label: 'p2', path: '/p2', host: 'local' }],
+    bots: [bot('b1')],
+    runs: [],
+    turns: [],
+  })
+  routeDaemon((req) => {
+    if (!req.path.endsWith('/api/state')) return json({})
+    calls += 1
+    return calls === 1 ? gate : json(snap(11))
+  })
+  const done = useStore.getState().refreshState()
+  await settle()
+  dispatchFrameForTest({ seq: 11, type: 'bot_read', data: { bot_id: 'b1', unread: 0, read_mark: { at: '2026-12-23T00:00:00Z', id: 'm1', seq: 4 } } })
+  release(json(snap(10)))
+  await done
+  assert.equal(calls, 2)
+  assert.deepEqual(useStore.getState().projects.map((p) => p.id), ['p1', 'p2'])
+})
