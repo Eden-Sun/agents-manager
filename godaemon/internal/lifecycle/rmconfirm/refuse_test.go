@@ -9,13 +9,11 @@ import (
 
 func TestRefusal(t *testing.T) {
 	allowed := []string{
-		"rm -rf ~/project/out/tmp/$X",
 		"D=\"/tmp/claude-1000/x\"; rm -rf $D/*",
 		"export D=/tmp/claude-1000/x; rm -rf $D/*",
 		"rm -f \"${D:?}\"/*.png",
-		"rm -f \"${D:?must be set}\"/$X/*.log",
+		"rm -f \"${D:?must be set}\"/\"$X\"/*.log",
 		"rm -rf \"${D:?}\"/out/*",
-		"rm -rf \"${D:?}\"/out/$X",
 		"rm -f \"${D:?}/out/x\"",
 		"rm -f \"${D:?}\"/.*",
 		"D=/tmp/claude-1000/x; rm -rf $D/*",
@@ -26,10 +24,20 @@ func TestRefusal(t *testing.T) {
 		"D=/x; D=/tmp/a/b; rm -rf $D/*",
 		"D=/tmp/a/b; rm -rf $D-old/*",
 		"D=/tmp/a/b;rm -rf \"$D/c\"",
-		"rm -rf /tmp/claude-1000/$X/a",
-		"rm -f /tmp/claude-1000/$X/a.png",
 		"rm -rf /tmp/claude-1000/s/\"$ID\"/*",
 		"rm -rf \"/tmp/claude-1000/$X/a\"",
+		"rm -rf /srv/app/cache/x",
+		"rm -rf /home/ubuntu/project/out/tmp/x",
+		"rm -rf /Users/me/a/b/c",
+		"rm -rf /mnt/c/data/app/cache",
+		"rm -rf build/out",
+		"rm -f dist/*.map",
+	}
+	refused := []string{
+		"rm -rf ~/project/out/tmp/$X",
+		"rm -rf \"${D:?}\"/out/$X",
+		"rm -rf /tmp/claude-1000/$X/a",
+		"rm -f /tmp/claude-1000/$X/a.png",
 		"rm -rf /tmp/a/b/x-${N}_y",
 		"rm -rf ~/proj/build/out/$X",
 		"rm -f ~/project/out/$X",
@@ -41,10 +49,15 @@ func TestRefusal(t *testing.T) {
 		"rm -rf -- /tmp/a/b/$X",
 		"rm -rf /tmp/a/b/$X -v",
 		"rm -rf /tmp/a/.cache/$X",
-		"rm -rf build/out",
-		"rm -f dist/*.map",
-	}
-	refused := []string{
+		"rm -rf /srv/app/cache/$D",
+		"rm -rf /srv/app/cache/$D/*",
+		"rm -rf /srv/app/cache/x-$D",
+		"rm -rf /mnt/c/Users/alice",
+		"rm -rf /mnt/c/Users/alice/cache/x",
+		"rm -rf /Volumes/data/Users/alice",
+		"rm -rf /srv/home/app/cache/x",
+		"rm -rf /home/ubuntu/home/x",
+		"D=/mnt/c/Users/alice; rm -rf $D/*",
 		"rm -rf /tmp/a/$path",
 		"rm -rf /tmp/a/b/$fpath",
 		"rm -rf /tmp/a/b/$signals",
@@ -312,6 +325,43 @@ func TestRefusal(t *testing.T) {
 		}
 	}
 	for _, command := range refused {
+		if Refusal(command) == "" {
+			t.Errorf("%q must be refused", command)
+		}
+	}
+}
+
+func TestUnquotedExpansionsAndUnverifiedHomeRoots(t *testing.T) {
+	for _, command := range []string{
+		"rm -rf /srv/app/cache/x",
+		"rm -rf /srv/app/cache/x/*",
+		"rm -rf /home/ubuntu/project/out/tmp/x",
+		"rm -rf /Users/me/a/b/c",
+		"rm -rf /tmp/claude-1000/s/\"$ID\"/*",
+		"D=/srv/app/cache; rm -rf $D/*",
+		"D=/srv/app/cache; rm -rf \"$D\"/*",
+	} {
+		if reason := Refusal(command); reason != "" {
+			t.Errorf("%q must be allowed: %s", command, reason)
+		}
+	}
+	for _, command := range []string{
+		"rm -rf /srv/app/cache/$D",
+		"rm -rf /srv/app/cache/$D/*",
+		"rm -rf /srv/app/cache/${D}",
+		"rm -rf /srv/app/cache/x-$D",
+		"rm -rf /srv/app/cache/$D /srv/app/cache/x",
+		"rm -rf /srv/app/cache/\"$D\"x$E",
+		"D=/srv/app/cache; rm -rf /srv/app/cache/$E/*",
+		"rm -rf /mnt/c/Users/alice",
+		"rm -rf /mnt/c/Users/alice/cache/x",
+		"rm -rf /Volumes/data/Users/alice",
+		"rm -f /Volumes/data/home/alice/x",
+		"rm -rf /srv/home/app/cache/x",
+		"rm -rf /home/ubuntu/home/x",
+		"rm -rf /srv/root/a/b/c",
+		"D=/mnt/c/Users/alice; rm -rf $D/*",
+	} {
 		if Refusal(command) == "" {
 			t.Errorf("%q must be refused", command)
 		}

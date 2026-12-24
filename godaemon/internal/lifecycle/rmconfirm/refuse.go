@@ -99,6 +99,9 @@ func decide(command string) (targets []target, recursive bool, reason string) {
 		if !ok {
 			return nil, false, "target is not in the accepted form: " + w
 		}
+		if unverifiedHome(t) {
+			return nil, false, "target names a home directory outside the usual place: " + w
+		}
 		if !deepEnough(t, recursive) {
 			return nil, false, "target could reach / or the home directory: " + w
 		}
@@ -165,6 +168,9 @@ func parseTarget(w string, env map[string][]string) (target, bool) {
 			}
 			continue
 		}
+		if p.kind == hole && !wrapped && !strings.Contains(piece, `"`) {
+			return target{}, false
+		}
 		t.parts = append(t.parts, p)
 	}
 	return t, true
@@ -220,6 +226,22 @@ func needed(t target, recursive bool) (skip, need int) {
 		return skip, 2
 	}
 	return skip, 3
+}
+
+func unverifiedHome(t target) bool {
+	if t.root != "/" {
+		return false
+	}
+	for i, p := range t.parts {
+		if i == 0 || p.kind != literal {
+			continue
+		}
+		switch strings.ToLower(p.text) {
+		case "home", "users", "root":
+			return true
+		}
+	}
+	return false
 }
 
 func deepEnough(t target, recursive bool) bool {

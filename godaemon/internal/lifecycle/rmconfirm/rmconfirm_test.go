@@ -114,10 +114,10 @@ func dialog(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.ReplaceAll(string(b), "rm -rf $(echo /tmp/zz-none)/*", "rm -rf /tmp/claude-1000/$X/a.png")
+	return strings.ReplaceAll(string(b), "rm -rf $(echo /tmp/zz-none)/*", "rm -rf /tmp/claude-1000/x/a.png")
 }
 
-const shown = "rm -rf /tmp/claude-1000/$X/a.png"
+const shown = "rm -rf /tmp/claude-1000/x/a.png"
 
 func with(t *testing.T, old, new string) string {
 	t.Helper()
@@ -168,7 +168,7 @@ func TestAnUnreadablePaneDoesNotCountAsTheDialogGone(t *testing.T) {
 
 func TestPressesNothing(t *testing.T) {
 	onNo := func(t *testing.T) string { return with(t, " ❯ 1. Yes\n   2. No\n", "   1. Yes\n ❯ 2. No\n") }
-	risky := func(t *testing.T) string { return with(t, "/tmp/claude-1000/$X/a.png", "/tmp/$X/*") }
+	risky := func(t *testing.T) string { return with(t, "/tmp/claude-1000/x/a.png", "/tmp/$X/*") }
 	for name, set := range map[string]func(t *testing.T, g *rig){
 		"setting off":  func(t *testing.T, g *rig) { g.on = false; g.pane.show(dialog(t)) },
 		"cursor on No": func(t *testing.T, g *rig) { g.pane.show(onNo(t)) },
@@ -176,11 +176,11 @@ func TestPressesNothing(t *testing.T) {
 			g.pane.show(with(t, "   2. No\n", "   2. No\n   3. No, and tell Claude what to do\n"))
 		},
 		"refused target":   func(t *testing.T, g *rig) { g.pane.show(risky(t)) },
-		"zsh array target": func(t *testing.T, g *rig) { g.pane.show(with(t, "/tmp/claude-1000/$X/a.png", "/tmp/a/$path")) },
+		"zsh array target": func(t *testing.T, g *rig) { g.pane.show(with(t, "/tmp/claude-1000/x/a.png", "/tmp/a/$path")) },
 		"fixture target": func(t *testing.T, g *rig) {
-			g.pane.show(with(t, "/tmp/claude-1000/$X/a.png", "$(echo /tmp/zz-none)/*"))
+			g.pane.show(with(t, "/tmp/claude-1000/x/a.png", "$(echo /tmp/zz-none)/*"))
 		},
-		"wrapped command":                      func(t *testing.T, g *rig) { g.pane.show(with(t, "/$X/a.png\n╌", "/$X/a.png\n /tmp/$Y/*\n╌")) },
+		"wrapped command":                      func(t *testing.T, g *rig) { g.pane.show(with(t, "/x/a.png\n╌", "/x/a.png\n /tmp/$Y/*\n╌")) },
 		"cursor moved before the press":        func(t *testing.T, g *rig) { g.pane.show(dialog(t), onNo(t)) },
 		"command changed before the press":     func(t *testing.T, g *rig) { g.pane.show(dialog(t), with(t, "a.png", "b.png")) },
 		"target turned risky before the press": func(t *testing.T, g *rig) { g.pane.show(dialog(t), risky(t)) },
@@ -217,7 +217,7 @@ func TestOnlyADialogJustAnsweredCountsAsHandled(t *testing.T) {
 		t.Fatal("nothing was pressed yet")
 	}
 	g.observe(1)
-	if !g.p.Handled("r", shown) || g.p.Handled("r", "rm -rf /tmp/claude-1000/$X/b.png") || g.p.Handled("other", shown) {
+	if !g.p.Handled("r", shown) || g.p.Handled("r", "rm -rf /tmp/claude-1000/x/b.png") || g.p.Handled("other", shown) {
 		t.Fatal("handled is this run and this command only")
 	}
 	g.observe(1)
@@ -231,7 +231,7 @@ func TestOnlyADialogJustAnsweredCountsAsHandled(t *testing.T) {
 		"unreadable":     func(g *rig) { g.pane.fail = true },
 		"not claude":     nil,
 		"cursor on No":   func(g *rig) { g.pane.show(with(t, " ❯ 1. Yes\n   2. No\n", "   1. Yes\n ❯ 2. No\n")) },
-		"refused target": func(g *rig) { g.pane.show(with(t, "/tmp/claude-1000/$X/a.png", "/tmp/$X/*")) },
+		"refused target": func(g *rig) { g.pane.show(with(t, "/tmp/claude-1000/x/a.png", "/tmp/$X/*")) },
 	} {
 		kind := "claude"
 		if set == nil {
@@ -343,7 +343,7 @@ func TestTextBelowTheDialogMeansItIsNotTheLiveDialog(t *testing.T) {
 func TestVariablesTheCommandProvesNonEmptyAreApproved(t *testing.T) {
 	for _, command := range []string{`rm -f "${D:?}"/*.png`, `D=/tmp/claude-1000/x; rm -rf "$D"/*`} {
 		g := newRig(t, "claude")
-		g.pane.show(with(t, "rm -rf /tmp/claude-1000/$X/a.png", command))
+		g.pane.show(with(t, "rm -rf /tmp/claude-1000/x/a.png", command))
 		g.observe(2)
 		if !reflect.DeepEqual(g.pane.keys, enter) {
 			t.Errorf("%s: %v", command, g.pane.keys)
