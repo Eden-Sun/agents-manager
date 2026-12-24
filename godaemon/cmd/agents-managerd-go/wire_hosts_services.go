@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostcrud"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostgh"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostlogin"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lostbots"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrport"
@@ -105,6 +106,7 @@ func wireHostServices(c *core) error {
 	wireHostPromote(c, rt)
 	cclass.Configure(*rt)
 	c.api.state.Hosts = c.hostsList
+	lostbots.Bind(func(host string) bool { return recheckEnv{c}.HostConnected(context.Background(), host) })
 	c.api.state.RestartBatch = w.bulk.RunningBatch
 	c.onShutdown = append(c.onShutdown, w.bulk.Close, hostcrud.Unbind, hostlogin.Reset, hostgh.Reset)
 	return nil

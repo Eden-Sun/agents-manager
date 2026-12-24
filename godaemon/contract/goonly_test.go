@@ -2,6 +2,7 @@ package contract
 
 var goOnlyRoutes = map[string]bool{
 	"GET /api/settings/turbo":                       true,
+	"GET /api/hosts/lost-bots":                      true,
 	"PUT /api/settings/turbo":                       true,
 	"GET /api/settings/dangerous-rm":                true,
 	"PUT /api/settings/dangerous-rm":                true,

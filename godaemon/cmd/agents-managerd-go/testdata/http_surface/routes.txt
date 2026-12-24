@@ -46,6 +46,7 @@ GET /api/fs/dirs access=user+bot child=refused group=misc bot=user_only
 GET /api/gemini-api/balance access=user child=to_rust group=ai-api bot=user_only
 GET /api/gemini-api/settings access=user child=to_rust group=ai-api bot=user_only
 GET /api/healthz access=self child=served group=core
+GET /api/hosts/lost-bots access=user child=refused bot=user_only
 GET /api/hosts/{name}/baseline/backups access=user child=refused group=hostcrud bot=user_only
 GET /api/hosts/{name}/baseline/plan access=user child=refused group=hostcrud bot=user_only
 GET /api/hosts/{name}/gh access=user child=refused group=hostgh bot=user_only

@@ -1405,6 +1405,7 @@ export class MockTransport implements Transport {
     if (method === 'GET' && rawPath === '/models') return this.models(q.get('kind') ?? '', q.get('host') ?? '', q.get('identity') ?? '')
     if (method === 'GET' && rawPath === '/quota') return { kinds: Object.fromEntries(Object.entries(this.quota).map(([k, v]) => [k, withQuotaFlags(v)])) }
     if (method === 'GET' && rawPath === '/mem') return this.mem()
+    if (method === 'GET' && rawPath === '/hosts/lost-bots') return this.lostBots()
     if (method === 'GET' && rawPath === '/mem/processes') return this.memProcesses(q.get('host') ?? 'local')
     if (method === 'POST' && rawPath === '/mem/processes/kill') return this.killMemProcess(b)
     if (method === 'GET' && rawPath === '/mem/processes/pane') return this.memPane(q.get('host') ?? 'local', q.get('pane_id') ?? '')
@@ -2567,6 +2568,49 @@ export class MockTransport implements Transport {
     this.emit('daemon_status', { herdr_connected: this.connected, connected: this.connected, default_connected: false, hosts: this.hostMap() })
     for (const b of this.botsOnHost(h.name)) this.emitBotStatus(b.id)
     this.emitMem()
+  }
+
+  private lostRuns: { bot_id: string; run_id: string; ended_at: string }[] = []
+
+  async hostBackOpen(host = 'm4p'): Promise<void> {
+    if (!this.hosts.some((h) => h.name === host)) await this.request('POST', '/hosts', { name: host, ssh: `me@${host}` })
+    const projects = ['agents-manager', 'sample-app'].map((label): MockProject => ({
+      id: ulid('proj'), path: `/Users/me/project/${label}-${host}`, label, mode: 'expert', workspace_id: null, host, github: null, created_at: now(),
+    }))
+    this.projects.push(...projects)
+    const roster: [number, string, BotKind, MockBot['role']][] = [
+      [0, 'lead', 'claude', 'manager'], [0, 'advisor', 'codex', 'advisor'], [0, 'son-M-clau-1', 'claude', 'executor'], [0, 'sol-M-code-1', 'codex', 'executor'],
+      [1, 'app-lead', 'claude', 'manager'], [1, 'ios-specialist', 'claude', 'specialist'], [1, 'son-M-clau-2', 'claude', 'executor'],
+    ]
+    const base = this.bots.find((b) => b.role === 'manager')!
+    for (const [project, name, kind, role] of roster) {
+      const bot: MockBot = { ...base, id: ulid('bot'), project_id: projects[project].id, name, kind, role, model: null, autostart: 0 }
+      this.bots.push(bot)
+      const run_id = ulid('run')
+      this.runs.push({
+        send_now_supported: false, id: run_id, bot_id: bot.id, state: 'exited', agent_status: 'unknown', workspace_id: null, pane_id: null, own_tab: false, adopted: 0,
+        native_session_id: ulid('sess'), transcript_path: null, status: null, status_line: null, update_notice: null, turn_error: null,
+        runtime_model: null, runtime_effort: null, runtime_fast: false, runtime_identity: '', agent_status_since: now(), started_at: now(), ended_at: now(),
+      })
+      this.lostRuns.push({ bot_id: bot.id, run_id, ended_at: now() })
+      if (name === 'sol-M-code-1') this.failNext('POST', `/bots/${bot.id}/start`, 502, { error: 'upstream', reason: 'herdr: pane split failed' })
+    }
+    this.forceResync()
+  }
+
+  private lostBots() {
+    const byHost = new Map<string, Rec[]>()
+    for (const lost of this.lostRuns) {
+      const bot = this.bots.find((b) => b.id === lost.bot_id)
+      const project = this.projects.find((p) => p.id === bot?.project_id)
+      if (!bot || !project || this.activeRun(bot.id)) continue
+      byHost.set(project.host, [...(byHost.get(project.host) ?? []), { ...lost, name: bot.name, project_id: project.id, project_label: project.label, kind: bot.kind, role: bot.role ?? null }])
+    }
+    return {
+      hosts: [...byHost].filter(([, bots]) => bots.length >= 3).map(([host, bots]) => ({
+        host, connected: this.hosts.find((h) => h.name === host)?.connected ?? host === 'local', lost_at: bots[0].ended_at, bots,
+      })),
+    }
   }
 
   hostNames(): string[] {
@@ -4885,6 +4929,7 @@ export class MockTransport implements Transport {
 
 function installDevHelpers(mock: MockTransport) {
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('mock_windows') === 'first') mock.windowsFirstOpen()
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('mock_hostback')) void mock.hostBackOpen()
   ;(globalThis as unknown as Rec).__amMock = {
     resync: () => mock.forceResync(),
     freshStart: () => mock.freshStart(),

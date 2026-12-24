@@ -51,6 +51,7 @@ var botRoutePolicies = []routePolicy{
 	{"POST", "/api/deploy/wait/escalate", policyUserOnly},
 	{"POST", "/api/deploy/wait/dismiss", policyUserOnly},
 	{"GET", "/api/drafts", policyUserOnly},
+	{"GET", "/api/hosts/lost-bots", policyUserOnly},
 	{"GET", "/api/hosts/{name}/shells", policyUserOnly},
 	{"GET", "/api/hosts/{name}/shells/{pane_id}/terminal", policyUserOnly},
 	{"GET", "/api/intents", policyUserOnly},

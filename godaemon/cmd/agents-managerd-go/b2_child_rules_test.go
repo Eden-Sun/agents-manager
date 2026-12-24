@@ -66,6 +66,7 @@ GET /api/codex/stop-hook childRefused
 GET /api/deploy/status childRefused
 GET /api/drafts childRefused
 GET /api/fs/dirs childRefused
+GET /api/hosts/lost-bots childRefused
 GET /api/hosts/{name}/baseline/backups childRefused
 GET /api/hosts/{name}/baseline/plan childRefused
 GET /api/hosts/{name}/gh childRefused

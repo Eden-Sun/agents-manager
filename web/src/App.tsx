@@ -12,6 +12,7 @@ import { useBotSwitchKeys } from './hooks/useBotSwitchKeys'
 import { dialogOpen } from './lib/dialogOpen'
 import { ChatPanel } from './components/ChatPanel'
 import { HostOfflineBanner } from './components/HostOffline'
+import { HostBackBanner } from './components/HostBackBanner'
 import { LoginPromptBanner } from './components/LoginPromptBanner'
 import { CodexLoginReplaceDialog } from './components/CodexLoginReplaceDialog'
 import { ApiModelConflictDialog } from './components/ApiModelConflictDialog'
@@ -373,6 +374,7 @@ export default function App() {
       <main className="main">
         <ConnBanner setupShown={setupShown} />
         <HostOfflineBanner />
+        <HostBackBanner />
         <LoginPromptBanner />
         <CodexLoginReplaceDialog />
         <ApiModelConflictDialog />

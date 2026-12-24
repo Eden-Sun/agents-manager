@@ -35,6 +35,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostupdate"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/ledger"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/lostbots"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/misc"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscreads"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscwrites"
