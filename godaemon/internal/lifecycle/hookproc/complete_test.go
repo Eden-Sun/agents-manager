@@ -245,3 +245,34 @@ func TestOnlyARealGrokReplyAfterDeliveryClearsTheLimit(t *testing.T) {
 		}
 	}
 }
+
+const codexOmitted = `{"type":"agent-turn-complete","thread-id":"th","turn-id":"n","cwd":"/p","client":"codex-tui","input-messages":[],"last-assistant-message":null,"messages-omitted":true}`
+
+func TestACodexNotifyThatOmittedItsMessagesLeavesTheTurnToTheRollout(t *testing.T) {
+	t.Parallel()
+	for name, native := range map[string]string{"native turn not known yet": "NULL", "same native turn": "'n'"} {
+		e := setup(t)
+		e.turn("t1", "rx", "cx", "web", "x")
+		e.sql("UPDATE turns SET native_turn_id=" + native + " WHERE id='t1'")
+		e.stopEvent("x", "codex", codexOmitted, "ev1")
+		if e.status("t1") != "in_flight" || e.replies("t1") != "" || !e.log.has("progress rx") {
+			t.Fatal(name, e.status("t1"), e.replies("t1"), e.log.all())
+		}
+	}
+}
+
+func TestACodexNotifyThatOmittedItsMessagesNeverClosesAnotherNativeTurn(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.turn("t1", "rx", "cx", "web", "x")
+	e.sql("UPDATE turns SET native_turn_id='other' WHERE id='t1'")
+	e.stopEvent("x", "codex", codexOmitted, "ev1")
+	if e.status("t1") != "in_flight" || e.one("SELECT COUNT(*) FROM turns") != "1" {
+		t.Fatal(e.status("t1"), e.one("SELECT COUNT(*) FROM turns"))
+	}
+	idle := setup(t)
+	idle.stopEvent("x", "codex", codexOmitted, "ev1")
+	if idle.one("SELECT COUNT(*) FROM turns") != "0" {
+		t.Fatal(idle.one("SELECT COUNT(*) FROM turns"))
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -211,7 +212,14 @@ func (c ChildOps) ChildArgs(ctx context.Context, bot db.Bot, host string) ([]str
 	}
 	args = append(args, setup.ModelArgs(launched)...)
 	args = append(args, botArgs(bot)...)
-	return append(args, overlay.Args...), nil
+	return ownServerArgs(bot.Kind, append(args, overlay.Args...)), nil
+}
+
+func ownServerArgs(kind string, args []string) []string {
+	if kind != "agy" || slices.Contains(args, "--no-server") {
+		return args
+	}
+	return append(args, "--no-server")
 }
 
 func (c ChildOps) SpawnAdoptedCapture(runID ports.RunID, botID ports.BotID) {

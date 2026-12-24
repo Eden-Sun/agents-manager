@@ -568,7 +568,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版�
 ### 4.1 主要來源：hooks / notify（每次啟動注入）
 - **provider 要等於 bot 的 kind**（2026-09-22）：hook 的路由只靠 `bot_id`＋`hook_token`，而這兩個是 pane 環境變數、任何子行程都繼承得到；claude bot 的 pane 裡跑 `codex exec` 帶 notify，codex 的 thread-id 就會被記成這顆 claude bot 的 `native_session_id` 還標 `verified`，之後 `--resume` 一個不存在的 id 立刻退出。所以 `/hook/{provider}` 與 spool 重播都先比 provider 與 `bots.kind`，不一致就丟掉（HTTP 409 `provider_mismatch`）。救援路徑：`?resume=native&session=<id>` 指名接回真正那段。
 
-**agy**：啟動參數固定帶 `--no-server`（#Fable Part 2 #2a，2026-12-18）：agy 1.6.0 預設可能附掛共用的本機 language server，AG Man 的「一個 pane 一個行程」假設（`/proc/<pid>/fd` 追對話、以 PID 收掉）要求每顆 bot 用自己的內嵌 server。
+**agy**：啟動參數固定帶 `--no-server`（#Fable Part 2 #2a，2026-12-18）：agy 1.6.0 預設可能附掛共用的本機 language server，AG Man 的「一個 pane 一個行程」假設（`/proc/<pid>/fd` 追對話、以 PID 收掉）要求每顆 bot 用自己的內嵌 server。子 agent 重啟（`ChildArgs` 重組的參數）同樣補上 `--no-server`，已有就不重複。
 
 **Claude Code**：`--settings <abs>`，檔案 `~/.config/agents-manager/bots/<bot_id>/claude-settings.json`，註冊 `SessionStart`、`Stop`、`StopFailure`、
 `SubagentStart`、`SubagentStop` 五個 hook，另有 `PostToolUse` 的 Bash／AskUserQuestion matcher；command 為 `/abs/agents-managerd hook claude --bot <bot_id> --token <t> --port <port>`，每個 command hook 的 timeout 設為 5 秒。
@@ -3282,6 +3282,7 @@ default Bot 的 prompt／keys／terminal 讀取依 Run 的 session 回到 defaul
 2. 分類：
    - Claude `SessionStart` / grok `session_start` / Codex 首次任何事件 → 回填 `native_session_id`、`transcript_path`，**不建 Turn**。
    - Claude `Stop`（`stop_hook_active=false`）/ Codex `agent-turn-complete` / grok `stop`（`reason = end_turn` 且 `stopHookActive = false`）→ 配對。
+   - Codex legacy notify 帶 `"messages-omitted": true`（0.176 起 Windows 指令列過長時把 `input-messages` 清空、`last-assistant-message` 設成 null）：不拿空回覆收尾。在飛的那一筆還沒有 native turn id 或與這則的 `turn-id` 相同 → 照「codex 空 Stop」留在 in_flight、交給 rollout 補；對不上或沒有在飛的回合 → 什麼都不記。
    - 其他 → ack 丟棄。
 3. 去重：`(native_session_id, native_turn_id)` 已存在 → 忽略。
 4. 目標 = 該 Run **唯一**的 `in_flight` Turn：

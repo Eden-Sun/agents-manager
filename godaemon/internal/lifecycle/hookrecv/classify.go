@@ -62,6 +62,7 @@ type HookKind struct {
 	Source            *string
 	Model             *string
 	ContextWindowSize *int64
+	MessagesOmitted   bool
 
 	Reason    FailureReason
 	Detail    *string
@@ -319,7 +320,8 @@ func classifyCodex(p any) HookKind {
 		if isCodexTitleTurn(user, assistant) {
 			return ignore("codex title-generation turn")
 		}
-		return HookKind{Type: TurnComplete, SessionID: str(p, "thread-id"), TurnID: str(p, "turn-id"), Assistant: assistant, User: user}
+		omitted, _ := boolAt(p, "messages-omitted")
+		return HookKind{Type: TurnComplete, SessionID: str(p, "thread-id"), TurnID: str(p, "turn-id"), Assistant: assistant, User: user, MessagesOmitted: omitted}
 	}
 	if active, _ := boolAt(p, "stop_hook_active", "stopHookActive"); active {
 		return ignore("stop_hook_active")
