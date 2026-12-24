@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"reflect"
@@ -462,5 +463,53 @@ func TestCodexStopArgs(t *testing.T) {
 	}
 	if _, err := codexHookHome(map[string]string{"CODEX_HOME": "relative"}, "/home/default"); err == nil {
 		t.Error("relative CODEX_HOME")
+	}
+}
+
+func TestTheAgmNoteStatesRegisteredMissingOrSelfAndTheRuleBodyNamesNoBot(t *testing.T) {
+	registered := AgmNote("agm-id", "ops `lead`\nx", true, "bot-1")
+	contains(t, registered, "AGM is registered on this daemon: `ops lead x`.", "`bot:agm`")
+	contains(t, AgmNote("", "", false, "bot-1"), "No AGM is registered on this daemon", "tell the user")
+	self := AgmNote("agm-id", "ops", true, "agm-id")
+	contains(t, self, "You are the AGM", "does not apply to you")
+	if strings.Contains(self, "ops") || strings.Contains(self, "herdr agent prompt") {
+		t.Fatalf("the AGM gets no instruction to ask itself: %q", self)
+	}
+	if AgmNote("agm-id", "ops", true, "") != AgmNote("agm-id", "ops", true, "other") {
+		t.Fatal("every non-AGM bot gets the same note")
+	}
+	rule := ChildAgentRules()
+	contains(t, rule, "Root admin (AGM):", "`herdr agent prompt bot:agm --expect-result", "asks its own manager", "Do not work around a refusal; ask.", "tell the user instead")
+	for _, concrete := range []string{"agm-id", "ops", "is registered on this daemon:", "You are the AGM"} {
+		if strings.Contains(rule, concrete) {
+			t.Fatalf("the shared rule body must stay the same for every bot: %q", concrete)
+		}
+	}
+	a := PersonaText(testBot("claude"), "proj-abc123", ptr("MD"+registered))
+	b := PersonaText(testBot("claude"), "proj-abc123", ptr("MD"+self))
+	if !strings.HasPrefix(a, rule+"\n\nMD") || !strings.HasPrefix(b, rule+"\n\nMD") {
+		t.Fatal("the AGM fact comes after the shared prefix")
+	}
+}
+
+func TestTheAgmNoteReadsTheRegisteredAgmFromTheDatabase(t *testing.T) {
+	const bots = "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('root', 'p', 'root-admin', 'claude', 'h1', 't', 'user'), ('patrol', 'p', 'watch', 'claude', 'h2', 't', 'user');\n" +
+		"INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, deleted_at) VALUES ('gone', 'p', 'gone', 'claude', 'h3', 't', 'user', 't');\n"
+	const patrol = "INSERT INTO supervisors (id, bot_id, created_at, updated_at) VALUES ('AGM', 'patrol', 't', 't');\n"
+	responder := func(bot string) string {
+		return "INSERT INTO supervisor_roles (role, bot_id, created_at, updated_at) VALUES ('responder', '" + bot + "', 't', 't');\n"
+	}
+	for _, c := range []struct{ name, seed, bot, want string }{
+		{"not registered", bots, "b1", agmMissingNote},
+		{"only a deleted bot registered", bots + responder("gone"), "b1", agmMissingNote},
+		{"registered", bots + responder("root") + patrol, "b1", fmt.Sprintf(agmRegisteredFormat, "root-admin")},
+		{"the patrol bot when the responder is gone", bots + responder("gone") + patrol, "b1", fmt.Sprintf(agmRegisteredFormat, "watch")},
+		{"the bot is the AGM", bots + responder("root") + patrol, "root", agmSelfNote},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := newHarness(t, c.seed).AgmNote(t.Context(), c.bot); got != c.want {
+				t.Fatalf("%q", got)
+			}
+		})
 	}
 }

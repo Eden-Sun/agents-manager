@@ -20,6 +20,7 @@ var (
 )
 
 type fakeLaunch struct {
+	agm           func(botID string) string
 	restricted    *string
 	restrictErr   error
 	noShim        bool
@@ -102,6 +103,12 @@ func (f *fakeLaunch) InstallChildInstructions(_ context.Context, bot db.Bot, _ d
 		return "", false
 	}
 	return botDir(bot) + "/instructions.md", true
+}
+func (f *fakeLaunch) AgmNote(_ context.Context, botID string) string {
+	if f.agm == nil {
+		return ""
+	}
+	return f.agm(botID)
 }
 func (f *fakeLaunch) StartupDigest(context.Context, string, string) (string, bool, error) {
 	f.digestCalls++
@@ -1137,5 +1144,40 @@ func TestAnOverlayEffortSurvivesTheEffortCheck(t *testing.T) {
 	args := strings.Join(setup.ModelArgs(got), " ")
 	if args != "--model fable --effort low" {
 		t.Fatalf("args = %q", args)
+	}
+}
+
+func TestTheAgmNoteGoesIntoTheBotsOwnTailAndItsChildrensInstructions(t *testing.T) {
+	note := func(botID string) string {
+		if botID == "" {
+			return "\n\nAGM-FOR-CHILD"
+		}
+		return "\n\nAGM-FOR-" + botID
+	}
+	e := newLaunchEnv(t, "")
+	e.f.agm = note
+	e.f.md = setup.AgentMD{Configured: true, Text: "PROJECT-OK"}
+	bot := e.bot("agm-note", "claude")
+	e.mustStart(bot)
+	if text := e.f.personaTexts["claude"]; !strings.Contains(text, "PROJECT-OK\n\nAGM-FOR-"+bot.ID) {
+		t.Fatalf("%q", text)
+	}
+	if len(e.f.childTexts) != 1 || !strings.Contains(e.f.childTexts[0], "PROJECT-OK\n\nAGM-FOR-CHILD") || strings.Contains(e.f.childTexts[0], bot.ID) {
+		t.Fatalf("%q", e.f.childTexts)
+	}
+	bare := newLaunchEnv(t, "")
+	bare.f.agm = note
+	plain := bare.bot("agm-bare", "claude")
+	bare.mustStart(plain)
+	if !strings.Contains(bare.f.personaTexts["claude"], "AGM-FOR-"+plain.ID) || len(bare.f.childTexts) != 0 {
+		t.Fatalf("a project without agent md still tells the bot, and installs no child file: %q %q", bare.f.personaTexts, bare.f.childTexts)
+	}
+	ws := "cage"
+	r := newLaunchEnv(t, "")
+	r.f.agm = note
+	r.f.restricted = &ws
+	r.mustStart(r.bot("agm-caged", "claude"))
+	if strings.Contains(r.f.personaTexts["claude"], "AGM-FOR-") || len(r.f.childTexts) != 0 {
+		t.Fatal("a caged bot gets no AGM note")
 	}
 }
