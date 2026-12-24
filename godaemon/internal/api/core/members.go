@@ -269,6 +269,11 @@ func memberCfg(child *db.Bot, role, track, effort *string) config.BotCfg {
 }
 
 func adoptMember(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *adoptMemberIn) (map[string]any, error) {
+	lock, err := rt.Locks.LockBot(ctx, id)
+	if err != nil {
+		return nil, up(err)
+	}
+	defer lock.Unlock()
 	child, err := liveBotByID(ctx, rt.Store, id)
 	if err != nil {
 		return nil, err

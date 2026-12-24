@@ -99,14 +99,6 @@ func deleteWith(dataDir, botID, requested string, beforeCapture func()) bool {
 	return ok && deleteIn(dataDir, []string{"outbox", botID}, parts, true, beforeCapture) == nil
 }
 
-func DeletablePath(dataDir, botID, requested string) ([]string, bool) {
-	root, ok := DirFor(dataDir, botID)
-	if !ok || !strictRelative(requested) {
-		return nil, false
-	}
-	return safeOutboxPath(root, requested)
-}
-
 func DeleteFromOutbox(dataDir, botID string, parts []string) error {
 	return deleteIn(dataDir, []string{"outbox", botID}, parts, true, func() {})
 }
@@ -189,18 +181,6 @@ func deleteIn(dataDir string, prefix, parts []string, checkHead bool, beforeCapt
 		}
 	}
 	return nil
-}
-
-func strictRelative(requested string) bool {
-	if strings.HasPrefix(requested, "/") {
-		return false
-	}
-	for _, part := range strings.Split(requested, "/") {
-		if part == "" || part == "." || part == ".." {
-			return false
-		}
-	}
-	return true
 }
 
 func captureRemove(parent *os.File, name string, file *os.File, beforeCapture func()) error {

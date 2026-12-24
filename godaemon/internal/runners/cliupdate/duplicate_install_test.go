@@ -104,3 +104,22 @@ func TestClaudeInstallDoesNotDowngradeAHostThatOvertookTheSnapshotTarget(t *test
 		t.Fatalf("result = %v, want ok, already_installed, actual 2.1.285", v)
 	}
 }
+
+func TestAChainedInstallWithdrawnForAHerdrUpgradeLeavesNoRows(t *testing.T) {
+	e := newCliEnv(t)
+	e.codexBotWithNotice(t, "cx", pendingCodex("0.155.1", "0.157.0"))
+	e.svc.d.HerdrUpgrading = func(string) bool { return true }
+	fake := newFakeRunner([]string{"codex-cli 0.155.1", "codex-cli 0.157.0"}, nil)
+	_, err := e.svc.StartChained(context.Background(), http.Header{}, "local", strptr("codex"), strptr("0.157.0"), fake, strptr("chain-1"))
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Kind != ports.LcConflict {
+		t.Fatalf("the install must be refused while herdr upgrades: %v", err)
+	}
+	var updates, members int
+	if err := e.conn.QueryRow("SELECT (SELECT count(*) FROM cli_updates), (SELECT count(*) FROM cli_update_chain_members)").Scan(&updates, &members); err != nil {
+		t.Fatal(err)
+	}
+	if updates != 0 || members != 0 {
+		t.Fatalf("a withdrawn install keeps neither row: updates=%d members=%d", updates, members)
+	}
+}

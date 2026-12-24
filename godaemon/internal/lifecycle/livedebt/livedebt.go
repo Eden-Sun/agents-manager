@@ -118,7 +118,9 @@ func readDebt(ctx context.Context, q db.CoreConn, runID string) (*prompt.Runtime
 
 func (s *Service) commit(ctx context.Context, runID string) (*prompt.RuntimeDebt, error) {
 	var out *prompt.RuntimeDebt
+	gone := false
 	err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
+		gone = false
 		d, err := readDebt(ctx, q, runID)
 		if err != nil || d == nil {
 			return err
@@ -130,6 +132,7 @@ func (s *Service) commit(ctx context.Context, runID string) (*prompt.RuntimeDebt
 		if n, err := res.RowsAffected(); err != nil {
 			return err
 		} else if n != 1 {
+			gone = true
 			return sql.ErrNoRows
 		}
 		if _, err := q.ExecContext(ctx, DeleteSQL, d.RunID); err != nil {
@@ -138,6 +141,14 @@ func (s *Service) commit(ctx context.Context, runID string) (*prompt.RuntimeDebt
 		out = d
 		return nil
 	})
+	if gone {
+		if derr := s.d.Store.Write(ctx, func(q db.CoreConn) error {
+			_, err := q.ExecContext(ctx, DeleteSQL, runID)
+			return err
+		}); derr != nil {
+			slog.Warn("live-apply debt of a missing run not dropped", "run_id", runID, "error", derr)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

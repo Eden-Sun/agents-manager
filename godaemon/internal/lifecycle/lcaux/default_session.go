@@ -337,6 +337,8 @@ func liveDefaultSessionBots(ctx context.Context, store *db.CoreStore) ([]db.Bot,
 	return out, err
 }
 
+var errAmbiguousIdentity = errors.New("ambiguous default-session identity")
+
 func ensureImportedBot(
 	ctx context.Context,
 	deps DefaultSessionDeps,
@@ -374,7 +376,7 @@ func ensureImportedBot(
 		return db.Bot{}, false, err
 	}
 	if len(ids) > 1 {
-		return db.Bot{}, false, errors.New("ambiguous default-session identity")
+		return db.Bot{}, false, errAmbiguousIdentity
 	}
 	if len(ids) == 1 {
 		var bot *db.Bot
@@ -548,6 +550,10 @@ func SyncDefaultSession(ctx context.Context, deps DefaultSessionDeps) error {
 		}
 
 		bot, created, err := ensureImportedBot(ctx, deps, *project, listed, agentName, kind)
+		if errors.Is(err, errAmbiguousIdentity) {
+			slog.Warn("default session: two bots match one agent; skipping it this pass", "agent", agentName, "pane", listed.PaneID)
+			continue
+		}
 		if err != nil {
 			return err
 		}

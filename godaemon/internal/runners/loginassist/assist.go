@@ -391,6 +391,14 @@ func (a *Assist) claimCodeSend(host, paneID string) error {
 	return nil
 }
 
+func (a *Assist) releaseCodeSend(host, paneID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if e := a.panes[key{host, paneID}]; e != nil {
+		e.codeSent = false
+	}
+}
+
 func (a *Assist) finished(ctx context.Context, host, identity string) map[string]any {
 	a.deps.Outcome.LoginFinished(ctx, host, identity)
 	return map[string]any{"sent": true, "outcome": "finished", "message": nil}
@@ -432,6 +440,7 @@ func (a *Assist) SubmitCode(ctx context.Context, host, paneID, code string) (map
 		return nil, err
 	}
 	if err := a.deps.Shells.SendText(ctx, host, paneID, code, false); err != nil {
+		a.releaseCodeSend(host, paneID)
 		return nil, err
 	}
 	if a.deps.afterTyped != nil {

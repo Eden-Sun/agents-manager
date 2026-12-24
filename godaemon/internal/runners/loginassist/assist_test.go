@@ -264,6 +264,7 @@ type fakeShells struct {
 	keys    [][]string
 	order   []string
 	readErr error
+	sendErr error
 }
 
 func (s *fakeShells) Read(_ context.Context, _, paneID, source string, lines uint32, ansi bool) (map[string]any, error) {
@@ -286,6 +287,11 @@ func (s *fakeShells) SendText(_ context.Context, _, _, text string, enter bool) 
 	defer s.mu.Unlock()
 	if enter {
 		return errors.New("enter must be sent separately")
+	}
+	if s.sendErr != nil {
+		err := s.sendErr
+		s.sendErr = nil
+		return err
 	}
 	s.typed = append(s.typed, text)
 	s.order = append(s.order, "pane.send_text")
@@ -624,6 +630,20 @@ func TestACodeSentOnceCannotBeSubmittedAgainWhileThePromptIsStillVisible(t *test
 	}
 	if !f.quiet() {
 		t.Fatal("one pane gets one code submission")
+	}
+}
+
+func TestACodeThatCouldNotBeTypedCanBeSubmittedAgain(t *testing.T) {
+	f := claudePane(t, unwrapped(t))
+	f.shells.sendErr = errors.New("pane state unknown")
+	if _, err := f.a.SubmitCode(f.ctx, "local", pane, "abc123"); err == nil {
+		t.Fatal("the send failure must reach the caller")
+	}
+	if v, _ := f.a.Status(f.ctx, "local", pane); v["code_sent"] != false {
+		t.Fatal("nothing was typed, so the code is not marked sent")
+	}
+	if _, err := f.a.SubmitCode(f.ctx, "local", pane, "abc123"); err != nil || len(f.shells.typed) != 1 {
+		t.Fatalf("the retry must type the code: %v %v", err, f.shells.typed)
 	}
 }
 

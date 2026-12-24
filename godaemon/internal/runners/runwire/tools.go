@@ -56,8 +56,16 @@ func (t Tools) Identities(_ context.Context, host string) []qm.IdentityCfg {
 
 func (t Tools) LoggedOut(host, identity string) bool {
 	cached, _ := t.View.Snapshot(host)
-	info, ok := cached.Identities[identity]
-	return ok && info.LoggedIn != nil && !*info.LoggedIn
+	if info, ok := cached.Identities[identity]; ok {
+		return info.LoggedIn != nil && !*info.LoggedIn
+	}
+	for _, idn := range t.identities(host) {
+		if idn.Name == identity && qm.IdentitySharesDefault(idn.Kind, idn.Env) {
+			tool := cached.Tools[idn.Kind]
+			return tool.LoggedIn != nil && !*tool.LoggedIn
+		}
+	}
+	return false
 }
 
 func (t Tools) Identity(_ context.Context, host, name string) (runaux.IdentityRef, bool) {

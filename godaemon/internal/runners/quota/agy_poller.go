@@ -304,7 +304,9 @@ func (d AgyDeps) RefreshIdentities(ctx context.Context, host string) {
 		name := idn.Name
 		base := qm.QuotaBaseDefaultAware("agy", &name, shares)
 		if info, ok := ht.Identities[name]; ok && info.LoggedIn != nil && !*info.LoggedIn {
-			d.Store.Forget(qm.QuotaKey(host, base))
+			if _, held := d.Store.Get(qm.QuotaKey(host, base)); held {
+				d.Store.Forget(qm.QuotaKey(host, base))
+			}
 			continue
 		}
 		backoffKey := host + "#" + base

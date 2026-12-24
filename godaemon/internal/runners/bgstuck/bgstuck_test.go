@@ -89,6 +89,20 @@ func TestNotifyDueSendsOneDaemonNoticePerStuckStretch(t *testing.T) {
 	}
 }
 
+func TestNotifyDueSendsTheNoticeAgainAfterTheQueueRefusedIt(t *testing.T) {
+	d, rec, counts, clock := fixture(t)
+	rec.fail = errors.New("unavailable")
+	counts.Record("r", 1)
+	clock.Advance(61 * time.Minute)
+	NotifyDue(context.Background(), d)
+	rec.fail = nil
+	NotifyDue(context.Background(), d)
+	NotifyDue(context.Background(), d)
+	if len(rec.prompts) != 2 || rec.prompts[0].crid != rec.prompts[1].crid {
+		t.Fatalf("one refused attempt, one delivered retry with the same request id: %+v", rec.prompts)
+	}
+}
+
 func TestNotifyDueKeepsGoingWhenTheQueueRefuses(t *testing.T) {
 	d, rec, counts, clock := fixture(t)
 	rec.fail = errors.New("unavailable")

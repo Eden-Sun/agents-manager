@@ -155,7 +155,7 @@ func (r *Remote) read(ctx context.Context, rel string) (readReply, error) {
 	if err := sshExitFailure(r.cfg.Host, res); err != nil {
 		return readReply{}, err
 	}
-	return parseReadReply(lossyUTF8([]byte(res.Stdout)))
+	return parseReadReply(res.Stdout)
 }
 
 func (r *Remote) write(ctx context.Context, script, data string) error {

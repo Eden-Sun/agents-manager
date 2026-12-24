@@ -45,7 +45,7 @@ func (p *Processor) confirmDeliveryByToolUse(ctx context.Context, run db.Run, at
 		var err error
 		turn, found, err = scalar[string](ctx, q, "UPDATE turns SET delivery_verified = 1\n"+
 			"          WHERE run_id = ? AND status = 'in_flight' AND delivery = 'ok' AND delivery_verified = 0\n"+
-			"            AND delivered_at IS NOT NULL AND delivered_at <= ?\n"+
+			"            AND delivered_at IS NOT NULL AND julianday(delivered_at) <= julianday(?)\n"+
 			"          RETURNING id", run.ID, when)
 		return err
 	}); err != nil {

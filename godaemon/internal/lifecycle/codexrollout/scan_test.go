@@ -324,6 +324,7 @@ func scanFileDirect(
 			state,
 			candidateOffsets{},
 			now,
+			0,
 			limits,
 		)
 	}
@@ -1321,6 +1322,8 @@ func TestMacosLocalCodexRolloutEachEntryStateHandlesEachMutationWithExactReads(t
 				initial.WriteString(rolloutTaskComplete("2026-10-25T01:00:05Z", "matrix reply"))
 				initial.WriteByte('\n')
 				initial.WriteString("tail\n")
+			case EntryIncompleteOverCap:
+				t.Fatalf("%s is not part of this matrix", state)
 			}
 			mfs.writeFile(path, initial.Bytes())
 			setup := readCachedPrompt(ctx, scanner, path, id, cfg)
@@ -1343,6 +1346,8 @@ func TestMacosLocalCodexRolloutEachEntryStateHandlesEachMutationWithExactReads(t
 					expectedState = EntryPendingWaitingCompletion
 				case EntryReadyCandidate:
 					expectedState = EntryReadyCandidate
+				case EntryIncompleteOverCap:
+					t.Fatalf("%s is not part of this matrix", state)
 				}
 			case mutSameLengthVersion:
 				mfs.overwriteAt(path, 0, []byte("X"))
@@ -1364,6 +1369,8 @@ func TestMacosLocalCodexRolloutEachEntryStateHandlesEachMutationWithExactReads(t
 					expectedState = EntryPendingWaitingCompletion
 				case EntryReadyCandidate:
 					expectedState = EntryReadyCandidate
+				case EntryIncompleteOverCap:
+					t.Fatalf("%s is not part of this matrix", state)
 				}
 			}
 

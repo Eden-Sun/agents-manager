@@ -214,6 +214,9 @@ func parseSnapshot(host string, raw json.RawMessage) (hostSnapshot, error) {
 			return hostSnapshot{}, fmt.Errorf(errSnapshotMissing, host, key)
 		}
 	}
+	if _, ok := top[panesKey].([]any); !ok && top[panesKey] != nil {
+		return hostSnapshot{}, fmt.Errorf(errSnapshotMissing, host, panesKey)
+	}
 	s := hostSnapshot{raw: raw}
 	if ws, ok := top[workspaces].([]any); ok {
 		for _, w := range ws {

@@ -19,6 +19,7 @@ const (
 
 type Jobs interface {
 	TakeNewlyStuckNow() []lcaux.StuckJob
+	ReturnStuck(job lcaux.StuckJob)
 }
 
 type Prompter interface {
@@ -76,6 +77,7 @@ func NotifyDue(ctx context.Context, d Deps) {
 		d.Status.EmitBotStatus(ctx, run.BotID)
 		if _, err := d.Prompt.PromptFromAPIQueueIfBusy(ctx, run.BotID, Text(job.Count), ClientRequestID(job.RunID, job.Since), nil, prompt.DaemonNoticeRelay(&from), false, nil); err != nil {
 			slog.Warn("background stuck notice: queue failed", "run", job.RunID, "bot", run.BotID, "error", err)
+			d.Jobs.ReturnStuck(job)
 		}
 	}
 }

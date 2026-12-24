@@ -214,7 +214,9 @@ func (s *Service) beginStop(ctx context.Context, run ports.RunID, bot ports.BotI
 }
 
 func (s *Service) signalStop(ctx context.Context, bot db.Bot, run db.Run, c client, target string, fence *ports.HostFence) (dispatched bool, err error) {
+	entered := false
 	signal := func(ctx context.Context) error {
+		entered = true
 		if err := s.FailInFlight(ctx, run.ID, "run stopped by user"); err != nil {
 			return s.TurnUnwritable(ctx, bot.ID, run.ID, "停", err)
 		}
@@ -228,6 +230,10 @@ func (s *Service) signalStop(ctx context.Context, bot db.Bot, run db.Run, c clie
 	if fence != nil {
 		ran, err := s.d.Hosts.RunIfCurrent(ctx, *fence, signal)
 		if err != nil {
+			if !entered {
+				s.BackToRunning(ctx, run.ID)
+				s.notify(ctx, bot.ID)
+			}
 			return dispatched, err
 		}
 		if !ran {

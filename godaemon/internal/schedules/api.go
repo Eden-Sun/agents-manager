@@ -805,6 +805,7 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 	}
 	heads := make([]Schedule, 0, len(ids))
 	bots := map[string]bool{botID: true}
+	seen := map[string]bool{}
 	for _, id := range ids {
 		s, e := a.head(ctx, id)
 		if e != nil {
@@ -813,6 +814,10 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 		if s.ProjectID != projectID {
 			return nil, notFound("schedule")
 		}
+		if seen[s.ID] {
+			return nil, badRequest("請選擇 1 到 100 個不重複的排程")
+		}
+		seen[s.ID] = true
 		bots[s.BotID] = true
 		heads = append(heads, *s)
 	}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
@@ -200,5 +201,33 @@ func TestAnEntryCreatedBeforeTheAddIsNotReplaced(t *testing.T) {
 	}
 	if got := e.dump("SELECT managed_by FROM bots WHERE id='kid'"); got != "child\n" {
 		t.Fatalf("row = %q", got)
+	}
+}
+
+func TestAnAdoptWaitsForTheBotLockAndRefusesAChildDeletedMeanwhile(t *testing.T) {
+	e := newHireEnv(t)
+	e.richKid()
+	held, err := e.rt.Locks.LockBot(e.ctx, "kid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.adopt(user, "kid", `{"role":"advisor"}`)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		held.Unlock()
+		t.Fatalf("the adopt did not wait for the bot lock: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	e.exec("UPDATE bots SET deleted_at='2026-12-01T00:00:00.000Z' WHERE id='kid'")
+	held.Unlock()
+	if err := <-done; !strings.HasPrefix(saying(err), "404") {
+		t.Fatalf("a child deleted while the adopt waited must be refused: %v", err)
+	}
+	if e.entry("kid") != nil {
+		t.Fatal("a deleted child must not get a member entry")
 	}
 }

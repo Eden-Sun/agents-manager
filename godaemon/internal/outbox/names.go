@@ -315,3 +315,23 @@ var (
 	ErrInvalid = errors.New("outbox path untrusted")
 	ErrChanged = errors.New("outbox file changed")
 )
+
+func DeletablePath(dataDir, botID, requested string) ([]string, bool) {
+	root, ok := DirFor(dataDir, botID)
+	if !ok || !strictRelative(requested) {
+		return nil, false
+	}
+	return safeOutboxPath(root, requested)
+}
+
+func strictRelative(requested string) bool {
+	if strings.HasPrefix(requested, "/") {
+		return false
+	}
+	for _, part := range strings.Split(requested, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}

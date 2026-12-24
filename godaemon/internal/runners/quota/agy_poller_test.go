@@ -22,8 +22,9 @@ func agyScreen(body string, rc int) string {
 }
 
 type agyStore struct {
-	mu  sync.Mutex
-	set map[string]qm.Quota
+	mu      sync.Mutex
+	set     map[string]qm.Quota
+	forgets int
 }
 
 func (s *agyStore) SetFenced(host, base string, q qm.Quota, _ *qm.Fence) error {
@@ -43,6 +44,7 @@ func (s *agyStore) Get(k string) (qm.Quota, bool) {
 func (s *agyStore) Forget(k string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.forgets++
 	delete(s.set, k)
 }
 
@@ -305,6 +307,22 @@ func TestASupersededAgyDetectionRetriesBrieflyThenReusesOrGivesUpWithoutBackoff(
 	_, fail := f.d.refreshWithFence(context.Background(), "m4p", ports.HostFence{HostID: "m4p", Generation: f.gen})
 	if fail == nil || !fail.Superseded || AgyStartsBackoff(fail.Superseded) {
 		t.Fatal("換代不是失敗，不冷卻", fail)
+	}
+}
+
+func TestALoggedOutAgyIdentityIsForgottenOnceNotOnEveryPoll(t *testing.T) {
+	yes, no := true, false
+	f := newAgyFixture(t, &yes)
+	f.tools["m4p"].Identities["ag3"] = tools.IdentityInfo{Name: "ag3", Kind: "agy", LoggedIn: &no}
+	f.store.set["m4p/agy:ag3"] = qm.Quota{}
+	f.d.Identities = func(context.Context, string) []tools.Identity {
+		return []tools.Identity{{Name: "ag3", Kind: "agy", Env: map[string]string{"HOME": "~/agy-ag3"}}}
+	}
+	for range 3 {
+		f.d.RefreshIdentities(context.Background(), "m4p")
+	}
+	if _, ok := f.store.Get("m4p/agy:ag3"); ok || f.store.forgets != 1 {
+		t.Fatalf("the reading is dropped once and later polls leave the store alone: forgets=%d", f.store.forgets)
 	}
 }
 

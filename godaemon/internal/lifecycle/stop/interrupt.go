@@ -2,6 +2,7 @@ package stop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -309,6 +310,13 @@ func (s *Service) AbortTurns(ctx context.Context, botID ports.BotID, target *Abo
 	if run != nil {
 		if inFlight, err = s.inFlight(ctx, run.ID); err != nil {
 			return out, up(err)
+		}
+	}
+
+	if inFlight != nil && kinds.IsAPI(bot.Kind) {
+		key := APITurnKey{BotID: botID, RunID: run.ID, TurnID: inFlight.ID}
+		if _, err := s.d.API.InterruptTurn(ctx, key); err != nil && !errors.Is(err, APIIdentityMismatch) {
+			slog.Warn("API bot abort did not confirm the runner cancel", "bot", botID, "run", run.ID, "turn", inFlight.ID, "error_code", apiCode(err))
 		}
 	}
 

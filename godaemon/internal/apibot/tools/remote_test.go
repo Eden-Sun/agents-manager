@@ -290,7 +290,7 @@ func TestReadReplyRejectsUnexpectedShapes(t *testing.T) {
 	if r, err := parseReadReply("AM_MISSING\n"); err != nil || r.kind != readMissing {
 		t.Fatalf("missing: %+v, %v", r, err)
 	}
-	for _, bad := range []string{"AM_BIG 99999999\n", "AM_FILE 3\nab", "AM_FILE 4\na�", "garbage", ""} {
+	for _, bad := range []string{"AM_BIG 99999999\n", "AM_FILE 3\nab", "AM_FILE 4\na\xf0\x90\x80", "garbage", ""} {
 		if _, err := parseReadReply(bad); err == nil {
 			t.Fatalf("parseReadReply(%q) must fail", bad)
 		}
