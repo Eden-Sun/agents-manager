@@ -107,6 +107,8 @@ func StartRequested(ctx context.Context, d Deps) error {
 }
 
 func Start(ctx context.Context, d Deps, detail *string) error {
+	ctx, cancel := context.WithTimeout(ctx, d.startTimeout())
+	defer cancel()
 	if !d.lifecycleWired() {
 		return ErrUnwired
 	}
@@ -160,7 +162,10 @@ func Stop(ctx context.Context, d Deps) error {
 	if err := store.SetRoleDesiredRunning(ctx, d.Store, store.RoleResponder, false); err != nil {
 		return &ports.LcError{Kind: ports.LcUpstream, Message: "could not persist desired_running (nothing was stopped): " + err.Error(), Cause: err}
 	}
-	if err := d.Lifecycle.StopBot(ctx, bot.ID); err != nil {
+	sctx, cancel := context.WithTimeout(ctx, d.stopTimeout())
+	err = d.Lifecycle.StopBot(sctx, bot.ID)
+	cancel()
+	if err != nil {
 		return err
 	}
 	d.Emit("supervisor_changed", map[string]any{"responder": "stopped"})

@@ -31,6 +31,7 @@ type fakeTurns struct {
 	mu        sync.Mutex
 	prompts   []promptCall
 	relayed   []promptCall
+	blockCtx  bool
 	reply     func(promptCall) (ports.PromptOut, error)
 	notifyOut func(promptCall) (ports.PromptOut, error)
 	revoked   []string
@@ -39,11 +40,15 @@ type fakeTurns struct {
 	blocking  map[string]*quota.LimitHit
 }
 
-func (f *fakeTurns) PromptRelayedQueueable(_ context.Context, bot, text, crid string, from *string, qc ports.QueueClass) (ports.PromptOut, error) {
+func (f *fakeTurns) PromptRelayedQueueable(ctx context.Context, bot, text, crid string, from *string, qc ports.QueueClass) (ports.PromptOut, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	call := promptCall{bot, text, crid, from, qc}
 	f.prompts = append(f.prompts, call)
+	if f.blockCtx {
+		<-ctx.Done()
+		return ports.PromptOut{}, ctx.Err()
+	}
 	if f.reply != nil {
 		return f.reply(call)
 	}

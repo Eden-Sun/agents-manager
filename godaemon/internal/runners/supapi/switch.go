@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -26,10 +27,20 @@ type SwitchPorts interface {
 }
 
 type Switch struct {
-	Store *db.CoreStore
-	Ports SwitchPorts
-	Emit  func(kind string, payload map[string]any)
-	Spawn func(generation int64)
+	Store       *db.CoreStore
+	Ports       SwitchPorts
+	Emit        func(kind string, payload map[string]any)
+	Spawn       func(generation int64)
+	StopTimeout time.Duration
+}
+
+const defaultSwitchStopTimeout = 180 * time.Second
+
+func (w *Switch) stopTimeout() time.Duration {
+	if w.StopTimeout > 0 {
+		return w.StopTimeout
+	}
+	return defaultSwitchStopTimeout
 }
 
 var _ Switcher = (*Switch)(nil)
@@ -96,7 +107,10 @@ func (w *Switch) SwitchCandidate(ctx context.Context, next, reason string, reset
 			again = "busy"
 		}
 		if again == "idle" {
-			if err := w.Ports.StopBot(ctx, botID); err != nil {
+			sctx, cancel := context.WithTimeout(ctx, w.stopTimeout())
+			err = w.Ports.StopBot(sctx, botID)
+			cancel()
+			if err != nil {
 				slog.Warn("could not stop the supervisor to apply the model switch", "error", err)
 			}
 			if err := w.Ports.StartManager(ctx, fmt.Sprintf("switched to %s: %s（重啟套用）", next, reason)); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -53,17 +54,38 @@ type OpMutex interface {
 }
 
 type Deps struct {
-	Store     *db.CoreStore
-	Clock     ports.Clock
-	Deadlines *health.DeadlineCache
-	Lock      OpMutex
-	Emit      func(event string, payload map[string]any)
-	Lifecycle Lifecycle
-	Quota     QuotaSource
-	Prompter  Prompter
-	Login     LoginProbe
-	Config    func() NotifyConfig
-	Faults    func(store.Role) *string
+	Store        *db.CoreStore
+	Clock        ports.Clock
+	Deadlines    *health.DeadlineCache
+	Lock         OpMutex
+	Emit         func(event string, payload map[string]any)
+	Lifecycle    Lifecycle
+	Quota        QuotaSource
+	Prompter     Prompter
+	Login        LoginProbe
+	Config       func() NotifyConfig
+	Faults       func(store.Role) *string
+	StartTimeout time.Duration
+	StopTimeout  time.Duration
+}
+
+const (
+	defaultStartTimeout = 300 * time.Second
+	defaultStopTimeout  = 180 * time.Second
+)
+
+func (d Deps) startTimeout() time.Duration {
+	if d.StartTimeout > 0 {
+		return d.StartTimeout
+	}
+	return defaultStartTimeout
+}
+
+func (d Deps) stopTimeout() time.Duration {
+	if d.StopTimeout > 0 {
+		return d.StopTimeout
+	}
+	return defaultStopTimeout
 }
 
 func unwired(parts ...any) bool {
