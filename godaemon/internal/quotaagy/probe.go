@@ -96,7 +96,7 @@ func KickOutcome(timedOut, ok bool, text string) *ProbeFail {
 		return Other("timeout", "agy 7d 開窗請求逾時")
 	}
 	if !ok {
-		return Other("kick", "agy 7d 開窗請求失敗："+Tail(text, 3))
+		return Other("kick", "agy 7d 開窗請求失敗："+Tail(text, 200))
 	}
 	return nil
 }

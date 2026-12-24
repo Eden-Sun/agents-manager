@@ -689,6 +689,9 @@ func TestKickOutcomeAndModelsSignIn(t *testing.T) {
 	if mustOther(t, KickOutcome(true, true, "x")).Reason != "timeout" || mustOther(t, KickOutcome(false, false, "boom\nend")).Reason != "kick" {
 		t.Fatal("kick")
 	}
+	if got := mustOther(t, KickOutcome(false, false, "quota request rejected: model unavailable")).Message; !strings.Contains(got, "quota request rejected: model unavailable") {
+		t.Fatalf("the failure text must keep the output: %q", got)
+	}
 	if KickOutcome(false, true, "ok") != nil {
 		t.Fatal("ok")
 	}
