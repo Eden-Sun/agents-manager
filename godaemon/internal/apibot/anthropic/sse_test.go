@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -291,5 +292,39 @@ func TestProgressTracksTailCharsAndReportedUsage(t *testing.T) {
 	p := a.Progress()
 	if p.InputTokens != 25 || p.GeneratedChars != core.TailChars+53 || utf8.RuneCountInString(p.TextTail) != core.TailChars || !strings.HasSuffix(p.TextTail, "aEND") {
 		t.Fatalf("%d %d", p.InputTokens, p.GeneratedChars)
+	}
+}
+
+func longTextStream(deltas int) []byte {
+	events := []event{start(), blockStart("0", emptyText)}
+	for i := 0; i < deltas; i++ {
+		events = append(events, blockDelta("0", `{"type":"text_delta","text":"abcdefghijklmnopqrst"}`))
+	}
+	events = append(events, blockStop("0"), messageDelta("end_turn", "1"), stop())
+	return sse(events...)
+}
+
+func TestLongTextDeltasAccumulateWithoutQuadraticCopies(t *testing.T) {
+	body := longTextStream(10_000)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	r := mustAssemble(t, body)
+	runtime.ReadMemStats(&after)
+	if got := r.Content[0].(map[string]any)["text"]; got != strings.Repeat("abcdefghijklmnopqrst", 10_000) {
+		t.Fatalf("accumulated text differs: %d bytes", len(got.(string)))
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 64<<20 {
+		t.Fatalf("assembling a 200 KB text block allocated %d bytes", alloc)
+	}
+}
+
+func BenchmarkLongTextDeltas(b *testing.B) {
+	body := longTextStream(10_000)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := assemble(body); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
