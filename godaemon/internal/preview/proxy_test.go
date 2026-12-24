@@ -597,3 +597,133 @@ func TestSnapshotProxyNeverForwardsEvenWithAnAuthorizedSession(t *testing.T) {
 		t.Fatalf("snapshot response = %d, fake upstream hits = %d", resp.StatusCode, hits.Load())
 	}
 }
+
+func holdingUpstream(t *testing.T) (uint16, chan struct{}, func()) {
+	t.Helper()
+	started := make(chan struct{}, 8)
+	release := make(chan struct{})
+	var once sync.Once
+	free := func() { once.Do(func() { close(release) }) }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/hold" {
+			started <- struct{}{}
+			<-release
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(free)
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	n, _ := strconv.Atoi(port)
+	return uint16(n), started, free
+}
+
+func getWithCookie(p *Proxy, path, cookie string) *http.Response {
+	r := httptest.NewRequest(http.MethodGet, path, nil)
+	r.Header.Set("Cookie", cookie)
+	return send(p, r)
+}
+
+func TestAnIdlePreviewSessionExpiresAndAFreshTicketRestoresIt(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+	t.Setenv("http_proxy", "http://127.0.0.1:1")
+	p, ft := newTestProxy(t)
+	ft.setUpstream(echoUpstream(t))
+	tu := openTunnel(t, p, "b1", 5173)
+	base := time.Now()
+	clock := base
+	p.now = func() time.Time { return clock }
+	cookie := cookieFor(t, p, "b1")
+
+	clock = base.Add(29 * time.Minute)
+	if getWithCookie(p, "/", cookie).StatusCode == http.StatusUnauthorized {
+		t.Fatal("a session used 29 minutes ago must still work")
+	}
+	clock = base.Add(58 * time.Minute)
+	if getWithCookie(p, "/", cookie).StatusCode == http.StatusUnauthorized {
+		t.Fatal("a request must renew the session")
+	}
+	clock = base.Add(88 * time.Minute)
+	if getWithCookie(p, "/", cookie).StatusCode != http.StatusUnauthorized {
+		t.Fatal("an idle session must expire")
+	}
+	if send(p, enterReq(p.issue("b1", tu.ID, "http://127.0.0.1:7788", false))).StatusCode != http.StatusFound {
+		t.Fatal("a fresh ticket must restore the preview")
+	}
+}
+
+func TestAPreviewWithALiveConnectionIsNotExpired(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+	t.Setenv("http_proxy", "http://127.0.0.1:1")
+	p, ft := newTestProxy(t)
+	up, started, free := holdingUpstream(t)
+	ft.setUpstream(up)
+	openTunnel(t, p, "b1", 5173)
+	base := time.Now()
+	clock := base
+	p.now = func() time.Time { return clock }
+	cookie := cookieFor(t, p, "b1")
+
+	done := make(chan int, 1)
+	go func() { done <- getWithCookie(p, "/hold", cookie).StatusCode }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the held request never reached the upstream")
+	}
+	clock = base.Add(2 * time.Hour)
+	if getWithCookie(p, "/ping", cookie).StatusCode == http.StatusUnauthorized {
+		t.Fatal("a preview with a live connection must not expire")
+	}
+	free()
+	if <-done != http.StatusOK {
+		t.Fatal("the held request must finish")
+	}
+	clock = clock.Add(31 * time.Minute)
+	if getWithCookie(p, "/ping", cookie).StatusCode != http.StatusUnauthorized {
+		t.Fatal("once the connection is gone the idle session expires")
+	}
+}
+
+func TestTheCapEvictsTheLongestIdleSessionAndNeverALiveOne(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:1")
+	t.Setenv("http_proxy", "http://127.0.0.1:1")
+	p, ft := newTestProxy(t)
+	up, started, free := holdingUpstream(t)
+	ft.setUpstream(up)
+	openTunnel(t, p, "b1", 5173)
+	base := time.Now()
+	clock := base
+	p.now = func() time.Time { return clock }
+	oldest := cookieFor(t, p, "b1")
+
+	done := make(chan int, 1)
+	go func() { done <- getWithCookie(p, "/hold", oldest).StatusCode }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the held request never reached the upstream")
+	}
+	cookies := []string{oldest}
+	for i := 1; i < 64; i++ {
+		clock = base.Add(time.Duration(i) * time.Second)
+		cookies = append(cookies, cookieFor(t, p, "b1"))
+	}
+	clock = base.Add(time.Minute)
+	extra := cookieFor(t, p, "b1")
+
+	if getWithCookie(p, "/ping", cookies[1]).StatusCode != http.StatusUnauthorized {
+		t.Fatal("the longest idle session must be evicted once the cap is reached")
+	}
+	if getWithCookie(p, "/ping", cookies[2]).StatusCode == http.StatusUnauthorized {
+		t.Fatal("a newer idle session must survive the eviction")
+	}
+	if getWithCookie(p, "/ping", extra).StatusCode == http.StatusUnauthorized {
+		t.Fatal("the new session must work")
+	}
+	if getWithCookie(p, "/ping", oldest).StatusCode == http.StatusUnauthorized {
+		t.Fatal("a session with a live connection must never be evicted")
+	}
+	free()
+	<-done
+}
