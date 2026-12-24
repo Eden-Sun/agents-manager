@@ -112,7 +112,9 @@ func (c *Controller) Dispatch(ctx context.Context, assignmentID string) {
 		c.d.Log.Warn("holding the assignment: the supervisor has no bot to attribute it to", "assignment", a.ID)
 		return
 	}
-	out, err := c.d.Turns.PromptRelayedQueueable(ctx, a.TargetBotID, a.Text, a.DispatchCRID(), from, ports.QueueClassRelay)
+	pctx, cancel := context.WithTimeout(ctx, c.d.promptTimeout())
+	out, err := c.d.Turns.PromptRelayedQueueable(pctx, a.TargetBotID, a.Text, a.DispatchCRID(), from, ports.QueueClassRelay)
+	cancel()
 	if err == nil {
 		c.delivered(ctx, *a, out)
 		return

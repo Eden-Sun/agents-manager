@@ -3,7 +3,6 @@ package responder
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -54,11 +53,12 @@ func (f *fakeQuota) Stale(key string) bool      { return f.stale[key] }
 func (f *fakeQuota) NoFiveHour(key string) bool { return f.exempt[key] }
 
 type fakeLifecycle struct {
-	startErr error
-	starts   []string
-	stops    []string
-	prompts  []string
-	spawned  []int64
+	startErr    error
+	promptBlock bool
+	starts      []string
+	stops       []string
+	prompts     []string
+	spawned     []int64
 }
 
 func (f *fakeLifecycle) StartBot(_ context.Context, botID string) error {
@@ -71,26 +71,36 @@ func (f *fakeLifecycle) StopBot(_ context.Context, botID string) error {
 	return nil
 }
 
-func (f *fakeLifecycle) PromptControlPlane(_ context.Context, botID, _, requestID, _ string) error {
+func (f *fakeLifecycle) PromptControlPlane(ctx context.Context, botID, _, requestID, _ string) error {
 	f.prompts = append(f.prompts, botID+":"+requestID)
+	if f.promptBlock {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return nil
 }
 
 func (f *fakeLifecycle) SpawnController(g int64) { f.spawned = append(f.spawned, g) }
 
 type hookLock struct {
-	mu     sync.Mutex
+	sem    chan struct{}
 	before func()
 }
 
-func (l *hookLock) Lock() {
+func (l *hookLock) Lock(ctx context.Context) (func(), error) {
 	if l.before != nil {
 		l.before()
 	}
-	l.mu.Lock()
+	if l.sem == nil {
+		l.sem = make(chan struct{}, 1)
+	}
+	select {
+	case l.sem <- struct{}{}:
+		return func() { <-l.sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
-
-func (l *hookLock) Unlock() { l.mu.Unlock() }
 
 type testEnv struct {
 	s      *db.CoreStore

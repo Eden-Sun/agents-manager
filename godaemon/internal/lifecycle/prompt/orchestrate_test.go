@@ -30,6 +30,7 @@ type orchFakes struct {
 	result       delivery.Delivered
 	resultErr    error
 	onExecute    func()
+	executeFn    func(context.Context, Client, string) (delivery.Delivered, error)
 	bindErr      error
 	apiOut       ports.PromptOut
 	apiErr       error
@@ -157,8 +158,11 @@ func (f *orchFakes) PlanDelivery(context.Context, Client, db.Run, db.Bot, string
 	f.note("plan")
 	return delivery.Plan{}, nil, nil
 }
-func (f *orchFakes) ExecuteDelivery(_ context.Context, _ Client, _ db.Run, _ db.Bot, deliver string, _ delivery.Plan) (delivery.Delivered, error) {
+func (f *orchFakes) ExecuteDelivery(ctx context.Context, c Client, _ db.Run, _ db.Bot, deliver string, _ delivery.Plan) (delivery.Delivered, error) {
 	f.note("execute|" + deliver)
+	if f.executeFn != nil {
+		return f.executeFn(ctx, c, deliver)
+	}
 	if f.onExecute != nil {
 		f.onExecute()
 	}
@@ -832,4 +836,35 @@ func TestPromptExpectRunLockedRunsUnderTheCallersGuard(t *testing.T) {
 	}
 	eq(t, e.turns(t), int64(0))
 	e.noDelivery(t)
+}
+
+func TestDispatchDeadlineAfterTypingDoesNotRetypeOnRetry(t *testing.T) {
+	t.Parallel()
+	e := newOrchEnv(t, "codex")
+	from := "patrol"
+	e.f.executeFn = func(ctx context.Context, c Client, deliver string) (delivery.Delivered, error) {
+		if err := c.PaneSendText(context.Background(), "pane", deliver); err != nil {
+			return delivery.Delivered{}, err
+		}
+		<-ctx.Done()
+		return delivery.Delivered{}, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	out, err := e.o.PromptRelayedQueueable(ctx, "b", "assignment text", "crid-deadline-1", &from, ports.QueueClassRelay)
+	cancel()
+	if err == nil && out.Delivery == "ok" {
+		t.Fatalf("first attempt reported delivered-ok after the deadline: %+v", out)
+	}
+	eq(t, len(e.client.texts), 1, e.client.texts)
+	turnID := scalarString(t, e.store, "SELECT id FROM turns WHERE client_request_id='crid-deadline-1'")
+
+	e.f.executeFn = func(context.Context, Client, string) (delivery.Delivered, error) {
+		return delivery.Delivered{Kind: delivery.Submitted}, nil
+	}
+	out2, err2 := e.o.PromptRelayedQueueable(context.Background(), "b", "assignment text", "crid-deadline-1", &from, ports.QueueClassRelay)
+	if err2 != nil {
+		t.Fatalf("retry: %v", err2)
+	}
+	eq(t, out2.TurnID, turnID, out2)
+	eq(t, len(e.client.texts), 1, e.client.texts)
 }

@@ -63,18 +63,28 @@ type Config struct {
 type Emit func(kind string, payload map[string]any)
 
 type Deps struct {
-	Store  *db.CoreStore
-	Turns  Turns
-	Quota  Quota
-	Judge  Judge
-	Maint  Maintenance
-	Faults RoleFaults
-	Switch CandidateSwitch
-	Config func() Config
-	Emit   Emit
-	Lock   *OpLock
-	Log    *slog.Logger
-	Now    func() time.Time
+	Store         *db.CoreStore
+	Turns         Turns
+	Quota         Quota
+	Judge         Judge
+	Maint         Maintenance
+	Faults        RoleFaults
+	Switch        CandidateSwitch
+	Config        func() Config
+	Emit          Emit
+	Lock          *OpLock
+	Log           *slog.Logger
+	Now           func() time.Time
+	PromptTimeout time.Duration
+}
+
+const defaultPromptTimeout = 120 * time.Second
+
+func (d Deps) promptTimeout() time.Duration {
+	if d.PromptTimeout > 0 {
+		return d.PromptTimeout
+	}
+	return defaultPromptTimeout
 }
 
 var ErrMissingDeps = errors.New("supervisor controller: missing dependencies")

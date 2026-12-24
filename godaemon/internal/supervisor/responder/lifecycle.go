@@ -123,7 +123,10 @@ func Start(ctx context.Context, d Deps, detail *string) error {
 	}
 	switch {
 	case run == nil:
-		if err := d.Lifecycle.StartBot(ctx, bot.ID); err != nil {
+		sctx, cancel := context.WithTimeout(ctx, d.startTimeout())
+		err := d.Lifecycle.StartBot(sctx, bot.ID)
+		cancel()
+		if err != nil {
 			return err
 		}
 	case run.State == "stopping":
@@ -131,7 +134,10 @@ func Start(ctx context.Context, d Deps, detail *string) error {
 			"run_id": run.ID, "retryable": true, "message": "上一個 run 還在停止中，等它收掉再啟動",
 		})
 	}
-	if err := d.Lifecycle.PromptControlPlane(ctx, bot.ID, bootstrapPrompt, bootstrapRequestID, DaemonSender); err != nil {
+	pctx, pcancel := context.WithTimeout(ctx, d.startTimeout())
+	err = d.Lifecycle.PromptControlPlane(pctx, bot.ID, bootstrapPrompt, bootstrapRequestID, DaemonSender)
+	pcancel()
+	if err != nil {
 		slog.Warn("AGM responder bootstrap prompt was not delivered", "error", err)
 	}
 	_ = store.SetRoleStatusDetail(ctx, d.Store, store.RoleResponder, detail)
@@ -160,7 +166,10 @@ func Stop(ctx context.Context, d Deps) error {
 	if err := store.SetRoleDesiredRunning(ctx, d.Store, store.RoleResponder, false); err != nil {
 		return &ports.LcError{Kind: ports.LcUpstream, Message: "could not persist desired_running (nothing was stopped): " + err.Error(), Cause: err}
 	}
-	if err := d.Lifecycle.StopBot(ctx, bot.ID); err != nil {
+	sctx, cancel := context.WithTimeout(ctx, d.stopTimeout())
+	err = d.Lifecycle.StopBot(sctx, bot.ID)
+	cancel()
+	if err != nil {
 		return err
 	}
 	d.Emit("supervisor_changed", map[string]any{"responder": "stopped"})
@@ -244,8 +253,11 @@ func WatchdogTick(ctx context.Context, d Deps) error {
 }
 
 func (d Deps) watchdogStart(ctx context.Context, botID string, quotaUnknownRetry bool, isPast func(string) bool) {
-	d.Lock.Lock()
-	defer d.Lock.Unlock()
+	unlock, err := d.Lock.Lock(ctx)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	row, err := store.GetRole(ctx, d.Store, store.RoleResponder)
 	if err != nil {
 		return

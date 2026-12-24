@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -21,7 +20,11 @@ type WatchdogRuntime struct {
 	StartManager func(ctx context.Context, detail string) error
 	Emit         func(event string, payload map[string]any)
 	Push         func(ctx context.Context, eventKey, kind string, payload map[string]any) (bool, error)
-	Lock         sync.Locker
+	Lock         OpMutex
+}
+
+type OpMutex interface {
+	Lock(ctx context.Context) (func(), error)
 }
 
 type GaveUpWho int
@@ -76,8 +79,11 @@ func (rt WatchdogRuntime) scheduleNext(ctx context.Context, s *db.CoreStore, att
 }
 
 func (rt WatchdogRuntime) start(ctx context.Context, s *db.CoreStore, botID string, failures int64) {
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	sup, err := store.GetOrInit(ctx, s)
 	if err != nil {
 		return

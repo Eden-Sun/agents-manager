@@ -2,6 +2,7 @@ package controller
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -248,5 +249,52 @@ func TestAConfiguredResponderIsTheRelaySenderAndAnUnconfiguredOneFallsBackToPatr
 	e.c.Dispatch(e.ctx, b.ID)
 	if c := e.turns.prompts[1]; c.From == nil || *c.From != "resp" {
 		t.Fatalf("responder attribution: %+v", c)
+	}
+}
+
+func TestDispatchPromptThatNeverReturnsTimesOutAndFreesTheLock(t *testing.T) {
+	e := newEnv(t, "")
+	e.c.d.PromptTimeout = 100 * time.Millisecond
+	e.turns.blockCtx = true
+	a := e.assign("hang-1", "w1", "做 X")
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		e.c.lockedDispatch(e.ctx, a.ID)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	go func() {
+		defer wg.Done()
+		e.c.lockedDispatch(e.ctx, a.ID)
+	}()
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("dispatches kept waiting after the prompt timeout")
+	}
+
+	r := e.get(a.ID)
+	if r.Status == "delivered" || r.TurnID != nil {
+		t.Fatalf("timed-out prompt recorded as delivered: %+v", r)
+	}
+	if got := e.turns.promptCount(); got != 2 {
+		t.Fatalf("prompt calls = %d, want 2 (both timed out)", got)
+	}
+
+	e.turns.blockCtx = false
+	e.c.lockedDispatch(e.ctx, a.ID)
+	r = e.get(a.ID)
+	if r.Status != "delivered" {
+		t.Fatalf("status = %q, want delivered", r.Status)
+	}
+	if got := e.turns.promptCount(); got != 3 {
+		t.Fatalf("prompt calls = %d, want 3 (only the last attempt delivered)", got)
 	}
 }

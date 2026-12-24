@@ -223,12 +223,15 @@ func postReview(ctx context.Context, rt *Runtime, r *http.Request) (map[string]a
 			return nil, textTooLong(chars)
 		}
 	}
-	rt.Lock.Lock()
+	release, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
 	locked := true
 	unlock := func() {
 		if locked {
 			locked = false
-			rt.Lock.Unlock()
+			release()
 		}
 	}
 	defer unlock()

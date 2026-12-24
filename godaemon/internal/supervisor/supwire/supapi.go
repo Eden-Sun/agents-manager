@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -203,28 +202,11 @@ func (p SwitchPorts) StartManager(ctx context.Context, note string) error {
 }
 
 type OpLocker struct {
-	L      *controller.OpLock
-	mu     sync.Mutex
-	unlock func()
+	L *controller.OpLock
 }
 
-var _ sync.Locker = (*OpLocker)(nil)
-
-func (o *OpLocker) Lock() {
-	unlock, _ := o.L.Lock(context.Background())
-	o.mu.Lock()
-	o.unlock = unlock
-	o.mu.Unlock()
-}
-
-func (o *OpLocker) Unlock() {
-	o.mu.Lock()
-	unlock := o.unlock
-	o.unlock = nil
-	o.mu.Unlock()
-	if unlock != nil {
-		unlock()
-	}
+func (o *OpLocker) Lock(ctx context.Context) (func(), error) {
+	return o.L.Lock(ctx)
 }
 
 type ControllerRuntime struct {

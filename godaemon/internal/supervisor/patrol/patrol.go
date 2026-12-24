@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -42,9 +42,13 @@ type Judge interface {
 	ScheduleAssignment(ctx context.Context, assignmentID string) error
 }
 
+type OpMutex interface {
+	Lock(ctx context.Context) (func(), error)
+}
+
 type Deps struct {
 	Store           *db.CoreStore
-	Lock            sync.Locker
+	Lock            OpMutex
 	Turns           Turns
 	Controller      Controller
 	Judge           Judge
@@ -54,6 +58,27 @@ type Deps struct {
 	Deploy          *Deploy
 	HostConnected   func(ctx context.Context, host string) (bool, error)
 	Lamp            func(ctx context.Context, botID string, run *db.Run) (string, error)
+	StartTimeout    time.Duration
+	StopTimeout     time.Duration
+}
+
+const (
+	defaultStartTimeout = 300 * time.Second
+	defaultStopTimeout  = 180 * time.Second
+)
+
+func (d Deps) startTimeout() time.Duration {
+	if d.StartTimeout > 0 {
+		return d.StartTimeout
+	}
+	return defaultStartTimeout
+}
+
+func (d Deps) stopTimeout() time.Duration {
+	if d.StopTimeout > 0 {
+		return d.StopTimeout
+	}
+	return defaultStopTimeout
 }
 
 type Service struct{ d Deps }
@@ -170,7 +195,10 @@ func (s *Service) StopRequested(ctx context.Context) error {
 	if err := store.SetDesiredRunning(ctx, s.d.Store, false); err != nil {
 		return persistIntentFailed(err)
 	}
-	if _, err := s.d.Turns.StopBot(ctx, bot.ID); err != nil {
+	sctx, cancel := context.WithTimeout(ctx, s.d.stopTimeout())
+	_, err = s.d.Turns.StopBot(sctx, bot.ID)
+	cancel()
+	if err != nil {
 		return err
 	}
 	s.d.Emit("supervisor_changed", map[string]any{"stopped": true})
@@ -191,7 +219,10 @@ func (s *Service) StartManager(ctx context.Context, detail *string) error {
 	}
 	switch {
 	case run == nil:
-		if _, err := s.d.Turns.StartBot(ctx, bot.ID); err != nil {
+		sctx, cancel := context.WithTimeout(ctx, s.d.startTimeout())
+		_, err := s.d.Turns.StartBot(sctx, bot.ID)
+		cancel()
+		if err != nil {
 			return err
 		}
 	case run.State == "stopping":
@@ -200,7 +231,10 @@ func (s *Service) StartManager(ctx context.Context, detail *string) error {
 		})
 	}
 	sender := responder.DaemonSender
-	if _, err := s.d.Turns.PromptControlPlane(ctx, bot.ID, bootstrapPrompt, bootstrapRequestID, &sender); err != nil {
+	pctx, pcancel := context.WithTimeout(ctx, s.d.startTimeout())
+	_, err = s.d.Turns.PromptControlPlane(pctx, bot.ID, bootstrapPrompt, bootstrapRequestID, &sender)
+	pcancel()
+	if err != nil {
 		slog.Warn("AGM bootstrap prompt was not delivered", "error", err)
 	}
 	_ = store.SetStatus(ctx, s.d.Store, "", detail)
