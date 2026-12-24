@@ -616,7 +616,8 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 	if err != nil {
 		return Typing{}, err
 	}
-	if ShouldRepaste(proof, boxEmpty, evidenceGrew) {
+	rounds := 0
+	for ; rounds < LatePasteRounds && ShouldRepaste(proof, boxEmpty, evidenceGrew); rounds++ {
 		if err := reread(); err != nil {
 			return Typing{}, err
 		}
@@ -625,22 +626,67 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 			return Typing{}, err
 		}
 	}
-	if ShouldRepaste(proof, boxEmpty, evidenceGrew) {
-		slog.Warn("the paste did not reach the composer; pasting once more", "run", run.ID, "bot", bot.Name)
+	paste := func() error {
 		if err := sendTyped(ctx, p, pane, bot.Kind, text); err != nil {
-			return Typing{}, err
+			return err
 		}
 		if err := s.awaitTyped(ctx, p, pane, text); err != nil {
-			return Typing{}, err
+			return err
 		}
 		if seen, err = read(); err != nil {
-			return Typing{}, err
+			return err
 		}
 		if empty() {
+			return reread()
+		}
+		return nil
+	}
+	doubled := func() bool { return PasteDoubled(bot.Kind, seen, text, composer.TypedTail(text)) }
+	if ShouldRepaste(proof, boxEmpty, evidenceGrew) {
+		slog.Warn("the paste did not reach the composer; pasting once more", "run", run.ID, "bot", bot.Name, "rounds", rounds)
+		if err := paste(); err != nil {
+			return Typing{}, err
+		}
+		if !empty() && !doubled() {
 			if err := reread(); err != nil {
 				return Typing{}, err
 			}
 		}
+		if doubled() {
+			cleared := false
+			switch {
+			case inserting:
+			case agy:
+				if cleared, err = s.clearAgyPaste(ctx, p, pane, text+text); err != nil {
+					return Typing{}, err
+				}
+				if cleared {
+					if seen, err = read(); err != nil {
+						return Typing{}, err
+					}
+				}
+			default:
+				if err := p.SendKeys(ctx, pane, []string{"ctrl+c"}); err != nil {
+					return Typing{}, err
+				}
+				if err := reread(); err != nil {
+					return Typing{}, err
+				}
+				cleared = empty()
+			}
+			if !cleared {
+				return done(unproven("paste_doubled_uncleared")), nil
+			}
+			slog.Warn("the first paste arrived after the second; cleared the doubled text and pasting once", "run", run.ID, "bot", bot.Name)
+			if err := paste(); err != nil {
+				return Typing{}, err
+			}
+			if doubled() {
+				return done(unproven("paste_doubled_uncleared")), nil
+			}
+		}
+	} else if rounds > 1 {
+		slog.Warn("the paste reached the composer late; not pasting again", "run", run.ID, "bot", bot.Name, "rounds", rounds)
 	} else if proof.Kind == ProofUnverified && boxEmpty {
 		for range UnverifiedSettleRnds {
 			if err := reread(); err != nil {

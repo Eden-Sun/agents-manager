@@ -109,6 +109,7 @@ const (
 	FoldedPasteChars     = 800
 	FoldedPasteNewlines  = 2
 	UnverifiedSettleRnds = 4
+	LatePasteRounds      = 7
 	SubmitSettleMS       = 1200
 	SubmitChecks         = 3
 	DeliverScanLines     = 400
