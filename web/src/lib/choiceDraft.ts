@@ -74,13 +74,14 @@ export async function moveTab(io: Io, dir: 1 | -1, from: TuiChoiceMenu, signal?:
   for (const key of dir > 0 ? ['right', 'tab'] : ['left', 'shift+tab']) {
     if (signal?.aborted) return null
     await io.send([key])
+    let seen: TuiChoiceMenu | null = null
     for (let i = 0; i < SETTLE_TRIES; i++) {
       if (signal?.aborted) return null
       await io.wait(SETTLE_STEP)
-      const now = await io.read()
-      if (now && pageKey(now) !== before) return now
+      seen = await io.read()
+      if (seen && pageKey(seen) !== before) return seen
     }
-    if (from.question === null) return null
+    if (from.question === null || !seen) return null
   }
   return null
 }

@@ -1044,6 +1044,22 @@ test('#1816 兩題問句相同、選項不同：按 right 已換頁就停在第 
   assert.deepEqual(sent, ['right'])
 })
 
+test('選單已經不在畫面上（讀不到）：right 之後不補 tab，不把鍵送進一般輸入框', async () => {
+  const from = pageMenu(0, 'Pick one?', 'server')
+  const sent: string[] = []
+  const io: Io = {
+    read: async () => null,
+    send: async (keys) => { sent.push(...keys) },
+    paste: async () => {},
+    wait: async () => {},
+  }
+  assert.equal(await moveTab(io, 1, from), null)
+  assert.deepEqual(sent, ['right'])
+  sent.length = 0
+  assert.equal(await moveTab(io, -1, from), null)
+  assert.deepEqual(sent, ['left'])
+})
+
 test('#1816 真的沒換頁（有問句）：right 沒反應才照舊補 tab，tab 換頁就回傳', async () => {
   const pages = [pageMenu(0, 'Pick one?', 'server'), pageMenu(1, 'Pick one?', 'client'), reviewPage()]
   const { io, sent } = pagedIo(pages, 0, ['tab'])
