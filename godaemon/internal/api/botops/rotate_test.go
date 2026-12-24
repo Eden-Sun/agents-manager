@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
@@ -272,18 +273,19 @@ func TestRotateRefusesLiveDescendantsAndInheritedPanes(t *testing.T) {
 	})
 }
 
-func TestRotateRefusesWhileAChildSpawnIsInFlight(t *testing.T) {
+func TestRotateDrainsSpawnPermitThenRotates(t *testing.T) {
 	w := newRotateWorld(t, true)
-	if err := w.gate.Reserve("b1", "spawn-1", time.Minute, nil); err != nil {
+	if err := w.gate.Reserve("b1", "spawn-1", 200*time.Millisecond, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err := w.rotate()
-	reason, body := lcReason(t, err)
-	if reason != "child_spawn_in_progress" || body["active_spawns"] == nil {
-		t.Fatalf("reason=%s body=%v", reason, body)
+	if err != nil {
+		if reason, _ := lcReason(t, err); reason != "restart_pending" {
+			t.Fatalf("reason=%s err=%v", reason, err)
+		}
 	}
-	if w.token() != oldFakeToken {
-		t.Fatal("refused rotation must not change the token")
+	if w.token() == oldFakeToken {
+		t.Fatal("rotation after drain must change the token")
 	}
 }
 
@@ -331,5 +333,122 @@ func TestRotateNeverLeaksCredentialsToResponseLogEventsOrIntent(t *testing.T) {
 	raw, _ := json.Marshal(out)
 	if strings.Contains(string(raw), oldFakeToken) {
 		t.Fatal("response JSON carries a credential")
+	}
+}
+
+func TestRotateDrainDoesNotBlockBotLock(t *testing.T) {
+	w := newRotateWorld(t, false)
+	if err := w.gate.Reserve("b1", "spawn-1", time.Minute, nil); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.rotate()
+		done <- err
+	}()
+	lockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	guard, err := w.rt.Locks.LockBot(lockCtx, "b1")
+	if err != nil {
+		t.Fatalf("bot lock must be free while rotation drains: %v", err)
+	}
+	guard.Unlock()
+	w.gate.Release("b1", "spawn-1")
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("rotate after release: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("rotation never proceeded after drain")
+	}
+	if w.token() == oldFakeToken {
+		t.Fatal("token must be replaced after drain")
+	}
+}
+
+func TestRotateClientCancelDuringDrainAbortsCleanly(t *testing.T) {
+	w := newRotateWorld(t, false)
+	if err := w.gate.Reserve("b1", "spawn-1", time.Minute, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+	_, err := rotateCredential(ctx, w.rt, request{id: "b1", principal: auth.Principal{Kind: auth.User}})
+	reason, _ := lcReason(t, err)
+	if reason != "credential_rotation_aborted" {
+		t.Fatalf("reason=%s err=%v", reason, err)
+	}
+	if w.token() != oldFakeToken {
+		t.Fatal("aborted rotation must not change the token")
+	}
+	if err := w.gate.Reserve("b1", "after-abort", time.Minute, nil); err != nil {
+		t.Fatalf("fence must be cleared after abort: %v", err)
+	}
+}
+
+func TestRotateRefusesAtOnceWhenAPermitIsOpen(t *testing.T) {
+	cases := []struct {
+		name       string
+		setup      func(w *rotateWorld)
+		wantKind   ports.LcErrorKind
+		wantReason string
+	}{
+		{
+			name: "live child",
+			setup: func(w *rotateWorld) {
+				w.exec("INSERT INTO bots (id, project_id, name, kind, hook_token, managed_by, parent_bot_id, created_at) VALUES ('kid1','p1','kid','claude','tok-kid','child','b1','t')")
+				w.exec("INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('rkid','kid1','running','idle','t')")
+			},
+			wantKind:   ports.LcConflict,
+			wantReason: "live_children_use_credential",
+		},
+		{
+			name:     "bot gone",
+			setup:    func(w *rotateWorld) { w.exec("UPDATE bots SET deleted_at='t' WHERE id='b1'") },
+			wantKind: ports.LcNotFound,
+		},
+		{
+			name: "default session",
+			setup: func(w *rotateWorld) {
+				w.exec("UPDATE bots SET herdr_session=? WHERE id='b1'", lcaux.DefaultSessionName)
+			},
+			wantKind:   ports.LcConflict,
+			wantReason: "default_session",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newRotateWorld(t, true)
+			tc.setup(w)
+			if err := w.gate.Reserve("b1", "spawn-open", time.Minute, nil); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			start := time.Now()
+			_, err := rotateCredential(ctx, w.rt, request{id: "b1", principal: auth.Principal{Kind: auth.User}})
+			if elapsed := time.Since(start); elapsed > 2*time.Second {
+				t.Fatalf("refusal waited %s for the open permit; want it at once", elapsed)
+			}
+			var lc *ports.LcError
+			if !errors.As(err, &lc) || lc.Kind != tc.wantKind {
+				t.Fatalf("err=%v; want kind %s", err, tc.wantKind)
+			}
+			if tc.wantReason != "" {
+				if reason, _ := lcReason(t, err); reason != tc.wantReason {
+					t.Fatalf("reason=%s; want %s", reason, tc.wantReason)
+				}
+			}
+			if w.token() != oldFakeToken {
+				t.Fatal("refused rotation must not change the token")
+			}
+			if err := w.gate.Reserve("b1", "spawn-after", time.Minute, nil); err != nil {
+				t.Fatalf("a refused rotation must not fence new permits: %v", err)
+			}
+		})
 	}
 }

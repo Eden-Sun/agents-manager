@@ -1,8 +1,9 @@
 package relay
 
 import (
+	"context"
 	"errors"
-	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,6 +13,9 @@ import (
 const (
 	PermitTTL    = 60 * time.Second
 	MaxPermitTTL = 330 * time.Second
+
+	MaxPermitsPerBot = 16
+	RotationDrainTTL = MaxPermitTTL
 )
 
 func PermitTTLFor(timeoutMs string) time.Duration {
@@ -49,6 +53,13 @@ type permit struct {
 }
 
 func (p *permit) alive(now time.Time) bool {
+	return p.aliveAt(now, time.Time{})
+}
+
+func (p *permit) aliveAt(now, deadline time.Time) bool {
+	if !deadline.IsZero() && !now.Before(deadline) {
+		return false
+	}
 	return p.finishing || now.Sub(p.at) < p.ttl
 }
 
@@ -58,27 +69,31 @@ var (
 	ErrFinishInProgress   = errors.New("spawn permit finish in progress")
 	ErrAlreadyRotating    = errors.New("credential rotation already pending")
 	ErrRotationPending    = errors.New("credential rotation pending")
+	ErrPermitCap          = errors.New("spawn permit cap reached for this bot")
 )
-
-type SpawnsInFlightError struct{ N int }
-
-func (e SpawnsInFlightError) Error() string { return fmt.Sprintf("%d spawns in flight", e.N) }
 
 type Gate struct {
 	mu       sync.Mutex
-	rotating map[string]struct{}
+	rotating map[string]time.Time
 	permits  map[string]map[string]*permit
 	now      func() time.Time
 }
 
 func NewGate() *Gate {
-	return &Gate{rotating: map[string]struct{}{}, permits: map[string]map[string]*permit{}, now: time.Now}
+	return &Gate{rotating: map[string]time.Time{}, permits: map[string]map[string]*permit{}, now: time.Now}
 }
 
 func (g *Gate) sweep(bot string, now time.Time) {
+	var deadline time.Time
+	if start, ok := g.rotating[bot]; ok {
+		deadline = start.Add(RotationDrainTTL)
+	}
 	ps := g.permits[bot]
 	for id, p := range ps {
-		if !p.alive(now) {
+		if !p.aliveAt(now, deadline) {
+			if p.finishing && !deadline.IsZero() && !now.Before(deadline) {
+				slog.Warn("spawn permit expired at the rotation drain deadline", "bot", bot, "permit", id)
+			}
 			delete(ps, id)
 		}
 	}
@@ -93,13 +108,42 @@ func (g *Gate) BeginRotation(bot string) error {
 	if _, ok := g.rotating[bot]; ok {
 		return ErrAlreadyRotating
 	}
-	g.rotating[bot] = struct{}{}
-	g.sweep(bot, g.now())
-	if n := len(g.permits[bot]); n > 0 {
-		delete(g.rotating, bot)
-		return SpawnsInFlightError{N: n}
-	}
+	now := g.now()
+	g.sweep(bot, now)
+	g.rotating[bot] = now
 	return nil
+}
+
+func (g *Gate) WaitDrain(ctx context.Context, bot string) bool {
+	for {
+		g.mu.Lock()
+		now := g.now()
+		g.sweep(bot, now)
+		drained := len(g.permits[bot]) == 0
+		start, rotating := g.rotating[bot]
+		g.mu.Unlock()
+		if drained || !rotating {
+			return true
+		}
+		if !now.Before(start.Add(RotationDrainTTL)) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func (g *Gate) Rotating(bot string) bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	_, ok := g.rotating[bot]
+	return ok
 }
 
 func (g *Gate) EndRotation(bot string) {
@@ -118,6 +162,9 @@ func (g *Gate) Reserve(bot, id string, ttl time.Duration, authority *SpawnAuthor
 	g.sweep(bot, now)
 	if g.permits[bot] == nil {
 		g.permits[bot] = map[string]*permit{}
+	}
+	if _, exists := g.permits[bot][id]; !exists && len(g.permits[bot]) >= MaxPermitsPerBot {
+		return ErrPermitCap
 	}
 	var a *SpawnAuthority
 	if authority != nil {

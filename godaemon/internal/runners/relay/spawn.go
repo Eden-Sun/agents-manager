@@ -273,7 +273,10 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 		authority.RunID = &id
 	}
 	permitID := db.NewULID()
-	if d.Gate.Reserve(body.BotID, permitID, PermitTTLFor(body.TimeoutMs), &authority) != nil {
+	if err := d.Gate.Reserve(body.BotID, permitID, PermitTTLFor(body.TimeoutMs), &authority); err != nil {
+		if errors.Is(err, ErrPermitCap) {
+			return fail(http.StatusConflict, "spawn_permit_cap", "too many spawns in flight for this bot; retry later")
+		}
 		return fail(http.StatusConflict, "credential_rotation_pending", "credential rotation is checking child panes; spawn refused")
 	}
 	release := func(res SpawnResult) SpawnResult {

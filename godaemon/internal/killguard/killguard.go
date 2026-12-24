@@ -26,7 +26,8 @@ const KILLALLDeny = "擋下 killall：killall 一律不准用（會殺掉同名�
 const HowTo = "只殺自己記下的 PID 或 port：`lsof -ti :PORT | xargs kill`，或 `kill <自己啟動時記下的 PID>`。不要用 pkill／killall 比對寬鬆的字串。"
 
 type ctx struct {
-	notes []string
+	notes              []string
+	lenientKillTargets bool
 }
 
 func (c *ctx) note(s string) {
@@ -185,7 +186,7 @@ func checkSimple(s *simple, depth int, c *ctx) Verdict {
 	var verdict Verdict
 	switch {
 	case name == "kill":
-		verdict = checkKill(args)
+		verdict = checkKill(args, c.lenientKillTargets)
 	case name == "pkill":
 		verdict = Verdict{Denied: true, Reason: PKILLDeny}
 	case name == "killall":
@@ -201,6 +202,20 @@ func checkSimple(s *simple, depth int, c *ctx) Verdict {
 		shell = &o
 	case name == "eval":
 		verdict = checkDepth(strings.Join(args, " "), depth+1, c)
+	case name == "trap":
+		if script, ok := trapScriptArg(args); ok {
+			verdict = c.inWrapper(func() Verdict { return checkDepth(script, depth+1, c) })
+		}
+	case name == "find":
+		verdict = c.inWrapper(func() Verdict { return checkFindExec(args, depth, c) })
+	case name == "watch":
+		if inner, ok := watchInnerCommand(args); ok {
+			verdict = c.inWrapper(func() Verdict { return checkDepth(inner, depth+1, c) })
+		}
+	case name == "ssh":
+		if inner, ok := sshRemoteCommand(args); ok {
+			verdict = c.inWrapper(func() Verdict { return checkDepth(inner, depth+1, c) })
+		}
 	}
 	if verdict.Denied {
 		return verdict
@@ -224,6 +239,182 @@ func checkSimple(s *simple, depth int, c *ctx) Verdict {
 		}
 	}
 	return allow
+}
+
+func (c *ctx) inWrapper(fn func() Verdict) Verdict {
+	prev := c.lenientKillTargets
+	c.lenientKillTargets = true
+	v := fn()
+	c.lenientKillTargets = prev
+	return v
+}
+
+func trapScriptArg(args []string) (string, bool) {
+	for _, a := range args {
+		switch {
+		case a == "-p" || a == "-l":
+			return "", false
+		case a == "--" || (strings.HasPrefix(a, "-") && len(a) > 1):
+			continue
+		}
+		if strings.HasPrefix(a, "$") {
+			return "", false
+		}
+		return a, true
+	}
+	return "", false
+}
+
+func checkFindExec(args []string, depth int, c *ctx) Verdict {
+	budget := 2048
+	for i, a := range args {
+		if a != "-exec" && a != "-execdir" {
+			continue
+		}
+		var inner []string
+		terminated := false
+		for _, w := range args[i+1:] {
+			budget--
+			if budget < 0 {
+				return allow
+			}
+			if w == ";" || w == "+" {
+				terminated = true
+				break
+			}
+			inner = append(inner, w)
+		}
+		if !terminated || len(inner) == 0 {
+			continue
+		}
+		if strings.HasPrefix(inner[0], "$") {
+			continue
+		}
+		if v := checkDepth(quoteJoin(inner), depth+1, c); v.Denied {
+			return v
+		}
+	}
+	return allow
+}
+
+var watchValuedOpts = map[string]bool{"-n": true, "--interval": true, "-q": true, "--equexit": true}
+
+func quoteJoin(words []string) string {
+	quoted := make([]string, len(words))
+	for i, w := range words {
+		quoted[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+	}
+	return strings.Join(quoted, " ")
+}
+
+func advanceCluster(args []string, i int, valued map[string]bool, valuedChars string) int {
+	a := args[i]
+	if valued[a] {
+		return min(i+2, len(args))
+	}
+	if strings.HasPrefix(a, "--") || len(a) < 3 {
+		return i + 1
+	}
+	rest := a[1:]
+	for j, ch := range rest {
+		if strings.ContainsRune(valuedChars, ch) {
+			if j < len(rest)-1 {
+				return i + 1
+			}
+			return min(i+2, len(args))
+		}
+	}
+	return i + 1
+}
+
+func watchInnerCommand(args []string) (string, bool) {
+	direct := false
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		if a == "--" {
+			i++
+			break
+		}
+		if !strings.HasPrefix(a, "-") || len(a) < 2 {
+			break
+		}
+		if a == "-x" || a == "--exec" {
+			direct = true
+		} else if !strings.HasPrefix(a, "--") {
+			for _, ch := range a[1:] {
+				if ch == 'n' || ch == 'q' {
+					break
+				}
+				if ch == 'x' {
+					direct = true
+				}
+			}
+		}
+		i = advanceCluster(args, i, watchValuedOpts, "nq")
+	}
+	if i >= len(args) {
+		return "", false
+	}
+	if strings.HasPrefix(args[i], "$") {
+		return "", false
+	}
+	if direct {
+		return quoteJoin(args[i:]), true
+	}
+	return strings.Join(args[i:], " "), true
+}
+
+var sshValuedOpts = map[string]bool{
+	"-p": true, "-i": true, "-o": true, "-l": true, "-F": true, "-J": true,
+	"-L": true, "-R": true, "-D": true, "-W": true, "-b": true, "-c": true,
+	"-m": true, "-E": true, "-e": true, "-I": true, "-B": true,
+	"-S": true, "-O": true, "-Q": true, "-w": true,
+}
+
+const sshValuedChars = "piolFJLRDWbcmEeIBSOQw"
+
+func sshRemoteCommand(args []string) (string, bool) {
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		if a == "--" {
+			i++
+			break
+		}
+		if strings.HasPrefix(a, "--") {
+			return "", false
+		}
+		if !strings.HasPrefix(a, "-") || len(a) < 2 {
+			break
+		}
+		i = advanceCluster(args, i, sshValuedOpts, sshValuedChars)
+	}
+	if i >= len(args) {
+		return "", false
+	}
+	if strings.HasPrefix(args[i], "$") {
+		return "", false
+	}
+	i++
+	for i < len(args) {
+		a := args[i]
+		if a == "--" {
+			i++
+			break
+		}
+		if !strings.HasPrefix(a, "-") || len(a) < 2 {
+			break
+		}
+		i = advanceCluster(args, i, sshValuedOpts, sshValuedChars)
+	}
+	if i >= len(args) {
+		return "", false
+	}
+	if strings.HasPrefix(args[i], "$") {
+		return "", false
+	}
+	return strings.Join(args[i:], " "), true
 }
 
 type shellOpts struct {
@@ -891,7 +1082,7 @@ func isExplicitPid(t string) bool {
 	return t == "$!" || t == "${!}" || (t != "" && allDigits(t))
 }
 
-func checkKill(args []string) Verdict {
+func checkKill(args []string, lenient bool) Verdict {
 	var targets []string
 	signal, dashdash, sig0 := false, false, false
 	for i := 0; i < len(args); i++ {
@@ -930,6 +1121,9 @@ func checkKill(args []string) Verdict {
 		}
 	}
 	for _, t := range targets {
+		if lenient && (strings.HasPrefix(t, "$") || strings.HasPrefix(t, "%")) {
+			continue
+		}
 		if !isExplicitPid(t) {
 			return Verdict{Denied: true, Reason: fmt.Sprintf("擋下 kill：目標 `%s` 不是數字 PID。只准 `kill <數字PID>`（多個也行）或 `kill $!`；要殺的行程請在啟動時就把 PID 記下來（`cmd & echo $!`）。%s", t, HowTo)}
 		}
