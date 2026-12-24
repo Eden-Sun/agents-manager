@@ -25,6 +25,8 @@ const (
 	TicketTTL        = 60 * time.Second
 	DefaultProxyPort = 7800
 	connectTimeout   = 10 * time.Second
+	sessionIdle      = 30 * time.Minute
+	maxSessions      = 64
 )
 
 type Tunnel struct {
@@ -57,13 +59,19 @@ type ticket struct {
 type session struct {
 	tunnelID string
 	origin   string
+	seen     time.Time
+	active   int
+}
+
+func (s *session) expired(now time.Time) bool {
+	return s.active == 0 && now.Sub(s.seen) >= sessionIdle
 }
 
 type proxyState struct {
 	mu       sync.Mutex
 	tunnels  map[string]Tunnel
 	tickets  map[string]ticket
-	sessions map[string]session
+	sessions map[string]*session
 }
 
 type Proxy struct {
@@ -93,7 +101,7 @@ func newProxy(ops TunnelOps, access ExternalAccess, snapshotOnly bool) (*Proxy, 
 		access: access,
 		now:    time.Now,
 		random: rand.Reader,
-		st:     &proxyState{tunnels: map[string]Tunnel{}, tickets: map[string]ticket{}, sessions: map[string]session{}},
+		st:     &proxyState{tunnels: map[string]Tunnel{}, tickets: map[string]ticket{}, sessions: map[string]*session{}},
 	}
 	if snapshotOnly {
 		return p, nil
@@ -181,9 +189,39 @@ func (p *Proxy) redeem(tok string) (string, bool, bool) {
 	if t, ok := p.st.tunnels[k.botID]; !ok || t.ID != k.tunnelID {
 		return "", false, false
 	}
+	now := p.now()
+	p.sweepLocked(now, 1)
 	sess := p.randomToken()
-	p.st.sessions[sess] = session{tunnelID: k.tunnelID, origin: k.origin}
+	p.st.sessions[sess] = &session{tunnelID: k.tunnelID, origin: k.origin, seen: now}
 	return sess, k.secure, true
+}
+
+func (p *Proxy) sweepLocked(now time.Time, room int) {
+	for k, s := range p.st.sessions {
+		if s.expired(now) {
+			delete(p.st.sessions, k)
+		}
+	}
+	for len(p.st.sessions)+room > maxSessions {
+		var victim string
+		var oldest *session
+		for k, s := range p.st.sessions {
+			if s.active == 0 && (oldest == nil || s.seen.Before(oldest.seen)) {
+				victim, oldest = k, s
+			}
+		}
+		if oldest == nil {
+			return
+		}
+		delete(p.st.sessions, victim)
+	}
+}
+
+func (p *Proxy) release(s *session) {
+	p.st.mu.Lock()
+	defer p.st.mu.Unlock()
+	s.active--
+	s.seen = p.now()
 }
 
 func (p *Proxy) issue(botID, tunnelID, origin string, secure bool) string {
@@ -196,6 +234,7 @@ func (p *Proxy) issue(botID, tunnelID, origin string, secure bool) string {
 			delete(p.st.tickets, k)
 		}
 	}
+	p.sweepLocked(now, 0)
 	p.st.tickets[tok] = ticket{botID: botID, tunnelID: tunnelID, origin: origin, secure: secure, expires: now.Add(TicketTTL)}
 	return tok
 }
@@ -413,8 +452,16 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 	s, ok := p.st.sessions[tok]
 	var t Tunnel
 	var live bool
+	if ok && s.expired(p.now()) {
+		delete(p.st.sessions, tok)
+		ok = false
+	}
 	if ok {
 		t, live = p.tunnelByIDLocked(s.tunnelID)
+		s.seen = p.now()
+		if live {
+			s.active++
+		}
 	}
 	p.st.mu.Unlock()
 	if !ok {
@@ -425,6 +472,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		plain(w, http.StatusGone, "這個預覽已經關了。")
 		return
 	}
+	defer p.release(s)
 	p.forward(w, r, t, s.origin)
 }
 

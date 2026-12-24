@@ -362,7 +362,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
 - **隔離實例不認領既有 pane**：資料目錄非預設時，reconcile 不把既有 agent／子 agent 收編成自己的 Run，`default_session` 的收編整個跳過，並記 `error` 要人在這顆 daemon 底下重啟那顆 bot——那些 pane 的 hook 指向別顆 daemon 的資料目錄，收編只會讓兩顆互相吃對方的 spool。
 - **遠端也要分實例**：遠端的 bot 目錄、`hook.sh` 裡寫的 spool 目錄、drain／scan 路徑是同一個根 `$HOME/.config/agents-manager[/instances/<slug>]/bots/<bot_id>`，`slug` 是資料目錄的短雜湊（正式實例沒有這一段：既有路徑、檔名，以及沒有 `AM_INSTANCE` 的舊 pane 行為都不變；dispatcher 內容多了實例閘門）。
   grok 的 dispatcher 也按實例分址（`<根>/grok-hook.sh`），hooks 檔名是 `agents-manager[-<slug>].json`（grok 會合併整個 hooks 目錄）；每支 dispatcher 只接自己實例的 pane：隔離實例的 pane env 帶 `AM_INSTANCE=<slug>`，正式實例不帶（升級前開的舊 pane 也沒有，照舊歸正式）。
-  `AM_INSTANCE` 與 `AM_DATA_DIR` 是**保留變數**：identity.env、bot.env 合併之後才由 daemon 蓋回去（隔離實例設 slug／正式實例移除；本機設資料目錄／遠端移除），自訂 env 寫了也不算。
+  `AM_INSTANCE` 與 `AM_DATA_DIR` 是**保留變數**：identity.env、bot.env 合併之後才由 daemon 蓋回去（隔離實例設 slug／正式實例移除；本機設資料目錄／遠端移除），自訂 env 寫了也不算。其餘 daemon 計算出的 `AM_*` 鍵（`AM_BOT_ID`／`AM_AGENT_NAME`／`AM_KIND`／`AM_PROJECT_ID`／`AM_WORKSPACE_ID`／`AM_MODEL`／`AM_EFFORT`／`AM_RUN_ID`／`AM_PORT`／`AM_DAEMON_EXE`／`AM_CONFIG_PATH`／`AM_IDENTITIES`／`AM_PROJECT_MODE`／`AM_DAEMON_URL`／`AM_BOT_TOKEN`／`AM_HOOK_TOKEN`／`AM_OUTBOX`／`AM_INSTRUCTIONS_FILE`／`AM_KEEP_CLI_DOCS`／`AM_PERSONA_FILE`）與 `CLAUDECODE`／`CLAUDE_CODE_CHILD_SESSION` 同理保留（後三鍵由 launcher 在 `PaneEnv` 之後才條件式設定，保留只是擋下 bot／identity env 的舊值或偽造值，launcher 的值照常送達）：identity env、bot env 與 role overlay 都蓋不掉（清單在 `paneenv.go` 的 `reservedPaneEnvKeys`），寫了就當沒寫、不拒絕啟動；`PATH`、`AGY_CLI_DISABLE_AUTO_UPDATE` 與 claude pane env 鍵不是保留鍵，使用者刻意寫在 bot／identity env 照舊優先；`AM_CHILD_OF`／`AM_CHILD_SPAWN_ID`／`AM_CHILD_TOKEN` 在保留清單內，且非 child bot 的 pane env 一律帶空字串（所有讀者都把空值當未設），child bot（`managed_by=child`）的這三鍵由 shim 在 spawn 時寫入 pane、不經 daemon `PaneEnv`，daemon 不補空值也不覆寫；不在清單的 `AM_*` 與其他自訂 env 照常保留（`GOCACHE`／`GOMODCACHE` 是 daemon 只在未設時補的預設，不在保留清單）。
   child 建立線同樣保留：herdr shim 在會建 pane 的 `pane split`／`tab create`／`workspace create`（及 `pane new`）剝掉呼叫者自帶的 `--env AM_INSTANCE=…`／`--env AM_DATA_DIR=…`（含 `--env=` 寫法），再照母 pane 的實際值補，母 pane 沒有就不帶。
   `agent start` 的 argv **只剝不補**：herdr 0.8.2 的 `agent start` 沒有 `--env`，補上去就是未知旗標；`--` 之後是 agent CLI 自己的參數，原樣保留。
   但它假設「目標 `--pane` 是 `pane split` 剛開的、帳號早注入了」——漏了那一步或重用一顆沒走過那條路的舊 pane 時，子 agent 會默默吃到預設帳號（issue #57）。
@@ -3715,6 +3715,7 @@ max_input_chars={n}
   （兌成 HttpOnly cookie 後 302 到 `/`，Vite 的 `/@vite/client` 與 HMR websocket 都從 `/` 走，不必改 `base`）。「重新整理」與「在新分頁開」各取一張新票
   （票只能兌一次）。https 管理頁沒設 `public_base_url` → 409 `preview_public_url_required`，網頁不放 iframe、改顯示要設定什麼（不讓混合內容默默被擋）。
   **第一期限制**：同一個瀏覽器同時只有一個遠端預覽有效（cookie 只有一顆，後取的票覆蓋前一顆），網頁在預覽上方常駐說明，回來按「重新整理」重新接上。
+  **授權壽命**：兌票後的預覽授權閒置 30 分鐘過期；每個請求結束時與開著的連線（含 HMR WebSocket）都會續期，有連線時不過期。同時最多 64 顆，超過時先收掉最久沒用、沒有連線的授權（有連線的永不收）。過期或被收掉後請求回 401「預覽授權已失效」，網頁重新取票即可。清理搭在簽發票與兌票時順便做，不另開常駐 goroutine。
   bot 沒在跑（沒有 running 的 run／pane）409 `bot_not_running`：要起新的才需要，pane 要切在它旁邊；接上既有的不需要。
 - **候選目錄**（`candidates`）：目錄取 `bots.cwd`，沒有就用專案路徑；在它底下**有界地往下找**——最多 3 層（`<dir>` 是第 0 層）、
   最多走過 2000 個目錄、最多留 20 個。一個目錄算候選，若有 `vite.config.{ts,mts,js,mjs}`，**或** `package.json` 的 `scripts.dev`
