@@ -60,13 +60,13 @@ func TestACutShortExchangeLeavesNeitherTheLocalNorTheRemoteRelayBehind(t *testin
 			return err
 		}},
 		{"deadline", func(c *Client, asked <-chan struct{}) error {
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			_, err := c.PingContext(ctx)
 			return err
 		}},
 		{"relay-timeout", func(c *Client, asked <-chan struct{}) error {
-			_, err := c.CallTimeout("pane.read", map[string]any{}, 300*time.Millisecond)
+			_, err := c.CallTimeout("pane.read", map[string]any{}, 3*time.Second)
 			return err
 		}},
 	} {

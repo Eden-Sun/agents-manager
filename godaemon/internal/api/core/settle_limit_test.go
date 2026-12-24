@@ -146,6 +146,7 @@ func TestProjectRestoreGetsANewDeadlineAfterRewriteExpires(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	_, err = e.callCtx(ctx, user, patchProject, "PATCH", "/api/projects/p1", `{"path":"/new"}`)
+	<-ctx.Done()
 	if err == nil || !strings.Contains(err.Error(), context.DeadlineExceeded.Error()) || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.Fatalf("error %v, context %v", err, ctx.Err())
 	}

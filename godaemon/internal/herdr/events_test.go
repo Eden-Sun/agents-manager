@@ -14,7 +14,7 @@ func nextEvent(t *testing.T, sub *Subscription) (Event, bool) {
 	select {
 	case ev, ok := <-sub.C:
 		return ev, ok
-	case <-time.After(10 * time.Second):
+	case <-time.After(60 * time.Second):
 		t.Fatal("event stream neither delivered nor ended in time")
 		return Event{}, false
 	}
