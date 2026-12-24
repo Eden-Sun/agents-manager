@@ -4,6 +4,8 @@ import { act, click, mount, setupDom, teardownDom, unmountAll, until } from '../
 import { resetStoreForTest, useStore } from '../store/store'
 import type { Message } from '../api/types'
 import { Bubble } from './ChatPanel'
+import { isBotReport, reportTurnIds } from '../lib/botReport'
+import { CHILD_ALERT_MARK, RESULT_NOTICE_MARK } from '../lib/childNotice'
 
 before(setupDom)
 afterEach(async () => {
@@ -121,5 +123,28 @@ test('tapping a folded report copies the whole report, and the disclosure does n
     assert.equal(toggle(el)!.getAttribute('aria-expanded'), 'true')
   } finally {
     document.execCommand = real
+  }
+})
+
+test('the answer to a daemon notification stays whole, a dispatch report folds, the in-flight turn does not', async () => {
+  setup()
+  const ask = (turn: string, content: string) => reply({ id: `u-${turn}`, turn_id: turn, role: 'user', source: 'web', content, relay_from: 'bot-2', seq: 1 })
+  const list = [
+    ask('result', `${RESULT_NOTICE_MARK}，不是新請求] request_id=r1\n做完了`),
+    reply({ id: 'a-result', turn_id: 'result' }),
+    ask('alert', `${CHILD_ALERT_MARK}子 agent x 已完成一個回合。`),
+    reply({ id: 'a-alert', turn_id: 'alert' }),
+    ask('dispatch', '把 D4 修掉'),
+    reply({ id: 'a-dispatch', turn_id: 'dispatch' }),
+    ask('live', '再修 D5'),
+    reply({ id: 'a-live', turn_id: 'live' }),
+  ]
+  const turns = reportTurnIds(list, 'live')
+  for (const [id, folded] of [['a-result', false], ['a-alert', false], ['a-dispatch', true], ['a-live', false]] as const) {
+    const msg = list.find((x) => x.id === id)!
+    const el = await mount(<Bubble msg={msg} report={isBotReport(msg, turns)} />)
+    assert.equal(el.querySelector('.report-fold') !== null, folded, id)
+    assert.equal(toggle(el) !== null, folded, id)
+    await unmountAll()
   }
 })

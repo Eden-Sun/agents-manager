@@ -1,10 +1,14 @@
 import type { Message } from '../api/types'
 import { relayTurnIds } from '../store/unread'
+import { isDaemonNotice } from './childNotice'
 import { RELAY_PREVIEW_MAX, relayPreview, type RelayPreview } from './relayPreview'
 
 export function reportTurnIds(messages: readonly Message[], inFlightTurnId: string | null): Set<string> {
   const turns = relayTurnIds(messages)
   if (inFlightTurnId) turns.delete(inFlightTurnId)
+  for (const m of messages) {
+    if (m.role === 'user' && m.turn_id && m.relay_from != null && isDaemonNotice(m.content)) turns.delete(m.turn_id)
+  }
   return turns
 }
 

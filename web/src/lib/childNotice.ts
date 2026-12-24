@@ -2,6 +2,12 @@ import type { Message } from '../api/types'
 import { msg, t, tr } from './i18n'
 
 export const CHILD_ALERT_MARK = '[daemon 自動通知，不是 bot_request]'
+export const RESULT_NOTICE_MARK = '[daemon 請求結果通知'
+
+export function isDaemonNotice(content: string): boolean {
+  return content.startsWith(CHILD_ALERT_MARK) || content.startsWith(RESULT_NOTICE_MARK)
+}
+
 export interface ChildNotice { name: string; status: 'done' | 'blocked' }
 
 export function childNotice(msg: Message): ChildNotice | null {

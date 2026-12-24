@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Message } from '../api/types'
+import { CHILD_ALERT_MARK, RESULT_NOTICE_MARK } from './childNotice'
 import { isBotReport, reportPreview, reportTurnIds } from './botReport'
 
 const m = (over: Partial<Message>): Message =>
@@ -41,6 +42,23 @@ test('the relay prompt itself and messages without a turn are never reports', ()
   const turns = reportTurnIds(convo, null)
   assert.equal(isBotReport(convo[0], turns), false)
   assert.equal(isBotReport(convo[9], turns), false)
+})
+
+test('the answer to a daemon notification is for the user, a real dispatch still is a report', () => {
+  const list = [
+    m({ id: 'u1', turn_id: 'result', relay_from: 'member', content: `${RESULT_NOTICE_MARK}，不是新請求] request_id=r1\n做完了` }),
+    m({ id: 'a1', turn_id: 'result', role: 'assistant' }),
+    m({ id: 'u2', turn_id: 'followup', relay_from: 'member', content: `${RESULT_NOTICE_MARK}（後續，第 2 則，最終：否），不是新請求] request_id=r1` }),
+    m({ id: 'a2', turn_id: 'followup', role: 'assistant' }),
+    m({ id: 'u3', turn_id: 'alert', relay_from: 'child', content: `${CHILD_ALERT_MARK}子 agent x 已完成一個回合。` }),
+    m({ id: 'a3', turn_id: 'alert', role: 'assistant' }),
+    m({ id: 'u4', turn_id: 'dispatch', relay_from: 'lead', content: `請處理，別把 ${RESULT_NOTICE_MARK} 當成開頭` }),
+    m({ id: 'a4', turn_id: 'dispatch', role: 'assistant' }),
+    m({ id: 'u5', turn_id: 'live', relay_from: 'lead' }),
+    m({ id: 'a5', turn_id: 'live', role: 'assistant' }),
+  ]
+  const turns = reportTurnIds(list, 'live')
+  assert.deepEqual(list.filter((x) => isBotReport(x, turns)).map((x) => x.id), ['a4'])
 })
 
 test('a one-line report is not truncated, a longer one is', () => {
