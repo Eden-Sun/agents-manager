@@ -1,9 +1,7 @@
 package db
 
 import (
-	"fmt"
 	"slices"
-	"strings"
 )
 
 var TurnActiveStatuses = []string{"queued", "in_flight"}
@@ -38,17 +36,4 @@ func IsLegalTurnTransition(from, to string) bool {
 		}
 	}
 	return false
-}
-
-func TurnStatusGuardDDL() string {
-	allowed := make([]string, 0, len(TurnLegalEdges))
-	for _, e := range TurnLegalEdges {
-		allowed = append(allowed, fmt.Sprintf("(OLD.status='%s' AND NEW.status='%s')", e.From, e.To))
-	}
-	return "CREATE TRIGGER IF NOT EXISTS turns_status_transition BEFORE UPDATE OF status ON turns\n" +
-		"           WHEN OLD.status IS NOT NEW.status\n" +
-		"            AND NOT (" + strings.Join(allowed, "\n                 OR ") + ")\n" +
-		"         BEGIN\n" +
-		"           SELECT RAISE(ABORT, 'illegal turn status transition');\n" +
-		"         END"
 }

@@ -431,19 +431,3 @@ func (s *Service) UncommittedAnswer(t db.Turn, msgID string) *ports.LcError {
 	}
 	return Uncommitted(t.RunID, t.ID, msgID, answer, nil)
 }
-
-func AsUnknown(out ports.PromptOut, err error) (ports.PromptOut, error) {
-	var lc *ports.LcError
-	if !errors.As(err, &lc) || lc.Kind != ports.LcUncommitted || lc.Body["error"] != UncommittedError {
-		return out, err
-	}
-	str := func(k string) string {
-		v, _ := lc.Body[k].(string)
-		return v
-	}
-	delivery := "unknown"
-	if lc.Body["delivery"] == "failed" {
-		delivery = "failed"
-	}
-	return ports.PromptOut{TurnID: ports.TurnID(str("turn_id")), MessageID: str("message_id"), Delivery: delivery}, nil
-}

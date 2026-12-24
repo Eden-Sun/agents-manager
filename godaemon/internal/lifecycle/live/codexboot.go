@@ -7,7 +7,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 const bootVersionRetries = 2
@@ -18,13 +17,6 @@ type BootVersion struct {
 	Store   *db.CoreStore
 	Current func() bool
 	Delay   time.Duration
-}
-
-func SpawnBootVersionRead(ctx context.Context, d BootVersion, kind, botID, runID string, read ScreenRead) {
-	go func() {
-		defer gosafe.Recover("live.SpawnBootVersionRead")
-		RememberBootVersion(ctx, d, kind, botID, runID, read)
-	}()
 }
 
 func RememberBootVersion(ctx context.Context, d BootVersion, kind, botID, runID string, read ScreenRead) {

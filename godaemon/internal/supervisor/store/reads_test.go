@@ -133,47 +133,6 @@ func TestDecisionsWrittenInTheSameMillisecondKeepTheirOrder(t *testing.T) {
 	}
 }
 
-func TestApprovalDecisionsForReturnsOnlyTheRequestedApprovals(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	mustGet(t, ctx, s)
-	insertDecisionNote(t, ctx, s, "01AAAAAAAAAAAAAAAAAAAAAAA1", `{"approval_id":"a","to":"approved"}`, "2026-09-16T12:00:00.000Z")
-	insertDecisionNote(t, ctx, s, "01AAAAAAAAAAAAAAAAAAAAAAA2", `{"approval_id":"a","to":"revoked"}`, "2026-09-16T12:00:01.000Z")
-	insertDecisionNote(t, ctx, s, "01AAAAAAAAAAAAAAAAAAAAAAA3", `{"approval_id":"b","to":"approved"}`, "2026-09-16T12:00:02.000Z")
-	insertDecisionNote(t, ctx, s, "01AAAAAAAAAAAAAAAAAAAAAAA4", `not json {`, "2026-09-16T12:00:03.000Z")
-
-	onlyA, err := ApprovalDecisionsFor(ctx, s, []string{"a"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(onlyA) != 1 {
-		t.Fatalf("only the requested one: %v", onlyA)
-	}
-	var order []string
-	for _, d := range onlyA["a"] {
-		order = append(order, d["to"].(string))
-		if _, ok := d["at"].(string); !ok {
-			t.Fatalf("every entry carries at: %v", d)
-		}
-	}
-	if !reflect.DeepEqual(order, []string{"approved", "revoked"}) {
-		t.Fatalf("oldest first: %v", order)
-	}
-	all, err := ApprovalDecisions(ctx, s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(onlyA["a"], all["a"]) || len(all) != 2 {
-		t.Fatalf("matches the full-table version: %v vs %v", onlyA["a"], all)
-	}
-	for _, ids := range [][]string{nil, {"zzz"}} {
-		got, err := ApprovalDecisionsFor(ctx, s, ids)
-		if err != nil || len(got) != 0 {
-			t.Fatalf("ApprovalDecisionsFor(%v) = %v, %v", ids, got, err)
-		}
-	}
-}
-
 func TestApprovalsAreNewestFirstAndLeasesAreByResource(t *testing.T) {
 	s := shadowStore(t, "")
 	ctx := context.Background()

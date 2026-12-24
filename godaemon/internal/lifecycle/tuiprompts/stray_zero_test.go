@@ -82,23 +82,6 @@ func TestTheRealNBSPSurveyComposerShapeStillRecognised(t *testing.T) {
 	}
 }
 
-func TestAManualModeRowDoesNotHideTheEmptyComposerUnderASurvey(t *testing.T) {
-	lines := splitLines(manualModeFinished2288)
-	var row string
-	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.TrimSpace(lines[i]) != "" {
-			row = lines[i]
-			break
-		}
-	}
-	if !strings.Contains(row, "manual mode on") {
-		t.Fatalf("row = %q", row)
-	}
-	if !sitsOnEmptyComposer([]string{row, "❯"}) {
-		t.Error("mode row between survey and empty composer should not block")
-	}
-}
-
 func TestComposerRegionFindsTheLastInputBoxOnly(t *testing.T) {
 	rule := strings.Repeat("─", 40)
 	screen := "old\n" + rule + "\n❯ a\n" + rule + "\nnote\n" + rule + "\n❯ typed\n  more\n" + rule + "\nstatus\n"

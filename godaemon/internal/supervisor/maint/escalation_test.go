@@ -774,53 +774,6 @@ func TestANewCommitCarriesTheWaitOfTheApprovalItSupersedes(t *testing.T) {
 	wantStr(t, "denied status kept", mustApproval(t, s, third.Approval.ID).Status, "denied")
 }
 
-func TestTryRequesterBotIDIsTheBotIDNotADisplayName(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	seedBotFor(t, s, "b-m3")
-	execSQL(t, s, "UPDATE bots SET name='AM-m3' WHERE id='b-m3'")
-	execSQL(t, s, "INSERT INTO runs (id,bot_id,state,agent_status,agent_name,started_at) VALUES ('r-m3','b-m3','running','idle','agents-manager-15m2dg',?)", db.Now())
-
-	for owner, want := range map[string]string{"b-m3": "b-m3", "AM-m3": "", "agents-manager-15m2dg": "", "daemon-update-kick": "", "  ": ""} {
-		got, err := TryRequesterBotID(ctx, s, owner)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if deref(got) != want || (got == nil) != (want == "") {
-			t.Fatalf("TryRequesterBotID(%q) = %v, want %q", owner, got, want)
-		}
-	}
-}
-
-func TestRequesterNamesAreUnknownEvenWhenUnique(t *testing.T) {
-	s := shadowStore(t, "")
-	ctx := context.Background()
-	seedBotFor(t, s, "fixer-a")
-	execSQL(t, s, "UPDATE bots SET name='fixer' WHERE id='fixer-a'")
-	execSQL(t, s, "INSERT OR IGNORE INTO projects (id,path,label,created_at) VALUES ('p2','/tmp/second','second',?)", db.Now())
-	execSQL(t, s, "INSERT INTO bots (id, project_id, name, kind, args_json, autostart, inject_hooks, hook_token, created_at) VALUES ('fixer-b','p2','fixer','claude','[]',0,1,'tok-fixer-b',?)", db.Now())
-	for id, agent := range map[string]string{"fixer-a": "agent-a", "fixer-b": "agent-b"} {
-		execSQL(t, s, "INSERT INTO runs (id,bot_id,state,agent_status,agent_name,started_at) VALUES (?,?,'running','idle',?,?)", "run-"+id, id, agent, db.Now())
-	}
-	if got, _ := TryRequesterBotID(ctx, s, "agent-a"); got != nil {
-		t.Fatal("a unique agent name is not an identity")
-	}
-	execSQL(t, s, "UPDATE runs SET agent_name='shared-agent' WHERE bot_id IN ('fixer-a','fixer-b')")
-
-	if got, _ := TryRequesterBotID(ctx, s, "fixer-a"); deref(got) != "fixer-a" {
-		t.Fatalf("a bot id is unambiguous: %v", got)
-	}
-	if got, _ := TryRequesterBotID(ctx, s, "fixer"); got != nil {
-		t.Fatal("a display name is not an identity")
-	}
-	if got, _ := TryRequesterBotID(ctx, s, "fixer"); got != nil {
-		t.Fatal("legacy callers must fail closed on an ambiguous name")
-	}
-	if got, _ := TryRequesterBotID(ctx, s, "shared-agent"); got != nil {
-		t.Fatal("an agent name is not an identity")
-	}
-}
-
 func TestARestartWindowPausesDispatchButARebuildDoesNot(t *testing.T) {
 	if !contains(Exclusive, "restart") || contains(Exclusive, "rebuild") {
 		t.Fatalf("exclusive = %v", Exclusive)

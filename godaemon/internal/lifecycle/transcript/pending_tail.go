@@ -40,15 +40,3 @@ func ClaudePendingTailForSession(ctx context.Context, site Site, roots []string,
 	_, body, ok, err := claudeRemoteTailMax(ctx, site, roots, sid, use, max)
 	return body, ok, err
 }
-
-func ClaudePendingTail(ctx context.Context, h Host, site Site, bot BotRow, run RunRow, max int64) (string, bool, error) {
-	sid, ok := h.HerdrSession(ctx, run)
-	if !ok || !ValidSessionID(sid) {
-		return "", false, nil
-	}
-	roots, err := h.ClaudeRoots(ctx, bot, run)
-	if err != nil {
-		return "", false, err
-	}
-	return ClaudePendingTailForSession(ctx, site, roots, sid, derefOptional(run.TranscriptPath), max)
-}
