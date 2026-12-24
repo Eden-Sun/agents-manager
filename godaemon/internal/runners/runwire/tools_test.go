@@ -70,6 +70,24 @@ func TestToolsAdapterReadsTheDetectionCacheLikeRust(t *testing.T) {
 	}
 }
 
+func TestTheDefaultAgyAccountCountsAsLoggedOutWhenTheToolIs(t *testing.T) {
+	a := testTools()
+	if a.LoggedOut("local", "ag0") {
+		t.Fatal("an unknown login state is not logged out")
+	}
+	no := false
+	view := a.View.(toolsView)
+	agy := view["local"].Tools["agy"]
+	agy.LoggedIn = &no
+	view["local"].Tools["agy"] = agy
+	if !a.LoggedOut("local", "ag0") {
+		t.Fatal("the built-in default account follows the tool's login state")
+	}
+	if a.LoggedOut("local", "ag2") || a.LoggedOut("local", "nope") {
+		t.Fatal("a named identity keeps its own state")
+	}
+}
+
 func TestKindPrefsReadTheShadowPrefsTables(t *testing.T) {
 	core, raw := shadow(t)
 	if _, err := raw.Exec("INSERT INTO kind_prefs (host, kind, disabled, updated_at) VALUES ('local','agy',1,'t'),('local','codex',0,'t')"); err != nil {
