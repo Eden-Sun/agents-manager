@@ -1334,3 +1334,29 @@ func (s *Service) Ticket(ctx context.Context, botID string, h http.Header, host 
 	tok := s.d.Proxy.issue(botID, t.ID, origin, secure)
 	return map[string]any{"url": base + EnterPath + "?t=" + tok, "expires_in": int64(TicketTTL / time.Second), "single_preview": true}, nil
 }
+
+func (s *Service) FilePage(ctx context.Context, botID, name string, h http.Header, host string) (map[string]any, error) {
+	if s.d.SnapshotOnly {
+		return nil, conflictErr("preview_not_running", map[string]any{"bot_id": botID})
+	}
+	if !s.d.Proxy.ProbeFile(ctx, botID, name) {
+		return nil, notFoundErr("file")
+	}
+	origin, ok := UIOrigin(h, host)
+	if !ok {
+		return nil, badErr("無法從 Origin／Host 判斷管理頁的網址")
+	}
+	cfg := s.d.Settings.Preview(ctx)
+	base, ok := cfg.Base()
+	if !ok {
+		if strings.HasPrefix(origin, "https://") {
+			return nil, conflictErr("preview_public_url_required", map[string]any{"bot_id": botID, "proxy_port": cfg.Port()})
+		}
+		base = fmt.Sprintf("http://%s:%d", OriginHost(origin), cfg.Port())
+	}
+	tok, ok := s.d.Proxy.IssueFileTicket(botID, name)
+	if !ok {
+		return nil, conflictErr("preview_not_running", map[string]any{"bot_id": botID})
+	}
+	return map[string]any{"url": base + EnterPath + "?t=" + tok, "expires_in": int64(TicketTTL / time.Second)}, nil
+}

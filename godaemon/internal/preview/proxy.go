@@ -49,11 +49,13 @@ type ExternalAccess interface {
 }
 
 type ticket struct {
-	botID    string
-	tunnelID string
-	origin   string
-	secure   bool
-	expires  time.Time
+	botID       string
+	tunnelID    string
+	origin      string
+	secure      bool
+	expires     time.Time
+	fileSession string
+	fileRel     string
 }
 
 type session struct {
@@ -68,10 +70,11 @@ func (s *session) expired(now time.Time) bool {
 }
 
 type proxyState struct {
-	mu       sync.Mutex
-	tunnels  map[string]Tunnel
-	tickets  map[string]ticket
-	sessions map[string]*session
+	mu           sync.Mutex
+	tunnels      map[string]Tunnel
+	tickets      map[string]ticket
+	sessions     map[string]*session
+	fileSessions map[string]*fileSession
 }
 
 type Proxy struct {
@@ -80,6 +83,7 @@ type Proxy struct {
 	now    func() time.Time
 	random io.Reader
 	st     *proxyState
+	files  FileSource
 
 	transport *http.Transport
 }
@@ -101,7 +105,7 @@ func newProxy(ops TunnelOps, access ExternalAccess, snapshotOnly bool) (*Proxy, 
 		access: access,
 		now:    time.Now,
 		random: rand.Reader,
-		st:     &proxyState{tunnels: map[string]Tunnel{}, tickets: map[string]ticket{}, sessions: map[string]*session{}},
+		st:     &proxyState{tunnels: map[string]Tunnel{}, tickets: map[string]ticket{}, sessions: map[string]*session{}, fileSessions: map[string]*fileSession{}},
 	}
 	if snapshotOnly {
 		return p, nil
@@ -427,6 +431,18 @@ func (p *Proxy) enter(w http.ResponseWriter, rawQuery string) {
 	}
 	sess, secure, ok := "", false, false
 	if found {
+		if sid, rel, isFile, fileOK := p.takeFileTicket(tok); isFile {
+			if !fileOK {
+				plain(w, http.StatusUnauthorized, "預覽票無效或已過期，回 AG Man 重新開預覽。")
+				return
+			}
+			h := w.Header()
+			h.Set("Referrer-Policy", "no-referrer")
+			h.Set("Cache-Control", "no-store")
+			h.Set("Location", FilePrefix+sid+"/"+escapedRel(rel))
+			plain(w, http.StatusFound, "")
+			return
+		}
 		sess, secure, ok = p.redeem(tok)
 	}
 	if !ok {
@@ -441,6 +457,10 @@ func (p *Proxy) enter(w http.ResponseWriter, rawQuery string) {
 func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 	if r.URL.EscapedPath() == EnterPath {
 		p.enter(w, r.URL.RawQuery)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, FilePrefix) {
+		p.serveFile(w, r)
 		return
 	}
 	tok, ok := cookieToken(r.Header)

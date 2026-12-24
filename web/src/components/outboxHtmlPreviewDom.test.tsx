@@ -29,13 +29,14 @@ before(async () => {
       close() { state.closed = true },
       get opener() { return state.opener },
       set opener(v: unknown) { state.opener = v },
-      location: { get href() { return state.href }, set href(v: string) { state.href = v } },
+      location: { get href() { return state.href }, set href(v: string) { state.href = v }, replace(v: string) { state.href = v } },
     } as unknown as Window
   }) as typeof window.open
   globalThis.fetch = ((input: string) => {
     const url = String(input)
     fetched.push(url)
     if (url.startsWith('blob:')) return Promise.resolve(new Response(HTML, { status: 200, headers: { 'content-type': 'application/octet-stream' } }))
+    if (url.includes('/outbox/file-page')) return Promise.resolve(json({ url: 'http://127.0.0.1:7800/__agm_preview/enter?t=tok' }))
     if (url.includes('/outbox/file')) return Promise.resolve(new Response(HTML, { status: 200, headers: { 'content-type': 'application/octet-stream' } }))
     return Promise.resolve(json({
       dir: '/x', reason: null, ttl_secs: 3600, kept: false,
@@ -84,7 +85,7 @@ test('.html／.htm 與 .txt 有 ↗，.svg 與未列副檔名沒有；title 相�
   assert.equal(previewBtn('chart.html')!.title, '開新分頁預覽（不下載）')
 })
 
-test('點 .html 的 ↗：產生 type=text/html 的 blob、新分頁（opener=null）直接導到它，不是 iframe；分頁關閉後 revoke', async () => {
+test('點 .html 的 ↗：先開分頁再導去預覽代理的 ticket URL，不下載檔案、不建 blob', async () => {
   useStore.setState({ selectedProjectId: null, selectedBotId: 'a', bots, previews: {} } as never)
   await mount(<OutboxFiles />)
   await until(() => document.querySelectorAll('button.outbox-file').length === 5, '清單載入')
@@ -93,20 +94,10 @@ test('點 .html 的 ↗：產生 type=text/html 的 blob、新分頁（opener=nu
   await settle()
   const o = opened!
   assert.equal(o.opener, null, 'w.opener 被切斷')
-  const html = created.find((b) => b.type.startsWith('text/html'))
-  assert.ok(html, '有一個 text/html 的 blob')
-  assert.equal(html!.type, 'text/html;charset=utf-8')
-  assert.equal(await html!.text(), HTML, '內容原封不動（含外部 script），不包殼、不加 CSP')
-  assert.ok(o.href.startsWith('blob:test-'), `分頁導到 blob URL：${o.href}`)
-  const fileReq = fetched.find((u) => u.includes('/outbox/file'))!
-  assert.ok(fileReq.includes('chart.html') && !fileReq.includes('inline=1'))
-  assert.ok(revoked.length >= 1, '原本取檔的 blob URL 已釋放')
-  assert.ok(!revoked.includes(o.href), '分頁還開著，預覽用的 blob URL 不能先被收掉')
-  polls.forEach((p) => p())
-  assert.ok(!revoked.includes(o.href), '分頁還開著：輪詢不收')
-  o.closed = true
-  polls.forEach((p) => p())
-  assert.ok(revoked.includes(o.href), '分頁關閉後釋放')
+  assert.equal(o.href, 'http://127.0.0.1:7800/__agm_preview/enter?t=tok', `分頁導到預覽代理：${o.href}`)
+  assert.ok(fetched.some((u) => u.includes('/outbox/file-page')), '先 POST file-page 拿代理 URL')
+  assert.ok(!fetched.some((u) => u.includes('/outbox/file?path=')), '不經下載 API 取檔')
+  assert.ok(!created.some((b) => b.type.startsWith('text/html')), '沒有 text/html 的 blob')
 })
 
 test('其他副檔名（.txt）行為不變：走 inline 下載，不重包成 text/html', async () => {

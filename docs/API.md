@@ -169,6 +169,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | DELETE | `/api/bots/{id}/outbox/file` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/outbox/ticket` | User-only；Bot 與 AGM role 均 → 403 `user_only`；mint 短期 inline ticket（見下「outbox ticket」） |
 | GET | `/api/outbox-ticket/{ticket}/{name}` | 自我認證：ticket 為 HMAC 簽章的短期憑證，URL 不帶 UI token 也可讀；無效／過期 → 403 `invalid_ticket` |
+| POST | `/api/bots/{id}/outbox/file-page` | User-only；Bot 與 AGM role 均 → 403 `user_only`；mint 遠端預覽代理上的一次性檔案頁 ticket（見下「outbox 檔案頁」） |
 | GET | `/api/bots/{id}/pending-question` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/preview` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/share` | User-only；Bot／Service principal（含 AGM role Bot）→ 403 `user_only` |
@@ -1386,6 +1387,14 @@ outbox 分享的主路是前端先抓好檔案、點擊時直接 `navigator.shar
 - `POST`（僅 User）body `{"name":"<相對路徑>","inline":true}`，先以與下載相同的 bot／路徑檢查驗證檔案存在（遠端 bot 只驗 bot 與主機可達，實際檔案在 GET 時才以遠端下載驗證）。回 `{"url":"/api/outbox-ticket/<token>/<urlencoded basename>"}`。
 - token 為 daemon 啟動時生成的 32-byte 隨機 HMAC-SHA256 key 簽名（in-memory，不進 DB；daemon 重啟後舊 ticket 失效），payload 含 `{bot_id,name,inline,exp}`，TTL 2 分鐘、TTL 內可重複使用（PDFKit 可能 range／二次 GET）。
 - `GET` 自我認證、不需要 UI token：驗簽章、過期、且 URL 的 basename 必須等於簽名檔名的 basename，不符一律 `403 {"error":"forbidden","reason":"invalid_ticket"}`。通過後以與一般下載相同的串流規則送出（含遠端主機），`inline` 且在白名單內才回 `Content-Disposition: inline`；其餘（xlsx、docx、zip、html、svg 等）一律 `attachment`，MIME 同下載（`.html`/`.svg` 等永不 inline）。
+
+### outbox 檔案頁：`POST /api/bots/{id}/outbox/file-page`
+
+html 預覽在遠端預覽代理的 origin 上以完整頁面開啟（SPEC「bot 給你的檔案」、UI-DECISIONS「outbox 的 .html 預覽」）：
+
+- `POST`（僅 User）body `{"name":"<相對路徑>"}`，先驗檔案存在（與下載相同的 bot／路徑檢查；遠端 bot 經遠端下載驗證），不存在回 404 `{"error":"not_found","what":"file"}`。回 `{"url":"<代理 base>/__agm_preview/enter?t=<ticket>","expires_in":60}`，base 為 `[preview] public_base_url`，沒設時用管理頁 Origin 的 host 加代理 port（預設 7800）。
+- https 管理頁且未設 public_base_url 回 409 `{"reason":"preview_public_url_required","proxy_port":<代理 port>}`（與遠端預覽相同）；這時前端不退回 blob，提示設定方法並改走下載。
+- ticket 一次兌換（60 秒 TTL）：代理 302 到 `/__agm_file/<session>/<相對路徑>` 並帶 `Referrer-Policy: no-referrer`、`Cache-Control: no-store`。session 為 256-bit hex 隨機值、綁該 bot、閒置 30 分鐘過期、上限 64 個；只服務該 bot 的 outbox（本機與遠端 bot 相同），沿用下載的路徑檢查、不跟出 outbox 的符號連結、不列目錄、64 MiB 上限。.html／.htm 以 `text/html; charset=utf-8` 且不帶沙箱 CSP 送出（頁面 script 要執行），其餘類型用下載的 MIME。session 不轉送上游、不寫 log；過期或檔案已刪回 404 純文字頁叫使用者回 AG Man 重開。分享用 bot 的檔案與今天相同：能看見該檔案的使用者可開，mint 本身僅 User。
 
 ### `DELETE /api/bots/{id}/outbox/file?path=<相對路徑>`
 

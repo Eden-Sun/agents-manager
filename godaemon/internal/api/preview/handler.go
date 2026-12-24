@@ -1,6 +1,8 @@
 package preview
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"sync/atomic"
 
@@ -31,6 +33,28 @@ func Current() *Assembled {
 
 func init() {
 	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/preview/ticket", "preview", deps.UserOnly, http.HandlerFunc(serveTicket))
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/outbox/file-page", "preview", deps.UserOnly, http.HandlerFunc(serveFilePage))
+}
+
+func serveFilePage(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	if err := dec.Decode(&body); err != nil || body.Name == "" {
+		apierr.JSON(w, http.StatusBadRequest, map[string]any{"error": "bad_request", "message": "name required"})
+		return
+	}
+	a := wired(w)
+	if a == nil {
+		return
+	}
+	out, err := a.Service.FilePage(r.Context(), r.PathValue("id"), body.Name, r.Header, r.Host)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	apierr.JSON(w, http.StatusOK, out)
 }
 
 func serveTicket(w http.ResponseWriter, r *http.Request) {

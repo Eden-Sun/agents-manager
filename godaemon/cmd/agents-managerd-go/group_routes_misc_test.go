@@ -61,6 +61,7 @@ var miscGroupRoutes = map[string][]string{
 		"POST /api/bots/{id}/preview",
 		"DELETE /api/bots/{id}/preview",
 		"POST /api/bots/{id}/preview/ticket",
+		"POST /api/bots/{id}/outbox/file-page",
 	},
 	"build": {
 		"POST /build-slots/acquire",

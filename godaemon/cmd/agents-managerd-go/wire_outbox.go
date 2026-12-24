@@ -8,7 +8,9 @@ import (
 
 	apioutbox "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	outboxremote "github.com/Eden-Sun/agents-manager/godaemon/internal/outbox/remote"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -120,6 +122,35 @@ func (r liveOutboxConn) ExecStdin(ctx context.Context, script string, data []byt
 		return nil, errors.New(res.Stderr)
 	}
 	return []byte(res.Stdout), nil
+}
+
+type previewFileSource struct{ c *core }
+
+func (s previewFileSource) OpenFile(ctx context.Context, botID, rel string) (io.ReadCloser, string, bool) {
+	d := deps.Current()
+	if d == nil {
+		return nil, "", false
+	}
+	if s.c.rt.Mode == ports.ModeLive {
+		env := liveOutboxEnv(s)
+		target, err := outboxremote.ResolveTarget(ctx, env, botID)
+		if err == nil && target != nil {
+			dl, err := outboxremote.File(ctx, target, rel, false)
+			if err != nil || dl == nil {
+				return nil, "", false
+			}
+			return dl.Body, outbox.MimeOf(dl.Name), true
+		}
+	}
+	f, name, ok := outbox.OpenDownload(d.DataDir, botID, rel)
+	if !ok {
+		return nil, "", false
+	}
+	if _, ok := outbox.DownloadSize(f); !ok {
+		f.Close()
+		return nil, "", false
+	}
+	return f, outbox.MimeOf(name), true
 }
 
 func (r liveOutboxConn) Stream(ctx context.Context, script string, stdin []byte) (io.ReadCloser, error) {

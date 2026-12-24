@@ -288,6 +288,7 @@ func wirePreview(c *core) error {
 	if err != nil {
 		return err
 	}
+	proxy.SetFileSource(previewFileSource{c})
 	svc, err := preview.New(preview.Deps{
 		Store:        c.store,
 		Envs:         envs,

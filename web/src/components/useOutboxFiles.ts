@@ -2,6 +2,8 @@ import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
 import type { OutboxFile } from '../api'
+import { ApiError } from '../api/types'
+import { previewReasonText } from '../api/preview'
 import {
   downloadFailure,
   isStandalonePwa,
@@ -144,11 +146,16 @@ export function useOutboxFiles() {
         attempted = file
         const from = file.owner ?? botId
         if (mode === 'preview' && shouldUseOutboxTicketForPdf(file.name)) return api.outboxFileTicketUrl(from, file.name, true)
-        if (mode === 'preview' && isHtmlFile(file.name)) return api.outboxHtmlUrl(from, file.name)
+        if (mode === 'preview' && isHtmlFile(file.name)) return api.outboxFilePageUrl(from, file.name)
         return api.outboxFileUrl(from, file.name, mode === 'preview')
       }, markMissing)
       onUrl(url)
     } catch (error) {
+      const publicUrlReason = error instanceof ApiError ? String(error.body.reason ?? '') : ''
+      if (mode === 'preview' && publicUrlReason === 'preview_public_url_required' && error instanceof ApiError) {
+        notify('error', previewReasonText(publicUrlReason, error.body) ?? t('這一頁是 https，而預覽代理是 http，請在 config.toml 設 [preview] public_base_url 後再開。'))
+        throw error
+      }
       const { text, gone } = downloadFailure(attempted.name, error, attempted.kept ?? (attempted.owner === undefined && kept))
       if (botRef.current === botId) {
         if (gone) {
@@ -202,7 +209,7 @@ export function useOutboxFiles() {
 
     try {
       await transfer(row, 'preview', (url) => {
-        const ticket = url.startsWith('/api/outbox-ticket/')
+        const ticket = url.startsWith('/api/outbox-ticket/') || /^https?:\/\//.test(url)
         try {
           if (ticket) w.location.replace(url)
           else w.location.href = url
@@ -219,10 +226,13 @@ export function useOutboxFiles() {
           URL.revokeObjectURL(url)
         }, 30_000)
       })
-    } catch {
+    } catch (error) {
       try {
         w.close()
       } catch {}
+      if (error instanceof ApiError && String(error.body.reason ?? '') === 'preview_public_url_required') {
+        void download(row)
+      }
     }
   }
 

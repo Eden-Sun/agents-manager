@@ -1470,6 +1470,10 @@ export class MockTransport implements Transport {
       const name = typeof body === 'object' && body !== null && 'name' in body ? String(body.name) : ''
       return { url: await this.blobUrl(`/bots/${seg[1]}/outbox/file?path=${encodeURIComponent(name)}`) }
     }
+    if (method === 'POST' && seg[0] === 'bots' && seg[2] === 'outbox' && seg[3] === 'file-page' && seg.length === 4) {
+      const name = typeof body === 'object' && body !== null && 'name' in body ? String(body.name) : ''
+      return { url: await this.blobUrl(`/bots/${seg[1]}/outbox/file?path=${encodeURIComponent(name)}`) }
+    }
     if (method === 'GET' && seg[0] === 'bots' && seg[2] === 'outbox' && seg.length === 3) {
       return this.outbox(decodeURIComponent(seg[1]))
     }
