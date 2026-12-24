@@ -1,6 +1,6 @@
 # Go 版 daemon 的 SQLite 驅動
 
-Go 遷移 P0 W2（#2346）。量測日期 2026-12-07。這份只講 SQLite 驅動與寫入通道；路由接手與群組見 [GO-DAEMON.md](GO-DAEMON.md)。
+Go 遷移 P0 W2（#2346）。量測日期 2026-12-07。這份只講 SQLite 驅動與寫入通道；文中與 Rust 的對照是量測當時的紀錄，Rust daemon 已自 main 移除。
 
 ## 結論
 
@@ -153,8 +153,8 @@ schema 掃描（`TestSchemaHasNoWriteFromAnAllowedTableIntoAForbiddenOne`）：�
 ### 交易時間上限與寫入讓步
 
 - 每筆寫入交易的上限是 **2 秒**（`writeTxBudget`），從 BEGIN 到 commit 為止，超過就回 `ErrWriteTxBudget`（`errors.Is` 可判）、整筆回滾。進交易前等寫入通道（見下）的時間不算在內。
-- 寫入通道（`writeLane`）：同一個 `*sql.DB` 的交易以 channel 信號量一次一筆進入；每筆 commit 後，下一筆 BEGIN 前至少留 **5 ms**（`writeYield`）的空檔，讓等鎖的 Rust 有機會拿到鎖。空檔期間連線已還給池，沒有握著鎖。
-- 為什麼是 5 ms：SQLite 的 busy handler 是固定間隔的 sleep 重試（約 1→100 ms），不會在鎖釋放的瞬間被喚醒。Go 沒有空檔就會立刻重新搶鎖，Rust 的 `busy_timeout` 會被吃光；空檔太小（1–2 ms）在實測中仍有偶發的 1 秒尾巴。下面的掃描說明為什麼 5 ms 是實測的甜蜜點。
+- 寫入通道（`writeLane`）：同一個 `*sql.DB` 的交易以 channel 信號量一次一筆進入；每筆 commit 後，下一筆 BEGIN 前至少留 **5 ms**（`writeYield`）的空檔，讓別的行程裡等鎖的寫入者有機會拿到鎖。空檔期間連線已還給池，沒有握著鎖。
+- 為什麼是 5 ms：SQLite 的 busy handler 是固定間隔的 sleep 重試（約 1→100 ms），不會在鎖釋放的瞬間被喚醒。沒有空檔就會立刻重新搶鎖，對方的 `busy_timeout` 會被吃光；空檔太小（1–2 ms）在實測中仍有偶發的 1 秒尾巴。下面的掃描說明為什麼 5 ms 是實測的甜蜜點。
 - `SQLiteCode` 回傳主代碼（`code & 0xff`），所以 `SQLITE_BUSY`（5，含 517 BUSY_SNAPSHOT）與 `SQLITE_CONSTRAINT`（19，含外鍵、唯一鍵）都能直接比對；`SQLiteExtendedCode` 保留原始擴充代碼。
 
 ### 雙行程壓測

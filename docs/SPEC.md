@@ -354,7 +354,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
   **鎖順序**：刪除是唯一會同時持多把 per-bot 鎖的路徑，兩支 DELETE 都「依 id 排序、一次拿齊」（`DELETE /api/bots/:id` 拿 parent＋所有 descendants，拿鎖途中若認領了新 child 就全放掉重來，三次後 409 `children_changed`），再用 locked 版停機；持一把再補拿另一把會與另一支互等成死鎖（ULID 不保證 parent 比 child 小）。
   其他情況真的要刪這麼多就帶 `AM_ALLOW_BULK_DELETE=1` 重啟 daemon：`serve` 啟動時讀一次，**只放行啟動那一次投影**；之後 runtime 的重投不吃這個 env（env 留在行程裡，config 再被外部換掉時照樣擋）。
 - **資料目錄隔離**：資料目錄依序取 `[server] data_dir` > `--config` 所在目錄 > `AM_DATA_DIR` > `~/.config/agents-manager`。非預設的 `--config` **一定**把 SQLite／`ui-token`／spool 帶到設定檔旁邊，不沿用預設目錄；「旁邊」是 `--config` 字面所在的目錄（目錄段照常展開 symlink），`config.toml` 本身是 symlink 時**不**跟到目標目錄（否則指到 dotfiles 的設定檔會悄悄開一顆空 DB）；`AM_DATA_DIR` 與算出來的不一致就拒絕啟動並說明。
-- **Go 獨立模式**需明確指定 `--live`，不能與影子或上游選項混用。未指定時維持前門或影子模式。`--data-dir` 指向既有設定檔所在目錄，預設取 `AM_DATA_DIR` 或預設目錄。獨立模式只在持有同一把單例鎖且既有資料庫結構相符時啟動，監聽本機回環位址，埠取自 `--port` 或 `[server] listen`。啟動復原成功後才接受寫入。
+- **啟動模式**：`serve` 或 `--live` 才是正式模式，不能與影子選項混用（§3.1a）。`--data-dir` 指向既有設定檔所在目錄，預設取 `AM_DATA_DIR` 或預設目錄。正式模式只在持有同一把單例鎖且既有資料庫結構相符時啟動，監聽本機回環位址，埠取自 `--port` 或 `[server] listen`。啟動復原成功後才接受寫入。
 - **同一資料目錄只准一顆 daemon**：啟動時對 `<資料目錄>/daemon.lock` 拿 `flock(LOCK_EX|LOCK_NB)`（拿到才寫自己的 pid 進去），拿不到就拒絕啟動、**不做任何寫入**（重啟時前一顆還在收攤，最多等 5 秒再判定失敗）；鎖綁在 fd 上，行程死掉自動放開。
   順序是**唯讀解析設定 → 建立資料目錄 → 拿鎖 → 才允許建立目錄／寫檔**：`ConfigStore::load` 在設定檔不存在時會寫一份預設 config，那是共用設定，還沒拿到鎖的程序不能碰。拿鎖後重讀的設定若把 `data_dir` 改掉也拒絕啟動（拿著 A 的鎖寫 B 的 DB）。
 - **資料目錄要跟著 bot 與 hook 走**：`hook.sh`／statusLine／grok dispatcher 的 argv 一律寫死 `--data-dir <解析後的資料目錄>`，本機 pane env 另外注入 `AM_DATA_DIR`（`pane_env`），herdr shim 也往子 agent 傳。
@@ -494,6 +494,52 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
     並丟掉那台 `codex --version` 的 5 分鐘快取，不等下一輪巡邏。巡邏自己也把「需安裝」通知寫的起點當成跑著的版本（啟動畫面早被推掉時），磁碟追上就變「已安裝」，不會卡住。
   - cli-update 的範圍重啟會把安裝時捕捉的主機 fence 帶過候選選取、重啟與 #566 deferred follow-up；每次選候選、輪到 bot 重啟前，以及實際送 stop／`agent.start` RPC 時都驗 fence，RPC 與同主機設定切換序列化。主機被移除或同名改指時，該筆以 `superseded` 跳過並記 log，不能按目前設定把同名 host 的 bot 改投到新主機。`already_covered` 只有在正在跑的範圍批次與請求持有同一主機 authority 時才算涵蓋；name-only 呼叫仍沿用 #566 原有的涵蓋規則。
   - cli-update 寫入 `runs.update_notice` 的 CAS 也必須在同一個 HostFence authority gate 內完成；主機改指若先取得 write gate，舊 authority 的 CAS 不得提交；若 CAS 先取得 read gate，改指要等該持久寫入完成。保留 CAS 前後 fence 檢查，供後續步驟判斷是否繼續。
+
+### 3.1a daemon 執行檔、路由登記與行程內契約
+
+**命令列**（`godaemon/cmd/agents-managerd-go`）：
+
+| 命令 | 行為 |
+|---|---|
+| `serve [--config <path>]` | 正式模式。資料目錄是設定檔所在目錄，port 讀 `[server] listen`；內部等同 `--live --data-dir <目錄>`。拿不到 `daemon.lock` 以 `fatal:` 結束。 |
+| `--live [--port] [--data-dir]` | 與 `serve` 同一條路徑，資料目錄與 port 由旗標給（沒給時取 `AM_DATA_DIR`、設定的 `listen`）。不可與 `--shadow-*` 併用。 |
+| `--shadow-db <絕對路徑> --port <port> [--shadow-run]` | 在一份隔離的資料庫複本上建同一套接線，外部依賴用 replay 實作；port 必填且不可是正式或預設 port。`--shadow-run` 另跑啟動復原與背景迴圈。 |
+| `hook`、`statusline`、`herdr-update-check`、`release-triage-check` | 子命令，各自在 `internal/cmd/<名稱>` 以 `cli.Register` 登記；`hook` 見 [HOOK.md](HOOK.md)。 |
+| `--version`／`-V` | 印 `agents-managerd <版本> <commit sha>[-dirty]` 後結束（部署以它核對內嵌的 commit）。 |
+| `--help`／`-h`、`help [子命令]` | 印用法；不認得的子命令結束碼 2。 |
+
+不帶 `serve`、`--live` 或 `--shadow-db` 啟動會直接拒絕。
+
+**路由登記**（`internal/deps`）：路由以 `deps.Route`、`deps.RouteGroup(pattern, group, access, handler)`、`deps.RouteWrite(method, pattern, group, access, handler)` 登記，接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。群組只是分類標籤，已登記的路由一律服務，沒有開關群組的環境變數或設定。`cmd/agents-managerd-go/p2_routes_<領域>_test.go` 的表（`p2_wiring_test.go` 合併成 `p2Groups`）與 `testdata/http_surface/` 是路由清單的 pin：新增或改名路由要同步這兩處與 `internal/auth/policy_table.go`。
+
+**共通回應**：
+
+- 沒有登記的 `/api/*` 路徑回 404 `{"error":"not_found","what":"route"}`。
+- 已登記但走到沒有 Go 實作的分支，回 502 `{"error":"not_handled_in_go","method":…,"path":…}`，並記一行 warning（方法＋路徑，同一條每分鐘最多一行，附被略過的次數）。
+- handler 讀 DB 或設定失敗用 `deps.Fail`：502 `{"error":"upstream","message":…}`；依賴沒接上用 `deps.NotWired`：503 `{"error":"unavailable","reason":"live_not_wired"}`。
+- daemon 自己回的回應帶 `X-AM-Served-By` 標頭（`deps.MarkServed`）。
+
+**鎖的層級**（由外到內，只能往內取）：
+
+1. `appstate.State.DefaultSync`：預設 session 同步（`internal/lifecycle/lcaux`）。
+2. bot 鎖（`appstate.BotLocks`，每 bot 一把）。
+3. DB 寫入交易（`BEGIN IMMEDIATE`）。
+
+- 多顆 bot 鎖只能經 `LockBotsInOrder(ctx, ids)`（`ports.AcquireBotLocksInOrder`：依 id 排序去重後逐顆取，中途取消會放掉已取得的）。持有 bot 鎖時不得再 `LockBot` 別顆，也不得呼叫非 `*Locked*` 入口（會再取同一把鎖）；`*Locked*` 入口要求呼叫端傳入已持有的 `BotLockGuard`。`TryLockBot` 忙就跳過，不等。
+- bot 鎖期間允許 herdr／主機 I/O 與事件發送：同一 bot 的送字靠這把鎖排成一列，不得移到鎖外。
+- `BEGIN IMMEDIATE` 交易內不做 I/O、不等 bot 鎖。
+- 主機 authority gate（`internal/hostauth`，每條連線一把 `sync.RWMutex`）：`RunIfCurrent` 取讀側，`Apply`／`Remove`／`Reconnect` 取寫側。持 bot 鎖時可以取 gate；持 gate 時不得取 bot 鎖，也不得在寫入交易內等 gate。
+- 行程內的表鎖（`BotLocks`、`TimerGens`、`Startup`、`Background`、`hostauth.Manager` 的表）是葉節點：持有期間不取其他鎖、不做 I/O。
+- 所有 `Unlock` 與交易 rollback 一律 `defer`。
+- `appstate.BotLocks` 與測試替身 `portstest.FakeBotLock` 都跑同一組 `portstest.RunBotLockConformance`。
+
+**背景任務**（`appstate.Background`）：
+
+- `Go(ctx, name, fn)`：任務的 ctx 由關機與呼叫端的 ctx 共同取消；HTTP handler 要讓任務脫離請求存活時傳 `context.WithoutCancel(ctx)`。任務內另開 goroutine 一律走 `Background.Go`，不用裸 `go`（panic 才收得到）。
+- 常駐迴圈用 `SpawnRestartable(name, factory)`：panic 後依 1、2、5、15、30 秒退避重啟，factory 正常返回即結束，關機即停。
+- 關機：`Stop()` 後 `WaitFor(30s)`，逾時只回報仍未結束的任務名，不強制中止。
+
+**替身與影子**（`internal/ports`）：外部依賴都經 `ports` 的窄介面，接線收斂在 `ports.RuntimeSet`；每個實作以 `PortMode()` 宣告 `ModeLive` 或 `ModeReplay`，`RuntimeSet.Validate()` 拒絕 nil、混用模式，以及 live 配影子庫或 replay 配正式庫。測試替身在 `internal/ports/portstest`。影子寫池只能由 `db.OpenShadowRW(shadowPath, liveDataDir)` 開出：只開已存在、在暫存目錄下、不在任何資料目錄內、不是正式 DB 的一般檔案（連結數 1）。
 
 ### 3.2 前端
 
@@ -3885,7 +3931,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   shim 在建立會繼承 bot proof 的 pane／child agent 前取得 spawn permit；permit 捕獲目前 host、session 與可選的 active run；managed shell 沒有 active run 時仍可取得 permit，這允許母 CLI 停止後、同 host/session 上仍執行的 child 繼續建立 pane。輪替在讀 descendants 前立起同 daemon 共用的 fence。permit 未完成且未過期（60 秒；`agent start` 帶 `--timeout` 時涵蓋它再加 30 秒、上限 330 秒）時輪替回 409，fence 存在時 shim 不呼叫 herdr；`finish` 確認 host、session 與 active run 仍符合 permit（run 仍缺席可完成；run 出現或 ID 改變、host/session 改變則拒絕），再用捕獲的 herdr session 呼叫 `pane.get` 確認 pane 存在（空 shell pane 不要求已有 agent），原子綁定唯一 `pane_id` 並登記到 `panes` inventory 才釋放 permit。找不到 pane 時回 503 並保留 permit，允許相同 pane id 重試。同一 permit 並行重送不能登記第二個 pane，finish 註冊期間的 abort 不會釋放它；登記失敗保留 pane 綁定，只有相同 pane id 可重試（不同 id 回 409）。herdr 失敗且沒有新 pane id、或 shim 被中斷，走 `POST /relay/spawn/abort` 釋放（#664）。Bot 或 DB 讀取失敗時 spawn／rotation 都 fail closed。遠端 bot 以 `AM_DAEMON_URL` 取得 permit；沒有位址或 daemon 不可達時拒絕開 child。
 
 ### 7.3 WebSocket `/ws`
-- Go 正式模式使用同一顆 core 的事件匯流排推播。守門關閉、UI token 失效、資料庫換檔或 core 關機時，中斷該 core 已升級的連線。資料庫換檔後由新 core 接手連線。Go 前門模式繼續轉給 Rust。
+- 使用同一顆 core 的事件匯流排推播。守門關閉、UI token 失效、資料庫換檔或 core 關機時，中斷該 core 已升級的連線。資料庫換檔後由新 core 接手連線。
 - 事件帶遞增 `seq`（記憶體，daemon 重啟從 0）。客戶端帶 `?since=`；daemon 保留最近 200 則，補不齊或 seq 倒退 → `{"type":"resync","seq":<現在的 seq>}`（lag 掉的那條也一樣帶 seq），客戶端重新 `GET /state` 與訊息，並整份重拉只靠事件維持的資料（額度、輸入框草稿、身份停用名單；身份停用與草稿在重連時也重拉）。重連／`resync` 後也會遞增排程 revision，讓已掛載的排程列表與詳情重新讀取；正常 `schedules_changed` 仍按專案與排程 id 精準刷新。
   `App::emit` 在送進 live bus 與 replay ring 前，遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫）；只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位。像 `service_tokens` 這類憑證集合不能只因鍵名以 `_tokens` 結尾就放行。
   **心跳**（issue #760）：daemon 每 20 秒送 `{"type":"ping"}`（無 seq、不進環）；客戶端前景裡 60 秒沒收到任何幀、或切回前景時靜默超過 35 秒，就判定半開並主動重連，重連走既有的 `since`／resync。　**只在這個分頁見過 `ping` 之後才用靜默判半開**（舊 daemon 不送心跳，安靜時整條線沒有幀；不加這個條件的話舊 daemon 搭新前端閒置每分鐘重連、整份重抓 state 與對話）；旗標跨重連保留。
@@ -5870,7 +5916,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   「還在 pending、`claimed_by='patrol'`、沒有任何送達痕跡、沒人 ack」的列放回路由表（`mark_delivered` 寫 claim 時一定
   同時寫送達痕跡，所以這種列只可能出自那次回填），真的被角色收走或結案的工作一律不碰。
 - **一件事只有一個角色**：擁有者的定義是 `COALESCE(claimed_by, role)`——送出去之後看實際收的人，還沒送就看路由表。
-  這個字串只有**一份**（`roles::OWNER`），Rust 側的同一份是 `roles::owner` / `roles::owner_or_default`
+  這個規則在程式側是 `ownerOrDefault`（`godaemon/internal/supervisor/store/roles_inbox.go`）
   （兩欄都空時一律 `patrol`）；待送查詢、`ack` 的守衛、UI 過濾、改派、協調者面板的計數、**兩個 incident 探針**
   （`notify_exhausted`／`responder_undeliverable`）與 §18.15 的 notify 回合歸屬全部走它，有一條原始碼掃描測試擋新的字面寫法。
   抄第二份就是 issue #504：`exhausted_inbox` 寫成 `COALESCE(role, 'patrol')`，於是「`role='responder'` 而 `claimed_by='patrol'`」
