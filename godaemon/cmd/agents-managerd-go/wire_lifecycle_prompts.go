@@ -44,6 +44,7 @@ func wireLifecyclePrompts(c *core) error {
 	var err error
 	if p.rmConfirm, err = rmconfirm.New(rmconfirm.Deps{
 		Store: c.store, Routes: surveyRoutes{c}, Enabled: c.rmAutoApprove, TryBotLock: c.tryBotLock,
+		Announced: func(runID string) bool { return p.dangerous.IsOpen(runID) },
 	}); err != nil {
 		return err
 	}

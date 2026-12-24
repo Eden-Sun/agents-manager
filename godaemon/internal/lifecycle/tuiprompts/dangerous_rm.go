@@ -20,7 +20,7 @@ type DangerousRm struct {
 }
 
 func yesNoOnYes(after []string) bool {
-	if len(after) != 3 || !strings.HasPrefix(normLine(after[2]), "esc to cancel") {
+	if len(after) != 3 || !strings.HasPrefix(stripBox(after[2]), "Esc to cancel · Tab to amend") {
 		return false
 	}
 	for i, want := range []string{"Yes", "No"} {

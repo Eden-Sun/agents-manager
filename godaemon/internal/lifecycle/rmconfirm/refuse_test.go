@@ -1,36 +1,48 @@
 package rmconfirm
 
-import "testing"
+import (
+	"math/rand"
+	"sort"
+	"strings"
+	"testing"
+)
 
 func TestRefusal(t *testing.T) {
 	allowed := []string{
+		"rm -rf ~/project/out/tmp/$X",
+		"D=\"/tmp/claude-1000/x\"; rm -rf $D/*",
+		"export D=/tmp/claude-1000/x; rm -rf $D/*",
 		"rm -f \"${D:?}\"/*.png",
 		"rm -f \"${D:?must be set}\"/$X/*.log",
 		"rm -rf \"${D:?}\"/out/*",
 		"rm -rf \"${D:?}\"/out/$X",
+		"rm -f \"${D:?}/out/x\"",
+		"rm -f \"${D:?}\"/.*",
 		"D=/tmp/claude-1000/x; rm -rf $D/*",
 		"D=/tmp/claude-1000/x && rm -rf \"$D\"/*",
-		"D=/tmp/claude-1000/x\nrm -rf ${D}/*",
-		"export D=/tmp/claude-1000/x; rm -rf $D/*",
-		"D=\"/tmp/claude-1000/x\"; rm -rf $D/*",
-		"D='/tmp/claude-1000/x'; rm -rf $D/*",
+		"export D=/tmp/claude-1000/x; rm -rf ${D}/*",
+		"D=\"/tmp/claude-1000/x\"; rm -rf \"${D}\"/*",
 		"A=/tmp/a/b; B=/var/c/d; rm -rf $A/* $B/e/*",
 		"D=/x; D=/tmp/a/b; rm -rf $D/*",
+		"D=/tmp/a/b; rm -rf $D-old/*",
+		"D=/tmp/a/b;rm -rf \"$D/c\"",
 		"rm -rf /tmp/claude-1000/$X/a",
 		"rm -f /tmp/claude-1000/$X/a.png",
 		"rm -rf /tmp/claude-1000/s/\"$ID\"/*",
-		"rm -rf -- /tmp/a/b/$(cat /tmp/x || echo)",
-		"rm -rf '/var/tmp/my dir'/x/$X",
+		"rm -rf \"/tmp/claude-1000/$X/a\"",
+		"rm -rf /tmp/a/b/x-${N}_y",
+		"rm -rf ~/proj/build/out/$X",
+		"rm -f ~/project/out/$X",
+		"rm -rf /home/ubuntu/project/out/tmp/$X",
 		"rm -rf /var/lib/app/cache/$X",
 		"rm -f /var/lib/$X",
-		"rm -rf ~/project/out/tmp/$X",
-		"rm -f ~/project/out/$X",
-		"rm -rf /home/ubuntu/project/out/tmp/`cat f`",
 		"  rm -rf /tmp/a/b/$X /tmp/c/d/$Y  ",
 		"rm -r -f --verbose /tmp/a/b/$X",
-		"rm -rf /tmp/a/b=c/$X",
+		"rm -rf -- /tmp/a/b/$X",
+		"rm -rf /tmp/a/b/$X -v",
+		"rm -rf /tmp/a/.cache/$X",
 		"rm -rf build/out",
-		"rm -f ./dist/*.map",
+		"rm -f dist/*.map",
 	}
 	refused := []string{
 		"rm -rf \"${HOME:?}\"",
@@ -194,6 +206,97 @@ func TestRefusal(t *testing.T) {
 		"D=/tmp/a/b;; rm -rf $D/*",
 		"D=/tmp/a/b",
 		"local D=/tmp/a/b; rm -rf $D/*",
+		"D=/tmp/claude-1000/x\nrm -rf ${D}/*",
+		"D='/tmp/claude-1000/x'; rm -rf $D/*",
+		"rm -rf -- /tmp/a/b/$(cat /tmp/x || echo)",
+		"rm -rf '/var/tmp/my dir'/x/$X",
+		"rm -rf /home/ubuntu/project/out/tmp/`cat f`",
+		"rm -rf /tmp/a/b=c/$X",
+		"rm -f ./dist/*.map",
+		"rm -rf /tmp/a/b/.'.'/.'.'/.'.'/*",
+		"rm -rf /tmp/a/b/.$X./.$Y./.$Z./*",
+		"rm -rf /tmp/a/b/$X.$Y./*",
+		"rm -rf /tmp/a/b/.\"$X\"./*",
+		"D=/tmp/a/.; rm -rf $D./*",
+		"D=/tmp/a/.; rm -rf $D/*",
+		"D=/tmp/a/b; rm -rf $D./*",
+		"FUNCNAME=/tmp/a/b; rm -rf $FUNCNAME/*",
+		"DIRSTACK=/tmp/a/b; rm -rf $DIRSTACK/*",
+		"GROUPS=/tmp/a/b; rm -rf $GROUPS/*",
+		"SRANDOM=/tmp/a/b; rm -rf $SRANDOM/*",
+		"HISTCMD=/tmp/a/b; rm -rf $HISTCMD/*",
+		"EPOCHSECONDS=/tmp/a/b; rm -rf $EPOCHSECONDS/*",
+		"OPTIND=/tmp/a/b; rm -rf $OPTIND/*",
+		"SHELLOPTS=/tmp/a/b; rm -rf $SHELLOPTS/*",
+		"path=/tmp/a/b; rm -rf $path/*",
+		"status=/tmp/a/b; rm -rf $status/*",
+		"argv=/tmp/a/b; rm -rf $argv/*",
+		"Path=/tmp/a/b; rm -rf $Path/*",
+		"prompt=/tmp/a/b; rm -rf $prompt/*",
+		"PS1=/tmp/a/b; rm -rf $PS1/*",
+		"fpath=/tmp/a/b; rm -rf $fpath/*",
+		"pipestatus=/tmp/a/b; rm -rf $pipestatus/*",
+		"cdpath=/tmp/a/b; rm -rf $cdpath/*",
+		"rm -f \"${path:?}\"/x",
+		"rm -f \"${FUNCNAME:?}\"/x",
+		"rm -f \"${status:?}\"/*.png",
+		"rm -rf /users/me/a/b/$X",
+		"rm -rf /HOME/u/a/b/$X",
+		"rm -rf /Root/a/b/$X",
+		"rm -rf \"${D:?}\"..",
+		"rm -rf \"${D:?}\"*",
+		"rm -rf \"${D:?}\"\"${E:?}\"/x",
+		"rm -f \"${D:?}\"./x",
+		"rm -f \"${D:?}\"/../x",
+		"rm -rf /tmp/a/b/$X/.",
+		"rm -rf /tmp/a/b/./$X",
+		"rm -rf /tmp/a/b//$X",
+		"rm -rf /tmp/a/b/$X/",
+		"rm -rf /tmp/a/*/b",
+		"rm -rf /tmp/a/b/*/$X",
+		"rm -rf \"/tmp/a/b/*\"",
+		"rm -rf \"~/a/b/c/$X\"",
+		"rm -rf /tmp/a/b/$X.bak",
+		"rm -rf /tmp/a/b/.$X",
+		"rm -rf /tmp/a/b/$X$Y",
+		"rm -rf /tmp/a/b/${X}${Y}",
+		"rm -rf /tmp/a/b/\"$X\"x\"$Y\"",
+		"rm -rf /tmp/a/\"b\"/$X",
+		"rm -rf /tmp/a/b/\"x$X\"",
+		"rm -rf /tmp/a/b/[ab]",
+		"rm -rf /tmp/a/b/x,y",
+		"rm -rf /tmp/a/b/x\ty",
+		"rm -rf /tmp/a/b/é",
+		"rm -rf /tmp/a/b/x%y",
+		"rm -rf /tmp/a/b/x^y",
+		"rm -rf /tmp/a/b/x#y",
+		"rm -rf /tmp/a/b/x!y",
+		"rm -rf /tmp/a/b/-x",
+		"rm -rf -- -x/a",
+		"rm -rf /tmp/a/b/+x",
+		"rm -rf /tmp/a/b/~x",
+		"rm -rf /tmp/a/b/x:y",
+		"rm -rf /tmp/a/b/x=y",
+		"rm -rf /tmp/a/b/{x}",
+		"rm -rf /tmp/a/b/${X:?}",
+		"rm -rf /tmp/a/b/\"${X:?a/b}\"",
+		"D=/tmp/a/b; rm -rf /tmp/x/$D",
+		"D=/tmp/a/b; rm -rf x$D/c",
+		"D=/tmp/a/b; rm -rf ~/$D",
+		"D=/tmp/a/b/; rm -rf $D/*",
+		"D=/tmp/a/b.; rm -rf $D./*",
+		"D=/tmp//a; rm -rf $D/*",
+		"D=\"/tmp/a/b; rm -rf $D/*",
+		"D=/tmp/a/b\"; rm -rf $D/*",
+		"D = /tmp/a/b; rm -rf $D/*",
+		"rm",
+		"rm -rf --",
+		"\"rm\" -rf /tmp/a/b/c",
+		"rm \"-rf\" /tmp/a/b/c",
+		"rm -rf /tmp/a/b/c ; ",
+		"; rm -rf /tmp/a/b/c",
+		"rm -rf /tmp/a/b/c & ",
+		"rm -rf \"/tmp/a/b/c",
 	}
 	for _, command := range allowed {
 		if reason := Refusal(command); reason != "" {
@@ -204,5 +307,114 @@ func TestRefusal(t *testing.T) {
 		if Refusal(command) == "" {
 			t.Errorf("%q must be refused", command)
 		}
+	}
+}
+
+func TestSpecialNamesAreOneSortedLowercaseTable(t *testing.T) {
+	if !sort.StringsAreSorted(specialNames) {
+		t.Fatal("specialNames must stay sorted: specialName searches it")
+	}
+	for i, name := range specialNames {
+		if name != strings.ToLower(name) || i > 0 && name == specialNames[i-1] {
+			t.Errorf("%q: lowercase and unique", name)
+		}
+	}
+	for _, name := range []string{
+		"FUNCNAME", "DIRSTACK", "GROUPS", "SRANDOM", "path", "status", "argv", "Path", "IFS", "HOME", "PWD", "TMPDIR",
+		"BASH_SOURCE", "COMP_WORDS", "HISTCMD", "LC_ALL", "ZSH_VERSION", "EPOCHSECONDS", "READLINE_LINE", "PROMPT", "prompt", "PS1", "ps4",
+	} {
+		if !specialName(name) {
+			t.Errorf("%q must be special", name)
+		}
+	}
+	for _, name := range []string{"D", "dir", "OUT", "tmp", "psx", "target_dir"} {
+		if specialName(name) {
+			t.Errorf("%q is an ordinary name", name)
+		}
+	}
+}
+
+func TestWhateverIsAllowedIsDeepAndHasNoDotOrEmptyComponent(t *testing.T) {
+	pieces := []string{
+		"rm", " ", " ", " ", "-rf", "-f", "-r", "--", "/", "/", "/", "/", "~/", "~", ".", ".", "..", "*", "?", "*.png", ".*",
+		"tmp", "var", "home", "Users", "root", "u", "a", "b", "c", "x-1", ".cache", "$X", "${X}", "\"$X\"", "\"${X}\"", "\"${D:?}\"",
+		"\"${D:? no}\"", "$D", "${D}", "\"$D\"", "$HOME", "\"", "D=/tmp/a/b", "D=/tmp", "D=/", "D=/home/u", "D=\"/var/x/y\"",
+		"export ", ";", " && ", "=", ":", "{", "}", "$", "+", "-", "_", "&",
+	}
+	rng := rand.New(rand.NewSource(1))
+	allowed := 0
+	for range 200000 {
+		var b strings.Builder
+		if rng.Intn(3) == 0 {
+			b.WriteString([]string{"D=/tmp/a/b; ", "D=/tmp; ", "D=/home/u/p && ", "export D=/var/x/y/z;"}[rng.Intn(4)])
+		}
+		b.WriteString("rm ")
+		if rng.Intn(2) == 0 {
+			b.WriteString("-rf ")
+		}
+		for n := 1 + rng.Intn(12); n > 0; n-- {
+			b.WriteString(pieces[rng.Intn(len(pieces))])
+		}
+		command := b.String()
+		targets, recursive, reason := decide(command)
+		if reason != "" {
+			continue
+		}
+		allowed++
+		for _, target := range targets {
+			lead := 0
+			for i, p := range target.parts {
+				text := p.pre + p.text + p.suf
+				if p.kind == literal || p.kind == glob {
+					if text == "" || strings.Trim(text, ".") == "" || strings.Contains(text, "..") {
+						t.Fatalf("%q: component %q", command, text)
+					}
+				} else if strings.ContainsAny(text, "./") {
+					t.Fatalf("%q: text beside an expansion %q", command, text)
+				}
+				if p.kind == glob && i != len(target.parts)-1 {
+					t.Fatalf("%q: glob before the last component", command)
+				}
+				if p.kind == literal && lead == i {
+					lead++
+				}
+			}
+			switch target.root {
+			case "/", "~/":
+				floor := 2
+				if target.root == "~/" && recursive {
+					floor = 3
+				}
+				if lead < floor {
+					t.Fatalf("%q: only %d literal components under %s", command, lead, target.root)
+				}
+				if first := strings.ToLower(target.parts[0].text); recursive && target.root == "/" && first != "tmp" && lead < 3 {
+					t.Fatalf("%q: recursive outside /tmp with %d literal components", command, lead)
+				} else if first == "home" || first == "users" || first == "root" {
+					beyond := lead - 2
+					if first == "root" {
+						beyond = lead - 1
+					}
+					if beyond < floor || recursive && beyond < 3 {
+						t.Fatalf("%q: %d literal components beyond the home directory", command, beyond)
+					}
+				}
+			default:
+				if target.parts[0].kind == proven {
+					if len(target.parts) < 2 || recursive && target.parts[1].kind != literal {
+						t.Fatalf("%q: a proven variable with nothing literal after it", command)
+					}
+					continue
+				}
+				for _, p := range target.parts {
+					if p.kind == hole || p.kind == proven {
+						t.Fatalf("%q: relative target with an expansion", command)
+					}
+				}
+			}
+		}
+	}
+	if allowed < 200 {
+		t.Fatalf("only %d generated commands were allowed: the generator no longer exercises the allow path", allowed)
 	}
 }

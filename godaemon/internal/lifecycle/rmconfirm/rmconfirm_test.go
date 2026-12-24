@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
@@ -58,6 +59,8 @@ type rig struct {
 	run        db.Run
 	raw        *sql.DB
 	on, locked bool
+	announced  bool
+	now        time.Time
 }
 
 func newRig(t *testing.T, kind string) *rig {
@@ -90,6 +93,8 @@ func newRig(t *testing.T, kind string) *rig {
 		Store: store, Routes: g.pane,
 		Enabled:    func() bool { return g.on },
 		TryBotLock: func(string) (func(), bool) { return func() {}, !g.locked },
+		Announced:  func(string) bool { return g.announced },
+		Now:        func() time.Time { return g.now },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -254,6 +259,54 @@ func TestOnlyADialogJustAnsweredCountsAsHandled(t *testing.T) {
 	}
 }
 
+func TestSuppressionEndsWhenThePresserCanNoLongerVouchForTheDialog(t *testing.T) {
+	for name, after := range map[string]func(g *rig){
+		"read fails":         func(g *rig) { g.pane.fail = true; g.observe(1) },
+		"window passed":      func(g *rig) { g.now = g.now.Add(handledFor + time.Second) },
+		"setting turned off": func(g *rig) { g.on = false; g.observe(1) },
+		"run stopped": func(g *rig) {
+			if _, err := g.raw.Exec("UPDATE runs SET state='stopping' WHERE id='r'"); err != nil {
+				t.Fatal(err)
+			}
+			g.observe(1)
+		},
+	} {
+		g := newRig(t, "claude")
+		g.pane.show(dialog(t))
+		g.observe(1)
+		if !g.p.Handled("r", shown) {
+			t.Fatalf("%s: pressed, so handled right after", name)
+		}
+		g.now = g.now.Add(handledFor)
+		if !g.p.Handled("r", shown) {
+			t.Fatalf("%s: still inside the window", name)
+		}
+		g.now = g.now.Add(-handledFor)
+		after(g)
+		if g.p.Handled("r", shown) || len(g.pane.keys) != 1 {
+			t.Errorf("%s: still handled, keys %v", name, g.pane.keys)
+		}
+	}
+}
+
+func TestAnAnnouncedDialogIsLeftToTheUser(t *testing.T) {
+	g := newRig(t, "claude")
+	g.announced = true
+	g.pane.show(dialog(t))
+	g.observe(2)
+	if len(g.pane.keys) != 0 || g.p.Handled("r", shown) {
+		t.Fatalf("pressed after the notice: %v", g.pane.keys)
+	}
+	g.announced = false
+	g.locked = true
+	g.observe(1)
+	g.locked, g.announced = false, true
+	g.observe(1)
+	if len(g.pane.keys) != 0 {
+		t.Fatalf("lock busy first, announced meanwhile: %v", g.pane.keys)
+	}
+}
+
 func TestTextBelowTheDialogMeansItIsNotTheLiveDialog(t *testing.T) {
 	rule := strings.Repeat("─", 96)
 	for name, below := range map[string]string{
@@ -263,6 +316,7 @@ func TestTextBelowTheDialogMeansItIsNotTheLiveDialog(t *testing.T) {
 		"another dialog":        " Approve subagent plan?\n ❯ Yes, and switch to default\n   No\n Use arrow keys to navigate · Enter to select\n",
 		"agent output":          "⏺ I quoted the dialog above.\n",
 		"status line":           "  main | bot | Opus 5 31%\n",
+		"another footer":        " Esc to cancel · Tab to amend\n",
 	} {
 		g := newRig(t, "claude")
 		g.pane.show(dialog(t) + "\n" + below)
@@ -276,6 +330,12 @@ func TestTextBelowTheDialogMeansItIsNotTheLiveDialog(t *testing.T) {
 	g.observe(1)
 	if len(g.pane.keys) != 0 {
 		t.Errorf("no footer row: pressed %v", g.pane.keys)
+	}
+	g = newRig(t, "claude")
+	g.pane.show(with(t, " Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt\n", " Esc to cancel\n"))
+	g.observe(1)
+	if len(g.pane.keys) != 0 {
+		t.Errorf("a shorter footer is not the dialog's own: pressed %v", g.pane.keys)
 	}
 }
 

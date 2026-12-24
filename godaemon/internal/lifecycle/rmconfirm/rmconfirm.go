@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/surveydismiss"
@@ -14,6 +15,7 @@ import (
 const (
 	readLines   = 80
 	readVisible = "visible"
+	handledFor  = 12 * time.Second
 )
 
 type Deps struct {
@@ -21,11 +23,14 @@ type Deps struct {
 	Routes     surveydismiss.Routes
 	Enabled    func() bool
 	TryBotLock func(botID string) (unlock func(), ok bool)
+	Announced  func(runID string) bool
+	Now        func() time.Time
 }
 
 type press struct {
 	command string
 	again   bool
+	at      time.Time
 }
 
 type Presser struct {
@@ -35,19 +40,22 @@ type Presser struct {
 }
 
 func New(d Deps) (*Presser, error) {
-	if d.Store == nil || d.Routes == nil || d.Enabled == nil || d.TryBotLock == nil {
+	if d.Store == nil || d.Routes == nil || d.Enabled == nil || d.TryBotLock == nil || d.Announced == nil {
 		return nil, errors.New("rmconfirm: missing dependency")
+	}
+	if d.Now == nil {
+		d.Now = time.Now
 	}
 	return &Presser{d: d, pressed: map[string]*press{}}, nil
 }
 
-type target struct {
+type where struct {
 	pane   string
 	socket string
 	client surveydismiss.Client
 }
 
-func (p *Presser) current(ctx context.Context, expected db.Run) (target, bool) {
+func (p *Presser) current(ctx context.Context, expected db.Run) (where, bool) {
 	var bot *db.Bot
 	var run *db.Run
 	var host string
@@ -61,23 +69,23 @@ func (p *Presser) current(ctx context.Context, expected db.Run) (target, bool) {
 		host, err = db.BotHost(ctx, q, expected.BotID)
 		return err
 	}); err != nil || bot == nil || bot.Kind != "claude" || run == nil {
-		return target{}, false
+		return where{}, false
 	}
 	if run.ID != expected.ID || run.State != "running" || run.PaneID == nil {
-		return target{}, false
+		return where{}, false
 	}
 	session, ok := p.d.Routes.SessionForRun(ctx, *run)
 	if !ok {
-		return target{}, false
+		return where{}, false
 	}
 	client, ok := p.d.Routes.ClientForSession(ctx, host, session)
 	if !ok {
-		return target{}, false
+		return where{}, false
 	}
-	return target{pane: *run.PaneID, socket: client.SocketPath(), client: client}, true
+	return where{pane: *run.PaneID, socket: client.SocketPath(), client: client}, true
 }
 
-func (t target) dialog(ctx context.Context) (rm tuiprompts.DangerousRm, shown, read bool) {
+func (t where) dialog(ctx context.Context) (rm tuiprompts.DangerousRm, shown, read bool) {
 	r, err := t.client.PaneRead(ctx, t.pane, readVisible, readLines)
 	if err != nil || r.PaneID != t.pane || r.Source != readVisible || r.Truncated {
 		return rm, false, false
@@ -93,17 +101,19 @@ func (p *Presser) Observe(ctx context.Context, run db.Run) {
 	}
 	t, ok := p.current(ctx, run)
 	if !ok {
+		p.lapse(run.ID)
 		return
 	}
 	rm, shown, read := t.dialog(ctx)
 	if !read {
+		p.lapse(run.ID)
 		return
 	}
 	if !shown {
 		p.forget(run.ID)
 		return
 	}
-	if p.seenAgain(run.ID, rm.Command) || !Approvable(rm) {
+	if p.seenAgain(run.ID, rm.Command) || !Approvable(rm) || p.d.Announced(run.ID) {
 		return
 	}
 	unlock, ok := p.d.TryBotLock(run.BotID)
@@ -116,7 +126,8 @@ func (p *Presser) Observe(ctx context.Context, run db.Run) {
 		return
 	}
 	now, shown, read := again.dialog(ctx)
-	if !read || !shown || now.Command != rm.Command || !Approvable(now) || !p.d.Enabled() || !p.claim(run.ID, now.Command) {
+	if !read || !shown || now.Command != rm.Command || !Approvable(now) || !p.d.Enabled() || p.d.Announced(run.ID) ||
+		!p.claim(run.ID, now.Command) {
 		return
 	}
 	if err := again.client.PaneSendKeys(ctx, again.pane, []string{"Enter"}); err != nil {
@@ -124,6 +135,7 @@ func (p *Presser) Observe(ctx context.Context, run db.Run) {
 		p.forget(run.ID)
 		return
 	}
+	p.sent(run.ID)
 	slog.Info("dangerous rm: chose \"1. Yes\" on the confirmation (auto-approve is on)", "run", run.ID, "bot", run.BotID, "command", now.Command)
 }
 
@@ -144,15 +156,31 @@ func (p *Presser) claim(runID, command string) bool {
 	if prev := p.pressed[runID]; prev != nil && prev.command == command {
 		return false
 	}
-	p.pressed[runID] = &press{command: command}
+	p.pressed[runID] = &press{command: command, again: true}
 	return true
+}
+
+func (p *Presser) sent(runID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if prev := p.pressed[runID]; prev != nil {
+		prev.again, prev.at = false, p.d.Now()
+	}
+}
+
+func (p *Presser) lapse(runID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if prev := p.pressed[runID]; prev != nil {
+		prev.again = true
+	}
 }
 
 func (p *Presser) Handled(runID, command string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	prev := p.pressed[runID]
-	return prev != nil && prev.command == command && !prev.again
+	return prev != nil && prev.command == command && !prev.again && p.d.Now().Sub(prev.at) <= handledFor
 }
 
 func (p *Presser) forget(runID string) {
