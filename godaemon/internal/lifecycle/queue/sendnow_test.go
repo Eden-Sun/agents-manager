@@ -295,6 +295,8 @@ func TestSteerNeverClosesTheRunningTurn(t *testing.T) {
 	}{
 		{"unproven becomes unverified", sendFake{typing: typed, keys: []error{nil}, confirm: Delivered{Kind: Unproven, Reason: "not_proven_submitted"}}, Delivered{Kind: Unverified}},
 		{"confirm failed", sendFake{typing: typed, keys: []error{nil}, confirmed: errBoom}, Delivered{Kind: Unproven, Reason: "send_now_unconfirmed"}},
+		{"typing refused", sendFake{typingErr: &herdr.HerdrError{}}, Delivered{Kind: NotAttempted, Reason: "pane_send_refused", Retry: true}},
+		{"typing unanswered", sendFake{typingErr: errBoom}, Delivered{Kind: Unproven, Reason: "typing_unanswered"}},
 		{"key refused", sendFake{typing: typed, keys: []error{&herdr.HerdrError{}}}, Delivered{Kind: NotAttempted, Reason: "herdr_refused_key", Retry: true}},
 		{"key unknown", sendFake{typing: typed, keys: []error{errBoom}, landed: []Landed{{Kind: LandedUnknown}}}, Delivered{Kind: Unproven, Reason: "key_unanswered"}},
 		{"submitted early", sendFake{typing: Typing{Done: Delivered{Kind: Submitted}}}, Delivered{Kind: Unproven, Reason: "submitted_before_key"}},
