@@ -25,6 +25,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/spawnhints"
 )
 
 const (
@@ -120,7 +121,11 @@ func (p *Processor) dispatch(ctx context.Context, e *event, eventID *string) (st
 		return "", p.relayAnnounce(ctx, e)
 	case hookrecv.SpawnClaim:
 		if err := p.spawn.ClaimForRun(ctx, ports.BotID(e.bot.ID), ports.RunID(e.kind.ParentRunID), e.kind.PaneID); err != nil {
-			return "", err
+			if !errors.Is(err, spawnhints.ErrPaneHeld) {
+				return "", err
+			}
+			slog.Warn("spawn claim refused; the pane is held by another live bot", "bot", e.bot.Name, "pane", e.kind.PaneID)
+			return "", nil
 		}
 		p.reconcileAfterSpawnHint(ctx, e.bot.ID)
 		return "", nil

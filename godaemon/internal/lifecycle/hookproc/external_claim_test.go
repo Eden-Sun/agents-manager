@@ -1260,6 +1260,16 @@ func TestASpoolSpawnClaimIsRecordedAgainstTheBotThatWroteIt(t *testing.T) {
 	}
 }
 
+func TestASpoolSpawnClaimForAPaneHeldByAnotherLiveBotIsRefused(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.send("c", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:held","parent_run_id":"rc"}`)
+	e.send("o", "claude", `{"hook_event_name":"AmSpawnClaim","pane_id":"w1:held"}`)
+	if got := e.one("SELECT bot_id FROM spawn_claims WHERE pane_id='w1:held'"); got != "c" {
+		t.Fatal("another live bot took the held pane", got)
+	}
+}
+
 func payloadOf(t *testing.T, raw string) any {
 	return body(t, "c", "claude", raw).Payload
 }

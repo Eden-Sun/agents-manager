@@ -3,6 +3,7 @@ package spawnhints
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"maps"
 	"testing"
 	"time"
@@ -113,15 +114,18 @@ func TestAStaleHintIsInvisibleAndGetsPruned(t *testing.T) {
 	}
 }
 
-func TestAClaimOutlivesTheHintWindowAndTheNewestClaimWins(t *testing.T) {
+func TestAClaimOutlivesTheHintWindowAndAHeldPaneIsRefusedToAnotherLiveBot(t *testing.T) {
 	s, raw, clock := setup(t)
 	must(t, s.Claim(ctx, "a", "w1:p2"))
 	clock.Advance(MaxAge * 100)
 	got, err := s.ClaimsForHost(ctx, "local")
 	want(t, got, err, map[string]string{"w1:p2": "a"})
-	must(t, s.Claim(ctx, "b", "w1:p2"))
+	if err := s.Claim(ctx, "b", "w1:p2"); !errors.Is(err, ErrPaneHeld) {
+		t.Fatalf("another live bot took a held pane: %v", err)
+	}
 	got, err = s.ClaimsForHost(ctx, "local")
-	want(t, got, err, map[string]string{"w1:p2": "b"})
+	want(t, got, err, map[string]string{"w1:p2": "a"})
+	must(t, s.Claim(ctx, "a", "w1:p2"))
 	var n int
 	must(t, raw.QueryRow("SELECT COUNT(*) FROM spawn_claims").Scan(&n))
 	if n != 1 {
@@ -129,6 +133,39 @@ func TestAClaimOutlivesTheHintWindowAndTheNewestClaimWins(t *testing.T) {
 	}
 	got, err = s.ForHost(ctx, "local")
 	want(t, got, err, nil)
+}
+
+func TestAnActiveRunOfAnotherLiveBotOwnsThePane(t *testing.T) {
+	s, raw, _ := setup(t)
+	exec(t, raw, "UPDATE runs SET pane_id='w1:p7', herdr_session='test' WHERE id='run-b'")
+	if err := s.Claim(ctx, "a", "w1:p7"); !errors.Is(err, ErrPaneHeld) {
+		t.Fatalf("a claim over another live bot's running pane: %v", err)
+	}
+	var n int
+	must(t, raw.QueryRow("SELECT COUNT(*) FROM spawn_claims WHERE pane_id='w1:p7'").Scan(&n))
+	if n != 0 {
+		t.Fatal(n)
+	}
+	exec(t, raw, "UPDATE runs SET state='stopped' WHERE id='run-b'")
+	must(t, s.Claim(ctx, "a", "w1:p7"))
+}
+
+func TestAClaimOfAGoneOwnerIsTakenOver(t *testing.T) {
+	s, raw, _ := setup(t)
+	must(t, s.Claim(ctx, "b", "w1:gone"))
+	exec(t, raw, "UPDATE bots SET deleted_at='t' WHERE id='b'")
+	must(t, s.Claim(ctx, "a", "w1:gone"))
+	got, err := s.ClaimsForHost(ctx, "local")
+	want(t, got, err, map[string]string{"w1:gone": "a"})
+}
+
+func TestAPaneReusedByTheClaimingBotIsTakenOver(t *testing.T) {
+	s, raw, _ := setup(t)
+	must(t, s.Claim(ctx, "a", "w1:reused"))
+	exec(t, raw, "UPDATE runs SET pane_id='w1:reused', herdr_session='test' WHERE id='run-b'")
+	must(t, s.Claim(ctx, "b", "w1:reused"))
+	got, err := s.ClaimsForHost(ctx, "local")
+	want(t, got, err, map[string]string{"w1:reused": "b"})
 }
 
 func TestDeadClaimsArePrunedButYoungAndLiveOnesStay(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/spawnhints"
 )
 
 type fakeHerdr struct {
@@ -682,6 +683,10 @@ func TestSpawnAbortAndClaim(t *testing.T) {
 		t.Fatal(r)
 	}
 	if r := f.deps.SpawnClaim(f.ctx, f.hdr(), SpawnClaim{BotID: f.parent, ParentRunID: f.run, PaneID: "w1:c"}); r.Status != http.StatusOK || f.support.passes != 1 || len(f.support.claims) != 1 {
+		t.Fatal(r)
+	}
+	f.support.claimErr = spawnhints.ErrPaneHeld
+	if r := f.deps.SpawnClaim(f.ctx, f.hdr(), SpawnClaim{BotID: f.parent, PaneID: "w1:c"}); r.Status != http.StatusConflict || r.Body["reason"] != "pane_claimed" {
 		t.Fatal(r)
 	}
 	f.support.claimErr = errors.New("db")

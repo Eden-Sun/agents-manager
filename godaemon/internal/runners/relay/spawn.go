@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/spawnhints"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -383,6 +385,9 @@ func (d *Deps) SpawnClaim(ctx context.Context, h http.Header, body SpawnClaim) S
 		return fail(http.StatusServiceUnavailable, "claim_unrecorded", "spawn claim could not be recorded")
 	}
 	if err := d.Support.ClaimForRun(ctx, bot.ID, body.ParentRunID, pane); err != nil {
+		if errors.Is(err, spawnhints.ErrPaneHeld) {
+			return fail(http.StatusConflict, "pane_claimed", "pane is held by another live bot")
+		}
 		slog.Warn("spawn claim could not be recorded", "bot", bot.ID, "pane", pane, "error", err)
 		return fail(http.StatusServiceUnavailable, "claim_unrecorded", "spawn claim could not be recorded")
 	}
