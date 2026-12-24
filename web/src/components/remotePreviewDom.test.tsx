@@ -103,3 +103,20 @@ it('自動接不到時（remote_spawn_unsupported）照 daemon 說明顯示', as
   await click(document.querySelector<HTMLButtonElement>('.preview-row')!)
   await until(() => text().includes('AG Man 不會在遠端替你起新的。請先'), '錯誤說明')
 })
+
+it('在新分頁開：先切斷 opener 再導到票網址', async () => {
+  api((r) => (r.path.endsWith('/preview/ticket') ? { body: { url: 'https://agm.example:9443/__agm_preview/enter?t=tk', expires_in: 60, single_preview: true } } : { body: { ...running, status: 'running', remote: true, host: 'm4p', spawn_supported: false, source: 'attached' } }))
+  useStore.setState({ connected: true, bots: [bot], projects: [project], previews: { b1: running } })
+  const fake: { opener: unknown; location: { href: string }; close: () => void } = { opener: window, location: { href: '' }, close: () => {} }
+  const realOpen = window.open
+  window.open = (() => fake) as unknown as typeof window.open
+  try {
+    await mount(<PreviewPanel botId="b1" />)
+    await until(() => document.querySelector('iframe') !== null, 'iframe')
+    await click(button('在新分頁開')!)
+    await until(() => fake.location.href !== '', '新分頁導到票網址')
+    assert.equal(fake.opener, null)
+  } finally {
+    window.open = realOpen
+  }
+})
