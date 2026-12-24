@@ -68,6 +68,7 @@ var childRules = map[string]childRule{
 	"GET /api/fs/dirs":                                childRefused,
 	"GET /api/hosts/{name}/baseline/backups":          childRefused,
 	"GET /api/hosts/{name}/baseline/plan":             childRefused,
+	"GET /api/hosts/lost-bots":                        childRefused,
 	"GET /api/hosts/{name}/gh":                        childRefused,
 	"GET /api/hosts/{name}/identities/sync-plan":      childRefused,
 	"GET /api/hosts/{name}/shells":                    childRefused,

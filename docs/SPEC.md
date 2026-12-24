@@ -1975,6 +1975,7 @@ stall watchdog 的自動補送走同一條驗證路徑，次數記在 `turns.res
    **去向選 supervisor inbox 的 `ops_alert`，不另開 incident 也不用 `bot_lost`**：`ops_alert` 本來就是 daemon 通知巡檢「有東西不對、已擋下／沒動」的通道（`herdr_unexpected_restart`、`share_storage_full` 同一條），巡檢會被叫醒；`bot_lost` 是每顆 bot 一則且帶補開結果，一波 14 顆會洗版、也不表達「這是同一件事」。
    **同一台主機推過後 5 分鐘內不再推**（記憶體冷卻，推失敗就解除）；inbox 的 `event_key` 帶窗內最早那顆 run id，daemon 重啟後同一波重推會被去重擋掉。每台主機最多記 256 筆。**只告警**：不重啟、不改上一段 `autostart_revive` 的補開行為。
    **取捨**：herdr 的 `pane exited` 分不出「外力殺掉 agent」與「使用者在 herdr 裡手動關 pane」，所以使用者 30 秒內手動關 ≥ 3 顆不同頂層 bot 的 pane 也會告警（`action` 有寫明）；告警只是通知、不動任何東西，所以接受。本機 herdr 非預期重啟（§6.5.2 之外的 `herdr_recovery`）時 `herdr_unexpected_restart` 與這則可能各推一則，不互相壓制。整台主機斷線（ssh 掉）時對帳整輪跳過，不會有 run 被收。**已知限制**：`stuck_turns` 直接呼叫 `dead_panes::sweep`（不經 `sweep_dead_panes` wrapper），那條路收掉的 run 不記帳。
+   **主機重開後讓使用者挑要重啟哪些（使用者 2026-12-25：「使用者自己關了機器；偵測到就好，提供可選的重啟」）**：不自動重啟、不限顆數，`autostart_revive` 不變。`gone_burst` 只通知巡檢且不保證列出全部，不是這裡的資料來源；`GET /api/hosts/lost-bots`（API.md）只讀現有表：最新一筆 run 是 `exited`、`exit_reason = agent not found during reconcile`、24 小時內結束、沒有 active run、bot 未刪且不是子 agent、專案未刪且未移交。同一台主機有 ≥ 3 顆落在同一個 60 秒窗內才成一波，只給最新一波。網頁對已連線的主機顯示橫幅；重啟由使用者按下後逐顆送 `start?resume=native`，失敗不中斷，`409 active run already exists` 視為已在跑。
 
 ### 6.2 啟動 Bot（per-bot 鎖內）
 1. `INSERT runs (state='starting')`；違反 active Run 唯一索引 → 409 附既有 `run_id`。

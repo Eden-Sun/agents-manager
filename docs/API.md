@@ -214,6 +214,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/drafts` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/fs/dirs` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/hosts/{name}/gh` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| GET | `/api/hosts/lost-bots` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。主機重開後沒在跑的 bot（SPEC §6.1）：`200 {"hosts":[{"host","connected","lost_at","bots":[{"bot_id","name","project_id","project_label","kind","role","run_id","ended_at"}]}]}`；每台主機只給最新一波（≥ 3 顆、結束時間落在 60 秒內），`role` 對副手回 `deputy`、可為 null，`lost_at` 是那一波最早的結束時間；沒有就 `hosts: []`，DB 讀不到回錯誤、不回空清單 |
 | GET | `/api/hosts/{name}/baseline/plan` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。一致性差異的 dry-run 計畫（§12.6a） |
 | GET | `/api/hosts/{name}/baseline/backups` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。只讀列舉可還原備份（§12.6c） |
 | POST | `/api/hosts/{name}/baseline/apply` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。一致性差異補齊，只補不蓋（§12.6c） |

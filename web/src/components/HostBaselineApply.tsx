@@ -49,7 +49,7 @@ function itemResultText(t: ReturnType<typeof useT>, res: string, reason?: string
     if (reason === 'no_brew') return t('略過（沒有 Homebrew）')
     if (reason === 'install_failed') return t('略過（安裝失敗）')
     if (reason === 'version_check_failed') return t('略過（安裝後版本檢查失敗）')
-    return t('略過')
+    return t('已略過')
   }
   if (res === 'manual') {
     if (reason === 'no_jq') return t('需手動（缺少 jq 工具）')
