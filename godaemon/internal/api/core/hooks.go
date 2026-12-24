@@ -27,7 +27,7 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/hook/{provider}", Group, deps.SelfAuthenticated, ready(receiveHook))
 }
 
-func readHookBot(ctx context.Context, s *db.CoreStore, id string) hookrecv.BotAuth {
+func readHookBot(ctx context.Context, s *db.CoreStore, id string) (hookrecv.BotAuth, error) {
 	var b hookrecv.BotAuth
 	err := s.Read(func(q db.CoreConn) error {
 		rows, err := q.QueryContext(ctx, hookBotSQL, id)
@@ -46,9 +46,9 @@ func readHookBot(ctx context.Context, s *db.CoreStore, id string) hookrecv.BotAu
 		return rows.Err()
 	})
 	if err != nil {
-		return hookrecv.BotAuth{}
+		return hookrecv.BotAuth{}, err
 	}
-	return b
+	return b, nil
 }
 
 func receiveHook(w http.ResponseWriter, r *http.Request, rt *Runtime) {
@@ -56,7 +56,12 @@ func receiveHook(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	bot := readHookBot(r.Context(), rt.Store, body.BotID)
+	bot, err := readHookBot(r.Context(), rt.Store, body.BotID)
+	if err != nil {
+		slog.Error("hook bot lookup failed; telling the sender to spool it", "bot", body.BotID, "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "unavailable"})
+		return
+	}
 	provider := body.Provider
 	if provider == "" {
 		provider = r.PathValue("provider")

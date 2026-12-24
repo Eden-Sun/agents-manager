@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -53,7 +54,8 @@ func uiToken() (string, bool) {
 func getHealthz(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	ms, err := probeDB(r.Context(), rt.Store, healthzDBWait)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "db_unavailable", "detail": err.Error()})
+		slog.Error("healthz: database probe failed", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "db_unavailable", "detail": "database unavailable; see the daemon log"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "db_ms": ms})

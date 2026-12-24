@@ -399,14 +399,14 @@ func TestChildCredentialsWithoutAChildAuthenticatorReachNoLeaseHandler(t *testin
 	}
 }
 
-func TestABotWhoseRestrictionCannotBeReadIsRefused(t *testing.T) {
+func TestABotWhoseRestrictionCannotBeReadIsAnUpstreamFailure(t *testing.T) {
 	e := newLeaseEnv(t, "", "")
 	prev := isCaged
 	isCaged = func(context.Context, db.CoreConn, string) (bool, error) {
 		return false, errors.New("shared_bots unreadable")
 	}
 	t.Cleanup(func() { isCaged = prev })
-	expect(t, post("/build-slots/acquire", "holder=h&bot_id=bot-a", bot("bot-a", "tok-a")...), 403, `{"error":"forbidden","reason":"restricted_bot"}`)
+	expect(t, post("/build-slots/acquire", "holder=h&bot_id=bot-a", bot("bot-a", "tok-a")...), 502, `{"error":"upstream","message":"shared_bots unreadable"}`)
 	if got := e.rows(); len(got) != 0 {
 		t.Fatal(got)
 	}
