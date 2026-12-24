@@ -46,7 +46,7 @@ type Deps struct {
 	Messages Messages
 	Status   StatusEmitter
 	Flush    Flusher
-	Auto     func(tuiprompts.DangerousRm) bool
+	Auto     func(runID string, rm tuiprompts.DangerousRm) bool
 }
 
 type episode struct {
@@ -109,7 +109,7 @@ func (s *Service) post(ctx context.Context, run db.Run, text string) error {
 func (s *Service) NotifyOnce(ctx context.Context, run db.Run, rm tuiprompts.DangerousRm) bool {
 	s.mu.Lock()
 	prev := s.open[run.ID]
-	if prev == nil && s.d.Auto != nil && s.d.Auto(rm) {
+	if prev == nil && s.d.Auto != nil && s.d.Auto(run.ID, rm) {
 		s.mu.Unlock()
 		return false
 	}
@@ -198,7 +198,7 @@ func (s *Service) isCurrent(ctx context.Context, run db.Run) (bool, error) {
 
 func (s *Service) ObserveScreen(ctx context.Context, run db.Run, screen string) {
 	if rm, ok := tuiprompts.DangerousRmPrompt(screen); ok {
-		if !s.IsOpen(run.ID) && s.d.Auto != nil && s.d.Auto(rm) {
+		if !s.IsOpen(run.ID) && s.d.Auto != nil && s.d.Auto(run.ID, rm) {
 			return
 		}
 		s.opened(ctx, run, rm)

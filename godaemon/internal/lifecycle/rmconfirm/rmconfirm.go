@@ -23,17 +23,22 @@ type Deps struct {
 	TryBotLock func(botID string) (unlock func(), ok bool)
 }
 
+type press struct {
+	command string
+	again   bool
+}
+
 type Presser struct {
 	d       Deps
 	mu      sync.Mutex
-	pressed map[string]string
+	pressed map[string]*press
 }
 
 func New(d Deps) (*Presser, error) {
 	if d.Store == nil || d.Routes == nil || d.Enabled == nil || d.TryBotLock == nil {
 		return nil, errors.New("rmconfirm: missing dependency")
 	}
-	return &Presser{d: d, pressed: map[string]string{}}, nil
+	return &Presser{d: d, pressed: map[string]*press{}}, nil
 }
 
 type target struct {
@@ -98,7 +103,7 @@ func (p *Presser) Observe(ctx context.Context, run db.Run) {
 		p.forget(run.ID)
 		return
 	}
-	if !Approvable(rm) || p.wasPressed(run.ID, rm.Command) {
+	if p.seenAgain(run.ID, rm.Command) || !Approvable(rm) {
 		return
 	}
 	unlock, ok := p.d.TryBotLock(run.BotID)
@@ -116,26 +121,38 @@ func (p *Presser) Observe(ctx context.Context, run db.Run) {
 	}
 	if err := again.client.PaneSendKeys(ctx, again.pane, []string{"Enter"}); err != nil {
 		slog.Warn("dangerous rm: cannot answer the confirmation", "run", run.ID, "bot", run.BotID, "command", now.Command, "error", err)
+		p.forget(run.ID)
 		return
 	}
 	slog.Info("dangerous rm: chose \"1. Yes\" on the confirmation (auto-approve is on)", "run", run.ID, "bot", run.BotID, "command", now.Command)
 }
 
-func (p *Presser) wasPressed(runID, command string) bool {
+func (p *Presser) seenAgain(runID, command string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	prev, ok := p.pressed[runID]
-	return ok && prev == command
+	prev := p.pressed[runID]
+	if prev == nil || prev.command != command {
+		return false
+	}
+	prev.again = true
+	return true
 }
 
 func (p *Presser) claim(runID, command string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if prev, ok := p.pressed[runID]; ok && prev == command {
+	if prev := p.pressed[runID]; prev != nil && prev.command == command {
 		return false
 	}
-	p.pressed[runID] = command
+	p.pressed[runID] = &press{command: command}
 	return true
+}
+
+func (p *Presser) Handled(runID, command string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	prev := p.pressed[runID]
+	return prev != nil && prev.command == command && !prev.again
 }
 
 func (p *Presser) forget(runID string) {

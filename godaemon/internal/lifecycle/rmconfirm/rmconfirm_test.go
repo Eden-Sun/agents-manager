@@ -18,10 +18,11 @@ import (
 const seed = `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');`
 
 type pane struct {
-	screens []string
-	keys    [][]string
-	reads   int
-	fail    bool
+	screens  []string
+	keys     [][]string
+	reads    int
+	fail     bool
+	sendFail bool
 }
 
 func (p *pane) PaneRead(_ context.Context, id, source string, _ uint32) (herdr.PaneRead, error) {
@@ -34,6 +35,9 @@ func (p *pane) PaneRead(_ context.Context, id, source string, _ uint32) (herdr.P
 }
 
 func (p *pane) PaneSendKeys(_ context.Context, _ string, keys []string) error {
+	if p.sendFail {
+		return errors.New("send failed")
+	}
 	p.keys = append(p.keys, keys)
 	return nil
 }
@@ -107,6 +111,8 @@ func dialog(t *testing.T) string {
 	}
 	return strings.ReplaceAll(string(b), "rm -rf $(echo /tmp/zz-none)/*", "rm -rf /tmp/claude-1000/$X/a.png")
 }
+
+const shown = "rm -rf /tmp/claude-1000/$X/a.png"
 
 func with(t *testing.T, old, new string) string {
 	t.Helper()
@@ -195,6 +201,81 @@ func TestPressesNothing(t *testing.T) {
 		if len(g.pane.keys) != 0 {
 			t.Errorf("%s: pressed %v", kind, g.pane.keys)
 		}
+	}
+}
+
+func TestOnlyADialogJustAnsweredCountsAsHandled(t *testing.T) {
+	g := newRig(t, "claude")
+	g.pane.show(dialog(t))
+	if g.p.Handled("r", shown) {
+		t.Fatal("nothing was pressed yet")
+	}
+	g.observe(1)
+	if !g.p.Handled("r", shown) || g.p.Handled("r", "rm -rf /tmp/claude-1000/$X/b.png") || g.p.Handled("other", shown) {
+		t.Fatal("handled is this run and this command only")
+	}
+	g.observe(1)
+	if g.p.Handled("r", shown) || len(g.pane.keys) != 1 {
+		t.Fatalf("still on screen at the next observation: back to the manual flow, no second press: %v", g.pane.keys)
+	}
+	for name, set := range map[string]func(g *rig){
+		"send failed":    func(g *rig) { g.pane.sendFail = true },
+		"bot busy":       func(g *rig) { g.locked = true },
+		"setting off":    func(g *rig) { g.on = false },
+		"unreadable":     func(g *rig) { g.pane.fail = true },
+		"not claude":     nil,
+		"cursor on No":   func(g *rig) { g.pane.show(with(t, " ❯ 1. Yes\n   2. No\n", "   1. Yes\n ❯ 2. No\n")) },
+		"refused target": func(g *rig) { g.pane.show(with(t, "/tmp/claude-1000/$X/a.png", "/tmp/$X/*")) },
+	} {
+		kind := "claude"
+		if set == nil {
+			kind = "muse-claude"
+		}
+		g := newRig(t, kind)
+		g.pane.show(dialog(t))
+		if set != nil {
+			set(g)
+		}
+		g.observe(1)
+		for _, command := range []string{shown, "rm -rf /tmp/$X/*"} {
+			if g.p.Handled("r", command) {
+				t.Errorf("%s: %q counts as handled without a press", name, command)
+			}
+		}
+	}
+	g = newRig(t, "claude")
+	g.pane.sendFail = true
+	g.pane.show(dialog(t))
+	g.observe(1)
+	g.pane.sendFail = false
+	g.observe(1)
+	if len(g.pane.keys) != 1 || !g.p.Handled("r", shown) {
+		t.Fatalf("a failed send is retried: %v", g.pane.keys)
+	}
+}
+
+func TestTextBelowTheDialogMeansItIsNotTheLiveDialog(t *testing.T) {
+	rule := strings.Repeat("─", 96)
+	for name, below := range map[string]string{
+		"composer with a draft": rule + "\n❯ please also delete the logs\n" + rule + "\n",
+		"empty composer":        rule + "\n❯ \n" + rule + "\n",
+		"spinner":               "✻ Cogitating… (12s · esc to interrupt)\n",
+		"another dialog":        " Approve subagent plan?\n ❯ Yes, and switch to default\n   No\n Use arrow keys to navigate · Enter to select\n",
+		"agent output":          "⏺ I quoted the dialog above.\n",
+		"status line":           "  main | bot | Opus 5 31%\n",
+	} {
+		g := newRig(t, "claude")
+		g.pane.show(dialog(t) + "\n" + below)
+		g.observe(1)
+		if len(g.pane.keys) != 0 {
+			t.Errorf("%s: pressed %v", name, g.pane.keys)
+		}
+	}
+	g := newRig(t, "claude")
+	g.pane.show(with(t, " Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt\n", ""))
+	g.observe(1)
+	if len(g.pane.keys) != 0 {
+		t.Errorf("no footer row: pressed %v", g.pane.keys)
 	}
 }
 

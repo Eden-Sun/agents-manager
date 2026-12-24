@@ -42,14 +42,20 @@ func wireLifecyclePrompts(c *core) error {
 	flush := func(bot string) { c.lcSend.send.Queue.ScheduleFlushQueued(bot) }
 	var p promptsWiring
 	var err error
+	if p.rmConfirm, err = rmconfirm.New(rmconfirm.Deps{
+		Store: c.store, Routes: surveyRoutes{c}, Enabled: c.rmAutoApprove, TryBotLock: c.tryBotLock,
+	}); err != nil {
+		return err
+	}
 	if p.dangerous, err = dangerousrm.New(dangerousrm.Deps{
 		Store: c.store, Messages: promptMessages{c}, Status: botStatusEmitter{c}, Flush: promptFlush(flush),
-		Auto: func(rm tuiprompts.DangerousRm) bool { return c.rmAutoApprove() && rmconfirm.Approvable(rm) },
+		Auto: func(runID string, rm tuiprompts.DangerousRm) bool { return p.rmConfirm.Handled(runID, rm.Command) },
 	}); err != nil {
 		return err
 	}
 	if p.dangerousWatch, err = dangerousrm.NewWatcher(c.lifetime(), p.dangerous, dangerousrm.WatchDeps{
 		Panes: c.rt.RunPaneReader, Tasks: c.rt.BgTasks, Clock: c.rt.Clock,
+		First: p.rmConfirm.Observe,
 	}); err != nil {
 		return err
 	}
@@ -59,11 +65,6 @@ func wireLifecyclePrompts(c *core) error {
 		return err
 	}
 	if p.limitMenu, err = c.newLimitMenu(); err != nil {
-		return err
-	}
-	if p.rmConfirm, err = rmconfirm.New(rmconfirm.Deps{
-		Store: c.store, Routes: surveyRoutes{c}, Enabled: c.rmAutoApprove, TryBotLock: c.tryBotLock,
-	}); err != nil {
 		return err
 	}
 	alerts := runChildAlerts{c}
@@ -205,10 +206,7 @@ func (c *core) surveyPorts(p promptsWiring, flush func(string)) surveywatch.Port
 		DangerousRmOpen:     p.dangerous.IsOpen,
 		DismissSurvey:       p.survey.DismissSurveyIfShown,
 		ObserveLimitMenu:    p.limitMenu.Observe,
-		ObserveDangerousRm: func(ctx context.Context, run db.Run) {
-			p.rmConfirm.Observe(ctx, run)
-			p.dangerousWatch.Observe(ctx, run)
-		},
+		ObserveDangerousRm:  p.dangerousWatch.Observe,
 		SessionPausedForced: c.lcObs.paused.IsForced,
 		ObserveSessionPause: c.observeSessionPause,
 		ObserveCodexMigrate: p.codexMigration.Observe,

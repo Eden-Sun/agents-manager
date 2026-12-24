@@ -743,6 +743,10 @@ func TestDangerousRmCursorAndOptions(t *testing.T) {
 		"three options": {strings.Replace(new337, "   2. No\n", "   2. No\n   3. No, and tell Claude what to do\n", 1), false, 1},
 		"longer Yes":    {strings.Replace(new337, "1. Yes\n", "1. Yes, and don't ask again\n", 1), false, 1},
 		"two rows":      {strings.Replace(new337, ")/*\n╌", ")/*\n more\n╌", 1), true, 2},
+		"no footer":     {strings.Replace(new337, " Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt\n", "", 1), false, 1},
+		"draft below":   {new337 + "\n" + strings.Repeat("─", 96) + "\n❯ also delete the logs\n" + strings.Repeat("─", 96) + "\n", false, 1},
+		"spinner below": {new337 + "\n✻ Cogitating… (12s · esc to interrupt)\n", false, 1},
+		"dialog below":  {new337 + "\n Approve subagent plan?\n ❯ Yes, and switch to default\n   No\n Use arrow keys to navigate · Enter to select\n", false, 1},
 	} {
 		rm, ok := DangerousRmPrompt(c.screen)
 		if !ok {

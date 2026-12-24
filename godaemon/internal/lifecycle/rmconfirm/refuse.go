@@ -1,6 +1,7 @@
 package rmconfirm
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
@@ -9,6 +10,16 @@ import (
 const (
 	hole  = '\x00'
 	solid = '\x01'
+)
+
+var (
+	shortFlags   = regexp.MustCompile(`^-[rRfvdiI]+$`)
+	longFlags    = map[string]bool{"--recursive": true, "--force": true, "--verbose": true, "--dir": true}
+	specialNames = map[string]bool{
+		"IFS": true, "PATH": true, "HOME": true, "PWD": true, "OLDPWD": true, "RANDOM": true, "SECONDS": true,
+		"LINENO": true, "UID": true, "EUID": true, "PPID": true, "SHELL": true, "USER": true, "LOGNAME": true,
+		"TMPDIR": true, "ENV": true, "CDPATH": true, "LANG": true,
+	}
 )
 
 func Approvable(rm tuiprompts.DangerousRm) bool {
@@ -20,43 +31,50 @@ func Refusal(command string) string {
 	if command == "" {
 		return "no command on screen"
 	}
-	if strings.ContainsAny(command, "\r…"+string(hole)+string(solid)) {
+	if strings.ContainsAny(command, "\r…"+string(hole)+string(solid)) || strings.HasSuffix(command, "...") {
 		return "command is not shown whole"
 	}
 	words, ok := rmWords(command)
 	if !ok {
 		return "command is not one plain rm after literal assignments"
 	}
-	targets, flags := 0, true
+	var targets []word
+	recursive, flags := false, true
 	for _, w := range words[1:] {
-		if flags && w == "--" {
+		switch {
+		case flags && w.text == "--":
 			flags = false
-			continue
-		}
-		if flags && strings.HasPrefix(w, "-") {
-			if strings.ContainsAny(w, string(hole)+string(solid)) {
-				return "option is not literal"
+		case flags && strings.HasPrefix(w.text, "-"):
+			if !shortFlags.MatchString(w.text) && !longFlags[w.text] {
+				return "option is not a plain rm flag"
 			}
-			continue
-		}
-		targets++
-		if !safeTarget(w) {
-			return "target could become / or the home directory: " + strings.NewReplacer(string(hole), "", string(solid), "?").Replace(w)
+			recursive = recursive || w.text == "--recursive" || !strings.HasPrefix(w.text, "--") && strings.ContainsAny(w.text, "rR")
+		default:
+			targets = append(targets, w)
 		}
 	}
-	if targets == 0 {
+	if len(targets) == 0 {
 		return "no target"
+	}
+	for _, w := range targets {
+		if strings.Contains(w.raw, "..") || !safeTarget(w.text, recursive) {
+			return "target could reach / or the home directory: " + w.raw
+		}
 	}
 	return ""
 }
 
 func isName(s string) bool {
 	for i, c := range s {
-		if c != '_' && !isAlnum(c) || i == 0 && '0' <= c && c <= '9' {
+		if c != '_' && !isAlnum(c) || i == 0 && (c == '_' || '0' <= c && c <= '9') {
 			return false
 		}
 	}
 	return s != ""
+}
+
+func plainName(s string) bool {
+	return isName(s) && !specialNames[s] && !strings.HasPrefix(s, "BASH") && !strings.HasPrefix(s, "LC_")
 }
 
 func expansion(r []rune, i int) (end int, name string, kind rune, ok bool) {
@@ -75,9 +93,12 @@ func expansion(r []rune, i int) (end int, name string, kind rune, ok bool) {
 					return j + 1, body, hole, true
 				}
 				if v, _, found := strings.Cut(body, ":?"); found && isName(v) {
-					return j + 1, "", solid, true
+					if plainName(v) {
+						return j + 1, "", solid, true
+					}
+					return j + 1, "", hole, true
 				}
-				return j + 1, "", hole, true
+				return 0, "", 0, false
 			}
 			if strings.ContainsRune("$`\"'\\{", r[j]) {
 				return 0, "", 0, false
@@ -89,77 +110,86 @@ func expansion(r []rune, i int) (end int, name string, kind rune, ok bool) {
 		for j < len(r) && (r[j] == '_' || isAlnum(r[j])) {
 			j++
 		}
-		return j, string(r[i+1 : j]), hole, true
-	case strings.ContainsRune("@*#?!$-", c):
-		return i + 2, "", hole, true
+		name = string(r[i+1 : j])
+		if name == "_" || '0' <= c && c <= '9' {
+			return 0, "", 0, false
+		}
+		return j, name, hole, true
 	}
 	return 0, "", 0, false
 }
 
-func rmWords(command string) ([]string, bool) {
-	var words, rm []string
-	var plain []int
+type word struct {
+	text, raw string
+	unquoted  int
+}
+
+func rmWords(command string) ([]word, bool) {
+	var words, rm []word
 	var cur strings.Builder
-	open, expanded, unquoted := false, false, 0
+	open, expanded, literal, unquoted, start := false, false, true, 0, 0
 	env := map[string]string{}
-	flush := func() {
+	r := []rune(command)
+	flush := func(at int) {
 		if open {
-			words, plain = append(words, cur.String()), append(plain, unquoted)
+			words = append(words, word{text: cur.String(), raw: string(r[start:at]), unquoted: unquoted})
 			cur.Reset()
 			open, unquoted = false, 0
 		}
 	}
-	end := func() bool {
-		flush()
-		st, lead, exp := words, plain, expanded
-		words, plain, expanded = nil, nil, false
+	end := func(at int) bool {
+		flush(at)
+		st, exp := words, expanded
+		words, expanded = nil, false
 		if rm != nil || len(st) == 0 {
 			return false
 		}
-		if st[0] == "rm" {
+		if st[0].text == "rm" {
 			rm = st
 			return true
 		}
-		if len(st) == 2 && st[0] == "export" {
-			st, lead = st[1:], lead[1:]
+		if len(st) == 2 && st[0].text == "export" {
+			st = st[1:]
 		}
 		if len(st) != 1 || exp {
 			return false
 		}
-		name, value, found := strings.Cut(st[0], "=")
-		if !found || !isName(name) || lead[0] < len(name)+1 || !strings.HasPrefix(value, "/") ||
-			strings.Trim(value, "/") == "" || strings.ContainsAny(value, " \t*?[]~") {
+		name, value, found := strings.Cut(st[0].text, "=")
+		if !found || !plainName(name) || st[0].unquoted < len(name)+1 || !strings.HasPrefix(value, "/") ||
+			strings.Trim(value, "/") == "" || strings.ContainsAny(value, " \t*?[]~") || strings.Contains(value, "..") {
 			return false
 		}
 		env[name] = value
 		return true
 	}
-	r := []rune(command)
-	expand := func(i int) (int, bool) {
+	begin := func(at int) {
+		if !open {
+			open, literal, start = true, true, at
+		}
+	}
+	expand := func(i int, quoted bool) (int, bool) {
 		next, name, kind, ok := expansion(r, i)
 		if !ok {
 			return 0, false
 		}
 		if value, known := env[name]; known && kind == hole {
 			cur.WriteString(value)
+		} else if kind == solid && !quoted {
+			cur.WriteRune(hole)
 		} else {
 			cur.WriteRune(kind)
 		}
-		open, expanded = true, true
+		expanded = true
 		return next, true
 	}
-	literal := true
 	for i := 0; i < len(r); {
 		c := r[i]
-		if !open {
-			literal = true
-		}
 		switch {
 		case c == ' ' || c == '\t':
-			flush()
+			flush(i)
 			i++
 		case c == ';' || c == '\n' || c == '&' && i+1 < len(r) && r[i+1] == '&':
-			if !end() {
+			if !end(i) {
 				return nil, false
 			}
 			if i++; c == '&' {
@@ -173,11 +203,13 @@ func rmWords(command string) ([]string, bool) {
 			if stop >= len(r) {
 				return nil, false
 			}
+			begin(i)
 			cur.WriteString(string(r[i+1 : stop]))
-			open, literal = true, false
+			literal = false
 			i = stop + 1
 		case c == '"':
-			open, literal = true, false
+			begin(i)
+			literal = false
 			i++
 			for {
 				if i >= len(r) {
@@ -191,7 +223,7 @@ func rmWords(command string) ([]string, bool) {
 				case '\\', '`':
 					return nil, false
 				case '$':
-					next, ok := expand(i)
+					next, ok := expand(i, true)
 					if !ok {
 						return nil, false
 					}
@@ -202,7 +234,8 @@ func rmWords(command string) ([]string, bool) {
 				}
 			}
 		case c == '$':
-			next, ok := expand(i)
+			begin(i)
+			next, ok := expand(i, false)
 			if !ok {
 				return nil, false
 			}
@@ -216,21 +249,22 @@ func rmWords(command string) ([]string, bool) {
 			if stop >= len(r) {
 				return nil, false
 			}
+			begin(i)
 			cur.WriteRune(hole)
-			open, expanded, literal = true, true, false
+			expanded, literal = true, false
 			i = stop + 1
 		case strings.ContainsRune("|&<>(){}\\!#", c):
 			return nil, false
 		default:
+			begin(i)
 			cur.WriteRune(c)
-			open = true
 			if literal {
 				unquoted++
 			}
 			i++
 		}
 	}
-	if !end() || rm == nil {
+	if !end(len(r)) || rm == nil {
 		return nil, false
 	}
 	return rm, true
@@ -270,45 +304,41 @@ func isAlnum(c rune) bool {
 	return ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
 }
 
-func literal(part string) bool {
-	return part != "" && part != "." && part != ".." && !strings.ContainsAny(part, "*?[]~") &&
-		(!strings.ContainsRune(part, hole) || strings.ContainsRune(part, solid))
+func expands(part string) bool {
+	return strings.ContainsAny(part, string(hole)+string(solid))
 }
 
-func safeTarget(word string) bool {
-	parts := strings.Split(word, "/")
-	for _, p := range parts {
-		if p == ".." {
+func literal(part string) bool {
+	return part != "" && part != "." && !strings.ContainsAny(part, "*?[]~") && !expands(part)
+}
+
+func safeTarget(text string, recursive bool) bool {
+	parts := strings.Split(text, "/")
+	first, rest := parts[0], parts[1:]
+	switch {
+	case first == string(solid):
+		if strings.Join(rest, "") == "" {
 			return false
 		}
-	}
-	need := 1
-	first := parts[0]
-	switch {
-	case first == "~" || strings.Trim(first, string(hole)) == "":
-		need = 2
-		parts = parts[1:]
-	case strings.HasPrefix(first, "~") || !literal(first) && first != ".":
-		return false
-	}
-	var kept []string
-	for _, p := range parts {
-		if p != "." {
-			kept = append(kept, p)
+		return !recursive || literal(rest[0])
+	case first == "" || first == "~":
+		n := 0
+		for n < len(rest) && literal(rest[n]) {
+			n++
 		}
-	}
-	parts = kept
-	if need == 2 && first != "~" {
+		home := first == "~"
 		switch {
-		case len(parts) >= 2 && (parts[0] == "home" || parts[0] == "Users") && literal(parts[1]):
-			parts = parts[2:]
-		case len(parts) >= 1 && parts[0] == "root":
-			parts = parts[1:]
+		case home:
+		case n >= 2 && (rest[0] == "home" || rest[0] == "Users"):
+			home, n = true, n-2
+		case n >= 1 && rest[0] == "root":
+			home, n = true, n-1
 		}
+		switch {
+		case !recursive, !home && n >= 1 && rest[0] == "tmp":
+			return n >= 2
+		}
+		return n >= 3
 	}
-	n := 0
-	for n < len(parts) && literal(parts[n]) {
-		n++
-	}
-	return n >= need
+	return !expands(text) && (literal(first) || first == "." && len(rest) > 0 && literal(rest[0]))
 }

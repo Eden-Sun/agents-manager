@@ -20,21 +20,17 @@ type DangerousRm struct {
 }
 
 func yesNoOnYes(after []string) bool {
-	var labels []string
-	onYes := false
-	for _, l := range after {
-		n, cursor, ok := menuRow(l)
-		if !ok {
-			continue
-		}
-		if n != len(labels)+1 || cursor != (n == 1) {
+	if len(after) != 3 || !strings.HasPrefix(normLine(after[2]), "esc to cancel") {
+		return false
+	}
+	for i, want := range []string{"Yes", "No"} {
+		n, cursor, ok := menuRow(after[i])
+		_, label, _ := strings.Cut(stripBox(after[i]), ". ")
+		if !ok || n != i+1 || cursor != (i == 0) || strings.TrimSpace(label) != want {
 			return false
 		}
-		_, label, _ := strings.Cut(stripBox(l), ". ")
-		labels = append(labels, strings.TrimSpace(label))
-		onYes = onYes || cursor
 	}
-	return onYes && len(labels) == 2 && labels[0] == "Yes" && labels[1] == "No"
+	return true
 }
 
 func DangerousRmPrompt(screen string) (DangerousRm, bool) {

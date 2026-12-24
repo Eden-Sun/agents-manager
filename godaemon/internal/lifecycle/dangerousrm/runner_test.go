@@ -169,7 +169,7 @@ func TestDangerousRmStaleScreenCanNeitherOpenNorCloseAnEndedRun(t *testing.T) {
 func TestAnAutoApprovedDialogIsNeitherAnnouncedNorMarkedBlocked(t *testing.T) {
 	f := newRMTest(t)
 	auto := "rm -f /fake/example-a"
-	f.watch.s.d.Auto = func(rm tuiprompts.DangerousRm) bool { return rm.Command == auto }
+	f.watch.s.d.Auto = func(runID string, rm tuiprompts.DangerousRm) bool { return runID == "run" && rm.Command == auto }
 	f.show(f.run(), rmScreen(auto))
 	rm, _ := tuiprompts.DangerousRmPrompt(rmScreen(auto))
 	if f.watch.s.NotifyOnce(f.ctx, f.run(), rm) || f.run().AgentStatus != "idle" || f.watch.s.IsOpen("run") ||

@@ -19,6 +19,7 @@ type WatchDeps struct {
 	Panes ports.RunPaneReader
 	Tasks ports.BgTasks
 	Clock ports.Clock
+	First func(ctx context.Context, run db.Run)
 }
 
 type Watcher struct {
@@ -54,6 +55,9 @@ func (w *Watcher) isClaude(ctx context.Context, id string) bool {
 func (w *Watcher) Observe(ctx context.Context, run db.Run) {
 	if !w.isClaude(ctx, run.BotID) || run.PaneID == nil || strings.TrimSpace(*run.PaneID) == "" {
 		return
+	}
+	if w.d.First != nil {
+		w.d.First(ctx, run)
 	}
 	screen, err := w.d.Panes.ReadRunPane(ctx, run.BotID, run.HerdrSession, *run.PaneID, ports.PaneReadVisible, readLines)
 	if err != nil || screen == nil {
