@@ -1,6 +1,5 @@
 package main
 
-
 func (c *core) spawnPermitGap() string {
 	switch {
 	case c.run.reconcile.scan == nil:
