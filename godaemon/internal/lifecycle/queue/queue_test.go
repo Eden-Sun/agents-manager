@@ -790,6 +790,23 @@ func TestAClaimThatCannotBeDeliveredGoesBackOnTheQueue(t *testing.T) {
 	}
 }
 
+func TestAPromptHeldByAnUnconfirmedStopSpendsNoRetries(t *testing.T) {
+	e := newEnv(t)
+	e.f.notReady = ports.NewLcConflict("stop_unconfirmed", map[string]any{"retryable": true})
+	for range RetryLimit + 2 {
+		e.flush()
+		turn := e.turn("q")
+		if turn.Status != "queued" || turn.RunID != nil || turn.FlushRetries != 0 || turn.NextFlushAt == nil {
+			t.Fatal(turn.Status, turn.FlushRetries)
+		}
+		e.expectTimer()
+		e.clearBackoff()
+	}
+	e.f.notReady = nil
+	e.flush()
+	e.expect("q", "in_flight/ok/r")
+}
+
 func TestAQueuedPromptIsNotClaimedOntoARunThatEndedMidFlush(t *testing.T) {
 	e := newEnv(t)
 	e.s.beforeClaim = func(ports.BotID) { e.exec("UPDATE runs SET state='exited'") }

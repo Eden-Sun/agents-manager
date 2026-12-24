@@ -217,7 +217,7 @@ func (s *Service) stopAPIBot(ctx context.Context, bot db.Bot, o options) (bool, 
 		slog.Warn("API bot stop could not recover unknown attempts", "bot", bot.ID, "run", run.ID)
 		return false, unconfirmedStop("recover_unknown")
 	}
-	if turn != nil && s.FailInFlight(ctx, run.ID, "run stopped by user") != nil {
+	if turn != nil && s.FailInFlight(ctx, run.ID, db.StopTurnReason) != nil {
 		slog.Warn("API bot stop could not settle the in-flight turn", "bot", bot.ID, "run", run.ID)
 		return false, unconfirmedStop("turn_settle")
 	}

@@ -81,6 +81,7 @@ type fakeHerdr struct {
 	agentGetCalls int
 	agentGetErr   error
 	agentGetErrAt int
+	keysErr       error
 }
 
 func (h *fakeHerdr) log(s string) { h.calls = append(h.calls, s) }
@@ -140,6 +141,9 @@ func (h *fakeHerdr) AgentSendKeys(_ context.Context, _ ports.HostFence, _ ports.
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.log("agent.send_keys:" + keys[0])
+	if h.keysErr != nil {
+		return h.keysErr
+	}
 	if keys[0] == "esc" {
 		if h.escErr == nil && len(h.afterEsc) > 0 {
 			h.screens[target] = &paneState{raw: h.afterEsc[0]}

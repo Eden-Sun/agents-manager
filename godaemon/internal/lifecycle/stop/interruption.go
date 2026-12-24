@@ -313,6 +313,11 @@ func (s *Service) close(ctx context.Context, bot ports.BotID, p pending) error {
 		if applied, err = db.FailInFlightTurn(ctx, q, p.turnID, db.FailKeepDelivery); err != nil {
 			return err
 		}
+		if applied && p.note == db.StopTurnReason {
+			if _, err := q.ExecContext(ctx, "UPDATE turns SET stop_reason=? WHERE id=?", db.StopTurnReason, p.turnID); err != nil {
+				return err
+			}
+		}
 		note := func(m messages.NewMessage) error {
 			row, err := messages.InsertTx(ctx, q, m)
 			if err != nil {

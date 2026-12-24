@@ -4,6 +4,8 @@ import "context"
 
 type FailDelivery string
 
+const StopTurnReason = "run stopped by user"
+
 const (
 	FailKeepDelivery     FailDelivery = "delivery"
 	FailDeliveryFailed   FailDelivery = "'failed'"

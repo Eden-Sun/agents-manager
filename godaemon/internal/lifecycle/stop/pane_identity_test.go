@@ -8,6 +8,32 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
+func TestAStopWhoseKeysCouldNotBeSentIsUnconfirmedAndStampsTheFailedTurn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	turn := e.turn("t1", "in_flight")
+	e.exec("UPDATE runs SET herdr_session='default' WHERE id='r'")
+	e.hosts.SetConnected(ports.HostFence{HostID: "local", Generation: 1}, "default", true)
+	e.h.mu.Lock()
+	e.h.keysErr = errors.New("rpc down")
+	e.h.mu.Unlock()
+	done, err := e.s.StopBot(bg, "b")
+	if err == nil || done || e.state() == "stopped" {
+		t.Fatalf("done=%v err=%v state=%s", done, err, e.state())
+	}
+	if e.status(turn) != "failed" {
+		t.Fatalf("the interrupted turn stays failed, got %s", e.status(turn))
+	}
+	if got := e.str("SELECT COALESCE(stop_reason,'') FROM turns WHERE id=?", turn); got != "run stopped by user" {
+		t.Fatalf("the failed turn must carry the stop marker, got %q", got)
+	}
+	e.w.mu.Lock()
+	defer e.w.mu.Unlock()
+	if len(e.w.previews) != 1 {
+		t.Fatalf("the preview is cleaned up although the keys were lost, got %v", e.w.previews)
+	}
+}
+
 func TestStopProceedsAfterHerdrRestartChangedTheTerminalID(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

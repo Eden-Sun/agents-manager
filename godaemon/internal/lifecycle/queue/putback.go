@@ -163,7 +163,7 @@ func (s *Service) ReleaseClaim(ctx context.Context, bot ports.BotID, turn ports.
 	}
 	delay, _ := until(at, s.d.Clock.Now())
 	delay = max(delay, 0)
-	slog.Info("維護窗口握著：排隊的 prompt 放回佇列，不花送達重試", "bot", bot, "turn", turn, "retry_in", delay)
+	slog.Info("還不能送：排隊的 prompt 放回佇列，不花送達重試", "bot", bot, "turn", turn, "retry_in", delay)
 	s.ScheduleFlushRetry(bot, delay)
 	return nil
 }

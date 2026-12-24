@@ -650,6 +650,7 @@ const REASON_TEXT: Record<string, string> = {
 }
 
 const REASON_CODE_TEXT: Record<string, string> = {
+  stop_unconfirmed: msg('上次停止沒有確認成功，也還沒看到它閒下來；等它閒下來再送一次'),
   prompt_too_long_to_prove: msg('這則訊息超過 20 萬字，無法確認對方收到，請縮短或分段再送'),
   track_required: msg('專家必須填負責任務（track），空白不能儲存'),
   user_only: msg('只有使用者能改這個設定'),
