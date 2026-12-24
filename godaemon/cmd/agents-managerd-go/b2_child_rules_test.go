@@ -40,6 +40,7 @@ GET /api/projects/{id}/peers childServed
 GET /api/projects/{id}/schedules childServed
 GET /api/projects/{id}/submodules childServed
 GET /api/relay-requests childServed
+GET /api/relay-requests/{id}/reply childServed
 GET /api/relay/resolve childServed
 GET /api/release-triage childServed
 GET /api/schedules/{id} childServed

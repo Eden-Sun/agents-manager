@@ -3,6 +3,7 @@ package deps
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"slices"
 	"sync"
@@ -243,6 +244,22 @@ func resolverFor(d Deps, child auth.ChildAuthenticator) auth.Resolver {
 		}
 	}
 	return auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: fleet, Child: child}
+}
+
+func PrincipalMayGet(ctx context.Context, p auth.Principal, path string) (bool, error) {
+	d := current.Load()
+	if d == nil {
+		return false, nil
+	}
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return false, err
+	}
+	rej := resolverFor(*d, wiredChildAuth()).Check(p, r)
+	if rej != nil && rej.Status >= http.StatusInternalServerError {
+		return false, errors.New("authorization unavailable")
+	}
+	return rej == nil, nil
 }
 
 func recordRoute(method, pattern, group string, declared Access) {

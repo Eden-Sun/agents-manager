@@ -805,6 +805,7 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 	answer := ""
 	silent := 0
 	var chosen *string
+	chosenTurn := ""
 	var correction bool
 	for i := len(pending) - 1; i >= 0; i-- {
 		var status string
@@ -823,6 +824,7 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 		case usable && chosen == nil && answer == "":
 			r := reply.String
 			chosen = &r
+			chosenTurn = pending[i].ID
 			correction = pending[i].Correction
 		case usable:
 		default:
@@ -860,7 +862,7 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 		limit := lcaux.NoticeReplyLimit(kind)
 		excerpt := takeRunes(*chosen, limit)
 		if utf8.RuneCountInString(*chosen) > limit {
-			excerpt += "…（已截斷，請讀取目標對話）"
+			excerpt += lcaux.ResultClipHint(utf8.RuneCountInString(*chosen), id, chosenTurn)
 		}
 		fence := lcaux.FenceFor(excerpt)
 		extra := ""
@@ -1369,7 +1371,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 		if namePtr == nil {
 			namePtr = &to
 		}
-		answer := composeResultAnswer(status, failure, reply, mixed, supplemented, parts, turn, kind)
+		answer := composeResultAnswer(id, status, failure, reply, mixed, supplemented, parts, turn, kind)
 		b := mergedSection{
 			text:   fmt.Sprintf("request_id=%s 目標=%s 狀態=%s\n%s", id, *namePtr, status, answer),
 			failed: isFailedStatus(status),
@@ -1413,7 +1415,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 	return d.exec(ctx, sqlFailNoticeUnknown, "notification delivery unconfirmed", db.Now(), id)
 }
 
-func composeResultAnswer(status string, failure, reply *string, mixed, supplemented bool, parts []string, turn *string, kind string) string {
+func composeResultAnswer(id, status string, failure, reply *string, mixed, supplemented bool, parts []string, turn *string, kind string) string {
 	var answer string
 	switch {
 	case status == "denied":
@@ -1432,14 +1434,14 @@ func composeResultAnswer(status string, failure, reply *string, mixed, supplemen
 		answer = "目標回合混入其他輸入，無法可靠歸屬回覆；請查看該回合。"
 	case reply != nil && strings.TrimSpace(*reply) != "":
 		limit := lcaux.NoticeReplyLimit(kind)
-		note, excerpt := "", lcaux.ClipReply(*reply, limit)
+		note, excerpt := "", clipResult(*reply, limit, id)
 		if supplemented {
 			target := "-"
 			if turn != nil {
 				target = *turn
 			}
 			note = fmt.Sprintf("%s以下依序是這一回合的每一段回覆，後面的段落可能是在回答補充。完整內容在目標回合 %s。\n", noticeSupplementedPrefix, target)
-			excerpt = lcaux.JoinReplies(parts, limit)
+			excerpt = lcaux.JoinResultReplies(parts, limit, id)
 		}
 		fence := lcaux.FenceFor(excerpt)
 		preface := noticePrefaceReplied
@@ -1453,6 +1455,13 @@ func composeResultAnswer(status string, failure, reply *string, mixed, supplemen
 	return answer
 }
 
+func clipResult(reply string, limit int, id string) string {
+	if n := utf8.RuneCountInString(reply); n > limit {
+		return takeRunes(reply, limit) + lcaux.ResultClipHint(n, id, "")
+	}
+	return reply
+}
+
 func resultTail(status string) string {
 	if status == "denied" || status == "unavailable" {
 		return ""
@@ -1461,7 +1470,7 @@ func resultTail(status string) string {
 }
 
 func composeResult(id, status string, failure, reply *string, mixed, supplemented bool, parts []string, turn *string, kind string) string {
-	answer := composeResultAnswer(status, failure, reply, mixed, supplemented, parts, turn, kind)
+	answer := composeResultAnswer(id, status, failure, reply, mixed, supplemented, parts, turn, kind)
 	return fmt.Sprintf("[daemon 請求結果通知，不是新請求] request_id=%s\n%s%s\n\n%s", id, answer, resultTail(status), lcaux.NoticeEnd)
 }
 
@@ -1576,7 +1585,7 @@ func (d *Deps) memberSection(ctx context.Context, id string) (mergedSection, err
 	if turnN.Valid {
 		turnPtr = &turnN.String
 	}
-	answer := composeResultAnswer(status, failure, reply, mixed, supplemented, parts, turnPtr, kind)
+	answer := composeResultAnswer(id, status, failure, reply, mixed, supplemented, parts, turnPtr, kind)
 	return mergedSection{
 		text:   fmt.Sprintf("request_id=%s 目標=%s 狀態=%s\n%s", id, name, status, answer),
 		failed: isFailedStatus(status),

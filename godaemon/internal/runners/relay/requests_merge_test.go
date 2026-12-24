@@ -556,7 +556,7 @@ func sectionForTest(id, status, reply string) mergedSection {
 	if reply != "" {
 		rp = &reply
 	}
-	ans := composeResultAnswer(status, nil, rp, false, false, nil, nil, "claude")
+	ans := composeResultAnswer(id, status, nil, rp, false, false, nil, nil, "claude")
 	return mergedSection{
 		text:   fmt.Sprintf("request_id=%s 目標=t 狀態=%s\n%s", id, status, ans),
 		failed: isFailedStatus(status),

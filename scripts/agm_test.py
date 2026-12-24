@@ -637,6 +637,11 @@ class MessagesCommandTest(CliCase):
         FakeDaemon.routes["GET /api/bots/b1/messages"] = (200, {"messages": [{"id": "m5"}], "has_more": False})
         self.assertIsNone(self.ok("messages", "b1")["next_cursor"])
 
+class RequestReplyCommandTest(CliCase):
+    def test_reads_the_reply_of_one_request(self):
+        FakeDaemon.routes["GET /api/relay-requests/r1/reply"] = (200, {"request_id": "r1", "turn_id": "t1", "chars": 2, "reply": "ok"})
+        self.assertEqual(self.ok("requests", "--reply", "r1")["reply"], "ok")
+
 class AssignCommandTest(CliCase):
     def test_posts_the_given_request_id(self):
         FakeDaemon.routes["POST /api/supervisor/assignments"] = (200, {"id": "a1", "status": "pending"})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
@@ -51,7 +52,7 @@ func noticeHeaderEnds(notice, id string) []int {
 	return ends
 }
 
-func sectionExcerptMatches(rest, want string) bool {
+func sectionExcerptMatches(rest string, matches func(string) bool) bool {
 	lines := strings.Split(rest, "\n")
 	i := 0
 	if i < len(lines) && strings.HasPrefix(lines[i], noticeSupplementedPrefix) {
@@ -73,15 +74,35 @@ func sectionExcerptMatches(rest, want string) bool {
 	if i >= len(lines) || lines[i] != noticeMarkerLine {
 		return false
 	}
-	return strings.HasPrefix(strings.Join(lines[i+1:], "\n"), want)
+	return matches(strings.Join(lines[i+1:], "\n"))
+}
+
+func NoticeIncludesReply(notice, id, reply, kind string) bool {
+	return noticeIncludesReply(notice, id, reply, kind)
 }
 
 func noticeIncludesReply(notice, id, reply, kind string) bool {
-	excerpt := lcaux.ClipReply(reply, lcaux.NoticeReplyLimit(kind))
-	fence := lcaux.FenceFor(excerpt)
-	want := fence + "text\n" + excerpt + "\n" + fence + "\n"
+	limit := lcaux.NoticeReplyLimit(kind)
+	head, total := takeRunes(reply, limit), utf8.RuneCountInString(reply)
+	fence := lcaux.FenceFor(head)
+	open, closing := fence+"text\n"+head, "\n"+fence+"\n"
+	matches := func(body string) bool {
+		rest, ok := strings.CutPrefix(body, open)
+		if !ok {
+			return false
+		}
+		if total <= limit {
+			return strings.HasPrefix(rest, closing)
+		}
+		if strings.HasPrefix(rest, lcaux.ClipHint+closing) || strings.HasPrefix(rest, lcaux.ResultClipHint(total, id, "")+closing) {
+			return true
+		}
+		turn, ok := strings.CutPrefix(rest, lcaux.ResultClipHintPrefix(total, id)+" --turn ")
+		line, after, found := strings.Cut(turn, "\n")
+		return ok && found && strings.HasSuffix(line, "）") && strings.HasPrefix("\n"+after, closing)
+	}
 	for _, pos := range noticeHeaderEnds(notice, id) {
-		if sectionExcerptMatches(notice[pos:], want) {
+		if sectionExcerptMatches(notice[pos:], matches) {
 			return true
 		}
 	}
