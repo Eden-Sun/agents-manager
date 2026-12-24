@@ -306,11 +306,13 @@ func Sweep(ctx context.Context, q db.CoreConn, now time.Time, remove func(ctx co
 		}
 		dedup = append(dedup, s)
 	}
-	gone = dedup
-	for _, s := range gone {
+	gone = dedup[:0]
+	for _, s := range dedup {
 		if err := remove(ctx, s.LocalPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("agy images: could not remove an expired image", "path", s.LocalPath, "error", err)
+			continue
 		}
+		gone = append(gone, s)
 	}
 	if err := DropRows(ctx, q, gone); err != nil {
 		slog.Warn("agy images: expired rows not dropped", "error", err)
