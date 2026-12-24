@@ -478,3 +478,31 @@ func TestStartupDialogHintPinned(t *testing.T) {
 	t.Parallel()
 	eq(t, startupDialogHint(tuiprompts.RemoteControlQuestion), "claude 啟動時停在「Remote Control」詢問，擋在輸入列前面；daemon 不會替你選，也不會按 Enter（managed settings 詢問預設是「No, exit Claude Code」，按 Enter 會讓 claude 退出）。請到「終端」選擇後再送。")
 }
+
+func TestPaneReadyWaitsForFreshIdleEvidenceAfterAnUnconfirmedStop(t *testing.T) {
+	e := newGuardEnv(t, "claude", "❯ \n")
+	exec(t, e.store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, stop_reason, created_at, completed_at) VALUES ('stop1','c','r','web','failed','ok','run stopped by user','2026-01-01T00:00:00.000Z','2026-01-01T01:00:00.000Z')")
+	exec(t, e.store, "UPDATE runs SET agent_status_since='2026-01-01T00:30:00.000Z' WHERE id='r'")
+	setAgentStatus := func(s herdr.AgentStatus) {
+		e.client.mu.Lock()
+		e.client.agent.AgentStatus = s
+		e.client.mu.Unlock()
+	}
+	setAgentStatus(herdr.StatusWorking)
+	if err := e.ready(t); err == nil {
+		t.Fatal("a working agent after an unconfirmed stop must not read as ready")
+	}
+	setAgentStatus(herdr.StatusIdle)
+	if err := e.ready(t); err != nil {
+		t.Fatalf("live idle evidence must release the gate without any hook: %v", err)
+	}
+	exec(t, e.store, "UPDATE runs SET agent_status_since='2026-01-01T02:00:00.000Z' WHERE id='r'")
+	setAgentStatus(herdr.StatusWorking)
+	if err := e.ready(t); err == nil {
+		t.Fatal("a live working report overrides an older idle timestamp")
+	}
+	exec(t, e.store, "DELETE FROM turns WHERE id='stop1'")
+	if err := e.ready(t); err != nil {
+		t.Fatalf("without a stop marker the working report alone must not gate: %v", err)
+	}
+}

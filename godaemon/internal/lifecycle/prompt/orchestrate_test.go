@@ -245,6 +245,26 @@ func lcKind(err error) ports.LcErrorKind {
 
 func bg() context.Context { return testCtx }
 
+func TestDirectPromptWaitsForFreshIdleAfterAnUnconfirmedStop(t *testing.T) {
+	t.Parallel()
+	e := newOrchEnv(t, "claude",
+		"INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, stop_reason, created_at, completed_at) VALUES ('stop1','c','r','web','failed','ok','run stopped by user','2026-01-01T00:00:00.000Z','2026-01-01T01:00:00.000Z');"+
+			"UPDATE runs SET agent_status_since='2026-01-01T00:30:00.000Z' WHERE id='r';")
+	e.client.setScreen("❯ \n")
+	e.client.mu.Lock()
+	e.client.agent.AgentStatus = herdr.StatusWorking
+	e.client.mu.Unlock()
+	_, err := e.o.Prompt(bg(), "b", "must not be typed into a working agent", "f035-direct-1")
+	eq(t, conflictReason(t, err), "stop_unconfirmed")
+	e.noDelivery(t)
+	e.client.mu.Lock()
+	e.client.agent.AgentStatus = herdr.StatusIdle
+	e.client.mu.Unlock()
+	if _, err := e.o.Prompt(bg(), "b", "hello after idle", "f035-direct-2"); err != nil {
+		t.Fatalf("live idle evidence must release a direct prompt with no hook: %v", err)
+	}
+}
+
 func TestXreviewPromptRefusesALiveBotAfterItsProjectIsDeleted(t *testing.T) {
 	t.Parallel()
 	e := newOrchEnv(t, "codex", "UPDATE projects SET deleted_at='2026-01-02T00:00:00.000Z' WHERE id='p';")

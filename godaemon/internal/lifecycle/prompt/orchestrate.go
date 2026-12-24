@@ -627,6 +627,13 @@ func (o *Orchestrator) gateSend(ctx context.Context, req PromptRequest, pre preG
 	if err != nil {
 		return sendGate{}, nil, lcUp(err)
 	}
+	if inFlight == nil && stopIdlePending(ctx, o.d.Store, o.d.Runs, run) {
+		if req.QueueAwaitsIdle || req.QueueIfBusy {
+			done, err := o.queueAndRetry(ctx, req, pre, stopIdleRetryAfter)
+			return sendGate{}, done, err
+		}
+		return sendGate{}, nil, lcConflict("stop_unconfirmed", map[string]any{"run_id": run.ID, "retry_after_s": int64(stopIdleRetryAfter / time.Second)})
+	}
 	refused, mode := queue.Allowed, queue.NoMode
 	if req.SendNow {
 		if mode, refused, err = o.sendNowGate(ctx, bot, run, inFlight); err != nil {

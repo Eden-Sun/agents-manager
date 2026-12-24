@@ -143,8 +143,8 @@ func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o op
 		return done, err
 	}
 	dispatched, err := s.signalStop(ctx, *bot, *run, c, target, o.fence)
-	if err != nil {
-		if freshProtection && !dispatched {
+	if err != nil && !dispatched {
+		if freshProtection {
 			if releaseErr := s.d.Store.Write(ctx, func(q db.CoreConn) error {
 				return intents.ReleaseUnsentPromoteStopOn(ctx, q, string(botID), run.ID, o.promoteIntent)
 			}); releaseErr != nil {
@@ -152,6 +152,9 @@ func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o op
 			}
 		}
 		return false, err
+	}
+	if err != nil {
+		slog.Warn("stop keys could not be sent; confirming the exit anyway", "bot", botID, "run", run.ID, "error", err)
 	}
 	outcome := s.confirmStopped(ctx, *bot, *run, c, target)
 	if outcome == stillAlive || outcome == unknown {
@@ -217,15 +220,18 @@ func (s *Service) signalStop(ctx context.Context, bot db.Bot, run db.Run, c clie
 	entered := false
 	signal := func(ctx context.Context) error {
 		entered = true
-		if err := s.FailInFlight(ctx, run.ID, "run stopped by user"); err != nil {
+		if err := s.FailInFlight(ctx, run.ID, db.StopTurnReason); err != nil {
 			return s.TurnUnwritable(ctx, bot.ID, run.ID, "停", err)
 		}
 		dispatched = true
+		var keysErr error
 		for range 2 {
-			_ = c.sendKeys(ctx, target, "ctrl+c")
+			if err := c.sendKeys(ctx, target, "ctrl+c"); err != nil && keysErr == nil {
+				keysErr = err
+			}
 			_ = s.d.Clock.Sleep(ctx, 500*time.Millisecond)
 		}
-		return nil
+		return keysErr
 	}
 	if fence != nil {
 		ran, err := s.d.Hosts.RunIfCurrent(ctx, *fence, signal)

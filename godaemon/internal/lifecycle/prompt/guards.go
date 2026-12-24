@@ -246,6 +246,9 @@ func (g *Guards) FinalAgentPromptGuard(ctx context.Context, c Client, run db.Run
 }
 
 func (g *Guards) PaneReadyForPrompt(ctx context.Context, bot db.Bot, run db.Run, conv string) error {
+	if stopIdlePending(ctx, g.d.Store, g.d.Runs, run) {
+		return paneGuardRetry(run, "stop_unconfirmed")
+	}
 	var pane string
 	var c Client
 	if run.PaneID != nil {
