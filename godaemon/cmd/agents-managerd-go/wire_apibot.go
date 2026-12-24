@@ -311,7 +311,17 @@ func (s apibotSources) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec
 func botWebDefault(cfg config.Config, bot db.Bot) (bool, bool) {
 	for _, p := range cfg.Projects {
 		for _, b := range p.Bots {
-			if (b.ID != nil && *b.ID == bot.ID) || b.Name == bot.Name {
+			if b.ID != nil && *b.ID == bot.ID {
+				return b.WebSearch, b.WebFetch
+			}
+		}
+	}
+	for _, p := range cfg.Projects {
+		if p.ID == nil || *p.ID != bot.ProjectID {
+			continue
+		}
+		for _, b := range p.Bots {
+			if b.Name == bot.Name {
 				return b.WebSearch, b.WebFetch
 			}
 		}

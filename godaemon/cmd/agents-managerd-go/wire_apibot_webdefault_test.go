@@ -8,23 +8,27 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
-func TestBotWebDefaultMatchesRustIDOrNameLookup(t *testing.T) {
-	id, other := "b1", "b2"
+func TestBotWebDefaultMatchesByIDOrByNameInsideTheBotsProject(t *testing.T) {
+	id, other, p1, p2 := "b1", "b2", "p1", "p2"
 	cfg := config.Config{Projects: []config.ProjectCfg{
-		{Bots: []config.BotCfg{{Name: "noid", WebSearch: true}, {ID: &other, Name: "dup", WebSearch: true}}},
-		{Bots: []config.BotCfg{{ID: &id, Name: "other", WebFetch: true}, {ID: &other, Name: "dup2", WebFetch: true}}},
+		{ID: &p1, Bots: []config.BotCfg{{Name: "noid", WebSearch: true}, {ID: &other, Name: "dup", WebSearch: true}}},
+		{ID: &p2, Bots: []config.BotCfg{{ID: &id, Name: "other", WebFetch: true}, {ID: &other, Name: "dup2", WebFetch: true}}},
+		{Bots: []config.BotCfg{{Name: "loose", WebSearch: true, WebFetch: true}}},
 	}}
 	cases := []struct {
 		name          string
 		bot           db.Bot
 		search, fetch bool
 	}{
-		{"id match after a rename", db.Bot{ID: "b1", Name: "renamed"}, false, true},
-		{"empty id never matches a missing cfg id, name does", db.Bot{ID: "", Name: "noid"}, true, false},
-		{"name match when the cfg has no id", db.Bot{ID: "x", Name: "noid"}, true, false},
-		{"nothing matches", db.Bot{ID: "x", Name: "missing"}, false, false},
-		{"empty id does not match a cfg bot without id by id", db.Bot{ID: "", Name: "missing"}, false, false},
-		{"first match in project order wins", db.Bot{ID: "b2", Name: "zzz"}, true, false},
+		{"id match after a rename", db.Bot{ID: "b1", ProjectID: "p2", Name: "renamed"}, false, true},
+		{"empty id never matches a missing cfg id, name does", db.Bot{ID: "", ProjectID: "p1", Name: "noid"}, true, false},
+		{"name match when the cfg has no id", db.Bot{ID: "x", ProjectID: "p1", Name: "noid"}, true, false},
+		{"nothing matches", db.Bot{ID: "x", ProjectID: "p1", Name: "missing"}, false, false},
+		{"empty id does not match a cfg bot without id by id", db.Bot{ID: "", ProjectID: "p1", Name: "missing"}, false, false},
+		{"first id match in project order wins", db.Bot{ID: "b2", ProjectID: "p2", Name: "zzz"}, true, false},
+		{"a same-named bot in another project is not this bot", db.Bot{ID: "x", ProjectID: "p2", Name: "noid"}, false, false},
+		{"the id wins over a same-named bot in an earlier project", db.Bot{ID: "b1", ProjectID: "p2", Name: "noid"}, false, true},
+		{"a project without an id is nobody's project", db.Bot{ID: "x", ProjectID: "", Name: "loose"}, false, false},
 	}
 	for _, c := range cases {
 		s, f := botWebDefault(cfg, c.bot)
