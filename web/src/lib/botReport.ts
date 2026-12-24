@@ -19,14 +19,59 @@ export function isBotReport(msg: Pick<Message, 'role' | 'turn_id'>, turns: Reado
 function plainLine(line: string): string {
   return line
     .replace(/^(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/\*\*|__|`/g, '')
+    .replace(/\s+/g, ' ')
     .trim()
+}
+
+function isRuleOrFence(trimmed: string): boolean {
+  return (
+    trimmed === '' ||
+    /^[-*_]{3,}$/.test(trimmed) ||
+    /^={3,}$/.test(trimmed) ||
+    /^(?:```|~~~)/.test(trimmed) ||
+    /^\|?[\s:-]+\|[\s|:-]*$/.test(trimmed)
+  )
+}
+
+function isSetextUnderline(trimmed: string | undefined): boolean {
+  return trimmed !== undefined && /^(?:={3,}|-{3,})$/.test(trimmed)
+}
+
+function isHeadingOrLabel(trimmed: string, nextTrimmed: string | undefined): boolean {
+  if (/^#{1,6}\s+/.test(trimmed)) return true
+  if (isSetextUnderline(nextTrimmed)) return true
+  const plain = plainLine(trimmed)
+  if (!plain || [...plain].length > 32) return false
+  return /^\*\*[^*]+\*\*$/.test(trimmed) || /^__[^_]+__$/.test(trimmed) || /[:：]$/.test(trimmed)
+}
+
+function summaryLine(content: string): string {
+  const lines = content.split('\n').map((l) => l.trim())
+  let heading: string | null = null
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (isRuleOrFence(line)) continue
+    const next = lines[i + 1]
+    if (isHeadingOrLabel(line, next)) {
+      if (heading === null) {
+        const clean = plainLine(line).replace(/[:：]+$/, '').trim()
+        if (clean) heading = clean
+      }
+      if (isSetextUnderline(next)) i++
+      continue
+    }
+    const body = plainLine(line)
+    if (!body) continue
+    return heading ? `${heading} — ${body}` : body
+  }
+  return heading ?? ''
 }
 
 export function reportPreview(content: string): RelayPreview {
   const base = relayPreview(content)
-  const first = content.split('\n').find((l) => l.trim() !== '')?.trim() ?? ''
-  const chars = [...plainLine(first)]
+  const chars = [...summaryLine(content)]
   const text = chars.length > RELAY_PREVIEW_MAX ? `${chars.slice(0, RELAY_PREVIEW_MAX).join('')}…` : chars.join('')
   return { ...base, text }
 }

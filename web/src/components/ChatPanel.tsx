@@ -328,7 +328,7 @@ const PlainBubble = memo(function PlainBubble({
         {userFooter ? <RewindButton msg={msg} /> : null}
       </div>
       <div
-        className={`bubble bubble-copyable${msg.role === 'assistant' && !fallback ? ' md' : ''}${rail ? ' rail' : ''}${folded && !unified ? ' folded' : ''}`}
+        className={`bubble bubble-copyable${msg.role === 'assistant' && !fallback ? ' md' : ''}${rail ? ' rail' : ''}${folded && !unified ? ' folded' : ''}${folded && unified ? ' report-folded' : ''}`}
         {...tapCopy}
       >
         {msg.role === 'user' && msg.reply_quote ? <ReplyQuoteBlock botId={msg.bot_id ?? ''} quote={msg.reply_quote} /> : null}
@@ -351,24 +351,28 @@ const PlainBubble = memo(function PlainBubble({
         {unified ? (
           <div className="msg-footer">
             <div className="msg-footer-start">
-              <MessageLedgerBar msg={msg} part="actions" />
-              {fallback ? null : <SpeakButton messageId={msg.id} />}
-              {translation.button ? (
-                <span className="msg-footer-tr">
-                  {translation.button}
-                  {translation.record}
-                </span>
-              ) : null}
+              {foldToggle}
+              {folded ? null : (
+                <>
+                  <MessageLedgerBar msg={msg} part="actions" />
+                  {fallback ? null : <SpeakButton messageId={msg.id} />}
+                  {translation.button ? (
+                    <span className="msg-footer-tr">
+                      {translation.button}
+                      {translation.record}
+                    </span>
+                  ) : null}
+                </>
+              )}
             </div>
             <div className="msg-footer-end">
-              {foldToggle}
-              {translation.lowConf ? (
+              {!folded && translation.lowConf ? (
                 <>
                   {translation.lowConf}
                   <span className="msg-footer-dot" aria-hidden="true">·</span>
                 </>
               ) : null}
-              {translation.cost ? (
+              {!folded && translation.cost ? (
                 <>
                   {translation.cost}
                   <span className="msg-footer-dot" aria-hidden="true">·</span>

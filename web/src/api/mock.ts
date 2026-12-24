@@ -1081,9 +1081,12 @@ export class MockTransport implements Transport {
       const via = { via_cluster: this.clusterOf(member) ?? 'haiku', assignee_bot_id: member.id, assignee_name: member.name }
       const mk = { turn_id: null, role: 'user' as const, source: 'web' as const, incomplete: 0 }
       const askTurn = ulid('turn')
+      const verdictTurn = ulid('turn')
       const noticeTurn = ulid('turn')
       this.addMessage({ ...mk, turn_id: askTurn, bot_id: member.id, conversation_id: this.conv(member.id), content: L('幫我把 README 的安裝步驟核對一遍', 'Please double-check the install steps in the README'), relay_from: mgr.id, ...via })
       this.addMessage({ ...mk, turn_id: askTurn, role: 'assistant', source: 'hook', bot_id: member.id, conversation_id: this.conv(member.id), content: L('【回報】README 安裝步驟核對完成\n\n## 細節\n\n- 第 2 步的指令少了 `--build-web`\n- 其餘步驟照做可以跑起來', 'Report: README install steps checked\n\n## Details\n\n- Step 2 is missing `--build-web`\n- The remaining steps work as written') })
+      this.addMessage({ ...mk, turn_id: verdictTurn, bot_id: member.id, conversation_id: this.conv(member.id), content: L('請 review 這個 PR 的版面與測試', 'Please review the layout and tests in this PR'), relay_from: mgr.id, ...via })
+      this.addMessage({ ...mk, turn_id: verdictTurn, role: 'assistant', source: 'hook', bot_id: member.id, conversation_id: this.conv(member.id), content: L('## Verdict\n\n---\n\n折疊回報的展開列原本塞在右下角浮動角標裡，會蓋住動作列並截斷文字；移回底部列左側後桌機與手機都清楚。\n\n## Details\n\n- 略過開頭標題與分隔線，合併成一行摘要\n- 收合時隱藏動作列，展開後完整顯示', '## Verdict\n\n---\n\nMoving the expand toggle out of the floating corner pill clears the action row and uses the full bubble width on desktop and phone.\n\n## Details\n\n- Skips leading headings and horizontal rules for a meaningful summary\n- Hides the action row while folded and restores it on expand') })
       this.addMessage({ ...mk, turn_id: noticeTurn, bot_id: mgr.id, conversation_id: this.conv(mgr.id), content: L('[daemon 請求結果通知，不是新請求]\n目標的這一回合已回覆。', '[daemon 請求結果通知，不是新請求]\nThe target turn has replied.'), relay_from: member.id, ...via })
       this.addMessage({ ...mk, turn_id: noticeTurn, role: 'assistant', source: 'hook', bot_id: mgr.id, conversation_id: this.conv(mgr.id), content: L('README 的安裝步驟核對完了，結論如下。\n\n## 要改的地方\n\n- 第 2 步補上 `--build-web`\n- 其餘步驟不用動', 'The README install steps are checked; here is the conclusion.\n\n## What to change\n\n- Add `--build-web` to step 2\n- Leave the other steps as they are') })
     }

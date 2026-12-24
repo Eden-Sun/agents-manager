@@ -69,8 +69,14 @@ test('a one-line report is not truncated, a longer one is', () => {
   assert.equal(long.length, [...'【回報 lead】工作 D4 完成：三項都修了\n\n## 細節\n- a\n- b'].length)
 })
 
-test('the preview line drops markdown markers and is capped at the relay limit', () => {
-  assert.equal(reportPreview('## **完成** `abc123`\n細節').text, '完成 abc123')
+test('the preview line drops markdown markers, skips leading headings/rules, and is capped at the relay limit', () => {
+  assert.equal(reportPreview('## **完成** `abc123`\n細節').text, '完成 abc123 — 細節')
+  assert.equal(reportPreview('## Verdict\n\n---\n\nShip after fixing [ChatPanel.tsx](file:///tmp/ChatPanel.tsx).\n\n## Details\n- a').text, 'Verdict — Ship after fixing ChatPanel.tsx.')
+  assert.equal(reportPreview('Verdict\n---\nAll checks passed.').text, 'Verdict — All checks passed.')
+  assert.equal(reportPreview('---\n### Summary\n- Fixed overlap\n- Added tests').text, 'Summary — Fixed overlap')
+  assert.equal(reportPreview('**結論**\n\n需要重啟 daemon').text, '結論 — 需要重啟 daemon')
+  assert.equal(reportPreview('## Verdict\n\n### Findings\n\nNo regressions found.').text, 'Verdict — No regressions found.')
+  assert.equal(reportPreview('## Only heading\n### Subheading').text, 'Only heading')
   assert.equal(reportPreview('\n\n- 第一項做完\n- 第二項').text, '第一項做完')
   const capped = reportPreview('字'.repeat(200))
   assert.equal(capped.truncated, true)

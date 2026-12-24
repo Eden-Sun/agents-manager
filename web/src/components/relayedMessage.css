@@ -34,12 +34,38 @@
 .msg.user .relay-fold,
 .msg.assistant .relay-fold {
   width: auto;
+  max-width: 100%;
   min-height: 28px;
   padding: 0 6px;
   white-space: nowrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.msg.assistant .relay-fold .chev {
+  flex-shrink: 0;
 }
 
 .msg.user .relay-fold .disclosure-note,
 .msg.assistant .relay-fold .disclosure-note {
   margin-left: 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg.assistant .bubble.report-folded {
+  padding-bottom: 14px;
+}
+
+@media (width <= 640px) {
+  .msg.assistant .relay-fold {
+    min-height: 40px;
+    padding: 0 10px;
+  }
+
+  .msg.assistant .relay-fold .disclosure-note {
+    white-space: nowrap;
+  }
 }

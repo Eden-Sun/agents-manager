@@ -57,12 +57,13 @@ test('a report to another bot shows one plain line with the same disclosure as a
   assert.equal(btn.getAttribute('aria-expanded'), 'false')
   assert.match(btn.textContent ?? '', /展開全文/)
   assert.match(btn.textContent ?? '', new RegExp(`${[...LONG].length} 字`))
-  assert.ok(btn.closest('.bubble .msg-footer-end'))
-  assert.ok(bubble.querySelector('.msg-footer .msg-time'))
-  assert.ok(bubble.querySelector('.msg-footer .msg-action'))
+  assert.ok(btn.closest('.bubble .msg-footer-start'))
+  assert.equal(btn.closest('.msg-footer-end'), null)
+  assert.ok(bubble.querySelector('.msg-footer-end .msg-time'))
+  assert.equal(bubble.querySelector('.msg-footer .msg-action'), null)
 })
 
-test('expanding renders the full markdown and can be collapsed again', async () => {
+test('expanding renders the full markdown, restores actions, and can be collapsed again', async () => {
   setup()
   const el = await mount(<Bubble msg={reply()} report />)
   await click(toggle(el)!)
@@ -72,8 +73,12 @@ test('expanding renders the full markdown and can be collapsed again', async () 
   assert.equal(el.querySelector('.bubble li strong')?.textContent, '第一項')
   assert.equal(toggle(el)!.getAttribute('aria-expanded'), 'true')
   assert.match(toggle(el)!.textContent ?? '', /收合/)
+  assert.ok(toggle(el)!.closest('.bubble .msg-footer-start'))
+  assert.equal(toggle(el)!.closest('.msg-footer-end'), null)
+  assert.ok(el.querySelector('.bubble .msg-footer .msg-action'))
   await click(toggle(el)!)
   assert.ok(el.querySelector('.report-fold'))
+  assert.equal(el.querySelector('.bubble .msg-footer .msg-action'), null)
 })
 
 test('an answer to the user, a short report and the expand-relays setting all stay unfolded', async () => {
