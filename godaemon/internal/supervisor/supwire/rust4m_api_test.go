@@ -112,7 +112,7 @@ func leaseBody(t *testing.T, fields map[string]any) string {
 
 func TestOnlyTheHolderCanGiveAMaintenanceWindowBack(t *testing.T) {
 	e := newEnv(t)
-	hits := routed(t, e, e.build())
+	unhandled := routed(t, e, e.build())
 	ap := e.verifiedApproval("runner", "rebuild", "daemon", nil)
 	e.approve(ap.ID)
 	lease := e.heldLease(ap.ID)
@@ -151,14 +151,14 @@ func TestOnlyTheHolderCanGiveAMaintenanceWindowBack(t *testing.T) {
 	if got := e.approvalStatus(ap.ID); got != "consumed" {
 		t.Fatalf("giving the window back consumes its approval: %s", got)
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", seen)
 	}
 }
 
 func TestALeaseTakenBeforeTokensExistedCanStillBeReturned(t *testing.T) {
 	e := newEnv(t)
-	hits := routed(t, e, e.build())
+	unhandled := routed(t, e, e.build())
 	ap := e.verifiedApproval("runner", "rebuild", "daemon", nil)
 	e.approve(ap.ID)
 	lease := e.heldLease(ap.ID)
@@ -171,14 +171,14 @@ func TestALeaseTakenBeforeTokensExistedCanStillBeReturned(t *testing.T) {
 	if e.lease("rebuild").ReleasedAt == nil {
 		t.Fatal("the lease must be released")
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", seen)
 	}
 }
 
 func TestAForcedReleaseNeedsAnAgmRoleAndAReasonAndLeavesANote(t *testing.T) {
 	e := newEnv(t)
-	hits := routed(t, e, e.build())
+	unhandled := routed(t, e, e.build())
 	ap := e.verifiedApproval("runner", "rebuild", "daemon", nil)
 	e.approve(ap.ID)
 	lease := e.heldLease(ap.ID)
@@ -216,14 +216,14 @@ func TestAForcedReleaseNeedsAnAgmRoleAndAReasonAndLeavesANote(t *testing.T) {
 	if note["reason"] != "持有者的 pane 不在了" || note["by_role"] != "patrol" {
 		t.Fatalf("note = %v", note)
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", seen)
 	}
 }
 
 func TestARenewalRefusesARevokedThenAMissingApprovalWithoutExtendingTheLease(t *testing.T) {
 	e := newEnv(t)
-	hits := routed(t, e, e.build())
+	unhandled := routed(t, e, e.build())
 	ap := e.verifiedApproval("owner", "rebuild", "test", nil)
 	e.approve(ap.ID)
 	lease, err := store.AcquireLease(e.ctx, e.store, store.AcquireLeaseRequest{Resource: "rebuild", Owner: "owner", ApprovalID: &ap.ID, ExpiresAt: db.IsoIn(60), Detail: map[string]any{}})
@@ -243,14 +243,14 @@ func TestARenewalRefusesARevokedThenAMissingApprovalWithoutExtendingTheLease(t *
 		}
 		e.exec("DELETE FROM supervisor_approvals WHERE id=?", ap.ID)
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", seen)
 	}
 }
 
 func TestRevokingAnApprovalKeepsTheWholeHistory(t *testing.T) {
 	e := newEnv(t)
-	hits := routed(t, e, e.build())
+	unhandled := routed(t, e, e.build())
 	commit := "abc123"
 	id := e.verifiedApproval("fixer", "rebuild", "release", &commit).ID
 	decide := func(decision, actor string, h http.Header) *httptest.ResponseRecorder {
@@ -292,14 +292,14 @@ func TestRevokingAnApprovalKeepsTheWholeHistory(t *testing.T) {
 	if rec := decide("approve", "AGM:patrol", e.patrolHeaders()); rec.Code == http.StatusOK {
 		t.Fatalf("a revoked approval cannot be approved again: %s", rec.Body)
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", seen)
 	}
 }
 
 func TestAUserPrincipalIsIndependentOfBotDisplayNames(t *testing.T) {
 	e := newEnv(t)
-	hits := routed(t, e, e.build())
+	unhandled := routed(t, e, e.build())
 	role := e.patrolHeaders()
 	e.exec("UPDATE bots SET name='principal:user'")
 	rec := send(http.MethodPost, "/api/supervisor/approvals", `{"requester":"principal:user","purpose":"rebuild","scope":"daemon"}`, userHeaders())
@@ -311,15 +311,15 @@ func TestAUserPrincipalIsIndependentOfBotDisplayNames(t *testing.T) {
 	if rec.Code != http.StatusOK || decodeBody(t, rec)["status"] != "approved" {
 		t.Fatalf("a bot renamed principal:user must not make the user's own request look self-approved: %d %s", rec.Code, rec.Body)
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", seen)
 	}
 }
 
 func TestTheSafetyQueryExcludesOnlyTheRequestedBotsAndMatchesTheAcquireProbe(t *testing.T) {
 	e := newEnv(t)
 	w := e.build()
-	hits := routed(t, e, w)
+	unhandled := routed(t, e, w)
 	now := db.Now()
 	for _, id := range []string{"builder", "manager", "user"} {
 		e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES (?,'p',?,'claude','t',?)", id, id, now)
@@ -379,7 +379,7 @@ func TestTheSafetyQueryExcludesOnlyTheRequestedBotsAndMatchesTheAcquireProbe(t *
 	if n := e.count("SELECT COUNT(*) FROM supervisor_leases WHERE owner IS NOT NULL"); n != 0 {
 		t.Fatalf("the preflight never acquires a lease: %d", n)
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", seen)
 	}
 }
