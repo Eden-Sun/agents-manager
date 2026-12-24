@@ -98,13 +98,14 @@ func TestRelayKidsNeedsTheBotsOwnTokenAndRefusesRestrictedShares(t *testing.T) {
 	}
 }
 
-func TestRelayKidsLeavesUnparsedBodiesToRust(t *testing.T) {
+func TestRelayKidsLeavesUnparsedBodiesUnhandled(t *testing.T) {
 	e := newEnv(t)
-	if w := e.kids("other=1", "tok"); w.Code != http.StatusTeapot {
-		t.Fatal(w.Code)
+	const unhandled = `{"error":"not_handled_in_go","method":"POST","path":"/relay/kids"}`
+	if w := e.kids("other=1", "tok"); w.Code != http.StatusBadGateway || w.Body.String() != unhandled || len(e.up.Seen()) != 1 {
+		t.Fatal(w.Code, w.Body, e.up.Seen())
 	}
 	w := e.do(http.MethodPost, "/relay/kids", `{"bot_id":"b"}`, []string{"X-AM-Bot-Token", "tok"})
-	if w.Code != http.StatusTeapot {
-		t.Fatal(w.Code)
+	if w.Code != http.StatusBadGateway || w.Body.String() != unhandled || len(e.up.Seen()) != 2 {
+		t.Fatal(w.Code, w.Body, e.up.Seen())
 	}
 }

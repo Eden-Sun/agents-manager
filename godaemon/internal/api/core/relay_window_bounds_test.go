@@ -29,8 +29,8 @@ func TestRelayWindowOverflowIsLoggedOnceAndRejectedLocally(t *testing.T) {
 			t.Cleanup(func() { slog.SetDefault(previous) })
 			t.Setenv("AM_RELAY_FOLLOWUP_SEC", tc.seconds)
 			w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain)
-			if w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal","message":"relay follow-up window is out of range"}` || len(e.up.hits) != 0 || len(e.f.followed) != 0 {
-				t.Fatalf("status=%d body=%s forwarded=%v followed=%v", w.Code, w.Body, e.up.hits, e.f.followed)
+			if w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal","message":"relay follow-up window is out of range"}` || len(e.up.Seen()) != 0 || len(e.f.followed) != 0 {
+				t.Fatalf("status=%d body=%s forwarded=%v followed=%v", w.Code, w.Body, e.up.Seen(), e.f.followed)
 			}
 			log := logs.String()
 			if strings.Count(log, "relay follow-up window is out of range") != 1 || !strings.Contains(log, "level=ERROR") || !strings.Contains(log, "window_sec="+tc.seconds) || tc.notified && !strings.Contains(log, "request=edge") {

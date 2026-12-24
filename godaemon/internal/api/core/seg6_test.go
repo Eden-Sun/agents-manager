@@ -264,7 +264,7 @@ func TestStopOverHTTPIs204AndAPlainBotIsRefused(t *testing.T) {
 			t.Errorf("%s = %d %s", p, w.Code, w.Body)
 		}
 	}
-	if up.hits != 0 {
-		t.Fatal(up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatal(len(up.Seen()))
 	}
 }

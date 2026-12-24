@@ -103,8 +103,8 @@ func (f *s11Fake) wantCalls(t *testing.T, want string) {
 
 func (e *env) wantProxied(t *testing.T, n int) {
 	t.Helper()
-	if len(e.up.hits) != n {
-		t.Fatalf("reached Rust %d times, want %d: %v", len(e.up.hits), n, e.up.hits)
+	if len(e.up.Seen()) != n {
+		t.Fatalf("reached Rust %d times, want %d: %v", len(e.up.Seen()), n, e.up.Seen())
 	}
 }
 

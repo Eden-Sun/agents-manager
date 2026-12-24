@@ -277,12 +277,12 @@ func TestAPlainBotIsRefusedOnProjectWrites(t *testing.T) {
 	if w := send(http.MethodGet, "/api/state", "", nil); w.Code != http.StatusUnauthorized {
 		t.Errorf("anonymous state = %d", w.Code)
 	}
-	if up.hits != 0 {
-		t.Fatalf("reached Rust %d times", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatalf("reached Rust %d times", len(up.Seen()))
 	}
 }
 
-func TestTheUserReachesTheGoHandlersAndAnUnconfiguredRuntimeForwards(t *testing.T) {
+func TestTheUserReachesTheGoHandlersAndAnUnconfiguredRuntimeIsUnhandled(t *testing.T) {
 	_, up := routedEnv(t)
 	w := send(http.MethodGet, "/api/state", "", userHeaders())
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"host_baseline_sync":{"local":"ask"}`) {
@@ -294,7 +294,7 @@ func TestTheUserReachesTheGoHandlersAndAnUnconfiguredRuntimeForwards(t *testing.
 	}
 	reset()
 	w = send(http.MethodGet, "/api/state", "", userHeaders())
-	if w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatalf("unconfigured runtime must hand the request to Rust: %d hits=%d", w.Code, up.hits)
+	if w.Code != http.StatusBadGateway || w.Body.String() != `{"error":"not_handled_in_go","method":"GET","path":"/api/state"}` || len(up.Seen()) != 1 {
+		t.Fatalf("an unconfigured runtime leaves the request unhandled: %d %s %v", w.Code, w.Body, up.Seen())
 	}
 }

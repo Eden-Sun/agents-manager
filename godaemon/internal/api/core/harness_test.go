@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -368,24 +369,10 @@ func (f *fakeDeputy) ValidateTarget(_ context.Context, _ string, _ bool, cfg rel
 	return f.err
 }
 
-type upstreamSpy struct{ hits int }
-
-func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/healthz" {
-		_, _ = w.Write([]byte(`{"ok":true}`))
-		return
-	}
-	u.hits++
-	w.WriteHeader(http.StatusTeapot)
-}
-
-func routedEnv(t *testing.T) (*coreEnv, *upstreamSpy) {
+func routedEnv(t *testing.T) (*coreEnv, *depstest.Unhandled) {
 	t.Helper()
 	e := newCoreEnv(t)
-	t.Setenv(deps.P2GroupsEnv, group)
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(coreUIToken), Upstream: up})
-	t.Cleanup(deps.Reset)
+	up := depstest.Live(t, deps.Deps{DB: e.conn, LiveStore: e.store, DataDir: e.live, UIToken: auth.Fixed(coreUIToken)})
 	runtime.Store(e.rt)
 	t.Cleanup(reset)
 	return e, up

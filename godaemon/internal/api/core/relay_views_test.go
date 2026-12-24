@@ -18,7 +18,7 @@ func relayViewRequests(e *env) []struct {
 	}
 }
 
-func TestRelayViewsGoToRustWhileAnyOfTheirPortsIsMissing(t *testing.T) {
+func TestRelayViewsAreUnhandledWhileAnyOfTheirPortsIsMissing(t *testing.T) {
 	var typedNil *fakes
 	for name, drop := range map[string]func(*Runtime){
 		"Policy":            func(rt *Runtime) { rt.Policy = nil },
@@ -35,9 +35,9 @@ func TestRelayViewsGoToRustWhileAnyOfTheirPortsIsMissing(t *testing.T) {
 			t.Fatalf("%s: Configure must not require the relay view ports: %v", name, err)
 		}
 		for _, req := range relayViewRequests(e) {
-			before := len(e.up.hits)
-			if code := req.do(); code != http.StatusTeapot || len(e.up.hits) != before+1 {
-				t.Errorf("without %s, %s must go to Rust untouched, got %d %v", name, req.name, code, e.up.hits[before:])
+			before := len(e.up.Seen())
+			if code := req.do(); code != http.StatusBadGateway || len(e.up.Seen()) != before+1 {
+				t.Errorf("without %s, %s must be left unhandled, got %d %v", name, req.name, code, e.up.Seen()[before:])
 			}
 		}
 		if len(e.f.calls) != 0 {
@@ -49,9 +49,9 @@ func TestRelayViewsGoToRustWhileAnyOfTheirPortsIsMissing(t *testing.T) {
 func TestRelayViewsAreServedByGoOnceEveryPortIsWired(t *testing.T) {
 	e := newEnv(t)
 	for _, req := range relayViewRequests(e) {
-		before := len(e.up.hits)
-		if code := req.do(); code == http.StatusTeapot || len(e.up.hits) != before {
-			t.Errorf("%s with every port wired must be answered by Go, got %d %v", req.name, code, e.up.hits[before:])
+		before := len(e.up.Seen())
+		if code := req.do(); code == http.StatusBadGateway || len(e.up.Seen()) != before {
+			t.Errorf("%s with every port wired must be answered by Go, got %d %v", req.name, code, e.up.Seen()[before:])
 		}
 	}
 }
