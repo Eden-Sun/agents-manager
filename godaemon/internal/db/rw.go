@@ -241,7 +241,11 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 		return fmt.Errorf("%w: %w", ErrWriteTxBegin, budgetErr(ctx, txctx, err))
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := fn(tx); err != nil {
+	err = fn(tx)
+	if err == nil {
+		err = txctx.Err()
+	}
+	if err != nil {
 		if rerr := rollbackOf(ctx, tx); rerr != nil && !errors.Is(rerr, sql.ErrTxDone) {
 			return fmt.Errorf("%w: %w（交易內錯誤：%v）", ErrWriteTxRollback, rerr, err)
 		}

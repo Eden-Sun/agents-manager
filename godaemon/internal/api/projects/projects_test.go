@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,7 +53,7 @@ INSERT INTO schedule_attempts (occurrence_id, attempt_no, outcome, outcome_summa
 
 type fixture struct {
 	mux      http.Handler
-	upstream *[]string
+	upstream *depstest.Unhandled
 }
 
 func setup(t *testing.T) fixture {
@@ -84,14 +85,8 @@ func setup(t *testing.T) fixture {
 	}
 	t.Cleanup(func() { ro.Close() })
 
-	var hits []string
-	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits = append(hits, r.URL.Path)
-		_, _ = w.Write([]byte("upstream"))
-	})
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(uiToken), Upstream: upstream})
-	t.Cleanup(func() { deps.Reset() })
-	return fixture{mux: routes.Handler(http.NotFoundHandler()), upstream: &hits}
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, UIToken: auth.Fixed(uiToken)})
+	return fixture{mux: routes.Handler(http.NotFoundHandler()), upstream: unhandled}
 }
 
 func (f fixture) get(t *testing.T, path string, headers map[string]string) (int, map[string]any) {
@@ -186,8 +181,8 @@ func TestPanesAreUserOnlyAndCarryAliasAndReadOnly(t *testing.T) {
 	if code != http.StatusForbidden || body["reason"] != "user_only" {
 		t.Fatalf("bot on panes: %d %#v", code, body)
 	}
-	if len(*f.upstream) != 0 {
-		t.Fatalf("user-only route must not proxy: %v", *f.upstream)
+	if len(f.upstream.Seen()) != 0 {
+		t.Fatalf("user-only route must not proxy: %v", f.upstream.Seen())
 	}
 }
 
@@ -261,17 +256,16 @@ func TestLineageStatsEmptyProjectIsEmptyArray(t *testing.T) {
 	}
 }
 
-func TestBotOnScopedRoutesIsProxiedToRust(t *testing.T) {
+func TestBotOnScopedRoutesIsServedHere(t *testing.T) {
 	f := setup(t)
 	for _, path := range []string{"/api/projects/p1/lineage", "/api/projects/p1/lineage/stats"} {
-		code, _ := f.get(t, path, asBot())
-		if code != http.StatusOK {
-			t.Fatalf("%s: status = %d", path, code)
+		code, body := f.get(t, path, asBot())
+		if code != http.StatusOK || body["project_id"] != "p1" {
+			t.Fatalf("%s: status = %d body = %v", path, code, body)
 		}
 	}
-	want := []string{"/api/projects/p1/lineage", "/api/projects/p1/lineage/stats"}
-	if !reflect.DeepEqual(*f.upstream, want) {
-		t.Fatalf("proxied = %v, want %v", *f.upstream, want)
+	if seen := f.upstream.Seen(); len(seen) != 0 {
+		t.Fatalf("reached no Go handler: %v", seen)
 	}
 }
 
@@ -280,16 +274,16 @@ func TestUnauthenticatedReadsAreRejectedWithoutReachingRust(t *testing.T) {
 	if code, _ := f.get(t, "/api/projects/p1/deleted-bots", nil); code != http.StatusUnauthorized {
 		t.Fatalf("deleted-bots anonymous: status = %d", code)
 	}
-	if len(*f.upstream) != 0 {
-		t.Fatalf("user-only route reached Rust: %#v", *f.upstream)
+	if len(f.upstream.Seen()) != 0 {
+		t.Fatalf("user-only route reached Rust: %#v", f.upstream.Seen())
 	}
 	for _, path := range []string{"/api/projects/p1/lineage", "/api/projects/p1/schedules"} {
 		if code, _ := f.get(t, path, nil); code != http.StatusUnauthorized {
 			t.Fatalf("%s anonymous: status = %d", path, code)
 		}
 	}
-	if len(*f.upstream) != 0 {
-		t.Fatalf("anonymous reads reached Rust: %#v", *f.upstream)
+	if len(f.upstream.Seen()) != 0 {
+		t.Fatalf("anonymous reads reached Rust: %#v", f.upstream.Seen())
 	}
 }
 
@@ -356,7 +350,7 @@ func TestProjectReadPathUTF8AfterAuthorization(t *testing.T) {
 			}
 		})
 	}
-	if len(*f.upstream) != 0 {
-		t.Fatalf("forwarded: %v", *f.upstream)
+	if len(f.upstream.Seen()) != 0 {
+		t.Fatalf("forwarded: %v", f.upstream.Seen())
 	}
 }

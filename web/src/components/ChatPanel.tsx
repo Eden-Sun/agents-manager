@@ -241,7 +241,7 @@ const PlainBubble = memo(function PlainBubble({
   const quoted = msg.role === 'user' && !msg.relay_from ? quotedFrom(msg.content) : null
   const today = useLocalDay()
   const notice = useStore((s) =>
-    msg.role === 'user' && msg.turn_id && msg.bot_id ? deliveryNotice(s.turns[msg.bot_id]?.[msg.turn_id]) : 'none',
+    msg.role === 'user' && msg.turn_id && msg.bot_id ? deliveryNotice(s.turns[msg.bot_id]?.[msg.turn_id], s.liveReply[msg.bot_id]) : 'none',
   )
   const preview = msg.role === 'user' && (msg.relay_from || quoted) ? relayPreview(msg.content) : report && msg.role === 'assistant' ? reportPreview(msg.content) : null
   const translation = useMessageTranslation(msg, { recent })

@@ -6,36 +6,24 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
 )
 
 const routeUIToken = "ui-supapi-token"
 
-type upstreamSpy struct{ hits int }
-
-func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/healthz" {
-		_, _ = w.Write([]byte(`{"ok":true}`))
-		return
-	}
-	u.hits++
-	w.WriteHeader(http.StatusTeapot)
-}
-
-func routedEnv(t *testing.T) (*env, *upstreamSpy) {
+func routedEnv(t *testing.T) (*env, *depstest.Unhandled) {
 	t.Helper()
 	e := newEnv(t)
-	t.Setenv(deps.P2GroupsEnv, group)
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(routeUIToken), Upstream: up})
-	t.Cleanup(deps.Reset)
+	up := depstest.Live(t, deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(routeUIToken)})
 	Configure(*e.rt)
 	t.Cleanup(Reset)
 	return e, up
@@ -82,8 +70,8 @@ func TestAPlainBotIsRefusedOnEveryRoleOrForbiddenRoute(t *testing.T) {
 			t.Errorf("%s %s by a plain bot = %d %s, want 403", c.method, c.path, w.Code, w.Body)
 		}
 	}
-	if up.hits != 0 {
-		t.Fatalf("plain bot requests reached Rust %d times", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatalf("plain bot requests reached no Go handler: %v", up.Seen())
 	}
 }
 
@@ -95,8 +83,8 @@ func TestARequestWithoutIdentityIsRefused(t *testing.T) {
 			t.Errorf("%s %s without credentials = %d, want 401", c.method, c.path, w.Code)
 		}
 	}
-	if up.hits != 0 {
-		t.Fatalf("anonymous requests reached Rust %d times", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatalf("anonymous requests reached no Go handler: %v", up.Seen())
 	}
 }
 
@@ -123,19 +111,20 @@ func TestTheUserAndAnAgmRoleReachTheGoHandlers(t *testing.T) {
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("missing summary = %d %s", w.Code, w.Body)
 	}
-	if up.hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", up.Seen())
 	}
 }
 
-func TestAnUnconfiguredRuntimeHandsTheRequestToRust(t *testing.T) {
+func TestAnUnconfiguredRuntimeLeavesTheRequestUnhandled(t *testing.T) {
 	_, up := routedEnv(t)
 	Reset()
 	user := http.Header{}
 	user.Set("X-AM-Token", routeUIToken)
 	w := send(http.MethodGet, "/api/supervisor/build-inputs", "", user)
-	if w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatalf("= %d hits=%d", w.Code, up.hits)
+	if w.Code != http.StatusBadGateway || w.Body.String() != `{"error":"not_handled_in_go","method":"GET","path":"/api/supervisor/build-inputs"}` ||
+		!slices.Equal(up.Seen(), []string{"GET /api/supervisor/build-inputs"}) {
+		t.Fatalf("= %d %s unhandled=%v", w.Code, w.Body, up.Seen())
 	}
 }
 

@@ -11,7 +11,7 @@ import (
 )
 
 func TestOutboxFileAndTicketServeByteRanges(t *testing.T) {
-	f := setup(t, "outbox")
+	f := setup(t)
 	d := f.outbox("b1")
 	if err := os.WriteFile(filepath.Join(d, "clip.mp4"), []byte("0123456789"), 0o644); err != nil {
 		t.Fatal(err)

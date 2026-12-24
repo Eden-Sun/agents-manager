@@ -18,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/releasetriage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/changelogtext"
@@ -78,14 +79,14 @@ func (g refusedGh) Run(context.Context, string, []string) (string, error) {
 }
 
 type triageRig struct {
-	rt       *Runtime
-	store    *db.CoreStore
-	model    *countingModel
-	gap      string
-	lookups  int
-	upstream []string
-	found    changelog.Reply
-	jobs     []func(context.Context)
+	rt        *Runtime
+	store     *db.CoreStore
+	model     *countingModel
+	gap       string
+	lookups   int
+	unhandled *depstest.Unhandled
+	found     changelog.Reply
+	jobs      []func(context.Context)
 }
 
 const (
@@ -134,15 +135,7 @@ func newTriageRig(t *testing.T, seed string, versions ...string) *triageRig {
 	}
 	current.Store(g.rt)
 	t.Cleanup(Reset)
-	deps.Configure(deps.Deps{Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw := new(strings.Builder)
-		buf := make([]byte, 4096)
-		n, _ := r.Body.Read(buf)
-		raw.Write(buf[:n])
-		g.upstream = append(g.upstream, r.Method+" "+r.URL.Path+" "+raw.String())
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	g.unhandled = depstest.Live(t, deps.Deps{})
 	return g
 }
 
@@ -189,16 +182,16 @@ func (g *triageRig) post(t *testing.T, body string) *httptest.ResponseRecorder {
 	return w
 }
 
-func TestManualTriageIsLeftToRustWholeWhenThisProcessMayNotAnalyse(t *testing.T) {
+func TestManualTriageReachesNoGoHandlerWhenThisProcessMayNotAnalyse(t *testing.T) {
 	g := newTriageRig(t, seedTriage("1.0.0", "pending", ""), "1.0.0", "1.0.1")
 	g.gap = "ports are not live"
 	before := g.ledger(t)
 	const body = `{"kind":"codex","to":"1.0.1"}`
-	if w := g.post(t, body); w.Code != http.StatusTeapot {
-		t.Fatalf("got %d %s, want the Rust answer", w.Code, w.Body)
+	if w := g.post(t, body); w.Code != http.StatusBadGateway || w.Body.String() != `{"error":"not_handled_in_go","method":"POST","path":"/api/claude-update/review"}` {
+		t.Fatalf("got %d %s, want 502 not_handled_in_go", w.Code, w.Body)
 	}
-	if !reflect.DeepEqual(g.upstream, []string{"POST /api/claude-update/review " + body}) {
-		t.Fatalf("Rust received %q, want the whole request once", g.upstream)
+	if !reflect.DeepEqual(g.unhandled.Seen(), []string{"POST /api/claude-update/review"}) {
+		t.Fatalf("unhandled %q, want the request once", g.unhandled.Seen())
 	}
 	if g.lookups != 0 || len(g.jobs) != 0 || len(g.model.versions()) != 0 {
 		t.Fatalf("lookups %d, jobs %d, model calls %v; want none", g.lookups, len(g.jobs), g.model.versions())
@@ -208,13 +201,13 @@ func TestManualTriageIsLeftToRustWholeWhenThisProcessMayNotAnalyse(t *testing.T)
 	}
 }
 
-func TestALedgerRowAloneStillLeavesTheAnalysisToRust(t *testing.T) {
+func TestALedgerRowAloneStillLeavesTheAnalysisUnhandled(t *testing.T) {
 	g := newTriageRig(t, seedTriage("1.0.0", "failed", ""), "1.0.0")
 	g.rt.Keys = triageKeys{err: errors.New("no key")}
 	g.gap = "ports are not live"
 	before := g.ledger(t)
-	if w := g.post(t, `{"kind":"codex","to":"1.0.0"}`); w.Code != http.StatusTeapot || len(g.upstream) != 1 {
-		t.Fatalf("got %d, Rust calls %v", w.Code, g.upstream)
+	if w := g.post(t, `{"kind":"codex","to":"1.0.0"}`); w.Code != http.StatusBadGateway || len(g.unhandled.Seen()) != 1 {
+		t.Fatalf("got %d, unhandled %v", w.Code, g.unhandled.Seen())
 	}
 	if after := g.ledger(t); !reflect.DeepEqual(after, before) || len(g.jobs) != 0 {
 		t.Fatalf("ledger %v -> %v, jobs %d", before, after, len(g.jobs))
@@ -236,8 +229,8 @@ func TestTheDetectedVersionKickDoesNothingWhenThisProcessMayNotAnalyse(t *testin
 		if gap == "" {
 			want = []string{"1.0.1"}
 		}
-		if got := g.model.versions(); !slices.Equal(got, want) || (len(g.ledger(t)) != 0) != (gap == "") || len(g.upstream) != 0 {
-			t.Fatalf("gap %q: model calls %v, ledger %v, Rust calls %v", gap, got, g.ledger(t), g.upstream)
+		if got := g.model.versions(); !slices.Equal(got, want) || (len(g.ledger(t)) != 0) != (gap == "") || len(g.unhandled.Seen()) != 0 {
+			t.Fatalf("gap %q: model calls %v, ledger %v, unhandled %v", gap, got, g.ledger(t), g.unhandled.Seen())
 		}
 	}
 }

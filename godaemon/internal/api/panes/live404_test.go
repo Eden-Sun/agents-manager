@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -39,9 +40,7 @@ func (p *livePanes) SetAlias(context.Context, string, string, string) (map[strin
 
 func TestPaneRoutesReadQueriesLikeAxumInsteadOfAnsweringNotFound(t *testing.T) {
 	_, ro := testdb.Fresh(t, "")
-	t.Setenv(deps.P2GroupsEnv, Group)
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed("ui"), Standalone: true, Live: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, UIToken: auth.Fixed("ui")})
 	fake := &livePanes{}
 	if err := Configure(Runtime{Panes: fake, Authority: &Authority{}}); err != nil {
 		t.Fatal(err)
@@ -59,6 +58,9 @@ func TestPaneRoutesReadQueriesLikeAxumInsteadOfAnsweringNotFound(t *testing.T) {
 		if w.Code == http.StatusNotFound || !strings.Contains(w.Body.String(), want) {
 			t.Errorf("%s: got %d %s, want a Go answer containing %s", target, w.Code, w.Body.String(), want)
 		}
+	}
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Errorf("requests that reached no Go handler: %v", seen)
 	}
 	slices.Sort(fake.calls)
 	if strings.Join(fake.calls, "|") != "close local w2 confirmed|focus box w1" {

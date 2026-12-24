@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 )
 
 type brokenBody struct{}
@@ -19,8 +20,7 @@ func (brokenBody) Close() error { return nil }
 func TestRustOnlyFailuresAnswerInLiveInsteadOfTheUpstreamNotFound(t *testing.T) {
 	current.Store(&Runtime{})
 	t.Cleanup(Reset)
-	deps.Configure(deps.Deps{Live: true, Standalone: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{})
 	cases := []struct {
 		name    string
 		h       handler
@@ -45,5 +45,8 @@ func TestRustOnlyFailuresAnswerInLiveInsteadOfTheUpstreamNotFound(t *testing.T) 
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != c.status || out["message"] != c.message {
 			t.Errorf("%s: code %d body %s", c.name, w.Code, w.Body.String())
 		}
+	}
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Errorf("requests that reached no Go handler: %v", seen)
 	}
 }

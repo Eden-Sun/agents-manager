@@ -2,6 +2,7 @@ package projects
 
 import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,8 +27,7 @@ func TestLiveSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps.Configure(deps.Deps{DB: conn, UIToken: auth.Fixed(token), Upstream: http.NotFoundHandler()})
-	t.Cleanup(func() { deps.Reset() })
+	depstest.Live(t, deps.Deps{DB: conn, UIToken: auth.Fixed(token)})
 
 	rows, err := conn.Query("SELECT id FROM projects WHERE deleted_at IS NULL")
 	if err != nil {

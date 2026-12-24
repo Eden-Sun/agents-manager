@@ -63,9 +63,9 @@ func TestKeysTextAndDraftAreUserOnlyAndOddBodiesGoToRust(t *testing.T) {
 		{"/api/bots/b/text", `{"text":"a","enter":1}`, http.StatusUnprocessableEntity, env422("enter: invalid type: integer `1`, expected a boolean at line 1 column 21")},
 		{"/api/bots/b/text", `{}`, http.StatusUnprocessableEntity, env422("missing field `text` at line 1 column 2")},
 	} {
-		before := len(e.up.hits)
-		if w := e.do(http.MethodPost, c.path, c.body, asUser); w.Code != c.code || w.Body.String() != c.want || len(e.up.hits) != before {
-			t.Fatalf("%s %s = %d %s hits %d, want %d %s", c.path, c.body, w.Code, w.Body, len(e.up.hits), c.code, c.want)
+		before := len(e.up.Seen())
+		if w := e.do(http.MethodPost, c.path, c.body, asUser); w.Code != c.code || w.Body.String() != c.want || len(e.up.Seen()) != before {
+			t.Fatalf("%s %s = %d %s hits %d, want %d %s", c.path, c.body, w.Code, w.Body, len(e.up.Seen()), c.code, c.want)
 		}
 	}
 	e.calls(t, "")

@@ -251,8 +251,8 @@ func TestAFollowupWindowPastTimeDurationKeepsTheWorkingNotifiedRequest(t *testin
 	if len(rows) != 1 || rows[0]["id"] != "kept" || rows[0]["phase"] != "running" {
 		t.Fatalf("%v", rows)
 	}
-	if len(e.up.hits) != 0 {
-		t.Fatalf("proxied %v", e.up.hits)
+	if len(e.up.Seen()) != 0 {
+		t.Fatalf("proxied %v", e.up.Seen())
 	}
 }
 
@@ -260,14 +260,14 @@ func TestOnlyACutoffChronoCannotRepresentIsLeftToRust(t *testing.T) {
 	e := resolveEnv(t)
 	t.Setenv("AM_RELAY_FOLLOWUP_SEC", "8250000000000")
 	e.requests(t, "?from=plain", asPlain)
-	if len(e.up.hits) != 0 {
-		t.Fatalf("the -259406 cutoff is inside chrono's range and an empty list needs no until: %v", e.up.hits)
+	if len(e.up.Seen()) != 0 {
+		t.Fatalf("the -259406 cutoff is inside chrono's range and an empty list needs no until: %v", e.up.Seen())
 	}
 	for _, v := range []string{"8400000000000", "9223372036854776"} {
 		t.Setenv("AM_RELAY_FOLLOWUP_SEC", v)
-		hits := len(e.up.hits)
-		if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal","message":"relay follow-up window is out of range"}` || len(e.up.hits) != hits {
-			t.Fatalf("%s: %d %s %v", v, w.Code, w.Body, e.up.hits)
+		hits := len(e.up.Seen())
+		if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal","message":"relay follow-up window is out of range"}` || len(e.up.Seen()) != hits {
+			t.Fatalf("%s: %d %s %v", v, w.Code, w.Body, e.up.Seen())
 		}
 	}
 	if w := e.do(http.MethodGet, "/api/relay-requests?active=1", "", asPlain); w.Code != http.StatusBadRequest {
@@ -283,11 +283,11 @@ func TestANotifiedRowWhoseUntilChronoCannotRepresentIsLeftToRust(t *testing.T) {
 	e.request(t, "noturn", "plain", "b", "notified", "x", "notified_at='"+ago(10*time.Minute)+"'")
 	e.request(t, "answered", "plain", "b", "answered", "x", "to_turn_id='t1', notified_at='"+ago(10*time.Minute)+"'")
 	e.requests(t, "?from=plain", asPlain)
-	if len(e.up.hits) != 0 {
-		t.Fatalf("Rust computes no until for these rows: %v", e.up.hits)
+	if len(e.up.Seen()) != 0 {
+		t.Fatalf("Rust computes no until for these rows: %v", e.up.Seen())
 	}
 	e.request(t, "late", "plain", "b", "notified", "x", "to_turn_id='t2', notified_at='"+ago(10*time.Minute)+"'")
-	if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal","message":"relay follow-up window is out of range"}` || len(e.up.hits) != 0 {
-		t.Fatalf("%d %s %v", w.Code, w.Body, e.up.hits)
+	if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal","message":"relay follow-up window is out of range"}` || len(e.up.Seen()) != 0 {
+		t.Fatalf("%d %s %v", w.Code, w.Body, e.up.Seen())
 	}
 }

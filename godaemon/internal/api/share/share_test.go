@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
@@ -127,17 +128,8 @@ func tokenOf(t *testing.T, out map[string]any) string {
 func TestBotTokenCannotReadToggleOrRotateAShare(t *testing.T) {
 	base := "https://box.tail.ts.net"
 	e := newShareEnv(t, &base)
-	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = w.Write([]byte(`{"ok":true}`))
-			return
-		}
-		w.WriteHeader(http.StatusTeapot)
-		t.Errorf("request reached the upstream instead of the Go share handler: %s %s", r.Method, r.URL.Path)
-	})
-	deps.Configure(deps.Deps{DB: e.conn, UIToken: auth.Fixed("ui-share-token"), Standalone: true, Upstream: upstream})
-	t.Cleanup(deps.Reset)
-	handler := routes.Handler(upstream)
+	unhandled := depstest.Live(t, deps.Deps{DB: e.conn, UIToken: auth.Fixed("ui-share-token")})
+	handler := routes.Handler(unhandled)
 
 	cases := []struct {
 		method, path, body string
@@ -180,6 +172,9 @@ func TestBotTokenCannotReadToggleOrRotateAShare(t *testing.T) {
 	code, out := serveJSON(t, handler, r)
 	if code != http.StatusOK || out["shareable"] != true || out["enabled"] != false {
 		t.Fatalf("user control failed: %d %v", code, out)
+	}
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
 	}
 }
 

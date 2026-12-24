@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	pv "github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -26,17 +27,6 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by
 `
 	ticketPath = "/api/bots/b1/preview/ticket"
 )
-
-type upstreamSpy struct{ hits int }
-
-func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/healthz" {
-		_, _ = w.Write([]byte(`{"ok":true}`))
-		return
-	}
-	u.hits++
-	w.WriteHeader(http.StatusTeapot)
-}
 
 type openAccess struct{}
 
@@ -82,17 +72,10 @@ func assemble(t *testing.T, store *db.CoreStore) *Assembled {
 	return &Assembled{Proxy: proxy, Service: svc, Missing: func() string { return "" }}
 }
 
-func setup(t *testing.T, groupOn, installed bool) *upstreamSpy {
+func setup(t *testing.T, installed bool) *depstest.Unhandled {
 	t.Helper()
-	if groupOn {
-		t.Setenv(deps.P2GroupsEnv, "preview")
-	} else {
-		t.Setenv(deps.P2GroupsEnv, "")
-	}
 	dir, ro := testdb.Fresh(t, seed)
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiToken), Upstream: up})
-	t.Cleanup(deps.Reset)
+	up := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiToken)})
 	if installed {
 		store, _ := testdb.ShadowStore(t, seed)
 		a := assemble(t, store)
@@ -114,7 +97,7 @@ func post(headers ...string) *httptest.ResponseRecorder {
 }
 
 func TestTicketRouteIsUserOnlyAndABotNeverReachesTheServiceOrRust(t *testing.T) {
-	up := setup(t, true, true)
+	up := setup(t, true)
 	w := post("X-AM-Bot-Id", "b1", "X-AM-Bot-Token", botToken)
 	if w.Code != http.StatusForbidden || w.Body.String() != `{"error":"forbidden","reason":"user_only"}` {
 		t.Fatalf("bot = %d %s", w.Code, w.Body)
@@ -125,40 +108,33 @@ func TestTicketRouteIsUserOnlyAndABotNeverReachesTheServiceOrRust(t *testing.T) 
 	if w := post("X-AM-Token", "wrong"); w.Code != http.StatusUnauthorized {
 		t.Fatalf("wrong ui token = %d %s", w.Code, w.Body)
 	}
-	if up.hits != 0 {
-		t.Fatalf("refused requests reached Rust %d times", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatalf("refused requests reached no Go handler: %v", up.Seen())
 	}
 }
 
-func TestTicketRouteServesTheUserFromGoOnlyWhenItsGroupIsOpenAndTheServiceIsInstalled(t *testing.T) {
+func TestTicketRouteServesTheUserOnlyWhenTheServiceIsInstalled(t *testing.T) {
 	cases := []struct {
-		name                   string
-		groupOn, installed     bool
-		wantRust, wantNotWired bool
+		name         string
+		installed    bool
+		wantNotWired bool
 	}{
-		{"group off", false, true, true, false},
-		{"group on, not installed", true, false, false, true},
-		{"group on, installed", true, true, false, false},
+		{"not installed", false, true},
+		{"installed", true, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			up := setup(t, c.groupOn, c.installed)
+			up := setup(t, c.installed)
 			w := post("X-AM-Token", uiToken)
 			if c.wantNotWired {
 				const body = `{"error":"unavailable","reason":"not_wired","what":"preview service"}`
-				if w.Code != http.StatusServiceUnavailable || w.Body.String() != body || up.hits != 0 {
-					t.Fatalf("must be answered 503 not_wired by Go, not forwarded: %d %s (hits %d)", w.Code, w.Body, up.hits)
+				if w.Code != http.StatusServiceUnavailable || w.Body.String() != body || len(up.Seen()) != 0 {
+					t.Fatalf("must be answered 503 not_wired by Go, not forwarded: %d %s (unhandled %v)", w.Code, w.Body, up.Seen())
 				}
 				return
 			}
-			if c.wantRust {
-				if w.Code != http.StatusTeapot || up.hits != 1 {
-					t.Fatalf("must reach Rust: %d %s (hits %d)", w.Code, w.Body, up.hits)
-				}
-				return
-			}
-			if w.Code == http.StatusTeapot || up.hits != 0 || w.Header().Get("Content-Type") != "application/json" {
-				t.Fatalf("must be answered by the Go service: %d %s (hits %d)", w.Code, w.Body, up.hits)
+			if w.Code == http.StatusServiceUnavailable || len(up.Seen()) != 0 || w.Header().Get("Content-Type") != "application/json" {
+				t.Fatalf("must be answered by the Go service: %d %s (unhandled %v)", w.Code, w.Body, up.Seen())
 			}
 		})
 	}

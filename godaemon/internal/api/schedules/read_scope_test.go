@@ -8,6 +8,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -20,18 +21,9 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES
 INSERT INTO schedules (id, project_id, bot_id, name, prompt, mode, tz, spec_json, created_at, updated_at, code_no) VALUES
   ('s1', 'p1', 'home', 'n', 'p', 'daily', 'UTC', '{"mode":"daily","time":"09:00"}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 7);`
 
-func TestABotsScheduleReadsStayOnRustWhileTheGroupIsClosed(t *testing.T) {
+func TestABotsScheduleReadsAreServedHereAndScopedToItsProject(t *testing.T) {
 	dir, ro := testdb.Fresh(t, readSeed)
-	hits := 0
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed("ui"), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = w.Write([]byte(`{"ok":true}`))
-			return
-		}
-		hits++
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed("ui")})
 	get := func(path string, headers ...string) int {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		for i := 0; i+1 < len(headers); i += 2 {
@@ -44,24 +36,17 @@ func TestABotsScheduleReadsStayOnRustWhileTheGroupIsClosed(t *testing.T) {
 	home := []string{"X-AM-Bot-Id", "home", "X-AM-Bot-Token", "tok-home-0123456789abcdef01234567"}
 	away := []string{"X-AM-Bot-Id", "away", "X-AM-Bot-Token", "tok-away-0123456789abcdef01234567"}
 	for _, path := range []string{"/api/projects/p1/schedules", "/api/schedules/s1", "/api/schedules/S7", "/api/schedules/s1/history"} {
-		t.Setenv(deps.P2GroupsEnv, "ledger")
-		hits = 0
-		if code := get(path, "X-AM-Token", "ui"); code != http.StatusOK || hits != 0 {
-			t.Errorf("closed, user %s = %d hits=%d", path, code, hits)
+		if code := get(path, "X-AM-Token", "ui"); code != http.StatusOK {
+			t.Errorf("user %s = %d", path, code)
 		}
-		if code := get(path, home...); code != http.StatusTeapot || hits != 1 {
-			t.Errorf("closed, bot %s = %d hits=%d", path, code, hits)
-		}
-		t.Setenv(deps.P2GroupsEnv, "schedules")
-		hits = 0
 		if code := get(path, home...); code != http.StatusOK {
-			t.Errorf("open, bot %s = %d", path, code)
+			t.Errorf("bot %s = %d", path, code)
 		}
 		if code := get(path, away...); code != http.StatusForbidden {
-			t.Errorf("open, another project's bot %s = %d", path, code)
+			t.Errorf("another project's bot %s = %d", path, code)
 		}
-		if hits != 0 {
-			t.Errorf("open, %s reached Rust", path)
+		if seen := unhandled.Seen(); len(seen) != 0 {
+			t.Errorf("%s reached no Go handler: %v", path, seen)
 		}
 	}
 }

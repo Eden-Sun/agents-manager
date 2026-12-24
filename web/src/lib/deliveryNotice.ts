@@ -3,9 +3,20 @@ import { msg } from './i18n'
 
 export type DeliveryNotice = 'none' | 'hint' | 'warn'
 
-export function deliveryNotice(turn: Pick<Turn, 'delivery' | 'unverified' | 'autoResend'> | undefined | null): DeliveryNotice {
+export interface LiveWork {
+  turnId: string
+  text: string
+  activity: string
+}
+
+export function deliveryNotice(
+  turn: Pick<Turn, 'id' | 'status' | 'delivery' | 'unverified' | 'autoResend'> | undefined | null,
+  live?: LiveWork | null,
+): DeliveryNotice {
   if (!turn || turn.delivery !== 'ok' || !turn.unverified) return 'none'
-  return turn.autoResend ? 'hint' : 'warn'
+  if (turn.autoResend) return 'hint'
+  const working = turn.status === 'in_flight' && live?.turnId === turn.id && (live.text.trim() !== '' || live.activity.trim() !== '')
+  return working ? 'none' : 'warn'
 }
 
 export const DELIVERY_WARN_TEXT = msg(

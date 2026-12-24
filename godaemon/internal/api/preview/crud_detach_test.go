@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	pv "github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -60,7 +61,6 @@ func (e *blockingSpawnEnv) ClosePane(ctx context.Context, paneID string) bool {
 }
 
 func TestCancelingAStopRequestStillClosesThePaneAndMarksItOff(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "preview")
 	seed := fmt.Sprintf(`
 INSERT INTO projects (id, path, label, created_at) VALUES ('p1', '/tmp/p1', 'p1', '2026-01-01T00:00:00Z');
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('b1', 'p1', 'b1', 'claude', '%s', '2026-01-01T00:00:00Z', 'user');
@@ -78,8 +78,7 @@ INSERT INTO bot_previews (bot_id, host, pane_id, status, updated_at, source) VAL
 		t.Fatal(err)
 	}
 	a := &Assembled{Proxy: proxy, Service: svc, Missing: func() string { return "" }}
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(uiToken), Upstream: &upstreamSpy{}})
-	t.Cleanup(deps.Reset)
+	depstest.Live(t, deps.Deps{DB: ro, UIToken: auth.Fixed(uiToken)})
 	Install(a)
 	t.Cleanup(func() { Reset(a) })
 
@@ -135,7 +134,6 @@ func (s blockingEnvs) ForBot(context.Context, string) (pv.Env, bool)  { return s
 func (s blockingEnvs) Remote(string) pv.Env                           { return pv.RemoteEnv{} }
 
 func TestCancelingAStartRequestMidwayStillRegistersOrClosesThePane(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "preview")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "vite.config.ts"), []byte("export default {}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -157,8 +155,7 @@ INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, agent_
 		t.Fatal(err)
 	}
 	a := &Assembled{Proxy: proxy, Service: svc, Missing: func() string { return "" }}
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(uiToken), Upstream: &upstreamSpy{}})
-	t.Cleanup(deps.Reset)
+	depstest.Live(t, deps.Deps{DB: ro, UIToken: auth.Fixed(uiToken)})
 	Install(a)
 	t.Cleanup(func() { Reset(a) })
 

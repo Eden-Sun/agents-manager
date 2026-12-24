@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
@@ -28,9 +29,7 @@ func quotaRefreshFixture(t *testing.T) (http.Handler, *atomic.Int32) {
 INSERT INTO projects (id,path,label,host,created_at) VALUES ('p','/tmp/p','p','local','2026-01-01T00:00:00Z');
 INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('plain','p','plain','claude','plain-token','2026-01-01T00:00:00Z'),('role','p','role','claude','role-token','2026-01-01T00:00:00Z');
 INSERT INTO supervisors (id,bot_id,project_id,created_at,updated_at) VALUES ('AGM','role','p','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');`)
-	t.Setenv(deps.P2GroupsEnv, "misc-reads")
-	deps.Configure(deps.Deps{DB: db, UIToken: auth.Fixed("ui-token"), Standalone: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
+	depstest.Live(t, deps.Deps{DB: db, UIToken: auth.Fixed("ui-token")})
 	t.Cleanup(Reset)
 	calls := &atomic.Int32{}
 	clock := portstest.NewFakeClock(0)

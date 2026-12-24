@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
+	apioutbox "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -30,26 +31,18 @@ type fx struct {
 	dir       string
 	project   string
 	handler   http.Handler
-	forwarded *int
+	forwarded *depstest.Unhandled
 }
 
-func setup(t *testing.T, flag string) fx {
+func setup(t *testing.T) fx {
 	t.Helper()
 	project := t.TempDir()
 	dir, ro := testdb.Fresh(t, strings.NewReplacer("PROJECT", project, "CWD", filepath.Join(project, "sub")).Replace(seed))
-	t.Setenv("AM_GO_P2_GROUPS", flag)
 	t.Setenv("HOME", t.TempDir())
-	var forwarded int
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		forwarded++
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	return fx{t, dir, project, routes.Handler(http.NotFoundHandler()), &forwarded}
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token)})
+	apioutbox.ConfigureRemote(liveEnv{ro: ro})
+	t.Cleanup(apioutbox.ResetRemote)
+	return fx{t, dir, project, routes.Handler(http.NotFoundHandler()), unhandled}
 }
 
 func (f fx) do(method, target string) *httptest.ResponseRecorder {
@@ -70,39 +63,40 @@ func (f fx) outbox(botDir string) string {
 }
 
 func TestLocalListServedByGo(t *testing.T) {
-	f := setup(t, "outbox")
+	f := setup(t)
 	d := f.outbox("b1")
 	if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("hi"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	w := f.do(http.MethodGet, "/api/bots/b1/outbox")
-	if w.Code != http.StatusOK || *f.forwarded != 0 {
-		t.Fatalf("list code=%d forwarded=%d body=%s", w.Code, *f.forwarded, w.Body.String())
+	if w.Code != http.StatusOK || len(f.forwarded.Seen()) != 0 {
+		t.Fatalf("list code=%d forwarded=%d body=%s", w.Code, len(f.forwarded.Seen()), w.Body.String())
 	}
 	if !strings.Contains(w.Body.String(), `"name":"a.txt"`) || !strings.Contains(w.Body.String(), `"ttl_secs":3600`) {
 		t.Fatalf("list body = %s", w.Body.String())
 	}
 }
 
-func TestFlagOffForwardsEverything(t *testing.T) {
-	f := setup(t, "")
-	f.outbox("b1")
-	if w := f.do(http.MethodGet, "/api/bots/b1/outbox"); w.Code != http.StatusTeapot || *f.forwarded != 1 {
-		t.Fatalf("flag off not forwarded: code=%d", w.Code)
-	}
-}
-
-func TestRemoteAndUnknownBotsForwarded(t *testing.T) {
-	f := setup(t, "outbox")
-	for _, target := range []string{"/api/bots/br/outbox", "/api/bots/nope/outbox", "/api/bots/nope/outbox/file?path=a.txt", "/api/bots/nope/local-image?path=a.png"} {
-		if w := f.do(http.MethodGet, target); w.Code != http.StatusTeapot {
-			t.Fatalf("%s not forwarded: %d", target, w.Code)
+func TestRemoteAndUnknownBotsAreAnsweredHereWithoutLocalFiles(t *testing.T) {
+	f := setup(t)
+	for _, c := range []struct {
+		target string
+		status int
+		body   string
+	}{
+		{"/api/bots/br/outbox", 200, `{"files":[],"host":"m4p","reason":"outbox_remote_unreachable","ttl_secs":3600}`},
+		{"/api/bots/nope/outbox", 404, `{"error":"not_found","what":"bot"}`},
+		{"/api/bots/nope/outbox/file?path=a.txt", 404, `{"error":"not_found","what":"bot"}`},
+		{"/api/bots/nope/local-image?path=a.png", 404, `{"error":"not_found","what":"bot"}`},
+	} {
+		if w := f.do(http.MethodGet, c.target); w.Code != c.status || w.Body.String() != c.body || len(f.forwarded.Seen()) != 0 {
+			t.Fatalf("%s: %d %s unhandled=%v", c.target, w.Code, w.Body.String(), f.forwarded.Seen())
 		}
 	}
 }
 
-func TestTraversalAndAgyForwardedNotServed(t *testing.T) {
-	f := setup(t, "outbox")
+func TestTraversalAndAgyAreRefusedNotServed(t *testing.T) {
+	f := setup(t)
 	d := f.outbox("b1")
 	if err := os.WriteFile(filepath.Join(f.dir, "secret.txt"), []byte("s"), 0o644); err != nil {
 		t.Fatal(err)
@@ -110,22 +104,27 @@ func TestTraversalAndAgyForwardedNotServed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("ok"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range []string{
-		"/api/bots/b1/outbox/file?path=../../secret.txt",
-		"/api/bots/b1/outbox/file?path=/etc/passwd",
-		"/api/bots/b1/outbox/file?path=.env",
-		"/api/bots/b1/outbox/file?path=agy-images/x.png",
-		"/api/bots/b1/outbox/file?path=a.txt&path=a.txt",
-		"/api/bots/b1/outbox/file",
+	const noFile = `{"error":"not_found","what":"file"}`
+	for _, c := range []struct {
+		target string
+		status int
+		body   string
+	}{
+		{"/api/bots/b1/outbox/file?path=../../secret.txt", 404, noFile},
+		{"/api/bots/b1/outbox/file?path=/etc/passwd", 404, noFile},
+		{"/api/bots/b1/outbox/file?path=.env", 404, noFile},
+		{"/api/bots/b1/outbox/file?path=agy-images/x.png", 404, noFile},
+		{"/api/bots/b1/outbox/file?path=a.txt&path=a.txt", 200, "ok"},
+		{"/api/bots/b1/outbox/file", 400, `{"error":"bad_request","message":"path required"}`},
 	} {
-		if w := f.do(http.MethodGet, target); w.Code != http.StatusTeapot {
-			t.Fatalf("%s served locally: %d", target, w.Code)
+		if w := f.do(http.MethodGet, c.target); w.Code != c.status || w.Body.String() != c.body || len(f.forwarded.Seen()) != 0 {
+			t.Fatalf("%s: %d %s unhandled=%v", c.target, w.Code, w.Body.String(), f.forwarded.Seen())
 		}
 	}
 }
 
 func TestFileDownloadHeadersAndBody(t *testing.T) {
-	f := setup(t, "outbox")
+	f := setup(t)
 	d := f.outbox("b1")
 	if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
@@ -144,13 +143,13 @@ func TestFileDownloadHeadersAndBody(t *testing.T) {
 }
 
 func TestDeleteServedByGo(t *testing.T) {
-	f := setup(t, "outbox")
+	f := setup(t)
 	d := f.outbox("b1")
 	if err := os.WriteFile(filepath.Join(d, "a.txt"), []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if w := f.do(http.MethodDelete, "/api/bots/b1/outbox/file?path=a.txt"); w.Code != http.StatusNoContent || *f.forwarded != 0 {
-		t.Fatalf("delete code=%d forwarded=%d", w.Code, *f.forwarded)
+	if w := f.do(http.MethodDelete, "/api/bots/b1/outbox/file?path=a.txt"); w.Code != http.StatusNoContent || len(f.forwarded.Seen()) != 0 {
+		t.Fatalf("delete code=%d forwarded=%d", w.Code, len(f.forwarded.Seen()))
 	}
 	if _, err := os.Stat(filepath.Join(d, "a.txt")); !os.IsNotExist(err) {
 		t.Fatal("file still there")
@@ -158,7 +157,7 @@ func TestDeleteServedByGo(t *testing.T) {
 }
 
 func TestLocalImageServedByGo(t *testing.T) {
-	f := setup(t, "outbox")
+	f := setup(t)
 	if err := os.MkdirAll(filepath.Join(f.project, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -169,16 +168,16 @@ func TestLocalImageServedByGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := f.do(http.MethodGet, "/api/bots/b1/local-image?path=pic.png")
-	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "private, no-cache" || *f.forwarded != 0 {
-		t.Fatalf("image code=%d type=%q forwarded=%d", w.Code, w.Header().Get("Content-Type"), *f.forwarded)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "private, no-cache" || len(f.forwarded.Seen()) != 0 {
+		t.Fatalf("image code=%d type=%q forwarded=%d", w.Code, w.Header().Get("Content-Type"), len(f.forwarded.Seen()))
 	}
-	if w := f.do(http.MethodGet, "/api/bots/b1/local-image?path=../outside.png"); w.Code != http.StatusTeapot {
-		t.Fatalf("escape not forwarded: %d", w.Code)
+	if w := f.do(http.MethodGet, "/api/bots/b1/local-image?path=../outside.png"); w.Code != http.StatusNotFound || w.Body.String() != `{"error":"not_found","what":"image"}` || len(f.forwarded.Seen()) != 0 {
+		t.Fatalf("escape not refused: %d %s unhandled=%v", w.Code, w.Body.String(), f.forwarded.Seen())
 	}
 }
 
-func TestDeleteShapesRustRejectsAreForwardedNotDeleted(t *testing.T) {
-	f := setup(t, "outbox")
+func TestDeleteShapesAxumRejectsAreRefusedNotDeleted(t *testing.T) {
+	f := setup(t)
 	d := f.outbox("b1")
 	for _, name := range []string{"a.txt", "sub/dbl.txt", "sub/dot.txt"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(d, name)), 0o755); err != nil {
@@ -189,8 +188,8 @@ func TestDeleteShapesRustRejectsAreForwardedNotDeleted(t *testing.T) {
 		}
 	}
 	for _, q := range []string{"/api/bots/b1/outbox/file?path=" + filepath.Join(d, "a.txt"), "/api/bots/b1/outbox/file?path=sub//dbl.txt", "/api/bots/b1/outbox/file?path=sub/./dot.txt"} {
-		if w := f.do(http.MethodDelete, q); w.Code != http.StatusTeapot {
-			t.Fatalf("%s handled locally: %d", q, w.Code)
+		if w := f.do(http.MethodDelete, q); w.Code != http.StatusBadRequest || w.Body.String() != `{"error":"bad_request","reason":"outbox_untrusted"}` || len(f.forwarded.Seen()) != 0 {
+			t.Fatalf("%s: %d %s unhandled=%v", q, w.Code, w.Body.String(), f.forwarded.Seen())
 		}
 	}
 	for _, name := range []string{"a.txt", "sub/dbl.txt", "sub/dot.txt"} {

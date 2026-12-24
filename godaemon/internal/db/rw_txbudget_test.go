@@ -302,3 +302,33 @@ func TestABudgetErrorKeepsTheSQLiteCodeButNotTheSentinel(t *testing.T) {
 		t.Fatal("but the transaction's own sentinel does not:", err)
 	}
 }
+
+func TestAWriteThatOutlivesItsBudgetNeverCommitsEvenWhenItReturnsNil(t *testing.T) {
+	t.Parallel()
+	rw := openRWForTest(t, makeDataDir(t, schemaguard.PinnedVersion))
+	late := func(ctx context.Context, wait time.Duration) error {
+		return WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
+			if _, err := tx.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-late', '{}', 't')"); err != nil {
+				return err
+			}
+			time.Sleep(wait)
+			return nil
+		})
+	}
+	err := late(WithWriteTxBudget(context.Background(), 20*time.Millisecond), 60*time.Millisecond)
+	if !errors.Is(err, ErrWriteTxBudget) || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrWriteTxRollback) {
+		t.Fatalf("over budget: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(20*time.Millisecond, cancel)
+	err = late(ctx, 60*time.Millisecond)
+	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrWriteTxBudget) || errors.Is(err, ErrWriteTxRollback) {
+		t.Fatalf("the caller's own cancellation is not a budget error: %v", err)
+	}
+	if quotaRows(t, rw) != 0 {
+		t.Fatal("nothing may be committed")
+	}
+	if err := late(context.Background(), 0); err != nil || quotaRows(t, rw) != 1 {
+		t.Fatalf("a write inside its budget still commits: %v", err)
+	}
+}

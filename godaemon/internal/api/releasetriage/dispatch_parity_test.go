@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/releasetriage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -26,10 +27,10 @@ const dispatchVersion = "2.1.277"
 const otherDispatchVersion = "2.1.278"
 
 type dispatchRig struct {
-	store        *db.CoreStore
-	routes       http.Handler
-	healthChecks int
-	gh           *dispatchGh
+	store     *db.CoreStore
+	routes    http.Handler
+	unhandled *depstest.Unhandled
+	gh        *dispatchGh
 }
 
 type dispatchGh struct{ calls, want [][]string }
@@ -42,7 +43,6 @@ func (g *dispatchGh) Run(_ context.Context, program string, args []string) (stri
 
 func dispatchFixture(t *testing.T, extra string) *dispatchRig {
 	t.Helper()
-	t.Setenv(deps.P2GroupsEnv, Group)
 	store, path := testdb.ShadowStore(t, `
  INSERT INTO projects (id,path,label,created_at) VALUES ('p','/tmp/p','p','2026-01-01');
  INSERT INTO bots (id,project_id,name,kind,hook_token,created_at,parent_bot_id,deleted_at) VALUES
@@ -73,18 +73,8 @@ func dispatchFixture(t *testing.T, extra string) *dispatchRig {
 		}
 	})
 	g := &dispatchRig{store: store, gh: gh}
-	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/api/healthz" && r.Body == http.NoBody && len(r.Header) == 0 {
-			g.healthChecks++
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		t.Errorf("unexpected upstream call: %s %s", r.Method, r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	})
-	deps.Configure(deps.Deps{DB: ro, DataDir: filepath.Dir(path), UIToken: auth.Fixed("dispatch-test-user-token"), Upstream: upstream})
-	t.Cleanup(deps.Reset)
-	g.routes = routes.Handler(upstream)
+	g.unhandled = depstest.Live(t, deps.Deps{DB: ro, DataDir: filepath.Dir(path), UIToken: auth.Fixed("dispatch-test-user-token")})
+	g.routes = routes.Handler(g.unhandled)
 	return g
 }
 
@@ -104,10 +94,9 @@ func (g *dispatchRig) call(t *testing.T, method, endpoint, bot string, body any,
 		req.Header.Set("X-AM-Bot-Token", "token-"+bot)
 	}
 	w := httptest.NewRecorder()
-	before := g.healthChecks
 	g.routes.ServeHTTP(w, req)
-	if g.healthChecks != before {
-		t.Fatalf("upstream readiness probes = %d, want 0", g.healthChecks-before)
+	if seen := g.unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
 	}
 	if w.Code != status {
 		t.Fatalf("%s %s by %q: %d %s, want %d", method, endpoint, bot, w.Code, w.Body, status)

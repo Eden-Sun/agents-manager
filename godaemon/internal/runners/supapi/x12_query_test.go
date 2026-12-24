@@ -27,7 +27,7 @@ func TestX12SupervisorQueryDuplicatesAreRefusedHereNotForwarded(t *testing.T) {
 	if w := send(http.MethodGet, "/api/supervisor/inbox?zzz=1&zzz=2", "", user); w.Code != http.StatusOK {
 		t.Errorf("an unknown duplicated key must be ignored, got %d %s", w.Code, w.Body)
 	}
-	if up.hits != 0 {
-		t.Errorf("the refused duplicates reached Rust %d times", up.hits)
+	if len(up.Seen()) != 0 {
+		t.Errorf("the refused duplicates reached no Go handler: %v", up.Seen())
 	}
 }

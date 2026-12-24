@@ -61,6 +61,7 @@ type Access struct {
 	epochMu    sync.RWMutex
 	epoch      *epoch
 	listeners  map[netip.AddrPort]*bound
+	failed     map[netip.AddrPort]string
 	previewMu  sync.Mutex
 	previewSet bool
 	preview    uint16
@@ -80,7 +81,7 @@ func New(d Deps, enabled bool) *Access {
 	if d.Listen == nil {
 		d.Listen = BindListener
 	}
-	a := &Access{d: d, lock: make(chan struct{}, 1), listeners: map[netip.AddrPort]*bound{}}
+	a := &Access{d: d, lock: make(chan struct{}, 1), listeners: map[netip.AddrPort]*bound{}, failed: map[netip.AddrPort]string{}}
 	if enabled {
 		a.epoch = newEpoch(context.Background())
 	}
@@ -230,6 +231,7 @@ func (a *Access) Disable(ctx context.Context) error {
 	a.replaceEpoch(nil)
 	stopped := a.listeners
 	a.listeners = map[netip.AddrPort]*bound{}
+	clear(a.failed)
 	for _, b := range stopped {
 		b.cancel()
 	}
@@ -275,7 +277,14 @@ func closeSockets(sockets []socket) {
 
 func (a *Access) bindExternal(ctx context.Context, ips []netip.Addr, strict bool) ([]socket, error) {
 	var sockets []socket
-	for _, addr := range sortedAddrs(a.targets(ips)) {
+	targets := a.targets(ips)
+	for _, addr := range sortedAddrs(a.failed) {
+		if _, wanted := targets[addr]; !wanted {
+			delete(a.failed, addr)
+			slog.Info("external listener no longer wanted", "addr", addr.String())
+		}
+	}
+	for _, addr := range sortedAddrs(targets) {
 		if _, live := a.listeners[addr]; live {
 			continue
 		}
@@ -286,9 +295,13 @@ func (a *Access) bindExternal(ctx context.Context, ips []netip.Addr, strict bool
 				closeSockets(sockets)
 				return nil, err
 			}
-			slog.Warn("external listener unavailable", "addr", addr.String(), "error", err.Error())
+			if a.failed[addr] != err.Error() {
+				a.failed[addr] = err.Error()
+				slog.Warn("external listener unavailable", "addr", addr.String(), "error", err.Error())
+			}
 			continue
 		}
+		delete(a.failed, addr)
 		sockets = append(sockets, socket{addr: addr, l: l})
 	}
 	return sockets, nil

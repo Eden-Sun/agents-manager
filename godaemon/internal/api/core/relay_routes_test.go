@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -52,6 +53,16 @@ func (h relayHerdr) PaneGet(_ context.Context, pane string) (*relay.PaneInfo, er
 func (h relayHerdr) AgentList(context.Context) ([]relay.ChildAgent, error) {
 	h.log.add("agent_list")
 	return nil, nil
+}
+
+type relayAgents struct {
+	marked
+	log *portLog
+}
+
+func (a relayAgents) AgentList(context.Context, string, string) ([]relay.ChildAgent, bool, error) {
+	a.log.add("child_agent_list")
+	return nil, true, nil
 }
 
 type relayFence struct{ h relayHerdr }
@@ -138,7 +149,7 @@ func (s relaySessions) SessionForHost(_ context.Context, host string) (string, b
 
 type relayRig struct {
 	e    *coreEnv
-	up   *upstreamSpy
+	up   *depstest.Unhandled
 	log  *portLog
 	deps *relay.Deps
 }
@@ -158,7 +169,8 @@ func newRelayRig(t *testing.T, mode ports.Mode) *relayRig {
 		Hosts: relayHosts{marked{mode}, log, h}, Support: relaySupport{marked{mode}, log}, Roles: allowRoles{},
 		Watch: relayWatch{marked{mode}, log, e.store}, Sessions: relaySessions{marked{mode}, log},
 		Relays: agentrelay.New(portstest.NewFakeClock(0)), Policy: allowPolicy{}}
-	e.rt.Relay = d
+	d.Herdr = relayAgents{marked{mode}, log}
+	e.rt.Relay, e.rt.Mode = d, mode
 	e.bot("b1", "alfa", "tok-b1")
 	e.bot("b2", "bravo", "tok-b2")
 	e.exec("INSERT INTO runs(id,bot_id,state,agent_status,pane_id,herdr_session,started_at) VALUES('r1','b1','running','idle','w1-1','test',?)", db.Now())
@@ -239,7 +251,7 @@ func (g *relayRig) shadowCount(table string) int64 {
 }
 
 func TestRelayRoutesServeTheRustBytesInShadowMode(t *testing.T) {
-	g := newRelayRig(t, ports.ModeReplay)
+	g := newRelayRig(t, ports.ModeLive)
 	cases := []struct {
 		path  string
 		form  url.Values
@@ -285,8 +297,8 @@ func TestRelayRoutesServeTheRustBytesInShadowMode(t *testing.T) {
 	if code != 200 || body != `{"pane_id":"w1-5","registered":true}` {
 		t.Fatalf("finish: %d %s", code, body)
 	}
-	if g.up.hits != 0 {
-		t.Fatalf("a served route was forwarded %d times", g.up.hits)
+	if len(g.up.Seen()) != 0 {
+		t.Fatalf("a served route was forwarded %d times", len(g.up.Seen()))
 	}
 	if g.shadowCount("child_credentials") != 1 {
 		t.Fatal("the child credential was not written to the shadow DB")
@@ -302,8 +314,8 @@ func between(s, from, to string) string {
 	return v
 }
 
-func TestRelayFormDecodingMatchesAxumAndFallsBackWithoutChildAuth(t *testing.T) {
-	g := newRelayRig(t, ports.ModeReplay)
+func TestRelayFormDecodingMatchesAxumAndIsUnhandledWithoutChildAuth(t *testing.T) {
+	g := newRelayRig(t, ports.ModeLive)
 	h := tok("tok-b1")
 	ctBody := "Form requests must have `Content-Type: application/x-www-form-urlencoded`"
 	for _, c := range []struct{ path, ctype, body string }{
@@ -317,10 +329,10 @@ func TestRelayFormDecodingMatchesAxumAndFallsBackWithoutChildAuth(t *testing.T) 
 		{"/relay/pane", formType + "; x=\x01", "bot_id=b1&pane_id=p"},
 		{"/relay/pane", "text/plain, " + formType, "bot_id=b1&pane_id=p"},
 	} {
-		before := g.up.hits
+		before := len(g.up.Seen())
 		w := formPost(c.path, c.ctype, c.body, h)
-		if w.Code != http.StatusUnsupportedMediaType || w.Body.String() != ctBody || g.up.hits != before {
-			t.Errorf("%s %q %.40q: got %d %s hits %d, want 415 %s", c.path, c.ctype, c.body, w.Code, w.Body, g.up.hits, ctBody)
+		if w.Code != http.StatusUnsupportedMediaType || w.Body.String() != ctBody || len(g.up.Seen()) != before {
+			t.Errorf("%s %q %.40q: got %d %s hits %d, want 415 %s", c.path, c.ctype, c.body, w.Code, w.Body, len(g.up.Seen()), ctBody)
 		}
 	}
 	serde422 := func(msg string) string {
@@ -335,10 +347,10 @@ func TestRelayFormDecodingMatchesAxumAndFallsBackWithoutChildAuth(t *testing.T) 
 		{"/relay/spawn/claim", "bot_id=b1", serde422("missing field `pane_id`")},
 		{"/relay/spawn/begin", "purpose=pane", serde422("missing field `bot_id`")},
 	} {
-		before := g.up.hits
+		before := len(g.up.Seen())
 		w := formPost(c.path, formType, c.body, h)
-		if w.Code != http.StatusUnprocessableEntity || w.Body.String() != c.want || g.up.hits != before {
-			t.Errorf("%s %.40q: got %d %s hits %d, want 422 %s", c.path, c.body, w.Code, w.Body, g.up.hits, c.want)
+		if w.Code != http.StatusUnprocessableEntity || w.Body.String() != c.want || len(g.up.Seen()) != before {
+			t.Errorf("%s %.40q: got %d %s hits %d, want 422 %s", c.path, c.body, w.Code, w.Body, len(g.up.Seen()), c.want)
 		}
 	}
 	for _, c := range []struct{ body, pane string }{
@@ -349,25 +361,25 @@ func TestRelayFormDecodingMatchesAxumAndFallsBackWithoutChildAuth(t *testing.T) 
 		{"bot_id=b1&pane_id=p;x", "p;x"},
 		{"bot_id=b1&pane_id=%ff", "\ufffd"},
 	} {
-		before := g.up.hits
+		before := len(g.up.Seen())
 		w := formPost("/relay/pane", formType, c.body, h)
 		want := `{"pane_id":"` + c.pane + `","purpose":""}`
-		if w.Code != http.StatusOK || w.Body.String() != want || g.up.hits != before {
-			t.Errorf("%q: got %d %s hits %d, want 200 %s", c.body, w.Code, w.Body, g.up.hits, want)
+		if w.Code != http.StatusOK || w.Body.String() != want || len(g.up.Seen()) != before {
+			t.Errorf("%q: got %d %s hits %d, want 200 %s", c.body, w.Code, w.Body, len(g.up.Seen()), want)
 		}
 	}
-	before := g.up.hits
+	before := len(g.up.Seen())
 	w := formPost("/relay/pane", formType, "bot_id=b1&pane_id="+strings.Repeat("a", (2<<20)), h)
-	if w.Code != http.StatusRequestEntityTooLarge || w.Body.String() != "Failed to buffer the request body: length limit exceeded" || g.up.hits != before {
-		t.Errorf("oversized: got %d %s hits %d, want 413 not forwarded", w.Code, w.Body, g.up.hits)
+	if w.Code != http.StatusRequestEntityTooLarge || w.Body.String() != "Failed to buffer the request body: length limit exceeded" || len(g.up.Seen()) != before {
+		t.Errorf("oversized: got %d %s hits %d, want 413 not forwarded", w.Code, w.Body, len(g.up.Seen()))
 	}
 	child := http.Header{}
 	child.Set("X-AM-Child-Spawn-Id", "s")
 	child.Set("X-AM-Child-Token", "t")
-	before = g.up.hits
+	before = len(g.up.Seen())
 	logBefore := g.log.n()
-	if w := formPost("/relay/spawn/begin", formType, "bot_id=b1&purpose=pane", child); w.Code != http.StatusForbidden || g.up.hits != before {
-		t.Fatalf("unverified child credentials must be refused: %d %s hits %d", w.Code, w.Body, g.up.hits)
+	if w := formPost("/relay/spawn/begin", formType, "bot_id=b1&purpose=pane", child); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "not_handled_in_go") || len(g.up.Seen()) != before+1 {
+		t.Fatalf("unverified child credentials must not be served: %d %s unhandled %v", w.Code, w.Body, g.up.Seen()[before:])
 	}
 	if g.log.n() != logBefore {
 		t.Fatalf("refused child request touched ports: %v", g.log.calls)
@@ -380,8 +392,8 @@ func TestRelayRoutesAreRefusedUnlessEveryPortMatchesTheMode(t *testing.T) {
 		"unmarked herdr fence": func(g *relayRig) {
 			g.deps.Hosts = unmarkedHosts{g.deps.Hosts}
 		},
-		"live-marked support":     func(g *relayRig) { g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log} },
-		"live-marked watch":       func(g *relayRig) { g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store} },
+		"replay-marked support":   func(g *relayRig) { g.deps.Support = relaySupport{marked{ports.ModeReplay}, g.log} },
+		"replay-marked watch":     func(g *relayRig) { g.deps.Watch = relayWatch{marked{ports.ModeReplay}, g.log, g.e.store} },
 		"no gate":                 func(g *relayRig) { g.deps.Gate = nil },
 		"no policy":               func(g *relayRig) { g.deps.Policy = nil },
 		"no roles":                func(g *relayRig) { g.deps.Roles = nil },
@@ -390,15 +402,15 @@ func TestRelayRoutesAreRefusedUnlessEveryPortMatchesTheMode(t *testing.T) {
 		"no sessions":             func(g *relayRig) { g.deps.Sessions = nil },
 		"no relays":               func(g *relayRig) { g.deps.Relays = nil },
 		"unmarked sessions":       func(g *relayRig) { g.deps.Sessions = unmarkedSessions{g.deps.Sessions} },
-		"live mode, replay ports": func(g *relayRig) { g.deps.Mode = ports.ModeLive },
-		"live mode, one replay port": func(g *relayRig) {
-			g.deps.Mode = ports.ModeLive
-			g.deps.Hosts = relayHosts{marked{ports.ModeLive}, g.log, g.deps.Hosts.(relayHosts).h}
-			g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log}
-			g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store}
+		"replay mode, live ports": func(g *relayRig) { g.deps.Mode = ports.ModeReplay },
+		"replay mode, one live port": func(g *relayRig) {
+			g.deps.Mode = ports.ModeReplay
+			g.deps.Hosts = relayHosts{marked{ports.ModeReplay}, g.log, g.deps.Hosts.(relayHosts).h}
+			g.deps.Support = relaySupport{marked{ports.ModeReplay}, g.log}
+			g.deps.Watch = relayWatch{marked{ports.ModeReplay}, g.log, g.e.store}
 		},
 	} {
-		g := newRelayRig(t, ports.ModeReplay)
+		g := newRelayRig(t, ports.ModeLive)
 		setup(g)
 		for _, c := range []struct {
 			path string
@@ -409,9 +421,9 @@ func TestRelayRoutesAreRefusedUnlessEveryPortMatchesTheMode(t *testing.T) {
 			{"/relay/spawn/begin", url.Values{"bot_id": {"b1"}, "purpose": {"agent"}, "pane_id": {"w1-5"}, "child_name": {"k"}, "kind": {"claude"}}},
 			{"/relay/spawn/claim", url.Values{"bot_id": {"b1"}, "pane_id": {"w1-7"}}},
 		} {
-			before := g.up.hits
-			if code, _ := g.post(c.path, c.form, "tok-b1"); code != http.StatusTeapot || g.up.hits != before+1 {
-				t.Errorf("%s %s: got %d, want it forwarded to Rust", name, c.path, code)
+			before := len(g.up.Seen())
+			if code, body := g.post(c.path, c.form, "tok-b1"); code != http.StatusBadGateway || !strings.Contains(body, "not_handled_in_go") || len(g.up.Seen()) != before+1 {
+				t.Errorf("%s %s: got %d %s, want it left unhandled", name, c.path, code, body)
 			}
 		}
 		if g.log.n() != 0 || g.shadowCount("child_credentials") != 0 {
@@ -425,7 +437,7 @@ type unmarkedHosts struct{ relay.SpawnHosts }
 type unmarkedSessions struct{ relay.HostSessions }
 
 func TestARestrictedShareBotIsRefusedBeforeAnyPort(t *testing.T) {
-	g := newRelayRig(t, ports.ModeReplay)
+	g := newRelayRig(t, ports.ModeLive)
 	g.e.exec("INSERT INTO shared_bots(bot_id,profile,workspace,created_at) VALUES('b1','restricted','/tmp/cage',?)", db.Now())
 	for path, form := range map[string]url.Values{
 		"/relay/pane":        {"bot_id": {"b1"}, "pane_id": {"w1-9"}},
@@ -443,7 +455,7 @@ func TestARestrictedShareBotIsRefusedBeforeAnyPort(t *testing.T) {
 }
 
 func TestRelayAnnounceReadsTheToBotIDFieldNotTheRunID(t *testing.T) {
-	g := newRelayRig(t, ports.ModeReplay)
+	g := newRelayRig(t, ports.ModeLive)
 	for _, c := range []struct {
 		form url.Values
 		code int
@@ -470,8 +482,8 @@ func (s modelSupport) CachedModels(_ context.Context, host, kind string, _ *stri
 }
 
 func TestRelaySpawnBeginPassesTheModelFieldThrough(t *testing.T) {
-	g := newRelayRig(t, ports.ModeReplay)
-	g.deps.Support = modelSupport{relaySupport{marked{ports.ModeReplay}, g.log}, map[string]any{"models": []any{
+	g := newRelayRig(t, ports.ModeLive)
+	g.deps.Support = modelSupport{relaySupport{marked{ports.ModeLive}, g.log}, map[string]any{"models": []any{
 		map[string]any{"id": "gpt-7-sol"}, map[string]any{"id": "gpt-6-sol", "description": "Previous generation"}}}}
 	form := url.Values{"bot_id": {"b1"}, "purpose": {"agent"}, "kind": {"codex"}, "model": {" sol "}}
 	code, body := g.post("/relay/spawn/begin", form, "tok-b1")
@@ -492,14 +504,14 @@ func TestRelaySpawnBeginPassesTheModelFieldThrough(t *testing.T) {
 }
 
 func TestRelayFormContentTypeIsTheFirstHeaderOnly(t *testing.T) {
-	g := newRelayRig(t, ports.ModeReplay)
+	g := newRelayRig(t, ports.ModeLive)
 	second := func(ct string) http.Header {
 		h := tok("tok-b1")
 		h.Add("Content-Type", ct)
 		return h
 	}
-	before := g.up.hits
-	if w := formPost("/relay/pane", "text/plain", "bot_id=b1&pane_id=w1-8", second(formType)); w.Code != http.StatusUnsupportedMediaType || g.up.hits != before {
+	before := len(g.up.Seen())
+	if w := formPost("/relay/pane", "text/plain", "bot_id=b1&pane_id=w1-8", second(formType)); w.Code != http.StatusUnsupportedMediaType || len(g.up.Seen()) != before {
 		t.Fatalf("axum reads only the first Content-Type, text/plain is a 415 in Rust: %d %s", w.Code, w.Body)
 	}
 	if w := formPost("/relay/pane", formType, "bot_id=b1&pane_id=w1-8", second("text/plain")); w.Code != 200 || w.Body.String() != `{"pane_id":"w1-8","purpose":""}` {

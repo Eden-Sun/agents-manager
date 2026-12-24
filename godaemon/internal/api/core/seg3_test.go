@@ -279,8 +279,8 @@ func TestAPlainBotIsRefusedOnDeleteRoutes(t *testing.T) {
 			t.Errorf("DELETE %s = %d %s", p, w.Code, w.Body)
 		}
 	}
-	if up.hits != 0 {
-		t.Fatal(up.hits)
+	if len(up.Seen()) != 0 {
+		t.Fatal(len(up.Seen()))
 	}
 }
 
@@ -301,8 +301,8 @@ func TestX2DeleteProjectRejectsUndecodableBot(t *testing.T) {
 	if body["error"] != "upstream" || !strings.Contains(body["message"], db.ErrColumnDecode.Error()) {
 		t.Fatalf("got %v, want an upstream column decode error", body)
 	}
-	if upstream.hits != 0 {
-		t.Fatalf("unexpected fallback to upstream: %d", upstream.hits)
+	if len(upstream.Seen()) != 0 {
+		t.Fatalf("unexpected fallback to upstream: %d", len(upstream.Seen()))
 	}
 	if len(e.cfg.deleted) != 0 || len(e.del.events) != 0 || e.deletedAt("b1") || e.deletedAt("k1") {
 		t.Fatalf("delete began after bot list failed: config %v, events %v", e.cfg.deleted, e.del.events)

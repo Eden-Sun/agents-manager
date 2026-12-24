@@ -3,7 +3,6 @@ package releasetriage
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -13,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/releasetriage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -36,10 +36,10 @@ func (g *watchedGh) Run(context.Context, string, []string) (string, error) {
 }
 
 type ownershipRig struct {
-	store    *db.CoreStore
-	model    *watchedModel
-	gh       *watchedGh
-	upstream []string
+	store     *db.CoreStore
+	model     *watchedModel
+	gh        *watchedGh
+	unhandled *depstest.Unhandled
 }
 
 func newOwnershipRig(t *testing.T, gap string) *ownershipRig {
@@ -56,12 +56,7 @@ func newOwnershipRig(t *testing.T, gap string) *ownershipRig {
 		Emit: func(string, map[string]any) {}, Model: g.model, Gap: func() string { return gap },
 	}))
 	t.Cleanup(Reset)
-	deps.Configure(deps.Deps{Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		g.upstream = append(g.upstream, r.URL.Path+" "+string(raw))
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	g.unhandled = depstest.Live(t, deps.Deps{})
 	return g
 }
 
@@ -108,7 +103,7 @@ var triageWrites = map[string]struct {
 	"dry run":    {"/api/release-triage/publish", `{"kind":"codex","dry_run":true}`, postPublish},
 }
 
-func TestEveryRouteThatCanAnalyseOrPublishIsLeftToRustWhole(t *testing.T) {
+func TestEveryRouteThatCanAnalyseOrPublishAnswersNotWiredWhenThisProcessCannotAnalyse(t *testing.T) {
 	for name, c := range triageWrites {
 		t.Run(name, func(t *testing.T) {
 			g := newOwnershipRig(t, "ports are not live")
@@ -117,8 +112,8 @@ func TestEveryRouteThatCanAnalyseOrPublishIsLeftToRustWhole(t *testing.T) {
 			r.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 			c.handler(w, r)
-			if w.Code != http.StatusTeapot || !reflect.DeepEqual(g.upstream, []string{c.path + " " + c.body}) {
-				t.Fatalf("got %d, Rust received %q; want the whole request once", w.Code, g.upstream)
+			if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(g.unhandled.Seen()) != 0 {
+				t.Fatalf("got %d %s, unhandled %q; want 503 live_not_wired from here", w.Code, w.Body, g.unhandled.Seen())
 			}
 			if g.model.asked+g.model.called+g.gh.runs != 0 {
 				t.Fatalf("model asked %d called %d, gh runs %d; want none", g.model.asked, g.model.called, g.gh.runs)
@@ -138,8 +133,8 @@ func TestTheSameRoutesAreAnsweredHereWhenThisProcessOwnsTheAnalysis(t *testing.T
 			r.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 			c.handler(w, r)
-			if w.Code == http.StatusTeapot || len(g.upstream) != 0 {
-				t.Fatalf("got %d, Rust received %q; want an answer from here", w.Code, g.upstream)
+			if strings.Contains(w.Body.String(), "live_not_wired") || len(g.unhandled.Seen()) != 0 {
+				t.Fatalf("got %d %s, unhandled %q; want an answer from here", w.Code, w.Body, g.unhandled.Seen())
 			}
 			switch name {
 			case "auto":
