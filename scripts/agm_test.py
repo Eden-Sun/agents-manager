@@ -3677,6 +3677,13 @@ class IssueClaimTest(unittest.TestCase):
         future = [{"id": 403, "created_at": _iso(-25 * 3600), "body": '<!-- agm:issue-claim {"bot":"gone","at":"2999-01-01T00:00:00Z"} -->'}]
         self.assertTrue(agm.current_claim({"comments": future})["stale"])
 
+    def test_a_rival_claim_that_is_ignored_does_not_refresh_the_holder(self):
+        comments = [{"id": 411, "created_at": _iso(-30 * 3600), "body": '<!-- agm:issue-claim {"bot":"holder"} -->'},
+                    {"id": 412, "created_at": _iso(-7 * 3600), "body": '<!-- agm:issue-claim {"bot":"rival"} -->'}]
+        claim = agm.current_claim({"comments": comments})
+        self.assertEqual(claim["bot"], "holder")
+        self.assertTrue(claim["stale"])
+
     def test_claim_rereads_comments_and_loser_releases_its_claim_with_exit_3(self):
         self.issue(425)
         os.environ["GH_INJECT_COMPETITOR"] = "race-winner"

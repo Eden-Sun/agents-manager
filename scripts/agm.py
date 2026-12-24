@@ -2575,7 +2575,6 @@ def current_claim(issue: dict) -> dict | None:
                     continue
                 prior_activity = active["last_activity"]
                 if (at - prior_activity).total_seconds() <= CLAIM_STALE_SECS:
-                    active["last_activity"] = max(active["last_activity"], at)
                     continue
             raw_id = comment.get("id")
             claim_id = payload.get("claim_id") or (str(raw_id) if raw_id is not None else str(index))
