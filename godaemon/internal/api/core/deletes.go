@@ -376,7 +376,6 @@ func finishBotDelete(ctx context.Context, rt *Runtime, bot db.Bot, host string, 
 		return nil, decided
 	}
 	rt.Cleanup.ScheduleRetentionAfterDelete()
-	rt.Cleanup.SweepSchedules(&id)
 	racepoint.Hit(ctx, pointDeleteBotAfterDecided, id)
 	keys := []string{"bot:" + id}
 	for _, c := range children {

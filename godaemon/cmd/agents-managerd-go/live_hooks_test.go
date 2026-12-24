@@ -335,7 +335,6 @@ func TestLiveLifecycleAndRelayHooksReachTheirWiredServices(t *testing.T) {
 	c.lcRun.peers.RecordDelivery(ctx, "fake-bot", "fake-turn", stop.DeliveryRecord{}, "fake-time")
 	c.lcRun.peers.MarkRunExited(ctx, "fake-run", "fake-reason")
 	c.stopPreview(ctx, "fake-bot", nil)
-	(apiDeleteCleanup{c: c, w: &reconcileWorld{c: c}}).SweepSchedules(nil)
 	(obsReconcile{c}).ScheduleDeferredPass("fake-host")
 	(obsNotices{c}).ScheduleCodexNoticeCapture("fake-bot", "fake-run")
 	c.observeSessionPause(ctx, db.Run{BotID: "fake-bot"})

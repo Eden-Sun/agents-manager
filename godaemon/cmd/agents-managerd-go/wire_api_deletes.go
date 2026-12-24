@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
@@ -117,26 +116,6 @@ type apiDeleteCleanup struct {
 }
 
 func (a apiDeleteCleanup) ScheduleRetentionAfterDelete() { a.w.ScheduleRetentionAfterDelete() }
-
-func (a apiDeleteCleanup) SweepSchedules(botID *string) {
-	c := a.c
-	if c.state.Background == nil {
-		slog.Warn("schedules sweep after delete skipped: background tasks are not wired")
-		return
-	}
-	c.state.Background.Go(c.lifetime(), "sweep schedules after delete", func(ctx context.Context) {
-		svc, err := agycopy.New(agycopy.Deps{
-			Store: c.store, Exec: c.rt.HostExec, Hosts: scheduleAgyHosts{c.hosts.authority}, Identities: scheduleAgyIdentities{c.hosts.identities},
-		})
-		if err != nil {
-			slog.Warn("agy copies sweep after delete was not built", "error", err)
-			return
-		}
-		if _, err := svc.SweepCopies(ctx, botID); err != nil && ctx.Err() == nil {
-			slog.Warn("agy copies sweep after delete failed", "error", err)
-		}
-	})
-}
 
 func (a apiDeleteCleanup) ClearDrafts(ctx context.Context, keys []string) { a.w.ClearDrafts(ctx, keys) }
 
