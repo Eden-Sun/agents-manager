@@ -241,9 +241,9 @@ func TestAChildRowThatIsRefusedIsForbiddenAndNeverForwarded(t *testing.T) {
 }
 
 var b2LiveAnswer = map[string]int{
-	"GET /api/bots/{id}/composer-draft":             http.StatusConflict,
+	"GET /api/bots/{id}/composer-draft":             http.StatusServiceUnavailable,
 	"GET /api/bots/{id}/messages":                   http.StatusOK,
-	"GET /api/bots/{id}/pending-question":           http.StatusOK,
+	"GET /api/bots/{id}/pending-question":           http.StatusServiceUnavailable,
 	"GET /api/hosts/{name}/shells/{pane_id}/stream": http.StatusUnauthorized,
 	"POST /api/bots/{id}/prompt":                    http.StatusForbidden,
 	"POST /api/pane-authorize":                      http.StatusUnprocessableEntity,
