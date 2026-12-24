@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -12,22 +11,19 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 )
 
-func x13Front(t *testing.T, c *core, rust http.Handler) http.Handler {
+func x13Front(t *testing.T, c *core) (http.Handler, *depstest.Unhandled) {
 	t.Helper()
-	t.Setenv(deps.P2GroupsEnv, strings.Join(deps.RegisteredGroups(), ","))
-	if rust == nil {
-		rust = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			t.Errorf("unexpected upstream request %s %s", r.Method, r.RequestURI)
-			w.WriteHeader(http.StatusBadGateway)
-		})
-	}
-	up := deps.Forwarded(rust)
-	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed(supUIToken), Upstream: up})
-	t.Cleanup(deps.Reset)
-	return deps.MarkServed(server.Standalone(fstest.MapFS{}, up, func(*http.Request) bool { return false }))
+	up := depstest.Live(t, deps.Deps{DB: c.conn, UIToken: auth.Fixed(supUIToken)})
+	t.Cleanup(func() {
+		if seen := up.Seen(); len(seen) != 0 {
+			t.Errorf("requests that reached no Go handler: %v", seen)
+		}
+	})
+	return deps.MarkServed(server.Standalone(fstest.MapFS{}, up, func(*http.Request) bool { return false })), up
 }
 
 func x13Request(method, uri, body string, headers http.Header) *http.Request {
@@ -92,7 +88,7 @@ func TestX13AgmMethodGate(t *testing.T) {
 		VALUES('AGM','patrol','roles','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
 	x13Exec(t, c, `INSERT INTO supervisor_roles(role,bot_id,project_id,cwd,created_at,updated_at)
 		VALUES('responder','responder','roles',?,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`, t.TempDir())
-	h := x13Front(t, c, nil)
+	h, _ := x13Front(t, c)
 
 	for _, route := range []struct{ uri, allow string }{
 		{"/api/search/messages", "GET,HEAD"},
@@ -165,7 +161,7 @@ func TestX13AgmMethodGate(t *testing.T) {
 }
 
 func TestX13PublicMethodMismatch(t *testing.T) {
-	h := x13Front(t, shadowCore(t, nil), nil)
+	h, _ := x13Front(t, shadowCore(t, nil))
 	for _, route := range []struct{ uri, allow string }{
 		{"/api/session", "GET,HEAD"},
 		{"/api/healthz", "GET,HEAD"},
@@ -182,7 +178,7 @@ func TestX13PublicMethodMismatch(t *testing.T) {
 }
 
 func TestX13AllowIncludesOrderedWriteMethods(t *testing.T) {
-	h := x13Front(t, shadowCore(t, nil), nil)
+	h, _ := x13Front(t, shadowCore(t, nil))
 	for _, route := range []struct{ uri, allow string }{
 		{"/api/schedules/item", "GET,HEAD,PATCH,DELETE"},
 		{"/api/bots/item/base-snapshot", "GET,HEAD,PUT,DELETE"},
@@ -194,55 +190,16 @@ func TestX13AllowIncludesOrderedWriteMethods(t *testing.T) {
 	}
 }
 
-func TestX13MethodMismatchForwardsWithPartialOwnership(t *testing.T) {
-	const uri = "/api/projects/one%2ftwo/schedules?probe=%2F"
-	const body = `{"probe":"body"}`
-	for _, tc := range []struct {
-		name, groups string
-	}{
-		{"write-group-off", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			calls := 0
-			h := x13Front(t, shadowCore(t, nil), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				data, err := io.ReadAll(r.Body)
-				if err != nil || string(data) != body || r.Method != http.MethodPut || r.RequestURI != uri ||
-					r.URL.Path != "/api/projects/one/two/schedules" || r.URL.RawPath != "/api/projects/one%2ftwo/schedules" ||
-					r.URL.RawQuery != "probe=%2F" || r.Header.Get("X-Method-Probe") != "keep" ||
-					r.Header.Get("X-AM-Token") != supUIToken || r.Header.Get("Content-Type") != "application/json" {
-					t.Errorf("forwarded %s %s URL=%#v headers=%v body=%q read error=%v", r.Method, r.RequestURI, r.URL, r.Header, data, err)
-				}
-				w.Header().Set("X-Rust-Fixture", "yes")
-				w.WriteHeader(http.StatusTeapot)
-				_, _ = io.WriteString(w, "upstream fixture")
-			}))
-			t.Setenv(deps.P2GroupsEnv, tc.groups)
-			r := x13Request(http.MethodPut, uri, body, userHeader())
-			r.Header.Set("X-Method-Probe", "keep")
-			w := x13Serve(h, r)
-			if calls != 1 || w.Code != http.StatusTeapot || w.Body.String() != "upstream fixture" ||
-				w.Header().Get("X-Rust-Fixture") != "yes" || len(w.Header().Values("Allow")) != 0 ||
-				w.Header().Get(deps.ServedByHeader) != "" {
-				t.Errorf("upstream calls=%d status=%d headers=%v body=%q", calls, w.Code, w.Header(), w.Body.String())
-			}
-		})
-	}
+func TestX13MethodMismatchOnAWriteRouteIsAnsweredByGo(t *testing.T) {
+	h, _ := x13Front(t, shadowCore(t, nil))
+	w := x13Serve(h, x13Request(http.MethodPut, "/api/projects/one%2ftwo/schedules?probe=%2F", `{"probe":"body"}`, userHeader()))
+	x13Response(t, w, http.StatusMethodNotAllowed, "GET,HEAD,POST", "")
 }
 
 func TestX13StaticUpdateRestartRejectsPatchWithoutWritingBot(t *testing.T) {
 	c := shadowCore(t, func(o *options) { o.serveAPI = true })
 	t.Cleanup(func() { c.shutdown(nil) })
-	probes := 0
-	h := x13Front(t, c, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/healthz" || r.RequestURI != "" {
-			t.Errorf("unexpected upstream request %s %s", r.Method, r.URL)
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		probes++
-		w.WriteHeader(http.StatusOK)
-	}))
+	h, up := x13Front(t, c)
 	x13Project(t, c, "pin-project")
 	x13Bot(t, c, "pin-project", "update-restart")
 	x13Bot(t, c, "pin-project", "patch-control")
@@ -257,14 +214,14 @@ func TestX13StaticUpdateRestartRejectsPatchWithoutWritingBot(t *testing.T) {
 	const body = `{"primary":true}`
 	before := primary("update-restart")
 	control := x13Serve(h, x13Request(http.MethodPatch, "/api/bots/patch-control", body, userHeader()))
-	if control.Code != http.StatusOK || primary("patch-control")[0] != 1 || probes != 0 {
-		t.Fatalf("registered PATCH control did not pin the bot without probing upstream: status=%d body=%s probes=%d", control.Code, control.Body, probes)
+	if control.Code != http.StatusOK || primary("patch-control")[0] != 1 || len(up.Seen()) != 0 {
+		t.Fatalf("registered PATCH control did not pin the bot without probing upstream: status=%d body=%s unhandled=%v", control.Code, control.Body, up.Seen())
 	}
 	beforeSeq := c.bus.CurrentSeq()
 	w := x13Serve(h, x13Request(http.MethodPatch, "/api/bots/update-restart", body, userHeader()))
 	x13Response(t, w, http.StatusMethodNotAllowed, "GET,HEAD,POST,DELETE", "")
-	if got := primary("update-restart"); got != before || probes != 0 {
-		t.Errorf("blocked PATCH changed primary fields or probed upstream: fields=%v (before=%v), probes=%d (want 0)", got, before, probes)
+	if got := primary("update-restart"); got != before || len(up.Seen()) != 0 {
+		t.Errorf("blocked PATCH changed primary fields or probed upstream: fields=%v (before=%v), unhandled=%v (want none)", got, before, up.Seen())
 	}
 	if got := c.bus.CurrentSeq(); got != beforeSeq {
 		t.Errorf("blocked PATCH emitted events: before=%d after=%d", beforeSeq, got)
@@ -273,7 +230,7 @@ func TestX13StaticUpdateRestartRejectsPatchWithoutWritingBot(t *testing.T) {
 
 func TestX13RegisteredPathValueDecodesExactlyOnce(t *testing.T) {
 	c := shadowCore(t, nil)
-	h := x13Front(t, c, nil)
+	h, _ := x13Front(t, c)
 	for _, fixture := range []struct{ project, bot, schedule string }{
 		{"one/two", "slash-bot", "slash-schedule"},
 		{"one%2Ftwo", "percent-bot", "percent-schedule"},

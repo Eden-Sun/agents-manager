@@ -192,34 +192,10 @@ func TestWiredRewindRefusesWithoutSendingAnything(t *testing.T) {
 	}
 }
 
-func TestWiredRewindLeavesTheRequestToRustWhenTheGroupIsOff(t *testing.T) {
+func TestWiredRewindIsServedWithoutTouchingTheUpstream(t *testing.T) {
 	h := newRewindRig(t, "claude")
-	d := *deps.Current()
-	d.Standalone = false
-	deps.Configure(d)
-	t.Setenv(deps.P2GroupsEnv, "core")
-	w := h.request("draft")
-	if w.Code != http.StatusTeapot || len(h.upstream) != 1 || h.upstream[0].body != `{"message_id":"msg","clear_composer":true,"expect_composer":"draft"}` || len(h.CallsSnapshot()) != 0 {
-		t.Fatalf("code=%d forwarded=%v calls=%v", w.Code, h.upstream, h.CallsSnapshot())
-	}
-}
-
-func TestWiredRewindUsesTheRewindGroupWithoutProbingRust(t *testing.T) {
-	h := newRewindRig(t, "claude")
-	d := *deps.Current()
-	d.Standalone = false
-	probes := 0
-	d.Upstream = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/api/healthz" {
-			t.Fatalf("unexpected proxy %s %s", r.Method, r.URL.Path)
-		}
-		probes++
-		w.WriteHeader(http.StatusOK)
-	})
-	deps.Configure(d)
-	t.Setenv(deps.P2GroupsEnv, "rewind")
 	w := h.request("other")
-	if w.Code != 409 || h.json(w)["reason"] != "composer_changed" || probes != 0 || len(h.actions()) != 0 {
-		t.Fatalf("code=%d body=%s probes=%d calls=%v", w.Code, w.Body, probes, h.CallsSnapshot())
+	if w.Code != 409 || h.json(w)["reason"] != "composer_changed" || len(h.upstream) != 0 || len(h.actions()) != 0 {
+		t.Fatalf("code=%d body=%s unhandled=%v calls=%v", w.Code, w.Body, h.upstream, h.CallsSnapshot())
 	}
 }

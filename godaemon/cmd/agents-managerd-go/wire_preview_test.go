@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -72,28 +73,22 @@ func TestPreviewProxyIsClosedUntilExternalAccessIsWired(t *testing.T) {
 	}
 }
 
-func TestPreviewTicketRouteIsServedByTheWiredServiceWhenItsGroupIsOpen(t *testing.T) {
+func TestPreviewTicketRouteIsServedByTheWiredService(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("preview answers unsupported_on_windows on Windows (WP7a)")
 	}
 	c := shadowCore(t, nil)
-	do, _ := p2Setup(t)
+	p2Setup(t)
 	a := apipreview.Current()
 	if a == nil || a.Service != c.preview.service || a.Proxy != c.preview.proxy {
 		t.Fatal("the ticket route must use the core's preview service and proxy")
 	}
-	const route = "POST /api/bots/{id}/preview/ticket"
-	if code, seen := do("", route, p2Token); !forwardedOnly(route, code, seen) {
-		t.Fatalf("group closed: must be forwarded untouched, got %d %v", code, seen)
-	}
-	deps.Configure(deps.Deps{DB: deps.Current().DB, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/healthz" {
-			t.Fatalf("unexpected upstream path %s", r.URL.Path)
+	unhandled := depstest.Live(t, deps.Deps{DB: deps.Current().DB, UIToken: auth.Fixed(p2Token)})
+	t.Cleanup(func() {
+		if seen := unhandled.Seen(); len(seen) != 0 {
+			t.Errorf("requests that reached no Go handler: %v", seen)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	})})
-	t.Setenv(deps.P2GroupsEnv, "preview")
+	})
 	ticket := func() (int, string) {
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/bots/b1/preview/ticket", nil)
 		r.Header.Set("X-AM-Token", p2Token)

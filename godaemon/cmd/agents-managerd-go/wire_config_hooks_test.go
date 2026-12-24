@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
@@ -224,10 +225,8 @@ func TestShadowConfigAuditExcludesSecretValues(t *testing.T) {
 }
 
 func TestShadowConfigInvalidHTTPResponse(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "cclass")
 	c := shadowCore(t, func(o *options) { o.port = 17785 })
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed("fake-user-token"), Standalone: true, Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed("fake-user-token")})
 	raw, err := os.ReadFile(c.hosts.cfg.Path())
 	if err != nil {
 		t.Fatal(err)
@@ -249,24 +248,25 @@ func TestShadowConfigInvalidHTTPResponse(t *testing.T) {
 	if before != after || !reflect.DeepEqual(dbBefore, dbAfter) {
 		t.Fatal("rejected HTTP write changed disk or DB")
 	}
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
+	}
 }
 
 func TestShadowConfigAuditIdentifiesHTTPCallerWithoutToken(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "cclass")
 	var logs bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(old) })
 	c := shadowCore(t, func(o *options) { o.port = 17787 })
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed("fake-sensitive-token"), Standalone: true, Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed("fake-sensitive-token")})
 	req := httptest.NewRequest(http.MethodPut, "/api/settings/time-zone", strings.NewReader(`{"time_zone":"America/New_York"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-AM-Token", "fake-sensitive-token")
 	w := httptest.NewRecorder()
 	routes.Handler(http.NotFoundHandler()).ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("response = %d %s", w.Code, w.Body)
+	if w.Code != http.StatusOK || len(unhandled.Seen()) != 0 {
+		t.Fatalf("response = %d %s unhandled %v", w.Code, w.Body, unhandled.Seen())
 	}
 	if !strings.Contains(logs.String(), "PUT /api/settings/time-zone") {
 		t.Fatalf("missing caller in audit: %s", logs.String())

@@ -20,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -100,16 +101,13 @@ func liveAttachmentTestCore(t *testing.T) (*core, *attachmentTestExec) {
 
 func attachmentTestRequest(t *testing.T, c *core) func(string, string, string) *httptest.ResponseRecorder {
 	t.Helper()
-	t.Setenv(deps.P2GroupsEnv, "core,misc")
 	const token = "attachment-test"
-	deps.Configure(deps.Deps{
-		DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed(token), Standalone: true,
-		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			t.Errorf("unexpected upstream call: %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusBadGateway)
-		}),
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed(token)})
+	t.Cleanup(func() {
+		if seen := unhandled.Seen(); len(seen) != 0 {
+			t.Errorf("requests that reached no Go handler: %v", seen)
+		}
 	})
-	t.Cleanup(deps.Reset)
 	h := routes.Handler(http.NotFoundHandler())
 	return func(method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, "http://localhost"+path, strings.NewReader(body))
