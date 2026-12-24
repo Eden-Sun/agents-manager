@@ -53,6 +53,12 @@ func rotateCredential(ctx context.Context, rt *Runtime, q request) (map[string]a
 }
 
 func commitRotation(ctx context.Context, rt *Runtime, id string) (string, error) {
+	if err := rt.Store.Read(func(c db.CoreConn) error {
+		_, _, err := rotatableBot(ctx, c, id)
+		return err
+	}); err != nil {
+		return "", lcOrUp(err)
+	}
 	fence, err := relay.BeginRotationFence(rt.Spawns, id)
 	if err != nil {
 		return "", fenceConflict(err, id)
@@ -72,24 +78,8 @@ func commitRotation(ctx context.Context, rt *Runtime, id string) (string, error)
 	}
 	var intent string
 	err = rt.Store.Write(ctx, func(c db.CoreConn) error {
-		bot, err := db.Fetch[db.Bot](ctx, c, id)
+		bot, host, err := rotatableBot(ctx, c, id)
 		if err != nil {
-			return err
-		}
-		if bot == nil || bot.DeletedAt != nil {
-			return notFound("bot")
-		}
-		if bot.ManagedBy == "child" {
-			return conflict("child_uses_parent_credential", map[string]any{"bot_id": id, "parent_bot_id": bot.ParentBotID})
-		}
-		if err := lcaux.RefuseDefaultSession(*bot); err != nil {
-			return err
-		}
-		host, err := db.BotHost(ctx, c, id)
-		if err != nil {
-			return err
-		}
-		if err := refuseInheritors(ctx, c, id, host); err != nil {
 			return err
 		}
 		if intent, err = prepareRotationRestart(ctx, c, bot, host); err != nil {
@@ -109,13 +99,41 @@ func commitRotation(ctx context.Context, rt *Runtime, id string) (string, error)
 		return nil
 	})
 	if err != nil {
-		var lc *ports.LcError
-		if errors.As(err, &lc) {
-			return "", lc
-		}
-		return "", up(err)
+		return "", lcOrUp(err)
 	}
 	return intent, nil
+}
+
+func lcOrUp(err error) error {
+	var lc *ports.LcError
+	if errors.As(err, &lc) {
+		return lc
+	}
+	return up(err)
+}
+
+func rotatableBot(ctx context.Context, c db.CoreConn, id string) (*db.Bot, string, error) {
+	bot, err := db.Fetch[db.Bot](ctx, c, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if bot == nil || bot.DeletedAt != nil {
+		return nil, "", notFound("bot")
+	}
+	if bot.ManagedBy == "child" {
+		return nil, "", conflict("child_uses_parent_credential", map[string]any{"bot_id": id, "parent_bot_id": bot.ParentBotID})
+	}
+	if err := lcaux.RefuseDefaultSession(*bot); err != nil {
+		return nil, "", err
+	}
+	host, err := db.BotHost(ctx, c, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := refuseInheritors(ctx, c, id, host); err != nil {
+		return nil, "", err
+	}
+	return bot, host, nil
 }
 
 func fenceConflict(_ error, id string) error {
