@@ -68,16 +68,19 @@ func (p paneState) render() string {
 
 type fakeHerdr struct {
 	*portstest.FakeHerdrPort
-	mu         sync.Mutex
-	panes      map[string]*ports.HerdrPaneInfo
-	agents     map[string]ports.HerdrAgentInfo
-	screens    map[string]*paneState
-	tabs       []ports.HerdrTabInfo
-	plain      string
-	calls      []string
-	ignoreExit bool
-	escErr     error
-	afterEsc   []string
+	mu            sync.Mutex
+	panes         map[string]*ports.HerdrPaneInfo
+	agents        map[string]ports.HerdrAgentInfo
+	screens       map[string]*paneState
+	tabs          []ports.HerdrTabInfo
+	plain         string
+	calls         []string
+	ignoreExit    bool
+	escErr        error
+	afterEsc      []string
+	agentGetCalls int
+	agentGetErr   error
+	agentGetErrAt int
 }
 
 func (h *fakeHerdr) log(s string) { h.calls = append(h.calls, s) }
@@ -103,6 +106,10 @@ func (h *fakeHerdr) total() int {
 func (h *fakeHerdr) AgentGet(_ context.Context, _ ports.HostFence, _ ports.SessionID, target string) (*ports.HerdrAgentInfo, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.agentGetCalls++
+	if h.agentGetErr != nil && h.agentGetCalls > h.agentGetErrAt {
+		return nil, h.agentGetErr
+	}
 	if a, ok := h.agents[target]; ok {
 		return &a, nil
 	}

@@ -511,7 +511,7 @@ func TestNr1892TerminalMatchingKeepsNativeConflictsAndLegacyNullsClosed(t *testi
 		{nil, s("native"), s("term"), s("term"), true},
 		{s("a"), s("b"), s("term"), s("term"), false},
 		{s("a"), s("a"), s("old"), s("new"), true},
-		{s("a"), nil, nil, nil, true},
+		{s("a"), nil, nil, nil, false},
 	} {
 		run := base
 		run.NativeSessionID, run.TerminalID = c.native, c.terminal

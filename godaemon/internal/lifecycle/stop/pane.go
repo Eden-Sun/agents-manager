@@ -95,26 +95,16 @@ func (s *Service) clientWithFence(ctx context.Context, run db.Run, fence ports.H
 	return client{h: s.d.Herdr, fence: fence, session: session}, nil
 }
 
-func herdrSessionID(a ports.HerdrAgentInfo) string {
-	s := a.AgentSession
-	if s == nil || (s.Kind != nil && *s.Kind != "id") {
-		return ""
-	}
-	return strings.TrimSpace(s.Value)
+func runIdentity(run db.Run) ports.PaneIdentity {
+	return ports.PaneIdentity{PaneID: trimmed(run.PaneID), NativeSessionID: trimmed(run.NativeSessionID), TerminalID: trimmed(run.TerminalID), AgentName: trimmed(run.AgentName)}
 }
 
-func isRunAgent(a ports.HerdrAgentInfo, run db.Run) bool {
-	terminal, name := trimmed(run.TerminalID), trimmed(run.AgentName)
-	if terminal == "" || name == "" {
-		return false
+func agentIdentities(agents []ports.HerdrAgentInfo) []ports.PaneIdentity {
+	out := make([]ports.PaneIdentity, len(agents))
+	for i, a := range agents {
+		out[i] = a.PaneIdentity()
 	}
-	return a.TerminalID != nil && strings.TrimSpace(*a.TerminalID) == terminal && strings.TrimSpace(a.Name) == name
-}
-
-func otherAgentIsForeign(other ports.HerdrAgentInfo, known string) bool {
-	known = strings.TrimSpace(known)
-	theirs := herdrSessionID(other)
-	return known != "" && theirs != "" && known != theirs
+	return out
 }
 
 func (c client) sessionMovedElsewhere(ctx context.Context, run db.Run, pane string) (bool, error) {
@@ -126,12 +116,7 @@ func (c client) sessionMovedElsewhere(ctx context.Context, run db.Run, pane stri
 	if err != nil {
 		return false, err
 	}
-	for _, a := range agents {
-		if a.PaneID != pane && herdrSessionID(a) == ours {
-			return true, nil
-		}
-	}
-	return false, nil
+	return ports.PaneSessionElsewhere(ours, pane, agentIdentities(agents)), nil
 }
 
 func (c client) paneTargetStale(ctx context.Context, run db.Run) bool {
@@ -140,15 +125,7 @@ func (c client) paneTargetStale(ctx context.Context, run db.Run) bool {
 		return true
 	}
 	if other, err := c.agentGet(ctx, pane); err == nil && other != nil {
-		if isRunAgent(*other, run) {
-			return false
-		}
-		if otherAgentIsForeign(*other, str(run.NativeSessionID)) {
-			return true
-		}
-		if herdrSessionID(*other) != "" {
-			return false
-		}
+		return ports.JudgePaneOwnership(runIdentity(run), other.PaneIdentity()) != ports.PaneOwnershipOwn
 	}
 	moved, err := c.sessionMovedElsewhere(ctx, run, pane)
 	return err == nil && moved
@@ -181,16 +158,11 @@ func (c client) checkMoveTarget(ctx context.Context, run db.Run, info *ports.Her
 	if other.PaneID != "" && other.PaneID != pane {
 		return paneReusedMoveErr(run, pane)
 	}
-	if !isRunAgent(*other, run) {
-		if terminal := trimmed(run.TerminalID); terminal != "" && trimmed(other.TerminalID) != terminal {
-			return paneReusedMoveErr(run, pane)
-		}
-		if name := trimmed(run.AgentName); name != "" && strings.TrimSpace(other.Name) != "" && strings.TrimSpace(other.Name) != name {
-			return paneReusedMoveErr(run, pane)
-		}
-		if otherAgentIsForeign(*other, str(run.NativeSessionID)) {
-			return paneReusedMoveErr(run, pane)
-		}
+	if terminal := trimmed(run.TerminalID); terminal != "" && trimmed(other.TerminalID) != terminal {
+		return paneReusedMoveErr(run, pane)
+	}
+	if ports.JudgePaneOwnership(runIdentity(run), other.PaneIdentity()) != ports.PaneOwnershipOwn {
+		return paneReusedMoveErr(run, pane)
 	}
 	moved, err := c.sessionMovedElsewhere(ctx, run, pane)
 	if err != nil {
@@ -208,19 +180,24 @@ func (c client) paneIDReused(ctx context.Context, run db.Run) bool {
 		return false
 	}
 	other, err := c.agentGet(ctx, pane)
-	if err != nil || other == nil || isRunAgent(*other, run) || !otherAgentIsForeign(*other, str(run.NativeSessionID)) {
+	if err != nil || other == nil {
+		return false
+	}
+	ours, theirs := runIdentity(run), other.PaneIdentity()
+	if ports.JudgePaneOwnership(ours, theirs) == ports.PaneOwnershipOwn {
+		return false
+	}
+	sessionDiffers := ours.NativeSessionID != "" && theirs.NativeSessionID != "" && ours.NativeSessionID != theirs.NativeSessionID
+	terminalDiffers := ours.TerminalID != "" && theirs.TerminalID != "" && ours.TerminalID != theirs.TerminalID
+	nameDiffers := ours.AgentName != "" && theirs.AgentName != "" && ours.AgentName != theirs.AgentName
+	if ports.JudgePaneOwnership(ours, theirs) != ports.PaneOwnershipForeign || (!sessionDiffers && !(terminalDiffers && nameDiffers)) {
 		return false
 	}
 	agents, err := c.h.AgentList(ctx, c.fence, c.session)
 	if err != nil {
 		return false
 	}
-	for _, a := range agents {
-		if herdrSessionID(a) == trimmed(run.NativeSessionID) {
-			return false
-		}
-	}
-	return true
+	return !ports.PaneSessionPresent(trimmed(run.NativeSessionID), agentIdentities(agents))
 }
 
 func (c client) executionTarget(ctx context.Context, run db.Run) (string, error) {

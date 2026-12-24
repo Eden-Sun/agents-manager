@@ -209,10 +209,13 @@ func (g *Guards) FinalAgentPromptGuard(ctx context.Context, c Client, run db.Run
 	if !agentSessionPresent(agent.AgentSession) {
 		return "agent_session_missing", false
 	}
-	if run.NativeSessionID != nil {
-		if actual := lcaux.HerdrSessionID(*agent); actual != nil && strings.TrimSpace(*run.NativeSessionID) != *actual {
-			return "pane_reused", false
-		}
+	theirs := ports.PaneIdentity{PaneID: agent.PaneID, TerminalID: strings.TrimSpace(str(agent.TerminalID)), AgentName: strings.TrimSpace(str(agent.Name))}
+	if actual := lcaux.HerdrSessionID(*agent); actual != nil {
+		theirs.NativeSessionID = *actual
+	}
+	ours := ports.PaneIdentity{PaneID: str(run.PaneID), NativeSessionID: strings.TrimSpace(str(run.NativeSessionID)), TerminalID: strings.TrimSpace(str(run.TerminalID)), AgentName: strings.TrimSpace(str(run.AgentName))}
+	if ports.JudgePaneOwnership(ours, theirs) != ports.PaneOwnershipOwn {
+		return "pane_reused", false
 	}
 	pane, ok := trimmedPane(run)
 	if !ok {

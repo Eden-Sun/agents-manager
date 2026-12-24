@@ -36,7 +36,8 @@ func (h *turboHerdr) AgentStart(ctx context.Context, fence ports.HostFence, sess
 	h.mu.Lock()
 	h.starts = append(h.starts, slices.Clone(args))
 	h.mu.Unlock()
-	h.SetAgent(ports.HerdrAgentInfo{Name: pane, Kind: kind, PaneID: pane, Status: "idle"})
+	sessKind := "id"
+	h.SetAgent(ports.HerdrAgentInfo{Name: pane, Kind: kind, PaneID: pane, Status: "idle", AgentSession: &ports.HerdrAgentSession{Kind: &sessKind, Value: "sess-turbo"}})
 	return h.FakeHerdrPort.AgentStart(ctx, fence, session, name, kind, pane, args, timeout)
 }
 

@@ -150,7 +150,8 @@ func TestGuardOnlyAnUnnamedNonChildRunOrAHintedStrangerIsRenamed(t *testing.T) {
 	user := pe.bot("bravo", "claude", "p-local")
 	userPane := pe.herdr.tab(root.ws)
 	pe.insertRun(user, "running", &userPane, agentName("local", user))
-	pe.herdr.setAgents(agent(an, root, "idle"), lost, agent("", stranger, "idle"), agent("someone", named, "idle"), agent("renamed-by-user", userPane, "idle"))
+	pe.exec("UPDATE runs SET native_session_id='sess-user' WHERE bot_id=?", user)
+	pe.herdr.setAgents(agent(an, root, "idle"), lost, agent("", stranger, "idle"), agent("someone", named, "idle"), withSession(agent("renamed-by-user", userPane, "idle"), "sess-user"))
 	pe.mustReconcile()
 	if pe.renameCount() != 0 {
 		t.Fatal("child 的無名 agent、沒有 hint 的陌生 agent、herdr 已有名字的 agent 都不改名", pe.herdr.renames)
