@@ -102,9 +102,10 @@ func (r *Runner) notify(ctx context.Context, target string, items []ledger.Remin
 	if len(marked) == 0 {
 		return
 	}
-	crid := fmt.Sprintf("%s%016x", noticePrefix, hashOf(marked))
+	text := noticeText(marked)
+	crid := fmt.Sprintf("%s%016x", noticePrefix, hashOf(marked, text))
 	daemonSender := "daemon"
-	_, err := r.d.Turns.PromptRelayedQueueable(ctx, ports.BotID(target), noticeText(marked), crid, &daemonSender, ports.QueueClassDaemonNotice)
+	_, err := r.d.Turns.PromptRelayedQueueable(ctx, ports.BotID(target), text, crid, &daemonSender, ports.QueueClassDaemonNotice)
 	if err == nil {
 		slog.Info("ledger reminder queued", "target", target, "items", len(marked))
 		return
@@ -133,9 +134,10 @@ func (r *Runner) escalate(ctx context.Context, it ledger.Reminder) {
 	if it.OwnerBotID != nil {
 		owner = *it.OwnerBotID
 	}
+	delivered := it.Count - 1
 	payload := supervisorinbox.OpsAlertPayload("ledger_stuck", fmt.Sprintf("L%d", it.CodeNo),
-		map[string]any{"project_id": it.ProjectID, "item_id": it.ItemID, "version": it.Version, "stage": it.Stage, "owner_bot_id": owner, "reminders": ledger.MaxReminds},
-		fmt.Sprintf("承諾帳本 L%d「%s」已提醒管理者 %d 次仍沒前進（%s）", it.CodeNo, it.Title, ledger.MaxReminds, stageLabel(it.Stage)),
+		map[string]any{"project_id": it.ProjectID, "item_id": it.ItemID, "version": it.Version, "stage": it.Stage, "owner_bot_id": owner, "reminders": delivered},
+		fmt.Sprintf("承諾帳本 L%d「%s」已提醒管理者 %d 次仍沒前進（%s）", it.CodeNo, it.Title, delivered, stageLabel(it.Stage)),
 		"查管理者為什麼沒處理（是否卡在回合、離線或不知道怎麼做），必要時告訴使用者；項目版本或階段一變就會重新計次")
 	if err := r.d.Alerts.PushOpsAlert(ctx, key, it.OwnerBotID, payload); err != nil {
 		slog.Warn("ledger escalation could not be queued", "item", it.ItemID, "error", err)
@@ -212,13 +214,16 @@ func (r *Runner) exists(ctx context.Context, stmt, botID string) bool {
 	return r.scan(ctx, stmt, botID, &found) && found
 }
 
-func hashOf(items []ledger.Reminder) uint64 {
+func hashOf(items []ledger.Reminder, text string) uint64 {
 	var b []byte
 	for _, it := range items {
 		b = append(append(b, it.ItemID...), 0xff)
 		b = binary.LittleEndian.AppendUint64(b, uint64(it.Version))
 		b = append(append(b, it.Stage...), 0xff)
+		b = binary.LittleEndian.AppendUint64(b, uint64(it.Count))
+		b = append(b, 0xff)
 	}
+	b = append(b, text...)
 	return sipHash13(b)
 }
 
