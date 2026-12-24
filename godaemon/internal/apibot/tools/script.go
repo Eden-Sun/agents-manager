@@ -54,7 +54,7 @@ type readReply struct {
 }
 
 func statFingerprint(name string) string {
-	return fmt.Sprintf("if stat -L -c %%s -- \"$p\" >/dev/null 2>&1; then %s=$(stat -L -c '%%d:%%i:%%s:%%Y:%%h:%%a:%%u:%%g' -- \"$p\"); ns=$(stat -L -c %%y -- \"$p\" 2>/dev/null | tr -d ' :'); %s=\"$%s:$ns\"; else %s=$(stat -L -f '%%d:%%i:%%z:%%m:%%l:%%Lp:%%u:%%g' -- \"$p\"); fi", name, name, name, name)
+	return fmt.Sprintf("if stat -L -c %%s -- \"$p\" >/dev/null 2>&1; then %s=$(stat -L -c '%%d:%%i:%%s:%%Y:%%h:%%a:%%u:%%g' -- \"$p\"); ns=$(stat -L -c %%y -- \"$p\" 2>/dev/null | tr -d ' :'); %s=\"$%s:$ns\"; else %s=$(stat -L -f '%%d:%%i:%%z:%%Fm:%%l:%%Lp:%%u:%%g' -- \"$p\"); fi", name, name, name, name)
 }
 
 func statOwnTemp() string {
@@ -124,10 +124,11 @@ func createScript(root, rel string, size int) string {
 		`[ -d "$d" ] || { echo AM_NOPARENT; exit 0; }`,
 		`[ ! -e "$p" ] && [ ! -L "$p" ] || { echo AM_EXISTS; exit 0; }`,
 		`t=$(mktemp "$d/.am-editor.XXXXXX") || { echo AM_FAIL; exit 0; }`,
+		`trap 'rm -f -- "$t"' EXIT HUP INT TERM`,
 		`cat > "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
 		`[ "$(wc -c < "$t" | tr -d ' ')" = "` + strconv.Itoa(size) + `" ] || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
 		`chmod "$(printf '%03o' $((0666 & ~0$(umask))))" "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
-		`if ln -- "$t" "$p" 2>/dev/null; then rm -f -- "$t"; echo AM_OK; else rm -f -- "$t"; if [ -e "$p" ] || [ -L "$p" ]; then echo AM_EXISTS; else echo AM_FAIL; fi; fi`,
+		`if ln -- "$t" "$p" 2>/dev/null; then rm -f -- "$t"; echo AM_OK; elif [ -e "$p" ] || [ -L "$p" ]; then rm -f -- "$t"; echo AM_EXISTS; elif (set -C; cat -- "$t" > "$p") 2>/dev/null; then rm -f -- "$t"; echo AM_OK; else rm -f -- "$t"; echo AM_FAIL; fi`,
 		"exit 0",
 		"",
 	}, "\n")
@@ -140,23 +141,23 @@ func replaceScript(root, rel string, size int, fp string) string {
 		`hops=0`,
 		`while [ -L "$p" ]; do hops=$((hops + 1)); [ "$hops" -gt 40 ] && { echo AM_FAIL; exit 0; }; d=$(dirname -- "$p"); b=$(basename -- "$p"); td=$(cd -- "$d" 2>/dev/null && pwd -P) || { echo AM_FAIL; exit 0; }; link=$(readlink -- "$td/$b") || { echo AM_FAIL; exit 0; }; case "$link" in /*) p=$link ;; *) p="$td/$link" ;; esac; done`,
 		`[ -f "$p" ] || { echo AM_MISSING; exit 0; }`,
+		`[ -w "$p" ] || { echo AM_FAIL; exit 0; }`,
 		statLinks("nl"),
-		`[ "$nl" = "1" ] || { echo AM_CHANGED; exit 0; }`,
 		"exp=" + hosts.SHQuote(fp),
 		statFingerprint("fpnow"),
 		`if [ -n "$exp" ] && [ "$fpnow" != "$exp" ]; then echo AM_CHANGED; exit 0; fi`,
 		`d=$(dirname -- "$p")`,
-		`t=$(mktemp "$d/.am-editor.XXXXXX") || { echo AM_FAIL; exit 0; }`,
+		`atomic=1`,
+		`t=$(mktemp "$d/.am-editor.XXXXXX" 2>/dev/null) || { atomic=0; t=$(mktemp "${TMPDIR:-/tmp}/.am-editor.XXXXXX" 2>/dev/null) || { echo AM_FAIL; exit 0; }; }`,
+		`trap 'rm -f -- "$t"' EXIT HUP INT TERM`,
 		`cat > "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
 		`[ "$(wc -c < "$t" | tr -d ' ')" = "` + strconv.Itoa(size) + `" ] || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
 		statModeOwn(),
-		`chown "$own" "$t" 2>/dev/null || true`,
-		`chmod "$mode" "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
-		statOwnTemp(),
-		`[ "$town" = "$own" ] || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		`if [ "$atomic" = "1" ] && [ "$nl" = "1" ]; then chown "$own" "$t" 2>/dev/null || true; if chmod "$mode" "$t" 2>/dev/null; then ` + statOwnTemp() + "; " + statFingerprint("fpnow") + `; if [ "$town" = "$own" ] && { [ -z "$exp" ] || [ "$fpnow" = "$exp" ]; } && mv -- "$t" "$p" 2>/dev/null; then echo AM_OK; exit 0; fi; fi; fi`,
 		statFingerprint("fpnow"),
 		`if [ -n "$exp" ] && [ "$fpnow" != "$exp" ]; then rm -f -- "$t"; echo AM_CHANGED; exit 0; fi`,
-		`mv -- "$t" "$p" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		`cat -- "$t" > "$p" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		`rm -f -- "$t"`,
 		"echo AM_OK",
 		"exit 0",
 		"",
