@@ -22,6 +22,21 @@ import (
 
 const harnessSeed = `INSERT INTO projects (id,path,label,created_at) VALUES ('p-agm','/tmp','AGM','2026-01-01T00:00:00.000Z');`
 
+type chanLock struct {
+	sem chan struct{}
+}
+
+func newChanLock() *chanLock { return &chanLock{sem: make(chan struct{}, 1)} }
+
+func (l *chanLock) Lock(ctx context.Context) (func(), error) {
+	select {
+	case l.sem <- struct{}{}:
+		return func() { <-l.sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 type env struct {
 	t     *testing.T
 	ctx   context.Context
@@ -80,7 +95,7 @@ func newEnv(t *testing.T) *env {
 	e.setup = &fakeSetup{agmDir: filepath.Join(e.dir, "agm"), persona: "embedded persona body", projected: map[string]string{}}
 	e.rt = &Runtime{
 		Store: s,
-		Lock:  &sync.Mutex{},
+		Lock:  newChanLock(),
 		Emit:  e.emits.emit,
 		Setup: e.setup,
 		Reads: sqlReads{s: s},

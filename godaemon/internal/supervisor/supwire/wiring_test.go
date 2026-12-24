@@ -778,13 +778,16 @@ func TestTheOperationLockIsTheOneTheControllerUses(t *testing.T) {
 	e := newEnv(t)
 	w := e.build()
 	locker := w.APIRuntime().Lock
-	locker.Lock()
+	unlockOp, err := locker.Lock(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(e.ctx, 50*time.Millisecond)
 	defer cancel()
 	if _, err := w.Lock.Lock(ctx); err == nil {
 		t.Fatal("the controller lock was free while the API held the operation lock")
 	}
-	locker.Unlock()
+	unlockOp()
 	unlock, err := w.Lock.Lock(e.ctx)
 	if err != nil {
 		t.Fatal(err)

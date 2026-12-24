@@ -3,7 +3,6 @@ package responder
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -79,18 +78,24 @@ func (f *fakeLifecycle) PromptControlPlane(_ context.Context, botID, _, requestI
 func (f *fakeLifecycle) SpawnController(g int64) { f.spawned = append(f.spawned, g) }
 
 type hookLock struct {
-	mu     sync.Mutex
+	sem    chan struct{}
 	before func()
 }
 
-func (l *hookLock) Lock() {
+func (l *hookLock) Lock(ctx context.Context) (func(), error) {
 	if l.before != nil {
 		l.before()
 	}
-	l.mu.Lock()
+	if l.sem == nil {
+		l.sem = make(chan struct{}, 1)
+	}
+	select {
+	case l.sem <- struct{}{}:
+		return func() { <-l.sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
-
-func (l *hookLock) Unlock() { l.mu.Unlock() }
 
 type testEnv struct {
 	s      *db.CoreStore

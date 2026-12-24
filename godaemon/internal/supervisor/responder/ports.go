@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -49,11 +48,15 @@ type NotifyConfig struct {
 	MaxBackoffSecs uint64
 }
 
+type OpMutex interface {
+	Lock(ctx context.Context) (func(), error)
+}
+
 type Deps struct {
 	Store     *db.CoreStore
 	Clock     ports.Clock
 	Deadlines *health.DeadlineCache
-	Lock      sync.Locker
+	Lock      OpMutex
 	Emit      func(event string, payload map[string]any)
 	Lifecycle Lifecycle
 	Quota     QuotaSource

@@ -244,8 +244,11 @@ func WatchdogTick(ctx context.Context, d Deps) error {
 }
 
 func (d Deps) watchdogStart(ctx context.Context, botID string, quotaUnknownRetry bool, isPast func(string) bool) {
-	d.Lock.Lock()
-	defer d.Lock.Unlock()
+	unlock, err := d.Lock.Lock(ctx)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	row, err := store.GetRole(ctx, d.Store, store.RoleResponder)
 	if err != nil {
 		return

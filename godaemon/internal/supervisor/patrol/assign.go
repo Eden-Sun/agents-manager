@@ -72,8 +72,11 @@ func (s *Service) Assign(ctx context.Context, in AssignRequest) (map[string]any,
 			"error": "text_too_long", "max_chars": delivery.MaxProvableChars, "chars": chars, "sent": false,
 		}}
 	}
-	s.d.Lock.Lock()
-	defer s.d.Lock.Unlock()
+	unlock, err := s.d.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 
 	existing, err := s.assignment(ctx, func(q db.CoreConn) (*supervisorinbox.Assignment, error) {
 		return supervisorinbox.AssignmentByCRID(ctx, q, in.ClientRequestID)

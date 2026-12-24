@@ -55,8 +55,11 @@ func postResponderSetup(ctx context.Context, rt *Runtime, r *http.Request) (map[
 	if _, err := decodeOptional(r, &b); err != nil {
 		return nil, err
 	}
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	botID, deployed, err := rt.Responder.EnsureEnv(ctx, b.Identity, b.Model, b.Effort)
 	if err != nil {
 		return nil, err
@@ -74,8 +77,11 @@ func postResponderStart(ctx context.Context, rt *Runtime, _ *http.Request) (map[
 	if rt.Responder == nil || rt.Lock == nil {
 		return nil, notWired("responder start")
 	}
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if err := rt.Responder.StartRequested(ctx); err != nil {
 		return nil, err
 	}
@@ -86,8 +92,11 @@ func postResponderStop(ctx context.Context, rt *Runtime, _ *http.Request) (map[s
 	if rt.Responder == nil || rt.Lock == nil {
 		return nil, notWired("responder stop")
 	}
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if err := rt.Responder.Stop(ctx); err != nil {
 		return nil, err
 	}
@@ -170,8 +179,11 @@ func putResponderPersona(ctx context.Context, rt *Runtime, r *http.Request) (map
 }
 
 func storeResponderPersona(ctx context.Context, rt *Runtime, actor, text string, expected *int64) (int64, error) {
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 	row, err := store.GetRole(ctx, rt.Store, store.RoleResponder)
 	if err != nil {
 		return 0, up(err)

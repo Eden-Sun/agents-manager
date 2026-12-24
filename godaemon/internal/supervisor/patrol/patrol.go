@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
-	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -42,9 +41,13 @@ type Judge interface {
 	ScheduleAssignment(ctx context.Context, assignmentID string) error
 }
 
+type OpMutex interface {
+	Lock(ctx context.Context) (func(), error)
+}
+
 type Deps struct {
 	Store           *db.CoreStore
-	Lock            sync.Locker
+	Lock            OpMutex
 	Turns           Turns
 	Controller      Controller
 	Judge           Judge

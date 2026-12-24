@@ -161,9 +161,12 @@ func putPersona(ctx context.Context, rt *Runtime, r *http.Request) (map[string]a
 	if text == "" {
 		return nil, bad("persona text must not be empty")
 	}
-	rt.Lock.Lock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
 	version, err := func() (int64, error) {
-		defer rt.Lock.Unlock()
+		defer unlock()
 		sup, err := store.GetOrInit(ctx, rt.Store)
 		if err != nil {
 			return 0, up(err)
@@ -203,8 +206,11 @@ func postPersonaAdopt(ctx context.Context, rt *Runtime, r *http.Request) (map[st
 		return nil, err
 	}
 	embedded := rt.Setup.PersonaBody()
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	sup, err := store.GetOrInit(ctx, rt.Store)
 	if err != nil {
 		return nil, up(err)

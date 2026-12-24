@@ -9,11 +9,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/controller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/patrol"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
@@ -181,6 +183,7 @@ type harness struct {
 	rec   *recorder
 	turns *fakeTurns
 	svc   *patrol.Service
+	lock  *controller.OpLock
 }
 
 func newHarness(t *testing.T, configured bool) *harness {
@@ -200,10 +203,10 @@ func newSeededHarness(t *testing.T, configured bool, seed string) *harness {
 		execSQL(t, s, "UPDATE supervisors SET bot_id='mgr', generation=1, status_detail='before'")
 	}
 	rec := &recorder{}
-	h := &harness{s: s, rec: rec, turns: &fakeTurns{rec: rec}}
+	h := &harness{s: s, rec: rec, turns: &fakeTurns{rec: rec}, lock: controller.NewOpLock()}
 	svc, err := patrol.New(patrol.Deps{
 		Store:      s,
-		Lock:       &sync.Mutex{},
+		Lock:       h.lock,
 		Turns:      h.turns,
 		Controller: &fakeController{rec: rec},
 		Judge:      &fakeJudge{rec: rec},
@@ -518,6 +521,49 @@ func TestAssignRacingCallsWithTheSameClientRequestCreateOneAssignment(t *testing
 	}
 	if n := h.rec.count("Dispatch"); n != 1 {
 		t.Fatalf("Dispatch called %d times, want 1", n)
+	}
+}
+
+func TestAssignReturnsWhenItsContextIsCancelledWhileWaitingForTheOperationLock(t *testing.T) {
+	h := assignHarness(t)
+	ctx := context.Background()
+	release, err := h.lock.Lock(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.svc.Assign(cctx, baseAssign())
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled Assign error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Assign kept waiting for the operation lock after its context was cancelled")
+	}
+	if got := h.assignmentRows(t); got != "0" {
+		t.Fatalf("supervisor_assignments rows = %s, want 0", got)
+	}
+	release()
+	first, err := h.svc.Assign(ctx, baseAssign())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := h.svc.Assign(ctx, baseAssign())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first["id"] == nil || first["id"] != second["id"] {
+		t.Fatalf("ids = %v and %v, want the same id", first["id"], second["id"])
+	}
+	if got := h.assignmentRows(t); got != "1" {
+		t.Fatalf("supervisor_assignments rows = %s, want 1", got)
 	}
 }
 

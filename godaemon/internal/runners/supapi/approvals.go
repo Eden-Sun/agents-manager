@@ -211,8 +211,11 @@ func postApprovalDecision(ctx context.Context, rt *Runtime, r *http.Request) (ma
 		}
 		verified = role
 	}
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	var status string
 	switch b.Decision {
 	case "approve":
@@ -410,8 +413,11 @@ func postLeaseRenew(ctx context.Context, rt *Runtime, r *http.Request) (map[stri
 	if _, err := requesterClaim(ctx, rt, r, b.Owner); err != nil {
 		return nil, err
 	}
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	ttl := int64(defaultTTLSecs)
 	if b.TTLSecs != nil {
 		ttl = *b.TTLSecs

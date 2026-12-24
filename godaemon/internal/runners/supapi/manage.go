@@ -21,8 +21,11 @@ func postSetup(ctx context.Context, rt *Runtime, _ *http.Request) (map[string]an
 	if rt.Store == nil || rt.Setup == nil || rt.Controller == nil || rt.Status == nil || rt.Respawn == nil || rt.Lock == nil || rt.Emit == nil {
 		return nil, notWired("setup")
 	}
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	_, botID, deployed, err := rt.Setup.EnsureEnv(ctx)
 	if err != nil {
 		return nil, err
@@ -48,8 +51,11 @@ func postStart(ctx context.Context, rt *Runtime, _ *http.Request) (map[string]an
 	if rt.Controller == nil || rt.Status == nil || rt.Lock == nil {
 		return nil, notWired("start")
 	}
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if err := rt.Controller.StartRequested(ctx); err != nil {
 		return nil, err
 	}
@@ -60,8 +66,11 @@ func postStop(ctx context.Context, rt *Runtime, _ *http.Request) (map[string]any
 	if rt.Controller == nil || rt.Status == nil || rt.Lock == nil {
 		return nil, notWired("stop")
 	}
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if err := rt.Controller.StopRequested(ctx); err != nil {
 		return nil, err
 	}
@@ -76,8 +85,11 @@ func postFallback(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 	if _, err := decodeOptional(r, &b); err != nil {
 		return nil, err
 	}
-	rt.Lock.Lock()
-	defer rt.Lock.Unlock()
+	unlock, err := rt.Lock.Lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	sup, err := store.GetOrInit(ctx, rt.Store)
 	if err != nil {
 		return nil, up(err)

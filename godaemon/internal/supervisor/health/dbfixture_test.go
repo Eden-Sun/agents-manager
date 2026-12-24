@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -49,7 +48,7 @@ type fakeWatch struct {
 	store       *db.CoreStore
 	clock       *portstest.FakeClock
 	deadlines   DeadlineCache
-	lock        sync.Mutex
+	lock        *ctxLock
 	liveness    string
 	liveErr     error
 	startErr    error
@@ -59,7 +58,22 @@ type fakeWatch struct {
 }
 
 func newFakeWatch(s *db.CoreStore) *fakeWatch {
-	return &fakeWatch{store: s, clock: portstest.NewFakeClock(ports.UnixMillis(1_800_000_000_000))}
+	return &fakeWatch{store: s, clock: portstest.NewFakeClock(ports.UnixMillis(1_800_000_000_000)), lock: newCtxLock()}
+}
+
+type ctxLock struct {
+	sem chan struct{}
+}
+
+func newCtxLock() *ctxLock { return &ctxLock{sem: make(chan struct{}, 1)} }
+
+func (l *ctxLock) Lock(ctx context.Context) (func(), error) {
+	select {
+	case l.sem <- struct{}{}:
+		return func() { <-l.sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (f *fakeWatch) runtime() WatchdogRuntime {
@@ -83,7 +97,7 @@ func (f *fakeWatch) runtime() WatchdogRuntime {
 			_, inserted, err := supervisorinbox.PushInbox(ctx, f.store, eventKey, kind, nil, nil, nil, payload)
 			return inserted, err
 		},
-		Lock: &f.lock,
+		Lock: f.lock,
 	}
 }
 

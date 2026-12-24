@@ -2,7 +2,6 @@ package supapi
 
 import (
 	"context"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -70,9 +69,13 @@ type Turns interface {
 	ScheduleFlushRetry(botID string, after time.Duration)
 }
 
+type OpMutex interface {
+	Lock(ctx context.Context) (func(), error)
+}
+
 type Runtime struct {
 	Store       *db.CoreStore
-	Lock        sync.Locker
+	Lock        OpMutex
 	Emit        func(kind string, payload map[string]any)
 	Status      Status
 	Reads       Reads
