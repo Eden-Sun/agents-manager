@@ -15,6 +15,7 @@ import (
 	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -91,16 +92,7 @@ func TestLiveScheduleBaseWiringCreatesAndRebindsIsolatedSnapshots(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	upstreamCalls := 0
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed("fake-ui"), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		upstreamCalls++
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed("fake-ui")})
 	for _, tc := range []struct{ method, body string }{{http.MethodGet, `"locked":false`}, {http.MethodPut, `"session_id":"fake-session"`}, {http.MethodGet, `"locked":true`}, {http.MethodDelete, `"locked":false`}, {http.MethodPut, `"session_id":"fake-session"`}} {
 		req := httptest.NewRequest(tc.method, "/api/bots/b/base-snapshot", nil)
 		req.Header.Set("X-AM-Token", "fake-ui")
@@ -158,7 +150,7 @@ func TestLiveScheduleBaseWiringCreatesAndRebindsIsolatedSnapshots(t *testing.T) 
 		t.Fatalf("rebound bot=%s error=%v", botID, err)
 	}
 	c.state.Wait()
-	if upstreamCalls != 0 || out.count.Load() != 0 {
-		t.Fatalf("upstream=%d external=%d", upstreamCalls, out.count.Load())
+	if len(unhandled.Seen()) != 0 || out.count.Load() != 0 {
+		t.Fatalf("upstream=%d external=%d", len(unhandled.Seen()), out.count.Load())
 	}
 }

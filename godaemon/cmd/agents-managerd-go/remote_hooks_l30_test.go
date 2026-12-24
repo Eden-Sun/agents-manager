@@ -20,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -54,15 +55,12 @@ func (b *remoteBox) startArgs(kind string, autoApprove int64, env map[string]str
 
 func (b *remoteBox) trustStopHook() (int, map[string]any) {
 	b.t.Helper()
-	b.t.Setenv(deps.P2GroupsEnv, "misc-writes")
-	up := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/healthz" {
-			b.t.Errorf("不該轉給 Rust：%s", r.URL.Path)
+	unhandled := depstest.Live(b.t, deps.Deps{DB: b.conn, DataDir: b.opts.dataDir, UIToken: auth.Fixed(supUIToken)})
+	b.t.Cleanup(func() {
+		if seen := unhandled.Seen(); len(seen) != 0 {
+			b.t.Errorf("requests that reached no Go handler: %v", seen)
 		}
-		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
-	deps.Configure(deps.Deps{DB: b.conn, DataDir: b.opts.dataDir, UIToken: auth.Fixed(supUIToken), Upstream: up})
-	b.t.Cleanup(deps.Reset)
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/codex/stop-hook/trust", strings.NewReader(`{"host":"gpu"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("X-AM-Token", supUIToken)
