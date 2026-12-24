@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -68,15 +69,7 @@ func l49World(t *testing.T, op l49Op) (*l12World, func(ctx context.Context) int)
 		op.prep(t, w)
 	}
 	lowpriority.MarkStopped("b")
-	deps.Configure(deps.Deps{DB: w.conn, DataDir: w.opts.dataDir, UIToken: auth.Fixed(l49Token), Upstream: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = rw.Write([]byte(`{"ok":true}`))
-			return
-		}
-		rw.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core")
+	depstest.Live(t, deps.Deps{DB: w.conn, DataDir: w.opts.dataDir, UIToken: auth.Fixed(l49Token)})
 	handler := routes.Handler(http.NotFoundHandler())
 	return w, func(ctx context.Context) int {
 		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1/api/bots/b/"+op.path, strings.NewReader(op.body))

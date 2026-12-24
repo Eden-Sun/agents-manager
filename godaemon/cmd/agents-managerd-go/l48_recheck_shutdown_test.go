@@ -14,6 +14,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -71,15 +72,7 @@ func l48Live(t *testing.T, w *l12World) {
 
 func l48Recheck(t *testing.T, w *l12World) (int, string) {
 	t.Helper()
-	deps.Configure(deps.Deps{DB: w.conn, DataDir: w.opts.dataDir, UIToken: auth.Fixed(l49Token), Upstream: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = rw.Write([]byte(`{"ok":true}`))
-			return
-		}
-		rw.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core")
+	depstest.Live(t, deps.Deps{DB: w.conn, DataDir: w.opts.dataDir, UIToken: auth.Fixed(l49Token)})
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/bots/b/recheck-status", strings.NewReader("{}"))
 	r.Header.Set("X-AM-Token", l49Token)
 	r.Header.Set("Content-Type", "application/json")
