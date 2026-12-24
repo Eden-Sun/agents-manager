@@ -146,6 +146,17 @@ func (c *BackgroundCounts) TakeNewlyStuck(nowMS int64) []StuckJob {
 	return out
 }
 
+func (c *BackgroundCounts) ReturnStuck(job StuckJob) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[job.RunID]
+	if !ok || e.Since == nil || *e.Since != job.Since {
+		return
+	}
+	e.Notified = false
+	c.entries[job.RunID] = e
+}
+
 func (c *BackgroundCounts) TakeNewlyStuckNow() []StuckJob {
 	return c.TakeNewlyStuck(c.nowMS())
 }
