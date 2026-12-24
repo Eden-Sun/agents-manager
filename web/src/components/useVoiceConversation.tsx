@@ -208,13 +208,17 @@ export function useVoiceConversation({ botId, disabled, deps = DEFAULT_DEPS }: {
     }
     unlockSpeech()
     const nav = navigator as Navigator & { wakeLock?: { request: (k: 'screen') => Promise<{ release: () => Promise<void> }> } }
+    const sess = ++session.current
     void nav.wakeLock?.request('screen').then(
       (lock) => {
+        if (session.current !== sess) {
+          void lock.release().catch(() => undefined)
+          return
+        }
         wake.current = lock
       },
       () => undefined,
     )
-    const sess = ++session.current
     setNote(null)
     setHeard('')
     void listen(sess)

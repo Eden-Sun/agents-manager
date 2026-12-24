@@ -111,3 +111,41 @@ test('兩下之間清單重抓（手動重新整理、回前景補抓）：武�
     d.restore()
   }
 })
+
+test('切到別台主機後關掉再開：回到預設主機時不留著另一台的程序列', async () => {
+  const realFetch = globalThis.fetch
+  let hang = false
+  globalThis.fetch = (async (input: string) => {
+    const path = String(input).replace(/^\/api/, '')
+    if (path === '/session') return new Response(JSON.stringify({ token: 'test-token' }), { status: 200 })
+    if (path.startsWith('/mem/processes')) {
+      if (hang) return new Promise<Response>(() => {})
+      const local = !path.includes('mac')
+      return new Response(JSON.stringify({ host: local ? 'local' : 'mac', sampled_at: new Date().toISOString(), processes: [row(local ? 900 : 300, local ? 'localproc' : 'macproc', { owner: 'other', bot_id: null })] }), { status: 200 })
+    }
+    return new Response('{}', { status: 200 })
+  }) as unknown as typeof fetch
+  try {
+    const root = await mount(
+      <MemPopover host="mac" hosts={['local', 'mac']}>
+        <span>RAM</span>
+      </MemPopover>,
+    )
+    const opener = root.querySelector('.mem-open')!
+    await click(opener)
+    await flush()
+    assert.match(document.body.textContent ?? '', /macproc/)
+    await click([...document.querySelectorAll<HTMLButtonElement>('.mem-pop-host')].find((b) => b.getAttribute('aria-selected') === 'false')!)
+    await flush()
+    assert.match(document.body.textContent ?? '', /localproc/)
+    await click(opener)
+    await flush()
+    hang = true
+    await click(opener)
+    await flush()
+    assert.equal(document.querySelector('.mem-pop-host.on')?.textContent, '@mac')
+    assert.doesNotMatch(document.body.textContent ?? '', /localproc/)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})

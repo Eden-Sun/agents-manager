@@ -127,6 +127,30 @@ test('「⋯」→「不用做了」：PATCH op=cancel 帶 expected_version，�
   assert.ok(requests.filter((r) => r.method === 'GET').length >= 2, '操作後重抓列表')
 })
 
+test('操作成功但之後重抓列表失敗：不報「帳本操作失敗」', async () => {
+  useStore.setState({ bots: [bot], busy: {}, notices: [], messages: { b1: [message('msg_1', '第一則'), message('msg_2', '第二則')] } } as never)
+  let patched = false
+  mockApi({
+    request: async (method: string, path: string) => {
+      if (method === 'PATCH') {
+        patched = true
+        return { ...OPEN[0], version: 3, status: 'cancelled' }
+      }
+      if (method === 'GET' && path.includes('/ledger?status=open')) {
+        if (patched) throw new Error('timeout')
+        return { items: OPEN }
+      }
+      return null
+    },
+  } as never)
+  const el = await mount(<TrackingBar botId="b1" onJump={() => true} />)
+  await click(el.querySelector('.track-summary')!)
+  await click(el.querySelectorAll<HTMLElement>('.ledger-row')[0].querySelector('.ledger-more')!)
+  await click(btn(el, '不用做了'))
+  assert.equal(patched, true)
+  assert.deepEqual(useStore.getState().notices.filter((n) => n.kind === 'error'), [])
+})
+
 test('ledger_updated（任何變動）到達就重抓 status=open', async () => {
   const requests = setup()
   await mount(<TrackingBar botId="b1" onJump={() => true} />)

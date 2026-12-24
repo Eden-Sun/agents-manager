@@ -58,7 +58,10 @@ export function RemotePreview({ botId, botName, p, busy, connected, stopping, li
     const w = window.open('', '_blank')
     try {
       const r = await fetchPreviewTicket(botId)
-      if (w) w.location.href = r.url
+      if (w) {
+        w.opener = null
+        w.location.href = r.url
+      }
     } catch (e) {
       w?.close()
       setTicket(ticketError(e, t))

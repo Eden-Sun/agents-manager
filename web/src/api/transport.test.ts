@@ -331,3 +331,25 @@ test('FormData 原樣送出，不加 JSON Content-Type（讓瀏覽器帶 multipa
   assert.equal(seen?.body, form)
   assert.equal((seen?.headers as Record<string, string>)['Content-Type'], undefined)
 })
+
+test('401 回來時別的請求已經換好 token：用新 token 重送，不把 401 丟給呼叫端', async () => {
+  const t = new HttpTransport()
+  let releaseSlow: () => void = () => {}
+  const slowGate = new Promise<void>((r) => {
+    releaseSlow = r
+  })
+  const res = (status: number, body: unknown) =>
+    ({ ok: status < 300, status, statusText: String(status), text: async () => JSON.stringify(body) }) as unknown as Response
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    const url = String(input)
+    const token = ((init?.headers ?? {}) as Record<string, string>)['X-AM-Token']
+    if (url === '/api/session') return res(200, { token: 'good' })
+    if (token === 'good') return res(200, { ok: true })
+    if (url === '/api/slow') await slowGate
+    return res(401, { error: 'missing or bad X-AM-Token' })
+  }) as unknown as typeof fetch
+  const slow = t.request('GET', '/slow')
+  assert.deepEqual(await t.request('GET', '/fast'), { ok: true })
+  releaseSlow()
+  assert.deepEqual(await slow, { ok: true })
+})

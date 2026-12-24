@@ -231,3 +231,21 @@ test('不認得的 reason：通用訊息加原始 reason', async () => {
   await act(async () => f.calls[0].reject(new ApiError(400, { error: 'x', reason: 'brand_new_code' }, 'x')))
   await until(() => /轉錄失敗（HTTP 400）：brand_new_code/.test(bar().textContent ?? ''), '通用訊息')
 })
+
+test('麥克風還沒開好元件就卸載：晚到的錄音器立刻取消，不留著麥克風', async () => {
+  const f = fakeDeps()
+  let cancelled = 0
+  let open: (r: { stop: () => Promise<Blob>; cancel: () => void }) => void = () => {}
+  f.deps.startRecorder = () =>
+    new Promise((resolve) => {
+      open = resolve
+    })
+  await mount(<Harness botId="b1" deps={f.deps} />)
+  await click(mic())
+  await unmountAll()
+  await act(async () => {
+    open({ stop: async () => new Blob([]), cancel: () => void (cancelled += 1) })
+  })
+  await settle()
+  assert.equal(cancelled, 1)
+})

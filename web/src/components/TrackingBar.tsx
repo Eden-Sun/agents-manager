@@ -104,7 +104,7 @@ export function TrackingBar({ botId, onJump }: { botId: string; onJump: (message
     try {
       await fn()
       setMenuFor(null)
-      setItems(await fetchProjectLedger(projectId, { status: 'open' }))
+      setItems(await fetchProjectLedger(projectId, { status: 'open' }).catch(() => items))
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         notify('error', t('這一項已被別人更新，已重新載入，請再操作一次'))
