@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -82,6 +83,8 @@ func (s *SpendLog) recordWith(ctx context.Context, useCase, provider, model stri
 	}
 }
 
+var spendWriteMu sync.Mutex
+
 func (s *SpendLog) Append(ctx context.Context, line map[string]any) error {
 	raw, err := serdejson.MarshalSorted(line)
 	if err != nil {
@@ -90,6 +93,8 @@ func (s *SpendLog) Append(ctx context.Context, line map[string]any) error {
 	if err := s.Files.MkdirAll(ctx, filepath.Dir(s.Path), 0o700); err != nil {
 		return err
 	}
+	spendWriteMu.Lock()
+	defer spendWriteMu.Unlock()
 	if st, err := s.Files.Stat(ctx, s.Path); err == nil && st.Size() > SpendTrimBytes {
 		s.trim(ctx)
 	}
