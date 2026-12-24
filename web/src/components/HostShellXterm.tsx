@@ -413,7 +413,9 @@ export function HostShellXterm({
               if (snap && !observe) draw(id, snap.text, { cols: snap.columns, rows: snap.rows })
               cb.current.onSend(null)
             } catch (e) {
+              queue = []
               if (alive) cb.current.onSend(e)
+              break
             }
           }
         }

@@ -146,3 +146,35 @@ test('observe 退回快照：第一張 frame 跟 observe 前的畫面相同也�
   await ws.message({ type: 'frame', seq: 3, text: 'prompt A', cols: 80, rows: 24 })
   await until(() => screen().includes('prompt A') && !screen().includes('stale observe output'), '退回快照後不能留下 observe 的舊列')
 })
+
+test('送字失敗：排在後面的鍵（含 Enter）整批丟掉，不送進 pane', async () => {
+  const pane = await openPane()
+  const errors: unknown[] = []
+  await mount(<HostShellXterm host="local" paneId={pane} wrap onTyping={() => {}} onRead={() => {}} onSend={(e) => { if (e) errors.push(e) }} onGeometry={() => {}} onStreaming={() => {}} fitScreen={false} />)
+  await ws.open()
+  await ws.message({ type: 'raw', seq: 1, full: true, cols: 80, rows: 24, data: b64('$ ') })
+  await until(() => screen().includes('$'), 'raw 要畫上')
+  const realFetch = globalThis.fetch
+  const posts: string[] = []
+  globalThis.fetch = (async (input: string, init?: { method?: string }) => {
+    const path = String(input)
+    if (init?.method === 'POST' && (path.includes('/text') || path.includes('/keys'))) {
+      posts.push(path.includes('/text') ? 'text' : 'keys')
+      if (posts.length === 1) return new Response(JSON.stringify({ error: 'boom' }), { status: 500 })
+    }
+    return realFetch(input, init as RequestInit)
+  }) as unknown as typeof fetch
+  try {
+    const ta = document.querySelector('.xterm-helper-textarea') as HTMLTextAreaElement | null
+    assert.ok(ta, '終端的輸入框要在')
+    ta.focus()
+    ta.value = 'x'
+    ta.dispatchEvent(new InputEvent('input', { data: 'x', inputType: 'insertText', bubbles: true }))
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }))
+    await until(() => errors.length === 1, '失敗要回報給 onSend')
+    await new Promise((r) => setTimeout(r, 100))
+    assert.deepEqual(posts, ['text'])
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
