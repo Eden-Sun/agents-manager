@@ -18,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/agyinstall"
@@ -200,12 +201,12 @@ func hdWiring(t *testing.T, w *hdWire, store *db.CoreStore) {
 const hdWiredToken = "ui-hostdeny-wired-token"
 
 type hdEnv struct {
-	t        *testing.T
-	handler  http.Handler
-	w        *hdWire
-	ro       *sql.DB
-	roots    []string
-	upstream []string
+	t         *testing.T
+	handler   http.Handler
+	w         *hdWire
+	ro        *sql.DB
+	roots     []string
+	unhandled *depstest.Unhandled
 }
 
 func hdSetup(t *testing.T) *hdEnv {
@@ -220,22 +221,12 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b2','p1'
 INSERT INTO supervisors(id,bot_id,created_at,updated_at) VALUES('AGM','b2','t','t');
 `)
 	e := &hdEnv{t: t, ro: ro, roots: []string{home, dir}}
-	deps.Configure(deps.Deps{
+	e.unhandled = depstest.Live(t, deps.Deps{
 		DB:            ro,
 		DataDir:       dir,
 		UIToken:       auth.Fixed(hdWiredToken),
 		ServiceTokens: map[string]auth.Token{hostDenySvcID: auth.Fixed(hostDenySvcTok)},
-		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/api/healthz" {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-			e.upstream = append(e.upstream, r.Method+" "+r.URL.Path)
-			w.WriteHeader(http.StatusTeapot)
-		}),
 	})
-	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, strings.Join(hostDenyGroups, ","))
 	e.w = &hdWire{}
 	hdWiring(t, e.w, core)
 	e.handler = routes.Handler(http.NotFoundHandler())
@@ -251,7 +242,7 @@ type hdReply struct {
 
 func (e *hdEnv) send(route, body string, headers map[string]string) hdReply {
 	e.t.Helper()
-	e.upstream = nil
+	e.unhandled.Reset()
 	e.w.take()
 	method, path := hostDenyTarget(route)
 	r := httptest.NewRequest(method, "http://127.0.0.1"+path, strings.NewReader(body))
@@ -265,7 +256,7 @@ func (e *hdEnv) send(route, body string, headers map[string]string) hdReply {
 	if strings.Contains(route, "cli-update") {
 		calls = slices.DeleteFunc(calls, func(c string) bool { return c == "clear_attempt" })
 	}
-	return hdReply{code: rec.Code, body: rec.Body.String(), upstream: e.upstream, calls: calls}
+	return hdReply{code: rec.Code, body: rec.Body.String(), upstream: e.unhandled.Seen(), calls: calls}
 }
 
 func (e *hdEnv) state() string {

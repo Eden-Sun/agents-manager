@@ -17,6 +17,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -167,31 +168,14 @@ func runHostDeny(t *testing.T, table []string) {
 INSERT INTO projects(id,path,label,host,created_at) VALUES('p1','/tmp/p1','p','local','t');
 INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1','b1','claude','tok1','t');
 `)
-	var upstream []string
-	deps.Configure(deps.Deps{
+	unhandled := depstest.Live(t, deps.Deps{
 		DB:            ro,
 		DataDir:       dir,
 		UIToken:       auth.Fixed(hostDenyUIToken),
 		ServiceTokens: map[string]auth.Token{hostDenySvcID: auth.Fixed(hostDenySvcTok)},
-		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/api/healthz" {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-			upstream = append(upstream, r.Method+" "+r.URL.Path)
-			w.Header().Set("Content-Type", "application/json")
-			if r.Header.Get("X-AM-Token") != "" {
-				w.WriteHeader(http.StatusTeapot)
-				return
-			}
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":"forbidden","reason":"user_only"}`))
-		}),
 	})
 	deps.SetChildAuthenticator(hostDenyChildAuth{})
 	t.Cleanup(func() { deps.SetChildAuthenticator(nil) })
-	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, strings.Join(hostDenyGroups, ","))
 	handler := routes.Handler(http.NotFoundHandler())
 
 	registered := routes.Patterns()
@@ -217,10 +201,10 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1'
 		for k, v := range headers {
 			r.Header.Set(k, v)
 		}
-		upstream = nil
+		unhandled.Reset()
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
-		return w.Code, w.Body.String(), upstream
+		return w.Code, w.Body.String(), unhandled.Seen()
 	}
 
 	for _, route := range table {
