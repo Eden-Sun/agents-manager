@@ -735,6 +735,7 @@ function loginErrText(e: unknown): string {
 }
 
 let appliedStateSeq = 0
+let readRaisedStateSeq = false
 let supervisorProjectAsked = false
 let identityPrefsAsked = false
 let identityPrefsEpoch = 0
@@ -956,13 +957,13 @@ export const useStore = create<StoreState>((set, get) => {
 
   refreshState: singleFlight(async () => {
     const durableAtStart = get().lastDurableSeq
-    const appliedAtStart = appliedStateSeq
+    readRaisedStateSeq = false
     const st = await api.fetchState()
     const seq = acceptStateSeq(appliedStateSeq, st.daemon_seq)
     if (seq === null) {
       lastRefreshError = null
       set({ stateStale: false })
-      if (appliedStateSeq > appliedAtStart) void get().refreshState()
+      if (readRaisedStateSeq) void get().refreshState()
       return
     }
     if (st.projects.length === 0 && get().projects.length > 0 && get().socket !== 'open') return
@@ -3457,6 +3458,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
         return
       }
       if (typeof frame.seq === 'number' && Number.isFinite(frame.seq)) {
+        if (frame.seq > appliedStateSeq) readRaisedStateSeq = true
         appliedStateSeq = Math.max(appliedStateSeq, frame.seq)
       }
       set(applied.botUnread ? { bots: applied.bots, botUnread: applied.botUnread } : { bots: applied.bots })
