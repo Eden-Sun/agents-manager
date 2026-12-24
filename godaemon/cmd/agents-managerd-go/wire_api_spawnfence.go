@@ -1,6 +1,5 @@
 package main
 
-import ()
 
 func (c *core) spawnPermitGap() string {
 	switch {
