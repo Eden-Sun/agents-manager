@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
@@ -44,7 +45,7 @@ func hasLoop(c *core, name string) bool {
 
 func TestSchedulesStartsWithShadowSources(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
-	t.Setenv(deps.P2GroupsEnv, "schedules")
+	depstest.Live(t, deps.Deps{})
 	c := shadowCore(t, nil)
 	if c.schedules.live == nil {
 		t.Fatal("shadow must build a live schedules host")
@@ -78,7 +79,7 @@ func TestSchedulesDomainFollowsItsDependencies(t *testing.T) {
 
 func TestSchedulesOpensOnlyWithALiveHostAndRegistersThePoller(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
-	t.Setenv(deps.P2GroupsEnv, "schedules")
+	depstest.Live(t, deps.Deps{})
 	fakeSchedulesSources(t)
 	c := shadowCore(t, nil)
 	w := c.schedules.live
@@ -101,7 +102,7 @@ func TestSchedulesOpensOnlyWithALiveHostAndRegistersThePoller(t *testing.T) {
 
 func TestSchedulesPollerStartsAndJoinsOnShutdown(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
-	t.Setenv(deps.P2GroupsEnv, "schedules")
+	depstest.Live(t, deps.Deps{})
 	fakeSchedulesSources(t)
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
 	if !hasLoop(c, "schedules-poller") {
@@ -148,17 +149,7 @@ func TestTheShadowAssemblyHasNoPlaceholderSchedulesHost(t *testing.T) {
 func TestSchedulesWritesReachGoOnlyWithALiveHost(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
-	t.Setenv(deps.P2GroupsEnv, "schedules")
-	hits := 0
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = w.Write([]byte(`{"ok":true}`))
-			return
-		}
-		hits++
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(p2Token)})
 	post := func() int {
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/projects/p1/schedules", strings.NewReader(`{}`))
 		r.Header.Set("X-AM-Token", p2Token)
@@ -167,8 +158,8 @@ func TestSchedulesWritesReachGoOnlyWithALiveHost(t *testing.T) {
 		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 		return w.Code
 	}
-	if code := post(); code != http.StatusUnprocessableEntity || hits != 0 {
-		t.Fatalf("after startup Go must serve the write: %d hits=%d", code, hits)
+	if code := post(); code != http.StatusUnprocessableEntity || len(unhandled.Seen()) != 0 {
+		t.Fatalf("after startup Go must serve the write: %d unhandled=%v", code, unhandled.Seen())
 	}
 	prev := schedulesFrom
 	schedulesFrom = func(c *core) schedulesSources {
@@ -180,16 +171,16 @@ func TestSchedulesWritesReachGoOnlyWithALiveHost(t *testing.T) {
 	if err := wireSchedules(c); err != nil {
 		t.Fatal(err)
 	}
-	if code := post(); code != http.StatusTeapot || hits != 1 {
-		t.Fatalf("an incomplete host must proxy the write to Rust: %d hits=%d", code, hits)
+	if code := post(); code != http.StatusServiceUnavailable || len(unhandled.Seen()) != 0 {
+		t.Fatalf("an incomplete host must refuse the write: %d unhandled=%v", code, unhandled.Seen())
 	}
 	schedulesFrom = prev
 	c.loops = nil
 	if err := wireSchedules(c); err != nil {
 		t.Fatal(err)
 	}
-	if code := post(); code != http.StatusUnprocessableEntity || hits != 1 {
-		t.Fatalf("with a live host Go must serve the write: %d hits=%d", code, hits)
+	if code := post(); code != http.StatusUnprocessableEntity || len(unhandled.Seen()) != 0 {
+		t.Fatalf("with a live host Go must serve the write: %d unhandled=%v", code, unhandled.Seen())
 	}
 }
 
@@ -291,17 +282,7 @@ func (unusedAgy) BindAgySession(context.Context, db.Run, string) error { return 
 func TestSchedulesWiresABaseServiceOnlyWhenTheSourceIsOne(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
-	t.Setenv(deps.P2GroupsEnv, "schedules")
-	hits := 0
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = w.Write([]byte(`{"ok":true}`))
-			return
-		}
-		hits++
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(p2Token)})
 	get := func() int {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/bots/nope/base-snapshot", nil)
 		r.Header.Set("X-AM-Token", p2Token)
@@ -314,8 +295,8 @@ func TestSchedulesWiresABaseServiceOnlyWhenTheSourceIsOne(t *testing.T) {
 	if err := wireSchedules(c); err != nil {
 		t.Fatal(err)
 	}
-	if code := get(); code != http.StatusTeapot || hits != 1 {
-		t.Fatalf("a non-BaseService source keeps base-snapshot on Rust: %d hits=%d", code, hits)
+	if code := get(); code != http.StatusServiceUnavailable || len(unhandled.Seen()) != 0 {
+		t.Fatalf("a non-BaseService source refuses base-snapshot: %d unhandled=%v", code, unhandled.Seen())
 	}
 	prev := schedulesFrom
 	t.Cleanup(func() { schedulesFrom = prev })
@@ -328,7 +309,7 @@ func TestSchedulesWiresABaseServiceOnlyWhenTheSourceIsOne(t *testing.T) {
 	if err := wireSchedules(c); err != nil {
 		t.Fatal(err)
 	}
-	if code := get(); code != http.StatusNotFound || hits != 1 {
-		t.Fatalf("a BaseService source serves base-snapshot in Go: %d hits=%d", code, hits)
+	if code := get(); code != http.StatusNotFound || len(unhandled.Seen()) != 0 {
+		t.Fatalf("a BaseService source serves base-snapshot in Go: %d unhandled=%v", code, unhandled.Seen())
 	}
 }
