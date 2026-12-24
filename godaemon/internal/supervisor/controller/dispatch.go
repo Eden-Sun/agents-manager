@@ -141,6 +141,7 @@ func (c *Controller) delivered(ctx context.Context, a store.Assignment, out port
 	switch {
 	case err != nil:
 		c.d.Log.Warn("could not record the delivery; the next tick re-dispatches with the same request id", "assignment", a.ID, "turn", out.TurnID, "error", err)
+		return
 	case !moved:
 		c.d.Log.Warn("交辦在派送途中已被裁示，不記成送達；送出去的那則訊息留在對話裡", "assignment", a.ID, "turn", out.TurnID)
 		return
