@@ -146,13 +146,14 @@ func (e *liveKid) prompt(t *testing.T, id string) {
 
 func TestLiveChildRoutes(t *testing.T) {
 	e := newLiveKid(t)
-	for _, route := range []string{"messages", "composer-draft", "pending-question"} {
+	t.Run("messages", func(t *testing.T) {
+		e.call(t, "/api/bots/parent/messages", "", e.proof, 403)
+		e.call(t, "/api/bots/kid/messages", "", e.proof, 200)
+	})
+	for _, route := range []string{"composer-draft", "pending-question"} {
 		t.Run(route, func(t *testing.T) {
 			e.call(t, "/api/bots/parent/"+route, "", e.proof, 403)
-			raw := e.call(t, "/api/bots/kid/"+route, "", e.proof, 200)
-			if route == "composer-draft" && !strings.Contains(raw, `"draft":"draft"`) {
-				t.Fatalf("wrong draft: %s", raw)
-			}
+			e.call(t, "/api/bots/kid/"+route, "", e.proof, 503)
 		})
 	}
 	t.Run("pane", func(t *testing.T) {

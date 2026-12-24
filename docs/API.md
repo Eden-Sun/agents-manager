@@ -169,13 +169,13 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | DELETE | `/api/bots/{id}/outbox/file` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/outbox/ticket` | User-only；Bot 與 AGM role 均 → 403 `user_only`；mint 短期 inline ticket（見下「outbox ticket」） |
 | GET | `/api/outbox-ticket/{ticket}/{name}` | 自我認證：ticket 為 HMAC 簽章的短期憑證，URL 不帶 UI token 也可讀；無效／過期 → 403 `invalid_ticket` |
-| GET | `/api/bots/{id}/pending-question` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
+| GET | `/api/bots/{id}/pending-question` | User 或 Bot principal；Service 僅可走其明列 method/path scope；子 agent 憑證在 live 模式不開（503 `live_not_wired`，子 agent 讀不到別人的輸入框草稿與待答問題） |
 | GET | `/api/bots/{id}/preview` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/share` | User-only；Bot／Service principal（含 AGM role Bot）→ 403 `user_only` |
 | GET | `/api/bots/{id}/scratchpad` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/scratchpad/file` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/terminal` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
-| GET | `/api/bots/{id}/composer-draft` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
+| GET | `/api/bots/{id}/composer-draft` | User 或 Bot principal；Service 僅可走其明列 method/path scope；子 agent 憑證在 live 模式不開（503 `live_not_wired`，子 agent 讀不到別人的輸入框草稿與待答問題） |
 | GET | `/api/build-slots` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/projects/{id}/peers` | User 或同專案 Bot；跨專案 403 |
 | GET | `/api/projects/{id}/lineage` | User 或同專案 Bot（含 child）；跨專案 403；codex session 血統（見「Session 血統」） |
@@ -282,13 +282,13 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/bots/{id}/messages` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/bots/{id}/outbox` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/bots/{id}/outbox/file` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| HEAD | `/api/bots/{id}/pending-question` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
+| HEAD | `/api/bots/{id}/pending-question` | User 或 Bot principal；Service 僅可走其明列 method/path scope；子 agent 憑證在 live 模式不開（503 `live_not_wired`，子 agent 讀不到別人的輸入框草稿與待答問題） |
 | HEAD | `/api/bots/{id}/preview` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/bots/{id}/share` | User-only；Bot／Service principal（含 AGM role Bot）→ 403 `user_only` |
 | HEAD | `/api/bots/{id}/scratchpad` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/bots/{id}/scratchpad/file` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/bots/{id}/terminal` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
-| HEAD | `/api/bots/{id}/composer-draft` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
+| HEAD | `/api/bots/{id}/composer-draft` | User 或 Bot principal；Service 僅可走其明列 method/path scope；子 agent 憑證在 live 模式不開（503 `live_not_wired`，子 agent 讀不到別人的輸入框草稿與待答問題） |
 | HEAD | `/api/build-slots` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/projects/{id}/peers` | User 或同專案 Bot；跨專案 403 |
 | HEAD | `/api/projects/{id}/lineage` | 同 GET |
