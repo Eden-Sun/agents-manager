@@ -145,7 +145,7 @@ func (s *Store) RefreshLocal(ctx context.Context, files ports.LocalFS, runID, se
 		return false, nil
 	}
 	u, t, found := LastTokenCountWithTotal(text)
-	if !found && !known {
+	if !found && !known && (!hasPath || newOffset != offset) {
 		u, t, found = LastTokenCountWithTotalBefore(ctx, files, path, newOffset)
 	}
 
