@@ -8,13 +8,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
-func childIdentityUnsetLine(bot db.Bot) string {
-	if bot.ManagedBy == "child" {
-		return ""
-	}
-	return "unset AM_CHILD_OF\n"
-}
-
 func claudeEnvUnsetLine(bot db.Bot, env map[string]any) string {
 	if bot.Kind != kinds.MuseClaude {
 		return ""

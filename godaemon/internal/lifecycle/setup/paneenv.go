@@ -37,25 +37,15 @@ var accountKeys = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME"}
 
 var reservedPaneEnvKeys = map[string]bool{
 	"AM_BOT_ID": true, "AM_AGENT_NAME": true, "AM_KIND": true, "AM_PROJECT_ID": true,
-	"AM_WORKSPACE_ID": true, "AM_MODEL": true, "AM_EFFORT": true, "PATH": true,
+	"AM_WORKSPACE_ID": true, "AM_MODEL": true, "AM_EFFORT": true,
 	"AM_RUN_ID": true, "AM_PORT": true, "AM_DAEMON_EXE": true, "AM_CONFIG_PATH": true,
-	"CLAUDE_CODE_CHILD_SESSION": true, "CLAUDECODE": true, "AGY_CLI_DISABLE_AUTO_UPDATE": true,
+	"CLAUDE_CODE_CHILD_SESSION": true, "CLAUDECODE": true,
 	"AM_IDENTITIES": true, "AM_PROJECT_MODE": true, "AM_DAEMON_URL": true,
 	"AM_BOT_TOKEN": true, "AM_HOOK_TOKEN": true, "AM_INSTANCE": true, "AM_DATA_DIR": true,
-	"AM_OUTBOX": true, "AM_CHILD_OF": true,
+	"AM_OUTBOX": true, "AM_CHILD_OF": true, "AM_CHILD_SPAWN_ID": true, "AM_CHILD_TOKEN": true,
 }
 
-func reservedPaneEnvKey(k string) bool {
-	if reservedPaneEnvKeys[k] {
-		return true
-	}
-	for _, kv := range claudePaneEnv {
-		if kv[0] == k {
-			return true
-		}
-	}
-	return false
-}
+func reservedPaneEnvKey(k string) bool { return reservedPaneEnvKeys[k] }
 
 func tokenOK(s, bad string) bool {
 	if s == "" {
@@ -313,7 +303,11 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	if kinds.Harness(bot.Kind) == "claude" {
 		env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] = "1"
 	}
-	delete(env, "AM_CHILD_OF")
+	if bot.ManagedBy != "child" {
+		env["AM_CHILD_OF"] = ""
+		env["AM_CHILD_SPAWN_ID"] = ""
+		env["AM_CHILD_TOKEN"] = ""
+	}
 	return env, nil
 }
 
