@@ -41,7 +41,7 @@ func localIdentityEnv(dataDir, name string) (env map[string]string, known bool) 
 	return id.Env, found || detected
 }
 
-func rolloutHomes(ctx context.Context, ro *sql.DB, dataDir, projectID, sessionID string) ([]string, bool) {
+func rolloutHomes(ctx context.Context, ro *sql.DB, dataDir, projectID, sessionID string) (homes []string, proven, known bool) {
 	var host, envJSON string
 	var identity sql.NullString
 	err := ro.QueryRowContext(ctx, `SELECT p.host, b.identity, b.env_json FROM runs r
@@ -50,20 +50,13 @@ func rolloutHomes(ctx context.Context, ro *sql.DB, dataDir, projectID, sessionID
 		ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1`, sessionID, projectID).Scan(db.StrictDests(&host, &identity, &envJSON)...)
 	home, _ := os.UserHomeDir()
 	if errors.Is(err, sql.ErrNoRows) {
-		var homes []string
-		if v := os.Getenv("CODEX_HOME"); v != "" {
-			homes = append(homes, v)
-		}
-		if def := filepath.Join(home, ".codex"); home != "" && !slices.Contains(homes, def) {
-			homes = append(homes, def)
-		}
-		return homes, true
+		return nil, false, true
 	}
 	if err != nil {
-		return nil, false
+		return nil, false, false
 	}
 	if host != tools.LocalHost || home == "" {
-		return nil, true
+		return nil, false, true
 	}
 	var env map[string]string
 	if json.Unmarshal([]byte(envJSON), &env) != nil {
@@ -73,14 +66,14 @@ func rolloutHomes(ctx context.Context, ro *sql.DB, dataDir, projectID, sessionID
 	if !set && identity.String != "" {
 		idEnv, known := localIdentityEnv(dataDir, identity.String)
 		if !known {
-			return nil, false
+			return nil, false, false
 		}
 		value = idEnv["CODEX_HOME"]
 	}
 	if value = strings.TrimSpace(value); value == "" {
-		return []string{home + "/.codex"}, true
+		return []string{home + "/.codex"}, true, true
 	}
-	return []string{config.ExpandHome(value, home)}, true
+	return []string{config.ExpandHome(value, home)}, true, true
 }
 
 func childrenNewestFirst(dir string) []string {
