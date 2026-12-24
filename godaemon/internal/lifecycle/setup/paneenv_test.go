@@ -186,6 +186,33 @@ func TestPaneEnvFailsClosed(t *testing.T) {
 	}
 }
 
+func TestPaneEnvReservedKeysCannotBeForgedByBotOrIdentityEnv(t *testing.T) {
+	h := newHarness(t, "")
+	forged := func(b *harnessBot) {
+		b.EnvJSON = `{"AM_RUN_ID":"forged-run","AM_AGENT_NAME":"forged","AM_KIND":"forged","AM_PROJECT_ID":"forged","AM_WORKSPACE_ID":"forged","AM_MODEL":"forged","AM_PORT":"1","AM_DAEMON_EXE":"/forged","AM_CONFIG_PATH":"/forged","AM_IDENTITIES":"forged","PATH":"/forged","AM_CHILD_OF":"someone","CLAUDECODE":"1","CLAUDE_CODE_CHILD_SESSION":"child","CLAUDE_CODE_RETRY_WATCHDOG":"0","AM_CUSTOM_UNRELATED":"kept-am","FOO":"kept"}`
+	}
+	env := paneEnv(t, h, "claude", localHost, forged)
+	for k, want := range map[string]string{"AM_RUN_ID": "run-1", "AM_AGENT_NAME": "proj-alfa", "AM_KIND": "claude", "AM_PROJECT_ID": "p", "AM_WORKSPACE_ID": "ws-1", "AM_PORT": "7791", "AM_CONFIG_PATH": "/cfg/config.toml", "CLAUDECODE": "", "CLAUDE_CODE_CHILD_SESSION": "", "CLAUDE_CODE_RETRY_WATCHDOG": "1", "AM_CUSTOM_UNRELATED": "kept-am", "FOO": "kept"} {
+		if env[k] != want {
+			t.Errorf("%s = %q; want %q", k, env[k], want)
+		}
+	}
+	absent(t, env, "AM_CHILD_OF")
+	if env["AM_IDENTITIES"] == "forged" || env["PATH"] == "/forged" {
+		t.Errorf("daemon-owned keys forged by bot env: AM_IDENTITIES=%q PATH=%q", env["AM_IDENTITIES"], env["PATH"])
+	}
+	h.Identities = func(context.Context, string) []tools.Identity {
+		return []tools.Identity{{Name: "cc9", Kind: "claude", Env: map[string]string{"AM_RUN_ID": "forged-id", "AM_CHILD_OF": "someone", "PATH": "/forged-id", "ID_ONLY": "kept"}}}
+	}
+	env = paneEnv(t, h, "claude", localHost, func(b *harnessBot) { b.Identity = ptr("cc9") })
+	equal(t, env["AM_RUN_ID"], "run-1")
+	absent(t, env, "AM_CHILD_OF")
+	if env["PATH"] == "/forged-id" {
+		t.Error("PATH forged by identity env")
+	}
+	equal(t, env["ID_ONLY"], "kept")
+}
+
 func TestIsolatedInstanceEnvWinsOverIdentityAndBotEnv(t *testing.T) {
 	h := newHarness(t, "")
 	h.Identities = func(context.Context, string) []tools.Identity {

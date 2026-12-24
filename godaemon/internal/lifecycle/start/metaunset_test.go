@@ -8,6 +8,15 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
+func TestChildIdentityUnsetLine(t *testing.T) {
+	if got := childIdentityUnsetLine(db.Bot{}); got != "unset AM_CHILD_OF\n" {
+		t.Fatalf("member bot line = %q", got)
+	}
+	if got := childIdentityUnsetLine(db.Bot{ManagedBy: "child"}); got != "" {
+		t.Fatalf("child bot must keep its identity, got %q", got)
+	}
+}
+
 func TestClaudeEnvUnsetLineMetaBot(t *testing.T) {
 	model := muse.APIModelID
 	line := claudeEnvUnsetLine(db.Bot{Kind: "muse-claude", Model: &model}, nil)
