@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -28,20 +29,10 @@ var supervisorPorts = []string{
 	"LocalAccountView", "IncidentState", "BotLamp", "ControllerRuntime", "CandidateSwitch",
 }
 
-func supRouted(t *testing.T, c *core) (func(method, path string, h http.Header) *httptest.ResponseRecorder, *int) {
+func supRouted(t *testing.T, c *core) (func(method, path string, h http.Header) *httptest.ResponseRecorder, *depstest.Unhandled) {
 	t.Helper()
-	hits := new(int)
-	up := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = w.Write([]byte(`{"ok":true}`))
-			return
-		}
-		*hits++
-		w.WriteHeader(http.StatusTeapot)
-	})
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(supUIToken), Upstream: up,
+	hits := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(supUIToken),
 		ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("svc-secret"), "herdr-upgrade": auth.Fixed("fake-service-token")}})
-	t.Cleanup(deps.Reset)
 	handler := routes.Handler(http.NotFoundHandler())
 	return func(method, path string, h http.Header) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://127.0.0.1"+path, strings.NewReader("{}"))
@@ -133,21 +124,15 @@ func TestSupervisorLoopsStartUnderShadowRunAndJoinOnShutdown(t *testing.T) {
 	}
 }
 
-func TestSupervisorRouteGroupOffGoesToRustAndOnIsServedByGo(t *testing.T) {
+func TestSupervisorRoutesAreServedByGo(t *testing.T) {
 	c := shadowCore(t, nil)
 	send, hits := supRouted(t, c)
-	t.Setenv(deps.P2GroupsEnv, "")
-	if w := send(http.MethodGet, "/api/supervisor/inbox", userHeader()); w.Code != http.StatusTeapot || *hits != 1 {
-		t.Fatalf("group off = %d hits=%d, want Rust (418)", w.Code, *hits)
-	}
-	t.Setenv(deps.P2GroupsEnv, "supervisor")
-	*hits = 0
 	w := send(http.MethodGet, "/api/supervisor/inbox", userHeader())
-	if w.Code != http.StatusOK || *hits != 0 {
-		t.Fatalf("group on = %d %s hits=%d, want Go", w.Code, w.Body, *hits)
+	if w.Code != http.StatusOK || len(hits.Seen()) != 0 {
+		t.Fatalf("group on = %d %s unhandled=%v, want Go", w.Code, w.Body, hits.Seen())
 	}
-	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusOK || *hits != 0 {
-		t.Fatalf("wired supervisor read must be served by Go, got %d %s hits=%d", w.Code, w.Body, *hits)
+	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusOK || len(hits.Seen()) != 0 {
+		t.Fatalf("wired supervisor read must be served by Go, got %d %s unhandled=%v", w.Code, w.Body, hits.Seen())
 	}
 	for _, tc := range []struct {
 		header http.Header
@@ -165,15 +150,14 @@ func TestSupervisorRouteGroupOffGoesToRustAndOnIsServedByGo(t *testing.T) {
 	rt := wired
 	rt.Status = nil
 	supapi.Configure(rt)
-	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusServiceUnavailable || *hits != 0 {
-		t.Fatalf("a missing status dependency must fail closed, got %d %s hits=%d", w.Code, w.Body, *hits)
+	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusServiceUnavailable || len(hits.Seen()) != 0 {
+		t.Fatalf("a missing status dependency must fail closed, got %d %s unhandled=%v", w.Code, w.Body, hits.Seen())
 	}
 }
 
 func TestSupervisorServicePrincipalPassesAccessOnItsScopedRoute(t *testing.T) {
 	c := shadowCore(t, nil)
 	send, hits := supRouted(t, c)
-	t.Setenv(deps.P2GroupsEnv, "supervisor")
 	svc := http.Header{}
 	svc.Set("X-AM-Service-Id", "daemon-swap")
 	svc.Set("X-AM-Service-Token", "svc-secret")
@@ -183,21 +167,20 @@ func TestSupervisorServicePrincipalPassesAccessOnItsScopedRoute(t *testing.T) {
 	if w := send(http.MethodPost, "/api/supervisor/ops-alerts", svc); w.Code != http.StatusForbidden {
 		t.Fatalf("service ops alert = %d %s, want the service scope refusal", w.Code, w.Body)
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if len(hits.Seen()) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", hits.Seen())
 	}
 }
 
-func TestSupervisorShutdownHandsTheRoutesBackToRust(t *testing.T) {
+func TestSupervisorShutdownLeavesTheRoutesUnhandled(t *testing.T) {
 	c := shadowCore(t, nil)
 	send, hits := supRouted(t, c)
-	t.Setenv(deps.P2GroupsEnv, "supervisor")
 	if w := send(http.MethodGet, "/api/supervisor/inbox", userHeader()); w.Code != http.StatusOK {
 		t.Fatalf("before shutdown = %d %s", w.Code, w.Body)
 	}
 	c.shutdown(nil)
-	if w := send(http.MethodGet, "/api/supervisor/build-inputs", userHeader()); w.Code != http.StatusTeapot || *hits != 1 {
-		t.Fatalf("after shutdown = %d hits=%d, want Rust", w.Code, *hits)
+	if w := send(http.MethodGet, "/api/supervisor/build-inputs", userHeader()); w.Code != http.StatusBadGateway || w.Body.String() != `{"error":"not_handled_in_go","method":"GET","path":"/api/supervisor/build-inputs"}` || len(hits.Seen()) != 1 {
+		t.Fatalf("after shutdown = %d %s unhandled=%v, want the route left unhandled", w.Code, w.Body, hits.Seen())
 	}
 }
 
@@ -279,10 +262,9 @@ func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadow
 		t.Fatal(err)
 	}
 	send, hits := supRouted(t, c)
-	t.Setenv(deps.P2GroupsEnv, "supervisor")
 	w := send(http.MethodGet, "/api/supervisor/inbox", userHeader())
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "w3-shadow-row") || *hits != 0 {
-		t.Fatalf("group on = %d %s hits=%d, want the shadow DB row served by Go", w.Code, w.Body, *hits)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "w3-shadow-row") || len(hits.Seen()) != 0 {
+		t.Fatalf("group on = %d %s unhandled=%v, want the shadow DB row served by Go", w.Code, w.Body, hits.Seen())
 	}
 
 	deps.Configure(deps.Deps{Upstream: shadowReject(), Standalone: true})
@@ -293,7 +275,7 @@ func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadow
 	req.RemoteAddr = "127.0.0.1:40000"
 	req.Header.Set("X-AM-Token", supUIToken)
 	shadow.ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), shadowNoUpstream) || *hits != 0 {
-		t.Fatalf("the --shadow-db listener must stay isolated (W0 #2517), got %d %s hits=%d", rec.Code, rec.Body, *hits)
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), shadowNoUpstream) || len(hits.Seen()) != 0 {
+		t.Fatalf("the --shadow-db listener must stay isolated (W0 #2517), got %d %s unhandled=%v", rec.Code, rec.Body, hits.Seen())
 	}
 }

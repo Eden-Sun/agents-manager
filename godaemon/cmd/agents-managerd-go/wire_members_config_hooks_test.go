@@ -11,11 +11,11 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
 func TestShadowAdoptRejectsIDAlreadyInAnotherProject(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "core")
 	c := shadowCore(t, func(o *options) {
 		o.port = 17788
 		seed := "[server]\nlisten='127.0.0.1:17789'\n\n[[projects]]\nid='p1'\npath='/tmp/members-p1'\nlabel='p1'\nhost='local'\nmode='expert'\n\n[[projects.bots]]\nid='boss1'\nname='boss1'\nkind='claude'\nrole='manager'\n\n[[projects]]\nid='p2'\npath='/tmp/members-p2'\nlabel='p2'\nhost='local'\nmode='expert'\n\n[[projects.bots]]\nid='boss2'\nname='boss2'\nkind='claude'\nrole='manager'\n\n[[projects.bots]]\nid='kid'\nname='kid'\nkind='claude'\n"
@@ -35,8 +35,7 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,managed_by,parent_bot_id,cre
 		t.Fatal(err)
 	}
 	oldP2 := cfg.Projects[1].Bots[1]
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed("fake-ui-token"), Standalone: true, Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed("fake-ui-token")})
 	req := httptest.NewRequest(http.MethodPost, "/api/bots/kid/member", strings.NewReader(`{"role":"advisor"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-AM-Token", "fake-ui-token")
@@ -44,6 +43,9 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,managed_by,parent_bot_id,cre
 	routes.Handler(http.NotFoundHandler()).ServeHTTP(w, req)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"reason":"member_config_failed"`) {
 		t.Errorf("response = %d %s", w.Code, w.Body)
+	}
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Errorf("requests that reached no Go handler: %v", seen)
 	}
 	after, dbAfter := hookSnapshot(t, c)
 	if before != after || !reflect.DeepEqual(dbBefore, dbAfter) {

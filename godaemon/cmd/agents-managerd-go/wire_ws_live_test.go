@@ -22,6 +22,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
@@ -44,7 +45,7 @@ type livePushTest struct {
 	dir       string
 	tokenPath string
 	gate      *liveWSTestGate
-	fallback  *atomic.Int32
+	fallback  *depstest.Unhandled
 }
 
 func newLivePushTest(t *testing.T) *livePushTest {
@@ -61,13 +62,7 @@ func newLivePushTest(t *testing.T) *livePushTest {
 	}
 	gate := &liveWSTestGate{}
 	gate.enabled.Store(true)
-	var fallback atomic.Int32
-	notReady := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fallback.Add(1)
-		w.WriteHeader(http.StatusServiceUnavailable)
-	})
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: dir, UIToken: token, Upstream: notReady, Gate: gate, Standalone: true})
-	t.Setenv(deps.P2GroupsEnv, "")
+	fallback := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: dir, UIToken: token, Gate: gate})
 	c.rt.Mode = ports.ModeLive
 	if err := wireEventBus(c); err != nil {
 		t.Fatal(err)
@@ -77,7 +72,7 @@ func newLivePushTest(t *testing.T) *livePushTest {
 		t.Fatal(err)
 	}
 	c.publishWS()
-	srv := httptest.NewServer(deps.MarkServed(server.Standalone(fstest.MapFS{}, notReady, func(*http.Request) bool { return true })))
+	srv := httptest.NewServer(deps.MarkServed(server.Standalone(fstest.MapFS{}, fallback, func(*http.Request) bool { return true })))
 	t.Cleanup(func() {
 		c.state.Stop()
 		if left := c.state.Background.WaitFor(3 * time.Second); len(left) != 0 {
@@ -88,7 +83,7 @@ func newLivePushTest(t *testing.T) *livePushTest {
 		deps.SetEmitter(nil)
 		deps.Reset()
 	})
-	return &livePushTest{c: c, srv: srv, dir: dir, tokenPath: tokenPath, gate: gate, fallback: &fallback}
+	return &livePushTest{c: c, srv: srv, dir: dir, tokenPath: tokenPath, gate: gate, fallback: fallback}
 }
 
 func (f *livePushTest) dial(t *testing.T, since uint64) *websocket.Conn {
@@ -205,8 +200,8 @@ func TestLiveWSClientsReadStateAndReceiveOrderedEventsAndReplay(t *testing.T) {
 	f.c.state.Stop()
 	requireLivePushClosed(t, one)
 	requireLivePushClosed(t, two)
-	if got := f.fallback.Load(); got != 0 {
-		t.Fatalf("%d live requests went upstream", got)
+	if got := f.fallback.Seen(); len(got) != 0 {
+		t.Fatalf("live requests reached no Go handler: %v", got)
 	}
 }
 
@@ -261,8 +256,8 @@ func TestLiveWSDisconnectsBothClientsWhenTheSessionChanges(t *testing.T) {
 					t.Fatal("old event bus accepted a new connection for the replacement database")
 				}
 			}
-			if got := f.fallback.Load(); got != 0 {
-				t.Fatalf("%d upgraded requests went upstream", got)
+			if got := f.fallback.Seen(); len(got) != 0 {
+				t.Fatalf("upgraded requests reached no Go handler: %v", got)
 			}
 		})
 	}
