@@ -162,6 +162,27 @@ func TestTheUndeliverableBlockAndItsNotificationLandTogether(t *testing.T) {
 	}
 }
 
+func TestAFailedDeliveryRecordIsNotAnnouncedAsDelivered(t *testing.T) {
+	e := newEnv(t, "CREATE TABLE deliver_fault (id INTEGER PRIMARY KEY); CREATE TRIGGER no_delivery_record BEFORE UPDATE OF status ON supervisor_assignments WHEN NEW.status='delivered' AND EXISTS (SELECT 1 FROM deliver_fault) BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;")
+	e.turns.reply = func(promptCall) (ports.PromptOut, error) {
+		return ports.PromptOut{TurnID: "turn-queued", Delivery: "queued"}, nil
+	}
+	a := e.assign("deliver-fault", "w1", "做 X")
+	e.exec("INSERT INTO deliver_fault (id) VALUES (1)")
+	e.c.Dispatch(e.ctx, a.ID)
+	if r := e.get(a.ID); r.Status != "queued" {
+		t.Fatalf("記不進去：仍是 queued，下一輪重派: %+v", r)
+	}
+	for _, p := range e.ev.list {
+		if p["status"] == "delivered" {
+			t.Fatal("記帳失敗時不得宣告 delivered")
+		}
+	}
+	if e.num("SELECT COUNT(*) FROM supervisor_inbox WHERE kind='assignment_queued' AND assignment_id=?", a.ID) != 0 {
+		t.Fatal("記帳失敗時不得推排隊通知")
+	}
+}
+
 func TestADeliveryEndsTheStreak(t *testing.T) {
 	e := newEnv(t, "")
 	a := e.assign("fuse-3", "w1", "做 X")
