@@ -208,7 +208,7 @@ func checkSimple(s *simple, depth int, c *ctx) Verdict {
 	case name == "find":
 		verdict = checkFindExec(args, depth, c)
 	case name == "watch":
-		if inner, ok := joinedCommand(args, watchValuedOpts); ok {
+		if inner, ok := watchInnerCommand(args); ok {
 			verdict = checkDepth(inner, depth+1, c)
 		}
 	case name == "ssh":
@@ -276,7 +276,7 @@ func checkFindExec(args []string, depth int, c *ctx) Verdict {
 		if strings.HasPrefix(inner[0], "$") || strings.Contains(inner[0], "$(") {
 			continue
 		}
-		if v := checkDepth(strings.Join(inner, " "), depth+1, c); v.Denied {
+		if v := checkDepth(quoteJoin(inner), depth+1, c); v.Denied {
 			return v
 		}
 	}
@@ -285,7 +285,16 @@ func checkFindExec(args []string, depth int, c *ctx) Verdict {
 
 var watchValuedOpts = map[string]bool{"-n": true, "--interval": true, "-w": true, "--window": true}
 
-func joinedCommand(args []string, valued map[string]bool) (string, bool) {
+func quoteJoin(words []string) string {
+	quoted := make([]string, len(words))
+	for i, w := range words {
+		quoted[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+	}
+	return strings.Join(quoted, " ")
+}
+
+func watchInnerCommand(args []string) (string, bool) {
+	direct := false
 	i := 0
 	for i < len(args) {
 		a := args[i]
@@ -296,17 +305,23 @@ func joinedCommand(args []string, valued map[string]bool) (string, bool) {
 		if !strings.HasPrefix(a, "-") || len(a) < 2 {
 			break
 		}
-		if valued[a] {
+		if watchValuedOpts[a] {
 			i += 2
-		} else {
-			i++
+			continue
 		}
+		if a == "-x" || a == "--exec" || (!strings.HasPrefix(a, "--") && strings.Contains(a[1:], "x")) {
+			direct = true
+		}
+		i++
 	}
 	if i >= len(args) {
 		return "", false
 	}
 	if strings.HasPrefix(args[i], "$") || strings.Contains(args[i], "$(") {
 		return "", false
+	}
+	if direct {
+		return quoteJoin(args[i:]), true
 	}
 	return strings.Join(args[i:], " "), true
 }
@@ -315,6 +330,7 @@ var sshValuedOpts = map[string]bool{
 	"-p": true, "-i": true, "-o": true, "-l": true, "-F": true, "-J": true,
 	"-L": true, "-R": true, "-D": true, "-W": true, "-b": true, "-c": true,
 	"-m": true, "-E": true, "-e": true, "-I": true, "-B": true,
+	"-S": true, "-O": true, "-Q": true, "-w": true,
 }
 
 func sshRemoteCommand(args []string) (string, bool) {

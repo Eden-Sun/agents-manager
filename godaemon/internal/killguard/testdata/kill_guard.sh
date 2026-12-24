@@ -476,6 +476,7 @@ function doc_subs_check(body, dep,    n, i, r, c, txt) {
   return ""
 }
 function computed(w) { return substr(w, 1, 1) == "$" || index(w, "$(") }
+function quoteword(w) { gsub(SQ, SQ "\\" SQ SQ, w); return SQ w SQ }
 function trap_arg(d,    i, a) {
   for (i = 2; i <= AN[d]; i++) {
     a = A[d, i]
@@ -486,17 +487,19 @@ function trap_arg(d,    i, a) {
   }
   return ""
 }
-function watch_cmd(d,    i, a, out) {
-  i = 2
+function watch_cmd(d,    i, a, out, direct) {
+  i = 2; direct = 0
   while (i <= AN[d]) {
     a = A[d, i]
     if (a == "--") { i++; break }
     if (substr(a, 1, 1) != "-" || length(a) < 2) break
-    if (a == "-n" || a == "--interval" || a == "-w" || a == "--window") i += 2; else i++
+    if (a == "-n" || a == "--interval" || a == "-w" || a == "--window") { i += 2; continue }
+    if (a == "-x" || a == "--exec" || (substr(a, 1, 2) != "--" && index(substr(a, 2), "x"))) direct = 1
+    i++
   }
   if (i > AN[d] || computed(A[d, i])) return ""
   out = ""
-  for (; i <= AN[d]; i++) out = out (out == "" ? "" : " ") A[d, i]
+  for (; i <= AN[d]; i++) out = out (out == "" ? "" : " ") (direct ? quoteword(A[d, i]) : A[d, i])
   return out
 }
 function ssh_cmd(d,    i, a, out) {
@@ -506,7 +509,7 @@ function ssh_cmd(d,    i, a, out) {
     if (a == "--") { i++; break }
     if (substr(a, 1, 2) == "--") return ""
     if (substr(a, 1, 1) != "-" || length(a) < 2) break
-    if (index(" -p -i -o -l -F -J -L -R -D -W -b -c -m -E -e -I -B ", " " a " ")) i += 2; else i++
+    if (index(" -p -i -o -l -F -J -L -R -D -W -b -c -m -E -e -I -B -S -O -Q -w ", " " a " ")) i += 2; else i++
   }
   if (i > AN[d] || computed(A[d, i])) return ""
   i++
@@ -522,7 +525,7 @@ function find_check(d, dep,    i, j, a, inner, term, x, r) {
     inner = ""; term = 0
     for (j = i + 1; j <= AN[d]; j++) {
       if (A[d, j] == ";" || A[d, j] == "+") { term = 1; break }
-      inner = inner (inner == "" ? "" : " ") A[d, j]
+      inner = inner (inner == "" ? "" : " ") quoteword(A[d, j])
     }
     if (!term || inner == "") continue
     x = inner; sub(/ .*/, "", x)
