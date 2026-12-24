@@ -197,11 +197,18 @@ func (r *Runner) runAutoInstalls(ctx context.Context, auto []string, fences map[
 
 func (r *Runner) TickAndAutoInstall(ctx context.Context) []map[string]any {
 	auto, fences := r.AutoKinds(ctx), r.fences(ctx)
+	evs := r.tickLocked(ctx, auto)
+	r.runAutoInstalls(ctx, auto, fences)
+	return evs
+}
+
+func (r *Runner) tickLocked(ctx context.Context, auto []string) []map[string]any {
+	r.tick.Lock()
+	defer r.tick.Unlock()
 	evs := r.Watch.Tick(ctx, r.Emit, r.Live, r.Last, auto)
 	for _, ev := range evs {
 		r.KickDetected(ctx, ev)
 	}
-	r.runAutoInstalls(ctx, auto, fences)
 	return evs
 }
 
