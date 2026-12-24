@@ -218,10 +218,10 @@ func (a *Adapter) reserve(ctx context.Context, state *core.State, cp db.Checkpoi
 	attemptID := db.NewULID()
 	attempt := db.Attempt{ID: attemptID, Ordinal: int64(len(state.Responses)), RequestHash: envelope.Hash(), Speed: envelope.Speed(),
 		ReservedMicrousd: quote.ReservedMicrousd, PricingVersion: quote.PricingVersion}
-	scope := db.AnthropicScope
+	scope := db.ProviderScope{Provider: providerID, TotalCap: cap}
 	if !claude {
 		tier := envelope.Speed()
-		scope = db.ProviderScope{Provider: providerID, ServiceTier: &tier, TotalCap: cap}
+		scope.ServiceTier = &tier
 	}
 	res, err := db.APIBotReserveScoped(ctx, a.store, fence, attempt, cp, a.limits.MaxTurnMicrousd, a.limits.MaxRequestsPerHour, scope)
 	if err != nil {
