@@ -29,3 +29,13 @@ func TestClaudeAPISectionIsRead(t *testing.T) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
 }
+
+func TestAnInsecureStoredEndpointStillLoadsSoTheDaemonStarts(t *testing.T) {
+	cfg, err := Parse([]byte("[claude_api]\nenabled = true\nkey_file = \"/k/key\"\nendpoint = \"http://gateway.example.test/v1/messages\"\n"))
+	if err != nil {
+		t.Fatalf("an http endpoint must not stop the daemon from starting: %v", err)
+	}
+	if cfg.ClaudeAPI.Endpoint != "http://gateway.example.test/v1/messages" {
+		t.Fatalf("endpoint = %q", cfg.ClaudeAPI.Endpoint)
+	}
+}

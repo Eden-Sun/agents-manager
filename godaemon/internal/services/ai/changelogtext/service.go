@@ -220,6 +220,9 @@ func (s *Service) decide(ctx context.Context, st store, p plan) (map[string]any,
 			return jobView(true, j, at), nil
 		}
 	}
+	if e := claudeapi.CheckEndpoint(p.lim.endpoint); e != nil {
+		return failedView(string(e.Kind), e.Detail), nil
+	}
 	now := s.Clock.Now()
 	spent, busy := 0, 0
 	for _, other := range jobs {
