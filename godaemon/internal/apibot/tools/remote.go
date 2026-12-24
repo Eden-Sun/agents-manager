@@ -215,7 +215,7 @@ func (r *Remote) editor(ctx context.Context, in map[string]any) (string, error) 
 		if rel == "" {
 			return "", errors.New("file path required")
 		}
-		if err := r.write(ctx, createScript(r.root, rel), content); err != nil {
+		if err := r.write(ctx, createScript(r.root, rel, len(content)), content); err != nil {
 			return "", err
 		}
 		return "created", nil
@@ -274,7 +274,7 @@ func (r *Remote) editor(ctx context.Context, in map[string]any) (string, error) 
 	if len(updated) > maxFile {
 		return "", errors.New("file size limit exceeded")
 	}
-	if err := r.write(ctx, replaceScript(r.root, rel), updated); err != nil {
+	if err := r.write(ctx, replaceScript(r.root, rel, len(updated), reply.fp), updated); err != nil {
 		return "", err
 	}
 	return "updated", nil
