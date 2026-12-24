@@ -153,7 +153,7 @@ export function useOutboxFiles() {
     } catch (error) {
       const publicUrlReason = error instanceof ApiError ? String(error.body.reason ?? '') : ''
       if (mode === 'preview' && publicUrlReason === 'preview_public_url_required' && error instanceof ApiError) {
-        notify('error', previewReasonText(publicUrlReason, error.body) ?? t('這一頁是 https，而預覽代理是 http，請在 config.toml 設 [preview] public_base_url 後再開。'))
+        notify('error', previewReasonText(publicUrlReason, error.body) ?? publicUrlReason)
         throw error
       }
       const { text, gone } = downloadFailure(attempted.name, error, attempted.kept ?? (attempted.owner === undefined && kept))
