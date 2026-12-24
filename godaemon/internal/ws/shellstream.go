@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shellstream"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 func streamParamError(query map[string]string) string {
@@ -53,7 +54,8 @@ func (h *Handler) ServeShellStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	query := parseQuery(r.URL.RawQuery)
-	if !h.tokenOK(query["token"]) {
+	token, ok := h.socketToken(query, wsticket.Binding{Purpose: wsticket.PurposeShell, Host: name, PaneID: paneID})
+	if !ok {
 		reject(w, http.StatusUnauthorized, "bad token")
 		return
 	}
@@ -63,7 +65,7 @@ func (h *Handler) ServeShellStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer h.connections.Add(-1)
-	session, leave, ok := h.enterSession(w, r, query["token"])
+	session, leave, ok := h.enterSession(w, r, token)
 	if !ok {
 		return
 	}

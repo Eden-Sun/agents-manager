@@ -30,7 +30,7 @@ class FakeWS {
   }
 }
 
-const BROWSER_GLOBALS = ['WebSocket', 'location', 'window', 'document'] as const
+const BROWSER_GLOBALS = ['WebSocket', 'location', 'window', 'document', 'fetch'] as const
 const realBrowserG = Object.fromEntries(BROWSER_GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
 afterEach(() => {
   for (const k of BROWSER_GLOBALS) {
@@ -39,6 +39,10 @@ afterEach(() => {
     else delete (globalThis as Record<string, unknown>)[k]
   }
 })
+
+async function untilInstances(n: number) {
+  for (let i = 0; i < 200 && FakeWS.instances.length < n; i++) await new Promise((r) => setTimeout(r, 2))
+}
 
 function rig() {
   FakeWS.instances = []
@@ -55,6 +59,14 @@ function rig() {
     addEventListener: (t: string, fn: () => void) => (listeners[`doc:${t}`] ??= []).push(fn),
     removeEventListener: () => {},
   }
+  const json = { 'content-type': 'application/json' }
+  g.fetch = (async (input: string, init?: { headers?: Record<string, string> }) => {
+    if (String(input) === '/api/ws-tickets') {
+      if (init?.headers?.['X-AM-Token'] !== 'tok') return new Response('{"error":"unauthorized"}', { status: 401, headers: json })
+      return new Response(JSON.stringify({ ticket: 't-tok' }), { status: 200, headers: json })
+    }
+    return new Response(JSON.stringify({ token: 'tok' }), { status: 200, headers: json })
+  }) as unknown as typeof fetch
   let clock = 1_000_000
   let tick: (() => void) | null = null
   const statuses: string[] = []
@@ -78,8 +90,9 @@ function rig() {
   }
 }
 
-test('心跳 ping 幀算存活證據但不丟給 store；一直有幀就不重連', () => {
+test('心跳 ping 幀算存活證據但不丟給 store；一直有幀就不重連', async () => {
   const r = rig()
+  await untilInstances(1)
   r.last().open()
   for (let i = 0; i < 6; i++) {
     r.advance(20_000)
@@ -93,8 +106,9 @@ test('心跳 ping 幀算存活證據但不丟給 store；一直有幀就不重�
   r.stop()
 })
 
-test('開著的 socket 靜默超過 60 秒：判定半開，關掉舊的、走既有重連（since 由 open handler 補洞）', () => {
+test('開著的 socket 靜默超過 60 秒：判定半開，關掉舊的、走既有重連（since 由 open handler 補洞）', async () => {
   const r = rig()
+  await untilInstances(1)
   r.last().open()
   r.last().push({ type: 'ping' })
   const first = r.last()
@@ -104,6 +118,7 @@ test('開著的 socket 靜默超過 60 秒：判定半開，關掉舊的、走�
   r.advance(31_000)
   r.watchdog()
   assert.equal(first.closed, true, '舊 socket 要關掉')
+  await untilInstances(2)
   assert.equal(FakeWS.instances.length, 2, '馬上開新的')
   assert.equal(r.statuses.at(-1), 'connecting')
   first.onclose?.()
@@ -111,8 +126,9 @@ test('開著的 socket 靜默超過 60 秒：判定半開，關掉舊的、走�
   r.stop()
 })
 
-test('切回前景：readyState 雖是 OPEN，但靜默超過心跳間隔就重連；剛有幀就不動', () => {
+test('切回前景：readyState 雖是 OPEN，但靜默超過心跳間隔就重連；剛有幀就不動', async () => {
   const r = rig()
+  await untilInstances(1)
   r.last().open()
   r.last().push({ type: 'ping' })
   r.advance(10_000)
@@ -122,12 +138,14 @@ test('切回前景：readyState 雖是 OPEN，但靜默超過心跳間隔就重�
   assert.equal(FakeWS.instances.length, 1, '10 秒內有活動，不必重連')
   r.advance(30_000)
   r.fireDoc('visibilitychange')
+  await untilInstances(2)
   assert.equal(FakeWS.instances.length, 2, '切回前景要重連，不能只看 readyState')
   r.stop()
 })
 
-test('分頁在背景時不用開心跳檢查去重連（回前景那一刻才判斷）', () => {
+test('分頁在背景時不用開心跳檢查去重連（回前景那一刻才判斷）', async () => {
   const r = rig()
+  await untilInstances(1)
   r.last().open()
   r.last().push({ type: 'ping' })
   ;(globalThis as unknown as { document: { visibilityState: string } }).document.visibilityState = 'hidden'
@@ -136,12 +154,14 @@ test('分頁在背景時不用開心跳檢查去重連（回前景那一刻才�
   assert.equal(FakeWS.instances.length, 1, '背景分頁的 timer 被節流、frame 也可能被凍住，靜默不代表斷線')
   ;(globalThis as unknown as { document: { visibilityState: string } }).document.visibilityState = 'visible'
   r.fireDoc('visibilitychange')
+  await untilInstances(2)
   assert.equal(FakeWS.instances.length, 2)
   r.stop()
 })
 
-test('舊 daemon 不送 ping：安靜的前景分頁不能每分鐘重連（每次重連都整份重抓 state／對話）', () => {
+test('舊 daemon 不送 ping：安靜的前景分頁不能每分鐘重連（每次重連都整份重抓 state／對話）', async () => {
   const r = rig()
+  await untilInstances(1)
   r.last().open()
   for (let i = 0; i < 10; i++) {
     r.advance(30_000)
@@ -155,46 +175,54 @@ test('舊 daemon 不送 ping：安靜的前景分頁不能每分鐘重連（每�
   r.stop()
 })
 
-test('見過 ping 之後才信靜默：重連後的新連線（還沒收到第一個 ping）照樣有死線偵測', () => {
+test('見過 ping 之後才信靜默：重連後的新連線（還沒收到第一個 ping）照樣有死線偵測', async () => {
   const r = rig()
+  await untilInstances(1)
   r.last().open()
   r.last().push({ type: 'ping' })
   r.advance(61_000)
   r.watchdog()
+  await untilInstances(2)
   assert.equal(FakeWS.instances.length, 2, '見過 ping 的 daemon 靜默 61 秒＝半開')
   r.last().open()
   r.advance(61_000)
   r.watchdog()
+  await untilInstances(3)
   assert.equal(FakeWS.instances.length, 3, '這個 daemon 會送 ping（同一個分頁已經見過），新連線也不能靜默 60 秒')
   r.stop()
 })
 
-test('握手卡在 CONNECTING 超過逾時：看門狗丟掉重連', () => {
+test('握手卡在 CONNECTING 超過逾時：看門狗丟掉重連', async () => {
   const r = rig()
+  await untilInstances(1)
   const first = r.last()
   r.advance(5_000)
   r.watchdog()
   assert.equal(FakeWS.instances.length, 1, '未滿 8 秒不重連')
   r.advance(4_000)
   r.watchdog()
+  await untilInstances(2)
   assert.equal(FakeWS.instances.length, 2, '超過 8 秒丟掉重連')
   assert.equal(first.closed, true, '舊 socket 關閉')
   assert.notEqual(r.last(), first)
   r.stop()
 })
 
-test('握手卡在 CONNECTING 超過逾時：回前景立即丟掉重連', () => {
+test('握手卡在 CONNECTING 超過逾時：回前景立即丟掉重連', async () => {
   const r = rig()
+  await untilInstances(1)
   const first = r.last()
   r.advance(8_100)
   r.resume()
+  await untilInstances(2)
   assert.equal(FakeWS.instances.length, 2, '回前景立即重連')
   assert.equal(first.closed, true)
   r.stop()
 })
 
-test('剛發起未滿 8 秒的 CONNECTING 不被丟掉', () => {
+test('剛發起未滿 8 秒的 CONNECTING 不被丟掉', async () => {
   const r = rig()
+  await untilInstances(1)
   r.advance(7_900)
   r.watchdog()
   r.resume()

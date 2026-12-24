@@ -10,7 +10,7 @@ daemon 預設 `http://127.0.0.1:7788`（`config.toml` 的 `server.listen`）。�
    比對是整段、精確的（`localhost.`、`[::ffff:127.0.0.1]`、`127.1`、帶帳密或多餘冒號的寫法一律拒絕＝fail closed）。**注意**：放在本機反向代理（nginx、tailscale serve 等）後面時，TCP 對端是代理的 loopback、`Host` 若被改寫成 `localhost` 就等於這兩道檢查都沒了——代理須保留外部 Host（如 `.ts.net`），由外部連線開關決定是否接受。
    外部連線開啟時（`[server] external_access`，見 SPEC §7.1）**對端**不限：同網段誰都拿得到 token——這是使用者裁示保留的風險（`e7392dd`）；但 `Host`／`Origin`（若有）的主機名仍要過關：IP 字面值、`localhost`、單一標籤主機名、`.local`／`.ts.net`／`.home.arpa`／`.lan`／`.internal`／`.localdomain`，或環境變數 `AM_ALLOWED_HOSTS`（逗號分隔）明列的主機名；其他（例如被 DNS rebind 過來的 `evil.example`）一律 403。
 2. 其餘 `/api/*` 接受一種身份：User 的 `X-AM-Token`、Bot 的 `X-AM-Bot-Id`＋`X-AM-Bot-Token`、或範圍受限的 service `X-AM-Service-Id`＋`X-AM-Service-Token`。出現 Bot／service header 就表示要用該 principal；欄位不完整、token 不符、或混帶其他 principal 都拒絕，不降級成 User。沒有 Bot／service header 且 token 有效的請求是 User；這符合使用者裁示接受共用 UI token 的風險。
-3. WebSocket：精確路徑 `/ws?token=<token>[&since=<seq>]`，只接受 User token；Bot／Child／service 身份 header 即使同時帶有效 query token 也回 401，不會忽略另一個 principal。尾斜線、重複斜線、大小寫或 percent-encoded 路徑別名不等同 `/ws`。
+3. WebSocket：精確路徑 `/ws?ticket=<ticket>[&since=<seq>]`，票由 `POST /api/ws-tickets`（User-only）簽發：隨機、30 秒、單次使用，綁 purpose（`ws`／`shell`／`voice`）、principal 與目標（shell 的 host+pane、voice 的 bot），兌換時給的權利不超過簽票者。這保留一版相容：換版前開啟的舊頁面仍可用 `?token=<UI token>` 連線，daemon 記一筆不含 token 的相容 log，下一版移除。Bot／Child／service 身份 header 即使同時帶有效票也回 401，不會忽略另一個 principal。尾斜線、重複斜線、大小寫或 percent-encoded 路徑別名不等同 `/ws`。
 4. `/hook/*`、`/relay/announce`、`/relay/pane`、`/relay/kids`、`/relay/spawn/*` 仍用 per-bot 的 `X-AM-Bot-Token`。Bot pane 一律注入 `AM_BOT_TOKEN`；hook 開關只控制 `AM_HOOK_TOKEN`。兩者目前是同一個 `bots.hook_token`。User 可用 `POST /bots/{id}/credential/rotate` 立即輪替：舊值立刻失效，執行中的 bot 會重啟以取得新值，停止中的 bot 下次啟動時取得。若有任何仍活著的 child／grandchild pane 繼承該母 bot 的憑證，回 `409 {"reason":"live_children_use_credential","children":[...]}` 且不改 token、不重啟，待後代 pane 都停止後再重試。`/hook/{provider}` 的 provider 還必須等於那顆 bot 的 `kind`，否則 `409 {"error":"provider_mismatch","bot_kind","provider"}`：bot pane 裡起的別種 CLI 子行程（例如 claude bot 裡跑 `codex exec -c notify=…`）繼承了 `AM_BOT_ID`／token，不擋就會把自己的 session id 記成這顆 bot 的（2026-09-22）。
 
 Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。proxy 從本機連線，仍受 daemon 的 Host／Origin 檢查。
@@ -184,6 +184,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/projects/{id}/ledger` | 同 GET |
 | POST | `/api/pane-authorize` | 僅限 Bot，按 daemon 登錄與 herdr 狀態核對 pane 寫入權限 |
 | POST | `/api/push/subscriptions` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| POST | `/api/ws-tickets` | User-only；Bot 與 AGM role 均 → 403 `user_only`；body `{purpose, bot_id?, host?, pane_id?}` 簽發 30 秒單次票（回 `{ticket, expires_in_secs}`），供 `/ws`（purpose=ws）、host shell stream（purpose=shell，host+pane_id 必填）與 voice live（purpose=voice，bot_id 必填）以 `?ticket=` 兌換；舊頁面 `?token=` 相容一版 |
 | POST | `/api/push/test` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/spawn-authority` | 僅限 Bot，按目前角色核對 |
 | GET | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
@@ -223,7 +224,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/hosts/{name}/baseline/restore` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。照主機上的備份還原（§12.6c） |
 | GET | `/api/hosts/{name}/shells` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/hosts/{name}/shells/{pane_id}/terminal` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| GET | `/api/hosts/{name}/shells/{pane_id}/stream` | User-only（UI token 經 query `token` 驗證；bot／service／child 憑證 401）；見「畫面推送」 |
+| GET | `/api/hosts/{name}/shells/{pane_id}/stream` | User-only（User 票經 query `ticket` 驗證，purpose=shell 且 host+pane 須相符；bot／service／child 憑證 401）；見「畫面推送」 |
 | GET | `/api/identity-prefs` | User 或 Bot principal；只回 disabled host/kind/identity 名稱（另有 `agy_kickstart_disabled: [{host,identity}]`，#2332），不含 credential；Service 僅可走其明列 method/path scope |
 | GET | `/api/intents` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/judge/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
@@ -315,7 +316,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/hosts/{name}/baseline/backups` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/hosts/{name}/shells` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/hosts/{name}/shells/{pane_id}/terminal` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| HEAD | `/api/hosts/{name}/shells/{pane_id}/stream` | User-only（UI token 經 query `token` 驗證；bot／service／child 憑證 401）；見「畫面推送」 |
+| HEAD | `/api/hosts/{name}/shells/{pane_id}/stream` | User-only（User 票經 query `ticket` 驗證，purpose=shell 且 host+pane 須相符；bot／service／child 憑證 401）；見「畫面推送」 |
 | HEAD | `/api/hosts/{name}/shells/{pane_id}/login` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/identity-prefs` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/intents` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -1201,9 +1202,9 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 
 ## 8. WebSocket `/ws`
 
-`ws://127.0.0.1:7788/ws?token=<token>`，重連帶 `&since=<最後收到的 seq>`。每則一行 `{ "seq": 12, "type": "bot_status", "data": { ... } }`。
+`ws://127.0.0.1:7788/ws?ticket=<ticket>`（票先由 `POST /api/ws-tickets` 以 `X-AM-Token` header 取得，見上），重連帶 `&since=<最後收到的 seq>`。客戶端每次（重）連線都重新簽票。每則一行 `{ "seq": 12, "type": "bot_status", "data": { ... } }`。
 `seq` 從 1 遞增（daemon 重啟歸零），保留最近 200 則；補不齊或 seq 倒退會先送不帶 data 的 `{ "type": "resync", "seq": 12 }`，收到就重新 `GET /api/state` 與訊息。
-**資源上限**（對抗式審查）：同時最多 64 條連線（第 65 條升級前回 `503`，一條斷線名額就回來）；client→server 的訊息／幀最多 64 KiB（這個 server 從不看 client 送來的內容，超過就斷線，tungstenite 預設是 64 MiB／16 MiB）；送一幀給 client 超過 30 秒送不出去（client 連上卻不讀、TCP 緩衝滿了）就放掉這條連線，client 重連後走 `?since=`／`resync` 補洞。慢 client 追不上時廣播通道（1024 則）會讓它收到 `resync` 而不是無限堆積。事件 payload 在 `emit` 遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫，含 snake/camel/hyphen 命名），只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位；像 `service_tokens` 這類憑證集合不會因 `_tokens` 結尾而被當成計數，所以 live event 與重播環都不會保留這些憑證欄位。WS 只認 UI token（`?token=`），Rust 的 UI token 在 daemon 行程存活期間固定，Bot 憑證輪替不影響 UI 的 WS。
+**資源上限**（對抗式審查）：同時最多 64 條連線（第 65 條升級前回 `503`，一條斷線名額就回來）；client→server 的訊息／幀最多 64 KiB（這個 server 從不看 client 送來的內容，超過就斷線，tungstenite 預設是 64 MiB／16 MiB）；送一幀給 client 超過 30 秒送不出去（client 連上卻不讀、TCP 緩衝滿了）就放掉這條連線，client 重連後走 `?since=`／`resync` 補洞。慢 client 追不上時廣播通道（1024 則）會讓它收到 `resync` 而不是無限堆積。事件 payload 在 `emit` 遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫，含 snake/camel/hyphen 命名），只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位；像 `service_tokens` 這類憑證集合不會因 `_tokens` 結尾而被當成計數，所以 live event 與重播環都不會保留這些憑證欄位。WS 只認 User 票（`?ticket=`，由 `POST /api/ws-tickets` 簽發）；兌換後沿用 User token 的 session 檢查，UI token 輪替或外部存取關閉仍即時斷線。`?token=` 只作一版相容（舊頁面免重整路徑），下一版移除，Rust 的 UI token 在 daemon 行程存活期間固定，Bot 憑證輪替不影響 UI 的 WS。
 
 Go 正式模式由本機的事件匯流排提供 `/ws`。初次連線與重連時，客戶端另取 `GET /api/state`。已升級的連線在閒置及送幀前都檢查 UI token、服務守門與資料庫。任何一項失效即斷線。資料庫換檔後，屬於舊資料庫的事件匯流排也拒絕新連線，直到新 core 接管。前門模式的升級請求轉給 Rust。
 
@@ -1842,7 +1843,7 @@ Go daemon 取得新裝置碼後才取代原來的裝置碼。取得失敗時，�
 | POST | `/api/hosts/{name}/shells` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/hosts/{name}/shells` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/hosts/{name}/shells/{pane_id}/terminal?source=visible&lines=200[&format=text\|ansi]` | `{host,pane_id,cwd,source,text,revision,truncated,columns,rows}`；`source`／`lines` 同 §7。`format` 預設 `text`（行為不變）；`ansi` 時內文是 `pane read --format ansi` 的 SGR 樣式輸出，回應多帶 `"format":"ansi"`，其餘欄位同形狀。其他值 400 |
-| GET | `/api/hosts/{name}/shells/{pane_id}/stream?source=visible&format=ansi&token=…` | WebSocket 推送畫面，見下方「畫面推送」。認證同 `/ws`：Origin 必須本機、只收 UI token（query `token`）；帶 bot／service／child 憑證 401 |
+| GET | `/api/hosts/{name}/shells/{pane_id}/stream?source=visible&format=ansi&ticket=…` | WebSocket 推送畫面，見下方「畫面推送」。認證同 `/ws`：Origin 必須本機、只收 User 票（query `ticket`，purpose=shell 並綁該 host+pane）；帶 bot／service／child 憑證 401 |
 | HEAD | `/api/hosts/{name}/shells/{pane_id}/stream?source=visible&format=ansi&token=…` | WebSocket 推送畫面，見下方「畫面推送」。認證同 `/ws`：Origin 必須本機、只收 UI token（query `token`）；帶 bot／service／child 憑證 401 |
 | POST | `/api/hosts/{name}/shells/{pane_id}/text` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/hosts/{name}/shells/{pane_id}/keys` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -3061,7 +3062,7 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 
 轉文字供應商由 `[openai_api.voice_input]` 的 `provider`（`openai` 預設／`gemini`）與 `backup`（預設 `true`）決定（issue #2605，設定頁在「OpenAI API」區塊）。主要供應商沒金鑰／未啟用、沒額度、429、5xx、連線失敗或逾時時，若 `backup` 開著且備援供應商有啟用並有 key，自動改用備援一次（不迴圈）；壞音檔、其他 4xx 不備援。兩家都失敗回 `transcription_all_providers_failed`，`detail` 欄位帶兩家的錯誤碼（不含 key 或音檔內容）。Gemini 只收官方音訊格式（`audio/ogg`、`audio/aac` 等）：瀏覽器 webm 錄音在送 Gemini 前轉封裝成 ogg/opus，mp4（AAC，含 iPhone Safari 錄音）拆出 AAC 音框包成 ADTS AAC 再送；ADTS 包不下的（取樣率不在 ADTS 表、聲道組態無法表示、單幀過大）才略過 Gemini，該次失敗在 `detail` 會寫 `unsupported_audio_format`。哪一家真的跑了，就由哪一家記 `creditwatch` 成功／額度用盡；既有的 request ID 綁定與「至多送一次上游」對備援同樣生效（備援也只送一次，送出後結果不明時維持 `transcription_unconfirmed` 的語意）。
 
-**GET /api/bots/{id}/voice/live** · WebSocket 串流轉錄（issue #2724）。認證比照主 WebSocket：`?token=` UI token（query），混帶 Bot／Child／Service 憑證拒絕，Host 與 Origin 走主 WebSocket 同一條規則（沒開外部存取時只收 loopback 名稱，開了才收 LAN／`AM_ALLOWED_HOSTS`；Origin 不必與 Host 同名）；無效回 401、bot 不存在回 404。連線後瀏覽器依序送：文字 `{"type":"start","mime":"<recorder mime>"}`、二進位音訊塊（MediaRecorder 250ms 一塊）、結束文字 `{"type":"end","request_id":"<uuid>","duration_ms":<毫秒>}`。daemon 只回一則最終文字訊息：`{"text":"…"}` 或 `{"error":"<reason>"}`（reason 同下表代碼，如 `transcription_upstream_error`）；同一時間只允許一段串流。串流轉 Gemini Live API，失敗時 daemon 用緩衝音訊走批次路徑（見上）；連線在最終訊息前斷掉時瀏覽器改走 POST 批次端點。最終訊息之前的關閉（busy、超上限、供應商不可用）不帶 error JSON，視為「改走批次」。OpenAI 供應商不串流。
+**GET /api/bots/{id}/voice/live** · WebSocket 串流轉錄（issue #2724）。認證比照主 WebSocket：`?ticket=`（`POST /api/ws-tickets` 以 purpose=voice、bot_id 綁定該 bot 簽發），混帶 Bot／Child／Service 憑證拒絕；舊頁面 `?token=` 相容一版，Host 與 Origin 走主 WebSocket 同一條規則（沒開外部存取時只收 loopback 名稱，開了才收 LAN／`AM_ALLOWED_HOSTS`；Origin 不必與 Host 同名）；無效回 401、bot 不存在回 404。連線後瀏覽器依序送：文字 `{"type":"start","mime":"<recorder mime>"}`、二進位音訊塊（MediaRecorder 250ms 一塊）、結束文字 `{"type":"end","request_id":"<uuid>","duration_ms":<毫秒>}`。daemon 只回一則最終文字訊息：`{"text":"…"}` 或 `{"error":"<reason>"}`（reason 同下表代碼，如 `transcription_upstream_error`）；同一時間只允許一段串流。串流轉 Gemini Live API，失敗時 daemon 用緩衝音訊走批次路徑（見上）；連線在最終訊息前斷掉時瀏覽器改走 POST 批次端點。最終訊息之前的關閉（busy、超上限、供應商不可用）不帶 error JSON，視為「改走批次」。OpenAI 供應商不串流。
 
 語音路由的錯誤 JSON 包含 `error` 和機器可讀的 `reason`。
 

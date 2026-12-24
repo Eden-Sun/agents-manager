@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shellstream"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 const (
@@ -38,6 +40,7 @@ type Options struct {
 	Bus               *eventbus.Bus
 	Background        *appstate.Background
 	UIToken           auth.Token
+	Tickets           *wsticket.Store
 	AllowLAN          func() bool
 	ExtraHosts        []string
 	Revoked           func(*http.Request) <-chan struct{}
@@ -95,7 +98,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	query := parseQuery(r.URL.RawQuery)
-	if !h.tokenOK(query["token"]) {
+	token, ok := h.socketToken(query, wsticket.Binding{Purpose: wsticket.PurposeWS})
+	if !ok {
 		reject(w, http.StatusUnauthorized, "bad token")
 		return
 	}
@@ -104,7 +108,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer h.connections.Add(-1)
-	session, leave, ok := h.enterSession(w, r, query["token"])
+	session, leave, ok := h.enterSession(w, r, token)
 	if !ok {
 		return
 	}
@@ -132,6 +136,24 @@ func (h *Handler) enterSession(w http.ResponseWriter, r *http.Request, token str
 	}
 	watch, leave := h.joinSession(token)
 	return watch, leave, true
+}
+
+func (h *Handler) socketToken(query map[string]string, bind wsticket.Binding) (string, bool) {
+	if presented := query["ticket"]; presented != "" {
+		if h.o.Tickets == nil {
+			return "", false
+		}
+		tk, ok := h.o.Tickets.Redeem(presented, bind)
+		if !ok || !h.tokenOK(tk.Token) {
+			return "", false
+		}
+		return tk.Token, true
+	}
+	if presented := query["token"]; presented != "" && h.tokenOK(presented) {
+		slog.Warn("ws: legacy ?token= authentication accepted for one release; clients should migrate to tickets")
+		return presented, true
+	}
+	return "", false
 }
 
 func (h *Handler) tokenOK(presented string) bool {

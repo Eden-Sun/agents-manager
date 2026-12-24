@@ -262,6 +262,7 @@ POST /api/turns/{id}/abandon access=user+bot child=refused group=core bot=user_o
 POST /api/turns/{id}/send-now access=user child=refused group=core bot=user_only
 POST /api/turns/{id}/withdraw access=user+bot child=refused group=core bot=user_only
 POST /api/update-chain access=user+bot child=refused group=hostchain bot=ui_only
+POST /api/ws-tickets access=user child=refused group=ws bot=user_only
 POST /build-slots/acquire access=self child=to_rust group=build
 POST /build-slots/release access=self child=to_rust group=build
 POST /build-slots/renew access=self child=to_rust group=build

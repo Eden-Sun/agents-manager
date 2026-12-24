@@ -22,6 +22,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 const (
@@ -155,7 +156,7 @@ func (c *core) openShadowAPI() error {
 	deps.Configure(deps.Deps{
 		DB: c.conn, DataDir: c.shadowRoot, UIToken: token, ServiceTokens: services,
 		FleetOperators: c.fleetOperators, Upstream: shadowReject(),
-		Refuse: shadowRefuseRoute,
+		Refuse: shadowRefuseRoute, WSTickets: wsticket.New(),
 	})
 	c.onShutdown = append(c.onShutdown, func() {
 		liveWS.Store(nil)

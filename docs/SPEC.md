@@ -3933,7 +3933,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   修不動記 WARN 但不擋開機。`GET /api/session`（**TCP 對端**須為 loopback，且 `Origin`、`Host`（若有）的主機都須是 `127.0.0.1`／`localhost`／`[::1]`：同源 GET 不帶 Origin，DNS rebinding 的頁面只有 Host 看得出來；外部連線啟用時允許外部對端，仍檢查 Host／Origin）回 User token；帶 Bot 或 Service header 一律 403 `user_only`，不把共用 UI token 回給機器 principal；
   其餘 `/api/*` 接受 User `X-AM-Token`、Bot 成對 `X-AM-Bot-Id`＋`X-AM-Bot-Token`，或路徑限定的 service 成對 `X-AM-Service-Id`＋`X-AM-Service-Token`；
   出現 Bot／service header 即選該身份，缺欄、錯誤或混帶其他 principal 一律拒絕，不降級成 User。沒帶 Bot／service header 且帶有效共用 UI token 就是 User，
-  這保留使用者接受的 LAN／共用 token 風險，不做額外人類證明。`/ws` 維持 `?token=`；`Origin` 存在時主機須為本機。
+  這保留使用者接受的 LAN／共用 token 風險，不做額外人類證明。`/ws`、host shell stream 與 voice live 以 `POST /api/ws-tickets` 簽發的短效單次票（`?ticket=`，30 秒，綁 purpose／principal／目標，兌換權利不超過簽票者，票不入 DB、不寫 log）取代長效 UI token 進 query；`?token=` 相容一個 release（記不含 token 的 log）後移除；`Origin` 存在時主機須為本機。
   Bot proof 重用 `bots.hook_token`；pane 一律注入 `AM_BOT_TOKEN`，hooks 開啟時另注入 `AM_HOOK_TOKEN`。User 用 `POST /api/bots/{id}/credential/rotate` 輪替；執行中的 bot 將 restart intent 與新 token 同 transaction 提交，交易失敗不改舊值，提交後舊值即刻失效，
   活 bot 重啟取得新值、停止 bot 下次啟動取得。child 不是獨立 principal：它的 pane 由母 bot 開、herdr shim 帶下的是**母 bot 的** `AM_BOT_ID`／token，
   daemon 原地重啟 child 也不重建 env，所以對 child 輪替回 409 `child_uses_parent_credential`；若母 bot 有仍活著的 child／grandchild 後代 pane 繼承憑證，輪替亦回 409 `live_children_use_credential` 並列出依賴後代，不改 token、不重啟。child 以母 bot 的名義呼叫 API（跟它本來就能替母 bot 做事同一條界線）。Service token 在 `<data_dir>/service-tokens/` 建立（目錄 0700、token 檔 0600），重啟保持不變；`/api/capabilities` 的

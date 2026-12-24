@@ -12,6 +12,13 @@ export interface SocketHandlers {
   since: () => number
 }
 
+export interface StreamTicketBody {
+  purpose: string
+  bot_id?: string
+  host?: string
+  pane_id?: string
+}
+
 export interface Transport {
   readonly mock: boolean
   session: () => Promise<string>
@@ -20,7 +27,7 @@ export interface Transport {
   blobUrl: (path: string, signal?: AbortSignal) => Promise<string>
   postBlob?: (path: string, signal?: AbortSignal) => Promise<{ blob: Blob; headers: Headers }>
   openSocket: (handlers: SocketHandlers) => () => void
-  openStream?: (path: string, handlers: StreamHandlers) => () => void
+  openStream?: (path: string, handlers: StreamHandlers, ticket: StreamTicketBody) => () => void
 }
 
 export interface StreamHandlers {
@@ -306,14 +313,20 @@ export class HttpTransport implements Transport {
     return { blob: await res.blob(), headers: res.headers }
   }
 
-  openStream(path: string, handlers: StreamHandlers): () => void {
+  private async mintTicket(body: StreamTicketBody): Promise<string> {
+    const res = (await this.request('POST', '/ws-tickets', body)) as { ticket?: unknown }
+    if (!res || typeof res.ticket !== 'string' || !res.ticket) throw new Error('ws ticket mint failed')
+    return res.ticket
+  }
+
+  openStream(path: string, handlers: StreamHandlers, ticketBody: StreamTicketBody): () => void {
     let closed = false
     let opened = false
     let sock: WebSocket | null = null
-    const connect = () => {
+    const connect = (ticket: string) => {
       if (closed) return
       const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-      const qs = new URLSearchParams({ token: this.token })
+      const qs = new URLSearchParams({ ticket })
       const ws = new WebSocket(`${scheme}://${location.host}/api${path}${path.includes('?') ? '&' : '?'}${qs.toString()}`)
       sock = ws
       ws.onopen = () => {
@@ -340,7 +353,7 @@ export class HttpTransport implements Transport {
         handlers.onClose(opened)
       }
     }
-    void this.refreshToken().then(connect, (e: unknown) => {
+    void this.mintTicket(ticketBody).then(connect, (e: unknown) => {
       const rejected = e instanceof ApiError && (e.status === 401 || e.status === 403)
       if (!closed && !rejected) handlers.onClose(false)
     })
@@ -364,6 +377,25 @@ export class HttpTransport implements Transport {
     let sock: WebSocket | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
 
+    let connectSeq = 0
+    const scheduleReconnect = () => {
+      if (closed) return
+      const base = Math.min(3_000, 250 * 2 ** attempt)
+      const delay = base / 2 + Math.random() * (base / 2)
+      attempt += 1
+      timer = setTimeout(() => {
+        timer = null
+        if (failsBeforeOpen >= TOKEN_REFRESH_AFTER_FAILS && liveness.now() - lastTokenRefresh >= TOKEN_REFRESH_MIN_GAP_MS) {
+          lastTokenRefresh = liveness.now()
+          void this.refreshToken().then(
+            () => {},
+            () => {},
+          ).finally(connect)
+          return
+        }
+        connect()
+      }, delay)
+    }
     const connect = () => {
       if (closed) return
       connectingSince = liveness.now()
@@ -377,11 +409,34 @@ export class HttpTransport implements Transport {
         old.close()
       }
       handlers.onStatus('connecting')
-      const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-      if (!this.token) {
-        void this.refreshToken().then(retryNow, () => {})
+      const mySeq = ++connectSeq
+      void mintForConnect(mySeq)
+    }
+    const mintForConnect = async (mySeq: number) => {
+      let ticket: string
+      let mintTimer: ReturnType<typeof setTimeout> | undefined
+      try {
+        ticket = await Promise.race([
+          this.mintTicket({ purpose: 'ws' }),
+          new Promise<never>((_, reject) => {
+            mintTimer = setTimeout(() => reject(new Error('ws ticket timeout')), CONNECT_TIMEOUT_MS)
+          }),
+        ])
+      } catch {
+        if (mintTimer) clearTimeout(mintTimer)
+        if (closed || mySeq !== connectSeq) return
+        handlers.onStatus('closed')
+        failsBeforeOpen += 1
+        scheduleReconnect()
+        return
       }
-      const qs = new URLSearchParams({ token: this.token, since: String(handlers.since()) })
+      if (mintTimer) clearTimeout(mintTimer)
+      if (closed || mySeq !== connectSeq || sock) return
+      openSocketWithTicket(ticket)
+    }
+    const openSocketWithTicket = (ticket: string) => {
+      const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
+      const qs = new URLSearchParams({ ticket, since: String(handlers.since()) })
       const ws = new WebSocket(`${scheme}://${location.host}/ws?${qs.toString()}`)
       sock = ws
       ws.onopen = () => {
@@ -417,21 +472,7 @@ export class HttpTransport implements Transport {
         if (openedAt === null) failsBeforeOpen += 1
         else if (liveness.now() - openedAt >= STABLE_MS) attempt = 0
         openedAt = null
-        const base = Math.min(3_000, 250 * 2 ** attempt)
-        const delay = base / 2 + Math.random() * (base / 2)
-        attempt += 1
-        timer = setTimeout(() => {
-          timer = null
-          if (failsBeforeOpen >= TOKEN_REFRESH_AFTER_FAILS && liveness.now() - lastTokenRefresh >= TOKEN_REFRESH_MIN_GAP_MS) {
-            lastTokenRefresh = liveness.now()
-            void this.refreshToken().then(
-              () => {},
-              () => {},
-            ).finally(connect)
-            return
-          }
-          connect()
-        }, delay)
+        scheduleReconnect()
       }
     }
 

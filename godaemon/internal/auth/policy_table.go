@@ -29,6 +29,7 @@ var botRoutePolicies = []routePolicy{
 	{"GET", "/api/push/settings", policyUserOnly},
 	{"PUT", "/api/push/settings", policyUserOnly},
 	{"POST", "/api/push/presence", policyUserOnly},
+	{"POST", "/api/ws-tickets", policyUserOnly},
 	{"DELETE", "/api/hosts/{name}/shells/{pane_id}", policyUserOnly},
 	{"GET", "/api/attachments/{id}", policyUserOnly},
 	{"GET", "/api/bots/{id}/local-image", policyUserOnly},
