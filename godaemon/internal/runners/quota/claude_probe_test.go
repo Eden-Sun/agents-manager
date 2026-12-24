@@ -175,7 +175,7 @@ func TestTheProbeCommandCarriesTheIdentityEnvAndSkipsMCPStartupWait(t *testing.T
 	if n := strings.Count(ClaudeProbeCommand("/bin/claude", nil, false), "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1"); n != 1 {
 		t.Fatal(n)
 	}
-	want := `printf '\nAM_AUTH_%s\n' BEGIN; CLAUDE_CODE_MCP_STARTUP_WAIT_MS=0 CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 '/bin/claude' auth status --json </dev/null 2>&1; printf '\nAM_AUTH_%s\n' END; rc=0; printf '\nAM_USAGE_%s=%s\n' DONE "$rc"`
+	want := `printf '\nAM_AUTH_%s\n' BEGIN; CLAUDE_CODE_MCP_STARTUP_WAIT_MS=0 CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP=1 '/bin/claude' auth status --json </dev/null 2>&1; printf '\nAM_AUTH_%s\n' END; rc=0; printf '\nAM_USAGE_%s=%s\n' DONE "$rc"`
 	if got := ClaudeProbeCommand("/bin/claude", nil, false); got != want {
 		t.Fatalf("\n got %s\nwant %s", got, want)
 	}
