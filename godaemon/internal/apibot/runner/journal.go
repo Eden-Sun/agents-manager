@@ -196,7 +196,7 @@ func (a *Adapter) reserve(ctx context.Context, state *core.State, cp db.Checkpoi
 	claude := providerID == db.ProviderAnthropic
 	var cap *db.TotalCap
 	if a.limits.TotalCapUSD != nil && a.limits.TotalCapSince != nil && *a.limits.TotalCapUSD >= 0 && *a.limits.TotalCapSince != "" {
-		cap = &db.TotalCap{Since: *a.limits.TotalCapSince, CapMicrousd: int64(math.Round(*a.limits.TotalCapUSD * 1_000_000))}
+		cap = &db.TotalCap{Since: *a.limits.TotalCapSince, CapMicrousd: MicroUSD(*a.limits.TotalCapUSD)}
 	}
 	if claude && cap != nil {
 		spent, err := a.scalar(ctx,

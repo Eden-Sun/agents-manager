@@ -135,3 +135,15 @@ func TestStartFailuresMapToRustsStrings(t *testing.T) {
 		t.Fatal(*got)
 	}
 }
+
+func TestAStoredCapAboveTheRepresentableRangeIsNotRefusedAtZeroSpend(t *testing.T) {
+	st, _ := testdb.ShadowStore(t, seed)
+	c := Checker{Store: st, Limits: limits{l: Limits{
+		ClaudeUSD: f(1e13), ClaudeSince: s("2026-11-01T00:00:00Z"), OpenAIUSD: f(1e13), OpenAISince: s("2026-11-01T00:00:00Z"),
+	}}}
+	for _, kind := range []string{"claude-api", "openai-api"} {
+		if reached, _, _, err := c.TotalCapReached(t.Context(), kind); err != nil || reached {
+			t.Errorf("%s: reached %v (%v), want no refusal at zero spend", kind, reached, err)
+		}
+	}
+}

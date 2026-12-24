@@ -405,6 +405,7 @@ func TestARefusedPutWritesNothing(t *testing.T) {
 		{claudeCapPath, `{"auto_lower_effort_turn_cost_microusd":-1}`, 422, nil},
 		{claudeCapPath, `{`, 400, nil},
 		{openAISettingsPath, `{"enabled":false,"total_cap_usd":-1.0}`, 400, reason("invalid_total_cap_usd")},
+		{openAISettingsPath, `{"enabled":false,"total_cap_usd":9223372036855}`, 400, reason("invalid_total_cap_usd")},
 		{openAISettingsPath, `{"total_cap_since":"yesterday"}`, 400, reason("invalid_total_cap_since")},
 		{openAISettingsPath, `{"key_file":"relative/key"}`, 400, reason("invalid_key_file")},
 		{openAISettingsPath, `{"key_file":"  "}`, 400, reason("invalid_key_file")},

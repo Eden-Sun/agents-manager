@@ -359,7 +359,7 @@ type voiceInputBody struct {
 }
 
 func (b openAIBody) problem() string {
-	if b.TotalCapUSD != nil && *b.TotalCapUSD != nil && !usableUSD(**b.TotalCapUSD) {
+	if b.TotalCapUSD != nil && *b.TotalCapUSD != nil && (!usableUSD(**b.TotalCapUSD) || **b.TotalCapUSD*1_000_000 >= math.MaxInt64) {
 		return "invalid_total_cap_usd"
 	}
 	if b.TotalCapSince != nil && *b.TotalCapSince != nil {

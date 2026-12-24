@@ -57,7 +57,7 @@ func (c Checker) AllowedForKind(ctx context.Context, kind string, reserve int64)
 		if err != nil {
 			return false, 0, 0, err
 		}
-		if saturatingAdd(spent, reserve) > int64(math.Round(*l.ClaudeUSD*1_000_000)) {
+		if saturatingAdd(spent, reserve) > runner.MicroUSD(*l.ClaudeUSD) {
 			return false, *l.ClaudeUSD, float64(spent) / 1_000_000, nil
 		}
 		return true, 0, 0, nil
@@ -65,7 +65,7 @@ func (c Checker) AllowedForKind(ctx context.Context, kind string, reserve int64)
 	if l.OpenAIUSD == nil || *l.OpenAIUSD < 0 || math.IsInf(*l.OpenAIUSD, 0) || math.IsNaN(*l.OpenAIUSD) || l.OpenAISince == nil || *l.OpenAISince == "" {
 		return true, 0, 0, nil
 	}
-	capMicro := int64(math.Round(*l.OpenAIUSD * 1_000_000))
+	capMicro := runner.MicroUSD(*l.OpenAIUSD)
 	spent, err := c.spent(ctx, db.ProviderOpenAI, *l.OpenAISince)
 	if err != nil {
 		return false, 0, 0, err
