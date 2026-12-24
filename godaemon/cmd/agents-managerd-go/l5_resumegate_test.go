@@ -219,8 +219,14 @@ func TestARestartWaitsOnTheOriginalDeadlineNotANewOne(t *testing.T) {
 	before, _ := l5Core(t, l3At(60*time.Second))
 	l5Queue(t, before, "first words")
 	c, pane := l3Restart(t, before)
-	if n, err := c.lcSend.send.Queue.RearmRetries(context.Background()); err != nil || n != 1 {
+	fired := make(chan ports.BotID, 1)
+	if n, err := c.lcSend.send.Queue.RearmRetriesWith(context.Background(), func(b ports.BotID) { fired <- b }); err != nil || n != 1 {
 		t.Fatal(n, err)
+	}
+	select {
+	case <-fired:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the re-armed wake-up never fired")
 	}
 	l5Flush(t, c)
 	l5Queued(t, c, "first words")
