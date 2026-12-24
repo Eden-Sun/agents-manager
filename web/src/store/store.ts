@@ -667,11 +667,26 @@ function reasonText(e: ApiError): string {
   return e.message
 }
 
+export function isRunMismatch(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 409 && e.message === 'run mismatch'
+}
+
+export class RunNotReadError extends Error {
+  constructor() {
+    super('run not read')
+    this.name = 'RunNotReadError'
+  }
+}
+
+function pinnedStale(e: unknown): boolean {
+  return isRunMismatch(e) || e instanceof RunNotReadError
+}
+
 export async function sendWithFreshRun(get: () => StoreState, botId: string, send: (runId: string | null) => Promise<unknown>): Promise<void> {
   try {
     await send(get().runs[botId]?.id ?? null)
   } catch (e) {
-    const fresh = e instanceof ApiError && e.status === 409 && e.message === 'run mismatch' ? e.body.run_id : undefined
+    const fresh = isRunMismatch(e) && e instanceof ApiError ? e.body.run_id : undefined
     if (typeof fresh !== 'string' || !fresh) throw e
     await send(fresh)
     void get().refreshState()
@@ -1695,20 +1710,27 @@ export const useStore = create<StoreState>((set, get) => {
 
   async sendKeys(botId, keys, pinRunId) {
     try {
-      if (pinRunId) await api.sendKeys(botId, keys, pinRunId)
-      else await sendWithFreshRun(get, botId, (runId) => api.sendKeys(botId, keys, runId))
+      if (pinRunId === null) throw new RunNotReadError()
+      if (pinRunId === undefined) await sendWithFreshRun(get, botId, (runId) => api.sendKeys(botId, keys, runId))
+      else await api.sendKeys(botId, keys, pinRunId)
     } catch (e) {
-      get().notify('error', t('送出按鍵失敗：{reason}', { reason: errText(e) }))
+      if (pinRunId !== undefined && isRunMismatch(e)) void get().refreshState()
+      if (!(pinRunId !== undefined && pinnedStale(e))) get().notify('error', t('送出按鍵失敗：{reason}', { reason: errText(e) }))
       throw e
     }
   },
 
   async sendText(botId, text, enter, record = false, pinRunId) {
     try {
-      if (pinRunId) await api.sendText(botId, text, enter, pinRunId, record)
-      else await sendWithFreshRun(get, botId, (runId) => api.sendText(botId, text, enter, runId, record))
+      if (pinRunId === null) throw new RunNotReadError()
+      if (pinRunId === undefined) await sendWithFreshRun(get, botId, (runId) => api.sendText(botId, text, enter, runId, record))
+      else await api.sendText(botId, text, enter, pinRunId, record)
       return true
     } catch (e) {
+      if (pinRunId !== undefined && pinnedStale(e)) {
+        if (isRunMismatch(e)) void get().refreshState()
+        throw e
+      }
       get().notify('error', t('送出文字失敗：{reason}', { reason: errText(e) }))
       return false
     }

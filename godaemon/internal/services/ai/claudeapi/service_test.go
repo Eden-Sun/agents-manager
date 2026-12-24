@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/anthropic"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -228,7 +229,7 @@ func TestEmptyOrRefusedRepliesAreErrorsNotSuccesses(t *testing.T) {
 }
 
 func TestTheLegacyTranslateUseIgnoresTheMasterSwitch(t *testing.T) {
-	p := Plan{Enabled: true, Legacy: true, Group: "translate", Model: "claude-sonnet-5-5", Effort: "low", KeyFile: "key", TimeoutMS: 60000}
+	p := Plan{Enabled: true, Legacy: true, Group: "translate", Model: "claude-sonnet-5-5", Effort: "low", KeyFile: "key", Endpoint: "https://api.anthropic.com/v1/messages", TimeoutMS: 60000}
 	api, _ := newAPI(t, fakeSettings{"changelog_translate": p}, okStep("{}", 1, 1))
 	if _, err := api.Complete(context.Background(), useReq("changelog_translate"), Options{}); err != nil {
 		t.Fatal(err)
@@ -253,7 +254,7 @@ func TestAZeroHourlyLimitIsUnlimitedAndTheHourWindowSlides(t *testing.T) {
 }
 
 func TestOverridesBadEffortsAndOpenAIRouting(t *testing.T) {
-	translate := Plan{Enabled: true, MasterEnabled: true, Group: "translate", Model: "claude-haiku-5-5", Effort: "bogus", KeyFile: "key", TimeoutMS: 1000, OpenAIKeyFile: "okey"}
+	translate := Plan{Enabled: true, MasterEnabled: true, Group: "translate", Model: "claude-haiku-5-5", Effort: "bogus", KeyFile: "key", Endpoint: "https://api.anthropic.com/v1/messages", TimeoutMS: 1000, OpenAIKeyFile: "okey"}
 	settings := fakeSettings{"message_translate": translate, "changelog_review": reviewPlan()}
 	api, fake := newAPI(t, settings, okStep("a", 1, 1), okStep("b", 1, 1))
 	bg := context.Background()
@@ -401,5 +402,24 @@ func TestAnOversizedSpendFileIsTrimmedToTheLastNinetyDays(t *testing.T) {
 	raw, _ := os.ReadFile(log.Path)
 	if string(raw) != recent+`{"at":"2026-11-03T00:00:00.000Z","microusd":3}`+"\n" {
 		t.Fatal(len(raw), string(raw[:min(len(raw), 200)]))
+	}
+}
+
+func TestABadEndpointIsRefusedBeforeTheHourlySlotIsSpent(t *testing.T) {
+	p := reviewPlan()
+	p.MaxPerHour, p.Endpoint = 1, "http://gateway.example.test/v1/messages"
+	api, _ := newAPI(t, fakeSettings{"changelog_review": p})
+	wire := fakeReply(200, nil, okBody)
+	api.Claude = Client{API: anthropic.Client{HTTP: wire}}
+	if _, err := api.Complete(context.Background(), useReq("changelog_review"), Options{}); kindOf(err) != KindBadConfig {
+		t.Fatalf("error = %+v; want bad_config", err)
+	}
+	p.Endpoint = "https://gateway.example.test/v1/messages"
+	api.Settings = fakeSettings{"changelog_review": p}
+	if _, err := api.Complete(context.Background(), useReq("changelog_review"), Options{}); err != nil {
+		t.Fatalf("a refused endpoint must not use the hourly slot: %+v", err)
+	}
+	if n := len(wire.Seen()); n != 1 {
+		t.Fatalf("sent %d requests; want only the https one", n)
 	}
 }

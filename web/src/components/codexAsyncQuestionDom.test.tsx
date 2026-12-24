@@ -59,6 +59,7 @@ async function setup(
   let reads = 0
   await act(() =>
     useStore.setState({
+      refreshState: async () => {},
       bots: [bot(kind)],
       runs: { b1: { id: 'r1' } as Run },
       notices: [],
@@ -255,13 +256,14 @@ test('反例：貼字後 Run 換了（bot 重啟）：不按 Enter，也不走 f
   await until(() => Boolean(root.querySelector('[role="status"]')), '提示出現', 10_000)
   assert.deepEqual(rig.keys, [])
   assert.deepEqual(rig.pins, ['r1'], '只有貼字那一次，帶的是開始時固定的 Run')
-  assert.match(root.querySelector('[role="status"]')!.textContent ?? '', /Run 已經換了/)
+  assert.match(root.querySelector('[role="status"]')!.textContent ?? '', /重啟過/)
 })
 
 test('反例：展開後 store 裡的 Run 換了（bot 重啟）：展開那一鍵帶的是固定的舊 Run，之後放棄並說明', async () => {
   const rig = await setup('codex', COLLAPSED)
   await act(() =>
     useStore.setState({
+      refreshState: async () => {},
       readTerminal: async () => ({ text: COLLAPSED }) as TerminalSnapshot,
       sendKeys: async (_id: string, keys: string[], pin?: string | null) => {
         rig.keys.push(keys)
@@ -275,7 +277,7 @@ test('反例：展開後 store 裡的 Run 換了（bot 重啟）：展開那一�
   await until(() => Boolean(root.querySelector('[role="status"]')), '提示出現', 10_000)
   assert.deepEqual(rig.keys, [['shift+left']])
   assert.deepEqual(rig.pins, ['r1'], '送鍵帶的是開始時固定的 Run，不是之後的新 Run')
-  assert.match(root.querySelector('[role="status"]')!.textContent ?? '', /Run 已經換了/)
+  assert.match(root.querySelector('[role="status"]')!.textContent ?? '', /重啟過/)
 })
 
 test('反例：讀不到這題的原文（或有好幾題）：不給打字框，請使用者在終端作答', async () => {

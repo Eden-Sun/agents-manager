@@ -52,7 +52,7 @@ export function isCodexUpdateMenu(text: string | null | undefined, key?: '1' | '
 
 export interface CodexUpdateIo {
   read: () => Promise<string | null>
-  press: (keys: string[]) => void
+  press: (keys: string[]) => unknown
 }
 
 export const CODEX_UPDATE_MOVED_ON = msg('畫面在這中間換過了，這一下沒有送出去——上面是重讀後的畫面，請再點一次。')
@@ -66,6 +66,6 @@ export async function answerCodexUpdate(io: CodexUpdateIo, want: CodexUpdateProm
     (now.from ?? null) !== (want.from ?? null) ||
     !isCodexUpdateMenu(screen, key)
   ) return CODEX_UPDATE_MOVED_ON
-  io.press([key])
+  await io.press([key])
   return null
 }

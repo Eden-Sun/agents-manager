@@ -62,6 +62,18 @@ test('#546：還停在同一個升級提示才送出', async () => {
   assert.deepEqual(live.pressed, [['1']])
 })
 
+test('送鍵被拒（run 已換）：錯誤往外拋，不會被當成「畫面換過了」或默默成功', async () => {
+  const screen = SCREEN('0.154.0', '0.155.1')
+  const want = parseCodexUpdatePrompt(screen)!
+  const refused = {
+    read: async () => screen,
+    press: async () => {
+      throw new Error('run mismatch')
+    },
+  }
+  await assert.rejects(answerCodexUpdate(refused, want, '1'), /run mismatch/)
+})
+
 test('開場方框仍在、但目前停在別的選單時不可送數字', async () => {
   const screen = `${DRAFT_BOX}\n${RATE_LIMIT_MENU}`
   const want = parseCodexUpdatePrompt(screen)!

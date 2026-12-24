@@ -29,6 +29,7 @@ test('#1887 手機草稿從短快照載入，完整快照重讀後仍能送出�
       .replace(cursor === 5 ? '     Submit' : `  ${cursor + 1}.`, cursor === 5 ? '❯    Submit' : `❯ ${cursor + 1}.`)
   }
   await act(() => useStore.setState({
+    runs: { 'repo-1887': { id: 'r1' } },
     readTerminal: async () => ({ text: screen() }) as TerminalSnapshot,
     sendKeys: async (_botId: string, keys: string[]) => {
       for (const key of keys) {
