@@ -36,12 +36,18 @@ type StreamAssembler struct {
 	stopReason  *string
 	blocks      []any
 	partialJSON map[uint64]*strings.Builder
+	fields      map[textField]*strings.Builder
 	stopped     bool
 	progress    core.StreamProgress
 }
 
+type textField struct {
+	index uint64
+	key   string
+}
+
 func NewStreamAssembler() *StreamAssembler {
-	return &StreamAssembler{usage: map[string]any{}, blocks: []any{}, partialJSON: map[uint64]*strings.Builder{}}
+	return &StreamAssembler{usage: map[string]any{}, blocks: []any{}, partialJSON: map[uint64]*strings.Builder{}, fields: map[textField]*strings.Builder{}}
 }
 
 func (a *StreamAssembler) Progress() core.StreamProgress { return a.progress }
@@ -281,7 +287,7 @@ func (a *StreamAssembler) applyDelta(index uint64, delta map[string]any) error {
 		if !ok {
 			return invalidStream()
 		}
-		if err := appendField(block, "text", text); err != nil {
+		if err := a.appendField(index, "text", text); err != nil {
 			return err
 		}
 		a.progress.GeneratedChars += utf8.RuneCountInString(text)
@@ -291,7 +297,7 @@ func (a *StreamAssembler) applyDelta(index uint64, delta map[string]any) error {
 		if !ok {
 			return invalidStream()
 		}
-		if err := appendField(block, "thinking", text); err != nil {
+		if err := a.appendField(index, "thinking", text); err != nil {
 			return err
 		}
 		a.progress.GeneratedChars += utf8.RuneCountInString(text)
@@ -334,15 +340,21 @@ func (a *StreamAssembler) applyDelta(index uint64, delta map[string]any) error {
 	return nil
 }
 
-func appendField(block map[string]any, key, add string) error {
-	switch current := block[key].(type) {
-	case string:
-		block[key] = current + add
-	case nil:
-		block[key] = add
-	default:
-		return invalidStream()
+func (a *StreamAssembler) appendField(index uint64, key, add string) error {
+	f := textField{index: index, key: key}
+	b, ok := a.fields[f]
+	if !ok {
+		b = &strings.Builder{}
+		switch current := a.blocks[index].(map[string]any)[key].(type) {
+		case string:
+			b.WriteString(current)
+		case nil:
+		default:
+			return invalidStream()
+		}
+		a.fields[f] = b
 	}
+	b.WriteString(add)
 	return nil
 }
 
@@ -356,6 +368,9 @@ func (a *StreamAssembler) Finish() (core.Response, error) {
 	}
 	if err := a.dispatch(); err != nil {
 		return core.Response{}, err
+	}
+	for f, b := range a.fields {
+		a.blocks[f.index].(map[string]any)[f.key] = b.String()
 	}
 	if !a.stopped || len(a.partialJSON) > 0 || a.id == nil || a.model == nil || a.stopReason == nil {
 		return core.Response{}, invalidStream()

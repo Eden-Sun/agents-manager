@@ -27,15 +27,13 @@ type Checker struct {
 	Limits LimitsSource
 }
 
-func (c Checker) spent(ctx context.Context, provider, since string) int64 {
+func (c Checker) spent(ctx context.Context, provider, since string) (int64, error) {
 	var n int64
-	if err := c.Store.Read(func(q db.CoreConn) (err error) {
+	err := c.Store.Read(func(q db.CoreConn) (err error) {
 		n, err = db.ProviderSpentMicrousd(ctx, q, provider, since)
 		return err
-	}); err != nil {
-		return 0
-	}
-	return n
+	})
+	return n, err
 }
 
 func saturatingAdd(a, b int64) int64 {
@@ -55,8 +53,11 @@ func (c Checker) AllowedForKind(ctx context.Context, kind string, reserve int64)
 		if l.ClaudeUSD == nil || *l.ClaudeUSD < 0 || l.ClaudeSince == nil || *l.ClaudeSince == "" {
 			return true, 0, 0, nil
 		}
-		spent := c.spent(ctx, db.ProviderAnthropic, *l.ClaudeSince)
-		if saturatingAdd(spent, reserve) > int64(math.Round(*l.ClaudeUSD*1_000_000)) {
+		spent, err := c.spent(ctx, db.ProviderAnthropic, *l.ClaudeSince)
+		if err != nil {
+			return false, 0, 0, err
+		}
+		if saturatingAdd(spent, reserve) > runner.MicroUSD(*l.ClaudeUSD) {
 			return false, *l.ClaudeUSD, float64(spent) / 1_000_000, nil
 		}
 		return true, 0, 0, nil
@@ -64,8 +65,11 @@ func (c Checker) AllowedForKind(ctx context.Context, kind string, reserve int64)
 	if l.OpenAIUSD == nil || *l.OpenAIUSD < 0 || math.IsInf(*l.OpenAIUSD, 0) || math.IsNaN(*l.OpenAIUSD) || l.OpenAISince == nil || *l.OpenAISince == "" {
 		return true, 0, 0, nil
 	}
-	capMicro := int64(math.Round(*l.OpenAIUSD * 1_000_000))
-	spent := c.spent(ctx, db.ProviderOpenAI, *l.OpenAISince)
+	capMicro := runner.MicroUSD(*l.OpenAIUSD)
+	spent, err := c.spent(ctx, db.ProviderOpenAI, *l.OpenAISince)
+	if err != nil {
+		return false, 0, 0, err
+	}
 	if saturatingAdd(spent, reserve) > capMicro {
 		return false, float64(capMicro) / 1_000_000, float64(spent) / 1_000_000, nil
 	}

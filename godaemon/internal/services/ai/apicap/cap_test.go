@@ -79,6 +79,7 @@ func TestPutRejectsOutOfRangeAndBelowCommandTimeout(t *testing.T) {
 		`{"max_api_calls_per_turn":0}`:                                 "invalid_max_api_calls_per_turn",
 		`{"max_api_calls_per_turn":65}`:                                "invalid_max_api_calls_per_turn",
 		`{"turn_timeout_secs":599}`:                                    "turn_timeout_below_command_timeout",
+		`{"cap_usd":9223372036855}`:                                    "invalid_cap_usd",
 		`{"cap_usd":-0.01}`:                                            "invalid_cap_usd",
 		`{"auto_lower_effort_turn_cost_microusd":9223372036854775808}`: "invalid_auto_lower_effort_turn_cost_microusd",
 	} {

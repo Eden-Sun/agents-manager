@@ -45,7 +45,7 @@ type Limits struct {
 func Validate(body PutRequest, current Limits) string {
 	if body.CapUSD.Value != nil {
 		c := *body.CapUSD.Value
-		if c < 0 || math.IsInf(c, 0) || math.IsNaN(c) {
+		if c < 0 || math.IsInf(c, 0) || math.IsNaN(c) || c*1_000_000 >= math.MaxInt64 {
 			return "invalid_cap_usd"
 		}
 	}

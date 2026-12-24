@@ -543,6 +543,14 @@ func (a *Adapter) Execute(ctx context.Context, call core.ToolCall) (string, bool
 	return a.tools.Execute(ctx, call)
 }
 
+func MicroUSD(usd float64) int64 {
+	m := math.Round(usd * 1_000_000)
+	if math.IsNaN(m) || m >= math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(m)
+}
+
 func FormatUSDPretty(v float64) string {
 	s := strconv.FormatFloat(v, 'f', 4, 64)
 	for len(s) > 0 && s[len(s)-1] == '0' {

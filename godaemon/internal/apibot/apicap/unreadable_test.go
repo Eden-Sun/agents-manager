@@ -7,7 +7,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
-func TestAnUnreadableLedgerDoesNotStopAPromptBeforeItIsSent(t *testing.T) {
+func TestAnUnreadableLedgerRefusesThePromptWithARetryableError(t *testing.T) {
 	st, path := testdb.ShadowStore(t, seed)
 	c := Checker{Store: st, Limits: limits{l: Limits{
 		ClaudeUSD: f(1), ClaudeSince: s("2026-11-01T00:00:00Z"), OpenAIUSD: f(2), OpenAISince: s("2026-11-01T00:00:00Z"),
@@ -27,12 +27,12 @@ func TestAnUnreadableLedgerDoesNotStopAPromptBeforeItIsSent(t *testing.T) {
 	if _, err := outside.ExecContext(t.Context(), "ALTER TABLE api_bot_attempts RENAME TO elsewhere"); err != nil {
 		t.Fatal(err)
 	}
-	for kind, capMicro := range map[string]int64{"claude-api": 1_000_000, "openai-api": 2_000_000} {
-		if reached, _, _, err := c.TotalCapReached(t.Context(), kind); err != nil || reached {
-			t.Errorf("%s: reached %v (%v), want the prompt let through to the reservation", kind, reached, err)
+	for _, kind := range []string{"claude-api", "openai-api"} {
+		if reached, _, _, err := c.TotalCapReached(t.Context(), kind); err == nil || reached {
+			t.Errorf("%s: reached %v (%v), want the prompt refused with an error while the ledger is unreadable", kind, reached, err)
 		}
-		if ok, _, spent, err := c.AllowedForKind(t.Context(), kind, capMicro+1); err != nil || ok || spent != 0 {
-			t.Errorf("%s: a reservation above the whole cap: ok %v, spent %v (%v)", kind, ok, spent, err)
+		if ok, _, _, err := c.AllowedForKind(t.Context(), kind, 1); err == nil || ok {
+			t.Errorf("%s: ok %v (%v), want the reservation refused with an error while the ledger is unreadable", kind, ok, err)
 		}
 	}
 }
