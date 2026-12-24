@@ -110,6 +110,7 @@ const (
 	EntryNegativePartialEof       EntryState = "negative_partial_eof"
 	EntryPendingWaitingCompletion EntryState = "pending_waiting_completion"
 	EntryReadyCandidate           EntryState = "ready_candidate"
+	EntryIncompleteOverCap        EntryState = "incomplete_over_cap"
 )
 
 type negativeEntry struct {
@@ -120,6 +121,7 @@ type negativeEntry struct {
 	State     EntryState
 	Candidate candidateOffsets
 	ScannedAt ports.MonoTime
+	WallUnix  int64
 }
 
 type NegativeCache struct {
@@ -138,12 +140,14 @@ const (
 	planPendingHit cachePlanKind = "pending_hit"
 	planReady      cachePlanKind = "ready"
 	planScanFrom   cachePlanKind = "scan_from"
+	planOverCapHit cachePlanKind = "over_cap_hit"
 )
 
 type cachePlan struct {
 	Kind     cachePlanKind
 	Floor    uint64
 	Previous *negativeEntry
+	OverCap  bool
 }
 
 func (c *NegativeCache) plan(identity CacheIdentity, snapshot ports.FileStat, now ports.MonoTime, limits ScanLimits) cachePlan {
@@ -183,6 +187,9 @@ func (c *NegativeCache) planLocked(identity CacheIdentity, snapshot ports.FileSt
 		}
 	}
 	if previous == nil {
+		if seed := c.seedLocked(identity, snapshot); seed != nil {
+			return cachePlan{Kind: planScanFrom, Floor: saturatingSub(seed.Observed.End, limits.CacheOverlapBytes), Previous: seed}
+		}
 		return cachePlan{Kind: planScanFrom}
 	}
 	if sameFileInstance(previous.Snapshot.Instance, snapshot.Instance) && snapshot.Len == previous.Snapshot.Len {
@@ -197,19 +204,69 @@ func (c *NegativeCache) planLocked(identity CacheIdentity, snapshot ports.FileSt
 			return cachePlan{Kind: planPendingHit}
 		case EntryReadyCandidate:
 			return cachePlan{Kind: planReady, Previous: previous}
+		case EntryIncompleteOverCap:
+			return cachePlan{Kind: planOverCapHit}
 		default:
 			return cachePlan{Kind: planScanFrom}
 		}
 	}
 	if sameFileInstance(previous.Snapshot.Instance, snapshot.Instance) && snapshot.Len > previous.Snapshot.Len {
+		floor := saturatingSub(previous.Observed.End, limits.CacheOverlapBytes)
+		if previous.State == EntryIncompleteOverCap {
+			return cachePlan{Kind: planScanFrom, Floor: floor, OverCap: true}
+		}
 		return cachePlan{
 			Kind:     planScanFrom,
-			Floor:    saturatingSub(previous.Observed.End, limits.CacheOverlapBytes),
+			Floor:    floor,
 			Previous: previous,
 		}
 	}
 	c.forgetLocked(identity)
 	return cachePlan{Kind: planScanFrom}
+}
+
+func (c *NegativeCache) seedLocked(identity CacheIdentity, snapshot ports.FileStat) *negativeEntry {
+	since, ok := rstime.ParseRFC3339(identity.Since)
+	if !ok {
+		return nil
+	}
+	sinceSec, _ := since.Split()
+	var best *negativeEntry
+	for i := range c.entries {
+		e := &c.entries[i]
+		if e.Identity.BotID != identity.BotID || e.Identity.RunID != identity.RunID ||
+			e.Identity.Boundary.Purpose != identity.Boundary.Purpose ||
+			e.State == EntryIncompleteOverCap || e.WallUnix == 0 || e.WallUnix >= sinceSec ||
+			!sameFileInstance(e.Snapshot.Instance, snapshot.Instance) || e.Snapshot.Len > snapshot.Len {
+			continue
+		}
+		if best == nil || e.Observed.End > best.Observed.End {
+			best = e
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	return &negativeEntry{
+		Identity:  identity,
+		Snapshot:  best.Snapshot,
+		Prefix:    prefixProof{NoMatchEnd: best.Observed.End, Anchor: best.Observed.Anchor},
+		Observed:  best.Observed,
+		State:     EntryNegativePartialEof,
+		Candidate: candidateOffsets{LatestStarted: cloneU64Ptr(best.Candidate.LatestStarted)},
+		ScannedAt: best.ScannedAt,
+	}
+}
+
+func storeOverCap(cache *NegativeCache, identity CacheIdentity, before ports.FileStat, reader *countingReader, now ports.MonoTime, limits ScanLimits) ReadOutcome {
+	cache.store(negativeEntry{
+		Identity:  identity,
+		Snapshot:  before,
+		Observed:  observedEof{End: uint64(before.Len)},
+		State:     EntryIncompleteOverCap,
+		ScannedAt: now,
+	}, now, limits)
+	return outcomeNone(reader.bytesRead)
 }
 
 func (c *NegativeCache) store(entry negativeEntry, now ports.MonoTime, limits ScanLimits) {
@@ -242,6 +299,7 @@ func (c *NegativeCache) storeObservation(
 	state EntryState,
 	candidate candidateOffsets,
 	now ports.MonoTime,
+	wallUnix int64,
 	limits ScanLimits,
 ) {
 	c.store(negativeEntry{
@@ -252,6 +310,7 @@ func (c *NegativeCache) storeObservation(
 		State:     state,
 		Candidate: candidate,
 		ScannedAt: now,
+		WallUnix:  wallUnix,
 	}, now, limits)
 }
 
@@ -953,10 +1012,15 @@ func (s *Scanner) ReadSuffixWith(
 		return s.stableCacheReturn(ctx, cache, path, file, reader, before, identity, DispositionPendingCandidate)
 	case planReady:
 		return s.materializeReady(ctx, cache, path, file, reader, before, *plan.Previous, limits)
+	case planOverCapHit:
+		return s.stableCacheReturn(ctx, cache, path, file, reader, before, identity, DispositionIncomplete)
 	case planScanFrom:
 		if plan.Previous != nil {
 			return s.appendObservation(ctx, cache, path, file, reader, before, identity, *plan.Previous, purpose, now, limits, isCandidate)
 		}
+	}
+	if purpose == ScanPurposeInFlightPrompt && uint64(before.Len) > limits.MaxScanBytes {
+		return outcomeNone(reader.bytesRead)
 	}
 
 	result, err := scanOpenFile(ctx, s.FS, path, file, reader, before, plan, limits, isCandidate)
@@ -966,12 +1030,17 @@ func (s *Scanner) ReadSuffixWith(
 	}
 	switch result.stop {
 	case StopCompleteNoCandidate:
+		if plan.OverCap {
+			return storeOverCap(cache, identity, before, reader, now, limits)
+		}
 		if result.complete {
 			rs := readSetFromScan(&result, limits)
 			return s.fullObservation(ctx, cache, path, file, reader, before, identity, purpose, rs, now, limits, isCandidate)
 		}
 		return failedClosed(cache, identity, reader)
-	case StopScanLimit, StopLineTooLong:
+	case StopScanLimit:
+		return storeOverCap(cache, identity, before, reader, now, limits)
+	case StopLineTooLong:
 		return failedClosed(cache, identity, reader)
 	case StopCandidate:
 	default:
@@ -1137,6 +1206,7 @@ func (s *Scanner) commitReadSetEntry(
 		state,
 		candidate,
 		now,
+		s.Clock.Now().Unix(),
 		limits,
 	)
 	return true

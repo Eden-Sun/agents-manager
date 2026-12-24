@@ -324,6 +324,7 @@ func scanFileDirect(
 			state,
 			candidateOffsets{},
 			now,
+			0,
 			limits,
 		)
 	}
