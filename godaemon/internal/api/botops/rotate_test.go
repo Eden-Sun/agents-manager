@@ -334,3 +334,57 @@ func TestRotateNeverLeaksCredentialsToResponseLogEventsOrIntent(t *testing.T) {
 		t.Fatal("response JSON carries a credential")
 	}
 }
+
+func TestRotateDrainDoesNotBlockBotLock(t *testing.T) {
+	w := newRotateWorld(t, false)
+	if err := w.gate.Reserve("b1", "spawn-1", time.Minute, nil); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.rotate()
+		done <- err
+	}()
+	lockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	guard, err := w.rt.Locks.LockBot(lockCtx, "b1")
+	if err != nil {
+		t.Fatalf("bot lock must be free while rotation drains: %v", err)
+	}
+	guard.Unlock()
+	w.gate.Release("b1", "spawn-1")
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("rotate after release: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("rotation never proceeded after drain")
+	}
+	if w.token() == oldFakeToken {
+		t.Fatal("token must be replaced after drain")
+	}
+}
+
+func TestRotateClientCancelDuringDrainAbortsCleanly(t *testing.T) {
+	w := newRotateWorld(t, false)
+	if err := w.gate.Reserve("b1", "spawn-1", time.Minute, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+	_, err := rotateCredential(ctx, w.rt, request{id: "b1", principal: auth.Principal{Kind: auth.User}})
+	reason, _ := lcReason(t, err)
+	if reason != "credential_rotation_aborted" {
+		t.Fatalf("reason=%s err=%v", reason, err)
+	}
+	if w.token() != oldFakeToken {
+		t.Fatal("aborted rotation must not change the token")
+	}
+	if err := w.gate.Reserve("b1", "after-abort", time.Minute, nil); err != nil {
+		t.Fatalf("fence must be cleared after abort: %v", err)
+	}
+}

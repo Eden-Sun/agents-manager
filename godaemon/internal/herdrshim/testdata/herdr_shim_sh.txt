@@ -262,7 +262,8 @@ am_spawn_finish() {
     _rc=$?
     _code=$(printf '%s\n' "$_out" | tail -n 1)
     if [ "$_rc" -ne 0 ] || [ "$_code" != 200 ]; then
-        printf 'agents-manager: 新 pane 尚未登記，保留 spawn fence 以免憑證失效；請回報 daemon 狀態\n' >&2
+        _finish_error=$(printf '%s\n' "$_out" | sed '$d' | jq -r '.error | strings' 2>/dev/null)
+        printf 'agents-manager: 新 pane 尚未登記（%s），保留 spawn fence 以免憑證失效；請回報 daemon 狀態\n' "${_finish_error:-daemon 拒絕 finish}" >&2
         return 75
     fi
     return 0

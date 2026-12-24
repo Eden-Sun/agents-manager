@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -90,6 +91,9 @@ func (g *Gate) sweep(bot string, now time.Time) {
 	ps := g.permits[bot]
 	for id, p := range ps {
 		if !p.aliveAt(now, deadline) {
+			if p.finishing && !deadline.IsZero() && !now.Before(deadline) {
+				slog.Warn("spawn permit expired at the rotation drain deadline", "bot", bot, "permit", id)
+			}
 			delete(ps, id)
 		}
 	}
@@ -130,6 +134,16 @@ func (g *Gate) WaitDrain(ctx context.Context, bot string) bool {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
+}
+
+func (g *Gate) Rotating(bot string) bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	_, ok := g.rotating[bot]
+	return ok
 }
 
 func (g *Gate) EndRotation(bot string) {

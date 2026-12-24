@@ -53,17 +53,23 @@ func rotateCredential(ctx context.Context, rt *Runtime, q request) (map[string]a
 }
 
 func commitRotation(ctx context.Context, rt *Runtime, id string) (string, error) {
-	guard, err := rt.Locks.LockBot(ctx, id)
-	if err != nil {
-		return "", up(err)
-	}
-	defer guard.Unlock()
 	fence, err := relay.BeginRotationFence(rt.Spawns, id)
 	if err != nil {
 		return "", fenceConflict(err, id)
 	}
 	defer fence.Close()
 	rt.Spawns.WaitDrain(ctx, id)
+	if ctx.Err() != nil {
+		return "", conflict("credential_rotation_aborted", map[string]any{"bot_id": id})
+	}
+	guard, err := rt.Locks.LockBot(ctx, id)
+	if err != nil {
+		return "", up(err)
+	}
+	defer guard.Unlock()
+	if !rt.Spawns.Rotating(id) {
+		return "", fenceConflict(relay.ErrRotationPending, id)
+	}
 	var intent string
 	err = rt.Store.Write(ctx, func(c db.CoreConn) error {
 		bot, err := db.Fetch[db.Bot](ctx, c, id)
