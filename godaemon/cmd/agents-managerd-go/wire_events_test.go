@@ -25,6 +25,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
@@ -170,23 +171,18 @@ func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 
 const wsTestToken = "ws-wiring-token"
 
-func wsRig(t *testing.T) (*core, string, *[]string) {
+func wsRig(t *testing.T) (*core, string, *depstest.Unhandled) {
 	t.Helper()
-	var seen []string
-	deps.Configure(deps.Deps{UIToken: auth.Fixed(wsTestToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = append(seen, r.Method+" "+r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	seen := depstest.Live(t, deps.Deps{UIToken: auth.Fixed(wsTestToken)})
 	t.Cleanup(func() { liveWS.Store(nil) })
 	t.Cleanup(func() { deps.SetEmitter(nil) })
 	c := shadowCore(t, nil)
 	srv := httptest.NewServer(routes.Handler(http.NotFoundHandler()))
 	t.Cleanup(srv.Close)
-	return c, srv.URL, &seen
+	return c, srv.URL, seen
 }
 
-func TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished(t *testing.T) {
+func TestWSIsUnhandledUntilTheCoreIsPublishedAndThenServedByGo(t *testing.T) {
 	c, url, seen := wsRig(t)
 	listeners := c.bus.Listeners()
 	dial := func() (*websocket.Conn, int) {
@@ -200,39 +196,21 @@ func TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished(t *testing.T) {
 		t.Cleanup(func() { _ = conn.CloseNow() })
 		return conn, http.StatusSwitchingProtocols
 	}
-	cases := []struct {
-		name    string
-		groups  string
-		publish bool
-	}{
-		{"group off, core not published", "", false},
-		{"group on, core not published", wsGroup, false},
-		{"group off, core published", "drafts,outbox", true},
+	liveWS.Store(nil)
+	if _, code := dial(); code != http.StatusBadGateway || !reflect.DeepEqual(seen.Seen(), []string{"GET /ws"}) {
+		t.Fatalf("core not published: /ws must be left unhandled, got %d %v", code, seen.Seen())
 	}
-	for _, tc := range cases {
-		t.Setenv(deps.P2GroupsEnv, tc.groups)
-		liveWS.Store(nil)
-		if tc.publish {
-			c.publishWS()
-		}
-		*seen = nil
-		if _, code := dial(); code != http.StatusTeapot || !reflect.DeepEqual(*seen, []string{"GET /ws"}) {
-			t.Fatalf("%s: /ws must go to Rust untouched, got %d %v", tc.name, code, *seen)
-		}
-		if n := c.bus.Listeners(); n != listeners {
-			t.Fatalf("%s: proxy must not add a listener, got %d want %d", tc.name, n, listeners)
-		}
+	if n := c.bus.Listeners(); n != listeners {
+		t.Fatalf("core not published: an unhandled /ws must not add a listener, got %d want %d", n, listeners)
 	}
-
-	t.Setenv(deps.P2GroupsEnv, wsGroup)
+	seen.Reset()
 	c.publishWS()
-	*seen = nil
 	if err := c.bus.Emit(context.Background(), "projects_changed", map[string]any{"n": 1}); err != nil {
 		t.Fatal(err)
 	}
 	conn, code := dial()
-	if code != http.StatusSwitchingProtocols || len(*seen) != 0 {
-		t.Fatalf("with the group on Go must serve /ws itself, got %d %v", code, *seen)
+	if code != http.StatusSwitchingProtocols || len(seen.Seen()) != 0 {
+		t.Fatalf("once the core is published Go must serve /ws itself, got %d %v", code, seen.Seen())
 	}
 	conn.SetReadLimit(-1)
 	_, frame, err := conn.Read(testCtx(t))
@@ -260,19 +238,13 @@ func TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished(t *testing.T) {
 			t.Fatalf("missing or mixed credentials must be rejected: %v", err)
 		}
 	}
-	if len(*seen) != 0 {
-		t.Fatalf("a refused connection must not fall through to Rust, got %v", *seen)
+	if len(seen.Seen()) != 0 {
+		t.Fatalf("a refused connection must not be left unhandled, got %v", seen.Seen())
 	}
 }
 
-func TestWriteRoutesEmitOnTheGoBusOnlyWhenGoServesWS(t *testing.T) {
+func TestWriteRoutesEmitOnTheGoBusOnceGoServesWS(t *testing.T) {
 	c, _, _ := wsRig(t)
-	t.Setenv(deps.P2GroupsEnv, "drafts")
-	c.publishWS()
-	if deps.CanEmit() {
-		t.Fatal("with the ws group off the emitter must stay whatever main configured")
-	}
-	t.Setenv(deps.P2GroupsEnv, "drafts,"+wsGroup)
 	c.publishWS()
 	deps.EmitAfterCommit("drafts_changed", map[string]any{"key": "bot:b1"})()
 	backlog, _ := c.bus.Backlog(0)
