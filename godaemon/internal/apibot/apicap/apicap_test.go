@@ -47,7 +47,7 @@ func TestTheClaudeTotalCapFailsOnceSpentPassesIt(t *testing.T) {
 	attempt(t, st, "a1", "anthropic", "recorded", 1_500_000, 1_500_000, "2026-11-02T00:00:00Z")
 	attempt(t, st, "a0", "anthropic", "recorded", 9_000_000, 9_000_000, "2026-10-01T00:00:00Z")
 	reached, capUSD, spentUSD, err := c.TotalCapReached(bg, "claude-api")
-	if err != nil || !reached || capUSD != "1" || spentUSD != "1.5" || ReachedError(capUSD, spentUSD) != "api_total_cap_reached:cap=1:spent=1.5" {
+	if err != nil || !reached || capUSD != "1" || spentUSD != "1.5" {
 		t.Fatal(reached, capUSD, spentUSD, err)
 	}
 	if reached, _, _, _ := c.TotalCapReached(bg, "openai-api"); reached {

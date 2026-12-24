@@ -80,10 +80,6 @@ func (c Checker) TotalCapReached(ctx context.Context, kind string) (bool, string
 	return true, runner.FormatUSDPretty(capUSD), runner.FormatUSDPretty(spentUSD), nil
 }
 
-func ReachedError(capUSD, spentUSD string) string {
-	return "api_total_cap_reached:cap=" + capUSD + ":spent=" + spentUSD
-}
-
 type Starts struct {
 	API start.APIBots
 }

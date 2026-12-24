@@ -6,36 +6,6 @@ import (
 	"strings"
 )
 
-func satAdd(a, b int64) int64 {
-	if b > 0 && a > math.MaxInt64-b {
-		return math.MaxInt64
-	}
-	return a + b
-}
-
-type Refused struct {
-	CapUSD   float64
-	SpentUSD float64
-}
-
-func Check(spentMicrousd, reserveMicrousd int64, capUSD *float64, since *string) *Refused {
-	if capUSD == nil || *capUSD < 0 || since == nil || *since == "" {
-		return nil
-	}
-	capMicro := int64(math.Round(*capUSD * 1_000_000))
-	if satAdd(spentMicrousd, max(reserveMicrousd, 0)) > capMicro {
-		return &Refused{CapUSD: *capUSD, SpentUSD: float64(spentMicrousd) / 1_000_000}
-	}
-	return nil
-}
-
-func CheckMicro(spentMicrousd, reserveMicrousd, capMicrousd int64) *Refused {
-	if satAdd(spentMicrousd, max(reserveMicrousd, 0)) > capMicrousd {
-		return &Refused{CapUSD: float64(capMicrousd) / 1_000_000, SpentUSD: float64(spentMicrousd) / 1_000_000}
-	}
-	return nil
-}
-
 type Optional[T any] struct {
 	Present bool
 	Value   *T

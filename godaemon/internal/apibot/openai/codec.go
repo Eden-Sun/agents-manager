@@ -1097,17 +1097,6 @@ func ClassifyHTTP(status int, body string, retryAfter *string) ErrorClass {
 	}
 }
 
-type TransportFailure int
-
-const (
-	TransportTimeout TransportFailure = iota + 1
-	TransportDisconnected
-)
-
-func ClassifyTransport(_ TransportFailure) ErrorClass {
-	return ErrorClass{Kind: ErrClassUnknown}
-}
-
 func memberExists(v any, key string) (any, bool) {
 	m, ok := v.(map[string]any)
 	if !ok {

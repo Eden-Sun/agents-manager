@@ -751,11 +751,6 @@ func TestHTTPErrorsAreClassifiedByKind(t *testing.T) {
 			t.Fatalf("status %d should be OutcomeUnknown", s)
 		}
 	}
-	for _, f := range []TransportFailure{TransportTimeout, TransportDisconnected} {
-		if !ClassifyTransport(f).OutcomeUnknown() {
-			t.Fatalf("transport %d should be OutcomeUnknown", f)
-		}
-	}
 	for _, c := range []ErrorClass{
 		{Kind: ErrClassAuth},
 		{Kind: ErrClassPermission},
