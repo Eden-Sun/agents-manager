@@ -352,6 +352,41 @@ func TestLocalEditorAtomicReplaceKeepsModeAndChangesInode(t *testing.T) {
 	}
 }
 
+func TestLocalEditorViewIgnoresAppendDuringRead(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "log.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appendOnce := func() {
+		f, err := os.OpenFile(target, os.O_WRONLY|os.O_APPEND, 0)
+		if err != nil {
+			return
+		}
+		_, _ = f.WriteString("three\n")
+		_ = f.Close()
+	}
+	prev := duringLocalRead
+	duringLocalRead = appendOnce
+	t.Cleanup(func() { duringLocalRead = prev })
+	l := newLocalFor(t, dir, &fakeSandbox{})
+	if got := mustEdit(t, l, map[string]any{"command": "view", "path": "log.txt"}); got != "1\tone\n2\ttwo\n" {
+		t.Fatalf("view during append = %q", got)
+	}
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edit(t, l, map[string]any{"command": "str_replace", "path": "log.txt", "old_str": "two", "new_str": "TWO"}); err == nil || err.Error() != "file changed during edit" {
+		t.Fatalf("edit during append error = %v; want file changed during edit", err)
+	}
+	if raw, _ := os.ReadFile(target); string(raw) != "one\ntwo\nthree\n" {
+		t.Fatalf("appended content = %q", raw)
+	}
+	if got := dirNames(t, dir); got != "log.txt" {
+		t.Fatalf("edit left entries behind: %v", got)
+	}
+}
+
 func TestLocalEditorRejectsChangeDuringEdit(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "f.txt")

@@ -54,15 +54,19 @@ type readReply struct {
 }
 
 func statFingerprint(name string) string {
-	return "if stat -c %s -- \"$p\" >/dev/null 2>&1; then " + name + "=$(stat -c '%d:%i:%s:%Y:%h:%a:%u:%g' -- \"$p\"); else " + name + "=$(stat -f '%d:%i:%z:%m:%l:%Lp:%u:%g' -- \"$p\"); fi"
+	return fmt.Sprintf("if stat -L -c %%s -- \"$p\" >/dev/null 2>&1; then %s=$(stat -L -c '%%d:%%i:%%s:%%Y:%%h:%%a:%%u:%%g' -- \"$p\"); ns=$(stat -L -c %%y -- \"$p\" 2>/dev/null | tr -d ' :'); %s=\"$%s:$ns\"; else %s=$(stat -L -f '%%d:%%i:%%z:%%m:%%l:%%Lp:%%u:%%g' -- \"$p\"); fi", name, name, name, name)
+}
+
+func statOwnTemp() string {
+	return "if stat -L -c %s -- \"$p\" >/dev/null 2>&1; then town=$(stat -L -c '%u:%g' -- \"$t\"); else town=$(stat -L -f '%u:%g' -- \"$t\"); fi"
 }
 
 func statModeOwn() string {
-	return "if stat -c %s -- \"$p\" >/dev/null 2>&1; then mode=$(stat -c %a -- \"$p\"); own=$(stat -c '%u:%g' -- \"$p\"); else mode=$(stat -f %Lp -- \"$p\"); own=$(stat -f '%u:%g' -- \"$p\"); fi"
+	return "if stat -L -c %s -- \"$p\" >/dev/null 2>&1; then mode=$(stat -L -c %a -- \"$p\"); own=$(stat -L -c '%u:%g' -- \"$p\"); else mode=$(stat -L -f %Lp -- \"$p\"); own=$(stat -L -f '%u:%g' -- \"$p\"); fi"
 }
 
 func statLinks(name string) string {
-	return "if stat -c %s -- \"$p\" >/dev/null 2>&1; then " + name + "=$(stat -c %h -- \"$p\"); else " + name + "=$(stat -f %l -- \"$p\"); fi"
+	return "if stat -L -c %s -- \"$p\" >/dev/null 2>&1; then " + name + "=$(stat -L -c %h -- \"$p\"); else " + name + "=$(stat -L -f %l -- \"$p\"); fi"
 }
 
 func readScript(root, rel string) string {
@@ -132,8 +136,10 @@ func createScript(root, rel string, size int) string {
 func replaceScript(root, rel string, size int, fp string) string {
 	return strings.Join([]string{
 		"p=" + shellPath(joinRoot(root, rel)),
+		`[ -e "$p" ] || [ -L "$p" ] || { echo AM_MISSING; exit 0; }`,
+		`hops=0`,
+		`while [ -L "$p" ]; do hops=$((hops + 1)); [ "$hops" -gt 40 ] && { echo AM_FAIL; exit 0; }; d=$(dirname -- "$p"); b=$(basename -- "$p"); td=$(cd -- "$d" 2>/dev/null && pwd -P) || { echo AM_FAIL; exit 0; }; link=$(readlink -- "$td/$b") || { echo AM_FAIL; exit 0; }; case "$link" in /*) p=$link ;; *) p="$td/$link" ;; esac; done`,
 		`[ -f "$p" ] || { echo AM_MISSING; exit 0; }`,
-		`[ ! -L "$p" ] || { echo AM_CHANGED; exit 0; }`,
 		statLinks("nl"),
 		`[ "$nl" = "1" ] || { echo AM_CHANGED; exit 0; }`,
 		"exp=" + hosts.SHQuote(fp),
@@ -144,8 +150,10 @@ func replaceScript(root, rel string, size int, fp string) string {
 		`cat > "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
 		`[ "$(wc -c < "$t" | tr -d ' ')" = "` + strconv.Itoa(size) + `" ] || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
 		statModeOwn(),
-		`chmod "$mode" "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
 		`chown "$own" "$t" 2>/dev/null || true`,
+		`chmod "$mode" "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		statOwnTemp(),
+		`[ "$town" = "$own" ] || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
 		statFingerprint("fpnow"),
 		`if [ -n "$exp" ] && [ "$fpnow" != "$exp" ]; then rm -f -- "$t"; echo AM_CHANGED; exit 0; fi`,
 		`mv -- "$t" "$p" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,

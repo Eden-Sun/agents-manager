@@ -78,7 +78,7 @@ func within(root, path string) bool {
 	return path == root || strings.HasPrefix(path, strings.TrimRight(root, "/")+"/")
 }
 
-func (e *localEditor) open(path string, create, write bool) (*os.File, error) {
+func (e *localEditor) open(path string, write bool) (*os.File, error) {
 	parts, err := e.parts(path)
 	if err != nil {
 		return nil, err
@@ -94,11 +94,7 @@ func (e *localEditor) open(path string, create, write bool) (*os.File, error) {
 		return os.NewFile(uintptr(fd), e.root), nil
 	}
 	candidate := filepath.Join(append([]string{e.root}, parts...)...)
-	target := candidate
-	if create {
-		target = filepath.Dir(candidate)
-	}
-	checked, err := filepath.EvalSymlinks(target)
+	checked, err := filepath.EvalSymlinks(candidate)
 	if err != nil {
 		return nil, errors.New("path cannot be resolved")
 	}
@@ -114,14 +110,12 @@ func (e *localEditor) open(path string, create, write bool) (*os.File, error) {
 		switch {
 		case i+1 != len(parts):
 			flags |= unix.O_RDONLY | unix.O_DIRECTORY
-		case create:
-			flags |= unix.O_WRONLY | unix.O_CREAT | unix.O_EXCL
 		case write:
 			flags |= unix.O_RDWR
 		default:
 			flags |= unix.O_RDONLY
 		}
-		next, err := unix.Openat(fd, part, flags, 0o600)
+		next, err := unix.Openat(fd, part, flags, 0)
 		unix.Close(fd)
 		if err != nil {
 			return nil, errors.New("path open refused")
@@ -173,6 +167,8 @@ var tempSeq atomic.Uint64
 
 var beforeAtomicReplace = func() {}
 
+var duringLocalRead = func() {}
+
 func (e *localEditor) openParent(parts []string) (*os.File, error) {
 	fd, err := unix.FcntlInt(e.dir.Fd(), unix.F_DUPFD_CLOEXEC, 3)
 	if err != nil {
@@ -189,10 +185,10 @@ func (e *localEditor) openParent(parts []string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), filepath.Join(append([]string{e.root}, parts[:len(parts)-1]...)...)), nil
 }
 
-func writeTemp(parent *os.File, base, data string) (string, error) {
+func writeTemp(parent *os.File, data string) (string, error) {
 	pfd := int(parent.Fd())
 	for range 100 {
-		tmp := fmt.Sprintf(".%s.am-tmp.%d.%d", base, unix.Getpid(), tempSeq.Add(1))
+		tmp := fmt.Sprintf(".am-tmp.%d.%d", unix.Getpid(), tempSeq.Add(1))
 		fd, err := unix.Openat(pfd, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 		if errors.Is(err, unix.EEXIST) {
 			continue
@@ -243,7 +239,7 @@ func (e *localEditor) replaceFile(path, data string, orig fileSnapshot) error {
 	pfd := int(parent.Fd())
 	base := parts[len(parts)-1]
 	beforeAtomicReplace()
-	tmp, err := writeTemp(parent, base, data)
+	tmp, err := writeTemp(parent, data)
 	if err != nil {
 		return err
 	}
@@ -255,11 +251,13 @@ func (e *localEditor) replaceFile(path, data string, orig fileSnapshot) error {
 	if err != nil {
 		return fail("file write failed")
 	}
+	_ = unix.Fchown(tfd, int(orig.uid), int(orig.gid))
 	if err := unix.Fchmod(tfd, orig.mode&0o7777); err != nil {
 		unix.Close(tfd)
 		return fail("file write failed")
 	}
-	if err := unix.Fchown(tfd, int(orig.uid), int(orig.gid)); err != nil && orig.uid != uint32(unix.Geteuid()) {
+	var tst unix.Stat_t
+	if err := unix.Fstat(tfd, &tst); err != nil || uint32(tst.Uid) != orig.uid || uint32(tst.Gid) != orig.gid {
 		unix.Close(tfd)
 		return fail("file write failed")
 	}
@@ -304,7 +302,7 @@ func (e *localEditor) createFile(path, content string) (string, error) {
 	defer parent.Close()
 	pfd := int(parent.Fd())
 	base := parts[len(parts)-1]
-	tmp, err := writeTemp(parent, base, content)
+	tmp, err := writeTemp(parent, content)
 	if err != nil {
 		return "", err
 	}
@@ -356,7 +354,7 @@ func (e *localEditor) execute(in map[string]any) (string, error) {
 	if create {
 		return e.createFile(path, content)
 	}
-	file, err := e.open(path, create, command != "view")
+	file, err := e.open(path, command != "view")
 	if err != nil {
 		return "", err
 	}
@@ -385,11 +383,12 @@ func (e *localEditor) execute(in map[string]any) (string, error) {
 	if len(raw) > maxFile {
 		return "", errors.New("file size limit exceeded")
 	}
+	duringLocalRead()
 	after, ok := snapshotOfFile(file)
 	if !ok {
 		return "", errors.New("file read failed or not UTF-8")
 	}
-	if before != after {
+	if command != "view" && before != after {
 		return "", errors.New("file changed during edit")
 	}
 	text := string(raw)

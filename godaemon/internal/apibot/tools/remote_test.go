@@ -740,6 +740,113 @@ func TestRemoteEditRejectsTargetChangedAfterRead(t *testing.T) {
 	}
 }
 
+func TestRemoteEditThroughSymlinkKeepsLinkAndUpdatesTarget(t *testing.T) {
+	proj := t.TempDir()
+	sub := filepath.Join(proj, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(sub, "real.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(proj, "link.txt")
+	if err := os.Symlink("sub/real.txt", link); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestRemote(t, proj, &shellPort{}, true)
+	if out, err := r.Execute(context.Background(), Call{Name: editorTool, Input: decodeInput(t, `{"command":"str_replace","path":"link.txt","old_str":"two","new_str":"TWO"}`)}); err != nil || out != "updated" {
+		t.Fatalf("str_replace through symlink: %q, %v", out, err)
+	}
+	st, err := os.Lstat(link)
+	if err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("link.txt is no longer a symlink: %v %v", st, err)
+	}
+	if dest, _ := os.Readlink(link); dest != "sub/real.txt" {
+		t.Fatalf("link target = %q; want sub/real.txt", dest)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "one\nTWO\n" {
+		t.Fatalf("target content = %q", got)
+	}
+	info, err := os.Stat(target)
+	if err != nil || info.Mode().Perm() != 0o640 {
+		t.Fatalf("target mode = %v, %v; want 640", info.Mode(), err)
+	}
+	if got := dirNames(t, proj); got != "link.txt,sub" {
+		t.Fatalf("project entries changed: %v", got)
+	}
+	if got := dirNames(t, sub); got != "real.txt" {
+		t.Fatalf("target dir entries changed: %v", got)
+	}
+}
+
+func TestEditorScriptsRunUnderDashAndBash(t *testing.T) {
+	for _, shell := range []string{"dash", "bash"} {
+		shell := shell
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not available", shell)
+			}
+			proj := t.TempDir()
+			sub := filepath.Join(proj, "sub")
+			if err := os.Mkdir(sub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(sub, "real.txt")
+			if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("sub/real.txt", filepath.Join(proj, "link.txt")); err != nil {
+				t.Fatal(err)
+			}
+			script := func(s string) string {
+				t.Helper()
+				cmd := exec.Command(shell, "-s")
+				cmd.Stdin = strings.NewReader(s)
+				var out bytes.Buffer
+				cmd.Stdout = &out
+				if err := cmd.Run(); err != nil {
+					t.Fatalf("%s script must exit 0: %v", shell, err)
+				}
+				return out.String()
+			}
+			withStdin := func(s, data string) string {
+				t.Helper()
+				cmd := exec.Command(shell, "-c", s)
+				cmd.Stdin = strings.NewReader(data)
+				var out bytes.Buffer
+				cmd.Stdout = &out
+				if err := cmd.Run(); err != nil {
+					t.Fatal(err)
+				}
+				return out.String()
+			}
+			reply, err := parseReadReply(script(readScript(proj, "link.txt")))
+			if err != nil || reply.kind != readFile {
+				t.Fatalf("read through symlink: %+v, %v", reply, err)
+			}
+			if err := parseWriteReply(withStdin(replaceScript(proj, "link.txt", len("one\nTWO\n"), reply.fp), "one\nTWO\n")); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(target); string(got) != "one\nTWO\n" {
+				t.Fatalf("target content = %q", got)
+			}
+			if st, err := os.Lstat(filepath.Join(proj, "link.txt")); err != nil || st.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("link.txt is no longer a symlink: %v, %v", st, err)
+			}
+			if err := parseWriteReply(withStdin(createScript(proj, "sub/new.txt", len("hi\n")), "hi\n")); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(filepath.Join(proj, "sub", "new.txt")); string(got) != "hi\n" {
+				t.Fatalf("created content = %q", got)
+			}
+			if got := dirNames(t, sub); got != "new.txt,real.txt" {
+				t.Fatalf("target dir entries changed: %v", got)
+			}
+		})
+	}
+}
+
 func TestRemoteEditKeepsPermissionsAndLeavesNoTemp(t *testing.T) {
 	proj := t.TempDir()
 	target := filepath.Join(proj, "f.txt")
