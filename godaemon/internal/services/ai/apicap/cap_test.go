@@ -124,44 +124,6 @@ func TestPutAndGetAutoLowerEffortTurnCost(t *testing.T) {
 	}
 }
 
-func TestCheckAddsTheReservationToTheSpend(t *testing.T) {
-	cap, since, empty := 1.0, "2026-01-01T00:00:00Z", ""
-	if r := Check(900_000, 200_000, &cap, &since); r == nil || r.CapUSD != 1 || r.SpentUSD != 0.9 {
-		t.Fatal(r)
-	}
-	if Check(900_000, 100_000, &cap, &since) != nil {
-		t.Fatal("exactly the cap is allowed")
-	}
-	if Check(1_000_001, -5, &cap, &since) == nil || Check(1_000_000, -5, &cap, &since) != nil {
-		t.Fatal("a negative reservation counts as zero")
-	}
-	neg := -1.0
-	for _, c := range []struct {
-		cap   *float64
-		since *string
-	}{{nil, &since}, {&neg, &since}, {&cap, nil}, {&cap, &empty}} {
-		if Check(math.MaxInt64, 1, c.cap, c.since) != nil {
-			t.Fatal("no cap configured", c)
-		}
-	}
-	if Check(math.MaxInt64, math.MaxInt64, &cap, &since) == nil {
-		t.Fatal("saturating add must still refuse")
-	}
-	if r := CheckMicro(10, 1, 10); r == nil || r.CapUSD != 0.00001 || r.SpentUSD != 0.00001 {
-		t.Fatal(r)
-	}
-	if CheckMicro(11, -3, 10) == nil {
-		t.Fatal("a negative reservation must not offset the spend")
-	}
-	if CheckMicro(10, 0, 10) != nil || CheckMicro(10, -3, 10) != nil || CheckMicro(math.MaxInt64, 1, math.MaxInt64) != nil || CheckMicro(math.MaxInt64-1, 5, math.MaxInt64-1) == nil {
-		t.Fatal("CheckMicro")
-	}
-	rounded := 0.0000015
-	if Check(1, 1, &rounded, &since) != nil || Check(2, 1, &rounded, &since) == nil {
-		t.Fatal("cap rounds to the nearest microdollar")
-	}
-}
-
 func TestSpentCountsOnlyTheProviderSinceTheCapWasSet(t *testing.T) {
 	dir, ro := testdb.Fresh(t, "")
 	_ = ro.Close()

@@ -54,7 +54,6 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Of[SettleHooks]("SettleHooks"),
 		redactguard.Exempt[Completion]("Completion", "closed enum of package constants; no code builds it from input"),
 		redactguard.Of[ConfigKeySource]("ConfigKeySource"),
-		redactguard.Of[Events]("Events"),
 		redactguard.Of[ExplicitRetireGuard]("ExplicitRetireGuard"),
 		redactguard.Of[Finalized]("Finalized"),
 		redactguard.Of[FullKey]("FullKey"),

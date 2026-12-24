@@ -3,69 +3,10 @@ package runtime
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
-
-type recorder struct {
-	mu     sync.Mutex
-	events []string
-}
-
-func (r *recorder) add(s string) {
-	r.mu.Lock()
-	r.events = append(r.events, s)
-	r.mu.Unlock()
-}
-
-func (r *recorder) EmitMessageAdded(_ context.Context, bot ports.BotID, m db.Message) {
-	r.add("message:" + bot + ":" + m.ID)
-}
-
-type turnRecorder struct {
-	*recorder
-	err error
-}
-
-func (turnRecorder) PortMode() ports.Mode                           { return ports.ModeLive }
-func (turnRecorder) Publish(context.Context, ports.TurnEvent) error { return nil }
-func (t turnRecorder) TurnChanged(_ context.Context, turn ports.TurnID) error {
-	t.add("turn:" + turn)
-	return t.err
-}
-
-type statusRecorder struct {
-	ports.EventSink
-	*recorder
-}
-
-func (s statusRecorder) BotStatusChanged(_ context.Context, bot ports.BotID) error {
-	s.add("status:" + bot)
-	return nil
-}
-
-func TestEventsForwardsToTheThreePorts(t *testing.T) {
-	t.Parallel()
-	rec := &recorder{}
-	e := Events{Messages: rec, Turns: turnRecorder{recorder: rec}, Sink: statusRecorder{recorder: rec}}
-	e.EmitMessageAdded(context.Background(), "b", db.Message{ID: "m"})
-	e.EmitTurn(context.Background(), "t")
-	if err := e.BotStatusChanged(context.Background(), "b"); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"message:b:m", "turn:t", "status:b"}
-	for i, w := range want {
-		if rec.events[i] != w {
-			t.Fatalf("%v", rec.events)
-		}
-	}
-	failing := Events{Turns: turnRecorder{recorder: rec, err: errors.New("down")}}
-	failing.EmitTurn(context.Background(), "t2")
-}
 
 func TestSweeperEnvReadsTheRuntime(t *testing.T) {
 	t.Parallel()

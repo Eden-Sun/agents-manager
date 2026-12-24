@@ -165,20 +165,6 @@ func TestRequestEnvelopeOfRejectsForeignRequests(t *testing.T) {
 	}
 }
 
-func TestFailClosedRefusesReservationAndSettlementWithoutTouchingTheRequest(t *testing.T) {
-	var p QuoteProvider = FailClosed{}
-	env, err := NewRequestEnvelope(DefaultOptions(), "system", quoteMessages())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Reserve(env); !errors.Is(err, &QuoteError{Kind: QuoteUnapproved}) {
-		t.Fatalf("reserve: %v", err)
-	}
-	if _, err := p.Settle(env, Response{}); !errors.Is(err, &QuoteError{Kind: QuoteUnapproved}) {
-		t.Fatalf("settle: %v", err)
-	}
-}
-
 func TestEnvelopeLogsCarryNoPromptText(t *testing.T) {
 	const secret = "SECRET-ENVELOPE-PROMPT-940"
 	env, err := NewRequestEnvelope(DefaultOptions(), "system", []Message{{Role: "user", Content: secret}})

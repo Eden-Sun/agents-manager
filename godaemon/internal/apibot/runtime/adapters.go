@@ -14,34 +14,6 @@ type MessageEmitter interface {
 	EmitMessageAdded(ctx context.Context, bot ports.BotID, m db.Message)
 }
 
-type Events struct {
-	Messages MessageEmitter
-	Turns    ports.TurnEvents
-	Sink     ports.EventSink
-}
-
-var _ runner.Events = Events{}
-
-func (e Events) EmitMessageAdded(ctx context.Context, bot string, m db.Message) {
-	e.Messages.EmitMessageAdded(ctx, bot, m)
-}
-
-func (e Events) EmitTurn(ctx context.Context, turnID string) {
-	if err := e.Turns.TurnChanged(ctx, turnID); err != nil {
-		slog.Warn("turn event not emitted", "turn", turnID, "error_code", "api_turn_event")
-	}
-}
-
-func (e Events) BotStatusChanged(ctx context.Context, bot string) error {
-	return e.Sink.BotStatusChanged(ctx, bot)
-}
-
-func (e Events) String() string { return "Events(<ports>)" }
-
-func (e Events) GoString() string { return "runtime.Events(<ports>)" }
-
-func (e Events) LogValue() slog.Value { return slog.StringValue("Events(<ports>)") }
-
 type SweeperEnv struct {
 	Runtime     *Runtime
 	TurnTimeout func(ctx context.Context) uint64

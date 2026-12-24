@@ -176,15 +176,3 @@ func RequestEnvelopeOf(request QuotedRequest) (*RequestEnvelope, error) {
 	}
 	return env, nil
 }
-
-type FailClosed struct{}
-
-var _ QuoteProvider = FailClosed{}
-
-func (FailClosed) Reserve(QuotedRequest) (ReservationQuote, error) {
-	return ReservationQuote{}, &QuoteError{Kind: QuoteUnapproved}
-}
-
-func (FailClosed) Settle(QuotedRequest, Response) (UsageQuote, error) {
-	return UsageQuote{}, &QuoteError{Kind: QuoteUnapproved}
-}
