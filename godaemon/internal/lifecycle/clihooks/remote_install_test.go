@@ -71,12 +71,56 @@ func growJSON(text string) string {
 	return `{"padding":"` + strings.Repeat("x", remoteReadLimit-len(text)-80) + `",` + text[1:]
 }
 
+func writeRemoteGuard(t *testing.T, home string, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(home, ".config", "agents-manager", "kill-guard.sh")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestRemoteAgyRefusesToInstallWhenTheGuardScriptIsMissingOrNotExecutable(t *testing.T) {
+	s, r := newInstallShell(t)
+	hooks := s.home + "/.gemini/config/hooks.json"
+	a := RemoteAgy{Remote: r}
+	if changed, err := a.Install(t.Context(), nil); changed || err == nil || !strings.Contains(err.Error(), "kill-guard.sh") || !strings.Contains(err.Error(), "missing or not executable") {
+		t.Fatalf("missing guard: changed=%v err=%v", changed, err)
+	}
+	guard := writeRemoteGuard(t, s.home, 0600)
+	if changed, err := a.Install(t.Context(), nil); changed || err == nil || !strings.Contains(err.Error(), "kill-guard.sh") {
+		t.Fatalf("guard without the execute bit: changed=%v err=%v", changed, err)
+	}
+	if statErr(hooks) == nil {
+		t.Fatal("hooks.json must not be written when the launch is refused")
+	}
+	if err := os.Chmod(guard, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := a.Install(t.Context(), nil); !changed || err != nil {
+		t.Fatalf("with the guard in place: changed=%v err=%v", changed, err)
+	}
+	if err := os.Chmod(filepath.Join(filepath.Dir(guard), "agy-hook.sh"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Install(t.Context(), nil); err != nil {
+		t.Fatalf("the dispatcher is rewritten executable on every install: %v", err)
+	}
+}
+
 func TestRemoteAgyPreflightsBothMergedFiles(t *testing.T) {
 	for _, file := range []string{"hooks", "settings", "normal"} {
 		t.Run(file, func(t *testing.T) {
 			s, r := newInstallShell(t)
 			hooks := s.home + "/.gemini/config/hooks.json"
 			settings := s.home + "/.gemini/antigravity-cli/settings.json"
+			writeRemoteGuard(t, s.home, 0700)
 			if file == "hooks" {
 				writeFixture(t, hooks, growJSON(`{"extra":true}`))
 			}

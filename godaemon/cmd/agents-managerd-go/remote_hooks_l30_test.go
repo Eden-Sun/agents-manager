@@ -22,6 +22,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/killguard"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
@@ -37,6 +38,22 @@ func (b *remoteBox) root() string {
 
 func (b *remoteBox) startArgs(kind string, autoApprove int64, env map[string]string) []string {
 	b.t.Helper()
+	args, err := b.tryStartArgs(kind, autoApprove, env)
+	if err != nil {
+		b.t.Fatalf("遠端 %s 的啟動注入失敗：%v", kind, err)
+	}
+	return args
+}
+
+func (b *remoteBox) refusedStart(kind string) {
+	b.t.Helper()
+	if args, err := b.tryStartArgs(kind, 0, nil); err == nil || !strings.Contains(err.Error(), "refusing to start agy bot") {
+		b.t.Fatalf("an agy bot must not start without its kill guard: args=%v err=%v", args, err)
+	}
+}
+
+func (b *remoteBox) tryStartArgs(kind string, autoApprove int64, env map[string]string) ([]string, error) {
+	b.t.Helper()
 	ctx := context.Background()
 	if err := b.store.Write(ctx, func(q db.CoreConn) error {
 		_, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO projects (id, path, label, host, created_at) VALUES ('rp','/p','p','gpu','t');
@@ -45,12 +62,8 @@ func (b *remoteBox) startArgs(kind string, autoApprove int64, env map[string]str
 	}); err != nil {
 		b.t.Fatal(err)
 	}
-	args, err := b.lcRun.run.Setup.InjectedArgs(ctx, db.Bot{ID: "rb1", ProjectID: "rp", Name: "remote", Kind: kind, HookToken: "h", EnvJSON: "{}", InjectHooks: 1, AutoApprove: autoApprove},
+	return b.lcRun.run.Setup.InjectedArgs(ctx, db.Bot{ID: "rb1", ProjectID: "rp", Name: "remote", Kind: kind, HookToken: "h", EnvJSON: "{}", InjectHooks: 1, AutoApprove: autoApprove},
 		db.Project{ID: "rp", Path: "/p", Label: "p", Host: "gpu"}, env)
-	if err != nil {
-		b.t.Fatalf("遠端 %s 的啟動注入失敗：%v", kind, err)
-	}
-	return args
 }
 
 func (b *remoteBox) trustStopHook() (int, map[string]any) {
@@ -162,13 +175,11 @@ func TestARemoteAgyStartCreatesPrivateFilesAndKeepsAUsersOwnStatusLine(t *testin
 	}
 }
 
-func TestARemoteAgyStartSurvivesABrokenHooksFileWithoutOverwritingIt(t *testing.T) {
+func TestARemoteAgyStartIsRefusedOnABrokenHooksFileWithoutOverwritingIt(t *testing.T) {
 	b := newRemoteBox(t, "")
 	hooks, settings, dispatcher := b.agyFiles()
 	b.write("home/.gemini/config/hooks.json", "{ not json")
-	if args := b.startArgs("agy", 0, nil); !slices.Equal(args, []string{"--no-server"}) {
-		t.Fatalf("照常啟動：%v", args)
-	}
+	b.refusedStart("agy")
 	if b.read(hooks) != "{ not json" || b.exists(settings) {
 		t.Fatal("讀不懂的檔不覆寫，後面的檔也不寫")
 	}
@@ -184,6 +195,10 @@ func TestEachInstanceGetsItsOwnRemoteAgyDispatcherAndHookName(t *testing.T) {
 	b := newRemoteBox(t, "")
 	b.startArgs("agy", 0, nil)
 	official := &runwire.Base{RT: &b.rt, Auth: b.lcRun.run.Base.Auth}
+	b.write(filepath.Join("home", hosts.RemoteRoot, killguard.RemoteSH), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(b.home, hosts.RemoteRoot, killguard.RemoteSH), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := official.RemoteAgy(b.fence()).Install(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +254,7 @@ func TestARemoteAgyInstallStopsWritingWhenTheHostIsReplacedMidway(t *testing.T) 
 		}
 		return script
 	})
-	b.startArgs("agy", 0, nil)
+	b.refusedStart("agy")
 	if b.sent("AM_UPDATE_OK") != 1 {
 		t.Fatalf("前提：要走到第一次寫入才換代：%d", b.sent("AM_UPDATE_OK"))
 	}
