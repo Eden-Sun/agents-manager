@@ -482,5 +482,13 @@ equals "agm 不在：exit 0" "$RC" "0"
 check  "agm 不在：留一行 log" "agm CLI 不在" "$AGM_DIR/herdr-update.log"
 teardown
 
+setup
+mkdir -p "$AGM_REPO/target/release"
+cp "$AM_BINARY" "$AGM_REPO/target/release/agents-managerd-go"
+unset AM_BINARY
+bash "$SCRIPT"
+check "沒設 AM_BINARY 時用 repo 裡的 Go binary" "已派 AGM 解析" "$AGM_DIR/herdr-update.log"
+teardown
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
