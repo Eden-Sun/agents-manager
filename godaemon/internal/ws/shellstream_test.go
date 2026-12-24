@@ -374,3 +374,25 @@ func TestTheStreamUpgradesARawHTTP11Request(t *testing.T) {
 		t.Fatalf("要升級成 WebSocket: %d", resp.StatusCode)
 	}
 }
+
+func TestARotatedUITokenClosesTheShellStream(t *testing.T) {
+	token, path := fileToken(t)
+	r := newStreamRig(t, Options{
+		UIToken:           token,
+		CheckSession:      func(context.Context) bool { return true },
+		SessionCheckEvery: 5 * time.Millisecond,
+	})
+	c := r.dial(t, "w1:p1", "")
+	readText(t, c)
+	if err := os.WriteFile(path, []byte("rotated-token-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !closedSoon(c) {
+		t.Fatal("a rotated UI token must close the shell stream")
+	}
+	eventually(t, "released", func() bool { return r.h.Connections() == 0 })
+	_, resp, err := websocket.Dial(ctxT(t), r.url+"/api/hosts/local/shells/w1:p1/stream?token=test-token", nil)
+	if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("the old token still opens a shell stream: %v", err)
+	}
+}

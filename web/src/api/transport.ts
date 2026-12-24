@@ -340,11 +340,10 @@ export class HttpTransport implements Transport {
         handlers.onClose(opened)
       }
     }
-    if (this.token) connect()
-    else
-      void this.refreshToken().then(connect, () => {
-        if (!closed) handlers.onClose(false)
-      })
+    void this.refreshToken().then(connect, (e: unknown) => {
+      const rejected = e instanceof ApiError && (e.status === 401 || e.status === 403)
+      if (!closed && !rejected) handlers.onClose(false)
+    })
     return () => {
       closed = true
       const old = sock
