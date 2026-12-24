@@ -359,6 +359,7 @@ export default {
   '啟動': 'Start',
   '按鍵沒有送出去，請查看終端位置後再試。': 'The key was not sent. Check the terminal position and try again.',
   '這次作答的 Run 已經換了（bot 重啟過）或讀不到畫面，什麼都沒送出。': 'This answer run has changed (the Bot may have restarted) or its screen could not be read. Nothing was sent.',
+  'bot 重啟過了，這個答案沒有送出（之後的步驟也停了）；已重新讀取目前的問題，請再答一次。': 'The Bot restarted, so this answer was not sent (later steps stopped too). The current question has been reloaded; answer it again.',
   '畫面在這中間換過了，剛剛那一下沒有送出去——上面是重讀後的選單，請再點一次。': 'The screen changed, so that action was not sent. Review the refreshed menu above and try again.',
   '游標走不到這一項（畫面可能換了），什麼都沒送出。': 'Could not move the cursor to this option (the screen may have changed). Nothing was sent.',
   '移動後畫面不是同一題、游標不在這一項或有選項變了，沒有按 Enter；請查看終端。': 'The question or options changed, or the cursor is no longer on this option. Enter was not pressed; check the terminal.',

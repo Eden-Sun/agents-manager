@@ -9,8 +9,9 @@ export interface RunPin {
 export function runPin(
   readTerminal: () => Promise<TerminalSnapshot>,
   currentRunId: () => string | null | undefined,
+  opts: { from?: string | null; onStale?: () => void } = {},
 ): RunPin {
-  let pinned: string | null = null
+  let pinned: string | null = opts.from ?? null
   let changed = false
   return {
     read: async () => {
@@ -25,6 +26,7 @@ export function runPin(
       if (!seen) return null
       if (pinned === null) pinned = seen
       if (seen !== pinned || (stored !== null && stored !== pinned)) {
+        if (!changed) opts.onStale?.()
         changed = true
         return null
       }

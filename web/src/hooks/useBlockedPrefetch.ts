@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { forgetBlocked, prefetchBlocked, PREFETCH_LINES, PREFETCH_SOURCE, type PrefetchDeps } from '../lib/blockedPrefetch'
+import { runPin } from '../lib/runPin'
 import { parseChoiceMenu } from '../lib/tuiChoices'
 import { useStore } from '../store/store'
 
@@ -9,20 +10,24 @@ function deps(): PrefetchDeps {
   const s = () => useStore.getState()
   return {
     read: (botId) => s().readTerminal(botId, PREFETCH_SOURCE, PREFETCH_LINES),
-    io: (botId) => ({
-      read: async () => {
-        try {
-          return parseChoiceMenu((await s().readTerminal(botId, 'visible', 60)).text)
-        } catch {
-          return null
-        }
-      },
-      send: (keys) => s().sendKeys(botId, keys),
-      wait: (ms) => new Promise((r) => setTimeout(r, ms)),
-      paste: async (text) => {
-        await s().sendText(botId, text, false)
-      },
-    }),
+    io: (botId, runId) => {
+      const pin = runPin(
+        () => s().readTerminal(botId, 'visible', 60),
+        () => s().runs[botId]?.id,
+        { from: runId, onStale: () => void s().refreshState() },
+      )
+      return {
+        read: async () => {
+          const raw = await pin.read()
+          return raw === null ? null : parseChoiceMenu(raw)
+        },
+        send: (keys) => s().sendKeys(botId, keys, pin.id()),
+        wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+        paste: async (text) => {
+          await s().sendText(botId, text, false, false, pin.id())
+        },
+      }
+    },
     stillBlocked: (id) => useStore.getState().runs[id]?.agent_status === 'blocked',
     visible: () => typeof document === 'undefined' || document.visibilityState === 'visible',
   }

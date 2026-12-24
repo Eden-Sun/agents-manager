@@ -1,9 +1,10 @@
 import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
-import { commit, pageNeedsCommit, preload, readChoiceMenu, typeToPaste, wantOf, type Draft, type Io } from '../lib/choiceDraft'
+import { commit, pageNeedsCommit, preload, typeToPaste, wantOf, type Draft, type Io } from '../lib/choiceDraft'
 import { acquirePreload, restartPreload } from '../lib/draftPreload'
-import { isTypeSomething, typedAnswerHere, type TuiChoiceMenu } from '../lib/tuiChoices'
-import { useStore } from '../store/store'
+import { runPin, type RunPin } from '../lib/runPin'
+import { isTypeSomething, parseChoiceMenu, typedAnswerHere, type TuiChoiceMenu } from '../lib/tuiChoices'
+import { isRunMismatch, useStore } from '../store/store'
 import { BlockedChoices } from './BlockedChoices'
 import { useMenuTranslation } from './useMenuTranslation'
 import { TypeAnswerField } from './TypeAnswerField'
@@ -16,10 +17,12 @@ export function BlockedDraft({
   botId,
   menu,
   onAnswered,
+  runId,
 }: {
   botId: string
   menu: TuiChoiceMenu
   onAnswered?: () => void
+  runId?: string | null
 }) {
   const t = useT()
   const readTerminal = useStore((s) => s.readTerminal)
@@ -31,6 +34,7 @@ export function BlockedDraft({
   const [custom, setCustom] = useState<string[]>([])
   const [step, setStep] = useState({ done: 0, total: 0 })
   const [err, setErr] = useState<string | null>(null)
+  const [stale, setStale] = useState<string | null>(null)
   const [open, setOpen] = useState<string[]>([])
   const [round, setRound] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
@@ -39,16 +43,24 @@ export function BlockedDraft({
   const ident = menu.tabs.map((t) => t.label).join('')
   const identRef = useRef(ident)
 
-  const io: Io = {
-    read: () => readChoiceMenu(async () => (await readTerminal(botId, 'visible', 60)).text),
-    send: (keys) => sendKeys(botId, keys),
+  const newPin = () => runPin(
+    () => readTerminal(botId, 'visible', 60),
+    () => useStore.getState().runs[botId]?.id,
+    { from: runId, onStale: () => void useStore.getState().refreshState() },
+  )
+  const pinnedIo = (pin: RunPin): Io => ({
+    read: async () => {
+      const raw = await pin.read()
+      return raw === null ? null : parseChoiceMenu(raw)
+    },
+    send: (keys) => sendKeys(botId, keys, pin.id()),
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),
     paste: async (text) => {
-      await sendText(botId, text, false)
+      await sendText(botId, text, false, false, pin.id())
     },
-  }
-  const ioRef = useRef(io)
-  ioRef.current = io
+  })
+  const pinRef = useRef({ newPin, pinnedIo })
+  pinRef.current = { newPin, pinnedIo }
 
   useEffect(() => {
     if (identRef.current !== ident) {
@@ -67,7 +79,8 @@ export function BlockedDraft({
     const onProgress = (done: number, total: number) => {
       if (alive) setStep({ done, total })
     }
-    const start = (progress: (done: number, total: number) => void, signal: AbortSignal) => preload(ioRef.current, menu, progress, signal)
+    const pin = pinRef.current.newPin()
+    const start = (progress: (done: number, total: number) => void, signal: AbortSignal) => preload(pinRef.current.pinnedIo(pin), menu, progress, signal)
     const retry = retryRef.current
     retryRef.current = false
     const handle = retry ? restartPreload(key, start, onProgress) : acquirePreload(key, start, onProgress)
@@ -96,7 +109,17 @@ export function BlockedDraft({
     pagesToTranslate.map((p) => ({ header: p.label, question: p.question, multi: p.multi, choices: p.choices.map((c) => ({ title: c.title, detail: c.detail })) })),
   )
 
-  if (phase === 'live') return <BlockedChoices botId={botId} menu={menu} onAnswered={onAnswered} />
+  if (phase === 'live')
+    return (
+      <>
+        {stale ? (
+          <p className="bc-hint bc-stale" role="status">
+            {stale}
+          </p>
+        ) : null}
+        <BlockedChoices botId={botId} menu={menu} onAnswered={onAnswered} runId={runId} />
+      </>
+    )
 
   if (phase === 'loading' || !draft) {
     return (
@@ -131,6 +154,7 @@ export function BlockedDraft({
   const send = async () => {
     setPhase('sending')
     setErr(null)
+    setStale(null)
     setStep({ done: 0, total: 0 })
     const typedEmpty = draft.pages.some((p, i) => {
       const idx = p.multi ? typeToPaste(p, want[i]) : (want[i] ?? []).findIndex(Boolean)
@@ -143,13 +167,22 @@ export function BlockedDraft({
     }
     const byTab = draft.pages.map((p) => custom[p.tab] ?? '')
     let res: Awaited<ReturnType<typeof commit>>
+    let mismatch = false
+    const pin = pinRef.current.newPin()
     try {
-      res = await commit(ioRef.current, draft, want, (done, total) => setStep({ done, total }), byTab)
+      res = await commit(pinRef.current.pinnedIo(pin), draft, want, (done, total) => setStep({ done, total }), byTab)
     } catch (e) {
+      mismatch = isRunMismatch(e)
       res = { ok: false, error: t('送出途中出錯：{msg}。終端停在哪一步請看終端原文。', { msg: e instanceof Error ? e.message : String(e) }) }
     }
     onAnswered?.()
     setPhase('ready')
+    if (mismatch || (pin.changed() && !res.ok)) {
+      retryRef.current = true
+      setRound((n) => n + 1)
+      setStale(t('bot 重啟過了，這個答案沒有送出（之後的步驟也停了）；已重新讀取目前的問題，請再答一次。'))
+      return
+    }
     if (res.ok) return
     setErr(res.error ?? t('送出失敗。'))
   }
@@ -293,6 +326,12 @@ export function BlockedDraft({
       <button type="button" className="bc-submit" disabled={busy} onClick={() => void send()}>
         {busy ? t('送出中… {done}/{total}', { done: step.done, total: step.total }) : dirty ? t('送出全部答案') : t('直接送出（沒有改動）')}
       </button>
+
+      {stale ? (
+        <p className="bc-hint bc-stale" role="status">
+          {stale}
+        </p>
+      ) : null}
 
       {err ? (
         <p className="bc-hint bc-stale" role="status">

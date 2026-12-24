@@ -107,7 +107,7 @@ test('多分頁問卷在看得見的分頁才背景預載，而且同一份只�
 test('背景預載的 sendKeys 失敗會收成預載失敗，不留 unhandled rejection', async () => {
   resetBlockedPrefetch()
   const d = deps(TWO_QUESTIONS)
-  const base = d.io('b-prefetch-fail')
+  const base = d.io('b-prefetch-fail', null)
   const failed: Io = { ...base, send: async () => { throw new Error('GET/keys 503') } }
   const unhandled: unknown[] = []
   const onUnhandled = (error: unknown) => unhandled.push(error)
@@ -148,9 +148,9 @@ function slowDeps(text: string, extra: Partial<PrefetchDeps> = {}) {
       await gate
       return snap(text)
     },
-    io: (id) => {
+    io: (id, runId) => {
       ioCalls += 1
-      return base.io(id)
+      return base.io(id, runId)
     },
     ...extra,
   }

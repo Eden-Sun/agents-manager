@@ -43,6 +43,7 @@ async function setup(opts: { onKeys?: (r: Rig, keys: string[]) => void; onText?:
   let reads = 0
   await act(() =>
     useStore.setState({
+      refreshState: async () => {},
       bots: [{ id: 'b1', kind: 'codex' }],
       runs: { b1: { id: 'r1' } as Run },
       notices: [],
@@ -112,6 +113,7 @@ test('反例：游標走到 Other 後、貼字前就切回主輸入框：什麼�
   let armed = false
   await act(() =>
     useStore.setState({
+      refreshState: async () => {},
       readTerminal: async () => {
         if (armed) rig.text = MAIN_PROMPT
         if (rig.keys.length) armed = true
@@ -221,7 +223,7 @@ test('反例：移動後 Run 換了（bot 重啟）：不按 Enter、不重試�
   await until(() => Boolean(root.querySelector('[role="status"]')), '提示出現', 10_000)
   assert.deepEqual(rig.keys, [['down']])
   assert.deepEqual(rig.pins, ['r1'])
-  assert.match(root.querySelector('[role="status"]')!.textContent ?? '', /Run 已經換了/)
+  assert.match(root.querySelector('[role="status"]')!.textContent ?? '', /重啟過/)
 })
 
 test('反例：貼字後 Run 換了：不按 Enter', async () => {
