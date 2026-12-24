@@ -8,6 +8,7 @@ import { isChildBot } from '../lib/updateBatch'
 import { useT } from '../lib/i18n'
 import { autoLowPriority } from '../lib/lowPriority'
 import { BotDeputyMenuItem } from './BotDeputyMenuItem'
+import { BotDeleteDialog, requestBotDelete } from './BotDeleteDialog'
 
 export function BotRowMenu({ botId, compact }: { botId: string; compact?: boolean }) {
   const t = useT()
@@ -142,10 +143,7 @@ export function BotRowMenu({ botId, compact }: { botId: string; compact?: boolea
           type="button"
           className="head-menu-item danger"
           role="menuitem"
-          onClick={() => {
-            if (bot.role === 'executor') void removeBot(botId)
-            else setDeleteOpen(true)
-          }}
+          onClick={() => requestBotDelete(bot, () => setDeleteOpen(true))}
         >
           {t('刪除…')}
         </button>
@@ -216,8 +214,9 @@ export function BotRowMenu({ botId, compact }: { botId: string; compact?: boolea
         }}
       />
 
+      <BotDeleteDialog botId={botId} open={deleteOpen && bot.role === 'executor'} onClose={() => setDeleteOpen(false)} />
       <ConfirmDialog
-        open={deleteOpen}
+        open={deleteOpen && bot.role !== 'executor'}
         title={t('刪除 Bot')}
         body={
           <>
