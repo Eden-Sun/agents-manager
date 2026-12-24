@@ -50,6 +50,19 @@ type readReply struct {
 	kind  readKind
 	names []string
 	text  string
+	fp    string
+}
+
+func statFingerprint(name string) string {
+	return "if stat -c %s -- \"$p\" >/dev/null 2>&1; then " + name + "=$(stat -c '%d:%i:%s:%Y:%h:%a:%u:%g' -- \"$p\"); else " + name + "=$(stat -f '%d:%i:%z:%m:%l:%Lp:%u:%g' -- \"$p\"); fi"
+}
+
+func statModeOwn() string {
+	return "if stat -c %s -- \"$p\" >/dev/null 2>&1; then mode=$(stat -c %a -- \"$p\"); own=$(stat -c '%u:%g' -- \"$p\"); else mode=$(stat -f %Lp -- \"$p\"); own=$(stat -f '%u:%g' -- \"$p\"); fi"
+}
+
+func statLinks(name string) string {
+	return "if stat -c %s -- \"$p\" >/dev/null 2>&1; then " + name + "=$(stat -c %h -- \"$p\"); else " + name + "=$(stat -f %l -- \"$p\"); fi"
 }
 
 func readScript(root, rel string) string {
@@ -59,7 +72,7 @@ func readScript(root, rel string) string {
 		`elif [ -f "$p" ]; then s=$(wc -c < "$p" | tr -d ' ')`,
 		`if [ "$s" -gt ` + strconv.Itoa(maxFile) + ` ]; then echo "AM_BIG $s"`,
 		`elif [ "$(tr -d '\000' < "$p" | wc -c | tr -d ' ')" != "$s" ]; then echo AM_BINARY`,
-		`else echo "AM_FILE $s"; cat -- "$p"; fi`,
+		"else " + statFingerprint("fp") + `; echo "AM_FILE $s $fp"; cat -- "$p"; fi`,
 		`else echo AM_MISSING; fi`,
 		"exit 0",
 		"",
@@ -79,36 +92,64 @@ func parseReadReply(out string) (readReply, error) {
 	case strings.HasPrefix(head, "AM_BIG "):
 		return readReply{}, errors.New("file size limit exceeded")
 	case strings.HasPrefix(head, "AM_FILE "):
-		size, err := strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(head, "AM_FILE ")), 10, 64)
+		fields := strings.Fields(head)
+		if len(fields) != 2 && len(fields) != 3 {
+			return readReply{}, errors.New("remote read returned a bad size")
+		}
+		size, err := strconv.ParseInt(fields[1], 10, 64)
 		if err != nil || size < 0 {
 			return readReply{}, errors.New("remote read returned a bad size")
 		}
 		if int64(len(rest)) != size || !utf8.ValidString(rest) {
 			return readReply{}, errors.New("file read failed or not UTF-8")
 		}
-		return readReply{kind: readFile, text: rest}, nil
+		fp := ""
+		if len(fields) == 3 {
+			fp = fields[2]
+		}
+		return readReply{kind: readFile, text: rest, fp: fp}, nil
 	default:
 		return readReply{}, errors.New("remote read returned an unexpected reply")
 	}
 }
 
-func createScript(root, rel string) string {
+func createScript(root, rel string, size int) string {
 	return strings.Join([]string{
 		"p=" + shellPath(joinRoot(root, rel)),
-		`[ -d "$(dirname -- "$p")" ] || { echo AM_NOPARENT; exit 0; }`,
+		`d=$(dirname -- "$p")`,
+		`[ -d "$d" ] || { echo AM_NOPARENT; exit 0; }`,
 		`[ ! -e "$p" ] && [ ! -L "$p" ] || { echo AM_EXISTS; exit 0; }`,
-		"set -C",
-		`cat > "$p" && echo AM_OK || echo AM_FAIL`,
+		`t=$(mktemp "$d/.am-editor.XXXXXX") || { echo AM_FAIL; exit 0; }`,
+		`cat > "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		`[ "$(wc -c < "$t" | tr -d ' ')" = "` + strconv.Itoa(size) + `" ] || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		`chmod "$(printf '%03o' $((0666 & ~0$(umask))))" "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		`if ln -- "$t" "$p" 2>/dev/null; then rm -f -- "$t"; echo AM_OK; else rm -f -- "$t"; if [ -e "$p" ] || [ -L "$p" ]; then echo AM_EXISTS; else echo AM_FAIL; fi; fi`,
 		"exit 0",
 		"",
 	}, "\n")
 }
 
-func replaceScript(root, rel string) string {
+func replaceScript(root, rel string, size int, fp string) string {
 	return strings.Join([]string{
 		"p=" + shellPath(joinRoot(root, rel)),
 		`[ -f "$p" ] || { echo AM_MISSING; exit 0; }`,
-		`cat > "$p" && echo AM_OK || echo AM_FAIL`,
+		`[ ! -L "$p" ] || { echo AM_CHANGED; exit 0; }`,
+		statLinks("nl"),
+		`[ "$nl" = "1" ] || { echo AM_CHANGED; exit 0; }`,
+		"exp=" + hosts.SHQuote(fp),
+		statFingerprint("fpnow"),
+		`if [ -n "$exp" ] && [ "$fpnow" != "$exp" ]; then echo AM_CHANGED; exit 0; fi`,
+		`d=$(dirname -- "$p")`,
+		`t=$(mktemp "$d/.am-editor.XXXXXX") || { echo AM_FAIL; exit 0; }`,
+		`cat > "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		`[ "$(wc -c < "$t" | tr -d ' ')" = "` + strconv.Itoa(size) + `" ] || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		statModeOwn(),
+		`chmod "$mode" "$t" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		`chown "$own" "$t" 2>/dev/null || true`,
+		statFingerprint("fpnow"),
+		`if [ -n "$exp" ] && [ "$fpnow" != "$exp" ]; then rm -f -- "$t"; echo AM_CHANGED; exit 0; fi`,
+		`mv -- "$t" "$p" || { rm -f -- "$t"; echo AM_FAIL; exit 0; }`,
+		"echo AM_OK",
 		"exit 0",
 		"",
 	}, "\n")
@@ -122,6 +163,8 @@ func parseWriteReply(out string) error {
 		return errors.New("path cannot be resolved")
 	case "AM_EXISTS":
 		return errors.New("path open refused")
+	case "AM_CHANGED":
+		return errors.New("file changed during edit")
 	default:
 		return errors.New("file write failed")
 	}

@@ -4,11 +4,14 @@ package tools
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
@@ -143,6 +146,180 @@ func (e *localEditor) open(path string, create, write bool) (*os.File, error) {
 	return os.NewFile(uintptr(fd), candidate), nil
 }
 
+type fileSnapshot struct {
+	dev   uint64
+	ino   uint64
+	nlink uint64
+	mode  uint32
+	uid   uint32
+	gid   uint32
+	size  int64
+	mtime time.Time
+}
+
+func snapshotOfFile(f *os.File) (fileSnapshot, bool) {
+	info, err := f.Stat()
+	if err != nil {
+		return fileSnapshot{}, false
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(int(f.Fd()), &st); err != nil {
+		return fileSnapshot{}, false
+	}
+	return fileSnapshot{dev: uint64(st.Dev), ino: uint64(st.Ino), nlink: uint64(st.Nlink), mode: uint32(st.Mode), uid: uint32(st.Uid), gid: uint32(st.Gid), size: info.Size(), mtime: info.ModTime()}, true
+}
+
+var tempSeq atomic.Uint64
+
+var beforeAtomicReplace = func() {}
+
+func (e *localEditor) openParent(parts []string) (*os.File, error) {
+	fd, err := unix.FcntlInt(e.dir.Fd(), unix.F_DUPFD_CLOEXEC, 3)
+	if err != nil {
+		return nil, errors.New("worktree fd unavailable")
+	}
+	for _, part := range parts[:len(parts)-1] {
+		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+		unix.Close(fd)
+		if err != nil {
+			return nil, errors.New("path open refused")
+		}
+		fd = next
+	}
+	return os.NewFile(uintptr(fd), filepath.Join(append([]string{e.root}, parts[:len(parts)-1]...)...)), nil
+}
+
+func writeTemp(parent *os.File, base, data string) (string, error) {
+	pfd := int(parent.Fd())
+	for range 100 {
+		tmp := fmt.Sprintf(".%s.am-tmp.%d.%d", base, unix.Getpid(), tempSeq.Add(1))
+		fd, err := unix.Openat(pfd, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+		if errors.Is(err, unix.EEXIST) {
+			continue
+		}
+		if err != nil {
+			return "", errors.New("file write failed")
+		}
+		raw := []byte(data)
+		for len(raw) > 0 {
+			n, werr := unix.Write(fd, raw)
+			if werr == unix.EINTR {
+				continue
+			}
+			if werr != nil || n <= 0 {
+				unix.Close(fd)
+				unix.Unlinkat(pfd, tmp, 0)
+				return "", errors.New("file write failed")
+			}
+			raw = raw[n:]
+		}
+		if err := unix.Fsync(fd); err != nil {
+			unix.Close(fd)
+			unix.Unlinkat(pfd, tmp, 0)
+			return "", errors.New("file write failed")
+		}
+		if err := unix.Close(fd); err != nil {
+			unix.Unlinkat(pfd, tmp, 0)
+			return "", errors.New("file write failed")
+		}
+		return tmp, nil
+	}
+	return "", errors.New("file write failed")
+}
+
+func (e *localEditor) replaceFile(path, data string, orig fileSnapshot) error {
+	parts, err := e.parts(path)
+	if err != nil {
+		return err
+	}
+	if len(parts) == 0 {
+		return errors.New("file path required")
+	}
+	parent, err := e.openParent(parts)
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	pfd := int(parent.Fd())
+	base := parts[len(parts)-1]
+	beforeAtomicReplace()
+	tmp, err := writeTemp(parent, base, data)
+	if err != nil {
+		return err
+	}
+	fail := func(msg string) error {
+		unix.Unlinkat(pfd, tmp, 0)
+		return errors.New(msg)
+	}
+	tfd, err := unix.Openat(pfd, tmp, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return fail("file write failed")
+	}
+	if err := unix.Fchmod(tfd, orig.mode&0o7777); err != nil {
+		unix.Close(tfd)
+		return fail("file write failed")
+	}
+	if err := unix.Fchown(tfd, int(orig.uid), int(orig.gid)); err != nil && orig.uid != uint32(unix.Geteuid()) {
+		unix.Close(tfd)
+		return fail("file write failed")
+	}
+	unix.Close(tfd)
+	vfd, err := unix.Openat(pfd, base, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return fail("file changed during edit")
+	}
+	verify := os.NewFile(uintptr(vfd), base)
+	now, ok := snapshotOfFile(verify)
+	verify.Close()
+	if !ok || now != orig || now.mode&unix.S_IFMT != unix.S_IFREG || now.nlink != 1 {
+		return fail("file changed during edit")
+	}
+	if err := unix.Renameat(pfd, tmp, pfd, base); err != nil {
+		return fail("file write failed")
+	}
+	_ = unix.Fsync(pfd)
+	return nil
+}
+
+func (e *localEditor) createFile(path, content string) (string, error) {
+	parts, err := e.parts(path)
+	if err != nil {
+		return "", err
+	}
+	if len(parts) == 0 {
+		return "", errors.New("file path required")
+	}
+	candidate := filepath.Join(append([]string{e.root}, parts...)...)
+	checked, err := filepath.EvalSymlinks(filepath.Dir(candidate))
+	if err != nil {
+		return "", errors.New("path cannot be resolved")
+	}
+	if !within(e.root, checked) {
+		return "", errors.New("symlink escape denied")
+	}
+	parent, err := e.openParent(parts)
+	if err != nil {
+		return "", err
+	}
+	defer parent.Close()
+	pfd := int(parent.Fd())
+	base := parts[len(parts)-1]
+	tmp, err := writeTemp(parent, base, content)
+	if err != nil {
+		return "", err
+	}
+	if err := unix.Linkat(pfd, tmp, pfd, base, 0); err != nil {
+		unix.Unlinkat(pfd, tmp, 0)
+		if errors.Is(err, unix.EEXIST) {
+			return "", errors.New("path open refused")
+		}
+		return "", errors.New("file write failed")
+	}
+	unix.Unlinkat(pfd, tmp, 0)
+	_ = unix.Fsync(pfd)
+	return "created", nil
+}
+
 func (e *localEditor) execute(in map[string]any) (string, error) {
 	command, ok := in["command"].(string)
 	if !ok {
@@ -176,6 +353,9 @@ func (e *localEditor) execute(in map[string]any) (string, error) {
 		}
 		content = text
 	}
+	if create {
+		return e.createFile(path, content)
+	}
 	file, err := e.open(path, create, command != "view")
 	if err != nil {
 		return "", err
@@ -194,14 +374,9 @@ func (e *localEditor) execute(in map[string]any) (string, error) {
 			return listLocalDir(file)
 		}
 	}
-	if create {
-		if _, err := file.WriteString(content); err != nil {
-			return "", errors.New("file write failed")
-		}
-		if err := file.Sync(); err != nil {
-			return "", errors.New("file write failed")
-		}
-		return "created", nil
+	before, ok := snapshotOfFile(file)
+	if !ok {
+		return "", errors.New("file read failed or not UTF-8")
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxFile+1))
 	if err != nil || !utf8.Valid(raw) {
@@ -209,6 +384,13 @@ func (e *localEditor) execute(in map[string]any) (string, error) {
 	}
 	if len(raw) > maxFile {
 		return "", errors.New("file size limit exceeded")
+	}
+	after, ok := snapshotOfFile(file)
+	if !ok {
+		return "", errors.New("file read failed or not UTF-8")
+	}
+	if before != after {
+		return "", errors.New("file changed during edit")
 	}
 	text := string(raw)
 	if command == "view" {
@@ -243,17 +425,8 @@ func (e *localEditor) execute(in map[string]any) (string, error) {
 	if len(updated) > maxFile {
 		return "", errors.New("file size limit exceeded")
 	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", errors.New("file write failed")
-	}
-	if _, err := file.WriteString(updated); err != nil {
-		return "", errors.New("file write failed")
-	}
-	if err := file.Truncate(int64(len(updated))); err != nil {
-		return "", errors.New("file write failed")
-	}
-	if err := file.Sync(); err != nil {
-		return "", errors.New("file write failed")
+	if err := e.replaceFile(path, updated, after); err != nil {
+		return "", err
 	}
 	return "updated", nil
 }
