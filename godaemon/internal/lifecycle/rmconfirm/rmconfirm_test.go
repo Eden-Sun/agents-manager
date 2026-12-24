@@ -351,6 +351,51 @@ func TestVariablesTheCommandProvesNonEmptyAreApproved(t *testing.T) {
 	}
 }
 
+func dialog358(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../tuiprompts/testdata/claude-2.1.358-dangerous-rm.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const captured = "rm -rf $(echo /tmp/claude-1000/s/879570080358/scratchpad/rmcap/work/zz-none)/*"
+	out := strings.ReplaceAll(string(b), captured, shown)
+	if out == string(b) {
+		t.Fatal("the captured command is not on the 2.1.358 fixture")
+	}
+	return out
+}
+
+func TestTheLowercaseFooterOf2341IsPressedOnlyWhenWhole(t *testing.T) {
+	const footer = "tab to amend · ctrl+x r to report unwanted prompt · esc to cancel"
+	g := newRig(t, "claude")
+	g.pane.show(dialog358(t))
+	g.observe(2)
+	if !reflect.DeepEqual(g.pane.keys, enter) {
+		t.Fatalf("2.1.358 dialog: %v", g.pane.keys)
+	}
+	rule := strings.Repeat("─", 96)
+	for name, screen := range map[string]string{
+		"captured command":  strings.ReplaceAll(dialog358(t), shown, "rm -rf $(echo /tmp/zz-none)/*"),
+		"extra segment":     strings.Replace(dialog358(t), footer, footer+" · shift+tab to cycle", 1),
+		"missing segment":   strings.Replace(dialog358(t), " · ctrl+x r to report unwanted prompt", "", 1),
+		"segments swapped":  strings.Replace(dialog358(t), footer, "esc to cancel · tab to amend · ctrl+x r to report unwanted prompt", 1),
+		"capitalised":       strings.Replace(dialog358(t), footer, "Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel", 1),
+		"old footer longer": with(t, "report unwanted prompt\n", "report unwanted prompt · more\n"),
+		"quoted then idle":  dialog358(t) + "\n● quoted above\n" + rule + "\n❯\n" + rule + "\n",
+		"quoted then reply": dialog358(t) + "\n● quoted above\n",
+	} {
+		if screen == dialog358(t) {
+			t.Fatalf("%s: the screen was not changed", name)
+		}
+		g := newRig(t, "claude")
+		g.pane.show(screen)
+		g.observe(2)
+		if len(g.pane.keys) != 0 {
+			t.Errorf("%s: pressed %v", name, g.pane.keys)
+		}
+	}
+}
+
 func TestTheOlderWrappedFixtureStaysManual(t *testing.T) {
 	b, err := os.ReadFile("../prompt/testdata/claude-2.1.281-dangerous-rm.txt")
 	if err != nil {

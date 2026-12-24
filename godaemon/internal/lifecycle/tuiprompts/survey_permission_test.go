@@ -728,8 +728,35 @@ func TestQuotedSurveyTextIsNotASurvey(t *testing.T) {
 	}
 }
 
+func TestQuotedDangerousRmDialogIsNotApprovable(t *testing.T) {
+	rule := strings.Repeat("─", 96)
+	for _, name := range []string{"testdata/claude-2.1.358-dangerous-rm.txt", "testdata/claude-2.1.337-dangerous-rm.txt"} {
+		dialog := mustFixture(name)
+		for label, screen := range map[string]string{
+			"idle composer below": dialog + "\n● The dialog is quoted above.\n" + rule + "\n❯\n" + rule + "\n",
+			"reply below":         dialog + "\n● The dialog is quoted above.\n",
+		} {
+			if rm, ok := DangerousRmPrompt(screen); ok && rm.YesNoOnYes {
+				t.Errorf("%s, %s: quoted dialog text reads as a dialog waiting on Yes", name, label)
+			}
+		}
+	}
+}
+
 func TestDangerousRmCursorAndOptions(t *testing.T) {
 	new337 := mustFixture("testdata/claude-2.1.337-dangerous-rm.txt")
+	new358 := mustFixture("testdata/claude-2.1.358-dangerous-rm.txt")
+	const footer358Text = "tab to amend · ctrl+x r to report unwanted prompt · esc to cancel"
+	footer358 := func(suffix string) string {
+		out := strings.Replace(new358, footer358Text+"\n", footer358Text+suffix+"\n", 1)
+		if out == new358 {
+			t.Fatal("the 2.1.358 footer is not on the fixture")
+		}
+		return out
+	}
+	if rm, ok := DangerousRmPrompt(new358); !ok || rm.Target != "command substitution output" || rm.Command != "rm -rf $(echo /tmp/claude-1000/s/879570080358/scratchpad/rmcap/work/zz-none)/*" || rm.CommandTruncated {
+		t.Fatalf("2.1.358 capture = %+v ok=%v", rm, ok)
+	}
 	for name, c := range map[string]struct {
 		screen string
 		onYes  bool
@@ -744,6 +771,15 @@ func TestDangerousRmCursorAndOptions(t *testing.T) {
 		"longer Yes":    {strings.Replace(new337, "1. Yes\n", "1. Yes, and don't ask again\n", 1), false, 1},
 		"two rows":      {strings.Replace(new337, ")/*\n╌", ")/*\n more\n╌", 1), true, 2},
 		"no footer":     {strings.Replace(new337, " Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt\n", "", 1), false, 1},
+		"2.1.358":       {new358, true, 1},
+		"2.1.358 on No": {strings.Replace(new358, " ❯ 1. Yes\n   2. No\n", "   1. Yes\n ❯ 2. No\n", 1), false, 1},
+		"footer extra":  {footer358(" · shift+tab to cycle"), false, 1},
+		"footer prefix": {footer358("x"), false, 1},
+		"footer short":  {strings.Replace(new358, " · ctrl+x r to report unwanted prompt", "", 1), false, 1},
+		"footer swap":   {strings.Replace(new358, footer358Text, "esc to cancel · tab to amend · ctrl+x r to report unwanted prompt", 1), false, 1},
+		"footer case":   {strings.Replace(new358, footer358Text, "Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel", 1), false, 1},
+		"old + extra":   {strings.Replace(new337, "report unwanted prompt\n", "report unwanted prompt · more\n", 1), false, 1},
+		"old 281 extra": {strings.Replace(dangerousRm, "Esc to cancel · Tab to amend\n", "Esc to cancel · Tab to amend to cancel\n", 1), false, 4},
 		"draft below":   {new337 + "\n" + strings.Repeat("─", 96) + "\n❯ also delete the logs\n" + strings.Repeat("─", 96) + "\n", false, 1},
 		"spinner below": {new337 + "\n✻ Cogitating… (12s · esc to interrupt)\n", false, 1},
 		"dialog below":  {new337 + "\n Approve subagent plan?\n ❯ Yes, and switch to default\n   No\n Use arrow keys to navigate · Enter to select\n", false, 1},

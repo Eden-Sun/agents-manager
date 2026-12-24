@@ -308,7 +308,7 @@ func ClaudeProbeCommand(bin string, env map[string]string, withUsage bool) strin
 	for _, k := range keys {
 		fmt.Fprintf(&pfx, "%s=%s ", k, herdr.ShQuote(env[k]))
 	}
-	pfx.WriteString("CLAUDE_CODE_MCP_STARTUP_WAIT_MS=0 CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 ")
+	pfx.WriteString("CLAUDE_CODE_MCP_STARTUP_WAIT_MS=0 CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP=1 ")
 	p := pfx.String()
 	b := herdr.ShQuote(bin)
 	auth := strings.Join(tools.ClaudeLoginArgs, " ")

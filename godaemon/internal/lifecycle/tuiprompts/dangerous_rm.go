@@ -1,6 +1,7 @@
 package tuiprompts
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -19,8 +20,14 @@ type DangerousRm struct {
 	YesNoOnYes       bool
 }
 
+var rmFooters = []string{
+	"Esc to cancel · Tab to amend",
+	"Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt",
+	"tab to amend · ctrl+x r to report unwanted prompt · esc to cancel",
+}
+
 func yesNoOnYes(after []string) bool {
-	if len(after) != 3 || !strings.HasPrefix(stripBox(after[2]), "Esc to cancel · Tab to amend") {
+	if len(after) != 3 || !slices.Contains(rmFooters, stripBox(after[2])) {
 		return false
 	}
 	for i, want := range []string{"Yes", "No"} {
@@ -69,7 +76,7 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 	}
 	warning := stripBox(tailRaw[warn])
 	for i := warn + 1; i < question; i++ {
-		if strings.HasPrefix(norm[i], "⚠") || strings.Contains(norm[i], "will automatically deny") {
+		if strings.HasPrefix(norm[i], "⚠") || strings.Contains(norm[i], "will automatically deny") || strings.Contains(norm[i], "will automatically block") {
 			break
 		}
 		warning += " " + stripBox(tailRaw[i])
