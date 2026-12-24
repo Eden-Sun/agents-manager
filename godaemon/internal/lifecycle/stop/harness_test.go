@@ -77,6 +77,7 @@ type fakeHerdr struct {
 	calls      []string
 	ignoreExit bool
 	escErr     error
+	afterEsc   []string
 }
 
 func (h *fakeHerdr) log(s string) { h.calls = append(h.calls, s) }
@@ -133,6 +134,10 @@ func (h *fakeHerdr) AgentSendKeys(_ context.Context, _ ports.HostFence, _ ports.
 	defer h.mu.Unlock()
 	h.log("agent.send_keys:" + keys[0])
 	if keys[0] == "esc" {
+		if h.escErr == nil && len(h.afterEsc) > 0 {
+			h.screens[target] = &paneState{raw: h.afterEsc[0]}
+			h.afterEsc = h.afterEsc[1:]
+		}
 		return h.escErr
 	}
 	if keys[0] == "ctrl+c" && !h.ignoreExit {

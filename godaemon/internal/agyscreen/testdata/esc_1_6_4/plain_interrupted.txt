@@ -1,0 +1,12 @@
+  At its simplest, a river is a natural flowing watercourse, usually freshwater, moving toward an ocean, sea, lake, or another river. Yet this simple definition belies an extraordinary complexity. A river is
+  never a static object; it is a process, a continuous negotiation between gravity, water, rock, and time. Driven by the sun-powered hydrological cycle, water evaporates from the oceans, condenses into
+  clouds, and falls as rain or snow over the land. While some of this precipitation is absorbed by soil or taken up by plants, the remainder—surface runoff and groundwater discharge—gathers in rills, brooks,
+  and streams, coalescing into mighty rivers that carve valleys, build deltas, and sustain
+
+  ⎿  Interrupted · What should Antigravity CLI do instead?
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● [05:07:54] sleep 90 running
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                                                                                                         Gemini Hydrogen · low · 1 task(s) · /tasks

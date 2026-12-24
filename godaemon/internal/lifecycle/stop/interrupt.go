@@ -107,6 +107,23 @@ func (s *Service) InterruptTurn(ctx context.Context, botID ports.BotID, expect *
 			"message": "Esc 送出去了但 herdr 沒有回，不知道進了沒有；回合先不收，等 log 裡出現中斷紀錄（或它的回聲）、或它自己結束。",
 		})
 	}
+	if bot.Kind == "agy" && inFlight != nil {
+		if landed, presses := s.agyEscLanded(ctx, c, target, *run); !landed {
+			proven, err := s.unconfirmed(ctx, botID, run.ID, inFlight.ID, InterruptNote, escAt)
+			if err != nil {
+				clear()
+				return uncommittedInterrupt(run.ID, inFlight.ID, err)
+			}
+			if !proven {
+				return conflict("interrupt_unconfirmed", map[string]any{
+					"run_id": run.ID, "turn_id": inFlight.ID, "esc_sent": true, "esc_presses": presses, "retryable": true,
+					"message": fmt.Sprintf("Esc 按了 %d 次，agy 的畫面沒有出現中斷的跡象，回合可能還在跑；回合先不收，可以再試一次。", presses),
+				})
+			}
+			clear()
+			return nil
+		}
+	}
 	if inFlight != nil {
 		if err := s.Interrupted(ctx, botID, run.ID, inFlight.ID, InterruptNote); err != nil {
 			clear()
@@ -296,10 +313,11 @@ func (s *Service) AbortTurns(ctx context.Context, botID ports.BotID, target *Abo
 	}
 
 	var sentTo *client
+	stillRunning := false
 	if run != nil {
 		c, err := s.clientForRun(ctx, *run)
+		var t string
 		if err == nil {
-			var t string
 			if t, err = c.executionTarget(ctx, *run); err == nil {
 				err = c.sendKeys(ctx, t, "esc")
 			}
@@ -310,15 +328,22 @@ func (s *Service) AbortTurns(ctx context.Context, botID ports.BotID, target *Abo
 		} else {
 			out.KeysSent = true
 			sentTo = &c
+			if bot.Kind == "agy" && inFlight != nil {
+				if landed, presses := s.agyEscLanded(ctx, c, t, *run); !landed {
+					msg := fmt.Sprintf("Esc 按了 %d 次，agy 的畫面沒有出現中斷的跡象，回合可能還在跑；這一筆沒有收。", presses)
+					out.KeyError = &msg
+					stillRunning = true
+				}
+			}
 		}
 	}
 
 	if run != nil {
-		if inFlight != nil {
+		if inFlight != nil && !stillRunning {
 			out.Aborted = append(out.Aborted, inFlight.ID)
 		}
 		s.NoteUserInterruptOf(ctx, *bot, *run, inFlight)
-		if inFlight != nil {
+		if inFlight != nil && !stillRunning {
 			var more int64
 			if _, err := s.queryRow(ctx, "SELECT COUNT(*) FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE c.bot_id = ? AND t.id <> ? AND (t.status = 'in_flight' OR t.delivery = 'unknown')", []any{botID, inFlight.ID}, &more); err != nil {
 				return out, up(err)
@@ -338,10 +363,14 @@ func (s *Service) AbortTurns(ctx context.Context, botID ports.BotID, target *Abo
 			s.clearRestoredPrompt(ctx, *sentTo, *run, *bot, prompt)
 		}
 	}
-	if err := s.abortLeftovers(ctx, botID, target, inFlight == nil, &out); err != nil {
+	running := ports.TurnID("")
+	if stillRunning {
+		running = inFlight.ID
+	}
+	if err := s.abortLeftovers(ctx, botID, target, inFlight == nil || stillRunning, running, &out); err != nil {
 		return out, err
 	}
-	if run != nil && bot.Kind == "agy" {
+	if run != nil && bot.Kind == "agy" && !stillRunning {
 		if err := s.d.Turns.ClearAgyBusy(ctx, run.ID); err != nil {
 			return out, up(err)
 		}
@@ -353,7 +382,7 @@ func (s *Service) AbortTurns(ctx context.Context, botID ports.BotID, target *Abo
 	return out, nil
 }
 
-func (s *Service) abortLeftovers(ctx context.Context, botID ports.BotID, target *AbortTarget, noteNeeded bool, out *AbortResult) error {
+func (s *Service) abortLeftovers(ctx context.Context, botID ports.BotID, target *AbortTarget, noteNeeded bool, running ports.TurnID, out *AbortResult) error {
 	var all []db.Turn
 	err := s.d.Store.Read(func(q db.CoreConn) (err error) {
 		all, err = db.OpenOrUnknownTurns(ctx, q, botID)
@@ -368,7 +397,7 @@ func (s *Service) abortLeftovers(ctx context.Context, botID ports.BotID, target 
 	}
 	var turns, fresh []db.Turn
 	for _, t := range all {
-		if (target != nil && target.TurnID != t.ID) || (aborted[t.ID] && t.Delivery != "unknown") {
+		if (target != nil && target.TurnID != t.ID) || (aborted[t.ID] && t.Delivery != "unknown") || (running != "" && t.ID == running) {
 			continue
 		}
 		turns = append(turns, t)
