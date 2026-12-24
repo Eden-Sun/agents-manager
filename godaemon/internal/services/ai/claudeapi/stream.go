@@ -163,7 +163,7 @@ func (e *streamEvents) addUsage(delta *Usage) {
 
 func (c StreamingClient) Send(ctx context.Context, r Request) (Outcome, *Usage, *Error) {
 	r.Stream = true
-	if e := anthropicEndpoint(r.Endpoint); e != nil {
+	if e := CheckEndpoint(r.Endpoint); e != nil {
 		return Outcome{}, nil, e
 	}
 	body, err := r.Body()

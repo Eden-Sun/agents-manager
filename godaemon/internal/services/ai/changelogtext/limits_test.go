@@ -442,7 +442,7 @@ func TestWhatIsSentAndWhatIsWritten(t *testing.T) {
 		b.cfg.ClaudeAPI.TimeoutMS = 4321
 		b.mu.Unlock()
 		b.set(func(c *config.ChangelogTranslateCfg) {
-			c.Model, c.Effort, c.Endpoint = "claude-sonnet-5-5", "ultra", " http://127.0.0.1:9/unused "
+			c.Model, c.Effort, c.Endpoint = "claude-sonnet-5-5", "ultra", " https://gateway.example.test/unused "
 			c.TimeoutMS, c.MaxTokens = new(uint64(1)), new(uint32(9_999))
 		})
 		b.script(func(_ context.Context, r claudeapi.Request) (claudeapi.Outcome, *claudeapi.Usage, *claudeapi.Error) {
@@ -462,7 +462,7 @@ func TestWhatIsSentAndWhatIsWritten(t *testing.T) {
 		}
 		r := b.requests()[0]
 		format, _ := json.Marshal(r.Format)
-		if r.Model != "claude-sonnet-5-5" || r.Effort != "low" || r.Endpoint != "http://127.0.0.1:9/unused" || r.Timeout != 4321*time.Millisecond ||
+		if r.Model != "claude-sonnet-5-5" || r.Effort != "low" || r.Endpoint != "https://gateway.example.test/unused" || r.Timeout != 4321*time.Millisecond ||
 			r.MaxTokens != 128_000 || r.Key != testKey || r.System != nil || !strings.Contains(string(format), `"required":["summary","sections"]`) {
 			t.Errorf("request = %+v, format %s", r, format)
 		}

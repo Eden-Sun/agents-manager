@@ -273,3 +273,21 @@ func (b *bed) onDisk(fp string) *job {
 func in(d time.Duration) string { return time.Now().UTC().Add(d).Format("2006-01-02T15:04:05.000Z") }
 
 func list(v []string) string { return fmt.Sprint(v) }
+
+func TestABadEndpointIsAConfigurationFailureNotAStoredAttempt(t *testing.T) {
+	onBed(t, func(t *testing.T, b *bed) {
+		b.script(good)
+		b.set(func(c *config.ChangelogTranslateCfg) { c.Endpoint = "http://gateway.example.test/v1/messages" })
+		got := b.post(whole)
+		if !strings.HasPrefix(got.failure(), "failed/bad_config/") || len(got.Attempts) != 0 {
+			t.Fatalf("want a bad_config refusal with no stored attempt: %s", got.raw)
+		}
+		if n := len(b.requests()); n != 0 {
+			t.Fatalf("sent %d requests with a refused endpoint", n)
+		}
+		b.set(func(c *config.ChangelogTranslateCfg) { c.Endpoint = "https://gateway.example.test/v1/messages" })
+		if got := b.post(whole); got.Status != "in_flight" {
+			t.Fatalf("after fixing the endpoint the job must start: %s", got.raw)
+		}
+	})
+}

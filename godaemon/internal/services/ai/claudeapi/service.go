@@ -137,6 +137,9 @@ func (a *API) Complete(ctx context.Context, req UseRequest, opt Options) (Reply,
 		}
 		endpoint, key, client = a.OpenAIEndpoint, k, a.OpenAI
 	} else {
+		if e := CheckEndpoint(endpoint); e != nil {
+			return Reply{}, e
+		}
 		k, err := a.Keys.ReadKey(ctx, plan.KeyFile)
 		if err != nil {
 			return Reply{}, &Error{Kind: KindNoKey, Detail: err.Error()}
