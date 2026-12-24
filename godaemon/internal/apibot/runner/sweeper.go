@@ -215,18 +215,10 @@ func (s *Sweeper) sweepAbandonedSession(ctx context.Context, sess sessionRow, re
 			return err
 		}
 		for _, a := range attempts {
-			hasResponse := false
-			if a.turn != nil {
-				hasResponse, _ = assistantTranscriptExists(ctx, q, *a.turn)
-			}
-			newState := "unknown"
-			if hasResponse {
-				newState = "recorded"
-			}
-			if _, err := q.ExecContext(ctx, "UPDATE api_bot_attempts SET state = ?, finished_at = COALESCE(finished_at, ?) WHERE id = ? AND state = 'reserved'", newState, now, a.id); err != nil {
+			if _, err := q.ExecContext(ctx, "UPDATE api_bot_attempts SET state = 'unknown', finished_at = COALESCE(finished_at, ?) WHERE id = ? AND state = 'reserved'", now, a.id); err != nil {
 				return err
 			}
-			slog.Warn("API bot sweeper closed reserved attempt on ended owner turn", "attempt_id", a.id, "bot_id", sess.botID, "state", newState)
+			slog.Warn("API bot sweeper closed reserved attempt on ended owner turn", "attempt_id", a.id, "bot_id", sess.botID, "state", "unknown")
 		}
 		var receiptTurns []string
 		if err := collect(ctx, q, "SELECT turn_id, state FROM api_bot_join_receipts WHERE session_id = ? AND state = 'pending'", []any{sess.id}, func(scan func(...any) error) error {
@@ -375,10 +367,6 @@ func execRows(ctx context.Context, q db.CoreConn, query string, args ...any) (in
 	return res.RowsAffected()
 }
 
-func assistantTranscriptExists(ctx context.Context, q db.CoreConn, turn string) (bool, error) {
-	return scalarBool(ctx, q, "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id = ? AND role = 'assistant' AND source = 'transcript')", turn)
-}
-
 func (s *Sweeper) sweepReservedAttemptsExceedingHardDeadline(ctx context.Context, report *SweepReport) error {
 	timeout := s.Env.TurnTimeoutSecs(ctx)
 	cutoff := db.IsoIn(-int64(timeout + 120))
@@ -407,14 +395,7 @@ func (s *Sweeper) sweepReservedAttemptsExceedingHardDeadline(ctx context.Context
 		changed := false
 		err := s.Store.Write(ctx, func(q db.CoreConn) error {
 			changed, clearedSession, clearedBot = false, nil, nil
-			hasResponse := false
-			if a.turn != nil {
-				hasResponse, _ = assistantTranscriptExists(ctx, q, *a.turn)
-			}
 			settledState = "unknown"
-			if hasResponse {
-				settledState = "recorded"
-			}
 			now := db.Now()
 			n, err := execRows(ctx, q, "UPDATE api_bot_attempts SET state = ?, finished_at = COALESCE(finished_at, ?) WHERE id = ? AND state = 'reserved'", settledState, now, a.id)
 			if err != nil {
