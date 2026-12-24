@@ -17,10 +17,12 @@ export function BlockedDraft({
   botId,
   menu,
   onAnswered,
+  runId,
 }: {
   botId: string
   menu: TuiChoiceMenu
   onAnswered?: () => void
+  runId?: string | null
 }) {
   const t = useT()
   const readTerminal = useStore((s) => s.readTerminal)
@@ -41,7 +43,11 @@ export function BlockedDraft({
   const ident = menu.tabs.map((t) => t.label).join('')
   const identRef = useRef(ident)
 
-  const newPin = () => runPin(() => readTerminal(botId, 'visible', 60), () => useStore.getState().runs[botId]?.id)
+  const newPin = () => runPin(
+    () => readTerminal(botId, 'visible', 60),
+    () => useStore.getState().runs[botId]?.id,
+    { from: runId, onStale: () => void useStore.getState().refreshState() },
+  )
   const pinnedIo = (pin: RunPin): Io => ({
     read: async () => {
       const raw = await pin.read()
@@ -111,7 +117,7 @@ export function BlockedDraft({
             {stale}
           </p>
         ) : null}
-        <BlockedChoices botId={botId} menu={menu} onAnswered={onAnswered} />
+        <BlockedChoices botId={botId} menu={menu} onAnswered={onAnswered} runId={runId} />
       </>
     )
 
@@ -162,15 +168,16 @@ export function BlockedDraft({
     const byTab = draft.pages.map((p) => custom[p.tab] ?? '')
     let res: Awaited<ReturnType<typeof commit>>
     let mismatch = false
+    const pin = pinRef.current.newPin()
     try {
-      res = await commit(pinRef.current.pinnedIo(pinRef.current.newPin()), draft, want, (done, total) => setStep({ done, total }), byTab)
+      res = await commit(pinRef.current.pinnedIo(pin), draft, want, (done, total) => setStep({ done, total }), byTab)
     } catch (e) {
       mismatch = isRunMismatch(e)
       res = { ok: false, error: t('送出途中出錯：{msg}。終端停在哪一步請看終端原文。', { msg: e instanceof Error ? e.message : String(e) }) }
     }
     onAnswered?.()
     setPhase('ready')
-    if (mismatch) {
+    if (mismatch || (pin.changed() && !res.ok)) {
       retryRef.current = true
       setRound((n) => n + 1)
       setStale(t('bot 重啟過了，這個答案沒有送出（之後的步驟也停了）；已重新讀取目前的問題，請再答一次。'))

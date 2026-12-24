@@ -48,11 +48,13 @@ export function BlockedChoices({
   menu,
   onAnswered,
   pendingAt = null,
+  runId,
 }: {
   botId: string
   menu: TuiChoiceMenu
   onAnswered?: () => void
   pendingAt?: PendingAt | null
+  runId?: string | null
 }) {
   const t = useT()
   const jev = pendingAt?.jev ?? null
@@ -169,7 +171,12 @@ export function BlockedChoices({
     }
   }
 
-  const newPin = () => runPin(() => readTerminal(botId, 'visible', 200), () => useStore.getState().runs[botId]?.id)
+  const refreshRuns = () => void useStore.getState().refreshState()
+  const newPin = () => runPin(
+    () => readTerminal(botId, 'visible', 200),
+    () => useStore.getState().runs[botId]?.id,
+    { from: runId, onStale: refreshRuns },
+  )
   const goneMsg = t('這次作答的 Run 已經換了（bot 重啟過）或讀不到畫面，什麼都沒送出。')
   const restartedMsg = t('bot 重啟過了，這個答案沒有送出（之後的步驟也停了）；已重新讀取目前的問題，請再答一次。')
   const asyncGuard = async (pin: RunPin, i: number, typed?: string): Promise<boolean> => {
@@ -193,9 +200,9 @@ export function BlockedChoices({
     run({ kind: 'choice', key: String(i) }, async () => {
       const pin = newPin()
       const raw = await pin.read()
-      if (raw === null) return goneMsg
+      if (raw === null) return pin.changed() ? restartedMsg : goneMsg
       const now = parseChoiceMenu(raw)
-      if (!stillHere(now)) return t('畫面在這中間換過了，剛剛那一下沒有送出去——上面是重讀後的選單，請再點一次。')
+      if (!stillHere(now)) return pin.changed() ? restartedMsg : t('畫面在這中間換過了，剛剛那一下沒有送出去——上面是重讀後的選單，請再點一次。')
       const move = keysToMove(now, i)
       if (!move) return t('游標走不到這一項（畫面可能換了），什麼都沒送出。')
       if (move.length) await sendKeys(botId, move, pin.id())
@@ -203,9 +210,9 @@ export function BlockedChoices({
       for (let t = 0; t < TRIES && !there; t++) {
         if (move.length) await sleep(STEP)
         there = await asyncGuard(pin, i)
-        if (pin.changed()) return goneMsg
+        if (pin.changed()) return restartedMsg
       }
-      if (!there || !(await asyncGuard(pin, i))) return pin.changed() ? goneMsg : t('移動後畫面不是同一題、游標不在這一項或有選項變了，沒有按 Enter；請查看終端。')
+      if (!there || !(await asyncGuard(pin, i))) return pin.changed() ? restartedMsg : t('移動後畫面不是同一題、游標不在這一項或有選項變了，沒有按 Enter；請查看終端。')
       await sendKeys(botId, ['enter'], pin.id())
       return null
     })
@@ -216,9 +223,9 @@ export function BlockedChoices({
       if (!text) return t('請先打字，或改選別項。')
       const pin = newPin()
       const raw = await pin.read()
-      if (raw === null) return goneMsg
+      if (raw === null) return pin.changed() ? restartedMsg : goneMsg
       const first = parseChoiceMenu(raw)
-      if (!stillHere(first)) return t('畫面在這中間換過了，什麼都沒送出；請再點一次。')
+      if (!stillHere(first)) return pin.changed() ? restartedMsg : t('畫面在這中間換過了，什麼都沒送出；請再點一次。')
       let at = first
       for (let attempt = 0; attempt < WALK_TRIES && at.cursor !== i; attempt++) {
         const move = keysToMove(at, i)
@@ -227,18 +234,18 @@ export function BlockedChoices({
         await sleep(STEP)
         const next = await pin.read()
         const parsed = next === null ? null : parseChoiceMenu(next)
-        if (!parsed || !stillHere(parsed)) return pin.changed() ? goneMsg : t('畫面在這中間換過了，什麼都沒送出。')
+        if (!parsed || !stillHere(parsed)) return pin.changed() ? restartedMsg : t('畫面在這中間換過了，什麼都沒送出。')
         at = parsed
       }
-      if (!(await asyncGuard(pin, i))) return pin.changed() ? goneMsg : t('畫面已經不是這一題的選單（可能換題或切回主輸入框了），什麼都沒送出。')
+      if (!(await asyncGuard(pin, i))) return pin.changed() ? restartedMsg : t('畫面已經不是這一題的選單（可能換題或切回主輸入框了），什麼都沒送出。')
       if (!(await sendText(botId, text, false, false, pin.id()))) return t('文字沒有送出去。')
       let shown = false
       for (let attempt = 0; attempt < TRIES && !shown; attempt++) {
         await sleep(STEP)
         shown = await asyncGuard(pin, i, text)
-        if (pin.changed()) return goneMsg
+        if (pin.changed()) return restartedMsg
       }
-      if (!shown || !(await asyncGuard(pin, i, text))) return pin.changed() ? goneMsg : t('那一列的內容不等於要送的答案（或換題、游標不在這一列），沒有按 Enter；請查看終端。')
+      if (!shown || !(await asyncGuard(pin, i, text))) return pin.changed() ? restartedMsg : t('那一列的內容不等於要送的答案（或換題、游標不在這一列），沒有按 Enter；請查看終端。')
       await sendKeys(botId, ['enter'], pin.id())
       return null
     })
@@ -247,7 +254,7 @@ export function BlockedChoices({
     run({ kind: 'choice', key: String(i) }, async () => {
       const pin = newPin()
       const now = await readPin(pin)
-      if (!stillHere(now)) return t('畫面在這中間換過了，剛剛那一下沒有送出去——上面是重讀後的選單，請再點一次。')
+      if (!stillHere(now)) return pin.changed() ? restartedMsg : t('畫面在這中間換過了，剛剛那一下沒有送出去——上面是重讀後的選單，請再點一次。')
       await sendKeys(botId, keysToSelect(now, i), pin.id())
       if (EDIT_PROMPT_CHOICE.test(menu.choices[i]?.title ?? '')) void loadComposerDraft(botId, { editNow: true, tries: 8, delayMs: 500 })
       return null

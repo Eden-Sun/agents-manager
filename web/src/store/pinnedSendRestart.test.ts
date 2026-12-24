@@ -46,3 +46,21 @@ test('unpinned key send (ordinary input) still resends once to the run the daemo
   assert.deepEqual(keyRequests().map(expectOf), ['r1', 'r2'])
   assert.equal(useStore.getState().notices.length, 0)
 })
+
+test('pin never read (null): nothing is sent, key and text both refuse, ordinary undefined still sends', async () => {
+  seed(ok)
+  const { RunNotReadError } = await import('./store.ts')
+  await assert.rejects(useStore.getState().sendKeys('b1', ['enter'], null), (e: unknown) => e instanceof RunNotReadError)
+  await assert.rejects(useStore.getState().sendText('b1', 'x', false, false, null), (e: unknown) => e instanceof RunNotReadError)
+  assert.equal(keyRequests().length + textRequests().length, 0, '一顆鍵都不送')
+  await useStore.getState().sendKeys('b1', ['a'])
+  assert.deepEqual(keyRequests().map(expectOf), ['r1'])
+})
+
+test('pinned run mismatch refreshes the store so the next tap sees the live run', async () => {
+  seed(mismatch)
+  let refreshed = 0
+  useStore.setState({ refreshState: async () => void refreshed++ } as never)
+  await assert.rejects(useStore.getState().sendKeys('b1', ['enter'], 'r1'))
+  assert.equal(refreshed, 1)
+})

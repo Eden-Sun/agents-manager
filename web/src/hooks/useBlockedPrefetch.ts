@@ -10,10 +10,11 @@ function deps(): PrefetchDeps {
   const s = () => useStore.getState()
   return {
     read: (botId) => s().readTerminal(botId, PREFETCH_SOURCE, PREFETCH_LINES),
-    io: (botId) => {
+    io: (botId, runId) => {
       const pin = runPin(
         () => s().readTerminal(botId, 'visible', 60),
         () => s().runs[botId]?.id,
+        { from: runId, onStale: () => void s().refreshState() },
       )
       return {
         read: async () => {

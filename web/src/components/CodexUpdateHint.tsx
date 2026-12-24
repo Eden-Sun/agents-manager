@@ -9,10 +9,12 @@ export function CodexUpdateHint({
   botId,
   text,
   onAnswered,
+  runId,
 }: {
   botId: string
   text: string | null | undefined
   onAnswered?: () => void
+  runId?: string | null
 }) {
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const host = useStore((s) => projectHostName(s, bot?.project_id ?? null))
@@ -35,6 +37,7 @@ export function CodexUpdateHint({
     const pin = runPin(
       () => readTerminal(botId, 'visible', 60),
       () => useStore.getState().runs[botId]?.id,
+      { from: runId, onStale: () => void useStore.getState().refreshState() },
     )
     void answerCodexUpdate(
       {
@@ -44,7 +47,7 @@ export function CodexUpdateHint({
       update,
       key,
     )
-      .then(setNote)
+      .then((r) => setNote(pin.changed() ? restarted : r))
       .catch((e: unknown) => setNote(isRunMismatch(e) ? restarted : notSent))
       .finally(() => {
         setBusy(null)

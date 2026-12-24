@@ -28,7 +28,7 @@ export function draftKey(botId: string, menu: TuiChoiceMenu): string {
 
 export interface PrefetchDeps {
   read: (botId: string) => Promise<TerminalSnapshot>
-  io: (botId: string) => Io
+  io: (botId: string, runId: string | null) => Io
   stillBlocked?: (botId: string) => boolean
   visible: () => boolean
   now?: () => number
@@ -49,7 +49,7 @@ export async function prefetchBlocked(botId: string, deps: PrefetchDeps): Promis
   const key = draftKey(botId, menu)
   if (held.get(botId)?.key === key) return menu
   held.get(botId)?.handle.release()
-  const io = deps.io(botId)
+  const io = deps.io(botId, snap.run_id ?? null)
   held.set(botId, { key, handle: acquirePreload(key, (progress, signal) => preload(io, menu, progress, signal)) })
   return menu
 }

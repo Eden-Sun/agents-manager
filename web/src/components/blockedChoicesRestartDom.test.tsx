@@ -98,3 +98,57 @@ test('問卷作答：分頁已預載後 run 換了，第一顆作答鍵就停，
   )
   assert.ok(pins.every((p) => p === 'r1'), '每一顆鍵都帶著看到的 run')
 })
+
+test('舊的 run 快照：快照是 r0、現在的 run 是 r1，第一下就拒絕、不送任何鍵，並重新整理 run', async () => {
+  resetStoreForTest()
+  const menu = parseChoiceMenu(SCREEN)
+  assert.ok(menu)
+  const pins: (string | null | undefined)[] = []
+  let refreshed = 0
+  await act(() =>
+    useStore.setState({
+      runs: { b1: { id: 'r1' } as Run },
+      notices: [],
+      readTerminal: async () => ({ text: SCREEN, run_id: 'r1' }) as TerminalSnapshot,
+      refreshState: async () => void refreshed++,
+      sendKeys: async (_botId: string, _keys: string[], pin?: string | null) => {
+        pins.push(pin)
+      },
+    } as never),
+  )
+  const root = await mount(<BlockedChoices botId="b1" menu={menu} runId="r0" />)
+  await act(() => root.querySelector<HTMLButtonElement>('.bc-item')!.click())
+  await until(() => root.querySelector('[role="status"]')?.textContent?.includes('重啟過') === true, '重啟提示出現')
+  assert.deepEqual(pins, [], '舊快照的答案不送到新 run')
+  assert.equal(refreshed, 1, '換了 run 就重新整理')
+})
+
+test('store 的 run 過期：第一下被拒並顯示重啟提示、重新整理；第二下送到新的 run', async () => {
+  resetStoreForTest()
+  const menu = parseChoiceMenu(SCREEN)
+  assert.ok(menu)
+  const pins: (string | null | undefined)[] = []
+  let refreshed = 0
+  await act(() =>
+    useStore.setState({
+      runs: { b1: { id: 'r0' } as Run },
+      notices: [],
+      readTerminal: async () => ({ text: SCREEN, run_id: 'r1' }) as TerminalSnapshot,
+      refreshState: async () => {
+        refreshed++
+        useStore.setState({ runs: { b1: { id: 'r1' } as Run } } as never)
+      },
+      sendKeys: async (_botId: string, _keys: string[], pin?: string | null) => {
+        pins.push(pin)
+      },
+    } as never),
+  )
+  const root = await mount(<BlockedChoices botId="b1" menu={menu} />)
+  await act(() => root.querySelector<HTMLButtonElement>('.bc-item')!.click())
+  await until(() => root.querySelector('[role="status"]')?.textContent?.includes('重啟過') === true, '第一下的重啟提示出現')
+  assert.deepEqual(pins, [], '第一下沒有送出任何鍵')
+  assert.equal(refreshed, 1)
+  await act(() => root.querySelector<HTMLButtonElement>('.bc-item')!.click())
+  await until(() => pins.length > 0, '第二下送出')
+  assert.equal(pins[0], 'r1', '第二下送到新的 run')
+})

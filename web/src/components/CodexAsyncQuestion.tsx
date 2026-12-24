@@ -19,11 +19,13 @@ export function CodexAsyncQuestion({
   text,
   questions = [],
   onAnswered,
+  runId,
 }: {
   botId: string
   text: string | null | undefined
   questions?: PendingQuestion[]
   onAnswered?: () => void
+  runId?: string | null
 }) {
   const kind = useStore((s) => s.bots.find((b) => b.id === botId)?.kind ?? null)
   const readTerminal = useStore((s) => s.readTerminal)
@@ -42,7 +44,11 @@ export function CodexAsyncQuestion({
   const gone = t('這次作答的 Run 已經換了（bot 重啟過）或讀不到畫面，什麼都沒送出。')
   const restarted = t('bot 重啟過了，這個答案沒有送出（之後的步驟也停了）；已重新讀取目前的問題，請再答一次。')
 
-  const newPin = () => runPin(() => readTerminal(botId, 'visible', 200), () => useStore.getState().runs[botId]?.id)
+  const newPin = () => runPin(
+    () => readTerminal(botId, 'visible', 200),
+    () => useStore.getState().runs[botId]?.id,
+    { from: runId, onStale: () => void useStore.getState().refreshState() },
+  )
 
   const run = async (fn: () => Promise<string | null>) => {
     if (busy) return
@@ -72,12 +78,12 @@ export function CodexAsyncQuestion({
     run(async () => {
       const pin = newPin()
       const now = await pin.read()
-      if (now === null) return gone
+      if (now === null) return pin.changed() ? restarted : gone
       const before = parseAsyncScreen(now)
-      if (!before || before.expanded) return t('畫面已經不是收合的提問（可能剛被作答或展開了），沒有送出 shift+←。')
+      if (!before || before.expanded) return pin.changed() ? restarted : t('畫面已經不是收合的提問（可能剛被作答或展開了），沒有送出 shift+←。')
       await sendKeys(botId, ['shift+left'], pin.id())
       const ok = await waitFor(pin, (t) => parseAsyncScreen(t)?.expanded === true)
-      return ok ? null : pin.changed() ? gone : t('按了 shift+←，但畫面沒有展開；請查看終端畫面。')
+      return ok ? null : pin.changed() ? restarted : t('按了 shift+←，但畫面沒有展開；請查看終端畫面。')
     })
 
   const submitText = () =>
@@ -87,16 +93,16 @@ export function CodexAsyncQuestion({
       if (!target) return t('這題的原文讀不到，什麼都沒送出。')
       const pin = newPin()
       const now = await pin.read()
-      if (now === null) return gone
+      if (now === null) return pin.changed() ? restarted : gone
       const numbered = now.split('\n').slice(-14).some((l) => /^\s*[›>]?\s*\d+\.\s/.test(l))
-      if (!panelShows(now, target) || parseChoiceMenu(now) !== null || numbered) return t('畫面已經不是這一題的自由輸入（可能切回主輸入框或換題了），什麼都沒送出。')
+      if (!panelShows(now, target) || parseChoiceMenu(now) !== null || numbered) return pin.changed() ? restarted : t('畫面已經不是這一題的自由輸入（可能切回主輸入框或換題了），什麼都沒送出。')
       if (panelInput(now, target) !== EMPTY_INPUT) return t('這題的輸入框裡原本就有字，不在上面疊字（會變成「舊字＋新字」），什麼都沒送出；請先在終端清掉。')
       if (!(await sendText(botId, typed, false, false, pin.id()))) return t('文字沒有送出去。')
       const shown = await waitFor(pin, (t) => panelShows(t, target) && inputEquals(panelInput(t, target), typed))
-      if (!shown) return pin.changed() ? gone : t('輸入框的內容不等於要送的答案，沒有按 Enter；請查看終端畫面。')
+      if (!shown) return pin.changed() ? restarted : t('輸入框的內容不等於要送的答案，沒有按 Enter；請查看終端畫面。')
       const last = await pin.read()
       if (last === null || !panelShows(last, target) || !inputEquals(panelInput(last, target), typed) || parseChoiceMenu(last) !== null) {
-        return pin.changed() ? gone : t('送 Enter 前畫面又變了，沒有按 Enter；請查看終端畫面。')
+        return pin.changed() ? restarted : t('送 Enter 前畫面又變了，沒有按 Enter；請查看終端畫面。')
       }
       await sendKeys(botId, ['enter'], pin.id())
       setAnswer('')

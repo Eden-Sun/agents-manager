@@ -81,8 +81,8 @@ export function BlockedPanel({
           </button>
         ) : null}
       </div>
-      <CodexUpdateHint botId={botId} text={snap?.text} onAnswered={refresh} />
-      <CodexAsyncQuestion botId={botId} text={snap?.text} questions={pending} onAnswered={refresh} />
+      <CodexUpdateHint botId={botId} text={snap?.text} runId={snap?.run_id} onAnswered={refresh} />
+      <CodexAsyncQuestion botId={botId} text={snap?.text} runId={snap?.run_id} questions={pending} onAnswered={refresh} />
       {pendingStatus === 'unavailable' ? <div role="status">{t("暫時無法確認待答題目，請參考終端畫面。")}</div> : null}
       {}
       {showPending && !menu ? <PendingQuestionCard questions={pending} defaultOpen answerWhere="below" /> : null}
@@ -90,11 +90,12 @@ export function BlockedPanel({
       {menu && !paused ? (
         <>
           {surveyDraftAllowed(isSurvey(menu)) ? (
-            <BlockedDraft botId={botId} menu={menu} onAnswered={refresh} />
+            <BlockedDraft botId={botId} menu={menu} runId={snap?.run_id} onAnswered={refresh} />
           ) : (
             <BlockedChoices
               botId={botId}
               menu={menu}
+              runId={snap?.run_id}
               onAnswered={refresh}
               pendingAt={pendingAt}
             />
