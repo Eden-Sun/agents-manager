@@ -8,7 +8,8 @@ import { isChildBot } from '../lib/updateBatch'
 import { useT } from '../lib/i18n'
 import { autoLowPriority } from '../lib/lowPriority'
 import { BotDeputyMenuItem } from './BotDeputyMenuItem'
-import { BotDeleteDialog, requestBotDelete } from './BotDeleteDialog'
+import { BotDeleteDialog } from './BotDeleteDialog'
+import { requestBotDelete } from '../lib/requestBotDelete'
 
 export function BotRowMenu({ botId, compact }: { botId: string; compact?: boolean }) {
   const t = useT()

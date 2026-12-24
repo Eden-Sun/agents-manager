@@ -1,20 +1,8 @@
 import { useEffect, useState } from 'react'
 import { listSchedules, rebindSchedules, type Schedule } from '../api/schedules'
-import type { Bot } from '../api/types'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { ConfirmDialog } from './ConfirmDialog'
-
-export function requestBotDelete(bot: Bot, openConfirm: () => void): void {
-  if (bot.role !== 'executor' || !bot.project_id) {
-    openConfirm()
-    return
-  }
-  void listSchedules(bot.project_id).then((rows) => {
-    if (rows.some((s) => s.bot_id === bot.id)) openConfirm()
-    else void useStore.getState().removeBot(bot.id)
-  }).catch(() => openConfirm())
-}
 
 export function BotDeleteDialog({ botId, open, onClose }: { botId: string; open: boolean; onClose: () => void }) {
   const t = useT()
