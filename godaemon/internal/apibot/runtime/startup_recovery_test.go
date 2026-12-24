@@ -405,3 +405,41 @@ func TestStartupContextSettled(t *testing.T) {
 		}
 	}
 }
+
+func TestOlderAppliedReceiptWithAnInFlightOwnerDoesNotQuarantine(t *testing.T) {
+	t.Parallel()
+	for _, delivery := range []string{"ok", "pending"} {
+		g := newRig(t, nil)
+		g.setRun("running")
+		g.turn("t1", "completed", "ok")
+		g.turn("t2", "in_flight", delivery)
+		g.session("t2", 2, settledCheckpoint)
+		g.receipt("t1", 1, "completed", "first", "applied")
+		g.message("m1", "t1", "first")
+		rc := g.recovery(false)
+		if err := rc.RecoverAll(context.Background()); err != nil {
+			t.Fatalf("delivery %s: %v", delivery, err)
+		}
+		if g.scalar("SELECT state FROM runs WHERE id='r'") != "exited" || g.scalar("SELECT status FROM turns WHERE id='t2'") != "failed" {
+			t.Fatalf("delivery %s: abandon must close the run and the in-flight owner", delivery)
+		}
+		if err := rc.RecoverAll(context.Background()); err != nil {
+			t.Fatalf("delivery %s: second boot: %v", delivery, err)
+		}
+	}
+}
+
+func TestInFlightOwnerWithAPendingReceiptStillQuarantines(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, nil)
+	g.setRun("running")
+	g.turn("t1", "completed", "ok")
+	g.turn("t2", "in_flight", "ok")
+	g.session("t2", 2, pendingAPICheckpt)
+	g.receipt("t1", 1, "completed", "first", "applied")
+	g.receipt("t2", 2, "completed", "second", "pending")
+	g.message("m1", "t1", "first")
+	if err := g.recovery(false).RecoverAll(context.Background()); RecoveryCode(err) != "api_startup_unresolved" {
+		t.Fatalf("%v", err)
+	}
+}
