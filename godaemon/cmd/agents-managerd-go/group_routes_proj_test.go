@@ -1,6 +1,6 @@
 package main
 
-var projP2Routes = map[string][]string{
+var projGroupRoutes = map[string][]string{
 	"core": {
 		"DELETE /api/projects/{id}",
 		"PATCH /api/projects/{id}",

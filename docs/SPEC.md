@@ -510,7 +510,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
 
 不帶 `serve`、`--live` 或 `--shadow-db` 啟動會直接拒絕。
 
-**路由登記**（`internal/deps`）：路由以 `deps.Route`、`deps.RouteGroup(pattern, group, access, handler)`、`deps.RouteWrite(method, pattern, group, access, handler)` 登記，接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。群組只是分類標籤，已登記的路由一律服務，沒有開關群組的環境變數或設定。`cmd/agents-managerd-go/p2_routes_<領域>_test.go` 的表（`p2_wiring_test.go` 合併成 `p2Groups`）與 `testdata/http_surface/` 是路由清單的 pin：新增或改名路由要同步這兩處與 `internal/auth/policy_table.go`。
+**路由登記**（`internal/deps`）：路由以 `deps.Route`、`deps.RouteGroup(pattern, group, access, handler)`、`deps.RouteWrite(method, pattern, group, access, handler)` 登記，接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。群組只是分類標籤，已登記的路由一律服務，沒有開關群組的環境變數或設定。`cmd/agents-managerd-go/group_routes_<領域>_test.go` 的表（`group_wiring_test.go` 合併成 `routeGroups`）與 `testdata/http_surface/` 是路由清單的 pin：新增或改名路由要同步這兩處與 `internal/auth/policy_table.go`。
 
 **共通回應**：
 

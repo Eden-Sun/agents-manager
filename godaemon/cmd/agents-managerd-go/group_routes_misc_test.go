@@ -1,6 +1,6 @@
 package main
 
-var miscP2Routes = map[string][]string{
+var miscGroupRoutes = map[string][]string{
 	"updates-read": {
 		"GET /api/changelog",
 		"GET /api/upstream-updates",

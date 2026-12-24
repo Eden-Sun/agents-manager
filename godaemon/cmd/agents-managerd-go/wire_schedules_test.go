@@ -149,10 +149,10 @@ func TestTheShadowAssemblyHasNoPlaceholderSchedulesHost(t *testing.T) {
 func TestSchedulesWritesReachGoOnlyWithALiveHost(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
-	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(p2Token)})
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(routeToken)})
 	post := func() int {
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/projects/p1/schedules", strings.NewReader(`{}`))
-		r.Header.Set("X-AM-Token", p2Token)
+		r.Header.Set("X-AM-Token", routeToken)
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
@@ -282,10 +282,10 @@ func (unusedAgy) BindAgySession(context.Context, db.Run, string) error { return 
 func TestSchedulesWiresABaseServiceOnlyWhenTheSourceIsOne(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
-	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(p2Token)})
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(routeToken)})
 	get := func() int {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/bots/nope/base-snapshot", nil)
-		r.Header.Set("X-AM-Token", p2Token)
+		r.Header.Set("X-AM-Token", routeToken)
 		w := httptest.NewRecorder()
 		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 		return w.Code
