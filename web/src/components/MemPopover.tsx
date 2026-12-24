@@ -114,7 +114,7 @@ export function RowAction({ p, host, onDone }: { p: MemProcess; host: string; on
   )
 }
 
-export function MemPopover({ host: initialHost = LOCAL_HOST, hosts, children }: { host?: string; hosts?: string[]; children: React.ReactNode }) {
+export function MemPopover({ host: initialHost = LOCAL_HOST, hosts, ariaLabel, children }: { host?: string; hosts?: string[]; ariaLabel?: string; children: React.ReactNode }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const [host, setHost] = useState(initialHost)
@@ -352,7 +352,7 @@ export function MemPopover({ host: initialHost = LOCAL_HOST, hosts, children }: 
         className="mem-open"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={t('{title} 的記憶體明細', { title })}
+        aria-label={ariaLabel ?? t('{title} 的記憶體明細', { title })}
         onClick={() => {
           if (!open) {
             if (host !== initialHost) {

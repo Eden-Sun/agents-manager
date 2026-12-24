@@ -54,7 +54,7 @@ test('單主機：顯示單格精簡 RAM／剩餘／CPU 膠囊', async () => {
   assert.ok(!head.classList.contains('multi'))
   const badges = head.querySelectorAll('.mem-badge.compact')
   assert.equal(badges.length, 1)
-  assert.match(badges[0].textContent ?? '', /本機4\.0G\/55G · 40%/)
+  assert.match(badges[0].textContent ?? '', /本機剩55G · CPU 40%/)
 })
 
 test('多主機：雙欄並排顯示每台主機精簡膠囊，點任一台都能在彈窗切換主機分頁', async () => {
@@ -64,9 +64,9 @@ test('多主機：雙欄並排顯示每台主機精簡膠囊，點任一台都�
   assert.ok(head.classList.contains('multi'))
   const badges = [...head.querySelectorAll('.mem-badge.compact')]
   assert.equal(badges.length, 3)
-  assert.match(badges[0].textContent ?? '', /本機4\.0G\/55G · 40%/)
-  assert.match(badges[1].textContent ?? '', /@m4p4\.0G\/40G · 9%/)
-  assert.match(badges[2].textContent ?? '', /@r74\.0G\/48G · 92%/)
+  assert.match(badges[0].textContent ?? '', /本機剩55G · CPU 40%/)
+  assert.match(badges[1].textContent ?? '', /@m4p剩40G · CPU 9%/)
+  assert.match(badges[2].textContent ?? '', /@r7剩48G · CPU ⚠92%/)
   assert.ok(badges[2].classList.contains('cpu-hot'), '告警主機直接亮紅框')
 
   await click(head.querySelectorAll('.mem-open')[2]!)

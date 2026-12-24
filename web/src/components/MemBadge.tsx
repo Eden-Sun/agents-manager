@@ -57,8 +57,19 @@ export function MemBadge({ host = LOCAL_HOST, hosts, compact = false }: { host?:
     t('算的是「跑在 herdr pane 裡的一切」，不只是這裡管的 bot。'),
     t('每 15 秒更新一次。'),
   ]
+  const availText = machine ? humanBytes(machine.available_bytes) : '—'
+  const cpuText = cpuPct !== null ? `${cpuPct}%` : '—'
+  const ariaParts = [
+    hostLabel,
+    machine ? t('記憶體剩 {bytes}', { bytes: humanBytes(machine.available_bytes) }) : t('記憶體資料未知'),
+    cpuPct !== null ? t('CPU {pct}%', { pct: cpuPct }) : t('CPU 資料未知'),
+    ...(low ? [t('警告：記憶體剩餘不到 15%')] : []),
+    ...(cpuHot ? [t('警告：CPU 使用率達 85% 以上')] : []),
+    ...(tabsHot ? [t('警告：瀏覽器分頁超過 {warn} 個', { warn: TABS_WARN })] : []),
+  ]
+  const ariaLabel = `${ariaParts.join('，')}，${t('點一下看記憶體明細')}`
   return (
-    <MemPopover host={host} hosts={hosts}>
+    <MemPopover host={host} hosts={hosts} ariaLabel={ariaLabel}>
       <span
         className={`mem-badge${compact ? ' compact' : ''}${remote ? ' remote' : ''}${tabsHot ? ' tabs-hot' : ''}${low ? ' mem-low' : ''}${cpuHot ? ' cpu-hot' : ''}`}
         title={`${tip.join('\n')}\n\n${t('點一下看有哪些程序。')}`}
@@ -67,24 +78,29 @@ export function MemBadge({ host = LOCAL_HOST, hosts, compact = false }: { host?:
           <>
             <span className="mem-k">{remote ? `@${host}` : t('本機')}</span>
             <span className="mem-metrics">
-              <span className="mem-v">{humanBytes(row.total_bytes)}</span>
-              {machine ? (
-                <span
-                  className="mem-free"
-                  title={t('這台機器還可用 {available}，共 {total}', {
-                    available: humanBytes(machine.available_bytes),
-                    total: humanBytes(machine.total_bytes),
-                  })}
-                >
-                  /{humanBytes(machine.available_bytes)}
-                </span>
-              ) : null}
-              {cpuPct !== null ? (
-                <span className={`mem-cpu${cpuHot ? ' hot' : ''}`} title={t('整機 CPU：{pct}%', { pct: cpuPct })}>
-                  <span className="mem-cpu-sep" aria-hidden="true"> · </span>
-                  {cpuPct}%
-                </span>
-              ) : null}
+              <span
+                className="mem-free"
+                title={
+                  machine
+                    ? t('這台機器還可用 {available}，共 {total}', {
+                        available: humanBytes(machine.available_bytes),
+                        total: humanBytes(machine.total_bytes),
+                      })
+                    : undefined
+                }
+              >
+                {low ? <span className="mem-warn" aria-hidden="true">⚠</span> : null}
+                {t('剩{bytes}', { bytes: availText })}
+              </span>
+              <span
+                className={`mem-cpu${cpuHot ? ' hot' : ''}`}
+                title={cpuPct !== null ? t('整機 CPU：{pct}%', { pct: cpuPct }) : undefined}
+              >
+                <span className="mem-cpu-sep" aria-hidden="true"> · </span>
+                <span className="mem-cpu-k">CPU </span>
+                {cpuHot ? <span className="mem-warn" aria-hidden="true">⚠</span> : null}
+                {cpuText}
+              </span>
               {tabsHot ? <span className="mem-tabs" aria-label={t('{n} 個瀏覽器分頁', { n: tabs })}>⧉{tabs}</span> : null}
             </span>
           </>

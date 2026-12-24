@@ -33,6 +33,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.mem-badge.compact .mem-free {
+  color: var(--text-dim);
+  font-weight: 650;
+}
+
 .mem-badge .mem-cpu {
   flex: none;
   color: var(--text-faint);
@@ -53,7 +58,7 @@
 }
 
 @media (width <= 1760px) {
-  .mem-badge .mem-cpu-k {
+  .mem-badge:not(.compact) .mem-cpu-k {
     display: none;
   }
 }
@@ -65,6 +70,10 @@
 .mem-tabs {
   color: var(--danger);
   font-weight: 700;
+}
+
+.mem-badge.compact .mem-tabs {
+  margin-left: 3px;
 }
 
 .mem-badge.partial .mem-v {
