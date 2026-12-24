@@ -6,8 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
-
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 func reloadRoute(t *testing.T, send func(string, string, http.Header) *httptest.ResponseRecorder, path string) map[string]any {
@@ -24,7 +22,6 @@ func reloadRoute(t *testing.T, send func(string, string, http.Header) *httptest.
 }
 
 func TestWiredTimeZoneGETReloadsManualEdits(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "cclass")
 	c := shadowCore(t, nil)
 	send, hits := supRouted(t, c)
 	before := c.deny.Calls()
@@ -47,13 +44,12 @@ func TestWiredTimeZoneGETReloadsManualEdits(t *testing.T) {
 	if got := reloadRoute(t, send, "/api/settings/time-zone")["time_zone"]; got != "Asia/Tokyo" {
 		t.Fatalf("repaired: %v", got)
 	}
-	if *hits != 0 || c.deny.Calls() != before {
-		t.Fatalf("external calls: %d, %d", *hits, c.deny.Calls()-before)
+	if len(hits.Seen()) != 0 || c.deny.Calls() != before {
+		t.Fatalf("external calls: %v, %d", hits.Seen(), c.deny.Calls()-before)
 	}
 }
 
 func TestWiredAutoUpdateGETReloadsManualEdits(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "cclass")
 	c := shadowCore(t, nil)
 	send, hits := supRouted(t, c)
 	before := c.deny.Calls()
@@ -72,13 +68,12 @@ func TestWiredAutoUpdateGETReloadsManualEdits(t *testing.T) {
 	if got["codex"] != false || got["claude"] != true {
 		t.Fatalf("updated: %v", got)
 	}
-	if *hits != 0 || c.deny.Calls() != before {
-		t.Fatalf("external calls: %d, %d", *hits, c.deny.Calls()-before)
+	if len(hits.Seen()) != 0 || c.deny.Calls() != before {
+		t.Fatalf("external calls: %v, %d", hits.Seen(), c.deny.Calls()-before)
 	}
 }
 
 func TestWiredAIRefreshSharesChangelogSettings(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "ai-api")
 	c := shadowCore(t, nil)
 	send, hits := supRouted(t, c)
 	before := c.deny.Calls()
@@ -102,7 +97,7 @@ func TestWiredAIRefreshSharesChangelogSettings(t *testing.T) {
 	if body["enabled"] != true {
 		t.Fatalf("changelog route: %v", body)
 	}
-	if *hits != 0 || c.deny.Calls() != before {
-		t.Fatalf("external calls: %d, %d", *hits, c.deny.Calls()-before)
+	if len(hits.Seen()) != 0 || c.deny.Calls() != before {
+		t.Fatalf("external calls: %v, %d", hits.Seen(), c.deny.Calls()-before)
 	}
 }
