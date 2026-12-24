@@ -804,3 +804,44 @@ func TestCredentialSpawnConstants(t *testing.T) {
 		t.Fatal(codexModelFamilies)
 	}
 }
+
+type ledgerSupport struct {
+	*fakeSupport
+	hints spawnhints.Store
+}
+
+func (s ledgerSupport) ClaimForRun(ctx context.Context, bot, run, pane string) error {
+	return s.hints.ClaimForRun(ctx, bot, run, pane)
+}
+
+type fixedSession string
+
+func (s fixedSession) SessionForHost(context.Context, ports.HostID) (ports.SessionID, bool) {
+	return string(s), true
+}
+
+func TestSpawnClaimWithTheRealLedgerAfterAdoptionAndOverAStalePane(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	clock := portstest.NewFakeClock(1_790_000_000_000)
+	f.deps.Support = ledgerSupport{f.support, spawnhints.Store{DB: f.store, Clock: clock, Sessions: fixedSession("test")}}
+	kid := f.bot("kid", "claude")
+	f.exec("UPDATE bots SET managed_by='child', parent_bot_id=? WHERE id=?", f.parent, kid)
+	f.exec("INSERT INTO runs(id,bot_id,state,agent_status,pane_id,agent_name,herdr_session,started_at) VALUES(?,?,'running','idle','w1:kid','agent','test',?)", db.NewULID(), kid, db.Now())
+	if r := f.deps.SpawnClaim(f.ctx, f.hdr(), SpawnClaim{BotID: f.parent, PaneID: "w1:kid"}); r.Status != http.StatusOK {
+		t.Fatal("a parent refused its adopted child's pane", r)
+	}
+	other := f.bot("other", "claude")
+	otherHdr := http.Header{}
+	otherHdr.Set("X-AM-Bot-Token", "tok-"+other)
+	if r := f.deps.SpawnClaim(f.ctx, f.hdr(), SpawnClaim{BotID: f.parent, PaneID: "w1:reuse"}); r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+	if r := f.deps.SpawnClaim(f.ctx, otherHdr, SpawnClaim{BotID: other, PaneID: "w1:reuse"}); r.Status != http.StatusConflict || r.Body["reason"] != "pane_claimed" {
+		t.Fatal("a fresh claim of another live bot was not refused", r)
+	}
+	clock.Advance(spawnhints.ClaimGrace + time.Minute)
+	if r := f.deps.SpawnClaim(f.ctx, otherHdr, SpawnClaim{BotID: other, PaneID: "w1:reuse"}); r.Status != http.StatusOK {
+		t.Fatal("a stale claim with no run was not taken over", r)
+	}
+}

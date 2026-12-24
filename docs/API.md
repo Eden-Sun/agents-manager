@@ -1525,7 +1525,7 @@ herdr 回非 0 且輸出沒有 pane id，或 shim 被中斷時，送 `abort` 的
 
 ### `POST /relay/spawn/claim`（表單，bot shim 專用，issue #1790）
 `agent start` 後，shim 以 `X-AM-Bot-Token` 送 `bot_id,pane_id,parent_run_id?`。token 必須屬於 `bot_id`（不符 401，受限 bot 403）；pane ID 空白回 400。`parent_run_id` 僅作稽核紀錄，不需仍是 active run，也可省略；parent 停止時一樣可依 bot ID 登記。session 取 host 目前設定，取不到才不登記（503 `claim_unrecorded`，shim 印 warn，start 結果不變）。
-成功回 `200 {"pane_id":"…","claimed":true}`。claim 依 `(host,herdr_session,pane_id)` 儲存，同 session 重試更新稽核紀錄，不同 session 互不覆蓋；同 session 的 pane 若被另一顆仍存活的 bot 持有或有其他存活 bot 的 active run，回 409 `pane_claimed`（不覆寫，不改歸屬；登記者本人重試、登記者已刪除或 pane 已被登記者自己的 run 佔用時才接手）；v65 舊列從同 host 的 active run 回填唯一可確認的非空 herdr session，取不到或有歧義才保持未知。遠端 `AmSpawnClaim` payload 攜帶 `pane_id,parent_run_id?`，parent 換 run 或暫無 run 不影響登記與既有歸屬。
+成功回 `200 {"pane_id":"…","claimed":true}`。claim 依 `(host,herdr_session,pane_id)` 儲存，同 session 重試更新稽核紀錄，不同 session 互不覆蓋；同 session 的 pane 若有其他仍存活 bot 的 active run（登記者與其 child 除外），或既有 claim 屬於另一顆仍存活的 bot 且建立於 2 分鐘內，回 409 `pane_claimed`（不覆寫，不改歸屬）；既有 claim 較舊、或其 bot 已刪除時接手（herdr 重用 pane id 的情況）；v65 舊列從同 host 的 active run 回填唯一可確認的非空 herdr session，取不到或有歧義才保持未知。遠端 `AmSpawnClaim` payload 攜帶 `pane_id,parent_run_id?`，parent 換 run 或暫無 run 不影響登記與既有歸屬。
 
 ### `GET /api/panes?unowned=1`
 全機的非 agent pane（列的形狀同上）；`unowned=1` 只回 `owned_by="none"`（連 cwd 都對不到專案）的那些，同一台的 scratch 排第一。

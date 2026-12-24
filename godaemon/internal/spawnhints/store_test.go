@@ -114,18 +114,18 @@ func TestAStaleHintIsInvisibleAndGetsPruned(t *testing.T) {
 	}
 }
 
-func TestAClaimOutlivesTheHintWindowAndAHeldPaneIsRefusedToAnotherLiveBot(t *testing.T) {
+func TestAClaimOutlivesTheHintWindowAndAFreshClaimIsRefusedToAnotherLiveBot(t *testing.T) {
 	s, raw, clock := setup(t)
 	must(t, s.Claim(ctx, "a", "w1:p2"))
+	if err := s.Claim(ctx, "b", "w1:p2"); !errors.Is(err, ErrPaneHeld) {
+		t.Fatalf("another live bot took a fresh claim: %v", err)
+	}
 	clock.Advance(MaxAge * 100)
 	got, err := s.ClaimsForHost(ctx, "local")
 	want(t, got, err, map[string]string{"w1:p2": "a"})
-	if err := s.Claim(ctx, "b", "w1:p2"); !errors.Is(err, ErrPaneHeld) {
-		t.Fatalf("another live bot took a held pane: %v", err)
-	}
+	must(t, s.Claim(ctx, "b", "w1:p2"))
 	got, err = s.ClaimsForHost(ctx, "local")
-	want(t, got, err, map[string]string{"w1:p2": "a"})
-	must(t, s.Claim(ctx, "a", "w1:p2"))
+	want(t, got, err, map[string]string{"w1:p2": "b"})
 	var n int
 	must(t, raw.QueryRow("SELECT COUNT(*) FROM spawn_claims").Scan(&n))
 	if n != 1 {
@@ -133,6 +133,24 @@ func TestAClaimOutlivesTheHintWindowAndAHeldPaneIsRefusedToAnotherLiveBot(t *tes
 	}
 	got, err = s.ForHost(ctx, "local")
 	want(t, got, err, nil)
+}
+
+func TestAClaimAfterAdoptionOfTheClaimantsChildIsNotRefused(t *testing.T) {
+	s, raw, _ := setup(t)
+	exec(t, raw, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by, parent_bot_id) VALUES ('k','p','kid','claude','h7','t','child','a')")
+	exec(t, raw, "INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('run-k','k','running','idle','w1:kid','test','t')")
+	must(t, s.Claim(ctx, "a", "w1:kid"))
+	got, err := s.ClaimsForHost(ctx, "local")
+	want(t, got, err, map[string]string{"w1:kid": "a"})
+}
+
+func TestAReusedPaneWithAnAgedClaimAndNoRunIsTakenOver(t *testing.T) {
+	s, _, clock := setup(t)
+	must(t, s.Claim(ctx, "a", "w1:reuse"))
+	clock.Advance(ClaimGrace + time.Minute)
+	must(t, s.Claim(ctx, "b", "w1:reuse"))
+	got, err := s.ClaimsForHost(ctx, "local")
+	want(t, got, err, map[string]string{"w1:reuse": "b"})
 }
 
 func TestAnActiveRunOfAnotherLiveBotOwnsThePane(t *testing.T) {

@@ -121,8 +121,9 @@ func (s Store) ClaimForRun(ctx context.Context, bot ports.BotID, runID ports.Run
 	if runID != "" {
 		run = &runID
 	}
+	young := s.ago(ClaimGrace)
 	return s.DB.Write(ctx, func(q db.CoreConn) error {
-		if err := refuseHeldPane(ctx, q, bot, host, session, pane); err != nil {
+		if err := refuseHeldPane(ctx, q, bot, host, session, pane, young); err != nil {
 			return err
 		}
 		_, err := q.ExecContext(ctx, "INSERT INTO spawn_claims (pane_id, host, bot_id, created_at, parent_run_id, herdr_session) VALUES (?,?,?,?,?,?)\n"+
@@ -133,7 +134,7 @@ func (s Store) ClaimForRun(ctx context.Context, bot ports.BotID, runID ports.Run
 	})
 }
 
-func refuseHeldPane(ctx context.Context, q db.CoreConn, bot ports.BotID, host ports.HostID, session ports.SessionID, pane string) error {
+func refuseHeldPane(ctx context.Context, q db.CoreConn, bot ports.BotID, host ports.HostID, session ports.SessionID, pane, young string) error {
 	runs, err := db.ActiveRunsForPane(ctx, q, host, pane, session, session)
 	if err != nil {
 		return err
@@ -141,6 +142,14 @@ func refuseHeldPane(ctx context.Context, q db.CoreConn, bot ports.BotID, host po
 	occupiedByBot := false
 	for _, r := range runs {
 		if r.BotID == bot {
+			occupiedByBot = true
+			continue
+		}
+		parent, err := parentOf(ctx, q, r.BotID)
+		if err != nil {
+			return err
+		}
+		if parent == bot {
 			occupiedByBot = true
 			continue
 		}
@@ -152,34 +161,49 @@ func refuseHeldPane(ctx context.Context, q db.CoreConn, bot ports.BotID, host po
 			return ErrPaneHeld
 		}
 	}
-	owner, claimed, err := claimOwner(ctx, q, host, session, pane)
+	owner, created, claimed, err := claimOwner(ctx, q, host, session, pane)
 	if err != nil || !claimed || owner == bot || occupiedByBot {
 		return err
 	}
 	live, err := liveBot(ctx, q, owner)
-	if err != nil {
+	if err != nil || !live {
 		return err
 	}
-	if live {
+	if created >= young {
 		return ErrPaneHeld
 	}
 	return nil
 }
 
-func claimOwner(ctx context.Context, q db.CoreConn, host ports.HostID, session ports.SessionID, pane string) (string, bool, error) {
-	rows, err := q.QueryContext(ctx, "SELECT bot_id FROM spawn_claims WHERE host = ? AND herdr_session = ? AND pane_id = ?", host, session, pane)
+func claimOwner(ctx context.Context, q db.CoreConn, host ports.HostID, session ports.SessionID, pane string) (owner, created string, claimed bool, err error) {
+	rows, err := q.QueryContext(ctx, "SELECT bot_id, created_at FROM spawn_claims WHERE host = ? AND herdr_session = ? AND pane_id = ?", host, session, pane)
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		return "", false, rows.Err()
+		return "", "", false, rows.Err()
 	}
-	var owner string
-	if err := rows.Scan(db.StrictDests(&owner)...); err != nil {
-		return "", false, err
+	if err := rows.Scan(db.StrictDests(&owner, &created)...); err != nil {
+		return "", "", false, err
 	}
-	return owner, true, rows.Err()
+	return owner, created, true, rows.Err()
+}
+
+func parentOf(ctx context.Context, q db.CoreConn, bot ports.BotID) (string, error) {
+	rows, err := q.QueryContext(ctx, "SELECT COALESCE(parent_bot_id, '') FROM bots WHERE id = ?", bot)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return "", rows.Err()
+	}
+	var parent string
+	if err := rows.Scan(db.StrictDests(&parent)...); err != nil {
+		return "", err
+	}
+	return parent, rows.Err()
 }
 
 func liveBot(ctx context.Context, q db.CoreConn, bot ports.BotID) (bool, error) {
