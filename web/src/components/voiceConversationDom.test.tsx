@@ -120,3 +120,28 @@ test('朗讀沒開（或 OpenAI 不可用）時不顯示語音對話入口', asy
   await mount(<Harness deps={r.deps} />)
   assert.equal(talkBtn(), null)
 })
+
+test('螢幕喚醒鎖在對話結束後才拿到：立刻放掉，不留著', async () => {
+  const r = rig()
+  let released = 0
+  let grant: (lock: { release: () => Promise<void> }) => void = () => {}
+  const nav = navigator as unknown as { wakeLock?: unknown }
+  const had = Object.getOwnPropertyDescriptor(nav, 'wakeLock')
+  Object.defineProperty(nav, 'wakeLock', {
+    configurable: true,
+    value: { request: () => new Promise((resolve) => (grant = resolve)) },
+  })
+  try {
+    await mount(<Harness deps={r.deps} />)
+    await click(talkBtn()!)
+    await until(() => r.handlers.length === 1, '開始錄音')
+    await unmountAll()
+    await act(async () => {
+      grant({ release: async () => void (released += 1) })
+    })
+    assert.equal(released, 1)
+  } finally {
+    if (had) Object.defineProperty(nav, 'wakeLock', had)
+    else delete nav.wakeLock
+  }
+})

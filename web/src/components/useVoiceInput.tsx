@@ -189,6 +189,14 @@ export function useVoiceInput({
     setLocal({ k: 'idle' })
   }, [])
 
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
   useEffect(() => () => {
     recorder.current?.cancel()
     recorder.current = null
@@ -292,6 +300,10 @@ export function useVoiceInput({
         },
         (chunk) => liveRef.current?.send(chunk),
       )
+      if (!mounted.current) {
+        rec.cancel()
+        return
+      }
       recorder.current = rec
       liveRef.current = rec.liveMime && deps.startLive ? deps.startLive(botId, rec.liveMime) : null
       const started = deps.now()
