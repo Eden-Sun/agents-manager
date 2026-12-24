@@ -152,8 +152,8 @@ func (e *w72Env) wantRefused(route, method, path, body string, needs []string) {
 			e.t.Fatalf("%s without %s reached herdr: %v", route, dep, sent)
 		}
 	}
-	if len(e.upstream) != 0 {
-		e.t.Errorf("%s was forwarded: %+v", route, e.upstream)
+	if len(e.upstream()) != 0 {
+		e.t.Errorf("%s was forwarded: %+v", route, e.upstream())
 	}
 }
 

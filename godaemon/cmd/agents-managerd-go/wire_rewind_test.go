@@ -125,7 +125,7 @@ func TestWiredRewindDrivesOnlyTheConfirmedConversation(t *testing.T) {
 			h := newRewindRig(t, kind)
 			w := h.request("draft")
 			body := h.json(w)
-			if w.Code != 200 || body["rewound"] != true || body["message_id"] != "msg" || body["text"] != "target" || body["hidden"] != float64(1) || body["pane_cleared"] != true || strings.Join(h.actions(), " ") != want || !slices.Equal(h.emitted, []string{"messages_rewound"}) || h.count("SELECT count(*) FROM messages WHERE id='msg' AND rewound_at IS NOT NULL") != 1 || len(h.upstream) != 0 {
+			if w.Code != 200 || body["rewound"] != true || body["message_id"] != "msg" || body["text"] != "target" || body["hidden"] != float64(1) || body["pane_cleared"] != true || strings.Join(h.actions(), " ") != want || !slices.Equal(h.emitted, []string{"messages_rewound"}) || h.count("SELECT count(*) FROM messages WHERE id='msg' AND rewound_at IS NOT NULL") != 1 || len(h.upstream()) != 0 {
 				t.Fatalf("code=%d body=%s actions=%v emitted=%v", w.Code, w.Body, h.actions(), h.emitted)
 			}
 		})
@@ -185,7 +185,7 @@ func TestWiredRewindRefusesWithoutSendingAnything(t *testing.T) {
 			} else {
 				w = h.request(expected)
 			}
-			if w.Code != tc.code || (tc.reason != "" && h.json(w)["reason"] != tc.reason) || len(h.actions()) != 0 || len(h.upstream) != 0 || len(h.emitted) != 0 || h.afterRead != nil || h.count("SELECT count(*) FROM messages WHERE rewound_at IS NOT NULL") != 0 {
+			if w.Code != tc.code || (tc.reason != "" && h.json(w)["reason"] != tc.reason) || len(h.actions()) != 0 || len(h.upstream()) != 0 || len(h.emitted) != 0 || h.afterRead != nil || h.count("SELECT count(*) FROM messages WHERE rewound_at IS NOT NULL") != 0 {
 				t.Fatalf("code=%d body=%s calls=%v", w.Code, w.Body, h.CallsSnapshot())
 			}
 		})
@@ -195,7 +195,7 @@ func TestWiredRewindRefusesWithoutSendingAnything(t *testing.T) {
 func TestWiredRewindIsServedWithoutTouchingTheUpstream(t *testing.T) {
 	h := newRewindRig(t, "claude")
 	w := h.request("other")
-	if w.Code != 409 || h.json(w)["reason"] != "composer_changed" || len(h.upstream) != 0 || len(h.actions()) != 0 {
-		t.Fatalf("code=%d body=%s unhandled=%v calls=%v", w.Code, w.Body, h.upstream, h.CallsSnapshot())
+	if w.Code != 409 || h.json(w)["reason"] != "composer_changed" || len(h.upstream()) != 0 || len(h.actions()) != 0 {
+		t.Fatalf("code=%d body=%s unhandled=%v calls=%v", w.Code, w.Body, h.upstream(), h.CallsSnapshot())
 	}
 }

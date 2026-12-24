@@ -141,10 +141,10 @@ func TestAChildIsNeverTakenForTheUserOrItsParent(t *testing.T) {
 		{http.MethodPost, "/api/bots/b7-b/credential/rotate", "child_scope_denied"},
 		{http.MethodPut, "/api/bots/b1-kid/role", "child_scope_denied"},
 	} {
-		forwarded := len(e.upstream)
+		forwarded := len(e.upstream())
 		w := e.as(b1Proof(), tc.method, tc.path)
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), tc.reason) || len(e.upstream) != forwarded {
-			t.Errorf("%s %s: %d %s (forwarded %v)", tc.method, tc.path, w.Code, w.Body, len(e.upstream) != forwarded)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), tc.reason) || len(e.upstream()) != forwarded {
+			t.Errorf("%s %s: %d %s (forwarded %v)", tc.method, tc.path, w.Code, w.Body, len(e.upstream()) != forwarded)
 		}
 	}
 	if after := e.bots() + e.rows(); after != before {

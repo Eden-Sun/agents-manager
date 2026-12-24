@@ -92,10 +92,10 @@ func TestStartAndRestartStayOffWhileAnyPartOfTheLifecycleIsMissing(t *testing.T)
 				t.Errorf("the gate without %s must name %s, got %v", dep, what, err)
 			}
 			for _, route := range []string{"start", "restart"} {
-				forwarded := len(e.upstream)
+				forwarded := len(e.upstream())
 				w := e.send(http.MethodPost, "/api/bots/w72-b/"+route+"?resume=fresh", "")
-				if w.Code != http.StatusTeapot || len(e.upstream) != forwarded+1 || e.upstream[forwarded].uri != "http://127.0.0.1/api/bots/w72-b/"+route+"?resume=fresh" {
-					t.Errorf("%s of a bot whose run is %s without %s must be left to Rust, got %d %s", route, state, dep, w.Code, w.Body)
+				if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "not_handled_in_go") || !slices.Equal(e.upstream()[forwarded:], []string{"POST /api/bots/w72-b/" + route}) {
+					t.Errorf("%s of a bot whose run is %s without %s must reach no Go handler, got %d %s", route, state, dep, w.Code, w.Body)
 				}
 			}
 			restore()
@@ -111,10 +111,10 @@ func TestStartAndRestartStayOffWhileAnyPartOfTheLifecycleIsMissing(t *testing.T)
 		t.Fatalf("every dependency is put back and dropped once: %v", err)
 	}
 	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane-ws-1", PaneID: "pane-ws-1", Status: "idle"})
-	forwarded, runs := len(e.upstream), e.count("SELECT COUNT(*) FROM runs WHERE bot_id='w72-b'")
+	forwarded, runs := len(e.upstream()), e.count("SELECT COUNT(*) FROM runs WHERE bot_id='w72-b'")
 	w := e.send(http.MethodPost, "/api/bots/w72-b/start?resume=fresh", "")
 	opened := slices.ContainsFunc(e.herdr.CallsSnapshot(), func(c portstest.RecordedHerdrCall) bool { return c.Method == "agent.start" })
-	if w.Code != http.StatusOK || len(e.upstream) != forwarded || !opened {
+	if w.Code != http.StatusOK || len(e.upstream()) != forwarded || !opened {
 		t.Fatalf("with everything wired Go starts the agent itself: %d %s, herdr %+v", w.Code, w.Body, e.herdr.CallsSnapshot())
 	}
 	if e.count("SELECT COUNT(*) FROM runs WHERE bot_id='w72-b'") != runs+1 || e.count("SELECT COUNT(*) FROM runs WHERE id=? AND state='running'", e.json(w)["run_id"]) != 1 {

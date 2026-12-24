@@ -34,8 +34,8 @@ func TestWiredAPIUsageAndTimelineRefuseBothMachinePrincipals(t *testing.T) {
 		}
 		w7JSON(t, e.as(map[string]string{"X-AM-Token": bp1UIToken}, http.MethodGet, path), http.StatusOK)
 	}
-	if len(e.upstream) != 0 {
-		t.Fatalf("private reads forwarded: %v", e.upstream)
+	if len(e.upstream()) != 0 {
+		t.Fatalf("private reads forwarded: %v", e.upstream())
 	}
 }
 

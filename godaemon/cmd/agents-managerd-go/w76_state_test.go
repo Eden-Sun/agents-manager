@@ -114,7 +114,7 @@ func TestTheWiredStateRouteRefusesEachMissingSourceForUserAndBot(t *testing.T) {
 			}
 		})
 	}
-	if len(e.upstream) != 0 {
-		t.Fatalf("state route was forwarded: %v", e.upstream)
+	if len(e.upstream()) != 0 {
+		t.Fatalf("state route was forwarded: %v", e.upstream())
 	}
 }

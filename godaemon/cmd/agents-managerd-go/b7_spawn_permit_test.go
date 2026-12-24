@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -48,6 +49,12 @@ func b7Core(t *testing.T) *b7Env {
 	return e
 }
 
+func (e *b7Env) replayRelay() {
+	d := *deps.Current()
+	d.Live = false
+	deps.Configure(d)
+}
+
 func (e *b7Env) spawn(ctx context.Context, step, permit string) *httptest.ResponseRecorder {
 	e.t.Helper()
 	form := url.Values{"bot_id": {"b7-b"}, "pane_id": {"b7-new"}, "purpose": {"agent"}, "child_name": {"b7-kid"}, "kind": {"claude"}}
@@ -86,21 +93,22 @@ func (e *b7Env) wantRotate(when string, reason string) {
 
 func TestTheSpawnStepsAndTheRotationAreServedTogetherOrNotAtAll(t *testing.T) {
 	e := b7Core(t)
+	e.replayRelay()
 	c := e.c
 	served := func(what string, want bool) {
 		t.Helper()
 		for _, step := range []string{"begin", "finish", "abort"} {
-			before := len(e.upstream)
+			before := len(e.upstream())
 			w := e.spawn(t.Context(), step, "none")
-			if got := len(e.upstream) == before; got != want {
+			if got := len(e.upstream()) == before; got != want {
 				t.Errorf("%s: spawn/%s served here %v, want %v (%d %s)", what, step, got, want, w.Code, w.Body)
 			}
 		}
 	}
 	rotateRefused := func(what string) {
 		t.Helper()
-		before := len(e.upstream)
-		if w := e.rotate(); len(e.upstream) != before+1 || e.count("SELECT COUNT(*) FROM bots WHERE id='b7-b' AND hook_token='b7-token'") != 1 {
+		before := len(e.upstream())
+		if w := e.rotate(); len(e.upstream()) != before+1 || e.count("SELECT COUNT(*) FROM bots WHERE id='b7-b' AND hook_token='b7-token'") != 1 {
 			t.Errorf("%s: the rotation was served here: %d %s", what, w.Code, w.Body)
 		}
 	}
@@ -139,6 +147,7 @@ func TestTheSpawnStepsAndTheRotationAreServedTogetherOrNotAtAll(t *testing.T) {
 
 func TestAnOpenSpawnPermitHoldsOffTheRotationUntilItIsSettled(t *testing.T) {
 	e := b7Core(t)
+	e.replayRelay()
 	permit := e.permit()
 	e.wantRotate("between begin and finish", "child_spawn_in_progress")
 	if w := e.spawn(t.Context(), "abort", permit); w.Code != http.StatusOK || e.json(w)["released"] != true {
@@ -162,6 +171,7 @@ func TestAnOpenSpawnPermitHoldsOffTheRotationUntilItIsSettled(t *testing.T) {
 
 func TestABeginInterruptedWhileThePaneIsCheckedLeavesNoPermit(t *testing.T) {
 	e := b7Core(t)
+	e.replayRelay()
 	ctx, drop := context.WithCancel(t.Context())
 	defer drop()
 	e.pane.probe = drop
