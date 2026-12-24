@@ -115,6 +115,11 @@ func unavailable(w http.ResponseWriter) {
 	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "unavailable"})
 }
 
+func storageUnmeasured(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "unavailable", "reason": "storage_unmeasured", "retryable": true})
+}
+
 func notWired(w http.ResponseWriter, what string) {
 	writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "unavailable", "reason": "not_wired", "what": what, "retryable": false})
 }

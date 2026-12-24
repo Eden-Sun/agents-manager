@@ -339,7 +339,7 @@ func (p *Portal) sendMessage(w http.ResponseWriter, r *http.Request) {
 		notWired(w, "remote share quota")
 		return
 	case err != nil:
-		unavailable(w)
+		storageUnmeasured(w)
 		return
 	case full:
 		writeJSON(w, http.StatusInsufficientStorage, map[string]any{"error": "share_storage_full", "message": "空間滿了，請跟分享給你的人說一聲"})

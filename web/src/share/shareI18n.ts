@@ -20,6 +20,7 @@ export const SHARE_EN: Record<string, string | { one: string; other: string }> =
   '檔案太大了（單檔上限 25 MB）。': 'The file is too large (25 MB max per file).',
   '訊息太長了，請分成幾段送。': 'The message is too long; please split it into parts.',
   '空間滿了，請跟分享給你的人說一聲；你打的字還在。': 'Storage is full; let the person who shared this know. Your text is still here.',
+  '暫時量不到分享空間，這則還沒送；你打的字還在。': 'The shared storage cannot be measured right now, so this message was not sent. Your text is still here.',
   '上一則還沒回完，等 bot 回完再送；你打的字還在。': 'The previous message is still being answered; send again once the Bot finishes. Your text is still here.',
   '有附件已經不在了，請把附件移除、重新選一次再送；你打的字還在。': 'An attachment is gone; remove it, pick it again and send. Your text is still here.',
   '上傳失敗，請再試一次。': 'Upload failed; please try again.',
