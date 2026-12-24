@@ -189,7 +189,7 @@ do_preflight() {
     rsh true || die "ssh $TARGET 不通"
     rsh "python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'" || die "目標 python3 要 3.11 以上（tomllib）"
     rsh "test -f $(q "$DST_DATA/agents-manager.sqlite3") && test -f $(q "$DST_DATA/config.toml")" || die "目標沒有 $DST_DATA 的 DB／config（daemon 要先起過一次）"
-    rsh "test -x $(q "$DST_REPO/target/release/agents-managerd") && test -f $(q "$DST_REPO/scripts/ops/daemon-start.py")" \
+    rsh "{ test -x $(q "$DST_REPO/target/release/agents-managerd-go") || test -x $(q "$DST_REPO/target/release/agents-managerd"); } && test -f $(q "$DST_REPO/scripts/ops/daemon-start.py")" \
         || die "目標 $DST_REPO 沒有 release binary 或 daemon-start.py"
     rsh "command -v systemd-run >/dev/null" || die "目標沒有 systemd-run"
     rsh "systemctl --user cat herdr@.service >/dev/null 2>&1" || warn "目標沒裝 herdr@.service（#677）：daemon 會退回直接 spawn herdr，停 daemon 時 pane 會陪葬（SPEC §19）"
@@ -513,7 +513,7 @@ run_drill() {
     step_end export
 
     step_begin copy-db
-    rsh "set -e; mkdir -p -m 700 $(q "$ddir/data") $(q "$dhome"); sqlite3 $(q "$DST_DATA/agents-manager.sqlite3") \".backup '$ddir/data/agents-manager.sqlite3'\"; cp $(q "$DST_DATA/config.toml") $(q "$ddir/data/config.toml"); chmod 600 $(q "$ddir/data/agents-manager.sqlite3")" || die "目標複本失敗"
+    rsh "set -e; mkdir -p -m 700 $(q "$ddir/data") $(q "$dhome"); sqlite3 $(q "$DST_DATA/agents-manager.sqlite3") $(q ".backup '$ddir/data/agents-manager.sqlite3'"); cp $(q "$DST_DATA/config.toml") $(q "$ddir/data/config.toml"); chmod 600 $(q "$ddir/data/agents-manager.sqlite3")" || die "目標複本失敗"
     step_end copy-db
 
     step_begin transcripts

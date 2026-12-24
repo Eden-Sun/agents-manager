@@ -618,8 +618,8 @@ dispatch.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AGM_DIR` | `~/.config/agents-manager/supervisor/AGM` | Supervisor working directory (`bin/agm`, logs, state) |
-| `AGM_REPO` | `~/project/agents-manager` | Repo to find `target/release/agents-managerd` in (fully overridden by `AM_BINARY`) |
-| `AM_BINARY` | `$AGM_REPO/target/release/agents-managerd` | Binary used to call `herdr-update-check` |
+| `AGM_REPO` | `~/project/agents-manager` | Repo to find `target/release/agents-managerd-go` in (fully overridden by `AM_BINARY`) |
+| `AM_BINARY` | `$AGM_REPO/target/release/agents-managerd-go` | Binary used to call `herdr-update-check` |
 | `HERDR_REPO` | `herdrdev/herdr` | GitHub repo for the latest stable version and the CHANGELOG |
 | `HERDR_CHANGELOG_URL` | `https://raw.githubusercontent.com/<HERDR_REPO>/master/CHANGELOG.md` | Source of the full CHANGELOG (a `file://` URL works for tests) |
 | `AGM_HERDR_UPDATE_BOT` | (none) | Whom to dispatch to; if unset, falls back to `herdr_update_bot_id` → `release_bot_id` → `responder_bot_id` in `runtime.json` |

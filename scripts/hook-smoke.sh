@@ -33,7 +33,7 @@ die()  { printf '\033[31mfatal:\033[0m %s\n' "$1" >&2; exit 1; }
 command -v python3 >/dev/null || die "python3 is required"
 
 if [ -z "$BINARY" ]; then
-  for c in "$REPO_ROOT/target/debug/agents-managerd" "$REPO_ROOT/target/release/agents-managerd" "$(command -v agents-managerd 2>/dev/null)"; do
+  for c in "$REPO_ROOT/target/release/agents-managerd-go" "$(command -v agents-managerd-go 2>/dev/null)" "$REPO_ROOT/target/debug/agents-managerd" "$REPO_ROOT/target/release/agents-managerd" "$(command -v agents-managerd 2>/dev/null)"; do
     [ -n "$c" ] && [ -x "$c" ] && { BINARY="$c"; break; }
   done
 fi
