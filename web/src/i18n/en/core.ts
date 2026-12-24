@@ -264,6 +264,7 @@ export default {
   '這個 agent': 'this agent',
   '這個 bot 沒在跑。先啟動它，再按登入。': 'This Bot is not running. Start it, then press sign in.',
   '這個 claude 還沒登入，先到「終端」分頁完成登入。': 'This claude is not signed in yet; finish signing in on the “Terminal” tab.',
+  '上次停止沒有確認成功，也還沒看到它閒下來；等它閒下來再送一次': 'The previous stop was not confirmed and no idle evidence has been seen since; wait for the bot to become idle, then resend',
   '這則訊息超過 20 萬字，無法確認對方收到，請縮短或分段再送': 'This message is over 200,000 characters, so delivery cannot be confirmed; shorten it or split it and send again',
   '專家必須填負責任務（track），空白不能儲存': 'A specialist needs a track; Save stays disabled while it is blank',
   '只有使用者能改這個設定': 'Only the user can change this setting',

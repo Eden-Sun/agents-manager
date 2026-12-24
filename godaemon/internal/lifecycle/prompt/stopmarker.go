@@ -2,8 +2,10 @@ package prompt
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 )
@@ -11,11 +13,12 @@ import (
 const stopIdleRetryAfter = 15 * time.Second
 
 func stopMarkerAt(ctx context.Context, store *db.CoreStore, runID string) (string, bool) {
-	var at string
+	var at, status string
+	var reason *string
 	err := store.Read(func(q db.CoreConn) error {
-		return queryRow(ctx, q, "SELECT completed_at FROM turns WHERE run_id=? AND status='failed' AND stop_reason=? ORDER BY completed_at DESC LIMIT 1", []any{runID, db.StopTurnReason}, &at)
+		return queryRow(ctx, q, "SELECT completed_at, status, stop_reason FROM turns WHERE run_id=? ORDER BY rowid DESC LIMIT 1", []any{runID}, &at, &status, &reason)
 	})
-	if err != nil || at == "" {
+	if err != nil || at == "" || status != "failed" || reason == nil || *reason != db.StopTurnReason {
 		return "", false
 	}
 	return at, true
@@ -48,17 +51,38 @@ func liveAgentState(ctx context.Context, runs Runs, run db.Run) (idle, working b
 	return false, false
 }
 
-func stopIdlePending(ctx context.Context, store *db.CoreStore, runs Runs, run db.Run) bool {
+func screenShowsIdle(ctx context.Context, runs Runs, kind string, run db.Run) bool {
+	if runs == nil || run.PaneID == nil {
+		return false
+	}
+	c, err := runs.ClientForRun(ctx, run)
+	if err != nil || c == nil {
+		return false
+	}
+	r, err := c.PaneRead(ctx, *run.PaneID, "visible", guardReadLines)
+	if err != nil {
+		return false
+	}
+	if strings.Contains(r.Text, "esc to interrupt") {
+		return false
+	}
+	return composer.BoxStateFor(kind, r.Text) == composer.BoxEmpty
+}
+
+func stopIdlePending(ctx context.Context, store *db.CoreStore, runs Runs, kind string, run db.Run) bool {
 	markerAt, found := stopMarkerAt(ctx, store, run.ID)
 	if !found {
 		return false
 	}
-	liveIdle, liveWorking := liveAgentState(ctx, runs, run)
-	if liveWorking {
-		return true
+	if idleEvidenceAfter(run, markerAt) {
+		return false
 	}
+	liveIdle, liveWorking := liveAgentState(ctx, runs, run)
 	if liveIdle {
 		return false
 	}
-	return !idleEvidenceAfter(run, markerAt)
+	if liveWorking {
+		return true
+	}
+	return !screenShowsIdle(ctx, runs, kind, run)
 }

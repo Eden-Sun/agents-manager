@@ -498,10 +498,32 @@ func TestPaneReadyWaitsForFreshIdleEvidenceAfterAnUnconfirmedStop(t *testing.T) 
 	}
 	exec(t, e.store, "UPDATE runs SET agent_status_since='2026-01-01T02:00:00.000Z' WHERE id='r'")
 	setAgentStatus(herdr.StatusWorking)
-	if err := e.ready(t); err == nil {
-		t.Fatal("a live working report overrides an older idle timestamp")
+	if err := e.ready(t); err != nil {
+		t.Fatalf("idle evidence recorded after the marker releases the gate without asking herdr: %v", err)
 	}
+	exec(t, e.store, "UPDATE runs SET agent_status_since='2026-01-01T00:30:00.000Z' WHERE id='r'")
+	exec(t, e.store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at) VALUES ('later1','c','r','web','completed','ok','2026-01-01T03:00:00.000Z','2026-01-01T03:05:00.000Z')")
+	if err := e.ready(t); err != nil {
+		t.Fatalf("a newer turn on the run ends the marker hold: %v", err)
+	}
+	exec(t, e.store, "DELETE FROM turns WHERE id='later1'")
+	e.client.setScreen(idleScreen)
+	setAgentStatus(herdr.StatusUnknown)
+	if err := e.ready(t); err != nil {
+		t.Fatalf("an idle prompt on screen releases the gate when herdr reports unknown: %v", err)
+	}
+	e.client.setScreen(idleScreen + "esc to interrupt\n")
+	if err := e.ready(t); err == nil {
+		t.Fatal("a working prompt on screen must not release the gate")
+	}
+	e.client.setScreen("❯ \n")
+	e.client.setRefuse(true)
+	if err := e.ready(t); err == nil {
+		t.Fatal("an unreadable screen must keep waiting")
+	}
+	e.client.setRefuse(false)
 	exec(t, e.store, "DELETE FROM turns WHERE id='stop1'")
+	setAgentStatus(herdr.StatusWorking)
 	if err := e.ready(t); err != nil {
 		t.Fatalf("without a stop marker the working report alone must not gate: %v", err)
 	}
