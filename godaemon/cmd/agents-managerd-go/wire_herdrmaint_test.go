@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -42,25 +43,14 @@ const (
 type hmFixture struct {
 	t     *testing.T
 	c     *core
-	hits  *int
+	hits  *depstest.Unhandled
 	serve func(method, path string, h http.Header, body string) *httptest.ResponseRecorder
 }
 
 func hmNew(t *testing.T) *hmFixture {
 	t.Helper()
 	c := shadowCore(t, nil)
-	hits := new(int)
-	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = w.Write([]byte(`{"ok":true}`))
-			return
-		}
-		*hits++
-		w.WriteHeader(http.StatusTeapot)
-	})
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(hmUIToken), Upstream: upstream})
-	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "herdr-maintenance")
+	hits := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(hmUIToken)})
 	handler := routes.Handler(http.NotFoundHandler())
 	f := &hmFixture{t: t, c: c, hits: hits}
 	f.serve = func(method, path string, h http.Header, body string) *httptest.ResponseRecorder {
@@ -77,8 +67,8 @@ func hmNew(t *testing.T) *hmFixture {
 		return w
 	}
 	t.Cleanup(func() {
-		if *hits != 0 {
-			t.Errorf("%d herdr maintenance requests were forwarded to Rust instead of being served by Go", *hits)
+		if seen := hits.Seen(); len(seen) != 0 {
+			t.Errorf("herdr maintenance requests reached no Go handler instead of being served by Go: %v", seen)
 		}
 	})
 	f.exec("INSERT INTO projects (id,path,label,created_at) VALUES (?,'/tmp','AGM',?)", hmAGMProject, db.Now())
