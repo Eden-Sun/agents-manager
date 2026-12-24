@@ -41,12 +41,13 @@ function inForeignModal(target: Node, root: HTMLElement) {
 
 export interface DialogFocusOptions {
   initialFocus?: () => HTMLElement | null | undefined
+  trap?: boolean
 }
 
 export function useDialogFocus(
   open: boolean,
   rootRef: RefObject<HTMLElement | null>,
-  { initialFocus }: DialogFocusOptions = {},
+  { initialFocus, trap = true }: DialogFocusOptions = {},
 ) {
   const initialFocusRef = useRef(initialFocus)
   useEffect(() => {
@@ -64,7 +65,7 @@ export function useDialogFocus(
     if (!open) return
 
     const token = Symbol('dialog-focus')
-    activeDialogs.push(token)
+    if (trap) activeDialogs.push(token)
     const isTop = () => activeDialogs[activeDialogs.length - 1] === token
     const capturedOpener = renderOpenerRef.current
     renderOpenerRef.current = null
@@ -117,8 +118,10 @@ export function useDialogFocus(
       focusInside()
     }
 
-    document.addEventListener('keydown', onKeyDown, true)
-    document.addEventListener('focusin', onFocusIn, true)
+    if (trap) {
+      document.addEventListener('keydown', onKeyDown, true)
+      document.addEventListener('focusin', onFocusIn, true)
+    }
     return () => {
       cancelAnimationFrame(raf)
       document.removeEventListener('keydown', onKeyDown, true)
@@ -129,5 +132,5 @@ export function useDialogFocus(
       const focusIsLeaving = current === null || current === document.body || (!!openRoot && openRoot.contains(current))
       if (opener?.isConnected && focusIsLeaving) opener.focus()
     }
-  }, [open, rootRef])
+  }, [open, rootRef, trap])
 }

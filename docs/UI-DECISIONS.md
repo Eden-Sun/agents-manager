@@ -23,9 +23,15 @@
 - 燈號說「現在在做什麼」，徽章說「還沒看過幾個回合」——兩個獨立記號，不互相染色。
 - 對比：文字 ≥ 4.5:1、純圖示 ≥ 3:1、focus 環對所在面 ≥ 3:1、hover 與常態底色差 ≥ 8 L*。按鈕色票集中在 `styles.css` 的 buttons 區塊（`--btn-*`）；
   ghost hover 用墨色 wash（`color-mix(var(--text) 11%, transparent)`），不用固定灰。
-- 真正的 modal（新增 Project／Bot、環境設定、確認框、BlockedModal、MemPaneModal、手機抽屜、圖片放大）才有遮罩並共用
+- 真正的 modal（新增 Project／Bot、環境設定、確認框、MemPaneModal、手機抽屜、圖片放大）才有遮罩並共用
   `useDialogFocus`（Tab 循環、關閉還原觸發元件；確認框先 focus 輸入欄或「取消」）。Bot 設定在桌機是**非模態** popover（背景可點、可拖圖），
   手機是全螢幕 sheet。
+- **「需要回應」視窗（BlockedModal）在桌機／平板是非模態**（2026-12-24，使用者：「不要整個block住」，要邊看後面的對話邊回答）：
+  寬度 > 640px 時沒有暗幕也沒有模糊，外層 `.modal-backdrop.blocked-backdrop` 不吃 pointer 事件，後面的對話、側欄、切換 bot 照常可讀可捲可點；
+  點視窗外不關閉（關閉用 Esc、✕ 或選項裡的取消）。不設 `aria-modal`、不做 Tab 循環與 focus 拉回（`useDialogFocus` 的 `trap: false`），
+  開啟時仍把 focus 放進視窗、關閉時還原。視窗的鍵盤處理（Esc 關閉、鍵盤直通）只在 focus 位於視窗內時作用
+  （`blockedKeyAction` 的 `floating`），在後面的輸入框打字不會被攔走。手機維持原本的模態 sheet（暗幕、點外面關閉、focus trap）。
+  樣式只掛在 `.blocked-backdrop`，其他 modal 共用的 `.modal-backdrop` 不動。
 - 對話寬度：對話欄 `--chat-max: max(1000px, 90%)`；**每則訊息也吃到 90%**（2026-09-16 使用者：欄放寬了但訊息還卡在 680px，寬螢幕等於沒放寬）。自己打的那一側留 `min(900px, 82%)`，左右分邊還看得出來。
 - 「未驗證送達」標記**只給沒人補救的那一種**（2026-09-16 AGM 裁示）：這個標記對使用者的意思是「可能悄悄沒送到，而且沒有人會再試一次」。
   無證據但 `auto_resend=1`（herdr `agent.prompt`）有自動重送的安全網，只放在時間的 hover 說明，不佔注意力——claude 多數 prompt 走這條，全標會讓真正該看的那筆被淹掉；

@@ -213,6 +213,7 @@ const dict: Dict = {
   "這個 pane 只有 {cols} 欄，agent 的輸出在終端就被折成碎片了。到「終端」分頁可以把它移到自己的分頁，之後的輸出才會是完整寬度。": "This pane only has {cols} columns; agent output is fragmented in terminal. Go to Terminal tab to move it to its own tab for full width.",
   "鍵盤直通": "Passthrough",
   "claude 的防誤刪框：只有你本人能核准，而且要按上面那兩個選項。這種框上不開放鍵盤直通——打字打到一個 1 就等於按下「1. Yes」。": "Claude's deletion guard: only you can approve, and must click the options above. Key pass-through is disabled here — typing a 1 would confirm \"1. Yes\".",
+  "焦點在這個視窗裡時，打字、方向鍵、Enter、Esc、ctrl+c 都直接送進終端；Esc 也算，關閉請按右上 ✕。⌘ 快捷鍵（⌘C 複製）留給瀏覽器，Home / End / PgUp / PgDn 用來捲這個畫面。": "While focus is in this window, typing, arrows, Enter, Esc, ctrl+c are sent directly to terminal; Esc included. Close with top-right ✕. ⌘ shortcuts (⌘C copy) stay with browser, Home/End/PgUp/PgDn scroll this view.",
   "打字、方向鍵、Enter、Esc、ctrl+c 都直接送進終端；Esc 也算，關閉請按右上 ✕ 或點視窗外。⌘ 快捷鍵（⌘C 複製）留給瀏覽器，Home / End / PgUp / PgDn 用來捲這個畫面。": "Typing, arrows, Enter, Esc, ctrl+c are sent directly to terminal; Esc included. Close with top-right ✕ or click outside. ⌘ shortcuts (⌘C copy) stay with browser, Home/End/PgUp/PgDn scroll this view.",
   "鍵盤還給瀏覽器：Esc 關閉這個視窗，回應改用上面的選項或按鍵。要把整個鍵盤接進終端再打開這個開關。": "Return keyboard to browser: Esc closes this modal, use options or keys above to respond. Turn on only to pass keyboard into terminal.",
   "這次作答的 Run 已經換了（bot 重啟過）或讀不到畫面，什麼都沒送出。": "This answer run has changed (the Bot may have restarted) or its screen could not be read. Nothing was sent.",
