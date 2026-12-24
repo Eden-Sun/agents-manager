@@ -202,10 +202,6 @@ func FindByCreateKey(ctx context.Context, q db.CoreConn, projectID, crid string)
 	return one(querySchedules(ctx, q, "WHERE project_id = ? AND create_crid = ?", projectID, crid))
 }
 
-func ListSchedules(ctx context.Context, q db.CoreConn, projectID string) ([]Schedule, error) {
-	return querySchedules(ctx, q, "WHERE project_id = ? AND deleted_at IS NULL ORDER BY created_at, id", projectID)
-}
-
 func ListDue(ctx context.Context, q db.CoreConn, now string) ([]Schedule, error) {
 	return querySchedules(ctx, q, "WHERE enabled = 1 AND deleted_at IS NULL AND next_due IS NOT NULL AND next_due <= ? ORDER BY next_due, id", now)
 }

@@ -418,11 +418,6 @@ func parseValue(v any, at string) (any, error) {
 	return out, nil
 }
 
-func Parse(src string) (*Manifest, error) {
-	m, _, err := ParseWithValues(src)
-	return m, err
-}
-
 func ParseWithValues(src string) (*Manifest, *Values, error) {
 	raw, err := decodeRaw(src)
 	if err != nil {

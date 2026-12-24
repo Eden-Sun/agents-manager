@@ -10,7 +10,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 )
 
 const (
@@ -582,39 +581,4 @@ func hasAnyField(fields []string, names ...string) bool {
 		}
 	}
 	return false
-}
-
-type HerdrScreens struct {
-	C *herdr.Client
-}
-
-func (h HerdrScreens) Read(_ context.Context, pane string) (string, error) {
-	r, err := h.C.PaneRead(pane, "visible", 60)
-	if err != nil {
-		return "", err
-	}
-	return r.Text, nil
-}
-
-func (h HerdrScreens) ReadStyled(_ context.Context, pane string) (Snapshot, error) {
-	r, err := h.C.PaneReadANSI(pane, "visible", 60)
-	if err == nil {
-		return Snapshot{Text: r.Text, Format: r.Format}, nil
-	}
-	if !composer.AnsiUnsupported(err) {
-		return Snapshot{}, err
-	}
-	plain, err := h.C.PaneRead(pane, "visible", 60)
-	if err != nil {
-		return Snapshot{}, err
-	}
-	return Snapshot{Text: plain.Text, Format: "plain"}, nil
-}
-
-func (h HerdrScreens) SendText(_ context.Context, pane, text string) error {
-	return h.C.PaneSendText(pane, text)
-}
-
-func (h HerdrScreens) SendKey(_ context.Context, pane, key string) error {
-	return h.C.PaneSendKeys(pane, []string{key})
 }
