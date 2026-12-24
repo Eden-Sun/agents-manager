@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 )
 
 var p3Groups = deps.RegisteredGroups()
@@ -43,8 +44,8 @@ func p3Requests(t *testing.T, owned, rust map[string]bool) []Case {
 	return out
 }
 
-func TestP3GroupsLetGoKeepEveryRouteItServes(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, strings.Join(p3Groups, ","))
+func TestGoKeepsEveryRouteItServes(t *testing.T) {
+	depstest.Live(t, deps.Deps{})
 	owned := goOwnedRoutes()
 	cases, err := LoadCases(fixture)
 	if err != nil {
@@ -61,13 +62,13 @@ func TestP3GroupsLetGoKeepEveryRouteItServes(t *testing.T) {
 		}
 		checked++
 		if mine, group, pattern := deps.IsGoOwnedRoute(req); !mine {
-			t.Errorf("%s %s (%s): group %q is not enabled by the P3 matrix, so every request would be forwarded to Rust", c.Method, c.Path, pattern, group)
+			t.Errorf("%s %s (%s): group %q is not served by Go in the live configuration", c.Method, c.Path, pattern, group)
 		}
 	}
 	if checked == 0 {
 		t.Fatal("no Go-owned route in the scope matrix")
 	}
-	t.Logf("%d Go-owned routes stay in Go with groups %v", checked, p3Groups)
+	t.Logf("%d Go-owned routes stay in Go", checked)
 }
 
 func scrub(target Target, body []byte) string {

@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -429,24 +430,13 @@ func TestIntentFailuresLandInTheSupervisorInbox(t *testing.T) {
 
 const routeUIToken = "ui-supwire-token"
 
-func routed(t *testing.T, e *env, w *Wiring) *int {
+func routed(t *testing.T, e *env, w *Wiring) *depstest.Unhandled {
 	t.Helper()
-	t.Setenv(deps.P2GroupsEnv, "supervisor")
-	hits := new(int)
-	up := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/healthz" {
-			_, _ = rw.Write([]byte(`{"ok":true}`))
-			return
-		}
-		*hits++
-		rw.WriteHeader(http.StatusTeapot)
-	})
-	deps.Configure(deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(routeUIToken), Upstream: up,
+	unhandled := depstest.Live(t, deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(routeUIToken),
 		ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("svc-secret")}})
-	t.Cleanup(deps.Reset)
 	supapi.Configure(w.APIRuntime())
 	t.Cleanup(supapi.Reset)
-	return hits
+	return unhandled
 }
 
 func send(method, path, body string, h http.Header) *httptest.ResponseRecorder {
@@ -465,7 +455,7 @@ func send(method, path, body string, h http.Header) *httptest.ResponseRecorder {
 func TestAWrongLeaseTokenIsA403LeaseTokenMismatchAndTheLeaseIsUntouched(t *testing.T) {
 	e := newEnv(t)
 	w := e.build()
-	hits := routed(t, e, w)
+	unhandled := routed(t, e, w)
 	lease, err := store.AcquireLease(e.ctx, e.store, store.AcquireLeaseRequest{Resource: "rebuild", Owner: "ops", ExpiresAt: db.IsoIn(600)})
 	if err != nil || lease == nil || lease.LeaseToken == nil {
 		t.Fatalf("AcquireLease = %+v, %v", lease, err)
@@ -493,8 +483,8 @@ func TestAWrongLeaseTokenIsA403LeaseTokenMismatchAndTheLeaseIsUntouched(t *testi
 	if held == nil || held.ReleasedAt == nil {
 		t.Fatalf("the lease was not released: %+v", held)
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", seen)
 	}
 }
 
@@ -503,7 +493,7 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 func TestAServicePrincipalPassesAccessOnItsScopedSupervisorRoutesOnly(t *testing.T) {
 	e := newEnv(t)
 	w := e.build()
-	hits := routed(t, e, w)
+	unhandled := routed(t, e, w)
 	svc := http.Header{}
 	svc.Set("X-AM-Service-Id", "daemon-swap")
 	svc.Set("X-AM-Service-Token", "svc-secret")
@@ -553,8 +543,8 @@ func TestAServicePrincipalPassesAccessOnItsScopedSupervisorRoutesOnly(t *testing
 	if !e.emits.has("supervisor_changed") {
 		t.Fatal("the ops alert was not announced")
 	}
-	if *hits != 0 {
-		t.Fatalf("Go-owned requests reached Rust %d times", *hits)
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("Go-owned requests reached no Go handler: %v", seen)
 	}
 }
 
