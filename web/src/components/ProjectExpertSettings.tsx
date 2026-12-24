@@ -23,7 +23,8 @@ export function ProjectExpertSettings({ projectId }: { projectId: string }) {
   const mode = modeDraft ?? (isExpert ? 'expert' : 'parent_child')
   const changed = mode !== (isExpert ? 'expert' : 'parent_child') || (mode === 'expert' && selected !== currentManager)
   const apply = () => {
-    void patchProject(projectId, mode === 'expert' ? { mode: 'expert', manager_bot_id: selected } : { mode: 'parent_child' }).then(() => {
+    void patchProject(projectId, mode === 'expert' ? { mode: 'expert', manager_bot_id: selected } : { mode: 'parent_child' }).then((ok) => {
+      if (!ok) return
       setModeDraft(null)
       setManager('')
     })
