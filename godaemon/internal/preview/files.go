@@ -121,46 +121,46 @@ func fileErrPage(w http.ResponseWriter, err error) {
 	if errors.As(err, &lc) {
 		reason, _ := lc.Body["reason"].(string)
 		switch {
-		case lc.Kind == ports.LcConflict && reason == "file_too_large":
+		case reason == "file_too_large":
 			filePlain(w, http.StatusNotFound, "這個檔案太大了，超過上限，請回 AG Man 用下載，或請 bot 換個小一點的。")
 			return
-		case lc.Kind == ports.LcUpstream || lc.Kind == ports.LcUnavailable || reason == "outbox_remote_unreachable":
-			filePlain(w, http.StatusBadGateway, "連不上這個檔案所在的遠端主機，請稍後回 AG Man 再試一次。")
+		case lc.Kind == ports.LcNotFound || lc.Kind == ports.LcNotFoundValue || lc.Kind == ports.LcBad:
+			fileGone(w)
 			return
 		}
 	}
-	fileGone(w)
+	filePlain(w, http.StatusBadGateway, "暫時讀不到這個檔案，可能是它所在的主機連不上，請稍後回 AG Man 再試一次。")
 }
 
 var filePageMimes = map[string]string{
-	"js":   "text/javascript; charset=utf-8",
-	"mjs":  "text/javascript; charset=utf-8",
-	"css":  "text/css; charset=utf-8",
-	"svg":  "image/svg+xml",
-	"json": "application/json",
-	"map":  "application/json",
-	"wasm": "application/wasm",
-	"woff": "font/woff",
+	"js":    "text/javascript; charset=utf-8",
+	"mjs":   "text/javascript; charset=utf-8",
+	"css":   "text/css; charset=utf-8",
+	"svg":   "image/svg+xml",
+	"json":  "application/json",
+	"map":   "application/json",
+	"wasm":  "application/wasm",
+	"woff":  "font/woff",
 	"woff2": "font/woff2",
-	"ttf":  "font/ttf",
-	"otf":  "font/otf",
-	"eot":  "application/vnd.ms-fontobject",
-	"png":  "image/png",
-	"jpg":  "image/jpeg",
-	"jpeg": "image/jpeg",
-	"gif":  "image/gif",
-	"webp": "image/webp",
-	"avif": "image/avif",
-	"ico":  "image/x-icon",
-	"bmp":  "image/bmp",
-	"mp3":  "audio/mpeg",
-	"wav":  "audio/wav",
-	"ogg":  "audio/ogg",
-	"flac": "audio/flac",
-	"m4a":  "audio/mp4",
-	"mp4":  "video/mp4",
-	"webm": "video/webm",
-	"mov":  "video/quicktime",
+	"ttf":   "font/ttf",
+	"otf":   "font/otf",
+	"eot":   "application/vnd.ms-fontobject",
+	"png":   "image/png",
+	"jpg":   "image/jpeg",
+	"jpeg":  "image/jpeg",
+	"gif":   "image/gif",
+	"webp":  "image/webp",
+	"avif":  "image/avif",
+	"ico":   "image/x-icon",
+	"bmp":   "image/bmp",
+	"mp3":   "audio/mpeg",
+	"wav":   "audio/wav",
+	"ogg":   "audio/ogg",
+	"flac":  "audio/flac",
+	"m4a":   "audio/mp4",
+	"mp4":   "video/mp4",
+	"webm":  "video/webm",
+	"mov":   "video/quicktime",
 }
 
 func filePageMime(rel string) (string, bool) {

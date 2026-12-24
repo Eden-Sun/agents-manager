@@ -302,3 +302,15 @@ func TestFileSessionsBoundedEvictOldest(t *testing.T) {
 		t.Fatalf("oldest session must be evicted: status %d", resp.StatusCode)
 	}
 }
+
+func TestAnUnknownFileErrorAsksToTryAgainInsteadOfSayingDeleted(t *testing.T) {
+	now := time.Now()
+	p := fileProxy(t, &now)
+	sid := redeemFile(t, p, "b1", "sub/page.html")
+	p.SetFileSource(errFiles{err: errors.New("deps not wired")})
+	resp := getPath(p, FilePrefix+sid+"/sub/page.html")
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusBadGateway || strings.Contains(string(body), "被刪掉") {
+		t.Fatalf("unknown error: %d %q", resp.StatusCode, body)
+	}
+}
