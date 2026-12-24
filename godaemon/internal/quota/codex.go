@@ -201,10 +201,19 @@ func QuotaFromStatusline(payload any, account *string) *Quota {
 	if five == nil && seven == nil {
 		return nil
 	}
+	fromText := false
+	if fable == nil {
+		if text, ok := asStr(field(payload, "status_line")); ok {
+			if used, ok := FableUsedFromStatusText(text); ok {
+				fable, fromText = &Window{UsedPct: used}, true
+			}
+		}
+	}
 	return &Quota{
 		FiveHour:  five,
 		SevenDay:  seven,
 		Fable:     fable,
+		fableText: fromText,
 		UpdatedAt: NowString(),
 		Source:    "statusline",
 		Account:   account,

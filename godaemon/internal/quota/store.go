@@ -197,6 +197,11 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 		return false
 	}
 	prev, hasPrev := s.quotas[key]
+	fableText := q.fableText
+	q.fableText = false
+	if fableText && hasPrev && keepStoredFable(prev.Fable, q.Fable, now) {
+		q.Fable = nil
+	}
 	if q.Source == "statusline" && hasPrev {
 		view := prev.Clone()
 		s.stripNoFiveHour(key, &view)
