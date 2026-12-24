@@ -265,7 +265,7 @@ func TestAParentThatEndsBeforeTheBudgetKeepsItsOwnClassification(t *testing.T) {
 	if err != deferred {
 		t.Fatal("a parent cancel is not a budget error:", err)
 	}
-	short, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	short, stop := context.WithTimeout(context.Background(), time.Second)
 	defer stop()
 	err = WithWriteTx(WithWriteTxBudget(short, time.Hour), rw, func(*sql.Tx) error {
 		<-short.Done()
