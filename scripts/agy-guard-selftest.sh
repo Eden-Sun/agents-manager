@@ -529,6 +529,63 @@ function doc_subs_check(body, dep,    n, i, r, c, txt) {
   for (i = 1; i <= DSN[dep]; i++) { r = check(DSB[dep, i], dep + 1); if (r != "") return r }
   return ""
 }
+function computed(w) { return substr(w, 1, 1) == "$" || index(w, "$(") }
+function trap_arg(d,    i, a) {
+  for (i = 2; i <= AN[d]; i++) {
+    a = A[d, i]
+    if (a == "-p" || a == "-l") return ""
+    if (a == "--" || (substr(a, 1, 1) == "-" && length(a) > 1)) continue
+    if (computed(a)) return ""
+    return a
+  }
+  return ""
+}
+function watch_cmd(d,    i, a, out) {
+  i = 2
+  while (i <= AN[d]) {
+    a = A[d, i]
+    if (a == "--") { i++; break }
+    if (substr(a, 1, 1) != "-" || length(a) < 2) break
+    if (a == "-n" || a == "--interval" || a == "-w" || a == "--window") i += 2; else i++
+  }
+  if (i > AN[d] || computed(A[d, i])) return ""
+  out = ""
+  for (; i <= AN[d]; i++) out = out (out == "" ? "" : " ") A[d, i]
+  return out
+}
+function ssh_cmd(d,    i, a, out) {
+  i = 2
+  while (i <= AN[d]) {
+    a = A[d, i]
+    if (a == "--") { i++; break }
+    if (substr(a, 1, 2) == "--") return ""
+    if (substr(a, 1, 1) != "-" || length(a) < 2) break
+    if (index(" -p -i -o -l -F -J -L -R -D -W -b -c -m -E -e -I -B ", " " a " ")) i += 2; else i++
+  }
+  if (i > AN[d] || computed(A[d, i])) return ""
+  i++
+  if (i > AN[d] || computed(A[d, i])) return ""
+  out = ""
+  for (; i <= AN[d]; i++) out = out (out == "" ? "" : " ") A[d, i]
+  return out
+}
+function find_check(d, dep,    i, j, a, inner, term, x, r) {
+  for (i = 2; i <= AN[d]; i++) {
+    a = A[d, i]
+    if (a != "-exec" && a != "-execdir") continue
+    inner = ""; term = 0
+    for (j = i + 1; j <= AN[d]; j++) {
+      if (A[d, j] == ";" || A[d, j] == "+") { term = 1; break }
+      inner = inner (inner == "" ? "" : " ") A[d, j]
+    }
+    if (!term || inner == "") continue
+    x = inner; sub(/ .*/, "", x)
+    if (computed(x)) continue
+    r = check(inner, dep + 1)
+    if (r != "") return r
+  }
+  return ""
+}
 function simple(D, k, dep,    j, nm, r, sh, m, as, nargs, x) {
   if (!unwrap(D, k)) { note("`env -S` 展開次數超過上限，放行"); return "" }
   if (UON == 0) return ""
@@ -550,6 +607,10 @@ function simple(D, k, dep,    j, nm, r, sh, m, as, nargs, x) {
     for (j = 2; j <= AN[dep]; j++) x = x (j > 2 ? " " : "") A[dep, j]
     r = check(x, dep + 1)
   }
+  else if (nm == "trap") { x = trap_arg(dep); if (x != "") r = check(x, dep + 1) }
+  else if (nm == "find") r = find_check(dep, dep)
+  else if (nm == "watch") { x = watch_cmd(dep); if (x != "") r = check(x, dep + 1) }
+  else if (nm == "ssh") { x = ssh_cmd(dep); if (x != "") r = check(x, dep + 1) }
   if (r != "") return r
   for (m = 1; m <= DN[D, k]; m++) {
     as = sh && !SNX[dep] && SCMD[dep] < 0 && (SSTD[dep] || SPOS[dep] >= nargs)

@@ -3,6 +3,7 @@
 package killguard
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -83,6 +84,61 @@ func TestTheAgyGuardDoesNotHoldAnAllowedOrDeniedCommandForTheWatchdog(t *testing
 		}
 		if got := strings.Count(string(out), `"decision":"deny"`); (got == 1) != deny || got > 1 {
 			t.Fatalf("%s: %q", payload, out)
+		}
+	}
+}
+
+func TestWrapperFixturesAgreeBetweenGoAndShellGuard(t *testing.T) {
+	script := guardScript(t)
+	cases := []struct {
+		cmd  string
+		deny bool
+	}{
+		{`trap 'kill 0' EXIT`, true},
+		{`trap 'pkill -f next' EXIT`, true},
+		{`trap "killall node" EXIT`, true},
+		{`find . -name x -exec pkill -f node \;`, true},
+		{`find . -exec kill -9 -1 \;`, true},
+		{`find . -execdir killall node +`, true},
+		{`watch -n1 pkill node`, true},
+		{`watch 'kill -9 -1'`, true},
+		{`watch -n 1 pkill -f claude`, true},
+		{`ssh host pkill -f claude`, true},
+		{`ssh host 'kill -9 -1'`, true},
+		{`ssh -p 2222 host killall node`, true},
+		{`trap 'kill $!' EXIT`, false},
+		{`trap 'kill 4242' EXIT`, false},
+		{`trap cleanup EXIT`, false},
+		{`trap -p EXIT`, false},
+		{`trap "$cmd" EXIT`, false},
+		{`find . -name '*.log' -print`, false},
+		{`find . -exec rm {} +`, false},
+		{`find . -exec kill 4242 \;`, false},
+		{`watch -n 1 ls -la`, false},
+		{`watch $cmd`, false},
+		{`ssh host ls -la`, false},
+		{`ssh host kill 4242`, false},
+		{`ssh host 'kill $!'`, false},
+		{`ssh -p 2222 host 'lsof -ti :3000 | xargs kill'`, false},
+		{`ssh host echo pkill -f claude`, false},
+	}
+	for _, tc := range cases {
+		if got := CheckCommand(tc.cmd).Denied; got != tc.deny {
+			t.Errorf("go: %q denied=%v want %v", tc.cmd, got, tc.deny)
+		}
+		raw, err := json.Marshal(map[string]any{"tool_input": map[string]any{"command": tc.cmd}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("/bin/sh", script)
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "AM_BOT_ID=b"}
+		cmd.Stdin = strings.NewReader(string(raw))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("awk %q: %v (%s)", tc.cmd, err, out)
+		}
+		if got := strings.HasPrefix(strings.TrimSpace(string(out)), "{"); got != tc.deny {
+			t.Errorf("awk: %q denied=%v want %v (out=%q)", tc.cmd, got, tc.deny, out)
 		}
 	}
 }

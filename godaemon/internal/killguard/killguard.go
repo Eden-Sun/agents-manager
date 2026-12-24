@@ -201,6 +201,20 @@ func checkSimple(s *simple, depth int, c *ctx) Verdict {
 		shell = &o
 	case name == "eval":
 		verdict = checkDepth(strings.Join(args, " "), depth+1, c)
+	case name == "trap":
+		if script, ok := trapScriptArg(args); ok {
+			verdict = checkDepth(script, depth+1, c)
+		}
+	case name == "find":
+		verdict = checkFindExec(args, depth, c)
+	case name == "watch":
+		if inner, ok := joinedCommand(args, watchValuedOpts); ok {
+			verdict = checkDepth(inner, depth+1, c)
+		}
+	case name == "ssh":
+		if inner, ok := sshRemoteCommand(args); ok {
+			verdict = checkDepth(inner, depth+1, c)
+		}
 	}
 	if verdict.Denied {
 		return verdict
@@ -224,6 +238,119 @@ func checkSimple(s *simple, depth int, c *ctx) Verdict {
 		}
 	}
 	return allow
+}
+
+func trapScriptArg(args []string) (string, bool) {
+	for _, a := range args {
+		switch {
+		case a == "-p" || a == "-l":
+			return "", false
+		case a == "--" || (strings.HasPrefix(a, "-") && len(a) > 1):
+			continue
+		}
+		if strings.HasPrefix(a, "$") || strings.Contains(a, "$(") {
+			return "", false
+		}
+		return a, true
+	}
+	return "", false
+}
+
+func checkFindExec(args []string, depth int, c *ctx) Verdict {
+	for i, a := range args {
+		if a != "-exec" && a != "-execdir" {
+			continue
+		}
+		var inner []string
+		terminated := false
+		for _, w := range args[i+1:] {
+			if w == ";" || w == "+" {
+				terminated = true
+				break
+			}
+			inner = append(inner, w)
+		}
+		if !terminated || len(inner) == 0 {
+			continue
+		}
+		if strings.HasPrefix(inner[0], "$") || strings.Contains(inner[0], "$(") {
+			continue
+		}
+		if v := checkDepth(strings.Join(inner, " "), depth+1, c); v.Denied {
+			return v
+		}
+	}
+	return allow
+}
+
+var watchValuedOpts = map[string]bool{"-n": true, "--interval": true, "-w": true, "--window": true}
+
+func joinedCommand(args []string, valued map[string]bool) (string, bool) {
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		if a == "--" {
+			i++
+			break
+		}
+		if !strings.HasPrefix(a, "-") || len(a) < 2 {
+			break
+		}
+		if valued[a] {
+			i += 2
+		} else {
+			i++
+		}
+	}
+	if i >= len(args) {
+		return "", false
+	}
+	if strings.HasPrefix(args[i], "$") || strings.Contains(args[i], "$(") {
+		return "", false
+	}
+	return strings.Join(args[i:], " "), true
+}
+
+var sshValuedOpts = map[string]bool{
+	"-p": true, "-i": true, "-o": true, "-l": true, "-F": true, "-J": true,
+	"-L": true, "-R": true, "-D": true, "-W": true, "-b": true, "-c": true,
+	"-m": true, "-E": true, "-e": true, "-I": true, "-B": true,
+}
+
+func sshRemoteCommand(args []string) (string, bool) {
+	i := 0
+	for i < len(args) {
+		a := args[i]
+		if a == "--" {
+			i++
+			break
+		}
+		if strings.HasPrefix(a, "--") {
+			return "", false
+		}
+		if !strings.HasPrefix(a, "-") || len(a) < 2 {
+			break
+		}
+		if sshValuedOpts[a] {
+			i += 2
+		} else {
+			i++
+		}
+	}
+	if i >= len(args) {
+		return "", false
+	}
+	if strings.HasPrefix(args[i], "$") || strings.Contains(args[i], "$(") {
+		return "", false
+	}
+	i++
+	if i >= len(args) {
+		return "", false
+	}
+	if strings.HasPrefix(args[i], "$") || strings.Contains(args[i], "$(") {
+		return "", false
+	}
+	return strings.Join(args[i:], " "), true
 }
 
 type shellOpts struct {
