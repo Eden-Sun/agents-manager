@@ -64,10 +64,9 @@ func (s *Service) AbandonTurn(ctx context.Context, turn ports.TurnID) error {
 	if out.Kind != turnctl.Applied {
 		return conflict(abandonRefusal, map[string]any{"turn_id": id})
 	}
+	var busyErr error
 	if run.Valid {
-		if err := s.d.Turns.ClearAgyBusy(ctx, run.String); err != nil {
-			return up(err)
-		}
+		busyErr = s.d.Turns.ClearAgyBusy(ctx, run.String)
 	}
 	var note db.Message
 	if err := s.d.Store.Write(ctx, func(q db.CoreConn) (err error) {
@@ -79,5 +78,8 @@ func (s *Service) AbandonTurn(ctx context.Context, turn ports.TurnID) error {
 		s.d.Events.EmitMessageAdded(ctx, bot, note)
 	}
 	s.d.Events.EmitTurn(ctx, turn)
+	if busyErr != nil {
+		return up(busyErr)
+	}
 	return nil
 }

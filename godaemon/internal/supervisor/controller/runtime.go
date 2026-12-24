@@ -130,8 +130,14 @@ func (r *Runtime) Spawn(ctx context.Context, generation int64) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	if r.live.Swap(generation) == generation {
-		return false
+	for {
+		cur := r.live.Load()
+		if cur >= generation {
+			return false
+		}
+		if r.live.CompareAndSwap(cur, generation) {
+			break
+		}
 	}
 	r.wg.Add(1)
 	go func() {

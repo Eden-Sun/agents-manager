@@ -90,8 +90,14 @@ func (l *Loop) Spawn(generation int64) {
 	if shuttingDown(l.Spawner) {
 		return
 	}
-	if LiveGeneration.Swap(generation) == generation {
-		return
+	for {
+		cur := LiveGeneration.Load()
+		if cur >= generation {
+			return
+		}
+		if LiveGeneration.CompareAndSwap(cur, generation) {
+			break
+		}
 	}
 	l.Spawner.Go(context.Background(), controllerName, func(ctx context.Context) {
 		defer LiveGeneration.CompareAndSwap(generation, -1)
