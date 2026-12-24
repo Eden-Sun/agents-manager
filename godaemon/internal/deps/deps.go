@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 type Deps struct {
@@ -25,6 +26,7 @@ type Deps struct {
 	Gate           Gate
 	Live           bool
 	Refuse         func(method, pattern string) http.Handler
+	WSTickets      *wsticket.Store
 }
 
 type Access int

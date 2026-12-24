@@ -1307,6 +1307,7 @@ export function openHostShellStream(host: string, paneId: string, handlers: Stre
   return transport.openStream(
     `/hosts/${encodeURIComponent(host || 'local')}/shells/${encodeURIComponent(paneId)}/stream?source=visible&format=ansi`,
     handlers,
+    { purpose: 'shell', host: host || 'local', pane_id: paneId },
   )
 }
 

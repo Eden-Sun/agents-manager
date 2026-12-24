@@ -16,8 +16,8 @@ class FakeWS {
     this.url = url
     FakeWS.instances.push(this)
   }
-  get token() {
-    return new URL(this.url).searchParams.get('token')
+  get ticket() {
+    return new URL(this.url).searchParams.get('ticket')
   }
   open() {
     this.readyState = FakeWS.OPEN
@@ -71,14 +71,16 @@ function rig(token: string, sessionToken = 'new') {
   g.window = { addEventListener: () => {}, removeEventListener: () => {} }
   g.document = { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} }
   const fetched: string[] = []
-  g.fetch = (async (input: string) => {
+  g.fetch = (async (input: string, init?: { headers?: Record<string, string> }) => {
     fetched.push(String(input))
-    return {
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      text: async () => JSON.stringify({ token: sessionToken }),
-    } as unknown as Response
+    if (String(input) === '/api/ws-tickets') {
+      const tok = init?.headers?.['X-AM-Token']
+      if (tok !== sessionToken) {
+        return new Response('{"error":"unauthorized"}', { status: 401, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ ticket: `t-${tok}` }), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    return new Response(JSON.stringify({ token: sessionToken }), { status: 200, headers: { 'content-type': 'application/json' } })
   }) as unknown as typeof fetch
   let clock = 1_000_000
   const statuses: string[] = []
@@ -89,6 +91,9 @@ function rig(token: string, sessionToken = 'new') {
     { now: () => clock, every: () => () => {} },
   )
   return {
+    ready: async () => {
+      for (let i = 0; i < 200 && FakeWS.instances.length === 0; i++) await new Promise((r) => realSetTimeoutG(r, 2))
+    },
     stop: () => {
       stop()
       g.setTimeout = realSetTimeout
@@ -109,35 +114,34 @@ function rig(token: string, sessionToken = 'new') {
   }
 }
 
-test('token 換了：ws 握手一直被拒時要自己重拿 token，不能拿舊的重試到天荒地老', async () => {
+test('token 換了：mint 票時拿舊 token 被拒要自己重拿，哪一條連線都不該帶舊票重試到天荒地老', async () => {
   const r = rig('old')
-  assert.equal(r.last().token, 'old')
-  for (let i = 0; i < 4 && r.last().token !== 'new'; i++) {
-    r.last().reject()
-    await r.fireTimer()
-  }
-  assert.equal(r.last().token, 'new', `連續握手失敗後下一條連線要帶重拿的 token（拿過：${r.fetched.join(',')}）`)
+  await r.ready()
+  assert.equal(r.last().ticket, 't-new', `預存的舊 token 在 mint 時就該被換掉（拿過：${r.fetched.join(',')}）`)
   assert.ok(r.fetched.includes('/api/session'))
   r.last().open()
   r.stop()
 })
 
 test('第一次握手失敗就去打 /api/session 太急（daemon 只是還沒起來）：兩次以上才重拿，而且 single-flight', async () => {
-  const r = rig('tok')
+  const r = rig('tok', 'tok')
+  await r.ready()
+  const sessions = () => r.fetched.filter((u) => u === '/api/session').length
   r.last().reject()
   await r.fireTimer()
-  assert.equal(r.fetched.length, 0, '才失敗一次，不重拿')
+  assert.equal(sessions(), 0, '才失敗一次，不重拿')
   r.last().reject()
   await r.fireTimer()
   r.last().reject()
   await r.fireTimer()
-  assert.ok(r.fetched.filter((u) => u === '/api/session').length >= 1)
-  assert.ok(r.fetched.length <= 2, `重拿不能每次重連都打一輪：${r.fetched.length}`)
+  assert.ok(sessions() >= 1)
+  assert.ok(sessions() <= 2, `重拿不能每次重連都打一輪：${sessions()}`)
   r.stop()
 })
 
 test('開成功又馬上被關（不到穩定時間）：退避繼續往上，不能每次歸零', async () => {
-  const r = rig('tok')
+  const r = rig('tok', 'tok')
+  await r.ready()
   const delays: number[] = []
   for (let i = 0; i < 5; i++) {
     r.last().open()
@@ -151,7 +155,8 @@ test('開成功又馬上被關（不到穩定時間）：退避繼續往上，�
 })
 
 test('開著夠久（穩定）才歸零：長時間連線後的下一次斷線從頭退避', async () => {
-  const r = rig('tok')
+  const r = rig('tok', 'tok')
+  await r.ready()
   for (let i = 0; i < 4; i++) {
     r.last().reject()
     await r.fireTimer()
@@ -168,7 +173,8 @@ test('一群分頁同時重連：同一輪退避的延遲要攤得夠開（不�
   try {
     const at = async (rand: number) => {
       Math.random = () => rand
-      const r = rig('tok')
+      const r = rig('tok', 'tok')
+      await r.ready()
       for (let i = 0; i < 6; i++) {
         r.last().reject()
         if (i < 5) await r.fireTimer()

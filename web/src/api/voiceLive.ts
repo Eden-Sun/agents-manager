@@ -22,9 +22,24 @@ function shortReason(value: unknown, fallback: string): string {
   return fallback
 }
 
-export function liveVoiceUrl(botId: string, token: string): string {
+export function liveVoiceUrl(botId: string, ticket: string): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-  return `${scheme}://${location.host}/api/bots/${encodeURIComponent(botId)}/voice/live?token=${encodeURIComponent(token)}`
+  return `${scheme}://${location.host}/api/bots/${encodeURIComponent(botId)}/voice/live?ticket=${encodeURIComponent(ticket)}`
+}
+
+async function mintVoiceTicket(botId: string, token: string): Promise<string> {
+  const res = await fetch('/api/ws-tickets', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'X-AM-Token': token } : {}),
+    },
+    body: JSON.stringify({ purpose: 'voice', bot_id: botId }),
+  })
+  if (!res.ok) throw new Error(`voice ticket mint failed (${res.status})`)
+  const body = (await res.json()) as { ticket?: unknown }
+  if (typeof body.ticket !== 'string' || !body.ticket) throw new Error('voice ticket mint failed')
+  return body.ticket
 }
 
 export function startLiveVoice(botId: string, mime: string, tokenProvider: () => Promise<string> = session): LiveVoiceSession | null {
@@ -57,14 +72,14 @@ export function startLiveVoice(botId: string, mime: string, tokenProvider: () =>
     socket = null
   }
 
-  const tokenWithTimeout = Promise.race([
-    tokenProvider(),
+  const ticketWithTimeout = Promise.race([
+    tokenProvider().then((token) => mintVoiceTicket(botId, token)),
     new Promise<string>((_, reject) => setTimeout(() => reject(new Error('voice live token timeout')), LIVE_TOKEN_TIMEOUT_MS)),
   ])
-  void tokenWithTimeout
-    .then((token) => {
+  void ticketWithTimeout
+    .then((ticket) => {
       if (dead) return
-      const ws = new WebSocket(liveVoiceUrl(botId, token))
+      const ws = new WebSocket(liveVoiceUrl(botId, ticket))
       socket = ws
       ws.onopen = () => {
         opened = true

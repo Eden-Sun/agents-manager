@@ -36,7 +36,7 @@ class FakeWS {
   }
 }
 
-const BROWSER_GLOBALS = ['WebSocket', 'location'] as const
+const BROWSER_GLOBALS = ['WebSocket', 'location', 'fetch'] as const
 const realBrowserG = Object.fromEntries(BROWSER_GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
 afterEach(() => {
   for (const k of BROWSER_GLOBALS) {
@@ -50,13 +50,22 @@ function rig() {
   FakeWS.instances = []
   Object.defineProperty(globalThis, 'WebSocket', { value: FakeWS, configurable: true })
   Object.defineProperty(globalThis, 'location', { value: { protocol: 'http:', host: 'localhost:7788' }, configurable: true })
+  Object.defineProperty(globalThis, 'fetch', {
+    value: async (input: string, init?: { headers?: Record<string, string> }) => {
+      if (String(input) !== '/api/ws-tickets' || init?.headers?.['X-AM-Token'] !== 'tok') {
+        return new Response('{"error":"unauthorized"}', { status: 401, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ ticket: 'vtok' }), { status: 200, headers: { 'content-type': 'application/json' } })
+    },
+    configurable: true,
+  })
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-test('liveVoiceUrl targets the voice live endpoint with token', () => {
+test('liveVoiceUrl targets the voice live endpoint with the ticket', () => {
   rig()
-  assert.equal(liveVoiceUrl('bot/1', 't k'), 'ws://localhost:7788/api/bots/bot%2F1/voice/live?token=t%20k')
+  assert.equal(liveVoiceUrl('bot/1', 't k'), 'ws://localhost:7788/api/bots/bot%2F1/voice/live?ticket=t%20k')
 })
 
 test('queues chunks until open, then sends start, chunks and end', async () => {
@@ -69,7 +78,7 @@ test('queues chunks until open, then sends start, chunks and end', async () => {
   await tick()
   const ws = FakeWS.instances[0]
   assert.ok(ws)
-  assert.match(ws.url, /token=tok$/)
+  assert.match(ws.url, /ticket=vtok$/)
   ws.open()
   assert.equal(ws.sent.length, 3)
   assert.deepEqual(JSON.parse(ws.sent[0] as string), { type: 'start', mime: 'audio/webm;codecs=opus' })

@@ -1,6 +1,9 @@
 package main
 
 var miscGroupRoutes = map[string][]string{
+	"ws": {
+		"POST /api/ws-tickets",
+	},
 	"updates-read": {
 		"GET /api/changelog",
 		"GET /api/upstream-updates",

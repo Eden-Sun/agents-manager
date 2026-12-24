@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 func livePort(dir string) (int, error) {
@@ -125,6 +126,7 @@ func (c *core) openLiveAPI() error {
 		DB: c.conn, LiveStore: c.store, DataDir: dir, UIToken: token,
 		ServiceTokens:  auth.ServiceTokenSources(dir, serviceTokenIDs...),
 		FleetOperators: c.fleetOperators, Live: true, Upstream: newUnhandledInGo(),
+		WSTickets: wsticket.New(),
 	})
 	c.onShutdown = append(c.onShutdown, func() { liveWS.Store(nil); deps.SetEmitter(nil); deps.Reset() })
 	c.serveRemoteDirs()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 const (
@@ -54,7 +56,19 @@ func voiceLiveTokenOK(r *http.Request, originOK func(host string, origins []stri
 	if err != nil || want == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("token")), []byte(want)) == 1
+	q := r.URL.Query()
+	if presented := q.Get("ticket"); presented != "" {
+		if d.WSTickets == nil {
+			return false
+		}
+		tk, ok := d.WSTickets.Redeem(presented, wsticket.Binding{Purpose: wsticket.PurposeVoice, BotID: r.PathValue("id")})
+		return ok && subtle.ConstantTimeCompare([]byte(tk.Token), []byte(want)) == 1
+	}
+	if subtle.ConstantTimeCompare([]byte(q.Get("token")), []byte(want)) == 1 {
+		slog.Warn("voice live: legacy ?token= authentication accepted for one release; clients should migrate to tickets")
+		return true
+	}
+	return false
 }
 
 func voiceLive(w http.ResponseWriter, r *http.Request) {

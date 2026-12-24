@@ -21,6 +21,7 @@ func wirePushSocket(c *core) error {
 	opts := ws.Options{Bus: c.bus, Background: c.state.Background, ShellStream: c.hostSvc.hub}
 	if d != nil {
 		opts.UIToken = d.UIToken
+		opts.Tickets = d.WSTickets
 	}
 	if c.rt.Mode == ports.ModeLive {
 		opts.CheckSession = c.liveSocketCheck(d)
@@ -86,8 +87,18 @@ func serveWS(w http.ResponseWriter, r *http.Request) {
 	h.ServeHTTP(w, r)
 }
 
+func serveMintTicket(w http.ResponseWriter, r *http.Request) {
+	h := liveWS.Load()
+	if h == nil {
+		deps.Proxy(w, r)
+		return
+	}
+	h.ServeMintTicket(w, r)
+}
+
 func init() {
 	deps.RouteStream("/ws", wsGroup, http.HandlerFunc(serveWS))
+	deps.RouteWrite(http.MethodPost, "/api/ws-tickets", wsGroup, deps.UserOnly, http.HandlerFunc(serveMintTicket))
 }
 
 func (c *core) publishWS() {
