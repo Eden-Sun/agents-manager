@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -217,30 +218,27 @@ func (g *Gate) active(bot, id string) bool {
 	return p != nil && p.alive(g.now())
 }
 
-func TestGatePendingRotationRefusesSpawnsAndSpawnRefusesRotation(t *testing.T) {
+func TestGateRotationBlocksNewSpawnsButLetsExistingFinish(t *testing.T) {
 	t.Parallel()
 	g := NewGate()
 	b := "gate-test"
 	if g.Reserve(b, "before-rotation", PermitTTL, nil) != nil {
 		t.Fatal("reserve")
 	}
-	var inflight SpawnsInFlightError
-	if err := g.BeginRotation(b); !errors.As(err, &inflight) || inflight.N != 1 {
-		t.Fatal(err)
-	}
-	if g.Reserve(b, "during-failed-rotation", PermitTTL, nil) != nil {
-		t.Fatal("failed fence must be cleared")
-	}
-	g.Release(b, "before-rotation")
-	g.Release(b, "during-failed-rotation")
-	if g.BeginRotation(b) != nil {
-		t.Fatal("rotation")
+	if err := g.BeginRotation(b); err != nil {
+		t.Fatalf("rotation must start with a permit open: %v", err)
 	}
 	if g.BeginRotation(b) != ErrAlreadyRotating {
 		t.Fatal("double rotation")
 	}
-	if g.Reserve(b, "during-rotation", PermitTTL, nil) == nil {
-		t.Fatal("reserve during rotation")
+	if err := g.Reserve(b, "during-rotation", PermitTTL, nil); !errors.Is(err, ErrRotationPending) {
+		t.Fatalf("reserve during rotation err = %v", err)
+	}
+	if _, err := g.ClaimFinish(b, "before-rotation", "w1:p1"); err != nil {
+		t.Fatalf("existing permit must finish during rotation: %v", err)
+	}
+	if !g.CompleteFinish(b, "before-rotation", "w1:p1") {
+		t.Fatal("complete during rotation")
 	}
 	g.EndRotation(b)
 	if g.Reserve(b, "after-aborted-rotation", PermitTTL, nil) != nil {
@@ -533,8 +531,7 @@ func TestFinishingASpawnForAnUnknownPaneStaysFenced(t *testing.T) {
 	if r.Status != http.StatusServiceUnavailable || r.Body["reason"] != "spawn_pane_unverified" {
 		t.Fatal(r)
 	}
-	var inflight SpawnsInFlightError
-	if !errors.As(f.deps.Gate.BeginRotation(f.parent), &inflight) {
+	if !f.deps.Gate.active(f.parent, p) {
 		t.Fatal("still fenced")
 	}
 	f.herdr.panes["w1:p-retry"] = &PaneInfo{}
@@ -550,9 +547,8 @@ func TestALongAgentStartTimeoutKeepsItsPermitUntilFinish(t *testing.T) {
 	r := f.begin(SpawnBegin{TimeoutMs: "120000"})
 	p := r.Body["permit_id"].(string)
 	f.deps.Gate.age(f.parent, p, 100*time.Second)
-	var inflight SpawnsInFlightError
-	if err := f.deps.Gate.BeginRotation(f.parent); !errors.As(err, &inflight) || inflight.N != 1 {
-		t.Fatal(err)
+	if !f.deps.Gate.active(f.parent, p) {
+		t.Fatal("long permit must still be active")
 	}
 	f.herdr.panes["w1:p9"] = &PaneInfo{}
 	if r := f.finish(p, "w1:p9"); r.Status != http.StatusOK {
@@ -843,5 +839,96 @@ func TestSpawnClaimWithTheRealLedgerAfterAdoptionAndOverAStalePane(t *testing.T)
 	clock.Advance(spawnhints.ClaimGrace + time.Minute)
 	if r := f.deps.SpawnClaim(f.ctx, otherHdr, SpawnClaim{BotID: other, PaneID: "w1:reuse"}); r.Status != http.StatusOK {
 		t.Fatal("a stale claim with no run was not taken over", r)
+	}
+}
+
+func (g *Gate) backdateRotation(bot string, d time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if start, ok := g.rotating[bot]; ok {
+		g.rotating[bot] = start.Add(-d)
+	}
+}
+
+func TestGatePermitCapPerBotRefusesAndRecovers(t *testing.T) {
+	t.Parallel()
+	g := NewGate()
+	for i := 0; i < MaxPermitsPerBot; i++ {
+		if err := g.Reserve("cap-bot", fmt.Sprintf("p%d", i), PermitTTL, nil); err != nil {
+			t.Fatalf("reserve %d: %v", i, err)
+		}
+	}
+	if err := g.Reserve("cap-bot", "overflow", PermitTTL, nil); !errors.Is(err, ErrPermitCap) {
+		t.Fatalf("overflow err = %v; want ErrPermitCap", err)
+	}
+	if err := g.Reserve("other-bot", "p0", PermitTTL, nil); err != nil {
+		t.Fatalf("other bot must not be capped: %v", err)
+	}
+	g.Release("cap-bot", "p0")
+	if err := g.Reserve("cap-bot", "overflow", PermitTTL, nil); err != nil {
+		t.Fatalf("reserve after release: %v", err)
+	}
+}
+
+func TestGateRotationDrainsExistingPermitsWithDeadline(t *testing.T) {
+	t.Parallel()
+	g := NewGate()
+	if err := g.Reserve("drain-bot", "p1", PermitTTL, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.BeginRotation("drain-bot"); err != nil {
+		t.Fatalf("rotation must start with a permit open: %v", err)
+	}
+	if err := g.Reserve("drain-bot", "p2", PermitTTL, nil); !errors.Is(err, ErrRotationPending) {
+		t.Fatalf("reserve during rotation err = %v", err)
+	}
+	if _, err := g.ClaimFinish("drain-bot", "p1", "w1:p1"); err != nil {
+		t.Fatalf("existing permit must finish during rotation: %v", err)
+	}
+	done := make(chan bool, 1)
+	go func() { done <- g.WaitDrain(context.Background(), "drain-bot") }()
+	select {
+	case <-done:
+		t.Fatal("drain must wait for the finishing permit")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if !g.CompleteFinish("drain-bot", "p1", "w1:p1") {
+		t.Fatal("complete during rotation")
+	}
+	select {
+	case drained := <-done:
+		if !drained {
+			t.Fatal("drain must report drained")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("drain never returned")
+	}
+	g.EndRotation("drain-bot")
+	if err := g.Reserve("drain-bot", "p3", PermitTTL, nil); err != nil {
+		t.Fatalf("reserve after rotation ends: %v", err)
+	}
+	_ = g.Reserve("drain-bot", "stuck", PermitTTL, nil)
+	if _, err := g.ClaimFinish("drain-bot", "stuck", "w1:p2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.BeginRotation("drain-bot"); err != nil {
+		t.Fatal(err)
+	}
+	g.backdateRotation("drain-bot", RotationDrainTTL+time.Second)
+	if !g.WaitDrain(context.Background(), "drain-bot") {
+		t.Fatal("past-deadline permits must be swept so the drain can return")
+	}
+	if _, err := g.ClaimFinish("drain-bot", "stuck", "w1:p2"); !errors.Is(err, ErrFinishMissing) {
+		t.Fatalf("finishing permit past deadline err = %v; want ErrFinishMissing", err)
+	}
+	g.EndRotation("drain-bot")
+
+	_ = g.Reserve("abort-bot", "p1", PermitTTL, nil)
+	if err := g.BeginRotation("abort-bot"); err != nil {
+		t.Fatal(err)
+	}
+	g.EndRotation("abort-bot")
+	if err := g.Reserve("abort-bot", "p2", PermitTTL, nil); err != nil {
+		t.Fatalf("failed rotation must reopen reserves: %v", err)
 	}
 }

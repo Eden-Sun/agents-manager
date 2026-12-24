@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -149,7 +150,6 @@ func TestAnOpenSpawnPermitHoldsOffTheRotationUntilItIsSettled(t *testing.T) {
 	e := b7Core(t)
 	e.replayRelay()
 	permit := e.permit()
-	e.wantRotate("between begin and finish", "child_spawn_in_progress")
 	if w := e.spawn(t.Context(), "abort", permit); w.Code != http.StatusOK || e.json(w)["released"] != true {
 		t.Fatalf("abort: %d %s", w.Code, w.Body)
 	}
@@ -157,8 +157,23 @@ func TestAnOpenSpawnPermitHoldsOffTheRotationUntilItIsSettled(t *testing.T) {
 		t.Fatalf("an aborted permit cannot be finished: %d %s", w.Code, w.Body)
 	}
 	permit = e.permit()
+	rotated := make(chan *httptest.ResponseRecorder, 1)
+	go func() { rotated <- e.rotate() }()
+	select {
+	case w := <-rotated:
+		t.Fatalf("rotation must wait for the open permit to settle: %d %s", w.Code, w.Body)
+	case <-time.After(150 * time.Millisecond):
+	}
 	if w := e.spawn(t.Context(), "finish", permit); w.Code != http.StatusOK || e.json(w)["registered"] != true {
 		t.Fatalf("finish: %d %s", w.Code, w.Body)
+	}
+	select {
+	case w := <-rotated:
+		if v := e.json(w); w.Code != http.StatusConflict || v["reason"] != "live_children_use_credential" {
+			t.Fatalf("drained rotation: %d %s", w.Code, w.Body)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("rotation never proceeded after the permit settled")
 	}
 	if w := e.spawn(t.Context(), "abort", permit); w.Code != http.StatusOK || e.json(w)["released"] != false {
 		t.Fatalf("a finished permit has nothing left to abort: %d %s", w.Code, w.Body)

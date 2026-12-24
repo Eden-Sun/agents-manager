@@ -128,3 +128,56 @@ exit 0
 		t.Fatalf("other errors must reach stderr unchanged:\n%s", taken.out)
 	}
 }
+
+func TestHerdrShimShowsDaemonSpawnBeginRefusalInsteadOfFailingSilently(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("herdr shim uses POSIX shell")
+	}
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/api/pane-authorize"):
+			_, _ = w.Write([]byte(`{"allowed":true,"pane_id":"p1"}`))
+		case strings.HasSuffix(r.URL.Path, "/relay/spawn/begin"):
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":"too many spawns in flight for this bot; retry later","reason":"spawn_permit_cap"}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer stub.Close()
+	root := t.TempDir()
+	calls := filepath.Join(root, "calls")
+	fakeHerdr := filepath.Join(root, "herdr")
+	if err := os.WriteFile(fakeHerdr, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+calls+"\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(root, "herdr.sh")
+	if err := os.WriteFile(shim, []byte(HerdrShim()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", shim, "agent", "start", "parent-kid", "--kind", "codex", "--pane", "p1")
+	cmd.Env = []string{
+		"PATH=/usr/bin:/bin",
+		"HOME=" + root,
+		"TMPDIR=" + root,
+		"AM_BOT_ID=fakebot",
+		"AM_BOT_TOKEN=faketoken",
+		"AM_AGENT_NAME=parent",
+		"AM_KIND=codex",
+		"AM_DAEMON_URL=" + stub.URL,
+		"AM_REAL_HERDR=" + fakeHerdr,
+		"HERDR_PANE_ID=p0",
+	}
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("refused begin must fail the start:\n%s", out)
+	}
+	if !strings.Contains(string(out), "too many spawns in flight for this bot; retry later") {
+		t.Fatalf("daemon refusal text must reach the caller:\n%s", out)
+	}
+	data, _ := os.ReadFile(calls)
+	if strings.Contains(string(data), "agent start") {
+		t.Fatalf("herdr must not run after a refused begin, calls:\n%s", data)
+	}
+}
