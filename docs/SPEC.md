@@ -2211,7 +2211,7 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
     問不到就留 `stopping` 排對帳。ctrl+c 送不出去（RPC 失敗）不再被當成送成功：照樣確認退出，確認不了就回 `stop_not_confirmed`。被收成 `failed` 的那一筆回合在 `turns.stop_reason` 留下
     `run stopped by user` 當標記（issue #2834），回合本身不重開；而且只有這筆回合仍是該 run 最新一筆回合時才算數，run 上出現更新的回合（在終端打字、
     任何新工作、或把進行中回合 abort 掉）標記就失效，不會擋在之後每次送訊息。標記有效、還沒有更新的 idle 證據之前，後續訊息不打進還在跑的 pane：
-    直接送的在送出閘拒絕（`stop_unconfirmed`，帶可讀訊息，可排隊的種類改排隊），排隊的在送出前檢查（`PaneReadyForPrompt`）放回佇列等重試，訊息不遺失。
+    直接送的在送出閘拒絕（`stop_unconfirmed`，帶可讀訊息，可排隊的種類改排隊），排隊的在送出前檢查（`PaneReadyForPrompt`）放回佇列每 15 秒再看一次，不花重試次數，訊息不遺失。
     新的 idle 證據依序是：停止嘗試之後才記下的 `agent_status_since`（先看紀錄，有了就不問 herdr，之後它再忙也算證據已見過）；當下查 herdr 得到 idle；
     herdr 只回 unknown 時讀畫面認空的輸入列（畫面讀不到就繼續等）。hook 永遠不來也成立，含 daemon 重啟後讀 DB 欄位判讀；agent 真的退出、
     對帳收成終態、或換了新 run 時標記隨舊 run 而失效，不會永遠擋。

@@ -448,6 +448,12 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 		return nil
 	}
 	if err := s.d.Gates.PaneReadyForPrompt(ctx, bot, run, conv); err != nil {
+		if ports.IsStopUnconfirmed(err) {
+			if err := s.d.Owed.ReleaseClaimOwed(ctx, botID, turn.ID, isoAt(s.d.Clock.Now().Add(queueRetryBase))); err != nil {
+				return fmt.Errorf("認領了排隊的 prompt、一個字都沒打，卻放不回佇列（記成欠著）: %w", err)
+			}
+			return nil
+		}
 		return putBack("pane not ready for a prompt: " + err.Error())
 	}
 	client, err := s.d.Delivery.ClientForRun(ctx, run)

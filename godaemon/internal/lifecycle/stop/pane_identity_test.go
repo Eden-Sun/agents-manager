@@ -27,6 +27,11 @@ func TestAStopWhoseKeysCouldNotBeSentIsUnconfirmedAndStampsTheFailedTurn(t *test
 	if got := e.str("SELECT COALESCE(stop_reason,'') FROM turns WHERE id=?", turn); got != "run stopped by user" {
 		t.Fatalf("the failed turn must carry the stop marker, got %q", got)
 	}
+	e.w.mu.Lock()
+	defer e.w.mu.Unlock()
+	if len(e.w.previews) != 1 {
+		t.Fatalf("the preview is cleaned up although the keys were lost, got %v", e.w.previews)
+	}
 }
 
 func TestStopProceedsAfterHerdrRestartChangedTheTerminalID(t *testing.T) {

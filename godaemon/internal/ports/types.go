@@ -479,6 +479,13 @@ func (e *LcError) IsRetryable() bool {
 	}
 }
 
+const ReasonStopUnconfirmed = "stop_unconfirmed"
+
+func IsStopUnconfirmed(err error) bool {
+	var lc *LcError
+	return errors.As(err, &lc) && lc.Body["reason"] == ReasonStopUnconfirmed
+}
+
 func NewLcConflict(reason string, extra map[string]any) *LcError {
 	body := map[string]any{
 		"error":  "conflict",
