@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
@@ -144,16 +145,9 @@ func TestExternalAccessInShadowNeverBindsAndCclassSeesTheSameStore(t *testing.T)
 		t.Fatalf("enable in shadow must be refused by the deny port: %v", enableErr)
 	}
 	const token = "ui-w6-token"
-	var upstream []string
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		upstream = append(upstream, r.Method+" "+r.URL.Path)
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(token)})
 	h := routes.Handler(http.NotFoundHandler())
-	get := func(groups string) (int, map[string]any) {
-		t.Setenv(deps.P2GroupsEnv, groups)
-		upstream = nil
+	get := func() (int, map[string]any) {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/settings/external-access", nil)
 		r.Header.Set("X-AM-Token", token)
 		w := httptest.NewRecorder()
@@ -162,12 +156,9 @@ func TestExternalAccessInShadowNeverBindsAndCclassSeesTheSameStore(t *testing.T)
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		return w.Code, body
 	}
-	if code, _ := get(""); code != http.StatusTeapot || len(upstream) != 1 {
-		t.Fatalf("group off goes to Rust: %d %v", code, upstream)
-	}
-	code, body := get("cclass")
-	if code != http.StatusOK || len(upstream) != 0 || body["enabled"] != false || body["available"] != false {
-		t.Fatalf("group on is served by Go: %d %v %v", code, body, upstream)
+	code, body := get()
+	if code != http.StatusOK || len(unhandled.Seen()) != 0 || body["enabled"] != false || body["available"] != false {
+		t.Fatalf("the route is served by Go: %d %v %v", code, body, unhandled.Seen())
 	}
 	if err := c.hosts.cfg.Update(ctx, func(cfg *config.Config) error {
 		on := true
@@ -176,7 +167,7 @@ func TestExternalAccessInShadowNeverBindsAndCclassSeesTheSameStore(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, body := get("cclass"); body["enabled"] != true {
+	if _, body := get(); body["enabled"] != true {
 		t.Fatalf("cclass must read the same config store the hosts wiring writes: %v", body)
 	}
 }
