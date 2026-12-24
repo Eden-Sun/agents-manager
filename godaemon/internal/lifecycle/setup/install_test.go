@@ -132,7 +132,9 @@ func TestInjectedArgsGrokAndAgy(t *testing.T) {
 	h := newHarness(t, "")
 	argsAre(t, inject(t, h, "grok", false, nil), "--always-approve")
 	h.cli.agyErr = errors.New("no hooks")
-	argsAre(t, inject(t, h, "agy", false, nil), "--dangerously-skip-permissions", "--no-server")
+	if _, err := h.InjectedArgs(t.Context(), testBot("agy"), localProject(), nil); err == nil || !strings.Contains(err.Error(), "refusing to start agy bot") || !errors.Is(err, h.cli.agyErr) {
+		t.Fatalf("a local agy bot must not start without its kill guard: %v", err)
+	}
 	h.cli.grokErr = errors.New("grok failed")
 	if _, err := h.InjectedArgs(t.Context(), testBot("grok"), localProject(), nil); err == nil {
 		t.Fatal("a grok install failure stops the start")
@@ -147,7 +149,9 @@ func TestInjectedArgsGrokAndAgy(t *testing.T) {
 		return "AM_INSTALLED\n", nil
 	})
 	inject(t, h, "grok", true, nil)
-	inject(t, h, "agy", true, nil)
+	if _, err := h.InjectedArgs(t.Context(), testBot("agy"), boxProject(), nil); err == nil || !strings.Contains(err.Error(), "refusing to start agy bot") || !errors.Is(err, h.cli.agyErr) {
+		t.Fatalf("a remote agy bot must not start without its kill guard: %v", err)
+	}
 	equal(t, h.guard.started, []string{"grok"})
 	h.cli.agyErr = nil
 	remote := inject(t, h, "agy", true, nil)

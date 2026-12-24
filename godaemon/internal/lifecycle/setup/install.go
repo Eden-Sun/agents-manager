@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"runtime"
@@ -328,8 +329,7 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 			agyHome = &v
 		}
 		if _, err := d.Hooks.InstallRemoteAgy(ctx, h.Fence, agyHome); err != nil {
-			logger.Warn("could not install the remote agy hooks; the bot starts without them", "bot", bot.Name, "host", project.Host, "error", err)
-			return nil, nil
+			return nil, fmt.Errorf("refusing to start agy bot %s on %s without its kill guard (agy 1.5.25+ runs the tool when a PreToolUse hook cannot execute): %w", bot.Name, project.Host, err)
 		}
 		d.Guard.NoteStarted(ctx, h.Fence, paths, bot, timeZone)
 		return agy.SessionSettingsArgs(strings.TrimSuffix(paths.KillGuard, remoteKillGuardSH) + agy.DispatchSH), nil
@@ -437,8 +437,7 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 		return nil, d.Hooks.InstallLocalGrok(ctx, env)
 	case "agy":
 		if err := d.Hooks.InstallLocalAgy(ctx); err != nil {
-			logger.Warn("could not install the agy hooks; the bot starts without them", "bot", bot.Name, "error", err)
-			return nil, nil
+			return nil, fmt.Errorf("refusing to start agy bot %s without its kill guard (agy 1.5.25+ runs the tool when a PreToolUse hook cannot execute): %w", bot.Name, err)
 		}
 		return agy.SessionSettingsArgs(filepath.Join(d.Meta.DataDir(), agy.DispatchSH)), nil
 	case muse.Kind:

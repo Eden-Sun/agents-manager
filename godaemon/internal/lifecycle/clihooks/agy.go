@@ -20,6 +20,21 @@ type Agy struct {
 
 func (a Agy) dispatcher() string { return filepath.Join(a.DataDir, agy.DispatchSH) }
 
+func (a Agy) dispatcherReady(ctx context.Context, dispatcher string) error {
+	executable := func() bool {
+		st, err := a.FS.Stat(ctx, dispatcher)
+		return err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o100 != 0
+	}
+	if executable() {
+		return nil
+	}
+	_ = a.FS.Chmod(ctx, dispatcher, 0o700)
+	if executable() {
+		return nil
+	}
+	return errors.New("agy hook dispatcher " + dispatcher + " is missing or not executable")
+}
+
 func (a Agy) InstallAt(ctx context.Context, home string) (bool, error) {
 	dispatcher := a.dispatcher()
 	text := agy.DispatchScript(a.Exe, a.DataDir, a.Instance)
@@ -29,6 +44,9 @@ func (a Agy) InstallAt(ctx context.Context, home string) (bool, error) {
 			return false, err
 		}
 		changed = true
+	}
+	if err := a.dispatcherReady(ctx, dispatcher); err != nil {
+		return false, err
 	}
 	name := agy.HookName(a.Instance)
 	c, err := UpdateFile(ctx, a.FS, agy.HooksPath(home), func(existing string) (string, bool, error) {

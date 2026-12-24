@@ -50,6 +50,14 @@ func (a RemoteAgy) Install(ctx context.Context, identityHome *string) (bool, err
 	if !strings.Contains(out, "AM_AGY_DISPATCH_OK") {
 		return false, errors.New("remote agy dispatcher install did not confirm:\n" + strings.TrimSpace(out))
 	}
+	guardPath := realHome + "/" + root + "/" + killguard.RemoteSH
+	out, err = a.run(ctx, "for F in "+hosts.SHQuote(dispatcher)+" "+hosts.SHQuote(guardPath)+"; do [ -f \"$F\" ] && [ -x \"$F\" ] || { printf 'AM_AGY_HOOK_MISSING %s\\n' \"$F\"; exit 0; }; done\nprintf 'AM_AGY_HOOK_READY\\n'\n")
+	if err != nil {
+		return false, err
+	}
+	if !strings.Contains(out, "AM_AGY_HOOK_READY") {
+		return false, errors.New("remote agy hook is missing or not executable on " + a.Fence.HostID + ": " + strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(out), "AM_AGY_HOOK_MISSING")))
+	}
 	changed, err := a.UpdateFile(ctx, hooks, mergeHooks)
 	if err != nil {
 		return false, err
