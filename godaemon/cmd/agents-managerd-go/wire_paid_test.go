@@ -95,8 +95,8 @@ func TestNoPaidCallStartsOrGoesOutOnceShutdownBegins(t *testing.T) {
 	}
 }
 
-func TestTheShutdownWaitMatchesRust(t *testing.T) {
+func TestTheShutdownWaitIsThirtySeconds(t *testing.T) {
 	if backgroundShutdownWait != 30*time.Second {
-		t.Fatalf("backgroundShutdownWait = %v, want 30s (daemon/src/serve.rs BACKGROUND_SHUTDOWN_WAIT)", backgroundShutdownWait)
+		t.Fatalf("backgroundShutdownWait = %v, want 30s", backgroundShutdownWait)
 	}
 }
