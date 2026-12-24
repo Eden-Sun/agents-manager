@@ -450,15 +450,18 @@ func (h *HostPass) terminalBootstrap(ctx context.Context, st *passState, botID s
 	if trimmedPtr(run.TerminalID) != "" {
 		return false
 	}
-	theirs := agent.PaneIdentity().TerminalID
-	if theirs == "" {
+	seen := agent.PaneIdentity()
+	if seen.TerminalID == "" {
+		return false
+	}
+	if ours := runIdentity(run).NativeSessionID; ours != "" && seen.NativeSessionID != "" && ours != seen.NativeSessionID {
 		return false
 	}
 	newest, err := h.runByQuery(ctx, sqlNewestTerminalRun, botID, st.session, st.session)
 	if err != nil || newest == nil {
 		return false
 	}
-	return trimmedPtr(newest.TerminalID) == theirs
+	return trimmedPtr(newest.TerminalID) == seen.TerminalID
 }
 
 func (h *HostPass) latestRun(ctx context.Context, st *passState, botID string, active *db.Run) (*db.Run, error) {
