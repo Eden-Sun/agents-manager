@@ -2,6 +2,9 @@ package prompt
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -12,16 +15,22 @@ import (
 
 const stopIdleRetryAfter = 15 * time.Second
 
-func stopMarkerAt(ctx context.Context, store *db.CoreStore, runID string) (string, bool) {
-	var at, status string
-	var reason *string
+func stopMarkerAt(ctx context.Context, store *db.CoreStore, runID string) (string, bool, error) {
+	var at, reason *string
+	var status string
 	err := store.Read(func(q db.CoreConn) error {
-		return queryRow(ctx, q, "SELECT completed_at, status, stop_reason FROM turns WHERE run_id=? ORDER BY rowid DESC LIMIT 1", []any{runID}, &at, &status, &reason)
+		return queryRow(ctx, q, "SELECT completed_at, status, stop_reason FROM turns WHERE run_id=? AND NOT (status='in_flight' AND delivery='pending') ORDER BY rowid DESC LIMIT 1", []any{runID}, &at, &status, &reason)
 	})
-	if err != nil || at == "" || status != "failed" || reason == nil || *reason != db.StopTurnReason {
-		return "", false
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
 	}
-	return at, true
+	if err != nil {
+		return "", false, err
+	}
+	if at == nil || status != "failed" || reason == nil || *reason != db.StopTurnReason {
+		return "", false, nil
+	}
+	return *at, true, nil
 }
 
 func idleEvidenceAfter(run db.Run, markerAt string) bool {
@@ -70,7 +79,11 @@ func screenShowsIdle(ctx context.Context, runs Runs, kind string, run db.Run) bo
 }
 
 func stopIdlePending(ctx context.Context, store *db.CoreStore, runs Runs, kind string, run db.Run) bool {
-	markerAt, found := stopMarkerAt(ctx, store, run.ID)
+	markerAt, found, err := stopMarkerAt(ctx, store, run.ID)
+	if err != nil {
+		slog.Warn("the stop marker could not be read; holding the prompt", "run", run.ID, "error", err)
+		return true
+	}
 	if !found {
 		return false
 	}

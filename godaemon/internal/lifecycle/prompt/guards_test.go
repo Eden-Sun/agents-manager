@@ -507,6 +507,11 @@ func TestPaneReadyWaitsForFreshIdleEvidenceAfterAnUnconfirmedStop(t *testing.T) 
 		t.Fatalf("a newer turn on the run ends the marker hold: %v", err)
 	}
 	exec(t, e.store, "DELETE FROM turns WHERE id='later1'")
+	exec(t, e.store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('claimed1','c','r','web','in_flight','pending','2026-01-01T03:00:00.000Z')")
+	if err := e.ready(t); err == nil {
+		t.Fatal("a queued prompt claimed for this run but not typed yet must not end the hold for itself")
+	}
+	exec(t, e.store, "DELETE FROM turns WHERE id='claimed1'")
 	e.client.setScreen(idleScreen)
 	setAgentStatus(herdr.StatusUnknown)
 	if err := e.ready(t); err != nil {
