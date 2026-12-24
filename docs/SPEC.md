@@ -422,7 +422,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
   這個設定是防呆的方便功能，不是安全邊界：以 daemon 同一個 OS 使用者執行的行程本來就能改 `config.toml`。
   同一個 run 以指令文字分辨不同的框，框消失就忘記。**只有真的送出 Enter 的那一個框**、且只在送出後一個觀察間隔內（`handledFor` 12 秒）不寫系統訊息、不改成 `blocked`；沒按成（kind 不支援、畫面被截斷、bot 鎖忙、送鍵失敗）、
   按了之後下一次觀察框還在、或之後讀不到畫面／run 不在執行，就走上面的人工流程（通知一次、`blocked`）。已經通知過的框不再自動按（通知寫了「daemon 不會替你按」）。框還在畫面上時送達閘門照樣回 409。
-  **畫面條件**：框必須是畫面最後的東西——「Do you want to proceed?」之後正好是「❯ 1. Yes」「2. No」與以「Esc to cancel · Tab to amend」開頭的提示列，下面不能再有任何非空白列（輸入列、草稿、spinner、別的框、agent 輸出都不行）；指令只佔一列、沒被截斷、結尾不是 `...`。
+  **畫面條件**：框必須是畫面最後的東西——「Do you want to proceed?」之後正好是「❯ 1. Yes」「2. No」與整列正好是下列三者之一的提示列（逐字比對，多一段、少一段、順序或大小寫不同都不按）：`Esc to cancel · Tab to amend`（2.1.281）、`Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt`（2.1.337）、`tab to amend · ctrl+x r to report unwanted prompt · esc to cancel`（2.1.341 起按鍵提示改小寫；2.1.358 真機畫面 `claude-2.1.358-dangerous-rm.txt`，倒數列同時改成 `⚠ …automatically block…`），下面不能再有任何非空白列（輸入列、草稿、spinner、別的框、agent 輸出都不行）；指令只佔一列、沒被截斷、結尾不是 `...`。
   **指令條件是白名單文法**（`rmconfirm.Refusal`，解析不出來就不按）：整列只能有英數字、空白與 `_ . / * ? $ " { } : = ; & - ~ +`（單引號、反斜線、反引號、括號、中括號、`|`、`<`、`>`、`!`、`#`、`%`、`^`、逗號、tab、非 ASCII 都不行）；
   形狀是「零或多個 `NAME=VALUE`（可加 `export`），以 `;` 或 `&&` 分隔，接著正好一個 `rm`」；旗標只能是 `-rRfvdiI` 的組合或 `--recursive`／`--force`／`--verbose`／`--dir`。
   `VALUE` 是字面絕對路徑（可整個加雙引號），不是 `/`。目標是可選的 `~/` 或 `/` 開頭、以單一 `/` 分隔的路徑段，可整個包在雙引號裡，或只在展開外面加雙引號。路徑段只有三種：
