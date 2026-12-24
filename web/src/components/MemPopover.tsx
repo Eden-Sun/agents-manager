@@ -355,6 +355,10 @@ export function MemPopover({ host: initialHost = LOCAL_HOST, hosts, children }: 
         aria-label={t('{title} 的記憶體明細', { title })}
         onClick={() => {
           if (!open) {
+            if (host !== initialHost) {
+              setData(null)
+              setErr(null)
+            }
             setHost(initialHost)
             void load(initialHost)
           }
