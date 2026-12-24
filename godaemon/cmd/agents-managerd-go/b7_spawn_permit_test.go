@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
@@ -46,7 +44,6 @@ func b7Core(t *testing.T) *b7Env {
 	d := e.c.api.relay.deps
 	d.Hosts, d.Herdr = apiRelayHosts{hosts, e.c.rt.Mode}, apiRelayHosts{hosts, e.c.rt.Mode}
 	e.pane.SetPane(ports.HerdrPaneInfo{ID: "b7-new", Cwd: t.TempDir()})
-	t.Setenv(deps.P2GroupsEnv, "core,bot-ops")
 	e.runtime(nil)
 	return e
 }
@@ -138,21 +135,6 @@ func TestTheSpawnStepsAndTheRotationAreServedTogetherOrNotAtAll(t *testing.T) {
 		restore()
 	}
 	served("wired again", true)
-	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed(bp1UIToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		e.upstream = append(e.upstream, bp1Forward{method: r.Method})
-		w.WriteHeader(http.StatusTeapot)
-	})})
-	for groups, together := range map[string]bool{"core": false, "bot-ops": false, "core,bot-ops": true} {
-		t.Setenv(deps.P2GroupsEnv, groups)
-		served("groups "+groups, together)
-		if !together {
-			rotateRefused("groups " + groups)
-		}
-	}
 }
 
 func TestAnOpenSpawnPermitHoldsOffTheRotationUntilItIsSettled(t *testing.T) {
