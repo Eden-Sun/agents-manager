@@ -179,6 +179,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
     modelTouched.current = false
 
     const sugg = pickRoleSuggested(r)
+    if (sugg.kind !== kind) setIdentity('')
     setKind(sugg.kind)
     setModel(sugg.model)
     setEffort(null)
@@ -191,6 +192,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
   useEffect(() => {
     if (!modelTouched.current) {
       const sugg = pickRoleSuggested(role)
+      if (sugg.kind !== kind) setIdentity('')
       setKind(sugg.kind)
       if (sugg.model) setModel(sugg.model)
     }

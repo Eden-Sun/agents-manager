@@ -338,6 +338,33 @@ test('專家模式：選專家 → 強度預選 medium；手動改 high 後切�
   assert.equal(advHighBtn?.getAttribute('aria-checked'), 'true', '改選顧問後強度應預選 high')
 })
 
+test('專家模式：選了 claude 身份後改選顧問（kind 變 codex），身份清掉、不把 claude 身份送給 codex', async () => {
+  useStore.setState({
+    projects: [project('p-expert', 'expert')],
+    bots: [],
+    selectedProjectId: 'p-expert',
+    selectedBotId: null,
+    identities: [{ name: 'cc1', kind: 'claude', env: {}, args: [], host: 'local' }],
+  } as never)
+
+  await openAddBot()
+  const card = (label: string) => [...document.querySelectorAll<HTMLLabelElement>('.expert-role-card')].find((c) => c.textContent?.includes(label))!
+  await click(card('執行者'))
+  await settle()
+  const cc1 = [...document.querySelectorAll<HTMLButtonElement>('.identity-field [role=radio]')].find((b) => b.textContent?.includes('cc1'))
+  assert.ok(cc1, 'claude 身份 cc1 可選')
+  await click(cc1)
+  await settle()
+  await click(card('顧問'))
+  await settle()
+  const submit = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '新增並啟動')!
+  await click(submit)
+  await until(() => requests.some((r) => r.method === 'POST' && /\/projects\/p-expert\/bots$/.test(r.path)), '應有 POST 建立 bot')
+  const body = requests.find((r) => r.method === 'POST' && /\/projects\/p-expert\/bots$/.test(r.path))!.body as { kind?: string; identity?: string | null }
+  assert.equal(body.kind, 'codex')
+  assert.equal(body.identity ?? null, null)
+})
+
 test('專家模式：claude-api 只在顧問可選；其他角色 disabled 並說明原因；切離顧問時改回建議 kind', async () => {
   useStore.setState({
     projects: [project('p-expert', 'expert')],
