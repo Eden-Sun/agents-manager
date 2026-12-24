@@ -65,7 +65,7 @@ export function BlockedModal({
     dangerousRef.current = dangerous
   })
 
-  useDialogFocus(true, rootRef, { initialFocus: () => termRef.current })
+  useDialogFocus(true, rootRef, { initialFocus: () => termRef.current, trap: phone })
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -77,6 +77,7 @@ export function BlockedModal({
         tag: target?.tagName.toLowerCase() ?? null,
         key: e.key,
         defaultPrevented: e.defaultPrevented,
+        floating: !phone,
       })
       if (action === 'browser') return
       if (action === 'close') {
@@ -92,17 +93,17 @@ export function BlockedModal({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [passthrough, press])
+  }, [passthrough, press, phone])
 
   const narrow = snap?.columns != null && snap.columns < READABLE_COLUMNS
 
   return createPortal(
-    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
+    <div className="modal-backdrop blocked-backdrop" role="presentation" onMouseDown={phone ? onClose : undefined}>
       <div
         ref={rootRef}
         className={`modal blocked-modal${fit && showRaw && (snap?.columns ?? 0) > WIDE_COLUMNS ? ' is-wide' : ''}${showRaw ? '' : ' is-menu'}`}
         role="dialog"
-        aria-modal="true"
+        aria-modal={phone ? 'true' : undefined}
         aria-label={t('{name} 需要回應', { name: bot?.name ?? 'agent' })}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -216,7 +217,9 @@ export function BlockedModal({
               {dangerous
                 ? t('claude 的防誤刪框：只有你本人能核准，而且要按上面那兩個選項。這種框上不開放鍵盤直通——打字打到一個 1 就等於按下「1. Yes」。')
                 : keysLive
-                  ? t('打字、方向鍵、Enter、Esc、ctrl+c 都直接送進終端；Esc 也算，關閉請按右上 ✕ 或點視窗外。⌘ 快捷鍵（⌘C 複製）留給瀏覽器，Home / End / PgUp / PgDn 用來捲這個畫面。')
+                  ? phone
+                    ? t('打字、方向鍵、Enter、Esc、ctrl+c 都直接送進終端；Esc 也算，關閉請按右上 ✕ 或點視窗外。⌘ 快捷鍵（⌘C 複製）留給瀏覽器，Home / End / PgUp / PgDn 用來捲這個畫面。')
+                    : t('焦點在這個視窗裡時，打字、方向鍵、Enter、Esc、ctrl+c 都直接送進終端；Esc 也算，關閉請按右上 ✕。⌘ 快捷鍵（⌘C 複製）留給瀏覽器，Home / End / PgUp / PgDn 用來捲這個畫面。')
                   : t('鍵盤還給瀏覽器：Esc 關閉這個視窗，回應改用上面的選項或按鍵。要把整個鍵盤接進終端再打開這個開關。')}
             </span>
           </div>

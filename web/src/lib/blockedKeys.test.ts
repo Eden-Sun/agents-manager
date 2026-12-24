@@ -57,3 +57,12 @@ test('#423 的真畫面認得出來；一般畫面與引用原文不算', () => 
   assert.equal(isDangerousRmScreen('Do you want to proceed?\n❯ 1. Yes\n  2. No\n'), false)
   assert.equal(isDangerousRmScreen('│ Dangerous rm operation on target: x\nsomething else\n'), false)
 })
+
+test('桌機非模態：焦點在視窗外時按鍵一律留給瀏覽器，焦點在裡面照舊', () => {
+  for (const key of ['1', 'Escape', 'Enter']) {
+    assert.equal(blockedKeyAction(ctx({ floating: true, passthrough: true, key })), 'browser', key)
+    assert.equal(blockedKeyAction(ctx({ floating: true, key })), 'browser', key)
+  }
+  assert.equal(blockedKeyAction(ctx({ floating: true, inside: true, tag: 'pre', passthrough: true, key: '1' })), 'pane')
+  assert.equal(blockedKeyAction(ctx({ floating: true, inside: true, tag: 'pre', key: 'Escape' })), 'close')
+})

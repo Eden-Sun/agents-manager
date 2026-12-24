@@ -2040,6 +2040,16 @@ button.pane-toggle:hover:not(:disabled) {
     width: min(640px, calc(100vw - 48px));
     min-height: 0;
   }
+
+  .modal-backdrop.blocked-backdrop {
+    background: none;
+    backdrop-filter: none;
+    pointer-events: none;
+  }
+
+  .modal-backdrop.blocked-backdrop > .modal.blocked-modal {
+    pointer-events: auto;
+  }
 }
 
 @media (width <= 640px) {
