@@ -26,6 +26,7 @@ func TestEveryExportedTypeKeepsTheSentinelOutOfEverySurface(t *testing.T) {
 		redactguard.Of[Env]("Env"),
 		redactguard.Of[RemoteShell]("RemoteShell"),
 		redactguard.Of[TunnelOps]("TunnelOps"),
+		redactguard.Of[FileSource]("FileSource"),
 		redactguard.Of[ExternalAccess]("ExternalAccess"),
 		redactguard.Of[Status]("Status"),
 		redactguard.Of[Relation]("Relation"),

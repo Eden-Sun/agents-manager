@@ -123,6 +123,7 @@ func TestRejectionsMatchRust(t *testing.T) {
 		{"service header", "GET", "token=test-token", map[string]string{"X-AM-Service-Token": "x"}, "", 401, "mixed credentials"},
 		{"child header", "GET", "token=test-token", map[string]string{"X-AM-Child-Token": "x"}, "", 401, "mixed credentials"},
 		{"no token", "GET", "", nil, "", 401, "bad token"},
+		{"preview origin without token", "GET", "", map[string]string{"Origin": "http://127.0.0.1:7800"}, "", 401, "bad token"},
 		{"header token only", "GET", "", map[string]string{"X-AM-Token": "test-token"}, "", 401, "bad token"},
 		{"last token wins", "GET", "token=test-token&token=%zz", nil, "", 401, "bad token"},
 	}

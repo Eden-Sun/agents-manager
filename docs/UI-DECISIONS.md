@@ -1688,13 +1688,13 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 表格與 code block 維持各自在 `.bubble.md` 內橫向捲動（`table`、`pre` 的 `overflow-x:auto`），不影響列表寬度。
 - 測試：`chatMobileOverflow.test.ts` 斷言上述規則。
 
-## outbox 的 .html 預覽：直接開、不沙箱化（2026-11-18，使用者決定）
+## outbox 的 .html 預覽：完整頁面、獨立 origin（2026-12-24 改版，取代 2026-11-18 的同源 blob）
 
-- 使用者原話：「.html 預覽不需要沙箱化」。要的是能正常打開 bot 產的 html 報表（含 CDN 的 Chart.js 等外部 script／樣式／圖片）；同日稍早的 sandbox iframe 版（外殼 CSP 擋掉所有外部資源）取代掉，`lib/sandboxPreview.ts` 與其測試移除。
+- 2026-11-18 的決定是「.html 預覽不需要沙箱化」：直接開、外部 script／樣式／圖片可載入，當時接受了同源 blob 的風險（頁面讀得到 storage／token、打得到 API）。2026-12-24 使用者核准改版：頁面一樣完整執行（自身 script、CDN、相對連結、整頁渲染都不變），但改跑到遠端預覽代理的獨立 origin，拿不到 UI token、也不能以使用者身分呼叫 API。
 - 「bot 給你的檔案」的 `.html`／`.htm` 有 ↗（title 同其他預覽「開新分頁預覽（不下載）」）；`.svg` 與其他未列副檔名沒有。判斷函式 `isHtmlFile`（`lib/htmlPreview.ts`），不動 `INLINE_PREVIEW_EXTENSIONS`／`isBrowserPreviewable` 的語意。
-- 流程沿用 `openPreview`：點擊當下 `window.open('')` 先開空白頁、`opener = null` → `api.outboxHtmlUrl` 帶 token 下載（非 inline、後端回 octet-stream）→ 重包成 `text/html;charset=utf-8` 的 blob URL（原本取檔的 blob 立刻釋放）→ 新分頁導過去；每 30 秒看分頁是否關閉，關了才 revoke。後端不用改，blob 的 type 由前端決定。
-- 風險（使用者已接受）：blob URL 與主應用同源，bot 產的 html 以同源身分執行，讀得到 localStorage／token、打得到 API。
-- 測試：`outboxHtmlPreviewDom.test.tsx`（html 點 ↗ 產生 `text/html` blob 並開新分頁、關閉後 revoke、`.txt` 行為不變、`.svg`／未列副檔名沒有 ↗）、`htmlPreview.test.ts`。
+- 流程：點擊當下 `window.open('')` 先開空白頁、`opener = null`（彈窗必須在點擊當下開）→ `POST /api/bots/{id}/outbox/file-page`（僅 User）取一次性 ticket 的代理連結 → 新分頁 `location.replace` 過去 → 代理以 302 導到 `/__agm_file/<session>/<相對路徑>`。不用 cookie（代理只有一個 preview cookie，檔案頁會把同瀏覽器開著的遠端預覽踢掉、分頁之間也會互相踢）；session 至少 128-bit 隨機、綁 bot、閒置過期、上限與遠端預覽 session 相同，只服務該 bot 的 outbox。`Referrer-Policy: no-referrer`、`Cache-Control: no-store`、nosniff；session 不進上游、不進 log。https 且未設 `[preview] public_base_url` 時不退回 blob：提示設定方法並改走下載。
+- 剩餘限制：檔案頁與同一瀏覽器、同一個代理 port 的遠端預覽共用 origin，所以檔案頁能對同瀏覽器開著的任一 bot 遠端預覽發請求、讀回應、也能 POST 進去（預覽 cookie 會自動帶上），不只是自己那頁；這是刻意的取捨（同一個代理、cookie 不互踢靠不用 cookie），不是隔離保證。
+- 測試：Go `internal/preview` 的檔案 session／ticket／過期／上限測試與 `FilePage` 網址規則、`internal/ws` 預覽 origin 無 token 被拒；web 的 `outboxHtmlPreviewDom.test.tsx`（html 點 ↗ 先開分頁再導 ticket URL、不下載、不建 blob、`.txt` 行為不變、`.svg`／未列副檔名沒有 ↗）、`htmlPreview.test.ts`、`outboxFilePage.test.ts`。
 
 ## 更新晶片永遠可點：全忙時「閒下來自動重啟」（2026-11-18，使用者：「這個更新無法點，不合理」）
 

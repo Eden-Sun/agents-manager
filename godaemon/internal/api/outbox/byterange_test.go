@@ -72,3 +72,23 @@ func TestOutboxFileAndTicketServeByteRanges(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadRouteKeepsOctetStreamForPageTypes(t *testing.T) {
+	f := setup(t)
+	d := f.outbox("b1")
+	for _, name := range []string{"app.js", "style.css", "logo.svg", "page.html"} {
+		if err := os.WriteFile(filepath.Join(d, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/api/bots/b1/outbox/file?path="+name+"&inline=1", nil)
+		req.Header.Set("X-AM-Token", token)
+		w := httptest.NewRecorder()
+		f.handler.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: code=%d body=%s", name, w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); ct != "application/octet-stream" {
+			t.Fatalf("%s: download content-type %q, want application/octet-stream", name, ct)
+		}
+	}
+}

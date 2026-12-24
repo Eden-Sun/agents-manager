@@ -147,6 +147,7 @@ POST /api/bots/{id}/login access=user+bot child=refused group=core bot=user_or_a
 POST /api/bots/{id}/low-priority access=user+bot child=refused group=core bot=user_or_agm
 POST /api/bots/{id}/member access=user+bot child=refused group=core bot=any_bot
 POST /api/bots/{id}/outbox/ticket access=user child=refused group=outbox bot=user_only
+POST /api/bots/{id}/outbox/file-page access=user child=refused group=preview bot=user_only
 POST /api/bots/{id}/pane/move-to-tab access=user+bot child=refused group=bot-ops bot=user_or_agm
 POST /api/bots/{id}/preview access=user+bot child=refused group=preview bot=user_or_agm
 POST /api/bots/{id}/preview/ticket access=user child=refused group=preview bot=user_only
