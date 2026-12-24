@@ -113,7 +113,11 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 	revert := func() {
 		back := context.WithoutCancel(ctx)
 		cur := db.Fence{Session: identity.SessionID, Bot: identity.BotID, Run: identity.RunID, Turn: identity.TurnID, Generation: identity.Generation}
-		if ok, err := db.APIBotRevertOwner(back, r.store, cur, prev, prevCheckpoint); err != nil || !ok {
+		ok, err := db.APIBotRevertOwner(back, r.store, cur, prev, prevCheckpoint)
+		if err != nil || !ok {
+			if adapter != nil {
+				slog.Warn("API bot session not restored after a failed spawn", "bot", key.BotID, "run", key.RunID, "turn", key.TurnID, "matched", ok, "storage_error", err != nil)
+			}
 			return
 		}
 		_ = p.FailPendingTurn(back, key, ErrSpawnReverted)
