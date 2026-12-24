@@ -705,3 +705,38 @@ func TestMemberSQLIsTheRustTextVerbatim(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAdoptedSessionMustBeAPlainIDAndNotAnotherBots(t *testing.T) {
+	e := newHireEnv(t)
+	e.richKid()
+	e.exec("INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, started_at) VALUES ('n-other','namesake','stopped','idle','sid-namesake','2026-09-01T00:00:00Z')")
+	before := e.world()
+	plain := "400 `session_id` must be a plain session id for this bot's kind"
+	for _, c := range []struct {
+		name, body, want string
+	}{
+		{"an option", `{"session_id":"--dangerously-skip-permissions"}`, plain},
+		{"a dot path", `{"session_id":".."}`, plain},
+		{"a space", `{"session_id":"sid one"}`, plain},
+		{"another bot's session", `{"session_id":"sid-namesake"}`, "409 conflict session_owned_by_other_bot"},
+	} {
+		_, err := e.adopt(user, "kid", c.body)
+		if got := saying(err); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+	if after := e.world(); after != before {
+		t.Fatalf("a refused adopt must not change anything:\n%s\nwas\n%s", after, before)
+	}
+}
+
+func TestAnAdoptedSessionOfTheChildItselfIsAccepted(t *testing.T) {
+	e := newHireEnv(t)
+	e.richKid()
+	if _, err := e.adopt(user, "kid", `{"session_id":"sid-old"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.dump("SELECT state, native_session_id FROM runs WHERE id='a-newer'"); got != "running sid-old\n" {
+		t.Fatalf("%q", got)
+	}
+}
