@@ -107,8 +107,6 @@ func StartRequested(ctx context.Context, d Deps) error {
 }
 
 func Start(ctx context.Context, d Deps, detail *string) error {
-	ctx, cancel := context.WithTimeout(ctx, d.startTimeout())
-	defer cancel()
 	if !d.lifecycleWired() {
 		return ErrUnwired
 	}
@@ -125,7 +123,10 @@ func Start(ctx context.Context, d Deps, detail *string) error {
 	}
 	switch {
 	case run == nil:
-		if err := d.Lifecycle.StartBot(ctx, bot.ID); err != nil {
+		sctx, cancel := context.WithTimeout(ctx, d.startTimeout())
+		err := d.Lifecycle.StartBot(sctx, bot.ID)
+		cancel()
+		if err != nil {
 			return err
 		}
 	case run.State == "stopping":
@@ -133,7 +134,10 @@ func Start(ctx context.Context, d Deps, detail *string) error {
 			"run_id": run.ID, "retryable": true, "message": "上一個 run 還在停止中，等它收掉再啟動",
 		})
 	}
-	if err := d.Lifecycle.PromptControlPlane(ctx, bot.ID, bootstrapPrompt, bootstrapRequestID, DaemonSender); err != nil {
+	pctx, pcancel := context.WithTimeout(ctx, d.startTimeout())
+	err = d.Lifecycle.PromptControlPlane(pctx, bot.ID, bootstrapPrompt, bootstrapRequestID, DaemonSender)
+	pcancel()
+	if err != nil {
 		slog.Warn("AGM responder bootstrap prompt was not delivered", "error", err)
 	}
 	_ = store.SetRoleStatusDetail(ctx, d.Store, store.RoleResponder, detail)

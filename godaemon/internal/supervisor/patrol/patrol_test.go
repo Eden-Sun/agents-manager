@@ -131,12 +131,13 @@ func (r *recorder) emitted() []map[string]any {
 }
 
 type fakeTurns struct {
-	rec        *recorder
-	startErr   error
-	stopErr    error
-	promptErr  error
-	onStopBot  func()
-	onStartBot func()
+	rec         *recorder
+	startErr    error
+	stopErr     error
+	promptErr   error
+	promptBlock bool
+	onStopBot   func()
+	onStartBot  func()
 }
 
 func (f *fakeTurns) StartBot(_ context.Context, _ ports.BotID) (ports.RunID, error) {
@@ -155,8 +156,12 @@ func (f *fakeTurns) StopBot(_ context.Context, _ ports.BotID) (bool, error) {
 	return true, f.stopErr
 }
 
-func (f *fakeTurns) PromptControlPlane(_ context.Context, _ ports.BotID, _, _ string, _ *string) (ports.PromptOut, error) {
+func (f *fakeTurns) PromptControlPlane(ctx context.Context, _ ports.BotID, _, _ string, _ *string) (ports.PromptOut, error) {
 	f.rec.add("PromptControlPlane")
+	if f.promptBlock {
+		<-ctx.Done()
+		return ports.PromptOut{}, ctx.Err()
+	}
 	return ports.PromptOut{}, f.promptErr
 }
 
@@ -564,6 +569,48 @@ func TestAssignReturnsWhenItsContextIsCancelledWhileWaitingForTheOperationLock(t
 	}
 	if got := h.assignmentRows(t); got != "1" {
 		t.Fatalf("supervisor_assignments rows = %s, want 1", got)
+	}
+}
+
+func TestStartManagerSpawnsControllerWhenBootstrapPromptHangs(t *testing.T) {
+	ctx := context.Background()
+	s := shadowStore(t, "")
+	if _, err := store.GetOrInit(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	seedBot(t, s, "mgr")
+	execSQL(t, s, "UPDATE supervisors SET bot_id='mgr', generation=1, status_detail='before'")
+	rec := &recorder{}
+	svc, err := patrol.New(patrol.Deps{
+		Store:      s,
+		Lock:       controller.NewOpLock(),
+		Turns:      &fakeTurns{rec: rec, promptBlock: true},
+		Controller: &fakeController{rec: rec},
+		Judge:      &fakeJudge{rec: rec},
+		Emit: func(kind string, payload map[string]any) {
+			rec.add("Emit:" + kind)
+		},
+		SpawnController: func(generation int64) {
+			rec.add(fmt.Sprintf("SpawnController(%d)", generation))
+		},
+		Faults:        func(store.Role) *string { return nil },
+		Deploy:        &patrol.Deploy{},
+		HostConnected: func(context.Context, string) (bool, error) { return true, nil },
+		Lamp:          func(context.Context, string, *db.Run) (string, error) { return "", nil },
+		StartTimeout:  100 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := svc.StartManager(ctx, nil); err != nil {
+		t.Fatalf("StartManager: %v", err)
+	}
+	if time.Since(started) > 5*time.Second {
+		t.Fatal("StartManager did not return promptly after the bootstrap prompt deadline")
+	}
+	if rec.count("SpawnController(1)") != 1 {
+		t.Fatalf("calls = %v, want SpawnController(1)", rec.snapshot())
 	}
 }
 

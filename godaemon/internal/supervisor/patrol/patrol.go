@@ -206,8 +206,6 @@ func (s *Service) StopRequested(ctx context.Context) error {
 }
 
 func (s *Service) StartManager(ctx context.Context, detail *string) error {
-	ctx, cancel := context.WithTimeout(ctx, s.d.startTimeout())
-	defer cancel()
 	bot, err := s.ManagerBot(ctx)
 	if err != nil {
 		return err
@@ -221,7 +219,10 @@ func (s *Service) StartManager(ctx context.Context, detail *string) error {
 	}
 	switch {
 	case run == nil:
-		if _, err := s.d.Turns.StartBot(ctx, bot.ID); err != nil {
+		sctx, cancel := context.WithTimeout(ctx, s.d.startTimeout())
+		_, err := s.d.Turns.StartBot(sctx, bot.ID)
+		cancel()
+		if err != nil {
 			return err
 		}
 	case run.State == "stopping":
@@ -230,7 +231,10 @@ func (s *Service) StartManager(ctx context.Context, detail *string) error {
 		})
 	}
 	sender := responder.DaemonSender
-	if _, err := s.d.Turns.PromptControlPlane(ctx, bot.ID, bootstrapPrompt, bootstrapRequestID, &sender); err != nil {
+	pctx, pcancel := context.WithTimeout(ctx, s.d.startTimeout())
+	_, err = s.d.Turns.PromptControlPlane(pctx, bot.ID, bootstrapPrompt, bootstrapRequestID, &sender)
+	pcancel()
+	if err != nil {
 		slog.Warn("AGM bootstrap prompt was not delivered", "error", err)
 	}
 	_ = store.SetStatus(ctx, s.d.Store, "", detail)

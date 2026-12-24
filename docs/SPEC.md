@@ -2199,6 +2199,7 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
     Esc 把 prompt 放回輸入框之後的清框（`clear_restored_prompt`）沒有清的時候留 log：讀不到畫面（warn）、框裡不是那一則的字或框是空的（info，帶框的狀態），
     之後才分得出「沒有草稿」與「有草稿卻對不上」。
 - `stop`：Run `stopping` → in-flight Turn 標 `failed` → `ctrl+c` ×2（間隔 500 ms）→ 等 `pane.exited` 或 agent 消失最多 10 秒 → 否則 `pane.close` → `stopped` → 關訂閱。
+  stop 全程在 `WithoutCancel` 下跑，不中途切斷：supervisor 側的 stop deadline（180 秒）只 bound 等 bot 鎖，不 bound stop 本身。herdr 掛死時最壞約 12 分鐘——每步是計數固定、各自受 herdr client 15 秒 deadline 的 RPC：目標檢查 ≤2 個、ctrl+c×2 加間隔 31 秒、確認輪詢 20×（agent.get＋pane.get＋0.5 秒）最多 610 秒、關 pane／tab ≤45 秒、最後 pane.get 15 秒，另加 preview 清理的少數 RPC。
   run 狀態與破壞性的副作用不是兩條平行線（#146）：
   - `stopping` 以 CAS（from `starting`／`running`／`stopping`，上次沒停成的可以再按）寫入，**寫不進去就一步都不做**（不收 in-flight、
     不送 ctrl+c、不關 pane、不撤佇列），回 502。讀完 active run 之後已經被 pane-exit 事件收掉（CAS 輸了）→ 什麼都不做，回 `204`。

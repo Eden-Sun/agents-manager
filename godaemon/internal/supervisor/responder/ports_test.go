@@ -53,11 +53,12 @@ func (f *fakeQuota) Stale(key string) bool      { return f.stale[key] }
 func (f *fakeQuota) NoFiveHour(key string) bool { return f.exempt[key] }
 
 type fakeLifecycle struct {
-	startErr error
-	starts   []string
-	stops    []string
-	prompts  []string
-	spawned  []int64
+	startErr    error
+	promptBlock bool
+	starts      []string
+	stops       []string
+	prompts     []string
+	spawned     []int64
 }
 
 func (f *fakeLifecycle) StartBot(_ context.Context, botID string) error {
@@ -70,8 +71,12 @@ func (f *fakeLifecycle) StopBot(_ context.Context, botID string) error {
 	return nil
 }
 
-func (f *fakeLifecycle) PromptControlPlane(_ context.Context, botID, _, requestID, _ string) error {
+func (f *fakeLifecycle) PromptControlPlane(ctx context.Context, botID, _, requestID, _ string) error {
 	f.prompts = append(f.prompts, botID+":"+requestID)
+	if f.promptBlock {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return nil
 }
 
