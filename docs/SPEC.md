@@ -2170,6 +2170,11 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
     照上面收、回 200。放了鎖才看就晚了：§4.3 備援計時器等的是同一把鎖，它會先把回合收成 `completed_fallback`、把串流到一半的字當回覆。
     還看不到才記成待證；待證的在補欠著的那些時機（含定時重試）都再看一次 log，StopFailure 回聲照樣算。讀不到 log 的（遠端、grok）維持等回聲或 Stop。
     畫面上的 `Interrupted · What should Claude do instead?`、輸入框變空都不當證據：前者可能是捲動區裡舊的那一次，後者回合自己答完也一樣。
+  - **agy：herdr 回 ok 也不算做了**（agy 1.5.32 起 `Esc` 先離開「聚焦的進行中項目」才打斷回合；1.6.4 實測：聚焦輸入框下方的 task 列時第一下只取消聚焦、回合照跑，
+    `!` shell 模式與一般回合第一下就打斷）。按完讀畫面（每 400ms 一次、每按一下最多讀 4 次）：輸入框正上方那一列是 `⎿ Interrupted ·`＝做了；
+    沒有 spinner 列也沒有 `esc to cancel`＝回合已經不在跑，照做了收；還看得到 spinner 或 `esc to cancel`＝還在跑，**再按一次**，連第一下最多按 3 下。
+    3 下之後還在跑、或畫面讀不到（讀不到不再按）：不收，回合留在 in_flight 記成待證，回 `409 interrupt_unconfirmed`（`esc_sent:true`、`esc_presses`）。
+    `abort` 同一套：還在跑的那一筆不收、不清 agy 的忙碌記號，`key_error` 寫明按了幾下，其餘排著／不明的照常中止。其他 kind 不變。
   - **做了但 DB 寫不進去**：不回普通成功，回 `503 interrupt_state_uncommitted`（跟 start／stop 的 `*_state_uncommitted` 同一種；帶 `run_id`／`turn_id`、`esc_sent: true`），
     那一筆記成**欠著**。欠著的在這些時候補上（CAS 在那一筆的 `id` 與 `status='in_flight'`，**從不再按鍵**）：
     這顆 bot 的下一則回合 hook（先補再對回合——Esc 的回聲不再被吞、下一句的回覆不會掛到被中斷的那一筆上；

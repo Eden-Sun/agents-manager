@@ -1,0 +1,12 @@
+  ridges—the longest mountain chains on Earth, stretching over 65,000 kilometers—tectonic plates pull apart, allowing magma to well up and form new oceanic crust. Conversely, at subduction zones, dense
+  oceanic plates plunge beneath lighter continental plates, carving out deep-sea trenches such as the Mariana, Tonga, and Puerto Rico trenches.
+
+  Between these tectonic extremes lie vast abyssal plains, flat expanses covered in meters of fine sediment composed of terrestrial dust and the microscopic skeletons of d
+⣯ Loading...
+└ Tip: Use /btw to ask a question without breaking context.
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> ● [05:09:32] sleep 600 running
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+esc to cancel                                                                                                                                                           Gemini Hydrogen · low · 1 task(s) · /tasks

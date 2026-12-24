@@ -1,0 +1,12 @@
+  A river is far more than a conduit for water; it is a living, interconnected ecosystem that links terrestrial, aquatic, and marine environments. Ecologists often describe rivers through the River Continuum
+  Concept, which views a river system as a continuous gradient of physical conditions and biological communities from headwaters to mouth.
+
+  In shaded headwater streams, sunlight
+
+  ⎿  Interrupted · What should Antigravity CLI do instead?
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+! ls -la
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● [05:07:54] sleep 90 running
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ activated bash mode · esc to cancel                                                                                                                                    Gemini Hydrogen · low · 1 task(s) · /tasks

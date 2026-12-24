@@ -1,0 +1,12 @@
+  As the river emerges onto gentler slopes in its middle course, its velocity decreases and its channel widens. Vertical erosion gives way to lateral erosion and sediment transport. The river begins to swing
+  from side to side in sinuous curves known as meanders. On the outer bank of a meander, faster-moving water erodes the bank, creating a cut bank; on the inner bank, slower water deposits sand and silt,
+  forming a point bar. Over time, meanders migrate across the valley floor, occasionally cutting themselves off to leave behind crescent-shaped oxbow lakes.
+
+  In its lower course, near sea level, the river’s gradient is minimal. It carries a heavy load of fine suspended sediment—silt and clay—and frequently overflows its banks du
+⢿ Working...
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+! ls -la
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ● [05:07:54] sleep 90 running
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ activated bash mode · esc to cancel                                                                                                                                    Gemini Hydrogen · low · 1 task(s) · /tasks
