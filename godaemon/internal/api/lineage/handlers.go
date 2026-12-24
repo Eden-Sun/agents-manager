@@ -115,7 +115,7 @@ func create(c call, b sessionBody) (any, *apierr.Error, bool) {
 	if in.sessionID == nil {
 		return nil, invalid("session_id", idRule), false
 	}
-	homes, known := rolloutHomes(c.r.Context(), c.d.DB, c.d.DataDir, c.projectID, *in.sessionID)
+	homes, proven, known := rolloutHomes(c.r.Context(), c.d.DB, c.d.DataDir, c.projectID, *in.sessionID)
 	if !known {
 		return nil, nil, true
 	}
@@ -125,8 +125,10 @@ func create(c call, b sessionBody) (any, *apierr.Error, bool) {
 	if e != nil {
 		return nil, e, false
 	}
-	c.syncTokens(homes, &session)
-	return map[string]any{"session": session}, nil, false
+	if proven {
+		c.syncTokens(homes, &session)
+	}
+	return map[string]any{"session": replyOf(session, proven)}, nil, false
 }
 
 func advance(c call, b sessionBody) (any, *apierr.Error, bool) {
@@ -152,7 +154,7 @@ func advance(c call, b sessionBody) (any, *apierr.Error, bool) {
 	} else {
 		target = *in.sessionID
 	}
-	homes, known := rolloutHomes(c.r.Context(), c.d.DB, c.d.DataDir, c.projectID, target)
+	homes, proven, known := rolloutHomes(c.r.Context(), c.d.DB, c.d.DataDir, c.projectID, target)
 	if !known {
 		return nil, nil, true
 	}
@@ -165,8 +167,34 @@ func advance(c call, b sessionBody) (any, *apierr.Error, bool) {
 	if e != nil {
 		return nil, e, false
 	}
-	c.syncTokens(homes, &done.Session)
-	return done, nil, false
+	if proven {
+		c.syncTokens(homes, &done.Session)
+	}
+	return advancedReply{Session: replyOf(done.Session, proven), Retired: done.Retired, Claim: done.Claim}, nil, false
+}
+
+const ownershipUnproven = "ownership_unproven"
+
+type sessionReply struct {
+	Session
+	InputTokens       *int64 `json:"input_tokens"`
+	CachedInputTokens *int64 `json:"cached_input_tokens"`
+	OutputTokens      *int64 `json:"output_tokens"`
+	TokensWithheld    string `json:"tokens_withheld,omitempty"`
+}
+
+type advancedReply struct {
+	Session sessionReply `json:"session"`
+	Retired *Session     `json:"retired"`
+	Claim   *Claim       `json:"claim,omitempty"`
+}
+
+func replyOf(s Session, proven bool) sessionReply {
+	if !proven {
+		return sessionReply{Session: s, TokensWithheld: ownershipUnproven}
+	}
+	in, cached, out := s.InputTokens, s.CachedInputTokens, s.OutputTokens
+	return sessionReply{Session: s, InputTokens: &in, CachedInputTokens: &cached, OutputTokens: &out}
 }
 
 func claim(c call, b claimBody) (any, *apierr.Error, bool) {

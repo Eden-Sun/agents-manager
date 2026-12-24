@@ -34,7 +34,10 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,created_at,role) VALUES('mgr
 INSERT INTO bots(id,project_id,name,kind,hook_token,created_at,identity) VALUES('cx','p1','cx','codex','tok2','t','co9');
 INSERT INTO bots(id,project_id,name,kind,hook_token,created_at,identity) VALUES('cy','p1','cy','codex','tok3','t','shellonly');
 INSERT INTO runs(id,bot_id,state,native_session_id,started_at) VALUES('r1','cx','exited','roll-1','t');
-INSERT INTO runs(id,bot_id,state,native_session_id,started_at) VALUES('r2','cy','exited','roll-2','t');`
+INSERT INTO runs(id,bot_id,state,native_session_id,started_at) VALUES('r2','cy','exited','roll-2','t');
+INSERT INTO projects(id,path,label,created_at,mode) VALUES('p2','/test/p2','p2','t','expert');
+INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('o2','p2','o2','codex','tok4','t');
+INSERT INTO runs(id,bot_id,state,native_session_id,started_at) VALUES('r9','o2','exited','roll-9','t');`
 
 type fx struct {
 	t         *testing.T
@@ -289,8 +292,23 @@ func TestCreateReadsRolloutTokensFromTheIdentityHome(t *testing.T) {
 	if err := os.WriteFile(next, []byte(line), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.ok("POST", "p1/lineage/advance", `{"line":"web","session_id":"roll-3"}`)
+	withheld := f.ok("POST", "p1/lineage/advance", `{"line":"web","session_id":"roll-3"}`)
+	totals.expect(t, "roll-1", 50000)
+	want(t, withheld, "session.tokens_withheld", "ownership_unproven", "session.input_tokens", nil)
+	raw, err := sql.Open("sqlite", "file:"+db.Path(f.dir)+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec("INSERT INTO runs(id,bot_id,state,native_session_id,started_at) VALUES('r3','mgr','exited','roll-3','t')"); err != nil {
+		t.Fatal(err)
+	}
+	proven := f.ok("POST", "p1/lineage/advance", `{"line":"web","session_id":"roll-3"}`)
 	totals.expect(t, "roll-3", 50000)
+	want(t, proven, "session.input_tokens", float64(50000))
+	if _, has := proven["session"].(map[string]any)["tokens_withheld"]; has {
+		t.Fatal("a proven session must not say its totals are withheld")
+	}
 	want(t, out, "session.input_tokens", float64(50000), "session.cached_input_tokens", float64(40000), "session.output_tokens", float64(1500), "session.context_tokens", float64(12000))
 }
 
@@ -329,5 +347,25 @@ func (s *spyTotals) expect(t *testing.T, session string, input int64) {
 	t.Helper()
 	if s.session != session || s.total.Input != input {
 		t.Fatal(s.session, s.total)
+	}
+}
+
+func TestAnotherProjectsSessionGetsNoTotalsFromTheLocalRollout(t *testing.T) {
+	f := setup(t)
+	day := filepath.Join(os.Getenv("HOME"), ".codex", "sessions", "2026", "11", "21")
+	if err := os.MkdirAll(day, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"timestamp":"2026-11-21T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50000,"cached_input_tokens":40000,"output_tokens":1500},"last_token_usage":{"input_tokens":12000},"model_context_window":258400}}}` + "\n"
+	if err := os.WriteFile(filepath.Join(day, "rollout-x-roll-9.jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	totals := &spyTotals{}
+	lineage.SetSessionTotals(totals)
+	t.Cleanup(func() { lineage.SetSessionTotals(nil) })
+	out := f.ok("POST", "p1/lineage", `{"line":"web","session_id":"roll-9"}`)
+	want(t, out, "session.tokens_withheld", "ownership_unproven", "session.input_tokens", nil, "session.cached_input_tokens", nil, "session.output_tokens", nil, "session.state", "active")
+	if totals.session == "roll-9" {
+		t.Fatal("another project's session had its totals read from the local rollout", totals.total)
 	}
 }
