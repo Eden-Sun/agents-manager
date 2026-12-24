@@ -152,16 +152,16 @@ export class HttpTransport implements Transport {
     run: (res: Response) => Promise<T>,
     signal?: AbortSignal,
   ): Promise<T> {
-    let res = await send(this.token)
+    const sent = this.token
+    let res = await send(sent)
     if (res.status === 401) {
-      const before = this.token
       let tok = ''
       try {
         tok = await this.refreshToken(signal)
       } catch {
         return run(res)
       }
-      if (tok && tok !== before) res = await send(tok)
+      if (tok && tok !== sent) res = await send(tok)
     }
     return run(res)
   }

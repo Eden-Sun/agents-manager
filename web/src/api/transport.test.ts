@@ -94,6 +94,43 @@ test('postBlob 撞 401 也重拿 token 再送一次', async () => {
   assert.deepEqual(calls.map((c) => c.url), ['/api/speech', '/api/session', '/api/speech'])
 })
 
+test('withFreshToken retries with the refreshed token when another request swapped it mid-flight', async () => {
+  const t = new HttpTransport()
+  let session = 'old'
+  let swapped = false
+  const calls: Call[] = []
+  const res = (status: number, body: unknown) =>
+    ({
+      ok: status >= 200 && status < 300,
+      status,
+      statusText: String(status),
+      text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
+      blob: async () => body as Blob,
+    }) as unknown as Response
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>
+    const call = { url: String(input), token: headers['X-AM-Token'], method: init?.method ?? 'GET' }
+    calls.push(call)
+    if (call.url === '/api/session') return res(200, { token: session })
+    if (call.token === 'old' && !swapped) {
+      swapped = true
+      session = 'new'
+      await t.session()
+      return res(401, { error: 'missing or bad X-AM-Token' })
+    }
+    return call.token === 'new' ? res(200, { ok: true }) : res(401, { error: 'missing or bad X-AM-Token' })
+  }) as unknown as typeof fetch
+  await t.session()
+  calls.length = 0
+  assert.deepEqual(await t.request('GET', '/state'), { ok: true })
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.url} ${c.token ?? ''}`), [
+    'GET /api/state old',
+    'GET /api/session ',
+    'GET /api/session ',
+    'GET /api/state new',
+  ])
+})
+
 function fakeTimers() {
   let next = 1
   const live = new Map<number, () => void>()
