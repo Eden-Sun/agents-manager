@@ -43,6 +43,7 @@ var reservedPaneEnvKeys = map[string]bool{
 	"AM_IDENTITIES": true, "AM_PROJECT_MODE": true, "AM_DAEMON_URL": true,
 	"AM_BOT_TOKEN": true, "AM_HOOK_TOKEN": true, "AM_INSTANCE": true, "AM_DATA_DIR": true,
 	"AM_OUTBOX": true, "AM_CHILD_OF": true, "AM_CHILD_SPAWN_ID": true, "AM_CHILD_TOKEN": true,
+	"AM_INSTRUCTIONS_FILE": true, "AM_KEEP_CLI_DOCS": true, "AM_PERSONA_FILE": true,
 }
 
 func reservedPaneEnvKey(k string) bool { return reservedPaneEnvKeys[k] }

@@ -189,7 +189,7 @@ func TestPaneEnvFailsClosed(t *testing.T) {
 func TestPaneEnvReservedKeysCannotBeForgedByBotOrIdentityEnv(t *testing.T) {
 	h := newHarness(t, "")
 	forged := func(b *harnessBot) {
-		b.EnvJSON = `{"AM_RUN_ID":"forged-run","AM_AGENT_NAME":"forged","AM_KIND":"forged","AM_PROJECT_ID":"forged","AM_WORKSPACE_ID":"forged","AM_MODEL":"forged","AM_PORT":"1","AM_DAEMON_EXE":"/forged","AM_CONFIG_PATH":"/forged","AM_IDENTITIES":"forged","PATH":"/forged","AM_CHILD_OF":"someone","AM_CHILD_SPAWN_ID":"forged-spawn","AM_CHILD_TOKEN":"forged-token","CLAUDECODE":"1","CLAUDE_CODE_CHILD_SESSION":"child","CLAUDE_CODE_RETRY_WATCHDOG":"0","AM_CUSTOM_UNRELATED":"kept-am","FOO":"kept"}`
+		b.EnvJSON = `{"AM_RUN_ID":"forged-run","AM_AGENT_NAME":"forged","AM_KIND":"forged","AM_PROJECT_ID":"forged","AM_WORKSPACE_ID":"forged","AM_MODEL":"forged","AM_PORT":"1","AM_DAEMON_EXE":"/forged","AM_CONFIG_PATH":"/forged","AM_IDENTITIES":"forged","PATH":"/forged","AM_CHILD_OF":"someone","AM_CHILD_SPAWN_ID":"forged-spawn","AM_CHILD_TOKEN":"forged-token","AM_INSTRUCTIONS_FILE":"/forged-instructions","AM_KEEP_CLI_DOCS":"1","AM_PERSONA_FILE":"/forged-persona","CLAUDECODE":"1","CLAUDE_CODE_CHILD_SESSION":"child","CLAUDE_CODE_RETRY_WATCHDOG":"0","AM_CUSTOM_UNRELATED":"kept-am","FOO":"kept"}`
 	}
 	env := paneEnv(t, h, "claude", localHost, forged)
 	for k, want := range map[string]string{"AM_RUN_ID": "run-1", "AM_AGENT_NAME": "proj-alfa", "AM_KIND": "claude", "AM_PROJECT_ID": "p", "AM_WORKSPACE_ID": "ws-1", "AM_PORT": "7791", "AM_CONFIG_PATH": "/cfg/config.toml", "CLAUDECODE": "", "CLAUDE_CODE_CHILD_SESSION": "", "AM_CHILD_OF": "", "AM_CHILD_SPAWN_ID": "", "AM_CHILD_TOKEN": "", "PATH": "/forged", "CLAUDE_CODE_RETRY_WATCHDOG": "0", "AM_CUSTOM_UNRELATED": "kept-am", "FOO": "kept"} {
@@ -214,6 +214,7 @@ func TestPaneEnvReservedKeysCannotBeForgedByBotOrIdentityEnv(t *testing.T) {
 	equal(t, env["AM_CHILD_TOKEN"], "")
 	equal(t, env["PATH"], "/forged-id")
 	equal(t, env["ID_ONLY"], "kept")
+	absent(t, paneEnv(t, h, "claude", localHost, forged), "AM_INSTRUCTIONS_FILE", "AM_KEEP_CLI_DOCS", "AM_PERSONA_FILE")
 }
 
 func TestPaneEnvChildBotKeepsChildIdentityUntouchedByDaemon(t *testing.T) {
