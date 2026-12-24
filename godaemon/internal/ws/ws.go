@@ -104,16 +104,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer h.connections.Add(-1)
-	var session *sessionWatch
-	if h.o.CheckSession != nil {
-		if !h.o.CheckSession(r.Context()) {
-			reject(w, http.StatusServiceUnavailable, "websocket unavailable")
-			return
-		}
-		watch, leave := h.joinSession(query["token"])
-		defer leave()
-		session = watch
+	session, leave, ok := h.enterSession(w, r, query["token"])
+	if !ok {
+		return
 	}
+	defer leave()
 	var revoked <-chan struct{}
 	if h.o.Revoked != nil {
 		revoked = h.o.Revoked(r)
@@ -125,6 +120,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(MaxInboundBytes)
 	h.serve(context.WithoutCancel(r.Context()), conn, parseSince(query), revoked, session)
+}
+
+func (h *Handler) enterSession(w http.ResponseWriter, r *http.Request, token string) (*sessionWatch, func(), bool) {
+	if h.o.CheckSession == nil {
+		return nil, func() {}, true
+	}
+	if !h.o.CheckSession(r.Context()) {
+		reject(w, http.StatusServiceUnavailable, "websocket unavailable")
+		return nil, nil, false
+	}
+	watch, leave := h.joinSession(token)
+	return watch, leave, true
 }
 
 func (h *Handler) tokenOK(presented string) bool {

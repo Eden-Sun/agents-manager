@@ -1,0 +1,78 @@
+import { afterEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { HttpTransport } from './transport'
+
+class FakeWS {
+  static instances: FakeWS[] = []
+  readyState = 0
+  onopen: (() => void) | null = null
+  onmessage: ((ev: { data: string }) => void) | null = null
+  onerror: (() => void) | null = null
+  onclose: (() => void) | null = null
+  url: string
+  constructor(url: string) {
+    this.url = url
+    FakeWS.instances.push(this)
+  }
+  close() {
+    this.readyState = 3
+  }
+  drop() {
+    this.readyState = 3
+    this.onclose?.()
+  }
+}
+
+const GLOBALS = ['WebSocket', 'location', 'fetch'] as const
+const saved = Object.fromEntries(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
+afterEach(() => {
+  for (const k of GLOBALS) {
+    const d = saved[k]
+    if (d) Object.defineProperty(globalThis, k, d)
+    else delete (globalThis as Record<string, unknown>)[k]
+  }
+})
+
+function rig(session: () => Response) {
+  FakeWS.instances = []
+  const g = globalThis as unknown as Record<string, unknown>
+  g.WebSocket = FakeWS
+  g.location = { protocol: 'http:', host: '127.0.0.1:7788' }
+  g.fetch = (async (input: string) => {
+    if (String(input) !== '/api/session') throw new Error(`unexpected ${String(input)}`)
+    return session()
+  }) as unknown as typeof fetch
+  return new HttpTransport()
+}
+
+const json = { 'content-type': 'application/json' }
+
+async function until(cond: () => boolean) {
+  for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 2))
+}
+
+test('reopening a stream after the UI token rotated connects with the new token', async () => {
+  let token = 'old'
+  const t = rig(() => new Response(JSON.stringify({ token }), { status: 200, headers: json }))
+  const closes: boolean[] = []
+  const handlers = { onMessage: () => {}, onClose: (opened: boolean) => closes.push(opened) }
+  t.openStream('/hosts/h/shells/p/stream', handlers)
+  await until(() => FakeWS.instances.length === 1)
+  assert.match(FakeWS.instances[0].url, /token=old/)
+  FakeWS.instances[0].onopen?.()
+  FakeWS.instances[0].drop()
+  assert.deepEqual(closes, [true])
+  token = 'new'
+  t.openStream('/hosts/h/shells/p/stream', handlers)
+  await until(() => FakeWS.instances.length === 2)
+  assert.match(FakeWS.instances[1].url, /token=new/)
+})
+
+test('a stream whose token is refused by the session check opens no socket and is not retried', async () => {
+  const t = rig(() => new Response('{"error":"forbidden"}', { status: 403, headers: json }))
+  const closes: boolean[] = []
+  t.openStream('/hosts/h/shells/p/stream', { onMessage: () => {}, onClose: (opened) => closes.push(opened) })
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(FakeWS.instances.length, 0)
+  assert.deepEqual(closes, [])
+})
