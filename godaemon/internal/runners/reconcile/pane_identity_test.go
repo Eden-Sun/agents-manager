@@ -125,10 +125,13 @@ func TestOldAdoptedRowBootstrapsTerminalFromNewestTerminalRun(t *testing.T) {
 	for _, c := range []struct {
 		name      string
 		agentTerm string
+		ours      string
+		theirs    string
 		wantTerm  string
 	}{
-		{"matching earlier terminal", "term-1", "term-1"},
-		{"no matching earlier terminal", "term-other", "<nil>"},
+		{"matching earlier terminal", "term-1", "", "", "term-1"},
+		{"no matching earlier terminal", "term-other", "", "", "<nil>"},
+		{"matching earlier terminal but another session", "term-1", "s-ours", "s-theirs", "<nil>"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			pe := newPassEnv(t)
@@ -138,11 +141,19 @@ func TestOldAdoptedRowBootstrapsTerminalFromNewestTerminalRun(t *testing.T) {
 			pe.exec("UPDATE runs SET terminal_id='term-1' WHERE id=?", earlier)
 			active := pe.insertRun(bot, "running", &root, "stale-name")
 			pe.exec("UPDATE runs SET adopted=1 WHERE id=?", active)
-			pe.herdr.setAgents(withTerminal(agent("other-name", root, "idle"), c.agentTerm))
+			info := withTerminal(agent("other-name", root, "idle"), c.agentTerm)
+			if c.ours != "" {
+				pe.exec("UPDATE runs SET native_session_id=? WHERE id=?", c.ours, active)
+				info = withSession(info, c.theirs)
+			}
+			pe.herdr.setAgents(info)
 			pe.mustReconcile()
 			got := pe.runOf(bot)
 			if got.ID != active || got.State != "running" || opt(got.TerminalID) != c.wantTerm {
 				t.Fatalf("terminal=%q want %q run=%+v", opt(got.TerminalID), c.wantTerm, got)
+			}
+			if kept := opt(got.AgentName) != "stale-name"; kept != (c.wantTerm == "term-1") {
+				t.Fatalf("reconnected=%v name=%q", kept, opt(got.AgentName))
 			}
 		})
 	}
