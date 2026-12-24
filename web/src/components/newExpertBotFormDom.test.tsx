@@ -439,3 +439,36 @@ test('專家模式：建 claude-api 顧問只送 daemon 收的欄位，PATCH 帶
   assert.equal(patchBody.manager_use, true)
   assert.ok(!('runtime_override' in patchBody), 'claude-api 不送 runtime_override')
 })
+
+test('專家模式：角色 PATCH 失敗時不啟動 Bot，表單留著並顯示錯誤', async () => {
+  useStore.setState({
+    projects: [project('p-expert', 'expert')],
+    bots: [],
+    selectedProjectId: 'p-expert',
+    selectedBotId: null,
+  } as never)
+
+  await openAddBot()
+  const routed = globalThis.fetch
+  globalThis.fetch = (async (input: string, init?: { method?: string; body?: string }) => {
+    if (init?.method === 'PATCH' && /\/bots\/new-b1$/.test(String(input))) {
+      requests.push({ method: 'PATCH', path: String(input), body: init.body ? JSON.parse(init.body) : undefined })
+      return new Response(JSON.stringify({ error: 'boom' }), { status: 500 })
+    }
+    return routed(input, init as RequestInit)
+  }) as unknown as typeof fetch
+
+  const specCard = [...document.querySelectorAll<HTMLLabelElement>('.expert-role-card')].find((c) => c.textContent?.includes('專家'))!
+  await click(specCard)
+  await settle()
+  const trackInput = [...document.querySelectorAll<HTMLInputElement>('input')].find((i) => i.placeholder?.includes('billing'))!
+  await change(trackInput, 'billing', 'input')
+  await change(trackInput, 'billing', 'change')
+  const submit = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '新增並啟動')!
+  await click(submit)
+  await until(() => requests.some((r) => r.method === 'PATCH' && /\/bots\/new-b1$/.test(r.path)), '應有 PATCH')
+  await settle(100)
+
+  assert.equal(requests.some((r) => r.method === 'POST' && /\/bots\/new-b1\/start/.test(r.path)), false, 'PATCH 失敗不應啟動')
+  assert.ok(document.querySelector('.new-expert-bot-form')?.textContent?.includes('角色設定失敗'), '表單要留著並顯示錯誤')
+})

@@ -263,12 +263,13 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
     }
 
     try {
-      await patchBot(createdBotId, {
+      const patched = await patchBot(createdBotId, {
         role,
         track: role === 'specialist' ? track.trim() : null,
         manager_use: role === 'manager' ? true : managerUse,
         ...(apiKind ? {} : { runtime_override: finalOverride }),
       })
+      if (!patched) throw new Error(t('原因不明'))
       setBusy(false)
       onCreated?.(createdBotId)
       onDone()
