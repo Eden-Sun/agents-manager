@@ -94,3 +94,37 @@ test('非執行者（管理者以外的一般 bot）：列表選單的刪除仍�
   await until(() => document.querySelector('[role="alertdialog"]') !== null, 'confirm dialog')
   assert.equal(deleteRequests(reqs).length, 0)
 })
+
+async function clickRowDelete() {
+  await click(document.querySelector<HTMLButtonElement>('button[aria-label="wrk-1 的操作"]')!)
+  const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === '刪除…')!
+  await click(item)
+}
+
+test('執行者綁著排程：列表選單不直接刪，開確認框列出排程', async () => {
+  const reqs = setupBackend([{ id: 's1', bot_id: 'b1' }])
+  useStore.setState({ bots: [mk('executor')], runs: {}, busy: {}, refreshState: async () => {} })
+  await mount(<BotRowMenu botId="b1" />)
+  await clickRowDelete()
+  await until(() => document.querySelector('[role="alertdialog"]') !== null, 'confirm dialog')
+  assert.ok(document.querySelector('[role="alertdialog"]')!.textContent?.includes('此 Bot 綁定的排程'))
+  assert.equal(deleteRequests(reqs).length, 0)
+})
+
+test('執行者的排程查不到：列表選單不直接刪，開確認框', async () => {
+  const reqs = mockApi({
+    async request(method, path) {
+      if (method === 'GET' && path === '/projects/p1/schedules') throw new Error('offline')
+      if (method === 'DELETE' && path === '/bots/b1') return null
+      return {}
+    },
+    async upload() {
+      return {}
+    },
+  })
+  useStore.setState({ bots: [mk('executor')], runs: {}, busy: {}, refreshState: async () => {} })
+  await mount(<BotRowMenu botId="b1" />)
+  await clickRowDelete()
+  await until(() => document.querySelector('[role="alertdialog"]') !== null, 'confirm dialog')
+  assert.equal(deleteRequests(reqs).length, 0)
+})
