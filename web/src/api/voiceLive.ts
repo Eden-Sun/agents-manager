@@ -1,4 +1,4 @@
-import { MOCK_MODE, session } from './index'
+import { MOCK_MODE, rawTransport } from './index'
 import type { VoiceTranscript } from './voice'
 
 export interface LiveFinishResult {
@@ -27,22 +27,13 @@ export function liveVoiceUrl(botId: string, ticket: string): string {
   return `${scheme}://${location.host}/api/bots/${encodeURIComponent(botId)}/voice/live?ticket=${encodeURIComponent(ticket)}`
 }
 
-async function mintVoiceTicket(botId: string, token: string): Promise<string> {
-  const res = await fetch('/api/ws-tickets', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { 'X-AM-Token': token } : {}),
-    },
-    body: JSON.stringify({ purpose: 'voice', bot_id: botId }),
-  })
-  if (!res.ok) throw new Error(`voice ticket mint failed (${res.status})`)
-  const body = (await res.json()) as { ticket?: unknown }
-  if (typeof body.ticket !== 'string' || !body.ticket) throw new Error('voice ticket mint failed')
+async function mintVoiceTicket(botId: string): Promise<string> {
+  const body = (await rawTransport.request('POST', '/ws-tickets', { purpose: 'voice', bot_id: botId })) as { ticket?: unknown } | null
+  if (typeof body?.ticket !== 'string' || !body.ticket) throw new Error('voice ticket mint failed')
   return body.ticket
 }
 
-export function startLiveVoice(botId: string, mime: string, tokenProvider: () => Promise<string> = session): LiveVoiceSession | null {
+export function startLiveVoice(botId: string, mime: string, ticketProvider: (botId: string) => Promise<string> = mintVoiceTicket): LiveVoiceSession | null {
   if (MOCK_MODE || typeof WebSocket === 'undefined' || typeof location === 'undefined') return null
   const queued: Blob[] = []
   let socket: WebSocket | null = null
@@ -73,7 +64,7 @@ export function startLiveVoice(botId: string, mime: string, tokenProvider: () =>
   }
 
   const ticketWithTimeout = Promise.race([
-    tokenProvider().then((token) => mintVoiceTicket(botId, token)),
+    ticketProvider(botId),
     new Promise<string>((_, reject) => setTimeout(() => reject(new Error('voice live token timeout')), LIVE_TOKEN_TIMEOUT_MS)),
   ])
   void ticketWithTimeout

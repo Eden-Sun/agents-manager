@@ -208,6 +208,7 @@ export function mockApi(mock: MockBackend): FakeRequest[] {
     const body = init?.body ? JSON.parse(init.body) : undefined
     requests.push({ method, path: String(input), body })
     if (path === '/session') return new Response(JSON.stringify({ token: 'test-token' }), { status: 200 })
+    if (path === '/ws-tickets') return new Response(JSON.stringify({ ticket: 'test-ticket' }), { status: 200 })
     try {
       const out = await mock.request(method, path, body)
       return out === null || out === undefined ? new Response(null, { status: 204 }) : new Response(JSON.stringify(out), { status: 200 })
@@ -293,6 +294,9 @@ export function fakeWebSocket(): FakeSocketControl {
     live: () => all.filter((w) => w.readyState < 2).length,
     connects: () => all.length,
     async open() {
+      await act(async () => {
+        for (let i = 0; i < 500 && latest() === undefined; i += 1) await new Promise((resolve) => setImmediate(resolve))
+      })
       const w = latest()
       await act(async () => {
         w.readyState = 1

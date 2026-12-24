@@ -36,7 +36,7 @@ class FakeWS {
   }
 }
 
-const BROWSER_GLOBALS = ['WebSocket', 'location', 'fetch'] as const
+const BROWSER_GLOBALS = ['WebSocket', 'location'] as const
 const realBrowserG = Object.fromEntries(BROWSER_GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
 afterEach(() => {
   for (const k of BROWSER_GLOBALS) {
@@ -50,15 +50,6 @@ function rig() {
   FakeWS.instances = []
   Object.defineProperty(globalThis, 'WebSocket', { value: FakeWS, configurable: true })
   Object.defineProperty(globalThis, 'location', { value: { protocol: 'http:', host: 'localhost:7788' }, configurable: true })
-  Object.defineProperty(globalThis, 'fetch', {
-    value: async (input: string, init?: { headers?: Record<string, string> }) => {
-      if (String(input) !== '/api/ws-tickets' || init?.headers?.['X-AM-Token'] !== 'tok') {
-        return new Response('{"error":"unauthorized"}', { status: 401, headers: { 'content-type': 'application/json' } })
-      }
-      return new Response(JSON.stringify({ ticket: 'vtok' }), { status: 200, headers: { 'content-type': 'application/json' } })
-    },
-    configurable: true,
-  })
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -70,7 +61,7 @@ test('liveVoiceUrl targets the voice live endpoint with the ticket', () => {
 
 test('queues chunks until open, then sends start, chunks and end', async () => {
   rig()
-  const live = startLiveVoice('bot1', 'audio/webm;codecs=opus', async () => 'tok')
+  const live = startLiveVoice('bot1', 'audio/webm;codecs=opus', async () => 'vtok')
   assert.ok(live)
   const first = new Blob(['aa'])
   live.send(first)
@@ -91,7 +82,7 @@ test('queues chunks until open, then sends start, chunks and end', async () => {
 
 test('server error and socket close resolve a fallback reason for batch fallback', async () => {
   rig()
-  const live = startLiveVoice('bot1', 'audio/webm', async () => 'tok')
+  const live = startLiveVoice('bot1', 'audio/webm', async () => 'vtok')
   assert.ok(live)
   const finishing = live.finish('req-2')
   await tick()
@@ -101,7 +92,7 @@ test('server error and socket close resolve a fallback reason for batch fallback
   assert.deepEqual(await finishing, { transcript: null, fallbackReason: 'voice live unavailable' })
 
   rig()
-  const live2 = startLiveVoice('bot1', 'audio/webm', async () => 'tok')
+  const live2 = startLiveVoice('bot1', 'audio/webm', async () => 'vtok')
   assert.ok(live2)
   const finishing2 = live2.finish('req-3')
   await tick()
@@ -112,7 +103,7 @@ test('server error and socket close resolve a fallback reason for batch fallback
 
 test('cancel closes the socket and settles with a fallback reason', async () => {
   rig()
-  const live = startLiveVoice('bot1', 'audio/webm', async () => 'tok')
+  const live = startLiveVoice('bot1', 'audio/webm', async () => 'vtok')
   assert.ok(live)
   const finishing = live.finish('req-4')
   await tick()
@@ -125,7 +116,7 @@ test('cancel closes the socket and settles with a fallback reason', async () => 
 
 test('batch transcript carrying live_error surfaces it as fallbackReason', async () => {
   rig()
-  const live = startLiveVoice('bot1', 'audio/pcm;rate=16000', async () => 'tok')
+  const live = startLiveVoice('bot1', 'audio/pcm;rate=16000', async () => 'vtok')
   assert.ok(live)
   const finishing = live.finish('req-5')
   await tick()
