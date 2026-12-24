@@ -45,11 +45,24 @@ func JSONOrNull(raw string) any {
 	return json.RawMessage(normalized)
 }
 
+const ForkRunKey = "fork_run_id"
+
 func RunnerValue(raw sql.NullString) any {
 	if !raw.Valid {
 		return nil
 	}
-	return JSONOrNull(raw.String)
+	v, ok := DecodeKeepNumbers(raw.String)
+	if !ok {
+		return nil
+	}
+	if m, isMap := v.(map[string]any); isMap {
+		delete(m, ForkRunKey)
+	}
+	normalized, err := serdejson.MarshalSorted(v)
+	if err != nil {
+		return nil
+	}
+	return json.RawMessage(normalized)
 }
 
 func SpanMS(from, to string) (int64, bool) {

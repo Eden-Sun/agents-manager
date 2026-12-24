@@ -932,3 +932,93 @@ func TestAForkedOccurrenceParkedByTheWindowIsNotForkedAgain(t *testing.T) {
 		t.Fatalf("occurrence = %+v", got)
 	}
 }
+
+func parkForkedOccurrence(t *testing.T, e *baseEnv, occ string) string {
+	t.Helper()
+	e.life.afterRun = func() {
+		e.h.maint.SetHeld(&ports.WindowHeld{Resource: "maintenance", Owner: "test", Fence: 1, ExpiresAt: "2099-01-01T00:00:00.000Z"})
+	}
+	if e.dispatch(occ) {
+		t.Fatal("fork 後窗口封鎖：先不綁")
+	}
+	e.life.afterRun = nil
+	e.h.maint.SetHeld(nil)
+	return scalarStr(t, e.store, "SELECT id FROM runs WHERE bot_id = 'cx' AND ended_at IS NULL")
+}
+
+func TestAForkedOccurrenceForksAgainWhenItsForkedRunIsReplaced(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	forked := parkForkedOccurrence(t, e, occ)
+	exec(t, e.store, "UPDATE runs SET state = 'stopped', ended_at = ? WHERE id = ?", db.Now(), forked)
+	e.activeRun("cx")
+	if !e.dispatch(occ) {
+		t.Fatal("換了新的 run 後重新 fork 並綁成 turn")
+	}
+	if n := len(e.life.Calls()); n != 2 {
+		t.Fatalf("換了新的 run 要重新 fork：calls = %d", n)
+	}
+}
+
+func TestAForkedOccurrenceForksAgainWhenItsForkedRunHasATurn(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	forked := parkForkedOccurrence(t, e, occ)
+	conv := scalarStr(t, e.store, "SELECT id FROM conversations WHERE bot_id = 'cx'")
+	exec(t, e.store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t-used',?,?,'web','completed','pending',?)", conv, forked, db.Now())
+	if !e.dispatch(occ) {
+		t.Fatal("用過的 run 重新 fork 後綁成 turn")
+	}
+	if n := len(e.life.Calls()); n != 2 {
+		t.Fatalf("同一 run 已有回合要重新 fork：calls = %d", n)
+	}
+}
+
+func TestTheForkedRunIsNotExposedInTheOccurrenceView(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	parkForkedOccurrence(t, e, occ)
+	if !strings.Contains(scalarStr(t, e.store, "SELECT runner_json FROM schedule_occurrences WHERE id = ?", occ), "fork_run_id") {
+		t.Fatal("fork 身分要記在 runner_json")
+	}
+	var v map[string]any
+	if err := e.store.Read(func(q db.CoreConn) error {
+		var err error
+		v, err = OccurrenceView(context.Background(), q, getOcc(t, e.store, occ))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runner, ok := v["runner"].(map[string]any)
+	if !ok || runner["bot_name"] != "cx" {
+		t.Fatalf("runner = %#v", v["runner"])
+	}
+	if _, has := runner["fork_run_id"]; has {
+		t.Fatalf("API runner 不得露出 fork_run_id：%#v", runner)
+	}
+}
+
+func TestAFailedForkDropsItsRunMarkBeforeTheRetry(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	s := e.fromBaseSchedule("cx", 1)
+	occ := e.pending(s)
+	parkForkedOccurrence(t, e, occ)
+	if err := e.b.Fail(context.Background(), getSched(t, e.store, s.ID), getOcc(t, e.store, occ), "base_fork_start_failed", "test", true); err != nil {
+		t.Fatal(err)
+	}
+	o := getOcc(t, e.store, occ)
+	if o.AttemptStartedAt != nil || o.Status != "pending" {
+		t.Fatalf("occurrence = %+v", o)
+	}
+	if strings.Contains(scalarStr(t, e.store, "SELECT COALESCE(runner_json,'') FROM schedule_occurrences WHERE id = ?", occ), "fork_run_id") {
+		t.Fatal("重試前不得留下舊的 fork 身分")
+	}
+}
