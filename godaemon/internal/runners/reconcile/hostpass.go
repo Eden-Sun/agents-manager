@@ -21,7 +21,7 @@ const (
 	sqlClearProjectWS    = "UPDATE projects SET workspace_id=NULL WHERE id=?"
 	sqlNewestRunID       = "SELECT id FROM runs WHERE bot_id=? AND COALESCE(herdr_session, ?)=? ORDER BY rowid DESC LIMIT 1"
 	sqlNewestTerminalRun = "SELECT id FROM runs WHERE bot_id=? AND terminal_id IS NOT NULL AND COALESCE(herdr_session, ?)=? ORDER BY rowid DESC LIMIT 1"
-	sqlKeepRun           = "UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=COALESCE(?, agent_status), agent_name=COALESCE(?, agent_name), herdr_session=COALESCE(herdr_session, ?), native_session_id=COALESCE(native_session_id, ?), terminal_id=COALESCE(terminal_id, ?), state=CASE WHEN state='starting' OR (state='stopping' AND ?=0) THEN 'running' ELSE state END WHERE id=?"
+	sqlKeepRun           = "UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=COALESCE(?, agent_status), agent_name=COALESCE(?, agent_name), herdr_session=COALESCE(herdr_session, ?), native_session_id=COALESCE(native_session_id, ?), terminal_id=COALESCE(?, terminal_id), state=CASE WHEN state='starting' OR (state='stopping' AND ?=0) THEN 'running' ELSE state END WHERE id=?"
 	sqlClearSleep        = "DELETE FROM bot_sleeps WHERE bot_id = (SELECT bot_id FROM runs WHERE id = ? AND state = 'running')"
 	sqlAdoptRun          = "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted, agent_name, herdr_session, native_session_id, started_at, agent_status_since) VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?)"
 	sqlBindProjectWS     = "UPDATE projects SET workspace_id=? WHERE id=? AND workspace_id IS NULL"

@@ -52,6 +52,21 @@ func TestMatchesRunRequiresPositiveOwnership(t *testing.T) {
 		}
 	})
 
+	t.Run("herdr restart changed the terminal id but the name stayed", func(t *testing.T) {
+		t.Parallel()
+		run := identityRun(pane)
+		name, termOld := "someone-else", "term-old"
+		run.AgentName, run.TerminalID = &name, &termOld
+		agent := identityAgent(pane)
+		agent.AgentSession = nil
+		if !matchesRun(run, agent, false) {
+			t.Fatal("a top-level run must still match its named agent after a herdr restart")
+		}
+		if matchesRun(run, agent, true) {
+			t.Fatal("a child run must defer on name alone after a herdr restart")
+		}
+	})
+
 	t.Run("recorded session proves ownership in another pane", func(t *testing.T) {
 		t.Parallel()
 		run := identityRun(pane)
@@ -62,3 +77,22 @@ func TestMatchesRunRequiresPositiveOwnership(t *testing.T) {
 		}
 	})
 }
+
+func TestHerdrRestartRebindsTopLevelRunAndStoresTheNewTerminalID(t *testing.T) {
+	pe := newPassEnv(t)
+	_, root := pe.herdr.workspace()
+	bot := pe.bot("alfa", "claude", "p-local")
+	name := agentName("local", bot)
+	run := pe.insertRun(bot, "running", &root, name)
+	pe.exec("UPDATE runs SET terminal_id='term-old' WHERE id=?", run)
+	a := agent(name, root, "idle")
+	a.TerminalID = strPtrFixture("term-new")
+	pe.herdr.setAgents(a)
+	pe.mustReconcile()
+	got := pe.runOf(bot)
+	if got.ID != run || got.State != "running" || opt(got.TerminalID) != "term-new" || opt(got.PaneID) != root.id {
+		t.Fatalf("the run must rebind to its named agent and store the new terminal id: %+v", got)
+	}
+}
+
+func strPtrFixture(v string) *string { return &v }

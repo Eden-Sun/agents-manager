@@ -88,12 +88,12 @@ func JudgePaneOwnership(ours, theirs PaneIdentity) PaneOwnership {
 		return PaneOwnershipForeign
 	case ours.TerminalID != "" && ours.TerminalID == theirs.TerminalID:
 		return PaneOwnershipOwn
-	case ours.TerminalID != "" && theirs.TerminalID != "":
-		return PaneOwnershipForeign
 	case ours.AgentName != "" && theirs.AgentName != "" && ours.AgentName != theirs.AgentName:
 		return PaneOwnershipForeign
 	case ours.AgentName != "" && ours.AgentName == theirs.AgentName:
 		return PaneOwnershipOwn
+	case ours.TerminalID != "" && theirs.TerminalID != "":
+		return PaneOwnershipForeign
 	}
 	return PaneOwnershipUncertain
 }

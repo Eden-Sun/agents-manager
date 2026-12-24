@@ -189,7 +189,8 @@ func (c client) paneIDReused(ctx context.Context, run db.Run) bool {
 	}
 	sessionDiffers := ours.NativeSessionID != "" && theirs.NativeSessionID != "" && ours.NativeSessionID != theirs.NativeSessionID
 	terminalDiffers := ours.TerminalID != "" && theirs.TerminalID != "" && ours.TerminalID != theirs.TerminalID
-	if ports.JudgePaneOwnership(ours, theirs) != ports.PaneOwnershipForeign || (!sessionDiffers && !terminalDiffers) {
+	nameDiffers := ours.AgentName != "" && theirs.AgentName != "" && ours.AgentName != theirs.AgentName
+	if ports.JudgePaneOwnership(ours, theirs) != ports.PaneOwnershipForeign || (!sessionDiffers && !(terminalDiffers && nameDiffers)) {
 		return false
 	}
 	agents, err := c.h.AgentList(ctx, c.fence, c.session)
