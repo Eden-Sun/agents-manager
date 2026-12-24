@@ -70,7 +70,7 @@ func serve(ctx context.Context, args []string) error {
 	live := flags.Bool("live", false, "run the standalone daemon on an existing database")
 	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 requires --live)")
 	dataDir := flags.String("data-dir", defaultDataDir(), "directory holding config.toml")
-	shadowDB := flags.String("shadow-db", "", "absolute path of an isolated shadow copy of the database; builds the go-p3 wiring on it")
+	shadowDB := flags.String("shadow-db", "", "absolute path of an isolated shadow copy of the database; serves the API from that copy")
 	shadowRun := flags.Bool("shadow-run", false, "with --shadow-db: also run startup recovery and background loops against replay ports")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -113,7 +113,7 @@ func serve(ctx context.Context, args []string) error {
 		}
 	}
 	if !*live && !shadowRequested {
-		return errors.New("needs --live or --shadow-db: the Go daemon no longer fronts the Rust daemon")
+		return errors.New("needs --live or --shadow-db")
 	}
 	if *port < 1 || *port > 65535 {
 		return fmt.Errorf("invalid port %d", *port)

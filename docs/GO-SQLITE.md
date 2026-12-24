@@ -159,7 +159,7 @@ schema 掃描（`TestSchemaHasNoWriteFromAnAllowedTableIntoAForbiddenOne`）：�
 
 ### 雙行程壓測
 
-測試：`TestRustWriterEvery5msSurvivesAGoBurst`（Rust 每 5 ms 寫一筆，Go 4 個 goroutine 全速寫）與 `TestConcurrentGoAndRustProcessesWriteTheSameDatabase`（Rust 不停頓）。兩者都要設 `AM_P2_RUST_WRITER=<p2_write_stress>`，`AM_P2_STRESS_SECS` 預設 10 秒，`AM_P2_YIELD_MS` 可覆寫讓步值（只用於量測）。
+以下是 2026-12-07 的量測紀錄。當時的兩個雙行程測試需要 Rust 的 `p2_write_stress` 執行檔，Rust 原始碼移除後已無法建置，測試已刪除；Go 端多寫入者的測試是 `TestConcurrentGoWritersKeepEveryCommit`。
 
 同起點：Rust 印出 `ready`（`open_with` 與 migration 完成後）才開始計時，Go 讀到 `ready` 才啟動寫入。`open_with` 的 write 交易不再與 Go 的寫鎖競爭（先前 20.6 秒的超時就是這段等待）。兩邊各跑 10 秒，Go 比 Rust 晚 `ready` 的訊息延遲（約 ms 級）才開始。每次寫入的延遲是單次 attempt 的時間（含等寫鎖、BEGIN 到 commit、以及 Go 端在通道上的排隊）。
 
