@@ -1,6 +1,6 @@
 package main
 
-var botsP2Routes = map[string][]string{
+var botsGroupRoutes = map[string][]string{
 	"core": {
 		"POST /api/bots/{id}/answer-prompt",
 		"POST /api/bots/{id}/api-session/retire",

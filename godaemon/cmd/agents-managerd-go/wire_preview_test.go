@@ -78,12 +78,12 @@ func TestPreviewTicketRouteIsServedByTheWiredService(t *testing.T) {
 		t.Skip("preview answers unsupported_on_windows on Windows (WP7a)")
 	}
 	c := shadowCore(t, nil)
-	p2Setup(t)
+	routeSetup(t)
 	a := apipreview.Current()
 	if a == nil || a.Service != c.preview.service || a.Proxy != c.preview.proxy {
 		t.Fatal("the ticket route must use the core's preview service and proxy")
 	}
-	unhandled := depstest.Live(t, deps.Deps{DB: deps.Current().DB, UIToken: auth.Fixed(p2Token)})
+	unhandled := depstest.Live(t, deps.Deps{DB: deps.Current().DB, UIToken: auth.Fixed(routeToken)})
 	t.Cleanup(func() {
 		if seen := unhandled.Seen(); len(seen) != 0 {
 			t.Errorf("requests that reached no Go handler: %v", seen)
@@ -91,7 +91,7 @@ func TestPreviewTicketRouteIsServedByTheWiredService(t *testing.T) {
 	})
 	ticket := func() (int, string) {
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/bots/b1/preview/ticket", nil)
-		r.Header.Set("X-AM-Token", p2Token)
+		r.Header.Set("X-AM-Token", routeToken)
 		w := httptest.NewRecorder()
 		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 		return w.Code, w.Body.String()

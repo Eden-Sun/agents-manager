@@ -1,6 +1,6 @@
 package main
 
-var supP2Routes = map[string][]string{
+var supGroupRoutes = map[string][]string{
 	"deploy": {
 		"POST /api/deploy/now",
 		"POST /api/deploy/wait/escalate",

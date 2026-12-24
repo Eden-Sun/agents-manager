@@ -251,7 +251,7 @@ func TestEveryRouteInTheHostManagementGroupsIsInTheDenyTable(t *testing.T) {
 		covered[c.route] = true
 	}
 	for _, group := range hostDenyGroups {
-		for _, route := range hostP2Routes[group] {
+		for _, route := range hostGroupRoutes[group] {
 			if _, ok := hostDenyRoutesElsewhere[route]; ok || covered[route] {
 				continue
 			}

@@ -16,9 +16,9 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
-var p2Groups = mergeP2Routes(supP2Routes, projP2Routes, botsP2Routes, lifeP2Routes, hostP2Routes, miscP2Routes)
+var routeGroups = mergeGroupRoutes(supGroupRoutes, projGroupRoutes, botsGroupRoutes, lifeGroupRoutes, hostGroupRoutes, miscGroupRoutes)
 
-func mergeP2Routes(domains ...map[string][]string) map[string][]string {
+func mergeGroupRoutes(domains ...map[string][]string) map[string][]string {
 	out := map[string][]string{}
 	for _, domain := range domains {
 		for group, list := range domain {
@@ -28,9 +28,9 @@ func mergeP2Routes(domains ...map[string][]string) map[string][]string {
 	return out
 }
 
-const p2Token = "ui-p2-wiring-token"
+const routeToken = "ui-p2-wiring-token"
 
-func p2Setup(t *testing.T) (func(route, token string) (int, []string), []string) {
+func routeSetup(t *testing.T) (func(route, token string) (int, []string), []string) {
 	t.Helper()
 	project := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
@@ -58,7 +58,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 		t.Fatal(err)
 	}
 	var seen []string
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(routeToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = append(seen, r.Method+" "+r.URL.Path)
 		if r.URL.Path == "/api/healthz" {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -70,7 +70,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	handler := routes.Handler(http.NotFoundHandler())
 	do := func(route, token string) (int, []string) {
 		seen = nil
-		method, path := p2Target(route)
+		method, path := routeTarget(route)
 		target := path
 		if strings.HasSuffix(path, "/outbox/file") || strings.HasSuffix(path, "/local-image") {
 			target += "?path=a.png"
@@ -84,17 +84,17 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 		handler.ServeHTTP(w, r)
 		return w.Code, seen
 	}
-	names := make([]string, 0, len(p2Groups))
-	for g := range p2Groups {
+	names := make([]string, 0, len(routeGroups))
+	for g := range routeGroups {
 		names = append(names, g)
 	}
 	slices.Sort(names)
 	return do, names
 }
 
-var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude", "{pane_id}", "w1-p1", "{identity}", "cc1")
+var routeFill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude", "{pane_id}", "w1-p1", "{identity}", "cc1")
 
-func p2Target(route string) (string, string) {
+func routeTarget(route string) (string, string) {
 	method, pattern, _ := strings.Cut(route, " ")
 	id := "p1"
 	if strings.HasPrefix(pattern, "/api/bots/") {
@@ -103,11 +103,11 @@ func p2Target(route string) (string, string) {
 	if strings.HasPrefix(pattern, "/api/attachments/") {
 		id = "att1"
 	}
-	return method, p2Fill.Replace(strings.ReplaceAll(pattern, "{id}", id))
+	return method, routeFill.Replace(strings.ReplaceAll(pattern, "{id}", id))
 }
 
 func forwardedOnly(route string, code int, seen []string) bool {
-	method, path := p2Target(route)
+	method, path := routeTarget(route)
 	return code == http.StatusTeapot && len(seen) == 1 && seen[0] == method+" "+path
 }
 
@@ -123,9 +123,9 @@ func TestForwardedOnlyNeedsTheExactExpandedPath(t *testing.T) {
 	}
 }
 
-func TestEveryRegisteredWriteRouteBelongsToExactlyOneP2Group(t *testing.T) {
+func TestEveryRegisteredWriteRouteBelongsToExactlyOneGroup(t *testing.T) {
 	owner := map[string]string{}
-	for group, list := range p2Groups {
+	for group, list := range routeGroups {
 		for _, route := range list {
 			if other, dup := owner[route]; dup {
 				t.Errorf("%s is listed under both %s and %s", route, other, group)
@@ -141,12 +141,12 @@ func TestEveryRegisteredWriteRouteBelongsToExactlyOneP2Group(t *testing.T) {
 	}
 	for _, route := range registered {
 		if _, ok := owner[route]; !ok && !strings.HasPrefix(route, "GET ") {
-			t.Errorf("write route %s is not listed in any P2 group", route)
+			t.Errorf("write route %s is not listed in any group", route)
 		}
 	}
 }
 
-var p2NeedsRuntime = []string{
+var routesNeedingRuntime = []string{
 	"GET /api/bots/{id}/share",
 	"GET /api/changelog",
 	"GET /api/changelog/translation",
@@ -171,15 +171,15 @@ var p2NeedsRuntime = []string{
 	"GET /api/upstream-updates",
 }
 
-func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
+func TestEveryGroupedRouteIsTakenByGo(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("remote Cargo answers unsupported_on_windows on Windows (WP7a)")
 	}
-	do, names := p2Setup(t)
-	uncheckedReads := slices.Clone(p2NeedsRuntime)
+	do, names := routeSetup(t)
+	uncheckedReads := slices.Clone(routesNeedingRuntime)
 	for _, group := range names {
-		for _, route := range p2Groups[group] {
-			code, seen := do(route, p2Token)
+		for _, route := range routeGroups[group] {
+			code, seen := do(route, routeToken)
 			if i := slices.Index(uncheckedReads, route); i >= 0 && strings.HasPrefix(route, "GET ") {
 				uncheckedReads = slices.Delete(uncheckedReads, i, i+1)
 				if !forwardedOnly(route, code, seen) {
@@ -199,6 +199,6 @@ func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
 		}
 	}
 	if len(uncheckedReads) != 0 {
-		t.Errorf("runtime-dependent GETs missing from the P2 group matrix: %v", uncheckedReads)
+		t.Errorf("runtime-dependent GETs missing from the group matrix: %v", uncheckedReads)
 	}
 }

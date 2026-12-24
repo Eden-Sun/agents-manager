@@ -1,6 +1,6 @@
 package main
 
-var hostP2Routes = map[string][]string{
+var hostGroupRoutes = map[string][]string{
 	"prefs": {
 		"PUT /api/identities/{name}/disabled",
 		"PUT /api/identities/{name}/agy-kickstart",

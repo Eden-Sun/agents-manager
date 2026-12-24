@@ -1,6 +1,6 @@
 package main
 
-var lifeP2Routes = map[string][]string{
+var lifeGroupRoutes = map[string][]string{
 	"bot-ops": {
 		"POST /api/bots/{id}/fork",
 		"POST /api/bots/{id}/restore",
