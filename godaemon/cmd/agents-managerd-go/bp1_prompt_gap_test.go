@@ -59,7 +59,6 @@ func bp1Core(t *testing.T) *bp1Env {
 		_, _ = w.Write([]byte(`{"from":"rust"}`))
 	})})
 	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core")
 	e.handler = routes.Handler(http.NotFoundHandler())
 	return e
 }

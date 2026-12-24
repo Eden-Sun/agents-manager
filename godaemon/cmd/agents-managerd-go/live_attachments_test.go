@@ -60,7 +60,6 @@ func setupLiveRemoteHarness(t *testing.T, lab *remotelab.Lab, token string) (*co
 		Upstream:   http.NotFoundHandler(),
 	})
 	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core,misc")
 
 	if lab != nil {
 		ctx := context.Background()
@@ -135,7 +134,6 @@ func TestLiveAttachmentsLocalAndRemote(t *testing.T) {
 			Upstream:   http.NotFoundHandler(),
 		})
 		t.Cleanup(deps.Reset)
-		t.Setenv(deps.P2GroupsEnv, "core,misc")
 		realProj := t.TempDir()
 		seedProjectAndBot(t, replay, "p-loc", "local", realProj, "b-loc")
 		seedProjectAndBot(t, replay, "p-rem", "far", "/tmp/remote-proj", "b-rem")

@@ -68,7 +68,6 @@ func TestLivePreviewUsesConfiguredManagementSession(t *testing.T) {
 		Upstream:   http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }),
 	})
 	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "preview")
 	h := routes.Handler(http.NotFoundHandler())
 
 	do := func(method, path, body string) *httptest.ResponseRecorder {

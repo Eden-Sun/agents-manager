@@ -497,7 +497,6 @@ func TestLiveRemoteBotLifecycleE2E(t *testing.T) {
 		Upstream:   http.NotFoundHandler(),
 	})
 	t.Cleanup(deps.Reset)
-	t.Setenv(deps.P2GroupsEnv, "core,misc,outbox")
 	h := routes.Handler(http.NotFoundHandler())
 
 	herdrState := newFakeRemoteHerdrState(lab, func(agent *fakeRemoteAgent, _ string) {

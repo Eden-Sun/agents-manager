@@ -45,7 +45,6 @@ func TestLiveRemoteOutbox(t *testing.T) {
 			}),
 		})
 		t.Cleanup(deps.Reset)
-		t.Setenv(deps.P2GroupsEnv, "outbox")
 		seedProjectAndBot(t, replay, "p-rem", "far", "/tmp/p-rem", db.NewULID())
 		var botID string
 		if err := replay.conn.QueryRow(`SELECT id FROM bots WHERE project_id = 'p-rem'`).Scan(&botID); err != nil {
@@ -61,7 +60,6 @@ func TestLiveRemoteOutbox(t *testing.T) {
 		lab := remotelab.Start(t)
 		const tok = "live-outbox-tok"
 		c, h := setupLiveRemoteHarness(t, lab, tok)
-		t.Setenv(deps.P2GroupsEnv, "core,misc,outbox")
 
 		labHost := lab.HostCfg().Name
 		remoteProj := filepath.Join(lab.Home, "proj-outbox")
