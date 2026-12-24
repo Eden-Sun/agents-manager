@@ -1494,9 +1494,9 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const startBot = useStore((s) => s.startBot)
   const busy = useStore((s) => s.busy)
   const composerRef = useRef<HTMLTextAreaElement>(null)
-  const dockRef = useRef<HTMLDivElement>(null)
+  const [dock, setDock] = useState<HTMLDivElement | null>(null)
   useEffect(() => {
-    const el = dockRef.current
+    const el = dock
     if (!el) return
     const apply = () => {
       const h = Math.round(el.getBoundingClientRect().height)
@@ -1511,7 +1511,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       ro?.disconnect()
       document.documentElement.style.removeProperty('--composer-bottom-offset')
     }
-  }, [botId])
+  }, [dock])
   const mobileContextAnchor = useRef<HTMLButtonElement>(null)
   const [gitInfoBotId, setGitInfoBotId] = useState<string | null>(null)
   const [costOverviewOpen, setCostOverviewOpen] = useState(false)
@@ -1960,7 +1960,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           <BackgroundJobsBar botId={botId} action={<AbandonTurnAction botId={botId} />} />
           <CompactHint key={botId} botId={botId} />
           {}
-          <div className="chat-dock" ref={dockRef}>
+          <div className="chat-dock" ref={setDock}>
             <PhoneOutboxTray />
             {noAttach ? <div className="composer-cost" role="status" data-k="openai-no-attach">{t('OpenAI API bot 不支援附件')}</div> : null}
             <Composer botId={botId} inputRef={composerRef} hideLock={!active} forceFocus={chatEmpty && active} files={files} />
