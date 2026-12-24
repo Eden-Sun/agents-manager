@@ -470,13 +470,19 @@ func (b *BaseService) DispatchOnce(ctx context.Context, occurrenceID string) (bo
 		r.setWait(ctx, *sched, occurrenceID, "bot_busy", db.Now())
 		return false, nil
 	}
-	sid, src := snap.SessionID, bot.ID
-	opts := ports.StartOpts{ForkSession: &sid, ForkSourceBot: &src}
-	began := db.Now()
 	active, err := b.activeRun(ctx, bot.ID)
 	if err != nil {
 		return false, err
 	}
+	if occ.AttemptStartedAt != nil && active != nil {
+		return r.EnqueueNow(ctx, occurrenceID)
+	}
+	if ok, err := b.admitFork(ctx, r, *occ, *sched); err != nil || !ok {
+		return false, err
+	}
+	sid, src := snap.SessionID, bot.ID
+	opts := ports.StartOpts{ForkSession: &sid, ForkSourceBot: &src}
+	began := db.Now()
 	var runID ports.RunID
 	if active != nil {
 		opts.RequireIdle = true
@@ -511,6 +517,37 @@ func (b *BaseService) DispatchOnce(ctx context.Context, occurrenceID string) (bo
 		b.spawnSweep(bot.ID)
 	}
 	return r.EnqueueNow(ctx, occurrenceID)
+}
+
+func (b *BaseService) admitFork(ctx context.Context, r *Runner, occ Occurrence, sched Schedule) (bool, error) {
+	now := db.Now()
+	switch r.window(ctx) {
+	case windowHeld:
+		r.setWaitFor(ctx, occ.ID, "maintenance_window", now)
+		return false, nil
+	case windowUnreadable:
+		r.setWaitFor(ctx, occ.ID, "maintenance_unreadable", now)
+		return false, nil
+	case windowClear:
+	}
+	res := enqueueResult{occ: occ, sched: sched}
+	err := b.store.Write(ctx, func(q db.CoreConn) error {
+		_, ok, err := EligibleBotTx(ctx, q, occ.BotID, &sched.ProjectID)
+		if err != nil || ok {
+			return err
+		}
+		res.unavail = true
+		res.changed, err = setBotUnavailable(ctx, q, occ.ID, now)
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	if res.unavail {
+		r.finishEnqueue(ctx, occ.ID, occ.BotID, false, res)
+		return false, nil
+	}
+	return true, nil
 }
 
 func (b *BaseService) waitRunning(ctx context.Context, runID string) (string, string, bool) {

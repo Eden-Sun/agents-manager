@@ -41,6 +41,7 @@ type fakeLife struct {
 	endNew   bool
 	entered  chan struct{}
 	gate     chan struct{}
+	afterRun func()
 }
 
 func (l *fakeLife) start(ctx context.Context, restart bool, bot ports.BotID, opts ports.StartOpts) (ports.RunID, error) {
@@ -57,6 +58,11 @@ func (l *fakeLife) start(ctx context.Context, restart bool, bot ports.BotID, opt
 		return "", l.err
 	}
 	id := db.NewULID()
+	defer func() {
+		if l.afterRun != nil {
+			l.afterRun()
+		}
+	}()
 	state := l.runState
 	if state == "" {
 		state = "running"
@@ -844,5 +850,85 @@ func TestABuildThatFindsTheBaseAlreadyLockedUnderTheLockDoesNothing(t *testing.T
 	}
 	if s := e.snap("cx"); s.SessionID != "sid-1" || e.events("base_snapshot_progress") != 0 {
 		t.Fatalf("鎖內重查到基準就不再做：%+v", s)
+	}
+}
+
+func TestAFromBaseOccurrenceWaitsForTheWindowBeforeForking(t *testing.T) {
+	cases := map[string]func(*baseEnv){
+		"held": func(e *baseEnv) {
+			e.h.maint.SetHeld(&ports.WindowHeld{Resource: "maintenance", Owner: "test", Fence: 1, ExpiresAt: "2099-01-01T00:00:00.000Z"})
+		},
+		"unreadable": func(e *baseEnv) {
+			e.h.maint.SetUnreadable(&ports.WindowUnreadable{Resource: "maintenance", Error: "test"})
+		},
+	}
+	reasons := map[string]string{"held": "maintenance_window", "unreadable": "maintenance_unreadable"}
+	for name, set := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := newBaseEnv(t)
+			e.endedSession("cx", "sid-base", nil)
+			e.lock("cx")
+			occ := e.pending(e.fromBaseSchedule("cx", 0))
+			set(e)
+			if e.dispatch(occ) {
+				t.Fatal("窗口封鎖時不綁")
+			}
+			if n := len(e.life.Calls()); n != 0 {
+				t.Fatalf("窗口封鎖時不 fork：calls = %d", n)
+			}
+			o := getOcc(t, e.store, occ)
+			if o.Status != "pending" || o.WaitingReason == nil || *o.WaitingReason != reasons[name] || o.AttemptStartedAt != nil {
+				t.Fatalf("occurrence = %+v", o)
+			}
+		})
+	}
+}
+
+func TestAFromBaseOccurrenceOfAnIneligibleBotWaitsBeforeForking(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	exec(t, e.store, "UPDATE bots SET managed_by = 'child' WHERE id = 'cx'")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	if e.dispatch(occ) {
+		t.Fatal("不合格的 bot 不綁")
+	}
+	if n := len(e.life.Calls()); n != 0 {
+		t.Fatalf("不合格的 bot 不 fork：calls = %d", n)
+	}
+	o := getOcc(t, e.store, occ)
+	if o.Status != "pending" || o.WaitingReason == nil || *o.WaitingReason != "bot_unavailable" {
+		t.Fatalf("occurrence = %+v", o)
+	}
+}
+
+func TestAForkedOccurrenceParkedByTheWindowIsNotForkedAgain(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "sid-base", nil)
+	e.lock("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	e.life.afterRun = func() {
+		e.h.maint.SetHeld(&ports.WindowHeld{Resource: "maintenance", Owner: "test", Fence: 1, ExpiresAt: "2099-01-01T00:00:00.000Z"})
+	}
+	if e.dispatch(occ) {
+		t.Fatal("fork 後窗口封鎖：先不綁")
+	}
+	if n := len(e.life.Calls()); n != 1 {
+		t.Fatalf("calls = %d", n)
+	}
+	o := getOcc(t, e.store, occ)
+	if o.Status != "pending" || o.WaitingReason == nil || *o.WaitingReason != "maintenance_window" || o.AttemptStartedAt == nil {
+		t.Fatalf("occurrence = %+v", o)
+	}
+	e.life.afterRun = nil
+	e.h.maint.SetHeld(nil)
+	if !e.dispatch(occ) {
+		t.Fatal("窗口解除後綁成 turn")
+	}
+	if n := len(e.life.Calls()); n != 1 {
+		t.Fatalf("窗口解除後不再 fork：calls = %d", n)
+	}
+	if got := getOcc(t, e.store, occ); got.Status != "queued" {
+		t.Fatalf("occurrence = %+v", got)
 	}
 }
