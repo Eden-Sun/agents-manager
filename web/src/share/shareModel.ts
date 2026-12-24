@@ -168,6 +168,7 @@ export function shareErrorText(e: unknown, what: 'send' | 'upload' | 'load' | 'o
     if (e.status === 413) return what === 'upload' ? t('檔案太大了（單檔上限 25 MB）。') : t('訊息太長了，請分成幾段送。')
     if (e.status === 415) return unsupportedUploadText(e.reason)
     if (e.status === 507) return t('空間滿了，請跟分享給你的人說一聲；你打的字還在。')
+    if (e.status === 503 && e.reason === 'storage_unmeasured') return t('暫時量不到分享空間，這則還沒送；你打的字還在。')
     if (e.status === 409) return t('上一則還沒回完，等 bot 回完再送；你打的字還在。')
     if (e.status === 400 && e.reason === 'unknown_attachment') return t('有附件已經不在了，請把附件移除、重新選一次再送；你打的字還在。')
   }
