@@ -450,6 +450,31 @@ func TestPruneOutboxPolicy(t *testing.T) {
 	}
 }
 
+func TestPruneOutboxIgnoresLinesForgedThroughANewlineInADirectoryName(t *testing.T) {
+	r := makeTestRemoteSite(t, "host-prune-2")
+	outside := filepath.Join(r.scratch, "outside.txt")
+	mustWrite(t, outside, []byte("keep me"))
+	mustWrite(t, filepath.Join(r.site.Outbox, "f1.txt"), []byte("file1"))
+	forged := filepath.Join(r.site.Outbox, "x\n9999999999 999999999999 "+outside)
+	if err := os.MkdirAll(filepath.Dir(forged), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, forged, []byte("bait"))
+	n, err := r.site.PruneOutbox(bg, 14, 1000, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !exists(outside) {
+		t.Fatal("a file outside the outbox was removed")
+	}
+	if !exists(filepath.Join(r.site.Outbox, "f1.txt")) {
+		t.Fatal("an ordinary outbox file within the caps was removed")
+	}
+	if exists(forged) || n != 1 {
+		t.Fatalf("the file under the newline directory should be the only one removed: n=%d still=%v", n, exists(forged))
+	}
+}
+
 func TestProtocolFramingFailClosed(t *testing.T) {
 	if _, err := ParseRFSFrames([]byte("AM_RFS1\nPATH 4\n/abc\n"), []string{"PATH"}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("incomplete: %v", err)

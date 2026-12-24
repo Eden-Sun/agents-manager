@@ -607,7 +607,7 @@ NL=$(printf '\n.'); NL=${{NL%.}}
 rm_each='for f; do rm -f -- "$f" && echo x; done'
 fail() {{ printf 'AM_RFS1\nERR 9\nUNTRUSTED\nAM_RFS_DONE\n'; exit 0; }}
 # 1. 檔名含換行的直接刪（清單與下載都不收這種名字）。
-n=$(find . -type f -name "*${{NL}}*" -exec sh -c "$rm_each" sh {{}} + 2>/dev/null | wc -l | tr -d ' ')
+n=$(find . -type f -path "*${{NL}}*" -exec sh -c "$rm_each" sh {{}} + 2>/dev/null | wc -l | tr -d ' ')
 removed=$(( removed + ${{n:-0}} ))
 # 2. mtime 與 ctime 都超過保留天數的刪（標記檔不動）：用參考檔比，GNU／BSD 的 find 都有 -newer 與 -newercm。
 now={now_expr}
@@ -621,13 +621,13 @@ n=$(find . -type f ! -name .am-share-keep ! -newer "$tmp" ! -newercm "$tmp" -exe
 removed=$(( removed + ${{n:-0}} ))
 # 3. 超量：新的排前面累計，數量或位元組一超過上限，那一個和更舊的都刪。
 if [ -n "$G" ]; then
-  find . -type f ! -name .am-share-keep -exec stat -c '%Y %s %n' {{}} + 2>/dev/null > "$tmp"
+  find . -type f ! -name .am-share-keep ! -path "*${{NL}}*" -exec stat -c '%Y %s %n' {{}} + 2>/dev/null > "$tmp"
 else
-  find . -type f ! -name .am-share-keep -exec stat -f '%m %z %N' {{}} + 2>/dev/null > "$tmp"
+  find . -type f ! -name .am-share-keep ! -path "*${{NL}}*" -exec stat -f '%m %z %N' {{}} + 2>/dev/null > "$tmp"
 fi
 sort -rn -k1,1 "$tmp" | awk -v cb={cap_bytes} -v cf={cap_files} '{{ n++; t += $2; if (n > cf || t > cb) {{ sub(/^[0-9]+ [0-9]+ /, ""); print }} }}' > "$over"
 while IFS= read -r f; do
-  [ -n "$f" ] || continue
+  case "$f" in ./?*) ;; *) continue ;; esac
   rm -f -- "$f" && removed=$(( removed + 1 ))
 done < "$over"
 printf 'AM_RFS1\n'
