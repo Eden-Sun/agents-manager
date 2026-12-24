@@ -16,7 +16,9 @@ type RemoteBudget struct{ Env SiteEnv }
 
 var _ core.RemoteBudget = RemoteBudget{}
 
-func connKey(c *FencedConn) string { return fmt.Sprintf("%p", c) }
+func connKey(c *FencedConn) string {
+	return fmt.Sprintf("%s#%d", c.Fence.HostID, c.Fence.Generation)
+}
 
 func (b RemoteBudget) ConnKey(ctx context.Context, host string) (string, bool) {
 	c, ok := b.Env.HostConn(ctx, host)

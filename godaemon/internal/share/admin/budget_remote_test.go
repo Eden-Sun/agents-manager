@@ -47,7 +47,7 @@ func TestTheRemoteBudgetMeasuresTheSharedBotOnItsHostAndNamesThatConnection(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if at != (core.Place{Workspace: ws, Host: "far", Conn: fmt.Sprintf("%p", conn)}) {
+	if at != (core.Place{Workspace: ws, Host: "far", Conn: connKey(conn)}) {
 		t.Fatalf("place %+v", at)
 	}
 	if m.Files != 2 || m.WorkspaceBytes < 8192 || m.OutboxBytes < 4096 || m.Truncated {
@@ -66,7 +66,14 @@ func TestTheRemoteBudgetTellsConnectionsAndHostsApart(t *testing.T) {
 	if !b.Connected(ctx, "far") {
 		t.Fatal("connected host")
 	}
+	again := *conn
+	again.Fence.Ticket++
+	e.conns["far"] = &again
+	if same, ok := b.ConnKey(ctx, "far"); !ok || same != first {
+		t.Fatalf("the same connection handed out again keeps its key: %q %q", first, same)
+	}
 	replaced := *conn
+	replaced.Fence.Generation++
 	e.conns["far"] = &replaced
 	if second, ok := b.ConnKey(ctx, "far"); !ok || second == first {
 		t.Fatalf("a replaced connection gets a new key: %q %q", first, second)
