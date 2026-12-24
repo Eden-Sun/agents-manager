@@ -1022,6 +1022,41 @@ func TestReplaceScriptTrapRemovesTempWhenShellIsKilled(t *testing.T) {
 	}
 }
 
+func TestReplaceScriptKilledBeforeTheInPlaceCopyKeepsTheOriginal(t *testing.T) {
+	for _, shell := range []string{"dash", "bash"} {
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not available", shell)
+			}
+			proj := t.TempDir()
+			target := filepath.Join(proj, "f.txt")
+			if err := os.WriteFile(target, []byte("one\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Link(target, filepath.Join(proj, "g.txt")); err != nil {
+				t.Fatal(err)
+			}
+			copyLine := "cat -- \"$t\" > \"$p\" ||"
+			script := replaceScript(proj, "f.txt", len("TWO\n"), "")
+			if strings.Count(script, copyLine) != 1 {
+				t.Fatalf("in-place copy line not found once:\n%s", script)
+			}
+			cmd := exec.Command(shell, "-c", strings.Replace(script, copyLine, "kill -TERM $$\n"+copyLine, 1))
+			cmd.Stdin = strings.NewReader("TWO\n")
+			out, _ := cmd.CombinedOutput()
+			if strings.Contains(string(out), "AM_OK") {
+				t.Fatalf("a killed write reported success: %s", out)
+			}
+			if got, _ := os.ReadFile(target); string(got) != "one\n" {
+				t.Fatalf("a killed write changed the original: %q", got)
+			}
+			if got := dirNames(t, proj); got != "f.txt,g.txt" && got != "f.txt g.txt" {
+				t.Fatalf("a killed write left entries behind: %v", got)
+			}
+		})
+	}
+}
+
 func TestRemoteEditKeepsPermissionsAndLeavesNoTemp(t *testing.T) {
 	proj := t.TempDir()
 	target := filepath.Join(proj, "f.txt")
