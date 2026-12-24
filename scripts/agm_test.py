@@ -3670,6 +3670,13 @@ class IssueClaimTest(unittest.TestCase):
         claim = agm.current_claim({"comments": comments, "updatedAt": stamp})
         self.assertEqual(claim["bot"], "first")
 
+    def test_a_marker_time_without_a_zone_or_in_the_future_does_not_break_or_pin_a_claim(self):
+        naive = [{"id": 401, "created_at": _iso(-600), "body": '<!-- agm:issue-claim {"bot":"old","at":"2026-01-01T10:00:00"} -->'},
+                 {"id": 402, "created_at": _iso(-10), "body": '<!-- agm:issue-progress {"bot":"old"} -->'}]
+        self.assertEqual(agm.current_claim({"comments": naive})["bot"], "old")
+        future = [{"id": 403, "created_at": _iso(-25 * 3600), "body": '<!-- agm:issue-claim {"bot":"gone","at":"2999-01-01T00:00:00Z"} -->'}]
+        self.assertTrue(agm.current_claim({"comments": future})["stale"])
+
     def test_claim_rereads_comments_and_loser_releases_its_claim_with_exit_3(self):
         self.issue(425)
         os.environ["GH_INJECT_COMPETITOR"] = "race-winner"

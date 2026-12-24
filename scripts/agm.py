@@ -2469,9 +2469,16 @@ def parse_iso(t: str | None) -> datetime.datetime | None:
     if not isinstance(t, str) or not t:
         return None
     try:
-        return datetime.datetime.fromisoformat(t.replace("Z", "+00:00"))
+        parsed = datetime.datetime.fromisoformat(t.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    return parsed
+
+def marker_time(payload: dict, posted: datetime.datetime) -> datetime.datetime:
+    declared = parse_iso(payload.get("at"))
+    return posted if declared is None else min(declared, posted)
 
 def mark_of(body: str) -> tuple[str, dict] | None:
     """一則留言裡的認領／交回／進度標記。`<!-- agm:issue-claim {...} -->`，JSON 壞掉就當沒有這個標記。
@@ -2563,7 +2570,7 @@ def current_claim(issue: dict) -> dict | None:
                 holder = active["payload"].get("bot")
                 holder_child = active["payload"].get("child")
                 if payload.get("bot") in (holder, holder_child):
-                    activity_time = parse_iso(payload.get("at")) or at
+                    activity_time = marker_time(payload, at)
                     active["last_activity"] = max(active["last_activity"], activity_time)
                     continue
                 prior_activity = active["last_activity"]
@@ -2572,7 +2579,7 @@ def current_claim(issue: dict) -> dict | None:
                     continue
             raw_id = comment.get("id")
             claim_id = payload.get("claim_id") or (str(raw_id) if raw_id is not None else str(index))
-            claim_time = parse_iso(payload.get("at")) or at
+            claim_time = marker_time(payload, at)
             active = {
                 "payload": payload,
                 "claim_id": str(claim_id),
@@ -2588,7 +2595,7 @@ def current_claim(issue: dict) -> dict | None:
                 holder_child = active["payload"].get("child")
                 target = payload.get("claim_id")
                 if payload.get("bot") in (holder, holder_child) and (target is None or str(target) == active["claim_id"]):
-                    progress_time = parse_iso(payload.get("at")) or at
+                    progress_time = marker_time(payload, at)
                     active["last_activity"] = max(active["last_activity"], progress_time)
             continue
 
@@ -2601,7 +2608,7 @@ def current_claim(issue: dict) -> dict | None:
                 holder = active["payload"].get("bot")
                 holder_child = active["payload"].get("child")
                 if payload.get("bot") in (holder, holder_child):
-                    rel_time = parse_iso(payload.get("at")) or at
+                    rel_time = marker_time(payload, at)
                     active["last_activity"] = max(active["last_activity"], rel_time)
             continue
 
