@@ -211,16 +211,6 @@ func TestEnsureAgyShadowHomeSkipsRealHome(t *testing.T) {
 	}
 }
 
-func TestPollAliasesReadsCurrentShellIdentities(t *testing.T) {
-	exec := newScriptedExec(func(cmd string) string {
-		return "AM_ALIAS cc1='CLAUDE_CONFIG_DIR=$HOME/.claude-cc1 claude'\n"
-	})
-	ids, ok := PollAliases(context.Background(), exec, fence(LocalHost))
-	if !ok || len(ids) != 1 || ids[0].Name != "cc1" {
-		t.Fatalf("aliases: %v %v", ids, ok)
-	}
-}
-
 func TestProbeHerdrCLIReadsVersionOrNil(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX login-shell probe (/bin/sh) has no Windows equivalent; the local probe uses winenv")

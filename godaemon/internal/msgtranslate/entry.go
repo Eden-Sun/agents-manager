@@ -6,7 +6,6 @@ import (
 	"iter"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -325,10 +324,6 @@ func modelFallback(attempts []AttemptLog, detail *RejectDetail, lastRetro *Retro
 		return lastRetro.Model
 	}
 	return ""
-}
-
-func CollectRecords(dir string) []Record {
-	return slices.AppendSeq([]Record{}, Records(dir))
 }
 
 func Records(dir string) iter.Seq[Record] {

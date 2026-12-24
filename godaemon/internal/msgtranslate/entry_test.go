@@ -114,29 +114,6 @@ func TestAtFallsBackToTheFileModificationTime(t *testing.T) {
 	}
 }
 
-func TestCollectSkipsPqAndNonJSONAndBrokenFiles(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("ok.json", `{"translation":"x","model":"m","prompt_version":"4"}`)
-	write("pq-skip.json", `{"translation":"x","model":"m","prompt_version":"4"}`)
-	write("note.txt", `{"translation":"x","model":"m","prompt_version":"4"}`)
-	write("broken.json", `{"translation":`)
-	recs := CollectRecords(dir)
-	if len(recs) != 1 {
-		t.Fatalf("records = %d", len(recs))
-	}
-	if recs[0].Attempts == nil || recs[0].Notes == nil {
-		t.Fatal("empty lists must serialize as [] not null")
-	}
-	if CollectRecords(filepath.Join(dir, "missing")) == nil {
-		t.Fatal("missing dir must return an empty list")
-	}
-}
-
 func TestRecordJSONKeepsNullsAndEmptyArrays(t *testing.T) {
 	e := mustEntry(t, `{"translation":"x","model":"m","prompt_version":"4"}`)
 	rec, _ := RecordFromEntry(e, "unused", nil)

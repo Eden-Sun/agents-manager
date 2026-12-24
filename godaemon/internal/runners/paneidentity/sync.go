@@ -79,16 +79,6 @@ func (s *Service) ResetProbe(host, botID, paneID string) {
 	s.deps.Probes.Reset(host, botID, paneID)
 }
 
-type PsProcEnv struct {
-	Hosts Hosts
-	Exec  ports.HostExecPort
-}
-
-func (p PsProcEnv) EnvOf(ctx context.Context, host string, pid int64) (map[string]string, bool) {
-	port := LiveProcEnv{Hosts: p.Hosts, Exec: p.Exec, Connected: func(string) bool { return true }}
-	return (RuntimeProcEnv{Port: port}).EnvOf(ctx, host, pid)
-}
-
 func identityKnown(list []config.IdentityCfg, name string) bool {
 	for _, i := range list {
 		if i.Name == name {

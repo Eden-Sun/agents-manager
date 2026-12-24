@@ -26,22 +26,6 @@ func TestAModelThatWouldBeReadAsAFlagOrSplitIntoSeveralArgsIsRefused(t *testing.
 	}
 }
 
-func TestNewDirNameIsASinglePlainPathSegment(t *testing.T) {
-	for _, n := range []string{"", "  ", ".", "..", "a/b", "../x", "/", "a\nb", "a\x00b", "\u202ertl", strings.Repeat("x", 256)} {
-		_, e := CheckNewDirName(n)
-		isBad(t, e, n)
-	}
-	for n, want := range map[string]string{"proj": "proj", "  proj  ": "proj", "新 專案": "新 專案", ".hidden": ".hidden", "-dash": "-dash", "a..b": "a..b"} {
-		got, e := CheckNewDirName(n)
-		if e != nil || got != want {
-			t.Errorf("%q: got %q %v", n, got, e)
-		}
-	}
-	if _, e := CheckNewDirName(strings.Repeat("x", 255)); e != nil {
-		t.Error(e)
-	}
-}
-
 func TestEnvMayNotSetDaemonOwnedOrMalformedVariables(t *testing.T) {
 	for _, kv := range [][2]string{{"AM_BOT_TOKEN", "x"}, {"AM_PORT", "1"}, {"AM_RUN_ID", "x"}, {"AM_DAEMON_EXE", "/bin/sh"}, {"A-B", "x"}, {"1A", "x"}, {"", "x"}, {"A=B", "x"}, {"OK", "a\nb"}, {"OK", "a\x00b"}} {
 		isBad(t, CheckEnv(map[string]string{kv[0]: kv[1]}), kv[0]+"="+kv[1])

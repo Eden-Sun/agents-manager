@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -34,13 +33,6 @@ func worthSpooling(status int) bool {
 
 func isChildPane(childOf string, set bool) bool {
 	return set && strings.TrimSpace(childOf) != ""
-}
-
-func hookToken(arg string) string {
-	if arg != "" {
-		return arg
-	}
-	return os.Getenv("AM_HOOK_TOKEN")
 }
 
 func post(body []byte, provider, token string, port int, deadline time.Time) error {

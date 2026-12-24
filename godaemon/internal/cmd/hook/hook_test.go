@@ -102,24 +102,6 @@ func TestPermanentRejectionsAreNotSpooled(t *testing.T) {
 	}
 }
 
-func TestExplicitTokenWinsOverEnv(t *testing.T) {
-	t.Setenv("AM_HOOK_TOKEN", "env")
-	if hookToken("cli") != "cli" {
-		t.Error("explicit token")
-	}
-}
-
-func TestEmptyTokenReadsEnvOrStaysEmpty(t *testing.T) {
-	t.Setenv("AM_HOOK_TOKEN", "from-env")
-	if hookToken("") != "from-env" {
-		t.Error("env token")
-	}
-	t.Setenv("AM_HOOK_TOKEN", "")
-	if hookToken("") != "" {
-		t.Error("empty")
-	}
-}
-
 func TestTheBodyNamesTheRunItsProcessWasStartedFor(t *testing.T) {
 	run := "01RUN"
 	with := hookBody("b1", "claude", map[string]any{"a": 1}, "2026-09-18T00:00:00.000Z", false, &run)

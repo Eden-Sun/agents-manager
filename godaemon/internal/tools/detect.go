@@ -319,14 +319,6 @@ func privateProbeOutput(out string) string {
 	return strings.Join(lines, "\n")
 }
 
-func PollAliases(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence) ([]Identity, bool) {
-	out, err := execProbe(ctx, exec, fence, AliasSh)
-	if err != nil {
-		return nil, false
-	}
-	return ParseShellIdentities(out), true
-}
-
 func (c *Cache) PollAliases(ctx context.Context, auth ports.HostAuthority, exec ports.HostExecPort, fence ports.HostFence) ([]Identity, bool) {
 	out, err := execProbe(ctx, exec, fence, AliasSh)
 	if err != nil || !aliasProbeComplete(out) {
