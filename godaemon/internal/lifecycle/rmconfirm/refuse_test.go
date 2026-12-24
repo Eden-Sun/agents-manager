@@ -45,6 +45,14 @@ func TestRefusal(t *testing.T) {
 		"rm -f dist/*.map",
 	}
 	refused := []string{
+		"rm -rf /tmp/a/$path",
+		"rm -rf /tmp/a/b/$fpath",
+		"rm -rf /tmp/a/b/$signals",
+		"rm -rf /tmp/a/b/\"$path\"",
+		"rm -rf /tmp/a/b/${path}",
+		"rm -rf \"/tmp/a/b/$path\"",
+		"rm -rf /tmp/a/b/$USER",
+		"rm -rf /tmp/a/b/x-$PATH",
 		"rm -rf \"${HOME:?}\"",
 		"rm -rf \"${D:?}\"/*",
 		"rm -rf \"${PWD:?}\"",
@@ -320,7 +328,7 @@ func TestSpecialNamesAreOneSortedLowercaseTable(t *testing.T) {
 		}
 	}
 	for _, name := range []string{
-		"FUNCNAME", "DIRSTACK", "GROUPS", "SRANDOM", "path", "status", "argv", "Path", "IFS", "HOME", "PWD", "TMPDIR",
+		"FUNCNAME", "DIRSTACK", "GROUPS", "SRANDOM", "patchars", "dis_patchars", "functions_source", "dis_functions_source", "fpath", "signals", "path", "status", "argv", "Path", "IFS", "HOME", "PWD", "TMPDIR",
 		"BASH_SOURCE", "COMP_WORDS", "HISTCMD", "LC_ALL", "ZSH_VERSION", "EPOCHSECONDS", "READLINE_LINE", "PROMPT", "prompt", "PS1", "ps4",
 	} {
 		if !specialName(name) {

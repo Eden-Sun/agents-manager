@@ -175,7 +175,8 @@ func TestPressesNothing(t *testing.T) {
 		"three options": func(t *testing.T, g *rig) {
 			g.pane.show(with(t, "   2. No\n", "   2. No\n   3. No, and tell Claude what to do\n"))
 		},
-		"refused target": func(t *testing.T, g *rig) { g.pane.show(risky(t)) },
+		"refused target":   func(t *testing.T, g *rig) { g.pane.show(risky(t)) },
+		"zsh array target": func(t *testing.T, g *rig) { g.pane.show(with(t, "/tmp/claude-1000/$X/a.png", "/tmp/a/$path")) },
 		"fixture target": func(t *testing.T, g *rig) {
 			g.pane.show(with(t, "/tmp/claude-1000/$X/a.png", "$(echo /tmp/zz-none)/*"))
 		},

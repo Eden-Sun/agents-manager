@@ -188,7 +188,8 @@ func parsePart(s string, wrapped bool) (part, bool) {
 		return part{kind: proven, name: m[2], pre: m[1], suf: m[3]}, !specialName(m[2])
 	}
 	if m := plain.FindStringSubmatch(s); m != nil {
-		return part{kind: hole, name: strings.Join(m[2:len(m)-1], ""), pre: m[1], suf: m[len(m)-1]}, true
+		name := strings.Join(m[2:len(m)-1], "")
+		return part{kind: hole, name: name, pre: m[1], suf: m[len(m)-1]}, !specialName(name)
 	}
 	return part{}, false
 }
@@ -256,14 +257,14 @@ var specialPrefixes = []string{"bash", "comp_", "epoch", "hist", "lc_", "prompt"
 var specialNames = []string{
 	"aliases", "argc", "argv", "argv0", "baud", "builtins", "cdpath", "child_max", "columns", "commands",
 	"compreply", "coproc", "correct_ignore", "correct_ignore_file", "cputype", "dirstack", "dirstacksize",
-	"dis_aliases", "dis_builtins", "dis_functions", "dis_galiases", "dis_reswords", "dis_saliases", "egid",
+	"dis_aliases", "dis_builtins", "dis_functions", "dis_functions_source", "dis_galiases", "dis_patchars", "dis_reswords", "dis_saliases", "egid",
 	"emacs", "env", "errno", "errnos", "euid", "execignore", "fcedit", "fignore", "fpath", "funcfiletrace",
-	"funcname", "funcnest", "funcsourcetrace", "funcstack", "functions", "functrace", "galiases", "gid",
+	"funcname", "funcnest", "funcsourcetrace", "funcstack", "functions", "functions_source", "functrace", "galiases", "gid",
 	"globignore", "groups", "home", "host", "hostfile", "hostname", "hosttype", "ifs", "ignoreeof", "inputrc",
 	"inside_emacs", "jobdirs", "jobstates", "jobtexts", "keyboard_hack", "keymaps", "keytimeout", "lang",
 	"langinfo", "language", "lineno", "lines", "listmax", "logcheck", "logname", "machtype", "mail", "mailcheck",
 	"mailpath", "manpath", "mapfile", "match", "mbegin", "mend", "module_path", "modules", "nameddirs", "nullcmd",
-	"oldpwd", "optarg", "opterr", "optind", "options", "ostype", "parameters", "path", "pipestatus",
+	"oldpwd", "optarg", "opterr", "optind", "options", "ostype", "parameters", "patchars", "path", "pipestatus",
 	"posixly_correct", "postedit", "ppid", "psvar", "pwd", "random", "readnullcmd", "reply", "reportmemory",
 	"reporttime", "reswords", "rprompt", "rprompt2", "rps1", "rps2", "saliases", "savehist", "seconds", "shell",
 	"shellopts", "shlvl", "signals", "sprompt", "srandom", "status", "stty", "sysparams", "term", "termcap",
