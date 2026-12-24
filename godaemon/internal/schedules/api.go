@@ -233,6 +233,10 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 				apiErr = conflict(map[string]any{"error": "client_request_id_reused", "message": "同一個 client_request_id 已用在不同內容的排程上"})
 				return errAbort
 			}
+			if prev.DeletedAt != nil {
+				apiErr = conflict(map[string]any{"error": "schedule_deleted", "message": "這個 client_request_id 對應的排程已刪除，不會重新建立；要建立請換新的 client_request_id"})
+				return errAbort
+			}
 			out = prev
 			return nil
 		}

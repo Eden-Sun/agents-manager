@@ -416,3 +416,19 @@ func TestRandomWindowCreateRejectsBadRangesWithACodeAndStoresTheDraw(t *testing.
 		t.Fatalf("stored draw must be returned unchanged: %v", v["next_due"])
 	}
 }
+
+func TestReplayingACreateKeyOfADeletedScheduleConflictsAndCreatesNothing(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	first := mustCreate(t, a, dailyInput("早報", "b2", "k-del"))
+	if e := a.Delete(context.Background(), first.ID); e != nil {
+		t.Fatalf("delete: %v", e.Body)
+	}
+	_, e := a.Create(context.Background(), "p1", dailyInput("早報", "b2", "k-del"))
+	wantStatus(t, e, http.StatusConflict)
+	if e.Body["error"] != "schedule_deleted" {
+		t.Fatalf("body = %v", e.Body)
+	}
+	if n := scalarInt(t, store, "SELECT COUNT(*) FROM schedules WHERE create_crid = ?", "k-del"); n != 1 {
+		t.Fatalf("replay must not create a row: %d", n)
+	}
+}
