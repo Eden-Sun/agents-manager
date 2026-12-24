@@ -466,6 +466,11 @@ func (s *Service) Get(ctx context.Context, botID string) (map[string]any, error)
 	if err := s.refuseHandedOff(ctx, botID); err != nil {
 		return nil, err
 	}
+	body, live := s.refreshedBody(ctx, botID)
+	return s.decorated(ctx, bot, body, live)
+}
+
+func (s *Service) refreshedBody(ctx context.Context, botID string) (map[string]any, bool) {
 	s.gate.Lock()
 	defer s.gate.Unlock()
 	r := s.refreshLocked(ctx, botID)
@@ -473,11 +478,10 @@ func (s *Service) Get(ctx context.Context, botID string) (map[string]any, error)
 	if live && s.autoWatch && !s.d.SnapshotOnly {
 		s.spawnWatcher(botID)
 	}
-	body := offBody()
-	if r != nil {
-		body = r.Body()
+	if r == nil {
+		return offBody(), live
 	}
-	return s.decorated(ctx, bot, body, live)
+	return r.Body(), live
 }
 
 type StartReq struct {

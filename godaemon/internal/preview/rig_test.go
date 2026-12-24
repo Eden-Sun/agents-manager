@@ -40,6 +40,8 @@ type fakeEnv struct {
 	portUnknown         atomic.Bool
 	loopbackUnreachable atomic.Bool
 	paneListenersFails  atomic.Bool
+	scanEntered         chan struct{}
+	scanRelease         chan struct{}
 }
 
 func newFakeEnv() *fakeEnv {
@@ -149,6 +151,13 @@ func (f *fakeEnv) PortReleased(ctx context.Context, p uint16) bool {
 	return s != nil && !*s
 }
 func (f *fakeEnv) ScanServers(context.Context, []string) ([]ViteProc, bool) {
+	if f.scanEntered != nil {
+		select {
+		case f.scanEntered <- struct{}{}:
+		case <-f.scanRelease:
+		}
+		<-f.scanRelease
+	}
 	if f.scanFails.Load() {
 		return nil, false
 	}
