@@ -405,3 +405,88 @@ func TestStartupContextSettled(t *testing.T) {
 		}
 	}
 }
+
+func TestOlderAppliedReceiptWithAnInFlightOwnerDoesNotQuarantine(t *testing.T) {
+	t.Parallel()
+	for _, delivery := range []string{"ok", "pending"} {
+		g := newRig(t, nil)
+		g.setRun("running")
+		g.turn("t1", "completed", "ok")
+		g.turn("t2", "in_flight", delivery)
+		g.session("t2", 2, settledCheckpoint)
+		g.receipt("t1", 1, "completed", "first", "applied")
+		g.message("m1", "t1", "first")
+		rc := g.recovery(false)
+		if err := rc.RecoverAll(context.Background()); err != nil {
+			t.Fatalf("delivery %s: %v", delivery, err)
+		}
+		if g.scalar("SELECT state FROM runs WHERE id='r'") != "exited" || g.scalar("SELECT status FROM turns WHERE id='t2'") != "failed" {
+			t.Fatalf("delivery %s: abandon must close the run and the in-flight owner", delivery)
+		}
+		if err := rc.RecoverAll(context.Background()); err != nil {
+			t.Fatalf("delivery %s: second boot: %v", delivery, err)
+		}
+	}
+}
+
+func TestInFlightOwnerWithAPendingReceiptStillQuarantines(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, nil)
+	g.setRun("running")
+	g.turn("t1", "completed", "ok")
+	g.turn("t2", "in_flight", "ok")
+	g.session("t2", 2, pendingAPICheckpt)
+	g.receipt("t1", 1, "completed", "first", "applied")
+	g.receipt("t2", 2, "completed", "second", "pending")
+	g.message("m1", "t1", "first")
+	if err := g.recovery(false).RecoverAll(context.Background()); RecoveryCode(err) != "api_startup_unresolved" {
+		t.Fatalf("%v", err)
+	}
+}
+
+func (g *rig) twoRunSession(ownerDelivery string) {
+	g.exec("DELETE FROM turns")
+	g.exec("DELETE FROM runs")
+	g.exec("INSERT INTO runs(id,bot_id,state,started_at) VALUES('r0','b','exited',?)", t0)
+	g.exec("INSERT INTO runs(id,bot_id,state,started_at) VALUES('r1','b','running',?)", t0)
+	g.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES('t0','c','r0','web','completed','ok',?)", t0)
+	g.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES('t1','c','r1','web','in_flight',?,?)", ownerDelivery, t0)
+	g.exec("INSERT INTO api_bot_sessions(id,bot_id,owner_run_id,owner_turn_id,generation,revision,checkpoint_json,created_at,updated_at,expires_at) VALUES('s','b','r1','t1',2,2,?,?,?,?)", settledCheckpoint, t0, t0, db.IsoIn(3600))
+	g.exec("INSERT INTO api_bot_join_receipts(session_id,bot_id,run_id,turn_id,generation,revision,outcome,final_text,state,created_at,processed_at) VALUES('s','b','r0','t0',1,1,'completed','first','applied',?,?)", t0, t0)
+	g.message("m0", "t0", "first")
+}
+
+func TestReceiptOfAnEarlierRunWithAnInFlightOwnerInTheLiveRunDoesNotQuarantine(t *testing.T) {
+	t.Parallel()
+	for _, delivery := range []string{"ok", "pending"} {
+		g := newRig(t, nil)
+		g.twoRunSession(delivery)
+		rc := g.recovery(false)
+		if err := rc.RecoverAll(context.Background()); err != nil {
+			t.Fatalf("delivery %s: %v", delivery, err)
+		}
+		if g.scalar("SELECT state FROM runs WHERE id='r1'") != "exited" || g.scalar("SELECT status FROM turns WHERE id='t1'") != "failed" {
+			t.Fatalf("delivery %s: abandon must close the live run and its in-flight owner", delivery)
+		}
+		if err := rc.RecoverAll(context.Background()); err != nil {
+			t.Fatalf("delivery %s: second boot: %v", delivery, err)
+		}
+	}
+}
+
+func TestReceiptOfAnEarlierRunStillQuarantinesWhenTheOwnerIsNotCleanlyInFlight(t *testing.T) {
+	t.Parallel()
+	for name, mutate := range map[string]string{
+		"pending receipt on the owner": "INSERT INTO api_bot_join_receipts(session_id,bot_id,run_id,turn_id,generation,revision,outcome,final_text,state,created_at) VALUES('s','b','r1','t1',2,2,'completed','second','pending','" + t0 + "')",
+		"owner run not live":           "UPDATE runs SET state='exited' WHERE id='r1'",
+		"receipt not older":            "UPDATE api_bot_join_receipts SET revision=2 WHERE turn_id='t0'",
+		"receipt text conflict":        "UPDATE messages SET content='conflict' WHERE id='m0'",
+	} {
+		g := newRig(t, nil)
+		g.twoRunSession("ok")
+		g.exec(mutate)
+		if err := g.recovery(false).RecoverAll(context.Background()); RecoveryCode(err) != "api_startup_unresolved" {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}

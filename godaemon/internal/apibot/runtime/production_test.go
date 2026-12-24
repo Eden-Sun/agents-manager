@@ -546,3 +546,15 @@ func TestProductionSQLAndPromptMatchTheRustSourcesVerbatim(t *testing.T) {
 		t.Error("the default openai-api model drifted")
 	}
 }
+
+func TestProductionFailPendingTurnLabelsARevertedSpawn(t *testing.T) {
+	t.Parallel()
+	pr := newProdRig(t)
+	pr.exec("UPDATE turns SET delivery='pending' WHERE id='t'")
+	if err := pr.ports().FailPendingTurn(context.Background(), key, ErrSpawnReverted); err != nil {
+		t.Fatal(err)
+	}
+	if got := pr.scalar("SELECT status||'|'||delivery||'|'||start_error FROM turns WHERE id='t'"); got != "failed|failed|api_spawn_failed" {
+		t.Fatal(got)
+	}
+}

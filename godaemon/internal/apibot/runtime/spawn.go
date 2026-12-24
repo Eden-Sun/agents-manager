@@ -25,6 +25,8 @@ func (r *Runtime) SpawnNative(ctx context.Context, p SpawnPorts, key FullKey) er
 	return r.spawn(ctx, p, key, true)
 }
 
+var ErrSpawnReverted = errors.New("api spawn reverted")
+
 type onceFunc struct {
 	once sync.Once
 	fn   func()
@@ -106,11 +108,35 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 	provider, err := plan.NewProvider()
 	var adapter *runner.Adapter
 	var state core.State
+	var prev *db.Fence
+	var prevCheckpoint string
+	revert := func() {
+		back := context.WithoutCancel(ctx)
+		cur := db.Fence{Session: identity.SessionID, Bot: identity.BotID, Run: identity.RunID, Turn: identity.TurnID, Generation: identity.Generation}
+		ok, err := db.APIBotRevertOwner(back, r.store, cur, prev, prevCheckpoint)
+		if err != nil || !ok {
+			if adapter != nil {
+				slog.Warn("API bot session not restored after a failed spawn", "bot", key.BotID, "run", key.RunID, "turn", key.TurnID, "matched", ok, "storage_error", err != nil)
+			}
+			return
+		}
+		_ = p.FailPendingTurn(back, key, ErrSpawnReverted)
+	}
 	if expected != nil {
+		if err == nil {
+			old := expected.Identity
+			f := db.Fence{Session: old.SessionID, Bot: old.BotID, Run: old.RunID, Turn: old.TurnID, Generation: old.Generation, Revision: expected.Revision}
+			if prevCheckpoint, err = db.APIBotCheckpointRaw(ctx, r.store, f); err == nil {
+				prev = &f
+			}
+		}
 		if err == nil {
 			adapter, state, err = runner.Rebind(ctx, r.store, p.Clock(), expected.Identity, expected.Revision, identity, provider, plan.SystemText, plan.Limits, plan.HTTP, plan.Tools)
 		}
 		if err != nil {
+			if prev != nil {
+				revert()
+			}
 			if oldGate != nil {
 				r.mu.Lock()
 				if cur, ok := r.sessions[key.BotID]; ok && cur == *expected {
@@ -137,6 +163,7 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 		oldGate()
 	}
 	if state.APIPending || state.ToolPending != nil {
+		revert()
 		return busyOr(stop.APIUnconfirmed)
 	}
 	var modelSwitch *string
@@ -149,14 +176,16 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 	needsUpdate := state.System != nil && *state.System != plan.SystemText && !alreadyUpdatedWith(state.Messages, plan.SystemText)
 	if plan.OpenAI && len(plan.Attachments) > 0 {
 		slog.Warn("openai-api turn carries attachments; refused (attachments_unsupported_for_kind)", "bot", key.BotID, "turn", key.TurnID)
+		revert()
 		return stop.APIUpstream
 	}
 	state.Messages = append(state.Messages, core.Message{Role: "user", Content: userContent(plan, needsUpdate)})
 	if err := adapter.Save(ctx, &state); err != nil {
+		revert()
 		return busyOr(stop.APIUpstream)
 	}
 	r.race("api_run_spawn_after_owner_writes", key.RunID)
-	return r.install(ctx, p, key, native, prior, plan, identity, expected, adapter, state, modelSwitch, gates, &handed)
+	return r.install(ctx, p, key, native, prior, plan, identity, expected, adapter, state, modelSwitch, gates, &handed, revert)
 }
 
 func (r *Runtime) identityForTurn(ctx context.Context, p SpawnPorts, key FullKey) (core.AdapterIdentity, *SessionCursor, func(), error) {
@@ -230,7 +259,7 @@ func (r *Runtime) identityForTurn(ctx context.Context, p SpawnPorts, key FullKey
 	return core.AdapterIdentity{SessionID: proven.Identity.SessionID, BotID: key.BotID, RunID: key.RunID, TurnID: key.TurnID, Generation: proven.Identity.Generation + 1}, &c, oldRelease, nil
 }
 
-func (r *Runtime) install(ctx context.Context, p SpawnPorts, key FullKey, native bool, prior *PriorRef, plan TurnPlan, identity core.AdapterIdentity, expected *SessionCursor, adapter *runner.Adapter, state core.State, modelSwitch *string, gates *onceFunc, handed *bool) error {
+func (r *Runtime) install(ctx context.Context, p SpawnPorts, key FullKey, native bool, prior *PriorRef, plan TurnPlan, identity core.AdapterIdentity, expected *SessionCursor, adapter *runner.Adapter, state core.State, modelSwitch *string, gates *onceFunc, handed *bool, revert func()) error {
 	finalText := make(chan string, 1)
 	var releaseCh, acceptCh chan bool
 	if native {
@@ -254,6 +283,7 @@ func (r *Runtime) install(ctx context.Context, p SpawnPorts, key FullKey, native
 	r.race("api_same_run_before_control_cas", key.RunID)
 	inst, err := r.Install(RunSpec{Key: key, Prior: prior, Task: task, OnJoined: onJoined})
 	if err != nil {
+		revert()
 		return stop.APIBusy
 	}
 	*handed = true

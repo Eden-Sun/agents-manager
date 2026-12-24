@@ -398,6 +398,9 @@ func (t *turnPorts) FailPendingTurn(ctx context.Context, key FullKey, cause erro
 		reason = init.Reason
 	}
 	code := "api_provider_init_failed:" + reason
+	if errors.Is(cause, ErrSpawnReverted) {
+		code = "api_spawn_failed"
+	}
 	var changed int64
 	_ = t.p.d.Store.Write(ctx, func(q db.CoreConn) error {
 		res, err := q.ExecContext(ctx, sqlFailPendingTurn, code, db.Now(), key.TurnID, key.RunID, key.RunID, key.BotID)
