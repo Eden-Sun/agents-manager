@@ -102,6 +102,21 @@ func (r *labRig) waitStatus(t *testing.T, what string, want bool) {
 	}
 }
 
+func (r *labRig) waitConnectedCount(t *testing.T, want int, after string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := r.hook.connectedCount()
+		if got == want {
+			return
+		}
+		if got > want || time.Now().After(deadline) {
+			t.Fatalf("HostConnected ran %d times after %s, want %d", got, after, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestLabHostConnectsThroughARealSSHDAndPingsTheFakeHerdr(t *testing.T) {
 	rig := newLabRig(t, 200*time.Millisecond)
 	rig.mgr.Apply([]hosts.HostCfg{rig.lab.HostCfg()})
@@ -124,9 +139,7 @@ func TestLabHostDropsWhenSSHDDiesAndReconnectsWhenItReturns(t *testing.T) {
 	rig := newLabRig(t, 200*time.Millisecond)
 	rig.mgr.Apply([]hosts.HostCfg{rig.lab.HostCfg()})
 	rig.waitStatus(t, "connected", true)
-	if got := rig.hook.connectedCount(); got != 1 {
-		t.Fatalf("HostConnected ran %d times after the first connect, want 1", got)
-	}
+	rig.waitConnectedCount(t, 1, "the first connect")
 	rig.lab.StopSSHD()
 	rig.waitStatus(t, "disconnected after sshd died", false)
 	st, _ := rig.mgr.StatusOf(remotelab.HostName)
@@ -138,9 +151,7 @@ func TestLabHostDropsWhenSSHDDiesAndReconnectsWhenItReturns(t *testing.T) {
 	}
 	rig.lab.StartSSHD()
 	rig.waitStatus(t, "reconnected", true)
-	if got := rig.hook.connectedCount(); got != 2 {
-		t.Fatalf("HostConnected ran %d times after the reconnect, want 2 (the post-connect replay must run again)", got)
-	}
+	rig.waitConnectedCount(t, 2, "the reconnect (the post-connect replay must run again)")
 	if _, err := rig.mgr.Client(remotelab.HostName).Ping(); err != nil {
 		t.Fatalf("ping after the reconnect: %v", err)
 	}
