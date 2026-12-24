@@ -592,7 +592,7 @@ func TestOnlyRegisteredCopiesNobodyNeedsAreRemoved(t *testing.T) {
 	e.sql("UPDATE runs SET state = 'stopped', ended_at = '2026-01-05T00:00:00.000Z' WHERE id = 'r2'")
 	e.sql("UPDATE bots SET deleted_at = '2026-01-06T00:00:00.000Z' WHERE id = 'ag'")
 	if n := e.sweep(nil); n != 4 {
-		t.Fatalf("a deleted bot needs none of its copies, and every bot is swept: %d", n)
+		t.Fatalf("a deleted bot past its trash retention needs none of its copies, and every bot is swept: %d", n)
 	}
 	if got := e.onDisk(all...); !reflect.DeepEqual(got, []string{srcID, "stray"}) {
 		t.Fatalf("on disk: %v", got)
@@ -657,6 +657,69 @@ func TestARemovalThatDidNotHappenStaysRegistered(t *testing.T) {
 	}
 	if _, err := os.Stat(dbFile(second, "gone-2")); err == nil {
 		t.Fatal("the copy in the identity's home was not removed")
+	}
+}
+
+func (e *env) cloneBase(t *testing.T, host string) string {
+	t.Helper()
+	ctx := context.Background()
+	id, release, err := e.s.CloneRegistered(ctx, Owner{BotID: "ag", Host: host, Purpose: "base"}, srcID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.Write(ctx, func(q db.CoreConn) error {
+		return RecordCopy(ctx, q, id, "ag", host, nil, "base", nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	e.sql("INSERT INTO bot_base_snapshots (bot_id, session_id, locked_at, locked_by) VALUES ('ag', ?, '2026-01-02T00:00:00.000Z', 'user')", id)
+	return id
+}
+
+func TestADeletedBotKeepsItsCopiesSoRestoreFindsThem(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	id := e.cloneBase(t, "local")
+	bot := "ag"
+	e.sql("UPDATE bots SET deleted_at = ? WHERE id = 'ag'", db.IsoIn(0))
+	if n := e.sweep(&bot); n != 0 || len(e.onDisk(id)) != 1 || len(e.registered()) != 1 {
+		t.Fatalf("a deleted bot's copies stay while its trash is kept: %d %v %v", n, e.onDisk(id), e.registered())
+	}
+	if n := e.sweep(nil); n != 0 || len(e.onDisk(id)) != 1 {
+		t.Fatalf("the orphan sweep spares a restorable bot's copies: %d", n)
+	}
+	e.sql("UPDATE bots SET deleted_at = NULL WHERE id = 'ag'")
+	if n := e.sweep(nil); n != 0 || len(e.onDisk(id)) != 1 || len(e.registered()) != 1 {
+		t.Fatalf("a restored bot keeps its copies: %d %v", n, e.onDisk(id))
+	}
+}
+
+func TestAPurgedBotsCopiesGoWhenItsTrashExpires(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	id := e.cloneBase(t, "local")
+	bot := "ag"
+	e.sql("UPDATE bots SET deleted_at = ? WHERE id = 'ag'", db.IsoIn(-8*86400))
+	if n := e.sweep(&bot); n != 1 || len(e.onDisk(id)) != 0 || e.registered() != nil {
+		t.Fatalf("a purged bot's copies are removed: %d %v %v", n, e.onDisk(id), e.registered())
+	}
+}
+
+func TestAPurgeOnAnOfflineHostIsRetriedWhenItReconnects(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	e.hosts.home, e.hosts.gen = e.home, 4
+	id := e.cloneBase(t, "box")
+	e.sql("UPDATE bots SET deleted_at = ? WHERE id = 'ag'", db.IsoIn(-8*86400))
+	e.hosts.connected = false
+	bot := "ag"
+	if n := e.sweep(&bot); n != 0 || len(e.registered()) != 1 {
+		t.Fatalf("an offline host is skipped and its copies stay registered: %d %v", n, e.registered())
+	}
+	e.hosts.connected = true
+	if n := e.sweep(nil); n != 1 || len(e.onDisk(id)) != 0 || e.registered() != nil {
+		t.Fatalf("the copies on the host go once it is back: %d %v %v", n, e.onDisk(id), e.registered())
 	}
 }
 

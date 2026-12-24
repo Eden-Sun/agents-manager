@@ -485,7 +485,6 @@ func (f *fakeDelete) PurgeBotDir(_ context.Context, botID, host string) bool {
 }
 
 func (f *fakeDelete) ScheduleRetentionAfterDelete() {}
-func (f *fakeDelete) SweepSchedules(*string)        {}
 
 func (f *fakeDelete) ClearDrafts(_ context.Context, keys []string) {
 	f.mu.Lock()

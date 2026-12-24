@@ -26,7 +26,6 @@ type DeleteLifecycle interface {
 
 type DeleteCleanup interface {
 	ScheduleRetentionAfterDelete()
-	SweepSchedules(botID *string)
 	ClearDrafts(ctx context.Context, keys []string)
 	RevokeBotShare(ctx context.Context, botID string) error
 	RevokeProjectShares(ctx context.Context, projectID string) error

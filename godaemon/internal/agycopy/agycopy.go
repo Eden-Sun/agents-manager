@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/bottrash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
@@ -343,7 +344,7 @@ type copyRow struct {
 
 const sqlStaleCopies = `SELECT c.id, c.host, c.identity FROM agy_conversation_copies c LEFT JOIN bots b ON b.id = c.bot_id
           WHERE (?1 IS NULL OR c.bot_id = ?1)
-            AND (b.id IS NULL OR b.deleted_at IS NOT NULL
+            AND (b.id IS NULL OR (b.deleted_at IS NOT NULL AND julianday(b.deleted_at) <= julianday(?2))
               OR c.created_at = ''
               OR (c.purpose = 'base' AND NOT EXISTS (SELECT 1 FROM bot_base_snapshots s WHERE s.bot_id = c.bot_id AND s.session_id = c.id))
               OR (c.purpose = 'run'
@@ -355,7 +356,7 @@ func (s *Service) staleCopies(ctx context.Context, botID *string) ([]copyRow, er
 	held.Lock()
 	defer held.Unlock()
 	err := s.d.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, sqlStaleCopies, botID)
+		rows, err := q.QueryContext(ctx, sqlStaleCopies, botID, db.IsoIn(-int64(bottrash.KeepDuration()/time.Second)))
 		if err != nil {
 			return err
 		}
