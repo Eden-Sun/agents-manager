@@ -353,10 +353,14 @@ func (s *Service) launchArgs(ctx context.Context, bot db.Bot, runID ports.RunID,
 		ii := codexInstantInterruptArgs(flags.CodexInstantInterrupt, plan.Restricted != nil)
 		s.execWarn(ctx, bot, "could not record whether codex was launched with instant_interrupt", sqlCodexInstantInterrupt, boolInt(len(ii) > 0), runID)
 		args = append(args, ii...)
-		if v := s.probeCLIVersion(ctx, host, s.d.Effects.CodexVersionProbe(), "codex"); v != nil {
-			s.d.Effects.RememberCodexCLIVersion(runID, *v)
-			s.storeCLIVersion(ctx, runID, *v)
+		raw := s.cliVersionOutput(ctx, host, s.d.Effects.CodexVersionProbe(), "codex")
+		if v, ok := cliVersionString(raw); ok {
+			s.d.Effects.RememberCodexCLIVersion(runID, v)
+			s.storeCLIVersion(ctx, runID, v)
+		} else {
+			slog.Debug("--version gave no version; leaving it unknown", "host", host, "what", "codex")
 		}
+		args = append(args, codexReviewerPinArgs(bot, args, raw)...)
 	}
 	if bot.Kind == "agy" {
 		on := plan.Restricted == nil && flags.AgySendNowSteer
@@ -380,12 +384,17 @@ func (s *Service) storeCLIVersion(ctx context.Context, runID ports.RunID, versio
 	}
 }
 
-func (s *Service) probeCLIVersion(ctx context.Context, host, script, what string) *string {
+func (s *Service) cliVersionOutput(ctx context.Context, host, script, what string) string {
 	out, err := s.d.Hosts.Stdout(ctx, host, script, 5*time.Second, what+" --version")
-	if err == nil {
-		if v, ok := cliVersionString(out); ok {
-			return &v
-		}
+	if err != nil {
+		return ""
+	}
+	return out
+}
+
+func (s *Service) probeCLIVersion(ctx context.Context, host, script, what string) *string {
+	if v, ok := cliVersionString(s.cliVersionOutput(ctx, host, script, what)); ok {
+		return &v
 	}
 	slog.Debug("--version gave no version; leaving it unknown", "host", host, "what", what)
 	return nil

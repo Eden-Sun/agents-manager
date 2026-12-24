@@ -320,6 +320,35 @@ func applyAgySendNow(args []string) ([]string, bool) {
 	return args, true
 }
 
+var codexAutoReviewDefaultSince = []uint64{0, 180, 0}
+
+func codexVersionAtLeast(versionOutput string, minimum []uint64) bool {
+	for _, tok := range strings.Fields(versionOutput) {
+		if !strings.Contains(tok, ".") {
+			continue
+		}
+		release, _, _ := strings.Cut(tok, "-")
+		if v, ok := rstime.ParseVersion(release); ok && len(v) > 0 {
+			return compareVersions(v, minimum) >= 0
+		}
+	}
+	return false
+}
+
+func codexReviewerPinArgs(bot db.Bot, args []string, versionOutput string) []string {
+	if bot.Kind != "codex" || bot.AutoApprove != 0 || !codexVersionAtLeast(versionOutput, codexAutoReviewDefaultSince) {
+		return nil
+	}
+	for _, a := range args {
+		switch {
+		case a == "--approve-for-me", a == "--yolo", a == "--dangerously-bypass-approvals-and-sandbox",
+			strings.Contains(a, "approvals_reviewer"):
+			return nil
+		}
+	}
+	return []string{"-c", `approvals_reviewer="user"`}
+}
+
 func codexInstantInterruptArgs(flagOn, restricted bool) []string {
 	if flagOn && !restricted {
 		return []string{"-c", "features.instant_interrupt=true"}

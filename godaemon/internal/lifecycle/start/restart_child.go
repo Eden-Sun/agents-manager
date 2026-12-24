@@ -203,6 +203,9 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 		slog.Info("子 agent 沒有可接續的 session，重啟後從新的對話開始", "bot", bot.Name)
 	}
 	args = append(args, codexPaneGuardArgs(bot.Kind)...)
+	if bot.Kind == "codex" && bot.AutoApprove == 0 {
+		args = append(args, codexReviewerPinArgs(*bot, args, s.cliVersionOutput(ctx, host, s.d.Effects.CodexVersionProbe(), "codex"))...)
+	}
 	if err := validateGrokLaunchArgs(bot.Kind, args); err != nil {
 		return "", err
 	}
