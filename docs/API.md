@@ -389,7 +389,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/read` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/bots/{id}/restart` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/recheck-status` | UserOrAgm（使用者與已登記 AGM 角色）。一般 Bot → 403 `user_only`。觸發既有的收件與對帳流程後回報終端狀態，見下方「重新偵測狀態」 |
-| POST | `/api/bots/{id}/member` | User 或同專案 expert manager；把 expert 專案留下的 child 原地轉成成員（同 id 寫進 config.toml、清 parent），body `{role?: executor|advisor|specialist, effort?, session_id?, track?}`（`role=specialist` 必帶 `track`，缺 → 400 `track_required`；與 PATCH／PUT role 同一條規則）；pane 不重啟，回 `needs_restart:true` |
+| POST | `/api/bots/{id}/member` | User 或同專案 expert manager；把 expert 專案留下的 child 原地轉成成員（同 id 寫進 config.toml、清 parent），body `{role?: executor|advisor|specialist, effort?, session_id?, track?}`（`role=specialist` 必帶 `track`，缺 → 400 `track_required`；與 PATCH／PUT role 同一條規則）；`session_id` 先過格式檢查：第一個字元必須是英數，agy 為英數與 `-`（≤64），grok 為英數、`-`、`_`（≤64），其他 kind 為 `?session=` 同一組（英數與 `-_.`，≤128）；不合（例如 `--…`、`..`）→ 400 `must be a plain session id for this bot's kind`；再檢查歸屬：有其他 bot 的 run 已記過同一個 session id → 409 `session_owned_by_other_bot`；沒有任何 run 記過的 id 只要格式合格就接受（這時無法證明來源，歸屬以「不屬於其他 bot」判定）；任一項不合都在寫 config.toml 與 DB 之前拒絕；pane 不重啟，回 `needs_restart:true` |
 | POST | `/api/projects/{id}/members` | User 或該 expert 專案的 manager；增聘頂層成員，body `{name, kind?, model?, effort?, identity?, role?, track?, fork_from?}`。kind／model／effort 由使用者或 manager 自行決定；`role` 為 `executor`（預設）、`advisor`（顧問；manager 可增聘，但只有 User 能收掉）或 `specialist`（後者必帶 `track`，缺 → 400 `track_required`），不自動啟動。role、track、`fork_from` 與 bot 在同一次 config.toml 寫入裡建立，失敗就整筆沒建。舊 body 的 `pool_entry` 退役並忽略 |
 | POST | `/api/projects/{id}/lineage` | User、同專案的 AGM role Bot、expert 專案的 manager（含代班中的副管理者）、母子模式專案的頂層 Bot；其他同專案 Bot 與 child 403 `role_required`；跨專案 403；登記一顆 active session |
 | POST | `/api/projects/{id}/lineage/advance` | User、同專案的 AGM role Bot、expert 專案的 manager（含代班中的副管理者）、母子模式專案的頂層 Bot；其他同專案 Bot 與 child 403 `role_required`；跨專案 403；前移檢查點 |
@@ -908,8 +908,8 @@ daemon 自己補（定時重試、下一則 prompt、回合 hook）；同一個 
 |---|---|
 | `"interrupted"` | 真的打斷了一個進行中的回合：send-now 鍵確定生效（herdr 收下，或 transcript 證明送出了） |
 | `"idle"` | 當下沒有回合在飛，照一般 Enter 送出（不需要插隊，也不檢查版本） |
-| `"steered"` | claude 2.1.281 以上（#2280）與 codex（issue #748，`[codex] instant_interrupt` 旗標開著才有）把字打進忙碌的 TUI、併進**同一個**進行中的回合：沒有打斷、沒有新回合，`turn_id` 是被 steer 的那一回合、`message_id` 是記在它底下的補充訊息（`sent_via=supplement`，附件與轉送來源也綁在這一則上），`delivery` 照證據是 `ok`／`unverified`／`unknown`：`ok`＝證據證明進了框；`unverified`＝送出鍵生效、框已清空，只是沒有證據（claude steer，#2290）；`unknown`＝不確定有沒有送到（鍵沒回應、確認讀不到等）。steered 的 `unverified`／`unknown` 都**不改寫進行中回合的 `delivery`、不鎖輸入框**（`unknown` 只回一句提示）；一般送出的 `unknown` 仍照舊鎖框 |
-| `"not_sent"` | 只限打斷路徑（claude 2.1.275～2.1.280）：send-now 鍵沒有生效（打字沒回應、打完框是空的、herdr 拒收那顆鍵）：進行中的回合照常，這一則 `delivery:"failed"`，字可能還留在終端的輸入框。steer 路徑（2.1.281 以上）的同一種情況不會回 `not_sent`，改回可重試的 409 `sent:false`（見下） |
+| `"steered"` | claude 2.1.281 以上（#2280）與 codex（issue #748，`[codex] instant_interrupt` 旗標開著才有）把字打進忙碌的 TUI、併進**同一個**進行中的回合：沒有打斷、沒有新回合，`turn_id` 是被 steer 的那一回合、`message_id` 是記在它底下的補充訊息（`sent_via=supplement`，附件與轉送來源也綁在這一則上），`delivery` 照證據是 `ok`／`unverified`／`unknown`：`ok`＝證據證明進了框；`unverified`＝送出鍵生效、框已清空，只是沒有證據（claude steer，#2290）；`unknown`＝不確定有沒有送到（鍵沒回應、打字沒回應、確認讀不到等）。打字沒回應時字可能已經進了框，所以不回可重試的 409、同一個 request id 也不重打字。steered 的 `unverified`／`unknown` 都**不改寫進行中回合的 `delivery`、不鎖輸入框**（`unknown` 只回一句提示）；一般送出的 `unknown` 仍照舊鎖框 |
+| `"not_sent"` | 只限打斷路徑（claude 2.1.275～2.1.280）：send-now 鍵沒有生效（打字沒回應、打完框是空的、herdr 拒收那顆鍵）：進行中的回合照常，這一則 `delivery:"failed"`，字可能還留在終端的輸入框。steer 路徑（2.1.281 以上）不會回 `not_sent`：打字沒回應收成 `unknown`（見上）；打完框是空的、herdr 拒收那顆鍵改回可重試的 409 `sent:false`（見下） |
 | `"unknown"` | 不知道 send-now 鍵有沒有生效：進行中的回合**不收**、等證據，這一則 `delivery:"unknown"`（turn 本身是 failed，不佔 in-flight） |
 
 送出鍵之前就被擋下（框裡有字——marker 那一列只有空白不算，那是終端留下的 padding；讀不到、herdr 拒收打字 `pane_send_refused`）→ 可重試的 `409 {"sent":false}`、不留任何列，進行中的回合不動。

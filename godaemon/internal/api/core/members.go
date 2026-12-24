@@ -10,7 +10,9 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -302,6 +304,19 @@ func adoptMember(ctx context.Context, rt *Runtime, id string, p auth.Principal, 
 		}
 		track = &t
 	}
+	session, hasSession := trimmedNonEmpty(b.SessionID)
+	if hasSession {
+		if !validAdoptSession(child.Kind, session) {
+			return nil, bad("`session_id` must be a plain session id for this bot's kind")
+		}
+		owned, err := sessionOwnedElsewhere(ctx, rt.Store, id, session)
+		if err != nil {
+			return nil, up(err)
+		}
+		if owned {
+			return nil, conflict("session_owned_by_other_bot", map[string]any{"reason": "session_owned_by_other_bot"})
+		}
+	}
 	if !lcaux.ValidBotName(child.Name) {
 		return nil, bad("bot name: " + config.BotNameRule)
 	}
@@ -351,6 +366,35 @@ func adoptMember(ctx context.Context, rt *Runtime, id string, p auth.Principal, 
 	}
 	emitBotChanged(settled, rt, id)
 	return map[string]any{"bot_id": id, "member": true, "needs_restart": true}, nil
+}
+
+func validAdoptSession(kind, session string) bool {
+	if session == "" || strings.ContainsAny(session[:1], "-._") {
+		return false
+	}
+	switch kinds.Harness(kind) {
+	case "agy":
+		return transcript.AgyValidSessionID(session)
+	case "grok":
+		return transcript.ValidSessionID(session)
+	}
+	return validPlainSession(session)
+}
+
+func sessionOwnedElsewhere(ctx context.Context, s *db.CoreStore, botID, session string) (bool, error) {
+	var n int64
+	err := s.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT COUNT(*) FROM runs WHERE native_session_id = ? AND bot_id <> ?", session, botID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if rows.Next() {
+			return rows.Scan(&n)
+		}
+		return rows.Err()
+	})
+	return n > 0, err
 }
 
 func memberConfigMessage(err error) string {
