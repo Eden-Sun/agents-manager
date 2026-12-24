@@ -321,3 +321,127 @@ func TestLocalEditorStopsReadingADirectoryOnceItPassesTheOutputLimit(t *testing.
 		t.Fatalf("read %d entries in %d batches; the listing must stop at the first batch past %d bytes", read, batches, maxOutput)
 	}
 }
+
+func TestLocalEditorAtomicReplaceKeepsModeAndChangesInode(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "f.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	var before unix.Stat_t
+	if err := unix.Stat(target, &before); err != nil {
+		t.Fatal(err)
+	}
+	l := newLocalFor(t, dir, &fakeSandbox{})
+	mustEdit(t, l, map[string]any{"command": "str_replace", "path": "f.txt", "old_str": "two", "new_str": "TWO"})
+	var after unix.Stat_t
+	if err := unix.Stat(target, &after); err != nil {
+		t.Fatal(err)
+	}
+	if after.Dev == before.Dev && after.Ino == before.Ino {
+		t.Fatal("replace must swap in a new inode")
+	}
+	if after.Mode&0o777 != 0o640 {
+		t.Fatalf("mode = %o; want 640", after.Mode&0o777)
+	}
+	if raw, _ := os.ReadFile(target); string(raw) != "one\nTWO\n" {
+		t.Fatalf("content = %q", raw)
+	}
+	if got := dirNames(t, dir); got != "f.txt" {
+		t.Fatalf("edit left entries behind: %v", got)
+	}
+}
+
+func TestLocalEditorViewIgnoresAppendDuringRead(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "log.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appendOnce := func() {
+		f, err := os.OpenFile(target, os.O_WRONLY|os.O_APPEND, 0)
+		if err != nil {
+			return
+		}
+		_, _ = f.WriteString("three\n")
+		_ = f.Close()
+	}
+	prev := duringLocalRead
+	duringLocalRead = appendOnce
+	t.Cleanup(func() { duringLocalRead = prev })
+	l := newLocalFor(t, dir, &fakeSandbox{})
+	if got := mustEdit(t, l, map[string]any{"command": "view", "path": "log.txt"}); got != "1\tone\n2\ttwo\n" {
+		t.Fatalf("view during append = %q", got)
+	}
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edit(t, l, map[string]any{"command": "str_replace", "path": "log.txt", "old_str": "two", "new_str": "TWO"}); err == nil || err.Error() != "file changed during edit" {
+		t.Fatalf("edit during append error = %v; want file changed during edit", err)
+	}
+	if raw, _ := os.ReadFile(target); string(raw) != "one\ntwo\nthree\n" {
+		t.Fatalf("appended content = %q", raw)
+	}
+	if got := dirNames(t, dir); got != "log.txt" {
+		t.Fatalf("edit left entries behind: %v", got)
+	}
+}
+
+func TestLocalEditorWritableFileInReadOnlyDirStillUpdates(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(sub, "f.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var before unix.Stat_t
+	if err := unix.Stat(target, &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sub, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
+	l := newLocalFor(t, dir, &fakeSandbox{})
+	mustEdit(t, l, map[string]any{"command": "str_replace", "path": "sub/f.txt", "old_str": "two", "new_str": "TWO"})
+	if raw, _ := os.ReadFile(target); string(raw) != "one\nTWO\n" {
+		t.Fatalf("content = %q", raw)
+	}
+	var after unix.Stat_t
+	if err := unix.Stat(target, &after); err != nil {
+		t.Fatal(err)
+	}
+	if after.Dev != before.Dev || after.Ino != before.Ino {
+		t.Fatal("read-only dir edit must keep the same inode (in-place copy)")
+	}
+	if got := dirNames(t, sub); got != "f.txt" {
+		t.Fatalf("edit left entries behind: %v", got)
+	}
+}
+
+func TestLocalEditorRejectsChangeDuringEdit(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "f.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prev := beforeAtomicReplace
+	beforeAtomicReplace = func() {
+		_ = os.WriteFile(target, []byte("changed externally\n"), 0o644)
+	}
+	t.Cleanup(func() { beforeAtomicReplace = prev })
+	l := newLocalFor(t, dir, &fakeSandbox{})
+	_, err := edit(t, l, map[string]any{"command": "str_replace", "path": "f.txt", "old_str": "two", "new_str": "TWO"})
+	if err == nil || err.Error() != "file changed during edit" {
+		t.Fatalf("error = %v; want file changed during edit", err)
+	}
+	if raw, _ := os.ReadFile(target); string(raw) != "changed externally\n" {
+		t.Fatalf("external change overwritten: %q", raw)
+	}
+	if got := dirNames(t, dir); got != "f.txt" {
+		t.Fatalf("rejected edit left entries behind: %v", got)
+	}
+}

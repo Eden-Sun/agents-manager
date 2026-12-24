@@ -407,3 +407,26 @@ func seedOccurrenceAt(t *testing.T, store *db.CoreStore, s *Schedule, id, at str
 	}
 	return o
 }
+
+func TestDryRunUnknownPausesTheRealScheduleAndSaysSoEvenWhenNoticeIsNone(t *testing.T) {
+	store, _ := testdb.ShadowStore(t, baseSeed)
+	s := seedSchedule(t, store, "s1")
+	exec(t, store, "UPDATE schedules SET notify='none' WHERE id='s1'")
+	seedOccurrence(t, store, s, "o1")
+	exec(t, store, "UPDATE schedule_occurrences SET source='dry_run' WHERE id='o1'")
+	insertTurn(t, store, "t1", "failed", "unknown", nil)
+	queue(t, store, "o1", "t1")
+	ts := settleAt(t, store, "2026-12-02T09:01:00.000Z")
+	if len(ts) != 1 || ts[0].Outcome != "unknown" {
+		t.Fatalf("transitions = %+v", ts)
+	}
+	if got := getSched(t, store, "s1"); got.Enabled != 0 {
+		t.Fatalf("enabled = %d，試跑 unknown 仍要暫停正式排程", got.Enabled)
+	}
+	if !WantsNotice(ts[0].Notify, ts[0].Outcome) {
+		t.Fatalf("試跑 unknown 暫停了正式排程，必須通知：notify=%q", ts[0].Notify)
+	}
+	if ts[0].Error == nil || !strings.Contains(*ts[0].Error, "暫停正式排程") {
+		t.Fatalf("通知要講明為什麼暫停：%v", ts[0].Error)
+	}
+}

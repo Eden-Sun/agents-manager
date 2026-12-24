@@ -138,6 +138,10 @@ func settleOne(ctx context.Context, store *db.CoreStore, occ Occurrence, now str
 	if next == "" {
 		return nil, nil
 	}
+	if next == "unknown" && occ.Source == "dry_run" {
+		msg := "試跑的送出結果不明，已暫停正式排程（不會自動重送）；確認後再手動啟用"
+		errTxt = &msg
+	}
 	if asksModel(next, limit, reply, model) && !mayAsk() {
 		return nil, nil
 	}
@@ -225,6 +229,9 @@ func settleOne(ctx context.Context, store *db.CoreStore, occ Occurrence, now str
 		notify := sched.Notify
 		if dryRun {
 			notify = "none"
+			if next == "unknown" {
+				notify = "failure"
+			}
 		}
 		tr = Transition{
 			ScheduleID: sched.ID, ScheduleName: sched.Name, ScheduleCode: sched.Code(), ProjectID: sched.ProjectID,

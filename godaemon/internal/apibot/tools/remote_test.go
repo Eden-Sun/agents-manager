@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -257,28 +258,32 @@ func TestReadAndWriteScriptsRoundTripThroughSh(t *testing.T) {
 		t.Helper()
 		return parseWriteReply(runShWithStdin(t, script, data))
 	}
-	if err := write(createScript(proj, "sub/new.txt"), "hi\n"); err != nil {
+	if err := write(createScript(proj, "sub/new.txt", len("hi\n")), "hi\n"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(proj, "sub", "new.txt")); string(got) != "hi\n" {
 		t.Fatalf("created content = %q", got)
 	}
-	if err := write(createScript(proj, "f.txt"), "clobber"); err == nil {
+	if err := write(createScript(proj, "f.txt", len("clobber")), "clobber"); err == nil {
 		t.Fatal("create must not overwrite")
 	}
 	if got, _ := os.ReadFile(filepath.Join(proj, "f.txt")); string(got) != "one\ntwo\n" {
 		t.Fatalf("existing file changed: %q", got)
 	}
-	if err := write(createScript(proj, "no/dir/x"), "x"); err == nil {
+	if err := write(createScript(proj, "no/dir/x", 1), "x"); err == nil {
 		t.Fatal("create without parent must fail")
 	}
-	if err := write(replaceScript(proj, "f.txt"), "three\n"); err != nil {
+	fpReply, err := read("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := write(replaceScript(proj, "f.txt", len("three\n"), fpReply.fp), "three\n"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(proj, "f.txt")); string(got) != "three\n" {
 		t.Fatalf("replaced content = %q", got)
 	}
-	if err := write(replaceScript(proj, "ghost"), "x"); err == nil {
+	if err := write(replaceScript(proj, "ghost", 1, ""), "x"); err == nil {
 		t.Fatal("replace of a missing file must fail")
 	}
 	if _, err := os.Stat(filepath.Join(proj, "ghost")); err == nil {
@@ -646,5 +651,460 @@ func TestInsertLineAcceptsPlainFloatInput(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(filepath.Join(proj, "f.txt")); string(got) != "one\nN\ntwo\n" {
 		t.Fatalf("edited content = %q", got)
+	}
+}
+
+type truncatingPort struct{ *shellPort }
+
+func (p truncatingPort) Exec(ctx context.Context, fence ports.HostFence, cmd string, stdin []byte) (ports.ExecResult, error) {
+	if len(stdin) > 1 {
+		stdin = stdin[:len(stdin)/2]
+	}
+	return p.shellPort.Exec(ctx, fence, cmd, stdin)
+}
+
+type changingPort struct {
+	*shellPort
+	path string
+	data string
+	done bool
+}
+
+func (p *changingPort) Exec(ctx context.Context, fence ports.HostFence, cmd string, stdin []byte) (ports.ExecResult, error) {
+	if stdin != nil && !p.done {
+		p.done = true
+		if err := os.WriteFile(p.path, []byte(p.data), 0o644); err != nil {
+			return ports.ExecResult{}, err
+		}
+	}
+	return p.shellPort.Exec(ctx, fence, cmd, stdin)
+}
+
+func dirNames(t *testing.T, dir string) string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return strings.Join(names, ",")
+}
+
+func TestRemoteEditCutTransferLeavesOriginalIntact(t *testing.T) {
+	proj := t.TempDir()
+	if err := os.WriteFile(filepath.Join(proj, "f.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestRemote(t, proj, truncatingPort{&shellPort{}}, true)
+	ctx := context.Background()
+	if _, err := r.Execute(ctx, Call{Name: editorTool, Input: decodeInput(t, `{"command":"str_replace","path":"f.txt","old_str":"two","new_str":"TWO"}`)}); err == nil {
+		t.Fatal("a cut transfer must fail")
+	}
+	if got, _ := os.ReadFile(filepath.Join(proj, "f.txt")); string(got) != "one\ntwo\n" {
+		t.Fatalf("cut transfer changed the original: %q", got)
+	}
+	if got := dirNames(t, proj); got != "f.txt" {
+		t.Fatalf("cut transfer left entries behind: %v", got)
+	}
+	if _, err := r.Execute(ctx, Call{Name: editorTool, Input: decodeInput(t, `{"command":"create","path":"new.txt","file_text":"created-content\n"}`)}); err == nil {
+		t.Fatal("a cut create must fail")
+	}
+	if _, err := os.Lstat(filepath.Join(proj, "new.txt")); err == nil {
+		t.Fatal("cut create left a partial file")
+	}
+	if got := dirNames(t, proj); got != "f.txt" {
+		t.Fatalf("cut create left entries behind: %v", got)
+	}
+}
+
+func TestRemoteEditRejectsTargetChangedAfterRead(t *testing.T) {
+	proj := t.TempDir()
+	target := filepath.Join(proj, "f.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	port := &changingPort{shellPort: &shellPort{}, path: target, data: "changed externally\n"}
+	r := newTestRemote(t, proj, port, true)
+	_, err := r.Execute(context.Background(), Call{Name: editorTool, Input: decodeInput(t, `{"command":"str_replace","path":"f.txt","old_str":"two","new_str":"TWO"}`)})
+	if err == nil || err.Error() != "file changed during edit" {
+		t.Fatalf("error = %v; want file changed during edit", err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "changed externally\n" {
+		t.Fatalf("external change overwritten: %q", got)
+	}
+	if got := dirNames(t, proj); got != "f.txt" {
+		t.Fatalf("rejected edit left entries behind: %v", got)
+	}
+}
+
+func TestRemoteEditThroughSymlinkKeepsLinkAndUpdatesTarget(t *testing.T) {
+	proj := t.TempDir()
+	sub := filepath.Join(proj, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(sub, "real.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(proj, "link.txt")
+	if err := os.Symlink("sub/real.txt", link); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestRemote(t, proj, &shellPort{}, true)
+	if out, err := r.Execute(context.Background(), Call{Name: editorTool, Input: decodeInput(t, `{"command":"str_replace","path":"link.txt","old_str":"two","new_str":"TWO"}`)}); err != nil || out != "updated" {
+		t.Fatalf("str_replace through symlink: %q, %v", out, err)
+	}
+	st, err := os.Lstat(link)
+	if err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("link.txt is no longer a symlink: %v %v", st, err)
+	}
+	if dest, _ := os.Readlink(link); dest != "sub/real.txt" {
+		t.Fatalf("link target = %q; want sub/real.txt", dest)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "one\nTWO\n" {
+		t.Fatalf("target content = %q", got)
+	}
+	info, err := os.Stat(target)
+	if err != nil || info.Mode().Perm() != 0o640 {
+		t.Fatalf("target mode = %v, %v; want 640", info.Mode(), err)
+	}
+	if got := dirNames(t, proj); got != "link.txt,sub" {
+		t.Fatalf("project entries changed: %v", got)
+	}
+	if got := dirNames(t, sub); got != "real.txt" {
+		t.Fatalf("target dir entries changed: %v", got)
+	}
+}
+
+func TestEditorScriptsRunUnderDashAndBash(t *testing.T) {
+	for _, shell := range []string{"dash", "bash"} {
+		shell := shell
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not available", shell)
+			}
+			proj := t.TempDir()
+			sub := filepath.Join(proj, "sub")
+			if err := os.Mkdir(sub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(sub, "real.txt")
+			if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("sub/real.txt", filepath.Join(proj, "link.txt")); err != nil {
+				t.Fatal(err)
+			}
+			script := func(s string) string {
+				t.Helper()
+				cmd := exec.Command(shell, "-s")
+				cmd.Stdin = strings.NewReader(s)
+				var out bytes.Buffer
+				cmd.Stdout = &out
+				if err := cmd.Run(); err != nil {
+					t.Fatalf("%s script must exit 0: %v", shell, err)
+				}
+				return out.String()
+			}
+			withStdin := func(s, data string) string {
+				t.Helper()
+				cmd := exec.Command(shell, "-c", s)
+				cmd.Stdin = strings.NewReader(data)
+				var out bytes.Buffer
+				cmd.Stdout = &out
+				if err := cmd.Run(); err != nil {
+					t.Fatal(err)
+				}
+				return out.String()
+			}
+			reply, err := parseReadReply(script(readScript(proj, "link.txt")))
+			if err != nil || reply.kind != readFile {
+				t.Fatalf("read through symlink: %+v, %v", reply, err)
+			}
+			if err := parseWriteReply(withStdin(replaceScript(proj, "link.txt", len("one\nTWO\n"), reply.fp), "one\nTWO\n")); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(target); string(got) != "one\nTWO\n" {
+				t.Fatalf("target content = %q", got)
+			}
+			if st, err := os.Lstat(filepath.Join(proj, "link.txt")); err != nil || st.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("link.txt is no longer a symlink: %v, %v", st, err)
+			}
+			if err := parseWriteReply(withStdin(createScript(proj, "sub/new.txt", len("hi\n")), "hi\n")); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(filepath.Join(proj, "sub", "new.txt")); string(got) != "hi\n" {
+				t.Fatalf("created content = %q", got)
+			}
+			if got := dirNames(t, sub); got != "new.txt,real.txt" {
+				t.Fatalf("target dir entries changed: %v", got)
+			}
+		})
+	}
+}
+
+func TestRemoteEditReadOnlyTargetFailsAndStaysIntact(t *testing.T) {
+	proj := t.TempDir()
+	target := filepath.Join(proj, "f.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestRemote(t, proj, &shellPort{}, true)
+	_, err := r.Execute(context.Background(), Call{Name: editorTool, Input: decodeInput(t, `{"command":"str_replace","path":"f.txt","old_str":"two","new_str":"TWO"}`)})
+	if err == nil || err.Error() != "file write failed" {
+		t.Fatalf("error = %v; want file write failed", err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "one\ntwo\n" {
+		t.Fatalf("read-only target changed: %q", got)
+	}
+	if st, _ := os.Stat(target); st.Mode().Perm() != 0o444 {
+		t.Fatalf("mode = %o; want 444", st.Mode().Perm())
+	}
+	if got := dirNames(t, proj); got != "f.txt" {
+		t.Fatalf("failed edit left entries behind: %v", got)
+	}
+}
+
+func TestRemoteEditWritableFileInReadOnlyDirUsesInPlaceCopy(t *testing.T) {
+	proj := t.TempDir()
+	sub := filepath.Join(proj, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(sub, "f.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sub, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
+	r := newTestRemote(t, proj, &shellPort{}, true)
+	if out, err := r.Execute(context.Background(), Call{Name: editorTool, Input: decodeInput(t, `{"command":"str_replace","path":"sub/f.txt","old_str":"two","new_str":"TWO"}`)}); err != nil || out != "updated" {
+		t.Fatalf("str_replace in read-only dir: %q, %v", out, err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "one\nTWO\n" {
+		t.Fatalf("content = %q", got)
+	}
+	if got := dirNames(t, sub); got != "f.txt" {
+		t.Fatalf("edit left entries behind: %v", got)
+	}
+}
+
+func TestRemoteEditHardLinkedFileUsesInPlaceCopy(t *testing.T) {
+	proj := t.TempDir()
+	target := filepath.Join(proj, "f.txt")
+	other := filepath.Join(proj, "other.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(target, other); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestRemote(t, proj, &shellPort{}, true)
+	if out, err := r.Execute(context.Background(), Call{Name: editorTool, Input: decodeInput(t, `{"command":"str_replace","path":"f.txt","old_str":"two","new_str":"TWO"}`)}); err != nil || out != "updated" {
+		t.Fatalf("str_replace hard-linked file: %q, %v", out, err)
+	}
+	for _, p := range []string{target, other} {
+		if got, _ := os.ReadFile(p); string(got) != "one\nTWO\n" {
+			t.Fatalf("%s content = %q", p, got)
+		}
+	}
+	if got := dirNames(t, proj); got != "f.txt,other.txt" {
+		t.Fatalf("edit left entries behind: %v", got)
+	}
+}
+
+func TestEditorCreateFallsBackWhenLinkFailsAndTrapCleansTemp(t *testing.T) {
+	for _, shell := range []string{"dash", "bash"} {
+		shell := shell
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not available", shell)
+			}
+			proj := t.TempDir()
+			stub := filepath.Join(proj, "stub")
+			if err := os.Mkdir(stub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(stub, "ln"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			runWith := func(script, data string) string {
+				t.Helper()
+				cmd := exec.Command(shell, "-c", script)
+				cmd.Stdin = strings.NewReader(data)
+				cmd.Env = append(os.Environ(), "PATH="+stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+				var out bytes.Buffer
+				cmd.Stdout = &out
+				if err := cmd.Run(); err != nil {
+					t.Fatal(err)
+				}
+				return out.String()
+			}
+			if err := parseWriteReply(runWith(createScript(proj, "new.txt", len("hi\n")), "hi\n")); err != nil {
+				t.Fatalf("create without hard links: %v", err)
+			}
+			if got, _ := os.ReadFile(filepath.Join(proj, "new.txt")); string(got) != "hi\n" {
+				t.Fatalf("created content = %q", got)
+			}
+			if err := parseWriteReply(runWith(createScript(proj, "new.txt", len("again\n")), "again\n")); err == nil {
+				t.Fatal("second create must not overwrite")
+			}
+			if got, _ := os.ReadFile(filepath.Join(proj, "new.txt")); string(got) != "hi\n" {
+				t.Fatalf("existing file overwritten: %q", got)
+			}
+			if got := dirNames(t, proj); got != "new.txt,stub" {
+				t.Fatalf("create left entries behind: %v", got)
+			}
+		})
+	}
+}
+
+func TestReplaceScriptTrapRemovesTempWhenShellIsKilled(t *testing.T) {
+	for _, shell := range []string{"dash", "bash"} {
+		shell := shell
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not available", shell)
+			}
+			proj := t.TempDir()
+			target := filepath.Join(proj, "f.txt")
+			if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			readCmd := exec.Command(shell, "-s")
+			readCmd.Stdin = strings.NewReader(readScript(proj, "f.txt"))
+			var readOut bytes.Buffer
+			readCmd.Stdout = &readOut
+			if err := readCmd.Run(); err != nil {
+				t.Fatal(err)
+			}
+			reply, err := parseReadReply(readOut.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(shell, "-c", replaceScript(proj, "f.txt", len("one\nTWO\n"), reply.fp))
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			go func() {
+				_, _ = stdin.Write([]byte("one\n"))
+				time.Sleep(300 * time.Millisecond)
+			}()
+			time.Sleep(500 * time.Millisecond)
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			_ = stdin.Close()
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatalf("%s shell did not exit after TERM", shell)
+			}
+			time.Sleep(300 * time.Millisecond)
+			if got, _ := os.ReadFile(target); string(got) != "one\ntwo\n" {
+				t.Fatalf("killed transfer changed the original: %q", got)
+			}
+			if got := dirNames(t, proj); got != "f.txt" {
+				t.Fatalf("killed shell left entries behind: %v", got)
+			}
+		})
+	}
+}
+
+func TestReplaceScriptKilledBeforeTheInPlaceCopyKeepsTheOriginal(t *testing.T) {
+	for _, shell := range []string{"dash", "bash"} {
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not available", shell)
+			}
+			proj := t.TempDir()
+			target := filepath.Join(proj, "f.txt")
+			if err := os.WriteFile(target, []byte("one\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Link(target, filepath.Join(proj, "g.txt")); err != nil {
+				t.Fatal(err)
+			}
+			copyLine := "cat -- \"$t\" > \"$p\" ||"
+			script := replaceScript(proj, "f.txt", len("TWO\n"), "")
+			if strings.Count(script, copyLine) != 1 {
+				t.Fatalf("in-place copy line not found once:\n%s", script)
+			}
+			cmd := exec.Command(shell, "-c", strings.Replace(script, copyLine, "kill -TERM $$\n"+copyLine, 1))
+			cmd.Stdin = strings.NewReader("TWO\n")
+			out, _ := cmd.CombinedOutput()
+			if strings.Contains(string(out), "AM_OK") {
+				t.Fatalf("a killed write reported success: %s", out)
+			}
+			if got, _ := os.ReadFile(target); string(got) != "one\n" {
+				t.Fatalf("a killed write changed the original: %q", got)
+			}
+			if got := dirNames(t, proj); got != "f.txt,g.txt" && got != "f.txt g.txt" {
+				t.Fatalf("a killed write left entries behind: %v", got)
+			}
+		})
+	}
+}
+
+func TestReplaceScriptKeepsTheContentWhenTheModeHidesTheTempFromItsOwner(t *testing.T) {
+	for _, shell := range []string{"dash", "bash"} {
+		t.Run(shell, func(t *testing.T) {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Skipf("%s not available", shell)
+			}
+			proj := t.TempDir()
+			target := filepath.Join(proj, "f.txt")
+			if err := os.WriteFile(target, []byte("one\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(target, 0o200); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(shell, "-c", "mv() { return 1; }\n"+replaceScript(proj, "f.txt", len("TWO\n"), ""))
+			cmd.Stdin = strings.NewReader("TWO\n")
+			out, err := cmd.CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "AM_OK") {
+				t.Fatalf("in-place copy failed: %v %s", err, out)
+			}
+			if err := os.Chmod(target, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(target); string(got) != "TWO\n" {
+				t.Fatalf("content = %q", got)
+			}
+		})
+	}
+}
+
+func TestRemoteEditKeepsPermissionsAndLeavesNoTemp(t *testing.T) {
+	proj := t.TempDir()
+	target := filepath.Join(proj, "f.txt")
+	if err := os.WriteFile(target, []byte("one\ntwo\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	r := newTestRemote(t, proj, &shellPort{}, true)
+	if out, err := r.Execute(context.Background(), Call{Name: editorTool, Input: decodeInput(t, `{"command":"str_replace","path":"f.txt","old_str":"two","new_str":"TWO"}`)}); err != nil || out != "updated" {
+		t.Fatalf("str_replace: %q, %v", out, err)
+	}
+	st, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o640 {
+		t.Fatalf("mode = %o; want 640", st.Mode().Perm())
+	}
+	if got := dirNames(t, proj); got != "f.txt" {
+		t.Fatalf("edit left entries behind: %v", got)
 	}
 }
