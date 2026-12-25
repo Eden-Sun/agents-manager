@@ -7,7 +7,10 @@ import { clearMarkdownCache, markdownCacheStats, renderMarkdown } from '../lib/m
 import { markdownComponents } from '../lib/markdownComponents'
 import { SafeMarkdown } from './SafeMarkdown'
 
-before(setupDom)
+before(async () => {
+  await setupDom()
+  await import('./SafeMarkdownContent')
+})
 beforeEach(clearMarkdownCache)
 afterEach(async () => {
   await unmountAll()
