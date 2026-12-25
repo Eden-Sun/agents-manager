@@ -3,6 +3,8 @@ package voicecall
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -80,6 +82,7 @@ type fakeBots struct {
 	locked   bool
 	onEnter  func(b *fakeBots)
 	noHangUp bool
+	tools    ToolState
 }
 
 func newBots() *fakeBots {
@@ -93,7 +96,7 @@ func (b *fakeBots) sent() []string { b.mu.Lock(); defer b.mu.Unlock(); return sl
 func (b *fakeBots) Bot(context.Context, string) (Bot, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return Bot{RunID: b.run, Voice: b.voice, Running: b.running, Blocked: b.blocked}, nil
+	return Bot{RunID: b.run, Voice: b.voice, Running: b.running, Blocked: b.blocked, Tools: b.tools}, nil
 }
 
 func (b *fakeBots) Lock(context.Context, string) (func(), error) {
@@ -486,5 +489,51 @@ func TestLeftoverHangUp(t *testing.T) {
 	}
 	if !s.HangUpLeftover(context.Background(), Owner{BotID: "b1", RunID: "r1"}) || !slices.Equal(b.sent(), []string{"ctrl+x h"}) {
 		t.Fatalf("keys %v", b.sent())
+	}
+}
+
+func TestTheCallSaysWhenToolsAreBlocked(t *testing.T) {
+	for _, state := range []ToolState{ToolsUnknown, ToolsAllowed, ToolsBlocked} {
+		b := newBots()
+		b.tools = state
+		s, _ := newService(b)
+		c, l, no := s.Start(context.Background(), "b1")
+		if no != nil {
+			t.Fatal(no)
+		}
+		c.Detach(l)
+		if _, l, no = s.Resume("b1", c.ID); no != nil {
+			t.Fatal(no)
+		}
+		told := false
+		for range 2 {
+			select {
+			case e := <-l.Events:
+				told = told || e == Notice{Type: "notice", Code: "tools_blocked"}
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		if told != (state == ToolsBlocked) {
+			t.Errorf("state %d: told %v", state, told)
+		}
+		s.Shutdown(5 * time.Second)
+	}
+}
+
+func TestReadToolState(t *testing.T) {
+	dir := t.TempDir()
+	for body, want := range map[string]ToolState{
+		"": ToolsUnknown, "{": ToolsUnknown, `{"voiceRequestsWhileLocked":true}`: ToolsAllowed,
+		`{"voiceRequestsWhileLocked":false}`: ToolsBlocked, `{"theme":"auto"}`: ToolsBlocked,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := ReadToolState(dir); got != want {
+			t.Errorf("%q: %d", body, got)
+		}
+	}
+	if ReadToolState(filepath.Join(dir, "none")) != ToolsUnknown {
+		t.Error("a missing file is not a known state")
 	}
 }
