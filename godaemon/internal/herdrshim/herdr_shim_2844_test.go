@@ -115,3 +115,31 @@ func TestHerdrShimDaemonBaseStripsTrailingSlash(t *testing.T) {
 	}
 }
 
+func TestHerdrShimAgentStartNameSkipsUnknownFlagValue(t *testing.T) {
+	s := setupShim2844(t)
+	env := append(s.baseEnv(),
+		"AM_BOT_ID=fakebot",
+		"AM_BOT_TOKEN=faketoken",
+		"AM_AGENT_NAME=parent",
+		"AM_KIND=claude",
+		"AM_DAEMON_URL="+s.stub.URL,
+	)
+	out, calls, err := s.run(t, env, "agent", "start", "--future-flag", "future-value", "review", "--kind", "claude", "--pane", "p1")
+	if err != nil {
+		t.Fatalf("agent start with unknown flag before name failed: %v\n%s\ncalls:\n%s", err, out, calls)
+	}
+	if !strings.Contains(calls, "agent start --future-flag future-value parent-review --kind claude --pane p1") {
+		t.Fatalf("name must be parent-review, calls:\n%s", calls)
+	}
+	if strings.Contains(calls, "parent-future-value") {
+		t.Fatalf("flag value must not be treated as the child name, calls:\n%s", calls)
+	}
+	out, calls, err = s.run(t, env, "agent", "start", "--kind=claude", "review", "--pane", "p1")
+	if err != nil {
+		t.Fatalf("agent start with --kind= form failed: %v\n%s\ncalls:\n%s", err, out, calls)
+	}
+	if !strings.Contains(calls, "--kind=claude parent-review --pane p1") {
+		t.Fatalf("name after --kind= form must be parent-review, calls:\n%s", calls)
+	}
+}
+

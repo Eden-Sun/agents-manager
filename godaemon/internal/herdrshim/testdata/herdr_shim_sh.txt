@@ -693,20 +693,26 @@ am_agent_start() {
                 --no-daemon) _has_no_daemon=1 ;;
             esac
         elif [ "$_named" = 0 ]; then
+            _skip_name=0
             case "$_prev" in
-                --kind | --pane | --timeout) : ;;
-                *)
-                    case "$_a" in
-                        --) _stop=1 ;;
-                        -*) : ;;
-                        *)
-                            _a=$(am_child_name "$_a") || exit $?
-                            _child_name=$_a
-                            _named=1
-                            ;;
+                -*)
+                    case "$_prev" in
+                        *=*) ;;
+                        *) _skip_name=1 ;;
                     esac
                     ;;
             esac
+            if [ "$_skip_name" = 0 ]; then
+                case "$_a" in
+                    --) _stop=1 ;;
+                    -*) : ;;
+                    *)
+                        _a=$(am_child_name "$_a") || exit $?
+                        _child_name=$_a
+                        _named=1
+                        ;;
+                esac
+            fi
         else
             case "$_a" in
                 --) _stop=1 ;;
