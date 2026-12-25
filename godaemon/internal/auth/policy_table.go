@@ -92,7 +92,7 @@ var botRoutePolicies = []routePolicy{
 	{"POST", "/api/projects/{id}/schedules/rebind", policyUserOnly},
 	{"GET", "/api/schedules/holidays", policyUserOnly},
 	{"GET", "/api/schedules/{id}", policyUserOrSameProjectBot},
-	{"PATCH", "/api/schedules/{id}", policyUserOnly},
+	{"PATCH", "/api/schedules/{id}", policyUserOrAgm},
 	{"DELETE", "/api/schedules/{id}", policyUserOnly},
 	{"POST", "/api/schedules/{id}/run", policyUserOnly},
 	{"GET", "/api/schedules/{id}/history", policyUserOrSameProjectBot},

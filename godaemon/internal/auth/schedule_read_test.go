@@ -71,11 +71,11 @@ func TestAnUnknownScheduleIsRefusedWithoutSayingItDoesNotExist(t *testing.T) {
 	}
 }
 
-func TestNoBotWritesSchedulesNotEvenTheFleet(t *testing.T) {
+func TestNoBotWritesSchedulesExceptAgmPatchTiming(t *testing.T) {
 	rv, as := scheduleResolver(t)
 	for _, c := range [][2]string{
 		{http.MethodPost, "/api/projects/pa/schedules"}, {http.MethodPost, "/api/projects/pa/schedules/rebind"},
-		{http.MethodPatch, "/api/schedules/sch-read"}, {http.MethodDelete, "/api/schedules/sch-read"}, {http.MethodPost, "/api/schedules/sch-read/run"},
+		{http.MethodDelete, "/api/schedules/sch-read"}, {http.MethodPost, "/api/schedules/sch-read/run"},
 	} {
 		for _, id := range []string{"bot-a", "sched-owner", "kid", "agm", "responder", "operator"} {
 			if rec := call(rv, c[0], c[1], as(id)); rec.Code != http.StatusForbidden {
@@ -85,6 +85,19 @@ func TestNoBotWritesSchedulesNotEvenTheFleet(t *testing.T) {
 		if rec := call(rv, c[0], c[1], userHeaders()); rec.Code != http.StatusOK {
 			t.Errorf("user %s %s = %d", c[0], c[1], rec.Code)
 		}
+	}
+	for _, id := range []string{"agm", "responder"} {
+		if rec := call(rv, http.MethodPatch, "/api/schedules/sch-read", as(id)); rec.Code != http.StatusOK {
+			t.Errorf("%s PATCH = %d %s, want allowed", id, rec.Code, rec.Body)
+		}
+	}
+	for _, id := range []string{"bot-a", "sched-owner", "kid", "operator"} {
+		if rec := call(rv, http.MethodPatch, "/api/schedules/sch-read", as(id)); rec.Code != http.StatusForbidden {
+			t.Errorf("%s PATCH = %d %s, want forbidden", id, rec.Code, rec.Body)
+		}
+	}
+	if rec := call(rv, http.MethodPatch, "/api/schedules/sch-read", userHeaders()); rec.Code != http.StatusOK {
+		t.Errorf("user PATCH = %d", rec.Code)
 	}
 }
 
