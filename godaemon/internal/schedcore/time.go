@@ -53,8 +53,14 @@ type Hit struct {
 }
 
 type SlotHit struct {
+	Slot  Slot
 	Label string
 	End   time.Time
+}
+
+type RanOccurrence struct {
+	When  time.Time
+	Label string
 }
 
 type Picker func(lo, hi int64) int64
@@ -336,6 +342,139 @@ func NextSlotAfterWith(spec Spec, tzName string, after time.Time, pick Picker) (
 	}
 }
 
+func sameSlot(a, b Slot) bool {
+	if a.Time != b.Time || a.Label != b.Label {
+		return false
+	}
+	if a.Until == nil || b.Until == nil {
+		return a.Until == nil && b.Until == nil
+	}
+	return *a.Until == *b.Until
+}
+
+func slotIndex(slots []Slot, slot Slot) int {
+	for i, s := range slots {
+		if sameSlot(s, slot) {
+			return i
+		}
+	}
+	return -1
+}
+
+func NextAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, oldNextDue *time.Time, wasEnabled bool, ran []RanOccurrence, pick Picker) (time.Time, bool, error) {
+	if pick == nil {
+		pick = randomPick
+	}
+	loc, err := parseTZ(tzName)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	oldSlots := slotList(oldSpec.Time, oldSpec.Slots)
+	newSlots := slotList(newSpec.Time, newSpec.Slots)
+	today := localDate(now, loc)
+	ranNew := map[int]bool{}
+	for _, r := range ran {
+		if !localDate(r.When, loc).Equal(today) {
+			continue
+		}
+		target := -1
+		oldIdx := -1
+		if hit, found, herr := SlotAt(oldSpec, oldTZ, r.When); herr == nil && found {
+			oldIdx = slotIndex(oldSlots, hit.Slot)
+		}
+		if oldIdx < 0 && r.Label != "" {
+			for i, s := range oldSlots {
+				if s.Label == r.Label {
+					oldIdx = i
+					break
+				}
+			}
+		}
+		if oldIdx >= 0 {
+			for i, s := range newSlots {
+				if s.Time == oldSlots[oldIdx].Time {
+					target = i
+					break
+				}
+			}
+			if target < 0 && len(oldSlots) == len(newSlots) {
+				newTimes := map[string]bool{}
+				for _, s := range newSlots {
+					newTimes[s.Time] = true
+				}
+				oldTimes := map[string]bool{}
+				for _, s := range oldSlots {
+					oldTimes[s.Time] = true
+				}
+				var oldUnmatched, newUnmatched []int
+				for i, s := range oldSlots {
+					if !newTimes[s.Time] {
+						oldUnmatched = append(oldUnmatched, i)
+					}
+				}
+				for i, s := range newSlots {
+					if !oldTimes[s.Time] {
+						newUnmatched = append(newUnmatched, i)
+					}
+				}
+				for pos, oi := range oldUnmatched {
+					if oi == oldIdx && pos < len(newUnmatched) {
+						target = newUnmatched[pos]
+					}
+				}
+			}
+		}
+		if target < 0 {
+			if hit, found, herr := SlotAt(newSpec, tzName, r.When); herr == nil && found {
+				target = slotIndex(newSlots, hit.Slot)
+			}
+		}
+		if target >= 0 {
+			ranNew[target] = true
+		}
+	}
+	var best time.Time
+	have := false
+	cursor := now
+	for iter := 0; iter < 64; iter++ {
+		hit, ok, herr := NextSlotAfterWith(newSpec, tzName, cursor, pick)
+		if herr != nil {
+			return time.Time{}, false, herr
+		}
+		if !ok {
+			break
+		}
+		slotIdx := -1
+		var slotEnd time.Time
+		if sh, found, serr := SlotAt(newSpec, tzName, hit.When); serr == nil && found {
+			slotIdx = slotIndex(newSlots, sh.Slot)
+			slotEnd = sh.End
+		}
+		if slotIdx >= 0 && ranNew[slotIdx] && localDate(hit.When, loc).Equal(today) {
+			cursor = hit.When
+			if slotEnd.After(cursor) {
+				cursor = slotEnd
+			}
+			continue
+		}
+		best = hit.When
+		have = true
+		break
+	}
+	if wasEnabled && oldNextDue != nil {
+		if hit, found, herr := SlotAt(newSpec, tzName, *oldNextDue); herr == nil && found {
+			idx := slotIndex(newSlots, hit.Slot)
+			if !(idx >= 0 && ranNew[idx] && localDate(*oldNextDue, loc).Equal(today)) {
+				if !have || oldNextDue.Before(best) {
+					best = *oldNextDue
+					have = true
+				}
+			}
+		}
+	}
+	return best, have, nil
+}
+
 func SlotLabelAt(spec Spec, tzName string, when time.Time) (string, bool, error) {
 	hit, ok, err := SlotAt(spec, tzName, when)
 	return hit.Label, ok, err
@@ -377,13 +516,13 @@ func SlotAt(spec Spec, tzName string, when time.Time) (SlotHit, bool, error) {
 				continue
 			}
 			if !when.Before(lo) && !when.After(hi) {
-				return SlotHit{Label: slot.Label, End: hi}, true, nil
+				return SlotHit{Slot: slot, Label: slot.Label, End: hi}, true, nil
 			}
 			continue
 		}
 		got, ok := dailyLike(loc, start, days, spec.Holidays, when.Add(-time.Millisecond))
 		if ok && got.Equal(when) {
-			return SlotHit{Label: slot.Label, End: when}, true, nil
+			return SlotHit{Slot: slot, Label: slot.Label, End: when}, true, nil
 		}
 	}
 	return SlotHit{}, false, nil

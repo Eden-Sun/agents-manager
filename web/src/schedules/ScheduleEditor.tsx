@@ -447,7 +447,7 @@ export function ScheduleEditor({
         })
         if (timingChanged) setBaseline({ id: scheduleId, ...timing })
         setDetail((prev) => (prev ? { ...prev, ...d, recent: prev.recent } : prev))
-        setNotice(t('已儲存。已排的未送出執行會被撤回，已送出的照跑。'))
+        setNotice(t('已儲存。已排入的執行會照原內容送出，今天已執行過的時段不會重跑。'))
       }
     } catch (e) {
       setError(errText(e))
