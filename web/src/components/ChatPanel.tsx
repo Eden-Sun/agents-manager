@@ -1,7 +1,7 @@
 import { turboApplies } from '../lib/turbo'
 import { TurboPill } from './TurboMarks'
 import { SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
-import { QueuedInsertButton } from './QueuedInsertButton'
+import { QueuedSendList } from './QueuedSendList'
 import { MessageLedgerBar } from './MessageLedgerBar'
 import { ReplyQuoteBlock } from './ReplyQuoteBlock'
 import { ReplyQuoteCard } from './ReplyQuoteCard'
@@ -43,7 +43,7 @@ import { SpeakButton } from './SpeakButton'
 import { SentViaTag } from './SentViaTag'
 import { startingSend, startingSendLabel } from '../store/startingSend'
 import { ATTACHMENT_FAILED_NOTICE, composerPlaceholder, sendButtonLabel, sendButtonTitle } from '../lib/composerLabels'
-import { queuedNoticesFor, queuedSendFor } from '../store/queuedSend'
+import { queuedNoticesFor, queuedSendsFor } from '../store/queuedSend'
 import { isImeEnter } from '../lib/ime'
 import { msgTimeLabel, msgTimeTitle } from '../lib/msgTime'
 import { useLocalDay } from '../hooks/useLocalDay'
@@ -855,15 +855,19 @@ function Composer({
   const sendText = useStore((s) => s.sendText)
   const notify = useStore((s) => s.notify)
   const agyIdle = useAgyWaiting(botId) !== null
-  const queued = useStore(
+  const queuedKey = useStore(
     useShallow((s) => {
-      const queuedSend = queuedSendFor(s, botId)
-      return queuedSend
-        ? { turnId: queuedSend.turnId, text: queuedSend.text, attachmentCount: queuedSend.attachments.length }
-        : null
+      const list = queuedSendsFor(s, botId).map((item) => ({
+        turnId: item.turnId,
+        text: item.text,
+        attachmentCount: item.attachments.length,
+      }))
+      return { key: list.length ? JSON.stringify(list) : null }
     }),
-  )
-  const queuedEscOffered = Boolean(queued) && runWorking && !isApiKind(botKind) && !state.inFlightTurnId
+  ).key
+  const queuedItems = queuedKey ? (JSON.parse(queuedKey) as { turnId: string; text: string; attachmentCount: number }[]) : []
+  const userQueueLimit = useStore((s) => s.userQueueLimit)
+  const queuedEscOffered = queuedItems.length > 0 && runWorking && !isApiKind(botKind) && !state.inFlightTurnId
   const noticesKey = useStore(
     useShallow((s) => {
       const list = queuedNoticesFor(s, botId)
@@ -874,15 +878,10 @@ function Composer({
   const withdrawQueuedNotice = useStore((s) => s.withdrawQueuedNotice)
   const [noticesOpen, setNoticesOpen] = useState(false)
   const [noticeBusy, setNoticeBusy] = useState<string | null>(null)
-  const queuedAttachments = useStore((s) =>
-    queued
-      ? (s.messages[botId] ?? []).find((message) => message.turn_id === queued.turnId && message.role === 'user')?.attachments ?? NO_QUEUED_ATTACHMENTS
-      : NO_QUEUED_ATTACHMENTS,
-  )
   const starting = useStore(useShallow((s) => startingSend(s.turns[botId], s.messages[botId])))
   const cancelStartingSend = useStore((s) => s.cancelStartingSend)
   const withdrawQueuedSend = useStore((s) => s.withdrawQueuedSend)
-  const withdrawing = useStore((s) => Boolean(s.busy[`withdraw:${botId}`]))
+  const busyMap = useStore((s) => s.busy)
   const startingBot = useStore((s) => Boolean(s.busy[`start:${botId}`]))
   const hasRun = useStore((s) => Boolean(s.runs[botId]))
   const draftKey = `bot:${botId}` as const
@@ -972,11 +971,14 @@ function Composer({
     if (ok && edits.untouched()) setText('')
   }
 
-  const withdrawQueuedIdleSend = async () => {
-    if (!queued) return
-    await withdrawQueuedSend(botId)
-    const withdrawn = useStore.getState().turns[botId]?.[queued.turnId]?.status === 'failed'
-    if (withdrawn) files.restoreAttachments(queuedAttachments)
+  const attachmentsForTurn = (turnId: string) =>
+    (useStore.getState().messages[botId] ?? []).find((message) => message.turn_id === turnId && message.role === 'user')?.attachments ?? NO_QUEUED_ATTACHMENTS
+
+  const withdrawQueuedIdleSend = async (turnId: string) => {
+    const attachments = attachmentsForTurn(turnId)
+    await withdrawQueuedSend(botId, turnId)
+    const withdrawn = useStore.getState().turns[botId]?.[turnId]?.status === 'failed'
+    if (withdrawn) files.restoreAttachments(attachments)
   }
 
   const showLock =
@@ -1056,40 +1058,19 @@ function Composer({
           </button>
         </div>
       ) : null}
-      {queued ? (
-        <div className="composer-queued composer-queued-idle" role="status">
-          <span className="composer-queued-label">{agyIdle ? t('已排隊，等 agy 能接收就補充進這一回合：') : queuedEscOffered ? t('Bot 還在執行，這則會等它停下來；要它現在停就按 ESC 中斷：') : t('已排隊，Bot 這回合結束後會自動送出：')}</span>
-          <span className="composer-queued-text" title={queued.text}>
-            {queued.text
-              ? queued.attachmentCount
-                ? t('{text}（附 {n} 個檔案）', { text: queued.text, n: queued.attachmentCount })
-                : queued.text
-              : t('（{n} 個附件）', { n: queued.attachmentCount })}
-          </span>
-          {queuedEscOffered ? (
-            <button
-              type="button"
-              className="mini-btn"
-              title={t('送一個 Esc 請 Bot 中斷目前回覆，Bot 仍保持啟動')}
-              onClick={() => void interruptBot(botId)}
-            >
-              {t('ESC 中斷')}
-            </button>
-          ) : null}
-          {sendNowSupported && !agyIdle && !isApiKind(botKind) ? (
-            <QueuedInsertButton botId={botId} turnId={queued.turnId} onRestored={() => files.restoreAttachments(queuedAttachments)} />
-          ) : null}
-          <button
-            type="button"
-            className="mini-btn"
-            disabled={withdrawing}
-            title={t('撤回這則訊息並放回輸入框')}
-            onClick={() => void withdrawQueuedIdleSend()}
-          >
-            {withdrawing ? t('撤回中…') : t('撤回並放回')}
-          </button>
-        </div>
-      ) : null}
+      <QueuedSendList
+        botId={botId}
+        items={queuedItems}
+        limit={userQueueLimit}
+        agyIdle={agyIdle}
+        queuedEscOffered={queuedEscOffered}
+        showSendNow={sendNowSupported && !agyIdle && !isApiKind(botKind)}
+        phone={phone}
+        isWithdrawing={(turnId) => Boolean(busyMap[`withdraw:${botId}:${turnId}`])}
+        onInterrupt={() => void interruptBot(botId)}
+        onWithdraw={(turnId) => void withdrawQueuedIdleSend(turnId)}
+        onRestoredAttachments={(turnId) => files.restoreAttachments(attachmentsForTurn(turnId))}
+      />
       {notices ? (
         <div className="composer-queued-notice" role="status">
           <button

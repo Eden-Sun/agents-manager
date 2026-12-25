@@ -80,7 +80,7 @@ import { bumpEventRevs } from './eventRevs'
 import { botStatusConnTarget } from './botStatusConn'
 import { paneReadOnly } from '../lib/shellAccess'
 import { groupByProject, withPane, withoutPane } from '../lib/paneLists'
-import { isUserQueueLane, prependDraft, queuedSendFor } from './queuedSend'
+import { isUserQueueLane, LEGACY_USER_QUEUE_LIMIT, prependDraft, queuedSendFor, queuedSendsFor } from './queuedSend'
 import { noteQueuedTurn, startingSend } from './startingSend'
 import { asUncommittedSend, noteInFlightTurn, uncommittedSendText } from './uncommittedSend'
 import { suggestionFailureText } from './promptSuggestion'
@@ -417,6 +417,7 @@ export interface StoreState {
   terminalFooter: TerminalFooterView | null
   runs: Record<string, Run | null>
   turns: Record<string, Record<string, Turn>>
+  userQueueLimit: number
   messages: Record<string, Message[]>
   loadedBots: Record<string, boolean>
   messageLoadFailed: Record<string, true>
@@ -590,7 +591,7 @@ export interface StoreState {
   setDraftCursor: (key: DraftKey, start: number, end?: number) => void
 
   cancelStartingSend: (botId: string) => Promise<void>
-  withdrawQueuedSend: (botId: string) => Promise<void>
+  withdrawQueuedSend: (botId: string, turnId?: string) => Promise<void>
   withdrawQueuedNotice: (botId: string, turnId: string) => Promise<void>
 }
 
@@ -870,6 +871,7 @@ export const useStore = create<StoreState>((set, get) => {
   terminalFooter: null,
   runs: {},
   turns: {},
+  userQueueLimit: LEGACY_USER_QUEUE_LIMIT,
   messages: {},
   loadedBots: {},
   messageLoadFailed: {},
@@ -1058,6 +1060,7 @@ export const useStore = create<StoreState>((set, get) => {
         projectOrder,
         runs,
         turns,
+        userQueueLimit: st.user_queue_limit ?? s.userQueueLimit,
         connected: st.connected,
         defaultConnected: st.default_connected,
         lastSeq: (() => {
@@ -1436,10 +1439,10 @@ export const useStore = create<StoreState>((set, get) => {
     })
   },
 
-  async withdrawQueuedSend(botId) {
-    const pending = queuedSendFor(get(), botId)
+  async withdrawQueuedSend(botId, turnId) {
+    const pending = turnId ? queuedSendsFor(get(), botId).find((item) => item.turnId === turnId) ?? null : queuedSendFor(get(), botId)
     if (!pending) return
-    await guarded(set, get, `withdraw:${botId}`, async () => {
+    await guarded(set, get, `withdraw:${botId}:${pending.turnId}`, async () => {
       let withdrawn: Awaited<ReturnType<typeof api.withdrawTurn>>
       try {
         withdrawn = await api.withdrawTurn(pending.turnId)
@@ -1601,15 +1604,16 @@ export const useStore = create<StoreState>((set, get) => {
       if (queueIfBusy && e instanceof ApiError && e.status === 409 && e.body.reason === 'queue_slot_taken') {
         await Promise.all([get().refreshState(), get().loadMessages(botId)])
         const holder = slotHolderFrom(e.body)
-        const queuedNow = queuedSendFor(get(), botId)
-        if (holder?.kind === 'user' && attachments.length === 0 && queuedNow && queuedNow.text.trim() === text.trim()) {
+        const queuedNow = queuedSendsFor(get(), botId)
+        if (holder?.kind === 'user' && attachments.length === 0 && queuedNow.some((item) => item.text.trim() === text.trim())) {
           get().notify('info', t('這一句已經在排隊中（可能是另一個分頁剛送出的），沒有再送一次'))
           return true
         }
         const key = `bot:${botId}` as const
         get().setDraft(key, draftWithText(text, get().drafts[key] ?? ''))
         get().setDraftCursor(key, text.length)
-        get().notify('error', queueSlotNotice(holder, attachments.length))
+        const limit = typeof e.body.limit === 'number' ? e.body.limit : undefined
+        get().notify('error', queueSlotNotice(holder, attachments.length, limit))
         return false
       }
       if (e instanceof ApiError && e.status === 409 && typeof e.body.send_now_message === 'string') {

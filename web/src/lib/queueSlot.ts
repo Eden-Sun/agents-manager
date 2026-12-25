@@ -17,7 +17,7 @@ export function slotHolderFrom(body: Record<string, unknown>): SlotHolder | null
   return { kind, botName: typeof rec.bot_name === 'string' && rec.bot_name ? rec.bot_name : null }
 }
 
-export function queueSlotNotice(holder: SlotHolder | null, attachmentCount: number): string {
+export function queueSlotNotice(holder: SlotHolder | null, attachmentCount: number, limit?: number): string {
   const note = attachmentCount > 0 ? t('；{n} 個附件要重新加', { n: attachmentCount }) : ''
   switch (holder?.kind) {
     case 'agm':
@@ -31,6 +31,9 @@ export function queueSlotNotice(holder: SlotHolder | null, attachmentCount: numb
     case 'daemon':
       return t('daemon 的通知正在排隊，送出後才能排下一則；你這一則留在輸入框{note}', { note })
     default:
+      if (typeof limit === 'number' && limit > 1) {
+        return t('排隊已滿（最多 {limit} 則），這一則已退回輸入框{note}', { limit, note })
+      }
       return t('已有一則訊息排隊中，這一則已退回輸入框{note}', { note })
   }
 }

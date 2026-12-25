@@ -778,6 +778,8 @@ export function toState(raw: unknown): AppState {
   const bots: Bot[] = []
   const runs: Run[] = []
   const turns: Turn[] = []
+  let sawBot = false
+  let sawQueuedTurns = false
 
   const session = str(pick(root, 'herdr_session'), 'agents-manager')
   let attachCommand = `herdr --session ${session}`
@@ -828,6 +830,7 @@ export function toState(raw: unknown): AppState {
   function collectBot(b: unknown, projectId?: string) {
     const bot = toBot(b, projectId)
     if (!bot || bots.some((x) => x.id === bot.id)) return
+    sawBot = true
     bots.push(bot)
     if (isRec(b)) {
       const embedded = pick(b, 'run')
@@ -835,6 +838,14 @@ export function toState(raw: unknown): AppState {
       if (run && !runs.some((x) => x.id === run.id)) runs.push(run)
       const t = toTurn(pick(b, 'in_flight_turn'), bot.id)
       if (t && !turns.some((x) => x.id === t.id)) turns.push(t)
+      const queuedList = pick(b, 'queued_turns')
+      if (Array.isArray(queuedList)) {
+        sawQueuedTurns = true
+        for (const raw of queuedList) {
+          const qt = toTurn(raw, bot.id)
+          if (qt && !turns.some((x) => x.id === qt.id)) turns.push(qt)
+        }
+      }
       const queued = toTurn(pick(b, 'queued_turn'), bot.id)
       if (queued && !turns.some((x) => x.id === queued.id)) turns.push(queued)
     }
@@ -873,6 +884,7 @@ export function toState(raw: unknown): AppState {
     bots,
     runs,
     turns,
+    user_queue_limit: sawBot ? (sawQueuedTurns ? 3 : 1) : undefined,
   }
 }
 

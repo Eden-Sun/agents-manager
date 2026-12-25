@@ -2856,6 +2856,9 @@ export class MockTransport implements Transport {
               queued_turn: this.turns
                 .filter((t) => t.bot_id === b.id && t.status === 'queued' && (t.awaits_start === 1 || t.awaits_idle === 1))
                 .sort((a, z) => mockLaneRank(a) - mockLaneRank(z) || a.created_at.localeCompare(z.created_at) || a.id.localeCompare(z.id))[0] ?? null,
+              queued_turns: this.turns
+                .filter((t) => t.bot_id === b.id && t.status === 'queued' && t.awaits_idle === 1 && (t.queue_class ?? 'user') === 'user')
+                .sort((a, z) => a.created_at.localeCompare(z.created_at) || a.id.localeCompare(z.id)),
               unread: 0,
             }
           }),
@@ -3875,9 +3878,16 @@ export class MockTransport implements Transport {
 
     const queueForIdle = b.queue_if_busy === true && !canSendNow && (Boolean(busy) || run.agent_status !== 'idle')
     if (queueForIdle) {
-      const occupied = this.turns.find((t) => t.bot_id === botId && t.status === 'queued' && t.awaits_idle === 1)
-      if (occupied) {
-        throw new ApiError(409, { error: 'conflict', reason: 'queue_slot_taken', turn_id: occupied.id, holder: { kind: occupied.queue_class ?? 'user' } }, 'conflict')
+      const userQueued = this.turns
+        .filter((t) => t.bot_id === botId && t.status === 'queued' && t.awaits_idle === 1 && (t.queue_class ?? 'user') === 'user')
+        .sort((a, z) => a.created_at.localeCompare(z.created_at) || a.id.localeCompare(z.id))
+      if (userQueued.length >= 3) {
+        const oldest = userQueued[0]
+        throw new ApiError(
+          409,
+          { error: 'conflict', reason: 'queue_slot_taken', limit: 3, queued: userQueued.length, turn_id: oldest.id, holder: { kind: 'user' } },
+          'conflict',
+        )
       }
       const text = this.composerDrafts.gate(botId, b)
       const attachIds = Array.isArray(b.attachments) ? b.attachments.filter((x): x is string => typeof x === 'string') : []

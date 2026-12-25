@@ -359,6 +359,91 @@
   white-space: nowrap;
 }
 
+.composer-queued-multi {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 4px;
+  padding: 5px 10px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.composer-queued-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.composer-queued-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.composer-queued-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding-top: 3px;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.composer-queued-item:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.composer-queued-idx {
+  flex: none;
+  min-width: 14px;
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-queued-item .composer-queued-text {
+  flex: 1 1 0;
+}
+
+.composer-queued-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+@media (width <= 640px) {
+  .composer-queued-multi {
+    padding: 5px 8px;
+    gap: 3px;
+  }
+
+  .composer-queued-item {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .composer-queued-item .mini-btn {
+    min-height: 26px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+
 .composer-queued-notice {
   display: flex;
   flex-wrap: wrap;
