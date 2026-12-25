@@ -289,3 +289,65 @@ func TestPatchFinishedOnceRenameKeepsNilNextDue(t *testing.T) {
 		t.Fatalf("rename must still apply, got %q", got)
 	}
 }
+
+func TestPatchSecondEditAfterMoveDoesNotRepeat(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:27:00Z") }
+	next := "2026-12-24T00:28:00.000Z"
+	seedSchedSpec(t, store, "s-mv2", "daily", `{"mode":"daily","slots":[{"time":"08:25","until":"08:29"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-mv2")
+	addOcc(t, store, s, "o-mv2", "done", "2026-12-24T00:26:00.000Z", 1)
+	spec := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "17:00"}}}
+	patchOK(t, a, "s-mv2", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-mv2"); got != "2026-12-25T09:00:00.000Z" {
+		t.Fatalf("setup move: want tomorrow 17:00 +08, got %s", got)
+	}
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:00:00Z") }
+	holidays := "skip"
+	spec2 := SpecIn{Mode: "daily", Holidays: &holidays, Slots: &[]SlotIn{{Time: "17:00"}}}
+	patchOK(t, a, "s-mv2", PatchInput{Spec: &spec2})
+	if got := nextDueOf(t, store, "s-mv2"); got != "2026-12-26T09:00:00.000Z" {
+		t.Fatalf("second edit must not rerun today (12-25 is a holiday), got %s", got)
+	}
+}
+
+func TestPatchMergedSecondSlotDoesNotRepeatAfterEditInWindow(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T10:10:00Z") }
+	next := "2026-12-25T00:00:00.000Z"
+	seedSchedSpec(t, store, "s-mg", "daily", `{"mode":"daily","slots":[{"time":"08:00"},{"time":"18:00","until":"18:29"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-mg")
+	addOcc(t, store, s, "o-mg", "pending", "2026-12-24T00:00:00.000Z", 1)
+	holidays := "skip"
+	until := "18:29"
+	spec := SpecIn{Mode: "daily", Holidays: &holidays, Slots: &[]SlotIn{{Time: "08:00"}, {Time: "18:00", Until: &until}}}
+	patchOK(t, a, "s-mg", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-mg"); got != "2026-12-26T00:00:00.000Z" {
+		t.Fatalf("merged slot must not run again today (12-25 is a holiday), got %s", got)
+	}
+	if got := occStatus(t, store, "o-mg"); got != "pending" {
+		t.Fatalf("open run must survive, status=%s", got)
+	}
+}
+
+func TestPatchEnableAfterDaysDisabledRunsTodaysSlot(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-23T23:00:00Z") }
+	next := "2026-12-21T00:26:00.000Z"
+	seedSchedSpec(t, store, "s-days", "daily", `{"mode":"daily","slots":[{"time":"08:25","until":"08:29"}]}`, "Asia/Taipei", &next, 0)
+	on := true
+	patchOK(t, a, "s-days", PatchInput{Enabled: &on})
+	got := nextDueOf(t, store, "s-days")
+	parsed, perr := time.Parse(time.RFC3339, got)
+	if perr != nil {
+		t.Fatalf("next_due %q does not parse: %v", got, perr)
+	}
+	loc, lerr := time.LoadLocation("Asia/Taipei")
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	local := parsed.In(loc)
+	if local.Format("2006-01-02") != "2026-12-24" || local.Hour() != 8 || local.Minute() < 25 || local.Minute() > 29 {
+		t.Fatalf("enabling before today's slot must run today, got %s", got)
+	}
+}

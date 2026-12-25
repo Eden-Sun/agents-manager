@@ -361,6 +361,50 @@ func slotIndex(slots []Slot, slot Slot) int {
 	return -1
 }
 
+func mapOldSlot(oldSlots, newSlots []Slot, newSpec Spec, tzName string, oldIdx int, when time.Time) int {
+	target := -1
+	if oldIdx >= 0 && oldIdx < len(oldSlots) {
+		for i, s := range newSlots {
+			if s.Time == oldSlots[oldIdx].Time {
+				target = i
+				break
+			}
+		}
+		if target < 0 && len(oldSlots) == len(newSlots) {
+			newTimes := map[string]bool{}
+			for _, s := range newSlots {
+				newTimes[s.Time] = true
+			}
+			oldTimes := map[string]bool{}
+			for _, s := range oldSlots {
+				oldTimes[s.Time] = true
+			}
+			var oldUnmatched, newUnmatched []int
+			for i, s := range oldSlots {
+				if !newTimes[s.Time] {
+					oldUnmatched = append(oldUnmatched, i)
+				}
+			}
+			for i, s := range newSlots {
+				if !oldTimes[s.Time] {
+					newUnmatched = append(newUnmatched, i)
+				}
+			}
+			for pos, oi := range oldUnmatched {
+				if oi == oldIdx && pos < len(newUnmatched) {
+					target = newUnmatched[pos]
+				}
+			}
+		}
+	}
+	if target < 0 {
+		if hit, found, herr := SlotAt(newSpec, tzName, when); herr == nil && found {
+			target = slotIndex(newSlots, hit.Slot)
+		}
+	}
+	return target
+}
+
 func NextAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, oldNextDue *time.Time, wasEnabled bool, ran []RanOccurrence, pick Picker) (time.Time, bool, error) {
 	if pick == nil {
 		pick = randomPick
@@ -390,47 +434,31 @@ func NextAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, o
 				}
 			}
 		}
-		if oldIdx >= 0 {
-			for i, s := range newSlots {
-				if s.Time == oldSlots[oldIdx].Time {
-					target = i
-					break
-				}
-			}
-			if target < 0 && len(oldSlots) == len(newSlots) {
-				newTimes := map[string]bool{}
-				for _, s := range newSlots {
-					newTimes[s.Time] = true
-				}
-				oldTimes := map[string]bool{}
-				for _, s := range oldSlots {
-					oldTimes[s.Time] = true
-				}
-				var oldUnmatched, newUnmatched []int
-				for i, s := range oldSlots {
-					if !newTimes[s.Time] {
-						oldUnmatched = append(oldUnmatched, i)
-					}
-				}
-				for i, s := range newSlots {
-					if !oldTimes[s.Time] {
-						newUnmatched = append(newUnmatched, i)
-					}
-				}
-				for pos, oi := range oldUnmatched {
-					if oi == oldIdx && pos < len(newUnmatched) {
-						target = newUnmatched[pos]
-					}
-				}
-			}
-		}
-		if target < 0 {
-			if hit, found, herr := SlotAt(newSpec, tzName, r.When); herr == nil && found {
-				target = slotIndex(newSlots, hit.Slot)
-			}
-		}
+		target = mapOldSlot(oldSlots, newSlots, newSpec, tzName, oldIdx, r.When)
 		if target >= 0 {
 			ranNew[target] = true
+		}
+	}
+	if oldNextDue != nil {
+		for idx, slot := range oldSlots {
+			sub := Spec{Mode: oldSpec.Mode, Weekdays: oldSpec.Weekdays, Holidays: oldSpec.Holidays, Time: slot.Time, Slots: []Slot{slot}}
+			hit, ok, herr := NextSlotAfterWith(sub, oldTZ, now, func(lo, hi int64) int64 { return lo })
+			if herr != nil {
+				return time.Time{}, false, herr
+			}
+			if !ok || !localDate(hit.When, loc).Equal(today) {
+				continue
+			}
+			sh, found, serr := SlotAt(oldSpec, oldTZ, hit.When)
+			if serr != nil {
+				return time.Time{}, false, serr
+			}
+			if !found || !sh.End.Before(*oldNextDue) {
+				continue
+			}
+			if target := mapOldSlot(oldSlots, newSlots, newSpec, tzName, idx, hit.When); target >= 0 {
+				ranNew[target] = true
+			}
 		}
 	}
 	var best time.Time
