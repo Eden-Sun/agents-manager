@@ -273,21 +273,56 @@ func TestAnUndoRefusedByTheStoreIsFinishedOnceTheStoreRecovers(t *testing.T) {
 	}
 }
 
-func TestAnAbortOfAStoppingRunKeepsTheControlTheStopNeeds(t *testing.T) {
+func TestATurnCancelledWhileTheRunIsStoppingFailsAtOnceAndTheStopFinishes(t *testing.T) {
 	t.Parallel()
-	g := newUndoRig(t)
-	turn := g.unsettled("crid", "api_native_before_delivery_commit", func() {
-		g.exec("UPDATE runs SET state='stopping' WHERE id='run'")
-	})
-	if got := g.text(turnRow, turn); got != "in_flight|pending|-" {
-		t.Fatal(got)
+	for _, at := range []string{"api_native_before_delivery_commit", "api_native_after_delivery_commit"} {
+		t.Run(at, func(t *testing.T) {
+			t.Parallel()
+			g := newUndoRig(t)
+			turn := g.refused("crid", at, func() {
+				g.exec("UPDATE runs SET state='stopping' WHERE id='run'")
+				if at == "api_native_after_delivery_commit" {
+					g.shutdown()
+				}
+			})
+			g.assertUndone(turn)
+			if got := g.text("SELECT state||'|'||agent_status FROM runs WHERE id='run'"); got != "stopping|working" {
+				t.Fatal("a stopping run is not reported idle", got)
+			}
+			if at == "api_native_before_delivery_commit" {
+				g.assertStoppable()
+			}
+			if len(g.http.Seen()) != 1 {
+				t.Fatal(len(g.http.Seen()))
+			}
+		})
 	}
-	if _, ok := g.control(FullKey{BotID: "api", RunID: "run", TurnID: turn}); !ok || g.text(sessionRow) != g.session {
-		t.Fatal("the session goes back while the in-flight turn keeps its control", ok)
-	}
-	g.assertStoppable()
-	if len(g.http.Seen()) != 1 {
-		t.Fatal(len(g.http.Seen()))
+}
+
+func TestAStopBetweenThePromptAndItsSpawnFailsTheTurnAtOnce(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[string]string{"stopping": "failed|failed|api_bot_busy", "starting": "in_flight|pending|-"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			g := newUndoRig(t)
+			g.arm("api_native_prompt_after_pending_commit", "crid", func() {
+				g.exec("UPDATE runs SET state=? WHERE id='run'", state)
+			})
+			_, err := g.pr.send("api", "fixture", "crid")
+			if got := g.text(turnRow, g.text("SELECT id FROM turns WHERE client_request_id='crid'")); got != want {
+				t.Fatal(got)
+			}
+			if state == "starting" {
+				if !isPromptUnconfirmed(err) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if promptRefusal(err) != "api_bot_busy" || len(g.http.Seen()) != 1 {
+				t.Fatal(err, len(g.http.Seen()))
+			}
+			g.assertStoppable()
+		})
 	}
 }
 

@@ -18,7 +18,7 @@ const (
 	spawnBusyCode        = "api_bot_busy"
 	spawnMaintenanceCode = "api_bot_maintenance"
 
-	sqlFailUndoneTurn = "UPDATE turns SET status='failed', delivery='failed', start_error=?, completed_at=? WHERE id=? AND run_id=? AND status='in_flight' AND (delivery='pending' OR (? AND delivery='ok')) AND EXISTS(SELECT 1 FROM runs r JOIN bots b ON b.id=r.bot_id WHERE r.id=turns.run_id AND r.bot_id=? AND r.state='running' AND b.deleted_at IS NULL) AND NOT EXISTS(SELECT 1 FROM api_bot_attempts a WHERE a.turn_id=turns.id)"
+	sqlFailUndoneTurn = "UPDATE turns SET status='failed', delivery='failed', start_error=?, completed_at=? WHERE id=? AND run_id=? AND status='in_flight' AND (delivery='pending' OR (? AND delivery='ok')) AND EXISTS(SELECT 1 FROM runs r JOIN bots b ON b.id=r.bot_id WHERE r.id=turns.run_id AND r.bot_id=? AND r.state IN ('running','stopping') AND b.deleted_at IS NULL) AND NOT EXISTS(SELECT 1 FROM api_bot_attempts a WHERE a.turn_id=turns.id)"
 	sqlRefusedTurn    = "SELECT start_error FROM turns WHERE id=? AND run_id=? AND status='failed' AND delivery='failed' AND start_error IS NOT NULL"
 	sqlTurnInFlight   = "SELECT EXISTS(SELECT 1 FROM turns WHERE id=? AND run_id=? AND status='in_flight')"
 )
