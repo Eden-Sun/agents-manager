@@ -205,11 +205,12 @@ func TestAStopThatArrivesBeforeItsOwnSubmitIsNotOpenedTwice(t *testing.T) {
 	e.submitPrompt("pa-7", e.real(3*time.Second))
 	a := e.inFlightIn("rc")
 	e.fallbackNow(a)
+	fired := e.real(400 * time.Millisecond)
 	e.finishPrompt("Stop", "pb-7", "B reply")
 	if e.turnsInRun("rc") != "2" {
 		t.Fatal("B's Stop arrived first and is recorded as an external turn", e.turnsInRun("rc"))
 	}
-	e.submitPrompt("pb-7", e.real(400*time.Millisecond))
+	e.submitPrompt("pb-7", fired)
 	if e.turnsInRun("rc") != "2" || e.inFlightIn("rc") != "" || e.replies(a) != "" {
 		t.Fatal("the late submit of the same prompt opens nothing", e.turnsInRun("rc"))
 	}
