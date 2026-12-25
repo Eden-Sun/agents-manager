@@ -57,9 +57,11 @@ type Runtime interface {
 }
 
 type DeliveryRecord struct {
-	Stored     string
-	Verified   bool
-	AutoResend bool
+	Stored       string
+	Verified     bool
+	AutoResend   bool
+	LocalCommand string
+	LocalRun     string
 }
 
 type SentProof interface {

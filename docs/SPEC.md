@@ -1571,7 +1571,7 @@ Codex 派工含 `$`、`@` 或以 `/` 開頭時走 pane 路徑，以便檢查送�
   原本的送達確認與收尾永遠等不到。送完照同一套打字流程（補全選單吃掉第一下 Enter 時照舊補按一次）後：送出證明或框已清空
   （`Submitted`／`Unverified`／`Handed`／`not_proven_submitted`）→ 記 `delivery='ok'`、`auto_resend=0`，回合直接收成 `completed`，
   附一則系統訊息「執行結果請看終端畫面」；證不出來（字還在框裡、讀不到、herdr 錯誤）→ 回合收成 `failed`＋`delivery='unknown'`，
-  系統訊息請使用者看 pane，不自動重送、不掛 late proof。兩種都立刻叫醒佇列，後面的 prompt 不被擋。`/compact`（壓縮收尾另有一套）、
+  系統訊息請使用者看 pane，不自動重送、不掛 late proof。兩種都立刻叫醒佇列，後面的 prompt 不被擋。已送出但送達結果寫不進 DB（#149）時，欠帳補寫成功後同一步把那一筆收成 `completed` 並叫醒佇列（只收仍是 `in_flight`、且還在打字那個 run 上的回合，不再打字）；帳只在記憶體，補上之前重啟就照「重啟時卡在送出途中」收成 `unknown`，最晚由閒置回合清掃收掉。`/compact`（壓縮收尾另有一套）、
   `/clear`／`/resume` 這類會換 session 的、`/model`／`/effort`／`/fast`／`/login`／`/low-priority`（daemon 有專用流程）、
   以及會產生回覆的 prompt 型指令（`/review`、`/init`、自訂指令）都不在清單內，照一般 prompt 處理。
 - **長段貼上要拆段送**（issue #382，2026-09-21 實測 herdr 0.9.1＋claude）：一次 `pane.send_text` 超過約 1024 位元組（≥ 1024 B 就中；≤ 1020 B 完整），

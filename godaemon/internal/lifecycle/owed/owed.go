@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/localslash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
@@ -252,7 +253,11 @@ func (s *Service) SettleLocked(ctx context.Context, bot ports.BotID) error {
 	ctx = context.WithoutCancel(ctx)
 	var failed error
 	for _, e := range s.owed(bot) {
-		if _, err := s.write(ctx, bot, e); err != nil {
+		_, err := s.write(ctx, bot, e)
+		if err == nil {
+			err = s.finishLocalSlash(ctx, bot, e)
+		}
+		if err != nil {
 			slog.Warn("欠著的送達結果還是寫不進去", "bot", bot, "turn", e.turn, "error", err)
 			if failed == nil {
 				failed = err
@@ -263,6 +268,20 @@ func (s *Service) SettleLocked(ctx context.Context, bot ports.BotID) error {
 		s.forget(bot, e.turn)
 	}
 	return failed
+}
+
+func (s *Service) finishLocalSlash(ctx context.Context, bot ports.BotID, e entry) error {
+	cmd := e.w.rec.LocalCommand
+	if e.w.kind != writeDelivered || cmd == "" {
+		return nil
+	}
+	note, err := localslash.Complete(ctx, s.d.Store, e.turn, e.w.rec.LocalRun, localslash.DoneNote(cmd))
+	if err != nil || note == nil {
+		return err
+	}
+	s.d.Events.EmitMessageAdded(ctx, bot, *note)
+	s.d.Events.EmitTurn(ctx, e.turn)
+	return nil
 }
 
 func (s *Service) settle(ctx context.Context, bot ports.BotID) error {

@@ -71,11 +71,12 @@ func Ran(d delivery.Delivered, err error) bool {
 	return false
 }
 
-func Record(d delivery.Delivered) (stop.DeliveryRecord, string) {
+func Record(d delivery.Delivered, cmd, run string) (stop.DeliveryRecord, string) {
+	rec, outcome := stop.DeliveryRecord{Stored: "ok", LocalCommand: cmd, LocalRun: run}, "unverified"
 	if d.Kind == delivery.Submitted {
-		return stop.DeliveryRecord{Stored: "ok", Verified: true}, "ok"
+		rec.Verified, outcome = true, "ok"
 	}
-	return stop.DeliveryRecord{Stored: "ok"}, "unverified"
+	return rec, outcome
 }
 
 func DoneNote(cmd string) string {
@@ -93,15 +94,15 @@ func UnknownNote(cmd string, d delivery.Delivered, err error) string {
 	return fmt.Sprintf("Claude 本機指令 %s 送出後無法確認是否已執行（%s）：回合先收掉、不自動重送；請看終端畫面確認，必要時再送一次。", cmd, why)
 }
 
-func Complete(ctx context.Context, store *db.CoreStore, turn ports.TurnID, note string) (*db.Message, error) {
+func Complete(ctx context.Context, store *db.CoreStore, turn ports.TurnID, run, note string) (*db.Message, error) {
 	var added *db.Message
 	err := store.Write(ctx, func(q db.CoreConn) error {
-		out, err := turnctl.SetStatusOn(ctx, q, string(turn), "in_flight", "completed", completeWhy)
-		if err != nil || out.Kind != turnctl.Applied {
+		t, err := db.Fetch[db.Turn](ctx, q, string(turn))
+		if err != nil || t == nil || t.RunID == nil || *t.RunID != run {
 			return err
 		}
-		t, err := db.Fetch[db.Turn](ctx, q, string(turn))
-		if err != nil || t == nil {
+		out, err := turnctl.SetStatusOn(ctx, q, t.ID, "in_flight", "completed", completeWhy)
+		if err != nil || out.Kind != turnctl.Applied {
 			return err
 		}
 		id := string(turn)
