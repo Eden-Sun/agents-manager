@@ -187,6 +187,11 @@ button.quota-balance {
   min-width: max-content;
 }
 
+.quota-balance.muse-chip .muse-go-paid {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .quota-balance.muse-chip .kind-glyph {
   flex: none;
   width: 1em;

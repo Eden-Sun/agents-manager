@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { MuseApiSettings } from '../api/museApi'
 import { useT } from '../lib/i18n'
 import { KindGlyph } from './KindTag'
+import { MuseGoPaidChip } from './MuseGoPaidChip'
 import { fmtTime } from '../lib/userTime'
 import { museChipVisible } from '../lib/museChip'
 import './balanceQuotaChip.css'
@@ -61,6 +62,7 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
   }
   const stopAt = Date.parse(settings!.stop_at)
   const left = stopAt - now
+  if (left <= 0 && variant === 'chip') return <MuseGoPaidChip />
   const countdown = countdownText(left, t)
   const text = `${countdown} · ${amount}`
   const title = [
