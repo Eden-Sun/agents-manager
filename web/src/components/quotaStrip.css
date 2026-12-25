@@ -274,6 +274,23 @@
   text-decoration: none;
 }
 
+.q-bar {
+  position: relative;
+  display: block;
+}
+
+.quota-bar-mark {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--bg-panel);
+  z-index: 2;
+}
+
 .q-track em {
   display: block;
   height: 100%;

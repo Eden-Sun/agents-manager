@@ -36,6 +36,7 @@ import { claudeExpiryState, formatExpiryTime } from '../lib/claudeLoginExpiry'
 import { useAgyMissing } from './agyInstallState'
 import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft } from '../lib/resetCredits'
 import { fmtLeft, fmtLeftLong, msUntil } from '../lib/quotaReset'
+import { timeMark } from '../lib/quotaTimeMark'
 import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import './quotaLimitHit.css'
 import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
@@ -393,7 +394,11 @@ function LimitMark({ text }: { text: string }) {
   )
 }
 
-function Bar({ pct, hit = false }: { pct: number | null; hit?: boolean }) {
+function TimeMark({ at }: { at: number | null }) {
+  return at === null ? null : <i className="quota-bar-mark" aria-hidden="true" style={{ left: `${at}%` }} />
+}
+
+function Bar({ pct, hit = false, mark = null }: { pct: number | null; hit?: boolean; mark?: number | null }) {
   const rounded = pct === null ? null : Math.round(pct)
   const lv = rounded === null ? 'nodata' : rounded <= 5 ? 'crit' : rounded <= 30 ? 'warn' : 'ok'
   return (
@@ -402,6 +407,7 @@ function Bar({ pct, hit = false }: { pct: number | null; hit?: boolean }) {
         <span className={`quota-bar ${lv}`}>
           <span className="quota-bar-fill" style={{ width: pct === null ? '0%' : `${Math.min(100, Math.max(Math.round(pct), 3))}%` }} />
         </span>
+        <TimeMark at={pct === null || hit || pct === 0 ? null : mark} />
       </span>
       <span className={`quota-bar-pct ${lv}${pct === null ? ' nodata' : ''}`} aria-hidden="true">
         {pct === null ? '—' : fmtPct(pct, hit)}
@@ -465,9 +471,12 @@ function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
         </>
       ) : (
         <>
-          <u className="q-track">
-            <em style={{ width: `${Math.min(100, Math.max(shown ?? 0, 3))}%` }} />
-          </u>
+          <span className="q-bar">
+            <u className="q-track">
+              <em style={{ width: `${Math.min(100, Math.max(shown ?? 0, 3))}%` }} />
+            </u>
+            <TimeMark at={timeMark(spec.name, spec.resetsAt, now)} />
+          </span>
           <strong className="q-num">
             {shown === 0 ? '<1' : shown}
             <small>%</small>
@@ -664,7 +673,11 @@ function Gauge({
   if (pairPool) poolParts.push(t('{label}：{detail}', { label: 'G', detail: poolCardTitle(pairPool, 'G') }))
   if (claudePool) poolParts.push(t('{label}：{detail}', { label: 'C', detail: poolCardTitle(claudePool, 'C') }))
   const poolAccessible = poolParts.length ? poolSep + poolParts.join(poolSep) : ''
-  const accessibleTitle = `${focused ? t('目前選取的 {title}', { title: withOff }) : withOff}${poolAccessible}`
+  const timeLeft = primaryRows
+    .filter((r) => !(pairPool && (r.name === '5h' || r.name === '7d')) && timeMark(r.name, r.resetsAt, now) !== null)
+    .map((r) => poolSep + t('{name} 還有 {back} 重置', { name: windowText(r.name as WindowName, t), back: fmtLeft(msUntil(r.resetsAt, now) ?? 0) }))
+    .join('')
+  const accessibleTitle = `${focused ? t('目前選取的 {title}', { title: withOff }) : withOff}${timeLeft}${poolAccessible}`
 
   if (exhausted) {
     const wk = weeklyRemainingOf(q)
@@ -1060,7 +1073,7 @@ function PopPool({
               </span>
               <span className="quota-pool-tag">{tag}</span>
             </span>
-            <Bar pct={p.pct} hit={limitHitFor(qLike, tag === '5h' ? pb.five : pb.week)} />
+            <Bar pct={p.pct} hit={limitHitFor(qLike, tag === '5h' ? pb.five : pb.week)} mark={timeMark(tag, w.resets_at, now)} />
             <span className="quota-reset" title={w.resets_at ? t('重置時刻 {time}', { time: fmtTime(w.resets_at) }) : undefined}>
               <span className="quota-ico" aria-hidden="true">
                 ↻
@@ -1112,7 +1125,7 @@ function PopWindow({
         {name}
         {extra}
       </span>
-      <Bar pct={pct} hit={limitHitFor(qLike, bucketsForWin(win))} />
+      <Bar pct={pct} hit={limitHitFor(qLike, bucketsForWin(win))} mark={timeMark(win, w?.resets_at, now)} />
       {}
       <span className="quota-reset" title={w?.resets_at ? t('重置時刻 {time}', { time: fmtTime(w.resets_at) }) : undefined}>
         <span className="quota-ico" aria-hidden="true">

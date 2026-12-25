@@ -251,7 +251,6 @@ test('方案 A 列欄寬固定：標籤 16px、條 42px、數字 40px（裝得�
   const numIdx = stripCss.indexOf('.q-num {')
   const numRule = stripCss.slice(numIdx, stripCss.indexOf('}', numIdx))
   assert.match(numRule, /text-align:\s*right/, '數字右對齊')
-  assert.doesNotMatch(stripCss, /\.quota-bar-mark/, '不再畫重置黑針')
   const limitCss = readFileSync(new URL('./quotaLimitHit.css', import.meta.url), 'utf8')
   assert.doesNotMatch(limitCss, /\.quota-limit-slot/, '不再有記號槽')
 })
