@@ -17,10 +17,12 @@ am_watch() {
     sleep 1 || [ "$AM_PROVIDER" = agy ] || return 0
     AM_N=$((AM_N + 1))
     if [ "$AM_PROVIDER$AM_N" = agy3 ]; then kill -s KILL $$; break; fi
-    kill -0 $$ || break
+    kill -0 $$ && kill -0 "$AM_UP" || break
   done
   kill -s KILL "$AM_AWK"
 }
+AM_UP=$PPID
+kill -0 "$AM_UP" 2>/dev/null || AM_UP=$$
 exec 3<&0
 AM_OUT=$(
 ulimit -t 10 2>/dev/null

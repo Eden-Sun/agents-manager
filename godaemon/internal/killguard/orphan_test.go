@@ -243,3 +243,48 @@ func TestAMissingSleepOnlyMattersToAgy(t *testing.T) {
 		}
 	}
 }
+
+func TestAHungAwkDoesNotOutliveTheHookWrapper(t *testing.T) {
+	for shell, argv := range guardShells(t) {
+		for _, provider := range []string{"claude", "agy"} {
+			for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
+				t.Run(shell+"/"+provider+"/"+sig.String(), func(t *testing.T) {
+					t.Parallel()
+					dir := toolDir(t, "#!/bin/sh\necho $$ > \"${0%/*}/pid\"\nwhile :; do :; done\n")
+					guard := strings.Join(append(argv[:len(argv):len(argv)], guardWith(t, filepath.Join(dir, "awk")), provider), " ")
+					cmd := exec.Command("/bin/sh", "-c", guard+" || { echo unavailable >&2; exit 2; }")
+					cmd.Env = []string{"PATH=/usr/bin:/bin", "AM_BOT_ID=b"}
+					cmd.Stdin = strings.NewReader(`{"tool_input":{"command":"ls"}}`)
+					stderr, err := cmd.StderrPipe()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := cmd.Start(); err != nil {
+						t.Fatal(err)
+					}
+					closed := make(chan struct{})
+					go func() {
+						_, _ = io.Copy(io.Discard, stderr)
+						close(closed)
+					}()
+					pid := waitFile(t, filepath.Join(dir, "pid"))
+					defer killLeftover(t, pid)
+					if err := cmd.Process.Signal(sig); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := cmd.Process.Wait(); err != nil {
+						t.Fatal(err)
+					}
+					select {
+					case <-closed:
+					case <-time.After(2500 * time.Millisecond):
+						t.Error("a child still held the hook's stderr")
+					}
+					if stillRuns(pid) {
+						t.Errorf("awk %s still runs", pid)
+					}
+				})
+			}
+		}
+	}
+}
