@@ -272,7 +272,7 @@ func TestUpstreamClassifiesReplies(t *testing.T) {
 		{reply(500, ``), nil, "", ErrUpstream},
 		{nil, errors.New("reset"), "", ErrUnconfirmed},
 	} {
-		u, err := NewUpstreamRequest("http://127.0.0.1:9/x", "k", []byte("a"), ogg, nil)
+		u, err := NewUpstreamRequest("http://127.0.0.1:9/x", "k", []byte("a"), ogg, nil, LanguageZhTW)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -282,19 +282,19 @@ func TestUpstreamClassifiesReplies(t *testing.T) {
 		}
 	}
 	over := `{"text":"` + strings.Repeat("a", MaxTranscriptBytes-10) + `"}`
-	u0, _ := NewUpstreamRequest("http://127.0.0.1:9/x", "k", []byte("a"), ogg, nil)
+	u0, _ := NewUpstreamRequest("http://127.0.0.1:9/x", "k", []byte("a"), ogg, nil, LanguageZhTW)
 	if _, err := u0.Send(context.Background(), roundTrip(func(*http.Request) (*http.Response, error) { return reply(200, over), nil })); err != ErrUpstream || len(over) != MaxTranscriptBytes+1 {
 		t.Fatal("one byte over the limit", len(over), err)
 	}
 	exact := `{"text":"` + strings.Repeat("a", MaxTranscriptBytes-11) + `"}`
-	u, _ := NewUpstreamRequest("http://127.0.0.1:9/x", "k", []byte("a"), ogg, nil)
+	u, _ := NewUpstreamRequest("http://127.0.0.1:9/x", "k", []byte("a"), ogg, nil, LanguageZhTW)
 	if got, err := u.Send(context.Background(), roundTrip(func(*http.Request) (*http.Response, error) { return reply(200, exact), nil })); err != nil || len(got) != MaxTranscriptBytes-11 {
 		t.Fatal("exactly the limit", len(exact), err)
 	}
 }
 
 func TestNamesTheHTTPTimeout(t *testing.T) {
-	u, err := NewUpstreamRequest("http://127.0.0.1:9/x", "sk-test-voice", []byte("a"), FormatOgg, nil)
+	u, err := NewUpstreamRequest("http://127.0.0.1:9/x", "sk-test-voice", []byte("a"), FormatOgg, nil, LanguageZhTW)
 	if err != nil || u.Timeout != UpstreamTimeout {
 		t.Fatal(err, u.Timeout)
 	}

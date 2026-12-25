@@ -34,7 +34,7 @@ func (timeoutPort) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 func TestAnUpstreamCutShortAtItsDeadlineIsATimeout(t *testing.T) {
-	up, err := NewUpstreamRequest("https://upstream.test/v1", "k", []byte("audio"), testFormat{}, nil)
+	up, err := NewUpstreamRequest("https://upstream.test/v1", "k", []byte("audio"), testFormat{}, nil, LanguageZhTW)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -121,7 +121,7 @@ func TestStreamLiveCollectsTranscriptAndRecordsSpend(t *testing.T) {
 	if len(writes) != 4 {
 		t.Fatalf("writes = %v", writes)
 	}
-	if !strings.Contains(writes[0], `"model":"models/gemini-transcribe-live-1"`) || !strings.Contains(writes[0], `"inputAudioTranscription":{}`) || !strings.Contains(writes[0], GeminiPrompt) || !strings.Contains(writes[0], "herdr") {
+	if !strings.Contains(writes[0], `"model":"models/gemini-transcribe-live-1"`) || !strings.Contains(writes[0], `"inputAudioTranscription":{}`) || !strings.Contains(writes[0], Prompt) || !strings.Contains(writes[0], "herdr") {
 		t.Fatalf("setup = %s", writes[0])
 	}
 	wantFirst := base64.StdEncoding.EncodeToString([]byte("chunk-one"))

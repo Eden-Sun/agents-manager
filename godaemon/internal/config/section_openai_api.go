@@ -1,6 +1,9 @@
 package config
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 const DefaultOpenAIAPIKeyFile = "~/.config/agents-manager/openai-api-key"
 
@@ -22,6 +25,16 @@ type VoiceInputCfg struct {
 	Enabled  bool   `toml:"enabled"`
 	Provider string `toml:"provider"`
 	Backup   *bool  `toml:"backup"`
+	Language string `toml:"language"`
+}
+
+var VoiceInputLanguages = []string{"zh-tw", "zh-cn", "en", "ja", "auto"}
+
+func (v VoiceInputCfg) EffectiveLanguage() string {
+	if slices.Contains(VoiceInputLanguages, v.Language) {
+		return v.Language
+	}
+	return VoiceInputLanguages[0]
 }
 
 func (v VoiceInputCfg) EffectiveProvider() string {

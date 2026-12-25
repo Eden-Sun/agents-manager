@@ -197,7 +197,7 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 				}
 				continue
 			}
-			greq, gerr := newGeminiRequest(url, key, geminiData, mime, keywords)
+			greq, gerr := newGeminiRequest(url, key, geminiData, mime, keywords, settings.Language)
 			if gerr != nil {
 				failures = append(failures, attemptFailure{err: gerr})
 				if !last {
@@ -213,7 +213,7 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 			}
 			send = func() sendOutcome { return greq.send(ctx, s.HTTP) }
 		} else {
-			up, uerr := NewUpstreamRequest(url, key, audio, format, keywords)
+			up, uerr := NewUpstreamRequest(url, key, audio, format, keywords, settings.Language)
 			if uerr != nil {
 				failures = append(failures, attemptFailure{err: uerr})
 				if !last {

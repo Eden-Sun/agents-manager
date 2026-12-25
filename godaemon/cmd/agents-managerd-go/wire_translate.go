@@ -135,6 +135,7 @@ func (a *aiConfig) voice(ctx context.Context) voice.Settings {
 		KeyFile:  cfg.OpenAIAPI.KeyFile,
 		Provider: voice.Provider(v.EffectiveProvider()),
 		Backup:   v.EffectiveBackup(),
+		Language: voice.Language(v.EffectiveLanguage()),
 	}
 }
 

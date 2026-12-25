@@ -356,6 +356,7 @@ type openAIBody struct {
 type voiceInputBody struct {
 	Provider *string `json:"provider" serde:"default"`
 	Backup   *bool   `json:"backup" serde:"default"`
+	Language *string `json:"language" serde:"default"`
 }
 
 func (b openAIBody) problem() string {
@@ -381,6 +382,9 @@ func (b openAIBody) problem() string {
 		if p != "openai" && p != "gemini" {
 			return "invalid_voice_provider"
 		}
+	}
+	if b.VoiceInput != nil && b.VoiceInput.Language != nil && !slices.Contains(config.VoiceInputLanguages, *b.VoiceInput.Language) {
+		return "invalid_voice_language"
 	}
 	return ""
 }
@@ -413,6 +417,9 @@ func (b openAIBody) apply(o *config.OpenAICfg, now string) {
 		if b.VoiceInput.Backup != nil {
 			backup := *b.VoiceInput.Backup
 			o.VoiceInput.Backup = &backup
+		}
+		if b.VoiceInput.Language != nil {
+			o.VoiceInput.Language = *b.VoiceInput.Language
 		}
 	}
 }
