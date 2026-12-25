@@ -180,6 +180,10 @@ func (b Builder) StateJSON(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	connected := src.Connected()
+	top, err := src.Top(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var rs rows
 	if err := b.Store.Read(func(q db.CoreConn) error {
 		var err error
@@ -244,10 +248,6 @@ func (b Builder) StateJSON(ctx context.Context) (map[string]any, error) {
 			"github":              src.GitHub(ctx, p.ID),
 			"bots":                bl,
 		})
-	}
-	top, err := src.Top(ctx)
-	if err != nil {
-		return nil, err
 	}
 	return map[string]any{
 		"daemon_seq":        top.DaemonSeq,

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { listSchedules, rebindSchedules, type Schedule } from '../api/schedules'
 import { useT } from '../lib/i18n'
+import { notifyDeletedBots } from '../store/deletedBotsNotice'
 import { useStore } from '../store/store'
 import { ConfirmDialog } from './ConfirmDialog'
 
@@ -60,9 +61,10 @@ export function BotDeleteDialog({ botId, open, onClose }: { botId: string; open:
         setBusy(true)
         void (async () => {
           try {
-            if (target && bot.project_id) await rebindSchedules(bot.project_id, schedules.map((s) => s.id), target)
             onClose()
-            await removeBot(botId)
+            let deleted = false
+            await removeBot(botId, { onDeleted: (b) => { deleted = true; notifyDeletedBots(useStore.getState, [b]) } })
+            if (deleted && target && bot.project_id) await rebindSchedules(bot.project_id, schedules.map((s) => s.id), target)
           } catch (e) { notify('error', String(e)) }
           finally { setBusy(false) }
         })()

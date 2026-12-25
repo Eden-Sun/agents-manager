@@ -75,11 +75,11 @@ export function pruneTurns<T extends Turnish>(map: Record<string, T>, cap = TURN
   return out
 }
 
-export function keptAfterPage<T extends { id: string; created_at: string; seq?: number }>(existing: T[], page: T[], startedAt: string): T[] {
+export function keptAfterPage<T extends { id: string; created_at: string; seq?: number }>(existing: T[], page: T[], heldBefore: ReadonlySet<string>): T[] {
   let newest: T | null = null
   for (const m of page) if (!newest || byTime(m, newest) > 0) newest = m
   const seen = new Set(page.map((m) => m.id))
-  return existing.filter((m) => !seen.has(m.id) && (newest ? byTime(m, newest) > 0 : m.created_at > startedAt))
+  return existing.filter((m) => !seen.has(m.id) && (newest ? byTime(m, newest) > 0 : !heldBefore.has(m.id)))
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {

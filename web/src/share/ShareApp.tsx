@@ -563,7 +563,7 @@ export function ShareApp({ client }: { client: ShareClient }) {
       if (res?.delivery === 'unknown') setSendError(t('送出了，但還不確定 bot 有沒有收到，稍等一下。'))
       if (awaitGen.current === gen) void load()
     } catch (e) {
-      if (e instanceof ShareHttpError) settleCreateRequest(reqKey)
+      if (e instanceof ShareHttpError && (e.reason !== null || ![502, 503, 504].includes(e.status))) settleCreateRequest(reqKey)
       if (awaitGen.current === gen) setAwaiting(false)
       if (e instanceof ShareHttpError && e.status === 404) {
         linkGone.current = true

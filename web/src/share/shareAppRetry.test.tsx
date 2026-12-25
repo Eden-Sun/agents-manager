@@ -92,3 +92,16 @@ test('改了字再送：新的 client_request_id；成功後同一句再送一�
   assert.equal(sent.length, 3)
   assert.notEqual(sent[1].crid, sent[2].crid, '成功就作廢，下一次同一句是新的動作')
 })
+
+test('a gateway 502 with no daemon answer keeps the client_request_id for the retry', async () => {
+  const { client, sent } = fakeClient([new ShareHttpError(502), { delivery: 'sent', messageId: 'u9' }])
+  await mount(<ShareApp client={client} />)
+  await settle(20)
+  await typeInto(box(), 'gateway retry')
+  await click(sendBtn())
+  await settle(20)
+  await click(sendBtn())
+  await settle(20)
+  assert.equal(sent.length, 2)
+  assert.equal(sent[0].crid, sent[1].crid)
+})

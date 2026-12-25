@@ -124,14 +124,21 @@ type fakeSources struct {
 	hosts       any
 	limitHits   map[string]quota.LimitHit
 	baseline    BaselineConfig
+	seq         atomic.Uint64
+	afterRows   func()
 }
 
 func (f *fakeSources) Config(context.Context) (Config, error) {
 	f.configCalls.Add(1)
 	return Config{CreateRequestIDs: map[string]string{}, Identities: f.identities}, nil
 }
-func (f *fakeSources) Connected() bool                                  { return f.connected }
-func (f *fakeSources) Asleep(context.Context) map[string]SleepMarker    { return nil }
+func (f *fakeSources) Connected() bool { return f.connected }
+func (f *fakeSources) Asleep(context.Context) map[string]SleepMarker {
+	if f.afterRows != nil {
+		f.afterRows()
+	}
+	return nil
+}
 func (f *fakeSources) Previews(context.Context) (map[string]any, error) { return nil, nil }
 func (f *fakeSources) LimitHits(context.Context, []db.Bot) map[string]quota.LimitHit {
 	return f.limitHits
@@ -159,6 +166,6 @@ func (f *fakeSources) RunValue(_ context.Context, _ db.Bot, run *db.Run, _ *cach
 	return map[string]any{"id": run.ID, "state": run.State, "agent_status": run.AgentStatus}, nil
 }
 func (f *fakeSources) Top(context.Context) (Top, error) {
-	return Top{HerdrSession: "am-test", Hosts: f.hosts}, nil
+	return Top{DaemonSeq: f.seq.Load(), HerdrSession: "am-test", Hosts: f.hosts}, nil
 }
 func (f *fakeSources) Baseline(context.Context) (BaselineConfig, error) { return f.baseline, nil }
