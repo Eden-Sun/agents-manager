@@ -232,7 +232,7 @@ func (c *Client) exchangeRouted(ctx context.Context, line []byte, id, method str
 		if got.TimedOut {
 			return "", timedOut(method, timeout)
 		}
-		if got.Sent {
+		if got.Sent || (got.Written && !safeToRepeat(method)) {
 			return got.Line, got.Err
 		}
 	}
