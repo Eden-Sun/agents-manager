@@ -1,17 +1,10 @@
 package main
 
 import (
-	"context"
-	"os"
-	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const l14Banner = "You've hit your 5-hour limit · resets 5pm (UTC)"
@@ -47,76 +40,22 @@ func TestAQueuedPromptGetsTheOriginalClaudeHitAfterItsFirstStampFailed(t *testin
 	l12Want(t, "no second stamp", l12Rows(t, w.core, "SELECT id FROM turns WHERE quota_hold IS NOT NULL"))
 }
 
-type l14Config struct {
-	ports.LocalFS
-	data []byte
-}
-
-func (f *l14Config) ReadFile(context.Context, string, int64) ([]byte, error) { return f.data, nil }
-
-type l14Tasks struct {
-	ports.BgTasks
-	sends atomic.Int32
-}
-
-func (b *l14Tasks) Go(ctx context.Context, name string, fn func(context.Context)) {
-	if name == "auto-low-priority" {
-		b.sends.Add(1)
+func TestAClaudeFiveHourHitHoldsSendingAndTypesNothing(t *testing.T) {
+	w := l12Core(t, "")
+	defer l12Stop(t, w)
+	bot := db.Bot{ID: "b", Kind: "claude"}
+	for range 2 {
+		if err := w.lcErr.marks.MarkClaudeLimitHit(t.Context(), bot, l14Banner); err != nil {
+			t.Fatal(err)
+		}
 	}
-	b.BgTasks.Go(ctx, name, fn)
-}
-
-func TestOnlyAFreshEnabledClaudeFiveHourHitSendsLowPriorityOnce(t *testing.T) {
-	for _, tc := range []struct {
-		name, value, line string
-		want              int32
-	}{
-		{"enabled", "true", l14Banner, 1}, {"disabled", "false", l14Banner, 0}, {"unreadable", "true", l14Banner, 0}, {"weekly", "true", "You've hit your weekly limit · resets 5pm (UTC)", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := l12Core(t, "")
-			defer l12Stop(t, w)
-			w.clock.hurry()
-			lowpriority.MarkStopped("b")
-			t.Cleanup(func() { lowpriority.MarkStopped("b") })
-			path := filepath.Join(t.TempDir(), "config.toml")
-			f := &l14Config{LocalFS: w.rt.LocalFS, data: []byte("[[projects]]\nid='p'\npath='/p'\nlabel='p'\n[[projects.bots]]\nid='b'\nname='l3'\nkind='claude'\nauto_low_priority=" + tc.value + "\n")}
-			if err := os.WriteFile(path, f.data, 0600); err != nil {
-				t.Fatal(err)
-			}
-			cfg, err := config.OpenShadowStore(t.Context(), path, f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			w.core.hosts.cfg = cfg
-			if tc.name == "unreadable" {
-				f.data[0] = '!'
-				if _, err := cfg.Get(); err == nil {
-					t.Fatal("expected the config read to fail")
-				}
-			}
-			tasks := &l14Tasks{BgTasks: w.rt.BgTasks}
-			w.rt.BgTasks = tasks
-			role := "executor"
-			bot := db.Bot{ID: "b", Kind: "claude", Role: &role}
-			for range 2 {
-				if err := w.lcErr.marks.MarkClaudeLimitHit(t.Context(), bot, tc.line); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if got := tasks.sends.Load(); got != tc.want {
-				t.Fatalf("scheduled sends = %d, want %d", got, tc.want)
-			}
-			if left := w.state.Background.WaitFor(10 * time.Second); len(left) != 0 {
-				t.Fatalf("unfinished: %v", left)
-			}
-			if tc.want == 1 {
-				l12Want(t, "commands", w.pane.got(), "/low-priority")
-				l12Want(t, "keys", w.pane.keyed, "enter")
-			} else {
-				l12Want(t, "text", w.pane.typed)
-				l12Want(t, "keys", w.pane.keyed)
-			}
-		})
+	hit, err := w.lcErr.hits.TryLimitHitForBot(t.Context(), bot)
+	if err != nil || hit == nil || hit.Bucket == nil || *hit.Bucket != "five_hour" {
+		t.Fatalf("a five-hour hit must hold sending: %+v, %v", hit, err)
 	}
+	if left := w.state.Background.WaitFor(10 * time.Second); len(left) != 0 {
+		t.Fatalf("unfinished: %v", left)
+	}
+	l12Want(t, "text", w.pane.typed)
+	l12Want(t, "keys", w.pane.keyed)
 }

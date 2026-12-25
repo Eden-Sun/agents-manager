@@ -10,8 +10,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observewire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnerror"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority/lpops"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
@@ -156,46 +154,6 @@ func (l turnErrLimits) HostUTCOffsetSecs(host ports.HostID) (int32, bool) {
 		return 0, false
 	}
 	return int32(*seen.UTCOffsetSecs), true
-}
-
-type recordedHit quota.LimitHit
-
-func (h recordedHit) TryLimitHitForBot(context.Context, db.Bot) (*quota.LimitHit, error) {
-	hit := quota.LimitHit(h)
-	return &hit, nil
-}
-
-func (l turnErrLimits) autoLowPriority(bot db.Bot) bool {
-	cfg, err := l.c.hosts.cfg.Get()
-	if err != nil {
-		return false
-	}
-	for _, p := range cfg.Projects {
-		for _, b := range p.Bots {
-			if b.ID != nil && *b.ID == bot.ID {
-				return lowpriority.AutoEnabled(b.AutoLowPriority, bot.Role)
-			}
-		}
-	}
-	return lowpriority.AutoEnabled(nil, bot.Role)
-}
-
-func (l turnErrLimits) ClaudeLimitRecorded(_ context.Context, bot db.Bot, hit quota.LimitHit) {
-	if !lowpriority.ShouldAutoSend(l.autoLowPriority(bot), lowpriority.StateOf(bot.ID), db.Now(), hit.Bucket) {
-		return
-	}
-	l.c.rt.BgTasks.Go(l.c.lifetime(), "auto-low-priority", func(ctx context.Context) {
-		ops, err := lpops.New(lpops.Deps{
-			Store: l.c.store, Limits: recordedHit(hit), Sender: l.c.lcSend.send.Slash, Runs: apiPromptRuns(l),
-			Clock: l.c.rt.Clock, Spawn: l.c.rt.BgTasks,
-		})
-		if err == nil {
-			_, _, err = ops.Press(ctx, bot)
-		}
-		if err != nil {
-			slog.Warn("auto low-priority did not go out; the next new limit hit tries again", "bot", bot.ID, "error", err)
-		}
-	})
 }
 
 type turnErrHits struct {

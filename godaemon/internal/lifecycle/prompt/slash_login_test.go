@@ -16,10 +16,9 @@ type gatedSend struct {
 
 var gatedSends = []gatedSend{
 	{"login", "/login", "login_unsupported", "in-session login command", func(s *Slash, bot string) (LoginOut, error) { return s.Login(testCtx, bot) }},
-	{"low-priority", "/low-priority", "low_priority_unsupported", "/low-priority command", func(s *Slash, bot string) (LoginOut, error) { return s.LowPriority(testCtx, bot) }},
 }
 
-func TestLoginAndLowPriorityTypeUnderTheBotLockAfterMarkingThePane(t *testing.T) {
+func TestLoginTypeUnderTheBotLockAfterMarkingThePane(t *testing.T) {
 	t.Parallel()
 	for _, g := range gatedSends {
 		e := newSlashEnv(t, "claude", settledComposer)
@@ -47,7 +46,7 @@ func TestLoginAndLowPriorityTypeUnderTheBotLockAfterMarkingThePane(t *testing.T)
 	}
 }
 
-func TestLoginAndLowPriorityRefuseWithRustsBodiesAndTypeNothing(t *testing.T) {
+func TestLoginRefuseWithRustsBodiesAndTypeNothing(t *testing.T) {
 	t.Parallel()
 	for _, g := range gatedSends {
 		for _, c := range []struct {
@@ -82,14 +81,10 @@ func TestLoginAndLowPriorityRefuseWithRustsBodiesAndTypeNothing(t *testing.T) {
 	}
 }
 
-func TestLoginAndLowPriorityNameTheKindsWithoutTheCommand(t *testing.T) {
+func TestLoginNameTheKindsWithoutTheCommand(t *testing.T) {
 	t.Parallel()
 	for _, g := range gatedSends {
-		kinds := []string{"codex", "agy", "claude-api"}
-		if g.name == "low-priority" {
-			kinds = append(kinds, "grok")
-		}
-		for _, kind := range kinds {
+		for _, kind := range []string{"codex", "agy", "claude-api"} {
 			e := newSlashEnv(t, kind, settledComposer)
 			_, err := g.call(e.s, "b")
 			var lc *ports.LcError
@@ -106,7 +101,7 @@ func TestLoginAndLowPriorityNameTheKindsWithoutTheCommand(t *testing.T) {
 	eq(t, err == nil && out.Command == "/login" && out.Kind == "grok", true, err)
 }
 
-func TestLoginAndLowPriorityStopBeforeTypingWhenTheClientOrThePaneMarkFails(t *testing.T) {
+func TestLoginStopBeforeTypingWhenTheClientOrThePaneMarkFails(t *testing.T) {
 	t.Parallel()
 	for _, g := range gatedSends {
 		e := newSlashEnv(t, "claude", settledComposer)

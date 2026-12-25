@@ -27,7 +27,6 @@ type LimitHost interface {
 	StampQueued(ctx context.Context, bot ports.BotID, identity *string, hit quota.LimitHit) error
 	NextResetForBot(ctx context.Context, bot db.Bot) *string
 	HostUTCOffsetSecs(host ports.HostID) (int32, bool)
-	ClaudeLimitRecorded(ctx context.Context, bot db.Bot, hit quota.LimitHit)
 }
 
 type MarkerDeps struct {
@@ -173,15 +172,8 @@ func (s *Marker) MarkClaudeLimitHit(ctx context.Context, bot db.Bot, line string
 		slog.Info("5-hour limit banner on an identity without a 5-hour window; not recorded", "bot", bot.ID, "line", line)
 		return nil
 	}
-	fresh := s.claudeHitIsFresh(ctx, bot.ID, identity, line)
-	hit, err := s.markLimitHit(ctx, bot, line, banner{kind: bannerClaude})
-	if err != nil {
-		return err
-	}
-	if fresh {
-		s.d.Host.ClaudeLimitRecorded(ctx, bot, hit)
-	}
-	return nil
+	_, err = s.markLimitHit(ctx, bot, line, banner{kind: bannerClaude})
+	return err
 }
 
 func (s *Marker) claudeKey(ctx context.Context, bot ports.BotID, identity *string) (ports.QuotaKey, bool) {
@@ -199,22 +191,6 @@ func (s *Marker) claudeFiveHourExempt(ctx context.Context, bot ports.BotID, iden
 	}
 	key, ok := s.claudeKey(ctx, bot, identity)
 	return ok && s.d.Host.NoFiveHour(key)
-}
-
-func (s *Marker) claudeHitIsFresh(ctx context.Context, bot ports.BotID, identity *string, line string) bool {
-	key, ok := s.claudeKey(ctx, bot, identity)
-	if !ok {
-		return false
-	}
-	snapshot, err := s.d.Quotas.Snapshot(ctx, key)
-	if err != nil {
-		return false
-	}
-	if snapshot == nil || snapshot.LimitHit == nil {
-		return true
-	}
-	previous := fromPort(snapshot.LimitHit)
-	return previous.Message != line || s.expired(&previous)
 }
 
 func (s *Marker) MarkAgyLimitHit(ctx context.Context, bot db.Bot, line string) error {

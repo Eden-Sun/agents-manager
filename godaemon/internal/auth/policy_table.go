@@ -138,7 +138,6 @@ var botRoutePolicies = []routePolicy{
 	{"POST", "/api/bots/{id}/interrupt", policyUserOrAgm},
 	{"POST", "/api/bots/{id}/login", policyUserOrAgm},
 	{"POST", "/api/bots/{id}/compact", policyUserOrAgm},
-	{"POST", "/api/bots/{id}/low-priority", policyUserOrAgm},
 	{"POST", "/api/bots/{id}/keep-warm/skip", policyUserOrAgm},
 	{"POST", "/api/bots/{id}/abort", policyUserOrAgm},
 	{"POST", "/api/bots/{id}/pane/move-to-tab", policyUserOrAgm},

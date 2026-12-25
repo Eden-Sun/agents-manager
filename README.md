@@ -61,7 +61,6 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - Live subscription quota, reset timers, and Anthropic, OpenAI, and Gemini API balances across every account — all in one top strip and one unified balance modal.
 - Add and log in to isolated accounts from the Identities page.
 - Antigravity's Claude/GPT quota shows as its own bar. A weekly quota reset is confirmed and reopened automatically (switch it off per identity).
-- Claude bots that hit the 5-hour limit can continue in low-priority mode, by hand or automatically.
 
 **Automate and keep machines healthy**
 - Project schedules (one-off, interval, daily, weekly, multi-slot) with a run history.

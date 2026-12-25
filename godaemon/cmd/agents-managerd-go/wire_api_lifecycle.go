@@ -18,10 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/sendwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority/lpops"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
 func (c *core) apiSendGate(names ...string) error {
@@ -456,54 +453,6 @@ func (a apiKeepWarm) SkipRoute(ctx context.Context, bot string, skip bool) (bool
 		return false, err
 	}
 	return a.c.lcTurn.keepWarm.SkipRoute(ctx, bot, skip)
-}
-
-type apiLowPriority struct{ c *core }
-
-var _ apicore.LowPriorityPress = apiLowPriority{}
-
-func (a apiLowPriority) Press(ctx context.Context, bot db.Bot) (lowpriority.Action, string, error) {
-	var none lowpriority.Action
-	if err := a.c.apiSendGate("Quota.TryLimitHitForBot"); err != nil {
-		return none, "", err
-	}
-	ops, err := lpops.New(lpops.Deps{
-		Store: a.c.store, Limits: apiLimitHits(a), Sender: a.c.lcSend.send.Slash, Runs: apiPromptRuns(a),
-		Clock: a.c.rt.Clock, Spawn: a.c.rt.BgTasks,
-	})
-	if err != nil {
-		return none, "", apiPortMissing("low priority")
-	}
-	action, run, err := ops.Press(ctx, bot)
-	return action, run, apiUpstream(err)
-}
-
-type apiLimitHits struct{ c *core }
-
-func (a apiLimitHits) TryLimitHitForBot(ctx context.Context, bot db.Bot) (*quota.LimitHit, error) {
-	if try := a.c.lcSend.peers.Quota.TryLimitHitForBot; try != nil {
-		return try(ctx, bot)
-	}
-	return nil, apiPortMissing("lcSend.peers.Quota.TryLimitHitForBot")
-}
-
-type apiPromptRuns struct{ c *core }
-
-func (a apiPromptRuns) ClientForRun(ctx context.Context, run db.Run) (prompt.Client, error) {
-	got, err := a.c.lcSend.send.Panes.ClientForRun(ctx, run)
-	if err != nil {
-		return nil, err
-	}
-	client, ok := got.(prompt.Client)
-	if !ok {
-		return nil, apiPortMissing("lcSend.Panes")
-	}
-	return client, nil
-}
-
-func (a apiPromptRuns) PaneTargetStale(ctx context.Context, client prompt.Client, run db.Run) bool {
-	_, err := a.c.lcSend.send.Panes.ExecutionTarget(ctx, client, run, db.Bot{})
-	return err != nil
 }
 
 type apiPane struct {

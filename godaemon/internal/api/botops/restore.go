@@ -198,7 +198,6 @@ type savedEntry struct {
 	Track             *string           `json:"track"`
 	RuntimeOverride   *map[string]any   `json:"runtime_override"`
 	ManagerUse        bool              `json:"manager_use" serde:"default"`
-	AutoLowPriority   *bool             `json:"auto_low_priority"`
 	Model             *string           `json:"model"`
 	Effort            *string           `json:"effort"`
 	Fast              bool              `json:"fast" serde:"default"`
@@ -230,7 +229,7 @@ func rebuildEntry(bot *db.Bot) (config.BotCfg, error) {
 		if serdejson.UnmarshalString(*bot.DeletedCfgJSON, &saved) == nil {
 			out := config.BotCfg{
 				ID: &id, Name: bot.Name, Kind: saved.Kind, Role: saved.Role, Track: saved.Track, ManagerUse: saved.ManagerUse,
-				AutoLowPriority: saved.AutoLowPriority, Model: saved.Model, Effort: saved.Effort, Fast: saved.Fast, Persona: saved.Persona,
+				Model: saved.Model, Effort: saved.Effort, Fast: saved.Fast, Persona: saved.Persona,
 				Args: saved.Args, Autostart: saved.Autostart, InjectHooks: saved.InjectHooks, AutoApprove: saved.AutoApprove,
 				Identity: saved.Identity, Env: saved.Env, HerdrSession: saved.HerdrSession, WebSearch: saved.WebSearch, WebFetch: saved.WebFetch,
 			}

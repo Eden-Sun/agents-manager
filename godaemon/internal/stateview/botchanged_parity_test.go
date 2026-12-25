@@ -19,7 +19,7 @@ func (paritySources) PolicyRevNow(_ context.Context, _ db.Bot, _ map[string]any,
 }
 
 func (paritySources) Config(ctx context.Context) (Config, error) {
-	return Config{CreateRequestIDs: map[string]string{}, AutoLowPriority: func(string, *string) bool { return true }}, nil
+	return Config{CreateRequestIDs: map[string]string{}}, nil
 }
 
 func parityFixture(t *testing.T) (*env, Builder, map[string]string) {
@@ -64,7 +64,7 @@ func TestBotChangedPatchAgreesWithTheStateBotObjectOnEverySharedField(t *testing
 		if want := map[string]any{ids["plain"]: "claude", ids["no-run"]: "claude"}; !reflect.DeepEqual(clusters, want) {
 			t.Errorf("%s: project_clusters %v, want only this project's live executors %v", name, clusters, want)
 		}
-		if len(patch) < 30 {
+		if len(patch) < 29 {
 			t.Fatalf("%s: patch lost fields, has %d", name, len(patch))
 		}
 		keys := make([]string, 0, len(patch))

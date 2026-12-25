@@ -5,10 +5,8 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -18,8 +16,6 @@ func TestStateStillReturnsItsProjectsWhenTheLimitHitBatchCannotReadRuns(t *testi
 	c := e.c
 	quotaStore := quota.NewStore(t.TempDir(), c.run.peers.quotaIDs, c.run.peers.quotaHosts, c.run.quotaCache, nil)
 	bucket, until := "five_hour", "9999-01-01T00:00:00.000Z"
-	lowpriority.MarkStarted("b7-b", &until, time.Unix(0, 0))
-	t.Cleanup(func() { lowpriority.MarkStopped("b7-b") })
 	if !quotaStore.RestoreLimitHit("local", "claude", quota.LimitHit{At: "2026-12-12T00:00:00Z", Message: "limit fixture", Bucket: &bucket, Until: &until}) {
 		t.Fatal("could not seed the limit hit")
 	}

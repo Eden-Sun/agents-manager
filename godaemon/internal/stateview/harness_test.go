@@ -151,7 +151,6 @@ func (f *fakeSources) PolicyRevNow(context.Context, db.Bot, map[string]any, bool
 }
 func (f *fakeSources) LaunchStale(db.Bot, db.Run) bool    { return false }
 func (f *fakeSources) Deferred(string) bool               { return false }
-func (f *fakeSources) LowPriority(string) any             { return nil }
 func (f *fakeSources) GitHub(context.Context, string) any { return nil }
 func (f *fakeSources) Turbo(_ context.Context, bot db.Bot, _ *db.Run) (any, any) {
 	return optStr(bot.Model), nil

@@ -583,13 +583,11 @@ func TestASupplementThatWasNotTypedIsNotRecorded(t *testing.T) {
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM messages WHERE role='user'"), int64(0))
 }
 
-func TestLoginAndLowPriorityGateAndType(t *testing.T) {
+func TestLoginGateAndType(t *testing.T) {
 	t.Parallel()
 	e := newSlashEnv(t, "claude", settledComposer)
 	out, err := e.s.Login(testCtx, "b")
 	eq(t, err == nil && out.Command == "/login" && out.RunID == "r", true, err)
-	out, err = e.s.LowPriority(testCtx, "b")
-	eq(t, err == nil && out.Command == "/low-priority", true, err)
 	exec(t, e.store, "UPDATE runs SET agent_status='working' WHERE id='r'")
 	_, err = e.s.Login(testCtx, "b")
 	eq(t, conflictReason(t, err), "agent_busy")

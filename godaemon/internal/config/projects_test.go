@@ -231,11 +231,10 @@ func rustProject(v int) []config.ProjectCfg {
 		p1.Bots = []config.BotCfg{plain("b1", "w-1")}
 		return []config.ProjectCfg{p1}
 	}
-	yes := true
 	override := map[string]any{"keep_warm_after_min": int64(30), "hot_compact_min_pct": int64(50)}
 	full := config.BotCfg{
 		ID: sp("b2"), Name: "w-2", Kind: "codex", Role: sp("executor"), Track: sp("ui"), RuntimeOverride: &override,
-		AutoLowPriority: &yes, Model: sp("gpt-5"), Effort: sp("high"), Fast: true, Persona: sp("p \"q\""),
+		Model: sp("gpt-5"), Effort: sp("high"), Fast: true, Persona: sp("p \"q\""),
 		Args: []string{"--a", "b"}, Autostart: true, Identity: sp("co1"), Env: map[string]string{"B": "x y", "A": "1"},
 		HerdrSession: sp("default"), CreateRequestID: sp("r1"), CreateFingerprint: sp("f1"), ForkFrom: sp("b1"),
 		WebSearch: true, WebFetch: true,
@@ -397,5 +396,23 @@ func TestReorderingProjectsAndBotsKeepsTheirText(t *testing.T) {
 	cfg := reread(t, path)
 	if *cfg.Projects[0].ID != "p2" || *cfg.Projects[1].ID != "p1" || *cfg.Projects[1].Bots[0].ID != "b2" || *cfg.Projects[1].Bots[1].ID != "b1" {
 		t.Fatalf("order:\n%s", text)
+	}
+}
+
+func TestARetiredAutoLowPriorityKeyStillLoadsAndSurvivesAWrite(t *testing.T) {
+	path := scratch(t, "[[projects]]\nid = 'p1'\npath = '/p'\nlabel = 'p'\n\n[[projects.bots]]\nid = 'b1'\nname = 'w'\nkind = 'claude'\nauto_low_priority = true\n")
+	s := openStore(t, path)
+	if err := s.Update(context.Background(), func(c *config.Config) error {
+		c.Projects[0].Bots[0].Model = sp("opus")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	text := string(mustRead(t, path))
+	if !strings.Contains(text, "auto_low_priority = true") || !strings.Contains(text, "opus") {
+		t.Fatal(text)
+	}
+	if got := reread(t, path); got.Projects[0].Bots[0].Name != "w" {
+		t.Fatalf("%+v", got.Projects[0].Bots)
 	}
 }

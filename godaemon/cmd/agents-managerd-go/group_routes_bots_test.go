@@ -6,7 +6,6 @@ var botsGroupRoutes = map[string][]string{
 		"POST /api/bots/{id}/api-session/retire",
 		"POST /api/bots/{id}/attachments",
 		"POST /api/bots/{id}/login",
-		"POST /api/bots/{id}/low-priority",
 		"POST /relay/kids",
 		"POST /api/bots/{id}/abort",
 		"POST /api/bots/{id}/compact",

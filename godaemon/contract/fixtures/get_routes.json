@@ -147,13 +147,6 @@
     "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
   },
   {
-    "path": "/api/bots/{id}/low-priority",
-    "source": "memory",
-    "rust_handler": "",
-    "group": "proxy",
-    "notes": "no GET handler in Rust (write-only route probed by scope_matrix for auth; 405 on GET)"
-  },
-  {
     "path": "/api/bots/{id}/member",
     "source": "memory",
     "rust_handler": "",

@@ -256,3 +256,27 @@ func TestRestoreRunsTheFileAndRemoteStepsWhenAWriteAfterTheConfigCommitFails(t *
 		t.Fatalf("a committed restore must still run its remaining steps: remote=%v emits=%+v", w.remote, w.emits)
 	}
 }
+
+func TestRestoreAcceptsASavedConfigThatStillHasTheRetiredAutoLowPriorityKey(t *testing.T) {
+	w := newL35World(t, true)
+	w.exec(`UPDATE bots SET deleted_cfg_json='{"name":"rot","kind":"claude","persona":"saved persona","auto_low_priority":true}' WHERE id='b1'`)
+	status, body := botopsResponse(t, w.request(t.Context()), w.rt, restoreBot)
+	if status != http.StatusOK || body["bot_id"] != "b1" {
+		t.Fatalf("status=%d response=%v", status, body)
+	}
+	cfg, err := config.OpenShadowStore(t.Context(), w.path, localfs.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := cfg.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := projectEntry(&loaded, "p1")
+	if p == nil || len(p.Bots) != 1 || p.Bots[0].Persona == nil || *p.Bots[0].Persona != "saved persona" {
+		t.Fatalf("the saved entry was not used: %+v", p)
+	}
+	if strings.Contains(string(botopsConfigBytes(t, w.path)), "auto_low_priority") {
+		t.Fatal("the retired key was written back")
+	}
+}

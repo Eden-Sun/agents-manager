@@ -384,7 +384,6 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/keys` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET/POST | `/api/bots/{id}/answer-prompt` | 使用者，或同專案的管理者／代班副管理者（目標須為同專案頂層 `executor`）；其他 Bot → 403 `user_only`。專家模式沒有 child，所以不經 pane-authorize；`Authorize` 與 `/keys` 不變 |
 | POST | `/api/bots/{id}/login` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
-| POST | `/api/bots/{id}/low-priority` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限 |
 | POST | `/api/bots/{id}/compact` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/keep-warm/skip` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/pane/move-to-tab` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
@@ -812,9 +811,7 @@ config.toml 裡沒有的 id（child、已刪）忽略。成功推 `project_chang
 | POST | `/api/turns/{id}/send-now` | `{"expect_run_id"}` | User-only（#2592「現在插入」）。整段在 bot 鎖內：這一則必須仍是使用者 lane 等 idle 的 `queued`（`queue_class=user`、`awaits_idle=1`、不是 relay），否則 `409 {"reason":"turn_not_queued","turn_id","status"}`；`expect_run_id` 必填，不是目前 `running` 的 run → `409 {"reason":"superseded_run","turn_id","expected_run_id","run_id"?}`；有回合在飛而這顆 bot 不能插隊 → `409 {"reason":"send_now_refused","send_now_refused","send_now_message"}`。這三種 409 都原樣不動。通過後照撤回的方式撤下（`failed`＋一則 system 說明「改成現在插入」），再用同一段原文、附件與引用走 `POST /prompt` 的 `send_now:true` 路徑（會 steer 的 bot 就 steer），回應與 `/prompt` 相同（`{turn_id,message_id,delivery,send_now}`）。送出路徑回錯時：查得到新的 turn 或 steer 帳（可能打了字）就原樣回那個錯，不再排一次；完全沒進帳就把同一則放回使用者 lane 並叫 flush，回 `409 {"reason":"send_now_failed","turn_id","detail","requeued":true,"requeued_turn_id"}`；連放回都失敗回 `409 {…,"requeued":false,"text","attachments"}`，網頁把原文放回輸入框。不新增 turn 狀態、不改 schema |
 | POST | `/api/bots/{id}/login` | — | `200 {"run_id","kind","command":"/login"}`，見 §4.1 |
 | POST | `/api/bots/{id}/compact` | — | 對閒著的 bot 送 `/compact`（claude、codex；grok → 400 `compact_unsupported`）。`200 {"run_id","kind","command":"/compact"}`；沒在跑（`not_running`）、忙著（`agent_busy`）、回合在飛（`turn_in_flight`）、找不到 pane（`no_pane`）→ 409（同 `/login` 的 gate）。不等壓縮完成，新的 context 用量由 statusLine 回報（2026-10-04 使用者：context 旁的「壓縮」鈕） |
-| POST | `/api/bots/{id}/low-priority` | — | claude 撞 5 小時上限後「以低優先權繼續／停止」（#2331，2026-12-05）：送 `/low-priority`（同一個指令，再送一次即停止）。gate 與 `/login` 相同（沒在跑、忙著、回合在飛、找不到 pane 都回 409 說理由）；其他 kind → 400 `low_priority_unsupported`。`200 {"action":"start"|"stop","run_id"}`。 |
 
-**claude 低優先權（#2331，2026-12-05，使用者）**：`PATCH /api/bots/{id}` 的 `auto_low_priority`（bool，User-only；寫進 config.toml 的 bot 欄位，DB 不存；沒寫＝照角色：執行者開、其他關）。bot JSON 多兩欄：`auto_low_priority`（實際值）與 `low_priority`（`{active, until, waiting, exhausted}`，`until` 過了 `active` 就是 false）。`limit_hit` 多一欄 `bucket`（`five_hour`／`seven_day`／`fable`）。低優先權狀態只在記憶體，daemon 重啟清空；重啟後第一次讀到畫面（poller 或按鈕後的讀取）就重建。`PATCH auto_low_priority` 對 `managed_by!=user` 的 bot 回 400（不在 config 裡）。自動送：撞限橫幅記下後，開關開著、撞 5 小時、這次撞限還沒送過、沒在低優先權中、本週額度沒用完，就送一次 `/low-priority`（只在撞限紀錄是新的那一刻才判（同一則橫幅重讀、重送 hook、重啟後都不算新的，見 SPEC）。派送閘：低優先權中的 5 小時撞限放行，七天撞限照擋。
 | POST | `/api/bots/{id}/keep-warm/skip` | `{"skip":true|false}` | 「不用保溫」鈕（context 旁「壓縮」鈕旁邊，SPEC §6.5k）：`skip:true` 讓這顆主力**這一輪閒置**跳過保溫（58 分）與熱壓（110 分），`false` 取消。`200 {"keep_warm_skip":bool}`（回的是請求後的狀態；再按同值是 no-op）。不是主力、或 kind 不是 claude（codex 的 cache 不會冷，不保溫）→ `400 {"error":"not_primary"}`；bot 不存在 404。狀態存在 DB（daemon 重啟不忘）；之後有真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）daemon 自動清掉並推 `bot_status`。User-only（bot 身份 403 `user_only`） |
 
 - `keys` 的鍵名由 herdr 驗證，常用 `enter`、`esc`、`y`、`n`、`up`、`down`、`ctrl+c`。
@@ -2081,7 +2078,7 @@ env 前綴跟登入是同一段程式算出來的——少帶 `CLAUDE_CONFIG_DIR
 | `fast` | bool | §12.2 |
 | `auto_approve` | bool，預設 `true` | 注入略過權限確認的旗標：claude `--dangerously-skip-permissions`、codex `--yolo`、grok `--always-approve`、agy `--dangerously-skip-permissions` |
 | `inject_hooks` | bool，預設 `true` | `false` 時回覆走終端備援 |
-| `primary` | bool，預設 `false` | 純顯示用釘選（標題列下面那一列排最前）。不影響 argv/env，永遠 `needs_restart:false`；不進 config.toml（`bots.is_primary`），child bot 也能釘，手機與電腦同步；新釘的排到主力那列最後（`primary_position`，見 `POST /api/order`）。**不能跟會寫 config.toml 的欄位（name／autostart／model／effort／args／identity／env／manager_use／auto_low_priority…）同一個 PATCH 送**（config 內的 bot）：混送 400、什麼都不寫，分兩次（#350，兩個 store 不可能同一個交易）；child bot 全在 DB，不受此限，混送時同一條 `bots` UPDATE 寫入，失敗不會部分生效 |
+| `primary` | bool，預設 `false` | 純顯示用釘選（標題列下面那一列排最前）。不影響 argv/env，永遠 `needs_restart:false`；不進 config.toml（`bots.is_primary`），child bot 也能釘，手機與電腦同步；新釘的排到主力那列最後（`primary_position`，見 `POST /api/order`）。**不能跟會寫 config.toml 的欄位（name／autostart／model／effort／args／identity／env／manager_use…）同一個 PATCH 送**（config 內的 bot）：混送 400、什麼都不寫，分兩次（#350，兩個 store 不可能同一個交易）；child bot 全在 DB，不受此限，混送時同一條 `bots` UPDATE 寫入，失敗不會部分生效 |
 | `identity` / `env` | 見身份一節 | |
 | `persona` | §12.8 | |
 | `managed_by` / `parent_bot_id` | 唯讀 | `user` = config.toml 的 bot；`child` = bot 自己開的子 agent（§子 agent） |

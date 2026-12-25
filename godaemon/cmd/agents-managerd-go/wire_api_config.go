@@ -277,7 +277,6 @@ type botEntryJSON struct {
 	Track             *string           `json:"track,omitempty"`
 	RuntimeOverride   *map[string]any   `json:"runtime_override,omitempty"`
 	ManagerUse        bool              `json:"manager_use"`
-	AutoLowPriority   *bool             `json:"auto_low_priority,omitempty"`
 	Model             *string           `json:"model,omitempty"`
 	Effort            *string           `json:"effort,omitempty"`
 	Fast              bool              `json:"fast,omitempty"`
@@ -320,7 +319,7 @@ func (a apiConfigWriter) BotEntryJSON(_ context.Context, projectID, botID string
 		entry := botEntryJSON{
 			ID: b.ID, Name: b.Name, Kind: b.Kind, Role: b.Role, Track: b.Track,
 			RuntimeOverride: b.RuntimeOverride, ManagerUse: b.ManagerUse,
-			AutoLowPriority: b.AutoLowPriority, Model: b.Model, Effort: b.Effort,
+			Model: b.Model, Effort: b.Effort,
 			Fast: b.Fast, Persona: b.Persona, Args: args, Autostart: b.Autostart,
 			InjectHooks: b.InjectHooks, AutoApprove: b.AutoApprove, Identity: b.Identity,
 			Env: b.Env, HerdrSession: b.HerdrSession, CreateRequestID: b.CreateRequestID,
@@ -391,7 +390,7 @@ func (a apiConfigWriter) CreateBot(ctx context.Context, projectID string, spec a
 		id := spec.ID
 		p.Bots = append(p.Bots, config.BotCfg{
 			ID: &id, Name: name, Kind: spec.Kind, Role: cloneStrPtr(spec.Role), Track: cloneStrPtr(spec.Track),
-			RuntimeOverride: nil, ManagerUse: true, AutoLowPriority: nil,
+			RuntimeOverride: nil, ManagerUse: true,
 			Model: cloneStrPtr(spec.Model), Effort: cloneStrPtr(spec.Effort),
 			Fast: spec.Fast, Persona: cloneStrPtr(spec.Persona), Args: args,
 			Autostart: spec.Autostart, InjectHooks: spec.InjectHooks,
@@ -481,10 +480,6 @@ func (a apiConfigWriter) PatchBot(ctx context.Context, botID string, patch apico
 		}
 		if patch.ManagerUse != nil {
 			bot.ManagerUse = *patch.ManagerUse
-		}
-		if patch.AutoLowPriority != nil {
-			v := *patch.AutoLowPriority
-			bot.AutoLowPriority = &v
 		}
 		if patch.Track != nil {
 			bot.Track = trimmedStrPtr(*patch.Track)

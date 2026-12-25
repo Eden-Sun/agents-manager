@@ -7,7 +7,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo/turbostate"
@@ -99,9 +98,6 @@ func TryLimitHitForBot(ctx context.Context, d HoldDeps, bot db.Bot) (*qm.LimitHi
 			return nil, err
 		}
 		hit = d.pick(KeyForBot(d.Ids, host, bot, identity), nil, RunningModel(ctx, d.DB, bot))
-	}
-	if hit != nil && lowpriority.LetsThrough(bot.ID, hit.Bucket, db.Now()) {
-		return nil, nil
 	}
 	return hit, nil
 }

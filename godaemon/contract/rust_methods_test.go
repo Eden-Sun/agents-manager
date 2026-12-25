@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const rustRoutesFloor = 280
+const rustRoutesFloor = 279
 
 var (
 	rustCallScan   = regexp.MustCompile(`\.(?:merge|nest|route_service|on)\(`)

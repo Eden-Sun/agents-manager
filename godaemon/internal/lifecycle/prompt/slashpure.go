@@ -199,15 +199,6 @@ func LoginSlashCommand(kind string) (string, bool) {
 	return "", false
 }
 
-const lowPriorityCommand = "/low-priority"
-
-func LowPriorityCommand(kind string) (string, bool) {
-	if kinds.Harness(kind) == "claude" {
-		return lowPriorityCommand, true
-	}
-	return "", false
-}
-
 func CompactSlashCommand(kind string) (string, bool) {
 	if kinds.Harness(kind) == "claude" || kind == "codex" || kind == "agy" || kind == kinds.ClaudeAPI {
 		return "/compact", true

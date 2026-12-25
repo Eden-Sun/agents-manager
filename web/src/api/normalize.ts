@@ -7,7 +7,6 @@ import type {
   RuntimeSettings,
   BackgroundTask,
   BotLimitHit,
-  LowPriorityState,
   BlockedReason,
   SessionCron,
   HostBaseline,
@@ -402,8 +401,6 @@ export function toBot(v: unknown, projectId?: string): Bot | null {
     herdr_session: optStr(pick(v, 'herdr_session')),
     agent_name: optStr(pick(v, 'agent_name')),
     limit_hit: toBotLimitHit(pick(v, 'limit_hit')),
-    auto_low_priority: typeof v.auto_low_priority === 'boolean' ? v.auto_low_priority : undefined,
-    low_priority: toLowPriority(pick(v, 'low_priority')),
     ...(() => {
       const n = pick(v, 'unread')
       const m = pick(v, 'read_mark')
@@ -457,7 +454,6 @@ export function mergeBotPatch(bot: Bot, v: Record<string, unknown>): Bot {
   if ('live_apply_deferred' in v) next.live_apply_deferred = bool(pick(v, 'live_apply_deferred'))
   if ('share_enabled' in v) next.share_enabled = bool(pick(v, 'share_enabled'))
   if ('phone' in v) next.phone = toBotPhone(pick(v, 'phone'))
-  if ('auto_low_priority' in v) next.auto_low_priority = typeof v.auto_low_priority === 'boolean' ? v.auto_low_priority : undefined
   Object.assign(next, turboPatch(v))
   return next
 }
@@ -483,11 +479,6 @@ export function toBotLimitHit(v: unknown): BotLimitHit | null {
   const bucket = optStr(v.bucket)
   const base = { message, until: typeof until === 'string' ? until : null }
   return bucket ? { ...base, bucket } : base
-}
-
-function toLowPriority(v: unknown): LowPriorityState | null {
-  if (!isRec(v)) return null
-  return { active: v.active === true, until: optStr(v.until) ?? null, waiting: v.waiting === true, exhausted: v.exhausted === true }
 }
 
 export function envMap(v: unknown): Record<string, string> {

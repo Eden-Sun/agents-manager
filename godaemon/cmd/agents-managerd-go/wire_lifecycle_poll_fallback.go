@@ -12,7 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnerror"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -47,10 +46,6 @@ func (e pollEffects) ClientFor(ctx context.Context, run db.Run) (poller.Pane, er
 		return nil, err
 	}
 	return pollPane{client}, nil
-}
-
-func (e pollEffects) ObserveClaudeScreen(bot ports.BotID, text string) {
-	lowpriority.ObserveScreen(bot, text, e.c.rt.Clock.Now())
 }
 
 func (e pollEffects) ObserveCompaction(_ context.Context, run ports.RunID, text string) bool {

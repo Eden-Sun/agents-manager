@@ -53,7 +53,6 @@ type Fallback interface {
 type Effects interface {
 	ClearTurnError(ctx context.Context, run ports.RunID, bot ports.BotID) error
 	ClientFor(ctx context.Context, run db.Run) (Pane, error)
-	ObserveClaudeScreen(bot ports.BotID, text string)
 	ObserveCompaction(ctx context.Context, run ports.RunID, text string) bool
 	UpstreamOutage(ctx context.Context, bot db.Bot, run ports.RunID, turn ports.TurnID, retry classify.UpstreamRetry)
 	UpstreamOutageCleared(ctx context.Context, bot db.Bot, run ports.RunID, turn ports.TurnID)
@@ -265,9 +264,6 @@ func (s *Service) step(ctx context.Context, p *poll, run db.Run) stepResult {
 		return stepContinue
 	}
 	kind := p.bot_.Kind
-	if kinds.Harness(kind) == "claude" {
-		s.d.Effects.ObserveClaudeScreen(p.bot, read.Text)
-	}
 	if token != nil {
 		if err := s.d.Observed.Observe(ctx, token, p.turn, kind, read.Text); err != nil {
 			slog.Debug("could not reconcile observed pane status", "run", p.run, "turn", p.turn, "error", err)

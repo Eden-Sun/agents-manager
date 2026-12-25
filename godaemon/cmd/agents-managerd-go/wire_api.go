@@ -40,7 +40,7 @@ func wireAPI(c *core) error {
 		Stop:      apiStops{c}, Queued: apiQueued{c}, Withdraw: apiWithdraws{c}, Abandon: apiStops{c}, TurnNow: apiPrompts{c},
 		Creation: apiCreation{shareCreation: shareCreation{c: c}},
 		Prompt:   apiPrompts{c}, Starting: apiPrompts{c}, Drafts: apiPrompts{c}, Typist: apiKeys{c}, Draft: apiDrafts{c},
-		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c}, LowPrio: apiLowPriority{c},
+		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c},
 		Mode: c.rt.Mode, Attach: c.attachmentFiles(),
 		Port:   c.opts.port,
 		Hooks:  apiHookSink{events: c.statusLineSubmitter, wake: c.wakeHookInbox},

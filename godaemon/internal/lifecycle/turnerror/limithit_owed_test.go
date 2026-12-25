@@ -47,8 +47,6 @@ func (h *fakeLimitHost) StampQueued(context.Context, ports.BotID, *string, quota
 }
 func (h *fakeLimitHost) NextResetForBot(context.Context, db.Bot) *string { return nil }
 func (h *fakeLimitHost) HostUTCOffsetSecs(ports.HostID) (int32, bool)    { return 0, false }
-func (h *fakeLimitHost) ClaudeLimitRecorded(context.Context, db.Bot, quota.LimitHit) {
-}
 
 const limitLine = "You've hit your usage limit · resets 5pm"
 

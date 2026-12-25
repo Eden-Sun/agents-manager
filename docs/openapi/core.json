@@ -1900,36 +1900,6 @@
               "unknown"
             ]
           },
-          "auto_low_priority": {
-            "type": "boolean"
-          },
-          "low_priority": {
-            "type": "object",
-            "properties": {
-              "active": {
-                "type": "boolean"
-              },
-              "until": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "waiting": {
-                "type": "boolean"
-              },
-              "exhausted": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "active",
-              "exhausted",
-              "until",
-              "waiting"
-            ],
-            "additionalProperties": false
-          },
           "policy_pending": {
             "type": "boolean"
           },
@@ -2015,7 +1985,6 @@
           "args",
           "asleep",
           "auto_approve",
-          "auto_low_priority",
           "autostart",
           "cluster",
           "create_request_id",
@@ -2033,7 +2002,6 @@
           "lamp",
           "limit_hit",
           "live_apply_deferred",
-          "low_priority",
           "managed_by",
           "manager_use",
           "model",
@@ -2353,36 +2321,6 @@
               "unknown"
             ]
           },
-          "auto_low_priority": {
-            "type": "boolean"
-          },
-          "low_priority": {
-            "type": "object",
-            "properties": {
-              "active": {
-                "type": "boolean"
-              },
-              "until": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "waiting": {
-                "type": "boolean"
-              },
-              "exhausted": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "active",
-              "exhausted",
-              "until",
-              "waiting"
-            ],
-            "additionalProperties": false
-          },
           "policy_pending": {
             "type": "boolean"
           },
@@ -2406,7 +2344,6 @@
           "agent_name",
           "asleep",
           "auto_approve",
-          "auto_low_priority",
           "autostart",
           "cluster",
           "cwd",
@@ -2420,7 +2357,6 @@
           "lamp",
           "limit_hit",
           "live_apply_deferred",
-          "low_priority",
           "managed_by",
           "manager_use",
           "model",
