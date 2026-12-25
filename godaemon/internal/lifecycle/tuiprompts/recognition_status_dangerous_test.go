@@ -239,7 +239,7 @@ func TestTheDangerousRmPromptIsRecognisedWithItsTarget(t *testing.T) {
 	if !ok {
 		t.Fatal("variable path screen should be recognised")
 	}
-	if variable.Target != `"$D"/* in `+"`rm -f \"$D\"/*`" {
+	if variable.Target != `"$D"/*` {
 		t.Errorf("variable target = %q", variable.Target)
 	}
 	if variable.Command != "D=$(cat /tmp/.origin_dir); P=northwinds-com-tw\nshred -u \"$D\"/origin.key 2>/dev/null || rm -f \"$D\"/*; rmdir \"$D\" 2>/dev/null" {

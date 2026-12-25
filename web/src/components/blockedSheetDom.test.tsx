@@ -52,3 +52,14 @@ test('防誤刪確認框帶 is-confirm（手機把 Yes／No 固定在底部）�
   const css = readFileSync(join(import.meta.dirname, 'blockedChoices.css'), 'utf8')
   assert.match(css, /\.is-confirm \.blocked-modal-body \.bc-list \{\s*position: sticky;\s*bottom:/)
 })
+
+test('窄終端的長警語：警語與指令都完整，鍵盤直通鎖住', async () => {
+  for (const cols of ['', '-50cols', '-40cols', '-34cols']) {
+    await unmountAll()
+    const modal = await open(readFileSync(join(import.meta.dirname, `../lib/__fixtures__/claude-2.1.358-rm-long-warning${cols}.txt`), 'utf8'))
+    assert.equal(modal.classList.contains('is-confirm'), true, cols)
+    assert.match(modal.querySelector('.bc-cmd')?.textContent ?? '', /^\s*rm -f "\$\{S:\?\}"/, cols)
+    assert.match(modal.querySelector('.bc-ctx-warn')?.textContent ?? '', /Dangerous rm operation on/, cols)
+    assert.equal((modal.querySelector('.blocked-modal-hints input') as HTMLInputElement).disabled, true, cols)
+  }
+})

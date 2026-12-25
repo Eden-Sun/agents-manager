@@ -42,9 +42,19 @@ const CONTEXT_LIMIT = 14
 
 const COMMAND_LIMIT = 160
 
+const RULED_CONTEXT_LIMIT = 40
+
 function isDashRule(s: string): boolean {
   const t = s.trim()
   return t !== '' && /^╌+$/.test(t)
+}
+
+function underDashRule(lines: string[], from: number): boolean {
+  for (let i = from; i >= 0 && from - i < RULED_CONTEXT_LIMIT; i--) {
+    if (isDashRule(lines[i])) return true
+    if (isDivider(lines[i]) || TRANSCRIPT.test(lines[i].trim())) return false
+  }
+  return false
 }
 
 const DETAIL_LIMIT = 8
@@ -323,7 +333,8 @@ export function parseChoiceMenu(text: string | null | undefined): TuiChoiceMenu 
     let c = q
     let blanks = 0
     let lead = 0
-    while (c >= 0 && context.length < CONTEXT_LIMIT) {
+    const limit = underDashRule(lines, q) ? RULED_CONTEXT_LIMIT : CONTEXT_LIMIT
+    while (c >= 0 && context.length < limit) {
       const s2 = lines[c]
       if (isDashRule(s2)) {
         let o = c - 1

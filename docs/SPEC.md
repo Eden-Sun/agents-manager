@@ -422,6 +422,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
   指令不一定有 `rm`。daemon 當成同一種防誤刪框處理（標 `blocked`、通知使用者、送達閘門 409 `dangerous_rm_pending`、父 agent 加註、代答拒絕），通知改寫「claude 無法確認這個指令會不會誤刪檔案」、不列目標；`DangerousRm.Unverified` 為真時**任何模式都不自動按 Yes**，包括下面的自動同意與極速模式。
   **檢查沒做完的那種確認框**（2.1.358 真機畫面 `claude-2.1.358-rm-not-ruled-out*.txt`；2026-12-25 使用者）處理相同（`Unverified`）：框裡的標題是「Dangerous rm operation not ruled out — <原因>」，原因有「the shell may read this command differently than it was parsed」「checking the command took too long」「too many command substitutions to analyze (N)」等；
   對應的說明長句「Checking this command took too long, and it may remove files. …」「This command could not be (fully) checked for dangerous rm operations: …」若直接出現在框裡也認得，折行照認。逾時那一種沒能重現真機畫面，措辭取自執行檔。
+  **窄終端的長警語**（2.1.358 真機畫面 `claude-2.1.358-rm-long-warning*.txt`，120／50／40／34 欄；2026-12-25 使用者）：警語會折成十幾列，所以從「Do you want to proceed?」往上最多看 40 列找警語，碰到虛線、實線或「Bash command」就停（框以外的文字不算）；網頁用同一條規則，並把警語與指令整段顯示。目標只取「 in `」之前那段路徑。
   **另外兩種刪除確認框**（2.1.358 真機畫面 `claude-2.1.358-rmdir*.txt`、`claude-2.1.358-shell-c-unchecked*.txt`；2026-12-25）同樣處理，任何模式都不自動按 Yes：「Dangerous rmdir operation on critical path: <目標>」（`DangerousRm.Rmdir`，通知寫「危險的 rmdir」並列目標）、「This shell -c script runs rm and could not be checked」（`Unverified`）。
   「A permission rule denies a command in this shell -c script」（`claude-2.1.358-shell-c-denied*.txt`）是權限規則，不是刪除警告：當一般權限確認處理，daemon 不替它按、也不發防誤刪通知。
   **例外：使用者開了「自動同意防誤刪確認框」**（`[claude] auto_approve_dangerous_rm`，預設關；`GET`／`PUT /api/settings/dangerous-rm`，只有使用者能改；網頁在環境設定「身份」分頁、極速模式下面；2026-12-24 使用者）：

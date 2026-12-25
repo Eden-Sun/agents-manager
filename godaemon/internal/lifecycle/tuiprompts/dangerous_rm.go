@@ -8,6 +8,7 @@ import (
 
 const (
 	rmDialogTailLines = 16
+	rmWarningLookback = 40
 	rmCommandLookback = 200
 )
 
@@ -67,9 +68,9 @@ func DangerousRmPrompt(screen string) (DangerousRm, bool) {
 
 func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 	raw := nonBlankLines(screen)
-	start := max(len(raw)-rmDialogTailLines, 0)
+	start := max(len(raw)-rmWarningLookback, 0)
 	tailRaw := raw[start:]
-	if ComposerIsIdle(tailRaw) {
+	if ComposerIsIdle(tailOf(raw, rmDialogTailLines)) {
 		return DangerousRm{}, false
 	}
 	norm := normAll(tailRaw)
@@ -79,14 +80,14 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 			question = i
 		}
 	}
-	if question < 0 {
+	if question < 0 || len(tailRaw)-question > rmDialogTailLines {
 		return DangerousRm{}, false
 	}
 	if after := norm[question+1:]; !(lineStartsWith(after, "1. yes") && lineStartsWith(after, "2. no")) {
 		return DangerousRm{}, false
 	}
 	warn, unverified, rmdir := -1, false, false
-	for i := question - 1; i >= 0; i-- {
+	for i := question - 1; i >= 0 && !isDashRule(tailRaw[i]) && !isComposerRule(tailRaw[i]) && norm[i] != "bash command"; i-- {
 		text := strings.Join(norm[i:rmWarningEnd(norm, i, question)], " ")
 		unverified = slices.ContainsFunc(unverifiedRm, func(p string) bool { return strings.HasPrefix(text, p) })
 		rmdir = strings.HasPrefix(text, "dangerous rmdir operation")
@@ -104,6 +105,7 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 	}
 	target := ""
 	if _, t, found := strings.Cut(warning, ": "); found && !unverified {
+		t, _, _ = strings.Cut(t, " in `")
 		target = strings.TrimSpace(t)
 	}
 

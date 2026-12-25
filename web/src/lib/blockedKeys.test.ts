@@ -56,6 +56,11 @@ test('#423 的真畫面認得出來；一般畫面與引用原文不算', () => 
   assert.equal(isDangerousRmScreen(fixture('claude-2.1.358-rmdir.txt')), true)
   assert.equal(isDangerousRmScreen(fixture('claude-2.1.358-shell-c-unchecked.txt')), true)
   assert.equal(isDangerousRmScreen(fixture('claude-2.1.358-shell-c-denied.txt')), false)
+  for (const cols of ['', '-50cols', '-40cols', '-34cols']) {
+    assert.equal(isDangerousRmScreen(fixture(`claude-2.1.358-rm-long-warning${cols}.txt`)), true, cols)
+  }
+  const denied = fixture('claude-2.1.358-shell-c-denied.txt')
+  assert.equal(isDangerousRmScreen(denied.replace(' Bash command\n', '⏺ Dangerous rm operation on critical path: /\n Bash command\n')), false)
   const notRuledOut = fixture('claude-2.1.358-rm-not-ruled-out.txt')
   assert.equal(isDangerousRmScreen(notRuledOut), true)
   for (const text of [

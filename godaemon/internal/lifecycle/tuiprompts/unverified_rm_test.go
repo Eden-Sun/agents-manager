@@ -110,3 +110,26 @@ func TestADeniedCommandInAShellScriptStaysAPermissionPrompt(t *testing.T) {
 		}
 	}
 }
+
+func TestALongRemovalWarningIsFoundInANarrowPane(t *testing.T) {
+	for _, cols := range []string{"", "-50cols", "-40cols", "-34cols"} {
+		screen := mustFixture("testdata/claude-2.1.358-rm-long-warning" + cols + ".txt")
+		rm, ok := DangerousRmPrompt(screen)
+		target := strings.ReplaceAll(rm.Target, " ", "")
+		if !ok || target != `"$S"/{con,get,pin,aut,lam,ler,fail,succ,uns,j,chg,x,ip,ip2,loopips}` ||
+			!strings.HasPrefix(rm.Warning, "Dangerous rm operation on") || !strings.HasPrefix(rm.Command, `rm -f "${S:?}"/`) {
+			t.Errorf("%q: %+v ok=%v", cols, rm, ok)
+		}
+		if _, permission := PermissionPrompt(screen); permission {
+			t.Errorf("%q: still an ordinary permission prompt", cols)
+		}
+		if _, refusal := ParseAnswerableMenu(screen, "claude"); refusal == nil || refusal.Reason != "dangerous" {
+			t.Errorf("%q: a bot must not answer it: %+v", cols, refusal)
+		}
+	}
+	other := mustFixture("testdata/claude-2.1.358-shell-c-denied.txt")
+	talk := strings.Replace(other, " Bash command\n", "⏺ Dangerous rm operation on critical path: /\n Bash command\n", 1)
+	if rm, ok := DangerousRmPrompt(talk); ok || talk == other {
+		t.Errorf("text above the dialog is not its warning: %+v", rm)
+	}
+}
