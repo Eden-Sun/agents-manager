@@ -328,10 +328,11 @@ func (r *Runner) Materialize(ctx context.Context, s Schedule, now string) error 
 	if found {
 		floor = maxTime(floor, slot.End.Add(time.Millisecond))
 	}
-	next, nextOK, err := schedcore.NextAfter(spec, s.TZ, maxTime(nowT.Instant, floor))
+	hit, nextOK, err := schedcore.NextExcludingDone(spec, s.TZ, maxTime(nowT.Instant, floor), parseDayDone(s.DayDone), nil)
 	if err != nil {
 		return err
 	}
+	next := hit.When
 	var nextStr *string
 	if nextOK {
 		v := rstime.Time{Instant: next}.ISOMillis()

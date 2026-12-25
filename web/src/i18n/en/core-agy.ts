@@ -59,7 +59,7 @@ const dict: Dict = {
   '單次需要日期與時間': 'Once mode requires date and time',
   '每週至少選一天': 'Select at least one day per week',
   '已建立。排程不會立即執行，到時間才會排進 Bot。': 'Created. Schedule does not run immediately; it queues into Bot when due.',
-  '已儲存。已排的未送出執行會被撤回，已送出的照跑。': 'Saved. Queued pending runs are withdrawn; already-sent turns continue.',
+  '已儲存。已排入的執行會照原內容送出，今天已執行過的時段不會重跑。': 'Saved. Queued runs are delivered with their original content; slots that already ran today will not run again.',
   '已排進 Bot：{line}': 'Queued into Bot: {line}',
   '已有未結束的執行，沿用它': 'Active execution already exists; reusing it',
   '已帶入「{name}」的設定。儲存後會建立並啟用新排程，與原排程各自執行。': 'Populated settings from “{name}”. Saving creates and enables a new schedule running independently.',

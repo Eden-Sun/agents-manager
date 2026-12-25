@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 	_ "time/tzdata"
@@ -53,8 +54,21 @@ type Hit struct {
 }
 
 type SlotHit struct {
+	Slot  Slot
 	Label string
 	End   time.Time
+}
+
+type RanOccurrence struct {
+	When      time.Time
+	Label     string
+	CreatedAt time.Time
+}
+
+type DayDone struct {
+	Date  string   `json:"date"`
+	Slots []string `json:"slots"`
+	At    string   `json:"at,omitempty"`
 }
 
 type Picker func(lo, hi int64) int64
@@ -336,6 +350,382 @@ func NextSlotAfterWith(spec Spec, tzName string, after time.Time, pick Picker) (
 	}
 }
 
+func sameSlot(a, b Slot) bool {
+	if a.Time != b.Time || a.Label != b.Label {
+		return false
+	}
+	if a.Until == nil || b.Until == nil {
+		return a.Until == nil && b.Until == nil
+	}
+	return *a.Until == *b.Until
+}
+
+func slotIndex(slots []Slot, slot Slot) int {
+	for i, s := range slots {
+		if sameSlot(s, slot) {
+			return i
+		}
+	}
+	return -1
+}
+
+func LocalDateString(tzName string, when time.Time) (string, error) {
+	loc, err := parseTZ(tzName)
+	if err != nil {
+		return "", err
+	}
+	return localDate(when, loc).Format("2006-01-02"), nil
+}
+
+func sameTOD(a, b string) bool {
+	da, ea := parseTOD(a)
+	db, eb := parseTOD(b)
+	if ea != nil || eb != nil {
+		return a == b
+	}
+	return da == db
+}
+
+func slotTOD(s Slot) time.Duration {
+	d, err := parseTOD(s.Time)
+	if err != nil {
+		return 0
+	}
+	return d
+}
+
+func mapDoneSlots(oldSlots, newSlots []Slot, doneOld map[int]bool) map[int]bool {
+	pairedOld := map[int]int{}
+	pairedNew := map[int]bool{}
+	pair := func(i, j int) {
+		pairedOld[i] = j
+		pairedNew[j] = true
+	}
+	oldLabelCount := map[string]int{}
+	for _, s := range oldSlots {
+		if s.Label != "" {
+			oldLabelCount[s.Label]++
+		}
+	}
+	newLabelCount := map[string]int{}
+	for _, s := range newSlots {
+		if s.Label != "" {
+			newLabelCount[s.Label]++
+		}
+	}
+	for i, s := range oldSlots {
+		if s.Label == "" || oldLabelCount[s.Label] != 1 || newLabelCount[s.Label] != 1 {
+			continue
+		}
+		for j, ns := range newSlots {
+			if ns.Label == s.Label && !pairedNew[j] {
+				pair(i, j)
+				break
+			}
+		}
+	}
+	for i, s := range oldSlots {
+		if _, done := pairedOld[i]; done {
+			continue
+		}
+		for j, ns := range newSlots {
+			if !pairedNew[j] && sameTOD(s.Time, ns.Time) {
+				pair(i, j)
+				break
+			}
+		}
+	}
+	doneNew := map[int]bool{}
+	for i, j := range pairedOld {
+		if doneOld[i] {
+			doneNew[j] = true
+		}
+	}
+	var restOld []int
+	for i := range oldSlots {
+		if _, done := pairedOld[i]; doneOld[i] && !done {
+			restOld = append(restOld, i)
+		}
+	}
+	slices.SortFunc(restOld, func(a, b int) int {
+		da, db := slotTOD(oldSlots[a]), slotTOD(oldSlots[b])
+		if da != db {
+			if da < db {
+				return -1
+			}
+			return 1
+		}
+		return a - b
+	})
+	var pool []int
+	for j := range newSlots {
+		if !pairedNew[j] {
+			pool = append(pool, j)
+		}
+	}
+	slices.SortFunc(pool, func(a, b int) int {
+		da, db := slotTOD(newSlots[a]), slotTOD(newSlots[b])
+		if da != db {
+			if da < db {
+				return -1
+			}
+			return 1
+		}
+		return a - b
+	})
+	for _, i := range restOld {
+		if len(pool) == 0 {
+			break
+		}
+		tod := slotTOD(oldSlots[i])
+		bestPos := 0
+		bestDiff := slotTOD(newSlots[pool[0]]) - tod
+		if bestDiff < 0 {
+			bestDiff = -bestDiff
+		}
+		for pos := 1; pos < len(pool); pos++ {
+			d := slotTOD(newSlots[pool[pos]]) - tod
+			if d < 0 {
+				d = -d
+			}
+			if d < bestDiff {
+				bestDiff = d
+				bestPos = pos
+			}
+		}
+		doneNew[pool[bestPos]] = true
+		pool = append(pool[:bestPos], pool[bestPos+1:]...)
+	}
+	return doneNew
+}
+
+func NextExcludingDone(spec Spec, tzName string, after time.Time, done *DayDone, pick Picker) (Hit, bool, error) {
+	if pick == nil {
+		pick = randomPick
+	}
+	cursor := after
+	for iter := 0; iter < 64; iter++ {
+		hit, ok, err := NextSlotAfterWith(spec, tzName, cursor, pick)
+		if err != nil {
+			return Hit{}, false, err
+		}
+		if !ok {
+			return Hit{}, false, nil
+		}
+		if done != nil && len(done.Slots) > 0 {
+			if sh, found, serr := SlotAt(spec, tzName, hit.When); serr == nil && found {
+				if ds, derr := LocalDateString(tzName, hit.When); derr == nil && ds == done.Date {
+					doneHit := false
+					for _, st := range done.Slots {
+						if sameTOD(sh.Slot.Time, st) {
+							doneHit = true
+							break
+						}
+					}
+					if doneHit {
+						cursor = hit.When
+						if sh.End.After(cursor) {
+							cursor = sh.End
+						}
+						continue
+					}
+				}
+			}
+		}
+		return hit, true, nil
+	}
+	return Hit{}, false, nil
+}
+
+func CheckTZ(tzName string) error {
+	_, err := parseTZ(tzName)
+	return err
+}
+
+func sameStartEnd(a, b Slot) bool {
+	if !sameTOD(a.Time, b.Time) {
+		return false
+	}
+	if a.Until == nil || b.Until == nil {
+		return a.Until == nil && b.Until == nil
+	}
+	return sameTOD(*a.Until, *b.Until)
+}
+
+func computeDone(oldSpec, newSpec Spec, oldTZ string, loc, oldLoc *time.Location, now, today time.Time, oldNextDue *time.Time, wasEnabled bool, stored *DayDone, ran []RanOccurrence) (map[int]bool, map[int]bool, *DayDone, error) {
+	oldSlots := slotList(oldSpec.Time, oldSpec.Slots)
+	newSlots := slotList(newSpec.Time, newSpec.Slots)
+	doneOld := map[int]bool{}
+	if oldSpec.Mode == "daily" || oldSpec.Mode == "weekly" {
+		storedValid := stored != nil && oldLoc != nil && stored.Date == localDate(now, oldLoc).Format("2006-01-02")
+		if storedValid {
+			for _, st := range stored.Slots {
+				for i, s := range oldSlots {
+					if sameTOD(s.Time, st) {
+						doneOld[i] = true
+						break
+					}
+				}
+			}
+		}
+		var threshold time.Time
+		if storedValid && stored.At != "" {
+			threshold, _ = time.Parse(time.RFC3339, stored.At)
+		}
+		for _, r := range ran {
+			if !localDate(r.When, loc).Equal(today) {
+				continue
+			}
+			if !threshold.IsZero() && !r.CreatedAt.After(threshold) {
+				continue
+			}
+			oldIdx := -1
+			if hit, found, herr := SlotAt(oldSpec, oldTZ, r.When); herr == nil && found && hit.Slot.Label == r.Label {
+				oldIdx = slotIndex(oldSlots, hit.Slot)
+			}
+			if oldIdx >= 0 {
+				doneOld[oldIdx] = true
+			}
+		}
+		if wasEnabled && oldLoc != nil && oldNextDue != nil {
+			for _, slot := range oldSlots {
+				sub := Spec{Mode: oldSpec.Mode, Weekdays: oldSpec.Weekdays, Holidays: oldSpec.Holidays, Time: slot.Time, Slots: []Slot{slot}}
+				hit, ok, herr := NextSlotAfterWith(sub, oldTZ, now, func(lo, hi int64) int64 { return lo })
+				if herr != nil {
+					return nil, nil, nil, herr
+				}
+				if !ok || !localDate(hit.When, loc).Equal(today) {
+					continue
+				}
+				sh, found, serr := SlotAt(oldSpec, oldTZ, hit.When)
+				if serr != nil {
+					return nil, nil, nil, serr
+				}
+				if !found || !sh.End.Before(*oldNextDue) {
+					continue
+				}
+				if si := slotIndex(oldSlots, sh.Slot); si >= 0 {
+					doneOld[si] = true
+				}
+			}
+		}
+	}
+	doneNew := map[int]bool{}
+	if oldSpec.Mode == "daily" || oldSpec.Mode == "weekly" {
+		doneNew = mapDoneSlots(oldSlots, newSlots, doneOld)
+	}
+	var doneStarts []string
+	for j, s := range newSlots {
+		if doneNew[j] {
+			doneStarts = append(doneStarts, s.Time)
+		}
+	}
+	var doneOut *DayDone
+	if len(doneStarts) > 0 {
+		doneOut = &DayDone{Date: today.Format("2006-01-02"), Slots: doneStarts, At: now.Format(time.RFC3339)}
+	}
+	return doneOld, doneNew, doneOut, nil
+}
+
+func DoneAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, oldNextDue *time.Time, wasEnabled bool, stored *DayDone, ran []RanOccurrence) (*DayDone, error) {
+	loc, err := parseTZ(tzName)
+	if err != nil {
+		return nil, err
+	}
+	oldLoc, _ := parseTZ(oldTZ)
+	_, _, doneOut, err := computeDone(oldSpec, newSpec, oldTZ, loc, oldLoc, now, localDate(now, loc), oldNextDue, wasEnabled, stored, ran)
+	return doneOut, err
+}
+
+func specDayAllowed(spec Spec, date time.Time) bool {
+	var days *[7]bool
+	if spec.Mode == "weekly" {
+		days = weekdaysOf(spec.Weekdays)
+	}
+	return dayOK(spec.Holidays, days, date)
+}
+
+func NextAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, oldNextDue *time.Time, wasEnabled bool, stored *DayDone, ran []RanOccurrence, pick Picker) (time.Time, bool, *DayDone, error) {
+	if pick == nil {
+		pick = randomPick
+	}
+	loc, err := parseTZ(tzName)
+	if err != nil {
+		return time.Time{}, false, nil, err
+	}
+	oldLoc, _ := parseTZ(oldTZ)
+	oldSlots := slotList(oldSpec.Time, oldSpec.Slots)
+	newSlots := slotList(newSpec.Time, newSpec.Slots)
+	today := localDate(now, loc)
+	dailyOld := oldSpec.Mode == "daily" || oldSpec.Mode == "weekly"
+	doneOld, doneNew, doneOut, err := computeDone(oldSpec, newSpec, oldTZ, loc, oldLoc, now, today, oldNextDue, wasEnabled, stored, ran)
+	if err != nil {
+		return time.Time{}, false, nil, err
+	}
+	dueKept := false
+	dueOldIdx := -1
+	if dailyOld && wasEnabled && oldNextDue != nil && !oldNextDue.After(now) {
+		if oh, found, _ := SlotAt(oldSpec, oldTZ, *oldNextDue); found {
+			if oi := slotIndex(oldSlots, oh.Slot); oi >= 0 && !doneOld[oi] && specDayAllowed(newSpec, localDate(*oldNextDue, loc)) {
+				dueKept = true
+				dueOldIdx = oi
+			}
+		}
+	}
+	if dueKept && localDate(*oldNextDue, loc).Equal(today) {
+		doneOld[dueOldIdx] = true
+		doneNew = mapDoneSlots(oldSlots, newSlots, doneOld)
+		var doneStarts []string
+		for j, s := range newSlots {
+			if doneNew[j] {
+				doneStarts = append(doneStarts, s.Time)
+			}
+		}
+		doneOut = &DayDone{Date: today.Format("2006-01-02"), Slots: doneStarts, At: now.Format(time.RFC3339)}
+	}
+	var doneStarts []string
+	if doneOut != nil {
+		doneStarts = doneOut.Slots
+	}
+	var best time.Time
+	have := false
+	if hit, ok, herr := NextExcludingDone(newSpec, tzName, now, &DayDone{Date: today.Format("2006-01-02"), Slots: doneStarts}, pick); herr != nil {
+		return time.Time{}, false, nil, herr
+	} else if ok {
+		best, have = hit.When, true
+	}
+	if dailyOld && wasEnabled && oldNextDue != nil {
+		if dueKept {
+			best, have = *oldNextDue, true
+		} else if nh, found, _ := SlotAt(newSpec, tzName, *oldNextDue); found {
+			idx := slotIndex(newSlots, nh.Slot)
+			unchanged := false
+			if idx >= 0 {
+				for _, os := range oldSlots {
+					if sameStartEnd(os, newSlots[idx]) {
+						unchanged = true
+						break
+					}
+				}
+			}
+			if idx >= 0 && unchanged && !(doneNew[idx] && localDate(*oldNextDue, loc).Equal(today)) {
+				if !have {
+					best, have = *oldNextDue, true
+				} else {
+					sameSlotHit := false
+					if ch, cok, _ := SlotAt(newSpec, tzName, best); cok && slotIndex(newSlots, ch.Slot) == idx && localDate(best, loc).Equal(localDate(*oldNextDue, loc)) {
+						sameSlotHit = true
+					}
+					if sameSlotHit || oldNextDue.Before(best) {
+						best = *oldNextDue
+					}
+				}
+			}
+		}
+	}
+	return best, have, doneOut, nil
+}
+
 func SlotLabelAt(spec Spec, tzName string, when time.Time) (string, bool, error) {
 	hit, ok, err := SlotAt(spec, tzName, when)
 	return hit.Label, ok, err
@@ -377,13 +767,13 @@ func SlotAt(spec Spec, tzName string, when time.Time) (SlotHit, bool, error) {
 				continue
 			}
 			if !when.Before(lo) && !when.After(hi) {
-				return SlotHit{Label: slot.Label, End: hi}, true, nil
+				return SlotHit{Slot: slot, Label: slot.Label, End: hi}, true, nil
 			}
 			continue
 		}
 		got, ok := dailyLike(loc, start, days, spec.Holidays, when.Add(-time.Millisecond))
 		if ok && got.Equal(when) {
-			return SlotHit{Label: slot.Label, End: when}, true, nil
+			return SlotHit{Slot: slot, Label: slot.Label, End: when}, true, nil
 		}
 	}
 	return SlotHit{}, false, nil
