@@ -35,7 +35,7 @@ test('mock 三條佇列：queued_turn 先取使用者那條，relay 排隊可撤
   assert.equal(internals.turns.find((t) => t.id === 'lane-user')?.status, 'queued', '使用者的排隊沒被動到')
 })
 
-test('mock prompt persists one awaits_idle turn, rejects a second slot, and withdraws with text and attachment IDs', async () => {
+test('mock prompt persists up to 3 awaits_idle turns in FIFO order, rejects a 4th with oldest turn_id, and withdraws or sends any one', async () => {
   const mock = new MockTransport()
   const internals = mock as unknown as {
     bots: { id: string; name: string }[]
@@ -46,24 +46,54 @@ test('mock prompt persists one awaits_idle turn, rejects a second slot, and with
   const botId = internals.bots.find((bot) => bot.name === 'am-claude')!.id
   internals.runs.push({ id: 'r1', bot_id: botId, state: 'running', agent_status: 'working' })
 
-  const queued = await mock.request('POST', `/bots/${botId}/prompt`, {
-    text: 'queued text',
-    client_request_id: 'queued',
+  const q1 = await mock.request('POST', `/bots/${botId}/prompt`, {
+    text: 'first queued',
+    client_request_id: 'queued-1',
     attachments: ['a1', 'a2'],
     queue_if_busy: true,
   }) as { turn_id: string; message_id: string; delivery: string }
-  assert.equal(queued.delivery, 'queued')
+  const q2 = await mock.request('POST', `/bots/${botId}/prompt`, {
+    text: 'second queued',
+    client_request_id: 'queued-2',
+    queue_if_busy: true,
+  }) as { turn_id: string; delivery: string }
+  const q3 = await mock.request('POST', `/bots/${botId}/prompt`, {
+    text: 'third queued',
+    client_request_id: 'queued-3',
+    queue_if_busy: true,
+  }) as { turn_id: string; delivery: string }
+  assert.equal(q1.delivery, 'queued')
+  assert.equal(q2.delivery, 'queued')
+  assert.equal(q3.delivery, 'queued')
+
   await assert.rejects(
-    () => mock.request('POST', `/bots/${botId}/prompt`, { text: 'second queued', client_request_id: 'second', queue_if_busy: true }),
-    (error: unknown) => error instanceof ApiError && error.status === 409 && error.body.reason === 'queue_slot_taken' && error.body.turn_id === queued.turn_id,
+    () => mock.request('POST', `/bots/${botId}/prompt`, { text: 'fourth queued', client_request_id: 'queued-4', queue_if_busy: true }),
+    (error: unknown) =>
+      error instanceof ApiError &&
+      error.status === 409 &&
+      error.body.reason === 'queue_slot_taken' &&
+      error.body.limit === 3 &&
+      error.body.queued === 3 &&
+      error.body.turn_id === q1.turn_id,
   )
 
-  const snapshot = await mock.request('GET', '/state') as { projects: { bots: { id: string; queued_turn?: { id: string; awaits_idle: number } | null }[] }[] }
-  const projected = snapshot.projects.flatMap((project) => project.bots).find((bot) => bot.id === botId)?.queued_turn
-  assert.equal(projected?.id, queued.turn_id)
-  assert.equal(projected?.awaits_idle, 1)
+  const snapshot = await mock.request('GET', '/state') as {
+    projects: { bots: { id: string; queued_turn?: { id: string; awaits_idle: number } | null; queued_turns?: { id: string }[] }[] }[]
+  }
+  const botSnap = snapshot.projects.flatMap((project) => project.bots).find((bot) => bot.id === botId)
+  assert.equal(botSnap?.queued_turn?.id, q1.turn_id)
+  assert.equal(botSnap?.queued_turn?.awaits_idle, 1)
+  assert.deepEqual(botSnap?.queued_turns?.map((t) => t.id), [q1.turn_id, q2.turn_id, q3.turn_id])
 
-  assert.deepEqual(await mock.request('POST', `/turns/${queued.turn_id}/withdraw`), { text: 'queued text', attachments: ['a1', 'a2'] })
+  assert.deepEqual(await mock.request('POST', `/turns/${q2.turn_id}/withdraw`), { text: 'second queued', attachments: [] })
+  const afterWithdraw = await mock.request('GET', '/state') as { projects: { bots: { id: string; queued_turns?: { id: string }[] }[] }[] }
+  assert.deepEqual(afterWithdraw.projects.flatMap((p) => p.bots).find((b) => b.id === botId)?.queued_turns?.map((t) => t.id), [q1.turn_id, q3.turn_id])
+
+  await mock.request('POST', `/turns/${q3.turn_id}/send-now`, { expect_run_id: 'r1' })
+  const afterSendNow = await mock.request('GET', '/state') as { projects: { bots: { id: string; queued_turns?: { id: string }[] }[] }[] }
+  assert.deepEqual(afterSendNow.projects.flatMap((p) => p.bots).find((b) => b.id === botId)?.queued_turns?.map((t) => t.id), [q1.turn_id])
+
+  assert.deepEqual(await mock.request('POST', `/turns/${q1.turn_id}/withdraw`), { text: 'first queued', attachments: ['a1', 'a2'] })
 
   internals.turns.push({
     id: 'active',
