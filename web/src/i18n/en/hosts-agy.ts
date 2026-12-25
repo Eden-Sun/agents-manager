@@ -119,6 +119,8 @@ const dict: Dict = {
   '剩 {pct}%（條的刻度是 0–10%）': 'Remaining {pct}% (scale is 0–10%)',
   '剩 {pct}%（條的刻度是 {unit}）': 'Remaining {pct}% (scale is {unit})',
   '{name} 還有 {back} 重置': '{name} resets in {back}',
+  '{win} {pct}%（還有 {back} 重置）': '{win} {pct}% (resets in {back})',
+  '{label}：{detail}': '{label}: {detail}',
   '每週還有 {back} 重置': 'Weekly, resets in {back}',
   '{name} 還有 {soon} 重置': '{name} resets in {soon}',
   '週窗（7d）的時間刻度：{scale}': 'Weekly window (7d) time scale: {scale}',

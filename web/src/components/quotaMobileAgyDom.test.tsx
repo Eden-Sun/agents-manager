@@ -214,3 +214,17 @@ test('手機 ≤640px：popover 重置時間欄固定寬度，量表與 % 欄對
   const pctRule = block.slice(pctIdx, block.indexOf('}', pctIdx))
   assert.match(pctRule, /min-width:\s*2\.8em/, '池子 % 欄固定寬度右對齊，量表起訖對齊')
 })
+
+test('popover 列游標：兩顆開關的列空白處是預設游標，單顆開關列與開關標籤維持 pointer（CSS）', () => {
+  const css = readFileSync(new URL('./quotaStrip.css', import.meta.url), 'utf8')
+  const rowIdx = css.indexOf('.quota-pop-row {')
+  const rowRule = css.slice(rowIdx, css.indexOf('}', rowIdx))
+  assert.match(rowRule, /cursor:\s*pointer/, '單顆開關列維持 pointer')
+  const twoIdx = css.indexOf('.quota-pop-row:has(> .quota-pop-head.two-switch)')
+  assert.ok(twoIdx > rowIdx, '兩顆開關列有游標覆寫')
+  const twoRule = css.slice(twoIdx, css.indexOf('}', twoIdx))
+  assert.match(twoRule, /cursor:\s*default/)
+  const labelIdx = css.indexOf('.quota-disable {')
+  const labelRule = css.slice(labelIdx, css.indexOf('}', labelIdx))
+  assert.match(labelRule, /cursor:\s*pointer/, '開關標籤維持 pointer')
+})

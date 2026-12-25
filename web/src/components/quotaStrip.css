@@ -732,6 +732,10 @@
   cursor: pointer;
 }
 
+.quota-pop-row:has(> .quota-pop-head.two-switch) {
+  cursor: default;
+}
+
 .quota-pop-row.pinned {
   box-shadow: inset 3px 0 0 var(--accent);
   padding-left: 6px;
