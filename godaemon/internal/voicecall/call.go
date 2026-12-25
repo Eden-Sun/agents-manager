@@ -228,6 +228,7 @@ func (c *Call) live(ctx context.Context) ending {
 	if end, ok := c.dial(ctx, dev); !ok {
 		if end.reason != RefuseBusy {
 			c.hangUp()
+			c.untypeStart()
 		}
 		return end
 	}
@@ -337,6 +338,12 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 	} else if actsUnasked(screen) {
 		return ending{RefuseMode, ""}, false
 	}
+	sent := false
+	defer func() {
+		if !sent {
+			c.clearStart(c.s.Timing.Echo)
+		}
+	}()
 	if err := c.s.Bots.SendText(ctx, c.BotID, c.runID, startCommand); err != nil {
 		return refused, false
 	}
@@ -357,7 +364,39 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 	if err := c.s.Bots.SendKeys(ctx, c.BotID, c.runID, "Enter"); err != nil {
 		return refused, false
 	}
+	sent = true
 	return ending{}, true
+}
+
+func (c *Call) clearStart(wait time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), wait+c.s.Timing.HangUp)
+	defer cancel()
+	for deadline := time.Now().Add(wait); ctx.Err() == nil; sleep(ctx, c.s.Timing.Settle) {
+		screen, err := c.s.Bots.Screen(ctx, c.BotID, c.runID)
+		if errors.Is(err, ErrOtherRun) {
+			return
+		}
+		if err == nil && composerHoldsStart(screen) {
+			if err := c.s.Bots.SendKeys(ctx, c.BotID, c.runID, "ctrl+u"); err != nil {
+				slog.Warn("voice call: the typed command could not be cleared", "call", c.ID, "error", err)
+			}
+			return
+		}
+		if !time.Now().Before(deadline) {
+			return
+		}
+	}
+}
+
+func (c *Call) untypeStart() {
+	ctx, cancel := context.WithTimeout(context.Background(), c.s.Timing.HangUp)
+	defer cancel()
+	unlock, err := c.s.Bots.Lock(ctx, c.BotID)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	c.clearStart(0)
 }
 
 func (c *Call) look(ctx context.Context) (string, ending, bool) {

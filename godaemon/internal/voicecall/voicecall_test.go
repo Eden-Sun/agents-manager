@@ -83,6 +83,7 @@ type fakeBots struct {
 	onEnter  func(b *fakeBots)
 	noHangUp bool
 	mode     string
+	after    string
 	tools    ToolState
 }
 
@@ -130,7 +131,7 @@ func (b *fakeBots) SendText(_ context.Context, _, run, text string) error {
 	if run != b.run || !b.locked {
 		return ErrOtherRun
 	}
-	b.typed += text
+	b.typed += text + b.after
 	return nil
 }
 
@@ -143,6 +144,8 @@ func (b *fakeBots) SendKeys(_ context.Context, _, run string, keys ...string) er
 	key := strings.Join(keys, " ")
 	b.keys = append(b.keys, key)
 	switch key {
+	case "ctrl+u":
+		b.typed = ""
 	case "Enter":
 		b.typed = ""
 		b.onEnter(b)
@@ -542,5 +545,50 @@ func TestReadToolState(t *testing.T) {
 	}
 	if ReadToolState(filepath.Join(dir, "none")) != ToolsUnknown {
 		t.Error("a missing file is not a known state")
+	}
+}
+
+func TestTheTypedCommandIsClearedWhenItIsNotAccepted(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(b *fakeBots)
+		left string
+		keys []string
+	}{
+		{"Enter did nothing", func(b *fakeBots) { b.onEnter = func(b *fakeBots) { b.typed = startCommand } }, "", []string{"Enter", "ctrl+u"}},
+		{"someone added to it", func(b *fakeBots) { b.after = " and more" }, startCommand + " and more", nil},
+		{"replaced after Enter", func(b *fakeBots) { b.onEnter = func(b *fakeBots) { b.typed = "my own words" } }, "my own words", []string{"Enter"}},
+	} {
+		b := newBots()
+		c.edit(b)
+		s, _ := newService(b)
+		call, l, no := s.Start(context.Background(), "b1")
+		if no != nil {
+			t.Fatal(no)
+		}
+		if end := waitEnd(t, l); end.Reason != EndRefused {
+			t.Errorf("%s: %+v", c.name, end)
+		}
+		<-call.done
+		b.mu.Lock()
+		if b.typed != c.left {
+			t.Errorf("%s: the composer holds %q", c.name, b.typed)
+		}
+		b.mu.Unlock()
+		if got := b.sent(); !slices.Equal(got, c.keys) {
+			t.Errorf("%s: keys %v", c.name, got)
+		}
+	}
+}
+
+func TestALateEchoIsStillCleared(t *testing.T) {
+	b := newBots()
+	s, _ := newService(b)
+	b.locked = true
+	c := &Call{ID: "c", BotID: "b1", runID: "r1", s: s}
+	time.AfterFunc(20*time.Millisecond, func() { b.set(func(b *fakeBots) { b.typed = startCommand }) })
+	c.clearStart(time.Second)
+	if got := b.sent(); !slices.Equal(got, []string{"ctrl+u"}) {
+		t.Fatalf("keys %v", got)
 	}
 }
