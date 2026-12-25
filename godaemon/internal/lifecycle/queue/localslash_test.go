@@ -1,6 +1,9 @@
 package queue
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestIssue2560QueuedClaudeLocalSlashCommandDoesNotHoldTheQueue(t *testing.T) {
 	e := newEnv(t)
@@ -13,16 +16,15 @@ func TestIssue2560QueuedClaudeLocalSlashCommandDoesNotHoldTheQueue(t *testing.T)
 		return Delivered{Kind: Submitted}, nil
 	}
 	e.flush()
+	eventually(t, "the queue sends the next message by itself", func() bool { return e.state("q2") == "in_flight/ok/r" })
 	e.stopTasks()
 	e.expect("q", "completed/ok/r")
-	if e.scalar("SELECT auto_resend FROM turns WHERE id='q'") != "0" || len(e.f.watched) != 0 || len(e.f.armed) != 0 {
+	if e.scalar("SELECT auto_resend FROM turns WHERE id='q'") != "0" || len(e.f.watched) != 0 || !slices.Equal(e.f.armed, []string{"q2"}) {
 		t.Fatal(e.f.watched, e.f.armed)
 	}
 	if e.scalar("SELECT COUNT(*) FROM messages WHERE turn_id='q' AND role='system' AND content LIKE '%/remote-control%'") != "1" {
 		t.Fatal("missing note for the local command")
 	}
-	e.flush()
-	e.expect("q2", "in_flight/ok/r")
 }
 
 func TestIssue2560QueuedMuseClaudeLocalSlashCommandDoesNotHoldTheQueue(t *testing.T) {
