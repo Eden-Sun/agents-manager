@@ -1,0 +1,379 @@
+package voicecall
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"io"
+	"math"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func shortALSA(t *testing.T) *ALSA {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "vc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return NewALSA(dir)
+}
+
+func openALSA(t *testing.T, a *ALSA) *alsaDevice {
+	t.Helper()
+	dev, err := a.Open(context.Background(), Owner{BotID: "b", RunID: "r"})
+	if errors.Is(err, ErrAudioMissing) {
+		t.Skip("libasound is not installed")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(dev.Close)
+	return dev.(*alsaDevice)
+}
+
+func ramp(seconds int) []byte {
+	var out []byte
+	for i := range seconds * SampleRate {
+		out = binary.LittleEndian.AppendUint16(out, uint16((i*37)%20000+1))
+	}
+	return out
+}
+
+func broken(pcm []byte) (sound, breaks int) {
+	last := -1
+	for i := 0; i+1 < len(pcm); i += 2 {
+		v := int(int16(binary.LittleEndian.Uint16(pcm[i:])))
+		if v == 0 && last < 0 {
+			continue
+		}
+		if last >= 0 && v != (last-1+37)%20000+1 {
+			breaks++
+		}
+		sound, last = sound+1, v
+	}
+	return sound, breaks
+}
+
+func alsaTool(t *testing.T, a *ALSA, tool string, args ...string) *exec.Cmd {
+	t.Helper()
+	root := os.Getenv("VOICECALL_ALSA_TOOLS")
+	bin, err := exec.LookPath(filepath.Join(root, tool))
+	if err != nil {
+		t.Skip("no " + tool + "; set VOICECALL_ALSA_TOOLS to the folder that has it")
+	}
+	cmd := exec.Command(bin, append([]string{"-q", "-t", "raw", "-f", "S16_LE", "-r", "24000", "-c", "1", "--period-size=600", "--buffer-size=2400"}, args...)...)
+	cmd.Env = append(os.Environ(), "ALSA_CONFIG_PATH="+a.path(confFile))
+	return cmd
+}
+
+func TestTheRealPluginCarriesTheMicrophoneWithoutABreak(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	rec := alsaTool(t, a, "arecord", "-d", "4")
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		silence, tone := make([]byte, FrameBytes), ramp(2)
+		tick := time.NewTicker(frameTime)
+		defer tick.Stop()
+		for n := 0; ; n++ {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+			}
+			f := silence
+			if at := (n - 50) * FrameBytes; at >= 0 && at+FrameBytes <= len(tone) {
+				f = tone[at : at+FrameBytes]
+			}
+			if d.WriteMic(f) != nil {
+				return
+			}
+		}
+	}()
+	if used, _ := d.InUse(context.Background()); used {
+		t.Fatal("in use before the bot opens it")
+	}
+	time.AfterFunc(time.Second, func() {
+		if used, _ := d.InUse(context.Background()); !used {
+			t.Error("not in use while the bot records")
+		}
+	})
+	start := time.Now()
+	out, err := rec.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); math.Abs(took.Seconds()-4) > 0.3 {
+		t.Errorf("4 s of sound took %v", took)
+	}
+	for len(out) >= 2 && out[len(out)-1] == 0 && out[len(out)-2] == 0 {
+		out = out[:len(out)-2]
+	}
+	if sound, breaks := broken(out); sound != 2*SampleRate || breaks != 0 {
+		t.Errorf("%d samples, %d breaks", sound, breaks)
+	}
+}
+
+func TestTheRealPluginCarriesTheVoiceWithoutABreak(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	play := alsaTool(t, a, "aplay")
+	in := ramp(2)
+	play.Stdin = strings.NewReader(string(in))
+	if err := play.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var got []byte
+	for start := time.Now(); time.Since(start) < 2500*time.Millisecond; {
+		f := make([]byte, FrameBytes)
+		if err := d.ReadSpeaker(f); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, f...)
+	}
+	if err := play.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	for len(got) >= 2 && got[len(got)-1] == 0 && got[len(got)-2] == 0 {
+		got = got[:len(got)-2]
+	}
+	if sound, breaks := broken(got); sound != len(in)/2 || breaks != 0 {
+		t.Errorf("%d of %d samples, %d breaks", sound, len(in)/2, breaks)
+	}
+}
+
+func client(t *testing.T, a *ALSA, role uint32) *net.UnixConn {
+	t.Helper()
+	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: a.path(socketFile), Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	message(t, conn, plugMagic, role, 0)
+	return conn
+}
+
+func message(t *testing.T, conn net.Conn, op, gen, size uint32) {
+	t.Helper()
+	var b []byte
+	for _, v := range []uint32{op, gen, size, 0} {
+		b = binary.NativeEndian.AppendUint32(b, v)
+	}
+	if _, err := conn.Write(b); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); !ok(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal(what)
+		}
+	}
+}
+
+func (d *alsaDevice) running() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := 0
+	for _, p := range d.plugs {
+		if p.on {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAStalledBotNeverBlocksTheMicrophone(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	conn := client(t, a, 0)
+	message(t, conn, plugStart, 1, 480)
+	eventually(t, "never started", func() bool { return d.running() == 1 })
+	frame := make([]byte, FrameBytes)
+	start := time.Now()
+	for range 500 {
+		if err := d.WriteMic(frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("500 frames took %v", took)
+	}
+	if _, err := io.ReadFull(conn, make([]byte, FrameBytes*2)); err != nil {
+		t.Fatalf("the stalled client was dropped: %v", err)
+	}
+}
+
+func TestStoppingThrowsAwayTheVoiceNotYetPlayed(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	conn := client(t, a, 1)
+	loud := make([]byte, FrameBytes*4)
+	for i := range loud {
+		loud[i] = 9
+	}
+	message(t, conn, plugData, 1, uint32(len(loud)))
+	_, _ = conn.Write(loud)
+	message(t, conn, plugStart, 1, 480)
+	eventually(t, "never started", func() bool { return d.running() == 1 })
+	f := make([]byte, FrameBytes)
+	if err := d.ReadSpeaker(f); err != nil || f[0] != 9 {
+		t.Fatalf("%v %v", f[0], err)
+	}
+	var credit [8]byte
+	if _, err := io.ReadFull(conn, credit[:]); err != nil || binary.NativeEndian.Uint32(credit[:]) != 1 || binary.NativeEndian.Uint32(credit[4:]) != FrameBytes/2 {
+		t.Fatalf("credit %v %v", credit, err)
+	}
+	message(t, conn, plugStop, 1, 0)
+	eventually(t, "never stopped", func() bool { return d.running() == 0 })
+	if err := d.ReadSpeaker(f); err != nil || f[0] != 0 {
+		t.Fatalf("old voice played: %v %v", f[0], err)
+	}
+}
+
+func TestAClientThatBreaksTheRulesIsDropped(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	for name, c := range map[string]struct{ role, op, size uint32 }{
+		"unknown message":  {1, 99, 0},
+		"sound on the mic": {0, plugData, 4},
+		"too much sound":   {1, plugData, maxQueued + 2},
+	} {
+		conn := client(t, a, c.role)
+		message(t, conn, c.op, 1, c.size)
+		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	eventually(t, "a dropped client is still listed", func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.plugs) == 0 })
+}
+
+func TestClosingEndsTheAudioAndLeavesNothing(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	conn := client(t, a, 0)
+	if left, err := a.Leftover(); err != nil || left != nil {
+		t.Fatalf("a call of this daemon was taken for a leftover: %+v %v", left, err)
+	}
+	d.Close()
+	<-d.Done()
+	if _, err := conn.Read(make([]byte, 1)); err == nil {
+		t.Error("the bot side is still open")
+	}
+	if d.WriteMic(make([]byte, FrameBytes)) == nil || d.ReadSpeaker(make([]byte, FrameBytes)) == nil {
+		t.Error("a closed device still works")
+	}
+	for _, f := range []string{ownerFile, socketFile} {
+		if _, err := os.Stat(a.path(f)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s left behind: %v", f, err)
+		}
+	}
+}
+
+func TestACrashLeavesTheOwnerForTheNextDaemon(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	_ = d
+	next := &ALSA{Dir: a.Dir}
+	left, err := next.Leftover()
+	if err != nil || left == nil || *left != (Owner{"b", "r"}) {
+		t.Fatalf("%+v %v", left, err)
+	}
+	if left, err := (&ALSA{Dir: a.Dir}).Leftover(); err != nil || left == nil {
+		t.Fatalf("forgotten before it was hung up: %+v %v", left, err)
+	}
+	if err := next.Settled(); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := next.Leftover(); err != nil || left != nil {
+		t.Fatalf("reported after it was hung up: %+v %v", left, err)
+	}
+	dev, err := next.Open(context.Background(), Owner{BotID: "b", RunID: "r2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := next.Settled(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(a.path(ownerFile)); err != nil {
+		t.Errorf("a late hang-up removed the record of the new call: %v", err)
+	}
+	dev.Close()
+}
+
+func TestTheCommittedPluginMatchesItsSource(t *testing.T) {
+	raw, err := os.ReadFile("alsaplugin/SHA256SUMS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 4 {
+		t.Fatal(lines)
+	}
+	for _, l := range lines {
+		sum, name, _ := strings.Cut(l, "  ")
+		data, err := os.ReadFile(filepath.Join("alsaplugin", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(name, runtime.GOARCH+".so") && !bytes.Equal(data, alsaPlugin) {
+			t.Errorf("%s is not the embedded plugin", name)
+		}
+		if got := sha256.Sum256(data); hex.EncodeToString(got[:]) != sum {
+			t.Errorf("%s changed; run alsaplugin/build.sh", name)
+		}
+	}
+}
+
+func TestOnlyTheSameUserMayConnect(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	client(t, a, 0)
+	eventually(t, "never listed", func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.plugs) == 1 })
+	d.mu.Lock()
+	raw := d.plugs[0].raw
+	d.mu.Unlock()
+	if !sameUser(raw, os.Geteuid()) || sameUser(raw, os.Geteuid()+1) {
+		t.Fatal("the peer's user is not checked")
+	}
+}
+
+func TestSilentConnectionsAreBoundedAndNotTakenForTheBot(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	for range maxPlugs {
+		conn, err := net.Dial("unix", a.path(socketFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+	}
+	eventually(t, "never listed", func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.plugs) == maxPlugs })
+	if used, _ := d.InUse(context.Background()); used {
+		t.Error("a connection that said nothing was taken for the bot")
+	}
+	conn, err := net.Dial("unix", a.path(socketFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(time.Second))
+	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Errorf("one too many: %v", err)
+	}
+}
