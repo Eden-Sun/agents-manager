@@ -19,6 +19,24 @@ import (
 )
 
 func TestRemoteLiveStartSendStop(t *testing.T) {
+	if os.Getenv("AGM_REMOTE_LIVE_CHILD") != "1" {
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(exe, "-test.run", "^TestRemoteLiveStartSendStop$", "-test.count=1", "-test.v")
+		cmd.Env = append(os.Environ(), "AGM_REMOTE_LIVE_CHILD=1")
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	runRemoteLiveStartSendStop(t)
+}
+
+func runRemoteLiveStartSendStop(t *testing.T) {
 	opts := liveFixture(t)
 	lab := remotelab.Start(t)
 	hc := lab.HostCfg()
