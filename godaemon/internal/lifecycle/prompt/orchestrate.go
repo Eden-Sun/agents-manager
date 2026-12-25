@@ -196,6 +196,7 @@ type OrchestratorDeps struct {
 	Images      AgyImages
 	Config      ports.ConfigReader
 	Clock       ports.Clock
+	OnPhone     func(bot string) bool
 }
 
 type Orchestrator struct {
@@ -553,6 +554,13 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 	if err != nil {
 		return db.Run{}, nil, lcUp(err)
 	}
+	if o.onPhone(req.BotID) {
+		if req.ExpectedRun == nil && (req.QueueAwaitsIdle || req.QueueIfBusy) {
+			done, err := doneOut(o.queueAwaiting(ctx, req, pre))
+			return db.Run{}, done, err
+		}
+		return db.Run{}, nil, phoneRefusal()
+	}
 	if run == nil {
 		return db.Run{}, nil, lcConflict("bot has no active run", map[string]any{})
 	}
@@ -612,6 +620,12 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 		return db.Run{}, nil, lcConflict("agent is blocked; answer the prompt first", map[string]any{"run_id": run.ID})
 	}
 	return *run, nil, nil
+}
+
+func (o *Orchestrator) onPhone(bot string) bool { return o.d.OnPhone != nil && o.d.OnPhone(bot) }
+
+func phoneRefusal() *ports.LcError {
+	return lcConflict("phone_mode", map[string]any{"message": "這顆 bot 在電話模式，結束後才會收新的訊息", "sent": false})
 }
 
 type sendGate struct {

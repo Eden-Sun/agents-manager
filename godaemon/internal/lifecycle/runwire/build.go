@@ -102,6 +102,7 @@ func Build(b *Base, opts Options) (*Run, error) {
 	}
 	var err error
 	if r.Stop, err = stop.New(stop.Deps{
+		OnPhone:     b.Holds.OnPhone,
 		Store:       b.Store,
 		Locks:       b.RT.BotLock,
 		Herdr:       b.RT.HerdrPort,
@@ -140,6 +141,8 @@ func Build(b *Base, opts Options) (*Run, error) {
 	}
 
 	if r.Start, err = start.New(start.Deps{
+		OnPhone:     b.Holds.OnPhone,
+		PhoneBlocks: b.Holds.PhoneBlocksStart,
 		Store:       b.Store,
 		Locks:       b.RT.BotLock,
 		Clock:       b.RT.Clock,

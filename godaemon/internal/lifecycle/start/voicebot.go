@@ -1,15 +1,6 @@
 package start
 
-import (
-	"strings"
-
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
-)
-
-func isVoiceLaunch(kind string, env map[string]any) bool {
-	return kinds.Harness(kind) == "claude" && voicecall.UsesCallAudio(stringEnv(env))
-}
+import "strings"
 
 func manualPermissionArgs(args []string) []string {
 	out := []string{"--permission-mode", "manual"}

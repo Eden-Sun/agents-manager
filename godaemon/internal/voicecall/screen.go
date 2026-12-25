@@ -8,6 +8,7 @@ import (
 
 const (
 	StateConnecting = "connecting"
+	StateSwitching  = "switching"
 	StateListening  = "listening"
 	StateThinking   = "thinking"
 	StateSpeaking   = "speaking"

@@ -38,10 +38,6 @@ func TestIdentitiesEnv(t *testing.T) {
 		{"only agy lists HOME", "/home/u", "agy/ag2:HOME=/home/u/.agy-ag2;claude/cc9", []tools.Identity{
 			identity("ag2", "agy", map[string]string{"HOME": "$HOME/.agy-ag2"}), identity("cc9", "claude", map[string]string{"HOME": "/x"}),
 		}},
-		{"the voice call login is not offered", "/h", "claude/ok", []tools.Identity{
-			identity("voice", "claude", map[string]string{"CLAUDE_CONFIG_DIR": "/h/.claude-voice", "ALSA_CONFIG_PATH": "~/.config/agents-manager/voice-call/asound.conf"}),
-			identity("ok", "claude", nil),
-		}},
 		{"empty", "/h", "", nil},
 	} {
 		if got := identitiesEnv(c.list, c.home); got != c.want {

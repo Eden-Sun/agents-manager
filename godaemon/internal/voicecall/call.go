@@ -214,6 +214,19 @@ func (c *Call) finish(end ending) {
 }
 
 func (c *Call) live(ctx context.Context) ending {
+	runID, no := c.s.Phone.Enter(ctx, c.BotID)
+	if no != nil {
+		return ending{no.Reason, no.Detail}
+	}
+	defer c.s.Phone.Exit(c.BotID)
+	bot, err := c.s.Bots.Bot(ctx, c.BotID)
+	c.mu.Lock()
+	c.runID, c.toolsBlocked = runID, err == nil && bot.Tools == ToolsBlocked
+	c.changeLocked(func(v *View) { v.State = StateConnecting })
+	if c.toolsBlocked {
+		c.sendLocked(Notice{Type: "notice", Code: "tools_blocked"})
+	}
+	c.mu.Unlock()
 	dev, err := c.s.Audio.Open(ctx, Owner{BotID: c.BotID, RunID: c.runID})
 	if err != nil {
 		if errors.Is(err, ErrAudioMissing) {
@@ -274,6 +287,15 @@ func (c *Call) pumpSpeaker(ctx context.Context, dev Device) {
 }
 
 func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
+	for ready := time.Now().Add(c.s.Timing.Ready); ; {
+		if end, stop := c.pause(ctx, dev); stop {
+			return end, false
+		}
+		state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
+		if errors.Is(err, ErrOtherRun) || (err == nil && (state == "empty" || state == "draft" || state == "dialog")) || time.Now().After(ready) {
+			break
+		}
+	}
 	if end, ok := c.typeStart(ctx); !ok {
 		return end, false
 	}

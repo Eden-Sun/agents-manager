@@ -9,7 +9,7 @@ import (
 )
 
 type VoiceCalls interface {
-	VoiceCall(ctx context.Context, bot db.Bot, host string) bool
+	Phone(ctx context.Context, bot db.Bot, host string, shared bool) map[string]any
 }
 
 type botFacts struct {
@@ -84,7 +84,11 @@ func (b Builder) sharedBotFields(ctx context.Context, p db.Project, bot db.Bot, 
 		"share_enabled":       f.shareEnabled,
 	}
 	if v, ok := src.(VoiceCalls); ok {
-		fields["voice_call"] = v.VoiceCall(ctx, bot, p.Host)
+		if phone := v.Phone(ctx, bot, p.Host, f.shareBot); phone != nil {
+			fields["phone"] = phone
+		} else {
+			fields["phone"] = nil
+		}
 	}
 	return fields
 }

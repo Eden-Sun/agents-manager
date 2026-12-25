@@ -196,6 +196,31 @@ func ReadLoginExpiresAt(kind, body string) *int64 {
 	return &ms
 }
 
+type ClaudeLogin struct {
+	LoggedIn bool
+	Method   string
+	Expires  int64
+}
+
+func ReadClaudeLogin(body string) (ClaudeLogin, bool) {
+	obj, ok := jsonObject(trimSpace(body))
+	if !ok {
+		return ClaudeLogin{}, false
+	}
+	in, ok := obj["loggedIn"].(bool)
+	if !ok {
+		return ClaudeLogin{}, false
+	}
+	out := ClaudeLogin{LoggedIn: in}
+	if m := asString(obj["authMethod"]); m != nil {
+		out.Method = *m
+	}
+	if at := ReadLoginExpiresAt(claudeKind, body); at != nil {
+		out.Expires = *at
+	}
+	return out, true
+}
+
 func jsonObject(text string) (map[string]any, bool) {
 	i := strings.Index(text, "{")
 	j := strings.LastIndex(text, "}")

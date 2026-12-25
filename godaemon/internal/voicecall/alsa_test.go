@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"runtime"
+	"path/filepath"
 	"testing"
 )
 
@@ -14,11 +14,9 @@ func TestPreparedFilesArePrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	conf := a.path(confFile)
-	if !UsesCallAudio(map[string]string{"ALSA_CONFIG_PATH": conf}) && runtime.GOOS != "windows" {
-		t.Fatal("the voice identity is recognised by its ALSA file")
-	}
-	if UsesCallAudio(map[string]string{"ALSA_CONFIG_PATH": "/etc/asound.conf"}) || UsesCallAudio(nil) {
-		t.Fatal("an ordinary identity was taken for the voice identity")
+	env := PhoneEnv(filepath.Dir(a.Dir), "/login")
+	if len(env) != 2 || env[EnvAudio] != conf || env[EnvLogin] != "/login" {
+		t.Fatalf("%v", env)
 	}
 	if len(alsaPlugin) == 0 {
 		return

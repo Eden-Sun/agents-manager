@@ -27,6 +27,7 @@ type Device interface {
 }
 
 type Audio interface {
+	Ready() bool
 	Open(ctx context.Context, owner Owner) (Device, error)
 }
 

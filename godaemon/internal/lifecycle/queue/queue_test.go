@@ -1022,3 +1022,23 @@ func TestAUserStopWithdrawsOnlyThePromptsWaitingForTheBotToStart(t *testing.T) {
 	}
 	e.expect("q", "failed/failed/-")
 }
+
+func TestQueuedWorkWaitsForTheEndOfPhoneModeAndGoesOutOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	on := true
+	e.s.d.OnPhone = func(ports.BotID) bool { return on }
+	e.flush()
+	e.expect("q", "queued/pending/-")
+	e.exec("UPDATE runs SET state='exited'")
+	if len(e.s.RevokeAllOrphanedQueuedTurns(ctx)) != 0 {
+		t.Fatal("the queue was dropped between the phone run and the normal run")
+	}
+	e.exec("UPDATE runs SET state='running'")
+	on = false
+	e.flush()
+	e.flush()
+	if e.f.typedCount() != 1 {
+		t.Fatal("typed", e.f.typedCount())
+	}
+}

@@ -1659,8 +1659,65 @@
           "manager_use": {
             "type": "boolean"
           },
-          "voice_call": {
-            "type": "boolean"
+          "phone": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "ready",
+              "reason",
+              "mode",
+              "waiting",
+              "detail"
+            ],
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "login_missing",
+                  "login_unusable",
+                  "audio_missing",
+                  "state_unreadable",
+                  null
+                ]
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "switching",
+                  "on",
+                  "returning",
+                  "stuck"
+                ]
+              },
+              "waiting": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "work",
+                  "permission",
+                  "draft",
+                  null
+                ]
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "track": {
             "type": [
@@ -2055,8 +2112,65 @@
           "manager_use": {
             "type": "boolean"
           },
-          "voice_call": {
-            "type": "boolean"
+          "phone": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "ready",
+              "reason",
+              "mode",
+              "waiting",
+              "detail"
+            ],
+            "properties": {
+              "ready": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "login_missing",
+                  "login_unusable",
+                  "audio_missing",
+                  "state_unreadable",
+                  null
+                ]
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "switching",
+                  "on",
+                  "returning",
+                  "stuck"
+                ]
+              },
+              "waiting": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "work",
+                  "permission",
+                  "draft",
+                  null
+                ]
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
           "track": {
             "type": [

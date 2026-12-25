@@ -5133,9 +5133,15 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 
 跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。只支援本機的 claude。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`。
 
-- **語音身份**：身份的 env 裡 `ALSA_CONFIG_PATH` 指向 `<資料目錄>/voice-call/asound.conf` 就是語音身份，另設自己的 `CLAUDE_CONFIG_DIR`。`/voice call` 會把登入重新簽發成含 `user:voice` 的憑證，所以不跟別的身份共用登入。daemon 開機時與每通電話開始前都會寫好並逐位元比對 `asound.conf` 與內嵌的 ALSA 外掛 `agm-<雜湊>.so`（0600；不同就用 rename 換新檔，不就地覆寫，所以正在使用舊檔的 Claude 不受影響）。
-- **語音身份不會被自動用到**：它不列在 `AM_IDENTITIES`；只有使用者能建立用它的 bot（管理者增聘或 fork 沿用到它回 403 `voice_identity_user_only`）。用它的 bot 不接派工：投影到 DB 時 `manager_use` 一律是 0（不管 config.toml 寫什麼），所以 `bot:auto`、群集與管理者都派不到；把它打開回 409 `voice_identity_not_dispatchable`。turbo 與額度改派只挑既有的 bot，不換帳號。
-- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通；bot 正在工作也能打（輪次照跑），有對話框或草稿就不打，畫面底部顯示 `bypass permissions on` 或 `auto mode on` 也不打（`bot_auto_mode`）。打進去的 `/voice call` 沒被接受時，輸入框剛好只有這一句才用 `ctrl+u` 清掉，多了別的字就不動。
+- **電話模式**：`/voice call` 需要含 `user:voice` 的登入，而且會把它重新簽發，所以不能用 bot 自己的登入。撥號時 daemon 把 bot 重新啟動一次，接回同一個對話，但這一次的行程多兩個環境變數：`CLAUDE_SECURESTORAGE_CONFIG_DIR=~/.claude-voice`（Claude Code 只從那裡拿登入；設定、CLAUDE.md、記憶、MCP 與對話檔都還是 bot 自己的）與 `ALSA_CONFIG_PATH`（通話音訊），並以手動權限模式啟動。通話結束後再重新啟動一次回到原樣。只支援本機、非子 agent、非分享限制的 claude；其他 kind 不變。`bots.identity` 與 `runs.runtime_identity` 不變。
+- **只影響那一次啟動**：這些設定只在 `StartOpts.Phone` 的記憶體裡，不進重啟意圖、DB、config 或 `AM_IDENTITIES`；herdr shim 的轉帶清單也沒有這兩個變數，所以子 pane、fork、之後的重啟都拿不到。
+- **先證明登入，再停 bot**：停 bot 之前跑兩次 `claude auth status`，一次直接用語音登入，一次用這顆 bot 的環境加上語音登入；登入方式與到期時間要完全相同才繼續，否則回 `login_unusable`，bot 沒被動過。切換後、打 `/voice call` 之前，再核對 bot 行程的環境真的有這兩個變數。只比對，不輸出內容；憑證檔不讀、不複製、不連結。
+- **忙的時候不打，也不等**：正在工作、有對話框、輸入框有草稿、有背景工作、已有一通，都直接回確切原因。
+- **狀態檔** `<資料目錄>/voice-call/phone.json`（0600，先寫暫存檔、fsync 再 rename）記 bot、原本的 run、電話的 run 與對話 id：停 bot 之前寫第一次，電話的 CLI 啟動之前補上它的 run id。所以「在跑的 run 不是紀錄裡那個」就一定是正常啟動的 run。讀不懂或不完整就只回報（log 與 `phone.reason: state_unreadable`）、不接新的通話、不動任何 bot，也不刪檔；使用者把當時那顆 bot 正常重啟、再移走檔案並重啟 daemon 才恢復。
+- **一定會回來**：掛斷、手機斷線、切換失敗、CLI 當掉，daemon 都用正常的啟動參數接回原本的對話；模型與強度來自 bot 設定，權限模式照 `auto_approve` 與參數。等 bot 做完事、沒有背景工作、輸入框是空的才返回；等權限回答時留在電話模式並顯示，使用者可以按「離開」強制返回。返回失敗會在 5、30 秒後各再試一次，仍不行就停在 `stuck` 並顯示原因，對話不受影響。daemon 重啟或自動更新時先掛斷，下次開機讀狀態檔接著返回；重啟意圖還沒處理完就先等它。使用者自己停掉的就保持停著，自己重啟的就當作已回到正常。
+- **排隊的工作等返回後才送一次**：電話模式中佇列不送出、不撤銷，派工挑選（`bot:auto`、群集）當它不閒置，排程與 turbo 的閒置重啟、閒置睡眠都跳過它。
+- **音訊檔**：daemon 開機時與每通電話開始前都會寫好並逐位元比對 `asound.conf` 與內嵌的 ALSA 外掛 `agm-<雜湊>.so`（0600；不同就用 rename 換新檔，不就地覆寫，所以正在使用舊檔的 Claude 不受影響）。
+- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通、一顆 bot 在電話模式；畫面底部顯示 `bypass permissions on` 或 `auto mode on` 也不打（`bot_auto_mode`）。打進去的 `/voice call` 沒被接受時，輸入框剛好只有這一句才用 `ctrl+u` 清掉，多了別的字就不動。
 - **音訊**：不需要安裝任何套件。daemon 內嵌一個約 10 KB 的 ALSA 外掛（`internal/voicecall/alsaplugin/agm.c`，amd64 與 arm64 各一份 `.so`，需 glibc 2.17 以上），Claude Code 透過 `ALSA_CONFIG_PATH` 載入它，它再連到 daemon 在 `voice-call/audio.sock`（目錄 0700）開的 socket；沒有通話就沒有 socket，bot 端開裝置會立刻失敗，看到「沒有麥克風」。socket 只收同一個使用者（`SO_PEERCRED`）的連線，最多 8 條，單筆與未播的聲音各最多 9600 bytes。節奏與丟棄由 daemon 決定：麥克風每 20 ms 送一格、沒聲音送靜音、bot 沒在讀就丟掉；喇叭每 20 ms 取一格，bot 停止播放時還沒播的立刻丟掉。手機每方向最多留 200 ms，超過丟最舊的。音訊只在記憶體，不寫 log、不存檔；通話的文字由 Claude Code 自己寫進它的 transcript。主機要有 `libasound.so.2` 與 `/usr/share/alsa/alsa.conf`，沒有就回 `audio_missing`。只支援 Linux。
 - **外掛跑在 Claude 的行程裡**，所以不能卡住、弄壞它或漏 fd：所有收送都不等待；daemon 斷線、送出不合協定的資料、或通話中連續 3 秒沒有任何回應，就把裝置標成已斷線並回錯誤。Claude 太晚讀麥克風時回報 overrun（`-EPIPE`），由它重新開始，不會累積延遲。
 - **改外掛**：改 `agm.c` 後跑 `alsaplugin/build.sh`（下載固定版本並驗 SHA-256 的 zig 與 alsa-lib，建出來逐位元相同；`--check` 只比對），再跑 `alsaplugin/check.sh`（用 AddressSanitizer／UBSan 對八種壞掉的 daemon 測阻塞、當掉與 fd）。`SHA256SUMS` 對不上原始碼或內嵌檔時 Go 測試會紅。平常建 daemon 不需要 C 工具。arm64 版只編譯過，沒有實際執行過。
@@ -5144,8 +5150,8 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **掛斷**：使用者結束、手機離線 10 秒沒回來（期間麥克風靜音）、30 分鐘上限（前 1 分鐘通知）、音訊 socket 壞掉、daemon 正常關機，都先送 `ctrl+x h`、確認狀態列消失，再停音訊；沒消失也停音訊，Claude 約 10 秒後會自己結束。bot 停止或換了 run 只停音訊，不送鍵。
 - **daemon 當掉後**：socket 跟著 daemon 消失，Claude 約 10～12 秒後自己結束通話。下次開機讀 `voice-call/owner.json`，對同一個 run 再掛斷一次，成功才刪掉這份紀錄；沒有要清的行程。
 - **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率就結束通話。
-- **權限**：語音 bot 一律以 `--permission-mode manual` 啟動，`auto_approve` 與參數裡其他的權限模式、`--dangerously-skip-permissions` 都不生效（使用者 2026-12-25）。語音不能回答權限確認，要到 bot 畫面按。
-- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求；使用者決定只在語音登入打開（2026-12-25）。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json` 的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
+- **權限**：電話模式一律以 `--permission-mode manual` 啟動，`auto_approve` 與參數裡其他的權限模式、`--dangerously-skip-permissions` 在那一次都不生效（使用者 2026-12-25），返回後恢復。語音不能回答權限確認，要到 bot 畫面按。
+- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求；電話模式看的是 bot 自己的設定資料夾。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`） 的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
 
 ## 17. claude 的 `--effort`
 

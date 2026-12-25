@@ -41,7 +41,6 @@ type BotCreation interface {
 	OpenAIConfigured(ctx context.Context) (reason string, ok bool)
 	KindDisabled(ctx context.Context, host, kind string) bool
 	IdentityKind(ctx context.Context, host, name string) (kind string, found bool)
-	VoiceCallIdentity(ctx context.Context, host, name string) bool
 	HostKnown(ctx context.Context, host string) bool
 	LatestOpus(ctx context.Context, identity *string) string
 	ReserveShareBot(ctx context.Context, host, botID, profile string, folder ShareFolder, replay bool) (ShareWorkspace, error)

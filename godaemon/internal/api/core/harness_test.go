@@ -528,10 +528,6 @@ func (f *fakeCreation) IdentityKind(_ context.Context, _ string, name string) (s
 	return k, ok
 }
 
-func (f *fakeCreation) VoiceCallIdentity(_ context.Context, _ string, name string) bool {
-	return name == "voice"
-}
-
 func (f *fakeCreation) HostKnown(_ context.Context, host string) bool { return host == "known" }
 
 func (f *fakeCreation) LatestOpus(context.Context, *string) string { return "claude-opus-5-5" }

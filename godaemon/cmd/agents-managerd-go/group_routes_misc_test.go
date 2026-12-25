@@ -10,6 +10,7 @@ var miscGroupRoutes = map[string][]string{
 	},
 	"ai-text": {
 		"POST /api/bots/{id}/voice/transcriptions",
+		"POST /api/bots/{id}/voice/phone/leave",
 		"POST /api/messages/{id}/translate",
 		"POST /api/messages/{id}/translate-report",
 		"POST /api/messages/{id}/speech",
