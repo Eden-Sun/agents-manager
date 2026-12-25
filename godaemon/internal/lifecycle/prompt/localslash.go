@@ -22,11 +22,11 @@ func (o *Orchestrator) settleLocalSlash(ctx context.Context, req PromptRequest, 
 		}
 		return o.d.Prompts.AnswerForTurnID(ctx, turnID)
 	}
-	rec, outcome := localslash.Record(res)
+	rec, outcome := localslash.Record(res, cmd, r.run.ID)
 	if err := o.d.Owed.Delivered(ctx, bot, turn, rec); err != nil {
 		return ports.PromptOut{}, o.uncommitted(r.run.ID, turnID, msgID, outcome, err)
 	}
-	note, err := localslash.Complete(ctx, o.d.Store, turn, localslash.DoneNote(cmd))
+	note, err := localslash.Complete(ctx, o.d.Store, turn, r.run.ID, localslash.DoneNote(cmd))
 	if err != nil {
 		slog.Warn("local slash command sent but its turn could not be closed; leaving it to the stall watch", "bot", req.BotID, "turn", turnID, "error", err)
 		o.d.Watch.ArmStall(ctx, ports.RunID(r.run.ID), bot, turn)

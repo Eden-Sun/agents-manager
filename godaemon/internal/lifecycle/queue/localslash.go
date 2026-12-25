@@ -18,11 +18,11 @@ func (s *Service) settleLocalSlash(ctx context.Context, run db.Run, bot ports.Bo
 		}
 		return nil
 	}
-	rec, _ := localslash.Record(result)
+	rec, _ := localslash.Record(result, cmd, run.ID)
 	if err := s.d.Owed.DeliveredOwed(ctx, bot, turn, rec); err != nil {
 		return fmt.Errorf("排隊的本機指令送出去了，送達結果卻寫不進去（記成欠著）: %w", err)
 	}
-	note, err := localslash.Complete(ctx, s.d.Store, turn, localslash.DoneNote(cmd))
+	note, err := localslash.Complete(ctx, s.d.Store, turn, run.ID, localslash.DoneNote(cmd))
 	if err != nil {
 		slog.Warn("queued local slash command sent but its turn could not be closed; leaving it to the stall watch", "bot", bot, "turn", turn, "error", err)
 		s.d.After.ArmStallAndProgress(ctx, ports.RunID(run.ID), bot, turn)
