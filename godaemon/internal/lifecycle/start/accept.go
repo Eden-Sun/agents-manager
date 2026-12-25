@@ -307,6 +307,7 @@ func (s *Service) startWith(ctx context.Context, botID ports.BotID, mark *starti
 		s.FlushOnceRunning(ctx, botID, detail)
 	case startedFailed:
 		slog.Warn("替等著送的訊息啟動 bot 失敗：訊息留在佇列", "bot", botID, "error", detail)
+		s.pauseStarts(botID)
 		s.setStartError(ctx, botID, &detail, false)
 	}
 }

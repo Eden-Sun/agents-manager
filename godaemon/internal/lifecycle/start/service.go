@@ -83,6 +83,7 @@ type Service struct {
 	mu       sync.Mutex
 	starting map[ports.BotID]bool
 	watching []ports.RunID
+	pauses   map[ports.BotID]startPause
 
 	spawn func(ctx context.Context, name string, fn func(ctx context.Context))
 
@@ -98,7 +99,7 @@ func New(d Deps) (*Service, error) {
 		d.ChildSafety == nil || d.Prompts == nil || d.Sends == nil {
 		return nil, errors.New("start.New：Deps 每個欄位都必填")
 	}
-	s := &Service{d: d, starting: map[ports.BotID]bool{}}
+	s := &Service{d: d, starting: map[ports.BotID]bool{}, pauses: map[ports.BotID]startPause{}}
 	s.spawn = func(ctx context.Context, name string, fn func(ctx context.Context)) {
 		d.Tasks.Go(context.WithoutCancel(ctx), name, fn)
 	}

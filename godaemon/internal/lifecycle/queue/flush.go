@@ -235,6 +235,9 @@ func (s *Service) runReady(ctx context.Context, p *flushPass) (bool, error) {
 	if p.run.State != "running" || p.run.AgentStatus == "blocked" || p.run.AgentStatus == "working" {
 		return true, nil
 	}
+	if held, err := s.holdUntilReady(ctx, p); held || err != nil {
+		return true, err
+	}
 	if err := s.read(func(q db.CoreConn) error {
 		fresh, err := db.Fetch[db.Turn](ctx, q, p.turn.ID)
 		if err != nil {

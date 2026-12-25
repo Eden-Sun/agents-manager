@@ -70,6 +70,9 @@ type fakes struct {
 	statuses  []string
 	flushWake []string
 	autoFlush bool
+	paneIdle  bool
+	paneErr   error
+	asked     int
 
 	hits        map[string]*quota.LimitHit
 	hitErr      error
@@ -125,6 +128,10 @@ func (f *fakes) InterruptGraceLeft(context.Context, db.Bot, db.Run, string) (tim
 }
 func (f *fakes) RelayQueueDenial(context.Context, ports.TurnID) (*string, error) {
 	return f.denial, nil
+}
+func (f *fakes) PaneIdle(context.Context, db.Run) (bool, error) {
+	f.asked++
+	return f.paneIdle, f.paneErr
 }
 func (f *fakes) ClaudeWorkingReport(context.Context, db.Run) ClaudeReport { return f.report }
 func (f *fakes) IdleReceiptState(context.Context, db.CoreConn, db.Run) (ClaudeReport, error) {

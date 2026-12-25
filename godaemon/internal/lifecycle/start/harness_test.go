@@ -116,7 +116,6 @@ func newEnv(t *testing.T, seed string) *env {
 	t.Helper()
 	store, _ := testdb.ShadowStore(t, baseSeed+seed)
 	w := &world{t: t, store: store, forkFrom: map[ports.BotID]string{}, sw: &startWorld{herdr: newFakeHerdr(), identities: map[string]*ports.IdentityInfo{}, loggedOut: map[string]bool{}, recheck: map[string]*bool{}}, rw: newRestartWorld()}
-	store.OnRunUp(w.ScheduleFlushQueued)
 	tasks := appstate.NewBackground()
 	t.Cleanup(tasks.Stop)
 	svc, err := New(Deps{
@@ -128,6 +127,10 @@ func newEnv(t *testing.T, seed string) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.OnRunUp(func(bot ports.BotID) {
+		svc.ClearStartPause(bot)
+		w.ScheduleFlushQueued(bot)
+	})
 	return &env{world: w, svc: svc}
 }
 

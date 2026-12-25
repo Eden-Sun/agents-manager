@@ -63,6 +63,8 @@ func (r *Recorder) PublishPromptMessage(_ context.Context, botID, messageID stri
 	r.note("prompt %s %s", botID, messageID)
 }
 
+func (r *Recorder) KickPaced(ctx context.Context, bot ports.BotID) { r.Kick(ctx, bot) }
+
 func (r *Recorder) Kick(ctx context.Context, bot ports.BotID) {
 	r.mu.Lock()
 	r.spawned = append(r.spawned, ctx)

@@ -117,10 +117,20 @@ func TestARestartOfTheDaemonBetweenTwoRunsKeepsTheWaitingOnes(t *testing.T) {
 func TestAWaitingMessageBehindTheFirstTurnOfARunNeedsAnIdleAgent(t *testing.T) {
 	e := newWaiters(t)
 	e.exec("UPDATE runs SET agent_status='unknown' WHERE id='r'")
+	e.f.paneErr = errBoom
 	e.flush()
-	if e.typedTexts() != "A" {
-		t.Fatal("the first one goes out as soon as the bot is up", e.typedTexts())
+	e.f.paneErr = nil
+	e.flush()
+	if e.typedTexts() != "" || e.f.asked != 2 {
+		t.Fatal("an unknown agent may still be booting", e.typedTexts(), e.f.asked)
 	}
+	e.f.paneIdle = true
+	e.flush()
+	if e.typedTexts() != "A" || e.scalar("SELECT agent_status FROM runs WHERE id='r'") != "idle" {
+		t.Fatal("the first one goes out as soon as the pane is idle", e.typedTexts())
+	}
+	e.f.paneIdle = false
+	e.exec("UPDATE runs SET agent_status='unknown' WHERE id='r'")
 	e.flush()
 	e.exec("UPDATE turns SET status='completed' WHERE id='q'")
 	e.flush()
