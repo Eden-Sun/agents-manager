@@ -59,7 +59,7 @@ INSERT INTO runs(id,bot_id,state,started_at,cli_version,runtime_role_policy,daem
 	}
 	assertFreshSchemaPin(t, db, Pin{PinnedVersion, PinnedFingerprint})
 	for i := range runs {
-		runs[i] += "|<nil>:<nil>|<nil>:<nil>"
+		runs[i] += "|<nil>:<nil>|<nil>:<nil>|<nil>:<nil>"
 	}
 	if !slices.Equal(snapshotRows(t, db, "bots"), bots) || !slices.Equal(snapshotRows(t, db, "runs"), runs) {
 		t.Fatal("bot or run changed across upgrade")

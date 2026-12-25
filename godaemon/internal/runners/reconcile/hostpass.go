@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -22,7 +23,6 @@ const (
 	sqlNewestRunID       = "SELECT id FROM runs WHERE bot_id=? AND COALESCE(herdr_session, ?)=? ORDER BY rowid DESC LIMIT 1"
 	sqlNewestTerminalRun = "SELECT id FROM runs WHERE bot_id=? AND terminal_id IS NOT NULL AND COALESCE(herdr_session, ?)=? ORDER BY rowid DESC LIMIT 1"
 	sqlKeepRun           = "UPDATE runs SET pane_id=?, workspace_id=?, tab_id=?, agent_status=COALESCE(?, agent_status), agent_name=COALESCE(?, agent_name), herdr_session=COALESCE(herdr_session, ?), native_session_id=COALESCE(native_session_id, ?), terminal_id=COALESCE(?, terminal_id), state=CASE WHEN state='starting' OR (state='stopping' AND ?=0) THEN 'running' ELSE state END WHERE id=?"
-	sqlClearSleep        = "DELETE FROM bot_sleeps WHERE bot_id = (SELECT bot_id FROM runs WHERE id = ? AND state = 'running')"
 	sqlAdoptRun          = "INSERT INTO runs (id, bot_id, state, agent_status, workspace_id, pane_id, tab_id, adopted, agent_name, herdr_session, native_session_id, terminal_id, started_at, agent_status_since) VALUES (?,?,'running',?,?,?,?,1,?,?,?,?,?,?)"
 	sqlBindProjectWS     = "UPDATE projects SET workspace_id=? WHERE id=? AND workspace_id IS NULL"
 	sqlEndedRunCount     = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND state NOT IN ('starting','running','stopping')"
@@ -683,8 +683,7 @@ func (h *HostPass) keepRun(ctx context.Context, st *passState, bot db.Bot, run d
 			agentSessionPtr(agent), terminalArg, preserve, run.ID); err != nil {
 			return err
 		}
-		_, err := q.ExecContext(ctx, sqlClearSleep, run.ID)
-		return err
+		return runstate.Kept(ctx, q, run.ID, run.State)
 	}); err != nil {
 		return err
 	}
@@ -765,8 +764,7 @@ func (h *HostPass) adoptRun(ctx context.Context, st *passState, bot db.Bot, agen
 		if _, err := q.ExecContext(ctx, sqlBindProjectWS, agent.WorkspaceID, bot.ProjectID); err != nil {
 			return err
 		}
-		_, err := q.ExecContext(ctx, sqlClearSleep, runID)
-		return err
+		return runstate.CameUp(ctx, q, runID)
 	}); err != nil {
 		return err
 	}

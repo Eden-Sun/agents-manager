@@ -333,7 +333,7 @@ func TestAnAdoptedAgentRecordsTheTabItIsIn(t *testing.T) {
 	if r.State != "running" || r.Adopted != 1 || opt(r.PaneID) != pane.id || opt(r.TabID) != pane.tab || r.AgentStatus != "working" {
 		t.Fatal(r)
 	}
-	if opt(r.AgentStatusSince) != r.StartedAt || pe.n64("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?", bot) != 0 {
+	if opt(r.UpAt) == "" || opt(r.AgentStatusSince) != r.StartedAt || pe.n64("SELECT COUNT(*) FROM bot_sleeps WHERE bot_id=?", bot) != 0 {
 		t.Fatal("adoption stamps the status time and clears the sleep marker")
 	}
 	if pe.n64("SELECT COUNT(*) FROM projects WHERE id='p-local' AND workspace_id=?", ws) != 1 {

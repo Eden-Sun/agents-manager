@@ -1721,7 +1721,8 @@ marker 列與框的邊之間多出任何一列（含空白列）、marker 後多
 - **順序**是先進先出，一則一個回合，不合併（唯一例外是下面 agy 等背景工作時的插話）；最舊那則在等重試（`next_flush_at`）或等額度時，後面的跟著等。前一則的回合結束、失敗、撤回或放棄時，下一則自己接著送。
 - **還有人排著時**，帶 `queue_if_busy` 的新訊息即使 bot 閒著也排到最後，不插隊。relay 與 daemon 通知也一樣：使用者 lane 還有人排著（包括最舊那則在等重試）就先進自己的 lane，排在使用者後面；自己的 lane 仍只有一則，滿了照舊 409。
 - **放回**：認領後沒打字而放回的，與「現在插入」被拒而放回的，都是同一筆 turn 回到原位（id 與 `created_at` 不變，時間相同也不換順序），不看上限（可能短暫有 4 則），不會因此失敗或遺失。
-- **等啟動的幾則**：bot 沒在跑時收下的訊息一直是 `awaits_start=1`，直到自己送出或撤回為止；第一則送出後其餘的不改狀態，也不看第一則的結果。run 在跑時它們跟 `awaits_idle` 的同一條隊：照 `created_at, id`、一則一個回合、算進 3 則上限、擋在 relay 與 daemon 通知前面、可以撤回與「現在插入」（被拒時仍是 `awaits_start`）；run 的第一則在 bot 起來後就送，之後的要等 agent 明確 `idle`。409 的 `holder.kind` 在 run 在跑時是 `user`，否則是 `start`。run 結束時它們留著，`start_error` 記原因，下次 bot 起來（任何人啟動，成功時清掉 `start_error`）照原順序送；只有使用者按停止才撤，重啟保留。留著的訊息不會自己把 bot 再叫起來：開機只替「收下之後還沒有 run 真的起來過」（`agent_status_since` 有值才算起來過）的訊息補啟動一次，排程只在自己有到期的執行時啟動 bot（那時留著的先照順序送，佇列空了才輪到排程）。網頁在 run 在跑時把它們列在排隊清單，沒有 run 或還在啟動時才顯示等啟動。
+- **等啟動的幾則**：bot 沒在跑時收下的訊息一直是 `awaits_start=1`，直到自己送出或撤回為止；第一則送出後其餘的不改狀態，也不看第一則的結果。run 在跑時它們跟 `awaits_idle` 的同一條隊：照 `created_at, id`、一則一個回合、算進 3 則上限、擋在 relay 與 daemon 通知前面、可以撤回與「現在插入」（被拒時仍是 `awaits_start`）；run 的第一則在 bot 起來後就送，之後的要等 agent 明確 `idle`。409 的 `holder.kind` 在 run 在跑時是 `user`，否則是 `start`。run 結束時它們留著，`start_error` 記原因，下次 bot 起來（任何人啟動，成功時清掉 `start_error`）照原順序送；只有使用者按停止才撤，重啟保留。留著的訊息不會自己把 bot 再叫起來：開機只替「收下之後還沒有 run 真的起來過」（`runs.up_at` 有值才算起來過；不看 `agent_status_since`，因為還在 `starting` 的 pane 也會報狀態）的訊息補啟動一次，排程只在自己有到期的執行時啟動 bot（那時留著的先照順序送，佇列空了才輪到排程）。網頁在 run 在跑時把它們列在排隊清單，沒有 run 或還在啟動時才顯示等啟動。
+- **run 起來就叫 flush**：`runs.up_at`（SCHEMA 129）在 run 第一次變成 `running` 的同一個交易寫下（`runstate.CameUp`：`Transition`、對帳收成 `running`、認領既有 pane 都走它），commit 後 `CoreStore.OnRunUp` 排一次 flush。所以誰啟動都一樣：手動啟動、重啟、替訊息啟動、對帳，不靠之後的 idle 邊。停到一半又回到 `running` 不算再起來一次。升級前的列（含升級時還活著的 run）一直是 `NULL`＝沒有起來過的紀錄，開機照樣補啟動一次。沒帶 `queue_if_busy` 的送出（網頁、relay）遇到前面有使用者訊息排著、又沒有 in-flight 時也排進佇列，不插隊。
 - **現在插入的保留**：新的回合（或 steer 帳）寫入的同一個交易裡，原本那則由 `queued` 改成保留中（`in_flight`、`run_id` 空、`claimed_from_queue=1`），flush 領不到它。結果只分三種（`delivery.EffectOf`）：①一個字都沒打（含 `agent_blocked`、附件綁不上、維護窗口）：在撤掉新回合（或 steer 帳）的同一個交易裡改回 `queued`、附件掛回原訊息；同一個交易也重查原本的 run，已經結束就照 run 結束的規則處理：`awaits_idle` 的撤銷（同一句說明、同樣的事件；重啟中、電話模式、Meta 到期照舊保留），不會送到下一個 run；`awaits_start` 的留著並記 `start_error`。②字進了輸入框但送出鍵確定沒生效：不放回，撤掉新回合，原本那則收成 `failed`、`delivery='unknown'` 並留一則說明請使用者看終端，不會同時有兩份可送的。③可能送出：原本那則收成 `failed`，結果記在新的那一則。①②之後都推 `resync`，其他分頁跟著更新。`queued-send-now:` 是保留前綴，外部的 `client_request_id` 不能用。daemon 在中間停掉時，開機把保留中的收掉、不重送：新的那一則已有紀錄就收成 `failed`，沒有就 `delivery='unknown'` 並留一則說明請使用者看終端。
 - **停止、刪除、run 結束**：每一則各自照單則的規則處理，各留一則 system 說明。
 - **agy 等背景工作時的插話**（「一則一個回合」的例外）：回合在等背景工作時，排著的幾則會依序一則一則插進同一個進行中的回合，各成一則補充、不另開回合。最舊那則插進去後，15 秒後再看下一則；放行條件見 §12a.14。
@@ -1771,7 +1772,7 @@ cancel 撤掉的是還沒送出的那則時，review 回應不再帶「turn 還�
 2. 啟動是之後的背景副作用：睡著的（§6.11）走 `idle_sleep::wake` 接回原 session，其他 `start_bot`。成功就叫醒 flush；
    失敗只寫 `start_error`（turn 留在佇列）。bot 從 `unknown`／`blocked` 變 `idle` 也叫醒 flush（不必等退避 timer）。
    agent 起來了、只是 `running` 寫不進 DB（`start_state_uncommitted`，#152；叫醒那條回的是字串，看有沒有留下 `starting` 的 run）
-   **不是**沒能啟動：不寫 `start_error`，在背景等對帳把 run 收成 `running` 再叫 flush（對帳那條不會叫 flush）；run 不在了就交給撤孤兒那條記原因。
+   **不是**沒能啟動：不寫 `start_error`，在背景等對帳把 run 收成 `running`（那時會叫 flush），背景這條再叫一次當備援；run 不在了就交給撤孤兒那條記原因。
 3. 送出完全走共用 flush：依 `created_at, id` 順序 CAS claim，一次送一筆；resume／額度／維護窗口的閘門照舊。瀏覽器不留一份，WS 幀、重整、重按啟動都不會變成第二次送出。
 4. 取消：`POST /api/turns/{id}/withdraw` 只撤還在等的那一則（`failed`＋說明；另外也撤還在排的 daemon 自動通知，#562）；已被佇列領走的回 409——不能拿 abandon 頂替，
    那會把已經送出的回合收成失敗，web 又把文字放回輸入框，再按一次就送兩次。
@@ -1792,7 +1793,7 @@ cancel 撤掉的是還沒送出的那則時，review 回應不再帶「turn 還�
 中間那一段沒有 active run，但 bot 馬上就回來。重啟在 bot 鎖裡宣告「進行中」，這段期間任何撤孤兒的路徑——stop 自己、
 `restart_start` 收掉擋路 run 的 `mark_run_exited`、不拿 bot 鎖的 pane-exit 事件、定時掃描——都不撤；新 run 起來就叫醒 flush
 （`--resume` 起的 claude 由 §6.5.2 的閘門等驗證完才送）。新 agent 起來了、只是 `running` 寫不進去（`start_state_uncommitted`）時，
-它起來時的 idle 邊與 `SessionStart` 早在 `starting` 就過了、對帳收成 `running` 又不叫 flush，所以跟 §6.2 的 `start_if_stopped`
+它起來時的 idle 邊與 `SessionStart` 早在 `starting` 就過了，靠對帳收成 `running` 那一刻叫 flush；背景的備援跟 §6.2 的 `start_if_stopped`
 （#152）一樣在背景等 run 收成 `running` 再叫 flush（子 agent 的原地重啟同，#165）。重啟沒能把 bot 開回來才當孤兒撤（說明寫「重啟之後沒能把 bot 開回來」）。
 hold 是行程記憶體，但被打斷的重啟由持久的 `restart` intent（#355）接回（#378）：開機**在對帳之前**（`restart_hold::adopt_open_intents`）把每件還開著的 `restart` intent 灌成一個 hold，`restart_intents::recover_host` 把那件 intent 收尾（done／abandoned／failed／過期；補不成重試期間也留著）才放掉——recovery 補完之前對帳收尾舊 run、回合結束事件、sweeper 都不會把排著的派工當孤兒撤掉；同一 daemon boot 的多條 recovery 重入時，後到者遇到本 boot 正在處理的 intent 會保留 hold，等真正處理者收尾才放掉（#679）。子 agent 的原地重啟（§6.9）不走 `restart_bot_with`，
 但停舊 run 到寫入新 run 那一段同樣宣告進行中（#129）；新 run 寫不進去或 `agent.start` 失敗時憑證已經放掉，照舊當孤兒撤。

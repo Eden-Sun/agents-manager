@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 var (
@@ -29,7 +30,8 @@ type Record interface {
 type Row map[string]any
 
 type CoreStore struct {
-	conn *sql.DB
+	conn    *sql.DB
+	onRunUp atomic.Pointer[func(botID string)]
 }
 
 func NewCoreStore(conn *sql.DB) (*CoreStore, error) {
@@ -69,9 +71,31 @@ func (s *CoreStore) Write(ctx context.Context, fn func(q CoreConn) error) error 
 	if err := s.open(); err != nil {
 		return err
 	}
-	return WithWriteTx(ctx, s.conn, func(tx *sql.Tx) error {
+	var up []string
+	if err := WithWriteTx(ctx, s.conn, func(tx *sql.Tx) error {
+		runsUp.Store(CoreConn(tx), &up)
+		defer runsUp.Delete(CoreConn(tx))
 		return fn(tx)
-	})
+	}); err != nil {
+		return err
+	}
+	if tell := s.onRunUp.Load(); tell != nil {
+		for _, bot := range up {
+			(*tell)(bot)
+		}
+	}
+	return nil
+}
+
+var runsUp sync.Map
+
+func (s *CoreStore) OnRunUp(tell func(botID string)) { s.onRunUp.Store(&tell) }
+
+func NoteRunUp(q CoreConn, botID string) {
+	if v, ok := runsUp.Load(q); ok {
+		up := v.(*[]string)
+		*up = append(*up, botID)
+	}
 }
 
 func Insert[T Record](ctx context.Context, q CoreConn, v *T) error {

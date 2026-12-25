@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -422,11 +423,6 @@ type nativeKey struct {
 	native string
 }
 
-func clearSleepForRunningRun(ctx context.Context, q db.CoreConn, runID string) error {
-	_, err := q.ExecContext(ctx, `DELETE FROM bot_sleeps WHERE bot_id = (SELECT bot_id FROM runs WHERE id = ? AND state = 'running')`, runID)
-	return err
-}
-
 func emitJSONEvent(ctx context.Context, sink ports.EventSink, kind string, botID *string, data map[string]any) {
 	if sink == nil {
 		return
@@ -697,7 +693,7 @@ func syncOneAgent(
 			if err != nil {
 				return err
 			}
-			return clearSleepForRunningRun(ctx, q, run.ID)
+			return runstate.Kept(ctx, q, run.ID, run.State)
 		})
 		if err != nil {
 			return err
@@ -726,7 +722,7 @@ func syncOneAgent(
 			if err != nil {
 				return err
 			}
-			return clearSleepForRunningRun(ctx, q, runID)
+			return runstate.CameUp(ctx, q, runID)
 		})
 		if err != nil {
 			return err

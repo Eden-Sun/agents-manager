@@ -66,7 +66,7 @@ const (
 	sqlResumeWaitingBots = `SELECT DISTINCT c.bot_id FROM turns t JOIN conversations c ON c.id = t.conversation_id JOIN bots b ON b.id = c.bot_id
           WHERE t.status = 'queued' AND t.awaits_start = 1 AND b.deleted_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = c.bot_id AND r.state IN ('starting','running','stopping'))
-            AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = c.bot_id AND r.ended_at >= t.created_at AND r.agent_status_since IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = c.bot_id AND r.ended_at >= t.created_at AND r.up_at IS NOT NULL)
             AND {}`
 	sqlLatestActiveSession = `SELECT native_session_id, transcript_path FROM runs
               WHERE bot_id = ? AND native_session_id IS NOT NULL ORDER BY started_at DESC, rowid DESC LIMIT 1`

@@ -225,6 +225,7 @@ type PromptRequest struct {
 	Relay           RelaySrc
 	QueueIfBusy     bool
 	QueueAwaitsIdle bool
+	YieldsToWaiting bool
 	Admission       Admission
 	SendNow         bool
 	ClearDraft      *string
@@ -251,7 +252,7 @@ func (o *Orchestrator) PromptWithAttachmentsAndRelay(ctx context.Context, bot, t
 }
 
 func (o *Orchestrator) PromptFromAPI(ctx context.Context, bot, text, crid string, attachments []string, relay RelaySrc, sendNow bool, clearDraft *string) (ports.PromptOut, error) {
-	return o.inner(ctx, PromptRequest{BotID: bot, Text: text, ClientRequestID: crid, AttachmentIDs: attachments, Relay: relay, SendNow: sendNow, ClearDraft: clearDraft}, nil)
+	return o.inner(ctx, PromptRequest{BotID: bot, Text: text, ClientRequestID: crid, AttachmentIDs: attachments, Relay: relay, YieldsToWaiting: !relay.Daemon && !sendNow && clearDraft == nil, SendNow: sendNow, ClearDraft: clearDraft}, nil)
 }
 
 func (o *Orchestrator) PromptFromAPIQueueIfBusy(ctx context.Context, bot, text, crid string, attachments []string, relay RelaySrc, sendNow bool, clearDraft *string) (ports.PromptOut, error) {
@@ -638,7 +639,31 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 			return db.Run{}, done, err
 		}
 	}
+	if req.YieldsToWaiting {
+		done, err := o.yieldToWaiting(ctx, req, pre, run.ID)
+		return *run, done, err
+	}
 	return *run, nil, nil
+}
+
+func (o *Orchestrator) yieldToWaiting(ctx context.Context, req PromptRequest, pre preGate, run string) (*ports.PromptOut, error) {
+	inFlight, err := readInFlight(ctx, o.d.Store, run)
+	if err != nil {
+		return nil, lcUp(err)
+	}
+	if inFlight != nil {
+		return nil, nil
+	}
+	if behind, err := o.userTurnsAhead(ctx, pre.conv); err != nil {
+		return nil, lcUp(err)
+	} else if !behind {
+		return nil, nil
+	}
+	out, err := o.queueAwaiting(ctx, req, pre)
+	if err == nil {
+		o.d.Flush.ScheduleFlushQueued(ports.BotID(req.BotID))
+	}
+	return doneOut(out, err)
 }
 
 func (o *Orchestrator) userTurnsAhead(ctx context.Context, conv string) (bool, error) {

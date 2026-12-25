@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/turboapply"
@@ -405,7 +406,7 @@ func (h *HostPass) adoptChild(ctx context.Context, st *passState, agent ports.He
 			native, terminalPtr(agent), now, now); err != nil {
 			return err
 		}
-		if _, err := q.ExecContext(ctx, sqlClearSleep, runID); err != nil {
+		if err := runstate.CameUp(ctx, q, runID); err != nil {
 			return err
 		}
 		return settleCredentials(ctx, q, st, agent, name, par, botID, runID)

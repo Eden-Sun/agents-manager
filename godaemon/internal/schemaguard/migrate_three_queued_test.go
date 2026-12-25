@@ -28,7 +28,10 @@ func TestThreeQueuedMigrationLetsSeveralUserTurnsQueueAndKeepsOneForTheOtherLane
 	if err := addQueued(db, "early", "user"); err == nil {
 		t.Fatal("the version before still allows one queued user turn only")
 	}
-	before := snapshotRows(t, db, "turns")
+	before, runs := snapshotRows(t, db, "turns"), snapshotRows(t, db, "runs")
+	for i := range runs {
+		runs[i] += "|<nil>:<nil>"
+	}
 	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:threeQueuedVersion-BaseVersion])
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +41,9 @@ func TestThreeQueuedMigrationLetsSeveralUserTurnsQueueAndKeepsOneForTheOtherLane
 	}
 	if after := snapshotRows(t, db, "turns"); !slices.Equal(after, before) {
 		t.Fatalf("no row may change\nbefore %q\nafter %q", before, after)
+	}
+	if after := snapshotRows(t, db, "runs"); !slices.Equal(after, runs) {
+		t.Fatalf("a run from before has no up_at\nwant %q\ngot %q", runs, after)
 	}
 	for _, r := range queueReads {
 		if got := queryPlan(t, db, r.query); !strings.Contains(got, r.want) {

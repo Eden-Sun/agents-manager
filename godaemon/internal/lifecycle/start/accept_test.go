@@ -3,6 +3,7 @@ package start
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -315,10 +316,12 @@ func TestOnlyAStartThatNeverCameUpIsTriedAgainAtBoot(t *testing.T) {
 		run  string
 		kick int
 	}{
-		"no start yet":                     {"", 1},
-		"the start was cut off":            {"INSERT INTO runs (id,bot_id,state,started_at,ended_at) VALUES ('x',?,'exited','2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z')", 1},
-		"it came up and then ended":        {"INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,started_at,ended_at) VALUES ('x',?,'exited','idle','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z')", 0},
-		"an earlier run ended before that": {"INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,started_at,ended_at) VALUES ('x',?,'exited','idle','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2020-01-02T00:00:00.000Z')", 1},
+		"no start yet":                        {"", 1},
+		"the start was cut off":               {"INSERT INTO runs (id,bot_id,state,started_at,ended_at) VALUES ('x',?,'exited','2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z')", 1},
+		"it came up and then ended":           {"INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,up_at,started_at,ended_at) VALUES ('x',?,'exited','idle','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z')", 0},
+		"an earlier run ended before that":    {"INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,up_at,started_at,ended_at) VALUES ('x',?,'exited','idle','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2020-01-02T00:00:00.000Z')", 1},
+		"its pane spoke but it never came up": {"INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,up_at,started_at,ended_at) VALUES ('x',?,'exited','working','2020-01-01T00:00:00.000Z',NULL,'2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z')", 1},
+		"it came up with no status and ended": {"INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,up_at,started_at,ended_at) VALUES ('x',?,'exited','unknown',NULL,'2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z')", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t, "")
@@ -358,6 +361,9 @@ func TestAStartByAnyoneClearsTheReasonAndACrashAfterItLeavesTheMessageAndTheBotA
 	guard.Unlock()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(e.flushed, []ports.BotID{bot.ID}) {
+		t.Fatal("a start by hand schedules one flush", e.flushed)
 	}
 	if _, _, _, why := e.turnByCRID("crid-c"); why != "" {
 		t.Fatal(why)

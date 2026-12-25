@@ -886,3 +886,42 @@ func TestAPromptForABotInPhoneModeWaitsOrIsRefused(t *testing.T) {
 	_, err = e.o.sendQueuedTurnNowLocked(bg(), nil, *bot, out.TurnID, run)
 	eq(t, conflictReason(t, err), "phone_mode")
 }
+
+func TestAPlainSendGoesBehindTheMessagesThatAreWaiting(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		send   func(o *Orchestrator) (ports.PromptOut, error)
+		queues bool
+	}{
+		"a plain send": {func(o *Orchestrator) (ports.PromptOut, error) {
+			return o.PromptFromAPI(bg(), "b", "later", "m3", nil, TrustedRelay(nil), false, nil)
+		}, true},
+		"send now": {func(o *Orchestrator) (ports.PromptOut, error) {
+			return o.PromptFromAPI(bg(), "b", "later", "m3", nil, TrustedRelay(nil), true, nil)
+		}, false},
+		"a daemon notice": {func(o *Orchestrator) (ports.PromptOut, error) {
+			return o.PromptFromAPI(bg(), "b", "later", "m3", nil, DaemonNoticeRelay(nil), false, nil)
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newOrchEnv(t, "claude")
+			e.client.setScreen("❯ \n")
+			if err := e.store.Write(bg(), func(q db.CoreConn) error {
+				_, err := q.ExecContext(bg(), "INSERT INTO turns (id, conversation_id, origin, status, delivery, prompt_text, awaits_start, created_at) VALUES ('m2','c','web','queued','pending','earlier',1,'2026-01-01T00:00:00.000Z')")
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			out, err := c.send(e.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			eq(t, out.Delivery == "queued", c.queues, out.Delivery)
+			eq(t, e.f.called("execute|") == 0, c.queues)
+			if c.queues {
+				eq(t, strings.Join(e.f.flushes, ","), "queued")
+			}
+		})
+	}
+}

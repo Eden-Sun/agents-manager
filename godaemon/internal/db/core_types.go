@@ -81,6 +81,7 @@ type Run struct {
 	PolicyRev             *string `db:"policy_rev,loose"`
 	CliVersion            *string `db:"cli_version"`
 	LaunchModel           *string `db:"launch_model"`
+	UpAt                  *string `db:"up_at"`
 }
 
 func (Run) Table() string { return "runs" }

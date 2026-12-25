@@ -128,8 +128,11 @@ func (h *phoneHerdr) AgentStart(ctx context.Context, f ports.HostFence, s ports.
 		return ports.HerdrAgentInfo{}, err
 	}
 	h.t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	id := "id"
-	info := ports.HerdrAgentInfo{Name: name, Kind: kind, PaneID: pane, Status: "idle", AgentSession: &ports.HerdrAgentSession{Kind: &id, Value: phoneSession}}
+	id, session := "id", phoneSession
+	if i := slices.Index(args, "--session-id"); i >= 0 {
+		session = args[i+1]
+	}
+	info := ports.HerdrAgentInfo{Name: name, Kind: kind, PaneID: pane, Status: "idle", AgentSession: &ports.HerdrAgentSession{Kind: &id, Value: session}}
 	h.mu.Lock()
 	h.procs[pane], h.agents[pane] = int64(cmd.Process.Pid), info
 	h.mu.Unlock()

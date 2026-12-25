@@ -108,3 +108,67 @@ func TestARelabelTellsAppliedLostAndAFailedWriteApart(t *testing.T) {
 		t.Fatal("a newer active run keeps the old label", m, err)
 	}
 }
+
+func TestARunComingUpIsRecordedAndToldOnceAfterTheCommit(t *testing.T) {
+	ctx := context.Background()
+	store, conn := open(t)
+	if _, err := conn.Exec("UPDATE runs SET state='exited'; INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('n','b','starting','idle','t'); INSERT INTO bot_sleeps (bot_id, idle_minutes, slept_at) VALUES ('b',90,'t')"); err != nil {
+		t.Fatal(err)
+	}
+	upAt := func() (at sql.NullString) {
+		if err := conn.QueryRow("SELECT up_at FROM runs WHERE id='n'").Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	var told []string
+	store.OnRunUp(func(bot string) {
+		if !upAt().Valid {
+			t.Error("told before the commit")
+		}
+		told = append(told, bot)
+	})
+	move := func(from, to string, fail error) error {
+		return store.Write(ctx, func(q db.CoreConn) error {
+			if m, err := Transition(ctx, q, "n", []string{from}, to, nil); err != nil || m != Applied {
+				t.Fatal(m, err)
+			}
+			return fail
+		})
+	}
+	if err := move("starting", "running", context.Canceled); err == nil || len(told) != 0 || upAt().Valid {
+		t.Fatal("a rolled back start is no start", err, told, upAt())
+	}
+	if err := move("starting", "running", nil); err != nil || len(told) != 1 || told[0] != "b" {
+		t.Fatal(err, told)
+	}
+	first := upAt()
+	for _, step := range [][2]string{{"running", "stopping"}, {"stopping", "running"}} {
+		if err := move(step[0], step[1], nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sleeps int
+	if err := conn.QueryRow("SELECT COUNT(*) FROM bot_sleeps").Scan(&sleeps); err != nil || sleeps != 0 {
+		t.Fatal(sleeps, err)
+	}
+	if len(told) != 1 || upAt() != first {
+		t.Fatal("a stop that was taken back is not another start", told, first, upAt())
+	}
+}
+
+func TestAKeptRunComesUpOnlyWhenItWasStillStarting(t *testing.T) {
+	ctx := context.Background()
+	for was, want := range map[string]int{"starting": 1, "running": 0, "stopping": 0} {
+		store, conn := open(t)
+		told := 0
+		store.OnRunUp(func(string) { told++ })
+		if err := store.Write(ctx, func(q db.CoreConn) error { return Kept(ctx, q, "r", was) }); err != nil {
+			t.Fatal(err)
+		}
+		var up int
+		if err := conn.QueryRow("SELECT up_at IS NOT NULL FROM runs WHERE id='r'").Scan(&up); err != nil || told != want || up != want {
+			t.Fatal(was, told, up, err)
+		}
+	}
+}

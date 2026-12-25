@@ -284,7 +284,6 @@ func (s *Service) restartStopAndStart(ctx context.Context, guard ports.BotLockGu
 	release()
 	held = false
 	if err == nil {
-		s.d.Queue.ScheduleFlushQueued(botID)
 		return runID, nil
 	}
 	if errors.As(err, &lc) && lc.Kind == ports.LcUncommitted {
@@ -391,8 +390,5 @@ func (s *Service) ResumeRestartLocked(ctx context.Context, botID ports.BotID, op
 	opts.RequireIdle = false
 	_, err = s.RestartStart(ctx, botID, opts, nil)
 	release()
-	if err == nil {
-		s.d.Queue.ScheduleFlushQueued(botID)
-	}
 	return err
 }
