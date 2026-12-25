@@ -42,7 +42,7 @@ import { VoiceCallButton } from './VoiceCallButton'
 import { PhoneComposerNotice, PhoneModeBanner } from './PhoneModeBanner'
 import { SpeakButton } from './SpeakButton'
 import { SentViaTag } from './SentViaTag'
-import { startingSend, startingSendLabel } from '../store/startingSend'
+import { startingSend, startingSendLabel, startingSends, type StartingSend } from '../store/startingSend'
 import { ATTACHMENT_FAILED_NOTICE, composerPlaceholder, sendButtonLabel, sendButtonTitle } from '../lib/composerLabels'
 import { queuedNoticesFor, queuedSendsFor } from '../store/queuedSend'
 import { isImeEnter } from '../lib/ime'
@@ -878,7 +878,13 @@ function Composer({
   const withdrawQueuedNotice = useStore((s) => s.withdrawQueuedNotice)
   const [noticesOpen, setNoticesOpen] = useState(false)
   const [noticeBusy, setNoticeBusy] = useState<string | null>(null)
-  const starting = useStore(useShallow((s) => startingSend(s.turns[botId], s.messages[botId], s.runs[botId]?.state === 'running')))
+  const startingKey = useStore(
+    useShallow((s) => {
+      const list = startingSends(s.turns[botId], s.messages[botId], s.runs[botId]?.state === 'running')
+      return { key: list.length ? JSON.stringify(list) : null }
+    }),
+  ).key
+  const startingItems: StartingSend[] = startingKey ? (JSON.parse(startingKey) as StartingSend[]) : []
   const cancelStartingSend = useStore((s) => s.cancelStartingSend)
   const withdrawQueuedSend = useStore((s) => s.withdrawQueuedSend)
   const busyMap = useStore((s) => s.busy)
@@ -1037,26 +1043,27 @@ function Composer({
         }}
       />
       <SuggestionBar botId={botId} attachments={files.ids.length} />
-      {starting ? (
-        <div className="composer-queued" role="status">
-          <span className="composer-queued-label">{startingSendLabel(starting, hasRun)}</span>
-          <span className="composer-queued-text" title={starting.text}>
-            {starting.text || t('（{n} 個附件）', { n: starting.attachments })}
-          </span>
-          {starting.startError && !hasRun ? (
+      {startingItems.length ? (
+        <QueuedSendList
+          botId={botId}
+          items={startingItems.map((item) => ({ turnId: item.turnId, text: item.text, attachmentCount: item.attachments }))}
+          limit={userQueueLimit}
+          agyIdle={false}
+          queuedEscOffered={false}
+          showSendNow={false}
+          busy={false}
+          labelOverride={startingSendLabel(startingItems[0], hasRun, startingItems.length)}
+          headAction={startingItems[0].startError && !hasRun ? (
             <button type="button" className="mini-btn" disabled={startingBot} title={t('再啟動一次，起來後照樣自動送出')} onClick={() => void startBot(botId)}>
               {t('重新啟動')}
             </button>
           ) : null}
-          <button
-            type="button"
-            className="mini-btn"
-            title={t('不送了，把訊息放回輸入框')}
-            onClick={() => void cancelStartingSend(botId)}
-          >
-            {t('取消')}
-          </button>
-        </div>
+          phone={phone}
+          isWithdrawing={(turnId) => Boolean(busyMap[`withdraw:${botId}:${turnId}`])}
+          onInterrupt={() => void interruptBot(botId)}
+          onWithdraw={(turnId) => void cancelStartingSend(botId, turnId)}
+          onRestoredAttachments={(turnId) => files.restoreAttachments(attachmentsForTurn(turnId))}
+        />
       ) : null}
       <QueuedSendList
         botId={botId}
@@ -1065,6 +1072,7 @@ function Composer({
         agyIdle={agyIdle}
         queuedEscOffered={queuedEscOffered}
         showSendNow={sendNowSupported && !agyIdle && !isApiKind(botKind)}
+        busy={runWorking}
         phone={phone}
         isWithdrawing={(turnId) => Boolean(busyMap[`withdraw:${botId}:${turnId}`])}
         onInterrupt={() => void interruptBot(botId)}
@@ -1172,7 +1180,7 @@ function Composer({
           rows={phone ? 1 : 2}
           value={text}
           disabled={sending}
-          placeholder={composerPlaceholder(state, { phone, starting: Boolean(starting) })}
+          placeholder={composerPlaceholder(state, { phone, starting: startingItems.length > 0 })}
           title={t('Enter 送出，Shift+Enter 換行；檔案可拖放或貼上')}
           onChange={(e) => {
             setText(e.target.value)

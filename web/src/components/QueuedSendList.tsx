@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useT } from '../lib/i18n'
 import { QueuedInsertButton } from './QueuedInsertButton'
 
@@ -20,6 +21,9 @@ export function QueuedSendList({
   agyIdle,
   queuedEscOffered,
   showSendNow,
+  busy = true,
+  labelOverride,
+  headAction,
   phone,
   isWithdrawing,
   onInterrupt,
@@ -32,6 +36,9 @@ export function QueuedSendList({
   agyIdle: boolean
   queuedEscOffered: boolean
   showSendNow: boolean
+  busy?: boolean
+  labelOverride?: string
+  headAction?: ReactNode
   phone: boolean
   isWithdrawing: (turnId: string) => boolean
   onInterrupt: () => void
@@ -47,11 +54,14 @@ export function QueuedSendList({
     return (
       <div className="composer-queued composer-queued-idle" role="status">
         <span className="composer-queued-label">
-          {agyIdle
-            ? t('已排隊，等 agy 能接收就補充進這一回合：')
-            : queuedEscOffered
-              ? t('Bot 還在執行，這則會等它停下來；要它現在停就按 ESC 中斷：')
-              : t('已排隊，Bot 這回合結束後會自動送出：')}
+          {labelOverride ??
+            (agyIdle
+              ? t('已排隊，等 agy 能接收就補充進這一回合：')
+              : queuedEscOffered
+                ? t('Bot 還在執行，這則會等它停下來；要它現在停就按 ESC 中斷：')
+                : busy
+                  ? t('已排隊，Bot 這回合結束後會自動送出：')
+                  : t('已排隊，馬上送出：'))}
         </span>
         <span className="composer-queued-text" title={item.text}>
           {itemDisplayText(item, t)}
@@ -69,6 +79,7 @@ export function QueuedSendList({
         {showSendNow ? (
           <QueuedInsertButton botId={botId} turnId={item.turnId} onRestored={() => onRestoredAttachments(item.turnId)} />
         ) : null}
+        {headAction}
         <button
           type="button"
           className="mini-btn"
@@ -83,14 +94,19 @@ export function QueuedSendList({
   }
 
   const full = items.length >= limit
-  const headLabel = full
-    ? t('已排隊 {n}/{limit}（已滿），Bot 這回合結束後依序送出：', { n: items.length, limit })
-    : t('已排隊 {n}/{limit}，Bot 這回合結束後依序送出：', { n: items.length, limit })
+  const headLabel = labelOverride ?? (full
+    ? busy
+      ? t('已排隊 {n}/{limit}（已滿），Bot 這回合結束後依序送出：', { n: items.length, limit })
+      : t('已排隊 {n}/{limit}（已滿），馬上依序送出：', { n: items.length, limit })
+    : busy
+      ? t('已排隊 {n}/{limit}，Bot 這回合結束後依序送出：', { n: items.length, limit })
+      : t('已排隊 {n}/{limit}，馬上依序送出：', { n: items.length, limit }))
 
   return (
     <div className="composer-queued composer-queued-idle composer-queued-multi" role="status">
       <div className="composer-queued-head">
         <span className="composer-queued-label">{headLabel}</span>
+        {headAction}
         {queuedEscOffered ? (
           <button
             type="button"
