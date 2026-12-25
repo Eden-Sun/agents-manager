@@ -45,7 +45,7 @@ Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。prox
 | C | `DELETE /hosts/{name}/shells/{pane_id}`、`POST /panes/{id}/close` | 網頁 | 服務 pane 要 `?confirm=true`；agent pane 403 | 關掉 pane | 維持 |
 | C | `PUT /drafts/{key}` | 網頁 | UI token（key 只收 `bot:<id>`／`group:<id>`／`shell:<host>/<pane id>`、內容 ≤ 256 KiB） | 改輸入框草稿，空字串＝清掉；不碰任何 bot | 維持 |
 | C | `POST /bots/{id}/restore`、`/identities`、`DELETE /identities/{name}`、`POST /order`、`PATCH /bots/{id}`、`PATCH /projects/{id}`、start／stop／restart／fork／promote／rewind 等其餘寫入 | 網頁、`agm` | UI token 或已登記 AGM 角色（UserOrAgm；各自的狀態機檢查）；已移交專案的 bot 還原 → 409 `handed_off`。注意：`PUT /identities/{name}/disabled` 與 `PUT /kinds/{kind}/disabled` 為嚴格 UserOnly | 本機設定與行程，改得回來 | 維持 |
-| C | `POST /projects/{id}/schedules`、`POST /projects/{id}/schedules/rebind`、`PATCH/DELETE /schedules/{id}`、`POST /schedules/{id}/run` | 只有網頁 | User-only；Bot 與 AGM role 均 403 `user_only` | 建立、修改、刪除或立即觸發專案排程任務 | 維持 UserOnly |
+| C | `POST /projects/{id}/schedules`、`POST /projects/{id}/schedules/rebind`、`DELETE /schedules/{id}`、`POST /schedules/{id}/run` | 只有網頁 | User-only；Bot 與 AGM role 均 403 `user_only`（`PATCH /schedules/{id}` 另對 AGM role 與 fleet operator 開放時間欄位，見該路由列） | 建立、修改、刪除或立即觸發專案排程任務 | 維持 UserOnly |
 | C | `POST /turns/{id}/withdraw` | 網頁、派工者 Bot | User-only（一般 Bot 與 AGM role 均 403 `user_only`）；例外允許派工者 Bot 撤回自己派出、尚未送達的 turn | 撤回未投遞回合 | 維持 UserOnly（帶 sender 例外） |
 | C | `POST /turns/{id}/send-now` | 只有網頁 | User-only；Bot 與 AGM role 均 403 `user_only` | 把排著的使用者訊息改成插隊送出（打斷目前回合） | 維持 UserOnly |
 | C | `POST /turns/{id}/abandon` | 網頁、AGM 角色 | User 或已登記 AGM 角色；一般 Bot → 403 `user_only` | 放棄未投遞回合 | 維持 UserOrAgm |
@@ -124,6 +124,8 @@ AGM 角色閘涵蓋的 `/api/supervisor…` 與搜尋路由在同一張表記為
 | `DELETE /api/identities/{name}` | 使用者 2026-11-27 授權；沒有目標 bot，只看 caller；還有 bot 在用 → 409 `identity still used by bots`。新增身份、login／logout 不放行 |
 
 **`PATCH` 自己與分享用 bot（使用者 2026-12-22 授權）**：fleet operator 對**自己**與**分享用 bot** 的 `PATCH /api/bots/{id}` 只收 `model`／`effort`／`fast`；request 帶任何其他欄位（`name`、`env`、`env_merge`、`args`、`identity`、`persona`、`role`、`autostart`、`runtime_override`…）整個 403 `user_only`，什麼都不寫。AGM 角色與原本就能經專家管理者路徑改該 bot 的 caller 不受這條影響。
+
+**排程時間（使用者 2026-12-25 授權）**：fleet operator 可 `PATCH /api/schedules/{id}`（id 或 `S<n>`，任何專案），限制與 AGM 角色完全相同：body 只能有 `spec`、`tz`、`enabled`，其他欄位或未知欄位 403 `user_only`，時段標籤不可改，每次修改寫一行 daemon log（含 caller bot id）。分享用 bot、child、已刪除的 bot 不放行；`DELETE`、`POST …/run`、建立、改綁、假日清單與基準快照仍 user_only。
 
 另外可代使用者查看與確認 Codex Stop hook 信任：`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust`（body `{"host":"<主機名>","identity":null}`；這兩支沒有目標 bot，只看 caller 是不是 fleet operator）；信任時記一行 log `fleet operator trusts the Codex Stop hook on behalf of the user`（`op="codex_stop_hook_trust"`、`host`、`identity`、`codex_home`）。
 
@@ -540,7 +542,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/schedules/holidays` | 同 GET |
 | GET | `/api/schedules/{id}` | 同專案 Bot 唯讀可讀（child 依 parent 鏈頂端的專案，使用者 2026-11-30）；已登記 AGM role 與 fleet operator 跨專案可讀；其他專案的 Bot、分享用 Bot → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。`agm schedules`／`agm schedules show|history <S編號或id>` 走這裡 |
 | HEAD | `/api/schedules/{id}` | 同專案 Bot 唯讀可讀（child 依 parent 鏈頂端的專案，使用者 2026-11-30）；已登記 AGM role 與 fleet operator 跨專案可讀；其他專案的 Bot、分享用 Bot → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。`agm schedules`／`agm schedules show|history <S編號或id>` 走這裡 |
-| PATCH | `/api/schedules/{id}` | 使用者或 AGM 角色（巡檢／協調者 supervisor bot）：AGM 的 body 只能有 `spec`、`tz`、`enabled`，其他欄位（null／空字串／原值、大小寫變體、重複鍵）或未知欄位 → 403 `user_only`（不寫入、不撤回執行），每次 AGM 修改寫一行 daemon log（code、id、caller bot、old/new spec、tz、enabled，不含 prompt）；其他 Bot（manager／executor／advisor／specialist／分享用／child）與 Service → 403 `user_only`（Service 依明列 path scope，本路徑未授權） |
+| PATCH | `/api/schedules/{id}` | 使用者、AGM 角色（巡檢／協調者 supervisor bot）或 `[agents] fleet_operators` 列名的頂層 bot（非分享用、非 child、未刪除）：AGM 與 fleet operator 的 body 只能有 `spec`、`tz`、`enabled`，其他欄位（null／空字串／原值、大小寫變體、重複鍵）或未知欄位 → 403 `user_only`（不寫入、不撤回執行），每次 bot 修改寫一行 daemon log（code、id、caller bot、old/new spec、tz、enabled，不含 prompt）；其他 Bot（manager／executor／advisor／specialist／分享用／child）與 Service → 403 `user_only`（Service 依明列 path scope，本路徑未授權） |
 | DELETE | `/api/schedules/{id}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/schedules/{id}/run` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/schedules/{id}/history` | 同專案 Bot 唯讀可讀（child 依 parent 鏈頂端的專案，使用者 2026-11-30）；已登記 AGM role 與 fleet operator 跨專案可讀；其他專案的 Bot、分享用 Bot → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。`agm schedules`／`agm schedules show|history <S編號或id>` 走這裡 |

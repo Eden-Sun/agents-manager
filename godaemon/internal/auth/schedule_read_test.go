@@ -3,6 +3,7 @@ package auth
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 )
 
@@ -71,7 +72,7 @@ func TestAnUnknownScheduleIsRefusedWithoutSayingItDoesNotExist(t *testing.T) {
 	}
 }
 
-func TestNoBotWritesSchedulesExceptAgmPatchTiming(t *testing.T) {
+func TestNoBotWritesSchedulesExceptAgmAndFleetPatchTiming(t *testing.T) {
 	rv, as := scheduleResolver(t)
 	for _, c := range [][2]string{
 		{http.MethodPost, "/api/projects/pa/schedules"}, {http.MethodPost, "/api/projects/pa/schedules/rebind"},
@@ -86,18 +87,67 @@ func TestNoBotWritesSchedulesExceptAgmPatchTiming(t *testing.T) {
 			t.Errorf("user %s %s = %d", c[0], c[1], rec.Code)
 		}
 	}
-	for _, id := range []string{"agm", "responder"} {
+	for _, id := range []string{"agm", "responder", "operator"} {
 		if rec := call(rv, http.MethodPatch, "/api/schedules/sch-read", as(id)); rec.Code != http.StatusOK {
 			t.Errorf("%s PATCH = %d %s, want allowed", id, rec.Code, rec.Body)
 		}
 	}
-	for _, id := range []string{"bot-a", "sched-owner", "kid", "operator"} {
+	for _, id := range []string{"bot-a", "sched-owner", "kid"} {
 		if rec := call(rv, http.MethodPatch, "/api/schedules/sch-read", as(id)); rec.Code != http.StatusForbidden {
 			t.Errorf("%s PATCH = %d %s, want forbidden", id, rec.Code, rec.Body)
 		}
 	}
 	if rec := call(rv, http.MethodPatch, "/api/schedules/sch-read", userHeaders()); rec.Code != http.StatusOK {
 		t.Errorf("user PATCH = %d", rec.Code)
+	}
+}
+
+func TestFleetOperatorPatchesSchedulesOnlyWhenListedAndEligible(t *testing.T) {
+	rv := newResolverWith(t, scheduleReadSeed+`
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, role, deleted_at) VALUES
+  ('unlisted-mgr', 'pa', 'unlisted-mgr', 'claude', 'tok-um-0123456789abcdef012345678', '2026-01-01T00:00:00Z', 'manager', NULL),
+  ('gone-op', 'pb', 'gone-op', 'claude', 'tok-go-0123456789abcdef012345678', '2026-01-01T00:00:00Z', NULL, '2026-01-02T00:00:00Z');
+`)
+	rv = withFleet(rv, "operator", "unlisted-nobody", "kid", "trusted-agm", "gone-op")
+	as := func(id string) map[string]string {
+		var token string
+		if err := rv.DB.QueryRow("SELECT hook_token FROM bots WHERE id = ?", id).Scan(&token); err != nil {
+			t.Fatal(err)
+		}
+		return botHeaders(id, token)
+	}
+	for _, path := range []string{"/api/schedules/sch-read", "/api/schedules/S41"} {
+		if rec := call(rv, http.MethodPatch, path, as("operator")); rec.Code != http.StatusOK {
+			t.Errorf("operator PATCH %s = %d %s", path, rec.Code, rec.Body)
+		}
+		for _, id := range []string{"unlisted-mgr", "kid", "trusted-agm", "gone-op"} {
+			if rec := call(rv, http.MethodPatch, path, as(id)); rec.Code != http.StatusForbidden && rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s PATCH %s = %d %s, want refused", id, path, rec.Code, rec.Body)
+			}
+		}
+	}
+	for _, c := range [][2]string{
+		{http.MethodDelete, "/api/schedules/sch-read"}, {http.MethodPost, "/api/schedules/sch-read/run"},
+		{http.MethodPost, "/api/projects/pa/schedules"}, {http.MethodPost, "/api/projects/pa/schedules/rebind"},
+		{http.MethodGet, "/api/schedules/holidays"},
+		{http.MethodPost, "/api/bots/bot-a/base-snapshot"},
+	} {
+		if rec := call(rv, c[0], c[1], as("operator")); rec.Code == http.StatusOK {
+			t.Errorf("operator %s %s = 200, want refused", c[0], c[1])
+		}
+	}
+	u := &url.URL{Path: "/api/schedules/sch-read"}
+	segs := []string{"api", "schedules", "sch-read"}
+	for id, want := range map[string]bool{"operator": true, "kid": false, "trusted-agm": false, "gone-op": false, "unlisted-mgr": false} {
+		if ok, err := rv.agmExceptionAllows(t.Context(), id, http.MethodPatch, u, segs); err != nil || ok != want {
+			t.Errorf("%s exception = %v %v, want %v", id, ok, err, want)
+		}
+	}
+	if err := rv.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := rv.agmExceptionAllows(t.Context(), "operator", http.MethodPatch, u, segs); err == nil || ok {
+		t.Errorf("failing lookup = %v %v, want a refusal with an error", ok, err)
 	}
 }
 

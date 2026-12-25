@@ -349,6 +349,14 @@ func (rv Resolver) isFleetOperator(ctx context.Context, caller string) (bool, er
 	return !me.deleted.Valid && !me.parent.Valid && me.managedBy != "child", nil
 }
 
+func (rv Resolver) fleetSchedulePatch(ctx context.Context, caller string) (bool, error) {
+	shared, err := rv.isShareBot(caller)
+	if err != nil || shared {
+		return false, err
+	}
+	return rv.isFleetOperator(ctx, caller)
+}
+
 func (rv Resolver) fleetCodexStopHookRoute(ctx context.Context, caller, method string, segs []string) (bool, error) {
 	codex := len(segs) == 3 && segs[0] == "api" && segs[1] == "codex" && segs[2] == "stop-hook" && isGetOrHead(method)
 	trust := len(segs) == 4 && segs[0] == "api" && segs[1] == "codex" && segs[2] == "stop-hook" && segs[3] == "trust" && method == http.MethodPost
