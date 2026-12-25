@@ -194,9 +194,9 @@ button.quota-balance {
   }
 }
 
-.quota-balance.muse-chip .muse-go-paid {
-  color: var(--accent);
-  font-weight: 600;
+.quota-balance.muse-chip:focus-visible {
+  outline: 2px solid var(--accent, #888);
+  outline-offset: 1px;
 }
 
 .quota-balance.muse-chip .kind-glyph {
