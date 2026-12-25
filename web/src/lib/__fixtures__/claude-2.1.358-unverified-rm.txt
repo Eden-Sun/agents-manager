@@ -1,0 +1,45 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   ~/work
+
+
+❯ UNSURE please
+
+  Printing a few lines
+  ⎿  $ for i in A B; do echo "### $i"; echo $([ $i = A ] && echo 1 || ([ $i = B ] && echo 2 || echo 3)) | awk -v i=$i
+     '$0~i{p=1} p{print; n++} n>12{exit}' | cut -c1-900; done
+     echo; echo '#1|F09[789]' | grep -nE '#1|F09[789]' | cut -c1-200
+     for i in C D; do echo $i; done | sort -u; ls zz-none 2>/dev/null …
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Print a few lines
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ for i in A B; do echo "### $i"; echo $([ $i = A ] && echo 1 || ([ $i = B ] && echo 2 || echo 3)) | awk -v i=$i
+ │  '$0~i{p=1} p{print; n++} n>12{exit}' | cut -c1-900; done
+ │ echo; echo '#1|F09[789]' | grep -nE '#1|F09[789]' | cut -c1-200
+ │ for i in C D; do echo $i; done | sort -u; ls zz-none 2>/dev/null | grep -i F028
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ │ Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal.
+ │ Read the command, and don't go ahead if you can't tell what it does.
+ ⚠ Claude Code will automatically block this request in 1:52, to avoid holding up an unattended session
+
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ tab to amend · esc to cancel

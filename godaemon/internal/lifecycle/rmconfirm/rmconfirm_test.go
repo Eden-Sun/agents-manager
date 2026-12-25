@@ -117,6 +117,17 @@ func dialog(t *testing.T) string {
 	return strings.ReplaceAll(string(b), "rm -rf $(echo /tmp/zz-none)/*", "rm -rf /tmp/claude-1000/x/a.png")
 }
 
+func dangerLine(t *testing.T) string {
+	t.Helper()
+	for line := range strings.Lines(dialog(t)) {
+		if strings.Contains(line, "Dangerous rm operation") {
+			return line
+		}
+	}
+	t.Fatal("no warning on the screen")
+	return ""
+}
+
 const shown = "rm -rf /tmp/claude-1000/x/a.png"
 
 func with(t *testing.T, old, new string) string {
@@ -185,7 +196,10 @@ func TestPressesNothing(t *testing.T) {
 		"command changed before the press":     func(t *testing.T, g *rig) { g.pane.show(dialog(t), with(t, "a.png", "b.png")) },
 		"target turned risky before the press": func(t *testing.T, g *rig) { g.pane.show(dialog(t), risky(t)) },
 		"dialog gone before the press":         func(t *testing.T, g *rig) { g.pane.show(dialog(t), idle) },
-		"bot busy elsewhere":                   func(t *testing.T, g *rig) { g.locked = true; g.pane.show(dialog(t)) },
+		"claude could not read the command": func(t *testing.T, g *rig) {
+			g.pane.show(with(t, dangerLine(t), " │ Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal.\n"))
+		},
+		"bot busy elsewhere": func(t *testing.T, g *rig) { g.locked = true; g.pane.show(dialog(t)) },
 		"run no longer running": func(t *testing.T, g *rig) {
 			g.pane.show(dialog(t))
 			if _, err := g.raw.Exec("UPDATE runs SET state='stopping' WHERE id='r'"); err != nil {

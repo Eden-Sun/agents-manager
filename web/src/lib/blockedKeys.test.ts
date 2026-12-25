@@ -52,6 +52,7 @@ test('#423 的真畫面認得出來；一般畫面與引用原文不算', () => 
   assert.equal(isDangerousRmScreen(fixture('claude-2.1.281-dangerous-rm.txt')), true)
   assert.equal(isDangerousRmScreen(fixture('claude-2.1.281-dangerous-rm-one-row.txt')), true)
   assert.equal(isDangerousRmScreen(fixture('claude-2.1.281-dangerous-rm-auto-denied.txt')), false)
+  assert.equal(isDangerousRmScreen(fixture('claude-2.1.358-unverified-rm.txt')), true)
   assert.equal(isDangerousRmScreen(null), false)
   assert.equal(isDangerousRmScreen(''), false)
   assert.equal(isDangerousRmScreen('Do you want to proceed?\n❯ 1. Yes\n  2. No\n'), false)

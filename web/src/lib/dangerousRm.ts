@@ -16,5 +16,5 @@ export function isDangerousRmScreen(text: string | null | undefined): boolean {
   if (question < 0) return false
   const after = tail.slice(question + 1)
   if (!after.some((l) => l.startsWith('1. yes')) || !after.some((l) => l.startsWith('2. no'))) return false
-  return tail.slice(0, question).some((l) => l.startsWith('dangerous rm operation'))
+  return tail.slice(0, question).some((l) => l.startsWith('dangerous rm operation') || l.startsWith("claude code can't be sure"))
 }

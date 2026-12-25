@@ -220,6 +220,31 @@
   }
 }
 
+@media (width <= 640px), (height <= 480px) {
+  .blocked-modal.is-confirm > .blocked-modal-body {
+    flex: 0 1 auto;
+    min-height: 148px;
+  }
+
+  .is-confirm .blocked-modal-body .bc-top {
+    position: static;
+    box-shadow: none;
+  }
+
+  .is-confirm .blocked-modal-body .bc-cmd {
+    max-height: 24vh;
+  }
+
+  .is-confirm .blocked-modal-body .bc-list {
+    position: sticky;
+    bottom: -4px;
+    z-index: 2;
+    padding: 8px 0;
+    background: var(--bg-panel);
+    box-shadow: 0 -1px 0 var(--border);
+  }
+}
+
 @media (min-width: 641px) and (pointer: fine) {
   .bc-list {
     gap: 3px;

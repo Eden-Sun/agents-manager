@@ -418,6 +418,8 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
   子 agent 給父 agent 的通知加註「只有使用者本人能核准，不要替它按」。
   2.1.289 畫面（`claude-2.1.289-dangerous-rm-*.txt`，本機 2.1.289＋假 API 在 tmux 重現）：指令夾在兩條 `╌` 虛線之間、長 heredoc 可上百行（回看範圍 200 列），
   `⚠ …automatically deny…` 倒數在警語下面；pane 太矮、標題捲出畫面時 `DangerousRm.command_truncated`，指令只剩虛線上方看得到的後半段；指令列保留自己的縮排。
+  **看不懂指令的那種確認框**（2.1.358 真機畫面 `claude-2.1.358-unverified-rm*.txt`；2026-12-25 使用者）：claude 沒把握自己讀到的指令跟 shell 會執行的一樣時，警語改成「Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal. …」，
+  指令不一定有 `rm`。daemon 當成同一種防誤刪框處理（標 `blocked`、通知使用者、送達閘門 409 `dangerous_rm_pending`、父 agent 加註、代答拒絕），通知改寫「claude 無法確認這個指令會不會誤刪檔案」、不列目標；`DangerousRm.Unverified` 為真時**任何模式都不自動按 Yes**，包括下面的自動同意與極速模式。
   **例外：使用者開了「自動同意防誤刪確認框」**（`[claude] auto_approve_dangerous_rm`，預設關；`GET`／`PUT /api/settings/dangerous-rm`，只有使用者能改；網頁在環境設定「身份」分頁、極速模式下面；2026-12-24 使用者）：
   `lifecycle/rmconfirm` 替 `kind` 正好是 `claude` 的執行中 bot 按一次 Enter 選「1. Yes」（`muse-claude` 等其他 kind 維持完全人工），流程同極速模式的用量選單（讀可見畫面且沒被截斷 → 拿 bot 鎖 → 鎖內重讀重判 → 按鍵 → info log 記 run、bot、指令）；防誤刪框的每次觀察（巡檢與 blocked 事件）都先讓它判一次。
   這個設定是防呆的方便功能，不是安全邊界：以 daemon 同一個 OS 使用者執行的行程本來就能改 `config.toml`。

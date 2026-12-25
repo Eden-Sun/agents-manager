@@ -101,7 +101,7 @@ export function BlockedModal({
     <div className="modal-backdrop blocked-backdrop" role="presentation" onMouseDown={phone ? onClose : undefined}>
       <div
         ref={rootRef}
-        className={`modal blocked-modal${fit && showRaw && (snap?.columns ?? 0) > WIDE_COLUMNS ? ' is-wide' : ''}${showRaw ? '' : ' is-menu'}`}
+        className={`modal blocked-modal${fit && showRaw && (snap?.columns ?? 0) > WIDE_COLUMNS ? ' is-wide' : ''}${showRaw ? '' : ' is-menu'}${menu && (dangerous || menu.command.length > 0) ? ' is-confirm' : ''}`}
         role="dialog"
         aria-modal={phone ? 'true' : undefined}
         aria-label={t('{name} 需要回應', { name: bot?.name ?? 'agent' })}

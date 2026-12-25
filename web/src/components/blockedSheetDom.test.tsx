@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { act, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import type { Bot, TerminalSnapshot } from '../api/types'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { BlockedModal } from './BlockedModal'
 
 before(setupDom)
@@ -11,14 +13,14 @@ after(teardownDom)
 
 const MENU = ['問題？', '', '❯ 1. 甲', '  2. 乙', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n')
 
-async function open() {
+async function open(text = MENU) {
   let deliver!: (snap: TerminalSnapshot) => void
   useStore.setState({
     selectedBotId: 'b1', bots: [{ id: 'b1', kind: 'claude' } as Bot],
     readTerminal: () => new Promise((resolve) => { deliver = resolve }),
   })
   await mount(<BlockedModal botId="b1" onClose={() => {}} />)
-  await act(async () => { deliver({ text: MENU, columns: 120, rows: 40, revision: 1 } as TerminalSnapshot) })
+  await act(async () => { deliver({ text, columns: 120, rows: 40, revision: 1 } as TerminalSnapshot) })
   return document.querySelector('.blocked-modal') as HTMLElement
 }
 
@@ -33,4 +35,15 @@ test('展開終端原文後不帶 is-menu（手機維持全螢幕）', async () 
   await act(async () => { (modal.querySelector('.bc-more') as HTMLButtonElement).click() })
   assert.ok(modal.querySelector('pre.blocked-modal-term'))
   assert.equal(modal.classList.contains('is-menu'), false)
+})
+
+test('防誤刪確認框帶 is-confirm（手機把 Yes／No 固定在底部），一般選單不帶；兩個選項都畫出來', async () => {
+  assert.equal((await open()).classList.contains('is-confirm'), false)
+  await unmountAll()
+  const modal = await open(readFileSync(join(import.meta.dirname, '../lib/__fixtures__/claude-2.1.358-unverified-rm.txt'), 'utf8'))
+  assert.equal(modal.classList.contains('is-confirm'), true)
+  assert.deepEqual([...modal.querySelectorAll('.bc-list .bc-title')].map((e) => e.textContent), ['Yes', 'No'])
+  const css = readFileSync(join(import.meta.dirname, 'blockedChoices.css'), 'utf8')
+  assert.match(css, /\.is-confirm \.blocked-modal-body \.bc-list \{\s*position: sticky;\s*bottom:/)
+  assert.equal((modal.querySelector('.blocked-modal-hints input') as HTMLInputElement).disabled, true)
 })

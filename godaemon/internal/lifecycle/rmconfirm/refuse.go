@@ -47,7 +47,7 @@ type target struct {
 }
 
 func Approvable(rm tuiprompts.DangerousRm) bool {
-	return rm.YesNoOnYes && !rm.CommandTruncated && rm.CommandRows == 1 && Refusal(rm.Command) == ""
+	return !rm.Unverified && rm.YesNoOnYes && !rm.CommandTruncated && rm.CommandRows == 1 && Refusal(rm.Command) == ""
 }
 
 func Refusal(command string) string {

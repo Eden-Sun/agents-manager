@@ -3,6 +3,7 @@ package dangerousrm
 import (
 	"context"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -108,6 +109,23 @@ func TestDangerousRmReplayAndAutoDenial(t *testing.T) {
 		f.effects.notes[1].Content != ClosedNote || !slices.Equal(f.effects.status, []ports.BotID{"bot", "bot"}) ||
 		!slices.Equal(f.effects.flush, []ports.BotID{"bot"}) {
 		t.Fatalf("auto denial: run=%+v effects=%+v", f.run(), f.effects)
+	}
+}
+
+func TestTheUnverifiedRemovalPromptBlocksAndTellsTheUser(t *testing.T) {
+	screen, err := os.ReadFile("../tuiprompts/testdata/claude-2.1.358-unverified-rm.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newRMTest(t)
+	f.show(f.run(), string(screen))
+	f.show(f.run(), string(screen))
+	if f.run().AgentStatus != "blocked" || !f.watch.s.IsOpen("run") || len(f.effects.notes) != 1 || !slices.Equal(f.effects.status, []ports.BotID{"bot"}) {
+		t.Fatalf("run=%+v effects=%+v", f.run(), f.effects)
+	}
+	note := f.effects.notes[0].Content
+	if !strings.Contains(note, "claude 無法確認這個指令會不會誤刪檔案") || !strings.Contains(note, "for i in A B; do") || !strings.Contains(note, "daemon 不會替你按") || strings.Contains(note, "目標：") {
+		t.Fatal(note)
 	}
 }
 

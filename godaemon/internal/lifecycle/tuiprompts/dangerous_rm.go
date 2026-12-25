@@ -18,6 +18,7 @@ type DangerousRm struct {
 	CommandTruncated bool
 	CommandRows      int
 	YesNoOnYes       bool
+	Unverified       bool
 }
 
 var rmFooters = []string{
@@ -64,9 +65,9 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 	if after := norm[question+1:]; !(lineStartsWith(after, "1. yes") && lineStartsWith(after, "2. no")) {
 		return DangerousRm{}, false
 	}
-	warn := -1
+	warn, unverified := -1, false
 	for i := question - 1; i >= 0; i-- {
-		if strings.HasPrefix(norm[i], "dangerous rm operation") {
+		if unverified = strings.HasPrefix(norm[i], "claude code can't be sure"); unverified || strings.HasPrefix(norm[i], "dangerous rm operation") {
 			warn = i
 			break
 		}
@@ -82,7 +83,7 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 		warning += " " + stripBox(tailRaw[i])
 	}
 	target := ""
-	if _, t, found := strings.Cut(warning, ": "); found {
+	if _, t, found := strings.Cut(warning, ": "); found && !unverified {
 		target = strings.TrimSpace(t)
 	}
 
@@ -153,6 +154,7 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 		CommandTruncated: commandTruncated && command != "",
 		CommandRows:      commandRows,
 		YesNoOnYes:       yesNoOnYes(tailRaw[question+1:]),
+		Unverified:       unverified,
 	}, true
 }
 
