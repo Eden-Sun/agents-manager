@@ -14,6 +14,7 @@ import (
 const group = "schedules"
 
 func init() {
+	deps.Route("/api/schedules/holidays", deps.UserOnly, http.HandlerFunc(scheduleHolidays))
 	deps.Route("/api/schedules/{id}", deps.UserAndBot, http.HandlerFunc(scheduleGet))
 	deps.Route("/api/schedules/{id}/history", deps.UserAndBot, http.HandlerFunc(scheduleHistory))
 	deps.RouteWrite(http.MethodPost, "/api/projects/{id}/schedules", group, deps.UserOnly, http.HandlerFunc(createSchedule))
@@ -69,6 +70,14 @@ type runIn struct {
 
 func writeOK(w http.ResponseWriter, v any) {
 	apierr.JSON(w, http.StatusOK, v)
+}
+
+func scheduleHolidays(w http.ResponseWriter, r *http.Request) {
+	if deps.Current() == nil || current.Load() == nil {
+		deps.NotWired(w, r)
+		return
+	}
+	writeOK(w, schedules.HolidayCalendar())
 }
 
 func createSchedule(w http.ResponseWriter, r *http.Request) {

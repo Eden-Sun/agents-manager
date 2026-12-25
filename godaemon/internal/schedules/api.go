@@ -133,6 +133,7 @@ type SpecIn struct {
 	Time      *string   `json:"time"`
 	Weekdays  *[]uint8  `json:"weekdays"`
 	Slots     *[]SlotIn `json:"slots"`
+	Holidays  *string   `json:"holidays,omitempty"`
 }
 
 type CreateInput struct {
@@ -922,24 +923,28 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 }
 
 func buildSpec(in SpecIn, now time.Time) (schedcore.Spec, *apierr.Error) {
+	holidays := ""
+	if in.Holidays != nil {
+		holidays = *in.Holidays
+	}
 	switch in.Mode {
 	case "once":
 		if in.At == nil {
 			return schedcore.Spec{}, badRequest("單次需要 at（本地時間）")
 		}
-		return schedcore.Spec{Mode: "once", At: *in.At}, nil
+		return schedcore.Spec{Mode: "once", At: *in.At, Holidays: holidays}, nil
 	case "interval":
 		if in.EverySecs == nil {
 			return schedcore.Spec{}, badRequest("固定間隔需要 every_secs")
 		}
 		anchor := now
-		return schedcore.Spec{Mode: "interval", EverySecs: *in.EverySecs, Anchor: &anchor}, nil
+		return schedcore.Spec{Mode: "interval", EverySecs: *in.EverySecs, Anchor: &anchor, Holidays: holidays}, nil
 	case "daily", "weekly":
 		slots, err := slotsOf(in)
 		if err != nil {
 			return schedcore.Spec{}, err
 		}
-		spec := schedcore.Spec{Mode: in.Mode, Time: slots[0].Time, Slots: slots}
+		spec := schedcore.Spec{Mode: in.Mode, Time: slots[0].Time, Slots: slots, Holidays: holidays}
 		if in.Mode == "weekly" {
 			if in.Weekdays != nil {
 				spec.Weekdays = *in.Weekdays

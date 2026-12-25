@@ -102,8 +102,8 @@ func TestOpenAPITrialDocument(t *testing.T) {
 		registered[p] = true
 	}
 	ops := doc.getOperations(t)
-	if len(ops) != 5 {
-		t.Errorf("the trial covers %d operations, want 5", len(ops))
+	if len(ops) != 6 {
+		t.Errorf("the trial covers %d operations, want 6", len(ops))
 	}
 	for path, op := range ops {
 		if !registered["GET "+path] {
@@ -169,6 +169,7 @@ var openAPITrialProbes = []openAPITrialProbe{
 	{"/api/panes", "/api/panes"},
 	{"/api/panes", "/api/panes?unowned=1"},
 	{"/api/quota", "/api/quota"},
+	{"/api/schedules/holidays", "/api/schedules/holidays"},
 }
 
 func openAPITrialRequests() []httpSurfaceRequest {
