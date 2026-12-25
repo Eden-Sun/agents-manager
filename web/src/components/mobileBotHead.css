@@ -198,7 +198,7 @@
 
   .main-head.bot-head:has(> .mobile-git-info) .quota-open {
     position: relative;
-    padding-left: 40px;
+    margin-left: 44px;
   }
 
   .main-head.bot-head > .mobile-primary-row {

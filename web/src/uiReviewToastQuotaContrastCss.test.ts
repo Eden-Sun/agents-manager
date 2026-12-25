@@ -21,7 +21,7 @@ test('額度 stale 標記是標籤左側的小點，不疊到進度條，保留 
   assert.match(m[1], /position:\s*absolute/)
   assert.match(m[1], /left:\s*-5px/)
   assert.match(m[1], /font-size:\s*0/)
-  assert.match(quota, /\.quota-window-name:has\(> \.quota-window-stale\)\s*\{\s*position:\s*relative/)
+  assert.match(quota, /\.q-win:has\(> \.quota-window-stale\)\s*\{\s*position:\s*relative/)
 })
 
 test('active 模型鈕裡的副標用 --accent-text，不沿用深灰的 field-note 色', () => {

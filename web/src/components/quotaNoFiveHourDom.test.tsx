@@ -43,15 +43,15 @@ test('沿用的舊 5h＋升級前的撞上限：畫成「5h 無上限」，舊�
     seven_day: week,
     limit_hit: { message: 'You’ve hit your usage limit', until: '2026-10-12T16:29:00.000Z', at: '2026-10-12T13:51:36.675Z', bucket: null },
   })
-  assert.equal(el.querySelector('.quota-no-cap')?.textContent, '無上限')
+  assert.equal(el.querySelector('.q-usedup')?.textContent, '無上限')
   assert.equal(el.querySelector('.quota-window-stale'), null, '不該再掛「舊」')
-  const names = [...el.querySelectorAll('.quota-window-name')].map((n) => n.textContent)
+  const names = [...el.querySelectorAll('.q-win')].map((n) => n.childNodes[0]?.textContent)
   assert.deepEqual(names, ['5h', '7d'])
-  assert.equal(el.querySelectorAll('.quota-bar').length, 1, '只有週窗畫條')
+  assert.equal(el.querySelectorAll('.q-track').length, 1, '過期的撞限不算數，週窗照常畫條')
 })
 
 test('plus：兩個窗都是新的，照舊畫兩條、沒有「無上限」', { timeout: 30_000 }, async () => {
   const el = await openWith({ plan: 'plus', five_hour: { used_pct: 40, resets_at: null, observed_at: NEW, low: false, critical: false }, seven_day: week, limit_hit: null })
-  assert.equal(el.querySelector('.quota-no-cap'), null)
-  assert.equal(el.querySelectorAll('.quota-bar').length, 2)
+  assert.ok(!el.textContent?.includes('無上限'), '兩個窗都是新的，沒有「無上限」列')
+  assert.equal(el.querySelectorAll('.q-row').length, 2)
 })

@@ -10,12 +10,20 @@ const C_KEY = 'local|agy|:c'
 
 const disk = (): Record<string, number | null> => JSON.parse(localStorage.getItem(QUOTA_EXHAUSTED_KEY) ?? '{}')
 const cell = () => document.querySelector<HTMLElement>('.quota-hp.agy')!
-const poolNames = () => [...cell().querySelectorAll('.quota-pool-card .quota-window-name')].map((n) => {
-  const clone = n.cloneNode(true) as HTMLElement
-  clone.querySelector('.quota-agy-head')?.remove()
-  return clone.textContent?.trim()
-})
-const stripCToggle = () => document.querySelector<HTMLInputElement>('.quota-hp.agy .quota-pool-toggle input')!
+const poolNames = () => {
+  const names: string[] = []
+  if (cell().querySelector('.q-cell-body .q-rows .q-row')) names.push('G')
+  if (cell().querySelector('.q-claude, .q-claude-out')) names.push('C')
+  return names
+}
+const stripHasInput = () => cell().querySelector('input') !== null
+async function markCExhaustedViaPop() {
+  await click(cell().querySelector('.quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  const t = document.querySelector<HTMLInputElement>('.quota-pop input[aria-label^="標記 C"]')!
+  assert.ok(t, 'popover 有 C 池開關')
+  await click(t)
+}
 
 const hoursAhead = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString()
 const quotaWindow = (remaining: number, h: number) => ({
@@ -76,10 +84,11 @@ after(async () => {
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
 
-it('條上勾 C：只隱藏 C 小卡，G 照常，基準存 C 池 7d 剩餘', async () => {
+it('面板勾 C：只隱藏 C 小卡，G 照常，基準存 C 池 7d 剩餘；額度列本身沒有勾選框', async () => {
   await mountAgy()
   assert.deepEqual(poolNames(), ['G', 'C'])
-  await click(stripCToggle())
+  assert.equal(stripHasInput(), false, '額度列不放勾選框')
+  await markCExhaustedViaPop()
   await until(() => C_KEY in disk(), 'C 池已用盡寫進 localStorage')
   assert.equal(disk()[C_KEY], 5, '基準＝標記當下 C 池 7d 剩餘 5%')
   await until(() => poolNames().length === 1, 'C 小卡從條上消失')
@@ -89,10 +98,9 @@ it('條上勾 C：只隱藏 C 小卡，G 照常，基準存 C 池 7d 剩餘', as
 
 it('popover 解除 C：C 小卡回來', async () => {
   await mountAgy()
-  await click(stripCToggle())
+  await markCExhaustedViaPop()
   await until(() => poolNames().length === 1, 'C 先隱藏')
-  await click(cell().querySelector('.quota-bars-open')!)
-  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  assert.equal(stripHasInput(), false, '額度列不放勾選框')
   const popCToggle = document.querySelector<HTMLInputElement>('.quota-pop input[aria-label^="解除 C"]')!
   assert.ok(popCToggle, 'popover 有 C 池開關')
   assert.match(document.querySelector('.quota-pop')!.textContent ?? '', /C 已用盡/)
@@ -105,7 +113,7 @@ it('popover 解除 C：C 小卡回來', async () => {
 
 it('C 池 7d 剩餘增加（重置）後自動解除，C 小卡重新出現', async () => {
   await mountAgy()
-  await click(stripCToggle())
+  await markCExhaustedViaPop()
   await until(() => poolNames().length === 1, 'C 先隱藏')
   await act(async () => {
     useStore.setState((s) => ({ quota: { ...s.quota, agy: { ...s.quota.agy, claude_gpt_weekly: quotaWindow(80, 100) } } }) as never)
@@ -192,7 +200,7 @@ it('popover 單顆開關的列：head 不換行', async () => {
   assert.equal(head.querySelector('.quota-head-break'), null)
 })
 
-it('popover：被擋只標被擋的那窗，低窗數字帶 ↓', async () => {
+it('popover：被擋的窗在條列照常顯示數字，明細留在撞限行', async () => {
   await mountAgy()
   await act(async () => {
     useStore.setState((s) => ({
@@ -209,7 +217,8 @@ it('popover：被擋只標被擋的那窗，低窗數字帶 ↓', async () => {
   const row = await openAgyPop()
   const rows = [...row.querySelector<HTMLElement>('.quota-pool-group')!.querySelectorAll<HTMLElement>('.quota-pool-win')]
   assert.equal(rows.length, 2, 'G 拆兩列')
-  assert.equal(rows[0].querySelector('.quota-bar-pct')?.textContent, '↓ 12')
-  assert.equal(rows[0].querySelector('.quota-limit-mark')?.textContent, '限', '被擋的 5h 列有「限」')
-  assert.equal(rows[1].querySelector('.quota-limit-mark'), null, '7d 列沒有「限」')
+  assert.equal(rows[0].querySelector('.quota-bar-pct')?.textContent, '12')
+  assert.equal(rows[0].querySelector('.quota-limit-mark'), null, '條列不再標「限」')
+  assert.equal(rows[1].querySelector('.quota-limit-mark'), null)
+  assert.ok(row.querySelector('.quota-pop-line.limit-hit'), '撞限明細還在彈出層')
 })

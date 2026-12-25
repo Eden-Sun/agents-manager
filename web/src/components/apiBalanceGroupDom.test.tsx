@@ -131,18 +131,19 @@ it('本機有量表：群組在 .quota-strip 裡、不在 .quota-open 裡（收�
   })
 })
 
-it('空間很窄、量表收合時：群組仍在 DOM，且不在收合的那一列裡', async () => {
+it('空間很窄時改橫捲：群組仍在 DOM，且不在量表列裡、不被擠壓', async () => {
   resetStoreForTest()
   seedClaudeGauge('local')
   const restore = squeezeLayout()
   try {
     await withBalances(claudeAnchored, openaiAnchored, async () => {
       await mount(<QuotaStrip />)
-      await until(() => document.querySelector('.quota-open.collapsed') !== null, '窄寬度時量表收合')
+      await until(() => document.querySelector('.quota-open') !== null, '量表列畫出來')
       await settle()
       const g = group()
-      assert.ok(g, '收合時群組仍在')
-      assert.equal(g!.closest('.quota-open.collapsed'), null, '裁掉的只能是量表，不是餘額')
+      assert.ok(g, '窄寬度時群組仍在')
+      assert.equal(g!.closest('.quota-open'), null, '群組不在會橫捲的量表列裡，不被擠壓')
+      assert.equal(document.querySelector('.quota-open.collapsed'), null, '格子不收合，改由橫捲容納')
       assert.ok(openaiChip() && claudeChip(), '兩家都在群組裡')
     })
   } finally {
@@ -216,7 +217,7 @@ it('點擊任一晶片開同一個統一校正視窗，裡面同時有 Anthropic
   })
 })
 
-it('餘額群組在初次量測後才出現：額度條重新量測並收合，不被群組蓋住', async () => {
+it('餘額群組在掛載後才出現：額度條不收合，不被群組蓋住', async () => {
   resetStoreForTest()
   seedClaudeGauge('local')
   const proto = HTMLElement.prototype as unknown as Record<string, unknown>
@@ -242,10 +243,11 @@ it('餘額群組在初次量測後才出現：額度條重新量測並收合，�
     await mount(<QuotaStrip />)
     await until(() => document.querySelector('.quota-open') !== null, '額度條畫出來')
     await settle()
-    assert.equal(document.querySelector('.quota-open.collapsed'), null, '沒有群組時寬度足夠，不收合')
+    assert.equal(document.querySelector('.quota-open.collapsed'), null, '量表列沒有收合機制')
     openai.current = openaiAnchored
     await reloadOpenAiApiBalance()
-    await until(() => document.querySelector('.quota-open.collapsed') !== null, '群組出現後額度條收合')
+    await until(() => group() !== null, '群組出現')
+    assert.equal(document.querySelector('.quota-open.collapsed'), null, '群組出現後量表列不收合（改橫捲）')
     assert.ok(group() !== null, '群組在 DOM')
   } finally {
     rawTransport.request = orig
