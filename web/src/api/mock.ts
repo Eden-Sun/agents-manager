@@ -247,6 +247,7 @@ interface MockBot {
   project_id: string
   name: string
   kind: BotKind
+  voice_call?: boolean
   role?: 'manager' | 'executor' | 'advisor' | 'specialist' | 'scheduler' | null
   track?: string | null
   runtime_override?: RuntimeSettings | null
@@ -768,6 +769,7 @@ export class MockTransport implements Transport {
       project_id: p.id,
       name: 'am-claude',
       kind: 'claude',
+      voice_call: true,
       model: null,
       effort: null,
       fast: 0,
@@ -2835,6 +2837,7 @@ export class MockTransport implements Transport {
               cwd: b.cwd,
               share_profile: b.share_profile ?? null,
               share_enabled: this.shares.isEnabled(b.id),
+              voice_call: b.voice_call === true,
               live_apply_deferred: this.deferredLive.has(b.id),
               needs_restart:
                 run !== null &&

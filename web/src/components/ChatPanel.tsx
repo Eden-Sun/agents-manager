@@ -38,6 +38,7 @@ import { canSteerSupplement, phoneSteerVisible, supplementSendsNow } from '../li
 import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { useVoiceConversation } from './useVoiceConversation'
+import { VoiceCallButton } from './VoiceCallButton'
 import { SpeakButton } from './SpeakButton'
 import { SentViaTag } from './SentViaTag'
 import { startingSend, startingSendLabel } from '../store/startingSend'
@@ -1668,6 +1669,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             {phone ? null : <TurboPill short beforeOpen={onOpenSidebar} />}
             {}
             <PrimaryStar botId={botId} />
+            <VoiceCallButton botId={botId} />
             <button
               type="button"
               className="icon-btn gear icon-tip"

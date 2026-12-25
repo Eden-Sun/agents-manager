@@ -4,6 +4,7 @@ import { transcribeVoice, type Transcribe } from '../api/voice'
 import { composerState, useStore, type StoreState } from '../store/store'
 import { micFailure, newVoiceRequestId, type VoiceSupport } from '../lib/voiceInput'
 import { currentVoiceSupport } from '../lib/voiceRecorder'
+import { acquireMic, releaseMic, useMicLock } from '../lib/micLock'
 import { startVadRecorder, type StartVadRecorder, type VadRecorder } from '../lib/vadRecorder'
 import { loadVoiceOutput, speak, stopSpeaking, unlockSpeech, useVoiceOutput, voiceOutputOn, type SpeechEnd } from './speechPlayer'
 import { speechFailText } from './speechErrors'
@@ -43,6 +44,7 @@ export function useVoiceConversation({ botId, disabled, deps = DEFAULT_DEPS }: {
   const on = useVoiceOutput((s) => voiceOutputOn(s.settings))
   const loaded = useVoiceOutput((s) => s.loaded)
   const [support] = useState(deps.support)
+  const callActive = useMicLock((s) => s.owner === 'call')
   const [phase, setPhase] = useState<ConversationPhase>('off')
   const [note, setNote] = useState<Note>(null)
   const [heard, setHeard] = useState('')
@@ -65,6 +67,7 @@ export function useVoiceConversation({ botId, disabled, deps = DEFAULT_DEPS }: {
     unsub.current?.()
     unsub.current = null
     deps.stopSpeaking()
+    releaseMic('conversation')
   }, [deps])
 
   const end = useCallback(
@@ -84,6 +87,10 @@ export function useVoiceConversation({ botId, disabled, deps = DEFAULT_DEPS }: {
   const listen = useCallback(
     async (sess: number) => {
       if (session.current !== sess) return
+      if (!acquireMic('conversation', () => end('paused', { tone: 'info', text: t('已切換至語音通話，語音對話已暫停') }))) {
+        end('paused', { tone: 'info', text: t('語音通話進行中，無法同時使用語音對話') })
+        return
+      }
       setPhase('listening')
       try {
         const r = await deps.startRecorder({
@@ -244,7 +251,7 @@ export function useVoiceConversation({ botId, disabled, deps = DEFAULT_DEPS }: {
       aria-pressed={active}
       data-tip={label}
       data-k="voice-talk"
-      disabled={disabled && !active}
+      disabled={(disabled || callActive) && !active}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
         if (phase === 'speaking') interrupt()
