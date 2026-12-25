@@ -360,6 +360,8 @@ export interface ComposerState {
   unknownWorking?: boolean
   autoStart?: boolean
   supplement?: boolean
+  starting?: boolean
+  queueFull?: boolean
 }
 
 export interface ShellIdentityDeleteRef {

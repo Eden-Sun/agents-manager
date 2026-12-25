@@ -989,6 +989,7 @@ function Composer({
 
   const showLock =
     !hideLock &&
+    !state.starting &&
     ((Boolean(state.reason) && (state.disabled || Boolean(state.inFlightTurnId))) ||
       (stuckStatus && !state.inFlightTurnId && !state.unknownTurnId))
 
@@ -1053,10 +1054,16 @@ function Composer({
           showSendNow={false}
           busy={false}
           labelOverride={startingSendLabel(startingItems[0], hasRun, startingItems.length)}
-          headAction={startingItems[0].startError && !hasRun ? (
-            <button type="button" className="mini-btn" disabled={startingBot} title={t('再啟動一次，起來後照樣自動送出')} onClick={() => void startBot(botId)}>
-              {t('重新啟動')}
-            </button>
+          headAction={!hasRun ? (
+            startingItems[0].startError ? (
+              <button type="button" className="mini-btn primary" disabled={startingBot} title={t('再啟動一次，起來後照樣自動送出')} onClick={() => void startBot(botId)}>
+                {t('重新啟動')}
+              </button>
+            ) : (
+              <button type="button" className="mini-btn primary" disabled={startingBot} title={t('啟動這顆 bot，起來後自動送出')} onClick={() => void startBot(botId)}>
+                {t('啟動')}
+              </button>
+            )
           ) : null}
           phone={phone}
           isWithdrawing={(turnId) => Boolean(busyMap[`withdraw:${botId}:${turnId}`])}

@@ -2790,6 +2790,15 @@ export class MockTransport implements Transport {
       addTurn('in_flight', '正在跑的這則已經送出了', { run_id: run.id, delivery: 'ok' })
       addTurn('queued', '排隊的第一則', { awaits_idle: 1 })
       addTurn('queued', '排隊的第二則', { awaits_idle: 1 })
+    } else if (mode === 'full3') {
+      if (!this.activeRun(bot.id)) this.start(bot.id)
+      const run = this.activeRun(bot.id)!
+      run.state = 'running'
+      run.agent_status = 'working'
+      addTurn('in_flight', '正在跑的這則已經送出了', { run_id: run.id, delivery: 'ok' })
+      addTurn('queued', '排隊的第一則', { awaits_idle: 1 })
+      addTurn('queued', '排隊的第二則', { awaits_idle: 1 })
+      addTurn('queued', '排隊的第三則', { awaits_idle: 1 })
     }
   }
 

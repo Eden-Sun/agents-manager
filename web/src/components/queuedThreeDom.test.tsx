@@ -271,3 +271,92 @@ test('「這回合結束後會自動送出」只在 bot 真的忙時顯示；起
   })
   assert.equal(waitingBarLabel(), '已排隊，馬上送出：', 'bot 閒置時不再說等這回合結束')
 })
+
+test('等啟動 3 則未滿：沒有回合在跑就不提這回合結束後，啟動鈕是主要按鈕', async () => {
+  waitingWithdrawApi(new Set())
+  seedWaitingBar(2, null)
+  useStore.getState().setDraft('bot:b1', '正在打的草稿')
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await settle()
+  const st = composerState(useStore.getState(), 'b1')
+  assert.equal(st.disabled, false, '未滿 3 則仍可送出排隊')
+  const sendBtn = document.querySelector<HTMLButtonElement>('.send-btn')!
+  assert.equal(sendBtn.disabled, false)
+  assert.ok(!sendBtn.title.includes('這回合結束後'), `送出鈕 title 不提這回合結束後：${sendBtn.title}`)
+  const headBtn = [...document.querySelectorAll<HTMLButtonElement>('.composer-queued-head button')].find((b) => b.textContent?.trim() === '啟動')!
+  assert.ok(headBtn, '清單頭部有啟動鈕')
+  assert.ok(headBtn.classList.contains('primary'), '啟動鈕是 primary')
+})
+
+test('等啟動滿 3 則：送出鈕停用並寫排隊已滿，輸入框仍可打字', async () => {
+  waitingWithdrawApi(new Set())
+  seedWaitingBar(3, null)
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await settle()
+  const st = composerState(useStore.getState(), 'b1')
+  assert.equal(st.disabled, true, '等啟動滿 3 則停用送出')
+  assert.match(st.reason, /排隊已滿（最多 3 則）/)
+  const sendBtn = document.querySelector<HTMLButtonElement>('.send-btn')!
+  assert.equal(sendBtn.disabled, true)
+  assert.match(sendBtn.title, /排隊已滿/)
+  assert.ok(!sendBtn.title.includes('這回合結束後'))
+  const ta = document.querySelector<HTMLTextAreaElement>('textarea')!
+  assert.equal(ta.disabled, false, '輸入框仍可打字')
+  assert.match(ta.placeholder, /排隊已滿/)
+  assert.ok(!ta.placeholder.includes('這回合結束後'))
+  const headBtn = [...document.querySelectorAll<HTMLButtonElement>('.composer-queued-head button')].find((b) => b.textContent?.trim() === '啟動')!
+  assert.ok(headBtn?.classList.contains('primary'), '滿額時頭部仍有主要啟動鈕')
+})
+
+test('crash 後等啟動清單頭部的重新啟動鈕是 primary', async () => {
+  waitingWithdrawApi(new Set())
+  seedWaitingBar(3, 'run 已結束（exit status 1）')
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await settle()
+  const headBtn = [...document.querySelectorAll<HTMLButtonElement>('.composer-queued-head button')].find((b) => b.textContent?.trim() === '重新啟動')!
+  assert.ok(headBtn, '有重新啟動鈕')
+  assert.ok(headBtn.classList.contains('primary'), '重新啟動是 primary')
+})
+
+test('啟動中只有等啟動清單說話：沒有鎖條、解除卡對話與 Run 狀態原文，仍可排隊送出', async () => {
+  waitingWithdrawApi(new Set())
+  seedWaitingBar(1, null)
+  useStore.setState({
+    runs: { b1: { id: 'r1', bot_id: 'b1', state: 'starting', agent_status: 'unknown', pane_id: 'p1', pid: 1, started_at: '', send_now_supported: true } as never },
+  })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await settle()
+  const st = composerState(useStore.getState(), 'b1')
+  assert.equal(st.disabled, false, '啟動中仍可排隊送出')
+  assert.ok(!st.reason.includes('Run 狀態'), `reason 不含原文：${st.reason}`)
+  assert.equal(document.querySelector('.composer-lock'), null, '沒有第二條鎖條')
+  assert.ok(!document.body.textContent?.includes('解除卡對話'), '沒有解除卡對話')
+  assert.ok(!document.body.textContent?.includes('Run 狀態為 starting'))
+  const ta = document.querySelector<HTMLTextAreaElement>('textarea')!
+  assert.ok(!ta.placeholder.includes('starting'), `placeholder 不含 starting：${ta.placeholder}`)
+})
+
+test('手機單則等啟動撤回鈕只寫撤回', async () => {
+  const { QueuedSendList } = await import('./QueuedSendList')
+  const base = {
+    botId: 'b1',
+    limit: 3,
+    agyIdle: false,
+    queuedEscOffered: false,
+    showSendNow: false,
+    busy: false,
+    isWithdrawing: () => false,
+    onInterrupt: () => {},
+    onWithdraw: () => {},
+    onRestoredAttachments: () => {},
+  }
+  await mount(<QueuedSendList {...base} items={[{ turnId: 'q1', text: '等啟動後送出的訊息', attachmentCount: 0 }]} phone={true} labelOverride="啟動中，起來後自動送出：" />)
+  await settle()
+  const phoneBtn = [...document.querySelectorAll<HTMLButtonElement>('.composer-queued button')].find((b) => b.textContent?.includes('撤回'))!
+  assert.equal(phoneBtn.textContent?.trim(), '撤回')
+  await unmountAll()
+  await mount(<QueuedSendList {...base} items={[{ turnId: 'q1', text: '等啟動後送出的訊息', attachmentCount: 0 }]} phone={false} labelOverride="啟動中，起來後自動送出：" />)
+  await settle()
+  const deskBtn = [...document.querySelectorAll<HTMLButtonElement>('.composer-queued button')].find((b) => b.textContent?.includes('撤回'))!
+  assert.equal(deskBtn.textContent?.trim(), '撤回並放回')
+})

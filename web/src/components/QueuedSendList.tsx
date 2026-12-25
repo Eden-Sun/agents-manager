@@ -87,7 +87,7 @@ export function QueuedSendList({
           title={t('撤回這則訊息並放回輸入框')}
           onClick={() => onWithdraw(item.turnId)}
         >
-          {withdrawing ? t('撤回中…') : t('撤回並放回')}
+          {withdrawing ? t('撤回中…') : phone ? t('撤回') : t('撤回並放回')}
         </button>
       </div>
     )
