@@ -211,6 +211,13 @@ func (rv Resolver) agmExceptionAllows(ctx context.Context, caller, method string
 		}
 		allowed = allowed || ok
 	}
+	if method == http.MethodPatch && len(segs) == 3 && segs[0] == "api" && segs[1] == "schedules" {
+		ok, err := rv.fleetSchedulePatch(ctx, caller)
+		if err != nil {
+			return false, err
+		}
+		allowed = allowed || ok
+	}
 	return allowed, nil
 }
 
