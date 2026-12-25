@@ -88,6 +88,7 @@ type Manager struct {
 	started bool
 	stopped bool
 	wg      sync.WaitGroup
+	ctlMu   sync.Mutex
 
 	afterSpawn func(pid int)
 	beforePing func()

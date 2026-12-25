@@ -243,6 +243,36 @@ func TestAProvenRelayThatGoesSilentIsSentWithAnErrorAndNeverFallsBack(t *testing
 	}
 }
 
+func TestAFirstRelayFailureAfterTheWriteNeverRepeatsInputOnTheSocket(t *testing.T) {
+	for _, method := range []string{"pane.send_text", "pane.send_keys"} {
+		t.Run(method, func(t *testing.T) {
+			var hits atomic.Int32
+			client := NewClient(fakeServer(t, countingEcho(&hits)))
+			client.SetRelay(NewRelay([]string{"sh", "-c", "read l; exit 0"}))
+			defer client.relayClose()
+			if _, err := client.CallTimeout(method, map[string]any{"pane_id": "w1:p1", "text": "hi"}, 3*time.Second); err == nil {
+				t.Fatal("a relay that took the request and died must report an error")
+			}
+			if hits.Load() != 0 {
+				t.Fatalf("the socket got %d request(s) after the relay already took the input", hits.Load())
+			}
+		})
+	}
+}
+
+func TestAFirstRelayFailureAfterTheWriteStillFallsBackForAReadOnlyCall(t *testing.T) {
+	var hits atomic.Int32
+	client := NewClient(fakeServer(t, countingEcho(&hits)))
+	client.SetRelay(NewRelay([]string{"sh", "-c", "read l; exit 0"}))
+	defer client.relayClose()
+	if _, err := client.CallTimeout("pane.read", map[string]any{"pane_id": "w1:p1"}, 3*time.Second); err != nil {
+		t.Fatalf("a read-only call falls back to the socket: %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("the socket must carry the read-only call once (hits=%d)", hits.Load())
+	}
+}
+
 func (c *Client) relayClose() {
 	c.cfgMu.Lock()
 	r := c.relay

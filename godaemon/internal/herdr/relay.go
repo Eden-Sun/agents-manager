@@ -19,6 +19,7 @@ const relayRetryAfter = 30 * time.Second
 
 type RelayExchange struct {
 	Sent     bool
+	Written  bool
 	TimedOut bool
 	Line     string
 	Err      error
@@ -114,7 +115,9 @@ func (r *Relay) Exchange(ctx context.Context, line, expectID string, timeout tim
 		return RelayExchange{Sent: true, TimedOut: true, Err: fmt.Errorf("herdr relay timed out after %s", timeout)}
 	}
 	r.drop()
-	return r.failed(err)
+	got := r.failed(err)
+	got.Written = true
+	return got
 }
 
 func (r *Relay) drop() {
@@ -185,6 +188,14 @@ func responseID(line string) string {
 		return ""
 	}
 	return *v.ID
+}
+
+func safeToRepeat(method string) bool {
+	switch method {
+	case "ping", "pane.get", "pane.list", "pane.read", "pane.layout", "pane.process_info":
+		return true
+	}
+	return false
 }
 
 func IsShortCall(method string, params any) bool {

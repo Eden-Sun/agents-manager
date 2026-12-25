@@ -186,6 +186,12 @@ func (m *Manager) killMaster(r *run) {
 		return
 	}
 	r.client.SetRelay(nil)
+	m.ctlMu.Lock()
+	defer m.ctlMu.Unlock()
+	if !m.ownsHostPaths(r) {
+		m.killOwnMaster(r)
+		return
+	}
 	ctl := m.ctlPath(r.name)
 	if _, err := os.Stat(ctl); err == nil {
 		octx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -196,6 +202,13 @@ func (m *Manager) killMaster(r *run) {
 	m.killOwnMaster(r)
 	_ = os.Remove(ctl)
 	_ = os.Remove(m.localSockPath(r.name))
+}
+
+func (m *Manager) ownsHostPaths(r *run) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur := m.runs[r.name]
+	return cur == nil || cur == r
 }
 
 func (m *Manager) killOwnMaster(r *run) {
