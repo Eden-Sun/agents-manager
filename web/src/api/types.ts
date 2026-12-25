@@ -305,11 +305,11 @@ export interface Bot {
   created_at: string
 }
 
-export type BotPhoneReadyReason = 'login_missing' | 'login_unusable' | 'audio_missing'
+export type BotPhoneReadyReason = 'login_missing' | 'login_unusable' | 'audio_missing' | 'state_unreadable'
 
 export type BotPhoneMode = 'off' | 'switching' | 'on' | 'returning' | 'stuck'
 
-export type BotPhoneWaiting = 'work' | 'permission'
+export type BotPhoneWaiting = 'work' | 'permission' | 'draft'
 
 export interface BotPhone {
   ready: boolean

@@ -167,7 +167,7 @@ test('PhoneModeBanner 涵蓋 switching / on / waiting(work, permission) 二次�
   await click(forceBtn)
   await settle()
   assert.equal(leaveCalls, 0, 'waiting !== null must confirm before calling leave')
-  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /正在完成的工作會被中斷/)
+  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /尚未完成的工作會被中斷/)
   const confirmBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '確定強制離開')!
   await click(confirmBtn)
   await settle()
@@ -181,10 +181,36 @@ test('PhoneModeBanner 涵蓋 switching / on / waiting(work, permission) 二次�
   })
   await settle()
   assert.match(root.textContent ?? '', /等待畫面確認/)
+  assert.equal(Array.from(root.querySelectorAll<HTMLButtonElement>('button')).some((b) => b.textContent === '再撥一通'), false)
+  const openTermPermBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '打開終端')!
+  assert.ok(openTermPermBtn)
+  await click(openTermPermBtn)
+  await settle()
+  assert.equal(useStore.getState().rightTab, 'terminal')
   const forcePermBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '強制離開')!
   await click(forcePermBtn)
   await settle()
-  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /等待確認的操作會被中斷/)
+  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /等待確認的操作與尚未完成的工作會被中斷/)
+
+  await act(async () => {
+    useStore.setState({
+      bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'on', waiting: 'draft', detail: null })],
+      rightTab: 'chat',
+    } as never)
+  })
+  await settle()
+  assert.match(root.textContent ?? '', /等待處理終端草稿/)
+  assert.equal(Array.from(root.querySelectorAll<HTMLButtonElement>('button')).some((b) => b.textContent === '再撥一通'), false)
+  const openTermDraftBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '打開終端')!
+  assert.ok(openTermDraftBtn)
+  await click(openTermDraftBtn)
+  await settle()
+  assert.equal(useStore.getState().rightTab, 'terminal')
+  const forceDraftBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '強制離開')!
+  await click(forceDraftBtn)
+  await settle()
+  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /未送出的草稿會遺失/)
+  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /尚未完成的工作也會被中斷/)
 
   await act(async () => {
     useStore.setState({
@@ -254,6 +280,15 @@ test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、at
   await settle()
   assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /無法切換成語音模式/)
   assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /claude exited 1/)
+  await act(async () => {
+    useStore.setState({
+      bots: [bot('b1', 'voice-bot', { ready: false, reason: 'state_unreadable', mode: 'off', waiting: null, detail: 'corrupt phone.json' })],
+    } as never)
+    useVoiceCallStore.setState({ phase: 'idle', sheetOpen: false, notReadyBotId: 'b1' })
+  })
+  await settle()
+  assert.match(root.querySelector('[data-k="phone-not-ready-dialog"]')?.textContent ?? '', /無法讀取語音模式狀態/)
+  assert.match(root.querySelector('[data-k="phone-not-ready-dialog"] .vc-ended-detail')?.textContent ?? '', /corrupt phone\.json/)
 })
 
 test('每個合約 ended reason 都有對應的白話中文訊息', () => {
@@ -285,6 +320,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     'login_missing',
     'login_unusable',
     'switch_failed',
+    'state_unreadable',
     'bot_dialog',
     'bot_draft',
     'bot_auto_mode',
@@ -298,6 +334,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     assert.ok(msg.length > 0 && msg !== fallback, `missing message for ${r}`)
   }
   assert.equal(voiceCallEndedMessage('bot_background_jobs', t, '3'), 'Bot 還有 3 個背景工作在執行，結束後才能通話。')
+  assert.match(voiceCallEndedMessage('call_busy', t), /其他 Bot 仍在語音模式/)
   assert.equal(
     voiceCallEndedMessage('bot_auto_mode', t),
     '這個 bot 目前不會先詢問就執行動作，所以不能通話。請在 bot 畫面切回手動模式，或重新啟動 bot。',

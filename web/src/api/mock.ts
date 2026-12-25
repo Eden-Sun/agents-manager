@@ -247,7 +247,7 @@ interface MockBot {
   project_id: string
   name: string
   kind: BotKind
-  phone?: { ready: boolean; reason: string | null; mode: 'off' | 'switching' | 'on' | 'returning' | 'stuck'; waiting: 'work' | 'permission' | null; detail: string | null } | null
+  phone?: { ready: boolean; reason: string | null; mode: 'off' | 'switching' | 'on' | 'returning' | 'stuck'; waiting: 'work' | 'permission' | 'draft' | null; detail: string | null } | null
   role?: 'manager' | 'executor' | 'advisor' | 'specialist' | 'scheduler' | null
   track?: string | null
   runtime_override?: RuntimeSettings | null

@@ -464,7 +464,7 @@ export function mergeBotPatch(bot: Bot, v: Record<string, unknown>): Bot {
 
 export function toBotPhone(v: unknown): BotPhone | null {
   if (!isRec(v)) return null
-  const waiting = v.waiting === 'work' || v.waiting === 'permission' ? v.waiting : null
+  const waiting = v.waiting === 'work' || v.waiting === 'permission' || v.waiting === 'draft' ? v.waiting : null
   return {
     ready: v.ready === true,
     reason: optStr(v.reason),

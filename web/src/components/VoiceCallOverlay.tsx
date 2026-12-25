@@ -299,6 +299,7 @@ export function VoiceCallOverlay() {
                 <span className="vc-state-text">{notReadyCopy.title}</span>
               </div>
               <p className="vc-subtext">{notReadyCopy.body}</p>
+              {notReadyBot?.phone?.detail ? <pre className="vc-ended-detail">{notReadyBot.phone.detail}</pre> : null}
             </div>
             <div className="vc-controls">
               {notReadyCopy.canLogin ? (
