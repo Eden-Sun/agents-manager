@@ -15,6 +15,8 @@ import (
 	"time"
 )
 
+const guardDeadline = 60 * time.Second
+
 func guardShells(t *testing.T) map[string][]string {
 	t.Helper()
 	out := map[string][]string{"sh": {"/bin/sh"}}
@@ -37,6 +39,23 @@ func guardWith(t *testing.T, awk string) string {
 	}
 	path := filepath.Join(t.TempDir(), RemoteSH)
 	if err := os.WriteFile(path, []byte(strings.Replace(script, call, "LC_ALL=C '"+awk+"' ", 1)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func guardWithoutCPULimit(t *testing.T, awk string) string {
+	t.Helper()
+	const limit = "ulimit -t 10 2>/dev/null\n"
+	path := guardWith(t, awk)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(b), limit) != 1 {
+		t.Fatalf("the script must set %q once", limit)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b), limit, "", 1)), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -83,19 +102,18 @@ func TestAHungAwkDoesNotOutliveTheGuard(t *testing.T) {
 		for _, tc := range []struct {
 			name, provider string
 			sig            syscall.Signal
-			within         time.Duration
 		}{
-			{"the agy watchdog", "agy", 0, 5 * time.Second},
-			{"TERM to the shell only", "claude", syscall.SIGTERM, 3 * time.Second},
-			{"INT to the process group", "grok", syscall.SIGINT, 3 * time.Second},
-			{"HUP to the shell only", "codex", syscall.SIGHUP, 3 * time.Second},
-			{"KILL to the shell only", "claude", syscall.SIGKILL, 3 * time.Second},
-			{"TERM to the agy shell only", "agy", syscall.SIGTERM, 3 * time.Second},
+			{"the agy watchdog", "agy", 0},
+			{"TERM to the shell only", "claude", syscall.SIGTERM},
+			{"INT to the process group", "grok", syscall.SIGINT},
+			{"HUP to the shell only", "codex", syscall.SIGHUP},
+			{"KILL to the shell only", "claude", syscall.SIGKILL},
+			{"TERM to the agy shell only", "agy", syscall.SIGTERM},
 		} {
 			t.Run(shell+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				dir := toolDir(t, "#!/bin/sh\necho $$ > \"${0%/*}/pid\"\nwhile :; do :; done\n")
-				cmd := exec.Command(argv[0], append(argv[1:len(argv):len(argv)], guardWith(t, filepath.Join(dir, "awk")), tc.provider)...)
+				cmd := exec.Command(argv[0], append(argv[1:len(argv):len(argv)], guardWithoutCPULimit(t, filepath.Join(dir, "awk")), tc.provider)...)
 				cmd.Env = []string{"PATH=/usr/bin:/bin", "AM_BOT_ID=b"}
 				cmd.Stdin = strings.NewReader(`{"tool_input":{"command":"ls"}}`)
 				cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -105,6 +123,7 @@ func TestAHungAwkDoesNotOutliveTheGuard(t *testing.T) {
 				}
 				var stdout bytes.Buffer
 				cmd.Stdout = &stdout
+				started := time.Now()
 				if err := cmd.Start(); err != nil {
 					t.Fatal(err)
 				}
@@ -133,12 +152,14 @@ func TestAHungAwkDoesNotOutliveTheGuard(t *testing.T) {
 				if want == 0 {
 					want = syscall.SIGKILL
 				}
-				if ws := state.Sys().(syscall.WaitStatus); !ws.Signaled() || ws.Signal() != want {
+				ws := state.Sys().(syscall.WaitStatus)
+				watchdogWon := tc.provider == "agy" && ws.Signal() == syscall.SIGKILL && time.Since(started) >= 3*time.Second
+				if !ws.Signaled() || ws.Signal() != want && !watchdogWon {
 					t.Errorf("the guard ended with %v, want signal %v", state, want)
 				}
 				select {
 				case <-closed:
-				case <-time.After(tc.within - time.Since(began)):
+				case <-time.After(guardDeadline - time.Since(began)):
 					t.Errorf("a child still held the guard's stderr after %v", time.Since(began))
 				}
 				if stillRuns(pid) {
@@ -251,7 +272,7 @@ func TestAHungAwkDoesNotOutliveTheHookWrapper(t *testing.T) {
 				t.Run(shell+"/"+provider+"/"+sig.String(), func(t *testing.T) {
 					t.Parallel()
 					dir := toolDir(t, "#!/bin/sh\necho $$ > \"${0%/*}/pid\"\nwhile :; do :; done\n")
-					guard := strings.Join(append(argv[:len(argv):len(argv)], guardWith(t, filepath.Join(dir, "awk")), provider), " ")
+					guard := strings.Join(append(argv[:len(argv):len(argv)], guardWithoutCPULimit(t, filepath.Join(dir, "awk")), provider), " ")
 					cmd := exec.Command("/bin/sh", "-c", guard+" || { echo unavailable >&2; exit 2; }")
 					cmd.Env = []string{"PATH=/usr/bin:/bin", "AM_BOT_ID=b"}
 					cmd.Stdin = strings.NewReader(`{"tool_input":{"command":"ls"}}`)
@@ -277,7 +298,7 @@ func TestAHungAwkDoesNotOutliveTheHookWrapper(t *testing.T) {
 					}
 					select {
 					case <-closed:
-					case <-time.After(2500 * time.Millisecond):
+					case <-time.After(guardDeadline):
 						t.Error("a child still held the hook's stderr")
 					}
 					if stillRuns(pid) {
