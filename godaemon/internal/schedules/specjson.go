@@ -26,9 +26,10 @@ type intervalJSON struct {
 }
 
 type dailyJSON struct {
-	Mode  string     `json:"mode"`
-	Time  string     `json:"time"`
-	Slots []slotJSON `json:"slots"`
+	Mode     string     `json:"mode"`
+	Time     string     `json:"time"`
+	Slots    []slotJSON `json:"slots"`
+	Holidays string     `json:"holidays,omitempty"`
 }
 
 type weeklyJSON struct {
@@ -36,6 +37,7 @@ type weeklyJSON struct {
 	Time     string     `json:"time"`
 	Weekdays []uint8    `json:"weekdays"`
 	Slots    []slotJSON `json:"slots"`
+	Holidays string     `json:"holidays,omitempty"`
 }
 
 func slotsJSON(in []schedcore.Slot) []slotJSON {
@@ -73,13 +75,13 @@ func encodeSpec(s schedcore.Spec) (string, error) {
 		}
 		v = intervalJSON{Mode: s.Mode, EverySecs: s.EverySecs, Anchor: anchorText(*s.Anchor)}
 	case "daily":
-		v = dailyJSON{Mode: s.Mode, Time: s.Time, Slots: slotsJSON(s.Slots)}
+		v = dailyJSON{Mode: s.Mode, Time: s.Time, Slots: slotsJSON(s.Slots), Holidays: s.Holidays}
 	case "weekly":
 		wd := s.Weekdays
 		if wd == nil {
 			wd = []uint8{}
 		}
-		v = weeklyJSON{Mode: s.Mode, Time: s.Time, Weekdays: wd, Slots: slotsJSON(s.Slots)}
+		v = weeklyJSON{Mode: s.Mode, Time: s.Time, Weekdays: wd, Slots: slotsJSON(s.Slots), Holidays: s.Holidays}
 	default:
 		return "", fmt.Errorf("未知的排程模式：%q", s.Mode)
 	}

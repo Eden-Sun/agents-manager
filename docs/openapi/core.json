@@ -3,7 +3,7 @@
   "info": {
     "title": "agents-manager daemon: core read endpoints",
     "version": "0.1.0",
-    "description": "OpenAPI trial for #2582 step 3. Covers the five read endpoints the web UI depends on most. Schemas describe what the Go daemon sends today; objects are closed (additionalProperties: false) unless marked open, so an added, renamed or removed field fails TestOpenAPITrial in godaemon/cmd/agents-managerd-go. Only the JSON Schema keywords that test understands are allowed: type, enum, properties, required, additionalProperties, items, oneOf, $ref, description."
+    "description": "OpenAPI trial for #2582 step 3. Covers the six read endpoints the web UI depends on most. Schemas describe what the Go daemon sends today; objects are closed (additionalProperties: false) unless marked open, so an added, renamed or removed field fails TestOpenAPITrial in godaemon/cmd/agents-managerd-go. Only the JSON Schema keywords that test understands are allowed: type, enum, properties, required, additionalProperties, items, oneOf, $ref, description."
   },
   "servers": [
     {
@@ -208,6 +208,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Quota"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/schedules/holidays": {
+      "get": {
+        "operationId": "getScheduleHolidays",
+        "summary": "Taiwan national holidays covered by the built-in calendar table.",
+        "responses": {
+          "200": {
+            "description": "Holiday calendar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HolidayCalendar"
                 }
               }
             }
@@ -1129,6 +1153,41 @@
         },
         "required": [
           "kinds"
+        ],
+        "additionalProperties": false
+      },
+      "HolidayDay": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "HolidayCalendar": {
+        "type": "object",
+        "properties": {
+          "covered_until": {
+            "type": "string"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HolidayDay"
+            }
+          }
+        },
+        "required": [
+          "covered_until",
+          "days"
         ],
         "additionalProperties": false
       },

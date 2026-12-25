@@ -38,6 +38,7 @@
   --status-working: #1a5fc8;
   --status-blocked: #c2311c;
   --status-ok: #166b3c;
+  --quota-ok: #08783e;
   --status-warn: #8a6400;
 
   --danger: #c23a28;
@@ -101,6 +102,7 @@
     --status-working: #7fb0ff;
     --status-blocked: #ff9483;
     --status-ok: #52cb8b;
+    --quota-ok: #3fc27d;
     --status-warn: #e3bd72;
 
     --danger: #ff8b78;
@@ -157,6 +159,7 @@
   --status-working: #7fb0ff;
   --status-blocked: #ff9483;
   --status-ok: #52cb8b;
+  --quota-ok: #3fc27d;
   --status-warn: #e3bd72;
 
   --danger: #ff8b78;

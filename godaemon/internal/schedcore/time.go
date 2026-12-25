@@ -35,6 +35,7 @@ type Spec struct {
 	Time      string     `json:"time,omitempty"`
 	Slots     []Slot     `json:"slots,omitempty"`
 	Weekdays  []uint8    `json:"weekdays,omitempty"`
+	Holidays  string     `json:"holidays,omitempty"`
 }
 
 type RangeError struct {
@@ -236,9 +237,43 @@ func validWeekdays(weekdays []uint8) bool {
 	return true
 }
 
+func checkHolidays(mode, holidays string) error {
+	switch holidays {
+	case "":
+		return nil
+	case "skip":
+		if mode == "daily" || mode == "weekly" {
+			return nil
+		}
+		return fmt.Errorf("國定假日設定只能用在每天或每週排程")
+	case "only":
+		if mode == "daily" {
+			return nil
+		}
+		return fmt.Errorf("只在國定假日執行只能用在每天排程")
+	}
+	return fmt.Errorf("國定假日設定只能是 skip 或 only，收到 %s", holidays)
+}
+
+func dayOK(holidays string, days *[7]bool, date time.Time) bool {
+	if days != nil && !days[mondayIndex(date)] {
+		return false
+	}
+	switch holidays {
+	case "skip":
+		return !IsHolidayDate(date.Format("2006-01-02"))
+	case "only":
+		return IsHolidayDate(date.Format("2006-01-02"))
+	}
+	return true
+}
+
 func ValidateAndFirst(spec Spec, tzName string, now time.Time) (time.Time, bool, error) {
 	loc, err := parseTZ(tzName)
 	if err != nil {
+		return time.Time{}, false, err
+	}
+	if err := checkHolidays(spec.Mode, spec.Holidays); err != nil {
 		return time.Time{}, false, err
 	}
 	switch spec.Mode {
@@ -292,9 +327,9 @@ func NextSlotAfterWith(spec Spec, tzName string, after time.Time, pick Picker) (
 	}
 	switch spec.Mode {
 	case "daily":
-		return earliestSlot(loc, slotList(spec.Time, spec.Slots), nil, after, pick)
+		return earliestSlot(loc, slotList(spec.Time, spec.Slots), nil, spec.Holidays, after, pick)
 	case "weekly":
-		return earliestSlot(loc, slotList(spec.Time, spec.Slots), weekdaysOf(spec.Weekdays), after, pick)
+		return earliestSlot(loc, slotList(spec.Time, spec.Slots), weekdaysOf(spec.Weekdays), spec.Holidays, after, pick)
 	default:
 		when, ok, err := nextPlain(spec, loc, after)
 		return Hit{When: when}, ok, err
@@ -333,7 +368,7 @@ func SlotAt(spec Spec, tzName string, when time.Time) (SlotHit, bool, error) {
 			if err != nil {
 				return SlotHit{}, false, err
 			}
-			if days != nil && !days[mondayIndex(day)] {
+			if !dayOK(spec.Holidays, days, day) {
 				continue
 			}
 			lo, ok1 := resolve(loc, wallAt(day, start))
@@ -346,7 +381,7 @@ func SlotAt(spec Spec, tzName string, when time.Time) (SlotHit, bool, error) {
 			}
 			continue
 		}
-		got, ok := dailyLike(loc, start, days, when.Add(-time.Millisecond))
+		got, ok := dailyLike(loc, start, days, spec.Holidays, when.Add(-time.Millisecond))
 		if ok && got.Equal(when) {
 			return SlotHit{Label: slot.Label, End: when}, true, nil
 		}
@@ -359,7 +394,7 @@ type candidate struct {
 	label  string
 }
 
-func earliestSlot(loc *time.Location, slots []Slot, days *[7]bool, after time.Time, pick Picker) (Hit, bool, error) {
+func earliestSlot(loc *time.Location, slots []Slot, days *[7]bool, holidays string, after time.Time, pick Picker) (Hit, bool, error) {
 	var best *candidate
 	for _, slot := range slots {
 		start, err := parseTOD(slot.Time)
@@ -368,7 +403,7 @@ func earliestSlot(loc *time.Location, slots []Slot, days *[7]bool, after time.Ti
 		}
 		var c *candidate
 		if slot.Until == nil {
-			if w, ok := dailyLike(loc, start, days, after); ok {
+			if w, ok := dailyLike(loc, start, days, holidays, after); ok {
 				c = &candidate{lo: w, hi: w, label: slot.Label}
 			}
 		} else {
@@ -376,7 +411,7 @@ func earliestSlot(loc *time.Location, slots []Slot, days *[7]bool, after time.Ti
 			if err != nil {
 				return Hit{}, false, err
 			}
-			if lo, hi, ok := windowLike(loc, start, end, days, after); ok {
+			if lo, hi, ok := windowLike(loc, start, end, days, holidays, after); ok {
 				c = &candidate{lo: lo, hi: hi, label: slot.Label}
 			}
 		}
@@ -396,12 +431,12 @@ func earliestSlot(loc *time.Location, slots []Slot, days *[7]bool, after time.Ti
 	return Hit{When: when, Label: best.label}, true, nil
 }
 
-func windowLike(loc *time.Location, start, end time.Duration, days *[7]bool, after time.Time) (time.Time, time.Time, bool) {
+func windowLike(loc *time.Location, start, end time.Duration, days *[7]bool, holidays string, after time.Time) (time.Time, time.Time, bool) {
 	first := localDate(after, loc)
 	floor := time.Unix(after.Unix()+1, 0).UTC()
 	for off := 0; off < 400; off++ {
 		date := first.AddDate(0, 0, off)
-		if days != nil && !days[mondayIndex(date)] {
+		if !dayOK(holidays, days, date) {
 			continue
 		}
 		lo, ok1 := resolve(loc, wallAt(date, start))
@@ -460,11 +495,11 @@ func nextPlain(spec Spec, loc *time.Location, after time.Time) (time.Time, bool,
 	}
 }
 
-func dailyLike(loc *time.Location, tod time.Duration, days *[7]bool, after time.Time) (time.Time, bool) {
+func dailyLike(loc *time.Location, tod time.Duration, days *[7]bool, holidays string, after time.Time) (time.Time, bool) {
 	start := localDate(after, loc)
 	for off := 0; off < 400; off++ {
 		date := start.AddDate(0, 0, off)
-		if days != nil && !days[mondayIndex(date)] {
+		if !dayOK(holidays, days, date) {
 			continue
 		}
 		when, ok := resolve(loc, wallAt(date, tod))

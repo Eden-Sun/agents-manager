@@ -2,6 +2,7 @@ import { rawTransport } from './index'
 import { t } from '../lib/i18n'
 
 export type ScheduleMode = 'once' | 'interval' | 'daily' | 'weekly'
+export type ScheduleHolidays = 'skip' | 'only'
 export type ScheduleNotify = 'failure' | 'all' | 'none'
 export type ScheduleOutcome = 'success' | 'failed' | 'refused' | 'unknown'
 export interface ScheduleRunner { bot_name: string; kind: string; model: string | null; effort: string | null; identity: string | null; source: 'run' | 'bot' }
@@ -16,6 +17,17 @@ export interface ScheduleSpecIn {
   time?: string
   weekdays?: number[]
   slots?: { time: string; label?: string;  until?: string }[]
+  holidays?: ScheduleHolidays
+}
+
+export interface HolidayDay {
+  date: string
+  name: string
+}
+
+export interface ScheduleHolidaysCalendar {
+  covered_until: string
+  days: HolidayDay[]
 }
 
 export interface ScheduleOccurrence {
@@ -167,4 +179,13 @@ export async function runScheduleNow(id: string, clientRequestId: string, dryRun
   return (await rawTransport.request('POST', `/schedules/${enc(id)}/run`, { client_request_id: clientRequestId, ...(dryRun ? { dry_run: true } : {}) })) as {
     occurrence: ScheduleOccurrence | null
   }
+}
+
+export async function getScheduleHolidays(): Promise<ScheduleHolidaysCalendar> {
+  const raw = (await rawTransport.request('GET', '/schedules/holidays')) as Partial<ScheduleHolidaysCalendar> | null
+  const covered_until = typeof raw?.covered_until === 'string' ? raw.covered_until : ''
+  const days = Array.isArray(raw?.days)
+    ? raw.days.filter((d): d is HolidayDay => Boolean(d && typeof d.date === 'string' && typeof d.name === 'string'))
+    : []
+  return { covered_until, days }
 }

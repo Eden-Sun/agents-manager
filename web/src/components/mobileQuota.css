@@ -193,7 +193,28 @@
     position: absolute;
     inset: 0 auto 0 0;
     border-radius: inherit;
-    background: var(--lamp-green);
+    background: var(--quota-ok);
+  }
+
+  .main-head .quota-mobile-pool-bar.usedup {
+    box-shadow: inset 0 0 0 1.5px var(--danger);
+  }
+
+  .main-head .quota-mobile-pool-pct.ok {
+    color: var(--quota-ok);
+  }
+
+  .main-head .quota-mobile-pool-pct.usedup {
+    color: var(--danger);
+  }
+
+  .main-head .quota-mobile-pool-five.usedup {
+    color: var(--danger);
+  }
+
+  .main-head .quota-mobile-pool-pctrow .quota-limit-mark {
+    align-self: center;
+    font-size: 9px;
   }
 
   .main-head .quota-mobile-pool-bar.warn i {
