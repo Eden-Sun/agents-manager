@@ -11,12 +11,13 @@ function ruleBody(selector: string): string {
   return m[1]
 }
 
-test('額度列放不下時水平捲動，格子不被擠壓，桌機不用 mask-image 蓋住末端卡片', () => {
+test('額度列放不下時水平捲動，格子不被擠壓；有更多格時該側淡出', () => {
   const strip = ruleBody('.main-head .quota-open')
   assert.match(strip, /overflow-x:\s*auto;/)
   assert.match(strip, /flex-wrap:\s*nowrap;/)
   assert.match(strip, /scrollbar-width:\s*none;/)
-  assert.doesNotMatch(css, /\.quota-open[^{]*\{[^}]*mask-image/)
+  assert.match(css, /\.quota-open\[data-fade-right\][^{]*\{[^}]*mask-image:\s*linear-gradient/)
+  assert.match(css, /\.quota-open\[data-fade-left\]\[data-fade-right\][^{]*\{[^}]*mask-image:\s*linear-gradient/)
   const cell = ruleBody('.quota-hp')
   assert.match(cell, /flex:\s*none;/)
 })

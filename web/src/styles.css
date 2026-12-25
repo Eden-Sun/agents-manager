@@ -2944,21 +2944,6 @@ button.model-tag:hover:not(:disabled) {
   backdrop-filter: blur(2px);
 }
 
-.quota-cell-toggle.icon-tip[data-tip]::after {
-  bottom: auto;
-  top: calc(100% + 6px);
-  transform: translateX(-50%) translateY(-2px);
-  white-space: normal;
-  width: max-content;
-  max-width: 176px;
-}
-
-.quota-cell-toggle.icon-tip[data-tip]:hover::after,
-.quota-cell-toggle.icon-tip[data-tip]:focus-within::after {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
-}
-
 .install {
   position: relative;
   display: inline-flex;

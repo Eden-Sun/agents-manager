@@ -78,7 +78,7 @@ test('agy 顯示 Gemini 的 5h／7d，忽略舊 Claude/GPT key，popover 保留�
   const names = [...cell.querySelectorAll('.q-win')].map((n) => n.childNodes[0]?.textContent)
   assert.deepEqual(names, ['5h', '7d'], cell.innerHTML)
   assert.equal(cell.querySelectorAll('.q-row').length, 2, 'G 是 5h／7d 兩列（5h 被擋改寫「用完」不畫條）')
-  assert.ok(cell.querySelector('.quota-cell-toggle'), '整格照 kind 可以停用')
+  assert.equal(cell.querySelector('input'), null, '方案 A：額度列不放任何勾選框，標記已用盡在點開的面板裡')
 
   await click(cell.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
@@ -130,7 +130,8 @@ async function openPoolGroup(label: 'G' | 'C') {
 test('agy C 5h < 7d：Claude 區塊寫「Claude」加自己兩列，填色同數字、無黑針', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(34, 4), claude_gpt_weekly: quotaWindow(82, 100) })
   const c = poolSidebar()
-  assert.equal(c.querySelector('.q-claude-word')?.textContent, 'Claude')
+  assert.equal(c.querySelector('.q-subhead .quota-identity')?.textContent, 'Claude', 'Claude 區塊是第二個小頭（icon 在上、Claude 在下）')
+  assert.ok(c.querySelector('.q-subhead .quota-kind-icon'), '小頭有 Claude icon')
   assert.deepEqual(poolNums(c), ['34%', '82%'])
   assert.deepEqual([...c.querySelectorAll<HTMLElement>('.q-track em')].map((f) => f.style.width), ['34%', '82%'])
   assert.equal(c.querySelector('.quota-bar-mark'), null, '不再畫重置黑針')
@@ -334,9 +335,13 @@ test('agy C 池週窗無讀數：Claude 區塊只畫有讀數的 5h 列', { time
   assert.deepEqual(poolNums(poolSidebar()), ['42%'])
 })
 
-test('agy 舊讀數：格上標「舊」但不退色', { timeout: 30_000 }, async () => {
+test('agy 舊讀數：名字旁只有黃點，年齡只在 tooltip', { timeout: 30_000 }, async () => {
   await mountAgyWith({ stale: true, five_hour: quotaWindow(88, 4), seven_day: quotaWindow(98, 100) })
   const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-  assert.ok(cell.textContent?.includes('舊'), '標「舊」')
+  const dot = cell.querySelector('.quota-head .q-stale-dot')
+  assert.ok(dot, '名字旁有黃點')
+  assert.match(dot!.getAttribute('title') ?? '', /前/, '點的 tooltip 寫讀數多久前')
+  assert.equal(cell.querySelector('.quota-head .quota-window-stale'), null, '格頭不再放「舊」字')
+  assert.equal(cell.querySelector('.quota-age-hint'), null, '格頭不再放 6h 之類的年齡字')
   assert.match(cell.getAttribute('title') ?? '', /前/, '標題寫讀數多久前')
 })

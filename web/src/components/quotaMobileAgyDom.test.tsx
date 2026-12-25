@@ -87,7 +87,7 @@ it('手機 AGY 與桌機同格：Gemini 兩列加 Claude 兩列，左欄 icon／
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual(qLabels(cell), ['5h', '7d', '5h', '7d'])
     assert.deepEqual(qNums(cell), ['100%', '84%', '100%', '5%'])
-    assert.equal(cell.querySelector('.q-claude-word')?.textContent, 'Claude')
+    assert.equal(cell.querySelector('.q-subhead .quota-identity')?.textContent, 'Claude')
     assert.equal(cell.querySelector('.quota-head .quota-identity')?.textContent, 'ag0', '手機也畫帳號名')
     assert.equal(cell.querySelector('.quota-mobile-pool'), null, '不再有手機小卡')
     assert.equal(cell.querySelector('.quota-border-meter'), null, '不再有邊框量表')

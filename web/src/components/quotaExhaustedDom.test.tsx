@@ -10,7 +10,12 @@ const mock = sharedMock
 const STRIP_KEY = 'local|claude|cc0'
 
 const disk = (): Record<string, number | null> => JSON.parse(localStorage.getItem(QUOTA_EXHAUSTED_KEY) ?? '{}')
-const stripBox = () => document.querySelector<HTMLInputElement>('.quota-cell-toggle input[aria-label^="標記 本機 · claude · cc0"], .quota-cell-toggle input[aria-label^="解除 本機 · claude · cc0"]')!
+const cc0Cell = () => document.querySelector<HTMLElement>('.quota-hp.claude:not(.exhausted-mini)')!
+async function markViaPop(cell: HTMLElement) {
+  await click(cell.querySelector('.quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  await click(document.querySelector<HTMLInputElement>('.quota-pop input[type=checkbox]')!)
+}
 const popBox = () => document.querySelector<HTMLInputElement>('.quota-pop input[type=checkbox]')!
 const mini = () => document.querySelector('.quota-hp.exhausted-mini.claude')
 
@@ -26,12 +31,12 @@ async function open() {
   await useStore.getState().refreshState()
   await useStore.getState().loadQuota()
   await mount(<QuotaStrip />)
-  await until(() => stripBox() !== null, '額度條畫出來')
+  await until(() => document.querySelector('.quota-hp.claude') !== null, '額度條畫出來')
 }
 
 virtualMockTime()
 afterEach(async () => {
-  if (Object.keys(disk()).length || stripBox()?.checked) await otherTabWrites({})
+  if (Object.keys(disk()).length) await otherTabWrites({})
   await unmountAll()
   localStorage.clear()
 })
@@ -43,7 +48,7 @@ after(async () => {
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
 
-it('條上勾「已用盡」：存基準（當下 7d 剩餘）、格子縮成靠右小符號、底下的 Bot 不收起來；再勾解除', async () => {
+it('面板勾「已用盡」：存基準（當下 7d 剩餘）、格子縮成淡色小格但名字照常、底下的 Bot 不收起來；再勾解除', async () => {
   const quotas = (mock as unknown as { quota: Record<string, { five_hour: Record<string, unknown>; seven_day: Record<string, unknown> }> }).quota
   const q = quotas.claude
   const saved = { five: { ...q.five_hour }, seven: { ...q.seven_day } }
@@ -51,15 +56,19 @@ it('條上勾「已用盡」：存基準（當下 7d 剩餘）、格子縮成靠
   q.five_hour = { ...q.five_hour, used_pct: 40, low: false, critical: false }
   try {
     await open()
-    assert.equal(stripBox().checked, false)
-    await click(stripBox())
+    assert.equal(cc0Cell().querySelector('input'), null, '額度列不放勾選框')
+    await markViaPop(cc0Cell())
     await until(() => STRIP_KEY in disk(), '寫進 localStorage')
     assert.equal(disk()[STRIP_KEY], 0, '基準＝標記當下 7d 剩餘 0%')
-    await until(() => mini() !== null, '縮成小符號')
+    await until(() => mini() !== null, '縮成淡色小格')
+    assert.ok(mini()!.textContent?.includes('cc0'), '縮小後仍看得出是 cc0')
+    assert.equal(mini()!.querySelector('input'), null, '小格裡沒有勾選框')
     const cells = [...document.querySelectorAll('.quota-hp')]
-    assert.equal(cells[cells.length - 1], mini(), '小符號貼在最右邊')
+    assert.equal(cells[cells.length - 1], mini(), '排在其他格之後')
     assert.equal(useStore.getState().hiddenBotIds.length, 0, 'Bot 不收起來')
     assert.match(mini()!.getAttribute('title') ?? '', /已用盡/)
+    await click(document.querySelector('.quota-hp.codex .quota-bars-open')!)
+    await until(() => document.querySelector('.quota-pop') === null, '關掉面板')
     await click(mini()!.querySelector('button')!)
     await until(() => document.querySelector('.quota-pop') !== null, '點小符號開 popover')
     assert.equal(popBox().checked, true, 'popover 那格也已勾')
@@ -73,19 +82,21 @@ it('條上勾「已用盡」：存基準（當下 7d 剩餘）、格子縮成靠
   }
 })
 
-it('標記超過 1 顆時：小圖示包進同一包，掛上 two-rows 類別排上下兩排', async () => {
+it('標記超過 1 顆時：兩顆都縮成淡色小格，名字照常可見', async () => {
   await open()
-  await click(stripBox())
+  await markViaPop(cc0Cell())
   await until(() => mini() !== null, '第一顆縮起來')
-  const codexBox = document.querySelector<HTMLInputElement>('.quota-cell-toggle input[aria-label^="標記 本機 · codex"]')!
-  assert.ok(codexBox, 'codex 那格有標記開關')
-  await click(codexBox)
+  await click(document.querySelector('.quota-hp.codex .quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') === null, '先關掉 cc0 面板')
+  await click(document.querySelector('.quota-hp.codex .quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'codex popover 開啟')
+  await click(document.querySelector<HTMLInputElement>('.quota-pop input[type=checkbox]')!)
   await until(() => document.querySelectorAll('.quota-hp.exhausted-mini').length === 2, '兩顆都縮起來')
-  const wrapEl = document.querySelector('.quota-exhausted-minis')!
-  assert.ok(wrapEl.classList.contains('two-rows'), '超過 1 顆掛 two-rows')
-  assert.equal(wrapEl.querySelectorAll('.quota-hp.exhausted-mini').length, 2)
+  assert.equal(document.querySelector('.quota-exhausted-minis'), null, '不再有 minis 包起來排兩排')
+  const minis = [...document.querySelectorAll('.quota-hp.exhausted-mini')]
+  assert.ok(minis[0]!.textContent?.includes('cc0') && minis[1]!.textContent?.includes('codex'), '兩顆小格都看得出是誰')
   const openRow = document.querySelector('.quota-open')!
-  assert.equal(openRow.lastElementChild, wrapEl, '整包貼在額度條最右邊')
+  assert.equal(openRow.lastElementChild, minis[1], '最後一格是 codex 小格')
 })
 
 it('7d 額度增加後自動展開：基準 0% 時標記，讀數回升到剩 60% 就解除已用盡', async () => {
@@ -95,7 +106,7 @@ it('7d 額度增加後自動展開：基準 0% 時標記，讀數回升到剩 60
   q.seven_day = { ...q.seven_day, used_pct: 100, low: true, critical: true }
   try {
     await open()
-    await click(stripBox())
+    await markViaPop(cc0Cell())
     await until(() => mini() !== null, '先縮起來')
     q.seven_day = { ...saved, used_pct: 40, low: false, critical: false }
     await act(async () => {
@@ -103,7 +114,7 @@ it('7d 額度增加後自動展開：基準 0% 時標記，讀數回升到剩 60
     })
     await until(() => mini() === null, '7d 回升後自動展開')
     assert.equal(STRIP_KEY in disk(), false, '自動解除後 localStorage 也拿掉')
-    assert.equal(stripBox().checked, false)
+    assert.ok(cc0Cell() !== null, '展開回完整格子')
   } finally {
     q.seven_day = saved
   }
@@ -116,7 +127,7 @@ it('7d 還沒增加就不展開：讀數仍是剩 0% 時一直維持小符號', 
   q.seven_day = { ...q.seven_day, used_pct: 100, low: true, critical: true }
   try {
     await open()
-    await click(stripBox())
+    await markViaPop(cc0Cell())
     await until(() => mini() !== null, '縮起來')
     await act(async () => {
       await useStore.getState().loadQuota()
@@ -140,7 +151,7 @@ it('別的分頁標記了：storage 事件讓這一頁跟上並縮成小符號',
 it('這個分頁勾 cc0，不能洗掉別的分頁剛勾、這個分頁還沒收到事件的 cc1', async () => {
   await open()
   localStorage.setItem(QUOTA_EXHAUSTED_KEY, JSON.stringify({ 'local|claude|cc1': null }))
-  await click(stripBox())
+  await markViaPop(cc0Cell())
   await until(() => STRIP_KEY in disk(), '寫進 localStorage')
   assert.ok('local|claude|cc1' in disk(), '別的分頁的 cc1 還在，沒被整份覆寫洗掉')
   setQuotaExhausted(STRIP_KEY, false, null)

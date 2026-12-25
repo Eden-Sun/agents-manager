@@ -43,18 +43,21 @@ async function mountQuota(entries: Record<string, unknown>) {
   await until(() => document.querySelector('.quota-bars-open') !== null, '額度列畫出來')
 }
 
-test('明細每一格寫更新時間，條上超過正常週期才有小字年齡，codex 登入過期有醒目說明與登入', async () => {
+test('明細每一格寫更新時間，條上過期讀數只留名字旁黃點（年歲在 tooltip），codex 登入過期有醒目說明與登入', async () => {
   await mountQuota({
     codex: quota({ error_reason: 'login_expired' }),
     claude: quota({ plan: 'Max', five_hour: win(10, 3, null), seven_day: win(40, 100, null), updated_at: at(-30_000) }),
   })
   const codex = document.querySelector<HTMLElement>('.quota-hp.codex')!
   assert.ok(codex, 'codex 格存在')
-  assert.equal(codex.querySelector('.quota-age-hint')?.textContent, '12m', 'codex 12 分鐘沒更新，條上有小字')
+  const dot = codex.querySelector('.q-stale-dot')
+  assert.ok(dot, 'codex 12 分鐘沒更新，名字旁有黃點')
+  assert.match(dot!.getAttribute('title') ?? '', /12 分鐘/, '年齡只在點的 tooltip')
+  assert.equal(codex.querySelector('.quota-age-hint'), null, '條上不再寫 12m 小字')
   assert.match(codex.getAttribute('title') ?? '', /登入過期，需重新登入/)
   const claude = document.querySelector<HTMLElement>('.quota-hp.claude')!
   assert.ok(claude, 'claude 格存在')
-  assert.equal(claude.querySelector('.quota-age-hint'), null, 'claude 剛更新，條上沒有小字')
+  assert.equal(claude.querySelector('.q-stale-dot'), null, 'claude 剛更新，名字旁沒有黃點')
 
   await click(codex.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop-row') !== null, '明細出現')

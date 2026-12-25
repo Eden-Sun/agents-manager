@@ -16,7 +16,14 @@ const poolNames = () => {
   if (cell().querySelector('.q-claude, .q-claude-out')) names.push('C')
   return names
 }
-const stripCToggle = () => document.querySelector<HTMLInputElement>('.quota-hp.agy .q-claude-head input')!
+const stripHasInput = () => cell().querySelector('input') !== null
+async function markCExhaustedViaPop() {
+  await click(cell().querySelector('.quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  const t = document.querySelector<HTMLInputElement>('.quota-pop input[aria-label^="標記 C"]')!
+  assert.ok(t, 'popover 有 C 池開關')
+  await click(t)
+}
 
 const hoursAhead = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString()
 const quotaWindow = (remaining: number, h: number) => ({
@@ -77,10 +84,11 @@ after(async () => {
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
 
-it('條上勾 C：只隱藏 C 小卡，G 照常，基準存 C 池 7d 剩餘', async () => {
+it('面板勾 C：只隱藏 C 小卡，G 照常，基準存 C 池 7d 剩餘；額度列本身沒有勾選框', async () => {
   await mountAgy()
   assert.deepEqual(poolNames(), ['G', 'C'])
-  await click(stripCToggle())
+  assert.equal(stripHasInput(), false, '額度列不放勾選框')
+  await markCExhaustedViaPop()
   await until(() => C_KEY in disk(), 'C 池已用盡寫進 localStorage')
   assert.equal(disk()[C_KEY], 5, '基準＝標記當下 C 池 7d 剩餘 5%')
   await until(() => poolNames().length === 1, 'C 小卡從條上消失')
@@ -90,10 +98,9 @@ it('條上勾 C：只隱藏 C 小卡，G 照常，基準存 C 池 7d 剩餘', as
 
 it('popover 解除 C：C 小卡回來', async () => {
   await mountAgy()
-  await click(stripCToggle())
+  await markCExhaustedViaPop()
   await until(() => poolNames().length === 1, 'C 先隱藏')
-  await click(cell().querySelector('.quota-bars-open')!)
-  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  assert.equal(stripHasInput(), false, '額度列不放勾選框')
   const popCToggle = document.querySelector<HTMLInputElement>('.quota-pop input[aria-label^="解除 C"]')!
   assert.ok(popCToggle, 'popover 有 C 池開關')
   assert.match(document.querySelector('.quota-pop')!.textContent ?? '', /C 已用盡/)
@@ -106,7 +113,7 @@ it('popover 解除 C：C 小卡回來', async () => {
 
 it('C 池 7d 剩餘增加（重置）後自動解除，C 小卡重新出現', async () => {
   await mountAgy()
-  await click(stripCToggle())
+  await markCExhaustedViaPop()
   await until(() => poolNames().length === 1, 'C 先隱藏')
   await act(async () => {
     useStore.setState((s) => ({ quota: { ...s.quota, agy: { ...s.quota.agy, claude_gpt_weekly: quotaWindow(80, 100) } } }) as never)

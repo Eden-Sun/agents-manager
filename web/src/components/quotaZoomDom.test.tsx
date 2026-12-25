@@ -106,6 +106,14 @@ test('沒有倒數行、沒有格子邊框量表', async () => {
   assert.equal(cell.classList.contains('quota-blocked'), false)
 })
 
+test('方案 A：額度列沒有勾選框，標記已用盡只在點開的面板', async () => {
+  const cell = await mountWeek(50, 50)
+  assert.equal(document.querySelector('.quota-strip input'), null, '額度列不放 checkbox')
+  await click(cell.querySelector('.quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開')
+  assert.ok(document.querySelector('.quota-pop input[type=checkbox]'), '面板裡有標記已用盡開關')
+})
+
 test('popover 的條同步 0–100：無黑針、無縮放', async () => {
   const cell = await mountWeek(3, 1.8)
   await click(cell.querySelector('.quota-bars-open')!)

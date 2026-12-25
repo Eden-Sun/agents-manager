@@ -198,17 +198,6 @@ function staleSuffix(q: KindQuota | null, now: number, t: ReturnType<typeof useT
   return age ? t('（上次讀數，{age}前）', { age }) : t('（上次讀數）')
 }
 
-function shortAge(iso: string, now: number): string {
-  const at = Date.parse(iso)
-  if (Number.isNaN(at)) return ''
-  const mins = Math.max(0, Math.floor((now - at) / 60_000))
-  if (mins < 1) return '<1m'
-  if (mins < 60) return `${mins}m`
-  const h = Math.floor(mins / 60)
-  const m = mins % 60
-  return m ? `${h}h${m}m` : `${h}h`
-}
-
 function entryLabel(entry: QuotaEntry): string {
   const identity = entry.identity ?? (entry.kind === 'agy' ? AGY_DEFAULT_IDENTITY : null)
   return identity ? `${KIND_LABEL[entry.kind]} · ${identity}` : KIND_LABEL[entry.kind]
@@ -544,7 +533,7 @@ function Gauge({
   const placeholderTitle = agyQuotaError ? agyQuotaErrorText(agyQuotaError) : undefined
   const exhaustedMap = useExhaustedQuota()
   const cPoolExhausted = entry.kind === 'agy' && isQuotaExhausted(exhaustedMap, quotaPoolKey(quotaEntryKey(host, entry.kind, entry.identity), 'c'))
-  const ageHint = q && readingOverPeriod(entry.kind, q.updated_at, now) ? shortAge(q.updated_at, now) : ''
+  const staleAccount = Boolean(q?.stale) || (q ? readingOverPeriod(entry.kind, q.updated_at, now) : false)
   let windows: WindowBar[] = []
   if (!noReading) {
     if (pairPool) {
@@ -636,7 +625,7 @@ function Gauge({
   const title = `${hostLabel(host, t)} · ${label(entry, q, loggedOut, entryLoginExpired(q, claudeExpiry), now, t)}`
   const level = worst(q)
   const exhausted = isQuotaExhausted(exhaustedMap, quotaEntryKey(host, entry.kind, entry.identity))
-  const withOff = exhausted ? `${title}${t('（已用盡，縮成小符號貼在最右邊）')}` : title
+  const withOff = exhausted ? `${title}${t('（已用盡）')}` : title
   const blocked = q?.limit_hit ?? null
   const poolSep = t('；')
   const poolParts: string[] = []
@@ -653,8 +642,15 @@ function Gauge({
     return (
       <span className={`quota-hp exhausted-mini ${entry.kind}`} title={miniTitle}>
         <button type="button" className="quota-mini-open" aria-expanded={open} aria-label={miniTitle} onClick={onOpen}>
-          <span aria-hidden="true" className="quota-kind-icon">
-            <KindIcon kind={entry.kind} />
+          <span className="quota-head">
+            <span className="quota-kind">
+              <span aria-hidden="true" className="quota-kind-icon">
+                <KindIcon kind={entry.kind} />
+              </span>
+            </span>
+            <span className="quota-identity" aria-hidden="true">
+              {quotaIdentityLabel(entry.kind, entry.identity)}
+            </span>
           </span>
         </button>
       </span>
@@ -676,11 +672,6 @@ function Gauge({
           <span aria-hidden="true" className="quota-kind-icon">
             <KindIcon kind={entry.kind} />
           </span>
-          {ageHint ? (
-            <sup className="quota-age-hint" title={staleSuffix(q, now, t, entry.kind)}>
-              {ageHint}
-            </sup>
-          ) : null}
           {claudeExpiry ? (
             <span
               className={`quota-expiry-badge ${claudeExpiry.stage}`}
@@ -697,15 +688,10 @@ function Gauge({
         </span>
         <span className={`quota-identity${loggedOut ? ' logged-out' : ''}`} aria-hidden="true">
           {quotaIdentityLabel(entry.kind, entry.identity)}
+          {staleAccount ? <i className="q-stale-dot" title={staleSuffix(q, now, t, entry.kind)} /> : null}
         </span>
         {entry.kind === 'claude' && fable !== null ? <TurboFableMark host={host} entryKey={entry.fullKey} /> : null}
         {entry.kind === 'codex' ? <CodexResetHint now={now} /> : null}
-        {q?.stale ? (
-          <sup className="quota-window-stale" title={staleSuffix(q, now, t, entry.kind)}>
-            {t('舊')}
-          </sup>
-        ) : null}
-        <StripExhaustedToggle entry={entry} host={host} />
       </span>
       <button
         type="button"
@@ -731,15 +717,18 @@ function Gauge({
                 <span className="q-claude-out">
                   <span className="q-claude-head">
                     <span>Claude</span>
-                    <PoolExhaustedStripToggle entry={entry} host={host} />
                   </span>
                   <span>{usedUpText(claudeLaterReset, now, t)}</span>
                 </span>
               ) : (
                 <span className="q-claude">
-                  <span className="q-claude-head">
-                    <span className="q-claude-word">Claude</span>
-                    <PoolExhaustedStripToggle entry={entry} host={host} />
+                  <span className="quota-head q-subhead">
+                    <span className="quota-kind claude">
+                      <span aria-hidden="true" className="quota-kind-icon">
+                        <KindIcon kind="claude" />
+                      </span>
+                    </span>
+                    <span className="quota-identity" aria-hidden="true">Claude</span>
                   </span>
                   <span className="q-rows">
                     {claudeSpecs.map((spec) => (
@@ -767,7 +756,7 @@ function ExhaustedToggle({ on, label: name, onToggle, cPool = false }: { on: boo
             ? t('解除 {name} 的已用盡', { name })
             : cPool
               ? t('標記 {name} 已用盡（C 池從額度列隱藏，7d 增加後自動重新顯示）', { name })
-              : t('標記 {name} 已用盡（縮成小符號貼到最右邊，7d 增加後自動展開）', { name })
+              : t('標記 {name} 已用盡（7d 增加後自動展開）', { name })
         }
         checked={on}
         onChange={onToggle}
@@ -775,57 +764,6 @@ function ExhaustedToggle({ on, label: name, onToggle, cPool = false }: { on: boo
       <span className="quota-disable-note">
         {on ? (cPool ? t('C 已用盡') : t('已用盡')) : cPool ? t('標記 C 已用盡') : t('標記已用盡')}
       </span>
-    </label>
-  )
-}
-
-function StripExhaustedToggle({ entry, host }: { entry: QuotaEntry; host: string }) {
-  const t = useT()
-  const q = useEntryQuota(entry)
-  const exhaustedMap = useExhaustedQuota()
-  const key = quotaEntryKey(host, entry.kind, entry.identity)
-  const exhausted = isQuotaExhausted(exhaustedMap, key)
-  const short = entryLabel(entry)
-  const name = `${hostLabel(host, t)} · ${short}`
-  return (
-    <label
-      className={`quota-cell-toggle icon-tip${exhausted ? ' on' : ''}`}
-      data-tip={exhausted ? t('{short} 已用盡 · 7d 額度增加後自動展開', { short }) : t('標記 {short} 已用盡 · 縮成小符號貼到最右邊', { short })}
-    >
-      <input
-        type="checkbox"
-        aria-label={
-          exhausted
-            ? t('解除 {name} 的已用盡', { name })
-            : t('標記 {name} 已用盡（縮成小符號貼到最右邊，7d 額度增加後自動展開）', { name })
-        }
-        checked={exhausted}
-        onChange={() => setQuotaExhausted(key, !exhausted, exhausted ? null : weeklyRemainingOf(q))}
-      />
-    </label>
-  )
-}
-
-function PoolExhaustedStripToggle({ entry, host }: { entry: QuotaEntry; host: string }) {
-  const t = useT()
-  const q = useEntryQuota(entry)
-  const exhaustedMap = useExhaustedQuota()
-  const key = quotaPoolKey(quotaEntryKey(host, entry.kind, entry.identity), 'c')
-  const exhausted = isQuotaExhausted(exhaustedMap, key)
-  const name = `${hostLabel(host, t)} · ${entryLabel(entry)} · C`
-  return (
-    <label
-      className={`quota-cell-toggle icon-tip${exhausted ? ' on' : ''}`}
-      data-tip={exhausted ? t('C 已用盡 · 7d 增加後自動重新顯示') : t('標記 C 已用盡（只隱藏 C 池，G 池照常）')}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <input
-        type="checkbox"
-        aria-label={exhausted ? t('解除 {name} 的已用盡', { name }) : t('標記 {name} 已用盡（C 池從額度列隱藏，7d 增加後自動重新顯示）', { name })}
-        checked={exhausted}
-        onClick={(e) => e.stopPropagation()}
-        onChange={() => setQuotaExhausted(key, !exhausted, exhausted ? null : claudePoolWeeklyRemainingOf(q))}
-      />
     </label>
   )
 }
@@ -1393,10 +1331,6 @@ export function QuotaStrip({
 
   useDismiss(open, wrap, () => setOpen(false))
 
-  useEffect(() => {
-    if (!phone) return
-    wrap.current?.querySelector('.quota-hp.focused')?.scrollIntoView({ inline: 'center', block: 'nearest' })
-  }, [phone, focusKind, focusIdentity])
 
   const disabledIdentities = useStore((s) => s.disabledIdentities)
   const disabledKinds = useStore((s) => s.disabledKinds)
@@ -1409,6 +1343,38 @@ export function QuotaStrip({
     ).filter((e) => !disabledKinds.includes(kindPrefKey(host, e.kind)))
     return applyQuotaOrder(base, quotaOrder, (e) => quotaEntryKey(host, e.kind, e.identity))
   }, [quota, configured, idStatus, host, disabledIdentities, disabledKinds, quotaOrder])
+
+  const [fadeL, setFadeL] = useState(false)
+  const [fadeR, setFadeR] = useState(false)
+  const updFade = (el: HTMLElement) => {
+    setFadeL(el.scrollLeft > 1)
+    setFadeR(el.scrollLeft < el.scrollWidth - el.clientWidth - 1)
+  }
+  useEffect(() => {
+    const el = wrap.current?.querySelector<HTMLElement>('.quota-open')
+    if (el) updFade(el)
+    const onResize = () => {
+      const e2 = wrap.current?.querySelector<HTMLElement>('.quota-open')
+      if (e2) updFade(e2)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [ordered, phone])
+  useEffect(() => {
+    const run = () => {
+      const openEl = wrap.current?.querySelector<HTMLElement>('.quota-open')
+      const cell = wrap.current?.querySelector<HTMLElement>('.quota-hp.focused')
+      if (!openEl || !cell) return
+      const cr = cell.getBoundingClientRect()
+      const orr = openEl.getBoundingClientRect()
+      if (cr.left < orr.left) openEl.scrollLeft -= orr.left - cr.left
+      else if (cr.right > orr.right) openEl.scrollLeft += cr.right - orr.right
+      updFade(openEl)
+    }
+    run()
+    window.addEventListener('resize', run)
+    return () => window.removeEventListener('resize', run)
+  }, [focusKind, focusIdentity, ordered.length])
 
   useEffect(() => {
     for (const e of ordered) {
@@ -1485,6 +1451,9 @@ export function QuotaStrip({
       {}
       <div
         className="quota-open"
+        data-fade-left={fadeL || undefined}
+        data-fade-right={fadeR || undefined}
+        onScroll={(e) => updFade(e.currentTarget)}
         onWheel={(e) => {
           const el = e.currentTarget
           if (el.scrollWidth > el.clientWidth + 1 && e.deltaX === 0 && e.deltaY !== 0) {
@@ -1495,10 +1464,7 @@ export function QuotaStrip({
         {}
         {phone ? null : <UpdateQuotaChip />}
         {}
-        {shownActive.map(renderGauge)}
-        {shownExhausted.length > 0 ? (
-          <span className={`quota-exhausted-minis${shownExhausted.length > 1 ? ' two-rows' : ''}`}>{shownExhausted.map(renderGauge)}</span>
-        ) : null}
+        {shown.map(renderGauge)}
       </div>
       {museBalanceVisible ? <MuseClaudeChip settings={museSettings} /> : null}
       <ApiBalanceGroup />

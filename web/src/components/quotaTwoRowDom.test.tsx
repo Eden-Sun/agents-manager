@@ -94,7 +94,7 @@ it('AGY：Gemini 5h／7d 兩列，Claude 區塊在右邊寫 Claude 一詞加它�
   })
   assert.deepEqual(qLabels(cell), ['5h', '7d', '5h', '7d'])
   assert.deepEqual(qNums(cell), ['12%', '98%', '34%', '82%'])
-  assert.equal(cell.querySelector('.q-claude-word')?.textContent, 'Claude')
+  assert.equal(cell.querySelector('.q-subhead .quota-identity')?.textContent, 'Claude')
   assert.equal(cell.querySelectorAll('.q-track').length, 4)
 })
 
