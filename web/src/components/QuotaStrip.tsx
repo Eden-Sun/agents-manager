@@ -1380,7 +1380,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
         toggle()
       }}
     >
-      <div className="quota-pop-head">
+      <div className={`quota-pop-head${entry.kind === 'agy' && pool ? ' two-switch' : ''}`}>
         <span className={`quota-kind ${entry.kind}`} aria-hidden="true">
           <KindIcon kind={entry.kind} />
         </span>
@@ -1395,6 +1395,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
             ↓
           </button>
         </span>
+        {entry.kind === 'agy' && pool ? <span className="quota-head-break" aria-hidden="true" /> : null}
         <ExhaustedToggle on={exhausted} label={entryLabel(entry)} onToggle={toggle} />
         {entry.kind === 'agy' && pool ? <ExhaustedToggle on={cExhausted} label="C" onToggle={cToggle} cPool /> : null}
       </div>

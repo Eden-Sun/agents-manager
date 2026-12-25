@@ -829,6 +829,19 @@
   min-height: 22px;
 }
 
+.quota-pop-head.two-switch {
+  flex-wrap: wrap;
+}
+
+.quota-pop-head.two-switch .quota-name {
+  white-space: nowrap;
+}
+
+.quota-head-break {
+  flex-basis: 100%;
+  height: 0;
+}
+
 .quota-pop-head .quota-kind.claude {
   color: var(--kind-claude);
 }
