@@ -26,20 +26,31 @@ function userMessageOf(state: { messages: Record<string, Message[]> }, botId: st
   return (state.messages[botId] ?? []).find((candidate) => candidate.turn_id === turnId && candidate.role === 'user')
 }
 
+export const DEFAULT_USER_QUEUE_LIMIT = 3
+export const LEGACY_USER_QUEUE_LIMIT = 1
+
+export function queuedSendsFor(
+  state: { turns: Record<string, Record<string, Turn>>; messages: Record<string, Message[]> },
+  botId: string,
+): QueuedSend[] {
+  return Object.values(state.turns[botId] ?? {})
+    .filter((candidate) => candidate.status === 'queued' && candidate.awaitsIdle && isUserQueueLane(candidate))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+    .map((turn) => {
+      const message = userMessageOf(state, botId, turn.id)
+      return {
+        turnId: turn.id,
+        text: message?.content ?? '',
+        attachments: message?.attachments.map((attachment) => attachment.id) ?? [],
+      }
+    })
+}
+
 export function queuedSendFor(
   state: { turns: Record<string, Record<string, Turn>>; messages: Record<string, Message[]> },
   botId: string,
 ): QueuedSend | null {
-  const turn = Object.values(state.turns[botId] ?? {})
-    .filter((candidate) => candidate.status === 'queued' && candidate.awaitsIdle && isUserQueueLane(candidate))
-    .sort((a, b) => a.created_at.localeCompare(b.created_at))[0]
-  if (!turn) return null
-  const message = userMessageOf(state, botId, turn.id)
-  return {
-    turnId: turn.id,
-    text: message?.content ?? '',
-    attachments: message?.attachments.map((attachment) => attachment.id) ?? [],
-  }
+  return queuedSendsFor(state, botId)[0] ?? null
 }
 
 export function queuedNoticesFor(

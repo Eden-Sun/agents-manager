@@ -613,6 +613,7 @@ export interface AppState {
   bots: Bot[]
   runs: Run[]
   turns: Turn[]
+  user_queue_limit?: number
 }
 
 export interface TerminalSnapshot {

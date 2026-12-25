@@ -5,7 +5,7 @@ import * as api from '../api'
 import { lampOf, toToolMap } from '../api/normalize'
 import { BOT_KINDS, type Bot, type BotKind, type Host, type Identity, type IdentityStatusMap, LOCAL_HOST, type Lamp, type Project, type QuotaMap, type ToolMap, type Turn } from '../api/types'
 import { quotaForIdentity, weeklyOnlyKind } from './quotaLookup'
-import { isUserQueueLane, queuedSendFor } from './queuedSend'
+import { LEGACY_USER_QUEUE_LIMIT, queuedSendsFor } from './queuedSend'
 import { startingSend, startingSendLabel } from './startingSend'
 import { handedOffReason, handedOffTo } from '../lib/handoff'
 import { t } from '../lib/i18n'
@@ -242,14 +242,35 @@ export function composerState(state: StoreState, botId: string | null): Composer
     const lock = unknownLock(run.agent_status)
     return { ...base, reason: lock.reason, unknownTurnId: unknown.id, unknownWorking: lock.working }
   }
+  const queuedList = queuedSendsFor(state, botId)
+  const queueLimit = state.userQueueLimit ?? LEGACY_USER_QUEUE_LIMIT
+  const queueFull = queuedList.length >= queueLimit
   const inflight = inFlightTurn(state, botId)
   if (inflight) {
-    const waiting = agyWaiting(run, true, Date.now(), queuedSendFor(state, botId) !== null)
+    if (queueFull && queueLimit > 1) {
+      return {
+        ...base,
+        disabled: true,
+        queued: true,
+        reason: t('排隊已滿（最多 {limit} 則），送出或撤回一則後才能再排', { limit: queueLimit }),
+        inFlightTurnId: inflight.id,
+      }
+    }
+    const waiting = agyWaiting(run, true, Date.now(), queuedList.length > 0)
     const reason = waiting?.insertable ? t('回合進行中') : waiting ? t('agy 暫時收不了，送出會先排隊') : t('這回合還在跑，送出會排到結束後')
     return { ...base, disabled: false, queued: true, supplement: waiting?.insertable ?? false, reason, inFlightTurnId: inflight.id }
   }
-  const queued = Object.values(state.turns[botId] ?? {}).find((t) => t.status === 'queued' && t.awaitsIdle && isUserQueueLane(t))
-  if (queued) return { ...base, disabled: false, queued: true, reason: t('已有訊息排隊中，等它送出後再試') }
+  if (queuedList.length > 0) {
+    if (queueFull && queueLimit > 1) {
+      return {
+        ...base,
+        disabled: true,
+        queued: true,
+        reason: t('排隊已滿（最多 {limit} 則），送出或撤回一則後才能再排', { limit: queueLimit }),
+      }
+    }
+    return { ...base, disabled: false, queued: true, reason: t('已有訊息排隊中，等它送出後再試') }
+  }
   return { disabled: false, reason: '', queued: false, inFlightTurnId: null, unknownTurnId: null }
 }
 
