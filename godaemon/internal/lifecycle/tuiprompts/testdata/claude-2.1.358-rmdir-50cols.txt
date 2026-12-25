@@ -1,0 +1,50 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   ~/work
+
+
+❯ RMDIR please
+
+  Doing a thing
+  ⎿  $ rmdir /
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────
+ Bash command
+ Do a thing
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ rmdir /
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Dangerous rmdir operation on critical path: /
+ ⚠ Claude Code will automatically block this
+ request in 1:51, to avoid holding up an
+ unattended session
+
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ tab to amend · esc to cancel

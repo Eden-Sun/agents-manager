@@ -88,12 +88,17 @@ func TestAlertPureFormattingAndClassification(t *testing.T) {
 	}
 	for _, text := range []string{
 		"Claude Code can't be sure it read this command the way the shell will",
+		"Dangerous rmdir operation on critical path: /",
+		"This shell -c script runs rm and could not be checked",
 		"Checking this command took too long, and it may remove files. This requires explicit approval.",
 		"This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed.",
 	} {
 		if unsure := AlertMessageFor("otafable", text+"\nDo you want to proceed?\n1. Yes\n2. No"); !strings.Contains(unsure, "不要替它按 Yes 或送 1") {
 			t.Fatalf("missing dangerous rm warning: %s", unsure)
 		}
+	}
+	if denied := AlertMessageFor("otafable", "A permission rule denies a command in this shell -c script\nDo you want to proceed?\n1. Yes\n2. No"); strings.Contains(denied, "防誤刪確認") {
+		t.Fatalf("a permission prompt is not a deletion warning: %s", denied)
 	}
 	if !strings.HasPrefix(rmMsg, AlertMark) || !strings.HasSuffix(rmMsg, NoticeEnd) {
 		t.Fatalf("missing mark/end: %s", rmMsg)

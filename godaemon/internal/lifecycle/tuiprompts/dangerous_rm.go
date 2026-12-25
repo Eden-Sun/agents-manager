@@ -19,6 +19,7 @@ type DangerousRm struct {
 	CommandRows      int
 	YesNoOnYes       bool
 	Unverified       bool
+	Rmdir            bool
 }
 
 var rmFooters = []string{
@@ -33,6 +34,8 @@ var unverifiedRm = []string{
 	"checking this command took too long, and it may remove files",
 	"this command could not be checked for dangerous rm operations",
 	"this command could not be fully checked for dangerous rm operations",
+	"this shell -c script runs rm and could not be checked",
+	"this command passes a shell -c script that runs rm",
 }
 
 func rmWarningEnd(norm []string, warn, question int) int {
@@ -82,11 +85,12 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 	if after := norm[question+1:]; !(lineStartsWith(after, "1. yes") && lineStartsWith(after, "2. no")) {
 		return DangerousRm{}, false
 	}
-	warn, unverified := -1, false
+	warn, unverified, rmdir := -1, false, false
 	for i := question - 1; i >= 0; i-- {
 		text := strings.Join(norm[i:rmWarningEnd(norm, i, question)], " ")
 		unverified = slices.ContainsFunc(unverifiedRm, func(p string) bool { return strings.HasPrefix(text, p) })
-		if unverified || strings.HasPrefix(text, "dangerous rm operation") {
+		rmdir = strings.HasPrefix(text, "dangerous rmdir operation")
+		if unverified || rmdir || strings.HasPrefix(text, "dangerous rm operation") {
 			warn = i
 			break
 		}
@@ -171,6 +175,7 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 		CommandRows:      commandRows,
 		YesNoOnYes:       yesNoOnYes(tailRaw[question+1:]),
 		Unverified:       unverified,
+		Rmdir:            rmdir,
 	}, true
 }
 

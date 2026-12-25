@@ -139,6 +139,15 @@ func with(t *testing.T, old, new string) string {
 	return out
 }
 
+func captured(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile("../tuiprompts/testdata/claude-2.1.358-" + name + ".txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 const idle = "⏺ done\n────────────────────\n❯\n────────────────────\n"
 
 var enter = [][]string{{"Enter"}}
@@ -205,7 +214,19 @@ func TestPressesNothing(t *testing.T) {
 		"the check took too long": func(t *testing.T, g *rig) {
 			g.pane.show(with(t, dangerLine(t), " │ Dangerous rm operation not ruled out — checking the command took too long\n"))
 		},
-		"bot busy elsewhere": func(t *testing.T, g *rig) { g.locked = true; g.pane.show(dialog(t)) },
+		"rmdir": func(t *testing.T, g *rig) {
+			g.pane.show(with(t, dangerLine(t), " Dangerous rmdir operation on critical path: /\n"))
+		},
+		"shell script claude could not check": func(t *testing.T, g *rig) {
+			g.pane.show(with(t, dangerLine(t), " This shell -c script runs rm and could not be checked\n"))
+		},
+		"permission rule denies a command": func(t *testing.T, g *rig) {
+			g.pane.show(with(t, dangerLine(t), " A permission rule denies a command in this shell -c script\n"))
+		},
+		"real rmdir box":        func(t *testing.T, g *rig) { g.pane.show(captured(t, "rmdir")) },
+		"real shell script box": func(t *testing.T, g *rig) { g.pane.show(captured(t, "shell-c-unchecked")) },
+		"real permission box":   func(t *testing.T, g *rig) { g.pane.show(captured(t, "shell-c-denied")) },
+		"bot busy elsewhere":    func(t *testing.T, g *rig) { g.locked = true; g.pane.show(dialog(t)) },
 		"run no longer running": func(t *testing.T, g *rig) {
 			g.pane.show(dialog(t))
 			if _, err := g.raw.Exec("UPDATE runs SET state='stopping' WHERE id='r'"); err != nil {
