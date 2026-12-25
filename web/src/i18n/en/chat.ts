@@ -267,6 +267,7 @@ export default {
   '已排隊 {n}/{limit}（已滿），馬上依序送出：': 'Queued {n}/{limit} (full). Sending in order right away:',
   '排隊已滿（最多 {limit} 則），送出或撤回一則後才能再排': 'Queue full (up to {limit}). Wait for one to send or withdraw one first',
   '排隊已滿': 'Queue full',
+  '等 bot 起來後自動送出': 'Sends automatically once the bot is up',
   '啟動這顆 bot，起來後自動送出': 'Start this bot first; queued messages send automatically once it is up',
   '排隊已滿（最多 {limit} 則），這一則已退回輸入框{note}': 'Queue full (up to {limit}). This message was returned to the input{note}',
   '{text}（附 {n} 個檔案）': { one: '{text} (with {n} file)', other: '{text} (with {n} files)' },
