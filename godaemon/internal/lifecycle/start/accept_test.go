@@ -2,10 +2,12 @@ package start
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -257,4 +259,53 @@ func TestAMaintenanceRefusalStopsAStartingSend(t *testing.T) {
 	if _, err := e.svc.PromptStarting(context.Background(), bot.ID, waitText, "crid-m", nil, Relay{}); lcKind(err) != ports.LcConflict || e.count("SELECT COUNT(*) FROM turns") != 0 {
 		t.Fatal(err)
 	}
+}
+
+func TestThreeSendsWaitForTheStartAndAFourthIsRefused(t *testing.T) {
+	e := newEnv(t, "")
+	spawns := e.noSpawns()
+	bot := e.bot("waiting-three", "claude")
+	send := func(crid string) (ports.PromptOut, error) {
+		return e.svc.PromptStarting(context.Background(), bot.ID, waitText, crid, nil, Relay{QueueClass: ports.QueueClassUser})
+	}
+	first, err := send("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, crid := range []string{"w2", "w3"} {
+		if _, err := send(crid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got error
+	e.svc.d.Prompts = capturingPrompts{Prompts: e.svc.d.Prompts, got: &got}
+	if _, err := send("w4"); lcKind(err) != ports.LcConflict {
+		t.Fatal(err)
+	}
+	var full *turnctl.UserQueueFull
+	if !errors.As(got, &full) || full.Queued != 3 || full.Oldest != first.TurnID {
+		t.Fatal(got)
+	}
+	if holder := full.Body()["holder"].(map[string]any)["kind"]; holder != "start" {
+		t.Fatal(holder)
+	}
+	if again, err := send("w2"); err != nil || again.Delivery != "queued" {
+		t.Fatal(err, again)
+	}
+	if e.count("SELECT COUNT(*) FROM turns WHERE status='queued' AND awaits_start=1") != 3 || len(*spawns) != 1 {
+		t.Fatal("three rows, one start", *spawns)
+	}
+	if ids := e.svc.waitingTurns(context.Background(), bot.ID); len(ids) != 3 || ids[0] != first.TurnID {
+		t.Fatal(ids)
+	}
+}
+
+type capturingPrompts struct {
+	Prompts
+	got *error
+}
+
+func (c capturingPrompts) QueueInsertError(bot, conv string, err error) *ports.LcError {
+	*c.got = err
+	return c.Prompts.QueueInsertError(bot, conv, err)
 }

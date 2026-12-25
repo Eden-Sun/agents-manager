@@ -23,7 +23,7 @@ agent 一律由 **herdr**（terminal workspace manager，socket API protocol 20�
 bot `name` 是可隨時改的暱稱（不需重啟、允許 CJK，禁空白與 `@ , : ;`），唯一性在專案內。
 
 **以 run 找回合走 `turns_run_time`（`turns(run_id, created_at)`，#1653）**：hook 收件與 grok 對話檔同步問「這個 run 記了哪些使用者訊息」、
-斷線收尾找最後一回合、supervisor 問「同一個 run 有沒有更晚的回合」都靠它；`turns_one_in_flight`／`turns_one_queued_user`／`turns_one_queued_relay`／`turns_one_queued_daemon` 是 partial 唯一索引，只對
+斷線收尾找最後一回合、supervisor 問「同一個 run 有沒有更晚的回合」都靠它；`turns_one_in_flight`／`turns_one_queued_relay`／`turns_one_queued_daemon` 是 partial 唯一索引，只對
 status 字面相同的查詢有用，少了一般索引時 planner 會改掃整張 messages 再逐列回查 turns（線上 3 萬則、每個 hook 1.4–2.7 秒）。協調者收件匣
 依 state 撈 `delivered`／`pending` 走 `supervisor_inbox_sup_state`（`(supervisor_id, state)`）：只有一個 supervisor_id，`supervisor_inbox_key`
 的前綴等於整張表，而 partial 的 `supervisor_inbox_open` 不被等號查詢採用（SQLite 不認 `state='x'` 蘊含 `state != 'handled'`）。
@@ -1715,11 +1715,20 @@ marker 列與框的邊之間多出任何一列（含空白列）、marker 後多
 使用者與 web 的 `POST /api/bots/{id}/prompt` 預設仍回 409；帶 `queue_if_busy:true` 時，若 bot 有 in-flight turn
 或 agent 尚未 idle，則落地一筆 `awaits_idle=1` 的 queued turn。三種 turn 都走 `lifecycle::queue::flush_queued_locked`，
 使用者 lane 先於 relay、daemon lane；同一 lane 依 `created_at, id` 領取，一次只送一筆；`awaits_idle=1` 必須等 run 的 agent 狀態明確為 `idle`，`unknown` 不算 idle。已軟刪的 bot 即使 run 還在跑也不領排著的 prompt：flush 撤掉它（`bot 已被刪除，排著的 prompt 不再送出`），跟直送 prompt 擋已刪 bot（#338）一致。
-排隊槽分三條（issue #1685）：使用者訊息、AGM／bot relay、daemon 自動通知各一條（`turns_one_queued_user`、`turns_one_queued_relay`、`turns_one_queued_daemon`），lane 在 daemon 寫入 turn 時依可信呼叫路徑保存，絕不由呼叫端提供的 `client_request_id` 前綴決定；每條同一對話最多一筆 queued。使用者 busy prompt 只會被同一 user lane 的 queued turn 擋住，AGM 派工／relay／daemon 通知排著時仍可排入；每次 flush 與 `queued_turn` 投影都先取使用者 lane，再取 relay、daemon lane，各 lane 內照 `created_at, id`。因此舊的通知、relay 與派工都保留，使用者的訊息先送；撤回仍只作用在該筆 turn。
+排隊槽分三條（issue #1685）：使用者訊息、AGM／bot relay、daemon 自動通知各一條，lane 在 daemon 寫入 turn 時依可信呼叫路徑保存，絕不由呼叫端提供的 `client_request_id` 前綴決定；使用者 lane 同一對話最多 3 則 queued，relay 與 daemon lane 各一則（`turns_one_queued_relay`、`turns_one_queued_daemon`）。使用者 busy prompt 只會被同一 user lane 排滿擋住，AGM 派工／relay／daemon 通知排著時仍可排入；每次 flush 與 `queued_turn` 投影都先取使用者 lane，再取 relay、daemon lane，各 lane 內照 `created_at, id`。因此舊的通知、relay 與派工都保留，使用者的訊息先送；撤回仍只作用在該筆 turn。
+使用者 lane 的 3 則（SCHEMA 128）：
+- **上限**在寫入 turn 的同一個交易裡由 `turnctl.AdmitQueued` 檢查，回合中送出、bot 沒在跑時先收下、排程入列都走它；第 4 則回 409 `queue_slot_taken`（帶 `limit`、`queued`、最舊那則的 `turn_id`）。排程照舊只在佇列全空時入列，否則這次執行等著（`bot_busy`）。
+- **順序**是先進先出，一則一個回合，不合併；最舊那則在等重試（`next_flush_at`）或等額度時，後面的跟著等。前一則的回合結束、失敗、撤回或放棄時，下一則自己接著送。
+- **還有人排著時**，帶 `queue_if_busy` 的新訊息即使 bot 閒著也排到最後，不插隊。
+- **放回**：認領後沒打字而放回的，與「現在插入」被拒而放回的，都沿用原本的 `created_at` 回到原位，不看上限（可能短暫有 4 則），不會因此失敗或遺失。
+- **等啟動的幾則**：第一則送出後，同 lane 其餘的由 `awaits_start` 改成 `awaits_idle`，之後與回合中送出的訊息同一套規則（run 結束就撤銷、可以現在插入）。第一則還沒送出前都維持等啟動。
+- **停止、刪除、run 結束**：每一則各自照單則的規則處理，各留一則 system 說明。
+- **agy 等背景工作時的插話**：最舊那則插進去後，15 秒後再看下一則。
+- 「現在插入」較新的一則之後，較舊的才送出，所以「這個 run 目前的回合」先看 in_flight，沒有才取 `created_at` 最新的一筆（`db.CurrentTurnOfRunSQL`，選單與終端錯誤的歸屬用它）。
 兩個分頁同句送出時，web 只有在 daemon 明確回 `holder.kind="user"`、沒有附件，而且已排佇列正文與本次文字只差頭尾空白時，才視為另一分頁已排入；holder 缺漏或未知就把本次輸入退回草稿，不猜它是使用者自己的佇列。
 daemon 重啟會重掛所有 queued turn，包括沒有 `next_flush_at` 的列，回到 idle 後照原順序接續送出。
 
-界線：每個對話每條槽最多一筆 `queued`（`turns_one_queued_user`／`turns_one_queued_relay`／`turns_one_queued_daemon`，#1685），同一筆交辦重試回同一筆（`turns_client_req`），撞到就回 409 照舊退避；
+界線：relay 與 daemon 兩條槽每個對話各最多一筆 `queued`（`turns_one_queued_relay`／`turns_one_queued_daemon`，#1685），使用者那條最多 3 則，同一筆交辦重試回同一筆（`turns_client_req`），撞到就回 409 照舊退避；
 排超過 `[supervisor] assignment_queue_wait_secs`（預設 1800 秒）還沒送出，controller 撤回那則 queued、把交辦停在 `blocked`，並推 `assignment_undeliverable`（見下面「交辦不要了」）；
 daemon 重啟時把所有 `queued` turn（含沒有 `next_flush_at` 的）重新掛上 flush，不留孤兒。送出時機與證據記錄完全沿用下面這套。
 
@@ -1772,8 +1781,8 @@ cancel 撤掉的是還沒送出的那則時，review 回應不再帶「turn 還�
 失敗時「沒能啟動（原因），還沒送出」＋重新啟動（`POST /start`，起來後照樣由 flush 送）／取消；有這一條時不再另外顯示「啟動」列。
 `queued` 的 `turn_updated` 不算回合完成（不然未讀先多一，真正完成那次又被同一個 turn id 去重吃掉）。
 舊 DB 升級時，只把訊息來源為 daemon sentinel 的 queued 列歸入 daemon lane；其他有 relay metadata 的列歸 relay，沒有的歸 user。舊資料的通知前綴不能證明來源，原本 queued 列全部保留。
-**回合中送出**（issue #733）：web 的 `POST /prompt` 帶 `queue_if_busy:true`。bot 有 in-flight turn 或 agent 尚未 idle 時，daemon 在 bot 鎖內把一筆 `origin:"web"`、`delivery:"pending"`、`awaits_idle=1` 的 queued turn、user message 與附件綁定寫進同一個交易，commit 後回 `200 {delivery:"queued",turn_id,message_id}`；使用者 lane 每顆 bot 同時只有一筆 queued user turn，已佔用時再送回 `409 {reason:"queue_slot_taken",turn_id}`，不改動原佇列。AGM／bot relay 與 daemon 通知各在自己的 lane，不擋使用者，並由使用者先 flush（#1685）。舊版未帶 `queue_if_busy` 的呼叫仍維持原本 409 行為。
-這一則完全由 daemon 保存；`GET /api/state` 的 `queued_turn`、訊息／turn 頁與 socket 更新讓任何網址、分頁或裝置投影同一筆，不以瀏覽器記憶體或 `am.drafts` 當佇列。composer 顯示「已排隊，Bot 這回合結束後會自動送出」與原文，提供「撤回並放回」；撤回走 `POST /api/turns/{id}/withdraw`，daemon 只在 flush 尚未領走時回原文及附件 id，標 failed 並寫 system 說明，前端把原文和已上傳附件卡片放回輸入列。flush 已領走、turn 成為 `in_flight` 時回 409，前端更新狀態並說明可能已送出，不把文字再塞回輸入框。
+**回合中送出**（issue #733）：web 的 `POST /prompt` 帶 `queue_if_busy:true`。bot 有 in-flight turn 或 agent 尚未 idle 時，daemon 在 bot 鎖內把一筆 `origin:"web"`、`delivery:"pending"`、`awaits_idle=1` 的 queued turn、user message 與附件綁定寫進同一個交易，commit 後回 `200 {delivery:"queued",turn_id,message_id}`；使用者 lane 每顆 bot 最多排 3 則，排滿再送回 `409 {reason:"queue_slot_taken",limit:3,queued:3,turn_id,holder}`，不改動原佇列。AGM／bot relay 與 daemon 通知各在自己的 lane，不擋使用者，並由使用者先 flush（#1685）。舊版未帶 `queue_if_busy` 的呼叫仍維持原本 409 行為。
+這一則完全由 daemon 保存；`GET /api/state` 的 `queued_turns`（使用者 lane 全部）與 `queued_turn`（下一個送出的一筆）、訊息／turn 頁與 socket 更新讓任何網址、分頁或裝置投影同一筆，不以瀏覽器記憶體或 `am.drafts` 當佇列。composer 顯示「已排隊，Bot 這回合結束後會自動送出」與原文，提供「撤回並放回」；撤回走 `POST /api/turns/{id}/withdraw`，daemon 只在 flush 尚未領走時回原文及附件 id，標 failed 並寫 system 說明，前端把原文和已上傳附件卡片放回輸入列。flush 已領走、turn 成為 `in_flight` 時回 409，前端更新狀態並說明可能已送出，不把文字再塞回輸入框。
 這顆 bot 能插隊送出（`run.send_now_supported`）時，「已排隊」那列另有「現在插入」（#2592）：`POST /api/turns/{id}/send-now` 帶目前 run 的 id，daemon 在同一個 bot 鎖內確認這則仍在使用者 lane 排著、run 沒換、能插隊，才照撤回的方式撤下它，再把同一段原文與附件走既有 `send_now` 送出（會 steer 的 bot 就 steer）。這則已被 flush 領走、撤回或 run 已換就 409、什麼都不動，網頁重新抓狀態；送出路徑沒打任何字就失敗時放回使用者 lane，打過字（或結果不明）就照 `send_now` 的收尾，不會重送。不新增 turn 狀態。
 `queued` 的 `turn_updated` 不算回合完成（不然未讀先多一，真正完成那次又被同一個 turn id 去重吃掉）。重連、`resync` 與初次載入依 daemon state／turns／messages 重建這條狀態；前端不再 flush 或重送本機的 `queuedSends`。
 **單顆重啟連點會合併**（`restart_coalesce`，`POST /bots/{id}/restart`）：兩個請求本來會在 bot 鎖裡排隊、各重啟一次，剛起好的新 run 馬上又被收掉（`agent.start` 三次）。同一顆 bot、同樣的重啟種類**仍在進行中**，後來的等它做完、回同一個 `run_id`（回應多 `coalesced:true`）；做完之後再來的是新的一次（改設定後馬上重啟必須套用新設定，所以沒有「剛做完」窗口）；種類不同照做；領頭的失敗，等著的自己重試。web 的三個重啟鈕（⟳ 徽章、設定面板、更新徽章）共用 store 的 `busy['restart:<id>']`，任何一處在重啟，其他的也 disable。

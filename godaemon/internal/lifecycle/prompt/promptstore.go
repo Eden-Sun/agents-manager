@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
@@ -498,6 +499,9 @@ func MaintenanceRefusal(ctx context.Context, m ports.MaintenancePort, admission 
 }
 
 func QueueInsertError(botID, conv string, err error) *ports.LcError {
+	if full := userQueueFull(err); full != nil {
+		return full
+	}
 	if c := db.SQLiteExtendedCode(err); c == sqliteConstraintUnique || c == sqliteConstraintPrimaryKey {
 		slog.Info("另一筆 prompt 已經在排隊，這次回 409", "bot", botID, "error", err)
 		return ports.NewLcConflict("a turn is already queued for this bot", map[string]any{"conversation_id": conv})
@@ -513,6 +517,10 @@ func (p *Prompts) QueueForNextTurn(ctx context.Context, conv, botID, text, deliv
 	turnID, msgID := db.NewULID(), db.NewULID()
 	var queueErr error
 	err := p.d.Store.Write(ctx, func(q db.CoreConn) error {
+		if err := turnctl.AdmitQueued(ctx, q, conv, relay.QueueClass); err != nil {
+			queueErr = err
+			return err
+		}
 		if _, err := q.ExecContext(ctx, queueTurnSQL, turnID, conv, clientRequestID, string(relay.QueueClass), db.Now(), deliver); err != nil {
 			queueErr = err
 			return err

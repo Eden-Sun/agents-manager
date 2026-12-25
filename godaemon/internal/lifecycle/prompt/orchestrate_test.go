@@ -127,6 +127,10 @@ func (f *orchFakes) QueueAwaitingIdle(_ context.Context, _ string, _ ports.BotID
 	f.note("busy.queue|" + crid)
 	return ports.PromptOut{TurnID: "q-" + crid, Delivery: "queued"}, nil
 }
+func (f *orchFakes) RequeueInPlace(_ context.Context, _ string, _ ports.BotID, _, _, crid string, _ RelaySrc, _ []Attachment, queuedAt string) (ports.PromptOut, error) {
+	f.note("busy.requeue|" + queuedAt)
+	return ports.PromptOut{TurnID: "q-" + crid, Delivery: "queued"}, nil
+}
 func (f *orchFakes) ScheduleFlushQueued(ports.BotID) { f.flushes = append(f.flushes, "queued") }
 func (f *orchFakes) ScheduleFlushRetry(_ ports.BotID, after time.Duration) {
 	f.flushes = append(f.flushes, "retry:"+after.String())

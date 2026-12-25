@@ -176,6 +176,9 @@ func (s *Service) acceptLocked(ctx context.Context, botID ports.BotID, text, cri
 		mark = s.beginStarting(botID)
 	}
 	err = s.write(ctx, func(q db.CoreConn) error {
+		if err := turnctl.AdmitQueued(ctx, q, conv, relay.QueueClass); err != nil {
+			return &queueInsertFailure{err}
+		}
 		if _, err := q.ExecContext(ctx, sqlInsertWaitingTurn, turnID, conv, crid, string(relay.QueueClass), db.Now(), deliver); err != nil {
 			return &queueInsertFailure{err}
 		}
@@ -216,6 +219,8 @@ func (s *Service) acceptLocked(ctx context.Context, botID ports.BotID, text, cri
 type queueInsertFailure struct{ err error }
 
 func (e *queueInsertFailure) Error() string { return e.err.Error() }
+
+func (e *queueInsertFailure) Unwrap() error { return e.err }
 
 type attachFailure struct{ err error }
 

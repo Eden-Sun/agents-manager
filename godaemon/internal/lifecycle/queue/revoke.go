@@ -22,7 +22,7 @@ var _ stop.Queue = (*Service)(nil)
 
 func (s *Service) WithdrawWaitingTx(ctx context.Context, q db.CoreConn, bot ports.BotID) ([]stop.Withdrawn, error) {
 	rows, err := queryStrings(ctx, q, 1, "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id\n"+
-		"          WHERE c.bot_id = ? AND t.status = 'queued' AND t.awaits_start = 1", bot)
+		"          WHERE c.bot_id = ? AND t.status = 'queued' AND t.awaits_start = 1 ORDER BY t.created_at, t.id", bot)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func (s *Service) RevokeOrphanedQueuedTurns(ctx context.Context, bot ports.BotID
 	}
 	s.d.Runs.NoteRunGone(ctx, bot, why)
 	var revoked []ports.TurnID
-	for _, id := range s.firstColumn(ctx, "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE c.bot_id = ? AND t.status = 'queued' AND t.awaits_start = 0", bot) {
+	for _, id := range s.firstColumn(ctx, "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE c.bot_id = ? AND t.status = 'queued' AND t.awaits_start = 0 ORDER BY t.created_at, t.id", bot) {
 		text := "排隊中的這則沒有送出：" + why + "，這顆 bot 已經沒有在跑，一併撤銷，不會再送。"
 		ok, err := s.RevokeQueuedTurn(ctx, id, text)
 		if err != nil {

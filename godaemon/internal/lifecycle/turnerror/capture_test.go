@@ -360,3 +360,15 @@ func TestACaptureForABotWithoutAConversationCreatesOne(t *testing.T) {
 		t.Fatal("the note goes into the bot's new conversation", conv)
 	}
 }
+
+func TestAnErrorBelongsToTheTurnInFlightEvenWhenANewerOneAlreadyRan(t *testing.T) {
+	w := newWorld(t, "claude", "⏺ "+cutLine+"\n", inFlight+`
+INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t-sent-now','c1','r1','web','completed','ok','2026-10-01T00:00:09.000Z');
+`)
+	if ok, err := w.capture("r1"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if got := w.one("SELECT turn_id FROM messages WHERE role='system'"); got != "t1" {
+		t.Fatalf("the note lands on %q", got)
+	}
+}

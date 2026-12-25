@@ -59,7 +59,7 @@ type latestTurn struct {
 func (t *Tracker) latestTurnOf(ctx context.Context, run string) (*latestTurn, error) {
 	var out *latestTurn
 	err := t.d.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, "SELECT id,status,completed_at,delivery FROM turns WHERE run_id=? ORDER BY created_at DESC,id DESC LIMIT 1", run)
+		rows, err := q.QueryContext(ctx, "SELECT id,status,completed_at,delivery FROM turns WHERE id="+db.CurrentTurnOfRunSQL("?"), run, run)
 		if err != nil {
 			return err
 		}

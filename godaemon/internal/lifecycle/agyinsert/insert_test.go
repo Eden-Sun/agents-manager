@@ -229,6 +229,9 @@ func TestAUsersMessageGoesIntoTheWaitingTurnAsASupplement(t *testing.T) {
 	if f.busy.inserted != 1 || f.busy.restored != 1 || f.in.IsInserting("r") {
 		t.Fatal("busy tracker told, inserting cleared")
 	}
+	if f.host.retries != 1 {
+		t.Fatal("the next queued message gets its own look", f.host.retries)
+	}
 }
 
 func TestOnlyWhatTheUserTypedIsInserted(t *testing.T) {

@@ -1887,6 +1887,12 @@
               }
             ]
           },
+          "queued_turns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            }
+          },
           "lamp": {
             "type": "string",
             "enum": [
@@ -2047,6 +2053,7 @@
           "primary_position",
           "project_id",
           "queued_turn",
+          "queued_turns",
           "read_mark",
           "role",
           "role_pending",
@@ -2340,6 +2347,12 @@
               }
             ]
           },
+          "queued_turns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            }
+          },
           "lamp": {
             "type": "string",
             "enum": [
@@ -2432,6 +2445,7 @@
           "primary_position",
           "project_id",
           "queued_turn",
+          "queued_turns",
           "role",
           "role_pending",
           "run",

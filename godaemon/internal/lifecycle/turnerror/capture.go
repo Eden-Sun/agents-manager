@@ -25,7 +25,6 @@ type CaptureHost interface {
 
 const (
 	sqlSetTurnError   = "UPDATE runs SET turn_error = ? WHERE id = ?"
-	sqlLastTurn       = "SELECT id FROM turns WHERE run_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1"
 	sqlHasAnswer      = "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id = ? AND role = 'assistant')"
 	sqlConversationOf = "SELECT id FROM conversations WHERE bot_id = ?"
 	sqlInsertMessage  = "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, incomplete, terminal_snapshot, created_at) VALUES (?,?,?,?,?,?,?,?,?)"
@@ -49,7 +48,7 @@ func Capture(ctx context.Context, store *db.CoreStore, h CaptureHost, botID, exp
 			return err
 		}
 		var id string
-		found, err := one(ctx, q, sqlLastTurn, []any{r.ID}, &id)
+		found, err := one(ctx, q, "SELECT id FROM turns WHERE id="+db.CurrentTurnOfRunSQL("?"), []any{r.ID, r.ID}, &id)
 		if err != nil || !found {
 			return err
 		}

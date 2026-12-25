@@ -1061,7 +1061,6 @@ CREATE UNIQUE INDEX turns_native ON turns(native_session_id, native_turn_id) WHE
 CREATE UNIQUE INDEX turns_one_in_flight ON turns(run_id) WHERE status = 'in_flight';
 CREATE UNIQUE INDEX turns_one_queued_daemon ON turns(conversation_id) WHERE status='queued' AND queue_class='daemon';
 CREATE UNIQUE INDEX turns_one_queued_relay ON turns(conversation_id) WHERE status='queued' AND queue_class='relay';
-CREATE UNIQUE INDEX turns_one_queued_user ON turns(conversation_id) WHERE status='queued' AND queue_class='user';
 CREATE INDEX turns_queued_lane ON turns(conversation_id) WHERE status = 'queued';
 CREATE INDEX turns_run_time ON turns(run_id, created_at);
 CREATE UNIQUE INDEX turns_source_event ON turns(source_event_id) WHERE source_event_id IS NOT NULL;

@@ -54,7 +54,7 @@ const (
 	sqlWaitingExists     = `SELECT EXISTS (SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id
           WHERE c.bot_id=? AND t.status='queued' AND t.awaits_start=1 AND {})`
 	sqlWaitingTurns = `SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id
-          WHERE c.bot_id = ? AND t.status = 'queued' AND t.awaits_start = 1`
+          WHERE c.bot_id = ? AND t.status = 'queued' AND t.awaits_start = 1 ORDER BY t.created_at, t.id`
 	sqlStartErrorKeepFirst = `UPDATE turns SET start_error=? WHERE id=? AND status='queued' AND start_error IS NULL`
 	sqlStartErrorReplace   = `UPDATE turns SET start_error=? WHERE id=? AND status='queued' AND start_error IS NOT ?`
 	sqlWithdrawWaiting     = `SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id

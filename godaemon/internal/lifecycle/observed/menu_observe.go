@@ -228,7 +228,7 @@ func (t *Tracker) menuBlock(ctx context.Context, fresh db.Run, st stamp, fence p
                  AND (? IS NULL OR ABS((julianday('now') - julianday(?)) * 86400) <= 120)
                  AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
                             WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)
-                 AND ?=(SELECT id FROM turns WHERE run_id=runs.id ORDER BY created_at DESC,id DESC LIMIT 1)
+                 AND ?=`+db.CurrentTurnOfRunSQL("runs.id")+`
                  AND EXISTS(SELECT 1 FROM turns t WHERE t.id=? AND t.run_id=runs.id AND (?=0 OR (t.status='in_flight' AND t.delivery='ok')) AND (
                        (t.status='in_flight' AND t.delivery='ok') OR
                        (NOT EXISTS(SELECT 1 FROM turns live WHERE live.run_id=runs.id AND live.status='in_flight')
@@ -294,7 +294,7 @@ func (t *Tracker) menuUnblock(ctx context.Context, fresh db.Run, prior owner, fe
              AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
              AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
                         WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)
-             AND ?=(SELECT id FROM turns WHERE run_id=runs.id ORDER BY created_at DESC,id DESC LIMIT 1)`,
+             AND ?=`+db.CurrentTurnOfRunSQL("runs.id")+``,
 		fresh.ID, prior.since, prior.stamp.run.PaneID, prior.stamp.run.HerdrSession, prior.stamp.run.NativeSessionID,
 		prior.stamp.run.TerminalID, prior.stamp.host, prior.stamp.generation, fence.HostID, turn)
 	if err != nil {

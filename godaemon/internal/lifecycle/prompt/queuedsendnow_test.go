@@ -53,7 +53,7 @@ func TestAQueuedSendNowThatCannotTypeAnythingPutsTheTextBackInTheQueue(t *testin
 	body := lcBody(t, err)
 	eq(t, body["requeued"], any(true), body)
 	eq(t, body["detail"], any("resume_unverified"), body)
-	eq(t, e.f.called("busy.queue|"), 1, e.f.calls)
+	eq(t, e.f.called("busy.requeue|2026-01-01T00:00:01.000Z"), 1, e.f.calls)
 	eq(t, strings.Join(e.f.flushes, ","), "queued")
 	eq(t, e.queuedStatus(t), "failed")
 	e.noDelivery(t)

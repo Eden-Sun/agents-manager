@@ -380,11 +380,19 @@ func TestAQueueInsertThatReallyFailsIsNotReportedAsAlreadyQueued(t *testing.T) {
 	out, err := e.p.QueueForNextTurn(ctx, "c", "b", "first", "first", "r1", UserRelay(nil))
 	eq(t, err == nil && out.Delivery == "queued", true, err)
 	eq(t, len(e.f.images) == 1 && len(e.f.changed) == 1, true)
-	_, err = e.p.QueueForNextTurn(ctx, "c", "b", "second", "second", "r2", UserRelay(nil))
-	eq(t, errors.As(err, &lc) && lc.Kind == ports.LcConflict, true, err)
+	for _, crid := range []string{"r2", "r2b"} {
+		_, err = e.p.QueueForNextTurn(ctx, "c", "b", "second", "second", crid, UserRelay(nil))
+		eq(t, err == nil, true, err)
+	}
+	_, err = e.p.QueueForNextTurn(ctx, "c", "b", "fourth", "fourth", "r2c", UserRelay(nil))
+	body := slotTakenBody(t, err)
+	eq(t, body["turn_id"], any(out.TurnID))
+	eq(t, body["queued"], any(int64(3)))
 	out, err = e.p.QueueForNextTurn(ctx, "c", "b", "relay", "relay", "r3", TrustedRelay(strPtr("other")))
 	eq(t, err == nil, true, err)
 	eq(t, scalarString(t, e.store, "SELECT queue_class FROM turns WHERE id='"+out.TurnID+"'"), "relay")
+	_, err = e.p.QueueForNextTurn(ctx, "c", "b", "relay", "relay", "r4", TrustedRelay(strPtr("other")))
+	eq(t, conflictReason(t, err), "a turn is already queued for this bot", "其他線仍各一則")
 }
 
 func strPtr(s string) *string { return &s }

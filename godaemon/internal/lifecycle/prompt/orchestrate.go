@@ -110,6 +110,7 @@ type KeepWarm interface {
 
 type BusySend interface {
 	RefuseIfSlotTaken(ctx context.Context, conv string, class ports.QueueClass) error
+	RequeueInPlace(ctx context.Context, conv string, bot ports.BotID, text, deliver, clientRequestID string, relay RelaySrc, files []Attachment, queuedAt string) (ports.PromptOut, error)
 	QueueAwaitingIdle(ctx context.Context, conv string, bot ports.BotID, text, deliver, clientRequestID string, relay RelaySrc, files []Attachment) (ports.PromptOut, error)
 }
 
@@ -423,10 +424,11 @@ type ready struct {
 }
 
 type preGate struct {
-	bot     db.Bot
-	conv    string
-	files   []Attachment
-	deliver string
+	bot       db.Bot
+	conv      string
+	files     []Attachment
+	deliver   string
+	putBackAt string
 }
 
 func (o *Orchestrator) gate(ctx context.Context, guard ports.BotLockGuard, req PromptRequest) (ports.PromptOut, *ready, error) {
@@ -540,7 +542,13 @@ func turnByRequest(ctx context.Context, q db.CoreConn, conv, crid string) (*db.T
 }
 
 func (o *Orchestrator) queueAwaiting(ctx context.Context, req PromptRequest, pre preGate) (ports.PromptOut, error) {
-	out, err := o.d.Busy.QueueAwaitingIdle(ctx, pre.conv, ports.BotID(req.BotID), req.Text, pre.deliver, req.ClientRequestID, req.Relay, pre.files)
+	var out ports.PromptOut
+	var err error
+	if pre.putBackAt != "" {
+		out, err = o.d.Busy.RequeueInPlace(ctx, pre.conv, ports.BotID(req.BotID), req.Text, pre.deliver, req.ClientRequestID, req.Relay, pre.files, pre.putBackAt)
+	} else {
+		out, err = o.d.Busy.QueueAwaitingIdle(ctx, pre.conv, ports.BotID(req.BotID), req.Text, pre.deliver, req.ClientRequestID, req.Relay, pre.files)
+	}
 	if err == nil {
 		if e := o.d.Images.Begin(ctx, ports.BotID(req.BotID), ports.TurnID(out.TurnID), pre.conv); e != nil {
 			slog.Warn("agy images: turn snapshot not taken", "turn", out.TurnID, "error", e)
@@ -607,9 +615,13 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 		if err != nil {
 			return db.Run{}, nil, lcUp(err)
 		}
-		if inFlight != nil || run.AgentStatus != "idle" {
+		behind, err := o.userTurnsAhead(ctx, req, pre.conv)
+		if err != nil {
+			return db.Run{}, nil, lcUp(err)
+		}
+		if inFlight != nil || run.AgentStatus != "idle" || behind {
 			out, err := o.queueAwaiting(ctx, req, pre)
-			if err == nil && pre.bot.Kind == "agy" {
+			if err == nil && (behind || pre.bot.Kind == "agy") {
 				o.d.Flush.ScheduleFlushQueued(ports.BotID(req.BotID))
 			}
 			done, err := doneOut(out, err)
@@ -620,6 +632,18 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 		return db.Run{}, nil, lcConflict("agent is blocked; answer the prompt first", map[string]any{"run_id": run.ID})
 	}
 	return *run, nil, nil
+}
+
+func (o *Orchestrator) userTurnsAhead(ctx context.Context, req PromptRequest, conv string) (bool, error) {
+	if req.Relay.QueueClass != ports.QueueClassUser {
+		return false, nil
+	}
+	var ahead turnctl.UserQueue
+	err := o.d.Store.Read(func(q db.CoreConn) (err error) {
+		ahead, err = turnctl.ReadUserQueue(ctx, q, conv)
+		return err
+	})
+	return ahead.Queued > 0, err
 }
 
 func (o *Orchestrator) onPhone(bot string) bool { return o.d.OnPhone != nil && o.d.OnPhone(bot) }

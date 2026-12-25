@@ -39,6 +39,10 @@ func InFlightTurn(ctx context.Context, q CoreConn, runID string) (*Turn, error) 
 	return queryFirst[Turn](ctx, q, "SELECT "+columnsOf[Turn]("")+" FROM turns WHERE run_id = ? AND status = 'in_flight'", runID)
 }
 
+func CurrentTurnOfRunSQL(run string) string {
+	return "COALESCE((SELECT id FROM turns WHERE run_id=" + run + " AND status='in_flight'),(SELECT id FROM turns WHERE run_id=" + run + " ORDER BY created_at DESC,rowid DESC LIMIT 1))"
+}
+
 func QueuedTurn(ctx context.Context, q CoreConn, conversationID string) (*Turn, error) {
 	return queryFirst[Turn](ctx, q, "SELECT "+columnsOf[Turn]("")+" FROM turns WHERE conversation_id = ? AND status = 'queued' ORDER BY CASE queue_class WHEN 'user' THEN 0 WHEN 'relay' THEN 1 ELSE 2 END, created_at, id LIMIT 1", conversationID)
 }

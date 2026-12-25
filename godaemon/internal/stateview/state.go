@@ -334,6 +334,10 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	if t, ok := in.rs.queued[bot.ID]; ok {
 		queued = t
 	}
+	userQueue := in.rs.userQueue[bot.ID]
+	if userQueue == nil {
+		userQueue = []any{}
+	}
 	var readMark any
 	if m, ok := in.rs.marks[bot.ID]; ok {
 		readMark = MarkJSON(m)
@@ -356,6 +360,7 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 		"preview":           in.previews[bot.ID],
 		"asleep":            AsleepJSON(marker, run),
 		"queued_turn":       queued,
+		"queued_turns":      userQueue,
 		"lamp":              Lamp(botConnected, run),
 		"unread":            in.rs.unread[bot.ID],
 		"read_mark":         readMark,

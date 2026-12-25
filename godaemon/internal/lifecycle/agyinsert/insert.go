@@ -594,6 +594,7 @@ func (in *Inserter) absorb(ctx context.Context, bot, requestID string, queued db
 	}
 	in.d.Host.TurnChanged(ctx, ports.TurnID(into))
 	in.d.Host.Emit(ctx, "resync", map[string]any{"reason": "agy_inserted", "turn_id": queued.ID})
+	in.d.Host.ScheduleFlushRetry(ports.BotID(bot), Recheck)
 	return nil
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const liveProjectsSQL = "SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY position, created_at"
@@ -54,6 +55,7 @@ type rows struct {
 	marks      map[string]ReadMark
 	runs       map[string]db.Run
 	queued     map[string]map[string]any
+	userQueue  map[string][]any
 	lastTurns  map[string]cacheclock.LastTurn
 	scheduled  map[string]bool
 	policyRevs map[string]string
@@ -77,7 +79,7 @@ func readRows(ctx context.Context, q db.CoreConn) (rows, error) {
 	if out.runs, err = activeRunsByBot(ctx, q); err != nil {
 		return out, err
 	}
-	if out.queued, err = queuedTurnsByBot(ctx, q); err != nil {
+	if out.queued, out.userQueue, err = queuedTurnsByBot(ctx, q); err != nil {
 		return out, err
 	}
 	if out.lastTurns, err = cacheclock.LastTurnsByBot(ctx, q); err != nil {
@@ -277,27 +279,39 @@ func turnJSON(m map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
-func queuedTurnsByBot(ctx context.Context, q db.CoreConn) (map[string]map[string]any, error) {
+func queuedTurnsByBot(ctx context.Context, q db.CoreConn) (map[string]map[string]any, map[string][]any, error) {
 	ms, err := columnMaps(ctx, q, queuedTurnsSQL)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := map[string]map[string]any{}
+	userQueue := map[string][]any{}
 	for _, m := range ms {
 		bot, err := colStr(m, "queue_bot_id")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if _, seen := out[bot]; seen {
+		class, err := colStr(m, "queue_class")
+		if err != nil {
+			return nil, nil, err
+		}
+		_, seen := out[bot]
+		users := class == string(ports.QueueClassUser)
+		if seen && !users {
 			continue
 		}
 		t, err := turnJSON(m)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out[bot] = t
+		if !seen {
+			out[bot] = t
+		}
+		if users {
+			userQueue[bot] = append(userQueue[bot], t)
+		}
 	}
-	return out, nil
+	return out, userQueue, nil
 }
 
 func UnreadCounts(ctx context.Context, q db.CoreConn) (map[string]int64, error) {

@@ -3,6 +3,6 @@
 package schemaguard
 
 const (
-	PinnedVersion     int64  = 127
-	PinnedFingerprint string = "3c91bfdca9d10275"
+	PinnedVersion     int64  = 128
+	PinnedFingerprint string = "5c36a5c173546e68"
 )

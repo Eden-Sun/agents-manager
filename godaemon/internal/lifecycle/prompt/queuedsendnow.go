@@ -15,7 +15,7 @@ import (
 
 const (
 	queuedSendNowNote = "改成現在插入：這一則不再排隊，改用插隊送出，送出的是下面那一則。"
-	queuedUserTurnSQL = "SELECT t.status, t.queue_class, t.awaits_idle, t.awaits_start, t.conversation_id, m.content, m.attachments_json, m.reply_quote_json, m.relay_from\n" +
+	queuedUserTurnSQL = "SELECT t.status, t.queue_class, t.awaits_idle, t.awaits_start, t.conversation_id, t.created_at, m.content, m.attachments_json, m.reply_quote_json, m.relay_from\n" +
 		"           FROM turns t JOIN messages m ON m.turn_id = t.id AND m.role = 'user' WHERE t.id = ? ORDER BY m.created_at, m.rowid LIMIT 1"
 	admittedSendSQL = "SELECT (SELECT COUNT(*) FROM turns WHERE conversation_id = ? AND client_request_id = ?) + (SELECT COUNT(*) FROM codex_steers WHERE bot_id = ? AND client_request_id = ?)"
 	turnNotQueued   = "turn_not_queued"
@@ -24,6 +24,7 @@ const (
 
 type queuedUserTurn struct {
 	id, conv, text string
+	queuedAt       string
 	attachments    []string
 	reply          *string
 }
@@ -68,11 +69,11 @@ func notQueuedUserTurn(turn, status string) *ports.LcError {
 }
 
 func (o *Orchestrator) queuedUserTurn(ctx context.Context, turn string) (*queuedUserTurn, error) {
-	var status, class, conv, content string
+	var status, class, conv, queuedAt, content string
 	var awaitsIdle, awaitsStart int64
 	var encoded, reply, from sql.NullString
 	err := o.d.Store.Read(func(q db.CoreConn) error {
-		return queryRow(ctx, q, queuedUserTurnSQL, []any{turn}, &status, &class, &awaitsIdle, &awaitsStart, &conv, &content, &encoded, &reply, &from)
+		return queryRow(ctx, q, queuedUserTurnSQL, []any{turn}, &status, &class, &awaitsIdle, &awaitsStart, &conv, &queuedAt, &content, &encoded, &reply, &from)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notQueuedUserTurn(turn, "")
@@ -83,7 +84,7 @@ func (o *Orchestrator) queuedUserTurn(ctx context.Context, turn string) (*queued
 	if status != "queued" || class != string(ports.QueueClassUser) || awaitsIdle != 1 || awaitsStart != 0 || from.Valid {
 		return nil, notQueuedUserTurn(turn, status)
 	}
-	out := &queuedUserTurn{id: turn, conv: conv, text: content, attachments: []string{}}
+	out := &queuedUserTurn{id: turn, conv: conv, text: content, queuedAt: queuedAt, attachments: []string{}}
 	if reply.Valid {
 		out.reply = &reply.String
 	}
@@ -170,7 +171,7 @@ func (o *Orchestrator) requeueAfterSendNow(ctx context.Context, bot db.Bot, queu
 	if err == nil {
 		deliver := panetext.ForPane(bot.Kind, o.d.Reply.Compose(o.d.Attach.DeliverText(queued.text, files), queued.reply))
 		req := PromptRequest{BotID: bot.ID, Text: queued.text, ClientRequestID: crid, AttachmentIDs: queued.attachments, Relay: relay}
-		out, err = o.queueAwaiting(ctx, req, preGate{bot: bot, conv: queued.conv, files: files, deliver: deliver})
+		out, err = o.queueAwaiting(ctx, req, preGate{bot: bot, conv: queued.conv, files: files, deliver: deliver, putBackAt: queued.queuedAt})
 	}
 	if err != nil {
 		body["requeued"] = false

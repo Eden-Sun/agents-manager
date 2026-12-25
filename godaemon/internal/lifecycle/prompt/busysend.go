@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -100,10 +101,16 @@ func firstID(ctx context.Context, q db.CoreConn, query string, args ...any) (str
 func (b *BusySender) RefuseIfSlotTaken(ctx context.Context, conv string, class ports.QueueClass) error {
 	var existing string
 	if err := b.d.Store.Read(func(q db.CoreConn) error {
+		if class == ports.QueueClassUser {
+			return turnctl.AdmitQueued(ctx, q, conv, class)
+		}
 		var err error
 		existing, err = firstID(ctx, q, awaitingSlotSQL, conv, string(class))
 		return err
 	}); err != nil {
+		if full := userQueueFull(err); full != nil {
+			return full
+		}
 		return lcUp(err)
 	}
 	if existing != "" {
@@ -114,14 +121,43 @@ func (b *BusySender) RefuseIfSlotTaken(ctx context.Context, conv string, class p
 
 var errSlotTaken = errors.New("queue slot taken")
 
+func userQueueFull(err error) *ports.LcError {
+	var full *turnctl.UserQueueFull
+	if !errors.As(err, &full) {
+		return nil
+	}
+	return lcConflict(queueSlotTaken, full.Body())
+}
+
 func (b *BusySender) QueueAwaitingIdle(ctx context.Context, conv string, bot ports.BotID, text, deliver, crid string, relay RelaySrc, files []Attachment) (ports.PromptOut, error) {
+	return b.queueAwaiting(ctx, conv, bot, text, deliver, crid, relay, files, "")
+}
+
+func (b *BusySender) RequeueInPlace(ctx context.Context, conv string, bot ports.BotID, text, deliver, crid string, relay RelaySrc, files []Attachment, queuedAt string) (ports.PromptOut, error) {
+	return b.queueAwaiting(ctx, conv, bot, text, deliver, crid, relay, files, queuedAt)
+}
+
+func (b *BusySender) takeSlot(ctx context.Context, q db.CoreConn, conv string, class ports.QueueClass) (string, error) {
+	if class == ports.QueueClassUser {
+		return "", turnctl.AdmitQueued(ctx, q, conv, class)
+	}
+	return firstID(ctx, q, awaitingSlotSQL, conv, string(class))
+}
+
+func (b *BusySender) queueAwaiting(ctx context.Context, conv string, bot ports.BotID, text, deliver, crid string, relay RelaySrc, files []Attachment, putBackAt string) (ports.PromptOut, error) {
 	turnID, msgID, now := db.NewULID(), db.NewULID(), db.Now()
+	queuedAt := now
+	if putBackAt != "" {
+		queuedAt = putBackAt
+	}
 	var existing string
 	var insertErr error
 	err := b.d.Store.Write(ctx, func(q db.CoreConn) error {
 		var err error
-		if existing, err = firstID(ctx, q, awaitingSlotSQL, conv, string(relay.QueueClass)); err != nil {
-			return err
+		if putBackAt == "" {
+			if existing, err = b.takeSlot(ctx, q, conv, relay.QueueClass); err != nil {
+				return err
+			}
 		}
 		if b.afterSlotRead != nil {
 			b.afterSlotRead(conv)
@@ -129,7 +165,7 @@ func (b *BusySender) QueueAwaitingIdle(ctx context.Context, conv string, bot por
 		if existing != "" {
 			return errSlotTaken
 		}
-		if _, err := q.ExecContext(ctx, awaitingTurnSQL, turnID, conv, crid, string(relay.QueueClass), now, deliver); err != nil {
+		if _, err := q.ExecContext(ctx, awaitingTurnSQL, turnID, conv, crid, string(relay.QueueClass), queuedAt, deliver); err != nil {
 			insertErr = err
 			return err
 		}
@@ -142,7 +178,7 @@ func (b *BusySender) QueueAwaitingIdle(ctx context.Context, conv string, bot por
 	case existing != "":
 		return ports.PromptOut{}, b.slotTaken(ctx, existing)
 	case insertErr != nil:
-		if c := db.SQLiteExtendedCode(insertErr); c == sqliteConstraintUnique || c == sqliteConstraintPrimaryKey {
+		if c := db.SQLiteExtendedCode(insertErr); relay.QueueClass != ports.QueueClassUser && (c == sqliteConstraintUnique || c == sqliteConstraintPrimaryKey) {
 			var occupant string
 			_ = b.d.Store.Read(func(q db.CoreConn) error {
 				var err error
@@ -155,6 +191,9 @@ func (b *BusySender) QueueAwaitingIdle(ctx context.Context, conv string, bot por
 		}
 		return ports.PromptOut{}, QueueInsertError(string(bot), conv, insertErr)
 	case err != nil:
+		if full := userQueueFull(err); full != nil {
+			return ports.PromptOut{}, full
+		}
 		return ports.PromptOut{}, lcUp(err)
 	}
 	b.d.Prompts.PublishPromptMessage(ctx, string(bot), msgID)

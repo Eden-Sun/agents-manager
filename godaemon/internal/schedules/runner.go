@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	lcq "github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
@@ -558,6 +559,12 @@ func (r *Runner) enqueueNow(ctx context.Context, occID string, wait bool) (bool,
 		awaitsStart := int64(0)
 		if run == nil || run.State == "starting" {
 			awaitsStart = 1
+		}
+		var full *turnctl.UserQueueFull
+		if err := turnctl.AdmitQueued(ctx, q, conv, ports.QueueClassUser); errors.As(err, &full) {
+			return wait("bot_busy")
+		} else if err != nil {
+			return err
 		}
 		turnID, msgID := db.NewULID(), db.NewULID()
 		if _, err := q.ExecContext(ctx, `INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, client_request_id, created_at, prompt_text, awaits_idle, awaits_start)

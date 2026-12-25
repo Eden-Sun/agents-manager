@@ -426,6 +426,23 @@ func (s *Service) claimForFlush(ctx context.Context, bot db.Bot, run db.Run, tur
 	return out, false, nil
 }
 
+func (s *Service) waitersBecomeQueued(ctx context.Context, first db.Turn) {
+	if first.AwaitsStart != 1 || first.QueueClass != ports.QueueClassUser.String() {
+		return
+	}
+	var changed []string
+	if err := s.d.Store.Write(ctx, func(q db.CoreConn) (err error) {
+		changed, err = turnctl.WaitingUserTurnsNowWaitForIdle(ctx, q, first.ConversationID)
+		return err
+	}); err != nil {
+		slog.Warn("bot 已經起來、第一則已送出，後面等啟動的訊息卻改不成等 idle：仍留在佇列", "turn", first.ID, "error", err)
+		return
+	}
+	for _, id := range changed {
+		s.d.Messages.EmitTurn(ctx, id)
+	}
+}
+
 func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, turn db.Turn, conv, text string) error {
 	botID := bot.ID
 	s.d.Messages.EmitTurn(ctx, turn.ID)
@@ -478,6 +495,9 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 		text = *freshText
 	}
 	result, err := s.d.Delivery.DeliverQueuedPrompt(ctx, client, run, bot, text, waitedForLog)
+	if err != nil || result.Kind != NotAttempted || !result.Retry {
+		s.waitersBecomeQueued(ctx, turn)
+	}
 	record := DeliveryRecord{Stored: "unknown", AutoResend: true}
 	delivery := "unknown"
 	closeFailed := func(note, context string) error {

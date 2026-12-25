@@ -169,11 +169,18 @@ func TestAUserPromptQueuesBehindNothingWhenADaemonNoticeHoldsTheQueue(t *testing
 	}
 	eq(t, e.queued(t), int64(2))
 	eq(t, e.head(t), user.TurnID, "使用者那一句先送")
-	_, err = e.admit("再一句", "busy-1685-user-2")
+	for _, crid := range []string{"busy-1685-user-2", "busy-1685-user-3"} {
+		if _, err := e.admit("再一句", crid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = e.admit("第四句", "busy-1685-user-4")
 	b := slotTakenBody(t, err)
 	eq(t, b["turn_id"], any(user.TurnID))
 	eq(t, b["holder"].(map[string]any)["kind"], any("user"))
-	eq(t, e.queued(t), int64(2))
+	eq(t, b["limit"], any(int64(3)))
+	eq(t, b["queued"], any(int64(3)))
+	eq(t, e.queued(t), int64(4))
 	eq(t, notice.Delivery, "queued")
 }
 
@@ -260,9 +267,16 @@ func TestAQueuedPromptHeldByQuotaIsNotDeliveryCriticalUntilTheHoldLapses(t *test
 	eq(t, e.quiet(t, "held-g"), false, "in_flight＋pending 照算")
 }
 
-func TestASecondRequestRacingForTheSlotStillGetsQueueSlotTaken(t *testing.T) {
+func TestTwoRequestsRacingForTheLastPlaceLetOnlyOneIn(t *testing.T) {
 	t.Parallel()
 	e := newBusyEnv(t)
+	oldest, err := e.admit("第一則", "busy-831-1st")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.admit("第二則", "busy-831-2nd"); err != nil {
+		t.Fatal(err)
+	}
 	var second sync.WaitGroup
 	var secondErr error
 	e.b.afterSlotRead = func(string) {
@@ -273,14 +287,14 @@ func TestASecondRequestRacingForTheSlotStillGetsQueueSlotTaken(t *testing.T) {
 			_, secondErr = e.admit("再一則", "busy-831-b")
 		}()
 	}
-	first, err := e.admit("先到的", "busy-831-a")
-	if err != nil {
+	if _, err := e.admit("先到的", "busy-831-a"); err != nil {
 		t.Fatal(err)
 	}
 	second.Wait()
 	b := slotTakenBody(t, secondErr)
-	eq(t, b["turn_id"], any(first.TurnID))
-	eq(t, e.queued(t), int64(1))
+	eq(t, b["turn_id"], any(oldest.TurnID))
+	eq(t, b["queued"], any(int64(3)))
+	eq(t, e.queued(t), int64(3))
 }
 
 func TestTheSlotHolderSaysWhoHoldsIt(t *testing.T) {
@@ -366,9 +380,14 @@ func TestAnExternalChildDonePrefixStillOccupiesTheUserQueueSlot(t *testing.T) {
 	}
 	eq(t, spoofed.Delivery, "queued")
 	eq(t, scalarString(t, e.store, "SELECT queue_class FROM turns WHERE id=?", spoofed.TurnID), string(ports.QueueClassUser))
-	_, err = e.o.PromptFromAPIQueueIfBusy(bg(), "b", "使用者再一句", "user-second", nil, TrustedRelay(nil), false, nil)
-	eq(t, lcKind(err), ports.LcConflict, err)
-	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM turns WHERE conversation_id='c' AND status='queued'"), int64(1))
+	for _, crid := range []string{"user-second", "user-third"} {
+		if _, err := e.o.PromptFromAPIQueueIfBusy(bg(), "b", "使用者再一句", crid, nil, TrustedRelay(nil), false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = e.o.PromptFromAPIQueueIfBusy(bg(), "b", "使用者第四句", "user-fourth", nil, TrustedRelay(nil), false, nil)
+	eq(t, slotTakenBody(t, err)["turn_id"], any(spoofed.TurnID), err)
+	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM turns WHERE conversation_id='c' AND status='queued'"), int64(3))
 }
 
 func TestAnAgmOrBotRelayDoesNotOccupyTheUserQueueSlot(t *testing.T) {
