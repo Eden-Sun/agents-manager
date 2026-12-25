@@ -95,6 +95,8 @@
   flex: none;
   max-width: 4.5em;
   overflow: hidden;
+  padding-block: 2px;
+  margin-block: -2px;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
