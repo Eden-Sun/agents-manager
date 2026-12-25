@@ -76,7 +76,7 @@ func TestSendNowOfTheMiddleOneLeavesTheOthersQueuedAndARefusalPutsItBackInTheMid
 	eq(t, body["requeued"], any(true), body)
 	eq(t, e.userQueue(t), "A,B,C")
 	requeued := ports.TurnID(body["requeued_turn_id"].(string))
-	eq(t, requeued != ids[1], true)
+	eq(t, requeued, ids[1])
 
 	exec(t, e.store, "INSERT INTO turns (id, conversation_id, origin, status, delivery, queue_class, created_at, prompt_text, awaits_idle) VALUES ('extra','c','web','queued','pending','user','2026-01-01T00:00:04.000Z','D',1)")
 	_, err = e.o.SendQueuedTurnNow(bg(), requeued, "r")

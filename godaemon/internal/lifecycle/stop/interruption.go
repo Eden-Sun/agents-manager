@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
@@ -513,7 +514,7 @@ func (s *Service) AdoptTurnsOfEndedRuns(ctx context.Context, boot string) bool {
 const unboundSendNowUnknown = "插隊送出途中 daemon 停了：送出鍵有沒有生效不知道。正在跑的那一回合沒有被收掉；這一句若真的送出去了，回覆會以外部回合出現。"
 
 func (s *Service) AdoptUnboundSendNows(ctx context.Context, boot string) bool {
-	rows, err := s.queryStrings(ctx, 3, "SELECT t.id, t.conversation_id, c.bot_id FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE t.status = 'in_flight' AND t.run_id IS NULL AND t.created_at <= ?", boot)
+	rows, err := s.queryStrings(ctx, 4, "SELECT t.id, t.conversation_id, c.bot_id, CAST(t.claimed_from_queue AS TEXT) FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE t.status = 'in_flight' AND t.run_id IS NULL AND t.created_at <= ?", boot)
 	if err != nil {
 		slog.Warn("could not look for send-now turns left unbound by a restart", "error", err)
 		return false
@@ -521,10 +522,53 @@ func (s *Service) AdoptUnboundSendNows(ctx context.Context, boot string) bool {
 	done := true
 	for _, row := range rows {
 		turn, conv, bot := row[0], row[1], row[2]
-		ok := s.withAdoptableBot(ctx, bot, func(ctx context.Context) bool { return s.adoptUnbound(ctx, turn, conv, bot) })
+		ok := s.withAdoptableBot(ctx, bot, func(ctx context.Context) bool {
+			if row[3] == "1" {
+				return s.adoptReplaced(ctx, turn, conv, bot)
+			}
+			return s.adoptUnbound(ctx, turn, conv, bot)
+		})
 		done = done && ok
 	}
 	return done
+}
+
+const ReplacedUnknownNote = "現在插入的途中沒能記下結果：這一則不再排隊，不知道有沒有送出去。請先看終端再決定要不要重送。"
+
+func (s *Service) adoptReplaced(ctx context.Context, turn, conv, bot string) bool {
+	var note *db.Message
+	err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
+		held, err := turnctl.HeldForSendNow(ctx, q, turn)
+		if err != nil || !held {
+			return err
+		}
+		recorded, err := turnctl.SendNowReplacementRecorded(ctx, q, turn)
+		if err != nil {
+			return err
+		}
+		if _, err := db.FailInFlightTurn(ctx, q, turn, db.FailKeepDelivery); err != nil {
+			return err
+		}
+		delivery := "failed"
+		if !recorded {
+			delivery = "unknown"
+		}
+		if _, err := q.ExecContext(ctx, "UPDATE turns SET delivery=?, next_flush_at=NULL WHERE id=?", delivery, turn); err != nil || recorded {
+			return err
+		}
+		m, err := messages.InsertTx(ctx, q, systemNote(conv, turn, ReplacedUnknownNote))
+		note = &m
+		return err
+	})
+	if err != nil {
+		slog.Warn("could not close a queued message whose send-now a restart cut off", "turn", turn, "error", err)
+		return false
+	}
+	if note != nil {
+		s.d.Events.EmitMessageAdded(ctx, bot, *note)
+	}
+	s.d.Events.EmitTurn(ctx, turn)
+	return true
 }
 
 func (s *Service) adoptUnbound(ctx context.Context, turn, conv, bot string) bool {

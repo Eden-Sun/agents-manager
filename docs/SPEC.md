@@ -1719,9 +1719,10 @@ marker 列與框的邊之間多出任何一列（含空白列）、marker 後多
 使用者 lane 的 3 則：
 - **上限**在寫入 turn 的同一個交易裡由 `turnctl.AdmitQueued` 檢查，回合中送出、bot 沒在跑時先收下、排程入列都走它；第 4 則回 409 `queue_slot_taken`（帶 `limit`、`queued`、最舊那則的 `turn_id`）。排程照舊只在佇列全空時入列，否則這次執行等著（`bot_busy`）。
 - **順序**是先進先出，一則一個回合，不合併；最舊那則在等重試（`next_flush_at`）或等額度時，後面的跟著等。前一則的回合結束、失敗、撤回或放棄時，下一則自己接著送。
-- **還有人排著時**，帶 `queue_if_busy` 的新訊息即使 bot 閒著也排到最後，不插隊。
-- **放回**：認領後沒打字而放回的，與「現在插入」被拒而放回的，都沿用原本的 `created_at` 回到原位，不看上限（可能短暫有 4 則），不會因此失敗或遺失。
-- **等啟動的幾則**：第一則送出後，同 lane 其餘的由 `awaits_start` 改成 `awaits_idle`，之後與回合中送出的訊息同一套規則（run 結束就撤銷、可以現在插入）。第一則還沒送出前都維持等啟動。
+- **還有人排著時**，帶 `queue_if_busy` 的新訊息即使 bot 閒著也排到最後，不插隊。relay 與 daemon 通知也一樣：使用者 lane 還有人排著（包括最舊那則在等重試）就先進自己的 lane，排在使用者後面；自己的 lane 仍只有一則，滿了照舊 409。
+- **放回**：認領後沒打字而放回的，與「現在插入」被拒而放回的，都是同一筆 turn 回到原位（id 與 `created_at` 不變，時間相同也不換順序），不看上限（可能短暫有 4 則），不會因此失敗或遺失。
+- **等啟動的幾則**：第一則送出後，同 lane 其餘的由 `awaits_start` 改成 `awaits_idle`，之後與回合中送出的訊息同一套規則（run 結束就撤銷、可以現在插入）。這個改動跟「第一則送到了、或可能送到了」的紀錄在同一個交易（`turnctl.WaitersFollowTurn`），送達不明算送到。確定一個字都沒打（可重試或不可重試）時其餘的維持等啟動，下一則照順序送。daemon 中途停掉時，由開機復原（`reconcile.Recovery`）與 run 結束（`runstate.Transition`，同一個交易）在撤孤兒與自動啟動之前補完；只看同一個 run 送過的等啟動訊息，舊 run 的不影響後來等啟動的。
+- **現在插入的保留**：新的回合（或 steer 帳）寫入的同一個交易裡，原本那則由 `queued` 改成保留中（`in_flight`、`run_id` 空、`claimed_from_queue=1`），flush 領不到它。確定沒送出就在撤掉新回合的同一個交易裡改回 `queued`、附件掛回原訊息；送出或結果不明就收成 `failed`。daemon 在中間停掉時，開機把保留中的收掉、不重送：新的那一則已有紀錄就收成 `failed`，沒有就 `delivery='unknown'` 並留一則說明請使用者看終端。
 - **停止、刪除、run 結束**：每一則各自照單則的規則處理，各留一則 system 說明。
 - **agy 等背景工作時的插話**：最舊那則插進去後，15 秒後再看下一則。
 - 「現在插入」較新的一則之後，較舊的才送出，所以「這個 run 目前的回合」先看 in_flight，沒有才取 `created_at` 最新的一筆（`db.CurrentTurnOfRunSQL`，選單與終端錯誤的歸屬用它）。
@@ -1783,7 +1784,7 @@ cancel 撤掉的是還沒送出的那則時，review 回應不再帶「turn 還�
 舊 DB 升級時，只把訊息來源為 daemon sentinel 的 queued 列歸入 daemon lane；其他有 relay metadata 的列歸 relay，沒有的歸 user。舊資料的通知前綴不能證明來源，原本 queued 列全部保留。
 **回合中送出**（issue #733）：web 的 `POST /prompt` 帶 `queue_if_busy:true`。bot 有 in-flight turn 或 agent 尚未 idle 時，daemon 在 bot 鎖內把一筆 `origin:"web"`、`delivery:"pending"`、`awaits_idle=1` 的 queued turn、user message 與附件綁定寫進同一個交易，commit 後回 `200 {delivery:"queued",turn_id,message_id}`；使用者 lane 每顆 bot 最多排 3 則，排滿再送回 `409 {reason:"queue_slot_taken",limit:3,queued:3,turn_id,holder}`，不改動原佇列。AGM／bot relay 與 daemon 通知各在自己的 lane，不擋使用者，並由使用者先 flush（#1685）。舊版未帶 `queue_if_busy` 的呼叫仍維持原本 409 行為。
 這一則完全由 daemon 保存；`GET /api/state` 的 `queued_turns`（使用者 lane 全部）與 `queued_turn`（下一個送出的一筆）、訊息／turn 頁與 socket 更新讓任何網址、分頁或裝置投影同一筆，不以瀏覽器記憶體或 `am.drafts` 當佇列。composer 顯示「已排隊，Bot 這回合結束後會自動送出」與原文，提供「撤回並放回」；撤回走 `POST /api/turns/{id}/withdraw`，daemon 只在 flush 尚未領走時回原文及附件 id，標 failed 並寫 system 說明，前端把原文和已上傳附件卡片放回輸入列。flush 已領走、turn 成為 `in_flight` 時回 409，前端更新狀態並說明可能已送出，不把文字再塞回輸入框。
-這顆 bot 能插隊送出（`run.send_now_supported`）時，「已排隊」那列另有「現在插入」（#2592）：`POST /api/turns/{id}/send-now` 帶目前 run 的 id，daemon 在同一個 bot 鎖內確認這則仍在使用者 lane 排著、run 沒換、能插隊，才照撤回的方式撤下它，再把同一段原文與附件走既有 `send_now` 送出（會 steer 的 bot 就 steer）。這則已被 flush 領走、撤回或 run 已換就 409、什麼都不動，網頁重新抓狀態；送出路徑沒打任何字就失敗時放回使用者 lane，打過字（或結果不明）就照 `send_now` 的收尾，不會重送。不新增 turn 狀態。
+這顆 bot 能插隊送出（`run.send_now_supported`）時，「已排隊」那列另有「現在插入」（#2592）：`POST /api/turns/{id}/send-now` 帶目前 run 的 id，daemon 在同一個 bot 鎖內確認這則仍在使用者 lane 排著、run 沒換、能插隊，才把同一段原文與附件走既有 `send_now` 送出（會 steer 的 bot 就 steer），並在新回合寫入的同一個交易裡把原本那則保留起來、送出後收掉。這則已被 flush 領走、撤回或 run 已換就 409、什麼都不動，網頁重新抓狀態；送出路徑沒打任何字就失敗時，原本那則留在（或回到）使用者 lane 的原位，打過字（或結果不明）就照 `send_now` 的收尾，不會重送。不新增 turn 狀態。
 `queued` 的 `turn_updated` 不算回合完成（不然未讀先多一，真正完成那次又被同一個 turn id 去重吃掉）。重連、`resync` 與初次載入依 daemon state／turns／messages 重建這條狀態；前端不再 flush 或重送本機的 `queuedSends`。
 **單顆重啟連點會合併**（`restart_coalesce`，`POST /bots/{id}/restart`）：兩個請求本來會在 bot 鎖裡排隊、各重啟一次，剛起好的新 run 馬上又被收掉（`agent.start` 三次）。同一顆 bot、同樣的重啟種類**仍在進行中**，後來的等它做完、回同一個 `run_id`（回應多 `coalesced:true`）；做完之後再來的是新的一次（改設定後馬上重啟必須套用新設定，所以沒有「剛做完」窗口）；種類不同照做；領頭的失敗，等著的自己重試。web 的三個重啟鈕（⟳ 徽章、設定面板、更新徽章）共用 store 的 `busy['restart:<id>']`，任何一處在重啟，其他的也 disable。
 **handler 脫離請求**（#1355、#1356、#1357、#1358、#1359、#1360、#1422、#1425）：start／stop／restart／fork／promote 的 handler 把工作交給 `api::detach`，同 #1065 的刪除：工作在自己的 task 裡跑完，handler 只等結果。client 斷線（handler future 被 drop）不會讓 run 停在 starting／stopping、restart intent 或 promote intent 停在 pending／running、fork 停在 planned；鎖（bot 鎖、`FORK_LOCK`、`restart_coalesce` 的 lead）跟著工作一起放。fork 另外在建 bot 之前擋已移交的專案（`handed_off`），連同冪等重送也擋（#1422：移交之前記下的操作，移交之後重送一樣 409，不寫 config）。promote 在複製對話、停 child 之前就擋已移交的專案（#1425）。

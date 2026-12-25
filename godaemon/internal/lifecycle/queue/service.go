@@ -134,6 +134,7 @@ type Service struct {
 	unresolved   map[ports.TurnID]ports.MonoTime
 	started      time.Time
 	flushWaiting map[ports.BotID]bool
+	untyped      untypedTurns
 
 	beforeClaim      func(ports.BotID)
 	afterQuotaLookup func(ports.BotID)

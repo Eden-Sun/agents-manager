@@ -127,10 +127,6 @@ func (f *orchFakes) QueueAwaitingIdle(_ context.Context, _ string, _ ports.BotID
 	f.note("busy.queue|" + crid)
 	return ports.PromptOut{TurnID: "q-" + crid, Delivery: "queued"}, nil
 }
-func (f *orchFakes) RequeueInPlace(_ context.Context, _ string, _ ports.BotID, _, _, crid string, _ RelaySrc, _ []Attachment, queuedAt string) (ports.PromptOut, error) {
-	f.note("busy.requeue|" + queuedAt)
-	return ports.PromptOut{TurnID: "q-" + crid, Delivery: "queued"}, nil
-}
 func (f *orchFakes) ScheduleFlushQueued(ports.BotID) { f.flushes = append(f.flushes, "queued") }
 func (f *orchFakes) ScheduleFlushRetry(_ ports.BotID, after time.Duration) {
 	f.flushes = append(f.flushes, "retry:"+after.String())
@@ -154,7 +150,7 @@ func (f *orchFakes) Clear(context.Context, Client, db.Run, db.Bot, string, bool)
 func (f *orchFakes) WithDraft(_ context.Context, _ Client, _ db.Run, _ db.Bot, err error) error {
 	return err
 }
-func (f *orchFakes) Steer(_ context.Context, _ ports.BotLockGuard, _ Client, _ db.Run, _ db.Bot, _ db.Turn, _, _, crid string, _ queue.Mode, _ []Attachment, _ RelaySrc) (ports.PromptOut, error) {
+func (f *orchFakes) Steer(_ context.Context, _ ports.BotLockGuard, _ Client, _ db.Run, _ db.Bot, _ db.Turn, _, _, crid string, _ queue.Mode, _ []Attachment, _ RelaySrc, _ string) (ports.PromptOut, error) {
 	f.note("steer|" + crid)
 	return f.steerOut, nil
 }
@@ -212,7 +208,7 @@ func newOrchEnv(t *testing.T, kind string, seed ...string) *orchEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sf := &storeFakes{}
+	sf := &storeFakes{replacedIn: store}
 	p, err := NewPrompts(StoreDeps{Store: store, Clock: &autoClock{}, Tasks: sf, Emit: sf, Turns: sf, Owed: sf, Images: sf, Fast: true})
 	if err != nil {
 		t.Fatal(err)

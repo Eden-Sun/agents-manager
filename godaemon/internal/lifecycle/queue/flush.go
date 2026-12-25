@@ -383,7 +383,11 @@ func (s *Service) claimAndDeliver(ctx context.Context, p *flushPass) error {
 		s.beforeClaim(p.bot)
 	}
 	ctx = context.WithoutCancel(ctx)
+	s.untyped.add(p.turn.ID)
 	outcome, claimed, err := s.claimForFlush(ctx, p.owner, p.run, p.turn.ID, p.awaitsIdle)
+	if err != nil || !claimed || outcome.Kind != turnctl.Applied {
+		s.untyped.remove(p.turn.ID)
+	}
 	if err != nil {
 		return err
 	}
@@ -426,25 +430,13 @@ func (s *Service) claimForFlush(ctx context.Context, bot db.Bot, run db.Run, tur
 	return out, false, nil
 }
 
-func (s *Service) waitersBecomeQueued(ctx context.Context, first db.Turn) {
-	if first.AwaitsStart != 1 || first.QueueClass != ports.QueueClassUser.String() {
-		return
-	}
-	var changed []string
-	if err := s.d.Store.Write(ctx, func(q db.CoreConn) (err error) {
-		changed, err = turnctl.WaitingUserTurnsNowWaitForIdle(ctx, q, first.ConversationID)
-		return err
-	}); err != nil {
-		slog.Warn("bot 已經起來、第一則已送出，後面等啟動的訊息卻改不成等 idle：仍留在佇列", "turn", first.ID, "error", err)
-		return
-	}
-	for _, id := range changed {
-		s.d.Messages.EmitTurn(ctx, id)
-	}
-}
-
-func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, turn db.Turn, conv, text string) error {
+func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, turn db.Turn, conv, text string) (failed error) {
 	botID := bot.ID
+	defer func() {
+		if failed == nil {
+			s.untyped.remove(turn.ID)
+		}
+	}()
 	s.d.Messages.EmitTurn(ctx, turn.ID)
 
 	if held, unreadable := s.windowState(ctx); held != nil || unreadable {
@@ -494,9 +486,12 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 	if freshText != nil && strings.TrimSpace(*freshText) != "" {
 		text = *freshText
 	}
+	s.untyped.remove(turn.ID)
 	result, err := s.d.Delivery.DeliverQueuedPrompt(ctx, client, run, bot, text, waitedForLog)
-	if err != nil || result.Kind != NotAttempted || !result.Retry {
-		s.waitersBecomeQueued(ctx, turn)
+	var herdrErr *herdr.HerdrError
+	refused := err != nil && errors.As(err, &herdrErr) && herdrErr.Code == "agent_blocked"
+	if refused || err == nil && result.Kind == NotAttempted {
+		s.untyped.add(turn.ID)
 	}
 	record := DeliveryRecord{Stored: "unknown", AutoResend: true}
 	delivery := "unknown"
@@ -506,9 +501,8 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 		}
 		return nil
 	}
-	var herdrErr *herdr.HerdrError
 	switch {
-	case err != nil && errors.As(err, &herdrErr) && herdrErr.Code == "agent_blocked":
+	case refused:
 		return closeFailed("delivery failed: "+err.Error(), "herdr 拒收了排隊的 prompt，回合卻收不成 failed（記成欠著）")
 	case err != nil:
 		slog.Warn("queued prompt delivery unknown", "bot", botID, "error", err)

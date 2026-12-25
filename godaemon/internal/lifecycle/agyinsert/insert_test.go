@@ -492,3 +492,12 @@ func TestNewInserterNeedsItsCollaborators(t *testing.T) {
 		t.Fatal("missing deps must be refused")
 	}
 }
+
+func TestInsertingTheFirstStartupMessageLetsTheRestWaitForIdle(t *testing.T) {
+	f := newIfx(t, "UPDATE turns SET awaits_start=1 WHERE id='q1';"+
+		"INSERT INTO turns (id, conversation_id, origin, status, delivery, awaits_start, created_at) VALUES ('q2','c','web','queued','pending',1,'t3');")
+	f.insert()
+	if f.count("SELECT COUNT(*) FROM turns WHERE id='q2' AND status='queued' AND awaits_start=0 AND awaits_idle=1") != 1 {
+		t.Fatal("still waiting for a start")
+	}
+}

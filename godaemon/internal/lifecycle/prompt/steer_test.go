@@ -393,7 +393,7 @@ func TestASteerWithoutTheBotLockTypesNothing(t *testing.T) {
 	e := newClaudeSteer(t)
 	run := fetchRun(t, e.store, "r")
 	bot := fetchBot(t, e.store, "b")
-	_, err := e.s.Steer(bg(), nil, e.client, run, bot, db.Turn{ID: "busy"}, "x", "x", "no-lock", queue.ClaudeSteer, nil, TrustedRelay(nil))
+	_, err := e.s.Steer(bg(), nil, e.client, run, bot, db.Turn{ID: "busy"}, "x", "x", "no-lock", queue.ClaudeSteer, nil, TrustedRelay(nil), "")
 	eq(t, err != nil, true)
 	eq(t, e.sf.presses, 0)
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM codex_steers"), int64(0))

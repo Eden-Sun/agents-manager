@@ -53,9 +53,10 @@ func TestAQueuedSendNowThatCannotTypeAnythingPutsTheTextBackInTheQueue(t *testin
 	body := lcBody(t, err)
 	eq(t, body["requeued"], any(true), body)
 	eq(t, body["detail"], any("resume_unverified"), body)
-	eq(t, e.f.called("busy.requeue|2026-01-01T00:00:01.000Z"), 1, e.f.calls)
+	eq(t, body["requeued_turn_id"], any("q"), body)
 	eq(t, strings.Join(e.f.flushes, ","), "queued")
-	eq(t, e.queuedStatus(t), "failed")
+	eq(t, e.queuedStatus(t), "queued")
+	eq(t, scalarString(t, e.store, "SELECT group_concat(role) FROM messages WHERE turn_id='q'"), "user", "沒有送出就不留說明")
 	e.noDelivery(t)
 }
 
@@ -95,16 +96,21 @@ func TestSendingAnUnknownTurnNowIsNotFound(t *testing.T) {
 func TestASteeringBotTakesTheQueuedTurnAsASteer(t *testing.T) {
 	t.Parallel()
 	e := newOrchEnv(t, "codex", queuedUserSeed, "UPDATE runs SET codex_instant_interrupt=1 WHERE id='r';")
-	e.busy(t)
 	e.f.codexOn = true
-	label := "steered"
-	e.f.steerOut = ports.PromptOut{TurnID: "busy", MessageID: "m-steer", Delivery: "ok", SendNow: &label}
+	sf := &steerFakes{store: e.store}
+	s, err := NewSteerer(SteerDeps{Store: e.store, Delivery: e.f, ClaudeSteer: sf, Draft: e.f, Supplements: sf, Attach: e.f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.o.d.Steer = s
+	e.busy(t)
 	out, err := e.o.SendQueuedTurnNow(bg(), "q", "r")
 	if err != nil {
 		t.Fatal(err)
 	}
 	eq(t, out.TurnID+"|"+*out.SendNow, "busy|steered")
-	eq(t, e.f.called("steer|"), 1, e.f.calls)
+	eq(t, e.f.called("execute|"), 1, e.f.calls)
 	eq(t, e.f.called("sendnow")+e.f.called("busy.queue"), 0, e.f.calls)
 	eq(t, e.queuedStatus(t), "failed")
+	eq(t, scalarString(t, e.store, "SELECT group_concat(content) FROM messages WHERE turn_id='q' AND role='system'"), queuedSendNowNote)
 }

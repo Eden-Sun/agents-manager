@@ -25,7 +25,12 @@ type ExitProof struct {
 }
 
 func (s *Service) endRun(ctx context.Context, run ports.RunID, from ...string) (moved bool, err error) {
+	s.untyped.mu.Lock()
+	defer s.untyped.mu.Unlock()
 	err = s.d.Store.Write(ctx, func(q db.CoreConn) error {
+		if err := s.untyped.recordLocked(ctx, q, run); err != nil {
+			return err
+		}
 		m, err := runstate.Transition(ctx, q, run, from, "exited", nil)
 		moved = m == runstate.Applied
 		return err

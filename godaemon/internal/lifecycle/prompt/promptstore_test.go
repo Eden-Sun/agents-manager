@@ -20,14 +20,15 @@ type event struct {
 }
 
 type storeFakes struct {
-	mu        sync.Mutex
-	events    []event
-	changed   []string
-	closed    []string
-	closeErr  error
-	tasks     []func(context.Context)
-	images    []string
-	delivered []string
+	replacedIn *db.CoreStore
+	mu         sync.Mutex
+	events     []event
+	changed    []string
+	closed     []string
+	closeErr   error
+	tasks      []func(context.Context)
+	images     []string
+	delivered  []string
 }
 
 func (f *storeFakes) Emit(_ context.Context, kind string, payload any) error {
@@ -43,6 +44,14 @@ func (f *storeFakes) TurnChanged(_ context.Context, turn ports.TurnID) error {
 }
 func (f *storeFakes) Closed(_ context.Context, _ ports.BotID, turn ports.TurnID, delivery, note string) (bool, error) {
 	f.closed = append(f.closed, string(turn)+"|"+delivery+"|"+note)
+	if f.replacedIn != nil && f.closeErr == nil {
+		if err := f.replacedIn.Write(testCtx, func(q db.CoreConn) error {
+			_, err := q.ExecContext(testCtx, "UPDATE turns SET status='failed', delivery=? WHERE id=? AND status='in_flight' AND run_id IS NULL AND claimed_from_queue=1", delivery, turn)
+			return err
+		}); err != nil {
+			return false, err
+		}
+	}
 	return f.closeErr == nil, f.closeErr
 }
 func (f *storeFakes) Delivered(_ context.Context, _ ports.BotID, turn ports.TurnID, rec stop.DeliveryRecord) error {

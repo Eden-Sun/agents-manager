@@ -129,14 +129,6 @@ func userQueueFull(err error) *ports.LcError {
 	return lcConflict(queueSlotTaken, full.Body())
 }
 
-func (b *BusySender) QueueAwaitingIdle(ctx context.Context, conv string, bot ports.BotID, text, deliver, crid string, relay RelaySrc, files []Attachment) (ports.PromptOut, error) {
-	return b.queueAwaiting(ctx, conv, bot, text, deliver, crid, relay, files, "")
-}
-
-func (b *BusySender) RequeueInPlace(ctx context.Context, conv string, bot ports.BotID, text, deliver, crid string, relay RelaySrc, files []Attachment, queuedAt string) (ports.PromptOut, error) {
-	return b.queueAwaiting(ctx, conv, bot, text, deliver, crid, relay, files, queuedAt)
-}
-
 func (b *BusySender) takeSlot(ctx context.Context, q db.CoreConn, conv string, class ports.QueueClass) (string, error) {
 	if class == ports.QueueClassUser {
 		return "", turnctl.AdmitQueued(ctx, q, conv, class)
@@ -144,20 +136,14 @@ func (b *BusySender) takeSlot(ctx context.Context, q db.CoreConn, conv string, c
 	return firstID(ctx, q, awaitingSlotSQL, conv, string(class))
 }
 
-func (b *BusySender) queueAwaiting(ctx context.Context, conv string, bot ports.BotID, text, deliver, crid string, relay RelaySrc, files []Attachment, putBackAt string) (ports.PromptOut, error) {
+func (b *BusySender) QueueAwaitingIdle(ctx context.Context, conv string, bot ports.BotID, text, deliver, crid string, relay RelaySrc, files []Attachment) (ports.PromptOut, error) {
 	turnID, msgID, now := db.NewULID(), db.NewULID(), db.Now()
-	queuedAt := now
-	if putBackAt != "" {
-		queuedAt = putBackAt
-	}
 	var existing string
 	var insertErr error
 	err := b.d.Store.Write(ctx, func(q db.CoreConn) error {
 		var err error
-		if putBackAt == "" {
-			if existing, err = b.takeSlot(ctx, q, conv, relay.QueueClass); err != nil {
-				return err
-			}
+		if existing, err = b.takeSlot(ctx, q, conv, relay.QueueClass); err != nil {
+			return err
 		}
 		if b.afterSlotRead != nil {
 			b.afterSlotRead(conv)
@@ -165,7 +151,7 @@ func (b *BusySender) queueAwaiting(ctx context.Context, conv string, bot ports.B
 		if existing != "" {
 			return errSlotTaken
 		}
-		if _, err := q.ExecContext(ctx, awaitingTurnSQL, turnID, conv, crid, string(relay.QueueClass), queuedAt, deliver); err != nil {
+		if _, err := q.ExecContext(ctx, awaitingTurnSQL, turnID, conv, crid, string(relay.QueueClass), now, deliver); err != nil {
 			insertErr = err
 			return err
 		}

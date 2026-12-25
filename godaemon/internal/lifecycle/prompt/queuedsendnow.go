@@ -4,29 +4,33 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/panetext"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
 	queuedSendNowNote = "改成現在插入：這一則不再排隊，改用插隊送出，送出的是下面那一則。"
-	queuedUserTurnSQL = "SELECT t.status, t.queue_class, t.awaits_idle, t.awaits_start, t.conversation_id, t.created_at, m.content, m.attachments_json, m.reply_quote_json, m.relay_from\n" +
+	queuedUserTurnSQL = "SELECT t.status, t.queue_class, t.awaits_idle, t.awaits_start, m.content, m.attachments_json, m.reply_quote_json, m.relay_from\n" +
 		"           FROM turns t JOIN messages m ON m.turn_id = t.id AND m.role = 'user' WHERE t.id = ? ORDER BY m.created_at, m.rowid LIMIT 1"
-	admittedSendSQL = "SELECT (SELECT COUNT(*) FROM turns WHERE conversation_id = ? AND client_request_id = ?) + (SELECT COUNT(*) FROM codex_steers WHERE bot_id = ? AND client_request_id = ?)"
-	turnNotQueued   = "turn_not_queued"
-	sendNowFailed   = "send_now_failed"
+	replacedNoteSQL     = "SELECT id FROM messages WHERE turn_id=? AND role='system' AND content=?"
+	dropReplacedNoteSQL = "DELETE FROM messages WHERE turn_id=? AND role='system' AND content=?"
+	attachBackSQL       = "UPDATE attachments SET message_id=(SELECT id FROM messages WHERE turn_id=? AND role='user' ORDER BY created_at, rowid LIMIT 1) WHERE message_id=?"
+	turnNotQueued       = "turn_not_queued"
+	sendNowFailed       = "send_now_failed"
 )
 
 type queuedUserTurn struct {
-	id, conv, text string
-	queuedAt       string
-	attachments    []string
-	reply          *string
+	text        string
+	attachments []string
+	reply       *string
 }
 
 func (o *Orchestrator) SendQueuedTurnNow(ctx context.Context, turn, expectRun string) (ports.PromptOut, error) {
@@ -69,11 +73,11 @@ func notQueuedUserTurn(turn, status string) *ports.LcError {
 }
 
 func (o *Orchestrator) queuedUserTurn(ctx context.Context, turn string) (*queuedUserTurn, error) {
-	var status, class, conv, queuedAt, content string
+	var status, class, content string
 	var awaitsIdle, awaitsStart int64
 	var encoded, reply, from sql.NullString
 	err := o.d.Store.Read(func(q db.CoreConn) error {
-		return queryRow(ctx, q, queuedUserTurnSQL, []any{turn}, &status, &class, &awaitsIdle, &awaitsStart, &conv, &queuedAt, &content, &encoded, &reply, &from)
+		return queryRow(ctx, q, queuedUserTurnSQL, []any{turn}, &status, &class, &awaitsIdle, &awaitsStart, &content, &encoded, &reply, &from)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notQueuedUserTurn(turn, "")
@@ -84,7 +88,7 @@ func (o *Orchestrator) queuedUserTurn(ctx context.Context, turn string) (*queued
 	if status != "queued" || class != string(ports.QueueClassUser) || awaitsIdle != 1 || awaitsStart != 0 || from.Valid {
 		return nil, notQueuedUserTurn(turn, status)
 	}
-	out := &queuedUserTurn{id: turn, conv: conv, text: content, queuedAt: queuedAt, attachments: []string{}}
+	out := &queuedUserTurn{text: content, attachments: []string{}}
 	if reply.Valid {
 		out.reply = &reply.String
 	}
@@ -134,55 +138,80 @@ func (o *Orchestrator) sendQueuedTurnNowLocked(ctx context.Context, guard ports.
 			return ports.PromptOut{}, lcConflict("send_now_refused", map[string]any{"turn_id": turn, "send_now_refused": refused.Code(), "send_now_message": refused.Message()})
 		}
 	}
-	var revoked *queue.Revoked
-	if err := o.d.Store.Write(ctx, func(q db.CoreConn) (err error) {
-		revoked, err = queue.RevokeQueuedTurnTx(ctx, q, turn, queuedSendNowNote)
-		return err
-	}); err != nil {
-		return ports.PromptOut{}, lcUp(err)
-	}
-	if revoked == nil {
-		return ports.PromptOut{}, notQueuedUserTurn(turn, "")
-	}
-	o.d.Prompts.PublishPromptMessage(ctx, bot.ID, revoked.Message.ID)
-	if err := o.d.Prompts.d.Turns.TurnChanged(ctx, ports.TurnID(turn)); err != nil {
-		return ports.PromptOut{}, lcUp(err)
-	}
 	relay := TrustedRelay(nil)
 	relay.ReplyJSON = queued.reply
-	crid := db.NewULID()
-	out, sendErr := o.innerLocked(ctx, guard, PromptRequest{BotID: bot.ID, Text: queued.text, ClientRequestID: crid, AttachmentIDs: queued.attachments, Relay: relay, SendNow: true}, nil)
-	if sendErr == nil {
-		return out, nil
+	out, sendErr := o.innerLocked(ctx, guard, PromptRequest{BotID: bot.ID, Text: queued.text, ClientRequestID: turnctl.SendNowRequestID(turn),
+		AttachmentIDs: queued.attachments, Relay: relay, SendNow: true, Replaces: turn}, nil)
+	var held bool
+	if err := o.d.Store.Read(func(q db.CoreConn) (err error) {
+		held, err = turnctl.HeldForSendNow(ctx, q, turn)
+		return err
+	}); err != nil {
+		slog.Warn("could not read whether a send-now took its queued message; treating it as taken", "turn", turn, "error", err)
+		held = true
 	}
-	var admitted int64
-	if err := o.d.Store.Read(func(q db.CoreConn) error {
-		return queryRow(ctx, q, admittedSendSQL, []any{queued.conv, crid, bot.ID, crid}, &admitted)
-	}); err != nil || admitted > 0 {
-		return ports.PromptOut{}, sendErr
+	if held {
+		o.closeReplaced(ctx, bot.ID, turn)
+	} else if sendErr != nil {
+		o.d.Flush.ScheduleFlushQueued(ports.BotID(bot.ID))
+		return ports.PromptOut{}, lcConflict(sendNowFailed, map[string]any{"turn_id": turn, "detail": sendNowCause(sendErr), "requeued": true, "requeued_turn_id": turn})
 	}
-	return ports.PromptOut{}, o.requeueAfterSendNow(ctx, bot, *queued, crid, relay, sendErr)
+	return out, sendErr
 }
 
-func (o *Orchestrator) requeueAfterSendNow(ctx context.Context, bot db.Bot, queued queuedUserTurn, crid string, relay RelaySrc, cause error) error {
-	body := map[string]any{"turn_id": queued.id, "detail": sendNowCause(cause)}
-	files, err := o.d.Attach.Resolve(ctx, ports.BotID(bot.ID), queued.attachments)
-	var out ports.PromptOut
-	if err == nil {
-		deliver := panetext.ForPane(bot.Kind, o.d.Reply.Compose(o.d.Attach.DeliverText(queued.text, files), queued.reply))
-		req := PromptRequest{BotID: bot.ID, Text: queued.text, ClientRequestID: crid, AttachmentIDs: queued.attachments, Relay: relay}
-		out, err = o.queueAwaiting(ctx, req, preGate{bot: bot, conv: queued.conv, files: files, deliver: deliver, putBackAt: queued.queuedAt})
-	}
+func holdReplaced(ctx context.Context, q db.CoreConn, turn string) error {
+	held, err := turnctl.HoldForSendNow(ctx, q, turn)
 	if err != nil {
-		body["requeued"] = false
-		body["text"] = queued.text
-		body["attachments"] = queued.attachments
-		return lcConflict(sendNowFailed, body)
+		return lcUp(err)
 	}
-	o.d.Flush.ScheduleFlushQueued(ports.BotID(bot.ID))
-	body["requeued"] = true
-	body["requeued_turn_id"] = out.TurnID
-	return lcConflict(sendNowFailed, body)
+	if !held {
+		return notQueuedUserTurn(turn, "")
+	}
+	var conv string
+	if err := queryRow(ctx, q, "SELECT conversation_id FROM turns WHERE id=?", []any{turn}, &conv); err != nil {
+		return lcUp(err)
+	}
+	if _, err := messages.InsertTx(ctx, q, messages.NewMessage{ConversationID: conv, TurnID: &turn, Role: "system", Content: queuedSendNowNote, Source: "system"}); err != nil {
+		return lcUp(err)
+	}
+	return nil
+}
+
+func restoreReplaced(ctx context.Context, q db.CoreConn, turn, replacementMsg string) error {
+	if err := turnctl.ReleaseSendNowHold(ctx, q, turn); err != nil {
+		return err
+	}
+	if _, err := q.ExecContext(ctx, dropReplacedNoteSQL, turn, queuedSendNowNote); err != nil {
+		return err
+	}
+	_, err := q.ExecContext(ctx, attachBackSQL, turn, replacementMsg)
+	return err
+}
+
+func (o *Orchestrator) closeReplaced(ctx context.Context, bot, turn string) {
+	recorded, noteID := true, ""
+	if err := o.d.Store.Read(func(q db.CoreConn) (err error) {
+		if recorded, err = turnctl.SendNowReplacementRecorded(ctx, q, turn); err != nil {
+			return err
+		}
+		ids, err := messageIDs(ctx, q, replacedNoteSQL, turn, queuedSendNowNote)
+		if len(ids) > 0 {
+			noteID = ids[0]
+		}
+		return err
+	}); err != nil {
+		slog.Warn("could not read what a send-now left behind", "turn", turn, "error", err)
+	}
+	if noteID != "" {
+		o.d.Prompts.PublishPromptMessage(ctx, bot, noteID)
+	}
+	delivery, note := "failed", ""
+	if !recorded {
+		delivery, note = "unknown", stop.ReplacedUnknownNote
+	}
+	if _, err := o.d.Owed.Closed(ctx, ports.BotID(bot), ports.TurnID(turn), delivery, note); err != nil {
+		slog.Warn("a queued message was sent now but its own row could not be closed yet", "turn", turn, "error", err)
+	}
 }
 
 func sendNowCause(err error) string {

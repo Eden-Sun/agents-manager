@@ -34,6 +34,8 @@ INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, start
 INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, client_request_id, created_at, auto_resend) VALUES ('t','c','r','web','in_flight','pending','crid','2026-01-01T00:00:01.000Z',0);
 CREATE TABLE lose_delivery (on_ INTEGER);
 CREATE TRIGGER lost_delivery_write BEFORE UPDATE OF delivery ON turns WHEN (SELECT COUNT(*) FROM lose_delivery) > 0 BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;
+CREATE TABLE refuse_waiters (on_ INTEGER);
+CREATE TRIGGER refuse_waiter BEFORE UPDATE OF awaits_idle ON turns WHEN (SELECT COUNT(*) FROM refuse_waiters) > 0 BEGIN SELECT RAISE(ABORT, 'injected'); END;
 CREATE TABLE refuse_requeue_on (on_ INTEGER);
 CREATE TRIGGER refuse_requeue BEFORE UPDATE OF status ON turns WHEN OLD.status='in_flight' AND NEW.status='queued' AND (SELECT COUNT(*) FROM refuse_requeue_on) > 0 BEGIN SELECT RAISE(ABORT,'injected'); END;
 `

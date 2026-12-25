@@ -134,6 +134,7 @@ func (p *Prompts) MarkDelivery(ctx context.Context, turnID string, rec stop.Deli
 		p.beforeClaim(turnID)
 	}
 	first := false
+	var waiters []string
 	err := p.d.Store.Write(ctx, func(q db.CoreConn) error {
 		res, err := q.ExecContext(ctx, markClaimSQL, at, turnID)
 		if err != nil {
@@ -145,11 +146,19 @@ func (p *Prompts) MarkDelivery(ctx context.Context, turnID string, rec stop.Deli
 		}
 		first = n > 0
 		auto := b2i(rec.AutoResend)
-		_, err = q.ExecContext(ctx, markDeliverySQL, rec.Stored, b2i(rec.Verified), auto, auto, maxPromptResends, turnID)
+		if _, err = q.ExecContext(ctx, markDeliverySQL, rec.Stored, b2i(rec.Verified), auto, auto, maxPromptResends, turnID); err != nil {
+			return err
+		}
+		waiters, err = turnctl.WaitersFollowTurn(ctx, q, turnID)
 		return err
 	})
 	if err != nil {
 		return err
+	}
+	for _, id := range waiters {
+		if err := p.d.Turns.TurnChanged(ctx, ports.TurnID(id)); err != nil {
+			slog.Warn("turn_changed after a waiting message joined the queue failed", "turn", id, "error", err)
+		}
 	}
 	if first {
 		if err := p.restamp(ctx, turnID); err != nil {
@@ -345,8 +354,17 @@ func (p *Prompts) Answer(u *Unretracted, runID, turnID, msgID, what string) *por
 }
 
 func (p *Prompts) RetractUnsentTurn(ctx context.Context, botID, turnID, msgID string) (Retraction, *Unretracted) {
+	return p.retractUnsent(ctx, botID, turnID, msgID, "")
+}
+
+func (p *Prompts) retractUnsent(ctx context.Context, botID, turnID, msgID, replaced string) (Retraction, *Unretracted) {
 	out := Withdrawn
 	err := p.d.Store.Write(ctx, func(q db.CoreConn) error {
+		if replaced != "" {
+			if err := restoreReplaced(ctx, q, replaced, msgID); err != nil {
+				return err
+			}
+		}
 		if _, err := q.ExecContext(ctx, unbindAttachSQL, db.Now(), msgID, turnID); err != nil {
 			return err
 		}

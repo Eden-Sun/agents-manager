@@ -149,13 +149,41 @@ func (s *Steerer) write(ctx context.Context, stmt string, args ...any) error {
 	})
 }
 
-func (s *Steerer) forgetPending(ctx context.Context, k steerKey) {
-	if err := s.write(ctx, forgetSteerSQL, k.bot, k.crid); err != nil {
+func (s *Steerer) open(ctx context.Context, k steerKey, turnID, hash, replaces string) error {
+	var refusal error
+	err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
+		if replaces != "" {
+			if refusal = holdReplaced(ctx, q, replaces); refusal != nil {
+				return refusal
+			}
+		}
+		_, err := q.ExecContext(ctx, openSteerSQL, k.bot, k.crid, turnID, hash, db.Now())
+		return err
+	})
+	if refusal != nil {
+		return refusal
+	}
+	if err != nil {
+		return lcUp(err)
+	}
+	return nil
+}
+
+func (s *Steerer) forgetPending(ctx context.Context, k steerKey, replaces string) {
+	if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
+		if replaces != "" {
+			if err := restoreReplaced(ctx, q, replaces, ""); err != nil {
+				return err
+			}
+		}
+		_, err := q.ExecContext(ctx, forgetSteerSQL, k.bot, k.crid)
+		return err
+	}); err != nil {
 		slog.Warn("could not drop the pending codex steer record", "error", err)
 	}
 }
 
-func (s *Steerer) Steer(ctx context.Context, guard ports.BotLockGuard, c Client, run db.Run, bot db.Bot, turn db.Turn, text, deliver, crid string, mode queue.Mode, files []Attachment, relay RelaySrc) (ports.PromptOut, error) {
+func (s *Steerer) Steer(ctx context.Context, guard ports.BotLockGuard, c Client, run db.Run, bot db.Bot, turn db.Turn, text, deliver, crid string, mode queue.Mode, files []Attachment, relay RelaySrc, replaces string) (ports.PromptOut, error) {
 	k := steerKey{bot.ID, crid}
 	if err := s.write(ctx, pruneSteersSQL, db.IsoIn(-keepSteersSecs)); err != nil {
 		slog.Debug("codex_steers prune failed", "error", err)
@@ -187,14 +215,14 @@ func (s *Steerer) Steer(ctx context.Context, guard ports.BotLockGuard, c Client,
 	if not != nil {
 		return ports.PromptOut{}, s.d.Draft.WithDraft(ctx, c, run, bot, NotAttemptedError(run.ID, not.Reason, not.Retry))
 	}
-	if err := s.write(ctx, openSteerSQL, k.bot, k.crid, turn.ID, SteerTextHash(text, relay.ReplyJSON), db.Now()); err != nil {
-		return ports.PromptOut{}, lcUp(err)
+	if err := s.open(ctx, k, turn.ID, SteerTextHash(text, relay.ReplyJSON), replaces); err != nil {
+		return ports.PromptOut{}, err
 	}
 	var res delivery.Delivered
 	if mode == queue.ClaudeSteer {
 		res, err = s.d.ClaudeSteer.SteerDelivery(ctx, guard, c, run, bot, deliver, plan)
 		if err != nil {
-			s.forgetPending(ctx, k)
+			s.forgetPending(ctx, k, replaces)
 			return ports.PromptOut{}, lcUp(err)
 		}
 	} else {
@@ -203,7 +231,7 @@ func (s *Steerer) Steer(ctx context.Context, guard ports.BotLockGuard, c Client,
 	outcome := "unknown"
 	switch {
 	case err != nil && herdr.NeverApplied(err):
-		s.forgetPending(ctx, k)
+		s.forgetPending(ctx, k, replaces)
 		return ports.PromptOut{}, NotAttemptedError(run.ID, "pane_send_refused", true)
 	case err != nil:
 		slog.Warn("codex steer 打字沒有回應，不知道送出了沒有", "bot", bot.Name, "error", err)
@@ -212,7 +240,7 @@ func (s *Steerer) Steer(ctx context.Context, guard ports.BotLockGuard, c Client,
 	case res.Kind == delivery.Handed || res.Kind == delivery.Unverified:
 		outcome = "unverified"
 	case res.Kind == delivery.NotAttempted:
-		s.forgetPending(ctx, k)
+		s.forgetPending(ctx, k, replaces)
 		return ports.PromptOut{}, s.d.Draft.WithDraft(ctx, c, run, bot, NotAttemptedError(run.ID, res.Reason, res.Retry))
 	default:
 		slog.Warn("codex steer 送出了，但證不出來", "bot", bot.Name, "reason", res.Reason)

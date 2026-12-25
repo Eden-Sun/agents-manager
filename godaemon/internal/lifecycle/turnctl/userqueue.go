@@ -12,7 +12,9 @@ const UserQueueLimit = 3
 
 const (
 	userQueueSQL = "SELECT id, awaits_start, COUNT(*) OVER () FROM turns WHERE conversation_id=? AND status='queued' AND queue_class='user' ORDER BY created_at, id LIMIT 1"
-	runIsUpSQL   = "UPDATE turns SET awaits_idle=1, awaits_start=0, start_error=NULL WHERE conversation_id=? AND status='queued' AND queue_class='user' AND awaits_start=1 RETURNING id"
+	runIsUpSQL   = "UPDATE turns SET awaits_idle=1, awaits_start=0, start_error=NULL WHERE status='queued' AND queue_class='user' AND awaits_start=1 AND conversation_id "
+	firstSentSQL = "IN (SELECT first.conversation_id FROM turns first JOIN runs r ON r.id=first.run_id AND r.state IN ('starting','running','stopping')\n" +
+		"           WHERE first.run_id=? AND first.queue_class='user' AND first.awaits_start=1 AND first.status<>'queued' AND first.delivery<>'failed')"
 )
 
 type UserQueue struct {
@@ -67,7 +69,23 @@ func AdmitQueued(ctx context.Context, q db.CoreConn, conv string, class ports.Qu
 }
 
 func WaitingUserTurnsNowWaitForIdle(ctx context.Context, q db.CoreConn, conv string) ([]string, error) {
-	rows, err := q.QueryContext(ctx, runIsUpSQL, conv)
+	return turnIDs(ctx, q, runIsUpSQL+"=? RETURNING id", conv)
+}
+
+func WaitersFollowFirstSent(ctx context.Context, q db.CoreConn, runID string) ([]string, error) {
+	return turnIDs(ctx, q, runIsUpSQL+firstSentSQL+" RETURNING id", runID)
+}
+
+func WaitersFollowTurn(ctx context.Context, q db.CoreConn, turnID string) ([]string, error) {
+	runs, err := turnIDs(ctx, q, "SELECT run_id FROM turns WHERE id=? AND run_id IS NOT NULL AND awaits_start=1", turnID)
+	if err != nil || len(runs) == 0 {
+		return nil, err
+	}
+	return WaitersFollowFirstSent(ctx, q, runs[0])
+}
+
+func turnIDs(ctx context.Context, q db.CoreConn, stmt string, arg string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, stmt, arg)
 	if err != nil {
 		return nil, err
 	}

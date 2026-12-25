@@ -139,10 +139,14 @@ type snEnv struct {
 
 const sendNowKeyStatus = `UPDATE runs SET status_json='{"version":"2.1.275 (Claude Code)","model_name":"Opus"}', agent_status='working' WHERE id='r';`
 
-func newSendNowEnv(t *testing.T, seed ...string) *snEnv {
+func newSendNowEnvStop(t *testing.T, e *orchEnv) *stop.Service {
 	t.Helper()
-	e := newOrchEnv(t, "claude", append([]string{sendNowKeyStatus}, seed...)...)
-	e.client.setScreen("❯ \n")
+	svc, _ := newStopFor(t, e)
+	return svc
+}
+
+func newStopFor(t *testing.T, e *orchEnv) (*stop.Service, *stopWorld) {
+	t.Helper()
 	log := &portstest.CallLog{}
 	tasks := appstate.NewBackground()
 	t.Cleanup(func() {
@@ -157,6 +161,14 @@ func newSendNowEnv(t *testing.T, seed ...string) *snEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return svc, w
+}
+
+func newSendNowEnv(t *testing.T, seed ...string) *snEnv {
+	t.Helper()
+	e := newOrchEnv(t, "claude", append([]string{sendNowKeyStatus}, seed...)...)
+	e.client.setScreen("❯ \n")
+	svc, w := newStopFor(t, e)
 	sn := &snScript{typing: queue.Typing{Typed: "typed"}, confirm: queue.Delivered{Kind: queue.Submitted}}
 	e.o.d.SendNow = queue.SendNow{Services: sn, Interruption: svc}
 	e.o.d.Interrupt = svc

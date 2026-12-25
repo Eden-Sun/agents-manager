@@ -110,7 +110,6 @@ type KeepWarm interface {
 
 type BusySend interface {
 	RefuseIfSlotTaken(ctx context.Context, conv string, class ports.QueueClass) error
-	RequeueInPlace(ctx context.Context, conv string, bot ports.BotID, text, deliver, clientRequestID string, relay RelaySrc, files []Attachment, queuedAt string) (ports.PromptOut, error)
 	QueueAwaitingIdle(ctx context.Context, conv string, bot ports.BotID, text, deliver, clientRequestID string, relay RelaySrc, files []Attachment) (ports.PromptOut, error)
 }
 
@@ -146,7 +145,7 @@ type ComposerDraft interface {
 }
 
 type Steering interface {
-	Steer(ctx context.Context, guard ports.BotLockGuard, c Client, run db.Run, bot db.Bot, turn db.Turn, text, deliver, clientRequestID string, mode queue.Mode, files []Attachment, relay RelaySrc) (ports.PromptOut, error)
+	Steer(ctx context.Context, guard ports.BotLockGuard, c Client, run db.Run, bot db.Bot, turn db.Turn, text, deliver, clientRequestID string, mode queue.Mode, files []Attachment, relay RelaySrc, replaces string) (ports.PromptOut, error)
 }
 
 type DeliveryExec interface {
@@ -230,6 +229,7 @@ type PromptRequest struct {
 	SendNow         bool
 	ClearDraft      *string
 	ExpectedRun     *string
+	Replaces        string
 }
 
 func lcBad(msg string) *ports.LcError { return &ports.LcError{Kind: ports.LcBad, Message: msg} }
@@ -424,11 +424,10 @@ type ready struct {
 }
 
 type preGate struct {
-	bot       db.Bot
-	conv      string
-	files     []Attachment
-	deliver   string
-	putBackAt string
+	bot     db.Bot
+	conv    string
+	files   []Attachment
+	deliver string
 }
 
 func (o *Orchestrator) gate(ctx context.Context, guard ports.BotLockGuard, req PromptRequest) (ports.PromptOut, *ready, error) {
@@ -542,13 +541,7 @@ func turnByRequest(ctx context.Context, q db.CoreConn, conv, crid string) (*db.T
 }
 
 func (o *Orchestrator) queueAwaiting(ctx context.Context, req PromptRequest, pre preGate) (ports.PromptOut, error) {
-	var out ports.PromptOut
-	var err error
-	if pre.putBackAt != "" {
-		out, err = o.d.Busy.RequeueInPlace(ctx, pre.conv, ports.BotID(req.BotID), req.Text, pre.deliver, req.ClientRequestID, req.Relay, pre.files, pre.putBackAt)
-	} else {
-		out, err = o.d.Busy.QueueAwaitingIdle(ctx, pre.conv, ports.BotID(req.BotID), req.Text, pre.deliver, req.ClientRequestID, req.Relay, pre.files)
-	}
+	out, err := o.d.Busy.QueueAwaitingIdle(ctx, pre.conv, ports.BotID(req.BotID), req.Text, pre.deliver, req.ClientRequestID, req.Relay, pre.files)
 	if err == nil {
 		if e := o.d.Images.Begin(ctx, ports.BotID(req.BotID), ports.TurnID(out.TurnID), pre.conv); e != nil {
 			slog.Warn("agy images: turn snapshot not taken", "turn", out.TurnID, "error", e)
@@ -615,7 +608,7 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 		if err != nil {
 			return db.Run{}, nil, lcUp(err)
 		}
-		behind, err := o.userTurnsAhead(ctx, req, pre.conv)
+		behind, err := o.userTurnsAhead(ctx, pre.conv)
 		if err != nil {
 			return db.Run{}, nil, lcUp(err)
 		}
@@ -631,13 +624,24 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 	if run.AgentStatus == "blocked" {
 		return db.Run{}, nil, lcConflict("agent is blocked; answer the prompt first", map[string]any{"run_id": run.ID})
 	}
+	if req.QueueIfBusy && !req.QueueAwaitsIdle {
+		behind, err := o.userTurnsAhead(ctx, pre.conv)
+		if err != nil {
+			return db.Run{}, nil, lcUp(err)
+		}
+		if behind {
+			out, err := o.d.Prompts.QueueForNextTurn(ctx, pre.conv, req.BotID, req.Text, pre.deliver, req.ClientRequestID, req.Relay)
+			if err == nil {
+				o.d.Flush.ScheduleFlushQueued(ports.BotID(req.BotID))
+			}
+			done, err := doneOut(out, err)
+			return db.Run{}, done, err
+		}
+	}
 	return *run, nil, nil
 }
 
-func (o *Orchestrator) userTurnsAhead(ctx context.Context, req PromptRequest, conv string) (bool, error) {
-	if req.Relay.QueueClass != ports.QueueClassUser {
-		return false, nil
-	}
+func (o *Orchestrator) userTurnsAhead(ctx context.Context, conv string) (bool, error) {
 	var ahead turnctl.UserQueue
 	err := o.d.Store.Read(func(q db.CoreConn) (err error) {
 		ahead, err = turnctl.ReadUserQueue(ctx, q, conv)
@@ -783,7 +787,7 @@ func (o *Orchestrator) gateDeliver(ctx context.Context, guard ports.BotLockGuard
 		}
 	}
 	if send.interrupted != nil && (send.mode == queue.CodexSteer || send.mode == queue.ClaudeSteer || send.mode == queue.AgySteer) {
-		out, err := o.d.Steer.Steer(ctx, guard, c, run, pre.bot, *send.interrupted, req.Text, pre.deliver, req.ClientRequestID, send.mode, pre.files, req.Relay)
+		out, err := o.d.Steer.Steer(ctx, guard, c, run, pre.bot, *send.interrupted, req.Text, pre.deliver, req.ClientRequestID, send.mode, pre.files, req.Relay, req.Replaces)
 		return out, nil, err
 	}
 	plan, not, err := o.d.Delivery.PlanDelivery(ctx, c, run, pre.bot, pre.deliver, send.sendNowActive)
@@ -813,6 +817,11 @@ func (o *Orchestrator) admitTurn(ctx context.Context, req PromptRequest, r ready
 	}
 	var refusal error
 	err := o.d.Store.Write(ctx, func(q db.CoreConn) error {
+		if req.Replaces != "" {
+			if refusal = holdReplaced(ctx, q, req.Replaces); refusal != nil {
+				return refusal
+			}
+		}
 		res, err := q.ExecContext(ctx, directTurnSQL+relayAllowedParamsSQL(), turnID, r.conv, runID, req.ClientRequestID, db.Now(), r.deliver,
 			r.run.ID, req.BotID, r.run.PaneID, r.run.HerdrSession, r.run.NativeSessionID, req.Relay.From, req.BotID, req.Relay.Auth)
 		if err != nil {
@@ -880,7 +889,7 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 		slog.Warn("turn_changed after admission failed", "turn", turnID, "error", err)
 	}
 	if refusal := MaintenanceRefusal(ctx, o.d.Maintenance, req.Admission); refusal != nil {
-		return o.withdraw(ctx, req.BotID, r.run.ID, turnID, msgID, func() error { return refusal }, "a maintenance window opened and the turn could not be withdrawn")
+		return o.withdraw(ctx, req, r.run.ID, turnID, msgID, func() error { return refusal }, "a maintenance window opened and the turn could not be withdrawn")
 	}
 	o.d.Ledger.IngestUserPrompt(ctx, req.Relay, bot, msgID, turnID, req.Text)
 	if o.beforeTyping != nil {
@@ -936,7 +945,7 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 		rec, _ = res.Record()
 		outcome = "unverified"
 	case res.Kind == delivery.NotAttempted:
-		return o.withdraw(ctx, req.BotID, r.run.ID, turnID, msgID, func() error {
+		return o.withdraw(ctx, req, r.run.ID, turnID, msgID, func() error {
 			return o.d.Draft.WithDraft(ctx, r.client, r.run, r.bot, NotAttemptedError(r.run.ID, res.Reason, res.Retry))
 		}, "prompt was not sent and its turn could not be withdrawn")
 	default:
@@ -959,8 +968,8 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 	return ports.PromptOut{TurnID: turnID, MessageID: msgID, Delivery: outcome, SendNow: r.sendNow}, nil
 }
 
-func (o *Orchestrator) withdraw(ctx context.Context, botID, runID, turnID, msgID string, refusal func() error, what string) (ports.PromptOut, error) {
-	out, un := o.d.Prompts.RetractUnsentTurn(ctx, botID, turnID, msgID)
+func (o *Orchestrator) withdraw(ctx context.Context, req PromptRequest, runID, turnID, msgID string, refusal func() error, what string) (ports.PromptOut, error) {
+	out, un := o.d.Prompts.retractUnsent(ctx, req.BotID, turnID, msgID, req.Replaces)
 	switch {
 	case un != nil:
 		return ports.PromptOut{}, o.d.Prompts.Answer(un, runID, turnID, msgID, what)
