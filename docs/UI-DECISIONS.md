@@ -2040,6 +2040,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 ## 檔案暫存檔名允許最多兩行換行（2026-12-02，使用者拍板）
 
 - 「bot 給你的檔案」（`OutboxFiles` 與手機 `PhoneOutboxTray` 共用的 `.outbox-name`）由單行 `white-space: nowrap` 改為最多兩行自動換行（`-webkit-line-clamp: 2`、`line-clamp: 2`、`overflow-wrap: anywhere`、`line-height: 1.35`）。短檔名仍佔 1 行；前綴相同、結尾不同的長檔名（如日期／版本號）在窄側欄不需 hover 就能直接分辨。
+- 手機 `PhoneOutboxTray` 圖片縮圖的刪除鈕改為縮圖右上角圓形徽章（不佔縮圖下方一整列空白），按下後確認列改畫在整排橫向縮圖下方全寬呈現（`OutboxDeleteConfirm`），同一時間只開一筆並以紅框標示對象縮圖；避免把橫向縮圖列撐高或把「刪除」按鈕裁出手機右緣（使用者 2026-12-25）。
 
 ## 轉交的 outbox 副本合併顯示
 
