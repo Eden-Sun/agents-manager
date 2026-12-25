@@ -32,11 +32,20 @@ const (
 
 var ErrOtherRun = errors.New("voicecall: the bot is on another run")
 
+type ToolState int
+
+const (
+	ToolsUnknown ToolState = iota
+	ToolsAllowed
+	ToolsBlocked
+)
+
 type Bot struct {
 	RunID   string
 	Voice   bool
 	Running bool
 	Blocked bool
+	Tools   ToolState
 }
 
 type Bots interface {
@@ -98,7 +107,8 @@ func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refus
 	c := &Call{
 		ID: s.NewID(), BotID: botID, runID: bot.RunID, s: s, cancel: cancel,
 		mic: newRing(), speaker: newRing(), endc: make(chan ending, 1), done: make(chan struct{}),
-		view: View{Type: "state", State: StateConnecting},
+		toolsBlocked: bot.Tools == ToolsBlocked,
+		view:         View{Type: "state", State: StateConnecting},
 	}
 	c.view.CallID = c.ID
 	s.mu.Lock()

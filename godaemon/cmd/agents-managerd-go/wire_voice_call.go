@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"log/slog"
+	"os"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -66,6 +68,15 @@ func (c *core) voiceCallBot(bot db.Bot, host string) bool {
 	return ok && voicecall.UsesCallAudio(id.Env)
 }
 
+func (c *core) voiceCallTools(host, identity string) voicecall.ToolState {
+	id, ok := c.identityOn(host, identity)
+	dir := id.Env["CLAUDE_CONFIG_DIR"]
+	if !ok || dir == "" {
+		return voicecall.ToolsUnknown
+	}
+	return voicecall.ReadToolState(config.ExpandHome(dir, os.Getenv("HOME")))
+}
+
 func (s apiStateSources) VoiceCall(_ context.Context, bot db.Bot, host string) bool {
 	return s.c.voiceCallBot(bot, host)
 }
@@ -91,6 +102,9 @@ func (b voiceCallBots) Bot(ctx context.Context, id string) (voicecall.Bot, error
 		return voicecall.Bot{}, err
 	}
 	out := voicecall.Bot{Voice: b.c.voiceCallBot(*bot, host)}
+	if out.Voice {
+		out.Tools = b.c.voiceCallTools(host, *bot.Identity)
+	}
 	if run != nil {
 		out.RunID, out.Running, out.Blocked = run.ID, run.State == "running" && run.PaneID != nil, run.AgentStatus == "blocked"
 	}

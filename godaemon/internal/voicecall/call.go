@@ -21,7 +21,7 @@ type View struct {
 type Notice struct {
 	Type    string `json:"type"`
 	Code    string `json:"code"`
-	Seconds int    `json:"seconds"`
+	Seconds int    `json:"seconds,omitempty"`
 }
 
 type Ended struct {
@@ -48,13 +48,14 @@ type Call struct {
 	ID    string
 	BotID string
 
-	runID   string
-	s       *Service
-	cancel  context.CancelFunc
-	mic     *ring
-	speaker *ring
-	endc    chan ending
-	done    chan struct{}
+	runID        string
+	s            *Service
+	cancel       context.CancelFunc
+	mic          *ring
+	speaker      *ring
+	endc         chan ending
+	toolsBlocked bool
+	done         chan struct{}
 
 	mu          sync.Mutex
 	link        *Link
@@ -81,6 +82,9 @@ func (c *Call) attach() *Link {
 	c.mic.clear()
 	c.speaker.clear()
 	l.Events <- c.view
+	if c.toolsBlocked {
+		l.Events <- Notice{Type: "notice", Code: "tools_blocked"}
+	}
 	return l
 }
 

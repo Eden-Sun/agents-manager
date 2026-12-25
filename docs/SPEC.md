@@ -5142,7 +5142,8 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **掛斷**：使用者結束、手機離線 10 秒沒回來（期間麥克風靜音）、30 分鐘上限（前 1 分鐘通知）、音訊程序死掉、daemon 正常關機，都先送 `ctrl+x h`、確認狀態列消失，再停音訊；沒消失也停音訊，Claude 約 10 秒後會自己結束。bot 停止或換了 run 只停音訊，不送鍵。
 - **daemon 當掉後**：下次開機讀 `voice-call/owner.json`，PID、行程啟動時間、完整命令列三者都相符才停掉那個 PulseAudio，再對同一個 run 掛斷。
 - **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率就結束通話。
-- **權限**：語音不能回答權限確認，要到 bot 畫面按。`auto_approve` 開著的 bot 會略過權限確認，語音要求也一樣會直接執行，所以語音 bot 應該關掉它。Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求，要在該登入的 `/config` 打開「Voice requests while locked」；AG Man 不替使用者開。
+- **權限**：語音 bot 一律以 `--permission-mode manual` 啟動，`auto_approve` 與參數裡其他的權限模式、`--dangerously-skip-permissions` 都不生效（使用者 2026-12-25）。語音不能回答權限確認，要到 bot 畫面按。
+- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求；使用者決定只在語音登入打開（2026-12-25）。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json` 的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
 
 ## 17. claude 的 `--effort`
 
