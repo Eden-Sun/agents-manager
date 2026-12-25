@@ -16,7 +16,7 @@ import (
 
 type Revoked = stop.Revoked
 
-const stopWhy = "bot 已被停止：這一則是 bot 沒在跑時送的，還在等它起來，沒有送出，一併撤銷，不會再送。"
+const stopWhy = "bot 已被停止：這一則是 bot 沒在跑時收下的，還沒送出，一併撤銷，不會再送。"
 
 var _ stop.Queue = (*Service)(nil)
 

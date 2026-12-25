@@ -678,3 +678,65 @@ func TestPanicInsideEnqueueReleasesTheBotLock(t *testing.T) {
 	}
 	g.Unlock()
 }
+
+func TestADueScheduleStartsABotThatOnlyHasMessagesLeftFromACrash(t *testing.T) {
+	r, store, h := newRunner(t, baseSeed)
+	seedSchedule(t, store, "s1")
+	insertRun(t, store, "dead", "exited")
+	for _, id := range []string{"B", "C"} {
+		insertTurn(t, store, id, "queued", "pending", nil)
+		exec(t, store, "UPDATE turns SET awaits_start=1, queue_class='user' WHERE id=?", id)
+	}
+	tick := func(kicks int, why string) {
+		t.Helper()
+		if err := r.Tick(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.kicks) != kicks {
+			t.Fatal(why, h.kicks)
+		}
+	}
+	exec(t, store, "UPDATE schedules SET next_due='2099-01-01T00:00:00.000Z' WHERE id='s1'")
+	tick(0, "nothing is due: nothing starts by itself")
+	exec(t, store, "UPDATE schedules SET next_due='2026-12-02T08:59:00.000Z' WHERE id='s1'")
+	tick(1, "one start")
+	occ := func() string {
+		return scalarStr(t, store, "SELECT status || '/' || IFNULL(waiting_reason,'-') FROM schedule_occurrences WHERE schedule_id='s1'")
+	}
+	insertRun(t, store, "r2", "running")
+	for _, id := range []string{"B", "C"} {
+		tick(1, "the bot is up")
+		if occ() != "pending/bot_busy" {
+			t.Fatal("the waiting messages go first", occ())
+		}
+		exec(t, store, "UPDATE turns SET status='in_flight', run_id='r2' WHERE id=?", id)
+		exec(t, store, "UPDATE turns SET status='completed' WHERE id=?", id)
+	}
+	tick(1, "still one start")
+	if occ() != "queued/-" {
+		t.Fatal(occ())
+	}
+}
+
+func TestADueScheduleDoesNotStartABotForAnythingElseInItsWay(t *testing.T) {
+	waiting := "UPDATE turns SET awaits_start=1 WHERE id='B'"
+	for name, setup := range map[string][]string{
+		"an ordinary queued message too": {waiting, "INSERT INTO turns (id, conversation_id, origin, status, delivery, queue_class, awaits_idle, created_at) VALUES ('X','c1','web','queued','pending','relay',1,'2026-12-01T00:00:00.000Z')"},
+		"a run that is up":               {waiting, "INSERT INTO runs (id, bot_id, state, started_at) VALUES ('up','b1','running','t')"},
+		"a disabled schedule":            {waiting, "UPDATE schedules SET enabled=0"},
+		"a retry that is not due":        {waiting, "UPDATE schedule_occurrences SET attempt_no=2, next_retry_at='2099-01-01T00:00:00.000Z', waiting_reason='bot_busy'"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, store, h := newRunner(t, baseSeed)
+			seedOccurrence(t, store, seedSchedule(t, store, "s1"), "o1")
+			insertTurn(t, store, "B", "queued", "pending", nil)
+			exec(t, store, "UPDATE schedules SET next_due='2099-01-01T00:00:00.000Z'")
+			for _, stmt := range setup {
+				exec(t, store, stmt)
+			}
+			if err := r.Tick(context.Background()); err != nil || len(h.kicks) != 0 {
+				t.Fatal(err, h.kicks)
+			}
+		})
+	}
+}

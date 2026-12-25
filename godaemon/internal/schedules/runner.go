@@ -68,6 +68,13 @@ func (r *Runner) read(fn func(q db.CoreConn) error) error {
 	return r.store.Read(fn)
 }
 
+const botsToStartSQL = `SELECT o.bot_id FROM schedule_occurrences o JOIN turns t ON t.id = o.turn_id WHERE o.status = 'queued' AND t.status = 'queued' AND t.awaits_start = 1
+	UNION
+	SELECT o.bot_id FROM schedule_occurrences o JOIN schedules s ON s.id = o.schedule_id JOIN conversations c ON c.bot_id = o.bot_id JOIN turns t ON t.conversation_id = c.id AND t.status = 'queued'
+	 WHERE o.status = 'pending' AND o.waiting_reason = 'bot_busy' AND (o.next_retry_at IS NULL OR o.next_retry_at <= ?)
+	   AND s.enabled = 1 AND s.deleted_at IS NULL AND s.generation = o.generation
+	 GROUP BY o.id, o.bot_id HAVING MIN(t.awaits_start) = 1`
+
 func (r *Runner) Tick(ctx context.Context) error {
 	now := db.Now()
 	var due []Schedule
@@ -114,7 +121,7 @@ func (r *Runner) Tick(ctx context.Context) error {
 	}
 	var bots []string
 	if err := r.read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, "SELECT DISTINCT o.bot_id FROM schedule_occurrences o JOIN turns t ON t.id = o.turn_id WHERE o.status = 'queued' AND t.status = 'queued' AND t.awaits_start = 1")
+		rows, err := q.QueryContext(ctx, botsToStartSQL, db.Now())
 		if err != nil {
 			return err
 		}
