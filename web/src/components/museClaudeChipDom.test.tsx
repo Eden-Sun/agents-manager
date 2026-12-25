@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { click, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest } from '../store/store'
 import type { MuseApiSettings } from '../api/museApi'
-import { museChipVisible } from '../lib/museChip'
+import { museChipVisible, resetMuseApiSettingsForTest } from '../lib/museChip'
 import { MuseClaudeChip } from './MuseClaudeChip'
 
 afterEach(unmountAll)
 before(setupDom)
 after(() => {
+  resetMuseApiSettingsForTest()
   resetStoreForTest()
   teardownDom()
 })
