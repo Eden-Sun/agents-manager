@@ -82,7 +82,12 @@ AM_OUT=$(
 ulimit -t 10 2>/dev/null
 AM_AWK=
 AM_WD=
-trap 'kill -s KILL $AM_AWK $AM_WD 2>/dev/null; exec /bin/sh -c "kill -s INT \$\$"' INT QUIT
+AM_INT=
+am_stop() {
+  kill -s KILL $AM_AWK $AM_WD 2>/dev/null
+  exec /bin/sh -c "kill -s INT \$\$"
+}
+trap 'AM_INT=1' INT QUIT
 head -c 1048576 <&3 | LC_ALL=C awk -v provider="$AM_PROVIDER" -v SQ="'" '
 function note(m) {
   if (NOTES < 16) { NOTES++; printf "agents-managerd hook: kill_guard: %s\n", m > "/dev/stderr" }
@@ -713,6 +718,8 @@ END {
 AM_AWK=$!
 am_watch >/dev/null 2>&1 3<&- &
 AM_WD=$!
+trap 'am_stop' INT QUIT
+[ -z "$AM_INT" ] || am_stop
 wait "$AM_AWK"
 AM_RC=$?
 kill "$AM_WD" 2>/dev/null

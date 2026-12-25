@@ -81,6 +81,51 @@ func waitFile(t *testing.T, path string) string {
 	return ""
 }
 
+func waitGuard(t *testing.T, cmd *exec.Cmd, began time.Time) *os.ProcessState {
+	t.Helper()
+	type res struct {
+		st  *os.ProcessState
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		st, err := cmd.Process.Wait()
+		ch <- res{st, err}
+	}()
+	d := guardDeadline - time.Since(began)
+	if d < time.Second {
+		d = time.Second
+	}
+	select {
+	case r := <-ch:
+		if r.err != nil {
+			t.Fatal(r.err)
+		}
+		return r.st
+	case <-time.After(d):
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		t.Fatalf("guard did not exit within %v; killed its process group", guardDeadline)
+		return nil
+	}
+}
+
+func guardWithIntRace(t *testing.T, awk string) string {
+	t.Helper()
+	const anchor = "AM_AWK=$!\n"
+	path := guardWithoutCPULimit(t, awk)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(b), anchor) != 1 {
+		t.Fatalf("the script must assign AM_AWK once with %q", anchor)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b), anchor, "sleep 1\n"+anchor, 1)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func stillRuns(pid string) bool {
 	out, _ := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
 	stat := strings.TrimSpace(string(out))
@@ -144,10 +189,7 @@ func TestAHungAwkDoesNotOutliveTheGuard(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				state, err := cmd.Process.Wait()
-				if err != nil {
-					t.Fatal(err)
-				}
+				state := waitGuard(t, cmd, began)
 				want := tc.sig
 				if want == 0 {
 					want = syscall.SIGKILL
@@ -307,5 +349,58 @@ func TestAHungAwkDoesNotOutliveTheHookWrapper(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestAIntDuringAwkStartupStillKillsAwk(t *testing.T) {
+	ints := make(chan os.Signal, 1)
+	signal.Notify(ints, syscall.SIGINT)
+	t.Cleanup(func() { signal.Stop(ints) })
+	for shell, argv := range guardShells(t) {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+			dir := toolDir(t, "#!/bin/sh\necho $$ > \"${0%/*}/pid\"\nwhile :; do :; done\n")
+			cmd := exec.Command(argv[0], append(argv[1:len(argv):len(argv)], guardWithIntRace(t, filepath.Join(dir, "awk")), "grok")...)
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "AM_BOT_ID=b"}
+			cmd.Stdin = strings.NewReader(`{"tool_input":{"command":"ls"}}`)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			stderr, err := cmd.StderrPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stdout bytes.Buffer
+			cmd.Stdout = &stdout
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			closed := make(chan struct{})
+			go func() {
+				_, _ = io.Copy(io.Discard, stderr)
+				close(closed)
+			}()
+			pid := waitFile(t, filepath.Join(dir, "pid"))
+			defer killLeftover(t, pid)
+			began := time.Now()
+			if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
+				t.Fatal(err)
+			}
+			state := waitGuard(t, cmd, began)
+			ws := state.Sys().(syscall.WaitStatus)
+			if !ws.Signaled() || ws.Signal() != syscall.SIGINT {
+				t.Errorf("the guard ended with %v, want signal INT", state)
+			}
+			select {
+			case <-closed:
+			case <-time.After(guardDeadline - time.Since(began)):
+				t.Errorf("a child still held the guard's stderr after %v", time.Since(began))
+			}
+			if stillRuns(pid) {
+				t.Errorf("awk %s still runs %v later", pid, time.Since(began))
+			}
+			_ = cmd.Wait()
+			if stdout.Len() != 0 {
+				t.Errorf("a guard that was cut off must leave the answer to its caller, got %q", stdout.String())
+			}
+		})
 	}
 }
