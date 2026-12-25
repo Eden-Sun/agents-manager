@@ -1,5 +1,9 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { resetTranslateReady } from '../components/useTranslateReady'
+import { resetClaudeApiBalanceForTest } from '../hooks/useClaudeApiBalance'
+import { resetOpenAiApiBalanceForTest } from '../hooks/useOpenAiApiBalance'
+import { resetGeminiApiBalanceForTest } from '../hooks/useGeminiApiBalance'
+import { resetMuseApiSettingsForTest } from '../lib/museChip'
 import { currentTestScope, endCurrentTest, endedTestScope } from './testScope'
 import type { TestScope } from './testScope'
 import type { ReactElement } from 'react'
@@ -175,6 +179,10 @@ export async function setupDom(): Promise<void> {
     await previous
     releaseDomLease = release
     resetTranslateReady()
+    resetClaudeApiBalanceForTest()
+    resetOpenAiApiBalanceForTest()
+    resetGeminiApiBalanceForTest()
+    resetMuseApiSettingsForTest()
     try {
       registerDom()
     } catch (error) {

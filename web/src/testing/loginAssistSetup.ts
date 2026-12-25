@@ -28,12 +28,12 @@ export function setupLoginAssistDomTest() {
   const mock = sharedMock
   type MockIds = { localIdentityStatus: Record<string, unknown> }
   const idsBefore = structuredClone((mock as unknown as MockIds).localIdentityStatus)
-  after(() => {
+  after(async () => {
     const m = mock as unknown as MockIds
     for (const k of Object.keys(m.localIdentityStatus)) delete m.localIdentityStatus[k]
     Object.assign(m.localIdentityStatus, structuredClone(idsBefore))
     resetStoreForTest()
-    teardownDom()
+    await teardownDom()
   })
   return { mock, until, elapse }
 }
