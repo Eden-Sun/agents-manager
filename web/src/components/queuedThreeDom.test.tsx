@@ -394,3 +394,17 @@ test('bot 已在啟動中時送出鍵寫排隊送出；沒有 run 時仍寫啟�
   const waitingBtn = document.querySelector<HTMLButtonElement>('.send-btn')!
   assert.equal(waitingBtn.textContent?.trim(), '啟動並送出', '沒有 run 時維持啟動並送出')
 })
+
+test('活著滿 3 則：鎖條與未滿一樣是 running 安靜樣式（class 與單列）', async () => {
+  waitingWithdrawApi(new Set())
+  seedBot(3, 3)
+  useStore.getState().setDraft('bot:b1', '正在打的草稿')
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await settle()
+  const lock = document.querySelector('.composer-lock')!
+  assert.ok(lock.classList.contains('running'), '滿額鎖條帶 running class，和未滿時同一套樣式')
+  assert.equal(lock.querySelector('span')?.textContent, '執行中 · 送出排隊')
+  await act(async () => seedBot(2, 3))
+  const lock2 = document.querySelector('.composer-lock')!
+  assert.ok(lock2.classList.contains('running'), '未滿時一樣是 running')
+})
