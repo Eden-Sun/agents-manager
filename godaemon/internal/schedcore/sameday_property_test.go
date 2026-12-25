@@ -215,6 +215,10 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 		ranIDs := map[int]bool{}
 		var occurrences []RanOccurrence
 		var stored *DayDone
+		pendingDueID := -1
+		var pendingDueWhen time.Time
+		var pendingDueLabel string
+		var deferDueUntil time.Time
 		enabled := true
 		hit, okHo, err := NextExcludingDone(cur, "Asia/Taipei", dayStart, stored, pickLo)
 		if err != nil {
@@ -253,7 +257,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 			newSlots := slotList(nxt.Time, nxt.Slots)
 			doneOld := map[int]bool{}
 			for i, id := range ident {
-				if id >= 0 && ranIDs[id] {
+				if id >= 0 && (ranIDs[id] || id == pendingDueID) {
 					doneOld[i] = true
 				}
 			}
@@ -288,8 +292,32 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 				fail("%s day_done: got %v want %v", what, got, want)
 			}
 		}
+		flushDue := func(at time.Time) {
+			if pendingDueID < 0 {
+				return
+			}
+			if ranIDs[pendingDueID] {
+				fail("identity %d ran twice (deferred due run at %v)", pendingDueID, pendingDueWhen)
+			}
+			ranIDs[pendingDueID] = true
+			occurrences = append(occurrences, RanOccurrence{When: pendingDueWhen, Label: pendingDueLabel, CreatedAt: at})
+			pendingDueID = -1
+			after := at
+			floor := pendingDueWhen.Add(time.Millisecond)
+			if sh, found, _ := SlotAt(cur, "Asia/Taipei", pendingDueWhen); found {
+				floor = sh.End.Add(time.Millisecond)
+			}
+			if floor.After(after) {
+				after = floor
+			}
+			var herr error
+			hit, okHo, herr = NextExcludingDone(cur, "Asia/Taipei", after, stored, pickLo)
+			if herr != nil {
+				fail("advance after deferred due: %v", herr)
+			}
+		}
 		processDue := func(at time.Time, oldSpec Spec, oldIdent []int, oldNextDue *time.Time) {
-			if !okHo || hit.When.After(at) {
+			if pendingDueID >= 0 || !okHo || hit.When.After(at) {
 				return
 			}
 			dueID := -1
@@ -305,6 +333,13 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 			}
 			if dueID < 0 {
 				fail("due run at %v has no old slot", hit.When)
+			}
+			if len(events) > 0 && events[0].kind == "edit" {
+				pendingDueID = dueID
+				pendingDueWhen = hit.When
+				pendingDueLabel = dueLabel
+				deferDueUntil = events[0].at.Add(time.Second)
+				return
 			}
 			if ranIDs[dueID] {
 				fail("identity %d ran twice (due run at %v)", dueID, hit.When)
@@ -330,9 +365,13 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 			if len(events) > 0 {
 				ev = &events[0]
 			}
+			if pendingDueID >= 0 && !(ev != nil && ev.kind == "edit" && ev.at.Before(deferDueUntil)) {
+				flushDue(deferDueUntil)
+				continue
+			}
 			runReady := enabled && okHo
-			runToday := runReady && todayAllowed(cur) && localDate(hit.When, loc).Equal(today)
-			if ev != nil && (!runReady || !ev.at.After(hit.When) || (ev.late && enabled && okHo)) {
+			runToday := runReady && pendingDueID < 0 && todayAllowed(cur) && localDate(hit.When, loc).Equal(today)
+			if ev != nil && (!runReady || !ev.at.After(hit.When) || (ev.late && enabled && okHo) || (pendingDueID >= 0 && ev.kind == "edit" && ev.at.Before(deferDueUntil))) {
 				events = events[1:]
 				at := ev.at
 				var oldNextDue *time.Time
@@ -342,6 +381,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 				}
 				switch ev.kind {
 				case "disable":
+					pendingDueID = -1
 					doneOut, derr := DoneAfterEdit(cur, cur, "Asia/Taipei", "Asia/Taipei", at, oldNextDue, true, stored, occurrences)
 					if derr != nil {
 						fail("disable: %v", derr)
@@ -395,6 +435,9 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 						}
 						if extraDone >= 0 && (!found || !nextT.Equal(*oldNextDue)) {
 							fail("overdue run lost: want next=%v got found=%v next=%v", *oldNextDue, found, nextT)
+						}
+						if pendingDueID >= 0 && (!found || !nextT.Equal(*oldNextDue)) {
+							fail("pending due lost at edit: want next=%v got found=%v next=%v", *oldNextDue, found, nextT)
 						}
 						checkDone(doneOut, want, "edit")
 						stored = doneOut
