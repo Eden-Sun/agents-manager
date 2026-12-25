@@ -1,6 +1,6 @@
 import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import type { ScheduleDetail } from '../api/schedules'
 import { useStore } from '../store/store'
 import { ProjectSchedules } from './ProjectSchedules'
@@ -43,6 +43,7 @@ test('多時段：列出、增刪時段，送出帶 slots；變數點了插入�
   await settle()
   await click(document.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!)
   await click(menuItem('複製排程…'))
+  await until(() => document.querySelector('[role="dialog"]') !== null, '複製排程的對話框')
   await settle()
 
   const rows = () => dialog().querySelectorAll('.schedule-slot-row')

@@ -7,12 +7,13 @@ import {
   createSchedule,
   deleteSchedule,
   getSchedule,
+  getScheduleHolidays,
   listSchedules,
   patchSchedule,
   runScheduleNow,
   type Schedule,
   type ScheduleDetail,
-  type ScheduleMode,
+  type ScheduleHolidaysCalendar,
   type ScheduleNotify,
   type ScheduleSpecIn,
 } from '../api/schedules'
@@ -30,6 +31,16 @@ import { RunnerTag } from './RunnerTag'
 import { formatDuration, totalDurationMs, useNowMs } from './duration'
 import { copyScheduleName } from './scheduleCopy'
 import { ScheduleWhenSlots } from './ScheduleWhenSlots'
+import {
+  describeHolidayEffect,
+  holidaysAllowed,
+  holidaysLabel,
+  holidaysOnlyAllowed,
+  normalizeHolidaysForMode,
+  parseHolidays,
+  type HolidayChoice,
+  type ScheduleFormMode,
+} from './holidays'
 import { msg, t, tr, useT } from '../lib/i18n'
 import './schedules.css'
 import './scheduleEditor.css'
@@ -80,7 +91,8 @@ interface FormState {
   botId: string
   tz: string
   notify: ScheduleNotify
-  mode: ScheduleMode | 'weekdays'
+  mode: ScheduleFormMode
+  holidays: HolidayChoice
   at: string
   everySecs: number
   slots: ScheduleSlot[]
@@ -96,18 +108,20 @@ function botNameFrom(scheduleName: string): string {
 }
 
 function emptyForm(botId: string): FormState {
-  return { name: '', prompt: '', botId, tz: defaultTimeZone(), notify: 'failure', mode: 'daily', at: '', everySecs: 3600, slots: [{ time: '09:00', until: null }], weekdays: [0], clearAfter: false, fromBase: false, retryCount: 2, retryInterval: 1 }
+  return { name: '', prompt: '', botId, tz: defaultTimeZone(), notify: 'failure', mode: 'daily', holidays: '', at: '', everySecs: 3600, slots: [{ time: '09:00', until: null }], weekdays: [0], clearAfter: false, fromBase: false, retryCount: 2, retryInterval: 1 }
 }
 
 function fromDetail(d: Schedule): FormState {
-  const spec = (d.spec ?? {}) as { at?: string; every_secs?: number; time?: string; weekdays?: number[]; slots?: { time: string; label?: string; until?: string | null }[] }
+  const spec = (d.spec ?? {}) as { at?: string; every_secs?: number; time?: string; weekdays?: number[]; slots?: { time: string; label?: string; until?: string | null }[]; holidays?: unknown }
+  const mode: ScheduleFormMode = d.mode === 'weekly' && spec.weekdays?.length === 5 && [0, 1, 2, 3, 4].every((day) => spec.weekdays!.includes(day)) ? 'weekdays' : d.mode
   return {
     name: d.name,
     prompt: d.prompt,
     botId: d.bot_id,
     tz: d.tz,
     notify: d.notify,
-    mode: d.mode === 'weekly' && spec.weekdays?.length === 5 && [0, 1, 2, 3, 4].every((day) => spec.weekdays!.includes(day)) ? 'weekdays' : d.mode,
+    mode,
+    holidays: normalizeHolidaysForMode(mode, parseHolidays(spec.holidays)),
     at: spec.at ?? '',
     everySecs: spec.every_secs || 3600,
     slots: spec.slots?.length ? spec.slots.map((s) => ({ time: s.time, until: s.until ?? null })) : [{ time: spec.time ?? '09:00', until: null }],
@@ -121,17 +135,19 @@ function fromDetail(d: Schedule): FormState {
 function specOf(f: FormState): ScheduleSpecIn {
   const slots = f.slots.map((s) => ({ time: s.time, ...(s.until != null ? { until: s.until } : {}) }))
   const extra = slots.length > 1 || slots.some((s) => s.until) ? { slots } : {}
+  const holidays = normalizeHolidaysForMode(f.mode, f.holidays)
+  const holidayField = holidays ? { holidays } : {}
   switch (f.mode) {
     case 'once':
       return { mode: 'once', at: f.at }
     case 'interval':
       return { mode: 'interval', every_secs: f.everySecs }
     case 'daily':
-      return { mode: 'daily', time: slots[0]?.time ?? '', ...extra }
+      return { mode: 'daily', time: slots[0]?.time ?? '', ...extra, ...holidayField }
     case 'weekdays':
-      return { mode: 'weekly', time: slots[0]?.time ?? '', weekdays: [0, 1, 2, 3, 4], ...extra }
+      return { mode: 'weekly', time: slots[0]?.time ?? '', weekdays: [0, 1, 2, 3, 4], ...extra, ...holidayField }
     case 'weekly':
-      return { mode: 'weekly', time: slots[0]?.time ?? '', weekdays: [...f.weekdays].sort((a, b) => a - b), ...extra }
+      return { mode: 'weekly', time: slots[0]?.time ?? '', weekdays: [...f.weekdays].sort((a, b) => a - b), ...extra, ...holidayField }
   }
 }
 
@@ -253,6 +269,13 @@ export function ScheduleEditor({
     listSchedules(projectId).then((list) => alive && setProjectSchedules(list), () => alive && setProjectSchedules([]))
     return () => { alive = false }
   }, [projectId, schedulesRev])
+  const [holidaysCalendar, setHolidaysCalendar] = useState<ScheduleHolidaysCalendar | null>(null)
+  const [holidayResetNotice, setHolidayResetNotice] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    getScheduleHolidays().then((c) => alive && setHolidaysCalendar(c), () => undefined)
+    return () => { alive = false }
+  }, [])
   const botSelectRef = useRef<HTMLDivElement>(null)
   const focusedBotFor = useRef<string | null>(null)
   useEffect(() => {
@@ -349,6 +372,21 @@ export function ScheduleEditor({
     touchedRef.current.add(k)
     setForm((f) => ({ ...f, [k]: v }))
   }
+  const setMode = (nextMode: ScheduleFormMode) => {
+    const nextHolidays = normalizeHolidaysForMode(nextMode, form.holidays)
+    if (form.holidays && nextHolidays !== form.holidays && holidaysAllowed(nextMode)) {
+      setHolidayResetNotice(t('已重設為「照常執行」（僅「每天」支援只在國定假日執行）'))
+    } else {
+      setHolidayResetNotice(null)
+    }
+    touchedRef.current.add('mode')
+    if (nextHolidays !== form.holidays) touchedRef.current.add('holidays')
+    setForm((f) => ({ ...f, mode: nextMode, holidays: nextHolidays }))
+  }
+  const holidayEffect = useMemo(
+    () => describeHolidayEffect(form.holidays, holidaysCalendar, form.tz, undefined, form.mode, form.weekdays),
+    [form.holidays, holidaysCalendar, form.tz, form.mode, form.weekdays],
+  )
   const setSlot = (i: number, patch: Partial<ScheduleSlot>) => set('slots', form.slots.map((s, j) => (j === i ? { ...s, ...patch } : s)))
 
   const promptRef = useRef<HTMLTextAreaElement>(null)
@@ -552,7 +590,7 @@ export function ScheduleEditor({
         <div className="schedule-when-context">
           <label className="field">
             <span>{t('模式')}</span>
-            <select value={form.mode} disabled={loading} onChange={(e) => set('mode', e.target.value as FormState['mode'])}>
+            <select value={form.mode} disabled={loading} onChange={(e) => setMode(e.target.value as ScheduleFormMode)}>
               <option value="once">{t('單次')}</option>
               <option value="interval">{t('固定間隔')}</option>
               <option value="daily">{t('每天')}</option>
@@ -571,6 +609,31 @@ export function ScheduleEditor({
             </select>
           </label>
         </div>
+        {holidaysAllowed(form.mode) ? (
+          <div className="schedule-holidays">
+            <label className="field">
+              <span>{t('台灣國定假日')}</span>
+              <select
+                value={form.holidays}
+                disabled={loading}
+                onChange={(e) => {
+                  setHolidayResetNotice(null)
+                  set('holidays', e.target.value as HolidayChoice)
+                }}
+              >
+                <option value="">{t('照常執行')}</option>
+                <option value="skip">{t('國定假日不執行')}</option>
+                {holidaysOnlyAllowed(form.mode) ? <option value="only">{t('只在國定假日執行')}</option> : null}
+              </select>
+            </label>
+            {holidayResetNotice ? <p className="schedule-holidays-reset" role="status">{holidayResetNotice}</p> : null}
+            <div className="schedule-holidays-info" aria-live="polite">
+              {holidayEffect.status ? <p className="schedule-holidays-status">{holidayEffect.status}</p> : null}
+              <p className="hint schedule-holidays-note">{holidayEffect.note}</p>
+              {holidayEffect.coverageWarning ? <p className="schedule-holidays-warn" role="status">{holidayEffect.coverageWarning}</p> : null}
+            </div>
+          </div>
+        ) : null}
         {form.mode === 'once' ? (
           <label className="field">
             <span>{t('時間（所選時區）')}</span>
@@ -587,7 +650,7 @@ export function ScheduleEditor({
           <ScheduleWhenSlots
             slots={form.slots}
             tz={form.tz}
-            modeLabel={form.mode === 'daily' ? t('每天') : form.mode === 'weekdays' ? t('週一至週五') : t('每週')}
+            modeLabel={[form.mode === 'daily' ? t('每天') : form.mode === 'weekdays' ? t('週一至週五') : t('每週'), holidaysLabel(form.holidays)].filter(Boolean).join(' · ')}
             loading={loading}
             maxSlots={MAX_SLOTS}
             errorOf={rangeError}

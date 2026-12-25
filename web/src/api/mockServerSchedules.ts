@@ -53,6 +53,58 @@ const now = () => new Date().toISOString()
 let seq = 0
 const newId = (p: string) => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`
 
+const MOCK_HOLIDAYS = {
+  covered_until: '2027-12-31',
+  days: [
+    { date: '2026-01-01', name: '中華民國開國紀念日' },
+    { date: '2026-02-15', name: '小年夜' },
+    { date: '2026-02-16', name: '農曆除夕' },
+    { date: '2026-02-17', name: '春節' },
+    { date: '2026-02-18', name: '春節' },
+    { date: '2026-02-19', name: '春節' },
+    { date: '2026-02-20', name: '農曆春節補假' },
+    { date: '2026-02-27', name: '和平紀念日補假' },
+    { date: '2026-02-28', name: '和平紀念日' },
+    { date: '2026-04-03', name: '兒童節補假' },
+    { date: '2026-04-04', name: '兒童節' },
+    { date: '2026-04-05', name: '民族掃墓節' },
+    { date: '2026-04-06', name: '民族掃墓節補假' },
+    { date: '2026-05-01', name: '勞動節' },
+    { date: '2026-06-19', name: '端午節' },
+    { date: '2026-09-25', name: '中秋節' },
+    { date: '2026-09-28', name: '孔子誕辰紀念日' },
+    { date: '2026-10-09', name: '國慶日補假' },
+    { date: '2026-10-10', name: '國慶日' },
+    { date: '2026-10-25', name: '臺灣光復暨金門古寧頭大捷紀念日' },
+    { date: '2026-10-26', name: '臺灣光復暨金門古寧頭大捷紀念日補假' },
+    { date: '2026-12-25', name: '行憲紀念日' },
+    { date: '2027-01-01', name: '中華民國開國紀念日' },
+    { date: '2027-02-05', name: '農曆除夕' },
+    { date: '2027-02-06', name: '春節' },
+    { date: '2027-02-07', name: '春節' },
+    { date: '2027-02-08', name: '春節' },
+    { date: '2027-02-28', name: '和平紀念日' },
+    { date: '2027-04-04', name: '兒童節' },
+    { date: '2027-04-05', name: '民族掃墓節' },
+    { date: '2027-05-01', name: '勞動節' },
+    { date: '2027-06-09', name: '端午節' },
+    { date: '2027-09-15', name: '中秋節' },
+    { date: '2027-09-28', name: '孔子誕辰紀念日' },
+    { date: '2027-10-10', name: '國慶日' },
+    { date: '2027-10-25', name: '臺灣光復暨金門古寧頭大捷紀念日' },
+    { date: '2027-12-25', name: '行憲紀念日' },
+  ],
+}
+
+function validateSpecHolidays(spec: Rec): void {
+  const h = spec.holidays
+  if (h === undefined) return
+  if (h !== 'skip' && h !== 'only') fail(400, 'bad_request', '不認得的 holidays 設定')
+  const mode = String(spec.mode ?? '')
+  if (mode === 'once' || mode === 'interval') fail(400, 'bad_request', '此排程模式不支援國定假日設定')
+  if (mode === 'weekly' && h === 'only') fail(400, 'bad_request', '每週模式不支援只在國定假日執行')
+}
+
 export class MockServerSchedules {
   private schedules = new Map<string, MockSchedule>()
   private occs = new Map<string, MockOcc>()
@@ -118,6 +170,9 @@ export class MockServerSchedules {
       }
       if (method === 'POST') return this.create(projectId, b, emit)
     }
+    if (rawPath === '/schedules/holidays' && method === 'GET') {
+      return MOCK_HOLIDAYS
+    }
     const sm = rawPath.match(/^\/schedules\/([^/]+)(\/run|\/history)?$/)
     if (!sm) return undefined
     const id = decodeURIComponent(sm[1])
@@ -156,6 +211,7 @@ export class MockServerSchedules {
     }
     if (!this.botOk(String(b.bot_id), projectId)) fail(400, 'bad', '這顆 Bot 不能接收排程（需要是同專案的一般 Bot，不能是 child、分享或受限）')
     const spec = (b.spec ?? {}) as Rec
+    validateSpecHolidays(spec)
     const stamp = now()
     const s: MockSchedule = {
       id: newId('sch_'),
@@ -195,6 +251,7 @@ export class MockServerSchedules {
     if (b.notify !== undefined) s.notify = String(b.notify)
     if (b.bot_id !== undefined) s.bot_id = String(b.bot_id)
     if (b.spec !== undefined) {
+      validateSpecHolidays(b.spec as Rec)
       s.spec = b.spec as Rec
       s.mode = String((b.spec as Rec).mode)
     }
