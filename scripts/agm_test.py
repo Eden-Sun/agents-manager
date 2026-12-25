@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import io
 import json
 import os
@@ -2058,6 +2059,70 @@ print(json.dumps({{'type': 'turn.completed', 'usage': {{'input_tokens': 145000, 
         self.assertEqual(history["limit"], 5)
         self.assertIn("limit=5", FakeDaemon.seen[-1]["path"])
         self.assertEqual({r["bot_id"] for r in FakeDaemon.seen}, {"bot-a"})
+
+    def _weekly_schedule(self, **spec_extra):
+        spec = {"mode": "weekly", "time": "08:55", "weekdays": [0, 1, 2, 3, 4], "slots": [{"time": "08:55", "label": "早", "until": "09:00"}, {"time": "09:00", "label": "晚", "until": "09:05"}]}
+        spec.update(spec_extra)
+        return {"id": "s1", "code": "S7", "project_id": "p1", "bot_id": "b2", "name": "打卡", "prompt": "p", "tz": "Asia/Taipei", "enabled": True, "spec": spec, "next_due": "2026-12-28T00:55:00.000Z"}
+
+    def test_schedules_set_holidays_roundtrip(self):
+        before = self._weekly_schedule()
+        state = {"row": copy.deepcopy(before)}
+
+        def get(_path):
+            return (200, copy.deepcopy(state["row"]))
+
+        def patch(_path):
+            state["row"] = copy.deepcopy(before)
+            state["row"]["spec"]["holidays"] = "skip"
+            state["row"]["next_due"] = "2026-12-29T00:55:00.000Z"
+            return (200, {})
+
+        FakeDaemon.routes["GET /api/schedules/S7"] = get
+        FakeDaemon.routes["PATCH /api/schedules/S7"] = patch
+        out = self.ok("schedules", "set", "S7", "--holidays", "skip")
+        self.assertEqual(out["old_spec"], before["spec"])
+        self.assertEqual(out["new_spec"]["holidays"], "skip")
+        self.assertEqual(out["next_due"], "2026-12-29T00:55:00.000Z")
+        patches = [r for r in FakeDaemon.seen if r["method"] == "PATCH"]
+        self.assertEqual(len(patches), 1)
+        self.assertEqual(list(patches[0]["body"]), ["spec"])
+        sent = patches[0]["body"]["spec"]
+        self.assertEqual(sent["slots"], before["spec"]["slots"])
+        self.assertEqual(sent["weekdays"], before["spec"]["weekdays"])
+        self.assertEqual(sent["time"], before["spec"]["time"])
+        self.assertEqual(sent["slots"][0]["until"], "09:00")
+
+    def test_schedules_set_none_dry_run_skips_patch(self):
+        before = self._weekly_schedule(holidays="skip")
+        FakeDaemon.routes["GET /api/schedules/s1"] = (200, before)
+        out = self.ok("schedules", "set", "s1", "--holidays", "none", "--dry-run")
+        self.assertTrue(out["dry_run"])
+        self.assertNotIn("holidays", out["new_spec"])
+        self.assertEqual(out["next_due"], before["next_due"])
+        self.assertEqual([r for r in FakeDaemon.seen if r["method"] == "PATCH"], [])
+
+    def test_schedules_set_mismatching_readback_fails(self):
+        before = self._weekly_schedule()
+        state = {"row": copy.deepcopy(before)}
+
+        def get(_path):
+            return (200, copy.deepcopy(state["row"]))
+
+        def patch(_path):
+            state["row"]["spec"] = dict(state["row"]["spec"], time="10:00", holidays="skip")
+            return (200, {})
+
+        FakeDaemon.routes["GET /api/schedules/S7"] = get
+        FakeDaemon.routes["PATCH /api/schedules/S7"] = patch
+        err = self.bad("schedules", "set", "S7", "--holidays", "skip")
+        self.assertEqual(err["error"], "schedules_set_mismatch")
+
+    def test_schedules_set_rejects_weekly_only_and_wrong_project(self):
+        FakeDaemon.routes["GET /api/schedules/S7"] = (200, self._weekly_schedule())
+        self.assertEqual(self.bad("schedules", "set", "S7", "--holidays", "only")["error"], "bad_args")
+        self.assertEqual(self.bad("schedules", "set", "S7", "--project", "p9", "--holidays", "skip")["error"], "bad_args")
+        self.assertEqual([r for r in FakeDaemon.seen if r["method"] == "PATCH"], [])
 
     def test_role_puts_with_bot_proof(self):
         FakeDaemon.routes["PUT /api/bots/bot-b/role"] = (200, {"needs_restart": True})

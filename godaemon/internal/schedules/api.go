@@ -413,6 +413,10 @@ func (a *API) lockBot(ctx context.Context, botID string) (func(), *apierr.Error)
 	return unlock, nil
 }
 
+func (a *API) Head(ctx context.Context, key string) (*Schedule, *apierr.Error) {
+	return a.head(ctx, key)
+}
+
 func (a *API) head(ctx context.Context, key string) (*Schedule, *apierr.Error) {
 	var s *Schedule
 	err := a.store.Read(func(q db.CoreConn) error {

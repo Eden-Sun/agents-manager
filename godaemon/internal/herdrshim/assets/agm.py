@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime
 import html
 import http.client
@@ -2417,6 +2418,50 @@ def cmd_schedules_list(client: Client, cfg: dict, args) -> object:
 def cmd_schedules_show(client: Client, cfg: dict, args) -> object:
     return client.get(_schedule_path(args.key))
 
+def cmd_schedules_set(client: Client, cfg: dict, args) -> object:
+    key = args.key
+    before = client.get(_schedule_path(key))
+    if not isinstance(before, dict) or not isinstance(before.get("spec"), dict):
+        raise AgmError("bad_result", f"排程 {key} 讀回的結果沒有 spec", 1)
+    project = getattr(args, "project", None)
+    if project and before.get("project_id") != project:
+        raise AgmError("bad_args", f"排程 {key} 不屬於 project {project}（實際 project_id={before.get('project_id')}）", 2)
+    old_spec = before["spec"]
+    mode = old_spec.get("mode")
+    if mode not in ("daily", "weekly"):
+        raise AgmError("bad_args", f"只有 daily／weekly 排程能設定 holidays，這台是 {mode}", 2)
+    if args.holidays == "only" and mode != "daily":
+        raise AgmError("bad_args", "holidays=only 只能用在 daily 排程", 2)
+    new_spec = copy.deepcopy(old_spec)
+    if args.holidays == "none":
+        new_spec.pop("holidays", None)
+    else:
+        new_spec["holidays"] = args.holidays
+    result = {
+        "id": before.get("id"),
+        "code": before.get("code"),
+        "old_spec": old_spec,
+        "new_spec": new_spec,
+        "next_due": before.get("next_due"),
+        "dry_run": bool(args.dry_run),
+    }
+    if args.dry_run:
+        return result
+    client.patch(_schedule_path(key), {"spec": new_spec})
+    after = client.get(_schedule_path(key))
+    if not isinstance(after, dict) or not isinstance(after.get("spec"), dict):
+        raise AgmError("schedules_set_mismatch", f"排程 {key} PATCH 後讀回的結果沒有 spec", 1, old_spec=old_spec, new_spec=new_spec)
+    if after["spec"] != new_spec:
+        raise AgmError("schedules_set_mismatch", f"排程 {key} 讀回的 spec 與送出的不一致", 1, old_spec=old_spec, new_spec=new_spec, read_back_spec=after["spec"])
+    guarded = ("name", "prompt", "bot_id", "tz", "enabled", "notify", "clear_after", "from_base", "retry_count", "retry_interval_mins", "retry_deadline_mins", "mode")
+    changed = [f for f in guarded if after.get(f) != before.get(f)]
+    if changed:
+        raise AgmError("schedules_set_mismatch", f"排程 {key} 除 spec 外的欄位也被改了：{', '.join(changed)}", 1, old_spec=old_spec, new_spec=new_spec, read_back_spec=after["spec"])
+    result["new_spec"] = after["spec"]
+    result["next_due"] = after.get("next_due")
+    return result
+
+
 def cmd_schedules_history(client: Client, cfg: dict, args) -> object:
     return client.get(_schedule_path(args.key, "/history"), {"limit": args.limit, "offset": args.offset})
 
@@ -3548,7 +3593,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--effort")
     s.add_argument("--session-id", dest="session_id")
     s.set_defaults(func=cmd_member)
-    s = sub.add_parser("schedules", help="本專案排程（唯讀）：省略子指令＝列表；show／history 接 S<編號> 或 id")
+    s = sub.add_parser("schedules", help="本專案排程：省略子指令＝列表；show／history 接 S<編號> 或 id；set 只改 holidays（AGM 限定）")
     s.set_defaults(func=cmd_schedules_list)
     schedules = s.add_subparsers(dest="schedules_op")
     s = schedules.add_parser("list", help="列本專案排程與最近一次結果")
@@ -3561,6 +3606,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--limit", type=int, help="1–100，預設 20")
     s.add_argument("--offset", type=int)
     s.set_defaults(func=cmd_schedules_history)
+    s = schedules.add_parser("set", help="只改時間規格的 holidays（skip／only／none），其餘欄位不動；AGM 限定")
+    s.add_argument("key", help="S<編號> 或排程 id")
+    s.add_argument("--project", help="指定 project id 核對排程所屬專案")
+    s.add_argument("--holidays", choices=["skip", "only", "none"], required=True, help="skip＝國定假日不執行；only＝只在國定假日執行（僅 daily）；none＝關閉")
+    s.add_argument("--dry-run", action="store_true", help="只印新舊 spec，不送 PATCH")
+    s.set_defaults(func=cmd_schedules_set)
     s = sub.add_parser("requests", help="查詢請求結果通知")
     s.add_argument("--to", dest="to_bot")
     s.add_argument("--from", dest="from_bot")
