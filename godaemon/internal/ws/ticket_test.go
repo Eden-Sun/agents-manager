@@ -26,6 +26,7 @@ func TestTicketOpensTheSocketAndIsSingleUse(t *testing.T) {
 	}
 	conn.SetReadLimit(-1)
 	t.Cleanup(func() { _ = conn.CloseNow() })
+	eventually(t, "subscribed", func() bool { return r.bus.Listeners() == 1 })
 	r.emit(t, "ticket-ok")
 	if f := read(t, conn); f.Data.Mark != "ticket-ok" {
 		t.Fatalf("frame = %+v", f)
