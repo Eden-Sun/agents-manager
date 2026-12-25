@@ -2751,7 +2751,59 @@ export class MockTransport implements Transport {
     this.emit('turn_updated', { bot_id: turn.bot_id, turn })
   }
 
+  private queueDemoSeeded = false
+  private queueDemoSeed() {
+    if (this.queueDemoSeeded) return
+    this.queueDemoSeeded = true
+    const mode = typeof localStorage === 'undefined' ? '' : (localStorage.getItem('am-mock-queue') ?? '')
+    if (!mode) return
+    const bot = this.bots.find((b) => b.name === 'am-claude')
+    if (!bot) return
+    const conv = this.conv(bot.id)
+    const addTurn = (status: MockTurn['status'], text: string, extra: Partial<MockTurn>) => {
+      const turn: MockTurn = { id: ulid('turn'), conversation_id: conv, run_id: '', bot_id: bot.id, origin: 'web', status, delivery: status === 'queued' ? 'pending' : 'ok', client_request_id: null, created_at: now(), completed_at: null, queue_class: 'user', ...extra }
+      this.turns.push(turn)
+      this.addMessage({ conversation_id: conv, turn_id: turn.id, bot_id: bot.id, role: 'user', source: 'web', content: text, incomplete: 0 })
+      return turn
+    }
+    const waiting = (startError: string | null) => {
+      this.runs = this.runs.filter((r) => r.bot_id !== bot.id)
+      for (const text of ['第一則等啟動的訊息', '第二則等啟動的訊息', '第三則等啟動的訊息']) addTurn('queued', text, { awaits_start: 1, start_error: startError })
+    }
+    if (mode === 'waiting3') waiting(null)
+    else if (mode === 'crash3') waiting('run 已結束（exit status 1）')
+    else if (mode === 'starting1') {
+      this.runs = this.runs.filter((r) => r.bot_id !== bot.id)
+      this.runs.push({
+        send_now_supported: true, id: ulid('run'), bot_id: bot.id, state: 'starting', agent_status: 'unknown',
+        workspace_id: 'ws_demo', pane_id: 'w1:pA', own_tab: false, adopted: 0, native_session_id: null,
+        transcript_path: null, status: null, status_line: null, update_notice: null, turn_error: null,
+        runtime_model: bot.model, runtime_effort: bot.effort, runtime_fast: bot.fast === 1, runtime_identity: bot.identity ?? '',
+        started_at: now(), ended_at: null, agent_status_since: now(),
+      })
+      addTurn('queued', '等啟動後送出的訊息', { awaits_start: 1, start_error: null })
+    } else if (mode === 'live2') {
+      if (!this.activeRun(bot.id)) this.start(bot.id)
+      const run = this.activeRun(bot.id)!
+      run.state = 'running'
+      run.agent_status = 'working'
+      addTurn('in_flight', '正在跑的這則已經送出了', { run_id: run.id, delivery: 'ok' })
+      addTurn('queued', '排隊的第一則', { awaits_idle: 1 })
+      addTurn('queued', '排隊的第二則', { awaits_idle: 1 })
+    } else if (mode === 'full3') {
+      if (!this.activeRun(bot.id)) this.start(bot.id)
+      const run = this.activeRun(bot.id)!
+      run.state = 'running'
+      run.agent_status = 'working'
+      addTurn('in_flight', '正在跑的這則已經送出了', { run_id: run.id, delivery: 'ok' })
+      addTurn('queued', '排隊的第一則', { awaits_idle: 1 })
+      addTurn('queued', '排隊的第二則', { awaits_idle: 1 })
+      addTurn('queued', '排隊的第三則', { awaits_idle: 1 })
+    }
+  }
+
   private state() {
+    this.queueDemoSeed()
     return {
       daemon_seq: this.seq,
       herdr_updates: this.herdrUpdate.rows(),
@@ -2857,7 +2909,7 @@ export class MockTransport implements Transport {
                 .filter((t) => t.bot_id === b.id && t.status === 'queued' && (t.awaits_start === 1 || t.awaits_idle === 1))
                 .sort((a, z) => mockLaneRank(a) - mockLaneRank(z) || a.created_at.localeCompare(z.created_at) || a.id.localeCompare(z.id))[0] ?? null,
               queued_turns: this.turns
-                .filter((t) => t.bot_id === b.id && t.status === 'queued' && t.awaits_idle === 1 && (t.queue_class ?? 'user') === 'user')
+                .filter((t) => t.bot_id === b.id && t.status === 'queued' && (t.awaits_idle === 1 || t.awaits_start === 1) && (t.queue_class ?? 'user') === 'user')
                 .sort((a, z) => a.created_at.localeCompare(z.created_at) || a.id.localeCompare(z.id)),
               unread: 0,
             }

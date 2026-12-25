@@ -3671,7 +3671,7 @@ button.model-tag:hover:not(:disabled) {
   .composer-lock .mini-btn,
   .composer-queued .mini-btn {
     flex: 0 0 auto;
-    min-height: 30px;
+    min-height: 40px;
     padding: 0 10px;
     font-size: 12px;
   }

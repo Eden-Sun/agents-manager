@@ -9,25 +9,47 @@ export interface StartingSend {
   startError: string | null
 }
 
-export function startingSend(turns: Record<string, Turn> | undefined, messages: Message[] | undefined, running = false): StartingSend | null {
-  if (running) return null
-  const turn = Object.values(turns ?? {})
+export function startingSends(turns: Record<string, Turn> | undefined, messages: Message[] | undefined, running = false): StartingSend[] {
+  if (running) return []
+  return Object.values(turns ?? {})
     .filter((t) => t.status === 'queued' && t.awaitsStart && isUserQueueLane(t))
-    .sort((a, b) => a.created_at.localeCompare(b.created_at))[0]
-  if (!turn) return null
-  const msg = (messages ?? []).find((m) => m.turn_id === turn.id && m.role === 'user')
-  return {
-    turnId: turn.id,
-    text: msg?.content ?? '',
-    attachments: msg?.attachments.length ?? 0,
-    startError: turn.startError,
-  }
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+    .map((turn) => {
+      const msg = (messages ?? []).find((m) => m.turn_id === turn.id && m.role === 'user')
+      return {
+        turnId: turn.id,
+        text: msg?.content ?? '',
+        attachments: msg?.attachments.length ?? 0,
+        startError: turn.startError,
+      }
+    })
 }
 
-export function startingSendLabel(s: StartingSend, hasRun = false): string {
-  return s.startError && !hasRun
-    ? t('沒能啟動（{reason}），還沒送出：', { reason: s.startError })
-    : t('啟動中，起來後自動送出：')
+export function startingSend(turns: Record<string, Turn> | undefined, messages: Message[] | undefined, running = false): StartingSend | null {
+  return startingSends(turns, messages, running)[0] ?? null
+}
+
+export function runEndedReason(startError: string): string | null {
+  if (startError === '它的 run 已經結束' || startError === 'bot 已被停止') return startError
+  const m = /^run 已結束（([\s\S]*)）$/.exec(startError)
+  if (!m) return null
+  const reason = m[1].trim()
+  return reason.length > 24 ? `${reason.slice(0, 24)}…` : reason
+}
+
+export function startingSendLabel(s: StartingSend, hasRun = false, count = 1): string {
+  const ended = s.startError ? runEndedReason(s.startError) : null
+  if (ended && !hasRun) {
+    return count > 1
+      ? t('Bot 已停止（{reason}），{n} 則還沒送出，下次啟動會再送：', { reason: ended, n: count })
+      : t('Bot 已停止（{reason}），還沒送出，下次啟動會再送：', { reason: ended })
+  }
+  if (s.startError && !hasRun) {
+    return count > 1
+      ? t('沒能啟動（{reason}），{n} 則還沒送出：', { reason: s.startError, n: count })
+      : t('沒能啟動（{reason}），還沒送出：', { reason: s.startError })
+  }
+  return count > 1 ? t('{n} 則等它啟動：', { n: count }) : t('啟動中，起來後自動送出：')
 }
 
 export function noteQueuedTurn(

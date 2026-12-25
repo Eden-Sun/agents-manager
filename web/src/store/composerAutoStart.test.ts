@@ -55,6 +55,6 @@ test('a stopped bot that already holds a starting send says so instead of starti
   const cs = composerState(state, 'b1')
   assert.equal(cs.disabled, false)
   assert.equal(cs.queued, true)
-  assert.equal(cs.autoStart, undefined, '不會再觸發一次啟動')
+  assert.equal(cs.autoStart, true, 'daemon 在 starting 時也收下 awaits_start，送出帶 start_if_stopped 繼續排隊')
   assert.equal(cs.reason, '啟動中，起來後自動送出')
 })
