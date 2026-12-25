@@ -2262,7 +2262,7 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 - 每顆本機 claude bot 都能打（使用者 2026-12-25：「其他的就不要了 維持原狀 讓claude 可以通話」）；通話鈕只出現在 `phone` 不是 `null` 的 bot 標題列，必須按下才撥號，絕不自動開始。
 - bot 正在工作、有背景工作、對話框或草稿時不打，顯示確切原因，不排隊等待。
 - 通話鈕依 bot 的 `phone` 欄位決定是否出現（`phone != null` 時顯示，僅本機非子 agent、非受限分享的 Claude bot，不影響既有語音對話）；必須按下才撥號，絕不自動開始。正在工作中的 bot 不可撥打（由 daemon 回 `bot_working` 拒絕，不中斷進行中的工作）。
-- `phone.ready === false` 時通話鈕保持可見，按下彈出原因說明對話框：`login_missing` 提供「登入語音帳號」按鈕呼叫 `POST /api/hosts/local/identities/voice-call/login` 並沿用既有主機終端登入介面；`login_unusable` 表示這次用不了語音登入（原因在 `detail`），可以再撥一次；`audio_missing` 說明主機缺少 ALSA；`state_unreadable` 顯示 `detail`。
+- `phone.ready === false` 時通話鈕保持可見，按下彈出原因說明對話框：`login_missing` 提供「登入語音帳號」按鈕呼叫 `POST /api/hosts/local/identities/voice-call/login` 並沿用既有主機終端登入介面；`login_unusable` 說明這顆 Bot 的 Claude Code 這次沒有使用語音帳號、顯示 `detail`，可以再撥一次；`audio_missing` 說明主機缺少 ALSA；`state_unreadable` 顯示 `detail`。
 - 語音模式切換（`switching`）、待命／通話中（`on`，含 `waiting: 'work' | 'permission' | 'draft'`）、切回中（`returning`）與切回失敗（`stuck`，保留磁碟對話並附重試鈕）在聊天區頂部以狀態橫幅呈現；`waiting` 為 `permission` 或 `draft` 時隱藏「再撥一通」改提供「打開終端」；`waiting` 非 null 時「強制離開」需先經二次確認（說明會中斷未完成工作，且 `draft` 會遺失終端草稿）才呼叫 `POST /api/bots/{id}/voice/phone/leave`；`phone.mode !== 'off'` 期間不鎖輸入框，並在輸入區上方提示送出的訊息會先排隊、切回一般模式後自動送出；不可排隊的操作回 409 `phone_mode` 時經共用錯誤文案顯示白話提示。
 - 進行中通話掛在全域 store（`store/voiceCall.ts`），頂部固定通話列在切換其他 bot、專案設定或終端頁時仍可見，含狀態（含 `switching`）、獨立「已靜音」標記、時間、靜音、掛斷與展開全畫面。
 - 靜音（`muted`）與通話狀態（`switching`／`listening`／`speaking`／`thinking`／`reconnecting` 等）分開呈現，可同時顯示；狀態不只靠顏色，另配符號與文字；`tools_blocked` 提示以白話說明可對話但動用工具的要求會被拒絕，不提及設定項。

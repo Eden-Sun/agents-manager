@@ -65,7 +65,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
     case 'login_missing':
       return t('尚未登入語音通話帳號，請先完成登入後再通話。')
     case 'login_unusable':
-      return t('目前的 Claude 版本無法使用獨立語音帳號，請更新 daemon 後再試。')
+      return t('這顆 Bot 的 Claude Code 這次沒有使用語音帳號，所以沒有撥號。可以再試一次。')
     case 'switch_failed':
       return t('無法切換成語音模式，Bot 正自動切回一般模式。')
     case 'state_unreadable':
@@ -75,7 +75,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
     case 'bot_draft':
       return t('Bot 的輸入框裡還有草稿，請先清空或送出後再通話。')
     case 'bot_auto_mode':
-      return t('這個 bot 目前不會先詢問就執行動作，所以不能通話。請在 bot 畫面切回手動模式，或重新啟動 bot。')
+      return t('Bot 的畫面不在手動模式，語音要求可能不先詢問就執行，所以通話已結束。Bot 切回一般模式後可以再撥一次。')
     case 'bot_not_supported':
       return t('這顆 Bot 不支援語音通話。')
     case 'audio_missing':
@@ -110,7 +110,7 @@ export function phoneNotReadyCopy(reason: string | null, t: TFn): { title: strin
     case 'login_unusable':
       return {
         title: t('無法使用語音通話'),
-        body: t('目前的 Claude 版本會忽略獨立語音帳號，請更新 daemon 後再試。'),
+        body: t('這顆 Bot 的 Claude Code 這次沒有使用語音帳號，所以沒有撥號。可以再試一次。'),
         canLogin: false,
       }
     case 'audio_missing':

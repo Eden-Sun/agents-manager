@@ -84,6 +84,7 @@ type fakeBots struct {
 	mode     string
 	after    string
 	tools    ToolState
+	reads    []string
 }
 
 func newBots() *fakeBots {
@@ -116,6 +117,14 @@ func (b *fakeBots) Screen(_ context.Context, _, run string) (string, error) {
 	defer b.mu.Unlock()
 	if run != b.run {
 		return "", ErrOtherRun
+	}
+	if len(b.reads) > 0 {
+		next := b.reads[0]
+		b.reads = b.reads[1:]
+		if next == "" {
+			return "", errors.New("unreadable")
+		}
+		return next, nil
 	}
 	mode := footer
 	if b.mode != "" {
@@ -616,5 +625,48 @@ func TestALateEchoIsStillCleared(t *testing.T) {
 	c.clearStart(time.Second)
 	if got := b.sent(); !slices.Equal(got, []string{"ctrl+u"}) {
 		t.Fatalf("keys %v", got)
+	}
+}
+
+func TestTheCallEndsWhenTheBotLeavesManualMode(t *testing.T) {
+	const manual, half = "⏸ manual mode on", "❯ "
+	for _, name := range []string{"auto mode", "bypass permissions", "accept edits", "plan mode", "don't ask"} {
+		b := newBots()
+		_, _, _, l := begin(t, b)
+		b.set(func(b *fakeBots) { b.mode = "  ⏵⏵ " + name + " on (shift+tab to cycle)" })
+		if end := waitEnd(t, l); end.Reason != RefuseMode {
+			t.Errorf("%s: %+v", name, end)
+		}
+		if got := b.sent(); got[len(got)-1] != "ctrl+x h" {
+			t.Errorf("%s: keys %v", name, got)
+		}
+	}
+	with := func(mode string) string { return "❯ \n  " + mode + "\n  ✔ Call · listening\n" }
+	auto := with("⏵⏵ auto mode on")
+	b := newBots()
+	s, _, _, l := begin(t, b)
+	b.set(func(b *fakeBots) {
+		b.reads = []string{auto, with(manual), auto, "", auto, half, auto, with(manual), "", "", half, half}
+	})
+	deadline := time.Now().Add(3 * time.Second)
+	for left := 1; left > 0; time.Sleep(time.Millisecond) {
+		b.set(func(b *fakeBots) { left = len(b.reads) })
+		if time.Now().After(deadline) {
+			t.Fatal("the screen was not read")
+		}
+	}
+	b.set(func(b *fakeBots) { b.line = "✔ Call · thinking" })
+	waitState(t, l, func(v View) bool { return v.State == StateThinking })
+	s.HangUp("b1")
+	if end := waitEnd(t, l); end.Reason != EndHangup {
+		t.Fatalf("one read, or an unreadable screen, ended the call: %+v", end)
+	}
+
+	b = newBots()
+	b.onEnter = func(b *fakeBots) { b.line, b.mode = "… Call · connecting…", "  ⏵⏵ auto mode on" }
+	s, _ = newService(b)
+	_, l, _ = s.Start(context.Background(), "b1")
+	if end := waitEnd(t, l); end.Reason != RefuseMode {
+		t.Fatalf("while connecting: %+v", end)
 	}
 }

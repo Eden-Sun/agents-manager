@@ -337,7 +337,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   assert.match(voiceCallEndedMessage('call_busy', t), /其他 Bot 仍在語音模式/)
   assert.equal(
     voiceCallEndedMessage('bot_auto_mode', t),
-    '這個 bot 目前不會先詢問就執行動作，所以不能通話。請在 bot 畫面切回手動模式，或重新啟動 bot。',
+    'Bot 的畫面不在手動模式，語音要求可能不先詢問就執行，所以通話已結束。Bot 切回一般模式後可以再撥一次。',
   )
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
 })

@@ -31,6 +31,8 @@ const (
 	RefuseGone         = "call_gone"
 )
 
+const modeChecks = 2
+
 var ErrOtherRun = errors.New("voicecall: the bot is on another run")
 
 type ToolState int

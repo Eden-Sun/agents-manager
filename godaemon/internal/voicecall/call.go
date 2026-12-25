@@ -55,6 +55,7 @@ type Call struct {
 	speaker      *ring
 	endc         chan ending
 	toolsBlocked bool
+	otherMode    int
 	done         chan struct{}
 
 	mu          sync.Mutex
@@ -308,6 +309,9 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 		if !ok {
 			return end, false
 		}
+		if c.modeLeft(screen) {
+			return ending{RefuseMode, ""}, false
+		}
 		if call := readCall(screen); call.shown {
 			c.show(call)
 			if call.state != StateConnecting {
@@ -357,7 +361,7 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 		return refused, false
 	} else if readCall(screen).shown {
 		return ending{RefuseBusy, ""}, false
-	} else if actsUnasked(screen) {
+	} else if leftManual(screen) {
 		return ending{RefuseMode, ""}, false
 	}
 	sent := false
@@ -439,6 +443,15 @@ func (c *Call) look(ctx context.Context) (string, ending, bool) {
 	return screen, ending{}, true
 }
 
+func (c *Call) modeLeft(screen string) bool {
+	if !leftManual(screen) {
+		c.otherMode = 0
+		return false
+	}
+	c.otherMode++
+	return c.otherMode >= modeChecks
+}
+
 func (c *Call) show(call screenCall) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -491,6 +504,9 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 		screen, end, ok := c.look(ctx)
 		if !ok {
 			return end
+		}
+		if c.modeLeft(screen) {
+			return ending{RefuseMode, ""}
 		}
 		call := readCall(screen)
 		if call.shown {

@@ -5143,7 +5143,7 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **不寫 bot 自己帳號的額度**：電話模式用的是語音登入的帳號，這段期間狀態列的額度、撞限訊息、撞限解除、登入失效與登入恢復都不記到 bot 的身分；狀態列文字照常更新。
 - **排隊的工作等返回後才送一次**：電話模式中佇列不送出、不撤銷，派工挑選（`bot:auto`、群集）當它不閒置，排程與 turbo 的閒置重啟、閒置睡眠都跳過它。
 - **音訊檔**：daemon 開機時與每通電話開始前都會寫好並逐位元比對 `asound.conf` 與內嵌的 ALSA 外掛 `agm-<雜湊>.so`（0600；不同就用 rename 換新檔，不就地覆寫，所以正在使用舊檔的 Claude 不受影響）。
-- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通、一顆 bot 在電話模式；畫面底部顯示 `bypass permissions on` 或 `auto mode on` 也不打（`bot_auto_mode`）。打進去的 `/voice call` 沒被接受時，輸入框剛好只有這一句才用 `ctrl+u` 清掉，多了別的字就不動。
+- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通、一顆 bot 在電話模式；畫面底部顯示手動以外的權限模式（bypass、auto、accept edits、plan、don't ask）也不打（`bot_auto_mode`）；通話中（含連線中）連續兩次讀到就掛斷並照常返回，讀不到畫面或畫到一半不算換模式。打進去的 `/voice call` 沒被接受時，輸入框剛好只有這一句才用 `ctrl+u` 清掉，多了別的字就不動。
 - **音訊**：不需要安裝任何套件。daemon 內嵌一個約 10 KB 的 ALSA 外掛（`internal/voicecall/alsaplugin/agm.c`，amd64 與 arm64 各一份 `.so`，需 glibc 2.17 以上），Claude Code 透過 `ALSA_CONFIG_PATH` 載入它，它再連到 daemon 在 `voice-call/audio.sock`（目錄 0700）開的 socket；沒有通話就沒有 socket，bot 端開裝置會立刻失敗，看到「沒有麥克風」。socket 只收同一個使用者（`SO_PEERCRED`）的連線，最多 8 條，單筆與未播的聲音各最多 9600 bytes。節奏與丟棄由 daemon 決定：麥克風每 20 ms 送一格、沒聲音送靜音、bot 沒在讀就丟掉；喇叭每 20 ms 取一格，bot 停止播放時還沒播的立刻丟掉。手機每方向最多留 200 ms，超過丟最舊的。音訊只在記憶體，不寫 log、不存檔；通話的文字由 Claude Code 自己寫進它的 transcript。主機要有 `libasound.so.2` 與 `/usr/share/alsa/alsa.conf`，沒有就回 `audio_missing`。只支援 Linux。
 - **外掛跑在 Claude 的行程裡**，所以不能卡住、弄壞它或漏 fd：所有收送都不等待；daemon 斷線、送出不合協定的資料、或通話中連續 3 秒沒有任何回應，就把裝置標成已斷線並回錯誤。Claude 太晚讀麥克風時回報 overrun（`-EPIPE`），由它重新開始，不會累積延遲。
 - **改外掛**：改 `agm.c` 後跑 `alsaplugin/build.sh`（下載固定版本並驗 SHA-256 的 zig 與 alsa-lib，建出來逐位元相同；`--check` 只比對），再跑 `alsaplugin/check.sh`（用 AddressSanitizer／UBSan 對八種壞掉的 daemon 測阻塞、當掉與 fd）。`SHA256SUMS` 對不上原始碼或內嵌檔時 Go 測試會紅。平常建 daemon 不需要 C 工具。arm64 版只編譯過，沒有實際執行過。

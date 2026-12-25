@@ -363,6 +363,7 @@ func phoneCore(t *testing.T, home string, from *phoneSnap) *phoneEnv {
 		t.Fatal("the tools were not published")
 	}
 	c.phone.Poll, c.phoneHost.audioReady = 20*time.Millisecond, func() bool { return true }
+	c.lcSend.peers.LocalTranscriptAllowed = func(_ context.Context, _ db.Bot, got string) bool { return got == filepath.Join(home, "session.jsonl") }
 	c.phoneHost.env = voicecall.PhoneEnv(home, home+"/.claude-voice")
 	c.phone.Dir = filepath.Join(t.TempDir(), "voice-call")
 	if from != nil {
@@ -521,11 +522,10 @@ func TestPhoneModeOnTheRealWiringDeliversAQueuedMessageOnceAfterTheReturn(t *tes
 	}
 	e.c.phone.Exit("w72-b")
 	e.normal("after the call")
-	log := filepath.Join(t.TempDir(), "session.jsonl")
+	log := filepath.Join(e.home, "session.jsonl")
 	if err := os.WriteFile(log, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e.c.lcSend.peers.LocalTranscriptAllowed = func(_ context.Context, _ db.Bot, got string) bool { return got == log }
 	e.h.mu.Lock()
 	e.h.log = log
 	e.h.mu.Unlock()

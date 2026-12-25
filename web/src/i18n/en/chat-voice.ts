@@ -101,8 +101,8 @@ export default {
   '語音通話使用獨立的 Claude 登入帳號，目前尚未登入或已登出。完成登入後即可直接撥號。':
     'Voice calls use a separate Claude login that is not signed in yet or has signed out. Sign in to start calling.',
   '無法使用語音通話': 'Voice call unavailable',
-  '目前的 Claude 版本會忽略獨立語音帳號，請更新 daemon 後再試。':
-    'This Claude version ignores the separate voice login; update the daemon and try again.',
+  '這顆 Bot 的 Claude Code 這次沒有使用語音帳號，所以沒有撥號。可以再試一次。':
+    "This Bot's Claude Code did not use the voice login this time, so no call was made. You can try again.",
   '主機不支援語音通話音訊': 'Host audio not supported for voice calls',
   '這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。':
     'This host is missing the ALSA audio library, so voice calls cannot be used.',
@@ -153,15 +153,13 @@ export default {
   '這顆 Bot 還沒有對話紀錄，請先送出一則訊息後再通話。': 'This Bot has no conversation yet; send a message first before calling.',
   'Bot 正在切換或切回一般模式，請稍候再試。': 'Bot is switching or returning to normal mode; try again shortly.',
   '尚未登入語音通話帳號，請先完成登入後再通話。': 'Voice call account is not signed in; sign in first before calling.',
-  '目前的 Claude 版本無法使用獨立語音帳號，請更新 daemon 後再試。':
-    'This Claude version cannot use the separate voice login; update the daemon and try again.',
   '無法切換成語音模式，Bot 正自動切回一般模式。':
     'Could not switch to phone mode; the Bot is returning to normal mode automatically.',
   '無法讀取語音模式狀態，請稍後再試。': 'Could not read phone mode state; try again later.',
   'Bot 畫面上有待處理的對話框，請先處理後再通話。': 'A dialog is waiting on the Bot screen; handle it before calling.',
   'Bot 的輸入框裡還有草稿，請先清空或送出後再通話。': 'The Bot input still has a draft; clear or send it before calling.',
-  '這個 bot 目前不會先詢問就執行動作，所以不能通話。請在 bot 畫面切回手動模式，或重新啟動 bot。':
-    'This Bot currently runs actions without asking first, so voice calls are disabled. Switch back to manual mode on the Bot screen or restart the Bot.',
+  'Bot 的畫面不在手動模式，語音要求可能不先詢問就執行，所以通話已結束。Bot 切回一般模式後可以再撥一次。':
+    "The Bot's screen is not in manual mode, so spoken requests could run without asking first. The call has ended; you can call again once the Bot is back to normal mode.",
   '可以正常對話，但需要操作工具的要求目前會被拒絕。': 'Conversation works, but spoken requests that need tools are currently refused.',
   '這顆 Bot 不支援語音通話。': 'This Bot does not support voice calls.',
   '這台主機不支援語音通話的音訊。': 'This host does not support voice call audio.',

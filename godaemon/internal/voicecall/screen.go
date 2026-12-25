@@ -20,7 +20,7 @@ const (
 	endedLines   = 10
 )
 
-var actsUnaskedRe = regexp.MustCompile(`^\S{1,3} (bypass permissions|auto mode) on\b`)
+var otherModeRe = regexp.MustCompile(`^\S{1,3} (bypass permissions|auto mode|accept edits|plan mode|don['’]t ask) on\b`)
 
 var callLineRe = regexp.MustCompile(`^\S{1,2} Call( muted)? · (.+)$`)
 
@@ -59,9 +59,9 @@ func readCall(screen string) screenCall {
 	return screenCall{}
 }
 
-func actsUnasked(screen string) bool {
+func leftManual(screen string) bool {
 	lines := screenLines(screen)
-	return slices.ContainsFunc(lines[max(0, len(lines)-footerLines):], actsUnaskedRe.MatchString)
+	return slices.ContainsFunc(lines[max(0, len(lines)-footerLines):], otherModeRe.MatchString)
 }
 
 func composerHoldsStart(screen string) bool {
