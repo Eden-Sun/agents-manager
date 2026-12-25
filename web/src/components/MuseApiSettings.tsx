@@ -144,7 +144,7 @@ export function MuseApiSettings() {
       </label>
       {settings.auto_stop_due ? (
         <p className="hint err" data-testid="muse-api-due">
-          {t('已到期：Meta API 的 bot 已停止、拒絕啟動與送出。取消勾選或把時間往後改即可再啟動。')}
+          {t('已自動停止：Meta API 的 bot 已停止、拒絕啟動與送出。取消勾選或把時間往後改即可再啟動。')}
         </p>
       ) : (
         <p className="hint" data-testid="muse-api-not-due">

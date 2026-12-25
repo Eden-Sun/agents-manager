@@ -28,17 +28,21 @@ const base: MuseApiSettings = {
 }
 
 const chipOf = (root: Element) => root.querySelector<HTMLElement>('[data-k=muse-claude-balance]')
+const chipLines = (chip: HTMLElement) => [...chip.querySelector('.muse-chip-lines')!.children].map((c) => c.textContent)
 
-test('自動停止關閉（付費）時仍顯示「付費 · 金額」，不顯示倒數，tooltip 寫明計數起點與估算', async () => {
+test('付費時 chip 顯示「已用」與金額，是一般文字不是按鈕，tooltip 寫計數起點、定價與估算', async () => {
   assert.equal(museChipVisible(base), true)
   const root = await mount(<MuseClaudeChip settings={base} />)
   const chip = chipOf(root)!
-  assert.match(chip.textContent ?? '', /付費/)
-  assert.match(chip.textContent ?? '', /\$2\.5/)
-  assert.doesNotMatch(chip.textContent ?? '', /到期|\dm\b|\dh\b|\dd\b/)
+  assert.equal(chip.tagName, 'SPAN')
+  assert.deepEqual(chipLines(chip), ['已用', '$2.50'])
+  assert.doesNotMatch(chip.textContent ?? '', /付費|到期|\dm\b|\dh\b|\dd\b/)
   const title = chip.getAttribute('title') ?? ''
+  assert.match(title, /已用金額/)
   assert.match(title, /從 .+ 起計/)
+  assert.match(title, /0\.07/)
   assert.match(title, /估算值/)
+  assert.equal(chip.getAttribute('aria-label'), title)
 })
 
 test('付費模式未設定計數起點時 tooltip 說計入全部用量', async () => {
@@ -46,12 +50,18 @@ test('付費模式未設定計數起點時 tooltip 說計入全部用量', async
   assert.match(chipOf(root)?.getAttribute('title') ?? '', /計入全部用量/)
 })
 
-test('自動停止開啟時維持倒數行為', async () => {
+test('免費期進行中 chip 顯示「已用」與金額，不倒數；tooltip 說自動停止時間與實際帳單 $0', async () => {
   const future = new Date(Date.now() + 3 * 86_400_000).toISOString()
   const root = await mount(<MuseClaudeChip settings={{ ...base, auto_stop: true, stop_at: future }} />)
-  const text = chipOf(root)?.textContent ?? ''
-  assert.doesNotMatch(text, /付費/)
-  assert.match(text, /\d+d \d+h|\d+h \d+m|\d+m/)
+  const chip = chipOf(root)!
+  assert.equal(chip.tagName, 'SPAN')
+  assert.deepEqual(chipLines(chip), ['已用', '$2.50'])
+  assert.doesNotMatch(chip.textContent ?? '', /付費|到期|\dm\b|\dh\b|\dd\b/)
+  const title = chip.getAttribute('title') ?? ''
+  assert.match(title, /Muse API bot 會在 .+ 自動停止/)
+  assert.match(title, /實際帳單 \$0/)
+  assert.match(title, /0\.07/)
+  assert.doesNotMatch(title, /到期/)
 })
 
 test('Meta API 未啟用時不顯示 chip', async () => {
@@ -66,13 +76,10 @@ test('Muse chip：圖示在左、兩行文字在右，三段各自獨立（不�
   assert.ok(chip.classList.contains('muse-chip'))
   const kids = [...chip.children].map((c) => c.className)
   assert.deepEqual(kids, ['kind-glyph muse-claude', 'quota-balance-v muse-chip-lines'])
-  const lines = [...chip.querySelector('.muse-chip-lines')!.children].map((c) => c.textContent)
-  assert.equal(lines.length, 2)
-  assert.match(lines[0] ?? '', /付費/)
-  assert.match(lines[1] ?? '', /\$2\.5/)
+  assert.deepEqual(chipLines(chip), ['已用', '$2.50'])
 })
 
-test('已到期的 chip 是「改付費」按鈕：確認後才關閉自動停止並重新計數；取消不送出', async () => {
+test('已自動停止時 chip 是按鈕但外觀只顯示「已用」與金額：取消不送出，確認只送一次', async () => {
   const sent: unknown[] = []
   const realFetch = globalThis.fetch
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -84,8 +91,11 @@ test('已到期的 chip 是「改付費」按鈕：確認後才關閉自動停�
     const root = await mount(<MuseClaudeChip settings={{ ...base, auto_stop: true, stop_at: past }} />)
     const chip = chipOf(root)!
     assert.equal(chip.tagName, 'BUTTON')
-    const lines = [...chip.querySelector('.muse-chip-lines')!.children].map((c) => c.textContent)
-    assert.deepEqual(lines, ['已到期', '改付費'])
+    assert.deepEqual(chipLines(chip), ['已用', '$2.50'])
+    const title = chip.getAttribute('title') ?? ''
+    assert.match(title, /Muse API bot 已自動停止，點一下可改成付費/)
+    assert.doesNotMatch(title, /到期/)
+    assert.equal(chip.getAttribute('aria-label'), title)
     const press = async (label: string) => {
       const b = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button, [role=alertdialog] button')].find((x) => x.textContent?.trim() === label)
       assert.ok(b, label)
@@ -101,4 +111,44 @@ test('已到期的 chip 是「改付費」按鈕：確認後才關閉自動停�
   } finally {
     globalThis.fetch = realFetch
   }
+})
+
+test('尚無讀數時金額顯示 —，tooltip 說明沒有讀數', async () => {
+  const root = await mount(<MuseClaudeChip settings={{ ...base, spent_microusd: null }} />)
+  const chip = chipOf(root)!
+  assert.deepEqual(chipLines(chip), ['已用', '—'])
+  assert.match(chip.getAttribute('title') ?? '', /尚無用量讀數/)
+})
+
+test('額度選單列（付費）顯示「已用 · 金額」，是一般文字', async () => {
+  const root = await mount(<MuseClaudeChip variant="row" settings={base} />)
+  const row = root.querySelector<HTMLElement>('[data-k=muse-claude-row]')!
+  assert.equal(row.tagName, 'SPAN')
+  assert.equal(row.querySelector('.quota-pop-balance-v')?.textContent, '已用 · $2.50')
+})
+
+test('額度選單列（已自動停止）仍是一般文字，顯示「已用 · 金額」', async () => {
+  const past = new Date(Date.now() - 60_000).toISOString()
+  const root = await mount(<MuseClaudeChip variant="row" settings={{ ...base, auto_stop: true, stop_at: past }} />)
+  const row = root.querySelector<HTMLElement>('[data-k=muse-claude-row]')!
+  assert.equal(row.tagName, 'SPAN')
+  assert.equal(row.querySelector('.quota-pop-balance-v')?.textContent, '已用 · $2.50')
+})
+
+const stopTitle = async (stopAt: number) => {
+  const root = await mount(<MuseClaudeChip settings={{ ...base, auto_stop: true, stop_at: new Date(stopAt).toISOString() }} />)
+  return chipOf(root)!.getAttribute('title')!.split('\n')[1]
+}
+
+test('自動停止不是今天時帶日期，是今天只寫時間', async () => {
+  assert.match(await stopTitle(Date.now() + 3 * 86_400_000), /會在 \d{1,2}\/\d{1,2}.+\d{2}:\d{2} 自動停止/)
+  await unmountAll()
+  assert.doesNotMatch(await stopTitle(Date.now() + 1), /\d\/\d/)
+})
+
+test('已自動停止：面板列不能點，tooltip 不叫人點', async () => {
+  const root = await mount(<MuseClaudeChip variant="row" settings={{ ...base, auto_stop: true, stop_at: new Date(Date.now() - 1000).toISOString() }} />)
+  const title = root.querySelector('[data-k=muse-claude-row]')!.getAttribute('title')!
+  assert.match(title, /已自動停止/)
+  assert.doesNotMatch(title, /點一下|改成付費/)
 })
