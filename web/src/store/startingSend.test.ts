@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Message, Turn } from '../api/types'
-import { noteQueuedTurn, startingSend, startingSendLabel } from './startingSend.ts'
+import { noteQueuedTurn, runEndedReason, startingSend, startingSendLabel, startingSends } from './startingSend.ts'
 
 const turn = (p: Partial<Turn>) =>
   ({ id: 't1', status: 'queued', delivery: 'pending', awaitsStart: true, startError: null, ...p }) as Turn
@@ -58,4 +58,31 @@ test('兩則都在等 bot 起來：拿最早排的那一則，不是 map 插入�
   ])
   assert.equal(s?.turnId, 't1', 'daemon 先起來的是最早排的那一則；撤回也要撤這一則')
   assert.equal(s?.text, '第一則')
+})
+
+test('run 起來又結束（crash）：標籤說 Bot 已停止、還沒送出、下次啟動會再送，不用「沒能啟動」', () => {
+  const crashed = startingSend({ t1: turn({ startError: 'run 已結束（exit status 1）' }) }, [msg({})])!
+  assert.equal(startingSendLabel(crashed), 'Bot 已停止（exit status 1），還沒送出，下次啟動會再送：')
+  assert.equal(startingSendLabel(crashed, true), '啟動中，起來後自動送出：', 'run 又起來了：舊原因不算數')
+  assert.equal(startingSend({ t1: turn({ startError: '它的 run 已經結束' }) }, [msg({})]) && startingSendLabel(startingSend({ t1: turn({ startError: '它的 run 已經結束' }) }, [msg({})])!), 'Bot 已停止（它的 run 已經結束），還沒送出，下次啟動會再送：')
+  assert.equal(runEndedReason('bot 已被停止'), 'bot 已被停止')
+  assert.equal(runEndedReason('找不到 claude'), null)
+  const longReason = 'run 已結束（' + 'x'.repeat(40) + '）'
+  assert.equal(runEndedReason(longReason), 'x'.repeat(24) + '…', '原因太長要截短')
+  const two = startingSendLabel(crashed, false, 3)
+  assert.equal(two, 'Bot 已停止（exit status 1），3 則還沒送出，下次啟動會再送：')
+})
+
+test('startingSends 回全部等啟動的訊息（依序），標籤帶總數；沒能啟動的多則也帶總數', () => {
+  const turns = {
+    t3: turn({ id: 't3', created_at: '2026-10-13T10:00:03.000Z' }),
+    t1: turn({ id: 't1', created_at: '2026-10-13T10:00:01.000Z' }),
+    t2: turn({ id: 't2', created_at: '2026-10-13T10:00:02.000Z' }),
+  }
+  const list = startingSends(turns, [msg({ id: 'm1', turn_id: 't1' }), msg({ id: 'm2', turn_id: 't2' }), msg({ id: 'm3', turn_id: 't3' })])
+  assert.deepEqual(list.map((i) => i.turnId), ['t1', 't2', 't3'])
+  assert.equal(startingSendLabel(list[0], false, list.length), '3 則等它啟動：')
+  assert.deepEqual(startingSends(turns, [], true), [], 'run 在跑就不算等啟動')
+  const failed = startingSend({ t1: turn({ startError: '找不到 claude' }) }, [msg({})])!
+  assert.equal(startingSendLabel(failed, false, 2), '沒能啟動（找不到 claude），2 則還沒送出：')
 })

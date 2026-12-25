@@ -6,7 +6,7 @@ import { lampOf, toToolMap } from '../api/normalize'
 import { BOT_KINDS, type Bot, type BotKind, type Host, type Identity, type IdentityStatusMap, LOCAL_HOST, type Lamp, type Project, type QuotaMap, type ToolMap, type Turn } from '../api/types'
 import { quotaForIdentity, weeklyOnlyKind } from './quotaLookup'
 import { LEGACY_USER_QUEUE_LIMIT, queuedSendsFor } from './queuedSend'
-import { startingSend, startingSendLabel } from './startingSend'
+import { startingSend, startingSendLabel, startingSends } from './startingSend'
 import { handedOffReason, handedOffTo } from '../lib/handoff'
 import { t } from '../lib/i18n'
 import { leftPct } from '../lib/quotaLeft'
@@ -224,7 +224,7 @@ export function composerState(state: StoreState, botId: string | null): Composer
   const phoneActive = Boolean(bot?.phone && bot.phone.mode !== 'off')
   const starting = startingSend(state.turns[botId], state.messages[botId])
   if (!run && starting) {
-    return { ...base, disabled: false, queued: true, reason: startingSendLabel(starting).replace(/：$/, '') }
+    return { ...base, disabled: false, queued: true, reason: startingSendLabel(starting, false, startingSends(state.turns[botId], state.messages[botId]).length).replace(/：$/, '') }
   }
   if (phoneActive && (!run || run.state !== 'running')) {
     return { ...base, disabled: false, queued: true, reason: '' }

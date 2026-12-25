@@ -82,7 +82,7 @@ import { botStatusConnTarget } from './botStatusConn'
 import { paneReadOnly } from '../lib/shellAccess'
 import { groupByProject, withPane, withoutPane } from '../lib/paneLists'
 import { isUserQueueLane, LEGACY_USER_QUEUE_LIMIT, prependDraft, queuedSendFor, queuedSendsFor } from './queuedSend'
-import { noteQueuedTurn, startingSend } from './startingSend'
+import { noteQueuedTurn, startingSend, startingSends } from './startingSend'
 import { asUncommittedSend, noteInFlightTurn, uncommittedSendText } from './uncommittedSend'
 import { suggestionFailureText } from './promptSuggestion'
 import { dismissKey, pruneDismissed, type PendingLogin } from '../lib/loginPrompt'
@@ -591,7 +591,7 @@ export interface StoreState {
   setDraft: (key: DraftKey, text: string) => void
   setDraftCursor: (key: DraftKey, start: number, end?: number) => void
 
-  cancelStartingSend: (botId: string) => Promise<void>
+  cancelStartingSend: (botId: string, turnId?: string) => Promise<void>
   withdrawQueuedSend: (botId: string, turnId?: string) => Promise<void>
   withdrawQueuedNotice: (botId: string, turnId: string) => Promise<void>
 }
@@ -1418,10 +1418,12 @@ export const useStore = create<StoreState>((set, get) => {
     }
   },
 
-  async cancelStartingSend(botId) {
-    const pending = startingSend(get().turns[botId], get().messages[botId], get().runs[botId]?.state === 'running')
+  async cancelStartingSend(botId, turnId) {
+    const pending = turnId
+      ? startingSends(get().turns[botId], get().messages[botId], get().runs[botId]?.state === 'running').find((item) => item.turnId === turnId) ?? null
+      : startingSend(get().turns[botId], get().messages[botId], get().runs[botId]?.state === 'running')
     if (!pending) return
-    await guarded(set, get, `withdraw:${botId}`, async () => {
+    await guarded(set, get, `withdraw:${botId}:${pending.turnId}`, async () => {
       let withdrawn: Awaited<ReturnType<typeof api.withdrawTurn>>
       try {
         withdrawn = await api.withdrawTurn(pending.turnId)
