@@ -150,7 +150,7 @@ func (r *Runner) Tick(ctx context.Context) error {
 			return err
 		}
 		if run == nil {
-			r.host.Kick(botID)
+			r.host.KickPaced(botID)
 		}
 	}
 	return nil
@@ -596,7 +596,7 @@ func (r *Runner) enqueueNow(ctx context.Context, occID string, wait bool) (bool,
 	if err != nil {
 		return false, err
 	}
-	return r.finishEnqueue(ctx, occID, botID, run == nil, res), nil
+	return r.finishEnqueue(ctx, occID, botID, run == nil, wait, res), nil
 }
 
 type enqueueResult struct {
@@ -613,7 +613,7 @@ type enqueueResult struct {
 	schedMoved bool
 }
 
-func (r *Runner) finishEnqueue(ctx context.Context, occID, botID string, noRun bool, res enqueueResult) bool {
+func (r *Runner) finishEnqueue(ctx context.Context, occID, botID string, noRun, byUser bool, res enqueueResult) bool {
 	now := db.Now()
 	dry := res.occ.Source == "dry_run"
 	switch {
@@ -646,8 +646,11 @@ func (r *Runner) finishEnqueue(ctx context.Context, occID, botID string, noRun b
 		r.host.PublishPrompt(ctx, botID, res.msgID)
 		r.host.EmitTurn(ctx, res.turnID)
 		r.host.Emit(ctx, "schedules_changed", map[string]any{"project_id": res.sched.ProjectID, "id": res.sched.ID})
-		if noRun {
+		switch {
+		case noRun && byUser:
 			r.host.Kick(botID)
+		case noRun:
+			r.host.KickPaced(botID)
 		}
 		r.host.ScheduleFlush(botID)
 		return true

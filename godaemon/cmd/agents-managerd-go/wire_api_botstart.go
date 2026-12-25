@@ -40,11 +40,13 @@ func wireAPIBotStart(c *core) error {
 func (a apiBotStarts) LifecycleGate() error { return a.c.apiBotStartGate() }
 
 func (a apiBotStarts) StartBotWith(ctx context.Context, botID string, opts ports.StartOpts) (string, error) {
+	a.c.lcRun.start.ClearStartPause(botID)
 	run, err := a.c.lcRun.start.StartBotWith(ctx, botID, opts)
 	return run, apiUpstream(err)
 }
 
 func (a apiBotStarts) RestartBotWith(ctx context.Context, botID string, opts ports.StartOpts) (string, error) {
+	a.c.lcRun.start.ClearStartPause(botID)
 	run, err := a.c.lcRun.start.RestartBotWith(ctx, botID, opts)
 	return run, apiUpstream(err)
 }

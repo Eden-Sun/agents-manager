@@ -24,7 +24,12 @@ func wireLifecycleSend(c *core) error {
 		return err
 	}
 	c.lcSend.send = w
-	c.store.OnRunUp(w.Queue.ScheduleFlushQueued)
+	c.store.OnRunUp(func(bot string) {
+		if c.lcRun.start != nil {
+			c.lcRun.start.ClearStartPause(bot)
+		}
+		w.Queue.ScheduleFlushQueued(bot)
+	})
 	p := c.lcRun.peers
 	p.Queue = func() *queue.Service { return c.lcSend.send.Queue }
 	p.Prompt = func() *prompt.Orchestrator { return c.lcSend.send.Orchestrator }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
@@ -84,6 +85,23 @@ func (g queueGates) ClaudeWorkingReport(ctx context.Context, run db.Run) queue.C
 		return queue.ClaudeUnknown
 	}
 	return claudeReport(r)
+}
+
+func (g queueGates) PaneIdle(ctx context.Context, run db.Run) (bool, error) {
+	if run.PaneID == nil {
+		return false, nil
+	}
+	c, err := g.w.clientForRun(ctx, run)
+	if err != nil {
+		return false, err
+	}
+	a, err := c.AgentGet(ctx, *run.PaneID)
+	if err != nil || a == nil {
+		return false, err
+	}
+	status := a.AgentStatus.Normalized()
+	return status == herdr.StatusIdle ||
+		status == herdr.StatusWorking && g.ClaudeWorkingReport(ctx, run) == queue.ClaudeIdle, nil
 }
 
 func (g queueGates) IdleReceiptState(ctx context.Context, q db.CoreConn, run db.Run) (queue.ClaudeReport, error) {

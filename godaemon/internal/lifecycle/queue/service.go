@@ -51,6 +51,7 @@ type Gates interface {
 	InterruptGraceLeft(ctx context.Context, bot db.Bot, run db.Run, conversationID string) (time.Duration, bool)
 	RelayQueueDenial(ctx context.Context, turnID ports.TurnID) (*string, error)
 	ClaudeWorkingReport(ctx context.Context, run db.Run) ClaudeReport
+	PaneIdle(ctx context.Context, run db.Run) (bool, error)
 	IdleReceiptState(ctx context.Context, q db.CoreConn, run db.Run) (ClaudeReport, error)
 	PaneReadyForPrompt(ctx context.Context, bot db.Bot, run db.Run, conversationID string) error
 }

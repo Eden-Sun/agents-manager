@@ -40,6 +40,7 @@ type PromptPublisher interface {
 
 type Starter interface {
 	Kick(ctx context.Context, bot ports.BotID)
+	KickPaced(ctx context.Context, bot ports.BotID)
 	RestartBotWith(ctx context.Context, bot ports.BotID, opts ports.StartOpts) (ports.RunID, error)
 }
 
@@ -137,6 +138,10 @@ func (h *LiveHost) EmitTurn(ctx context.Context, turnID string) {
 
 func (h *LiveHost) Kick(botID string) {
 	h.d.Starter.Kick(h.d.Life, ports.BotID(botID))
+}
+
+func (h *LiveHost) KickPaced(botID string) {
+	h.d.Starter.KickPaced(h.d.Life, ports.BotID(botID))
 }
 
 func (h *LiveHost) ScheduleFlush(botID string) {

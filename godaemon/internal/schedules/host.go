@@ -21,6 +21,7 @@ type Host interface {
 	PublishPrompt(ctx context.Context, botID, messageID string)
 	EmitTurn(ctx context.Context, turnID string)
 	Kick(botID string)
+	KickPaced(botID string)
 	ScheduleFlush(botID string)
 	Dispatch(ctx context.Context, occurrenceID string)
 	Spawn(name string, fn func(ctx context.Context))

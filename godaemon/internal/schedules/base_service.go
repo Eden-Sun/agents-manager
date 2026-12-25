@@ -600,7 +600,7 @@ func (b *BaseService) admitFork(ctx context.Context, r *Runner, occ Occurrence, 
 		return false, err
 	}
 	if res.unavail {
-		r.finishEnqueue(ctx, occ.ID, occ.BotID, false, res)
+		r.finishEnqueue(ctx, occ.ID, occ.BotID, false, false, res)
 		return false, nil
 	}
 	return true, nil

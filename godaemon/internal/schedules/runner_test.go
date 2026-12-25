@@ -73,6 +73,7 @@ func (h *fakeHost) PublishPrompt(_ context.Context, _, msgID string) {
 }
 func (h *fakeHost) EmitTurn(_ context.Context, turnID string) { h.turns = append(h.turns, turnID) }
 func (h *fakeHost) Kick(botID string)                         { h.kicks = append(h.kicks, botID) }
+func (h *fakeHost) KickPaced(botID string)                    { h.kicks = append(h.kicks, botID) }
 func (h *fakeHost) ScheduleFlush(botID string)                { h.flushes = append(h.flushes, botID) }
 func (h *fakeHost) Dispatch(_ context.Context, occID string) {
 	h.dispatched = append(h.dispatched, occID)
