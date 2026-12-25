@@ -2,6 +2,7 @@ package schedules
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const group = "schedules"
@@ -217,21 +219,43 @@ func patchSchedule(w http.ResponseWriter, r *http.Request) {
 	if !axumbody.Read(w, r, &in) {
 		return
 	}
+	in.Restricted = restricted
 	v, e := api.Patch(r.Context(), r.PathValue("id"), in)
 	if e != nil {
 		writeBaseErr(w, r, e, restore)
 		return
 	}
 	if restricted && before != nil {
-		if after, herr := api.Head(r.Context(), r.PathValue("id")); herr == nil && after != nil {
-			slog.Info("agm schedule patch applied",
-				"code", before.Code(), "id", before.ID, "bot_id", principal.BotID,
-				"old_spec", before.SpecJSON, "new_spec", after.SpecJSON,
-				"old_tz", before.TZ, "new_tz", after.TZ,
-				"old_enabled", before.Enabled == 1, "new_enabled", after.Enabled == 1)
-		}
+		logRestrictedPatch(r.Context(), api.Head, principal, before, in)
 	}
 	writeOK(w, v)
+}
+
+func logRestrictedPatch(ctx context.Context, head func(context.Context, string) (*schedules.Schedule, *apierr.Error), principal auth.Principal, before *schedules.Schedule, in schedules.PatchInput) {
+	newSpec := ""
+	if in.Spec != nil {
+		if b, err := serdejson.MarshalString(in.Spec); err == nil {
+			newSpec = b
+		}
+	}
+	newTZ := ""
+	if in.TZ != nil {
+		newTZ = *in.TZ
+	}
+	newEnabled := false
+	if in.Enabled != nil {
+		newEnabled = *in.Enabled
+	}
+	if after, herr := head(context.WithoutCancel(ctx), before.ID); herr == nil && after != nil {
+		newSpec = after.SpecJSON
+		newTZ = after.TZ
+		newEnabled = after.Enabled == 1
+	}
+	slog.Info("agm schedule patch applied",
+		"code", before.Code(), "id", before.ID, "bot_id", principal.BotID,
+		"old_spec", before.SpecJSON, "new_spec", newSpec,
+		"old_tz", before.TZ, "new_tz", newTZ,
+		"old_enabled", before.Enabled == 1, "new_enabled", newEnabled)
 }
 
 func deleteSchedule(w http.ResponseWriter, r *http.Request) {

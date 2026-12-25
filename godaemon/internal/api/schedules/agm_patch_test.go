@@ -1,11 +1,14 @@
 package schedules
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -266,7 +269,7 @@ func TestAgmPatchHugeNumberSpecCannotSmugglePrompt(t *testing.T) {
 
 func TestAgmPatchHugeNumberSpecWithoutPromptPassesGate(t *testing.T) {
 	setupAgmPatch(t)
-	body := `{"tz":"UTC","enabled":true,"spec":{"mode":"weekly","time":"09:00","weekdays":[0,1,2,3,4],"slots":[{"time":"09:00","label":"","x":1e999}]}}`
+	body := `{"tz":"UTC","enabled":true,"spec":{"mode":"weekly","time":"08:55","weekdays":[0,1,2,3,4],"slots":[{"time":"08:55","label":"早","until":"09:00","x":1e999},{"time":"09:00","label":"晚","until":"09:05"}]}}`
 	w := send(http.MethodPatch, "/api/schedules/s1", body, agmHeaders()...)
 	if w.Code == http.StatusForbidden && strings.Contains(w.Body.String(), `"reason":"user_only"`) {
 		t.Fatalf("valid huge-number spec must pass the gate, got %d %s", w.Code, w.Body)
@@ -280,3 +283,110 @@ func TestAgmPatchUnknownScheduleRefusedBeforeWrite(t *testing.T) {
 		t.Fatalf("unknown schedule = %d %s, want 404 from the before-read", w.Code, w.Body)
 	}
 }
+
+func agmSpecWithSlots(slots string, holidays bool) string {
+	suffix := ""
+	if holidays {
+		suffix = `,"holidays":"skip"`
+	}
+	return `{"spec":{"mode":"weekly","time":"08:55","weekdays":[0,1,2,3,4],"slots":[` + slots + `]` + suffix + `}}`
+}
+
+func TestAgmPatchSlotLabelChangesRefused(t *testing.T) {
+	kept := `{"time":"08:55","label":"早","until":"09:00"},{"time":"09:00","label":"晚","until":"09:05"}`
+	bodies := map[string]string{
+		"changed label alone":         agmSpecWithSlots(`{"time":"08:55","label":"新","until":"09:00"},{"time":"09:00","label":"晚","until":"09:05"}`, false),
+		"changed label with holidays": agmSpecWithSlots(`{"time":"08:55","label":"新","until":"09:00"},{"time":"09:00","label":"晚","until":"09:05"}`, true),
+		"kept slot takes other label": agmSpecWithSlots(`{"time":"08:55","label":"晚","until":"09:00"},{"time":"09:00","label":"晚","until":"09:05"}`, false),
+		"new slot with new label":     agmSpecWithSlots(kept+`,{"time":"10:00","label":"新"}`, false),
+		"kept slot label cleared":     agmSpecWithSlots(`{"time":"08:55","label":"","until":"09:00"},{"time":"09:00","label":"晚","until":"09:05"}`, false),
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			store := setupAgmPatch(t)
+			w := send(http.MethodPatch, "/api/schedules/s1", body, agmHeaders()...)
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"reason":"user_only"`) {
+				t.Fatalf("got %d %s, want 403 user_only", w.Code, w.Body)
+			}
+			specJSON, tz, enabled, generation, prompt, botID := scheduleRow(t, store)
+			if specJSON != agmSeedSpec || tz != "UTC" || enabled != 1 || generation != 1 || prompt != "打卡" || botID != "sched1" {
+				t.Fatalf("refused label change must write nothing: spec=%s tz=%s enabled=%d gen=%d prompt=%s bot=%s", specJSON, tz, enabled, generation, prompt, botID)
+			}
+			if got := occ1Status(t, store); got != "pending" {
+				t.Fatalf("open run must survive: status=%s", got)
+			}
+		})
+	}
+}
+
+func TestAgmPatchSlotLabelAllowedChanges(t *testing.T) {
+	kept := `{"time":"08:55","label":"早","until":"09:00"},{"time":"09:00","label":"晚","until":"09:05"}`
+	bodies := map[string]string{
+		"holidays only labels kept": agmSpecWithSlots(kept, true),
+		"new slot empty label":      agmSpecWithSlots(kept+`,{"time":"10:00","label":""}`, false),
+		"new slot existing label":   agmSpecWithSlots(kept+`,{"time":"10:00","label":"晚"}`, false),
+		"moved slot existing label": agmSpecWithSlots(`{"time":"08:55","label":"早","until":"09:00"},{"time":"09:30","label":"晚","until":"09:35"}`, false),
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			setupAgmPatch(t)
+			w := send(http.MethodPatch, "/api/schedules/s1", body, agmHeaders()...)
+			if w.Code != http.StatusOK {
+				t.Fatalf("got %d %s, want 200", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+func captureSlog(t *testing.T, fn func()) string {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	fn()
+	return buf.String()
+}
+
+func TestLogRestrictedPatchCancelledContextStillReadsAfter(t *testing.T) {
+	before := &schedules.Schedule{ID: "s1", CodeNo: 7, TZ: "UTC", Enabled: 1, SpecJSON: agmSeedSpec}
+	head := func(ctx context.Context, _ string) (*schedules.Schedule, *apierr.Error) {
+		if err := ctx.Err(); err != nil {
+			return nil, &apierr.Error{Status: http.StatusInternalServerError, Body: map[string]any{"error": "ctx"}}
+		}
+		return &schedules.Schedule{ID: "s1", CodeNo: 7, TZ: "Asia/Taipei", Enabled: 1, SpecJSON: "NEW_SPEC"}, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out := captureSlog(t, func() {
+		logRestrictedPatch(ctx, head, auth.Principal{Kind: auth.Bot, BotID: "agm1"}, before, schedules.PatchInput{})
+	})
+	for _, want := range []string{"agm schedule patch applied", "code=S7", "bot_id=agm1", "NEW_SPEC", "new_tz=Asia/Taipei"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("log missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestLogRestrictedPatchDeletedScheduleStillLogsRequested(t *testing.T) {
+	before := &schedules.Schedule{ID: "s1", CodeNo: 7, TZ: "UTC", Enabled: 1, SpecJSON: agmSeedSpec}
+	head := func(_ context.Context, _ string) (*schedules.Schedule, *apierr.Error) {
+		return nil, &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found"}}
+	}
+	tz := "Asia/Taipei"
+	enabled := false
+	in := schedules.PatchInput{TZ: &tz, Enabled: &enabled, Spec: &schedules.SpecIn{Mode: "daily", Holidays: strPtrForLog("skip")}}
+	out := captureSlog(t, func() {
+		logRestrictedPatch(context.Background(), head, auth.Principal{Kind: auth.Bot, BotID: "agm1"}, before, in)
+	})
+	for _, want := range []string{"agm schedule patch applied", "code=S7", "bot_id=agm1", "new_tz=Asia/Taipei", "new_enabled=false", "skip"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("log missing %q:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, "打卡") && !strings.Contains(out, "08:55") {
+		t.Fatalf("log must carry the old spec:\n%s", out)
+	}
+}
+
+func strPtrForLog(s string) *string { return &s }

@@ -453,6 +453,35 @@ type PatchInput struct {
 	RetryIntervalMins *int64   `json:"retry_interval_mins"`
 	RetryDeadlineMins *int64   `json:"retry_deadline_mins"`
 	Enabled           *bool    `json:"enabled"`
+	Restricted        bool     `json:"-"`
+}
+
+func slotLabelsOK(oldSpec, newSpec schedcore.Spec) bool {
+	effective := func(s schedcore.Spec) []schedcore.Slot {
+		if len(s.Slots) == 0 {
+			if s.Time == "" {
+				return nil
+			}
+			return []schedcore.Slot{{Time: s.Time}}
+		}
+		return s.Slots
+	}
+	atTime := map[string]string{}
+	existing := map[string]bool{}
+	for _, s := range effective(oldSpec) {
+		atTime[s.Time] = s.Label
+		existing[s.Label] = true
+	}
+	for _, s := range effective(newSpec) {
+		if label, kept := atTime[s.Time]; kept {
+			if s.Label != label {
+				return false
+			}
+		} else if s.Label != "" && !existing[s.Label] {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]any, *apierr.Error) {
@@ -552,14 +581,19 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			}
 		}
 		mode, specJSON := cur.Mode, cur.SpecJSON
-		spec := schedcore.Spec{}
-		if err := serdejson.UnmarshalStringWithOptions(cur.SpecJSON, &spec, specOpts); err != nil {
+		oldSpec := schedcore.Spec{}
+		if err := serdejson.UnmarshalStringWithOptions(cur.SpecJSON, &oldSpec, specOpts); err != nil {
 			return err
 		}
+		spec := oldSpec
 		if in.Spec != nil {
 			built, e := buildSpec(*in.Spec, now)
 			if e != nil {
 				apiErr = e
+				return errAbort
+			}
+			if in.Restricted && !slotLabelsOK(oldSpec, built) {
+				apiErr = &apierr.Error{Status: http.StatusForbidden, Body: map[string]any{"error": "forbidden", "reason": "user_only"}}
 				return errAbort
 			}
 			spec = built
