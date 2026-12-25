@@ -695,12 +695,19 @@ export async function sendWithFreshRun(get: () => StoreState, botId: string, sen
 
 export const errTextForTest = (e: unknown): string => errText(e)
 
+function daemonAnswered(e: ApiError): boolean {
+  return (typeof e.body.message === 'string' && e.body.message.trim() !== '') || typeof e.body.error === 'string'
+}
+
+function outcomeKnown(e: unknown): boolean {
+  return e instanceof ApiError && gatewayErrText(e.status, daemonAnswered(e)) === null
+}
+
 function errText(e: unknown): string {
   const net = networkErrText(e)
   if (net) return net
   if (e instanceof ApiError) {
-    const human = typeof e.body.message === 'string' && e.body.message.trim() !== ''
-    const gw = gatewayErrText(e.status, human || typeof e.body.error === 'string')
+    const gw = gatewayErrText(e.status, daemonAnswered(e))
     if (gw) return gw
     return t('{reason}（HTTP {status}）', { reason: reasonText(e), status: e.status })
   }
@@ -1553,7 +1560,7 @@ export const useStore = create<StoreState>((set, get) => {
       set((s) => noteInFlightTurn(s, botId, res.turn_id, crid, get().runs[botId]?.id ?? null, delivery))
       return true
     } catch (e) {
-      if (e instanceof ApiError) settleCreateRequest(reqKey)
+      if (outcomeKnown(e)) settleCreateRequest(reqKey)
       const un = asUncommittedSend(e)
       if (un) {
         if (draft) {
@@ -1688,7 +1695,7 @@ export const useStore = create<StoreState>((set, get) => {
           if (res.delivery !== 'queued') set((s) => noteInFlightTurn(s, botId, res.turn_id, crid, run.id, res.delivery as TurnDelivery))
           sent = true
         } catch (e) {
-          if (e instanceof ApiError) settleCreateRequest(reqKey)
+          if (outcomeKnown(e)) settleCreateRequest(reqKey)
           const block = draftBlockFrom(e, get().runs[botId]?.id)
           if (block) set((s) => ({ composerDrafts: { ...s.composerDrafts, [botId]: block } }))
           const un = asUncommittedSend(e)
