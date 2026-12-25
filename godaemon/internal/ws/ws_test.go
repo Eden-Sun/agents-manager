@@ -197,15 +197,16 @@ func TestReconnectReplaysAfterSinceOrAsksForResync(t *testing.T) {
 	if f := read(t, gap); f.Type != "resync" || f.Seq != r.bus.CurrentSeq() {
 		t.Fatalf("%+v", f)
 	}
+	idle := r.bus.Listeners()
 	for _, query := range []string{"", "&since=abc", "&since=-1"} {
 		fresh := r.dial(t, query)
-		eventually(t, "subscribed", func() bool { return r.bus.Listeners() >= 1 })
-		time.Sleep(20 * time.Millisecond)
+		eventually(t, "subscribed", func() bool { return r.bus.Listeners() == idle+1 })
 		r.emit(t, "live"+query)
 		if f := read(t, fresh); f.Data.Mark != "live"+query {
 			t.Fatalf("%q must not replay: %+v", query, f)
 		}
 		_ = fresh.CloseNow()
+		eventually(t, "unsubscribed", func() bool { return r.bus.Listeners() == idle })
 	}
 }
 
