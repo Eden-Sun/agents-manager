@@ -173,7 +173,9 @@ test('編輯器選項、今日假日說明、切模式重設與送出／關閉 P
   assert.match(root.textContent ?? '', /已重設為「照常執行」/)
 
   await selectValue(findSelectByOption(root, 'skip'), 'skip')
-  assert.match(root.textContent ?? '', /今天是行憲紀念日，不會執行/)
+  const todayIsWeekend = [0, 6].includes(new Date(`${todayTaipei}T00:00:00Z`).getUTCDay())
+  if (todayIsWeekend) assert.equal(root.querySelector('.schedule-holidays-status'), null)
+  else assert.match(root.textContent ?? '', /今天是行憲紀念日，不會執行/)
 
   await selectValue(modeSelect, 'once')
   assert.equal(document.querySelector('.schedule-holidays'), null)
