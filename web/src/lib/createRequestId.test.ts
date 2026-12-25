@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createRequestId, settleCreateRequest } from './createRequestId'
+import { createRequestId, hashKeyPart, settleCreateRequest } from './createRequestId'
 
 test('同一個動作失敗後重試拿到同一個鍵，成功之後才換新的', () => {
   const a = createRequestId('add:p1:claude:cc1')
@@ -35,4 +35,13 @@ test('不帶 maxAgeMs：行為跟以前一樣，一直沿用到成功（建 bot 
   const a = createRequestId('age:legacy', { now: 1 })
   assert.equal(createRequestId('age:legacy', { now: 99_999_999 }), a)
   settleCreateRequest('age:legacy')
+})
+
+test('hashKeyPart：同輸入同輸出、不同輸入不同輸出，而且不含原文', () => {
+  const long = '這是一段很長的提示文字 '.repeat(50)
+  const a = hashKeyPart(long)
+  assert.equal(hashKeyPart(long), a)
+  assert.notEqual(hashKeyPart(long + 'x'), a)
+  assert.equal(a.includes('這'), false)
+  assert.ok(a.length <= 32, `hash 太長：${a.length}`)
 })

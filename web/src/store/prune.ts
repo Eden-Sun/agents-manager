@@ -68,3 +68,13 @@ export function pruneDeadKeys(s: PrunableState): Partial<PrunableState> | null {
   set('draftCursors', keepKeys(s.draftCursors, (k) => draftAlive(k, liveBot, liveProject)))
   return Object.keys(next).length > 0 ? next : null
 }
+
+export const LEDGER_REV_CAP = 1000
+
+export function bumpLedgerRev(rev: Record<string, number>, mid: string): Record<string, number> {
+  const next = { ...rev, [mid]: (rev[mid] ?? 0) + 1 }
+  const keys = Object.keys(next)
+  if (keys.length <= LEDGER_REV_CAP) return next
+  for (const k of keys.slice(0, keys.length - LEDGER_REV_CAP)) delete next[k]
+  return next
+}

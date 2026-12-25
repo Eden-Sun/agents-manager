@@ -55,6 +55,11 @@ export function getTranslation(id: string): TranslationEntry {
 
 export function setTranslation(id: string, e: TranslationEntry) {
   entries.set(id, e)
+  while (entries.size > MAX_REMEMBERED) {
+    const oldest = entries.keys().next().value
+    if (oldest === undefined) break
+    entries.delete(oldest)
+  }
   emit()
 }
 
@@ -128,6 +133,11 @@ export function noteTranslationSuccess() {
 export function claimAutoTranslate(id: string): boolean {
   if (autoTried.has(id)) return false
   autoTried.add(id)
+  while (autoTried.size > MAX_REMEMBERED) {
+    const oldest = autoTried.values().next().value
+    if (oldest === undefined) break
+    autoTried.delete(oldest)
+  }
   return true
 }
 

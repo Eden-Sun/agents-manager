@@ -19,12 +19,12 @@ import { DraftSync } from './draftSync'
 import { useReplyQuotes } from '../lib/replyQuoteStore'
 import { resetAttachmentDraftsForTest } from './composerAttachmentDrafts'
 import { useDraftNotice } from './draftNotice'
-import { pruneDeadKeys } from './prune'
+import { bumpLedgerRev, pruneDeadKeys } from './prune'
 import { forgetBlockedExcept } from '../lib/blockedPrefetch'
 import { shellDraftKey } from './shellDraft'
 import { createResyncRunner } from './resyncQueue'
 import { quotaLimitChanged } from './quotaLimitChange'
-import { createRequestId, peekRequestId, settleCreateRequest } from '../lib/createRequestId'
+import { createRequestId, hashKeyPart, peekRequestId, settleCreateRequest } from '../lib/createRequestId'
 import { queueSlotNotice, slotHolderFrom } from '../lib/queueSlot'
 import { STEER_UNKNOWN_NOTICE, UNKNOWN_SENT_NOTICE } from './deliveryUnknown'
 import { create } from 'zustand'
@@ -1510,8 +1510,8 @@ export const useStore = create<StoreState>((set, get) => {
       draft = undefined
     }
     const draftKey = draft ? `:${draft.action}:${draft.token}` : ''
-    const replyKey = reply ? `\u0002${reply.message_id}\u0002${reply.quote}` : ''
-    const reqKey = `send:${botId}:${sendNow ? 1 : 0}:${startIfStopped ? 1 : 0}:${queueIfBusy ? 1 : 0}:${cacheTtl ?? ''}:${text}\u0000${attachments.join(',')}${draftKey}${replyKey}`
+    const replyKey = reply ? `\u0002${reply.message_id}\u0002${hashKeyPart(reply.quote)}` : ''
+    const reqKey = `send:${botId}:${sendNow ? 1 : 0}:${startIfStopped ? 1 : 0}:${queueIfBusy ? 1 : 0}:${cacheTtl ?? ''}:${hashKeyPart(text)}\u0000${attachments.join(',')}${draftKey}${replyKey}`
     const held = peekRequestId(reqKey)
     if (held && sendIdIsSpent(get().turns[botId], held)) settleCreateRequest(reqKey)
     const crid = createRequestId(reqKey, { maxAgeMs: SEND_RETRY_WINDOW_MS })
@@ -1677,7 +1677,7 @@ export const useStore = create<StoreState>((set, get) => {
     const run = get().runs[botId]
     const suggestion = run?.prompt_suggestion
     if (!run || !suggestion) return false
-    const reqKey = `suggest:${botId}:${run.id}:${suggestion}`
+    const reqKey = `suggest:${botId}:${run.id}:${hashKeyPart(suggestion)}`
     const crid = createRequestId(reqKey, { maxAgeMs: SEND_RETRY_WINDOW_MS })
     let sent = false
     await guarded(
@@ -3342,7 +3342,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       const mid = str(pick(data, 'source_message_id'))
       set((s) => ({
         ledgerAnyRev: s.ledgerAnyRev + 1,
-        ...(mid ? { ledgerRev: { ...s.ledgerRev, [mid]: (s.ledgerRev[mid] ?? 0) + 1 } } : {}),
+        ...(mid ? { ledgerRev: bumpLedgerRev(s.ledgerRev, mid) } : {}),
       }))
       return
     }

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reset, requests, routeDaemon } from './storeEnv.harness.ts'
 import { dispatchFrameForTest, noteMessagePageForTest, reloadLoadedConversations, storeMemoKeysForTest, useStore } from './store.ts'
-import { pruneDeadKeys } from './prune.ts'
+import { bumpLedgerRev, LEDGER_REV_CAP, pruneDeadKeys } from './prune.ts'
 import type { Bot, Message, Project } from '../api/types.ts'
 
 const bot = (id: string, project = 'p1') => ({ id, name: id, project_id: project, kind: 'claude', identity: null, herdr_session: null }) as Bot
@@ -115,4 +115,13 @@ test('軟刪除的 bot 復原（回到名單）後，遲到幀照常套用', () 
     data: { bot_id: 'b-gone', message: { id: 'm9', conversation_id: 'c', turn_id: null, role: 'assistant', content: 'back', source: 'hook', created_at: '2026-10-03T00:00:01Z' } },
   })
   assert.equal(useStore.getState().messages['b-gone']?.[0]?.content, 'back')
+})
+
+test('bumpLedgerRev：新訊息一直進來時舊鍵被淘汰，數量有上限', () => {
+  let rev: Record<string, number> = {}
+  for (let i = 0; i < LEDGER_REV_CAP + 5; i++) rev = bumpLedgerRev(rev, `m${i}`)
+  assert.equal(Object.keys(rev).length, LEDGER_REV_CAP)
+  assert.equal(rev.m0, undefined)
+  assert.equal(rev[`m${LEDGER_REV_CAP + 4}`], 1)
+  assert.equal(bumpLedgerRev(rev, `m${LEDGER_REV_CAP + 4}`)[`m${LEDGER_REV_CAP + 4}`], 2)
 })

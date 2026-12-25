@@ -5,6 +5,7 @@ import { useT } from '../lib/i18n'
 import { clampQuote, replyQuoteFromMessage, trackingTitle } from '../lib/replyQuote'
 import { focusComposer, useReplyQuotes } from '../lib/replyQuoteStore'
 import { useStore } from '../store/store'
+import { bumpLedgerRev } from '../store/prune'
 import { ReplyIcon } from './ReplyIcon'
 import './replyQuote.css'
 
@@ -102,7 +103,7 @@ export function ReplySelectionPopover() {
     try {
       const created = await createLedgerItems(projectId, { source_message_id: found.msg.id, title, status: 'untriaged' })
       if (created.length) {
-        useStore.setState((s) => ({ ledgerRev: { ...s.ledgerRev, [found.msg.id]: (s.ledgerRev[found.msg.id] ?? 0) + 1 } }))
+        useStore.setState((s) => ({ ledgerRev: bumpLedgerRev(s.ledgerRev, found.msg.id) }))
       }
       notify('info', t('已加入追蹤，交管理者整理'))
     } catch {
