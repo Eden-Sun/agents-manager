@@ -159,6 +159,7 @@ export function connectVoiceCall(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null
   let muted = false
+  let muteSyncPending = false
   const sentTimestamps: number[] = []
 
   const clearTimers = () => {
@@ -264,11 +265,14 @@ export function connectVoiceCall(
       }
       if (isResume && callId) {
         ws.send(JSON.stringify({ type: 'resume', call_id: callId }))
+        muteSyncPending = true
+        ws.send(JSON.stringify({ type: 'mute', on: muted }))
       } else {
         ws.send(JSON.stringify({ type: 'start' }))
-      }
-      if (muted) {
-        ws.send(JSON.stringify({ type: 'mute', on: true }))
+        if (muted) {
+          muteSyncPending = true
+          ws.send(JSON.stringify({ type: 'mute', on: true }))
+        }
       }
     }
 
@@ -282,6 +286,14 @@ export function connectVoiceCall(
           if (reconnecting) {
             reconnecting = false
             clearTimers()
+          }
+          if (muteSyncPending) {
+            if (parsed.data.muted === muted) {
+              muteSyncPending = false
+            } else {
+              cb.onState({ ...parsed.data, muted })
+              return
+            }
           }
           cb.onState(parsed.data)
           return
@@ -337,6 +349,7 @@ export function connectVoiceCall(
     },
     setMuted(on) {
       muted = on
+      muteSyncPending = true
       if (closed || endedSent || reconnecting) return
       if (socket && socket.readyState === WebSocket.OPEN) {
         try {

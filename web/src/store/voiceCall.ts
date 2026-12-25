@@ -125,7 +125,13 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
       },
       onInterrupt: () => {
         if (activeGen !== gen) return
-        teardownMedia()
+        const conn = activeConn
+        activeGen++
+        activeAudio?.stop()
+        activeAudio = null
+        activeConn = null
+        releaseMic('call')
+        conn?.hangup()
         useVoiceCallStore.setState({
           phase: 'ended',
           endedReason: 'audio_failed',
@@ -219,6 +225,7 @@ export function hangupVoiceCall(): void {
   const cur = useVoiceCallStore.getState()
   if (!isVoiceCallLive(cur.phase)) return
   const conn = activeConn
+  activeGen++
   activeAudio?.stop()
   activeAudio = null
   activeConn = null

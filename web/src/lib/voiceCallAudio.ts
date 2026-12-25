@@ -4,6 +4,7 @@ export const VOICE_CALL_SAMPLE_RATE = 24_000
 export const VOICE_CALL_FRAME_SAMPLES = 480
 export const VOICE_CALL_FRAME_BYTES = VOICE_CALL_FRAME_SAMPLES * 2
 export const VOICE_CALL_MAX_BUFFERED_BYTES = VOICE_CALL_FRAME_BYTES * 10
+export const VOICE_CALL_START_BUFFER_SECS = 0.07
 export const VOICE_CALL_MAX_PLAYBACK_SECS = 0.2
 
 export function int16ToS16leBuffer(samples: Int16Array): ArrayBuffer {
@@ -51,13 +52,121 @@ export interface VoiceCallAudio {
   stop: () => void
 }
 
+export interface CallAudioDeps {
+  getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>
+  AudioContextCtor?: typeof AudioContext
+}
+
 export type StartCallAudio = (opts: {
   onFrame: (frame: ArrayBuffer) => void
   onInterrupt: () => void
 }) => Promise<VoiceCallAudio>
 
-export const startBrowserCallAudio: StartCallAudio = async ({ onFrame, onInterrupt }) => {
-  const stream = await navigator.mediaDevices.getUserMedia({
+interface ScheduledNode {
+  node: AudioBufferSourceNode
+  start: number
+  end: number
+}
+
+export function createCallPlayer(ctx: AudioContext): VoiceCallAudio {
+  let closed = false
+  let nextPlayAt = 0
+  let queued: ScheduledNode[] = []
+
+  const pruneFinished = (now: number) => {
+    queued = queued.filter((item) => item.end > now)
+  }
+
+  const dropOverflow = (now: number) => {
+    let playing: ScheduledNode | null = null
+    for (const item of queued) {
+      if (item.start <= now && item.end > now && !playing) {
+        playing = item
+      } else {
+        try {
+          item.node.stop()
+        } catch {
+        }
+      }
+    }
+    queued = playing ? [playing] : []
+    nextPlayAt = playing ? playing.end : now + VOICE_CALL_START_BUFFER_SECS
+  }
+
+  return {
+    play(frame: ArrayBuffer) {
+      if (closed || frame.byteLength < 2) return
+      const floats = s16leBufferToFloat32(frame)
+      if (floats.length === 0) return
+      const audioBuf = ctx.createBuffer(1, floats.length, VOICE_CALL_SAMPLE_RATE)
+      audioBuf.copyToChannel(floats as Float32Array<ArrayBuffer>, 0)
+      const now = ctx.currentTime
+      pruneFinished(now)
+      if (nextPlayAt <= now) {
+        nextPlayAt = now + VOICE_CALL_START_BUFFER_SECS
+      }
+      if (nextPlayAt + audioBuf.duration > now + VOICE_CALL_MAX_PLAYBACK_SECS) {
+        dropOverflow(now)
+      }
+      const start = nextPlayAt
+      const end = start + audioBuf.duration
+      const node = ctx.createBufferSource()
+      node.buffer = audioBuf
+      node.connect(ctx.destination)
+      const entry: ScheduledNode = { node, start, end }
+      node.onended = () => {
+        const idx = queued.indexOf(entry)
+        if (idx >= 0) queued.splice(idx, 1)
+      }
+      queued.push(entry)
+      node.start(start)
+      nextPlayAt = end
+    },
+    stop() {
+      if (closed) return
+      closed = true
+      for (const item of queued.splice(0)) {
+        try {
+          item.node.stop()
+        } catch {
+        }
+      }
+    },
+  }
+}
+
+function openContextAndSource(
+  AC: typeof AudioContext,
+  stream: MediaStream,
+): { ctx: AudioContext; source: MediaStreamAudioSourceNode } {
+  let ctx24: AudioContext | null = null
+  try {
+    ctx24 = new AC({ sampleRate: VOICE_CALL_SAMPLE_RATE })
+    const source = ctx24.createMediaStreamSource(stream)
+    return { ctx: ctx24, source }
+  } catch {
+    if (ctx24) void ctx24.close().catch(() => undefined)
+  }
+  const ctx = new AC()
+  try {
+    const source = ctx.createMediaStreamSource(stream)
+    return { ctx, source }
+  } catch (e) {
+    void ctx.close().catch(() => undefined)
+    throw e
+  }
+}
+
+export async function createBrowserCallAudio(
+  { onFrame, onInterrupt }: { onFrame: (frame: ArrayBuffer) => void; onInterrupt: () => void },
+  deps: CallAudioDeps = {},
+): Promise<VoiceCallAudio> {
+  const getUserMedia = deps.getUserMedia ?? ((c) => navigator.mediaDevices.getUserMedia(c))
+  const AC =
+    deps.AudioContextCtor ??
+    globalThis.AudioContext ??
+    (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  const stream = await getUserMedia({
     audio: {
       echoCancellation: true,
       noiseSuppression: true,
@@ -66,112 +175,89 @@ export const startBrowserCallAudio: StartCallAudio = async ({ onFrame, onInterru
     },
   })
   const stopTracks = () => stream.getTracks().forEach((track) => track.stop())
-  const AC =
-    globalThis.AudioContext ??
-    (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
   if (!AC) {
     stopTracks()
     throw Object.assign(new Error('AudioContext unsupported'), { name: 'NotSupportedError' })
   }
-  let ctx: AudioContext
+
+  let ctx: AudioContext | null = null
+  let source: MediaStreamAudioSourceNode | null = null
+  let processor: ScriptProcessorNode | null = null
+  let sink: GainNode | null = null
+
   try {
-    ctx = new AC({ sampleRate: VOICE_CALL_SAMPLE_RATE })
-  } catch {
-    try {
-      ctx = new AC()
-    } catch (e) {
+    const opened = openContextAndSource(AC, stream)
+    ctx = opened.ctx
+    source = opened.source
+    processor = ctx.createScriptProcessor(1024, 1, 1)
+    sink = ctx.createGain()
+    sink.gain.value = 0
+
+    const chunker = new FrameChunker()
+    const player = createCallPlayer(ctx)
+    let closed = false
+
+    processor.onaudioprocess = (ev) => {
+      if (closed || !ctx) return
+      const pcm = float32ToPcm16(ev.inputBuffer.getChannelData(0), ctx.sampleRate, VOICE_CALL_SAMPLE_RATE)
+      chunker.push(pcm, onFrame)
+    }
+
+    source.connect(processor)
+    processor.connect(sink)
+    sink.connect(ctx.destination)
+    void ctx.resume().catch(() => undefined)
+
+    const stop = () => {
+      if (closed) return
+      closed = true
+      if (processor) processor.onaudioprocess = null
+      chunker.clear()
+      player.stop()
+      try {
+        source?.disconnect()
+      } catch {
+      }
+      try {
+        processor?.disconnect()
+      } catch {
+      }
+      try {
+        sink?.disconnect()
+      } catch {
+      }
       stopTracks()
-      throw e
+      if (ctx) void ctx.close().catch(() => undefined)
     }
-  }
-  const source = ctx.createMediaStreamSource(stream)
-  const processor = ctx.createScriptProcessor(1024, 1, 1)
-  const sink = ctx.createGain()
-  sink.gain.value = 0
-  const chunker = new FrameChunker()
-  let closed = false
-  let nextPlayAt = 0
-  const queuedNodes: AudioBufferSourceNode[] = []
 
-  const dropOldPlayback = () => {
-    while (queuedNodes.length > 0 && nextPlayAt - ctx.currentTime > VOICE_CALL_MAX_PLAYBACK_SECS) {
-      const oldest = queuedNodes.shift()
-      try {
-        oldest?.stop()
-      } catch {
-      }
-      nextPlayAt = Math.max(ctx.currentTime, nextPlayAt - VOICE_CALL_FRAME_SAMPLES / VOICE_CALL_SAMPLE_RATE)
+    const handleInterrupt = () => {
+      if (closed) return
+      stop()
+      onInterrupt()
     }
-  }
+    stream.getAudioTracks().forEach((track) => track.addEventListener('ended', handleInterrupt, { once: true }))
 
-  processor.onaudioprocess = (ev) => {
-    if (closed) return
-    const pcm = float32ToPcm16(ev.inputBuffer.getChannelData(0), ctx.sampleRate, VOICE_CALL_SAMPLE_RATE)
-    chunker.push(pcm, onFrame)
-  }
-
-  source.connect(processor)
-  processor.connect(sink)
-  sink.connect(ctx.destination)
-  void ctx.resume().catch(() => undefined)
-
-  const handleInterrupt = () => {
-    if (closed) return
-    stop()
-    onInterrupt()
-  }
-  stream.getAudioTracks().forEach((track) => track.addEventListener('ended', handleInterrupt, { once: true }))
-
-  const stop = () => {
-    if (closed) return
-    closed = true
-    processor.onaudioprocess = null
-    chunker.clear()
-    for (const node of queuedNodes.splice(0)) {
-      try {
-        node.stop()
-      } catch {
-      }
+    return {
+      play: player.play,
+      stop,
     }
+  } catch (e) {
     try {
-      source.disconnect()
+      source?.disconnect()
     } catch {
     }
     try {
-      processor.disconnect()
+      processor?.disconnect()
     } catch {
     }
     try {
-      sink.disconnect()
+      sink?.disconnect()
     } catch {
     }
     stopTracks()
-    void ctx.close().catch(() => undefined)
-  }
-
-  return {
-    play(frame: ArrayBuffer) {
-      if (closed || frame.byteLength < 2) return
-      const floats = s16leBufferToFloat32(frame)
-      if (floats.length === 0) return
-      dropOldPlayback()
-      const audioBuf = ctx.createBuffer(1, floats.length, VOICE_CALL_SAMPLE_RATE)
-      audioBuf.copyToChannel(floats as Float32Array<ArrayBuffer>, 0)
-      const node = ctx.createBufferSource()
-      node.buffer = audioBuf
-      node.connect(ctx.destination)
-      const now = ctx.currentTime
-      if (nextPlayAt < now || nextPlayAt - now > VOICE_CALL_MAX_PLAYBACK_SECS) {
-        nextPlayAt = now + 0.02
-      }
-      node.onended = () => {
-        const idx = queuedNodes.indexOf(node)
-        if (idx >= 0) queuedNodes.splice(idx, 1)
-      }
-      queuedNodes.push(node)
-      node.start(nextPlayAt)
-      nextPlayAt += audioBuf.duration
-    },
-    stop,
+    if (ctx) void ctx.close().catch(() => undefined)
+    throw e
   }
 }
+
+export const startBrowserCallAudio: StartCallAudio = (opts) => createBrowserCallAudio(opts)

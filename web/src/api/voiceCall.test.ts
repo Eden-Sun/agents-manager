@@ -197,3 +197,177 @@ test('micLock：通話取得麥克風會取消語音輸入，且通話中語音�
   assert.equal(useMicLock.getState().owner, null)
   assert.equal(VOICE_CALL_FRAME_SAMPLES, 480)
 })
+
+test('review #2 & #3：30 幀突發播放不重疊，且 underrun 後起始緩衝為 60-80ms', async () => {
+  const { createCallPlayer, VOICE_CALL_START_BUFFER_SECS } = await import('../lib/voiceCallAudio')
+  assert.ok(VOICE_CALL_START_BUFFER_SECS >= 0.06 && VOICE_CALL_START_BUFFER_SECS <= 0.08)
+
+  const scheduled: Array<{ start: number; end: number; stopped: boolean }> = []
+  const fakeCtx = {
+    currentTime: 0,
+    createBuffer: (_ch: number, len: number, sr: number) => ({
+      duration: len / sr,
+      copyToChannel: () => {},
+    }),
+    createBufferSource: () => {
+      const rec = { start: 0, end: 0, stopped: false }
+      return {
+        buffer: null as { duration: number } | null,
+        onended: null as (() => void) | null,
+        connect: () => {},
+        start(when: number) {
+          rec.start = when
+          rec.end = when + (this.buffer?.duration ?? 0.02)
+          scheduled.push(rec)
+        },
+        stop() {
+          rec.stopped = true
+        },
+      }
+    },
+    destination: {},
+  }
+
+  const player = createCallPlayer(fakeCtx as unknown as AudioContext)
+  const frame = new ArrayBuffer(VOICE_CALL_FRAME_BYTES)
+  for (let i = 0; i < 30; i++) player.play(frame)
+
+  const live = scheduled.filter((n) => !n.stopped)
+  assert.ok(live.length > 0)
+  assert.ok(live[0]!.start >= 0.06 && live[0]!.start <= 0.08, `start buffer ${live[0]!.start}`)
+  for (let i = 1; i < live.length; i++) {
+    assert.ok(live[i]!.start >= live[i - 1]!.end - 1e-6, `overlap at ${i}: ${live[i]!.start} < ${live[i - 1]!.end}`)
+  }
+  assert.ok(live[live.length - 1]!.end <= 0.2 + 1e-6, `exceeded 200ms: ${live[live.length - 1]!.end}`)
+})
+
+test('review #4：重連期間取消靜音後 resume 必送 mute:false，且舊的 in-flight state 不得把靜音翻回舊值', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  const states: VoiceCallStateMsg[] = []
+  let seq = 0
+
+  try {
+    const conn = connectVoiceCall(
+      'b1',
+      {
+        onState: (m) => states.push(m),
+        onNotice: () => {},
+        onEnded: () => {},
+        onReconnecting: () => {},
+        onAudio: () => {},
+      },
+      {
+        mintTicket: async () => `tk-${++seq}`,
+        createSocket: (url) => {
+          const s = new FakeSocket(url)
+          sockets.push(s)
+          return s as unknown as WebSocket
+        },
+        now: () => 1_000,
+        reconnectWindowMs: 10_000,
+        reconnectDelaysMs: [10],
+      },
+    )
+
+    await new Promise((r) => setTimeout(r, 10))
+    sockets[0]!.emitOpen()
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'listening', muted: false, attention: false }))
+
+    conn.setMuted(true)
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'speaking', muted: false, attention: false }))
+    assert.equal(states[states.length - 1]!.muted, true, 'in-flight state must not revert muted to false')
+
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'speaking', muted: true, attention: false }))
+    assert.equal(states[states.length - 1]!.muted, true)
+
+    sockets[0]!.emitClose()
+    conn.setMuted(false)
+    await new Promise((r) => setTimeout(r, 35))
+    assert.equal(sockets.length, 2)
+    sockets[1]!.emitOpen()
+    assert.equal(sockets[1]!.sent[0], '{"type":"resume","call_id":"c1"}')
+    assert.equal(sockets[1]!.sent[1], '{"type":"mute","on":false}')
+
+    sockets[1]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'listening', muted: true, attention: false }))
+    assert.equal(states[states.length - 1]!.muted, false, 'stale resume state must not revert unmute')
+    conn.close()
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})
+
+test('review #6：24kHz AudioContext 無法接 stream 時改用預設取樣率重試，失敗路徑必停 track 並關閉 context', async () => {
+  const { createBrowserCallAudio } = await import('../lib/voiceCallAudio')
+
+  let tracksStopped = 0
+  const closedCtxs: number[] = []
+  const makeStream = () => ({
+    getTracks: () => [{ stop: () => { tracksStopped++ } }],
+    getAudioTracks: () => [{ addEventListener: () => {} }],
+  })
+
+  let createdRates: Array<number | undefined> = []
+  class RetryAC {
+    sampleRate: number
+    destination = {}
+    constructor(opts?: { sampleRate?: number }) {
+      createdRates.push(opts?.sampleRate)
+      this.sampleRate = opts?.sampleRate ?? 48_000
+    }
+    createMediaStreamSource() {
+      if (this.sampleRate === 24_000) throw new Error('sample rate mismatch')
+      return { connect: () => {}, disconnect: () => {} }
+    }
+    createScriptProcessor() {
+      return { onaudioprocess: null, connect: () => {}, disconnect: () => {} }
+    }
+    createGain() {
+      return { gain: { value: 0 }, connect: () => {}, disconnect: () => {} }
+    }
+    resume() {
+      return Promise.resolve()
+    }
+    close() {
+      closedCtxs.push(this.sampleRate)
+      return Promise.resolve()
+    }
+  }
+
+  const audio = await createBrowserCallAudio(
+    { onFrame: () => {}, onInterrupt: () => {} },
+    {
+      getUserMedia: async () => makeStream() as unknown as MediaStream,
+      AudioContextCtor: RetryAC as unknown as typeof AudioContext,
+    },
+  )
+  assert.deepEqual(createdRates, [24_000, undefined])
+  assert.deepEqual(closedCtxs, [24_000])
+  assert.equal(tracksStopped, 0)
+  audio.stop()
+  assert.equal(tracksStopped, 1)
+
+  tracksStopped = 0
+  closedCtxs.length = 0
+  class FailProcessorAC extends RetryAC {
+    createMediaStreamSource() {
+      return { connect: () => {}, disconnect: () => {} }
+    }
+    createScriptProcessor(): never {
+      throw new Error('processor failed')
+    }
+  }
+  await assert.rejects(() =>
+    createBrowserCallAudio(
+      { onFrame: () => {}, onInterrupt: () => {} },
+      {
+        getUserMedia: async () => makeStream() as unknown as MediaStream,
+        AudioContextCtor: FailProcessorAC as unknown as typeof AudioContext,
+      },
+    ),
+  )
+  assert.equal(tracksStopped, 1, 'tracks must stop when setup throws')
+  assert.equal(closedCtxs.length, 1, 'AudioContext must close when setup throws')
+})

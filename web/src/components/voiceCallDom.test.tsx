@@ -175,3 +175,108 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     assert.ok(msg.length > 0 && msg !== fallback, `missing message for ${r}`)
   }
 })
+
+test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得繼續連線，且舊 track 必停掉', async () => {
+  const { startVoiceCall, hangupVoiceCall } = await import('../store/voiceCall')
+  let resolveFirst!: (a: { play: () => void; stop: () => void }) => void
+  let firstStopped = 0
+  let connectCount = 0
+
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: () =>
+      new Promise((resolve) => {
+        resolveFirst = resolve
+      }),
+    connect: () => {
+      connectCount++
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+
+  const p1 = startVoiceCall('b1', 'voice-bot')
+  hangupVoiceCall()
+  resolveFirst({
+    play() {},
+    stop() {
+      firstStopped++
+    },
+  })
+  await p1
+
+  assert.equal(firstStopped, 1, 'pending mic tracks must be stopped after hangup')
+  assert.equal(connectCount, 0, 'must not connect after hangup during permission prompt')
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+
+  let resolveA!: (a: { play: () => void; stop: () => void }) => void
+  let resolveB!: (a: { play: () => void; stop: () => void }) => void
+  let stoppedA = 0
+  let stoppedB = 0
+  let callNum = 0
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: () =>
+      new Promise((resolve) => {
+        callNum++
+        if (callNum === 1) resolveA = resolve
+        else resolveB = resolve
+      }),
+    connect: (_id, cb) => {
+      connectCount++
+      cb.onState({ call_id: `c-${connectCount}`, state: 'listening', muted: false, attention: false })
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+
+  const pA = startVoiceCall('b1', 'voice-bot')
+  hangupVoiceCall()
+  const pB = startVoiceCall('b1', 'voice-bot')
+  resolveA({ play() {}, stop() { stoppedA++ } })
+  await pA
+  assert.equal(stoppedA, 1)
+  assert.equal(connectCount, 0)
+  resolveB({ play() {}, stop() { stoppedB++ } })
+  await pB
+  assert.equal(stoppedB, 0)
+  assert.equal(connectCount, 1)
+  assert.equal(useVoiceCallStore.getState().phase, 'listening')
+})
+
+test('review #5：onInterrupt 發生時先送 hangup 再結束通話，不讓 daemon 留等 10 秒', async () => {
+  const { startVoiceCall } = await import('../store/voiceCall')
+  let triggerInterrupt!: () => void
+  let hangupCalls = 0
+  let audioStopped = 0
+
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async ({ onInterrupt }) => {
+      triggerInterrupt = onInterrupt
+      return {
+        play() {},
+        stop() {
+          audioStopped++
+        },
+      }
+    },
+    connect: (_id, cb) => {
+      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+      return {
+        sendAudio() {},
+        setMuted() {},
+        hangup() {
+          hangupCalls++
+          cb.onEnded({ reason: 'hangup' })
+        },
+        close() {},
+      }
+    },
+  })
+
+  await startVoiceCall('b1', 'voice-bot')
+  triggerInterrupt()
+  assert.equal(hangupCalls, 1, 'onInterrupt must send hangup before closing')
+  assert.equal(audioStopped, 1)
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+  assert.equal(useVoiceCallStore.getState().endedReason, 'audio_failed')
+})
