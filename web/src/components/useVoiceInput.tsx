@@ -6,6 +6,7 @@ import { startLiveVoice, type LiveVoiceSession } from '../api/voiceLive'
 import { useStore, type DraftKey } from '../store/store'
 import { formatElapsed, micFailure, voiceErrorView, spliceDraft, VOICE_MAX_MS, type MicFailure, type VoiceSupport } from '../lib/voiceInput'
 import { currentVoiceSupport, startRecorder, type StartRecorder, type VoiceRecorder } from '../lib/voiceRecorder'
+import { acquireMic, releaseMic, useMicLock } from '../lib/micLock'
 import { cancelTranscription, clearVoiceJob, retryTranscription, startTranscription, useVoiceJob, type VoiceSnap } from './voiceJob'
 import './voiceInput.css'
 
@@ -57,6 +58,7 @@ export function useVoiceInput({
 }): { button: ReactNode; bar: ReactNode } {
   const t = useT()
   const [support] = useState(deps.support)
+  const callActive = useMicLock((s) => s.owner === 'call')
   const [now, setNow] = useState(deps.now)
   const job = useVoiceJob((s) => s.job)
   const recorder = useRef<VoiceRecorder | null>(null)
@@ -176,6 +178,7 @@ export function useVoiceInput({
         startTranscription(snap, blob, transcribe, autoStopped, durationMs > 0 ? durationMs : undefined)
       } finally {
         stoppingRef.current = false
+        releaseMic('input')
       }
     },
     [deps.transcribe, t],
@@ -186,6 +189,7 @@ export function useVoiceInput({
     recorder.current = null
     liveRef.current?.cancel()
     liveRef.current = null
+    releaseMic('input')
     setLocal({ k: 'idle' })
   }, [])
 
@@ -202,6 +206,7 @@ export function useVoiceInput({
     recorder.current = null
     liveRef.current?.cancel()
     liveRef.current = null
+    releaseMic('input')
   }, [])
 
   const recording = local.k === 'recording'
@@ -283,6 +288,10 @@ export function useVoiceInput({
       return
     }
     if (job?.phase === 'transcribing') return
+    if (!acquireMic('input', cancelRecording)) {
+      setLocal({ k: 'note', tone: 'info', text: t('語音通話進行中，無法同時使用語音輸入') })
+      return
+    }
     const el = inputRef.current
     const text = useStore.getState().drafts[draftKey] ?? ''
     const start = el && el.value === text ? el.selectionStart : text.length
@@ -296,12 +305,14 @@ export function useVoiceInput({
           recorder.current = null
           liveRef.current?.cancel()
           liveRef.current = null
+          releaseMic('input')
           setLocal({ k: 'note', tone: 'error', text: t('錄音被中斷（來電、鎖屏或麥克風拔除），這段沒有送出') })
         },
         (chunk) => liveRef.current?.send(chunk),
       )
       if (!mounted.current) {
         rec.cancel()
+        releaseMic('input')
         return
       }
       recorder.current = rec
@@ -311,6 +322,7 @@ export function useVoiceInput({
       setNow(started)
       setLocal({ k: 'recording', started })
     } catch (e) {
+      releaseMic('input')
       setLocal({ k: 'note', tone: 'error', text: micText(micFailure(e)) })
     }
   }
@@ -386,7 +398,7 @@ export function useVoiceInput({
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         data-tip={label}
-        disabled={disabled || transcribing || local.k === 'starting'}
+        disabled={disabled || transcribing || local.k === 'starting' || callActive}
         onMouseDown={(e) => e.preventDefault()}
         onPointerDown={(e) => {
           if (e.button !== 0 || disabled || transcribing || local.k === 'starting' || recording) return

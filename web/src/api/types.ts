@@ -295,6 +295,7 @@ export interface Bot {
   cwd: string | null
   share_profile: ShareProfile | null
   share_enabled: boolean
+  voice_call?: boolean
   preview?: { status: 'off' | 'starting' | 'running' | 'failed'; port: number | null } | null
   pending?: boolean
   create_request_id?: string | null
