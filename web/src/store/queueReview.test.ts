@@ -5,6 +5,7 @@ import type { Bot, Message, Project, Turn } from '../api/types.ts'
 
 const { useStore } = await import('./store.ts')
 const { queuedSendFor } = await import('./queuedSend.ts')
+const { useReplyQuotes } = await import('../lib/replyQuoteStore.ts')
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 const bot = { id: 'b1', name: 'b1', project_id: 'p1', kind: 'claude' } as Bot
@@ -146,29 +147,118 @@ test('refreshState：快照比本機已看到的幀還舊時，不能把剛由 W
   assert.equal(queuedSendFor(useStore.getState(), 'b1')?.turnId, 't1', '舊快照不能清掉比它新的回合')
 })
 
-const slotRoutes = (holder: unknown, queuedText: string) => (req: { path: string }) => {
-  if (req.path.endsWith('/prompt')) return json({ error: 'conflict', reason: 'queue_slot_taken', turn_id: 't1', ...(holder ? { holder } : {}) }, 409)
-  if (req.path.endsWith('/state'))
-    return json({ daemon_seq: 7, projects: [{ ...project, bots: [{ ...bot, queued_turn: { id: 't1', conversation_id: 'c1', run_id: 'r1', bot_id: 'b1', origin: 'web', status: 'queued', delivery: 'pending', awaits_idle: 1, created_at: '2026-09-30T00:00:00Z' } }] }] })
-  if (req.path.includes('/messages'))
-    return json({
-      messages: [{ id: 'm1', conversation_id: 'c1', turn_id: 't1', bot_id: 'b1', role: 'user', content: queuedText, source: 'web', attachments_json: '[]' }],
-      turns: [{ id: 't1', bot_id: 'b1', run_id: 'r1', status: 'queued', delivery: 'pending', awaits_idle: 1, created_at: '2026-09-30T00:00:00Z' }],
-      has_more: false,
-    })
-  return json({})
+const slotRoutes = (
+  holder: unknown,
+  queuedText: string,
+  opts: { limit?: number; includeQueuedTurns?: boolean; echoRequestId?: boolean; queuedClientRequestId?: string } = {},
+) => {
+  let sentCrid: string | null = null
+  const useList = opts.includeQueuedTurns ?? false
+  return (req: { path: string; body?: unknown }) => {
+    if (req.path.endsWith('/prompt')) {
+      const parsed = typeof req.body === 'string'
+        ? (JSON.parse(req.body) as { client_request_id?: string })
+        : (req.body as { client_request_id?: string } | undefined)
+      sentCrid = parsed?.client_request_id ?? null
+      return json(
+        {
+          error: 'conflict',
+          reason: 'queue_slot_taken',
+          turn_id: 't1',
+          ...(typeof opts.limit === 'number' ? { limit: opts.limit, queued: opts.limit } : {}),
+          ...(holder ? { holder } : {}),
+        },
+        409,
+      )
+    }
+    const crid = opts.echoRequestId ? sentCrid : (opts.queuedClientRequestId ?? 'cr-other')
+    const qt = {
+      id: 't1',
+      conversation_id: 'c1',
+      run_id: 'r1',
+      bot_id: 'b1',
+      origin: 'web',
+      status: 'queued',
+      delivery: 'pending',
+      awaits_idle: 1,
+      queue_class: 'user',
+      client_request_id: crid,
+      created_at: '2026-09-30T00:00:00Z',
+    }
+    if (req.path.endsWith('/state'))
+      return json({
+        daemon_seq: 7,
+        projects: [{ ...project, bots: [{ ...bot, queued_turn: qt, ...(useList ? { queued_turns: [qt] } : {}) }] }],
+      })
+    if (req.path.includes('/messages'))
+      return json({
+        messages: [{ id: 'm1', conversation_id: 'c1', turn_id: 't1', bot_id: 'b1', role: 'user', content: queuedText, source: 'web', attachments_json: '[]' }],
+        turns: [qt],
+        has_more: false,
+      })
+    return json({})
+  }
 }
 
-test('兩個分頁同一句同時 Enter：被退回的這邊發現排著的就是同一句，不把字還原回輸入框，也不當成失敗', async () => {
+test('409 queue_slot_taken：已排佇列帶本次自己的 client_request_id 時才視為已排入並清掉草稿與引用', async () => {
   seed()
   const key = 'bot:b1' as const
-  routeDaemon(slotRoutes({ kind: 'user' }, '同一句話'))
+  const quote = { message_id: 'm-prev', quote: '前文', who: 'assistant' as const, when: '2026-09-30T00:00:00Z' }
+  useReplyQuotes.getState().setQuote('b1', quote)
+  routeDaemon(slotRoutes({ kind: 'user' }, '同一句話', { limit: 3, includeQueuedTurns: true, echoRequestId: true }))
   useStore.getState().setDraft(key, '')
-  const ok = await useStore.getState().sendPrompt('b1', '同一句話', [], false, false, undefined, true)
-  assert.equal(ok, true, '同一句已經排著了：沒有東西要還給輸入框，輸入框可以清掉')
-  assert.equal(useStore.getState().drafts[key] ?? '', '', '成功送出的那一邊不該又冒出那一句')
+  const ok = await useStore.getState().sendPrompt('b1', '同一句話', [], false, false, undefined, true, undefined, quote)
+  assert.equal(ok, true)
+  assert.equal(useStore.getState().drafts[key] ?? '', '')
+  assert.equal(useReplyQuotes.getState().quotes.b1, undefined)
   const last = useStore.getState().notices.at(-1)
   assert.ok(last && last.text.includes('已經在排隊'), JSON.stringify(last))
+})
+
+test('409 queue_slot_taken：同文字但帶附件（不同 client_request_id）保留草稿與附件並提示排隊已滿（3）', async () => {
+  seed()
+  const key = 'bot:b1' as const
+  routeDaemon(slotRoutes({ kind: 'user' }, '請看圖', { limit: 3, includeQueuedTurns: true, queuedClientRequestId: 'cr-earlier' }))
+  useStore.getState().setDraft(key, '請看圖')
+  const ok = await useStore.getState().sendPrompt('b1', '請看圖', ['a1'], false, false, undefined, true)
+  assert.equal(ok, false)
+  assert.equal(useStore.getState().drafts[key], '請看圖')
+  const text = useStore.getState().notices.at(-1)?.text ?? ''
+  assert.ok(text.includes('排隊已滿（最多 3 則）') && text.includes('1 個附件'), text)
+})
+
+test('409 queue_slot_taken：同文字但帶另一段引用（不同 client_request_id）保留草稿與引用並提示排隊已滿（3）', async () => {
+  seed()
+  const key = 'bot:b1' as const
+  const quote = { message_id: 'm-2', quote: '另一段引用', who: 'assistant' as const, when: '2026-09-30T00:00:00Z' }
+  useReplyQuotes.getState().setQuote('b1', quote)
+  routeDaemon(slotRoutes({ kind: 'user' }, '請繼續', { limit: 3, includeQueuedTurns: true, queuedClientRequestId: 'cr-earlier' }))
+  useStore.getState().setDraft(key, '請繼續')
+  const ok = await useStore.getState().sendPrompt('b1', '請繼續', [], false, false, undefined, true, undefined, quote)
+  assert.equal(ok, false)
+  assert.equal(useStore.getState().drafts[key], '請繼續')
+  assert.deepEqual(useReplyQuotes.getState().quotes.b1, quote)
+  const text = useStore.getState().notices.at(-1)?.text ?? ''
+  assert.ok(text.includes('排隊已滿（最多 3 則）'), text)
+  useReplyQuotes.getState().clearQuote('b1')
+})
+
+test('409 queue_slot_taken：舊 daemon 沒有 queued_turns 時退回 queued_turn，依 client_request_id 判斷', async () => {
+  seed()
+  const key = 'bot:b1' as const
+  routeDaemon(slotRoutes({ kind: 'user' }, '同一句話', { includeQueuedTurns: false, queuedClientRequestId: 'cr-other' }))
+  useStore.getState().setDraft(key, '同一句話')
+  const rejected = await useStore.getState().sendPrompt('b1', '同一句話', [], false, false, undefined, true)
+  assert.equal(rejected, false)
+  assert.equal(useStore.getState().drafts[key], '同一句話')
+  assert.ok(useStore.getState().notices.at(-1)?.text.includes('已有一則訊息排隊中'))
+
+  seed()
+  routeDaemon(slotRoutes({ kind: 'user' }, '同一句話', { includeQueuedTurns: false, echoRequestId: true }))
+  useStore.getState().setDraft(key, '')
+  const matched = await useStore.getState().sendPrompt('b1', '同一句話', [], false, false, undefined, true)
+  assert.equal(matched, true)
+  assert.equal(useStore.getState().drafts[key] ?? '', '')
 })
 
 test('被退回的是不同的一句：只還原那一句（自己這邊），並說清楚', async () => {
@@ -203,25 +293,17 @@ const sendRejected = async (holder: unknown, queuedText: string, mine: string, a
   return { ok, draft: useStore.getState().drafts[draftKey] ?? '' }
 }
 
-test('同一句判斷只 trim 頭尾：大小寫、內部空白、標點不同都是不同的話，字要還回輸入框', async () => {
+test('同文字但 client_request_id 不同時不吞草稿：不靠比對文字猜測', async () => {
   for (const [queued, mine] of [
     ['Continue', 'continue'],
     ['請 繼續', '請繼續'],
     ['請繼續', '請繼續。'],
-    ['a\nb', 'a b'],
+    ['  請繼續  ', '請繼續\n'],
   ] as const) {
     const r = await sendRejected({ kind: 'user' }, queued, mine)
     assert.equal(r.ok, false, `${queued} vs ${mine}`)
     assert.equal(r.draft, mine, `${queued} vs ${mine}：字不能被吞掉`)
   }
-  const same = await sendRejected({ kind: 'user' }, '  請繼續  ', '請繼續\n')
-  assert.equal(same.ok, true)
-})
-
-test('帶附件的送出永遠不當成「同一句」：附件要讓使用者重新加，字也還回去', async () => {
-  const r = await sendRejected({ kind: 'user' }, '請看圖', '請看圖', ['a1'])
-  assert.equal(r.ok, false)
-  assert.equal(r.draft, '請看圖')
 })
 
 test('佔槽的不是使用者自己（unknown／start／daemon／bot）時，就算文字一樣也不吞：那一句不是這個使用者排的', async () => {

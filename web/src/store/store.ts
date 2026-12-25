@@ -1607,7 +1607,12 @@ export const useStore = create<StoreState>((set, get) => {
         await Promise.all([get().refreshState(), get().loadMessages(botId)])
         const holder = slotHolderFrom(e.body)
         const queuedNow = queuedSendsFor(get(), botId)
-        if (holder?.kind === 'user' && attachments.length === 0 && queuedNow.some((item) => item.text.trim() === text.trim())) {
+        const ownQueued = queuedNow.some((item) => {
+          const turn = get().turns[botId]?.[item.turnId]
+          return Boolean(turn?.client_request_id && turn.client_request_id === crid)
+        })
+        if (holder?.kind === 'user' && ownQueued) {
+          if (reply) useReplyQuotes.getState().clearQuote(botId, reply)
           get().notify('info', t('這一句已經在排隊中（可能是另一個分頁剛送出的），沒有再送一次'))
           return true
         }

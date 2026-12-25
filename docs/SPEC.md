@@ -1721,12 +1721,12 @@ marker 列與框的邊之間多出任何一列（含空白列）、marker 後多
 - **順序**是先進先出，一則一個回合，不合併（唯一例外是下面 agy 等背景工作時的插話）；最舊那則在等重試（`next_flush_at`）或等額度時，後面的跟著等。前一則的回合結束、失敗、撤回或放棄時，下一則自己接著送。
 - **還有人排著時**，帶 `queue_if_busy` 的新訊息即使 bot 閒著也排到最後，不插隊。relay 與 daemon 通知也一樣：使用者 lane 還有人排著（包括最舊那則在等重試）就先進自己的 lane，排在使用者後面；自己的 lane 仍只有一則，滿了照舊 409。
 - **放回**：認領後沒打字而放回的，與「現在插入」被拒而放回的，都是同一筆 turn 回到原位（id 與 `created_at` 不變，時間相同也不換順序），不看上限（可能短暫有 4 則），不會因此失敗或遺失。
-- **等啟動的幾則**：第一則送出後，同 lane 其餘的由 `awaits_start` 改成 `awaits_idle`，之後與回合中送出的訊息同一套規則（run 結束就撤銷、可以現在插入）。這個改動跟「第一則送到了、或可能送到了」的紀錄在同一個交易（`turnctl.WaitersFollowTurn`），送達不明算送到。確定一個字都沒打（可重試或不可重試）時其餘的維持等啟動，下一則照順序送。daemon 中途停掉時，由開機復原（`reconcile.Recovery`）與 run 結束（`runstate.Transition`，同一個交易）在撤孤兒與自動啟動之前補完；只看同一個 run 送過的等啟動訊息，舊 run 的不影響後來等啟動的。
-- **現在插入的保留**：新的回合（或 steer 帳）寫入的同一個交易裡，原本那則由 `queued` 改成保留中（`in_flight`、`run_id` 空、`claimed_from_queue=1`），flush 領不到它。確定沒送出就在撤掉新回合的同一個交易裡改回 `queued`、附件掛回原訊息；送出或結果不明就收成 `failed`。daemon 在中間停掉時，開機把保留中的收掉、不重送：新的那一則已有紀錄就收成 `failed`，沒有就 `delivery='unknown'` 並留一則說明請使用者看終端。
+- **等啟動的幾則**：第一則送出後，同 lane 其餘的由 `awaits_start` 改成 `awaits_idle`，之後與回合中送出的訊息同一套規則（run 結束就撤銷、可以現在插入）。這個改動跟「第一則送到了、或可能送到了」的紀錄在同一個交易（`turnctl.WaitersFollowTurn`），送達不明算送到。確定一個字都沒打（可重試或不可重試）時其餘的維持等啟動，下一則照順序送。第一則的結果還沒出來（`delivery='pending'`）時 run 就結束，其餘的先不動，等結果寫下才決定：可能送到就改成 `awaits_idle` 並照 run 結束的規則撤銷，沒打字就繼續等啟動。daemon 中途停掉時由開機復原補完（`reconcile.Recovery`；run 已結束的由 `AdoptTurnsOfEndedRuns`），結果不明算送到。只影響那個 run 結束之前就在等、而且沒有別的 run 在跑的訊息，後來等啟動的不受影響。
+- **現在插入的保留**：新的回合（或 steer 帳）寫入的同一個交易裡，原本那則由 `queued` 改成保留中（`in_flight`、`run_id` 空、`claimed_from_queue=1`），flush 領不到它。結果只分三種（`delivery.EffectOf`）：①一個字都沒打（含 `agent_blocked`、附件綁不上、維護窗口）：在撤掉新回合（或 steer 帳）的同一個交易裡改回 `queued`、附件掛回原訊息；同一個交易也重查原本的 run，已經結束就照 run 結束的規則撤銷（同一句說明、同樣的事件；重啟中、電話模式、Meta 到期照舊保留），不會送到下一個 run。②字進了輸入框但送出鍵確定沒生效：不放回，撤掉新回合，原本那則收成 `failed`、`delivery='unknown'` 並留一則說明請使用者看終端，不會同時有兩份可送的。③可能送出：原本那則收成 `failed`，結果記在新的那一則。①②之後都推 `resync`，其他分頁跟著更新。`queued-send-now:` 是保留前綴，外部的 `client_request_id` 不能用。daemon 在中間停掉時，開機把保留中的收掉、不重送：新的那一則已有紀錄就收成 `failed`，沒有就 `delivery='unknown'` 並留一則說明請使用者看終端。
 - **停止、刪除、run 結束**：每一則各自照單則的規則處理，各留一則 system 說明。
 - **agy 等背景工作時的插話**（「一則一個回合」的例外）：回合在等背景工作時，排著的幾則會依序一則一則插進同一個進行中的回合，各成一則補充、不另開回合。最舊那則插進去後，15 秒後再看下一則；放行條件見 §12a.14。
 - 「現在插入」較新的一則之後，較舊的才送出，所以「這個 run 目前的回合」先看 in_flight，沒有才取最後送出的一筆（`delivered_at`，沒有就用 `created_at`；`db.CurrentTurnOfRunSQL`，選單、終端錯誤的歸屬、API 錯誤的自動提醒與沒帶 turn id 的回合完成事件都用它）。claude 的 idle receipt 與卡住判定（`observed/receipt.go`、`observed/settle.go`）仍取 `created_at` 最新的一筆，寫入與比對要用同一種取法，只能一起改。
-兩個分頁同句送出時，web 只有在 daemon 明確回 `holder.kind="user"`、沒有附件，而且已排佇列正文與本次文字只差頭尾空白時，才視為另一分頁已排入；holder 缺漏或未知就把本次輸入退回草稿，不猜它是使用者自己的佇列。
+收到 409 `queue_slot_taken` 時，web 只有在 daemon 明確回 `holder.kind="user"`，而且已排佇列裡存在帶本次送出自己的 `client_request_id` 的 turn 時，才視為這筆請求已排入並清掉輸入框；其餘情況（含同文字但不同引用、帶附件，或 holder 缺漏／未知）一律保留草稿（文字、引用與附件）並提示排隊已滿，不靠比對文字猜測。
 daemon 重啟會重掛所有 queued turn，包括沒有 `next_flush_at` 的列，回到 idle 後照原順序接續送出。
 
 界線：relay 與 daemon 兩條槽每個對話各最多一筆 `queued`（`turns_one_queued_relay`／`turns_one_queued_daemon`，#1685），使用者那條最多 3 則，同一筆交辦重試回同一筆（`turns_client_req`），撞到就回 409 照舊退避；
