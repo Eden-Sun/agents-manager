@@ -40,28 +40,32 @@ const names = (root: ParentNode, sel: string) => [...root.querySelectorAll(sel)]
   return clone.textContent?.replace(/[⏱📅✦◆]/gu, '').trim()
 })
 
-it('Claude：維持三條獨立單條 5h／7d／F，不合併', async () => {
+const qLabels = (root: ParentNode) => [...root.querySelectorAll('.q-win')].map((n) => n.childNodes[0]?.textContent)
+const qNums = (root: ParentNode) => [...root.querySelectorAll('.q-num')].map((n) => n.textContent)
+
+it('Claude：5h／7d／F 三列，第三列排到旁邊第二欄', async () => {
   const cell = await mountKind('claude', { five_hour: win(60, 2), seven_day: win(40, 100), fable: win(80, 100) })
-  assert.deepEqual(names(cell, '.quota-window-name'), ['5h', '7d', 'F'])
-  assert.equal(cell.querySelectorAll('.quota-bar').length, 3)
-  assert.equal(cell.querySelector('.quota-pool-rail'), null, 'Claude 不畫雙膠囊')
+  assert.deepEqual(qLabels(cell), ['5h', '7d', 'F'])
+  assert.equal(cell.querySelectorAll('.q-track').length, 3)
+  assert.equal(cell.querySelectorAll('.q-rows').length, 2, '第三列在第二欄')
+  assert.deepEqual(qNums(cell), ['60%', '40%', '80%'])
 })
 
-it('Claude：沒有 Fable 時只剩 5h 與 7d 兩條', async () => {
+it('Claude：沒有 Fable 時只剩 5h 與 7d 兩列', async () => {
   const cell = await mountKind('claude', { five_hour: win(60, 2), seven_day: win(40, 100), fable: null })
-  assert.deepEqual(names(cell, '.quota-window-name'), ['5h', '7d'])
+  assert.deepEqual(qLabels(cell), ['5h', '7d'])
 })
 
 it('Claude：沒有 5h 讀數時只畫 7d 單條', async () => {
   const cell = await mountKind('claude', { five_hour: null, seven_day: win(40, 100), fable: null })
-  assert.deepEqual(names(cell, '.quota-window-name'), ['7d'])
+  assert.deepEqual(qLabels(cell), ['7d'])
 })
 
 it('Claude：方案名不畫在晶片上，點開才看到；Ultra 沒有 5h 只畫 7d、不畫 0%', async () => {
   const cell = await mountKind('claude', { five_hour: null, seven_day: win(40, 100), fable: null, plan: 'Ultra' })
   assert.ok(!cell.textContent?.includes('Ultra'), cell.textContent ?? '')
-  assert.deepEqual(names(cell, '.quota-window-name'), ['7d'])
-  assert.ok(!cell.textContent?.includes('0%'), cell.textContent ?? '')
+  assert.deepEqual(qLabels(cell), ['7d'])
+  assert.deepEqual(qNums(cell), ['40%'], '不畫假的 0%')
   await click(cell.querySelector('.quota-bars-open')!)
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
   assert.equal(pop.querySelector('.quota-plan')?.textContent, 'Ultra')
@@ -81,19 +85,17 @@ it('Claude popover：5h、7d、Fable 各自一列，沒有雙膠囊列', async (
   assert.equal(pop.querySelector('.quota-pool-line'), null)
 })
 
-it('AGY：Gemini 5h／7d 合併成 G 雙膠囊，Claude/GPT 另起 C 雙膠囊，共 2 列', async () => {
+it('AGY：Gemini 5h／7d 兩列，Claude 區塊在右邊寫 Claude 一詞加它自己的 5h／7d', async () => {
   const cell = await mountKind('agy', {
     five_hour: win(12, 4),
     seven_day: win(98, 100),
     claude_gpt_five_hour: win(34, 4),
     claude_gpt_weekly: win(82, 100),
   })
-  assert.deepEqual(names(cell, '.quota-window-name'), ['G', 'C'])
-  const [g, c] = [...cell.querySelectorAll<HTMLElement>('.quota-window')]
-  assert.deepEqual(names(g, '.quota-pool-num'), ['↓ 12', '98'], 'G 上 5h、下 7d')
-  assert.deepEqual(names(c, '.quota-pool-num'), ['34', '82'], 'C 上 5h、下 7d')
-  assert.equal(g.querySelectorAll('.quota-pool-half').length, 2)
-  assert.equal(c.querySelectorAll('.quota-pool-half').length, 2)
+  assert.deepEqual(qLabels(cell), ['5h', '7d', '5h', '7d'])
+  assert.deepEqual(qNums(cell), ['12%', '98%', '34%', '82%'])
+  assert.equal(cell.querySelector('.q-claude-word')?.textContent, 'Claude')
+  assert.equal(cell.querySelectorAll('.q-track').length, 4)
 })
 
 it('AGY popover：G 與 C 已開始時各自拆成 5h／7d 兩列，各顯示百分比與重置倒數', async () => {
@@ -108,7 +110,7 @@ it('AGY popover：G 與 C 已開始時各自拆成 5h／7d 兩列，各顯示百
   const groups = [...pop.querySelectorAll<HTMLElement>('.quota-pool-group')]
   assert.deepEqual(groups.map((g) => g.querySelector('.quota-pool-lead:not(.ghost)')?.textContent), ['G', 'C'])
   assert.deepEqual(groups.map((g) => names(g, '.quota-pool-tag')), [['5h', '7d'], ['5h', '7d']])
-  assert.deepEqual(groups.map((g) => names(g, '.quota-bar-pct')), [['↓ 12', '98'], ['34', '82']])
+  assert.deepEqual(groups.map((g) => names(g, '.quota-bar-pct')), [['12', '98'], ['34', '82']])
   assert.ok(groups.every((g) => [...g.querySelectorAll('.quota-reset')].every((r) => /\d/.test(r.textContent ?? ''))))
 })
 
@@ -122,33 +124,27 @@ async function withPhone(run: () => Promise<void>) {
   }
 }
 
-it('Claude 手機版：Ultra 沒有 5h 但有 Fable 時，底部仍畫兩條（上 F、下 7D）', async () => {
+it('Claude 手機版：與桌機同格，Ultra 沒 5h 時畫 7d 與 F 兩列', async () => {
   await withPhone(async () => {
     const cell = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(60, 14), plan: 'Ultra' })
-    const meters = [...cell.querySelectorAll<HTMLElement>('.quota-border-meter')]
-    assert.equal(meters.length, 2)
-    assert.match(meters[0].getAttribute('aria-label') ?? '', /F/)
-    assert.equal(meters[0].getAttribute('aria-valuenow'), '60')
-    assert.match(meters[1].getAttribute('aria-label') ?? '', /7D/)
-    assert.equal(meters[1].getAttribute('aria-valuenow'), '11')
+    assert.deepEqual(qLabels(cell), ['7d', 'F'])
+    assert.deepEqual(qNums(cell), ['11%', '60%'])
+    assert.equal(cell.querySelector('.quota-border-meter'), null)
+    assert.equal(cell.querySelectorAll('.q-rows').length, 1, '同一欄兩列')
   })
 })
 
-it('Claude 手機版：Ultra 的 Fable 用完（0% critical）時上條仍保留且標 critical；有 5h 時維持 5H＋7D', async () => {
+it('Claude 手機版：Fable 用完時該列寫「用完」；有 5h 時三列分兩欄', async () => {
   await withPhone(async () => {
     const ultra = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(0, 14), plan: 'Ultra' })
-    const ultraTop = ultra.querySelector<HTMLElement>('.quota-border-meter.top')
-    assert.ok(ultraTop)
-    assert.match(ultraTop.getAttribute('aria-label') ?? '', /F/)
-    assert.equal(ultraTop.getAttribute('aria-valuenow'), '0')
-    assert.ok(ultraTop.classList.contains('critical'))
+    assert.deepEqual(qLabels(ultra), ['7d', 'F'])
+    assert.match(ultra.querySelector('.q-usedup')?.textContent ?? '', /^用完 /)
+    assert.deepEqual(qNums(ultra), ['11%'])
   })
   await unmountAll()
   await withPhone(async () => {
     const regular = await mountKind('claude', { five_hour: win(55, 2), seven_day: win(40, 50), fable: win(80, 60) })
-    const meters = [...regular.querySelectorAll<HTMLElement>('.quota-border-meter')]
-    assert.equal(meters.length, 2)
-    assert.match(meters[0].getAttribute('aria-label') ?? '', /5H/)
-    assert.match(meters[1].getAttribute('aria-label') ?? '', /7D/)
+    assert.deepEqual(qLabels(regular), ['5h', '7d', 'F'])
+    assert.equal(regular.querySelectorAll('.q-rows').length, 2)
   })
 })

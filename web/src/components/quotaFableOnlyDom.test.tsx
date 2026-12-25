@@ -98,46 +98,46 @@ it('只有 Fable：popover 畫出唯一的 Fable 列；全部沒有讀數時仍�
 it('桌機：只有 Fable 有值時畫出 F 的那一條，不畫「5h —」', async () => {
   resetStoreForTest()
   const cell = await openWith({ five: false, seven: false, fable: true })
-  const names = [...cell.querySelectorAll('.quota-window-name')].map((el) => el.textContent)
+  const names = [...cell.querySelectorAll('.q-win')].map((el) => el.childNodes[0]?.textContent)
   assert.deepEqual(names, ['F'], `只畫 F，實際 ${JSON.stringify(names)}`)
-  const pct = cell.querySelector('.quota-window .quota-bar-pct')?.textContent ?? ''
+  const pct = cell.querySelector('.q-num')?.textContent ?? ''
   assert.ok(pct.includes('2'), `F 剩 2%，數字要寫出來，實際 ${JSON.stringify(pct)}`)
   assert.ok(!cell.textContent?.includes('5h'), '不畫 5h 佔位')
 })
 
-it('手機：只有 Fable 有值時仍只寫一個窗口，寫出 F 的 %，並帶上 F 自己的危急顏色', async () => {
+it('手機：只有 Fable 有值時與桌機同格只畫 F 一列，寫出 F 的 %', async () => {
   resetStoreForTest()
   const restore = phoneWidth()
   try {
     const cell = await openWith({ five: false, seven: false, fable: true })
-    const wins = [...cell.querySelectorAll<HTMLElement>('.quota-compact-win')]
-    assert.equal(wins.length, 1, `手機一格只寫一個窗口，實際 ${wins.length} 個`)
-    assert.equal(wins[0].querySelector('.quota-window-name')?.textContent, 'F', '名稱是 F，不是 5h')
-    assert.ok((wins[0].querySelector('.quota-compact-pct')?.textContent ?? '').includes('2'), '數字寫出來')
-    assert.ok(wins[0].classList.contains('crit'), '顏色跟著 F 自己的 critical 旗標')
+    const wins = [...cell.querySelectorAll<HTMLElement>('.q-row')]
+    assert.equal(wins.length, 1, `手機一格只畫一列，實際 ${wins.length} 列`)
+    assert.equal(wins[0].querySelector('.q-win')?.firstChild?.textContent, 'F', '名稱是 F，不是 5h')
+    assert.ok((wins[0].querySelector('.q-num')?.textContent ?? '').includes('2'), '數字寫出來')
   } finally {
     restore()
   }
 })
 
-it('手機：沒有 5h 的 Claude 帳號（Ultra）平時只寫 7d（方案 D，與其他格同寬），不並排 F', async () => {
+it('手機：沒有 5h 的 Claude 帳號（Ultra）同格畫 7d 與 F 兩列', async () => {
   resetStoreForTest()
   const restore = phoneWidth()
   try {
     const cell = await openWith({ five: false, seven: true, fable: true })
-    const names = [...cell.querySelectorAll<HTMLElement>('.quota-compact-win .quota-window-name')].map((el) => el.textContent)
-    assert.deepEqual(names, ['7d'])
+    const names = [...cell.querySelectorAll<HTMLElement>('.q-win')].map((el) => el.childNodes[0]?.textContent)
+    assert.deepEqual(names, ['7d', 'F'])
   } finally {
     restore()
   }
 })
 
-it('手機：有 5h 的 Claude 帳號仍只寫一個窗口', async () => {
+it('手機：有 5h 的 Claude 帳號同格畫三列（分兩欄）', async () => {
   resetStoreForTest()
   const restore = phoneWidth()
   try {
     const cell = await openWith({ five: true, seven: true, fable: true })
-    assert.equal(cell.querySelectorAll('.quota-compact-win').length, 1)
+    assert.equal(cell.querySelectorAll('.q-row').length, 3)
+    assert.equal(cell.querySelectorAll('.q-rows').length, 2)
   } finally {
     restore()
   }
@@ -146,7 +146,7 @@ it('手機：有 5h 的 Claude 帳號仍只寫一個窗口', async () => {
 it('5h、7d、F 全部沒有值時顯示「尚無用量資料」佔位，不畫窗口列', async () => {
   resetStoreForTest()
   const cell = await openWith({ five: false, seven: false, fable: false })
-  const names = [...cell.querySelectorAll('.quota-window-name')].map((el) => el.textContent)
+  const names = [...cell.querySelectorAll('.q-win')].map((el) => el.childNodes[0]?.textContent)
   assert.deepEqual(names, [], `沒有讀數時不該有窗口列，實際 ${JSON.stringify(names)}`)
   assert.equal(cell.querySelector('.quota-placeholder')?.textContent, '尚無用量資料')
 })

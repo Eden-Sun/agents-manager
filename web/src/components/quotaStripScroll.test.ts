@@ -1,0 +1,22 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+
+const css = await readFile(new URL('./quotaStrip.css', import.meta.url), 'utf8')
+
+function ruleBody(selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const m = css.match(new RegExp(`^\\s*${escaped}\\s*\\{([^}]*)\\}`, 'm'))
+  assert.ok(m, `quotaStrip.css 要有 ${selector} 規則`)
+  return m[1]
+}
+
+test('額度列放不下時水平捲動，格子不被擠壓，桌機不用 mask-image 蓋住末端卡片', () => {
+  const strip = ruleBody('.main-head .quota-open')
+  assert.match(strip, /overflow-x:\s*auto;/)
+  assert.match(strip, /flex-wrap:\s*nowrap;/)
+  assert.match(strip, /scrollbar-width:\s*none;/)
+  assert.doesNotMatch(css, /\.quota-open[^{]*\{[^}]*mask-image/)
+  const cell = ruleBody('.quota-hp')
+  assert.match(cell, /flex:\s*none;/)
+})
