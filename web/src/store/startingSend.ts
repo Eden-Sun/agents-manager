@@ -9,7 +9,8 @@ export interface StartingSend {
   startError: string | null
 }
 
-export function startingSend(turns: Record<string, Turn> | undefined, messages: Message[] | undefined): StartingSend | null {
+export function startingSend(turns: Record<string, Turn> | undefined, messages: Message[] | undefined, running = false): StartingSend | null {
+  if (running) return null
   const turn = Object.values(turns ?? {})
     .filter((t) => t.status === 'queued' && t.awaitsStart && isUserQueueLane(t))
     .sort((a, b) => a.created_at.localeCompare(b.created_at))[0]

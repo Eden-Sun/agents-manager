@@ -18,7 +18,6 @@ import (
 	deliv "github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -541,7 +540,6 @@ func (in *Inserter) absorb(ctx context.Context, bot, requestID string, queued db
 	now := db.Now()
 	var message *db.Message
 	var note *db.Message
-	var waiters []string
 	err := in.d.Store.Write(ctx, func(q db.CoreConn) error {
 		var messageID string
 		if err := in.firstUserMessage(ctx, q, queued.ID, "id", &messageID); err != nil {
@@ -577,11 +575,6 @@ func (in *Inserter) absorb(ctx context.Context, bot, requestID string, queued db
 			}
 			return fmt.Errorf("queued turn %s is no longer queued", queued.ID)
 		}
-		if queued.AwaitsStart == 1 && queued.QueueClass == ports.QueueClassUser.String() {
-			if waiters, err = turnctl.WaitingUserTurnsNowWaitForIdle(ctx, q, queued.ConversationID); err != nil {
-				return err
-			}
-		}
 		if _, err := q.ExecContext(ctx, "UPDATE codex_steers SET message_id = ? WHERE bot_id = ? AND client_request_id = ?", messageID, bot, requestID); err != nil {
 			return err
 		}
@@ -600,9 +593,6 @@ func (in *Inserter) absorb(ctx context.Context, bot, requestID string, queued db
 		in.d.Host.MessageAdded(ctx, ports.BotID(bot), *note)
 	}
 	in.d.Host.TurnChanged(ctx, ports.TurnID(into))
-	for _, id := range waiters {
-		in.d.Host.TurnChanged(ctx, ports.TurnID(id))
-	}
 	in.d.Host.Emit(ctx, "resync", map[string]any{"reason": "agy_inserted", "turn_id": queued.ID})
 	in.d.Host.ScheduleFlushRetry(ports.BotID(bot), Recheck)
 	return nil

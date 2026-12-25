@@ -317,7 +317,6 @@ func (s *Service) write(ctx context.Context, bot ports.BotID, e entry) (bool, er
 		}
 	case writeClosed:
 		var added *db.Message
-		var waiters []string
 		err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
 			out, err := turnctl.FailOn(ctx, q, string(e.turn), turnctl.DeliveryKeep, e.w.note)
 			if err != nil {
@@ -331,10 +330,7 @@ func (s *Service) write(ctx context.Context, bot ports.BotID, e entry) (bool, er
 			if _, err := q.ExecContext(ctx, stmt, e.w.delivery, e.turn); err != nil {
 				return err
 			}
-			if waiters, err = turnctl.WaitersFollowTurn(ctx, q, string(e.turn)); err != nil {
-				return err
-			}
-			if !applied || e.w.note == "" {
+			if !applied {
 				return nil
 			}
 			var conv string
@@ -358,9 +354,6 @@ func (s *Service) write(ctx context.Context, bot ports.BotID, e entry) (bool, er
 		}
 		if added != nil {
 			s.d.Events.EmitMessageAdded(ctx, bot, *added)
-		}
-		for _, id := range waiters {
-			s.d.Events.EmitTurn(ctx, id)
 		}
 	case writePutBack, writeRelease:
 		var err error

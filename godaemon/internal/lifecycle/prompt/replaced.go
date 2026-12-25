@@ -48,7 +48,7 @@ func (r *replaced) endTx(ctx context.Context, q db.CoreConn, replacementMsg stri
 	if err := turnctl.ReleaseSendNowHold(ctx, q, r.turn); err != nil || r.keeps {
 		return err
 	}
-	revoked, err := queue.RevokeForEndedRunTx(ctx, q, r.turn, r.run)
+	revoked, err := queue.SettleQueuedForEndedRunTx(ctx, q, r.turn, r.run)
 	if revoked != nil {
 		r.note = &revoked.Message
 	}

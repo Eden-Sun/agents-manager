@@ -247,3 +247,44 @@ func TestAnotherBotsSteerIsNotTakenForThisReplacement(t *testing.T) {
 	exec(t, e.store, add+"('b','queued-send-now:qb','x','h','ok','m','t')")
 	eq(t, recorded(), true)
 }
+
+const startWaiters = "UPDATE turns SET awaits_start=1, awaits_idle=0 WHERE status='queued'"
+
+func TestAFollowerOfAStartIsSentNowAndKeepsWaitingForAStartWhenRefused(t *testing.T) {
+	t.Parallel()
+	for _, runEnds := range []bool{false, true} {
+		for name, open := range unsentPaths(func() (queue.Delivered, error) { return notSentYet, nil }, func(t *testing.T, e *orchEnv) {
+			if runEnds {
+				exec(t, e.store, runDies)
+			}
+		}) {
+			t.Run(name, func(t *testing.T) {
+				e := open(t)
+				exec(t, e.store, startWaiters)
+				_, err := e.o.SendQueuedTurnNow(bg(), "qb", "r")
+				e.refusedInPlace(t, err)
+				eq(t, scalarString(t, e.store, "SELECT awaits_start || '/' || awaits_idle FROM turns WHERE id='qb'"), "1/0")
+				want := "-"
+				if runEnds {
+					want = "run 已結束（pane exited）"
+				}
+				eq(t, scalarString(t, e.store, "SELECT IFNULL(start_error,'-') FROM turns WHERE id='qb'"), want)
+				eq(t, e.systemNotes(t, "qb"), "")
+			})
+		}
+	}
+}
+
+func TestAFollowerOfAStartIsSentNow(t *testing.T) {
+	t.Parallel()
+	for name, open := range unsentPaths(func() (queue.Delivered, error) { return delivery.Delivered{Kind: delivery.Submitted}, nil }, func(*testing.T, *orchEnv) {}) {
+		t.Run(name, func(t *testing.T) {
+			e := open(t)
+			exec(t, e.store, startWaiters)
+			if _, err := e.o.SendQueuedTurnNow(bg(), "qb", "r"); err != nil {
+				t.Fatal(err)
+			}
+			eq(t, e.userQueue(t), "A,C")
+		})
+	}
+}

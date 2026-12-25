@@ -7,7 +7,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -149,13 +148,13 @@ func (r *Recovery) rearmRun(ctx context.Context, run db.Run) bool {
 		slog.Warn("cannot read this run's in-flight turn yet", "run", run.ID, "error", err)
 		return false
 	}
-	if !r.adoptOrphanDelivery(ctx, run, turn) {
-		return false
-	}
 	if turn == nil {
 		return true
 	}
 	slog.Info("re-arming progress poller after restart", "run", run.ID, "turn", turn.ID)
+	if !r.adoptOrphanDelivery(ctx, *turn) {
+		return false
+	}
 	adopted, err := r.deps.Turns.AdoptInterruptedOnRestart(ctx, run, *turn)
 	if err != nil {
 		slog.Warn("cannot check whether this turn was interrupted before the restart yet", "run", run.ID, "turn", turn.ID, "error", err)
@@ -175,28 +174,21 @@ func (r *Recovery) rearmRun(ctx context.Context, run db.Run) bool {
 	return true
 }
 
-func (r *Recovery) adoptOrphanDelivery(ctx context.Context, run db.Run, turn *db.Turn) bool {
+func (r *Recovery) adoptOrphanDelivery(ctx context.Context, turn db.Turn) bool {
+	if turn.Delivery != "pending" {
+		return true
+	}
 	var n int64
-	var waiters []string
 	if err := r.deps.Store.Write(ctx, func(q db.CoreConn) error {
-		if turn != nil && turn.Delivery == "pending" {
-			res, err := q.ExecContext(ctx, sqlAdoptOrphanDelivery, db.Now(), turn.ID)
-			if err != nil {
-				return err
-			}
-			if n, err = res.RowsAffected(); err != nil {
-				return err
-			}
+		res, err := q.ExecContext(ctx, sqlAdoptOrphanDelivery, db.Now(), turn.ID)
+		if err != nil {
+			return err
 		}
-		var err error
-		waiters, err = turnctl.WaitersFollowFirstSent(ctx, q, run.ID)
+		n, err = res.RowsAffected()
 		return err
 	}); err != nil {
-		slog.Warn("cannot settle what this run was sending when the daemon stopped yet", "run", run.ID, "error", err)
+		slog.Warn("cannot mark a prompt caught mid-delivery by the restart as unknown yet", "turn", turn.ID, "error", err)
 		return false
-	}
-	for _, id := range waiters {
-		r.deps.Turns.EmitTurn(ctx, id)
 	}
 	if n > 0 {
 		slog.Warn("a prompt was mid-delivery when the daemon stopped; marked unknown so somebody can decide", "turn", turn.ID)

@@ -10,14 +10,8 @@ import (
 
 const UserQueueLimit = 3
 
-const (
-	userQueueSQL = "SELECT id, awaits_start, COUNT(*) OVER () FROM turns WHERE conversation_id=? AND status='queued' AND queue_class='user' ORDER BY created_at, id LIMIT 1"
-	runIsUpSQL   = "UPDATE turns SET awaits_idle=1, awaits_start=0, start_error=NULL WHERE status='queued' AND queue_class='user' AND awaits_start=1 AND conversation_id "
-	firstSentSQL = "IN (SELECT first.conversation_id FROM turns first JOIN runs r ON r.id=first.run_id\n" +
-		"           WHERE first.run_id=? AND first.queue_class='user' AND first.awaits_start=1 AND first.status<>'queued' AND first.delivery NOT IN ('pending','failed')\n" +
-		"             AND turns.created_at<=COALESCE(r.ended_at, turns.created_at)\n" +
-		"             AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.bot_id=r.bot_id AND o.id<>r.id AND o.state IN ('starting','running','stopping')))"
-)
+const userQueueSQL = "SELECT id, awaits_start=1 AND NOT EXISTS (SELECT 1 FROM runs r JOIN conversations c ON c.bot_id=r.bot_id WHERE c.id=turns.conversation_id AND r.state='running'),\n" +
+	"                COUNT(*) OVER () FROM turns WHERE conversation_id=? AND status='queued' AND queue_class='user' ORDER BY created_at, id LIMIT 1"
 
 type UserQueue struct {
 	Oldest      string
@@ -68,22 +62,6 @@ func AdmitQueued(ctx context.Context, q db.CoreConn, conv string, class ports.Qu
 		return &UserQueueFull{now}
 	}
 	return nil
-}
-
-func WaitingUserTurnsNowWaitForIdle(ctx context.Context, q db.CoreConn, conv string) ([]string, error) {
-	return turnIDs(ctx, q, runIsUpSQL+"=? RETURNING id", conv)
-}
-
-func WaitersFollowFirstSent(ctx context.Context, q db.CoreConn, runID string) ([]string, error) {
-	return turnIDs(ctx, q, runIsUpSQL+firstSentSQL+" RETURNING id", runID)
-}
-
-func WaitersFollowTurn(ctx context.Context, q db.CoreConn, turnID string) ([]string, error) {
-	runs, err := turnIDs(ctx, q, "SELECT run_id FROM turns WHERE id=? AND run_id IS NOT NULL AND awaits_start=1", turnID)
-	if err != nil || len(runs) == 0 {
-		return nil, err
-	}
-	return WaitersFollowFirstSent(ctx, q, runs[0])
 }
 
 func turnIDs(ctx context.Context, q db.CoreConn, stmt string, arg string) ([]string, error) {

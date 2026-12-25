@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { queuedNoticesFor, queuedSendFor } from './queuedSend.ts'
-import type { Message, Turn } from '../api/types.ts'
+import { queuedNoticesFor, queuedSendFor, queuedSendsFor } from './queuedSend.ts'
+import type { Message, Run, Turn } from '../api/types.ts'
+import { startingSend } from './startingSend.ts'
 
 const turn = (extra: Partial<Turn> = {}) =>
   ({
@@ -71,4 +72,17 @@ test('queuedSendFor projects only an awaits_idle queued turn and its user messag
   assert.deepEqual(queuedSendFor(state, 'b1'), { turnId: 't1', text: '排隊那句', attachments: ['a1'] })
   assert.equal(queuedSendFor(state, 'b2'), null)
   assert.equal(queuedSendFor({ ...state, turns: { b1: { t1: turn({ status: 'in_flight' }) } } }, 'b1'), null)
+})
+
+test('bot 沒在跑時收下的訊息：沒有 run 或還在啟動時是「等啟動」，run 在跑時就是一般排隊', () => {
+  const waiting = (id: string, at: string) => turn({ id, awaitsStart: true, awaitsIdle: false, created_at: at })
+  const turns = { b1: { t3: turn({ id: 't3', created_at: '2026-09-30T00:00:03Z' }), t2: waiting('t2', '2026-09-30T00:00:02Z'), t1: waiting('t1', '2026-09-30T00:00:01Z') } }
+  const messages = { b1: [message()] }
+  const shown = (run: Partial<Run> | null) => ({
+    queued: queuedSendsFor({ turns, messages, runs: { b1: run as Run | null } }, 'b1').map((q) => q.turnId),
+    starting: startingSend(turns.b1, messages.b1, run?.state === 'running')?.turnId ?? null,
+  })
+  assert.deepEqual(shown({ state: 'running' }), { queued: ['t1', 't2', 't3'], starting: null })
+  assert.deepEqual(shown({ state: 'starting' }), { queued: ['t3'], starting: 't1' })
+  assert.deepEqual(shown(null), { queued: ['t3'], starting: 't1' })
 })

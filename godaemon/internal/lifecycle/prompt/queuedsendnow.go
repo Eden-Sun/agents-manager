@@ -85,7 +85,7 @@ func (o *Orchestrator) queuedUserTurn(ctx context.Context, turn string) (*queued
 	if err != nil {
 		return nil, lcUp(err)
 	}
-	if status != "queued" || class != string(ports.QueueClassUser) || awaitsIdle != 1 || awaitsStart != 0 || from.Valid {
+	if status != "queued" || class != string(ports.QueueClassUser) || (awaitsIdle != 1 && awaitsStart != 1) || from.Valid {
 		return nil, notQueuedUserTurn(turn, status)
 	}
 	out := &queuedUserTurn{text: content, attachments: []string{}}

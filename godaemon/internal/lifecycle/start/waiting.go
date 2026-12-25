@@ -201,7 +201,11 @@ func (s *Service) WithdrawTurn(ctx context.Context, turn ports.TurnID) (Withdraw
 				out.Attachments = append(out.Attachments, a.ID)
 			}
 		}
-		why = WithdrawnNote(content, awaitsStart == 1)
+		run, err := activeRun(ctx, s, bot)
+		if err != nil {
+			return WithdrawnPrompt{}, up(err)
+		}
+		why = WithdrawnNote(content, awaitsStart == 1 && (run == nil || run.State != "running"))
 	}
 	revoked, err := s.d.Queue.RevokeQueuedTurn(ctx, turn, why)
 	if err != nil {

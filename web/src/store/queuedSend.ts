@@ -1,4 +1,4 @@
-import type { Message, Turn } from '../api/types'
+import type { Message, Run, Turn } from '../api/types'
 
 export interface QueuedSend {
   turnId: string
@@ -30,11 +30,12 @@ export const DEFAULT_USER_QUEUE_LIMIT = 3
 export const LEGACY_USER_QUEUE_LIMIT = 1
 
 export function queuedSendsFor(
-  state: { turns: Record<string, Record<string, Turn>>; messages: Record<string, Message[]> },
+  state: { turns: Record<string, Record<string, Turn>>; messages: Record<string, Message[]>; runs?: Record<string, Run | null> },
   botId: string,
 ): QueuedSend[] {
+  const running = state.runs?.[botId]?.state === 'running'
   return Object.values(state.turns[botId] ?? {})
-    .filter((candidate) => candidate.status === 'queued' && candidate.awaitsIdle && isUserQueueLane(candidate))
+    .filter((candidate) => candidate.status === 'queued' && (candidate.awaitsIdle || (running && candidate.awaitsStart)) && isUserQueueLane(candidate))
     .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
     .map((turn) => {
       const message = userMessageOf(state, botId, turn.id)
@@ -47,7 +48,7 @@ export function queuedSendsFor(
 }
 
 export function queuedSendFor(
-  state: { turns: Record<string, Record<string, Turn>>; messages: Record<string, Message[]> },
+  state: { turns: Record<string, Record<string, Turn>>; messages: Record<string, Message[]>; runs?: Record<string, Run | null> },
   botId: string,
 ): QueuedSend | null {
   return queuedSendsFor(state, botId)[0] ?? null

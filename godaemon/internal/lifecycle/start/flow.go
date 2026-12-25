@@ -116,6 +116,7 @@ func (s *Service) startLocked(ctx context.Context, botID ports.BotID, opts ports
 	}
 	err = s.startInner(ctx, *bot, *project, runID, session, opts, fence, release)
 	if err == nil {
+		s.setStartError(ctx, botID, nil, false)
 		if nudge != nil {
 			s.d.Nudges.Arm(ctx, *bot, runID, *nudge)
 		}

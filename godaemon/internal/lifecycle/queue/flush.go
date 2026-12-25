@@ -244,7 +244,14 @@ func (s *Service) runReady(ctx context.Context, p *flushPass) (bool, error) {
 			return fmt.Errorf("queued turn %s is gone", p.turn.ID)
 		}
 		p.awaitsIdle = fresh.AwaitsIdle
-		return nil
+		if fresh.AwaitsStart != 1 || !queuedFromTheUser(*fresh) {
+			return nil
+		}
+		later, err := queryBool(ctx, q, "SELECT EXISTS(SELECT 1 FROM turns WHERE run_id=?)", p.run.ID)
+		if later {
+			p.awaitsIdle = 1
+		}
+		return err
 	}); err != nil {
 		return true, err
 	}
@@ -427,13 +434,8 @@ func (s *Service) claimForFlush(ctx context.Context, bot db.Bot, run db.Run, tur
 	return out, false, nil
 }
 
-func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, turn db.Turn, conv, text string) (failed error) {
+func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, turn db.Turn, conv, text string) error {
 	botID := bot.ID
-	defer func() {
-		if failed == nil {
-			s.revokeWaitersOfEndedRun(ctx, botID, run.ID)
-		}
-	}()
 	s.d.Messages.EmitTurn(ctx, turn.ID)
 
 	if held, unreadable := s.windowState(ctx); held != nil || unreadable {

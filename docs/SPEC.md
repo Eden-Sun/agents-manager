@@ -1721,8 +1721,8 @@ marker 列與框的邊之間多出任何一列（含空白列）、marker 後多
 - **順序**是先進先出，一則一個回合，不合併（唯一例外是下面 agy 等背景工作時的插話）；最舊那則在等重試（`next_flush_at`）或等額度時，後面的跟著等。前一則的回合結束、失敗、撤回或放棄時，下一則自己接著送。
 - **還有人排著時**，帶 `queue_if_busy` 的新訊息即使 bot 閒著也排到最後，不插隊。relay 與 daemon 通知也一樣：使用者 lane 還有人排著（包括最舊那則在等重試）就先進自己的 lane，排在使用者後面；自己的 lane 仍只有一則，滿了照舊 409。
 - **放回**：認領後沒打字而放回的，與「現在插入」被拒而放回的，都是同一筆 turn 回到原位（id 與 `created_at` 不變，時間相同也不換順序），不看上限（可能短暫有 4 則），不會因此失敗或遺失。
-- **等啟動的幾則**：第一則送出後，同 lane 其餘的由 `awaits_start` 改成 `awaits_idle`，之後與回合中送出的訊息同一套規則（run 結束就撤銷、可以現在插入）。這個改動跟「第一則送到了、或可能送到了」的紀錄在同一個交易（`turnctl.WaitersFollowTurn`），送達不明算送到。確定一個字都沒打（可重試或不可重試）時其餘的維持等啟動，下一則照順序送。第一則的結果還沒出來（`delivery='pending'`）時 run 就結束，其餘的先不動，等結果寫下才決定：可能送到就改成 `awaits_idle` 並照 run 結束的規則撤銷，沒打字就繼續等啟動。daemon 中途停掉時由開機復原補完（`reconcile.Recovery`；run 已結束的由 `AdoptTurnsOfEndedRuns`），結果不明算送到。只影響那個 run 結束之前就在等、而且沒有別的 run 在跑的訊息，後來等啟動的不受影響。
-- **現在插入的保留**：新的回合（或 steer 帳）寫入的同一個交易裡，原本那則由 `queued` 改成保留中（`in_flight`、`run_id` 空、`claimed_from_queue=1`），flush 領不到它。結果只分三種（`delivery.EffectOf`）：①一個字都沒打（含 `agent_blocked`、附件綁不上、維護窗口）：在撤掉新回合（或 steer 帳）的同一個交易裡改回 `queued`、附件掛回原訊息；同一個交易也重查原本的 run，已經結束就照 run 結束的規則撤銷（同一句說明、同樣的事件；重啟中、電話模式、Meta 到期照舊保留），不會送到下一個 run。②字進了輸入框但送出鍵確定沒生效：不放回，撤掉新回合，原本那則收成 `failed`、`delivery='unknown'` 並留一則說明請使用者看終端，不會同時有兩份可送的。③可能送出：原本那則收成 `failed`，結果記在新的那一則。①②之後都推 `resync`，其他分頁跟著更新。`queued-send-now:` 是保留前綴，外部的 `client_request_id` 不能用。daemon 在中間停掉時，開機把保留中的收掉、不重送：新的那一則已有紀錄就收成 `failed`，沒有就 `delivery='unknown'` 並留一則說明請使用者看終端。
+- **等啟動的幾則**：bot 沒在跑時收下的訊息一直是 `awaits_start=1`，直到自己送出或撤回為止；第一則送出後其餘的不改狀態，也不看第一則的結果。run 在跑時它們跟 `awaits_idle` 的同一條隊：照 `created_at, id`、一則一個回合、算進 3 則上限、擋在 relay 與 daemon 通知前面、可以撤回與「現在插入」（被拒時仍是 `awaits_start`）；run 的第一則在 bot 起來後就送，之後的要等 agent 明確 `idle`。409 的 `holder.kind` 在 run 在跑時是 `user`，否則是 `start`。run 結束時它們留著，`start_error` 記原因，下次 bot 起來（任何人啟動，成功時清掉 `start_error`）照原順序送；只有使用者按停止才撤，重啟保留。留著的訊息不會自己把 bot 再叫起來：開機只替「收下之後還沒有 run 真的起來過」（`agent_status_since` 有值才算起來過）的訊息補啟動一次，排程只為自己的執行啟動 bot。網頁在 run 在跑時把它們列在排隊清單，沒有 run 或還在啟動時才顯示等啟動。
+- **現在插入的保留**：新的回合（或 steer 帳）寫入的同一個交易裡，原本那則由 `queued` 改成保留中（`in_flight`、`run_id` 空、`claimed_from_queue=1`），flush 領不到它。結果只分三種（`delivery.EffectOf`）：①一個字都沒打（含 `agent_blocked`、附件綁不上、維護窗口）：在撤掉新回合（或 steer 帳）的同一個交易裡改回 `queued`、附件掛回原訊息；同一個交易也重查原本的 run，已經結束就照 run 結束的規則處理：`awaits_idle` 的撤銷（同一句說明、同樣的事件；重啟中、電話模式、Meta 到期照舊保留），不會送到下一個 run；`awaits_start` 的留著並記 `start_error`。②字進了輸入框但送出鍵確定沒生效：不放回，撤掉新回合，原本那則收成 `failed`、`delivery='unknown'` 並留一則說明請使用者看終端，不會同時有兩份可送的。③可能送出：原本那則收成 `failed`，結果記在新的那一則。①②之後都推 `resync`，其他分頁跟著更新。`queued-send-now:` 是保留前綴，外部的 `client_request_id` 不能用。daemon 在中間停掉時，開機把保留中的收掉、不重送：新的那一則已有紀錄就收成 `failed`，沒有就 `delivery='unknown'` 並留一則說明請使用者看終端。
 - **停止、刪除、run 結束**：每一則各自照單則的規則處理，各留一則 system 說明。
 - **agy 等背景工作時的插話**（「一則一個回合」的例外）：回合在等背景工作時，排著的幾則會依序一則一則插進同一個進行中的回合，各成一則補充、不另開回合。最舊那則插進去後，15 秒後再看下一則；放行條件見 §12a.14。
 - 「現在插入」較新的一則之後，較舊的才送出，所以「這個 run 目前的回合」先看 in_flight，沒有才取最後送出的一筆（`delivered_at`，沒有就用 `created_at`；`db.CurrentTurnOfRunSQL`，選單、終端錯誤的歸屬、API 錯誤的自動提醒與沒帶 turn id 的回合完成事件都用它）。claude 的 idle receipt 與卡住判定（`observed/receipt.go`、`observed/settle.go`）仍取 `created_at` 最新的一筆，寫入與比對要用同一種取法，只能一起改。
@@ -1776,7 +1776,7 @@ cancel 撤掉的是還沒送出的那則時，review 回應不再帶「turn 還�
 4. 取消：`POST /api/turns/{id}/withdraw` 只撤還在等的那一則（`failed`＋說明；另外也撤還在排的 daemon 自動通知，#562）；已被佇列領走的回 409——不能拿 abandon 頂替，
    那會把已經送出的回合收成失敗，web 又把文字放回輸入框，再按一次就送兩次。
 5. daemon 重啟：開機對帳完成、autostart 那一步（`reconcile::autostart_after_reconcile` → `start_send::resume_after_boot`），
-   還在等、沒有 run 的再替它起一次（重啟前那次可能沒做完）。每次開機最多一次。清單或那顆 bot 在哪台主機讀不到就先不起、30 秒後再看那幾顆
+   還在等、沒有 run、而且收下之後沒有 run 真的起來過的，再替它起一次（重啟前那次可能沒做完）；起來過又結束的不再自動起，等使用者。每次開機最多一次。清單或那顆 bot 在哪台主機讀不到就先不起、30 秒後再看那幾顆
    （#198）——以前讀不到主機當成本機，本機開機時把還沒對帳的遠端 bot 也起一顆（同一顆 bot 兩個 agent）。
 前端（`store/startingSend.ts`）只從 daemon 給的 turn 與訊息推出「有一則在等 bot 起來」（有好幾則時取最早排的那一則，與 daemon 起來後先送的順序一致，#1697）：輸入框上方一條「啟動中，起來後自動送出」，
 失敗時「沒能啟動（原因），還沒送出」＋重新啟動（`POST /start`，起來後照樣由 flush 送）／取消；有這一條時不再另外顯示「啟動」列。

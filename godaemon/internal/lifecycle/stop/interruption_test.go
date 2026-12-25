@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -478,29 +477,5 @@ func TestAnOwedSendNowCarriesItsDeliveryRecordToTheRetry(t *testing.T) {
 	e.healTurnWrites()
 	if err := e.settleNow(); err != nil || e.str("SELECT run_id FROM turns WHERE id='next'") != "r" || strings.Join(e.w.deliveries, ",") != "next:ok" {
 		t.Fatal(err, e.w.deliveries)
-	}
-}
-
-func TestAFirstSendCutOffByARestartAfterItsRunEndedTakesTheRestWithIt(t *testing.T) {
-	for ended, want := range map[string]string{"2026-01-01T00:00:05.000Z": "unknown/0/1", "2026-01-01T00:00:01.000Z": "pending/1/0"} {
-		e, turn := busy(t)
-		e.exec("UPDATE runs SET state='exited', ended_at='" + ended + "' WHERE id='r'")
-		e.exec("UPDATE turns SET status='failed', delivery='pending', awaits_start=1, created_at='2026-01-01T00:00:00.000Z' WHERE id='" + turn + "'")
-		e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, awaits_start, created_at) VALUES ('rest','c','web','queued','pending',1,'2026-01-01T00:00:02.000Z')")
-		if !e.restart().AdoptTurnsOfEndedRuns(bg, boot) {
-			t.Fatal("not done")
-		}
-		var got string
-		if err := e.store.Read(func(q db.CoreConn) error {
-			rows, err := q.QueryContext(bg, "SELECT f.delivery || '/' || r.awaits_start || '/' || r.awaits_idle FROM turns f, turns r WHERE f.id=? AND r.id='rest'", turn)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			rows.Next()
-			return rows.Scan(&got)
-		}); err != nil || got != want {
-			t.Fatal(ended, got, want, err)
-		}
 	}
 }

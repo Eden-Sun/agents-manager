@@ -17,7 +17,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
@@ -184,9 +183,6 @@ func (f *fakes) CloseOwed(ctx context.Context, _ ports.BotID, turn ports.TurnID,
 			if err != nil {
 				return err
 			}
-			if _, err := turnctl.WaitersFollowTurn(ctx, q, turn); err != nil {
-				return err
-			}
 			_, err = messages.InsertTx(ctx, q, messages.NewMessage{ConversationID: "c", TurnID: &turn, Role: "system", Content: note, Source: "system"})
 			return err
 		})
@@ -208,9 +204,6 @@ func (f *fakes) DeliveredOwed(ctx context.Context, _ ports.BotID, turn ports.Tur
 	}
 	return f.e.store.Write(ctx, func(q db.CoreConn) error {
 		_, err := q.ExecContext(ctx, "UPDATE turns SET delivery=?, delivery_verified=?, auto_resend=? WHERE id=?", r.Stored, r.Verified, r.AutoResend, turn)
-		if err == nil {
-			_, err = turnctl.WaitersFollowTurn(ctx, q, turn)
-		}
 		return err
 	})
 }

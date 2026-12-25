@@ -1419,7 +1419,7 @@ export const useStore = create<StoreState>((set, get) => {
   },
 
   async cancelStartingSend(botId) {
-    const pending = startingSend(get().turns[botId], get().messages[botId])
+    const pending = startingSend(get().turns[botId], get().messages[botId], get().runs[botId]?.state === 'running')
     if (!pending) return
     await guarded(set, get, `withdraw:${botId}`, async () => {
       let withdrawn: Awaited<ReturnType<typeof api.withdrawTurn>>

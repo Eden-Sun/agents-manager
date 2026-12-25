@@ -49,9 +49,17 @@ func RunEnded(ctx context.Context, q db.CoreConn, run ports.RunID) (bool, error)
 	return ended, err
 }
 
-func RevokeForEndedRunTx(ctx context.Context, q db.CoreConn, turn ports.TurnID, run ports.RunID) (*Revoked, error) {
+func SettleQueuedForEndedRunTx(ctx context.Context, q db.CoreConn, turn ports.TurnID, run ports.RunID) (*Revoked, error) {
 	why, ended, err := whyRunEnded(ctx, q, run)
 	if err != nil || !ended {
+		return nil, err
+	}
+	waits, err := queryBool(ctx, q, "SELECT awaits_start=1 FROM turns WHERE id=?", turn)
+	if err != nil {
+		return nil, err
+	}
+	if waits {
+		_, err := q.ExecContext(ctx, "UPDATE turns SET start_error=COALESCE(start_error, ?) WHERE id=?", why, turn)
 		return nil, err
 	}
 	return RevokeQueuedTurnTx(ctx, q, turn, orphanNote(why))
@@ -67,15 +75,4 @@ func (s *Service) KeepsQueued(ctx context.Context, bot ports.BotID) (why string,
 		return "Meta API 到期已停：排著的 prompt 保留不撤，等使用者調整後再送", true
 	}
 	return "", false
-}
-
-func (s *Service) revokeWaitersOfEndedRun(ctx context.Context, bot ports.BotID, run ports.RunID) {
-	var why string
-	var ended bool
-	if err := s.read(func(q db.CoreConn) (err error) {
-		why, ended, err = whyRunEnded(ctx, q, run)
-		return err
-	}); err == nil && ended {
-		s.RevokeOrphanedQueuedTurns(ctx, bot, why)
-	}
 }

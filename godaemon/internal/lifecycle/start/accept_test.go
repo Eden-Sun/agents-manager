@@ -309,3 +309,77 @@ func (c capturingPrompts) QueueInsertError(bot, conv string, err error) *ports.L
 	*c.got = err
 	return c.Prompts.QueueInsertError(bot, conv, err)
 }
+
+func TestOnlyAStartThatNeverCameUpIsTriedAgainAtBoot(t *testing.T) {
+	for name, c := range map[string]struct {
+		run  string
+		kick int
+	}{
+		"no start yet":                     {"", 1},
+		"the start was cut off":            {"INSERT INTO runs (id,bot_id,state,started_at,ended_at) VALUES ('x',?,'exited','2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z')", 1},
+		"it came up and then ended":        {"INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,started_at,ended_at) VALUES ('x',?,'exited','idle','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2099-01-01T00:00:00.000Z')", 0},
+		"an earlier run ended before that": {"INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,started_at,ended_at) VALUES ('x',?,'exited','idle','2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z','2020-01-02T00:00:00.000Z')", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, "")
+			e.noSpawns()
+			bot := e.bot("crashed", "claude")
+			if _, err := e.svc.PromptStarting(context.Background(), bot.ID, waitText, "crid-boot", nil, Relay{QueueClass: ports.QueueClassUser}); err != nil {
+				t.Fatal(err)
+			}
+			if c.run != "" {
+				e.exec(c.run, bot.ID)
+			}
+			e.svc.starting = map[ports.BotID]bool{}
+			if n := e.svc.ResumeAfterBoot(context.Background(), "local"); n != c.kick {
+				t.Fatal(n, c.kick)
+			}
+			if st, aw, _, _ := e.turnByCRID("crid-boot"); st != "queued" || aw != "1" {
+				t.Fatal(st, aw)
+			}
+		})
+	}
+}
+
+func TestAStartByAnyoneClearsTheReasonAndACrashAfterItLeavesTheMessageAndTheBotAlone(t *testing.T) {
+	e := newEnv(t, "")
+	e.noSpawns()
+	bot := e.bot("crashy", "claude")
+	if _, err := e.svc.PromptStarting(context.Background(), bot.ID, waitText, "crid-c", nil, Relay{QueueClass: ports.QueueClassUser}); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.starting = map[ports.BotID]bool{}
+	e.svc.NoteRunGone(context.Background(), bot.ID, "old")
+	guard, err := e.svc.d.Locks.LockBot(context.Background(), bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.svc.StartBotLockedWith(context.Background(), bot.ID, ports.StartOpts{})
+	guard.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, why := e.turnByCRID("crid-c"); why != "" {
+		t.Fatal(why)
+	}
+	var line turnctl.UserQueue
+	conv, err := db.EnsureConversationID(context.Background(), e.store, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.read(func(q db.CoreConn) (err error) {
+		line, err = turnctl.ReadUserQueue(context.Background(), q, conv)
+		return err
+	}); err != nil || line.Queued != 1 || line.AwaitsStart {
+		t.Fatal("with a run up it is an ordinary queued message", line, err)
+	}
+	started := e.started()
+	e.exec("UPDATE runs SET state='exited', ended_at='2099-01-01T00:00:00.000Z' WHERE bot_id=?", bot.ID)
+	e.svc.NoteRunGone(context.Background(), bot.ID, "run 已結束（pane exited）")
+	if st, _, _, why := e.turnByCRID("crid-c"); st != "queued" || why != "run 已結束（pane exited）" {
+		t.Fatal(st, why)
+	}
+	if n := e.svc.ResumeAfterBoot(context.Background(), "local"); n != 0 || e.started() != started || e.svc.InProgress(bot.ID) {
+		t.Fatal(n, e.started(), started)
+	}
+}

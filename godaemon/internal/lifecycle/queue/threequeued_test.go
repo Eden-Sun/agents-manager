@@ -205,30 +205,6 @@ func TestAStopWithdrawsEveryMessageWaitingForTheStartInOrder(t *testing.T) {
 	}
 }
 
-func TestOnceTheFirstWaitingMessageIsSentTheRestWaitForIdleLikeAnyOther(t *testing.T) {
-	e := newThree(t)
-	e.exec("UPDATE turns SET awaits_start=1, awaits_idle=0, start_error='old'")
-	calls := 0
-	e.f.deliver = func(string, bool) (Delivered, error) {
-		if calls++; calls == 1 {
-			return Delivered{Kind: NotAttempted, Reason: "not ready", Retry: true}, nil
-		}
-		return Delivered{Kind: Submitted}, nil
-	}
-	flags := func(id string) string {
-		return e.scalar("SELECT awaits_start || '/' || awaits_idle || '/' || IFNULL(start_error,'-') FROM turns WHERE id=?", id)
-	}
-	e.flush()
-	if flags("q") != "1/0/old" || flags("q2") != "1/0/old" {
-		t.Fatal("nothing was sent yet", flags("q"), flags("q2"))
-	}
-	e.clock.Advance(16 * time.Second)
-	e.waitTyped("A")
-	eventually(t, "the rest", func() bool { return flags("q2") == "0/1/-" && flags("q3") == "0/1/-" })
-	e.finish("q")
-	e.waitTyped("A,B")
-}
-
 func TestAHeadThatRunsOutOfRetriesLetsTheNextOneGo(t *testing.T) {
 	e := newThree(t)
 	e.exec("UPDATE turns SET status='in_flight', run_id='r', flush_retries=? WHERE id='q'", RetryLimit)

@@ -879,7 +879,7 @@ function Composer({
   const withdrawQueuedNotice = useStore((s) => s.withdrawQueuedNotice)
   const [noticesOpen, setNoticesOpen] = useState(false)
   const [noticeBusy, setNoticeBusy] = useState<string | null>(null)
-  const starting = useStore(useShallow((s) => startingSend(s.turns[botId], s.messages[botId])))
+  const starting = useStore(useShallow((s) => startingSend(s.turns[botId], s.messages[botId], s.runs[botId]?.state === 'running')))
   const cancelStartingSend = useStore((s) => s.cancelStartingSend)
   const withdrawQueuedSend = useStore((s) => s.withdrawQueuedSend)
   const busyMap = useStore((s) => s.busy)
@@ -1568,7 +1568,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const chatEmpty = messagesLoaded && (messages?.length ?? 0) === 0
   const composerReason = useStore((s) => (botId ? composerState(s, botId).reason : ''))
   const handedOff = useStore((s) => handedOffTo(s.projects, s.bots.find((b) => b.id === botId)?.project_id) != null)
-  const waitingForStart = useStore((s) => (botId ? startingSend(s.turns[botId], s.messages[botId]) !== null : false))
+  const waitingForStart = useStore((s) => (botId ? startingSend(s.turns[botId], s.messages[botId], s.runs[botId]?.state === 'running') !== null : false))
 
   const blockedNow = run?.agent_status === 'blocked'
   const [blockedUi, setBlockedUi] = useState({ bot: botId ?? '', blocked: false, armed: false, open: false, dismissed: false })
