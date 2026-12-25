@@ -207,9 +207,9 @@ func TestTurnsPublishReadsTheRow(t *testing.T) {
 	db.SetMaxOpenConns(1)
 	for _, q := range []string{
 		"CREATE TABLE conversations(id TEXT, bot_id TEXT)",
-		"CREATE TABLE turns(id TEXT, conversation_id TEXT, run_id TEXT, status TEXT, delivery TEXT, created_at TEXT)",
+		"CREATE TABLE turns(id TEXT, conversation_id TEXT, run_id TEXT, status TEXT, delivery TEXT, created_at TEXT, delivered_at TEXT)",
 		"INSERT INTO conversations VALUES('c','b1')",
-		"INSERT INTO turns VALUES('t1','c','r','failed','ok','2'),('t2','c','r','completed','ok','2'),('t0','c','r','queued','ok','1')",
+		"INSERT INTO turns VALUES('t1','c','r','failed','ok','2',NULL),('t2','c','r','completed','ok','2',NULL),('t0','c','r','queued','ok','1',NULL),('newer','c','sn','completed','ok','2','3'),('older','c','sn','completed','ok','1','4'),('sent-now','c','fl','completed','ok','2','3'),('flying','c','fl','in_flight','pending','1',NULL)",
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -225,6 +225,8 @@ func TestTurnsPublishReadsTheRow(t *testing.T) {
 		{Kind: ports.TurnEventDeliveryChanged, TurnID: &t0, State: "unconfirmed"},
 		{Kind: ports.TurnEventCompleted, TurnID: &missing},
 		{Kind: ports.TurnEventCompleted, RunID: "no-run"},
+		{Kind: ports.TurnEventCompleted, RunID: "sn"},
+		{Kind: ports.TurnEventCompleted, RunID: "fl"},
 	} {
 		if err := turns.Publish(ctx, ev); err != nil {
 			t.Fatal(err)
@@ -233,6 +235,8 @@ func TestTurnsPublishReadsTheRow(t *testing.T) {
 	want := []TurnEvent{
 		{BotID: "b1", TurnID: "t2", Status: "completed", Delivery: "ok"},
 		{BotID: "b1", TurnID: "t0", Status: "queued", Delivery: "unconfirmed"},
+		{BotID: "b1", TurnID: "older", Status: "completed", Delivery: "ok"},
+		{BotID: "b1", TurnID: "flying", Status: "in_flight", Delivery: "pending"},
 	}
 	for _, w := range want {
 		got, _, err := sub.Poll()

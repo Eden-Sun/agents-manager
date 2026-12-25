@@ -26,7 +26,7 @@ func (f Facts) ArmFacts(ctx context.Context, bot, run string) (*ArmFacts, error)
 		}
 		var turn string
 		var crid sql.NullString
-		found, err := row(ctx, q, "SELECT id, client_request_id FROM turns WHERE run_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1", []any{run}, &turn, &crid)
+		found, err := row(ctx, q, "SELECT id, client_request_id FROM turns WHERE id="+db.CurrentTurnOfRunSQL("?"), []any{run, run}, &turn, &crid)
 		if err != nil || !found {
 			return err
 		}
@@ -60,7 +60,7 @@ func (f Facts) VerdictInput(ctx context.Context, bot string, a Armed) (VerdictIn
 			return err
 		}
 		var last sql.NullString
-		if _, err := row(ctx, q, VerdictSQL, []any{conv.String, run.ID}, &in.Queued, &last); err != nil {
+		if _, err := row(ctx, q, VerdictSQL, []any{conv.String, run.ID, run.ID}, &in.Queued, &last); err != nil {
 			return err
 		}
 		if last.Valid {

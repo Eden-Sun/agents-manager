@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/capture/claude"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/classify"
 )
 
@@ -232,7 +233,5 @@ func Verdict(a Armed, in VerdictInput) error {
 	return nil
 }
 
-const VerdictSQL = "SELECT (SELECT COUNT(*) FROM turns WHERE conversation_id = ? AND status = 'queued'),\n" +
-	"                (SELECT id FROM turns WHERE run_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1)"
-
-const LatestTurnSQL = "SELECT * FROM turns WHERE run_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1"
+var VerdictSQL = "SELECT (SELECT COUNT(*) FROM turns WHERE conversation_id = ? AND status = 'queued'),\n" +
+	"                " + db.CurrentTurnOfRunSQL("?")

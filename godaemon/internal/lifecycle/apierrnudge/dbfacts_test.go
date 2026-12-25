@@ -70,3 +70,30 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b
 		t.Fatal("the created conversation is reused", again, gotConv, err)
 	}
 }
+
+func TestAnErrorOnAnOlderMessageSentAfterASendNowIsStillTheOneNudged(t *testing.T) {
+	const sentNow = "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, delivered_at) VALUES ('newer','c1','r1','web','completed','ok','2026-01-01T00:00:09Z','2026-01-01T00:00:10Z');"
+	for name, older := range map[string]string{
+		"still in flight": "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('older','c1','r1','web','in_flight','pending','2026-01-01T00:00:05Z');",
+		"already closed":  "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, delivered_at) VALUES ('older','c1','r1','web','failed','ok','2026-01-01T00:00:05Z','2026-01-01T00:00:20Z');",
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, _ := testdb.ShadowStore(t, factsSeed+sentNow+older)
+			f := Facts{DB: store}
+			arm, err := f.ArmFacts(context.Background(), "b1", "r1")
+			if err != nil || arm == nil || arm.TurnID != "older" {
+				t.Fatalf("%+v %v", arm, err)
+			}
+			armed := Armed{RunID: "r1", TurnID: arm.TurnID}
+			in, err := f.VerdictInput(context.Background(), "b1", armed)
+			if err != nil || in.LastTurnID == nil || *in.LastTurnID != "older" {
+				t.Fatalf("%+v %v", in, err)
+			}
+			if name == "already closed" {
+				if err := Verdict(armed, in); err != nil {
+					t.Fatal("the nudge was skipped", err)
+				}
+			}
+		})
+	}
+}

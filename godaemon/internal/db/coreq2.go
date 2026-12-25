@@ -40,7 +40,7 @@ func InFlightTurn(ctx context.Context, q CoreConn, runID string) (*Turn, error) 
 }
 
 func CurrentTurnOfRunSQL(run string) string {
-	return "COALESCE((SELECT id FROM turns WHERE run_id=" + run + " AND status='in_flight'),(SELECT id FROM turns WHERE run_id=" + run + " ORDER BY created_at DESC,rowid DESC LIMIT 1))"
+	return "COALESCE((SELECT id FROM turns WHERE run_id=" + run + " AND status='in_flight'),(SELECT id FROM turns WHERE run_id=" + run + " ORDER BY COALESCE(delivered_at,created_at) DESC,created_at DESC,rowid DESC LIMIT 1))"
 }
 
 func QueuedTurn(ctx context.Context, q CoreConn, conversationID string) (*Turn, error) {
