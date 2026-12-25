@@ -694,6 +694,13 @@ function Gauge({
         pool && !cPoolExhausted ? { label: 'C', pool } : null,
       ].filter((c): c is { label: string; pool: ClaudeGptPool } => c !== null)
     : []
+  const poolWinPart = (name: string, p: PoolWindow | null) => {
+    if (!p) return null
+    const left = msUntil(p.window.resets_at, now)
+    return `${name} ${fmtPct(p.pct, hit)}%${left !== null ? `（${t('{name} 還有 {back} 重置', { name, back: fmtLeft(left) })}）` : ''}`
+  }
+  const poolCardTitle = (pl: ClaudeGptPool) =>
+    [poolWinPart('5h', pl.five), poolWinPart('7d', pl.week)].filter((s): s is string => s !== null).join(' · ')
   const headPct = compact && agyPoolCards.length === 0 ? headPctOf(windows[0], now, hit, t) : null
   const resetLine = compact ? null : resetLineOf(countdownRows, t)
   const resetLineLevel = countdownRows.some((r) => r.win.critical) ? 'crit' : countdownRows.some((r) => r.win.low) ? 'warn' : ''
@@ -703,9 +710,14 @@ function Gauge({
   const exhausted = isQuotaExhausted(exhaustedMap, quotaEntryKey(host, entry.kind, entry.identity))
   const withOff = exhausted ? `${title}${t('（已用盡，縮成小符號貼在最右邊）')}` : title
   const blocked = q?.limit_hit ?? null
-  const accessibleTitle = focused
-    ? `${t('目前選取的 {title}', { title: withOff })}${borderWindows.map((w) => t('；{edge}邊框：{label} 剩餘 {pct}%', { edge: w.edge === 'top' ? t('上') : t('下'), label: w.label, pct: fmtPct(w.pct!, hit) })).join('')}`
-    : withOff
+  const poolAccessible = agyPoolCards.length
+    ? `；${agyPoolCards.map((c) => `${c.label}：${poolCardTitle(c.pool)}`).join('；')}`
+    : ''
+  const accessibleTitle = `${
+    focused
+      ? `${t('目前選取的 {title}', { title: withOff })}${borderWindows.map((w) => t('；{edge}邊框：{label} 剩餘 {pct}%', { edge: w.edge === 'top' ? t('上') : t('下'), label: w.label, pct: fmtPct(w.pct!, hit) })).join('')}`
+      : withOff
+  }${poolAccessible}`
 
   if (exhausted) {
     const wk = weeklyRemainingOf(q)
@@ -804,23 +816,35 @@ function Gauge({
           {agyPoolCards.length ? (
             <span className="quota-mobile-pools">
               {agyPoolCards.map(({ label: poolLabel, pool: pl }) => {
-                const bindP = pl.tag === '5h' ? pl.five : pl.tag === '7d' ? pl.week : null
-                const bindLevel = bindP ? levelOf(bindP) : 'ok'
-                const bindScale = bindP && pl.tag ? windowScale(WINDOW_MS[pl.tag], bindP.window.resets_at, now) : null
-                const bindMark = bindScale?.mark ?? null
-                const bindLeft = bindP && pl.tag ? msUntil(bindP.window.resets_at, now) : null
+                const weekP = pl.week
+                const fiveP = pl.five
+                const bigP = weekP ?? fiveP
+                const bigLevel = levelOf(bigP)
+                const showFive = weekP !== null && fiveP !== null && (fiveP.low || fiveP.critical)
+                const barScale = bigP ? windowScale(WINDOW_MS[weekP ? '7d' : '5h'], bigP.window.resets_at, now) : null
+                const barMark = barScale?.mark ?? null
+                const barLeft = bigP ? msUntil(bigP.window.resets_at, now) : null
                 return (
-                  <span key={poolLabel} className={`quota-mobile-pool pool-${poolLabel.toLowerCase()}`}>
+                  <span key={poolLabel} className={`quota-mobile-pool pool-${poolLabel.toLowerCase()}`} title={poolCardTitle(pl) || undefined}>
                     <span className="quota-mobile-pool-head">
                       <span className="quota-mobile-pool-name">{poolLabel}</span>
-                      {pl.week ? (
+                      {weekP ? (
                         <span
                           className="quota-pool-scale quota-pool-week-scale"
                           role="img"
-                          title={t('週窗（7d）的時間刻度：{scale}，不是旁邊的百分比', { scale: weekScaleLabel(pl.week.window.resets_at, now) })}
-                          aria-label={t('週窗（7d）的時間刻度：{scale}', { scale: weekScaleLabel(pl.week.window.resets_at, now) })}
+                          title={t('週窗（7d）的時間刻度：{scale}', { scale: weekScaleLabel(weekP.window.resets_at, now) })}
+                          aria-label={t('週窗（7d）的時間刻度：{scale}', { scale: weekScaleLabel(weekP.window.resets_at, now) })}
                         >
-                          {weekScaleLabel(pl.week.window.resets_at, now)}
+                          {weekScaleLabel(weekP.window.resets_at, now)}
+                        </span>
+                      ) : fiveP ? (
+                        <span
+                          className="quota-pool-scale quota-pool-week-scale"
+                          role="img"
+                          title={t('5 小時剩餘 {pct}%', { pct: fmtPct(fiveP.pct, hit) })}
+                          aria-label={t('5 小時剩餘 {pct}%', { pct: fmtPct(fiveP.pct, hit) })}
+                        >
+                          5h
                         </span>
                       ) : null}
                       {poolLabel === 'G' ? (
@@ -832,15 +856,22 @@ function Gauge({
                         </span>
                       ) : null}
                     </span>
-                    <span className={`quota-mobile-pool-pct mono${bindP ? ` ${bindLevel}` : ''}`}>
-                      {fmtPct(bindP ? bindP.pct : pl.pct, hit)}%
+                    <span className="quota-mobile-pool-pctrow">
+                      <span className={`quota-mobile-pool-pct mono${bigP ? ` ${bigLevel}` : ''}`}>
+                        {fmtPct(bigP ? bigP.pct : pl.pct, hit)}%
+                      </span>
+                      {showFive && fiveP ? (
+                        <span className={`quota-mobile-pool-five mono ${levelOf(fiveP)}`}>
+                          5h {fmtPct(fiveP.pct, hit)}%
+                        </span>
+                      ) : null}
                     </span>
                     <span
-                      className={`quota-mobile-pool-bar ${bindLevel}`}
-                      title={bindP && pl.tag && bindLeft !== null ? t('{name} 還有 {back} 重置', { name: pl.tag, back: fmtLeft(bindLeft) }) : undefined}
+                      className={`quota-mobile-pool-bar ${bigLevel}`}
+                      title={bigP && barLeft !== null ? t('{name} 還有 {back} 重置', { name: weekP ? '7d' : '5h', back: fmtLeft(barLeft) }) : undefined}
                     >
-                      <i style={{ width: `${bindP ? scaledFillPct(bindP.pct, bindScale?.factor ?? 1) : pl.pct}%` }} />
-                      {bindMark !== null ? <span className="quota-mobile-pool-tick" style={{ left: `${bindMark}%` }} /> : null}
+                      <i style={{ width: `${bigP ? scaledFillPct(bigP.pct, barScale?.factor ?? 1) : pl.pct}%` }} />
+                      {barMark !== null ? <span className="quota-mobile-pool-tick" style={{ left: `${barMark}%` }} /> : null}
                     </span>
                   </span>
                 )
@@ -898,7 +929,7 @@ function Gauge({
 function ExhaustedToggle({ on, label: name, onToggle, cPool = false }: { on: boolean; label: string; onToggle: () => void; cPool?: boolean }) {
   const t = useT()
   return (
-    <span className="quota-disable">
+    <label className="quota-disable">
       <input
         type="checkbox"
         aria-label={
@@ -911,10 +942,10 @@ function ExhaustedToggle({ on, label: name, onToggle, cPool = false }: { on: boo
         checked={on}
         onChange={onToggle}
       />
-      <span className="quota-disable-note" aria-hidden="true">
+      <span className="quota-disable-note">
         {on ? (cPool ? t('C 已用盡') : t('已用盡')) : cPool ? t('標記 C 已用盡') : t('標記已用盡')}
       </span>
-    </span>
+    </label>
   )
 }
 
@@ -1344,7 +1375,8 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
       className={`quota-pop-row${exhausted ? ' exhausted' : ''}${pinned ? ' pinned' : ''}`}
       onClick={(e) => {
         if (!e.currentTarget.contains(e.target as Node)) return
-        if ((e.target as HTMLElement).closest('input, button, a, select, textarea')) return
+        if ((e.target as HTMLElement).closest('input, button, a, select, textarea, label')) return
+        if (entry.kind === 'agy' && pool) return
         toggle()
       }}
     >

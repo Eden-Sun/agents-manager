@@ -113,3 +113,61 @@ it('C 池 7d 剩餘增加（重置）後自動解除，C 小卡重新出現', as
   await until(() => poolNames().length === 2, 'C 池重置後自動重新出現')
   assert.equal(C_KEY in disk(), false, '自動解除後 localStorage 也拿掉')
 })
+
+const ACCOUNT_KEY = 'local|agy|'
+
+const agyPopRow = () =>
+  [...document.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.agy'))!
+
+const noteIn = (row: HTMLElement, text: string) =>
+  [...row.querySelectorAll<HTMLElement>('.quota-disable-note')].find((n) => n.textContent?.trim() === text)!
+
+async function openAgyPop() {
+  await click(cell().querySelector('.quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  return agyPopRow()
+}
+
+it('點 C 開關的文字：只切 C，不切整格', async () => {
+  await mountAgy()
+  const row = await openAgyPop()
+  const note = noteIn(row, '標記 C 已用盡')
+  assert.ok(note, 'C 開關文字在')
+  await click(note)
+  await until(() => C_KEY in disk(), 'C 已用盡寫進 localStorage')
+  assert.equal(disk()[C_KEY], 5)
+  assert.equal(ACCOUNT_KEY in disk(), false, '整格不該被標記已用盡')
+})
+
+it('點整格開關的文字：只切整格，不切 C', async () => {
+  await mountAgy()
+  const row = await openAgyPop()
+  const note = noteIn(row, '標記已用盡')
+  assert.ok(note, '整格開關文字在')
+  await click(note)
+  await until(() => ACCOUNT_KEY in disk(), '整格已用盡寫進 localStorage')
+  assert.equal(C_KEY in disk(), false, 'C 不該被標記已用盡')
+})
+
+it('AGY 列點空白與明細行：什麼都不切', async () => {
+  await mountAgy()
+  const row = await openAgyPop()
+  await click(row.querySelector('.quota-pop-head')!)
+  await click(row.querySelector('.quota-name')!)
+  await click(row.querySelector('.quota-pop-line')!)
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50))
+  })
+  assert.deepEqual(disk(), {}, '兩個開關都不該被切')
+})
+
+it('claude 列點列任意處：照舊切整格', async () => {
+  await mountAgy()
+  await until(() => document.querySelector('.quota-hp.claude') !== null, 'claude 格')
+  await click(document.querySelector('.quota-hp.claude .quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  const row = [...document.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.claude'))!
+  assert.ok(row, 'claude 列在 popover')
+  await click(row.querySelector('.quota-name')!)
+  await until(() => Object.keys(disk()).some((k) => k.startsWith('local|claude|')), 'claude 已用盡寫進 localStorage')
+})

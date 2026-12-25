@@ -121,7 +121,6 @@ const dict: Dict = {
   '{name} 還有 {back} 重置': '{name} resets in {back}',
   '每週還有 {back} 重置': 'Weekly, resets in {back}',
   '{name} 還有 {soon} 重置': '{name} resets in {soon}',
-  '週窗（7d）的時間刻度：{scale}，不是旁邊的百分比': 'Weekly window (7d) time scale: {scale}, not the percentage beside it',
   '週窗（7d）的時間刻度：{scale}': 'Weekly window (7d) time scale: {scale}',
   '目前選取的 {title}': 'Currently selected {title}',
   '；{edge}邊框：{label} 剩餘 {pct}%': '; {edge} border: {label} remaining {pct}%',
