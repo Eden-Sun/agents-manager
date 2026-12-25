@@ -171,3 +171,23 @@ it('claude 列點列任意處：照舊切整格', async () => {
   await click(row.querySelector('.quota-name')!)
   await until(() => Object.keys(disk()).some((k) => k.startsWith('local|claude|')), 'claude 已用盡寫進 localStorage')
 })
+
+it('popover 兩顆開關的列：head 換行，兩顆開關一起在第二列', async () => {
+  await mountAgy()
+  const row = await openAgyPop()
+  const head = row.querySelector('.quota-pop-head')!
+  assert.ok(head.classList.contains('two-switch'), 'AGY 兩顆開關的列帶 two-switch')
+  assert.ok(head.querySelector('.quota-head-break'), '兩顆開關前有換行元素')
+  assert.equal(head.querySelectorAll('.quota-disable').length, 2)
+})
+
+it('popover 單顆開關的列：head 不換行', async () => {
+  await mountAgy()
+  await until(() => document.querySelector('.quota-hp.claude') !== null, 'claude 格')
+  await click(document.querySelector('.quota-hp.claude .quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  const row = [...document.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.claude'))!
+  const head = row.querySelector('.quota-pop-head')!
+  assert.equal(head.classList.contains('two-switch'), false)
+  assert.equal(head.querySelector('.quota-head-break'), null)
+})
