@@ -3,12 +3,13 @@ package schemaguard
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 )
 
-var queueReads128 = []struct{ query, want string }{
+var queueReads = []struct{ query, want string }{
 	{"SELECT id FROM turns WHERE conversation_id='c1' AND status='queued' ORDER BY CASE queue_class WHEN 'user' THEN 0 WHEN 'relay' THEN 1 ELSE 2 END, created_at, id LIMIT 1", "SEARCH turns USING INDEX turns_queued_lane (conversation_id=?)"},
 	{"SELECT id, awaits_start, COUNT(*) OVER () FROM turns WHERE conversation_id='c1' AND status='queued' AND queue_class='user' ORDER BY created_at, id LIMIT 1", "SEARCH turns USING INDEX turns_queued_lane (conversation_id=?)"},
 }
@@ -18,27 +19,27 @@ func addQueued(db *sql.DB, id, class string) error {
 	return err
 }
 
-func TestMigrate128LetsSeveralUserTurnsQueueAndKeepsOneForTheOtherLanes(t *testing.T) {
+func TestThreeQueuedMigrationLetsSeveralUserTurnsQueueAndKeepsOneForTheOtherLanes(t *testing.T) {
 	db, path := baseDB(t)
 	seedV124Rows(t, db)
-	if _, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:127-BaseVersion]); err != nil {
+	if _, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:threeQueuedVersion-1-BaseVersion]); err != nil {
 		t.Fatal(err)
 	}
 	if err := addQueued(db, "early", "user"); err == nil {
-		t.Fatal("127 still allows one queued user turn only")
+		t.Fatal("the version before still allows one queued user turn only")
 	}
 	before := snapshotRows(t, db, "turns")
-	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:128-BaseVersion])
+	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:threeQueuedVersion-BaseVersion])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.From != 127 || res.To != 128 || versionOf(t, db) != 128 || !strings.HasSuffix(res.Backup, ".v127.bak") {
+	if res.From != threeQueuedVersion-1 || res.To != threeQueuedVersion || versionOf(t, db) != threeQueuedVersion || !strings.HasSuffix(res.Backup, fmt.Sprintf(".v%d.bak", threeQueuedVersion-1)) {
 		t.Fatalf("res %+v version %d", res, versionOf(t, db))
 	}
 	if after := snapshotRows(t, db, "turns"); !slices.Equal(after, before) {
 		t.Fatalf("no row may change\nbefore %q\nafter %q", before, after)
 	}
-	for _, r := range queueReads128 {
+	for _, r := range queueReads {
 		if got := queryPlan(t, db, r.query); !strings.Contains(got, r.want) {
 			t.Fatalf("plan %q, want %q", got, r.want)
 		}
@@ -57,9 +58,12 @@ func TestMigrate128LetsSeveralUserTurnsQueueAndKeepsOneForTheOtherLanes(t *testi
 		}
 	}
 	full := snapshotRows(t, db, "turns")
-	again, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:128-BaseVersion])
-	if err != nil || again.Backup != "" || again.From != 128 || again.To != 128 || !slices.Equal(snapshotRows(t, db, "turns"), full) {
+	again, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:threeQueuedVersion-BaseVersion])
+	if err != nil || again.Backup != "" || again.From != threeQueuedVersion || again.To != threeQueuedVersion || !slices.Equal(snapshotRows(t, db, "turns"), full) {
 		t.Fatalf("second run must be a no-op: %+v %v", again, err)
+	}
+	if _, err := Migrate(context.Background(), db, path); err != nil {
+		t.Fatal(err)
 	}
 	if err := Check(context.Background(), db); err != nil {
 		t.Fatal(err)

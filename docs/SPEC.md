@@ -1716,7 +1716,7 @@ marker 列與框的邊之間多出任何一列（含空白列）、marker 後多
 或 agent 尚未 idle，則落地一筆 `awaits_idle=1` 的 queued turn。三種 turn 都走 `lifecycle::queue::flush_queued_locked`，
 使用者 lane 先於 relay、daemon lane；同一 lane 依 `created_at, id` 領取，一次只送一筆；`awaits_idle=1` 必須等 run 的 agent 狀態明確為 `idle`，`unknown` 不算 idle。已軟刪的 bot 即使 run 還在跑也不領排著的 prompt：flush 撤掉它（`bot 已被刪除，排著的 prompt 不再送出`），跟直送 prompt 擋已刪 bot（#338）一致。
 排隊槽分三條（issue #1685）：使用者訊息、AGM／bot relay、daemon 自動通知各一條，lane 在 daemon 寫入 turn 時依可信呼叫路徑保存，絕不由呼叫端提供的 `client_request_id` 前綴決定；使用者 lane 同一對話最多 3 則 queued，relay 與 daemon lane 各一則（`turns_one_queued_relay`、`turns_one_queued_daemon`）。使用者 busy prompt 只會被同一 user lane 排滿擋住，AGM 派工／relay／daemon 通知排著時仍可排入；每次 flush 與 `queued_turn` 投影都先取使用者 lane，再取 relay、daemon lane，各 lane 內照 `created_at, id`。因此舊的通知、relay 與派工都保留，使用者的訊息先送；撤回仍只作用在該筆 turn。
-使用者 lane 的 3 則（SCHEMA 128）：
+使用者 lane 的 3 則：
 - **上限**在寫入 turn 的同一個交易裡由 `turnctl.AdmitQueued` 檢查，回合中送出、bot 沒在跑時先收下、排程入列都走它；第 4 則回 409 `queue_slot_taken`（帶 `limit`、`queued`、最舊那則的 `turn_id`）。排程照舊只在佇列全空時入列，否則這次執行等著（`bot_busy`）。
 - **順序**是先進先出，一則一個回合，不合併；最舊那則在等重試（`next_flush_at`）或等額度時，後面的跟著等。前一則的回合結束、失敗、撤回或放棄時，下一則自己接著送。
 - **還有人排著時**，帶 `queue_if_busy` 的新訊息即使 bot 閒著也排到最後，不插隊。
