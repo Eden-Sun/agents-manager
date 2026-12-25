@@ -87,7 +87,7 @@ test('撞限：被擋的那窗改寫「用完 <時間>」，旁邊數字不留',
   const cell = await mountQuota({ remaining: 50, inMs: WEEK_MS / 2 }, null, null, true)
   const used = cell.querySelector('.q-usedup')
   assert.ok(used, '被擋的 7d 改寫「用完」')
-  assert.match(used.textContent ?? '', /^用完 /)
+  assert.equal(used.textContent, '用完', '撞限沒有 until：不借窗口重置時間')
   assert.equal(cell.querySelector('.q-num'), null)
 })
 

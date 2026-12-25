@@ -329,6 +329,7 @@ export default {
   '免費期已結束。確認後，所有 Muse (Claude) bot 的用量都由 Meta 計費，而且不會再自動停止。': 'The free period has ended. After you confirm, Meta bills all Muse (Claude) bot usage, and nothing stops it automatically any more.',
   '金額從現在重新計算。bot 不會自動啟動；停用期間留下的排隊訊息，啟動後可能會送出並計費。': 'The amount is counted again from now. Bots do not start by themselves; messages queued while they were stopped may be sent, and billed, once they start.',
   'Muse API bot 會在 {time} 自動停止': 'Muse API bots stop automatically at {time}',
+  'Muse API bot 已自動停止': 'Muse API bots have stopped automatically.',
   'Muse API bot 已自動停止，點一下可改成付費': 'Muse API bots have stopped automatically. Click to switch to paid.',
   '已用金額依本機 Muse (Claude) bot 的 token 用量與定價估算（未快取輸入 $0.07 / 快取讀取 $0.002 / 輸出 $0.35，每百萬 tokens）': 'Spent amount estimated from local Muse (Claude) bot token usage at uncached input $0.07 / cache read $0.002 / output $0.35 per million tokens',
   '免費期內實際帳單 $0；估算以 Meta 官方帳單為準': 'Actual billing is $0 during the free period; the official Meta bill prevails over this estimate',

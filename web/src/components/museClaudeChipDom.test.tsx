@@ -134,3 +134,21 @@ test('額度選單列（已自動停止）仍是一般文字，顯示「已用 �
   assert.equal(row.tagName, 'SPAN')
   assert.equal(row.querySelector('.quota-pop-balance-v')?.textContent, '已用 · $2.50')
 })
+
+const stopTitle = async (stopAt: number) => {
+  const root = await mount(<MuseClaudeChip settings={{ ...base, auto_stop: true, stop_at: new Date(stopAt).toISOString() }} />)
+  return chipOf(root)!.getAttribute('title')!.split('\n')[1]
+}
+
+test('自動停止不是今天時帶日期，是今天只寫時間', async () => {
+  assert.match(await stopTitle(Date.now() + 3 * 86_400_000), /會在 \d{1,2}\/\d{1,2}.+\d{2}:\d{2} 自動停止/)
+  await unmountAll()
+  assert.doesNotMatch(await stopTitle(Date.now() + 1), /\d\/\d/)
+})
+
+test('已自動停止：面板列不能點，tooltip 不叫人點', async () => {
+  const root = await mount(<MuseClaudeChip variant="row" settings={{ ...base, auto_stop: true, stop_at: new Date(Date.now() - 1000).toISOString() }} />)
+  const title = root.querySelector('[data-k=muse-claude-row]')!.getAttribute('title')!
+  assert.match(title, /已自動停止/)
+  assert.doesNotMatch(title, /點一下|改成付費/)
+})

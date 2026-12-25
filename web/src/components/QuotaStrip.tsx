@@ -155,9 +155,9 @@ function hitUntilFuture(q: KindQuota | null | undefined, now: number): string | 
   return Number.isNaN(at) || at <= now ? null : until
 }
 
-function blockedNote(hit: QuotaLimitHit | null | undefined, buckets: string[], perModel: boolean, effReset: string | null, now: number, t: ReturnType<typeof useT>): string | null {
+function blockedNote(hit: QuotaLimitHit | null | undefined, buckets: string[], perModel: boolean, until: string | null, now: number, t: ReturnType<typeof useT>): string | null {
   if (!hit) return null
-  const left = msUntil(effReset, now)
+  const left = msUntil(until, now)
   const when = left !== null && left > 0 ? fmtLeftLong(left) : null
   if (perModel && (hit.bucket === 'opus' || hit.bucket === 'sonnet')) {
     const model = hit.bucket === 'opus' ? 'Opus' : 'Sonnet'
@@ -617,7 +617,7 @@ function Gauge({
   const specFor = (w: WindowBar, buckets: string[]): StripRowSpec => ({
     label: windowText(w.name, t),
     pct: w.pct,
-    resetsAt: limitHitFor(q, buckets) && hitUntil ? hitUntil : w.resetsAt,
+    resetsAt: limitHitFor(q, buckets) ? hitUntil : w.resetsAt,
     blocked: limitHitFor(q, buckets),
     staleAt: w.staleAt,
     name: w.name,
@@ -645,7 +645,7 @@ function Gauge({
     const mk = (pw: PoolWindow | null, label: string, buckets: string[]): StripRowSpec | null => pw ? ({
       label,
       pct: pw.pct,
-      resetsAt: limitHitFor(q, buckets) && hitUntil ? hitUntil : pw.window.resets_at,
+      resetsAt: limitHitFor(q, buckets) ? hitUntil : pw.window.resets_at,
       blocked: limitHitFor(q, buckets),
       staleAt: carriedOverAt(pw.window, q?.updated_at),
       name: label,
@@ -657,7 +657,7 @@ function Gauge({
     if (k7) claudeSpecs.push(k7)
   }
   const claudeUsedUp = claudeSpecs.length > 0 && claudeSpecs.every((r) => (r.pct !== null && r.pct === 0) || r.blocked)
-  const claudeLaterReset = claudeSpecs.reduce<string | null>((best, r) => (r.resetsAt && (!best || r.resetsAt > best) ? r.resetsAt : best), null)
+  const claudeLaterReset = claudeSpecs.some((r) => r.blocked && !r.resetsAt) ? null : claudeSpecs.reduce<string | null>((best, r) => (r.resetsAt && (!best || r.resetsAt > best) ? r.resetsAt : best), null)
   const title = `${hostLabel(host, t)} · ${label(entry, q, loggedOut, entryLoginExpired(q, claudeExpiry), now, t)}`
   const level = worst(q)
   const exhausted = isQuotaExhausted(exhaustedMap, quotaEntryKey(host, entry.kind, entry.identity))
@@ -1056,7 +1056,7 @@ function PopPool({
         const notStarted = w.used_pct === 0 && !w.resets_at
         const ageAt = windowUpdatedAt(w, updatedAt)
         const ageText = ageAt ? staleAge(ageAt, now, t) : ''
-        const note = blockedNote(limitHit, tag === '5h' ? pb.five : pb.week, false, hitUntilFuture(qLike, now) ?? w.resets_at, now, t)
+        const note = blockedNote(limitHit, tag === '5h' ? pb.five : pb.week, false, hitUntilFuture(qLike, now), now, t)
         return (
           <div key={tag} className="quota-pop-line quota-pool-win">
             <span className="quota-win">
@@ -1110,7 +1110,7 @@ function PopWindow({
   const left = msUntil(w?.resets_at, now)
   const ageAt = windowUpdatedAt(w, updatedAt)
   const ageText = ageAt ? staleAge(ageAt, now, t) : ''
-  const note = blockedNote(limitHit, bucketsForWin(win), win === '7d' || win === '週', hitUntilFuture(qLike, now) ?? w?.resets_at ?? null, now, t)
+  const note = blockedNote(limitHit, bucketsForWin(win), win === '7d' || win === '週', hitUntilFuture(qLike, now), now, t)
   return (
     <div className="quota-pop-line">
       <span className="quota-win">

@@ -159,3 +159,17 @@ test('剩 0：額度列寫「用完」，面板寫 0、沒有填色也沒有紅�
   assert.equal(fillIn(pop, '5h'), '0%')
   assert.ok(!barOf(pop, '5h').classList.contains('tint'))
 })
+
+for (const [name, untilInMs] of [['沒有 until', null], ['until 已過', -HOUR_MS]] as const) {
+  test(`撞限${name}：列與面板只寫「用完」，不借窗口的重置時間`, async () => {
+    const cell = await mountClaude({ fiveUsed: 63, sevenUsed: 100, hit: { bucket: null, untilInMs } })
+    for (const label of ['5h', '7d']) assert.equal(rowByLabel(cell, label)?.querySelector('.q-usedup')?.textContent, '用完')
+    const pop = await openMenu(cell)
+    for (const win of ['5h', '7d']) assert.equal(popLine(pop, win)?.querySelector('.quota-blocked-note')?.textContent, '用完')
+  })
+}
+
+test('剩 0 且沒有撞限：仍寫窗口自己的重置時間', async () => {
+  const cell = await mountClaude({ fiveUsed: 100, sevenUsed: 30 })
+  assert.match(rowByLabel(cell, '5h')!.querySelector('.q-usedup')!.textContent!, /^用完 2h/)
+})
