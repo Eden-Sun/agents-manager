@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botinput"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -294,6 +295,9 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 	identity, err := checkIdentity(ctx, rt, host, b.Identity, b.Kind)
 	if err != nil {
 		return nil, err
+	}
+	if identity != nil && principalOf(ctx).Kind != auth.User && rt.Creation.VoiceCallIdentity(ctx, host, *identity) {
+		return nil, forbidden("voice_identity_user_only")
 	}
 	hostKnown := host == localHost || rt.Creation.HostKnown(ctx, host)
 	var shareProfile *string

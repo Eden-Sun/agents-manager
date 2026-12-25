@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 type apiCreation struct {
@@ -38,17 +39,26 @@ func (a apiCreation) KindDisabled(ctx context.Context, host, kind string) bool {
 	return runwire.KindPrefs{Store: a.c.store}.KindDisabled(ctx, host, kind)
 }
 
-func (a apiCreation) IdentityKind(_ context.Context, host, name string) (string, bool) {
-	cfg, err := a.c.hosts.cfg.Get()
+func (c *core) identityOn(host, name string) (tools.Identity, bool) {
+	cfg, err := c.hosts.cfg.Get()
 	if err != nil {
-		return "", false
+		return tools.Identity{}, false
 	}
-	ht, known := a.c.hosts.tools.Snapshot(host)
-	id, ok := tools.IdentityForHost(tools.IdentitiesForHost(cfg.Identities, host, ht.ShellIdentities, known), name)
+	ht, known := c.hosts.tools.Snapshot(host)
+	return tools.IdentityForHost(tools.IdentitiesForHost(cfg.Identities, host, ht.ShellIdentities, known), name)
+}
+
+func (a apiCreation) IdentityKind(_ context.Context, host, name string) (string, bool) {
+	id, ok := a.c.identityOn(host, name)
 	if !ok {
 		return "", false
 	}
 	return id.Kind, true
+}
+
+func (a apiCreation) VoiceCallIdentity(_ context.Context, host, name string) bool {
+	id, ok := a.c.identityOn(host, name)
+	return ok && voicecall.UsesCallAudio(id.Env)
 }
 
 func (a apiCreation) HostKnown(_ context.Context, host string) bool {

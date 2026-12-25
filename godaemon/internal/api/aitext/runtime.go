@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/speech"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 const group = "ai-text"
@@ -20,6 +21,7 @@ type Runtime struct {
 	Translate *msgtranslate.Service
 	Voice     *voice.Service
 	Speech    *speech.Service
+	Calls     *voicecall.Service
 	OriginOK  func(host string, origins []string) bool
 }
 
@@ -42,6 +44,7 @@ func init() {
 	route("/api/bots/{id}/voice/transcriptions", postTranscription)
 	route("/api/messages/{id}/speech", postSpeech)
 	deps.RouteStream("/api/bots/{id}/voice/live", group, http.HandlerFunc(voiceLive))
+	deps.RouteStream("/api/bots/{id}/voice/call", group, http.HandlerFunc(voiceCall))
 }
 
 type handlerFunc func(rt *Runtime, user bool, w http.ResponseWriter, r *http.Request)

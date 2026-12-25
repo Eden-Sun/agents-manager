@@ -258,7 +258,7 @@ func w2Loops(c *core) []string {
 
 func TestRunnersWiringRegistersEveryW2LoopAndTouchesNothingOutside(t *testing.T) {
 	c, w := watchedShadowCore(t, func(o *options) { o.shadowRun = true })
-	if got := w2Loops(c); !slices.Equal(got, []string{"quota-codex-poller", "quota-claude-poller", "quota-grok-poller", "quota-agy-poller", "agy-login-watcher", "agy-identity-poller", "agy-kickstart", "reset-credit-expiry", "webpush-incident", "webpush-main", "webpush-new-models", "webpush-claude-aliases", "webpush-reset-credits", "memstat", "db-pool", "db-optimize", "history-retention", "build-scheduler-sweeper", "build-counts-push", "default-session-poller", "remote-purge", "pane-scanner", "autostart-pane-gone", "background-stuck", "quota-muse-poller", "message-pretranslate"}) {
+	if got := w2Loops(c); !slices.Equal(got, []string{"quota-codex-poller", "quota-claude-poller", "quota-grok-poller", "quota-agy-poller", "agy-login-watcher", "agy-identity-poller", "agy-kickstart", "reset-credit-expiry", "webpush-incident", "webpush-main", "webpush-new-models", "webpush-claude-aliases", "webpush-reset-credits", "memstat", "db-pool", "db-optimize", "history-retention", "build-scheduler-sweeper", "build-counts-push", "default-session-poller", "remote-purge", "pane-scanner", "autostart-pane-gone", "background-stuck", "quota-muse-poller", "voice-call", "message-pretranslate"}) {
 		t.Fatalf("W2 loops = %v", got)
 	}
 	if c.run.quotaStore == nil {
@@ -270,7 +270,7 @@ func TestRunnersWiringRegistersEveryW2LoopAndTouchesNothingOutside(t *testing.T)
 func TestRunnersCreditExpiryLoopTicksIntoTheShadowCopyAndJoinsOnShutdown(t *testing.T) {
 	withRunnersPeers(t, runnersPeers{quotaIDs: stubQuotaIDs{}, quotaHosts: stubQuotaHosts{}})
 	c, w := watchedShadowCore(t, func(o *options) { o.shadowRun = true })
-	if got := w2Loops(c); !slices.Equal(got, []string{"quota-codex-poller", "quota-claude-poller", "quota-grok-poller", "quota-agy-poller", "agy-login-watcher", "agy-identity-poller", "agy-kickstart", "reset-credit-expiry", "webpush-incident", "webpush-main", "webpush-new-models", "webpush-claude-aliases", "webpush-reset-credits", "memstat", "db-pool", "db-optimize", "history-retention", "build-scheduler-sweeper", "build-counts-push", "default-session-poller", "remote-purge", "pane-scanner", "autostart-pane-gone", "background-stuck", "quota-muse-poller", "message-pretranslate"}) {
+	if got := w2Loops(c); !slices.Equal(got, []string{"quota-codex-poller", "quota-claude-poller", "quota-grok-poller", "quota-agy-poller", "agy-login-watcher", "agy-identity-poller", "agy-kickstart", "reset-credit-expiry", "webpush-incident", "webpush-main", "webpush-new-models", "webpush-claude-aliases", "webpush-reset-credits", "memstat", "db-pool", "db-optimize", "history-retention", "build-scheduler-sweeper", "build-counts-push", "default-session-poller", "remote-purge", "pane-scanner", "autostart-pane-gone", "background-stuck", "quota-muse-poller", "voice-call", "message-pretranslate"}) {
 		t.Fatalf("W2 loops = %v", got)
 	}
 	expires := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)

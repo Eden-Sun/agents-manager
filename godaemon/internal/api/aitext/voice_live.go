@@ -39,36 +39,45 @@ type voiceLiveEnd struct {
 }
 
 func voiceLiveTokenOK(r *http.Request, originOK func(host string, origins []string) bool) bool {
-	d := deps.Current()
-	if d == nil || d.UIToken == nil {
+	want, ok := socketUIToken(r, originOK)
+	if !ok {
 		return false
 	}
+	if r.URL.Query().Get("ticket") != "" {
+		return socketTicketOK(r, want, wsticket.PurposeVoice)
+	}
+	if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("token")), []byte(want)) == 1 {
+		slog.Warn("voice live: legacy ?token= authentication accepted for one release; clients should migrate to tickets")
+		return true
+	}
+	return false
+}
+
+func socketUIToken(r *http.Request, originOK func(host string, origins []string) bool) (string, bool) {
+	d := deps.Current()
+	if d == nil || d.UIToken == nil {
+		return "", false
+	}
 	if auth.CarriesChildCredentials(r.Header) || r.Header.Get("X-AM-Bot-Id") != "" || r.Header.Get("X-AM-Bot-Token") != "" {
-		return false
+		return "", false
 	}
 	if originOK == nil {
 		originOK = func(host string, origins []string) bool { return access.OriginOK(host, origins, false, nil) }
 	}
 	if !originOK(r.Host, r.Header.Values("Origin")) {
-		return false
+		return "", false
 	}
 	want, err := d.UIToken.Current()
-	if err != nil || want == "" {
+	return want, err == nil && want != ""
+}
+
+func socketTicketOK(r *http.Request, want string, purpose wsticket.Purpose) bool {
+	d := deps.Current()
+	if d == nil || d.WSTickets == nil {
 		return false
 	}
-	q := r.URL.Query()
-	if presented := q.Get("ticket"); presented != "" {
-		if d.WSTickets == nil {
-			return false
-		}
-		tk, ok := d.WSTickets.Redeem(presented, wsticket.Binding{Purpose: wsticket.PurposeVoice, BotID: r.PathValue("id")})
-		return ok && subtle.ConstantTimeCompare([]byte(tk.Token), []byte(want)) == 1
-	}
-	if subtle.ConstantTimeCompare([]byte(q.Get("token")), []byte(want)) == 1 {
-		slog.Warn("voice live: legacy ?token= authentication accepted for one release; clients should migrate to tickets")
-		return true
-	}
-	return false
+	tk, ok := d.WSTickets.Redeem(r.URL.Query().Get("ticket"), wsticket.Binding{Purpose: purpose, BotID: r.PathValue("id")})
+	return ok && subtle.ConstantTimeCompare([]byte(tk.Token), []byte(want)) == 1
 }
 
 func voiceLive(w http.ResponseWriter, r *http.Request) {

@@ -18,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 var claudePaneEnv = [][2]string{
@@ -100,6 +101,9 @@ func identityEntry(i tools.Identity, home string) (string, bool) {
 func identitiesEnv(identities []tools.Identity, home string) string {
 	var out []string
 	for _, i := range identities {
+		if voicecall.UsesCallAudio(i.Env) {
+			continue
+		}
 		if e, ok := identityEntry(i, home); ok {
 			out = append(out, e)
 		}

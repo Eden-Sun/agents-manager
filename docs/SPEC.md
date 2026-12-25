@@ -5129,6 +5129,21 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **語音對話（網頁）**：輸入框旁的「語音對話」鍵開啟後循環：錄音 → 前端 VAD（RMS，開頭 0.4 秒估背景噪音，說話累計 0.25 秒後靜音 1.3 秒算說完；30 秒沒聲音暫停；單段 58 秒上限）→ 走既有 `POST /api/bots/{id}/voice/transcriptions` 轉文字 → **直接送出**（同一般送出，bot 忙時排隊）→ 等 bot 閒下來且出現新的 assistant 訊息 → 朗讀最後一則 → 念完再開始錄音。朗讀時麥克風關著，避免把自己念的內容錄進去。朗讀中按一下就打斷、回到錄音。開啟那一下同時解鎖 iOS 的自動播放，並在支援時取 Screen Wake Lock。轉錄失敗、送出失敗、等回覆超過 15 分鐘或錄音被中斷都會暫停並說明原因，按「繼續語音對話」再開。
 - 費用：TTS 按字數計費，跟語音輸入一樣算在 OpenAI 用量；不另設每日上限。
 
+## 16e. 用手機跟 Claude Code 通話（使用者 2026-12-25）
+
+跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。只支援本機的 claude。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`。
+
+- **語音身份**：身份的 env 裡 `ALSA_CONFIG_PATH` 指向 `<資料目錄>/voice-call/asound.conf` 就是語音身份，另設 `PULSE_COOKIE=<資料目錄>/voice-call/cookie`（沒設的話音訊函式庫會在 `~/.config/pulse` 建檔）與自己的 `CLAUDE_CONFIG_DIR`。`/voice call` 會把登入重新簽發成含 `user:voice` 的憑證，所以不跟別的身份共用登入。daemon 開機時寫好 `asound.conf`（內容沒變就不動）。
+- **語音身份不會被自動用到**：它不列在 `AM_IDENTITIES`；只有使用者能建立用它的 bot（管理者增聘或 fork 沿用到它回 403 `voice_identity_user_only`）。turbo、`bot:auto`、群集與額度改派本來就只挑既有的 bot，不換帳號。
+- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通；bot 正在工作也能打（輪次照跑），有對話框或草稿就不打。
+- **音訊**：每通各起一個私有 PulseAudio（目錄 0700、unix socket），兩個 null sink（`mic`、`spk`，要帶 `norewinds=1`，否則延遲會跳到 700 ms 以上）與兩個 `pacat`，通話結束就停。沒聲音時持續餵靜音。每方向最多留 200 ms，超過丟最舊的。音訊只在記憶體，不寫 log、不存檔；通話的文字由 Claude Code 自己寫進它的 transcript。主機要裝 `pulseaudio` 與 `libasound2-plugins`，沒有就回 `audio_missing`。
+- **狀態讀畫面**：只認畫面最後 4 行裡的通話狀態列（`✔ Call · listening` 等）。讀不懂顯示 `unknown`，不猜；連續看不到狀態列、而且 bot 已經沒在用麥克風，才算 `call_lost`。
+- **按鍵只送給撥號的那個 run**：打 `/voice call`、按 Enter、掛斷、取消靜音之前都重新核對 run id；畫面上沒有通話就不送 `ctrl+x h`。
+- **掛斷**：使用者結束、手機離線 10 秒沒回來（期間麥克風靜音）、30 分鐘上限（前 1 分鐘通知）、音訊程序死掉、daemon 正常關機，都先送 `ctrl+x h`、確認狀態列消失，再停音訊；沒消失也停音訊，Claude 約 10 秒後會自己結束。bot 停止或換了 run 只停音訊，不送鍵。
+- **daemon 當掉後**：下次開機讀 `voice-call/owner.json`，PID、行程啟動時間、完整命令列三者都相符才停掉那個 PulseAudio，再對同一個 run 掛斷。
+- **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率就結束通話。
+- **權限**：語音不能回答權限確認，要到 bot 畫面按。`auto_approve` 開著的 bot 會略過權限確認，語音要求也一樣會直接執行，所以語音 bot 應該關掉它。Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求，要在該登入的 `/config` 打開「Voice requests while locked」；AG Man 不替使用者開。
+
 ## 17. claude 的 `--effort`
 
 claude 有 `--effort <low|medium|high|xhigh|max>`：

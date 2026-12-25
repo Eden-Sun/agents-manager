@@ -423,6 +423,17 @@ func TestAForkedHireKeepsItsSourceAndInheritsOnlyWhatItWasNotGiven(t *testing.T)
 	}
 }
 
+func TestOnlyTheUserPutsABotOnTheVoiceCallLogin(t *testing.T) {
+	e := newHireEnv(t)
+	e.create.identities["voice"] = "claude"
+	if out, err := e.hire(asBot("boss"), `{"name":"v1","kind":"claude","identity":"voice"}`); err == nil || !strings.Contains(fmt.Sprint(err), "voice_identity_user_only") {
+		t.Fatalf("a manager put a bot on the voice login: %v %v", out, err)
+	}
+	if _, err := e.hire(user, `{"name":"v2","kind":"claude","identity":"voice"}`); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAHireIsOneConfigWriteThatLandsWhole(t *testing.T) {
 	e := newHireEnv(t)
 	e.cfg.fail["patch"] = errors.New("a second write must not be needed")

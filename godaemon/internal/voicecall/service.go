@@ -1,0 +1,181 @@
+package voicecall
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+)
+
+const (
+	EndHangup      = "hangup"
+	EndPhoneLost   = "phone_lost"
+	EndTimeout     = "timeout"
+	EndBotStopped  = "bot_stopped"
+	EndDaemon      = "daemon_stopping"
+	EndAudioFailed = "audio_failed"
+	EndCallLost    = "call_lost"
+	EndBadAudio    = "bad_audio"
+	EndBadMessage  = "bad_message"
+	EndReplaced    = "replaced"
+	EndRefused     = "refused"
+
+	RefuseBusy       = "call_busy"
+	RefuseNotRunning = "bot_not_running"
+	RefuseDialog     = "bot_dialog"
+	RefuseDraft      = "bot_draft"
+	RefuseNotVoice   = "bot_not_voice"
+	RefuseNoAudio    = "audio_missing"
+	RefuseGone       = "call_gone"
+)
+
+var ErrOtherRun = errors.New("voicecall: the bot is on another run")
+
+type Bot struct {
+	RunID   string
+	Voice   bool
+	Running bool
+	Blocked bool
+}
+
+type Bots interface {
+	Bot(ctx context.Context, id string) (Bot, error)
+	Lock(ctx context.Context, id string) (unlock func(), err error)
+	Composer(ctx context.Context, id, runID string) (state string, err error)
+	Screen(ctx context.Context, id, runID string) (string, error)
+	SendText(ctx context.Context, id, runID, text string) error
+	SendKeys(ctx context.Context, id, runID string, keys ...string) error
+}
+
+type Timing struct {
+	Poll       time.Duration
+	Echo       time.Duration
+	Settle     time.Duration
+	Start      time.Duration
+	Rejoin     time.Duration
+	Limit      time.Duration
+	Warn       time.Duration
+	HangUp     time.Duration
+	LostChecks int
+}
+
+func DefaultTiming() Timing {
+	return Timing{
+		Poll: 400 * time.Millisecond, Echo: 2 * time.Second, Settle: 300 * time.Millisecond, Start: 20 * time.Second,
+		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
+	}
+}
+
+type Service struct {
+	Bots   Bots
+	Audio  Audio
+	NewID  func() string
+	Timing Timing
+
+	mu      sync.Mutex
+	current *Call
+	stopped bool
+}
+
+type Refusal struct {
+	Reason string
+	Detail string
+}
+
+func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refusal) {
+	bot, err := s.Bots.Bot(ctx, botID)
+	switch {
+	case err != nil || !bot.Running || bot.RunID == "":
+		if err == nil && !bot.Voice {
+			return nil, nil, &Refusal{Reason: RefuseNotVoice}
+		}
+		return nil, nil, &Refusal{Reason: RefuseNotRunning}
+	case !bot.Voice:
+		return nil, nil, &Refusal{Reason: RefuseNotVoice}
+	}
+	callCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	c := &Call{
+		ID: s.NewID(), BotID: botID, runID: bot.RunID, s: s, cancel: cancel,
+		mic: newRing(), speaker: newRing(), endc: make(chan ending, 1), done: make(chan struct{}),
+		view: View{Type: "state", State: StateConnecting},
+	}
+	c.view.CallID = c.ID
+	s.mu.Lock()
+	if s.stopped || s.current != nil {
+		s.mu.Unlock()
+		cancel()
+		return nil, nil, &Refusal{Reason: RefuseBusy}
+	}
+	s.current = c
+	s.mu.Unlock()
+	link := c.attach()
+	spawn("voice call", func() { c.run(callCtx) })
+	return c, link, nil
+}
+
+func (s *Service) Resume(botID, callID string) (*Call, *Link, *Refusal) {
+	s.mu.Lock()
+	c := s.current
+	s.mu.Unlock()
+	if c == nil || callID == "" || c.ID != callID || c.BotID != botID {
+		return nil, nil, &Refusal{Reason: RefuseGone}
+	}
+	link := c.attach()
+	if link == nil {
+		return nil, nil, &Refusal{Reason: RefuseGone}
+	}
+	return c, link, nil
+}
+
+func (s *Service) release(c *Call) {
+	s.mu.Lock()
+	if s.current == c {
+		s.current = nil
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) Shutdown(wait time.Duration) {
+	s.mu.Lock()
+	s.stopped = true
+	c := s.current
+	s.mu.Unlock()
+	if c == nil {
+		return
+	}
+	c.End(EndDaemon, "")
+	select {
+	case <-c.done:
+	case <-time.After(wait):
+		slog.Warn("voice call did not end before the daemon stopped", "call", c.ID, "bot", c.BotID)
+	}
+}
+
+func (s *Service) HangUpLeftover(ctx context.Context, o Owner) (done bool) {
+	bot, err := s.Bots.Bot(ctx, o.BotID)
+	if err != nil {
+		return false
+	}
+	if bot.RunID != o.RunID || !bot.Running {
+		return true
+	}
+	shown, err := s.pressHangUp(ctx, o.BotID, o.RunID)
+	return err == nil && !shown
+}
+
+func (s *Service) pressHangUp(ctx context.Context, botID, runID string) (shown bool, err error) {
+	unlock, err := s.Bots.Lock(ctx, botID)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	screen, err := s.Bots.Screen(ctx, botID, runID)
+	if err != nil {
+		return false, err
+	}
+	if !readCall(screen).shown {
+		return false, nil
+	}
+	return true, s.Bots.SendKeys(ctx, botID, runID, "ctrl+x", "h")
+}

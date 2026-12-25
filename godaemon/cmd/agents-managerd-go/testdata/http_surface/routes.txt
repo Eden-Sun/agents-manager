@@ -29,6 +29,7 @@ GET /api/bots/{id}/scratchpad/file access=user+bot child=served bot=any_bot
 GET /api/bots/{id}/share access=user child=refused group=share
 GET /api/bots/{id}/terminal access=user+bot child=served group=core bot=any_bot
 GET /api/bots/{id}/turns/{turn_id}/api-timeline access=user child=refused group=core bot=user_only
+GET /api/bots/{id}/voice/call access=self child=to_rust group=ai-text bot=user_only
 GET /api/bots/{id}/voice/live access=self child=to_rust group=ai-text bot=user_only
 GET /api/build-slots access=user child=refused group=build bot=user_only
 GET /api/capabilities access=user+bot+live_service child=served bot=any_bot

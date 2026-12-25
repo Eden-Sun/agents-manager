@@ -1,0 +1,185 @@
+package aitext
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
+)
+
+const (
+	voiceCallStartTimeout = 10 * time.Second
+	voiceCallWriteTimeout = 5 * time.Second
+	voiceCallAccessCheck  = 2 * time.Second
+	voiceCallMaxText      = 1024
+	voiceCallMaxMessage   = 4096
+)
+
+var errVoiceCallText = errors.New("voice call: text message too long")
+
+type voiceCallMessage struct {
+	Type   string `json:"type"`
+	CallID string `json:"call_id"`
+	On     *bool  `json:"on"`
+}
+
+func voiceCall(w http.ResponseWriter, r *http.Request) {
+	rt := current.Load()
+	if rt == nil || rt.Calls == nil {
+		deps.NotReady(w, r)
+		return
+	}
+	token, ok := socketUIToken(r, rt.OriginOK)
+	if !ok || !socketTicketOK(r, token, wsticket.PurposeCall) {
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.CloseNow() }()
+	conn.SetReadLimit(voiceCallMaxMessage)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	call, link, final := openVoiceCall(ctx, rt.Calls, conn, r.PathValue("id"))
+	if final != nil {
+		endVoiceCall(ctx, conn, *final)
+		return
+	}
+	defer call.Detach(link)
+	go func() {
+		defer gosafe.Recover("voice call input")
+		defer cancel()
+		readVoiceCall(ctx, conn, call, link)
+	}()
+	stillOK := func() bool {
+		now, ok := socketUIToken(r, rt.OriginOK)
+		return ok && now == token
+	}
+	if writeVoiceCall(ctx, conn, call, link, stillOK) {
+		endVoiceCall(context.WithoutCancel(ctx), conn, link.Final())
+	}
+}
+
+func openVoiceCall(ctx context.Context, calls *voicecall.Service, conn *websocket.Conn, botID string) (*voicecall.Call, *voicecall.Link, *voicecall.Ended) {
+	startCtx, cancel := context.WithTimeout(ctx, voiceCallStartTimeout)
+	defer cancel()
+	bad := voicecall.NewEnded(voicecall.EndBadMessage, "")
+	typ, data, err := conn.Read(startCtx)
+	if err != nil {
+		return nil, nil, &bad
+	}
+	var first voiceCallMessage
+	if typ != websocket.MessageText || json.Unmarshal(data, &first) != nil {
+		return nil, nil, &bad
+	}
+	var call *voicecall.Call
+	var link *voicecall.Link
+	var no *voicecall.Refusal
+	switch first.Type {
+	case "start":
+		call, link, no = calls.Start(ctx, botID)
+	case "resume":
+		call, link, no = calls.Resume(botID, first.CallID)
+	default:
+		return nil, nil, &bad
+	}
+	if no != nil {
+		end := voicecall.NewEnded(no.Reason, no.Detail)
+		return nil, nil, &end
+	}
+	return call, link, nil
+}
+
+func readVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Call, link *voicecall.Link) {
+	for {
+		typ, data, err := conn.Read(ctx)
+		if err != nil {
+			if errors.Is(err, websocket.ErrMessageTooBig) {
+				call.EndFrom(link, voicecall.EndBadMessage)
+			}
+			return
+		}
+		if typ == websocket.MessageBinary {
+			if !call.Mic(link, data, time.Now()) {
+				call.EndFrom(link, voicecall.EndBadAudio)
+				<-ctx.Done()
+				return
+			}
+			continue
+		}
+		var m voiceCallMessage
+		if err = json.Unmarshal(data, &m); len(data) > voiceCallMaxText {
+			err = errVoiceCallText
+		}
+		switch {
+		case err == nil && m.Type == "hangup":
+			call.EndFrom(link, voicecall.EndHangup)
+			<-ctx.Done()
+			return
+		case err == nil && m.Type == "mute" && m.On != nil:
+			call.Mute(ctx, link, *m.On)
+		default:
+			call.EndFrom(link, voicecall.EndBadMessage)
+			<-ctx.Done()
+			return
+		}
+	}
+}
+
+func writeVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Call, link *voicecall.Link, stillOK func() bool) (ended bool) {
+	check := time.NewTicker(voiceCallAccessCheck)
+	defer check.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-link.Closed:
+			return true
+		case event := <-link.Events:
+			if !sendVoiceCallJSON(ctx, conn, event) {
+				return false
+			}
+		case <-check.C:
+			if !stillOK() {
+				return false
+			}
+		case <-call.SpeakerReady():
+			for {
+				frame, ok := call.Speaker()
+				if !ok {
+					break
+				}
+				if !sendVoiceCall(ctx, conn, websocket.MessageBinary, frame) {
+					return false
+				}
+			}
+		}
+	}
+}
+
+func endVoiceCall(ctx context.Context, conn *websocket.Conn, end voicecall.Ended) {
+	if sendVoiceCallJSON(ctx, conn, end) {
+		_ = conn.Close(websocket.StatusNormalClosure, end.Reason)
+	}
+}
+
+func sendVoiceCallJSON(ctx context.Context, conn *websocket.Conn, v any) bool {
+	raw, err := json.Marshal(v)
+	return err == nil && sendVoiceCall(ctx, conn, websocket.MessageText, raw)
+}
+
+func sendVoiceCall(ctx context.Context, conn *websocket.Conn, typ websocket.MessageType, data []byte) bool {
+	ctx, cancel := context.WithTimeout(ctx, voiceCallWriteTimeout)
+	defer cancel()
+	return conn.Write(ctx, typ, data) == nil
+}

@@ -1659,6 +1659,9 @@
           "manager_use": {
             "type": "boolean"
           },
+          "voice_call": {
+            "type": "boolean"
+          },
           "track": {
             "type": [
               "string",
@@ -2050,6 +2053,9 @@
             "type": "integer"
           },
           "manager_use": {
+            "type": "boolean"
+          },
+          "voice_call": {
             "type": "boolean"
           },
           "track": {

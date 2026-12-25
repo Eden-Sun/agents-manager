@@ -8,6 +8,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
+type VoiceCalls interface {
+	VoiceCall(ctx context.Context, bot db.Bot, host string) bool
+}
+
 type botFacts struct {
 	rolePolicy   map[string]any
 	recordedRev  string
@@ -48,7 +52,7 @@ func (b Builder) sharedBotFields(ctx context.Context, p db.Project, bot db.Bot, 
 	}
 	deferred := src.Deferred(bot.ID)
 	effectiveModel, turboState := src.Turbo(ctx, bot, run)
-	return map[string]any{
+	fields := map[string]any{
 		"effective_model":     effectiveModel,
 		"turbo":               turboState,
 		"name":                name,
@@ -79,4 +83,8 @@ func (b Builder) sharedBotFields(ctx context.Context, p db.Project, bot db.Bot, 
 		"cluster":             f.cluster,
 		"share_enabled":       f.shareEnabled,
 	}
+	if v, ok := src.(VoiceCalls); ok {
+		fields["voice_call"] = v.VoiceCall(ctx, bot, p.Host)
+	}
+	return fields
 }

@@ -14,6 +14,7 @@ const (
 	PurposeWS    Purpose = "ws"
 	PurposeShell Purpose = "shell"
 	PurposeVoice Purpose = "voice"
+	PurposeCall  Purpose = "voice_call"
 )
 
 const (
@@ -60,7 +61,7 @@ func (b Binding) valid() bool {
 		return true
 	case PurposeShell:
 		return b.Host != "" && b.PaneID != ""
-	case PurposeVoice:
+	case PurposeVoice, PurposeCall:
 		return b.BotID != ""
 	default:
 		return false
@@ -115,7 +116,7 @@ func (s *Store) Redeem(id string, b Binding) (Ticket, bool) {
 		if t.Host != b.Host || t.PaneID != b.PaneID {
 			return Ticket{}, false
 		}
-	case PurposeVoice:
+	case PurposeVoice, PurposeCall:
 		if t.BotID != b.BotID {
 			return Ticket{}, false
 		}

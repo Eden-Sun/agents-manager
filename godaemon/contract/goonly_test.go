@@ -25,6 +25,8 @@ var goOnlyRoutes = map[string]bool{
 	"POST /api/meta-proxy/v1/messages/count_tokens": true,
 	"GET /api/bots/{}/voice/live":                   true,
 	"GET /api/bots/{id}/voice/live":                 true,
+	"GET /api/bots/{}/voice/call":                   true,
+	"GET /api/bots/{id}/voice/call":                 true,
 	"POST /api/bots/{id}/outbox/ticket":             true,
 	"POST /api/bots/{id}/outbox/file-page":          true,
 	"GET /api/outbox-ticket/{ticket}/{name}":        true,
