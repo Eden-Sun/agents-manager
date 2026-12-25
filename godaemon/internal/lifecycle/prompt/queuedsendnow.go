@@ -142,21 +142,30 @@ func (o *Orchestrator) sendQueuedTurnNowLocked(ctx context.Context, guard ports.
 	relay.ReplyJSON = queued.reply
 	out, sendErr := o.innerLocked(ctx, guard, PromptRequest{BotID: bot.ID, Text: queued.text, ClientRequestID: turnctl.SendNowRequestID(turn),
 		AttachmentIDs: queued.attachments, Relay: relay, SendNow: true, Replaces: turn}, nil)
-	var held bool
-	if err := o.d.Store.Read(func(q db.CoreConn) (err error) {
-		held, err = turnctl.HeldForSendNow(ctx, q, turn)
-		return err
-	}); err != nil {
+	held, status, err := o.replacedState(ctx, turn)
+	switch {
+	case err != nil:
 		slog.Warn("could not read whether a send-now took its queued message; treating it as taken", "turn", turn, "error", err)
-		held = true
-	}
-	if held {
 		o.closeReplaced(ctx, bot.ID, turn)
-	} else if sendErr != nil {
+	case held:
+		o.closeReplaced(ctx, bot.ID, turn)
+	case sendErr != nil && status != "queued":
+		return ports.PromptOut{}, lcConflict("superseded_run", map[string]any{"turn_id": turn, "expected_run_id": expectRun, "status": status, "detail": sendNowCause(sendErr)})
+	case sendErr != nil:
 		o.d.Flush.ScheduleFlushQueued(ports.BotID(bot.ID))
 		return ports.PromptOut{}, lcConflict(sendNowFailed, map[string]any{"turn_id": turn, "detail": sendNowCause(sendErr), "requeued": true, "requeued_turn_id": turn})
 	}
 	return out, sendErr
+}
+
+func (o *Orchestrator) replacedState(ctx context.Context, turn string) (held bool, status string, err error) {
+	err = o.d.Store.Read(func(q db.CoreConn) error {
+		if held, err = turnctl.HeldForSendNow(ctx, q, turn); err != nil {
+			return err
+		}
+		return queryRow(ctx, q, "SELECT status FROM turns WHERE id=?", []any{turn}, &status)
+	})
+	return held, status, err
 }
 
 func holdReplaced(ctx context.Context, q db.CoreConn, turn string) error {
@@ -175,17 +184,6 @@ func holdReplaced(ctx context.Context, q db.CoreConn, turn string) error {
 		return lcUp(err)
 	}
 	return nil
-}
-
-func restoreReplaced(ctx context.Context, q db.CoreConn, turn, replacementMsg string) error {
-	if err := turnctl.ReleaseSendNowHold(ctx, q, turn); err != nil {
-		return err
-	}
-	if _, err := q.ExecContext(ctx, dropReplacedNoteSQL, turn, queuedSendNowNote); err != nil {
-		return err
-	}
-	_, err := q.ExecContext(ctx, attachBackSQL, turn, replacementMsg)
-	return err
 }
 
 func (o *Orchestrator) closeReplaced(ctx context.Context, bot, turn string) {

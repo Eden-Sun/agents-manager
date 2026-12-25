@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agyinsert"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
@@ -62,7 +61,9 @@ func (h agyInsertHost) DeliverQueued(ctx context.Context, pane agyinsert.Pane, r
 	return h.w.Delivery.DeliverPrompt(ctx, c, run, bot, text, true, false)
 }
 
-func (h agyInsertHost) NeverApplied(err error) bool { return herdr.NeverApplied(err) }
+func (h agyInsertHost) NeverApplied(err error) bool {
+	return delivery.EffectOf(delivery.Delivered{}, err) == delivery.NothingTyped
+}
 
 func (h agyInsertHost) StatusChanged(ctx context.Context, bot ports.BotID) { h.w.botStatus(ctx, bot) }
 

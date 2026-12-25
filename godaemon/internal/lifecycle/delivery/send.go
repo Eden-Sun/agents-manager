@@ -171,8 +171,11 @@ func SendPieces(kind, text string) []string {
 }
 
 func sendTyped(ctx context.Context, p Typist, pane, kind, text string) error {
-	for _, piece := range SendPieces(kind, text) {
+	for i, piece := range SendPieces(kind, text) {
 		if err := p.SendText(ctx, pane, piece); err != nil {
+			if i > 0 {
+				return &TypedError{Err: err}
+			}
 			return err
 		}
 	}
@@ -397,9 +400,13 @@ func (s Services) TypePrepared(ctx context.Context, p Typist, run db.Run, bot db
 		return t.Done, nil
 	}
 	if err := PressSubmit(ctx, p, t.Typed); err != nil {
-		return Delivered{}, err
+		return Delivered{}, &TypedError{Err: err}
 	}
-	return s.ConfirmSubmitted(ctx, p, run, bot, text, t.Typed)
+	d, err := s.ConfirmSubmitted(ctx, p, run, bot, text, t.Typed)
+	if err != nil {
+		return d, &TypedError{Err: err, Pressed: true}
+	}
+	return d, nil
 }
 
 func (s Services) ExecuteDelivery(ctx context.Context, p Typist, run db.Run, bot db.Bot, text string, plan Plan) (Delivered, error) {
@@ -502,7 +509,17 @@ func truncatedResult(cleared bool) Typing {
 	return done(unproven("paste_truncated_uncleared"))
 }
 
-func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot, text string, ready Ready) (Typing, error) {
+func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot, text string, ready Ready) (out Typing, failed error) {
+	inBox := false
+	defer func() {
+		if !inBox {
+			return
+		}
+		if failed != nil {
+			failed = &TypedError{Err: failed}
+		}
+		out.Done.InBox = out.Done.Kind == NotAttempted
+	}()
 	switch ready.Kind {
 	case PlanAgentPrompt:
 		return s.agentPrompt(ctx, p, run, bot, ready.Target, text)
@@ -560,6 +577,7 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 	if err := sendTyped(ctx, p, pane, bot.Kind, text); err != nil {
 		return Typing{}, err
 	}
+	inBox = true
 	if err := s.awaitTyped(ctx, p, pane, text); err != nil {
 		return Typing{}, err
 	}
@@ -716,6 +734,7 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 				if err != nil {
 					return Typing{}, err
 				}
+				inBox = !cleared
 				return truncatedResult(cleared), nil
 			}
 			slog.Warn("the composer lost the head of the paste; clearing it instead of sending half", "run", run.ID, "bot", bot.Name)
@@ -725,7 +744,8 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 			if err := reread(); err != nil {
 				return Typing{}, err
 			}
-			return truncatedResult(empty()), nil
+			inBox = !empty()
+			return truncatedResult(!inBox), nil
 		}
 	}
 	if bot.Kind == "muse" && state == composer.BoxNonEmpty {

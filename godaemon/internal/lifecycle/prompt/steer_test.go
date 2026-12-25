@@ -65,7 +65,7 @@ func newSteerEnv(t *testing.T, kind string, seed ...string) *steerEnv {
 	e := newOrchEnv(t, kind, seed...)
 	sf := &steerFakes{store: e.store, result: delivery.Delivered{Kind: delivery.Submitted}}
 	at := steerAttach{orchFakes: e.f, bound: map[string]string{}}
-	s, err := NewSteerer(SteerDeps{Store: e.store, Delivery: e.f, ClaudeSteer: sf, Draft: e.f, Supplements: sf, Attach: at})
+	s, err := NewSteerer(SteerDeps{Store: e.store, Delivery: e.f, ClaudeSteer: sf, Draft: e.f, Supplements: sf, Attach: at, Prompts: e.o.d.Prompts})
 	if err != nil {
 		t.Fatal(err)
 	}

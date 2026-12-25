@@ -53,6 +53,7 @@ func TestARequestRustWouldRefuseNeverReachesTheLifecycle(t *testing.T) {
 		{"/api/bots/b/prompt", `{"text":"x","client_request_id":"` + strings.Repeat("x", 201) + `"}`, `{"error":"bad_request","message":"client_request_id must be 1..=200 chars of [A-Za-z0-9._:-]"}`},
 		{"/api/bots/b/prompt", `{"text":"x","client_request_id":"relay-request:1"}`, `{"error":"bad_request","message":"client_request_id uses a reserved daemon prefix"}`},
 		{"/api/bots/b/prompt", `{"text":"x","client_request_id":"relay-result:1"}`, `{"error":"bad_request","message":"client_request_id uses a reserved daemon prefix"}`},
+		{"/api/bots/b/prompt", `{"text":"x","client_request_id":"queued-send-now:t"}`, `{"error":"bad_request","message":"client_request_id uses a reserved daemon prefix"}`},
 		{"/api/bots/b/prompt", `{"text":"x","client_request_id":"withdrawn:1"}`, `{"error":"bad_request","message":"client_request_id uses a reserved daemon prefix"}`},
 		{"/api/bots/b/prompt", `{"text":"x","expect_result":true}`, `{"error":"bad_request","message":"expect_result requires a bot principal"}`},
 		{"/api/bots/b/prompt", `{"text":"x","clear_draft":true}`, `{"error":"bad_request","message":"clear_draft / submit_draft need expect_draft_token (the token the 409 showed)"}`},

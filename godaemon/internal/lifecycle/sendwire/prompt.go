@@ -480,6 +480,10 @@ func (q lazyQueue) RevokeQueuedTurn(ctx context.Context, turn ports.TurnID, why 
 	return q.w.Queue.RevokeQueuedTurn(ctx, turn, why)
 }
 
+func (q lazyQueue) KeepsQueued(ctx context.Context, bot ports.BotID) (string, bool) {
+	return q.w.Queue.KeepsQueued(ctx, bot)
+}
+
 func (q lazyQueue) ScheduleFlushQueued(bot ports.BotID) { q.w.Queue.ScheduleFlushQueued(bot) }
 
 func (q lazyQueue) ScheduleFlushRetry(bot ports.BotID, after time.Duration) {

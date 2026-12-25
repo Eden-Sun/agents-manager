@@ -13,8 +13,10 @@ const UserQueueLimit = 3
 const (
 	userQueueSQL = "SELECT id, awaits_start, COUNT(*) OVER () FROM turns WHERE conversation_id=? AND status='queued' AND queue_class='user' ORDER BY created_at, id LIMIT 1"
 	runIsUpSQL   = "UPDATE turns SET awaits_idle=1, awaits_start=0, start_error=NULL WHERE status='queued' AND queue_class='user' AND awaits_start=1 AND conversation_id "
-	firstSentSQL = "IN (SELECT first.conversation_id FROM turns first JOIN runs r ON r.id=first.run_id AND r.state IN ('starting','running','stopping')\n" +
-		"           WHERE first.run_id=? AND first.queue_class='user' AND first.awaits_start=1 AND first.status<>'queued' AND first.delivery<>'failed')"
+	firstSentSQL = "IN (SELECT first.conversation_id FROM turns first JOIN runs r ON r.id=first.run_id\n" +
+		"           WHERE first.run_id=? AND first.queue_class='user' AND first.awaits_start=1 AND first.status<>'queued' AND first.delivery NOT IN ('pending','failed')\n" +
+		"             AND turns.created_at<=COALESCE(r.ended_at, turns.created_at)\n" +
+		"             AND NOT EXISTS (SELECT 1 FROM runs o WHERE o.bot_id=r.bot_id AND o.id<>r.id AND o.state IN ('starting','running','stopping')))"
 )
 
 type UserQueue struct {

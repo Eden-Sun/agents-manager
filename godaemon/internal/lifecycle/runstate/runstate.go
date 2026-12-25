@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 )
 
 var Live = []string{"starting", "running", "stopping"}
@@ -18,11 +17,6 @@ const (
 )
 
 func Transition(ctx context.Context, tx db.CoreConn, runID string, from []string, to string, agentStatus *string) (Moved, error) {
-	if to == "stopped" || to == "exited" {
-		if _, err := turnctl.WaitersFollowFirstSent(ctx, tx, runID); err != nil {
-			return Lost, err
-		}
-	}
 	moved, err := cas(ctx, tx, runID, from, to, agentStatus, "")
 	if err != nil || moved != Applied || to != "running" {
 		return moved, err

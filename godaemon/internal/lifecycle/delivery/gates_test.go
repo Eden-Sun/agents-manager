@@ -142,12 +142,12 @@ func TestASurveyOrShortcutsAfterTypingWhileInsertingIsUnprovenWithNoKey(t *testi
 func TestAgyShortcutsOrSurveyAfterTypingAreDismissed(t *testing.T) {
 	r, _ := agyRig(t)
 	r.lp.afterTyped = func(lp *livePane) { lp.overlay = agyHelp }
-	eq(t, r.typeText(t, "hello there", typed(ProofEchoRow)).Done, not("shortcuts_help_open", true), "help after typing")
+	eq(t, r.typeText(t, "hello there", typed(ProofEchoRow)).Done, Delivered{Kind: NotAttempted, Reason: "shortcuts_help_open", Retry: true, InBox: true}, "help after typing")
 	eq(t, strings.Join(r.lp.keys, ","), "esc", "esc")
 
 	r, _ = agyRig(t)
 	r.lp.afterTyped = func(lp *livePane) { lp.overlay = agySurvey }
-	eq(t, r.typeText(t, "hello there", typed(ProofEchoRow)).Done, not("feedback_survey_open", true), "survey stays after typing")
+	eq(t, r.typeText(t, "hello there", typed(ProofEchoRow)).Done, Delivered{Kind: NotAttempted, Reason: "feedback_survey_open", Retry: true, InBox: true}, "survey stays after typing")
 	eq(t, strings.Join(r.lp.keys, ","), "0", "skip")
 
 	r, _ = agyRig(t)

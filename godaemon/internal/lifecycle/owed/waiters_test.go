@@ -67,10 +67,12 @@ func TestClosingAsUnknownCountsAsSentAndAsFailedDoesNot(t *testing.T) {
 	}
 }
 
-func TestALateRecordOfAnEndedRunLeavesTheNextRunsWaitersAlone(t *testing.T) {
+func TestALateRecordOfAnEndedRunOnlyTakesThoseWhoWaitedDuringIt(t *testing.T) {
 	t.Parallel()
-	e := waiters(t)
-	e.exec(t, "UPDATE runs SET state='exited' WHERE id='r'")
-	eq(t, e.s.Delivered(testCtx, "b", "t", submitted()), error(nil))
-	e.waiting(t, 1)
+	for ended, want := range map[string]int64{"2026-01-01T00:00:01.500Z": 1, "2026-01-01T00:00:04.000Z": 0} {
+		e := waiters(t)
+		e.exec(t, "UPDATE runs SET state='exited', ended_at='"+ended+"' WHERE id='r'")
+		eq(t, e.s.Delivered(testCtx, "b", "t", submitted()), error(nil))
+		e.waiting(t, want)
+	}
 }

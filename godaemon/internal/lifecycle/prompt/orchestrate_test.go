@@ -209,7 +209,7 @@ func newOrchEnv(t *testing.T, kind string, seed ...string) *orchEnv {
 		t.Fatal(err)
 	}
 	sf := &storeFakes{replacedIn: store}
-	p, err := NewPrompts(StoreDeps{Store: store, Clock: &autoClock{}, Tasks: sf, Emit: sf, Turns: sf, Owed: sf, Images: sf, Fast: true})
+	p, err := NewPrompts(StoreDeps{Store: store, Clock: &autoClock{}, Tasks: sf, Emit: sf, Turns: sf, Owed: sf, Images: sf, Fast: true, KeepsQueued: neverKept})
 	if err != nil {
 		t.Fatal(err)
 	}

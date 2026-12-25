@@ -121,7 +121,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := prompt.NewPrompts(prompt.StoreDeps{Store: store, Clock: clock, Tasks: tasks, Emit: f, Turns: f, Owed: s, Images: f})
+	p, err := prompt.NewPrompts(prompt.StoreDeps{Store: store, Clock: clock, Tasks: tasks, Emit: f, Turns: f, Owed: s, Images: f, KeepsQueued: func(context.Context, ports.BotID) (string, bool) { return "", false }})
 	if err != nil {
 		t.Fatal(err)
 	}

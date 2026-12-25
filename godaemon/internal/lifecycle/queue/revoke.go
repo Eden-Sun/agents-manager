@@ -173,23 +173,14 @@ func (s *Service) RevokeOrphanedQueuedTurns(ctx context.Context, bot ports.BotID
 	if run, err := s.activeRun(ctx, bot); err != nil || run != nil {
 		return nil
 	}
-	if s.d.OnPhone != nil && s.d.OnPhone(bot) {
-		slog.Info("電話模式：排著的 prompt 等 bot 回到正常再送，不當孤兒撤掉", "bot", bot, "why", why)
-		return nil
-	}
-	if s.d.Runs.RestartInProgress(bot) {
-		slog.Info("重啟中：排著的 prompt 留給新的 run，不當孤兒撤掉", "bot", bot, "why", why)
-		return nil
-	}
-	if s.metaDueKeepQueued(ctx, bot) {
-		slog.Info("Meta API 到期已停：排著的 prompt 保留不撤，等使用者調整後再送", "bot", bot, "why", why)
+	if kept, keep := s.KeepsQueued(ctx, bot); keep {
+		slog.Info(kept, "bot", bot, "why", why)
 		return nil
 	}
 	s.d.Runs.NoteRunGone(ctx, bot, why)
 	var revoked []ports.TurnID
 	for _, id := range s.firstColumn(ctx, "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE c.bot_id = ? AND t.status = 'queued' AND t.awaits_start = 0 ORDER BY t.created_at, t.id", bot) {
-		text := "排隊中的這則沒有送出：" + why + "，這顆 bot 已經沒有在跑，一併撤銷，不會再送。"
-		ok, err := s.RevokeQueuedTurn(ctx, id, text)
+		ok, err := s.RevokeQueuedTurn(ctx, id, orphanNote(why))
 		if err != nil {
 			slog.Error("could not revoke an orphaned queued prompt", "bot", bot, "turn", id, "error", err)
 		}
@@ -205,7 +196,7 @@ func (s *Service) RevokeAllOrphanedQueuedTurns(ctx context.Context) []ports.Turn
 	for _, bot := range s.firstColumn(ctx, "SELECT DISTINCT c.bot_id FROM turns t JOIN conversations c ON c.id = t.conversation_id\n"+
 		"          WHERE t.status = 'queued'\n"+
 		"            AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = c.bot_id AND r.state IN ('starting','running','stopping'))") {
-		revoked = append(revoked, s.RevokeOrphanedQueuedTurns(ctx, bot, "它的 run 已經結束")...)
+		revoked = append(revoked, s.RevokeOrphanedQueuedTurns(ctx, bot, runIsGone)...)
 	}
 	return revoked
 }

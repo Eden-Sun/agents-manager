@@ -873,6 +873,12 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 		slog.Warn("agy images: turn snapshot not taken", "turn", turnID, "error", err)
 	}
 	if err := o.d.Attach.Bind(ctx, msgID, r.files); err != nil {
+		if req.Replaces != "" {
+			slog.Warn("a queued message could not be sent now: its attachments did not bind", "turn", req.Replaces, "error", err)
+			return o.withdraw(ctx, req, r.run.ID, turnID, msgID, delivery.NothingTyped, func() error {
+				return NotAttemptedError(r.run.ID, "attachment_binding_failed", true)
+			}, "attachments could not be bound and the turn could not be withdrawn")
+		}
 		o.d.Prompts.PublishPromptMessage(ctx, req.BotID, msgID)
 		o.d.Ledger.IngestUserPrompt(ctx, req.Relay, bot, msgID, turnID, req.Text)
 		closed, cerr := o.d.Owed.Closed(ctx, bot, ports.TurnID(turnID), "failed", "delivery failed: attachment binding failed: "+err.Error())
@@ -889,7 +895,7 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 		slog.Warn("turn_changed after admission failed", "turn", turnID, "error", err)
 	}
 	if refusal := MaintenanceRefusal(ctx, o.d.Maintenance, req.Admission); refusal != nil {
-		return o.withdraw(ctx, req, r.run.ID, turnID, msgID, func() error { return refusal }, "a maintenance window opened and the turn could not be withdrawn")
+		return o.withdraw(ctx, req, r.run.ID, turnID, msgID, delivery.NothingTyped, func() error { return refusal }, "a maintenance window opened and the turn could not be withdrawn")
 	}
 	o.d.Ledger.IngestUserPrompt(ctx, req.Relay, bot, msgID, turnID, req.Text)
 	if o.beforeTyping != nil {
@@ -910,6 +916,10 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 		case queue.SendNowNotAttempted:
 			res = out.Delivered
 		case queue.SendNowNotSent:
+			if req.Replaces != "" {
+				res = delivery.Delivered{Kind: delivery.NotAttempted, Reason: out.Reason, Retry: true, InBox: true}
+				break
+			}
 			return o.sendNowFellThrough(ctx, req.BotID, r.run.ID, turnID, msgID, out.Reason, false)
 		case queue.SendNowUnknown:
 			return o.sendNowFellThrough(ctx, req.BotID, r.run.ID, turnID, msgID, out.Reason, true)
@@ -922,7 +932,17 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 	}
 	rec := stop.DeliveryRecord{Stored: "unknown", AutoResend: true}
 	outcome := "unknown"
+	effect := delivery.EffectOf(res, resErr)
 	switch {
+	case resErr != nil && req.Replaces != "" && effect != delivery.MaybeSent:
+		return o.withdraw(ctx, req, r.run.ID, turnID, msgID, effect, func() error {
+			reason := "pane_send_refused"
+			var he *herdr.HerdrError
+			if errors.As(resErr, &he) && he.Code == "agent_blocked" {
+				reason = he.Code
+			}
+			return NotAttemptedError(r.run.ID, reason, true)
+		}, "prompt was refused and its turn could not be withdrawn")
 	case resErr != nil:
 		var he *herdr.HerdrError
 		if errors.As(resErr, &he) && he.Code == "agent_blocked" {
@@ -945,7 +965,7 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 		rec, _ = res.Record()
 		outcome = "unverified"
 	case res.Kind == delivery.NotAttempted:
-		return o.withdraw(ctx, req, r.run.ID, turnID, msgID, func() error {
+		return o.withdraw(ctx, req, r.run.ID, turnID, msgID, effect, func() error {
 			return o.d.Draft.WithDraft(ctx, r.client, r.run, r.bot, NotAttemptedError(r.run.ID, res.Reason, res.Retry))
 		}, "prompt was not sent and its turn could not be withdrawn")
 	default:
@@ -968,13 +988,15 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 	return ports.PromptOut{TurnID: turnID, MessageID: msgID, Delivery: outcome, SendNow: r.sendNow}, nil
 }
 
-func (o *Orchestrator) withdraw(ctx context.Context, req PromptRequest, runID, turnID, msgID string, refusal func() error, what string) (ports.PromptOut, error) {
-	out, un := o.d.Prompts.retractUnsent(ctx, req.BotID, turnID, msgID, req.Replaces)
+func (o *Orchestrator) withdraw(ctx context.Context, req PromptRequest, runID, turnID, msgID string, effect delivery.Effect, refusal func() error, what string) (ports.PromptOut, error) {
+	out, un := o.d.Prompts.retractUnsent(ctx, req.BotID, turnID, msgID, o.d.Prompts.replacing(ctx, req.BotID, req.Replaces, runID, effect))
 	switch {
 	case un != nil:
 		return ports.PromptOut{}, o.d.Prompts.Answer(un, runID, turnID, msgID, what)
 	case out == AlreadySettled:
 		return o.d.Prompts.AnswerForTurnID(ctx, turnID)
+	case req.Replaces != "" && effect != delivery.NothingTyped:
+		return o.d.Prompts.AnswerForTurnID(ctx, req.Replaces)
 	}
 	return ports.PromptOut{}, refusal()
 }

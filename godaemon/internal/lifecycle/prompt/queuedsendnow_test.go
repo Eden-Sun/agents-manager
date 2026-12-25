@@ -98,7 +98,7 @@ func TestASteeringBotTakesTheQueuedTurnAsASteer(t *testing.T) {
 	e := newOrchEnv(t, "codex", queuedUserSeed, "UPDATE runs SET codex_instant_interrupt=1 WHERE id='r';")
 	e.f.codexOn = true
 	sf := &steerFakes{store: e.store}
-	s, err := NewSteerer(SteerDeps{Store: e.store, Delivery: e.f, ClaudeSteer: sf, Draft: e.f, Supplements: sf, Attach: e.f})
+	s, err := NewSteerer(SteerDeps{Store: e.store, Delivery: e.f, ClaudeSteer: sf, Draft: e.f, Supplements: sf, Attach: e.f, Prompts: e.o.d.Prompts})
 	if err != nil {
 		t.Fatal(err)
 	}

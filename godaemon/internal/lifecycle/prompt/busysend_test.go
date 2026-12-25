@@ -51,7 +51,7 @@ func newBusyEnv(t *testing.T, seed ...string) *busyEnv {
 	t.Helper()
 	st, path := shadowStore(t, baseSeed+joinSeed(seed))
 	sf := &storeFakes{}
-	p, err := NewPrompts(StoreDeps{Store: st, Clock: &autoClock{}, Tasks: sf, Emit: sf, Turns: sf, Owed: sf, Images: sf, Fast: true})
+	p, err := NewPrompts(StoreDeps{Store: st, Clock: &autoClock{}, Tasks: sf, Emit: sf, Turns: sf, Owed: sf, Images: sf, Fast: true, KeepsQueued: neverKept})
 	if err != nil {
 		t.Fatal(err)
 	}

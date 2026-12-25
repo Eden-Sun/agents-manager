@@ -108,6 +108,7 @@ func Build(env Env) (*Wiring, error) {
 	}
 	if w.Prompts, err = prompt.NewPrompts(prompt.StoreDeps{
 		Store: env.Store, Clock: rt.Clock, Tasks: rt.BgTasks, Emit: env.Events, Turns: msgs, Owed: lazyOwed{w}, Images: agyImages{w}, Fast: env.Fast,
+		KeepsQueued: lazyQueue{w}.KeepsQueued,
 	}); err != nil {
 		return nil, err
 	}
@@ -163,7 +164,7 @@ func Build(env Env) (*Wiring, error) {
 	}
 	w.SendNow = queue.SendNow{Services: sendNowServices{w}, Interruption: bridge}
 	if w.Steerer, err = prompt.NewSteerer(prompt.SteerDeps{
-		Store: env.Store, Delivery: deliveryExec{w}, ClaudeSteer: w.SendNow, Draft: composerDraft{w}, Supplements: w.Slash, Attach: attachments{w},
+		Store: env.Store, Delivery: deliveryExec{w}, ClaudeSteer: w.SendNow, Draft: composerDraft{w}, Supplements: w.Slash, Attach: attachments{w}, Prompts: w.Prompts,
 	}); err != nil {
 		return nil, err
 	}

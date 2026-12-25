@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
@@ -50,6 +51,9 @@ func validateRequestID(label, s string) (string, error) {
 	}
 	if !ok {
 		return "", bad(fmt.Sprintf("%s must be 1..=%d chars of [A-Za-z0-9._:-]", label, maxRequestIDLen))
+	}
+	if strings.HasPrefix(t, turnctl.SendNowRequestPrefix) {
+		return "", bad(label + " uses a reserved daemon prefix")
 	}
 	return t, nil
 }

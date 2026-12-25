@@ -30,7 +30,7 @@ func (e *env) wantFlags(why string, want ...string) {
 	}
 }
 
-func TestARunThatEndsBeforeTheFirstSendIsRecordedTakesTheRestWithIt(t *testing.T) {
+func TestARunThatEndsBeforeTheFirstSendIsRecordedTakesTheRestWithItOnceItIs(t *testing.T) {
 	for name, deliver := range map[string]func(string, bool) (Delivered, error){
 		"submitted": func(string, bool) (Delivered, error) { return Delivered{Kind: Submitted}, nil },
 		"unknown":   func(string, bool) (Delivered, error) { return Delivered{}, errors.New("no answer") },
@@ -40,15 +40,37 @@ func TestARunThatEndsBeforeTheFirstSendIsRecordedTakesTheRestWithIt(t *testing.T
 			e.f.deliver = deliver
 			e.f.recordErr = errors.New("disk I/O error")
 			_ = e.flushErr()
-			e.wantFlags("the record was lost", "in_flight/1/0", "queued/1/0", "queued/1/0")
-			e.restart("boot-2")
 			if got, _ := exit(e); got != ExitRecorded {
 				t.Fatal(got)
 			}
+			e.wantFlags("nobody knows yet whether it was sent", "failed/1/0", "queued/1/0", "queued/1/0")
+			e.f.recordErr = nil
+			if err := e.f.DeliveredOwed(context.Background(), "b", "q", DeliveryRecord{Stored: "ok"}); err != nil {
+				t.Fatal(err)
+			}
+			e.s.RevokeAllOrphanedQueuedTurns(context.Background())
 			e.wantFlags("sent in the ended run", "failed/1/0", "failed/0/1", "failed/0/1")
 			if e.notes("q2") != "1" || e.notes("q3") != "1" {
 				t.Fatal(e.notes("q2"), e.notes("q3"))
 			}
+		})
+	}
+}
+
+func TestARunThatDiesWhileTheFirstSendIsBeingPreparedLeavesTheRestWaiting(t *testing.T) {
+	for name, result := range map[string]Delivered{
+		"not retryable": {Kind: NotAttempted, Reason: "pane_reused"},
+		"retryable":     {Kind: NotAttempted, Reason: "composer_unreadable", Retry: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newWaiters(t)
+			e.f.deliver = func(string, bool) (Delivered, error) {
+				exit(e)
+				return result, nil
+			}
+			_ = e.flushErr()
+			e.s.RevokeAllOrphanedQueuedTurns(context.Background())
+			e.wantFlags("nothing was typed", "failed/1/0", "queued/1/0", "queued/1/0")
 		})
 	}
 }

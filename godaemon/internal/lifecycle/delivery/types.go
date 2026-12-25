@@ -21,6 +21,7 @@ type Delivered struct {
 	Kind   DeliveredKind
 	Reason string
 	Retry  bool
+	InBox  bool
 }
 
 type DeliveryRecord = stop.DeliveryRecord

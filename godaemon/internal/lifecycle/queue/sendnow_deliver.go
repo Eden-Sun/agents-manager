@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -141,7 +142,7 @@ func (s SendNow) Deliver(ctx context.Context, guard ports.BotLockGuard, client R
 	}
 	typing, err := s.Services.TypeDeliveryText(ctx, client, run, bot, text, ready)
 	switch {
-	case err != nil && herdr.NeverApplied(err):
+	case err != nil && delivery.EffectOf(typing.Done, err) == delivery.NothingTyped:
 		slog.Warn("插隊送出：herdr 拒收打字，一個字都沒進去", "bot", bot.Name, "error", err)
 		return SendNowOutcome{Kind: SendNowNotAttempted, Delivered: Delivered{Kind: NotAttempted, Reason: "pane_send_refused", Retry: true}}, nil
 	case err != nil:
@@ -196,6 +197,9 @@ func (s SendNow) SteerDelivery(ctx context.Context, guard ports.BotLockGuard, cl
 	refuse := func(why string) (Delivered, error) {
 		return Delivered{Kind: NotAttempted, Reason: why, Retry: true}, nil
 	}
+	leftInBox := func(why string) (Delivered, error) {
+		return Delivered{Kind: NotAttempted, Reason: why, Retry: true, InBox: true}, nil
+	}
 	unproven := func(why string) (Delivered, error) { return Delivered{Kind: Unproven, Reason: why}, nil }
 	ready, refused := s.Services.PrepareDelivery(ctx, client, run, bot, text, plan, true)
 	if refused != nil {
@@ -204,8 +208,10 @@ func (s SendNow) SteerDelivery(ctx context.Context, guard ports.BotLockGuard, cl
 	ctx = context.WithoutCancel(ctx)
 	typing, err := s.Services.TypeDeliveryText(ctx, client, run, bot, text, ready)
 	switch {
-	case err != nil && herdr.NeverApplied(err):
+	case err != nil && delivery.EffectOf(typing.Done, err) == delivery.NothingTyped:
 		return refuse("pane_send_refused")
+	case err != nil && delivery.EffectOf(typing.Done, err) == delivery.TypedNotSent:
+		return leftInBox("typing_unanswered")
 	case err != nil:
 		slog.Warn("claude steer：打字沒有回應，不按送出鍵", "bot", bot.Name, "error", err)
 		return unproven("typing_unanswered")
@@ -217,7 +223,7 @@ func (s SendNow) SteerDelivery(ctx context.Context, guard ports.BotLockGuard, cl
 	key := s.pressUntilSettled(ctx, client, run, bot, text, typing.Typed)
 	switch {
 	case key.kind == pressedNotApplied:
-		return refuse(key.reason)
+		return leftInBox(key.reason)
 	case key.kind == pressedUnknown:
 		return unproven(key.reason)
 	case key.proven != nil:

@@ -92,7 +92,7 @@ func newStoreEnv(t *testing.T, seed string) *storeEnv {
 	t.Helper()
 	store, path := shadowStore(t, baseSeed+seed)
 	f := &storeFakes{}
-	p, err := NewPrompts(StoreDeps{Store: store, Clock: &autoClock{}, Tasks: f, Emit: f, Turns: f, Owed: f, Images: f, Fast: true})
+	p, err := NewPrompts(StoreDeps{Store: store, Clock: &autoClock{}, Tasks: f, Emit: f, Turns: f, Owed: f, Images: f, Fast: true, KeepsQueued: neverKept})
 	if err != nil {
 		t.Fatal(err)
 	}

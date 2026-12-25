@@ -10,10 +10,13 @@ import (
 const (
 	heldSQL        = "status='in_flight' AND run_id IS NULL AND claimed_from_queue=1"
 	replacementSQL = "SELECT EXISTS(SELECT 1 FROM turns t WHERE t.client_request_id=? AND t.conversation_id=(SELECT conversation_id FROM turns WHERE id=?))\n" +
-		"              OR EXISTS(SELECT 1 FROM codex_steers WHERE client_request_id=? AND message_id IS NOT NULL)"
+		"              OR EXISTS(SELECT 1 FROM codex_steers s WHERE s.client_request_id=? AND s.message_id IS NOT NULL\n" +
+		"                AND s.bot_id=(SELECT c.bot_id FROM conversations c JOIN turns t ON t.conversation_id=c.id WHERE t.id=?))"
 )
 
-func SendNowRequestID(turnID string) string { return "queued-send-now:" + turnID }
+const SendNowRequestPrefix = "queued-send-now:"
+
+func SendNowRequestID(turnID string) string { return SendNowRequestPrefix + turnID }
 
 func HoldForSendNow(ctx context.Context, q db.CoreConn, turnID string) (bool, error) {
 	if err := edge("queued", "in_flight", "現在插入"); err != nil {
@@ -40,7 +43,7 @@ func HeldForSendNow(ctx context.Context, q db.CoreConn, turnID string) (bool, er
 
 func SendNowReplacementRecorded(ctx context.Context, q db.CoreConn, turnID string) (bool, error) {
 	crid := SendNowRequestID(turnID)
-	rows, err := q.QueryContext(ctx, replacementSQL, crid, turnID, crid)
+	rows, err := q.QueryContext(ctx, replacementSQL, crid, turnID, crid, turnID)
 	if err != nil {
 		return false, err
 	}

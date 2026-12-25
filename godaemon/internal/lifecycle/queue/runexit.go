@@ -24,15 +24,13 @@ type ExitProof struct {
 	At           string
 }
 
-func (s *Service) endRun(ctx context.Context, run ports.RunID, from ...string) (moved bool, err error) {
-	s.untyped.mu.Lock()
-	defer s.untyped.mu.Unlock()
+func (s *Service) endRun(ctx context.Context, run ports.RunID, reason string, from ...string) (moved bool, err error) {
 	err = s.d.Store.Write(ctx, func(q db.CoreConn) error {
-		if err := s.untyped.recordLocked(ctx, q, run); err != nil {
+		m, err := runstate.Transition(ctx, q, run, from, "exited", nil)
+		if moved = m == runstate.Applied; err != nil || !moved {
 			return err
 		}
-		m, err := runstate.Transition(ctx, q, run, from, "exited", nil)
-		moved = m == runstate.Applied
+		_, err = q.ExecContext(ctx, "UPDATE runs SET exit_reason = ? WHERE id = ?", reason, run)
 		return err
 	})
 	return moved, err
@@ -64,10 +62,10 @@ func (s *Service) MarkRunExited(ctx context.Context, runID ports.RunID, reason s
 		s.afterExitRead(runID)
 	}
 	fromStopping := false
-	moved, err := s.endRun(ctx, runID, "starting", "running")
+	moved, err := s.endRun(ctx, runID, reason, "starting", "running")
 	if err == nil && !moved {
 		fromStopping = true
-		moved, err = s.endRun(ctx, runID, "stopping")
+		moved, err = s.endRun(ctx, runID, reason, "stopping")
 	}
 	if err != nil {
 		slog.Warn("run exit not recorded (DB write failed); in-flight turn, queue and watcher left as they are", "run", runID, "reason", reason, "error", err)
@@ -79,18 +77,12 @@ func (s *Service) MarkRunExited(ctx context.Context, runID ports.RunID, reason s
 		return ExitAlreadyEnded, nil
 	}
 	proof := &ExitProof{FromStopping: fromStopping, At: db.Now()}
-	if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, "UPDATE runs SET exit_reason = ? WHERE id = ?", reason, runID)
-		return err
-	}); err != nil {
-		slog.Warn("run exited but its exit reason could not be recorded", "run", runID, "reason", reason, "error", err)
-	}
 	result := ExitRecorded
 	if err := s.d.Runs.FailInFlightOrOwe(ctx, runID, "run ended: "+reason); err != nil {
 		slog.Warn("run exited but its in-flight turn could not be closed; owed, will be settled later", "run", runID, "reason", reason, "error", err)
 		result = ExitTurnOwed
 	}
-	s.RevokeOrphanedQueuedTurns(ctx, run.BotID, "run 已結束（"+reason+"）")
+	s.RevokeOrphanedQueuedTurns(ctx, run.BotID, runExitedWhy(reason))
 	if run.PaneID != nil {
 		if host, err := s.botHost(ctx, run.BotID); err != nil {
 			slog.Warn("cannot read the host of an exited run; its pane watcher is left in place", "run", runID, "error", err)

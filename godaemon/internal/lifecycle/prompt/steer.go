@@ -5,12 +5,12 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -47,6 +47,7 @@ type SteerDeps struct {
 	Draft       ComposerDraft
 	Supplements SupplementWriter
 	Attach      Attachments
+	Prompts     *Prompts
 }
 
 type steered struct {
@@ -66,7 +67,7 @@ type Steerer struct {
 }
 
 func NewSteerer(d SteerDeps) (*Steerer, error) {
-	if d.Store == nil || d.Delivery == nil || d.ClaudeSteer == nil || d.Draft == nil || d.Supplements == nil || d.Attach == nil {
+	if d.Store == nil || d.Delivery == nil || d.ClaudeSteer == nil || d.Draft == nil || d.Supplements == nil || d.Attach == nil || d.Prompts == nil {
 		return nil, ErrMissingDeps
 	}
 	return &Steerer{d: d, memo: map[steerKey]steered{}}, nil
@@ -169,10 +170,10 @@ func (s *Steerer) open(ctx context.Context, k steerKey, turnID, hash, replaces s
 	return nil
 }
 
-func (s *Steerer) forgetPending(ctx context.Context, k steerKey, replaces string) {
+func (s *Steerer) forgetPending(ctx context.Context, k steerKey, original *replaced) {
 	if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
-		if replaces != "" {
-			if err := restoreReplaced(ctx, q, replaces, ""); err != nil {
+		if original != nil {
+			if err := original.endTx(ctx, q, ""); err != nil {
 				return err
 			}
 		}
@@ -180,6 +181,10 @@ func (s *Steerer) forgetPending(ctx context.Context, k steerKey, replaces string
 		return err
 	}); err != nil {
 		slog.Warn("could not drop the pending codex steer record", "error", err)
+		return
+	}
+	if original != nil {
+		s.d.Prompts.announceReplaced(ctx, original)
 	}
 }
 
@@ -221,17 +226,21 @@ func (s *Steerer) Steer(ctx context.Context, guard ports.BotLockGuard, c Client,
 	var res delivery.Delivered
 	if mode == queue.ClaudeSteer {
 		res, err = s.d.ClaudeSteer.SteerDelivery(ctx, guard, c, run, bot, deliver, plan)
-		if err != nil {
-			s.forgetPending(ctx, k, replaces)
-			return ports.PromptOut{}, lcUp(err)
-		}
 	} else {
 		res, err = s.d.Delivery.ExecuteDelivery(ctx, c, run, bot, deliver, plan)
 	}
+	effect := delivery.EffectOf(res, err)
+	if errors.Is(err, queue.ErrBotLockNotHeld) {
+		effect = delivery.NothingTyped
+	}
+	if effect != delivery.MaybeSent {
+		s.forgetPending(ctx, k, s.d.Prompts.replacing(ctx, bot.ID, replaces, run.ID, effect))
+	}
 	outcome := "unknown"
 	switch {
-	case err != nil && herdr.NeverApplied(err):
-		s.forgetPending(ctx, k, replaces)
+	case effect == delivery.TypedNotSent && replaces != "":
+		return s.d.Prompts.AnswerForTurnID(ctx, replaces)
+	case err != nil && effect != delivery.MaybeSent:
 		return ports.PromptOut{}, NotAttemptedError(run.ID, "pane_send_refused", true)
 	case err != nil:
 		slog.Warn("codex steer 打字沒有回應，不知道送出了沒有", "bot", bot.Name, "error", err)
@@ -240,7 +249,6 @@ func (s *Steerer) Steer(ctx context.Context, guard ports.BotLockGuard, c Client,
 	case res.Kind == delivery.Handed || res.Kind == delivery.Unverified:
 		outcome = "unverified"
 	case res.Kind == delivery.NotAttempted:
-		s.forgetPending(ctx, k, replaces)
 		return ports.PromptOut{}, s.d.Draft.WithDraft(ctx, c, run, bot, NotAttemptedError(run.ID, res.Reason, res.Retry))
 	default:
 		slog.Warn("codex steer 送出了，但證不出來", "bot", bot.Name, "reason", res.Reason)

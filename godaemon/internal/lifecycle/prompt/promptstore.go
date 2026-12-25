@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -36,6 +37,7 @@ const (
 	unbindAttachSQL   = "UPDATE attachments SET message_id = NULL, created_at = ?\n          WHERE message_id IN (SELECT id FROM messages WHERE id = ? OR turn_id = ?)"
 	retractMsgsSQL    = "DELETE FROM messages WHERE id = ? OR turn_id = ?"
 	retractTurnSQL    = "DELETE FROM turns WHERE id = ? AND status = 'in_flight'"
+	retractClosedSQL  = "DELETE FROM turns WHERE id = ? AND status IN ('in_flight','failed')"
 	answerMsgSQL      = "SELECT id FROM messages WHERE turn_id=? AND role='user' ORDER BY created_at, rowid LIMIT 1"
 	answerBotSQL      = "SELECT bot_id FROM conversations WHERE id=?"
 	queueTurnSQL      = "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, client_request_id, queue_class, created_at, prompt_text)\n         VALUES (?,?,NULL,'web','queued','pending',?,?,?,?)"
@@ -74,6 +76,8 @@ type StoreDeps struct {
 	Owed   OwedDelivery
 	Images AgyImages
 	Fast   bool
+
+	KeepsQueued func(ctx context.Context, bot ports.BotID) (why string, keep bool)
 }
 
 type AgyImages interface {
@@ -87,7 +91,7 @@ type Prompts struct {
 }
 
 func NewPrompts(d StoreDeps) (*Prompts, error) {
-	if d.Store == nil || d.Clock == nil || d.Tasks == nil || d.Emit == nil || d.Turns == nil || d.Owed == nil || d.Images == nil {
+	if d.Store == nil || d.Clock == nil || d.Tasks == nil || d.Emit == nil || d.Turns == nil || d.Owed == nil || d.Images == nil || d.KeepsQueued == nil {
 		return nil, ErrMissingDeps
 	}
 	return &Prompts{d: d}, nil
@@ -354,15 +358,23 @@ func (p *Prompts) Answer(u *Unretracted, runID, turnID, msgID, what string) *por
 }
 
 func (p *Prompts) RetractUnsentTurn(ctx context.Context, botID, turnID, msgID string) (Retraction, *Unretracted) {
-	return p.retractUnsent(ctx, botID, turnID, msgID, "")
+	return p.retractUnsent(ctx, botID, turnID, msgID, nil)
 }
 
-func (p *Prompts) retractUnsent(ctx context.Context, botID, turnID, msgID, replaced string) (Retraction, *Unretracted) {
+func (p *Prompts) retractUnsent(ctx context.Context, botID, turnID, msgID string, original *replaced) (Retraction, *Unretracted) {
 	out := Withdrawn
 	err := p.d.Store.Write(ctx, func(q db.CoreConn) error {
-		if replaced != "" {
-			if err := restoreReplaced(ctx, q, replaced, msgID); err != nil {
+		stmt := retractTurnSQL
+		if original != nil {
+			if err := original.endTx(ctx, q, msgID); err != nil {
 				return err
+			}
+			ended, err := queue.RunEnded(ctx, q, original.run)
+			if err != nil {
+				return err
+			}
+			if ended {
+				stmt = retractClosedSQL
 			}
 		}
 		if _, err := q.ExecContext(ctx, unbindAttachSQL, db.Now(), msgID, turnID); err != nil {
@@ -371,7 +383,7 @@ func (p *Prompts) retractUnsent(ctx context.Context, botID, turnID, msgID, repla
 		if _, err := q.ExecContext(ctx, retractMsgsSQL, msgID, turnID); err != nil {
 			return err
 		}
-		res, err := q.ExecContext(ctx, retractTurnSQL, turnID)
+		res, err := q.ExecContext(ctx, stmt, turnID)
 		if err != nil {
 			return err
 		}
@@ -400,7 +412,9 @@ func (p *Prompts) retractUnsent(ctx context.Context, botID, turnID, msgID, repla
 	if err := p.d.Turns.TurnChanged(ctx, ports.TurnID(turnID)); err != nil {
 		slog.Warn("turn_changed after a retraction failed", "turn", turnID, "error", err)
 	}
-	if un == nil && out == Withdrawn {
+	if un == nil && out == Withdrawn && original != nil {
+		p.announceReplaced(ctx, original)
+	} else if un == nil && out == Withdrawn {
 		_ = p.d.Emit.Emit(ctx, "resync", map[string]any{"reason": "turn_retracted", "turn_id": turnID})
 	}
 	return out, un

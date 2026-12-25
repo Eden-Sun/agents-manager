@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	sharecore "github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
 )
@@ -62,6 +63,9 @@ func validateRequestID(label, s string) (string, error) {
 	}
 	if !ok {
 		return "", bad(fmt.Sprintf("%s must be 1..=%d chars of [A-Za-z0-9._:-]", label, maxRequestIDLen))
+	}
+	if strings.HasPrefix(t, turnctl.SendNowRequestPrefix) {
+		return "", bad(label + " uses a reserved daemon prefix")
 	}
 	return t, nil
 }

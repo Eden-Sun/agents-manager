@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	deliverypkg "github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/localslash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -383,11 +384,7 @@ func (s *Service) claimAndDeliver(ctx context.Context, p *flushPass) error {
 		s.beforeClaim(p.bot)
 	}
 	ctx = context.WithoutCancel(ctx)
-	s.untyped.add(p.turn.ID)
 	outcome, claimed, err := s.claimForFlush(ctx, p.owner, p.run, p.turn.ID, p.awaitsIdle)
-	if err != nil || !claimed || outcome.Kind != turnctl.Applied {
-		s.untyped.remove(p.turn.ID)
-	}
 	if err != nil {
 		return err
 	}
@@ -434,7 +431,7 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 	botID := bot.ID
 	defer func() {
 		if failed == nil {
-			s.untyped.remove(turn.ID)
+			s.revokeWaitersOfEndedRun(ctx, botID, run.ID)
 		}
 	}()
 	s.d.Messages.EmitTurn(ctx, turn.ID)
@@ -486,13 +483,9 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 	if freshText != nil && strings.TrimSpace(*freshText) != "" {
 		text = *freshText
 	}
-	s.untyped.remove(turn.ID)
 	result, err := s.d.Delivery.DeliverQueuedPrompt(ctx, client, run, bot, text, waitedForLog)
 	var herdrErr *herdr.HerdrError
-	refused := err != nil && errors.As(err, &herdrErr) && herdrErr.Code == "agent_blocked"
-	if refused || err == nil && result.Kind == NotAttempted {
-		s.untyped.add(turn.ID)
-	}
+	refused := errors.As(err, &herdrErr) && herdrErr.Code == "agent_blocked" && deliverypkg.EffectOf(result, err) == deliverypkg.NothingTyped
 	record := DeliveryRecord{Stored: "unknown", AutoResend: true}
 	delivery := "unknown"
 	closeFailed := func(note, context string) error {

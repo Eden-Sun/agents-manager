@@ -298,3 +298,5 @@ func queuedHead(e *orchEnv) (id string, err error) {
 	})
 	return id, err
 }
+
+func neverKept(context.Context, ports.BotID) (string, bool) { return "", false }

@@ -508,6 +508,43 @@ func (s *Service) AdoptTurnsOfEndedRuns(ctx context.Context, boot string) bool {
 		})
 		done = done && ok
 	}
+	return s.adoptCutOffFirstSends(ctx, boot) && done
+}
+
+const cutOffFirstSendSQL = "SELECT t.id, c.bot_id FROM turns t JOIN runs r ON r.id=t.run_id JOIN conversations c ON c.id=t.conversation_id\n" +
+	"          WHERE t.awaits_start=1 AND t.status='failed' AND t.delivery='pending' AND t.created_at<=? AND r.ended_at IS NOT NULL\n" +
+	"            AND EXISTS (SELECT 1 FROM turns w WHERE w.conversation_id=t.conversation_id AND w.status='queued' AND w.awaits_start=1 AND w.created_at<=r.ended_at)"
+
+func (s *Service) adoptCutOffFirstSends(ctx context.Context, boot string) bool {
+	rows, err := s.queryStrings(ctx, 2, cutOffFirstSendSQL, boot)
+	if err != nil {
+		slog.Warn("could not look for first sends cut off by a restart after their run ended", "error", err)
+		return false
+	}
+	done := true
+	for _, row := range rows {
+		turn, bot := row[0], row[1]
+		ok := s.withAdoptableBot(ctx, bot, func(ctx context.Context) bool {
+			var waiters []string
+			if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
+				if _, err := q.ExecContext(ctx, "UPDATE turns SET delivery='unknown' WHERE id=? AND delivery='pending'", turn); err != nil {
+					return err
+				}
+				var err error
+				waiters, err = turnctl.WaitersFollowTurn(ctx, q, turn)
+				return err
+			}); err != nil {
+				slog.Warn("could not settle a first send cut off by a restart", "turn", turn, "error", err)
+				return false
+			}
+			for _, id := range append(waiters, turn) {
+				s.d.Events.EmitTurn(ctx, id)
+			}
+			s.d.Queue.RevokeOrphanedQueuedTurns(ctx, bot, "它的 run 已經結束")
+			return true
+		})
+		done = done && ok
+	}
 	return done
 }
 
@@ -535,6 +572,25 @@ func (s *Service) AdoptUnboundSendNows(ctx context.Context, boot string) bool {
 
 const ReplacedUnknownNote = "現在插入的途中沒能記下結果：這一則不再排隊，不知道有沒有送出去。請先看終端再決定要不要重送。"
 
+func closeReplacedTx(ctx context.Context, q db.CoreConn, turn, delivery string) error {
+	if _, err := db.FailInFlightTurn(ctx, q, turn, db.FailKeepDelivery); err != nil {
+		return err
+	}
+	_, err := q.ExecContext(ctx, "UPDATE turns SET delivery=?, next_flush_at=NULL WHERE id=?", delivery, turn)
+	return err
+}
+
+func CloseReplacedUnknownTx(ctx context.Context, q db.CoreConn, conv, turn string) (*db.Message, error) {
+	if err := closeReplacedTx(ctx, q, turn, "unknown"); err != nil {
+		return nil, err
+	}
+	m, err := messages.InsertTx(ctx, q, systemNote(conv, turn, ReplacedUnknownNote))
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
 func (s *Service) adoptReplaced(ctx context.Context, turn, conv, bot string) bool {
 	var note *db.Message
 	err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
@@ -546,19 +602,11 @@ func (s *Service) adoptReplaced(ctx context.Context, turn, conv, bot string) boo
 		if err != nil {
 			return err
 		}
-		if _, err := db.FailInFlightTurn(ctx, q, turn, db.FailKeepDelivery); err != nil {
-			return err
-		}
-		delivery := "failed"
 		if !recorded {
-			delivery = "unknown"
-		}
-		if _, err := q.ExecContext(ctx, "UPDATE turns SET delivery=?, next_flush_at=NULL WHERE id=?", delivery, turn); err != nil || recorded {
+			note, err = CloseReplacedUnknownTx(ctx, q, conv, turn)
 			return err
 		}
-		m, err := messages.InsertTx(ctx, q, systemNote(conv, turn, ReplacedUnknownNote))
-		note = &m
-		return err
+		return closeReplacedTx(ctx, q, turn, "failed")
 	})
 	if err != nil {
 		slog.Warn("could not close a queued message whose send-now a restart cut off", "turn", turn, "error", err)
