@@ -110,10 +110,10 @@ test('keptAfterPage：同一毫秒、id 比頁內最新那則大的訊息要留�
     { id: '01Z0', created_at: '2026-10-01T09:00:00.000Z' },
   ]
   assert.deepEqual(
-    keptAfterPage(existing, page, '2026-10-01T10:00:01.000Z').map((m) => m.id),
+    keptAfterPage(existing, page, new Set()).map((m) => m.id),
     ['01C', '01D'],
   )
-  assert.deepEqual(keptAfterPage(existing, [], T).map((m) => m.id), ['01D'])
+  assert.deepEqual(keptAfterPage(existing, [], new Set(['01A', '01B', '01C', '01Z0'])).map((m) => m.id), ['01D'])
 })
 
 test('reuseUnchanged: 內容一樣的沿用舊物件；全部一樣（同順序）連陣列也回舊的', () => {
@@ -171,12 +171,12 @@ test('keptAfterPage：同毫秒的界線看 seq——頁抓完後才 commit 的�
     q('01Z', 5),
     q('01D', 13, '2026-10-01T10:00:00.200Z'),
   ]
-  assert.deepEqual(keptAfterPage(existing, page, '2026-10-01T10:00:01.000Z').map((x) => x.id), ['01B', '01D'])
+  assert.deepEqual(keptAfterPage(existing, page, new Set()).map((x) => x.id), ['01B', '01D'])
 })
 
 test('keptAfterPage：沒有 seq（舊 daemon）時仍留同毫秒、id 較大的那則（c53b490e 的行為不退回）', () => {
   const page = [q('01A', undefined, '2026-10-01T09:59:59.000Z'), q('01B', undefined)]
   const existing = [...page, q('01C', undefined), q('01D', undefined, '2026-10-01T10:00:00.200Z'), q('01Z0', undefined, '2026-10-01T09:00:00.000Z')]
-  assert.deepEqual(keptAfterPage(existing, page, '2026-10-01T10:00:01.000Z').map((x) => x.id), ['01C', '01D'])
-  assert.deepEqual(keptAfterPage(existing, [], S).map((x) => x.id), ['01D'])
+  assert.deepEqual(keptAfterPage(existing, page, new Set()).map((x) => x.id), ['01C', '01D'])
+  assert.deepEqual(keptAfterPage(existing, [], new Set(['01A', '01B', '01C', '01Z0'])).map((x) => x.id), ['01D'])
 })
