@@ -283,20 +283,36 @@ func TestABudgetErrorKeepsTheSQLiteCodeButNotTheSentinel(t *testing.T) {
 		t.Fatal(err)
 	}
 	deferred := errors.New("deferred")
-	ctx := WithWriteTxBudget(context.Background(), 20*time.Millisecond)
-	err := WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
-		_, err := tx.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-dup', '{}', 't')")
-		if err == nil {
-			t.Error("duplicate key accepted")
-		}
-		time.Sleep(80 * time.Millisecond)
-		return fmt.Errorf("%w: %w", deferred, err)
-	})
+	constraint := func(err error) bool {
+		c := SQLiteExtendedCode(err)
+		return c == 1555 || c == 2067
+	}
+	var err error
+	violated := false
+	for budget := 20 * time.Millisecond; !violated && budget <= 20*time.Second; budget *= 2 {
+		err = WithWriteTx(WithWriteTxBudget(context.Background(), budget), rw, func(tx *sql.Tx) error {
+			_, err := tx.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-dup', '{}', 't')")
+			if err == nil {
+				t.Error("duplicate key accepted")
+			}
+			violated = constraint(err)
+			for {
+				if _, dead := tx.Exec("SELECT 1"); dead != nil {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+			return fmt.Errorf("%w: %w", deferred, err)
+		})
+	}
+	if !violated {
+		t.Fatal("the duplicate insert never ran inside its budget:", err)
+	}
 	if !errors.Is(err, ErrWriteTxBudget) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
-	if c := SQLiteExtendedCode(err); c != 1555 && c != 2067 {
-		t.Fatal("the driver's constraint code survives the budget wrapper:", c, err)
+	if !constraint(err) {
+		t.Fatal("the driver's constraint code survives the budget wrapper:", SQLiteExtendedCode(err), err)
 	}
 	if errors.Is(err, deferred) {
 		t.Fatal("but the transaction's own sentinel does not:", err)
