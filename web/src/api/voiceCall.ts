@@ -1,7 +1,8 @@
 import { MOCK_MODE, rawTransport } from './index'
+import { ApiError } from './types'
 import { VOICE_CALL_FRAME_BYTES, VOICE_CALL_MAX_BUFFERED_BYTES } from '../lib/voiceCallAudio'
 
-export type VoiceCallServerState = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'unknown'
+export type VoiceCallServerState = 'switching' | 'connecting' | 'listening' | 'thinking' | 'speaking' | 'unknown'
 
 export interface VoiceCallStateMsg {
   call_id: string
@@ -71,7 +72,19 @@ const DEFAULT_DEPS: VoiceCallTransportDeps = {
   reconnectDelaysMs: RECONNECT_DELAYS_MS,
 }
 
-const VALID_STATES = new Set<VoiceCallServerState>(['connecting', 'listening', 'thinking', 'speaking', 'unknown'])
+const VALID_STATES = new Set<VoiceCallServerState>(['switching', 'connecting', 'listening', 'thinking', 'speaking', 'unknown'])
+
+export async function leavePhoneMode(botId: string): Promise<{ mode: string }> {
+  try {
+    const body = (await rawTransport.request('POST', `/bots/${encodeURIComponent(botId)}/voice/phone/leave`)) as { mode?: unknown } | null
+    return { mode: typeof body?.mode === 'string' ? body.mode : 'returning' }
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409 && e.body.reason === 'phone_mode_off') {
+      return { mode: 'off' }
+    }
+    throw e
+  }
+}
 
 function parseServerMessage(raw: string):
   | { type: 'state'; data: VoiceCallStateMsg }
@@ -112,31 +125,42 @@ function parseServerMessage(raw: string):
 function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks): VoiceCallConnection {
   let closed = false
   let muted = false
+  let state: VoiceCallServerState = 'switching'
   const callId = `mock-call-${botId}`
+  const t0 = setTimeout(() => {
+    if (closed) return
+    state = 'switching'
+    cb.onState({ call_id: callId, state, muted, attention: false })
+  }, 30)
   const t1 = setTimeout(() => {
     if (closed) return
-    cb.onState({ call_id: callId, state: 'connecting', muted, attention: false })
-  }, 50)
+    state = 'connecting'
+    cb.onState({ call_id: callId, state, muted, attention: false })
+  }, 220)
   const t2 = setTimeout(() => {
     if (closed) return
-    cb.onState({ call_id: callId, state: 'listening', muted, attention: false })
-  }, 250)
+    state = 'listening'
+    cb.onState({ call_id: callId, state, muted, attention: false })
+    cb.onNotice({ code: 'tools_blocked' })
+  }, 450)
   return {
     sendAudio() {},
     setMuted(on) {
       if (closed) return
       muted = on
-      cb.onState({ call_id: callId, state: 'listening', muted, attention: false })
+      cb.onState({ call_id: callId, state, muted, attention: false })
     },
     hangup() {
       if (closed) return
       closed = true
+      clearTimeout(t0)
       clearTimeout(t1)
       clearTimeout(t2)
       cb.onEnded({ reason: 'hangup' })
     },
     close() {
       closed = true
+      clearTimeout(t0)
       clearTimeout(t1)
       clearTimeout(t2)
     },
@@ -162,6 +186,7 @@ export function connectVoiceCall(
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null
   let muted = false
   let muteSyncPending = false
+  let serverState: VoiceCallServerState | null = null
   const sentTimestamps: number[] = []
 
   const clearTimers = () => {
@@ -285,6 +310,7 @@ export function connectVoiceCall(
         if (!parsed) return
         if (parsed.type === 'state') {
           if (parsed.data.call_id) callId = parsed.data.call_id
+          serverState = parsed.data.state
           if (reconnecting) {
             reconnecting = false
             clearTimers()
@@ -336,7 +362,7 @@ export function connectVoiceCall(
 
   return {
     sendAudio(frame) {
-      if (closed || endedSent || reconnecting || muted) return
+      if (closed || endedSent || reconnecting || muted || serverState === 'switching') return
       if (frame.byteLength !== VOICE_CALL_FRAME_BYTES) return
       if (!socket || socket.readyState !== WebSocket.OPEN) return
       if (socket.bufferedAmount > VOICE_CALL_MAX_BUFFERED_BYTES) return

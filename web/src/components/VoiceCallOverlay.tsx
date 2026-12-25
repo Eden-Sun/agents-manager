@@ -3,6 +3,7 @@ import { useT } from '../lib/i18n'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useStore } from '../store/store'
 import {
+  closePhoneNotReady,
   dismissVoiceCallEnded,
   hangupVoiceCall,
   isVoiceCallLive,
@@ -13,7 +14,7 @@ import {
   useVoiceCallStore,
   type VoiceCallPhase,
 } from '../store/voiceCall'
-import { formatCallClock, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
+import { formatCallClock, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
 import './voiceCall.css'
 
 const MIC_ON_ICON = (
@@ -44,6 +45,7 @@ const HANGUP_ICON = (
 
 function phaseGlyph(phase: VoiceCallPhase): string {
   switch (phase) {
+    case 'switching':
     case 'connecting':
     case 'reconnecting':
       return '◌'
@@ -76,13 +78,20 @@ export function VoiceCallOverlay() {
   const startedAt = useVoiceCallStore((s) => s.startedAt)
   const reconnectUntil = useVoiceCallStore((s) => s.reconnectUntil)
   const sheetOpen = useVoiceCallStore((s) => s.sheetOpen)
+  const notReadyBotId = useVoiceCallStore((s) => s.notReadyBotId)
+  const notReadyBot = useStore((s) => (notReadyBotId ? s.bots.find((b) => b.id === notReadyBotId) ?? null : null))
+  const loginIdentity = useStore((s) => s.loginIdentity)
+  const loginBusy = useStore((s) => s.busy['identity-login:local:voice-call'] === true)
   const selectBot = useStore((s) => s.selectBot)
   const closeShellView = useStore((s) => s.closeShellView)
   const setRightTab = useStore((s) => s.setRightTab)
 
   const live = isVoiceCallLive(phase)
   const sheetRef = useRef<HTMLDivElement>(null)
+  const notReadyRef = useRef<HTMLDivElement>(null)
+  const notReadyOpen = Boolean(notReadyBot?.phone && !notReadyBot.phone.ready)
   useDialogFocus(sheetOpen, sheetRef)
+  useDialogFocus(notReadyOpen, notReadyRef)
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -91,7 +100,7 @@ export function VoiceCallOverlay() {
     return () => clearInterval(id)
   }, [live])
 
-  if (phase === 'idle') return null
+  if (phase === 'idle' && !notReadyOpen) return null
 
   const elapsed = startedAt ? formatCallClock(Math.max(0, now - startedAt)) : '00:00'
   const reconnectLeft = reconnectUntil ? Math.max(0, Math.ceil((reconnectUntil - now) / 1000)) : 10
@@ -108,6 +117,17 @@ export function VoiceCallOverlay() {
     }
     minimizeVoiceCallSheet()
   }
+
+  const startVoiceLogin = async () => {
+    const ok = await loginIdentity('local', 'voice-call')
+    if (ok) {
+      closePhoneNotReady()
+      dismissVoiceCallEnded()
+    }
+  }
+
+  const notReadyCopy = notReadyOpen && notReadyBot?.phone ? phoneNotReadyCopy(notReadyBot.phone.reason, t) : null
+  const showEndedDetail = Boolean(endedDetail) && endedReason !== 'bot_background_jobs'
 
   return (
     <>
@@ -195,16 +215,19 @@ export function VoiceCallOverlay() {
                 <span className="vc-state-text">{stateLabel}</span>
                 {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
               </div>
+              {phase === 'switching' ? (
+                <p className="vc-subtext">{t('正保留對話並以語音帳號重啟（約 4–6 秒），完成後自動接通。')}</p>
+              ) : null}
               {phase === 'reconnecting' ? (
                 <p className="vc-subtext">{t('重連期間麥克風暫停送出音訊，10 秒內會自動恢復。')}</p>
               ) : null}
               {toolsBlocked && live ? (
-                <p className="vc-subtext vc-tools-note" role="status">{t('目前用語音無法使用工具，只能對話。')}</p>
+                <p className="vc-subtext vc-tools-note" role="status">{t('可以正常對話，但需要操作工具的要求目前會被拒絕。')}</p>
               ) : null}
               {phase === 'ended' ? (
                 <div className="vc-ended-box">
-                  <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t)}</p>
-                  {endedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
+                  <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t, endedDetail)}</p>
+                  {showEndedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
                 </div>
               ) : null}
             </div>
@@ -228,7 +251,16 @@ export function VoiceCallOverlay() {
                 </>
               ) : (
                 <>
-                  {botId && botName ? (
+                  {endedReason === 'login_missing' ? (
+                    <button
+                      type="button"
+                      className="btn primary vc-ended-btn"
+                      disabled={loginBusy}
+                      onClick={() => void startVoiceLogin()}
+                    >
+                      {loginBusy ? t('開啟中…') : t('登入語音帳號')}
+                    </button>
+                  ) : botId && botName ? (
                     <button
                       type="button"
                       className="btn primary vc-ended-btn"
@@ -242,6 +274,46 @@ export function VoiceCallOverlay() {
                   </button>
                 </>
               )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {notReadyOpen && notReadyCopy ? (
+        <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label={notReadyCopy.title}>
+          <div ref={notReadyRef} className="vc-sheet vc-not-ready-sheet" data-k="phone-not-ready-dialog">
+            <div className="vc-head">
+              <span />
+              <div className="vc-head-title">
+                <span className="vc-bot-name">{notReadyBot?.name ?? ''}</span>
+              </div>
+              <button type="button" className="mini-btn" aria-label={t('關閉')} onClick={closePhoneNotReady}>
+                ✕
+              </button>
+            </div>
+            <div className="vc-body">
+              <div className="vc-orb vc-orb-warn" aria-hidden="true">
+                <span className="vc-orb-glyph">⚠</span>
+              </div>
+              <div className="vc-status-line">
+                <span className="vc-state-text">{notReadyCopy.title}</span>
+              </div>
+              <p className="vc-subtext">{notReadyCopy.body}</p>
+            </div>
+            <div className="vc-controls">
+              {notReadyCopy.canLogin ? (
+                <button
+                  type="button"
+                  className="btn primary vc-ended-btn"
+                  disabled={loginBusy}
+                  onClick={() => void startVoiceLogin()}
+                >
+                  {loginBusy ? t('開啟中…') : t('登入語音帳號')}
+                </button>
+              ) : null}
+              <button type="button" className="btn vc-ended-btn" onClick={closePhoneNotReady}>
+                {t('關閉')}
+              </button>
             </div>
           </div>
         </div>

@@ -47,6 +47,7 @@ import {
   str,
   toMessage,
   toBotLimitHit,
+  toBotPhone,
   toRun,
   toTurn,
   mergeBotPatch,
@@ -3188,8 +3189,14 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       })
       const limitHit = record && 'limit_hit' in record ? toBotLimitHit(record.limit_hit) : undefined
       const limitChanged = limitHit !== undefined && bot !== undefined && JSON.stringify(bot.limit_hit ?? null) !== JSON.stringify(limitHit)
-      const patch: Partial<Bot> = { ...turboPatch(record), ...(limitChanged ? { limit_hit: limitHit } : {}) }
-      const changed = bot !== undefined && Object.entries(patch).some(([k, v]) => k === 'limit_hit' || bot[k as keyof Bot] !== v)
+      const phone = record && 'phone' in record ? toBotPhone(record.phone) : undefined
+      const phoneChanged = phone !== undefined && bot !== undefined && JSON.stringify(bot.phone ?? null) !== JSON.stringify(phone)
+      const patch: Partial<Bot> = {
+        ...turboPatch(record),
+        ...(limitChanged ? { limit_hit: limitHit } : {}),
+        ...(phoneChanged ? { phone } : {}),
+      }
+      const changed = bot !== undefined && Object.entries(patch).some(([k, v]) => k === 'limit_hit' || k === 'phone' || bot[k as keyof Bot] !== v)
       set((s) => ({
         runs: { ...s.runs, [botId]: run },
         ...(changed ? { bots: s.bots.map((b) => (b.id === botId ? { ...b, ...patch } : b)) } : {}),

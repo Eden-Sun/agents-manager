@@ -1,10 +1,11 @@
 import { create } from 'zustand'
-import { connectVoiceCall, type VoiceCallConnection, type VoiceCallServerState } from '../api/voiceCall'
+import { connectVoiceCall, leavePhoneMode as apiLeavePhoneMode, type VoiceCallConnection, type VoiceCallServerState } from '../api/voiceCall'
 import { acquireMic, releaseMic } from '../lib/micLock'
 import { startBrowserCallAudio, type StartCallAudio, type VoiceCallAudio } from '../lib/voiceCallAudio'
 import { currentVoiceSupport } from '../lib/voiceRecorder'
 import { micFailure, type VoiceSupport } from '../lib/voiceInput'
 import { MOCK_MODE } from '../api'
+import { useStore } from './store'
 
 export type VoiceCallPhase = 'idle' | VoiceCallServerState | 'reconnecting' | 'ended'
 
@@ -22,6 +23,8 @@ export interface VoiceCallStoreState {
   startedAt: number | null
   reconnectUntil: number | null
   sheetOpen: boolean
+  leavingBotId: string | null
+  notReadyBotId: string | null
 }
 
 const INITIAL: VoiceCallStoreState = {
@@ -38,6 +41,8 @@ const INITIAL: VoiceCallStoreState = {
   startedAt: null,
   reconnectUntil: null,
   sheetOpen: false,
+  leavingBotId: null,
+  notReadyBotId: null,
 }
 
 export const useVoiceCallStore = create<VoiceCallStoreState>(() => ({ ...INITIAL }))
@@ -46,6 +51,7 @@ export interface VoiceCallRuntimeDeps {
   support: () => VoiceSupport
   startAudio: StartCallAudio
   connect: typeof connectVoiceCall
+  leavePhone: typeof apiLeavePhoneMode
   now: () => number
 }
 
@@ -58,6 +64,7 @@ const DEFAULT_RUNTIME: VoiceCallRuntimeDeps = {
   support: currentVoiceSupport,
   startAudio: MOCK_MODE ? startMockAudio : startBrowserCallAudio,
   connect: connectVoiceCall,
+  leavePhone: apiLeavePhoneMode,
   now: () => Date.now(),
 }
 
@@ -251,6 +258,49 @@ export function openVoiceCallSheet(): void {
 
 export function minimizeVoiceCallSheet(): void {
   useVoiceCallStore.setState({ sheetOpen: false })
+}
+
+export function openPhoneNotReady(botId: string): void {
+  useVoiceCallStore.setState({ notReadyBotId: botId })
+}
+
+export function closePhoneNotReady(): void {
+  useVoiceCallStore.setState({ notReadyBotId: null })
+}
+
+export async function leaveBotPhoneMode(botId: string): Promise<boolean> {
+  if (useVoiceCallStore.getState().leavingBotId === botId) return false
+  useVoiceCallStore.setState({ leavingBotId: botId })
+  const cur = useVoiceCallStore.getState()
+  if (isVoiceCallLive(cur.phase) && cur.botId === botId) {
+    activeGen++
+    teardownMedia()
+    useVoiceCallStore.setState({
+      phase: 'ended',
+      endedReason: 'hangup',
+      endedDetail: null,
+      reconnectUntil: null,
+      sheetOpen: false,
+    })
+  }
+  try {
+    const res = await runtimeDeps.leavePhone(botId)
+    const nextMode = res.mode === 'off' ? 'off' : 'returning'
+    useStore.setState((s) => ({
+      bots: s.bots.map((b) =>
+        b.id === botId && b.phone
+          ? { ...b, phone: { ...b.phone, mode: nextMode, waiting: null, detail: null } }
+          : b,
+      ),
+    }))
+    return true
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    useStore.getState().notify('error', msg)
+    return false
+  } finally {
+    useVoiceCallStore.setState((s) => (s.leavingBotId === botId ? { leavingBotId: null } : {}))
+  }
 }
 
 export function dismissVoiceCallEnded(): void {
