@@ -5111,7 +5111,9 @@ daemon 只接受唯一的直接單行 alias 定義。本機 bash（目前 `SHELL
 
 ## 16c. 管理頁語音輸入（P1）
 
-使用者 2026-12-02 決定，管理頁在停錄後才上傳，轉寫結果回到可編輯草稿。沿用 `[openai_api]` 總開關與同一份 `key_file`，`[openai_api.voice_input].enabled` 預設 `true`。使用固定的 OpenAI `gpt-transcribe`，語言提示為 `zh-tw` 與 `en`，繁中提示加當前 bot／專案名稱及短詞表。分享頁沒有語音入口。
+使用者 2026-12-02 決定，管理頁在停錄後才上傳，轉寫結果回到可編輯草稿。沿用 `[openai_api]` 總開關與同一份 `key_file`，`[openai_api.voice_input].enabled` 預設 `true`。使用固定的 OpenAI `gpt-transcribe`，語言提示預設為 `zh-tw` 與 `en`，繁中提示加當前 bot／專案名稱及短詞表。分享頁沒有語音入口。
+
+語音輸入語言（使用者 2026-12-25，#2848）：`[openai_api.voice_input].language` 可選 `zh-tw`（預設）、`zh-cn`、`en`、`ja`、`auto`，設定頁「語音輸入」有下拉選單，每段錄音開始轉寫時讀一次。它決定 OpenAI 的 `languages[]` 與兩家（含 Gemini 即時串流與備援）的提示詞；中文與日文都另帶 `en` 以容許夾雜英文，`auto` 不送語言代碼、中文仍以繁體書寫。只是辨識提示，不翻譯；設定檔裡不認得的值當成 `zh-tw`。語音對話走同一條轉寫路徑，一併適用。
 
 issue #2605 起，`[openai_api.voice_input]` 多 `provider`（`openai` 預設／`gemini`）與 `backup`（沒寫＝`true`）：主要供應商失敗時自動改用另一家一次。備援只在對方已啟用且 key 可讀時才跑（Gemini 備援看 `[gemini_api]`），且只認可歸類的失敗——缺 key（含 401／403 與 Gemini 的 `API_KEY_INVALID`）、沒額度、429、5xx、連線失敗、逾時；壞音檔與其他 4xx 直接回錯誤不備援。兩次嘗試共用一個總逾時預算（80 秒，單次上限仍 45 秒），備援至少留得到時間；瀏覽器端語音 POST 本來就沒有自動逾時，不會先切斷。兩家都失敗回 `transcription_all_providers_failed`，`detail` 帶兩家錯誤碼。Gemini 走官方 `generateContent`（`gemini-4-hydrogen`、`x-goog-api-key` 標頭、音訊放 `inlineData`，≤20MB 的文件上限由既有 4 MiB 錄音上限涵蓋）：ogg 原樣送，瀏覽器 webm（Opus）先轉封裝成 ogg 再送（OpusHead、OpusTags 各自一篇頁面），mp4（AAC，含 iPhone Safari 的 `audio/mp4` 錄音）用既有 mp4 demux 拆出音框、依 AudioSpecificConfig 包上 ADTS 標頭（AAC LC）送 `audio/aac`；取樣率不在 ADTS 表、聲道組態無法表示或單幀超過 ADTS 長度上限才拒絕該格式（歸類為可備援的格式略過）。既有 admission（request ID 指紋綁定、SQLite 完成標記）對兩次嘗試共用同一列，備援不能繞過「同 ID 至多上游一次」；`creditwatch` 記真正跑了的那一家（成功清除該家額度用盡；Gemini 的額度用盡只認共用分類的 402，429 一律是限流不記額度用盡）。Gemini 回覆要 `finishReason: STOP` 且扣掉 `thought` 部份後有文字才算成功，截斷、被擋或空文字都算上游失敗可備援，不把半句當轉錄結果。
 

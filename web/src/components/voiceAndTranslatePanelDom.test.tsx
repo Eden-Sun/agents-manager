@@ -85,3 +85,19 @@ test('語音輸入只送 voice_input 改動', async () => {
   await settle()
   assert.deepEqual(puts, [{ url: '/openai-api/settings', body: { voice_input: { provider: 'gemini' } } }])
 })
+
+test('語音輸入語言：舊 daemon 沒回時顯示繁中，改選只送 language', async () => {
+  const puts: unknown[] = []
+  stub(puts)
+  const root = await mount(<VoiceAndTranslatePanel onJump={() => {}} />)
+  await settle()
+  const sel = root.querySelector<HTMLSelectElement>('[data-testid=voice-input-language]')!
+  assert.equal(sel.value, 'zh-tw')
+  assert.deepEqual([...sel.options].map((o) => o.value), ['zh-tw', 'zh-cn', 'en', 'ja', 'auto'])
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(sel, 'ja')
+  sel.dispatchEvent(new Event('change', { bubbles: true }))
+  await settle()
+  root.querySelector<HTMLFormElement>('[data-testid=voice-input-settings]')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await settle()
+  assert.deepEqual(puts, [{ url: '/openai-api/settings', body: { voice_input: { language: 'ja' } } }])
+})

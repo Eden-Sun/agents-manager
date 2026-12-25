@@ -377,7 +377,7 @@ func TestTheAnswerShowsWhatWasSaved(t *testing.T) {
 		"enabled": true, "key_file": g.openAIKey, "key_present": false, "key_error": "key file unreadable: No such file or directory (os error 2)",
 		"api_bot":   map[string]any{"total_cap_usd": 8.5, "total_cap_since": anchorTime, "max_turn_cost_microusd": 1000000.0},
 		"spent_usd": 0.0, "spent_bots_usd": 0.0, "spent_uses_usd": 0.0,
-		"voice_input": map[string]any{"enabled": true, "provider": "openai", "backup": true, "gemini_available": false, "openai_available": false},
+		"voice_input": map[string]any{"enabled": true, "provider": "openai", "backup": true, "language": "zh-tw", "gemini_available": false, "openai_available": false},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("openai settings = %v\nwant %v", got, want)
@@ -742,6 +742,17 @@ func TestVoiceInputSettingsRoundTrip(t *testing.T) {
 	}
 	if g.saved().OpenAIAPI.VoiceInput.Provider != "gemini" {
 		t.Fatal("a rejected PUT must not change the saved provider")
+	}
+	if voice["language"] != "zh-tw" {
+		t.Fatalf("default language = %v", voice["language"])
+	}
+	g.mustPut(openAISettingsPath, `{"voice_input":{"language":"ja"}}`)
+	if saved := g.saved().OpenAIAPI.VoiceInput; saved.Language != "ja" || saved.Provider != "gemini" || get()["language"] != "ja" {
+		t.Fatalf("saved language = %+v", saved)
+	}
+	bad = g.put(openAISettingsPath, `{"voice_input":{"language":"klingon"}}`)
+	if bad.code != http.StatusBadRequest || !strings.Contains(bad.raw, "invalid_voice_language") || g.saved().OpenAIAPI.VoiceInput.Language != "ja" {
+		t.Fatalf("invalid language = %d %s", bad.code, bad.raw)
 	}
 	g.noSecrets()
 }

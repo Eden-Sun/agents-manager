@@ -40,10 +40,14 @@ type UpstreamRequest struct {
 	Timeout     time.Duration
 }
 
-func NewUpstreamRequest(url, key string, audio []byte, format AudioFormat, keywords []string) (UpstreamRequest, error) {
+func NewUpstreamRequest(url, key string, audio []byte, format AudioFormat, keywords []string, lang Language) (UpstreamRequest, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-	fields := [][2]string{{"model", Model}, {"prompt", Prompt}, {"languages[]", "zh-tw"}, {"languages[]", "en"}}
+	hint := lang.hint()
+	fields := [][2]string{{"model", Model}, {"prompt", hint.prompt}}
+	for _, code := range hint.codes {
+		fields = append(fields, [2]string{"languages[]", code})
+	}
 	for _, f := range fields {
 		if err := w.WriteField(f[0], f[1]); err != nil {
 			return UpstreamRequest{}, ErrUpstream

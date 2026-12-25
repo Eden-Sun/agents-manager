@@ -61,15 +61,7 @@ func dialGeminiLive(ctx context.Context, url string) (LiveConn, error) {
 	return liveWSConn{c: conn}, nil
 }
 
-func geminiPromptText(keywords []string) string {
-	text := GeminiPrompt
-	if len(keywords) > 0 {
-		text += "\n關鍵字提示：" + strings.Join(keywords, "、")
-	}
-	return text
-}
-
-func liveSetupMessage(keywords []string) (string, error) {
+func liveSetupMessage(keywords []string, lang Language) (string, error) {
 	raw, err := serdejson.Marshal(map[string]any{
 		"setup": map[string]any{
 			"model": "models/" + GeminiLiveVoiceModel,
@@ -79,7 +71,7 @@ func liveSetupMessage(keywords []string) (string, error) {
 			},
 			"inputAudioTranscription": map[string]any{},
 			"systemInstruction": map[string]any{
-				"parts": []any{map[string]any{"text": geminiPromptText(keywords)}},
+				"parts": []any{map[string]any{"text": lang.geminiPrompt(keywords)}},
 			},
 		},
 	})
@@ -176,7 +168,11 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 		return "", fmt.Errorf("%w: dial: %v", ErrLiveUnavailable, err)
 	}
 	defer func() { _ = conn.Close() }()
-	setup, err := liveSetupMessage(keywords)
+	var lang Language
+	if s.Settings != nil {
+		lang = s.Settings(ctx).Language
+	}
+	setup, err := liveSetupMessage(keywords, lang)
 	if err != nil {
 		for range chunks {
 		}

@@ -30,6 +30,7 @@ type Settings struct {
 	KeyFile  string
 	Provider Provider
 	Backup   bool
+	Language Language
 }
 
 type Keys interface {

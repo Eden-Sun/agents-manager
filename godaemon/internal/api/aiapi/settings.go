@@ -215,6 +215,7 @@ func (rt *Runtime) openAISettings(ctx context.Context) (map[string]any, error) {
 			"enabled":          o.VoiceInput.Enabled,
 			"provider":         o.VoiceInput.EffectiveProvider(),
 			"backup":           o.VoiceInput.EffectiveBackup(),
+			"language":         o.VoiceInput.EffectiveLanguage(),
 			"gemini_available": geminiAvailable,
 			"openai_available": o.Enabled && problem == nil,
 		},

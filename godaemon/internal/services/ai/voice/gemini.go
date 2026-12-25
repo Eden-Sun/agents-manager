@@ -17,8 +17,6 @@ import (
 
 const GeminiVoiceModel = "gemini-4-hydrogen"
 
-const GeminiPrompt = "台灣軟體團隊的開發口述。中文以繁體書寫，英文名稱、指令與路徑保留原文。只輸出轉錄文字，不要加任何說明。"
-
 const geminiReplyBodyCap = MaxTranscriptBytes + 1024*1024
 
 var attemptTimeout = UpstreamTimeout
@@ -246,8 +244,8 @@ type geminiRequest struct {
 	Record func(model string, usage *claudeapi.Usage)
 }
 
-func newGeminiRequest(url, key string, audio []byte, mime string, keywords []string) (geminiRequest, error) {
-	text := geminiPromptText(keywords)
+func newGeminiRequest(url, key string, audio []byte, mime string, keywords []string, lang Language) (geminiRequest, error) {
+	text := lang.geminiPrompt(keywords)
 	body, err := serdejson.Marshal(map[string]any{
 		"contents": []any{
 			map[string]any{

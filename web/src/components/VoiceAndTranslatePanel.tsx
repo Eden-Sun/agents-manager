@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchClaudeApiSettings } from '../api/claudeApi'
 import { fetchGeminiApiSettings } from '../api/geminiApi'
-import { fetchOpenAiApiSettings, saveOpenAiApiSettings, type OpenAiApiSettings as OpenAiSettings } from '../api/openaiApi'
+import { fetchOpenAiApiSettings, saveOpenAiApiSettings, type OpenAiApiSettings as OpenAiSettings, type VoiceLanguage } from '../api/openaiApi'
 import { useT } from '../lib/i18n'
 import type { EnvTabId } from '../lib/envTabs'
 import { MessageTranslationSettings } from './MessageTranslationSettings'
@@ -75,6 +75,7 @@ export function VoiceInputSettings() {
   const [settings, setSettings] = useState<OpenAiSettings | null | undefined>(undefined)
   const [voiceProvider, setVoiceProvider] = useState<'openai' | 'gemini'>('openai')
   const [voiceBackup, setVoiceBackup] = useState(true)
+  const [language, setLanguage] = useState<VoiceLanguage>('zh-tw')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -82,6 +83,7 @@ export function VoiceInputSettings() {
     setSettings(s)
     setVoiceProvider(s.voice_input.provider)
     setVoiceBackup(s.voice_input.backup)
+    setLanguage(s.voice_input.language)
   }
 
   useEffect(() => {
@@ -112,6 +114,7 @@ export function VoiceInputSettings() {
   const patch: NonNullable<Parameters<typeof saveOpenAiApiSettings>[0]['voice_input']> = {}
   if (voiceProvider !== settings.voice_input.provider) patch.provider = voiceProvider
   if (voiceBackup !== settings.voice_input.backup) patch.backup = voiceBackup
+  if (language !== settings.voice_input.language) patch.language = language
   const dirty = Object.keys(patch).length > 0
 
   const save = () => {
@@ -138,6 +141,17 @@ export function VoiceInputSettings() {
         if (!busy && dirty) save()
       }}
     >
+      <label className="field">
+        <span>{t('語音輸入語言')}</span>
+        <select data-testid="voice-input-language" value={language} onChange={(e) => setLanguage(e.target.value as VoiceLanguage)}>
+          <option value="zh-tw">{t('繁體中文（可夾英文）')}</option>
+          <option value="zh-cn">{t('簡體中文（可夾英文）')}</option>
+          <option value="en">English</option>
+          <option value="ja">{t('日文（可夾英文）')}</option>
+          <option value="auto">{t('自動偵測')}</option>
+        </select>
+        <span className="hint">{t('告訴轉文字服務你說的語言；不會翻譯。下一次錄音起生效。')}</span>
+      </label>
       <label className="field">
         <span>{t('語音轉文字主要供應商')}</span>
         <select data-testid="openai-api-voice-provider" value={voiceProvider} onChange={(e) => setVoiceProvider(e.target.value === 'gemini' ? 'gemini' : 'openai')}>
