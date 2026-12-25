@@ -90,7 +90,12 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 	}
 	if native {
 		if _, err := plan.NewProvider(); err != nil {
-			return p.FailPendingTurn(ctx, key, err)
+			reason := "init_error"
+			var init *runner.ProviderInitError
+			if errors.As(err, &init) {
+				reason = init.Reason
+			}
+			return &spawnRefusal{code: providerInitCode + reason, error: stop.APIUpstream}
 		}
 	}
 	identity, expected, oldGate, err := r.identityForTurn(ctx, p, key)
@@ -138,6 +143,7 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 		}
 		adapter, err = runner.New(ctx, r.store, p.Clock(), identity, provider, plan.SystemText, plan.Limits, plan.HTTP, plan.Tools)
 		if err != nil {
+			r.undoSpawn(ctx, undo)
 			return stop.APIUpstream
 		}
 		system := plan.SystemText
@@ -162,6 +168,7 @@ func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native b
 	needsUpdate := state.System != nil && *state.System != plan.SystemText && !alreadyUpdatedWith(state.Messages, plan.SystemText)
 	if plan.OpenAI && len(plan.Attachments) > 0 {
 		slog.Warn("openai-api turn carries attachments; refused (attachments_unsupported_for_kind)", "bot", key.BotID, "turn", key.TurnID)
+		undo.code = "attachments_unsupported_for_kind"
 		r.undoSpawn(ctx, undo)
 		return stop.APIUpstream
 	}

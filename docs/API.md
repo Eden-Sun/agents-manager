@@ -852,7 +852,7 @@ config.toml 裡沒有的 id（child、已刪）忽略。成功推 `project_chang
 
 `POST /api/bots/{id}/prompt`
 
-API bot 在送入結果確認時的 `delivery: "ok"` 表示受管 harness owner 已接受該回合，並不表示 provider 已收到、已計費或已完成。提交回報不明時即使資料列顯示 `ok` 仍不可據此推定接受成功。同 `client_request_id` 重送只讀原紀錄；僅 completed 且 user／assistant 訊息結構一致時回原結果，其他情況回 502 `upstream`、`api_native_prompt_unconfirmed`，不再送 HTTP 或工具。文字不同、缺失或重複 user 訊息也回未確認。請先查 turn 狀態；若確定要送一則新訊息，使用新的 `client_request_id`，不要自動換 ID 重試。API bot 尚不支援附件、插隊、relay、排隊、start-if-stopped、draft 及分享回覆旗標，會在寫入前拒絕。
+API bot 在送入結果確認時的 `delivery: "ok"` 表示受管 harness owner 已接受該回合，並不表示 provider 已收到、已計費或已完成。提交回報不明時即使資料列顯示 `ok` 仍不可據此推定接受成功。交給 runner 之前被拒的 prompt 回 409，`reason` 是 `api_bot_busy`（上一回合還在跑或還沒結算）、`api_bot_maintenance`（維護窗已關、daemon 正在關閉）、`api_spawn_failed`、`api_provider_init_failed:<細節>`、`attachments_unsupported_for_kind`、`api_bot_disabled`、`openai_not_configured` 或 `api_bot_config_invalid`：保證沒有送到 provider、沒有計費，可用新的 `client_request_id` 直接重送；已寫入的回合是 `failed`／`delivery=failed`、`start_error` 同一個原因，用同一個 `client_request_id` 再送會得到同一個 409。同 `client_request_id` 重送只讀原紀錄；除上述被拒的回合外，僅 completed 且 user／assistant 訊息結構一致時回原結果，其他情況回 502 `upstream`、`api_native_prompt_unconfirmed`，不再送 HTTP 或工具。文字不同、缺失或重複 user 訊息也回未確認。請先查 turn 狀態；若確定要送一則新訊息，使用新的 `client_request_id`，不要自動換 ID 重試。API bot 尚不支援附件、插隊、relay、排隊、start-if-stopped、draft 及分享回覆旗標，會在寫入前拒絕。
 
 ```json
 { "text": "Reply with exactly PONG", "client_request_id": "<前端產生的唯一字串>", "relay_from": "<自己的 bot id>", "attachments"?: ["<attachment id>"], "send_now"?: true, "start_if_stopped"?: true, "queue_if_busy"?: true, "share_reply_visible"?: true }

@@ -34,7 +34,6 @@ const (
 	sqlSessionLive      = "SELECT EXISTS(SELECT 1 FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL)"
 	sqlSessionOwner     = "SELECT owner_run_id FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL"
 	sqlAdmitDelivery    = "UPDATE turns SET delivery='ok',delivery_verified=1 WHERE id=? AND run_id=? AND status='in_flight' AND delivery='pending' AND EXISTS(SELECT 1 FROM runs r JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=b.project_id JOIN conversations c ON c.id=turns.conversation_id AND c.bot_id=b.id WHERE r.id=turns.run_id AND r.id=? AND r.bot_id=? AND r.state='running' AND b.kind IN " + kinds.APISQLList + " AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND b.cwd IS ? AND p.path=?)"
-	sqlFailPendingTurn  = "UPDATE turns SET status='failed', delivery='failed', start_error=?, completed_at=? WHERE id=? AND run_id=? AND status='in_flight' AND delivery='pending' AND EXISTS(SELECT 1 FROM runs r JOIN bots b ON b.id=r.bot_id WHERE r.id=turns.run_id AND r.id=? AND r.bot_id=? AND r.state='running' AND b.deleted_at IS NULL)"
 )
 
 var ErrProductionNotReady = errors.New("api production ports are missing a dependency")
@@ -94,6 +93,10 @@ func (p *Production) Spawn(ctx context.Context, key FullKey) error {
 
 func (p *Production) SpawnNative(ctx context.Context, key FullKey) error {
 	return p.d.Runtime.SpawnNative(ctx, &turnPorts{p: p}, key)
+}
+
+func (p *Production) RefuseNative(ctx context.Context, key FullKey, code string) string {
+	return p.d.Runtime.RefuseNative(ctx, p.d.Events, key, code)
 }
 
 type turnPorts struct {
@@ -226,9 +229,12 @@ func (t *turnPorts) Plan(ctx context.Context, key FullKey, _ bool) (TurnPlan, er
 		return TurnPlan{}, err
 	}
 	openAI := f.bot.Kind == kinds.OpenAIAPI
-	limits, _ := d.Env.Limits(ctx, openAI)
+	limits, refusal := d.Env.Limits(ctx, openAI)
 	if limits == nil {
-		return TurnPlan{}, stop.APIUpstream
+		if refusal == "" {
+			return TurnPlan{}, stop.APIUpstream
+		}
+		return TurnPlan{}, &spawnRefusal{code: refusal, error: stop.APIUpstream}
 	}
 	tools, err := d.Env.Tools(ctx, f.bot, f.project, *limits)
 	if err != nil || tools == nil {
@@ -389,29 +395,6 @@ func (t *turnPorts) AdmitNativeDelivery(ctx context.Context, key FullKey) error 
 		}
 		return nil
 	})
-}
-
-func (t *turnPorts) FailPendingTurn(ctx context.Context, key FullKey, cause error) error {
-	reason := "init_error"
-	var init *runner.ProviderInitError
-	if errors.As(cause, &init) {
-		reason = init.Reason
-	}
-	code := "api_provider_init_failed:" + reason
-	var changed int64
-	_ = t.p.d.Store.Write(ctx, func(q db.CoreConn) error {
-		res, err := q.ExecContext(ctx, sqlFailPendingTurn, code, db.Now(), key.TurnID, key.RunID, key.RunID, key.BotID)
-		if err != nil {
-			return err
-		}
-		changed, err = res.RowsAffected()
-		return err
-	})
-	slog.Warn("API turn failed before handoff", "reason", code, "bot_id", key.BotID, "run_id", key.RunID, "turn_id", key.TurnID, "changed", changed)
-	if changed == 1 {
-		t.p.d.Events.EmitTurn(ctx, key.TurnID)
-	}
-	return nil
 }
 
 func (t *turnPorts) Events() runner.Events { return t.p.d.Events }

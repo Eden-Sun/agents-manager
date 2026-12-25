@@ -82,13 +82,13 @@ func TestProductionNativePendingLostAckDoesNotDispatchOnRetry(t *testing.T) {
 	g.pr.lostAck.Store("crid", true)
 	_, first := g.pr.send("api", "fixture", "crid")
 	_, retry := g.pr.send("api", "fixture", "crid")
-	if !isPromptUnconfirmed(first) || !isPromptUnconfirmed(retry) {
+	if promptRefusal(first) != "api_spawn_failed" || promptRefusal(retry) != "api_spawn_failed" {
 		t.Fatal(first, retry)
 	}
-	if g.count("SELECT count(*) FROM turns WHERE client_request_id='crid'") != 1 || g.text("SELECT delivery FROM turns WHERE client_request_id='crid'") != "pending" {
-		t.Fatal("the real commit leaves exactly one pending turn")
+	if g.count("SELECT count(*) FROM turns WHERE client_request_id='crid'") != 1 || g.text("SELECT status||'|'||delivery FROM turns WHERE client_request_id='crid'") != "failed|failed" {
+		t.Fatal("the real commit leaves exactly one refused turn")
 	}
-	if len(g.http.Seen()) != 0 || g.rt.ControlCount() != 0 || g.pr.published.Load() != 0 {
+	if len(g.http.Seen()) != 0 || g.rt.ControlCount() != 0 {
 		t.Fatal("nothing is dispatched")
 	}
 }
@@ -152,7 +152,7 @@ func TestProductionNativeMaintenanceAndDeliveryAcceptanceAreSerialized(t *testin
 		t.Fatal(err)
 	}
 	g.completed(turn)
-	if !isPromptUnconfirmed(blocked) || len(g.http.Seen()) != 1 || g.count("SELECT count(*) FROM turns WHERE client_request_id='first-crid'") != 0 {
+	if promptRefusal(blocked) != "api_bot_maintenance" || len(g.http.Seen()) != 1 || g.count("SELECT count(*) FROM turns WHERE client_request_id='first-crid'") != 0 {
 		t.Fatal(blocked, len(g.http.Seen()))
 	}
 }

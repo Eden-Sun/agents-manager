@@ -106,7 +106,7 @@ type spawnPorts struct {
 	verify    bool
 	admitErr  error
 	planErr   error
-	failed    atomic.Int32
+	initErr   error
 	sameConv  bool
 	existing  string
 	prove     func() (SessionCursor, error)
@@ -135,7 +135,7 @@ func (s *spawnPorts) Plan(context.Context, FullKey, bool) (TurnPlan, error) {
 		OpenAI: s.openai, Model: s.model, SystemText: s.system, Prompt: s.prompt, Attachments: s.attaches,
 		Limits: runner.Limits{MaxCheckpointBytes: 1 << 20, MaxTurnMicrousd: 1_000_000, MaxRequestsPerHour: 100},
 		HTTP:   runner.HTTPConfig{Endpoint: "https://api.example.invalid/v1/messages", Key: runner.FixedKey("fixture-not-a-real-key"), MaxResponseBytes: 1 << 20},
-		Tools:  noTools{}, MaxCalls: s.maxCalls, TurnTimeoutSecs: s.timeoutS, NewProvider: func() (core.Provider, error) { return s.provider, nil },
+		Tools:  noTools{}, MaxCalls: s.maxCalls, TurnTimeoutSecs: s.timeoutS, NewProvider: func() (core.Provider, error) { return s.provider, s.initErr },
 	}, nil
 }
 
@@ -154,11 +154,6 @@ func (s *spawnPorts) ProveNativeResume(context.Context, string, string, string) 
 }
 
 func (s *spawnPorts) AdmitNativeDelivery(context.Context, FullKey) error { return s.admitErr }
-
-func (s *spawnPorts) FailPendingTurn(context.Context, FullKey, error) error {
-	s.failed.Add(1)
-	return stop.APIUpstream
-}
 
 func (s *spawnPorts) Events() runner.Events         { return s.events }
 func (s *spawnPorts) Clock() ports.Clock            { return portstest.NewFakeClock(1_700_000_000_000) }
@@ -387,8 +382,8 @@ func TestSpawnNativeProviderInitFailureFailsThePendingTurn(t *testing.T) {
 	g := newRig(t, nil)
 	p := newSpawnPorts(g, &spawnProvider{})
 	wrapped := &failingProviderPorts{spawnPorts: p}
-	if err := g.rt.SpawnNative(context.Background(), wrapped, key); !errors.Is(err, stop.APIUpstream) || p.failed.Load() != 1 {
-		t.Fatalf("%v %d", err, p.failed.Load())
+	if err := g.rt.SpawnNative(context.Background(), wrapped, key); refusalCode(err) != "api_provider_init_failed:init" {
+		t.Fatalf("%v", err)
 	}
 }
 
@@ -545,7 +540,7 @@ func TestSpawnFailingAfterTheHandoverRestoresThePreviousOwner(t *testing.T) {
 	if after := g.scalar("SELECT owner_turn_id||'/'||generation||'/'||revision||'/'||checkpoint_json FROM api_bot_sessions"); after != before {
 		t.Fatalf("the session must be back at its previous owner:\n%s\n%s", before, after)
 	}
-	if got := g.scalar("SELECT status||'|'||delivery||'|'||start_error FROM turns WHERE id='t2'"); got != "failed|failed|api_spawn_failed" {
+	if got := g.scalar("SELECT status||'|'||delivery||'|'||start_error FROM turns WHERE id='t2'"); got != "failed|failed|attachments_unsupported_for_kind" {
 		t.Fatalf("the pending turn must be failed: %s", got)
 	}
 	p.openai, p.attaches = false, nil

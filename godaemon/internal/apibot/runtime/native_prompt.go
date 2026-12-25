@@ -22,7 +22,7 @@ const (
 	sqlPromptBotValid     = "SELECT EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id WHERE b.id=? AND b.kind IN " + kinds.APISQLList + " AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL)"
 	sqlPromptConversation = "SELECT id FROM conversations WHERE bot_id=?"
 	sqlPromptNewConv      = "INSERT INTO conversations(id,bot_id,created_at) VALUES(?,?,?)"
-	sqlPromptExisting     = "SELECT id,delivery,prompt_text,run_id,status FROM turns WHERE conversation_id=? AND client_request_id=?"
+	sqlPromptExisting     = "SELECT id,delivery,prompt_text,run_id,status,start_error FROM turns WHERE conversation_id=? AND client_request_id=?"
 	sqlPromptUserRows     = "SELECT id,content,source,attachments_json FROM messages WHERE turn_id=? AND role='user' LIMIT 2"
 	sqlPromptStoredReply  = "SELECT reply_quote_json FROM messages WHERE id=?"
 	sqlPromptRunBelongs   = "SELECT EXISTS(SELECT 1 FROM runs WHERE id=? AND bot_id=?)"
@@ -31,7 +31,7 @@ const (
 	sqlPromptSessionOwner = "SELECT owner_run_id FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL"
 	sqlPromptInsertTurn   = "INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at,prompt_text,auto_resend,cache_ttl_secs) SELECT ?,?,?,'web','in_flight','pending',?,?,?,0,? WHERE EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id JOIN runs r ON r.bot_id=b.id JOIN conversations c ON c.bot_id=b.id WHERE b.id=? AND b.kind IN " + kinds.APISQLList + " AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND r.id=? AND r.state='running' AND c.id=?) AND NOT EXISTS(SELECT 1 FROM relay_requests WHERE id=? AND state<>'pending')"
 	sqlPromptInsertMsg    = "INSERT INTO messages(id,conversation_id,turn_id,role,content,source,reply_quote_json,created_at) VALUES(?,?,?,'user',?,'web',?,?)"
-	sqlPromptReadback     = "SELECT EXISTS(SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id JOIN messages m ON m.turn_id=t.id AND m.conversation_id=c.id WHERE t.id=? AND t.run_id=? AND t.client_request_id=? AND c.bot_id=? AND m.id=? AND m.role='user' AND m.content=?)"
+	sqlPromptRunBusy      = "SELECT EXISTS(SELECT 1 FROM turns WHERE run_id=? AND status='in_flight')"
 	sqlFreshTarget        = "SELECT id,generation,COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', expires_at), expires_at)>? FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL"
 )
 
@@ -98,6 +98,7 @@ type PromptAttachments interface {
 
 type NativeSpawner interface {
 	SpawnNative(ctx context.Context, key FullKey) error
+	RefuseNative(ctx context.Context, key FullKey, code string) string
 }
 
 var _ NativeSpawner = (*Production)(nil)
@@ -169,7 +170,7 @@ func (p *Prompter) windowOpen(ctx context.Context) bool {
 
 type promptExisting struct {
 	turn, delivery, status string
-	prompt, run            sql.NullString
+	prompt, run, refused   sql.NullString
 }
 
 var errPromptReplay = errors.New("api native prompt replay")
@@ -239,12 +240,16 @@ func (p *Prompter) promptBody(ctx context.Context, bot, text, crid string, cache
 			}
 		}
 		var ex promptExisting
-		found, err = scanRow(ctx, q, sqlPromptExisting, []any{conversation, crid}, &ex.turn, &ex.delivery, &ex.prompt, &ex.run, &ex.status)
+		found, err = scanRow(ctx, q, sqlPromptExisting, []any{conversation, crid}, &ex.turn, &ex.delivery, &ex.prompt, &ex.run, &ex.status, &ex.refused)
 		if err != nil {
 			return errPromptUnconfirmed
 		}
 		if found {
 			id, err := promptReplayOn(ctx, q, bot, conversation, text, sent, attachments, replyJSON, ex)
+			if errors.As(err, &refusal) && refusal.Kind == PromptRefused {
+				return refusal
+			}
+			refusal = nil
 			if err != nil {
 				return errPromptUnconfirmed
 			}
@@ -252,7 +257,8 @@ func (p *Prompter) promptBody(ctx context.Context, bot, text, crid string, cache
 			return errPromptReplay
 		}
 		if !maintenanceOpen {
-			return errPromptUnconfirmed
+			refusal = promptRefused(spawnMaintenanceCode)
+			return refusal
 		}
 		found, err = scanRow(ctx, q, sqlPromptRunningRun, []any{bot}, &run)
 		if err != nil || !found {
@@ -267,6 +273,14 @@ func (p *Prompter) promptBody(ctx context.Context, bot, text, crid string, cache
 				refusal = promptResumeError(err)
 				return refusal
 			}
+		}
+		var busy bool
+		if _, err := scanRow(ctx, q, sqlPromptRunBusy, []any{run}, &busy); err != nil {
+			return errPromptUnconfirmed
+		}
+		if busy {
+			refusal = promptRefused(spawnBusyCode)
+			return refusal
 		}
 		turn, message = db.NewULID(), db.NewULID()
 		res, err := q.ExecContext(ctx, sqlPromptInsertTurn, turn, conversation, run, crid, now, sent, cacheTTLSecs, bot, run, conversation, relayRequestOf(crid))
@@ -296,20 +310,28 @@ func (p *Prompter) promptBody(ctx context.Context, bot, text, crid string, cache
 	case !written:
 		return none, errPromptUnconfirmed
 	}
+	key := FullKey{BotID: bot, RunID: run, TurnID: turn}
+	refuse := func(code string) error {
+		reason := d.Spawner.RefuseNative(ctx, key, code)
+		if reason == "" {
+			return errPromptUnconfirmed
+		}
+		d.Publish(ctx, bot, message)
+		return promptRefused(reason)
+	}
 	committed := err == nil
 	if committed && n.deps.Hooks.PendingLostAck != nil && n.deps.Hooks.PendingLostAck(crid) {
 		committed = false
 	}
 	if !committed {
-		_, _ = scalarExists(ctx, n.deps.Store, sqlPromptReadback, turn, run, crid, bot, message, text)
-		return none, errPromptUnconfirmed
+		return none, refuse(spawnUndoneCode)
 	}
 	rt.race("api_native_prompt_after_pending_commit", crid)
-	if !p.windowOpen(ctx) || rt.ShuttingDown() {
-		return none, errPromptUnconfirmed
+	if !p.windowOpen(ctx) || rt.ShuttingDown() || !rt.Ready() {
+		return none, refuse(spawnMaintenanceCode)
 	}
-	if !rt.Ready() || d.Spawner.SpawnNative(ctx, FullKey{BotID: bot, RunID: run, TurnID: turn}) != nil {
-		return none, errPromptUnconfirmed
+	if err := d.Spawner.SpawnNative(ctx, key); err != nil {
+		return none, refuse(refusalCode(err))
 	}
 	d.Publish(ctx, bot, message)
 	return ports.PromptOut{TurnID: turn, MessageID: message, Delivery: "ok"}, nil
@@ -364,6 +386,9 @@ func promptReplayOn(ctx context.Context, q db.CoreConn, bot, conversation, text,
 	}
 	if !slices.Equal(storedAttachmentIDs(rows[0].attachments), attachments) {
 		return "", errPromptUnconfirmed
+	}
+	if ex.delivery == "failed" && ex.status == "failed" && ex.refused.Valid {
+		return "", promptRefused(ex.refused.String)
 	}
 	if ex.delivery != "ok" || ex.status != "completed" || !ex.run.Valid {
 		return "", errPromptUnconfirmed

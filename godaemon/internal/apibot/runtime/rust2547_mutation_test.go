@@ -104,14 +104,18 @@ func TestNativePromptPendingLostAckAndAClosingWindowNeverDispatch(t *testing.T) 
 			default:
 				pr.window.held.Store(true)
 			}
-			if _, err := pr.send("api", "fixture", "new"); !errors.Is(err, errPromptUnconfirmed) {
+			reason := spawnMaintenanceCode
+			if name == "lost ack" {
+				reason = spawnUndoneCode
+			}
+			if _, err := pr.send("api", "fixture", "new"); promptRefusal(err) != reason {
 				t.Fatal(err)
 			}
 			want := int64(2)
 			if name == "window closed before" {
 				want = 1
 			}
-			if g.count("SELECT count(*) FROM turns") != want || prov.sends.Load() != 0 || pr.published.Load() != 0 || g.rt.ControlCount() != 0 {
+			if g.count("SELECT count(*) FROM turns") != want || prov.sends.Load() != 0 || g.count("SELECT count(*) FROM turns WHERE status='in_flight'") != 0 || g.rt.ControlCount() != 0 {
 				t.Fatal("nothing is dispatched", g.count("SELECT count(*) FROM turns"))
 			}
 		})

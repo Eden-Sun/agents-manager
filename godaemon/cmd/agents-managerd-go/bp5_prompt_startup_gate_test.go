@@ -31,7 +31,7 @@ func (e *bp4Env) wantSent(when, bot string, want int) {
 }
 
 func TestARequestToAnAPIBotWaitsForTheStartupGateAndIsThenSentOnce(t *testing.T) {
-	for _, bot := range []string{"bp4-claude", "bp4-openai"} {
+	for bot, reason := range map[string]string{"bp4-claude": "api_bot_disabled", "bp4-openai": "openai_not_configured"} {
 		t.Run(bot, func(t *testing.T) {
 			e := bp4Core(t)
 			e.write(bp4Roomy)
@@ -61,13 +61,14 @@ func TestARequestToAnAPIBotWaitsForTheStartupGateAndIsThenSentOnce(t *testing.T)
 			if n := e.count("SELECT COUNT(*) FROM turns WHERE client_request_id='relay-request:'||?", request); n != 1 {
 				t.Fatalf("%d turns carry the request's delivery key", n)
 			}
-			e.sweep()
-			apibotExec(t, e.c, "UPDATE turns SET status='completed',delivery='ok',completed_at='t' WHERE client_request_id='relay-request:'||?", request)
-			for range 3 {
+			if got := apibotScalar(t, e.c, "SELECT status||' '||delivery||' '||start_error FROM turns WHERE client_request_id='relay-request:'||?", request); got != "failed failed "+reason {
+				t.Fatalf("a turn these settings refuse is settled at once: %s", got)
+			}
+			for range 4 {
 				e.sweep()
 			}
 			if state := apibotScalar(t, e.c, "SELECT state FROM relay_requests WHERE id=?", request); state != "answered" {
-				t.Fatalf("state %s after its turn completed", state)
+				t.Fatalf("state %s after its turn was refused", state)
 			}
 			if code, v := e.consult(bot, "bp5-gate"); code != http.StatusOK || v["request_id"] != request {
 				t.Fatalf("resend: %d %v", code, v)

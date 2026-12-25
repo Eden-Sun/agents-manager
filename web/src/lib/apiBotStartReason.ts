@@ -9,6 +9,10 @@ const TEXT: Record<string, string> = {
   api_bot_workspace_unavailable: msg('Bot 的工作目錄無法使用，請確認路徑存在且可存取。'),
   api_bot_key_unavailable: msg('讀不到 API key：請確認 [claude_api] key_file 指向存在、權限正確且非空的檔案。'),
   api_native_prompt_unconfirmed: msg('daemon 無法確認這一則有沒有交給 Claude API（可能上一回合還沒結算，或 bot 正忙）；輸入已保留，請稍後再送，或先停止再啟動。'),
+  api_bot_busy: msg('這一則沒有送出（沒有計費）：bot 還在處理或結算上一回合。輸入已保留，請稍後再送；一直這樣就先停止再啟動。'),
+  api_bot_maintenance: msg('這一則沒有送出（沒有計費）：daemon 正在維護或換版。輸入已保留，請稍後再送。'),
+  api_spawn_failed: msg('這一則沒有送出（沒有計費）：啟動這一回合時失敗。輸入已保留，請再送一次。'),
+  api_provider_init_failed: msg('這一則沒有送出（沒有計費）：模型供應商的設定無法使用。輸入已保留，請檢查 bot 的模型與強度後再送。'),
   api_native_start_unconfirmed: msg('daemon 無法確認 claude-api bot 的啟動狀態；請稍後再試。'),
   'api_bot_stop_unconfirmed:busy': msg('bot 還有一個回合沒有結算，暫時無法停止；請稍後再試。'),
   api_bot_host_offline: msg('這顆 claude-api bot 的專案在遠端主機，但那台主機目前沒有連線：等主機連上線再啟動。'),
@@ -33,8 +37,9 @@ const OPENAI_TEXT: Record<string, string> = {
   api_bot_key_unavailable: msg('讀不到 OpenAI API key：請確認 [openai_api] key_file 指向存在、權限正確且非空的檔案。'),
 }
 
-export function apiBotStartReasonText(reason: unknown, kind?: unknown): string | null {
-  if (typeof reason !== 'string') return null
+export function apiBotStartReasonText(raw: unknown, kind?: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const reason = raw.startsWith('api_provider_init_failed:') ? 'api_provider_init_failed' : raw
   if (kind === 'openai-api' && Object.hasOwn(OPENAI_TEXT, reason)) return tr(OPENAI_TEXT[reason])
   return Object.hasOwn(TEXT, reason) ? tr(TEXT[reason]) : null
 }

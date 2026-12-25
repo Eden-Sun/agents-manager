@@ -48,7 +48,6 @@ type SpawnPorts interface {
 	ExistingSessionOwner(ctx context.Context, bot string) (run string, exists bool, err error)
 	ProveNativeResume(ctx context.Context, bot, run, old string) (SessionCursor, error)
 	AdmitNativeDelivery(ctx context.Context, key FullKey) error
-	FailPendingTurn(ctx context.Context, key FullKey, err error) error
 	Events() runner.Events
 	Clock() ports.Clock
 	Progress() runner.ProgressSink

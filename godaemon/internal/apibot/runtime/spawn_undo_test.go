@@ -46,6 +46,30 @@ func (g *undoRig) spent() string {
 
 func (g *undoRig) refused(crid string, at string, fn func()) string {
 	g.t.Helper()
+	turn, err := g.attempt(crid, at, fn)
+	if promptRefusal(err) != "api_spawn_failed" && promptRefusal(err) != "api_bot_busy" {
+		g.t.Fatal("the prompt must be refused with a reason", err)
+	}
+	return turn
+}
+
+func (g *undoRig) unsettled(crid string, at string, fn func()) string {
+	g.t.Helper()
+	turn, err := g.attempt(crid, at, fn)
+	if !isPromptUnconfirmed(err) {
+		g.t.Fatal("a turn that is not settled is not called refused", err)
+	}
+	return turn
+}
+
+func promptRefusal(err error) string {
+	if pe, ok := err.(*PromptError); ok && pe.Kind == PromptRefused {
+		return pe.Reason
+	}
+	return ""
+}
+
+func (g *undoRig) attempt(crid string, at string, fn func()) (string, error) {
 	var turn string
 	g.arm("api_native_prompt_after_pending_commit", crid, func() {
 		turn = g.text("SELECT id FROM turns WHERE client_request_id=?", crid)
@@ -57,10 +81,8 @@ func (g *undoRig) refused(crid string, at string, fn func()) string {
 			g.arm(at, id, fn)
 		}
 	})
-	if _, err := g.pr.send("api", "fixture", crid); !isPromptUnconfirmed(err) {
-		g.t.Fatal("the prompt must be refused", err)
-	}
-	return turn
+	_, err := g.pr.send("api", "fixture", crid)
+	return turn, err
 }
 
 func (g *undoRig) assertUndone(turn string) {
@@ -123,7 +145,7 @@ func TestARefusedDeliveryCommitOfTheFirstTurnLeavesNoSessionBehind(t *testing.T)
 	t.Parallel()
 	g := newProd47(t)
 	g.ddl(faultDelivery())
-	if _, err := g.pr.send("api", "fixture", "crid"); !isPromptUnconfirmed(err) {
+	if _, err := g.pr.send("api", "fixture", "crid"); promptRefusal(err) != "api_spawn_failed" {
 		t.Fatal(err)
 	}
 	if g.text(sessionRow) != "none" || g.rt.ControlCount() != 0 || g.count("SELECT count(*) FROM turns WHERE status='failed'") != 1 {
@@ -221,7 +243,7 @@ func TestAnUndoRefusedByTheStoreIsFinishedOnceTheStoreRecovers(t *testing.T) {
 				g := newUndoRig(t)
 				g.ddl(fault)
 				g.ddl(refuseUndo)
-				turn := g.refused("crid", "", nil)
+				turn := g.unsettled("crid", "", nil)
 				if got := g.text(turnRow, turn); got != "in_flight|pending|-" {
 					t.Fatal("the refused undo changes nothing", got)
 				}
@@ -254,7 +276,7 @@ func TestAnUndoRefusedByTheStoreIsFinishedOnceTheStoreRecovers(t *testing.T) {
 func TestAnAbortOfAStoppingRunKeepsTheControlTheStopNeeds(t *testing.T) {
 	t.Parallel()
 	g := newUndoRig(t)
-	turn := g.refused("crid", "api_native_before_delivery_commit", func() {
+	turn := g.unsettled("crid", "api_native_before_delivery_commit", func() {
 		g.exec("UPDATE runs SET state='stopping' WHERE id='run'")
 	})
 	if got := g.text(turnRow, turn); got != "in_flight|pending|-" {

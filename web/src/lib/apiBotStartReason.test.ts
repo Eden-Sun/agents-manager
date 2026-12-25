@@ -14,6 +14,10 @@ test('每個已知原因都有中文說明，未知原因回 null', () => {
     'api_bot_host_offline',
     'api_native_prompt_unconfirmed',
     'api_native_start_unconfirmed',
+    'api_bot_busy',
+    'api_bot_maintenance',
+    'api_spawn_failed',
+    'api_provider_init_failed:unknown_provider',
     'api_bot_stop_unconfirmed:busy',
     'api_model_changed',
     'api_context_unsettled',
@@ -24,6 +28,9 @@ test('每個已知原因都有中文說明，未知原因回 null', () => {
     assert.ok(apiBotStartReasonText(r), r)
   }
   assert.match(apiBotStartReasonText('api_bot_disabled') ?? '', /api_bot/)
+  for (const r of ['api_bot_busy', 'api_bot_maintenance', 'api_spawn_failed', 'api_provider_init_failed:x']) {
+    assert.match(apiBotStartReasonText(r) ?? '', /沒有送出.*輸入已保留/, r)
+  }
   assert.equal(apiBotStartReasonText(undefined), null)
 })
 

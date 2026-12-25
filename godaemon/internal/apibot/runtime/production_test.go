@@ -433,25 +433,6 @@ func TestProductionAdmitNativeDeliveryRollsBackDuringShutdown(t *testing.T) {
 	}
 }
 
-func TestProductionFailPendingTurnRecordsTheProviderReasonAndEmitsOnce(t *testing.T) {
-	t.Parallel()
-	pr := newProdRig(t)
-	pr.exec("UPDATE turns SET delivery='pending' WHERE id='t'")
-	tp := pr.ports()
-	if err := tp.FailPendingTurn(context.Background(), key, &runner.ProviderInitError{Reason: "unknown_provider", ID: "x"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := pr.scalar("SELECT status||'|'||delivery||'|'||start_error FROM turns WHERE id='t'"); got != "failed|failed|api_provider_init_failed:unknown_provider" {
-		t.Fatal(got)
-	}
-	if err := tp.FailPendingTurn(context.Background(), key, errors.New("other")); err != nil {
-		t.Fatal(err)
-	}
-	if len(pr.events.log) != 1 || pr.events.log[0] != "turn" {
-		t.Fatalf("only the transition emits: %v", pr.events.log)
-	}
-}
-
 func TestProductionVerifyProofRechecksTheDurableReceiptAndRevision(t *testing.T) {
 	t.Parallel()
 	pr := newProdRig(t)
@@ -526,7 +507,6 @@ func TestProductionSQLAndPromptMatchTheRustSourcesVerbatim(t *testing.T) {
 		"sqlSessionLive":      sqlSessionLive != "SELECT EXISTS(SELECT 1 FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL)",
 		"sqlSessionOwner":     sqlSessionOwner != "SELECT owner_run_id FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL",
 		"sqlAdmitDelivery":    sqlAdmitDelivery != "UPDATE turns SET delivery='ok',delivery_verified=1 WHERE id=? AND run_id=? AND status='in_flight' AND delivery='pending' AND EXISTS(SELECT 1 FROM runs r JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=b.project_id JOIN conversations c ON c.id=turns.conversation_id AND c.bot_id=b.id WHERE r.id=turns.run_id AND r.id=? AND r.bot_id=? AND r.state='running' AND b.kind IN ('claude-api','openai-api') AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND b.cwd IS ? AND p.path=?)",
-		"sqlFailPendingTurn":  sqlFailPendingTurn != "UPDATE turns SET status='failed', delivery='failed', start_error=?, completed_at=? WHERE id=? AND run_id=? AND status='in_flight' AND delivery='pending' AND EXISTS(SELECT 1 FROM runs r JOIN bots b ON b.id=r.bot_id WHERE r.id=turns.run_id AND r.id=? AND r.bot_id=? AND r.state='running' AND b.deleted_at IS NULL)",
 		"sqlHasAPIBots":       sqlHasAPIBots != "SELECT EXISTS(SELECT 1 FROM bots WHERE kind IN ('claude-api','openai-api'))",
 	} {
 		if drifted {

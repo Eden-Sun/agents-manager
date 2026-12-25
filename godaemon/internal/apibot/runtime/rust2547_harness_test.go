@@ -141,6 +141,10 @@ func (s spawnVia16) SpawnNative(ctx context.Context, key FullKey) error {
 	return s.rt.SpawnNative(ctx, s.p, key)
 }
 
+func (s spawnVia16) RefuseNative(ctx context.Context, key FullKey, code string) string {
+	return s.rt.RefuseNative(ctx, s.p.Events(), key, code)
+}
+
 type prompter16 struct {
 	*Prompter
 	window    *window16
