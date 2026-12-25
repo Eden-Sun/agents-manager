@@ -307,3 +307,70 @@ func TestNextAfterEditStaleStoredDoneIgnored(t *testing.T) {
 		t.Fatalf("want no day_done written, got %+v", done)
 	}
 }
+
+func TestNextAfterEditKeptDueSettlesMovedSlot(t *testing.T) {
+	old := Spec{Mode: "daily", Slots: []Slot{{Time: "09:00"}, {Time: "15:00"}}}
+	moved := Spec{Mode: "daily", Slots: []Slot{{Time: "09:30"}, {Time: "15:00"}}}
+	due := taipei(2026, 12, 24, 9, 0)
+	now := due.Add(10 * time.Second)
+	got, ok, done, err := NextAfterEdit(old, moved, "Asia/Taipei", "Asia/Taipei", now, &due, true, nil, nil, pickLo)
+	if err != nil || !ok || !got.Equal(due) {
+		t.Fatalf("want kept due %v, got %v ok=%v err=%v", due, got, ok, err)
+	}
+	if done == nil || len(done.Slots) != 1 || done.Slots[0] != "09:30" {
+		t.Fatalf("kept due must settle mapped slot 09:30, got %+v", done)
+	}
+}
+
+func TestNextAfterEditKeptDueWindowSettlesMovedWindow(t *testing.T) {
+	u1 := "09:10"
+	old := Spec{Mode: "daily", Slots: []Slot{{Time: "09:00", Until: &u1}}}
+	u2 := "09:30"
+	moved := Spec{Mode: "daily", Slots: []Slot{{Time: "09:20", Until: &u2}}}
+	due := taipei(2026, 12, 24, 9, 2)
+	got, ok, done, err := NextAfterEdit(old, moved, "Asia/Taipei", "Asia/Taipei", taipei(2026, 12, 24, 9, 3), &due, true, nil, nil, pickLo)
+	if err != nil || !ok || !got.Equal(due) {
+		t.Fatalf("want kept due %v, got %v ok=%v err=%v", due, got, ok, err)
+	}
+	if done == nil || len(done.Slots) != 1 || done.Slots[0] != "09:20" {
+		t.Fatalf("want day_done [09:20], got %+v", done)
+	}
+}
+
+func TestNextAfterEditKeptDueUnchangedSlotNotDoubled(t *testing.T) {
+	old := Spec{Mode: "daily", Slots: []Slot{{Time: "09:00"}}}
+	withHolidays := old
+	withHolidays.Holidays = "skip"
+	due := taipei(2026, 12, 24, 9, 0)
+	got, ok, done, err := NextAfterEdit(old, withHolidays, "Asia/Taipei", "Asia/Taipei", taipei(2026, 12, 24, 9, 5), &due, true, nil, nil, pickLo)
+	if err != nil || !ok || !got.Equal(due) {
+		t.Fatalf("want kept due %v, got %v ok=%v err=%v", due, got, ok, err)
+	}
+	if done == nil || len(done.Slots) != 1 || done.Slots[0] != "09:00" {
+		t.Fatalf("want day_done [09:00], got %+v", done)
+	}
+}
+
+func TestNextAfterEditLabelOnlyChangeKeepsPick(t *testing.T) {
+	until := "08:29"
+	old := Spec{Mode: "daily", Slots: []Slot{{Time: "08:25", Label: "A", Until: &until}}}
+	relabeled := Spec{Mode: "daily", Slots: []Slot{{Time: "08:25", Label: "B", Until: &until}}}
+	pick := taipei(2026, 12, 24, 8, 28)
+	got, ok, _, err := NextAfterEdit(old, relabeled, "Asia/Taipei", "Asia/Taipei", taipei(2026, 12, 24, 8, 27), &pick, true, nil, nil, pickHi)
+	if err != nil || !ok || !got.Equal(pick) {
+		t.Fatalf("label-only change must keep pick %v, got %v ok=%v err=%v", pick, got, ok, err)
+	}
+}
+
+func TestNextAfterEditInvalidOldTZStillComputes(t *testing.T) {
+	old := Spec{Mode: "daily", Slots: []Slot{{Time: "15:00"}}}
+	nxt := Spec{Mode: "daily", Slots: []Slot{{Time: "12:00"}}}
+	stale := taipei(2026, 12, 25, 15, 0)
+	got, ok, done, err := NextAfterEdit(old, nxt, "Mars/Olympus", "Asia/Taipei", taipei(2026, 12, 24, 10, 0), &stale, false, &DayDone{Date: "2026-12-24", Slots: []string{"15:00"}}, nil, pickLo)
+	if err != nil || !ok || !got.Equal(taipei(2026, 12, 24, 12, 0)) {
+		t.Fatalf("want today 12:00, got %v ok=%v err=%v", got, ok, err)
+	}
+	if done != nil {
+		t.Fatalf("invalid old tz must treat stored day state as empty, got %+v", done)
+	}
+}

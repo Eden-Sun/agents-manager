@@ -60,13 +60,15 @@ type SlotHit struct {
 }
 
 type RanOccurrence struct {
-	When  time.Time
-	Label string
+	When      time.Time
+	Label     string
+	CreatedAt time.Time
 }
 
 type DayDone struct {
 	Date  string   `json:"date"`
 	Slots []string `json:"slots"`
+	At    string   `json:"at,omitempty"`
 }
 
 type Picker func(lo, hi int64) int64
@@ -535,12 +537,28 @@ func NextExcludingDone(spec Spec, tzName string, after time.Time, done *DayDone,
 	return Hit{}, false, nil
 }
 
+func CheckTZ(tzName string) error {
+	_, err := parseTZ(tzName)
+	return err
+}
+
+func sameStartEnd(a, b Slot) bool {
+	if !sameTOD(a.Time, b.Time) {
+		return false
+	}
+	if a.Until == nil || b.Until == nil {
+		return a.Until == nil && b.Until == nil
+	}
+	return sameTOD(*a.Until, *b.Until)
+}
+
 func computeDone(oldSpec, newSpec Spec, oldTZ string, loc, oldLoc *time.Location, now, today time.Time, oldNextDue *time.Time, wasEnabled bool, stored *DayDone, ran []RanOccurrence) (map[int]bool, map[int]bool, *DayDone, error) {
 	oldSlots := slotList(oldSpec.Time, oldSpec.Slots)
 	newSlots := slotList(newSpec.Time, newSpec.Slots)
 	doneOld := map[int]bool{}
 	if oldSpec.Mode == "daily" || oldSpec.Mode == "weekly" {
-		if stored != nil && stored.Date == localDate(now, oldLoc).Format("2006-01-02") {
+		storedValid := stored != nil && oldLoc != nil && stored.Date == localDate(now, oldLoc).Format("2006-01-02")
+		if storedValid {
 			for _, st := range stored.Slots {
 				for i, s := range oldSlots {
 					if sameTOD(s.Time, st) {
@@ -550,8 +568,15 @@ func computeDone(oldSpec, newSpec Spec, oldTZ string, loc, oldLoc *time.Location
 				}
 			}
 		}
+		var threshold time.Time
+		if storedValid && stored.At != "" {
+			threshold, _ = time.Parse(time.RFC3339, stored.At)
+		}
 		for _, r := range ran {
 			if !localDate(r.When, loc).Equal(today) {
+				continue
+			}
+			if !threshold.IsZero() && !r.CreatedAt.After(threshold) {
 				continue
 			}
 			oldIdx := -1
@@ -562,7 +587,7 @@ func computeDone(oldSpec, newSpec Spec, oldTZ string, loc, oldLoc *time.Location
 				doneOld[oldIdx] = true
 			}
 		}
-		if wasEnabled && oldNextDue != nil {
+		if wasEnabled && oldLoc != nil && oldNextDue != nil {
 			for _, slot := range oldSlots {
 				sub := Spec{Mode: oldSpec.Mode, Weekdays: oldSpec.Weekdays, Holidays: oldSpec.Holidays, Time: slot.Time, Slots: []Slot{slot}}
 				hit, ok, herr := NextSlotAfterWith(sub, oldTZ, now, func(lo, hi int64) int64 { return lo })
@@ -597,7 +622,7 @@ func computeDone(oldSpec, newSpec Spec, oldTZ string, loc, oldLoc *time.Location
 	}
 	var doneOut *DayDone
 	if len(doneStarts) > 0 {
-		doneOut = &DayDone{Date: today.Format("2006-01-02"), Slots: doneStarts}
+		doneOut = &DayDone{Date: today.Format("2006-01-02"), Slots: doneStarts, At: now.Format(time.RFC3339)}
 	}
 	return doneOld, doneNew, doneOut, nil
 }
@@ -607,10 +632,7 @@ func DoneAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, o
 	if err != nil {
 		return nil, err
 	}
-	oldLoc, err := parseTZ(oldTZ)
-	if err != nil {
-		return nil, err
-	}
+	oldLoc, _ := parseTZ(oldTZ)
 	_, _, doneOut, err := computeDone(oldSpec, newSpec, oldTZ, loc, oldLoc, now, localDate(now, loc), oldNextDue, wasEnabled, stored, ran)
 	return doneOut, err
 }
@@ -631,10 +653,7 @@ func NextAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, o
 	if err != nil {
 		return time.Time{}, false, nil, err
 	}
-	oldLoc, err := parseTZ(oldTZ)
-	if err != nil {
-		return time.Time{}, false, nil, err
-	}
+	oldLoc, _ := parseTZ(oldTZ)
 	oldSlots := slotList(oldSpec.Time, oldSpec.Slots)
 	newSlots := slotList(newSpec.Time, newSpec.Slots)
 	today := localDate(now, loc)
@@ -642,6 +661,27 @@ func NextAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, o
 	doneOld, doneNew, doneOut, err := computeDone(oldSpec, newSpec, oldTZ, loc, oldLoc, now, today, oldNextDue, wasEnabled, stored, ran)
 	if err != nil {
 		return time.Time{}, false, nil, err
+	}
+	dueKept := false
+	dueOldIdx := -1
+	if dailyOld && wasEnabled && oldNextDue != nil && !oldNextDue.After(now) {
+		if oh, found, _ := SlotAt(oldSpec, oldTZ, *oldNextDue); found {
+			if oi := slotIndex(oldSlots, oh.Slot); oi >= 0 && !doneOld[oi] && specDayAllowed(newSpec, localDate(*oldNextDue, loc)) {
+				dueKept = true
+				dueOldIdx = oi
+			}
+		}
+	}
+	if dueKept && localDate(*oldNextDue, loc).Equal(today) {
+		doneOld[dueOldIdx] = true
+		doneNew = mapDoneSlots(oldSlots, newSlots, doneOld)
+		var doneStarts []string
+		for j, s := range newSlots {
+			if doneNew[j] {
+				doneStarts = append(doneStarts, s.Time)
+			}
+		}
+		doneOut = &DayDone{Date: today.Format("2006-01-02"), Slots: doneStarts, At: now.Format(time.RFC3339)}
 	}
 	var doneStarts []string
 	if doneOut != nil {
@@ -655,14 +695,6 @@ func NextAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, o
 		best, have = hit.When, true
 	}
 	if dailyOld && wasEnabled && oldNextDue != nil {
-		dueKept := false
-		if !oldNextDue.After(now) {
-			if oh, found, _ := SlotAt(oldSpec, oldTZ, *oldNextDue); found {
-				if oi := slotIndex(oldSlots, oh.Slot); oi >= 0 && !doneOld[oi] && specDayAllowed(newSpec, localDate(*oldNextDue, loc)) {
-					dueKept = true
-				}
-			}
-		}
 		if dueKept {
 			best, have = *oldNextDue, true
 		} else if nh, found, _ := SlotAt(newSpec, tzName, *oldNextDue); found {
@@ -670,7 +702,7 @@ func NextAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, o
 			unchanged := false
 			if idx >= 0 {
 				for _, os := range oldSlots {
-					if sameSlot(os, newSlots[idx]) {
+					if sameStartEnd(os, newSlots[idx]) {
 						unchanged = true
 						break
 					}

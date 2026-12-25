@@ -2,6 +2,7 @@ package schedules
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -348,7 +349,18 @@ func dayDoneOf(t *testing.T, store *db.CoreStore, id string) string {
 	if s.DayDone == nil {
 		return ""
 	}
-	return *s.DayDone
+	d := parseDayDone(s.DayDone)
+	if d == nil {
+		return *s.DayDone
+	}
+	out, err := json.Marshal(struct {
+		Date  string   `json:"date"`
+		Slots []string `json:"slots"`
+	}{Date: d.Date, Slots: d.Slots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 func TestPatchIntervalToDailySucceeds(t *testing.T) {
@@ -685,5 +697,68 @@ func TestPatchOnlyHolidaySetOnWorkdaySkipsToday(t *testing.T) {
 	patchOK(t, a, "s-hol2", PatchInput{Spec: &spec})
 	if got := nextDueOf(t, store, "s-hol2"); got != "2026-12-25T01:00:00.000Z" {
 		t.Fatalf("only-holiday set on a workday must skip today (next holiday is 12-25), got %s", got)
+	}
+}
+
+func TestPatchKeptDueSettlesMovedSlotThenMaterializeOnce(t *testing.T) {
+	a, r, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T01:00:10Z") }
+	next := "2026-12-24T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-due3", "daily", `{"mode":"daily","slots":[{"time":"09:00"},{"time":"15:00"}]}`, "Asia/Taipei", &next, 1)
+	spec := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "09:30"}, {Time: "15:00"}}}
+	patchOK(t, a, "s-due3", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-due3"); got != next {
+		t.Fatalf("kept due must remain next_due, got %s want %s", got, next)
+	}
+	if got := dayDoneOf(t, store, "s-due3"); got != `{"date":"2026-12-24","slots":["09:30"]}` {
+		t.Fatalf("kept due must settle mapped slot, day_done=%s", got)
+	}
+	s := getSched(t, store, "s-due3")
+	if err := r.Materialize(context.Background(), *s, "2026-12-24T01:00:20.000Z"); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextDueOf(t, store, "s-due3"); got != "2026-12-24T07:00:00.000Z" {
+		t.Fatalf("after kept run next must be today 15:00 (09:30 settled), got %s", got)
+	}
+	if got := scalarStr(t, store, "SELECT CAST(COUNT(*) AS TEXT) FROM schedule_occurrences WHERE schedule_id = 's-due3' AND status <> 'cancelled'"); got != "1" {
+		t.Fatalf("kept due must materialize exactly once, got %s occurrences", got)
+	}
+}
+
+func TestPatchInvalidNewTZIs400EnabledOrDisabled(t *testing.T) {
+	for _, enabled := range []int64{1, 0} {
+		a, _, store, _ := newAPI(t, apiSeed)
+		a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:00:00Z") }
+		next := "2026-12-24T01:00:00.000Z"
+		id := "s-badtz"
+		if enabled == 0 {
+			id = "s-badtz-off"
+		}
+		seedSchedSpec(t, store, id, "daily", `{"mode":"daily","time":"09:00"}`, "Asia/Taipei", &next, enabled)
+		bad := "Mars/Olympus"
+		_, e := a.Patch(context.Background(), id, PatchInput{TZ: &bad})
+		if e == nil || e.Status != 400 {
+			t.Fatalf("enabled=%d: want 400, got %+v", enabled, e)
+		}
+		if got := getSched(t, store, id).TZ; got != "Asia/Taipei" {
+			t.Fatalf("enabled=%d: tz must be unchanged after refusal, got %s", enabled, got)
+		}
+	}
+}
+
+func TestPatchInvalidStoredTZStaysEditableAndRepairable(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:00:00Z") }
+	next := "2026-12-23T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-oldbad", "daily", `{"mode":"daily","time":"09:00"}`, "Mars/Olympus", &next, 0)
+	name := "改名"
+	patchOK(t, a, "s-oldbad", PatchInput{Name: &name})
+	spec := SpecIn{Mode: "daily", Time: strPtr("10:00")}
+	tz := "Asia/Taipei"
+	patchOK(t, a, "s-oldbad", PatchInput{Spec: &spec, TZ: &tz})
+	on := true
+	patchOK(t, a, "s-oldbad", PatchInput{Enabled: &on})
+	if got := nextDueOf(t, store, "s-oldbad"); got != "2026-12-24T02:00:00.000Z" {
+		t.Fatalf("want today 10:00 +08 after repair, got %s", got)
 	}
 }

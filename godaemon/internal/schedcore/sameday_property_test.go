@@ -190,6 +190,7 @@ func randSpec(rng *rand.Rand) Spec {
 type simEvent struct {
 	at   time.Time
 	kind string
+	late bool
 }
 
 func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
@@ -206,8 +207,10 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 			nextID++
 		}
 		lastMapped := make([]time.Time, len(cur.Slots))
+		mappedOK := make([]bool, len(cur.Slots))
 		for i := range lastMapped {
 			lastMapped[i] = dayStart
+			mappedOK[i] = specDayAllowed(cur, dayStart)
 		}
 		ranIDs := map[int]bool{}
 		var occurrences []RanOccurrence
@@ -235,7 +238,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 					kind = "enable"
 					en = true
 				}
-				events = append(events, simEvent{at: dayStart.Add(time.Duration(m) * time.Minute), kind: kind})
+				events = append(events, simEvent{at: dayStart.Add(time.Duration(m) * time.Minute), kind: kind, late: rng.IntN(3) == 0})
 			}
 		}
 		fail := func(format string, args ...any) {
@@ -245,7 +248,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 		var disabledFor [][2]time.Time
 		var disabledSince time.Time
 		todayAllowed := func(spec Spec) bool { return spec.Holidays != "only" }
-		remap := func(nxt Spec, at time.Time) (newIdent []int, newMapped []time.Time, wantDone []string) {
+		remap := func(nxt Spec, at time.Time, extraDone int) (newIdent []int, newMapped []time.Time, newOK []bool, wantDone []string) {
 			curSlots := slotList(cur.Time, cur.Slots)
 			newSlots := slotList(nxt.Time, nxt.Slots)
 			doneOld := map[int]bool{}
@@ -254,14 +257,19 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 					doneOld[i] = true
 				}
 			}
+			if extraDone >= 0 {
+				doneOld[extraDone] = true
+			}
 			_, oldFromNew := oracleMap(curSlots, newSlots, doneOld)
 			newIdent = make([]int, len(newSlots))
 			newMapped = make([]time.Time, len(newSlots))
+			newOK = make([]bool, len(newSlots))
 			for j := range newSlots {
 				newMapped[j] = at
+				newOK[j] = specDayAllowed(nxt, localDate(at, loc))
 				if oi, mapped := oldFromNew[j]; mapped {
 					newIdent[j] = ident[oi]
-					if ranIDs[ident[oi]] {
+					if doneOld[oi] {
 						wantDone = append(wantDone, newSlots[j].Time)
 					}
 				} else {
@@ -269,7 +277,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 					nextID++
 				}
 			}
-			return newIdent, newMapped, wantDone
+			return newIdent, newMapped, newOK, wantDone
 		}
 		checkDone := func(doneOut *DayDone, want []string, what string) {
 			var got []string
@@ -302,7 +310,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 				fail("identity %d ran twice (due run at %v)", dueID, hit.When)
 			}
 			ranIDs[dueID] = true
-			occurrences = append(occurrences, RanOccurrence{When: hit.When, Label: dueLabel})
+			occurrences = append(occurrences, RanOccurrence{When: hit.When, Label: dueLabel, CreatedAt: at})
 			after := at
 			floor := hit.When.Add(time.Millisecond)
 			if sh, found, _ := SlotAt(cur, "Asia/Taipei", hit.When); found {
@@ -324,7 +332,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 			}
 			runReady := enabled && okHo
 			runToday := runReady && todayAllowed(cur) && localDate(hit.When, loc).Equal(today)
-			if ev != nil && (!runReady || !ev.at.After(hit.When)) {
+			if ev != nil && (!runReady || !ev.at.After(hit.When) || (ev.late && enabled && okHo)) {
 				events = events[1:]
 				at := ev.at
 				var oldNextDue *time.Time
@@ -356,7 +364,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 					if nerr != nil {
 						fail("enable: %v", nerr)
 					}
-					_, _, want := remap(cur, at)
+					_, _, _, want := remap(cur, at, -1)
 					checkDone(doneOut, want, "enable")
 					stored = doneOut
 					enabled = true
@@ -371,16 +379,27 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 					nxt := randSpec(rng)
 					oldSpec := cur
 					oldIdent := ident
-					ni, nm, want := remap(nxt, at)
+					extraDone := -1
+					if enabled && oldNextDue != nil && !oldNextDue.After(at) && todayAllowed(nxt) {
+						if oh, foundOh, _ := SlotAt(cur, "Asia/Taipei", *oldNextDue); foundOh {
+							if oi := slotIndex(slotList(cur.Time, cur.Slots), oh.Slot); oi >= 0 && !ranIDs[ident[oi]] {
+								extraDone = oi
+							}
+						}
+					}
+					ni, nm, nok, want := remap(nxt, at, extraDone)
 					if enabled {
 						nextT, found, doneOut, nerr := NextAfterEdit(cur, nxt, "Asia/Taipei", "Asia/Taipei", at, oldNextDue, true, stored, occurrences, pickLo)
 						if nerr != nil {
 							fail("edit: %v", nerr)
 						}
+						if extraDone >= 0 && (!found || !nextT.Equal(*oldNextDue)) {
+							fail("overdue run lost: want next=%v got found=%v next=%v", *oldNextDue, found, nextT)
+						}
 						checkDone(doneOut, want, "edit")
 						stored = doneOut
 						hit, okHo = Hit{When: nextT}, found
-						cur, ident, lastMapped = nxt, ni, nm
+						cur, ident, lastMapped, mappedOK = nxt, ni, nm, nok
 						processDue(at, oldSpec, oldIdent, oldNextDue)
 					} else {
 						doneOut, derr := DoneAfterEdit(cur, nxt, "Asia/Taipei", "Asia/Taipei", at, oldNextDue, false, stored, occurrences)
@@ -389,7 +408,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 						}
 						checkDone(doneOut, want, "disabled edit")
 						stored = doneOut
-						cur, ident, lastMapped = nxt, ni, nm
+						cur, ident, lastMapped, mappedOK = nxt, ni, nm, nok
 					}
 				}
 				continue
@@ -411,7 +430,7 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 				if id >= 0 {
 					ranIDs[id] = true
 				}
-				occurrences = append(occurrences, RanOccurrence{When: hit.When, Label: sh.Slot.Label})
+				occurrences = append(occurrences, RanOccurrence{When: hit.When, Label: sh.Slot.Label, CreatedAt: hit.When})
 				after := sh.End.Add(time.Millisecond)
 				if hit.When.After(after) {
 					after = hit.When
@@ -444,11 +463,11 @@ func TestSameDayEditsPropertyNoRepeatNoLoss(t *testing.T) {
 				endT := dayStart.Add(time.Duration(endMins) * time.Minute)
 				wasDisabled := false
 				for _, iv := range disabledFor {
-					if !endT.Before(iv[0]) && endT.Before(iv[1]) {
+					if !endT.Before(iv[0]) && !endT.After(iv[1]) {
 						wasDisabled = true
 					}
 				}
-				if endT.After(lastMapped[j]) && !wasDisabled {
+				if endT.After(lastMapped[j]) && !wasDisabled && mappedOK[j] {
 					fail("lost slot: identity %d slot %+v mapped at %v ends %v never ran", id, s, lastMapped[j], endT)
 				}
 			}

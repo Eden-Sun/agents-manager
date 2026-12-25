@@ -612,6 +612,12 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			}
 			specJSON = sj
 		}
+		if tz != cur.TZ {
+			if terr := schedcore.CheckTZ(tz); terr != nil {
+				apiErr = timeErr(terr)
+				return errAbort
+			}
+		}
 		enabled := cur.Enabled == 1
 		if in.Enabled != nil {
 			enabled = *in.Enabled
@@ -777,23 +783,24 @@ func parseDayDone(raw *string) *schedcore.DayDone {
 }
 
 func ranOccurrences(ctx context.Context, q db.CoreConn, scheduleID string) ([]schedcore.RanOccurrence, error) {
-	rows, err := q.QueryContext(ctx, "SELECT scheduled_for, slot_label FROM schedule_occurrences WHERE schedule_id = ? AND source = 'scheduled' AND status <> 'cancelled'", scheduleID)
+	rows, err := q.QueryContext(ctx, "SELECT scheduled_for, slot_label, created_at FROM schedule_occurrences WHERE schedule_id = ? AND source = 'scheduled' AND status <> 'cancelled'", scheduleID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []schedcore.RanOccurrence
 	for rows.Next() {
-		var when string
+		var when, created string
 		var label *string
-		if err := rows.Scan(db.StrictDests(&when, &label)...); err != nil {
+		if err := rows.Scan(db.StrictDests(&when, &label, &created)...); err != nil {
 			return nil, err
 		}
 		parsed, perr := time.Parse(time.RFC3339, when)
 		if perr != nil {
 			continue
 		}
-		out = append(out, schedcore.RanOccurrence{When: parsed, Label: deref(label)})
+		createdAt, _ := time.Parse(time.RFC3339, created)
+		out = append(out, schedcore.RanOccurrence{When: parsed, Label: deref(label), CreatedAt: createdAt})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
