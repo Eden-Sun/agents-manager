@@ -71,7 +71,7 @@ func wireRunners(c *core) error {
 		spawnGate:   relay.NewGate(),
 		quotaCache:  cache,
 		quota:       lateQuota{rt: &c.rt},
-		limits:      lateLimits{store: c.store, run: &c.run},
+		limits:      lateLimits{store: c.store, run: &c.run, onPhone: c.holds.OnPhone},
 	}
 	c.run.peers = runnersPeersOf(c)
 	c.run.quotaStore = quota.NewStore(c.dataRoot(), c.run.peers.quotaIDs, c.run.peers.quotaHosts, cache, func(kind string, payload map[string]any) {
@@ -152,8 +152,9 @@ func (q lateQuota) ClearLimit(ctx context.Context, key ports.QuotaKey) error {
 }
 
 type lateLimits struct {
-	store *db.CoreStore
-	run   *runnersWiring
+	store   *db.CoreStore
+	run     *runnersWiring
+	onPhone func(bot string) bool
 }
 
 func (l lateLimits) deps() (rq.ClearDeps, error) {
@@ -169,7 +170,7 @@ func (l lateLimits) deps() (rq.ClearDeps, error) {
 	case peers.judgeNoter == nil:
 		return rq.ClearDeps{}, runnersUnwired("the judge clear note")
 	}
-	return rq.ClearDeps{DB: l.store, Quotas: quotas, Push: peers.quotaPush, Judge: peers.judgeNoter, Ids: peers.quotaIDs}, nil
+	return rq.ClearDeps{DB: l.store, Quotas: quotas, Push: peers.quotaPush, Judge: peers.judgeNoter, Ids: peers.quotaIDs, OnPhone: l.onPhone}, nil
 }
 
 func (l lateLimits) bot(ctx context.Context, id ports.BotID) (db.Bot, error) {

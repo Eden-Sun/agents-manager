@@ -54,6 +54,8 @@ type Deps struct {
 	Agy        AgyAuth
 	Tasks      ports.BgTasks
 	Lifetime   context.Context
+
+	OnPhone func(bot string) bool
 }
 
 type Service struct{ d Deps }
@@ -94,6 +96,9 @@ func (s *Service) turnIdentity(ctx context.Context, bot db.Bot) (string, bool) {
 }
 
 func (s *Service) OnAuthFailure(ctx context.Context, bot db.Bot, fence *ports.HostFence) error {
+	if s.d.OnPhone != nil && s.d.OnPhone(bot.ID) {
+		return nil
+	}
 	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
 		return nil
 	}
@@ -135,6 +140,9 @@ func (s *Service) OnAuthFailure(ctx context.Context, bot db.Bot, fence *ports.Ho
 }
 
 func (s *Service) OnTurnOK(ctx context.Context, bot db.Bot, fence *ports.HostFence) error {
+	if s.d.OnPhone != nil && s.d.OnPhone(bot.ID) {
+		return nil
+	}
 	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
 		return nil
 	}

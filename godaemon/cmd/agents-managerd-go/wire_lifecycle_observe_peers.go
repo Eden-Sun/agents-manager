@@ -171,7 +171,7 @@ func (h *obsHooks) resolve() obsResolved {
 		if r.quotas == nil {
 			r.limits = obsNoLimits{}
 		} else {
-			r.limits = obsLimits{d: runquota.ClearDeps{DB: c.store, Quotas: r.quotas, Push: obsNoop{}, Judge: obsNoop{}, Ids: r.quotaIDs}}
+			r.limits = obsLimits{d: runquota.ClearDeps{DB: c.store, Quotas: r.quotas, Push: obsNoop{}, Judge: obsNoop{}, Ids: r.quotaIDs, OnPhone: c.holds.OnPhone}}
 		}
 	}
 	for _, name := range obsUnported {

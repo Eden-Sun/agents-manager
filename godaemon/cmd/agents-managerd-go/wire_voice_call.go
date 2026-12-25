@@ -25,7 +25,7 @@ var _ voicecall.Bots = voiceCallBots{}
 
 func (c *core) wireVoiceCalls(dataDir string) (*voicecall.Service, *voicecall.Phone) {
 	audio := voicecall.NewALSA(dataDir)
-	host := &phoneHost{c: c, audio: audio, env: voicecall.PhoneEnv(dataDir, voiceLoginDir())}
+	host := &phoneHost{c: c, audio: audio, audioReady: audio.Ready, env: voicecall.PhoneEnv(dataDir, voiceLoginDir())}
 	phone := voicecall.NewPhone(dataDir, host)
 	c.phone, c.phoneHost = phone, host
 	svc := &voicecall.Service{Bots: voiceCallBots{c}, Phone: phone, Audio: audio, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}

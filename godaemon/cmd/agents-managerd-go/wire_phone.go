@@ -44,9 +44,11 @@ type phoneHost struct {
 	audio *voicecall.ALSA
 	env   map[string]string
 
+	audioReady func() bool
+
 	mu      sync.Mutex
 	badFrom time.Time
-	badWhy  string
+	signOut bool
 }
 
 var _ voicecall.PhoneHost = (*phoneHost)(nil)
@@ -91,7 +93,7 @@ func (h *phoneHost) supported(bot db.Bot, host string, shared bool) bool {
 }
 
 func (h *phoneHost) notReady() *voicecall.Refusal {
-	if !h.audio.Ready() {
+	if !h.audioReady() {
 		return &voicecall.Refusal{Reason: voicecall.RefuseNoAudio}
 	}
 	st, err := os.Stat(filepath.Join(h.env[voicecall.EnvLogin], phoneCredentials))
@@ -103,17 +105,17 @@ func (h *phoneHost) notReady() *voicecall.Refusal {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.badWhy != "" && st.ModTime().Equal(h.badFrom) {
-		return &voicecall.Refusal{Reason: voicecall.RefuseLoginUnusable, Detail: h.badWhy}
+	if h.signOut && st.ModTime().Equal(h.badFrom) {
+		return &voicecall.Refusal{Reason: voicecall.RefuseLoginMissing}
 	}
 	return nil
 }
 
-func (h *phoneHost) noteLogin(why string) {
+func (h *phoneHost) noteLogin(signedOut bool) {
 	st, err := os.Stat(filepath.Join(h.env[voicecall.EnvLogin], phoneCredentials))
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.badWhy = why
+	h.signOut = signedOut
 	if err == nil {
 		h.badFrom = st.ModTime()
 	}
@@ -232,8 +234,6 @@ func (h *phoneHost) login(ctx context.Context, dir string, env map[string]string
 
 func sameVoiceLogin(voice, bot tools.ClaudeLogin) string {
 	switch {
-	case !voice.LoggedIn:
-		return "the voice login is signed out"
 	case voice.Expires == 0:
 		return "Claude Code did not say when the voice login expires, so it cannot be told apart from the bot's own login"
 	case bot != voice:
@@ -243,7 +243,8 @@ func sameVoiceLogin(voice, bot tools.ClaudeLogin) string {
 }
 
 func (h *phoneHost) CheckLogin(ctx context.Context, id string) *voicecall.Refusal {
-	if no := h.notReady(); no != nil && no.Reason != voicecall.RefuseLoginUnusable {
+	h.noteLogin(false)
+	if no := h.notReady(); no != nil {
 		return no
 	}
 	unusable := func(why string) *voicecall.Refusal {
@@ -261,11 +262,13 @@ func (h *phoneHost) CheckLogin(ctx context.Context, id string) *voicecall.Refusa
 	if err != nil {
 		return unusable(err.Error())
 	}
+	if !voice.LoggedIn {
+		h.noteLogin(true)
+		return &voicecall.Refusal{Reason: voicecall.RefuseLoginMissing}
+	}
 	if why := sameVoiceLogin(voice, voice); why != "" {
-		h.noteLogin(why)
 		return unusable(why)
 	}
-	h.noteLogin("")
 	env[voicecall.EnvLogin] = h.env[voicecall.EnvLogin]
 	mine, err := h.login(ctx, project.Path, env)
 	if err != nil {
@@ -345,6 +348,10 @@ func (h *phoneHost) SwitchOff(ctx context.Context, id, run, session string, forc
 	})
 	if waiting := phoneWaiting(err); waiting != "" {
 		return waiting, nil
+	}
+	var lc *ports.LcError
+	if errors.As(err, &lc) && lc.Body["reason"] == "restart_run_changed" {
+		return "", voicecall.ErrRunChanged
 	}
 	return "", err
 }

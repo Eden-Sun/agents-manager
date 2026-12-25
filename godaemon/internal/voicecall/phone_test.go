@@ -17,6 +17,7 @@ type fakePhoneHost struct {
 	on       *Refusal
 	onAfter  bool
 	voice    error
+	during   func()
 	waiting  string
 	offErr   error
 	startErr error
@@ -68,7 +69,12 @@ func (h *fakePhoneHost) SwitchOn(_ context.Context, _, from string, launching fu
 	return nil
 }
 
-func (h *fakePhoneHost) OnVoiceLogin(context.Context, string, string) error { return h.voice }
+func (h *fakePhoneHost) OnVoiceLogin(context.Context, string, string) error {
+	if h.during != nil {
+		h.during()
+	}
+	return h.voice
+}
 
 func (h *fakePhoneHost) SwitchOff(_ context.Context, _, run, session string, force bool) (string, error) {
 	h.mu.Lock()
@@ -381,4 +387,75 @@ func TestLeaveDuringACallReturnsOnlyAfterItEnded(t *testing.T) {
 	p.Exit("b1")
 	p.tick(context.Background())
 	settled(t, p, h)
+}
+
+func TestLeavingDuringTheSwitchNeverShowsPhoneModeOn(t *testing.T) {
+	h := newPhoneHost()
+	p := newPhone(t, h)
+	h.during = func() {
+		if !p.Leave("b1") || mode(p) != PhoneReturning {
+			t.Errorf("leaving during the switch: %s", mode(p))
+		}
+	}
+	if _, no := p.Enter(context.Background(), "b1"); no == nil || no.Reason != RefuseSwitching || mode(p) != PhoneReturning {
+		t.Fatalf("%+v, mode %s", no, mode(p))
+	}
+	h.set(func() { h.waiting = WaitWork })
+	p.tick(context.Background())
+	settled(t, p, h)
+	if h.did() != "check, on r0, off p1 s1, flush" {
+		t.Fatal(h.did())
+	}
+}
+
+func TestOnlyAStopByTheUserLeavesTheBotDown(t *testing.T) {
+	stopped := &PhoneBot{LastRun: "p1", LastState: "stopped"}
+	for _, c := range []struct {
+		name string
+		off  error
+		bot  *PhoneBot
+		want string
+	}{
+		{"the user stopped it while the return was starting", ErrRunChanged, stopped, "off p1 s1, flush, stopped"},
+		{"the return stopped it and failed", errors.New("boom"), stopped, "off p1 s1, start s1, flush"},
+	} {
+		h := newPhoneHost()
+		p := newPhone(t, h)
+		enter(t, p)
+		p.Exit("b1")
+		h.set(func() { h.offErr, h.log = c.off, nil })
+		p.Host = afterOff{h, func() { h.bot = c.bot }}
+		p.tick(context.Background())
+		p.mu.Lock()
+		p.retryAt = time.Time{}
+		p.mu.Unlock()
+		p.tick(context.Background())
+		settled(t, p, h)
+		if h.did() != c.want {
+			t.Errorf("%s: %s", c.name, h.did())
+		}
+	}
+	h := newPhoneHost()
+	p := newPhone(t, h)
+	enter(t, p)
+	p.markLeaving("b1")
+	h.set(func() { h.bot, h.log = stopped, nil })
+	next := &Phone{Dir: p.Dir, Host: h, mode: PhoneOff, wake: make(chan struct{}, 1)}
+	next.Load()
+	next.tick(context.Background())
+	settled(t, next, h)
+	if h.did() != "start s1, flush" {
+		t.Fatalf("a return cut off by a daemon stop: %s", h.did())
+	}
+}
+
+type afterOff struct {
+	*fakePhoneHost
+	then func()
+}
+
+func (h afterOff) SwitchOff(ctx context.Context, id, run, session string, force bool) (string, error) {
+	waiting, err := h.fakePhoneHost.SwitchOff(ctx, id, run, session, force)
+	h.set(h.then)
+	return waiting, err
 }

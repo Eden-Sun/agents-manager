@@ -36,6 +36,8 @@ const (
 	phoneSwitchMax = 2 * time.Minute
 )
 
+var ErrRunChanged = errors.New("the bot's run changed before the return began")
+
 var phoneRetries = []time.Duration{0, 5 * time.Second, 30 * time.Second}
 
 type PhoneBot struct {
@@ -69,6 +71,7 @@ type phoneState struct {
 	Run      string `json:"run"`
 	Session  string `json:"session"`
 	Switched bool   `json:"switched"`
+	Leaving  bool   `json:"leaving,omitempty"`
 }
 
 type Phone struct {
@@ -86,6 +89,7 @@ type Phone struct {
 	detail  string
 	calling bool
 	force   bool
+	leaving bool
 	tries   int
 	retryAt time.Time
 	wake    chan struct{}
@@ -116,7 +120,7 @@ func (p *Phone) Load() {
 		slog.Error("phone mode: the saved state cannot be read, so no bot was touched; restart the bot that was in phone mode normally, then remove this file", "file", p.path(), "error", err)
 		return
 	}
-	p.st, p.mode = &st, PhoneReturning
+	p.st, p.mode, p.leaving = &st, PhoneReturning, st.Leaving
 	p.Host.Hold(st.BotID, true, false)
 	slog.Info("phone mode: a bot was in phone mode when the daemon stopped; it goes back to normal", "bot", st.BotID, "run", st.Run)
 }
@@ -217,12 +221,20 @@ func (p *Phone) Enter(ctx context.Context, botID string) (string, *Refusal) {
 		p.Exit(botID)
 		return "", no
 	}
+	left := false
 	p.set(botID, func() {
-		p.st.Switched, p.mode = true, PhoneOn
+		p.st.Switched, left = true, p.force
+		if !left {
+			p.mode = PhoneOn
+		}
 		if err := p.saveLocked(); err != nil {
 			slog.Warn("phone mode: the record could not be updated", "bot", botID, "error", err)
 		}
 	})
+	if left {
+		p.Exit(botID)
+		return "", &Refusal{Reason: RefuseSwitching}
+	}
 	slog.Info("phone mode: on", "bot", botID, "from_run", bot.RunID, "run", runID)
 	return runID, nil
 }
@@ -251,7 +263,7 @@ func (p *Phone) claimNew(botID string) (phoneRun string, no *Refusal) {
 	case p.broken != "":
 		return "", &Refusal{RefuseStateUnreadable, p.broken}
 	case p.st == nil && !p.calling:
-		p.calling, p.force, p.tries, p.retryAt = true, false, 0, time.Time{}
+		p.calling, p.force, p.leaving, p.tries, p.retryAt = true, false, false, 0, time.Time{}
 		p.mode, p.waiting, p.detail = PhoneSwitching, "", ""
 		p.st = &phoneState{BotID: botID}
 		p.Host.Hold(botID, true, false)
@@ -319,7 +331,7 @@ func (p *Phone) tick(ctx context.Context) {
 		p.mu.Unlock()
 		return
 	}
-	st, force, stuck, tries := *p.st, p.force, p.mode == PhoneStuck, p.tries
+	st, force, stuck, leaving := *p.st, p.force, p.mode == PhoneStuck, p.leaving
 	p.mu.Unlock()
 	bot, err := p.Host.PhoneBot(ctx, st.BotID, st.Run)
 	if err != nil {
@@ -345,8 +357,16 @@ func (p *Phone) tick(ctx context.Context) {
 				p.mode = PhoneReturning
 			}
 		})
+		p.markLeaving(st.BotID)
 		waiting, err := p.Host.SwitchOff(ctx, st.BotID, st.Run, session, force)
+		if waiting != "" || errors.Is(err, ErrRunChanged) {
+			p.setLeaving(false)
+		} else if err != nil {
+			now, nerr := p.Host.PhoneBot(ctx, st.BotID, st.Run)
+			p.setLeaving(nerr != nil || now == nil || now.RunID != st.Run)
+		}
 		switch {
+		case errors.Is(err, ErrRunChanged):
 		case err != nil:
 			p.failed(st.BotID, err)
 		case waiting != "":
@@ -363,7 +383,7 @@ func (p *Phone) tick(ctx context.Context) {
 			return
 		}
 		p.finish("the bot already runs normally")
-	case tries == 0 && bot.LastState == "stopped" && bot.LastRun == st.Run:
+	case !leaving && bot.LastState == "stopped" && bot.LastRun == st.Run:
 		p.finish("the user stopped the bot")
 		p.Host.Stopped(st.BotID)
 	default:
@@ -377,6 +397,25 @@ func (p *Phone) tick(ctx context.Context) {
 			return
 		}
 		p.finish("restarted normally")
+	}
+}
+
+func (p *Phone) setLeaving(on bool) {
+	p.mu.Lock()
+	p.leaving = on
+	p.mu.Unlock()
+}
+
+func (p *Phone) markLeaving(botID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.leaving = true
+	if p.st == nil || p.st.Leaving {
+		return
+	}
+	p.st.Leaving = true
+	if err := p.saveLocked(); err != nil {
+		slog.Warn("phone mode: the record could not be updated", "bot", botID, "error", err)
 	}
 }
 

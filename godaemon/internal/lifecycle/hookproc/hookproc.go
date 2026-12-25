@@ -98,6 +98,7 @@ type Deps struct {
 	Relays         *agentrelay.Store
 	CacheClock     *cacheclock.Clock
 	AgyCompactions *statusline.Compactions
+	OnPhone        func(bot string) bool
 	Sessions       spawnhints.Sessions
 }
 
