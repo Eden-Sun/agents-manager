@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blockedKeyAction, passthroughLive, type BlockedKeyContext } from './blockedKeys.ts'
+import { blockedKeyAction, makePassthroughGate, passthroughLive, type BlockedKeyContext } from './blockedKeys.ts'
 import { isDangerousRmScreen } from './dangerousRm.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -85,4 +85,94 @@ test('桌機非模態：焦點在視窗外時按鍵一律留給瀏覽器，焦�
   }
   assert.equal(blockedKeyAction(ctx({ floating: true, inside: true, tag: 'pre', passthrough: true, key: '1' })), 'pane')
   assert.equal(blockedKeyAction(ctx({ floating: true, inside: true, tag: 'pre', key: 'Escape' })), 'close')
+})
+
+const flush = async () => {
+  for (let i = 0; i < 25; i++) await new Promise((r) => setTimeout(r, 2))
+}
+
+test('直通閘門：讀取進行中進來的一串按鍵，最多兩次讀、照順序一兩次送出', async () => {
+  const sends: string[][] = []
+  let reads = 0
+  const releaseFirst: Array<(v: boolean) => void> = []
+  const gate = makePassthroughGate({
+    readDangerous: () => {
+      reads += 1
+      if (reads === 1) {
+        return new Promise<boolean>((resolve) => {
+          releaseFirst.push(resolve)
+        })
+      }
+      return Promise.resolve(false)
+    },
+    send: (keys) => sends.push(keys),
+    notifyBlocked: () => assert.fail('安全時不該通知'),
+  })
+  const keys = Array.from({ length: 10 }, (_, i) => `k${i}`)
+  for (const k of keys) gate.push(k)
+  assert.equal(reads, 1, '同時只准一個讀取進行中')
+  releaseFirst[0]?.(false)
+  await flush()
+  assert.equal(reads, 2, '整串最多兩次讀')
+  assert.ok(sends.length <= 2, `送出次數 ${sends.length}`)
+  assert.deepEqual(sends.flat(), keys)
+})
+
+test('直通閘門：讀取中取消（關直通／關窗／換 bot），解完讀取也不送，之後的新按鍵照常', async () => {
+  const sends: string[][] = []
+  let deferred = true
+  const releases: Array<(v: boolean) => void> = []
+  const gate = makePassthroughGate({
+    readDangerous: () =>
+      deferred
+        ? new Promise<boolean>((resolve) => {
+            releases.push(resolve)
+          })
+        : Promise.resolve(false),
+    send: (keys) => sends.push(keys),
+    notifyBlocked: () => assert.fail('取消不該通知'),
+  })
+  gate.push('a')
+  gate.push('b')
+  gate.cancel()
+  releases[0]?.(false)
+  await flush()
+  assert.deepEqual(sends, [])
+
+  deferred = false
+  gate.push('c')
+  await flush()
+  assert.deepEqual(sends, [['c']])
+})
+
+test('直通閘門：讀取失敗或變成防誤刪框時整串不送、只通知一次，下一串再通知', async () => {
+  const sends: string[][] = []
+  let notices = 0
+  const resolvers: Array<{ resolve: (v: boolean) => void; reject: (e: unknown) => void }> = []
+  const gate = makePassthroughGate({
+    readDangerous: () =>
+      new Promise<boolean>((resolve, reject) => {
+        resolvers.push({ resolve, reject })
+      }),
+    send: (keys) => sends.push(keys),
+    notifyBlocked: () => {
+      notices += 1
+    },
+  })
+
+  gate.push('a')
+  gate.push('b')
+  gate.push('c')
+  assert.equal(resolvers.length, 1)
+  resolvers[0].reject(new Error('read failed'))
+  await flush()
+  assert.deepEqual(sends, [])
+  assert.equal(notices, 1)
+
+  gate.push('d')
+  assert.equal(resolvers.length, 2)
+  resolvers[1].resolve(true)
+  await flush()
+  assert.deepEqual(sends, [])
+  assert.equal(notices, 2)
 })

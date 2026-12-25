@@ -1,13 +1,13 @@
 import { useT } from '../lib/i18n'
 import { useCodexTerminalFooter } from '../hooks/useCodexTerminalFooter'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useChoiceMenu } from '../hooks/useChoiceMenu'
 import { usePendingQuestion } from '../hooks/usePendingQuestion'
 import { pendingAtOnScreen, questionVisibleOnScreen } from '../lib/pendingQuestion'
 import { PendingQuestionCard } from './PendingQuestionCard'
 import { herdrKeyFromEvent, KEYPAD, usePaneKeys } from '../hooks/usePaneKeys'
-import { blockedKeyAction, passthroughLive } from '../lib/blockedKeys'
+import { blockedKeyAction, makePassthroughGate, passthroughLive } from '../lib/blockedKeys'
 import { isDangerousRmScreen } from '../lib/dangerousRm'
 import { fitRules } from '../lib/termRules'
 import { reflowForPhone } from '../lib/termReflow'
@@ -34,8 +34,24 @@ export function BlockedModal({
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const [passthrough, setPassthrough] = useState(false)
   const { snap, err, refresh } = useTerminalSnapshot(botId, { source: 'visible', lines: 200 })
+  const readTerminal = useStore((s) => s.readTerminal)
+  const notify = useStore((s) => s.notify)
   const terminal = useCodexTerminalFooter(botId, snap)
   const press = usePaneKeys(botId, refresh)
+  const gate = useMemo(
+    () =>
+      makePassthroughGate({
+        readDangerous: async () => isDangerousRmScreen((await readTerminal(botId, 'visible', 200)).text),
+        send: (keys) => press(keys),
+        notifyBlocked: () =>
+          notify('error', t('畫面已變成防誤刪確認框，或讀不到畫面，這幾下按鍵沒有送出')),
+      }),
+    [botId, readTerminal, press, notify, t],
+  )
+  useEffect(() => {
+    if (!passthrough) gate.cancel()
+  }, [passthrough, gate])
+  useEffect(() => () => gate.cancel(), [gate])
   const menu = useChoiceMenu(botId, snap?.text)
   const dangerous = isDangerousRmScreen(snap?.text)
   const keysLive = passthroughLive(passthrough, dangerous)
@@ -89,11 +105,11 @@ export function BlockedModal({
       if (!key) return
       e.preventDefault()
       e.stopPropagation()
-      press([key])
+      gate.push(key)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [passthrough, press, phone])
+  }, [passthrough, press, phone, gate])
 
   const narrow = snap?.columns != null && snap.columns < READABLE_COLUMNS
 
