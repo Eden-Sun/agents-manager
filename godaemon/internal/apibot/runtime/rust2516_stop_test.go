@@ -198,7 +198,9 @@ func TestNativeShutdownAfterDeliveryCommitNeverReleasesRunner(t *testing.T) {
 	if err := result16(t, spawn, "native spawn"); err == nil {
 		t.Fatal("a shutdown after the delivery commit must not admit the turn")
 	}
-	g.waitOwnerExit(key16)
+	if g.rt.RegistryActive("r") || g.rt.ControlCount() != 0 {
+		t.Fatal("the unstarted runner is joined and its control removed")
+	}
 	if prov.sends.Load() != 0 || tools.Load() != 0 || g.text("SELECT status FROM turns WHERE id='t'") == "completed" {
 		t.Fatal("the runner is never released")
 	}

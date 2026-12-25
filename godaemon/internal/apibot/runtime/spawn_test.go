@@ -365,9 +365,8 @@ func TestSpawnNativeWithAFailedDeliveryCommitCancelsBeforeAnyModelCall(t *testin
 	if prov.sends.Load() != 0 {
 		t.Fatal("no model call without a committed delivery")
 	}
-	st := g.waitJoined(key)
-	if st.completion != CompletionCancelled {
-		t.Fatalf("%+v", st)
+	if g.rt.ControlCount() != 0 || g.rt.RegistryActive("r") {
+		t.Fatal("the unstarted runner must leave no control behind")
 	}
 	if g.scalar("SELECT count(*) FROM messages WHERE role='assistant'") != "0" {
 		t.Fatal("an unaccepted native turn must not settle")
@@ -546,11 +545,10 @@ func TestSpawnFailingAfterTheHandoverRestoresThePreviousOwner(t *testing.T) {
 	if after := g.scalar("SELECT owner_turn_id||'/'||generation||'/'||revision||'/'||checkpoint_json FROM api_bot_sessions"); after != before {
 		t.Fatalf("the session must be back at its previous owner:\n%s\n%s", before, after)
 	}
-	if p.failed.Load() != 1 {
-		t.Fatalf("the pending turn must be failed once: %d", p.failed.Load())
+	if got := g.scalar("SELECT status||'|'||delivery||'|'||start_error FROM turns WHERE id='t2'"); got != "failed|failed|api_spawn_failed" {
+		t.Fatalf("the pending turn must be failed: %s", got)
 	}
 	p.openai, p.attaches = false, nil
-	g.exec("UPDATE turns SET status='failed',delivery='failed' WHERE id='t2'")
 	g.turn("t3", "in_flight", "ok")
 	k3 := FullKey{BotID: "b", RunID: "r", TurnID: "t3"}
 	if err := g.rt.Spawn(context.Background(), p, k3); err != nil {
@@ -566,17 +564,20 @@ func TestSpawnFailingAfterAFreshSessionRemovesIt(t *testing.T) {
 	g := newRig(t, nil)
 	p := newSpawnPorts(g, &spawnProvider{replies: []core.Response{answer("one")}})
 	p.openai, p.attaches = true, []Attachment{{}}
+	g.exec("UPDATE turns SET delivery='pending' WHERE id='t'")
 	if err := g.rt.Spawn(context.Background(), p, key); !errors.Is(err, stop.APIUpstream) {
 		t.Fatalf("%v", err)
 	}
-	if g.scalar("SELECT count(*) FROM api_bot_sessions") != "0" || p.failed.Load() != 1 {
-		t.Fatalf("the unused session must be removed and the turn failed: %d", p.failed.Load())
+	if g.scalar("SELECT count(*) FROM api_bot_sessions") != "0" || g.scalar("SELECT status FROM turns WHERE id='t'") != "failed" {
+		t.Fatal("the unused session must be removed and the turn failed")
 	}
+	g.turn("t2", "in_flight", "ok")
 	p.openai, p.attaches = false, nil
-	if err := g.rt.Spawn(context.Background(), p, key); err != nil {
+	k2 := FullKey{BotID: "b", RunID: "r", TurnID: "t2"}
+	if err := g.rt.Spawn(context.Background(), p, k2); err != nil {
 		t.Fatalf("a later turn must start a session: %v", err)
 	}
-	if st := g.waitJoined(key); !st.JoinedOK() || st.completion != CompletionCompleted {
+	if st := g.waitJoined(k2); !st.JoinedOK() || st.completion != CompletionCompleted {
 		t.Fatalf("%d %v", st.completion, st.err)
 	}
 }

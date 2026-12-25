@@ -37,13 +37,14 @@ type Runtime struct {
 	sessions    map[string]SessionCursor
 	quarantine  map[string]*tag
 	notes       map[FullKey]*turnNotes
+	undos       map[FullKey]*spawnUndo
 }
 
 func New(c Config) *Runtime {
 	r := &Runtime{
 		store: c.Store, registry: c.Registry, shutdown: c.Shutdown, gate: c.Gate, joinTimeout: c.ShutdownJoinTimeout, race: c.Race,
 		bots: newGateTable[string](), runs: newGateTable[RunKey](),
-		controls: map[FullKey]*controlRecord{}, sessions: map[string]SessionCursor{}, quarantine: map[string]*tag{}, notes: map[FullKey]*turnNotes{},
+		controls: map[FullKey]*controlRecord{}, sessions: map[string]SessionCursor{}, quarantine: map[string]*tag{}, notes: map[FullKey]*turnNotes{}, undos: map[FullKey]*spawnUndo{},
 	}
 	if r.registry == nil {
 		r.registry = core.NewAPIBotRegistry()

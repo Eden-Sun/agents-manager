@@ -278,8 +278,12 @@ type RunSpec struct {
 }
 
 type Installed struct {
-	Cancel func()
-	Joined *joinCell
+	Cancel   func()
+	Joined   *joinCell
+	key      FullKey
+	identity *tag
+	prior    *FullKey
+	replaced *controlRecord
 }
 
 func (i Installed) Wait(ctx context.Context) (JoinState, error) {
@@ -315,13 +319,28 @@ func (r *Runtime) Install(spec RunSpec) (Installed, error) {
 	}
 	cell := newJoinCell()
 	id := &tag{}
+	inst := Installed{Cancel: ticket.Cancel, Joined: cell, key: spec.Key, identity: id}
 	if spec.Prior != nil {
+		inst.prior, inst.replaced = &spec.Prior.Key, r.controls[spec.Prior.Key]
 		delete(r.controls, spec.Prior.Key)
 	}
 	r.controls[spec.Key] = &controlRecord{identity: id, cancel: ticket.Cancel, joined: cell}
 	r.mu.Unlock()
 	r.startOwner(spec, ticket, cell, id)
-	return Installed{Cancel: ticket.Cancel, Joined: cell}, nil
+	return inst, nil
+}
+
+func (r *Runtime) uninstall(inst Installed) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec, ok := r.controls[inst.key]
+	if !ok || rec.identity != inst.identity {
+		return
+	}
+	delete(r.controls, inst.key)
+	if inst.prior != nil {
+		r.controls[*inst.prior] = inst.replaced
+	}
 }
 
 type ticketResult struct {

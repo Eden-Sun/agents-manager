@@ -1156,17 +1156,22 @@ func APIBotCheckpointRaw(ctx context.Context, s *CoreStore, f Fence) (string, er
 
 const apiBotUnstartedOwner = " WHERE id=? AND bot_id=? AND owner_run_id=? AND owner_turn_id=? AND generation=? AND retired_at IS NULL AND NOT EXISTS(SELECT 1 FROM api_bot_join_receipts j WHERE j.session_id=api_bot_sessions.id AND j.turn_id=api_bot_sessions.owner_turn_id) AND NOT EXISTS(SELECT 1 FROM api_bot_attempts a WHERE a.session_id=api_bot_sessions.id AND a.turn_id=api_bot_sessions.owner_turn_id)"
 
-func APIBotRevertOwner(ctx context.Context, s *CoreStore, cur Fence, prev *Fence, prevCheckpoint string) (bool, error) {
+func APIBotRevertOwnerOn(ctx context.Context, q CoreConn, cur Fence, prev *Fence, prevCheckpoint string) (reverted, already bool, err error) {
 	var n int64
-	err := s.Write(ctx, func(q CoreConn) error {
-		var err error
-		if prev == nil {
-			n, err = execN(ctx, q, "DELETE FROM api_bot_sessions"+apiBotUnstartedOwner, cur.Session, cur.Bot, cur.Run, cur.Turn, cur.Generation)
-			return err
-		}
+	if prev == nil {
+		n, err = execN(ctx, q, "DELETE FROM api_bot_sessions"+apiBotUnstartedOwner, cur.Session, cur.Bot, cur.Run, cur.Turn, cur.Generation)
+	} else {
 		n, err = execN(ctx, q, "UPDATE api_bot_sessions SET owner_run_id=?,owner_turn_id=?,generation=?,revision=?,checkpoint_json=?"+apiBotUnstartedOwner,
 			prev.Run, prev.Turn, prev.Generation, prev.Revision, prevCheckpoint, cur.Session, cur.Bot, cur.Run, cur.Turn, cur.Generation)
-		return err
-	})
-	return n == 1, err
+	}
+	if err != nil || n == 1 {
+		return n == 1, false, err
+	}
+	if prev == nil {
+		already, err = scanExists(ctx, q, "SELECT NOT EXISTS(SELECT 1 FROM api_bot_sessions WHERE id=?)", cur.Session)
+	} else {
+		already, err = scanExists(ctx, q, "SELECT EXISTS(SELECT 1 FROM api_bot_sessions WHERE id=? AND bot_id=? AND owner_run_id=? AND owner_turn_id=? AND generation=? AND revision=? AND retired_at IS NULL)",
+			prev.Session, prev.Bot, prev.Run, prev.Turn, prev.Generation, prev.Revision)
+	}
+	return false, already, err
 }

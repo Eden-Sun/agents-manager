@@ -29,12 +29,19 @@ func newProd47(t *testing.T) *prod47 {
 	fake := &portstest.FakeAPIHTTP{Handle: func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(prodTextReply47))}, nil
 	}}
-	prod, err := NewProduction(ProductionDeps{Runtime: g.rt, Store: g.store, Clock: portstest.NewFakeClock(1_700_000_000_000), HTTP: fake,
+	out := &prod47{rig16: g, http: fake}
+	out.wire()
+	return out
+}
+
+func (g *prod47) wire() {
+	g.t.Helper()
+	prod, err := NewProduction(ProductionDeps{Runtime: g.rt, Store: g.store, Clock: portstest.NewFakeClock(1_700_000_000_000), HTTP: g.http,
 		Events: &eventLog{}, Sink: portstest.NewFakeEventSink(nil), Env: &fakeEnv{limits: testLimits(), key: runner.FixedKey("synthetic-first")}})
 	if err != nil {
-		t.Fatal(err)
+		g.t.Fatal(err)
 	}
-	return &prod47{rig16: g, http: fake, pr: g.prompterOn(prod)}
+	g.pr = g.prompterOn(prod)
 }
 
 func (g *prod47) completed(turn string) {

@@ -104,6 +104,10 @@ func (a APIBots) BeginStop(ctx context.Context, key stop.APIRunKey, mode stop.AP
 	if r.ShuttingDown() {
 		return stop.APIBeginStopResult{}, stop.APIBusy
 	}
+	if err := r.settleUndos(merged, key.BotID); err != nil {
+		slog.Warn("API bot stop refused: a failed spawn is not undone yet", "bot", key.BotID, "run", key.RunID)
+		return stop.APIBeginStopResult{}, stop.APIStorage
+	}
 	return a.BeginTx(ctx, key, mode, r.shutdown.Done())
 }
 
