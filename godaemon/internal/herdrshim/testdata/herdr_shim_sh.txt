@@ -693,20 +693,26 @@ am_agent_start() {
                 --no-daemon) _has_no_daemon=1 ;;
             esac
         elif [ "$_named" = 0 ]; then
+            _skip_name=0
             case "$_prev" in
-                --kind | --pane | --timeout) : ;;
-                *)
-                    case "$_a" in
-                        --) _stop=1 ;;
-                        -*) : ;;
-                        *)
-                            _a=$(am_child_name "$_a") || exit $?
-                            _child_name=$_a
-                            _named=1
-                            ;;
+                -*)
+                    case "$_prev" in
+                        *=*) ;;
+                        *) _skip_name=1 ;;
                     esac
                     ;;
             esac
+            if [ "$_skip_name" = 0 ]; then
+                case "$_a" in
+                    --) _stop=1 ;;
+                    -*) : ;;
+                    *)
+                        _a=$(am_child_name "$_a") || exit $?
+                        _child_name=$_a
+                        _named=1
+                        ;;
+                esac
+            fi
         else
             case "$_a" in
                 --) _stop=1 ;;
@@ -1078,12 +1084,10 @@ am_reexport_env_before_start() {
     _ckind=${5:-}
     [ -n "$_pane" ] || return 0
     _body=""
-    _line=""
     if [ -n "${_AM_CHILD_SPAWN_ID:-}" ] && [ -n "${_AM_CHILD_TOKEN:-}" ]; then
         _body="export AM_CHILD_SPAWN_ID='${_AM_CHILD_SPAWN_ID}'
 export AM_CHILD_TOKEN='${_AM_CHILD_TOKEN}'
 "
-        _line="export AM_CHILD_SPAWN_ID='${_AM_CHILD_SPAWN_ID}'; export AM_CHILD_TOKEN='${_AM_CHILD_TOKEN}'; "
     fi
     for _k in $AM_RESERVED_ENV_KEYS AM_INSTANCE AM_DATA_DIR; do
         case "$_k" in AM_CHILD_SPAWN_ID|AM_CHILD_TOKEN) [ -z "${_AM_CHILD_SPAWN_ID:-}" ] || continue ;; esac
@@ -1096,7 +1100,6 @@ export AM_CHILD_TOKEN='${_AM_CHILD_TOKEN}'
         _esc=$(printf '%s' "$_v" | sed "s/'/'\\\\''/g")
         _body="${_body}export $_k='$_esc'
 "
-        _line="${_line}export $_k='$_esc'; "
     done
     if [ -n "$_acct_key" ]; then
         _v=$(am_kv_get "$_acct_kv" "$_acct_key")
@@ -1104,11 +1107,9 @@ export AM_CHILD_TOKEN='${_AM_CHILD_TOKEN}'
             _esc=$(printf '%s' "$_v" | sed "s/'/'\\\\''/g")
             _body="${_body}export $_acct_key='$_esc'
 "
-            _line="${_line}export $_acct_key='$_esc'; "
         else
             _body="${_body}unset $_acct_key
 "
-            _line="${_line}unset $_acct_key; "
         fi
     fi
     if [ "$_ckind" = muse ]; then
@@ -1128,7 +1129,6 @@ export AM_CHILD_TOKEN='${_AM_CHILD_TOKEN}'
                 _esc=$(printf '%s' "$_mc" | sed "s/'/'\\\\''/g")
                 _body="${_body}export XDG_CONFIG_HOME='$_esc'
 "
-                _line="${_line}export XDG_CONFIG_HOME='$_esc'; "
             fi
         else
             _md=""
@@ -1137,23 +1137,19 @@ export AM_CHILD_TOKEN='${_AM_CHILD_TOKEN}'
             _esc=$(printf '%s' "$_md" | sed "s/'/'\\\\''/g")
             _body="${_body}export XDG_DATA_HOME='$_esc'
 "
-            _line="${_line}export XDG_DATA_HOME='$_esc'; "
         elif [ -n "$_acct_key" ]; then
             _body="${_body}unset XDG_DATA_HOME
 "
-            _line="${_line}unset XDG_DATA_HOME; "
         fi
         _body="${_body}unset CLAUDE_CONFIG_DIR CODEX_HOME
 export MUSE_NO_AUTO_UPDATE=1
 "
-        _line="${_line}unset CLAUDE_CONFIG_DIR CODEX_HOME; export MUSE_NO_AUTO_UPDATE=1; "
     fi
     if [ "$_ckind" = claude ] && [ "${AM_MODEL:-}" = "muse-ember-1.1-api" ] && [ "${6:-}" != "muse-ember-1.1-api" ] && [ "${6:-}" != "muse-ember-1.1" ]; then
         _meta_unset="ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL ENABLE_TOOL_SEARCH ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_CUSTOM_HEADERS CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY"
         [ -n "$_acct_key" ] || _meta_unset="$_meta_unset CLAUDE_CONFIG_DIR"
         _body="${_body}unset $_meta_unset
 "
-        _line="${_line}unset $_meta_unset; "
     fi
     if [ "${7:-}" = "strip-anthropic" ]; then
         _strip_keys="ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_API_KEY ANTHROPIC_CUSTOM_HEADERS CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY CLAUDE_CODE_SUBAGENT_MODEL ENABLE_TOOL_SEARCH"
@@ -1162,14 +1158,12 @@ export MUSE_NO_AUTO_UPDATE=1
         done
         _body="${_body}unset $_strip_keys
 "
-        _line="${_line}unset $_strip_keys; "
     fi
     _v=$(am_child_of_value)
     if [ -n "$_v" ]; then
         _esc=$(printf '%s' "$_v" | sed "s/'/'\\\\''/g")
         _body="${_body}export AM_CHILD_OF='$_esc'
 "
-        _line="${_line}export AM_CHILD_OF='$_esc'; "
     fi
     [ -n "$_body" ] || return 0
     # #389：整串 export 一行行打進 pane 會灌滿終端畫面（沒 hook 的 bot 靠快照補回覆也會讀到）。
@@ -1179,6 +1173,7 @@ export MUSE_NO_AUTO_UPDATE=1
     case "$_dir" in
         *scratchpad* | */outbox/* | */outbox) _dir=/tmp ;;
     esac
+    find "${_dir%/}/" -maxdepth 1 -type f -name 'am-env.*' -user "$(id -un)" -mmin +60 -exec rm -f {} \; 2>/dev/null || :
     _f=$(umask 077; mktemp "${_dir%/}/am-env.XXXXXX" 2>/dev/null) || _f=""
     if [ -n "$_f" ] && printf '%s' "$_body" > "$_f" 2>/dev/null; then
         chmod 600 "$_f" 2>/dev/null
@@ -1189,12 +1184,8 @@ export MUSE_NO_AUTO_UPDATE=1
         return 75
     fi
     [ -z "$_f" ] || rm -f "$_f"
-    if [ -n "${_AM_CHILD_TOKEN:-}" ]; then
-        printf 'agents-manager: 無法安全注入 child 憑證，拒絕啟動\n' >&2
-        return 75
-    fi
-    am_herdr pane send-text "$_pane" "$_line
-" >/dev/null 2>&1
+    printf 'agents-manager: 無法安全注入憑證，拒絕啟動\n' >&2
+    return 75
 }
 
 # 寫給 daemon 問過、但**不能**直送的結果（issue #143）：講明原因、不碰 pane，明確失敗讓寄件端重試。
@@ -1207,7 +1198,7 @@ am_announce_refuse() {
 # 使用者打的字（2026-09-30 使用者）。改寫一則報備進自己 bot 目錄的 hook spool，daemon 收 hook 時一起收。
 # 寫不了（沒有目錄、沒有 python3）就算了，照舊直送：標不出來源不是送不出去的理由。
 am_daemon_base() {
-    if [ -n "${AM_DAEMON_URL:-}" ]; then printf '%s' "$AM_DAEMON_URL"; elif [ -n "${AM_PORT:-}" ]; then printf 'http://127.0.0.1:%s' "$AM_PORT"; else return 1; fi
+    if [ -n "${AM_DAEMON_URL:-}" ]; then printf '%s' "${AM_DAEMON_URL%/}"; elif [ -n "${AM_PORT:-}" ]; then printf 'http://127.0.0.1:%s' "$AM_PORT"; else return 1; fi
 }
 
 am_agent_prompt() {
