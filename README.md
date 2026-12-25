@@ -156,6 +156,18 @@ scripts/check.sh changed    # verify what changed relative to origin/main
 
 See [`docs/FRONTEND.md`](docs/FRONTEND.md), [`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md), and [`docs/BUILD-CACHE.md`](docs/BUILD-CACHE.md).
 
+## Why Rust first, then Go
+
+AG Man's daemon was written in Rust from the first commit on 2026-09-05. Rust gave us a single executable with the web UI built in, and a compiler that rejects code that forgets to handle a possible state.
+
+As the project grew to about 450,000 lines of Rust, building it became the bottleneck. Many agents work on this repository in parallel, each in its own worktree, and every build cost time, memory, and disk space. We also kept fixing stack overflows caused by large async functions.
+
+The daemon mostly waits on sockets, subprocesses, and SQLite, so it didn't need Rust's runtime speed. On the same 16-core machine, a full daemon build went from about 7 minutes in Rust to about 30 seconds in Go, and peak build memory from about 3.4 GB to 1 GB. The Rust figures come from earlier records, so treat the gap as approximate.
+
+The trade-off is that Go's compiler catches less. We make up for some of that with `go vet`, `staticcheck`, `exhaustive`, and race tests.
+
+Work on the Go version began on 2026-12-07. It took over production on 2026-12-12 and shipped in v0.4.0 on 2026-12-21. The last Rust version is kept on the [`rust-legacy`](https://github.com/Eden-Sun/agents-manager/tree/rust-legacy) branch.
+
 ## Documentation
 
 | Document | Contents |

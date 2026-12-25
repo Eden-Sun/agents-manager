@@ -157,6 +157,18 @@ scripts/check.sh changed    # origin/main との差分のみ検証
 
 詳細は [`docs/FRONTEND.md`](docs/FRONTEND.md)、[`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md)、[`docs/BUILD-CACHE.md`](docs/BUILD-CACHE.md) を参照してください。
 
+## 最初は Rust、その後 Go に移行した理由
+
+AG Man の daemon は、2026-09-05 の最初のコミットから Rust で書かれていました。Rust のおかげで Web UI を内蔵した単一の実行ファイルで配布でき、状態の処理漏れもコンパイル時に検出できました。
+
+コードが約 45 万行に増えると、ビルドがボトルネックになりました。このリポジトリでは多数のエージェントがそれぞれの worktree で並行して開発しており、ビルドのたびに時間、メモリ、ディスク容量を消費します。大きな async 関数によるスタックオーバーフローも繰り返し修正していました。
+
+daemon の処理の大半はソケット、子プロセス、SQLite の待ち時間なので、Rust の実行速度は必要ありませんでした。同じ 16 コアのマシンで、daemon のフルビルドは Rust の約 7 分から Go の約 30 秒に、ビルド時のメモリ使用量のピークは約 3.4 GB から 1 GB に減りました。Rust の数値は過去の記録によるため、差はおおよその目安です。
+
+その代わり、Go のコンパイラが検出できる誤りは少なくなります。その一部を `go vet`、`staticcheck`、`exhaustive`、競合検出テストで補っています。
+
+Go 版は 2026-12-07 に着手し、2026-12-12 に本番環境を引き継ぎ、2026-12-21 に v0.4.0 としてリリースしました。最後の Rust 版は [`rust-legacy`](https://github.com/Eden-Sun/agents-manager/tree/rust-legacy) ブランチに残しています。
+
 ## ドキュメント
 
 | ドキュメント | 内容 |

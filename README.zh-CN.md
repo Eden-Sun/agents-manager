@@ -157,6 +157,18 @@ scripts/check.sh changed    # 只验证相对于 origin/main 的改动
 
 详见 [`docs/FRONTEND.md`](docs/FRONTEND.md)、[`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md) 与 [`docs/BUILD-CACHE.md`](docs/BUILD-CACHE.md)。
 
+## 为什么先用 Rust，后来改用 Go
+
+AG Man 的 daemon 从 2026-09-05 的第一个 commit 起就用 Rust 编写。Rust 让我们只需要一个内嵌网页界面的可执行文件，漏处理某种状态的代码也无法通过编译。
+
+项目增长到约 45 万行 Rust 之后，构建成了瓶颈。这个仓库有许多 agent 同时开发，各用各的 worktree，每次构建都要花时间、内存和磁盘空间。大型 async 函数造成的栈溢出，也让我们修了好几次。
+
+daemon 大部分时间都在等 socket、子进程和 SQLite，用不到 Rust 的运行速度。在同一台 16 核机器上，daemon 的完整构建从 Rust 的约 7 分钟降到 Go 的约 30 秒，构建时的内存峰值从约 3.4 GB 降到 1 GB。Rust 的数字取自之前的记录，差距请视为概略值。
+
+代价是 Go 编译器能拦下的错误比较少。我们用 `go vet`、`staticcheck`、`exhaustive` 和竞态测试补上一部分。
+
+Go 版在 2026-12-07 动工，2026-12-12 接管正式环境，2026-12-21 随 v0.4.0 发布。最后的 Rust 版保留在 [`rust-legacy`](https://github.com/Eden-Sun/agents-manager/tree/rust-legacy) 分支。
+
 ## 文档索引
 
 | 文档 | 内容 |
