@@ -732,6 +732,10 @@
   cursor: pointer;
 }
 
+.quota-pop-row:has(> .quota-pop-head.two-switch) {
+  cursor: default;
+}
+
 .quota-pop-row.pinned {
   box-shadow: inset 3px 0 0 var(--accent);
   padding-left: 6px;
@@ -1010,6 +1014,16 @@
   .quota-pop .quota-pop-line {
     font-size: 13px;
     gap: 10px;
+  }
+
+  .quota-pop .quota-pop-line .quota-reset {
+    flex: none;
+    width: 7.8em;
+  }
+
+  .quota-pop .quota-pool-full {
+    min-width: 2.8em;
+    text-align: right;
   }
 
   .quota-pop .quota-bar {

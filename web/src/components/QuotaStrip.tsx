@@ -697,7 +697,9 @@ function Gauge({
   const poolWinPart = (name: string, p: PoolWindow | null) => {
     if (!p) return null
     const left = msUntil(p.window.resets_at, now)
-    return `${name} ${fmtPct(p.pct, hit)}%${left !== null ? `（${t('{name} 還有 {back} 重置', { name, back: fmtLeft(left) })}）` : ''}`
+    return left !== null
+      ? t('{win} {pct}%（還有 {back} 重置）', { win: name, pct: fmtPct(p.pct, hit), back: fmtLeft(left) })
+      : `${name} ${fmtPct(p.pct, hit)}%`
   }
   const poolCardTitle = (pl: ClaudeGptPool) =>
     [poolWinPart('5h', pl.five), poolWinPart('7d', pl.week)].filter((s): s is string => s !== null).join(' · ')
@@ -710,8 +712,9 @@ function Gauge({
   const exhausted = isQuotaExhausted(exhaustedMap, quotaEntryKey(host, entry.kind, entry.identity))
   const withOff = exhausted ? `${title}${t('（已用盡，縮成小符號貼在最右邊）')}` : title
   const blocked = q?.limit_hit ?? null
+  const poolSep = t('；')
   const poolAccessible = agyPoolCards.length
-    ? `；${agyPoolCards.map((c) => `${c.label}：${poolCardTitle(c.pool)}`).join('；')}`
+    ? poolSep + agyPoolCards.map((c) => t('{label}：{detail}', { label: c.label, detail: poolCardTitle(c.pool) })).join(poolSep)
     : ''
   const accessibleTitle = `${
     focused
