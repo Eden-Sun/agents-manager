@@ -59,6 +59,7 @@ export function setTranslation(id: string, e: TranslationEntry) {
     const oldest = entries.keys().next().value
     if (oldest === undefined) break
     entries.delete(oldest)
+    autoTried.delete(oldest)
   }
   emit()
 }
