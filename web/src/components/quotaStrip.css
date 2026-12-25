@@ -1012,6 +1012,16 @@
     gap: 10px;
   }
 
+  .quota-pop .quota-pop-line .quota-reset {
+    flex: none;
+    width: 7.8em;
+  }
+
+  .quota-pop .quota-pool-full {
+    min-width: 2.8em;
+    text-align: right;
+  }
+
   .quota-pop .quota-bar {
     height: 10px;
   }

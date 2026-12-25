@@ -1,5 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { act, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { sharedMock, virtualMockTime } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
@@ -197,4 +198,19 @@ it('手機 Claude 與 Codex 不變：仍是單窗緊縮列，沒有小卡', asyn
     assert.ok(codex, 'codex 格在')
     assert.equal(codex.querySelector('.quota-mobile-pool'), null)
   })
+})
+
+test('手機 ≤640px：popover 重置時間欄固定寬度，量表與 % 欄對齊（CSS）', () => {
+  const css = readFileSync(new URL('./quotaStrip.css', import.meta.url), 'utf8')
+  const phoneIdx = css.indexOf('.quota-pop .quota-pop-line {', css.indexOf('.quota-pop {'))
+  assert.ok(phoneIdx > 0, '手機 popover 規則在')
+  const block = css.slice(phoneIdx, phoneIdx + 3000)
+  const ruleIdx = block.indexOf('.quota-pop .quota-pop-line .quota-reset')
+  assert.ok(ruleIdx >= 0, '手機有 .quota-pop .quota-pop-line .quota-reset 規則')
+  const rule = block.slice(ruleIdx, block.indexOf('}', ruleIdx))
+  assert.match(rule, /width:\s*7\.8em/, '重置時間欄固定 7.8em（最長「23 小時 59 分」101px，英文最長 95px）')
+  const pctIdx = block.indexOf('.quota-pop .quota-pool-full')
+  assert.ok(pctIdx >= 0, '手機有 .quota-pop .quota-pool-full 規則')
+  const pctRule = block.slice(pctIdx, block.indexOf('}', pctIdx))
+  assert.match(pctRule, /min-width:\s*2\.8em/, '池子 % 欄固定寬度右對齊，量表起訖對齊')
 })
