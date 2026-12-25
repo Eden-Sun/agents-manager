@@ -1,6 +1,7 @@
 import type { OccurrenceStatus, Schedule, ScheduleOccurrence } from '../api/schedules'
 import { getLang, intlLocale, msg, t, tr } from '../lib/i18n'
 import { formatDuration, totalDurationMs } from './duration'
+import { holidaysLabel } from './holidays'
 
 const DUE_OPTIONS: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
 
@@ -172,17 +173,19 @@ export function whenText(iso: string, tz: string, now: Date = new Date()): strin
 }
 
 export function cadenceText(s: Schedule): string {
-  const spec = (s.spec ?? {}) as { time?: string; at?: string; every_secs?: number; weekdays?: number[]; slots?: { time?: string; until?: string | null }[] }
+  const spec = (s.spec ?? {}) as { time?: string; at?: string; every_secs?: number; weekdays?: number[]; slots?: { time?: string; until?: string | null }[]; holidays?: unknown }
   if (s.mode === 'interval') return t('每 {d}', { d: formatDuration((spec.every_secs ?? 0) * 1000) })
   if (s.mode === 'once') return String(spec.at ?? '').replace('T', ' ')
   const slots = (spec.slots ?? []).filter((x) => x.time)
   const list = slots.length ? slots : [{ time: spec.time, until: null }]
   const times = list.map((x) => (x.time && x.until ? `${clockHm(x.time)}–${clockHm(x.until)}` : clockHm(x.time ?? ''))).join('、')
+  const h = holidaysLabel(spec.holidays)
+  const suffix = h ? ` · ${h}` : ''
   if (s.mode === 'weekly') {
     const days = [...(spec.weekdays ?? [])].sort((a, b) => a - b).map(weekdayName).join(getLang() === 'en' ? ', ' : '、')
-    return t('每週{days} {times}', { days, times })
+    return `${t('每週{days} {times}', { days, times })}${suffix}`
   }
-  return t('每天 {times}', { times })
+  return `${t('每天 {times}', { times })}${suffix}`
 }
 
 function openRunning(o: ScheduleOccurrence, liveTurnStatus: string | undefined): boolean {
@@ -220,8 +223,10 @@ export function scheduleRowLines(s: Schedule, liveTurnStatus: string | undefined
     next = { text: t('已完成，沒有下一次'), title: t('已完成，沒有下一次') }
   } else {
     const when = whenText(s.next_due, s.tz, now)
-    const text = random.length ? `${when}${t('（隨機）')}` : when
-    const tip = [formatZoned(s.next_due, s.tz, random.length > 0), random.length ? t('隨機區間 {r}', { r: rangeText }) : ''].filter(Boolean).join(' · ')
+    const holidayTag = holidaysLabel((s.spec as { holidays?: unknown } | null)?.holidays)
+    const baseText = random.length ? `${when}${t('（隨機）')}` : when
+    const text = holidayTag ? `${baseText} · ${holidayTag}` : baseText
+    const tip = [formatZoned(s.next_due, s.tz, random.length > 0), random.length ? t('隨機區間 {r}', { r: rangeText }) : '', holidayTag].filter(Boolean).join(' · ')
     next = { label: t('下次'), text, title: tip }
   }
 

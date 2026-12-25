@@ -651,3 +651,51 @@
 .schedule-editor .schedule-from-base {
   align-items: flex-start;
 }
+
+.schedule-editor .schedule-holidays {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+}
+
+.schedule-editor .schedule-holidays-info {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+
+.schedule-editor .schedule-holidays-status {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.schedule-editor .schedule-holidays-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.schedule-editor .schedule-holidays-reset {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.schedule-editor .schedule-holidays-warn {
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+}
