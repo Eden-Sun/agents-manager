@@ -664,15 +664,19 @@ func NextAfterEdit(oldSpec, newSpec Spec, oldTZ, tzName string, now time.Time, o
 	}
 	dueKept := false
 	dueOldIdx := -1
-	if dailyOld && wasEnabled && oldNextDue != nil && !oldNextDue.After(now) {
+	if dailyOld && wasEnabled && oldNextDue != nil && !oldNextDue.After(now) && specDayAllowed(newSpec, localDate(*oldNextDue, loc)) {
+		dueKept = true
 		if oh, found, _ := SlotAt(oldSpec, oldTZ, *oldNextDue); found {
-			if oi := slotIndex(oldSlots, oh.Slot); oi >= 0 && !doneOld[oi] && specDayAllowed(newSpec, localDate(*oldNextDue, loc)) {
-				dueKept = true
-				dueOldIdx = oi
+			if oi := slotIndex(oldSlots, oh.Slot); oi >= 0 {
+				if doneOld[oi] {
+					dueKept = false
+				} else {
+					dueOldIdx = oi
+				}
 			}
 		}
 	}
-	if dueKept && localDate(*oldNextDue, loc).Equal(today) {
+	if dueKept && dueOldIdx >= 0 && localDate(*oldNextDue, loc).Equal(today) {
 		doneOld[dueOldIdx] = true
 		doneNew = mapDoneSlots(oldSlots, newSlots, doneOld)
 		var doneStarts []string

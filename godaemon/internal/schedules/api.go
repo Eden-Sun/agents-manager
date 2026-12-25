@@ -643,6 +643,10 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 					oldNextDue = &parsed
 				}
 			}
+			if terr := schedcore.CheckTZ(tz); terr != nil {
+				apiErr = timeErr(terr)
+				return errAbort
+			}
 			doneOut, derr := schedcore.DoneAfterEdit(oldSpec, spec, cur.TZ, tz, now, oldNextDue, true, parseDayDone(cur.DayDone), ran)
 			if derr != nil {
 				return derr
@@ -667,6 +671,10 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 				if parsed, perr := time.Parse(time.RFC3339, *cur.NextDue); perr == nil {
 					oldNextDue = &parsed
 				}
+			}
+			if terr := schedcore.CheckTZ(tz); terr != nil {
+				apiErr = timeErr(terr)
+				return errAbort
 			}
 			doneOut, derr := schedcore.DoneAfterEdit(oldSpec, spec, cur.TZ, tz, now, oldNextDue, false, parseDayDone(cur.DayDone), ran)
 			if derr != nil {
