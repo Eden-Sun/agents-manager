@@ -178,7 +178,6 @@ func (c *core) assignPollRunPeers() {
 	p.RetainRuns = house.RetainRuns
 	p.SweepChildAlerts = house.SweepChildAlerts
 	p.ClearTurnError = effects.ClearTurnError
-	p.ObserveClaudeScreen = effects.ObserveClaudeScreen
 	p.ObserveCompaction = effects.ObserveCompaction
 	p.CaptureUsageNotices = effects.CaptureUsageNotices
 	p.TryFallback = w.fallback.TryFallback

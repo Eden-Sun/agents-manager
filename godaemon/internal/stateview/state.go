@@ -23,7 +23,6 @@ type SleepMarker struct {
 
 type Config struct {
 	CreateRequestIDs map[string]string
-	AutoLowPriority  func(botID string, role *string) bool
 	Identities       any
 }
 
@@ -53,7 +52,6 @@ type Sources interface {
 	PolicyRevNow(ctx context.Context, bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool)
 	LaunchStale(bot db.Bot, run db.Run) bool
 	Deferred(botID string) bool
-	LowPriority(botID string) any
 	ClusterNames(projectID string, bots []db.Bot, runs map[string]db.Run) map[string]string
 	Turbo(ctx context.Context, bot db.Bot, run *db.Run) (effectiveModel, state any)
 	GitHub(ctx context.Context, projectID string) any
@@ -342,10 +340,6 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	if m, ok := in.rs.marks[bot.ID]; ok {
 		readMark = MarkJSON(m)
 	}
-	autoLow := false
-	if in.cfg.AutoLowPriority != nil {
-		autoLow = in.cfg.AutoLowPriority(bot.ID, bot.Role)
-	}
 	for k, v := range map[string]any{
 		"id":                bot.ID,
 		"project_id":        bot.ProjectID,
@@ -364,8 +358,6 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 		"lamp":              Lamp(botConnected, run),
 		"unread":            in.rs.unread[bot.ID],
 		"read_mark":         readMark,
-		"auto_low_priority": autoLow,
-		"low_priority":      src.LowPriority(bot.ID),
 		"scheduled":         in.rs.scheduled[bot.ID],
 	} {
 		out[k] = v

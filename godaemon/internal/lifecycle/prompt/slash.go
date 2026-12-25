@@ -930,10 +930,6 @@ func (s *Slash) Login(ctx context.Context, botID string) (LoginOut, error) {
 	return s.gatedTyping(ctx, botID, LoginSlashCommand, "login_unsupported", "in-session login command")
 }
 
-func (s *Slash) LowPriority(ctx context.Context, botID string) (LoginOut, error) {
-	return s.gatedTyping(ctx, botID, LowPriorityCommand, "low_priority_unsupported", "/low-priority command")
-}
-
 func (s *Slash) Compact(ctx context.Context, botID string, expectedRunID *string) (LoginOut, error) {
 	g, ctx, cancel, err := s.lock(ctx, botID)
 	if err != nil {

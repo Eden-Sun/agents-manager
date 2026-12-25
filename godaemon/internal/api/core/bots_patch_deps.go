@@ -46,7 +46,6 @@ type BotPatch struct {
 	InjectHooks     *bool
 	AutoApprove     *bool
 	ManagerUse      *bool
-	AutoLowPriority *bool
 	Track           **string
 	RuntimeOverride **runtimepolicy.RuntimeSettings
 }

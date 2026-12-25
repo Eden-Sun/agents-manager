@@ -14,7 +14,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
@@ -157,7 +156,6 @@ func (s apiStateSources) config() (stateview.Config, error) {
 		return stateview.Config{}, err
 	}
 	requests := map[string]string{}
-	auto := map[string]*bool{}
 	for _, p := range cfg.Projects {
 		for _, b := range p.Bots {
 			if b.ID == nil {
@@ -166,14 +164,10 @@ func (s apiStateSources) config() (stateview.Config, error) {
 			if b.CreateRequestID != nil {
 				requests[*b.ID] = *b.CreateRequestID
 			}
-			if _, seen := auto[*b.ID]; !seen {
-				auto[*b.ID] = b.AutoLowPriority
-			}
 		}
 	}
 	return stateview.Config{
 		CreateRequestIDs: requests,
-		AutoLowPriority:  func(botID string, role *string) bool { return lowpriority.AutoEnabled(auto[botID], role) },
 		Identities:       identitiesJSON(cfg.Identities),
 	}, nil
 }
@@ -371,15 +365,6 @@ func (s apiStateSources) LaunchStale(bot db.Bot, run db.Run) bool { return launc
 
 func (s apiStateSources) Deferred(botID string) bool {
 	return s.c.lcSend.send.Deferred.IsDeferred(botID)
-}
-
-func (s apiStateSources) LowPriority(botID string) any {
-	st := lowpriority.StateOf(botID)
-	var until any
-	if st.Until != nil {
-		until = *st.Until
-	}
-	return map[string]any{"active": st.ActiveAt(db.Now()), "until": until, "waiting": st.Waiting, "exhausted": st.Exhausted}
 }
 
 func (s apiStateSources) ClusterNames(projectID string, bots []db.Bot, runs map[string]db.Run) map[string]string {

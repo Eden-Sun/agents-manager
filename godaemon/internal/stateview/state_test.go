@@ -183,7 +183,7 @@ func TestTheStateDocumentHasRustsFieldSet(t *testing.T) {
 	if got := strings.Join(keys(project), ","); got != "bots,deputy,github,handed_off_to,host,id,label,mode,path,role_policy,specialist_dispatch,workspace_id" {
 		t.Fatalf("project keys = %s", got)
 	}
-	want := "agent_name,args,asleep,auto_approve,auto_low_priority,autostart,cluster,create_request_id,cwd,daemon_url_pending,effective_model,effort,env,fast,herdr_session,id,identity,inject_hooks,kind,lamp,limit_hit,live_apply_deferred,low_priority,managed_by,manager_use,model,name,needs_restart,parent_bot_id,persona,policy_pending,preview,primary,primary_position,project_id,queued_turn,queued_turns,read_mark,role,role_pending,run,runtime_override,runtime_role_policy,scheduled,share_enabled,share_profile,track,turbo,unread"
+	want := "agent_name,args,asleep,auto_approve,autostart,cluster,create_request_id,cwd,daemon_url_pending,effective_model,effort,env,fast,herdr_session,id,identity,inject_hooks,kind,lamp,limit_hit,live_apply_deferred,managed_by,manager_use,model,name,needs_restart,parent_bot_id,persona,policy_pending,preview,primary,primary_position,project_id,queued_turn,queued_turns,read_mark,role,role_pending,run,runtime_override,runtime_role_policy,scheduled,share_enabled,share_profile,track,turbo,unread"
 	if got := strings.Join(keys(botByID(t, st, bot)), ","); got != want {
 		t.Fatalf("bot keys =\n%s\nwant\n%s", got, want)
 	}

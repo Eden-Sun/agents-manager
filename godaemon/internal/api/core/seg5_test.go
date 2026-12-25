@@ -119,7 +119,7 @@ func TestOnlyTheUserOrAFleetOperatorTouchesEnvAndOnlyTheUserTouchesIdentityAndRo
 	}
 	_, err = e.patchAs(user, "b1", `{"env":{},"env_merge":{}}`)
 	wantLc(t, err, ports.LcBad, "")
-	for _, body := range []string{`{"identity":"cc1"}`, `{"role":"executor"}`, `{"manager_use":false}`, `{"track":"x"}`, `{"auto_low_priority":true}`} {
+	for _, body := range []string{`{"identity":"cc1"}`, `{"role":"executor"}`, `{"manager_use":false}`, `{"track":"x"}`} {
 		_, err := e.patchAs(asBot("op"), "b1", body)
 		wantLc(t, err, ports.LcForbidden, "user_only")
 	}
@@ -170,8 +170,6 @@ func TestAChildBotIsPatchedInTheDBDirectly(t *testing.T) {
 	}
 	_, err = e.patchAs(user, "k1", `{"role":"manager"}`)
 	wantLc(t, err, ports.LcBad, "")
-	_, err = e.patchAs(user, "k1", `{"auto_low_priority":true}`)
-	wantLc(t, err, ports.LcBad, "")
 	if _, err := e.patchAs(user, "k1", `{"primary":true}`); err != nil || *e.col("k1", "is_primary") != "1" {
 		t.Fatal(err)
 	}
@@ -180,7 +178,7 @@ func TestAChildBotIsPatchedInTheDBDirectly(t *testing.T) {
 func TestPrimaryIsDBOnlyAndNeverRidesAlongAConfigWrite(t *testing.T) {
 	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
-	for _, body := range []string{`{"primary":true,"name":"x"}`, `{"primary":true,"manager_use":false}`, `{"primary":true,"auto_low_priority":true}`} {
+	for _, body := range []string{`{"primary":true,"name":"x"}`, `{"primary":true,"manager_use":false}`} {
 		_, err := e.patchAs(user, "b1", body)
 		wantLc(t, err, ports.LcBad, "")
 		if *e.col("b1", "is_primary") != "0" || len(e.cfg.botPatches) != 0 {

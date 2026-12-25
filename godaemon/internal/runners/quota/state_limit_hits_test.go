@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -63,11 +62,6 @@ INSERT INTO runs (id, bot_id, state, started_at, runtime_model) VALUES ('active-
 			"remote1/codex":  {LimitHit: &qm.LimitHit{Message: "expired fixture", Until: &expired}},
 			"remote1/claude": {LimitHit: &qm.LimitHit{Message: "Fable fixture", Until: &future, Bucket: &fable}},
 		},
-	}
-	lowpriority.MarkStarted("hit", &future, now)
-	t.Cleanup(func() { lowpriority.MarkStopped("hit") })
-	if !lowpriority.LetsThrough("hit", &five, "2026-12-12T00:00:00.000Z") {
-		t.Fatal("fixture is not in the low-priority window")
 	}
 	bots := []db.Bot{{ID: "none", Kind: "agy"}, {ID: "hit", Kind: "grok"}, {ID: "opus", Kind: "claude", Model: &fable}, {ID: "b1", Kind: "codex"}}
 	for _, tc := range []struct {

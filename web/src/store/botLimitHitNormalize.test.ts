@@ -37,7 +37,7 @@ test('toBotLimitHit：型別不對整筆給 null，不把任意物件塞進 stor
   assert.equal(toBotLimitHit({ message: 'x', until: { at: 'now' } }), null)
   const parsed = toBotLimitHit({ ...HIT, bucket: 'five_hour', extra: { deep: [1, 2] } })
   assert.deepEqual(parsed, { ...HIT, bucket: 'five_hour' })
-  assert.ok(parsed && !('extra' in parsed), '只留 message、until 與 bucket（低優先權按鈕要看桶）')
+  assert.ok(parsed && !('extra' in parsed), '只留 message、until 與 bucket')
   assert.deepEqual(toBotLimitHit({ ...HIT, bucket: 3 }), HIT, 'bucket 不是字串就不帶')
 })
 

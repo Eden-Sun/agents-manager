@@ -3597,7 +3597,6 @@ function applyLocalBotPatch(bot: Bot, input: PatchBotInput, res: PatchBotResult)
   if (input.identity !== undefined) next.identity = input.identity
   if (input.env !== undefined) next.env = input.env
   if (input.primary !== undefined) next.primary = input.primary
-  if (input.auto_low_priority !== undefined) next.auto_low_priority = input.auto_low_priority
   if (input.runtime_override !== undefined) next.runtime_override = input.runtime_override
   if (res.live_apply?.deferred) next.live_apply_deferred = true
   return next

@@ -21,7 +21,7 @@ func TestScheduleAndOccurrenceScansRejectBlobAndBadUTF8LikeSqlx(t *testing.T) {
 		bad  []int
 		scan func(*sql.Row) error
 	}{
-		{"schedule", "'s1','p1','b1','name','prompt','once','UTC','{}',NULL,1,0,'none',0,0,0,0,0,1,NULL,NULL,'t','t',NULL", []int{3, 7, 9},
+		{"schedule", "'s1','p1','b1','name','prompt','once','UTC','{}',NULL,1,0,'none',0,0,0,0,0,1,NULL,NULL,'t','t',NULL,NULL", []int{3, 7, 9},
 			func(r *sql.Row) error { _, err := scanSchedule(r); return err }},
 		{"occurrence", "'o1','s1','schedule','t',0,'b1','prompt',NULL,NULL,'pending',NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL,'t','t'", []int{6, 9, 22},
 			func(r *sql.Row) error { _, err := scanOccurrence(r); return err }},

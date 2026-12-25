@@ -98,6 +98,14 @@ type API struct {
 	runner *Runner
 	host   Host
 	base   *BaseService
+	Now    func() time.Time
+}
+
+func (a *API) clockNow() time.Time {
+	if a.Now != nil {
+		return a.Now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 func (a *API) SetBase(b *BaseService) { a.base = b }
@@ -494,7 +502,7 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 		return nil, e
 	}
 	defer unlock()
-	now := time.Now().UTC()
+	now := a.clockNow()
 	nowS := db.Now()
 	var revoked *Withdrawn
 	var patched *Schedule
@@ -604,6 +612,12 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			}
 			specJSON = sj
 		}
+		if tz != cur.TZ {
+			if terr := schedcore.CheckTZ(tz); terr != nil {
+				apiErr = timeErr(terr)
+				return errAbort
+			}
+		}
 		enabled := cur.Enabled == 1
 		if in.Enabled != nil {
 			enabled = *in.Enabled
@@ -611,18 +625,104 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 		contentChanged := name != cur.Name || prompt != cur.Prompt || tz != cur.TZ || notify != cur.Notify ||
 			specJSON != cur.SpecJSON || botChanged
 		disabling := cur.Enabled == 1 && !enabled
-		if (contentChanged || disabling) && open != nil {
+		if (disabling || botChanged) && open != nil {
 			if revoked, err = WithdrawOpenTx(ctx, q, cur.ID, "排程已停用或已修改", nowS); err != nil {
 				return err
 			}
 		}
 		nextDue := cur.NextDue
+		dayDoneVal := cur.DayDone
+		if disabling && (spec.Mode == "daily" || spec.Mode == "weekly") && (oldSpec.Mode == "daily" || oldSpec.Mode == "weekly") {
+			ran, rerr := ranOccurrences(ctx, q, cur.ID)
+			if rerr != nil {
+				return rerr
+			}
+			var oldNextDue *time.Time
+			if cur.NextDue != nil {
+				if parsed, perr := time.Parse(time.RFC3339, *cur.NextDue); perr == nil {
+					oldNextDue = &parsed
+				}
+			}
+			doneOut, derr := schedcore.DoneAfterEdit(oldSpec, spec, cur.TZ, tz, now, oldNextDue, true, parseDayDone(cur.DayDone), ran)
+			if derr != nil {
+				return derr
+			}
+			dayDoneVal = nil
+			if doneOut != nil {
+				enc, merr := serdejson.MarshalSortedString(doneOut)
+				if merr != nil {
+					return merr
+				}
+				dayDoneVal = &enc
+			}
+		} else if disabling {
+			dayDoneVal = nil
+		} else if !enabled && (specJSON != cur.SpecJSON || tz != cur.TZ) && (spec.Mode == "daily" || spec.Mode == "weekly") && (oldSpec.Mode == "daily" || oldSpec.Mode == "weekly") {
+			ran, rerr := ranOccurrences(ctx, q, cur.ID)
+			if rerr != nil {
+				return rerr
+			}
+			var oldNextDue *time.Time
+			if cur.NextDue != nil {
+				if parsed, perr := time.Parse(time.RFC3339, *cur.NextDue); perr == nil {
+					oldNextDue = &parsed
+				}
+			}
+			doneOut, derr := schedcore.DoneAfterEdit(oldSpec, spec, cur.TZ, tz, now, oldNextDue, false, parseDayDone(cur.DayDone), ran)
+			if derr != nil {
+				return derr
+			}
+			dayDoneVal = nil
+			if doneOut != nil {
+				enc, merr := serdejson.MarshalSortedString(doneOut)
+				if merr != nil {
+					return merr
+				}
+				dayDoneVal = &enc
+			}
+		} else if !enabled && (specJSON != cur.SpecJSON || tz != cur.TZ) {
+			dayDoneVal = nil
+		}
 		if enabled {
-			if contentChanged || cur.Enabled == 0 {
-				first, found, err := schedcore.ValidateAndFirst(spec, tz, now)
-				if err != nil {
-					apiErr = timeErr(err)
+			wasEnabled := cur.Enabled == 1
+			specOrTZChanged := specJSON != cur.SpecJSON || tz != cur.TZ
+			if specOrTZChanged || !wasEnabled {
+				if _, _, verr := schedcore.ValidateAndFirst(spec, tz, now); verr != nil {
+					apiErr = timeErr(verr)
 					return errAbort
+				}
+				var first time.Time
+				var found bool
+				dayDoneVal = nil
+				if (spec.Mode == "daily" || spec.Mode == "weekly") && (oldSpec.Mode == "daily" || oldSpec.Mode == "weekly") {
+					ran, rerr := ranOccurrences(ctx, q, cur.ID)
+					if rerr != nil {
+						return rerr
+					}
+					var oldNextDue *time.Time
+					if cur.NextDue != nil {
+						if parsed, perr := time.Parse(time.RFC3339, *cur.NextDue); perr == nil {
+							oldNextDue = &parsed
+						}
+					}
+					var doneOut *schedcore.DayDone
+					first, found, doneOut, err = schedcore.NextAfterEdit(oldSpec, spec, cur.TZ, tz, now, oldNextDue, wasEnabled, parseDayDone(cur.DayDone), ran, nil)
+					if err != nil {
+						return err
+					}
+					if doneOut != nil {
+						enc, merr := serdejson.MarshalSortedString(doneOut)
+						if merr != nil {
+							return merr
+						}
+						dayDoneVal = &enc
+					}
+				} else {
+					first, found, err = schedcore.ValidateAndFirst(spec, tz, now)
+					if err != nil {
+						apiErr = timeErr(err)
+						return errAbort
+					}
 				}
 				nextDue = nil
 				if found {
@@ -636,10 +736,15 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			generation++
 		}
 		if _, err := q.ExecContext(ctx,
-			`UPDATE schedules SET name = ?, prompt = ?, bot_id = ?, mode = ?, tz = ?, spec_json = ?, next_due = ?, enabled = ?, generation = ?, notify = ?, clear_after = ?, from_base = ?, retry_count = ?, retry_interval_mins = ?, retry_deadline_mins = ?, updated_at = ? WHERE id = ?`,
+			`UPDATE schedules SET name = ?, prompt = ?, bot_id = ?, mode = ?, tz = ?, spec_json = ?, next_due = ?, enabled = ?, generation = ?, notify = ?, clear_after = ?, from_base = ?, retry_count = ?, retry_interval_mins = ?, retry_deadline_mins = ?, updated_at = ?, day_done = ? WHERE id = ?`,
 			name, prompt, botID, mode, tz, specJSON, nextDue, boolInt(enabled), generation, notify, boolInt(clearAfter), boolInt(fromBase),
-			retryCount, retryInterval, retryDeadline, nowS, cur.ID); err != nil {
+			retryCount, retryInterval, retryDeadline, nowS, dayDoneVal, cur.ID); err != nil {
 			return err
+		}
+		if generation != cur.Generation {
+			if _, err := q.ExecContext(ctx, "UPDATE schedule_occurrences SET generation = ? WHERE schedule_id = ? AND status IN ('pending','queued')", generation, cur.ID); err != nil {
+				return err
+			}
 		}
 		s, err := GetSchedule(ctx, q, cur.ID)
 		if err != nil || s == nil {
@@ -663,6 +768,43 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 		a.ensureBase(patched.BotID, patched.ProjectID)
 	}
 	a.announce(ctx, head.ProjectID, head.ID)
+	return out, nil
+}
+
+func parseDayDone(raw *string) *schedcore.DayDone {
+	if raw == nil || *raw == "" {
+		return nil
+	}
+	var d schedcore.DayDone
+	if err := serdejson.UnmarshalStringWithOptions(*raw, &d, specOpts); err != nil {
+		return nil
+	}
+	return &d
+}
+
+func ranOccurrences(ctx context.Context, q db.CoreConn, scheduleID string) ([]schedcore.RanOccurrence, error) {
+	rows, err := q.QueryContext(ctx, "SELECT scheduled_for, slot_label, created_at FROM schedule_occurrences WHERE schedule_id = ? AND source = 'scheduled' AND status <> 'cancelled'", scheduleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []schedcore.RanOccurrence
+	for rows.Next() {
+		var when, created string
+		var label *string
+		if err := rows.Scan(db.StrictDests(&when, &label, &created)...); err != nil {
+			return nil, err
+		}
+		parsed, perr := time.Parse(time.RFC3339, when)
+		if perr != nil {
+			continue
+		}
+		createdAt, _ := time.Parse(time.RFC3339, created)
+		out = append(out, schedcore.RanOccurrence{When: parsed, Label: deref(label), CreatedAt: createdAt})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

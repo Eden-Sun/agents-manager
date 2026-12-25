@@ -131,7 +131,6 @@ POST /api/bots/{}/interrupt
 POST /api/bots/{}/keep-warm/skip
 POST /api/bots/{}/keys
 POST /api/bots/{}/login
-POST /api/bots/{}/low-priority
 POST /api/bots/{}/member
 POST /api/bots/{}/pane/move-to-tab
 POST /api/bots/{}/preview

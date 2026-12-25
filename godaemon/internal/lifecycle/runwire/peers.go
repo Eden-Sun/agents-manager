@@ -51,7 +51,6 @@ type Peers struct {
 	SweepChildDone   func(ctx context.Context)
 
 	ClearTurnError      func(ctx context.Context, run ports.RunID, bot ports.BotID) error
-	ObserveClaudeScreen func(bot ports.BotID, text string)
 	ObserveCompaction   func(ctx context.Context, run ports.RunID, text string) bool
 	CaptureUsageNotices func(ctx context.Context, bot ports.BotID, run ports.RunID) error
 	TryFallback         func(ctx context.Context, run ports.RunID, expected *ports.TurnID) (bool, error)

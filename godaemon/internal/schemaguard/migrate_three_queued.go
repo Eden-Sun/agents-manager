@@ -5,7 +5,7 @@ import (
 	"database/sql"
 )
 
-const threeQueuedVersion = 128
+const threeQueuedVersion = 129
 
 func migrateThreeQueuedUserTurns(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, "DROP INDEX turns_one_queued_user")

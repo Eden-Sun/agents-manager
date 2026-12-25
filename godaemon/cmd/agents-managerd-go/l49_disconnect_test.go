@@ -13,7 +13,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
@@ -49,10 +48,9 @@ var l49Ops = map[string]l49Op{
 	"text": {path: "text", body: `{"text":"one more thing","record":true}`, mid: "typed",
 		prep: func(t *testing.T, w *l12World) { l12Exec(t, w.core, l6Turn) },
 		sent: []string{"one more thing"}, keys: []string{"enter"}, turns: []string{"- web in_flight ok"}, said: []string{"do it web", "one more thing web"}},
-	"keys":         {path: "keys", body: `{"keys":["esc"]}`, mid: "esc", keys: []string{"esc"}},
-	"compact":      {path: "compact", mid: "typed", sent: []string{"/compact"}, keys: []string{"enter"}},
-	"login":        {path: "login", mid: "typed", sent: []string{"/login"}, keys: []string{"enter"}},
-	"low-priority": {path: "low-priority", mid: "typed", sent: []string{"/low-priority"}, keys: []string{"enter"}},
+	"keys":    {path: "keys", body: `{"keys":["esc"]}`, mid: "esc", keys: []string{"esc"}},
+	"compact": {path: "compact", mid: "typed", sent: []string{"/compact"}, keys: []string{"enter"}},
+	"login":   {path: "login", mid: "typed", sent: []string{"/login"}, keys: []string{"enter"}},
 	"codex compact": {path: "compact", mid: "typed",
 		prep: func(t *testing.T, w *l12World) { l12Exec(t, w.core, "UPDATE bots SET kind='codex' WHERE id='b'") },
 		sent: []string{"/compact"}, keys: []string{"enter"}, turns: []string{"- external in_flight ok"}},
@@ -68,7 +66,6 @@ func l49World(t *testing.T, op l49Op) (*l12World, func(ctx context.Context) int)
 	if op.prep != nil {
 		op.prep(t, w)
 	}
-	lowpriority.MarkStopped("b")
 	depstest.Live(t, deps.Deps{DB: w.conn, DataDir: w.opts.dataDir, UIToken: auth.Fixed(l49Token)})
 	handler := routes.Handler(http.NotFoundHandler())
 	return w, func(ctx context.Context) int {
@@ -237,18 +234,4 @@ func TestACallerGoneAfterTheEnterStillGetsItRecordedOnce(t *testing.T) {
 			})
 		})
 	}
-}
-
-func TestPressingLowPriorityAgainAfterLeavingTheQueueForTheLockTogglesItOnce(t *testing.T) {
-	op := l49Ops["low-priority"]
-	w, post := l49World(t, op)
-	l49GoneWhileWaiting(t, w, post)
-	if got := post(context.Background()); got != http.StatusOK {
-		t.Fatalf("status = %d", got)
-	}
-	l12Want(t, "sent", w.pane.got(), "/low-priority")
-	if state := lowpriority.StateOf("b"); lowpriority.ActionFor(state, w.clock.Now().UTC().Format("2006-01-02T15:04:05.000Z")) != lowpriority.Stop {
-		t.Fatalf("low priority is not recorded as on: %+v", state)
-	}
-	l49Free(t, w)
 }

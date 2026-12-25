@@ -25,7 +25,6 @@ type BotsRuntime struct {
 	Suggest  SuggestionAccepter
 	Terminal TerminalSource
 	Login    BotLogin
-	LowPrio  LowPriorityPress
 
 	Attach AttachmentFiles
 

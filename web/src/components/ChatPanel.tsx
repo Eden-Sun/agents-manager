@@ -102,7 +102,6 @@ import { ShareLinkButton } from './ShareLinkButton'
 import { UpdateQuotaChip } from './UpdateQuotaChip'
 import { UnreadChip } from './UnreadChip'
 import { ComposerCostHint } from './ComposerCostHint'
-import { LowPriorityChip } from './LowPriorityControls'
 import { ModelCapacityNote } from './ModelCapacityNote'
 import { StatusCache } from './StatusCache'
 import { MobileContextPanel } from './MobileContextPanel'
@@ -1154,7 +1153,6 @@ function Composer({
       ) : null}
       <ModelCapacityNote botId={botId} />
       {phone ? null : <ComposerCostHint botId={botId} />}
-      <LowPriorityChip botId={botId} />
       <AttachTray items={files.items} onRemove={files.remove} onRetry={files.retry} disabled={sending} />
       <DraftTooLargeNote draftKey={draftKey} />
       {voice.bar}

@@ -60,7 +60,6 @@ type patchBotIn struct {
 	Persona         **string            `json:"persona" serde:"default"`
 	Args            *[]string           `json:"args"`
 	Autostart       *bool               `json:"autostart"`
-	AutoLowPriority *bool               `json:"auto_low_priority" serde:"default"`
 	Name            *string             `json:"name"`
 	InjectHooks     *bool               `json:"inject_hooks"`
 	AutoApprove     *bool               `json:"auto_approve"`
@@ -161,7 +160,7 @@ func unavailableRev(reason string, err error) *ports.LcError {
 func (b *botPatch) beyondModel() bool {
 	in := b.in
 	return b.role != nil || b.persona != nil || b.track != nil || b.identity != nil || b.env != nil || b.overrideRaw ||
-		in.EnvMerge != nil || in.Args != nil || in.Autostart != nil || in.AutoLowPriority != nil || in.Name != nil ||
+		in.EnvMerge != nil || in.Args != nil || in.Autostart != nil || in.Name != nil ||
 		in.InjectHooks != nil || in.AutoApprove != nil || in.Primary != nil || in.ManagerUse != nil
 }
 
@@ -235,7 +234,7 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 			return nil, &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{"error": "forbidden", "reason": "env_key_forbidden", "keys": keys}}
 		}
 	}
-	if (b.identity != nil || b.role != nil || in.ManagerUse != nil || b.track != nil || in.AutoLowPriority != nil) && !isUser {
+	if (b.identity != nil || b.role != nil || in.ManagerUse != nil || b.track != nil) && !isUser {
 		return nil, forbidden("user_only")
 	}
 	if p.Kind == auth.Bot && (b.persona != nil || in.Args != nil || in.Autostart != nil || in.InjectHooks != nil || in.AutoApprove != nil || in.Primary != nil) {
@@ -450,15 +449,12 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 	}
 	defer func() { release() }()
 	managedBy := cur.ManagedBy
-	touchesConfig := restartRelevant || in.Name != nil || in.Autostart != nil || in.ManagerUse != nil || in.AutoLowPriority != nil
+	touchesConfig := restartRelevant || in.Name != nil || in.Autostart != nil || in.ManagerUse != nil
 	if in.Primary != nil && touchesConfig && managedBy == "user" {
-		return nil, bad("primary（只存 DB）不能跟會寫 config.toml 的欄位（name／autostart／model／effort／args／identity／env／manager_use／auto_low_priority…）同一個請求送，請分成兩次 PATCH")
+		return nil, bad("primary（只存 DB）不能跟會寫 config.toml 的欄位（name／autostart／model／effort／args／identity／env／manager_use…）同一個請求送，請分成兩次 PATCH")
 	}
 	if managedBy != "user" && b.role != nil && *b.role != nil && **b.role == "manager" {
 		return nil, bad("child cannot be manager")
-	}
-	if managedBy != "user" && in.AutoLowPriority != nil {
-		return nil, bad("auto_low_priority 只能設在 config.toml 管的 bot；AGM 派出的 bot 不在 config 裡，不會被寫進去")
 	}
 	ctx, done, err := settle(ctx)
 	if err != nil {
@@ -536,7 +532,7 @@ func (b *botPatch) configPatch() BotPatch {
 	}
 	return BotPatch{Role: b.role, Identity: identity, Env: b.env, Model: b.model, Effort: b.effort, Fast: in.Fast, Persona: persona,
 		Args: in.Args, Autostart: in.Autostart, Name: in.Name, InjectHooks: in.InjectHooks, AutoApprove: in.AutoApprove,
-		ManagerUse: in.ManagerUse, AutoLowPriority: in.AutoLowPriority, Track: track, RuntimeOverride: b.override}
+		ManagerUse: in.ManagerUse, Track: track, RuntimeOverride: b.override}
 }
 
 func boolStr(v bool) *string {

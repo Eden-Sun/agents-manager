@@ -286,8 +286,6 @@ export interface Bot {
   primary: boolean
   primary_position: number
   limit_hit?: BotLimitHit | null
-  auto_low_priority?: boolean
-  low_priority?: LowPriorityState | null
   needs_restart: boolean
   live_apply_deferred?: boolean
   effective_model?: string | null
@@ -759,7 +757,6 @@ export interface NewBotInput {
 
 export interface PatchBotInput {
   runtime_override?: RuntimeSettings | null
-  auto_low_priority?: boolean
   role?: 'manager' | 'executor' | 'advisor' | 'specialist' | 'scheduler' | null
   track?: string | null
   manager_use?: boolean
@@ -1000,13 +997,6 @@ export interface BotLimitHit {
   message: string
   until: string | null
   bucket?: string | null
-}
-
-export interface LowPriorityState {
-  active: boolean
-  until: string | null
-  waiting: boolean
-  exhausted: boolean
 }
 
 export interface QuotaLimitHit {

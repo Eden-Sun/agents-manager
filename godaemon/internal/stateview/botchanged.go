@@ -99,9 +99,6 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 		rolePolicy: RolePolicy(*p), recordedRev: recorded, hasRev: hasRev, shareBot: shareBot,
 		shareEnabled: shareEnabled, hostStale: hostStale, cluster: cluster,
 	})
-	if cfg, cfgErr := src.Config(ctx); cfgErr == nil && cfg.AutoLowPriority != nil {
-		patch["auto_low_priority"] = cfg.AutoLowPriority(bot.ID, bot.Role)
-	}
 	out := map[string]any{
 		"bot_id":           bot.ID,
 		"project_id":       p.ID,

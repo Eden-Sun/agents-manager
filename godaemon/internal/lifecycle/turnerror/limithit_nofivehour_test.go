@@ -9,23 +9,17 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnerror"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
 type noFiveHourHost struct {
 	fakeLimitHost
-	exempt   bool
-	asked    []ports.QuotaKey
-	recorded []quota.LimitHit
+	exempt bool
+	asked  []ports.QuotaKey
 }
 
 func (h *noFiveHourHost) NoFiveHour(key ports.QuotaKey) bool {
 	h.asked = append(h.asked, key)
 	return h.exempt
-}
-
-func (h *noFiveHourHost) ClaudeLimitRecorded(_ context.Context, _ db.Bot, hit quota.LimitHit) {
-	h.recorded = append(h.recorded, hit)
 }
 
 const (
@@ -67,8 +61,8 @@ func TestAFiveHourBannerOnAnIdentityWithoutThatWindowIsNotRecordedOwedOrAnnounce
 	if len(host.asked) == 0 {
 		t.Fatal("the five-hour banner must be checked against the no-five-hour rule")
 	}
-	if len(q.snaps) != 0 || host.stamped != 0 || len(host.recorded) != 0 {
-		t.Fatalf("nothing may be written, stamped or announced: snaps=%v stamped=%d recorded=%d", q.snaps, host.stamped, len(host.recorded))
+	if len(q.snaps) != 0 || host.stamped != 0 {
+		t.Fatalf("nothing may be written, or stamped: snaps=%v stamped=%d", q.snaps, host.stamped)
 	}
 	if hit := m.OwedLimitHit(ctx, bot, ptrStr("cc0")); hit != nil {
 		t.Fatalf("an exempt banner must not leave an owed hit that blocks dispatch, got %+v", hit)
@@ -83,8 +77,8 @@ func TestAWeeklyBannerOnAnIdentityWithoutAFiveHourWindowStillRecords(t *testing.
 	if got := recordedBucket(t, q); got != "seven_day" {
 		t.Fatalf("the weekly hit must be recorded on the weekly bucket, got %q", got)
 	}
-	if host.stamped != 1 || len(host.recorded) != 1 {
-		t.Fatalf("the weekly hit must be stamped and announced once: stamped=%d recorded=%d", host.stamped, len(host.recorded))
+	if host.stamped != 1 {
+		t.Fatalf("the weekly hit must be stamped once: stamped=%d", host.stamped)
 	}
 }
 
@@ -96,7 +90,7 @@ func TestAFiveHourBannerOnAnOrdinaryIdentityStillRecords(t *testing.T) {
 	if got := recordedBucket(t, q); got != "five_hour" {
 		t.Fatalf("the five-hour hit must be recorded on the five-hour bucket, got %q", got)
 	}
-	if host.stamped != 1 || len(host.recorded) != 1 {
-		t.Fatalf("the five-hour hit must be stamped and announced once: stamped=%d recorded=%d", host.stamped, len(host.recorded))
+	if host.stamped != 1 {
+		t.Fatalf("the five-hour hit must be stamped once: stamped=%d", host.stamped)
 	}
 }

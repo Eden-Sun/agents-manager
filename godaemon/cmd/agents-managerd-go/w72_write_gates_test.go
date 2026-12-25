@@ -205,7 +205,6 @@ func TestEveryWriteRouteIsRefusedBeforeItWritesWhenOneOfItsDependenciesIsMissing
 				{"recorded text", "POST", bot + "text", `{"text":"hi","record":true}`, slices.Concat([]string{"lcSend"}, send("Messages"))},
 				{"compact", "POST", bot + "compact", "", slices.Concat([]string{"lcSend"}, send(compact[kind]...))},
 				{"login", "POST", bot + "login", "", []string{"lcSend"}},
-				{"low priority", "POST", bot + "low-priority", "", slices.Concat([]string{"lcSend"}, send("Quota.TryLimitHitForBot"))},
 			} {
 				e.wantRefused(r.name, r.method, r.path, r.body, r.needs)
 			}

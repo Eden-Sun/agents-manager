@@ -191,7 +191,6 @@ func (f *fakes) ReadStyled(ctx context.Context, pane string, source ports.PaneRe
 	return f.Read(ctx, pane, source, lines)
 }
 
-func (f *fakes) ObserveClaudeScreen(ports.BotID, string) {}
 func (f *fakes) ObserveCompaction(context.Context, ports.RunID, string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
