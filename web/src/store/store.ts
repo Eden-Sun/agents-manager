@@ -1860,14 +1860,14 @@ export const useStore = create<StoreState>((set, get) => {
     set((st) => ({ busy: { ...st.busy, [key]: true } }))
     const reqKey = input.name_auto ? `add:${projectId}:${input.kind}:${input.identity ?? ''}` : `add:${projectId}:${input.name}`
     try {
-      const { id, name, remapped_model: remapped } = await api.createBot(projectId, { ...input, client_request_id: createRequestId(reqKey) })
+      const { id, name, remapped_model: remapped } = await api.createBot(projectId, { ...input, client_request_id: createRequestId(reqKey, { maxAgeMs: SEND_RETRY_WINDOW_MS }) })
       settleCreateRequest(reqKey)
       await get().refreshState()
       if (id) get().selectBot(id)
       get().notify('info', remapped ? t('已新增 Bot {name}：「{from}」已停用，改用「{to}」', { name, from: remapped.from, to: remapped.to }) : t('已新增 Bot {name}', { name }))
       return id || null
     } catch (e) {
-      if (String(e).includes('request_id_reused')) settleCreateRequest(reqKey)
+      if (String(e).includes('request_id_reused') || outcomeKnown(e)) settleCreateRequest(reqKey)
       const apiReason = e instanceof ApiError ? apiBotStartReasonText(e.body.reason, input.kind) : null
       get().notify('error', apiReason ?? errText(e))
       return null
@@ -1892,7 +1892,7 @@ export const useStore = create<StoreState>((set, get) => {
     const key = `clone:${botId}`
     if (s.busy[key]) return null
     const tempId = `pending:${Date.now().toString(36)}`
-    const crid = createRequestId(key)
+    const crid = createRequestId(key, { maxAgeMs: SEND_RETRY_WINDOW_MS })
     const placeholder: Bot = { ...bot, id: tempId, name, parent_bot_id: null, pending: true, create_request_id: crid }
     const dropPlaceholder = () =>
       set((st) => ({
@@ -1936,7 +1936,7 @@ export const useStore = create<StoreState>((set, get) => {
       void get().startBot(id)
       return id
     } catch (e) {
-      if (String(e).includes('request_id_reused')) settleCreateRequest(key)
+      if (String(e).includes('request_id_reused') || outcomeKnown(e)) settleCreateRequest(key)
       dropPlaceholder()
       get().notify('error', errText(e))
       return null
