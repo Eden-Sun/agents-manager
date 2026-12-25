@@ -3084,7 +3084,7 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
   - `{"type":"notice","code":"tools_blocked"}`：接在第一則 `state` 後面（resume 也會再送），表示這個登入沒開「Voice requests while locked」，Claude 會拒絕要用工具的語音要求；畫面請顯示。讀不到設定時不送。
   - `{"type":"ended","reason":"…","detail":"…"}`：最後一則，接著 daemon 關閉連線；`detail` 可省略，是畫面原文。
 - **ended 的 reason**：通話後 `hangup`、`phone_lost`、`timeout`、`bot_stopped`、`daemon_stopping`、`audio_failed`、`call_lost`（Claude 端自己結束）、`bad_audio`、`bad_message`、`replaced`（同一通被另一條連線接走）；沒打成 `refused`（Claude Code 拒絕，看 `detail`）、`call_busy`（已有一通）、`bot_not_running`、`bot_dialog`（有對話框）、`bot_draft`（輸入框有草稿）、`bot_not_voice`、`audio_missing`（主機不是 Linux，或沒有 ALSA 函式庫）、`call_gone`（resume 時那通已結束）。bot 正在工作時可以打。
-- `GET /api/state` 的 bot、`bot_status` 與 `bot_changed` 的 `patch` 帶 `voice_call`（布林）：用語音身份、本機、不是子 agent 的 claude bot 才是 `true`。語音身份只有使用者能指定；其他人用它建立 bot（含 `POST /api/projects/{id}/members` 與 `fork_from` 沿用）回 403 `voice_identity_user_only`。
+- `GET /api/state` 的 bot、`bot_status` 與 `bot_changed` 的 `patch` 帶 `voice_call`（布林）：用語音身份、本機、不是子 agent 的 claude bot 才是 `true`。語音身份只有使用者能指定；其他人用它建立 bot（含 `POST /api/projects/{id}/members` 與 `fork_from` 沿用）回 403 `voice_identity_user_only`。這種 bot 的 `manager_use` 一律是 `false`；`PATCH /api/bots/{id}` 設成 `true` 回 409 `voice_identity_not_dispatchable`。
 - **斷線重連**：連線不是因 `hangup` 或 `ended` 斷掉時，通話保留 10 秒，期間麥克風是靜音；重新簽票連上後送 `resume`。超過就掛斷。
 
 語音路由的錯誤 JSON 包含 `error` 和機器可讀的 `reason`。

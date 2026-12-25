@@ -352,3 +352,17 @@ func TestAModelPatchWhileTurboHoldsTheModelOnlySaves(t *testing.T) {
 		t.Fatalf("%v %v", e.patch.applied, err)
 	}
 }
+
+func TestAVoiceCallBotCannotBeOpenedForDispatch(t *testing.T) {
+	e := newCoreEnv(t)
+	e.create.identities["voice"] = "claude"
+	e.userBot("b1", "c")
+	e.exec("UPDATE bots SET identity='voice' WHERE id='b1'")
+	_, err := e.patchAs(user, "b1", `{"manager_use":true}`)
+	wantLc(t, err, ports.LcConflict, "voice_identity_not_dispatchable")
+	for _, body := range []string{`{"manager_use":false}`, `{"manager_use":true,"identity":null}`} {
+		if _, err := e.patchAs(user, "b1", body); err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+	}
+}

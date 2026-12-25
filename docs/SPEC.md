@@ -5134,7 +5134,7 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。只支援本機的 claude。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`。
 
 - **語音身份**：身份的 env 裡 `ALSA_CONFIG_PATH` 指向 `<資料目錄>/voice-call/asound.conf` 就是語音身份，另設自己的 `CLAUDE_CONFIG_DIR`。`/voice call` 會把登入重新簽發成含 `user:voice` 的憑證，所以不跟別的身份共用登入。daemon 開機時與每通電話開始前都會寫好並逐位元比對 `asound.conf` 與內嵌的 ALSA 外掛 `agm-<雜湊>.so`（0600；不同就用 rename 換新檔，不就地覆寫，所以正在使用舊檔的 Claude 不受影響）。
-- **語音身份不會被自動用到**：它不列在 `AM_IDENTITIES`；只有使用者能建立用它的 bot（管理者增聘或 fork 沿用到它回 403 `voice_identity_user_only`）。turbo 與額度改派只挑既有的 bot，不換帳號。
+- **語音身份不會被自動用到**：它不列在 `AM_IDENTITIES`；只有使用者能建立用它的 bot（管理者增聘或 fork 沿用到它回 403 `voice_identity_user_only`）。用它的 bot 不接派工：投影到 DB 時 `manager_use` 一律是 0（不管 config.toml 寫什麼），所以 `bot:auto`、群集與管理者都派不到；把它打開回 409 `voice_identity_not_dispatchable`。turbo 與額度改派只挑既有的 bot，不換帳號。
 - **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通；bot 正在工作也能打（輪次照跑），有對話框或草稿就不打。
 - **音訊**：不需要安裝任何套件。daemon 內嵌一個約 10 KB 的 ALSA 外掛（`internal/voicecall/alsaplugin/agm.c`，amd64 與 arm64 各一份 `.so`，需 glibc 2.17 以上），Claude Code 透過 `ALSA_CONFIG_PATH` 載入它，它再連到 daemon 在 `voice-call/audio.sock`（目錄 0700）開的 socket；沒有通話就沒有 socket，bot 端開裝置會立刻失敗，看到「沒有麥克風」。socket 只收同一個使用者（`SO_PEERCRED`）的連線，最多 8 條，單筆與未播的聲音各最多 9600 bytes。節奏與丟棄由 daemon 決定：麥克風每 20 ms 送一格、沒聲音送靜音、bot 沒在讀就丟掉；喇叭每 20 ms 取一格，bot 停止播放時還沒播的立刻丟掉。手機每方向最多留 200 ms，超過丟最舊的。音訊只在記憶體，不寫 log、不存檔；通話的文字由 Claude Code 自己寫進它的 transcript。主機要有 `libasound.so.2` 與 `/usr/share/alsa/alsa.conf`，沒有就回 `audio_missing`。只支援 Linux。
 - **外掛跑在 Claude 的行程裡**，所以不能卡住、弄壞它或漏 fd：所有收送都不等待；daemon 斷線、送出不合協定的資料、或通話中連續 3 秒沒有任何回應，就把裝置標成已斷線並回錯誤。Claude 太晚讀麥克風時回報 overrun（`-EPIPE`），由它重新開始，不會累積延遲。

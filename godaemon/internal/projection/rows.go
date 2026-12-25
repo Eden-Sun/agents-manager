@@ -2,6 +2,7 @@ package projection
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -9,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 const (
@@ -74,6 +76,7 @@ func (s *Service) projectRows(ctx context.Context, cfg config.Config, allow *Del
 				return err
 			}
 			for botAt, b := range p.Bots {
+				b.ManagerUse = b.ManagerUse && !onVoiceLogin(cfg, p, b)
 				if err := s.upsertBot(ctx, q, pid, b, botAt, now); err != nil {
 					return err
 				}
@@ -114,6 +117,12 @@ func upsertProject(ctx context.Context, q db.CoreConn, p config.ProjectCfg, at i
 	}
 	_, err = q.ExecContext(ctx, sqlUpsertProject, *p.ID, p.Path, p.Label, p.HostOrDefault(), int64(at), handedOffTo, p.ModeOrDefault(), policyJSON, deputyBot, deputyAfter, p.SpecialistDispatch, now)
 	return err
+}
+
+func onVoiceLogin(cfg config.Config, p config.ProjectCfg, b config.BotCfg) bool {
+	return b.Identity != nil && slices.ContainsFunc(cfg.Identities, func(id config.IdentityCfg) bool {
+		return id.Name == *b.Identity && (id.IsHostless() || id.HostOrLocal() == p.HostOrDefault()) && voicecall.UsesCallAudio(id.Env)
+	})
 }
 
 func (s *Service) upsertBot(ctx context.Context, q db.CoreConn, projectID string, b config.BotCfg, at int, now string) error {
