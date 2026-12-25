@@ -360,3 +360,37 @@ test('手機單則等啟動撤回鈕只寫撤回', async () => {
   const deskBtn = [...document.querySelectorAll<HTMLButtonElement>('.composer-queued button')].find((b) => b.textContent?.includes('撤回'))!
   assert.equal(deskBtn.textContent?.trim(), '撤回並放回')
 })
+
+test('活著滿 3 則：鎖條不再重複排隊已滿，只留執行中 · 送出排隊與解除卡對話', async () => {
+  waitingWithdrawApi(new Set())
+  seedBot(3, 3)
+  useStore.getState().setDraft('bot:b1', '正在打的草稿')
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await settle()
+  const lock = document.querySelector('.composer-lock')!
+  assert.ok(lock, '鎖條還在')
+  assert.equal(lock.querySelector('span')?.textContent, '執行中 · 送出排隊', '鎖條不重複排隊已滿')
+  assert.ok([...lock.querySelectorAll('button')].some((b) => b.textContent?.includes('解除卡對話')), '解除卡對話還在')
+  assert.match(waitingBarLabel(), /已滿/, '清單頭部仍寫已滿')
+  assert.match(document.querySelector<HTMLTextAreaElement>('textarea')!.placeholder, /排隊已滿/, '佔位字仍寫排隊已滿')
+})
+
+test('bot 已在啟動中時送出鍵寫排隊送出；沒有 run 時仍寫啟動並送出', async () => {
+  waitingWithdrawApi(new Set())
+  seedWaitingBar(1, null)
+  useStore.setState({
+    runs: { b1: { id: 'r1', bot_id: 'b1', state: 'starting', agent_status: 'unknown', pane_id: 'p1', pid: 1, started_at: '', send_now_supported: true } as never },
+  })
+  useStore.getState().setDraft('bot:b1', '正在打的草稿')
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await settle()
+  const startingBtn = document.querySelector<HTMLButtonElement>('.send-btn')!
+  assert.equal(startingBtn.textContent?.trim(), '排隊送出', '啟動中送出鍵寫排隊送出')
+  assert.equal(startingBtn.title, '等 bot 起來後自動送出')
+  assert.equal(composerState(useStore.getState(), 'b1').autoStart, true, '送出仍帶 start_if_stopped 排隊')
+  await act(async () => {
+    useStore.setState({ runs: {} })
+  })
+  const waitingBtn = document.querySelector<HTMLButtonElement>('.send-btn')!
+  assert.equal(waitingBtn.textContent?.trim(), '啟動並送出', '沒有 run 時維持啟動並送出')
+})

@@ -362,6 +362,7 @@ export interface ComposerState {
   supplement?: boolean
   starting?: boolean
   queueFull?: boolean
+  startingRun?: boolean
 }
 
 export interface ShellIdentityDeleteRef {

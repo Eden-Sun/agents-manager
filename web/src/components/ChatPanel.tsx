@@ -1127,7 +1127,7 @@ function Composer({
       ) : null}
       {showLock ? (
         <div className={`composer-lock${state.disabled ? '' : ' running'}`} role="status">
-          <span title={state.reason}>{phone && !state.disabled && state.inFlightTurnId && !state.supplement ? t('執行中 · 送出排隊') : state.reason || t('狀態可能卡住，可按「解除卡對話」重新檢查狀態')}</span>
+          <span title={state.reason}>{state.inFlightTurnId && !state.supplement && (state.queueFull || (phone && !state.disabled)) ? t('執行中 · 送出排隊') : state.reason || t('狀態可能卡住，可按「解除卡對話」重新檢查狀態')}</span>
           {}
           {state.unknownTurnId && !state.unknownWorking ? (
             <button type="button" className="mini-btn" onClick={() => void abandonTurn(botId, state.unknownTurnId!)}>

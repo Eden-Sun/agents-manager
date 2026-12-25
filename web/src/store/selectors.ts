@@ -228,9 +228,9 @@ export function composerState(state: StoreState, botId: string | null): Composer
     const waitLimit = state.userQueueLimit ?? LEGACY_USER_QUEUE_LIMIT
     const waitingTotal = startingList.length + queuedSendsFor(state, botId).length
     if (waitingTotal >= waitLimit && waitLimit > 1) {
-      return { ...base, disabled: true, queued: true, starting: true, autoStart: true, queueFull: true, reason: t('排隊已滿（最多 {limit} 則），送出或撤回一則後才能再排', { limit: waitLimit }) }
+      return { ...base, disabled: true, queued: true, starting: true, startingRun: run?.state === 'starting', autoStart: true, queueFull: true, reason: t('排隊已滿（最多 {limit} 則），送出或撤回一則後才能再排', { limit: waitLimit }) }
     }
-    return { ...base, disabled: false, queued: true, starting: true, autoStart: true, reason: startingSendLabel(starting, false, startingList.length).replace(/：$/, '') }
+    return { ...base, disabled: false, queued: true, starting: true, startingRun: run?.state === 'starting', autoStart: true, reason: startingSendLabel(starting, false, startingList.length).replace(/：$/, '') }
   }
   if (phoneActive && (!run || run.state !== 'running')) {
     return { ...base, disabled: false, queued: true, reason: '' }
