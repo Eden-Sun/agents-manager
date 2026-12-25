@@ -6,7 +6,7 @@ import { useStore } from '../store/store'
 import { ConfirmDialog } from './ConfirmDialog'
 import { KindGlyph } from './KindTag'
 
-export function MuseGoPaidChip() {
+export function MuseGoPaidChip({ amount, title }: { amount: string; title: string }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -27,14 +27,13 @@ export function MuseGoPaidChip() {
       .finally(() => setBusy(false))
   }
 
-  const title = t('Muse (Claude) 免費期已結束，bot 已停止。點一下改成付費後繼續使用。')
   return (
     <>
       <button type="button" className="quota-balance estimate muse-chip" data-k="muse-claude-balance" title={title} aria-label={title} disabled={busy} onClick={() => setOpen(true)}>
         <KindGlyph kind="muse-claude" label="Muse (Claude)" />
         <span className="quota-balance-v muse-chip-lines">
-          <span>{t('已到期')}</span>
-          <span className="muse-go-paid">{t('改付費')}</span>
+          <span>{t('已用')}</span>
+          <span>{amount}</span>
         </span>
       </button>
       <ConfirmDialog
