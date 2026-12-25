@@ -800,6 +800,8 @@
   align-items: center;
   gap: 4px;
   flex: none;
+  min-height: 24px;
+  cursor: pointer;
 }
 
 .quota-disable input {
@@ -1028,6 +1030,10 @@
   .quota-pop-foot,
   .quota-disable-note {
     font-size: 12px;
+  }
+
+  .quota-disable {
+    min-height: 40px;
   }
 
   .quota-disable input {

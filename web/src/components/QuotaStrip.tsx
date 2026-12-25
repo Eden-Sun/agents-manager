@@ -898,7 +898,7 @@ function Gauge({
 function ExhaustedToggle({ on, label: name, onToggle, cPool = false }: { on: boolean; label: string; onToggle: () => void; cPool?: boolean }) {
   const t = useT()
   return (
-    <span className="quota-disable">
+    <label className="quota-disable">
       <input
         type="checkbox"
         aria-label={
@@ -911,10 +911,10 @@ function ExhaustedToggle({ on, label: name, onToggle, cPool = false }: { on: boo
         checked={on}
         onChange={onToggle}
       />
-      <span className="quota-disable-note" aria-hidden="true">
+      <span className="quota-disable-note">
         {on ? (cPool ? t('C 已用盡') : t('已用盡')) : cPool ? t('標記 C 已用盡') : t('標記已用盡')}
       </span>
-    </span>
+    </label>
   )
 }
 
@@ -1344,7 +1344,8 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
       className={`quota-pop-row${exhausted ? ' exhausted' : ''}${pinned ? ' pinned' : ''}`}
       onClick={(e) => {
         if (!e.currentTarget.contains(e.target as Node)) return
-        if ((e.target as HTMLElement).closest('input, button, a, select, textarea')) return
+        if ((e.target as HTMLElement).closest('input, button, a, select, textarea, label')) return
+        if (entry.kind === 'agy' && pool) return
         toggle()
       }}
     >
