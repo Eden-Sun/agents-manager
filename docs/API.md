@@ -10,7 +10,7 @@ daemon 預設 `http://127.0.0.1:7788`（`config.toml` 的 `server.listen`）。�
    比對是整段、精確的（`localhost.`、`[::ffff:127.0.0.1]`、`127.1`、帶帳密或多餘冒號的寫法一律拒絕＝fail closed）。**注意**：放在本機反向代理（nginx、tailscale serve 等）後面時，TCP 對端是代理的 loopback、`Host` 若被改寫成 `localhost` 就等於這兩道檢查都沒了——代理須保留外部 Host（如 `.ts.net`），由外部連線開關決定是否接受。
    外部連線開啟時（`[server] external_access`，見 SPEC §7.1）**對端**不限：同網段誰都拿得到 token——這是使用者裁示保留的風險（`e7392dd`）；但 `Host`／`Origin`（若有）的主機名仍要過關：IP 字面值、`localhost`、單一標籤主機名、`.local`／`.ts.net`／`.home.arpa`／`.lan`／`.internal`／`.localdomain`，或環境變數 `AM_ALLOWED_HOSTS`（逗號分隔）明列的主機名；其他（例如被 DNS rebind 過來的 `evil.example`）一律 403。
 2. 其餘 `/api/*` 接受一種身份：User 的 `X-AM-Token`、Bot 的 `X-AM-Bot-Id`＋`X-AM-Bot-Token`、或範圍受限的 service `X-AM-Service-Id`＋`X-AM-Service-Token`。出現 Bot／service header 就表示要用該 principal；欄位不完整、token 不符、或混帶其他 principal 都拒絕，不降級成 User。沒有 Bot／service header 且 token 有效的請求是 User；這符合使用者裁示接受共用 UI token 的風險。
-3. WebSocket：精確路徑 `/ws?ticket=<ticket>[&since=<seq>]`，票由 `POST /api/ws-tickets`（User-only）簽發：隨機、30 秒、單次使用，綁 purpose（`ws`／`shell`／`voice`）、principal 與目標（shell 的 host+pane、voice 的 bot），兌換時給的權利不超過簽票者。這保留一版相容：換版前開啟的舊頁面仍可用 `?token=<UI token>` 連線，daemon 記一筆不含 token 的相容 log，下一版移除。Bot／Child／service 身份 header 即使同時帶有效票也回 401，不會忽略另一個 principal。尾斜線、重複斜線、大小寫或 percent-encoded 路徑別名不等同 `/ws`。
+3. WebSocket：精確路徑 `/ws?ticket=<ticket>[&since=<seq>]`，票由 `POST /api/ws-tickets`（User-only）簽發：隨機、30 秒、單次使用，綁 purpose（`ws`／`shell`／`voice`／`voice_call`）、principal 與目標（shell 的 host+pane、voice 與 voice_call 的 bot），兌換時給的權利不超過簽票者。這保留一版相容：換版前開啟的舊頁面仍可用 `?token=<UI token>` 連線，daemon 記一筆不含 token 的相容 log，下一版移除。Bot／Child／service 身份 header 即使同時帶有效票也回 401，不會忽略另一個 principal。尾斜線、重複斜線、大小寫或 percent-encoded 路徑別名不等同 `/ws`。
 4. `/hook/*`、`/relay/announce`、`/relay/pane`、`/relay/kids`、`/relay/spawn/*` 仍用 per-bot 的 `X-AM-Bot-Token`。Bot pane 一律注入 `AM_BOT_TOKEN`；hook 開關只控制 `AM_HOOK_TOKEN`。兩者目前是同一個 `bots.hook_token`。User 可用 `POST /bots/{id}/credential/rotate` 立即輪替：舊值立刻失效，執行中的 bot 會重啟以取得新值，停止中的 bot 下次啟動時取得。若有任何仍活著的 child／grandchild pane 繼承該母 bot 的憑證，回 `409 {"reason":"live_children_use_credential","children":[...]}` 且不改 token、不重啟，待後代 pane 都停止後再重試。`/hook/{provider}` 的 provider 還必須等於那顆 bot 的 `kind`，否則 `409 {"error":"provider_mismatch","bot_kind","provider"}`：bot pane 裡起的別種 CLI 子行程（例如 claude bot 裡跑 `codex exec -c notify=…`）繼承了 `AM_BOT_ID`／token，不擋就會把自己的 session id 記成這顆 bot 的（2026-09-22）。
 
 Vite proxy 要把 `/api`、`/ws`（含 upgrade）、`/hook` 轉到 daemon。proxy 從本機連線，仍受 daemon 的 Host／Origin 檢查。
@@ -186,7 +186,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/projects/{id}/ledger` | 同 GET |
 | POST | `/api/pane-authorize` | 僅限 Bot，按 daemon 登錄與 herdr 狀態核對 pane 寫入權限 |
 | POST | `/api/push/subscriptions` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| POST | `/api/ws-tickets` | User-only；Bot 與 AGM role 均 → 403 `user_only`；body `{purpose, bot_id?, host?, pane_id?}` 簽發 30 秒單次票（回 `{ticket, expires_in_secs}`），供 `/ws`（purpose=ws）、host shell stream（purpose=shell，host+pane_id 必填）與 voice live（purpose=voice，bot_id 必填）以 `?ticket=` 兌換；舊頁面 `?token=` 相容一版 |
+| POST | `/api/ws-tickets` | User-only；Bot 與 AGM role 均 → 403 `user_only`；body `{purpose, bot_id?, host?, pane_id?}` 簽發 30 秒單次票（回 `{ticket, expires_in_secs}`），供 `/ws`（purpose=ws）、host shell stream（purpose=shell，host+pane_id 必填）、voice live（purpose=voice，bot_id 必填）與 voice call（purpose=voice_call，bot_id 必填）以 `?ticket=` 兌換；舊頁面 `?token=` 相容一版 |
 | POST | `/api/push/test` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/spawn-authority` | 僅限 Bot，按目前角色核對 |
 | GET | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
@@ -3073,6 +3073,17 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 轉文字供應商由 `[openai_api.voice_input]` 的 `provider`（`openai` 預設／`gemini`）與 `backup`（預設 `true`）決定（issue #2605，設定頁在「OpenAI API」區塊）。主要供應商沒金鑰／未啟用、沒額度、429、5xx、連線失敗或逾時時，若 `backup` 開著且備援供應商有啟用並有 key，自動改用備援一次（不迴圈）；壞音檔、其他 4xx 不備援。兩家都失敗回 `transcription_all_providers_failed`，`detail` 欄位帶兩家的錯誤碼（不含 key 或音檔內容）。Gemini 只收官方音訊格式（`audio/ogg`、`audio/aac` 等）：瀏覽器 webm 錄音在送 Gemini 前轉封裝成 ogg/opus，mp4（AAC，含 iPhone Safari 錄音）拆出 AAC 音框包成 ADTS AAC 再送；ADTS 包不下的（取樣率不在 ADTS 表、聲道組態無法表示、單幀過大）才略過 Gemini，該次失敗在 `detail` 會寫 `unsupported_audio_format`。哪一家真的跑了，就由哪一家記 `creditwatch` 成功／額度用盡；既有的 request ID 綁定與「至多送一次上游」對備援同樣生效（備援也只送一次，送出後結果不明時維持 `transcription_unconfirmed` 的語意）。
 
 **GET /api/bots/{id}/voice/live** · WebSocket 串流轉錄（issue #2724）。認證比照主 WebSocket：`?ticket=`（`POST /api/ws-tickets` 以 purpose=voice、bot_id 綁定該 bot 簽發），混帶 Bot／Child／Service 憑證拒絕；舊頁面 `?token=` 相容一版，Host 與 Origin 走主 WebSocket 同一條規則（沒開外部存取時只收 loopback 名稱，開了才收 LAN／`AM_ALLOWED_HOSTS`；Origin 不必與 Host 同名）；無效回 401、bot 不存在回 404。連線後瀏覽器依序送：文字 `{"type":"start","mime":"<recorder mime>"}`、二進位音訊塊（MediaRecorder 250ms 一塊）、結束文字 `{"type":"end","request_id":"<uuid>","duration_ms":<毫秒>}`。daemon 只回一則最終文字訊息：`{"text":"…"}` 或 `{"error":"<reason>"}`（reason 同下表代碼，如 `transcription_upstream_error`）；同一時間只允許一段串流。串流轉 Gemini Live API，失敗時 daemon 用緩衝音訊走批次路徑（見上）；連線在最終訊息前斷掉時瀏覽器改走 POST 批次端點。最終訊息之前的關閉（busy、超上限、供應商不可用）不帶 error JSON，視為「改走批次」。OpenAI 供應商不串流。
+
+**GET /api/bots/{id}/voice/call** · 用手機跟 Claude Code 通話（WebSocket）。只有 bot 欄位 `voice_call: true` 的 bot 能打（用語音身份的本機 claude）。認證：`?ticket=`，由 `POST /api/ws-tickets` 以 `{purpose:"voice_call", bot_id}` 簽發，綁定該 bot、30 秒、單次；User-only，不收 `?token=`，混帶 Bot／Child／Service 憑證回 401；Host 與 Origin 規則同主 WebSocket。整個 daemon 同時只有一通。音訊只在記憶體，不寫 log、不存檔。
+
+- **音訊**：雙向都是二進位訊息，24000 Hz、單聲道、s16le，一則剛好 20 ms＝960 bytes。瀏覽器送出上限：平均 55 則／秒、瞬間 100 則；大小不對或超量就以 `bad_audio` 結束。daemon 每個方向最多留 200 ms，超過丟最舊的；瀏覽器也要這樣做（`ws.bufferedAmount` 超過 9600 就不送、播放佇列超過 200 ms 就丟舊的），否則延遲會一直累積。
+- **瀏覽器 → daemon（文字，最多 1 KiB）**：第一則必須在 10 秒內送 `{"type":"start"}` 或 `{"type":"resume","call_id":"…"}`；之後 `{"type":"mute","on":true|false}`、`{"type":"hangup"}`。其他內容以 `bad_message` 結束。
+- **daemon → 瀏覽器（文字）**：
+  - `{"type":"state","call_id":"…","state":"connecting|listening|thinking|speaking|unknown","muted":false,"attention":false}`：有變就送，resume 後先送一則。`attention: true`＝畫面上有要使用者處理的對話框（權限確認等），請到 bot 畫面處理，語音不能核准。`unknown`＝通話還在，但讀不懂畫面。
+  - `{"type":"notice","code":"ending_soon","seconds":60}`：30 分鐘上限前約 1 分鐘。
+  - `{"type":"ended","reason":"…","detail":"…"}`：最後一則，接著 daemon 關閉連線；`detail` 可省略，是畫面原文。
+- **ended 的 reason**：通話後 `hangup`、`phone_lost`、`timeout`、`bot_stopped`、`daemon_stopping`、`audio_failed`、`call_lost`（Claude 端自己結束）、`bad_audio`、`bad_message`、`replaced`（同一通被另一條連線接走）；沒打成 `refused`（Claude Code 拒絕，看 `detail`）、`call_busy`（已有一通）、`bot_not_running`、`bot_dialog`（有對話框）、`bot_draft`（輸入框有草稿）、`bot_not_voice`、`audio_missing`（主機沒裝音訊套件）、`call_gone`（resume 時那通已結束）。bot 正在工作時可以打。
+- **斷線重連**：連線不是因 `hangup` 或 `ended` 斷掉時，通話保留 10 秒，期間麥克風是靜音；重新簽票連上後送 `resume`。超過就掛斷。
 
 語音路由的錯誤 JSON 包含 `error` 和機器可讀的 `reason`。
 
