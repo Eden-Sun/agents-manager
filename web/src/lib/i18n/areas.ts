@@ -39,6 +39,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/TurnErrorBadge.tsx',
     'components/TypeAnswerField.tsx',
     'components/useVoiceInput.tsx',
+    'components/PhoneModeBanner.tsx',
     'components/VoiceCallButton.tsx',
     'components/VoiceCallOverlay.tsx',
     'components/voiceCallCopy.ts',

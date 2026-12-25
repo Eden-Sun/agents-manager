@@ -221,9 +221,13 @@ export function composerState(state: StoreState, botId: string | null): Composer
     return { ...base, reason: t('daemon 與 herdr 的連線中斷，無法送出訊息') }
   }
   const run = state.runs[botId]
+  const phoneActive = Boolean(bot?.phone && bot.phone.mode !== 'off')
   const starting = startingSend(state.turns[botId], state.messages[botId])
   if (!run && starting) {
     return { ...base, disabled: false, queued: true, reason: startingSendLabel(starting).replace(/：$/, '') }
+  }
+  if (phoneActive && (!run || run.state !== 'running')) {
+    return { ...base, disabled: false, queued: true, reason: '' }
   }
   if (!run) {
     if (apiBot) return { ...base, disabled: false, autoStart: true }

@@ -3,6 +3,8 @@ import type { VoiceCallPhase } from '../store/voiceCall'
 
 export function voiceCallStateLabel(phase: VoiceCallPhase, t: TFn): string {
   switch (phase) {
+    case 'switching':
+      return t('切換語音模式中…')
     case 'connecting':
       return t('連線中…')
     case 'listening':
@@ -22,7 +24,7 @@ export function voiceCallStateLabel(phase: VoiceCallPhase, t: TFn): string {
   }
 }
 
-export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
+export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: string | null): string {
   switch (reason) {
     case 'hangup':
       return t('已掛斷通話。')
@@ -50,14 +52,30 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
       return t('目前已有另一通進行中的通話，請先掛斷再打。')
     case 'bot_not_running':
       return t('Bot 尚未啟動，請先啟動後再通話。')
+    case 'bot_working':
+      return t('Bot 正在處理工作，請等它回到閒置後再通話。')
+    case 'bot_background_jobs':
+      return detail
+        ? t('Bot 還有 {n} 個背景工作在執行，結束後才能通話。', { n: detail })
+        : t('Bot 還有背景工作在執行，結束後才能通話。')
+    case 'bot_no_conversation':
+      return t('這顆 Bot 還沒有對話紀錄，請先送出一則訊息後再通話。')
+    case 'bot_switching':
+      return t('Bot 正在切換或切回一般模式，請稍候再試。')
+    case 'login_missing':
+      return t('尚未登入語音通話帳號，請先完成登入後再通話。')
+    case 'login_unusable':
+      return t('目前的 Claude 版本無法使用獨立語音帳號，請更新 daemon 後再試。')
+    case 'switch_failed':
+      return t('無法切換成語音模式，Bot 正自動切回一般模式。')
     case 'bot_dialog':
       return t('Bot 畫面上有待處理的對話框，請先處理後再通話。')
     case 'bot_draft':
       return t('Bot 的輸入框裡還有草稿，請先清空或送出後再通話。')
     case 'bot_auto_mode':
       return t('這個 bot 目前不會先詢問就執行動作，所以不能通話。請在 bot 畫面切回手動模式，或重新啟動 bot。')
-    case 'bot_not_voice':
-      return t('這顆 Bot 未啟用語音通話身份。')
+    case 'bot_not_supported':
+      return t('這顆 Bot 不支援語音通話。')
     case 'audio_missing':
       return t('這台主機不支援語音通話的音訊。')
     case 'call_gone':
@@ -76,6 +94,35 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
       return t('無法取得通話連線票證，請稍後再試。')
     default:
       return t('通話已結束。')
+  }
+}
+
+export function phoneNotReadyCopy(reason: string | null, t: TFn): { title: string; body: string; canLogin: boolean } {
+  switch (reason) {
+    case 'login_missing':
+      return {
+        title: t('尚未登入語音帳號'),
+        body: t('語音通話使用獨立的 Claude 登入帳號，目前尚未登入或已登出。完成登入後即可直接撥號。'),
+        canLogin: true,
+      }
+    case 'login_unusable':
+      return {
+        title: t('無法使用語音通話'),
+        body: t('目前的 Claude 版本會忽略獨立語音帳號，請更新 daemon 後再試。'),
+        canLogin: false,
+      }
+    case 'audio_missing':
+      return {
+        title: t('主機不支援語音通話音訊'),
+        body: t('這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。'),
+        canLogin: false,
+      }
+    default:
+      return {
+        title: t('語音通話目前無法使用'),
+        body: t('這顆 Bot 目前無法啟動語音通話，請稍後再試。'),
+        canLogin: false,
+      }
   }
 }
 
