@@ -1532,6 +1532,17 @@
   background: var(--bg-sunken);
 }
 
+.quota-hp.agy .quota-bars > .quota-window,
+.quota-hp.agy .quota-bars > .quota-reset-line {
+  flex: none;
+}
+
+.quota-hp.agy .quota-bars > .quota-reset-line {
+  width: max-content;
+  min-width: 0;
+  margin-top: 0;
+}
+
 .quota-hp.agy .quota-pool-card.pool-g {
   background: color-mix(in srgb, var(--kind-agy) 8%, var(--bg-panel));
 }
