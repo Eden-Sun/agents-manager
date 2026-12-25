@@ -85,18 +85,8 @@ func TestPatchSameDayKeepsUnmaterialisedPick(t *testing.T) {
 	until := "08:29"
 	spec := SpecIn{Mode: "weekly", Weekdays: &[]uint8{0, 1, 2, 3, 4}, Holidays: &holidays, Slots: &[]SlotIn{{Time: "08:25", Until: &until}}}
 	patchOK(t, a, "s-pick", PatchInput{Spec: &spec})
-	got := nextDueOf(t, store, "s-pick")
-	parsed, perr := time.Parse(time.RFC3339, got)
-	if perr != nil {
-		t.Fatalf("next_due %q does not parse: %v", got, perr)
-	}
-	loc, lerr := time.LoadLocation("Asia/Taipei")
-	if lerr != nil {
-		t.Fatal(lerr)
-	}
-	local := parsed.In(loc)
-	if local.Format("2006-01-02 15:04:05") < "2026-12-24 08:27:00" || local.Format("2006-01-02 15:04:05") > "2026-12-24 08:28:00" {
-		t.Fatalf("want today inside the window and no later than the kept pick %s, got %s", next, got)
+	if got := nextDueOf(t, store, "s-pick"); got != next {
+		t.Fatalf("unchanged slot must keep its exact pick %s, got %s", next, got)
 	}
 }
 
@@ -551,5 +541,149 @@ func TestDayDoneSurvivesSoftDeleteRestoreAndCopyDefaultsNull(t *testing.T) {
 	}
 	if got := getSched(t, store, "s-copy"); got.DayDone != nil {
 		t.Fatalf("copy by column must default day_done to NULL, got %v", *got.DayDone)
+	}
+}
+
+func TestPatchKeepPickWithAddedSlotEquality(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:27:00Z") }
+	next := "2026-12-24T00:28:00.000Z"
+	seedSchedSpec(t, store, "s-pick2", "weekly", `{"mode":"weekly","weekdays":[0,1,2,3,4],"slots":[{"time":"08:25","until":"08:29"}]}`, "Asia/Taipei", &next, 1)
+	until := "08:29"
+	spec := SpecIn{Mode: "weekly", Weekdays: &[]uint8{0, 1, 2, 3, 4}, Slots: &[]SlotIn{{Time: "08:25", Until: &until}, {Time: "17:00"}}}
+	patchOK(t, a, "s-pick2", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-pick2"); got != next {
+		t.Fatalf("unchanged window slot must keep exact pick %s even with an added slot, got %s", next, got)
+	}
+}
+
+func TestPatchDisabledStaleNextDueDoesNotSettleSlot(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T01:00:00Z") }
+	next := "2026-12-25T07:00:00.000Z"
+	seedSchedSpec(t, store, "s-stale", "daily", `{"mode":"daily","time":"15:00"}`, "Asia/Taipei", &next, 0)
+	spec := SpecIn{Mode: "daily", Time: strPtr("12:00")}
+	patchOK(t, a, "s-stale", PatchInput{Spec: &spec})
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:00:00Z") }
+	on := true
+	patchOK(t, a, "s-stale", PatchInput{Enabled: &on})
+	if got := nextDueOf(t, store, "s-stale"); got != "2026-12-24T04:00:00.000Z" {
+		t.Fatalf("enabling must run today 12:00, got %s", got)
+	}
+}
+
+func TestPatchDisabledSinceYesterdayEnableBeforeSlot(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-23T23:00:00Z") }
+	next := "2026-12-23T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-stale2", "daily", `{"mode":"daily","time":"09:00"}`, "Asia/Taipei", &next, 0)
+	spec := SpecIn{Mode: "daily", Time: strPtr("08:30")}
+	patchOK(t, a, "s-stale2", PatchInput{Spec: &spec})
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-23T23:05:00Z") }
+	on := true
+	patchOK(t, a, "s-stale2", PatchInput{Enabled: &on})
+	if got := nextDueOf(t, store, "s-stale2"); got != "2026-12-24T00:30:00.000Z" {
+		t.Fatalf("want today 08:30 +08, got %s", got)
+	}
+}
+
+func TestPatchWeeklyDisabledEnableOnLaterWeekday(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:00:00Z") }
+	next := "2026-12-21T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-stale3", "weekly", `{"mode":"weekly","weekdays":[0],"time":"09:00"}`, "Asia/Taipei", &next, 0)
+	spec := SpecIn{Mode: "weekly", Weekdays: &[]uint8{3}, Time: strPtr("10:00")}
+	patchOK(t, a, "s-stale3", PatchInput{Spec: &spec})
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:05:00Z") }
+	on := true
+	patchOK(t, a, "s-stale3", PatchInput{Enabled: &on})
+	if got := nextDueOf(t, store, "s-stale3"); got != "2026-12-24T02:00:00.000Z" {
+		t.Fatalf("want today (Thu) 10:00 +08, got %s", got)
+	}
+}
+
+func TestPatchTimezoneEditWhileDisabledEnableRunsToday(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T01:00:00Z") }
+	next := "2026-12-25T07:00:00.000Z"
+	seedSchedSpec(t, store, "s-stale4", "daily", `{"mode":"daily","time":"15:00"}`, "Asia/Taipei", &next, 0)
+	tz := "UTC"
+	spec := SpecIn{Mode: "daily", Time: strPtr("12:00")}
+	patchOK(t, a, "s-stale4", PatchInput{Spec: &spec, TZ: &tz})
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:00:00Z") }
+	on := true
+	patchOK(t, a, "s-stale4", PatchInput{Enabled: &on})
+	if got := nextDueOf(t, store, "s-stale4"); got != "2026-12-24T12:00:00.000Z" {
+		t.Fatalf("want today 12:00 UTC, got %s", got)
+	}
+}
+
+func TestPatchDisableWritesMergedSettledToDayDone(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T10:10:00Z") }
+	next := "2026-12-25T00:00:00.000Z"
+	seedSchedSpec(t, store, "s-mrgdis", "daily", `{"mode":"daily","slots":[{"time":"08:00"},{"time":"18:00","until":"18:29"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-mrgdis")
+	addOcc(t, store, s, "o-mrgdis", "pending", "2026-12-24T00:00:00.000Z", 1)
+	off := false
+	patchOK(t, a, "s-mrgdis", PatchInput{Enabled: &off})
+	if got := dayDoneOf(t, store, "s-mrgdis"); got != `{"date":"2026-12-24","slots":["18:00"]}` {
+		t.Fatalf("disabling must record settled slots, got %s", got)
+	}
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T10:20:00Z") }
+	on := true
+	patchOK(t, a, "s-mrgdis", PatchInput{Enabled: &on})
+	if got := nextDueOf(t, store, "s-mrgdis"); got != "2026-12-25T00:00:00.000Z" {
+		t.Fatalf("enable must not rerun merged slot today, got %s", got)
+	}
+}
+
+func TestPatchDueNotYetCreatedKeptWhenSlotMovesEarlier(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T01:05:00Z") }
+	next := "2026-12-24T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-due", "daily", `{"mode":"daily","time":"09:00"}`, "Asia/Taipei", &next, 1)
+	spec := SpecIn{Mode: "daily", Time: strPtr("08:30")}
+	patchOK(t, a, "s-due", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-due"); got != next {
+		t.Fatalf("already-due run must be kept, got %s want %s", got, next)
+	}
+}
+
+func TestPatchDueNotYetCreatedKeptWhenSlotMovesLater(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T01:05:00Z") }
+	next := "2026-12-24T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-due2", "daily", `{"mode":"daily","time":"09:00"}`, "Asia/Taipei", &next, 1)
+	spec := SpecIn{Mode: "daily", Time: strPtr("12:00")}
+	patchOK(t, a, "s-due2", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-due2"); got != next {
+		t.Fatalf("already-due run must be kept, got %s want %s", got, next)
+	}
+}
+
+func TestPatchHolidaySettingAppliesAtOnceToDueRun(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-25T01:05:00Z") }
+	next := "2026-12-25T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-hol", "daily", `{"mode":"daily","time":"09:00"}`, "Asia/Taipei", &next, 1)
+	holidays := "skip"
+	spec := SpecIn{Mode: "daily", Time: strPtr("09:00"), Holidays: &holidays}
+	patchOK(t, a, "s-hol", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-hol"); got != "2026-12-26T01:00:00.000Z" {
+		t.Fatalf("holiday skip set today must skip the still-due run, got %s", got)
+	}
+}
+
+func TestPatchOnlyHolidaySetOnWorkdaySkipsToday(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:00:00Z") }
+	next := "2026-12-24T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-hol2", "daily", `{"mode":"daily","time":"09:00"}`, "Asia/Taipei", &next, 1)
+	holidays := "only"
+	spec := SpecIn{Mode: "daily", Time: strPtr("09:00"), Holidays: &holidays}
+	patchOK(t, a, "s-hol2", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-hol2"); got != "2026-12-25T01:00:00.000Z" {
+		t.Fatalf("only-holiday set on a workday must skip today (next holiday is 12-25), got %s", got)
 	}
 }

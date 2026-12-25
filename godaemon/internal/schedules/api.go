@@ -626,6 +626,57 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 		}
 		nextDue := cur.NextDue
 		dayDoneVal := cur.DayDone
+		if disabling && (spec.Mode == "daily" || spec.Mode == "weekly") && (oldSpec.Mode == "daily" || oldSpec.Mode == "weekly") {
+			ran, rerr := ranOccurrences(ctx, q, cur.ID)
+			if rerr != nil {
+				return rerr
+			}
+			var oldNextDue *time.Time
+			if cur.NextDue != nil {
+				if parsed, perr := time.Parse(time.RFC3339, *cur.NextDue); perr == nil {
+					oldNextDue = &parsed
+				}
+			}
+			doneOut, derr := schedcore.DoneAfterEdit(oldSpec, spec, cur.TZ, tz, now, oldNextDue, true, parseDayDone(cur.DayDone), ran)
+			if derr != nil {
+				return derr
+			}
+			dayDoneVal = nil
+			if doneOut != nil {
+				enc, merr := serdejson.MarshalSortedString(doneOut)
+				if merr != nil {
+					return merr
+				}
+				dayDoneVal = &enc
+			}
+		} else if disabling {
+			dayDoneVal = nil
+		} else if !enabled && (specJSON != cur.SpecJSON || tz != cur.TZ) && (spec.Mode == "daily" || spec.Mode == "weekly") && (oldSpec.Mode == "daily" || oldSpec.Mode == "weekly") {
+			ran, rerr := ranOccurrences(ctx, q, cur.ID)
+			if rerr != nil {
+				return rerr
+			}
+			var oldNextDue *time.Time
+			if cur.NextDue != nil {
+				if parsed, perr := time.Parse(time.RFC3339, *cur.NextDue); perr == nil {
+					oldNextDue = &parsed
+				}
+			}
+			doneOut, derr := schedcore.DoneAfterEdit(oldSpec, spec, cur.TZ, tz, now, oldNextDue, false, parseDayDone(cur.DayDone), ran)
+			if derr != nil {
+				return derr
+			}
+			dayDoneVal = nil
+			if doneOut != nil {
+				enc, merr := serdejson.MarshalSortedString(doneOut)
+				if merr != nil {
+					return merr
+				}
+				dayDoneVal = &enc
+			}
+		} else if !enabled && (specJSON != cur.SpecJSON || tz != cur.TZ) {
+			dayDoneVal = nil
+		}
 		if enabled {
 			wasEnabled := cur.Enabled == 1
 			specOrTZChanged := specJSON != cur.SpecJSON || tz != cur.TZ
