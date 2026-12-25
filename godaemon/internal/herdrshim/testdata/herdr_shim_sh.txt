@@ -1207,7 +1207,7 @@ am_announce_refuse() {
 # 使用者打的字（2026-09-30 使用者）。改寫一則報備進自己 bot 目錄的 hook spool，daemon 收 hook 時一起收。
 # 寫不了（沒有目錄、沒有 python3）就算了，照舊直送：標不出來源不是送不出去的理由。
 am_daemon_base() {
-    if [ -n "${AM_DAEMON_URL:-}" ]; then printf '%s' "$AM_DAEMON_URL"; elif [ -n "${AM_PORT:-}" ]; then printf 'http://127.0.0.1:%s' "$AM_PORT"; else return 1; fi
+    if [ -n "${AM_DAEMON_URL:-}" ]; then printf '%s' "${AM_DAEMON_URL%/}"; elif [ -n "${AM_PORT:-}" ]; then printf 'http://127.0.0.1:%s' "$AM_PORT"; else return 1; fi
 }
 
 am_agent_prompt() {
