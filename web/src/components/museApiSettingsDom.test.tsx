@@ -2,13 +2,15 @@ import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { click, mount, settle, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { resetStoreForTest } from '../store/store'
+import { resetMuseApiSettingsForTest } from '../lib/museChip'
 import { MuseApiSettings } from './MuseApiSettings'
 
 afterEach(unmountAll)
 before(setupDom)
-after(() => {
+after(async () => {
   resetStoreForTest()
-  teardownDom()
+  resetMuseApiSettingsForTest()
+  await teardownDom()
 })
 
 const submit = (root: Element) => root.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
