@@ -40,6 +40,11 @@ func TestReadCall(t *testing.T) {
 	if got := endedText(callScreen("∷ Call ended. The microphone or speaker is gone.")); got != "Call ended. The microphone or speaker is gone." {
 		t.Errorf("ended text %q", got)
 	}
+	for _, text := range []string{"Call ended after a long silence.", "Call ended because the conversation got too long. Run /voice call to start a new one.", "Claude's safeguards ended the call. Run /voice call to start a new one."} {
+		if got := endedText(callScreen("∷ " + text)); got != text {
+			t.Errorf("ended text %q", got)
+		}
+	}
 	if got := startAnswer("❯ /voice call\n  ⎿  Voice calls are not available.\n❯\n"); got != "Voice calls are not available." {
 		t.Errorf("answer %q", got)
 	}

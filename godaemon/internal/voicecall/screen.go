@@ -22,6 +22,8 @@ const (
 
 var otherModeRe = regexp.MustCompile(`^\S{1,3} (bypass permissions|auto mode|accept edits|plan mode|don['’]t ask) on\b`)
 
+var endedRe = regexp.MustCompile(`(Call ended( after| because|\.)|Claude's safeguards ended the call\.).*`)
+
 var callLineRe = regexp.MustCompile(`^\S{1,2} Call( muted)? · (.+)$`)
 
 type screenCall struct {
@@ -94,8 +96,8 @@ func startAnswer(screen string) string {
 func endedText(screen string) string {
 	lines := screenLines(screen)
 	for i := len(lines) - 1; i >= max(0, len(lines)-endedLines); i-- {
-		if at := strings.Index(lines[i], "Call ended."); at >= 0 {
-			return clip(lines[i][at:])
+		if text := endedRe.FindString(lines[i]); text != "" {
+			return clip(text)
 		}
 	}
 	return ""
