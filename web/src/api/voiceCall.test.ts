@@ -146,9 +146,15 @@ test('connectVoiceCall：送 start、960B 音訊與背壓丟棄、斷線重簽 t
     conn.sendAudio(okFrame)
     assert.equal(sockets[0]!.sent.length, 3)
 
-    sockets[0]!.emitMessage(JSON.stringify({ type: 'notice', code: 'ending_soon', seconds: 60 }))
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'notice', code: 'tools_blocked' }))
     assert.equal(notices.length, 1)
-    assert.equal(notices[0]!.seconds, 60)
+    assert.equal(notices[0]!.code, 'tools_blocked')
+    assert.equal(notices[0]!.seconds, undefined)
+
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'notice', code: 'ending_soon', seconds: 60 }))
+    assert.equal(notices.length, 2)
+    assert.equal(notices[1]!.code, 'ending_soon')
+    assert.equal(notices[1]!.seconds, 60)
 
     sockets[0]!.emitMessage(new ArrayBuffer(VOICE_CALL_FRAME_BYTES))
     assert.equal(audioIn.length, 1)

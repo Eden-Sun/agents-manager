@@ -69,6 +69,7 @@ export function VoiceCallOverlay() {
   const phase = useVoiceCallStore((s) => s.phase)
   const muted = useVoiceCallStore((s) => s.muted)
   const attention = useVoiceCallStore((s) => s.attention)
+  const toolsBlocked = useVoiceCallStore((s) => s.toolsBlocked)
   const endingSoonSecs = useVoiceCallStore((s) => s.endingSoonSecs)
   const endedReason = useVoiceCallStore((s) => s.endedReason)
   const endedDetail = useVoiceCallStore((s) => s.endedDetail)
@@ -196,6 +197,9 @@ export function VoiceCallOverlay() {
               </div>
               {phase === 'reconnecting' ? (
                 <p className="vc-subtext">{t('重連期間麥克風暫停送出音訊，10 秒內會自動恢復。')}</p>
+              ) : null}
+              {toolsBlocked && live ? (
+                <p className="vc-subtext vc-tools-note" role="status">{t('目前用語音無法使用工具，只能對話。')}</p>
               ) : null}
               {phase === 'ended' ? (
                 <div className="vc-ended-box">

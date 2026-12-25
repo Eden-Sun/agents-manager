@@ -165,6 +165,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     'bot_not_running',
     'bot_dialog',
     'bot_draft',
+    'bot_auto_mode',
     'bot_not_voice',
     'audio_missing',
     'call_gone',
@@ -174,6 +175,52 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     const msg = voiceCallEndedMessage(r, t)
     assert.ok(msg.length > 0 && msg !== fallback, `missing message for ${r}`)
   }
+  assert.equal(
+    voiceCallEndedMessage('bot_auto_mode', t),
+    '這個 bot 目前不會先詢問就執行動作，所以不能通話。請在 bot 畫面切回手動模式，或重新啟動 bot。',
+  )
+  assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
+})
+
+test('tools_blocked notice 只顯示一行提示，不觸發也不覆蓋 ending_soon 橫幅', async () => {
+  const { startVoiceCall } = await import('../store/voiceCall')
+  let emitNotice!: (m: { code: string; seconds?: number }) => void
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb) => {
+      emitNotice = cb.onNotice
+      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    await startVoiceCall('b1', 'voice-bot')
+  })
+  await settle()
+
+  await act(async () => {
+    emitNotice({ code: 'tools_blocked' })
+  })
+  await settle()
+  assert.equal(root.querySelector('.vc-tools-note')?.textContent, '目前用語音無法使用工具，只能對話。')
+  assert.equal(root.querySelector('.vc-banner.warn'), null)
+
+  await act(async () => {
+    emitNotice({ code: 'ending_soon', seconds: 60 })
+  })
+  await settle()
+  assert.equal(root.querySelector('.vc-tools-note')?.textContent, '目前用語音無法使用工具，只能對話。')
+  assert.match(root.querySelector('.vc-banner.warn')?.textContent ?? '', /60 秒/)
+
+  await act(async () => {
+    emitNotice({ code: 'tools_blocked' })
+  })
+  await settle()
+  assert.equal(root.querySelector('.vc-tools-note')?.textContent, '目前用語音無法使用工具，只能對話。')
+  assert.match(root.querySelector('.vc-banner.warn')?.textContent ?? '', /60 秒/)
 })
 
 test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得繼續連線，且舊 track 必停掉', async () => {

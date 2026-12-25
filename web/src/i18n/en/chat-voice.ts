@@ -85,8 +85,11 @@ export default {
   'Bot 尚未啟動，請先啟動後再通話。': 'Bot is not running; start it before calling.',
   'Bot 畫面上有待處理的對話框，請先處理後再通話。': 'A dialog is waiting on the Bot screen; handle it before calling.',
   'Bot 的輸入框裡還有草稿，請先清空或送出後再通話。': 'The Bot input still has a draft; clear or send it before calling.',
+  '這個 bot 目前不會先詢問就執行動作，所以不能通話。請在 bot 畫面切回手動模式，或重新啟動 bot。':
+    'This Bot currently runs actions without asking first, so voice calls are disabled. Switch back to manual mode on the Bot screen or restart the Bot.',
+  '目前用語音無法使用工具，只能對話。': 'Tools cannot be used by voice right now; conversation only.',
   '這顆 Bot 未啟用語音通話身份。': 'This Bot does not have voice call enabled.',
-  '主機尚未安裝音訊套件，無法啟動通話。': 'Audio packages are not installed on the host.',
+  '這台主機不支援語音通話的音訊。': 'This host does not support voice call audio.',
   '原本的通話已結束，無法重連。': 'The previous call already ended and cannot be resumed.',
   '語音通話需要 HTTPS 連線才能使用麥克風。': 'Voice call requires an HTTPS connection to use the microphone.',
   '這個瀏覽器不支援語音通話所需的麥克風功能。': 'This browser does not support microphone capture for voice calls.',

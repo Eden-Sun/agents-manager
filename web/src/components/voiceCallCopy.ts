@@ -54,10 +54,12 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
       return t('Bot 畫面上有待處理的對話框，請先處理後再通話。')
     case 'bot_draft':
       return t('Bot 的輸入框裡還有草稿，請先清空或送出後再通話。')
+    case 'bot_auto_mode':
+      return t('這個 bot 目前不會先詢問就執行動作，所以不能通話。請在 bot 畫面切回手動模式，或重新啟動 bot。')
     case 'bot_not_voice':
       return t('這顆 Bot 未啟用語音通話身份。')
     case 'audio_missing':
-      return t('主機尚未安裝音訊套件，無法啟動通話。')
+      return t('這台主機不支援語音通話的音訊。')
     case 'call_gone':
       return t('原本的通話已結束，無法重連。')
     case 'mic_insecure':

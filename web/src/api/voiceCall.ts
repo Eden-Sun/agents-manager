@@ -12,7 +12,7 @@ export interface VoiceCallStateMsg {
 
 export interface VoiceCallNoticeMsg {
   code: string
-  seconds: number
+  seconds?: number
 }
 
 export interface VoiceCallEndedMsg {
@@ -94,8 +94,10 @@ function parseServerMessage(raw: string):
       }
     }
     if (msg.type === 'notice' && typeof msg.code === 'string') {
-      const seconds = typeof msg.seconds === 'number' && Number.isFinite(msg.seconds) ? msg.seconds : 60
-      return { type: 'notice', data: { code: msg.code, seconds } }
+      if (typeof msg.seconds === 'number' && Number.isFinite(msg.seconds)) {
+        return { type: 'notice', data: { code: msg.code, seconds: msg.seconds } }
+      }
+      return { type: 'notice', data: { code: msg.code } }
     }
     if (msg.type === 'ended') {
       const reason = typeof msg.reason === 'string' && msg.reason.trim() ? msg.reason.trim() : 'call_lost'

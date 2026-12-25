@@ -15,6 +15,7 @@ export interface VoiceCallStoreState {
   phase: VoiceCallPhase
   muted: boolean
   attention: boolean
+  toolsBlocked: boolean
   endingSoonSecs: number | null
   endedReason: string | null
   endedDetail: string | null
@@ -30,6 +31,7 @@ const INITIAL: VoiceCallStoreState = {
   phase: 'idle',
   muted: false,
   attention: false,
+  toolsBlocked: false,
   endingSoonSecs: null,
   endedReason: null,
   endedDetail: null,
@@ -183,7 +185,9 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
     onNotice(msg) {
       if (activeGen !== gen) return
       if (msg.code === 'ending_soon') {
-        useVoiceCallStore.setState({ endingSoonSecs: msg.seconds })
+        useVoiceCallStore.setState({ endingSoonSecs: msg.seconds ?? 60 })
+      } else if (msg.code === 'tools_blocked') {
+        useVoiceCallStore.setState({ toolsBlocked: true })
       }
     },
     onReconnecting(untilMs) {
