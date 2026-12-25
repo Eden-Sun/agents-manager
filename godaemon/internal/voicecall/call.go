@@ -334,6 +334,8 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 		return refused, false
 	} else if readCall(screen).shown {
 		return ending{RefuseBusy, ""}, false
+	} else if actsUnasked(screen) {
+		return ending{RefuseMode, ""}, false
 	}
 	if err := c.s.Bots.SendText(ctx, c.BotID, c.runID, startCommand); err != nil {
 		return refused, false

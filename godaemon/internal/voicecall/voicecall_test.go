@@ -82,6 +82,7 @@ type fakeBots struct {
 	locked   bool
 	onEnter  func(b *fakeBots)
 	noHangUp bool
+	mode     string
 	tools    ToolState
 }
 
@@ -116,7 +117,11 @@ func (b *fakeBots) Screen(_ context.Context, _, run string) (string, error) {
 	if run != b.run {
 		return "", ErrOtherRun
 	}
-	return "❯ " + b.typed + "\n" + footer + "  " + b.line + "\n", nil
+	mode := footer
+	if b.mode != "" {
+		mode = b.mode + "\n"
+	}
+	return "❯ " + b.typed + "\n" + mode + "  " + b.line + "\n", nil
 }
 
 func (b *fakeBots) SendText(_ context.Context, _, run, text string) error {
@@ -298,6 +303,8 @@ func TestStartRefusals(t *testing.T) {
 		{"blocked", func(b *fakeBots) { b.blocked = true }, RefuseDialog, 0},
 		{"unreadable", func(b *fakeBots) { b.composer = "unready" }, EndRefused, 0},
 		{"a call typed in the terminal", func(b *fakeBots) { b.line = "✔ Call · listening" }, RefuseBusy, 0},
+		{"bypass mode", func(b *fakeBots) { b.mode = "  ⏵⏵ bypass permissions on (shift+tab to cycle)" }, RefuseMode, 0},
+		{"auto mode", func(b *fakeBots) { b.mode = "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }, RefuseMode, 0},
 		{"never appears", func(b *fakeBots) { b.onEnter = func(*fakeBots) {} }, EndRefused, 1},
 	} {
 		b := newBots()

@@ -24,6 +24,7 @@ const (
 	RefuseBusy       = "call_busy"
 	RefuseNotRunning = "bot_not_running"
 	RefuseDialog     = "bot_dialog"
+	RefuseMode       = "bot_auto_mode"
 	RefuseDraft      = "bot_draft"
 	RefuseNotVoice   = "bot_not_voice"
 	RefuseNoAudio    = "audio_missing"
