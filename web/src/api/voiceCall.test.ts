@@ -459,6 +459,17 @@ test('toBotPhone 正規化、bot_status 更新 phone，且 phone.mode 非 off �
     waiting: 'permission',
     detail: null,
   })
+  assert.deepEqual(toBotPhone({ ready: true, reason: null, mode: 'on', waiting: 'draft', detail: null }), {
+    ready: true,
+    reason: null,
+    mode: 'on',
+    waiting: 'draft',
+    detail: null,
+  })
+
+  const { ApiError } = await import('./types')
+  const { errTextForTest } = await import('../store/store')
+  assert.match(errTextForTest(new ApiError(409, { reason: 'phone_mode' }, 'conflict')), /語音模式/)
 
   resetStoreForTest()
   const baseBot = {

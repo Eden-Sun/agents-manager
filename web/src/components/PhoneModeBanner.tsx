@@ -13,6 +13,9 @@ import './voiceCall.css'
 export function PhoneModeBanner({ botId }: { botId: string }) {
   const t = useT()
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
+  const selectBot = useStore((s) => s.selectBot)
+  const closeShellView = useStore((s) => s.closeShellView)
+  const setRightTab = useStore((s) => s.setRightTab)
   const callBotId = useVoiceCallStore((s) => s.botId)
   const phase = useVoiceCallStore((s) => s.phase)
   const leaving = useVoiceCallStore((s) => s.leavingBotId === botId)
@@ -26,13 +29,16 @@ export function PhoneModeBanner({ botId }: { botId: string }) {
   const onOtherBot = live && callBotId !== botId
   const currentKey = `${botId}:${phone.mode}:${phone.waiting ?? ''}`
   const confirming = confirmKey === currentKey
+  const redialBlocked = phone.mode === 'on' && (phone.waiting === 'permission' || phone.waiting === 'draft')
 
   const tone =
     phone.mode === 'stuck'
       ? 'danger'
       : phone.mode === 'on' && phone.waiting === 'permission'
         ? 'danger'
-        : phone.mode === 'switching' || phone.mode === 'returning' || (phone.mode === 'on' && phone.waiting === 'work')
+        : phone.mode === 'switching' ||
+            phone.mode === 'returning' ||
+            (phone.mode === 'on' && (phone.waiting === 'work' || phone.waiting === 'draft'))
           ? 'warn'
           : 'accent'
 
@@ -43,9 +49,11 @@ export function PhoneModeBanner({ botId }: { botId: string }) {
         ? '◌'
         : phone.mode === 'on' && phone.waiting === 'permission'
           ? '⚠'
-          : phone.mode === 'on' && phone.waiting === 'work'
-            ? '⋯'
-            : '●'
+          : phone.mode === 'on' && phone.waiting === 'draft'
+            ? '✎'
+            : phone.mode === 'on' && phone.waiting === 'work'
+              ? '⋯'
+              : '●'
 
   let title = ''
   let desc = ''
@@ -67,6 +75,9 @@ export function PhoneModeBanner({ botId }: { botId: string }) {
   } else if (phone.mode === 'on' && phone.waiting === 'permission') {
     title = t('語音模式：等待畫面確認')
     desc = t('Bot 畫面上有權限或對話框待處理，處理完後會自動切回一般模式。')
+  } else if (phone.mode === 'on' && phone.waiting === 'draft') {
+    title = t('語音模式：等待處理終端草稿')
+    desc = t('終端輸入框裡還有未送出的草稿，送出或清空後會自動切回一般模式。')
   } else {
     title = t('語音模式待命中')
     desc = t('可直接再撥號（不需重新切換），或切回一般模式。')
@@ -80,6 +91,19 @@ export function PhoneModeBanner({ botId }: { botId: string }) {
     }
     void leaveBotPhoneMode(botId)
   }
+
+  const openTerminal = () => {
+    closeShellView()
+    selectBot(botId)
+    setRightTab('terminal')
+  }
+
+  const confirmText =
+    phone.waiting === 'draft'
+      ? t('確定要強制離開語音模式嗎？終端輸入框裡未送出的草稿會遺失，尚未完成的工作也會被中斷。')
+      : phone.waiting === 'permission'
+        ? t('確定要強制離開語音模式嗎？畫面上等待確認的操作與尚未完成的工作會被中斷。')
+        : t('確定要強制離開語音模式嗎？尚未完成的工作會被中斷。')
 
   return (
     <div
@@ -104,7 +128,12 @@ export function PhoneModeBanner({ botId }: { botId: string }) {
               {t('回到通話畫面')}
             </button>
           ) : null}
-          {phone.mode === 'on' && !onThisBot ? (
+          {phone.mode === 'on' && !onThisBot && redialBlocked ? (
+            <button type="button" className="mini-btn primary" onClick={openTerminal}>
+              {t('打開終端')}
+            </button>
+          ) : null}
+          {phone.mode === 'on' && !onThisBot && !redialBlocked ? (
             <button
               type="button"
               className="mini-btn primary"
@@ -148,11 +177,7 @@ export function PhoneModeBanner({ botId }: { botId: string }) {
       </div>
       {confirming ? (
         <div className="phone-mode-confirm" role="group" aria-label={t('確認強制離開語音模式')}>
-          <span className="phone-mode-confirm-text">
-            {phone.waiting === 'permission'
-              ? t('確定要強制離開語音模式嗎？畫面上等待確認的操作會被中斷。')
-              : t('確定要強制離開語音模式嗎？Bot 正在完成的工作會被中斷。')}
-          </span>
+          <span className="phone-mode-confirm-text">{confirmText}</span>
           <div className="phone-mode-confirm-actions">
             <button type="button" className="mini-btn" disabled={leaving} onClick={() => setConfirmKey(null)}>
               {t('取消')}

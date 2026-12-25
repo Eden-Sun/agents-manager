@@ -268,6 +268,8 @@ export default {
   '這則訊息超過 20 萬字，無法確認對方收到，請縮短或分段再送': 'This message is over 200,000 characters, so delivery cannot be confirmed; shorten it or split it and send again',
   '專家必須填負責任務（track），空白不能儲存': 'A specialist needs a track; Save stays disabled while it is blank',
   '只有使用者能改這個設定': 'Only the user can change this setting',
+  'Bot 目前處於語音模式，請先離開語音模式或等它切回一般模式後再操作':
+    'Bot is in phone mode; leave phone mode or wait for it to return to normal mode first',
   '回合進行中': 'Turn in progress',
   'agy 暫時收不了，送出會先排隊': 'agy cannot take it yet; the message will queue first',
   '這回合還在跑，送出會排到結束後': 'This turn is still running; the message will be sent after it ends',

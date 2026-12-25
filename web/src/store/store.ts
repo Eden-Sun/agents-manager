@@ -655,6 +655,7 @@ const REASON_CODE_TEXT: Record<string, string> = {
   prompt_too_long_to_prove: msg('這則訊息超過 20 萬字，無法確認對方收到，請縮短或分段再送'),
   track_required: msg('專家必須填負責任務（track），空白不能儲存'),
   user_only: msg('只有使用者能改這個設定'),
+  phone_mode: msg('Bot 目前處於語音模式，請先離開語音模式或等它切回一般模式後再操作'),
 }
 
 function reasonText(e: ApiError): string {

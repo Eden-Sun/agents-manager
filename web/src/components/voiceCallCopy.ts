@@ -49,7 +49,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
     case 'refused':
       return t('Claude Code 拒絕啟動語音通話。')
     case 'call_busy':
-      return t('目前已有另一通進行中的通話，請先掛斷再打。')
+      return t('已有另一通通話進行中，或有其他 Bot 仍在語音模式，請先結束後再打。')
     case 'bot_not_running':
       return t('Bot 尚未啟動，請先啟動後再通話。')
     case 'bot_working':
@@ -68,6 +68,8 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
       return t('目前的 Claude 版本無法使用獨立語音帳號，請更新 daemon 後再試。')
     case 'switch_failed':
       return t('無法切換成語音模式，Bot 正自動切回一般模式。')
+    case 'state_unreadable':
+      return t('無法讀取語音模式狀態，請稍後再試。')
     case 'bot_dialog':
       return t('Bot 畫面上有待處理的對話框，請先處理後再通話。')
     case 'bot_draft':
@@ -115,6 +117,12 @@ export function phoneNotReadyCopy(reason: string | null, t: TFn): { title: strin
       return {
         title: t('主機不支援語音通話音訊'),
         body: t('這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。'),
+        canLogin: false,
+      }
+    case 'state_unreadable':
+      return {
+        title: t('無法讀取語音模式狀態'),
+        body: t('目前無法讀取這顆 Bot 的語音模式狀態。'),
         canLogin: false,
       }
     default:

@@ -35,6 +35,7 @@ export function VoiceCallButton({ botId }: { botId: string }) {
   const stuck = phone.mode === 'stuck'
   const switching = phone.mode === 'switching'
   const modeOn = phone.mode === 'on'
+  const redialBlocked = modeOn && !onThisBot && (phone.waiting === 'permission' || phone.waiting === 'draft')
 
   const label = onThisBot
     ? t('回到語音通話畫面')
@@ -48,11 +49,13 @@ export function VoiceCallButton({ botId }: { botId: string }) {
             ? t('切回一般模式失敗，按一下重試')
             : switching
               ? t('切換語音模式中…')
-              : modeOn
-                ? t('語音模式待命中，再撥一通')
-                : t('語音通話')
+              : redialBlocked
+                ? t('需先到終端處理後才能再撥')
+                : modeOn
+                  ? t('語音模式待命中，再撥一通')
+                  : t('語音通話')
 
-  const disabled = onOtherBot || returning || leaving || (switching && !onThisBot)
+  const disabled = onOtherBot || returning || leaving || (switching && !onThisBot) || redialBlocked
   const cls = [
     'icon-btn voice-call-trigger icon-tip',
     onThisBot || switching || modeOn ? 'on-call' : '',
