@@ -127,14 +127,13 @@ async function openPoolGroup(label: 'G' | 'C') {
   return [...document.querySelectorAll<HTMLElement>('.quota-pool-group')].find((g) => g.querySelector('.quota-pool-lead:not(.ghost)')?.textContent === label)!
 }
 
-test('agy C 5h < 7d：Claude 區塊寫「Claude」加自己兩列，填色同數字、無黑針', { timeout: 30_000 }, async () => {
+test('agy C 5h < 7d：Claude 區塊寫「Claude」加自己兩列，填色同數字', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(34, 4), claude_gpt_weekly: quotaWindow(82, 100) })
   const c = poolSidebar()
   assert.equal(c.querySelector('.q-subhead .quota-identity')?.textContent, 'Claude', 'Claude 區塊是第二個小頭（icon 在上、Claude 在下）')
   assert.ok(c.querySelector('.q-subhead .quota-kind-icon'), '小頭有 Claude icon')
   assert.deepEqual(poolNums(c), ['34%', '82%'])
   assert.deepEqual([...c.querySelectorAll<HTMLElement>('.q-track em')].map((f) => f.style.width), ['34%', '82%'])
-  assert.equal(c.querySelector('.quota-bar-mark'), null, '不再畫重置黑針')
   assert.equal(c.querySelector('.quota-pool-stem'), null)
 })
 
@@ -157,7 +156,7 @@ test('agy C 兩窗都未開始：兩列皆 100% 滿格，popover 顯示還沒開
   const row = [...document.querySelectorAll<HTMLElement>('.quota-pool-line')].find((r) => (r.querySelector('.quota-win')?.textContent ?? '').endsWith('C'))!
   assert.equal(row.querySelector('.quota-bar-pct')?.textContent, '100')
   assert.match(row.textContent ?? '', /尚未開始/)
-  assert.equal(row.querySelectorAll('.quota-bar-mark').length, 0, '不再畫黑針')
+  assert.equal(row.querySelectorAll('.quota-bar-mark').length, 0, '未開始的窗沒有時間標記')
 })
 
 test('agy C popover：5h 與 7d 各自一列，皆顯示條、百分比與倒數，無底註', { timeout: 30_000 }, async () => {
@@ -167,7 +166,7 @@ test('agy C popover：5h 與 7d 各自一列，皆顯示條、百分比與倒數
   assert.equal(rows.length, 2)
   assert.deepEqual(rows.map((r) => r.querySelector('.quota-pool-tag')?.textContent), ['5h', '7d'])
   assert.deepEqual(rows.map((r) => r.querySelector('.quota-bar-pct')?.textContent), ['60', '40'])
-  assert.ok(rows.every((r) => r.querySelector('.quota-bar-mark') === null), '不再畫重置黑針')
+  assert.ok(rows.every((r) => r.querySelector('.quota-bar-mark') !== null), '每列一根時間標記')
   const title = group.getAttribute('title') ?? ''
   assert.match(title, /C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度/)
   assert.match(title, /Claude·GPT 5 小時 剩餘 60%，.* 重置/)

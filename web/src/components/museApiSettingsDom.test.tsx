@@ -57,11 +57,13 @@ test('取消勾選存檔只送 auto_stop，時間欄停用', async () => {
   assert.deepEqual(puts, [{ auto_stop: false }])
 })
 
-test('已到期時顯示到期狀態列', async () => {
+test('已自動停止時顯示狀態列', async () => {
   stub({ ...base, auto_stop_due: true }, [])
   const root = await mount(<MuseApiSettings />)
   await settle()
-  assert.match(root.querySelector('[data-testid=muse-api-due]')?.textContent ?? '', /已到期/)
+  const text = root.querySelector('[data-testid=muse-api-due]')?.textContent ?? ''
+  assert.match(text, /已自動停止/)
+  assert.doesNotMatch(text, /已到期/)
 })
 
 test('重新計數送出 reset_count，並改顯示起算時間', async () => {

@@ -58,12 +58,11 @@ const fillOf = (el: Element) => parseFloat(el.querySelector<HTMLElement>('.q-tra
 const rowNum = (el: Element) => el.querySelector('.q-num')?.textContent
 const rowLabel = (el: Element) => el.querySelector('.q-win')?.firstChild?.textContent
 
-test('方案 A：剩 3% 照 0–100 刻度填 3%，標籤不縮放、無黑針、無記號', async () => {
+test('方案 A：剩 3% 照 0–100 刻度填 3%，標籤不縮放、無記號', async () => {
   const cell = await mountWeek(3, 1.8)
   assert.equal(fillOf(cell), 3)
   assert.equal(rowNum(cell), '3%')
   assert.equal(rowLabel(cell), '7d')
-  assert.equal(cell.querySelector('.quota-bar-mark'), null)
   assert.equal(cell.querySelector('.q-row.bad') !== null, true, '5% 以下紅')
   assert.ok(!/×10|!|↓/.test(cell.querySelector('.q-row')?.textContent ?? ''))
 })
@@ -73,7 +72,6 @@ test('剩 12% 且快重置：標籤仍是 7d，填色 12%（不再改標 1d）',
   assert.equal(fillOf(cell), 12)
   assert.equal(rowNum(cell), '12%')
   assert.equal(rowLabel(cell), '7d')
-  assert.equal(cell.querySelector('.quota-bar-mark'), null)
 })
 
 test('讀數 0：該列改寫「用完 <時間>」，不畫條、不寫數字', async () => {
@@ -89,7 +87,7 @@ test('撞限：被擋的那窗改寫「用完 <時間>」，旁邊數字不留',
   const cell = await mountQuota({ remaining: 50, inMs: WEEK_MS / 2 }, null, null, true)
   const used = cell.querySelector('.q-usedup')
   assert.ok(used, '被擋的 7d 改寫「用完」')
-  assert.match(used.textContent ?? '', /^用完 /)
+  assert.equal(used.textContent, '用完', '撞限沒有 until：不借窗口重置時間')
   assert.equal(cell.querySelector('.q-num'), null)
 })
 
@@ -114,12 +112,11 @@ test('方案 A：額度列沒有勾選框，標記已用盡只在點開的面板
   assert.ok(document.querySelector('.quota-pop input[type=checkbox]'), '面板裡有標記已用盡開關')
 })
 
-test('popover 的條同步 0–100：無黑針、無縮放', async () => {
+test('popover 的條同步 0–100：無縮放', async () => {
   const cell = await mountWeek(3, 1.8)
   await click(cell.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開')
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
-  assert.equal(pop.querySelector('.quota-bar-mark'), null)
   assert.equal(pop.querySelector('.quota-bar-wrap.zoomed'), null)
   const fill = pop.querySelector<HTMLElement>('.quota-bar-fill')!
   assert.equal(parseFloat(fill.style.width), 3)

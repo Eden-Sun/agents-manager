@@ -187,9 +187,16 @@ button.quota-balance {
   min-width: max-content;
 }
 
-.quota-balance.muse-chip .muse-go-paid {
-  color: var(--accent);
-  font-weight: 600;
+@media (width <= 640px) {
+  .quota-balance.muse-chip {
+    box-sizing: border-box;
+    min-height: 44px;
+  }
+}
+
+.quota-balance.muse-chip:focus-visible {
+  outline: 2px solid var(--accent, #888);
+  outline-offset: 1px;
 }
 
 .quota-balance.muse-chip .kind-glyph {
