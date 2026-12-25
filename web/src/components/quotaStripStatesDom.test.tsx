@@ -135,3 +135,27 @@ test('item6: 過期資料時格按鈕 aria-label 寫上次讀數與多久前，�
   assert.match(aria, /6 小時前/, 'aria-label 說多久前')
   assert.equal(cell.querySelector('.q-stale-dot')?.getAttribute('aria-hidden'), 'true', '黃點 aria-hidden')
 })
+
+const barOf = (row: Element, win: string) => popLine(row, win)!.querySelector('.quota-bar')!
+const pctOf = (row: Element, win: string) => popLine(row, win)!.querySelector('.quota-bar-pct')?.textContent
+const fillIn = (row: Element, win: string) => barOf(row, win).querySelector<HTMLElement>('.quota-bar-fill')!.style.width
+
+test('剩 0.3%：面板跟額度列一樣寫 <1、紅色、最小條、紅色底軌', async () => {
+  const cell = await mountClaude({ fiveUsed: 99.7, sevenUsed: 30 })
+  assert.equal(rowByLabel(cell, '5h')!.classList.contains('bad'), true)
+  const pop = await openMenu(cell)
+  assert.equal(pctOf(pop, '5h'), '<1')
+  assert.equal(fillIn(pop, '5h'), '3%')
+  assert.ok(barOf(pop, '5h').classList.contains('crit'))
+  assert.ok(barOf(pop, '5h').classList.contains('tint'))
+  assert.ok(!barOf(pop, '7d').classList.contains('tint'))
+})
+
+test('剩 0：額度列寫「用完」，面板寫 0、沒有填色也沒有紅色底軌', async () => {
+  const cell = await mountClaude({ fiveUsed: 100, sevenUsed: 30 })
+  assert.match(rowByLabel(cell, '5h')!.querySelector('.q-usedup')?.textContent ?? '', /^用完/)
+  const pop = await openMenu(cell)
+  assert.equal(pctOf(pop, '5h'), '0')
+  assert.equal(fillIn(pop, '5h'), '0%')
+  assert.ok(!barOf(pop, '5h').classList.contains('tint'))
+})

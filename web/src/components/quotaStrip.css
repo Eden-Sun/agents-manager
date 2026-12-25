@@ -302,6 +302,11 @@
   background: var(--q-low);
 }
 
+.q-row.bad .q-track,
+.quota-bar.tint {
+  background: color-mix(in srgb, var(--danger) 25%, var(--bg-panel));
+}
+
 .q-row.bad .q-track em {
   background: var(--q-bad);
 }
@@ -678,7 +683,13 @@
   color: var(--text-faint);
 }
 
+.quota-pop-line .quota-bar-wrap {
+  margin-bottom: 4px;
+}
+
 .quota-blocked-note {
+  flex: 1 1 100%;
+  margin: -6px 0 8px;
   color: var(--danger);
   font-weight: 600;
 }
@@ -745,6 +756,14 @@
 
   .quota-pop .quota-bar-pct {
     font-size: 12px;
+  }
+
+  .quota-pop .quota-pop-line .quota-bar-wrap {
+    margin-bottom: 5px;
+  }
+
+  .quota-pop .quota-blocked-note {
+    margin-top: -8px;
   }
 
   .quota-pop .quota-ico {
