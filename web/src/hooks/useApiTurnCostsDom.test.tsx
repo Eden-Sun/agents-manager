@@ -75,3 +75,57 @@ test('useApiBotCacheSub：多顆 bot 共用一份輪詢，同 bot 複數訂閱�
     rawTransport.request = orig
   }
 })
+
+test('load 進行中再 refresh 不開第二條鏈', async () => {
+  const calls: string[] = []
+  const orig = rawTransport.request.bind(rawTransport)
+  let release: ((v: unknown) => void) | null = null
+  rawTransport.request = (async (method: string, path: string) => {
+    if (path.includes('/api-usage')) {
+      calls.push(path)
+      return await new Promise((resolve) => {
+        release = resolve
+      })
+    }
+    return orig(method as never, path as never)
+  }) as typeof rawTransport.request
+
+  const usage = {
+    attempts: { total: 0, recorded: 0, reserved: 0, unknown: 0, failed: 0 },
+    cost_microusd: { recorded: 0, reserved: 0, unknown: 0 },
+    tokens: { input: 0, output: 0, cache_read: 0, cache_creation: 0 },
+    cache_hit_rate: null,
+    turns: [],
+    context: { tokens: 0, compact_at: null },
+    cache: null,
+    last: null,
+  }
+
+  function Consumer({ botIds }: { botIds: string[] }) {
+    useApiBotCacheSub(botIds)
+    return <div data-testid="consumer" />
+  }
+
+  try {
+    await mount(<Consumer botIds={['bot-a']} />)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    assert.equal(calls.length, 1)
+
+    await act(async () => {
+      refreshApiBotUsage('bot-a')
+      refreshApiBotUsage('bot-a')
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    assert.equal(calls.length, 1, '進行中的 load 不應被 refresh 開出第二條鏈')
+
+    await act(async () => {
+      release?.(usage)
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    assert.equal(calls.length, 1)
+  } finally {
+    rawTransport.request = orig
+  }
+})

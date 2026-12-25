@@ -10,6 +10,7 @@ interface Entry {
   cache: ApiBotUsage['cache'] | null
   subs: Set<() => void>
   timer: ReturnType<typeof setTimeout> | null
+  loading: boolean
   fast: boolean
   forTest?: boolean
 }
@@ -17,7 +18,9 @@ const entries = new Map<string, Entry>()
 const EMPTY: ApiTurnCost[] = []
 
 function load(botId: string, e: Entry) {
-  if (e.forTest) return
+  if (e.forTest || e.loading) return
+  e.loading = true
+  e.timer = null
   fetchApiBotUsage(botId).then(
     (u) => {
       e.turns = u.turns
@@ -27,6 +30,7 @@ function load(botId: string, e: Entry) {
     },
     () => {},
   ).finally(() => {
+    e.loading = false
     if (!e.subs.size) { e.timer = null; return }
     const inFlight = e.fast || e.turns.some((x) => x.in_flight)
     e.timer = setTimeout(() => load(botId, e), inFlight ? FAST_MS : SLOW_MS)
@@ -35,9 +39,9 @@ function load(botId: string, e: Entry) {
 
 function subscribe(botId: string, cb: () => void) {
   let e = entries.get(botId)
-  if (!e) { e = { turns: EMPTY, last: null, cache: null, subs: new Set(), timer: null, fast: false }; entries.set(botId, e) }
+  if (!e) { e = { turns: EMPTY, last: null, cache: null, subs: new Set(), timer: null, loading: false, fast: false }; entries.set(botId, e) }
   e.subs.add(cb)
-  if (e.subs.size === 1 && !e.timer) load(botId, e)
+  if (e.subs.size === 1 && !e.timer && !e.loading) load(botId, e)
   return () => {
     e!.subs.delete(cb)
     if (!e!.subs.size && e!.timer) { clearTimeout(e!.timer); e!.timer = null }
@@ -100,7 +104,7 @@ export function useApiBotCacheSub(botIds: readonly string[]): number {
 export function setApiBotCacheForTest(botId: string, cache: ApiBotUsage['cache'] | null) {
   let e = entries.get(botId)
   if (!e) {
-    e = { turns: EMPTY, last: null, cache, subs: new Set(), timer: null, fast: false, forTest: true }
+    e = { turns: EMPTY, last: null, cache, subs: new Set(), timer: null, loading: false, fast: false, forTest: true }
     entries.set(botId, e)
   } else {
     e.cache = cache
