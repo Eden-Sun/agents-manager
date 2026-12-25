@@ -3,10 +3,7 @@ AM_PROVIDER=${1:-claude}
 case $AM_PROVIDER in
   grok|agy) [ -n "${AM_BOT_ID:-}" ] || { cat >/dev/null 2>&1; exit 0; } ;;
 esac
-AM_WD=
-am_settle() { [ -z "$AM_WD" ] || kill "$AM_WD" 2>/dev/null; AM_WD=; }
 am_unavailable() {
-  am_settle
   printf '%s\n' '__UNAVAILABLE__' >&2
   case $AM_PROVIDER in
     agy) printf '%s\n' '{"decision":"deny","reason":"__UNAVAILABLE__"}'; exit 0 ;;
@@ -14,11 +11,23 @@ am_unavailable() {
   esac
   exit 2
 }
-if [ "$AM_PROVIDER" = agy ]; then
-  ( sleep 3 >/dev/null 2>&1; kill -s KILL $$ ) >/dev/null 2>&1 &
-  AM_WD=$!
-fi
-AM_OUT=$(head -c 1048576 | LC_ALL=C awk -v provider="$AM_PROVIDER" -v SQ="'" '
+am_watch() {
+  AM_N=0
+  while :; do
+    sleep 1 || [ "$AM_PROVIDER" = agy ] || return 0
+    AM_N=$((AM_N + 1))
+    if [ "$AM_PROVIDER$AM_N" = agy3 ]; then kill -s KILL $$; break; fi
+    kill -0 $$ || break
+  done
+  kill -s KILL "$AM_AWK"
+}
+exec 3<&0
+AM_OUT=$(
+ulimit -t 10 2>/dev/null
+AM_AWK=
+AM_WD=
+trap 'kill -s KILL $AM_AWK $AM_WD 2>/dev/null; exec /bin/sh -c "kill -s INT \$\$"' INT QUIT
+head -c 1048576 <&3 | LC_ALL=C awk -v provider="$AM_PROVIDER" -v SQ="'" '
 function note(m) {
   if (NOTES < 16) { NOTES++; printf "agents-managerd hook: kill_guard: %s\n", m > "/dev/stderr" }
 }
@@ -644,8 +653,15 @@ END {
   if (provider == "agy") printf "{\"decision\":\"deny\",\"reason\":\"%s\"}\n", jesc(r)
   else printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\"}}\n", jesc(r)
 }
-') || am_unavailable
-am_settle
+' 3<&- &
+AM_AWK=$!
+am_watch >/dev/null 2>&1 3<&- &
+AM_WD=$!
+wait "$AM_AWK"
+AM_RC=$?
+kill "$AM_WD" 2>/dev/null
+exit "$AM_RC"
+) || am_unavailable
 case $AM_OUT in
   ALLOW) exit 0 ;;
   '{'*) printf '%s\n' "$AM_OUT"; exit 0 ;;
