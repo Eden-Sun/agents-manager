@@ -21,15 +21,17 @@ const (
 	EndReplaced    = "replaced"
 	EndRefused     = "refused"
 
-	RefuseBusy       = "call_busy"
-	RefuseNotRunning = "bot_not_running"
-	RefuseDialog     = "bot_dialog"
-	RefuseMode       = "bot_auto_mode"
-	RefuseDraft      = "bot_draft"
-	RefuseNotVoice   = "bot_not_voice"
-	RefuseNoAudio    = "audio_missing"
-	RefuseGone       = "call_gone"
+	RefuseBusy         = "call_busy"
+	RefuseNotRunning   = "bot_not_running"
+	RefuseDialog       = "bot_dialog"
+	RefuseMode         = "bot_auto_mode"
+	RefuseDraft        = "bot_draft"
+	RefuseNotSupported = "bot_not_supported"
+	RefuseNoAudio      = "audio_missing"
+	RefuseGone         = "call_gone"
 )
+
+const modeChecks = 2
 
 var ErrOtherRun = errors.New("voicecall: the bot is on another run")
 
@@ -43,7 +45,6 @@ const (
 
 type Bot struct {
 	RunID   string
-	Voice   bool
 	Running bool
 	Blocked bool
 	Tools   ToolState
@@ -61,6 +62,7 @@ type Bots interface {
 type Timing struct {
 	Poll       time.Duration
 	Echo       time.Duration
+	Ready      time.Duration
 	Settle     time.Duration
 	Start      time.Duration
 	Rejoin     time.Duration
@@ -72,13 +74,14 @@ type Timing struct {
 
 func DefaultTiming() Timing {
 	return Timing{
-		Poll: 400 * time.Millisecond, Echo: 2 * time.Second, Settle: 300 * time.Millisecond, Start: 20 * time.Second,
+		Poll: 400 * time.Millisecond, Echo: 2 * time.Second, Ready: 15 * time.Second, Settle: 300 * time.Millisecond, Start: 20 * time.Second,
 		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
 	}
 }
 
 type Service struct {
 	Bots   Bots
+	Phone  Switch
 	Audio  Audio
 	NewID  func() string
 	Timing Timing
@@ -93,23 +96,27 @@ type Refusal struct {
 	Detail string
 }
 
+func (r *Refusal) Text() string {
+	if r.Detail != "" {
+		return r.Detail
+	}
+	return r.Reason
+}
+
+type Switch interface {
+	Enter(ctx context.Context, botID string) (runID string, no *Refusal)
+	Exit(botID string)
+}
+
 func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refusal) {
-	bot, err := s.Bots.Bot(ctx, botID)
-	switch {
-	case err != nil || !bot.Running || bot.RunID == "":
-		if err == nil && !bot.Voice {
-			return nil, nil, &Refusal{Reason: RefuseNotVoice}
-		}
-		return nil, nil, &Refusal{Reason: RefuseNotRunning}
-	case !bot.Voice:
-		return nil, nil, &Refusal{Reason: RefuseNotVoice}
+	if !s.Audio.Ready() {
+		return nil, nil, &Refusal{Reason: RefuseNoAudio}
 	}
 	callCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	c := &Call{
-		ID: s.NewID(), BotID: botID, runID: bot.RunID, s: s, cancel: cancel,
+		ID: s.NewID(), BotID: botID, s: s, cancel: cancel,
 		mic: newRing(), speaker: newRing(), endc: make(chan ending, 1), done: make(chan struct{}),
-		toolsBlocked: bot.Tools == ToolsBlocked,
-		view:         View{Type: "state", State: StateConnecting},
+		view: View{Type: "state", State: StateSwitching},
 	}
 	c.view.CallID = c.ID
 	s.mu.Lock()
@@ -137,6 +144,15 @@ func (s *Service) Resume(botID, callID string) (*Call, *Link, *Refusal) {
 		return nil, nil, &Refusal{Reason: RefuseGone}
 	}
 	return c, link, nil
+}
+
+func (s *Service) HangUp(botID string) {
+	s.mu.Lock()
+	c := s.current
+	s.mu.Unlock()
+	if c != nil && c.BotID == botID {
+		c.End(EndHangup, "")
+	}
 }
 
 func (s *Service) release(c *Call) {

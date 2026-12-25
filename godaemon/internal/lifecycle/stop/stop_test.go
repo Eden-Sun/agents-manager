@@ -478,3 +478,15 @@ func TestAFencedRestartAcceptsACapturedTicketOnTheSameAuthority(t *testing.T) {
 		t.Fatal("the ticket must not read as a repointed host", e.h.calls, e.state())
 	}
 }
+
+func TestABotInPhoneModeIsNotPutToSleep(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE runs SET agent_status='idle' WHERE id='r'")
+	e.s.d.OnPhone = func(ports.BotID) bool { return true }
+	e.locked(func(g ports.BotLockGuard) {
+		_, err := e.s.StopBotLockedIfIdle(bg, g)
+		if body := reason(t, err, ports.LcConflict); body["busy"] != "phone_mode" {
+			t.Fatal(body)
+		}
+	})
+}

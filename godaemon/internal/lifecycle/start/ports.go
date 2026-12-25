@@ -70,6 +70,7 @@ type LaunchRequest struct {
 	RunID   ports.RunID
 	Host    string
 	Fence   *ports.HostFence
+	Phone   *ports.PhoneLaunch
 }
 
 type LaunchPlan struct {

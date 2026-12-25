@@ -103,6 +103,9 @@ type flushPass struct {
 }
 
 func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
+	if s.d.OnPhone != nil && s.d.OnPhone(botID) {
+		return nil
+	}
 	p := &flushPass{bot: botID}
 	for _, gate := range []func(context.Context, *flushPass) (bool, error){
 		s.ownerTakesQueue,

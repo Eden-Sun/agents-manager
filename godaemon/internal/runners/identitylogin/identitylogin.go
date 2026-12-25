@@ -20,6 +20,8 @@ const (
 	msgNoLogoutCLI = "CLI 不在 PATH，無法登出"
 	msgLogoutKinds = "kind must be one of claude | codex | grok | agy | muse"
 	defaultClaude  = "cc0"
+	VoiceCallLogin = "voice-call"
+	VoiceCallDir   = "~/.claude-voice"
 	claudeKind     = "claude"
 	agyKind        = "agy"
 	museKind       = "muse"
@@ -208,6 +210,12 @@ func (s *Service) Auth(ctx context.Context, host, identity string, logout bool) 
 		return hostshell.Shell{}, err
 	}
 	idn, ok := s.d.Tools.IdentityForHost(ctx, host, identity)
+	if identity == VoiceCallLogin {
+		if host != tools.LocalHost || logout {
+			return hostshell.Shell{}, NotFound("identity")
+		}
+		idn, ok = tools.Identity{Name: identity, Kind: claudeKind, Env: map[string]string{"CLAUDE_CONFIG_DIR": VoiceCallDir}}, true
+	}
 	if !ok {
 		if identity != defaultClaude || logout {
 			return hostshell.Shell{}, NotFound("identity")

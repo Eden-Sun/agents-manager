@@ -44,6 +44,7 @@ type Deps struct {
 	Deputy     DeputyProbe
 	Starter    Starter
 	Clock      ports.Clock
+	OnPhone    func(bot string) bool
 }
 
 var errMissingDeps = errors.New("expert cluster: store, quotas, identities, five-hour rules or deputy probe not wired")
@@ -231,6 +232,8 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 				m.MenuPos = &p
 			}
 			_, m.QuotaBlocked = d.blocked(project.Host, b, run)
+			m.Phone = d.OnPhone != nil && d.OnPhone(m.ID)
+			m.Idle = m.Idle && !m.Phone
 			if m.Idle {
 				var busy int64
 				if _, err := scanRow(ctx, q, sqlMemberBusy, []any{m.ID}, &busy); err != nil {

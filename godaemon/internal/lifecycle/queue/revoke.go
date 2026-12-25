@@ -173,6 +173,10 @@ func (s *Service) RevokeOrphanedQueuedTurns(ctx context.Context, bot ports.BotID
 	if run, err := s.activeRun(ctx, bot); err != nil || run != nil {
 		return nil
 	}
+	if s.d.OnPhone != nil && s.d.OnPhone(bot) {
+		slog.Info("電話模式：排著的 prompt 等 bot 回到正常再送，不當孤兒撤掉", "bot", bot, "why", why)
+		return nil
+	}
 	if s.d.Runs.RestartInProgress(bot) {
 		slog.Info("重啟中：排著的 prompt 留給新的 run，不當孤兒撤掉", "bot", bot, "why", why)
 		return nil

@@ -377,3 +377,141 @@ test('review #6：24kHz AudioContext 無法接 stream 時改用預設取樣率�
   assert.equal(tracksStopped, 1, 'tracks must stop when setup throws')
   assert.equal(closedCtxs.length, 1, 'AudioContext must close when setup throws')
 })
+
+test('switching 狀態下暫停送音訊，但 mute、hangup 與 resume 照常運作', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  const states: VoiceCallStateMsg[] = []
+  let seq = 0
+
+  try {
+    const conn = connectVoiceCall(
+      'b1',
+      {
+        onState: (m) => states.push(m),
+        onNotice: () => {},
+        onEnded: () => {},
+        onReconnecting: () => {},
+        onAudio: () => {},
+      },
+      {
+        mintTicket: async () => `tk-${++seq}`,
+        createSocket: (url) => {
+          const s = new FakeSocket(url)
+          sockets.push(s)
+          return s as unknown as WebSocket
+        },
+        now: () => 1_000,
+        reconnectWindowMs: 10_000,
+        reconnectDelaysMs: [10],
+      },
+    )
+
+    await new Promise((r) => setTimeout(r, 10))
+    sockets[0]!.emitOpen()
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c-sw', state: 'switching', muted: false, attention: false }))
+    assert.equal(states[0]!.state, 'switching')
+
+    conn.sendAudio(new ArrayBuffer(VOICE_CALL_FRAME_BYTES))
+    assert.equal(sockets[0]!.sent.length, 1, 'no audio sent during switching')
+
+    conn.setMuted(true)
+    assert.equal(sockets[0]!.sent[1], '{"type":"mute","on":true}')
+
+    sockets[0]!.emitClose()
+    await new Promise((r) => setTimeout(r, 35))
+    assert.equal(sockets.length, 2)
+    sockets[1]!.emitOpen()
+    assert.equal(sockets[1]!.sent[0], '{"type":"resume","call_id":"c-sw"}')
+    assert.equal(sockets[1]!.sent[1], '{"type":"mute","on":true}')
+
+    conn.setMuted(false)
+    sockets[1]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c-sw', state: 'listening', muted: false, attention: false }))
+    conn.sendAudio(new ArrayBuffer(VOICE_CALL_FRAME_BYTES))
+    assert.equal(sockets[1]!.sent[sockets[1]!.sent.length - 1] instanceof ArrayBuffer, true)
+
+    conn.hangup()
+    assert.equal(sockets[1]!.sent[sockets[1]!.sent.length - 1], '{"type":"hangup"}')
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})
+
+test('toBotPhone 正規化、bot_status 更新 phone，且 phone.mode 非 off 時 composerState 不鎖送出', async () => {
+  const { toBotPhone, mergeBotPatch } = await import('./normalize')
+  const { composerState } = await import('../store/selectors')
+  const { resetStoreForTest, useStore } = await import('../store/store')
+
+  assert.equal(toBotPhone(null), null)
+  assert.deepEqual(toBotPhone({ ready: false, reason: 'login_missing', mode: 'off', waiting: null, detail: null }), {
+    ready: false,
+    reason: 'login_missing',
+    mode: 'off',
+    waiting: null,
+    detail: null,
+  })
+  assert.deepEqual(toBotPhone({ ready: true, reason: null, mode: 'on', waiting: 'permission', detail: null }), {
+    ready: true,
+    reason: null,
+    mode: 'on',
+    waiting: 'permission',
+    detail: null,
+  })
+  assert.deepEqual(toBotPhone({ ready: true, reason: null, mode: 'on', waiting: 'draft', detail: null }), {
+    ready: true,
+    reason: null,
+    mode: 'on',
+    waiting: 'draft',
+    detail: null,
+  })
+
+  const { ApiError } = await import('./types')
+  const { errTextForTest } = await import('../store/store')
+  assert.match(errTextForTest(new ApiError(409, { reason: 'phone_mode' }, 'conflict')), /語音模式/)
+
+  resetStoreForTest()
+  const baseBot = {
+    id: 'b1',
+    name: 'am-claude',
+    project_id: 'p1',
+    kind: 'claude',
+    identity: null,
+    model: 'opus',
+    effort: 'medium',
+    fast: false,
+    persona: null,
+    args: [],
+    autostart: false,
+    inject_hooks: true,
+    auto_approve: false,
+    env: {},
+    herdr_session: null,
+    managed_by: 'user',
+    parent_bot_id: null,
+    primary: false,
+    primary_position: 0,
+    needs_restart: false,
+    cwd: null,
+    share_profile: null,
+    share_enabled: false,
+    phone: { ready: true, reason: null, mode: 'switching' as const, waiting: null, detail: null },
+    created_at: '2026-12-25T00:00:00Z',
+  }
+  const patched = mergeBotPatch(baseBot as never, {
+    phone: { ready: true, reason: null, mode: 'stuck', waiting: null, detail: 'restart exited 1' },
+  })
+  assert.deepEqual(patched.phone, { ready: true, reason: null, mode: 'stuck', waiting: null, detail: 'restart exited 1' })
+
+  useStore.setState({
+    connected: true,
+    projects: [{ id: 'p1', label: 'demo', path: '/tmp', host: 'local', created_at: '' }],
+    bots: [baseBot],
+    runs: {},
+  } as never)
+  const cs = composerState(useStore.getState(), 'b1')
+  assert.equal(cs.disabled, false)
+  assert.equal(cs.queued, true)
+  resetStoreForTest()
+})

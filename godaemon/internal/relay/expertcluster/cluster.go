@@ -28,6 +28,7 @@ type Member struct {
 	Working      bool
 	Since        *string
 	QuotaBlocked bool
+	Phone        bool
 	ContextPct   *float64
 	MenuPos      *int
 }
@@ -230,7 +231,7 @@ func PickToStartMember(members []Member) *Member {
 			return nil
 		}
 	}
-	return minBy(members, func(m Member) bool { return m.ManagerUse && !m.Active && !m.QuotaBlocked }, func(a, b Member) int {
+	return minBy(members, func(m Member) bool { return m.ManagerUse && !m.Active && !m.QuotaBlocked && !m.Phone }, func(a, b Member) int {
 		if c := cmpMenu(a, b); c != 0 {
 			return c
 		}

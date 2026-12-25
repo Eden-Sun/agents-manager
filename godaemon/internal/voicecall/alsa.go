@@ -10,11 +10,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 )
 
 const (
+	EnvAudio = "ALSA_CONFIG_PATH"
+	EnvLogin = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+
 	audioDir   = "voice-call"
 	confFile   = "asound.conf"
 	ownerFile  = "owner.json"
@@ -25,8 +27,8 @@ const (
 
 func Dir(dataDir string) string { return filepath.Join(dataDir, audioDir) }
 
-func UsesCallAudio(env map[string]string) bool {
-	return strings.HasSuffix(env["ALSA_CONFIG_PATH"], "/"+audioDir+"/"+confFile)
+func PhoneEnv(dataDir, loginDir string) map[string]string {
+	return map[string]string{EnvAudio: filepath.Join(Dir(dataDir), confFile), EnvLogin: loginDir}
 }
 
 type ALSA struct {

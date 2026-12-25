@@ -75,6 +75,9 @@ func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o op
 	if kinds.IsAPI(bot.Kind) {
 		return s.stopAPIBot(ctx, *bot, o)
 	}
+	if o.onlyIfIdle && !o.forRestart && s.d.OnPhone != nil && s.d.OnPhone(botID) {
+		return false, conflict("not_idle", map[string]any{"bot_id": botID, "busy": "phone_mode"})
+	}
 	run, err := s.activeRun(ctx, botID)
 	if err != nil {
 		return false, up(err)

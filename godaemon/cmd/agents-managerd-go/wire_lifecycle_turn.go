@@ -77,7 +77,7 @@ func wireLifecycleTurn(c *core) error {
 		return err
 	}
 	w.loginNeed = loginprompt.NewRegistry()
-	logins, err := loginprompt.New(loginprompt.Deps{Store: c.store, Registry: w.loginNeed, Hosts: slots, Identities: slots, Events: slots, Push: slots, Recheck: slots, Agy: slots, Tasks: c.rt.BgTasks, Lifetime: c.lifetime()})
+	logins, err := loginprompt.New(loginprompt.Deps{Store: c.store, Registry: w.loginNeed, Hosts: slots, Identities: slots, Events: slots, Push: slots, Recheck: slots, Agy: slots, Tasks: c.rt.BgTasks, Lifetime: c.lifetime(), OnPhone: c.holds.OnPhone})
 	if err != nil {
 		return err
 	}

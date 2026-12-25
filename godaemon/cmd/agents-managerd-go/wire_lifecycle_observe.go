@@ -176,7 +176,7 @@ func (h *obsHooks) build(r obsResolved) *obsRuntime {
 		Host:       observewire.NewHookHost(h.hookDeps(r, tracker, asks)),
 		Interrupts: r.interrupts, TurnClose: c.rt.TurnClose,
 		Compacting: w.compacting, Paused: w.paused, AgyBusy: r.agyBusy, Relays: r.relays,
-		CacheClock: r.cacheClock, AgyCompactions: w.agyCompactions, Sessions: r.sessions,
+		CacheClock: r.cacheClock, AgyCompactions: w.agyCompactions, Sessions: r.sessions, OnPhone: c.holds.OnPhone,
 	})
 	env := transcript.Env{Store: c.store, Relay: r.relays, H: observewire.NewTranscriptHost(h.transcriptDeps(r))}
 	return &obsRuntime{tracker: tracker, processor: processor, transcript: env, asks: asks}

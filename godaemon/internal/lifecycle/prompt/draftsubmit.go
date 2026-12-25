@@ -76,6 +76,9 @@ func (o *Orchestrator) SubmitGates(ctx context.Context, botID string, bot db.Bot
 	if r := MaintenanceRefusal(ctx, o.d.Maintenance, AdmissionGated); r != nil {
 		return db.Run{}, r
 	}
+	if o.onPhone(botID) {
+		return db.Run{}, phoneRefusal()
+	}
 	run, err := readActiveRun(ctx, o.d.Store, botID)
 	if err != nil {
 		return db.Run{}, lcUp(err)

@@ -172,3 +172,17 @@ func TestMemberIdleRequiresManagerUseAndUnblockedQuota(t *testing.T) {
 		t.Fatal("額度擋住的成員不算閒置")
 	}
 }
+
+func TestABotInPhoneModeIsNotPickedOrStarted(t *testing.T) {
+	e := newEnv(t)
+	e.expert()
+	a := e.expertMember("phone-a", "executor", "idle")
+	e.deps.OnPhone = func(id string) bool { return id == a }
+	if e.deps.MemberIdle(e.ctx, a) {
+		t.Fatal("picked during a call")
+	}
+	e.exec("UPDATE runs SET state='exited' WHERE bot_id=?", a)
+	if started, done := e.deps.startOne(e.ctx, e.pid, "haiku"); started != nil || done != nil {
+		t.Fatal("started between the phone run and the normal run")
+	}
+}

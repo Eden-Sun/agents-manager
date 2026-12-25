@@ -26,6 +26,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/turboapply"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 const (
@@ -72,6 +73,8 @@ type core struct {
 	bus        *eventbus.Bus
 	turns      *eventbus.TurnBus
 	holds      *intents.Holds
+	phone      *voicecall.Phone
+	phoneHost  *phoneHost
 	claudeLive *claudelive.Baselines
 	turbo      *turboapply.Applier
 	bgCounts   *lcaux.BackgroundCounts

@@ -27,6 +27,8 @@ var goOnlyRoutes = map[string]bool{
 	"GET /api/bots/{id}/voice/live":                 true,
 	"GET /api/bots/{}/voice/call":                   true,
 	"GET /api/bots/{id}/voice/call":                 true,
+	"POST /api/bots/{}/voice/phone/leave":           true,
+	"POST /api/bots/{id}/voice/phone/leave":         true,
 	"POST /api/bots/{id}/outbox/ticket":             true,
 	"POST /api/bots/{id}/outbox/file-page":          true,
 	"GET /api/outbox-ticket/{ticket}/{name}":        true,

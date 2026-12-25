@@ -110,6 +110,7 @@ type Deps struct {
 	Runs        RunHooks
 	Quota       QuotaServices
 	Config      ports.ConfigReader
+	OnPhone     func(bot ports.BotID) bool
 }
 
 type maintHoldLog struct {
