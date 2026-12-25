@@ -27,6 +27,23 @@ var rmFooters = []string{
 	"tab to amend · ctrl+x r to report unwanted prompt · esc to cancel",
 }
 
+var unverifiedRm = []string{
+	"dangerous rm operation not ruled out",
+	"claude code can't be sure",
+	"checking this command took too long, and it may remove files",
+	"this command could not be checked for dangerous rm operations",
+	"this command could not be fully checked for dangerous rm operations",
+}
+
+func rmWarningEnd(norm []string, warn, question int) int {
+	for i := warn + 1; i < question; i++ {
+		if strings.HasPrefix(norm[i], "⚠") || strings.Contains(norm[i], "will automatically deny") || strings.Contains(norm[i], "will automatically block") {
+			return i
+		}
+	}
+	return question
+}
+
 func yesNoOnYes(after []string) bool {
 	if len(after) != 3 || !slices.Contains(rmFooters, stripBox(after[2])) {
 		return false
@@ -67,7 +84,9 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 	}
 	warn, unverified := -1, false
 	for i := question - 1; i >= 0; i-- {
-		if unverified = strings.HasPrefix(norm[i], "claude code can't be sure"); unverified || strings.HasPrefix(norm[i], "dangerous rm operation") {
+		text := strings.Join(norm[i:rmWarningEnd(norm, i, question)], " ")
+		unverified = slices.ContainsFunc(unverifiedRm, func(p string) bool { return strings.HasPrefix(text, p) })
+		if unverified || strings.HasPrefix(text, "dangerous rm operation") {
 			warn = i
 			break
 		}
@@ -76,11 +95,8 @@ func dangerousRmPromptInner(screen string) (DangerousRm, bool) {
 		return DangerousRm{}, false
 	}
 	warning := stripBox(tailRaw[warn])
-	for i := warn + 1; i < question; i++ {
-		if strings.HasPrefix(norm[i], "⚠") || strings.Contains(norm[i], "will automatically deny") || strings.Contains(norm[i], "will automatically block") {
-			break
-		}
-		warning += " " + stripBox(tailRaw[i])
+	for _, l := range tailRaw[warn+1 : rmWarningEnd(norm, warn, question)] {
+		warning += " " + stripBox(l)
 	}
 	target := ""
 	if _, t, found := strings.Cut(warning, ": "); found && !unverified {

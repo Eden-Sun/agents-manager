@@ -363,7 +363,7 @@ export function BlockedChoices({
     })
 
   const warnFrom = (() => {
-    const i = menu.context.findIndex((l) => /^\s*(dangerous|warning|⚠|claude code can't be sure)/i.test(l))
+    const i = menu.context.findIndex((l) => /^\s*(dangerous|warning|⚠|claude code can't be sure|checking this command took too long|this command could not be (fully )?checked)/i.test(l))
     return i < 0 ? Number.POSITIVE_INFINITY : i
   })()
 

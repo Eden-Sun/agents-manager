@@ -199,6 +199,12 @@ func TestPressesNothing(t *testing.T) {
 		"claude could not read the command": func(t *testing.T, g *rig) {
 			g.pane.show(with(t, dangerLine(t), " │ Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal.\n"))
 		},
+		"the shell may read it differently": func(t *testing.T, g *rig) {
+			g.pane.show(with(t, dangerLine(t), " │ Dangerous rm operation not ruled out — the shell may read this command differently than it was parsed\n"))
+		},
+		"the check took too long": func(t *testing.T, g *rig) {
+			g.pane.show(with(t, dangerLine(t), " │ Dangerous rm operation not ruled out — checking the command took too long\n"))
+		},
 		"bot busy elsewhere": func(t *testing.T, g *rig) { g.locked = true; g.pane.show(dialog(t)) },
 		"run no longer running": func(t *testing.T, g *rig) {
 			g.pane.show(dialog(t))

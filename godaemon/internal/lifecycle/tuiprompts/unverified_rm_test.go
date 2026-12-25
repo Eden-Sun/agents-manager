@@ -30,3 +30,40 @@ func TestTheUnverifiedRemovalPromptOf2358IsADangerousRmDialog(t *testing.T) {
 		t.Error("a quote above an idle composer is not the dialog")
 	}
 }
+
+const notRuledOut = "Dangerous rm operation not ruled out — the shell may read this command differently than it was parsed"
+
+func TestTheRemovalCheckThatCouldNotFinishIsUnverified(t *testing.T) {
+	for _, name := range []string{"testdata/claude-2.1.358-rm-not-ruled-out.txt", "testdata/claude-2.1.358-rm-not-ruled-out-50cols.txt"} {
+		screen := mustFixture(name)
+		rm, ok := DangerousRmPrompt(screen)
+		if !ok || !rm.Unverified || rm.Target != "" || rm.Warning != notRuledOut || !strings.HasSuffix(rm.Command, "rm -rf zz-none") {
+			t.Fatalf("%s: %+v ok=%v", name, rm, ok)
+		}
+		if _, refusal := ParseAnswerableMenu(screen, "claude"); refusal == nil || refusal.Reason != "dangerous" {
+			t.Errorf("%s: a bot must not answer it: %+v", name, refusal)
+		}
+	}
+	screen := mustFixture("testdata/claude-2.1.358-rm-not-ruled-out.txt")
+	if !strings.Contains(screen, " │ "+notRuledOut+"\n") {
+		t.Fatal("the fixture changed")
+	}
+	for _, text := range []string{
+		"Dangerous rm operation not ruled out — checking the command took too long",
+		"Dangerous rm operation not ruled out — too many command substitutions to analyze (70)",
+		"Checking this command took too long, and it may remove files. This requires explicit approval.",
+		"This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed. This requires explicit approval.",
+		"This command could not be fully checked for dangerous rm operations: not all of its nested commands or function substitutions could be analyzed. This requires explicit approval.",
+	} {
+		words := strings.Fields(text)
+		for name, shown := range map[string]string{"one line": " │ " + text, "wrapped": " │ " + strings.Join(words[:4], " ") + "\n │ " + strings.Join(words[4:], " ")} {
+			rm, ok := DangerousRmPrompt(strings.Replace(screen, " │ "+notRuledOut, shown, 1))
+			if !ok || !rm.Unverified || rm.Target != "" || rm.Warning != text {
+				t.Errorf("%s, %s: %+v ok=%v", text, name, rm, ok)
+			}
+		}
+	}
+	if rm, ok := DangerousRmPrompt(strings.Replace(screen, notRuledOut, "Dangerous rm operation on critical path: /", 1)); !ok || rm.Unverified || rm.Target != "/" {
+		t.Errorf("a removal claude did read keeps its target: %+v ok=%v", rm, ok)
+	}
+}

@@ -113,7 +113,14 @@ func TestDangerousRmReplayAndAutoDenial(t *testing.T) {
 }
 
 func TestTheUnverifiedRemovalPromptBlocksAndTellsTheUser(t *testing.T) {
-	screen, err := os.ReadFile("../tuiprompts/testdata/claude-2.1.358-unverified-rm.txt")
+	for _, name := range []string{"claude-2.1.358-unverified-rm.txt", "claude-2.1.358-rm-not-ruled-out.txt"} {
+		unverifiedBlocksAndTells(t, name)
+	}
+}
+
+func unverifiedBlocksAndTells(t *testing.T, name string) {
+	t.Helper()
+	screen, err := os.ReadFile("../tuiprompts/testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}

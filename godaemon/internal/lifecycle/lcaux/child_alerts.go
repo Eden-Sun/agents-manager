@@ -283,7 +283,8 @@ func AlertMessageFor(childName, question string) string {
 	fence := FenceFor(question)
 	quoted := QuoteLines(question)
 	rmNote := ""
-	if strings.Contains(question, "Dangerous rm operation") || strings.Contains(question, "Claude Code can't be sure") {
+	if strings.Contains(question, "Dangerous rm operation") || strings.Contains(question, "Claude Code can't be sure") ||
+		strings.Contains(question, "for dangerous rm operations") || strings.Contains(question, "took too long, and it may remove files") {
 		rmNote = "\n**這是 claude 的防誤刪確認（Dangerous rm）：只有使用者本人能核准，不要替它按 Yes 或送 1。** daemon 已經在它的對話裡通知使用者；約 2 分鐘沒人回答 claude 會自動拒絕、那個 rm 不執行。\n"
 	}
 	return fmt.Sprintf(

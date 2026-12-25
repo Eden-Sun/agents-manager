@@ -1,5 +1,7 @@
 
 const TAIL_LINES = 16
+const RM_WARNING =
+  /^(dangerous rm operation|claude code can't be sure|checking this command took too long, and it may remove files|this command could not be (fully )?checked for dangerous rm operations)/
 
 function normLine(line: string): string {
   const spaced = Array.from(line)
@@ -16,5 +18,6 @@ export function isDangerousRmScreen(text: string | null | undefined): boolean {
   if (question < 0) return false
   const after = tail.slice(question + 1)
   if (!after.some((l) => l.startsWith('1. yes')) || !after.some((l) => l.startsWith('2. no'))) return false
-  return tail.slice(0, question).some((l) => l.startsWith('dangerous rm operation') || l.startsWith("claude code can't be sure"))
+  const above = tail.slice(0, question)
+  return above.some((_, i) => RM_WARNING.test(above.slice(i).join(' ')))
 }

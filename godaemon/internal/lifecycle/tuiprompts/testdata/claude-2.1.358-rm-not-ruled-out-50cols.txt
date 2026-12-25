@@ -1,0 +1,50 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   ~/work
+
+
+❯ UNSRM please
+
+  Doing a thing
+  ⎿  $ for i in A B; do echo $([ $i = A ] && echo
+     1 || ([ $i = B ] && echo 2 || echo 3)); done;
+     rm -rf zz-none
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────
+ Bash command
+ Do a thing
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ for i in A B; do echo $([ $i = A ] && echo 1
+ │  || ([ $i = B ] && echo 2 || echo 3)); done;
+ │  rm -rf zz-none
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ │ Dangerous rm operation not ruled out — the
+ │ shell may read this command differently than
+ │ it was parsed
+ ⚠ Claude Code will automatically block this
+ request in 1:51, to avoid holding up an
+ unattended session
+
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ tab to amend · esc to cancel

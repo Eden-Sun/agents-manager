@@ -86,9 +86,14 @@ func TestAlertPureFormattingAndClassification(t *testing.T) {
 	if !strings.Contains(rmMsg, "Dangerous rm") || !strings.Contains(rmMsg, "不要替它按 Yes 或送 1") {
 		t.Fatalf("missing dangerous rm warning: %s", rmMsg)
 	}
-	unsure := AlertMessageFor("otafable", "Claude Code can't be sure it read this command the way the shell will\nDo you want to proceed?\n1. Yes\n2. No")
-	if !strings.Contains(unsure, "不要替它按 Yes 或送 1") {
-		t.Fatalf("missing dangerous rm warning: %s", unsure)
+	for _, text := range []string{
+		"Claude Code can't be sure it read this command the way the shell will",
+		"Checking this command took too long, and it may remove files. This requires explicit approval.",
+		"This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed.",
+	} {
+		if unsure := AlertMessageFor("otafable", text+"\nDo you want to proceed?\n1. Yes\n2. No"); !strings.Contains(unsure, "不要替它按 Yes 或送 1") {
+			t.Fatalf("missing dangerous rm warning: %s", unsure)
+		}
 	}
 	if !strings.HasPrefix(rmMsg, AlertMark) || !strings.HasSuffix(rmMsg, NoticeEnd) {
 		t.Fatalf("missing mark/end: %s", rmMsg)

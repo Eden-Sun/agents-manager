@@ -420,6 +420,8 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
   `⚠ …automatically deny…` 倒數在警語下面；pane 太矮、標題捲出畫面時 `DangerousRm.command_truncated`，指令只剩虛線上方看得到的後半段；指令列保留自己的縮排。
   **看不懂指令的那種確認框**（2.1.358 真機畫面 `claude-2.1.358-unverified-rm*.txt`；2026-12-25 使用者）：claude 沒把握自己讀到的指令跟 shell 會執行的一樣時，警語改成「Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal. …」，
   指令不一定有 `rm`。daemon 當成同一種防誤刪框處理（標 `blocked`、通知使用者、送達閘門 409 `dangerous_rm_pending`、父 agent 加註、代答拒絕），通知改寫「claude 無法確認這個指令會不會誤刪檔案」、不列目標；`DangerousRm.Unverified` 為真時**任何模式都不自動按 Yes**，包括下面的自動同意與極速模式。
+  **檢查沒做完的那種確認框**（2.1.358 真機畫面 `claude-2.1.358-rm-not-ruled-out*.txt`；2026-12-25 使用者）處理相同（`Unverified`）：框裡的標題是「Dangerous rm operation not ruled out — <原因>」，原因有「the shell may read this command differently than it was parsed」「checking the command took too long」「too many command substitutions to analyze (N)」等；
+  對應的說明長句「Checking this command took too long, and it may remove files. …」「This command could not be (fully) checked for dangerous rm operations: …」若直接出現在框裡也認得，折行照認。逾時那一種沒能重現真機畫面，措辭取自執行檔。
   **例外：使用者開了「自動同意防誤刪確認框」**（`[claude] auto_approve_dangerous_rm`，預設關；`GET`／`PUT /api/settings/dangerous-rm`，只有使用者能改；網頁在環境設定「身份」分頁、極速模式下面；2026-12-24 使用者）：
   `lifecycle/rmconfirm` 替 `kind` 正好是 `claude` 的執行中 bot 按一次 Enter 選「1. Yes」（`muse-claude` 等其他 kind 維持完全人工），流程同極速模式的用量選單（讀可見畫面且沒被截斷 → 拿 bot 鎖 → 鎖內重讀重判 → 按鍵 → info log 記 run、bot、指令）；防誤刪框的每次觀察（巡檢與 blocked 事件）都先讓它判一次。
   這個設定是防呆的方便功能，不是安全邊界：以 daemon 同一個 OS 使用者執行的行程本來就能改 `config.toml`。
