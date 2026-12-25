@@ -53,6 +53,9 @@ test('#423 的真畫面認得出來；一般畫面與引用原文不算', () => 
   assert.equal(isDangerousRmScreen(fixture('claude-2.1.281-dangerous-rm-one-row.txt')), true)
   assert.equal(isDangerousRmScreen(fixture('claude-2.1.281-dangerous-rm-auto-denied.txt')), false)
   assert.equal(isDangerousRmScreen(fixture('claude-2.1.358-unverified-rm.txt')), true)
+  assert.equal(isDangerousRmScreen(fixture('claude-2.1.358-rmdir.txt')), true)
+  assert.equal(isDangerousRmScreen(fixture('claude-2.1.358-shell-c-unchecked.txt')), true)
+  assert.equal(isDangerousRmScreen(fixture('claude-2.1.358-shell-c-denied.txt')), false)
   const notRuledOut = fixture('claude-2.1.358-rm-not-ruled-out.txt')
   assert.equal(isDangerousRmScreen(notRuledOut), true)
   for (const text of [

@@ -1,7 +1,7 @@
 
 const TAIL_LINES = 16
 const RM_WARNING =
-  /^(dangerous rm operation|claude code can't be sure|checking this command took too long, and it may remove files|this command could not be (fully )?checked for dangerous rm operations)/
+  /^(dangerous (rm|rmdir) operation|claude code can't be sure|checking this command took too long, and it may remove files|this command could not be (fully )?checked for dangerous rm operations|this shell -c script runs rm and could not be checked|this command passes a shell -c script that runs rm)/
 
 function normLine(line: string): string {
   const spaced = Array.from(line)

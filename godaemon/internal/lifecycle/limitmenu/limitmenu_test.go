@@ -151,7 +151,14 @@ func TestPressesNothing(t *testing.T) {
 		"cursor elsewhere":              func(t *testing.T, g *rig) { g.pane.show(other(t)) },
 		"cursor moved before the press": func(t *testing.T, g *rig) { g.pane.show(menu(t), other(t)) },
 		"menu gone before the press":    func(t *testing.T, g *rig) { g.pane.show(menu(t), idle) },
-		"bot busy elsewhere":            func(t *testing.T, g *rig) { g.locked = true; g.pane.show(menu(t)) },
+		"permission box in fast mode": func(t *testing.T, g *rig) {
+			b, err := os.ReadFile("../tuiprompts/testdata/claude-2.1.358-shell-c-denied.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.pane.show(string(b))
+		},
+		"bot busy elsewhere": func(t *testing.T, g *rig) { g.locked = true; g.pane.show(menu(t)) },
 		"run no longer running": func(t *testing.T, g *rig) {
 			g.pane.show(menu(t))
 			if _, err := g.raw.Exec("UPDATE runs SET state='stopping' WHERE id='r'"); err != nil {

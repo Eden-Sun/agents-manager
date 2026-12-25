@@ -113,12 +113,18 @@ func TestDangerousRmReplayAndAutoDenial(t *testing.T) {
 }
 
 func TestTheUnverifiedRemovalPromptBlocksAndTellsTheUser(t *testing.T) {
-	for _, name := range []string{"claude-2.1.358-unverified-rm.txt", "claude-2.1.358-rm-not-ruled-out.txt"} {
-		unverifiedBlocksAndTells(t, name)
+	const unsure = "claude 無法確認這個指令會不會誤刪檔案"
+	for name, want := range map[string][]string{
+		"unverified-rm":     {unsure, "for i in A B; do"},
+		"rm-not-ruled-out":  {unsure, "for i in A B; do"},
+		"shell-c-unchecked": {unsure, "bash -lc $'rm -rf"},
+		"rmdir":             {"claude 要執行危險的 rmdir", "目標：/\n", "rmdir /"},
+	} {
+		blocksAndTells(t, "claude-2.1.358-"+name+".txt", want)
 	}
 }
 
-func unverifiedBlocksAndTells(t *testing.T, name string) {
+func blocksAndTells(t *testing.T, name string, want []string) {
 	t.Helper()
 	screen, err := os.ReadFile("../tuiprompts/testdata/" + name)
 	if err != nil {
@@ -131,8 +137,13 @@ func unverifiedBlocksAndTells(t *testing.T, name string) {
 		t.Fatalf("run=%+v effects=%+v", f.run(), f.effects)
 	}
 	note := f.effects.notes[0].Content
-	if !strings.Contains(note, "claude 無法確認這個指令會不會誤刪檔案") || !strings.Contains(note, "for i in A B; do") || !strings.Contains(note, "daemon 不會替你按") || strings.Contains(note, "目標：") {
-		t.Fatal(note)
+	for _, part := range append(want, "daemon 不會替你按") {
+		if !strings.Contains(note, part) {
+			t.Errorf("%s: %q is missing from %s", name, part, note)
+		}
+	}
+	if strings.Contains(note, "無法確認") && strings.Contains(note, "目標：") {
+		t.Errorf("%s: %s", name, note)
 	}
 }
 

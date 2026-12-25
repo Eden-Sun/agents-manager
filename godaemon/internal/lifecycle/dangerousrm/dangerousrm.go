@@ -21,7 +21,7 @@ const (
 	CurrentRunSQL = "SELECT EXISTS(SELECT 1 FROM runs WHERE id=? AND bot_id=? AND pane_id IS ? AND state IN ('starting','running'))"
 
 	unverifiedHead = "⚠ claude 無法確認這個指令會不會誤刪檔案，停在確認框等你本人核准。\n%s\n"
-	noticeHead     = "⚠ claude 要執行危險的 rm，停在防誤刪確認框等你本人核准。\n%s\n目標：%s\n"
+	noticeHead     = "⚠ claude 要執行危險的 %s，停在防誤刪確認框等你本人核准。\n%s\n目標：%s\n"
 	noTarget       = "（畫面上沒寫）"
 	noticeTail     = "daemon 不會替你按，也不會把訊息打進框裡（送出會回 409，排隊的等框關掉再送）。" +
 		"要做就到「終端」選 1. Yes；不要就選 2. No 或按 Esc。" +
@@ -90,7 +90,11 @@ func Notice(rm tuiprompts.DangerousRm) string {
 	if target == "" {
 		target = noTarget
 	}
-	out := fmt.Sprintf(noticeHead, rm.Warning, target)
+	tool := "rm"
+	if rm.Rmdir {
+		tool = "rmdir"
+	}
+	out := fmt.Sprintf(noticeHead, tool, rm.Warning, target)
 	if rm.Unverified {
 		out = fmt.Sprintf(unverifiedHead, rm.Warning)
 	}

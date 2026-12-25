@@ -67,3 +67,46 @@ func TestTheRemovalCheckThatCouldNotFinishIsUnverified(t *testing.T) {
 		t.Errorf("a removal claude did read keeps its target: %+v ok=%v", rm, ok)
 	}
 }
+
+func TestTheRmdirAndShellScriptBoxesOf2358AreDangerousRmDialogs(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want DangerousRm
+	}{
+		{"rmdir", DangerousRm{Warning: "Dangerous rmdir operation on critical path: /", Target: "/", Command: "rmdir /", CommandRows: 1, Rmdir: true}},
+		{"shell-c-unchecked", DangerousRm{Warning: "This shell -c script runs rm and could not be checked", Command: `bash -lc $'rm -rf \x2f*'`, CommandRows: 1, Unverified: true}},
+	} {
+		for _, cols := range []string{"", "-50cols"} {
+			screen := mustFixture("testdata/claude-2.1.358-" + tc.name + cols + ".txt")
+			if rm, ok := DangerousRmPrompt(screen); !ok || rm != tc.want {
+				t.Errorf("%s%s: %+v ok=%v", tc.name, cols, rm, ok)
+			}
+			if _, permission := PermissionPrompt(screen); permission {
+				t.Errorf("%s%s: still an ordinary permission prompt", tc.name, cols)
+			}
+			if _, refusal := ParseAnswerableMenu(screen, "claude"); refusal == nil || refusal.Reason != "dangerous" {
+				t.Errorf("%s%s: a bot must not answer it: %+v", tc.name, cols, refusal)
+			}
+		}
+	}
+	long := "This command passes a shell -c script that runs rm, and Claude Code could not check the script for dangerous removals. Approve only if you have read the script."
+	screen := strings.Replace(mustFixture("testdata/claude-2.1.358-shell-c-unchecked.txt"), "This shell -c script runs rm and could not be checked", long, 1)
+	if rm, ok := DangerousRmPrompt(screen); !ok || !rm.Unverified || rm.Warning != long {
+		t.Errorf("the long wording: %+v ok=%v", rm, ok)
+	}
+}
+
+func TestADeniedCommandInAShellScriptStaysAPermissionPrompt(t *testing.T) {
+	for _, name := range []string{"testdata/claude-2.1.358-shell-c-denied.txt", "testdata/claude-2.1.358-shell-c-denied-50cols.txt"} {
+		screen := mustFixture(name)
+		if rm, ok := DangerousRmPrompt(screen); ok {
+			t.Errorf("%s: taken for a deletion warning: %+v", name, rm)
+		}
+		if tool, ok := PermissionPrompt(screen); !ok || tool != "Bash" {
+			t.Errorf("%s: tool=%q ok=%v", name, tool, ok)
+		}
+		if _, refusal := ParseAnswerableMenu(screen, "claude"); refusal == nil || refusal.Reason != "permission" {
+			t.Errorf("%s: a bot must not answer it: %+v", name, refusal)
+		}
+	}
+}
