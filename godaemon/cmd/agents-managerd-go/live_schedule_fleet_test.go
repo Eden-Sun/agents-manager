@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -55,14 +56,22 @@ func TestLiveFleetOperatorPatchesAnotherProjectsScheduleTimingOnly(t *testing.T)
 			t.Fatalf("%s = %d %s, want 403 user_only", body, w.Code, w.Body)
 		}
 	}
-	for _, key := range []string{"sf-s", "S41"} {
-		if w := patch(key, `{"enabled":false}`); w.Code != http.StatusOK {
-			t.Fatalf("PATCH %s = %d %s", key, w.Code, w.Body)
+	for _, step := range []struct {
+		key     string
+		enabled int
+	}{{"sf-s", 0}, {"S41", 1}, {"sf-s", 0}} {
+		logs.Reset()
+		if w := patch(step.key, fmt.Sprintf(`{"enabled":%t}`, step.enabled == 1)); w.Code != http.StatusOK {
+			t.Fatalf("PATCH %s = %d %s", step.key, w.Code, w.Body)
 		}
-	}
-	for _, want := range []string{"agm schedule patch applied", "bot_id=sf-fleet", "code=S41"} {
-		if !strings.Contains(logs.String(), want) {
-			t.Fatalf("audit line missing %q:\n%s", want, logs.String())
+		var got int
+		if err := c.conn.QueryRow("SELECT enabled FROM schedules WHERE id='sf-s'").Scan(&got); err != nil || got != step.enabled {
+			t.Fatalf("PATCH %s stored enabled=%d (%v), want %d", step.key, got, err, step.enabled)
+		}
+		for _, want := range []string{"agm schedule patch applied", "bot_id=sf-fleet", "code=S41"} {
+			if !strings.Contains(logs.String(), want) {
+				t.Fatalf("PATCH %s audit line missing %q:\n%s", step.key, want, logs.String())
+			}
 		}
 	}
 	var prompt, name, bot string
