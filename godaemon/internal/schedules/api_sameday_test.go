@@ -351,3 +351,205 @@ func TestPatchEnableAfterDaysDisabledRunsTodaysSlot(t *testing.T) {
 		t.Fatalf("enabling before today's slot must run today, got %s", got)
 	}
 }
+
+func dayDoneOf(t *testing.T, store *db.CoreStore, id string) string {
+	t.Helper()
+	s := getSched(t, store, id)
+	if s.DayDone == nil {
+		return ""
+	}
+	return *s.DayDone
+}
+
+func TestPatchIntervalToDailySucceeds(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:00:00Z") }
+	next := "2026-12-24T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-int", "interval", `{"mode":"interval","every_secs":3600}`, "Asia/Taipei", &next, 1)
+	spec := SpecIn{Mode: "daily", Time: strPtr("09:00")}
+	patchOK(t, a, "s-int", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-int"); got != "2026-12-24T01:00:00.000Z" {
+		t.Fatalf("want today 09:00 +08, got %s", got)
+	}
+}
+
+func TestPatchOnceToWeeklySucceeds(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:00:00Z") }
+	next := "2026-12-24T12:00:00.000Z"
+	seedSchedSpec(t, store, "s-once2", "once", `{"mode":"once","at":"2026-12-24T20:00"}`, "Asia/Taipei", &next, 1)
+	spec := SpecIn{Mode: "weekly", Weekdays: &[]uint8{0, 1, 2, 3, 4}, Slots: &[]SlotIn{{Time: "09:00"}}}
+	patchOK(t, a, "s-once2", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-once2"); got != "2026-12-24T01:00:00.000Z" {
+		t.Fatalf("want today 09:00 +08, got %s", got)
+	}
+}
+
+func TestPatchTwoMovesSameDayDoNotRepeat(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:00:00Z") }
+	next := "2026-12-24T10:00:00.000Z"
+	seedSchedSpec(t, store, "s-2mv", "daily", `{"mode":"daily","slots":[{"time":"09:00"},{"time":"18:00"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-2mv")
+	addOcc(t, store, s, "o-2mv", "done", "2026-12-24T01:00:00.000Z", 1)
+	spec1 := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "09:30"}, {Time: "18:00"}}}
+	patchOK(t, a, "s-2mv", PatchInput{Spec: &spec1})
+	if got := nextDueOf(t, store, "s-2mv"); got != "2026-12-24T10:00:00.000Z" {
+		t.Fatalf("after move 1 want today 18:00, got %s", got)
+	}
+	if got := dayDoneOf(t, store, "s-2mv"); got != `{"date":"2026-12-24","slots":["09:30"]}` {
+		t.Fatalf("day_done after move 1 = %s", got)
+	}
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:05:00Z") }
+	spec2 := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "10:30"}, {Time: "18:00"}}}
+	patchOK(t, a, "s-2mv", PatchInput{Spec: &spec2})
+	if got := nextDueOf(t, store, "s-2mv"); got != "2026-12-24T10:00:00.000Z" {
+		t.Fatalf("after move 2 want today 18:00 (10:30 must not rerun), got %s", got)
+	}
+	if got := dayDoneOf(t, store, "s-2mv"); got != `{"date":"2026-12-24","slots":["10:30"]}` {
+		t.Fatalf("day_done after move 2 = %s", got)
+	}
+}
+
+func TestPatchMoveWithAddedSlotNearestDone(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:00:00Z") }
+	next := "2026-12-25T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-add2", "daily", `{"mode":"daily","slots":[{"time":"09:00"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-add2")
+	addOcc(t, store, s, "o-add2", "done", "2026-12-24T01:00:00.000Z", 1)
+	spec := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "10:30"}, {Time: "20:00"}}}
+	patchOK(t, a, "s-add2", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-add2"); got != "2026-12-24T12:00:00.000Z" {
+		t.Fatalf("want today 20:00 (10:30 done as nearest), got %s", got)
+	}
+}
+
+func TestPatchMoveWithRemovedSlotNearestDone(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:00:00Z") }
+	next := "2026-12-24T04:00:00.000Z"
+	seedSchedSpec(t, store, "s-rem2", "daily", `{"mode":"daily","slots":[{"time":"09:00"},{"time":"12:00"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-rem2")
+	addOcc(t, store, s, "o-rem2", "done", "2026-12-24T01:00:00.000Z", 1)
+	spec := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "10:30"}}}
+	patchOK(t, a, "s-rem2", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-rem2"); got != "2026-12-25T02:30:00.000Z" {
+		t.Fatalf("want tomorrow 10:30, got %s", got)
+	}
+}
+
+func TestPatchLabelsFollowSlot(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:00:00Z") }
+	next := "2026-12-24T07:00:00.000Z"
+	seedSchedSpec(t, store, "s-lab", "daily", `{"mode":"daily","slots":[{"time":"09:00","label":"in"},{"time":"15:00","label":"out"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-lab")
+	addOcc(t, store, s, "o-lab", "done", "2026-12-24T01:00:00.000Z", 1)
+	exec(t, store, "UPDATE schedule_occurrences SET slot_label = 'in' WHERE id = 'o-lab'")
+	spec := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "14:00", Label: "out"}, {Time: "18:00", Label: "in"}}}
+	patchOK(t, a, "s-lab", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-lab"); got != "2026-12-24T06:00:00.000Z" {
+		t.Fatalf("want today 14:00 (out runs), got %s", got)
+	}
+	if got := dayDoneOf(t, store, "s-lab"); got != `{"date":"2026-12-24","slots":["18:00"]}` {
+		t.Fatalf("day_done = %s", got)
+	}
+}
+
+func TestPatchDisableEnableBetweenMovesKeepsDone(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:27:00Z") }
+	next := "2026-12-24T00:28:00.000Z"
+	seedSchedSpec(t, store, "s-de", "daily", `{"mode":"daily","slots":[{"time":"08:25","until":"08:29"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-de")
+	addOcc(t, store, s, "o-de", "done", "2026-12-24T00:26:00.000Z", 1)
+	spec := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "17:00"}}}
+	patchOK(t, a, "s-de", PatchInput{Spec: &spec})
+	if got := nextDueOf(t, store, "s-de"); got != "2026-12-25T09:00:00.000Z" {
+		t.Fatalf("setup move: want tomorrow 17:00, got %s", got)
+	}
+	off := false
+	patchOK(t, a, "s-de", PatchInput{Enabled: &off})
+	if got := dayDoneOf(t, store, "s-de"); got != `{"date":"2026-12-24","slots":["17:00"]}` {
+		t.Fatalf("disable must keep day_done, got %s", got)
+	}
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:00:00Z") }
+	on := true
+	patchOK(t, a, "s-de", PatchInput{Enabled: &on})
+	if got := nextDueOf(t, store, "s-de"); got != "2026-12-25T09:00:00.000Z" {
+		t.Fatalf("enable must not rerun today, got %s", got)
+	}
+}
+
+func TestPatchNextDayRunsNormallyAfterDoneDay(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:27:00Z") }
+	next := "2026-12-24T00:28:00.000Z"
+	seedSchedSpec(t, store, "s-nd", "daily", `{"mode":"daily","slots":[{"time":"08:25","until":"08:29"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-nd")
+	addOcc(t, store, s, "o-nd", "done", "2026-12-24T00:26:00.000Z", 1)
+	spec := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "17:00"}}}
+	patchOK(t, a, "s-nd", PatchInput{Spec: &spec})
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-25T00:00:00Z") }
+	holidays := "skip"
+	spec2 := SpecIn{Mode: "daily", Holidays: &holidays, Slots: &[]SlotIn{{Time: "17:00"}}}
+	patchOK(t, a, "s-nd", PatchInput{Spec: &spec2})
+	if got := nextDueOf(t, store, "s-nd"); got != "2026-12-26T09:00:00.000Z" {
+		t.Fatalf("next day the slot must run as usual (12-25 holiday skipped by spec) got %s", got)
+	}
+}
+
+func TestMaterializeSkipsDayDoneSlot(t *testing.T) {
+	a, r, store, _ := newAPI(t, apiSeed)
+	_ = a
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T01:00:00Z") }
+	next := "2026-12-24T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-run", "daily", `{"mode":"daily","slots":[{"time":"09:00"},{"time":"10:00"}]}`, "Asia/Taipei", &next, 1)
+	exec(t, store, "UPDATE schedules SET day_done = '{\"date\":\"2026-12-24\",\"slots\":[\"10:00\"]}' WHERE id = 's-run'")
+	s := getSched(t, store, "s-run")
+	if err := r.Materialize(context.Background(), *s, "2026-12-24T01:00:00.000Z"); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextDueOf(t, store, "s-run"); got != "2026-12-25T01:00:00.000Z" {
+		t.Fatalf("materialize must skip done 10:00 slot today, got %s", got)
+	}
+	if got := scalarStr(t, store, "SELECT CAST(COUNT(*) AS TEXT) FROM schedule_occurrences WHERE schedule_id = 's-run' AND status <> 'cancelled'"); got != "1" {
+		t.Fatalf("exactly one occurrence (09:00) expected, got %s", got)
+	}
+}
+
+func TestDayDoneSurvivesSoftDeleteRestoreAndCopyDefaultsNull(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:00:00Z") }
+	next := "2026-12-24T10:00:00.000Z"
+	seedSchedSpec(t, store, "s-restore", "daily", `{"mode":"daily","slots":[{"time":"09:00"},{"time":"18:00"}]}`, "Asia/Taipei", &next, 1)
+	s := getSched(t, store, "s-restore")
+	addOcc(t, store, s, "o-restore", "done", "2026-12-24T01:00:00.000Z", 1)
+	spec := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "09:30"}, {Time: "18:00"}}}
+	patchOK(t, a, "s-restore", PatchInput{Spec: &spec})
+	if got := dayDoneOf(t, store, "s-restore"); got != `{"date":"2026-12-24","slots":["09:30"]}` {
+		t.Fatalf("setup day_done = %s", got)
+	}
+	exec(t, store, "UPDATE schedules SET deleted_at = '2026-12-24T02:30:00.000Z', enabled = 0, next_due = NULL WHERE id = 's-restore'")
+	exec(t, store, "UPDATE schedules SET deleted_at = NULL, enabled = 1, next_due = '2026-12-24T10:00:00.000Z' WHERE id = 's-restore'")
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T02:10:00Z") }
+	spec2 := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "10:30"}, {Time: "18:00"}}}
+	patchOK(t, a, "s-restore", PatchInput{Spec: &spec2})
+	if got := nextDueOf(t, store, "s-restore"); got != "2026-12-24T10:00:00.000Z" {
+		t.Fatalf("after restore the done slot must stay done, got %s", got)
+	}
+	src := getSched(t, store, "s-restore")
+	cp := *src
+	cp.ID = "s-copy"
+	cp.CreateCRID = nil
+	cp.CreateFP = nil
+	if err := store.Write(context.Background(), func(q db.CoreConn) error {
+		return InsertSchedule(context.Background(), q, &cp)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := getSched(t, store, "s-copy"); got.DayDone != nil {
+		t.Fatalf("copy by column must default day_done to NULL, got %v", *got.DayDone)
+	}
+}

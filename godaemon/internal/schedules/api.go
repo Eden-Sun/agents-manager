@@ -625,6 +625,7 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			}
 		}
 		nextDue := cur.NextDue
+		dayDoneVal := cur.DayDone
 		if enabled {
 			wasEnabled := cur.Enabled == 1
 			specOrTZChanged := specJSON != cur.SpecJSON || tz != cur.TZ
@@ -635,7 +636,8 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 				}
 				var first time.Time
 				var found bool
-				if spec.Mode == "daily" || spec.Mode == "weekly" {
+				dayDoneVal = nil
+				if (spec.Mode == "daily" || spec.Mode == "weekly") && (oldSpec.Mode == "daily" || oldSpec.Mode == "weekly") {
 					ran, rerr := ranOccurrences(ctx, q, cur.ID)
 					if rerr != nil {
 						return rerr
@@ -646,9 +648,17 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 							oldNextDue = &parsed
 						}
 					}
-					first, found, err = schedcore.NextAfterEdit(oldSpec, spec, cur.TZ, tz, now, oldNextDue, wasEnabled, ran, nil)
+					var doneOut *schedcore.DayDone
+					first, found, doneOut, err = schedcore.NextAfterEdit(oldSpec, spec, cur.TZ, tz, now, oldNextDue, wasEnabled, parseDayDone(cur.DayDone), ran, nil)
 					if err != nil {
 						return err
+					}
+					if doneOut != nil {
+						enc, merr := serdejson.MarshalSortedString(doneOut)
+						if merr != nil {
+							return merr
+						}
+						dayDoneVal = &enc
 					}
 				} else {
 					first, found, err = schedcore.ValidateAndFirst(spec, tz, now)
@@ -669,9 +679,9 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			generation++
 		}
 		if _, err := q.ExecContext(ctx,
-			`UPDATE schedules SET name = ?, prompt = ?, bot_id = ?, mode = ?, tz = ?, spec_json = ?, next_due = ?, enabled = ?, generation = ?, notify = ?, clear_after = ?, from_base = ?, retry_count = ?, retry_interval_mins = ?, retry_deadline_mins = ?, updated_at = ? WHERE id = ?`,
+			`UPDATE schedules SET name = ?, prompt = ?, bot_id = ?, mode = ?, tz = ?, spec_json = ?, next_due = ?, enabled = ?, generation = ?, notify = ?, clear_after = ?, from_base = ?, retry_count = ?, retry_interval_mins = ?, retry_deadline_mins = ?, updated_at = ?, day_done = ? WHERE id = ?`,
 			name, prompt, botID, mode, tz, specJSON, nextDue, boolInt(enabled), generation, notify, boolInt(clearAfter), boolInt(fromBase),
-			retryCount, retryInterval, retryDeadline, nowS, cur.ID); err != nil {
+			retryCount, retryInterval, retryDeadline, nowS, dayDoneVal, cur.ID); err != nil {
 			return err
 		}
 		if generation != cur.Generation {
@@ -702,6 +712,17 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 	}
 	a.announce(ctx, head.ProjectID, head.ID)
 	return out, nil
+}
+
+func parseDayDone(raw *string) *schedcore.DayDone {
+	if raw == nil || *raw == "" {
+		return nil
+	}
+	var d schedcore.DayDone
+	if err := serdejson.UnmarshalStringWithOptions(*raw, &d, specOpts); err != nil {
+		return nil
+	}
+	return &d
 }
 
 func ranOccurrences(ctx context.Context, q db.CoreConn, scheduleID string) ([]schedcore.RanOccurrence, error) {

@@ -695,7 +695,9 @@ CREATE TABLE schedules (
   -- 每次從基準快照開始：runner 送出前先把 bot 重啟成 `codex fork <基準 session>`（bot_base_snapshots）。
   from_base INTEGER NOT NULL DEFAULT 0 CHECK (from_base IN (0,1)),
   -- 排程代號 S<code_no>：全域遞增、建立後不變、刪除（soft delete）不回收；0＝尚未補號（migrate 依建立時間回填）。
-  code_no INTEGER NOT NULL DEFAULT 0
+  code_no INTEGER NOT NULL DEFAULT 0,
+  -- 當天已結算的時段開始時間（JSON {"date":"2026-12-25","slots":["10:30"]}），排程編輯同日不再重跑；NULL＝無。
+  day_done TEXT
 );
 CREATE TABLE share_keep_pending (
            host TEXT NOT NULL,

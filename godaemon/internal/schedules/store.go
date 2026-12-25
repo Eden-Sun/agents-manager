@@ -38,6 +38,7 @@ type Schedule struct {
 	CreatedAt         string  `json:"created_at"`
 	UpdatedAt         string  `json:"updated_at"`
 	DeletedAt         *string `json:"deleted_at"`
+	DayDone           *string `json:"-"`
 }
 
 func (s *Schedule) Code() string { return CodeOf(s.CodeNo) }
@@ -127,13 +128,13 @@ func WantsNotice(notify, outcome string) bool {
 	return false
 }
 
-const scheduleCols = "id, project_id, bot_id, name, prompt, mode, tz, spec_json, next_due, enabled, generation, notify, clear_after, retry_count, retry_interval_mins, retry_deadline_mins, from_base, code_no, create_crid, create_fp, created_at, updated_at, deleted_at"
+const scheduleCols = "id, project_id, bot_id, name, prompt, mode, tz, spec_json, next_due, enabled, generation, notify, clear_after, retry_count, retry_interval_mins, retry_deadline_mins, from_base, code_no, create_crid, create_fp, created_at, updated_at, deleted_at, day_done"
 
 const occurrenceCols = "id, schedule_id, source, scheduled_for, generation, bot_id, prompt, slot_label, client_request_id, status, waiting_reason, merged_count, conversation_id, turn_id, error, outcome, outcome_summary, reply_message_id, attempt_no, next_retry_at, first_started_at, attempt_started_at, runner_json, created_at, updated_at"
 
 func scanSchedule(sc interface{ Scan(...any) error }) (*Schedule, error) {
 	s := &Schedule{}
-	err := sc.Scan(db.StrictDests(&s.ID, &s.ProjectID, &s.BotID, &s.Name, &s.Prompt, &s.Mode, &s.TZ, &s.SpecJSON, &s.NextDue, &s.Enabled, &s.Generation, &s.Notify, &s.ClearAfter, &s.RetryCount, &s.RetryIntervalMins, &s.RetryDeadlineMins, &s.FromBase, &s.CodeNo, &s.CreateCRID, &s.CreateFP, &s.CreatedAt, &s.UpdatedAt, &s.DeletedAt)...)
+	err := sc.Scan(db.StrictDests(&s.ID, &s.ProjectID, &s.BotID, &s.Name, &s.Prompt, &s.Mode, &s.TZ, &s.SpecJSON, &s.NextDue, &s.Enabled, &s.Generation, &s.Notify, &s.ClearAfter, &s.RetryCount, &s.RetryIntervalMins, &s.RetryDeadlineMins, &s.FromBase, &s.CodeNo, &s.CreateCRID, &s.CreateFP, &s.CreatedAt, &s.UpdatedAt, &s.DeletedAt, &s.DayDone)...)
 	return s, err
 }
 
