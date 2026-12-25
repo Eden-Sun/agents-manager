@@ -1,48 +1,9 @@
-.quota-hp.quota-blocked,
-.quota-hp.focused.quota-blocked,
-.quota-hp + .quota-hp.quota-blocked,
-.main-head .quota-hp + .quota-hp.quota-blocked {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
-  border-radius: 7px;
-  margin: 0 2px;
-}
-
-.quota-hp.quota-blocked .quota-border-meter.bottom {
-  bottom: 2px;
-}
-
-.quota-hp.quota-blocked .quota-border-meter.top {
-  top: 2px;
-}
-
 .quota-limit-mark {
   color: var(--danger);
   font-size: 10px;
   font-weight: 800;
   line-height: 1;
   white-space: nowrap;
-}
-
-.quota-hp.focused.quota-blocked {
-  outline-color: color-mix(in srgb, var(--danger) 55%, var(--border));
-}
-
-.quota-limit-slot {
-  flex: none;
-  width: 24px;
-  margin-left: 2px;
-  line-height: 1;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.quota-compact-win .quota-limit-mark {
-  align-self: center;
-  font-size: 10px;
-}
-
-.quota-pool-numrow .quota-limit-slot {
-  align-self: center;
 }
 
 .quota-pop-line.limit-hit .quota-limit-hit {
@@ -56,17 +17,4 @@
 .quota-limit-hit-why {
   color: var(--text-faint);
   font-weight: 400;
-}
-
-.quota-reset-at {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  flex: none;
-  line-height: 1;
-  color: var(--danger);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }

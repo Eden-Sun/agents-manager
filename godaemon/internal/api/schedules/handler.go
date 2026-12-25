@@ -2,13 +2,19 @@ package schedules
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const group = "schedules"
@@ -19,7 +25,7 @@ func init() {
 	deps.Route("/api/schedules/{id}/history", deps.UserAndBot, http.HandlerFunc(scheduleHistory))
 	deps.RouteWrite(http.MethodPost, "/api/projects/{id}/schedules", group, deps.UserOnly, http.HandlerFunc(createSchedule))
 	deps.RouteWrite(http.MethodPost, "/api/projects/{id}/schedules/rebind", group, deps.UserOnly, http.HandlerFunc(rebindSchedules))
-	deps.RouteWrite(http.MethodPatch, "/api/schedules/{id}", group, deps.UserOnly, http.HandlerFunc(patchSchedule))
+	deps.RouteWrite(http.MethodPatch, "/api/schedules/{id}", group, deps.UserAndBot, http.HandlerFunc(patchSchedule))
 	deps.RouteWrite(http.MethodDelete, "/api/schedules/{id}", group, deps.UserOnly, http.HandlerFunc(deleteSchedule))
 	deps.RouteWrite(http.MethodPost, "/api/schedules/{id}/run", group, deps.UserOnly, http.HandlerFunc(runSchedule))
 }
@@ -116,22 +122,140 @@ func rebindSchedules(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, out)
 }
 
+type patchBodyVerdict int
+
+const (
+	patchBodyOK patchBodyVerdict = iota
+	patchBodyForbidden
+	patchBodyBroken
+)
+
+func patchRestricted(p auth.Principal, ok bool) bool {
+	return !ok || p.Kind != auth.User
+}
+
+func checkPatchBody(raw []byte) patchBodyVerdict {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		if err == io.EOF {
+			return patchBodyForbidden
+		}
+		return patchBodyBroken
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return patchBodyForbidden
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		kt, err := dec.Token()
+		if err != nil {
+			return patchBodyBroken
+		}
+		key, _ := kt.(string)
+		norm := strings.ToLower(key)
+		if seen[norm] {
+			return patchBodyForbidden
+		}
+		seen[norm] = true
+		if norm != "spec" && norm != "tz" && norm != "enabled" {
+			return patchBodyForbidden
+		}
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return patchBodyBroken
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return patchBodyBroken
+	}
+	if len(bytes.TrimSpace(raw[dec.InputOffset():])) > 0 {
+		return patchBodyForbidden
+	}
+	return patchBodyOK
+}
+
 func patchSchedule(w http.ResponseWriter, r *http.Request) {
 	api, ok := service(w, r)
 	if !ok {
 		return
 	}
 	restore := keepBody(r)
+	principal, principalOK := auth.FromContext(r.Context())
+	restricted := patchRestricted(principal, principalOK)
+	var before *schedules.Schedule
+	if restricted {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			apierr.JSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "user_only"})
+			return
+		}
+		verdict := checkPatchBody(raw)
+		if verdict == patchBodyForbidden {
+			apierr.JSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "user_only"})
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		if verdict == patchBodyBroken {
+			var probe schedules.PatchInput
+			if !axumbody.Read(w, r, &probe) {
+				return
+			}
+			apierr.JSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "user_only"})
+			return
+		}
+		head, herr := api.Head(r.Context(), r.PathValue("id"))
+		if herr != nil || head == nil {
+			if herr != nil {
+				herr.Write(w)
+			} else {
+				apierr.JSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "user_only"})
+			}
+			return
+		}
+		before = head
+	}
 	var in schedules.PatchInput
 	if !axumbody.Read(w, r, &in) {
 		return
 	}
+	in.Restricted = restricted
 	v, e := api.Patch(r.Context(), r.PathValue("id"), in)
 	if e != nil {
 		writeBaseErr(w, r, e, restore)
 		return
 	}
+	if restricted && before != nil {
+		logRestrictedPatch(r.Context(), api.Head, principal, before, in)
+	}
 	writeOK(w, v)
+}
+
+func logRestrictedPatch(ctx context.Context, head func(context.Context, string) (*schedules.Schedule, *apierr.Error), principal auth.Principal, before *schedules.Schedule, in schedules.PatchInput) {
+	newSpec := ""
+	if in.Spec != nil {
+		if b, err := serdejson.MarshalString(in.Spec); err == nil {
+			newSpec = b
+		}
+	}
+	newTZ := ""
+	if in.TZ != nil {
+		newTZ = *in.TZ
+	}
+	newEnabled := false
+	if in.Enabled != nil {
+		newEnabled = *in.Enabled
+	}
+	if after, herr := head(context.WithoutCancel(ctx), before.ID); herr == nil && after != nil {
+		newSpec = after.SpecJSON
+		newTZ = after.TZ
+		newEnabled = after.Enabled == 1
+	}
+	slog.Info("agm schedule patch applied",
+		"code", before.Code(), "id", before.ID, "bot_id", principal.BotID,
+		"old_spec", before.SpecJSON, "new_spec", newSpec,
+		"old_tz", before.TZ, "new_tz", newTZ,
+		"old_enabled", before.Enabled == 1, "new_enabled", newEnabled)
 }
 
 func deleteSchedule(w http.ResponseWriter, r *http.Request) {

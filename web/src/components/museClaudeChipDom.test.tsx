@@ -1,14 +1,15 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { click, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest } from '../store/store'
 import type { MuseApiSettings } from '../api/museApi'
-import { museChipVisible } from '../lib/museChip'
+import { museChipVisible, resetMuseApiSettingsForTest } from '../lib/museChip'
 import { MuseClaudeChip } from './MuseClaudeChip'
 
 afterEach(unmountAll)
 before(setupDom)
 after(() => {
+  resetMuseApiSettingsForTest()
   resetStoreForTest()
   teardownDom()
 })
@@ -71,9 +72,33 @@ test('Muse chip：圖示在左、兩行文字在右，三段各自獨立（不�
   assert.match(lines[1] ?? '', /\$2\.5/)
 })
 
-test('Muse chip 倒數狀態：已到期也是兩行，不含 · 分隔', async () => {
-  const past = new Date(Date.now() - 60_000).toISOString()
-  const root = await mount(<MuseClaudeChip settings={{ ...base, auto_stop: true, stop_at: past }} />)
-  const lines = [...chipOf(root)!.querySelector('.muse-chip-lines')!.children].map((c) => c.textContent)
-  assert.deepEqual(lines.map((x) => x?.trim()), ['已到期', '$2.50'])
+test('已到期的 chip 是「改付費」按鈕：確認後才關閉自動停止並重新計數；取消不送出', async () => {
+  const sent: unknown[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith('/muse-api/settings') && init?.method === 'PUT') sent.push(JSON.parse(String(init.body)))
+    return new Response(JSON.stringify({ ...base, auto_stop: false }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    const past = new Date(Date.now() - 60_000).toISOString()
+    const root = await mount(<MuseClaudeChip settings={{ ...base, auto_stop: true, stop_at: past }} />)
+    const chip = chipOf(root)!
+    assert.equal(chip.tagName, 'BUTTON')
+    const lines = [...chip.querySelector('.muse-chip-lines')!.children].map((c) => c.textContent)
+    assert.deepEqual(lines, ['已到期', '改付費'])
+    const press = async (label: string) => {
+      const b = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button, [role=alertdialog] button')].find((x) => x.textContent?.trim() === label)
+      assert.ok(b, label)
+      await click(b)
+    }
+    await click(chip)
+    assert.match(document.body.textContent ?? '', /由 Meta 計費/)
+    await press('取消')
+    assert.deepEqual(sent, [])
+    await click(chip)
+    await press('改成付費')
+    assert.deepEqual(sent, [{ auto_stop: false, reset_count: true }])
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })

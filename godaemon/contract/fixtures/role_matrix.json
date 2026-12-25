@@ -1013,7 +1013,7 @@
 {"method":"PATCH","path":"/api/projects/{id}/schedules","principal":"agm","target":"/api/projects/zr-missing-project/schedules","body":"{}","status":405},
 {"method":"PATCH","path":"/api/projects/{id}/schedules/rebind","principal":"agm","target":"/api/projects/zr-missing-project/schedules/rebind","body":"{}","status":405},
 {"method":"PATCH","path":"/api/projects/{id}/submodules","principal":"agm","target":"/api/projects/zr-missing-project/submodules","body":"{}","status":405},
-{"method":"PATCH","path":"/api/schedules/{id}","principal":"agm","target":"/api/schedules/foreign","body":"{","status":403,"reason":"user_only"},
+{"method":"PATCH","path":"/api/schedules/{id}","principal":"agm","target":"/api/schedules/foreign","body":"{","status":400,"reason":"bad_request"},
 {"method":"PATCH","path":"/api/search/messages","principal":"agm","target":"/api/search/messages","body":"{","status":405},
 {"method":"PATCH","path":"/api/supervisor","principal":"agm","target":"/api/supervisor","body":"{","status":405},
 {"method":"PATCH","path":"/api/supervisor/approvals","principal":"agm","target":"/api/supervisor/approvals","body":"{","status":405},

@@ -29,7 +29,7 @@ after(async () => {
   await teardownDom()
 })
 
-test('手機：5h 用完 40 分鐘後重置，只寫一次時間（窗口名維持 5h）', { timeout: 30_000 }, async () => {
+test('手機與桌機同格：5h 用完 40 分鐘後重置，該列改寫「用完 40m」，窗口名維持 5h', { timeout: 30_000 }, async () => {
   resetStoreForTest()
   const restore = phoneWidth()
   try {
@@ -46,13 +46,13 @@ test('手機：5h 用完 40 分鐘後重置，只寫一次時間（窗口名維�
     await useStore.getState().loadQuota()
     await mount(<QuotaStrip />)
     await until(() => cellOf('cc0') !== null, 'cc0 格畫出來')
-    const win = cellOf('cc0')!.querySelector<HTMLElement>('.quota-compact-win')!
-    assert.equal(win.querySelector('.quota-window-name')?.textContent, '5h', '窗口名不換成剩幾分')
-    assert.match(win.querySelector('.quota-reset-at')?.textContent ?? '', /^0h(39|40)$/, '倒數寫一次')
-    assert.doesNotMatch(win.textContent ?? '', /\d+m/, '不再出現「40m」')
-    const head = cellOf('cc0')!.querySelector<HTMLElement>('.quota-head')!
-    assert.match(head.querySelector('.quota-head-pct')?.textContent ?? '', /^(<1|\d+)%$/, '百分比在 logo 列')
-    assert.equal(win.querySelector('.quota-compact-pct'), null, '第二行不再寫百分比')
+    const cell = cellOf('cc0')!
+    const rows = [...cell.querySelectorAll<HTMLElement>('.q-row')]
+    assert.equal(rows.length, 2, '手機同格畫 5h、7d 兩列')
+    assert.equal(rows[0].querySelector('.q-win')?.firstChild?.textContent, '5h', '窗口名不換成剩幾分')
+    assert.match(rows[0].querySelector('.q-usedup')?.textContent ?? '', /^用完 40m$/, '用完帶重置倒數')
+    assert.equal(rows[1].querySelector('.q-num')?.textContent, '90%', '7d 照常寫數字')
+    assert.equal(cell.querySelector('.quota-reset-line'), null, '不再有倒數行')
   } finally {
     restore()
   }

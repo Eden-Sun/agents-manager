@@ -10,6 +10,11 @@ export function publishMuseApiSettings(s: MuseApiSettings): void {
   for (const listen of listeners) listen(s)
 }
 
+export function resetMuseApiSettingsForTest(): void {
+  cached = undefined
+  inflight = null
+}
+
 function loadSettings(): Promise<MuseApiSettings | null> {
   if (cached !== undefined) return Promise.resolve(cached)
   inflight ??= fetchMuseApiSettings()

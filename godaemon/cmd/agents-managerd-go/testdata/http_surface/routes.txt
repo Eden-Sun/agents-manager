@@ -131,7 +131,7 @@ PATCH /api/bots/{id} access=user+bot child=refused group=core bot=user_or_agm
 PATCH /api/projects/{id} access=user+bot child=refused group=core bot=user_or_agm
 PATCH /api/projects/{id}/ledger/{item_id} access=user+bot child=refused group=ledger bot=any_bot
 PATCH /api/projects/{id}/lineage/claim/{claim_id} access=user+bot child=refused group=lineage bot=any_bot
-PATCH /api/schedules/{id} access=user child=refused group=schedules bot=user_only
+PATCH /api/schedules/{id} access=user+bot child=refused group=schedules bot=user_or_agm
 POST /api/bots/restart-idle access=user+bot child=refused group=hostchain bot=user_or_agm
 POST /api/bots/update-restart access=user child=refused group=cclass bot=user_only
 POST /api/bots/{id}/abort access=user+bot child=refused group=core bot=user_or_agm
