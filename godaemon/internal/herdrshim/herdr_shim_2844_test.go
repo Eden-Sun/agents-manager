@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type shim2844 struct {
@@ -143,3 +144,127 @@ func TestHerdrShimAgentStartNameSkipsUnknownFlagValue(t *testing.T) {
 	}
 }
 
+func TestHerdrShimAgentStartFailureKeepsFreshEnvFileAndRefusesPlaintext(t *testing.T) {
+	s := setupShim2844(t)
+	managedEnv := append(s.baseEnv(),
+		"AM_BOT_ID=fakebot",
+		"AM_BOT_TOKEN=faketoken",
+		"AM_AGENT_NAME=parent",
+		"AM_KIND=claude",
+		"AM_DAEMON_URL="+s.stub.URL,
+		"AM_FAKE_START_FAIL=1",
+	)
+	out, calls, err := s.run(t, managedEnv, "agent", "start", "review", "--kind", "claude", "--pane", "p1")
+	if err == nil {
+		t.Fatalf("failing agent start must return an error, calls:\n%s", calls)
+	}
+	leftover, _ := filepath.Glob(filepath.Join(s.tmpDir, "am-env.*"))
+	if len(leftover) != 1 {
+		t.Fatalf("failed start must keep its fresh env file for a slow pane, got %v\nout:\n%s\ncalls:\n%s", leftover, out, calls)
+	}
+
+	missingTmp := filepath.Join(s.root, "missing-tmp")
+	env := append(s.baseEnv(),
+		"TMPDIR="+missingTmp,
+		"AM_BOT_TOKEN=faketoken",
+		"AM_AGENT_NAME=parent",
+		"AM_KIND=claude",
+	)
+	out, calls, err = s.run(t, env, "agent", "start", "review", "--kind", "claude", "--pane", "p1")
+	if err == nil {
+		t.Fatalf("start without a writable env file must be refused, calls:\n%s", calls)
+	}
+	if strings.Contains(calls, "faketoken") {
+		t.Fatalf("token must not be typed into the pane, calls:\n%s", calls)
+	}
+	if strings.Contains(calls, "agent start") {
+		t.Fatalf("refused start must not reach agent start, calls:\n%s\nout:\n%s", calls, out)
+	}
+}
+
+func TestHerdrShimAgentStartSweepsStaleEnvFiles(t *testing.T) {
+	s := setupShim2844(t)
+	old := time.Now().Add(-2 * time.Hour)
+	writeAged := func(path string, atimeMod time.Time) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, atimeMod, atimeMod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale := filepath.Join(s.tmpDir, "am-env.old123")
+	writeAged(stale, old)
+	fresh := filepath.Join(s.tmpDir, "am-env.fresh123")
+	writeAged(fresh, time.Now())
+	other := filepath.Join(s.tmpDir, "other-old")
+	writeAged(other, old)
+	target := filepath.Join(s.root, "link-target")
+	writeAged(target, old)
+	link := filepath.Join(s.tmpDir, "am-env.link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	env := append(s.baseEnv(),
+		"AM_BOT_ID=fakebot",
+		"AM_BOT_TOKEN=faketoken",
+		"AM_AGENT_NAME=parent",
+		"AM_KIND=claude",
+		"AM_DAEMON_URL="+s.stub.URL,
+	)
+	out, calls, err := s.run(t, env, "agent", "start", "review", "--kind", "claude", "--pane", "p1")
+	if err != nil {
+		t.Fatalf("agent start must succeed despite stale sweep: %v\n%s\ncalls:\n%s", err, out, calls)
+	}
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale env file must be swept before the next start, lstat err=%v", err)
+	}
+	for _, keep := range []string{fresh, other, target} {
+		if _, err := os.Lstat(keep); err != nil {
+			t.Fatalf("file %s must be kept: %v", keep, err)
+		}
+	}
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatalf("symlink must be kept: %v", err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("am-env.link must remain a symlink, mode=%v", info.Mode())
+	}
+}
+
+func TestHerdrShimAgentStartSweepsStaleEnvFilesThroughSymlinkedTmpdir(t *testing.T) {
+	s := setupShim2844(t)
+	realDir := filepath.Join(s.root, "real-tmp")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(realDir, "am-env.old123")
+	if err := os.WriteFile(stale, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	aged := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(stale, aged, aged); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(s.root, "tmp-link")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	env := append(s.baseEnv(),
+		"TMPDIR="+linkDir,
+		"AM_BOT_ID=fakebot",
+		"AM_BOT_TOKEN=faketoken",
+		"AM_AGENT_NAME=parent",
+		"AM_KIND=claude",
+		"AM_DAEMON_URL="+s.stub.URL,
+	)
+	out, calls, err := s.run(t, env, "agent", "start", "review", "--kind", "claude", "--pane", "p1")
+	if err != nil {
+		t.Fatalf("agent start through symlinked TMPDIR failed: %v\n%s\ncalls:\n%s", err, out, calls)
+	}
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Fatalf("stale env file must be swept through a symlinked TMPDIR, lstat err=%v", err)
+	}
+}
