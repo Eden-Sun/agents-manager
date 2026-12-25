@@ -322,6 +322,29 @@ func TestNextAfterEditKeptDueSettlesMovedSlot(t *testing.T) {
 	}
 }
 
+func TestNextAfterEditOverdueDueSurvivesSecondEditBeforeTick(t *testing.T) {
+	old := Spec{Mode: "daily", Slots: []Slot{{Time: "09:00"}, {Time: "15:00"}}}
+	moved := Spec{Mode: "daily", Slots: []Slot{{Time: "09:30"}, {Time: "15:00"}}}
+	due := taipei(2026, 12, 24, 9, 0)
+	_, ok, done1, err := NextAfterEdit(old, moved, "Asia/Taipei", "Asia/Taipei", due.Add(5*time.Second), &due, true, nil, nil, pickLo)
+	if err != nil || !ok {
+		t.Fatalf("edit 1: ok=%v err=%v", ok, err)
+	}
+	moved2 := Spec{Mode: "daily", Slots: []Slot{{Time: "09:30"}, {Time: "16:00"}}}
+	now2 := due.Add(12 * time.Second)
+	got, ok, done2, err := NextAfterEdit(moved, moved2, "Asia/Taipei", "Asia/Taipei", now2, &due, true, done1, nil, pickLo)
+	if err != nil || !ok || !got.Equal(due) {
+		t.Fatalf("edit 2 before tick must keep owed due %v, got %v ok=%v err=%v", due, got, ok, err)
+	}
+	if done2 == nil || len(done2.Slots) != 1 || done2.Slots[0] != "09:30" {
+		t.Fatalf("09:30 must stay settled after edit 2, got %+v", done2)
+	}
+	hit, ok, err := NextExcludingDone(moved2, "Asia/Taipei", now2, done2, pickLo)
+	if err != nil || !ok || !hit.When.Equal(taipei(2026, 12, 24, 16, 0)) {
+		t.Fatalf("after the owed run the next slot must be 16:00 today, got %v ok=%v err=%v", hit.When, ok, err)
+	}
+}
+
 func TestNextAfterEditKeptDueWindowSettlesMovedWindow(t *testing.T) {
 	u1 := "09:10"
 	old := Spec{Mode: "daily", Slots: []Slot{{Time: "09:00", Until: &u1}}}

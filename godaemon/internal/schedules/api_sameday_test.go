@@ -3,6 +3,7 @@ package schedules
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -722,6 +723,52 @@ func TestPatchKeptDueSettlesMovedSlotThenMaterializeOnce(t *testing.T) {
 	}
 	if got := scalarStr(t, store, "SELECT CAST(COUNT(*) AS TEXT) FROM schedule_occurrences WHERE schedule_id = 's-due3' AND status <> 'cancelled'"); got != "1" {
 		t.Fatalf("kept due must materialize exactly once, got %s occurrences", got)
+	}
+}
+
+func TestPatchOverdueDueSurvivesSecondEditBeforeTick(t *testing.T) {
+	a, r, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T01:00:05Z") }
+	next := "2026-12-24T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-due4", "daily", `{"mode":"daily","slots":[{"time":"09:00"},{"time":"15:00"}]}`, "Asia/Taipei", &next, 1)
+	spec1 := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "09:30"}, {Time: "15:00"}}}
+	patchOK(t, a, "s-due4", PatchInput{Spec: &spec1})
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T01:00:12Z") }
+	spec2 := SpecIn{Mode: "daily", Slots: &[]SlotIn{{Time: "09:30"}, {Time: "16:00"}}}
+	patchOK(t, a, "s-due4", PatchInput{Spec: &spec2})
+	if got := nextDueOf(t, store, "s-due4"); got != next {
+		t.Fatalf("second edit before tick must keep owed due, got %s want %s", got, next)
+	}
+	if got := dayDoneOf(t, store, "s-due4"); got != `{"date":"2026-12-24","slots":["09:30"]}` {
+		t.Fatalf("09:30 must stay settled, got %s", got)
+	}
+	s := getSched(t, store, "s-due4")
+	if err := r.Materialize(context.Background(), *s, "2026-12-24T01:00:20.000Z"); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextDueOf(t, store, "s-due4"); got != "2026-12-24T08:00:00.000Z" {
+		t.Fatalf("after owed run next must be today 16:00, got %s", got)
+	}
+	if got := scalarStr(t, store, "SELECT CAST(COUNT(*) AS TEXT) FROM schedule_occurrences WHERE schedule_id = 's-due4' AND status <> 'cancelled'"); got != "1" {
+		t.Fatalf("owed due must materialize exactly once, got %s occurrences", got)
+	}
+}
+
+func TestPatchDisabledSpecOnlyEditInvalidStoredTZIs400(t *testing.T) {
+	a, _, store, _ := newAPI(t, apiSeed)
+	a.Now = func() time.Time { return fixedNow(t, "2026-12-24T00:00:00Z") }
+	next := "2026-12-23T01:00:00.000Z"
+	seedSchedSpec(t, store, "s-oldbad2", "daily", `{"mode":"daily","time":"09:00"}`, "Mars/Olympus", &next, 0)
+	spec := SpecIn{Mode: "daily", Time: strPtr("10:00")}
+	_, e := a.Patch(context.Background(), "s-oldbad2", PatchInput{Spec: &spec})
+	if e == nil || e.Status != 400 {
+		t.Fatalf("want 400 naming the tz, got %+v", e)
+	}
+	if msg, _ := e.Body["message"].(string); !strings.Contains(msg, "Mars/Olympus") {
+		t.Fatalf("400 must name the timezone, got %v", e.Body)
+	}
+	if got := getSched(t, store, "s-oldbad2"); got.TZ != "Mars/Olympus" || got.SpecJSON != `{"mode":"daily","time":"09:00"}` {
+		t.Fatalf("refused patch must write nothing, got tz=%s spec=%s", got.TZ, got.SpecJSON)
 	}
 }
 
