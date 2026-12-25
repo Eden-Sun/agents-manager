@@ -205,7 +205,7 @@ test('agy 沒有 Argon 組（ag1）時晶片不出現 Argon 段（只有 G 一�
   assert.equal(cell.querySelector('.quota-argon'), null)
 })
 
-test('agy 手機視圖改 G 小卡（binding 5h 12%＋另一窗小字），邊框提示 aria 保留', { timeout: 30_000 }, async () => {
+test('agy 手機視圖改 G 小卡（大數字是週窗 98%，5h 12% 低時小字並排），邊框提示 aria 保留', { timeout: 30_000 }, async () => {
   const original = window.matchMedia
   window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
   try {
@@ -220,7 +220,8 @@ test('agy 手機視圖改 G 小卡（binding 5h 12%＋另一窗小字），邊�
     await until(() => document.querySelector('.quota-hp.agy') !== null, '一格 agy')
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual([...cell.querySelectorAll('.quota-mobile-pool-name')].map((n) => n.textContent), ['G'])
-    assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-pct')?.textContent, '12%', 'binding 窗是 12%，週窗刻度標在池名旁')
+    assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-pct')?.textContent, '98%', '大數字是週窗剩餘 98%，週窗刻度標在池名旁')
+    assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-five')?.textContent, '5h 12%', '5h 低於三成時小字並排')
     assert.equal(cell.querySelector('.quota-mobile-pool-head .quota-pool-week-scale')?.textContent, '7d', '週窗刻度（手機一律標）')
     assert.equal(cell.querySelectorAll('.quota-border-meter').length, 2, '兩個窗口都保留邊框提示')
     assert.match(cell.querySelector('.quota-border-meter.top')?.getAttribute('aria-label') ?? '', /5H/)
@@ -245,7 +246,7 @@ test('agy 手機：Ar 不 low 時顯示 G 小卡，Ar 不取代', { timeout: 30_
     await mountAgyWith({ five_hour: quotaWindow(90, 4), argon_weekly: quotaWindow(88, 100) })
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual([...cell.querySelectorAll('.quota-mobile-pool-name')].map((n) => n.textContent), ['G'], 'Ar 不 low 不取代')
-    assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-pct')?.textContent, '90%')
+    assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-pct')?.textContent, '98%', '大數字是週窗剩餘')
     assert.equal(cell.querySelector('.quota-mobile-pool-head .quota-pool-week-scale')?.textContent, '7d')
   })
 })

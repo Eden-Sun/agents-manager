@@ -94,7 +94,7 @@
     display: grid;
     align-content: start;
     gap: 1px;
-    width: 54px;
+    min-width: 54px;
     padding: 1px 4px 3px;
     border-radius: 6px;
     background: var(--bg-panel);
@@ -153,6 +153,30 @@
   }
 
   .main-head .quota-mobile-pool-pct.crit {
+    color: var(--danger);
+  }
+
+  .main-head .quota-mobile-pool-pctrow {
+    display: flex;
+    align-items: baseline;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .main-head .quota-mobile-pool-five {
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .main-head .quota-mobile-pool-five.warn {
+    color: var(--warn);
+  }
+
+  .main-head .quota-mobile-pool-five.crit {
     color: var(--danger);
   }
 

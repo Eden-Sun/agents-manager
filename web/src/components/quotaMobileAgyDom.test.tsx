@@ -27,7 +27,7 @@ async function withPhone(run: () => Promise<void>) {
   }
 }
 
-type PhoneOverride = { g?: Partial<{ five: ReturnType<typeof quotaWindow>; week: ReturnType<typeof quotaWindow> }>; c?: Partial<{ five: ReturnType<typeof quotaWindow>; week: ReturnType<typeof quotaWindow> }> }
+type PhoneOverride = { g?: Partial<{ five: ReturnType<typeof quotaWindow>; week: ReturnType<typeof quotaWindow> }>; c?: { five?: ReturnType<typeof quotaWindow>; week?: ReturnType<typeof quotaWindow> | null } }
 
 async function mountPhone(o: PhoneOverride = {}) {
   mockApi(sharedMock)
@@ -44,7 +44,7 @@ async function mountPhone(o: PhoneOverride = {}) {
           fable: null,
           argon_weekly: null,
           claude_gpt_five_hour: o.c?.five ?? quotaWindow(100, 4),
-          claude_gpt_weekly: o.c?.week ?? quotaWindow(5, 100),
+          claude_gpt_weekly: o.c && 'week' in o.c ? o.c.week : quotaWindow(5, 100),
           reset_credits: null,
           limit_hit: null,
           plan: null,
@@ -89,6 +89,7 @@ it('手機 AGY：G 與 C 小卡並排，池名在上、binding % 在中、底邊
     assert.equal(cell.querySelectorAll('.quota-mobile-pool-bar').length, 2, '每卡一條底邊量表')
     assert.equal(cell.querySelector('.quota-mobile-pool .quota-pool-toggle'), null, '手機小卡不放已用盡開關')
     assert.doesNotMatch(cell.textContent ?? '', /5h 100%/, '不再顯示另一窗小字')
+    assert.equal(cell.querySelector('.quota-mobile-pool-five'), null, '5h 都健康時不顯示 5h 小字')
     assert.equal(cell.querySelector('.quota-compact-win'), null, '不再顯示單窗緊縮列')
     assert.ok(cell.classList.contains('agy-g-head'), 'G 小卡在場時整格帶 agy-g-head（手機 CSS 據此隱藏獨立的 .quota-head 列）')
     const gCard = cell.querySelector<HTMLElement>('.quota-mobile-pool.pool-g')!
@@ -102,7 +103,7 @@ it('手機 AGY：G 與 C 小卡並排，池名在上、binding % 在中、底邊
   })
 })
 
-it('手機 AGY：5h 為 binding 時週窗仍標 7d／3d／1d，依剩餘時間縮放', async () => {
+it('手機 AGY：大數字是週窗剩餘，週窗刻度仍標在池名旁，5h 又低又急才小字顯示', async () => {
   await withPhone(async () => {
     await mountPhone({
       g: { five: quotaWindow(3, 4), week: quotaWindow(84, 60) },
@@ -110,13 +111,55 @@ it('手機 AGY：5h 為 binding 時週窗仍標 7d／3d／1d，依剩餘時間�
     })
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     const scales = [...cell.querySelectorAll('.quota-mobile-pool .quota-pool-scale')].map((n) => n.textContent)
-    assert.deepEqual(scales, ['3d', '1d'], 'G 週窗 60h→3d、C 週窗 12h→1d，即使顯示的是 5h 數字也要標')
+    assert.deepEqual(scales, ['3d', '1d'], 'G 週窗 60h→3d、C 週窗 12h→1d，刻度標籤照舊')
     const pcts = [...cell.querySelectorAll('.quota-mobile-pool-pct')].map((n) => n.textContent)
-    assert.deepEqual(pcts, ['3%', '5%'], '百分比只有數字，週窗刻度標在池名旁，不混進百分比')
+    assert.deepEqual(pcts, ['84%', '5%'], '大數字是週窗剩餘，不再顯示比較緊的 5h')
     const tags = [...cell.querySelectorAll('.quota-mobile-pool-head .quota-pool-week-scale')]
     assert.deepEqual(tags.map((n) => n.textContent), ['3d', '1d'])
     assert.ok(tags.every((n) => /週窗（7d）/.test(n.getAttribute('title') ?? '')), '刻度標籤的 tooltip 說明是週窗')
     assert.ok(tags.every((n) => /週窗（7d）/.test(n.getAttribute('aria-label') ?? '')), '刻度標籤的 aria-label 說明是週窗')
+    const gCard = cell.querySelector<HTMLElement>('.quota-mobile-pool.pool-g')!
+    assert.equal(gCard.querySelector('.quota-mobile-pool-five')?.textContent, '5h 3%', 'G 的 5h 危急時小字並排顯示')
+    const cCard = cell.querySelector<HTMLElement>('.quota-mobile-pool.pool-c')!
+    assert.equal(cCard.querySelector('.quota-mobile-pool-five'), null, 'C 的 5h 健康時不顯示小字')
+    const gTitle = gCard.getAttribute('title') ?? ''
+    assert.match(gTitle, /5h 3%/, '卡片 title 寫兩個窗與百分比')
+    assert.match(gTitle, /7d 84%/, '卡片 title 寫兩個窗與百分比')
+    assert.match(gTitle, /重置/, '卡片 title 帶重置時間')
+  })
+})
+
+it('手機 AGY：5h 用盡、7d 還剩 75% 時，大數字是 75%，旁邊小字 5h <1%', async () => {
+  await withPhone(async () => {
+    await mountPhone({ g: { five: quotaWindow(0, 4), week: quotaWindow(75, 100) } })
+    const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+    const gCard = cell.querySelector<HTMLElement>('.quota-mobile-pool.pool-g')!
+    assert.equal(gCard.querySelector('.quota-mobile-pool-pct')?.textContent, '75%')
+    assert.equal(gCard.querySelector('.quota-mobile-pool-five')?.textContent, '5h <1%')
+    assert.ok(gCard.querySelector('.quota-mobile-pool-five')?.classList.contains('crit'), '5h 小字跟著 5h 的危急程度著色')
+  })
+})
+
+it('手機 AGY：週窗用盡時大數字是週窗的 <1% 並標紅', async () => {
+  await withPhone(async () => {
+    await mountPhone({ g: { five: quotaWindow(100, 4), week: quotaWindow(0, 100) } })
+    const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+    const gPct = cell.querySelector<HTMLElement>('.quota-mobile-pool.pool-g .quota-mobile-pool-pct')!
+    assert.equal(gPct.textContent, '<1%')
+    assert.ok(gPct.classList.contains('crit'), '週窗危急時大數字著色按週窗')
+    assert.equal(cell.querySelector('.quota-mobile-pool.pool-g .quota-mobile-pool-five'), null, '5h 健康時不顯示小字')
+  })
+})
+
+it('手機 AGY：C 池沒有週窗讀數時，大數字是 5h，標籤也是 5h', async () => {
+  await withPhone(async () => {
+    await mountPhone({ c: { five: quotaWindow(42, 4), week: null } })
+    const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+    const cCard = cell.querySelector<HTMLElement>('.quota-mobile-pool.pool-c')!
+    assert.ok(cCard, 'C 小卡在')
+    assert.equal(cCard.querySelector('.quota-mobile-pool-pct')?.textContent, '42%')
+    assert.equal(cCard.querySelector('.quota-pool-week-scale')?.textContent, '5h', '沒有週窗讀數時標籤不能掛週窗刻度')
+    assert.equal(cCard.querySelector('.quota-mobile-pool-five'), null, '大數字就是 5h 時不重複顯示小字')
   })
 })
 
