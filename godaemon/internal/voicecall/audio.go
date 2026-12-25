@@ -16,7 +16,7 @@ const (
 	ratePerSec  = 55
 )
 
-var ErrAudioMissing = errors.New("voicecall: audio packages are not installed")
+var ErrAudioMissing = errors.New("voicecall: this host cannot carry call audio")
 
 type Device interface {
 	WriteMic(frame []byte) error

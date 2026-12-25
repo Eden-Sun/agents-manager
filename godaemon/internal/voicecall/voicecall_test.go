@@ -3,6 +3,8 @@ package voicecall
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -80,6 +82,9 @@ type fakeBots struct {
 	locked   bool
 	onEnter  func(b *fakeBots)
 	noHangUp bool
+	mode     string
+	after    string
+	tools    ToolState
 }
 
 func newBots() *fakeBots {
@@ -93,7 +98,7 @@ func (b *fakeBots) sent() []string { b.mu.Lock(); defer b.mu.Unlock(); return sl
 func (b *fakeBots) Bot(context.Context, string) (Bot, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return Bot{RunID: b.run, Voice: b.voice, Running: b.running, Blocked: b.blocked}, nil
+	return Bot{RunID: b.run, Voice: b.voice, Running: b.running, Blocked: b.blocked, Tools: b.tools}, nil
 }
 
 func (b *fakeBots) Lock(context.Context, string) (func(), error) {
@@ -113,7 +118,11 @@ func (b *fakeBots) Screen(_ context.Context, _, run string) (string, error) {
 	if run != b.run {
 		return "", ErrOtherRun
 	}
-	return "❯ " + b.typed + "\n" + footer + "  " + b.line + "\n", nil
+	mode := footer
+	if b.mode != "" {
+		mode = b.mode + "\n"
+	}
+	return "❯ " + b.typed + "\n" + mode + "  " + b.line + "\n", nil
 }
 
 func (b *fakeBots) SendText(_ context.Context, _, run, text string) error {
@@ -122,7 +131,7 @@ func (b *fakeBots) SendText(_ context.Context, _, run, text string) error {
 	if run != b.run || !b.locked {
 		return ErrOtherRun
 	}
-	b.typed += text
+	b.typed += text + b.after
 	return nil
 }
 
@@ -135,6 +144,8 @@ func (b *fakeBots) SendKeys(_ context.Context, _, run string, keys ...string) er
 	key := strings.Join(keys, " ")
 	b.keys = append(b.keys, key)
 	switch key {
+	case "ctrl+u":
+		b.typed = ""
 	case "Enter":
 		b.typed = ""
 		b.onEnter(b)
@@ -295,6 +306,8 @@ func TestStartRefusals(t *testing.T) {
 		{"blocked", func(b *fakeBots) { b.blocked = true }, RefuseDialog, 0},
 		{"unreadable", func(b *fakeBots) { b.composer = "unready" }, EndRefused, 0},
 		{"a call typed in the terminal", func(b *fakeBots) { b.line = "✔ Call · listening" }, RefuseBusy, 0},
+		{"bypass mode", func(b *fakeBots) { b.mode = "  ⏵⏵ bypass permissions on (shift+tab to cycle)" }, RefuseMode, 0},
+		{"auto mode", func(b *fakeBots) { b.mode = "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }, RefuseMode, 0},
 		{"never appears", func(b *fakeBots) { b.onEnter = func(*fakeBots) {} }, EndRefused, 1},
 	} {
 		b := newBots()
@@ -486,5 +499,96 @@ func TestLeftoverHangUp(t *testing.T) {
 	}
 	if !s.HangUpLeftover(context.Background(), Owner{BotID: "b1", RunID: "r1"}) || !slices.Equal(b.sent(), []string{"ctrl+x h"}) {
 		t.Fatalf("keys %v", b.sent())
+	}
+}
+
+func TestTheCallSaysWhenToolsAreBlocked(t *testing.T) {
+	for _, state := range []ToolState{ToolsUnknown, ToolsAllowed, ToolsBlocked} {
+		b := newBots()
+		b.tools = state
+		s, _ := newService(b)
+		c, l, no := s.Start(context.Background(), "b1")
+		if no != nil {
+			t.Fatal(no)
+		}
+		c.Detach(l)
+		if _, l, no = s.Resume("b1", c.ID); no != nil {
+			t.Fatal(no)
+		}
+		told := false
+		for range 2 {
+			select {
+			case e := <-l.Events:
+				told = told || e == Notice{Type: "notice", Code: "tools_blocked"}
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		if told != (state == ToolsBlocked) {
+			t.Errorf("state %d: told %v", state, told)
+		}
+		s.Shutdown(5 * time.Second)
+	}
+}
+
+func TestReadToolState(t *testing.T) {
+	dir := t.TempDir()
+	for body, want := range map[string]ToolState{
+		"": ToolsUnknown, "{": ToolsUnknown, `{"voiceRequestsWhileLocked":true}`: ToolsAllowed,
+		`{"voiceRequestsWhileLocked":false}`: ToolsBlocked, `{"theme":"auto"}`: ToolsBlocked,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := ReadToolState(dir); got != want {
+			t.Errorf("%q: %d", body, got)
+		}
+	}
+	if ReadToolState(filepath.Join(dir, "none")) != ToolsUnknown {
+		t.Error("a missing file is not a known state")
+	}
+}
+
+func TestTheTypedCommandIsClearedWhenItIsNotAccepted(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(b *fakeBots)
+		left string
+		keys []string
+	}{
+		{"Enter did nothing", func(b *fakeBots) { b.onEnter = func(b *fakeBots) { b.typed = startCommand } }, "", []string{"Enter", "ctrl+u"}},
+		{"someone added to it", func(b *fakeBots) { b.after = " and more" }, startCommand + " and more", nil},
+		{"replaced after Enter", func(b *fakeBots) { b.onEnter = func(b *fakeBots) { b.typed = "my own words" } }, "my own words", []string{"Enter"}},
+	} {
+		b := newBots()
+		c.edit(b)
+		s, _ := newService(b)
+		call, l, no := s.Start(context.Background(), "b1")
+		if no != nil {
+			t.Fatal(no)
+		}
+		if end := waitEnd(t, l); end.Reason != EndRefused {
+			t.Errorf("%s: %+v", c.name, end)
+		}
+		<-call.done
+		b.mu.Lock()
+		if b.typed != c.left {
+			t.Errorf("%s: the composer holds %q", c.name, b.typed)
+		}
+		b.mu.Unlock()
+		if got := b.sent(); !slices.Equal(got, c.keys) {
+			t.Errorf("%s: keys %v", c.name, got)
+		}
+	}
+}
+
+func TestALateEchoIsStillCleared(t *testing.T) {
+	b := newBots()
+	s, _ := newService(b)
+	b.locked = true
+	c := &Call{ID: "c", BotID: "b1", runID: "r1", s: s}
+	time.AfterFunc(20*time.Millisecond, func() { b.set(func(b *fakeBots) { b.typed = startCommand }) })
+	c.clearStart(time.Second)
+	if got := b.sent(); !slices.Equal(got, []string{"ctrl+u"}) {
+		t.Fatalf("keys %v", got)
 	}
 }

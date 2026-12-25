@@ -189,6 +189,10 @@ func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (Launch
 	if err != nil {
 		return LaunchPlan{}, err
 	}
+	voice := isVoiceLaunch(req.Bot.Kind, env.Env)
+	if voice {
+		req.Bot.AutoApprove = 0
+	}
 	identityArgs, staged, err := l.S.StartPersona(ctx, l.Deps, req.Bot, req.Project, env.Restricted, env.ShimDir, env.Env, env.Agent, env.AgentMD, env.ChildInstructionsReady)
 	if err != nil {
 		return LaunchPlan{}, err
@@ -196,6 +200,9 @@ func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (Launch
 	args, rev, err := l.S.StartLaunchArgs(ctx, l.Deps, l.Deps, l.Deps, req.Bot, req.Project, req.Host, env.Restricted, env.Env, identityArgs, env.Agent, env.AgentMD, staged)
 	if err != nil {
 		return LaunchPlan{}, err
+	}
+	if voice {
+		args = manualPermissionArgs(args)
 	}
 	return LaunchPlan{Agent: env.Agent, Restricted: env.Restricted, ShimDir: env.ShimDir, Env: env.Env, Args: args, PolicyRev: &rev}, nil
 }

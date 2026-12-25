@@ -5133,16 +5133,19 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 
 跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。只支援本機的 claude。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`。
 
-- **語音身份**：身份的 env 裡 `ALSA_CONFIG_PATH` 指向 `<資料目錄>/voice-call/asound.conf` 就是語音身份，另設 `PULSE_COOKIE=<資料目錄>/voice-call/cookie`（沒設的話音訊函式庫會在 `~/.config/pulse` 建檔）與自己的 `CLAUDE_CONFIG_DIR`。`/voice call` 會把登入重新簽發成含 `user:voice` 的憑證，所以不跟別的身份共用登入。daemon 開機時寫好 `asound.conf`（內容沒變就不動）。
-- **語音身份不會被自動用到**：它不列在 `AM_IDENTITIES`；只有使用者能建立用它的 bot（管理者增聘或 fork 沿用到它回 403 `voice_identity_user_only`）。turbo、`bot:auto`、群集與額度改派本來就只挑既有的 bot，不換帳號。
-- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通；bot 正在工作也能打（輪次照跑），有對話框或草稿就不打。
-- **音訊**：每通各起一個私有 PulseAudio（目錄 0700、unix socket），兩個 null sink（`mic`、`spk`，要帶 `norewinds=1`，否則延遲會跳到 700 ms 以上）與兩個 `pacat`，通話結束就停。沒聲音時持續餵靜音。每方向最多留 200 ms，超過丟最舊的。音訊只在記憶體，不寫 log、不存檔；通話的文字由 Claude Code 自己寫進它的 transcript。主機要裝 `pulseaudio` 與 `libasound2-plugins`，沒有就回 `audio_missing`。
+- **語音身份**：身份的 env 裡 `ALSA_CONFIG_PATH` 指向 `<資料目錄>/voice-call/asound.conf` 就是語音身份，另設自己的 `CLAUDE_CONFIG_DIR`。`/voice call` 會把登入重新簽發成含 `user:voice` 的憑證，所以不跟別的身份共用登入。daemon 開機時與每通電話開始前都會寫好並逐位元比對 `asound.conf` 與內嵌的 ALSA 外掛 `agm-<雜湊>.so`（0600；不同就用 rename 換新檔，不就地覆寫，所以正在使用舊檔的 Claude 不受影響）。
+- **語音身份不會被自動用到**：它不列在 `AM_IDENTITIES`；只有使用者能建立用它的 bot（管理者增聘或 fork 沿用到它回 403 `voice_identity_user_only`）。用它的 bot 不接派工：投影到 DB 時 `manager_use` 一律是 0（不管 config.toml 寫什麼），所以 `bot:auto`、群集與管理者都派不到；把它打開回 409 `voice_identity_not_dispatchable`。turbo 與額度改派只挑既有的 bot，不換帳號。
+- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通；bot 正在工作也能打（輪次照跑），有對話框或草稿就不打，畫面底部顯示 `bypass permissions on` 或 `auto mode on` 也不打（`bot_auto_mode`）。打進去的 `/voice call` 沒被接受時，輸入框剛好只有這一句才用 `ctrl+u` 清掉，多了別的字就不動。
+- **音訊**：不需要安裝任何套件。daemon 內嵌一個約 10 KB 的 ALSA 外掛（`internal/voicecall/alsaplugin/agm.c`，amd64 與 arm64 各一份 `.so`，需 glibc 2.17 以上），Claude Code 透過 `ALSA_CONFIG_PATH` 載入它，它再連到 daemon 在 `voice-call/audio.sock`（目錄 0700）開的 socket；沒有通話就沒有 socket，bot 端開裝置會立刻失敗，看到「沒有麥克風」。socket 只收同一個使用者（`SO_PEERCRED`）的連線，最多 8 條，單筆與未播的聲音各最多 9600 bytes。節奏與丟棄由 daemon 決定：麥克風每 20 ms 送一格、沒聲音送靜音、bot 沒在讀就丟掉；喇叭每 20 ms 取一格，bot 停止播放時還沒播的立刻丟掉。手機每方向最多留 200 ms，超過丟最舊的。音訊只在記憶體，不寫 log、不存檔；通話的文字由 Claude Code 自己寫進它的 transcript。主機要有 `libasound.so.2` 與 `/usr/share/alsa/alsa.conf`，沒有就回 `audio_missing`。只支援 Linux。
+- **外掛跑在 Claude 的行程裡**，所以不能卡住、弄壞它或漏 fd：所有收送都不等待；daemon 斷線、送出不合協定的資料、或通話中連續 3 秒沒有任何回應，就把裝置標成已斷線並回錯誤。Claude 太晚讀麥克風時回報 overrun（`-EPIPE`），由它重新開始，不會累積延遲。
+- **改外掛**：改 `agm.c` 後跑 `alsaplugin/build.sh`（下載固定版本並驗 SHA-256 的 zig 與 alsa-lib，建出來逐位元相同；`--check` 只比對），再跑 `alsaplugin/check.sh`（用 AddressSanitizer／UBSan 對八種壞掉的 daemon 測阻塞、當掉與 fd）。`SHA256SUMS` 對不上原始碼或內嵌檔時 Go 測試會紅。平常建 daemon 不需要 C 工具。arm64 版只編譯過，沒有實際執行過。
 - **狀態讀畫面**：只認畫面最後 4 行裡的通話狀態列（`✔ Call · listening` 等）。讀不懂顯示 `unknown`，不猜；連續看不到狀態列、而且 bot 已經沒在用麥克風，才算 `call_lost`。
 - **按鍵只送給撥號的那個 run**：打 `/voice call`、按 Enter、掛斷、取消靜音之前都重新核對 run id；畫面上沒有通話就不送 `ctrl+x h`。
-- **掛斷**：使用者結束、手機離線 10 秒沒回來（期間麥克風靜音）、30 分鐘上限（前 1 分鐘通知）、音訊程序死掉、daemon 正常關機，都先送 `ctrl+x h`、確認狀態列消失，再停音訊；沒消失也停音訊，Claude 約 10 秒後會自己結束。bot 停止或換了 run 只停音訊，不送鍵。
-- **daemon 當掉後**：下次開機讀 `voice-call/owner.json`，PID、行程啟動時間、完整命令列三者都相符才停掉那個 PulseAudio，再對同一個 run 掛斷。
+- **掛斷**：使用者結束、手機離線 10 秒沒回來（期間麥克風靜音）、30 分鐘上限（前 1 分鐘通知）、音訊 socket 壞掉、daemon 正常關機，都先送 `ctrl+x h`、確認狀態列消失，再停音訊；沒消失也停音訊，Claude 約 10 秒後會自己結束。bot 停止或換了 run 只停音訊，不送鍵。
+- **daemon 當掉後**：socket 跟著 daemon 消失，Claude 約 10～12 秒後自己結束通話。下次開機讀 `voice-call/owner.json`，對同一個 run 再掛斷一次，成功才刪掉這份紀錄；沒有要清的行程。
 - **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率就結束通話。
-- **權限**：語音不能回答權限確認，要到 bot 畫面按。`auto_approve` 開著的 bot 會略過權限確認，語音要求也一樣會直接執行，所以語音 bot 應該關掉它。Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求，要在該登入的 `/config` 打開「Voice requests while locked」；AG Man 不替使用者開。
+- **權限**：語音 bot 一律以 `--permission-mode manual` 啟動，`auto_approve` 與參數裡其他的權限模式、`--dangerously-skip-permissions` 都不生效（使用者 2026-12-25）。語音不能回答權限確認，要到 bot 畫面按。
+- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求；使用者決定只在語音登入打開（2026-12-25）。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json` 的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
 
 ## 17. claude 的 `--effort`
 

@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"log/slog"
+	"os"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -24,7 +26,7 @@ type voiceCallBots struct{ c *core }
 var _ voicecall.Bots = voiceCallBots{}
 
 func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
-	audio := voicecall.NewPulse(dataDir)
+	audio := voicecall.NewALSA(dataDir)
 	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: audio, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {
 		if c.opts.live {
@@ -36,19 +38,25 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	return svc
 }
 
-func (c *core) recoverVoiceCall(ctx context.Context, svc *voicecall.Service, audio *voicecall.Pulse) {
+func (c *core) recoverVoiceCall(ctx context.Context, svc *voicecall.Service, audio *voicecall.ALSA) {
 	if err := audio.Prepare(); err != nil {
-		slog.Warn("voice call: the ALSA settings could not be written", "error", err)
+		slog.Warn("voice call: the audio files could not be written", "error", err)
 	}
-	left, err := audio.CleanupLeftover(ctx)
+	left, err := audio.Leftover()
 	if err != nil {
-		slog.Warn("voice call: the previous call's audio could not be cleaned up", "error", err)
+		slog.Warn("voice call: the record of the previous call could not be read", "error", err)
 	}
 	if left != nil {
-		slog.Info("voice call: cleaned up a call left by the previous daemon", "bot", left.BotID)
+		slog.Info("voice call: hanging up a call left by the previous daemon", "bot", left.BotID)
 		for range voiceCallLeftoverMax {
-			if svc.HangUpLeftover(ctx, *left) || ctx.Err() != nil {
-				break
+			if ctx.Err() != nil {
+				return
+			}
+			if svc.HangUpLeftover(ctx, *left) {
+				if err := audio.Settled(); err != nil {
+					slog.Warn("voice call: the record of the previous call could not be removed", "error", err)
+				}
+				return
 			}
 			select {
 			case <-ctx.Done():
@@ -64,6 +72,15 @@ func (c *core) voiceCallBot(bot db.Bot, host string) bool {
 	}
 	id, ok := c.identityOn(host, *bot.Identity)
 	return ok && voicecall.UsesCallAudio(id.Env)
+}
+
+func (c *core) voiceCallTools(host, identity string) voicecall.ToolState {
+	id, ok := c.identityOn(host, identity)
+	dir := id.Env["CLAUDE_CONFIG_DIR"]
+	if !ok || dir == "" {
+		return voicecall.ToolsUnknown
+	}
+	return voicecall.ReadToolState(config.ExpandHome(dir, os.Getenv("HOME")))
 }
 
 func (s apiStateSources) VoiceCall(_ context.Context, bot db.Bot, host string) bool {
@@ -91,6 +108,9 @@ func (b voiceCallBots) Bot(ctx context.Context, id string) (voicecall.Bot, error
 		return voicecall.Bot{}, err
 	}
 	out := voicecall.Bot{Voice: b.c.voiceCallBot(*bot, host)}
+	if out.Voice {
+		out.Tools = b.c.voiceCallTools(host, *bot.Identity)
+	}
 	if run != nil {
 		out.RunID, out.Running, out.Blocked = run.ID, run.State == "running" && run.PaneID != nil, run.AgentStatus == "blocked"
 	}

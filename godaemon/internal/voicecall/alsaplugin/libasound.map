@@ -1,0 +1,2 @@
+ALSA_0.9 { global: snd_config_*; snd_pcm_ioplug_*; local: *; };
+ALSA_0.9.0rc4 { global: snd_pcm_sw_params_get_avail_min; } ALSA_0.9;

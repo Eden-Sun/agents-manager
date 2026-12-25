@@ -2,6 +2,7 @@ package voicecall
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -17,6 +18,8 @@ const (
 	footerLines  = 4
 	endedLines   = 10
 )
+
+var actsUnaskedRe = regexp.MustCompile(`^\S{1,3} (bypass permissions|auto mode) on\b`)
 
 var callLineRe = regexp.MustCompile(`^\S{1,2} Call( muted)? · (.+)$`)
 
@@ -53,6 +56,11 @@ func readCall(screen string) screenCall {
 		return screenCall{shown: true, muted: m[1] != "", state: word}
 	}
 	return screenCall{}
+}
+
+func actsUnasked(screen string) bool {
+	lines := screenLines(screen)
+	return slices.ContainsFunc(lines[max(0, len(lines)-footerLines):], actsUnaskedRe.MatchString)
 }
 
 func composerHoldsStart(screen string) bool {
