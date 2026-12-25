@@ -208,6 +208,14 @@ type StartOpts struct {
 	ResumeSession        *string `json:"resume_session"`
 	ExpectedRestartRun   *string `json:"expected_restart_run,omitempty"`
 	RequireEmptyComposer bool    `json:"require_empty_composer,omitempty"`
+
+	Phone       *PhoneLaunch `json:"-"`
+	PhoneReturn bool         `json:"-"`
+}
+
+type PhoneLaunch struct {
+	Env       map[string]string
+	Launching func(run RunID) error
 }
 
 type QueueClass string

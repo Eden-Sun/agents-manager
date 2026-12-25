@@ -449,21 +449,6 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 		}
 	}
 	defer func() { release() }()
-	if in.ManagerUse != nil && *in.ManagerUse {
-		identity := cur.Identity
-		if b.identity != nil {
-			identity = *b.identity
-		}
-		if identity != nil {
-			host, err := botHost(ctx, rt.Store, id)
-			if err != nil {
-				return nil, up(err)
-			}
-			if rt.Creation.VoiceCallIdentity(ctx, host, strings.TrimSpace(*identity)) {
-				return nil, conflict("voice_identity_not_dispatchable", map[string]any{"reason": "voice_identity_not_dispatchable", "message": "通話用的 bot 不接派工，不能開啟「可派工」"})
-			}
-		}
-	}
 	managedBy := cur.ManagedBy
 	touchesConfig := restartRelevant || in.Name != nil || in.Autostart != nil || in.ManagerUse != nil || in.AutoLowPriority != nil
 	if in.Primary != nil && touchesConfig && managedBy == "user" {

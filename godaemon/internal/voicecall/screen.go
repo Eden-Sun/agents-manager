@@ -8,6 +8,7 @@ import (
 
 const (
 	StateConnecting = "connecting"
+	StateSwitching  = "switching"
 	StateListening  = "listening"
 	StateThinking   = "thinking"
 	StateSpeaking   = "speaking"
@@ -19,7 +20,9 @@ const (
 	endedLines   = 10
 )
 
-var actsUnaskedRe = regexp.MustCompile(`^\S{1,3} (bypass permissions|auto mode) on\b`)
+var otherModeRe = regexp.MustCompile(`^\S{1,3} (bypass permissions|auto mode|accept edits|plan mode|don['’]t ask) on\b`)
+
+var endedRe = regexp.MustCompile(`(Call ended( after| because|\.)|Claude's safeguards ended the call\.).*`)
 
 var callLineRe = regexp.MustCompile(`^\S{1,2} Call( muted)? · (.+)$`)
 
@@ -58,9 +61,9 @@ func readCall(screen string) screenCall {
 	return screenCall{}
 }
 
-func actsUnasked(screen string) bool {
+func leftManual(screen string) bool {
 	lines := screenLines(screen)
-	return slices.ContainsFunc(lines[max(0, len(lines)-footerLines):], actsUnaskedRe.MatchString)
+	return slices.ContainsFunc(lines[max(0, len(lines)-footerLines):], otherModeRe.MatchString)
 }
 
 func composerHoldsStart(screen string) bool {
@@ -93,8 +96,8 @@ func startAnswer(screen string) string {
 func endedText(screen string) string {
 	lines := screenLines(screen)
 	for i := len(lines) - 1; i >= max(0, len(lines)-endedLines); i-- {
-		if at := strings.Index(lines[i], "Call ended."); at >= 0 {
-			return clip(lines[i][at:])
+		if text := endedRe.FindString(lines[i]); text != "" {
+			return clip(text)
 		}
 	}
 	return ""

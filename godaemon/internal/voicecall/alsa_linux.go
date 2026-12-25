@@ -41,8 +41,10 @@ func alsaInstalled() bool {
 	return slices.ContainsFunc(alsaLibGlobs, func(g string) bool { m, _ := filepath.Glob(g); return len(m) > 0 })
 }
 
+func (a *ALSA) Ready() bool { return len(alsaPlugin) != 0 && alsaInstalled() }
+
 func (a *ALSA) Open(_ context.Context, owner Owner) (Device, error) {
-	if len(alsaPlugin) == 0 || !alsaInstalled() {
+	if !a.Ready() {
 		return nil, ErrAudioMissing
 	}
 	if err := a.Prepare(); err != nil {

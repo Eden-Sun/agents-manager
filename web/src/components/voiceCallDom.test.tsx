@@ -5,6 +5,7 @@ import { resetStoreForTest, useStore } from '../store/store'
 import { resetMicLockForTest } from '../lib/micLock'
 import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
 import { voiceCallEndedMessage } from './voiceCallCopy'
+import type { BotPhone } from '../api/types'
 import type { TFn } from '../lib/i18n'
 
 before(setupDom)
@@ -27,8 +28,11 @@ afterEach(async () => {
 
 const { VoiceCallButton } = await import('./VoiceCallButton')
 const { VoiceCallOverlay } = await import('./VoiceCallOverlay')
+const { PhoneModeBanner, PhoneComposerNotice } = await import('./PhoneModeBanner')
 
-const bot = (id: string, name: string, voiceCall?: boolean) => ({
+const READY_PHONE: BotPhone = { ready: true, reason: null, mode: 'off', waiting: null, detail: null }
+
+const bot = (id: string, name: string, phone: BotPhone | null = null) => ({
   id,
   name,
   project_id: 'p1',
@@ -52,23 +56,23 @@ const bot = (id: string, name: string, voiceCall?: boolean) => ({
   cwd: null,
   share_profile: null,
   share_enabled: false,
-  voice_call: voiceCall,
+  phone,
 })
 
-test('VoiceCallButton 只出現在 voice_call === true 的 bot，working 狀態仍可按且不會自動撥打', async () => {
+test('VoiceCallButton 只出現在 phone 非 null 的 bot，按下才撥打且不會自動開始', async () => {
   let started = 0
   setVoiceCallDepsForTest({
     support: () => 'ok',
     startAudio: async () => ({ play() {}, stop() {} }),
     connect: (_id, cb) => {
       started++
-      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+      cb.onState({ call_id: 'c1', state: 'switching', muted: false, attention: false })
       return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
     },
   })
   useStore.setState({
-    bots: [bot('b1', 'voice-bot', true), bot('b2', 'plain-bot', false)],
-    runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'working' } },
+    bots: [bot('b1', 'voice-bot', READY_PHONE), bot('b2', 'plain-bot', null)],
+    runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle' } },
   } as never)
 
   const root = await mount(
@@ -87,14 +91,145 @@ test('VoiceCallButton 只出現在 voice_call === true 的 bot，working 狀態�
   await click(btns[0]!)
   await settle()
   assert.equal(started, 1)
-  assert.equal(useVoiceCallStore.getState().phase, 'listening')
+  assert.equal(useVoiceCallStore.getState().phase, 'switching')
+  assert.match(root.querySelector('.vc-state-text')?.textContent ?? '', /切換語音模式中/)
   assert.ok(root.querySelector('.vc-bar'))
   assert.ok(root.querySelector('.vc-sheet'))
 })
 
+test('phone.ready === false（login_missing）時按鈕仍可見，按下去說明原因並可開啟 voice-call 登入終端', async () => {
+  const reqs = fakeApi((req) => {
+    if (req.method === 'POST' && req.path === '/api/hosts/local/identities/voice-call/login') {
+      return { pane_id: 'w1:p9', cwd: '/home/ubuntu' }
+    }
+    return undefined
+  })
+  useStore.setState({
+    bots: [bot('b1', 'voice-bot', { ready: false, reason: 'login_missing', mode: 'off', waiting: null, detail: null })],
+  } as never)
+
+  const root = await mount(
+    <div>
+      <VoiceCallButton botId="b1" />
+      <VoiceCallOverlay />
+    </div>,
+  )
+
+  const btn = root.querySelector<HTMLButtonElement>('.voice-call-trigger')!
+  assert.ok(btn)
+  assert.equal(btn.disabled, false)
+  await click(btn)
+  await settle()
+
+  const dlg = root.querySelector('[data-k="phone-not-ready-dialog"]')
+  assert.ok(dlg)
+  assert.match(dlg.textContent ?? '', /尚未登入語音帳號/)
+
+  const loginBtn = Array.from(dlg.querySelectorAll<HTMLButtonElement>('button')).find((b) => /登入語音帳號/.test(b.textContent ?? ''))!
+  assert.ok(loginBtn)
+  await click(loginBtn)
+  await settle()
+
+  assert.ok(reqs.some((r) => r.method === 'POST' && r.path === '/api/hosts/local/identities/voice-call/login'))
+  assert.deepEqual(useStore.getState().shellView, { host: 'local', paneId: 'w1:p9', cwd: '/home/ubuntu' })
+})
+
+test('PhoneModeBanner 涵蓋 switching / on / waiting(work, permission) 二次確認 / returning / stuck 與 composer 排隊提示', async () => {
+  let leaveCalls = 0
+  setVoiceCallDepsForTest({
+    leavePhone: async () => {
+      leaveCalls++
+      return { mode: 'returning' }
+    },
+  })
+  useStore.setState({
+    bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'switching', waiting: null, detail: null })],
+  } as never)
+
+  const root = await mount(
+    <div>
+      <PhoneModeBanner botId="b1" />
+      <PhoneComposerNotice botId="b1" />
+    </div>,
+  )
+
+  assert.match(root.querySelector('[data-k="phone-mode-banner"]')?.textContent ?? '', /正在切換成語音模式/)
+  assert.match(root.querySelector('[data-k="phone-composer-note"]')?.textContent ?? '', /先排隊/)
+
+  await act(async () => {
+    useStore.setState({
+      bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'on', waiting: 'work', detail: null })],
+    } as never)
+  })
+  await settle()
+  assert.match(root.textContent ?? '', /等待 Bot 完成工作/)
+  const forceBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '強制離開')!
+  await click(forceBtn)
+  await settle()
+  assert.equal(leaveCalls, 0, 'waiting !== null must confirm before calling leave')
+  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /尚未完成的工作會被中斷/)
+  const confirmBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '確定強制離開')!
+  await click(confirmBtn)
+  await settle()
+  assert.equal(leaveCalls, 1)
+  assert.equal(useStore.getState().bots[0]!.phone?.mode, 'returning')
+
+  await act(async () => {
+    useStore.setState({
+      bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'on', waiting: 'permission', detail: null })],
+    } as never)
+  })
+  await settle()
+  assert.match(root.textContent ?? '', /等待畫面確認/)
+  assert.equal(Array.from(root.querySelectorAll<HTMLButtonElement>('button')).some((b) => b.textContent === '再撥一通'), false)
+  const openTermPermBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '打開終端')!
+  assert.ok(openTermPermBtn)
+  await click(openTermPermBtn)
+  await settle()
+  assert.equal(useStore.getState().rightTab, 'terminal')
+  const forcePermBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '強制離開')!
+  await click(forcePermBtn)
+  await settle()
+  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /等待確認的操作與尚未完成的工作會被中斷/)
+
+  await act(async () => {
+    useStore.setState({
+      bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'on', waiting: 'draft', detail: null })],
+      rightTab: 'chat',
+    } as never)
+  })
+  await settle()
+  assert.match(root.textContent ?? '', /等待處理終端草稿/)
+  assert.equal(Array.from(root.querySelectorAll<HTMLButtonElement>('button')).some((b) => b.textContent === '再撥一通'), false)
+  const openTermDraftBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '打開終端')!
+  assert.ok(openTermDraftBtn)
+  await click(openTermDraftBtn)
+  await settle()
+  assert.equal(useStore.getState().rightTab, 'terminal')
+  const forceDraftBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '強制離開')!
+  await click(forceDraftBtn)
+  await settle()
+  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /未送出的草稿會遺失/)
+  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /尚未完成的工作也會被中斷/)
+
+  await act(async () => {
+    useStore.setState({
+      bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'stuck', waiting: null, detail: 'pane exited 1' })],
+    } as never)
+  })
+  await settle()
+  assert.match(root.textContent ?? '', /切回一般模式失敗/)
+  assert.match(root.textContent ?? '', /安全保留在磁碟上/)
+  assert.match(root.querySelector('.phone-mode-detail')?.textContent ?? '', /pane exited 1/)
+  const retryBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '重試切回')!
+  await click(retryBtn)
+  await settle()
+  assert.equal(leaveCalls, 2)
+})
+
 test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、attention 不自動核准並可切回畫面、reconnecting 與 ended', async () => {
   useStore.setState({
-    bots: [bot('b1', 'voice-bot', true), bot('b2', 'other-bot', false)],
+    bots: [bot('b1', 'voice-bot', READY_PHONE), bot('b2', 'other-bot', null)],
     selectedBotId: 'b2',
   } as never)
 
@@ -140,15 +275,30 @@ test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、at
   assert.match(root.querySelector('.vc-state-text')?.textContent ?? '', /重新連線中（剩 \d+ 秒）/)
 
   await act(async () => {
-    useVoiceCallStore.setState({ phase: 'ended', endedReason: 'refused', endedDetail: 'SSH session not supported', sheetOpen: true })
+    useVoiceCallStore.setState({ phase: 'ended', endedReason: 'switch_failed', endedDetail: 'claude exited 1', sheetOpen: true })
   })
   await settle()
-  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /拒絕啟動語音通話/)
-  assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /SSH session not supported/)
+  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /無法切換成語音模式/)
+  assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /claude exited 1/)
+  await act(async () => {
+    useStore.setState({
+      bots: [bot('b1', 'voice-bot', { ready: false, reason: 'state_unreadable', mode: 'off', waiting: null, detail: 'corrupt phone.json' })],
+    } as never)
+    useVoiceCallStore.setState({ phase: 'idle', sheetOpen: false, notReadyBotId: 'b1' })
+  })
+  await settle()
+  assert.match(root.querySelector('[data-k="phone-not-ready-dialog"]')?.textContent ?? '', /無法讀取語音模式狀態/)
+  assert.match(root.querySelector('[data-k="phone-not-ready-dialog"] .vc-ended-detail')?.textContent ?? '', /corrupt phone\.json/)
 })
 
 test('每個合約 ended reason 都有對應的白話中文訊息', () => {
-  const t = ((k: string) => k) as TFn
+  const t = ((k: string, vars?: Record<string, string | number>) => {
+    let out = k
+    if (vars) {
+      for (const [vk, vv] of Object.entries(vars)) out = out.replace(`{${vk}}`, String(vv))
+    }
+    return out
+  }) as TFn
   const reasons = [
     'hangup',
     'phone_lost',
@@ -163,21 +313,31 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     'refused',
     'call_busy',
     'bot_not_running',
+    'bot_working',
+    'bot_background_jobs',
+    'bot_no_conversation',
+    'bot_switching',
+    'login_missing',
+    'login_unusable',
+    'switch_failed',
+    'state_unreadable',
     'bot_dialog',
     'bot_draft',
     'bot_auto_mode',
-    'bot_not_voice',
+    'bot_not_supported',
     'audio_missing',
     'call_gone',
   ]
   const fallback = voiceCallEndedMessage('__unknown__', t)
   for (const r of reasons) {
-    const msg = voiceCallEndedMessage(r, t)
+    const msg = voiceCallEndedMessage(r, t, r === 'bot_background_jobs' ? '3' : null)
     assert.ok(msg.length > 0 && msg !== fallback, `missing message for ${r}`)
   }
+  assert.equal(voiceCallEndedMessage('bot_background_jobs', t, '3'), 'Bot 還有 3 個背景工作在執行，結束後才能通話。')
+  assert.match(voiceCallEndedMessage('call_busy', t), /其他 Bot 仍在語音模式/)
   assert.equal(
     voiceCallEndedMessage('bot_auto_mode', t),
-    '這個 bot 目前不會先詢問就執行動作，所以不能通話。請在 bot 畫面切回手動模式，或重新啟動 bot。',
+    'Bot 的畫面不在手動模式，語音要求可能不先詢問就執行，所以通話已結束。Bot 切回一般模式後可以再撥一次。',
   )
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
 })
@@ -205,21 +365,21 @@ test('tools_blocked notice 只顯示一行提示，不觸發也不覆蓋 ending_
     emitNotice({ code: 'tools_blocked' })
   })
   await settle()
-  assert.equal(root.querySelector('.vc-tools-note')?.textContent, '目前用語音無法使用工具，只能對話。')
+  assert.equal(root.querySelector('.vc-tools-note')?.textContent, '可以正常對話，但需要操作工具的要求目前會被拒絕。')
   assert.equal(root.querySelector('.vc-banner.warn'), null)
 
   await act(async () => {
     emitNotice({ code: 'ending_soon', seconds: 60 })
   })
   await settle()
-  assert.equal(root.querySelector('.vc-tools-note')?.textContent, '目前用語音無法使用工具，只能對話。')
+  assert.equal(root.querySelector('.vc-tools-note')?.textContent, '可以正常對話，但需要操作工具的要求目前會被拒絕。')
   assert.match(root.querySelector('.vc-banner.warn')?.textContent ?? '', /60 秒/)
 
   await act(async () => {
     emitNotice({ code: 'tools_blocked' })
   })
   await settle()
-  assert.equal(root.querySelector('.vc-tools-note')?.textContent, '目前用語音無法使用工具，只能對話。')
+  assert.equal(root.querySelector('.vc-tools-note')?.textContent, '可以正常對話，但需要操作工具的要求目前會被拒絕。')
   assert.match(root.querySelector('.vc-banner.warn')?.textContent ?? '', /60 秒/)
 })
 

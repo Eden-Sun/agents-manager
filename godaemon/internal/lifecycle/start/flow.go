@@ -68,6 +68,9 @@ func (s *Service) StartBotWith(ctx context.Context, botID ports.BotID, opts port
 }
 
 func (s *Service) StartBotLockedWith(ctx context.Context, botID ports.BotID, opts ports.StartOpts) (ports.RunID, error) {
+	if s.d.PhoneBlocks != nil && !opts.PhoneReturn && !opts.ResumeNative && s.d.PhoneBlocks(botID) {
+		return "", conflict("phone_mode", map[string]any{"bot_id": botID, "message": "這顆 bot 正從電話模式回到正常，會自己開回來"})
+	}
 	return s.startLocked(ctx, botID, opts, nil)
 }
 
@@ -270,7 +273,7 @@ func (s *Service) startInner(ctx context.Context, bot db.Bot, project db.Project
 	if err != nil {
 		return err
 	}
-	plan, err := s.d.Launcher.Prepare(ctx, LaunchRequest{Bot: bot, Project: project, RunID: runID, Host: host, Fence: fence})
+	plan, err := s.d.Launcher.Prepare(ctx, LaunchRequest{Bot: bot, Project: project, RunID: runID, Host: host, Fence: fence, Phone: opts.Phone})
 	if err != nil {
 		return err
 	}

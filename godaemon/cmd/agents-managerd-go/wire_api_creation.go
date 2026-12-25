@@ -11,7 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 type apiCreation struct {
@@ -54,11 +53,6 @@ func (a apiCreation) IdentityKind(_ context.Context, host, name string) (string,
 		return "", false
 	}
 	return id.Kind, true
-}
-
-func (a apiCreation) VoiceCallIdentity(_ context.Context, host, name string) bool {
-	id, ok := a.c.identityOn(host, name)
-	return ok && voicecall.UsesCallAudio(id.Env)
 }
 
 func (a apiCreation) HostKnown(_ context.Context, host string) bool {

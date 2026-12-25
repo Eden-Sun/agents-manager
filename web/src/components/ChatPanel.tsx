@@ -39,6 +39,7 @@ import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { useVoiceConversation } from './useVoiceConversation'
 import { VoiceCallButton } from './VoiceCallButton'
+import { PhoneComposerNotice, PhoneModeBanner } from './PhoneModeBanner'
 import { SpeakButton } from './SpeakButton'
 import { SentViaTag } from './SentViaTag'
 import { startingSend, startingSendLabel } from '../store/startingSend'
@@ -1641,6 +1642,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   }
 
   const active = run !== null && run.state !== 'stopped' && run.state !== 'exited'
+  const phoneModeActive = Boolean(bot.phone && bot.phone.mode !== 'off')
   const blocked = blockedNow
   const settingsOpen = settingsBotId === botId
   const shellOpen = shellView !== null && !settingsOpen
@@ -1936,6 +1938,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             />
           ) : null}
           <HostOfflineChatNotice botId={botId} />
+          <PhoneModeBanner botId={botId} />
           {costOverviewOpen && apiBot ? (
             <ApiBotCostOverviewDeferred
               botId={botId}
@@ -1944,7 +1947,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             />
           ) : null}
           <MessageList botId={botId} />
-          {!active && !waitingForStart && !isApiKind(bot.kind) ? (
+          {!active && !waitingForStart && !isApiKind(bot.kind) && !phoneModeActive ? (
             <div className="bot-stopped-bar" role="status">
               <span>{composerReason || t('Bot 未在執行中，無法送出訊息')}</span>
               <button
@@ -1964,8 +1967,9 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           {}
           <div className="chat-dock" ref={setDock}>
             <PhoneOutboxTray />
+            <PhoneComposerNotice botId={botId} />
             {noAttach ? <div className="composer-cost" role="status" data-k="openai-no-attach">{t('OpenAI API bot 不支援附件')}</div> : null}
-            <Composer botId={botId} inputRef={composerRef} hideLock={!active} forceFocus={chatEmpty && active} files={files} />
+            <Composer botId={botId} inputRef={composerRef} hideLock={!active && !phoneModeActive} forceFocus={chatEmpty && active} files={files} />
           </div>
           {settingsOpen ? <BotSettingsPanelDeferred key={botId} botId={botId} /> : null}
         </div>

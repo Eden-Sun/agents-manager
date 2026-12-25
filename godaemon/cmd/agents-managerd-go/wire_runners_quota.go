@@ -390,7 +390,7 @@ func wireRunnersQuota(c *core) {
 
 	obs := c.lcObs.peers
 	obs.mu.Lock()
-	obs.limits = obsLimits{d: rq.ClearDeps{DB: c.store, Quotas: store, Push: c.run.peers.quotaPush, Judge: c.run.peers.judgeNoter, Ids: c.run.peers.quotaIDs}}
+	obs.limits = obsLimits{d: rq.ClearDeps{DB: c.store, Quotas: store, Push: c.run.peers.quotaPush, Judge: c.run.peers.judgeNoter, Ids: c.run.peers.quotaIDs, OnPhone: c.holds.OnPhone}}
 	obs.mu.Unlock()
 
 	codex := rq.CodexDeps{

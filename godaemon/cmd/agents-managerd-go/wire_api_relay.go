@@ -64,7 +64,7 @@ func wireAPIRelay(c *core) {
 	d.Policy = relaypolicy.Policy{Store: c.store, Deputy: d}
 	cluster.deps = &expertcluster.Deps{
 		Store: c.store, Quotas: late, Identities: late, FiveHour: late,
-		Menu: apiRelayMenu{c}, Deputy: d, Starter: apiRelayStarter{c.lcRun.start}, Clock: c.rt.Clock,
+		Menu: apiRelayMenu{c}, Deputy: d, Starter: apiRelayStarter{c.lcRun.start}, Clock: c.rt.Clock, OnPhone: c.holds.OnPhone,
 	}
 	c.api.relay = apiRelayWiring{deps: d, watch: watch, cluster: cluster}
 	deps.SetChildAuthenticator(apiChildAuth{d})

@@ -661,6 +661,11 @@
   color: var(--text-faint);
 }
 
+.quota-blocked-note {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 .quota-pop-note {
   margin: 0;
   font-size: 11px;

@@ -295,7 +295,7 @@ export interface Bot {
   cwd: string | null
   share_profile: ShareProfile | null
   share_enabled: boolean
-  voice_call?: boolean
+  phone?: BotPhone | null
   preview?: { status: 'off' | 'starting' | 'running' | 'failed'; port: number | null } | null
   pending?: boolean
   create_request_id?: string | null
@@ -303,6 +303,20 @@ export interface Bot {
   unread?: number
   read_mark?: { at: string; id: string; seq?: number } | null
   created_at: string
+}
+
+export type BotPhoneReadyReason = 'login_missing' | 'login_unusable' | 'audio_missing' | 'state_unreadable'
+
+export type BotPhoneMode = 'off' | 'switching' | 'on' | 'returning' | 'stuck'
+
+export type BotPhoneWaiting = 'work' | 'permission' | 'draft'
+
+export interface BotPhone {
+  ready: boolean
+  reason: BotPhoneReadyReason | string | null
+  mode: BotPhoneMode
+  waiting: BotPhoneWaiting | null
+  detail: string | null
 }
 
 export type BotManagedBy = 'user' | 'child'

@@ -507,7 +507,7 @@ func (p *Processor) statusline(ctx context.Context, e *event) error {
 			p.Host.AdoptStatuslineModel(ctx, run, e.body.Payload)
 		}
 	}
-	if q := quota.QuotaFromStatusline(e.body.Payload, identity); q != nil && !(e.bot.Model != nil && muse.IsMetaClaudeBot(e.bot.Kind, *e.bot.Model)) {
+	if q := quota.QuotaFromStatusline(e.body.Payload, identity); q != nil && !(p.OnPhone != nil && p.OnPhone(e.bot.ID)) && !(e.bot.Model != nil && muse.IsMetaClaudeBot(e.bot.Kind, *e.bot.Model)) {
 		key := "claude"
 		if identity != nil {
 			key = p.Host.QuotaBaseForHost(ctx, host, "claude", identity)

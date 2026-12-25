@@ -144,6 +144,9 @@ func (s *Service) restartWithAuthority(ctx context.Context, botID ports.BotID, o
 	if err := lcaux.RefuseDefaultSession(*bot); err != nil {
 		return "", err
 	}
+	if opts.RequireIdle && opts.Phone == nil && !opts.PhoneReturn && s.d.OnPhone != nil && s.d.OnPhone(botID) {
+		return "", notIdle(botID, "phone_mode")
+	}
 	if opts.ExpectedRestartRun != nil {
 		expected := *opts.ExpectedRestartRun
 		run, err := activeRun(ctx, s, botID)
@@ -154,6 +157,9 @@ func (s *Service) restartWithAuthority(ctx context.Context, botID ports.BotID, o
 			return "", conflict("restart_run_changed", map[string]any{"expected_run_id": expected})
 		}
 		sid := str(run.NativeSessionID)
+		if strings.TrimSpace(sid) == "" && opts.PhoneReturn {
+			sid = str(opts.ResumeSession)
+		}
 		if strings.TrimSpace(sid) == "" {
 			return "", cannotResume(botID, "no_session_id")
 		}

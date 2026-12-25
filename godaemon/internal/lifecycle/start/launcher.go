@@ -189,8 +189,13 @@ func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (Launch
 	if err != nil {
 		return LaunchPlan{}, err
 	}
-	voice := isVoiceLaunch(req.Bot.Kind, env.Env)
-	if voice {
+	if req.Phone != nil {
+		if env.Restricted != nil {
+			return LaunchPlan{}, conflict("phone_mode_unsupported", map[string]any{"bot_id": req.Bot.ID})
+		}
+		for k, v := range req.Phone.Env {
+			env.Env[k] = v
+		}
 		req.Bot.AutoApprove = 0
 	}
 	identityArgs, staged, err := l.S.StartPersona(ctx, l.Deps, req.Bot, req.Project, env.Restricted, env.ShimDir, env.Env, env.Agent, env.AgentMD, env.ChildInstructionsReady)
@@ -201,8 +206,11 @@ func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (Launch
 	if err != nil {
 		return LaunchPlan{}, err
 	}
-	if voice {
+	if req.Phone != nil {
 		args = manualPermissionArgs(args)
+		if err := req.Phone.Launching(req.RunID); err != nil {
+			return LaunchPlan{}, up(err)
+		}
 	}
 	return LaunchPlan{Agent: env.Agent, Restricted: env.Restricted, ShimDir: env.ShimDir, Env: env.Env, Args: args, PolicyRev: &rev}, nil
 }
