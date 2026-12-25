@@ -686,8 +686,10 @@ function Gauge({
             </span>
           ) : null}
         </span>
-        <span className={`quota-identity${loggedOut ? ' logged-out' : ''}`} aria-hidden="true">
-          {quotaIdentityLabel(entry.kind, entry.identity)}
+        <span className="q-namewrap">
+          <span className={`quota-identity${loggedOut ? ' logged-out' : ''}`} aria-hidden="true">
+            {quotaIdentityLabel(entry.kind, entry.identity)}
+          </span>
           {staleAccount ? <i className="q-stale-dot" title={staleSuffix(q, now, t, entry.kind)} /> : null}
         </span>
         {entry.kind === 'claude' && fable !== null ? <TurboFableMark host={host} entryKey={entry.fullKey} /> : null}

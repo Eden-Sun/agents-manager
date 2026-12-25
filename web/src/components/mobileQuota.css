@@ -7,8 +7,8 @@
   }
 
   .main-head .quota-hp {
-    padding: 4px 3px;
-    gap: 4px;
+    padding: 4px 6px 4px 1px;
+    gap: 1px;
     min-height: 0;
     border-radius: 0;
   }
@@ -27,7 +27,7 @@
 
   .main-head .quota-hp .quota-head .quota-identity {
     display: inline-block;
-    font-size: 10px;
+    font-size: 9px;
     max-width: 48px;
   }
 
@@ -40,7 +40,7 @@
   }
 
   .main-head .q-cell-body {
-    gap: 4px;
+    gap: 7px;
   }
 
   .main-head .q-claude {
@@ -52,8 +52,8 @@
   }
 
   .main-head .q-row {
-    grid-template-columns: 12px 14px 22px;
-    gap: 2px;
+    grid-template-columns: 10px 26px 24px;
+    gap: 4px;
   }
 
   .main-head .q-win {
@@ -61,7 +61,7 @@
   }
 
   .main-head .q-num {
-    font-size: 12px;
+    font-size: 11px;
   }
 
   .main-head .q-num small {
@@ -74,5 +74,6 @@
 
   .main-head .q-row:has(> .q-usedup) {
     grid-template-columns: 12px auto;
+    gap: 4px;
   }
 }
