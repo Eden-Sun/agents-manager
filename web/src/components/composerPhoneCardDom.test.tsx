@@ -29,7 +29,7 @@ after(teardownDom)
 
 const nowS = () => Math.floor(Date.now() / 1000)
 
-function seed({ running, draft, cold, expiring = false }: { running: boolean; draft: string; cold: boolean; expiring?: boolean }) {
+function seed({ running, draft, cold, expiring = false, phone = false }: { running: boolean; draft: string; cold: boolean; expiring?: boolean; phone?: boolean }) {
   fakeApi(() => undefined)
   const pc = cold ? { source: 'statusline', warm: false, expires_at: nowS() - 3900, recache_tokens_if_cold: 811_000 } : null
   const lastApiAgoMs = expiring ? 3500_000 : 3900_000
@@ -37,7 +37,19 @@ function seed({ running, draft, cold, expiring = false }: { running: boolean; dr
     connected: true,
     defaultConnected: true,
     selectedBotId: 'b1',
-    bots: [{ id: 'b1', name: 'b1', project_id: 'p1', kind: 'claude', identity: null, model: null, effort: null, args: [], env: {}, autostart: false }],
+    bots: [{
+      id: 'b1',
+      name: 'b1',
+      project_id: 'p1',
+      kind: 'claude',
+      identity: null,
+      model: null,
+      effort: null,
+      args: [],
+      env: {},
+      autostart: false,
+      phone: phone ? { ready: true, reason: null, mode: 'off', waiting: null, detail: null } : null,
+    }],
     projects: [{ id: 'p1', path: '/tmp/phone-card', host: 'local' }],
     runs: {
       b1: {
@@ -126,4 +138,27 @@ test('桌面 1280 執行中：ESC 中斷與補充仍在輸入鎖列裡', async (
   assert.equal(box().querySelector('.composer-tool-steer'), null)
   assert.ok([...document.querySelectorAll('.composer-lock button')].some((b) => b.textContent === 'ESC 中斷'))
   assert.ok([...document.querySelectorAll('.composer-lock button')].some((b) => b.textContent === '補充'))
+})
+
+test('通話鈕放在輸入列麥克風旁，不在標題列；手機執行中收起不擠壓工具列', async () => {
+  installMatchMedia(1280)
+  seed({ running: false, draft: '', cold: false, phone: true })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  assert.equal(document.querySelector('.main-title-row .voice-call-trigger'), null, '標題列不再放通話鈕')
+  const desktopCall = box().querySelector<HTMLButtonElement>(':scope > .voice-call-trigger')
+  assert.ok(desktopCall, '桌面輸入列出現通話鈕')
+  assert.ok(desktopCall.nextElementSibling?.matches('.voice-btn-wrap, .voice-btn, .send-btn'), '通話鈕緊鄰麥克風／送出鍵')
+
+  await unmountAll()
+  installMatchMedia(390)
+  seed({ running: false, draft: '', cold: false, phone: true })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  assert.equal(document.querySelector('.main-title-row .voice-call-trigger'), null)
+  assert.ok(box().querySelector(':scope > .voice-call-trigger'), '手機 idle 顯示通話鈕')
+
+  await unmountAll()
+  installMatchMedia(390)
+  seed({ running: true, draft: '補一句', cold: false, phone: true })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  assert.equal(box().querySelector(':scope > .voice-call-trigger'), null, '手機執行中收起通話鈕')
 })

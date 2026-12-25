@@ -2261,7 +2261,7 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 
 ## 手機語音通話（Claude Code `/voice call`，2026-12-25）
 
-- 每顆本機 claude bot 都能打（使用者 2026-12-25：「其他的就不要了 維持原狀 讓claude 可以通話」）；通話鈕只出現在 `phone` 不是 `null` 的 bot 標題列，必須按下才撥號，絕不自動開始。
+- 每顆本機 claude bot 都能打（使用者 2026-12-25：「其他的就不要了 維持原狀 讓claude 可以通話」）；通話鈕只出現在 `phone` 不是 `null` 的 bot，放在輸入列麥克風與送出鍵旁（使用者 2026-12-25 裁示由標題列移至輸入列，與語音輸入同組、不跟標題列設定鈕混在一起；手機版執行中有 `補充`／`中斷` 時暫時收起，避免擠壓工具列），必須按下才撥號，絕不自動開始。
 - bot 正在工作、有背景工作、對話框或草稿時不打，顯示確切原因，不排隊等待。
 - 通話鈕依 bot 的 `phone` 欄位決定是否出現（`phone != null` 時顯示，僅本機非子 agent、非受限分享的 Claude bot，不影響既有語音對話）；必須按下才撥號，絕不自動開始。正在工作中的 bot 不可撥打（由 daemon 回 `bot_working` 拒絕，不中斷進行中的工作）。
 - `phone.ready === false` 時通話鈕保持可見，按下彈出原因說明對話框：`login_missing` 提供「登入語音帳號」按鈕呼叫 `POST /api/hosts/local/identities/voice-call/login` 並沿用既有主機終端登入介面；`login_unusable` 說明這顆 Bot 的 Claude Code 這次沒有使用語音帳號、顯示 `detail`，可以再撥一次；`audio_missing` 說明主機缺少 ALSA；`state_unreadable` 顯示 `detail`。

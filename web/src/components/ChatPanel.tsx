@@ -1217,6 +1217,7 @@ function Composer({
           }}
           {...enterToSend.props}
         />
+        {phone && Boolean(state.inFlightTurnId) ? null : <VoiceCallButton botId={botId} />}
         {voice.button}
         {botKind === 'claude-api' ? (
           <div className="send-btns" role="group" aria-label={t('送出')}>
@@ -1671,7 +1672,6 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             {phone ? null : <TurboPill short beforeOpen={onOpenSidebar} />}
             {}
             <PrimaryStar botId={botId} />
-            <VoiceCallButton botId={botId} />
             <button
               type="button"
               className="icon-btn gear icon-tip"
