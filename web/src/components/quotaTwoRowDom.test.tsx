@@ -90,7 +90,7 @@ it('AGY：Gemini 5h／7d 合併成 G 雙膠囊，Claude/GPT 另起 C 雙膠囊�
   })
   assert.deepEqual(names(cell, '.quota-window-name'), ['G', 'C'])
   const [g, c] = [...cell.querySelectorAll<HTMLElement>('.quota-window')]
-  assert.deepEqual(names(g, '.quota-pool-num'), ['12', '98'], 'G 上 5h、下 7d')
+  assert.deepEqual(names(g, '.quota-pool-num'), ['↓ 12', '98'], 'G 上 5h、下 7d')
   assert.deepEqual(names(c, '.quota-pool-num'), ['34', '82'], 'C 上 5h、下 7d')
   assert.equal(g.querySelectorAll('.quota-pool-half').length, 2)
   assert.equal(c.querySelectorAll('.quota-pool-half').length, 2)
@@ -108,7 +108,7 @@ it('AGY popover：G 與 C 已開始時各自拆成 5h／7d 兩列，各顯示百
   const groups = [...pop.querySelectorAll<HTMLElement>('.quota-pool-group')]
   assert.deepEqual(groups.map((g) => g.querySelector('.quota-pool-lead:not(.ghost)')?.textContent), ['G', 'C'])
   assert.deepEqual(groups.map((g) => names(g, '.quota-pool-tag')), [['5h', '7d'], ['5h', '7d']])
-  assert.deepEqual(groups.map((g) => names(g, '.quota-bar-pct')), [['12', '98'], ['34', '82']])
+  assert.deepEqual(groups.map((g) => names(g, '.quota-bar-pct')), [['↓ 12', '98'], ['34', '82']])
   assert.ok(groups.every((g) => [...g.querySelectorAll('.quota-reset')].every((r) => /\d/.test(r.textContent ?? ''))))
 })
 

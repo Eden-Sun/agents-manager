@@ -191,3 +191,25 @@ it('popover 單顆開關的列：head 不換行', async () => {
   assert.equal(head.classList.contains('two-switch'), false)
   assert.equal(head.querySelector('.quota-head-break'), null)
 })
+
+it('popover：被擋只標被擋的那窗，低窗數字帶 ↓', async () => {
+  await mountAgy()
+  await act(async () => {
+    useStore.setState((s) => ({
+      quota: {
+        ...s.quota,
+        agy: {
+          ...(s.quota.agy as object),
+          five_hour: { used_pct: 88, resets_at: new Date(Date.now() + 4 * 3_600_000).toISOString(), low: true, critical: false, observed_at: null },
+          limit_hit: { message: 'Gemini quota reached', until: new Date(Date.now() + 7_200_000).toISOString(), at: new Date().toISOString(), bucket: 'gemini' },
+        },
+      },
+    }) as never)
+  })
+  const row = await openAgyPop()
+  const rows = [...row.querySelector<HTMLElement>('.quota-pool-group')!.querySelectorAll<HTMLElement>('.quota-pool-win')]
+  assert.equal(rows.length, 2, 'G 拆兩列')
+  assert.equal(rows[0].querySelector('.quota-bar-pct')?.textContent, '↓ 12')
+  assert.equal(rows[0].querySelector('.quota-limit-mark')?.textContent, '限', '被擋的 5h 列有「限」')
+  assert.equal(rows[1].querySelector('.quota-limit-mark'), null, '7d 列沒有「限」')
+})

@@ -86,7 +86,9 @@ test('agy 顯示 Gemini 的 5h／7d，忽略舊 Claude/GPT key，popover 保留�
   const poolRows = [...detail.querySelectorAll('.quota-pool-group .quota-pool-win')]
   assert.equal(poolRows.length, 2, 'G 在 popover 拆成 5h 與 7d 兩行')
   assert.deepEqual(poolRows.map((r) => r.querySelector('.quota-pool-tag')?.textContent), ['5h', '7d'])
-  assert.deepEqual(poolRows.map((r) => r.querySelector('.quota-bar-pct')?.textContent), ['12', '98'])
+  assert.deepEqual(poolRows.map((r) => r.querySelector('.quota-bar-pct')?.textContent), ['↓ 12', '98'])
+  assert.equal(poolRows[0].querySelector('.quota-limit-mark')?.textContent, '限', '被擋的 5h 那列數字旁有「限」')
+  assert.equal(poolRows[1].querySelector('.quota-limit-mark'), null, '週窗那列沒有「限」')
   assert.ok(poolRows.every((r) => /\d/.test(r.querySelector('.quota-reset')?.textContent ?? '')), '5h 與 7d 各顯示自己的倒數')
   assert.doesNotMatch(text, /Claude\+GPT|C\+G/)
   assert.match(text, /CLI 回報額度上限/)
@@ -144,10 +146,10 @@ test('agy C 5h < 7d：側欄 C 列是上下貼合雙軌、數字上 34 下 82（
 test('agy C 7d < 5h：7d 較低標 warn，側欄數字 90/15 各自上色', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(90, 4), claude_gpt_weekly: quotaWindow(15, 100) })
   const c = poolSidebar()
-  assert.deepEqual(poolNums(c), ['90', '15'])
+  assert.deepEqual(poolNums(c), ['90', '↓ 15'])
   assert.ok(c.querySelector('.quota-pool-half.week.warn'), '7d 是 warn')
   assert.ok(c.querySelector('.quota-pool-half.five.ok'), '5h 是 ok')
-  assert.equal(c.querySelector('.quota-pool-num.warn')?.textContent, '15')
+  assert.equal(c.querySelector('.quota-pool-num.warn')?.textContent, '↓ 15')
   assert.equal(c.querySelector('.quota-pool-num.ok')?.textContent, '90')
 })
 
@@ -188,10 +190,10 @@ test('agy C 5h 與 7d 剩餘相等：兩窗皆 50，側欄 50/50', { timeout: 30
   assert.deepEqual(poolNums(poolSidebar()), ['50', '50'])
 })
 
-test('agy C 單窗撞限 0%：另一窗為空、剩餘 <1，空的那半用斜線底', { timeout: 30_000 }, async () => {
+test('agy C 單窗剩餘趨近零：另一窗為空、剩餘 <1，空的那半用斜線底', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(0, 4), claude_gpt_weekly: null })
   const c = poolSidebar()
-  assert.deepEqual(poolNums(c), ['<1', '—'])
+  assert.deepEqual(poolNums(c), ['! <1', '—'])
   assert.ok(c.querySelector('.quota-pool-half.week.nodata'), '缺的那窗是 nodata')
 })
 
@@ -221,7 +223,7 @@ test('agy 手機視圖改 G 小卡（大數字是週窗 98%，5h 12% 低時小�
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual([...cell.querySelectorAll('.quota-mobile-pool-name')].map((n) => n.textContent), ['G'])
     assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-pct')?.textContent, '98%', '大數字是週窗剩餘 98%，週窗刻度標在池名旁')
-    assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-five')?.textContent, '5h 12%', '5h 低於三成時小字並排')
+    assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-five')?.textContent, '5h ↓12%', '5h 低於三成時小字並排')
     assert.equal(cell.querySelector('.quota-mobile-pool-head .quota-pool-week-scale')?.textContent, '7d', '週窗刻度（手機一律標）')
     assert.equal(cell.querySelectorAll('.quota-border-meter').length, 2, '兩個窗口都保留邊框提示')
     assert.match(cell.querySelector('.quota-border-meter.top')?.getAttribute('aria-label') ?? '', /5H/)
@@ -293,4 +295,60 @@ test('agy 只有 Argon 有讀數時 popover 顯示 Ar 列，不寫「背景查�
   assert.doesNotMatch(text, /背景查詢中/)
   assert.match(text, /Ar/)
   assert.match(text, /75/, 'Ar 顯示剩餘 75（面板慣例：剩餘）')
+})
+
+test('agy 狀態數字：健康無記號、低↓、危急!、用盡 0', { timeout: 30_000 }, async () => {
+  await mountAgyWith({ five_hour: quotaWindow(88, 4), seven_day: quotaWindow(98, 100) })
+  let cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+  assert.deepEqual(poolNums(cell), ['88', '98'], '健康：數字無記號')
+  assert.equal(cell.classList.contains('quota-blocked'), false)
+})
+
+test('agy 5h 危急與用盡：數字帶 ! 與 0，量表標 usedup', { timeout: 30_000 }, async () => {
+  await mountAgyWith({ five_hour: quotaWindow(3, 4), seven_day: quotaWindow(0, 100), limit_hit: { message: 'weekly reached', until: hoursAhead(100), at: new Date().toISOString(), bucket: 'seven_day' } })
+  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+  const nums = cell.querySelectorAll('.quota-pool-num')
+  assert.equal(nums[0].textContent, '! 3')
+  assert.ok(nums[0].classList.contains('crit'))
+  assert.equal(nums[1].textContent, '0')
+  assert.ok(nums[1].classList.contains('usedup'), '用盡的數字標 usedup')
+  assert.ok(cell.querySelector('.quota-pool-half.week.usedup'), '用盡的量表空軌紅框')
+})
+
+test('agy 被擋 bucket 不明：整帳標「受限」，數字不掛「限」', { timeout: 30_000 }, async () => {
+  await mountAgyWith({
+    five_hour: quotaWindow(12, 4),
+    seven_day: quotaWindow(98, 100),
+    limit_hit: { message: 'quota reached', until: hoursAhead(2), at: new Date().toISOString(), bucket: null },
+  })
+  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+  assert.ok(cell.classList.contains('quota-blocked'), '紅框還在')
+  assert.ok(cell.querySelector('.quota-head')?.textContent?.includes('受限'), '帳號層級標「受限」')
+  assert.equal(cell.querySelector('.quota-pool-nums .quota-limit-mark'), null, '數字旁不掛「限」')
+})
+
+test('agy <1% 不被別窗的被擋狀態改成 0%', { timeout: 30_000 }, async () => {
+  await mountAgyWith({
+    five_hour: quotaWindow(0.04, 4),
+    seven_day: quotaWindow(0, 100),
+    limit_hit: { message: 'weekly quota reached', until: hoursAhead(2), at: new Date().toISOString(), bucket: 'gemini_weekly' },
+  })
+  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+  const nums = cell.querySelectorAll('.quota-pool-num')
+  assert.equal(nums[0].textContent, '! <1', '5h 不是被擋的那窗，剩餘趨近零仍顯示 <1')
+  assert.equal(nums[1].textContent, '0', '被擋的週窗用盡顯示 0')
+})
+
+test('agy C 池週窗無讀數：數字顯示 —', { timeout: 30_000 }, async () => {
+  await mountAgyWith({ claude_gpt_five_hour: quotaWindow(42, 4), claude_gpt_weekly: null })
+  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+  const cNums = cell.querySelector('.quota-pool-card.pool-c .quota-pool-nums')
+  assert.ok(cNums?.textContent?.includes('—'), '無讀數的窗顯示 —')
+})
+
+test('agy 舊讀數：格上標「舊」但不退色', { timeout: 30_000 }, async () => {
+  await mountAgyWith({ stale: true, five_hour: quotaWindow(88, 4), seven_day: quotaWindow(98, 100) })
+  const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+  assert.ok(cell.textContent?.includes('舊'), '標「舊」')
+  assert.match(cell.getAttribute('title') ?? '', /前/, '標題寫讀數多久前')
 })

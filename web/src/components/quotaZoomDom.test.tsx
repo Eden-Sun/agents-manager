@@ -69,14 +69,14 @@ test('剩 3%：填色 30%、外框刻度條，沒有格子、黑針、×10', asy
   assert.equal(cell.querySelector('.quota-bar-zoom'), null)
   assert.ok(!/×10/.test(cell.textContent ?? ''))
   assert.equal(cell.querySelector('.quota-bar-wrap')!.getAttribute('title'), '剩 3%（條的刻度是 0–10%）')
-  assert.equal(cell.querySelector('.quota-bar-pct')!.textContent, '3%')
+  assert.equal(cell.querySelector('.quota-bar-pct')!.textContent, '! 3%')
 })
 
 test('讀數 0 但沒撞限：填色 0、外框還在，百分比寫 <1%（used_pct 是整數，100 只代表剩不到 1%）', async () => {
   const cell = await mountWeek(0, 1.8)
   assert.equal(fillOf(cell), 0)
   assert.equal(zoomed(cell), 1)
-  assert.equal(cell.querySelector('.quota-bar-pct')!.textContent, '<1%')
+  assert.equal(cell.querySelector('.quota-bar-pct')!.textContent, '! <1%')
 })
 
 test('讀數 0 而且 daemon 記到撞限：才真的寫 0%', async () => {
@@ -123,7 +123,7 @@ test('7d 低於 1d（12h、剩 12%）：改標 1d，條與黑針都以 1d 為滿
   assert.equal(cell.querySelector('.quota-window-name')?.textContent, '1d')
   assert.ok(Math.abs(fillOf(cell) - 84) < 0.1)
   assert.ok(Math.abs(parseFloat(cell.querySelector<HTMLElement>('.quota-bar-mark')!.style.left) - 50) < 0.1)
-  assert.equal(cell.querySelector('.quota-bar-pct')?.textContent, '12')
+  assert.equal(cell.querySelector('.quota-bar-pct')?.textContent, '↓ 12')
   assert.equal(cell.querySelector('.quota-bar-wrap')?.getAttribute('title'), '剩 12%（條的刻度是 1d）')
   await click(cell.querySelector('.quota-bars-open')!)
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
@@ -135,7 +135,7 @@ test('倒數模式的列：列內沒有倒數文字，只有條和百分比；�
   const cell = await mountWeek(3, 1.8)
   const row = cell.querySelector('.quota-bar-row')!
   assert.equal(row.querySelector('.quota-reset-at'), null)
-  assert.deepEqual([...row.children].map((c) => (c.classList.contains('quota-bar-wrap') ? 'bar' : c.classList.contains('quota-bar-pct') ? 'pct' : '?')), ['bar', 'pct'])
+  assert.deepEqual([...row.children].map((c) => (c.classList.contains('quota-bar-wrap') ? 'bar' : c.classList.contains('quota-bar-num') ? 'pct' : '?')), ['bar', 'pct'])
   assert.equal(cell.querySelectorAll('.quota-reset-at').length, 0)
   assert.match((line(cell)!.textContent ?? '').replace(/\u00a0/g, ' '), /^└ \d+h\d\d$/)
   assert.ok(!/重置/.test((line(cell)!.textContent ?? '').replace(/\u00a0/g, ' ')))
@@ -149,7 +149,7 @@ test('7d 與 F 同一刻重置：底下一行只寫一個時間，不寫「重�
   assert.ok(!/重置|7d|F/.test((lines[0]!.textContent ?? '').replace(/\u00a0/g, ' ')))
   const rows = cell.querySelectorAll('.quota-bar-row')
   assert.equal(rows.length, 2)
-  assert.deepEqual([...rows].map((r) => r.querySelector('.quota-bar-pct')!.textContent), ['3%', '<1%'])
+  assert.deepEqual([...rows].map((r) => r.querySelector('.quota-bar-pct')!.textContent), ['! 3%', '! <1%'])
   assert.deepEqual([...rows].map((r) => fillOf(r)), [30, 0])
   for (const r of rows) assert.equal(r.querySelector('.quota-reset-at'), null)
 })
@@ -193,4 +193,15 @@ test('5h 另一刻、7d 與 F 同一刻：F 不另寫時間（2026-10-16 使用�
   assert.match((line(cell)!.textContent ?? '').replace(/\u00a0/g, ' '), /^└5h \d+h\d\d·7d \d+h\d\d$/)
   assert.doesNotMatch((line(cell)!.textContent ?? '').replace(/\u00a0/g, ' '), /F/)
   assert.match(line(cell)!.getAttribute('title') ?? '', /F 還有/)
+})
+
+test('量表列都有記號槽：沒被擋也留位，被擋時槽裡是「限」', async () => {
+  const open = await mountWeek(50, 60)
+  const slots = [...open.querySelectorAll('.quota-limit-slot')]
+  assert.ok(slots.length >= 1, '未被擋的列也有槽')
+  assert.ok(slots.every((s) => s.querySelector('.quota-limit-mark') === null), '未被擋時槽是空的')
+  const blocked = await mountQuota({ remaining: 0, inMs: (WEEK_MS * 1.8) / 100 }, null, null, true)
+  const bSlots = [...blocked.querySelectorAll('.quota-limit-slot')]
+  assert.ok(bSlots.some((s) => s.querySelector('.quota-limit-mark')?.textContent === '限'), '被擋的那列槽裡有「限」')
+  assert.ok(bSlots.every((s) => s !== null))
 })
