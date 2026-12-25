@@ -1725,7 +1725,7 @@ marker 列與框的邊之間多出任何一列（含空白列）、marker 後多
 - **停止、刪除、run 結束**：每一則各自照單則的規則處理，各留一則 system 說明。
 - **agy 等背景工作時的插話**：最舊那則插進去後，15 秒後再看下一則。
 - 「現在插入」較新的一則之後，較舊的才送出，所以「這個 run 目前的回合」先看 in_flight，沒有才取 `created_at` 最新的一筆（`db.CurrentTurnOfRunSQL`，選單與終端錯誤的歸屬用它）。
-兩個分頁同句送出時，web 只有在 daemon 明確回 `holder.kind="user"`、沒有附件，而且已排佇列正文與本次文字只差頭尾空白時，才視為另一分頁已排入；holder 缺漏或未知就把本次輸入退回草稿，不猜它是使用者自己的佇列。
+收到 409 `queue_slot_taken` 時，web 只有在 daemon 明確回 `holder.kind="user"`，而且已排佇列裡存在帶本次送出自己的 `client_request_id` 的 turn 時，才視為這筆請求已排入並清掉輸入框；其餘情況（含同文字但不同引用、帶附件，或 holder 缺漏／未知）一律保留草稿（文字、引用與附件）並提示排隊已滿，不靠比對文字猜測。
 daemon 重啟會重掛所有 queued turn，包括沒有 `next_flush_at` 的列，回到 idle 後照原順序接續送出。
 
 界線：relay 與 daemon 兩條槽每個對話各最多一筆 `queued`（`turns_one_queued_relay`／`turns_one_queued_daemon`，#1685），使用者那條最多 3 則，同一筆交辦重試回同一筆（`turns_client_req`），撞到就回 409 照舊退避；
