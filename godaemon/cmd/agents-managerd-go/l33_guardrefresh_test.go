@@ -50,11 +50,16 @@ func (l33Tasks) Go(ctx context.Context, _ string, fn func(context.Context)) { fn
 type l33Exec struct {
 	ports.HostExecPort
 	config        *l33Config
+	hooks         int
 	installs      int
 	reads, writes []string
 }
 
 func (e *l33Exec) Exec(_ context.Context, f ports.HostFence, script string, _ []byte) (ports.ExecResult, error) {
+	if f.HostID == "target" && strings.Contains(script, "AM_HOOKS_DONE") {
+		e.hooks++
+		return ports.ExecResult{Stdout: "AM_HOOKS_DONE 1\n"}, nil
+	}
 	if e.config.reads != 2 || f.HostID != "target" || f.Generation != 3 {
 		return ports.ExecResult{}, errors.New("wrong host or configuration")
 	}
@@ -94,8 +99,8 @@ func TestL33ConnectionRetriesTheConfigThenRefreshesOnlyRunningBotsOnThatHost(t *
 	slices.Sort(exec.reads)
 	slices.Sort(exec.writes)
 	want := []string{"b", "second"}
-	if cfg.reads != 2 || !slices.Equal(clock.waits, []time.Duration{time.Minute}) || exec.installs != 1 || !slices.Equal(exec.reads, want) || !slices.Equal(exec.writes, want) {
-		t.Fatalf("config reads=%d waits=%v installs=%d reads=%v writes=%v", cfg.reads, clock.waits, exec.installs, exec.reads, exec.writes)
+	if cfg.reads != 2 || !slices.Equal(clock.waits, []time.Duration{time.Minute}) || exec.installs != 1 || exec.hooks != 2 || !slices.Equal(exec.reads, want) || !slices.Equal(exec.writes, want) {
+		t.Fatalf("hooks=%d config reads=%d waits=%v installs=%d reads=%v writes=%v", exec.hooks, cfg.reads, clock.waits, exec.installs, exec.reads, exec.writes)
 	}
 }
 
@@ -111,7 +116,7 @@ func TestL33ShadowGuardInstallStopsAtTheDenyPort(t *testing.T) {
 	}
 	before := deny.CallsFor("host exec")
 	err := g.Once(t.Context(), "target")
-	if err == nil || !strings.Contains(err.Error(), "shadow") || deny.CallsFor("host exec") != before+1 {
+	if err == nil || !strings.Contains(err.Error(), "shadow") || deny.CallsFor("host exec") != before+2 {
 		t.Fatalf("install err=%v denied=%d", err, deny.CallsFor("host exec")-before)
 	}
 }
