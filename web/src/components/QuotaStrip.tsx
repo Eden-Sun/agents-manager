@@ -674,6 +674,7 @@ function Gauge({
     .join('')
   const accessibleTitle = `${focused ? t('目前選取的 {title}', { title: withOff }) : withOff}${timeLeft}${poolAccessible}`
 
+  const resetHint = entry.kind === 'codex' ? <CodexResetHint now={now} /> : null
   if (exhausted) {
     const wk = weeklyRemainingOf(q)
     const miniTitle = wk !== null
@@ -693,6 +694,7 @@ function Gauge({
             </span>
           </span>
         </button>
+        {resetHint}
       </span>
     )
   }
@@ -733,7 +735,6 @@ function Gauge({
           {staleAccount ? <i className="q-stale-dot" title={staleSuffix(q, now, t, entry.kind)} aria-hidden="true" /> : null}
         </span>
         {entry.kind === 'claude' && fable !== null ? <TurboFableMark host={host} entryKey={entry.fullKey} /> : null}
-        {entry.kind === 'codex' ? <CodexResetHint now={now} /> : null}
       </span>
       <button
         type="button"
@@ -783,6 +784,7 @@ function Gauge({
           </span>
         )}
       </button>
+      {resetHint}
     </span>
   )
 }
