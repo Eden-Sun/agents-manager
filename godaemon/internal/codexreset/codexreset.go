@@ -35,7 +35,13 @@ type State struct {
 	Snapshot    *Snapshot `json:"snapshot"`
 }
 
+type Window struct {
+	TargetAt string `json:"target_at"`
+	Kind     string `json:"kind"`
+}
+
 type Snapshot struct {
+	UpcomingWindow  *Window `json:"upcoming_window"`
 	Source          string  `json:"source"`
 	CheckedAt       string  `json:"checked_at"`
 	SourceUpdatedAt string  `json:"source_updated_at"`
@@ -60,13 +66,16 @@ func (n *News) view() any {
 }
 
 func (s *Snapshot) view() map[string]any {
-	var lastReset any
+	var lastReset, window any
+	if w := s.UpcomingWindow; w != nil {
+		window = map[string]any{"target_at": w.TargetAt, "kind": w.Kind}
+	}
 	if s.LastResetAt != nil {
 		lastReset = *s.LastResetAt
 	}
 	return map[string]any{
 		"source": s.Source, "checked_at": s.CheckedAt, "source_updated_at": s.SourceUpdatedAt,
-		"last_reset_at": lastReset, "upcoming": s.Upcoming, "latest": s.Latest.view(), "notice": s.Notice.view(),
+		"upcoming_window": window, "last_reset_at": lastReset, "upcoming": s.Upcoming, "latest": s.Latest.view(), "notice": s.Notice.view(),
 	}
 }
 
@@ -152,6 +161,41 @@ func upcomingSignal(signal any) bool {
 	return false
 }
 
+func windowTime(v any) (rstime.Time, bool) {
+	s, ok := v.(string)
+	if !ok || len(s) > 64 {
+		return rstime.Time{}, false
+	}
+	return rstime.ParseRFC3339(s)
+}
+
+func upcomingWindow(signal, lastReset any, now rstime.Time) *Window {
+	announcedAt, ok := windowTime(field(signal, "at"))
+	if !ok {
+		return nil
+	}
+	if lastReset != nil {
+		reset, ok := windowTime(lastReset)
+		if !ok || reset.Compare(announcedAt) > 0 {
+			return nil
+		}
+	}
+	window := field(signal, "window")
+	raw := field(window, "target_at")
+	if raw == nil {
+		raw = field(window, "end_at")
+	}
+	target, ok := windowTime(raw)
+	if !ok || target.Compare(announcedAt) <= 0 || target.Compare(now.Add(14*24*time.Hour)) > 0 {
+		return nil
+	}
+	kind := "estimate"
+	if field(window, "target_kind") == "deadline" {
+		kind = "deadline"
+	}
+	return &Window{TargetAt: target.ISOMillis(), Kind: kind}
+}
+
 func upcomingID(signal, lastReset any) (string, error) {
 	identity := signal
 	if v, ok := signal.(map[string]any); ok {
@@ -226,6 +270,7 @@ func update(old State, forecast, feed any, at time.Time) (State, error) {
 	updatedAt, _ := timestamp(field(forecast, "updated_at"))
 	return State{Initialized: true, Seen: seen, Snapshot: &Snapshot{
 		Source: Source, CheckedAt: now.ISOMillis(), SourceUpdatedAt: updatedAt.ISOMillis(),
-		LastResetAt: lastReset, Upcoming: upcoming, Latest: latest, Notice: notice,
+		UpcomingWindow: upcomingWindow(signal, field(forecast, "last_reset_at"), now),
+		LastResetAt:    lastReset, Upcoming: upcoming, Latest: latest, Notice: notice,
 	}}, nil
 }
