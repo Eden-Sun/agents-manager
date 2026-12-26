@@ -321,7 +321,7 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 	}
 	patch := ProjectPatch{ManagerBotID: b.ManagerBotID, Mode: b.Mode, Label: label, HandedOffTo: handedOffTo,
 		RolePolicy: rolePolicy, Deputy: deputy, SpecialistDispatch: b.SpecialistDispatch, Relocate: relocate}
-	ctx, done, err := settle(ctx)
+	ctx, done, err := settleContext(ctx)
 	if err != nil {
 		return nil, err
 	}
