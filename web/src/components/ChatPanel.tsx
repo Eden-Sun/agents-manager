@@ -1716,7 +1716,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
               ) : null}
               {apiBot ? <ApiBalanceInline /> : null}
               <CodexWarningChip botId={botId} short />
-              <span className="mobile-bot-ver">{statusInfo?.version?.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/)?.[0] ?? statusInfo?.version ?? '—'}</span>
+              <span className="mobile-bot-ver"><span>{statusInfo?.version?.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/)?.[0] ?? statusInfo?.version ?? '—'}</span></span>
               <BlockedBadge botId={botId} onOpen={openBlockedFull} />
               {}
               <TurnErrorBadge botId={botId} />
