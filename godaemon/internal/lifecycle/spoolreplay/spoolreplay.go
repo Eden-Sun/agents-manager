@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
@@ -301,11 +302,15 @@ func (r *Replayer) CollectLocked(ctx context.Context, guard ports.BotLockGuard) 
 		if _, connected := r.Hosts.Fence(ctx, host); !connected {
 			return false, fmt.Errorf("host `%s` is not connected", host)
 		}
-		if _, err := r.drainLocked(ctx, guard, host); err != nil {
+		_, more, err := r.drainLocked(ctx, guard, host)
+		if err != nil {
 			return false, err
 		}
 		if _, stuck := r.FoldStuck(host, bot); stuck {
 			return false, fmt.Errorf("the hook spool on `%s` is stuck", host)
+		}
+		if more {
+			return false, nil
 		}
 	}
 	pending := false
@@ -385,24 +390,26 @@ func (r *Replayer) DrainRemote(ctx context.Context, host, bot string) (int, erro
 		return 0, err
 	}
 	defer guard.Unlock()
-	return r.drainLocked(ctx, guard, host)
+	n, _, err := r.drainLocked(ctx, guard, host)
+	return n, err
 }
 
-func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, host string) (int, error) {
+func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, host string) (int, bool, error) {
 	bot := string(guard.BotID())
 	root := hosts.RemoteRootFor(r.Instance, r.Instance != "")
 	claim, err := hookrecv.ClaimScript(bot, root)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	ack, err := hookrecv.AckScript(bot, root)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	fence, connected := r.Hosts.Fence(ctx, host)
 	if !connected {
-		return 0, nil
+		return 0, false, nil
 	}
+	start := r.Clock.MonoNow()
 	total := 0
 	for range 64 {
 		text, err := r.fetchBatch(ctx, fence, claim, bot, root)
@@ -412,7 +419,7 @@ func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, ho
 				kept := int64(cut)
 				r.NoteFoldStuck(host, bot, &kept)
 			}
-			return total, err
+			return total, false, err
 		}
 		drained := hookrecv.ParseDrainOutput(utf8lossy.String([]byte(text)))
 		r.NoteFoldStuck(host, bot, drained.StuckBytes)
@@ -420,7 +427,7 @@ func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, ho
 		for _, line := range drained.Lines {
 			ok, err := r.accept(ctx, bot, line, hookinbox.SourceRemote)
 			if err != nil {
-				return total, err
+				return total, false, err
 			}
 			if ok {
 				n++
@@ -430,7 +437,7 @@ func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, ho
 			r.Wake()
 		}
 		if _, err := r.exec(ctx, fence, ack); err != nil {
-			return total, err
+			return total, false, err
 		}
 		if drained.Status != nil {
 			now := rstime.Time{Instant: r.Clock.Now()}.ISOMillis()
@@ -444,10 +451,13 @@ func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, ho
 		}
 		total += n
 		if !drained.More {
-			return total, nil
+			return total, false, nil
+		}
+		if time.Duration(r.Clock.MonoNow()-start) >= 10*time.Second {
+			break
 		}
 	}
-	return total, errors.New("remote hook backlog remains after 64 batches")
+	return total, true, nil
 }
 
 func (r *Replayer) fetchBatch(ctx context.Context, fence ports.HostFence, claim, bot, root string) (string, error) {

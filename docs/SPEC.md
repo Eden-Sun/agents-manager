@@ -4127,9 +4127,9 @@ label = "foo@mac_builder"
 #### 11.4.3 daemon 端：狀態事件 → 讀 spool → 重放
 `events::handle_status` 在遠端 run 上多一步（per-bot 鎖內，與 HTTP hook 同一把）：
 1. 照舊更新 `agent_status`、推 WS。
-2. host ≠ local 且（`working → idle` 或 `→ blocked`）→ **drain**，每輪最多 64 批，每批獨立 claim、ack，剩餘留待下次掃描：
+2. host ≠ local 且（`working → idle` 或 `→ blocked`）→ **drain**，每批獨立 claim、ack。每批結束後檢查單調時鐘，累計滿 10 秒或完成 64 批即讓出 bot 鎖。已確認的筆數照常回傳，剩餘留待下次掃描，不算失敗；持鎖收集時仍回報尚未清空：
    - **claim**：把 `hook-spool.jsonl` **`mv` 成 `.claim`**（rename，原子）→ 併進 `.replaying`（尾巴沒換行先補一個）→ 刪 `.claim`。從上次確認的位元組位置取最多 128 筆完整記錄。
-     `hook-spool.d/*.json` 依檔名排序移進 `hook-spool.replaying/`，每批最多 32 檔，優先處理上次留下的檔。兩種來源合計以 512 KiB 為目標，單筆超過時分段取回，每段最多 512 KiB，拼完整才解析。claim 進行中新寫好的檔不在這次展開的 glob 裡，留到下一輪。
+     `hook-spool.d/*.json` 依檔名排序移進 `hook-spool.replaying/`，每批最多 32 檔，優先處理上次留下的檔。任一目錄中的 JSON 檔名含有 `[A-Za-z0-9_.-]` 以外字元時，原地保留、跳過並以 `AM_FOLD_STUCK <bytes>` 回報，繼續接收後面的檔案。兩種來源合計以 512 KiB 為目標，單筆超過時分段取回，每段最多 512 KiB，拼完整才解析。claim 進行中新寫好的檔不在這次展開的 glob 裡，留到下一輪。
      上一輪的 `.claim` 還在（併不進去）時**這一輪不摘新的 spool**：腳本沒有 `set -e`，直接 `mv` 會把那份唯一的副本無聲蓋掉（#500）。
      這種時候 claim 會多印一行 `AM_FOLD_STUCK <bytes>`（#501 複看）：腳本仍然 exit 0、收到的行數是 0，
      沒有這個標記的話 daemon 這邊一行 log 都不會有，而「hook 不再進來」跟「這顆 bot 很閒」長得一模一樣。

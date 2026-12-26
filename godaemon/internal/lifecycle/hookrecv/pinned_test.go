@@ -34,7 +34,7 @@ func TestSpoolScriptsPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	scan := ScanScript(".config/agents-manager")
-	pinScript(t, "claim", claim, "41d8ff76b77fc5cefbb3e0d2cfdff155210cda6a8812de584f300b36111e33ef")
+	pinScript(t, "claim", claim, "34400b4d575063280aaf0cf3b9e86e58a01bdf68cb447a003a1fe9a95def492c")
 	pinScript(t, "ack", ack, "b61086ea16ab09adc253ad39bc1a938a6b94a9c5a3dd3b1cec068712e2f3ca54")
 	pinScript(t, "scan", scan, "e3654a9e3002eaebae35dab4ff25fd93a5688407d289dca7996ea60c27af4f59")
 }

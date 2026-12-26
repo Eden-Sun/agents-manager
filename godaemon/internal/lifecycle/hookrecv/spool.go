@@ -119,14 +119,19 @@ else
   : > "$f.batch" || exit 1
 fi
 count=0
+invalid=
 : > "$f.files" || exit 1
 for g in "$rd"/*.json "$sd"/*.json; do
   [ -f "$g" ] || continue
   if [ "$more" = 1 ] || [ "$count" -ge 32 ]; then more=1; break; fi
+  name=${g##*/}
+  case "$name" in
+    *[!a-zA-Z0-9_.-]*)
+      if [ -z "$invalid" ]; then invalid=$(wc -c < "$g") || invalid=-1; fi
+      continue;;
+  esac
   bytes=$(wc -c < "$g") || exit 1
   if [ "$used" -gt 0 ] && [ $((used+bytes+1)) -gt "$limit" ]; then more=1; break; fi
-  name=${g##*/}
-  case "$name" in *[!a-zA-Z0-9_.-]*) exit 1;; esac
   dest="$rd/$name"
   if [ "$g" != "$dest" ]; then
     if [ -f "$dest" ]; then more=1; break; fi
@@ -137,6 +142,7 @@ for g in "$rd"/*.json "$sd"/*.json; do
   used=$((used+bytes+1))
   count=$((count+1))
 done
+if [ -n "$invalid" ]; then printf 'AM_FOLD_STUCK %s\n' "$invalid" >> "$f.batch" || exit 1; fi
 if [ -f "$f.claim" ]; then printf 'AM_FOLD_STUCK %s\n' "$(wc -c < "$f.claim" | tr -d ' ')" >> "$f.batch" || exit 1; fi
 if [ "$more" = 1 ]; then printf 'AM_MORE\n' >> "$f.batch" || exit 1; fi
 s="$d/hook-status.json"

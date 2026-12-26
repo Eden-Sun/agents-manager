@@ -398,3 +398,27 @@ func TestAckOnlyRemovesTheTransferredPrefix(t *testing.T) {
 		t.Fatal("lost, repeated or reordered records", len(got))
 	}
 }
+
+func TestUnexpectedSpoolFilenameDoesNotBlockLaterEvents(t *testing.T) {
+	for _, dir := range []string{"hook-spool.d", "hook-spool.replaying"} {
+		t.Run(dir, func(t *testing.T) {
+			r := newRemote(t)
+			sd := filepath.Join(r.dir, dir)
+			r.mkdir(sd)
+			bad := filepath.Join(sd, "a with\nnewline.json")
+			r.write(bad, "BAD\n")
+			r.write(filepath.Join(sd, "z.json"), "GOOD\n")
+			d := ParseDrainOutput(r.sh(claim(t)))
+			if d.StuckBytes == nil || *d.StuckBytes != 4 || !slices.Equal(d.Lines, []string{"GOOD"}) {
+				t.Fatal(d)
+			}
+			r.sh(ack(t))
+			if r.read(bad) != "BAD\n" {
+				t.Fatal("unexpected file changed")
+			}
+			if again := ParseDrainOutput(r.sh(claim(t))); again.StuckBytes == nil || len(again.Lines) != 0 {
+				t.Fatal(again)
+			}
+		})
+	}
+}
