@@ -2,7 +2,7 @@
 
 `agents-managerd.exe` is the Go daemon built natively for Windows. It stores its data in `%APPDATA%\agents-manager`, serves the web UI on `127.0.0.1:7788` and talks to herdr over a named pipe. The executable is unsigned. Physical Windows verification is limited; the `windows-preview` workflow builds the daemon and runs the Windows tests, the herdr tests with a real herdr, and smoke tests on a GitHub-hosted runner.
 
-**Where to get the Windows build.** Download `agents-managerd-v0.4.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide and the license. The release workflow smoke-tests `serve` without herdr before packaging.
+**Where to get the Windows build.** Download `agents-managerd-v0.5.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide, `LICENSE` and `THIRD_PARTY_NOTICES.md`. The release workflow smoke-tests `serve` without herdr before packaging.
 
 ## Install
 
@@ -65,7 +65,7 @@ Only this computer (`127.0.0.1`) can open the page by default.
 
 ## Updating on Windows
 
-**Upgrading from v0.3.3?** Follow the steps below. On first startup the Go daemon backs up schema 122 before upgrading directly to 126. Keep the backup and the old executable to roll back. See the [v0.4.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md).
+**Upgrading from v0.4.0, v0.3.3 or v0.3.2?** Follow the steps below. On first startup the daemon backs up the database before upgrading it from schema 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 129. Older versions cannot open the upgraded database, so keep the backup and the old executable to go back. See the [v0.5.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md).
 
 One-click updates of Agents Manager, herdr and the agent CLIs are not supported on Windows. To update manually:
 
