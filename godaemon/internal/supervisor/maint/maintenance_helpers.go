@@ -16,7 +16,7 @@ var Resources = []string{"rebuild", "restart"}
 var Exclusive = []string{"restart"}
 
 const (
-	EscalateAfterMins     int64  = 5
+	EscalateAfterMins     int64  = 1
 	EscalateBehindCommits uint64 = 3
 	EscalateEnv                  = "AM_MAINTENANCE_ESCALATE_MINS"
 	DefaultTTLSecs        int64  = 900

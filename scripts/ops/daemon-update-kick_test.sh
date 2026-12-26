@@ -587,6 +587,17 @@ teardown
 
 setup
 ci "$C3" success
+export STUB_BUN_SLEEP=2
+run >/dev/null & ROUND_CI=$!
+run >/dev/null & ROUND_TIMER=$!
+wait "$ROUND_CI"; wait "$ROUND_TIMER"
+export STUB_BUN_SLEEP=""
+check_eq "CI 與 timer 同時各起一輪：只建一次" "1" "$(count 'bun install' "$AGM_DIR/build.log" | tr -d ' ')"
+check_eq "CI 與 timer 同時各起一輪：只換一次" "1" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
+teardown
+
+setup
+ci "$C3" success
 printf 'preserve outside guard target\n' > "$ROOT/guard-target"
 ln -s "$ROOT/guard-target" "$AGM_DIR/daemon-update.lock.guard"
 run >/dev/null

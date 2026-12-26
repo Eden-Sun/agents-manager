@@ -6,6 +6,7 @@ import './deployWait.css'
 import { limitHitWhen } from '../lib/limitHitWhen'
 import { useT } from '../lib/i18n'
 import { useUserTimeZone } from '../lib/userTime'
+import { ConfirmDialog } from './ConfirmDialog'
 
 export function DeployWaitChip() {
   const t = useT()
@@ -14,6 +15,7 @@ export function DeployWaitChip() {
   const notify = useStore((s) => s.notify)
   const selectBot = useStore((s) => s.selectBot)
   const [open, setOpen] = useState(false)
+  const [confirmCall, setConfirmCall] = useState(false)
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const wrap = useRef<HTMLSpanElement>(null)
@@ -29,7 +31,10 @@ export function DeployWaitChip() {
   }, [open])
   useEffect(() => {
     if (!open) return
-    const close = (e: MouseEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false)
+    const close = (e: MouseEvent) => {
+      const at = e.target as Element
+      if (!wrap.current?.contains(at) && !at.closest('.confirm-backdrop')) setOpen(false)
+    }
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (pop.current?.contains(document.activeElement)) chip.current?.focus()
@@ -44,8 +49,12 @@ export function DeployWaitChip() {
   }, [open])
 
   if (!wait || wait.phase !== 'waiting' || wait.dismissed) return null
+  const callBlocker = wait.blockers.find((b) => b.why === 'call') ?? null
+  if (confirmCall && !callBlocker) setConfirmCall(false)
   const since = Date.parse(wait.since)
   const mins = Math.max(0, Math.floor((Number.isFinite(since) ? now - since : wait.waited_secs * 1000) / 60_000))
+  const label = t('更新 {commit} 已等 {mins} 分鐘，點開處理', { commit: wait.commit.slice(0, 8), mins })
+  const relaxesAt = limitHitWhen(wait.escalates_at, now)
   const run = async (what: () => Promise<DeployWait | null>, done: string) => {
     setBusy(true)
     try {
@@ -68,16 +77,16 @@ export function DeployWaitChip() {
         className="deploy-wait-chip"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={t('部署 {commit} 等換版窗口 {mins} 分鐘，點開調度', { commit: wait.commit.slice(0, 8), mins })}
-        title={wait.summary}
+        aria-label={label}
+        title={label}
         onClick={() => setOpen((o) => !o)}
       >
         {t('⏳ 部署等 {mins} 分', { mins })}
       </button>
       {open ? (
-        <div ref={pop} tabIndex={-1} className="deploy-wait-pop" role="dialog" aria-label={t('部署等換版窗口')}>
+        <div ref={pop} tabIndex={-1} className="deploy-wait-pop" role="dialog" aria-label={t('等著更新')}>
           <p>
-            {t.x('要上 {commit}，已等 {mins} 分鐘。', {
+            {t.x('更新 {commit} 已等 {mins} 分鐘。', {
               commit: <code>{wait.commit.slice(0, 8)}</code>,
               mins: <strong>{mins}</strong>,
             })}
@@ -108,27 +117,50 @@ export function DeployWaitChip() {
             </p>
           ) : null}
           <p className="deploy-wait-note">
-            {wait.user_escalated
-              ? t('已按「現在換版」：working 不再擋（它身上等回合結束才送的排隊訊息也不擋），正在送訊息、別人握著窗口、讀不到狀態照樣擋。')
-              : wait.escalates_at
-                ? t('沒動作的話約 {when} 自動放寬（working 不再擋）。', { when: limitHitWhen(wait.escalates_at, now) ?? '' })
-                : t('已自動放寬，只剩正在送訊息（或閒著的 bot 排隊訊息即將送出）、別人握著窗口或讀不到狀態在擋。')}
+            {wait.user_escalated && wait.interrupt_call
+              ? t('工作中的 bot 和這通電話都不再擋住更新。')
+              : !wait.user_escalated && relaxesAt
+                ? t('約 {when} 起，工作中的 bot 就不再擋住更新。', { when: relaxesAt })
+                : t('工作中的 bot 不再擋住更新。')}
           </p>
           <div className="deploy-wait-actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => void run(() => dismissDeployWait(wait.id), t('先等：部署照樣在等，到時候自動放寬'))}>
+            <button type="button" className="btn" disabled={busy} onClick={() => void run(() => dismissDeployWait(wait.id), t('好，等到可以更新時會自動更新'))}>
               {t('先等')}
             </button>
             <button
               type="button"
               className="btn primary"
-              disabled={busy || wait.user_escalated}
-              onClick={() => void run(() => escalateDeployWait(wait.id), t('已放寬這次部署：working 不再擋，下一次試窗口就換版'))}
+              disabled={busy || (wait.user_escalated && (!callBlocker || wait.interrupt_call))}
+              onClick={() => {
+                if (callBlocker && !wait.interrupt_call) {
+                  setConfirmCall(true)
+                  return
+                }
+                void run(() => escalateDeployWait(wait.id), t('好，會盡快更新'))
+              }}
             >
               {t('現在換版')}
             </button>
           </div>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={confirmCall}
+        danger
+        title={t('確認現在換版')}
+        body={<p>{t('「{bot}」正在通話，現在換版會中斷通話。', { bot: callBlocker?.name ?? '' })}</p>}
+        confirmLabel={t('仍要換版')}
+        cancelLabel={t('等掛斷再換')}
+        onDismiss={() => setConfirmCall(false)}
+        onCancel={() => {
+          setConfirmCall(false)
+          if (!wait.user_escalated) void run(() => escalateDeployWait(wait.id), t('通話結束後就更新'))
+        }}
+        onConfirm={() => {
+          setConfirmCall(false)
+          void run(() => escalateDeployWait(wait.id, true), t('會中斷通話並盡快更新'))
+        }}
+      />
     </span>
   )
 }

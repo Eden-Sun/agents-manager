@@ -117,6 +117,7 @@ type LocalAccountView interface {
 	BackgroundJobsKnown(runID RunID) (uint32, bool)
 	BackgroundJobsDuration(runID RunID) (BackgroundJobsDuration, bool)
 	DeployUserEscalated(approvalID string) bool
+	DeployUserInterruptCall(approvalID string) bool
 }
 
 type IncidentState interface {

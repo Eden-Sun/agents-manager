@@ -271,11 +271,12 @@ func TestOnlyAWindowThatWaitedPastTheThresholdStopsBlockingOnThinking(t *testing
 		t.Fatalf("working: %v", sf["working"])
 	}
 
-	id := approvedAgo(t, s, "ops", "rebuild", 2)
+	id := approvedAgo(t, s, "ops", "rebuild", 0)
+	execSQL(t, s, "UPDATE supervisor_approvals SET decided_at=? WHERE id=?", db.IsoIn(-20), id)
 	sf = safetyOf(t, s, nil, nil)
 	wantBool(t, "not yet escalated", sf["escalated"], false)
 	wantBool(t, "not yet safe", sf["safe"], false)
-	if w, _ := sf["waited_secs"].(int64); w < 120 {
+	if w, _ := sf["waited_secs"].(int64); w < 19 {
 		t.Fatalf("waited %v", sf["waited_secs"])
 	}
 	wantStr(t, "escalation approval", strOf(sf["escalation_approval_id"]), id)
@@ -524,7 +525,8 @@ func TestARefusedWindowSaysWhenTheApprovalEscalates(t *testing.T) {
 	s := shadowStore(t, "")
 	seedBotFor(t, s, "busy")
 	execSQL(t, s, "INSERT INTO runs (id,bot_id,state,agent_status,started_at) VALUES ('r-busy','busy','running','working',?)", db.Now())
-	ap := approvedAgo(t, s, "k8bw2f", "restart", 1)
+	ap := approvedAgo(t, s, "k8bw2f", "restart", 0)
+	execSQL(t, s, "UPDATE supervisor_approvals SET decided_at=? WHERE id=?", db.IsoIn(-20), ap)
 
 	_, err := deps(s).Acquire(context.Background(), acquireReq("restart", "k8bw2f", ap))
 	d := refusedDetail(t, err)

@@ -66,6 +66,11 @@ type Services struct {
 	Late      LateProof
 	History   CodexHistory
 	Store     *db.CoreStore
+	Typing    TypingStart
+}
+
+type TypingStart interface {
+	TypingStarts(ctx context.Context, bot ports.BotID) (allowed bool)
 }
 
 func (s Services) recognizers() Recognizers {

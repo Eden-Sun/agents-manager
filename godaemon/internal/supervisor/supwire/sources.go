@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
 )
 
 var ErrUnwired = errors.New("supervisor wiring: dependency not wired")
@@ -130,6 +131,9 @@ type Sources struct {
 
 	DeployBehind             func(ctx context.Context) (ports.DeployBehindInfo, error)
 	DeployUserEscalated      func(approvalID string) bool
+	DeployUserInterruptCall  func(approvalID string) bool
+	ActiveVoiceCall          func() (string, bool)
+	Typing                   maint.TypingView
 	ReleaseTriageHealthProbe func(ctx context.Context) (json.RawMessage, bool, error)
 	DueActionsSnapshot       func(ctx context.Context) (json.RawMessage, error)
 	QuotaSnapshot            func(ctx context.Context) (map[ports.QuotaKey]ports.QuotaSnapshot, error)

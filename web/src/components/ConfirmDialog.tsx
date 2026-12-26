@@ -22,6 +22,7 @@ export interface ConfirmDialogProps {
   width?: number
   onConfirm: () => void
   onCancel: () => void
+  onDismiss?: () => void
 }
 
 const FIRE_GUARD_MS = 800
@@ -42,6 +43,7 @@ export function ConfirmDialog({
   width = 360,
   onConfirm,
   onCancel,
+  onDismiss = onCancel,
 }: ConfirmDialogProps) {
   const t = useT()
   const titleId = useId()
@@ -67,9 +69,9 @@ export function ConfirmDialog({
     fn()
   }
 
-  const onCancelRef = useRef(onCancel)
+  const onDismissRef = useRef(onDismiss)
   useEffect(() => {
-    onCancelRef.current = onCancel
+    onDismissRef.current = onDismiss
   })
 
   useEffect(() => {
@@ -81,7 +83,7 @@ export function ConfirmDialog({
         if (dialog && e.target instanceof Node && !dialog.contains(e.target)) return
         e.preventDefault()
         e.stopPropagation()
-        onCancelRef.current()
+        onDismissRef.current()
       }
     }
     window.addEventListener('keydown', onKey, true)
@@ -95,7 +97,7 @@ export function ConfirmDialog({
   if (!open) return null
 
   return createPortal(
-    <div className="confirm-backdrop" role="presentation" onMouseDown={onCancel} onClick={(e) => e.stopPropagation()}>
+    <div className="confirm-backdrop" role="presentation" onMouseDown={onDismiss} onClick={(e) => e.stopPropagation()}>
       <div
         className="confirm-dialog"
         ref={dialogRef}

@@ -420,6 +420,25 @@ func TestARunExitAfterTurnAdmissionClosesTheNewTurn(t *testing.T) {
 	eq(t, status, "in_flight", "打字之前回合已 commit，run 結束的清理才看得到它")
 }
 
+func TestADirectSendIsMarkedAsTypingFromTheWindowCheckToTheRecord(t *testing.T) {
+	t.Parallel()
+	e := newOrchEnv(t, "claude")
+	e.client.setScreen("❯ \n")
+	typing := ""
+	e.o.d.BeginTyping = func(bot ports.BotID, _ ports.TurnID) func() {
+		typing = bot
+		return func() {
+			eq(t, len(e.sf.delivered), 1, "the mark ends only after the result is recorded")
+			typing = ""
+		}
+	}
+	e.o.beforeTyping = func(string) { eq(t, typing, "b") }
+	if _, err := e.o.Prompt(bg(), "b", "hi", "typed"); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, typing, "")
+}
+
 func TestAnAgmDispatchQueuesBehindAnInFlightTurnButAUserPromptStillGets409(t *testing.T) {
 	t.Parallel()
 	e := newOrchEnv(t, "codex")

@@ -120,6 +120,13 @@ func (d Deps) HeldLeases(ctx context.Context, owner *string) ([]map[string]any, 
 	return out, nil
 }
 
+func optional(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
 func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, owner *string) (map[string]any, error) {
 	bots, err := store.LiveBots(ctx, d.Store)
 	if err != nil {
@@ -133,8 +140,12 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 	blocked := []map[string]any{}
 	inFlight := []map[string]any{}
 	delivering := []map[string]any{}
+	calls := []map[string]any{}
 	unreadableList := []map[string]any{}
+	typing := false
+	botNames := make(map[string]string, len(bots))
 	for _, b := range bots {
+		botNames[b.ID] = b.Name
 		if slices.Contains(exclude, b.ID) {
 			continue
 		}
@@ -142,15 +153,23 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 			return nil, err
 		}
 		turn, err := store.DeliveryCriticalForBot(ctx, d.Store, b.ID)
-		switch {
-		case err != nil && ctx.Err() != nil:
+		if err != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		typed, isTyping := "", false
+		if d.Typing != nil {
+			typed, isTyping = d.Typing.Active(b.ID)
+		}
+		switch {
 		case err != nil:
 			slog.Warn("safety probe could not read this bot's delivery state", "bot", b.ID, "error", err)
 			unreadableList = append(unreadableList, map[string]any{"bot_id": b.ID, "name": b.Name})
 		case turn != nil:
 			delivering = append(delivering, map[string]any{"bot_id": b.ID, "name": b.Name, "turn_id": *turn})
+		case isTyping:
+			delivering = append(delivering, map[string]any{"bot_id": b.ID, "name": b.Name, "turn_id": optional(typed)})
 		}
+		typing = typing || isTyping
 		run, err := activeRun(ctx, d.Store, b.ID)
 		if err != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -194,13 +213,24 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 			heldByOthers++
 		}
 	}
+	if d.ActiveCall != nil {
+		if callBotID, ok := d.ActiveCall(); ok {
+			name, known := botNames[callBotID]
+			if !known {
+				name = callBotID
+			}
+			calls = append(calls, map[string]any{"bot_id": callBotID, "name": name})
+		}
+	}
 	esc, err := d.EscalationFor(ctx, approvalID)
 	if err != nil {
 		return nil, err
 	}
 	escalated := esc != nil && esc.Escalated
-	strict := len(working) == 0 && len(inFlight) == 0 && len(unreadableList) == 0
-	relaxed := escalated && len(delivering) == 0 && len(unreadableList) == 0 && heldByOthers == 0
+	allowCall := esc != nil && d.Account != nil && d.Account.DeployUserInterruptCall(esc.ApprovalID)
+	callBlocks := len(calls) > 0 && !allowCall
+	strict := len(working) == 0 && len(inFlight) == 0 && len(unreadableList) == 0 && !typing && !callBlocks
+	relaxed := escalated && len(delivering) == 0 && len(unreadableList) == 0 && heldByOthers == 0 && !callBlocks
 	queued := 0
 	for _, a := range open {
 		if a.Status == "queued" {
@@ -210,10 +240,12 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 	out := map[string]any{
 		"safe":                     strict || relaxed,
 		"escalated":                escalated,
+		"call_interrupt_allowed":   allowCall,
 		"waited_secs":              nil,
 		"escalation_approval_id":   nil,
 		"escalate_after_secs":      EscalateAfterSecs(),
 		"delivering":               delivering,
+		"calls":                    calls,
 		"held_leases":              held,
 		"owner":                    owner,
 		"working":                  working,

@@ -1,0 +1,30 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /tmp/x/work
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Warnings · 2 of 2 · Deprecation
+
+  `[features].web_search_request` is deprecated because
+  web search is enabled by default.
+  Set `web_search` to `"live"`, `"indexed"`, `"cached"`,
+  or `"disabled"` at the top level (or under a profile)
+  in config.toml if you want to override it.
+
+
+
+
+  k keep & next · esc dismiss & close · ^o copy

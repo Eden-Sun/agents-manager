@@ -74,6 +74,7 @@ type core struct {
 	turns      *eventbus.TurnBus
 	holds      *intents.Holds
 	phone      *voicecall.Phone
+	calls      *voicecall.Service
 	phoneHost  *phoneHost
 	claudeLive *claudelive.Baselines
 	turbo      *turboapply.Applier

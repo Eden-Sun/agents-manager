@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/limitbanner"
@@ -27,6 +28,8 @@ type NoticeDeps struct {
 	Banners *limitbanner.Table
 	Host    NoticeHost
 	Race    func(point, id string)
+	HeadsUp *HeadsUpRows
+	Now     func() time.Time
 }
 
 func CaptureCodexUsageNotices(ctx context.Context, d NoticeDeps, botID ports.BotID, expectedRun ports.RunID) error {
@@ -89,7 +92,15 @@ func CaptureCodexUsageNotices(ctx context.Context, d NoticeDeps, botID ports.Bot
 	}
 	headroom := limitbanner.StatusLineSaysHeadroom(text)
 	var marked error
+	if !grok {
+		if err := recordHeadsUp(ctx, d, *bot, *run, conv, text); err != nil {
+			return err
+		}
+	}
 	for _, notice := range notices {
+		if _, ok := screen.CodexHeadsUpWindow(notice); ok {
+			continue
+		}
 		limit := isLimit(notice)
 		var inFlight *db.Turn
 		if limit {

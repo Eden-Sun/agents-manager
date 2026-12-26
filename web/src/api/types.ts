@@ -395,6 +395,7 @@ export interface Run {
   agent_title: string | null
   status_line: string | null
   status: StatusInfo | null
+  codex_warnings?: number
   update_notice: string | null
   background_jobs?: number | null
   background_since?: string | null

@@ -155,6 +155,19 @@ func (s *Service) HangUp(botID string) {
 	}
 }
 
+func (s *Service) ActiveCall() (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	s.mu.Lock()
+	c := s.current
+	s.mu.Unlock()
+	if c == nil {
+		return "", false
+	}
+	return c.BotID, true
+}
+
 func (s *Service) release(c *Call) {
 	s.mu.Lock()
 	if s.current == c {

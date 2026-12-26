@@ -33,8 +33,9 @@ type Env struct {
 }
 
 type Wiring struct {
-	env  Env
-	memo *typedMemo
+	env    Env
+	memo   *typedMemo
+	Typing *delivery.TypingTracker
 
 	pace live.Pace
 
@@ -81,7 +82,7 @@ func Build(env Env) (*Wiring, error) {
 	if absent(rt.Clock, rt.BotLock, rt.BgTasks, rt.LocalFS, rt.DBContext, rt.RuntimeMeta) {
 		return nil, errors.New("sendwire.Build：RuntimeSet 的 Clock、BotLock、BgTasks、LocalFS、DBContext、RuntimeMeta 必填")
 	}
-	w := &Wiring{env: env, memo: &typedMemo{runs: map[ports.RunID]struct{}{}}, pace: live.DefaultPace()}
+	w := &Wiring{env: env, memo: &typedMemo{runs: map[ports.RunID]struct{}{}}, Typing: delivery.NewTypingTracker(rt.Clock.Now), pace: live.DefaultPace()}
 	var err error
 	hosts, runs, msgs := promptHosts{w}, promptRuns{w}, messageBridge{w}
 	maint, bridge := maintenance{w}, stopBridge{w}
@@ -104,7 +105,7 @@ func Build(env Env) (*Wiring, error) {
 		Clock: rt.Clock, Files: rt.LocalFS, Host: deliveryHost{w}, DeadPanes: deadPanes{w}, AgyScreen: agyScreen{w},
 		AgyInsert: w.AgyInsert, Resume: deliveryResume{w}, CwdPrompt: cwd, Notices: codexNotices{w},
 		Marker: paneMarker{w}, Guard: promptGuard{w}, AgyState: w.AgyInsert, Late: lateBridge{w}, History: codexHistory{w},
-		Store: env.Store,
+		Store: env.Store, Typing: typingStart{w},
 	}
 	if w.Prompts, err = prompt.NewPrompts(prompt.StoreDeps{
 		Store: env.Store, Clock: rt.Clock, Tasks: rt.BgTasks, Emit: env.Events, Turns: msgs, Owed: lazyOwed{w}, Images: agyImages{w}, Fast: env.Fast,
@@ -113,8 +114,8 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	if w.Queue, err = queue.New(queue.Deps{
-		OnPhone: env.Holds.OnPhone,
-		Store:   env.Store, Locks: rt.BotLock, Clock: rt.Clock, Tasks: rt.BgTasks, BootID: env.BootID,
+		OnPhone: env.Holds.OnPhone, BeginTyping: w.Typing.Begin,
+		Store: env.Store, Locks: rt.BotLock, Clock: rt.Clock, Tasks: rt.BgTasks, BootID: env.BootID,
 		Messages: msgs, Status: msgs, Maintenance: maint, Gates: queueGates{w}, Delivery: queueDelivery{w},
 		Owed: lazyOwed{w}, After: afterDelivery{w}, Runs: runHooks{w}, Quota: quotaHold{w}, Config: env.Config,
 	}); err != nil {
@@ -169,8 +170,8 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	if w.Orchestrator, err = prompt.NewOrchestrator(prompt.OrchestratorDeps{
-		OnPhone: env.Holds.OnPhone,
-		Store:   env.Store, Locks: rt.BotLock, Runs: runs, Prompts: w.Prompts, Guards: w.Guards, Resume: w.Resume,
+		OnPhone: env.Holds.OnPhone, BeginTyping: w.Typing.Begin,
+		Store: env.Store, Locks: rt.BotLock, Runs: runs, Prompts: w.Prompts, Guards: w.Guards, Resume: w.Resume,
 		Maintenance: maint, Owed: w.Owed, Interrupt: bridge, API: apiBots{w}, Ledger: ledgerIngest{w}, Shares: shares{w},
 		Handoffs: handoffs{w}, Wake: idleWake{w}, Attach: attachments{w}, Reply: replyComposer{w}, AgyInsert: w.AgyInsert,
 		KeepWarm: env.KeepWarm, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},

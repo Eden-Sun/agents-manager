@@ -1,6 +1,7 @@
 package codexstatus
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -10,6 +11,8 @@ import (
 )
 
 const footerTailLines = 8
+
+var warningSuffixes = []string{"warning · f2 to view", "warnings · f2 to view", "· f2", ""}
 
 type Footer struct {
 	Line           string
@@ -32,21 +35,59 @@ func ParseFooter(screen string) (Footer, bool) {
 }
 
 func withoutWarning(row string) string {
+	if head, _, ok := splitWarning(row); ok && head != "" {
+		return head
+	}
+	return row
+}
+
+func splitWarning(row string) (string, int, bool) {
 	i := strings.LastIndex(row, "⚠")
 	if i < 0 {
-		return row
+		return "", 0, false
 	}
 	head, tail := row[:i], row[i:]
 	counted, ok := strings.CutPrefix(tail, "⚠ ")
+	if !ok || (head != "" && !strings.HasSuffix(head, "  ")) {
+		return "", 0, false
+	}
+	n, rest, _ := strings.Cut(counted, " ")
+	if n == "" || !allASCIIDigits(n) || !slices.Contains(warningSuffixes, rest) {
+		return "", 0, false
+	}
+	count, err := strconv.Atoi(n)
+	if err != nil {
+		return "", 0, false
+	}
+	return strings.TrimRightFunc(head, unicode.IsSpace), count, true
+}
+
+func WarningCount(screen string) (int, bool) {
+	lines := composer.Lines(screen)
+	at, ok := composer.CodexComposerRow(lines)
 	if !ok {
-		return row
+		return 0, false
 	}
-	n, rest, ok := strings.Cut(counted, " ")
-	isWarning := ok && n != "" && allASCIIDigits(n) && (rest == "warning · f2 to view" || rest == "warnings · f2 to view")
-	if isWarning && strings.HasSuffix(head, "  ") {
-		return strings.TrimRightFunc(head, unicode.IsSpace)
+	count, warned, normal := 0, false, false
+	from := composer.CodexBoundary(lines, at)
+	for i := at + 1; from >= len(lines) && i < len(lines); i++ {
+		if strings.TrimSpace(composer.StripANSI(lines[i])) == "" {
+			from = i
+		}
 	}
-	return row
+	last := ""
+	for _, raw := range lines[min(from, len(lines)):] {
+		row := strings.TrimSpace(composer.StripANSI(raw))
+		if head, n, ok := splitWarning(row); ok {
+			count, warned, row = n, true, head
+		}
+		if row == "" {
+			continue
+		}
+		last = row
+		normal = normal || strings.Contains(row, "for shortcuts") || strings.HasPrefix(row, "← for agents")
+	}
+	return count, warned || normal || isModelRow(last)
 }
 
 func allASCIIDigits(s string) bool {

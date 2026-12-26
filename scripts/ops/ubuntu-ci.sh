@@ -221,14 +221,24 @@ rewrite_unposted_sha() {
     fi
 }
 
+posted_status_ok=0
 final_status() {
+    posted_status_ok=0
     if post_status "${sha}" "$1" "$2"; then
+        posted_status_ok=1
         if ! rewrite_unposted_sha "${sha}" remove; then
             rewrite_unposted_sha "${sha}" write "$1" "$2"
         fi
     else
         rewrite_unposted_sha "${sha}" write "$1" "$2"
     fi
+}
+
+kick_update_job() {
+    grep -Fqs 'daemon-update.now.json' "${DEPLOY_DIR}/bin/daemon-update-kick.sh" || return 0
+    XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" timeout -k 5 20 "${AGM_CI_SYSTEMCTL_BIN:-systemctl}" \
+        --user start --no-block com.agm.daemon-update.service 9>&- >> "${log}" 2>&1 ||
+        printf '==> [ubuntu-ci] 叫不起例行更新（不影響 CI 結果，5 分鐘的 timer 會接手）\n' >> "${log}"
 }
 
 json_str() {
@@ -616,6 +626,9 @@ printf '{"sha":"%s","state":"%s","rc":%s,"started":"%s","finished":"%s","log":"%
     "${sha}" "${state}" "${rc}" "${started}" "${finished}" "$(json_str "${log}")" "$(json_str "${desc}")" "${parts_json}" > "${CI_ROOT}/status.json"
 echo "${sha}" > "${CI_ROOT}/last-sha"
 finalized=1
+if [ "${state}" = success ] && [ "${posted_status_ok}" = 1 ]; then
+    kick_update_job
+fi
 
 ls -1t "${CI_ROOT}/logs"/*.log 2>/dev/null | tail -n "+$((KEEP_LOGS + 1))" | while IFS= read -r old; do
     rm -f -- "${old}"

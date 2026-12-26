@@ -60,14 +60,18 @@ func tsSQL(col string) string {
 
 const apiKindsSQL = "('claude-api','openai-api')"
 
-const deliveryCriticalPredicate = `(t.status IN ('queued','in_flight') AND ((t.status='queued' AND EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = c.bot_id
+const deliveryCriticalPredicate = `(t.status IN ('queued','in_flight') AND ((t.status='queued'
+                       AND COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', t.created_at), t.created_at) > strftime('%Y-%m-%dT%H:%M:%fZ','now','-60 seconds')
+                       AND EXISTS (SELECT 1 FROM runs r WHERE r.bot_id = c.bot_id
                        AND r.state IN ('starting','running','stopping') AND r.agent_status NOT IN ('blocked','working'))
                        AND NOT (t.quota_hold IS NOT NULL AND json_valid(t.quota_hold)
                          AND (json_extract(CASE WHEN json_valid(t.quota_hold) THEN t.quota_hold END, '$.until') IS NULL
                            OR COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(CASE WHEN json_valid(t.quota_hold) THEN t.quota_hold END, '$.until')),
                                        json_extract(CASE WHEN json_valid(t.quota_hold) THEN t.quota_hold END, '$.until'))
                                > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))))
-      OR (t.status='in_flight' AND t.delivery='pending' AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.id=c.bot_id AND b.kind IN ` + apiKindsSQL + `))
+      OR (t.status='in_flight' AND t.delivery='pending'
+          AND COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', t.created_at), t.created_at) > strftime('%Y-%m-%dT%H:%M:%fZ','now','-60 seconds')
+          AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.id=c.bot_id AND b.kind IN ` + apiKindsSQL + `))
       OR (t.status='in_flight' AND EXISTS (SELECT 1 FROM bots b WHERE b.id=c.bot_id AND b.kind IN ` + apiKindsSQL + `)
           AND EXISTS (SELECT 1 FROM runs r WHERE r.id=t.run_id AND r.state='running')
           AND t.created_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes'))))`
