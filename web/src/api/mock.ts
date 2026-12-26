@@ -761,6 +761,12 @@ export class MockTransport implements Transport {
   private replyIndex = 0
 
   constructor() {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('am-mock-out') === '1') {
+      const codex = this.quota.codex as Rec
+      codex.five_hour = { used_pct: 100, resets_at: inHours(0.9) }
+      const cc1 = this.quota['claude:cc1'] as Rec
+      cc1.five_hour = { used_pct: 100, resets_at: inHours(2) }
+    }
     const p: MockProject = {
       id: ulid('proj'),
       path: '/Users/me/project/agents-manager',

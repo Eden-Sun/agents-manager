@@ -123,7 +123,7 @@ test('each Codex cell owns its badge and detail; source clicks do not open or di
   }
   try {
     await act(async () => setQuotaExhausted('local|codex|work', true, 80))
-    assert.ok(document.querySelector('.quota-hp.codex.exhausted-mini > .quota-mini-open + .codex-reset-badge'))
+    assert.ok(document.querySelector('.quota-hp.codex.exhausted-mini > .quota-mini-open + .q-mini-countdown + .codex-reset-badge'))
   } finally {
     await act(async () => setQuotaExhausted('local|codex|work', false, null))
   }
@@ -151,24 +151,24 @@ test('reset windows use the user zone, round up and expire without negative coun
   const badge = () => document.querySelector<HTMLAnchorElement>('.codex-reset-badge')!
   await update(839, 'deadline')
   assert.equal(detail(), '即將重置 · 最晚 14 小時後（12/27 08:00）')
-  assert.equal(badge().textContent, '重置 ≤14h')
+  assert.equal(badge().textContent, '官方重置 ≤14h')
   assert.match(badge().title, /2026.*8:00/)
   assert.equal(badge().getAttribute('aria-label'), badge().title)
   await update(839)
   assert.equal(detail(), '即將重置 · 約 14 小時後（12/27 08:00）')
-  assert.equal(badge().textContent, '重置 約14h')
+  assert.equal(badge().textContent, '官方重置 約14h')
   for (const [minutes, expected] of [[0.1, '1 分鐘'], [60, '1 小時'], [2879, '48 小時'], [2880, '2 天'], [2881, '2 天 1 小時']] as const) {
     await update(minutes)
     assert.ok(detail()?.includes(`約 ${expected}後`))
   }
   for (const [minutes, expected] of [[35.1, '36m'], [60, '1h'], [2879, '48h'], [2880, '2d'], [3359, '2d8h']] as const) {
     await update(minutes, 'deadline')
-    assert.equal(badge().textContent, '重置 ≤' + expected)
+    assert.equal(badge().textContent, '官方重置 ≤' + expected)
   }
   for (const minutes of [0, -1]) {
     await update(minutes)
     assert.equal(detail(), '即將重置 · 預估時間已過，尚未確認')
-    assert.equal(badge().textContent, '即將重置')
+    assert.equal(badge().textContent, '官方即將重置')
   }
   await update(839)
   await act(async () => receiveCodexReset(null, () => {}))
@@ -198,8 +198,8 @@ test('English reset labels distinguish deadlines and estimates with consistent u
     const target_at = new Date(now + minutes * 60_000).toISOString()
     const deadline = resetCountdown({ target_at, kind: 'deadline' }, now)!
     const estimate = resetCountdown({ target_at, kind: 'estimate' }, now)!
-    assert.equal(deadline.badge, 'Reset ≤' + short)
-    assert.equal(estimate.badge, 'Reset ~' + short)
+    assert.equal(deadline.badge, 'Official reset ≤' + short)
+    assert.equal(estimate.badge, 'Official reset ~' + short)
     assert.ok(deadline.detail.startsWith('within ' + detail + ' (by '))
     assert.ok(estimate.detail.startsWith('in about ' + detail + ' ('))
   }

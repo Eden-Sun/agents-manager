@@ -91,6 +91,10 @@
   border-left-color: var(--border);
 }
 
+.quota-open > .quota-hp:last-child {
+  margin-right: 6px;
+}
+
 .quota-hp.focused {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -603,7 +607,26 @@
 
 .quota-hp.exhausted-mini {
   flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
   opacity: 0.55;
+}
+
+.quota-hp.exhausted-mini:has(> .q-mini-countdown) {
+  opacity: 1;
+}
+
+.quota-hp.exhausted-mini:has(> .q-mini-countdown) > .quota-mini-open {
+  opacity: 0.55;
+}
+
+.q-mini-countdown {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-dim);
+  white-space: nowrap;
 }
 
 .quota-mini-open {

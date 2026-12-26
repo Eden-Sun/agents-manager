@@ -719,6 +719,14 @@ function Gauge({
   const accessibleTitle = `${focused ? t('目前選取的 {title}', { title: withOff }) : withOff}${timeLeft}${poolAccessible}`
 
   const resetHint = entry.kind === 'codex' ? <CodexResetHint now={now} /> : null
+  const ownCountdown = (() => {
+    const rows = [...primaryRows, ...claudeSpecs].filter((r) => r.resetsAt && (msUntil(r.resetsAt, now) ?? 0) > 0)
+    const usedUpRows = rows.filter((r) => (r.pct !== null && r.pct === 0) || r.blocked)
+    const pool = usedUpRows.length ? usedUpRows : rows
+    if (!pool.length) return null
+    const pick = pool.reduce((best, r) => (!best || (usedUpRows.length ? r.resetsAt! > best : r.resetsAt! < best) ? r.resetsAt! : best), null as string | null)
+    return pick ? usedUpText(pick, now, t, lang === 'en') : null
+  })()
   if (exhausted) {
     const wk = weeklyRemainingOf(q)
     const miniTitle = wk !== null
@@ -738,6 +746,7 @@ function Gauge({
             </span>
           </span>
         </button>
+        {ownCountdown ? <span className="q-mini-countdown">{ownCountdown}</span> : null}
         {resetHint}
       </span>
     )

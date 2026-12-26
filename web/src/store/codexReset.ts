@@ -30,7 +30,7 @@ export function resetCountdown(window: CodexResetInfo['upcoming_window'], now: n
   if (!window) return null
   const left = msUntil(window.target_at, now)
   if (left === null) return null
-  if (left <= 0) return { detail: t('預估時間已過，尚未確認'), badge: t('即將重置') }
+  if (left <= 0) return { detail: t('預估時間已過，尚未確認'), badge: t('官方即將重置'), badgeShort: t('官方即將重置') }
   const hours = Math.ceil(left / 3600_000)
   const minutes = Math.ceil(left / 60_000)
   const days = Math.floor(hours / 24)
@@ -46,8 +46,8 @@ export function resetCountdown(window: CodexResetInfo['upcoming_window'], now: n
   const pad = (n: number) => String(n).padStart(2, '0')
   const time = `${pad(month)}/${pad(day)} ${pad(hour)}:${pad(minute)}`
   return window.kind === 'deadline'
-    ? { detail: t('最晚 {duration}後（{time}）', { duration, time }), badge: t('重置 ≤{short}', { short }) }
-    : { detail: t('約 {duration}後（{time}）', { duration, time }), badge: t('重置 約{short}', { short }) }
+    ? { detail: t('最晚 {duration}後（{time}）', { duration, time }), badge: t('官方重置 ≤{short}', { short }), badgeShort: t('官方 ≤{short}', { short }) }
+    : { detail: t('約 {duration}後（{time}）', { duration, time }), badge: t('官方重置 約{short}', { short }), badgeShort: t('官方 約{short}', { short }) }
 }
 
 function news(v: unknown): CodexResetInfo['latest'] {
