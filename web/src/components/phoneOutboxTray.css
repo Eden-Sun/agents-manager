@@ -200,3 +200,7 @@
   min-height: 44px;
   padding: 0;
 }
+
+.phone-outbox-n {
+  display: none;
+}
