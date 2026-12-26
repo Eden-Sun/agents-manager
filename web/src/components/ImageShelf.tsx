@@ -1,6 +1,6 @@
 import { useT } from '../lib/i18n'
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { DRAWER_QUERY, PHONE_LANDSCAPE_QUERY, TABLET_QUERY, useMediaQuery, usePhoneChat } from '../hooks/useMediaQuery'
 import { FileIcon } from './Attachments'
@@ -11,6 +11,7 @@ import { useStore } from '../store/store'
 import { OutboxFiles } from './OutboxFiles'
 import { useOutboxFiles } from './useOutboxFiles'
 import { MobilePreviewButton } from './MobilePreview'
+import { useMobilePreviewOpen } from '../store/mobilePreview'
 import './imageShelf.css'
 
 const OPEN_KEY = 'am.shelf.open'
@@ -211,6 +212,10 @@ export function ImageShelf() {
   const drop = useDropTarget(take)
 
   const count = items.length
+  const previewOpen = useMobilePreviewOpen() && !atBottom
+  const hideEmptyHelp = !atBottom && (previewOpen || outboxCount > 0)
+  const helpText = t('把檔案（圖片、PDF、log 都可以）拖到這裡先放著，換到想給的對話再拖（或點）進去。跨 bot、跨 project 都在，重新整理也還在，放進來 30 分鐘後自動清掉。')
+  const addHelpId = useId()
   const peekItem = peek ? (items.find((it) => it.key === peek.key) ?? null) : null
 
   return (
@@ -247,13 +252,20 @@ export function ImageShelf() {
             ) : null}
             <button
               type="button"
-              className="icon-btn shelf-add icon-tip"
+              className={`icon-btn shelf-add${hideEmptyHelp ? '' : ' icon-tip'}`}
               aria-label={t("加入檔案到暫存區")}
-              data-tip={t("加入檔案 · 暫存")}
+              aria-describedby={hideEmptyHelp ? addHelpId : undefined}
+              title={hideEmptyHelp ? helpText : undefined}
+              data-tip={hideEmptyHelp ? undefined : t("加入檔案 · 暫存")}
               onClick={() => picker.current?.click()}
             >
               ＋{}
             </button>
+            {hideEmptyHelp ? (
+              <span id={addHelpId} className="sr-only">
+                {helpText}
+              </span>
+            ) : null}
             {count > 0 ? (
               <button type="button" className="icon-btn shelf-clear icon-tip" aria-label={t("清空暫存區")} data-tip={t("清空 · 暫存")} onClick={clear}>
                 ✕
@@ -271,24 +283,24 @@ export function ImageShelf() {
               »
             </button>
           </div>
-          <div className="shelf-list" role="list">
-            {count === 0 ? (
-              <p className="shelf-empty">
-                {t('把檔案（圖片、PDF、log 都可以）拖到這裡先放著，換到想給的對話再拖（或點）進去。跨 bot、跨 project 都在，重新整理也還在，放進來 30 分鐘後自動清掉。')}
-              </p>
-            ) : (
-              items.map((it) => (
-                <ShelfCard
-                  key={it.key}
-                  item={it}
-                  sinkLabel={sink?.label ?? null}
-                  peek={peek?.key === it.key ? (peek.touch ? 'touch' : 'pointer') : 'off'}
-                  onPeekStart={startPeek}
-                  onPeekEnd={endPeek}
-                />
-              ))
-            )}
-          </div>
+          {count > 0 || !hideEmptyHelp ? (
+            <div className="shelf-list" role="list">
+              {count === 0 ? (
+                <p className="shelf-empty">{helpText}</p>
+              ) : (
+                items.map((it) => (
+                  <ShelfCard
+                    key={it.key}
+                    item={it}
+                    sinkLabel={sink?.label ?? null}
+                    peek={peek?.key === it.key ? (peek.touch ? 'touch' : 'pointer') : 'off'}
+                    onPeekStart={startPeek}
+                    onPeekEnd={endPeek}
+                  />
+                ))
+              )}
+            </div>
+          ) : null}
           {}
           {isPhone ? null : <OutboxFiles onCount={setOutboxCount} />}
           {drop.over ? (

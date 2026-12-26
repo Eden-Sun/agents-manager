@@ -216,6 +216,8 @@ export default {
   '關閉手機預覽': 'Close mobile preview',
   '開啟手機預覽': 'Open mobile preview',
   '鍵盤': 'Keyboard',
+  '鍵盤：開': 'Keyboard: on',
+  '鍵盤：關': 'Keyboard: off',
   '關閉 · 手機預覽': 'Close · Mobile preview',
   '手機預覽 · {size}': 'Mobile preview · {size}',
   '手機預覽': 'Mobile preview',

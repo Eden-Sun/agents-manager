@@ -243,6 +243,7 @@ export default {
   '捲到這則訊息': 'Scroll to this message',
   '{n} 秒': '{n} sec',
   '{n} 分': '{n} min',
+  '{n} 時': '{n} hr',
   '這個 Bot': 'this Bot',
   '將這個回合標記為失敗並解開輸入框（已進行 {duration}）。Bot 可能仍在執行。': 'Mark this turn as failed and unlock the input ({duration} elapsed). The Bot may still be running.',
   '強制中止 · 已 {duration}': 'Force-abandon · {duration} elapsed',
