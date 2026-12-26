@@ -1,5 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, click, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { StaleBundleBanner } from './StaleBundleBanner'
@@ -185,6 +187,23 @@ test('手機寬度先顯示 2 行與「還有 N 項」，點開後變「收合�
   } finally {
     window.matchMedia = origMatchMedia
   }
+})
+
+test('手機版面 CSS 置於畫面中間、限高 1/3、鍵盤開啟時跟隨 --vvh', () => {
+  const css = readFileSync(resolve(import.meta.dirname, 'staleBundleBanner.css'), 'utf8')
+  const phoneStart = css.indexOf('@media (width <= 640px)')
+  assert.ok(phoneStart > 0)
+  const phoneBlock = css.slice(phoneStart)
+  const bannerMatch = phoneBlock.match(/\.stale-bundle-banner\s*\{([^}]+)\}/)
+  assert.ok(bannerMatch)
+  const bannerBody = bannerMatch[1]
+  assert.match(bannerBody, /top:\s*50%;/)
+  assert.match(bannerBody, /transform:\s*translateY\(-50%\);/)
+  assert.match(bannerBody, /left:\s*12px;/)
+  assert.match(bannerBody, /right:\s*12px;/)
+  assert.match(bannerBody, /padding:\s*12px 14px;/)
+  assert.match(bannerBody, /max-height:\s*calc\(var\(--vvh, 100dvh\) \/ 3\);/)
+  assert.match(phoneBlock, /:root\[data-kb-open='1'\]\s*\.stale-bundle-banner\s*\{[^}]*top:\s*calc\(var\(--vvh, 100dvh\) \/ 2\);/)
 })
 
 async function until(pred: () => boolean, ms = 2000) {
