@@ -123,7 +123,7 @@ test('each Codex cell owns its badge and detail; source clicks do not open or di
   }
   try {
     await act(async () => setQuotaExhausted('local|codex|work', true, 80))
-    assert.ok(document.querySelector('.quota-hp.codex.exhausted-mini > .quota-mini-open + .q-mini-rows .q-usedup .codex-reset-badge'))
+    assert.ok(document.querySelector('.quota-hp.codex.exhausted-mini > .quota-mini-open + .q-mini-rows > .q-mini-badge > .codex-reset-badge'))
   } finally {
     await act(async () => setQuotaExhausted('local|codex|work', false, null))
   }
@@ -137,6 +137,16 @@ test('each Codex cell owns its badge and detail; source clicks do not open or di
   assert.equal(document.querySelector('.quota-hp.codex'), null)
   assert.equal(document.querySelector('.codex-reset-badge'), null)
   assert.equal(document.querySelector('.codex-reset-detail'), null)
+})
+
+test('short badge drops hours from two days on; a deadline rounds up', () => {
+  const now = Date.parse('2026-12-26T10:01:00.000Z')
+  const short = (kind: 'deadline' | 'estimate', minutes: number) => resetCountdown({ kind, target_at: new Date(now + minutes * 60_000).toISOString() }, now)?.badgeShort
+  assert.equal(short('deadline', 2879), '官方 ≤48h')
+  assert.equal(short('deadline', 2880), '官方 ≤2d')
+  assert.equal(short('deadline', 3359), '官方 ≤3d')
+  assert.equal(short('estimate', 3359), '官方 約2d')
+  assert.equal(short('deadline', 0), '官方即將')
 })
 
 test('reset windows use the user zone, round up and expire without negative countdowns', async () => {

@@ -4,8 +4,6 @@
   font-size: 10px;
   line-height: 1.1;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   text-decoration: none;
 }
 
@@ -17,9 +15,6 @@
   row-gap: 1px;
 }
 
-.quota-hp.exhausted-mini:has(.codex-reset-badge) { opacity: 1; }
-.quota-hp.exhausted-mini:has(.codex-reset-badge) .quota-mini-open { opacity: .55; }
-
 .codex-reset-source { white-space: nowrap; }
 .codex-reset-detail { display:block; margin-top:6px; font-size:11px; line-height:1.4; color:var(--text-dim); text-decoration:none; }
 .codex-reset-detail.upcoming { color:var(--warn, #d69a36); }
@@ -28,12 +23,10 @@
 .codex-reset-detail.upcoming .codex-reset-record { display:none; }
 .codex-reset-badge:hover, .codex-reset-detail:hover { text-decoration:underline; }
 @media (width <= 640px) {
-  .main-head .codex-reset-badge {
+  .main-head .codex-reset-badge,
+  .main-head .q-mini-badge .codex-reset-badge {
+    letter-spacing: -0.3px;
     font-size: 10px;
     line-height: 1.05;
-    max-width: 96px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 }

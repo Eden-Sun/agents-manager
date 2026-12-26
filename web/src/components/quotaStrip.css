@@ -392,13 +392,12 @@
 .q-usedup {
   position: relative;
   grid-column: 2 / 4;
-  min-width: 0;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.1;
+  letter-spacing: -0.2px;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .q-usedup::before {
@@ -415,6 +414,19 @@
 
 .q-usedup > * {
   position: relative;
+}
+
+.q-usedup > .q-usedup-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.q-usedup-time::before {
+  content: '↻';
+  font-size: 0.75em;
 }
 
 .q-claude {
@@ -438,6 +450,11 @@
   line-height: 1.25;
   color: var(--text-dim);
   flex: none;
+}
+
+.q-claude-out-time {
+  font-size: 11px;
+  color: var(--text);
 }
 
 .q-claude-head {
@@ -644,64 +661,27 @@
 
 .q-mini-rows {
   display: grid;
-  grid-template-columns: 13px 34px 14px;
+  grid-template-columns: minmax(16px, max-content) minmax(48px, 1fr);
   align-items: center;
-  row-gap: 2px;
-}
-
-.quota-hp.agy .q-mini-rows {
-  grid-template-columns: 13px 33px 14px;
+  row-gap: 3px;
 }
 
 .q-mini-rows .q-win {
   margin-right: 0;
 }
 
+.q-mini-rows .q-usedup {
+  grid-column: 2;
+}
+
 .q-mini-badge {
-  grid-column: 1 / 4;
-}
-
-.q-mini-badge::before {
-  left: 13px;
-  right: auto;
-  width: 48px;
-}
-
-.quota-hp.agy .q-mini-badge::before {
-  width: 47px;
+  display: flex;
+  grid-column: 1 / -1;
 }
 
 .q-mini-badge .codex-reset-badge {
-  display: block;
-  font-size: 9px;
-  color: color-mix(in srgb, var(--warn) 80%, var(--text));
-}
-
-@media (width <= 640px) {
-  .q-mini-rows {
-    grid-template-columns: 13px 24px 14px;
-  }
-
-  .quota-hp.agy .q-mini-rows {
-    grid-template-columns: 13px 22px 14px;
-  }
-
-  .quota-hp.exhausted-mini .q-usedup {
-    font-size: 7.5px;
-  }
-
-  .q-mini-badge::before {
-    left: 13px;
-    width: 38px;
-  }
-
-  .quota-hp.agy .q-mini-badge::before {
-    width: 36px;
-  }
-
-  .q-mini-badge .codex-reset-badge {
-    font-size: 7.5px;
-  }
+  font-size: 11px;
+  letter-spacing: -0.3px;
 }
 
 .quota-mini-open {

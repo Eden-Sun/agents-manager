@@ -18,7 +18,7 @@ export function CodexResetHint({ now, detail = false, short = false }: { now: nu
   const announcement = countdown ? `${t('即將重置')} · ${countdown.detail}` : t('即將重置')
   const target = countdown && info.upcoming_window ? fmtDateTime(Date.parse(info.upcoming_window.target_at), { dateStyle: 'medium', timeStyle: 'long' }) : ''
   const badgeLong = countdown?.badge ?? t('官方即將重置')
-  const badgeText = !detail && (short || phone || lang === 'en') ? (countdown?.badgeShort ?? badgeLong) : badgeLong
+  const badgeText = !detail && (short || phone || lang === 'en') ? (countdown?.badgeShort ?? t('官方即將')) : badgeLong
   const title = `${badgeText !== badgeLong ? `${badgeLong}\n` : ''}${stale ? t('資料過期') : upcoming ? t('即將重置（公告預告，尚未確認生效）') : t('Codex 重置紀錄')}${countdown ? `\n${countdown.detail} · ${target}` : ''}\n${t('個人額度仍以 /status 為準。')}\n${t('最近全域重置：{last}', { last })}\n${info.latest?.text ?? ''}\n${t('每 30 分鐘刷新；最後成功讀取：{time}', { time: fmtDateTime(new Date(info.checked_at)) })}\n${t('資料：codex-reset.com（第三方追蹤）')}`
   return <a className={`codex-reset-${detail ? 'detail' : 'badge'}${upcoming ? ' upcoming' : ''}${stale ? ' stale' : ''}`} href={info.source} target="_blank" rel="noopener noreferrer" title={title} aria-label={title}>
     {detail ? <>

@@ -148,6 +148,7 @@ const dict: Dict = {
   '{win} 用完': '{win} used up',
   '{win} {time} 重置': '{win} resets {time}',
   '{d}天{h}h': '{d}d{h}h',
+  '{d}天': '{d}d',
   '{win}被擋': '{win} blocked',
   '{when} 恢復': 'Restores {when}',
   '等下一回合跑得動': 'Waiting for next runnable turn',

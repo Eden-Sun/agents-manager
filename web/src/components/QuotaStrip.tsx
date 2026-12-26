@@ -455,6 +455,27 @@ function usedLeftText(left: number, t: ReturnType<typeof useT>): string {
   return fmtLeft(left)
 }
 
+function usedLeftShort(left: number, phone: boolean, t: ReturnType<typeof useT>): string {
+  const h = Math.floor(Math.ceil(left / 60_000) / 60)
+  if (!phone || h < 10) return usedLeftText(left, t)
+  return h < 24 ? `${h}h` : t('{d}天', { d: Math.floor(h / 24) })
+}
+
+function UsedUp({ resetsAt, now }: { resetsAt: string | null; now: number }) {
+  const t = useT()
+  const lang = useLang()
+  const phone = useMediaQuery(PHONE_QUERY)
+  const word = lang === 'en' ? 'Out' : t('用完')
+  const left = msUntil(resetsAt, now)
+  if (left === null || left <= 0) return <span className="q-usedup"><span>{word}</span></span>
+  return (
+    <span className="q-usedup timed">
+      <span className="q-usedup-word">{word} </span>
+      <span className="q-usedup-time">{usedLeftShort(left, phone, t)}</span>
+    </span>
+  )
+}
+
 function usedUpText(resetsAt: string | null, now: number, t: ReturnType<typeof useT>, shortEn = false): string {
   const left = msUntil(resetsAt, now)
   if (shortEn) return left === null || left <= 0 ? 'Out' : `Out ${usedLeftText(left, t)}`
@@ -464,14 +485,12 @@ function usedUpText(resetsAt: string | null, now: number, t: ReturnType<typeof u
 
 function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
   const t = useT()
-  const lang = useLang()
   const lv = stripLevel(spec.pct)
   const usedUp = spec.text === undefined && spec.pct !== null && (spec.pct === 0 || spec.blocked)
   const scale = !usedUp && spec.text === undefined && spec.pct !== null ? windowScale(spec.name, spec.resetsAt, now) : null
   const soonMin = !usedUp && spec.text === undefined && spec.pct !== null ? fiveHourSoonMinutes(spec.name, spec.resetsAt, now) : null
   const shownLabel = soonMin !== null ? `${soonMin}m` : scale?.unit && (spec.name === '7d' || spec.name === '週') ? scale.unit : spec.label
-  const shortEn = lang === 'en'
-  const longUsedUp = usedUp && shortEn ? usedUpText(spec.resetsAt, now, t) : null
+  const longUsedUp = usedUp ? usedUpText(spec.resetsAt, now, t) : null
   const rowTitle = longUsedUp ? (spec.title ? `${longUsedUp} · ${spec.title}` : longUsedUp) : spec.title
   return (
     <span className={`q-row ${lv}`} title={rowTitle}>
@@ -482,7 +501,7 @@ function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
       {spec.text !== undefined ? (
         <span className="q-usedup"><span>{spec.text}</span></span>
       ) : usedUp ? (
-        <span className="q-usedup"><span>{usedUpText(spec.resetsAt, now, t, shortEn)}</span></span>
+        <UsedUp resetsAt={spec.resetsAt} now={now} />
       ) : spec.pct === null ? (
         <>
           <u className="q-track" />
@@ -570,6 +589,7 @@ function Gauge({
 }) {
   const t = useT()
   const lang = useLang()
+  const phone = useMediaQuery(PHONE_QUERY)
   const q = useEntryQuota(entry)
   const now = useMinuteNow()
   const claudeExpiry = useClaudeExpiry(entry, host, now)
@@ -755,7 +775,7 @@ function Gauge({
     const left = msUntil(pickRow.resetsAt, now) ?? 0
     const label = windowText(pickRow.name as WindowName, t)
     return {
-      text: `↻${usedLeftText(left, t)}`,
+      text: usedLeftShort(left, phone, t),
       label,
       full: usedUpPick ? `${label} ${usedUpText(pickRow.resetsAt, now, t, lang === 'en')}` : `${label} ↻${usedLeftText(left, t)}`,
     }
@@ -788,10 +808,10 @@ function Gauge({
             {ownCountdown ? (
               <>
                 <span className="q-win">{ownCountdown.label}</span>
-                <span className="q-usedup"><span>{ownCountdown.text}</span></span>
+                <span className="q-usedup timed"><span className="q-usedup-time">{ownCountdown.text}</span></span>
               </>
             ) : null}
-            {miniResetHint ? <span className="q-usedup q-mini-badge">{miniResetHint}</span> : null}
+            {miniResetHint ? <span className="q-mini-badge">{miniResetHint}</span> : null}
           </span>
         ) : null}
       </span>
@@ -861,7 +881,7 @@ function Gauge({
                     <span className="q-claude-head">
                       <span>Claude</span>
                     </span>
-                    <span>{usedUpText(claudeLaterReset, now, t, lang === 'en')}</span>
+                    <span className="q-claude-out-time">{usedUpText(claudeLaterReset, now, t, lang === 'en')}</span>
                   </span>
                 ) : (
                   <span className="q-claude">

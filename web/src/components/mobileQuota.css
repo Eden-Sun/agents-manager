@@ -93,6 +93,20 @@
   }
 
   .main-head .q-usedup {
-    font-size: 8px;
+    font-size: 10px;
+    letter-spacing: -0.3px;
+  }
+
+  .main-head .quota-hp.agy .q-usedup {
+    letter-spacing: -0.5px;
+  }
+
+  .main-head .q-claude-out-time {
+    font-size: 10px;
+  }
+
+  .main-head .q-mini-rows {
+    grid-template-columns: minmax(14px, max-content) minmax(38px, 1fr);
+    row-gap: 2px;
   }
 }
