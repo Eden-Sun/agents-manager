@@ -83,10 +83,26 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 			"cat > \"$T\" <<'AM_MUSE_HOOKS_EOF'\n" + hooks +
 			"\nAM_MUSE_HOOKS_EOF\n[ ! -L \"$file\" ] && [ ! -d \"$file\" ] && mv -f \"$T\" \"./$file\")\n"
 	}
+	writeHelper := "am_write_file() {\n" +
+		"  _dst=\"$1\"\n  _mode=\"$2\"\n" +
+		"  _tmp=$(mktemp \"${_dst}.tmp.XXXXXX\") || return 1\n" +
+		"  cat > \"$_tmp\" || { rm -f \"$_tmp\"; return 1; }\n" +
+		"  chmod \"$_mode\" \"$_tmp\" || { rm -f \"$_tmp\"; return 1; }\n" +
+		"  if [ -f \"$_dst\" ] && [ ! -L \"$_dst\" ] && cmp -s \"$_tmp\" \"$_dst\"; then\n" +
+		"    chmod \"$_mode\" \"$_dst\" || { rm -f \"$_tmp\"; return 1; }\n" +
+		"    rm -f \"$_tmp\"\n" +
+		"    return 0\n" +
+		"  fi\n" +
+		"  if [ -d \"$_dst\" ]; then\n" +
+		"    rm -f \"$_tmp\"\n" +
+		"    return 1\n" +
+		"  fi\n" +
+		"  mv -f \"$_tmp\" \"$_dst\" || { rm -f \"$_tmp\"; return 1; }\n" +
+		"}\n"
 	script := "set -e\numask 077\nD=" + hosts.SHQuote(p.Dir) +
-		"\n" + makeDir + "chmod 700 \"$D\"\n" + permissions + "cat > \"$D/hook.sh\" <<'AM_HOOK_EOF'\n" + RemoteHookSH(d.remoteRoot()) +
-		"AM_HOOK_EOF\nchmod 700 \"$D/hook.sh\"\ncat > \"$D/claude-settings.json\" <<'AM_SETTINGS_EOF'\n" + string(settings) +
-		"\nAM_SETTINGS_EOF\nchmod 600 \"$D/claude-settings.json\"\n" + sigLine + museHooks + "KG=" + hosts.SHQuote(p.KillGuard) +
+		"\n" + makeDir + "chmod 700 \"$D\"\n" + permissions + writeHelper + "am_write_file \"$D/hook.sh\" 700 <<'AM_HOOK_EOF'\n" + RemoteHookSH(d.remoteRoot()) +
+		"AM_HOOK_EOF\nam_write_file \"$D/claude-settings.json\" 600 <<'AM_SETTINGS_EOF'\n" + string(settings) +
+		"\nAM_SETTINGS_EOF\n" + sigLine + museHooks + "KG=" + hosts.SHQuote(p.KillGuard) +
 		"\nKT=$(mktemp \"$KG.tmp.XXXXXX\")\ncat > \"$KT\" <<'AM_KILL_GUARD_EOF'\n" + d.Guard.Script() +
 		"AM_KILL_GUARD_EOF\nchmod 700 \"$KT\"\nmv -f \"$KT\" \"$KG\"\nprintf 'AM_INSTALLED\\n'\n"
 	out, err := d.sshExec(ctx, h, script)
