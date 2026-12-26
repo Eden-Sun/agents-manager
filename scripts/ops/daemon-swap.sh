@@ -878,6 +878,18 @@ wait_session_after_rollback() {
     return 1
 }
 
+abort_with_old_daemon() {
+    start "$OLD_ENGINE"; sleep 3
+    if wait_session_after_rollback; then
+        release_window "$1，沒換版" || true
+        exit 5
+    fi
+    log "ERROR: ${1}後舊 daemon 也沒起來，要人工處理（沒換版）"
+    write_last_attempt rollback_failed "${1}且舊 daemon 起不來"
+    release_window "$1" || true
+    exit 11
+}
+
 set_aside_failed_db() {
     local cand n=1 moved_wal=no moved_shm=no
     cand="$DB.failed-${SHA:0:8}-$(date +%Y%m%d-%H%M%S)"
@@ -1188,17 +1200,13 @@ DEST_EXISTED_BEFORE=no
 if [ "$DEST" = "$OLD_DEST" ]; then
     if ! PREV=$(mktemp "${DEST}.prev-$OLD-$(date +%Y%m%d-%H%M%S)-XXXXXX"); then
         log "ABORT: 建不出換下來的舊 binary 備份檔；把舊 daemon 起回來"
-        start "$OLD_ENGINE"; sleep 3
-        release_window "備份檔建立失敗，沒換版" || true
-        exit 5
+        abort_with_old_daemon "備份檔建立失敗"
     fi
     mv -f "$DEST" "$PREV"
 elif [ -f "$DEST" ]; then
     if ! PREV=$(mktemp "${DEST}.prev-$OLD-$(date +%Y%m%d-%H%M%S)-XXXXXX"); then
         log "ABORT: 建不出目標引擎既有 binary 備份檔；把舊 daemon 起回來"
-        start "$OLD_ENGINE"; sleep 3
-        release_window "備份檔建立失敗，沒換版" || true
-        exit 5
+        abort_with_old_daemon "備份檔建立失敗"
     fi
     cp -p "$DEST" "$PREV"
 fi
@@ -1213,16 +1221,12 @@ if ! install_new_binary; then
     elif [ -n "$PREV" ] && [ -f "$PREV" ]; then
         mv -f "$PREV" "$DEST" || true
     fi
-    start "$OLD_ENGINE"; sleep 3
-    release_window "新 binary 複製失敗，沒換版" || true
-    exit 5
+    abort_with_old_daemon "新 binary 複製失敗"
 fi
 if [ "$DEST" != "$OLD_DEST" ] && ! write_selector_engine "$TARGET_ENGINE"; then
     log "ABORT: 寫入 ${SELECTOR_FILE} 失敗；還原並把舊 daemon 起回來"
     restore_old_binary || true
-    start "$OLD_ENGINE"; sleep 3
-    release_window "寫入引擎選擇器失敗，沒換版" || true
-    exit 5
+    abort_with_old_daemon "寫入引擎選擇器失敗"
 fi
 ACTIVE_ENGINE="$TARGET_ENGINE"
 start "$TARGET_ENGINE"

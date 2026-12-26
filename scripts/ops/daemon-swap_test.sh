@@ -678,5 +678,28 @@ rc=$(run)
 check_eq "使用者明講要中斷通話時照換（rc=0）" "0" "$rc"
 teardown
 
+for broken in mktemp cp; do
+  for back in 1 ""; do
+    setup 10 10
+    export STUB_SESSION_OK_AFTER_ROLLBACK="$back"
+    rc=$(
+      mktemp() { case "$*" in *.prev-*) return 1 ;; esac; command mktemp "$@"; }
+      cp() { case "$*" in *.new.*) return 1 ;; esac; command cp "$@"; }
+      export -f "${broken?}"
+      run
+    )
+    check_eq "停機後 ${broken} 失敗：舊 daemon 有起回舊 binary" "old-binary" "$(cat "$AGM_DIR/started-binary.log")"
+    check "停機後 ${broken} 失敗：歸還窗口" "lease release restart" "$AGM_DIR/calls.log"
+    if [ -n "$back" ]; then
+      check_eq "停機後 ${broken} 失敗、舊 daemon 起得來（rc=5）" "5" "$rc"
+    else
+      check_eq "停機後 ${broken} 失敗、舊 daemon 起不來（rc=11）" "11" "$rc"
+      check "停機後 ${broken} 失敗、起不來有明講" "舊 daemon 也沒起來" "$SWAP_LOG"
+      check_eq "停機後 ${broken} 失敗、起不來記進上次嘗試" "rollback_failed" "$(last_attempt .outcome)"
+    fi
+    teardown
+  done
+done
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
