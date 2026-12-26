@@ -18,6 +18,7 @@ import (
 
 const (
 	MaxInFlight     = 2
+	MaxPending      = 64
 	FailureCooldown = 120 * time.Second
 
 	sqlMessage = "SELECT role, content, incomplete, rewound_at, source FROM messages WHERE id = ?"
@@ -72,6 +73,32 @@ func (p *Pretranslator) Run(ctx context.Context) {
 	defer p.rx.Close()
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	queue := make(chan string, MaxPending)
+	defer close(queue)
+	for range MaxInFlight {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case id, ok := <-queue:
+					if !ok {
+						return
+					}
+					func() {
+						defer func() {
+							if v := recover(); v != nil {
+								slog.Error("message pretranslate panicked", "message", id, "panic", v, "stack", string(debug.Stack()))
+							}
+						}()
+						p.Pretranslate(ctx, id)
+					}()
+				}
+			}
+		}()
+	}
 	for {
 		ev, err := p.rx.Recv(ctx)
 		var lagged *eventbus.LaggedError
@@ -87,16 +114,10 @@ func (p *Pretranslator) Run(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer func() {
-				if v := recover(); v != nil {
-					slog.Error("message pretranslate panicked", "message", id, "panic", v, "stack", string(debug.Stack()))
-				}
-			}()
-			p.Pretranslate(ctx, id)
-		}()
+		select {
+		case queue <- id:
+		default:
+		}
 	}
 }
 
@@ -141,10 +162,6 @@ func (p *Pretranslator) Pretranslate(ctx context.Context, id string) {
 	if !t.AutoOn(ctx) || p.coolingDown() {
 		return
 	}
-	m, ok := p.load(ctx, id)
-	if !ok || !Eligible(m.role, m.content, m.incomplete != 0, m.rewoundAt != nil, m.source, t.Worth) {
-		return
-	}
 	select {
 	case p.slots <- struct{}{}:
 	case <-ctx.Done():
@@ -152,6 +169,10 @@ func (p *Pretranslator) Pretranslate(ctx context.Context, id string) {
 	}
 	defer func() { <-p.slots }()
 	if p.coolingDown() || !t.AutoOn(ctx) {
+		return
+	}
+	m, ok := p.load(ctx, id)
+	if !ok || !Eligible(m.role, m.content, m.incomplete != 0, m.rewoundAt != nil, m.source, t.Worth) {
 		return
 	}
 	_, e := t.Translate(ctx, id, m.content)

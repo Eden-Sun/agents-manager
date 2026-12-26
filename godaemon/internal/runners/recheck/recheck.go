@@ -17,11 +17,12 @@ import (
 )
 
 const (
-	DrainBudget   = 4 * time.Second
-	HookWait      = 5 * time.Second
-	ReconcileWait = 10 * time.Second
-	LockWait      = 5 * time.Second
-	tick          = 100 * time.Millisecond
+	DrainBudget       = 4 * time.Second
+	HookWait          = 5 * time.Second
+	ReconcileWait     = 10 * time.Second
+	LockWait          = 5 * time.Second
+	MaxReconcileTasks = 8
+	tick              = 100 * time.Millisecond
 )
 
 const queuedSQL = "SELECT EXISTS(SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE c.bot_id=? AND t.status='queued')"
@@ -84,16 +85,17 @@ type Result struct {
 }
 
 type Runner struct {
-	d        Deps
-	mu       sync.Mutex
-	checking map[string]struct{}
+	d              Deps
+	mu             sync.Mutex
+	checking       map[string]struct{}
+	reconcileSlots chan struct{}
 }
 
 func New(d Deps) (*Runner, error) {
 	if d.Store == nil || d.Locks == nil || d.Tasks == nil || d.Lifetime == nil || d.Host == nil || d.Observer == nil || d.Warnings == nil || d.Jobs == nil {
 		return nil, errors.New("recheck.New：Deps 的欄位全部必填")
 	}
-	return &Runner{d: d, checking: map[string]struct{}{}}, nil
+	return &Runner{d: d, checking: map[string]struct{}{}, reconcileSlots: make(chan struct{}, MaxReconcileTasks)}, nil
 }
 
 func (r *Runner) claim(bot string) (func(), bool) {
@@ -251,8 +253,15 @@ func (r *Runner) hooksSettled(ctx context.Context, bot string) (bool, error) {
 }
 
 func (r *Runner) usualFlows(ctx context.Context, host string, run db.Run, turn *string) {
+	select {
+	case r.reconcileSlots <- struct{}{}:
+	default:
+		slog.Info("recheck: reconcile concurrency limit reached; skipping background pass", "host", host)
+		return
+	}
 	done := make(chan struct{})
 	r.d.Tasks.Go(r.d.Lifetime, "recheck-reconcile", func(ctx context.Context) {
+		defer func() { <-r.reconcileSlots }()
 		defer close(done)
 		if err := r.d.Host.ReconcileHost(ctx, host); err != nil {
 			slog.Warn("recheck: reconcile pass failed", "host", host, "error", err)

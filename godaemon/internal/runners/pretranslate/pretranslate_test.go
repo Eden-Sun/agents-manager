@@ -26,14 +26,15 @@ INSERT INTO conversations (id,bot_id,created_at) VALUES ('c','b','t');`
 type call struct{ id, content string }
 
 type fakeTranslator struct {
-	mu      sync.Mutex
-	auto    bool
-	autoSeq []bool
-	calls   []call
-	result  *apierr.Error
-	block   chan struct{}
-	active  int
-	peak    int
+	mu         sync.Mutex
+	auto       bool
+	autoSeq    []bool
+	calls      []call
+	result     *apierr.Error
+	block      chan struct{}
+	active     int
+	peak       int
+	worthCalls int
 }
 
 func (f *fakeTranslator) AutoOn(context.Context) bool {
@@ -47,7 +48,12 @@ func (f *fakeTranslator) AutoOn(context.Context) bool {
 	return f.auto
 }
 
-func (f *fakeTranslator) Worth(content string) bool { return content != zh }
+func (f *fakeTranslator) Worth(content string) bool {
+	f.mu.Lock()
+	f.worthCalls++
+	f.mu.Unlock()
+	return content != zh
+}
 
 func (f *fakeTranslator) Translate(_ context.Context, id, content string) (map[string]any, *apierr.Error) {
 	f.mu.Lock()
@@ -76,6 +82,12 @@ func (f *fakeTranslator) n() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return len(f.calls)
+}
+
+func (f *fakeTranslator) worthN() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.worthCalls
 }
 
 type env struct {
@@ -296,5 +308,49 @@ func TestPretranslateConstants(t *testing.T) {
 	t.Parallel()
 	if MaxInFlight != 2 || FailureCooldown != 120*time.Second {
 		t.Fatal("pretranslate constants drifted")
+	}
+}
+
+func TestRunBoundsWaitingGoroutinesAndMessageLoads(t *testing.T) {
+	e := setup(t, true)
+	e.f.block = make(chan struct{})
+	const total = 100
+	ids := make([]string, total)
+	for i := range total {
+		id := "m-burst-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		ids[i] = id
+		e.insert(id, "assistant", en, 0, false, "transcript")
+	}
+	ctx, cancel := context.WithCancel(e.ctx)
+	done := make(chan struct{})
+	go func() {
+		e.p.Run(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for e.bus.Listeners() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	for _, id := range ids {
+		if err := e.bus.Emit(e.ctx, eventbus.KindMessageAdded, map[string]any{"message": map[string]any{"id": id}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for e.f.n() < MaxInFlight && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if got := e.f.worthN(); got > MaxInFlight {
+		cancel()
+		close(e.f.block)
+		<-done
+		t.Fatalf("loaded and checked %d messages while only %d slots are available", got, MaxInFlight)
+	}
+	cancel()
+	close(e.f.block)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not exit on shutdown")
 	}
 }
