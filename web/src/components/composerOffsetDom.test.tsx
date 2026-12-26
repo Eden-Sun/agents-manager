@@ -17,7 +17,12 @@ after(async () => {
 const offset = () => document.documentElement.style.getPropertyValue('--composer-bottom-offset')
 
 test('切到終端再切回對話：輸入區高度變數跟著新的輸入區重新量', async () => {
-  mockApi(sharedMock)
+  mockApi({
+    upload: (...args) => sharedMock.upload(...args),
+    request: (method, path, body) => (method === 'GET' && /\/bots\/[^/]+\/messages(?:\?|$)/.test(path)
+      ? Promise.resolve({ messages: [], has_more: false })
+      : sharedMock.request(method, path, body)),
+  })
   await useStore.getState().refreshState()
   const bot = useStore.getState().bots[0]
   assert.ok(bot)
