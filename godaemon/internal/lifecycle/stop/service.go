@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -111,6 +112,7 @@ type Service struct {
 	settle *runstate.Settler
 
 	mu      sync.Mutex
+	retries turnctl.Retries
 	ledger  map[ports.BotID][]pending
 	holds   map[ports.BotID]time.Time
 	echoes  map[ports.BotID]InterruptedTurn

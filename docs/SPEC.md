@@ -1938,7 +1938,7 @@ abort 之後照常 flush 出去（但先照下一段等寬限）。要取消排�
 **送出之後結果寫不回去**（#149）：prompt 的副作用做完——打字送出、交給 `agent.prompt`、或 herdr 明確拒收（`agent_blocked`）——之後，
 把結果寫回那一筆回合（`mark_delivery`；拒收是收成 failed＋說明，同一個交易）是唯一的一步，寫不進去**不吞**。跟打斷、run 結束欠著的收尾（#147／#156）同一套，
 在 `lifecycle::owed_delivery`：
-- 不重送、也不回普通的成功：記成欠著、排定時重試（1 秒起、約四分鐘），直接送的回 `503 delivery_state_uncommitted`（`delivery` 是看到的結果、
+- 不重送、也不回普通的成功：記成欠著、排定時重試（送達與打斷各自每顆 bot 一個工作，1 秒起、最長間隔 120 秒，直到補上、失效或 daemon 停止），直接送的回 `503 delivery_state_uncommitted`（`delivery` 是看到的結果、
   `sent` 講字有沒有進去），排隊的 flush 回錯誤。watchdog 照樣掛（字真的送出去了，它們每一步都重讀 DB）。
 - 結清的路：這顆 bot 的下一則 prompt（同一個 `client_request_id` 的重試也是——冪等那條路因此拿到寫好的結果；還沒寫成就再回同一個 503，
   不回 `pending`）、下一則回合 hook（先補再對回合，拒收的那一筆不會被別句的回覆認領）、定時重試。只寫記下的那一筆、從不再送，

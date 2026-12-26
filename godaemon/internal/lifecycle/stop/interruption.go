@@ -24,8 +24,6 @@ const (
 	escLogSlack          = time.Second
 )
 
-var retryDelays = []time.Duration{1 * time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second, 120 * time.Second}
-
 type KeyFate int
 
 const (
@@ -204,7 +202,6 @@ func (s *Service) SettleLocked(ctx context.Context, bot ports.BotID, evidence Ev
 	var failed error
 	for _, p := range s.pending(bot) {
 		if err := s.settleOne(ctx, bot, p, evidence); err != nil {
-			slog.Warn("欠著的收尾還是寫不進去", "bot", bot, "turn", p.turnID, "error", err)
 			if failed == nil {
 				failed = err
 			}
@@ -647,19 +644,9 @@ func (s *Service) adoptLandedSendNow(ctx context.Context, botID, turnID string) 
 }
 
 func (s *Service) scheduleRetry(bot ports.BotID) {
-	s.d.Tasks.Go(context.Background(), "interrupt-settle-retry", func(ctx context.Context) {
-		for _, delay := range retryDelays {
-			if s.d.Clock.Sleep(ctx, delay) != nil || ctx.Err() != nil {
-				return
-			}
-			if !slices.ContainsFunc(s.pending(bot), func(p pending) bool { return p.stage == owedStage || p.escAt != nil }) {
-				return
-			}
-			if err := s.settleRetry(ctx, bot); err != nil {
-				slog.Warn("打斷的收尾還是寫不進去；稍後再試", "bot", bot, "error", err)
-			}
-		}
-	})
+	s.retries.Schedule(s.d.Tasks, s.d.Clock, "interrupt-settle-retry", bot, func() bool {
+		return slices.ContainsFunc(s.pending(bot), func(p pending) bool { return p.stage == owedStage || p.escAt != nil })
+	}, s.settleRetry)
 }
 
 func uncommittedInterrupt(run ports.RunID, turn ports.TurnID, cause error) *ports.LcError {
