@@ -118,6 +118,10 @@ func (c *fencedHerdr) WorkspaceCreate(cwd, label string, env any) (herdr.Workspa
 	return herdr.WorkspaceInfo{WorkspaceID: w.ID, Label: optional(w.Label)}, paneInfo(p), nil
 }
 
+func (c *fencedHerdr) WorkspaceClose(workspaceID string) error {
+	return c.port.WorkspaceClose(c.ctx, c.fence, c.session, workspaceID)
+}
+
 func (c *fencedHerdr) TabCreate(workspaceID, cwd, label string, env any) (herdr.PaneInfo, error) {
 	vars, err := paneEnv(env)
 	if err != nil {

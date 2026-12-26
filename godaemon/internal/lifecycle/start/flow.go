@@ -590,6 +590,15 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		}
 		if session != "default" {
 			if _, err := s.exec(ctx, sqlProjectWorkspace, ws.WorkspaceID, project.ID); err != nil {
+				closer := client
+				if bound, ok := client.(ContextBound); ok {
+					closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+					defer cancel()
+					closer = bound.Within(closeCtx)
+				}
+				if closeErr := closer.WorkspaceClose(ws.WorkspaceID); closeErr != nil {
+					slog.Warn("could not close workspace after recording on project failed", "workspace_id", ws.WorkspaceID, "project_id", project.ID, "error", closeErr)
+				}
 				return "", "", "", up(err)
 			}
 		}
