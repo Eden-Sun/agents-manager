@@ -149,7 +149,7 @@ func TestTheDrainScriptsRejectUnsafeIDs(t *testing.T) {
 
 func TestTheClaimScriptNeverDeletesTheSpoolItJustRead(t *testing.T) {
 	s, a := claim(t), ack(t)
-	if !strings.Contains(s, `cat "$f.replaying"`) || strings.Contains(s, `rm -f "$f.replaying"`) || !strings.Contains(s, `rm -f "$s"`) {
+	if !strings.Contains(s, `tail -c "+$((offset+1))" "$f.replaying"`) || strings.Contains(s, `rm -f "$f.replaying"`) || !strings.Contains(s, `mv "$s" "$s.replaying"`) {
 		t.Fatal(s)
 	}
 	if !strings.Contains(a, `rm -f "$d/hook-spool.jsonl.replaying"`) || strings.Contains(a, "cat ") {
@@ -355,5 +355,46 @@ func TestTheRemoteClaimScriptKeepsALineAppendedInsideTheWindow(t *testing.T) {
 	}
 	if again := r.sh(claim(t)); !strings.Contains(again, "LATE") || strings.Contains(again, "OLD") {
 		t.Fatal(again)
+	}
+}
+
+func TestAckOnlyRemovesTheTransferredPrefix(t *testing.T) {
+	r := newRemote(t)
+	sd, rd := filepath.Join(r.dir, "hook-spool.d"), filepath.Join(r.dir, "hook-spool.replaying")
+	r.mkdir(sd)
+	r.mkdir(rd)
+	want := []string{}
+	for i := range 9 {
+		value := strings.Repeat(string(rune('A'+i)), 200<<10)
+		want = append(want, value)
+		if i < 5 {
+			continue
+		}
+		dir := sd
+		if i < 7 {
+			dir = rd
+		}
+		r.write(filepath.Join(dir, value[:1]+".json"), value+"\n")
+	}
+	r.write(r.spool, strings.Join(want[:5], "\n")+"\n")
+	var got []string
+	for range 12 {
+		first := r.sh(claim(t))
+		if len(first) > 1<<20 {
+			t.Fatal("unbounded transfer", len(first))
+		}
+		again := r.sh(claim(t))
+		if first != again {
+			t.Fatal("retry changed the batch")
+		}
+		d := ParseDrainOutput(again)
+		if len(d.Lines) == 0 {
+			break
+		}
+		got = append(got, d.Lines...)
+		r.sh(ack(t))
+	}
+	if !slices.Equal(got, want) {
+		t.Fatal("lost, repeated or reordered records", len(got))
 	}
 }

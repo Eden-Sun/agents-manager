@@ -24,11 +24,13 @@ const (
 	DrainRetry    = 2 * time.Second
 	ScanEvery     = 30 * time.Second
 	drainGateKeep = 600 * time.Second
+	BatchBytes    = 512 << 10
 	MaxSpoolLine  = 8 * 1024 * 1024
 )
 
 type Drained struct {
 	Lines      []string
+	More       bool
 	Status     *string
 	StuckBytes *int64
 }
@@ -38,6 +40,10 @@ func ParseDrainOutput(output string) Drained {
 	all := lines(output)
 	for i, line := range all {
 		l := strings.TrimSpace(line)
+		if l == "AM_MORE" {
+			out.More = true
+			continue
+		}
 		if l == statusMarker {
 			out.Status = nonEmpty(strings.TrimSpace(strings.Join(all[i+1:], "\n")))
 			break
@@ -73,34 +79,83 @@ func ClaimScript(botID, root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "umask 077\n" +
-		"d=" + dir + "\n" +
-		"f=\"$d/hook-spool.jsonl\"\n" +
-		"am_fold() { [ -f \"$f.claim\" ] || return 0; " +
-		"if [ -s \"$f.replaying\" ] && [ -n \"$(tail -c 1 \"$f.replaying\")\" ]; then printf '\\n' >> \"$f.replaying\"; fi; " +
-		"cat \"$f.claim\" >> \"$f.replaying\" && rm -f \"$f.claim\"; }\n" +
-		"am_fold\n" +
-		"if [ -f \"$f\" ] && [ ! -f \"$f.claim\" ]; then mv \"$f\" \"$f.claim\" && am_fold; fi\n" +
-		"if [ -f \"$f.claim\" ]; then printf '" + foldStuckMarker + " %s\\n' \"$(wc -c < \"$f.claim\" | tr -d ' ')\"; fi\n" +
-		"if [ -f \"$f.replaying\" ]; then cat \"$f.replaying\"; fi\n" +
-		"sd=\"$d/hook-spool.d\"\n" +
-		"rd=\"$d/hook-spool.replaying\"\n" +
-		"mkdir -p \"$rd\" 2>/dev/null || printf '" + foldStuckMarker + " %s\\n' 0\n" +
-		"if [ -d \"$sd\" ]; then\n" +
-		"find \"$sd\" -type f -name '.tmp.*' -mtime +0 -exec rm -f {} \\; 2>/dev/null\n" +
-		"for g in \"$sd\"/*.json; do\n" +
-		"[ -f \"$g\" ] || continue\n" +
-		"mv \"$g\" \"$rd/\" || printf '" + foldStuckMarker + " %s\\n' \"$(wc -c < \"$g\" | tr -d ' ')\";\n" +
-		"done\n" +
-		"fi\n" +
-		"if [ -d \"$rd\" ]; then\n" +
-		"for g in \"$rd\"/*.json; do\n" +
-		"[ -f \"$g\" ] || continue\n" +
-		"cat \"$g\"\n" +
-		"done\n" +
-		"fi\n" +
-		"s=\"$d/hook-status.json\"\n" +
-		"if [ -f \"$s\" ]; then printf '\\n" + statusMarker + "\\n'; cat \"$s\"; rm -f \"$s\"; fi\n", nil
+	return "umask 077\nd=" + dir + "\n" + `
+export LC_ALL=C
+f="$d/hook-spool.jsonl"
+rd="$d/hook-spool.replaying"
+sd="$d/hook-spool.d"
+mkdir -p "$rd" || exit 1
+if [ ! -f "$f.replaying" ]; then rm -f "$f.offset" || exit 1; fi
+am_fold() {
+  [ -f "$f.claim" ] || return 0
+  if [ ! -e "$f.replaying" ]; then chmod 600 "$f.claim" && mv "$f.claim" "$f.replaying"; return; fi
+  if [ -s "$f.replaying" ] && [ -n "$(tail -c 1 "$f.replaying")" ]; then printf '\n' >> "$f.replaying" || return 1; fi
+  cat "$f.claim" >> "$f.replaying" && rm -f "$f.claim"
+}
+am_fold
+if [ -f "$f" ] && [ ! -f "$f.claim" ]; then mv "$f" "$f.claim" && am_fold; fi
+if [ -d "$sd" ]; then find "$sd" -type f -name '.tmp.*' -mtime +0 -exec rm -f {} \; 2>/dev/null; fi
+limit=` + strconv.Itoa(BatchBytes) + `
+more=0
+used=0
+rm -f "$f.next" || exit 1
+if [ -f "$f.replaying" ]; then
+  offset=0
+  if [ -f "$f.offset" ]; then read -r offset < "$f.offset" || exit 1; fi
+  case "$offset" in ''|*[!0-9]*) exit 1;; esac
+  size=$(wc -c < "$f.replaying") || exit 1
+  tail -c "+$((offset+1))" "$f.replaying" | awk -v max="$limit" '
+    NR > 1 && (n+length($0)+1 > max || NR > 128) {exit}
+    {print; n+=length($0)+1}
+  ' > "$f.batch" || exit 1
+  used=$(wc -c < "$f.batch") || exit 1
+  next=$((offset+used))
+  if [ "$next" -lt "$size" ]; then
+    [ "$used" -gt 0 ] || exit 1
+    more=1
+  fi
+  printf '%s\n' "$next" > "$f.next" || exit 1
+else
+  : > "$f.batch" || exit 1
+fi
+count=0
+: > "$f.files" || exit 1
+for g in "$rd"/*.json "$sd"/*.json; do
+  [ -f "$g" ] || continue
+  if [ "$more" = 1 ] || [ "$count" -ge 32 ]; then more=1; break; fi
+  bytes=$(wc -c < "$g") || exit 1
+  if [ "$used" -gt 0 ] && [ $((used+bytes+1)) -gt "$limit" ]; then more=1; break; fi
+  name=${g##*/}
+  case "$name" in *[!a-zA-Z0-9_.-]*) exit 1;; esac
+  dest="$rd/$name"
+  if [ "$g" != "$dest" ]; then
+    if [ -f "$dest" ]; then more=1; break; fi
+    mv "$g" "$dest" || exit 1
+  fi
+  cat "$dest" >> "$f.batch" && printf '\n' >> "$f.batch" || exit 1
+  printf '%s\n' "$name" >> "$f.files" || exit 1
+  used=$((used+bytes+1))
+  count=$((count+1))
+done
+if [ -f "$f.claim" ]; then printf 'AM_FOLD_STUCK %s\n' "$(wc -c < "$f.claim" | tr -d ' ')" >> "$f.batch" || exit 1; fi
+if [ "$more" = 1 ]; then printf 'AM_MORE\n' >> "$f.batch" || exit 1; fi
+s="$d/hook-status.json"
+if [ -f "$s" ] && [ ! -f "$s.replaying" ]; then mv "$s" "$s.replaying" || exit 1; fi
+if [ -f "$s.replaying" ]; then
+  printf '\n---AM-STATUS---\n' >> "$f.batch" && cat "$s.replaying" >> "$f.batch" || exit 1
+fi
+total=$(wc -c < "$f.batch") || exit 1
+if [ "$total" -gt "$limit" ]; then printf 'AM_BYTES %s\n' "$total"; fi
+head -c "$limit" "$f.batch"
+`, nil
+}
+
+func BatchPartScript(botID, root string, offset int) (string, error) {
+	dir, err := botsDir(botID, root)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("d=%s\ntail -c +%d \"$d/hook-spool.jsonl.batch\" | head -c %d\n", dir, offset+1, BatchBytes), nil
 }
 
 func AckScript(botID, root string) (string, error) {
@@ -108,18 +163,28 @@ func AckScript(botID, root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "d=" + dir + "\n" +
-		"rm -f \"$d/hook-spool.jsonl.replaying\"\n" +
-		"if [ -d \"$d/hook-spool.replaying\" ]; then\n" +
-		"for g in \"$d/hook-spool.replaying\"/*.json; do\n" +
-		"[ -f \"$g\" ] || continue\n" +
-		"rm -f \"$g\"\n" +
-		"done\n" +
-		"fi\n", nil
+	return "d=" + dir + "\n" + `
+f="$d/hook-spool.jsonl"
+if [ -f "$f.next" ]; then
+  read -r next < "$f.next" || exit 1
+  size=$(wc -c < "$f.replaying") || exit 1
+  if [ "$next" -ge "$size" ]; then
+    rm -f "$d/hook-spool.jsonl.replaying" "$f.next" "$f.offset" || exit 1
+  else
+    mv "$f.next" "$f.offset" || exit 1
+  fi
+fi
+while IFS= read -r name; do
+  case "$name" in */*) exit 1;; *.json) rm -f "$d/hook-spool.replaying/$name" || exit 1;; *) exit 1;; esac
+done < "$f.files" || exit 1
+rm -f "$f.files" "$f.batch" "$d/hook-status.json.replaying"
+`, nil
 }
 
 func ScanScript(root string) string {
 	return "am_pending() {\n" +
+		"[ -f \"$1hook-spool.jsonl.claim\" ] && return 0\n" +
+		"[ -f \"$1hook-status.json.replaying\" ] && return 0\n" +
 		"[ -f \"$1hook-spool.jsonl\" ] && return 0\n" +
 		"[ -f \"$1hook-spool.jsonl.replaying\" ] && return 0\n" +
 		"[ -f \"$1hook-status.json\" ] && return 0\n" +
