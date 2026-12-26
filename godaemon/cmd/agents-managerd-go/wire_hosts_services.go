@@ -108,7 +108,8 @@ func wireHostServices(c *core) error {
 	c.api.state.Hosts = c.hostsList
 	lostbots.Bind(func(host string) bool { return recheckEnv{c}.HostConnected(context.Background(), host) })
 	c.api.state.RestartBatch = w.bulk.RunningBatch
-	c.onShutdown = append(c.onShutdown, w.bulk.Close, hostcrud.Unbind, hostlogin.Reset, hostgh.Reset)
+	c.addDrain("host-bulk", w.bulk.Close)
+	c.onShutdown = append(c.onShutdown, hostcrud.Unbind, hostlogin.Reset, hostgh.Reset)
 	return nil
 }
 
