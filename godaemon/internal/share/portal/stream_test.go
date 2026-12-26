@@ -158,6 +158,7 @@ func TestTheEventStreamOnlyPushesTheEndUserAndTheBot(t *testing.T) {
 	e.emitMessage(other, "x1", "user", SharePrefix+"別人的", sp(ShareSender))
 	e.emitMessage(id, "x2", "user", "主人自己打的", nil)
 	e.emitMessage(id, "x3", "system", "系統", nil)
+	e.emitMessage(id, "call:c1", "system", `{"type":"voice_call","lines":[{"text":"通話裡說的話"}]}`, nil)
 	e.emitMessage(id, "x4", "user", "AGM 派的", sp("01OTHER"))
 	ownerTurn := e.addMessage(id, nil, "user", "後台交代", nil)
 	_ = ownerTurn

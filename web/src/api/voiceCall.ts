@@ -1,4 +1,5 @@
 import { MOCK_MODE, rawTransport } from './index'
+import { nextMockCallId, startMockCallTalk } from './mockCallTalk'
 import { VOICE_CALL_FRAME_BYTES, VOICE_CALL_MAX_BUFFERED_BYTES } from '../lib/voiceCallAudio'
 
 export type VoiceCallServerState = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'unknown'
@@ -120,7 +121,8 @@ function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks): VoiceCallC
   let closed = false
   let muted = false
   let state: VoiceCallServerState = 'connecting'
-  const callId = `mock-call-${botId}`
+  const callId = nextMockCallId(botId)
+  let stopTalk = () => {}
   const t1 = setTimeout(() => {
     if (closed) return
     state = 'connecting'
@@ -129,6 +131,7 @@ function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks): VoiceCallC
   const t2 = setTimeout(() => {
     if (closed) return
     state = 'listening'
+    stopTalk = startMockCallTalk(botId, callId)
     cb.onState({ call_id: callId, state, muted, attention: false })
     cb.onNotice({ code: 'tools_blocked' })
   }, 450)
@@ -144,12 +147,15 @@ function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks): VoiceCallC
       closed = true
       clearTimeout(t1)
       clearTimeout(t2)
+      stopTalk()
       cb.onEnded({ reason: 'hangup' })
     },
     close() {
+      if (closed) return
       closed = true
       clearTimeout(t1)
       clearTimeout(t2)
+      stopTalk()
     },
   }
 }

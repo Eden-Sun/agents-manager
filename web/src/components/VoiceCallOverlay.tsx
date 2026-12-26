@@ -15,8 +15,10 @@ import {
   useVoiceCallStore,
   type VoiceCallPhase,
 } from '../store/voiceCall'
-import { formatCallClock, phoneNotReadyCopy, voiceCallCanRedial, voiceCallEndedMessage, voiceCallFixCommands, voiceCallStateLabel } from './voiceCallCopy'
+import { callSpeaker, formatCallClock, phoneNotReadyCopy, voiceCallCanRedial, voiceCallEndedMessage, voiceCallFixCommands, voiceCallStateLabel } from './voiceCallCopy'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
+import { useCallTalkLive } from '../store/callTalkLive'
+import { CallTalkLines } from './CallTalkLines'
 import './voiceCall.css'
 
 const MIC_ON_ICON = (
@@ -95,6 +97,12 @@ export function VoiceCallOverlay() {
   const selectBot = useStore((s) => s.selectBot)
   const closeShellView = useStore((s) => s.closeShellView)
   const setRightTab = useStore((s) => s.setRightTab)
+
+  const callId = useVoiceCallStore((s) => s.callId)
+  const talk = useCallTalkLive(botId, callId)
+  const working = useStore((s) => (botId ? s.runs[botId]?.agent_status === 'working' : false))
+  const said = talk?.lines ?? []
+  const lastSaid = said[said.length - 1]
 
   const live = isVoiceCallLive(phase)
   const barSlot = useVoiceCallBarSlot()
@@ -177,11 +185,16 @@ export function VoiceCallOverlay() {
   return (
     <>
       {live ? inVoiceCallBarSlot(barSlot,
-        <div className={`vc-bar vc-phase-${phase}${attention ? ' has-attention' : ''}`} role="status" aria-live="polite">
+        <div className={`vc-bar vc-phase-${phase}${attention ? ' has-attention' : ''}${lastSaid ? ' has-caption' : ''}`} role="status" aria-live="polite">
           <button type="button" className="vc-bar-main" onClick={openVoiceCallSheet}>
             <span className="vc-bar-dot" aria-hidden="true">{phaseGlyph(phase)}</span>
             <span className="vc-bar-name">{botName ?? botId}</span>
             <span className="vc-bar-state">{stateLabel}</span>
+            {lastSaid ? (
+              <span className="vc-bar-caption" aria-live="off" title={t('語音辨識，可能聽錯')}>
+                {callSpeaker(lastSaid, t)}: {lastSaid.text}
+              </span>
+            ) : null}
             {muted ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
             {attention ? <span className="vc-pill attention">{t('需確認')}</span> : null}
             <span className="vc-bar-clock">{elapsed}</span>
@@ -252,7 +265,7 @@ export function VoiceCallOverlay() {
               </div>
             ) : null}
 
-            <div className="vc-body">
+            <div className={`vc-body${said.length > 0 ? ' has-talk' : ''}`}>
               <div className={`vc-orb vc-phase-${phase}${muted ? ' muted' : ''}`} aria-hidden="true">
                 <span className="vc-orb-glyph">{phaseGlyph(phase)}</span>
               </div>
@@ -266,6 +279,12 @@ export function VoiceCallOverlay() {
               {toolsBlocked && live ? (
                 <p className="vc-subtext vc-tools-note" role="status">{t('可以正常對話，但需要操作工具的要求目前會被拒絕。')}</p>
               ) : null}
+              {live && working ? (
+                <p className="vc-subtext vc-late-note">{t('Claude 正在做事，這段時間說的話會晚一點才出現。')}</p>
+              ) : said.length > 0 ? (
+                <p className="vc-subtext">{t('語音辨識，可能聽錯')}</p>
+              ) : null}
+              {said.length > 0 ? <CallTalkLines key={callId} lines={said} /> : null}
               {phase === 'ended' ? (
                 <div className="vc-ended-box">
                   <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t)}</p>

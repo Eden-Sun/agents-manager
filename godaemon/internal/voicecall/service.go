@@ -68,6 +68,11 @@ type Bots interface {
 	SendKeys(ctx context.Context, id, runID string, keys ...string) error
 }
 
+type Talk interface {
+	Started(ctx context.Context, botID, runID, callID string, at time.Time)
+	Ended(callID string, at time.Time)
+}
+
 type Timing struct {
 	Poll       time.Duration
 	Dial       time.Duration
@@ -94,6 +99,7 @@ func DefaultTiming() Timing {
 type Service struct {
 	Bots   Bots
 	Audio  Audio
+	Talk   Talk
 	NewID  func() string
 	Timing Timing
 

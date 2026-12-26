@@ -138,4 +138,13 @@ export default {
     "The Mac's earlier microphone is gone, so its input is now another microphone; pick a different one in the Mac's Sound settings if you want.",
   'Mac 原本的麥克風已不在，也找不到其他麥克風，目前暫時停在通話用音訊（BlackHole）；接上麥克風後會自動切回。':
     'The original microphone on the Mac is gone and no other was found, so its input stays on the call audio (BlackHole) for now; it switches back by itself once a microphone is connected.',
+  '通話內容': 'What was said',
+  '更早的 {n} 句': 'Earlier lines ({n})',
+  '中斷，約 {clock}': 'cut short, about {clock}',
+  '語音辨識，可能聽錯': 'Recognised speech, may be wrong',
+  'Claude 把通話聲音轉成的文字；不是你打的字，也不會當成指令送出':
+    'Text Claude made from the sound of the call; you did not type it and it is not sent as an instruction',
+  '還沒有說話內容': 'Nothing said yet',
+  '沒有說話內容': 'Nothing was said',
+  'Claude 正在做事，這段時間說的話會晚一點才出現。': 'Claude is working, so what is said now shows up a little later.',
 } satisfies Dict

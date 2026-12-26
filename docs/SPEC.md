@@ -5210,6 +5210,23 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **daemon 怎麼知道主機是 Mac**：主機連上後跑一次 `uname -s`，每次連線設定改變重查；還沒查到之前 `voice_call` 是 `null`。
 - 「Voice requests while locked」一樣只讀那台 Mac 上 bot 自己的 `.claude.json`，不改它。
 
+### 16e.2 通話裡說的話（使用者 2026-12-26）
+
+一通電話說的話存成**一則訊息**，在對話裡它發生的位置。實作在 `internal/calltalk`、`internal/lifecycle/transcript/call_talk.go`、`internal/lifecycle/observewire/call_talk.go`、`cmd/agents-managerd-go/wire_call_talk.go`。
+
+- **來源只有 transcript**：Claude Code 每句寫一列 `type=system`、`subtype=voice_call_talk`、`origin.kind=voice-call`，文字是 `User (voice): …`／`Claude (voice): …`（前面可能有一行 `[TALK FROM A VOICE CALL - NOT USER INPUT]`；回合中途收進去的沒有這行）。同一句在 `queue-operation` 也有一份，不讀。畫面不拿來解析說了什麼。
+- **多久看得到**：通話中每秒讀一次 transcript 新增的部分。bot 閒著時，Claude Code 說完約 0.2 秒就寫；**bot 正在做事時，Claude Code 要等那個回合收進去才寫，實測晚 90 秒到 6 分鐘**，`queue-operation` 也一樣晚，AG Man 沒有更早的來源，畫面會說明「會晚一點才出現」。
+- **掛斷後繼續收**：因為會晚寫，掛斷後每 3 秒再讀，直到 bot 不在做事並連續讀過兩次，最多 30 分鐘；期間區塊已經是結束狀態（`ended_at` 有值、`open: true`），收完 `open` 變 `false`。
+- **哪一句屬於哪一通**：看 `origin.saidAt` 是否落在接通前 1 秒到掛斷後 1 秒之間，不看寫入時間。遠端主機的時鐘差超過 3 秒時用那台的時間換算。
+- **儲存**：沒有新的表或欄位。`messages` 一列，`id=call:<call_id>`、`role=system`、`source=system`、`turn_id` 為空，內容是 JSON（見 API.md）。每句以 transcript 的 `uuid` 去重，重讀、壓縮、換 session、檔案重寫都不會重複；每句最多 4000 字、每通最多 3000 句（留最後的）。
+- **接通才有區塊**；沒接通的撥號不留。通話怎麼結束（掛斷、斷線、bot 停止或重啟、daemon 正常關機）都會關上區塊。daemon 當掉時，下次開機把還開著的標成 `interrupted: true`，結束時間用最後一句的時間，再把晚寫的補進來。
+- **遠端 Mac**：走既有的主機指令通道（共用的 ssh 連線），一次輪詢一個指令，不管那段時間有幾句；沒有新的 port。
+- **說的話不是指令**：不送出、不排隊、不轉達、不算使用者訊息或回合，不進任務帳、推播、未讀、自動翻譯、全文搜尋與證據查詢。JSON 開頭的 `notice` 讓讀 API 的 bot 看得出這是通話內容。Claude 聽完後轉成的真正要求仍是一般訊息。
+- **誰看得到**：跟那顆 bot 的對話同一個權限；分享連結的訪客只看得到 user／assistant 訊息，拿不到。文字不進 daemon log。
+- **倒回**：倒回到通話之前時，已收完的區塊跟其他訊息一樣標成已倒回；還在收的不標。
+- **畫面擷取的回覆不再混進通話內容**：Claude 的畫面擷取會先拿掉「Started a call with Claude.」、`User (voice):`／`Claude (voice):` 段落與底部的通話狀態列。以前已存下的那幾則不改。
+- 使用者自己在終端機打 `/voice call`（不是從 AG Man 撥的）沒有區塊。
+
 ## 17. claude 的 `--effort`
 
 claude 有 `--effort <low|medium|high|xhigh|max>`：

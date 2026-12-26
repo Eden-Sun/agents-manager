@@ -1,0 +1,147 @@
+.msg.call-talk {
+  align-self: flex-start;
+  align-items: stretch;
+  width: min(640px, 100%);
+  max-width: 100%;
+}
+
+.msg.call-talk.call-talk .call-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+.msg.call-talk.live .call-card {
+  border-color: var(--accent);
+}
+
+.call-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.call-icon,
+.call-chev {
+  flex: none;
+}
+
+.call-icon {
+  color: var(--accent-ink);
+}
+
+.call-when {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.call-title {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.call-head time,
+.call-length {
+  color: var(--text-dim);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.msg.call-talk.live .call-length {
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+
+.call-chev {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.call-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.call-lines {
+  max-height: min(50vh, 420px);
+  overflow-anchor: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.call-lines > * {
+  flex: none;
+}
+
+.call-earlier {
+  align-self: center;
+  min-height: 40px;
+}
+
+.call-line {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.call-who {
+  flex: none;
+  width: 4.4em;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 21px;
+  font-weight: 650;
+  color: var(--text-dim);
+  text-transform: capitalize;
+}
+
+.call-line.user .call-who {
+  color: var(--accent-ink);
+}
+
+.call-text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.call-last .call-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+}
+
+.call-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}

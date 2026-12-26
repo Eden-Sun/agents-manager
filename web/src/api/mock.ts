@@ -25,6 +25,7 @@ import { MockIntegrationUpdates } from './mockIntegrationUpdates'
 import type { HttpMethod, SocketHandlers, Transport, UploadOptions } from './transport'
 import { MockComposerDrafts } from './mockComposerDraft'
 import { L } from './mockText'
+import { onMockCallTalk, seedMockCallTalk } from './mockCallTalk'
 import { readmeAsk, readmeChat, readmeDone } from './mockReadmeScene'
 import { DEFAULT_USER_TIME_ZONE, isValidTimeZone, utcOffsetLabel } from '../lib/timeZone'
 import { hasCodeIn } from '../lib/charCodes'
@@ -940,6 +941,9 @@ export class MockTransport implements Transport {
       })
     }
     this.seedLongHistory(p.id)
+    onMockCallTalk((botId, callId, startedAt, content) => this.putCallTalk(botId, callId, startedAt, content))
+    const caller = this.bots.find((b) => b.voice_call?.ready)
+    if (caller) seedMockCallTalk(caller.id)
     this.seedGroupRelay(p.id)
     this.seedSharedBot()
     this.seedExpertDemoProject()
@@ -2757,6 +2761,18 @@ export class MockTransport implements Transport {
     this.messages.push(msg)
     this.emit('message_added', { bot_id: msg.bot_id, message: msg })
     return msg
+  }
+
+  private putCallTalk(botId: string, callId: string, startedAt: string, content: string) {
+    const id = `call:${callId}`
+    const known = this.messages.find((m) => m.id === id)
+    const msg: MockMessage = known ?? {
+      id, conversation_id: this.conv(botId), turn_id: null, bot_id: botId, role: 'system', source: 'system', incomplete: 0,
+      group_id: null, attachments_json: null, relay_from: null, content, created_at: callId.startsWith('mock-call-') ? startedAt : now(),
+    }
+    msg.content = content
+    if (!known) this.messages.push(msg)
+    this.emit('message_added', { bot_id: botId, message: msg })
   }
 
   private updateTurn(turn: MockTurn, patch: Partial<MockTurn>) {

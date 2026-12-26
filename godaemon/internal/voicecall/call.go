@@ -234,6 +234,9 @@ func (c *Call) finish(end ending) {
 		c.link = nil
 	}
 	c.mu.Unlock()
+	if c.s.Talk != nil {
+		c.s.Talk.Ended(c.ID, time.Now())
+	}
 	close(c.done)
 }
 
@@ -304,6 +307,9 @@ func (c *Call) live(ctx context.Context) (end ending) {
 			c.untypeStart()
 		}
 		return end
+	}
+	if c.s.Talk != nil {
+		c.s.Talk.Started(ctx, c.BotID, c.runID, c.ID, time.Now())
 	}
 	if end = c.watch(ctx, dev); end.reason != EndBotStopped && end.reason != EndCallLost {
 		c.leave()
