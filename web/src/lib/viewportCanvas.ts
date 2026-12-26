@@ -1,7 +1,76 @@
 export const SCREENSHOT_OVERLAY_ATTR = 'data-screenshot-overlay'
 
-function copyStyles() {
-  const rules = []
+function splitShadowList(value: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const ch of value) {
+    if (ch === '(') depth++
+    else if (ch === ')') depth = Math.max(0, depth - 1)
+    if (ch === ',' && depth === 0) {
+      parts.push(cur)
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  if (cur.trim()) parts.push(cur)
+  return parts
+}
+
+function shadowTokens(part: string): string[] {
+  const tokens: string[] = []
+  let depth = 0
+  let cur = ''
+  for (const ch of part.trim()) {
+    if (ch === '(') depth++
+    else if (ch === ')') depth = Math.max(0, depth - 1)
+    if (/\s/.test(ch) && depth === 0) {
+      if (cur) {
+        tokens.push(cur)
+        cur = ''
+      }
+    } else {
+      cur += ch
+    }
+  }
+  if (cur) tokens.push(cur)
+  return tokens
+}
+
+const shadowLength = /^-?(?:\d+\.?\d*|\.\d+)(?:[a-z%]+)?$/i
+
+export function webkitShadowFix(value: string, vars: Map<string, string>): { shadow: string; outline?: string } {
+  const trimmed = value.trim()
+  if (!trimmed || trimmed === 'none') return { shadow: 'none' }
+  let resolved = trimmed
+  const varMatch = /^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/.exec(trimmed)
+  if (varMatch) {
+    const found = vars.get(varMatch[1])
+    if (!found) return { shadow: 'none' }
+    resolved = found.trim()
+  }
+  const kept: string[] = []
+  let outline: string | undefined
+  for (const part of splitShadowList(resolved)) {
+    const tokens = shadowTokens(part)
+    if (!tokens.length) continue
+    const inset = tokens.includes('inset')
+    const lens = tokens.filter((t) => shadowLength.test(t))
+    const color = tokens.filter((t) => !shadowLength.test(t) && t !== 'inset').join(' ')
+    const zero = (t: string | undefined) => t !== undefined && parseFloat(t) === 0
+    if (!inset && lens.length >= 3 && !zero(lens[2]) && Math.abs(parseFloat(lens[2])) >= 6) continue
+    if (!inset && lens.length >= 4 && zero(lens[0]) && zero(lens[1]) && zero(lens[2]) && !zero(lens[3])) {
+      outline ??= `${lens[3]} solid ${color || 'currentColor'}`
+      continue
+    }
+    kept.push(part.trim())
+  }
+  return { shadow: kept.length ? kept.join(', ') : 'none', ...(outline ? { outline } : {}) }
+}
+
+function copyStyles(webkit: boolean) {
+  const rules: string[] = []
   for (const sheet of document.styleSheets) {
     if (sheet.disabled || (sheet.media?.mediaText && !matchMedia(sheet.media.mediaText).matches)) continue
     try {
@@ -16,8 +85,24 @@ function copyStyles() {
       continue
     }
   }
-  rules.push('*{scrollbar-width:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}')
-  return rules.join('\n')
+  const vars = new Map<string, string>()
+  if (webkit) {
+    for (const text of rules) {
+      for (const m of text.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) vars.set('--' + m[1], m[2].trim())
+    }
+  }
+  const fixed = webkit
+    ? rules.map((text) =>
+        text.replace(/box-shadow\s*:\s*([^;]+);/gi, (_whole, raw: string) => {
+          const important = /!important\s*$/.test(raw)
+          const { shadow, outline } = webkitShadowFix(raw.replace(/!important\s*$/, ''), vars)
+          const bang = important ? '!important' : ''
+          return `box-shadow: ${shadow}${bang};` + (outline ? `outline: ${outline}${bang};outline-offset: 0;` : '')
+        }),
+      )
+    : rules
+  fixed.push('*{scrollbar-width:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}')
+  return { css: fixed.join('\n'), vars }
 }
 
 function freezeBox(copy: HTMLElement, rect: DOMRect) {
@@ -49,7 +134,7 @@ function usesImage(style: CSSStyleDeclaration) {
 export function copyViewport(bounds: DOMRect, nav = navigator) {
   const ios = /iPhone|iPad|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1)
   const webkit = ios || (/AppleWebKit/.test(nav.userAgent) && !/(Chrome|Chromium)\//.test(nav.userAgent))
-  const styles = copyStyles()
+  const { css: styles, vars: shadowVars } = copyStyles(webkit)
   const checkCSS = webkit && dataUrl.test(styles)
   let redraw = false
   const doc = document.implementation.createHTMLDocument()
@@ -73,11 +158,26 @@ export function copyViewport(bounds: DOMRect, nav = navigator) {
         copy.removeAttribute('srcdoc')
         return copy
       }
+      if (webkit && source.style.boxShadow) {
+        const fixedInline = webkitShadowFix(source.style.boxShadow, shadowVars)
+        copy.style.boxShadow = fixedInline.shadow
+        if (fixedInline.outline) {
+          copy.style.outline = fixedInline.outline
+          copy.style.outlineOffset = '0px'
+        }
+      }
       if (source === document.activeElement && source !== document.body) {
         const style = getComputedStyle(source)
         copy.style.borderColor = style.borderColor
-        copy.style.boxShadow = style.boxShadow
-        copy.style.outline = style.outline
+        if (webkit) {
+          const fixedActive = webkitShadowFix(style.boxShadow, shadowVars)
+          copy.style.boxShadow = fixedActive.shadow
+          copy.style.outline = fixedActive.outline ?? style.outline
+          if (fixedActive.outline) copy.style.outlineOffset = '0px'
+        } else {
+          copy.style.boxShadow = style.boxShadow
+          copy.style.outline = style.outline
+        }
       }
       if (source instanceof HTMLTextAreaElement) {
         if (source.scrollTop || source.scrollLeft) {

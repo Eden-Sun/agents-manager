@@ -142,3 +142,48 @@ test('paint once on the fast path, stop after matching samples and cap changing 
     HTMLCanvasElement.prototype.getContext = original
   }
 })
+
+test('WebKit copy drops large blurred shadows and turns spread rings into outlines', async () => {
+  const { webkitShadowFix } = await import('./viewportCanvas')
+  const vars = new Map([['--shadow', '0 1px 2px rgb(27 36 48 / 8%), 0 4px 14px rgb(27 36 48 / 6%)']])
+  assert.deepEqual(webkitShadowFix('0 0 0 1.5px var(--accent)', vars), { shadow: 'none', outline: '1.5px solid var(--accent)' })
+  assert.deepEqual(webkitShadowFix('var(--shadow)', vars), { shadow: '0 1px 2px rgb(27 36 48 / 8%)' })
+  assert.deepEqual(webkitShadowFix('0 6px 16px rgba(0, 0, 0, 0.28), 0 0 0 2px rgb(10 132 255)', vars), {
+    shadow: 'none',
+    outline: '2px solid rgb(10 132 255)',
+  })
+  assert.deepEqual(webkitShadowFix('0 1px 2px rgb(0 0 0 / 8%)', vars), { shadow: '0 1px 2px rgb(0 0 0 / 8%)' })
+  assert.deepEqual(webkitShadowFix('inset 0 0 0 1px var(--ring)', vars), { shadow: 'inset 0 0 0 1px var(--ring)' })
+  assert.deepEqual(webkitShadowFix('none', vars), { shadow: 'none' })
+  assert.deepEqual(webkitShadowFix('rgb(0 0 0 / 40%) 0px 6px 18px 0px', vars), { shadow: 'none' })
+})
+
+test('the copied stylesheet carries the shadow fix only for WebKit agents', () => {
+  const bounds = new DOMRect(0, 0, 390, 844)
+  const styles = document.createElement('style')
+  styles.textContent = [
+    ':root{--shadow: 0 4px 14px rgb(0 0 0 / 20%)}',
+    '.wk-tab{box-shadow: var(--shadow)}',
+    '.wk-chip{box-shadow: 0 0 0 1.5px var(--accent)}',
+    '.wk-mixed{box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28), 0 0 0 2px rgb(10 132 255)}',
+  ].join('\n')
+  document.head.append(styles)
+  const host = document.createElement('section')
+  host.innerHTML = '<div class="wk-tab">t</div>'
+  document.body.append(host)
+  const nav = (ua: string) => ({ userAgent: ua, platform: '', maxTouchPoints: 0 } as Navigator)
+  try {
+    const webkitCss = copyViewport(bounds, nav('Mozilla/5.0 AppleWebKit/605.1.15 Safari/605')).html.querySelector('style')!.textContent!
+    assert.match(webkitCss, /\.wk-tab \{[^}]*box-shadow: none/)
+    assert.match(webkitCss, /\.wk-chip \{[^}]*outline: 1\.5px solid var\(--accent\)/)
+    assert.match(webkitCss, /\.wk-mixed \{[^}]*outline: 2px solid rgb\(10 132 255\)/)
+    assert.ok(!webkitCss.includes('0 4px 14px rgb(0 0 0 / 20%);}'), 'blurred shadow declaration rewritten, definition may remain')
+    const chromeCss = copyViewport(bounds, nav('Mozilla/5.0 AppleWebKit/537.36 Chrome/135 Safari/537.36')).html.querySelector('style')!.textContent!
+    assert.match(chromeCss, /\.wk-tab \{[^}]*box-shadow: var\(--shadow\)/)
+    assert.match(chromeCss, /\.wk-chip \{[^}]*box-shadow: 0 0 0 1\.5px var\(--accent\)/)
+    assert.ok(!chromeCss.includes('outline: 1.5px solid var(--accent)'), 'Chromium copy keeps the ring as box-shadow')
+  } finally {
+    host.remove()
+    styles.remove()
+  }
+})
