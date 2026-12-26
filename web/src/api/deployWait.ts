@@ -19,6 +19,7 @@ export interface DeployWait {
   user_escalated: boolean
   interrupt_call: boolean
   dismissed: boolean
+  notified: boolean
   phase: DeployWaitPhase
   rev: number
   summary: string
@@ -47,6 +48,7 @@ export function toDeployWait(raw: unknown): DeployWait | null {
     user_escalated: o.user_escalated === true,
     interrupt_call: o.interrupt_call === true,
     dismissed: o.dismissed === true,
+    notified: o.notified_at !== null,
     phase,
     rev: typeof o.rev === 'number' ? o.rev : 0,
     summary: str(o.summary),
@@ -68,4 +70,5 @@ export const BLOCKER_WHY: Record<string, string> = {
   call: msg('通話中'),
   unreadable: msg('暫時確認不了狀態'),
   lease: msg('另一個更新正在進行'),
+  phone: msg('使用中'),
 }

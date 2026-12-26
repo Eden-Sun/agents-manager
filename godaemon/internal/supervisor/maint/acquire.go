@@ -125,7 +125,7 @@ func (d Deps) Acquire(ctx context.Context, req AcquireRequest) (map[string]any, 
 		threshold, _ := safety["escalate_after_secs"].(int64)
 		var eta *string
 		var hint any
-		if hasWaited && waited < threshold {
+		if escalated, _ := safety["escalated"].(bool); hasWaited && !escalated && waited < threshold {
 			at := db.IsoIn(threshold - waited)
 			eta = &at
 			hint = fmt.Sprintf("同一張核准等滿 %ds 之後 working 就不再擋（只剩送達臨界區、通話中、別人的租約、讀不到狀態）；預計 %s 可以拿。帶同一張 --approval 再試，換一張會重算。", threshold, at)

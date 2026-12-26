@@ -200,7 +200,7 @@ The kick builds on the deploy host itself: it checks out that exact SHA in the d
 
 `go-daemon-build.sh` keeps a prebuilt binary cache (`${GO_DAEMON_PREBUILT_DIR:-~/.cache/agents-manager/prebuilt}`, newest 5 by mtime, keyed by HEAD SHA + GOOS/GOARCH with a `.sha256` sidecar). An entry is used when `godaemon/` and `web/` are clean, its sidecar matches, and its `--version` prints exactly the HEAD SHA (checked when the target can run on this host); it is then copied to `--out` without running web/Go builds. With `--require-clean` the whole tree must also be clean, otherwise the build is refused as it is without a cache. An entry that fails any check is ignored and rebuilt. Only a build of a fully clean tree is stored, so a `-dirty` binary never lands under a clean SHA key; `ubuntu-ci` populates the cache after a green run (non-fatal, disable with `AGM_CI_PREBUILT_POPULATE=0`). Set `GO_DAEMON_PREBUILT_DISABLE=1` (or `GO_DAEMON_FORCE_BUILD=1` / `GO_DAEMON_FORCE_WEB=1`) to bypass the cache entirely.
 
-Keep `com.agm.daemon-update.timer` disabled until the user enables it. The configured interval is five minutes; besides the timer, `ubuntu-ci.sh` starts one round of the same unit as soon as it has posted `success` (see below), so the timer is the fallback. With nothing new, a round is a single
+`com.agm.daemon-update.timer` is enabled and runs every five minutes; besides the timer, `ubuntu-ci.sh` starts one round of the same unit as soon as it has posted `success` (see below), so the timer is the fallback. The daemon also starts it once the phone that held up a deploy is no longer in use (SPEC §18.10). With nothing new, a round is a single
 `git fetch` and never asks GitHub.
 
 Environment variables (all optional; the unit/plist `Environment` carries only `PATH` — plus `HERDR_SESSION` for the unit,
@@ -241,7 +241,7 @@ If `.built` is missing or points to a sha not in the repo, the script pushes `op
 know which version is live before it dares to move forward.
 
 A sha already built (`<checkout>/target/release/.built-for-go`) and waiting for a safe window is not rebuilt on later rounds.
-`daemon-swap.sh` exit 4 (someone is busy) is not a failure — try again next round; a failed service-identity check (token
+`daemon-swap.sh` exit 4 (someone is busy, or a phone is in use: checked before the self probe, so nobody is prompted) is not a failure — try again next round; a failed service-identity check (token
 file missing, capability probe fails) is 3 and does count, since a misconfiguration will not fix itself (issue #1178).
 Other exit codes: 10 (aborted **before** the swap: the new binary's embedded `--version` sha is not the target, it was built
 from a dirty tree, or the old binary has no embedded sha; nothing was touched) pushes `swap_binary_sha_mismatch` and is

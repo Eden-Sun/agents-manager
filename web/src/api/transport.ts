@@ -10,6 +10,7 @@ export interface SocketHandlers {
   onFrame: (frame: { seq?: number; type: string; data?: unknown }) => void
   onStatus: (status: 'connecting' | 'open' | 'closed') => void
   since: () => number
+  onSender?: (send: ((message: unknown) => void) | null) => void
 }
 
 export interface StreamTicketBody {
@@ -444,6 +445,9 @@ export class HttpTransport implements Transport {
         lastActive = liveness.now()
         openedAt = liveness.now()
         failsBeforeOpen = 0
+        handlers.onSender?.((message) => {
+          if (sock === ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
+        })
         handlers.onStatus('open')
       }
       ws.onmessage = (ev: MessageEvent<string>) => {
@@ -468,6 +472,7 @@ export class HttpTransport implements Transport {
       ws.onerror = () => ws.close()
       ws.onclose = () => {
         if (closed || sock !== ws) return
+        handlers.onSender?.(null)
         handlers.onStatus('closed')
         if (openedAt === null) failsBeforeOpen += 1
         else if (liveness.now() - openedAt >= STABLE_MS) attempt = 0

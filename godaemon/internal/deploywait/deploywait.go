@@ -25,20 +25,25 @@ import (
 )
 
 const (
-	LoopName    = "deploy-wait-ticker"
-	StartupStep = "deploy_wait startup"
-	tickEvery   = 15 * time.Second
+	LoopName               = "deploy-wait-ticker"
+	StartupStep            = "deploy_wait startup"
+	tickEvery              = 15 * time.Second
+	phoneEvery             = 2 * time.Second
+	phoneKickGapSecs int64 = 5
 )
 
 type Service struct {
-	Store      *db.CoreStore
-	FS         ports.LocalFS
-	Emit       func(kind string, payload map[string]any)
-	DataDir    string
-	RunningSHA string
+	Store       *db.CoreStore
+	FS          ports.LocalFS
+	Emit        func(kind string, payload map[string]any)
+	DataDir     string
+	RunningSHA  string
+	PhoneBlocks func() bool
+	Kick        func(ctx context.Context) error
 
-	mu  sync.Mutex
-	cur *Wait
+	mu        sync.Mutex
+	cur       *Wait
+	kickedFor string
 }
 
 type outgoing struct {
@@ -176,7 +181,14 @@ func blockersOf(err error) *refusal {
 	}
 	safety, _ := found.(map[string]any)
 	out := &refusal{blockers: []Blocker{}}
+	out.escalated, _ = safety["escalated"].(bool)
+	if phone, _ := safety["phone_blocks"].(bool); phone {
+		out.blockers = append(out.blockers, Blocker{Name: phoneBlockerName, Why: whyPhone})
+	}
 	for _, why := range []string{whyWorking, whyDelivering, whyUnreadable} {
+		if why == whyWorking && out.escalated {
+			continue
+		}
 		for _, b := range objects(safety, why) {
 			id := strOf(b, "bot_id")
 			if !slices.ContainsFunc(out.blockers, func(x Blocker) bool { return sameID(x.BotID, id) && x.Why == why }) {
@@ -201,7 +213,6 @@ func blockersOf(err error) *refusal {
 			out.escalatesAt = &at
 		}
 	}
-	out.escalated, _ = safety["escalated"].(bool)
 	return out
 }
 
@@ -269,12 +280,16 @@ func (s *Service) observe(ctx context.Context, owner, approvalID, commit, since,
 	if refused == nil {
 		transition, emitWS = w.granted(commit, now, autoEscalated)
 	} else {
+		phoneWas := w.phoneBlocks()
 		transition, emitWS = w.refused(refused)
+		if phoneWas || w.phoneBlocks() {
+			w.PhoneUntil = &now
+		}
 	}
 	if a := evaluate(w, transition, now); a != announceNone {
 		out = append(out, outgoing{a, w.clone()})
 	}
-	if len(out) == 0 && emitWS && w.NotifiedAt != nil {
+	if len(out) == 0 && emitWS && w.visible() {
 		c := w.clone()
 		quiet = &c
 	}
@@ -290,7 +305,7 @@ func (w *Wait) granted(commit, now string, autoEscalated bool) (announcement, bo
 		w.AutoEscalated = true
 	}
 	if !entering || w.NotifiedAt == nil {
-		return announceNone, false
+		return announceNone, entering
 	}
 	maps.DeleteFunc(w.SwapAnnouncedAt, func(_, at string) bool { return maint.WaitedSecs(at, now) >= SwapCycleThrottleSecs })
 	if _, recent := w.SwapAnnouncedAt[commit]; recent {
@@ -322,7 +337,7 @@ func (w *Wait) refused(err error) (announcement, bool) {
 	}
 	if autoNow {
 		w.AutoEscalated = true
-		return announceAutoEscalated, emitWS
+		return announceAutoEscalated, emitWS || changed
 	}
 	return announceNone, emitWS || changed
 }
@@ -353,6 +368,8 @@ func (s *Service) advance(ctx context.Context, now string) *outgoing {
 			if w.NotifiedAt != nil {
 				w.Rev++
 				o = &outgoing{announceAbandoned, w.clone()}
+			} else if w.visible() {
+				o = &outgoing{announceQuiet, w.clone()}
 			}
 			s.save(ctx, w)
 			return o
@@ -407,7 +424,7 @@ func (s *Service) Startup(ctx context.Context) error {
 func (s *Service) View() any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cur == nil || s.cur.NotifiedAt == nil {
+	if s.cur == nil || !s.cur.visible() {
 		return nil
 	}
 	return viewOf(s.cur, db.Now())
@@ -415,6 +432,10 @@ func (s *Service) View() any {
 
 func (s *Service) announce(ctx context.Context, kind announcement, w *Wait, now string) {
 	v := viewOf(w, now)
+	if kind == announceQuiet {
+		s.Emit(eventKind, map[string]any{"wait": v, "first": false})
+		return
+	}
 	text := Summary(w, now)
 	first := kind == announceFirst
 	wake := first && !ClearsItself(w)
@@ -548,15 +569,45 @@ func (s *Service) Dismiss(ctx context.Context, id string) (map[string]any, error
 	return s.act(ctx, id, func(w *Wait) { w.Dismissed = true })
 }
 
+func (s *Service) resumeAfterPhone(ctx context.Context, now string) {
+	if !s.claimPhoneKick(now) {
+		return
+	}
+	slog.Info("the phone is no longer in use; starting the waiting deploy")
+	if err := s.Kick(ctx); err != nil {
+		slog.Warn("the phone is free, but kicking the update job failed; the next scheduled round picks it up", "error", err)
+	}
+}
+
+func (s *Service) claimPhoneKick(now string) bool {
+	if s.PhoneBlocks == nil || s.Kick == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.cur
+	if w == nil || w.Phase != PhaseWaiting || w.UserEscalated || !w.phoneBlocks() || s.kickedFor == w.LastAttemptAt ||
+		maint.WaitedSecs(w.LastAttemptAt, now) < phoneKickGapSecs || s.PhoneBlocks() {
+		return false
+	}
+	s.kickedFor = w.LastAttemptAt
+	return true
+}
+
 func (s *Service) RunTicker(ctx context.Context) {
 	every := time.NewTicker(tickEvery)
 	defer every.Stop()
+	phone := time.NewTicker(phoneEvery)
+	defer phone.Stop()
+	s.Tick(ctx)
 	for {
-		s.Tick(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-every.C:
+			s.Tick(ctx)
+		case <-phone.C:
+			s.resumeAfterPhone(ctx, db.Now())
 		}
 	}
 }

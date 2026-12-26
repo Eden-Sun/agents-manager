@@ -1,7 +1,7 @@
 import { autoDecisionWhy, type DeployStatus } from '../lib/deployNow'
 import { useT } from '../lib/i18n'
 
-export function DeployWhy({ status, waiting, fmtWhen }: { status: DeployStatus; waiting: boolean; fmtWhen: (ms: number) => string }) {
+export function DeployWhy({ status, waiting, fmtWhen }: { status: DeployStatus; waiting: boolean | 'phone'; fmtWhen: (ms: number) => string }) {
   const t = useT()
   const why = autoDecisionWhy(status, waiting, fmtWhen)
   if (!why) {

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SidebarMenuButton } from './SidebarMenuButton'
 import type { ClipboardEvent as ReactClipboardEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import * as api from '../api'
 import { ClaudeLoginAssist } from './ClaudeLoginAssist'
@@ -416,15 +417,7 @@ export function HostShellPanel({
     <>
       {embedded ? null : (
       <div className="main-head shell-head">
-        <button
-          type="button"
-          className="btn menu-btn icon-tip"
-          onClick={onOpenSidebar}
-          aria-label={t('開啟側邊欄')}
-          data-tip={t('開啟側邊欄')}
-        >
-          ☰
-        </button>
+        <SidebarMenuButton onClick={onOpenSidebar} />
         <div className="main-title">
           <span className="shell-icon" aria-hidden="true">
             ❯

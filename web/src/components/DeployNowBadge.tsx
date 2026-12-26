@@ -7,7 +7,7 @@ import { fmtDateTime } from '../lib/userTime'
 import { useT } from '../lib/i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DeployWhy } from './DeployWhy'
-import { useDeployWait } from '../store/deployWait'
+import { heldByPhone, useDeployWait } from '../store/deployWait'
 import './deployNow.css'
 
 const POLL_MS = 60_000
@@ -20,7 +20,7 @@ export function DeployNowBadge() {
   const [busy, setBusy] = useState(false)
   const notify = useStore((s) => s.notify)
   const wait = useDeployWait((s) => s.wait)
-  const waiting = wait !== null && wait.phase === 'waiting' && !wait.dismissed
+  const waiting = heldByPhone(wait) ? 'phone' : wait !== null && wait.phase === 'waiting' && !wait.dismissed
 
   const refresh = useCallback(async () => {
     const snap = await fetchDeployStatus()

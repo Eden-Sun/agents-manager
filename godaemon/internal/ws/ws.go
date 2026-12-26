@@ -20,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/phoneuse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shellstream"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
@@ -51,6 +52,7 @@ type Options struct {
 	SendTimeout       time.Duration
 	MaxConnections    int
 	ShellStream       *shellstream.Hub
+	Pages             *phoneuse.Tracker
 }
 
 type Handler struct {
@@ -190,9 +192,15 @@ func (h *Handler) serve(parent context.Context, conn *websocket.Conn, since *uin
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
+	report := func([]byte) {}
+	if h.o.Pages != nil {
+		page := h.o.Pages.Open()
+		defer page.Close()
+		report = page.Report
+	}
 	h.o.Background.Go(parent, "ws-reader", func(task context.Context) {
 		defer cancel()
-		drain(task, conn)
+		drain(task, conn, report)
 	})
 	if revoked != nil || ended != nil {
 		h.o.Background.Go(parent, "ws-lease", func(task context.Context) {
@@ -208,7 +216,7 @@ func (h *Handler) serve(parent context.Context, conn *websocket.Conn, since *uin
 	h.pump(ctx, conn, since, session)
 }
 
-func drain(ctx context.Context, conn *websocket.Conn) {
+func drain(ctx context.Context, conn *websocket.Conn, report func([]byte)) {
 	for {
 		kind, r, err := conn.Reader(ctx)
 		if err != nil {
@@ -217,6 +225,9 @@ func drain(ctx context.Context, conn *websocket.Conn) {
 		data, err := io.ReadAll(r)
 		if err != nil || (kind == websocket.MessageText && !utf8.Valid(data)) {
 			return
+		}
+		if kind == websocket.MessageText {
+			report(data)
 		}
 	}
 }

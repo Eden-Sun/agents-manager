@@ -38,6 +38,7 @@ type Deps struct {
 	CodeCommits func(ctx context.Context) uint64
 	ActiveCall  func() (string, bool)
 	Typing      TypingView
+	PhoneInUse  func() bool
 }
 
 type WindowPort struct {

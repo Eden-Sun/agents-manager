@@ -1,4 +1,5 @@
 import { AgmDeleteConfirm } from './components/AgmDeleteConfirm'
+import { SidebarMenuButton } from './components/SidebarMenuButton'
 import { ResetCreditOffer } from './components/ResetCreditOffer'
 import { useEffect, useRef, useState } from 'react'
 import { MOCK_MODE } from './api'
@@ -37,6 +38,7 @@ import { useBlockedPrefetch } from './hooks/useBlockedPrefetch'
 import { titleUnread } from './store/unread'
 import './components/relayedMessage.css'
 import { useT } from './lib/i18n'
+import { installPhoneUseReporter } from './lib/phoneUse'
 import { installPresenceReporter, installPushClickBridge, parseResetOfferUrl, takeBotFromColdStart } from './lib/pushNotify'
 import { isStandalone, pageTitle } from './lib/pageTitle'
 import { reopenResetCreditOffer } from './store/resetCreditOffer'
@@ -80,11 +82,13 @@ function usePushClickBridge() {
       }
     }
     const stop = installPresenceReporter(() => useStore.getState().selectedBotId)
+    const stopPhoneUse = installPhoneUseReporter()
     return () => {
       unsubReady?.()
       window.removeEventListener('agm:open-bot', onOpen)
       window.removeEventListener('agm:open-reset-offer', onOffer)
       stop()
+      stopPhoneUse()
     }
   }, [])
 }
@@ -264,9 +268,7 @@ function ProjectSettingsLoadFailed({ onOpenSidebar }: { onOpenSidebar: () => voi
   return (
     <>
       <div className="main-head">
-        <button type="button" className="btn menu-btn icon-tip" onClick={onOpenSidebar} aria-label={t('開啟側邊欄')} data-tip={t('開啟側邊欄')}>
-          ☰
-        </button>
+        <SidebarMenuButton onClick={onOpenSidebar} />
         <div className="main-title">{t('專案設定')}</div>
       </div>
       <ChunkLoadNotice />

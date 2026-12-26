@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { SidebarMenuButton } from './SidebarMenuButton'
 import { ADD_PROJECT_EVENT, KIND_STATE_LABEL, type OnbKindRow, type OnbModel } from '../lib/onboarding'
 import { useOnboarding } from '../lib/useOnboarding'
 import { installBusyKey, installKindOnHost } from '../lib/onboardingActions'
@@ -185,9 +186,7 @@ export function OnboardingBanner({ compact, onOpenSidebar }: { compact: boolean;
       <div className="onb-inner">
         <header className="onb-head">
           {compact ? null : (
-            <button type="button" className="btn icon-btn menu-btn onb-menu" onClick={onOpenSidebar} aria-label={t('開啟側邊欄')}>
-              ☰
-            </button>
+            <SidebarMenuButton className="btn icon-btn menu-btn onb-menu" onClick={onOpenSidebar} />
           )}
           <div className="onb-title">
             <span className="onb-sub">{t('環境準備')}</span>

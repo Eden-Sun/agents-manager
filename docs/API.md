@@ -1210,9 +1210,11 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 
 `ws://127.0.0.1:7788/ws?ticket=<ticket>`（票先由 `POST /api/ws-tickets` 以 `X-AM-Token` header 取得，見上），重連帶 `&since=<最後收到的 seq>`。客戶端每次（重）連線都重新簽票。每則一行 `{ "seq": 12, "type": "bot_status", "data": { ... } }`。
 `seq` 從 1 遞增（daemon 重啟歸零），保留最近 200 則；補不齊或 seq 倒退會先送不帶 data 的 `{ "type": "resync", "seq": 12 }`，收到就重新 `GET /api/state` 與訊息。
-**資源上限**（對抗式審查）：同時最多 64 條連線（第 65 條升級前回 `503`，一條斷線名額就回來）；client→server 的訊息／幀最多 64 KiB（這個 server 從不看 client 送來的內容，超過就斷線，tungstenite 預設是 64 MiB／16 MiB）；送一幀給 client 超過 30 秒送不出去（client 連上卻不讀、TCP 緩衝滿了）就放掉這條連線，client 重連後走 `?since=`／`resync` 補洞。慢 client 追不上時廣播通道（1024 則）會讓它收到 `resync` 而不是無限堆積。事件 payload 在 `emit` 遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫，含 snake/camel/hyphen 命名），只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位；像 `service_tokens` 這類憑證集合不會因 `_tokens` 結尾而被當成計數，所以 live event 與重播環都不會保留這些憑證欄位。WS 只認 User 票（`?ticket=`，由 `POST /api/ws-tickets` 簽發）；兌換後沿用 User token 的 session 檢查，UI token 輪替或外部存取關閉仍即時斷線。`?token=` 只作一版相容（舊頁面免重整路徑），下一版移除，Rust 的 UI token 在 daemon 行程存活期間固定，Bot 憑證輪替不影響 UI 的 WS。
+**資源上限**（對抗式審查）：同時最多 64 條連線（第 65 條升級前回 `503`，一條斷線名額就回來）；client→server 的訊息／幀最多 64 KiB（client 送來的內容只看下面的 `phone_use`，其餘丟掉；超過就斷線，tungstenite 預設是 64 MiB／16 MiB）；送一幀給 client 超過 30 秒送不出去（client 連上卻不讀、TCP 緩衝滿了）就放掉這條連線，client 重連後走 `?since=`／`resync` 補洞。慢 client 追不上時廣播通道（1024 則）會讓它收到 `resync` 而不是無限堆積。事件 payload 在 `emit` 遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫，含 snake/camel/hyphen 命名），只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位；像 `service_tokens` 這類憑證集合不會因 `_tokens` 結尾而被當成計數，所以 live event 與重播環都不會保留這些憑證欄位。WS 只認 User 票（`?ticket=`，由 `POST /api/ws-tickets` 簽發）；兌換後沿用 User token 的 session 檢查，UI token 輪替或外部存取關閉仍即時斷線。`?token=` 只作一版相容（舊頁面免重整路徑），下一版移除，Rust 的 UI token 在 daemon 行程存活期間固定，Bot 憑證輪替不影響 UI 的 WS。
 
 Go 正式模式由本機的事件匯流排提供 `/ws`。初次連線與重連時，客戶端另取 `GET /api/state`。已升級的連線在閒置及送幀前都檢查 UI token、服務守門與資料庫。任何一項失效即斷線。資料庫換檔後，屬於舊資料庫的事件匯流排也拒絕新連線，直到新 core 接管。前門模式的升級請求轉給 Rust。
+
+**手機使用回報**（client→server，SPEC §18.10）：`{ "type": "phone_use", "phone": boolean, "visible": boolean, "idle_ms": number }`，`idle_ms`＝離最後一次操作多久。網頁只在手機上送：連上時、切換前景／背景時、閒置後再度操作時立刻送，連續操作時最多每 60 秒一次。沒有回應；缺 `idle_ms` 或看不懂的訊息直接忽略。daemon 只用它決定自動換版要不要先等，連線關閉就忘掉。
 
 **心跳**（issue #760）：瀏覽器看不到 WebSocket 的 ping 控制幀，所以 daemon 每 20 秒對每條連線送一個 text 幀 `{ "type": "ping" }`——**不帶 `seq`、不是事件、不進重播環、不推進 `seq`**，只讓客戶端有「線還活著」的證據。客戶端把它當存活證據丟掉（不進事件處理）；前景裡連續 60 秒沒收到任何幀就判定半開（睡眠、NAT／tailscale 逾時），主動關掉重連（`?since=` 補洞、重連後照常重拉 state）；切回前景（visible／focus／online）時靜默已超過 35 秒也直接重連，不只看 `readyState`。
 **`turn_progress` 不進那 200 則**（issue #482）：它是每個 run 每秒 4 幀，跟耐久事件共用額度的話，重播窗口＝`200 / (4 × 在跑的 run 數)`——20 顆同時在跑只剩 2.5 秒，而客戶端光是重連退避就 250ms～3 秒，於是每次重連都退化成全量 resync。它照樣即時廣播、照樣佔 `seq`，只是重連時不補送：下一幀 250ms 內就到，真相另有 `turn_updated` 與訊息。
@@ -3288,22 +3290,24 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
 - 一次部署（同一個 owner 連續在試 restart-window；換 commit、換核准都算同一次）從開始等窗口起滿 3 分鐘還沒拿到，daemon 通知一次：
   WS `deploy_wait {wait, first:true}` 與 supervisor inbox `deploy_waiting`（巡檢收；`payload.text` 是給人看的一句話；`wake:true` 只在放寬放不行時設，見下）。之後只在狀態轉換時推 inbox（同一個 `id`、`rev` 遞增，inbox 的 `event_key` 是 `deploy_waiting:<id>:<rev>`）：
   使用者按鈕（現在換版／先等）、自動放寬生效、拿到窗口、換版完成（新 daemon 開機確認跑的是那顆）或放棄（15 分鐘沒再試、換版後回滾）。擋住名單變動不單獨推 inbox（WS 照發供網頁更新名單）；且拿到窗口但 §3a abort 退回等待的循環同一 sha 最多每 30 分鐘推一則。首次超過 3 分鐘的通知，只有「擋住的**只有** working 的 bot、而且放寬已排定（`escalates_at` 有值，或已自動／手動放寬）」時設 `wake:false`（幾分鐘後自己會換，只留紀錄）；其餘（有 `delivering`／`call`／`unreadable`／`lease` 擋著、沒有擋住名單或沒排放寬）設 `wake:true` 叫醒巡檢請使用者調度。後續通知一律 `wake:false` 僅供留存調度紀錄。（issue #1478）後續通知的 inbox 寫入失敗時排隊、每拍冪等重送，內容與 `rev` 照排隊當下凍結（issue #1507）。
-- `wait`（也在 `GET /api/state` 的 `deploy_wait`；沒通知過是 `null`，結束的再留 10 分鐘）：
-  `{id, commit, since, waited_secs, blockers:[{bot_id|null, name, why:"working"|"delivering"|"call"|"unreadable"|"lease"}], escalates_at|null, user_escalated, interrupt_call, auto_escalated, dismissed, phase:"waiting"|"swapping"|"done"|"abandoned", rev, notified_at, ended_at, summary}`；`auto_escalated:true` 表示等候門檻已自動放寬。
-- `POST /api/deploy/wait/escalate {id, interrupt_call?}`：「現在換版」。這次部署的**自動**核准（`decided_by=service(daemon-swap)`、同一個 owner）當成已等滿放寬門檻：working 不擋，
+- `wait`（也在 `GET /api/state` 的 `deploy_wait`；沒通知過、也沒被手機擋過是 `null`，結束的再留 10 分鐘）：
+  `{id, commit, since, waited_secs, blockers:[{bot_id|null, name, why:"working"|"delivering"|"call"|"unreadable"|"lease"|"phone"}], escalates_at|null, user_escalated, interrupt_call, auto_escalated, dismissed, phase:"waiting"|"swapping"|"done"|"abandoned", rev, notified_at, ended_at, summary}`；`auto_escalated:true` 表示等候門檻已自動放寬。
+  `why:"phone"`（`bot_id:null`）＝有人正在用手機；這時不通知、不推 inbox，`notified_at` 是 `null`，只發 `first:false` 的 WS。已放寬時 `working` 的 bot 不列入 `blockers`。
+- `POST /api/deploy/wait/escalate {id, interrupt_call?}`：「現在換版」。這次部署的**自動**核准（`decided_by=service(daemon-swap)`、同一個 owner）當成已等滿放寬門檻：working 與使用中的手機都不擋，
   送達臨界區、通話中、別人的租約、讀不到狀態照樣擋；AGM 親手核的、別的 owner、下一次部署都不受影響。
   `interrupt_call`（布林，省略＝false）只在使用者看過「「<bot>」正在通話，現在換版會中斷通話。」並按「仍要換版」時帶 `true`：這時通話才不擋。沒帶就照樣等到掛斷。這個同意只算眼前那通：之後某次試窗口看到已經沒有通話，`interrupt_call` 就回到 false，下一通要再問一次。
  順手叫排程器跑一輪（失敗只記 log）。回 `wait`。
-- `POST /api/deploy/wait/dismiss {id}`：「先等」，`dismissed:true`、header 收起來；部署照樣在等，到門檻（預設 1 分鐘）照樣自動放寬。
+- `POST /api/deploy/wait/dismiss {id}`：「先等」，`dismissed:true`、header 收起來；部署照樣在等，擋著的原因消失就自動換版。
 - 兩條都只收 UI token：Bot（含 AGM 角色）403 `user_only`。`id` 不是目前這次部署 404；已經不在等（換版中、結束）409 `deploy_not_waiting`。
 
 ### 換版窗口 `POST /api/services/daemon-swap/restart-window`（SPEC §18.2、§18.10，2026-09-29）
 - 只給 `daemon-swap` 服務身份（`X-AM-Service-Id: daemon-swap` ＋ `X-AM-Service-Token`；token 檔 `service-tokens/daemon-swap.token`，範圍見 `service_auth::allows`）。其他身份（使用者、bot、`herdr-upgrade`）一律 403。
   `GET /api/capabilities` 有 `swap_restart_window` 才有這條路由；`daemon-swap.sh` 對舊 daemon 僅在呼叫端明確提供 `--approval <id>` 時退回舊式 User 核准租約，否則以結束碼 9 中止。該相容參數在新路由存在時忽略。
 - 沿用／取代只認**這個服務自己核准的**自動單（`decided_by=service(daemon-swap)`）：同一個 `owner` 名下 AGM 親手核的 restart 單原封不動，不被借用、不被 `supersedes`。
-- body `{owner, commit, ttl_secs?}`（`deny_unknown_fields`；不接受 `exclude_bot_ids`：沒有「申請者自己那顆 bot」可排除）。daemon 開一筆 `purpose=restart`、`requester=owner`、`target_commit=commit` 的核准並**當場以 `service(daemon-swap)` 核准**
+- body `{owner, commit, ttl_secs?, preflight?}`（`deny_unknown_fields`；不接受 `exclude_bot_ids`：沒有「申請者自己那顆 bot」可排除）。daemon 開一筆 `purpose=restart`、`requester=owner`、`target_commit=commit` 的核准並**當場以 `service(daemon-swap)` 核准**
   （有效期 `ttl_secs`＋5 分鐘，不推 `approval_requested`），再走與 `POST /api/supervisor/leases/restart/acquire` **同一個** `maintenance::acquire`（`require_idle`）：
-  沒有 bot 在 `working`／`in_flight`、送達臨界區沒有 prompt、沒有別人握租約才拿得到，拿到時 assignment 派送暫停。
+  沒有人正在用手機、送達臨界區沒有 prompt、沒有通話、沒有別人握租約、狀態都讀得到才拿得到（工作中的 bot 不擋，SPEC §18.10），拿到時 assignment 派送暫停。
+- `preflight:true`（省略＝false）只問手機：有人在用回同樣的 409 `not_idle`（`safety.phone_blocks:true`）並記進 `deploy_wait`；沒有就回 `200 {"preflight":true,"ready":true}`。兩種都不拿租約。不認得這欄的舊 daemon 回 4xx，`daemon-swap.sh` 當成沒擋、照常往下走。
 - 回應同 acquire：`{lease,lease_token,approval,safety}`（`lease_token` 只出現這一次）；拿不到回 acquire 的 409（`not_idle`／`lease_held`），並把剛開的核准改成 `revoked`，不留 `approved` 的殘單（例外：`not_idle`、daemon 自己的 DB 暫時出錯會保留核准，下一輪沿用同一張，升級計時才不歸零）。
   續約與交還仍走 `/api/supervisor/leases/restart/{renew,release}`（要 `lease_token`，release 會把這筆核准消耗掉）。daemon-swap 的 scope 不再含 `leases/restart/acquire`：generic acquire 要事先核准的單，這條路由是唯一不需要別人核准的入口。
 
@@ -3345,6 +3349,7 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
   `escalated=true`＝最早那筆已核准未消耗的 rebuild／restart 核准等超過 `escalate_after_secs`（預設 60，`AM_MAINTENANCE_ESCALATE_MINS` 可調；從 `min(wait_since, decided_at)` 算），
   `calls`＝正在進行的語音通話 `[{bot_id,name}]`（不看 `exclude`）；有通話時 `safe` 一律是 false，放寬後也一樣，只有這次部署的使用者帶過 `interrupt_call`（`call_interrupt_allowed=true`）才不擋。
   此時 `safe` 只看 `calls`、`delivering`（送達臨界區：daemon 正在往 pane 打字，從開始打字算最多 60 秒，`turn_id` 還沒有時是 `null`；或建立未滿 60 秒的 `queued`〔bot 的 run 不在 `blocked`／`working`〕與 `in_flight`＋`delivery='pending'`；working 的 bot 身上排隊等回合結束的訊息不算，issue #1677）、`held_leases`（還握著的租約）與 `unreadable`，`working` 只回報不阻擋（SPEC §18.10）。
+  `phone_blocks=true`＝有人正在用手機而且這筆是自動部署的核准，`safe` 一律是 false；使用者按過「現在換版」就是 false。自動部署的核准不必等門檻，`escalated` 一開始就是 true。
   沒有這種核准時 `waited_secs`／`escalation_approval_id` 是 `null`，`safe` 的判準完全照舊。
   `approval=<id>`＝只看**那一筆**核准等了多久（acquire 一律這樣算，用它自己的 `approval_id`）；不帶才退回看最早那筆還活著的。
   認不得、已消耗、被撤或過期的 id 不放寬也不報錯。

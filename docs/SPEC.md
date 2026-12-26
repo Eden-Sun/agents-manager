@@ -5253,14 +5253,14 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
    daemon 主檢查與後續 herdr argv parser 契約測試分開記 rc；彙總時一般失敗優先於後續純中斷，避免已知編譯失敗被 124／137／143 降成 infra retry。若兩者都只是中斷，仍照 #885 的規則重跑，連續三次才算 failure。
   ops 測試最多並行 8 支，依一分鐘負載扣除估算的忙碌 CPU 數後調低 worker 數，至少保留 1 支，避免與同機編譯工作競爭。OB CLI 結束時關閉 SQLite 連線，保持錯誤 stderr 為可解析的 JSON，不受 Python 3.13+ 資源警告污染。共用 `sharedMock` 的 web 測試透過 `virtualMockTime()` 的收尾清除殘留 shell／登入 pane，保留每主機 8 顆上限，避免跨檔順序造成失敗。
   同一 SHA 後續產生的新最終 status 會取代 `${CI_ROOT}/unposted` 裡的舊結果，避免延遲補送把較新的 GitHub status 蓋回舊狀態。
-- **例行自動部署**：`com.agm.daemon-update.timer` 保持停用，由使用者決定何時啟用。啟用後每 5 分鐘執行 `daemon-update-kick.sh`；`ubuntu-ci.sh` 送出 `success` 之後也立刻起同一個 unit 一輪（使用者 2026-12-26；`systemctl --user start --no-block`，跟「立即部署」同一個叫法、不寫請求檔、不自己挑 commit、不繼承 CI 的鎖 fd 9，叫不起來只記 log，5 分鐘的 timer 接手；兩輪撞在一起由 systemd 的同一 unit 與 `daemon-update.lock` 擋掉），建置與換版前都須確認 `daemon.engine` 選定 Go。
+- **例行自動部署**：`com.agm.daemon-update.timer` 已啟用，每 5 分鐘執行 `daemon-update-kick.sh`；`ubuntu-ci.sh` 送出 `success` 之後也立刻起同一個 unit 一輪（使用者 2026-12-26；`systemctl --user start --no-block`，跟「立即部署」同一個叫法、不寫請求檔、不自己挑 commit、不繼承 CI 的鎖 fd 9，叫不起來只記 log，5 分鐘的 timer 接手；使用者放下手機時 daemon 也起同一個 unit，§18.10；兩輪撞在一起由 systemd 的同一 unit 與 `daemon-update.lock` 擋掉），建置與換版前都須確認 `daemon.engine` 選定 Go。
   1. `git fetch`（專用 checkout，見 3）→ `git diff --quiet <built> origin/main -- <build-inputs>` 沒有會進 binary 的差異就結束（不問 GitHub）。
   2. 從 `origin/main` 沿 first-parent 往回（最多 `AGM_CI_LOOKBACK`＝30 顆）找最新一顆 commit status `ubuntu-ci`＝`success` 的 sha
      （`gh api repos/Eden-Sun/agents-manager/commits/<sha>/status`）；`ubuntu-ci` 只跑最新 HEAD、會跳過中間的 sha，所以要往回找。走到線上那顆（`daemon-update.built`）或已經沒有 binary 差異就停；
      `daemon-update.rejected` 裡的 sha（換上去被回滾過）不再挑。`gh` 問不到＝這輪不動並記失敗。
   3. 在**專用、乾淨的 checkout**（`AGM_DEPLOY_CHECKOUT`，預設 `~/.cache/agents-manager/deploy-checkout`；只有這支腳本動它，不碰主樹與別人的 worktree）
      checkout 選定的 commit（detached、`git clean`），在本機用同一台的 Go 與 Bun 執行 `go-daemon-build.sh --build-web --require-clean`；建置期間寫 `~/.cache/agents-manager/deploy-building` 讓測試讓路。建好先記下 SHA-256，再以 `--version` 核對內嵌的完整 SHA。等待窗口時以 `target/release/.built-for-go` 快取版本與雜湊，每次使用前重新驗證。
-  4. 換版交給 `daemon-swap.sh --engine go`（自動更新從專用 checkout 跑，送 TERM 後等 60 秒才補 KILL）。**沒有 bot 在 `working`、送達臨界區沒有 prompt、沒有通話、沒有別人握租約**才換，（claude-api 沒有 pane：它的 in_flight 回合只有在 run 為 running、且回合建立未滿 15 分鐘時才算送達臨界區，卡在 stopping run 裡的舊回合不擋換版，#1944）換前一刻再查一次；備份舊 binary 與 DB、重啟後驗 `/api/session`／`agm health`／`agm supervisor`／bot 名單（`SETTLE` 浸泡後 pid 仍是新 daemon、`agm health` 通；狀態值比對只在新 daemon 的 `/api/supervisor` 回 `configured=false` 或 `desired_running=false`＝AGM 刻意停用時略過，新 daemon 沒有這欄才退回「換版前後都 stopped」；env `SWAP_SKIP_SUPERVISOR=1` 只當緊急用；log 寫明套用哪條；`last_deploy` 複核與其餘照驗），
+  4. 換版交給 `daemon-swap.sh --engine go`（自動更新從專用 checkout 跑，送 TERM 後等 60 秒才補 KILL）。**沒有人正在用手機、送達臨界區沒有 prompt、沒有通話、沒有別人握租約、每顆 bot 的狀態都讀得到**才換（工作中的 bot 不擋，§18.10「有人在用手機就先不換版」），（claude-api 沒有 pane：它的 in_flight 回合只有在 run 為 running、且回合建立未滿 15 分鐘時才算送達臨界區，卡在 stopping run 裡的舊回合不擋換版，#1944）換前一刻再查一次；備份舊 binary 與 DB、重啟後驗 `/api/session`／`agm health`／`agm supervisor`／bot 名單（`SETTLE` 浸泡後 pid 仍是新 daemon、`agm health` 通；狀態值比對只在新 daemon 的 `/api/supervisor` 回 `configured=false` 或 `desired_running=false`＝AGM 刻意停用時略過，新 daemon 沒有這欄才退回「換版前後都 stopped」；env `SWAP_SKIP_SUPERVISOR=1` 只當緊急用；log 寫明套用哪條；`last_deploy` 複核與其餘照驗），
      失敗回滾（升過 schema 預設往前修，§18.13）、成功寫 `daemon-update.built`。窗口由 `POST /api/services/daemon-swap/restart-window` 開（API.md）：daemon-swap 服務身份自己開一筆立即核准的 `restart` 單、再走**同一個** `maintenance::acquire`，
      所以保護其他 bot 的部分一條都沒拆——持有 `restart` 租約期間 assignment 派送暫停、`lease_token` 與 fence 照舊（§18.10）。停止舊 daemon 前以同一 token／fence 續約；備份等操作超過租期或持有權已變時會交還窗口並延後，不會在失去窗口後停止服務。**等太久照樣縮小封鎖面**（§18.10 的門檻，2026-10-02 修回）：計時綁在核准上，所以同一個 owner 同 commit 一輪輪**沿用同一張**自動核准（`swap_window`，活 6 小時），只因 `not_idle`、或 daemon 自己讀寫 DB 暫時失敗（`Upstream`／`Unavailable`，例如重啟當下的 `database is locked`）拿不到窗口時不撤；main 動了換 commit 就開新的並 `supersedes` 舊的，等待時間接過來。以前每輪開新單、拿不到就撤，計時每輪歸零——2026-10-01 一直有 bot 在忙，自動部署從 15:18 卡到隔天。其他原因拿不到窗口照舊撤掉。
      換版成功後，以及「沒有 binary 差異」那一輪（只動文件／設定的 commit 不會換版，否則主樹永遠不跟上），同步主樹（`AGM_REPO`，bot 啟動讀的 AGENTS.md／.mcp.json 來自那裡）：不在 main 就不動；能快轉就快轉；本地 commit 全都已在 origin/main（`git cherry` 無 `+`）且無已追蹤檔未提交改動才 `reset --keep origin/main`；其餘推 `main_tree_diverged` 不動。失敗不影響部署結果。
@@ -5294,7 +5294,7 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
   依 #556 使用者裁示，這裡不做真人證明：持有共用 UI token 視為使用者，接受本機／`allow_lan` 取得 token 的風險（原話「沒關系lan開放」，[裁示留言](https://github.com/Eden-Sun/agents-manager/issues/556#issuecomment-5833272486)）。有效 Bot principal 回 403 `ui_only`；缺值、錯值、只帶一半或跟 `X-AM-Token` 混帶的 Bot 標頭在 `/api` 中介層就回 401（#556），不可退回使用者權限；兩者都沒帶才按此政策視為 UI 使用者。
   **不另寫一套 build＋swap**，也不 fork 自己的 kick（`PATH` 只在 plist／unit 裡；launchd／systemd 都保證同一個 job 不會疊）。
   kick 讀到請求檔就**部署那顆 sha，不等 `ubuntu-ci`**（使用者按下就是裁示）：建置、換版與例行路徑同一套，換前複查、備份、驗證失敗回滾一條都不省。
-  **也不等工作中的 bot**（使用者 2026-10-30：「不用等沒有 bot 在工作吧」）：請求檔還在時，daemon-swap 為同一顆 sha 開的自動核准一開始就算已放寬（`deploy_now::requested_for`，等同等滿 §18.10 門檻）——working 不擋，送達臨界區、別人的租約、讀不到狀態照樣擋。例行自動部署等最多 1 分鐘。通話中的 bot 兩種都要等（§18.10）。
+  **也不等工作中的 bot**（使用者 2026-10-30：「不用等沒有 bot 在工作吧」）：請求檔還在時，daemon-swap 為同一顆 sha 開的自動核准一開始就算已放寬（`deploy_now::requested_for`，等同等滿 §18.10 門檻）——working 不擋，送達臨界區、別人的租約、讀不到狀態照樣擋。例行自動部署同樣不等工作中的 bot，但有人正在用手機時會等，「立即部署」連手機也不等。通話中的 bot 兩種都要等（§18.10）。
   kick 再驗一次目標在 `origin/main` 上、線上版本是它的祖先（否則推 `ops_alert` 並收掉請求；`daemon-swap.sh` 取得窗口後還會重驗，#638）、相對線上有 binary 差異（沒有就收掉請求）。
   等不到窗口（結束碼 4）就留著請求下一輪（5 分鐘）再試，同一顆已建好不會重建；請求只在換版完成（含往前修／回滾）、線上已是那顆、目標不能部署、或請求超過 2 小時（看 `requested_at`，`AGM_NOW_TTL_SECS` 可調；推 `now_request_expired`，#2033）時才收掉。
   daemon 只把含有效 `sha`（非空白字串且沒有內部空格）的請求檔算作進行中；請求檔 JSON 壞掉或 `sha` 無效時不回報部署進行中，由 kick 偵測並清掉。有效請求檔還在、或有人握著 rebuild／restart 租約時回 409 `deploy_in_progress`。
@@ -5859,6 +5859,15 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   照核准的那顆建，HEAD 留到下一輪（issue #439：main 每 5 分鐘一動、kick 每 5 分鐘一輪，已核准的那張每輪被取代就永遠派不出去）。只有還在 pending 的才換成新 commit。
 - 例行更新腳本的順序是**先取回／申請自己的核准，再問 `lease safety --approval <id>`**：升級是綁在那筆核准等了多久，
   不帶就是用「最早那筆還活著的核准」判斷自己要不要繼續，升級在這條路上等於死碼（review 2026-09-16）。
+- **有人在用手機就先不換版，沒人用就立刻換**（使用者 2026-12-26：「手機沒人在用時 => 直接換版不用等到5分鐘 / 有人用時在menu鈕上做提示」，`godaemon/internal/phoneuse`）：只管 daemon-swap 自動核准（`decided_by=service(daemon-swap)`）的換版；bot 自己申請的 rebuild／restart 核准照舊，門檻也照舊。
+  - **「在用」**＝至少一個開著 `/ws` 的使用者頁面是手機、在前景、而且 3 分鐘內有觸碰、滑動、滾輪、按鍵或輸入。手機由網頁自己判斷（寬度 ≤640px，或 ≤1024px 而且是觸控）。桌機頁與分享頁不算。程式自己捲動（串流時捲到底）不算；開啟頁面與切回前景算一次操作。
+  - 頁面經 `/ws` 回報（API.md §8），狀態只在記憶體，連線一關或最後一次操作滿 3 分鐘就失效。這個值只用來決定要不要先等，不當任何授權；bot 開不了 `/ws`，設不了它。
+  - **沒人在用**：自動核准一開始就算已放寬，工作中的 bot 從第一刻起就不擋。**有人在用**：safety 回 `phone_blocks:true`、`safe:false`，擋住原因是 `phone`，沒有上限，也不給預計時間。送達臨界區、通話、別人的租約、讀不到狀態兩種情形都照擋。
+  - 「現在換版」與「立即部署」蓋過 `phone`。換 binary 前的複查（§3a）用同一張核准重問，此時才拿起手機就交還窗口、下一輪再來；`daemon-swap.sh` 沿用 acquire 放寬的那條相容路徑不蓋過 `phone_blocks`。
+  - `daemon-swap.sh` 送自測**之前**先以 `preflight` 問一次 restart-window：手機在用就以 4 結束，不送自測（自測會叫醒協調者）、不拿租約。已建好的 binary 留著下一輪直接用。
+  - **放下手機就換**：daemon 每 2 秒看一次；部署在等手機、手機已不在用、離上次試窗口滿 5 秒時，用「立即部署」同一個叫法起 `com.agm.daemon-update.service`。每次被手機擋下只起一次；叫不起來只記 log，由 5 分鐘的 timer 接手。
+  - daemon 就緒後 30 秒內還沒有頁面回報過，先當成有人在用，讓換版後重連的手機來得及被看到。
+  - **等手機不算等太久**：擋住原因有 `phone` 時不發 3 分鐘通知、不寫 `deploy_waiting`、不叫醒 AGM；放下手機後若還被別的擋著，3 分鐘從那時起算（`phone_until`）。這段等待仍以 WS `deploy_wait`（`notified_at:null`）與 `GET /api/state` 給網頁，手機的 ☰ 靠它顯示記號。等待期間沿用同一張自動核准，6 小時到期就換一張新的，不告警。
 - **部署等太久就請使用者調度**（使用者 2026-10-04：「等待部署超過 3 分鐘，馬上通知 user 調度」，`godaemon/internal/deploywait`，issue #856）：
   例行自動部署與立即部署都走 daemon-swap → restart-window，每次試窗口都回報。**一次部署**＝同一個 owner 連續在試的那段（換 commit、換核准都算同一次；
   拿到窗口換好、15 分鐘沒再試、或換版後回滾才結束）。從開始等窗口（核准的 `waiting_since`）滿 **3 分鐘**還沒拿到就通知一次：WS `deploy_wait`（網頁側欄標題列

@@ -13,8 +13,11 @@ export function setDeployWait(w: DeployWait | null) {
   useDeployWait.setState({ wait: w })
 }
 
+export const heldByPhone = (w: DeployWait | null): boolean =>
+  w !== null && w.phase === 'waiting' && !w.dismissed && !w.user_escalated && w.blockers.some((b) => b.why === 'phone')
+
 export function deployWaitNotice(w: DeployWait, now = Date.now()): string {
-  const blockers = w.blockers.map((b) => `${b.name}${t('（{why}）', { why: tr(BLOCKER_WHY[b.why] ?? b.why) })}`).join(t('、'))
+  const blockers = w.blockers.map((b) => `${b.why === 'phone' ? t('手機') : b.name}${t('（{why}）', { why: tr(BLOCKER_WHY[b.why] ?? b.why) })}`).join(t('、'))
   const since = Date.parse(w.since)
   const waited = Math.max(0, Math.floor((Number.isFinite(since) ? now - since : w.waited_secs * 1000) / 60_000))
   const intro = blockers
@@ -39,7 +42,7 @@ export function onDeployWaitFrame(data: unknown): { kind: 'info' | 'error'; text
   const prev = useDeployWait.getState().wait
   useDeployWait.setState({ wait: w })
   if (d.first === true) return { kind: 'error', text: deployWaitNotice(w), topCenter: true }
-  if (prev?.id === w.id && prev.phase === w.phase) return null
+  if ((prev?.id === w.id && prev.phase === w.phase) || (!w.notified && !w.user_escalated)) return null
   const commit = w.commit.slice(0, 8)
   if (w.phase === 'swapping') return { kind: 'info', text: t('正在更新到 {commit}', { commit }) }
   if (w.phase === 'done') return { kind: 'info', text: t('已更新到 {commit}', { commit }) }

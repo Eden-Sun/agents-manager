@@ -18,7 +18,7 @@ const wsGroup = "ws"
 
 func wirePushSocket(c *core) error {
 	d := deps.Current()
-	opts := ws.Options{Bus: c.bus, Background: c.state.Background, ShellStream: c.hostSvc.hub}
+	opts := ws.Options{Bus: c.bus, Background: c.state.Background, ShellStream: c.hostSvc.hub, Pages: c.phone}
 	if d != nil {
 		opts.UIToken = d.UIToken
 		opts.Tickets = d.WSTickets

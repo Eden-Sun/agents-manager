@@ -69,6 +69,7 @@ import { joinRunningBatch, reconcileBatch, restartProgress } from './restartBatc
 import { cliUpdateDone, cliUpdateDoneMany, cliUpdateProgressMany, reconcileCliUpdates, updateChainDone, type CliUpdate } from './cliUpdate'
 import { applyHerdrSnapshot, onHerdrFrame } from './herdrUpdate'
 import { applyDeployWaitSnapshot, onDeployWaitFrame } from './deployWait'
+import { attachPhoneUseSocket } from '../lib/phoneUse'
 import { gateFrame } from './frameSeen'
 import { applyUpstreamItem, loadUpstreamUpdates, type UpstreamItem } from './upstreamUpdate'
 import { dropHostModels, modelsKey, saveLastModels, shouldFetchModels, type ModelsCache, type ModelsMetaCache } from './modelsCache'
@@ -2945,6 +2946,7 @@ export function probeComposerDraftOnce(get: GetFn, botId: string): void {
 function connectSocket(set: SetFn, get: GetFn) {
   disconnect?.()
   disconnect = api.openSocket({
+    onSender: attachPhoneUseSocket,
     since: () => get().lastDurableSeq,
     onStatus: (socket) => {
       if (socket === 'open') {

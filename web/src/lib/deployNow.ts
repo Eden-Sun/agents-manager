@@ -104,10 +104,11 @@ export interface DeployWhy {
 
 const short = (sha: string | null | undefined): string => (sha ?? '').slice(0, 8)
 
-export function autoDecisionWhy(s: DeployStatus, waiting: boolean, fmtWhen: (ms: number) => string): DeployWhy | null {
+export function autoDecisionWhy(s: DeployStatus, waiting: boolean | 'phone', fmtWhen: (ms: number) => string): DeployWhy | null {
   const d = s.auto_decision
   if (!d) return null
   const stale = d.stale
+  if (waiting === 'phone') return { text: t('已建好，有人正在用手機，放下 3 分鐘後自動換版'), stale }
   if (waiting) return { text: t('已建好，等換版時機（bot 正在送訊息）'), stale }
   const head = d.candidates[0]
   const target = short(d.target_sha) || short(s.target_sha)

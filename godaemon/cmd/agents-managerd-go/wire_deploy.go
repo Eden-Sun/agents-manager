@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"time"
 
 	apideploy "github.com/Eden-Sun/agents-manager/godaemon/internal/api/deploy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/buildid"
@@ -34,7 +35,8 @@ func wireDeploy(c *core) error {
 			Store: c.store, Git: c.outbound.deployGit, Actions: c.outbound.deployActions, FS: c.rt.LocalFS, Spawner: c.state.Background,
 			Emit: c.apiEmit, Exe: c.rt.RuntimeMeta.ExePath, DataDir: c.dataRoot(), LiveSHA: live,
 		},
-		wait: &deploywait.Service{Store: c.store, FS: c.rt.LocalFS, Emit: c.apiEmit, DataDir: c.dataRoot(), RunningSHA: live},
+		wait: &deploywait.Service{Store: c.store, FS: c.rt.LocalFS, Emit: c.apiEmit, DataDir: c.dataRoot(), RunningSHA: live,
+			PhoneBlocks: c.phone.Blocks, Kick: func(ctx context.Context) error { return c.outbound.deployActions.Kick(ctx) }},
 		whatsNew: &deploywhatsnew.Service{
 			Git: c.outbound.deployGit, FS: c.rt.LocalFS, Exe: c.rt.RuntimeMeta.ExePath, DataDir: c.dataRoot(), RunningSHAFull: full,
 		},
@@ -44,12 +46,18 @@ func wireDeploy(c *core) error {
 	w.now.Safety = func(ctx context.Context) (map[string]any, error) {
 		return c.sup.w.Maint.Safety(ctx, nil, nil, nil)
 	}
-	c.loops = append(c.loops, loop{name: deploywait.LoopName, run: w.wait.RunTicker})
+	c.loops = append(c.loops, loop{name: deploywait.LoopName, run: func(ctx context.Context) {
+		c.phone.StartAt(time.Now())
+		w.wait.RunTicker(ctx)
+	}})
 	c.recover = append(c.recover, step{order: orderDeployWait, name: deploywait.StartupStep, run: w.wait.Startup})
 	apideploy.Configure(apideploy.Runtime{
 		Store: c.store, Now: w.now, Wait: w.wait, WhatsNew: w.whatsNew, Prompt: c.lcSend.send.Orchestrator, RunningSHAFull: full,
 		Acquire: func(ctx context.Context, req maint.AcquireRequest) (map[string]any, error) {
 			return c.sup.w.Maint.Acquire(ctx, req)
+		},
+		Safety: func(ctx context.Context, approvalID, owner string) (map[string]any, error) {
+			return c.sup.w.Maint.Safety(ctx, nil, &approvalID, &owner)
 		},
 		Unwired: func(route string) []string {
 			if route == apideploy.RouteProbe {
