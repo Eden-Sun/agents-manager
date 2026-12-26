@@ -2016,7 +2016,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 ## 桌機 toast 讓開輸入列、額度 stale 改小點、active 鈕副標對比（2026-11-27，UI 體檢任務 A）
 
 - **toast**：寬於 1366px 的桌機，`.notices` 改墊在輸入列上方（`bottom: calc(var(--composer-bottom-offset, 64px) + 12px)`；`--composer-bottom-offset` 由 ChatPanel 依 dock 實高寫入）。沒有 dock 的頁面（專案設定）用 64px 後備，高過 sticky Save 列。平板（top 136px）、手機（輸入列上方膠囊）、modal 開啟時讓到左下角的規則不變。
-- **額度 stale**：`舊`／`stale` 字樣不再以上標疊在進度條上，改成窗口標籤左側 5px 黃點（`--lamp-yellow`），文字保留給讀屏，完整說明仍在 tooltip。
+- **額度 stale**：`舊`／`stale` 字樣不再以上標疊在進度條上，改成帳號名旁 5px 黃點（`--lamp-yellow`），文字保留給讀屏，完整說明仍在 tooltip；黃點只在真的讀取失敗時顯示（`stale` 為真或連續漏掉兩個輪詢週期：claude 20 分鐘、其餘 10 分鐘，2026-12-26 使用者決議），不在單一週期屆滿前閃爍，閒置無用量但查詢成功也不亮。
 - **active 選項鈕副標**：`.opt.on` 裡的 `field-note`（如「不在清單」「舊版」）改用 `var(--accent-text)`。不加透明度：亮色主題白字在 `#2f6fe4` 上只有 4.65:1，打 0.9 透明就掉到約 4.0:1；深色主題約 7.7:1。
 
 ## 排程編輯器 UI 重整（2026-12-01，使用者選定提案 1）

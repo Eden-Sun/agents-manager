@@ -24,9 +24,11 @@ const NORMAL_PERIOD_MS: Partial<Record<BotKind, number>> = {
   grok: 5 * 60_000,
 }
 
+const MISSED_POLLS_FOR_STALE = 2
+
 export function readingOverPeriod(kind: BotKind, updatedAt: string | null | undefined, now: number): boolean {
   if (!updatedAt) return false
   const at = Date.parse(updatedAt)
   if (Number.isNaN(at)) return false
-  return now - at > (NORMAL_PERIOD_MS[kind] ?? 5 * 60_000)
+  return now - at > (NORMAL_PERIOD_MS[kind] ?? 5 * 60_000) * MISSED_POLLS_FOR_STALE
 }
