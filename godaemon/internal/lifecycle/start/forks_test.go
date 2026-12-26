@@ -84,6 +84,26 @@ func TestForkIdentityNoteFallsBackToTheConfiguredAgentNameAndSaysThereAreNoChild
 	}
 }
 
+func TestForkIdentityNoteAlsoCoversAHiredForkThatHasNoForkOp(t *testing.T) {
+	e := newEnv(t, "")
+	ctx := context.Background()
+	src, target := e.bot("lead", "claude"), e.bot("hired", "claude")
+	e.forkFrom[target.ID] = src.ID
+	note, err := e.svc.forkIdentityNote(ctx, target.ID)
+	if err != nil || note == nil {
+		t.Fatal(note, err)
+	}
+	for _, text := range []string{"從 lead（", "$AM_AGENT_NAME", "沒做完", "不要接著做"} {
+		if !strings.Contains(*note, text) {
+			t.Fatalf("%q missing %q", *note, text)
+		}
+	}
+	e.forkFrom[target.ID] = "gone"
+	if note, err := e.svc.forkIdentityNote(ctx, target.ID); err != nil || note != nil {
+		t.Fatal(note, err)
+	}
+}
+
 func TestUnsettledForkOnlyWhileNoGenerationHasASession(t *testing.T) {
 	e := newEnv(t, "")
 	ctx := context.Background()

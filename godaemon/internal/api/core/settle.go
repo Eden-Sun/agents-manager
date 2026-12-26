@@ -7,7 +7,10 @@ import (
 
 const defaultSettleTimeout = 30 * time.Second
 
-var settleTimeout = defaultSettleTimeout
+var (
+	settleTimeout = defaultSettleTimeout
+	settleContext = settle
+)
 
 func settle(ctx context.Context) (context.Context, context.CancelFunc, error) {
 	if err := ctx.Err(); err != nil {

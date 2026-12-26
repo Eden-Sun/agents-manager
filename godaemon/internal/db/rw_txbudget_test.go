@@ -51,10 +51,11 @@ func TestARollbackFailureIsReturnedLikeRustsRollbackQuestionMark(t *testing.T) {
 func TestATransactionAlreadyRolledBackByItsDeadlineIsStillABudgetError(t *testing.T) {
 	t.Parallel()
 	rw := openRWForTest(t, makeDataDir(t, schemaguard.PinnedVersion))
-	ctx := WithWriteTxBudget(context.Background(), 30*time.Millisecond)
+	expiry := &WriteTxExpiry{}
+	ctx := WithWriteTxExpiry(context.Background(), expiry)
 	err := WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
-		time.Sleep(120 * time.Millisecond)
-		_, err := tx.ExecContext(ctx, "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-b', '{}', 't')")
+		expiry.Fire()
+		_, err := tx.ExecContext(context.Background(), "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-b', '{}', 't')")
 		return err
 	})
 	if !errors.Is(err, ErrWriteTxBudget) || errors.Is(err, ErrWriteTxRollback) {
@@ -71,22 +72,22 @@ func TestTheWriteBudgetIsConfigurablePerDatabaseAndZeroMeansNoLimitLikeRust(t *t
 	if got := writeTxBudgetOf(context.Background(), laneFor(rw)); got != writeTxBudget {
 		t.Fatalf("default budget %v", got)
 	}
-	slow := func(ctx context.Context, key string) error {
+	slow := func(ctx context.Context, key string, wait func(*sql.Tx)) error {
 		return WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
-			time.Sleep(120 * time.Millisecond)
+			wait(tx)
 			_, err := tx.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES (?, '{}', 't')", key)
 			return err
 		})
 	}
 	SetWriteTxBudget(rw, 30*time.Millisecond)
-	if err := slow(context.Background(), "tx-c"); !errors.Is(err, ErrWriteTxBudget) {
+	if err := slow(context.Background(), "tx-c", untilRolledBack); !errors.Is(err, ErrWriteTxBudget) {
 		t.Fatalf("configured budget must apply: %v", err)
 	}
 	SetWriteTxBudget(rw, 0)
-	if err := slow(context.Background(), "tx-d"); err != nil {
+	if err := slow(context.Background(), "tx-d", func(*sql.Tx) { time.Sleep(120 * time.Millisecond) }); err != nil {
 		t.Fatalf("zero budget means no limit: %v", err)
 	}
-	if err := slow(WithWriteTxBudget(context.Background(), 30*time.Millisecond), "tx-e"); !errors.Is(err, ErrWriteTxBudget) {
+	if err := slow(WithWriteTxBudget(context.Background(), 30*time.Millisecond), "tx-e", untilRolledBack); !errors.Is(err, ErrWriteTxBudget) {
 		t.Fatalf("a context budget still overrides the database setting: %v", err)
 	}
 	if quotaRows(t, rw) != 1 {
@@ -209,7 +210,9 @@ func TestADeadlineRollbackThatFailsInsideTheDriverDoesNotSurfaceTheTransactionsS
 	fake := sql.OpenDB(connectorFor(drv))
 	t.Cleanup(func() { fake.Close() })
 	deferred := errors.New("api retention deferred")
-	err := WithWriteTx(WithWriteTxBudget(context.Background(), 50*time.Millisecond), fake, func(*sql.Tx) error {
+	expiry := &WriteTxExpiry{}
+	err := WithWriteTx(WithWriteTxExpiry(context.Background(), expiry), fake, func(*sql.Tx) error {
+		expiry.Fire()
 		select {
 		case <-drv.entered:
 		case <-time.After(5 * time.Second):
@@ -239,7 +242,9 @@ func TestAParentCancelledAfterTheBudgetsAutoRollbackStillHidesTheSentinel(t *tes
 	deferred := errors.New("api retention deferred")
 	parent, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	err := WithWriteTx(WithWriteTxBudget(parent, 50*time.Millisecond), fake, func(*sql.Tx) error {
+	expiry := &WriteTxExpiry{}
+	err := WithWriteTx(WithWriteTxExpiry(parent, expiry), fake, func(*sql.Tx) error {
+		expiry.Fire()
 		select {
 		case <-drv.entered:
 		case <-time.After(5 * time.Second):
@@ -265,9 +270,9 @@ func TestAParentThatEndsBeforeTheBudgetKeepsItsOwnClassification(t *testing.T) {
 	if err != deferred {
 		t.Fatal("a parent cancel is not a budget error:", err)
 	}
-	short, stop := context.WithTimeout(context.Background(), time.Second)
-	defer stop()
+	short := &expiringContext{Context: context.Background(), done: make(chan struct{})}
 	err = WithWriteTx(WithWriteTxBudget(short, time.Hour), rw, func(*sql.Tx) error {
+		short.expire()
 		<-short.Done()
 		return deferred
 	})
@@ -287,24 +292,17 @@ func TestABudgetErrorKeepsTheSQLiteCodeButNotTheSentinel(t *testing.T) {
 		c := SQLiteExtendedCode(err)
 		return c == 1555 || c == 2067
 	}
-	var err error
+	expiry := &WriteTxExpiry{}
 	violated := false
-	for budget := 20 * time.Millisecond; !violated && budget <= 20*time.Second; budget *= 2 {
-		err = WithWriteTx(WithWriteTxBudget(context.Background(), budget), rw, func(tx *sql.Tx) error {
-			_, err := tx.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-dup', '{}', 't')")
-			if err == nil {
-				t.Error("duplicate key accepted")
-			}
-			violated = constraint(err)
-			for {
-				if _, dead := tx.Exec("SELECT 1"); dead != nil {
-					break
-				}
-				time.Sleep(time.Millisecond)
-			}
-			return fmt.Errorf("%w: %w", deferred, err)
-		})
-	}
+	err := WithWriteTx(WithWriteTxExpiry(context.Background(), expiry), rw, func(tx *sql.Tx) error {
+		_, err := tx.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-dup', '{}', 't')")
+		if err == nil {
+			t.Error("duplicate key accepted")
+		}
+		violated = constraint(err)
+		expiry.Fire()
+		return fmt.Errorf("%w: %w", deferred, err)
+	})
 	if !violated {
 		t.Fatal("the duplicate insert never ran inside its budget:", err)
 	}
@@ -322,29 +320,54 @@ func TestABudgetErrorKeepsTheSQLiteCodeButNotTheSentinel(t *testing.T) {
 func TestAWriteThatOutlivesItsBudgetNeverCommitsEvenWhenItReturnsNil(t *testing.T) {
 	t.Parallel()
 	rw := openRWForTest(t, makeDataDir(t, schemaguard.PinnedVersion))
-	late := func(ctx context.Context, wait time.Duration) error {
+	late := func(ctx context.Context, end func()) error {
 		return WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
 			if _, err := tx.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('tx-late', '{}', 't')"); err != nil {
 				return err
 			}
-			time.Sleep(wait)
+			end()
 			return nil
 		})
 	}
-	err := late(WithWriteTxBudget(context.Background(), 20*time.Millisecond), 60*time.Millisecond)
+	expiry := &WriteTxExpiry{}
+	err := late(WithWriteTxExpiry(context.Background(), expiry), expiry.Fire)
 	if !errors.Is(err, ErrWriteTxBudget) || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrWriteTxRollback) {
 		t.Fatalf("over budget: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(20*time.Millisecond, cancel)
-	err = late(ctx, 60*time.Millisecond)
+	err = late(ctx, cancel)
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrWriteTxBudget) || errors.Is(err, ErrWriteTxRollback) {
 		t.Fatalf("the caller's own cancellation is not a budget error: %v", err)
 	}
 	if quotaRows(t, rw) != 0 {
 		t.Fatal("nothing may be committed")
 	}
-	if err := late(context.Background(), 0); err != nil || quotaRows(t, rw) != 1 {
+	if err := late(context.Background(), func() {}); err != nil || quotaRows(t, rw) != 1 {
 		t.Fatalf("a write inside its budget still commits: %v", err)
+	}
+}
+
+func untilRolledBack(tx *sql.Tx) {
+	for start := time.Now(); time.Since(start) < 10*time.Second; time.Sleep(time.Millisecond) {
+		if _, err := tx.Exec("SELECT 1"); err != nil {
+			return
+		}
+	}
+}
+
+type expiringContext struct {
+	context.Context
+	done chan struct{}
+}
+
+func (c *expiringContext) expire()               { close(c.done) }
+func (c *expiringContext) Done() <-chan struct{} { return c.done }
+
+func (c *expiringContext) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
 	}
 }

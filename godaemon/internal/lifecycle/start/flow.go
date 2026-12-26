@@ -542,6 +542,15 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		if flags.ClaudeExcludeDynamic {
 			args = append(args, claudeExcludeDynamicArgs(args)...)
 		}
+		if plan.Restricted == nil {
+			note, err := s.forkIdentityNote(ctx, bot.ID)
+			if err != nil {
+				return "", "", "", up(err)
+			}
+			if note != nil {
+				args = append(args, claudeForkPromptArgs(args)...)
+			}
+		}
 		if sid, ok := claudeFreshSessionID(args); ok {
 			if _, err := s.exec(ctx, sqlNativeSessionID, sid, runID); err != nil {
 				return "", "", "", up(err)

@@ -173,6 +173,7 @@ func newHireEnv(t *testing.T) *hireEnv {
 	}
 	m := &hireEnv{coreEnv: e, cfg: &projectedConfig{fakeConfig: e.cfg, svc: svc, store: store, fail: map[string]error{}, after: map[string]func(){}}}
 	e.rt.Config = m.cfg
+	e.rt.RefuseHandedOff = func(context.Context, string) error { return nil }
 	e.create.identities["co0"] = "codex"
 	e.exec(endedRun, "r-src", "codex-src", "sid-src", "2026-09-01T00:00:00Z")
 	e.exec(endedRun, "r-worker", "worker", "sid-worker", "2026-09-01T00:00:00Z")
@@ -320,7 +321,13 @@ func TestHiringIsRefusedInTheSameOrderAsRustAndChangesNothing(t *testing.T) {
 		{"an unknown role", "p1", `{"name":"w","role":"owner","fork_from":"nope"}`, "400 role must be executor, advisor, specialist or scheduler", manager},
 		{"a specialist without a track before its source", "p1", `{"name":"w","role":" specialist ","track":"  ","fork_from":"nope"}`, "400 track_required", manager},
 		{"forking without a kind", "p1", `{"name":"w","fork_from":"codex-src"}`, "400 bad_request fork_target_not_codex codex-src", manager},
-		{"forking into claude before the source is looked up", "p1", `{"name":"w","kind":"claude","fork_from":"nope"}`, "400 bad_request fork_target_not_codex nope", manager},
+		{"forking an unknown source into claude", "p1", `{"name":"w","kind":"claude","fork_from":"nope"}`, "400 bad_request fork_source_not_found nope", manager},
+		{"forking codex into claude", "p1", `{"name":"w","kind":"claude","fork_from":"codex-src"}`, "400 bad_request fork_target_not_codex codex-src", manager},
+		{"forking claude into muse-claude", "p1", `{"name":"w","kind":"muse-claude","fork_from":"worker"}`, "400 bad_request fork_target_not_claude worker", manager},
+		{"forking claude from another project", "p1", `{"name":"w","kind":"claude","fork_from":"p2-boss"}`, "400 bad_request fork_source_other_project p2-boss", manager},
+		{"an executor forking claude", "p1", `{"name":"w","kind":"claude","fork_from":"worker"}`, scope, asBot("worker")},
+		{"a claude source without a recorded transcript", "p1", `{"name":"w","kind":"claude","fork_from":"worker"}`, "409 conflict no_source_transcript", manager},
+		{"a claude source that never ran", "p1", `{"name":"w","kind":"claude","fork_from":"boss"}`, "409 conflict fork_source_no_session boss", manager},
 		{"an unknown source", "p1", `{"name":"w","kind":"codex","fork_from":"nope"}`, "400 bad_request fork_source_not_found nope", manager},
 		{"a blank source", "p1", `{"name":"w","kind":"codex","fork_from":""}`, "400 bad_request fork_source_not_found ", manager},
 		{"a deleted source", "p1", `{"name":"w","kind":"codex","fork_from":"codex-gone"}`, "400 bad_request fork_source_not_found codex-gone", manager},
@@ -347,8 +354,8 @@ func TestHiringIsRefusedInTheSameOrderAsRustAndChangesNothing(t *testing.T) {
 
 func TestAForkSourceOnAnotherHostIsRefusedBeforeItsKind(t *testing.T) {
 	e := newHireEnv(t)
-	for _, source := range []string{"codex-src", "worker"} {
-		err := validateForkSource(e.ctx, e.rt, &db.Project{ID: "p1", Host: "builder"}, source, "codex")
+	for source, kind := range map[string]string{"codex-src": "codex", "worker": "claude", "boss": "codex"} {
+		err := validateForkSource(e.ctx, e.rt, &db.Project{ID: "p1", Host: "builder"}, source, kind)
 		if got := saying(err); got != "400 bad_request fork_source_other_host "+source {
 			t.Fatalf("got %q", got)
 		}
@@ -420,6 +427,79 @@ func TestAForkedHireKeepsItsSourceAndInheritsOnlyWhatItWasNotGiven(t *testing.T)
 		if entry := e.entry(id); strOr(entry.ForkFrom) != "codex-src" || strOr(entry.Role) != "executor" {
 			t.Fatalf("the first start reads fork_from out of config.toml: %+v", entry)
 		}
+	}
+}
+
+func TestForkKindsForHire(t *testing.T) {
+	for _, c := range [][3]string{
+		{"codex", "codex", ""}, {"claude", "claude", ""},
+		{"claude", "codex", "fork_source_not_codex"}, {"codex", "claude", "fork_target_not_codex"}, {"codex", "", "fork_target_not_codex"},
+		{"muse-claude", "claude", "fork_source_not_claude"}, {"claude", "muse-claude", "fork_target_not_claude"},
+		{"agy", "agy", "fork_kind_unsupported"}, {"muse", "muse", "fork_kind_unsupported"}, {"grok", "grok", "fork_kind_unsupported"},
+		{"muse-claude", "muse-claude", "fork_kind_unsupported"},
+	} {
+		if got := forkKindRefusal(c[0], c[1]); got != c[2] {
+			t.Errorf("%s into %s: got %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+func TestAManagerForksAClaudeMemberThatIsMidTurn(t *testing.T) {
+	e := newHireEnv(t)
+	transcript := filepath.Join(t.TempDir(), "sid-worker.jsonl")
+	body := `{"name":"w-fork","kind":"claude","fork_from":"worker"}`
+	hire := func(want string) {
+		t.Helper()
+		before := e.world()
+		if _, err := e.hire(asBot("boss"), body); saying(err) != want {
+			t.Fatalf("got %q, want %q", saying(err), want)
+		}
+		if after := e.world(); after != before {
+			t.Fatalf("a refused fork must not change anything:\n%s\nwas\n%s", after, before)
+		}
+	}
+	e.exec("UPDATE runs SET transcript_path=?, state='running', agent_status='working', ended_at=NULL WHERE id='r-worker'", transcript)
+	e.rt.RefuseHandedOff = nil
+	hire("503 unavailable not_wired")
+	e.rt.RefuseHandedOff = func(context.Context, string) error { return nil }
+	hire("409 conflict transcript_missing")
+	if err := os.WriteFile(transcript, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.rt.RefuseHandedOff = func(_ context.Context, id string) error {
+		return conflict("handed_off", map[string]any{"bot_id": id})
+	}
+	hire("409 conflict handed_off")
+	e.rt.RefuseHandedOff = func(context.Context, string) error { return nil }
+	e.exec("UPDATE bots SET managed_by='child' WHERE id='worker'")
+	hire("409 conflict fork_child")
+	e.exec("UPDATE bots SET managed_by='user', herdr_session='default' WHERE id='worker'")
+	hire("409 conflict default_session")
+	e.create.identities["cc0"], e.create.identities["cc1"] = "claude", "claude"
+
+	for want, b := range map[string]string{"cc0": body, "cc1": `{"name":"w-fork2","kind":"claude","fork_from":"worker","identity":"cc1"}`} {
+		e.exec("UPDATE bots SET herdr_session=NULL, persona='secret persona', args_json='[\"--add-dir\",\"/x\"]', env_json='{\"K\":\"V\"}', model='claude-opus-5-6', identity='cc0' WHERE id='worker'")
+		out, err := e.hire(asBot("boss"), b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := out["bot_id"].(string)
+		made, err := botByID(e.ctx, e.store, id)
+		if err != nil || made == nil {
+			t.Fatal(made, err)
+		}
+		if strOr(made.Role) != "executor" || strOr(made.Model) != "claude-opus-5-6" || strOr(made.Identity) != want {
+			t.Fatalf("%+v", made)
+		}
+		if strOr(made.Persona) != "" || strings.Contains(made.ArgsJSON, "/x") || strings.Contains(made.EnvJSON, "V") {
+			t.Fatalf("persona, args and env stay with the source: %+v", made)
+		}
+		if entry := e.entry(id); strOr(entry.ForkFrom) != "worker" {
+			t.Fatalf("%+v", entry)
+		}
+	}
+	if got := e.dump("SELECT state, agent_status, native_session_id FROM runs WHERE id='r-worker'"); got != "running working sid-worker\n" {
+		t.Fatalf("the source must be left alone: %q", got)
 	}
 }
 

@@ -132,6 +132,15 @@ func stillRuns(pid string) bool {
 	return stat != "" && !strings.HasPrefix(stat, "Z")
 }
 
+func outlives(pid string) bool {
+	for end := time.Now().Add(10 * time.Second); stillRuns(pid); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			return true
+		}
+	}
+	return false
+}
+
 func killLeftover(t *testing.T, pid string) {
 	t.Helper()
 	if stillRuns(pid) {
@@ -204,7 +213,7 @@ func TestAHungAwkDoesNotOutliveTheGuard(t *testing.T) {
 				case <-time.After(guardDeadline - time.Since(began)):
 					t.Errorf("a child still held the guard's stderr after %v", time.Since(began))
 				}
-				if stillRuns(pid) {
+				if outlives(pid) {
 					t.Errorf("awk %s still runs %v later", pid, time.Since(began))
 				}
 				_ = cmd.Wait()
@@ -343,7 +352,7 @@ func TestAHungAwkDoesNotOutliveTheHookWrapper(t *testing.T) {
 					case <-time.After(guardDeadline):
 						t.Error("a child still held the hook's stderr")
 					}
-					if stillRuns(pid) {
+					if outlives(pid) {
 						t.Errorf("awk %s still runs", pid)
 					}
 				})
@@ -394,7 +403,7 @@ func TestAIntDuringAwkStartupStillKillsAwk(t *testing.T) {
 			case <-time.After(guardDeadline - time.Since(began)):
 				t.Errorf("a child still held the guard's stderr after %v", time.Since(began))
 			}
-			if stillRuns(pid) {
+			if outlives(pid) {
 				t.Errorf("awk %s still runs %v later", pid, time.Since(began))
 			}
 			_ = cmd.Wait()

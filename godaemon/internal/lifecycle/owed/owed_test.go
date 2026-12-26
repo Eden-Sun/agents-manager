@@ -65,13 +65,10 @@ func (f *fakes) requeue(ctx context.Context, call string, turn ports.TurnID) err
 	overrun := f.overrun
 	f.mu.Unlock()
 	if overrun {
-		ctx = db.WithWriteTxBudget(ctx, 20*time.Millisecond)
+		ctx = db.WithWriteTxExpiry(ctx, &db.WriteTxExpiry{After: func(err error) bool { return err != nil }})
 	}
 	return f.store.Write(ctx, func(q db.CoreConn) error {
 		_, err := q.ExecContext(ctx, "UPDATE turns SET status='queued', run_id=NULL WHERE id=? AND status='in_flight'", turn)
-		if err != nil && overrun {
-			time.Sleep(80 * time.Millisecond)
-		}
 		return err
 	})
 }

@@ -172,6 +172,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
     return
   }
   activeAudio = audio
+  let answered = false
 
   activeConn = runtimeDeps.connect(botId, {
     onState(msg) {
@@ -183,6 +184,10 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
         attention: msg.attention,
         reconnectUntil: null,
       }))
+      if (!answered && (msg.state === 'listening' || msg.state === 'speaking')) {
+        answered = true
+        if (msg.state === 'listening') activeAudio?.connected?.()
+      }
     },
     onNotice(msg) {
       if (activeGen !== gen) return

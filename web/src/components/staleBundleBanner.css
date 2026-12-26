@@ -96,13 +96,20 @@
 
 @media (width <= 640px) {
   .stale-bundle-banner {
-    top: calc(8px + env(safe-area-inset-top, 0px));
-    left: 8px;
-    right: 8px;
-    padding: 8px 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    left: 12px;
+    right: 12px;
+    max-height: calc(var(--vvh, 100dvh) / 3);
+    padding: 12px 14px;
     border: 1px solid var(--warn);
     border-radius: 12px;
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  }
+
+  :root[data-kb-open='1'] .stale-bundle-banner {
+    top: calc(var(--vvh, 100dvh) / 2);
+    max-height: min(calc(var(--vvh, 100dvh) - 16px), max(76px, calc(var(--vvh, 100dvh) / 3)));
   }
 
   .stale-bundle-head {
@@ -126,7 +133,8 @@
   }
 
   .stale-bundle-whats-new {
-    max-height: calc(33dvh - 68px);
+    flex: 1 1 auto;
+    max-height: none;
   }
 
   .stale-bundle-list {

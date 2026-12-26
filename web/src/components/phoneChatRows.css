@@ -185,13 +185,33 @@
   }
 
   .chat:has(> .blocked) > .msg-list-wrap {
-    flex: 1 1 96px;
+    flex: 1 100 96px;
     min-height: 0;
     overflow: hidden;
   }
 
   .chat:has(> .blocked) > .chat-dock {
-    flex-shrink: 1000;
+    flex-shrink: 100000;
+  }
+
+  .chat > .blocked {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .chat > .blocked:has(> .blocked-term) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .chat > .blocked:has(> .blocked-term) > * {
+    flex-shrink: 0;
+  }
+
+  .chat > .blocked > .term.blocked-term {
+    flex-shrink: 1;
+    min-height: 56px;
   }
 
   .track-bar-collapsed {

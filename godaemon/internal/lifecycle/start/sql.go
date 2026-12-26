@@ -23,6 +23,7 @@ const (
 	sqlRetireNotice          = `UPDATE context_lost_notices SET retired_at = ? WHERE id = ? AND retired_at IS NULL`
 	sqlDeleteMessage         = `DELETE FROM messages WHERE id = ?`
 	sqlForkSource            = `SELECT b.id, b.name, p.label FROM fork_ops f JOIN bots b ON b.id=f.source_bot_id JOIN projects p ON p.id=b.project_id WHERE f.target_bot_id=? ORDER BY f.created_at DESC LIMIT 1`
+	sqlForkConfigSource      = `SELECT b.id, b.name, p.label FROM bots b JOIN projects p ON p.id=b.project_id WHERE b.id=?`
 	sqlSourceAgent           = `SELECT agent_name FROM runs WHERE bot_id=? AND agent_name IS NOT NULL ORDER BY rowid DESC LIMIT 1`
 	sqlSourceChildren        = `SELECT r.agent_name FROM bots b JOIN runs r ON r.rowid=(SELECT r2.rowid FROM runs r2 WHERE r2.bot_id=b.id AND r2.agent_name IS NOT NULL ORDER BY r2.rowid DESC LIMIT 1) WHERE b.parent_bot_id=? AND b.deleted_at IS NULL ORDER BY r.agent_name`
 	sqlStoreCLIVersion       = `UPDATE runs SET cli_version = ? WHERE id = ?`

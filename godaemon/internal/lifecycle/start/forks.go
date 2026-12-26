@@ -76,8 +76,17 @@ func (s *Service) isFirstContact(ctx context.Context, bot db.Bot, runID ports.Ru
 func (s *Service) forkIdentityNote(ctx context.Context, botID ports.BotID) (*string, error) {
 	var sourceID, sourceName, label sql.NullString
 	found, err := s.queryRow(ctx, sqlForkSource, []any{botID}, &sourceID, &sourceName, &label)
-	if err != nil || !found {
+	if err != nil {
 		return nil, err
+	}
+	if !found {
+		from, err := s.d.Forks.ForkFrom(ctx, botID)
+		if err != nil || from == nil {
+			return nil, err
+		}
+		if found, err = s.queryRow(ctx, sqlForkConfigSource, []any{*from}, &sourceID, &sourceName, &label); err != nil || !found {
+			return nil, err
+		}
 	}
 	var agent sql.NullString
 	if _, err := s.queryRow(ctx, sqlSourceAgent, []any{sourceID.String}, &agent); err != nil {
@@ -96,6 +105,7 @@ func (s *Service) forkIdentityNote(ctx context.Context, botID ports.BotID) (*str
 		list = strings.Join(children, "、")
 	}
 	note := "你是從 " + sourceName.String + "（agent 名 " + sourceAgent + "）fork 出來的新 bot。來源對話裡的 child " + list +
-		" 屬於來源 bot，不屬於你。派工或操作 child 前，先確認 `$AM_AGENT_NAME`，並用 `herdr agent list` 確認 child 屬於自己。"
+		" 屬於來源 bot，不屬於你。派工或操作 child 前，先確認 `$AM_AGENT_NAME`，並用 `herdr agent list` 確認 child 屬於自己。" +
+		"來源對話最後若有沒做完的回合或工作，那是來源 bot 的，由它自己做完；不要接著做，等派給你的訊息再開始。"
 	return &note, nil
 }

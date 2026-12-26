@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -489,6 +490,43 @@ func TestTheFirstStartForksTheSourceAndLaterStartsResumeTheirOwnSession(t *testi
 	}
 }
 
+func TestAHiredClaudeForksItsBusySourceAndKeepsItsOwnSystemPromptOnEveryStart(t *testing.T) {
+	e := newEnv(t, "")
+	ctx := context.Background()
+	source, fresh, plain := e.bot("lead", "claude"), e.bot("fork-new", "claude"), e.bot("plain", "claude")
+	e.exec("INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, transcript_path, started_at) VALUES ('src-run',?,'running','working','sid-src','/h/.claude/projects/-w/sid-src.jsonl','2026-09-01T00:00:00Z')", source.ID)
+	e.forkFrom[fresh.ID] = source.ID
+	if _, err := e.svc.StartBotWith(ctx, fresh.ID, ports.StartOpts{ResumeNative: true}); err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(lastStartArgs(e), " ")
+	for _, want := range []string{"--resume sid-src --fork-session", "--system-prompt-snapshot off"} {
+		if strings.Count(args, want) != 1 {
+			t.Fatalf("%q missing %q", args, want)
+		}
+	}
+	if strings.Contains(args, "--session-id") {
+		t.Fatal(args)
+	}
+	if e.count("SELECT COUNT(*) FROM runs WHERE id='src-run' AND state='running' AND agent_status='working' AND native_session_id='sid-src'") != 1 {
+		t.Fatal("the busy source must be left alone")
+	}
+	e.exec("UPDATE runs SET ended_at='2026-09-01T00:02:00Z', native_session_id='sid-own', transcript_path='/h/.claude/projects/-w/sid-own.jsonl', state='stopped' WHERE bot_id=?", fresh.ID)
+	if _, err := e.svc.StartBotWith(ctx, fresh.ID, ports.StartOpts{ResumeNative: true}); err != nil {
+		t.Fatal(err)
+	}
+	args = strings.Join(lastStartArgs(e), " ")
+	if !strings.Contains(args, "--resume sid-own") || strings.Contains(args, "sid-src") || strings.Contains(args, "--fork-session") || !strings.Contains(args, "--system-prompt-snapshot off") {
+		t.Fatal(args)
+	}
+	if _, err := e.svc.StartBotWith(ctx, plain.ID, ports.StartOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if args = strings.Join(lastStartArgs(e), " "); strings.Contains(args, "--system-prompt-snapshot") {
+		t.Fatal("only forks opt out of the recorded prompt", args)
+	}
+}
+
 func TestStartRefusesAChildADefaultSessionBotAndASecondRun(t *testing.T) {
 	e := newEnv(t, "")
 	ctx := context.Background()
@@ -582,17 +620,19 @@ func TestTheTidyUpClosesAnEmptyTabAndOnlyAnEmptyOne(t *testing.T) {
 }
 
 func TestARunInsertThatHitsTheActiveRunIndexAndOverrunsTheBudgetIsStillAConflict(t *testing.T) {
-	e := newEnv(t, `
-CREATE TABLE slow_rows (n INTEGER);
-WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<2000) INSERT INTO slow_rows SELECT x FROM c;
-CREATE TRIGGER slow_run_insert BEFORE INSERT ON runs WHEN NEW.id <> 'rival' BEGIN SELECT count(*) FROM slow_rows a, slow_rows b; END;`)
+	e := newEnv(t, "")
 	bot := e.bot("overrun", "claude")
 	e.sw.beforeInsert = func() {
 		e.exec("INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('rival', ?, 'running', 'idle', 't')", bot.ID)
 	}
-	ctx := db.WithWriteTxBudget(context.Background(), 10*time.Millisecond)
+	var overran atomic.Bool
+	ctx := db.WithWriteTxExpiry(context.Background(), &db.WriteTxExpiry{After: func(err error) bool {
+		hit := db.SQLiteCode(err) == 19
+		overran.Store(overran.Load() || hit)
+		return hit
+	}})
 	_, err := e.svc.StartBot(ctx, bot.ID)
-	if lcKind(err) != ports.LcConflict || lcBody(err)["run_id"] != "rival" {
+	if !overran.Load() || lcKind(err) != ports.LcConflict || lcBody(err)["run_id"] != "rival" {
 		t.Fatal("the unique-index conflict is still visible through the budget error (Rust has no budget and returns 409):", err)
 	}
 }
