@@ -49,6 +49,7 @@ export class FrameChunker {
 
 export interface VoiceCallAudio {
   play: (frame: ArrayBuffer) => void
+  connected?: () => void
   stop: () => void
 }
 
@@ -132,6 +133,30 @@ export function createCallPlayer(ctx: AudioContext): VoiceCallAudio {
         }
       }
     },
+  }
+}
+
+const CONNECTED_NOTES = [
+  { hz: 659.25, at: 0 },
+  { hz: 987.77, at: 0.13 },
+]
+
+export function playConnectedSound(ctx: AudioContext): void {
+  const from = ctx.currentTime + 0.02
+  for (const { hz, at } of CONNECTED_NOTES) {
+    const start = from + at
+    const end = start + 0.22
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.frequency.value = hz
+    gain.gain.setValueAtTime(0.0001, start)
+    gain.gain.exponentialRampToValueAtTime(0.25, start + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.0001, end)
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.onended = () => gain.disconnect()
+    osc.start(start)
+    osc.stop(end)
   }
 }
 
@@ -239,6 +264,9 @@ export async function createBrowserCallAudio(
 
     return {
       play: player.play,
+      connected: () => {
+        if (!closed && ctx) playConnectedSound(ctx)
+      },
       stop,
     }
   } catch (e) {
