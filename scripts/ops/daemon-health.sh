@@ -103,10 +103,10 @@ PY
 }
 
 if [ "${CHECK_SUPERVISOR}" = 1 ]; then
-    TOKEN="$("${PYTHON_BIN}" - "${SESSION_BODY}" <<'PY'
-import json, sys
+    TOKEN="$(SESSION_BODY="${SESSION_BODY}" "${PYTHON_BIN}" - <<'PY'
+import json, os
 try:
-    print((json.loads(sys.argv[1]) or {}).get("token") or "")
+    print((json.loads(os.environ["SESSION_BODY"]) or {}).get("token") or "")
 except Exception:
     print("")
 PY
@@ -115,13 +115,13 @@ PY
         echo "daemon-health: /api/session 缺少 token" >&2
         exit 1
     }
-    SUP_HEALTH_CODE="$("${CURL_BIN}" -sS -m "${TIMEOUT}" -o /dev/null -w '%{http_code}' -H "X-AM-Token: ${TOKEN}" "${BASE}/api/supervisor/health" 2>/dev/null || true)"
+    SUP_HEALTH_CODE="$(printf 'X-AM-Token: %s\n' "$TOKEN" | "${CURL_BIN}" -sS -m "${TIMEOUT}" -o /dev/null -w '%{http_code}' -H @- "${BASE}/api/supervisor/health" 2>/dev/null || true)"
     [ "${SUP_HEALTH_CODE}" = "200" ] || {
         echo "daemon-health: /api/supervisor/health 回 HTTP ${SUP_HEALTH_CODE:-err}" >&2
         exit 1
     }
     if [ -n "${REQUIRE_SHA}" ] || [ "${REQUIRE_CLEAN}" = 1 ]; then
-        SUP_OUT="$("${CURL_BIN}" -sS -m "${TIMEOUT}" -w '\n%{http_code}' -H "X-AM-Token: ${TOKEN}" "${BASE}/api/supervisor" 2>/dev/null || true)"
+        SUP_OUT="$(printf 'X-AM-Token: %s\n' "$TOKEN" | "${CURL_BIN}" -sS -m "${TIMEOUT}" -w '\n%{http_code}' -H @- "${BASE}/api/supervisor" 2>/dev/null || true)"
         SUP_CODE="$(printf '%s\n' "${SUP_OUT}" | tail -n 1)"
         SUP_BODY="$(printf '%s\n' "${SUP_OUT}" | sed '$d')"
         [ "${SUP_CODE}" = "200" ] || {

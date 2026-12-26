@@ -27,10 +27,10 @@ print(eval(sys.argv[1]))' "$1" "$2"; }
 api() {
   _m=$1; _p=$2; _b=${3:-}
   if [ -n "$_b" ]; then
-    API_STATUS=$(curl -s -o "$TMP/resp" -w '%{http_code}' -X "$_m" \
-      -H "X-AM-Token: $TOKEN" -H 'Content-Type: application/json' -d "$_b" "$BASE$_p")
+    API_STATUS=$(printf 'X-AM-Token: %s\n' "$TOKEN" | curl -s -o "$TMP/resp" -w '%{http_code}' -X "$_m" \
+      -H @- -H 'Content-Type: application/json' -d "$_b" "$BASE$_p")
   else
-    API_STATUS=$(curl -s -o "$TMP/resp" -w '%{http_code}' -X "$_m" -H "X-AM-Token: $TOKEN" "$BASE$_p")
+    API_STATUS=$(printf 'X-AM-Token: %s\n' "$TOKEN" | curl -s -o "$TMP/resp" -w '%{http_code}' -X "$_m" -H @- "$BASE$_p")
   fi
   cat "$TMP/resp"
 }

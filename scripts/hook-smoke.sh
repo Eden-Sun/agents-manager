@@ -4,7 +4,7 @@ set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REAL_DATA_DIR="${AM_DATA_DIR:-$HOME/.config/agents-manager}"
 MODE=spool; RUN_CLAUDE=1; RUN_CODEX=1; BINARY=""; KEEP=0
-BOT_ID=""; BOT_TOKEN=""; UI_TOKEN=""; PORT=""
+BOT_ID=""; BOT_TOKEN="${BOT_TOKEN:-}"; UI_TOKEN="${UI_TOKEN:-}"; PORT=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -83,7 +83,7 @@ pyq() { python3 -c 'import sys,json;d=json.load(sys.stdin);a=sys.argv[2:];print(
 spool_lines() { [ -s "$SPOOL" ] && wc -l < "$SPOOL" | tr -d ' ' || echo 0; }
 
 live_assistant_count() {
-  curl -s --max-time 20 -H "X-AM-Token: $UI_TOKEN" \
+  curl -s --max-time 20 -H @- <<<"X-AM-Token: $UI_TOKEN" \
     "http://127.0.0.1:$PORT/api/bots/$BOT_ID/messages?limit=500" \
     | pyq 'len([m for m in d["messages"] if m["role"]=="assistant"])' 2>/dev/null || echo 0
 }
@@ -147,15 +147,15 @@ else
   SETTINGS="$WORK/claude-settings.json"
   python3 -c '
 import json, sys
-out, binary, bot, token, port = sys.argv[1:6]
-cmd = " ".join([binary, "hook", "claude", "--bot", bot, "--token", token, "--port", port])
+out, binary, bot, port = sys.argv[1:5]
+cmd = " ".join([binary, "hook", "claude", "--bot", bot, "--port", port])
 entry = [{"hooks": [{"type": "command", "command": cmd}]}]
 json.dump({"hooks": {"SessionStart": entry, "Stop": entry}}, open(out, "w"), indent=2)
-' "$SETTINGS" "$BINARY" "$BOT_ID" "$BOT_TOKEN" "$PORT"
+' "$SETTINGS" "$BINARY" "$BOT_ID" "$PORT"
   info "settings  $SETTINGS"
 
   BEFORE="$(before_count)"
-  ( cd "$WORK" && env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDECODE \
+  ( cd "$WORK" && AM_HOOK_TOKEN="$BOT_TOKEN" env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDECODE \
       claude -p "Reply with exactly PONG" --settings "$SETTINGS" ) \
     > "$WORK/claude.out" 2> "$WORK/claude.err"
   EC=$?
@@ -172,12 +172,12 @@ elif ! command -v codex >/dev/null; then
 else
   NOTIFY="$(python3 -c '
 import json,sys
-print("notify=" + json.dumps([sys.argv[1],"hook","codex","--bot",sys.argv[2],"--token",sys.argv[3],"--port",sys.argv[4]]))
-' "$BINARY" "$BOT_ID" "$BOT_TOKEN" "$PORT")"
+print("notify=" + json.dumps([sys.argv[1],"hook","codex","--bot",sys.argv[2],"--port",sys.argv[3]]))
+' "$BINARY" "$BOT_ID" "$PORT")"
   info "notify    $NOTIFY"
 
   BEFORE="$(before_count)"
-  ( cd "$WORK" && env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDECODE \
+  ( cd "$WORK" && AM_HOOK_TOKEN="$BOT_TOKEN" env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDECODE \
       codex exec -c "$NOTIFY" --skip-git-repo-check "Reply with exactly PONG" ) \
     > "$WORK/codex.out" 2> "$WORK/codex.err"
   EC=$?
