@@ -57,9 +57,7 @@
 }
 
 .aw-jump {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: block;
   width: 100%;
   min-width: 0;
   padding: 4px 4px;
@@ -73,6 +71,13 @@
 
 .aw-jump.aw-static {
   cursor: default;
+}
+
+.aw-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .aw-lamp {
@@ -131,12 +136,36 @@
   white-space: nowrap;
 }
 
+.aw-sub {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-left: 22px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.aw-sub-tag {
+  flex: none;
+  font-weight: 600;
+}
+
+.aw-sub-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 600px) {
   .active-workers {
     padding: 4px 14px;
   }
 
-  .aw-jump {
+  .aw-main {
     flex-wrap: wrap;
     gap: 2px 8px;
   }
@@ -144,6 +173,10 @@
   .aw-title {
     flex: 1 1 100%;
     order: 4;
+  }
+
+  .aw-sub {
+    order: 5;
   }
 }
 
@@ -203,6 +236,13 @@
   opacity: 0.9;
 }
 
+.aw-bg-tag {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
 .aw-bg-desc {
   flex: 1 1 auto;
   min-width: 0;
@@ -215,7 +255,3 @@
   cursor: default;
 }
 
-.aw-bg-meta {
-  padding: 1px 4px;
-  font-size: 11.5px;
-}
