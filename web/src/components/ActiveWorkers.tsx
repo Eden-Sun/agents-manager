@@ -38,7 +38,7 @@ function minutesSince(ms: number, now: number): number {
   return Math.max(0, Math.floor((now - ms) / MINUTE_MS))
 }
 
-export function ActiveWorkers({ botId }: { botId: string }) {
+export function ActiveWorkers({ botId, countsFirst = false }: { botId: string; countsFirst?: boolean }) {
   const t = useT()
   const bots = useStore((s) => s.bots)
   const runs = useStore((s) => s.runs)
@@ -139,14 +139,16 @@ export function ActiveWorkers({ botId }: { botId: string }) {
   const summaryWho = oldestBotBlock ? whoOf(oldestBotBlock.primary) : oldest ? whoOf(oldest) : null
   const summaryMin = oldestBotBlock ? minutesSince(blockSince(oldestBotBlock), now) : oldestMin
   const summaryOld = (oldestMin !== null && oldestMin >= OLD_MIN) || (ownSinceMin !== null && ownSinceMin >= OLD_MIN)
+  const oldestAge = t('{n} 分', { n: summaryMin ?? 0 })
+  const countParts = [
+    botBlocks.length > 0 && queued > 0 ? t('排隊 {n}', { n: queued }) : null,
+    blocked > 0 ? t('等回答 {n}', { n: blocked }) : null,
+    bgTotal > 0 ? t('背景 {n}', { n: bgTotal }) : null,
+  ]
   const summary = (oldest
     ? [
-        ...(botBlocks.length > 0 ? [t('使用中 {n}', { n: botBlocks.length })] : [t('排隊 {n}', { n: queued })]),
-        summaryWho,
-        t('{n} 分', { n: summaryMin ?? 0 }),
-        botBlocks.length > 0 && queued > 0 ? t('排隊 {n}', { n: queued }) : null,
-        blocked > 0 ? t('等回答 {n}', { n: blocked }) : null,
-        bgTotal > 0 ? t('背景 {n}', { n: bgTotal }) : null,
+        botBlocks.length > 0 ? t('使用中 {n}', { n: botBlocks.length }) : t('排隊 {n}', { n: queued }),
+        ...(countsFirst ? [...countParts, oldestAge, summaryWho] : [summaryWho, oldestAge, ...countParts]),
       ]
     : [
         t('背景 {n} 件', { n: own?.n ?? 0 }),
