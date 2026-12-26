@@ -491,7 +491,7 @@ export class HttpTransport implements Transport {
 
     const retryNow = () => {
       if (closed) return
-      if (mintCtl) return
+      if (mintCtl && liveness.now() - connectingSince < CONNECT_TIMEOUT_MS) return
       if (sock && (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING)) return
       if (timer) {
         clearTimeout(timer)

@@ -340,3 +340,63 @@ test('ws ticket 請求進行中觸發 focus 或 online 時不重發第二個 tic
   assert.ok(FakeWS.instances[0].url.includes('ticket=t-once'))
   stop()
 })
+
+test('ws ticket 請求掛住且休眠超過逾時（timer 未觸發）：focus 立即中止舊請求並改發新請求，遲到的舊回應不開 socket', async () => {
+  FakeWS.instances = []
+  const listeners: Record<string, (() => void)[]> = {}
+  const g = globalThis as unknown as Record<string, unknown>
+  g.WebSocket = FakeWS
+  g.location = { protocol: 'http:', host: '127.0.0.1:7788' }
+  g.window = {
+    addEventListener: (t: string, fn: () => void) => (listeners[t] ??= []).push(fn),
+    removeEventListener: () => {},
+  }
+  g.document = {
+    visibilityState: 'visible',
+    addEventListener: (t: string, fn: () => void) => (listeners[`doc:${t}`] ??= []).push(fn),
+    removeEventListener: () => {},
+  }
+  const signals: (AbortSignal | undefined)[] = []
+  const resolvers: ((res: Response) => void)[] = []
+  g.fetch = ((input: string, init?: RequestInit) => {
+    if (String(input) === '/api/ws-tickets') {
+      signals.push(init?.signal ?? undefined)
+      return new Promise<Response>((resolve) => {
+        resolvers.push(resolve)
+      })
+    }
+    return Promise.resolve(new Response(JSON.stringify({ token: 'tok' }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  }) as unknown as typeof fetch
+
+  let clock = 1_000_000
+  const timers = {
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  }
+  const t = new HttpTransport({ timers })
+  ;(t as unknown as { token: string }).token = 'tok'
+  const stop = t.openSocket(
+    { since: () => 0, onStatus: () => {}, onFrame: () => {} },
+    { now: () => clock, every: () => () => {} },
+  )
+
+  assert.equal(signals.length, 1)
+  assert.equal(signals[0]?.aborted, false)
+
+  clock += 60_000
+  listeners['focus']?.forEach((fn) => fn())
+
+  assert.equal(signals[0]?.aborted, true)
+  assert.equal(signals.length, 2)
+  assert.equal(signals[1]?.aborted, false)
+
+  resolvers[0](new Response(JSON.stringify({ ticket: 't-stale' }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  await new Promise((r) => setTimeout(r, 10))
+  assert.equal(FakeWS.instances.length, 0)
+
+  resolvers[1](new Response(JSON.stringify({ ticket: 't-fresh' }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  await untilInstances(1)
+  assert.equal(FakeWS.instances.length, 1)
+  assert.ok(FakeWS.instances[0].url.includes('ticket=t-fresh'))
+  stop()
+})
