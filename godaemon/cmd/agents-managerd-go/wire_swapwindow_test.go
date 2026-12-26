@@ -243,7 +243,7 @@ func TestSwapWindowContinuesWaitingAfterRelease(t *testing.T) {
 	m := swapMap(t, first)
 	a1 := swapChild(t, m, "approval")["id"].(string)
 	lease := swapChild(t, m, "lease")
-	f.exec("UPDATE supervisor_approvals SET wait_since=? WHERE id=?", db.IsoIn(-60), a1)
+	f.exec("UPDATE supervisor_approvals SET wait_since=? WHERE id=?", db.IsoIn(-20), a1)
 	f.busy()
 	release := f.post("/api/supervisor/leases/restart/release", swapService("daemon-swap", "swap-token"), map[string]any{"owner": "ops", "fence": lease["fence"], "lease_token": m["lease_token"]})
 	if release.Code != 200 {

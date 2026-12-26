@@ -45,10 +45,10 @@ func TestNowPleaseRelaxesOnlyThisDeployment(t *testing.T) {
 	if r.esc(id) {
 		t.Fatal("4 分鐘：還沒放寬")
 	}
-	if _, err := r.svc.Escalate(r.ctx, "not-this-one"); !isLcKind(err, ports.LcNotFound) {
+	if _, err := r.svc.Escalate(r.ctx, "not-this-one", false); !isLcKind(err, ports.LcNotFound) {
 		t.Fatalf("未知的等待 id 應回 not_found，得到 %v", err)
 	}
-	v, err := r.svc.Escalate(r.ctx, w.ID)
+	v, err := r.svc.Escalate(r.ctx, w.ID, false)
 	if err != nil || v["user_escalated"] != true {
 		t.Fatalf("escalate: %v %v", v, err)
 	}
@@ -256,7 +256,7 @@ func TestTheRecheckAfterTakingTheWindowKeepsTheUsersGoAhead(t *testing.T) {
 	r.exec("INSERT INTO turns (id,conversation_id,run_id,origin,status,delivery,created_at) VALUES ('busy','busy','busy','web','in_flight','ok',?)", now)
 
 	d := maint.Deps{Store: r.s, Account: deployAccount{LocalAccountView: nil, svc: r.svc, st: r.s}}
-	id := r.waiting(testSHA, 240*time.Second)
+	id := r.waiting(testSHA, 30*time.Second)
 	acquire := func() error {
 		_, err := d.Acquire(r.ctx, maint.AcquireRequest{Resource: "restart", Owner: testOwner, ApprovalID: id, Commit: strPtr(testSHA), TTLSecs: 900, RequireIdle: true})
 		return err
@@ -289,7 +289,7 @@ func TestTheRecheckAfterTakingTheWindowKeepsTheUsersGoAhead(t *testing.T) {
 		t.Fatalf("沒放寬時 working 照擋：safe = %v", got)
 	}
 
-	if _, err := r.svc.Escalate(r.ctx, r.cur().ID); err != nil {
+	if _, err := r.svc.Escalate(r.ctx, r.cur().ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := acquire(); err != nil {
@@ -307,7 +307,7 @@ func TestTheRecheckAfterTakingTheWindowKeepsTheUsersGoAhead(t *testing.T) {
 		t.Fatalf("working 還在，只是不擋：%v", s["working"])
 	}
 
-	r.exec("UPDATE turns SET delivery='pending' WHERE id='busy'")
+	r.exec("UPDATE turns SET delivery='pending', created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id='busy'")
 	s = recheck()
 	if s["safe"] != false {
 		t.Fatalf("放寬了，送達臨界區仍然要擋：%v", s)
@@ -326,6 +326,11 @@ type deployAccount struct {
 func (a deployAccount) DeployUserEscalated(approvalID string) bool {
 	ap, err := store.ApprovalByID(context.Background(), a.st, approvalID)
 	return err == nil && ap != nil && a.svc.UserEscalatedFor(*ap)
+}
+
+func (a deployAccount) DeployUserInterruptCall(approvalID string) bool {
+	ap, err := store.ApprovalByID(context.Background(), a.st, approvalID)
+	return err == nil && ap != nil && a.svc.UserInterruptCallFor(*ap)
 }
 
 func asConflict(err error) error {
@@ -479,7 +484,7 @@ func TestUserDispatchActionsPushRecordsWithoutWake(t *testing.T) {
 	}
 	wid := r.cur().ID
 
-	if _, err := r.svc.Escalate(r.ctx, wid); err != nil {
+	if _, err := r.svc.Escalate(r.ctx, wid, false); err != nil {
 		t.Fatal(err)
 	}
 	rows := r.inbox()
@@ -595,7 +600,7 @@ func TestAFailedLaterNoticeIsQueuedAndResentWithItsOwnRevAndPayload(t *testing.T
 		r.refuse(id, testSHA, notIdle("alpha"))
 		wid := r.cur().ID
 		failDeployWaitingInserts(r)
-		if _, err := r.svc.Escalate(r.ctx, wid); err != nil {
+		if _, err := r.svc.Escalate(r.ctx, wid, false); err != nil {
 			t.Fatal(err)
 		}
 		if !r.cur().UserEscalated {
@@ -724,7 +729,7 @@ func TestALaterNoticeDoesNotOvertakeOneThatFailed(t *testing.T) {
 	r.refuse(id, testSHA, notIdle("alpha"))
 	wid := r.cur().ID
 	failDeployWaitingInserts(r)
-	if _, err := r.svc.Escalate(r.ctx, wid); err != nil {
+	if _, err := r.svc.Escalate(r.ctx, wid, false); err != nil {
 		t.Fatal(err)
 	}
 	r.grant(id, testSHA, false)
@@ -755,3 +760,59 @@ func isLcKind(err error, kind ports.LcErrorKind) bool {
 func strPtr(s string) *string { return &s }
 
 func contains(s, sub string) bool { return bytes.Contains([]byte(s), []byte(sub)) }
+
+func TestLiveCallBlockerRequiresExplicitInterruptCall(t *testing.T) {
+	r := newRig(t)
+	id := r.waiting(testSHA, 240*time.Second)
+	busy := ports.NewLcConflict("busy", map[string]any{
+		"reason": "not_idle",
+		"safety": map[string]any{
+			"safe":      false,
+			"escalated": true,
+			"calls":     []any{map[string]any{"bot_id": "b-call", "name": "voice-bot"}},
+		},
+	})
+	r.refuse(id, testSHA, busy)
+	w := r.cur()
+	if len(w.Blockers) != 1 || w.Blockers[0].Why != whyCall || w.Blockers[0].Name != "voice-bot" {
+		t.Fatalf("blockers = %+v, want call/voice-bot", w.Blockers)
+	}
+	if ClearsItself(w) {
+		t.Fatal("a live call blocker must not clear itself")
+	}
+	if _, err := r.svc.Escalate(r.ctx, w.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	ap, err := store.ApprovalByID(r.ctx, r.s, id)
+	if err != nil || ap == nil {
+		t.Fatalf("approval: %v %v", ap, err)
+	}
+	if r.svc.UserInterruptCallFor(*ap) {
+		t.Fatal("escalate without interrupt_call must not allow interrupting a live call")
+	}
+	v, err := r.svc.Escalate(r.ctx, w.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v["interrupt_call"] != true {
+		t.Fatalf("view interrupt_call = %v, want true", v["interrupt_call"])
+	}
+	if !r.svc.UserInterruptCallFor(*ap) {
+		t.Fatal("escalate with interrupt_call=true must allow interrupting the call")
+	}
+
+	refusedWith := func(calls []any) {
+		r.refuse(id, testSHA, ports.NewLcConflict("busy", map[string]any{"reason": "not_idle", "safety": map[string]any{
+			"safe": false, "call_interrupt_allowed": true, "calls": calls,
+			"delivering": []any{map[string]any{"bot_id": "b-typing", "name": "typing-bot"}},
+		}}))
+	}
+	refusedWith([]any{map[string]any{"bot_id": "b-call", "name": "voice-bot"}})
+	if b := r.cur().Blockers; len(b) != 1 || b[0].Why != whyDelivering || !r.svc.UserInterruptCallFor(*ap) {
+		t.Fatalf("a call the user gave up is no blocker and the consent stays: %+v", b)
+	}
+	refusedWith(nil)
+	if r.svc.UserInterruptCallFor(*ap) || !r.svc.UserEscalatedFor(*ap) {
+		t.Fatal("the consent ends with that call; the next call must be asked about again")
+	}
+}

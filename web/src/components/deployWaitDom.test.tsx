@@ -91,6 +91,46 @@ test('header：在等才出現；「現在換版」「先等」打對的端點�
   }
 })
 
+test('有通話在擋：「現在換版」先問，答「仍要換版」才帶旗標，「等掛斷再換」不帶', async () => {
+  const sent: unknown[] = []
+  const orig = rawTransport.request.bind(rawTransport)
+  const call = { blockers: [{ bot_id: 'b1', name: 'alpha', why: 'call' }], escalates_at: null }
+  rawTransport.request = (async (_m: string, _p: string, b?: { interrupt_call?: boolean }) => {
+    sent.push(b)
+    return wait({ ...call, user_escalated: true, interrupt_call: b?.interrupt_call === true })
+  }) as typeof rawTransport.request
+  const chip = () => document.querySelector('.deploy-wait-chip')!
+  const asks = () => document.body.textContent!.includes('「alpha」正在通話，現在換版會中斷通話。')
+  try {
+    await act(async () => useStore.setState({ notify: () => {} } as never))
+    await act(async () => setDeployWait(toDeployWait(wait(call))))
+    await mount(<DeployWaitChip />)
+    await click(chip())
+    assert.match(document.querySelector('.deploy-wait-pop')!.textContent!, /alpha（通話中）/)
+    await click(btn('現在換版'))
+    assert.ok(asks())
+    assert.deepEqual(sent, [], '還沒回答就什麼都不送')
+    await click(btn('等掛斷再換'))
+    assert.deepEqual(sent, [{ id: 'w1' }], '只放寬 working，通話照擋')
+
+    await click(chip())
+    await click(btn('現在換版'))
+    await act(async () => setDeployWait(toDeployWait(wait({ user_escalated: true }))))
+    assert.ok(!asks(), '通話自己結束就不用再問')
+    await act(async () => setDeployWait(toDeployWait(wait({ ...call, user_escalated: true }))))
+    assert.ok(!asks(), '下一通電話不會自己跳出上次的問題')
+
+    await click(btn('現在換版'))
+    await new Promise((r) => setTimeout(r, 850))
+    await click(btn('仍要換版'))
+    assert.deepEqual(sent.at(-1), { id: 'w1', interrupt_call: true })
+    await click(chip())
+    assert.equal((btn('現在換版') as HTMLButtonElement).disabled, true, '已經答應中斷，不用再按')
+  } finally {
+    rawTransport.request = orig
+  }
+})
+
 test('手機版 .deploy-wait-pop 以 fixed 貼齊左右邊距，避免被螢幕右邊界裁切', () => {
   const css = readFileSync(new URL('./deployWait.css', import.meta.url), 'utf8')
   const m = css.match(/@media\s*\(width\s*<=\s*640px\)\s*\{([\s\S]*)\}/)

@@ -66,6 +66,15 @@ func (w deployWiring) userEscalated(approvalID string) bool {
 	return w.wait.UserEscalatedFor(*a) || w.now.RequestedFor(ctx, *a)
 }
 
+func (w deployWiring) userInterruptCall(approvalID string) bool {
+	ctx := context.Background()
+	a, err := store.ApprovalByID(ctx, w.now.Store, approvalID)
+	if err != nil || a == nil {
+		return false
+	}
+	return w.wait.UserInterruptCallFor(*a)
+}
+
 type shadowDeployActions struct{ deny *denyPort }
 
 var _ deploynow.Actions = shadowDeployActions{}

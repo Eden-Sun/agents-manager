@@ -737,12 +737,24 @@ except Exception:
     print(""); raise SystemExit
 det = d.get("detail") or d
 bits = [det.get("reason") or det.get("error") or d.get("error") or ""]
-w = [x.get("name") for x in (det.get("safety") or {}).get("working") or []]
-if w:
-    bits.append("working=" + ",".join(str(n) for n in w))
-else:
-    fl = [str(x.get("bot_id")) for x in (det.get("safety") or {}).get("in_flight") or []]
-    bits.append("working=(空，可能是自測回合" + (" in_flight=" + ",".join(fl) if fl else "") + ")")
+s = det.get("safety") or {}
+if isinstance(s, dict):
+    for k in ("working", "delivering", "calls", "unreadable"):
+        names = [str(x.get("name") or x.get("bot_id") or "?") for x in (s.get(k) or []) if isinstance(x, dict)]
+        if names:
+            bits.append(k + "=" + ",".join(names))
+    leases = [str(x.get("owner") or "?") for x in (s.get("held_leases") or []) if isinstance(x, dict) and x.get("own") is not True]
+    if leases:
+        bits.append("leases=" + ",".join(leases))
+    held = det.get("lease")
+    if isinstance(held, dict) and held.get("owner"):
+        leases.append(str(held["owner"]))
+        bits.append("leases=" + str(held["owner"]))
+    if det.get("raced"):
+        bits.append("raced")
+    if len(bits) == 1:
+        fl = [str(x.get("bot_id")) for x in (s.get("in_flight") or []) if isinstance(x, dict)]
+        bits.append("working=(空，可能是自測回合" + (" in_flight=" + ",".join(fl) if fl else "") + ")")
 if det.get("escalates_at"): bits.append("escalates_at=" + str(det["escalates_at"]))
 print(" ".join(b for b in bits if b))')
     log "no window yet (try $i/$WINDOW_TRIES) reason=${WHY:-unparsed}: $(printf '%s' "$OUT" | tr -d '\n' | head -c 200)"
@@ -757,15 +769,20 @@ SAFE=$(lease_safety | ACQ_ESC="$ACQ_ESC" ACQ_ESC_AP="${ACQ_ESC_AP:--}" ACQ_AP="$
 d = json.load(sys.stdin)
 safe = d.get("safe") is True
 esc = d.get("escalated")
+calls = d.get("calls") if isinstance(d.get("calls"), list) else []
+allow_call = d.get("call_interrupt_allowed") is True
 carried = ""
 if not safe and os.environ.get("ACQ_ESC") == "yes" and os.environ.get("ACQ_AP", "-") != "-" \
         and os.environ.get("ACQ_ESC_AP") == os.environ.get("ACQ_AP"):
     fields = ("delivering", "unreadable", "held_leases")
     if all(isinstance(d.get(k), list) for k in fields):
         others = [l for l in d["held_leases"] if not (isinstance(l, dict) and l.get("own") is True)]
-        if not d["delivering"] and not d["unreadable"] and not others:
+        if not d["delivering"] and not d["unreadable"] and not others and (not calls or allow_call):
             safe, carried = True, " (沿用 acquire 的放寬)"
-print(safe, [w.get("name") for w in d.get("working") or []], d.get("delivering"), "escalated=%s%s" % (esc, carried))')
+if safe and calls and not allow_call:
+    safe = False
+print(safe, [w.get("name") for w in d.get("working") or []], d.get("delivering"), "escalated=%s%s" % (esc, carried),
+      *(["calls=%s" % [c.get("name") for c in calls if isinstance(c, dict)]] if calls else []))')
 log "3a recheck: $SAFE"
 case "$SAFE" in
     True*) ;;

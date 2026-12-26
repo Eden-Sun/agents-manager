@@ -12,23 +12,25 @@ import (
 )
 
 const (
-	NotifyAfterSecs        int64 = 180
-	StaleSecs                    = swapwindow.DeployStaleSecs
-	SwapCycleThrottleSecs  int64 = 30 * 60
-	keepEndedSecs          int64 = 10 * 60
-	File                         = "deploy-wait.json"
-	eventKind                    = "deploy_wait"
-	inboxKind                    = "deploy_waiting"
-	whyWorking                   = "working"
-	whyDelivering                = "delivering"
-	whyUnreadable                = "unreadable"
-	whyLease                     = "lease"
-	unknownBlocker               = "?"
-	noBlockers                   = "（沒有回報擋住的人）"
-	userEscalatedSummary         = "使用者已按「現在換版」，working 不再擋"
-	autoEscalatedSummary         = "已自動放寬，working 不再擋"
-	dismissedSummary             = "使用者已按「先等」，通知收起"
-	alreadyEscalatedNoTime       = "已放寬"
+	NotifyAfterSecs          int64 = 180
+	StaleSecs                      = swapwindow.DeployStaleSecs
+	SwapCycleThrottleSecs    int64 = 30 * 60
+	keepEndedSecs            int64 = 10 * 60
+	File                           = "deploy-wait.json"
+	eventKind                      = "deploy_wait"
+	inboxKind                      = "deploy_waiting"
+	whyWorking                     = "working"
+	whyDelivering                  = "delivering"
+	whyCall                        = "call"
+	whyUnreadable                  = "unreadable"
+	whyLease                       = "lease"
+	unknownBlocker                 = "?"
+	noBlockers                     = "（沒有回報擋住的人）"
+	userEscalatedSummary           = "使用者已按「現在換版」，working 不再擋"
+	userInterruptCallSummary       = "使用者已按「仍要換版」，working 與通話中不再擋"
+	autoEscalatedSummary           = "已自動放寬，working 不再擋"
+	dismissedSummary               = "使用者已按「先等」，通知收起"
+	alreadyEscalatedNoTime         = "已放寬"
 )
 
 type Phase string
@@ -79,6 +81,7 @@ type Wait struct {
 	Blockers        []Blocker         `json:"blockers"`
 	EscalatesAt     *string           `json:"escalates_at"`
 	UserEscalated   bool              `json:"user_escalated"`
+	InterruptCall   bool              `json:"interrupt_call" serde:"default"`
 	AutoEscalated   bool              `json:"auto_escalated" serde:"default"`
 	NotifiedAt      *string           `json:"notified_at"`
 	PendingFirst    *PendingFirst     `json:"pending_first,omitempty" serde:"default"`
@@ -143,6 +146,8 @@ func Summary(w *Wait, now string) string {
 	case PhaseWaiting:
 		when := alreadyEscalatedNoTime
 		switch {
+		case w.UserEscalated && w.InterruptCall:
+			when = userInterruptCallSummary
 		case w.UserEscalated:
 			when = userEscalatedSummary
 		case w.AutoEscalated:
@@ -175,6 +180,7 @@ func viewOf(w *Wait, now string) map[string]any {
 		"blockers":       append([]Blocker{}, w.Blockers...),
 		"escalates_at":   w.EscalatesAt,
 		"user_escalated": w.UserEscalated,
+		"interrupt_call": w.InterruptCall,
 		"auto_escalated": w.AutoEscalated,
 		"dismissed":      w.Dismissed,
 		"phase":          w.Phase,

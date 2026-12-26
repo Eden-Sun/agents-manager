@@ -1347,6 +1347,21 @@ export class MockTransport implements Transport {
       return at ? { locked: true, session_id: `mock-base-${id}`, locked_at: at } : { locked: false }
     }
     if (method === 'GET' && rawPath === '/state') return this.state()
+    if (method === 'POST' && rawPath === '/deploy/wait/escalate') {
+      const interruptCall = b.interrupt_call === true
+      this.mockDeployWait = {
+        ...this.mockDeployWait,
+        user_escalated: true,
+        interrupt_call: this.mockDeployWait.interrupt_call || interruptCall,
+        escalates_at: null,
+        rev: this.mockDeployWait.rev + 1,
+      }
+      return { ...this.mockDeployWait }
+    }
+    if (method === 'POST' && rawPath === '/deploy/wait/dismiss') {
+      this.mockDeployWait = { ...this.mockDeployWait, dismissed: true, rev: this.mockDeployWait.rev + 1 }
+      return { ...this.mockDeployWait }
+    }
     if (method === 'GET' && rawPath === '/kind-prefs') {
       return { disabled: this.disabledKinds.map((d) => ({ ...d })) }
     }
@@ -2803,9 +2818,25 @@ export class MockTransport implements Transport {
     }
   }
 
+  private mockDeployWait = {
+    id: 'dw-mock-call',
+    commit: '27869ed401234567',
+    since: new Date(Date.now() - 4 * 60_000).toISOString(),
+    waited_secs: 240,
+    blockers: [{ bot_id: 'bot-am-claude', name: 'am-claude', why: 'call' }],
+    escalates_at: null as string | null,
+    user_escalated: false,
+    interrupt_call: false,
+    dismissed: false,
+    phase: 'waiting',
+    rev: 1,
+    summary: '部署 27869ed4 等換版窗口 4 分鐘了，被 am-claude（call）擋住；已自動放寬，working 不再擋。請使用者調度：網頁 header「現在換版」或「先等」。',
+  }
+
   private state() {
     this.queueDemoSeed()
     return {
+      deploy_wait: { ...this.mockDeployWait },
       codex_reset: {
         checked_at: new Date().toISOString(), upcoming: true,
         upcoming_window: { target_at: this.resetTarget, kind: 'deadline' },

@@ -107,13 +107,20 @@ func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
 	if s.d.OnPhone != nil && s.d.OnPhone(botID) {
 		return nil
 	}
+	endTyping := func() {}
+	defer func() { endTyping() }()
 	p := &flushPass{bot: botID}
 	for _, gate := range []func(context.Context, *flushPass) (bool, error){
 		s.ownerTakesQueue,
 		s.headOfQueue,
 		s.headStillWanted,
 		s.runReady,
-		s.maintenanceOpen,
+		func(ctx context.Context, p *flushPass) (bool, error) {
+			if s.d.BeginTyping != nil {
+				endTyping = s.d.BeginTyping(p.bot, p.turn.ID)
+			}
+			return s.maintenanceOpen(ctx, p)
+		},
 		s.resumeSettled,
 		s.quotaOpen,
 		s.agentQuiet,

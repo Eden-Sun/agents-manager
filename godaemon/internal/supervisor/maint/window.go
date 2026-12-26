@@ -25,12 +25,19 @@ func conflict(msg string, detail map[string]any) *Error {
 	return &Error{Kind: "conflict", Msg: msg, Detail: detail}
 }
 
+type TypingView interface {
+	Active(bot ports.BotID) (ports.TurnID, bool)
+	WhileQuiet(exclude *ports.BotID, take func() error) (quiet bool, err error)
+}
+
 type Deps struct {
 	Store       *db.CoreStore
 	Probes      ports.HostProbes
 	Account     ports.LocalAccountView
 	Emit        Emit
 	CodeCommits func(ctx context.Context) uint64
+	ActiveCall  func() (string, bool)
+	Typing      TypingView
 }
 
 type WindowPort struct {

@@ -237,6 +237,10 @@ func (l *LocalAccount) DeployUserEscalated(approvalID string) bool {
 	return l.src.DeployUserEscalated != nil && l.src.DeployUserEscalated(approvalID)
 }
 
+func (l *LocalAccount) DeployUserInterruptCall(approvalID string) bool {
+	return l.src.DeployUserInterruptCall != nil && l.src.DeployUserInterruptCall(approvalID)
+}
+
 type IncidentState struct {
 	mode     ports.Mode
 	classify atomic.Uint32

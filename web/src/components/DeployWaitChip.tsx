@@ -6,6 +6,7 @@ import './deployWait.css'
 import { limitHitWhen } from '../lib/limitHitWhen'
 import { useT } from '../lib/i18n'
 import { useUserTimeZone } from '../lib/userTime'
+import { ConfirmDialog } from './ConfirmDialog'
 
 export function DeployWaitChip() {
   const t = useT()
@@ -14,6 +15,7 @@ export function DeployWaitChip() {
   const notify = useStore((s) => s.notify)
   const selectBot = useStore((s) => s.selectBot)
   const [open, setOpen] = useState(false)
+  const [confirmCall, setConfirmCall] = useState(false)
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const wrap = useRef<HTMLSpanElement>(null)
@@ -44,6 +46,8 @@ export function DeployWaitChip() {
   }, [open])
 
   if (!wait || wait.phase !== 'waiting' || wait.dismissed) return null
+  const callBlocker = wait.blockers.find((b) => b.why === 'call') ?? null
+  if (confirmCall && !callBlocker) setConfirmCall(false)
   const since = Date.parse(wait.since)
   const mins = Math.max(0, Math.floor((Number.isFinite(since) ? now - since : wait.waited_secs * 1000) / 60_000))
   const run = async (what: () => Promise<DeployWait | null>, done: string) => {
@@ -108,27 +112,51 @@ export function DeployWaitChip() {
             </p>
           ) : null}
           <p className="deploy-wait-note">
-            {wait.user_escalated
-              ? t('已按「現在換版」：working 不再擋（它身上等回合結束才送的排隊訊息也不擋），正在送訊息、別人握著窗口、讀不到狀態照樣擋。')
-              : wait.escalates_at
-                ? t('沒動作的話約 {when} 自動放寬（working 不再擋）。', { when: limitHitWhen(wait.escalates_at, now) ?? '' })
-                : t('已自動放寬，只剩正在送訊息（或閒著的 bot 排隊訊息即將送出）、別人握著窗口或讀不到狀態在擋。')}
+            {wait.user_escalated && wait.interrupt_call
+              ? t('已確認仍要換版：working 與通話中不再擋，正在送訊息、別人握著窗口、讀不到狀態照樣擋。')
+              : wait.user_escalated
+                ? t('已按「現在換版」：working 不再擋，通話中、正在送訊息、別人握著窗口、讀不到狀態照樣擋。')
+                : wait.escalates_at
+                  ? t('沒動作的話約 {when} 自動放寬（working 不再擋）。', { when: limitHitWhen(wait.escalates_at, now) ?? '' })
+                  : t('已自動放寬，只剩通話中、正在送訊息、別人握著窗口或讀不到狀態在擋。')}
           </p>
           <div className="deploy-wait-actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => void run(() => dismissDeployWait(wait.id), t('先等：部署照樣在等，到時候自動放寬'))}>
+            <button type="button" className="btn" disabled={busy} onClick={() => void run(() => dismissDeployWait(wait.id), t('先等：部署照樣在等，等擋住解除就會換版'))}>
               {t('先等')}
             </button>
             <button
               type="button"
               className="btn primary"
-              disabled={busy || wait.user_escalated}
-              onClick={() => void run(() => escalateDeployWait(wait.id), t('已放寬這次部署：working 不再擋，下一次試窗口就換版'))}
+              disabled={busy || (wait.user_escalated && (!callBlocker || wait.interrupt_call))}
+              onClick={() => {
+                if (callBlocker && !wait.interrupt_call) {
+                  setConfirmCall(true)
+                  return
+                }
+                void run(() => escalateDeployWait(wait.id), t('已放寬這次部署：working 不再擋，下一次試窗口就換版'))
+              }}
             >
               {t('現在換版')}
             </button>
           </div>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={confirmCall}
+        danger
+        title={t('確認現在換版')}
+        body={<p>{t('「{bot}」正在通話，現在換版會中斷通話。', { bot: callBlocker?.name ?? '' })}</p>}
+        confirmLabel={t('仍要換版')}
+        cancelLabel={t('等掛斷再換')}
+        onCancel={() => {
+          setConfirmCall(false)
+          if (!wait.user_escalated) void run(() => escalateDeployWait(wait.id), t('等掛斷再換：通話結束後下一次試窗口就換版'))
+        }}
+        onConfirm={() => {
+          setConfirmCall(false)
+          void run(() => escalateDeployWait(wait.id, true), t('已確認仍要換版：下一次試窗口就換版'))
+        }}
+      />
     </span>
   )
 }

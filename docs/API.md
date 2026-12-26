@@ -3288,12 +3288,14 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
 ### 部署等太久：通知與調度 `/api/deploy/wait/*`（SPEC §18.10，使用者 2026-10-04，issue #856）
 - 一次部署（同一個 owner 連續在試 restart-window；換 commit、換核准都算同一次）從開始等窗口起滿 3 分鐘還沒拿到，daemon 通知一次：
   WS `deploy_wait {wait, first:true}` 與 supervisor inbox `deploy_waiting`（巡檢收；`payload.text` 是給人看的一句話；`wake:true` 只在放寬放不行時設，見下）。之後只在狀態轉換時推 inbox（同一個 `id`、`rev` 遞增，inbox 的 `event_key` 是 `deploy_waiting:<id>:<rev>`）：
-  使用者按鈕（現在換版／先等）、自動放寬生效、拿到窗口、換版完成（新 daemon 開機確認跑的是那顆）或放棄（15 分鐘沒再試、換版後回滾）。擋住名單變動不單獨推 inbox（WS 照發供網頁更新名單）；且拿到窗口但 §3a abort 退回等待的循環同一 sha 最多每 30 分鐘推一則。首次超過 3 分鐘的通知，只有「擋住的**只有** working 的 bot、而且放寬已排定（`escalates_at` 有值，或已自動／手動放寬）」時設 `wake:false`（幾分鐘後自己會換，只留紀錄）；其餘（有 `delivering`／`unreadable`／`lease` 擋著、沒有擋住名單或沒排放寬）設 `wake:true` 叫醒巡檢請使用者調度。後續通知一律 `wake:false` 僅供留存調度紀錄。（issue #1478）後續通知的 inbox 寫入失敗時排隊、每拍冪等重送，內容與 `rev` 照排隊當下凍結（issue #1507）。
+  使用者按鈕（現在換版／先等）、自動放寬生效、拿到窗口、換版完成（新 daemon 開機確認跑的是那顆）或放棄（15 分鐘沒再試、換版後回滾）。擋住名單變動不單獨推 inbox（WS 照發供網頁更新名單）；且拿到窗口但 §3a abort 退回等待的循環同一 sha 最多每 30 分鐘推一則。首次超過 3 分鐘的通知，只有「擋住的**只有** working 的 bot、而且放寬已排定（`escalates_at` 有值，或已自動／手動放寬）」時設 `wake:false`（幾分鐘後自己會換，只留紀錄）；其餘（有 `delivering`／`call`／`unreadable`／`lease` 擋著、沒有擋住名單或沒排放寬）設 `wake:true` 叫醒巡檢請使用者調度。後續通知一律 `wake:false` 僅供留存調度紀錄。（issue #1478）後續通知的 inbox 寫入失敗時排隊、每拍冪等重送，內容與 `rev` 照排隊當下凍結（issue #1507）。
 - `wait`（也在 `GET /api/state` 的 `deploy_wait`；沒通知過是 `null`，結束的再留 10 分鐘）：
-  `{id, commit, since, waited_secs, blockers:[{bot_id|null, name, why:"working"|"delivering"|"unreadable"|"lease"}], escalates_at|null, user_escalated, auto_escalated, dismissed, phase:"waiting"|"swapping"|"done"|"abandoned", rev, notified_at, ended_at, summary}`；`auto_escalated:true` 表示等候門檻已自動放寬。
-- `POST /api/deploy/wait/escalate {id}`：「現在換版」。這次部署的**自動**核准（`decided_by=service(daemon-swap)`、同一個 owner）當成已等滿放寬門檻：working 不擋，
-  送達臨界區、別人的租約、讀不到狀態照樣擋；AGM 親手核的、別的 owner、下一次部署都不受影響。順手叫排程器跑一輪（失敗只記 log）。回 `wait`。
-- `POST /api/deploy/wait/dismiss {id}`：「先等」，`dismissed:true`、header 收起來；部署照樣在等，30 分鐘照樣自動放寬。
+  `{id, commit, since, waited_secs, blockers:[{bot_id|null, name, why:"working"|"delivering"|"call"|"unreadable"|"lease"}], escalates_at|null, user_escalated, interrupt_call, auto_escalated, dismissed, phase:"waiting"|"swapping"|"done"|"abandoned", rev, notified_at, ended_at, summary}`；`auto_escalated:true` 表示等候門檻已自動放寬。
+- `POST /api/deploy/wait/escalate {id, interrupt_call?}`：「現在換版」。這次部署的**自動**核准（`decided_by=service(daemon-swap)`、同一個 owner）當成已等滿放寬門檻：working 不擋，
+  送達臨界區、通話中、別人的租約、讀不到狀態照樣擋；AGM 親手核的、別的 owner、下一次部署都不受影響。
+  `interrupt_call`（布林，省略＝false）只在使用者看過「「<bot>」正在通話，現在換版會中斷通話。」並按「仍要換版」時帶 `true`：這時通話才不擋。沒帶就照樣等到掛斷。這個同意只算眼前那通：之後某次試窗口看到已經沒有通話，`interrupt_call` 就回到 false，下一通要再問一次。
+ 順手叫排程器跑一輪（失敗只記 log）。回 `wait`。
+- `POST /api/deploy/wait/dismiss {id}`：「先等」，`dismissed:true`、header 收起來；部署照樣在等，到門檻（預設 1 分鐘）照樣自動放寬。
 - 兩條都只收 UI token：Bot（含 AGM 角色）403 `user_only`。`id` 不是目前這次部署 404；已經不在等（換版中、結束）409 `deploy_not_waiting`。
 
 ### 換版窗口 `POST /api/services/daemon-swap/restart-window`（SPEC §18.2、§18.10，2026-09-29）
@@ -3339,10 +3341,11 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
   成功回 `decided_from` 與 `audit_note_id`；決定歷程 append-only 存在 `supervisor_notes`。帶角色 bot token 時 `decided_by` 記 `AGM:patrol`／`AGM:responder`。
   核准決定與租約續租共用 supervisor lock；核准紀錄遺失 409 `approval_missing`（不延長租約）。
 - `GET /api/supervisor/maintenance/safety?exclude=<id,id>&approval=<id>&owner=<name>` → `{safe,working,in_flight,unreadable,blocked_waiting_for_user,queued_assignments,checked_at,excluded_bot_ids,
-  escalated,waited_secs,escalation_approval_id,escalate_after_secs,delivering,held_leases,owner}`。唯讀快照；`blocked` 只回報不阻擋。
+  escalated,waited_secs,escalation_approval_id,escalate_after_secs,delivering,calls,call_interrupt_allowed,held_leases,owner}`。唯讀快照；`blocked` 只回報不阻擋。
   CLI `agm lease safety --exclude-bot <id>` 傳此查詢。
-  `escalated=true`＝最早那筆已核准未消耗的 rebuild／restart 核准等超過 `escalate_after_secs`（預設 1800，`AM_MAINTENANCE_ESCALATE_MINS` 可調；從 `min(wait_since, decided_at)` 算），
-  此時 `safe` 只看 `delivering`（送達臨界區：`queued` 且 bot 的 run 不在 `blocked`／`working`，或 `in_flight`＋`delivery='pending'`；working 的 bot 身上排隊等回合結束的訊息不算，issue #1677）、`held_leases`（還握著的租約）與 `unreadable`，`working` 只回報不阻擋（SPEC §18.10）。
+  `escalated=true`＝最早那筆已核准未消耗的 rebuild／restart 核准等超過 `escalate_after_secs`（預設 60，`AM_MAINTENANCE_ESCALATE_MINS` 可調；從 `min(wait_since, decided_at)` 算），
+  `calls`＝正在進行的語音通話 `[{bot_id,name}]`（不看 `exclude`）；有通話時 `safe` 一律是 false，放寬後也一樣，只有這次部署的使用者帶過 `interrupt_call`（`call_interrupt_allowed=true`）才不擋。
+  此時 `safe` 只看 `calls`、`delivering`（送達臨界區：daemon 正在往 pane 打字，從開始打字算最多 60 秒，`turn_id` 還沒有時是 `null`；或建立未滿 60 秒的 `queued`〔bot 的 run 不在 `blocked`／`working`〕與 `in_flight`＋`delivery='pending'`；working 的 bot 身上排隊等回合結束的訊息不算，issue #1677）、`held_leases`（還握著的租約）與 `unreadable`，`working` 只回報不阻擋（SPEC §18.10）。
   沒有這種核准時 `waited_secs`／`escalation_approval_id` 是 `null`，`safe` 的判準完全照舊。
   `approval=<id>`＝只看**那一筆**核准等了多久（acquire 一律這樣算，用它自己的 `approval_id`）；不帶才退回看最早那筆還活著的。
   認不得、已消耗、被撤或過期的 id 不放寬也不報錯。

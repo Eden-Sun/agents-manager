@@ -197,6 +197,7 @@ type OrchestratorDeps struct {
 	Config      ports.ConfigReader
 	Clock       ports.Clock
 	OnPhone     func(bot string) bool
+	BeginTyping func(bot ports.BotID, turn ports.TurnID) (end func())
 }
 
 type Orchestrator struct {
@@ -403,6 +404,9 @@ func (o *Orchestrator) innerLocked(ctx context.Context, guard ports.BotLockGuard
 	}
 	if err := o.d.Owed.SettleLocked(ctx, ports.BotID(req.BotID)); err != nil {
 		slog.Warn("欠著的送達結果還是寫不進去", "bot", req.BotID, "error", err)
+	}
+	if o.d.BeginTyping != nil {
+		defer o.d.BeginTyping(ports.BotID(req.BotID), "")()
 	}
 	done, ready, err := o.gate(ctx, guard, req)
 	if err != nil || ready == nil {

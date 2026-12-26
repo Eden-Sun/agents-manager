@@ -200,7 +200,7 @@ The kick builds on the deploy host itself: it checks out that exact SHA in the d
 
 `go-daemon-build.sh` keeps a prebuilt binary cache (`${GO_DAEMON_PREBUILT_DIR:-~/.cache/agents-manager/prebuilt}`, newest 5 by mtime, keyed by HEAD SHA + GOOS/GOARCH with a `.sha256` sidecar). An entry is used when `godaemon/` and `web/` are clean, its sidecar matches, and its `--version` prints exactly the HEAD SHA (checked when the target can run on this host); it is then copied to `--out` without running web/Go builds. With `--require-clean` the whole tree must also be clean, otherwise the build is refused as it is without a cache. An entry that fails any check is ignored and rebuilt. Only a build of a fully clean tree is stored, so a `-dirty` binary never lands under a clean SHA key; `ubuntu-ci` populates the cache after a green run (non-fatal, disable with `AGM_CI_PREBUILT_POPULATE=0`). Set `GO_DAEMON_PREBUILT_DISABLE=1` (or `GO_DAEMON_FORCE_BUILD=1` / `GO_DAEMON_FORCE_WEB=1`) to bypass the cache entirely.
 
-Keep `com.agm.daemon-update.timer` disabled until the user enables it. The configured interval is five minutes. With nothing new, a round is a single
+Keep `com.agm.daemon-update.timer` disabled until the user enables it. The configured interval is five minutes; besides the timer, `ubuntu-ci.sh` starts one round of the same unit as soon as it has posted `success` (see below), so the timer is the fallback. With nothing new, a round is a single
 `git fetch` and never asks GitHub.
 
 Environment variables (all optional; the unit/plist `Environment` carries only `PATH` — plus `HERDR_SESSION` for the unit,
@@ -218,7 +218,7 @@ see above — which must reach `git`, `gh`, `bun`, `python3` and `nice`):
 | `AGM_FAIL_ALERT_AFTER` | `6` | Consecutive rounds that could not finish before `ops_alert check_failing` (5 min each ≈ 30 min) |
 | `AGM_LOCK_STALE_SECS` | `120` | With no discoverable owner, a lock older than this is reclaimed as stale; never reclaimed while the OS advisory lock is still held |
 | `AGM_LOCK_HUNG_SECS` | `7200` | Owner alive but stuck this long: push `ops_alert runner_hung` (the lock is not stolen; a cold build takes over ten minutes, so this is generous) |
-| `AM_MAINTENANCE_ESCALATE_MINS` (daemon side) | `30` | Only meaningful for approvals a bot requested (SPEC §18.10); tickets the auto-deploy opens itself have a wait of 0 and never escalate |
+| `AM_MAINTENANCE_ESCALATE_MINS` (daemon side) | `1` | Minutes an approval waits before a bot that is only `working` stops blocking the window (SPEC §18.10). The automatic tickets of the auto-deploy count too: every round reuses the same ticket |
 
 State files (all in `AGM_DIR`): `daemon-update.built` (short sha last swapped in, written by `daemon-swap.sh`),
 `daemon-update.rejected` (full shas that were swapped in and rolled back; never picked again), `daemon-update.fails`
@@ -1043,6 +1043,13 @@ building. The wait is bounded by `AGM_CI_DEPLOY_WAIT` seconds (default `1800`, `
 never yield); on timeout it prints the reason and runs anyway. A stale lock whose owner is dead is not waited for, and no new
 lock is created. A CI round already running a build when a deploy starts is never killed. `AGM_CI_DEPLOY_POLL` (default 10 s)
 is the poll step.
+
+**Starting a deploy round.** After `ubuntu-ci.sh` has posted `success` for its sha and written `status.json`, it runs
+`systemctl --user start --no-block com.agm.daemon-update.service`, the same call as `POST /api/deploy/now`, without a request
+file: the update job picks the commit as in every timer round. It does nothing when the installed `daemon-update-kick.sh` is
+missing or older than the request file, when the status could not be posted, or when the round was red. The call has 20
+seconds, does not inherit the CI lock (fd 9), and a failure is one line in the log; the five-minute timer remains. A round that
+is already running is not doubled: systemd keeps one job per unit and `daemon-update.lock` keeps out everything else.
 
 Isolated test: `bash scripts/ops/ubuntu-ci_test.sh` (a local bare repo, fake `gh`, `AGM_CI_GIT_BIN` as a fake git).
 Install (on agm-host; needs `loginctl enable-linger ubuntu`):

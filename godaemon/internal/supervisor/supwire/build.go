@@ -156,7 +156,10 @@ func Build(cfg Config) (*Wiring, error) {
 		return nil, err
 	}
 
-	w.Maint = maint.Deps{Store: cfg.Store, Probes: w.Probes, Account: w.Account, Emit: maint.Emit(cfg.Emit), CodeCommits: cfg.CodeCommits}
+	w.Maint = maint.Deps{
+		Store: cfg.Store, Probes: w.Probes, Account: w.Account, Emit: maint.Emit(cfg.Emit),
+		CodeCommits: cfg.CodeCommits, ActiveCall: src.ActiveVoiceCall, Typing: src.Typing,
+	}
 	w.Sleep = idlesleep.Deps{
 		Store: cfg.Store, Locks: cfg.Locks, Turns: w.Turns, Probes: w.Probes, Background: w.Account,
 		Panes: idlesleep.HerdrPaneShells{Store: cfg.Store, Herdr: cfg.Herdr, HostRun: cfg.HostRuntime},
