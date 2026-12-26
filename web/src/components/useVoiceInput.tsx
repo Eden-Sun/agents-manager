@@ -8,6 +8,7 @@ import { formatElapsed, micFailure, voiceErrorView, spliceDraft, VOICE_MAX_MS, t
 import { currentVoiceSupport, startRecorder, type StartRecorder, type VoiceRecorder } from '../lib/voiceRecorder'
 import { acquireMic, releaseMic, useMicLock } from '../lib/micLock'
 import { cancelTranscription, clearVoiceJob, retryTranscription, startTranscription, useVoiceJob, type VoiceSnap } from './voiceJob'
+import { focusQuietly } from '../lib/quietFocus'
 import './voiceInput.css'
 
 export type VoiceProviderChoice = 'openai' | 'gemini'
@@ -48,14 +49,16 @@ export function useVoiceInput({
   draftKey,
   inputRef,
   disabled,
+  phone = false,
   deps = DEFAULT_DEPS,
 }: {
   botId: string
   draftKey: DraftKey
   inputRef: RefObject<HTMLTextAreaElement | null>
   disabled?: boolean
+  phone?: boolean
   deps?: VoiceDeps
-}): { button: ReactNode; bar: ReactNode } {
+}): { button: ReactNode; bar: ReactNode; phase: 'idle' | 'starting' | 'recording' | 'transcribing'; elapsed: string; transcribingAny: boolean } {
   const t = useT()
   const [support] = useState(deps.support)
   const callActive = useMicLock((s) => s.owner === 'call')
@@ -228,7 +231,7 @@ export function useVoiceInput({
       const sel = at ?? (el ? { start: el.selectionStart, end: el.selectionEnd } : { start: cur.length, end: cur.length })
       let after: string | null = null
       if (el && !el.disabled && el.value === cur) {
-        el.focus()
+        focusQuietly(el)
         el.setSelectionRange(sel.start, sel.end)
         if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, text)) {
           after = useStore.getState().drafts[draftKey] ?? el.value
@@ -243,7 +246,7 @@ export function useVoiceInput({
         requestAnimationFrame(() => {
           const node = inputRef.current
           if (!node) return
-          node.focus()
+          focusQuietly(node)
           node.setSelectionRange(next.cursor, next.cursor)
         })
       }
@@ -279,7 +282,7 @@ export function useVoiceInput({
     const state = useStore.getState()
     if ((state.drafts[local.key] ?? '') === local.after) state.setDraft(local.key, local.before)
     setLocal({ k: 'idle' })
-    inputRef.current?.focus()
+    focusQuietly(inputRef.current)
   }
 
   const begin = async () => {
@@ -395,13 +398,13 @@ export function useVoiceInput({
         aria-label={label}
         aria-pressed={recording}
         aria-disabled={unavailable || undefined}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
+        aria-haspopup={phone ? undefined : 'menu'}
+        aria-expanded={phone ? undefined : menuOpen}
         data-tip={label}
         disabled={disabled || transcribing || local.k === 'starting' || callActive}
         onMouseDown={(e) => e.preventDefault()}
         onPointerDown={(e) => {
-          if (e.button !== 0 || disabled || transcribing || local.k === 'starting' || recording) return
+          if (phone || e.button !== 0 || disabled || transcribing || local.k === 'starting' || recording) return
           longPressedRef.current = false
           clearLongPress()
           longPressTimer.current = setTimeout(() => {
@@ -417,7 +420,7 @@ export function useVoiceInput({
           if (disabled || transcribing || local.k === 'starting' || recording) return
           e.preventDefault()
           clearLongPress()
-          openProviderMenu()
+          if (!phone) openProviderMenu()
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.stopPropagation()
@@ -441,9 +444,9 @@ export function useVoiceInput({
         }}
       >
         {recording ? STOP_ICON : MIC_ICON}
-        {recording ? null : <span className="voice-btn-caret" aria-hidden="true">▾</span>}
+        {recording || phone ? null : <span className="voice-btn-caret" aria-hidden="true">▾</span>}
       </button>
-      {menuOpen ? (
+      {menuOpen && !phone ? (
         <div className="voice-provider-menu" role="menu" aria-label={t('選擇語音模型')}>
           <button
             type="button"
@@ -563,6 +566,9 @@ export function useVoiceInput({
   const tone = local.k === 'note' ? local.tone : job?.phase === 'failed' && !recording ? 'error' : 'info'
   return {
     button,
+    phase: recording ? 'recording' : local.k === 'starting' ? 'starting' : transcribing && job?.snap.botId === botId ? 'transcribing' : 'idle',
+    elapsed: recording ? formatElapsed(now - local.started) : '',
+    transcribingAny: transcribing,
     bar: (
       <div className={`voice-bar${bar ? '' : ' empty'}${tone === 'error' ? ' error' : ''}${recording ? ' recording' : ''}`} role="status" aria-live="polite">
         {bar}

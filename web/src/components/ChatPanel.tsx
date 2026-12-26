@@ -43,6 +43,10 @@ import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { useVoiceConversation } from './useVoiceConversation'
 import { VoiceCallButton } from './VoiceCallButton'
+import { PhoneComposerCard } from './PhoneComposerCard'
+import { BigButtonSlot } from './BigButtonSlot'
+import { usePhoneComposer } from '../hooks/usePhoneComposer'
+import { useCostHint } from '../hooks/useCostHint'
 import { VoiceCallBarSlot } from './VoiceCallBarSlot'
 import { SpeakButton } from './SpeakButton'
 import { SentViaTag } from './SentViaTag'
@@ -911,8 +915,24 @@ function Composer({
   const retrying = useStore((s) => s.promptRetry[botId] !== undefined)
   const ref = inputRef
   const noteSend = useRefocusAfterSend(sending, ref, phone)
+  const voice = useVoiceInput({ botId, draftKey, inputRef: ref, disabled: sending, phone })
+  const talk = useVoiceConversation({ botId, disabled: sending || state.disabled })
+  const inFlight = Boolean(state.inFlightTurnId)
+  const costHint = useCostHint(botId).text !== null
+  const card = usePhoneComposer({
+    botId,
+    enabled: phone,
+    oneRow: phone && !portrait,
+    content: text !== '' || files.items.length > 0,
+    crowded: talk.button !== null || (costHint && !inFlight),
+    busy: sending || voice.phase !== 'idle',
+    signature: `${lang}:${botKind}:${inFlight}`,
+  })
   const setSending = (v: boolean) => {
-    if (v) noteSend()
+    if (v) {
+      noteSend()
+      card.dropFocus()
+    }
     setSendingState(v)
   }
 
@@ -923,7 +943,7 @@ function Composer({
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(200, el.scrollHeight)}px`
-  }, [text, ref, phone])
+  }, [text, ref, phone, card.layout])
 
   const submit = (cacheTtl?: '5m' | '1h') => {
     const body = text.trim()
@@ -941,10 +961,12 @@ function Composer({
     const sent = files.ids
     const edits = trackDraftEdits(draftKey)
     const editing = useStore.getState().composerDrafts[botId]
+    const sentAs = state.queued && !state.supplement ? 'queued' : 'sent'
     const editRequest = editing?.editing && editing.token && editing.actions.includes('clear') ? ({ action: 'clear', token: editing.token } as const) : undefined
     void sendPrompt(botId, body, sent, false, editRequest ? false : Boolean(state.autoStart), editRequest, editRequest ? false : true, botKind === 'claude-api' ? (cacheTtl ?? '5m') : undefined, editRequest ? undefined : replyQuoteFor(botId)).then((ok) => {
       setSending(false)
       if (ok) {
+        card.showSent(sentAs)
         if (edits.untouched()) setText('')
         files.clearSent(sent)
       }
@@ -972,6 +994,7 @@ function Composer({
     const ok = await sendPrompt(botId, body, ids, true, false, undefined, false, undefined, replyQuoteFor(botId)).finally(edits.stop)
     setSending(false)
     if (ok) {
+      card.showSent('sent')
       if (edits.untouched()) setText('')
       files.clearSent(ids)
     }
@@ -985,6 +1008,7 @@ function Composer({
     const edits = trackDraftEdits(draftKey)
     const ok = await typeAlongside({ sendText }, botId, body).finally(edits.stop)
     setSending(false)
+    if (ok) card.showSent('sent')
     if (ok && edits.untouched()) setText('')
   }
 
@@ -1010,8 +1034,6 @@ function Composer({
     const el = ref.current
     if (el) setDraftCursor(draftKey, el.selectionStart, el.selectionEnd)
   }
-  const voice = useVoiceInput({ botId, draftKey, inputRef: ref, disabled: sending })
-  const talk = useVoiceConversation({ botId, disabled: sending || state.disabled })
   const interruptButton = state.inFlightTurnId ? (
     <button
       type="button"
@@ -1020,7 +1042,7 @@ function Composer({
       aria-label={isApiKind(botKind) ? t('強制中斷') : t('ESC 中斷')}
       onClick={() => void interruptBot(botId)}
     >
-      {isApiKind(botKind) ? t('強制中斷') : phone ? t('中斷') : t('ESC 中斷')}
+      {phone ? (lang === 'en' ? 'Stop' : t('中斷')) : isApiKind(botKind) ? t('強制中斷') : t('ESC 中斷')}
     </button>
   ) : null
   const steerBlocked = files.items.length > 0 && !steerable
@@ -1198,6 +1220,50 @@ function Composer({
     </>
   )
 
+  const placeholder = phone && voice.phase === 'recording'
+    ? t('錄音中 {elapsed}', { elapsed: voice.elapsed })
+    : phone && portrait && inFlight && !state.disabled && card.layout === 'one'
+      ? t('訊息…')
+      : composerPlaceholder(state, { phone, starting: startingItems.length > 0 })
+  const field = (
+    <textarea
+      ref={ref}
+      data-draft-key={draftKey}
+      rows={phone ? 1 : 2}
+      value={text}
+      disabled={sending}
+      placeholder={placeholder}
+      title={t('Enter 送出，Shift+Enter 換行；檔案可拖放或貼上')}
+      onChange={(e) => {
+        setText(e.target.value)
+        setDraftCursor(draftKey, e.target.selectionStart, e.target.selectionEnd)
+      }}
+      onSelect={syncCursor}
+      onFocus={card.onFocus}
+      onClick={() => {
+        syncCursor()
+        card.onTap()
+      }}
+      onBlur={() => {
+        syncCursor()
+        card.dropFocus()
+      }}
+      onKeyUp={syncCursor}
+      onPaste={(e) => {
+        const pasted = pastedFiles(e.clipboardData)
+        if (pasted.length === 0) return
+        e.preventDefault()
+        files.add(pasted)
+      }}
+      onKeyDown={(e) => {
+        if (enterToSend.enterSends && e.key === 'Enter' && !e.shiftKey && !isImeEnter(e.nativeEvent)) {
+          e.preventDefault()
+          submit()
+        }
+      }}
+      {...enterToSend.props}
+    />
+  )
   const composer = (
     <div className="composer bot-composer" ref={fitRef}>
       {portrait ? (
@@ -1216,90 +1282,86 @@ function Composer({
       ) : extras}
       <ReplySelectionPopover />
       <VoiceCallBarSlot place="composer" />
-      <div className="composer-box">
-        {}
-        {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
-        {talk.button}
-        {portrait ? null : noticeBell}
-        {phone && !state.inFlightTurnId ? <ComposerCostHint botId={botId} chip short /> : null}
-        {phone && phoneSteerVisible(Boolean(state.inFlightTurnId), Boolean(pending.trim()), files.items.length > 0, isClaude, steerable) ? steerButton : null}
-        {phone ? interruptButton : null}
-        <textarea
-          ref={ref}
-          data-draft-key={draftKey}
-          rows={phone ? 1 : 2}
-          value={text}
-          disabled={sending}
-          placeholder={composerPlaceholder(state, { phone, starting: startingItems.length > 0 })}
-          title={t('Enter 送出，Shift+Enter 換行；檔案可拖放或貼上')}
-          onChange={(e) => {
-            setText(e.target.value)
-            setDraftCursor(draftKey, e.target.selectionStart, e.target.selectionEnd)
-          }}
-          onSelect={syncCursor}
-          onClick={syncCursor}
-          onBlur={syncCursor}
-          onKeyUp={syncCursor}
-          onPaste={(e) => {
-            const pasted = pastedFiles(e.clipboardData)
-            if (pasted.length === 0) return
-            e.preventDefault()
-            files.add(pasted)
-          }}
-          onKeyDown={(e) => {
-            if (enterToSend.enterSends && e.key === 'Enter' && !e.shiftKey && !isImeEnter(e.nativeEvent)) {
-              e.preventDefault()
-              submit()
-            }
-          }}
-          {...enterToSend.props}
+      {phone ? (
+        <PhoneComposerCard
+          boxRef={card.boxRef}
+          layout={card.layout}
+          resting={card.resting}
+          field={field}
+          acts={
+            <>
+              {interruptButton}
+              {phoneSteerVisible(inFlight, Boolean(pending.trim()), files.items.length > 0, isClaude, steerable) ? steerButton : null}
+              {talk.button}
+              {portrait ? null : noticeBell}
+              {inFlight ? null : <ComposerCostHint botId={botId} chip short />}
+            </>
+          }
+          tools={
+            <>
+              {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
+              {voice.button}
+            </>
+          }
+          slot={
+            <BigButtonSlot
+              botId={botId}
+              dual={botKind === 'claude-api'}
+              state={state}
+              text={text}
+              files={{ ids: files.ids, count: files.items.length, uploading: files.uploading, failed: files.failed }}
+              sending={sending}
+              retrying={retrying}
+              voiceBusy={voice.phase !== 'idle'}
+              phoneBlocked={voice.transcribingAny || talk.active}
+              note={card.sentNote}
+              onSend={submit}
+            />
+          }
         />
-        {phone && Boolean(state.inFlightTurnId) ? null : <VoiceCallButton botId={botId} />}
-        {voice.button}
-        {botKind === 'claude-api' ? (
-          <div className="send-btns" role="group" aria-label={t('送出')}>
-            {(['5m', '1h'] as const).map((ttl) => {
-              const idle = !sending && !files.uploading && !files.failed
-              return (
-                <button
-                  key={ttl}
-                  type="button"
-                  className={`send-btn${ttl === '1h' ? ' long' : ''}`}
-                  data-ttl={ttl}
-                  disabled={state.disabled || sending || files.uploading || files.failed || nothingToSend}
-                  title={ttl === '5m' ? t('快取保留 5 分鐘（Enter 也是這個）：寫入較便宜') : t('快取保留 1 小時：寫入貴 60%，適合下一次提問隔 5–60 分鐘；問完就走選 5 分鐘')}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => submit(ttl)}
-                >
-                  {idle ? (
-                    phone ? (
-                      <span className="send-btn-label">
-                        <span className="send-btn-action">{t('送出')}</span>
-                        <span className="send-btn-ttl">{ttl === '5m' ? t('(5 分)') : t('(1 小時)')}</span>
-                      </span>
-                    ) : (
-                      ttl === '5m' ? t('送出（快取 5 分）') : t('送出（快取 1 小時）')
-                    )
-                  ) : (
-                    sendButtonLabel(state, { phone, sending, retrying, uploading: files.uploading, failed: files.failed })
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="send-btn"
-            disabled={state.disabled || sending || files.uploading || files.failed || nothingToSend}
-            title={sendButtonTitle(state, files.uploading, files.failed)}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => submit()}
-          >
-            {sendButtonLabel(state, { phone, sending, retrying, uploading: files.uploading, failed: files.failed })}
-          </button>
-        )}
-      </div>
+      ) : (
+        <div className="composer-box">
+          {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
+          {talk.button}
+          {field}
+          <VoiceCallButton botId={botId} />
+          {voice.button}
+          {botKind === 'claude-api' ? (
+            <div className="send-btns" role="group" aria-label={t('送出')}>
+              {(['5m', '1h'] as const).map((ttl) => {
+                const idle = !sending && !files.uploading && !files.failed
+                return (
+                  <button
+                    key={ttl}
+                    type="button"
+                    className={`send-btn${ttl === '1h' ? ' long' : ''}`}
+                    data-ttl={ttl}
+                    disabled={state.disabled || sending || files.uploading || files.failed || nothingToSend}
+                    title={ttl === '5m' ? t('快取保留 5 分鐘（Enter 也是這個）：寫入較便宜') : t('快取保留 1 小時：寫入貴 60%，適合下一次提問隔 5–60 分鐘；問完就走選 5 分鐘')}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => submit(ttl)}
+                  >
+                    {idle
+                      ? ttl === '5m' ? t('送出（快取 5 分）') : t('送出（快取 1 小時）')
+                      : sendButtonLabel(state, { phone: false, sending, retrying, uploading: files.uploading, failed: files.failed })}
+                  </button>
+                )
+              })}
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="send-btn"
+              disabled={state.disabled || sending || files.uploading || files.failed || nothingToSend}
+              title={sendButtonTitle(state, files.uploading, files.failed)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => submit()}
+            >
+              {sendButtonLabel(state, { phone: false, sending, retrying, uploading: files.uploading, failed: files.failed })}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
   return phone ? composer : <>{children}{composer}</>

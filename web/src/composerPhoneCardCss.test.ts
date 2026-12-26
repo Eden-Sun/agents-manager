@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PHONE_LANDSCAPE_QUERY } from './hooks/useMediaQuery'
 
-const css = readFileSync(new URL('./components/composerPhoneCard.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const shellCss = readFileSync(new URL('./components/composerPhoneCard.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const cardCss = readFileSync(new URL('./components/phoneComposerCard.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const chatCss = readFileSync(new URL('./components/chatPanel.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const trayCss = readFileSync(new URL('./components/phoneOutboxTray.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
 const trayTsx = readFileSync(new URL('./components/PhoneOutboxTray.tsx', import.meta.url), 'utf8')
@@ -12,7 +13,7 @@ const PHONE_MEDIA = '@media (width <= 640px), (height <= 500px) and (width >= 50
 const LANDSCAPE_MEDIA = '@media (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {'
 const SHORT_LANDSCAPE_MEDIA = '@media (height <= 340px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {'
 
-function blockFrom(header: string): string {
+function blockFrom(header: string, css = shellCss): string {
   const start = css.indexOf(header)
   assert.ok(start >= 0, `要有 ${header}`)
   let depth = 0
@@ -36,39 +37,60 @@ function phoneRule(selector: string): string {
   return ruleIn(blockFrom(PHONE_MEDIA), selector)
 }
 
+function cardRule(selector: string): string {
+  return ruleIn(blockFrom(PHONE_MEDIA, cardCss), `  ${selector}`)
+}
+
+function cardLandscapeRule(selector: string): string {
+  return ruleIn(blockFrom(LANDSCAPE_MEDIA, cardCss), `  ${selector}`)
+}
+
 function landscapeRule(selector: string): string {
   return ruleIn(blockFrom(LANDSCAPE_MEDIA), selector)
 }
 
-test('手機工具列不換行：chip 用 basis 0 收縮、不撐寬，文字省略號，壓縮鍵不縮', () => {
-  const chip = phoneRule('.bot-composer .composer-cost-chip')
-  assert.match(chip, /flex:\s*1 1 0/)
+test('手機費用 chip 可收縮、不換行，文字省略號，壓縮鍵不縮', () => {
+  const chip = cardRule('.phone-card .composer-cost-chip')
+  assert.match(chip, /flex:\s*0 1 auto/)
   assert.match(chip, /min-width:\s*0/)
   assert.match(chip, /white-space:\s*nowrap/)
-  const label = phoneRule('.bot-composer .composer-cost-chip > span:first-child')
+  const label = cardRule('.phone-card .composer-cost-chip > span:first-child')
   assert.match(label, /text-overflow:\s*ellipsis/)
   assert.match(label, /min-width:\s*0/)
-  assert.match(phoneRule('.bot-composer .composer-cost-chip .compact-btn'), /flex:\s*none/)
+  assert.match(cardRule('.phone-card .composer-cost-chip .compact-btn'), /flex:\s*none/)
 })
 
-test('手機送出、補充、中斷不收縮，送出鍵寬度固定（空與送出中位置不跳）', () => {
-  assert.match(phoneRule('.bot-composer .composer-box > .send-btn'), /flex:\s*none/)
-  assert.match(phoneRule('.bot-composer .composer-box > .send-btn'), /min-width:\s*72px/)
-  assert.match(phoneRule('.bot-composer .composer-tool-steer'), /flex:\s*none/)
-  assert.match(phoneRule('.bot-composer .composer-tool-stop'), /flex:\s*none/)
+test('手機大鈕固定 76×44（claude-api 96），補充與中斷不收縮', () => {
+  const slot = cardRule('.phone-card .big-slot')
+  assert.match(slot, /flex:\s*none/)
+  assert.match(slot, /width:\s*76px/)
+  assert.match(slot, /height:\s*44px/)
+  assert.match(cardRule('.phone-card .big-slot.dual'), /width:\s*96px/)
+  const button = cardRule('.phone-card .big-slot > button')
+  assert.match(button, /width:\s*100%/)
+  assert.match(button, /white-space:\s*nowrap/)
+  assert.match(cardRule('.phone-card :is(.composer-tool-stop, .composer-tool-steer)'), /flex:\s*none/)
 })
 
-test('手機 390 一列放得下附件、語音、補充、中斷與排隊：圖示鍵 34px、送出鍵 72px', () => {
-  const icon = phoneRule('.bot-composer .composer-box > .icon-btn')
-  assert.match(icon, /width:\s*34px/)
-  assert.match(icon, /min-width:\s*34px/)
-  const send = phoneRule('.bot-composer .composer-box > .send-btn')
-  assert.match(send, /min-width:\s*72px/)
+test('手機圖示鍵 44×44；兩種版面共用內距與大鈕位置，卡片沒有動畫', () => {
+  const icon = cardRule('.bot-composer .phone-card .icon-btn')
+  assert.match(icon, /width:\s*44px/)
+  assert.match(icon, /min-width:\s*44px/)
+  assert.match(icon, /height:\s*44px/)
+  const box = cardRule('.bot-composer .composer-box.phone-card')
+  assert.match(box, /gap:\s*8px/)
+  assert.match(box, /padding:\s*7px/)
+  const two = cardRule(".bot-composer .composer-box.phone-card[data-layout='two']")
+  assert.doesNotMatch(two, /padding|gap/)
+  const side = cardRule(".phone-card[data-layout='two'] .pc-side")
+  assert.match(side, /justify-content:\s*flex-end/)
+  assert.match(side, /align-items:\s*flex-end/)
+  assert.doesNotMatch(cardCss, /transition|animation/)
 })
 
 test('手機 composer 不超出視窗：容器與輸入框區都 min-width 0、max-width 100%', () => {
   assert.match(phoneRule('.bot-composer'), /max-width:\s*100%/)
-  const box = phoneRule('.bot-composer .composer-box')
+  const box = cardRule('.bot-composer .composer-box.phone-card')
   assert.match(box, /min-width:\s*0/)
   assert.match(box, /max-width:\s*100%/)
   assert.match(box, /box-sizing:\s*border-box/)
@@ -93,7 +115,7 @@ test('phone focus cannot scroll the shell and crowded dock content scrolls local
 
 test('鍵盤打開時收起暫存區與狀態列，輸入框高度不會被壓縮', () => {
   assert.match(phoneRule(":root[data-kb-open='1'] .chat > :is(.active-workers, .bg-jobs-bar, .compact-hint)"), /display:\s*none/)
-  assert.ok(css.includes(":root[data-kb-open='1'] .app > .shelf,"))
+  assert.ok(shellCss.includes(":root[data-kb-open='1'] .app > .shelf,"))
   assert.match(phoneRule(":root[data-kb-open='1'] .chat > .msg-list-wrap"), /min-height:\s*0/)
   assert.match(phoneRule('.chat > .chat-dock'), /min-height:\s*114px/)
   assert.match(phoneRule('.chat-dock > .bot-composer'), /min-height:\s*114px/)
@@ -103,9 +125,10 @@ test('手機橫向（高 ≤ 500、寬 500–1000、粗指標）與 PHONE_LANDSC
   assert.equal(PHONE_LANDSCAPE_QUERY, '(max-height: 500px) and (min-width: 500px) and (max-width: 1000px) and (pointer: coarse)')
   assert.ok(chatCss.includes(PHONE_MEDIA))
   assert.match(landscapeRule('.main > .context-bar'), /display:\s*none/)
-  assert.match(landscapeRule('.bot-composer .composer-box'), /flex-wrap:\s*nowrap/)
-  assert.match(landscapeRule('.bot-composer .composer-box > textarea'), /order:\s*0/)
-  assert.match(landscapeRule('.bot-composer .composer-box > textarea'), /flex:\s*1 1 0/)
+  assert.doesNotMatch(cardCss, /flex-wrap:\s*wrap/)
+  assert.match(cardLandscapeRule('.bot-composer .composer-box.phone-card'), /align-items:\s*flex-end/)
+  assert.match(cardRule('.bot-composer .phone-card textarea'), /flex:\s*1 1 0/)
+  assert.match(cardLandscapeRule('.bot-composer .phone-card textarea'), /min-width:\s*120px/)
   assert.match(landscapeRule('.chat > .active-workers'), /overflow-y:\s*auto/)
   assert.match(landscapeRule('.app > .shelf:not(.has-items)'), /display:\s*none/)
   assert.match(landscapeRule('.phone-outbox-body'), /scroll-snap-type:\s*y mandatory/)
@@ -115,7 +138,7 @@ test('手機橫向（高 ≤ 500、寬 500–1000、粗指標）與 PHONE_LANDSC
   assert.ok(kbHide.includes(":root[data-kb-open='1'] .chat > .bot-stopped-bar,"))
   assert.ok(kbHide.includes(":root[data-kb-open='1'] .bot-composer .composer-extras,"))
   assert.match(landscapeRule(":root[data-kb-open='1'] .chat > .blocked > .blocked-head"), /display:\s*none/)
-  assert.match(landscapeRule(":root[data-kb-open='1'] .bot-composer .composer-box > textarea"), /max-height:\s*max\(52px/)
+  assert.match(cardLandscapeRule(":root[data-kb-open='1'] .bot-composer .phone-card textarea"), /max-height:\s*max\(52px/)
   assert.match(landscapeRule(":root[data-kb-open='1'] .notices"), /top:\s*8px/)
   assert.match(landscapeRule('.chat > .blocked,\n  .chat > .blocked:has(.blocked-choices)'), /display:\s*flex/)
   assert.match(landscapeRule('.chat > .blocked,\n  .chat > .blocked:has(.blocked-choices)'), /overflow:\s*hidden/)

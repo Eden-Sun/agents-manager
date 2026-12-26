@@ -3688,39 +3688,6 @@ button.model-tag:hover:not(:disabled) {
     min-width: 0;
     padding: 8px;
   }
-
-  .send-btns {
-    flex-direction: row;
-    align-self: flex-end;
-    gap: 4px;
-  }
-
-  .send-btns .send-btn {
-    padding: 3px 6px;
-    font-size: 11px;
-    line-height: 1.2;
-    min-width: 0;
-    white-space: normal;
-  }
-
-  .send-btns .send-btn-label {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    line-height: 1.15;
-  }
-
-  .send-btns .send-btn-action {
-    font-size: 11.5px;
-    font-weight: 600;
-  }
-
-  .send-btns .send-btn-ttl {
-    font-size: 10px;
-    font-weight: 500;
-    opacity: 0.9;
-  }
 }
 
 @media (width <= 640px) {

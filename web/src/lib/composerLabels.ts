@@ -1,4 +1,4 @@
-import { msg, t, tr } from './i18n'
+import { getLang, msg, t, tr } from './i18n'
 
 export interface ComposerLabelState {
   disabled: boolean
@@ -36,6 +36,17 @@ export function sendButtonLabel(state: ComposerLabelState, o: { phone: boolean; 
   if (state.supplement) return o.phone ? t('補充') : t('送出補充')
   if (state.queued) return o.phone ? t('排隊') : t('排隊送出')
   return t('送出')
+}
+
+export function phoneSendLabel(state: ComposerLabelState, o: { sending: boolean; uploading: boolean; failed?: boolean; retrying?: boolean }): { text: string; action: boolean } {
+  const en = getLang() === 'en'
+  if (o.sending) return { text: o.retrying ? (en ? 'Retrying' : t('重試中…')) : t('送出中…'), action: false }
+  if (o.uploading) return { text: en ? 'Upload…' : t('上傳中…'), action: false }
+  if (o.failed) return { text: t('上傳失敗'), action: false }
+  if (state.queued && state.startingRun) return { text: t('排隊'), action: true }
+  if (state.queued && state.autoStart) return en ? { text: 'Start', action: true } : { text: t('啟動送出'), action: false }
+  if (state.supplement) return { text: en ? 'Add' : t('補充'), action: true }
+  return { text: state.queued ? t('排隊') : t('送出'), action: true }
 }
 
 export function sendButtonTitle(state: ComposerLabelState, uploading: boolean, failed = false): string | undefined {

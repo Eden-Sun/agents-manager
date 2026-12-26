@@ -1,0 +1,350 @@
+@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .bot-composer .composer-box.phone-card {
+    --pc-field-max: min(108px, max(44px, calc(var(--vvh, 100dvh) - 232px)));
+
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 7px;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: var(--bg-panel);
+    box-shadow: 0 1px 3px rgb(27 36 48 / 6%);
+  }
+
+  .bot-composer .phone-card:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  .phone-card :is(.pc-main, .pc-acts, .pc-side, .pc-tools) {
+    display: contents;
+  }
+
+  .bot-composer .phone-card textarea {
+    order: 1;
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    min-height: 44px;
+    max-height: 44px;
+    padding: 10px 0 10px 6px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 16px;
+    line-height: 24px;
+    scrollbar-width: none;
+  }
+
+  .bot-composer .phone-card textarea:focus {
+    border: 0;
+    box-shadow: none;
+  }
+
+  .phone-card[data-layout='one'] textarea:placeholder-shown {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .phone-card .pc-acts > *,
+  .phone-card .queued-bell {
+    order: 2;
+  }
+
+  .phone-card .pc-tools > * {
+    order: 3;
+  }
+
+  .bot-composer .phone-card .composer-tool-stop {
+    order: 0;
+  }
+
+  .bot-composer .composer-box.phone-card[data-layout='two'] {
+    align-items: stretch;
+  }
+
+  .phone-card[data-layout='two'] .pc-main {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .phone-card[data-layout='two'] .pc-acts:not(:empty) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding-left: 6px;
+  }
+
+  .phone-card[data-layout='two'] .pc-side {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: flex-end;
+    gap: 8px;
+    width: 96px;
+  }
+
+  .phone-card[data-layout='two'] .pc-tools {
+    display: flex;
+    gap: 8px;
+  }
+
+  .bot-composer .phone-card[data-layout='two'] textarea {
+    order: 0;
+    flex: 1 0 auto;
+    width: 100%;
+    min-height: min(84px, var(--pc-field-max));
+    max-height: var(--pc-field-max);
+    padding: 8px 6px 4px;
+    scrollbar-width: thin;
+  }
+
+  .bot-composer .phone-card[data-resting] textarea {
+    min-height: 44px;
+  }
+
+  .bot-composer .phone-card .icon-btn {
+    flex: none;
+    align-self: auto;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 12px;
+    background: var(--bg-sunken);
+  }
+
+  .bot-composer .phone-card .icon-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .phone-card .icon-btn.voice-btn.recording,
+  .phone-card .icon-btn.voice-btn.recording:hover:not(:disabled) {
+    background: var(--danger);
+    color: var(--bg-panel);
+  }
+
+  .phone-card .voice-btn-wrap {
+    align-self: auto;
+  }
+
+  .phone-card :is(.composer-tool-stop, .composer-tool-steer) {
+    position: relative;
+    flex: none;
+    min-height: 44px;
+    padding: 0 9px;
+    border-radius: 18px;
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .phone-card[data-layout='two'] :is(.composer-tool-stop, .composer-tool-steer) {
+    min-height: 36px;
+  }
+
+  .phone-card[data-layout='two'] :is(.composer-tool-stop, .composer-tool-steer)::after {
+    content: '';
+    position: absolute;
+    inset: -5px -4px;
+  }
+
+  .phone-card .composer-tool-stop {
+    border-color: var(--danger);
+    background: transparent;
+    color: var(--danger);
+  }
+
+  .phone-card .composer-tool-stop::before {
+    content: '■';
+    margin-right: 4px;
+  }
+
+  .phone-card .composer-cost-chip {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    color: var(--warn);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .phone-card .composer-cost-chip > span:first-child {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .phone-card .composer-cost-chip .compact-btn {
+    flex: none;
+    min-height: 24px;
+    margin-right: -6px;
+    padding: 0 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .phone-card .big-slot {
+    order: 4;
+    flex: none;
+    width: 76px;
+    height: 44px;
+  }
+
+  .phone-card .big-slot.dual {
+    width: 96px;
+  }
+
+  .phone-card .big-slot > button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 22px;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .phone-card .send-btn:not(.status, .sent-note)::after {
+    content: '↑';
+    margin-left: 4px;
+  }
+
+  .phone-card .big-slot > button.status {
+    font-size: 14px;
+  }
+
+  .phone-card .send-btn:disabled {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--accent) 28%, var(--bg-panel));
+    color: var(--accent-text);
+  }
+
+  .phone-card .big-slot > button.sent-note,
+  .phone-card .big-slot > .call-btn.waiting.sent-note {
+    border-color: transparent;
+    background: var(--bg-sunken);
+    color: var(--text-dim);
+    font-size: 13px;
+    opacity: 1;
+  }
+
+  .phone-card .call-btn {
+    background: #15803d;
+    color: #fff;
+  }
+
+  .phone-card .call-btn svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .phone-card .call-btn.waiting,
+  .phone-card .call-btn:disabled {
+    opacity: 0.45;
+  }
+
+  .phone-card .call-btn.not-ready,
+  .phone-card .call-btn.elsewhere {
+    border-color: var(--border-strong);
+    background: var(--bg-sunken);
+    color: var(--text-dim);
+  }
+
+  .phone-card .send-btns {
+    flex-direction: row;
+    gap: 4px;
+  }
+
+  .phone-card .send-btns .send-btn {
+    flex: none;
+    width: 46px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .phone-card .send-btns .send-btn:not(.status)::after {
+    margin-left: 2px;
+  }
+
+  .phone-card .send-btns .send-btn.status {
+    font-size: 10px;
+  }
+
+  .phone-card :is(.icon-btn, .call-btn, .send-btn, .mini-btn) {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}
+
+@media (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .bot-composer .composer-box.phone-card {
+    align-items: flex-end;
+    padding: 3px 7px;
+  }
+
+  .bot-composer .phone-card textarea {
+    align-self: center;
+    min-width: 120px;
+    min-height: 36px;
+    max-height: min(56px, calc(var(--vvh, 100dvh) * 0.16));
+    padding: 5px 4px;
+    line-height: 1.42;
+  }
+
+  .phone-card .composer-cost-chip {
+    align-self: center;
+    max-width: 180px;
+  }
+
+  :root[data-kb-open='1'] .bot-composer .phone-card textarea {
+    max-height: max(52px, calc(var(--vvh, 100dvh) * 0.25));
+  }
+
+  :root[data-kb-open='1'] .chat:has(> .blocked) .bot-composer .composer-box.phone-card {
+    padding: 1px 7px;
+  }
+
+  :root[data-kb-open='1'] .chat:has(> .blocked) .bot-composer .phone-card textarea {
+    min-height: 32px;
+    max-height: 38px;
+  }
+
+  :root[data-kb-open='1'] .chat:has(> .blocked) .bot-composer .phone-card :is(.icon-btn, .big-slot, .big-slot button, .composer-tool-stop) {
+    height: 34px;
+    min-height: 34px;
+  }
+}

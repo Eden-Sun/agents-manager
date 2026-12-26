@@ -67,33 +67,34 @@ function seed({ running, draft, cold, expiring = false, phone = false }: { runni
 
 const box = () => document.querySelector<HTMLElement>('.bot-composer .composer-box')!
 
-test('手機 idle：冷快取只出一顆 chip 在工具列，不出整行警示；工具列是附件、語音、送出', async () => {
+test('手機 idle：冷快取只出一顆 chip 在卡片左下，不出整行警示；右邊是附件、語音、大鈕', async () => {
   installMatchMedia(390)
   seed({ running: false, draft: '', cold: true })
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
   assert.equal(document.querySelector('.composer-cost'), null, '手機不再畫整行警示')
-  const chip = box().querySelector<HTMLElement>(':scope > .composer-cost-chip')
-  assert.ok(chip, 'chip 在 composer-box 內')
+  assert.equal(box().dataset.layout, 'two', '一行放不下 chip 就用兩行')
+  const chip = box().querySelector<HTMLElement>('.pc-acts > .composer-cost-chip')
+  assert.ok(chip, 'chip 在卡片內')
   assert.equal(chip.textContent, '快取冷 · 811K')
   assert.equal(chip.getAttribute('title'), '快取已過期，送出這則會重寫約 811K')
-  assert.ok(box().querySelector(':scope > .attach-pick'), '附件鍵在工具列')
-  assert.ok(box().querySelector(':scope > .voice-btn-wrap, :scope > .voice-btn'), '語音鍵在工具列')
-  const send = box().querySelector<HTMLButtonElement>(':scope > .send-btn')!
+  assert.ok(box().querySelector('.pc-tools > .attach-pick'), '附件鍵在右邊')
+  assert.ok(box().querySelector('.pc-tools > .voice-btn-wrap, .pc-tools > .voice-btn'), '語音鍵在右邊')
+  const send = box().querySelector<HTMLButtonElement>('.big-slot > .send-btn')!
   assert.equal(send.textContent?.trim(), '送出')
-  assert.ok(send.previousElementSibling?.matches('.voice-btn-wrap, .voice-btn'), '語音鍵緊貼送出鍵左側')
+  assert.ok(box().querySelector('.big-slot')!.previousElementSibling?.matches('.pc-tools'), '大鈕接在附件與語音後面')
   assert.equal(box().querySelector('.composer-tool-stop'), null, 'idle 不出 Stop')
   assert.equal(box().querySelector('.composer-tool-steer'), null, 'idle 不出補充')
 })
 
-test('手機快取快過期：長句收成短標籤「快取將過期」，整句放 title；工具列仍是單列（附件、語音、chip、送出都是同一層直屬子元素）', async () => {
+test('手機快取快過期：長句收成短標籤「快取將過期」，整句放 title；附件、chip、送出各只有一顆', async () => {
   installMatchMedia(390)
   seed({ running: false, draft: '', cold: false, expiring: true })
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
-  const chip = box().querySelector<HTMLElement>(':scope > .composer-cost-chip')
-  assert.ok(chip, '快過期也在工具列 chip')
+  const chip = box().querySelector<HTMLElement>('.pc-acts > .composer-cost-chip')
+  assert.ok(chip, '快過期也在卡片內 chip')
   assert.equal(chip.querySelector(':scope > span')?.textContent, '快取將過期')
   assert.equal(chip.getAttribute('title'), '快取快過期，繼續工作就送出／可先壓縮')
-  for (const sel of [':scope > .attach-pick', ':scope > .composer-cost-chip', ':scope > .send-btn']) {
+  for (const sel of ['.attach-pick', '.composer-cost-chip', '.send-btn']) {
     assert.equal(box().querySelectorAll(sel).length, 1, sel)
   }
   assert.equal(document.querySelector('.composer-cost'), null, '手機不畫整行警示')
@@ -103,11 +104,11 @@ test('手機 執行中：工具列有 Stop 與（有草稿時）補充；鎖列�
   installMatchMedia(390)
   seed({ running: true, draft: '補一句', cold: false })
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
-  const stop = box().querySelector<HTMLButtonElement>(':scope > .composer-tool-stop')
+  const stop = box().querySelector<HTMLButtonElement>('.pc-acts > .composer-tool-stop')
   assert.equal(stop?.textContent?.trim(), '中斷', '手機中斷鍵用短字，寬度才夠放進同一列')
   assert.equal(stop?.getAttribute('aria-label'), 'ESC 中斷', '完整名稱留在 aria-label')
   assert.match(stop?.getAttribute('title') ?? '', /Esc/)
-  const steer = box().querySelector<HTMLButtonElement>(':scope > .composer-tool-steer')
+  const steer = box().querySelector<HTMLButtonElement>('.pc-acts > .composer-tool-steer')
   assert.equal(steer?.textContent?.trim(), '補充')
   assert.equal(box().querySelector('.composer-cost-chip'), null, '執行中手機不畫費用 chip，免得擠壓工具列')
   assert.equal([...document.querySelectorAll('.composer-lock button')].filter((b) => b.textContent === 'ESC 中斷').length, 0)
@@ -140,7 +141,7 @@ test('桌面 1280 執行中：ESC 中斷與補充仍在輸入鎖列裡', async (
   assert.ok([...document.querySelectorAll('.composer-lock button')].some((b) => b.textContent === '補充'))
 })
 
-test('通話鈕放在輸入列麥克風旁，不在標題列；手機執行中收起不擠壓工具列', async () => {
+test('通話鈕放在輸入列麥克風旁，不在標題列；手機在大鈕的位置，執行中也在，有字才換成送出', async () => {
   installMatchMedia(1280)
   seed({ running: false, draft: '', cold: false, phone: true })
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
@@ -154,11 +155,19 @@ test('通話鈕放在輸入列麥克風旁，不在標題列；手機執行中�
   seed({ running: false, draft: '', cold: false, phone: true })
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
   assert.equal(document.querySelector('.main-title-row .voice-call-trigger'), null)
-  assert.ok(box().querySelector(':scope > .voice-call-trigger'), '手機 idle 顯示通話鈕')
+  assert.ok(box().querySelector('.big-slot > .call-btn.start'), '手機 idle 顯示通話鈕')
+  assert.equal(box().querySelector('.voice-call-trigger'), null, '沒有第二顆通話鈕')
+
+  await unmountAll()
+  installMatchMedia(390)
+  seed({ running: true, draft: '', cold: false, phone: true })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  assert.ok(box().querySelector('.big-slot > .call-btn.start'), '手機執行中通話鈕還在')
 
   await unmountAll()
   installMatchMedia(390)
   seed({ running: true, draft: '補一句', cold: false, phone: true })
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
-  assert.equal(box().querySelector(':scope > .voice-call-trigger'), null, '手機執行中收起通話鈕')
+  assert.equal(box().querySelector('.call-btn, .voice-call-trigger'), null, '有字就是送出，不是電話')
+  assert.equal(box().querySelector('.big-slot > .send-btn')?.textContent, '排隊')
 })

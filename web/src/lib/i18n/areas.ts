@@ -41,6 +41,8 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/TypeAnswerField.tsx',
     'components/useVoiceInput.tsx',
     'components/VoiceCallButton.tsx',
+    'components/voiceCallAction.tsx',
+    'components/BigButtonSlot.tsx',
     'components/VoiceCallOverlay.tsx',
     'components/voiceCallCopy.ts',
     'components/attachmentUpload.ts',

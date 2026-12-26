@@ -146,10 +146,6 @@
     padding-block: var(--kb-pad);
   }
 
-  :root[data-kb-open='1'] .bot-composer .composer-box > textarea {
-    max-height: clamp(40px, calc(var(--vvh, 100dvh) - 232px), max(64px, calc(var(--vvh, 100dvh) * 0.2)));
-  }
-
   :root[data-kb-open='1'] .phone-dock-row {
     flex-shrink: 0;
     margin-top: calc(-1 * var(--kb-pad));

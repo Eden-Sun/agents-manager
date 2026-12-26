@@ -95,18 +95,20 @@
     min-height: 0;
   }
 
-  :root[data-kb-open='1'] .bot-composer .composer-box > textarea {
-    max-height: max(64px, calc(var(--vvh, 100dvh) * 0.2));
-  }
-
   .composer-box .icon-tip[data-tip]::after {
     width: max-content;
     white-space: normal;
   }
 
-  .composer-box :is(.attach-pick, .voice-talk-btn).icon-tip[data-tip]::after {
-    left: 0;
+  .phone-card :is(.attach-pick, .voice-btn).icon-tip[data-tip]::after {
+    right: 0;
+    left: auto;
     transform: none;
+  }
+
+  .phone-card .voice-talk-btn.icon-tip[data-tip]::after {
+    right: auto;
+    left: 0;
   }
 
   .bot-composer .attach-peek {
@@ -118,149 +120,6 @@
 
   .bot-composer .attach-peek img {
     max-height: min(calc(var(--vvh, 100dvh) * 0.52), 460px);
-  }
-
-  .bot-composer .composer-box {
-    flex-shrink: 0;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    max-width: 100%;
-    box-sizing: border-box;
-    padding: 6px 8px 6px 10px;
-    border: 1px solid var(--border-strong);
-    border-radius: 16px;
-    background: var(--bg-panel);
-    box-shadow: 0 1px 3px rgb(27 36 48 / 6%);
-  }
-
-  .bot-composer .composer-box:focus-within {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent-soft);
-  }
-
-  .bot-composer .composer-box > textarea {
-    order: -1;
-    flex: 0 0 100%;
-    min-height: 40px;
-    padding: 6px 2px;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    font-size: 16px;
-    line-height: 1.42;
-  }
-
-  .bot-composer .composer-box > textarea:focus {
-    border: 0;
-    box-shadow: none;
-  }
-
-  .bot-composer .composer-cost-chip {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    order: 1;
-    flex: 1 1 0;
-    min-height: 32px;
-    min-width: 0;
-    max-width: 100%;
-    padding: 0 4px 0 10px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--warn) 14%, transparent);
-    color: var(--warn);
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .bot-composer .composer-cost-chip > span:first-child {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .bot-composer .composer-cost-chip .compact-btn {
-    flex: none;
-    min-height: 24px;
-    padding: 0 8px;
-    font-size: 12px;
-    white-space: nowrap;
-  }
-
-  .bot-composer .composer-tool-steer {
-    order: 2;
-    flex: none;
-    min-height: 40px;
-    border-radius: 999px;
-    border-color: var(--accent);
-    color: var(--accent-ink);
-    padding: 0 10px;
-    white-space: nowrap;
-  }
-
-  .bot-composer .composer-tool-stop {
-    order: 3;
-    flex: none;
-    min-height: 40px;
-    border-radius: 999px;
-    padding: 0 10px;
-    white-space: nowrap;
-    border-color: color-mix(in srgb, var(--danger) 50%, var(--border-strong));
-    background: var(--danger-soft);
-    color: var(--danger);
-    font-weight: 700;
-  }
-
-  .bot-composer .composer-tool-stop::before {
-    content: '■';
-    margin-right: 4px;
-    font-size: 10px;
-  }
-
-  .bot-composer .composer-box > .send-btn,
-  .bot-composer .composer-box > .send-btns {
-    order: 4;
-    margin-left: auto;
-  }
-
-  .bot-composer .composer-box > .send-btn {
-    flex: none;
-    min-width: 72px;
-    min-height: 44px;
-    padding: 0 12px;
-    border-radius: 999px;
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-
-  .bot-composer .composer-box > .send-btn::after {
-    content: '↑';
-    margin-left: 6px;
-  }
-
-  .bot-composer .composer-box > .send-btn:disabled {
-    background: var(--bg-sunken);
-    border-color: var(--border);
-    color: var(--text-faint);
-  }
-
-  .bot-composer .composer-box > .send-btns {
-    align-self: center;
-  }
-
-  .bot-composer .send-btns .send-btn {
-    min-height: 44px;
-  }
-
-  .bot-composer .composer-box > .icon-btn {
-    width: 34px;
-    min-width: 34px;
-    min-height: 40px;
-    padding: 0;
   }
 }
 
@@ -416,26 +275,6 @@
     height: 34px;
   }
 
-  .bot-composer .composer-box {
-    flex-wrap: nowrap;
-    align-items: flex-end;
-    padding: 4px 8px;
-  }
-
-  .bot-composer .composer-box > textarea {
-    order: 0;
-    flex: 1 1 0;
-    min-width: 120px;
-    min-height: 36px;
-    max-height: min(56px, calc(var(--vvh, 100dvh) * 0.16));
-    padding: 5px 4px;
-  }
-
-  .bot-composer .composer-cost-chip {
-    flex: 0 1 auto;
-    max-width: 180px;
-  }
-
   .app:has(.chat > .blocked) > .shelf,
   .chat:has(> .blocked) > .active-workers,
   .chat:has(> .blocked) .phone-outbox,
@@ -581,26 +420,8 @@
     min-height: 50px;
   }
 
-  :root[data-kb-open='1'] .chat:has(> .blocked) .bot-composer .composer-box {
-    padding: 2px 8px;
-  }
-
-  :root[data-kb-open='1'] .chat:has(> .blocked) .bot-composer .composer-box > textarea {
-    min-height: 32px;
-    max-height: 38px;
-  }
-
-  :root[data-kb-open='1'] .chat:has(> .blocked) .bot-composer .composer-box > .send-btn,
-  :root[data-kb-open='1'] .chat:has(> .blocked) .bot-composer .composer-box > .icon-btn {
-    min-height: 34px;
-  }
-
   :root[data-kb-open='1'] .chat > .msg-list-wrap {
     min-height: 0;
-  }
-
-  :root[data-kb-open='1'] .bot-composer .composer-box > textarea {
-    max-height: max(52px, calc(var(--vvh, 100dvh) * 0.25));
   }
 
   :root[data-kb-open='1'] .notices {

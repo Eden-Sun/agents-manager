@@ -190,21 +190,3 @@
     min-height: 36px;
   }
 }
-
-@media (width <= 640px) {
-  .bot-composer .composer-box > .voice-btn-wrap {
-    order: 4;
-    align-self: center;
-    margin-left: auto;
-  }
-
-  .bot-composer .composer-box > .voice-btn-wrap ~ .send-btn,
-  .bot-composer .composer-box > .voice-btn-wrap ~ .send-btns {
-    margin-left: 0;
-  }
-
-  .bot-composer .composer-box > .voice-btn-wrap > .voice-btn {
-    width: 40px;
-    height: 40px;
-  }
-}

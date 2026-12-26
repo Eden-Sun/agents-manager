@@ -1,0 +1,488 @@
+import test, { after, afterEach, before, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { act, fakeApi, mount, setupDom, teardownDom, unmountAll, until, type FakeRequest } from '../testing/domHarness'
+import { resetStoreForTest, useStore } from '../store/store'
+import { toRun } from '../api/normalize'
+import { rawTransport } from '../api/index'
+import type { Transport } from '../api/transport'
+import { resetMicLockForTest } from '../lib/micLock'
+import { focusQuietly } from '../lib/quietFocus'
+import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
+import { cancelTranscription, startTranscription } from './voiceJob'
+import { useVoiceOutput } from './speechPlayer'
+import { BigButtonSlot, type BigButtonSlotProps } from './BigButtonSlot'
+import { ChatPanel } from './ChatPanel'
+
+const transport = rawTransport as Transport
+const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, fetch: globalThis.fetch, upload: transport.upload }
+let realMatchMedia: typeof window.matchMedia
+let clock = 0
+let armTimers: { at: number; run: () => void }[] = []
+let calls: string[] = []
+let voiceOutput: ReturnType<typeof useVoiceOutput.getState>
+
+const pass = (ms: number) =>
+  act(async () => {
+    clock += ms
+    const due = armTimers.filter((x) => x.at <= clock)
+    armTimers = armTimers.filter((x) => x.at > clock)
+    for (const x of due) x.run()
+  })
+
+function screen(kind: 'phone' | 'landscape' | 'desktop') {
+  const [w, h] = kind === 'phone' ? [390, 844] : kind === 'landscape' ? [844, 390] : [1280, 900]
+  window.matchMedia = ((query: string) => {
+    const n = (name: string) => Number(query.match(new RegExp(`\\(${name}:\\s*(\\d+)px\\)`))?.[1] ?? NaN)
+    const matches = !(w > n('max-width')) && !(w < n('min-width')) && !(h > n('max-height')) && !(query.includes('pointer: coarse') && kind === 'desktop')
+    return { matches, media: query, addEventListener() {}, removeEventListener() {} }
+  }) as unknown as typeof window.matchMedia
+}
+
+before(async () => {
+  await setupDom()
+  realMatchMedia = window.matchMedia
+  voiceOutput = useVoiceOutput.getState()
+})
+beforeEach(() => {
+  clock = 0
+  armTimers = []
+  calls = []
+  globalThis.setTimeout = ((run: () => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== 1000) return real.setTimeout(run, ms, ...args)
+    const timer = { at: clock + ms, run }
+    armTimers.push(timer)
+    return timer
+  }) as unknown as typeof setTimeout
+  globalThis.clearTimeout = ((timer: unknown) => {
+    if (armTimers.some((x) => x === timer)) armTimers = armTimers.filter((x) => x !== timer)
+    else real.clearTimeout(timer as ReturnType<typeof setTimeout>)
+  }) as unknown as typeof clearTimeout
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (id) => {
+      calls.push(id)
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+  screen('phone')
+})
+afterEach(async () => {
+  globalThis.setTimeout = real.setTimeout
+  globalThis.clearTimeout = real.clearTimeout
+  cancelTranscription()
+  await unmountAll()
+  resetVoiceCallForTest()
+  resetMicLockForTest()
+  resetStoreForTest()
+  useVoiceOutput.setState(voiceOutput)
+  window.matchMedia = realMatchMedia
+  globalThis.fetch = real.fetch
+  transport.upload = real.upload
+})
+after(teardownDom)
+
+type Seed = { kind?: string; working?: boolean; draft?: string; voiceCall?: { ready: boolean; reason: string | null } | null }
+const READY = { ready: true, reason: null }
+const bot = (id: string, o: Seed) => ({
+  id, name: id, project_id: 'p1', kind: o.kind ?? 'claude', identity: null, model: null, effort: null, args: [], env: {}, autostart: false,
+  voiceCall: o.voiceCall === undefined ? READY : o.voiceCall,
+})
+const run = (id: string, working: boolean) => toRun({ id: `r-${id}`, bot_id: id, state: 'running', agent_status: working ? 'working' : 'idle', pane_id: 'w1:p1' })
+const turns = (working: boolean) => (working ? { t1: { id: 't1', run_id: 'r-b1', status: 'in_flight', delivery: 'ok' } } : {})
+
+async function open(o: Seed = {}, second: Seed = {}): Promise<FakeRequest[]> {
+  const requests = fakeApi((req) =>
+    req.method === 'POST' && /prompt$/.test(req.path) ? { turn_id: 't9', message_id: 'm9', delivery: 'ok' } : undefined,
+  )
+  useStore.setState({
+    connected: true, defaultConnected: true, selectedBotId: 'b1',
+    bots: [bot('b1', o), bot('b2', second)],
+    projects: [{ id: 'p1', path: '/tmp/phone-h', host: 'local' }],
+    runs: { b1: run('b1', Boolean(o.working)), b2: run('b2', false) },
+    turns: { b1: turns(Boolean(o.working)) },
+    drafts: { 'bot:b1': o.draft ?? '', 'bot:b2': second.draft ?? '' },
+    messages: { b1: [], b2: [] },
+  } as never)
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  return requests
+}
+
+const q = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)
+const card = () => q('.phone-card')!
+const layout = () => card().dataset.layout
+const field = () => q<HTMLTextAreaElement>('.phone-card textarea')!
+const slot = () => q('.big-slot')!
+const big = () => {
+  const all = slot().querySelectorAll('button')
+  assert.equal(all.length, 1, '大鈕同時只有一顆')
+  return all[0]!
+}
+const isCall = () => big().matches('.call-btn.start')
+const draft = (text: string, id = 'b1') => act(async () => useStore.getState().setDraft(`bot:${id}`, text))
+const fire = (el: Element, type: string) =>
+  act(async () => {
+    el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, { bubbles: true, button: 0 }) : new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+  })
+const down = async (el: Element) => {
+  await fire(el, 'pointerdown')
+  await fire(el, 'mousedown')
+}
+const up = async (el: Element) => {
+  await fire(el, 'pointerup')
+  await fire(el, 'mouseup')
+  await fire(el, 'click')
+  await act(async () => new Promise((r) => real.setTimeout(r, 5)))
+}
+const tap = async (el: Element) => {
+  await down(el)
+  await up(el)
+}
+const tapField = async () => {
+  await down(field())
+  await act(async () => field().focus())
+  await up(field())
+}
+const blur = () => act(async () => field().blur())
+const prompts = (r: FakeRequest[]) => r.filter((x) => x.method === 'POST' && /prompt$/.test(x.path))
+const working = (on: boolean) => act(async () => useStore.setState({ runs: { b1: run('b1', on), b2: run('b2', false) }, turns: { b1: turns(on) } } as never))
+const snap = { botId: 'b1', key: 'bot:b1' as const, text: '', start: 0, end: 0 }
+
+test('閒置：一行；順序是輸入框、附件、麥克風、大鈕；滿 1 秒的電話才會撥出', async () => {
+  await open()
+  assert.equal(layout(), 'one')
+  const order = [...card().querySelectorAll('textarea, button')].map((e) => e.className.split(' ').find((c) => /attach|voice-btn|call-btn/.test(c)) ?? e.tagName)
+  assert.deepEqual(order, ['TEXTAREA', 'attach-pick', 'voice-btn', 'call-btn'])
+  assert.ok(isCall())
+  assert.equal(big().getAttribute('aria-label'), '語音通話')
+  assert.equal(big().getAttribute('aria-disabled'), 'true')
+  await pass(300)
+  await tap(big())
+  assert.deepEqual(calls, [])
+  await pass(699)
+  await tap(big())
+  assert.deepEqual(calls, [], '中途按過不會重新計時，也還沒到')
+  await pass(1)
+  assert.equal(big().getAttribute('aria-disabled'), null)
+  await tap(big())
+  assert.deepEqual(calls, ['b1'])
+})
+
+test('點輸入框就展開，同一個 textarea；離開又沒字才收回', async () => {
+  await open()
+  const el = field()
+  await tapField()
+  assert.equal(layout(), 'two')
+  assert.equal(field(), el)
+  assert.ok(isCall(), '還沒打字仍是電話')
+  await draft('嗨')
+  assert.equal(big().className, 'send-btn')
+  await blur()
+  assert.equal(layout(), 'two', '有字不收')
+  await draft('')
+  assert.equal(layout(), 'one')
+  assert.equal(field(), el)
+})
+
+test('還原的草稿第一次畫就是展開的', async () => {
+  await open({ draft: '上次打到一半' })
+  assert.equal(layout(), 'two')
+  assert.equal(big().textContent, '送出')
+})
+
+test('工作中沒字：一行、最左邊中斷、短的提示字，電話還在；開始或結束工作都不改變版面', async () => {
+  await open()
+  await working(true)
+  assert.equal(layout(), 'one')
+  assert.equal(q('.composer-tool-stop')!.textContent, '中斷')
+  assert.equal(q('.composer-tool-steer'), null)
+  assert.equal(field().placeholder, '訊息…')
+  assert.ok(isCall())
+  await working(false)
+  assert.equal(layout(), 'one')
+  assert.equal(field().placeholder, '輸入訊息…')
+})
+
+test('工作中有字：展開，中斷與補充在輸入框後面、附件前面，大鈕是排隊', async () => {
+  await open({ working: true, draft: '補一句' })
+  assert.equal(layout(), 'two')
+  const order = [...card().querySelectorAll('textarea, button')].map((e) => e.textContent || e.className.split(' ')[1])
+  assert.deepEqual(order, ['補一句', '中斷', '補充', 'attach-pick', 'voice-btn', '排隊'])
+  assert.equal(big().getAttribute('aria-label'), '排隊送出')
+})
+
+test('程式放的焦點不展開，放進去的字才展開；使用者再點就展開', async () => {
+  await open()
+  await act(async () => focusQuietly(field()))
+  assert.equal(document.activeElement, field())
+  assert.equal(layout(), 'one')
+  await tap(field())
+  assert.equal(layout(), 'two')
+})
+
+test('手指還按著時版面不換位置，放開後才換', async () => {
+  await open()
+  await tapField()
+  const mic = q('.pc-tools .voice-btn')!
+  await fire(mic, 'pointerdown')
+  await blur()
+  assert.equal(layout(), 'two')
+  await fire(mic, 'pointercancel')
+  await act(async () => new Promise((r) => real.setTimeout(r, 5)))
+  assert.equal(layout(), 'one')
+})
+
+test('送出後：0.3 秒按大鈕不會撥出，1.1 秒才會；期間寫「✓ 已送出」', async () => {
+  const requests = await open({ draft: '第一句' })
+  await tap(big())
+  await until(() => field().value === '', '送出完成')
+  assert.equal(prompts(requests).length, 1)
+  assert.equal(layout(), 'one')
+  assert.equal(big().textContent, '✓ 已送出')
+  await pass(300)
+  await tap(big())
+  assert.deepEqual(calls, [])
+  await pass(800)
+  assert.equal(big().textContent, '')
+  await tap(big())
+  assert.deepEqual(calls, ['b1'])
+  assert.equal(prompts(requests).length, 1)
+})
+
+test('工作中送出寫「✓ 已排隊」；不能打電話的 bot 也有，之後回到不能按的排隊', async () => {
+  await open({ working: true, draft: '下一句', voiceCall: null, kind: 'codex' })
+  await tap(big())
+  await until(() => field().value === '', '送出完成')
+  assert.equal(big().textContent, '✓ 已排隊')
+  assert.equal(big().disabled, true)
+  await pass(1000)
+  assert.doesNotMatch(big().textContent!, /✓/)
+  assert.equal(big().disabled, true)
+})
+
+test('刪掉最後一個字：電話重新等 1 秒', async () => {
+  await open()
+  await pass(1000)
+  await draft('嗨')
+  await draft('')
+  await tap(big())
+  assert.deepEqual(calls, [])
+  await pass(1000)
+  await tap(big())
+  assert.deepEqual(calls, ['b1'])
+})
+
+test('只有空白：不是電話，也不能送', async () => {
+  await open({ draft: '  ' })
+  assert.equal(big().className, 'send-btn')
+  assert.equal(big().disabled, true)
+})
+
+test('按下電話後轉錄文字才到：放開不撥也不送', async () => {
+  const requests = await open()
+  await pass(1000)
+  const phone = big()
+  await down(phone)
+  await draft('語音打的字')
+  await up(big())
+  assert.deepEqual(calls, [])
+  assert.equal(prompts(requests).length, 0)
+  assert.equal(layout(), 'two')
+  await tap(big())
+  await until(() => prompts(requests).length === 1, '重新按才送出')
+})
+
+test('按下時還沒滿 1 秒、放開時滿了：不撥', async () => {
+  await open()
+  await pass(990)
+  await down(big())
+  await pass(20)
+  await up(big())
+  assert.deepEqual(calls, [])
+})
+
+test('按下與放開之間換了 bot：電話與送出都不動作；新 bot 的電話重新等 1 秒', async () => {
+  const requests = await open({}, { draft: '別的草稿' })
+  await pass(1000)
+  await down(big())
+  await act(async () => useStore.setState({ selectedBotId: 'b2' }))
+  assert.equal(layout(), 'two', '新 bot 有草稿，直接展開')
+  await up(big())
+  assert.equal(prompts(requests).length, 0)
+  assert.deepEqual(calls, [])
+  await down(big())
+  await act(async () => useStore.setState({ selectedBotId: 'b1' }))
+  await up(big())
+  await tap(big())
+  assert.deepEqual(calls, [])
+  assert.equal(prompts(requests).length, 0)
+  await pass(1000)
+  await tap(big())
+  assert.deepEqual(calls, ['b1'])
+})
+
+test('只有附件：上傳完成是送出，移除後電話重新等 1 秒', async () => {
+  transport.upload = (async () => ({ id: 'att1', name: 'a.txt', mime: 'text/plain', size: 1 })) as typeof transport.upload
+  const requests = await open()
+  await pass(1000)
+  const paste = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { files: [new File(['x'], 'a.txt', { type: 'text/plain' })], items: [], types: ['Files'] } })
+  await act(async () => void field().dispatchEvent(paste))
+  assert.equal(layout(), 'two')
+  assert.equal(slot().querySelector('.call-btn'), null)
+  await until(() => !big().disabled, '附件上傳完')
+  assert.equal(big().textContent, '送出')
+  await tap(q('.att-x, .attach-tray button[aria-label*="移除"]')!)
+  await until(() => layout() === 'one', '移除後收回')
+  await tap(big())
+  assert.deepEqual(calls, [])
+  await pass(1000)
+  await tap(big())
+  assert.deepEqual(calls, ['b1'])
+  assert.equal(prompts(requests).length, 0)
+})
+
+test('轉文字中：不是電話、不展開；沒聽到字回到電話也要等 1 秒', async () => {
+  await open()
+  await pass(1000)
+  let finish!: (text: string) => void
+  await act(async () => startTranscription(snap, new Blob(['x']), () => new Promise((resolve) => { finish = (text) => resolve({ text }) })))
+  assert.equal(layout(), 'one')
+  assert.equal(big().className, 'send-btn')
+  assert.equal(big().disabled, true)
+  await act(async () => finish(''))
+  await until(() => slot().querySelector('.call-btn') !== null, '回到電話')
+  await tap(big())
+  assert.deepEqual(calls, [])
+})
+
+test('轉錄插入文字才展開；復原後電話重新等 1 秒', async () => {
+  await open()
+  await pass(1000)
+  await act(async () => startTranscription(snap, new Blob(['x']), async () => ({ text: '語音內容' })))
+  await until(() => field().value === '語音內容', '插入')
+  assert.equal(layout(), 'two')
+  await tap([...document.querySelectorAll('.voice-bar button')].find((b) => b.textContent === '復原')!)
+  assert.equal(field().value, '')
+  assert.ok(isCall())
+  await tap(big())
+  assert.deepEqual(calls, [])
+})
+
+test('不能打電話的 bot 沒有電話：沒字時送出不能按', async () => {
+  for (const kind of ['codex', 'agy', 'claude']) {
+    await open({ kind, voiceCall: null })
+    assert.equal(big().className, 'send-btn', kind)
+    assert.equal(big().disabled, true, kind)
+    assert.equal(layout(), 'one')
+    await unmountAll()
+  }
+})
+
+test('主機還不能通話：灰色電話，按了說明原因', async () => {
+  await open({ voiceCall: { ready: false, reason: 'audio_missing' } })
+  assert.ok(big().matches('.not-ready'))
+  await pass(1000)
+  await tap(big())
+  assert.equal(useVoiceCallStore.getState().notReadyBotId, 'b1')
+  assert.deepEqual(calls, [])
+})
+
+test('通話中：這顆是「回通話」，有字變送出；別的 bot 在通話時電話不能按', async () => {
+  await open()
+  await act(async () => useVoiceCallStore.setState({ botId: 'b1', phase: 'listening', sheetOpen: false }))
+  assert.equal(big().textContent, '回通話')
+  await pass(1000)
+  await tap(big())
+  assert.equal(useVoiceCallStore.getState().sheetOpen, true)
+  await draft('打字也行')
+  assert.equal(big().textContent, '送出')
+  await draft('')
+  await act(async () => useVoiceCallStore.setState({ botId: 'b2' }))
+  assert.ok(big().matches('.elsewhere'))
+  assert.equal(big().disabled, true)
+})
+
+test('claude-api：兩顆送出都在、沒有電話，各送各的快取時間', async () => {
+  const requests = await open({ kind: 'claude-api', voiceCall: READY })
+  const both = () => [...slot().querySelectorAll('button')]
+  assert.equal(slot().className, 'big-slot dual')
+  assert.deepEqual(both().map((b) => [b.textContent, b.disabled]), [['5m', true], ['1h', true]])
+  await draft('hi')
+  assert.deepEqual(both().map((b) => b.getAttribute('aria-label')), ['送出（快取 5 分）', '送出（快取 1 小時）'])
+  await tap(both()[1]!)
+  await until(() => prompts(requests).length === 1, '送出')
+  assert.equal((prompts(requests)[0]!.body as Record<string, unknown>).cache_ttl, '1h')
+})
+
+test('一行放不下時改兩行：語音對話鍵出現就不收', async () => {
+  await open()
+  assert.equal(layout(), 'one')
+  await act(async () => useVoiceOutput.setState({ loaded: true, settings: { available: true, enabled: true } as never }))
+  assert.ok(q('.voice-talk-btn'))
+  assert.equal(layout(), 'two')
+  assert.equal(card().dataset.resting, '1')
+})
+
+test('手機橫向永遠一行，中斷與補充都在', async () => {
+  screen('landscape')
+  await open({ working: true, draft: '補一句' })
+  assert.equal(layout(), 'one')
+  assert.ok(q('.composer-tool-stop'))
+  assert.ok(q('.composer-tool-steer'))
+  assert.equal(big().textContent, '排隊')
+})
+
+test('手機的麥克風沒有長按選單也沒有 ▾；桌機兩個都在', async () => {
+  await open()
+  const mic = () => q('.voice-btn-wrap .voice-btn')!
+  assert.equal(q('.voice-btn-caret'), null)
+  assert.equal(mic().getAttribute('aria-haspopup'), null)
+  await fire(mic(), 'contextmenu')
+  await fire(mic(), 'pointerdown')
+  await act(async () => new Promise((r) => real.setTimeout(r, 560)))
+  assert.equal(q('.voice-provider-menu'), null)
+  await unmountAll()
+  screen('desktop')
+  await open()
+  assert.equal(q('.phone-card'), null)
+  assert.ok(q('.voice-btn-caret'))
+  await fire(mic(), 'contextmenu')
+  assert.ok(q('.voice-provider-menu'))
+})
+
+const base: BigButtonSlotProps = {
+  botId: 'b1', dual: false, state: { disabled: false, reason: '', queued: false }, text: '', files: { ids: [], count: 0, uploading: false, failed: false },
+  sending: false, retrying: false, voiceBusy: false, phoneBlocked: false, note: null, onSend: () => {},
+}
+test('錄音、送出中、上傳中、上傳失敗、語音對話中都不是電話；短字放進大鈕，完整意思在 aria-label', async () => {
+  useStore.setState({ bots: [bot('b1', {})] } as never)
+  const cases: [Partial<BigButtonSlotProps>, string, string][] = [
+    [{ voiceBusy: true }, '送出', '送出'],
+    [{ voiceBusy: true, text: '有字' }, '送出', '送出'],
+    [{ phoneBlocked: true }, '送出', '送出'],
+    [{ sending: true, text: 'x' }, '送出中…', '送出中…'],
+    [{ sending: true, retrying: true, text: 'x' }, '重試中…', '重試中…'],
+    [{ files: { ids: [], count: 1, uploading: true, failed: false } }, '上傳中…', '上傳中…'],
+    [{ files: { ids: [], count: 1, uploading: false, failed: true } }, '上傳失敗', '有附件上傳失敗'],
+  ]
+  for (const [over, text, label] of cases) {
+    await mount(<BigButtonSlot {...base} {...over} />)
+    assert.equal(slot().querySelector('.call-btn'), null)
+    assert.equal(big().disabled, true, text)
+    assert.equal(big().textContent, text)
+    assert.equal(big().getAttribute('aria-label'), label)
+    await unmountAll()
+  }
+  for (const [state, text, label] of [
+    [{ queued: true, autoStart: true }, '啟動送出', '啟動並送出'],
+    [{ queued: true, autoStart: true, startingRun: true }, '排隊', '排隊送出'],
+    [{ queued: true, supplement: true }, '補充', '送出補充'],
+  ] as const) {
+    await mount(<BigButtonSlot {...base} text="x" state={{ ...base.state, ...state }} />)
+    assert.equal(big().textContent, text)
+    assert.equal(big().getAttribute('aria-label'), label)
+    assert.equal(big().disabled, false)
+    await unmountAll()
+  }
+})

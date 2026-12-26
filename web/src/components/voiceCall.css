@@ -9,24 +9,6 @@
   width: 34px;
 }
 
-@media (width <= 640px) {
-  .bot-composer .composer-box > .icon-btn.voice-call-trigger {
-    order: 4;
-    align-self: center;
-    margin-left: auto;
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
-    min-height: 40px;
-  }
-
-  .bot-composer .composer-box > .icon-btn.voice-call-trigger ~ .voice-btn-wrap,
-  .bot-composer .composer-box > .icon-btn.voice-call-trigger ~ .send-btn,
-  .bot-composer .composer-box > .icon-btn.voice-call-trigger ~ .send-btns {
-    margin-left: 0;
-  }
-}
-
 .voice-call-trigger.on-call {
   color: var(--accent-ink, var(--accent));
   border-color: var(--accent);
