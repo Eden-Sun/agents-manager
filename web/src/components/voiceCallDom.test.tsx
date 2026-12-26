@@ -315,6 +315,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     'bot_not_running',
     'bot_working',
     'bot_background_jobs',
+    'bot_jobs_unreadable',
     'bot_no_conversation',
     'bot_switching',
     'login_missing',
@@ -333,13 +334,53 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     const msg = voiceCallEndedMessage(r, t, r === 'bot_background_jobs' ? '3' : null)
     assert.ok(msg.length > 0 && msg !== fallback, `missing message for ${r}`)
   }
-  assert.equal(voiceCallEndedMessage('bot_background_jobs', t, '3'), 'Bot 還有 3 個背景工作在執行，結束後才能通話。')
+  assert.equal(voiceCallEndedMessage('bot_background_jobs', t, '3'), 'Bot 還有 3 個背景工作在執行。撥號會先停掉它們，沒做完的部分不會保留。')
   assert.match(voiceCallEndedMessage('call_busy', t), /其他 Bot 仍在語音模式/)
   assert.equal(
     voiceCallEndedMessage('bot_auto_mode', t),
-    'Bot 的畫面不在手動模式，語音要求可能不先詢問就執行，所以通話已結束。Bot 切回一般模式後可以再撥一次。',
+    '不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。',
   )
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
+})
+
+test('背景工作：確認後才帶使用者看到的數量重撥，數量變多會再問一次，取消不撥號', async () => {
+  const { startVoiceCall, minimizeVoiceCallSheet } = await import('../store/voiceCall')
+  const dials: number[] = []
+  let ended!: (m: { reason: string; detail?: string }) => void
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb, _deps, stopJobs) => {
+      dials.push(stopJobs ?? 0)
+      ended = cb.onEnded
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+  const root = await mount(<VoiceCallOverlay />)
+  const press = async (label: string) => {
+    const btn = [...root.querySelectorAll('.vc-ended-btn')].find((b) => b.textContent === label) as HTMLButtonElement
+    assert.ok(btn, `missing ${label}`)
+    await act(async () => btn.click())
+    await settle()
+  }
+  await act(async () => startVoiceCall('b1', 'voice-bot'))
+  await act(async () => ended({ reason: 'bot_background_jobs', detail: '2' }))
+  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /2 個背景工作/)
+  await press('停掉並撥號')
+  await act(async () => ended({ reason: 'bot_background_jobs', detail: '3' }))
+  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /3 個背景工作/)
+  await press('停掉並撥號')
+  await act(async () => ended({ reason: 'bot_background_jobs', detail: '4' }))
+  await press('取消')
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.deepEqual(dials, [0, 2, 3])
+
+  await act(async () => startVoiceCall('b1', 'voice-bot'))
+  assert.equal(dials[3], 0, 'the answer covers one dial only')
+  await act(async () => minimizeVoiceCallSheet())
+  assert.equal(root.querySelector('.vc-sheet'), null)
+  await act(async () => ended({ reason: 'bot_auto_mode' }))
+  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /不是斷線/, 'a minimized call shows why it ended')
 })
 
 test('tools_blocked notice 只顯示一行提示，不觸發也不覆蓋 ending_soon 橫幅', async () => {

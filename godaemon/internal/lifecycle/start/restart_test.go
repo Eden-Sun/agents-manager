@@ -143,6 +143,43 @@ func TestABotWithBackgroundJobsIsNotRestartedWhenAskedToRefuse(t *testing.T) {
 	noInterrupt(t, e)
 }
 
+func TestAPhoneSwitchStopsNoMoreJobsThanTheUserAgreedTo(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		agreed, running uint32
+		unread, unknown bool
+		want            string
+	}{
+		{"never asked", 0, 2, false, false, "background_jobs:2"},
+		{"one more by now", 2, 3, false, false, "background_jobs:3"},
+		{"the screen cannot be read", 2, 2, true, false, "background_jobs_unreadable"},
+		{"no count at all", 0, 0, false, true, "background_jobs_unreadable"},
+		{"as many as agreed", 2, 2, false, false, ""},
+		{"fewer by now", 2, 1, false, false, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, "")
+			bot, run := e.botWithRun("user", "claude", "idle")
+			e.rw.jobsUnread = c.unread
+			if !c.unknown {
+				e.rw.jobs[run] = c.running
+			}
+			opts := ports.StartOpts{ResumeNative: true, RequireIdle: true, RefuseBackgroundJobs: true, Phone: &ports.PhoneLaunch{StopJobs: c.agreed, Launching: func(ports.RunID) error { return nil }}}
+			_, err := e.svc.RestartBot(context.Background(), bot.ID, opts, nil)
+			if c.want == "" {
+				if e.seen("stop_for_restart_if_idle") > 0 {
+					return
+				}
+				t.Fatal("the agreed switch did not go ahead", err)
+			}
+			if _, busy := reasonBusy(t, err); busy != c.want {
+				t.Fatal(busy, err)
+			}
+			noInterrupt(t, e)
+		})
+	}
+}
+
 func TestAChildThatStartsWorkingRightBeforeTheInPaneRestartIsNotInterrupted(t *testing.T) {
 	e := newEnv(t, "")
 	kid, run := e.botWithRun("child", "claude", "idle")

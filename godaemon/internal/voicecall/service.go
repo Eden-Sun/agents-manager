@@ -104,17 +104,17 @@ func (r *Refusal) Text() string {
 }
 
 type Switch interface {
-	Enter(ctx context.Context, botID string) (runID string, no *Refusal)
+	Enter(ctx context.Context, botID string, stopJobs uint32) (runID string, no *Refusal)
 	Exit(botID string)
 }
 
-func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refusal) {
+func (s *Service) Start(ctx context.Context, botID string, stopJobs uint32) (*Call, *Link, *Refusal) {
 	if !s.Audio.Ready() {
 		return nil, nil, &Refusal{Reason: RefuseNoAudio}
 	}
 	callCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	c := &Call{
-		ID: s.NewID(), BotID: botID, s: s, cancel: cancel,
+		ID: s.NewID(), BotID: botID, stopJobs: stopJobs, s: s, cancel: cancel,
 		mic: newRing(), speaker: newRing(), endc: make(chan ending, 1), done: make(chan struct{}),
 		view: View{Type: "state", State: StateSwitching},
 	}

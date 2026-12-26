@@ -45,8 +45,9 @@ func (l *Link) Final() Ended { return l.final }
 type ending struct{ reason, detail string }
 
 type Call struct {
-	ID    string
-	BotID string
+	ID       string
+	BotID    string
+	stopJobs uint32
 
 	runID        string
 	s            *Service
@@ -215,7 +216,7 @@ func (c *Call) finish(end ending) {
 }
 
 func (c *Call) live(ctx context.Context) ending {
-	runID, no := c.s.Phone.Enter(ctx, c.BotID)
+	runID, no := c.s.Phone.Enter(ctx, c.BotID, c.stopJobs)
 	if no != nil {
 		return ending{no.Reason, no.Detail}
 	}

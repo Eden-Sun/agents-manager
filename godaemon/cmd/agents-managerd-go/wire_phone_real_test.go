@@ -72,6 +72,7 @@ type phoneHerdr struct {
 	starts []phoneStart
 	typed  []string
 	box    string
+	footer string
 	log    string
 	fail   func(phoneStart) error
 	at     func(event string)
@@ -201,7 +202,7 @@ func (h *phoneHerdr) read(pane string, source ports.PaneReadSource) ports.HerdrP
 	for _, line := range h.typed {
 		b.WriteString("❯ " + line + "\n")
 	}
-	b.WriteString(turboRule + "\n❯ " + h.box + "\n" + turboRule + "\n")
+	b.WriteString(turboRule + "\n❯ " + h.box + "\n" + turboRule + "\n" + h.footer)
 	return ports.HerdrPaneRead{PaneID: pane, Source: string(source), Format: "ansi", Text: b.String()}
 }
 
@@ -483,7 +484,7 @@ func (e *phoneEnv) normal(what string) {
 
 func (e *phoneEnv) enter() string {
 	e.t.Helper()
-	run, no := e.c.phone.Enter(context.Background(), "w72-b")
+	run, no := e.c.phone.Enter(context.Background(), "w72-b", 0)
 	if no != nil {
 		e.t.Fatalf("%+v; runs %s", *no, e.runs())
 	}
@@ -638,13 +639,40 @@ func TestAPhoneLaunchThatFailsBringsTheBotBack(t *testing.T) {
 		}
 		return nil
 	}
-	if _, no := e.c.phone.Enter(context.Background(), "w72-b"); no == nil || no.Reason != voicecall.EndSwitchFailed {
+	if _, no := e.c.phone.Enter(context.Background(), "w72-b", 0); no == nil || no.Reason != voicecall.EndSwitchFailed {
 		t.Fatalf("%+v", no)
 	}
 	if got := l3Rows(t, e.c, "SELECT state FROM runs ORDER BY rowid"); len(got) < 2 || got[0] != "exited" || got[1] != "exited" {
 		t.Fatalf("a failed start left %v", got)
 	}
 	e.normal("the failed launch")
+}
+
+func TestOnlyTheAgreedBackgroundJobsAreStoppedForACall(t *testing.T) {
+	e := phoneCore(t, phoneHome(t), nil)
+	e.h.footer = "  ⏵⏵ bypass permissions on (shift+tab to cycle) · 2 shells\n"
+	for _, agreed := range []uint32{0, 1} {
+		if _, no := e.c.phone.Enter(context.Background(), "w72-b", agreed); no == nil || no.Reason != voicecall.RefuseBackgroundJobs || no.Detail != "2" {
+			t.Fatalf("agreed to %d: %+v", agreed, no)
+		}
+		if e.active() != "w72-run" || len(e.h.starts) != 0 || e.mode() != voicecall.PhoneOff {
+			t.Fatalf("a refused dial changed the bot: %s %s", e.runs(), e.mode())
+		}
+	}
+	apibotExec(t, e.c, "UPDATE runs SET agent_status='working' WHERE id='w72-run'")
+	if _, no := e.c.phone.Enter(context.Background(), "w72-b", 2); no == nil || no.Reason != voicecall.RefuseWorking {
+		t.Fatalf("a bot in the middle of a turn: %+v", no)
+	}
+	apibotExec(t, e.c, "UPDATE runs SET agent_status='idle' WHERE id='w72-run'")
+	run, no := e.c.phone.Enter(context.Background(), "w72-b", 2)
+	if no != nil || run == "w72-run" || !e.lastStart().phone() {
+		t.Fatalf("%s %+v", run, no)
+	}
+	e.h.mu.Lock()
+	e.h.footer = ""
+	e.h.mu.Unlock()
+	e.c.phone.Exit("w72-b")
+	e.normal("the call")
 }
 
 func TestAPhoneRunNeverWritesQuotaOrLimitsForTheBotsOwnLogin(t *testing.T) {

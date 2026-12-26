@@ -89,7 +89,7 @@ function teardownMedia(): void {
   releaseMic('call')
 }
 
-export async function startVoiceCall(botId: string, botName: string): Promise<void> {
+export async function startVoiceCall(botId: string, botName: string, stopJobs = 0): Promise<void> {
   const cur = useVoiceCallStore.getState()
   if (isVoiceCallLive(cur.phase)) {
     if (cur.botId === botId) {
@@ -219,9 +219,10 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
         endedReason: msg.reason,
         endedDetail: msg.detail ?? null,
         reconnectUntil: null,
+        sheetOpen: true,
       })
     },
-  })
+  }, undefined, stopJobs)
 }
 
 export function toggleVoiceCallMute(): void {

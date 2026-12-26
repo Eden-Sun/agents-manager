@@ -22,7 +22,7 @@ type HostFences interface {
 }
 
 type BackgroundJobs interface {
-	Refresh(ctx context.Context, run db.Run, kind string)
+	Refresh(ctx context.Context, run db.Run, kind string) bool
 	Known(runID string) (uint32, bool)
 }
 

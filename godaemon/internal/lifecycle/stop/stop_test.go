@@ -413,12 +413,22 @@ func TestIdleStopRefusesWorkingQueuedAndBackgroundJobs(t *testing.T) {
 	refused("no_longer_idle")
 	e.w.jobs = 2
 	e.locked(func(g ports.BotLockGuard) {
-		_, err := e.s.StopForRestartIfIdleLocked(bg, g, true, nil)
+		_, err := e.s.StopForRestartIfIdleLocked(bg, g, ports.JobsRule{Refuse: true}, nil)
 		if body := reason(t, err, ports.LcConflict); body["busy"] != "background_jobs" {
 			t.Fatal(body)
 		}
-		if done, err := e.s.StopForRestartIfIdleLocked(bg, g, false, nil); !done || err != nil {
-			t.Fatal("a queued prompt does not block a restart", done, err)
+		_, err = e.s.StopForRestartIfIdleLocked(bg, g, ports.JobsRule{Refuse: true, MustRead: true, Allowed: 1}, nil)
+		if body := reason(t, err, ports.LcConflict); body["busy"] != "background_jobs" || body["background_jobs"] != uint32(2) {
+			t.Fatal("one more job than the user agreed to stop", body)
+		}
+		e.w.jobsUnread = true
+		_, err = e.s.StopForRestartIfIdleLocked(bg, g, ports.JobsRule{Refuse: true, MustRead: true, Allowed: 2}, nil)
+		if body := reason(t, err, ports.LcConflict); body["busy"] != "background_jobs_unreadable" {
+			t.Fatal(body)
+		}
+		e.w.jobsUnread = false
+		if done, err := e.s.StopForRestartIfIdleLocked(bg, g, ports.JobsRule{Refuse: true, MustRead: true, Allowed: 2}, nil); !done || err != nil {
+			t.Fatal("neither a queued prompt nor the two jobs the user agreed to stop block the restart", done, err)
 		}
 	})
 }

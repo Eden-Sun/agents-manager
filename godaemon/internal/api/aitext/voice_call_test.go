@@ -79,8 +79,13 @@ func (d *callDevice) Close()                              { d.once.Do(func() { c
 
 type callPhone struct{}
 
-func (callPhone) Enter(context.Context, string) (string, *voicecall.Refusal) { return "r", nil }
-func (callPhone) Exit(string)                                                {}
+func (callPhone) Enter(_ context.Context, _ string, jobs uint32) (string, *voicecall.Refusal) {
+	if jobs == 7 {
+		return "", &voicecall.Refusal{Reason: voicecall.RefuseBackgroundJobs, Detail: "8"}
+	}
+	return "r", nil
+}
+func (callPhone) Exit(string) {}
 
 type callRig struct {
 	t     *testing.T
@@ -237,6 +242,9 @@ func TestVoiceCallEndsOnAnythingUnexpected(t *testing.T) {
 	r := newCallRig(t)
 	r.ended(r.open(`{"type":"hangup"}`), voicecall.EndBadMessage)
 	r.ended(r.open(`nope`), voicecall.EndBadMessage)
+	r.ended(r.open(`{"type":"start","stop_background_jobs":-1}`), voicecall.EndBadMessage)
+	r.ended(r.open(`{"type":"start","stop_background_jobs":true}`), voicecall.EndBadMessage)
+	r.ended(r.open(`{"type":"start","stop_background_jobs":7}`), voicecall.RefuseBackgroundJobs)
 	for name, c := range map[string]struct {
 		typ  websocket.MessageType
 		data []byte

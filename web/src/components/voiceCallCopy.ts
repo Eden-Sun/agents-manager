@@ -24,6 +24,10 @@ export function voiceCallStateLabel(phase: VoiceCallPhase, t: TFn): string {
   }
 }
 
+export function jobsToStop(reason: string | null, detail: string | null): number {
+  return reason === 'bot_background_jobs' && detail && /^[1-9]\d*$/.test(detail) ? Number(detail) : 0
+}
+
 export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: string | null): string {
   switch (reason) {
     case 'hangup':
@@ -56,8 +60,10 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
       return t('Bot 正在處理工作，請等它回到閒置後再通話。')
     case 'bot_background_jobs':
       return detail
-        ? t('Bot 還有 {n} 個背景工作在執行，結束後才能通話。', { n: detail })
+        ? t('Bot 還有 {n} 個背景工作在執行。撥號會先停掉它們，沒做完的部分不會保留。', { n: detail })
         : t('Bot 還有背景工作在執行，結束後才能通話。')
+    case 'bot_jobs_unreadable':
+      return t('讀不到 Bot 有幾個背景工作，所以沒有撥號。請稍後再試。')
     case 'bot_no_conversation':
       return t('這顆 Bot 還沒有對話紀錄，請先送出一則訊息後再通話。')
     case 'bot_switching':
@@ -75,7 +81,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
     case 'bot_draft':
       return t('Bot 的輸入框裡還有草稿，請先清空或送出後再通話。')
     case 'bot_auto_mode':
-      return t('Bot 的畫面不在手動模式，語音要求可能不先詢問就執行，所以通話已結束。Bot 切回一般模式後可以再撥一次。')
+      return t('不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。')
     case 'bot_not_supported':
       return t('這顆 Bot 不支援語音通話。')
     case 'audio_missing':

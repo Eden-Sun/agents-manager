@@ -166,10 +166,9 @@ type StartBackgroundJobs struct{ B *Base }
 
 var _ start.BackgroundJobs = StartBackgroundJobs{}
 
-func (j StartBackgroundJobs) Refresh(ctx context.Context, run db.Run, kind string) {
-	if f := j.B.Peers.RefreshBackgroundJobs; f != nil {
-		f(ctx, run, kind)
-	}
+func (j StartBackgroundJobs) Refresh(ctx context.Context, run db.Run, kind string) bool {
+	f := j.B.Peers.RefreshBackgroundJobs
+	return f != nil && f(ctx, run, kind)
 }
 
 func (j StartBackgroundJobs) ReadOnce(ctx context.Context, run db.Run, kind string) (uint32, bool) {

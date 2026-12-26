@@ -230,11 +230,13 @@ func (a *fakeAudio) Ready() bool { return !errors.Is(a.err, ErrAudioMissing) }
 type fakeSwitch struct {
 	b      *fakeBots
 	no     *Refusal
+	jobs   uint32
 	mu     sync.Mutex
 	exited []string
 }
 
-func (p *fakeSwitch) Enter(context.Context, string) (string, *Refusal) {
+func (p *fakeSwitch) Enter(_ context.Context, _ string, jobs uint32) (string, *Refusal) {
+	p.jobs = jobs
 	if p.no != nil {
 		return "", p.no
 	}
@@ -300,7 +302,7 @@ func listening(v View) bool { return v.State == StateListening }
 func begin(t *testing.T, b *fakeBots) (*Service, *fakeAudio, *Call, *Link) {
 	t.Helper()
 	s, a := newService(b)
-	c, l, no := s.Start(context.Background(), "b1")
+	c, l, no := s.Start(context.Background(), "b1", 0)
 	if no != nil {
 		t.Fatalf("refused: %+v", no)
 	}
@@ -311,7 +313,7 @@ func begin(t *testing.T, b *fakeBots) (*Service, *fakeAudio, *Call, *Link) {
 func TestHangUpEndsTheCallAndFreesTheSlot(t *testing.T) {
 	b := newBots()
 	s, a, c, l := begin(t, b)
-	if _, _, no := s.Start(context.Background(), "b2"); no == nil || no.Reason != RefuseBusy {
+	if _, _, no := s.Start(context.Background(), "b2", 0); no == nil || no.Reason != RefuseBusy {
 		t.Fatalf("second call: %+v", no)
 	}
 	c.EndFrom(l, EndHangup)
@@ -332,7 +334,7 @@ func TestHangUpEndsTheCallAndFreesTheSlot(t *testing.T) {
 		t.Fatalf("resume after the end: %+v", no)
 	}
 	<-c.done
-	if _, _, no := s.Start(context.Background(), "b1"); no != nil {
+	if _, _, no := s.Start(context.Background(), "b1", 0); no != nil {
 		t.Fatalf("slot not freed: %+v", no)
 	}
 }
@@ -356,7 +358,7 @@ func TestStartRefusals(t *testing.T) {
 		b := newBots()
 		c.edit(b)
 		s, _ := newService(b)
-		_, l, no := s.Start(context.Background(), "b1")
+		_, l, no := s.Start(context.Background(), "b1", 0)
 		if no != nil {
 			t.Fatalf("%s: %+v", c.name, no)
 		}
@@ -369,13 +371,13 @@ func TestStartRefusals(t *testing.T) {
 	}
 	s, a := newService(newBots())
 	a.err = ErrAudioMissing
-	if _, _, no := s.Start(context.Background(), "b1"); no == nil || no.Reason != RefuseNoAudio {
+	if _, _, no := s.Start(context.Background(), "b1", 0); no == nil || no.Reason != RefuseNoAudio {
 		t.Errorf("no packages: %+v", no)
 	}
 	s, a = newService(newBots())
 	s.Phone.(*fakeSwitch).no = &Refusal{RefuseBackgroundJobs, "3"}
-	_, l, _ := s.Start(context.Background(), "b1")
-	if end := waitEnd(t, l); end.Reason != RefuseBackgroundJobs || end.Detail != "3" || a.dev != nil {
+	_, l, _ := s.Start(context.Background(), "b1", 2)
+	if end := waitEnd(t, l); s.Phone.(*fakeSwitch).jobs != 2 || end.Reason != RefuseBackgroundJobs || end.Detail != "3" || a.dev != nil {
 		t.Errorf("a refused switch: %+v", end)
 	}
 	if left := s.Phone.(*fakeSwitch).left(); len(left) != 0 {
@@ -443,7 +445,7 @@ func TestMuteAttentionAndLimits(t *testing.T) {
 	b := newBots()
 	s, a := newService(b)
 	s.Timing.Limit, s.Timing.Warn = 700*time.Millisecond, 400*time.Millisecond
-	c, l, _ := s.Start(context.Background(), "b1")
+	c, l, _ := s.Start(context.Background(), "b1", 0)
 	waitState(t, l, listening)
 	loud := make([]byte, FrameBytes)
 	loud[0] = 1
@@ -521,7 +523,7 @@ func TestAudioFailureAndShutdownHangUp(t *testing.T) {
 	if end := waitEnd(t, l); end.Reason != EndDaemon {
 		t.Fatalf("%+v", end)
 	}
-	if _, _, no := s.Start(context.Background(), "b1"); no == nil {
+	if _, _, no := s.Start(context.Background(), "b1", 0); no == nil {
 		t.Fatal("a call began while the daemon was stopping")
 	}
 }
@@ -546,7 +548,7 @@ func TestTheCallSaysWhenToolsAreBlocked(t *testing.T) {
 		b := newBots()
 		b.tools = state
 		s, _ := newService(b)
-		c, l, no := s.Start(context.Background(), "b1")
+		c, l, no := s.Start(context.Background(), "b1", 0)
 		if no != nil {
 			t.Fatal(no)
 		}
@@ -602,7 +604,7 @@ func TestTheTypedCommandIsClearedWhenItIsNotAccepted(t *testing.T) {
 		b := newBots()
 		c.edit(b)
 		s, _ := newService(b)
-		call, l, no := s.Start(context.Background(), "b1")
+		call, l, no := s.Start(context.Background(), "b1", 0)
 		if no != nil {
 			t.Fatal(no)
 		}
@@ -670,7 +672,7 @@ func TestTheCallEndsWhenTheBotLeavesManualMode(t *testing.T) {
 	b = newBots()
 	b.onEnter = func(b *fakeBots) { b.line, b.mode = "… Call · connecting…", "  ⏵⏵ auto mode on" }
 	s, _ = newService(b)
-	_, l, _ = s.Start(context.Background(), "b1")
+	_, l, _ = s.Start(context.Background(), "b1", 0)
 	if end := waitEnd(t, l); end.Reason != RefuseMode {
 		t.Fatalf("while connecting: %+v", end)
 	}

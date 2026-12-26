@@ -33,15 +33,20 @@ func TestTheVoiceLoginIsProvenNotAssumed(t *testing.T) {
 }
 
 func TestPhoneRefusalsNameTheExactReason(t *testing.T) {
+	late := ports.NewLcConflict("not_idle", map[string]any{"busy": "background_jobs", "background_jobs": uint32(4)})
+	if no := phoneRefusal(late); no.Reason != voicecall.RefuseBackgroundJobs || no.Detail != "4" {
+		t.Errorf("found just before the stop: %+v", no)
+	}
 	for busy, want := range map[string][3]string{
-		"working":             {voicecall.RefuseWorking, "", voicecall.WaitWork},
-		"turn_in_flight":      {voicecall.RefuseWorking, "", voicecall.WaitWork},
-		"background_jobs:3":   {voicecall.RefuseBackgroundJobs, "3", voicecall.WaitWork},
-		"blocked":             {voicecall.RefuseDialog, "", voicecall.WaitPermission},
-		"composer_dialog":     {voicecall.RefuseDialog, "", voicecall.WaitPermission},
-		"composer_draft":      {voicecall.RefuseDraft, "", voicecall.WaitDraft},
-		"not_running":         {voicecall.RefuseNotRunning, "", voicecall.WaitWork},
-		"composer_unreadable": {voicecall.EndRefused, "the bot's state could not be confirmed: composer_unreadable", voicecall.WaitWork},
+		"working":                    {voicecall.RefuseWorking, "", voicecall.WaitWork},
+		"turn_in_flight":             {voicecall.RefuseWorking, "", voicecall.WaitWork},
+		"background_jobs:3":          {voicecall.RefuseBackgroundJobs, "3", voicecall.WaitWork},
+		"blocked":                    {voicecall.RefuseDialog, "", voicecall.WaitPermission},
+		"composer_dialog":            {voicecall.RefuseDialog, "", voicecall.WaitPermission},
+		"composer_draft":             {voicecall.RefuseDraft, "", voicecall.WaitDraft},
+		"not_running":                {voicecall.RefuseNotRunning, "", voicecall.WaitWork},
+		"background_jobs_unreadable": {voicecall.RefuseJobsUnreadable, "", voicecall.WaitWork},
+		"composer_unreadable":        {voicecall.EndRefused, "the bot's state could not be confirmed: composer_unreadable", voicecall.WaitWork},
 	} {
 		err := ports.NewLcConflict("not_idle", map[string]any{"busy": busy})
 		if no := phoneRefusal(err); no.Reason != want[0] || no.Detail != want[1] || phoneWaiting(err) != want[2] {

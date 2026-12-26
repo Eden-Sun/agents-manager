@@ -25,6 +25,7 @@ type fakePhoneHost struct {
 	held     map[string]bool
 	canStart bool
 	n        int
+	jobs     uint32
 }
 
 func newPhoneHost() *fakePhoneHost {
@@ -51,10 +52,11 @@ func (h *fakePhoneHost) CheckLogin(context.Context, string) *Refusal {
 	return h.login
 }
 
-func (h *fakePhoneHost) SwitchOn(_ context.Context, _, from string, launching func(string) error) *Refusal {
+func (h *fakePhoneHost) SwitchOn(_ context.Context, _, from string, jobs uint32, launching func(string) error) *Refusal {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.note("on " + from)
+	h.jobs = jobs
 	if h.on != nil && !h.onAfter {
 		return h.on
 	}
@@ -142,8 +144,20 @@ func settled(t *testing.T, p *Phone, h *fakePhoneHost) {
 
 func enter(t *testing.T, p *Phone) {
 	t.Helper()
-	if run, no := p.Enter(context.Background(), "b1"); no != nil || run != "p1" || mode(p) != PhoneOn {
+	if run, no := p.Enter(context.Background(), "b1", 0); no != nil || run != "p1" || mode(p) != PhoneOn {
 		t.Fatalf("%s %+v %s", run, no, mode(p))
+	}
+}
+
+func TestTheJobsTheUserAgreedToStopReachTheSwitchOnce(t *testing.T) {
+	h := newPhoneHost()
+	h.on = &Refusal{RefuseBackgroundJobs, "4"}
+	p := newPhone(t, h)
+	if _, no := p.Enter(context.Background(), "b1", 3); no == nil || no.Reason != RefuseBackgroundJobs || no.Detail != "4" || h.jobs != 3 || mode(p) != PhoneOff {
+		t.Fatalf("%+v, told %d, %s", no, h.jobs, mode(p))
+	}
+	if _, no := p.Enter(context.Background(), "b1", 0); no == nil || h.jobs != 0 {
+		t.Fatalf("the next dial kept the answer: %+v %d", no, h.jobs)
 	}
 }
 
@@ -154,7 +168,7 @@ func TestPhoneModeGoesOnAndBack(t *testing.T) {
 	if !h.held["b1"] {
 		t.Fatal("queued work is not held")
 	}
-	if _, no := p.Enter(context.Background(), "b2"); no == nil || no.Reason != RefuseBusy {
+	if _, no := p.Enter(context.Background(), "b2", 0); no == nil || no.Reason != RefuseBusy {
 		t.Fatalf("a second bot: %+v", no)
 	}
 	p.tick(context.Background())
@@ -167,7 +181,7 @@ func TestPhoneModeGoesOnAndBack(t *testing.T) {
 	if v := p.View("b1", nil); v["mode"] != PhoneOn || v["waiting"] != WaitPermission || !h.held["b1"] {
 		t.Fatalf("%v", v)
 	}
-	if run, no := p.Enter(context.Background(), "b1"); no != nil || run != "p1" {
+	if run, no := p.Enter(context.Background(), "b1", 0); no != nil || run != "p1" {
 		t.Fatalf("a second call: %s %+v", run, no)
 	}
 	p.Exit("b1")
@@ -196,7 +210,7 @@ func TestPhoneModeRefusesBeforeAnythingStops(t *testing.T) {
 		h := newPhoneHost()
 		c.edit(h)
 		p := newPhone(t, h)
-		if _, no := p.Enter(context.Background(), "b1"); no == nil || no.Reason != c.want {
+		if _, no := p.Enter(context.Background(), "b1", 0); no == nil || no.Reason != c.want {
 			t.Errorf("%s: %+v", c.name, no)
 		}
 		settled(t, p, h)
@@ -224,7 +238,7 @@ func TestAFailedSwitchGoesBackToTheOriginalSession(t *testing.T) {
 				}
 			}}
 		}
-		if _, no := p.Enter(context.Background(), "b1"); no == nil || no.Reason != EndSwitchFailed || no.Detail == "" {
+		if _, no := p.Enter(context.Background(), "b1", 0); no == nil || no.Reason != EndSwitchFailed || no.Detail == "" {
 			t.Fatalf("%s: %+v", name, no)
 		}
 		p.tick(context.Background())
@@ -299,7 +313,7 @@ func TestADaemonRestartAtAnyStepReturnsTheBot(t *testing.T) {
 		if mode(next) != PhoneReturning || !h.held["b1"] {
 			t.Fatalf("%s: %s", c.name, mode(next))
 		}
-		if _, no := next.Enter(context.Background(), "b1"); no == nil || no.Reason != RefuseSwitching {
+		if _, no := next.Enter(context.Background(), "b1", 0); no == nil || no.Reason != RefuseSwitching {
 			t.Fatalf("%s: a call began before the return: %+v", c.name, no)
 		}
 		h.set(func() { h.bot = &PhoneBot{Settling: true} })
@@ -331,7 +345,7 @@ func TestAnUnreadableRecordIsReportedNotGuessed(t *testing.T) {
 		if v := p.View("b9", nil); v["ready"] != false || v["reason"] != RefuseStateUnreadable || v["detail"] == nil {
 			t.Fatalf("%q: %v", body, v)
 		}
-		if _, no := p.Enter(context.Background(), "b1"); no == nil || no.Reason != RefuseStateUnreadable {
+		if _, no := p.Enter(context.Background(), "b1", 0); no == nil || no.Reason != RefuseStateUnreadable {
 			t.Fatalf("%q: %+v", body, no)
 		}
 		if _, err := os.Stat(p.path()); err != nil || h.did() != "" || len(h.held) != 0 {
@@ -381,7 +395,7 @@ func TestLeaveDuringACallReturnsOnlyAfterItEnded(t *testing.T) {
 	if strings.Contains(h.did(), "off") {
 		t.Fatal("the bot was restarted under the call")
 	}
-	if _, no := p.Enter(context.Background(), "b1"); no == nil || no.Reason != RefuseSwitching {
+	if _, no := p.Enter(context.Background(), "b1", 0); no == nil || no.Reason != RefuseSwitching {
 		t.Fatalf("%+v", no)
 	}
 	p.Exit("b1")
@@ -397,7 +411,7 @@ func TestLeavingDuringTheSwitchNeverShowsPhoneModeOn(t *testing.T) {
 			t.Errorf("leaving during the switch: %s", mode(p))
 		}
 	}
-	if _, no := p.Enter(context.Background(), "b1"); no == nil || no.Reason != RefuseSwitching || mode(p) != PhoneReturning {
+	if _, no := p.Enter(context.Background(), "b1", 0); no == nil || no.Reason != RefuseSwitching || mode(p) != PhoneReturning {
 		t.Fatalf("%+v, mode %s", no, mode(p))
 	}
 	h.set(func() { h.waiting = WaitWork })

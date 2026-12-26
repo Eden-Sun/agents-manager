@@ -15,6 +15,7 @@ import (
 const (
 	RefuseWorking         = "bot_working"
 	RefuseBackgroundJobs  = "bot_background_jobs"
+	RefuseJobsUnreadable  = "bot_jobs_unreadable"
 	RefuseNoConversation  = "bot_no_conversation"
 	RefuseSwitching       = "bot_switching"
 	RefuseLoginMissing    = "login_missing"
@@ -55,7 +56,7 @@ func (b PhoneBot) running() bool { return b.RunID != "" && b.RunState == "runnin
 type PhoneHost interface {
 	PhoneBot(ctx context.Context, botID, runID string) (*PhoneBot, error)
 	CheckLogin(ctx context.Context, botID string) *Refusal
-	SwitchOn(ctx context.Context, botID, fromRun string, launching func(run string) error) *Refusal
+	SwitchOn(ctx context.Context, botID, fromRun string, stopJobs uint32, launching func(run string) error) *Refusal
 	OnVoiceLogin(ctx context.Context, botID, runID string) error
 	SwitchOff(ctx context.Context, botID, runID, session string, force bool) (waiting string, err error)
 	StartNormal(ctx context.Context, botID, session string) error
@@ -163,7 +164,7 @@ func (p *Phone) set(botID string, edit func()) {
 	}
 }
 
-func (p *Phone) Enter(ctx context.Context, botID string) (string, *Refusal) {
+func (p *Phone) Enter(ctx context.Context, botID string, stopJobs uint32) (string, *Refusal) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), phoneSwitchMax)
 	defer cancel()
 	runID, resumed, no := p.claim(ctx, botID)
@@ -197,7 +198,7 @@ func (p *Phone) Enter(ctx context.Context, botID string) (string, *Refusal) {
 		return "", no
 	}
 	p.Host.Changed(botID)
-	no = p.Host.SwitchOn(ctx, botID, bot.RunID, func(run string) error {
+	no = p.Host.SwitchOn(ctx, botID, bot.RunID, stopJobs, func(run string) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		p.st.Run = run

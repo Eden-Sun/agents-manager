@@ -286,6 +286,9 @@ func restartBusy(err error) (busy string, ok bool) {
 		return "", false
 	}
 	busy, _ = lc.Body["busy"].(string)
+	if n, counted := lc.Body["background_jobs"].(uint32); counted && busy == "background_jobs" {
+		busy = fmt.Sprintf("background_jobs:%d", n)
+	}
 	return busy, true
 }
 
@@ -308,6 +311,8 @@ func phoneRefusal(err error) *voicecall.Refusal {
 		return &voicecall.Refusal{Reason: voicecall.RefuseDialog}
 	case "composer_draft":
 		return &voicecall.Refusal{Reason: voicecall.RefuseDraft}
+	case "background_jobs_unreadable":
+		return &voicecall.Refusal{Reason: voicecall.RefuseJobsUnreadable}
 	case "not_running":
 		return &voicecall.Refusal{Reason: voicecall.RefuseNotRunning}
 	}
@@ -327,13 +332,13 @@ func phoneWaiting(err error) string {
 	return voicecall.WaitWork
 }
 
-func (h *phoneHost) SwitchOn(ctx context.Context, id, from string, launching func(string) error) *voicecall.Refusal {
+func (h *phoneHost) SwitchOn(ctx context.Context, id, from string, stopJobs uint32, launching func(string) error) *voicecall.Refusal {
 	if err := h.audio.Prepare(); err != nil {
 		return &voicecall.Refusal{Reason: voicecall.EndAudioFailed, Detail: err.Error()}
 	}
 	_, err := h.c.lcRun.start.RestartBotWith(ctx, id, ports.StartOpts{
 		ExpectedRestartRun: &from, RequireIdle: true, RefuseBackgroundJobs: true, RequireEmptyComposer: true,
-		Phone: &ports.PhoneLaunch{Env: h.env, Launching: launching},
+		Phone: &ports.PhoneLaunch{Env: h.env, StopJobs: stopJobs, Launching: launching},
 	})
 	if err != nil {
 		return phoneRefusal(err)

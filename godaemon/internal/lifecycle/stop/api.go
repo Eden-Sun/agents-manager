@@ -172,9 +172,9 @@ func (s *Service) stopAPIBot(ctx context.Context, bot db.Bot, o options) (bool, 
 	if run == nil {
 		return false, nil
 	}
-	if o.onlyIfIdle && o.refuseBackgroundJobs {
-		s.d.Runtime.RefreshBackgroundJobs(ctx, *run, bot.Kind)
-		if err := s.refuseBackgroundJobs(bot.ID, run.ID); err != nil {
+	if o.onlyIfIdle && o.jobs.Refuse {
+		read := s.d.Runtime.RefreshBackgroundJobs(ctx, *run, bot.Kind)
+		if err := s.refuseBackgroundJobs(o.jobs, read, bot.ID, run.ID); err != nil {
 			return false, err
 		}
 	}

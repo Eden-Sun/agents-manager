@@ -171,6 +171,7 @@ export function connectVoiceCall(
   botId: string,
   cb: VoiceCallCallbacks,
   deps: VoiceCallTransportDeps = DEFAULT_DEPS,
+  stopJobs = 0,
 ): VoiceCallConnection {
   if (MOCK_MODE && deps === DEFAULT_DEPS) return connectMockVoiceCall(botId, cb)
 
@@ -295,7 +296,7 @@ export function connectVoiceCall(
         muteSyncPending = true
         ws.send(JSON.stringify({ type: 'mute', on: muted }))
       } else {
-        ws.send(JSON.stringify({ type: 'start' }))
+        ws.send(JSON.stringify(stopJobs > 0 ? { type: 'start', stop_background_jobs: stopJobs } : { type: 'start' }))
         if (muted) {
           muteSyncPending = true
           ws.send(JSON.stringify({ type: 'mute', on: true }))

@@ -94,8 +94,8 @@ export default {
     'Phone mode has not returned yet: messages you send now are queued and will go out after returning.',
   '語音模式進行中：現在送出的訊息會先排隊，切回一般模式後自動送出。':
     'Phone mode is active: messages you send now are queued and will go out after returning to normal mode.',
-  '正保留對話並以語音帳號重啟（約 4–6 秒），完成後自動接通。':
-    'Keeping the conversation and restarting with the voice login (about 4-6 s), then connecting.',
+  '正保留對話並以語音帳號重啟（約 4–6 秒；要停掉背景工作時約 15 秒），完成後自動接通。':
+    'Keeping the conversation and restarting with the voice login (about 4-6 s, or 15 s when background jobs have to stop), then connecting.',
   '登入語音帳號': 'Sign in voice account',
   '尚未登入語音帳號': 'Voice account not signed in',
   '語音通話使用獨立的 Claude 登入帳號，目前尚未登入或已登出。完成登入後即可直接撥號。':
@@ -148,7 +148,12 @@ export default {
     'Another call is already active or another Bot is still in phone mode; end it first before calling.',
   'Bot 尚未啟動，請先啟動後再通話。': 'Bot is not running; start it before calling.',
   'Bot 正在處理工作，請等它回到閒置後再通話。': 'Bot is currently working; wait until it is idle before calling.',
-  'Bot 還有 {n} 個背景工作在執行，結束後才能通話。': 'Bot still has {n} background jobs running; wait until they finish before calling.',
+  'Bot 還有 {n} 個背景工作在執行。撥號會先停掉它們，沒做完的部分不會保留。':
+    'Background jobs still running on the Bot: {n}. Calling stops them first, and their unfinished work is not kept.',
+  '要停掉背景工作嗎？': 'Stop background jobs?',
+  '停掉並撥號': 'Stop them and call',
+  '讀不到 Bot 有幾個背景工作，所以沒有撥號。請稍後再試。':
+    'Could not read how many background jobs the Bot has, so no call was made. Try again shortly.',
   'Bot 還有背景工作在執行，結束後才能通話。': 'Bot still has background jobs running; wait until they finish before calling.',
   '這顆 Bot 還沒有對話紀錄，請先送出一則訊息後再通話。': 'This Bot has no conversation yet; send a message first before calling.',
   'Bot 正在切換或切回一般模式，請稍候再試。': 'Bot is switching or returning to normal mode; try again shortly.',
@@ -158,8 +163,8 @@ export default {
   '無法讀取語音模式狀態，請稍後再試。': 'Could not read phone mode state; try again later.',
   'Bot 畫面上有待處理的對話框，請先處理後再通話。': 'A dialog is waiting on the Bot screen; handle it before calling.',
   'Bot 的輸入框裡還有草稿，請先清空或送出後再通話。': 'The Bot input still has a draft; clear or send it before calling.',
-  'Bot 的畫面不在手動模式，語音要求可能不先詢問就執行，所以通話已結束。Bot 切回一般模式後可以再撥一次。':
-    "The Bot's screen is not in manual mode, so spoken requests could run without asking first. The call has ended; you can call again once the Bot is back to normal mode.",
+  '不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。':
+    'Not a dropped line: the Bot left manual permission mode, so the call ended by itself. You can call again; it starts in manual mode.',
   '可以正常對話，但需要操作工具的要求目前會被拒絕。': 'Conversation works, but spoken requests that need tools are currently refused.',
   '這顆 Bot 不支援語音通話。': 'This Bot does not support voice calls.',
   '這台主機不支援語音通話的音訊。': 'This host does not support voice call audio.',

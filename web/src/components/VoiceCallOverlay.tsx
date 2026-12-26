@@ -14,7 +14,7 @@ import {
   useVoiceCallStore,
   type VoiceCallPhase,
 } from '../store/voiceCall'
-import { formatCallClock, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
+import { formatCallClock, jobsToStop, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
 import './voiceCall.css'
 
 const MIC_ON_ICON = (
@@ -107,7 +107,9 @@ export function VoiceCallOverlay() {
   const stateLabel =
     phase === 'reconnecting'
       ? t('重新連線中（剩 {secs} 秒）', { secs: reconnectLeft })
-      : voiceCallStateLabel(phase, t)
+      : phase === 'ended' && jobsToStop(endedReason, endedDetail) > 0
+        ? t('要停掉背景工作嗎？')
+        : voiceCallStateLabel(phase, t)
 
   const jumpToBot = () => {
     if (botId) {
@@ -127,6 +129,7 @@ export function VoiceCallOverlay() {
   }
 
   const notReadyCopy = notReadyOpen && notReadyBot?.phone ? phoneNotReadyCopy(notReadyBot.phone.reason, t) : null
+  const stopJobs = phase === 'ended' ? jobsToStop(endedReason, endedDetail) : 0
   const showEndedDetail = Boolean(endedDetail) && endedReason !== 'bot_background_jobs'
 
   return (
@@ -216,7 +219,7 @@ export function VoiceCallOverlay() {
                 {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
               </div>
               {phase === 'switching' ? (
-                <p className="vc-subtext">{t('正保留對話並以語音帳號重啟（約 4–6 秒），完成後自動接通。')}</p>
+                <p className="vc-subtext">{t('正保留對話並以語音帳號重啟（約 4–6 秒；要停掉背景工作時約 15 秒），完成後自動接通。')}</p>
               ) : null}
               {phase === 'reconnecting' ? (
                 <p className="vc-subtext">{t('重連期間麥克風暫停送出音訊，10 秒內會自動恢復。')}</p>
@@ -264,13 +267,13 @@ export function VoiceCallOverlay() {
                     <button
                       type="button"
                       className="btn primary vc-ended-btn"
-                      onClick={() => void startVoiceCall(botId, botName)}
+                      onClick={() => void startVoiceCall(botId, botName, stopJobs)}
                     >
-                      {t('重撥')}
+                      {stopJobs > 0 ? t('停掉並撥號') : t('重撥')}
                     </button>
                   ) : null}
                   <button type="button" className="btn vc-ended-btn" onClick={dismissVoiceCallEnded}>
-                    {t('關閉')}
+                    {stopJobs > 0 ? t('取消') : t('關閉')}
                   </button>
                 </>
               )}
