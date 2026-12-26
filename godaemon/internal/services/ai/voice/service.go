@@ -31,6 +31,14 @@ type Service struct {
 	Spawn          func(ctx context.Context, run func(context.Context))
 	Shutdown       <-chan struct{}
 	Spend          SpendRecorder
+	Hosts          func(context.Context) []string
+}
+
+func (s *Service) Keywords(ctx context.Context, bot, project string) []string {
+	if s.Hosts == nil {
+		return Keywords(bot, project)
+	}
+	return Keywords(bot, project, s.Hosts(ctx)...)
 }
 
 type SpendRecorder interface {
@@ -318,5 +326,5 @@ func (s *Service) Admit(ctx context.Context, botID, botName, projectLabel, id st
 	if err != nil {
 		return nil, nil, &Result{Err: err}
 	}
-	return a, Keywords(botName, projectLabel), nil
+	return a, s.Keywords(ctx, botName, projectLabel), nil
 }

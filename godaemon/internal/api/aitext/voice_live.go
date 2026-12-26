@@ -177,7 +177,7 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 			close(stopCh)
 		}()
 		defer gosafe.Recover("aitext.voiceLive.stream")
-		res.text, res.err = rt.Voice.StreamLive(ctx, strings.TrimSpace(start.Mime), voice.Keywords(name, label), liveCh)
+		res.text, res.err = rt.Voice.StreamLive(ctx, strings.TrimSpace(start.Mime), rt.Voice.Keywords(ctx, name, label), liveCh)
 	}()
 	res := <-resultCh
 	text, liveErr := res.text, res.err

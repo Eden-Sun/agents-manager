@@ -376,7 +376,7 @@ am_child_name() {
 # `--identity <名>`（issue #1775）：`$AM_IDENTITIES` 是 daemon 注入的這台身份清單，單行、`;` 分隔，格式
 # `<kind>/<名稱>[:KEY=路徑,KEY=路徑…]`（見 lifecycle/pane_identities.rs）。am_identity_find 印出那一筆的 KEY=路徑
 # （沒有就空），找不到回 1；am_identity_names 列出同 kind 的名字給錯誤訊息用。
-# 內建預設帳號（agy 的 ag0，不在 AM_IDENTITIES 裡；2026-11-21 m4p 實測被拒）：`am_is_builtin_default` 認得它，
+# 內建預設帳號（agy 的 ag0，不在 AM_IDENTITIES 裡；2026-11-21 遠端主機實測被拒）：`am_is_builtin_default` 認得它，
 # 呼叫端照「真家目錄」處理（am_real_home），不查 AM_IDENTITIES。
 am_is_builtin_default() {
     [ "$1" = agy ] && { [ "$2" = ag0 ] || [ "$2" = agy ]; }

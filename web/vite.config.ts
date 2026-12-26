@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin, type ProxyOptions } from 'vite'
 import { DEV_ALLOWED_HOSTS, devHostAllowed } from './src/lib/devHosts.ts'
@@ -26,6 +27,29 @@ function buildShaPlugin(): Plugin {
   }
 }
 
+function bundleListPlugin(): Plugin {
+  return {
+    name: 'am-bundle-list',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      const out = process.env.AM_BUNDLE_LIST
+      if (!out) return
+      const dirs = new Set<string>()
+      const files = new Set<string>()
+      for (const id of Object.values(bundle).flatMap(c => (c.type === 'chunk' ? c.moduleIds : []))) {
+        const dir = /^[^\0?]*node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+/.exec(id)?.[0]
+        if (dir) {
+          dirs.add(dir)
+          files.add(id.split('?')[0])
+        }
+        else if (id.startsWith('\0vite/')) dirs.add('node_modules/vite')
+        else if (id.startsWith('\0rolldown/')) dirs.add('node_modules/rolldown')
+      }
+      writeFileSync(out, JSON.stringify({ dirs: [...dirs].sort(), files: [...files].sort() }))
+    },
+  }
+}
+
 const DAEMON = process.env.VITE_DAEMON ?? 'http://127.0.0.1:7788'
 const DAEMON_WS = DAEMON.replace(/^http/, 'ws')
 
@@ -39,7 +63,7 @@ const proxyBypass: ProxyOptions['bypass'] = req => {
 }
 
 export default defineConfig({
-  plugins: [react(), buildShaPlugin()],
+  plugins: [react(), buildShaPlugin(), bundleListPlugin()],
   server: {
     host: true,
     allowedHosts: DEV_ALLOWED_HOSTS,

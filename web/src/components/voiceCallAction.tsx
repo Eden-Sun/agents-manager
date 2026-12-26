@@ -12,6 +12,7 @@ export interface VoiceCallAction {
 export function useVoiceCallAction(botId: string): VoiceCallAction | null {
   const t = useT()
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
+  const platform = useStore((s) => s.platform)
   const callBotId = useVoiceCallStore((s) => s.botId)
   const phase = useVoiceCallStore((s) => s.phase)
   const call = bot?.voiceCall
@@ -22,7 +23,7 @@ export function useVoiceCallAction(botId: string): VoiceCallAction | null {
       : { mode: 'elsewhere', label: t('已有進行中的通話'), run: () => {} }
   }
   if (!call.ready) {
-    return { mode: 'not-ready', label: t('語音通話（{reason}）', { reason: phoneNotReadyCopy(call.reason, t).title }), run: () => openPhoneNotReady(bot.id) }
+    return { mode: 'not-ready', label: t('語音通話（{reason}）', { reason: phoneNotReadyCopy(call.reason, t, platform).title }), run: () => openPhoneNotReady(bot.id) }
   }
   return { mode: 'start', label: t('語音通話'), run: () => void startVoiceCall(bot.id, bot.name) }
 }

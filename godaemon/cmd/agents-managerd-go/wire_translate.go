@@ -202,6 +202,7 @@ func wireAIText(c *core) error {
 			c.state.Background.Go(ctx, voiceTaskName, run)
 		},
 		Shutdown: c.state.Shutdown(),
+		Hosts:    c.hostNames,
 	}
 	speaker := &speech.Service{
 		Settings: cfg.speech, Keys: keys, HTTP: c.ai.http, Files: c.rt.LocalFS, Message: c.speechMessage, DataDir: dataDir, Now: c.rt.Clock.Now,

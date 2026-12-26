@@ -23,7 +23,19 @@ export function voiceCallStateLabel(phase: VoiceCallPhase, t: TFn): string {
   }
 }
 
-export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
+function unsupportedServerCopy(platform: string, t: TFn): { title: string; body: string } | null {
+  const title = t('這台電腦上的 Bot 還不能通話')
+  switch (platform) {
+    case 'macos':
+      return { title, body: t('AG Man 跑在 Mac 上時，還不支援和同一台電腦上的 Bot 通話。已連線的 Apple 晶片 Mac 上的 Claude Bot 可以通話。') }
+    case 'windows':
+      return { title, body: t('AG Man 跑在 Windows 上時，還不支援和這台電腦上的 Bot 通話。') }
+    default:
+      return null
+  }
+}
+
+export function voiceCallEndedMessage(reason: string | null, t: TFn, platform = ''): string {
   switch (reason) {
     case 'hangup':
       return t('已掛斷通話。')
@@ -66,7 +78,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
     case 'bot_not_supported':
       return t('這顆 Bot 不支援語音通話。')
     case 'audio_missing':
-      return t('這台主機不支援語音通話的音訊。')
+      return unsupportedServerCopy(platform, t)?.body ?? t('這台主機不支援語音通話的音訊。')
     case 'call_gone':
       return t('原本的通話已結束，無法重連。')
     case 'mac_not_apple_silicon':
@@ -118,10 +130,10 @@ export function voiceCallFixCommands(reason: string | null): string | null {
   return reason === 'mac_blackhole_missing' ? 'brew install --cask blackhole-2ch\nsudo killall coreaudiod' : null
 }
 
-export function phoneNotReadyCopy(reason: string | null, t: TFn): { title: string; body: string } {
+export function phoneNotReadyCopy(reason: string | null, t: TFn, platform = ''): { title: string; body: string } {
   switch (reason) {
     case 'audio_missing':
-      return {
+      return unsupportedServerCopy(platform, t) ?? {
         title: t('主機不支援語音通話音訊'),
         body: t('這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。'),
       }

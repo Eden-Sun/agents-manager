@@ -168,7 +168,7 @@ am_curl_lease() {
     printf 'data-urlencode = "holder=%s"\ndata-urlencode = "token=%s"\n' "$(am_cfg_q "$_holder")" "$(am_cfg_q "$_token")" | curl -K - "$@"
 }
 
-# 放名額（issue #1443）：以前只打一通、5 秒逾時、不看結果，那一列就要白佔到 TTL（agm-host 是 180 秒）。現在最多試 3 次（每次 10 秒，
+# 放名額（issue #1443）：以前只打一通、5 秒逾時、不看結果，那一列就要白佔到 TTL（預設 180 秒）。現在最多試 3 次（每次 10 秒，
 # 中間等 1 秒），回應含 `"released":true` 就停。連不上（curl 結束碼 7，daemon 沒開）當場放棄：那時多等沒有意義，列本來就只能等 TTL。
 # 這個函式也會在 EXIT／INT／TERM 的 trap 裡跑，最壞情況多等約 30 秒。
 #

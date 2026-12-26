@@ -251,6 +251,9 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   assert.match(voiceCallEndedMessage('bot_needs_restart', t), /重啟一次就能通話（只需要這一次）/)
   assert.match(voiceCallEndedMessage('bot_screen_prompt', t), /到 Bot 畫面處理後再撥/)
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
+  assert.equal(voiceCallEndedMessage('audio_missing', t, 'linux'), '這台主機不支援語音通話的音訊。')
+  assert.match(voiceCallEndedMessage('audio_missing', t, 'macos'), /Apple 晶片 Mac/)
+  assert.doesNotMatch(voiceCallEndedMessage('audio_missing', t, 'windows'), /ALSA|Apple/)
   assert.equal(voiceCallEndedMessage('bad_audio', t), '手機送來的聲音資料不正常，通話已結束。可以直接重撥。')
 })
 
