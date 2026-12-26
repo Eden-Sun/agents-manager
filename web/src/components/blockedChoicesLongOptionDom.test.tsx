@@ -11,7 +11,7 @@ afterEach(async () => { await unmountAll(); resetStoreForTest() })
 after(teardownDom)
 
 const screen = (name: string) =>
-  readFileSync(new URL(`../../../godaemon/internal/lifecycle/delivery/testdata/claude-2.1.358-call-${name}-question.txt`, import.meta.url), 'utf8')
+  readFileSync(new URL(`./testdata/claude-2.1.358-call-${name}-question.txt`, import.meta.url), 'utf8')
 
 for (const [name, at, label] of [
   ['bash', 2, 'Yes, and switch to auto mode · auto mode handles these prompts for you'],
