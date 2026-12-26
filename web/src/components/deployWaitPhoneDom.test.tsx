@@ -51,13 +51,20 @@ const menu = () => document.querySelector('.menu-btn')!
 const marked = () => document.querySelector('.menu-update-mark') !== null
 const btn = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!
 
-test('手機擋著更新：☰ 有記號與名稱，開始換版、按了現在換版或先等就消失', async () => {
+test('手機擋著更新：選單鈕繪製 SVG 並帶記號與名稱，開始換版、按了現在換版或先等就消失', async () => {
   screen(PHONE_QUERY, DRAWER_QUERY)
   await mount(<SidebarMenuButton onClick={() => {}} />)
+  assert.equal(menu().textContent?.includes('☰'), false)
+  const svg = menu().querySelector('svg.menu-icon')
+  assert.ok(svg)
+  assert.equal(svg?.getAttribute('aria-hidden'), 'true')
   assert.equal(marked(), false)
   assert.equal(menu().getAttribute('aria-label'), '開啟側邊欄')
   await show()
   assert.equal(marked(), true)
+  assert.equal(menu().querySelector('.menu-update-mark')?.textContent, '↑')
+  assert.equal(menu().textContent?.includes('☰'), false)
+  assert.ok(menu().querySelector('svg.menu-icon'))
   assert.equal(menu().getAttribute('aria-label'), '開啟側邊欄，有新版本可更新')
   for (const over of [{ phase: 'swapping' }, { user_escalated: true }, { dismissed: true }, { blockers: [{ bot_id: 'b', name: 'b', why: 'call' }] }]) {
     await show(over)
