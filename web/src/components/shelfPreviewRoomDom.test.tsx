@@ -10,7 +10,6 @@ import { resetStoreForTest, useStore } from '../store/store'
 import {
   resetMobilePreviewForTest,
   setMobilePreviewDevice,
-  setMobilePreviewKeyboard,
   setMobilePreviewOpen,
 } from '../store/mobilePreview'
 import { DRAWER_QUERY, TABLET_QUERY } from '../hooks/useMediaQuery'
@@ -143,9 +142,9 @@ test('dropping a file onto the shelf works and highlights even when help paragra
 })
 
 test('MobilePreview merges header and devices into one row with all controls, labels, and active size tooltip', async () => {
+  localStorage.setItem('am.mobilePreview.keyboard', '0')
   setMobilePreviewOpen(true)
   setMobilePreviewDevice('phone')
-  setMobilePreviewKeyboard(true)
   await mount(<MobilePreview />)
 
   const head = document.querySelector<HTMLElement>('.mobile-preview > .mp-head')
@@ -169,19 +168,45 @@ test('MobilePreview merges header and devices into one row with all controls, la
   }
 
   const kb = head!.querySelector<HTMLButtonElement>('.mp-keyboard-toggle')!
-  assert.equal(kb.getAttribute('aria-label'), '鍵盤')
-  assert.equal(kb.getAttribute('aria-pressed'), 'true')
-  assert.ok(kb.title.length > 0)
-  assert.ok(kb.querySelector('svg'))
-  await click(kb)
+  const frame = () => document.querySelector<HTMLIFrameElement>('.mp-frame')!
+  assert.equal(kb.getAttribute('aria-label'), '顯示鍵盤')
+  assert.equal(kb.title, '顯示鍵盤')
   assert.equal(kb.getAttribute('aria-pressed'), 'false')
-
-  await click(devBtns[1])
-  assert.equal(devBtns[1].getAttribute('aria-pressed'), 'true')
-  assert.match(devBtns[1].title, /834×1194 · \d+%/)
+  assert.ok(kb.querySelector('svg'))
+  assert.equal(kb.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })), false)
+  await click(kb)
+  assert.equal(frame().getAttribute('data-keyboard'), 'show')
+  await act(async () => {
+    frame().setAttribute('data-keyboard', 'on')
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  assert.equal(kb.getAttribute('aria-pressed'), 'true')
+  assert.equal(kb.getAttribute('aria-label'), '收起鍵盤')
+  assert.equal(kb.title, '收起鍵盤')
+  await click(kb)
+  assert.equal(frame().getAttribute('data-keyboard'), 'hide')
+  await act(async () => {
+    frame().setAttribute('data-keyboard', 'on')
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  assert.equal(kb.getAttribute('aria-pressed'), 'true')
 
   const reload = head!.querySelector<HTMLButtonElement>('button[aria-label="重新載入預覽"]')!
   assert.ok(reload)
+  await click(reload)
+  assert.equal(kb.getAttribute('aria-pressed'), 'false')
+  assert.equal(frame().getAttribute('data-keyboard'), 'off')
+
+  await act(async () => {
+    frame().setAttribute('data-keyboard', 'on')
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  assert.equal(kb.getAttribute('aria-pressed'), 'true')
+  await click(devBtns[1])
+  assert.equal(kb.getAttribute('aria-pressed'), 'false')
+  assert.equal(devBtns[1].getAttribute('aria-pressed'), 'true')
+  assert.match(devBtns[1].title, /834×1194 · \d+%/)
+
   const close = head!.querySelector<HTMLButtonElement>('button[aria-label="關閉手機預覽"]')!
   assert.ok(close)
   await click(close)

@@ -32,6 +32,7 @@ import { DRAWER_QUERY, PHONE_QUERY, useMediaQuery, usePhoneChat, usePhonePortrai
 import { usePhoneKbFit } from '../hooks/usePhoneKbFit'
 import { useEnterToSend } from '../hooks/useEnterToSend'
 import { useComposerFocus } from '../hooks/useComposerFocus'
+import { IN_MOBILE_PREVIEW } from '../store/mobilePreview'
 import { useRefocusAfterSend } from '../hooks/useRefocusAfterSend'
 import { useScrollTail } from '../hooks/useScrollTail'
 import { useTapCopy } from '../hooks/useTapCopy'
@@ -935,7 +936,7 @@ function Composer({
     setSendingState(v)
   }
 
-  useComposerFocus({ draftKey, ref, forceFocus: forceFocus && !phone, autoFocus: !phone })
+  useComposerFocus({ draftKey, ref, forceFocus: forceFocus && !phone && !IN_MOBILE_PREVIEW, autoFocus: !phone && !IN_MOBILE_PREVIEW })
 
   useEffect(() => {
     const el = ref.current

@@ -2,7 +2,6 @@
 import { useSyncExternalStore } from 'react'
 
 const KEY = 'am.mobilePreview.open'
-const KEYBOARD_KEY = 'am.mobilePreview.keyboard'
 const DEVICE_KEY = 'am.mobilePreview.device'
 const EVENT = 'am:mobile-preview'
 
@@ -78,15 +77,6 @@ function readDevice(): PreviewDevice {
   }
 }
 
-function readKeyboard(): boolean {
-  try {
-    return window.localStorage.getItem(KEYBOARD_KEY) !== '0'
-  } catch {
-    return true
-  }
-}
-
-let memKeyboard: boolean | null = null
 let memOn: boolean | null = null
 let memDevice: PreviewDevice | null = null
 
@@ -104,7 +94,6 @@ function subscribe(onChange: () => void): () => void {
   const onStorage = () => {
     memOn = read()
     memDevice = readDevice()
-    memKeyboard = readKeyboard()
     onChange()
   }
   window.addEventListener(EVENT, onChange)
@@ -143,20 +132,6 @@ export function setMobilePreviewDevice(device: PreviewDevice): void {
 }
 
 export function resetMobilePreviewForTest(): void {
-  memKeyboard = null
   memOn = null
   memDevice = null
-}
-
-export function useMobilePreviewKeyboard(): boolean {
-  return useSyncExternalStore(subscribe, () => memKeyboard ??= readKeyboard(), () => true)
-}
-
-export function setMobilePreviewKeyboard(enabled: boolean): void {
-  memKeyboard = enabled
-  try {
-    window.localStorage.setItem(KEYBOARD_KEY, enabled ? '1' : '0')
-  } catch {
-  }
-  window.dispatchEvent(new Event(EVENT))
 }
