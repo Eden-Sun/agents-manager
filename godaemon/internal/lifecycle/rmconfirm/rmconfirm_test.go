@@ -60,6 +60,7 @@ type rig struct {
 	raw        *sql.DB
 	on, locked bool
 	announced  bool
+	phone      bool
 	now        time.Time
 }
 
@@ -94,6 +95,7 @@ func newRig(t *testing.T, kind string) *rig {
 		Enabled:    func() bool { return g.on },
 		TryBotLock: func(string) (func(), bool) { return func() {}, !g.locked },
 		Announced:  func(string) bool { return g.announced },
+		OnCall:     func(bot string) bool { return g.phone && bot == "b" },
 		Now:        func() time.Time { return g.now },
 	})
 	if err != nil {
@@ -328,6 +330,16 @@ func TestSuppressionEndsWhenThePresserCanNoLongerVouchForTheDialog(t *testing.T)
 		if g.p.Handled("r", shown) || len(g.pane.keys) != 1 {
 			t.Errorf("%s: still handled, keys %v", name, g.pane.keys)
 		}
+	}
+}
+
+func TestADialogDuringACallIsLeftToTheUser(t *testing.T) {
+	g := newRig(t, "claude")
+	g.phone = true
+	g.pane.show(dialog(t))
+	g.observe(3)
+	if len(g.pane.keys) != 0 || g.p.Handled("r", shown) {
+		t.Fatalf("a spoken request was approved by the daemon: %v", g.pane.keys)
 	}
 }
 

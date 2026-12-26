@@ -5178,6 +5178,7 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **daemon 當掉後**：socket 跟著 daemon 消失，Claude 約 10～12 秒後自己結束通話。下次開機讀 `voice-call/owner.json`，對同一個 run 再掛斷一次，成功才刪掉這份紀錄；沒有要清的行程。
 - **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率限制（持續 55 格／秒，允許最多 1000 格＝20 秒突發以容忍網路或裝置卡頓後一次湧入，進 ring 後仍只留最新 200 ms）就結束通話，並記下原因（`wrong_frame_size` 含長度或 `too_many_frames`，不寫音訊內容）。
 - **語音不能回答權限確認**：通話中出現權限或確認對話框只通知手機（`attention`），要到 bot 畫面按。
+- **通話中 bot 畫面只有使用者能碰**：那顆 bot 正在通話時，AG Man 不自動確認 Dangerous rm（留給使用者）；別的 bot 的 `answer-prompt` 回 409 `voice_call`；任何 bot 透過 pane API 對那顆 bot 的 pane（依 pane 的擁有者判斷）送鍵或操作回 403 `voice_call_pane_forbidden`。使用者自己的操作不受影響。權限問題的選項在 2.1.358 是「Yes, and switch to auto mode」（Bash）與「Yes, and switch to accept edits … (shift+tab)」（檔案），問題出現時通話狀態列仍在最下面一行。
 - **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`）的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
 - **舊版留下的 `voice-call/phone.json`**：以前撥號會把 bot 重啟到另一個登入（電話模式），那套已移除。開機時若還有這個檔，把它記的那顆 bot 接回原本的對話正常重啟一次，然後刪檔：等它閒置、沒有背景工作、輸入框是空的才重啟，最多等 10 分鐘，等不到就只寫 log 並刪檔。重啟前先在檔裡記 `leaving`，所以 daemon 在任何一步重啟都不會重複：已經在別的 run 上就只刪檔，使用者自己停掉的保持停著。讀不懂的檔只寫 log 後刪掉。除此之外沒有任何自動重啟。`~/.claude-voice` 不再使用，daemon 不讀也不刪它。
 

@@ -219,3 +219,8 @@ func (c *core) voiceCallTools(bot db.Bot, host string) voicecall.ToolState {
 	}
 	return voicecall.ReadToolState(dir)
 }
+
+func (c *core) onCall(botID string) bool {
+	id, ok := c.calls.ActiveCall()
+	return ok && id == botID
+}

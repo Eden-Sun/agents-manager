@@ -33,6 +33,7 @@ type BotsRuntime struct {
 	CodexAsync    CodexAsyncSnapshots
 	Jev           JevHints
 	AnswerNotes   AnswerNoteInserter
+	OnCall        func(bot string) bool
 
 	APIUsage    APIUsagePorts
 	APISessions APISessions

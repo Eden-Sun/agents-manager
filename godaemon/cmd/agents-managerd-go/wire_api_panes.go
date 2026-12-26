@@ -41,7 +41,7 @@ func (c *core) paneHerdr() reconcile.PaneHerdr {
 
 func wireAPIPanes(c *core) error {
 	svc := c.run.reconcile.panes
-	authority, err := panes.NewAuthority(panes.AuthorityDeps{Store: c.store, Hosts: c.hosts.auth, Sessions: c.hosts.sessions, Herdr: c.rt.HerdrPort})
+	authority, err := panes.NewAuthority(panes.AuthorityDeps{Store: c.store, Hosts: c.hosts.auth, Sessions: c.hosts.sessions, Herdr: c.rt.HerdrPort, OnCall: c.onCall})
 	if err != nil {
 		return err
 	}

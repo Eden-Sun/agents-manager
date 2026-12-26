@@ -24,6 +24,7 @@ type Deps struct {
 	Enabled    func() bool
 	TryBotLock func(botID string) (unlock func(), ok bool)
 	Announced  func(runID string) bool
+	OnCall     func(botID string) bool
 	Now        func() time.Time
 }
 
@@ -95,7 +96,7 @@ func (t where) dialog(ctx context.Context) (rm tuiprompts.DangerousRm, shown, re
 }
 
 func (p *Presser) Observe(ctx context.Context, run db.Run) {
-	if !p.d.Enabled() {
+	if !p.d.Enabled() || (p.d.OnCall != nil && p.d.OnCall(run.BotID)) {
 		p.forget(run.ID)
 		return
 	}

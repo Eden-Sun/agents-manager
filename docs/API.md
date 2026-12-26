@@ -3090,6 +3090,7 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
   - `{"type":"ended","reason":"…","detail":"…"}`：最後一則，接著 daemon 關閉連線；`detail` 可省略，是畫面原文。
 - **ended 的 reason**：通話後 `hangup`、`phone_lost`、`timeout`、`bot_stopped`、`daemon_stopping`、`audio_failed`、`call_lost`（Claude 端自己結束，`detail` 是畫面上的原文；例如雙方約 10 分鐘沒說話，Claude Code 會自己掛斷）、`bad_audio`、`bad_message`、`replaced`（同一通被另一條連線接走）；沒打成 `refused`（Claude Code 沒接受，`detail` 是它寫的原文）、`call_not_connected`（20 秒內沒接通，已掛斷，`detail` 是畫面上那一行）、`bot_screen_prompt`（Claude Code 在 bot 畫面上問登入、付款或同意；daemon 沒有按任何鍵）、`bot_needs_restart`（這顆 bot 是通話功能加入前啟動的，重啟一次就能打；daemon 不會自己重啟）、`call_busy`（已有一通）、`call_ending`（上一通還沒在 bot 畫面上結束，過幾秒再撥）、`bot_not_running`、`bot_dialog`（有對話框或在等權限）、`bot_draft`（輸入框有草稿）、`bot_not_supported`、`audio_missing`（主機不是 Linux，或沒有 ALSA 函式庫）、`call_gone`（resume 時那通已結束）。bot 正在做事、有背景工作、任何權限模式都不會拒絕。沒打成時 bot 照常運作，從不為通話重啟。
 - `GET /api/state` 的 bot、`bot_status` 與 `bot_changed` 的 `patch` 帶 `voice_call`：`null`＝這顆不能通話（不是 claude、遠端、子 agent、分享限制的 bot、或 env 自己指定了 API 位址／金鑰／`ALSA_CONFIG_PATH`），不顯示電話鈕；否則是 `{"ready":true,"reason":null}`，主機不能帶通話音訊時是 `{"ready":false,"reason":"audio_missing"}`。
+- **通話中的其他請求**：那顆 bot 正在通話時，bot 身份呼叫它的 `POST /api/bots/{id}/answer-prompt` 回 409 `{"reason":"voice_call"}`（使用者照常）；bot 身份對它的 pane 的 pane API 回 403 `{"error":"voice_call_pane_forbidden"}`。
 - **斷線重連**：連線不是因 `hangup` 或 `ended` 斷掉時，通話保留 10 秒，期間麥克風是靜音；重新簽票連上後送 `resume`。超過就掛斷。
 
 語音路由的錯誤 JSON 包含 `error` 和機器可讀的 `reason`。
