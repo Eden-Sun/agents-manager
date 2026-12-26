@@ -110,7 +110,7 @@ export default {
   '官方重置 約{short}': 'Official reset ~{short}',
   '官方 ≤{short}': 'Official ≤{short}',
   '官方 約{short}': 'Official ~{short}',
-  '官方即將重置': 'Official reset soon',
+  '官方即將重置': 'Official soon',
   '預估時間已過，尚未確認': 'estimated time passed, reset unconfirmed',
   'Codex 額度即將重置': 'Codex quota will reset soon',
   'Codex：{text}': 'Codex: {text}',

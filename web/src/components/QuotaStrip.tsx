@@ -734,15 +734,31 @@ function Gauge({
 
   const resetHint = entry.kind === 'codex' ? <CodexResetHint now={now} /> : null
   const ownCountdown = (() => {
-    const rows = [...primaryRows, ...claudeSpecs].filter((r) => r.resetsAt && (msUntil(r.resetsAt, now) ?? 0) > 0)
-    const usedUpRows = rows.filter((r) => (r.pct !== null && r.pct === 0) || r.blocked)
-    const pool = usedUpRows.length ? usedUpRows : rows
-    if (!pool.length) return null
-    const pickRow = pool.reduce((best, r) => (!best || (usedUpRows.length ? r.resetsAt! > best.resetsAt! : r.resetsAt! < best.resetsAt!) ? r : best), null as StripRowSpec | null)
+    const allRows = [...primaryRows, ...claudeSpecs]
+    const usedUpRows = allRows.filter((r) => (r.pct !== null && r.pct === 0) || r.blocked)
+    const hasFuture = (r: StripRowSpec) => Boolean(r.resetsAt && (msUntil(r.resetsAt, now) ?? 0) > 0)
+    let pickRow: StripRowSpec | null = null
+    let usedUpPick = false
+    if (usedUpRows.length) {
+      if (!usedUpRows.some((r) => r.blocked && !r.resetsAt)) {
+        const fut = usedUpRows.filter(hasFuture)
+        if (fut.length) {
+          pickRow = fut.reduce((best, r) => (!best || r.resetsAt! > best.resetsAt! ? r : best), null as StripRowSpec | null)
+          usedUpPick = true
+        }
+      }
+    } else {
+      const fut = allRows.filter(hasFuture)
+      if (fut.length) pickRow = fut.reduce((best, r) => (!best || r.resetsAt! < best.resetsAt! ? r : best), null as StripRowSpec | null)
+    }
     if (!pickRow?.resetsAt) return null
     const left = msUntil(pickRow.resetsAt, now) ?? 0
     const label = windowText(pickRow.name as WindowName, t)
-    return { text: `↻${usedLeftText(left, t)}`, label, full: `${label} ${usedUpText(pickRow.resetsAt, now, t, lang === 'en')}` }
+    return {
+      text: `↻${usedLeftText(left, t)}`,
+      label,
+      full: usedUpPick ? `${label} ${usedUpText(pickRow.resetsAt, now, t, lang === 'en')}` : `${label} ↻${usedLeftText(left, t)}`,
+    }
   })()
   const resetInfo = useCodexReset((s) => s.info)
   const showMiniBadge = Boolean(resetInfo?.upcoming && now - Date.parse(resetInfo.checked_at) <= 70 * 60_000)

@@ -70,6 +70,7 @@ it('沒有視窗用完時：倒數用各視窗最早的重置', async () => {
     await open()
     await until(() => mini('claude') !== null, 'cc1 小格')
     assert.equal(mini('claude')!.querySelector('.q-mini-rows .q-usedup')?.textContent, '↻1h6m')
+    assert.equal(mini('claude')!.title.includes('用完'), false, '只有標記沒有用完時 title 不說用完')
   } finally {
     await act(async () => setQuotaExhausted('local|claude|cc1', false, null))
   }
@@ -107,6 +108,44 @@ it('沒有未來的重置時刻時：小格不顯示倒數行', async () => {
   } finally {
     q.five_hour = savedFive
     q.seven_day = savedSeven
+    await act(async () => setQuotaExhausted('local|codex|', false, null))
+  }
+})
+
+it('用完的 5h 重置已過、7d 還有未來：不把 7d 當成用完的倒數', async () => {
+  const q = quotas().codex
+  const savedFive = { ...q.five_hour }
+  const savedSeven = { ...q.seven_day }
+  q.five_hour = { used_pct: 100, resets_at: at(-3600_000) }
+  q.seven_day = { used_pct: 50, resets_at: at(3 * 3600_000) }
+  try {
+    await act(async () => setQuotaExhausted('local|codex|', true, 50))
+    await open()
+    await until(() => mini('codex') !== null, 'codex 小格')
+    assert.equal(mini('codex')!.querySelectorAll('.q-mini-rows .q-usedup:not(.q-mini-badge)').length, 0)
+  } finally {
+    q.five_hour = savedFive
+    q.seven_day = savedSeven
+    await act(async () => setQuotaExhausted('local|codex|', false, null))
+  }
+})
+
+it('撞限窗口沒有 until：不畫自己的倒數行，另一窗用完也不例外', async () => {
+  const q = quotas().codex as unknown as Record<string, unknown> & { five_hour: Q[string]; seven_day: Q[string] }
+  const savedFive = { ...q.five_hour }
+  const savedSeven = { ...q.seven_day }
+  q.five_hour = { used_pct: 40, resets_at: at(2 * 3600_000) }
+  q.seven_day = { used_pct: 100, resets_at: at(3 * 3600_000) }
+  q.limit_hit = { message: 'hit', until: null, at: at(0), bucket: 'five_hour' }
+  try {
+    await act(async () => setQuotaExhausted('local|codex|', true, 0))
+    await open()
+    await until(() => mini('codex') !== null, 'codex 小格')
+    assert.equal(mini('codex')!.querySelectorAll('.q-mini-rows .q-usedup:not(.q-mini-badge)').length, 0)
+  } finally {
+    q.five_hour = savedFive
+    q.seven_day = savedSeven
+    delete q.limit_hit
     await act(async () => setQuotaExhausted('local|codex|', false, null))
   }
 })
