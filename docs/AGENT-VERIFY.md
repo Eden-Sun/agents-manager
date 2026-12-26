@@ -28,6 +28,7 @@
   - It runs locally instead when not configured, unreachable, another run holds the lock, the 1-minute load there is above 6, free+inactive memory is under 3 GB, setup fails, the connection drops, or the time limit passes (`AGM_WEB_CHECK_LIMIT`, default 900 s). A result counts only with the run's end marker; a failing check there is a failure and is not retried locally. `AGM_WEB_CHECK_LOCAL=1` forces local.
   - The remote `vite build` only verifies; `web/dist` here is not updated. The flake history is kept on the remote.
   - The CI checkout (`~/.cache/agents-manager/ci`) always runs locally.
+- **Test memory**: `web/test/assert-dom.ts` (preload) keeps a failing `node:assert` equality on a DOM node to a short description; without it the message prints the whole React tree and bun can grow to tens of GB. As a net, `scripts/web-test-shards.sh` kills a `bun test` process over `WEB_TEST_MEM_CAP_MB` (6144) RSS, names the shard and does not retry it. Reproduce such a failure only under a cap (`systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 timeout 60 bun test <file>`).
 - web 個別指令：`cd web && bun run typecheck && bunx oxlint src && bun run build`（既有 warning 不算，新增的要清）。
 - shell 腳本裡變數後面接全形標點一律寫 `${VAR}`：macOS 的 bash 3.2 會把標點併進變數名，`set -u` 下直接 unbound variable 而中止。`scripts/ops/lint-shell-vars.sh`（`scripts/check.sh ops` 與 CI 的 ops job 都會跑）會擋住。
 - 改動 shell／行程／signal 或 BSD 與 GNU 工具差異時，仍要在 Mac 本機原生驗證對應的測試（標「Mac 未驗證」由 lead 安排；`macos-local` 模式已隨 Rust daemon 驗證移除）；不要為了驗證去等或觸發 GitHub Actions（使用者 2026-09-28：CI 一律在 agm-host 或 Mac 本機跑）。

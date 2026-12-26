@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/ops/ops-test-guard.sh"
+ops_test_guard
 script="$here/web-test-shards.sh"
 
 tmp="$(mktemp -d)"
@@ -21,10 +23,15 @@ calls="$MOCK_DIR/calls-$i"
 attempt=$(( $(cat "$calls" 2>/dev/null || echo 0) + 1 ))
 echo "$attempt" > "$calls"
 rc=0
+echo "$$" >> "$MOCK_DIR/pids"
+grow() { exec perl -e 'my $x = "a" x (200 * 1024 * 1024); sleep 30'; }
 case "$MOCK_MODE" in
     allgreen) ;;
     initfail) [ "$i" = 1 ] && [ "$attempt" = 1 ] && rc=1 ;;
     persistent) [ "$i" = 1 ] && rc=1 ;;
+    grow) [ "$i" != 2 ] || grow ;;
+    growretry) if [ "$i" = 1 ]; then [ "$attempt" = 1 ] && rc=1 || grow; fi ;;
+    growsingle) grow ;;
     *) echo "unknown MOCK_MODE" >&2; exit 2 ;;
 esac
 echo "(mock) shard $i attempt $attempt"
@@ -96,6 +103,30 @@ expect "persistent-fail stderr 點名仍紅 shard" "$(grep -q '重跑仍紅的 s
 expect "persistent-fail shard 1 跑兩次" "$([ "$(calls_of persistent 1)" = 2 ] && echo 0 || echo 1)"
 expect "persistent-fail 不寫 flake 紀錄（那是真的紅）" "$([ ! -e "$tmp/flakes.tsv" ] && echo 0 || echo 1)"
 expect "persistent-fail bun argv 精確 --shard=i/2" "$(argv_exact persistent && echo 0 || echo 1)"
+
+dead() {
+    local p
+    for p in $(cat "$tmp/$1/pids"); do
+        kill -0 "$p" 2>/dev/null && return 1
+    done
+    return 0
+}
+
+start=$SECONDS
+WEB_TEST_MEM_CAP_MB=100 run grow grow
+expect "over-cap rc=1 且很快" "$([ "$(cat "$tmp/grow.rc")" = 1 ] && [ $((SECONDS - start)) -lt 20 ] && echo 0 || echo 1)"
+expect "over-cap stderr 點名 shard 2/2 與上限" "$(grep -q '!! shard 2/2 killed: RSS [0-9]* MB is over the 100 MB cap' "$tmp/grow.err" && echo 0 || echo 1)"
+expect "over-cap 不重跑，另一個 shard 跑完" "$([ "$(calls_of grow 2)" = 1 ] && [ "$(calls_of grow 1)" = 1 ] && ! grep -q '單獨重跑' "$tmp/grow.out" && grep -q '(mock) shard 1' "$tmp/grow.out" && echo 0 || echo 1)"
+expect "over-cap 不寫 flake 紀錄、不留行程" "$([ ! -e "$tmp/flakes.tsv" ] && dead grow && echo 0 || echo 1)"
+
+WEB_TEST_MEM_CAP_MB=100 run growretry growretry
+expect "重跑那次也有上限" "$([ "$(cat "$tmp/growretry.rc")" = 1 ] && grep -q '!! shard 1/2 killed' "$tmp/growretry.err" && dead growretry && [ ! -e "$tmp/flakes.tsv" ] && echo 0 || echo 1)"
+
+export MOCK_MODE=growsingle MOCK_DIR="$tmp/single"
+mkdir -p "$MOCK_DIR"
+CHECK_WEB_SHARDS=1 WEB_TEST_MEM_CAP_MB=100 PATH="$tmp/bin:$PATH" bash "$script" >"$tmp/single.out" 2>&1
+rc=$?
+expect "單程序模式也有上限" "$([ "$rc" != 0 ] && grep -q '!! shard 1/1 killed' "$tmp/single.out" && dead single && echo 0 || echo 1)"
 
 if [ "$failures" -ne 0 ]; then
     echo "web-test-shards_test: $failures 條失敗" >&2
