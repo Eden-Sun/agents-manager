@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -79,6 +80,7 @@ func (p *Pretranslator) Run(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer gosafe.Recover("pretranslate.worker")
 			for {
 				select {
 				case <-ctx.Done():
