@@ -104,7 +104,7 @@ test('each Codex cell owns its badge and detail; source clicks do not open or di
   useStore.setState({ quota, identities: [{ name: 'work', kind: 'codex', env: { CODEX_HOME: '/tmp/test-work' }, args: [], host: null }] } as never)
   receiveCodexReset({ ...snapshot(null), upcoming: true }, () => {})
   await mount(<QuotaStrip focusKind="codex" />)
-  assert.equal(document.querySelectorAll('.quota-hp.codex > .quota-bars-open + .codex-reset-badge').length, 2)
+  assert.equal(document.querySelectorAll('.quota-hp.codex .q-cell-stack > .quota-bars-open + .codex-reset-badge').length, 2)
   assert.equal(document.querySelector('.quota-hp.claude .codex-reset-badge'), null)
   assert.equal(document.querySelector('.quota-open > .codex-reset-badge'), null)
   const badge = document.querySelector<HTMLAnchorElement>('.codex-reset-badge')!

@@ -1,10 +1,20 @@
 .codex-reset-badge {
   flex: none;
   color: var(--warn);
-  font-size: 11px;
-  line-height: 1;
+  font-size: 10px;
+  line-height: 1.1;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-decoration: none;
+}
+
+.q-cell-stack:has(> .codex-reset-badge) {
+  gap: 1px;
+}
+
+.q-cell-stack:has(> .codex-reset-badge) .q-rows {
+  gap: 1px;
 }
 
 .quota-hp.exhausted-mini:has(> .codex-reset-badge) { opacity: 1; }
@@ -19,13 +29,11 @@
 .codex-reset-badge:hover, .codex-reset-detail:hover { text-decoration:underline; }
 @media (width <= 640px) {
   .main-head .codex-reset-badge {
-    margin-inline-start: 5px;
-    font-size: 10.5px;
-    max-width: 6em;
-    min-width: min-content;
-    line-height: 1.25;
-    text-align: center;
-    white-space: normal;
-    word-break: keep-all;
+    font-size: 10px;
+    line-height: 1.05;
+    max-width: 60px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
