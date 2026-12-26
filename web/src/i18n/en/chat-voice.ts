@@ -51,6 +51,11 @@ export default {
   '主機不支援語音通話音訊': 'Host audio not supported for voice calls',
   '這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。':
     'This host is missing the ALSA audio library, so voice calls cannot be used.',
+  '這台電腦上的 Bot 還不能通話': 'Bots on this computer cannot be called yet',
+  'AG Man 跑在 Mac 上時，還不支援和同一台電腦上的 Bot 通話。已連線的 Apple 晶片 Mac 上的 Claude Bot 可以通話。':
+    'When AG Man runs on a Mac, calling Bots on that same computer is not supported yet. Claude Bots on a connected Apple silicon Mac can be called.',
+  'AG Man 跑在 Windows 上時，還不支援和這台電腦上的 Bot 通話。':
+    'When AG Man runs on Windows, calling Bots on this computer is not supported yet.',
   '語音通話目前無法使用': 'Voice call currently unavailable',
   '這顆 Bot 目前無法啟動語音通話，請稍後再試。': 'This Bot cannot start a voice call right now; try again later.',
   '聆聽中': 'Listening',

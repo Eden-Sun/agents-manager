@@ -2308,7 +2308,7 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 - 通話功能加入前就在跑的 bot：撥號後結束畫面寫明「重啟一次就能通話（只需要這一次），重啟會接回同一個對話」，主按鈕是「重啟 Bot」（既有的重啟），旁邊是「關閉」。重啟後不自動撥號；系統從不為通話自己重啟 bot。
 - Claude Code 在 bot 畫面上要使用者確認（登入、同意等）而沒接通時，結束畫面的主按鈕是「前往 Bot 畫面」；系統不替使用者按任何鍵。
 - 通話不是使用者自己按掛斷而結束時，縮成通話列的通話畫面會自動展開並寫明原因，按「關閉」才消失；Claude Code 自己寫的原因（例如登入加不上通話）原文顯示在說明下方。
-- `voice_call.ready === false` 時通話鈕保持可見（手機是灰色電話），按下只彈出原因說明（`audio_missing`：主機缺少 ALSA；`mac_host_offline`：bot 所在的 Mac 沒連線，連回來就恢復），沒有其他按鈕。
+- `voice_call.ready === false` 時通話鈕保持可見（手機是灰色電話），按下只彈出原因說明（`audio_missing`：Linux 上是主機缺少 ALSA；AG Man 本身跑在 macOS／Windows 時（`GET /api/state` 的 `platform`）直說還不支援和這台電腦上的 Bot 通話，macOS 另提已連線的 Apple 晶片 Mac 上的 Claude Bot 可以打，Windows 沒有遠端主機所以不提；`mac_host_offline`：bot 所在的 Mac 沒連線，連回來就恢復），沒有其他按鈕。
 - Mac 上的 bot：電話鈕、通話畫面與本機完全一樣，不提示重啟（Mac 不需要）。Mac 缺什麼在撥號時檢查，結束畫面寫明是哪一樣、到哪裡處理，主按鈕是「重撥」，修好直接再按；Intel 機型與 macOS 太舊重撥也不會通，只留「關閉」；文字不出現 daemon、herdr；缺 BlackHole 時另列出要在 Mac 執行的兩行指令。
 - 掛斷後 Mac 上的 Claude 還在用麥克風時，結束畫面會再跳出來說明，主按鈕是「前往 Bot 畫面」；使用者已經在另一通電話時不打擾。
 - 進行中通話掛在全域 store（`store/voiceCall.ts`），通話列在切換其他 bot、專案設定或終端頁時仍可見，含狀態、獨立「已靜音」標記、時間、靜音、掛斷與展開全畫面。

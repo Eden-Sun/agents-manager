@@ -90,6 +90,7 @@ export function VoiceCallOverlay() {
   const sheetOpen = useVoiceCallStore((s) => s.sheetOpen)
   const notReadyBotId = useVoiceCallStore((s) => s.notReadyBotId)
   const notReadyBot = useStore((s) => (notReadyBotId ? s.bots.find((b) => b.id === notReadyBotId) ?? null : null))
+  const platform = useStore((s) => s.platform)
   const restartBot = useStore((s) => s.restartBot)
   const restartBusy = useStore((s) => (botId ? s.busy[`restart:${botId}`] === true : false))
   const selectBot = useStore((s) => s.selectBot)
@@ -168,7 +169,7 @@ export function VoiceCallOverlay() {
     if (botId && (await restartBot(botId))) dismissVoiceCallEnded()
   }
 
-  const notReadyCopy = notReadyOpen && notReadyBot?.voiceCall ? phoneNotReadyCopy(notReadyBot.voiceCall.reason, t) : null
+  const notReadyCopy = notReadyOpen && notReadyBot?.voiceCall ? phoneNotReadyCopy(notReadyBot.voiceCall.reason, t, platform) : null
   const showEndedDetail = Boolean(endedDetail)
   const needsRestart = endedReason === 'bot_needs_restart'
   const fixCommands = voiceCallFixCommands(endedReason)
@@ -268,7 +269,7 @@ export function VoiceCallOverlay() {
               ) : null}
               {phase === 'ended' ? (
                 <div className="vc-ended-box">
-                  <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t)}</p>
+                  <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t, platform)}</p>
                   {fixCommands ? <pre className="vc-ended-detail vc-fix-commands">{fixCommands}</pre> : null}
                   {stillRecording ? (
                     <p className="vc-ended-reason" role="alert">{t('Mac 上的 Claude 還佔著麥克風。請點「前往 Bot 畫面」停止這顆 Bot（或在終端機按 ctrl+x 再按 h），停下後麥克風會自動換回原本的。')}</p>
