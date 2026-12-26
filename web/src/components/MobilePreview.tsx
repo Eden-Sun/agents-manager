@@ -7,8 +7,6 @@ import {
   previewScaleFor,
   previewHeightCapFor,
   setMobilePreviewDevice,
-  setMobilePreviewKeyboard,
-  useMobilePreviewKeyboard,
   setMobilePreviewOpen,
   useMobilePreviewDevice,
   useMobilePreviewOpen,
@@ -80,12 +78,41 @@ export function MobilePreview() {
   const open = useMobilePreviewOpen()
   const device = useMobilePreviewDevice()
   const drawer = useMediaQuery(DRAWER_QUERY)
-  const keyboard = useMobilePreviewKeyboard()
   const [nonce, setNonce] = useState(0)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<HTMLIFrameElement>(null)
   const [wrapSize, setWrapSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
 
-  const reload = useCallback(() => setNonce((n) => n + 1), [])
+  const reload = useCallback(() => {
+    setKeyboardOpen(false)
+    setNonce((n) => n + 1)
+  }, [])
+
+  useEffect(() => {
+    setKeyboardOpen(false)
+  }, [open, drawer, device, nonce])
+
+  useEffect(() => {
+    if (!open || drawer) return
+    const frame = frameRef.current
+    if (!frame) return
+    const sync = () => {
+      const state = frame.getAttribute('data-keyboard')
+      if (state === 'on') setKeyboardOpen(true)
+      else if (state === 'off') setKeyboardOpen(false)
+    }
+    const observer = new MutationObserver(sync)
+    observer.observe(frame, { attributes: true, attributeFilter: ['data-keyboard'] })
+    sync()
+    return () => observer.disconnect()
+  }, [open, drawer, device, nonce])
+
+  const toggleKeyboard = useCallback(() => {
+    const frame = frameRef.current
+    if (!frame) return
+    frame.setAttribute('data-keyboard', keyboardOpen ? 'hide' : 'show')
+  }, [keyboardOpen])
 
   useEffect(() => {
     if (!open || drawer) return
@@ -149,10 +176,11 @@ export function MobilePreview() {
         <button
           type="button"
           className="mp-keyboard-toggle"
-          aria-pressed={keyboard}
-          aria-label={t('鍵盤')}
-          title={keyboard ? t('鍵盤：開') : t('鍵盤：關')}
-          onClick={() => setMobilePreviewKeyboard(!keyboard)}
+          aria-pressed={keyboardOpen}
+          aria-label={keyboardOpen ? t('收起鍵盤') : t('顯示鍵盤')}
+          title={keyboardOpen ? t('收起鍵盤') : t('顯示鍵盤')}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggleKeyboard}
         >
           <KeyboardIcon />
           <span className="mp-kb-label">{t('鍵盤')}</span>
@@ -176,9 +204,10 @@ export function MobilePreview() {
           style={{ width: `${Math.round(w * scale)}px`, height: `${Math.round(h * scale)}px` }}
         >
           <iframe
+            ref={frameRef}
             key={`${nonce}-${device}`}
             className="mp-frame"
-            data-keyboard={keyboard ? 'on' : 'off'}
+            data-keyboard="off"
             style={{ width: `${w}px`, height: `${h}px`, transform: `scale(${scale})` }}
             title={device === 'phone' ? t('手機預覽') : t('iPad 預覽')}
             src={src}
