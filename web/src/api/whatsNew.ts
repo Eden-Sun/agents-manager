@@ -2,6 +2,7 @@ import { rawTransport } from './index'
 import type { Lang } from '../lib/i18n'
 
 export type WhatsNewSource = 'summary' | 'fallback' | 'empty'
+export type WhatsNewRetryRefused = 'attempts_cap' | 'rate_limit' | 'disabled'
 
 export interface DeployWhatsNew {
   from: string
@@ -11,11 +12,12 @@ export interface DeployWhatsNew {
   items: string[]
   total: number
   more: number
+  retryRefused?: WhatsNewRetryRefused
 }
 
-export type MockWhatsNewMode = 'summary' | 'fallback' | 'one' | '12'
+export type MockWhatsNewMode = 'summary' | 'fallback' | 'fallback-busy' | 'fallback-fail' | 'one' | '12'
 
-const MOCK_MODES: readonly MockWhatsNewMode[] = ['summary', 'fallback', 'one', '12']
+const MOCK_MODES: readonly MockWhatsNewMode[] = ['summary', 'fallback', 'fallback-busy', 'fallback-fail', 'one', '12']
 
 function parseMockMode(raw: string | null): MockWhatsNewMode | null {
   return raw && (MOCK_MODES as readonly string[]).includes(raw) ? (raw as MockWhatsNewMode) : null
@@ -42,27 +44,19 @@ function mockData(mode: MockWhatsNewMode, lang: Lang): DeployWhatsNew {
       more: 0,
     }
   }
-  if (mode === 'fallback') {
+  if (mode === 'fallback' || mode === 'fallback-busy' || mode === 'fallback-fail') {
     return {
       from: 'a1b2c3d4e',
       to: 'f5e6d7c8b',
       lang,
       source: 'fallback',
-      items: en
-        ? [
-            'Show update highlights in the refresh banner',
-            'Keep voice call microphone active across longer bursts',
-            'Fix sidebar group sorting for active workers',
-            'Improve mobile layout for quota status badges',
-            'Keep queued prompts intact across restart windows',
-          ]
-        : [
-            '重新整理橫幅現在會顯示新版本的更新內容',
-            '提高語音通話麥克風連續輸入的容忍上限',
-            '修正側欄活躍工作者分組的排序異常',
-            '改善手機版額度狀態標籤的顯示排版',
-            '重啟換版窗口期間保留排隊中的提示訊息',
-          ],
+      items: [
+        'call sheets and the question dialog fit a landscape phone',
+        'keep voice call microphone active across longer bursts',
+        'fix sidebar group sorting for active workers',
+        'improve mobile layout for quota status badges',
+        'keep queued prompts intact across restart windows',
+      ],
       total: 8,
       more: 3,
     }
@@ -73,21 +67,13 @@ function mockData(mode: MockWhatsNewMode, lang: Lang): DeployWhatsNew {
       to: 'f5e6d7c8b',
       lang,
       source: 'fallback',
-      items: en
-        ? [
-            'Show version update highlights in the refresh banner',
-            'Faster terminal scrollback rendering on long sessions',
-            'Fix voice call microphone dropout on bursty audio',
-            'Improve mobile layout for quota status chips',
-            'Preserve queued messages across restart windows',
-          ]
-        : [
-            '更新橫幅現在會顯示新版本的重點內容',
-            '加快長對話終端機捲動的繪製速度',
-            '修正語音通話麥克風偶發中斷的問題',
-            '改善手機版額度狀態標籤的排版',
-            '重啟換版窗口期間保留排隊中的訊息',
-          ],
+      items: [
+        'show version update highlights in the refresh banner',
+        'faster terminal scrollback rendering on long sessions',
+        'fix voice call microphone dropout on bursty audio',
+        'improve mobile layout for quota status chips',
+        'preserve queued messages across restart windows',
+      ],
       total: 12,
       more: 7,
     }
@@ -115,6 +101,10 @@ function mockData(mode: MockWhatsNewMode, lang: Lang): DeployWhatsNew {
   }
 }
 
+function parseRetryRefused(v: unknown): WhatsNewRetryRefused | undefined {
+  return v === 'attempts_cap' || v === 'rate_limit' || v === 'disabled' ? v : undefined
+}
+
 function toWhatsNew(raw: unknown): DeployWhatsNew | null {
   if (typeof raw !== 'object' || raw === null) return null
   const o = raw as Record<string, unknown>
@@ -122,6 +112,7 @@ function toWhatsNew(raw: unknown): DeployWhatsNew | null {
   const items = Array.isArray(o.items) ? o.items.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : []
   const total = typeof o.total === 'number' && Number.isFinite(o.total) ? o.total : items.length
   const more = typeof o.more === 'number' && Number.isFinite(o.more) ? Math.max(0, o.more) : 0
+  const retryRefused = parseRetryRefused(o.retry_refused)
   return {
     from: typeof o.from === 'string' ? o.from : '',
     to: typeof o.to === 'string' ? o.to : '',
@@ -130,16 +121,24 @@ function toWhatsNew(raw: unknown): DeployWhatsNew | null {
     items,
     total,
     more,
+    ...(retryRefused ? { retryRefused } : {}),
   }
 }
 
-export async function fetchDeployWhatsNew(from: string | null, lang: Lang): Promise<DeployWhatsNew | null> {
+export async function fetchDeployWhatsNew(from: string | null, lang: Lang, opts?: { retry?: boolean }): Promise<DeployWhatsNew | null> {
   if (rawTransport.mock) {
-    return mockData(mockWhatsNewMode() ?? 'summary', lang)
+    const mode = mockWhatsNewMode() ?? 'summary'
+    if (opts?.retry) {
+      if (mode === 'fallback-busy') return new Promise(() => {})
+      if (mode === 'fallback-fail') return mockData('fallback', lang)
+      return mockData('summary', lang)
+    }
+    return mockData(mode, lang)
   }
   const params = new URLSearchParams()
   if (from) params.set('from', from)
   params.set('lang', lang)
+  if (opts?.retry) params.set('retry', '1')
   try {
     const raw = await rawTransport.request('GET', `/deploy/whats-new?${params.toString()}`)
     return toWhatsNew(raw)

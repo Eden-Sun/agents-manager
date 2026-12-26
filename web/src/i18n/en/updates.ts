@@ -535,4 +535,9 @@ export default {
   '極速模式已關：還有 {n} 顆等著換回原本的模型。點一下開啟設定': { one: 'Turbo mode is off: {n} bot is still waiting to return to its own model. Click to open the settings', other: 'Turbo mode is off: {n} bots are still waiting to return to their own model. Click to open the settings' },
   '換回中 {n}': 'Returning {n}',
   '極速模式：這個帳號有 {n} 顆 bot 用 Fable': { one: 'Turbo mode: {n} bot on this account runs on Fable', other: 'Turbo mode: {n} bots on this account run on Fable' },
+  '翻譯中…': 'Translating…',
+  '翻譯失敗，再試一次': 'Translation failed, try again',
+  '已達翻譯上限': 'Translation retry limit reached',
+  '翻譯次數已達上限，請稍後再試': 'Translation limit reached, try again later',
+  '翻譯功能未開啟': 'Translation is not enabled',
 } satisfies Dict

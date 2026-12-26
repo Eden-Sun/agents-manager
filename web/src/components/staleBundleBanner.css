@@ -81,8 +81,16 @@
   font-size: 12px;
 }
 
-.stale-bundle-expand {
+.stale-bundle-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 2px;
+}
+
+.stale-bundle-expand,
+.stale-bundle-translate {
   padding: 2px 6px;
   border: 0;
   background: transparent;
@@ -91,7 +99,12 @@
   font-weight: 600;
   text-decoration: underline;
   cursor: pointer;
-  align-self: flex-start;
+}
+
+.stale-bundle-translate:disabled {
+  opacity: 0.75;
+  cursor: default;
+  text-decoration: none;
 }
 
 @media (width <= 640px) {
@@ -145,6 +158,13 @@
   .stale-bundle-expand {
     min-height: 36px;
     padding: 4px 6px;
+  }
+
+  .stale-bundle-translate {
+    min-height: 44px;
+    padding: 0 8px;
+    display: inline-flex;
+    align-items: center;
   }
 }
 

@@ -31,17 +31,18 @@ var (
 )
 
 type Summarizer interface {
-	SummarizeWhatsNew(ctx context.Context, fromFull, toFull, lang string, subjects []string) ([]string, bool)
+	SummarizeWhatsNew(ctx context.Context, fromFull, toFull, lang string, subjects []string, retry bool) ([]string, string, bool)
 }
 
 type Reply struct {
-	From   string   `json:"from"`
-	To     string   `json:"to"`
-	Lang   string   `json:"lang"`
-	Source string   `json:"source"`
-	Items  []string `json:"items"`
-	Total  int      `json:"total"`
-	More   int      `json:"more"`
+	From         string   `json:"from"`
+	To           string   `json:"to"`
+	Lang         string   `json:"lang"`
+	Source       string   `json:"source"`
+	Items        []string `json:"items"`
+	Total        int      `json:"total"`
+	More         int      `json:"more"`
+	RetryRefused string   `json:"retry_refused,omitempty"`
 }
 
 type Service struct {
@@ -276,7 +277,7 @@ func fallbackItems(subjects []string) ([]string, int, int) {
 	return cleaned[:maxFallbackItems], total, total - maxFallbackItems
 }
 
-func (s *Service) WhatsNew(ctx context.Context, fromParam, langParam string) (Reply, error) {
+func (s *Service) WhatsNew(ctx context.Context, fromParam, langParam string, retry bool) (Reply, error) {
 	lang := NormalizeLang(langParam)
 	from := strings.TrimSpace(fromParam)
 	explicit := from != "" && !strings.EqualFold(from, deploynow.UnknownSHA)
@@ -332,8 +333,10 @@ func (s *Service) WhatsNew(ctx context.Context, fromParam, langParam string) (Re
 	if len(subjects) == 0 {
 		return Reply{From: shortSHA(fromFull), To: shortSHA(toFull), Lang: lang, Source: SourceEmpty, Items: []string{}}, nil
 	}
+	var refused string
 	if sum := s.getSummarizer(); sum != nil {
-		if items, ok := sum.SummarizeWhatsNew(ctx, fromFull, toFull, lang, subjects); ok && len(items) > 0 {
+		items, why, ok := sum.SummarizeWhatsNew(ctx, fromFull, toFull, lang, subjects, retry)
+		if ok && len(items) > 0 {
 			return Reply{
 				From:   shortSHA(fromFull),
 				To:     shortSHA(toFull),
@@ -344,15 +347,17 @@ func (s *Service) WhatsNew(ctx context.Context, fromParam, langParam string) (Re
 				More:   0,
 			}, nil
 		}
+		refused = why
 	}
 	items, total, more := fallbackItems(subjects)
 	return Reply{
-		From:   shortSHA(fromFull),
-		To:     shortSHA(toFull),
-		Lang:   lang,
-		Source: SourceFallback,
-		Items:  items,
-		Total:  total,
-		More:   more,
+		From:         shortSHA(fromFull),
+		To:           shortSHA(toFull),
+		Lang:         lang,
+		Source:       SourceFallback,
+		Items:        items,
+		Total:        total,
+		More:         more,
+		RetryRefused: refused,
 	}, nil
 }

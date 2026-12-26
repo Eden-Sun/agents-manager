@@ -193,7 +193,7 @@ func getWhatsNew(rt *Runtime, p auth.Principal, r *http.Request) (any, error) {
 		return nil, err
 	}
 	q := r.URL.Query()
-	return rt.WhatsNew.WhatsNew(r.Context(), q.Get("from"), q.Get("lang"))
+	return rt.WhatsNew.WhatsNew(r.Context(), q.Get("from"), q.Get("lang"), q.Get("retry") == "1")
 }
 
 func postNow(rt *Runtime, _ auth.Principal, r *http.Request) (any, error) {

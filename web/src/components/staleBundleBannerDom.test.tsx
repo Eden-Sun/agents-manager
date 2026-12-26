@@ -6,12 +6,14 @@ import { act, click, mount, setupDom, teardownDom, unmountAll } from '../testing
 import { resetStoreForTest, useStore } from '../store/store'
 import { StaleBundleBanner } from './StaleBundleBanner'
 import { resetStaleBundleForTest } from '../lib/staleBundle'
+import { setLangOverride } from '../lib/i18n'
 import type { DeployWhatsNew } from '../api/whatsNew'
 
 before(setupDom)
 afterEach(async () => {
   await unmountAll()
   resetStaleBundleForTest()
+  setLangOverride(null)
 })
 after(async () => {
   resetStoreForTest()
@@ -204,6 +206,125 @@ test('手機版面 CSS 置於畫面中間、限高 1/3、鍵盤開啟時跟隨 -
   assert.match(bannerBody, /padding:\s*12px 14px;/)
   assert.match(bannerBody, /max-height:\s*calc\(var\(--vvh, 100dvh\) \/ 3\);/)
   assert.match(phoneBlock, /:root\[data-kb-open='1'\]\s*\.stale-bundle-banner\s*\{[^}]*top:\s*calc\(var\(--vvh, 100dvh\) \/ 2\);/)
+})
+
+test('zh-TW fallback 顯示「翻譯」按鈕，點擊送 retry=1 呈現翻譯中／失敗／成功／上限拒絕', async () => {
+  serve('/assets/index-NEW.js')
+  const calls: Array<{ retry: boolean }> = []
+  let resolveRetry!: (v: DeployWhatsNew | null) => void
+  const fetcher = (_from: string | null, _lang: string, opts?: { retry?: boolean }) => {
+    const retry = Boolean(opts?.retry)
+    calls.push({ retry })
+    if (!retry) {
+      return Promise.resolve<DeployWhatsNew>({
+        from: 'a1b2c3d4e',
+        to: 'f5e6d7c8b',
+        lang: 'zh-TW',
+        source: 'fallback',
+        items: ['raw english one', 'raw english two', 'raw english three', 'raw english four'],
+        total: 6,
+        more: 2,
+      })
+    }
+    return new Promise<DeployWhatsNew | null>((r) => {
+      resolveRetry = r
+    })
+  }
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetcher} autoRetryDelayMs={60_000} />)
+  await openSocket()
+  await until(() => document.querySelector('.stale-bundle-translate') !== null)
+  const btn = document.querySelector<HTMLButtonElement>('.stale-bundle-translate')!
+  assert.equal(btn.textContent, '翻譯')
+  assert.equal(btn.disabled, false)
+
+  await click(btn)
+  assert.equal(btn.textContent, '翻譯中…')
+  assert.equal(btn.disabled, true)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].retry, true)
+
+  await act(async () => {
+    resolveRetry({
+      from: 'a1b2c3d4e',
+      to: 'f5e6d7c8b',
+      lang: 'zh-TW',
+      source: 'fallback',
+      items: ['raw english one', 'raw english two', 'raw english three', 'raw english four'],
+      total: 6,
+      more: 2,
+    })
+    await Promise.resolve()
+  })
+  await until(() => document.querySelector('.stale-bundle-translate')?.textContent === '翻譯失敗，再試一次')
+  assert.equal(document.querySelector<HTMLButtonElement>('.stale-bundle-translate')!.disabled, false)
+
+  await click(document.querySelector('.stale-bundle-translate')!)
+  await act(async () => {
+    resolveRetry({
+      from: 'a1b2c3d4e',
+      to: 'f5e6d7c8b',
+      lang: 'zh-TW',
+      source: 'fallback',
+      items: ['raw english one', 'raw english two', 'raw english three', 'raw english four'],
+      total: 6,
+      more: 2,
+      retryRefused: 'attempts_cap',
+    })
+    await Promise.resolve()
+  })
+  await until(() => document.querySelector('.stale-bundle-translate')?.textContent === '已達翻譯上限')
+  assert.equal(document.querySelector<HTMLButtonElement>('.stale-bundle-translate')!.disabled, true)
+})
+
+test('fallback 約 10 秒後自動再問一次並切回翻譯摘要；英文介面不顯示翻譯按鈕', async () => {
+  serve('/assets/index-NEW.js')
+  let count = 0
+  const fetcher = async (_from: string | null, lang: string, opts?: { retry?: boolean }): Promise<DeployWhatsNew> => {
+    count++
+    if (count === 1) {
+      return {
+        from: 'a1b2c3d4e',
+        to: 'f5e6d7c8b',
+        lang,
+        source: 'fallback',
+        items: ['raw english change'],
+        total: 1,
+        more: 0,
+      }
+    }
+    assert.equal(Boolean(opts?.retry), false)
+    return {
+      from: 'a1b2c3d4e',
+      to: 'f5e6d7c8b',
+      lang,
+      source: 'summary',
+      items: ['自動補回的中文摘要'],
+      total: 1,
+      more: 0,
+    }
+  }
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetcher} autoRetryDelayMs={25} />)
+  await openSocket()
+  await until(() => document.querySelector('.stale-bundle-translate') !== null)
+  await until(() => document.querySelector('.stale-bundle-list li')?.textContent === '自動補回的中文摘要')
+  assert.equal(document.querySelector('.stale-bundle-translate'), null)
+
+  await unmountAll()
+  resetStaleBundleForTest()
+  setLangOverride('en')
+  const enFallback = async (): Promise<DeployWhatsNew> => ({
+    from: 'a1b2c3d4e',
+    to: 'f5e6d7c8b',
+    lang: 'en',
+    source: 'fallback',
+    items: ['raw english change'],
+    total: 1,
+    more: 0,
+  })
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={enFallback} autoRetryDelayMs={60_000} />)
+  await openSocket()
+  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 1)
+  assert.equal(document.querySelector('.stale-bundle-translate'), null)
 })
 
 async function until(pred: () => boolean, ms = 2000) {

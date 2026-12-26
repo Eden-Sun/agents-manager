@@ -15,16 +15,16 @@ import (
 )
 
 type stubSummarizer struct {
-	fn    func(ctx context.Context, fromFull, toFull, lang string, subjects []string) ([]string, bool)
+	fn    func(ctx context.Context, fromFull, toFull, lang string, subjects []string, retry bool) ([]string, string, bool)
 	calls int
 }
 
-func (s *stubSummarizer) SummarizeWhatsNew(ctx context.Context, fromFull, toFull, lang string, subjects []string) ([]string, bool) {
+func (s *stubSummarizer) SummarizeWhatsNew(ctx context.Context, fromFull, toFull, lang string, subjects []string, retry bool) ([]string, string, bool) {
 	s.calls++
 	if s.fn != nil {
-		return s.fn(ctx, fromFull, toFull, lang, subjects)
+		return s.fn(ctx, fromFull, toFull, lang, subjects, retry)
 	}
-	return nil, false
+	return nil, "", false
 }
 
 var commitTick int
@@ -101,7 +101,7 @@ func TestRangeTwoDeploysBackAndFiltering(t *testing.T) {
 		RunningSHAFull: deploy3,
 	}
 
-	reply, err := svc.WhatsNew(context.Background(), deploy1[:9], "zh-TW")
+	reply, err := svc.WhatsNew(context.Background(), deploy1[:9], "zh-TW", false)
 	if err != nil {
 		t.Fatalf("WhatsNew(deploy1) err = %v", err)
 	}
@@ -126,7 +126,7 @@ func TestRangeTwoDeploysBackAndFiltering(t *testing.T) {
 		t.Errorf("total=%d more=%d, want 4/0", reply.Total, reply.More)
 	}
 
-	fallbackReply, err := svc.WhatsNew(context.Background(), "", "zh-TW")
+	fallbackReply, err := svc.WhatsNew(context.Background(), "", "zh-TW", false)
 	if err != nil {
 		t.Fatalf("WhatsNew(empty) err = %v", err)
 	}
@@ -134,14 +134,14 @@ func TestRangeTwoDeploysBackAndFiltering(t *testing.T) {
 		t.Fatalf("unknown from items = %#v, want 2 items from deploy2..deploy3", fallbackReply.Items)
 	}
 
-	_, err = svc.WhatsNew(context.Background(), sideCommit[:9], "zh-TW")
+	_, err = svc.WhatsNew(context.Background(), sideCommit[:9], "zh-TW", false)
 	var lc *ports.LcError
 	if !errors.As(err, &lc) || lc.Kind != ports.LcBad {
 		t.Fatalf("non-ancestor err = %v, want LcBad", err)
 	}
 
 	for _, bad := range []string{"abc", "not-a-hex-sha", "--option=1", strings.Repeat("a", 41), "123456g"} {
-		_, err = svc.WhatsNew(context.Background(), bad, "zh-TW")
+		_, err = svc.WhatsNew(context.Background(), bad, "zh-TW", false)
 		if !errors.As(err, &lc) || lc.Kind != ports.LcBad {
 			t.Errorf("bad sha %q err = %v, want LcBad", bad, err)
 		}
@@ -164,7 +164,7 @@ func TestFallbackCapAndHostileSubject(t *testing.T) {
 		RepoDir:        repo,
 		RunningSHAFull: head,
 	}
-	reply, err := svc.WhatsNew(context.Background(), base, "en")
+	reply, err := svc.WhatsNew(context.Background(), base, "en", false)
 	if err != nil {
 		t.Fatalf("WhatsNew err = %v", err)
 	}
@@ -176,21 +176,34 @@ func TestFallbackCapAndHostileSubject(t *testing.T) {
 	}
 
 	gotSubjects := []string{}
+	gotRetry := false
 	sum := &stubSummarizer{
-		fn: func(_ context.Context, _, _, _ string, subjects []string) ([]string, bool) {
+		fn: func(_ context.Context, _, _, _ string, subjects []string, retry bool) ([]string, string, bool) {
 			gotSubjects = append([]string(nil), subjects...)
-			return []string{"Safe summary line"}, true
+			gotRetry = retry
+			if retry {
+				return nil, "attempts_cap", false
+			}
+			return []string{"Safe summary line"}, "", true
 		},
 	}
 	svc.SetSummarizer(sum)
-	reply2, err := svc.WhatsNew(context.Background(), base, "en")
+	reply2, err := svc.WhatsNew(context.Background(), base, "en", false)
 	if err != nil {
 		t.Fatalf("WhatsNew with summarizer err = %v", err)
 	}
 	if reply2.Source != SourceSummary || len(reply2.Items) != 1 || reply2.Items[0] != "Safe summary line" || reply2.More != 0 {
 		t.Fatalf("summary reply = %#v", reply2)
 	}
-	if len(gotSubjects) != 7 {
-		t.Fatalf("summarizer received %d subjects, want 7", len(gotSubjects))
+	if len(gotSubjects) != 7 || gotRetry {
+		t.Fatalf("summarizer received %d subjects retry=%v, want 7/false", len(gotSubjects), gotRetry)
+	}
+
+	reply3, err := svc.WhatsNew(context.Background(), base, "zh-TW", true)
+	if err != nil {
+		t.Fatalf("WhatsNew retry err = %v", err)
+	}
+	if reply3.Source != SourceFallback || reply3.RetryRefused != "attempts_cap" || !gotRetry {
+		t.Fatalf("retry refused reply = %#v, gotRetry=%v", reply3, gotRetry)
 	}
 }
