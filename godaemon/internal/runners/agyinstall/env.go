@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"time"
 
@@ -48,7 +47,7 @@ func (r *Real) Run(ctx context.Context, fence ports.HostFence, script string, ti
 		}
 		return out, nil
 	}
-	res, err := r.exec.Exec(ports.WithExecOutputLimit(ports.WithExecBudget(ctx, timeout), math.MaxInt64), fence, "exec 2>&1\n"+script, nil)
+	res, err := r.exec.Exec(ports.WithExecBudget(ctx, timeout), fence, "exec 2>&1\n"+script, nil)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "", fmt.Errorf("超過 %d 秒沒結束，已中止", int64(timeout.Seconds()))
 	}
