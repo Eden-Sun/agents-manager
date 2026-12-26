@@ -274,6 +274,10 @@
   white-space: nowrap;
 }
 
+.q-win.soon {
+  color: var(--accent-ink);
+}
+
 .quota-hp.agy .q-win {
   margin-right: 2px;
 }

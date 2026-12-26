@@ -4,6 +4,7 @@ import { act, click, mount, setupDom, teardownDom, unmountAll } from '../testing
 import { resetStoreForTest, useStore } from '../store/store'
 import { StaleBundleBanner } from './StaleBundleBanner'
 import { resetStaleBundleForTest } from '../lib/staleBundle'
+import type { DeployWhatsNew } from '../api/whatsNew'
 
 before(setupDom)
 afterEach(async () => {
@@ -27,9 +28,11 @@ async function openSocket() {
   await act(() => useStore.setState({ socket: 'open' } as never))
 }
 
+const emptyWhatsNew = async (): Promise<DeployWhatsNew | null> => null
+
 test('換版：連上後跳橫幅；相同版不跳', async () => {
   serve('/assets/index-NEW.js')
-  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" />)
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" fetchWhatsNew={emptyWhatsNew} />)
   await openSocket()
   await until(() => document.querySelector('.stale-bundle-banner') !== null)
   assert.match(document.querySelector('.stale-bundle-banner')!.textContent ?? '', /請重新整理頁面/)
@@ -38,7 +41,7 @@ test('換版：連上後跳橫幅；相同版不跳', async () => {
 
 test('相同版不跳橫幅', async () => {
   serve('/assets/index-SAME.js')
-  await mount(<StaleBundleBanner loaded="/assets/index-SAME.js" />)
+  await mount(<StaleBundleBanner loaded="/assets/index-SAME.js" fetchWhatsNew={emptyWhatsNew} />)
   await openSocket()
   await new Promise((r) => setTimeout(r, 20))
   assert.equal(document.querySelector('.stale-bundle-banner'), null)
@@ -50,7 +53,7 @@ test('dev 模式（載入的不是 /assets/）跳過，不查', async () => {
     calls += 1
     return new Response('', { status: 200 })
   }) as typeof fetch
-  await mount(<StaleBundleBanner loaded={null} />)
+  await mount(<StaleBundleBanner loaded={null} fetchWhatsNew={emptyWhatsNew} />)
   await openSocket()
   await new Promise((r) => setTimeout(r, 20))
   assert.equal(calls, 0)
@@ -59,7 +62,7 @@ test('dev 模式（載入的不是 /assets/）跳過，不查', async () => {
 
 test('收起後同一版不再跳；30 秒內不重查', async () => {
   serve('/assets/index-NEW.js')
-  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" />)
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" fetchWhatsNew={emptyWhatsNew} />)
   await openSocket()
   await until(() => document.querySelector('.stale-bundle-banner') !== null)
   await click(document.querySelector('.stale-bundle-dismiss')!)
@@ -68,6 +71,120 @@ test('收起後同一版不再跳；30 秒內不重查', async () => {
   await act(() => useStore.setState({ socket: 'open' } as never))
   await new Promise((r) => setTimeout(r, 20))
   assert.equal(document.querySelector('.stale-bundle-banner'), null, '同一版不再跳')
+})
+
+test('橫幅立刻出現，不等摘要；摘要到達後以純文字顯示並保留 aria', async () => {
+  serve('/assets/index-NEW.js')
+  let resolveSummary!: (v: DeployWhatsNew | null) => void
+  let seenFrom: string | null = null
+  let seenLang = ''
+  const pending = (from: string | null, lang: string) => {
+    seenFrom = from
+    seenLang = lang
+    return new Promise<DeployWhatsNew | null>((r) => {
+      resolveSummary = r
+    })
+  }
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={pending} />)
+  await openSocket()
+  await until(() => document.querySelector('.stale-bundle-banner') !== null)
+  assert.equal(document.querySelector('.stale-bundle-text')?.getAttribute('role'), 'alert')
+  assert.equal(document.querySelector('.stale-bundle-whats-new')?.getAttribute('aria-live'), 'polite')
+  assert.equal(document.querySelectorAll('.stale-bundle-list li').length, 0)
+
+  await act(async () => {
+    resolveSummary({
+      from: 'a1b2c3d4e',
+      to: 'f5e6d7c8b',
+      lang: 'zh-TW',
+      source: 'fallback',
+      items: ['更新橫幅顯示重點', '<img src=x onerror=alert(1)>'],
+      total: 5,
+      more: 3,
+    })
+    await Promise.resolve()
+  })
+  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 3)
+  assert.equal(seenFrom, 'a1b2c3d4e')
+  assert.equal(seenLang, 'zh-TW')
+  assert.equal(document.querySelector('.stale-bundle-list img'), null)
+  const texts = [...document.querySelectorAll('.stale-bundle-list li')].map((el) => el.textContent)
+  assert.deepEqual(texts, ['更新橫幅顯示重點', '<img src=x onerror=alert(1)>', '還有 3 項'])
+})
+
+test('桌機寬度先顯示 3 行與「還有 N 項」，展開後變「收合」並可再折回', async () => {
+  serve('/assets/index-NEW.js')
+  const fetchList = async (): Promise<DeployWhatsNew> => ({
+    from: 'a1b2c3d4e',
+    to: 'f5e6d7c8b',
+    lang: 'zh-TW',
+    source: 'fallback',
+    items: ['第一項', '第二項', '第三項', '第四項', '第五項'],
+    total: 8,
+    more: 3,
+  })
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetchList} />)
+  await openSocket()
+  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 3)
+  const expandBtn = document.querySelector('.stale-bundle-expand')
+  assert.ok(expandBtn)
+  assert.equal(expandBtn.textContent, '還有 5 項')
+  assert.equal(expandBtn.getAttribute('aria-expanded'), 'false')
+
+  await click(expandBtn)
+  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 6)
+  const collapseBtn = document.querySelector('.stale-bundle-expand')
+  assert.ok(collapseBtn)
+  assert.equal(collapseBtn.textContent, '收合')
+  assert.equal(collapseBtn.getAttribute('aria-expanded'), 'true')
+  assert.equal(document.querySelector('.stale-bundle-more')?.textContent, '還有 3 項')
+
+  await click(collapseBtn)
+  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 3)
+  assert.equal(document.querySelector('.stale-bundle-expand')?.textContent, '還有 5 項')
+  assert.equal(document.querySelector('.stale-bundle-expand')?.getAttribute('aria-expanded'), 'false')
+})
+
+test('手機寬度先顯示 2 行與「還有 N 項」，點開後變「收合」並可再折回', async () => {
+  serve('/assets/index-NEW.js')
+  const origMatchMedia = window.matchMedia
+  window.matchMedia = ((query: string) =>
+    ({
+      matches: query.includes('640px'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }) as unknown as MediaQueryList) as typeof window.matchMedia
+  try {
+    const fetchList = async (): Promise<DeployWhatsNew> => ({
+      from: 'a1b2c3d4e',
+      to: 'f5e6d7c8b',
+      lang: 'zh-TW',
+      source: 'fallback',
+      items: ['第一項', '第二項', '第三項', '第四項'],
+      total: 6,
+      more: 2,
+    })
+    await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetchList} />)
+    await openSocket()
+    await until(() => document.querySelectorAll('.stale-bundle-list li').length === 2)
+    const expandBtn = document.querySelector('.stale-bundle-expand')
+    assert.ok(expandBtn)
+    assert.equal(expandBtn.textContent, '還有 4 項')
+    await click(expandBtn)
+    await until(() => document.querySelectorAll('.stale-bundle-list li').length === 5)
+    const collapseBtn = document.querySelector('.stale-bundle-expand')
+    assert.ok(collapseBtn)
+    assert.equal(collapseBtn.textContent, '收合')
+    assert.equal(collapseBtn.getAttribute('aria-expanded'), 'true')
+    assert.equal(document.querySelector('.stale-bundle-more')?.textContent, '還有 2 項')
+
+    await click(collapseBtn)
+    await until(() => document.querySelectorAll('.stale-bundle-list li').length === 2)
+    assert.equal(document.querySelector('.stale-bundle-expand')?.textContent, '還有 4 項')
+  } finally {
+    window.matchMedia = origMatchMedia
+  }
 })
 
 async function until(pred: () => boolean, ms = 2000) {

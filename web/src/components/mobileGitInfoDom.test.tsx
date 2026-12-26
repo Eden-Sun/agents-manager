@@ -15,7 +15,13 @@ after(async () => {
   await teardownDom()
 })
 
-const mock = sharedMock
+const mock = {
+  upload: (...args: Parameters<typeof sharedMock.upload>) => sharedMock.upload(...args),
+  request: (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
+    method === 'GET' && /\/bots\/[^/]+\/messages(?:\?|$)/.test(path)
+      ? Promise.resolve({ messages: [], has_more: false })
+      : sharedMock.request(method, path, body),
+}
 const gitBtn = () => document.querySelector<HTMLButtonElement>('.mobile-git-info')!
 
 function asPhone(): () => void {

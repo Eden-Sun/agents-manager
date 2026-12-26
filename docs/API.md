@@ -218,6 +218,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/claude-api/cap` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/claude-update/review` | User-only；一般 Bot → 403 `user_only`；已驗證 AGM role 可讀 |
 | GET | `/api/deploy/status` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`；含全域部署、工作中 Bot、repo 與 log 路徑 |
+| GET | `/api/deploy/whats-new` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`；查詢頁面舊版到執行中版本的更新摘要或清單（`?from=<sha>&lang=zh-TW\|en`） |
 | GET | `/api/drafts` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/fs/dirs` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/hosts/{name}/gh` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -2904,7 +2905,7 @@ row（`local_path`／`agent_path`／`host` 都已經定案），再真的寫檔�
 
 `POST /api/bots/{id}/prompt` 可由已驗證 bot principal 帶 `expect_result:true`；User principal 不可使用。同一來源、目標及 `client_request_id` 重送同一內容回相同 `request_id`，不同內容拒絕。回應除一般 prompt 欄位外帶 `request_id`；若請求已保存但尚未取得目標 turn，回 202、`delivery:pending`（確認不可投遞時為 `failed`）與空的 turn／message id，稍後對帳。shim 的 `--expect-result` 會輸出 `request_id=<id>`，可用 `--request-id` 指定重試鍵；`--timeout` 的單位是毫秒。目標回合終態的通知帶原 ID，送達與通知回合處理分開；忙碌時排隊，離線保留，不自動啟動。
 
-`GET /api/relay-requests?from=<bot-id>&active=1`（網頁「使用中的 worker」列）只回這顆 bot 派出去、還在進行中的列，`from` 必填（缺了 400 `active_requires_from`）。列為 `pending`、`delivered`，或 `notified` 且 `notified_at` 仍在後續追蹤窗口（`AM_RELAY_FOLLOWUP_SEC`，預設 7200 秒）內且 `followup.state=waiting` 且目標 run 正在 `working`；窗口外的 `notified` 不進 SQL 結果，也不算 followup（#2327，之前每列都跑一次 followup 查詢，lead 一顆 1153 筆時要 9.6 秒）；目標回合還是 `queued` 的 `delivered` 也算排隊。轉達鏈（#2333）：`from=<bot>&active=1` 另外納入「`origin_request_id` 往上最多 3 層（含直接上一層）其中有一層 `from_bot_id`＝該 bot」的列，也就是這顆 bot 派出去的工作被它交辦的人再轉給別人時，仍看得到那一棒；`open`、`to`、`from` 的一般查詢不納入。每列多 `phase`：`queued`（排隊中）、`blocked`（等回答：目標 run 的 `agent_status=blocked`）、`running`（執行中）。`open=1` 與其他查詢的範圍不變。
+`GET /api/relay-requests?from=<bot-id>&active=1`（網頁「使用中的 worker」列）只回這顆 bot 派出去、還在進行中的列，`from` 必填（缺了 400 `active_requires_from`）。列為 `pending`、`delivered`，或 `notified` 且 `notified_at` 仍在後續追蹤窗口（`AM_RELAY_FOLLOWUP_SEC`，預設 7200 秒）內且 `followup.state=waiting` 且目標 run 正在 `working`；窗口外的 `notified` 不進 SQL 結果，也不算 followup（#2327，之前每列都跑一次 followup 查詢，lead 一顆 1153 筆時要 9.6 秒）；目標回合還是 `queued` 的 `delivered` 也算排隊；`pending` 且目標回合已 `in_flight`：`delivery='ok'`（已貼上送出、只是還沒等到 delivery 驗證進 `delivered`）算執行中，目標 run `agent_status=blocked` 時算等回答；`delivery='unknown'` 時目標 run 正在 `working` 算執行中、`blocked` 算等回答、其他狀態算排隊；回合已被認領但還沒貼上（`delivery='pending'`）、回合還是 `queued` 或無回合都仍算排隊。轉達鏈（#2333）：`from=<bot>&active=1` 另外納入「`origin_request_id` 往上最多 3 層（含直接上一層）其中有一層 `from_bot_id`＝該 bot」的列，也就是這顆 bot 派出去的工作被它交辦的人再轉給別人時，仍看得到那一棒；`open`、`to`、`from` 的一般查詢不納入。每列多 `phase`：`queued`（排隊中）、`blocked`（等回答：目標 run 的 `agent_status=blocked`）、`running`（執行中）。`open=1` 與其他查詢的範圍不變。
 
 `GET /api/relay-requests?from=<bot-id>&to=<bot-id>&open=1` 查詢請求；bot principal 只能讀自己是來源或目標的列，`open=1` 限 `pending`／`delivered`。回應 `requests` 包含 id、來源與目標 bot、目標 run／turn、state、時間、attempts 與 error；`notice_turn_id` 可查通知的回合，`notified_at` 是送達證據，`processed_at` 是通知回合完成時間，兩者各自記錄。`state='answered'` 而第一則通知因目標背景工作未結束被延後（#2593）時該列多 `waiting_background:true`（其餘列為 `false`），最長延後 10 分鐘。
 
@@ -3276,6 +3277,10 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
   `running`＝現在有沒有部署在跑（`null`＝沒有）：`{kind:"requested",sha,requested_at}`（按過、kick 還沒吃到、正在建置或在等安全窗口）、`{kind:"lease",resource,owner,expires_at}`（有人握著 rebuild／restart 窗口）。
   `working`＝此刻 `working` 的 bot（`lease safety` 同一份判定，沒有排除任何人）。`kick_ready:false`＝裝好的 `bin/daemon-update-kick.sh` 不存在或還不認得立即模式。
   說不出落後多少（sha 是 `unknown`、不在 repo、讀不到 origin/main）時 `code_changed:false` 並帶 `error`。repo 是 daemon binary 往上第一個有 `.git` 與 `daemon/Cargo.toml` 的目錄（找不到退回 `~/project/agents-manager`）；每 5 分鐘最多在背景 `git fetch origin main` 一次，這一次的回應用 fetch 之前的 ref。
+- `GET /api/deploy/whats-new?from=<sha>&lang=<zh-TW|en>` → `{from,to,lang,source:"summary"|"fallback"|"empty",items:[string],total,more}`。
+  只供 User／網頁讀取；Bot（含 AGM role）回 403 `user_only`。
+  - `from`：頁面建置時寫入 `index.html` 的 `<meta name="am-build-sha">`（7～40 碼十六進位 sha）；必須是執行中版本的祖先（否則回 `400 bad_request`）。未提供或為 `unknown` 時，退回 `<data_dir>/last-deploy.json` 的 `previous.sha` 範圍。最多取 200 個非 merge commit，排除 docs／test／chore／ci-only 改動。
+  - 摘要沿用 `changelog_translate` 路徑（`claude-haiku-5-5`、共用每小時／並行上限與花費帳本），以 `(from, to, lang)` 寫檔快取於 `<data_dir>/deploy-whats-new/`，多個分頁同時開啟只花一次呼叫、失敗不自動重試。API 關閉、撞限、失敗或超過 8 秒未完成時，直接回傳去除 `fix(web):` 等前綴的純文字清單（最多 5 項＋`more` 計數）。
 - `POST /api/deploy/now {sha?}` → `{started:true,sha,short,live_sha,log_path,request_path}`。`sha` 是確認框上那顆（不帶＝當下的 origin/main）：部署的就是它，不是按下去那一刻的 HEAD。
   **只給 UI**：有效 Bot principal（`X-AM-Bot-Id`＋自己的 `X-AM-Bot-Token`）一律 `403 {"reason":"ui_only"}`；缺值、錯 token、非 UTF-8、只帶一半或跟 `X-AM-Token` 混帶的 Bot 標頭由 `/api` 中介層回 401，不能降級成使用者（#339、#556）。bot 要重建照 §18.10 申請核准。兩個 bot 標頭都沒帶時，共用 UI token 持有者依 #556 使用者裁示視為使用者；不做真人證明，接受本機／`allow_lan` 取得 UI token 的風險（使用者原話「沒關系lan開放」，[裁示留言](https://github.com/Eden-Sun/agents-manager/issues/556#issuecomment-5833272486)）。
   做的事：**不開核准單**（使用者 2026-09-29），只寫 `supervisor/AGM/daemon-update.now.json`（`{sha,live_sha,requested_at,requested_by}`），再 `launchctl kickstart gui/<uid>/com.agm.daemon-update`（Linux：`systemctl --user start --no-block com.agm.daemon-update.service`）；留一筆 `deploy_now` note。kick 讀到就部署那顆 sha、不等 `ubuntu-ci`，做完刪檔。

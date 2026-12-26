@@ -117,6 +117,7 @@ const dict: Dict = {
   '{name} 這一格是沿用的讀數——這幾次的狀態列沒有帶它，數字不一定是現況': '{name} carried over reading—recent status bars did not include it, numbers may not reflect current state',
   '舊': 'stale',
   '{name} 還有 {back} 重置': '{name} resets in {back}',
+  '5h 還有 {m} 分重置': '5h resets in {m} min',
   '{name} 額度，刻度 {days} 天，剩餘 {pct}%，還有 {back} 重置': '{name} quota, {days}-day scale, {pct}% left, resets in {back}',
   '{win} {pct}%（還有 {back} 重置）': '{win} {pct}% (resets in {back})',
   '{label}：{detail}': '{label}: {detail}',

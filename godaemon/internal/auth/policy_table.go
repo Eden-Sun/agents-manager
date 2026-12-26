@@ -52,6 +52,7 @@ var botRoutePolicies = []routePolicy{
 	{"GET", "/api/changelog/translation", policyUserOnly},
 	{"POST", "/api/changelog/translation", policyUserOnly},
 	{"GET", "/api/deploy/status", policyUserOnly},
+	{"GET", "/api/deploy/whats-new", policyUserOnly},
 	{"POST", "/api/deploy/wait/escalate", policyUserOnly},
 	{"POST", "/api/deploy/wait/dismiss", policyUserOnly},
 	{"GET", "/api/drafts", policyUserOnly},

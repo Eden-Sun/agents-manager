@@ -19,7 +19,7 @@ afterEach(async () => {
 after(teardownDom)
 
 test('手動展開的超長訊息仍不進 Markdown 快取', async () => {
-  const text = '**字** '.repeat(4_200)
+  const text = `**字** ${'字'.repeat(20_500)}`
   assert.ok(text.length > 20_000 && text.length < 50_000)
   const root = await mount(<SafeMarkdown text={text} botId="b1" />)
   assert.equal(markdownCacheStats().size, 0, '預設純文字不能解析或快取')

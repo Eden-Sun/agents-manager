@@ -14,6 +14,11 @@ export function loadedMainScript(doc: Pick<Document, 'querySelector'>): string |
   return el?.getAttribute('src') ?? null
 }
 
+export function loadedBuildSha(doc: Pick<Document, 'querySelector'>): string | null {
+  const raw = doc.querySelector('meta[name="am-build-sha"]')?.getAttribute('content')?.trim() ?? ''
+  return /^[0-9a-f]{7,40}$/i.test(raw) ? raw : null
+}
+
 export function isStaleBundle(loaded: string | null, served: string | null): boolean {
   return loaded !== null && served !== null && loaded !== served
 }

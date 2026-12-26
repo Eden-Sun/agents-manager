@@ -42,6 +42,7 @@ GET /api/claude-api/settings access=user+bot child=to_rust group=ai-api bot=user
 GET /api/claude-update/review access=user+bot child=to_rust group=ai-api bot=user_or_agm
 GET /api/codex/stop-hook access=user+bot child=refused group=misc-writes bot=user_only
 GET /api/deploy/status access=user+bot child=refused group=deploy bot=user_only
+GET /api/deploy/whats-new access=user+bot child=refused group=deploy bot=user_only
 GET /api/drafts access=user child=refused bot=user_only
 GET /api/fs/dirs access=user+bot child=refused group=misc bot=user_only
 GET /api/gemini-api/balance access=user child=to_rust group=ai-api bot=user_only

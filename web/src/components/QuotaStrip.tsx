@@ -38,7 +38,7 @@ import { useAgyMissing } from './agyInstallState'
 import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft } from '../lib/resetCredits'
 import { fmtLeft, fmtLeftLong, msUntil } from '../lib/quotaReset'
 import { timeMark } from '../lib/quotaTimeMark'
-import { scaledFillPct, scaledWindowName, windowScale, type QuotaScaleUnit } from '../lib/quotaScale'
+import { fiveHourSoonMinutes, scaledFillPct, scaledWindowName, windowScale, type QuotaScaleUnit } from '../lib/quotaScale'
 import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import './quotaLimitHit.css'
 import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
@@ -396,6 +396,10 @@ function TimeMark({ at }: { at: number | null }) {
   return at === null ? null : <i className="quota-bar-mark" aria-hidden="true" style={{ left: `${at}%` }} />
 }
 
+function soonDesc(min: number, t: ReturnType<typeof useT>): string {
+  return t('5h 還有 {m} 分重置', { m: min })
+}
+
 function scaleDesc(name: string, pct: number, left: number, unit: QuotaScaleUnit, t: ReturnType<typeof useT>): string {
   return t('{name} 額度，刻度 {days} 天，剩餘 {pct}%，還有 {back} 重置', {
     name,
@@ -464,13 +468,14 @@ function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
   const lv = stripLevel(spec.pct)
   const usedUp = spec.text === undefined && spec.pct !== null && (spec.pct === 0 || spec.blocked)
   const scale = !usedUp && spec.text === undefined && spec.pct !== null ? windowScale(spec.name, spec.resetsAt, now) : null
-  const shownLabel = scale?.unit && (spec.name === '7d' || spec.name === '週') ? scale.unit : spec.label
+  const soonMin = !usedUp && spec.text === undefined && spec.pct !== null ? fiveHourSoonMinutes(spec.name, spec.resetsAt, now) : null
+  const shownLabel = soonMin !== null ? `${soonMin}m` : scale?.unit && (spec.name === '7d' || spec.name === '週') ? scale.unit : spec.label
   const shortEn = lang === 'en'
   const longUsedUp = usedUp && shortEn ? usedUpText(spec.resetsAt, now, t) : null
   const rowTitle = longUsedUp ? (spec.title ? `${longUsedUp} · ${spec.title}` : longUsedUp) : spec.title
   return (
     <span className={`q-row ${lv}`} title={rowTitle}>
-      <span className="q-win">
+      <span className={`q-win${soonMin !== null ? ' soon' : ''}`}>
         {shownLabel}
         {spec.staleAt ? <StaleWindowMark at={spec.staleAt} name={spec.name} now={now} /> : null}
       </span>
@@ -620,6 +625,8 @@ function Gauge({
     if (!pw) return null
     const left = msUntil(pw.window.resets_at, now)
     if (left !== null && left > 0 && pw.pct > 0 && !blocked) {
+      const soonMin = fiveHourSoonMinutes(name, pw.window.resets_at, now)
+      if (soonMin !== null) return soonDesc(soonMin, t)
       const sc = windowScale(name, pw.window.resets_at, now)
       if (sc.unit) return scaleDesc(name, pw.pct, left, sc.unit, t)
     }
@@ -632,12 +639,16 @@ function Gauge({
   const uncapped = noFiveHourCap(entry.kind, q)
   const rowTitleFor = (w: WindowBar, blocked: boolean): string | undefined => {
     const left = msUntil(w.resetsAt, now)
-    const sc = w.pct !== null && w.pct > 0 && !blocked ? windowScale(w.name, w.resetsAt, now) : null
+    const active = w.pct !== null && w.pct > 0 && !blocked
+    const soonMin = active ? fiveHourSoonMinutes(w.name, w.resetsAt, now) : null
+    const sc = active ? windowScale(w.name, w.resetsAt, now) : null
     const timePart =
       left !== null
-        ? sc?.unit && w.pct !== null
-          ? scaleDesc(windowText(w.name, t), w.pct, left, sc.unit, t)
-          : t('{name} 還有 {back} 重置', { name: windowText(w.name, t), back: fmtLeft(left) })
+        ? soonMin !== null
+          ? soonDesc(soonMin, t)
+          : sc?.unit && w.pct !== null
+            ? scaleDesc(windowText(w.name, t), w.pct, left, sc.unit, t)
+            : t('{name} 還有 {back} 重置', { name: windowText(w.name, t), back: fmtLeft(left) })
         : null
     if (w.name === 'Ar') {
       return timePart
@@ -712,9 +723,11 @@ function Gauge({
     .filter((r) => !(pairPool && (r.name === '5h' || r.name === '7d')) && timeMark(r.name, r.resetsAt, now) !== null)
     .map((r) => {
       const left = msUntil(r.resetsAt, now) ?? 0
-      const sc = r.pct !== null && r.pct > 0 && !r.blocked ? windowScale(r.name, r.resetsAt, now) : null
+      const active = r.pct !== null && r.pct > 0 && !r.blocked
+      const soonMin = active ? fiveHourSoonMinutes(r.name, r.resetsAt, now) : null
+      const sc = active ? windowScale(r.name, r.resetsAt, now) : null
       const name = windowText(r.name as WindowName, t)
-      return poolSep + (sc?.unit && r.pct !== null ? scaleDesc(name, r.pct, left, sc.unit, t) : t('{name} 還有 {back} 重置', { name, back: fmtLeft(left) }))
+      return poolSep + (soonMin !== null ? soonDesc(soonMin, t) : sc?.unit && r.pct !== null ? scaleDesc(name, r.pct, left, sc.unit, t) : t('{name} 還有 {back} 重置', { name, back: fmtLeft(left) }))
     })
     .join('')
   const accessibleTitle = `${focused ? t('目前選取的 {title}', { title: withOff }) : withOff}${timeLeft}${poolAccessible}`

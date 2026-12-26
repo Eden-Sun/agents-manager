@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DAY_MS, FIVE_HOUR_MS, THREE_DAYS_MS, WEEK_MS, scaledFillPct, scaledWindowName, windowScale } from './quotaScale'
+import { DAY_MS, FIVE_HOUR_MS, HOUR_MS, THREE_DAYS_MS, WEEK_MS, fiveHourSoonMinutes, scaledFillPct, scaledWindowName, windowScale } from './quotaScale'
 
 const NOW = Date.parse('2026-12-26T00:00:00.000Z')
 const at = (ms: number) => new Date(NOW + ms).toISOString()
@@ -99,4 +99,20 @@ test('scaledWindowName renames 7d and 週 only', () => {
   assert.equal(scaledWindowName('Fable', '1d'), 'Fable')
   assert.equal(scaledWindowName('Ar', '1d'), 'Ar')
   assert.equal(scaledWindowName('5h', null), '5h')
+})
+
+test('fiveHourSoonMinutes: under 60m returns 1..59, at or above 60m or <=0 or non-5h returns null', () => {
+  const MIN = 60_000
+  assert.equal(fiveHourSoonMinutes('5h', at(61 * MIN), NOW), null)
+  assert.equal(fiveHourSoonMinutes('5h', at(HOUR_MS), NOW), null)
+  assert.equal(fiveHourSoonMinutes('5h', at(59 * MIN + 59_000), NOW), 59)
+  assert.equal(fiveHourSoonMinutes('5h', at(59 * MIN), NOW), 59)
+  assert.equal(fiveHourSoonMinutes('5h', at(12 * MIN), NOW), 12)
+  assert.equal(fiveHourSoonMinutes('5h', at(MIN), NOW), 1)
+  assert.equal(fiveHourSoonMinutes('5h', at(20_000), NOW), 1)
+  assert.equal(fiveHourSoonMinutes('5h', at(0), NOW), null)
+  assert.equal(fiveHourSoonMinutes('5h', at(-MIN), NOW), null)
+  assert.equal(fiveHourSoonMinutes('5h', null, NOW), null)
+  assert.equal(fiveHourSoonMinutes('5h', 'bad', NOW), null)
+  assert.equal(fiveHourSoonMinutes('7d', at(12 * MIN), NOW), null)
 })

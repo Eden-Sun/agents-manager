@@ -42,23 +42,35 @@ func ago(d time.Duration) string { return time.Now().UTC().Add(-d).Format("2006-
 func TestActivePhaseFollowsTheTargetLampAndTurnQueue(t *testing.T) {
 	s := func(v string) *string { return &v }
 	for _, c := range []struct {
-		state       string
-		turn, agent *string
-		waiting     bool
-		want        string
+		state                 string
+		turn, delivery, agent *string
+		waiting               bool
+		want                  string
 	}{
-		{"pending", nil, nil, false, "queued"},
-		{"delivered", s("queued"), s("idle"), false, "queued"},
-		{"delivered", s("queued"), s("blocked"), false, "queued"},
-		{"delivered", s("in_flight"), s("blocked"), false, "blocked"},
-		{"delivered", s("in_flight"), s("working"), false, "running"},
-		{"delivered", s("in_flight"), s("idle"), false, "running"},
-		{"notified", s("completed"), s("working"), true, "running"},
-		{"notified", s("completed"), s("idle"), true, ""},
-		{"notified", s("completed"), s("working"), false, ""},
-		{"answered", nil, nil, false, ""},
+		{"pending", nil, nil, nil, false, "queued"},
+		{"pending", s("queued"), nil, s("working"), false, "queued"},
+		{"pending", s("in_flight"), s("pending"), s("working"), false, "queued"},
+		{"pending", s("in_flight"), nil, s("working"), false, "queued"},
+		{"pending", s("in_flight"), s("ok"), s("working"), false, "running"},
+		{"pending", s("in_flight"), s("ok"), s("idle"), false, "running"},
+		{"pending", s("in_flight"), s("ok"), nil, false, "running"},
+		{"pending", s("in_flight"), s("ok"), s("blocked"), false, "blocked"},
+		{"pending", s("in_flight"), s("pending"), s("blocked"), false, "queued"},
+		{"pending", s("in_flight"), s("unknown"), s("working"), false, "running"},
+		{"pending", s("in_flight"), s("unknown"), s("blocked"), false, "blocked"},
+		{"pending", s("in_flight"), s("unknown"), s("idle"), false, "queued"},
+		{"pending", s("in_flight"), s("unknown"), nil, false, "queued"},
+		{"delivered", s("queued"), nil, s("idle"), false, "queued"},
+		{"delivered", s("queued"), nil, s("blocked"), false, "queued"},
+		{"delivered", s("in_flight"), s("pending"), s("blocked"), false, "blocked"},
+		{"delivered", s("in_flight"), s("pending"), s("working"), false, "running"},
+		{"delivered", s("in_flight"), s("pending"), s("idle"), false, "running"},
+		{"notified", s("completed"), s("ok"), s("working"), true, "running"},
+		{"notified", s("completed"), s("ok"), s("idle"), true, ""},
+		{"notified", s("completed"), s("ok"), s("working"), false, ""},
+		{"answered", nil, nil, nil, false, ""},
 	} {
-		got := activePhase(c.state, c.turn, c.agent, c.waiting)
+		got := activePhase(c.state, c.turn, c.delivery, c.agent, c.waiting)
 		if (got == nil) != (c.want == "") || (got != nil && *got != c.want) {
 			t.Fatalf("%+v: %v", c, got)
 		}
@@ -141,6 +153,49 @@ func TestActiveListLampsADeliveredRequestByTheTargetRun(t *testing.T) {
 	}
 }
 
+func TestActivePendingPhaseFollowsTurnDelivery(t *testing.T) {
+	e := resolveEnv(t)
+	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('exe', 'p', 'exe', 'claude', 'x', 't')")
+	for _, b := range []string{"b", "cx", "api", "exe"} {
+		e.exec(t, "INSERT INTO conversations (id, bot_id, created_at) VALUES (?, ?, 't')", "conv-p"+b, b)
+	}
+	cases := []struct {
+		turn, delivery, agent, phase string
+	}{
+		{"in_flight", "pending", "working", "queued"},
+		{"in_flight", "ok", "working", "running"},
+		{"in_flight", "ok", "blocked", "blocked"},
+		{"in_flight", "pending", "blocked", "queued"},
+	}
+	targets := []string{"b", "cx", "api", "exe"}
+	deliveries := []string{"'pending'", "'ok'", "'ok'", "'pending'"}
+	for i, c := range cases {
+		id := string(rune('p' + i))
+		e.exec(t, "INSERT INTO runs(id,bot_id,state,agent_status,pane_id,agent_name,started_at) VALUES(?,?,'running',?,?,?,'t')", "run-p"+id, targets[i], c.agent, "pane-p"+id, "lamp-p"+id)
+		e.exec(t, "INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES(?,?,?,'external',?,"+deliveries[i]+",?)", "turn-p"+id, "conv-p"+targets[i], "run-p"+id, c.turn, "2026-12-05T0"+string(rune('1'+i))+":00:00.000Z")
+		e.request(t, "req-p"+id, "plain", targets[i], "pending", "x", "to_run_id='run-p"+id+"', to_turn_id='turn-p"+id+"'")
+	}
+	rows := e.requests(t, "?active=1&from=plain", asPlain)
+	if len(rows) != 4 {
+		t.Fatalf("%v", rows)
+	}
+	for i, c := range cases {
+		id := "req-p" + string(rune('p'+i))
+		found := false
+		for _, r := range rows {
+			if r["id"] == id {
+				found = true
+				if r["phase"] != c.phase {
+					t.Fatalf("%s: %v", id, r)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("missing %s: %v", id, rows)
+		}
+	}
+}
+
 func TestActiveRowsLeaveOutNotifiedPastTheFollowupWindow(t *testing.T) {
 	e := resolveEnv(t)
 	old := ago(3 * time.Hour)
@@ -208,7 +263,7 @@ func TestRelayRequestRowsCarryEveryRustField(t *testing.T) {
 func TestRelayRequestsSQLIsRustsWordForWord(t *testing.T) {
 	for name, drifted := range map[string]bool{
 		"via_chain":   relayViaChain != "EXISTS(SELECT 1 FROM chain c JOIN relay_requests p ON p.id=c.anc_id WHERE c.child_id=r.id AND p.from_bot_id=?)",
-		"rows_head":   relayRowsHead != "WITH RECURSIVE chain(child_id,anc_id,depth) AS (SELECT id,origin_request_id,1 FROM relay_requests WHERE origin_request_id IS NOT NULL UNION ALL SELECT c.child_id,p.origin_request_id,c.depth+1 FROM chain c JOIN relay_requests p ON p.id=c.anc_id WHERE p.origin_request_id IS NOT NULL AND c.depth<3) SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,rn.agent_status AS run_agent_status,(SELECT p.from_bot_id FROM relay_requests p WHERE p.id=r.origin_request_id) AS origin_from_bot_id FROM relay_requests r LEFT JOIN turns t ON t.id=r.to_turn_id LEFT JOIN runs rn ON rn.id=r.to_run_id WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND ",
+		"rows_head":   relayRowsHead != "WITH RECURSIVE chain(child_id,anc_id,depth) AS (SELECT id,origin_request_id,1 FROM relay_requests WHERE origin_request_id IS NOT NULL UNION ALL SELECT c.child_id,p.origin_request_id,c.depth+1 FROM chain c JOIN relay_requests p ON p.id=c.anc_id WHERE p.origin_request_id IS NOT NULL AND c.depth<3) SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,t.delivery AS turn_delivery,rn.agent_status AS run_agent_status,(SELECT p.from_bot_id FROM relay_requests p WHERE p.id=r.origin_request_id) AS origin_from_bot_id FROM relay_requests r LEFT JOIN turns t ON t.id=r.to_turn_id LEFT JOIN runs rn ON rn.id=r.to_run_id WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND ",
 		"rows_from":   relayRowsFrom != ")) AND (? IS NULL OR r.from_bot_id=? OR (?=1 AND ",
 		"rows_to":     relayRowsTo != ")) AND (? IS NULL OR r.to_bot_id=?) AND (?=0 OR r.state IN ('pending','delivered')) AND (?=0 OR (r.state IN ('pending','delivered') OR (r.state='notified' AND ",
 		"rows_tail":   relayRowsTail != ">=?))) ORDER BY r.created_at DESC",
