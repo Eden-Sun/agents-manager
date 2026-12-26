@@ -342,6 +342,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     '不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。',
   )
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
+  assert.equal(voiceCallEndedMessage('bad_audio', t), '手機送來的聲音資料不正常，通話已結束。可以直接重撥。')
 })
 
 test('背景工作：確認後才帶使用者看到的數量重撥，數量變多會再問一次，取消不撥號', async () => {
