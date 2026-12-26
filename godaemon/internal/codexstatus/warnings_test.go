@@ -15,6 +15,8 @@ func TestTheWarningCountIsReadFromBothBottomRowLayouts(t *testing.T) {
 		"short":       {"› \n\n  ← for agents   ⚠ 2 · f2\n", 2, true},
 		"shortest":    {"› \n\n           ⚠ 3\n", 3, true},
 		"gone":        {"› \n\n" + model + "\n", 0, true},
+		"esc hint":    {"› \n\n" + model + "\n  esc again to edit previous message\n", 0, false},
+		"slash menu":  {"› /\n\n  /model     choose a model\n  /review    review changes\n", 0, false},
 		"quoted":      {"• ⚠ 7 warnings · f2 to view\n\n› \n\n" + model + "\n", 0, true},
 		"no composer": {"  Warnings · 1 of 2 · Startup\n  ⚠ 7 warnings · f2 to view\n", 0, false},
 	} {

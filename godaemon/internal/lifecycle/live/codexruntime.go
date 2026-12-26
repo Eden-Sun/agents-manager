@@ -413,19 +413,23 @@ func (r *Runtime) RecordFooterFromScreen(ctx context.Context, runID, screen stri
 	if err != nil || run == nil {
 		return false
 	}
-	statusJSON, err := footerStatus(run.StatusJSON, footer, ok, warnings, composerSeen)
-	if err != nil {
-		return false
-	}
 	line := run.StatusLine
 	if ok {
 		line = &footer.Line
 	}
-	if sameOptString(run.StatusLine, line) && sameOptString(run.StatusJSON, statusJSON) {
+	if next, err := footerStatus(run.StatusJSON, footer, ok, warnings, composerSeen); err != nil || sameOptString(run.StatusLine, line) && sameOptString(run.StatusJSON, next) {
 		return false
 	}
 	err = r.store.Write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, "UPDATE runs SET status_line = ?, status_json = ? WHERE id = ?", line, statusJSON, runID)
+		held, err := db.Fetch[db.Run](ctx, q, runID)
+		if err != nil || held == nil {
+			return err
+		}
+		next, err := footerStatus(held.StatusJSON, footer, ok, warnings, composerSeen)
+		if err != nil {
+			return err
+		}
+		_, err = q.ExecContext(ctx, "UPDATE runs SET status_line = ?, status_json = ? WHERE id = ?", line, next, runID)
 		return err
 	})
 	if err != nil {

@@ -68,19 +68,26 @@ func WarningCount(screen string) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	count := 0
+	count, warned, normal := 0, false, false
 	from := composer.CodexBoundary(lines, at)
 	for i := at + 1; from >= len(lines) && i < len(lines); i++ {
 		if strings.TrimSpace(composer.StripANSI(lines[i])) == "" {
 			from = i
 		}
 	}
+	last := ""
 	for _, raw := range lines[min(from, len(lines)):] {
-		if _, n, ok := splitWarning(strings.TrimSpace(composer.StripANSI(raw))); ok {
-			count = n
+		row := strings.TrimSpace(composer.StripANSI(raw))
+		if head, n, ok := splitWarning(row); ok {
+			count, warned, row = n, true, head
 		}
+		if row == "" {
+			continue
+		}
+		last = row
+		normal = normal || strings.Contains(row, "for shortcuts") || strings.HasPrefix(row, "← for agents")
 	}
-	return count, true
+	return count, warned || normal || isModelRow(last)
 }
 
 func allASCIIDigits(s string) bool {

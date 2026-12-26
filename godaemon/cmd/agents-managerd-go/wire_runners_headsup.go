@@ -20,8 +20,8 @@ func (c *core) captureIdleHeadsUp(ctx context.Context, runID, screen string) {
 	}); err != nil || run == nil {
 		return
 	}
-	guard, err := c.rt.BotLock.LockBot(ctx, run.BotID)
-	if err != nil {
+	guard, ok := c.rt.BotLock.TryLockBot(run.BotID)
+	if !ok {
 		return
 	}
 	defer guard.Unlock()

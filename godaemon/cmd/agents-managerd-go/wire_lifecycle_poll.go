@@ -94,7 +94,7 @@ func wireLifecyclePoll(c *core) error {
 	w.messages = msgs
 	w.banners = limitbanner.NewTable()
 	w.headsUp = &poller.HeadsUpRows{}
-	w.warnings = &codexwarnings.Reader{Sleep: c.rt.Clock.Sleep}
+	w.warnings = &codexwarnings.Reader{Sleep: c.rt.Clock.Sleep, Now: c.rt.Clock.Now, Memory: warningsMemory{c}}
 	w.codexIdle = poller.NewCodexIdleBinds()
 	w.agyBusy = agybusy.New(c.store, c.rt.Clock, pollHeld{c})
 	w.probes = probews.New(c.rt.Clock, c.rt.LocalFS)

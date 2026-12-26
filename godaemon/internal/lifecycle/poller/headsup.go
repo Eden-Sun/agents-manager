@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,7 +13,18 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-const headsUpShortWindow = 5 * time.Hour
+const (
+	headsUpShortWindow = 5 * time.Hour
+	warningLookBack    = 7 * 24 * time.Hour
+)
+
+func (d NoticeDeps) ago(age time.Duration) string {
+	now := time.Now
+	if d.Now != nil {
+		now = d.Now
+	}
+	return now().Add(-age).UTC().Format("2006-01-02T15:04:05.000Z")
+}
 
 type HeadsUpRows struct {
 	mu sync.Mutex
@@ -59,14 +71,10 @@ func recordHeadsUp(ctx context.Context, d NoticeDeps, bot db.Bot, run db.Run, co
 	if _, live := composer.CodexComposerRow(composer.Lines(text)); !live {
 		return nil
 	}
-	now := time.Now
-	if d.Now != nil {
-		now = d.Now
-	}
 	for _, notice := range d.HeadsUp.appeared(ports.BotID(bot.ID), run.ID, screen.CodexHeadsUpRows(text)) {
 		since := run.StartedAt
 		if label, ok := screen.CodexHeadsUpWindow(notice); ok && label == "5h" {
-			since = max(since, now().Add(-headsUpShortWindow).UTC().Format("2006-01-02T15:04:05.000Z"))
+			since = max(since, d.ago(headsUpShortWindow))
 		}
 		if err := insertNoticeOnce(ctx, d, bot, conv, notice, since); err != nil {
 			return err
@@ -99,7 +107,11 @@ func RecordCodexWarnings(ctx context.Context, d NoticeDeps, bot db.Bot, run db.R
 		return err
 	}
 	for _, text := range entries {
-		if err := insertNoticeOnce(ctx, d, bot, conv, "⚠ "+text, run.StartedAt); err != nil {
+		notice, since := "⚠ "+text, d.ago(warningLookBack)
+		if strings.HasPrefix(notice, "⚠ Heads up, ") {
+			since = run.StartedAt
+		}
+		if err := insertNoticeOnce(ctx, d, bot, conv, notice, since); err != nil {
 			return err
 		}
 	}
