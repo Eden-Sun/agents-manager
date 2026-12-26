@@ -164,6 +164,23 @@ function hitZeroWindow(q: KindQuota | null | undefined, buckets: string[], now: 
   return { until }
 }
 
+function poolHitZeroDrawn(q: KindQuota | null | undefined, pool: ClaudeGptPool | null, label: string, now: number): boolean {
+  if (!pool) return false
+  const pb = poolBuckets(label)
+  if (pool.notStarted) return Boolean(hitZeroWindow(q, pb.five, now))
+  return Boolean((pool.five && hitZeroWindow(q, pb.five, now)) || (pool.week && hitZeroWindow(q, pb.week, now)))
+}
+
+function windowHitZeroDrawn(q: KindQuota | null | undefined, w: QuotaWindow | null | undefined, win: WindowName, now: number): boolean {
+  return remaining(w) !== null && Boolean(hitZeroWindow(q, bucketsForWin(win), now))
+}
+
+function zeroHitTitle(hz: { until: string | null } | null, effReset: string | null | undefined, message: string | undefined, t: ReturnType<typeof useT>): string | undefined {
+  const base = effReset ? t('重置時刻 {time}', { time: fmtTime(effReset) }) : ''
+  const msg = hz ? limitHitMessage(message ?? '') : ''
+  return [base, msg].filter(Boolean).join('\n') || undefined
+}
+
 function blockedNote(hit: QuotaLimitHit | null | undefined, buckets: string[], perModel: boolean, until: string | null, now: number, t: ReturnType<typeof useT>): string | null {
   if (!hit) return null
   const left = msUntil(until, now)
@@ -1105,6 +1122,7 @@ function PopPool({
   const qLike = { limit_hit: limitHit } as KindQuota
   const pb = poolBuckets(label)
   if (pool.notStarted) {
+    const hzFive = hitZeroWindow(qLike, pb.five, now)
     return (
       <div className={`quota-pop-line quota-pool-line${exhausted ? ' pool-exhausted' : ''}`} title={title}>
         <span className="quota-win">
@@ -1113,8 +1131,8 @@ function PopPool({
           </span>
           {label}
         </span>
-        <Bar pct={hitZeroWindow(qLike, pb.five, now) ? 0 : pool.pct} hit={limitHitFor(qLike, pb.five)} />
-        <span className="quota-reset">
+        <Bar pct={hzFive ? 0 : pool.pct} hit={limitHitFor(qLike, pb.five)} />
+        <span className="quota-reset" title={zeroHitTitle(hzFive, null, limitHit?.message, t)}>
           <span className="quota-ico" aria-hidden="true">
             ↻
           </span>
@@ -1154,7 +1172,7 @@ function PopPool({
               <span className="quota-pool-tag">{shownTag}</span>
             </span>
             <Bar pct={hz ? 0 : p.pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
-            <span className="quota-reset" title={effReset ? t('重置時刻 {time}', { time: fmtTime(effReset) }) : undefined}>
+            <span className="quota-reset" title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
               <span className="quota-ico" aria-hidden="true">
                 ↻
               </span>
@@ -1216,7 +1234,7 @@ function PopWindow({
       </span>
       <Bar pct={hz ? 0 : pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
       {}
-      <span className="quota-reset" title={effReset ? t('重置時刻 {time}', { time: fmtTime(effReset) }) : undefined}>
+      <span className="quota-reset" title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
         <span className="quota-ico" aria-hidden="true">
           ↻
         </span>
@@ -1263,6 +1281,15 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
     !agyMissing &&
     known &&
     (five !== null || seven !== null || fable !== null || (entry.kind === 'agy' && (remaining(q?.argon_weekly) !== null || pool !== null)))
+  const hitZeroDrawn =
+    entry.kind === 'agy'
+      ? (pairPool
+          ? poolHitZeroDrawn(q, pairPool, 'G', now)
+          : windowHitZeroDrawn(q, q?.five_hour, '5h', now) || windowHitZeroDrawn(q, q?.seven_day, '7d', now)) ||
+        poolHitZeroDrawn(q, pool, 'C', now)
+      : (!noFiveHourCap(entry.kind, q) && windowHitZeroDrawn(q, q?.five_hour, '5h', now)) ||
+        windowHitZeroDrawn(q, q?.seven_day, '7d', now) ||
+        windowHitZeroDrawn(q, q?.fable, 'F', now)
 
   return (
     <div className={`quota-pop-row${exhausted ? ' exhausted' : ''}${pinned ? ' pinned' : ''}`}>
@@ -1365,7 +1392,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
                 ].filter((x): x is string => x !== null).join('\n')}
               />
             ) : null}
-            <PopLimitHit hit={q?.limit_hit} />
+            <PopLimitHit hit={hitZeroDrawn ? null : q?.limit_hit} />
           </>
         ) : (
         <>
@@ -1385,7 +1412,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
           )}
           <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
           <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
-          <PopLimitHit hit={q?.limit_hit} />
+          <PopLimitHit hit={hitZeroDrawn ? null : q?.limit_hit} />
           <PopResetCredits credits={q?.reset_credits} now={now} />
         </>
         )

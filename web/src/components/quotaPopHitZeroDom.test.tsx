@@ -79,7 +79,7 @@ it('agy G 週窗被點名撞限：面板 0%、倒數一行、沒有第二行用�
   await mountWith({
     agy: agyQuota({
       seven_day: { used_pct: 98.78, resets_at: resets, observed_at: null },
-      limit_hit: { message: 'hit', bucket: 'gemini_weekly', until: new Date(Date.parse(resets) + 500).toISOString(), at: at(0) },
+      limit_hit: { message: 'gemini weekly quota reached', bucket: 'gemini_weekly', until: new Date(Date.parse(resets) + 500).toISOString(), at: at(0) },
     }),
   })
   const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
@@ -90,6 +90,8 @@ it('agy G 週窗被點名撞限：面板 0%、倒數一行、沒有第二行用�
   assert.equal(line.querySelector('.quota-bar-pct')?.textContent?.trim(), '0')
   assert.equal(line.querySelectorAll('.quota-blocked-note').length, 0)
   assert.match(line.querySelector('.quota-reset')?.textContent ?? '', /\d+ 分/, '倒數來自重置時刻')
+  assert.equal(pop.querySelectorAll('.quota-pop-line.limit-hit').length, 0, '撞限明細行不再重複同一時間')
+  assert.match(line.querySelector('.quota-reset')?.getAttribute('title') ?? '', /gemini weekly quota reached/, 'CLI 原文併進該列 ↻ 的重置時刻 tooltip')
 })
 
 it('agy C 池週窗被點名撞限：面板 0%、沒有第二行', async () => {
@@ -186,4 +188,46 @@ it('until 與重置時刻不同：列上倒數用 until', async () => {
   const line = popWindowLine(pop, '7d')!
   assert.match(line.querySelector('.quota-reset')?.textContent ?? '', /2 小時/, '倒數用 until 不用重置時刻的 5 小時')
   assert.equal(line.querySelectorAll('.quota-blocked-note').length, 0)
+})
+
+it('整帳號撞限（無 bucket）：百分比、用完行與撞限明細行照舊', async () => {
+  await mountWith({
+    claude: {
+      five_hour: win(18, 2 * HOUR),
+      seven_day: win(60, 120 * HOUR),
+      fable: null,
+      reset_credits: null,
+      limit_hit: { message: 'account quota reached', bucket: null, until: at(2 * HOUR), at: at(0) },
+      plan: null,
+      updated_at: at(0),
+      stale: false,
+      host: 'local',
+    },
+  })
+  const pop = await openPop('.quota-hp.claude')
+  const line = popWindowLine(pop, '7d')!
+  assert.equal(line.querySelector('.quota-bar-pct')?.textContent?.trim(), '40', '無 bucket 不歸零')
+  assert.match(line.querySelector('.quota-blocked-note')?.textContent ?? '', /^用完 /, '用完行照舊')
+  assert.equal(pop.querySelectorAll('.quota-pop-line.limit-hit').length, 1, '整帳號撞限仍畫明細行')
+})
+
+it('被點名的窗缺讀數（沒有列）：撞限明細行照舊', async () => {
+  await mountWith({
+    claude: {
+      five_hour: win(18, 2 * HOUR),
+      seven_day: null,
+      fable: null,
+      reset_credits: null,
+      limit_hit: { message: 'seven day quota reached', bucket: 'seven_day', until: at(2 * HOUR), at: at(0) },
+      plan: null,
+      updated_at: at(0),
+      stale: false,
+      host: 'local',
+    },
+  })
+  const pop = await openPop('.quota-hp.claude')
+  const row = pop.querySelector('.quota-pop-row')!
+  const sevenLines = [...row.querySelectorAll('.quota-pop-line:not(.quota-pool-win)')].filter((l) => l.querySelector('.quota-win')?.textContent?.includes('7d'))
+  assert.equal(sevenLines.length, 0, '缺讀數的窗在這列沒有列')
+  assert.equal(row.querySelectorAll('.quota-pop-line.limit-hit').length, 1, '被點名的窗沒有列時，明細行留下來告知撞限')
 })

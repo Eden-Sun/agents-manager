@@ -92,7 +92,9 @@ test('agy 顯示 Gemini 的 5h／7d，忽略舊 Claude/GPT key，popover 保留�
   assert.equal(poolRows[1].querySelector('.quota-limit-mark'), null, '週窗那列沒有「限」')
   assert.ok(poolRows.every((r) => /\d/.test(r.querySelector('.quota-reset')?.textContent ?? '')), '5h 與 7d 各顯示自己的倒數')
   assert.doesNotMatch(text, /Claude\+GPT|C\+G/)
-  assert.match(text, /CLI 回報額度上限/)
+  assert.doesNotMatch(text, /CLI 回報額度上限/, '被點名窗已在列上顯示 0%，撞限明細行不再畫')
+  assert.equal(detail.querySelectorAll('.quota-pop-line.limit-hit').length, 0)
+  assert.match(poolRows[0].querySelector('.quota-reset')?.getAttribute('title') ?? '', /Individual quota reached for Gemini Pro/, 'CLI 原文併進該列 ↻ 的重置時刻 tooltip')
 })
 
 async function mountAgyWith(extra: Record<string, unknown>) {
