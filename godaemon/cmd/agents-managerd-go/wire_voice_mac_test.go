@@ -5,12 +5,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -224,5 +228,97 @@ func TestOnlyALeftoverCallTunnelIsSwept(t *testing.T) {
 	sweepCallTunnels(dir)
 	if _, err := os.Lstat(sock); !os.IsNotExist(err) {
 		t.Error("the leftover socket is still there")
+	}
+}
+
+func leftTunnel(t *testing.T, sock string) *exec.Cmd {
+	t.Helper()
+	cmd := &exec.Cmd{Path: "/bin/sh", Args: []string{"ssh", "-c", "read x", "x", "-N", "-L", sock + ":/r/a.sock", "u@h"}}
+	hold, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	t.Cleanup(func() { _ = hold.Close(); _ = cmd.Process.Kill(); <-exited })
+	waitCond(t, 5*time.Second, "the stand-in tunnel shows its arguments", func() bool {
+		raw, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/cmdline")
+		return isCallTunnel(strings.Split(string(raw), "\x00"), []string{sock})
+	})
+	return cmd
+}
+
+func TestOnlyTheRecordedTunnelOfACallIsEnded(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "call-aa.sock")
+	cmd := leftTunnel(t, sock)
+	pid := cmd.Process.Pid
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mark := (&macTunnel{path: sock, master: fakeMaster(pid)}).Mark()
+	if part := strings.SplitN(mark, ":", 3); len(part) != 3 || part[0] != strconv.Itoa(pid) || part[1] == "" || part[2] != sock {
+		t.Fatalf("mark %q", mark)
+	}
+	running := func() bool { return procStart(pid) != "" && isCallTunnelPid(pid, sock) }
+	for name, wrong := range map[string]string{
+		"another start time": strconv.Itoa(pid) + ":1:" + sock,
+		"no start time":      strconv.Itoa(pid) + "::" + sock,
+		"another socket":     strconv.Itoa(pid) + ":" + procStart(pid) + ":" + filepath.Join(dir, "call-bb.sock"),
+		"this process":       strconv.Itoa(os.Getpid()) + ":" + procStart(os.Getpid()) + ":" + sock,
+		"not a mark":         "x",
+	} {
+		endCallTunnel(wrong)
+		time.Sleep(50 * time.Millisecond)
+		if !running() {
+			t.Fatalf("%s ended the process", name)
+		}
+	}
+	if _, err := os.Lstat(sock); err != nil {
+		t.Error("the socket was removed for a mark that did not match")
+	}
+	endCallTunnel(mark)
+	waitCond(t, 5*time.Second, "the recorded tunnel is gone", func() bool { return !running() })
+	if _, err := os.Lstat(sock); !os.IsNotExist(err) {
+		t.Error("the socket of the ended tunnel is still there")
+	}
+}
+
+func isCallTunnelPid(pid int, sock string) bool {
+	raw, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	return isCallTunnel(strings.Split(string(raw), "\x00"), []string{sock})
+}
+
+type fakeMaster int
+
+func (m fakeMaster) Pid() int              { return int(m) }
+func (m fakeMaster) Done() <-chan struct{} { return nil }
+func (m fakeMaster) Kill()                 {}
+
+func TestAWorkspaceIsOnlyTheHelpersWhenItCarriesItsLabel(t *testing.T) {
+	list := []ports.HerdrWorkspaceInfo{{ID: "w1", Label: callMacLabel}, {ID: "w2", Label: "someone's work"}, {ID: "w3"}}
+	for id, want := range map[string][2]bool{"w1": {true, true}, "w2": {false, true}, "w3": {false, true}, "w9": {false, false}} {
+		if ours, open := callWorkspace(list, id); ours != want[0] || open != want[1] {
+			t.Errorf("%s: ours %v open %v", id, ours, open)
+		}
+	}
+}
+
+func TestACallIsRefusedWhenTheBotsHostCannotBeRead(t *testing.T) {
+	e := phoneCore(t, phoneHome(t), nil)
+	audio := callAudioByHost{host: e.c.callHost}
+	if host, err := e.c.callHost.hostOf(context.Background(), "nobody"); err == nil {
+		t.Fatalf("a missing bot is taken to be on %q", host)
+	}
+	dev, err := audio.Open(context.Background(), voicecall.Owner{BotID: "nobody", RunID: "r"}, 1)
+	var no *voicecall.Refusal
+	if dev != nil || !errors.As(err, &no) || no.Reason != voicecall.EndRefused {
+		t.Errorf("the call was not refused: %v %v", dev, err)
+	}
+	if !audio.Ready("nobody") {
+		t.Error("the call is turned away as missing audio instead of being refused with its reason")
 	}
 }

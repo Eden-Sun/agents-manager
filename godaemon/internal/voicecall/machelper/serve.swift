@@ -103,9 +103,9 @@ final class Session {
         exit(code)
     }
 
-    private func bye(_ reason: String, restored: Bool) {
-        if connected { conn.control("bye", ["reason": reason, "input_restored": restored]) }
-        log("bye \(reason) input_restored=\(restored)")
+    private func bye(_ reason: String, input: String) {
+        if connected { conn.control("bye", ["reason": reason, "input_restored": inputIsBack(input), "input": input]) }
+        log("bye \(reason) input=\(input)")
     }
 
     private func receive(_ item: Incoming) {
@@ -171,11 +171,11 @@ final class Session {
     private func open() -> String? {
         guard tapSupported() else { return "macos_too_old" }
         guard let virtual = device(uid: virtualUID), let target = device(uid: feedUID) else { return "blackhole_missing" }
-        if loadSaved().map({ alive($0.helper_pid) }) ?? false { return "call_running" }
+        if loadSaved().map({ helperRuns($0) }) ?? false { return "call_running" }
         let before = defaultInput()
         if before != virtual, number(before, kAudioDevicePropertyDeviceIsRunningSomewhere) != 0 || !recordingPIDs().isEmpty { return "input_busy" }
         if before != virtual {
-            let entry = Saved(saved_uid: deviceUID(before), virtual_uid: virtualUID, claude_pid: claude, helper_pid: getpid())
+            let entry = Saved(saved_uid: deviceUID(before), virtual_uid: virtualUID, claude_pid: claude, helper_pid: getpid(), helper_started: processes()[getpid()]?.started)
             guard writeSaved(entry), startGuard() else { clearSaved(); return "error" }
             saved = entry
             guard setDefaultInput(virtual) else {
@@ -218,13 +218,15 @@ final class Session {
         log("state recording=\(recording) guard=\(guardState) stuck=\(stuck)")
     }
 
-    private func restore() -> Bool {
-        guard let saved else { return false }
-        let ok = restoreInput(saved)
-        clearSaved()
-        self.saved = nil
-        if ok { guardState = "restored" }
-        return ok
+    private func restore() -> String {
+        guard let saved else { return inputKept }
+        let result = restoreInput(saved)
+        if result != inputNone {
+            clearSaved()
+            self.saved = nil
+        }
+        if inputIsBack(result) { guardState = "restored" }
+        return result
     }
 
     private func abandon(_ reason: String) {
@@ -233,7 +235,7 @@ final class Session {
         clearSaved()
         saved = nil
         report(recording: claudeRecords(claude), stuck: false)
-        bye(reason, restored: false)
+        bye(reason, input: inputChanged)
         if connected || !claudeRecords(claude) { finish(0) }
         lose()
     }
@@ -257,9 +259,9 @@ final class Session {
             if defaultInputUID() != virtualUID { abandon("input_changed"); return }
         }
         if family.isEmpty {
-            let ok = restore()
+            let result = restore()
             report(recording: false, stuck: false)
-            bye("claude_gone", restored: ok)
+            bye("claude_gone", input: result)
             finish(0)
         }
         feed?.keepRunning()
@@ -270,16 +272,16 @@ final class Session {
             if now() - lastFrame > 10 { lose() }
         case .stopping:
             if !recording {
-                let ok = restore()
+                let result = restore()
                 report(recording: false, stuck: false)
-                bye("stopped", restored: ok)
+                bye("stopped", input: result)
                 finish(0)
             }
             report(recording: true, stuck: now() - phaseStart > 3)
         case .lost:
             if !recording {
-                let ok = keepChoice ? false : restore()
-                log("ended after connection loss, input_restored=\(ok)")
+                let result = keepChoice ? inputChanged : restore()
+                log("ended after connection loss, input=\(result)")
                 finish(0)
             }
             if now() >= nextPress, let screen {

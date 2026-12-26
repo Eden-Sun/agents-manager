@@ -146,19 +146,41 @@ func (l *liveMac) Type(ctx context.Context, _ string, pane, line string) error {
 	return l.client().PaneSendKeys(pane, []string{"Enter"})
 }
 
-func (l *liveMac) ClosePane(_ context.Context, _ string, workspace string) error {
-	if err := l.client().WorkspaceClose(workspace); err != nil {
-		list, lerr := l.client().WorkspaceList()
-		if lerr != nil {
-			return err
+func (l *liveMac) EndTunnel(mark string) { endCallTunnel(mark) }
+
+func (l *liveMac) workspaces() ([]ports.HerdrWorkspaceInfo, error) {
+	list, err := l.client().WorkspaceList()
+	out := make([]ports.HerdrWorkspaceInfo, 0, len(list))
+	for _, w := range list {
+		label := ""
+		if w.Label != nil {
+			label = *w.Label
 		}
-		for _, w := range list {
-			if w.WorkspaceID == workspace {
-				return err
-			}
+		out = append(out, ports.HerdrWorkspaceInfo{ID: w.WorkspaceID, Label: label})
+	}
+	return out, err
+}
+
+func (l *liveMac) SweepPanes(context.Context, string) error {
+	list, err := l.workspaces()
+	for _, w := range list {
+		if w.Label == callMacLabel {
+			fmt.Printf("sweeping helper workspace %s\n", w.ID)
+			err = errors.Join(err, l.client().WorkspaceClose(w.ID))
 		}
 	}
-	return nil
+	return err
+}
+
+func (l *liveMac) ClosePane(_ context.Context, _ string, workspace string) error {
+	list, err := l.workspaces()
+	if err != nil {
+		return err
+	}
+	if ours, open := callWorkspace(list, workspace); !open || !ours {
+		return nil
+	}
+	return l.client().WorkspaceClose(workspace)
 }
 
 func (l *liveMac) Tunnel(ctx context.Context, host, socket string) (voicecall.MacTunnel, error) {
@@ -354,8 +376,34 @@ func TestVoiceCallOnARealMac(t *testing.T) {
 		say("screen reads: %d, mean %v, worst %v", l.reads, l.spent/time.Duration(l.reads), l.worst)
 		l.left(ctx, say)
 		return
+	case "fallback":
+		proc, err := l.Process(ctx, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dev, err := mac.Open(ctx, liveMacHost, voicecall.Owner{BotID: liveMacBot, RunID: liveMacRun}, proc.PID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.left(ctx, say)
+		forget := fmt.Sprintf(`d="$HOME/.config/agents-manager/voice-call"
+printf '{"saved_uid":"a-device-that-is-gone","virtual_uid":"BlackHole2ch_UID","claude_pid":%d,"helper_pid":1}' > "$d/saved-input.json"
+`, proc.PID)
+		if code, _, err := l.Exec(ctx, liveMacHost, forget, nil); code != 0 || err != nil {
+			t.Errorf("the record was not rewritten: %d %v", code, err)
+		}
+		time.Sleep(time.Second)
+		say("closing the helper's pane: %v", l.SweepPanes(ctx, liveMacHost))
+		time.Sleep(1500 * time.Millisecond)
+		l.left(ctx, say)
+		code, out, err := l.Exec(ctx, liveMacHost, `d="$HOME/.config/agents-manager/voice-call"; "$d"/bin/agm-call-* restore --wait 2`, nil)
+		say("restore (exit %d, %v): %s", code, err, strings.TrimSpace(out))
+		l.left(ctx, say)
+		dev.Close()
+		say("recover: %v", mac.Recover(ctx))
+		l.left(ctx, say)
+		return
 	case "recover":
-		sweepCallTunnels(hosts.ShortDir(l.slug, true))
 		for try := 1; try <= 12; try++ {
 			if mac.Recover(ctx) {
 				say("recovered on try %d", try)

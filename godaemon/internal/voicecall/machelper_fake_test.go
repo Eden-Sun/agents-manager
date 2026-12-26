@@ -34,6 +34,7 @@ type fakePlan struct {
 	Slow    int               `json:"slow"`
 	Restore int               `json:"restore"`
 	Refuse  bool              `json:"refuse"`
+	Input   string            `json:"input"`
 }
 
 func fakeHelper(home string, args []string) int {
@@ -192,7 +193,7 @@ func fakeServe(home, dir string, plan fakePlan, note func(string, ...any)) int {
 			return 0
 		}
 		if stopped && !was {
-			say(map[string]any{"type": "bye", "reason": "stopped", "input_restored": true})
+			say(map[string]any{"type": "bye", "reason": "stopped", "input_restored": plan.Input != InputNone, "input": plan.Input})
 			note("bye stopped")
 			return 0
 		}

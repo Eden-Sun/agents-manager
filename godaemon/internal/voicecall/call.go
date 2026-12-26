@@ -29,6 +29,7 @@ type Ended struct {
 	Reason string `json:"reason"`
 	Detail string `json:"detail,omitempty"`
 	Stuck  bool   `json:"still_recording,omitempty"`
+	Input  string `json:"input,omitempty"`
 }
 
 func NewEnded(reason, detail string) Ended {
@@ -46,6 +47,7 @@ func (l *Link) Final() Ended { return l.final }
 type ending struct {
 	reason, detail string
 	stuck          bool
+	input          string
 }
 
 func refusedBy(err error) (ending, bool) {
@@ -227,7 +229,7 @@ func (c *Call) finish(end ending) {
 	c.over = true
 	if l := c.link; l != nil {
 		l.final = NewEnded(end.reason, end.detail)
-		l.final.Stuck = end.stuck
+		l.final.Stuck, l.final.Input = end.stuck, end.input
 		close(l.Closed)
 		c.link = nil
 	}
@@ -284,7 +286,7 @@ func (c *Call) live(ctx context.Context) (end ending) {
 	defer func() {
 		dev.Close()
 		if f, ok := dev.(faulty); ok {
-			end.stuck = f.Stuck()
+			end.stuck, end.input = f.Stuck(), f.Input()
 		}
 	}()
 	c.trace.mark(stepAudio)

@@ -1,8 +1,6 @@
 import Darwin
 import Foundation
 
-func alive(_ pid: pid_t) -> Bool { pid > 0 && (kill(pid, 0) == 0 || errno == EPERM) }
-
 func startGuard() -> Bool {
     guard let path = Bundle.main.executablePath else { return false }
     var attr: posix_spawnattr_t?
@@ -26,9 +24,12 @@ func runGuard(helper: pid_t) -> Never {
     while true {
         usleep(200_000)
         guard let saved = loadSaved(), saved.helper_pid == helper else { exit(0) }
-        if alive(helper) { continue }
+        if helperRuns(saved) { continue }
         if claudeRecords(saved.claude_pid) { continue }
-        _ = restoreInput(saved)
+        if restoreInput(saved) == inputNone {
+            usleep(1_800_000)
+            continue
+        }
         clearSaved()
         exit(0)
     }
@@ -41,7 +42,7 @@ func runRestore(wait: Double) -> Never {
         exit(code)
     }
     guard let saved = loadSaved() else { answer(["restored": false, "reason": "nothing_saved", "default_input": defaultInputUID()], 0) }
-    if alive(saved.helper_pid) { answer(["restored": false, "reason": "helper_running"], 4) }
+    if helperRuns(saved) { answer(["restored": false, "reason": "helper_running"], 4) }
     let end = now() + wait
     while claudeRecords(saved.claude_pid) {
         if now() > end { answer(["restored": false, "reason": "still_recording"], 3) }
@@ -51,7 +52,8 @@ func runRestore(wait: Double) -> Never {
         clearSaved()
         answer(["restored": false, "reason": "input_changed", "default_input": defaultInputUID()], 0)
     }
-    let ok = restoreInput(saved)
+    let result = restoreInput(saved)
+    let ok = inputIsBack(result)
     if ok { clearSaved() }
-    answer(["restored": ok, "reason": ok ? "restored" : "error", "default_input": defaultInputUID()], ok ? 0 : 5)
+    answer(["restored": ok, "reason": ok ? "restored" : "no_input_device", "input": result, "default_input": defaultInputUID()], ok ? 0 : 5)
 }

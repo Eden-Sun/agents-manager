@@ -34,6 +34,7 @@ type Audio interface {
 type faulty interface {
 	Fault() string
 	Stuck() bool
+	Input() string
 }
 
 func deviceEnd(dev Device) string {

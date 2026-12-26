@@ -19,6 +19,7 @@ export interface VoiceCallEndedMsg {
   reason: string
   detail?: string
   stillRecording?: boolean
+  input?: 'other' | 'none'
 }
 
 export interface VoiceCallCallbacks {
@@ -107,6 +108,7 @@ function parseServerMessage(raw: string):
       const detail = typeof msg.detail === 'string' && msg.detail.trim() ? msg.detail.trim() : undefined
       const data: VoiceCallEndedMsg = detail ? { reason, detail } : { reason }
       if (msg.still_recording === true) data.stillRecording = true
+      if (msg.input === 'other' || msg.input === 'none') data.input = msg.input
       return { type: 'ended', data }
     }
   } catch {

@@ -24,6 +24,7 @@ type macDevice struct {
 	recording bool
 	closed    bool
 	isStuck   bool
+	input     string
 }
 
 var byeReasons = map[string]string{
@@ -50,6 +51,11 @@ func (d *macDevice) read() {
 			reason := byeReasons[msg.Reason]
 			if reason == "" {
 				reason = EndAudioFailed
+			}
+			if msg.Input == InputOther || msg.Input == InputNone {
+				d.mu.Lock()
+				d.input = msg.Input
+				d.mu.Unlock()
 			}
 			d.end(reason, true)
 			return
@@ -122,6 +128,12 @@ func (d *macDevice) Stuck() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.isStuck
+}
+
+func (d *macDevice) Input() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.input
 }
 
 func (d *macDevice) Close() {

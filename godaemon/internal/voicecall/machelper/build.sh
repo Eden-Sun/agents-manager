@@ -27,6 +27,7 @@ swiftc -O -swift-version 5 -module-name agmcall -target arm64-apple-macos13.0 \
     -o agm-call build.swift $sources
 strip -x agm-call 2>/dev/null
 codesign --force --sign - --identifier dev.agman.agm-call agm-call
+./agm-call selftest
 
 if [[ -n "$check" ]]; then
     cmp agm-call "$here/agm-call" || { echo "agm-call differs from the committed binary" >&2; exit 1; }

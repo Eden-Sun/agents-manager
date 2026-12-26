@@ -35,6 +35,9 @@ const (
 	EndMacDevice = "mac_device_lost"
 	EndMacLink   = "mac_link_lost"
 
+	InputOther = "other"
+	InputNone  = "none"
+
 	macRecordFile = "mac-call.json"
 	macTokenBytes = 32
 	macCleanup    = 10 * time.Second
@@ -54,6 +57,7 @@ func MacHelper() []byte { return macHelper }
 
 type MacTunnel interface {
 	Dial(ctx context.Context) (net.Conn, error)
+	Mark() string
 	Close()
 }
 
@@ -65,6 +69,8 @@ type MacHost interface {
 	ClosePane(ctx context.Context, host, workspace string) error
 	Tunnel(ctx context.Context, host, socket string) (MacTunnel, error)
 	BotPane(ctx context.Context, owner Owner) (pane, herdrSocket string, err error)
+	EndTunnel(mark string)
+	SweepPanes(ctx context.Context, host string) error
 }
 
 type MacTiming struct {
@@ -98,6 +104,7 @@ type macRecord struct {
 	Helper    string `json:"helper"`
 	Dir       string `json:"dir"`
 	Workspace string `json:"workspace"`
+	Tunnel    string `json:"tunnel,omitempty"`
 }
 
 func (m *Mac) sum() string {
@@ -236,6 +243,7 @@ func (m *Mac) Open(ctx context.Context, host string, owner Owner, pid int) (Devi
 	if m.active || !m.recover(ctx) {
 		return nil, &Refusal{Reason: RefuseEnding}
 	}
+	m.sweep(ctx, host)
 	helper, err := m.ensure(ctx, host)
 	if err != nil {
 		return nil, err
@@ -285,6 +293,10 @@ func (m *Mac) start(ctx context.Context, rec *macRecord, token string, pid int) 
 			tunnel.Close()
 		}
 	}()
+	rec.Tunnel = tunnel.Mark()
+	if err = m.record(rec); err != nil {
+		return nil, true, err
+	}
 	line := "exec " + hosts.SHQuote(rec.Helper) + " serve --dir " + hosts.SHQuote(rec.Dir)
 	for try := 0; ; try++ {
 		sleep(ctx, m.Timing.Settle)
@@ -406,12 +418,22 @@ func (m *Mac) settle(rec *macRecord, clean bool) {
 	m.forget()
 }
 
+func (m *Mac) sweep(ctx context.Context, host string) {
+	if err := m.Host.SweepPanes(ctx, host); err != nil {
+		slog.Warn("voice call: leftover helper panes on the Mac could not be looked for", "host", host, "error", err)
+	}
+}
+
 func (m *Mac) clear(ctx context.Context, rec *macRecord) error {
+	if rec.Tunnel != "" {
+		m.Host.EndTunnel(rec.Tunnel)
+	}
 	if rec.Workspace != "" {
 		if err := m.Host.ClosePane(ctx, rec.Host, rec.Workspace); err != nil {
 			return err
 		}
 	}
+	m.sweep(ctx, rec.Host)
 	if filepath.Base(filepath.Dir(rec.Dir)) != audioDir || !strings.HasPrefix(filepath.Base(rec.Dir), "call.") {
 		return nil
 	}
@@ -442,6 +464,9 @@ func (m *Mac) recover(ctx context.Context) bool {
 	if err != nil || rec.Host == "" {
 		slog.Warn("voice call: the record of the call on the Mac is unreadable", "error", err)
 		return m.forget()
+	}
+	if rec.Tunnel != "" {
+		m.Host.EndTunnel(rec.Tunnel)
 	}
 	up, configured := m.Host.Known(rec.Host)
 	if !configured {

@@ -181,7 +181,7 @@ func (h *callHost) StartAgain(ctx context.Context, id, session string) error {
 func (b voiceCallBots) Process(ctx context.Context, id, runID string) (voicecall.Process, error) {
 	pane, bot, run, err := b.pane(ctx, id, runID)
 	if err != nil {
-		if host := b.c.callHost.hostOf(ctx, id); host != tools.LocalHost {
+		if host, herr := b.c.callHost.hostOf(ctx, id); herr == nil && host != tools.LocalHost {
 			if up, _ := b.c.callHost.macs.Known(host); !up {
 				return voicecall.Process{}, &voicecall.Refusal{Reason: voicecall.RefuseMacOffline}
 			}

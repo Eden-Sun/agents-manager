@@ -45,22 +45,33 @@ type callAudioByHost struct {
 }
 
 func (a callAudioByHost) Ready(botID string) bool {
-	return a.host.hostOf(context.Background(), botID) != tools.LocalHost || a.local.Ready()
+	host, err := a.host.hostOf(context.Background(), botID)
+	return err != nil || host != tools.LocalHost || a.local.Ready()
 }
 
 func (a callAudioByHost) Open(ctx context.Context, owner voicecall.Owner, pid int) (voicecall.Device, error) {
-	if host := a.host.hostOf(ctx, owner.BotID); host != tools.LocalHost {
+	host, err := a.host.hostOf(ctx, owner.BotID)
+	if err != nil {
+		slog.Warn("voice call: the bot's host could not be read, the call is refused", "bot", owner.BotID, "error", err)
+		return nil, &voicecall.Refusal{Reason: voicecall.EndRefused}
+	}
+	if host != tools.LocalHost {
 		return a.mac.Open(ctx, host, owner, pid)
 	}
 	return a.local.Open(ctx, owner, pid)
 }
 
-func (h *callHost) hostOf(ctx context.Context, botID string) string {
+var errCallBotGone = errors.New("the bot or its project is gone")
+
+func (h *callHost) hostOf(ctx context.Context, botID string) (string, error) {
 	_, project, _, _, err := h.load(ctx, botID)
-	if err != nil || project == nil {
-		return tools.LocalHost
+	if err != nil {
+		return "", err
 	}
-	return project.Host
+	if project == nil {
+		return "", errCallBotGone
+	}
+	return project.Host, nil
 }
 
 type macKernel struct {
@@ -172,12 +183,51 @@ func (m *macHosts) ClosePane(ctx context.Context, host, workspace string) error 
 	if err != nil {
 		return err
 	}
-	if err := m.c.rt.HerdrPort.WorkspaceClose(ctx, fence, session, workspace); err != nil {
-		list, lerr := m.c.rt.HerdrPort.WorkspaceList(ctx, fence, session)
-		if lerr != nil || slices.ContainsFunc(list, func(w ports.HerdrWorkspaceInfo) bool { return w.ID == workspace }) {
+	list, err := m.c.rt.HerdrPort.WorkspaceList(ctx, fence, session)
+	if err != nil {
+		return err
+	}
+	switch ours, open := callWorkspace(list, workspace); {
+	case open && !ours:
+		slog.Warn("voice call: the workspace recorded for the helper now belongs to something else and is left alone", "host", host, "workspace", workspace)
+	case open:
+		if err := m.c.rt.HerdrPort.WorkspaceClose(ctx, fence, session, workspace); err != nil {
 			return err
 		}
 	}
+	m.closed(ctx, host, fence, session, workspace)
+	return nil
+}
+
+func callWorkspace(list []ports.HerdrWorkspaceInfo, id string) (ours, open bool) {
+	i := slices.IndexFunc(list, func(w ports.HerdrWorkspaceInfo) bool { return w.ID == id })
+	return i >= 0 && list[i].Label == callMacLabel, i >= 0
+}
+
+func (m *macHosts) SweepPanes(ctx context.Context, host string) error {
+	fence, session, err := m.session(ctx, host)
+	if err != nil {
+		return err
+	}
+	list, err := m.c.rt.HerdrPort.WorkspaceList(ctx, fence, session)
+	if err != nil {
+		return err
+	}
+	for _, w := range list {
+		if w.Label != callMacLabel {
+			continue
+		}
+		slog.Info("voice call: closing a helper workspace left on the Mac", "host", host, "workspace", w.ID)
+		if cerr := m.c.rt.HerdrPort.WorkspaceClose(ctx, fence, session, w.ID); cerr != nil {
+			err = errors.Join(err, cerr)
+			continue
+		}
+		m.closed(ctx, host, fence, session, w.ID)
+	}
+	return err
+}
+
+func (m *macHosts) closed(ctx context.Context, host string, fence ports.HostFence, session ports.SessionID, workspace string) {
 	if socket, err := m.c.rt.HerdrPort.ProbeSocket(ctx, fence, session); err == nil && socket != "" {
 		m.c.lcPoll.probes.Closed(ctx, socket, workspace)
 	}
@@ -189,7 +239,6 @@ func (m *macHosts) ClosePane(ctx context.Context, host, workspace string) error 
 	if release != nil {
 		release()
 	}
-	return nil
 }
 
 func (m *macHosts) BotPane(ctx context.Context, owner voicecall.Owner) (pane, socket string, err error) {
@@ -208,6 +257,51 @@ type macTunnel struct {
 	path   string
 	master ports.SSHMaster
 	once   sync.Once
+}
+
+func (t *macTunnel) Mark() string {
+	pid := t.master.Pid()
+	return strconv.Itoa(pid) + ":" + procStart(pid) + ":" + t.path
+}
+
+func procStart(pid int) string {
+	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return ""
+	}
+	i := strings.LastIndex(string(raw), ") ")
+	if i < 0 {
+		return ""
+	}
+	f := strings.Fields(string(raw)[i+2:])
+	if len(f) < 20 {
+		return ""
+	}
+	return f[19]
+}
+
+func (m *macHosts) EndTunnel(mark string) { endCallTunnel(mark) }
+
+func endCallTunnel(mark string) {
+	part := strings.SplitN(mark, ":", 3)
+	if len(part) != 3 {
+		return
+	}
+	pid, err := strconv.Atoi(part[0])
+	if err != nil || pid <= 1 || pid == os.Getpid() || part[1] == "" || procStart(pid) != part[1] {
+		return
+	}
+	raw, err := os.ReadFile("/proc/" + part[0] + "/cmdline")
+	if err != nil || !isCallTunnel(strings.Split(string(raw), "\x00"), []string{part[2]}) {
+		return
+	}
+	if proc, err := os.FindProcess(pid); err == nil {
+		slog.Info("voice call: stopping the call tunnel left by an earlier daemon", "pid", pid)
+		_ = proc.Kill()
+	}
+	if strings.HasPrefix(filepath.Base(part[2]), "call-") && strings.HasSuffix(part[2], ".sock") {
+		_ = os.Remove(part[2])
+	}
 }
 
 func (m *macHosts) Tunnel(ctx context.Context, host, socket string) (voicecall.MacTunnel, error) {

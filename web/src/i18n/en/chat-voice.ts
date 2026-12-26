@@ -129,4 +129,8 @@ export default {
   '與那台 Mac 的聲音連線中斷，通話已結束。': 'The audio connection to that Mac was lost; call ended.',
   'Mac 上的 Claude 還在用麥克風。請到 Bot 畫面按 ctrl+x 再按 h 掛斷，或停止這顆 Bot；停下來之後 AG Man 會把 Mac 的麥克風換回原本的。':
     'Claude on the Mac is still using the microphone. On the Bot screen press ctrl+x then h to hang up, or stop this Bot; once it stops, AG Man switches the Mac back to its own microphone.',
+  'Mac 原本的麥克風已經不在，輸入裝置改成另一個麥克風了；要用別的請到 Mac 的「聲音」設定裡選。':
+    "The Mac's earlier microphone is gone, so its input is now another microphone; pick a different one in the Mac's Sound settings if you want.",
+  'Mac 原本的麥克風已經不在，也找不到其他麥克風，輸入裝置還停在通話用的 BlackHole；接上麥克風後會自動換回。':
+    "The Mac's earlier microphone is gone and no other microphone was found, so its input is still the BlackHole device used for calls; it switches back by itself once a microphone is connected.",
 } satisfies Dict

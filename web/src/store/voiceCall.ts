@@ -20,6 +20,7 @@ export interface VoiceCallStoreState {
   endedReason: string | null
   endedDetail: string | null
   stillRecording: boolean
+  macInput: 'other' | 'none' | null
   startedAt: number | null
   reconnectUntil: number | null
   sheetOpen: boolean
@@ -38,6 +39,7 @@ const INITIAL: VoiceCallStoreState = {
   endedReason: null,
   endedDetail: null,
   stillRecording: false,
+  macInput: null,
   startedAt: null,
   reconnectUntil: null,
   sheetOpen: false,
@@ -180,6 +182,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
           endedReason: msg.reason,
           endedDetail: msg.detail ?? null,
           stillRecording: msg.stillRecording === true,
+          macInput: msg.input ?? null,
           reconnectUntil: null,
           sheetOpen: true,
         })

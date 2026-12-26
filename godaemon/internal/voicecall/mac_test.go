@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -46,6 +47,9 @@ type fakeMac struct {
 	closed []string
 	links  int
 	noType bool
+	ended  []string
+	stray  []string
+	swept  int
 }
 
 var okChecks = map[string]string{"microphone": "ok", "audio_capture": "unknown", "blackhole": "ok", "process_tap": "ok"}
@@ -217,6 +221,26 @@ func (f *fakeMac) Tunnel(_ context.Context, _, socket string) (MacTunnel, error)
 
 func (t *fakeTunnel) Dial(ctx context.Context) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "unix", t.path)
+}
+
+func (t *fakeTunnel) Mark() string { return "tunnel:" + t.path }
+
+func (f *fakeMac) EndTunnel(mark string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ended = append(f.ended, mark)
+}
+
+func (f *fakeMac) SweepPanes(context.Context, string) error {
+	f.mu.Lock()
+	stray := f.stray
+	f.stray = nil
+	f.swept += len(stray)
+	f.mu.Unlock()
+	for _, ws := range stray {
+		_ = f.ClosePane(context.Background(), "", ws)
+	}
+	return nil
 }
 
 func (t *fakeTunnel) Close() {
@@ -545,4 +569,82 @@ func TestOnlyACallDirectoryIsEverRemoved(t *testing.T) {
 	if len(f.seen) != 0 {
 		t.Errorf("ran %v", f.seen)
 	}
+}
+
+func TestThePhoneIsToldWhenTheOldMicrophoneCouldNotBeRestored(t *testing.T) {
+	for given, want := range map[string]string{"": "", "original": "", InputOther: InputOther, InputNone: InputNone, "anything else": ""} {
+		s, _, mac, f := newMac(t, fakePlan{Input: given})
+		c, l := startMac(t, s)
+		onTheMac(t, l)
+		c.End(EndHangup, "")
+		if end := finalOf(t, l); end.Reason != EndHangup || end.Input != want {
+			t.Errorf("helper said %q: %+v", given, end)
+		}
+		<-c.done
+		f.nothingLeft(mac)
+	}
+}
+
+func TestTheTunnelOfACallIsRecordedAndEndedWhenTheCallWasLeft(t *testing.T) {
+	s, _, mac, f := newMac(t, fakePlan{})
+	c, l := startMac(t, s)
+	onTheMac(t, l)
+	raw, err := os.ReadFile(mac.path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec macRecord
+	if err := json.Unmarshal(raw, &rec); err != nil || !strings.HasPrefix(rec.Tunnel, "tunnel:") || !strings.HasSuffix(rec.Tunnel, "/a.sock") {
+		t.Fatalf("the tunnel is not in the record: %+v %v", rec, err)
+	}
+	c.End(EndHangup, "")
+	finalOf(t, l)
+	<-c.done
+	f.mu.Lock()
+	f.ended = nil
+	f.mu.Unlock()
+	if err := os.WriteFile(mac.path(), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.setUp(false)
+	if mac.Recover(context.Background()) {
+		t.Error("settled although the Mac is away")
+	}
+	f.mu.Lock()
+	ended := slices.Clone(f.ended)
+	f.mu.Unlock()
+	if len(ended) == 0 || ended[0] != rec.Tunnel {
+		t.Errorf("the left tunnel was not ended while the Mac is away: %v", ended)
+	}
+	f.setUp(true)
+	if !mac.Recover(context.Background()) {
+		t.Error("not settled")
+	}
+	f.nothingLeft(mac)
+}
+
+func TestHelperPanesLeftWithoutARecordAreSweptBeforeACallAndAfterIt(t *testing.T) {
+	s, _, mac, f := newMac(t, fakePlan{})
+	f.mu.Lock()
+	f.panes["left1"], f.stray = nil, []string{"left1"}
+	f.mu.Unlock()
+	c, l := startMac(t, s)
+	onTheMac(t, l)
+	f.mu.Lock()
+	swept, closed := f.swept, slices.Clone(f.closed)
+	f.panes["left2"], f.stray = nil, []string{"left2"}
+	f.mu.Unlock()
+	if swept != 1 || !slices.Contains(closed, "left1") {
+		t.Errorf("the pane left before the call was not swept: %d %v", swept, closed)
+	}
+	c.End(EndHangup, "")
+	finalOf(t, l)
+	<-c.done
+	f.mu.Lock()
+	swept, closed = f.swept, slices.Clone(f.closed)
+	f.mu.Unlock()
+	if swept != 2 || !slices.Contains(closed, "left2") {
+		t.Errorf("the pane left during the call was not swept at its end: %d %v", swept, closed)
+	}
+	f.nothingLeft(mac)
 }

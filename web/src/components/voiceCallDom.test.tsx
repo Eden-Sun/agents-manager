@@ -739,3 +739,31 @@ test('連線先結束後麥克風才回來：晚到的音訊立刻停掉、晚�
   assert.equal(c.started(), 0, 'start must not be sent after a hang-up during the permission dialog')
   assert.equal(useVoiceCallStore.getState().endedReason, 'hangup')
 })
+
+test('Mac 原本的麥克風換不回去時，結束畫面用一句話告訴使用者；其他情況不顯示', async () => {
+  const { startVoiceCall } = await import('../store/voiceCall')
+  for (const [input, want] of [
+    ['other', /改成另一個麥克風/],
+    ['none', /還停在通話用的 BlackHole/],
+    [undefined, null],
+  ] as const) {
+    setVoiceCallDepsForTest({
+      support: () => 'ok',
+      startAudio: async () => ({ play() {}, stop() {} }),
+      connect: (_id, cb, _deps, ready) => {
+        void ready?.then(() => cb.onEnded(input ? { reason: 'hangup', input } : { reason: 'hangup' }), () => undefined)
+        return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+      },
+    })
+    await startVoiceCall('b1', 'voice-bot')
+    await new Promise((r) => setTimeout(r, 0))
+    assert.equal(useVoiceCallStore.getState().macInput, input ?? null)
+    const root = await mount(<VoiceCallOverlay />)
+    await settle()
+    const text = root.textContent ?? ''
+    if (want) assert.match(text, want)
+    else assert.doesNotMatch(text, /原本的麥克風/)
+    await unmountAll()
+    resetVoiceCallForTest()
+  }
+})

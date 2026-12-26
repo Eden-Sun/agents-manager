@@ -30,6 +30,7 @@ type macMessage struct {
 	Reason    string            `json:"reason"`
 	Recording bool              `json:"claude_recording"`
 	Stuck     bool              `json:"stuck_recording"`
+	Input     string            `json:"input"`
 }
 
 type macHello struct {
