@@ -65,6 +65,7 @@ GET /api/bots/{id}/turns/{turn_id}/api-timeline childRefused
 GET /api/build-slots childRefused
 GET /api/codex/stop-hook childRefused
 GET /api/deploy/status childRefused
+GET /api/deploy/whats-new childRefused
 GET /api/drafts childRefused
 GET /api/fs/dirs childRefused
 GET /api/hosts/lost-bots childRefused
