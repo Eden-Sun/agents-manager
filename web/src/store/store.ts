@@ -764,7 +764,8 @@ function loginErrText(e: unknown): string {
 }
 
 let appliedStateSeq = 0
-let readRaisedStateSeq = false
+let retryingState = false
+let stateRetryTimer: ReturnType<typeof setTimeout> | null = null
 let supervisorProjectAsked = false
 let identityPrefsAsked = false
 let identityPrefsEpoch = 0
@@ -812,7 +813,28 @@ function saveOrderTracked(key: string, input: Parameters<typeof api.saveOrder>[0
   orderSaveTail.set(key, done)
 }
 
+function clearStateRetry() {
+  if (stateRetryTimer !== null) clearTimeout(stateRetryTimer)
+  stateRetryTimer = null
+}
+
+function retryAfterFrames() {
+  clearStateRetry()
+  stateRetryTimer = setTimeout(() => {
+    stateRetryTimer = null
+    void useStore.getState().refreshState()
+  }, 250)
+}
+
+function advanceStateSeq(seq: number) {
+  if (seq <= appliedStateSeq) return
+  appliedStateSeq = seq
+  if (stateRetryTimer !== null) retryAfterFrames()
+}
+
 function resetStateSeq() {
+  clearStateRetry()
+  retryingState = false
   appliedStateSeq = 0
 }
 
@@ -987,15 +1009,23 @@ export const useStore = create<StoreState>((set, get) => {
 
   refreshState: singleFlight(async () => {
     const durableAtStart = get().lastDurableSeq
-    readRaisedStateSeq = false
+    const appliedAtStart = appliedStateSeq
+    clearStateRetry()
     const st = await api.fetchState()
     const seq = acceptStateSeq(appliedStateSeq, st.daemon_seq)
     if (seq === null) {
       lastRefreshError = null
       set({ stateStale: false })
-      if (readRaisedStateSeq) void get().refreshState()
+      if (appliedStateSeq > appliedAtStart) {
+        if (retryingState) retryAfterFrames()
+        else {
+          retryingState = true
+          void get().refreshState()
+        }
+      } else retryingState = false
       return
     }
+    retryingState = false
     if (st.projects.length === 0 && get().projects.length > 0 && get().socket !== 'open') return
     lastRefreshError = null
     set({ stateStale: false })
@@ -2904,7 +2934,7 @@ export function resetStoreForTest(): void {
   identityPrefsEpoch = 0
   seenSeq = 0
   ephemeralSeq = 0
-  appliedStateSeq = 0
+  resetStateSeq()
   legacyQueueMigrationAttempted = false
   draftSync.dispose()
   ;(useStore.getState().refreshState as { resetForTest?: () => void }).resetForTest?.()
@@ -3513,8 +3543,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
         return
       }
       if (typeof frame.seq === 'number' && Number.isFinite(frame.seq)) {
-        if (frame.seq > appliedStateSeq) readRaisedStateSeq = true
-        appliedStateSeq = Math.max(appliedStateSeq, frame.seq)
+        advanceStateSeq(frame.seq)
       }
       set(applied.botUnread ? { bots: applied.bots, botUnread: applied.botUnread } : { bots: applied.bots })
       if (applied.botUnread) persistUnread(get())
@@ -3545,7 +3574,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
             ? { bot_id: str(pick(deputyRaw, 'bot_id')), after_sec: typeof deputyRaw.after_sec === 'number' ? deputyRaw.after_sec : null }
             : null
           if (typeof frame.seq === 'number' && Number.isFinite(frame.seq)) {
-            appliedStateSeq = Math.max(appliedStateSeq, frame.seq)
+            advanceStateSeq(frame.seq)
           }
           set((s) => ({
             bots: s.bots.map((b) => {
