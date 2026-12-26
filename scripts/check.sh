@@ -59,7 +59,14 @@ web_verify() {
     step "web: bun test（scripts/web-test-shards.sh：N 個 shard 平行，CHECK_WEB_SHARDS=1 退回單程序）"
     bash scripts/web-test-shards.sh
 }
-check_web() { web_install; web_verify; web_build; }
+check_web() {
+    if [ -f "$ROOT/scripts/web-check-remote.sh" ]; then
+        local rc=0
+        bash "$ROOT/scripts/web-check-remote.sh" || rc=$?
+        [ "$rc" = 75 ] || return "$rc"
+    fi
+    web_install; web_verify; web_build
+}
 check_web_bundle() { web_install; web_build; }
 check_web_verify() { web_verify; }
 
@@ -91,6 +98,7 @@ run_ops_test() {
     esac
 }
 check_ops() {
+    local -x AGM_WEB_CHECK_LOCAL=1
     local t selected=__all__
     if [ -n "${1:-}" ] && [ -f scripts/ci-ops-tests.py ]; then
         selected="$(printf '%s\n' "$1" | python3 -B scripts/ci-ops-tests.py)" || selected=__all__
