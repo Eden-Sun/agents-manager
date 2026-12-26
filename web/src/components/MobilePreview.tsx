@@ -7,6 +7,8 @@ import {
   previewScaleFor,
   previewHeightCapFor,
   setMobilePreviewDevice,
+  setMobilePreviewKeyboard,
+  useMobilePreviewKeyboard,
   setMobilePreviewOpen,
   useMobilePreviewDevice,
   useMobilePreviewOpen,
@@ -44,6 +46,7 @@ export function MobilePreview() {
   const open = useMobilePreviewOpen()
   const device = useMobilePreviewDevice()
   const drawer = useMediaQuery(DRAWER_QUERY)
+  const keyboard = useMobilePreviewKeyboard()
   const [nonce, setNonce] = useState(0)
   const wrapRef = useRef<HTMLDivElement>(null)
   const [wrapSize, setWrapSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
@@ -90,9 +93,15 @@ export function MobilePreview() {
     <aside className="mobile-preview" data-device={device} aria-label={t('裝置預覽')}>
       <div className="mp-head">
         <span className="mp-title">{device === 'phone' ? t('手機預覽') : t('iPad 預覽')}</span>
-        <span className="mp-size">
-          {w}×{h} · {Math.round(scale * 100)}%
-        </span>
+        <span className="mp-size">{w}×{h} · {Math.round(scale * 100)}%</span>
+        <button
+          type="button"
+          className="mp-keyboard-toggle"
+          aria-pressed={keyboard}
+          onClick={() => setMobilePreviewKeyboard(!keyboard)}
+        >
+          {t('鍵盤')}
+        </button>
         <button type="button" className="icon-btn" title={t('重新載入預覽')} aria-label={t('重新載入預覽')} onClick={reload}>
           ↻
         </button>
@@ -127,6 +136,7 @@ export function MobilePreview() {
           <iframe
             key={`${nonce}-${device}`}
             className="mp-frame"
+            data-keyboard={keyboard ? 'on' : 'off'}
             style={{ width: `${w}px`, height: `${h}px`, transform: `scale(${scale})` }}
             title={device === 'phone' ? t('手機預覽') : t('iPad 預覽')}
             src={src}

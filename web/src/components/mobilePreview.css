@@ -43,17 +43,25 @@ body:has(.mobile-preview) .app > .shelf.open {
 }
 
 .mp-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  grid-template-rows: 26px 22px;
   align-items: center;
-  gap: 4px;
-  height: 34px;
-  min-height: 34px;
+  column-gap: 4px;
+  height: 50px;
+  min-height: 50px;
   padding: 0 2px 0 8px;
   border-bottom: 1px solid var(--border);
 }
 
+.mp-head .icon-btn {
+  grid-row: 1;
+}
+
 .mp-title {
-  flex: none;
+  grid-area: 1 / 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
@@ -61,7 +69,7 @@ body:has(.mobile-preview) .app > .shelf.open {
 }
 
 .mp-size {
-  margin-right: auto;
+  grid-row: 2;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -79,6 +87,7 @@ body:has(.mobile-preview) .app > .shelf.open {
   background: var(--bg-panel);
 }
 
+.mp-keyboard-toggle,
 .mp-dev-btn {
   flex: 1;
   min-width: 0;
@@ -93,6 +102,14 @@ body:has(.mobile-preview) .app > .shelf.open {
   white-space: nowrap;
 }
 
+.mp-keyboard-toggle {
+  grid-row: 2;
+  grid-column: 2 / 4;
+  padding: 1px 2px;
+  font-size: 10px;
+}
+
+.mp-keyboard-toggle[aria-pressed="true"],
 .mp-dev-btn.on {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -123,7 +140,9 @@ body:has(.mobile-preview) .app > .shelf.open {
   top: 0;
   left: 0;
   transform-origin: top left;
-  border: 1px solid var(--border-strong);
+  border: 0;
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
   border-radius: calc(var(--radius) * 2);
   background: var(--bg);
 }

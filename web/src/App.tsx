@@ -21,9 +21,11 @@ import { herdrDropBannerHidden } from './lib/onboarding'
 import { useOnboarding } from './lib/useOnboarding'
 import { lazy, Suspense } from 'react'
 
+const PreviewKeyboard = lazy(() => import('./components/PreviewKeyboard'))
 const ProjectSettingsPanel = lazy(() => import('./components/ProjectSettingsPanel').then((m) => ({ default: m.ProjectSettingsPanel })))
 import { HostShellPanelDeferred } from './components/deferred'
 import { ImageShelf } from './components/ImageShelf'
+import { previewKeyboardFrame } from './store/mobilePreview'
 import { MobilePreview } from './components/MobilePreview'
 import { MobileScreenshot } from './components/MobileScreenshot'
 import { PreviewColumn } from './components/PreviewColumn'
@@ -287,7 +289,8 @@ export default function App() {
   const isMobile = useMediaQuery(DRAWER_QUERY)
   const setupNeeded = useOnboarding().needed
   const setupShown = setupNeeded && !botId && !groupProjectId && !shellView
-  useViewportPin()
+  const previewFrame = previewKeyboardFrame()
+  const setKeyboardHeight = useViewportPin()
   useWakeLockHolder()
   useFileDropGuard()
   const sidebarRef = useRef<HTMLElement>(null)
@@ -405,6 +408,11 @@ export default function App() {
       {}
       <ImageShelf />
       <MobilePreview />
+      {previewFrame && (
+        <Suspense fallback={null}>
+          <PreviewKeyboard frame={previewFrame} onHeight={setKeyboardHeight} />
+        </Suspense>
+      )}
       <MobileScreenshot />
       <PreviewColumn />
       <Notices />
