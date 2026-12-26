@@ -138,15 +138,18 @@ fake_listener() {
   printf '%s %s\n' "${2:-1}" "${3:-node /x/vite.js --host 0.0.0.0}" > "$FIX/ps.$pid"
   echo "$pid"
 }
-serve() { "$PY3" -m http.server "$PORT" --bind 127.0.0.1 --directory "$ROOT" >/dev/null 2>&1 & local pid=$!; disown 2>/dev/null || true; echo "$pid" >> "$FIX/spawned"; echo "$pid"; }
+serve() { "$PY3" -m http.server "$PORT" --bind 127.0.0.1 --directory "$ROOT" >"$FIX/serve.log" 2>&1 & local pid=$!; disown 2>/dev/null || true; echo "$pid" >> "$FIX/spawned"; echo "$pid"; }
 wait_ready() {
-  local i
-  for i in $(seq 1 60); do
-    curl -sf -o /dev/null "http://127.0.0.1:${PORT}/" 2>/dev/null && return 0
-    sleep 0.5
+  local pid deadline=$((SECONDS + 120))
+  pid="$(tail -n 1 "$FIX/spawned")"
+  while [ "$SECONDS" -lt "$deadline" ] && kill -0 "$pid" 2>/dev/null; do
+    curl -sf --max-time 5 -o /dev/null "http://127.0.0.1:${PORT}/" 2>/dev/null && return 0
+    sleep 0.2
   done
-  echo "      （等不到測試用的 HTTP server 在 ${PORT} 上回應）" >&2
-  return 1
+  echo "FAIL - 測試用的 HTTP server 沒有在 ${PORT} 上回應，後面的檢查不能跑"
+  sed 's/^/      /' "$FIX/serve.log" | tail -20
+  teardown
+  exit 1
 }
 run() { ( cd "$ROOT" && AGM_BIN="$BIN/agm" AGM_DEV_LISTEN_TOOL="$TOOL" AGM_DEV_REPO="$REPO" PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" "$BUN" "$SCRIPT" >/dev/null 2>&1; echo $? ); }
 
