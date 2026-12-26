@@ -1,20 +1,20 @@
 @media (width <= 640px) {
   .main-head .quota-open {
-    height: 48px;
+    height: 40px;
     align-items: stretch;
     gap: 0;
-    padding: 2px;
+    padding: 0 2px;
   }
 
   .main-head .quota-hp {
-    padding: 2px 3px;
+    padding: 0 3px;
     gap: 2px;
     min-height: 0;
     border-radius: 0;
   }
 
   .main-head .quota-hp.no-reading {
-    padding: 2px 5px;
+    padding: 0 5px;
     gap: 1px;
   }
 
@@ -23,7 +23,7 @@
   }
 
   .main-head > .quota-strip {
-    padding-bottom: 6px;
+    padding-bottom: 3px;
   }
 
   .main-head .quota-head {
@@ -44,6 +44,10 @@
     max-width: 48px;
   }
 
+  .main-head .q-cell-stack:has(> .codex-reset-badge) {
+    gap: 0.5px;
+  }
+
   .main-head .q-cell-body {
     gap: 3px;
   }
@@ -62,8 +66,9 @@
     column-gap: 0;
   }
 
-  .main-head .q-rows:has(> :nth-child(3)) {
-    row-gap: 1px;
+  .main-head .q-rows:has(> :nth-child(3)),
+  .main-head .q-cell-stack:has(> .codex-reset-badge) .q-rows {
+    row-gap: 0.5px;
   }
 
   .main-head .quota-hp.agy .q-rows {

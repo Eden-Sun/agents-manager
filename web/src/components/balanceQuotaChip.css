@@ -177,8 +177,10 @@ button.quota-pop-balance:hover {
   }
 
   .quota-api-group {
+    box-sizing: border-box;
+    height: 40px;
     margin-left: 4px;
-    padding: 1px 5px;
+    padding: 0 5px;
     gap: 0;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -192,7 +194,7 @@ button.quota-pop-balance:hover {
     padding: 0;
     gap: 3px;
     font-size: 10.5px;
-    line-height: 1.25;
+    line-height: 1.2;
     justify-content: space-between;
   }
 
@@ -213,7 +215,7 @@ button.quota-pop-balance:hover {
 @media (width <= 640px) {
   .quota-balance.muse-chip {
     box-sizing: border-box;
-    min-height: 44px;
+    min-height: 40px;
   }
 }
 

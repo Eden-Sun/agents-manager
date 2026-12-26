@@ -893,7 +893,7 @@
 
   .quota-pop {
     position: fixed;
-    top: 100px;
+    top: 86px;
     left: env(safe-area-inset-left, 0px);
     right: env(safe-area-inset-right, 0px);
     bottom: auto;
@@ -1050,7 +1050,7 @@
     overflow-y: clip;
     flex-wrap: nowrap;
     gap: 0;
-    padding: 2px;
+    padding: 0 2px;
     scrollbar-width: none;
   }
 
