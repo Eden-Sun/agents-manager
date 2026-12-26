@@ -1,5 +1,6 @@
 import { msUntil } from './quotaReset'
 
+export const HOUR_MS = 60 * 60_000
 export const FIVE_HOUR_MS = 5 * 3_600_000
 export const DAY_MS = 86_400_000
 export const THREE_DAYS_MS = 3 * DAY_MS
@@ -44,4 +45,11 @@ export function scaledFillPct(pct: number, factor: number): number {
 
 export function scaledWindowName(name: string, unit: QuotaScaleUnit | null): string {
   return (name === '7d' || name === '週') && unit ? unit : name
+}
+
+export function fiveHourSoonMinutes(windowName: string, resetsAt: string | null | undefined, now: number): number | null {
+  if (windowName !== '5h') return null
+  const left = msUntil(resetsAt, now)
+  if (left === null || left <= 0 || left >= HOUR_MS) return null
+  return Math.min(59, Math.max(1, Math.ceil(left / 60_000)))
 }

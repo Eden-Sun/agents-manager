@@ -261,3 +261,111 @@ test('muse weekly window scales to 3d in strip and popup, and shows mu on phone 
   }
 })
 
+test('5h under 60m shows minutes in accent colour on strip for all kinds and agy pools, keeps 5h in popup and used-up rows, and tracks live clock', async () => {
+  const realNow = Date.now
+  const realSetInterval = globalThis.setInterval
+  const realClearInterval = globalThis.clearInterval
+  let fakeNow = Date.parse('2026-12-26T00:00:00.000Z')
+  const callbacks: (() => void)[] = []
+  Date.now = () => fakeNow
+  globalThis.setInterval = ((fn: () => void) => {
+    callbacks.push(fn)
+    return callbacks.length as unknown as ReturnType<typeof setInterval>
+  }) as typeof setInterval
+  globalThis.clearInterval = (() => {}) as typeof clearInterval
+  const MIN = 60_000
+  try {
+    setLangPref('zh-TW')
+    await prepareLang()
+    const resetAt = new Date(fakeNow + 61 * MIN).toISOString()
+    await mountQuotaMap({
+      claude: {
+        ...base(),
+        five_hour: win(40, resetAt),
+        seven_day: win(70, new Date(fakeNow + 5 * DAY).toISOString()),
+      },
+      agy: {
+        ...base(),
+        five_hour: win(60, new Date(fakeNow + 12 * MIN).toISOString()),
+        seven_day: win(80, new Date(fakeNow + 5 * DAY).toISOString()),
+        claude_gpt_five_hour: win(50, new Date(fakeNow + 18 * MIN).toISOString()),
+        claude_gpt_weekly: win(90, new Date(fakeNow + 5 * DAY).toISOString()),
+      },
+      codex: {
+        ...base(),
+        five_hour: win(0, new Date(fakeNow + 15 * MIN).toISOString()),
+        seven_day: win(70, new Date(fakeNow + 5 * DAY).toISOString()),
+      },
+    })
+
+    const claude = document.querySelector<HTMLElement>('.quota-hp.claude')!
+    const tick = async (advanceMs: number) => {
+      fakeNow += advanceMs
+      await act(async () => {
+        for (const cb of callbacks) cb()
+      })
+    }
+
+    assert.equal(stripLabels(claude)[0], '5h')
+    assert.equal(claude.querySelector('.q-win.soon'), null)
+
+    await tick(MIN)
+    assert.equal(stripLabels(claude)[0], '5h')
+    assert.equal(claude.querySelector('.q-win.soon'), null)
+
+    await tick(MIN)
+    assert.equal(stripLabels(claude)[0], '59m')
+    assert.ok(claude.querySelector('.q-win.soon'))
+    assert.match(claude.querySelector('.q-row')!.getAttribute('title') ?? '', /5h 還有 59 分重置/)
+    assert.match(claude.querySelector('.quota-bars-open')!.getAttribute('aria-label') ?? '', /5h 還有 59 分重置/)
+
+    await tick(58 * MIN)
+    assert.equal(stripLabels(claude)[0], '1m')
+    assert.ok(claude.querySelector('.q-win.soon'))
+
+    await tick(MIN)
+    assert.equal(stripLabels(claude)[0], '5h')
+    assert.equal(claude.querySelector('.q-win.soon'), null)
+
+    const agy = document.querySelector<HTMLElement>('.quota-hp.agy')!
+    assert.deepEqual(stripLabels(agy), ['5h', '7d', '5h', '7d'])
+
+    await unmountAll()
+    fakeNow = Date.parse('2026-12-26T00:00:00.000Z')
+    await mountQuotaMap({
+      agy: {
+        ...base(),
+        five_hour: win(60, new Date(fakeNow + 12 * MIN).toISOString()),
+        seven_day: win(80, new Date(fakeNow + 5 * DAY).toISOString()),
+        claude_gpt_five_hour: win(50, new Date(fakeNow + 18 * MIN).toISOString()),
+        claude_gpt_weekly: win(90, new Date(fakeNow + 5 * DAY).toISOString()),
+      },
+      codex: {
+        ...base(),
+        five_hour: win(0, new Date(fakeNow + 15 * MIN).toISOString()),
+        seven_day: win(70, new Date(fakeNow + 5 * DAY).toISOString()),
+      },
+    })
+    const agy2 = document.querySelector<HTMLElement>('.quota-hp.agy')!
+    assert.deepEqual(stripLabels(agy2), ['12m', '7d', '18m', '7d'])
+    assert.equal(agy2.querySelectorAll('.q-win.soon').length, 2)
+    assert.match(agy2.querySelectorAll('.q-row')[0].getAttribute('title') ?? '', /5h 還有 12 分重置/)
+    assert.match(agy2.querySelectorAll('.q-row')[2].getAttribute('title') ?? '', /5h 還有 18 分重置/)
+    assert.match(agy2.querySelector('.quota-bars-open')!.getAttribute('aria-label') ?? '', /5h 還有 12 分重置.*5h 還有 18 分重置/)
+
+    await click(agy2.querySelector('.quota-bars-open')!)
+    const pop = document.querySelector<HTMLElement>('.quota-pop')!
+    const popTags = [...pop.querySelectorAll('.quota-pool-tag')].map((n) => n.textContent)
+    assert.deepEqual(popTags, ['5h', '7d', '5h', '7d'])
+
+    const codex = document.querySelector<HTMLElement>('.quota-hp.codex')!
+    assert.deepEqual(stripLabels(codex), ['5h', '7d'])
+    assert.equal(codex.querySelector('.q-win.soon'), null)
+  } finally {
+    Date.now = realNow
+    globalThis.setInterval = realSetInterval
+    globalThis.clearInterval = realClearInterval
+  }
+})
+
+
