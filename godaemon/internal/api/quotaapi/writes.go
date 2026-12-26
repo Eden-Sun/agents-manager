@@ -373,7 +373,7 @@ func putSnooze(rt *Runtime, r *http.Request) (response, error) {
 	}
 	key := strings.TrimSpace(in.Key)
 	if key == "" || len(key) > maxKeyBytes {
-		return response{}, badValue(map[string]any{"error": "bad_key", "message": "key 必須是額度 key（例 m4p/codex:co0）"})
+		return response{}, badValue(map[string]any{"error": "bad_key", "message": "key 必須是額度 key（例 laptop/codex:work）"})
 	}
 	if !slices.Contains(resetsnooze.SnoozeHours[:], in.Hours) {
 		return response{}, badValue(map[string]any{"error": "bad_hours", "allowed": resetsnooze.SnoozeHours})

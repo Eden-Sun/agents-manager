@@ -193,7 +193,7 @@ func TestIsClaimedOnceEvenWhenTheCallerDrops(t *testing.T) {
 		"prompt":      {Prompt},
 		"file":        {string(audio)},
 		"languages[]": {"zh-tw", "en"},
-		"keywords[]":  {"Voice Fixture", "Test Project", "herdr", "AG Man", "SQLite", "m4p"},
+		"keywords[]":  {"Voice Fixture", "Test Project", "herdr", "AG Man", "SQLite"},
 	}
 	for k, v := range want {
 		if strings.Join(fields[k], "\x00") != strings.Join(v, "\x00") {

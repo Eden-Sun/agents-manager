@@ -27,18 +27,18 @@ func TestParseID(t *testing.T) {
 }
 
 func TestKeywordsDropSecretsPathsAndDuplicates(t *testing.T) {
-	if got := Keywords(" Voice Fixture ", "Test Project"); !reflect.DeepEqual(got, []string{"Voice Fixture", "Test Project", "herdr", "AG Man", "SQLite", "m4p"}) {
+	if got := Keywords(" Voice Fixture ", "Test Project", "laptop"); !reflect.DeepEqual(got, []string{"Voice Fixture", "Test Project", "herdr", "AG Man", "SQLite", "laptop"}) {
 		t.Fatal(got)
 	}
 	for _, bad := range []string{"", "  ", strings.Repeat("字", 49), "a\tb", "a<b", "a>b", "a/b", `a\b`, "sk-123", "my API_KEY", "token=1", "Bearer x", "password", "Secret"} {
-		if got := Keywords(bad, "HERDR"); !reflect.DeepEqual(got, []string{"HERDR", "AG Man", "SQLite", "m4p"}) {
+		if got := Keywords(bad, "HERDR", "laptop"); !reflect.DeepEqual(got, []string{"HERDR", "AG Man", "SQLite", "laptop"}) {
 			t.Fatalf("%q -> %v", bad, got)
 		}
 	}
-	if got := Keywords(strings.Repeat("字", 48), "x\n"); len(got) != 5 || got[0] != strings.Repeat("字", 48) {
+	if got := Keywords(strings.Repeat("字", 48), "x\n", "laptop"); len(got) != 5 || got[0] != strings.Repeat("字", 48) {
 		t.Fatal(got)
 	}
-	if got := Keywords("Herdr", "ag man"); !reflect.DeepEqual(got, []string{"Herdr", "ag man", "SQLite", "m4p"}) {
+	if got := Keywords("Herdr", "ag man", "local", "laptop", "a/b", "Laptop"); !reflect.DeepEqual(got, []string{"Herdr", "ag man", "SQLite", "laptop"}) {
 		t.Fatal(got)
 	}
 }
@@ -154,5 +154,12 @@ func TestErrorTable(t *testing.T) {
 	}
 	if b := ErrBusy.Body(); b["error"] != "voice_busy" || b["reason"] != "voice_busy" || ErrBusy.Error() != "voice_busy" {
 		t.Fatal(b)
+	}
+}
+
+func TestKeywordsCapHostNames(t *testing.T) {
+	hosts := []string{"h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "h9"}
+	if got := Keywords("bot", "project", hosts...); got[len(got)-1] != "h8" {
+		t.Fatalf("got %v", got)
 	}
 }
