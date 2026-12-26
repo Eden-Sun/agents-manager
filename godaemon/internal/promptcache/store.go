@@ -34,6 +34,8 @@ type entry struct {
 	remoteAt        ports.MonoTime
 	hasRemoteAt     bool
 	remoteWideTried bool
+	limits          *RateLimits
+	limitsTaken     time.Time
 }
 
 type Store struct {
@@ -157,6 +159,7 @@ func (s *Store) RefreshLocal(ctx context.Context, files ports.LocalFS, runID, se
 	}
 	e.path, e.hasPath = path, true
 	e.offset = newOffset
+	noteRateLimitsLocked(e, text)
 	return applyReadingLocked(e, u, t, found)
 }
 
@@ -199,6 +202,7 @@ func (s *Store) RefreshRemote(ctx context.Context, runID, sessionID string, read
 		return false, nil
 	}
 	e.offset = now.Next
+	noteRateLimitsLocked(e, now.Text)
 	return applyReadingLocked(e, u, t, found)
 }
 

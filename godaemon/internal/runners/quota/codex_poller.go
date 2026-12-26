@@ -21,7 +21,7 @@ import (
 )
 
 const sqlCodexPaneRuns = `SELECT r.id, r.pane_id, CASE WHEN r.runtime_identity IS NULL THEN b.identity ELSE NULLIF(TRIM(r.runtime_identity), '') END,
-                COALESCE((SELECT MAX(COALESCE(t.completed_at, t.created_at)) FROM turns t WHERE t.run_id = r.id), r.started_at)
+                COALESCE((SELECT MAX(COALESCE(t.completed_at, t.created_at)) FROM turns t WHERE t.run_id = r.id), r.started_at), r.started_at
            FROM runs r JOIN bots b ON b.id = r.bot_id JOIN projects p ON p.id = b.project_id
           WHERE p.host = ? AND b.kind = 'codex' AND r.state = 'running' AND r.pane_id IS NOT NULL
             AND b.deleted_at IS NULL AND p.handed_off_to IS NULL
@@ -32,6 +32,7 @@ type CodexPaneRun struct {
 	PaneID   string
 	Identity *string
 	ScreenAt *string
+	Started  *string
 }
 
 func CodexPaneRuns(ctx context.Context, conn db.CoreConn, host string) ([]CodexPaneRun, error) {
@@ -43,7 +44,7 @@ func CodexPaneRuns(ctx context.Context, conn db.CoreConn, host string) ([]CodexP
 	var out []CodexPaneRun
 	for rows.Next() {
 		var r CodexPaneRun
-		if err := rows.Scan(db.StrictDests(&r.RunID, &r.PaneID, &r.Identity, &r.ScreenAt)...); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.RunID, &r.PaneID, &r.Identity, &r.ScreenAt, &r.Started)...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -112,6 +113,7 @@ type CodexDeps struct {
 	Runs         func(ctx context.Context, host string) ([]CodexPaneRun, error)
 	ReadPane     func(ctx context.Context, fence ports.HostFence, paneID string) (string, error)
 	RecordFooter func(ctx context.Context, runID, screen string)
+	ReadRollout  func(ctx context.Context, runID string)
 	Sightings    *Sightings
 	Now          func() time.Time
 }
@@ -159,6 +161,9 @@ func (d CodexDeps) RefreshFromPanes(ctx context.Context, host string) int {
 	for _, r := range rows {
 		if ctx.Err() != nil {
 			break
+		}
+		if d.ReadRollout != nil {
+			d.ReadRollout(ctx, r.RunID)
 		}
 		base := d.Base(host, "codex", r.Identity)
 		text, err := d.ReadPane(ctx, fence, r.PaneID)

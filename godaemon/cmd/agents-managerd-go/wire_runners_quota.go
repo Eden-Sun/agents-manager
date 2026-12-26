@@ -418,6 +418,7 @@ func wireRunnersQuota(c *core) {
 		},
 		ReadPane:     q.readCodexPane,
 		RecordFooter: func(ctx context.Context, run, screen string) { q.live.RecordFooterFromScreen(ctx, run, screen) },
+		ReadRollout:  c.readCodexRollout,
 		Sightings:    rq.NewSightings(),
 		Now:          now,
 	}

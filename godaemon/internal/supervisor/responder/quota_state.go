@@ -35,7 +35,7 @@ func quotaKeyFor(ctx context.Context, s *db.CoreStore, src QuotaSource, bot db.B
 }
 
 func SharedWindowReadingsComplete(q *quota.Quota, now time.Time, fiveHourExempt bool) bool {
-	fiveKnown := q.UsableWindow(quota.FiveHour, now) != nil || fiveHourExempt || (q.Source == "codex-app-server" && q.FiveHour == nil)
+	fiveKnown := q.UsableWindow(quota.FiveHour, now) != nil || fiveHourExempt || ((q.Source == "codex-app-server" || q.Source == quota.CodexRolloutSource) && q.FiveHour == nil)
 	return fiveKnown && q.UsableWindow(quota.SevenDay, now) != nil
 }
 

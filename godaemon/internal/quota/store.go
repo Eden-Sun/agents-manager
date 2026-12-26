@@ -197,6 +197,10 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 		return false
 	}
 	prev, hasPrev := s.quotas[key]
+	if q.Source == CodexRolloutSource && hasPrev && !keepNewerReadings(&q, prev) {
+		s.mu.Unlock()
+		return true
+	}
 	fableText := q.fableText
 	q.fableText = false
 	if fableText && hasPrev && keepStoredFable(prev.Fable, q.Fable, now) {
