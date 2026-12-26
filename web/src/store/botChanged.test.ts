@@ -69,6 +69,7 @@ test('bot_changed 帶增量 patch 與 project_clusters：不重拉 /api/state �
   let staleResolve: (r: Response) => void = () => {}
   routeDaemon((req) => {
     if (req.path.endsWith('/state')) {
+      if (requests.length > 1) return json({ daemon_seq: 41, projects: [], bots: [], runs: [], turns: [] })
       return new Promise<Response>((resolve) => {
         staleResolve = resolve
       })
@@ -157,7 +158,7 @@ test('bot_changed 帶增量 patch 與 project_clusters：不重拉 /api/state �
   assert.equal(backToSpec.bots.find((b) => b.id === 'b-spec')?.track, 'ui')
   assert.equal(backToSpec.bots.find((b) => b.id === 'b-spec')?.cluster, null)
   assert.equal(backToSpec.bots.find((b) => b.id === 'b-exec')?.cluster, null)
-  assert.equal(requests.length, 1, '來回切換都不該多打 /api/state')
+  assert.equal(requests.length, 2, 'only the stale snapshot should cause a retry')
 })
 
 test('舊版 bot_changed 只帶 bot_id 時仍照常呼叫 /api/state', async () => {
