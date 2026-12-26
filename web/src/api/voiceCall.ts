@@ -156,8 +156,12 @@ export function connectVoiceCall(
   botId: string,
   cb: VoiceCallCallbacks,
   deps: VoiceCallTransportDeps = DEFAULT_DEPS,
+  ready?: Promise<number>,
 ): VoiceCallConnection {
   if (MOCK_MODE && deps === DEFAULT_DEPS) return connectMockVoiceCall(botId, cb)
+
+  const pressedAt = deps.now()
+  let started = false
 
   let socket: WebSocket | null = null
   let callId: string | null = null
@@ -275,6 +279,7 @@ export function connectVoiceCall(
       return
     }
     if (closed || endedSent) return
+    const ticketMs = deps.now() - pressedAt
 
     let ws: WebSocket
     try {
@@ -300,11 +305,18 @@ export function connectVoiceCall(
         muteSyncPending = true
         ws.send(JSON.stringify({ type: 'mute', on: muted }))
       } else {
-        ws.send(JSON.stringify({ type: 'start' }))
-        if (muted) {
-          muteSyncPending = true
-          ws.send(JSON.stringify({ type: 'mute', on: true }))
+        const socketMs = deps.now() - pressedAt
+        const begin = (mic?: number) => {
+          if (closed || socket !== ws || ws.readyState !== WebSocket.OPEN) return
+          started = true
+          ws.send(JSON.stringify(mic === undefined ? { type: 'start' } : { type: 'start', mic, ticket: ticketMs, socket: socketMs }))
+          if (muted) {
+            muteSyncPending = true
+            ws.send(JSON.stringify({ type: 'mute', on: true }))
+          }
         }
+        if (ready) void ready.then(begin, () => undefined)
+        else begin()
       }
     }
 
@@ -335,6 +347,7 @@ export function connectVoiceCall(
           return
         }
         if (parsed.type === 'ended') {
+          if (ready && !started && !hangupSent) return
           finish(parsed.data)
         }
         return
@@ -356,6 +369,15 @@ export function connectVoiceCall(
       if (closed || endedSent) return
       if (hangupSent) {
         finish({ reason: 'hangup' })
+        return
+      }
+      if (ready && !started) {
+        void ready.then(
+          () => {
+            if (!closed && !endedSent && !socket) void openAttempt(false)
+          },
+          () => undefined,
+        )
         return
       }
       scheduleReconnect()
