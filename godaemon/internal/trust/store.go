@@ -53,7 +53,9 @@ func readStore(ctx context.Context, files ports.LocalFS, path string) (string, e
 	return string(raw), nil
 }
 
-func writeStore(ctx context.Context, files ports.LocalFS, path, text string) error {
+var errStoreChanged = errors.New("trust store changed")
+
+func writeStore(ctx context.Context, files ports.LocalFS, path, existing, text string) error {
 	if err := files.MkdirAll(ctx, filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -65,7 +67,16 @@ func writeStore(ctx context.Context, files ports.LocalFS, path, text string) err
 	case !errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
-	if err := files.WriteFileAtomic(ctx, path, []byte(text), mode); err != nil {
+	if err := files.WriteFileAtomicChecked(ctx, path, []byte(text), mode, func() error {
+		again, err := readStore(ctx, files, path)
+		if err != nil {
+			return err
+		}
+		if again != existing {
+			return errStoreChanged
+		}
+		return nil
+	}); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil
@@ -84,14 +95,11 @@ func UpdateFile(ctx context.Context, files ports.LocalFS, path string, merge Mer
 		if err != nil || !changed {
 			return false, err
 		}
-		again, err := readStore(ctx, files, target)
-		if err != nil {
-			return false, err
-		}
-		if again != existing {
+		err = writeStore(ctx, files, target, existing, next)
+		if errors.Is(err, errStoreChanged) {
 			continue
 		}
-		if err := writeStore(ctx, files, target, next); err != nil {
+		if err != nil {
 			return false, err
 		}
 		return true, nil

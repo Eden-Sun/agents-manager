@@ -34,10 +34,11 @@ func remoteWriteScript(storeQ, sumQ, body string) string {
 		delim += "_"
 	}
 	return "set -e\numask 077\nF=" + storeQ + "\n" + remoteResolveSymlink +
-		"D=$(dirname \"$F\")\nmkdir -p \"$D\"\ncur=missing\nif [ -f \"$F\" ]; then cur=$(cksum < \"$F\"); fi\n" +
-		"if [ \"$cur\" != " + sumQ + " ]; then printf 'AM_TRUST_CHANGED\\n'; exit 0; fi\n" +
+		"D=$(dirname \"$F\")\nmkdir -p \"$D\"\n" +
 		"T=\"$D/.$(basename \"$F\").am-trust.$$.tmp\"\ntrap 'rm -f \"$T\"' EXIT\ncat > \"$T\" <<'" + delim + "'\n" + body + "\n" + delim + "\n" +
-		"if [ -f \"$F\" ]; then chmod \"$(stat -c %a \"$F\" 2>/dev/null || stat -f %Lp \"$F\")\" \"$T\" 2>/dev/null || true; fi\n" +
+		"if [ -f \"$F\" ]; then chmod \"$(stat -c %a \"$F\" 2>/dev/null || stat -f %Lp \"$F\")\" \"$T\"; fi\n" +
+		"cur=missing\nif [ -f \"$F\" ]; then cur=$(cksum < \"$F\"); fi\n" +
+		"if [ \"$cur\" != " + sumQ + " ]; then printf 'AM_TRUST_CHANGED\\n'; exit 0; fi\n" +
 		"mv -f \"$T\" \"$F\"\nprintf 'AM_TRUST_OK\\n'\n"
 }
 
