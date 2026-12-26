@@ -94,3 +94,17 @@ test('側欄頂部結構（方案 3）：第一列固定單行，多主機第二
   assert.match(rule('.head-ram.multi'), /repeat\(2,\s*minmax\(0,\s*1fr\)\)/)
   assert.match(rule('.sidebar-head .head-ram .mem-badge'), /overflow:\s*hidden/)
 })
+
+test('有瀏覽器分頁晶片或部署等待時晶片換行，AG Man 不被切、晶片不超出側欄', () => {
+  const side = readFileSync(new URL('./sidebar.css', import.meta.url), 'utf8')
+  const crowded = '.head-brand:has(.tabs-badge, .deploy-wait)'
+  const body = (sel: string) => {
+    const at = side.indexOf(`${sel} {`)
+    assert.ok(at >= 0, sel)
+    return side.slice(at, side.indexOf('}', at))
+  }
+  assert.match(body(crowded), /height:\s*auto/)
+  assert.match(body(`${crowded} > .head-brand-title`), /flex:\s*none/)
+  assert.match(body(`${crowded} > .head-brand-meta`), /flex-wrap:\s*wrap[\s\S]*min-width:\s*0/)
+  assert.match(body(`${crowded} .tabs-badge`), /flex-direction:\s*row/)
+})
