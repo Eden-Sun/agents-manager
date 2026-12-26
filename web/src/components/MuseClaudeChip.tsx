@@ -48,7 +48,10 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
     <span className={cls} data-k={variant === 'row' ? 'muse-claude-row' : 'muse-claude-balance'} title={title} aria-label={title}>
       <KindGlyph kind="muse-claude" label={heading} />
       {variant === 'row' ? (
-        <span className="quota-pop-balance-v">{`${t('已用')} · ${amount}`}</span>
+        <>
+          <span className="quota-pop-balance-k">Muse</span>
+          <span className="quota-pop-balance-v">{`${t('已用')} · ${amount}`}</span>
+        </>
       ) : (
         <span className="quota-balance-v muse-chip-lines">
           <span>{t('已用')}</span>

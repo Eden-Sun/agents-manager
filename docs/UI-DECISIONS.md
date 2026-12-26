@@ -184,7 +184,7 @@
 - **codex 額度用完時問要不要用重置券（2026-11-08 使用者）**：某個 codex 額度 key 用完（撞限橫幅 `limit_hit` 還沒過期，或 5 小時／週窗已到 100% 且重置時刻還在後面）、而且 `reset_credits.available > 0`，網頁跳一次對話框「codex · co0 @mac_builder 額度用完了。還有 N 張重置券（最早 MM/DD HH:mm 到期）。要用一張嗎？」，按鈕「使用一張」「不用」。同一次耗盡只問一次（不論按哪個都記下，`agm.resetCreditOffer.v1`，7 天後清掉）；同帳號多顆 bot 共用一個額度 key，自然合併成一則；下一次耗盡是新事件才會再問。「使用一張」打 User-only `POST /api/quota/reset-credit/use`（挑最早到期的券），成功後刷新額度，並給那個帳號上撞限停工的 codex bot 排一則「額度已重置，請繼續剛才的工作。」（走正常 prompt 佇列）。提示的對話框列出因這個額度停工的 bot 名稱（`/api/quota` 那格的 `held_bots`）。停工名單持久化在排著那一列的 `turns.quota_hold`，daemon 重啟後仍認得。AGM／管理者 bot 不能用券。實作 `store/resetCreditOffer.ts`、`components/ResetCreditOffer.tsx`、`godaemon/internal/runners/quota/resetcredit.go`。
 - **codex 重置券張數一變就跳通知（2026-11-01 使用者）**：每個額度 key 記住上次看到的 `reset_credits.available`（localStorage，重開頁面也比得出來），增或減都跳一則 info 通知「codex · co0 @mac_builder 的重置券：1 → 2 張」。第一次看到只當基準；讀不到或 stale 的讀數不算數，避免換方案暫缺欄或舊讀數誤報。實作 `store/resetCreditsNotice.ts`。
 
-- **Codex 重置消息（2026-10-13 使用者，A-leader 位置建議）**：全域事件只掛在各個 Codex 額度格，不在 strip 開頭對所有帳號顯示。只有未過期的正式預告才在 Codex 的 quota-head 名稱旁顯示「即將重置」來源連結；沿用 head 固定寬度，剩餘寬度不足改小點，不新增一列、不擠量表與個人倒數。手機只有 kind 圖示旁的小點。每個 Codex 帳號都標，非 Codex 格不標。Codex 明細底部固定提供「最近全域重置：MM/DD HH:mm · codex-reset.com ↗」；有正式預告時該行強調「即將重置」，額度格的 title 保留公告狀態、個人額度以 /status 為準的說明和來源。無正式預告時 head／精簡列完全不畫；資料過期也只在明細變灰寫「資料過期」。預測機率與追蹤文字只在明細或 title，不上 head。每 30 分鐘刷新並依公告 ID 通知一次。通知顯示「Codex 額度已重置」、「Codex 額度即將重置」或「Codex：{原公告文字}」，過長公告在第二行以省略號截斷，右側保留「查看來源」與關閉鈕。公告不覆蓋量表、個人重置倒數或 banked credits。
+- **Codex 重置消息（2026-10-13 使用者，A-leader 位置建議）**：全域事件只掛在各個 Codex 額度格，不在 strip 開頭對所有帳號顯示。只有未過期的正式預告才在 Codex 的 quota-head 名稱旁顯示「即將重置」來源連結；沿用 head 固定寬度，剩餘寬度不足改小點，不新增一列、不擠量表與個人倒數。手機只有 kind 圖示旁的小點。每個 Codex 帳號都標，非 Codex 格不標。Codex 明細底部固定提供「最近全域重置：MM/DD HH:mm · codex-reset.com ↗」；有正式預告時該行改顯示「即將重置」，有公告時間則附「最晚」（期限）或「約」（估計）、向上取整的小時倒數與使用者時區的月日時間。未滿一小時用分鐘，滿 48 小時用天與小時，整天省略零小時。標頭放得下才顯示倒數，通知沿用明細倒數。時間已過仍未確認時顯示「預估時間已過，尚未確認」，無時間不推算，超過 70 分鐘未更新不顯示倒數。title 與無障礙標籤保留完整時間，額度格的 title 保留公告狀態、個人額度以 /status 為準的說明和來源。無正式預告時 head／精簡列完全不畫；資料過期也只在明細變灰寫「資料過期」。預測機率與追蹤文字只在明細或 title，不上 head。每 30 分鐘刷新並依公告 ID 通知一次。通知顯示「Codex 額度已重置」、「Codex 額度即將重置」或「Codex：{原公告文字}」，過長公告在第二行以省略號截斷，右側保留「查看來源」與關閉鈕。公告不覆蓋量表、個人重置倒數或 banked credits。
 
 - **codex 沒有 5 小時窗的方案寫「5h 無上限」（2026-10-12 使用者：「gpt 的 pro 方案沒有 5h limit，該要抓出來 show」）**：快照有週窗、而 5h 不存在或只是沿用的舊讀數（週窗是這次帶進來的、5h 的 `observed_at` 比 `updated_at` 舊）就算。桌機量表的 5h 那一格不畫條、寫「無上限」；明細同一列寫「這個方案沒有 5 小時上限，只看週額度」；沿用下來的舊 5h（「5h 舊 … 0%」）與升級前留下的撞上限橫幅不畫（週窗真的用完、或這份讀數之後才撞的照樣畫）。不寫死方案名。手機一格本來就只寫週窗，不變。判斷在 `web/src/lib/quotaNoFiveHour.ts`，只對 codex。側欄 bot 列的反灰與「⚠ N%」、沒有 statusLine 的狀態列也走同一份投影（`quotaForIdentity`）：沿用的舊 5h 不讓 codex 的 bot 整列反灰（同日使用者：「這些 children 明明已無 % 限，怎麼還是反灰」）。
 
@@ -1800,7 +1800,12 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 
 ## 餘額列與 bot 圖示：符號取代文字標籤、GPT 同色（2026-11-19，使用者截圖）
 
-- **餘額列用圖示**：額度列與選單「API 餘額」區的 Claude／OpenAI 一律用 kind 圖示（`KindGlyph`，claude 星芒、GPT 商標，顏色用 `--kind-claude`／`--kind-codex`），不再寫「Claude」「OpenAI」文字。手機寬也畫圖示；aria-label／title 仍是「Claude 餘額」「OpenAI 餘額」。
+- **餘額列用圖示**：額度列上的 Claude／OpenAI／Gemini 膠囊維持只畫 kind 圖示（`KindGlyph`）＋金額省寬度；點開額度選單底部的「API 餘額」列改為「圖示＋服務名（Claude／OpenAI／Gemini／Muse）＋右對齊金額」，手機列高至少 40px，避免只剩孤立圖示與對角金額（2026-12-26 使用者回報手機額度選單畫面修正）。
+- **手機額度選單（`.quota-pop`）排版修正（2026-12-26）**：
+  - `.quota-bar-row` 補上 `display: flex`，量表條吃滿中欄、百分比固定寬度右對齊在同一列，保留黑色時間進度標記與右側重置時間對齊；手機隱藏窗口旁的 emoji 圖示（`⏱`／`📅`），僅保留 `↻` 重置符號，騰出橫向空間給量表條。
+  - 更新時間改在帳號列底部顯示一次（`.quota-row-age`），僅當某窗口的 `observed_at` 與帳號 `updated_at` 不同時才於該窗口補顯示單獨更新時間，不再於 5h／7d 重複印出兩行「不到 1 分鐘前更新」。
+  - `↑`／`↓` 排序按鈕改無外框透明圖示鈕、手機維持 40×40px 觸控區，與下方量表留足行距不重疊；單開關列標頭一律單行（名稱／方案可縮略，雙開關 AGY 才刻意換行），「標記已用盡」取消整列點擊，只能點勾選框或其標籤（手機 40px 高）。桌機面板寬 348px、重置欄 7.8em 讓中英文重置時間與重置券不溢欄；`.main-head` 層級提至 `z-index: 20`（高於「這回合的提問」浮窗 `14`、低於側欄遮罩 `25`），確保額度與頂列選單不被遮擋。
+  - 手機額度列左右捲動邊緣淡出由 10px 加寬為 18px，讓邊緣裁切的帳號更明確呈現可橫捲，不更動額度列本體設計。
 - **openai-api 側欄圖示**：跟 codex 同一組綠色（淺色、系統深色、`data-theme="dark"` 三組），加虛線框區分；GPT 商標右下角小「API」字（同 claude-api 的做法）。不再落到預設灰色。
 - 測試：`components/quotaBalanceChipDom.test.tsx`、`openAiBalanceChipDom.test.tsx` 斷言圖示與無文字標籤；`openaiApiBotKindDom.test.tsx` 斷言 openai-api 圖示模式有「API」字樣。
 
@@ -2042,6 +2047,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 ## 檔案暫存檔名允許最多兩行換行（2026-12-02，使用者拍板）
 
 - 「bot 給你的檔案」（`OutboxFiles` 與手機 `PhoneOutboxTray` 共用的 `.outbox-name`）由單行 `white-space: nowrap` 改為最多兩行自動換行（`-webkit-line-clamp: 2`、`line-clamp: 2`、`overflow-wrap: anywhere`、`line-height: 1.35`）。短檔名仍佔 1 行；前綴相同、結尾不同的長檔名（如日期／版本號）在窄側欄不需 hover 就能直接分辨。
+- 手機 `PhoneOutboxTray` 圖片縮圖的刪除鈕改為縮圖右上角圓形徽章（不佔縮圖下方一整列空白），按下後確認列改畫在整排橫向縮圖下方全寬呈現（`OutboxDeleteConfirm`），同一時間只開一筆並以紅框標示對象縮圖；避免把橫向縮圖列撐高或把「刪除」按鈕裁出手機右緣（使用者 2026-12-25）。
 
 ## 轉交的 outbox 副本合併顯示
 
@@ -2254,7 +2260,7 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 
 ## 手機語音通話（Claude Code `/voice call`，2026-12-25）
 
-- 每顆本機 claude bot 都能打（使用者 2026-12-25：「其他的就不要了 維持原狀 讓claude 可以通話」）；通話鈕只出現在 `phone` 不是 `null` 的 bot 標題列，必須按下才撥號，絕不自動開始。
+- 每顆本機 claude bot 都能打（使用者 2026-12-25：「其他的就不要了 維持原狀 讓claude 可以通話」）；通話鈕只出現在 `phone` 不是 `null` 的 bot，放在輸入列麥克風與送出鍵旁（使用者 2026-12-25 裁示由標題列移至輸入列，與語音輸入同組、不跟標題列設定鈕混在一起；手機版執行中有 `補充`／`中斷` 時暫時收起，避免擠壓工具列），必須按下才撥號，絕不自動開始。
 - bot 正在工作、有背景工作、對話框或草稿時不打，顯示確切原因，不排隊等待。
 - 通話鈕依 bot 的 `phone` 欄位決定是否出現（`phone != null` 時顯示，僅本機非子 agent、非受限分享的 Claude bot，不影響既有語音對話）；必須按下才撥號，絕不自動開始。正在工作中的 bot 不可撥打（由 daemon 回 `bot_working` 拒絕，不中斷進行中的工作）。
 - `phone.ready === false` 時通話鈕保持可見，按下彈出原因說明對話框：`login_missing` 提供「登入語音帳號」按鈕呼叫 `POST /api/hosts/local/identities/voice-call/login` 並沿用既有主機終端登入介面；`login_unusable` 說明這顆 Bot 的 Claude Code 這次沒有使用語音帳號、顯示 `detail`，可以再撥一次；`audio_missing` 說明主機缺少 ALSA；`state_unreadable` 顯示 `detail`。

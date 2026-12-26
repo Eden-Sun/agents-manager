@@ -38,3 +38,16 @@ test('非 boolean 的 fast_mode（字串、數字）不算回報：給 null，�
   assert.equal(toStatusInfo({ fast_mode: 1 })?.fast_mode, null)
   assert.equal(toStatusInfo({ fast_mode: null })?.fast_mode, null)
 })
+
+test('已停止的 run 不採計殘留的 status.fast_mode，回到 bot 設定', () => {
+  const stopped = toRun({
+    id: 'r2',
+    bot_id: 'b1',
+    state: 'stopped',
+    agent_status: 'idle',
+    status_json: JSON.stringify({ fast_mode: true }),
+    runtime_fast: 1,
+  }) as Run
+  assert.equal(runningFast(bot(false), stopped), false)
+  assert.equal(runningFast(bot(true), stopped), true)
+})

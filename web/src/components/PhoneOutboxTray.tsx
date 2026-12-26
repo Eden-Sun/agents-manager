@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useId, useReducer, useRef, useState } from 'react'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
 import {
@@ -15,7 +15,7 @@ import { MAX_SHARE_BYTES, openOutboxTicket, openOutboxVideoWindow, outboxShareSt
 import { useStore } from '../store/store'
 import type { Picture } from './ImageViewer'
 import { ImageViewerDeferred } from './deferred'
-import { OutboxDeleteAction } from './OutboxDeleteAction'
+import { OutboxDeleteAction, OutboxDeleteConfirm, OutboxDeleteTrigger } from './OutboxDeleteAction'
 import { useOutboxFiles } from './useOutboxFiles'
 import { NewWindowIcon, VideoViewer } from './VideoViewer'
 import './phoneOutboxTray.css'
@@ -50,6 +50,9 @@ function PhoneOutboxTrayInner() {
   const notify = useStore((s) => s.notify)
   const [open, setOpen] = useState(readOpen)
   const [peek, setPeek] = useState<OutboxRow | null>(null)
+  const [confirmImageKey, setConfirmImageKey] = useState<string | null>(null)
+  const confirmImageId = useId()
+  const thumbDeleteRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
   const [viewer, setViewer] = useState<{ pictures: Picture[]; index: number; bot: string } | null>(null)
   const [video, setVideo] = useState<{ row: OutboxRow; bot: string } | null>(null)
   const viewerLease = useRef<(() => void) | null>(null)
@@ -92,10 +95,12 @@ function PhoneOutboxTrayInner() {
   const fresh = open || seen.count === null ? 0 : files.length - seen.count
   const images = files.filter((f) => isPreviewableImage(f.name))
   const others = files.filter((f) => !isPreviewableImage(f.name))
+  const confirmImage = open && confirmImageKey ? (images.find((f) => f.key === confirmImageKey) ?? null) : null
   const toggle = () => {
     const next = !open
     setOpen(next)
     writeOpen(next)
+    if (!next) setConfirmImageKey(null)
   }
 
   const openViewerFor = (target: OutboxRow) => {
@@ -145,91 +150,125 @@ function PhoneOutboxTrayInner() {
       {open ? (
         <div className="phone-outbox-body">
           {images.length > 0 ? (
-            <ul ref={thumbsRef} className={`phone-outbox-thumbs${peek ? ' peeking' : ''}`} role="list">
-              {images.map((f) => (
-                <li key={f.key} className="phone-outbox-image-item">
-                  <button
-                    type="button"
-                    className={`phone-outbox-thumb${peek?.key === f.key ? ' peeking' : ''}`}
-                    disabled={busy?.key === f.key}
-                    data-outbox-key={f.key}
-                    aria-label={t('按住預覽 {name}', { name: f.name })}
-                    onPointerDown={(e) => {
-                      clearPress()
-                      const state: NonNullable<typeof press.current> = {
-                        file: f,
-                        x: e.clientX,
-                        y: e.clientY,
-                        peeking: false,
-                        scrubbed: false,
-                        timer: setTimeout(() => {
-                          if (press.current === state) {
-                            state.timer = null
+            <>
+              <ul ref={thumbsRef} className={`phone-outbox-thumbs${peek ? ' peeking' : ''}`} role="list">
+                {images.map((f) => {
+                  const isConfirming = confirmImage?.key === f.key
+                  return (
+                    <li key={f.key} className="phone-outbox-image-item">
+                      <button
+                        type="button"
+                        className={`phone-outbox-thumb${peek?.key === f.key ? ' peeking' : ''}${isConfirming ? ' confirming' : ''}`}
+                        disabled={busy?.key === f.key}
+                        data-outbox-key={f.key}
+                        aria-label={t('按住預覽 {name}', { name: f.name })}
+                        onPointerDown={(e) => {
+                          clearPress()
+                          const state: NonNullable<typeof press.current> = {
+                            file: f,
+                            x: e.clientX,
+                            y: e.clientY,
+                            peeking: false,
+                            scrubbed: false,
+                            timer: setTimeout(() => {
+                              if (press.current === state) {
+                                state.timer = null
+                                state.peeking = true
+                                setPeek(state.file)
+                              }
+                            }, HOLD_PEEK_MS),
+                          }
+                          press.current = state
+                          try {
+                            e.currentTarget.setPointerCapture?.(e.pointerId)
+                          } catch {
+                          }
+                        }}
+                        onPointerMove={(e) => {
+                          const state = press.current
+                          if (!state) return
+                          const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-outbox-key]')
+                          const key = hit?.dataset.outboxKey
+                          const moved = Math.abs(e.clientX - state.x) > SCRUB_THRESHOLD_PX || Math.abs(e.clientY - state.y) > SCRUB_THRESHOLD_PX
+                          if (key && key !== state.file.key) {
+                            const next = images.find((x) => x.key === key)
+                            if (next) {
+                              if (state.timer) {
+                                clearTimeout(state.timer)
+                                state.timer = null
+                              }
+                              state.peeking = true
+                              state.scrubbed = true
+                              state.file = next
+                              setPeek(next)
+                            }
+                          } else if (moved && !state.peeking) {
+                            if (state.timer) {
+                              clearTimeout(state.timer)
+                              state.timer = null
+                            }
                             state.peeking = true
+                            state.scrubbed = true
                             setPeek(state.file)
                           }
-                        }, HOLD_PEEK_MS),
-                      }
-                      press.current = state
-                      try {
-                        e.currentTarget.setPointerCapture?.(e.pointerId)
-                      } catch {
-                      }
-                    }}
-                    onPointerMove={(e) => {
-                      const state = press.current
-                      if (!state) return
-                      const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-outbox-key]')
-                      const key = hit?.dataset.outboxKey
-                      const moved = Math.abs(e.clientX - state.x) > SCRUB_THRESHOLD_PX || Math.abs(e.clientY - state.y) > SCRUB_THRESHOLD_PX
-                      if (key && key !== state.file.key) {
-                        const next = images.find((x) => x.key === key)
-                        if (next) {
-                          if (state.timer) {
-                            clearTimeout(state.timer)
-                            state.timer = null
+                        }}
+                        onPointerUp={() => {
+                          const state = press.current
+                          clearPress()
+                          if (state && !state.peeking && !state.scrubbed) {
+                            setPeek(null)
+                            openViewerFor(state.file)
+                          } else {
+                            setPeek(null)
                           }
-                          state.peeking = true
-                          state.scrubbed = true
-                          state.file = next
-                          setPeek(next)
-                        }
-                      } else if (moved && !state.peeking) {
-                        if (state.timer) {
-                          clearTimeout(state.timer)
-                          state.timer = null
-                        }
-                        state.peeking = true
-                        state.scrubbed = true
-                        setPeek(state.file)
-                      }
-                    }}
-                    onPointerUp={() => {
-                      const state = press.current
-                      clearPress()
-                      if (state && !state.peeking && !state.scrubbed) {
-                        setPeek(null)
-                        openViewerFor(state.file)
-                      } else {
-                        setPeek(null)
-                      }
-                    }}
-                    onPointerCancel={endPeek}
-                    onLostPointerCapture={endPeek}
-                    onKeyDown={(e) => {
-                      if (e.key === ' ' || e.key === 'Enter') {
-                        e.preventDefault()
-                        openViewerFor(f)
-                      }
-                    }}
-                    onContextMenu={(e) => e.preventDefault()}
-                  >
-                    <OutboxThumb botId={botId} file={f} />
-                  </button>
-                  <OutboxDeleteAction file={f} botName={botName} disabled={busy?.key === f.key} remove={remove} onOpen={endPeek} />
-                </li>
-              ))}
-            </ul>
+                        }}
+                        onPointerCancel={endPeek}
+                        onLostPointerCapture={endPeek}
+                        onKeyDown={(e) => {
+                          if (e.key === ' ' || e.key === 'Enter') {
+                            e.preventDefault()
+                            openViewerFor(f)
+                          }
+                        }}
+                        onContextMenu={(e) => e.preventDefault()}
+                      >
+                        <OutboxThumb botId={botId} file={f} />
+                      </button>
+                      <OutboxDeleteTrigger
+                        file={f}
+                        className={isConfirming ? 'phone-outbox-thumb-del confirming' : 'phone-outbox-thumb-del'}
+                        active={isConfirming}
+                        controlsId={confirmImageId}
+                        disabled={busy?.key === f.key}
+                        buttonRef={(el) => {
+                          if (el) thumbDeleteRefs.current.set(f.key, el)
+                          else thumbDeleteRefs.current.delete(f.key)
+                        }}
+                        onClick={() => {
+                          endPeek()
+                          setConfirmImageKey(f.key)
+                        }}
+                      />
+                    </li>
+                  )
+                })}
+              </ul>
+              {confirmImage ? (
+                <OutboxDeleteConfirm
+                  key={confirmImage.key}
+                  id={confirmImageId}
+                  file={confirmImage}
+                  botName={botName}
+                  disabled={busy?.key === confirmImage.key}
+                  remove={remove}
+                  onCancel={() => {
+                    const key = confirmImage.key
+                    setConfirmImageKey(null)
+                    requestAnimationFrame(() => thumbDeleteRefs.current.get(key)?.focus())
+                  }}
+                />
+              ) : null}
+            </>
           ) : null}
           {}
           {others.length > 0 ? (

@@ -5,6 +5,12 @@ import { ApiError } from '../api/types'
 import { getLangPref, langFromSearch, useT } from '../lib/i18n'
 import './outboxDeleteAction.css'
 
+const TRASH_ICON = (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2.5 4.5h11m-7.5 0V2.75h4V4.5m2 0-.5 8.75h-7L4.5 4.5m2.5 2.5v3.75M9.5 7v3.75" />
+  </svg>
+)
+
 function useLabels(file: OutboxRow) {
   const t = useT()
   const { name, ownerName: owner } = file
@@ -57,36 +63,24 @@ function useLabels(file: OutboxRow) {
   }
 }
 
-export function OutboxDeleteAction({ file, botName, disabled, remove, onOpen }: {
+export function OutboxDeleteConfirm({ id, file, botName, disabled, remove, onCancel }: {
+  id: string
   file: OutboxRow
   botName: string
   disabled?: boolean
   remove: (file: OutboxRow) => Promise<OutboxDeleteFailure[]>
-  onOpen?: () => void
+  onCancel: () => void
 }) {
   const labels = useLabels(file)
   const copyLabel = (copy: OutboxRow['copies'][number]) => labels.copy(copy.ownerName ?? copy.owner ?? botName, copy.name)
-  const id = useId()
-  const [confirming, setConfirming] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
-  const restoreFocus = useRef(false)
 
   useEffect(() => {
-    if (confirming) cancelButton.current?.focus()
-    else if (restoreFocus.current) {
-      restoreFocus.current = false
-      trigger.current?.focus()
-    }
-  }, [confirming])
+    cancelButton.current?.focus()
+  }, [])
 
-  const cancel = () => {
-    restoreFocus.current = true
-    setConfirming(false)
-    setError(null)
-  }
   const submitRemoval = async () => {
     setPending(true)
     setError(null)
@@ -108,44 +102,102 @@ export function OutboxDeleteAction({ file, botName, disabled, remove, onOpen }: 
     }
   }
 
-  return <>
+  return (
+    <div
+      id={id}
+      className="outbox-delete-confirm"
+      lang={labels.lang}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || pending) return
+        event.stopPropagation()
+        onCancel()
+      }}
+    >
+      <p>{labels.question}{file.copies.some((copy) => copy.kept) ? ` ${labels.shared}` : ''}</p>
+      {file.copies.length > 1 && <p>{labels.copies(file.copies.slice(1).map(copyLabel).join(' / '))}</p>}
+      {error && <p className="outbox-delete-error" role="alert">{error}</p>}
+      <div className="outbox-delete-actions">
+        <button type="button" className="btn btn-sm" disabled={pending} ref={cancelButton} onClick={onCancel}>{labels.cancel}</button>
+        <button type="button" className="btn btn-sm outbox-delete-destructive" disabled={pending || disabled} onClick={() => void submitRemoval()}>
+          {pending ? labels.pending : labels.remove}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function OutboxDeleteTrigger({ file, className, active, controlsId, disabled, onClick, buttonRef }: {
+  file: OutboxRow
+  className?: string
+  active?: boolean
+  controlsId?: string
+  disabled?: boolean
+  onClick: () => void
+  buttonRef?: (el: HTMLButtonElement | null) => void
+}) {
+  const labels = useLabels(file)
+  return (
     <button
       type="button"
-      ref={trigger}
-      className="icon-btn outbox-delete-button"
+      ref={buttonRef}
+      className={className ? `icon-btn outbox-delete-button ${className}` : 'icon-btn outbox-delete-button'}
       lang={labels.lang}
       aria-label={labels.open}
-      aria-expanded={confirming}
-      aria-controls={confirming ? id : undefined}
+      aria-expanded={Boolean(active)}
+      aria-controls={active ? controlsId : undefined}
       title={labels.open}
-      disabled={disabled || confirming}
-      onClick={() => { onOpen?.(); setConfirming(true) }}
+      disabled={disabled || active}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={onClick}
     >
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M2.5 4.5h11m-7.5 0V2.75h4V4.5m2 0-.5 8.75h-7L4 4.5m2.5 2.5v3.75M9.5 7v3.75" />
-      </svg>
+      {TRASH_ICON}
     </button>
+  )
+}
+
+export function OutboxDeleteAction({ file, botName, disabled, remove, onOpen }: {
+  file: OutboxRow
+  botName: string
+  disabled?: boolean
+  remove: (file: OutboxRow) => Promise<OutboxDeleteFailure[]>
+  onOpen?: () => void
+}) {
+  const id = useId()
+  const [confirming, setConfirming] = useState(false)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const restoreFocus = useRef(false)
+
+  useEffect(() => {
+    if (!confirming && restoreFocus.current) {
+      restoreFocus.current = false
+      trigger.current?.focus()
+    }
+  }, [confirming])
+
+  const cancel = () => {
+    restoreFocus.current = true
+    setConfirming(false)
+  }
+
+  return <>
+    <OutboxDeleteTrigger
+      file={file}
+      active={confirming}
+      controlsId={id}
+      disabled={disabled}
+      buttonRef={(el) => { trigger.current = el }}
+      onClick={() => { onOpen?.(); setConfirming(true) }}
+    />
     {confirming && (
-      <div
+      <OutboxDeleteConfirm
+        key={file.key}
         id={id}
-        className="outbox-delete-confirm"
-        lang={labels.lang}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' || pending) return
-          event.stopPropagation()
-          cancel()
-        }}
-      >
-        <p>{labels.question}{file.copies.some((copy) => copy.kept) ? ` ${labels.shared}` : ''}</p>
-        {file.copies.length > 1 && <p>{labels.copies(file.copies.slice(1).map(copyLabel).join(' / '))}</p>}
-        {error && <p className="outbox-delete-error" role="alert">{error}</p>}
-        <div className="outbox-delete-actions">
-          <button type="button" className="btn btn-sm" disabled={pending} ref={cancelButton} onClick={cancel}>{labels.cancel}</button>
-          <button type="button" className="btn btn-sm outbox-delete-destructive" disabled={pending || disabled} onClick={() => void submitRemoval()}>
-            {pending ? labels.pending : labels.remove}
-          </button>
-        </div>
-      </div>
+        file={file}
+        botName={botName}
+        disabled={disabled}
+        remove={remove}
+        onCancel={cancel}
+      />
     )}
   </>
 }

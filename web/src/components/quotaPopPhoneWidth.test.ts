@@ -21,6 +21,6 @@ test('手機斷點的額度 popover 寬度等於視窗（左右貼齊、扣 safe
 
 test('手機斷點之後沒有頂層 .quota-pop 再寫死 width，蓋掉手機的等寬', () => {
   const after = css.slice(phoneIdx + phoneBody.length)
-  assert.doesNotMatch(after, /\n\.quota-pop \{[^}]*\bwidth:\s*\d+px/, '窄版 300px 要包在 width > 640px 裡')
-  assert.match(after, /@media \(width > 640px\) \{\n  \.quota-pop \{\n    width: 300px;/)
+  assert.doesNotMatch(after, /\n\.quota-pop \{[^}]*\bwidth:\s*\d+px/, '桌機寬度要包在 width > 640px 裡')
+  assert.match(after, /@media \(width > 640px\) \{\n  \.quota-pop \{\n    width: \d+px;/)
 })

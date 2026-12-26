@@ -131,3 +131,51 @@ test('each Codex cell owns its badge and detail; source clicks do not open or di
   assert.equal(document.querySelector('.codex-reset-badge'), null)
   assert.equal(document.querySelector('.codex-reset-detail'), null)
 })
+
+test('reset windows use the user zone, round up and expire without negative countdowns', async () => {
+  const now = Date.parse('2026-12-26T10:01:00.000Z')
+  useStore.setState({ userTimeZone: 'Asia/Taipei' })
+  const raw = { ...snapshot(null, new Date(now).toISOString()), upcoming: true }
+  const update = (minutes: number, kind = 'estimate') => act(async () => receiveCodexReset({
+    ...raw, upcoming_window: { kind, target_at: new Date(now + minutes * 60_000).toISOString() },
+  }, () => {}))
+  await mount(<><CodexResetHint now={now} /><CodexResetHint now={now} detail /></>)
+  const detail = () => document.querySelector('.codex-reset-announcement')?.textContent
+  const badge = () => document.querySelector<HTMLAnchorElement>('.codex-reset-badge')!
+  await update(839, 'deadline')
+  assert.equal(detail(), '即將重置 · 最晚 14 小時後（12/27 08:00）')
+  assert.equal(badge().textContent, '14 小時內重置')
+  assert.match(badge().title, /2026.*8:00/)
+  assert.equal(badge().getAttribute('aria-label'), badge().title)
+  await update(839)
+  assert.equal(detail(), '即將重置 · 約 14 小時後（12/27 08:00）')
+  assert.equal(badge().textContent, '約 14 小時後重置')
+  for (const [minutes, expected] of [[0.1, '1 分鐘'], [60, '1 小時'], [2879, '48 小時'], [2880, '2 天'], [2881, '2 天 1 小時']] as const) {
+    await update(minutes)
+    assert.ok(detail()?.includes(`約 ${expected}後`))
+  }
+  for (const minutes of [0, -1]) {
+    await update(minutes)
+    assert.equal(detail(), '即將重置 · 預估時間已過，尚未確認')
+    assert.equal(badge().textContent, '即將重置')
+  }
+  await update(839)
+  await act(async () => receiveCodexReset(null, () => {}))
+  await act(async () => receiveCodexReset({ ...raw, checked_at: new Date(now - 70 * 60_000 - 1).toISOString(), upcoming_window: { kind: 'deadline', target_at: '2026-12-27T00:00:00.000Z' } }, () => {}))
+  assert.equal(badge(), null)
+  assert.equal(detail(), undefined)
+})
+
+test('invalid reset windows are discarded and upcoming notices carry one countdown', () => {
+  const raw = { ...snapshot('upcoming:window'), upcoming: true }
+  const target_at = new Date(Date.now() + 830 * 60_000).toISOString()
+  const valid = { target_at, kind: 'deadline' }
+  for (const upcoming_window of [undefined, null, true, { target_at, kind: 'other' }, ...[42, {}, 'x'.repeat(500), '2026-02-31T00:00:00.000Z', new Date(Date.now() + 15 * 86400_000).toISOString()].map(target_at => ({ ...valid, target_at }))]) {
+    receiveCodexReset({ ...raw, notice: null, upcoming_window }, () => {})
+    assert.equal(useCodexReset.getState().info?.upcoming_window, null)
+  }
+  const notices: string[] = []
+  for (let i = 0; i < 2; i++) receiveCodexReset({ ...raw, upcoming_window: valid }, (_, text) => notices.push(text))
+  assert.equal(notices.length, 1)
+  assert.match(notices[0], /^Codex 額度即將重置 · 最晚 14 小時後（/)
+})

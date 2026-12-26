@@ -5,11 +5,9 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('./QuotaStrip.tsx', import.meta.url), 'utf8')
 const popRow = source.match(/function PopRow\([\s\S]*?(?=\nfunction |\nexport )/)?.[0]
 
-test('portal 確認框裡的點擊不會切換額度列', () => {
+test('PopRow 不在列容器綁定點擊切換，空白處與 portal 點擊都不會切換已用盡', () => {
   assert.ok(popRow, 'QuotaStrip.tsx 要有 PopRow')
-  const clickHandler = popRow.match(/onClick=\{\(e\) => \{([\s\S]*?)\n\s*\}\}/)?.[1]
-  assert.ok(clickHandler, 'PopRow 要有列點擊處理')
-  const portalGuard = 'if (!e.currentTarget.contains(e.target as Node)) return'
-  assert.ok(clickHandler.includes(portalGuard), '離開列 DOM 的 portal 點擊要被忽略')
-  assert.ok(clickHandler.indexOf(portalGuard) < clickHandler.indexOf('toggle()'), 'portal guard 必須在切換前執行')
+  const openTag = popRow.match(/<div\s+className=\{`quota-pop-row[\s\S]*?>/)?.[0]
+  assert.ok(openTag, 'PopRow 要有 .quota-pop-row 容器')
+  assert.doesNotMatch(openTag, /\bonClick=/, '標記已用盡只能點勾選框或其標籤，整列不綁 onClick')
 })

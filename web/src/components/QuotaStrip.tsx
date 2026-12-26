@@ -1012,6 +1012,7 @@ function PopPool({
   limitHit,
   title,
   updatedAt,
+  parentAgeText,
   exhausted = false,
 }: {
   icon: string
@@ -1021,6 +1022,7 @@ function PopPool({
   limitHit: KindQuota['limit_hit'] | undefined
   title: string
   updatedAt?: string | null
+  parentAgeText?: string
   exhausted?: boolean
 }) {
   const t = useT()
@@ -1075,7 +1077,7 @@ function PopPool({
               </span>
               {notStarted ? t('尚未開始') : left === null ? '—' : fmtLeftLong(left)}
             </span>
-            {ageText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
+            {ageText && ageText !== parentAgeText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
             {note ? <span className="quota-blocked-note">{note}</span> : null}
           </div>
         )
@@ -1092,6 +1094,7 @@ function PopWindow({
   now,
   limitHit,
   updatedAt,
+  parentAgeText,
   extra,
 }: {
   icon: string
@@ -1102,6 +1105,7 @@ function PopWindow({
   now: number
   limitHit: KindQuota['limit_hit'] | undefined
   updatedAt?: string | null
+  parentAgeText?: string
 }) {
   const qLike = { limit_hit: limitHit } as KindQuota
   const t = useT()
@@ -1128,7 +1132,7 @@ function PopWindow({
         </span>
         {left === null ? '—' : fmtLeftLong(left)}
       </span>
-      {ageText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
+      {ageText && ageText !== parentAgeText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
       {note ? <span className="quota-blocked-note">{note}</span> : null}
     </div>
   )
@@ -1163,17 +1167,15 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
   const cKey = quotaPoolKey(key, 'c')
   const cExhausted = entry.kind === 'agy' && isQuotaExhausted(exhaustedMap, cKey)
   const cToggle = () => setQuotaExhausted(cKey, !cExhausted, cExhausted ? null : claudePoolWeeklyRemainingOf(q))
+  const rowAgeText = q?.updated_at ? staleAge(q.updated_at, now, t) : ''
+  const hasReadings =
+    supported &&
+    !agyMissing &&
+    known &&
+    (five !== null || seven !== null || fable !== null || (entry.kind === 'agy' && (remaining(q?.argon_weekly) !== null || pool !== null)))
 
   return (
-    <div
-      className={`quota-pop-row${exhausted ? ' exhausted' : ''}${pinned ? ' pinned' : ''}`}
-      onClick={(e) => {
-        if (!e.currentTarget.contains(e.target as Node)) return
-        if ((e.target as HTMLElement).closest('input, button, a, select, textarea, label')) return
-        if (entry.kind === 'agy' && pool) return
-        toggle()
-      }}
-    >
+    <div className={`quota-pop-row${exhausted ? ' exhausted' : ''}${pinned ? ' pinned' : ''}`}>
       <div className={`quota-pop-head${entry.kind === 'agy' && pool ? ' two-switch' : ''}`}>
         <span className={`quota-kind ${entry.kind}`} aria-hidden="true">
           <KindIcon kind={entry.kind} />
@@ -1241,17 +1243,18 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
                 now={now}
                 limitHit={q?.limit_hit}
                 updatedAt={q?.updated_at}
+                parentAgeText={rowAgeText}
                 title={pairTitle(q?.five_hour, q?.seven_day, t)}
               />
             ) : (
               <>
-                <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} />
-                <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} />
+                <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
+                <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
               </>
             )}
             {q?.argon_weekly ? (
               <>
-                <PopWindow icon="✦" name="Ar" win="Ar" w={q.argon_weekly} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} />
+                <PopWindow icon="✦" name="Ar" win="Ar" w={q.argon_weekly} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
                 <p className="quota-pop-note">{t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制')}</p>
               </>
             ) : null}
@@ -1263,6 +1266,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
                 now={now}
                 limitHit={q?.limit_hit}
                 updatedAt={q?.updated_at}
+                parentAgeText={rowAgeText}
                 exhausted={cExhausted}
                 title={[
                   t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
@@ -1287,15 +1291,16 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
               <span className="quota-reset">{t('這個方案沒有 5 小時上限，只看週額度')}</span>
             </div>
           ) : (
-            <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} />
+            <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
           )}
-          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} />
-          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
+          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
+          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
           <PopLimitHit hit={q?.limit_hit} />
           <PopResetCredits credits={q?.reset_credits} now={now} />
         </>
         )
       )}
+      {hasReadings && rowAgeText ? <span className="quota-row-age">{t('{age}前更新', { age: rowAgeText })}</span> : null}
       {}
       {loggedOut && !loginExpired && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
         <>

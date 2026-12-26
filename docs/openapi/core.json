@@ -297,6 +297,29 @@
       }
     },
     "schemas": {
+      "CodexReset": {
+        "description": "Open reset feed shared with codex_reset_updated. Null until the first successful refresh.",
+        "type": ["object", "null"],
+        "properties": {
+          "upcoming_window": {
+            "type": ["object", "null"],
+            "properties": {
+              "target_at": {
+                "type": "string",
+                "description": "RFC3339 UTC with milliseconds. May have elapsed."
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["deadline", "estimate"]
+              }
+            },
+            "required": ["target_at", "kind"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["upcoming_window"],
+        "additionalProperties": true
+      },
       "Error": {
         "description": "Error body. Only `error` is always present; the other fields depend on the refusal. Open on purpose: handlers add context fields.",
         "type": "object",
@@ -2765,7 +2788,7 @@
             }
           },
           "codex_reset": {
-            "description": "null, or the codex reset feed (open)."
+            "$ref": "#/components/schemas/CodexReset"
           },
           "herdr_updates": {
             "type": "array",
@@ -2922,7 +2945,7 @@
             }
           },
           "codex_reset": {
-            "description": "null, or the codex reset feed (open)."
+            "$ref": "#/components/schemas/CodexReset"
           },
           "connected": {
             "type": "boolean"

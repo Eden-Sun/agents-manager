@@ -635,7 +635,7 @@ daemon 重啟前開始、正在接手確認的那筆也在，`recovered:true`、
 
 `update_chains`：還沒收尾的一條龍串接（§12.7b）`[{"chain_id","status":"running"|"restarting","members":[{"update_id","host","kind"}]}]`，沒有就是 `[]`；前端拿它對帳 `update_chain_done`（不在清單裡就當結束）。
 
-`codex_reset`：第三方 [資料：codex-reset.com](https://codex-reset.com/) 的全域公告快照，首次成功讀取前為 `null`；舊 daemon 可省略。格式 `{source,checked_at,source_updated_at,last_reset_at,upcoming,latest,notice}`，時間皆 RFC3339；`latest`／`notice` 為 `{id,at,text,url}` 或 `null`。`upcoming` 只表示 forecast 的非空 `official_signal`，不由機率推導；個人額度與重置時間不因此修改。`notice` 保留最近一批新消息的最新一則，客戶端依 `id` 去重。daemon 啟動即讀取，其後每 30 分鐘刷新；失敗保留前次快照，客戶端以 `checked_at` 判斷過期。
+`codex_reset`：第三方 [資料：codex-reset.com](https://codex-reset.com/) 的全域公告快照，首次成功讀取前為 `null`；舊 daemon 可省略。格式 `{source,checked_at,source_updated_at,last_reset_at,upcoming,upcoming_window,latest,notice}`，時間皆 RFC3339；`latest`／`notice` 為 `{id,at,text,url}` 或 `null`。`upcoming` 只表示 forecast 的非空 `official_signal`，不由機率推導；個人額度與重置時間不因此修改。快照與 `codex_reset_updated` 的 `upcoming_window` 為 `null`（無可用時間）或 `{target_at,kind}`，`target_at` 為 UTC 毫秒時間字串，可能已過期；`kind` 為 `deadline`（最晚時間）或 `estimate`（預估時間）。舊版快照可缺此欄。`notice` 保留最近一批新消息的最新一則，客戶端依 `id` 去重。daemon 啟動即讀取，其後每 30 分鐘刷新；失敗保留前次快照，客戶端以 `checked_at` 判斷過期。
 
 `platform`：daemon 所在的作業系統（Rust `std::env::consts::OS`：`linux`／`macos`／`windows`）。`windows` 時本機的 `tools/install`、`agy/install` 回 422 `unsupported_on_windows`；帶這個代碼的錯誤可能另有 `feature`（SPEC §3.3）。舊 daemon 沒有這欄。
 

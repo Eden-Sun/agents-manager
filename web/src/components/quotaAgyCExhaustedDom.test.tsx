@@ -169,7 +169,7 @@ it('AGY 列點空白與明細行：什麼都不切', async () => {
   assert.deepEqual(disk(), {}, '兩個開關都不該被切')
 })
 
-it('claude 列點列任意處：照舊切整格', async () => {
+it('claude 列點列空白與標題不切已用盡，只有點勾選框或其標籤才切', async () => {
   await mountAgy()
   await until(() => document.querySelector('.quota-hp.claude') !== null, 'claude 格')
   await click(document.querySelector('.quota-hp.claude .quota-bars-open')!)
@@ -177,7 +177,13 @@ it('claude 列點列任意處：照舊切整格', async () => {
   const row = [...document.querySelectorAll<HTMLElement>('.quota-pop-row')].find((r) => r.querySelector('.quota-kind.claude'))!
   assert.ok(row, 'claude 列在 popover')
   await click(row.querySelector('.quota-name')!)
-  await until(() => Object.keys(disk()).some((k) => k.startsWith('local|claude|')), 'claude 已用盡寫進 localStorage')
+  await click(row.querySelector('.quota-pop-line')!)
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50))
+  })
+  assert.deepEqual(disk(), {}, '點列空白與名稱不會誤觸已用盡')
+  await click(row.querySelector('.quota-disable-note')!)
+  await until(() => Object.keys(disk()).some((k) => k.startsWith('local|claude|')), '點標籤才切換已用盡')
 })
 
 it('popover 兩顆開關的列：head 換行，兩顆開關一起在第二列', async () => {
