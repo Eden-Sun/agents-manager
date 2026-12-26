@@ -666,9 +666,9 @@ export class MockTransport implements Transport {
     muse: null,
     agy: {
       five_hour: { used_pct: 43, resets_at: inHours(3) },
-      seven_day: { used_pct: 22, resets_at: inHours(120) },
+      seven_day: { used_pct: 82, resets_at: inHours(44) },
       claude_gpt_five_hour: { used_pct: 12, resets_at: inHours(4) },
-      claude_gpt_weekly: { used_pct: 0, resets_at: null },
+      claude_gpt_weekly: { used_pct: 92, resets_at: inHours(12) },
       plan: 'Pro',
       updated_at: now(),
       host: 'local',
