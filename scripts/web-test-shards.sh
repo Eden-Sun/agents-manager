@@ -19,7 +19,7 @@ capped() {
         while sleep 2; do
             rss="$(ps -o rss= -p "$pid" | tr -d ' ')"
             [ -n "$rss" ] || exit 0
-            if [ "$rss" -gt $((mem_cap_mb * 1024)) ]; then
+            if [ "$mem_cap_mb" -gt 0 ] && [ "$rss" -gt $((mem_cap_mb * 1024)) ]; then
                 echo $((rss / 1024)) > "$mark"
                 kill -KILL "$pid"
                 exit 0

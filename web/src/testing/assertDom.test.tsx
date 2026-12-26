@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { equal } from 'node:assert/strict'
+import { deepStrictEqual, equal } from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { mount, setupDom, teardownDom } from './domHarness'
 
@@ -45,7 +45,16 @@ test('a failing assert on a mounted React node throws quickly with a short descr
     () => assert.deepStrictEqual([first], [null]),
   ]) failureOf(run)
 
+  assert.equal(
+    failureOf(() => deepStrictEqual({ row: first, n: 1 }, null)).message,
+    `deepStrictEqual: actual { row: ${short}, n: 1 }, expected null`,
+  )
+  assert.equal(failureOf(() => assert.strictEqual(first, null)).message, `strictEqual: actual ${short}, expected null`)
+  failureOf(() => assert.deepEqual({ rows: [{ el: first }] }, { rows: [] }))
+  failureOf(() => assert.equal({ current: first }, null))
+
   assert.equal(first, first)
+  assert.deepEqual({ current: first }, { current: first })
   assert.notEqual(first, null)
   assert.deepEqual([first], [host.querySelector('.x')])
 })
