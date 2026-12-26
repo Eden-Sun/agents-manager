@@ -210,7 +210,7 @@ export function TurnErrorBadge({ botId, short }: { botId: string; short?: boolea
         title={short ? label : notice}
         onClick={() => setOpen((v) => !v)}
       >
-        {short ? <>⚠ {copy.error}</> : label}
+        {!short ? label : quotaLimit ? <>⛔ {copy.limit}</> : <>⚠ {copy.error}</>}
       </button>
       {pop && createPortal(pop, document.body)}
     </>

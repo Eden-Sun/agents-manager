@@ -144,3 +144,12 @@ test('phone badges keep their full labels for assistive technology and tooltips'
     assert.equal(badge.getAttribute('aria-label'), full)
   }
 })
+
+test('phone quota exhaustion has a distinct short label and names the exhausted quota', async () => {
+  useStore.setState({ runs: { err: run('err', { turn_error: "You've reached your 5-hour limit" }) } } as never)
+  await mount(<TurnErrorBadge botId="err" short />)
+  const badge = document.querySelector<HTMLButtonElement>('.turn-error-badge')!
+  assert.equal(badge.textContent, '⛔ 用盡')
+  assert.equal(badge.title, '⛔ 5 小時 額度用盡')
+  assert.equal(badge.getAttribute('aria-label'), badge.title)
+})
