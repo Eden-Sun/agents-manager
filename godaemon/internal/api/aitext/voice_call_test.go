@@ -36,7 +36,7 @@ func (b *callBots) Composer(context.Context, string, string) (string, error) { r
 func (b *callBots) Screen(context.Context, string, string) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return "❯ " + b.text + "\n" + b.line + "\n", nil
+	return "❯ " + b.text + "\n⏸ manual mode on\n" + b.line + "\n", nil
 }
 func (b *callBots) SendText(_ context.Context, _, _, text string) error {
 	b.mu.Lock()

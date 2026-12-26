@@ -152,6 +152,23 @@ func TestManagerAnswerSendsArrowsAndNotesOnce(t *testing.T) {
 	}
 }
 
+func TestOnlyTheUserAnswersDuringAPhoneCall(t *testing.T) {
+	e, _, typist, _ := answerEnv(t, answerScreen)
+	e.rt.OnPhone = func(bot string) bool { return bot == "exe" }
+	body, _ := json.Marshal(map[string]any{"option": 2, "fingerprint": answerFingerprint(t, e)})
+	if w := answerRequest(t, e, http.MethodPost, string(body), "exe"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "phone_mode") || len(typist.calls) != 0 {
+		t.Fatalf("%d %s, keys %v", w.Code, w.Body.String(), typist.calls)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/bots/exe/answer-prompt", strings.NewReader(string(body)))
+	r.Header.Set("Content-Type", "application/json")
+	r.SetPathValue("id", "exe")
+	w := httptest.NewRecorder()
+	answerPromptWrite(w, r.WithContext(withPrincipal(r.Context(), auth.Principal{Kind: auth.User})), e.rt)
+	if w.Code != http.StatusOK || len(typist.calls) != 1 {
+		t.Fatalf("the user: %d %s, keys %v", w.Code, w.Body.String(), typist.calls)
+	}
+}
+
 func TestManagerAnswerChangedQuestionSendsNothing(t *testing.T) {
 	e, term, typist, _ := answerEnv(t, answerScreen)
 	fp := answerFingerprint(t, e)

@@ -230,6 +230,11 @@ func answerPromptWrite(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	}
 	id := r.PathValue("id")
 	ctx := r.Context()
+	callerID, callerBot := principalOf(ctx).CallerBot()
+	if callerBot && rt.OnPhone != nil && rt.OnPhone(id) {
+		writeErr(w, conflict("phone_mode", map[string]any{"message": "這顆 bot 正在語音通話，畫面上的問題只能由使用者回答"}))
+		return
+	}
 	answers.pruneEndedRuns(ctx, rt.Store)
 	defer answers.lock(id)()
 
@@ -270,7 +275,6 @@ func answerPromptWrite(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 
-	callerID, callerBot := principalOf(r.Context()).CallerBot()
 	callerLabel := "使用者"
 	if callerBot {
 		if who, err := botByID(ctx, rt.Store, callerID); err == nil && who != nil {

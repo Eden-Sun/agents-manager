@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -33,6 +34,8 @@ const (
 	phoneProcessTry  = 250 * time.Millisecond
 	phoneProcessMax  = 10 * time.Second
 	phoneReadyEvery  = 3 * time.Second
+	phoneModeReads   = 5
+	phoneModeEvery   = 400 * time.Millisecond
 	phoneCredentials = ".credentials.json"
 	lastRunSQL       = "SELECT id, state, native_session_id FROM runs WHERE bot_id = ? ORDER BY started_at DESC, id DESC LIMIT 1"
 )
@@ -416,7 +419,29 @@ func processHas(environ string, want map[string]string) bool {
 	return found == len(want)
 }
 
-func (h *phoneHost) Hold(id string, held, canStart bool) { h.c.holds.SetPhone(id, held, canStart) }
+func (h *phoneHost) Hold(id string, held, canStart bool, ownMode string) {
+	h.c.holds.SetPhone(id, held, canStart, ownMode)
+}
+
+func (h *phoneHost) OwnMode(ctx context.Context, id, run string) (string, *voicecall.Refusal) {
+	no := &voicecall.Refusal{Reason: voicecall.RefuseModeUnreadable}
+	for range phoneModeReads {
+		if screen, err := (voiceCallBots{h.c}).Screen(ctx, id, run); err == nil {
+			if mode, ok := voicecall.OwnMode(screen); ok {
+				return mode, nil
+			}
+			if delivery.ClaudeOpenChoiceMenu(screen) {
+				return "", &voicecall.Refusal{Reason: voicecall.RefuseDialog}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return "", no
+		case <-time.After(phoneModeEvery):
+		}
+	}
+	return "", no
+}
 
 func (h *phoneHost) Flush(id string) { h.c.lcSend.send.Queue.ScheduleFlushQueued(id) }
 

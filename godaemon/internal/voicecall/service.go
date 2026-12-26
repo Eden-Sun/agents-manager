@@ -69,18 +69,20 @@ type Timing struct {
 	Limit      time.Duration
 	Warn       time.Duration
 	HangUp     time.Duration
+	Mode       time.Duration
 	LostChecks int
 }
 
 func DefaultTiming() Timing {
 	return Timing{
 		Poll: 400 * time.Millisecond, Echo: 2 * time.Second, Ready: 15 * time.Second, Settle: 300 * time.Millisecond, Start: 20 * time.Second,
-		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
+		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, Mode: 10 * time.Second, LostChecks: 3,
 	}
 }
 
 type Service struct {
 	Bots   Bots
+	Asks   func(screen string) bool
 	Phone  Switch
 	Audio  Audio
 	NewID  func() string

@@ -16,6 +16,7 @@ const (
 	RefuseWorking         = "bot_working"
 	RefuseBackgroundJobs  = "bot_background_jobs"
 	RefuseJobsUnreadable  = "bot_jobs_unreadable"
+	RefuseModeUnreadable  = "bot_mode_unreadable"
 	RefuseNoConversation  = "bot_no_conversation"
 	RefuseSwitching       = "bot_switching"
 	RefuseLoginMissing    = "login_missing"
@@ -56,11 +57,12 @@ func (b PhoneBot) running() bool { return b.RunID != "" && b.RunState == "runnin
 type PhoneHost interface {
 	PhoneBot(ctx context.Context, botID, runID string) (*PhoneBot, error)
 	CheckLogin(ctx context.Context, botID string) *Refusal
+	OwnMode(ctx context.Context, botID, runID string) (mode string, no *Refusal)
 	SwitchOn(ctx context.Context, botID, fromRun string, stopJobs uint32, launching func(run string) error) *Refusal
 	OnVoiceLogin(ctx context.Context, botID, runID string) error
 	SwitchOff(ctx context.Context, botID, runID, session string, force bool) (waiting string, err error)
 	StartNormal(ctx context.Context, botID, session string) error
-	Hold(botID string, held, canStart bool)
+	Hold(botID string, held, canStart bool, ownMode string)
 	Flush(botID string)
 	Stopped(botID string)
 	Changed(botID string)
@@ -73,6 +75,7 @@ type phoneState struct {
 	Session  string `json:"session"`
 	Switched bool   `json:"switched"`
 	Leaving  bool   `json:"leaving,omitempty"`
+	OwnMode  string `json:"own_mode,omitempty"`
 }
 
 type Phone struct {
@@ -122,7 +125,7 @@ func (p *Phone) Load() {
 		return
 	}
 	p.st, p.mode, p.leaving = &st, PhoneReturning, st.Leaving
-	p.Host.Hold(st.BotID, true, false)
+	p.Host.Hold(st.BotID, true, false, st.OwnMode)
 	slog.Info("phone mode: a bot was in phone mode when the daemon stopped; it goes back to normal", "bot", st.BotID, "run", st.Run)
 }
 
@@ -184,9 +187,13 @@ func (p *Phone) Enter(ctx context.Context, botID string, stopJobs uint32) (strin
 	default:
 		no = p.Host.CheckLogin(ctx, botID)
 	}
+	own := ""
+	if no == nil {
+		own, no = p.Host.OwnMode(ctx, botID, bot.RunID)
+	}
 	if no == nil {
 		p.mu.Lock()
-		p.st = &phoneState{BotID: botID, FromRun: bot.RunID, Session: bot.Session}
+		p.st = &phoneState{BotID: botID, FromRun: bot.RunID, Session: bot.Session, OwnMode: own}
 		err = p.saveLocked()
 		p.mu.Unlock()
 		if err != nil {
@@ -198,6 +205,7 @@ func (p *Phone) Enter(ctx context.Context, botID string, stopJobs uint32) (strin
 		return "", no
 	}
 	p.Host.Changed(botID)
+	p.Host.Hold(botID, true, false, own)
 	no = p.Host.SwitchOn(ctx, botID, bot.RunID, stopJobs, func(run string) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -267,7 +275,7 @@ func (p *Phone) claimNew(botID string) (phoneRun string, no *Refusal) {
 		p.calling, p.force, p.leaving, p.tries, p.retryAt = true, false, false, 0, time.Time{}
 		p.mode, p.waiting, p.detail = PhoneSwitching, "", ""
 		p.st = &phoneState{BotID: botID}
-		p.Host.Hold(botID, true, false)
+		p.Host.Hold(botID, true, false, "")
 		return "", nil
 	case p.st == nil || p.st.BotID != botID:
 		return "", &Refusal{Reason: RefuseBusy}
@@ -288,13 +296,14 @@ func (p *Phone) Exit(botID string) {
 
 func (p *Phone) Leave(botID string) bool {
 	p.mu.Lock()
-	ok := p.st != nil && p.st.BotID == botID
+	ok, own := p.st != nil && p.st.BotID == botID, ""
 	if ok {
+		own = p.st.OwnMode
 		p.force, p.tries, p.retryAt = true, 0, time.Time{}
 	}
 	p.mu.Unlock()
 	if ok {
-		p.Host.Hold(botID, true, false)
+		p.Host.Hold(botID, true, false, own)
 		p.set(botID, func() { p.mode, p.waiting, p.detail = PhoneReturning, "", "" })
 		p.kick()
 	}
@@ -429,7 +438,11 @@ func (p *Phone) failed(botID string, err error) {
 			return
 		}
 		p.mode, p.waiting, p.detail = PhoneStuck, "", err.Error()
-		p.Host.Hold(botID, true, true)
+		own := ""
+		if p.st != nil {
+			own = p.st.OwnMode
+		}
+		p.Host.Hold(botID, true, true, own)
 		slog.Error("phone mode: the bot could not go back to normal; its conversation is untouched", "bot", botID, "error", err)
 	})
 }
@@ -444,7 +457,7 @@ func (p *Phone) finish(why string) {
 	p.mode, p.waiting, p.detail = PhoneOff, "", ""
 	p.mu.Unlock()
 	if st != nil {
-		p.Host.Hold(st.BotID, false, false)
+		p.Host.Hold(st.BotID, false, false, "")
 		slog.Info("phone mode: off", "bot", st.BotID, "why", why)
 		p.Host.Flush(st.BotID)
 		p.Host.Changed(st.BotID)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
@@ -28,7 +29,7 @@ func (c *core) wireVoiceCalls(dataDir string) (*voicecall.Service, *voicecall.Ph
 	host := &phoneHost{c: c, audio: audio, audioReady: audio.Ready, env: voicecall.PhoneEnv(dataDir, voiceLoginDir())}
 	phone := voicecall.NewPhone(dataDir, host)
 	c.phone, c.phoneHost = phone, host
-	svc := &voicecall.Service{Bots: voiceCallBots{c}, Phone: phone, Audio: audio, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	svc := &voicecall.Service{Bots: voiceCallBots{c}, Asks: delivery.ClaudeOpenChoiceMenu, Phone: phone, Audio: audio, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
 	if c.opts.live {
 		c.recover = append(c.recover, step{order: phoneLoadOrder, name: phoneLoadStep, run: func(context.Context) error {
 			phone.Load()

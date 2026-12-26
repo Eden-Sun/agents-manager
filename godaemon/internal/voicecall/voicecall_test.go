@@ -265,7 +265,7 @@ func newService(b *fakeBots) (*Service, *fakeAudio) {
 	a := &fakeAudio{}
 	return &Service{Bots: b, Phone: &fakeSwitch{b: b}, Audio: a, NewID: func() string { return "call-1" }, Timing: Timing{
 		Poll: 5 * time.Millisecond, Echo: 100 * time.Millisecond, Ready: 50 * time.Millisecond, Settle: time.Millisecond, Start: 300 * time.Millisecond,
-		Rejoin: 150 * time.Millisecond, Limit: time.Minute, Warn: time.Second, HangUp: 100 * time.Millisecond, LostChecks: 2,
+		Rejoin: 150 * time.Millisecond, Limit: time.Minute, Warn: time.Second, HangUp: 100 * time.Millisecond, Mode: 150 * time.Millisecond, LostChecks: 2,
 	}}, a
 }
 
@@ -353,6 +353,13 @@ func TestStartRefusals(t *testing.T) {
 		{"a call typed in the terminal", func(b *fakeBots) { b.line = "✔ Call · listening" }, RefuseBusy, 0},
 		{"bypass mode", func(b *fakeBots) { b.mode = "  ⏵⏵ bypass permissions on (shift+tab to cycle)" }, RefuseMode, 0},
 		{"auto mode", func(b *fakeBots) { b.mode = "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }, RefuseMode, 0},
+		{"no mode row", func(b *fakeBots) { b.mode = "  loading" }, RefuseMode, 0},
+		{"accept edits", func(b *fakeBots) { b.mode = "  ⏵⏵ accept edits on (shift+tab to cycle)" }, RefuseMode, 0},
+		{"bypass while connecting", func(b *fakeBots) {
+			b.onEnter = func(b *fakeBots) {
+				b.line, b.mode = "… Call · connecting…", "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+			}
+		}, RefuseMode, 2},
 		{"never appears", func(b *fakeBots) { b.onEnter = func(*fakeBots) {} }, EndRefused, 1},
 	} {
 		b := newBots()
@@ -635,45 +642,94 @@ func TestALateEchoIsStillCleared(t *testing.T) {
 	}
 }
 
-func TestTheCallEndsWhenTheBotLeavesManualMode(t *testing.T) {
-	const manual, half = "⏸ manual mode on", "❯ "
-	for _, name := range []string{"auto mode", "bypass permissions", "accept edits", "plan mode", "don't ask"} {
-		b := newBots()
-		_, _, _, l := begin(t, b)
-		b.set(func(b *fakeBots) { b.mode = "  ⏵⏵ " + name + " on (shift+tab to cycle)" })
-		if end := waitEnd(t, l); end.Reason != RefuseMode {
-			t.Errorf("%s: %+v", name, end)
-		}
-		if got := b.sent(); got[len(got)-1] != "ctrl+x h" {
-			t.Errorf("%s: keys %v", name, got)
-		}
-	}
-	with := func(mode string) string { return "❯ \n  " + mode + "\n  ✔ Call · listening\n" }
-	auto := with("⏵⏵ auto mode on")
+func TestTheCallPageIsToldWhenTheModeChanges(t *testing.T) {
 	b := newBots()
 	s, _, _, l := begin(t, b)
-	b.set(func(b *fakeBots) {
-		b.reads = []string{auto, with(manual), auto, "", auto, half, auto, with(manual), "", "", half, half}
-	})
-	deadline := time.Now().Add(3 * time.Second)
-	for left := 1; left > 0; time.Sleep(time.Millisecond) {
-		b.set(func(b *fakeBots) { left = len(b.reads) })
-		if time.Now().After(deadline) {
-			t.Fatal("the screen was not read")
-		}
-	}
-	b.set(func(b *fakeBots) { b.line = "✔ Call · thinking" })
-	waitState(t, l, func(v View) bool { return v.State == StateThinking })
+	b.set(func(b *fakeBots) { b.mode = "  ⏵⏵ auto mode on (shift+tab to cycle)" })
+	waitState(t, l, func(v View) bool { return v.Mode == ModeAuto && v.State == StateListening })
+	b.set(func(b *fakeBots) { b.mode = "  ⏸ manual mode on" })
+	waitState(t, l, func(v View) bool { return v.Mode == ModeManual })
 	s.HangUp("b1")
-	if end := waitEnd(t, l); end.Reason != EndHangup {
-		t.Fatalf("one read, or an unreadable screen, ended the call: %+v", end)
-	}
+	waitEnd(t, l)
+}
 
-	b = newBots()
-	b.onEnter = func(b *fakeBots) { b.line, b.mode = "… Call · connecting…", "  ⏵⏵ auto mode on" }
-	s, _ = newService(b)
-	_, l, _ = s.Start(context.Background(), "b1", 0)
-	if end := waitEnd(t, l); end.Reason != RefuseMode {
-		t.Fatalf("while connecting: %+v", end)
+func TestTheCallStaysUpOnlyInManualOrAutoMode(t *testing.T) {
+	row := func(name string) func(*fakeBots) {
+		return func(b *fakeBots) { b.mode = "  ⏵⏵ " + name + " on (shift+tab to cycle)" }
+	}
+	const question = " Bash command\n Do you want to proceed?\n ❯ 1. Yes\n   2. No"
+	open := func(screen string) bool { return strings.Contains(screen, "Do you want to proceed?") }
+	for _, c := range []struct {
+		name  string
+		first string
+		edit  func(*fakeBots)
+		ends  bool
+		grace bool
+	}{
+		{"auto", "", row("auto mode"), false, false},
+		{"bypass", "", row("bypass permissions"), true, false},
+		{"bypass after auto", "auto mode", row("bypass permissions"), true, false},
+		{"don't ask", "", row("don't ask"), true, false},
+		{"a mode we do not know", "", row("super auto mode"), true, false},
+		{"stays in accept edits", "", row("accept edits"), true, true},
+		{"stays in plan after auto", "auto mode", row("plan mode"), true, true},
+		{"no mode row and no question", "", func(b *fakeBots) { b.mode = "  loading" }, true, true},
+		{"typed words are not a mode", "", func(b *fakeBots) { b.mode, b.typed = "  loading", "manual mode on" }, true, true},
+		{"a question in manual", "", func(b *fakeBots) { b.mode = question }, false, false},
+		{"a question in auto", "auto mode", func(b *fakeBots) { b.mode = question }, false, false},
+		{"a question in accept edits", "accept edits", func(b *fakeBots) { b.mode = question }, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBots()
+			s, _, _, l := begin(t, b)
+			s.Asks = open
+			if c.first != "" {
+				b.set(row(c.first))
+				time.Sleep(30 * time.Millisecond)
+			}
+			b.set(c.edit)
+			from := time.Now()
+			if !c.ends {
+				time.Sleep(2 * s.Timing.Mode)
+				b.set(func(b *fakeBots) { b.line = "✔ Call · thinking" })
+				waitState(t, l, func(v View) bool { return v.State == StateThinking })
+				s.HangUp("b1")
+				if end := waitEnd(t, l); end.Reason != EndHangup {
+					t.Fatalf("%+v", end)
+				}
+				return
+			}
+			end, took := waitEnd(t, l), time.Since(from)
+			if end.Reason != RefuseMode || (took >= s.Timing.Mode-40*time.Millisecond) != c.grace {
+				t.Fatalf("%+v after %s", end, took)
+			}
+			if got := b.sent(); got[len(got)-1] != "ctrl+x h" {
+				t.Fatalf("keys %v", got)
+			}
+		})
+	}
+}
+
+func TestPassingThroughTwoModesSharesOneLimit(t *testing.T) {
+	c := &Call{mode: ModeManual, s: &Service{Timing: Timing{Mode: time.Hour}}}
+	at := func(name string) string {
+		return "❯ \n  ⏵⏵ " + name + " on (shift+tab to cycle)\n  ✔ Call · listening\n"
+	}
+	if c.modeLeft(at("accept edits")) {
+		t.Fatal("ended at once")
+	}
+	c.modeAway = c.modeAway.Add(-40 * time.Minute)
+	if c.modeLeft(at("plan mode")) || c.modeLeft("") {
+		t.Fatal("ended early")
+	}
+	c.modeAway = c.modeAway.Add(-21 * time.Minute)
+	if !c.modeLeft(at("accept edits")) {
+		t.Fatal("the limit started again at the next mode")
+	}
+	if c.modeLeft(at("auto mode")) || !c.modeAway.IsZero() {
+		t.Fatal("auto mode did not settle it")
+	}
+	if c.modeLeft(at("bypass permissions")) || c.modeLeft("") || !c.modeLeft(at("bypass permissions")) {
+		t.Fatal("an unreadable screen forgave bypass mode")
 	}
 }

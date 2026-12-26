@@ -5155,12 +5155,15 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **忙的時候不打，也不等**：正在工作、有對話框、輸入框有草稿、已有一通，都直接回確切原因。
 - **有背景工作時先問使用者**（使用者 2026-12-26）：daemon 回 `bot_background_jobs` 與件數，畫面問「停掉並撥號／取消」。同意只能跟著使用者那一次撥號的 `start` 訊息送來（bot 與 AGM 拿不到撥號票證），帶的是使用者看到的件數，不保存；取消什麼都不改。停 bot 之前在同一把 bot 鎖裡重數：件數比同意的多就再問一次，畫面讀不到或沒有數字就回 `bot_jobs_unreadable`，不撥也不停。停掉的工作不會重開；Claude Code 結束前會多問一次，daemon 不回答它，約 10 秒後關掉 pane，背景 shell 跟著結束。
 - **狀態檔** `<資料目錄>/voice-call/phone.json`（0600，先寫暫存檔、fsync 再 rename）記 bot、原本的 run、電話的 run 與對話 id：停 bot 之前寫第一次，電話的 CLI 啟動之前補上它的 run id。所以「在跑的 run 不是紀錄裡那個」就一定是正常啟動的 run。讀不懂或不完整就只回報（log 與 `phone.reason: state_unreadable`）、不接新的通話、不動任何 bot，也不刪檔；使用者把當時那顆 bot 正常重啟、再移走檔案並重啟 daemon 才恢復。
-- **一定會回來**：掛斷、手機斷線、切換失敗、CLI 當掉，daemon 都用正常的啟動參數接回原本的對話；模型與強度來自 bot 設定，權限模式照 `auto_approve` 與參數。等 bot 做完事、沒有背景工作、輸入框是空的才返回；等權限回答時留在電話模式並顯示，使用者可以按「離開」強制返回。返回失敗會在 5、30 秒後各再試一次，仍不行就停在 `stuck` 並顯示原因，對話不受影響。daemon 重啟或自動更新時先掛斷，下次開機讀狀態檔接著返回；重啟意圖還沒處理完就先等它。使用者自己停掉的就保持停著，自己重啟的就當作已回到正常。
+- **一定會回來**：掛斷、手機斷線、切換失敗、CLI 當掉，daemon 都用正常的啟動參數接回原本的對話；模型與強度來自 bot 設定，權限模式回到撥號前的那一個。等 bot 做完事、沒有背景工作、輸入框是空的才返回；等權限回答時留在電話模式並顯示，使用者可以按「離開」強制返回。返回失敗會在 5、30 秒後各再試一次，仍不行就停在 `stuck` 並顯示原因，對話不受影響。daemon 重啟或自動更新時先掛斷，下次開機讀狀態檔接著返回；重啟意圖還沒處理完就先等它。使用者自己停掉的就保持停著，自己重啟的就當作已回到正常。
 - **只有使用者按停止才會停著**：返回要停掉電話的 run 之前，先在狀態檔記 `leaving`。之後看到電話的 run 是 `stopped` 而沒有新的 run，就是返回做到一半（例如 daemon 剛好重啟、重啟意圖又過期），照樣開回來；沒有 `leaving` 的 `stopped` 才算使用者自己停的。切換途中按「離開」時畫面一直是返回中，不會先跳成電話模式。
 - **不寫 bot 自己帳號的額度**：電話模式用的是語音登入的帳號，這段期間狀態列的額度、撞限訊息、撞限解除、登入失效與登入恢復都不記到 bot 的身分；狀態列文字照常更新。
 - **排隊的工作等返回後才送一次**：電話模式中佇列不送出、不撤銷，派工挑選（`bot:auto`、群集）當它不閒置，排程與 turbo 的閒置重啟、閒置睡眠都跳過它。
 - **音訊檔**：daemon 開機時與每通電話開始前都會寫好並逐位元比對 `asound.conf` 與內嵌的 ALSA 外掛 `agm-<雜湊>.so`（0600；不同就用 rename 換新檔，不就地覆寫，所以正在使用舊檔的 Claude 不受影響）。
-- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通、一顆 bot 在電話模式；畫面底部顯示手動以外的權限模式（bypass、auto、accept edits、plan、don't ask）也不打（`bot_auto_mode`）；通話中（含連線中）連續兩次讀到就掛斷並照常返回，讀不到畫面或畫到一半不算換模式。打進去的 `/voice call` 沒被接受時，輸入框剛好只有這一句才用 `ctrl+u` 清掉，多了別的字就不動。
+- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通、一顆 bot 在電話模式；送出 `/voice call` 之前畫面底部必須讀到手動模式，否則不打（`bot_auto_mode`）。
+- **通話中的權限模式**（使用者 2026-12-26）：每通都從手動開始，使用者可以在 bot 畫面切到自動模式（只認 `auto`），通話繼續。切換會經過 accept edits 與 plan，離開手動／自動後合計最多 10 秒，換一種模式不重新計時；bypass、don't ask 或不認得的模式連續兩次讀到就掛斷；讀不到模式也是合計 10 秒，只有畫面確實是選項問題時才沿用上一次讀到的模式。daemon 只看得到模式，看不到是誰切的，所以電話模式期間 `POST /api/pane-authorize` 不准任何 bot 操作這顆 bot 的 pane（包含它自己；`phone_mode_pane_forbidden`），語音要求就不能叫 bot 自己按鍵；管理者 bot 也不能用 `answer-prompt` 代答，daemon 也不自動確認「Dangerous rm」。模式一變就告訴通話頁，自動模式時通話頁與縮小列都明白標示，使用者才看得到不是自己做的切換。已知限制：以同一個系統使用者執行的行程仍碰得到 pane，這道限制擋不住。
+- **回到撥號前的模式**：Claude Code 會把最後的權限模式記在對話裡，接回對話時沒有指定就沿用，所以撥號時先讀 bot 現在的模式並記進狀態檔（`own_mode`；讀不到就不打，`bot_mode_unreadable`），離開電話模式的那次啟動用 `--permission-mode` 指定回去。原本有 `--dangerously-skip-permissions` 而撥號前正在別的模式時，改帶 `--allow-dangerously-skip-permissions`。使用者在通話中按停止的不套用，下次啟動照 bot 自己的參數。
+- **沒被接受的輸入**：打進去的 `/voice call` 沒被接受時，輸入框剛好只有這一句才用 `ctrl+u` 清掉，多了別的字就不動。
 - **音訊**：不需要安裝任何套件。daemon 內嵌一個約 10 KB 的 ALSA 外掛（`internal/voicecall/alsaplugin/agm.c`，amd64 與 arm64 各一份 `.so`，需 glibc 2.17 以上），Claude Code 透過 `ALSA_CONFIG_PATH` 載入它，它再連到 daemon 在 `voice-call/audio.sock`（目錄 0700）開的 socket；沒有通話就沒有 socket，bot 端開裝置會立刻失敗，看到「沒有麥克風」。socket 只收同一個使用者（`SO_PEERCRED`）的連線，最多 8 條，單筆與未播的聲音各最多 9600 bytes。節奏與丟棄由 daemon 決定：麥克風每 20 ms 送一格、沒聲音送靜音、bot 沒在讀就丟掉；喇叭每 20 ms 取一格，bot 停止播放時還沒播的立刻丟掉。手機每方向最多留 200 ms，超過丟最舊的。音訊只在記憶體，不寫 log、不存檔；通話的文字由 Claude Code 自己寫進它的 transcript。主機要有 `libasound.so.2` 與 `/usr/share/alsa/alsa.conf`，沒有就回 `audio_missing`。只支援 Linux。
 - **外掛跑在 Claude 的行程裡**，所以不能卡住、弄壞它或漏 fd：所有收送都不等待；daemon 斷線、送出不合協定的資料、或通話中連續 3 秒沒有任何回應，就把裝置標成已斷線並回錯誤。Claude 太晚讀麥克風時回報 overrun（`-EPIPE`），由它重新開始，不會累積延遲。
 - **改外掛**：改 `agm.c` 後跑 `alsaplugin/build.sh`（下載固定版本並驗 SHA-256 的 zig 與 alsa-lib，建出來逐位元相同；`--check` 只比對），再跑 `alsaplugin/check.sh`（用 AddressSanitizer／UBSan 對八種壞掉的 daemon 測阻塞、當掉與 fd）。`SHA256SUMS` 對不上原始碼或內嵌檔時 Go 測試會紅。平常建 daemon 不需要 C 工具。arm64 版只編譯過，沒有實際執行過。
@@ -5169,7 +5172,7 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **掛斷**：使用者結束、手機離線 10 秒沒回來（期間麥克風靜音）、30 分鐘上限（前 1 分鐘通知）、音訊 socket 壞掉、daemon 正常關機，都先送 `ctrl+x h`、確認狀態列消失，再停音訊；沒消失也停音訊，Claude 約 10 秒後會自己結束。bot 停止或換了 run 只停音訊，不送鍵。
 - **daemon 當掉後**：socket 跟著 daemon 消失，Claude 約 10～12 秒後自己結束通話。下次開機讀 `voice-call/owner.json`，對同一個 run 再掛斷一次，成功才刪掉這份紀錄；沒有要清的行程。
 - **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率就結束通話。
-- **權限**：電話模式一律以 `--permission-mode manual` 啟動，`auto_approve` 與參數裡其他的權限模式、`--dangerously-skip-permissions` 在那一次都不生效（使用者 2026-12-25），返回後恢復。語音不能回答權限確認，要到 bot 畫面按。
+- **權限**：電話模式一律以 `--permission-mode manual` 啟動，`auto_approve` 與參數裡其他的權限模式、`--dangerously-skip-permissions` 在那一次都不生效（使用者 2026-12-25），返回後恢復撥號前的模式。語音不能回答權限確認，要到 bot 畫面按。
 - **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求；電話模式看的是 bot 自己的設定資料夾。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`） 的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
 
 ## 17. claude 的 `--effort`

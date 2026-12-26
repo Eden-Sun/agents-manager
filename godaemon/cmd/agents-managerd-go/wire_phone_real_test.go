@@ -31,9 +31,10 @@ import (
 )
 
 const (
-	phoneSession = "11111111-2222-4333-8444-555555555555"
-	phoneConfig  = "[[identities]]\nname = \"cc1\"\nkind = \"claude\"\n[identities.env]\nCLAUDE_CONFIG_DIR = \"%s/.claude-cc1\"\n"
-	phoneClaude  = `#!/bin/sh
+	phoneSession   = "11111111-2222-4333-8444-555555555555"
+	phoneConfig    = "[[identities]]\nname = \"cc1\"\nkind = \"claude\"\n[identities.env]\nCLAUDE_CONFIG_DIR = \"%s/.claude-cc1\"\n"
+	phoneBypassRow = "  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"
+	phoneClaude    = `#!/bin/sh
 dir="${CLAUDE_SECURESTORAGE_CONFIG_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"
 case "$(cat "$dir/.credentials.json" 2>/dev/null)" in
 voice) echo '{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"2027-01-01T00:00:00Z"}' ;;
@@ -310,7 +311,7 @@ func phoneHome(t *testing.T) string {
 
 func phoneCore(t *testing.T, home string, from *phoneSnap) *phoneEnv {
 	t.Helper()
-	h := &phoneHerdr{FakeHerdrPort: portstest.NewFakeHerdrPort(portstest.NewCallLog()), t: t, envs: map[string]map[string]string{}, procs: map[string]int64{}, agents: map[string]ports.HerdrAgentInfo{}}
+	h := &phoneHerdr{footer: phoneBypassRow, FakeHerdrPort: portstest.NewFakeHerdrPort(portstest.NewCallLog()), t: t, envs: map[string]map[string]string{}, procs: map[string]int64{}, agents: map[string]ports.HerdrAgentInfo{}}
 	host := portstest.NewFakeHostRuntime(portstest.NewCallLog())
 	bin := filepath.Join(home, "bin/claude")
 	opts := shadowOptions(t)
@@ -521,7 +522,7 @@ func TestPhoneModeOnTheRealWiringDeliversAQueuedMessageOnceAfterTheReturn(t *tes
 	}
 	e.c.lcSend.send.Queue.ScheduleFlushQueued("w72-b")
 	time.Sleep(300 * time.Millisecond)
-	if e.h.read("", "").Text != turboRule+"\n❯ \n"+turboRule+"\n" {
+	if e.h.read("", "").Text != turboRule+"\n❯ \n"+turboRule+"\n"+phoneBypassRow {
 		t.Fatalf("typed during the call: %q %q", e.h.typed, e.h.box)
 	}
 	e.c.phone.Exit("w72-b")
@@ -648,6 +649,43 @@ func TestAPhoneLaunchThatFailsBringsTheBotBack(t *testing.T) {
 	e.normal("the failed launch")
 }
 
+func TestTheModeBeforeTheCallComesBackAfterAHangUpACrashAndARestart(t *testing.T) {
+	const plan, auto = "  ⏸ plan mode on (shift+tab to cycle)\n", "  ⏵⏵ auto mode on (shift+tab to cycle)\n"
+	back := func(t *testing.T, e *phoneEnv) {
+		t.Helper()
+		e.wait("the return", func() bool {
+			return e.mode() == voicecall.PhoneOff && len(l3Rows(t, e.c, "SELECT id FROM runs WHERE state='running'")) == 1
+		})
+		start := e.lastStart()
+		args := " " + strings.Join(start.args, " ") + " "
+		if start.phone() || !strings.Contains(args, " --permission-mode plan ") || strings.Contains(args, " auto ") || strings.Contains(args, " manual ") || strings.Contains(args, " --dangerously-skip-permissions ") {
+			t.Fatalf("the bot came back with %q", args)
+		}
+	}
+	for _, how := range []string{"hang up", "the phone run died", "daemon restart"} {
+		t.Run(how, func(t *testing.T) {
+			home := phoneHome(t)
+			e := phoneCore(t, home, nil)
+			footer := func(s string) { e.h.mu.Lock(); e.h.footer = s; e.h.mu.Unlock() }
+			footer(plan)
+			run := e.enter()
+			footer(auto)
+			switch how {
+			case "daemon restart":
+				snap := e.snapshot()
+				e.stop()
+				e = phoneCore(t, home, snap)
+			case "the phone run died":
+				apibotExec(t, e.c, "UPDATE runs SET state='exited' WHERE id='"+run+"'")
+				e.c.phone.Exit("w72-b")
+			default:
+				e.c.phone.Exit("w72-b")
+			}
+			back(t, e)
+		})
+	}
+}
+
 func TestOnlyTheAgreedBackgroundJobsAreStoppedForACall(t *testing.T) {
 	e := phoneCore(t, phoneHome(t), nil)
 	e.h.footer = "  ⏵⏵ bypass permissions on (shift+tab to cycle) · 2 shells\n"
@@ -669,7 +707,7 @@ func TestOnlyTheAgreedBackgroundJobsAreStoppedForACall(t *testing.T) {
 		t.Fatalf("%s %+v", run, no)
 	}
 	e.h.mu.Lock()
-	e.h.footer = ""
+	e.h.footer = phoneBypassRow
 	e.h.mu.Unlock()
 	e.c.phone.Exit("w72-b")
 	e.normal("the call")

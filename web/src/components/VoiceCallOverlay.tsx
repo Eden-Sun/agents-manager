@@ -71,6 +71,7 @@ export function VoiceCallOverlay() {
   const phase = useVoiceCallStore((s) => s.phase)
   const muted = useVoiceCallStore((s) => s.muted)
   const attention = useVoiceCallStore((s) => s.attention)
+  const autoMode = useVoiceCallStore((s) => s.autoMode)
   const toolsBlocked = useVoiceCallStore((s) => s.toolsBlocked)
   const endingSoonSecs = useVoiceCallStore((s) => s.endingSoonSecs)
   const endedReason = useVoiceCallStore((s) => s.endedReason)
@@ -142,6 +143,7 @@ export function VoiceCallOverlay() {
             <span className="vc-bar-state">{stateLabel}</span>
             {muted ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
             {attention ? <span className="vc-pill attention">{t('需確認')}</span> : null}
+            {autoMode ? <span className="vc-pill attention">{t('自動模式')}</span> : null}
             <span className="vc-bar-clock">{elapsed}</span>
           </button>
           <div className="vc-bar-actions">
@@ -207,6 +209,15 @@ export function VoiceCallOverlay() {
                 <button type="button" className="btn primary" onClick={jumpToBot}>
                   {t('前往 Bot 畫面')}
                 </button>
+              </div>
+            ) : null}
+
+            {autoMode && live ? (
+              <div className="vc-banner attention" role="alert" data-k="voice-call-auto-mode">
+                <div className="vc-banner-text">
+                  <strong>{t('Bot 現在是自動模式')}</strong>
+                  <span>{t('用說的要求可能不會先問你就執行。如果不是你切換的，請立刻掛斷。')}</span>
+                </div>
               </div>
             ) : null}
 

@@ -20,6 +20,7 @@ const (
 
 	msgSessionUnavailable = "herdr session unavailable"
 	msgAgentPaneForbidden = "請改用 herdr agent prompt"
+	msgPhonePaneForbidden = "語音通話期間 bot 不能操作這個 pane"
 )
 
 type Request struct {
@@ -54,6 +55,7 @@ type AuthorityDeps struct {
 	Hosts    Fences
 	Sessions Sessions
 	Herdr    Herdr
+	OnPhone  func(bot string) bool
 }
 
 type Authority struct{ deps AuthorityDeps }
@@ -128,6 +130,9 @@ func (a *Authority) Authorize(ctx context.Context, caller Caller, in Request) (m
 		return nil, upstream(err.Error())
 	}
 	own := st.run != nil && st.run.PaneID != nil && *st.run.PaneID == paneID
+	if own && a.deps.OnPhone != nil && a.deps.OnPhone(st.bot.ID) {
+		return nil, forbidden(map[string]any{"error": "phone_mode_pane_forbidden", "message": msgPhonePaneForbidden})
+	}
 	child, registered, err := a.owners(ctx, caller, st, paneID, fallback, session)
 	if err != nil {
 		return nil, upstream(err.Error())

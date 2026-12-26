@@ -26,6 +26,8 @@ type fakePhoneHost struct {
 	canStart bool
 	n        int
 	jobs     uint32
+	noMode   bool
+	own      string
 }
 
 func newPhoneHost() *fakePhoneHost {
@@ -50,6 +52,15 @@ func (h *fakePhoneHost) CheckLogin(context.Context, string) *Refusal {
 	defer h.mu.Unlock()
 	h.note("check")
 	return h.login
+}
+
+func (h *fakePhoneHost) OwnMode(context.Context, string, string) (string, *Refusal) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.noMode {
+		return "", &Refusal{Reason: RefuseModeUnreadable}
+	}
+	return ModePlan, nil
 }
 
 func (h *fakePhoneHost) SwitchOn(_ context.Context, _, from string, jobs uint32, launching func(string) error) *Refusal {
@@ -108,8 +119,9 @@ func (h *fakePhoneHost) StartNormal(_ context.Context, _, session string) error 
 	return nil
 }
 
-func (h *fakePhoneHost) Hold(id string, held, canStart bool) {
+func (h *fakePhoneHost) Hold(id string, held, canStart bool, own string) {
 	h.mu.Lock()
+	h.own = own
 	defer h.mu.Unlock()
 	h.held[id], h.canStart = held, canStart
 }
@@ -158,6 +170,35 @@ func TestTheJobsTheUserAgreedToStopReachTheSwitchOnce(t *testing.T) {
 	}
 	if _, no := p.Enter(context.Background(), "b1", 0); no == nil || h.jobs != 0 {
 		t.Fatalf("the next dial kept the answer: %+v %d", no, h.jobs)
+	}
+}
+
+func TestTheBotsOwnModeIsKeptForItsReturn(t *testing.T) {
+	h := newPhoneHost()
+	p := newPhone(t, h)
+	h.noMode = true
+	if _, no := p.Enter(context.Background(), "b1", 0); no == nil || no.Reason != RefuseModeUnreadable || h.did() != "check, flush" || mode(p) != PhoneOff {
+		t.Fatalf("%+v %s", no, h.did())
+	}
+	h.noMode = false
+	enter(t, p)
+	if h.own != ModePlan {
+		t.Fatalf("on the call: %q", h.own)
+	}
+	next := &Phone{Dir: p.Dir, Host: h, mode: PhoneOff, wake: make(chan struct{}, 1)}
+	h.own = ""
+	next.Load()
+	if h.own != ModePlan {
+		t.Fatalf("after a daemon restart: %q", h.own)
+	}
+	next.Leave("b1")
+	if h.own != ModePlan {
+		t.Fatalf("forced to leave: %q", h.own)
+	}
+	next.tick(context.Background())
+	settled(t, next, h)
+	if h.own != "" {
+		t.Fatalf("left over: %q", h.own)
 	}
 }
 

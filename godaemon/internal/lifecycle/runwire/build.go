@@ -143,6 +143,7 @@ func Build(b *Base, opts Options) (*Run, error) {
 	if r.Start, err = start.New(start.Deps{
 		OnPhone:     b.Holds.OnPhone,
 		PhoneBlocks: b.Holds.PhoneBlocksStart,
+		PhoneMode:   b.Holds.PhoneMode,
 		Store:       b.Store,
 		Locks:       b.RT.BotLock,
 		Clock:       b.RT.Clock,

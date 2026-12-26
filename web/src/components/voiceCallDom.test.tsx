@@ -316,6 +316,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     'bot_working',
     'bot_background_jobs',
     'bot_jobs_unreadable',
+    'bot_mode_unreadable',
     'bot_no_conversation',
     'bot_switching',
     'login_missing',
@@ -338,7 +339,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   assert.match(voiceCallEndedMessage('call_busy', t), /其他 Bot 仍在語音模式/)
   assert.equal(
     voiceCallEndedMessage('bot_auto_mode', t),
-    '不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。',
+    '不是斷線：通話中只能用手動或自動模式。Bot 換成了別的模式，或一直讀不到模式，所以通話自動結束。重撥會從手動模式開始。',
   )
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
 })
@@ -381,6 +382,30 @@ test('背景工作：確認後才帶使用者看到的數量重撥，數量變�
   assert.equal(root.querySelector('.vc-sheet'), null)
   await act(async () => ended({ reason: 'bot_auto_mode' }))
   assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /不是斷線/, 'a minimized call shows why it ended')
+})
+
+test('自動模式：狀態一到就在通話頁與縮小列標示，回到手動才消失', async () => {
+  const { startVoiceCall } = await import('../store/voiceCall')
+  let mode!: (m: string) => void
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb) => {
+      mode = (m) => cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false, mode: m })
+      mode('manual')
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => startVoiceCall('b1', 'voice-bot'))
+  const banner = () => root.querySelector('[data-k="voice-call-auto-mode"]')
+  assert.equal(banner(), null)
+  assert.doesNotMatch(root.querySelector('.vc-bar')?.textContent ?? '', /自動模式/)
+  await act(async () => mode('auto'))
+  assert.match(banner()?.textContent ?? '', /如果不是你切換的，請立刻掛斷/)
+  assert.match(root.querySelector('.vc-bar')?.textContent ?? '', /自動模式/)
+  await act(async () => mode('manual'))
+  assert.equal(banner(), null)
 })
 
 test('tools_blocked notice 只顯示一行提示，不觸發也不覆蓋 ending_soon 橫幅', async () => {

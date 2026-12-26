@@ -9,6 +9,7 @@ export interface VoiceCallStateMsg {
   state: VoiceCallServerState
   muted: boolean
   attention: boolean
+  mode?: string
 }
 
 export interface VoiceCallNoticeMsg {
@@ -103,6 +104,7 @@ function parseServerMessage(raw: string):
           state,
           muted: msg.muted === true,
           attention: msg.attention === true,
+          mode: typeof msg.mode === 'string' ? msg.mode : '',
         },
       }
     }

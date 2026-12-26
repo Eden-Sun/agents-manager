@@ -127,6 +127,10 @@ export default {
   '{name} 語音通話': '{name} voice call',
   '縮到頂部': 'Minimize',
   '通話將在約 {secs} 秒後達 30 分鐘上限。': 'Call will reach the 30-minute limit in about {secs} seconds.',
+  '自動模式': 'Auto mode',
+  'Bot 現在是自動模式': 'The Bot is now in auto mode',
+  '用說的要求可能不會先問你就執行。如果不是你切換的，請立刻掛斷。':
+    'Spoken requests may run without asking you first. If you did not switch it, hang up now.',
   '需要到畫面處理確認': 'Action needed on screen',
   'Bot 畫面上有權限或確認對話框正在等待；語音無法核准，請切換到 Bot 畫面操作。':
     'A permission or confirmation prompt is waiting on the Bot screen. Voice cannot approve it; switch to the Bot screen to handle it.',
@@ -163,8 +167,10 @@ export default {
   '無法讀取語音模式狀態，請稍後再試。': 'Could not read phone mode state; try again later.',
   'Bot 畫面上有待處理的對話框，請先處理後再通話。': 'A dialog is waiting on the Bot screen; handle it before calling.',
   'Bot 的輸入框裡還有草稿，請先清空或送出後再通話。': 'The Bot input still has a draft; clear or send it before calling.',
-  '不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。':
-    'Not a dropped line: the Bot left manual permission mode, so the call ended by itself. You can call again; it starts in manual mode.',
+  '不是斷線：通話中只能用手動或自動模式。Bot 換成了別的模式，或一直讀不到模式，所以通話自動結束。重撥會從手動模式開始。':
+    'Not a dropped line: a call needs manual or auto mode. The Bot changed to another mode, or its mode could not be read, so the call ended. A new call starts in manual mode.',
+  '讀不到 Bot 現在的權限模式，所以沒有撥號。請到 Bot 畫面確認後再試。':
+    "Could not read the Bot's current permission mode, so no call was made. Check the Bot screen and try again.",
   '可以正常對話，但需要操作工具的要求目前會被拒絕。': 'Conversation works, but spoken requests that need tools are currently refused.',
   '這顆 Bot 不支援語音通話。': 'This Bot does not support voice calls.',
   '這台主機不支援語音通話的音訊。': 'This host does not support voice call audio.',

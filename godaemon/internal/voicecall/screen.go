@@ -2,7 +2,6 @@ package voicecall
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -20,7 +19,21 @@ const (
 	endedLines   = 10
 )
 
-var otherModeRe = regexp.MustCompile(`^\S{1,3} (bypass permissions|auto mode|accept edits|plan mode|don['’]t ask) on\b`)
+const (
+	ModeManual = "manual"
+	ModeAuto   = "auto"
+	ModeEdits  = "acceptEdits"
+	ModePlan   = "plan"
+	ModeBypass = "bypassPermissions"
+	modeOther  = "other"
+)
+
+var modeRe = regexp.MustCompile(`^[⏸⏵]{1,2} (\S.{0,40}?) on(?: |$)`)
+
+var modeNames = map[string]string{
+	"manual mode": ModeManual, "auto mode": ModeAuto, "accept edits": ModeEdits, "plan mode": ModePlan,
+	"bypass permissions": ModeBypass, "don't ask": "dontAsk", "don’t ask": "dontAsk",
+}
 
 var endedRe = regexp.MustCompile(`(Call ended( after| because|\.)|Claude's safeguards ended the call\.).*`)
 
@@ -61,9 +74,22 @@ func readCall(screen string) screenCall {
 	return screenCall{}
 }
 
-func leftManual(screen string) bool {
+func readMode(screen string) string {
 	lines := screenLines(screen)
-	return slices.ContainsFunc(lines[max(0, len(lines)-footerLines):], otherModeRe.MatchString)
+	for i := len(lines) - 1; i >= max(0, len(lines)-footerLines); i-- {
+		if m := modeRe.FindStringSubmatch(strings.ReplaceAll(lines[i], "\ufe0f", "")); m != nil {
+			if mode, ok := modeNames[m[1]]; ok {
+				return mode
+			}
+			return modeOther
+		}
+	}
+	return ""
+}
+
+func OwnMode(screen string) (string, bool) {
+	mode := readMode(screen)
+	return mode, mode != "" && mode != modeOther
 }
 
 func composerHoldsStart(screen string) bool {

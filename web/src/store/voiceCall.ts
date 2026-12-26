@@ -16,6 +16,7 @@ export interface VoiceCallStoreState {
   phase: VoiceCallPhase
   muted: boolean
   attention: boolean
+  autoMode: boolean
   toolsBlocked: boolean
   endingSoonSecs: number | null
   endedReason: string | null
@@ -34,6 +35,7 @@ const INITIAL: VoiceCallStoreState = {
   phase: 'idle',
   muted: false,
   attention: false,
+  autoMode: false,
   toolsBlocked: false,
   endingSoonSecs: null,
   endedReason: null,
@@ -186,6 +188,7 @@ export async function startVoiceCall(botId: string, botName: string, stopJobs = 
         phase: msg.state,
         muted: msg.muted,
         attention: msg.attention,
+        autoMode: msg.mode === 'auto',
         reconnectUntil: null,
       }))
     },

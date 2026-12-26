@@ -186,7 +186,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/projects/{id}/lineage/stats` | User 或同專案 Bot（含 child）；跨專案 403；codex session 血統統計與快取節省（見「Session 血統」） |
 | GET | `/api/projects/{id}/ledger` | User 或同專案 Bot（含 child）；跨專案 403；承諾帳本（#1862 第 1 階段）。`?status=open\|all\|a,b&owner=<bot_id>\|unassigned&source_message_id=`；`open` 包含 `answered`（待驗收）；回 `{items, counts}`，每項帶 `code`（`L<code_no>`） |
 | HEAD | `/api/projects/{id}/ledger` | 同 GET |
-| POST | `/api/pane-authorize` | 僅限 Bot，按 daemon 登錄與 herdr 狀態核對 pane 寫入權限 |
+| POST | `/api/pane-authorize` | 僅限 Bot，按 daemon 登錄與 herdr 狀態核對 pane 寫入權限；目標是電話模式中的 bot 時，它自己也不行（403 `phone_mode_pane_forbidden`） |
 | POST | `/api/push/subscriptions` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | POST | `/api/ws-tickets` | User-only；Bot 與 AGM role 均 → 403 `user_only`；body `{purpose, bot_id?, host?, pane_id?}` 簽發 30 秒單次票（回 `{ticket, expires_in_secs}`），供 `/ws`（purpose=ws）、host shell stream（purpose=shell，host+pane_id 必填）、voice live（purpose=voice，bot_id 必填）與 voice call（purpose=voice_call，bot_id 必填）以 `?ticket=` 兌換；舊頁面 `?token=` 相容一版 |
 | POST | `/api/push/test` | User-only；Bot 與 AGM role 均 403 `user_only` |
@@ -382,7 +382,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/fork` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/interrupt` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/keys` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| GET/POST | `/api/bots/{id}/answer-prompt` | 使用者，或同專案的管理者／代班副管理者（目標須為同專案頂層 `executor`）；其他 Bot → 403 `user_only`。專家模式沒有 child，所以不經 pane-authorize；`Authorize` 與 `/keys` 不變 |
+| GET/POST | `/api/bots/{id}/answer-prompt` | 使用者，或同專案的管理者／代班副管理者（目標須為同專案頂層 `executor`）；其他 Bot → 403 `user_only`。目標在電話模式時只有使用者能回答，bot 回 409 `phone_mode`；專家模式沒有 child，所以不經 pane-authorize；`Authorize` 與 `/keys` 不變 |
 | POST | `/api/bots/{id}/login` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/compact` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/keep-warm/skip` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
@@ -3082,11 +3082,11 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 - **音訊**：雙向都是二進位訊息，24000 Hz、單聲道、s16le，一則剛好 20 ms＝960 bytes。瀏覽器送出上限：平均 55 則／秒、瞬間 100 則；大小不對或超量就以 `bad_audio` 結束。daemon 每個方向最多留 200 ms，超過丟最舊的；瀏覽器也要這樣做（`ws.bufferedAmount` 超過 9600 就不送、播放佇列超過 200 ms 就丟舊的），否則延遲會一直累積。
 - **瀏覽器 → daemon（文字，最多 1 KiB）**：第一則必須在 10 秒內送 `{"type":"start"}` 或 `{"type":"resume","call_id":"…"}`；`start` 可帶 `stop_background_jobs`（非負整數）：使用者看過件數並同意停掉的背景工作數，只對這一次撥號有效，現在的件數比它多就再回一次 `bot_background_jobs`；之後 `{"type":"mute","on":true|false}`、`{"type":"hangup"}`。其他內容以 `bad_message` 結束。
 - **daemon → 瀏覽器（文字）**：
-  - `{"type":"state","call_id":"…","state":"switching|connecting|listening|thinking|speaking|unknown","muted":false,"attention":false}`：有變就送，resume 後先送一則。`switching`＝正在切到電話模式（約 5～15 秒），第一則一定是它。`attention: true`＝畫面上有要使用者處理的對話框（權限確認等），請到 bot 畫面處理，語音不能核准。`unknown`＝通話還在，但讀不懂畫面。
+  - `{"type":"state","call_id":"…","state":"switching|connecting|listening|thinking|speaking|unknown","muted":false,"attention":false,"mode":"manual"}`：有變就送，resume 後先送一則。`switching`＝正在切到電話模式（約 5～15 秒），第一則一定是它。`attention: true`＝畫面上有要使用者處理的對話框（權限確認等），請到 bot 畫面處理，語音不能核准。`unknown`＝通話還在，但讀不懂畫面。`mode`＝最後讀到的權限模式（`manual`、`auto`、`acceptEdits`、`plan`、`bypassPermissions`、`other`；還沒讀到是空字串）。
   - `{"type":"notice","code":"ending_soon","seconds":60}`：30 分鐘上限前約 1 分鐘。
   - `{"type":"notice","code":"tools_blocked"}`：接在 `connecting` 後面（resume 也會再送），表示這顆 bot 的設定資料夾沒開「Voice requests while locked」，Claude 會拒絕要用工具的語音要求；畫面請顯示。讀不到設定時不送。
   - `{"type":"ended","reason":"…","detail":"…"}`：最後一則，接著 daemon 關閉連線；只表示通話結束，bot 是否已回到正常看 `phone.mode`；`detail` 可省略，是畫面原文。
-- **ended 的 reason**：通話後 `hangup`、`phone_lost`、`timeout`、`bot_stopped`、`daemon_stopping`、`audio_failed`、`call_lost`（Claude 端自己結束，`detail` 是畫面上的原文；例如雙方約 10 分鐘沒說話，Claude Code 會自己掛斷）、`bad_audio`、`bad_message`、`replaced`（同一通被另一條連線接走）；沒打成 `refused`（Claude Code 拒絕，看 `detail`）、`call_busy`（已有一通，或另一顆 bot 還在電話模式）、`bot_not_running`、`bot_dialog`（有對話框）、`bot_draft`（輸入框有草稿）、`bot_auto_mode`（bot 畫面顯示手動以外的權限模式，語音要求可能不問就執行；撥號前看到就不打，通話中連續兩次讀到就掛斷，bot 照常返回）、`bot_working`（正在做事）、`bot_background_jobs`（`detail` 是件數；使用者同意後用 `stop_background_jobs` 重撥）、`bot_jobs_unreadable`（讀不到背景工作件數）、`bot_no_conversation`（還沒有可接回的對話）、`bot_switching`（正在切換或返回）、`login_missing`（還沒登入語音用的帳號）、`login_unusable`（那個登入不能用，或這顆 bot 的 Claude Code 沒有吃到它，看 `detail`）、`state_unreadable`（上次的電話模式紀錄讀不懂，看 `detail`）、`switch_failed`（切換失敗，bot 會自己回到正常）、`bot_not_supported`、`audio_missing`（主機不是 Linux，或沒有 ALSA 函式庫）、`call_gone`（resume 時那通已結束）。被拒絕時 bot 沒有被停過；只有 `switch_failed` 例外。
+- **ended 的 reason**：通話後 `hangup`、`phone_lost`、`timeout`、`bot_stopped`、`daemon_stopping`、`audio_failed`、`call_lost`（Claude 端自己結束，`detail` 是畫面上的原文；例如雙方約 10 分鐘沒說話，Claude Code 會自己掛斷）、`bad_audio`、`bad_message`、`replaced`（同一通被另一條連線接走）；沒打成 `refused`（Claude Code 拒絕，看 `detail`）、`call_busy`（已有一通，或另一顆 bot 還在電話模式）、`bot_not_running`、`bot_dialog`（有對話框）、`bot_draft`（輸入框有草稿）、`bot_auto_mode`（權限模式不能通話：撥號時不是手動；或通話中換成手動與自動以外的模式，accept edits、plan 與讀不到合計可以停 10 秒，其他連續兩次讀到就掛斷。bot 照常返回）、`bot_mode_unreadable`（撥號前讀不到 bot 現在的權限模式）、`bot_working`（正在做事）、`bot_background_jobs`（`detail` 是件數；使用者同意後用 `stop_background_jobs` 重撥）、`bot_jobs_unreadable`（讀不到背景工作件數）、`bot_no_conversation`（還沒有可接回的對話）、`bot_switching`（正在切換或返回）、`login_missing`（還沒登入語音用的帳號）、`login_unusable`（那個登入不能用，或這顆 bot 的 Claude Code 沒有吃到它，看 `detail`）、`state_unreadable`（上次的電話模式紀錄讀不懂，看 `detail`）、`switch_failed`（切換失敗，bot 會自己回到正常）、`bot_not_supported`、`audio_missing`（主機不是 Linux，或沒有 ALSA 函式庫）、`call_gone`（resume 時那通已結束）。被拒絕時 bot 沒有被停過；只有 `switch_failed` 例外。
 - `GET /api/state` 的 bot、`bot_status` 與 `bot_changed` 的 `patch` 帶 `phone`：`null`＝這顆不能通話（不是 claude、遠端、子 agent、分享限制的 bot、或 env 自己指定了登入），不顯示電話鈕；否則是 `{"ready":true,"reason":null,"mode":"off","waiting":null,"detail":null}`。
   - `ready`／`reason`：還不能打的原因，`login_missing`、`login_unusable`、`audio_missing`、`state_unreadable`；`detail` 可能帶原文。
   - `mode`：`off`、`switching`（正在切過去）、`on`（在電話模式，通話中或等著返回）、`returning`（正在回到正常）、`stuck`（回不去，`detail` 是原因；用下面的 `leave` 重試）。

@@ -64,6 +64,8 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
         : t('Bot 還有背景工作在執行，結束後才能通話。')
     case 'bot_jobs_unreadable':
       return t('讀不到 Bot 有幾個背景工作，所以沒有撥號。請稍後再試。')
+    case 'bot_mode_unreadable':
+      return t('讀不到 Bot 現在的權限模式，所以沒有撥號。請到 Bot 畫面確認後再試。')
     case 'bot_no_conversation':
       return t('這顆 Bot 還沒有對話紀錄，請先送出一則訊息後再通話。')
     case 'bot_switching':
@@ -81,7 +83,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
     case 'bot_draft':
       return t('Bot 的輸入框裡還有草稿，請先清空或送出後再通話。')
     case 'bot_auto_mode':
-      return t('不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。')
+      return t('不是斷線：通話中只能用手動或自動模式。Bot 換成了別的模式，或一直讀不到模式，所以通話自動結束。重撥會從手動模式開始。')
     case 'bot_not_supported':
       return t('這顆 Bot 不支援語音通話。')
     case 'audio_missing':

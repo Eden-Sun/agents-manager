@@ -53,6 +53,37 @@ func TestPhoneModeChangesOnlyTheRunItStarts(t *testing.T) {
 	}
 }
 
+func TestABotComesBackInTheModeItHadBeforeTheCall(t *testing.T) {
+	const bypass, allow = "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"
+	for _, c := range []struct {
+		name, args, own, want string
+	}{
+		{"not from a call", "--verbose", "", "--verbose"},
+		{"bypass by its own setting", bypass + " --verbose", "bypassPermissions", bypass + " --verbose"},
+		{"no setting, was in manual", "--verbose", "manual", "--permission-mode manual --verbose"},
+		{"no setting, was in auto", "--verbose", "auto", "--permission-mode auto --verbose"},
+		{"moved from bypass to plan before the call", bypass + " --verbose", "plan", allow + " --permission-mode plan --verbose"},
+		{"moved to bypass before the call", allow + " --permission-mode plan", "bypassPermissions", allow + " --permission-mode bypassPermissions"},
+		{"its own mode argument is replaced", "--permission-mode auto --verbose --permission-mode=plan", "acceptEdits", "--permission-mode acceptEdits --verbose"},
+	} {
+		if got := strings.Join(ownModeArgs(strings.Fields(c.args), c.own), " "); got != c.want {
+			t.Errorf("%s: %q", c.name, got)
+		}
+	}
+	e := newLaunchEnv(t, "")
+	bot := e.kindBot("phone", "claude", "")
+	e.svc.d.PhoneMode = func(id ports.BotID) string {
+		if id == bot.ID {
+			return "plan"
+		}
+		return ""
+	}
+	e.mustStart(bot)
+	if args := " " + strings.Join(e.lastArgs(), " ") + " "; !strings.Contains(args, " --permission-mode plan ") {
+		t.Fatal(args)
+	}
+}
+
 func TestAPhoneRunThatCannotBeRecordedIsNotLaunched(t *testing.T) {
 	e := newLaunchEnv(t, "")
 	bot := e.kindBot("phone", "claude", "")

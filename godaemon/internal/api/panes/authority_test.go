@@ -190,6 +190,44 @@ func TestPaneAuthorityChecksOwnershipAndFailsClosed(t *testing.T) {
 	}
 }
 
+func TestNoBotMayWriteToThePaneOfABotOnThePhone(t *testing.T) {
+	fence := ports.HostFence{HostID: "local", Generation: 2, Ticket: 3}
+	h := portstest.NewFakeHerdrPort(portstest.NewCallLog())
+	for id, name := range map[string]string{"own": "parent", "kid": "child", "shell": ""} {
+		h.SetPane(ports.HerdrPaneInfo{ID: id})
+		if name != "" {
+			h.SetAgent(ports.HerdrAgentInfo{Name: name, PaneID: id})
+		}
+	}
+	phone := ""
+	route := authorityRoute{fence: &fence}
+	a, err := NewAuthority(AuthorityDeps{Store: authorityStore(t, ""), Hosts: route, Sessions: route, Herdr: h, OnPhone: func(bot string) bool { return bot == phone }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(caller Caller, kind, target string) (map[string]any, error) {
+		return a.Authorize(context.Background(), caller, Request{Kind: kind, Target: &target})
+	}
+	self := Caller{BotID: "parent"}
+	if _, err := ask(self, "pane", "own"); err != nil {
+		t.Fatal("outside a call", err)
+	}
+	phone = "parent"
+	for _, c := range []Caller{self, {BotID: "parent", IsChildPrincipal: true}} {
+		for kind, target := range map[string]string{"pane": "own", "agent": "parent"} {
+			out, err := ask(c, kind, target)
+			requireAuthorityError(t, out, err, ports.LcForbidden, "phone_mode_pane_forbidden")
+		}
+	}
+	out, err := ask(Caller{BotID: "peer"}, "pane", "own")
+	requireAuthorityError(t, out, err, ports.LcForbidden, "agent_pane_forbidden")
+	for _, target := range []string{"kid", "shell"} {
+		if _, err := ask(self, "pane", target); err != nil {
+			t.Errorf("%s: %v", target, err)
+		}
+	}
+}
+
 func requireAuthorityError(t *testing.T, out map[string]any, err error, kind ports.LcErrorKind, value string) {
 	t.Helper()
 	var lc *ports.LcError

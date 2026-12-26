@@ -16,6 +16,7 @@ type View struct {
 	State     string `json:"state"`
 	Muted     bool   `json:"muted"`
 	Attention bool   `json:"attention"`
+	Mode      string `json:"mode"`
 }
 
 type Notice struct {
@@ -56,7 +57,9 @@ type Call struct {
 	speaker      *ring
 	endc         chan ending
 	toolsBlocked bool
-	otherMode    int
+	mode         string
+	badModes     int
+	modeAway     time.Time
 	done         chan struct{}
 
 	mu          sync.Mutex
@@ -294,8 +297,13 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 			return end, false
 		}
 		state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
-		if errors.Is(err, ErrOtherRun) || (err == nil && (state == "empty" || state == "draft" || state == "dialog")) || time.Now().After(ready) {
+		if errors.Is(err, ErrOtherRun) || (err == nil && (state == "draft" || state == "dialog")) || time.Now().After(ready) {
 			break
+		}
+		if err == nil && state == "empty" {
+			if screen, err := c.s.Bots.Screen(ctx, c.BotID, c.runID); err == nil && readMode(screen) != "" {
+				break
+			}
 		}
 	}
 	if end, ok := c.typeStart(ctx); !ok {
@@ -362,9 +370,10 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 		return refused, false
 	} else if readCall(screen).shown {
 		return ending{RefuseBusy, ""}, false
-	} else if leftManual(screen) {
+	} else if readMode(screen) != ModeManual {
 		return ending{RefuseMode, ""}, false
 	}
+	c.mode = ModeManual
 	sent := false
 	defer func() {
 		if !sent {
@@ -444,13 +453,35 @@ func (c *Call) look(ctx context.Context) (string, ending, bool) {
 	return screen, ending{}, true
 }
 
+func (c *Call) showMode() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.changeLocked(func(v *View) { v.Mode = c.mode })
+}
+
 func (c *Call) modeLeft(screen string) bool {
-	if !leftManual(screen) {
-		c.otherMode = 0
-		return false
+	defer c.showMode()
+	mode := readMode(screen)
+	if mode == "" && c.s.Asks != nil && c.s.Asks(screen) {
+		mode = c.mode
 	}
-	c.otherMode++
-	return c.otherMode >= modeChecks
+	switch mode {
+	case ModeManual, ModeAuto:
+		c.mode, c.badModes, c.modeAway = mode, 0, time.Time{}
+		return false
+	case ModeEdits, ModePlan:
+		c.mode = mode
+	case "":
+	default:
+		c.mode = mode
+		if c.badModes++; c.badModes >= modeChecks {
+			return true
+		}
+	}
+	if c.modeAway.IsZero() {
+		c.modeAway = time.Now()
+	}
+	return time.Since(c.modeAway) >= c.s.Timing.Mode
 }
 
 func (c *Call) show(call screenCall) {
