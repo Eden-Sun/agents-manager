@@ -83,7 +83,7 @@ func TestShimsOrderMatchesRustShimsFunction(t *testing.T) {
 	for _, sh := range Shims() {
 		names = append(names, sh.Name)
 	}
-	if got, want := strings.Join(names, " "), "herdr cargo pkill killall agm muse"; got != want {
+	if got, want := strings.Join(names, " "), "herdr cargo pkill killall agm muse bun bunx"; got != want {
 		t.Fatalf("shim names = %q, want %q (crates/am-base/src/shim_refresh.rs shims())", got, want)
 	}
 }
@@ -122,7 +122,7 @@ func TestRefreshAllReplacesStaleShimsOfStartedBot(t *testing.T) {
 	if len(got.Failed) != 0 {
 		t.Fatalf("failed = %+v", got.Failed)
 	}
-	want := []string{"b1/herdr", "b1/cargo", "b1/pkill", "b1/killall", "b1/agm"}
+	want := []string{"b1/herdr", "b1/cargo", "b1/pkill", "b1/killall", "b1/agm", "b1/bun", "b1/bunx"}
 	if strings.Join(got.Changed, " ") != strings.Join(want, " ") {
 		t.Fatalf("changed = %v, want %v", got.Changed, want)
 	}

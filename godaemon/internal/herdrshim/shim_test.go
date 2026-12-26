@@ -46,7 +46,7 @@ func TestEveryShimEndsWithNewline(t *testing.T) {
 }
 
 func TestShimTableOrderAndNames(t *testing.T) {
-	want := []string{NameHerdr, NameCargo, NamePkill, NameKillall, NameAgm, NameMuse}
+	want := []string{NameHerdr, NameCargo, NamePkill, NameKillall, NameAgm, NameMuse, NameBun, NameBunx}
 	got := Shims()
 	if len(got) != len(want) {
 		t.Fatalf("shim table = %+v, want %v", got, want)

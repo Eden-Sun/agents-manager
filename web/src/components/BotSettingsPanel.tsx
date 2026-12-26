@@ -1,5 +1,6 @@
 import { turboApplies } from '../lib/turbo'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { VoiceCallBarSlot } from './VoiceCallBarSlot'
 import { isApiKind } from './kindMeta'
 import type { PatchBotInput } from '../api/types'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
@@ -655,6 +656,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
       />
 
       <BotDeleteDialog botId={botId} open={deleteOpen} onClose={() => setDeleteOpen(false)} />
+      <VoiceCallBarSlot place="dialog" />
     </div>
     </div>
   )

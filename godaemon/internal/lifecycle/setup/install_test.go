@@ -336,7 +336,7 @@ func TestInstallShim(t *testing.T) {
 	if !ok || dir != filepath.Join(h.Meta.DataDir(), "bots/b/bin") {
 		t.Fatal(dir, ok)
 	}
-	equal(t, names, []string{"herdr+agm", "cargo", "pkill+killall"})
+	equal(t, names, []string{"herdr+agm", "cargo", "pkill+killall", "bun+bunx"})
 	h.hosts.homes["box"] = h.home
 	h.exec.handler = shellRun("HOME=" + h.home)
 	dir, ok = h.InstallShim(t.Context(), testBot("claude"), boxProject())
