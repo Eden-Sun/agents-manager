@@ -1,6 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, mockApi, mount, settle, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
+import { act, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { advanceMockTime, sharedMock, virtualMockTime } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
 import { toRun } from '../api/normalize'
@@ -46,7 +46,12 @@ test('終端實際讀取 low 時，手機標題同步顯示 L', async () => {
 
 async function openWith(botName: string, opts: { phone: boolean; botFast: boolean; statusJson: unknown; runtimeFast: 0 | 1 }) {
   const restore = stubPhone(opts.phone)
-  mockApi(sharedMock)
+  mockApi({
+    upload: (...args) => sharedMock.upload(...args),
+    request: (method, path, body) => (method === 'GET' && /\/bots\/[^/]+\/messages(?:\?|$)/.test(path)
+      ? Promise.resolve({ messages: [], has_more: false })
+      : sharedMock.request(method, path, body)),
+  })
   await useStore.getState().refreshState()
   const bot = useStore.getState().bots.find((b) => b.name === botName) as Bot
   assert.ok(bot, `mock 要有 ${botName}`)
@@ -66,7 +71,7 @@ async function openWith(botName: string, opts: { phone: boolean; botFast: boolea
   })
   useStore.getState().selectBot(bot.id)
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
-  await settle(200)
+  await until(() => document.querySelector('.main-head') !== null, '標題列掛載')
   restore()
   return bot
 }

@@ -299,7 +299,6 @@ func (s *Service) startWith(ctx context.Context, botID ports.BotID, mark *starti
 	if !ok {
 		return
 	}
-	mark.release()
 	switch kind {
 	case startedYes:
 		slog.Info("替等著送的訊息把 bot 起來了：起來、閒下來就由佇列送出", "bot", botID)

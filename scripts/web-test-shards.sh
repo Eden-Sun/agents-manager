@@ -11,7 +11,7 @@ if [ "$n" -le 1 ]; then
     exec bun test "$@"
 fi
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/web-shards.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 pids=()
 for i in $(seq 1 "$n"); do
