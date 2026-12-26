@@ -295,15 +295,19 @@ func TestWatcherThatLeavesBecauseTheHostIsUnreachableKeepsThePaneState(t *testin
 	r := NewRegistry()
 	key := PaneKey{Host: LocalHost, Session: "s", Pane: "p1"}
 	r.SetStatusSeq(key, 41)
-	before := r.PaneLock(key)
+	unlock := r.LockPane(key)
 	r.WatchPane(context.Background(), PaneWatch{Key: key, Sessions: sessions, Hooks: newRecHooks()})
 
 	eventually(t, "watcher to leave without a client", func() bool { return !r.HasWatcher(key) })
 	if seq, ok := r.CurrentStatusSeq(key); !ok || seq != 41 {
 		t.Fatalf("status seq = %d, %v; want 41 kept while the run lives", seq, ok)
 	}
-	if r.PaneLock(key) != before {
-		t.Fatal("the pane's status lock must not be replaced")
+	if r.PaneLockCount() != 1 {
+		t.Fatalf("pane lock must stay held while active, count = %d", r.PaneLockCount())
+	}
+	unlock()
+	if r.PaneLockCount() != 0 {
+		t.Fatalf("pane lock map leaked: %d", r.PaneLockCount())
 	}
 }
 
@@ -337,7 +341,7 @@ func TestForgetWatcherClearsOnlyItsOwnGeneration(t *testing.T) {
 	r := NewRegistry()
 	key := PaneKey{Host: LocalHost, Session: "s", Pane: "self-exit"}
 	r.SetStatusSeq(key, 5)
-	r.PaneLock(key)
+	r.LockPane(key)()
 	r.mu.Lock()
 	r.gens[key] = 7
 	r.watchers[key] = &task{cancel: func() {}, done: make(chan struct{})}
@@ -369,6 +373,35 @@ func TestStatusSequenceNeverRepeatsAfterTheKeyIsForgotten(t *testing.T) {
 	second := r.NextStatusSeq(key)
 	if second <= first {
 		t.Fatalf("seq after forget = %d; want > %d so a stale replay never matches", second, first)
+	}
+}
+
+func TestForgetPaneStateWhileLockHeldDoesNotAllowConcurrentHandlers(t *testing.T) {
+	r := NewRegistry()
+	key := PaneKey{Host: LocalHost, Session: "s", Pane: "race-pane"}
+	unlock1 := r.LockPane(key)
+	r.ForgetPaneState(key)
+
+	entered := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		unlock2 := r.LockPane(key)
+		close(entered)
+		unlock2()
+	}()
+
+	select {
+	case <-entered:
+		unlock1()
+		<-done
+		t.Fatal("second handler entered critical section while first still held the pane lock")
+	case <-time.After(40 * time.Millisecond):
+	}
+	unlock1()
+	<-done
+	if r.PaneLockCount() != 0 {
+		t.Fatalf("pane lock map leaked: %d", r.PaneLockCount())
 	}
 }
 

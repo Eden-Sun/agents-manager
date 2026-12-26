@@ -1,6 +1,7 @@
 package messages
 
 import (
+	"context"
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
@@ -24,14 +25,14 @@ type PaneWatches struct {
 	statusNext uint64
 	watchers   map[PaneKey]paneWatcher
 	statusSeq  map[PaneKey]uint64
-	locks      map[PaneKey]*appstate.Mutex
+	locks      *appstate.KeyedMutex[PaneKey]
 }
 
 func NewPaneWatches() *PaneWatches {
 	return &PaneWatches{
 		watchers:  make(map[PaneKey]paneWatcher),
 		statusSeq: make(map[PaneKey]uint64),
-		locks:     make(map[PaneKey]*appstate.Mutex),
+		locks:     appstate.NewKeyedMutex[PaneKey](),
 	}
 }
 
@@ -95,15 +96,12 @@ func (p *PaneWatches) IsLatestStatus(key PaneKey, seq uint64) bool {
 	return ok && cur == seq
 }
 
-func (p *PaneWatches) StatusLock(key PaneKey) *appstate.Mutex {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	l, ok := p.locks[key]
-	if !ok {
-		l = appstate.NewMutex()
-		p.locks[key] = l
-	}
-	return l
+func (p *PaneWatches) LockStatus(ctx context.Context, key PaneKey) (func(), error) {
+	return p.locks.LockContext(ctx, key)
+}
+
+func (p *PaneWatches) StatusLockCount() int {
+	return p.locks.Len()
 }
 
 func (p *PaneWatches) ForgetStatusState(key PaneKey) {
@@ -114,5 +112,4 @@ func (p *PaneWatches) ForgetStatusState(key PaneKey) {
 
 func (p *PaneWatches) forgetStatusLocked(key PaneKey) {
 	delete(p.statusSeq, key)
-	delete(p.locks, key)
 }

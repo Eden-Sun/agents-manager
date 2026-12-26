@@ -83,15 +83,7 @@ func (s *StatusPath) try(ctx context.Context, host, session string, ev herdr.Eve
 	} else {
 		seq = *replay
 	}
-	lock := s.d.Registry.PaneLock(key)
-	lock.Lock()
-	held := true
-	release := func() {
-		if held {
-			held = false
-			lock.Unlock()
-		}
-	}
+	release := s.d.Registry.LockPane(key)
 	defer release()
 	if replay != nil {
 		if cur, ok := s.d.Registry.CurrentStatusSeq(key); !ok || cur != seq {

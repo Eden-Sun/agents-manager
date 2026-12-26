@@ -265,10 +265,9 @@ func (e *closeEnv) watching(key PaneKey) bool {
 
 func (e *closeEnv) paneStateKnown(key PaneKey) bool {
 	e.reg.mu.Lock()
-	defer e.reg.mu.Unlock()
 	_, seq := e.reg.seq[key]
-	_, lock := e.reg.locks[key]
-	return seq || lock
+	e.reg.mu.Unlock()
+	return seq || e.reg.PaneLockCount() > 0
 }
 
 func TestAPaneCloseWhoseRunLookupFailsIsRetriedAndKeepsTheWatcher(t *testing.T) {
@@ -313,10 +312,10 @@ func TestAClosedPaneLeavesNothingBehindInTheRegistry(t *testing.T) {
 	e.store.addRun("r1", "b1", "p1", "ws-1")
 	key := e.plantWatcher("p1")
 	e.reg.NextStatusSeq(key)
-	e.reg.PaneLock(key)
+	e.reg.LockPane(key)()
 	e.closePane("p1")
 	eventually(t, "the closed pane to be forgotten", func() bool {
-		return e.store.state("r1") == "exited" && !e.watching(key) && !e.paneStateKnown(key)
+		return e.store.state("r1") == "exited" && !e.watching(key) && !e.paneStateKnown(key) && e.reg.PaneLockCount() == 0
 	})
 }
 
