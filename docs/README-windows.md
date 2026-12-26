@@ -2,7 +2,7 @@
 
 `agents-managerd.exe` is the Go daemon built natively for Windows. It stores its data in `%APPDATA%\agents-manager`, serves the web UI on `127.0.0.1:7788` and talks to herdr over a named pipe. The executable is unsigned. Physical Windows verification is limited; the `windows-preview` workflow builds the daemon and runs the Windows tests, the herdr tests with a real herdr, and smoke tests on a GitHub-hosted runner.
 
-**Where to get the Windows build.** Download `agents-managerd-v0.5.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide and the license. The release workflow smoke-tests `serve` without herdr before packaging.
+**Where to get the Windows build.** Download `agents-managerd-v0.5.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide, `LICENSE` and `THIRD_PARTY_NOTICES.md`. The release workflow smoke-tests `serve` without herdr before packaging.
 
 ## Install
 

@@ -17,7 +17,7 @@
 
 ## 仕組み
 
-AG Man は軽量なローカル Go daemon（`agents-managerd-go`、ソースは `godaemon/`）と埋め込み Web UI で構成されます。各 agent とはメッセージアプリの連絡先のようにチャットします。メッセージスレッド、タップ可能な確認・選択カード、引用返信、音声入力、そして bot の完了や対応依頼時のプッシュ通知を備えています。Claude Code、Codex、Grok、Antigravity、Meta Muse Code は自分のマシン上の CLI bot として動作し、API アドバイザー（Anthropic、OpenAI）は API キーで daemon 内から直接動作します。すべてのデータは自分のマシンに留まります。
+AG Man は軽量なローカル Go daemon（`agents-managerd-go`、ソースは `godaemon/`）と埋め込み Web UI で構成されます。各 agent とはメッセージアプリの連絡先のようにチャットします。メッセージスレッド、タップ可能な確認・選択カード、引用返信、音声入力、そして bot の完了や対応依頼時のプッシュ通知を備えています。Claude Code、Codex、Grok、Antigravity、Meta Muse Code は自分のマシン上の CLI bot として動作し、API アドバイザー（Anthropic、OpenAI）は API キーで daemon 内から直接動作します。AG Man のデータは自分のマシンに保存されますが、あなたや bot がクラウドの AI プロバイダーに送った内容はプロバイダーに渡ります。
 
 AG Man は IDE ではありません。コードエディタ、diff レビュー、git worktree 管理は提供せず、各リポジトリの慣習に従って agent が扱います。
 
@@ -34,15 +34,16 @@ AG Man は IDE ではありません。コードエディタ、diff レビュー
 | `claude-api` | Anthropic API 直結（CLI 不要・アドバイザー専用） |
 | `openai-api` | OpenAI API 直結（CLI 不要・アドバイザー専用） |
 
-CLI bot はコマンド実行やファイル編集を行い、API bot は質問応答やセカンドオピニオンに特化（ターンごとのコスト上限設定が可能）しています。利用可能なモデルや effort レベルは各 CLI／プロバイダーから動的に取得され、対応 CLI では Web UI から即座に切り替えられます。各 CLI で複数アカウントに対応します。
+CLI bot はコマンド実行やファイル編集を行い、API bot は質問応答やセカンドオピニオンに特化しています。ターンごとのコスト上限は、Claude API bot では必須、OpenAI bot では任意です。利用可能なモデルや effort レベルは各 CLI／プロバイダーから動的に取得され、対応 CLI では Web UI から即座に切り替えられます。各 CLI で複数アカウントに対応します。
 
 ## 主な機能
 
 **スマートフォンやブラウザから Claude bot に電話**
 - 電話ボタンをタップして話すだけです。AG Man が bot の実行中のチャットで Claude Code 自身の `/voice call` を開始し、お使いのマイクとスピーカーをつなぎます。文脈、権限モード、進行中の作業はそのままです。
 - 対象は、AG Man を動かしている Linux マシン上の Claude bot と、接続済みの Mac ホスト（Apple シリコン、macOS 14.2 以降）上の Claude bot です。リモートの Linux ホスト、Mac 上の AG Man から同じ Mac の bot への通話、子 agent、共有中の bot、API キーや独自の API アドレスを使う bot には対応していません。
-- Linux で必要なのはシステムの ALSA ライブラリだけです。Mac ホストには BlackHole 2ch（`brew install --cask blackhole-2ch` の後に `sudo killall coreaudiod` を実行）と、マイクおよびシステム音声録音の許可が必要です。通話中は、その Mac の既定の入力が BlackHole に切り替わります。
+- Linux での通話には、glibc 2.17 以降と、システムの ALSA ライブラリおよび設定ファイル（`/usr/share/alsa`）が必要です。Mac ホストには BlackHole 2ch（`brew install --cask blackhole-2ch` の後に `sudo killall coreaudiod` を実行）と、マイクおよびシステム音声録音の許可が必要です。通話中は、その Mac の既定の入力が BlackHole に切り替わります。
 - マイクを使うには HTTPS（または `localhost`）で開く必要があります。通話には bot 自身の Claude ログインを使い、そのアカウントで通話できるかは Claude Code が判断します。通話は同時に 1 件、最長 30 分です。権限の確認には画面上で答える必要があります。
+- あなたと Claude の発言は、チャットと通話バーに文字で表示されます。bot の作業中は、表示が数分遅れることがあります。
 
 **メッセージアプリのように agent とチャット**
 - 各 CLI セッションをプロジェクト別のチャットとして一覧表示（実行中／完了／入力待ちが一目で分かります）。
@@ -67,7 +68,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 - マネージャーは入力欄の上に、自分が割り振って進行中の作業を表示できます。エキスパートは実行者に割り振った作業を確認できます。
 
 **アカウント、クォータ、残高**
-- 全アカウントのサブスク残量、リセット時刻、Anthropic／OpenAI／Gemini API 残高を上部の 1 本のバーと統一モーダルに集約表示。
+- 全アカウントのサブスク残量、リセット時刻、Anthropic／OpenAI／Gemini API 残高を上部の 1 本のバーと統一モーダルに集約表示。API 残高は推定値の場合があります。
 - Identities ページから分離アカウントの追加・ログインが可能。
 - Antigravity の Claude／GPT クォータは独立したバーで表示されます。週次クォータのリセットは自動で確認され、新しいウィンドウが開きます（ID ごとに無効化可能）。Codex のリセットが予告されると、カウントダウンを表示します。
 
@@ -113,13 +114,14 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 
 ログイン時に自動起動します。サービスから見える PATH は Homebrew の `bin` と `~/.local/bin` のみのため、agent CLI が別パスにある場合はシェルから `agents-managerd serve` を実行してください。
 
-**方法 2：事前ビルドバイナリ**（Web UI 内蔵。リリースアーカイブには `agents-managerd` のみ含まれ `herdr` は同梱されないため、先に [herdr.dev](https://herdr.dev) から `herdr` を導入し `PATH` に通してください）。[Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から最新版を取得：
+**方法 2：事前ビルドバイナリ**（Web UI 内蔵。リリースアーカイブには `agents-managerd`、README、`LICENSE`、`THIRD_PARTY_NOTICES.md` が含まれます。`herdr` は同梱されないため、先に [herdr.dev](https://herdr.dev) から `herdr` を導入し `PATH` に通してください）。Linux 用バイナリには glibc 2.34 以降が必要です。[Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から最新版を取得：
 
 ```bash
 VERSION=v0.5.0          # Releases ページの最新タグに置き換えてください
 ASSET=linux-x86_64      # または linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
+mkdir -p ~/.local/bin
 install -m 755 "agents-managerd-$VERSION-$ASSET/agents-managerd" ~/.local/bin/
 agents-managerd serve   # ~/.local/bin が PATH に含まれていることを確認してください
 ```
@@ -149,7 +151,7 @@ bash scripts/ops/go-daemon-build.sh --build-web  # Web UI をビルドして Go 
 
 ## データとセキュリティ
 
-- 設定と履歴は `~/.config/agents-manager/` に保存されます（`AM_DATA_DIR` で変更可能）。リモートプロジェクトのデータは各ホストに残ります。
+- 設定と履歴は `~/.config/agents-manager/` に保存されます（`AM_DATA_DIR` で変更可能）。リモートプロジェクトのチャット履歴もここに保存され、作業ファイルは各ホストに残ります。
 - 同ディレクトリの `ui-token` は Web UI の全権限を持つため、厳重に管理してください。
 - 新規インストールでは `127.0.0.1` のみで待ち受けます。LAN や Tailscale 経由でスマートフォンを接続するには、環境設定のホスト画面で他の端末からの接続を有効にし、表示されたアドレスをコピーしてください。**接続できる端末はパスワードなしで全権限を得ます。** 設定は即時に反映され、既存の Linux／macOS のスタンドアロン版はアップグレード後も外部接続を維持します。
 - 課金を伴う外部機能（Claude API、OpenAI API、メッセージ翻訳、共有機能）は明示的に有効化するまでオフです。

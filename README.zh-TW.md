@@ -17,7 +17,7 @@
 
 ## 運作方式
 
-AG Man 由一個輕量本機 Go daemon（`agents-managerd-go`，原始碼在 `godaemon/`）與內嵌網頁介面組成。你像在使用通訊軟體一樣跟每顆 agent 對話——訊息串、好點的確認與選擇卡片、引用回覆、語音轉文字，bot 完成或需要你時也會推播通知你。Claude Code、Codex、Grok、Antigravity 與 Meta Muse Code 以 CLI bot 形式跑在你的機器上；API 顧問（Anthropic、OpenAI）則用你的 API key 直接在 daemon 裡執行。所有資料都留在你自己的機器上。
+AG Man 由一個輕量本機 Go daemon（`agents-managerd-go`，原始碼在 `godaemon/`）與內嵌網頁介面組成。你像在使用通訊軟體一樣跟每顆 agent 對話——訊息串、好點的確認與選擇卡片、引用回覆、語音轉文字，bot 完成或需要你時也會推播通知你。Claude Code、Codex、Grok、Antigravity 與 Meta Muse Code 以 CLI bot 形式跑在你的機器上；API 顧問（Anthropic、OpenAI）則用你的 API key 直接在 daemon 裡執行。AG Man 的資料存在你自己的機器上；你和 bot 送給雲端 AI 供應商的內容，供應商會收到。
 
 AG Man 不是 IDE：不提供程式碼編輯器、diff 檢視或 git worktree 管理，這些交由 agent 依各 repo 慣例自行處理。
 
@@ -34,15 +34,16 @@ AG Man 不是 IDE：不提供程式碼編輯器、diff 檢視或 git worktree �
 | `claude-api` | 直連 Anthropic API（不需 CLI；擔任顧問） |
 | `openai-api` | 直連 OpenAI API（不需 CLI；擔任顧問） |
 
-CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，可設每回合成本上限。可用模型與 effort 等級會從各 CLI 或供應商即時讀取，CLI 支援時可直接在網頁切換。每種 CLI 皆支援多帳號。
+CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見；每回合成本上限在 Claude API bot 必填，在 OpenAI bot 可不設。可用模型與 effort 等級會從各 CLI 或供應商即時讀取，CLI 支援時可直接在網頁切換。每種 CLI 皆支援多帳號。
 
 ## 主要功能
 
 **用手機或瀏覽器打電話給 Claude bot**
 - 按下電話鈕就能開口說。AG Man 會在 bot 正在跑的對話裡啟動 Claude Code 自己的 `/voice call`，再接上你的麥克風與喇叭。bot 的對話脈絡、權限模式和手上的工作都不變。
 - 支援跑 AG Man 的那台 Linux 主機上的 Claude bot，以及已連線的 Mac 主機（Apple 晶片、macOS 14.2 以上）。不支援遠端 Linux 主機、Mac 上的 AG Man 打給同一台的 bot、子 agent、分享出去的 bot，以及使用 API key 或自訂 API 位址的 bot。
-- Linux 只需要系統的 ALSA 函式庫。Mac 主機要安裝 BlackHole 2ch（先執行 `brew install --cask blackhole-2ch`，再執行 `sudo killall coreaudiod`），並允許麥克風與系統音訊錄製；通話期間，那台 Mac 的預設輸入會換成 BlackHole。
+- 在 Linux 上通話需要 glibc 2.17 以上，以及系統的 ALSA 函式庫與設定檔（`/usr/share/alsa`）。Mac 主機要安裝 BlackHole 2ch（先執行 `brew install --cask blackhole-2ch`，再執行 `sudo killall coreaudiod`），並允許麥克風與系統音訊錄製；通話期間，那台 Mac 的預設輸入會換成 BlackHole。
 - 瀏覽器要用 HTTPS（或 `localhost`）開啟才能使用麥克風。通話用的是 bot 自己的 Claude 登入，帳號能不能通話由 Claude Code 決定。一次只能有一通，最長 30 分鐘；權限確認仍要在畫面上按。
+- 你和 Claude 說的話會以文字顯示在對話和通話列。bot 正在做事時，文字可能晚幾分鐘才出現。
 
 **像通訊軟體一樣跟 agent 聊天**
 - 每個 CLI 工作階段都變成按專案分組的聊天室，狀態一目瞭然（執行中、完成、等你回應）。
@@ -67,7 +68,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，�
 - 管理者可在輸入框上方看到自己派出、進行中的工作；專家也看得到自己派給執行者的工作。
 
 **帳號、額度與餘額**
-- 頂部單一額度列即時顯示各帳號的訂閱額度、重置倒數與 Anthropic、OpenAI 與 Gemini API 餘額（同一彈出視窗）。
+- 頂部單一額度列即時顯示各帳號的訂閱額度、重置倒數與 Anthropic、OpenAI 與 Gemini API 餘額（同一彈出視窗）；API 餘額可能是估算值。
 - 在「身份（Identities）」頁新增與登入隔離帳號。
 - Antigravity 的 Claude／GPT 額度獨立成一條；週額度重置後會自動確認並開新窗口（可在身份頁按身份關閉）。Codex 公布重置時間時會顯示倒數。
 
@@ -113,13 +114,14 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 
 服務會於登入時自動啟動，但只看得到 Homebrew 的 `bin` 與 `~/.local/bin`；若你的 agent CLI 裝在其他位置，請改在 shell 執行 `agents-managerd serve`。
 
-**方式二：預編譯執行檔**（已內嵌網頁介面；release 封存檔僅含 `agents-managerd`、不含 `herdr`，請先從 [herdr.dev](https://herdr.dev) 安裝 `herdr` 並確認在 `PATH` 中）。從 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下載最新版：
+**方式二：預編譯執行檔**（已內嵌網頁介面；release 封存檔內含 `agents-managerd`、README、`LICENSE` 與 `THIRD_PARTY_NOTICES.md`，不含 `herdr`，請先從 [herdr.dev](https://herdr.dev) 安裝 `herdr` 並確認在 `PATH` 中）。Linux 執行檔需要 glibc 2.34 以上。從 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下載最新版：
 
 ```bash
 VERSION=v0.5.0          # 請改為 Releases 頁最新版號
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
+mkdir -p ~/.local/bin
 install -m 755 "agents-managerd-$VERSION-$ASSET/agents-managerd" ~/.local/bin/
 agents-managerd serve   # 請確認 ~/.local/bin 在 PATH 中
 ```
@@ -149,7 +151,7 @@ Windows 尚不支援：預覽、SSH 遠端主機、遠端建置、一鍵更新�
 
 ## 資料與安全
 
-- 設定與歷史紀錄存於 `~/.config/agents-manager/`（可用 `AM_DATA_DIR` 覆寫）；遠端專案資料留在各自遠端主機。
+- 設定與歷史紀錄存於 `~/.config/agents-manager/`（可用 `AM_DATA_DIR` 覆寫），遠端專案的對話紀錄也存在這裡；遠端專案的工作檔案留在各自的主機。
 - 該目錄內的 `ui-token` 擁有完整網頁權限，請妥善保管。
 - 新安裝只監聽 `127.0.0.1`。要讓手機經區網或 Tailscale 連線，到「環境設定 → 主機」開啟「允許其他裝置連線」，再複製網址。**連得到的裝置不需密碼就有完整管理權限。** 開關立即生效。既有直接執行的 Linux／macOS 安裝升級後維持外部連線。
 - 付費第三方功能（Claude API、OpenAI API、訊息翻譯、分享入口）預設全部關閉，需手動啟用。

@@ -17,7 +17,7 @@ No terminal tabs to juggle: each agent is a chat thread that works like a messag
 
 ## How it works
 
-AG Man is a lightweight local Go daemon (`agents-managerd-go`, source in `godaemon/`) with an embedded web UI. You chat with each agent like a contact in a messaging app — message threads, clickable confirmation and choice cards, quote-replies, voice-to-text input, and push notifications when a bot finishes or needs you. Claude Code, Codex, Grok, Antigravity, and Meta Muse Code run as CLI bots on your machines; API advisors (Anthropic, OpenAI) run directly in the daemon with your API keys. Everything stays on your machines.
+AG Man is a lightweight local Go daemon (`agents-managerd-go`, source in `godaemon/`) with an embedded web UI. You chat with each agent like a contact in a messaging app — message threads, clickable confirmation and choice cards, quote-replies, voice-to-text input, and push notifications when a bot finishes or needs you. Claude Code, Codex, Grok, Antigravity, and Meta Muse Code run as CLI bots on your machines; API advisors (Anthropic, OpenAI) run directly in the daemon with your API keys. AG Man keeps its data on your machines; cloud AI providers receive what you and your bots send them.
 
 AG Man is not an IDE: there is no code editor, diff viewer, or git worktree manager. Your agents handle those using each repository's own conventions.
 
@@ -34,15 +34,16 @@ AG Man is not an IDE: there is no code editor, diff viewer, or git worktree mana
 | `claude-api` | Anthropic API directly (no CLI; advisor role) |
 | `openai-api` | OpenAI API directly (no CLI; advisor role) |
 
-CLI bots run commands and edit files. API bots answer questions and give second opinions with an optional per-turn cost ceiling. Available models and effort levels are read live from each CLI or provider and can be switched from the web UI where supported. Multiple accounts per CLI are supported.
+CLI bots run commands and edit files. API bots answer questions and give second opinions; a per-turn cost ceiling is required for Claude API bots and optional for OpenAI ones. Available models and effort levels are read live from each CLI or provider and can be switched from the web UI where supported. Multiple accounts per CLI are supported.
 
 ## Features
 
 **Call a Claude bot from your phone or browser**
 - Tap the phone button and talk. AG Man starts Claude Code's own `/voice call` in the bot's running chat and connects your microphone and speaker. The bot keeps its context, its permission mode, and any work in progress.
 - Works with Claude bots on the Linux machine running AG Man, or on a connected Mac host (Apple chip, macOS 14.2 or newer). Remote Linux hosts, a Mac calling its own bots, child agents, shared bots, and bots with an API key or custom API address are not supported.
-- Linux needs only the system ALSA library. A Mac host needs BlackHole 2ch (`brew install --cask blackhole-2ch`, then `sudo killall coreaudiod`) and microphone and system audio recording permission; BlackHole is its default input during the call.
+- Calls on Linux need glibc 2.17 or newer and the system ALSA library with its configuration files (`/usr/share/alsa`). A Mac host needs BlackHole 2ch (`brew install --cask blackhole-2ch`, then `sudo killall coreaudiod`) and microphone and system audio recording permission; BlackHole is its default input during the call.
 - You need HTTPS (or `localhost`) for the microphone, and the bot's own Claude login; Claude Code decides whether that account can call. One call at a time, up to 30 minutes. Permission prompts still have to be answered on the screen.
+- What you and Claude say appears as text in the chat and the call bar. While the bot is working, lines can arrive minutes late.
 
 **Chat with agents like a messaging app**
 - Every CLI session becomes a chat grouped by project, with clear status (working, done, or waiting on you).
@@ -67,7 +68,7 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - Managers see their active workers above the composer; experts see the work they dispatched to executors.
 
 **Accounts, quota, and balances**
-- Live subscription quota, reset timers, and Anthropic, OpenAI, and Gemini API balances across every account — all in one top strip and one unified balance modal.
+- Live subscription quota, reset timers, and Anthropic, OpenAI, and Gemini API balances across every account — all in one top strip and one unified balance modal. API balances can be estimates.
 - Add and log in to isolated accounts from the Identities page.
 - Antigravity's Claude/GPT quota shows as its own bar. A weekly quota reset is confirmed and reopened automatically (switch it off per identity). An announced Codex reset shows a countdown.
 
@@ -113,13 +114,14 @@ brew services start agents-manager    # stop: brew services stop agents-manager
 
 The service starts at login. It only sees Homebrew's `bin` and `~/.local/bin`; if your agent CLIs live elsewhere, run `agents-managerd serve` from your shell instead.
 
-**Option 2: Prebuilt binary** (web UI embedded; the release archive contains only `agents-managerd`, not `herdr` — install [herdr](https://herdr.dev) first and make sure it is in `PATH`). Download the latest archive from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest):
+**Option 2: Prebuilt binary** (web UI embedded; the release archive contains `agents-managerd`, the README, `LICENSE`, and `THIRD_PARTY_NOTICES.md`, but not `herdr` — install [herdr](https://herdr.dev) first and make sure it is in `PATH`). The Linux binary needs glibc 2.34 or newer. Download the latest archive from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest):
 
 ```bash
 VERSION=v0.5.0          # replace with the latest tag on Releases
 ASSET=linux-x86_64      # or linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
+mkdir -p ~/.local/bin
 install -m 755 "agents-managerd-$VERSION-$ASSET/agents-managerd" ~/.local/bin/
 agents-managerd serve   # make sure ~/.local/bin is in your PATH
 ```
@@ -149,7 +151,7 @@ Previews, SSH remote hosts, remote builds, one-click updates, shared folders and
 
 ## Data and security
 
-- Settings and history live in `~/.config/agents-manager/` (override with `AM_DATA_DIR`). Remote projects keep their data on their own host.
+- Settings and history live in `~/.config/agents-manager/` (override with `AM_DATA_DIR`). This includes the chat history of remote projects; their working files stay on their own host.
 - `ui-token` in that directory grants full control of the UI — keep it private.
 - New installations listen on `127.0.0.1`. To connect a phone over your LAN or Tailscale, open **Environment Settings → Hosts → Allow other devices to connect** and copy an address. **Any device that can reach it gets full control without a password.** The switch takes effect immediately. Existing standalone Linux and macOS installations keep network access after upgrading.
 - Paid third-party features (Claude API, OpenAI API, message translation, sharing) are off until you turn them on.

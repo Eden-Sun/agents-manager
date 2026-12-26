@@ -17,7 +17,7 @@
 
 ## 运作方式
 
-AG Man 由一个轻量本机 Go daemon（`agents-managerd-go`，源码在 `godaemon/`）与内嵌网页界面组成。你像在使用即时通讯应用一样跟每颗 agent 对话——消息串、好点的确认与选择卡片、引用回复、语音转文字，bot 完成或需要你时也会推送通知你。Claude Code、Codex、Grok、Antigravity 与 Meta Muse Code 以 CLI bot 形式跑在你的机器上；API 顾问（Anthropic、OpenAI）则用你的 API key 直接在 daemon 里运行。所有数据都留在你自己的机器上。
+AG Man 由一个轻量本机 Go daemon（`agents-managerd-go`，源码在 `godaemon/`）与内嵌网页界面组成。你像在使用即时通讯应用一样跟每颗 agent 对话——消息串、好点的确认与选择卡片、引用回复、语音转文字，bot 完成或需要你时也会推送通知你。Claude Code、Codex、Grok、Antigravity 与 Meta Muse Code 以 CLI bot 形式跑在你的机器上；API 顾问（Anthropic、OpenAI）则用你的 API key 直接在 daemon 里运行。AG Man 的数据保存在你自己的机器上；你和 bot 发给云端 AI 提供商的内容，提供商会收到。
 
 AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管理，这些交由 agent 按各 repo 惯例自行处理。
 
@@ -34,15 +34,16 @@ AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管�
 | `claude-api` | 直连 Anthropic API（无需 CLI；担任顾问） |
 | `openai-api` | 直连 OpenAI API（无需 CLI；担任顾问） |
 
-CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，可设每回合成本上限。可用模型与 effort 等级会从各 CLI 或提供商实时读取，CLI 支持时可直接在网页切换。每种 CLI 均支持多账号。
+CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；每回合成本上限对 Claude API bot 是必填项，对 OpenAI bot 是可选项。可用模型与 effort 等级会从各 CLI 或提供商实时读取，CLI 支持时可直接在网页切换。每种 CLI 均支持多账号。
 
 ## 主要功能
 
 **用手机或浏览器给 Claude bot 打电话**
 - 点一下电话按钮就能开口说话。AG Man 会在 bot 正在运行的对话里启动 Claude Code 自带的 `/voice call`，并接通你的麦克风和扬声器。bot 的上下文、权限模式和手头的工作都保持不变。
 - 支持运行 AG Man 的那台 Linux 主机上的 Claude bot，以及已连接的 Mac 主机（Apple 芯片、macOS 14.2 或更高版本）。不支持远程 Linux 主机、Mac 上的 AG Man 呼叫本机的 bot、子 agent、已分享的 bot，以及使用 API key 或自定义 API 地址的 bot。
-- Linux 只需要系统自带的 ALSA 库。Mac 主机需要安装 BlackHole 2ch（先运行 `brew install --cask blackhole-2ch`，再运行 `sudo killall coreaudiod`），并授予麦克风和系统音频录制权限；通话期间，那台 Mac 的默认输入会切换为 BlackHole。
+- 在 Linux 上通话需要 glibc 2.17 或更高版本，以及系统的 ALSA 库和配置文件（`/usr/share/alsa`）。Mac 主机需要安装 BlackHole 2ch（先运行 `brew install --cask blackhole-2ch`，再运行 `sudo killall coreaudiod`），并授予麦克风和系统音频录制权限；通话期间，那台 Mac 的默认输入会切换为 BlackHole。
 - 浏览器须通过 HTTPS（或 `localhost`）打开才能使用麦克风。通话使用 bot 自己的 Claude 登录，账号能否通话由 Claude Code 决定。同一时间只能有一通，最长 30 分钟；权限确认仍需在屏幕上操作。
+- 你和 Claude 说的话会以文字显示在对话和通话栏中。bot 正在工作时，文字可能会晚几分钟才出现。
 
 **像即时通讯应用一样跟 agent 聊天**
 - 每个 CLI 会话都变成按项目分组的聊天室，状态一目了然（执行中、完成、等你回应）。
@@ -67,7 +68,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 - 管理者可在输入框上方看到自己派出、进行中的工作；专家也能看到自己派给执行者的工作。
 
 **账号、额度与余额**
-- 顶部单一额度栏实时显示各账号的订阅额度、重置倒计时与 Anthropic、OpenAI 与 Gemini API 余额（同一弹窗）。
+- 顶部单一额度栏实时显示各账号的订阅额度、重置倒计时与 Anthropic、OpenAI 与 Gemini API 余额（同一弹窗）；API 余额可能是估算值。
 - 在“身份（Identities）”页添加与登录隔离账号。
 - Antigravity 的 Claude／GPT 额度独立成一条；周额度重置后会自动确认并开启新窗口（可在身份页按身份关闭）。Codex 公布重置时间时会显示倒计时。
 
@@ -113,13 +114,14 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 
 服务会在登录时自动启动，但只看得到 Homebrew 的 `bin` 与 `~/.local/bin`；若你的 agent CLI 装在其他位置，请改在 shell 运行 `agents-managerd serve`。
 
-**方式二：预编译可执行文件**（已内嵌网页界面；release 归档仅含 `agents-managerd`、不含 `herdr`，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr` 并确认在 `PATH` 中）。从 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下载最新版：
+**方式二：预编译可执行文件**（已内嵌网页界面；release 归档包含 `agents-managerd`、README、`LICENSE` 和 `THIRD_PARTY_NOTICES.md`，不含 `herdr`，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr` 并确认在 `PATH` 中）。Linux 可执行文件需要 glibc 2.34 或更高版本。从 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下载最新版：
 
 ```bash
 VERSION=v0.5.0          # 请改为 Releases 页最新版本号
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
+mkdir -p ~/.local/bin
 install -m 755 "agents-managerd-$VERSION-$ASSET/agents-managerd" ~/.local/bin/
 agents-managerd serve   # 请确认 ~/.local/bin 在 PATH 中
 ```
@@ -149,7 +151,7 @@ Windows 尚不支持：预览、SSH 远程主机、远程构建、一键更新�
 
 ## 数据与安全
 
-- 设置与历史记录存于 `~/.config/agents-manager/`（可用 `AM_DATA_DIR` 覆盖）；远程项目数据留在各自远程主机。
+- 设置与历史记录存于 `~/.config/agents-manager/`（可用 `AM_DATA_DIR` 覆盖），远程项目的聊天记录也保存在这里；远程项目的工作文件留在各自的主机上。
 - 该目录内的 `ui-token` 拥有完整网页权限，请妥善保管。
 - 新安装只监听 `127.0.0.1`。要让手机经局域网或 Tailscale 连接，到「环境设置 → 主机」开启「允许其他设备连接」，再复制地址。**能连上的设备无需密码就有完整管理权限。** 开关立即生效。已经直接运行的 Linux／macOS 安装升级后保留外部连接。
 - 付费第三方功能（Claude API、OpenAI API、消息翻译、分享入口）默认全部关闭，需手动启用。
