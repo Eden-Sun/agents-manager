@@ -134,12 +134,16 @@ export function ActiveWorkers({ botId }: { botId: string }) {
   const phaseLabel = (p: ActiveWorkerPhase) => (p === 'queued' ? t('排隊中') : p === 'blocked' ? t('等回答') : t('執行中'))
   const ownSinceMin = own?.since ? minutesSince(Date.parse(own.since), now) : null
   const oldestMin = oldest ? minutesSince(sinceOf(oldest), now) : null
+  const blockSince = (b: (typeof blocks)[number]) => Math.min(sinceOf(b.primary), ...b.subs.map(sinceOf))
+  const oldestBotBlock = botBlocks.length > 0 ? botBlocks.reduce((a, b) => (blockSince(b) < blockSince(a) ? b : a)) : null
+  const summaryWho = oldestBotBlock ? whoOf(oldestBotBlock.primary) : oldest ? whoOf(oldest) : null
+  const summaryMin = oldestBotBlock ? minutesSince(blockSince(oldestBotBlock), now) : oldestMin
   const summaryOld = (oldestMin !== null && oldestMin >= OLD_MIN) || (ownSinceMin !== null && ownSinceMin >= OLD_MIN)
   const summary = (oldest
     ? [
         ...(botBlocks.length > 0 ? [t('使用中 {n}', { n: botBlocks.length })] : [t('排隊 {n}', { n: queued })]),
-        whoOf(oldest),
-        t('{n} 分', { n: oldestMin ?? 0 }),
+        summaryWho,
+        t('{n} 分', { n: summaryMin ?? 0 }),
         botBlocks.length > 0 && queued > 0 ? t('排隊 {n}', { n: queued }) : null,
         blocked > 0 ? t('等回答 {n}', { n: blocked }) : null,
         bgTotal > 0 ? t('背景 {n}', { n: bgTotal }) : null,

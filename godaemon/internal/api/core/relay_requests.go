@@ -59,6 +59,10 @@ func activePhase(state string, turnStatus, delivery, agentStatus *string, waitin
 		p = "blocked"
 	case state == "pending" && is(turnStatus, "in_flight") && is(delivery, "ok"):
 		p = "running"
+	case state == "pending" && is(turnStatus, "in_flight") && is(delivery, "unknown") && is(agentStatus, "blocked"):
+		p = "blocked"
+	case state == "pending" && is(turnStatus, "in_flight") && is(delivery, "unknown") && is(agentStatus, "working"):
+		p = "running"
 	case state == "pending":
 		p = "queued"
 	case state == "delivered" && is(turnStatus, "queued"):

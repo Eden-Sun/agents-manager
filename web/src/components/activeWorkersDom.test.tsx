@@ -138,12 +138,12 @@ test('展開：等回答 → 執行中（久的在前）→ 排隊中；群集�
   assert.equal(localStorage.getItem('am-active-workers-collapsed'), '0')
 })
 
-test('收合列：最久那顆是群集排隊時寫群集名，不寫暫定的那顆', async () => {
+test('收合列：最久的是群集排隊時，名字與分鐘仍取最老的 bot 區塊', async () => {
   setup({ items: [worker({ id: 'q', to_bot_id: 'w3', phase: 'queued', cluster: 'haiku', work_started_at: null, created_at: ago(90) }), ...ITEMS] })
   const el = await mount(<ActiveWorkers botId="m1" />)
   await settle(5)
-  assert.match(summary(el) ?? '', /haiku 群集/)
-  assert.doesNotMatch(summary(el) ?? '', /opu-clau-1/)
+  assert.equal(summary(el), '▸ 使用中 2 · hai-H-clau-2 · 52 分 · 排隊 2 · 等回答 1')
+  assert.doesNotMatch(summary(el) ?? '', /haiku 群集/)
 })
 
 test('長標題：完整句放在 title，列內截斷；超過 30 分時收合列的 title 也說得出來', async () => {
@@ -413,4 +413,16 @@ test('小字行超過 30 分鐘：時間變警示色，aria-label 也有超過 3
   const jump = row.querySelector<HTMLButtonElement>('.aw-jump')!
   assert.match(jump.getAttribute('aria-label') ?? '', /已超過 30 分鐘/, 'aria-label 有超過 30 分鐘')
   assert.equal(row.querySelector('.aw-main .aw-time')?.classList.contains('aw-old'), false, '第一行還沒超過就不是警示色')
+})
+
+test('收合列名字與分鐘取最老的 bot 區塊，不取群集排隊列', async () => {
+  setup({
+    items: [
+      worker({ id: 'r1', to_bot_id: 'w1', phase: 'running', title: '正在跑的那一棒', created_at: ago(10), work_started_at: ago(10) }),
+      worker({ id: 'c1', to_bot_id: 'w3', phase: 'queued', title: '群集排隊的那一棒', state: 'pending', cluster: 'haiku', created_at: ago(40), work_started_at: null }),
+    ],
+  })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.equal(summary(el), '▸ 使用中 1 · hai-H-clau-2 · 10 分 · 排隊 1', '名字與分鐘是 bot 的，不是最老的群集列')
 })
