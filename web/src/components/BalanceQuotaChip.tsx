@@ -43,6 +43,7 @@ export function BalanceQuotaChip({ variant = 'chip' }: { variant?: 'chip' | 'row
     variant === 'row' ? (
       <>
         <KindGlyph kind="claude" label={t('Claude 餘額')} />
+        <span className="quota-pop-balance-k">Claude</span>
         <span className="quota-pop-balance-v">{text}</span>
       </>
     ) : (

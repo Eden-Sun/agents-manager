@@ -1251,7 +1251,6 @@ button:disabled {
 .mem-open:hover:not(:disabled) .mem-badge,
 .mem-pop-refresh:hover:not(:disabled),
 .mem-pop-act button:hover:not(:disabled),
-.quota-pop-row:hover,
 .copy-chip:hover:not(:disabled),
 button.pane-toggle:hover:not(:disabled) {
   background: var(--btn-ghost-bg-hover);
@@ -3308,7 +3307,7 @@ button.model-tag:hover:not(:disabled) {
   .main-head {
     position: sticky;
     top: 0;
-    z-index: 5;
+    z-index: 20;
   }
 
   .composer {
