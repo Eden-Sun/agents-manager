@@ -243,14 +243,18 @@ func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) 
 			loop{name: consolebalance.OpenAILoopName, run: c.ai.console.RunOpenAI},
 		)
 	}
+	changelogSvc := &changelogtext.Service{
+		API: api, Client: claudeapi.StreamingClient{HTTP: c.paidHTTPPort()}, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
+		Config: cfg.base, Lookup: c.updates.changelog.Lookup, Spawn: c.background(changelogTaskName),
+	}
+	if c.deploy.whatsNew != nil {
+		c.deploy.whatsNew.SetSummarizer(changelogSvc)
+	}
 	err := aiapi.Configure(aiapi.Runtime{
 		Config: cfg.store, Fresh: cfg.fresh, Keys: keys, Files: c.rt.LocalFS, Now: c.rt.Clock.Now, DataDir: dataDir, Ledger: api.Ledger,
-		Official: &balance.Official{HTTP: c.ai.http, Clock: c.rt.Clock},
-		Console:  c.ai.console,
-		Changelog: &changelogtext.Service{
-			API: api, Client: claudeapi.StreamingClient{HTTP: c.paidHTTPPort()}, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
-			Config: cfg.base, Lookup: c.updates.changelog.Lookup, Spawn: c.background(changelogTaskName),
-		},
+		Official:  &balance.Official{HTTP: c.ai.http, Clock: c.rt.Clock},
+		Console:   c.ai.console,
+		Changelog: changelogSvc,
 		Review: &aiapi.Review{
 			Service: &review.Service{
 				API: api, Config: cfg.review, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir, Spawn: c.background(reviewTaskName),

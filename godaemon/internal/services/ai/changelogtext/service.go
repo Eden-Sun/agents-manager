@@ -37,24 +37,26 @@ type Query struct {
 }
 
 type Service struct {
-	API     *claudeapi.API
-	Client  claudeapi.Messages
-	Keys    claudeapi.Keys
-	Files   ports.LocalFS
-	Clock   ports.Clock
-	DataDir string
-	Config  func() (config.Config, bool)
-	Lookup  Lookup
-	Spawn   func(run func(ctx context.Context))
+	API                 *claudeapi.API
+	Client              claudeapi.Messages
+	Keys                claudeapi.Keys
+	Files               ports.LocalFS
+	Clock               ports.Clock
+	DataDir             string
+	Config              func() (config.Config, bool)
+	Lookup              Lookup
+	Spawn               func(run func(ctx context.Context))
+	WhatsNewWaitTimeout time.Duration
 
-	gate         sync.Mutex
-	settled      bool
-	started      bool
-	startedIDs   map[string]struct{}
-	pruning      atomic.Bool
-	warnLegacy   sync.Once
-	retryMu      sync.Mutex
-	retryPending map[string]bool
+	gate             sync.Mutex
+	settled          bool
+	started          bool
+	startedIDs       map[string]struct{}
+	whatsNewInFlight map[string]*whatsNewCall
+	pruning          atomic.Bool
+	warnLegacy       sync.Once
+	retryMu          sync.Mutex
+	retryPending     map[string]bool
 }
 
 func (s *Service) store() store { return store{files: s.Files, dir: s.DataDir} }
@@ -224,7 +226,7 @@ func (s *Service) decide(ctx context.Context, st store, p plan) (map[string]any,
 		return failedView(string(e.Kind), e.Detail), nil
 	}
 	now := s.Clock.Now()
-	spent, busy := 0, 0
+	spent, busy := s.whatsNewRecentSends(ctx, now), len(s.whatsNewInFlight)
 	for _, other := range jobs {
 		spent += recentSends(other, now)
 		if other.Fingerprint != p.fp && other.busy() {
