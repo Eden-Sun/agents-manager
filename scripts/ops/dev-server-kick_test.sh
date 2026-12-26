@@ -10,7 +10,7 @@ check() {
   else echo "FAIL - $1"; echo "      找不到 '$2'，實際內容："; sed 's/^/      /' "$3" 2>/dev/null | head -20; FAIL=$((FAIL + 1)); fi
 }
 
-BUN="$(command -v bun || true)"
+BUN="$(bun -e 'console.log(process.execPath)' 2>/dev/null || true)"
 PY3="$(command -v python3 || true)"
 [ -n "$BUN" ] || { echo "skip - 沒有 bun，跳過 dev-server-kick.ts 的測試"; echo "0 passed, 0 failed"; exit 0; }
 [ -n "$PY3" ] || { echo "skip - 沒有 python3（測試用它當假的 HTTP server）"; echo "0 passed, 0 failed"; exit 0; }
