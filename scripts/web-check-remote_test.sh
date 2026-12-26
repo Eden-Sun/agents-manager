@@ -85,7 +85,7 @@ reset() {
     /bin/rm -f "$ctl/seen" "$ctl/env" "$ctl/pids" "$ctl/ssh_calls" "$ctl/remote.out"
 }
 launch() {
-    export PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$fx/bin:$PATH" AGM_WEB_CHECK_SSH="${TARGET-somewhere}" \
+    export PATH="$fx/bin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" AGM_WEB_CHECK_SSH="${TARGET-somewhere}" \
         AGM_WEB_CHECK_CONF="$fx/no-conf" AGM_CI_ROOT="${CI_ROOT:-$fx/no-ci}" AGM_WEB_CHECK_LOCAL=
     exec bash "$repo/scripts/web-check-remote.sh" >"$fx/out.log" 2>&1
 }
@@ -185,7 +185,7 @@ for case in "0 0 no" "1 1 no" "75 0 yes"; do
     printf 'exit %s\n' "$remote_rc" >"$fx/gate/scripts/web-check-remote.sh"
     /bin/rm -f "$ctl/local_bun"
     rc=0
-    PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$fx/gatebin:$PATH" bash "$fx/gate/scripts/check.sh" web >"$fx/out.log" 2>&1 || rc=$?
+    PATH="$fx/gatebin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" bash "$fx/gate/scripts/check.sh" web >"$fx/out.log" 2>&1 || rc=$?
     ran=no
     [ -s "$ctl/local_bun" ] && ran=yes
     if [ "$rc" = "$want" ] && [ "$ran" = "$local" ]; then ok "check.sh: remote exit $remote_rc"; else bad "check.sh: remote exit $remote_rc gave $rc, local=$ran"; fi
