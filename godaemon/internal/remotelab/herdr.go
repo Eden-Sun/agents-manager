@@ -137,6 +137,10 @@ func (h *FakeHerdr) serve(conn net.Conn) {
 		reply(conn, map[string]any{"id": req.ID, "error": map[string]string{"code": "unknown_method", "message": req.Method}})
 		return
 	}
+	if env, sent := req.Params["env"]; sent && env == nil {
+		reply(conn, map[string]any{"id": req.ID, "error": map[string]string{"code": "invalid_request", "message": "invalid type: null, expected a map"}})
+		return
+	}
 	result, code, msg := fn(req.Params)
 	if code != "" {
 		reply(conn, map[string]any{"id": req.ID, "error": map[string]string{"code": code, "message": msg}})

@@ -144,7 +144,7 @@ func (c *Client) PaneRename(paneID, label string) error {
 
 func (c *Client) PaneSplit(targetPaneID, direction, cwd string, env any) (PaneInfo, error) {
 	var p PaneInfo
-	err := c.callAs("pane.split", map[string]any{"target_pane_id": targetPaneID, "direction": direction, "cwd": cwd, "focus": false, "env": env}, "pane", &p)
+	err := c.callAs("pane.split", map[string]any{"target_pane_id": targetPaneID, "direction": direction, "cwd": cwd, "focus": false, "env": envParam(env)}, "pane", &p)
 	return p, err
 }
 

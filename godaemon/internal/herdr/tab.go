@@ -28,7 +28,7 @@ func (t *TabInfo) UnmarshalJSON(b []byte) error {
 
 func (c *Client) TabCreate(workspaceID, cwd, label string, env any) (PaneInfo, error) {
 	var p PaneInfo
-	err := c.callAs("tab.create", map[string]any{"workspace_id": workspaceID, "cwd": cwd, "label": label, "focus": false, "env": env}, "root_pane", &p)
+	err := c.callAs("tab.create", map[string]any{"workspace_id": workspaceID, "cwd": cwd, "label": label, "focus": false, "env": envParam(env)}, "root_pane", &p)
 	return p, err
 }
 

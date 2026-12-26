@@ -57,7 +57,7 @@ func (c *Client) WorkspaceGetContext(ctx context.Context, workspaceID string) (*
 }
 
 func (c *Client) WorkspaceCreate(cwd, label string, env any) (WorkspaceInfo, PaneInfo, error) {
-	v, err := c.Call("workspace.create", map[string]any{"cwd": cwd, "label": label, "focus": false, "env": env})
+	v, err := c.Call("workspace.create", map[string]any{"cwd": cwd, "label": label, "focus": false, "env": envParam(env)})
 	if err != nil {
 		return WorkspaceInfo{}, PaneInfo{}, err
 	}
