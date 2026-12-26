@@ -252,7 +252,7 @@ func TestVoiceCallEndsOnAnythingUnexpected(t *testing.T) {
 		want string
 	}{
 		"short frame":  {websocket.MessageBinary, make([]byte, 10), 1, voicecall.EndBadAudio},
-		"flood":        {websocket.MessageBinary, make([]byte, voicecall.FrameBytes), 140, voicecall.EndBadAudio},
+		"flood":        {websocket.MessageBinary, make([]byte, voicecall.FrameBytes), 1200, voicecall.EndBadAudio},
 		"unknown text": {websocket.MessageText, []byte(`{"type":"keys","keys":"Enter"}`), 1, voicecall.EndBadMessage},
 		"long text":    {websocket.MessageText, []byte(`{"type":"mute","on":true,"x":"` + strings.Repeat("a", 2000) + `"}`), 1, voicecall.EndBadMessage},
 	} {

@@ -144,7 +144,8 @@ export default {
   'daemon 正在重新啟動，通話已結束。': 'Daemon is restarting; call ended.',
   '音訊連線失敗或麥克風中斷，請再試一次。': 'Audio connection failed or microphone interrupted; please try again.',
   'Claude 端已結束通話。': 'Claude ended the call.',
-  '音訊格式或送出速率異常，通話已結束。': 'Audio format or send rate error; call ended.',
+  '手機送來的聲音資料不正常，通話已結束。可以直接重撥。':
+    'The sound data from the phone was not usable, so the call ended. You can call again.',
   '通話訊號異常，請重新開啟頁面再試。': 'Call signaling error; reload and try again.',
   '這通通話已由另一個視窗或裝置接手。': 'This call was taken over by another window or device.',
   'Claude Code 拒絕啟動語音通話。': 'Claude Code refused to start the voice call.',
