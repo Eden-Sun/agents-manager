@@ -3084,7 +3084,7 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 **GET /api/bots/{id}/voice/call** · 用手機跟 Claude Code 通話（WebSocket）。只有 bot 欄位 `voice_call` 不是 `null` 的 bot 能打（本機的 claude，見下）；daemon 把 `/voice call` 打進這顆 bot 正在跑的對話，不重啟、不換登入。認證：`?ticket=`，由 `POST /api/ws-tickets` 以 `{purpose:"voice_call", bot_id}` 簽發，綁定該 bot、30 秒、單次；User-only，不收 `?token=`，混帶 Bot／Child／Service 憑證回 401；Host 與 Origin 規則同主 WebSocket。整個 daemon 同時只有一通。音訊只在記憶體，不寫 log、不存檔。
 
 - **音訊**：雙向都是二進位訊息，24000 Hz、單聲道、s16le，一則剛好 20 ms＝960 bytes。瀏覽器送出上限：平均 55 則／秒、瞬間 100 則；大小不對或超量就以 `bad_audio` 結束。daemon 每個方向最多留 200 ms，超過丟最舊的；瀏覽器也要這樣做（`ws.bufferedAmount` 超過 9600 就不送、播放佇列超過 200 ms 就丟舊的），否則延遲會一直累積。
-- **瀏覽器 → daemon（文字，最多 1 KiB）**：第一則必須在 10 秒內送 `{"type":"start"}` 或 `{"type":"resume","call_id":"…"}`；之後 `{"type":"mute","on":true|false}`、`{"type":"hangup"}`。其他內容以 `bad_message` 結束。
+- **瀏覽器 → daemon（文字，最多 1 KiB）**：第一則必須在 10 秒內送 `{"type":"start"}` 或 `{"type":"resume","call_id":"…"}`；`start` 可帶 `mic`、`ticket`、`socket`（按下通話鍵到麥克風就緒、ticket 簽好、socket 打開的毫秒數，三個都在 0 到 10 分鐘內才記錄，只進 daemon log）；頁面在麥克風啟動期間就先簽 ticket、開 socket，麥克風就緒才送 `start`，等待中被 10 秒上限關掉時在麥克風就緒後重開；之後 `{"type":"mute","on":true|false}`、`{"type":"hangup"}`。其他內容以 `bad_message` 結束。
 - **daemon → 瀏覽器（文字）**：
   - `{"type":"state","call_id":"…","state":"connecting|listening|thinking|speaking|unknown","muted":false,"attention":false}`：有變就送，resume 後先送一則，第一則是 `connecting`。`attention: true`＝畫面上有要使用者處理的對話框（權限確認等），請到 bot 畫面處理，語音不能核准。`unknown`＝通話還在，但讀不懂畫面。
   - `{"type":"notice","code":"ending_soon","seconds":60}`：30 分鐘上限前約 1 分鐘。

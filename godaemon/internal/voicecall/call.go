@@ -68,6 +68,7 @@ type Call struct {
 	screenMuted bool
 	over        bool
 	rate        limiter
+	trace       trace
 }
 
 func (c *Call) attach() *Link {
@@ -243,6 +244,7 @@ func (c *Call) live(ctx context.Context) ending {
 	case !proc.Audio:
 		return ending{RefuseRestart, ""}
 	}
+	c.trace.mark(stepChecks)
 	c.mu.Lock()
 	c.runID, c.toolsBlocked = bot.RunID, bot.Tools == ToolsBlocked
 	if c.toolsBlocked {
@@ -258,9 +260,11 @@ func (c *Call) live(ctx context.Context) ending {
 		return ending{EndAudioFailed, ""}
 	}
 	defer dev.Close()
+	c.trace.mark(stepAudio)
 	spawn("voice call microphone", func() { c.pumpMic(ctx, dev) })
 	spawn("voice call speaker", func() { c.pumpSpeaker(ctx, dev) })
 	end, ok := c.dial(ctx, dev)
+	c.connected(end, ok)
 	if !ok {
 		switch {
 		case end.reason == EndScreenAsks:
@@ -275,6 +279,15 @@ func (c *Call) live(ctx context.Context) ending {
 		c.leave()
 	}
 	return end
+}
+
+func (c *Call) connected(end ending, ok bool) {
+	result := end.reason
+	if ok {
+		result = "connected"
+		c.trace.mark(stepListening)
+	}
+	slog.Info("voice call connect", append([]any{"call", c.ID, "bot", c.BotID, "result", result}, c.trace.attrs()...)...)
 }
 
 func (c *Call) leave() {
@@ -319,28 +332,34 @@ func (c *Call) pumpSpeaker(ctx context.Context, dev Device) {
 
 func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 	for ready := time.Now().Add(c.s.Timing.Ready); ; {
-		if end, stop := c.pause(ctx, dev); stop {
-			return end, false
-		}
 		state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
 		if errors.Is(err, ErrOtherRun) || (err == nil && (state == "empty" || state == "draft" || state == "dialog")) || time.Now().After(ready) {
 			break
 		}
+		if end, stop := c.pause(ctx, dev, c.s.Timing.Dial); stop {
+			return end, false
+		}
 	}
+	c.trace.mark(stepComposer)
 	if end, ok := c.typeStart(ctx); !ok {
 		return end, false
 	}
-	seen, answer, hidden := "", "", 0
+	c.trace.mark(stepTyped)
+	seen, answer, hidden := "", "", time.Time{}
 	deadline := time.Now().Add(c.s.Timing.Start)
 	for time.Now().Before(deadline) {
-		if end, stop := c.pause(ctx, dev); stop {
+		if end, stop := c.pause(ctx, dev, c.s.Timing.Dial); stop {
 			return end, false
 		}
 		screen, blocked, end, ok := c.look(ctx)
 		if !ok {
 			return end, false
 		}
+		if used, err := dev.InUse(ctx); err == nil && used {
+			c.trace.mark(stepOpened)
+		}
 		if call := readCall(screen); call.shown {
+			c.trace.mark(stepFooter)
 			c.show(call)
 			if call.state != StateConnecting {
 				return ending{}, true
@@ -359,12 +378,12 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 			return ending{EndRefused, answer}, false
 		}
 		state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
-		if err == nil && state == "unready" {
-			hidden++
-		} else {
-			hidden = 0
+		if err != nil || state != "unready" {
+			hidden = time.Time{}
+		} else if hidden.IsZero() {
+			hidden = time.Now()
 		}
-		if blocked || (err == nil && state == "dialog") || hidden >= c.s.Timing.LostChecks {
+		if blocked || (err == nil && state == "dialog") || (!hidden.IsZero() && time.Since(hidden) >= c.s.Timing.Hidden) {
 			return ending{EndScreenAsks, ""}, false
 		}
 	}
@@ -381,6 +400,7 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 		return refused, false
 	}
 	defer unlock()
+	c.trace.mark(stepLock)
 	state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
 	if errors.Is(err, ErrOtherRun) {
 		return ending{EndBotStopped, ""}, false
@@ -421,7 +441,6 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 	}
 	deadline := time.Now().Add(c.s.Timing.Echo)
 	for {
-		sleep(ctx, c.s.Timing.Settle)
 		screen, err := c.s.Bots.Screen(ctx, c.BotID, c.runID)
 		if err != nil || ctx.Err() != nil {
 			return refused, false
@@ -432,6 +451,7 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 		if time.Now().After(deadline) {
 			return refused, false
 		}
+		sleep(ctx, c.s.Timing.Settle)
 	}
 	if err := c.s.Bots.SendKeys(ctx, c.BotID, c.runID, "Enter"); err != nil {
 		return refused, false
@@ -500,8 +520,8 @@ func (c *Call) show(call screenCall) {
 	c.changeLocked(func(v *View) { v.State = call.state })
 }
 
-func (c *Call) pause(ctx context.Context, dev Device) (ending, bool) {
-	t := time.NewTimer(c.s.Timing.Poll)
+func (c *Call) pause(ctx context.Context, dev Device, wait time.Duration) (ending, bool) {
+	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
 	case <-ctx.Done():
@@ -525,7 +545,7 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 	deadline := time.Now().Add(c.s.Timing.Limit)
 	warned, missing := false, 0
 	for {
-		if end, stop := c.pause(ctx, dev); stop {
+		if end, stop := c.pause(ctx, dev, c.s.Timing.Poll); stop {
 			return end
 		}
 		left := time.Until(deadline)

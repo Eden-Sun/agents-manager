@@ -2,7 +2,7 @@ import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, click, fakeApi, keydown, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
-import { resetMicLockForTest } from '../lib/micLock'
+import { resetMicLockForTest, useMicLock } from '../lib/micLock'
 import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
 import { voiceCallEndedMessage } from './voiceCallCopy'
 import type { BotVoiceCall } from '../api/types'
@@ -310,8 +310,13 @@ test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得�
       new Promise((resolve) => {
         resolveFirst = resolve
       }),
-    connect: () => {
-      connectCount++
+    connect: (_id, _cb, _deps, ready) => {
+      void ready?.then(
+        () => {
+          connectCount++
+        },
+        () => undefined,
+      )
       return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
     },
   })
@@ -327,7 +332,7 @@ test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得�
   await p1
 
   assert.equal(firstStopped, 1, 'pending mic tracks must be stopped after hangup')
-  assert.equal(connectCount, 0, 'must not connect after hangup during permission prompt')
+  assert.equal(connectCount, 0, 'must not start the call after hangup during permission prompt')
   assert.equal(useVoiceCallStore.getState().phase, 'ended')
 
   let resolveA!: (a: { play: () => void; stop: () => void }) => void
@@ -343,9 +348,14 @@ test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得�
         if (callNum === 1) resolveA = resolve
         else resolveB = resolve
       }),
-    connect: (_id, cb) => {
-      connectCount++
-      cb.onState({ call_id: `c-${connectCount}`, state: 'listening', muted: false, attention: false })
+    connect: (_id, cb, _deps, ready) => {
+      void ready?.then(
+        () => {
+          connectCount++
+          cb.onState({ call_id: `c-${connectCount}`, state: 'listening', muted: false, attention: false })
+        },
+        () => undefined,
+      )
       return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
     },
   })
@@ -606,4 +616,75 @@ test('通話列放進目前畫面的位置：輸入框上方優先，沒有輸�
   useVoiceCallStore.setState({ phase: 'idle', sheetOpen: false })
   await settle()
   assert.equal(document.querySelector('.vc-slot'), null)
+})
+
+test('連線先結束後麥克風才回來：晚到的音訊立刻停掉、晚到的麥克風錯誤不蓋掉原因；權限視窗開著時掛斷不送 start', async () => {
+  const { startVoiceCall, hangupVoiceCall } = await import('../store/voiceCall')
+  type Audio = { play: () => void; stop: () => void }
+  const run = async (end: (cb: { onEnded: (m: { reason: string }) => void }) => void) => {
+    let resolveMic!: (a: Audio) => void
+    let rejectMic!: (e: Error) => void
+    let started = 0
+    let closed = 0
+    setVoiceCallDepsForTest({
+      support: () => 'ok',
+      startAudio: () =>
+        new Promise<Audio>((resolve, reject) => {
+          resolveMic = resolve
+          rejectMic = reject
+        }),
+      connect: (_id, cb, _deps, ready) => {
+        void ready?.then(
+          () => {
+            started++
+          },
+          () => undefined,
+        )
+        queueMicrotask(() => end(cb))
+        return {
+          sendAudio() {},
+          setMuted() {},
+          hangup() {},
+          close() {
+            closed++
+          },
+        }
+      },
+    })
+    const p = startVoiceCall('b1', 'voice-bot')
+    await new Promise((r) => setTimeout(r, 0))
+    return { p, resolveMic: (a: Audio) => resolveMic(a), rejectMic: (e: Error) => rejectMic(e), started: () => started, closed: () => closed }
+  }
+
+  let stopped = 0
+  const a = await run((cb) => cb.onEnded({ reason: 'ticket_failed' }))
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+  a.resolveMic({ play() {}, stop: () => void stopped++ })
+  await a.p
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(stopped, 1, 'a microphone that opens after the call ended must be stopped')
+  assert.equal(a.started(), 0)
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+  assert.equal(useVoiceCallStore.getState().endedReason, 'ticket_failed')
+  assert.equal(useMicLock.getState().owner, null)
+  resetVoiceCallForTest()
+
+  const b = await run((cb) => cb.onEnded({ reason: 'ticket_failed' }))
+  b.rejectMic(Object.assign(new Error('denied'), { name: 'NotAllowedError' }))
+  await b.p
+  assert.equal(useVoiceCallStore.getState().endedReason, 'ticket_failed', 'the first reason stays')
+  assert.equal(b.started(), 0)
+  resetVoiceCallForTest()
+
+  const c = await run(() => undefined)
+  assert.equal(useVoiceCallStore.getState().phase, 'connecting')
+  hangupVoiceCall()
+  assert.equal(useVoiceCallStore.getState().endedReason, 'hangup')
+  let late = 0
+  c.resolveMic({ play() {}, stop: () => void late++ })
+  await c.p
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(late, 1)
+  assert.equal(c.started(), 0, 'start must not be sent after a hang-up during the permission dialog')
+  assert.equal(useVoiceCallStore.getState().endedReason, 'hangup')
 })

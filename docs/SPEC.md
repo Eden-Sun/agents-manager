@@ -5163,6 +5163,8 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 
 跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。只支援本機的 claude。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`、`wire_voice_bot.go`。
 
+**接通時間**：每通電話在撥號結束（接通或失敗）時寫一行 `voice call connect`，只有毫秒數、沒有內容：`start_wait_ms`（socket 打開到收到 `start`）、`checks_ms`、`audio_ms`、`composer_ms`、`lock_ms`、`typed_ms`、`footer_ms`、`opened_ms`（Claude 打開音訊裝置）、`listening_ms`，都從收到 `start` 起算，沒走到的步驟不出現；頁面有回報時另有 `phone_mic_ms`、`phone_ticket_ms`、`phone_socket_ms`（從按下通話鍵起算）。撥號期間每 100 ms 看一次畫面（通話中 400 ms），輸入框已可讀就不等；打字後每 50 ms 確認指令在輸入框裡才按 Enter。
+
 - **直接打進正在跑的對話**（使用者 2026-12-26）：撥號時 daemon 把 `/voice call` 打進這顆 bot 自己正在跑的 Claude Code，不重啟、不換登入、不複製任何東西。用的是 bot 自己的登入：Claude Code 第一次通話時會自己把 `user:voice` 加進那個登入並重新簽發（2.1.358 在預設帳號實測：沒有瀏覽器登入或同意畫面，同帳號的其他 bot 照常運作）。其他帳號（cc1 等）走同一條路，沒有實測過；Claude Code 拒絕時 bot 不受影響，畫面顯示它寫的原文。
 - **哪些 bot 能打**：本機、非子 agent、非分享限制、kind 是 claude，而且身份與 bot 的 env 沒有自己指定 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ALSA_CONFIG_PATH` 等。其他 kind 不變。
 - **音訊設定跟著每次正常啟動**：上面那些 bot 在 Linux 每次啟動都帶 `ALSA_CONFIG_PATH=<資料目錄>/voice-call/asound.conf`（身份或 bot 自己設了同名變數就不蓋）。這個變數不進 DB、config 或 `AM_IDENTITIES`；herdr shim 的轉帶清單沒有它，子 pane 與子 agent 拿不到。沒有通話時那個 socket 不存在，bot 裡用到 ALSA 的程式只會看到「沒有裝置」。

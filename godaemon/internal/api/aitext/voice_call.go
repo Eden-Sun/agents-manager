@@ -29,6 +29,9 @@ type voiceCallMessage struct {
 	Type   string `json:"type"`
 	CallID string `json:"call_id"`
 	On     *bool  `json:"on"`
+	Mic    *int64 `json:"mic"`
+	Ticket *int64 `json:"ticket"`
+	Socket *int64 `json:"socket"`
 }
 
 func voiceCall(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +77,7 @@ func openVoiceCall(ctx context.Context, calls *voicecall.Service, conn *websocke
 	startCtx, cancel := context.WithTimeout(ctx, voiceCallStartTimeout)
 	defer cancel()
 	bad := voicecall.NewEnded(voicecall.EndBadMessage, "")
+	opened := time.Now()
 	typ, data, err := conn.Read(startCtx)
 	if err != nil {
 		return nil, nil, &bad
@@ -87,7 +91,9 @@ func openVoiceCall(ctx context.Context, calls *voicecall.Service, conn *websocke
 	var no *voicecall.Refusal
 	switch first.Type {
 	case "start":
-		call, link, no = calls.Start(ctx, botID)
+		if call, link, no = calls.Start(ctx, botID); call != nil {
+			call.Phone(time.Since(opened), first.Mic, first.Ticket, first.Socket)
+		}
 	case "resume":
 		call, link, no = calls.Resume(botID, first.CallID)
 	default:

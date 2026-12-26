@@ -21,8 +21,8 @@ for (const [name, states, want] of [
     setVoiceCallDepsForTest({
       support: () => 'ok',
       startAudio: async () => ({ play() {}, stop() {}, connected() { rang++ } }),
-      connect: (_id, cb) => {
-        queueMicrotask(() => {
+      connect: (_id, cb, _deps, ready) => {
+        void ready?.then(() => {
           for (const state of states) {
             if (state === 'reconnect') cb.onReconnecting(1)
             else cb.onState({ call_id: 'c1', state: state as VoiceCallServerState, muted: false, attention: false })
