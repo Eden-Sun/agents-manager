@@ -71,6 +71,12 @@
     row-gap: 0.5px;
   }
 
+  .main-head .q-rows:has(> :nth-child(3)) .q-row,
+  .main-head .q-cell-stack:has(> .codex-reset-badge) .q-row,
+  .main-head .q-rows:has(> :nth-child(3)) .q-usedup {
+    line-height: 1.05;
+  }
+
   .main-head .quota-hp.agy .q-rows {
     grid-template-columns: max-content 22px max-content 1fr;
   }
