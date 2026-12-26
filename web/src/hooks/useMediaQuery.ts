@@ -6,9 +6,17 @@ export const PHONE_QUERY = '(max-width: 640px)'
 
 export const PHONE_LANDSCAPE_QUERY = '(max-height: 500px) and (min-width: 500px) and (max-width: 1000px) and (pointer: coarse)'
 
+export const PHONE_CHAT_QUERY = `${PHONE_QUERY}, ${PHONE_LANDSCAPE_QUERY}`
+
 export const TABLET_QUERY = '(min-width: 641px) and (max-width: 1366px)'
 
 export const VIEWPORT_PIN_QUERY = '(max-width: 1366px)'
+
+export function usePhoneChat(): boolean {
+  const narrow = useMediaQuery(PHONE_QUERY)
+  const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY)
+  return narrow || landscape
+}
 
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(

@@ -3926,6 +3926,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   Stop 當下先照原數字記、背景查完再修正，不卡 hook 處理）。**沒有這個鍵（舊版 claude、舊的遠端 hook）完全不碰，維持畫面判斷**；畫面判斷也沒拿掉，
   它是巡邏的常規讀法，也用來校正過期的 hook 帳：hook 帳 60 秒內畫面不能推翻；過了之後整份 hook 帳退場、只採目前畫面，過期 task 明細也不再投影。`session_crons` 只當資訊顯示，**不算背景工作**（不擋一鍵重啟）。
   codex 沒有這個欄位，照舊只看畫面。
+- **artifact 監看器不算背景工作**：Claude Code 為已發布 artifact 保留的監看器（Stop hook `type == "monitor"` 且 `description` 以 `"live updates for artifact "` 開頭；畫面底列 `artifact comment monitor(s)`）本身不執行工作且 resume 後會自動重掛，解析時直接排除（底列只剩它時視為已知 0，不當成不可讀）；其他 `monitor` 與任務照常計入。
 - 數字記在記憶體、以 run 為鍵（`godaemon/internal/lifecycle/lcaux/background_jobs.go`）：屬於這個 process，新 run 自然歸零；run 結束那一輪就丟掉；daemon 重啟後
   等下一輪巡邏補上。數字變了才推 `bot_status`。背景跑完到畫面更新之間最多晚一輪（30 秒）。
 - **誰看這本帳**：一鍵重啟（§6.9）、閒置回收（§6.11，帳上有就不收，帳上沒有仍要行程樹證明沒有）、網頁。daemon 換版（`daemon-swap`、maintenance 的 `safety`）**不看**背景工作：它只殺 daemon 行程；Linux 上 herdr server 與所有 pane 在自己的 systemd unit／cgroup（`herdr@<session>.service`，`KillMode=process`，2026-10-02 實測 pane 的 cgroup 是 `app-herdr.slice`），背景 shell 不受影響。macOS 上 herdr server 是 daemon 直接 spawn 的（launchd 管不到），換版時它會不會跟著走**沒有驗證過**。herdr server 升級（`herdr_upgrade`）會殺掉所有 pane 的行程，目前它的 `busy` 只看 working／blocked／回合在飛，不看背景工作（待使用者決定）。
@@ -5168,7 +5169,7 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **按鍵只送給撥號的那個 run**：打 `/voice call`、按 Enter、掛斷、取消靜音之前都重新核對 run id；畫面上沒有通話就不送 `ctrl+x h`。
 - **掛斷**：使用者結束、手機離線 10 秒沒回來（期間麥克風靜音）、30 分鐘上限（前 1 分鐘通知）、音訊 socket 壞掉、daemon 正常關機，都先送 `ctrl+x h`、確認狀態列消失，再停音訊；沒消失也停音訊，Claude 約 10 秒後會自己結束。bot 停止或換了 run 只停音訊，不送鍵。
 - **daemon 當掉後**：socket 跟著 daemon 消失，Claude 約 10～12 秒後自己結束通話。下次開機讀 `voice-call/owner.json`，對同一個 run 再掛斷一次，成功才刪掉這份紀錄；沒有要清的行程。
-- **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率就結束通話。
+- **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率限制（持續 55 格／秒，允許最多 1000 格＝20 秒突發以容忍網路或裝置卡頓後一次湧入，進 ring 後仍只留最新 200 ms）就結束通話，並記下原因（`wrong_frame_size` 含長度或 `too_many_frames`，不寫音訊內容）。
 - **權限**：電話模式一律以 `--permission-mode manual` 啟動，`auto_approve` 與參數裡其他的權限模式、`--dangerously-skip-permissions` 在那一次都不生效（使用者 2026-12-25），返回後恢復。語音不能回答權限確認，要到 bot 畫面按。
 - **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求；電話模式看的是 bot 自己的設定資料夾。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`） 的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
 

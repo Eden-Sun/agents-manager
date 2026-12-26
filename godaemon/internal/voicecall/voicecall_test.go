@@ -1,8 +1,11 @@
 package voicecall
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,7 +63,7 @@ func TestLimiterAndRing(t *testing.T) {
 	if n != rateBurst {
 		t.Fatalf("burst %d", n)
 	}
-	for i := range 500 {
+	for i := range 30 * 60 * 50 {
 		if !l.allow(now.Add(time.Duration(i+1) * frameTime)) {
 			t.Fatalf("a steady 50 frames a second was refused at %d", i)
 		}
@@ -176,6 +179,7 @@ type fakeDevice struct {
 	mu     sync.Mutex
 	heard  int
 	loud   int
+	seqs   []uint16
 	unused bool
 	closed bool
 	done   chan struct{}
@@ -185,10 +189,19 @@ func (d *fakeDevice) WriteMic(f []byte) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.heard++
-	if f[0] != 0 {
+	if f[0] != 0 || f[1] != 0 {
 		d.loud++
+		d.seqs = append(d.seqs, binary.BigEndian.Uint16(f[:2]))
 	}
 	return nil
+}
+
+func (d *fakeDevice) takeSeqs() []uint16 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := slices.Clone(d.seqs)
+	d.seqs = nil
+	return out
 }
 
 func (d *fakeDevice) loudCount() int { d.mu.Lock(); defer d.mu.Unlock(); return d.loud }
@@ -486,6 +499,134 @@ func TestBadFrameIsRefused(t *testing.T) {
 	}
 	c.EndFrom(l, EndBadAudio)
 	waitEnd(t, l)
+}
+
+func TestStallBurstKeepsCallAndDeliversOnlyNewestFrames(t *testing.T) {
+	_, a, c, l := begin(t, newBots())
+	now := time.Now()
+	makeFrame := func(seq uint16) []byte {
+		f := make([]byte, FrameBytes)
+		binary.BigEndian.PutUint16(f[:2], seq)
+		return f
+	}
+	if !c.Mic(l, makeFrame(1), now) {
+		t.Fatal("initial frame refused")
+	}
+	for _, tc := range []struct {
+		name   string
+		stall  time.Duration
+		frames int
+		base   uint16
+	}{
+		{"3s stall", 3 * time.Second, 150, 100},
+		{"10s stall", 10 * time.Second, 500, 1000},
+	} {
+		now = now.Add(tc.stall)
+		a.dev.takeSeqs()
+		for i := range tc.frames {
+			seq := tc.base + uint16(i+1)
+			if !c.Mic(l, makeFrame(seq), now) {
+				t.Fatalf("%s: backlog frame %d refused", tc.name, i+1)
+			}
+		}
+		during := a.dev.takeSeqs()
+		lastSeq := tc.base + uint16(tc.frames)
+		minNewest := lastSeq - uint16(bufferDepth)
+		var after []uint16
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			after = append(after, a.dev.takeSeqs()...)
+			if len(after) > 0 && after[len(after)-1] == lastSeq {
+				break
+			}
+			time.Sleep(frameTime)
+		}
+		if len(after) == 0 || after[len(after)-1] != lastSeq {
+			t.Fatalf("%s: newest frame %d did not reach device, got %v (during %v)", tc.name, lastSeq, after, during)
+		}
+		if len(during)+len(after) > bufferDepth+2 {
+			t.Fatalf("%s: too many frames reached device: during=%d after=%d", tc.name, len(during), len(after))
+		}
+		for _, seq := range after {
+			if seq <= minNewest {
+				t.Fatalf("%s: stale frame %d reached device after burst (minNewest=%d, got=%v)", tc.name, seq, minNewest, after)
+			}
+		}
+		select {
+		case <-l.Closed:
+			t.Fatalf("%s: call ended unexpectedly: %+v", tc.name, l.Final())
+		default:
+		}
+	}
+	refused := false
+	for range rateBurst + 50 {
+		if !c.Mic(l, makeFrame(9999), now) {
+			refused = true
+			break
+		}
+	}
+	if !refused {
+		t.Fatal("sustained flood above burst was not refused")
+	}
+	c.EndFrom(l, EndBadAudio)
+	if end := waitEnd(t, l); end.Reason != EndBadAudio {
+		t.Fatalf("end = %+v, want bad_audio", end)
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestBadAudioLogsCauseWithoutAudioContent(t *testing.T) {
+	var buf syncBuffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(prev)
+
+	_, _, c, l := begin(t, newBots())
+	now := time.Now()
+	bad := []byte("SECRET_AUDIO_BYTE")
+	if c.Mic(l, bad, now) {
+		t.Fatal("wrong-size frame was accepted")
+	}
+	valid := make([]byte, FrameBytes)
+	flooded := false
+	for range rateBurst + 1 {
+		if !c.Mic(l, valid, now) {
+			flooded = true
+			break
+		}
+	}
+	if !flooded {
+		t.Fatal("flood was not refused")
+	}
+	c.EndFrom(l, EndBadAudio)
+	waitEnd(t, l)
+
+	logs := buf.String()
+	if !strings.Contains(logs, "wrong_frame_size") || !strings.Contains(logs, "bytes=17") {
+		t.Fatalf("missing wrong_frame_size with size in logs: %s", logs)
+	}
+	if !strings.Contains(logs, "too_many_frames") {
+		t.Fatalf("missing too_many_frames in logs: %s", logs)
+	}
+	if strings.Contains(logs, "SECRET_AUDIO_BYTE") {
+		t.Fatalf("audio payload leaked into logs: %s", logs)
+	}
 }
 
 func TestCallThatDisappears(t *testing.T) {

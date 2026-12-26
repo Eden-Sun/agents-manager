@@ -1,5 +1,5 @@
 import { useEffect, useId, useReducer, useRef, useState } from 'react'
-import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
+import { usePhoneChat } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
 import {
   fileSize,
@@ -40,7 +40,7 @@ function writeOpen(open: boolean) {
 }
 
 export function PhoneOutboxTray() {
-  const phone = useMediaQuery(PHONE_QUERY)
+  const phone = usePhoneChat()
   return phone ? <PhoneOutboxTrayInner /> : null
 }
 
@@ -387,7 +387,7 @@ function OutboxShareButton({ botId, file, disabled }: { botId: string; file: Out
     <button
       ref={holder}
       type="button"
-      className="outbox-share-btn"
+      className="mini-btn outbox-share-btn"
       disabled={disabled || preparing}
       aria-busy={preparing}
       aria-label={t('分享 {name}', { name: file.name })}
