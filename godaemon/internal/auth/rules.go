@@ -135,25 +135,6 @@ func roleIs(b botRow, role string) bool {
 	return b.role.Valid && b.role.String == role
 }
 
-func (rv Resolver) deputyOverRow(caller string, tb botRow) (bool, error) {
-	ownChild := tb.managedBy == "child" && tb.parent.Valid && tb.parent.String == caller
-	if tb.id == caller || (tb.parent.Valid && !ownChild) || tb.deleted.Valid {
-		return false, nil
-	}
-	me, found, err := rv.bot(caller)
-	if err != nil || !found {
-		return false, err
-	}
-	if me.deleted.Valid || me.parent.Valid || me.projectID != tb.projectID {
-		return false, nil
-	}
-	p, found, err := rv.project(me.projectID)
-	if err != nil || !found {
-		return false, err
-	}
-	return !p.deleted.Valid && p.mode == "expert" && p.deputyBotID.Valid && p.deputyBotID.String == caller, nil
-}
-
 func (rv Resolver) managerMayStart(caller, method string, segs []string) (bool, error) {
 	if len(segs) < 3 || segs[0] != "api" || segs[1] != "bots" {
 		return false, nil
@@ -168,14 +149,7 @@ func (rv Resolver) managerMayStart(caller, method string, segs []string) (bool, 
 	if !managerLifecycleOp(method, segs, tb) {
 		return false, nil
 	}
-	ok, err := rv.expertOverRow(caller, tb)
-	if err != nil || ok {
-		return ok, err
-	}
-	if method == http.MethodPost && len(segs) == 4 && subSegment(segs) == "stop" {
-		return rv.deputyOverRow(caller, tb)
-	}
-	return false, nil
+	return rv.expertOverRow(caller, tb)
 }
 
 func (rv Resolver) managerBaseSnapshot(caller string, segs []string) (bool, error) {

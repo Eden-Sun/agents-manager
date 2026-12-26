@@ -51,3 +51,16 @@ func TestManagerAnswerAllowDenyRows(t *testing.T) {
 		}
 	}
 }
+
+func TestTheDeputyStopIsRefusedByThePolicyStage(t *testing.T) {
+	rv := newResolverWith(t, managerAnswerSeed)
+	stop := []string{"api", "bots", "bot-e", "stop"}
+	for caller, want := range map[string]bool{"bot-m": true, "bot-d": false, "bot-ad": false} {
+		if got, err := rv.managerMayStart(caller, http.MethodPost, stop); err != nil || got != want {
+			t.Fatalf("%s: want %v, got %v %v", caller, want, got, err)
+		}
+	}
+	if rec := call(rv, http.MethodPost, "/api/bots/bot-e/stop", botHeaders("bot-d", "tok-d-0123456789abcdef0123456789")); rec.Code != http.StatusForbidden {
+		t.Fatalf("deputy stop: want 403, got %d", rec.Code)
+	}
+}
