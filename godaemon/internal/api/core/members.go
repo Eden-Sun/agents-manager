@@ -92,12 +92,25 @@ func isProjectManager(ctx context.Context, s *db.CoreStore, caller, projectID st
 	return p != nil && p.DeletedAt == nil && p.DeputyBotID != nil && *p.DeputyBotID == caller, nil
 }
 
+func forkKindRefusal(sourceKind, newKind string) string {
+	switch {
+	case sourceKind == newKind && (newKind == "codex" || newKind == "claude"):
+		return ""
+	case newKind == "codex":
+		return "fork_source_not_codex"
+	case sourceKind == "codex":
+		return "fork_target_not_codex"
+	case newKind == "claude":
+		return "fork_source_not_claude"
+	case sourceKind == "claude":
+		return "fork_target_not_claude"
+	}
+	return "fork_kind_unsupported"
+}
+
 func validateForkSource(ctx context.Context, rt *Runtime, project *db.Project, sourceID, newKind string) error {
 	refuse := func(reason string) error {
 		return badValue(map[string]any{"error": "bad_request", "reason": reason, "fork_from": sourceID})
-	}
-	if newKind != "codex" {
-		return refuse("fork_target_not_codex")
 	}
 	source, err := liveBotByID(ctx, rt.Store, sourceID)
 	if err != nil {
@@ -116,17 +129,32 @@ func validateForkSource(ctx context.Context, rt *Runtime, project *db.Project, s
 	if host != project.Host {
 		return refuse("fork_source_other_host")
 	}
-	if source.Kind != "codex" {
-		return refuse("fork_source_not_codex")
+	if why := forkKindRefusal(source.Kind, newKind); why != "" {
+		return refuse(why)
 	}
-	_, found, err := queryOne(ctx, rt.Store, latestNativeSessionSQL, source.ID)
+	if source.Kind == "claude" {
+		if rt.RefuseHandedOff == nil {
+			return notWired("members")
+		}
+		if err := RefuseForkSource(ctx, source, rt.RefuseHandedOff); err != nil {
+			return err
+		}
+	}
+	session, found, err := queryOne(ctx, rt.Store, latestNativeSessionSQL, source.ID)
 	if err != nil {
 		return up(err)
 	}
 	if !found {
 		return conflict("fork_source_no_session", map[string]any{"reason": "fork_source_no_session", "fork_from": sourceID})
 	}
-	return nil
+	if source.Kind != "claude" {
+		return nil
+	}
+	transcript, _, err := queryOne(ctx, rt.Store, sourceTranscriptSQL, source.ID, session.String)
+	if err != nil {
+		return up(err)
+	}
+	return RefuseForkSession(ctx, rt.Store, source, session.String, &transcript.String)
 }
 
 func ownOrSource(own, from *string) *string {

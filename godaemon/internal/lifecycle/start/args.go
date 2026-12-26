@@ -236,6 +236,15 @@ func claudeExcludeDynamicArgs(args []string) []string {
 	return []string{"--exclude-dynamic-system-prompt-sections"}
 }
 
+func claudeForkPromptArgs(args []string) []string {
+	for _, a := range args {
+		if a == "--system-prompt-snapshot" || strings.HasPrefix(a, "--system-prompt-snapshot=") {
+			return nil
+		}
+	}
+	return []string{"--system-prompt-snapshot", "off"}
+}
+
 var claudeSessionConflicts = []string{"--resume", "-r", "--continue", "-c", "--session-id", "--from-pr", "--fork-session"}
 
 func claudeFreshSessionID(args []string) (string, bool) {

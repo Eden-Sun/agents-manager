@@ -8,6 +8,7 @@ import (
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	apibotrt "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runtime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/restartcoalesce"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -34,6 +35,7 @@ func wireAPIBotStart(c *core) error {
 		return c.sup.w.IdleSleepWakeLocked(context.WithoutCancel(ctx), bot, why)
 	}
 	c.api.runtime.Bots = apiBotStarts{c: c, restarts: restartcoalesce.New()}
+	c.api.runtime.RefuseHandedOff = runwire.StopRuntime{B: c.lcRun.run.Base}.RefuseHandedOff
 	return apicore.Configure(c.api.runtime)
 }
 

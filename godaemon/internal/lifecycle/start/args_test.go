@@ -395,3 +395,12 @@ func TestLaunchGuardHelpersMatchRust(t *testing.T) {
 }
 
 func dbBot(args string) db.Bot { return db.Bot{ArgsJSON: args} }
+
+func TestAForkedClaudeKeepsAnExplicitPromptSnapshotChoice(t *testing.T) {
+	eq(t, claudeForkPromptArgs([]string{"--model", "x"}), []string{"--system-prompt-snapshot", "off"})
+	for _, own := range [][]string{{"--system-prompt-snapshot", "on"}, {"--system-prompt-snapshot=on"}} {
+		if got := claudeForkPromptArgs(own); len(got) != 0 {
+			t.Fatalf("%q: %q", own, got)
+		}
+	}
+}
