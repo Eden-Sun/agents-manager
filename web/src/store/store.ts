@@ -20,7 +20,8 @@ import { useReplyQuotes } from '../lib/replyQuoteStore'
 import { resetAttachmentDraftsForTest } from './composerAttachmentDrafts'
 import { useDraftNotice } from './draftNotice'
 import { bumpLedgerRev, pruneDeadKeys } from './prune'
-import { forgetBlockedExcept } from '../lib/blockedPrefetch'
+import { forgetBlockedExcept, resetBlockedPrefetch } from '../lib/blockedPrefetch'
+import { resetPreloads } from '../lib/draftPreload'
 import { shellDraftKey } from './shellDraft'
 import { createResyncRunner } from './resyncQueue'
 import { quotaLimitChanged } from './quotaLimitChange'
@@ -2918,6 +2919,8 @@ function scheduleNoticeExpiry(id: number, ms: number): void {
 
 export function resetStoreForTest(): void {
   resetAttachmentDraftsForTest()
+  resetBlockedPrefetch()
+  resetPreloads()
   for (const timer of noticeTimers.values()) clearTimeout(timer)
   noticeTimers.clear()
   noticeDeadlines.clear()
