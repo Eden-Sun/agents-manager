@@ -141,4 +141,101 @@ else
     bad "check.sh quick fallback unexpected (rc=${rc}): $(cat "$tmp/fb.out") / $(cat "$tmp/calls.log")"
 fi
 
+plan_repo="$tmp/plan"
+mod=github.com/Eden-Sun/agents-manager/godaemon
+git -C "$ROOT" archive --prefix=plan/ HEAD godaemon | tar -x -C "$tmp"
+mkdir -p "$plan_repo/scripts"
+cp "$ROOT/scripts/check-go-ci-plan.sh" "$ROOT/scripts/check-go-quick.sh" "$ROOT/scripts/ci-go-guards.txt" \
+   "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" "$plan_repo/scripts/"
+pgit() { git -C "$plan_repo" -c user.email=t@example.com -c user.name=t "$@"; }
+pgit init -q
+pgit add -A
+pgit commit -q -m base
+base="$(pgit rev-parse HEAD)"
+ci_plan() { bash "$plan_repo/scripts/check-go-ci-plan.sh" "$base" HEAD; }
+has_guards() {
+    local g
+    while IFS= read -r g; do
+        case "$g" in
+            *.go) grep -q "^CMD_RUN .*$(sed -nE 's/^func (Test[A-Za-z0-9_]*)\(.*/\1/p' "$plan_repo/godaemon/$g" | head -1)" <<<"$1" || return 1 ;;
+            *) grep -qx "RACE $mod/$g" <<<"$1" || return 1 ;;
+        esac
+    done <"$plan_repo/scripts/ci-go-guards.txt"
+}
+printf '\n' >>"$plan_repo/godaemon/internal/quota/store.go"
+pgit commit -qam one
+printf '\n' >>"$plan_repo/godaemon/internal/fsbound/fsbound.go"
+pgit commit -qam two
+out="$(ci_plan)"
+if has_guards "$out" && grep -qx "RACE $mod/internal/quota" <<<"$out" && grep -qx "RACE $mod/internal/fsbound" <<<"$out" &&
+    [ -z "$(sort <<<"$out" | uniq -d)" ]; then
+    ok "ci plan: every commit since the base, plus every guard, no duplicates"
+else
+    bad "ci plan unexpected: ${out}"
+fi
+pgit reset -q --hard "$base"
+mkdir -p "$plan_repo/docs"
+echo x >"$plan_repo/docs/x.md"
+pgit add -A
+pgit commit -q -m docs
+out="$(ci_plan)"
+if has_guards "$out" && [ "$(grep -c '^RACE ' <<<"$out")" = "$(grep -vc '\.go$' "$plan_repo/scripts/ci-go-guards.txt")" ]; then
+    ok "ci plan: no Go change runs only the guards"
+else
+    bad "ci plan without Go change unexpected: ${out}"
+fi
+printf '\n' >>"$plan_repo/godaemon/cmd/agents-managerd-go/main.go"
+pgit commit -qam main
+out="$(ci_plan)"
+if grep -qx CMD_ALL <<<"$out" && ! grep -q '^CMD_RUN' <<<"$out"; then ok "ci plan: CMD_ALL stays"; else bad "ci plan main.go: ${out}"; fi
+printf '\n' >>"$plan_repo/godaemon/go.mod"
+pgit commit -qam mod
+[ "$(ci_plan)" = "FALLBACK go.mod" ] && ok "ci plan: go.mod falls back" || bad "ci plan go.mod: $(ci_plan)"
+pgit reset -q --hard "$base"
+[ "$(bash "$plan_repo/scripts/check-go-ci-plan.sh" 0000000000000000000000000000000000000000 HEAD)" = "FALLBACK diff_failed" ] &&
+    ok "ci plan: unknown base falls back" || bad "ci plan: unknown base"
+echo internal/nowhere >>"$plan_repo/scripts/ci-go-guards.txt"
+out="$(ci_plan)"
+[ "$out" = "FALLBACK guard_missing (internal/nowhere)" ] && ok "ci plan: a missing guard falls back" || bad "ci plan missing guard: ${out}"
+
+run_plan() {
+    rm -f "$tmp/calls.log"
+    rc=0
+    env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" bash "$repo/scripts/check.sh" go-plan "$1" >"$tmp/plan.out" 2>&1 || rc=$?
+}
+printf 'RACE example.com/m/internal/quota\nCMD_RUN TestA|TestB\n' >"$tmp/plan.txt"
+run_plan "$tmp/plan.txt"
+if [ "$rc" = 0 ] && grep -qx 'go GOMAXPROCS= vet ./...' "$tmp/calls.log" && grep -q '^staticcheck ./...' "$tmp/calls.log" &&
+    grep -q '^exhaustive ./...' "$tmp/calls.log" && grep -q 'test -race.* example.com/m/internal/quota$' "$tmp/calls.log" &&
+    [ "$(grep -o -- '-run ^([A-Za-z|]*)\$ ./cmd/agents-managerd-go/' "$tmp/calls.log" | tr -c 'A-Za-z' '\n' | grep '^Test' | sort | tr '\n' ' ')" = "TestA TestB " ]; then
+    ok "check.sh go-plan: whole-tree static checks, only the planned tests"
+else
+    bad "check.sh go-plan unexpected (rc=${rc}): $(cat "$tmp/calls.log") / $(cat "$tmp/plan.out")"
+fi
+printf 'RACE example.com/m/internal/quota\nCMD_ALL\n' >"$tmp/plan.txt"
+run_plan "$tmp/plan.txt"
+if [ "$rc" = 0 ] && [ "$(grep -o -- 'test -count.*-run ^([A-Za-z|]*)' "$tmp/calls.log" | grep -c Test)" = 5 ]; then
+    ok "check.sh go-plan: CMD_ALL runs every listed cmd test in shards"
+else
+    bad "check.sh go-plan CMD_ALL (rc=${rc}): $(cat "$tmp/calls.log")"
+fi
+for plan in '' 'FALLBACK db' 'RACE a' $'RACE a\nCMD_ALL\n???'; do
+    printf '%s\n' "$plan" >"$tmp/plan.txt"
+    run_plan "$tmp/plan.txt"
+    if [ "$rc" = 0 ] && [ "$(grep -c -- 'test -race.*-run ' "$tmp/calls.log")" = 5 ]; then
+        ok "check.sh go-plan: '${plan//$'\n'/ }' runs every package"
+    else
+        bad "check.sh go-plan '${plan//$'\n'/ }' (rc=${rc}): $(cat "$tmp/calls.log")"
+    fi
+done
+cp "$tmp/fake/go" "$tmp/fake/go.green"
+printf '%s\n' 'case "$*" in *"test -race"*) exit 1 ;; esac' >>"$tmp/fake/go"
+printf 'RACE example.com/m/internal/quota\nCMD_RUN TestA\n' >"$tmp/plan.txt"
+run_plan "$tmp/plan.txt"
+[ "$rc" != 0 ] && ok "check.sh go-plan: a red package is red" || bad "check.sh go-plan swallowed a red package"
+cp "$tmp/fake/go.green" "$tmp/fake/go"
+printf '%s\n' 'case "$*" in *"-run ^(TestA)"*) exit 1 ;; esac' >>"$tmp/fake/go"
+run_plan "$tmp/plan.txt"
+[ "$rc" != 0 ] && ok "check.sh go-plan: a red cmd test is red" || bad "check.sh go-plan swallowed a red cmd test"
+
 exit "$fail"

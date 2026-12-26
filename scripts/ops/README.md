@@ -1015,13 +1015,29 @@ Per-part baselines live in `part-success/<part>` and advance only after that par
 its last successful ancestor to HEAD is classified by `ci-changed-parts.sh`, so an intermediate failed or unverified change
 cannot slip through. A missing baseline, a non-ancestor, an unknown path or a classification failure always runs all four
 parts, and the very first update runs everything once to establish baselines. `full-success-sha` only advances when all four
-parts succeeded in one round. A fully successful status description stays `ob+ops+web+daemon 全綠`; a partial one reads
+parts succeeded in one round and the go part tested every package. A fully successful status description stays `ob+ops+web+daemon 全綠`; a partial one reads
 `scoped <part+part>（沿用完整成功基準 <8hex>）`, a fully inherited one `scoped none（沿用完整成功基準 <8hex>）`, and
 docs-only changes keep the existing `docs-only skip` format. A Rust-only change still builds the real web bundle from the
 current HEAD for embedding, but does not rerun unrelated web unit tests.
 
-`AGM_CI_FULL_INTERVAL` (default 86400 s) forces a full four-part run every 24 hours even if main has no new commits; 0
-disables the periodic full run and an invalid value falls back to the default. A full run writes `full-attempt-at` when it
+**Go tests are scoped.** For a normal push the go part runs `scripts/check-go-ci-plan.sh <part-success/go> <sha>`: the plan of
+`check-go-quick.sh` for everything since the last green go part, plus the guard packages and `cmd` test files in
+`scripts/ci-go-guards.txt` (tests that read other packages' source, which imports do not show; `internal/repoguard` fails when
+one is missing). `check.sh go-plan <file>` runs the static checks on the whole tree and only the planned tests. A `FALLBACK`
+plan, a failed or unreadable one, or a go part whose last all-packages run is not green yet, runs every package. A round with
+a plan is always `scoped`, even when all four parts ran. `status.json` has `go_scope`, `go_scope_reason` and `go_packages`.
+
+**All tests run in the background.** When HEAD is already green, main had no push for `AGM_CI_QUIET_AFTER` seconds (default
+1200, `0` = never) and the last full success is older than HEAD by more than documents, the script runs all four parts with every
+Go package. HEAD keeps its green status meanwhile, so deploys go on. Every `AGM_CI_PUSH_POLL` seconds (default 20) it looks at
+main; a new push stops the run, which counts as neither success nor failure (a part that was already red stays pending), and the
+script starts over with the new HEAD. A red run turns HEAD red, with the failing test and `範圍 <last full success>..<HEAD>` in the
+description; `ci-watch-kick.sh` uses the same range in its issue. State files: `head-seen`, `last-state`, `go-plan`,
+`go-pending-scoped`.
+
+`AGM_CI_FULL_INTERVAL` (default 86400 s) forces a full four-part run every 24 hours even if main has no new commits. It also
+runs in the background, but a push does not stop it, so the daily run cannot be put off for good; when it is due at the moment
+of a push, that push is tested first. 0 disables the periodic full run and an invalid value falls back to the default. A full run writes `full-attempt-at` when it
 ends and `full-success-at` on success, so a failure does not cause a rerun every minute; a corrupt or future timestamp is
 handled conservatively and cannot disable the periodic run for good. All these files live in the CI state directory, not in
 the repo.

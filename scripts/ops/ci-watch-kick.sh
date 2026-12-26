@@ -238,6 +238,7 @@ def add(n):
     if n and n not in seen:
         seen.add(n); out.append(n)
 in_block = False
+flaky = {m.group(1).rsplit(".", 1)[-1] for m in re.finditer(r"^!! flake：([^（\n]+)（go", open(sys.argv[1], errors="replace").read(), re.M)}
 # bash 測試 harness 的失敗長 `FAIL - <中文描述>`，而描述跨檔不保證唯一，所以記住最近一個
 # `==> ops: <path>` 當前綴（issue #449）。
 src = ""
@@ -258,6 +259,11 @@ for raw in open(sys.argv[1], errors="replace"):
     m = re.match(r"^test (\S+) \.\.\. FAILED$", line)
     if m:
         add(m.group(1)); continue
+    m = re.match(r"^--- FAIL: (\S+)", line)
+    if m:
+        if m.group(1) not in flaky:
+            add(m.group(1))
+        continue
     if line.strip() == "failures:":
         in_block = True; continue
     if in_block:
@@ -376,6 +382,8 @@ fi
 
 gh label create "$LABEL" --color B60205 --description "main 的 CI 紅了（ci-watch-kick 自動開）" >/dev/null 2>&1 || true
 
+FULL_BASE=$(sed -nE "s/^==> \[ubuntu-ci\] full run red range=([0-9a-f]{40})\.\.${RUN_SHA}\$/\1/p" "$WORK/failed.log" | tail -1)
+if [ -n "$FULL_BASE" ] && [ "$RUN_SHA" = "$FIRST_SHA" ]; then PREV_GREEN="$FULL_BASE"; fi
 if [ -n "$PREV_GREEN" ]; then SUSPECTS=$(git log --oneline -n 30 "${PREV_GREEN}..${FIRST_SHA}" 2>/dev/null)
 else SUSPECTS=$(git log --oneline -n 10 "$FIRST_SHA" 2>/dev/null); fi
 [ -n "$SUSPECTS" ] || SUSPECTS="（本機 repo 查不到 ${PREV_GREEN:-?}..${FIRST_SHA:0:8}，請先 git fetch）"

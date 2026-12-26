@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 CI_ROOT="${AGM_CI_ROOT:-${HOME}/.cache/agents-manager/ci}"
 REPO_URL="${AGM_CI_REPO_URL:-git@github.com:Eden-Sun/agents-manager.git}"
 GH_REPO="${AGM_CI_GH_REPO:-Eden-Sun/agents-manager}"
@@ -17,6 +17,9 @@ case "${FULL_INTERVAL}" in
         echo "ubuntu-ci: AGM_CI_FULL_INTERVAL='${FULL_INTERVAL}' 不是非負整數，改用預設 86400" >&2
         FULL_INTERVAL=86400 ;;
 esac
+QUIET_AFTER="${AGM_CI_QUIET_AFTER:-1200}"
+case "${QUIET_AFTER}" in ''|*[!0-9]*) echo "ubuntu-ci: AGM_CI_QUIET_AFTER='${QUIET_AFTER}' 不是非負整數，改用預設 1200" >&2; QUIET_AFTER=1200 ;; esac
+PUSH_POLL="${AGM_CI_PUSH_POLL:-20}"
 WEB_BUNDLE_CMD="${AGM_CI_WEB_BUNDLE_CMD:-cd web && bun install --frozen-lockfile && bunx vite build}"
 PARTS="ob ops web go"
 
@@ -180,10 +183,69 @@ full_due() {
 
 sha="$(git rev-parse origin/main)"
 last="$(cat "${CI_ROOT}/last-sha" 2>/dev/null || true)"
+
+is_sha() { case "$1" in *[!0-9a-f]*|'') return 1 ;; esac; [ "${#1}" = 40 ]; }
+read_sha_file() { local v; v="$(cat "$1" 2>/dev/null || true)"; is_sha "${v}" || return 1; printf '%s' "${v}"; }
+write_sha_file() {
+    local tmp
+    mkdir -p "$(dirname "$1")" 2>/dev/null || return 1
+    tmp="$(mktemp "$1.XXXXXX")" || return 1
+    if printf '%s\n' "$2" > "${tmp}" && mv -f -- "${tmp}" "$1"; then return 0; fi
+    rm -f -- "${tmp}"
+    return 1
+}
+
+has_pending_parts() {
+    local p
+    for p in ${PARTS}; do
+        if [ -e "${CI_ROOT}/part-pending/${p}" ] || [ -L "${CI_ROOT}/part-pending/${p}" ]; then return 0; fi
+    done
+    return 1
+}
+
+full_success="$(cat "${CI_ROOT}/full-success-sha" 2>/dev/null || true)"
+docs_only_since_full_success() {
+    local files parts
+    is_sha "${full_success}" || return 1
+    git merge-base --is-ancestor "${full_success}" "${sha}" || return 1
+    files="$(git -c core.quotePath=false diff --no-renames --name-only "${full_success}" "${sha}")" || return 1
+    [ -n "${files}" ] || return 1
+    parts="$(printf '%s\n' "${files}" | bash scripts/ci-changed-parts.sh)" || return 1
+    [ -z "${parts}" ]
+}
+
+head_quiet_for() {
+    local seen_sha="" seen_at="" now
+    now="$(date +%s)"
+    read -r seen_sha seen_at 2>/dev/null < "${CI_ROOT}/head-seen" || true
+    case "${seen_at}" in ''|*[!0-9]*|0*) seen_at=$((now + 1)) ;; esac
+    if [ "${seen_sha}" != "${sha}" ] || [ "${#seen_at}" -gt 12 ] || [ "${seen_at}" -gt "${now}" ]; then
+        printf '%s %s\n' "${sha}" "${now}" > "${CI_ROOT}/head-seen"
+        seen_at="${now}"
+    fi
+    printf '%s' "$((now - seen_at))"
+}
+quiet_for="$(head_quiet_for)" || quiet_for=0
+
+quiet_full_due() {
+    [ "${QUIET_AFTER}" -gt 0 ] && [ "${quiet_for:-0}" -ge "${QUIET_AFTER}" ] || return 1
+    [ "${head_green}" = 1 ] && [ "${full_success}" != "${sha}" ] || return 1
+    ! docs_only_since_full_success
+}
+
+head_green=0
+if [ "${sha}" = "${last}" ] && [ "$(cat "${CI_ROOT}/last-state" 2>/dev/null || true)" = "${sha} success" ]; then head_green=1; fi
 force_full=0
-if full_due; then force_full=1; fi
-if [ "${sha}" = "${last}" ] && [ "${force_full}" = 0 ]; then
-    exit 0
+full_reason=""
+if [ "${sha}" = "${last}" ]; then
+    if full_due; then
+        full_reason=periodic
+    elif quiet_full_due; then
+        full_reason=quiet
+    else
+        exit 0
+    fi
+    force_full=1
 fi
 
 status() {
@@ -279,6 +341,10 @@ sweep_stale_tmp || true
 free_kb="$(df -Pk "${CI_ROOT}" | awk 'NR==2 {print $4}')"
 free_gb=$(( ${free_kb:-0} / 1048576 ))
 if [ "${free_gb}" -lt "${MIN_FREE_GB}" ]; then
+    if [ "${head_green}" = 1 ]; then
+        echo "ubuntu-ci: 磁碟不足（剩 ${free_gb}G，門檻 ${MIN_FREE_GB}G），這輪不補跑整樹 ${sha}" >&2
+        exit 0
+    fi
     if [ "$(cat "${CI_ROOT}/disk-low-sha" 2>/dev/null || true)" != "${sha}" ]; then
         echo "${sha}" > "${CI_ROOT}/disk-low-sha" 2>/dev/null || true
         status error "磁碟不足，未執行（剩 ${free_gb}G，門檻 ${MIN_FREE_GB}G）"
@@ -293,7 +359,7 @@ rm -f "${CI_ROOT}/disk-low-sha"
 log="${CI_ROOT}/logs/${sha}.log"
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf '{"sha":"%s","state":"running","started":"%s","log":"%s"}\n' "${sha}" "${started}" "$(json_str "${log}")" > "${CI_ROOT}/status.json"
-status pending "ubuntu 完整 CI 執行中"
+if [ "${head_green}" = 0 ]; then status pending "ubuntu CI 執行中"; fi
 
 finalized=0
 lane_dir=""
@@ -309,23 +375,75 @@ on_exit() {
         rm -rf -- "${lane_dir}"
     fi
     if [ "${finalized}" = 0 ]; then
-        status error "ubuntu-ci 腳本中斷（rc=${code}），見 journal"
+        [ "${head_green}" = 1 ] || status error "ubuntu-ci 腳本中斷（rc=${code}），見 journal"
         printf '{"sha":"%s","state":"error","rc":%s,"started":"%s","log":"%s"}\n' \
             "${sha}" "${code}" "${started}" "$(json_str "${log}")" > "${CI_ROOT}/status.json"
     fi
 }
 trap on_exit EXIT
 
-stop_jobs() {
-    local code="$1" pid pids
-    trap '' TERM INT
+kill_jobs() {
+    local pid pids
     pids="$(jobs -p)"
     for pid in ${pids}; do kill -TERM "${pid}" 2>/dev/null || true; done
     for pid in ${pids}; do
         wait "${pid}" 2>/dev/null || true
         kill -KILL -- "-${pid}" 2>/dev/null || true
     done
-    exit "${code}"
+}
+stop_jobs() {
+    trap '' TERM INT
+    kill_jobs
+    exit "$1"
+}
+
+watch_pid=""
+watch_push() {
+    timeout -k 5 3h bash -c '
+        while sleep "$1"; do
+            head="$(timeout -k 5 60 "$2" ls-remote origin refs/heads/main | cut -f1)" || continue
+            [ "${#head}" = 40 ] || continue
+            if [ "${head}" != "$3" ]; then kill -USR1 "$4"; exit 0; fi
+        done' _ "${PUSH_POLL}" "${GIT_BIN}" "${sha}" "$$" 9>&- >> "${log}" 2>&1 &
+    watch_pid=$!
+}
+stop_watch() {
+    trap ':' USR1
+    [ -n "${watch_pid}" ] || return 0
+    kill -TERM "${watch_pid}" 2>/dev/null || true
+    wait "${watch_pid}" 2>/dev/null || true
+    watch_pid=""
+}
+
+part_was_red() {
+    local prc=0 psecs
+    case ",${failed}," in *",$1,"*) return 0 ;; esac
+    if [ -n "${lane_dir}" ]; then
+        if read -r prc psecs 2>/dev/null < "${lane_dir}/$1.result"; then
+            case "${prc}" in 0|124|137|143) ;; *) return 0 ;; esac
+        fi
+        grep -Eqs '^--- FAIL: |^test .* \.\.\. FAILED$|^FAIL - ' "${lane_dir}/$1.log" && return 0
+    fi
+    return 1
+}
+
+yield_to_push() {
+    local p
+    trap ':' TERM INT USR1
+    kill_jobs
+    for p in ${PARTS}; do
+        case " ${pending_before} " in *" ${p} "*) continue ;; esac
+        part_was_red "${p}" || rm -f -- "${CI_ROOT}/part-pending/${p}"
+    done
+    for p in ${PARTS}; do flush_lane_log "${p}" || true; done
+    [ -z "${lane_dir}" ] || rm -rf -- "${lane_dir}"
+    printf '\n==> [ubuntu-ci] main 有新的 push，整樹測試讓路，之後再補\n' >> "${log}"
+    printf '{"sha":"%s","state":"preempted","started":"%s","log":"%s"}\n' \
+        "${sha}" "${started}" "$(json_str "${log}")" > "${CI_ROOT}/status.json"
+    finalized=1
+    trap - EXIT
+    exec 9>&-
+    exec bash "${SELF}"
 }
 trap 'stop_jobs 130' INT
 trap 'stop_jobs 143' TERM
@@ -348,7 +466,11 @@ run_part() {
         bounded "${out}" "${clean_env[@]}" bash -c "${WEB_BUNDLE_CMD}" || prc=$?
         [ "${prc}" = 0 ] || return "${prc}"
     fi
-    bounded "${out}" "${clean_env[@]}" bash scripts/check.sh "${part}" || prc=$?
+    if [ "${part}" = go ] && [ "${go_scope}" = plan ]; then
+        bounded "${out}" "${clean_env[@]}" bash scripts/check.sh go-plan "${CI_ROOT}/go-plan" || prc=$?
+    else
+        bounded "${out}" "${clean_env[@]}" bash scripts/check.sh "${part}" || prc=$?
+    fi
     return "${prc}"
 }
 
@@ -366,35 +488,36 @@ run_lane() {
 git checkout -q --detach -f "${sha}"
 git clean -q -fdx -e target -e web/node_modules
 
-is_sha() { case "$1" in *[!0-9a-f]*|'') return 1 ;; esac; [ "${#1}" = 40 ]; }
-read_sha_file() { local v; v="$(cat "$1" 2>/dev/null || true)"; is_sha "${v}" || return 1; printf '%s' "${v}"; }
-write_sha_file() {
-    local tmp
-    mkdir -p "$(dirname "$1")" 2>/dev/null || return 1
-    tmp="$(mktemp "$1.XXXXXX")" || return 1
-    if printf '%s\n' "$2" > "${tmp}" && mv -f -- "${tmp}" "$1"; then return 0; fi
-    rm -f -- "${tmp}"
-    return 1
+mark_pending() {
+    if [ "$1" != go ]; then write_sha_file "${CI_ROOT}/part-pending/$1" "${sha}"; return; fi
+    if [ "${go_scope}" != plan ]; then rm -f -- "${CI_ROOT}/go-pending-scoped"; fi
+    write_sha_file "${CI_ROOT}/part-pending/go" "${sha}"
+    if [ "${go_scope}" = plan ]; then write_sha_file "${CI_ROOT}/go-pending-scoped" "${sha}"; fi
 }
 
-has_pending_parts() {
-    local p
-    for p in ${PARTS}; do
-        if [ -e "${CI_ROOT}/part-pending/${p}" ] || [ -L "${CI_ROOT}/part-pending/${p}" ]; then return 0; fi
-    done
-    return 1
-}
-
-docs_only=0
-full_success="$(cat "${CI_ROOT}/full-success-sha" 2>/dev/null || true)"
-docs_only_since_full_success() {
-    local files parts
-    is_sha "${full_success}" || return 1
-    git merge-base --is-ancestor "${full_success}" "${sha}" || return 1
-    files="$(git -c core.quotePath=false diff --no-renames --name-only "${full_success}" "${sha}")" || return 1
-    [ -n "${files}" ] || return 1
-    parts="$(printf '%s\n' "${files}" | bash scripts/ci-changed-parts.sh)" || return 1
-    [ -z "${parts}" ]
+go_scope=all
+go_scope_reason=""
+go_packages=null
+scope_go() {
+    local base plan
+    go_scope=all
+    if [ -e "${CI_ROOT}/part-pending/go" ] || [ -L "${CI_ROOT}/part-pending/go" ]; then
+        [ -e "${CI_ROOT}/go-pending-scoped" ] || { go_scope_reason=all_run_not_green; return 0; }
+    fi
+    base="$(read_sha_file "${CI_ROOT}/part-success/go")" || { go_scope_reason=no_baseline; return 0; }
+    plan="$(env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
+        timeout -k 10 300 bash scripts/check-go-ci-plan.sh "${base}" "${sha}" 2>"${CI_ROOT}/go-plan.err" 9>&-)" \
+        || { go_scope_reason=plan_failed; return 0; }
+    case "${plan}" in FALLBACK*) go_scope_reason="$(printf '%s\n' "${plan}" | head -n 1)"; return 0 ;; esac
+    if ! grep -q '^RACE ' <<<"${plan}" || ! grep -qE '^CMD_(ALL$|RUN .)' <<<"${plan}" \
+        || grep -qvE '^(RACE [^ ]+|CMD_ALL|CMD_RUN [A-Za-z0-9_|]+)$' <<<"${plan}"; then
+        go_scope_reason=plan_unreadable
+        return 0
+    fi
+    printf '%s\n' "${plan}" > "${CI_ROOT}/go-plan" || { go_scope_reason=plan_not_saved; return 0; }
+    go_scope=plan
+    go_scope_reason="${base}"
+    go_packages="$(grep -c '^RACE ' <<<"${plan}")"
 }
 
 declare -A part_state part_base
@@ -405,7 +528,7 @@ select_full() { mode=full; select_reason="$1"; run_parts="${PARTS}"; }
 select_parts() {
     local p cp files out tok
     run_parts=""
-    if [ "${force_full}" = 1 ]; then select_full periodic; return 0; fi
+    if [ "${force_full}" = 1 ]; then select_full "${full_reason}"; return 0; fi
     read_sha_file "${CI_ROOT}/part-outcomes-v1" >/dev/null || { select_full no_outcome_state; return 0; }
     if ! has_pending_parts && docs_only_since_full_success; then mode=docs_only; select_reason=docs_only; return 0; fi
     is_sha "${full_success}" && git merge-base --is-ancestor "${full_success}" "${sha}" 2>/dev/null \
@@ -429,11 +552,14 @@ select_parts() {
             *) part_base[${p}]="${cp}" ;;
         esac
     done
-    if [ "${run_parts}" = "${PARTS}" ]; then select_full all_parts; return 0; fi
+    case " ${run_parts} " in *" go "*) scope_go ;; esac
+    if [ "${run_parts}" = "${PARTS}" ] && [ "${go_scope}" != plan ]; then select_full all_parts; return 0; fi
     if [ -n "${run_parts}" ]; then mode=scoped; select_reason=scoped; else mode=reuse; select_reason=reuse; fi
     return 0
 }
 if ! select_parts; then select_full select_failed; fi
+if [ "${mode}" = full ]; then go_scope=all; go_packages=null; fi
+docs_only=0
 if [ "${mode}" = docs_only ]; then docs_only=1; fi
 in_run_parts() { case " ${run_parts} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
@@ -447,6 +573,21 @@ web_secs=null
 go_secs=null
 : > "${log}"
 printf '==> [ubuntu-ci] mode=%s reason=%s run=[%s]\n' "${mode}" "${select_reason}" "${run_parts}" >> "${log}"
+if in_run_parts go; then
+    if [ "${go_scope}" = plan ]; then
+        printf '==> [ubuntu-ci] go test 只跑計畫：從 %s 起的改動，%s 個套件＋挑出的 cmd 測試\n' "${go_scope_reason}" "${go_packages}" >> "${log}"
+    else
+        printf '==> [ubuntu-ci] go test 跑全部套件（%s）\n' "${go_scope_reason:-${select_reason}}" >> "${log}"
+    fi
+fi
+pending_before=""
+for part in ${PARTS}; do
+    if [ -e "${CI_ROOT}/part-pending/${part}" ] || [ -L "${CI_ROOT}/part-pending/${part}" ]; then pending_before="${pending_before} ${part}"; fi
+done
+if [ "${full_reason}" = quiet ]; then
+    trap yield_to_push USR1
+    watch_push
+fi
 part_state_json=""
 part_base_json=""
 if [ "${docs_only}" = 0 ]; then
@@ -465,7 +606,7 @@ overlapped=""
 if [ -n "${ops_lane}" ] && [ -n "${rest_lane}${go_lane}" ]; then
     overlapped="${ops_lane} ${rest_lane}"
     lane_dir="$(mktemp -d "${CI_ROOT}/lanes.XXXXXX")"
-    for part in ${overlapped}; do write_sha_file "${CI_ROOT}/part-pending/${part}" "${sha}"; done
+    for part in ${overlapped}; do mark_pending "${part}"; done
     run_lane ${ops_lane} 9>&- &
     ops_pid=$!
     ops_wait=0
@@ -478,7 +619,7 @@ if [ -n "${ops_lane}" ] && [ -n "${rest_lane}${go_lane}" ]; then
     fi
     if [ -n "${go_lane}" ]; then
         yield_to_deploy "${lane_dir}/go.log"
-        write_sha_file "${CI_ROOT}/part-pending/go" "${sha}"
+        mark_pending go
         run_lane go 9>&- &
         go_pid=$!
         overlapped="${overlapped} go"
@@ -506,7 +647,7 @@ for part in ${PARTS}; do
             fi ;;
         *)
             if [ "${part}" = go ]; then yield_to_deploy "${log}"; fi
-            write_sha_file "${CI_ROOT}/part-pending/${part}" "${sha}"
+            mark_pending "${part}"
             part_start=${SECONDS}
             run_part "${part}" "${log}" || prc=$?
             part_secs=$((SECONDS - part_start)) ;;
@@ -521,6 +662,7 @@ for part in ${PARTS}; do
     if [ "${prc}" = 0 ]; then
         if write_sha_file "${CI_ROOT}/part-success/${part}" "${sha}"; then
             rm -f -- "${CI_ROOT}/part-pending/${part}"
+            if [ "${part}" = go ]; then rm -f -- "${CI_ROOT}/go-pending-scoped"; fi
         else
             echo "ubuntu-ci: 寫不下 ${part} 的成功基準，保留待驗狀態" >&2
         fi
@@ -534,6 +676,7 @@ for part in ${PARTS}; do
         esac
     fi
 done
+stop_watch
 if [ "${mode}" = full ]; then
     write_sha_file "${CI_ROOT}/part-outcomes-v1" "${sha}"
 fi
@@ -545,9 +688,18 @@ else
     done
 fi
 
+go_red_tests() {
+    local names flaky real
+    names="$(awk '/^--- FAIL: / && !seen[$3]++ {print $3}' "${log}")"
+    flaky="$(sed -nE 's/^!! flake：([^（]*\.)?([^.（]+)（go.*/\2/p' "${log}")"
+    real="$(grep -vxF -f <(printf '%s\n' "${flaky:-/}") <<<"${names}" || true)"
+    printf '%s' "${real:-${names}}"
+}
+
 finished="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-parts_json="$(printf '"parts":{"ob":%s,"ops":%s,"web":%s,"go":%s},"mode":"%s","select_reason":"%s","full_baseline":"%s","part_state":{%s},"part_base":{%s}' \
-    "${ob_secs}" "${ops_secs}" "${web_secs}" "${go_secs}" "${mode}" "$(json_str "${select_reason}")" "$(json_str "${full_success}")" "${part_state_json}" "${part_base_json}")"
+parts_json="$(printf '"parts":{"ob":%s,"ops":%s,"web":%s,"go":%s},"mode":"%s","select_reason":"%s","full_baseline":"%s","go_scope":"%s","go_scope_reason":"%s","go_packages":%s,"part_state":{%s},"part_base":{%s}' \
+    "${ob_secs}" "${ops_secs}" "${web_secs}" "${go_secs}" "${mode}" "$(json_str "${select_reason}")" "$(json_str "${full_success}")" \
+    "$(if in_run_parts go; then printf '%s' "${go_scope}"; fi)" "$(json_str "${go_scope_reason}")" "${go_packages}" "${part_state_json}" "${part_base_json}")"
 irc_file="${CI_ROOT}/interrupted-${sha}"
 fail_prefix=""
 for old_irc in "${CI_ROOT}"/interrupted-*; do
@@ -579,7 +731,7 @@ if [ "${rc}" != 0 ] && { [ "${disk_full}" = 1 ] || { [ -n "${interrupted}" ] && 
         else
             desc="$(clip_chars 120 "$(printf '中斷：%s，會重跑' "${interrupted}")")"
         fi
-        final_status error "${desc}"
+        if [ "${head_green}" = 0 ]; then final_status error "${desc}"; fi
         printf '{"sha":"%s","state":"error","reason":"%s","rc":%s,"interrupted_count":%s,"started":"%s","finished":"%s","log":"%s","description":"%s",%s}\n' \
             "${sha}" "${reason}" "${rc}" "${irc_count}" "${started}" "${finished}" "$(json_str "${log}")" "$(json_str "${desc}")" "${parts_json}" > "${CI_ROOT}/status.json"
         finalized=1
@@ -614,16 +766,25 @@ else
     state=failure
     first="$(awk '/^==> \[ubuntu-ci\] .* rc=[1-9]/ {print last; exit} /^==> / {last=substr($0, 5)}' "${log}")"
     red_tests="$(grep -E '^test .* \.\.\. FAILED$' "${log}" | awk '{print $2}' || true)"
-    if [ -n "${red_tests}" ]; then
-        desc="$(clip_chars 120 "$(printf '紅：%s，%s 條測試紅（%s）' "${failed}" "$(printf '%s\n' "${red_tests}" | wc -l | tr -d ' ')" "$(printf '%s\n' "${red_tests}" | head -1)")")"
-    else
-        desc="$(clip_chars 120 "$(printf '紅：%s（%s）' "${failed}" "${first}")")"
+    case ",${failed}," in *,go,*) red_tests="$(printf '%s\n' "${red_tests}" "$(go_red_tests)" | sed '/^$/d')" ;; esac
+    red_range=""
+    desc_max=120
+    if [ "${mode}" = full ] && is_sha "${full_success}" && [ "${full_success}" != "${sha}" ]; then
+        red_range="；範圍 ${full_success:0:8}..${sha:0:8}"
+        desc_max=$((120 - ${#red_range} - ${#fail_prefix}))
     fi
-    desc="${fail_prefix}${desc}"
+    if [ -n "${red_tests}" ]; then
+        desc="$(clip_chars "${desc_max}" "$(printf '紅：%s，%s 條測試紅（%s）' "${failed}" "$(printf '%s\n' "${red_tests}" | wc -l | tr -d ' ')" "$(printf '%s\n' "${red_tests}" | head -1)")")"
+    else
+        desc="$(clip_chars "${desc_max}" "$(printf '紅：%s（%s）' "${failed}" "${first}")")"
+    fi
+    desc="${fail_prefix}${desc}${red_range}"
+    if [ -n "${red_range}" ]; then printf '\n==> [ubuntu-ci] full run red range=%s..%s\n' "${full_success}" "${sha}" >> "${log}"; fi
 fi
 final_status "${state}" "${desc}"
 printf '{"sha":"%s","state":"%s","rc":%s,"started":"%s","finished":"%s","log":"%s","description":"%s",%s}\n' \
     "${sha}" "${state}" "${rc}" "${started}" "${finished}" "$(json_str "${log}")" "$(json_str "${desc}")" "${parts_json}" > "${CI_ROOT}/status.json"
+echo "${sha} ${state}" > "${CI_ROOT}/last-state"
 echo "${sha}" > "${CI_ROOT}/last-sha"
 finalized=1
 if [ "${state}" = success ] && [ "${posted_status_ok}" = 1 ]; then

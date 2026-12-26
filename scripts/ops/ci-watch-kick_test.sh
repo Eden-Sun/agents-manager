@@ -584,6 +584,22 @@ teardown
 
 setup
 export AGM_CI_SOURCE=ubuntu-ci
+mkdir -p "$AGM_CI_LOG_DIR"
+mk_ubuntu ccc3:failure bbb2:success
+FULL_BASE=$(printf 'e%.0s' $(seq 1 40))
+{
+  printf -- '--- FAIL: TestFlaky (0.1s)\n--- FAIL: TestFarAway (0.00s)\n    --- FAIL: TestFarAway/sub (0.00s)\n'
+  printf '!! flake：example.com/m/x.TestFlaky（go，單獨重跑綠；近 7 天第 1 次）\n'
+  printf '==> [ubuntu-ci] full run red range=%s..ccc3\n' "$FULL_BASE"
+} > "$AGM_CI_LOG_DIR/ccc3.log"
+bash "$SCRIPT"
+check "整樹紅：Go 測試點名" '`TestFarAway`' "$GHDIR/created.log"
+check_no "整樹紅：重跑綠的 flake 不點名" '`TestFlaky`' "$GHDIR/created.log"
+check "整樹紅：範圍從上次整樹綠算起" "上一個綠的 .eeeeeeee. 之後" "$GHDIR/created.log"
+teardown
+
+setup
+export AGM_CI_SOURCE=ubuntu-ci
 mk_ubuntu ccc3:failure aaa1:success
 bash "$SCRIPT"
 equals "ubuntu-ci 紅但 log 讀不到：這輪不開" "$(creates)" "0"
