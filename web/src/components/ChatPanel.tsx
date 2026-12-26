@@ -1,6 +1,7 @@
 import { turboApplies } from '../lib/turbo'
 import { TurboPill } from './TurboMarks'
 import { SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
+import { QueuedNoticeBell, QueuedNoticeList } from './QueuedNoticeBell'
 import { QueuedSendList } from './QueuedSendList'
 import { MessageLedgerBar } from './MessageLedgerBar'
 import { ReplyQuoteBlock } from './ReplyQuoteBlock'
@@ -125,7 +126,7 @@ import { COMPACTING_LABEL } from './lampLabel'
 import { GPT_61_SOL_CONTEXT_WINDOW, effectiveModelOf, sol500kContext, solWindowApplies } from '../lib/codexContextWindow'
 import { ChildNoticeMessages } from './ChildNoticeMessages'
 import { interruptSuffix, lastAskOf, phoneAskTurn, turnEnds, type TurnEnd } from '../lib/turnEndNote'
-import { msg, t, useT } from '../lib/i18n'
+import { msg, t, useLang, useT } from '../lib/i18n'
 import './chatPanel.css'
 import './composerPhoneCard.css'
 import './phoneChatRows.css'
@@ -898,8 +899,10 @@ function Composer({
   const hasRun = useStore((s) => Boolean(s.runs[botId]))
   const draftKey = `bot:${botId}` as const
   const phone = usePhoneChat()
+  const lang = useLang()
   const portrait = usePhonePortrait()
   const fitRef = usePhoneKbFit(phone)
+  if (phone && noticesOpen && !notices) setNoticesOpen(false)
   const text = useStore((s) => s.drafts[draftKey] ?? '')
   const setDraft = useStore((s) => s.setDraft)
   const setDraftCursor = useStore((s) => s.setDraftCursor)
@@ -1034,6 +1037,7 @@ function Composer({
   )
 
   const lockInRow = portrait && !state.unknownTurnId && (agentStatus === 'blocked' || (Boolean(state.inFlightTurnId) && (!state.disabled || Boolean(state.queueFull))))
+  const shortLock = lockInRow && lang === 'en'
   const lock = showLock ? (
     <div className={`composer-lock${!state.disabled || (state.queueFull && Boolean(state.inFlightTurnId)) ? ' running' : ''}${lockInRow ? ' in-row' : ''}`} role="status">
       <span title={state.reason}>{state.inFlightTurnId && !state.supplement && (state.queueFull || (phone && !state.disabled)) ? t('執行中 · 送出排隊') : state.reason || t('狀態可能卡住，可按「解除卡對話」重新檢查狀態')}</span>
@@ -1054,7 +1058,7 @@ function Composer({
             title={files.uploading ? t('附件上傳中…') : sendNowButton(botKind, pending)!.title}
             onClick={() => void sendNow()}
           >
-            {sendNowButton(botKind, pending)!.label}
+            {shortLock ? 'Send now' : sendNowButton(botKind, pending)!.label}
           </button> : null}
           {}
           {isClaude && !phone ? steerButton : null}
@@ -1066,14 +1070,46 @@ function Composer({
         <button
           type="button"
           className="mini-btn danger"
+          aria-label={shortLock && !aborting ? t('解除卡對話') : undefined}
           disabled={aborting}
           title={t('對話卡住、送不出字時用這顆：不等 agent 回應，直接把這回合標成失敗並解開輸入框。Bot 仍保持啟動——它那頭可能還在跑。沒有進行中回合但狀態卡住時，也會重新檢查終端畫面，確認閒置就把狀態改回閒置並送出排隊訊息。')}
           onClick={() => void abortBot(botId)}
         >
-          {aborting ? t('解除中…') : t('解除卡對話')}
+          {aborting ? t('解除中…') : shortLock ? 'Unlock' : t('解除卡對話')}
         </button>
       ) : null}
     </div>
+  ) : null
+
+  const noticeList = notices ? (
+    <QueuedNoticeList
+      notices={notices}
+      busyTurn={noticeBusy}
+      onWithdraw={(turnId) => {
+        setNoticeBusy(turnId)
+        void withdrawQueuedNotice(botId, turnId).finally(() => setNoticeBusy(null))
+      }}
+    />
+  ) : null
+  const noticeSentence = notices
+    ? notices.some((notice) => notice.lane === 'relay')
+      ? t('{n} 則系統通知或其他 bot 的訊息在排隊，會在你的訊息之後送', { n: notices.length })
+      : t('{n} 則系統通知在排隊，會在你的訊息之後送', { n: notices.length })
+    : ''
+  const noticeBell = phone && notices ? (
+    <QueuedNoticeBell
+      sentence={noticeSentence}
+      count={notices.length}
+      open={noticesOpen}
+      onToggle={() => {
+        const underKeyboard = document.documentElement.dataset.kbOpen === '1'
+        if (underKeyboard && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+        setNoticesOpen(underKeyboard || !noticesOpen)
+      }}
+      onClose={() => setNoticesOpen(false)}
+    >
+      {noticeList}
+    </QueuedNoticeBell>
   ) : null
 
   const extras = (
@@ -1137,7 +1173,7 @@ function Composer({
         onWithdraw={(turnId) => void withdrawQueuedIdleSend(turnId)}
         onRestoredAttachments={(turnId) => files.restoreAttachments(attachmentsForTurn(turnId))}
       />
-      {notices ? (
+      {!phone && notices ? (
         <div className="composer-queued-notice" role="status">
           <button
             type="button"
@@ -1148,32 +1184,7 @@ function Composer({
             {noticesOpen ? t('收起') : t('展開')}
           </button>
           <span>{t('另有 {n} 則通知排隊，會在你的訊息之後送', { n: notices.length })}</span>
-          {noticesOpen ? (
-            <div className="composer-queued-notice-list">
-              {notices.map((notice) => (
-                <div className="composer-queued-notice-item" key={notice.turnId}>
-                  <span className="composer-queued-notice-text" title={notice.text}>
-                    {notice.lane === 'relay' ? t('其他 bot：') : t('通知：')}
-                    {notice.text}
-                  </span>
-                  {notice.lane === 'relay' ? (
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      disabled={noticeBusy === notice.turnId}
-                      title={t('撤回這則排隊中的通知')}
-                      onClick={() => {
-                        setNoticeBusy(notice.turnId)
-                        void withdrawQueuedNotice(botId, notice.turnId).finally(() => setNoticeBusy(null))
-                      }}
-                    >
-                      {noticeBusy === notice.turnId ? t('撤回中…') : t('撤回')}
-                    </button>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : null}
+          {noticesOpen ? noticeList : null}
         </div>
       ) : null}
       {lockInRow ? null : lock}
@@ -1193,6 +1204,7 @@ function Composer({
         <div className="phone-dock-row">
           <ActiveWorkers botId={botId} countsFirst />
           <PhoneOutboxTray short />
+          {noticeBell}
           {lockInRow ? lock : null}
         </div>
       ) : null}
@@ -1208,6 +1220,7 @@ function Composer({
         {}
         {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
         {talk.button}
+        {portrait ? null : noticeBell}
         {phone && !state.inFlightTurnId ? <ComposerCostHint botId={botId} chip short /> : null}
         {phone && phoneSteerVisible(Boolean(state.inFlightTurnId), Boolean(pending.trim()), files.items.length > 0, isClaude, steerable) ? steerButton : null}
         {phone ? interruptButton : null}

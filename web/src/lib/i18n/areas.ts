@@ -28,6 +28,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/OutboxImagePreview.tsx',
     'components/PaneCopy.tsx',
     'components/PendingQuestionCard.tsx',
+    'components/QueuedNoticeBell.tsx',
     'components/QueuedInsertButton.tsx',
     'components/RewindButton.tsx',
     'components/SafeMarkdown.tsx',

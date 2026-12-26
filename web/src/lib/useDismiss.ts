@@ -3,7 +3,8 @@ import { useEffect, useRef, type RefObject } from 'react'
 export function useDismiss<T extends Element = Element>(
   open: boolean,
   ref: RefObject<T | null>,
-  close: () => void,
+  close: (via: 'outside' | 'escape') => void,
+  press: 'mousedown' | 'pointerdown' = 'mousedown',
 ): void {
   const closeRef = useRef(close)
   useEffect(() => {
@@ -13,16 +14,16 @@ export function useDismiss<T extends Element = Element>(
   useEffect(() => {
     if (!open) return
     const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) closeRef.current()
+      if (ref.current && !ref.current.contains(e.target as Node)) closeRef.current('outside')
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRef.current()
+      if (e.key === 'Escape') closeRef.current('escape')
     }
-    document.addEventListener('mousedown', onDoc)
+    document.addEventListener(press, onDoc)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('mousedown', onDoc)
+      document.removeEventListener(press, onDoc)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open, ref])
+  }, [open, ref, press])
 }
