@@ -18,7 +18,7 @@ const (
 	relayViaChain = "EXISTS(SELECT 1 FROM chain c JOIN relay_requests p ON p.id=c.anc_id WHERE c.child_id=r.id AND p.from_bot_id=?)"
 	relayRowsHead = "WITH RECURSIVE chain(child_id,anc_id,depth) AS (SELECT id,origin_request_id,1 FROM relay_requests WHERE origin_request_id IS NOT NULL " +
 		"UNION ALL SELECT c.child_id,p.origin_request_id,c.depth+1 FROM chain c JOIN relay_requests p ON p.id=c.anc_id WHERE p.origin_request_id IS NOT NULL AND c.depth<3) " +
-		"SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,rn.agent_status AS run_agent_status," +
+		"SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,t.delivery AS turn_delivery,rn.agent_status AS run_agent_status," +
 		"(SELECT p.from_bot_id FROM relay_requests p WHERE p.id=r.origin_request_id) AS origin_from_bot_id " +
 		"FROM relay_requests r LEFT JOIN turns t ON t.id=r.to_turn_id LEFT JOIN runs rn ON rn.id=r.to_run_id " +
 		"WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND "
@@ -41,7 +41,8 @@ type relayRequestRow struct {
 	attempts                                        int64
 	err, redirectedFrom, cluster                    *string
 	promptText                                      string
-	turnCreatedAt, turnStatus, runAgentStatus       *string
+	turnCreatedAt, turnStatus, turnDelivery         *string
+	runAgentStatus                                  *string
 	originFrom                                      *string
 }
 
@@ -51,12 +52,12 @@ func init() {
 
 func is(s *string, v string) bool { return s != nil && *s == v }
 
-func activePhase(state string, turnStatus, agentStatus *string, waiting bool) *string {
+func activePhase(state string, turnStatus, delivery, agentStatus *string, waiting bool) *string {
 	var p string
 	switch {
-	case state == "pending" && is(turnStatus, "in_flight") && is(agentStatus, "blocked"):
+	case state == "pending" && is(turnStatus, "in_flight") && is(delivery, "ok") && is(agentStatus, "blocked"):
 		p = "blocked"
-	case state == "pending" && is(turnStatus, "in_flight"):
+	case state == "pending" && is(turnStatus, "in_flight") && is(delivery, "ok"):
 		p = "running"
 	case state == "pending":
 		p = "queued"
@@ -117,7 +118,7 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		for res.Next() {
 			var x relayRequestRow
 			if err := res.Scan(db.StrictDests(&x.id, &x.from, &x.to, &x.toRun, &x.toTurn, &x.state, &x.createdAt, &x.answeredAt, &x.notifiedAt, &x.noticeTurn, &x.processedAt,
-				&x.attempts, &x.err, &x.redirectedFrom, &x.cluster, &x.promptText, &x.turnCreatedAt, &x.turnStatus, &x.runAgentStatus, &x.originFrom)...); err != nil {
+				&x.attempts, &x.err, &x.redirectedFrom, &x.cluster, &x.promptText, &x.turnCreatedAt, &x.turnStatus, &x.turnDelivery, &x.runAgentStatus, &x.originFrom)...); err != nil {
 				return err
 			}
 			rows = append(rows, x)
@@ -153,7 +154,7 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 			}
 		}
 		waiting := followup != nil && followup["state"] == "waiting"
-		phase := activePhase(x.state, x.turnStatus, x.runAgentStatus, waiting)
+		phase := activePhase(x.state, x.turnStatus, x.turnDelivery, x.runAgentStatus, waiting)
 		if active && phase == nil {
 			continue
 		}

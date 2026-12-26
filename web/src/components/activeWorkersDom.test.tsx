@@ -105,7 +105,7 @@ test('收合列：使用中 N · 最久那顆的名字與時間；排隊與等�
   setup()
   const el = await mount(<ActiveWorkers botId="m1" />)
   await settle(5)
-  assert.equal(summary(el), '▸ 使用中 3 · hai-H-clau-2 · 52 分 · 排隊 1 · 等回答 1')
+  assert.equal(summary(el), '▸ 使用中 2 · hai-H-clau-2 · 52 分 · 排隊 1 · 等回答 1', '群集排隊列不算使用中的 bot')
   assert.equal(el.querySelector('.aw-summary')?.getAttribute('aria-expanded'), 'false')
   assert.equal(el.querySelector('.aw-list'), null)
 })
@@ -350,4 +350,67 @@ test('同顆 bot 等回答＋排隊：等回答當第一行，排隊的在小字
   assert.equal(rows[0].querySelector('.aw-phase')?.textContent, '等回答')
   assert.match(rows[0].querySelector('.aw-sub')?.textContent ?? '', /排隊/)
   assert.match(rows[0].querySelector('.aw-sub')?.textContent ?? '', /它後面排的那一筆/)
+})
+
+test('只有群集排隊：收合列直接以「排隊 N」開頭，沒有使用中 0', async () => {
+  setup({
+    items: [
+      worker({ id: 'c1', to_bot_id: 'w2', phase: 'queued', title: '群集的第一棒', state: 'pending', cluster: 'haiku', created_at: ago(9), work_started_at: null }),
+      worker({ id: 'c2', to_bot_id: 'w3', phase: 'queued', title: '群集的第二棒', state: 'pending', cluster: 'haiku', created_at: ago(4), work_started_at: null }),
+    ],
+  })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.match(summary(el) ?? '', /^▸ 排隊 2 · haiku 群集 · 9 分$/, '只剩群集排隊時直接由排隊數開頭')
+})
+
+test('群集排隊列不顯示暫定 bot 的背景徽章與清單', async () => {
+  setup({
+    items: [
+      worker({ id: 'c1', to_bot_id: 'w2', phase: 'queued', title: '群集排隊的那一棒', state: 'pending', cluster: 'haiku', created_at: ago(5), work_started_at: null }),
+    ],
+  })
+  useStore.setState({ runs: { w2: bgRun() } } as never)
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.ok(!summary(el)?.includes('背景'), '收合列背景不含群集暫定 bot')
+  await click(el.querySelector('.aw-summary')!)
+  const row = el.querySelector('.aw-row')!
+  assert.equal(row.querySelector('.aw-bgbadge'), null, '沒有背景徽章')
+  assert.equal(row.querySelector('.aw-bg-task'), null, '沒有背景清單')
+})
+
+test('轉派標記跟著每一行：排隊小字行也標，aria-label 也讀得到', async () => {
+  setup({
+    items: [
+      worker({ id: 'r1', to_bot_id: 'w1', phase: 'running', title: '自己接的第一棒', created_at: ago(30), work_started_at: ago(30) }),
+      worker({ id: 'r2', to_bot_id: 'w1', phase: 'queued', title: '轉手過來的排隊棒', state: 'pending', from_bot_id: 'w2', origin_from_bot_id: 'm1', created_at: ago(45), work_started_at: null }),
+    ],
+  })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  await click(el.querySelector('.aw-summary')!)
+  const row = el.querySelector<HTMLElement>('.aw-row')!
+  const sub = row.querySelector('.aw-sub')!
+  assert.match(sub.textContent ?? '', /經 son-clau-1 轉派/, '小字行帶轉派標記')
+  const jump = row.querySelector<HTMLButtonElement>('.aw-jump')!
+  assert.match(jump.getAttribute('aria-label') ?? '', /經 son-clau-1 轉派/, 'aria-label 含小字行的轉派')
+})
+
+test('小字行超過 30 分鐘：時間變警示色，aria-label 也有超過 30 分鐘', async () => {
+  setup({
+    items: [
+      worker({ id: 'r1', to_bot_id: 'w1', phase: 'running', title: '剛起來在跑的', created_at: ago(5), work_started_at: ago(5) }),
+      worker({ id: 'r2', to_bot_id: 'w1', phase: 'queued', title: '很久沒輪到的排隊棒', state: 'pending', created_at: ago(45), work_started_at: null }),
+    ],
+  })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  await click(el.querySelector('.aw-summary')!)
+  const row = el.querySelector<HTMLElement>('.aw-row')!
+  const subTime = row.querySelector('.aw-sub .aw-time')!
+  assert.ok(subTime.classList.contains('aw-old'), '小字行時間超過 30 分鐘是警示色')
+  const jump = row.querySelector<HTMLButtonElement>('.aw-jump')!
+  assert.match(jump.getAttribute('aria-label') ?? '', /已超過 30 分鐘/, 'aria-label 有超過 30 分鐘')
+  assert.equal(row.querySelector('.aw-main .aw-time')?.classList.contains('aw-old'), false, '第一行還沒超過就不是警示色')
 })
