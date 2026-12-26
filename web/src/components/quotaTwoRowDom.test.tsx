@@ -124,10 +124,10 @@ async function withPhone(run: () => Promise<void>) {
   }
 }
 
-it('Claude 手機版：與桌機同格，Ultra 沒 5h 時畫 7d 與 F 兩列', async () => {
+it('Claude 手機版：與桌機同格，Ultra 沒 5h 時畫 1d（縮放）與 F 兩列', async () => {
   await withPhone(async () => {
     const cell = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(60, 14), plan: 'Ultra' })
-    assert.deepEqual(qLabels(cell), ['7d', 'F'])
+    assert.deepEqual(qLabels(cell), ['1d', 'F'])
     assert.deepEqual(qNums(cell), ['11%', '60%'])
     assert.equal(cell.querySelector('.quota-border-meter'), null)
     assert.equal(cell.querySelectorAll('.q-rows').length, 1, '同一欄兩列')
@@ -137,14 +137,14 @@ it('Claude 手機版：與桌機同格，Ultra 沒 5h 時畫 7d 與 F 兩列', a
 it('Claude 手機版：Fable 用完時該列寫「用完」；有 5h 時三列疊在同一欄', async () => {
   await withPhone(async () => {
     const ultra = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(0, 14), plan: 'Ultra' })
-    assert.deepEqual(qLabels(ultra), ['7d', 'F'])
+    assert.deepEqual(qLabels(ultra), ['1d', 'F'])
     assert.match(ultra.querySelector('.q-usedup')?.textContent ?? '', /^用完 /)
     assert.deepEqual(qNums(ultra), ['11%'])
   })
   await unmountAll()
   await withPhone(async () => {
     const regular = await mountKind('claude', { five_hour: win(55, 2), seven_day: win(40, 50), fable: win(80, 60) })
-    assert.deepEqual(qLabels(regular), ['5h', '7d', 'F'])
+    assert.deepEqual(qLabels(regular), ['5h', '3d', 'F'])
     assert.equal(regular.querySelectorAll('.q-rows').length, 1)
   })
 })

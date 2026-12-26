@@ -28,11 +28,15 @@ async function mountClaude(quota: Record<string, unknown>) {
 
 const lefts = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('.quota-bar-mark')].map((m) => Math.round(parseFloat(m.style.left)))
 
-test('位置＝剩餘時間占窗口長度：5h 與週窗', () => {
+test('位置＝剩餘時間占目前刻度長度：5h 與週窗（≥3d、3d、1d）', () => {
   const now = Date.parse('2026-12-25T00:00:00Z')
   const iso = (ms: number) => new Date(now + ms).toISOString()
   assert.equal(timeMark('5h', iso(HOUR), now), 20)
-  for (const name of ['7d', '週', 'F', 'Ar']) assert.equal(timeMark(name, iso(42 * HOUR), now), 25)
+  for (const name of ['7d', '週', 'F', 'Ar']) {
+    assert.equal(timeMark(name, iso(84 * HOUR), now), 50)
+    assert.equal(timeMark(name, iso(36 * HOUR), now), 50)
+    assert.equal(timeMark(name, iso(12 * HOUR), now), 50)
+  }
 })
 
 test('超過窗口長度夾在 100；缺、壞、已過期的 resets_at 不畫', () => {
@@ -43,13 +47,13 @@ test('超過窗口長度夾在 100；缺、壞、已過期的 resets_at 不畫',
 
 test('額度列與點開的面板都畫標記，且在被裁切的條外面', async () => {
   const cell = await mountClaude({ five_hour: win(60, at(2.5 * HOUR)), seven_day: win(40, at(42 * HOUR)) })
-  assert.deepEqual(lefts(cell), [50, 25])
+  assert.deepEqual(lefts(cell), [50, 58])
   assert.equal(cell.querySelector('.q-track .quota-bar-mark'), null)
-  assert.match(cell.querySelector('.quota-bars-open')!.getAttribute('aria-label')!, /5h 還有 2h30m 重置.*7d 還有 1d18h 重置/)
+  assert.match(cell.querySelector('.quota-bars-open')!.getAttribute('aria-label')!, /5h 還有 2h30m 重置.*7d 額度，刻度 3 天，剩餘 40%，還有 1d18h 重置/)
   assert.match(cell.querySelector('.q-row')!.getAttribute('title')!, /5h 還有 2h30m 重置/)
   await click(cell.querySelector('.quota-bars-open')!)
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
-  assert.deepEqual(lefts(pop), [50, 25])
+  assert.deepEqual(lefts(pop), [50, 58])
   assert.equal(pop.querySelector('.quota-bar .quota-bar-mark'), null)
 })
 
