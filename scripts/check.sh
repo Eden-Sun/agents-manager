@@ -10,6 +10,9 @@ step() { printf '\n==> %s\n' "$*"; }
 if [ -f "$ROOT/scripts/race-shards.sh" ]; then
     . "$ROOT/scripts/race-shards.sh"
 fi
+if [ -f "$ROOT/scripts/check-queue.sh" ]; then
+    . "$ROOT/scripts/check-queue.sh"
+fi
 
 
 
@@ -17,6 +20,9 @@ CANARY_DIR=""
 DISK_LOW_KB=2097152
 on_exit() {
     local rc=$? avail_kb
+    if declare -F check_queue_release >/dev/null 2>&1; then
+        check_queue_release
+    fi
     if [ -n "${CANARY_DIR}" ]; then
         if [ -s "${CANARY_DIR}/hits.log" ]; then
             echo "!! 中斷前有測試真的叫到破壞性指令（已被擋下）：" >&2
@@ -387,6 +393,9 @@ check_quick() {
         esac
     fi
     echo "quick（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
+    if declare -F check_queue_acquire_quick >/dev/null 2>&1; then
+        check_queue_acquire_quick || return $?
+    fi
     load_gate
     if grep -qx ob <<<"$parts"; then check_ob; fi
     if grep -qx go <<<"$parts"; then check_go_quick "$files" "$go_plan"; fi
@@ -419,6 +428,9 @@ check_changed() {
         return 0
     fi
     echo "changed（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
+    if declare -F check_queue_acquire_heavy >/dev/null 2>&1; then
+        check_queue_acquire_heavy || return $?
+    fi
     load_gate
     if grep -qx full <<<"$parts"; then
         check_ob; check_ops; check_web; check_go lenient
