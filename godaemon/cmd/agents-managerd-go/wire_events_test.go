@@ -37,6 +37,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 func testCtx(t *testing.T) context.Context {
@@ -171,9 +172,26 @@ func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 
 const wsTestToken = "ws-wiring-token"
 
+func mintTestTicket(t *testing.T, bind wsticket.Binding) string {
+	t.Helper()
+	d := deps.Current()
+	if d == nil || d.UIToken == nil || d.WSTickets == nil {
+		t.Fatal("deps missing UIToken or WSTickets")
+	}
+	tok, err := d.UIToken.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := d.WSTickets.Mint(bind, "user", "", tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func wsRig(t *testing.T) (*core, string, *depstest.Unhandled) {
 	t.Helper()
-	seen := depstest.Live(t, deps.Deps{UIToken: auth.Fixed(wsTestToken)})
+	seen := depstest.Live(t, deps.Deps{UIToken: auth.Fixed(wsTestToken), WSTickets: wsticket.New()})
 	t.Cleanup(func() { liveWS.Store(nil) })
 	t.Cleanup(func() { deps.SetEmitter(nil) })
 	c := shadowCore(t, nil)
@@ -186,7 +204,8 @@ func TestWSIsUnhandledUntilTheCoreIsPublishedAndThenServedByGo(t *testing.T) {
 	c, url, seen := wsRig(t)
 	listeners := c.bus.Listeners()
 	dial := func() (*websocket.Conn, int) {
-		conn, resp, err := websocket.Dial(testCtx(t), url+"/ws?since=0&token="+wsTestToken, nil)
+		ticket := mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS})
+		conn, resp, err := websocket.Dial(testCtx(t), url+"/ws?since=0&ticket="+ticket, nil)
 		if err != nil {
 			if resp == nil {
 				t.Fatal(err)
@@ -220,15 +239,15 @@ func TestWSIsUnhandledUntilTheCoreIsPublishedAndThenServedByGo(t *testing.T) {
 	if string(frame) != `{"seq":1,"type":"projects_changed","data":{"n":1}}` {
 		t.Fatalf("first frame = %s", frame)
 	}
-	if _, resp, err := websocket.Dial(testCtx(t), url+"/ws?token=wrong", nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("a wrong token must be refused by Go, got %v", err)
+	if _, resp, err := websocket.Dial(testCtx(t), url+"/ws?token="+wsTestToken, nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("a query ?token= must be refused by Go, got %v", err)
 	}
 	for _, tc := range []struct {
 		url    string
 		header http.Header
 	}{
 		{url + "/ws", nil},
-		{url + "/ws?token=" + wsTestToken, http.Header{"X-Am-Bot-Id": []string{"fake-bot"}, "X-Am-Bot-Token": []string{"fake-token"}}},
+		{url + "/ws?ticket=" + mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS}), http.Header{"X-Am-Bot-Id": []string{"fake-bot"}, "X-Am-Bot-Token": []string{"fake-token"}}},
 	} {
 		conn, resp, err := websocket.Dial(testCtx(t), tc.url, &websocket.DialOptions{HTTPHeader: tc.header})
 		if conn != nil {

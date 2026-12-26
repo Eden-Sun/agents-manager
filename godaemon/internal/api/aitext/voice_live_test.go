@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 const voiceLiveTestID = "00112233-4455-4677-8899-aabbccddeeff"
@@ -73,7 +74,7 @@ func (voiceLivePort) RoundTrip(*http.Request) (*http.Response, error) {
 
 func voiceLiveTestServer(t *testing.T, conn voice.LiveConn, dialErr error) *httptest.Server {
 	t.Helper()
-	unhandled := depstest.Live(t, deps.Deps{UIToken: auth.Fixed("test-token")})
+	unhandled := depstest.Live(t, deps.Deps{UIToken: auth.Fixed("test-token"), WSTickets: wsticket.New()})
 	t.Cleanup(func() {
 		if seen := unhandled.Seen(); len(seen) != 0 {
 			t.Errorf("voice live requests that reached no Go handler: %v", seen)
@@ -103,9 +104,20 @@ func voiceLiveTestServer(t *testing.T, conn voice.LiveConn, dialErr error) *http
 		t.Fatal(err)
 	}
 	t.Cleanup(Reset)
-	srv := httptest.NewServer(http.HandlerFunc(voiceLive))
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/bots/{id}/voice/live", voiceLive)
+	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func mintVoiceLiveTicket(t *testing.T, botID string) string {
+	t.Helper()
+	id, err := deps.Current().WSTickets.Mint(wsticket.Binding{Purpose: wsticket.PurposeVoice, BotID: botID}, "user", "", "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func dialVoiceLive(t *testing.T, srv *httptest.Server, query string) *websocket.Conn {
@@ -149,7 +161,7 @@ func TestVoiceLiveStreamsTranscript(t *testing.T) {
 		`{"serverContent":{"modelTurn":{"parts":[{"text":"即時轉錄結果"}]},"turnComplete":true}}`,
 	}}
 	srv := voiceLiveTestServer(t, conn, nil)
-	client := dialVoiceLive(t, srv, "token=test-token")
+	client := dialVoiceLive(t, srv, "ticket="+mintVoiceLiveTicket(t, "fake"))
 	final := runVoiceLiveSession(t, client)
 	if !strings.Contains(final, "即時轉錄結果") || !strings.Contains(final, `"model":"gemini-transcribe-live-1"`) {
 		t.Fatalf("final = %s", final)
@@ -158,7 +170,7 @@ func TestVoiceLiveStreamsTranscript(t *testing.T) {
 
 func TestVoiceLiveFallsBackToBatchOnLiveFailure(t *testing.T) {
 	srv := voiceLiveTestServer(t, nil, errors.New("?key=private"))
-	client := dialVoiceLive(t, srv, "token=test-token")
+	client := dialVoiceLive(t, srv, "ticket="+mintVoiceLiveTicket(t, "fake"))
 	final := runVoiceLiveSession(t, client)
 	if strings.Contains(final, "private") || !strings.Contains(final, "批次轉錄結果") || !strings.Contains(final, `"live_error":"voice live unavailable: dial: network"`) {
 		t.Fatalf("final = %s", final)
@@ -167,7 +179,7 @@ func TestVoiceLiveFallsBackToBatchOnLiveFailure(t *testing.T) {
 
 func TestVoiceLivePcmChunksSkipServerBatchFallback(t *testing.T) {
 	srv := voiceLiveTestServer(t, nil, errors.New("?key=private"))
-	client := dialVoiceLive(t, srv, "token=test-token")
+	client := dialVoiceLive(t, srv, "ticket="+mintVoiceLiveTicket(t, "fake"))
 	ctx := context.Background()
 	if err := client.Write(ctx, websocket.MessageText, []byte(`{"type":"start","mime":"audio/pcm;rate=16000"}`)); err != nil {
 		t.Fatalf("start: %v", err)
@@ -207,11 +219,33 @@ func TestVoiceLiveRejectsBadToken(t *testing.T) {
 	}
 }
 
+func TestVoiceLiveRefusesQueryTokenSameAsMissingLogin(t *testing.T) {
+	srv := voiceLiveTestServer(t, &fakeLiveConn{}, nil)
+	check := func(query string) (int, string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/bots/fake/voice/live" + query
+		_, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{})
+		if err == nil || resp == nil {
+			t.Fatalf("query %q unexpectedly succeeded: err=%v resp=%v", query, err, resp)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode, string(body)
+	}
+	missCode, missBody := check("")
+	tokCode, tokBody := check("?token=test-token")
+	if tokCode != http.StatusUnauthorized || tokCode != missCode || tokBody != missBody {
+		t.Fatalf("?token= got (%d, %q), missing login got (%d, %q)", tokCode, tokBody, missCode, missBody)
+	}
+}
+
 func dialVoiceLiveFrom(t *testing.T, srv *httptest.Server, origin string) (int, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/bots/fake/voice/live?token=test-token"
+	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/bots/fake/voice/live?ticket=" + mintVoiceLiveTicket(t, "fake")
 	conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {origin}}})
 	if conn != nil {
 		_ = conn.CloseNow()

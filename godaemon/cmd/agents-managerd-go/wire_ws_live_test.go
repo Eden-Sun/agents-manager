@@ -27,6 +27,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 const liveWSTestToken = "fixture-ui"
@@ -62,7 +63,7 @@ func newLivePushTest(t *testing.T) *livePushTest {
 	}
 	gate := &liveWSTestGate{}
 	gate.enabled.Store(true)
-	fallback := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: dir, UIToken: token, Gate: gate})
+	fallback := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: dir, UIToken: token, Gate: gate, WSTickets: wsticket.New()})
 	c.rt.Mode = ports.ModeLive
 	if err := wireEventBus(c); err != nil {
 		t.Fatal(err)
@@ -90,7 +91,7 @@ func (f *livePushTest) dial(t *testing.T, since uint64) *websocket.Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
-	q := url.Values{"token": {liveWSTestToken}, "since": {fmt.Sprint(since)}}
+	q := url.Values{"ticket": {mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS})}, "since": {fmt.Sprint(since)}}
 	conn, resp, err := websocket.Dial(ctx, f.srv.URL+"/ws?"+q.Encode(), nil)
 	if err != nil {
 		t.Fatalf("live WebSocket handshake: %v", err)
@@ -248,7 +249,7 @@ func TestLiveWSDisconnectsBothClientsWhenTheSessionChanges(t *testing.T) {
 			if tc.name == "db_file" || tc.name == "db_pool" {
 				ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 				defer cancel()
-				conn, resp, err := websocket.Dial(ctx, f.srv.URL+"/ws?token="+liveWSTestToken, nil)
+				conn, resp, err := websocket.Dial(ctx, f.srv.URL+"/ws?ticket="+mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS}), nil)
 				if conn != nil {
 					conn.CloseNow()
 				}
@@ -333,15 +334,11 @@ func TestShadowWSBringsUpItsOwnBusWithoutOutboundCalls(t *testing.T) {
 	t.Cleanup(func() { c.shutdown(nil) })
 	srv := httptest.NewServer(shadowHandler(fstest.MapFS{}, c.state.Startup.IsReady))
 	t.Cleanup(srv.Close)
-	token, err := deps.Current().UIToken.Current()
-	if err != nil {
-		t.Fatal(err)
-	}
 	seq, err := c.rt.EventSink.Emit(t.Context(), ports.EventEnvelope{Kind: eventbus.KindProjectChanged, PayloadJSON: `{"n":1}`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := url.Values{"token": {token}, "since": {fmt.Sprint(seq - 1)}}
+	q := url.Values{"ticket": {mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS})}, "since": {fmt.Sprint(seq - 1)}}
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, srv.URL+"/ws?"+q.Encode(), nil)

@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -141,21 +140,15 @@ func (h *Handler) enterSession(w http.ResponseWriter, r *http.Request, token str
 }
 
 func (h *Handler) socketToken(query map[string]string, bind wsticket.Binding) (string, bool) {
-	if presented := query["ticket"]; presented != "" {
-		if h.o.Tickets == nil {
-			return "", false
-		}
-		tk, ok := h.o.Tickets.Redeem(presented, bind)
-		if !ok || !h.tokenOK(tk.Token) {
-			return "", false
-		}
-		return tk.Token, true
+	presented := query["ticket"]
+	if presented == "" || h.o.Tickets == nil {
+		return "", false
 	}
-	if presented := query["token"]; presented != "" && h.tokenOK(presented) {
-		slog.Warn("ws: legacy ?token= authentication accepted for one release; clients should migrate to tickets")
-		return presented, true
+	tk, ok := h.o.Tickets.Redeem(presented, bind)
+	if !ok || !h.tokenOK(tk.Token) {
+		return "", false
 	}
-	return "", false
+	return tk.Token, true
 }
 
 func (h *Handler) tokenOK(presented string) bool {

@@ -16,10 +16,10 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 	"github.com/coder/websocket"
 )
 
@@ -214,14 +214,11 @@ func TestLiveChildRoutes(t *testing.T) {
 	t.Run("shell", func(t *testing.T) {
 		s := httptest.NewServer(e.h)
 		defer s.Close()
-		ui, err := deps.Current().UIToken.Current()
-		if err != nil {
-			t.Fatal(err)
-		}
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		for _, h := range []http.Header{e.proof, nil} {
-			ws, res, err := websocket.Dial(ctx, s.URL+"/api/hosts/local/shells/w1:p1/stream?token="+url.QueryEscape(ui), &websocket.DialOptions{HTTPHeader: h})
+			ticket := mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeShell, Host: "local", PaneID: "w1:p1"})
+			ws, res, err := websocket.Dial(ctx, s.URL+"/api/hosts/local/shells/w1:p1/stream?ticket="+url.QueryEscape(ticket), &websocket.DialOptions{HTTPHeader: h})
 			if ws != nil {
 				ws.CloseNow()
 			}

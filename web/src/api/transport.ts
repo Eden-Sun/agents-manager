@@ -314,8 +314,8 @@ export class HttpTransport implements Transport {
     return { blob: await res.blob(), headers: res.headers }
   }
 
-  private async mintTicket(body: StreamTicketBody): Promise<string> {
-    const res = (await this.request('POST', '/ws-tickets', body)) as { ticket?: unknown }
+  private async mintTicket(body: StreamTicketBody, signal?: AbortSignal): Promise<string> {
+    const res = (await this.request('POST', '/ws-tickets', body, signal)) as { ticket?: unknown }
     if (!res || typeof res.ticket !== 'string' || !res.ticket) throw new Error('ws ticket mint failed')
     return res.ticket
   }
@@ -367,6 +367,7 @@ export class HttpTransport implements Transport {
   }
 
   openSocket(handlers: SocketHandlers, liveness: LivenessDeps = realLivenessDeps): () => void {
+    const timers = this.opts.timers ?? realTimers
     let closed = false
     let lastActive = liveness.now()
     let connectingSince = liveness.now()
@@ -377,6 +378,7 @@ export class HttpTransport implements Transport {
     let lastTokenRefresh = Number.NEGATIVE_INFINITY
     let sock: WebSocket | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
+    let mintCtl: AbortController | null = null
 
     let connectSeq = 0
     const scheduleReconnect = () => {
@@ -400,6 +402,10 @@ export class HttpTransport implements Transport {
     const connect = () => {
       if (closed) return
       connectingSince = liveness.now()
+      if (mintCtl) {
+        mintCtl.abort()
+        mintCtl = null
+      }
       if (sock) {
         const old = sock
         sock = null
@@ -414,24 +420,23 @@ export class HttpTransport implements Transport {
       void mintForConnect(mySeq)
     }
     const mintForConnect = async (mySeq: number) => {
+      const ctl = new AbortController()
+      mintCtl = ctl
+      const mintTimer = timers.setTimeout(() => ctl.abort(), CONNECT_TIMEOUT_MS)
       let ticket: string
-      let mintTimer: ReturnType<typeof setTimeout> | undefined
       try {
-        ticket = await Promise.race([
-          this.mintTicket({ purpose: 'ws' }),
-          new Promise<never>((_, reject) => {
-            mintTimer = setTimeout(() => reject(new Error('ws ticket timeout')), CONNECT_TIMEOUT_MS)
-          }),
-        ])
+        ticket = await this.mintTicket({ purpose: 'ws' }, ctl.signal)
       } catch {
-        if (mintTimer) clearTimeout(mintTimer)
+        if (mintCtl === ctl) mintCtl = null
         if (closed || mySeq !== connectSeq) return
         handlers.onStatus('closed')
         failsBeforeOpen += 1
         scheduleReconnect()
         return
+      } finally {
+        timers.clearTimeout(mintTimer)
       }
-      if (mintTimer) clearTimeout(mintTimer)
+      if (mintCtl === ctl) mintCtl = null
       if (closed || mySeq !== connectSeq || sock) return
       openSocketWithTicket(ticket)
     }
@@ -486,6 +491,7 @@ export class HttpTransport implements Transport {
 
     const retryNow = () => {
       if (closed) return
+      if (mintCtl && liveness.now() - connectingSince < CONNECT_TIMEOUT_MS) return
       if (sock && (sock.readyState === WebSocket.OPEN || sock.readyState === WebSocket.CONNECTING)) return
       if (timer) {
         clearTimeout(timer)
@@ -531,6 +537,8 @@ export class HttpTransport implements Transport {
       window.removeEventListener('focus', resume)
       document.removeEventListener('visibilitychange', onVisible)
       if (timer) clearTimeout(timer)
+      mintCtl?.abort()
+      mintCtl = null
       sock?.close()
     }
   }
