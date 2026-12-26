@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -214,10 +215,14 @@ func (m *macHosts) Tunnel(ctx context.Context, host, socket string) (voicecall.M
 	if !ok {
 		return nil, fmt.Errorf("host %s is not configured", host)
 	}
-	dir := hosts.ShortDir(m.c.rt.RuntimeMeta.Instance(), m.c.rt.RuntimeMeta.Isolated())
+	return openCallTunnel(ctx, m.tunnels, entry.Cfg, hosts.ShortDir(m.c.rt.RuntimeMeta.Instance(), m.c.rt.RuntimeMeta.Isolated()), host, socket)
+}
+
+func openCallTunnel(ctx context.Context, ssh ports.SSHPort, cfg hosts.HostCfg, dir, host, socket string) (voicecall.MacTunnel, error) {
 	if err := hosts.EnsurePrivateDir(dir); err != nil {
 		return nil, err
 	}
+	sweepCallTunnels(dir)
 	id := make([]byte, 8)
 	if _, err := rand.Read(id); err != nil {
 		return nil, err
@@ -226,11 +231,57 @@ func (m *macHosts) Tunnel(ctx context.Context, host, socket string) (voicecall.M
 	if len(path) > callMacSockMax || strings.Contains(socket, ":") {
 		return nil, errors.New("the call socket's path cannot be forwarded")
 	}
-	master, err := m.tunnels.StartMaster(ctx, host, callTunnelArgs(entry.Cfg, path, socket))
+	master, err := ssh.StartMaster(ctx, host, callTunnelArgs(cfg, path, socket))
 	if err != nil {
 		return nil, err
 	}
 	return &macTunnel{path: path, master: master}, nil
+}
+
+func (m *macHosts) sweepTunnels() {
+	sweepCallTunnels(hosts.ShortDir(m.c.rt.RuntimeMeta.Instance(), m.c.rt.RuntimeMeta.Isolated()))
+}
+
+func sweepCallTunnels(dir string) {
+	left, _ := filepath.Glob(filepath.Join(dir, "call-*.sock"))
+	if len(left) == 0 {
+		return
+	}
+	procs, _ := os.ReadDir("/proc")
+	for _, p := range procs {
+		pid, err := strconv.Atoi(p.Name())
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join("/proc", p.Name(), "cmdline"))
+		if err != nil || !isCallTunnel(strings.Split(string(raw), "\x00"), left) {
+			continue
+		}
+		if proc, err := os.FindProcess(pid); err == nil {
+			slog.Info("voice call: stopping a call tunnel left by an earlier daemon", "pid", pid)
+			_ = proc.Kill()
+		}
+	}
+	for _, sock := range left {
+		_ = os.Remove(sock)
+	}
+}
+
+func isCallTunnel(args, sockets []string) bool {
+	if len(args) == 0 || filepath.Base(args[0]) != "ssh" {
+		return false
+	}
+	for i, a := range args[:len(args)-1] {
+		if a != "-L" {
+			continue
+		}
+		for _, sock := range sockets {
+			if strings.HasPrefix(args[i+1], sock+":") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func callTunnelArgs(cfg hosts.HostCfg, local, remote string) []string {
@@ -325,6 +376,7 @@ func (m *macHosts) learn(ctx context.Context) (changed []string) {
 func (c *core) watchCallMacs(ctx context.Context, hosts *macHosts, mac *voicecall.Mac) {
 	t := time.NewTicker(callMacTick)
 	defer t.Stop()
+	hosts.sweepTunnels()
 	for ctx.Err() == nil {
 		mac.Recover(ctx)
 		for _, host := range hosts.learn(ctx) {

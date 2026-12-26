@@ -196,3 +196,33 @@ func TestTheMacSideOfACallOverRealSSH(t *testing.T) {
 		t.Error("the helper's workspace is still open")
 	}
 }
+
+func TestOnlyALeftoverCallTunnelIsSwept(t *testing.T) {
+	left := []string{"/run/x/call-aa.sock"}
+	tunnel := callTunnelArgs(hosts.HostCfg{SSH: "u@h"}, "/run/x/call-aa.sock", "/r/a.sock")
+	for name, c := range map[string]struct {
+		args []string
+		want bool
+	}{
+		"the leftover tunnel":       {append([]string{"/usr/bin/ssh"}, tunnel...), true},
+		"another call's tunnel":     {append([]string{"ssh"}, callTunnelArgs(hosts.HostCfg{SSH: "u@h"}, "/run/x/call-bb.sock", "/r/a.sock")...), false},
+		"the host's own connection": {[]string{"ssh", "-N", "-M", "-S", "/run/x/h.ctl", "-L", "/run/x/h.sock:/r/herdr.sock", "u@h"}, false},
+		"a longer socket name":      {[]string{"ssh", "-L", "/run/x/call-aa.sock2:/r", "u@h"}, false},
+		"not ssh":                   {append([]string{"cat"}, tunnel...), false},
+		"the path as plain text":    {[]string{"ssh", "u@h", "/run/x/call-aa.sock:/r/a.sock"}, false},
+		"nothing":                   {nil, false},
+	} {
+		if got := isCallTunnel(c.args, left); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "call-cc.sock")
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sweepCallTunnels(dir)
+	if _, err := os.Lstat(sock); !os.IsNotExist(err) {
+		t.Error("the leftover socket is still there")
+	}
+}
