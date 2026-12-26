@@ -32,6 +32,15 @@ export function remainingLabel(secs: number): string {
   return t('剩 {n} 天', { n: Math.ceil(secs / 86400) })
 }
 
+export function remainingLabelShort(secs: number): string {
+  if (!Number.isFinite(secs) || secs <= 0) return t('即將清除')
+  const mins = Math.ceil(secs / 60)
+  if (mins <= 60) return t('{n} 分', { n: mins })
+  const hours = Math.ceil(secs / 3600)
+  if (hours < 48) return t('{n} 時', { n: hours })
+  return t('{n} 天', { n: Math.ceil(secs / 86400) })
+}
+
 export function downloadFailure(name: string, e: unknown, kept = false): { text: string; gone: boolean } {
   const plain = (text: string) => ({ text, gone: false })
   if (!(e instanceof ApiError)) return plain(t('下載「{name}」失敗：{reason}', { name, reason: e instanceof Error ? e.message : String(e) }))
