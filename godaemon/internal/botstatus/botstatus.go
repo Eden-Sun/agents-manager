@@ -44,9 +44,12 @@ type Deps struct {
 	Hosts      ports.HostRuntime
 	Events     Emitter
 	Turbo      TurboView
+	VoiceCall  VoiceCallView
 }
 
 type TurboView func(ctx context.Context, bot db.Bot, run *db.Run) (effectiveModel, state any)
+
+type VoiceCallView func(ctx context.Context, bot db.Bot, host string) (call any, known bool)
 
 type Projector struct {
 	d Deps
@@ -117,6 +120,11 @@ func (p *Projector) Payload(ctx context.Context, botID ports.BotID) (map[string]
 	}
 	if p.d.Turbo != nil {
 		out["effective_model"], out["turbo"] = p.d.Turbo(ctx, bot, r.run)
+	}
+	if p.d.VoiceCall != nil {
+		if call, known := p.d.VoiceCall(ctx, bot, r.host); known {
+			out["voice_call"] = call
+		}
 	}
 	return out, true, nil
 }

@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 )
 
 func ReadToolState(claudeDir string) ToolState {
@@ -11,10 +14,10 @@ func ReadToolState(claudeDir string) ToolState {
 	if err != nil {
 		return ToolsUnknown
 	}
-	return ParseToolState(raw)
+	return parseToolState(raw)
 }
 
-func ParseToolState(raw []byte) ToolState {
+func parseToolState(raw []byte) ToolState {
 	var saved struct {
 		WhileLocked bool `json:"voiceRequestsWhileLocked"`
 	}
@@ -25,4 +28,19 @@ func ParseToolState(raw []byte) ToolState {
 		return ToolsAllowed
 	}
 	return ToolsBlocked
+}
+
+func ToolStateScript(file string) string {
+	f := hosts.SHQuote(file)
+	return "[ -r " + f + " ] || exit 1\nif grep -Eq '\"voiceRequestsWhileLocked\"[[:space:]]*:[[:space:]]*true' " + f + "; then echo allowed; else echo blocked; fi\n"
+}
+
+func ToolStateOf(answer string) ToolState {
+	switch strings.TrimSpace(answer) {
+	case "allowed":
+		return ToolsAllowed
+	case "blocked":
+		return ToolsBlocked
+	}
+	return ToolsUnknown
 }

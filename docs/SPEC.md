@@ -5185,7 +5185,7 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率限制（持續 55 格／秒，允許最多 1000 格＝20 秒突發以容忍網路或裝置卡頓後一次湧入，進 ring 後仍只留最新 200 ms）就結束通話，並記下原因（`wrong_frame_size` 含長度或 `too_many_frames`，不寫音訊內容）。
 - **語音不能回答權限確認**：通話中出現權限或確認對話框只通知手機（`attention`），要到 bot 畫面按。
 - **通話中 bot 畫面只有使用者能碰**：那顆 bot 正在通話時，AG Man 不自動確認 Dangerous rm（留給使用者）；別的 bot 的 `answer-prompt` 回 409 `voice_call`；任何 bot 透過 pane API 對那顆 bot 的 pane（依 pane 的擁有者判斷）送鍵或操作回 403 `voice_call_pane_forbidden`。使用者自己的操作不受影響。權限問題的選項在 2.1.358 是「Yes, and switch to auto mode」（Bash）與「Yes, and switch to accept edits … (shift+tab)」（檔案），問題出現時通話狀態列仍在最下面一行。
-- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`）的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
+- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`）的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。Mac 上的 bot 在那台 Mac 上用 `grep` 查這一個鍵，不把整份檔案（可能好幾 MB）傳回來；讀不到就不通知。
 - **舊版留下的 `voice-call/phone.json`**：以前撥號會把 bot 重啟到另一個登入（電話模式），那套已移除。開機時若還有這個檔，把它記的那顆 bot 接回原本的對話正常重啟一次，然後刪檔：等它閒置、沒有背景工作、輸入框是空的才重啟，最多等 10 分鐘，等不到就只寫 log 並刪檔。重啟前先在檔裡記 `leaving`，所以 daemon 在任何一步重啟都不會重複：已經在別的 run 上就只刪檔，使用者自己停掉的保持停著。讀不懂的檔只寫 log 後刪掉。除此之外沒有任何自動重啟。`~/.claude-voice` 不再使用，daemon 不讀也不刪它。
 
 ### 16e.1 遠端 Mac 上的 bot（使用者 2026-12-26）
@@ -5205,6 +5205,7 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **對真的 Mac 驗證**：`cmd/agents-managerd-go` 的 `TestVoiceCallOnARealMac` 預設略過；設 `AGM_CALL_MAC_SSH`（ssh 目標）與 `AGM_CALL_MAC_MODE`（`setup`／`probe`／`normal`／`cut`／`kill`／`recover`／`teardown`）才跑。它不起 daemon：用真的主機連線（hostauth、hostexec、hosts/mgr，以共用主機模式連上既有的 Herdr session，不動 server）、真的通道與 `voicecall` 撥號流程，對自己開的 workspace 裡一顆拋棄式 Claude Code 打電話；其餘變數見測試檔。讀 bot 畫面走既有連線上的 Herdr 呼叫（實測每次約 4–7 ms，不另開 ssh），所以撥號期間 100 ms 的輪詢在 Mac 上沿用。
 - **小程式自己當掉或 workspace 被關**：換麥克風之前它先把原本的裝置寫進 Mac 上的 `~/.config/agents-manager/voice-call/saved-input.json`，並另起一個脫離終端機的看守行程；小程式不在了，看守行程等 Claude 停止錄音後換回麥克風，它不按任何鍵。daemon 確認 Claude 已掛斷、小程式卻一直不退時，就是關掉那個 workspace 交給看守行程。
 - **重建小程式**：`machelper/build.sh` 在 Apple 晶片的 Mac 上用固定的 Swift 版本建置並以固定識別碼簽章，`--check` 逐位元比對已提交的執行檔；`SHA256SUMS` 記原始碼與執行檔的雜湊，Go 測試核對兩者與內嵌的 build id，改了 Swift 沒重建就會失敗。`testclient.py` 是不經 daemon 的手動測試端。
+- **Mac 沒連線**：`voice_call` 變成 `ready:false`／`mac_host_offline`，斷線與連回時隨 `bot_status` 推給開著的網頁；這時撥號直接回 `mac_host_offline`，不管上一通是否還沒收尾。查不到那台 Mac 的 Herdr socket 時不開小程式的 workspace（開了就沒辦法從 AG Man 的 pane 清單藏起來）。
 - **daemon 怎麼知道主機是 Mac**：主機連上後跑一次 `uname -s`，每次連線設定改變重查；還沒查到之前 `voice_call` 是 `null`。
 - 「Voice requests while locked」一樣只讀那台 Mac 上 bot 自己的 `.claude.json`，不改它。
 

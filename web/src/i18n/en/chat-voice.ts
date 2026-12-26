@@ -113,6 +113,7 @@ export default {
   '這台 Mac 是 Intel 處理器，語音通話只支援 Apple 晶片的 Mac。': 'This Mac has an Intel processor; voice calls work only on Macs with Apple silicon.',
   'Mac 上的通話程式沒有啟動成功，Bot 照常運作。可以再撥一次；一直失敗請看 daemon 的紀錄。':
     'The call helper did not start on the Mac; the Bot keeps working as before. You can call again; if it keeps failing, check the daemon log.',
+  'Mac 目前沒有連線': 'Mac not connected',
   '這顆 Bot 所在的 Mac 目前沒有連線，連上之後再撥。': "This Bot's Mac is not connected right now; call again once it is.",
   '這台 Mac 還沒有安裝 BlackHole 2ch（把手機聲音送給 Claude 的虛擬音訊裝置）。請在那台 Mac 的終端機執行下面兩行，再重撥：':
     'BlackHole 2ch is not installed on this Mac (the virtual audio device that brings your voice to Claude). Run these two lines in a terminal on that Mac, then call again:',

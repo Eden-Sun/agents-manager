@@ -84,7 +84,27 @@ func (s apiStateSources) VoiceCall(_ context.Context, bot db.Bot, host string, s
 	if host == tools.LocalHost && !h.ready() {
 		return map[string]any{"ready": false, "reason": voicecall.RefuseNoAudio}
 	}
+	if host != tools.LocalHost {
+		if up, _ := h.macs.Known(host); !up {
+			return map[string]any{"ready": false, "reason": voicecall.RefuseMacOffline}
+		}
+	}
 	return map[string]any{"ready": true, "reason": nil}
+}
+
+func (c *core) voiceCallView(ctx context.Context, bot db.Bot, host string) (call any, known bool) {
+	var shared bool
+	err := c.store.Read(func(q db.CoreConn) (err error) {
+		shared, err = db.IsShareBot(ctx, q, bot.ID)
+		return err
+	})
+	if err != nil {
+		return nil, false
+	}
+	if v := (apiStateSources{c: c}).VoiceCall(ctx, bot, host, shared); v != nil {
+		return v, true
+	}
+	return nil, true
 }
 
 func (h *callHost) load(ctx context.Context, id string) (bot *db.Bot, project *db.Project, run *db.Run, shared bool, err error) {
@@ -179,13 +199,13 @@ func (h *callHost) StartAgain(ctx context.Context, id, session string) error {
 }
 
 func (b voiceCallBots) Process(ctx context.Context, id, runID string) (voicecall.Process, error) {
+	if host, err := b.c.callHost.hostOf(ctx, id); err == nil && host != tools.LocalHost {
+		if up, _ := b.c.callHost.macs.Known(host); !up {
+			return voicecall.Process{}, &voicecall.Refusal{Reason: voicecall.RefuseMacOffline}
+		}
+	}
 	pane, bot, run, err := b.pane(ctx, id, runID)
 	if err != nil {
-		if host, herr := b.c.callHost.hostOf(ctx, id); herr == nil && host != tools.LocalHost {
-			if up, _ := b.c.callHost.macs.Known(host); !up {
-				return voicecall.Process{}, &voicecall.Refusal{Reason: voicecall.RefuseMacOffline}
-			}
-		}
 		return voicecall.Process{}, err
 	}
 	procs, err := pane.herdr.PaneProcessInfo(ctx, pane.fence, pane.session, *run.PaneID)

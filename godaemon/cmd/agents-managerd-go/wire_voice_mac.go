@@ -26,16 +26,15 @@ import (
 )
 
 const (
-	callMacTick     = 10 * time.Second
-	callMacExec     = 20 * time.Second
-	callMacLabel    = "am-voice-call"
-	callMacEnter    = 200 * time.Millisecond
-	callMacForward  = 12 * time.Second
-	callMacPoll     = 50 * time.Millisecond
-	callMacSockMax  = 100
-	claudeConfigMax = 32 << 20
-	callMacKernel   = "Darwin"
-	callMacMask     = "0177"
+	callMacTick    = 10 * time.Second
+	callMacExec    = 20 * time.Second
+	callMacLabel   = "am-voice-call"
+	callMacEnter   = 200 * time.Millisecond
+	callMacForward = 12 * time.Second
+	callMacPoll    = 50 * time.Millisecond
+	callMacSockMax = 100
+	callMacKernel  = "Darwin"
+	callMacMask    = "0177"
 )
 
 type callAudioByHost struct {
@@ -148,19 +147,24 @@ func (m *macHosts) OpenPane(ctx context.Context, host string) (workspace, pane s
 	if err != nil {
 		return "", "", err
 	}
+	socket, err := m.c.rt.HerdrPort.ProbeSocket(ctx, fence, session)
+	if err == nil && socket == "" {
+		err = fmt.Errorf("the Herdr socket of host %s is not known", host)
+	}
+	if err != nil {
+		return "", "", err
+	}
 	ws, p, err := m.c.rt.HerdrPort.WorkspaceCreate(ctx, fence, session, home, callMacLabel, nil)
 	if err != nil {
 		return "", "", err
 	}
-	if socket, err := m.c.rt.HerdrPort.ProbeSocket(ctx, fence, session); err == nil && socket != "" {
-		release := m.c.lcPoll.probes.Register(ctx, socket, ws.ID)
-		m.mu.Lock()
-		if m.hidden == nil {
-			m.hidden = map[string]func(){}
-		}
-		m.hidden[host+"\x00"+ws.ID] = release
-		m.mu.Unlock()
+	release := m.c.lcPoll.probes.Register(ctx, socket, ws.ID)
+	m.mu.Lock()
+	if m.hidden == nil {
+		m.hidden = map[string]func(){}
 	}
+	m.hidden[host+"\x00"+ws.ID] = release
+	m.mu.Unlock()
 	return ws.ID, p.ID, nil
 }
 
@@ -423,11 +427,11 @@ func (m *macHosts) toolState(ctx context.Context, bot db.Bot, fence ports.HostFe
 	if dir == "" {
 		dir = home
 	}
-	raw, err := m.c.rt.HostExec.ReadFile(ctx, fence, dir+"/.claude.json", claudeConfigMax)
-	if err != nil {
+	code, out, err := m.Exec(ctx, fence.HostID, voicecall.ToolStateScript(dir+"/.claude.json"), nil)
+	if err != nil || code != 0 {
 		return voicecall.ToolsUnknown
 	}
-	return voicecall.ParseToolState(raw)
+	return voicecall.ToolStateOf(out)
 }
 
 func (m *macHosts) learn(ctx context.Context) (changed []string) {

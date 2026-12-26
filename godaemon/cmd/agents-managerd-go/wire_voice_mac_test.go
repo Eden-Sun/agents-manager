@@ -36,8 +36,8 @@ func TestABotOnAMacCanBeCalledWithoutAnyLaunchChange(t *testing.T) {
 	state := func(b db.Bot, host string, shared bool) map[string]any {
 		return apiStateSources{e.c}.VoiceCall(context.Background(), b, host, shared)
 	}
-	if got := state(bot, "m4p", false); got["ready"] != true || got["reason"] != nil {
-		t.Errorf("a bot on a Mac: %v", got)
+	if got := state(bot, "m4p", false); got["ready"] != false || got["reason"] != voicecall.RefuseMacOffline {
+		t.Errorf("a bot on a Mac that is not connected: %v", got)
 	}
 	if env := h.launchEnv(bot, "m4p"); env != nil {
 		t.Errorf("a bot on a Mac is started with %v", env)

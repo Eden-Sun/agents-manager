@@ -120,6 +120,11 @@ export function phoneNotReadyCopy(reason: string | null, t: TFn): { title: strin
         title: t('主機不支援語音通話音訊'),
         body: t('這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。'),
       }
+    case 'mac_host_offline':
+      return {
+        title: t('Mac 目前沒有連線'),
+        body: voiceCallEndedMessage(reason, t),
+      }
     default:
       return {
         title: t('語音通話目前無法使用'),

@@ -238,9 +238,6 @@ func (c *Call) finish(end ending) {
 }
 
 func (c *Call) live(ctx context.Context) (end ending) {
-	if !c.s.settle(ctx) {
-		return ending{reason: RefuseEnding}
-	}
 	bot, err := c.s.Bots.Bot(ctx, c.BotID)
 	switch {
 	case err != nil:
@@ -261,6 +258,9 @@ func (c *Call) live(ctx context.Context) (end ending) {
 		return ending{reason: EndRefused, detail: err.Error()}
 	case !proc.Audio:
 		return ending{reason: RefuseRestart}
+	}
+	if !c.s.settle(ctx) {
+		return ending{reason: RefuseEnding}
 	}
 	c.trace.mark(stepChecks)
 	c.mu.Lock()

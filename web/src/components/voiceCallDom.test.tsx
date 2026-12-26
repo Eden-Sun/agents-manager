@@ -116,6 +116,25 @@ test('主機沒有音訊時按鈕仍可見，按下去只說明原因，沒有�
   assert.equal(reqs.length, 0)
 })
 
+test('Mac 沒連線時通話鈕說明原因；bot_status 說連回來了就能撥，說明自己關掉', async () => {
+  fakeApi(() => undefined)
+  useStore.setState({ bots: [bot('b1', 'mac-bot', { ready: false, reason: 'mac_host_offline' })] } as never)
+  const root = await mount(
+    <div>
+      <VoiceCallButton botId="b1" />
+      <VoiceCallOverlay />
+    </div>,
+  )
+  await click(root.querySelector<HTMLButtonElement>('.voice-call-trigger')!)
+  await settle()
+  assert.match(root.querySelector('[data-k="phone-not-ready-dialog"]')?.textContent ?? '', /Mac 目前沒有連線.*連上之後再撥/)
+  await act(async () => {
+    useStore.setState({ bots: [bot('b1', 'mac-bot', READY_PHONE)] } as never)
+  })
+  assert.equal(root.querySelector('[data-k="phone-not-ready-dialog"]'), null)
+  assert.equal(root.querySelector('.voice-call-trigger.not-ready'), null)
+})
+
 test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、attention 不自動核准並可切回畫面、reconnecting 與 ended', async () => {
   useStore.setState({
     bots: [bot('b1', 'voice-bot', READY_PHONE), bot('b2', 'other-bot', null)],
