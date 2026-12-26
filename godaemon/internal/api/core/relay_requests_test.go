@@ -48,6 +48,11 @@ func TestActivePhaseFollowsTheTargetLampAndTurnQueue(t *testing.T) {
 		want        string
 	}{
 		{"pending", nil, nil, false, "queued"},
+		{"pending", s("queued"), s("working"), false, "queued"},
+		{"pending", s("in_flight"), s("working"), false, "running"},
+		{"pending", s("in_flight"), s("idle"), false, "running"},
+		{"pending", s("in_flight"), nil, false, "running"},
+		{"pending", s("in_flight"), s("blocked"), false, "blocked"},
 		{"delivered", s("queued"), s("idle"), false, "queued"},
 		{"delivered", s("queued"), s("blocked"), false, "queued"},
 		{"delivered", s("in_flight"), s("blocked"), false, "blocked"},

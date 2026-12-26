@@ -290,3 +290,64 @@ test('背景超過 1 小時：標示可能卡住（警示樣式），收合列�
   assert.match(row.textContent ?? '', /1 小時 15 分/)
 })
 
+test('同顆 bot 執行中＋排隊中併成一塊：背景只算一次，排隊的列在小字行', async () => {
+  setup({
+    items: [
+      worker({ id: 'r1', to_bot_id: 'w1', phase: 'running', title: '正在處理的第一個請求', created_at: ago(52), work_started_at: ago(52) }),
+      worker({ id: 'r2', to_bot_id: 'w1', phase: 'queued', title: '排隊等它的第二個請求', state: 'pending', created_at: ago(3), work_started_at: null }),
+    ],
+  })
+  useStore.setState({ runs: { w1: bgRun() } } as never)
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.match(summary(el) ?? '', /使用中 1 · hai-H-clau-2 · 52 分 · 排隊 1 · 背景 1/, '收合列以 bot 計數，背景只算一份')
+  await click(el.querySelector('.aw-summary')!)
+  const rows = [...el.querySelectorAll<HTMLElement>('.aw-row')]
+  assert.equal(rows.length, 1, '同一顆 bot 只有一列')
+  assert.equal(rows[0].querySelectorAll('.aw-bgbadge').length, 1, '背景徽章只出現一次')
+  assert.equal(rows[0].querySelectorAll('.aw-bg-task').length, 1, '背景清單只出現一次')
+  const sub = rows[0].querySelector('.aw-sub')!
+  assert.ok(sub, '排隊的請求是縮排小字行')
+  assert.match(sub.textContent ?? '', /排隊/)
+  assert.match(sub.textContent ?? '', /排隊等它的第二個請求/)
+  assert.match(sub.textContent ?? '', /3 分/)
+  const jump = rows[0].querySelector<HTMLButtonElement>('.aw-jump')!
+  assert.match(jump.getAttribute('aria-label') ?? '', /排隊等它的第二個請求/, 'aria-label 也讀得到排隊的那筆')
+  await click(jump)
+  assert.equal(useStore.getState().selectedBotId, 'w1', '點整塊跳到那顆 bot')
+})
+
+test('同顆 bot 兩筆排隊：第一行是最久那筆，另一筆在小字行', async () => {
+  setup({
+    items: [
+      worker({ id: 'q1', to_bot_id: 'w1', phase: 'queued', title: '先排的那一筆', state: 'pending', created_at: ago(20), work_started_at: null }),
+      worker({ id: 'q2', to_bot_id: 'w1', phase: 'queued', title: '後排的那一筆', state: 'pending', created_at: ago(8), work_started_at: null }),
+    ],
+  })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  assert.match(summary(el) ?? '', /使用中 1 · .* · 排隊 2/)
+  await click(el.querySelector('.aw-summary')!)
+  const rows = [...el.querySelectorAll<HTMLElement>('.aw-row')]
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].querySelector('.aw-phase')?.textContent, '排隊中')
+  assert.equal(rows[0].querySelector('.aw-title')?.textContent, '先排的那一筆')
+  assert.match(rows[0].querySelector('.aw-sub')?.textContent ?? '', /後排的那一筆/)
+})
+
+test('同顆 bot 等回答＋排隊：等回答當第一行，排隊的在小字行', async () => {
+  setup({
+    items: [
+      worker({ id: 'b1', to_bot_id: 'w2', phase: 'blocked', title: '等回答的那一棒', created_at: ago(12), work_started_at: ago(12) }),
+      worker({ id: 'q1', to_bot_id: 'w2', phase: 'queued', title: '它後面排的那一筆', state: 'pending', created_at: ago(4), work_started_at: null }),
+    ],
+  })
+  const el = await mount(<ActiveWorkers botId="m1" />)
+  await settle(5)
+  await click(el.querySelector('.aw-summary')!)
+  const rows = [...el.querySelectorAll<HTMLElement>('.aw-row')]
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].querySelector('.aw-phase')?.textContent, '等回答')
+  assert.match(rows[0].querySelector('.aw-sub')?.textContent ?? '', /排隊/)
+  assert.match(rows[0].querySelector('.aw-sub')?.textContent ?? '', /它後面排的那一筆/)
+})

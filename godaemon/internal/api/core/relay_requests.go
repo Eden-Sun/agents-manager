@@ -54,6 +54,10 @@ func is(s *string, v string) bool { return s != nil && *s == v }
 func activePhase(state string, turnStatus, agentStatus *string, waiting bool) *string {
 	var p string
 	switch {
+	case state == "pending" && is(turnStatus, "in_flight") && is(agentStatus, "blocked"):
+		p = "blocked"
+	case state == "pending" && is(turnStatus, "in_flight"):
+		p = "running"
 	case state == "pending":
 		p = "queued"
 	case state == "delivered" && is(turnStatus, "queued"):

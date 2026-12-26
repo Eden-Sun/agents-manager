@@ -99,14 +99,35 @@ export function ActiveWorkers({ botId }: { botId: string }) {
 
   const items = loaded && loaded.botId === botId ? loaded.items : []
   const own: BackgroundGroup | null = waiting ? null : backgroundGroupOf(runs[botId])
-  const workers = items.map((w) => ({ w, bg: backgroundGroupOf(runs[w.to_bot_id]) }))
-  if (workers.length === 0 && !own) return null
+  if (items.length === 0 && !own) return null
 
-  const sorted = [...workers].sort((a, b) => RANK[a.w.phase] - RANK[b.w.phase] || sinceOf(a.w) - sinceOf(b.w))
+  interface Block { key: string; primary: ActiveWorker; subs: ActiveWorker[]; bg: BackgroundGroup | null; clusterRow: boolean }
+  const byRankSince = (a: ActiveWorker, b: ActiveWorker) => RANK[a.phase] - RANK[b.phase] || sinceOf(a) - sinceOf(b)
+  const blocks: Block[] = []
+  const byBot = new Map<string, Block>()
+  for (const w of items) {
+    const clusterRow = w.phase === 'queued' && w.cluster !== null
+    if (clusterRow) {
+      blocks.push({ key: w.id, primary: w, subs: [], bg: backgroundGroupOf(runs[w.to_bot_id]), clusterRow: true })
+      continue
+    }
+    let block = byBot.get(w.to_bot_id)
+    if (!block) {
+      block = { key: w.to_bot_id, primary: w, subs: [], bg: backgroundGroupOf(runs[w.to_bot_id]), clusterRow: false }
+      byBot.set(w.to_bot_id, block)
+      blocks.push(block)
+      continue
+    }
+    const all = [block.primary, ...block.subs, w].sort(byRankSince)
+    block.primary = all[0]
+    block.subs = all.slice(1).sort((a, b) => sinceOf(a) - sinceOf(b))
+  }
+  const sorted = [...blocks].sort((a, b) => byRankSince(a.primary, b.primary))
   const oldest = items.length > 0 ? items.reduce((a, b) => (sinceOf(b) < sinceOf(a) ? b : a)) : null
   const queued = items.filter((w) => w.phase === 'queued').length
   const blocked = items.filter((w) => w.phase === 'blocked').length
-  const bgTotal = (own?.n ?? 0) + workers.reduce((sum, x) => sum + (x.bg?.n ?? 0), 0)
+  const bgBotIds = new Set(blocks.map((b) => b.primary.to_bot_id))
+  const bgTotal = (own?.n ?? 0) + [...bgBotIds].reduce((sum, id) => sum + (backgroundGroupOf(runs[id])?.n ?? 0), 0)
   const nameOf = (id: string) => bots.find((b) => b.id === id)?.name ?? id
   const whoOf = (w: ActiveWorker) => (w.phase === 'queued' && w.cluster !== null ? t('{name} 群集', { name: w.cluster }) : nameOf(w.to_bot_id))
   const phaseLabel = (p: ActiveWorkerPhase) => (p === 'queued' ? t('排隊中') : p === 'blocked' ? t('等回答') : t('執行中'))
@@ -115,7 +136,7 @@ export function ActiveWorkers({ botId }: { botId: string }) {
   const summaryOld = (oldestMin !== null && oldestMin >= OLD_MIN) || (ownSinceMin !== null && ownSinceMin >= OLD_MIN)
   const summary = (oldest
     ? [
-        t('使用中 {n}', { n: items.length }),
+        t('使用中 {n}', { n: blocks.length }),
         whoOf(oldest),
         t('{n} 分', { n: oldestMin ?? 0 }),
         queued > 0 ? t('排隊 {n}', { n: queued }) : null,
@@ -170,15 +191,18 @@ export function ActiveWorkers({ botId }: { botId: string }) {
       </button>
       {collapsed ? null : (
         <ul className="aw-list" id={listId}>
-          {sorted.map(({ w, bg }) => {
+          {sorted.map((block) => {
+            const w = block.primary
+            const bg = block.bg
             const since = sinceOf(w)
             const mins = minutesSince(since, now)
             const old = mins >= OLD_MIN
-            const queuedCluster = w.phase === 'queued' && w.cluster !== null
+            const queuedCluster = block.clusterRow
             const who = whoOf(w)
             const timeLabel = t('{n} 分', { n: mins })
             const via = w.origin_from_bot_id !== null && w.from_bot_id !== botId ? t('經 {name} 轉派', { name: nameOf(w.from_bot_id) }) : null
-            const label = [phaseLabel(w.phase), who, via, w.title, timeLabel, old ? t('已超過 {n} 分鐘', { n: OLD_MIN }) : null].filter(Boolean).join(' · ')
+            const subLabel = (q: ActiveWorker) => `${q.phase === 'queued' ? t('排隊') : phaseLabel(q.phase)} ${q.title} ${t('{n} 分', { n: minutesSince(sinceOf(q), now) })}`
+            const label = [phaseLabel(w.phase), who, via, w.title, timeLabel, old ? t('已超過 {n} 分鐘', { n: OLD_MIN }) : null, ...block.subs.map(subLabel)].filter(Boolean).join(' · ')
             const inner = (
               <>
                 <span className={`aw-lamp aw-${w.phase}`} aria-hidden="true" />
@@ -188,10 +212,17 @@ export function ActiveWorkers({ botId }: { botId: string }) {
                 <span className="aw-title" title={w.title}>{w.title}</span>
                 {bg ? <span className={`aw-bgbadge${bg.stuck ? ' aw-stuck' : ''}`}>{t('背景 {n}', { n: bg.n })}</span> : null}
                 <span className={`aw-time${old ? ' aw-old' : ''}`}>{timeLabel}</span>
+                {block.subs.map((q) => (
+                  <span className="aw-sub" key={q.id}>
+                    <span className="aw-sub-tag">{q.phase === 'queued' ? t('排隊') : phaseLabel(q.phase)}</span>
+                    <span className="aw-sub-title" title={q.title}>{q.title}</span>
+                    <span className="aw-time">{t('{n} 分', { n: minutesSince(sinceOf(q), now) })}</span>
+                  </span>
+                ))}
               </>
             )
             return (
-              <li key={w.id} className={`aw-row aw-${w.phase}`}>
+              <li key={block.key} className={`aw-row aw-${w.phase}`}>
                 {queuedCluster ? (
                   <div className="aw-jump aw-static" aria-label={label} title={label}>{inner}</div>
                 ) : (
