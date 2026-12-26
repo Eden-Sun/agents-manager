@@ -258,6 +258,7 @@ func (c *core) retainRunState(ctx context.Context, active []string) {
 	c.livesweep.observer.Retain(ctx, active)
 	c.api.suggest.store.RetainRuns(active)
 	c.lcObs.compacting.RetainRuns(active)
+	c.lcObs.agyCompactions.RetainRuns(active)
 	c.lcTurn.ledger.RetainRuns(active)
 	c.lcSend.send.RetainRuns(active)
 	c.lcPoll.agyBusy.RetainRuns(active)
