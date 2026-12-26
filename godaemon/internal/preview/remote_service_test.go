@@ -1,11 +1,14 @@
 package preview
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 const remoteHost = "m4p"
@@ -361,5 +364,54 @@ func TestPreviewCfgPortAndBaseFollowRust(t *testing.T) {
 		if (want == "") == ok || got != want {
 			t.Errorf("%q → %q %v", raw, got, ok)
 		}
+	}
+}
+
+type stalledScan struct {
+	Env
+	entered, release chan struct{}
+}
+
+func (e stalledScan) ScanServers(context.Context, []string) ([]ViteProc, bool) {
+	close(e.entered)
+	<-e.release
+	return nil, false
+}
+
+func TestStalledRemoteScanDoesNotBlockLocalCleanup(t *testing.T) {
+	r := newRig(t)
+	remote := r.remoteBot(true)
+	local := r.runningBot("local")
+	r.settings.lan.Store(true)
+	body := r.start(local, StartReq{})
+	r.fake.paneListensOn(body["pane_id"].(string), "192.0.2.33", uint16(body["port"].(float64)))
+	r.get(local)
+	e := stalledScan{r.fake, make(chan struct{}), make(chan struct{})}
+	r.svc.d.Envs = gatedPreviewEnvs{e}
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = r.svc.Start(r.ctx, remote, StartReq{}) }()
+	release := sync.OnceFunc(func() { close(e.release) })
+	defer func() { release(); <-done }()
+	select {
+	case <-e.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("scan never started")
+	}
+	r.settings.lan.Store(false)
+	cleaned := make(chan bool, 1)
+	go func() {
+		r.svc.RestrictLocalPreviews(r.ctx)
+		r.fake.unlisten(uint16(body["port"].(float64)))
+		cleaned <- r.svc.StopForBot(r.ctx, local)
+	}()
+	select {
+	case ok := <-cleaned:
+		if !ok || len(r.fake.closedPanes()) != 1 {
+			t.Fatal("local cleanup failed", ok, r.fake.closedPanes(), r.row(local))
+		}
+	case <-time.After(time.Second):
+		t.Error("remote scan blocked local cleanup")
+		release()
+		<-cleaned
 	}
 }

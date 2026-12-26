@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
@@ -77,7 +78,8 @@ type Deps struct {
 
 type Service struct {
 	d           Deps
-	gate        sync.Mutex
+	gate        appstate.KeyedMutex[string]
+	localSpawn  sync.Mutex
 	rechecks    *Rechecks
 	remoteOK    atomic.Bool
 	autoWatch   bool
@@ -471,8 +473,7 @@ func (s *Service) Get(ctx context.Context, botID string) (map[string]any, error)
 }
 
 func (s *Service) refreshedBody(ctx context.Context, botID string) (map[string]any, bool) {
-	s.gate.Lock()
-	defer s.gate.Unlock()
+	defer s.gate.Lock(botID)()
 	r := s.refreshLocked(ctx, botID)
 	live := r != nil && r.status().IsLive()
 	if live && s.autoWatch && !s.d.SnapshotOnly {
@@ -507,6 +508,7 @@ func (s *Service) Start(ctx context.Context, botID string, req StartReq) (map[st
 		return nil, &ports.LcError{Kind: ports.LcUnavailable, Message: "preview is shutting down"}
 	}
 	defer s.wg.Done()
+	defer s.gate.Lock(botID)()
 	bot, err := s.topLevelBot(ctx, botID)
 	if err != nil {
 		return nil, err
@@ -550,8 +552,6 @@ func (s *Service) Start(ctx context.Context, botID string, req StartReq) (map[st
 		return nil, remoteSpawn()
 	}
 	explicit := m != modeAuto || req.Port != nil || req.Dir != nil
-	s.gate.Lock()
-	defer s.gate.Unlock()
 	if r := s.refreshLocked(ctx, botID); r != nil {
 		st := r.status()
 		if st.IsLive() {
@@ -693,15 +693,29 @@ func (s *Service) Start(ctx context.Context, botID string, req StartReq) (map[st
 	if d, ok := readDevScript(dir); ok {
 		dev = &d
 	}
+	r, err := s.spawnLocal(ctx, botID, host, dir, *run.PaneID, dev, env)
+	if err != nil {
+		return nil, err
+	}
+	s.emitChanged(ctx, r)
+	if s.autoWatch {
+		s.spawnWatcher(botID)
+	}
+	return s.decorated(ctx, bot, r.Body(), true)
+}
+
+func (s *Service) spawnLocal(ctx context.Context, botID, host, dir, target string, dev *string, env Env) (Row, error) {
+	s.localSpawn.Lock()
+	defer s.localSpawn.Unlock()
 	var port *int64
 	if dev == nil {
 		taken, err := takenPorts(ctx, s.d.Store)
 		if err != nil {
-			return nil, upErr(err)
+			return Row{}, upErr(err)
 		}
 		p, ok := PickPort(taken, s.listeningWindow(ctx, env))
 		if !ok {
-			return nil, conflictErr("no_free_port", map[string]any{"from": PortStart, "span": PortSpan})
+			return Row{}, conflictErr("no_free_port", map[string]any{"from": PortStart, "span": PortSpan})
 		}
 		v := int64(p)
 		port = &v
@@ -712,9 +726,9 @@ func (s *Service) Start(ctx context.Context, botID string, req StartReq) (map[st
 		cmdPort = uint16(*port)
 	}
 	cmd := RunCommand(dev, kind, s.d.Settings.AllowLAN(), cmdPort)
-	paneID, err := env.Spawn(ctx, *run.PaneID, dir, cmd)
+	paneID, err := env.Spawn(ctx, target, dir, cmd)
 	if err != nil {
-		return nil, upErr(err)
+		return Row{}, upErr(err)
 	}
 	now := db.Now()
 	r := Row{BotID: botID, Host: host, PaneID: &paneID, Port: port, Dir: &dir, Status: StatusStarting.String(), StartedAt: &now, UpdatedAt: now, Source: SourceSpawned, Kind: &kind, Command: &cmd}
@@ -724,13 +738,9 @@ func (s *Service) Start(ctx context.Context, botID string, req StartReq) (map[st
 		if !env.ClosePane(cleanup, paneID) {
 			slog.Warn("preview: cannot close an unregistered pane", "pane", paneID)
 		}
-		return nil, upErr(err)
+		return Row{}, upErr(err)
 	}
-	s.emitChanged(ctx, r)
-	if s.autoWatch {
-		s.spawnWatcher(botID)
-	}
-	return s.decorated(ctx, bot, r.Body(), true)
+	return r, nil
 }
 
 func (s *Service) disconnectLocked(ctx context.Context, r Row) *Row {
@@ -793,8 +803,7 @@ func (s *Service) stopForBot(ctx context.Context, botID string) bool {
 	if s.d.SnapshotOnly || s.botIsHandedOff(ctx, botID) {
 		return false
 	}
-	s.gate.Lock()
-	defer s.gate.Unlock()
+	defer s.gate.Lock(botID)()
 	r, err := loadRow(ctx, s.d.Store, botID)
 	if err != nil {
 		slog.Warn("preview: cannot read the preview row while stopping the bot", "bot", botID, "error", err)
@@ -862,11 +871,11 @@ func (s *Service) ReconcileAll(ctx context.Context) {
 		if s.botIsHandedOff(ctx, r.BotID) {
 			continue
 		}
-		s.gate.Lock()
+		unlock := s.gate.Lock(r.BotID)
 		if now := s.refreshLocked(ctx, r.BotID); now != nil && now.tracked() {
 			s.spawnWatcher(r.BotID)
 		}
-		s.gate.Unlock()
+		unlock()
 	}
 }
 
@@ -874,7 +883,9 @@ func (s *Service) RestrictLocalPreviews(ctx context.Context) {
 	if s.d.SnapshotOnly {
 		return
 	}
+	s.localSpawn.Lock()
 	rows, err := liveRows(ctx, s.d.Store)
+	s.localSpawn.Unlock()
 	if err != nil {
 		slog.Warn("could not check running previews after external access was disabled", "error", err)
 		return
@@ -883,12 +894,12 @@ func (s *Service) RestrictLocalPreviews(ctx context.Context) {
 		if r.Host != db.LocalHost || r.Source != SourceSpawned {
 			continue
 		}
-		s.gate.Lock()
+		unlock := s.gate.Lock(r.BotID)
 		if !s.d.Settings.AllowLAN() {
 			s.rechecks.Forget(r.BotID)
 			_ = s.refreshLocked(ctx, r.BotID)
 		}
-		s.gate.Unlock()
+		unlock()
 	}
 }
 
@@ -1261,8 +1272,7 @@ func (s *Service) spawnWatcher(botID string) bool {
 }
 
 func (s *Service) watchTick(ctx context.Context, botID string, gen uint64, wait *time.Duration) bool {
-	s.gate.Lock()
-	defer s.gate.Unlock()
+	defer s.gate.Lock(botID)()
 	if ctx.Err() != nil {
 		return false
 	}
