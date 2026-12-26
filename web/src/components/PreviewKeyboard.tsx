@@ -11,12 +11,16 @@ function opensKeyboard(field: Element | null): field is HTMLElement {
 
 function isVisible(el: HTMLElement): boolean {
   for (let cur: HTMLElement | null = el; cur; cur = cur.parentElement) {
-    if (cur.hidden || cur.getAttribute('aria-hidden') === 'true' || cur.classList.contains('sr-only')) return false
+    if (cur.hidden || cur.hasAttribute('inert') || cur.getAttribute('aria-hidden') === 'true' || cur.classList.contains('sr-only')) return false
     const style = window.getComputedStyle(cur)
     if (style.display === 'none' || style.visibility === 'hidden') return false
   }
-  if (typeof el.checkVisibility === 'function') {
-    return el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })
+  if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })) {
+    return false
+  }
+  const rect = el.getBoundingClientRect()
+  if ((rect.width > 0 || rect.height > 0) && (rect.right <= 0 || rect.left >= window.innerWidth)) {
+    return false
   }
   return true
 }
@@ -74,6 +78,9 @@ export default function PreviewKeyboard({ frame, onHeight }: { frame: Element; o
         if (target) {
           forcedRef.current = false
           target.focus({ preventScroll: true })
+          if (document.activeElement !== target) {
+            forcedRef.current = true
+          }
           apply(true)
         } else {
           forcedRef.current = true
@@ -96,10 +103,20 @@ export default function PreviewKeyboard({ frame, onHeight }: { frame: Element; o
       forcedRef.current = false
       apply(false)
     }
+    const parentDoc = frame.ownerDocument && frame.ownerDocument !== document ? frame.ownerDocument : null
+    const onParentPointerDown = (e: Event) => {
+      if (!forcedRef.current) return
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest('.mp-keyboard-toggle')) return
+      forcedRef.current = false
+      apply(false)
+    }
     document.addEventListener('focusin', syncFocus)
     document.addEventListener('focusout', afterBlur)
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('mousedown', onPointerDown)
+    parentDoc?.addEventListener('pointerdown', onParentPointerDown)
+    parentDoc?.addEventListener('mousedown', onParentPointerDown)
     if (frame.getAttribute('data-keyboard') === 'show') {
       handleAttr()
     } else {
@@ -111,6 +128,8 @@ export default function PreviewKeyboard({ frame, onHeight }: { frame: Element; o
       document.removeEventListener('focusout', afterBlur)
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('mousedown', onPointerDown)
+      parentDoc?.removeEventListener('pointerdown', onParentPointerDown)
+      parentDoc?.removeEventListener('mousedown', onParentPointerDown)
       onHeight(0)
     }
   }, [apply, dismiss, frame, onHeight])

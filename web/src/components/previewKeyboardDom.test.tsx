@@ -135,3 +135,84 @@ test('show command focuses .composer textarea with preventScroll, falls back to 
   assert.equal(document.querySelector('.preview-keyboard.open'), null)
   assert.equal(frame.dataset.keyboard, 'off')
 })
+
+test('inert drawer input and off-screen input are ignored; terminal click, parent click, and keyboard button toggle work', async () => {
+  Object.defineProperties(window, {
+    innerWidth: { value: 393, configurable: true },
+    innerHeight: { value: 852, configurable: true },
+  })
+  const parentDoc = document.implementation.createHTMLDocument('outer')
+  const frame = parentDoc.createElement('iframe')
+  frame.dataset.keyboard = 'off'
+  const desktopArea = parentDoc.createElement('div')
+  desktopArea.className = 'desktop-outside'
+  const kbBtn = parentDoc.createElement('button')
+  kbBtn.className = 'mp-keyboard-toggle'
+  parentDoc.body.append(frame, desktopArea, kbBtn)
+
+  function TerminalWithClosedDrawer() {
+    const setHeight = useViewportPin()
+    return (
+      <>
+        <aside className="sidebar" inert>
+          <input className="drawer-search" />
+        </aside>
+        <input className="offscreen-input" />
+        <div className="term-screen">terminal</div>
+        <PreviewKeyboard frame={frame} onHeight={setHeight} />
+      </>
+    )
+  }
+
+  const host = await mount(<TerminalWithClosedDrawer />)
+  const offscreen = host.querySelector<HTMLInputElement>('.offscreen-input')!
+  offscreen.getBoundingClientRect = () => ({ left: -300, right: -20, top: 10, bottom: 40, width: 280, height: 30, x: -300, y: 10, toJSON: () => ({}) })
+  const drawerSearch = host.querySelector<HTMLInputElement>('.drawer-search')!
+  const term = host.querySelector<HTMLElement>('.term-screen')!
+  const isOpen = () => !!document.querySelector('.preview-keyboard.open')
+
+  await act(async () => {
+    frame.dataset.keyboard = 'show'
+    await new Promise(resolve => setTimeout(resolve, 10))
+  })
+  assert.equal(isOpen(), true)
+  assert.equal(frame.dataset.keyboard, 'on')
+  assert.notEqual(document.activeElement, drawerSearch)
+  assert.notEqual(document.activeElement, offscreen)
+
+  await act(async () => {
+    term.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  })
+  assert.equal(isOpen(), false)
+  assert.equal(frame.dataset.keyboard, 'off')
+
+  await act(async () => {
+    frame.dataset.keyboard = 'show'
+    await new Promise(resolve => setTimeout(resolve, 10))
+  })
+  assert.equal(isOpen(), true)
+  await act(async () => {
+    desktopArea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  })
+  assert.equal(isOpen(), false)
+  assert.equal(frame.dataset.keyboard, 'off')
+
+  await act(async () => {
+    frame.dataset.keyboard = 'show'
+    await new Promise(resolve => setTimeout(resolve, 10))
+  })
+  assert.equal(isOpen(), true)
+  let toggles = 0
+  kbBtn.addEventListener('click', () => {
+    toggles += 1
+    frame.dataset.keyboard = frame.dataset.keyboard === 'on' ? 'hide' : 'show'
+  })
+  await act(async () => {
+    kbBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    kbBtn.click()
+    await new Promise(resolve => setTimeout(resolve, 10))
+  })
+  assert.equal(toggles, 1)
+  assert.equal(isOpen(), false)
+  assert.equal(frame.dataset.keyboard, 'off')
+})
