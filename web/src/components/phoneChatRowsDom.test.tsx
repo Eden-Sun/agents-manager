@@ -1,7 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
+import { act, click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { toRun } from '../api/normalize'
 import { phoneKbFit } from '../hooks/usePhoneKbFit'
@@ -129,6 +129,48 @@ test('桌面不變：沒有共用列，使用中在輸入區外', async () => {
   await until(() => document.querySelector('.chat > .active-workers') !== null, '使用中載入')
   assert.equal(document.querySelector('.phone-dock-row'), null)
   assert.ok(document.querySelector('.bot-composer > .composer-lock:not(.in-row)'))
+})
+
+const notice = (id: string, queue_class: string) => ({ [id]: { id, run_id: 'r1', status: 'queued', awaitsIdle: true, queue_class, queueClass: queue_class, delivery: null, created_at: ago(1) } })
+const withNotices = (extra: object) => useStore.setState((s) => ({
+  turns: { b1: { ...s.turns.b1, ...extra } },
+  messages: { b1: [{ id: 'm9', turn_id: 'n1', role: 'user', content: '完整的通知內容', created_at: ago(1), source: 'web', bot_id: 'b1', conversation_id: 'c', attachments: [] }] },
+}) as never)
+const bell = () => document.querySelector<HTMLButtonElement>('.queued-bell')
+
+test('排隊中的通知縮成共用列的鈴鐺：點開看全文與說明，再點收起，沒有通知就沒有鈴鐺', async () => {
+  seed()
+  await open(390)
+  assert.equal(bell(), null)
+  await act(async () => withNotices(notice('n1', 'daemon')))
+  assert.equal(document.querySelector('.composer-queued-notice'), null)
+  assert.equal(bell()!.parentElement, row())
+  assert.equal(bell()!.textContent, '1')
+  assert.equal(bell()!.title, '1 則系統通知在排隊，會在你的訊息之後送')
+  assert.equal(bell()!.getAttribute('aria-label'), bell()!.title)
+  await click(bell()!)
+  const panel = document.getElementById(bell()!.getAttribute('aria-controls')!)!
+  assert.match(panel.textContent!, /1 則系統通知在排隊.*完整的通知內容/)
+  assert.equal(panel.querySelector('button'), null)
+  await act(async () => withNotices(notice('n2', 'relay')))
+  assert.equal([...document.querySelectorAll('.queued-bell-panel button')].filter((b) => b.textContent === '撤回').length, 1)
+  await click(bell()!)
+  assert.equal(document.querySelector('.queued-bell-panel'), null)
+  await act(async () => withNotices(Object.assign({}, ...Array.from({ length: 100 }, (_, i) => notice(`x${i}`, 'daemon')))))
+  assert.equal(bell()!.textContent, '99+')
+})
+
+test('手機橫向鈴鐺在輸入框工具列；桌機維持原本一行', async () => {
+  seed()
+  withNotices(notice('n1', 'daemon'))
+  await open(844)
+  assert.ok(bell()!.closest('.composer-box'))
+  await unmountAll()
+  installMatchMedia(1440)
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await until(() => document.querySelector('.composer-queued-notice') !== null, '桌機那一行')
+  assert.equal(bell(), null)
+  assert.match(document.querySelector('.composer-queued-notice')!.textContent!, /展開另有 1 則通知排隊，會在你的訊息之後送/)
 })
 
 test('鍵盤打開：先保輸入框，再保整列，訊息行最後；都放不下時收起整列，連輸入框都不夠才收分頁列', () => {

@@ -284,6 +284,8 @@ export default {
   '這則已經不在排隊了，或 Bot 換了一輪：{reason}': 'This message is no longer queued, or the Bot started a new run: {reason}',
   '沒能插隊送出：{reason}': 'Could not send it right away: {reason}',
   '另有 {n} 則通知排隊，會在你的訊息之後送': { one: '{n} more notice is queued and will be sent after your message', other: '{n} more notices are queued and will be sent after your message' },
+  '{n} 則系統通知在排隊，會在你的訊息之後送': { one: '{n} system notice is waiting and will be sent after your message', other: '{n} system notices are waiting and will be sent after your message' },
+  '{n} 則系統通知或其他 bot 的訊息在排隊，會在你的訊息之後送': { one: '{n} system notice or message from another bot is waiting and will be sent after yours', other: '{n} system notices or messages from other bots are waiting and will be sent after yours' },
   '其他 bot：': 'Another Bot: ',
   '通知：': 'Notice: ',
   '已撤回・沒有送出': 'Withdrawn · not sent',
