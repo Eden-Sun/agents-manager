@@ -58,20 +58,21 @@ const fillOf = (el: Element) => parseFloat(el.querySelector<HTMLElement>('.q-tra
 const rowNum = (el: Element) => el.querySelector('.q-num')?.textContent
 const rowLabel = (el: Element) => el.querySelector('.q-win')?.firstChild?.textContent
 
-test('方案 A：剩 3% 照 0–100 刻度填 3%，標籤不縮放、無記號', async () => {
+test('方案 A：剩 3% 且不到 1 天，標籤改 1d、條按 1d 刻度填 21%，顏色與數字仍照真實 3%、無 ×10 記號', async () => {
   const cell = await mountWeek(3, 1.8)
-  assert.equal(fillOf(cell), 3)
+  assert.equal(fillOf(cell), 21)
   assert.equal(rowNum(cell), '3%')
-  assert.equal(rowLabel(cell), '7d')
+  assert.equal(rowLabel(cell), '1d')
   assert.equal(cell.querySelector('.q-row.bad') !== null, true, '5% 以下紅')
   assert.ok(!/×10|!|↓/.test(cell.querySelector('.q-row')?.textContent ?? ''))
 })
 
-test('剩 12% 且快重置：標籤仍是 7d，填色 12%（不再改標 1d）', async () => {
+test('剩 12% 且不到 1 天：標籤改 1d，填色 84%，顏色與數字仍照 12%', async () => {
   const cell = await mountWeek(12, 7)
-  assert.equal(fillOf(cell), 12)
+  assert.equal(fillOf(cell), 84)
   assert.equal(rowNum(cell), '12%')
-  assert.equal(rowLabel(cell), '7d')
+  assert.equal(rowLabel(cell), '1d')
+  assert.equal(cell.querySelector('.q-row.low') !== null, true, '30% 以下琥珀')
 })
 
 test('讀數 0：該列改寫「用完 <時間>」，不畫條、不寫數字', async () => {
@@ -112,12 +113,12 @@ test('方案 A：額度列沒有勾選框，標記已用盡只在點開的面板
   assert.ok(document.querySelector('.quota-pop input[type=checkbox]'), '面板裡有標記已用盡開關')
 })
 
-test('popover 的條同步 0–100：無縮放', async () => {
+test('popover 的條同步 1d 縮放：無 ×10 縮放標記', async () => {
   const cell = await mountWeek(3, 1.8)
   await click(cell.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開')
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
   assert.equal(pop.querySelector('.quota-bar-wrap.zoomed'), null)
   const fill = pop.querySelector<HTMLElement>('.quota-bar-fill')!
-  assert.equal(parseFloat(fill.style.width), 3)
+  assert.equal(parseFloat(fill.style.width), 21)
 })

@@ -8,8 +8,11 @@ export function defaultIdentityName(kind: BotKind | string | null | undefined): 
   return null
 }
 
-export function quotaIdentityLabel(kind: BotKind, identity: string | null): string {
-  return identity ?? (kind === 'agy' ? AGY_DEFAULT_IDENTITY : kind)
+export function quotaIdentityLabel(kind: BotKind, identity: string | null, compact = false): string {
+  if (identity) return identity
+  if (kind === 'agy') return AGY_DEFAULT_IDENTITY
+  if (compact && kind === 'muse') return 'mu'
+  return kind
 }
 
 export function isBuiltinDefaultIdentity(kind: BotKind | string | null | undefined, name: string | null | undefined): boolean {
