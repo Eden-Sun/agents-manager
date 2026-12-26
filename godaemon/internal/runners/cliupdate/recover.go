@@ -107,6 +107,16 @@ func (s *Service) unfinishedUpdates(ctx context.Context) ([]recoveryRow, error) 
 }
 
 func (s *Service) sweepRecoveries(ctx context.Context, runner Runner) bool {
+	clean := true
+	s.withdrawals.Range(func(key, _ any) bool {
+		if err := s.withdraw(ctx, key.(string)); err != nil {
+			clean = false
+			slog.Warn("cli update withdrawal retry failed", "update_id", key, "error", err)
+		} else {
+			s.withdrawals.Delete(key)
+		}
+		return ctx.Err() == nil
+	})
 	rows, err := s.unfinishedUpdates(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -117,7 +127,7 @@ func (s *Service) sweepRecoveries(ctx context.Context, runner Runner) bool {
 	for _, row := range rows {
 		s.spawnRecoveryWorker(runner, row)
 	}
-	return true
+	return clean
 }
 
 func (s *Service) startRecoverySweeper(runner Runner, retryInitial, retryMax, sweepInterval time.Duration) {
