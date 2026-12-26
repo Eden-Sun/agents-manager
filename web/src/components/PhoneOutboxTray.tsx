@@ -264,7 +264,7 @@ function PhoneOutboxTrayInner() {
                   onCancel={() => {
                     const key = confirmImage.key
                     setConfirmImageKey(null)
-                    thumbDeleteRefs.current.get(key)?.focus()
+                    requestAnimationFrame(() => thumbDeleteRefs.current.get(key)?.focus())
                   }}
                 />
               ) : null}

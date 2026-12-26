@@ -210,6 +210,10 @@ test('phone image thumbnail delete confirmation renders full-width below thumbs 
     assert.match(confirmA.textContent ?? '', /shot-a\.png/)
     assert.ok(document.querySelector('.phone-outbox-thumb.confirming'))
 
+    await click(button('取消'))
+    assert.equal(document.querySelector('.outbox-delete-confirm'), null, 'cancel closes the confirm panel')
+    await until(() => document.activeElement === button('刪除 shot-a.png'), 'cancel returns focus to the thumbnail delete button')
+
     await click(button('刪除 shot-b.png'))
     assert.equal(document.querySelectorAll('.outbox-delete-confirm').length, 1, 'only one confirm panel open')
     assert.match(document.querySelector('.outbox-delete-confirm')?.textContent ?? '', /shot-b\.png/)
