@@ -146,6 +146,7 @@ type ComposerDraft interface {
 
 type Steering interface {
 	Steer(ctx context.Context, guard ports.BotLockGuard, c Client, run db.Run, bot db.Bot, turn db.Turn, text, deliver, clientRequestID string, mode queue.Mode, files []Attachment, relay RelaySrc, replaces string) (ports.PromptOut, error)
+	Replay(ctx context.Context, bot db.Bot, text, clientRequestID string, files []Attachment, relay RelaySrc) (*ports.PromptOut, error)
 }
 
 type DeliveryExec interface {
@@ -520,6 +521,10 @@ func (o *Orchestrator) gatePre(ctx context.Context, req PromptRequest) (preGate,
 	}
 	if inserted != nil {
 		return preGate{}, inserted, nil
+	}
+	steered, err := o.d.Steer.Replay(ctx, *bot, req.Text, req.ClientRequestID, files, req.Relay)
+	if err != nil || steered != nil {
+		return preGate{}, steered, err
 	}
 	o.d.KeepWarm.NotePrompt(ctx, ports.BotID(req.BotID), req.ClientRequestID)
 	if req.QueueAwaitsIdle {

@@ -150,6 +150,10 @@ func (f *orchFakes) Clear(context.Context, Client, db.Run, db.Bot, string, bool)
 func (f *orchFakes) WithDraft(_ context.Context, _ Client, _ db.Run, _ db.Bot, err error) error {
 	return err
 }
+func (f *orchFakes) Replay(context.Context, db.Bot, string, string, []Attachment, RelaySrc) (*ports.PromptOut, error) {
+	return nil, nil
+}
+
 func (f *orchFakes) Steer(_ context.Context, _ ports.BotLockGuard, _ Client, _ db.Run, _ db.Bot, _ db.Turn, _, _, crid string, _ queue.Mode, _ []Attachment, _ RelaySrc, _ string) (ports.PromptOut, error) {
 	f.note("steer|" + crid)
 	return f.steerOut, nil

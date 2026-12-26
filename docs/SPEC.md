@@ -2161,7 +2161,7 @@ tab 已被回收視為完成，`tab.list` 失敗不猜。沒有 `tab_id` 的 Run
      拒絕碼：`send_now_agy_restart_needed`（旗標開著、run 沒帶參數；bot 的啟動參數若是 `--settings <檔案>` 無法合併，重啟也不會帶上）、`send_now_agy_version_unknown`、`send_now_agy_too_old`。
      回合**進行中**、agy 主對話閒置還有背景工作（`agy_busy::waiting_on_background`，§12a.14 `agy_insert` 的條件）時**不走 steer**：回 `send_now_agy_waiting_background`（409，沒插隊，照一般排隊；`queue_if_busy` 時直接排隊），由 `agy_insert` 的空框／證據／依序守門插話。其餘回合中的插隊走 steer（`AgySteer`）。
      冪等：steer 沒有自己的 turn 列，同一個 `client_request_id` 重送靠 `codex_steers` 表（`PRIMARY KEY (bot_id, client_request_id)`，記 `turn_id`、
-     文字的 SHA-256、`delivery`、`message_id`；#916）認出字已在 pane、**不再打**，跨 daemon 重啟；同一個 request id 帶不同文字回 409。打字**之前**先寫一列
+     文字的 SHA-256、`delivery`、`message_id`；#916）認出字已在 pane、**不再打**，跨 daemon 重啟；查帳在送出前、鎖內就做，所以那個回合已經結束才重送也一樣回 `steered`、不當成新的 prompt 打；同一個 request id 帶不同文字回 409。打字**之前**先寫一列
      `delivery='pending'`（寫不進去就不打），打完改成送達結果；一個字都沒進 pane 的（`NotAttempted`）撤掉那一列、可原樣重送；`pending` 的列重送時當 `unknown`、不重打。
      記憶體只是快取（滿了淘汰一筆）。列留 7 天，下一次 steer 時順手清。訊息寫不進 DB
      回 `503 send_now_state_uncommitted`（`sent:true`），重送只補記。**已知限制**：直接操作 TUI 的 canary（0.164.0）證實串流中插話會截斷原輸出、

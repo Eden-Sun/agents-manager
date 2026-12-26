@@ -426,3 +426,32 @@ func TestAClaudeSteerWhoseTypingWentUnansweredIsNotRetyped(t *testing.T) {
 	}
 	eq(t, e.sf.presses, 1, "輸入框裡可能已經有這一句，重送不再打一次")
 }
+
+func TestASteerRetriedAfterItsTurnEndedIsAnsweredWithoutTypingAgain(t *testing.T) {
+	t.Parallel()
+	for _, lostMemo := range []bool{false, true} {
+		e := newClaudeSteer(t)
+		first, err := e.sendNow("改方向", "cl-late", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, e.store, "UPDATE turns SET status='completed', completed_at='2026-01-01T00:00:09.000Z' WHERE id='busy'")
+		exec(t, e.store, "UPDATE runs SET agent_status='idle' WHERE id='r'")
+		if lostMemo {
+			e.s.forgetMemo(steerKey{"b", "cl-late"})
+		}
+		calls := len(e.f.calls)
+		again, err := e.sendNow("改方向", "cl-late", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eq(t, again.MessageID+"|"+again.TurnID+"|"+*again.SendNow, first.MessageID+"|busy|steered")
+		eq(t, e.sf.presses, 1)
+		eq(t, e.f.called("execute"), 0, e.f.calls[calls:])
+		eq(t, e.turns(t), int64(1))
+		eq(t, e.supplements(t), int64(1))
+		if _, err := e.sendNow("別的字", "cl-late", nil, nil); lcKind(err) != ports.LcConflict {
+			t.Fatal(err)
+		}
+	}
+}

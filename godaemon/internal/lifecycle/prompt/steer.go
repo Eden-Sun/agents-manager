@@ -188,30 +188,48 @@ func (s *Steerer) forgetPending(ctx context.Context, k steerKey, original *repla
 	}
 }
 
+func (s *Steerer) prior(ctx context.Context, k steerKey, text string, relay RelaySrc) (*steered, error) {
+	st, ok := s.recalled(k)
+	if !ok {
+		loaded, hash, err := s.load(ctx, k)
+		if err != nil {
+			return nil, lcUp(err)
+		}
+		if loaded == nil {
+			return nil, nil
+		}
+		if hash != SteerTextHash(text, relay.ReplyJSON) {
+			return nil, lcConflict(steerReusedMsg, map[string]any{"turn_id": loaded.turnID})
+		}
+		loaded.text = text
+		st = *loaded
+	}
+	if st.text != text {
+		return nil, lcConflict(steerReusedMsg, map[string]any{"turn_id": st.turnID})
+	}
+	return &st, nil
+}
+
+func (s *Steerer) Replay(ctx context.Context, bot db.Bot, text, crid string, files []Attachment, relay RelaySrc) (*ports.PromptOut, error) {
+	k := steerKey{bot.ID, crid}
+	st, err := s.prior(ctx, k, text, relay)
+	if err != nil || st == nil {
+		return nil, err
+	}
+	return doneOut(s.finish(ctx, bot, k, *st, files, relay))
+}
+
 func (s *Steerer) Steer(ctx context.Context, guard ports.BotLockGuard, c Client, run db.Run, bot db.Bot, turn db.Turn, text, deliver, crid string, mode queue.Mode, files []Attachment, relay RelaySrc, replaces string) (ports.PromptOut, error) {
 	k := steerKey{bot.ID, crid}
 	if err := s.write(ctx, pruneSteersSQL, db.IsoIn(-keepSteersSecs)); err != nil {
 		slog.Debug("codex_steers prune failed", "error", err)
 	}
-	prior, ok := s.recalled(k)
-	if !ok {
-		loaded, hash, err := s.load(ctx, k)
-		if err != nil {
-			return ports.PromptOut{}, lcUp(err)
-		}
-		if loaded != nil {
-			if hash != SteerTextHash(text, relay.ReplyJSON) {
-				return ports.PromptOut{}, lcConflict(steerReusedMsg, map[string]any{"turn_id": loaded.turnID})
-			}
-			loaded.text = text
-			prior, ok = *loaded, true
-		}
+	prior, err := s.prior(ctx, k, text, relay)
+	if err != nil {
+		return ports.PromptOut{}, err
 	}
-	if ok {
-		if prior.text != text {
-			return ports.PromptOut{}, lcConflict(steerReusedMsg, map[string]any{"turn_id": prior.turnID})
-		}
-		return s.finish(ctx, bot, k, prior, files, relay)
+	if prior != nil {
+		return s.finish(ctx, bot, k, *prior, files, relay)
 	}
 	plan, not, err := s.d.Delivery.PlanDelivery(ctx, c, run, bot, deliver, true)
 	if err != nil {
