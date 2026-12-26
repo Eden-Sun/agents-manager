@@ -49,11 +49,21 @@
   .bot-head .mobile-bot-version > .turn-error-badge {
     display: inline-flex;
     height: 24px;
+    flex-shrink: 1;
+    overflow: hidden;
     margin-left: auto;
   }
 
-  .bot-head .mobile-bot-version:has(> .blocked-badge) > .mobile-bot-ver,
-  .bot-head .mobile-bot-version:has(> .turn-error-badge) > .mobile-bot-ver {
+  .bot-head .mobile-bot-version > .codex-warning-chip ~ :is(.blocked-badge, .turn-error-badge) {
+    height: 20px;
+  }
+
+  .mobile-bot-version:has(> :is(.blocked-badge, .turn-error-badge)) > .mobile-bot-model {
+    flex: 1 1 0;
+    max-width: max-content;
+  }
+
+  .bot-head .mobile-bot-version:has(> :is(.blocked-badge, .turn-error-badge)) > :is(.codex-warning-chip, .mobile-bot-ver) {
     display: none;
   }
 }

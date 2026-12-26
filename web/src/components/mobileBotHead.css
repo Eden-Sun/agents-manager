@@ -112,14 +112,6 @@
     padding-inline: 2px;
   }
 
-  .main-head.bot-head:has(.mobile-bot-version > :is(.blocked-badge, .turn-error-badge)) > .main-title {
-    grid-column-end: -1;
-  }
-
-  .main-head.bot-head:has(.mobile-bot-version > :is(.blocked-badge, .turn-error-badge)) > .tabs {
-    grid-area: 4 / 1 / 5 / -1;
-  }
-
   .main-head.bot-head > .tabs {
     grid-area: 1 / 3;
     align-self: start;
