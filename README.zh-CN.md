@@ -38,8 +38,6 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 
 ## 主要功能
 
-> **以下功能目前只在 `main` 分支，v0.4.0 尚未包含：** 语音通话、最多排队三条、选择语音输入语言、在对话中显示 Codex 隐藏的警告、手机单行输入卡片与截图先裁剪、新版更新内容与更新时不打断你、分叉 Claude 成员、Codex 重置倒计时、节假日选项、预览键盘。下个版本发布前，想用请[从源码构建](#快速开始)。
-
 **用手机或浏览器给 Claude bot 打电话**
 - 点一下电话按钮就能开口说话。AG Man 会在 bot 正在运行的对话里启动 Claude Code 自带的 `/voice call`，并接通你的麦克风和扬声器。bot 的上下文、权限模式和手头的工作都保持不变。
 - 支持运行 AG Man 的那台 Linux 主机上的 Claude bot，以及已连接的 Mac 主机（Apple 芯片、macOS 14.2 或更高版本）。不支持远程 Linux 主机、Mac 上的 AG Man 呼叫本机的 bot、子 agent、已分享的 bot，以及使用 API key 或自定义 API 地址的 bot。
@@ -104,7 +102,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**从 v0.3.3 升级？** Go 版会先备份数据库，再直接从 schema 122 升到 126。请保留这份备份，回退时要用它还原。从 `main` 构建的版本会再升到 schema 128，v0.4.0 无法打开。详见 [v0.4.0 升级注意事项](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)。
+**从 v0.4.0 或 v0.3.3 升级？** 用同一个数据目录启动 v0.5.0 即可。它会先备份数据库，再从 schema 126（v0.4.0）或 122（v0.3.3）升到 129。旧版无法打开升级后的数据库，回退时要用这份备份还原。详见 [v0.5.0 升级注意事项](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md)。
 
 **方式一：Homebrew**（macOS 与 Linux，会自动安装 `herdr`）
 
@@ -118,7 +116,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方式二：预编译可执行文件**（已内嵌网页界面；release 归档仅含 `agents-managerd`、不含 `herdr`，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr` 并确认在 `PATH` 中）。从 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下载最新版：
 
 ```bash
-VERSION=v0.4.0          # 请改为 Releases 页最新版本号
+VERSION=v0.5.0          # 请改为 Releases 页最新版本号
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -141,10 +139,10 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 构建网页并内嵌至 Go d
 
 ## Windows
 
-**Go daemon 可直接在 Windows 11 x64 上原生运行并提供网页 UI。** v0.4.0 的 zip 包含未签名的可执行文件。CI 会在打包前运行冒烟测试，真机验证有限。
+**Go daemon 可直接在 Windows 11 x64 上原生运行并提供网页 UI。** v0.5.0 的 zip 包含未签名的可执行文件。CI 会在打包前运行冒烟测试，真机验证有限。
 
 1. 用 `winget install --id Herdr.Herdr -e` 安装 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 或更高版本，并至少安装一种 agent CLI。
-2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下载 `agents-managerd-v0.4.0-windows-x64.zip` 并解压。
+2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下载 `agents-managerd-v0.5.0-windows-x64.zip` 并解压。
 3. 双击 `agents-managerd.exe`（SmartScreen 拦截时点击“更多信息 → 仍要运行”），浏览器会打开 **http://127.0.0.1:7788**；关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`，只有你的 Windows 账号能读取。
 
 Windows 尚不支持：预览、SSH 远程主机、远程构建、一键更新、共享文件夹、受管的子 agent。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。

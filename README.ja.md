@@ -38,8 +38,6 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 
 ## 主な機能
 
-> **次の機能は現在 `main` のみで、v0.4.0 には含まれません：** 音声通話、最大 3 件のキュー、音声入力の言語選択、Codex の隠れた警告のチャット表示、スマートフォンの 1 行入力カードと切り抜き優先のスクリーンショット、更新内容の表示と使用中の更新待機、Claude メンバーの fork、Codex リセットのカウントダウン、祝日オプション、プレビューのキーボード。次のリリースまでは[ソースからビルド](#クイックスタート)してお使いください。
-
 **スマートフォンやブラウザから Claude bot に電話**
 - 電話ボタンをタップして話すだけです。AG Man が bot の実行中のチャットで Claude Code 自身の `/voice call` を開始し、お使いのマイクとスピーカーをつなぎます。文脈、権限モード、進行中の作業はそのままです。
 - 対象は、AG Man を動かしている Linux マシン上の Claude bot と、接続済みの Mac ホスト（Apple シリコン、macOS 14.2 以降）上の Claude bot です。リモートの Linux ホスト、Mac 上の AG Man から同じ Mac の bot への通話、子 agent、共有中の bot、API キーや独自の API アドレスを使う bot には対応していません。
@@ -104,7 +102,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**v0.3.3 からのアップグレード**では、Go 版がデータベースをバックアップし、スキーマを 122 から 126 に直接更新します。旧版に戻すにはこのバックアップが必要です。`main` からビルドした版はさらにスキーマ 128 へ更新し、v0.4.0 では開けません。[v0.4.0 のアップグレード手順](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)をご覧ください。
+**v0.4.0 または v0.3.3 からのアップグレード**では、同じデータディレクトリで v0.5.0 を起動してください。最初にデータベースをバックアップし、スキーマ 126（v0.4.0）または 122（v0.3.3）から 129 に更新します。更新後のデータベースは旧版では開けないため、戻すにはこのバックアップが必要です。[v0.5.0 のアップグレード手順](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md)をご覧ください。
 
 **方法 1：Homebrew**（macOS / Linux・`herdr` も同時インストール）
 
@@ -118,7 +116,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方法 2：事前ビルドバイナリ**（Web UI 内蔵。リリースアーカイブには `agents-managerd` のみ含まれ `herdr` は同梱されないため、先に [herdr.dev](https://herdr.dev) から `herdr` を導入し `PATH` に通してください）。[Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から最新版を取得：
 
 ```bash
-VERSION=v0.4.0          # Releases ページの最新タグに置き換えてください
+VERSION=v0.5.0          # Releases ページの最新タグに置き換えてください
 ASSET=linux-x86_64      # または linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -141,10 +139,10 @@ bash scripts/ops/go-daemon-build.sh --build-web  # Web UI をビルドして Go 
 
 ## Windows
 
-**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** v0.4.0 の zip に含まれる実行ファイルは未署名です。パッケージ化の前に CI でスモークテストを実行します。実機での検証は限られています。
+**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** v0.5.0 の zip に含まれる実行ファイルは未署名です。パッケージ化の前に CI でスモークテストを実行します。実機での検証は限られています。
 
 1. `winget install --id Herdr.Herdr -e` で [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以降をインストールし、agent CLI も 1 つ以上インストールします。
-2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.4.0-windows-x64.zip` をダウンロードして展開します。
+2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.5.0-windows-x64.zip` をダウンロードして展開します。
 3. `agents-managerd.exe` をダブルクリックします（SmartScreen にブロックされたら「詳細情報 → 実行」）。ブラウザで **http://127.0.0.1:7788** が開きます。コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存し、あなたの Windows アカウントだけが読み取れます。
 
 プレビュー、SSH リモートホスト、リモートビルド、ワンクリック更新、共有フォルダー、管理対象の子 agent は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。

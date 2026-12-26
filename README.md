@@ -38,8 +38,6 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 
 ## Features
 
-> **On `main` only, not in v0.4.0:** phone calls, the three-message queue, voice input language, hidden Codex warnings in chat, the one-row phone input card and crop-first screenshots, "what's new" and updates that wait for you, forking Claude members, the Codex reset countdown, the holiday option, and the preview keyboard. Until the next release, [build from source](#quick-start) to use them.
-
 **Call a Claude bot from your phone or browser**
 - Tap the phone button and talk. AG Man starts Claude Code's own `/voice call` in the bot's running chat and connects your microphone and speaker. The bot keeps its context, its permission mode, and any work in progress.
 - Works with Claude bots on the Linux machine running AG Man, or on a connected Mac host (Apple chip, macOS 14.2 or newer). Remote Linux hosts, a Mac calling its own bots, child agents, shared bots, and bots with an API key or custom API address are not supported.
@@ -104,7 +102,7 @@ The Settings page checks each host and suggests optional helpers (`rtk`, `zsh`, 
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**Upgrading from v0.3.3?** Go backs up the database before upgrading directly from schema 122 to 126. Keep that backup to roll back. A build from `main` goes on to schema 128, which v0.4.0 cannot open. See the [v0.4.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md).
+**Upgrading from v0.4.0 or v0.3.3?** Start v0.5.0 with the same data directory. It backs up the database first, then upgrades it from schema 126 (v0.4.0) or 122 (v0.3.3) to 129. Older versions cannot open the upgraded database, so going back needs that backup. See the [v0.5.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md).
 
 **Option 1: Homebrew** (macOS and Linux — installs `herdr` automatically)
 
@@ -118,7 +116,7 @@ The service starts at login. It only sees Homebrew's `bin` and `~/.local/bin`; i
 **Option 2: Prebuilt binary** (web UI embedded; the release archive contains only `agents-managerd`, not `herdr` — install [herdr](https://herdr.dev) first and make sure it is in `PATH`). Download the latest archive from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest):
 
 ```bash
-VERSION=v0.4.0          # replace with the latest tag on Releases
+VERSION=v0.5.0          # replace with the latest tag on Releases
 ASSET=linux-x86_64      # or linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -141,10 +139,10 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 
 ## Windows
 
-**The Go daemon runs natively on Windows 11 x64 and serves the web UI.** The v0.4.0 zip contains an unsigned executable. CI smoke-tests it before packaging. Testing on physical Windows machines is limited.
+**The Go daemon runs natively on Windows 11 x64 and serves the web UI.** The v0.5.0 zip contains an unsigned executable. CI smoke-tests it before packaging. Testing on physical Windows machines is limited.
 
 1. Install [herdr for Windows](https://herdr.dev/docs/windows-beta/) 0.9.5 or newer with `winget install --id Herdr.Herdr -e`, plus at least one agent CLI.
-2. Download `agents-managerd-v0.4.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
+2. Download `agents-managerd-v0.5.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
 3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
 
 Previews, SSH remote hosts, remote builds, one-click updates, shared folders and managed child agents are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
