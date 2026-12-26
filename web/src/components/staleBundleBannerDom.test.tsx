@@ -112,7 +112,40 @@ test('橫幅立刻出現，不等摘要；摘要到達後以純文字顯示並�
   assert.deepEqual(texts, ['更新橫幅顯示重點', '<img src=x onerror=alert(1)>', '還有 3 項'])
 })
 
-test('手機寬度先顯示 2 行與「還有 N 項」，點開後展開其餘項目', async () => {
+test('桌機寬度先顯示 3 行與「還有 N 項」，展開後變「收合」並可再折回', async () => {
+  serve('/assets/index-NEW.js')
+  const fetchList = async (): Promise<DeployWhatsNew> => ({
+    from: 'a1b2c3d4e',
+    to: 'f5e6d7c8b',
+    lang: 'zh-TW',
+    source: 'fallback',
+    items: ['第一項', '第二項', '第三項', '第四項', '第五項'],
+    total: 8,
+    more: 3,
+  })
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetchList} />)
+  await openSocket()
+  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 3)
+  const expandBtn = document.querySelector('.stale-bundle-expand')
+  assert.ok(expandBtn)
+  assert.equal(expandBtn.textContent, '還有 5 項')
+  assert.equal(expandBtn.getAttribute('aria-expanded'), 'false')
+
+  await click(expandBtn)
+  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 6)
+  const collapseBtn = document.querySelector('.stale-bundle-expand')
+  assert.ok(collapseBtn)
+  assert.equal(collapseBtn.textContent, '收合')
+  assert.equal(collapseBtn.getAttribute('aria-expanded'), 'true')
+  assert.equal(document.querySelector('.stale-bundle-more')?.textContent, '還有 3 項')
+
+  await click(collapseBtn)
+  await until(() => document.querySelectorAll('.stale-bundle-list li').length === 3)
+  assert.equal(document.querySelector('.stale-bundle-expand')?.textContent, '還有 5 項')
+  assert.equal(document.querySelector('.stale-bundle-expand')?.getAttribute('aria-expanded'), 'false')
+})
+
+test('手機寬度先顯示 2 行與「還有 N 項」，點開後變「收合」並可再折回', async () => {
   serve('/assets/index-NEW.js')
   const origMatchMedia = window.matchMedia
   window.matchMedia = ((query: string) =>
@@ -140,9 +173,15 @@ test('手機寬度先顯示 2 行與「還有 N 項」，點開後展開其餘�
     assert.equal(expandBtn.textContent, '還有 4 項')
     await click(expandBtn)
     await until(() => document.querySelectorAll('.stale-bundle-list li').length === 5)
-    assert.equal(document.querySelector('.stale-bundle-expand'), null)
-    const last = document.querySelector('.stale-bundle-more')
-    assert.equal(last?.textContent, '還有 2 項')
+    const collapseBtn = document.querySelector('.stale-bundle-expand')
+    assert.ok(collapseBtn)
+    assert.equal(collapseBtn.textContent, '收合')
+    assert.equal(collapseBtn.getAttribute('aria-expanded'), 'true')
+    assert.equal(document.querySelector('.stale-bundle-more')?.textContent, '還有 2 項')
+
+    await click(collapseBtn)
+    await until(() => document.querySelectorAll('.stale-bundle-list li').length === 2)
+    assert.equal(document.querySelector('.stale-bundle-expand')?.textContent, '還有 4 項')
   } finally {
     window.matchMedia = origMatchMedia
   }

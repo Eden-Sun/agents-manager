@@ -18,6 +18,7 @@ const LOADED = typeof document === 'undefined' ? null : loadedMainScript(documen
 const LOADED_SHA = typeof document === 'undefined' ? null : loadedBuildSha(document)
 const PHONE_QUERY = '(max-width: 640px)'
 const PHONE_COLLAPSED_LIMIT = 2
+const DESKTOP_COLLAPSED_LIMIT = 3
 
 function getPhoneSnapshot(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(PHONE_QUERY).matches : false
@@ -96,9 +97,11 @@ export function StaleBundleBanner({ loaded = LOADED, loadedSha = LOADED_SHA, fet
   const expanded = expandedKey === fetchKey
   const items = whatsNew?.items ?? []
   const more = whatsNew?.more ?? 0
-  const collapsed = isPhone && !expanded && items.length > PHONE_COLLAPSED_LIMIT
-  const visibleItems = collapsed ? items.slice(0, PHONE_COLLAPSED_LIMIT) : items
-  const hiddenCount = collapsed ? items.length - PHONE_COLLAPSED_LIMIT + more : 0
+  const limit = isPhone ? PHONE_COLLAPSED_LIMIT : DESKTOP_COLLAPSED_LIMIT
+  const collapsible = items.length > limit
+  const collapsed = collapsible && !expanded
+  const visibleItems = collapsed ? items.slice(0, limit) : items
+  const hiddenCount = collapsed ? items.length - limit + more : 0
 
   return (
     <div className="stale-bundle-banner">
@@ -127,14 +130,14 @@ export function StaleBundleBanner({ loaded = LOADED, loadedSha = LOADED_SHA, fet
             {!collapsed && more > 0 && <li className="stale-bundle-more">{t('還有 {n} 項', { n: more })}</li>}
           </ul>
         )}
-        {collapsed && (
+        {collapsible && (
           <button
             type="button"
             className="stale-bundle-expand"
-            aria-expanded={false}
-            onClick={() => setExpandedKey(fetchKey)}
+            aria-expanded={!collapsed}
+            onClick={() => setExpandedKey(collapsed ? fetchKey : null)}
           >
-            {t('還有 {n} 項', { n: hiddenCount })}
+            {collapsed ? t('還有 {n} 項', { n: hiddenCount }) : t('收合')}
           </button>
         )}
       </div>
