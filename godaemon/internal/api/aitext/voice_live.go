@@ -191,6 +191,9 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 	case text == "":
 		liveReason = "empty_transcript"
 	}
+	if len(liveReason) > 200 {
+		liveReason = liveReason[:200]
+	}
 	writeLiveFailed := func() {
 		if liveReason != "" {
 			writeVoiceLiveFinal(conn, ctx, map[string]any{"error": "live_failed", "reason": liveReason})

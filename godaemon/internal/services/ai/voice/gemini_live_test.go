@@ -361,8 +361,35 @@ func TestLiveKeyHeaderAndSafeFailure(t *testing.T) {
 		http.Error(w, "?key=private", http.StatusUnauthorized)
 	}))
 	defer srv.Close()
-	_, err := dialGeminiLive(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http"), "private")
-	if err != ErrLiveUnavailable {
+	svc := &Service{LiveEndpoint: func(context.Context) (string, string, error) {
+		return "ws" + strings.TrimPrefix(srv.URL, "http"), "private", nil
+	}}
+	_, err := svc.StreamLive(context.Background(), "", nil, liveChunks())
+	if !errors.Is(err, ErrLiveUnavailable) || err.Error() != "voice live unavailable: dial: http 401" {
 		t.Fatal(err)
+	}
+}
+
+func TestLiveFailureCausesAreSafe(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		want  string
+	}{
+		{context.DeadlineExceeded, "dial: timeout"},
+		{context.Canceled, "dial: canceled"},
+		{errors.New("private"), "dial: network"},
+		{ErrKey, "endpoint: key"},
+	} {
+		svc := liveService(nil, &liveSpend{})
+		failure := errors.Join(errors.New("wss://private/?key=private"), tc.cause)
+		if tc.cause == ErrKey {
+			svc.LiveEndpoint = func(context.Context) (string, string, error) { return "", "", failure }
+		} else {
+			svc.LiveDial = func(context.Context, string, string) (LiveConn, error) { return nil, failure }
+		}
+		_, err := svc.StreamLive(context.Background(), "", nil, liveChunks())
+		if !errors.Is(err, ErrLiveUnavailable) || err.Error() != "voice live unavailable: "+tc.want {
+			t.Errorf("%s: %v", tc.want, err)
+		}
 	}
 }

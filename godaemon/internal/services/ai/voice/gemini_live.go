@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -48,10 +49,24 @@ func (l liveWSConn) ReadText(ctx context.Context) (string, error) {
 
 func (l liveWSConn) Close() error { return l.c.CloseNow() }
 
+func liveDialError(resp *http.Response, err error) error {
+	var networkErr net.Error
+	switch {
+	case resp != nil:
+		return fmt.Errorf("%w: dial: http %d", ErrLiveUnavailable, resp.StatusCode)
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("%w: dial: canceled", ErrLiveUnavailable)
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkErr) && networkErr.Timeout()):
+		return fmt.Errorf("%w: dial: timeout", ErrLiveUnavailable)
+	default:
+		return fmt.Errorf("%w: dial: network", ErrLiveUnavailable)
+	}
+}
+
 func dialGeminiLive(ctx context.Context, url, key string) (LiveConn, error) {
-	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"X-Goog-Api-Key": {key}}})
+	conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"X-Goog-Api-Key": {key}}})
 	if err != nil {
-		return nil, ErrLiveUnavailable
+		return nil, liveDialError(resp, err)
 	}
 	conn.SetReadLimit(geminiReplyBodyCap)
 	return liveWSConn{c: conn}, nil
@@ -149,19 +164,26 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 	if err != nil {
 		for range chunks {
 		}
+		if errors.Is(err, ErrKey) {
+			return "", fmt.Errorf("%w: endpoint: key", ErrLiveUnavailable)
+		}
 		return "", fmt.Errorf("%w: endpoint", ErrLiveUnavailable)
-	}
-	dial := s.LiveDial
-	if dial == nil {
-		dial = dialGeminiLive
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	conn, err := dial(ctx, url, key)
+	var conn LiveConn
+	if s.LiveDial == nil {
+		conn, err = dialGeminiLive(ctx, url, key)
+	} else {
+		conn, err = s.LiveDial(ctx, url, key)
+		if err != nil {
+			err = liveDialError(nil, err)
+		}
+	}
 	if err != nil {
 		for range chunks {
 		}
-		return "", fmt.Errorf("%w: dial", ErrLiveUnavailable)
+		return "", err
 	}
 	defer func() { _ = conn.Close() }()
 	var lang Language
