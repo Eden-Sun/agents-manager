@@ -220,11 +220,19 @@ func TestNoBotMayWriteToThePaneOfABotOnThePhone(t *testing.T) {
 		}
 	}
 	out, err := ask(Caller{BotID: "peer"}, "pane", "own")
-	requireAuthorityError(t, out, err, ports.LcForbidden, "agent_pane_forbidden")
+	requireAuthorityError(t, out, err, ports.LcForbidden, "phone_mode_pane_forbidden")
 	for _, target := range []string{"kid", "shell"} {
 		if _, err := ask(self, "pane", target); err != nil {
 			t.Errorf("%s: %v", target, err)
 		}
+	}
+	phone = "child"
+	for kind, target := range map[string]string{"pane": "kid", "agent": "child"} {
+		out, err := ask(self, kind, target)
+		requireAuthorityError(t, out, err, ports.LcForbidden, "phone_mode_pane_forbidden")
+	}
+	if _, err := ask(self, "pane", "own"); err != nil {
+		t.Fatal("the parent's own pane while its child is on the phone", err)
 	}
 }
 

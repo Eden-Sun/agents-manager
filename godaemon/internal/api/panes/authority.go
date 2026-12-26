@@ -13,6 +13,7 @@ const (
 	sqlRunHost    = "SELECT host FROM runs WHERE id=?"
 	sqlOwnsChild  = "SELECT EXISTS(SELECT 1 FROM bots b JOIN runs r ON r.bot_id=b.id JOIN projects p ON p.id=b.project_id WHERE b.deleted_at IS NULL AND b.managed_by='child' AND b.parent_bot_id=? AND r.state IN ('starting','running','stopping') AND r.pane_id=? AND COALESCE(r.host,p.host)=? AND COALESCE(r.herdr_session,?)=?)"
 	sqlRegistered = "SELECT EXISTS(SELECT 1 FROM runs r JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=b.project_id WHERE r.state IN ('starting','running','stopping') AND COALESCE(r.host,p.host)=? AND COALESCE(r.herdr_session,?)=? AND r.pane_id=?)"
+	sqlPaneBots   = "SELECT DISTINCT r.bot_id FROM runs r JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=b.project_id WHERE r.state IN ('starting','running','stopping') AND COALESCE(r.host,p.host)=? AND COALESCE(r.herdr_session,?)=? AND r.pane_id=?"
 
 	kindContext = "context"
 	kindPane    = "pane"
@@ -130,7 +131,11 @@ func (a *Authority) Authorize(ctx context.Context, caller Caller, in Request) (m
 		return nil, upstream(err.Error())
 	}
 	own := st.run != nil && st.run.PaneID != nil && *st.run.PaneID == paneID
-	if own && a.deps.OnPhone != nil && a.deps.OnPhone(st.bot.ID) {
+	onPhone, err := a.onPhone(ctx, st.host, fallback, session, paneID)
+	if err != nil {
+		return nil, upstream(err.Error())
+	}
+	if onPhone {
 		return nil, forbidden(map[string]any{"error": "phone_mode_pane_forbidden", "message": msgPhonePaneForbidden})
 	}
 	child, registered, err := a.owners(ctx, caller, st, paneID, fallback, session)
@@ -189,6 +194,29 @@ func (a *Authority) load(ctx context.Context, botID string) (*callerState, error
 		return nil, denied
 	}
 	return st, nil
+}
+
+func (a *Authority) onPhone(ctx context.Context, host, fallback, session, paneID string) (bool, error) {
+	if a.deps.OnPhone == nil {
+		return false, nil
+	}
+	found := false
+	err := a.deps.Store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, sqlPaneBots, host, fallback, session, paneID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var bot string
+			if err := rows.Scan(&bot); err != nil {
+				return err
+			}
+			found = found || a.deps.OnPhone(bot)
+		}
+		return rows.Err()
+	})
+	return found, err
 }
 
 func (a *Authority) owners(ctx context.Context, caller Caller, st *callerState, paneID, fallback, session string) (child, registered bool, err error) {

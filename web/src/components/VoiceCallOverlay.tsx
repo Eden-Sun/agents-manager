@@ -189,7 +189,7 @@ export function VoiceCallOverlay() {
             <span className="vc-bar-state">{stateLabel}</span>
             {muted ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
             {attention ? <span className="vc-pill attention">{t('需確認')}</span> : null}
-            {autoMode ? <span className="vc-pill attention">{t('自動模式')}</span> : null}
+            {autoMode ? <span className="vc-pill warn">{t('自動模式')}</span> : null}
             <span className="vc-bar-clock">{elapsed}</span>
           </button>
           <div className="vc-bar-actions">
@@ -259,7 +259,7 @@ export function VoiceCallOverlay() {
             ) : null}
 
             {autoMode && live ? (
-              <div className="vc-banner attention" role="alert" data-k="voice-call-auto-mode">
+              <div className="vc-banner warn" role="alert" data-k="voice-call-auto-mode">
                 <div className="vc-banner-text">
                   <strong>{t('Bot 現在是自動模式')}</strong>
                   <span>{t('用說的要求可能不會先問你就執行。如果不是你切換的，請立刻掛斷。')}</span>

@@ -196,7 +196,9 @@ func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (Launch
 		for k, v := range req.Phone.Env {
 			env.Env[k] = v
 		}
-		req.Bot.AutoApprove = 0
+		if req.Bot, err = phoneBot(req.Bot); err != nil {
+			return LaunchPlan{}, up(err)
+		}
 	}
 	identityArgs, staged, err := l.S.StartPersona(ctx, l.Deps, req.Bot, req.Project, env.Restricted, env.ShimDir, env.Env, env.Agent, env.AgentMD, env.ChildInstructionsReady)
 	if err != nil {

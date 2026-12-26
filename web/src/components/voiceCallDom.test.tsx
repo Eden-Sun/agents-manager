@@ -404,6 +404,8 @@ test('自動模式：狀態一到就在通話頁與縮小列標示，回到手�
   assert.doesNotMatch(root.querySelector('.vc-bar')?.textContent ?? '', /自動模式/)
   await act(async () => mode('auto'))
   assert.match(banner()?.textContent ?? '', /如果不是你切換的，請立刻掛斷/)
+  assert.equal(banner()?.className, 'vc-banner warn', '是使用者選的模式，不用錯誤的紅色')
+  assert.ok(root.querySelector('.vc-bar .vc-pill.warn'))
   assert.match(root.querySelector('.vc-bar')?.textContent ?? '', /自動模式/)
   await act(async () => mode('manual'))
   assert.equal(banner(), null)

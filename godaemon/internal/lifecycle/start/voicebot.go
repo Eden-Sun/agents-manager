@@ -1,8 +1,11 @@
 package start
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 const (
@@ -11,7 +14,11 @@ const (
 )
 
 func permissionModeArgs(args []string, mode string) []string {
-	out := []string{"--permission-mode", mode}
+	return append([]string{"--permission-mode", mode}, withoutModeArgs(args)...)
+}
+
+func withoutModeArgs(args []string) []string {
+	out := []string{}
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == bypassFlag, a == allowBypassFlag, strings.HasPrefix(a, "--permission-mode="):
@@ -22,6 +29,13 @@ func permissionModeArgs(args []string, mode string) []string {
 		}
 	}
 	return out
+}
+
+func phoneBot(bot db.Bot) (db.Bot, error) {
+	bot.AutoApprove = 0
+	args, err := json.Marshal(withoutModeArgs(botArgs(bot)))
+	bot.ArgsJSON = string(args)
+	return bot, err
 }
 
 func ownModeArgs(args []string, mode string) []string {

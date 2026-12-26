@@ -186,7 +186,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/projects/{id}/lineage/stats` | User 或同專案 Bot（含 child）；跨專案 403；codex session 血統統計與快取節省（見「Session 血統」） |
 | GET | `/api/projects/{id}/ledger` | User 或同專案 Bot（含 child）；跨專案 403；承諾帳本（#1862 第 1 階段）。`?status=open\|all\|a,b&owner=<bot_id>\|unassigned&source_message_id=`；`open` 包含 `answered`（待驗收）；回 `{items, counts}`，每項帶 `code`（`L<code_no>`） |
 | HEAD | `/api/projects/{id}/ledger` | 同 GET |
-| POST | `/api/pane-authorize` | 僅限 Bot，按 daemon 登錄與 herdr 狀態核對 pane 寫入權限；目標是電話模式中的 bot 時，它自己也不行（403 `phone_mode_pane_forbidden`） |
+| POST | `/api/pane-authorize` | 僅限 Bot，按 daemon 登錄與 herdr 狀態核對 pane 寫入權限；目標 pane 屬於電話模式中的 bot 時，不管哪顆 bot 問都不行，包含它自己與它的 parent（403 `phone_mode_pane_forbidden`） |
 | POST | `/api/push/subscriptions` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | POST | `/api/ws-tickets` | User-only；Bot 與 AGM role 均 → 403 `user_only`；body `{purpose, bot_id?, host?, pane_id?}` 簽發 30 秒單次票（回 `{ticket, expires_in_secs}`），供 `/ws`（purpose=ws）、host shell stream（purpose=shell，host+pane_id 必填）、voice live（purpose=voice，bot_id 必填）與 voice call（purpose=voice_call，bot_id 必填）以 `?ticket=` 兌換；舊頁面 `?token=` 相容一版 |
 | POST | `/api/push/test` | User-only；Bot 與 AGM role 均 403 `user_only` |

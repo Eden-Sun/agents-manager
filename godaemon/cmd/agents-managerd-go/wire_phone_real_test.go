@@ -649,6 +649,36 @@ func TestAPhoneLaunchThatFailsBringsTheBotBack(t *testing.T) {
 	e.normal("the failed launch")
 }
 
+func TestTheMoveRuleOfAnAcceptEditsBotIsGoneOnlyDuringTheCall(t *testing.T) {
+	e := phoneCore(t, phoneHome(t), nil)
+	apibotExec(t, e.c, `UPDATE bots SET args_json='["--permission-mode","acceptEdits","--verbose"]' WHERE id='w72-b'`)
+	e.h.mu.Lock()
+	e.h.footer = "  ⏵⏵ accept edits on (shift+tab to cycle)\n"
+	e.h.mu.Unlock()
+	settings := func() string {
+		args := e.lastStart().args
+		raw, err := os.ReadFile(args[slices.Index(args, "--settings")+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	e.enter()
+	if got := settings(); strings.Contains(got, "Bash(mv") || strings.Contains(got, `"allow"`) {
+		t.Fatalf("a call could move files without a question: %s", got)
+	}
+	if args := e.lastStart().args; !slices.Contains(args, "--verbose") || slices.Contains(args, "acceptEdits") {
+		t.Fatal(args)
+	}
+	e.c.phone.Exit("w72-b")
+	e.wait("the return", func() bool {
+		return e.mode() == voicecall.PhoneOff && len(l3Rows(t, e.c, "SELECT id FROM runs WHERE state='running'")) == 1
+	})
+	if got := settings(); !strings.Contains(got, "Bash(mv *)") || !slices.Contains(e.lastStart().args, "acceptEdits") {
+		t.Fatalf("after the call: %v %s", e.lastStart().args, got)
+	}
+}
+
 func TestTheModeBeforeTheCallComesBackAfterAHangUpACrashAndARestart(t *testing.T) {
 	const plan, auto = "  ⏸ plan mode on (shift+tab to cycle)\n", "  ⏵⏵ auto mode on (shift+tab to cycle)\n"
 	back := func(t *testing.T, e *phoneEnv) {
