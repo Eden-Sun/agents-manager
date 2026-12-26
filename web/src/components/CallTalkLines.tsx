@@ -8,30 +8,52 @@ import './callTalk.css'
 const FIRST = 60
 const MORE = 200
 
+function readingLine(el: HTMLElement): { node: HTMLElement; top: number } | null {
+  const top = el.getBoundingClientRect().top
+  for (const node of el.querySelectorAll<HTMLElement>('.call-line')) {
+    const r = node.getBoundingClientRect()
+    if (r.bottom > top) return { node, top: r.top - top }
+  }
+  return null
+}
+
 export function CallTalkLines({ lines, className }: { lines: CallTalkLine[]; className?: string }) {
   const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
-  const fromEnd = useRef<number | null>(null)
+  const reading = useRef<ReturnType<typeof readingLine>>(null)
   const [shown, setShown] = useState(FIRST)
-  const hidden = Math.max(0, lines.length - shown)
-  const last = lines[lines.length - 1]
+  const [firstId, setFirstId] = useState<string | null>(null)
+  const held = firstId === null ? -1 : lines.findIndex((l) => l.id === firstId)
+  const hidden = held >= 0 ? held : Math.max(0, lines.length - shown)
 
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    if (fromEnd.current !== null) {
-      el.scrollTop = el.scrollHeight - fromEnd.current
-      fromEnd.current = null
-    } else if (stick.current) {
+    const at = reading.current
+    if (stick.current) {
       el.scrollTop = el.scrollHeight
+    } else if (at?.node.isConnected) {
+      const moved = at.node.getBoundingClientRect().top - el.getBoundingClientRect().top - at.top
+      if (moved !== 0) el.scrollTop += moved
     }
-  }, [last?.id, last?.text, lines.length, shown])
+    if (!stick.current) reading.current = readingLine(el)
+  }, [lines, hidden])
+
+  const follow = (on: boolean) => {
+    if (stick.current === on) return
+    stick.current = on
+    setShown(Math.max(FIRST, lines.length - hidden))
+    setFirstId(on ? null : (lines[hidden]?.id ?? null))
+  }
 
   const earlier = () => {
     const el = box.current
-    if (el) fromEnd.current = el.scrollHeight - el.scrollTop
-    setShown((n) => n + MORE)
+    const from = Math.max(0, hidden - MORE)
+    stick.current = false
+    reading.current = el ? readingLine(el) : null
+    setShown(lines.length - from)
+    setFirstId(lines[from]?.id ?? null)
   }
 
   return (
@@ -43,7 +65,8 @@ export function CallTalkLines({ lines, className }: { lines: CallTalkLine[]; cla
       aria-label={t('通話內容')}
       onScroll={(e) => {
         const el = e.currentTarget
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+        follow(el.scrollHeight - el.scrollTop - el.clientHeight < 24)
+        reading.current = stick.current ? null : readingLine(el)
       }}
     >
       {hidden > 0 ? (

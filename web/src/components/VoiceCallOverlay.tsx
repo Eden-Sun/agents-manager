@@ -185,7 +185,7 @@ export function VoiceCallOverlay() {
   return (
     <>
       {live ? inVoiceCallBarSlot(barSlot,
-        <div className={`vc-bar vc-phase-${phase}${attention ? ' has-attention' : ''}`} role="status" aria-live="polite">
+        <div className={`vc-bar vc-phase-${phase}${attention ? ' has-attention' : ''}${lastSaid ? ' has-caption' : ''}`} role="status" aria-live="polite">
           <button type="button" className="vc-bar-main" onClick={openVoiceCallSheet}>
             <span className="vc-bar-dot" aria-hidden="true">{phaseGlyph(phase)}</span>
             <span className="vc-bar-name">{botName ?? botId}</span>
@@ -279,12 +279,12 @@ export function VoiceCallOverlay() {
               {toolsBlocked && live ? (
                 <p className="vc-subtext vc-tools-note" role="status">{t('可以正常對話，但需要操作工具的要求目前會被拒絕。')}</p>
               ) : null}
-              {said.length > 0 ? (
-                <>
-                  <p className="vc-subtext">{live && working ? t('Claude 正在做事，這段時間說的話會晚一點才出現。') : t('語音辨識，可能聽錯')}</p>
-                  <CallTalkLines key={callId} lines={said} />
-                </>
+              {live && working ? (
+                <p className="vc-subtext vc-late-note">{t('Claude 正在做事，這段時間說的話會晚一點才出現。')}</p>
+              ) : said.length > 0 ? (
+                <p className="vc-subtext">{t('語音辨識，可能聽錯')}</p>
               ) : null}
+              {said.length > 0 ? <CallTalkLines key={callId} lines={said} /> : null}
               {phase === 'ended' ? (
                 <div className="vc-ended-box">
                   <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t)}</p>

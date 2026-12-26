@@ -123,10 +123,10 @@ func (r *Record) add(lines []Line, until time.Time, skew time.Duration) bool {
 	for _, l := range r.Lines {
 		known[l.ID] = true
 	}
-	changed := false
+	next := slices.Clone(r.Lines)
 	for _, l := range lines {
 		at, ok := parseTime(l.At)
-		if !ok || known[l.ID] || len(r.Lines) >= maxLines {
+		if !ok || known[l.ID] {
 			continue
 		}
 		at = at.Add(-skew)
@@ -135,13 +135,15 @@ func (r *Record) add(lines []Line, until time.Time, skew time.Duration) bool {
 		}
 		l.At = stamp(at)
 		known[l.ID] = true
-		r.Lines = append(r.Lines, l)
-		changed = true
+		next = append(next, l)
 	}
-	if changed {
-		slices.SortStableFunc(r.Lines, func(a, b Line) int { return strings.Compare(a.At, b.At) })
+	slices.SortStableFunc(next, func(a, b Line) int { return strings.Compare(a.At, b.At) })
+	next = next[max(0, len(next)-maxLines):]
+	if slices.Equal(next, r.Lines) {
+		return false
 	}
-	return changed
+	r.Lines = next
+	return true
 }
 
 func (r *Record) endCut() {

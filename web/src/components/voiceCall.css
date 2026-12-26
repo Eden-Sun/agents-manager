@@ -611,6 +611,39 @@
 @container (width <= 640px) {
   .vc-bar-caption {
     order: 3;
+    flex-basis: 100%;
+  }
+
+  .vc-bar.has-caption :is(.vc-bar-state, .vc-pill) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .vc-bar.has-caption.has-attention .mini-btn {
+    padding-inline: 5px;
+  }
+}
+
+@container (width <= 340px) {
+  .vc-bar.has-caption .mini-btn {
+    padding-inline: 5px;
+  }
+
+  .vc-slot:not(.vc-slot-drawer) > .vc-bar.has-caption.has-attention .vc-bar-caption {
+    display: none;
+  }
+
+  .vc-slot:not(.vc-slot-drawer) > .vc-bar.has-caption.has-attention .vc-bar-state {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    text-overflow: ellipsis;
   }
 }
 

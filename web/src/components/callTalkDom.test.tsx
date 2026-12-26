@@ -1,5 +1,6 @@
 import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { useState } from 'react'
 import { act, click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { resetMicLockForTest } from '../lib/micLock'
@@ -76,6 +77,56 @@ test('很長的通話只畫最後 60 句，要看更早的再往前補', async (
   assert.equal(root.querySelectorAll('.call-line').length, 260)
 })
 
+test('往上捲在看舊句子時，新句子不會擠掉最上面的，看的那句位置不動；捲回最下面才繼續跟', async () => {
+  let live: Message = talk(76)
+  let show: (m: Message) => void = () => undefined
+  const Live = () => {
+    const [m, set] = useState(live)
+    show = set
+    return <Bubble msg={m} />
+  }
+  const root = await mount(<Live />)
+  const box = root.querySelector<HTMLElement>('.call-lines')!
+  const rows = () => Array.from(box.querySelectorAll<HTMLElement>('.call-line'))
+  const rect = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect
+  Object.defineProperty(box, 'clientHeight', { configurable: true, value: 100 })
+  Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => rows().length * 20 })
+  box.getBoundingClientRect = () => rect(0, 100)
+  const proto = HTMLParagraphElement.prototype
+  const original = proto.getBoundingClientRect
+  proto.getBoundingClientRect = function (this: HTMLElement) {
+    return rect(rows().indexOf(this) * 20 - box.scrollTop, 20)
+  }
+  const scroll = (top: number) => act(async () => {
+    box.scrollTop = top
+    box.dispatchEvent(new Event('scroll', { bubbles: true }))
+  })
+  const next = (m: Message) => act(async () => show((live = m)))
+  const top = () => rows().find((r) => r.getBoundingClientRect().bottom > 0)?.querySelector('.call-text')?.textContent
+  try {
+    await scroll(0)
+    assert.equal(top(), '第16句')
+    await next(talk(79))
+    assert.equal(rows()[0]?.querySelector('.call-text')?.textContent, '第16句')
+    assert.equal(rows().length, 63)
+    assert.equal(top(), '第16句')
+    await scroll(200)
+    assert.equal(top(), '第26句')
+    const body = JSON.parse(live.content) as { lines: unknown[] }
+    body.lines.splice(20, 0, { id: 'late', at: '2026-01-05T09:00:01.000Z', who: 'user', text: '晚到的' })
+    await next({ ...live, content: JSON.stringify(body) })
+    assert.equal(top(), '第26句')
+    await click(root.querySelector('.call-earlier')!)
+    assert.equal(rows().length, 80)
+    assert.equal(top(), '第26句')
+    await scroll(rows().length * 20 - 100)
+    await next(talk(90))
+    assert.equal(box.scrollTop, rows().length * 20)
+  } finally {
+    proto.getBoundingClientRect = original
+  }
+})
+
 test('Bot 正在做事時說明新的話會晚點出現', async () => {
   useStore.setState({ runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'working' } } } as never)
   const root = await mount(<Bubble msg={talk(1)} />)
@@ -94,6 +145,26 @@ test('倒回時還在收話的通話不標成已倒回，收完的照標', () =>
   const marked = (over: Record<string, unknown>) => markRewound([user, talk(1, over)], 'u1', 'now')?.map((m) => m.rewound_at ?? null)
   assert.deepEqual(marked({}), ['now', null])
   assert.deepEqual(marked({ open: false, ended_at: '2026-01-05T09:01:00.000Z' }), ['now', 'now'])
+})
+
+test('還沒有任何一句、Bot 又在做事時，全頁也說明會晚一點才出現', async () => {
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb) => {
+      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    await startVoiceCall('b1', 'demo')
+  })
+  await settle()
+  assert.equal(root.querySelector('.vc-late-note'), null)
+  await act(async () => useStore.setState({ runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'working' } } } as never))
+  assert.match(root.querySelector('.vc-sheet .vc-late-note')?.textContent ?? '', /會晚一點才出現/)
+  assert.equal(root.querySelector('.vc-sheet .call-lines'), null)
 })
 
 test('通話列顯示最新一句，全頁顯示對話；別通電話的話不會混進來', async () => {

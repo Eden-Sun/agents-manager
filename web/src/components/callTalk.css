@@ -37,8 +37,21 @@
   cursor: pointer;
 }
 
+.call-icon,
+.call-chev {
+  flex: none;
+}
+
 .call-icon {
   color: var(--accent-ink);
+}
+
+.call-when {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
 }
 
 .call-title {
@@ -73,6 +86,7 @@
 
 .call-lines {
   max-height: min(50vh, 420px);
+  overflow-anchor: none;
   overflow-y: auto;
   display: flex;
   flex-direction: column;

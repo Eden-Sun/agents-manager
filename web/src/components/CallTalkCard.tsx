@@ -26,8 +26,10 @@ export function CallTalkCard({ msg, talk }: { msg: Message; talk: CallTalk }) {
         <button type="button" className="call-head" aria-expanded={open} onClick={() => setChosen({ live, open: !open })}>
           <span className="call-icon" aria-hidden="true">☎</span>
           <span className="call-title">{t('語音通話')}</span>
-          <time dateTime={talk.startedAt} title={msgTimeTitle(talk.startedAt)}>{msgTimeLabel(talk.startedAt, today)}</time>
-          <span className="call-length">{length}</span>
+          <span className="call-when">
+            <time dateTime={talk.startedAt} title={msgTimeTitle(talk.startedAt)}>{msgTimeLabel(talk.startedAt, today)}</time>
+            <span className="call-length">{length}</span>
+          </span>
           <span className="call-chev" aria-hidden="true">{open ? '▼' : '▶'}</span>
         </button>
         <div className="call-note">
