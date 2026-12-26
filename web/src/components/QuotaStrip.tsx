@@ -9,7 +9,7 @@ import type { BotKind, Identity, KindQuota, QuotaLimitHit, QuotaMap, QuotaResetC
 import { BOT_KINDS, LOCAL_HOST, quotaKey } from '../api/types'
 import { identityPrefKey, kindPrefKey } from '../api'
 import { identitiesOfHost, identityStatusOfHost, quotaClaimantsOf, toolsOfHost, useStore } from '../store/store'
-import { useT } from '../lib/i18n'
+import { useLang, useT } from '../lib/i18n'
 import { TurboFableMark } from './TurboMarks'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import './mobileQuota.css'
@@ -439,18 +439,23 @@ function usedLeftText(left: number, t: ReturnType<typeof useT>): string {
   return fmtLeft(left)
 }
 
-function usedUpText(resetsAt: string | null, now: number, t: ReturnType<typeof useT>): string {
+function usedUpText(resetsAt: string | null, now: number, t: ReturnType<typeof useT>, shortEn = false): string {
   const left = msUntil(resetsAt, now)
+  if (shortEn) return left === null || left <= 0 ? 'Out' : `Out ${usedLeftText(left, t)}`
   if (left === null || left <= 0) return t('用完')
   return t('用完 {time}', { time: usedLeftText(left, t) })
 }
 
 function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
   const t = useT()
+  const lang = useLang()
   const lv = stripLevel(spec.pct)
   const usedUp = spec.text === undefined && spec.pct !== null && (spec.pct === 0 || spec.blocked)
+  const shortEn = lang === 'en'
+  const longUsedUp = usedUp && shortEn ? usedUpText(spec.resetsAt, now, t) : null
+  const rowTitle = longUsedUp ? (spec.title ? `${longUsedUp} · ${spec.title}` : longUsedUp) : spec.title
   return (
-    <span className={`q-row ${lv}`} title={spec.title}>
+    <span className={`q-row ${lv}`} title={rowTitle}>
       <span className="q-win">
         {spec.label}
         {spec.staleAt ? <StaleWindowMark at={spec.staleAt} name={spec.name} now={now} /> : null}
@@ -458,7 +463,7 @@ function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
       {spec.text !== undefined ? (
         <span className="q-usedup">{spec.text}</span>
       ) : usedUp ? (
-        <span className="q-usedup">{usedUpText(spec.resetsAt, now, t)}</span>
+        <span className="q-usedup">{usedUpText(spec.resetsAt, now, t, shortEn)}</span>
       ) : spec.pct === null ? (
         <>
           <u className="q-track" />
@@ -543,6 +548,7 @@ function Gauge({
   onOpen: () => void
 }) {
   const t = useT()
+  const lang = useLang()
   const q = useEntryQuota(entry)
   const now = useMinuteNow()
   const claudeExpiry = useClaudeExpiry(entry, host, now)
@@ -758,11 +764,11 @@ function Gauge({
               ))}
               {claudePool ? (
                 claudeUsedUp ? (
-                  <span className="q-claude-out">
+                  <span className="q-claude-out" title={lang === 'en' ? usedUpText(claudeLaterReset, now, t) : undefined}>
                     <span className="q-claude-head">
                       <span>Claude</span>
                     </span>
-                    <span>{usedUpText(claudeLaterReset, now, t)}</span>
+                    <span>{usedUpText(claudeLaterReset, now, t, lang === 'en')}</span>
                   </span>
                 ) : (
                   <span className="q-claude">

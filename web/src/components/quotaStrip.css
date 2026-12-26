@@ -384,17 +384,12 @@
 .q-usedup {
   grid-column: 2 / 5;
   min-width: 0;
-  max-width: 60px;
   font-size: 10px;
   line-height: 1.1;
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.quota-hp.agy .q-usedup {
-  max-width: 57px;
 }
 
 .q-claude {

@@ -48,6 +48,10 @@
     gap: 3px;
   }
 
+  .main-head .quota-hp.agy .q-cell-body {
+    gap: 2px;
+  }
+
   .main-head .q-claude {
     gap: 2px;
   }
@@ -75,7 +79,12 @@
     font-size: 10px;
   }
 
+  .main-head .quota-hp.agy .q-win {
+    margin-right: 1px;
+  }
+
   .main-head .q-num {
+    margin-left: 2px;
     font-size: 10.5px;
   }
 
@@ -85,6 +94,5 @@
 
   .main-head .q-usedup {
     font-size: 10px;
-    max-width: 56px;
   }
 }
