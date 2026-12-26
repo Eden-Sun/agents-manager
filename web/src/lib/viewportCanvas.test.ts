@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import { setupDom, teardownDom } from '../testing/domHarness'
-import { copyViewport } from './viewportCanvas'
+import { copyViewport, paintViewport } from './viewportCanvas'
 
 before(async () => { await setupDom() })
 after(teardownDom)
@@ -30,7 +30,7 @@ test('offscreen boxes retain both dimensions and visible content survives nested
     host.querySelector('main')!.scrollTop = 146
     host.querySelector('pre')!.scrollLeft = 75
     const before = host.outerHTML
-    const copy = copyViewport(new DOMRect(5, 20, 360, 640))
+    const { html: copy } = copyViewport(new DOMRect(5, 20, 360, 640))
     assert.equal(copy.querySelector('aside')!.textContent, '')
     assert.equal(copy.querySelector('aside')!.style.width, '300px')
     assert.equal(copy.querySelector('article')!.style.height, '120px')
@@ -60,7 +60,7 @@ test('portal controls reflect current values and failure leaves the page alone',
     portal.querySelector('input')!.checked = true
     portal.querySelector('select')!.selectedIndex = 1
     const bounds = new DOMRect(0, 0, 390, 844)
-    const copy = copyViewport(bounds)
+    const { html: copy } = copyViewport(bounds)
     assert.equal(copy.querySelector('textarea')!.textContent, 'new & <text>')
     assert.equal(copy.querySelector('input')!.hasAttribute('checked'), true)
     assert.equal(copy.querySelector('option[selected]')!.textContent, 'B')
@@ -71,5 +71,74 @@ test('portal controls reflect current values and failure leaves the page alone',
     assert.equal(portal.querySelector('textarea')!.value, 'new & <text>')
   } finally {
     portal.remove()
+  }
+})
+
+test('only WebKit retries embedded images, canvas copies and applied CSS images', () => {
+  const bounds = new DOMRect(0, 0, 390, 844)
+  const capture = (agent: string, touch = false) => copyViewport(bounds, {
+    userAgent: 'Mozilla/5.0 AppleWebKit/605.1.15 ' + agent,
+    platform: touch ? 'MacIntel' : '',
+    maxTouchPoints: touch ? 5 : 0,
+  } as Navigator).redraw
+  const host = document.createElement('section')
+  const styles = document.createElement('style')
+  const data = 'data:image/png;base64,iVBORw0KGgo='
+  styles.textContent = `.unused-thumbnail { background-image: url("${data}") }`
+  document.head.append(styles)
+  document.body.append(host)
+  try {
+    assert.equal(capture('Safari/605'), false)
+    const img = document.createElement('img')
+    Object.defineProperties(img, { naturalWidth: { value: 1 }, currentSrc: { value: data } })
+    host.append(img)
+    assert.equal(capture('Safari/605'), true)
+    assert.equal(capture('Chrome/135 Safari/537'), false)
+    assert.equal(capture('iPhone CriOS/135'), true)
+    assert.equal(capture('Macintosh Chrome/135', true), true)
+    const canvas = document.createElement('canvas')
+    canvas.toDataURL = () => data
+    host.replaceChildren(canvas)
+    assert.equal(capture('Safari/605'), true)
+    host.replaceChildren()
+    host.className = 'unused-thumbnail'
+    assert.equal(capture('Safari/605'), true)
+    assert.equal(capture('Chrome/135'), false)
+  } finally {
+    host.remove()
+    styles.remove()
+  }
+})
+
+test('paint once on the fast path, stop after matching samples and cap changing frames', async () => {
+  const canvas = document.createElement('canvas')
+  const original = HTMLCanvasElement.prototype.getContext
+  let draws = 0
+  let stableAt = 1
+  const draw = () => { draws++ }
+  HTMLCanvasElement.prototype.getContext = (() => ({
+    clearRect() {},
+    drawImage() {},
+    getImageData(_x: number, _y: number, width: number, height: number) {
+      assert.ok(width * height <= 64 * 96)
+      return { data: new Uint8ClampedArray([Math.min(draws, stableAt)]) }
+    },
+  })) as unknown as typeof original
+  try {
+    await paintViewport(canvas, draw, false)
+    assert.equal(draws, 1)
+    draws = 0
+    await paintViewport(canvas, draw, true)
+    assert.equal(draws, 2)
+    draws = 0
+    stableAt = 2
+    await paintViewport(canvas, draw, true)
+    assert.equal(draws, 3)
+    draws = 0
+    stableAt = 100
+    await paintViewport(canvas, draw, true)
+    assert.ok(draws >= 2 && draws <= 7)
+  } finally {
+    HTMLCanvasElement.prototype.getContext = original
   }
 })

@@ -39,7 +39,19 @@ function imageData(source: HTMLImageElement | HTMLCanvasElement) {
   return canvas.toDataURL()
 }
 
-export function copyViewport(bounds: DOMRect) {
+const dataUrl = /url\(\s*["']?data:image\//i
+
+function usesImage(style: CSSStyleDeclaration) {
+  return [style.backgroundImage, style.maskImage, style.borderImageSource, style.listStyleImage, style.content]
+    .some(value => dataUrl.test(value))
+}
+
+export function copyViewport(bounds: DOMRect, nav = navigator) {
+  const ios = /iPhone|iPad|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1)
+  const webkit = ios || (/AppleWebKit/.test(nav.userAgent) && !/(Chrome|Chromium)\//.test(nav.userAgent))
+  const styles = copyStyles()
+  const checkCSS = webkit && dataUrl.test(styles)
+  let redraw = false
   const doc = document.implementation.createHTMLDocument()
   function clone(source: Element): Element | null {
     if (source.matches(`script,style,link,[${SCREENSHOT_OVERLAY_ATTR}]`)) return null
@@ -51,6 +63,10 @@ export function copyViewport(bounds: DOMRect) {
           freezeBox(copy, r)
           return copy
         }
+      }
+      if (webkit && !redraw && (checkCSS || dataUrl.test(source.style.cssText))) {
+        redraw = usesImage(getComputedStyle(source)) ||
+          (checkCSS && ['::before', '::after'].some(pseudo => usesImage(getComputedStyle(source, pseudo))))
       }
       if (source instanceof HTMLIFrameElement) {
         copy.removeAttribute('src')
@@ -87,6 +103,7 @@ export function copyViewport(bounds: DOMRect) {
         copy.removeAttribute('loading')
         try {
           const data = imageData(source)
+          if (webkit && data.startsWith('data:image/')) redraw = true
           if (source instanceof HTMLImageElement) copy.setAttribute('src', data)
           else copy.style.background = 'url(' + data + ') center / 100% 100% no-repeat'
         } catch {
@@ -125,9 +142,34 @@ export function copyViewport(bounds: DOMRect) {
   }
   const html = doc.importNode(document.documentElement, false)
   const style = doc.createElement('style')
-  style.textContent = copyStyles()
+  style.textContent = styles
   html.append(style, clone(document.body)!)
-  return html
+  return { html, redraw }
+}
+
+export async function paintViewport(canvas: HTMLCanvasElement, draw: () => void, redraw: boolean) {
+  draw()
+  if (!redraw) return
+  const sample = document.createElement('canvas')
+  sample.width = 64
+  sample.height = 96
+  const ctx = sample.getContext('2d', { willReadFrequently: true })
+  const read = () => {
+    ctx?.clearRect(0, 0, sample.width, sample.height)
+    ctx?.drawImage(canvas, 0, 0, sample.width, sample.height)
+    return ctx?.getImageData(0, 0, sample.width, sample.height).data
+  }
+  const deadline = performance.now() + 600
+  let previous = read()
+  for (let retry = 0; retry < 6; retry++) {
+    const remaining = deadline - performance.now()
+    if (retry > 0 && remaining <= 0) break
+    await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)))
+    draw()
+    const current = read()
+    if (!current || current.every((value, i) => value === previous?.[i])) break
+    previous = current
+  }
 }
 
 export async function renderViewport(background: string) {
@@ -141,7 +183,8 @@ export async function renderViewport(background: string) {
     4096 / Math.max(bounds.width, bounds.height),
     Math.sqrt(4_000_000 / (bounds.width * bounds.height)),
   )
-  const html = new XMLSerializer().serializeToString(copyViewport(bounds))
+  const { html: copy, redraw } = copyViewport(bounds)
+  const html = new XMLSerializer().serializeToString(copy)
     .replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
   const theme = document.documentElement.dataset.theme
   const themeAttr = theme === 'light' || theme === 'dark' ? ` data-theme="${theme}"` : ''
@@ -154,9 +197,13 @@ export async function renderViewport(background: string) {
   canvas.height = Math.round(bounds.height * scale)
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('canvas_2d_unavailable')
-  ctx.fillStyle = background
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-  ctx.scale(scale, scale)
-  ctx.drawImage(image, -bounds.x, -bounds.y)
+  await paintViewport(canvas, () => {
+    ctx.resetTransform()
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = background
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.scale(scale, scale)
+    ctx.drawImage(image, -bounds.x, -bounds.y)
+  }, redraw)
   return canvas
 }
