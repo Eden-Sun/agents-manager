@@ -4,12 +4,12 @@
 
 **每一顆 coding agent，都是一個聊天室——Claude Code、Codex、Grok、Antigravity、Meta Muse Code 與 API 顧問，全部收進同一個網頁，桌機、iPad、手機隨時打開就能用。**
 
-不用在終端分頁間切換：每顆 agent 都是一個像通訊軟體的聊天室——傳訊息、收回覆、點確認卡片、引用一段原文，或直接用語音輸入。每顆 bot 都顯示執行中、完成或等你回應；需要你介入時，手機推播立刻通知。多顆 bot 還能互相協作分派工作，不用你介入也能繼續。
+不用在終端分頁間切換：每顆 agent 都是一個像通訊軟體的聊天室——傳訊息、收回覆、點確認卡片、引用一段原文，或直接用語音輸入，還能打電話給 Claude bot，邊做事邊聊。每顆 bot 都顯示執行中、完成或等你回應；需要你介入時，手機推播立刻通知。多顆 bot 還能互相協作分派工作，不用你介入也能繼續。
 
 <table>
   <tr>
-    <td width="76%"><img src="docs/screenshots/readme/en/desktop-light.png" alt="桌機畫面：左側專案與 bot 列表、中間對話區、頂部額度列、右側 outbox" /></td>
-    <td width="24%"><img src="docs/screenshots/readme/en/mobile-light.png" alt="手機畫面：同步對話、額度晶片與 bot 切換" /></td>
+    <td width="76%"><img src="docs/screenshots/readme/zh-TW/desktop-light.png" alt="桌機畫面：左側專案與 bot 列表、中間對話區、頂部額度列、右側 outbox" /></td>
+    <td width="24%"><img src="docs/screenshots/readme/zh-TW/mobile-light.png" alt="手機畫面：同步對話、額度晶片、bot 切換與綠色通話鈕" /></td>
   </tr>
 </table>
 
@@ -38,21 +38,32 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，�
 
 ## 主要功能
 
+> **以下功能目前只在 `main`，v0.4.0 還沒有：** 語音通話、最多排隊三則、選擇語音輸入語言、在對話顯示 Codex 藏起來的警告、手機單行輸入卡片與截圖先裁切、新版更新內容與更新時不打斷你、分岔 Claude 成員、Codex 重置倒數、國定假日選項、預覽鍵盤。下一版發布前，想用請[從原始碼建置](#快速開始)。
+
+**用手機或瀏覽器打電話給 Claude bot**
+- 按下電話鈕就能開口說。AG Man 會在 bot 正在跑的對話裡啟動 Claude Code 自己的 `/voice call`，再接上你的麥克風與喇叭。bot 的對話脈絡、權限模式和手上的工作都不變。
+- 支援跑 AG Man 的那台 Linux 主機上的 Claude bot，以及已連線的 Mac 主機（Apple 晶片、macOS 14.2 以上）。不支援遠端 Linux 主機、Mac 上的 AG Man 打給同一台的 bot、子 agent、分享出去的 bot，以及使用 API key 或自訂 API 位址的 bot。
+- Linux 只需要系統的 ALSA 函式庫。Mac 主機要安裝 BlackHole 2ch（先執行 `brew install --cask blackhole-2ch`，再執行 `sudo killall coreaudiod`），並允許麥克風與系統音訊錄製；通話期間，那台 Mac 的預設輸入會換成 BlackHole。
+- 瀏覽器要用 HTTPS（或 `localhost`）開啟才能使用麥克風。通話用的是 bot 自己的 Claude 登入，帳號能不能通話由 Claude Code 決定。一次只能有一通，最長 30 分鐘；權限確認仍要在畫面上按。
+
 **像通訊軟體一樣跟 agent 聊天**
 - 每個 CLI 工作階段都變成按專案分組的聊天室，狀態一目瞭然（執行中、完成、等你回應）。
-- 回合執行中可直接排隊下一則訊息；確認與多選題自動轉成可點擊卡片。
+- 回合執行中最多可排隊三則訊息；確認與多選題自動轉成可點擊卡片。
 - 隨時中斷、倒回（rewind）、fork 接續脈絡，或一鍵切回原始終端分頁。
 - 可把回覆中的一段引用到下一則訊息；倒回（rewind）也支援 AG Man 啟動的 Antigravity（agy）bot，只倒對話、不動檔案。
-- 可用語音轉文字輸入訊息（OpenAI，Gemini API 備援），也可將回覆以 OpenAI 或 Gemini API 翻譯成你的語言。
+- 可用語音轉文字輸入訊息（OpenAI 或 Gemini API，可互為備援），並選擇語音輸入的語言；也可用 Claude、OpenAI 或 Gemini API 翻譯回覆。
+- Codex 收在「f2 to view」後面的警告，會直接顯示在對話裡。
 
 **任何裝置都掌握進度**
 - 支援桌機、iPad（直／橫向，支援 Apple Pencil 懸停預覽）與手機，區網或 Tailscale 皆可連。
+- 手機的輸入卡片平常只佔一行，留更多空間給對話；雙擊畫面可截圖，裁切、畫框後放進檔案暫存。
 - 網頁推播（Web Push）通知回合完成、等待回答、排程結果與額度重置；你正在看畫面時自動靜音。
 - 網頁推播會標示是哪一顆 bot 與哪個專案，點了直接開啟該 bot。
+- 換上新版後，頁面會先列出更新內容，再由你重新載入。從原始碼安裝並自動更新時，有人在用手機或通話中會先等。
 
 **讓多顆 bot 組隊協作**
 - **團隊角色（專家模式）**：為專案指派管理者 bot，由它派工給執行者並諮詢顧問。
-- 管理者可代專案執行者回答選擇題，讓工作沒有你介入也能繼續。
+- 管理者可代專案執行者回答選擇題，讓工作沒有你介入也能繼續；也可以從 Codex 或 Claude 成員分岔（fork）出新成員，沿用原本的脈絡。
 - **群集派工**：將同規格執行者組成群集，自動分配給閒置成員。
 - **子 agent 與總管**：子 agent 會縮排掛在父 bot 下，完成或卡住時自動回報；另可選配總管 bot 巡檢並收起閒置 bot。
 - 管理者可在輸入框上方看到自己派出、進行中的工作；專家也看得到自己派給執行者的工作。
@@ -60,17 +71,17 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，�
 **帳號、額度與餘額**
 - 頂部單一額度列即時顯示各帳號的訂閱額度、重置倒數與 Anthropic、OpenAI 與 Gemini API 餘額（同一彈出視窗）。
 - 在「身份（Identities）」頁新增與登入隔離帳號。
-- Antigravity 的 Claude／GPT 額度獨立成一條；週額度重置後會自動確認並開新窗口（可在身份頁按身份關閉）。
+- Antigravity 的 Claude／GPT 額度獨立成一條；週額度重置後會自動確認並開新窗口（可在身份頁按身份關閉）。Codex 公布重置時間時會顯示倒數。
 
 **自動化與主機健康**
-- 專案排程（單次、間隔、每日、每週、多時段）並保留執行紀錄。
+- 專案排程（單次、間隔、每日、每週、多時段）並保留執行紀錄；每日與每週排程可略過台灣國定假日。
 - 單鍵更新 herdr 與各 agent CLI。
 - 閒置 bot 自動休眠並保留恢復脈絡；側欄即時顯示各主機記憶體與 CPU 使用率。
 - 主力 Claude 與 Antigravity bot 閒置時會保溫，context 變大時自動壓縮；達 30 萬 token 會提示建議壓縮。
 - 內建防護攔截廣域 `pkill`/`killall`，避免誤殺其他 agent。
 
 **工作區加值工具**
-- 對話旁直接預覽 bot 的本機 dev server，支援切換手機與 iPad 尺寸。
+- 對話旁直接預覽 bot 的本機 dev server，支援切換手機與 iPad 尺寸，也能按鈕叫出螢幕鍵盤。
 - 跨 bot **檔案暫存**與每顆 bot 的 **Outbox**，支援 `.html` 一鍵網頁預覽與產圖內嵌聊天。
 - **分享連結**：透過獨立入口將受限或受信任的 bot 分享給團隊成員使用。
 
@@ -93,7 +104,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**從 v0.3.3 升級？** Go 版會先備份資料庫，再直接從 schema 122 升到 126。請保留這份備份，退版時要用它還原。詳見 [v0.4.0 升級注意事項](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)。
+**從 v0.3.3 升級？** Go 版會先備份資料庫，再直接從 schema 122 升到 126。請保留這份備份，退版時要用它還原。從 `main` 建置的版本會再升到 schema 128，v0.4.0 無法開啟。詳見 [v0.4.0 升級注意事項](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)。
 
 **方式一：Homebrew**（macOS 與 Linux，會自動安裝 `herdr`）
 

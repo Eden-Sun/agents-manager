@@ -4,12 +4,12 @@ English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [�
 
 **Every coding agent, in one chat app — Claude Code, Codex, Grok, Antigravity, Meta Muse Code, and API advisors, all in a single web page you open from your desk, iPad, or phone.**
 
-No terminal tabs to juggle: each agent is a chat thread that works like a messaging app — send a message, get a reply, tap a confirmation card, quote a passage, or dictate instead of typing. Every bot shows whether it is working, done, or waiting on you, and a push notification reaches your phone when one needs input. Bots can also coordinate with each other, handing tasks to teammates so work keeps moving.
+No terminal tabs to juggle: each agent is a chat thread that works like a messaging app — send a message, get a reply, tap a confirmation card, quote a passage, or dictate instead of typing. You can even call a Claude bot and talk to it while it works. Every bot shows whether it is working, done, or waiting on you, and a push notification reaches your phone when one needs input. Bots can also coordinate with each other, handing tasks to teammates so work keeps moving.
 
 <table>
   <tr>
     <td width="76%"><img src="docs/screenshots/readme/en/desktop-light.png" alt="Desktop: projects and bots in the sidebar, chat in the middle, quota strip on top, outbox on the right" /></td>
-    <td width="24%"><img src="docs/screenshots/readme/en/mobile-light.png" alt="Phone: the same chat with quota chips and a bot switcher" /></td>
+    <td width="24%"><img src="docs/screenshots/readme/en/mobile-light.png" alt="Phone: the same chat with quota chips, a bot switcher, and the green call button" /></td>
   </tr>
 </table>
 
@@ -38,21 +38,32 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 
 ## Features
 
+> **On `main` only, not in v0.4.0:** phone calls, the three-message queue, voice input language, hidden Codex warnings in chat, the one-row phone input card and crop-first screenshots, "what's new" and updates that wait for you, forking Claude members, the Codex reset countdown, the holiday option, and the preview keyboard. Until the next release, [build from source](#quick-start) to use them.
+
+**Call a Claude bot from your phone or browser**
+- Tap the phone button and talk. AG Man starts Claude Code's own `/voice call` in the bot's running chat and connects your microphone and speaker. The bot keeps its context, its permission mode, and any work in progress.
+- Works with Claude bots on the Linux machine running AG Man, or on a connected Mac host (Apple chip, macOS 14.2 or newer). Remote Linux hosts, a Mac calling its own bots, child agents, shared bots, and bots with an API key or custom API address are not supported.
+- Linux needs only the system ALSA library. A Mac host needs BlackHole 2ch (`brew install --cask blackhole-2ch`, then `sudo killall coreaudiod`) and microphone and system audio recording permission; BlackHole is its default input during the call.
+- You need HTTPS (or `localhost`) for the microphone, and the bot's own Claude login; Claude Code decides whether that account can call. One call at a time, up to 30 minutes. Permission prompts still have to be answered on the screen.
+
 **Chat with agents like a messaging app**
 - Every CLI session becomes a chat grouped by project, with clear status (working, done, or waiting on you).
-- Queue follow-up messages while a turn is running; confirmations and multiple-choice questions turn into clickable cards.
+- Queue up to three follow-up messages while a turn is running; confirmations and multiple-choice questions turn into clickable cards.
 - Interrupt, rewind, fork a bot to continue its context, or switch to the raw terminal tab anytime.
 - Quote a passage from any reply into your next message. Rewind also works on AG Man–launched Antigravity (agy) bots, restoring the chat only and leaving files untouched.
-- Dictate messages with voice-to-text (OpenAI, with Gemini API as fallback), and translate replies into your language with the OpenAI or Gemini API.
+- Dictate messages with voice-to-text (OpenAI or Gemini API, each can back up the other) in the language you choose, and translate replies with the Claude, OpenAI, or Gemini API.
+- Warnings that Codex hides behind "f2 to view" appear in the chat.
 
 **Stay in the loop from anywhere**
 - Responsive UI for desktop, iPad (portrait/landscape, with Apple Pencil hover preview), and phones over LAN or Tailscale.
+- On a phone, a one-row input card leaves more room for the chat. Double-tap to take a screenshot, crop it, mark it, and drop it on the File shelf.
 - Web Push notifications for finished turns, prompts waiting on you, schedule results, and quota resets — automatically silenced when you are already looking.
 - Push notifications name the bot and project, and tapping one opens that bot.
+- When a new version is running, the page shows what changed before you reload. Automatic updates of a source install wait while a phone is in use or a call is running.
 
 **Let bots work as a team**
 - **Team roles (Expert mode)**: put a manager bot in charge of a project to dispatch tasks to workers and consult advisors.
-- Managers can answer multiple-choice prompts on behalf of project executors, so work keeps moving without waiting for you.
+- Managers can answer multiple-choice prompts on behalf of project executors, so work keeps moving without waiting for you. They can also fork a Codex or Claude member to reuse its context.
 - **Clusters**: group identical workers so tasks automatically go to whichever one is free.
 - **Child agents & supervisor**: child agents appear nested under their parent with completion alerts; an optional supervisor bot patrols the fleet and sleeps idle bots.
 - Managers see their active workers above the composer; experts see the work they dispatched to executors.
@@ -60,17 +71,17 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 **Accounts, quota, and balances**
 - Live subscription quota, reset timers, and Anthropic, OpenAI, and Gemini API balances across every account — all in one top strip and one unified balance modal.
 - Add and log in to isolated accounts from the Identities page.
-- Antigravity's Claude/GPT quota shows as its own bar. A weekly quota reset is confirmed and reopened automatically (switch it off per identity).
+- Antigravity's Claude/GPT quota shows as its own bar. A weekly quota reset is confirmed and reopened automatically (switch it off per identity). An announced Codex reset shows a countdown.
 
 **Automate and keep machines healthy**
-- Project schedules (one-off, interval, daily, weekly, multi-slot) with a run history.
+- Project schedules (one-off, interval, daily, weekly, multi-slot) with a run history; daily and weekly ones can skip Taiwan's national holidays.
 - One-click updates for herdr and each agent CLI.
 - Idle bots sleep automatically and resume with context; host memory and CPU usage are always visible in the sidebar.
 - Primary Claude and Antigravity bots are kept warm and compacted when their context grows large, with a hint at 300K tokens.
 - A built-in guard blocks broad `pkill`/`killall` commands that could take down other agents.
 
 **Workspace extras**
-- Side-by-side dev server preview next to the chat, with phone and iPad viewport presets.
+- Side-by-side dev server preview next to the chat, with phone and iPad viewport presets and a button that shows the on-screen keyboard.
 - Cross-bot **File shelf** and per-bot **Outbox** with one-click HTML page preview and inline generated images.
 - **Share links** to expose a restricted or trusted bot to teammates through a separate entry point.
 
@@ -93,7 +104,7 @@ The Settings page checks each host and suggests optional helpers (`rtk`, `zsh`, 
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**Upgrading from v0.3.3?** Go backs up the database before upgrading directly from schema 122 to 126. Keep that backup to roll back. See the [v0.4.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md).
+**Upgrading from v0.3.3?** Go backs up the database before upgrading directly from schema 122 to 126. Keep that backup to roll back. A build from `main` goes on to schema 128, which v0.4.0 cannot open. See the [v0.4.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md).
 
 **Option 1: Homebrew** (macOS and Linux — installs `herdr` automatically)
 

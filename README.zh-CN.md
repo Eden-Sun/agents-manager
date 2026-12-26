@@ -4,12 +4,12 @@
 
 **每一颗 coding agent，都是一个聊天室——Claude Code、Codex、Grok、Antigravity、Meta Muse Code 与 API 顾问，全部收进同一个网页，桌面、iPad、手机随时打开就能用。**
 
-不用在终端标签页间切换：每颗 agent 都是一个像即时通讯应用的聊天室——发消息、收回复、点确认卡片、引用一段原文，或直接语音输入。每颗 bot 都显示执行中、完成或等你回应；需要你介入时，手机推送立刻通知。多颗 bot 还能相互协作分派工作，不用你介入也能继续。
+不用在终端标签页间切换：每颗 agent 都是一个像即时通讯应用的聊天室——发消息、收回复、点确认卡片、引用一段原文，或直接语音输入，还能给 Claude bot 打电话，边干活边聊。每颗 bot 都显示执行中、完成或等你回应；需要你介入时，手机推送立刻通知。多颗 bot 还能相互协作分派工作，不用你介入也能继续。
 
 <table>
   <tr>
     <td width="76%"><img src="docs/screenshots/readme/en/desktop-light.png" alt="桌面画面：左侧项目与 bot 列表、中间对话区、顶部额度栏、右侧 outbox" /></td>
-    <td width="24%"><img src="docs/screenshots/readme/en/mobile-light.png" alt="手机画面：同步对话、额度芯片与 bot 切换" /></td>
+    <td width="24%"><img src="docs/screenshots/readme/en/mobile-light.png" alt="手机画面：同步对话、额度芯片、bot 切换与绿色通话按钮" /></td>
   </tr>
 </table>
 
@@ -38,21 +38,32 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 
 ## 主要功能
 
+> **以下功能目前只在 `main` 分支，v0.4.0 尚未包含：** 语音通话、最多排队三条、选择语音输入语言、在对话中显示 Codex 隐藏的警告、手机单行输入卡片与截图先裁剪、新版更新内容与更新时不打断你、分叉 Claude 成员、Codex 重置倒计时、节假日选项、预览键盘。下个版本发布前，想用请[从源码构建](#快速开始)。
+
+**用手机或浏览器给 Claude bot 打电话**
+- 点一下电话按钮就能开口说话。AG Man 会在 bot 正在运行的对话里启动 Claude Code 自带的 `/voice call`，并接通你的麦克风和扬声器。bot 的上下文、权限模式和手头的工作都保持不变。
+- 支持运行 AG Man 的那台 Linux 主机上的 Claude bot，以及已连接的 Mac 主机（Apple 芯片、macOS 14.2 或更高版本）。不支持远程 Linux 主机、Mac 上的 AG Man 呼叫本机的 bot、子 agent、已分享的 bot，以及使用 API key 或自定义 API 地址的 bot。
+- Linux 只需要系统自带的 ALSA 库。Mac 主机需要安装 BlackHole 2ch（先运行 `brew install --cask blackhole-2ch`，再运行 `sudo killall coreaudiod`），并授予麦克风和系统音频录制权限；通话期间，那台 Mac 的默认输入会切换为 BlackHole。
+- 浏览器须通过 HTTPS（或 `localhost`）打开才能使用麦克风。通话使用 bot 自己的 Claude 登录，账号能否通话由 Claude Code 决定。同一时间只能有一通，最长 30 分钟；权限确认仍需在屏幕上操作。
+
 **像即时通讯应用一样跟 agent 聊天**
 - 每个 CLI 会话都变成按项目分组的聊天室，状态一目了然（执行中、完成、等你回应）。
-- 回合执行中可直接排队下一条消息；确认与多选题自动转为可点击卡片。
+- 回合执行中最多可排队三条消息；确认与多选题自动转为可点击卡片。
 - 随时中断、回退（rewind）、fork 接续上下文，或一键切回原始终端标签页。
 - 可把回复中的一段引用到下一条消息；回退（rewind）也支持 AG Man 启动的 Antigravity（agy）bot，只回退对话、不动文件。
-- 可用语音转文字输入消息（OpenAI，Gemini API 备援），也可将回复以 OpenAI 或 Gemini API 翻译成你的语言。
+- 可用语音转文字输入消息（OpenAI 或 Gemini API，可互为备用），并选择语音输入的语言；也可用 Claude、OpenAI 或 Gemini API 翻译回复。
+- Codex 收在“f2 to view”后面的警告，会直接显示在对话里。
 
 **任何设备都掌握进度**
 - 支持桌面、iPad（竖／横屏，支持 Apple Pencil 悬停预览）与手机，局域网或 Tailscale 皆可连。
+- 手机的输入卡片平时只占一行，给对话留出更多空间；双击屏幕可截图，裁剪、画框后放进文件暂存。
 - 网页推送（Web Push）通知回合完成、等待回答、排程结果与额度重置；你正在看画面时自动静音。
 - 网页推送会标明是哪一颗 bot 与哪个项目，点击即打开该 bot。
+- 换上新版后，页面会先列出更新内容，再由你刷新。从源码安装并自动更新时，有人在用手机或正在通话就会先等待。
 
 **让多颗 bot 组队协作**
 - **团队角色（专家模式）**：为项目指派管理者 bot，由它派工给执行者并咨询顾问。
-- 管理者可代项目执行者回答选择题，让工作没有你介入也能继续。
+- 管理者可代项目执行者回答选择题，让工作没有你介入也能继续；还可以从 Codex 或 Claude 成员分叉（fork）出新成员，沿用原有上下文。
 - **群集派工**：将同规格执行者组成群集，自动分配给闲置成员。
 - **子 agent 与总管**：子 agent 会缩进挂在父 bot 下，完成或卡住时自动回报；另可选配总管 bot 巡检并收起闲置 bot。
 - 管理者可在输入框上方看到自己派出、进行中的工作；专家也能看到自己派给执行者的工作。
@@ -60,17 +71,17 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 **账号、额度与余额**
 - 顶部单一额度栏实时显示各账号的订阅额度、重置倒计时与 Anthropic、OpenAI 与 Gemini API 余额（同一弹窗）。
 - 在“身份（Identities）”页添加与登录隔离账号。
-- Antigravity 的 Claude／GPT 额度独立成一条；周额度重置后会自动确认并开启新窗口（可在身份页按身份关闭）。
+- Antigravity 的 Claude／GPT 额度独立成一条；周额度重置后会自动确认并开启新窗口（可在身份页按身份关闭）。Codex 公布重置时间时会显示倒计时。
 
 **自动化与主机健康**
-- 项目排程（单次、间隔、每日、每周、多时段）并保留执行记录。
+- 项目排程（单次、间隔、每日、每周、多时段）并保留执行记录；每日和每周排程可跳过台湾的法定节假日。
 - 单键更新 herdr 与各 agent CLI。
 - 闲置 bot 自动休眠并保留恢复上下文；侧栏实时显示各主机内存与 CPU 使用率。
 - 主力 Claude 与 Antigravity bot 闲置时会保温，context 变大时自动压缩；达到 30 万 token 会提示建议压缩。
 - 内置防护拦截广域 `pkill`/`killall`，避免误杀其他 agent。
 
 **工作区增值工具**
-- 对话旁直接预览 bot 的本机 dev server，支持切换手机与 iPad 尺寸。
+- 对话旁直接预览 bot 的本机 dev server，支持切换手机与 iPad 尺寸，也能一键调出屏幕键盘。
 - 跨 bot **文件暂存**与每颗 bot 的 **Outbox**，支持 `.html` 一键网页预览与产图内嵌聊天。
 - **分享链接**：通过独立入口将受限或受信任的 bot 分享给团队成员使用。
 
@@ -93,7 +104,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**从 v0.3.3 升级？** Go 版会先备份数据库，再直接从 schema 122 升到 126。请保留这份备份，回退时要用它还原。详见 [v0.4.0 升级注意事项](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)。
+**从 v0.3.3 升级？** Go 版会先备份数据库，再直接从 schema 122 升到 126。请保留这份备份，回退时要用它还原。从 `main` 构建的版本会再升到 schema 128，v0.4.0 无法打开。详见 [v0.4.0 升级注意事项](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)。
 
 **方式一：Homebrew**（macOS 与 Linux，会自动安装 `herdr`）
 
@@ -122,8 +133,7 @@ macOS 下载的可执行文件首次运行可能需要 `xattr -d com.apple.quara
 ```bash
 git clone https://github.com/Eden-Sun/agents-manager.git
 cd agents-manager
-(cd web && bun install && bun run build)        # 构建网页并内嵌至 daemon
-bash scripts/ops/go-daemon-build.sh --build-web
+bash scripts/ops/go-daemon-build.sh --build-web  # 构建网页并内嵌至 Go daemon
 ./target/release/agents-managerd-go serve
 ```
 
