@@ -161,17 +161,18 @@
   color: var(--danger);
 }
 
-@media (width <= 640px) {
+@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
   .shelf-card-x {
     min-width: 44px;
     min-height: 44px;
-    padding: 0 6px 0 0;
     border: 0;
     background: radial-gradient(circle at calc(100% - 11px) 11px, var(--bg-panel) 0 10px, var(--border) 10px 11px, transparent 11px) no-repeat;
     font-size: 18px;
     line-height: 22px;
     display: grid;
-    place-items: start end;
+    grid-template: 22px / 22px;
+    place-content: start end;
+    place-items: center;
   }
 
   .shelf-card-x:hover {
