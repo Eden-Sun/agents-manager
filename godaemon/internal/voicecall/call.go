@@ -121,7 +121,12 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 	if c.link != l {
 		return true
 	}
-	if len(frame) != FrameBytes || !c.rate.allow(now) {
+	if len(frame) != FrameBytes {
+		slog.Warn("voice call: bad audio", "call", c.ID, "bot", c.BotID, "cause", "wrong_frame_size", "bytes", len(frame), "expected", FrameBytes)
+		return false
+	}
+	if !c.rate.allow(now) {
+		slog.Warn("voice call: bad audio", "call", c.ID, "bot", c.BotID, "cause", "too_many_frames")
 		return false
 	}
 	if !c.phoneMuted {
