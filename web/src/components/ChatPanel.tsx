@@ -25,7 +25,8 @@ import type { BotKind, KindQuota, Message, QuotaWindow, StatusInfo } from '../ap
 import { isClaudeHarness, quotaKey } from '../api/types'
 import { codexHeaderEffort, headerEffortLabel } from '../lib/headerEffort'
 import { compactThreshold } from '../lib/contextLimit'
-import { DRAWER_QUERY, PHONE_QUERY, useMediaQuery, usePhoneChat } from '../hooks/useMediaQuery'
+import { DRAWER_QUERY, PHONE_QUERY, useMediaQuery, usePhoneChat, usePhonePortrait } from '../hooks/useMediaQuery'
+import { usePhoneKbFit } from '../hooks/usePhoneKbFit'
 import { useEnterToSend } from '../hooks/useEnterToSend'
 import { useComposerFocus } from '../hooks/useComposerFocus'
 import { useRefocusAfterSend } from '../hooks/useRefocusAfterSend'
@@ -125,6 +126,7 @@ import { interruptSuffix, lastAskOf, phoneAskTurn, turnEnds, type TurnEnd } from
 import { msg, t, useT } from '../lib/i18n'
 import './chatPanel.css'
 import './composerPhoneCard.css'
+import './phoneChatRows.css'
 import './messageFooter.css'
 import { pctOf } from '../lib/claudeContext'
 
@@ -894,6 +896,8 @@ function Composer({
   const hasRun = useStore((s) => Boolean(s.runs[botId]))
   const draftKey = `bot:${botId}` as const
   const phone = usePhoneChat()
+  const portrait = usePhonePortrait()
+  const fitRef = usePhoneKbFit(portrait)
   const text = useStore((s) => s.drafts[draftKey] ?? '')
   const setDraft = useStore((s) => s.setDraft)
   const setDraftCursor = useStore((s) => s.setDraftCursor)
@@ -1027,6 +1031,49 @@ function Composer({
     </button>
   )
 
+  const lockInRow = portrait && !state.unknownTurnId && (agentStatus === 'blocked' || (Boolean(state.inFlightTurnId) && (!state.disabled || Boolean(state.queueFull))))
+  const lock = showLock ? (
+    <div className={`composer-lock${!state.disabled || (state.queueFull && Boolean(state.inFlightTurnId)) ? ' running' : ''}${lockInRow ? ' in-row' : ''}`} role="status">
+      <span title={state.reason}>{state.inFlightTurnId && !state.supplement && (state.queueFull || (phone && !state.disabled)) ? t('執行中 · 送出排隊') : state.reason || t('狀態可能卡住，可按「解除卡對話」重新檢查狀態')}</span>
+      {}
+      {state.unknownTurnId && !state.unknownWorking ? (
+        <button type="button" className="mini-btn" onClick={() => void abandonTurn(botId, state.unknownTurnId!)}>
+          {t('放棄該回合')}
+        </button>
+      ) : null}
+      {phone ? null : interruptButton}
+      {state.inFlightTurnId && pending.trim() && (isClaude || sendNowSupported) && sendNowButton(botKind, pending) ? (
+        <>
+          {}
+          {sendNowSupported ? <button
+            type="button"
+            className="mini-btn"
+            disabled={aborting || sending || files.uploading}
+            title={files.uploading ? t('附件上傳中…') : sendNowButton(botKind, pending)!.title}
+            onClick={() => void sendNow()}
+          >
+            {sendNowButton(botKind, pending)!.label}
+          </button> : null}
+          {}
+          {isClaude && !phone ? steerButton : null}
+        </>
+      ) : null}
+      <SendQueuedNowButton botId={botId} inFlightTurnId={state.inFlightTurnId} inputEmpty={!pending.trim()} />
+      {}
+      {state.inFlightTurnId || state.unknownTurnId || stuckStatus ? (
+        <button
+          type="button"
+          className="mini-btn danger"
+          disabled={aborting}
+          title={t('對話卡住、送不出字時用這顆：不等 agent 回應，直接把這回合標成失敗並解開輸入框。Bot 仍保持啟動——它那頭可能還在跑。沒有進行中回合但狀態卡住時，也會重新檢查終端畫面，確認閒置就把狀態改回閒置並送出排隊訊息。')}
+          onClick={() => void abortBot(botId)}
+        >
+          {aborting ? t('解除中…') : t('解除卡對話')}
+        </button>
+      ) : null}
+    </div>
+  ) : null
+
   const extras = (
     <>
       <ComposerDraftBar
@@ -1127,47 +1174,7 @@ function Composer({
           ) : null}
         </div>
       ) : null}
-      {showLock ? (
-        <div className={`composer-lock${!state.disabled || (state.queueFull && Boolean(state.inFlightTurnId)) ? ' running' : ''}`} role="status">
-          <span title={state.reason}>{state.inFlightTurnId && !state.supplement && (state.queueFull || (phone && !state.disabled)) ? t('執行中 · 送出排隊') : state.reason || t('狀態可能卡住，可按「解除卡對話」重新檢查狀態')}</span>
-          {}
-          {state.unknownTurnId && !state.unknownWorking ? (
-            <button type="button" className="mini-btn" onClick={() => void abandonTurn(botId, state.unknownTurnId!)}>
-              {t('放棄該回合')}
-            </button>
-          ) : null}
-          {phone ? null : interruptButton}
-          {state.inFlightTurnId && pending.trim() && (isClaude || sendNowSupported) && sendNowButton(botKind, pending) ? (
-            <>
-              {}
-              {sendNowSupported ? <button
-                type="button"
-                className="mini-btn"
-                disabled={aborting || sending || files.uploading}
-                title={files.uploading ? t('附件上傳中…') : sendNowButton(botKind, pending)!.title}
-                onClick={() => void sendNow()}
-              >
-                {sendNowButton(botKind, pending)!.label}
-              </button> : null}
-              {}
-              {isClaude && !phone ? steerButton : null}
-            </>
-          ) : null}
-          <SendQueuedNowButton botId={botId} inFlightTurnId={state.inFlightTurnId} inputEmpty={!pending.trim()} />
-          {}
-          {state.inFlightTurnId || state.unknownTurnId || stuckStatus ? (
-            <button
-              type="button"
-              className="mini-btn danger"
-              disabled={aborting}
-              title={t('對話卡住、送不出字時用這顆：不等 agent 回應，直接把這回合標成失敗並解開輸入框。Bot 仍保持啟動——它那頭可能還在跑。沒有進行中回合但狀態卡住時，也會重新檢查終端畫面，確認閒置就把狀態改回閒置並送出排隊訊息。')}
-              onClick={() => void abortBot(botId)}
-            >
-              {aborting ? t('解除中…') : t('解除卡對話')}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {lockInRow ? null : lock}
       <ModelCapacityNote botId={botId} />
       {phone ? null : <ComposerCostHint botId={botId} />}
       <AttachTray items={files.items} onRemove={files.remove} onRetry={files.retry} disabled={sending} />
@@ -1179,8 +1186,20 @@ function Composer({
   )
 
   const composer = (
-    <div className="composer bot-composer">
-      {phone ? <div className="composer-extras">{children}{extras}</div> : extras}
+    <div className="composer bot-composer" ref={fitRef}>
+      {portrait ? (
+        <div className="phone-dock-row">
+          <ActiveWorkers botId={botId} countsFirst />
+          <PhoneOutboxTray short />
+          {lockInRow ? lock : null}
+        </div>
+      ) : null}
+      {phone ? (
+        <div className="composer-extras">
+          {children}
+          {extras}
+        </div>
+      ) : extras}
       <ReplySelectionPopover />
       <div className="composer-box">
         {}
@@ -1478,6 +1497,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const runningIdentity = runtimeIdentity(run)
   const headUnread = useStore((s) => (s.selectedBotId ? (s.botUnread[s.selectedBotId] ?? 0) : 0))
   const phone = useMediaQuery(PHONE_QUERY)
+  const portrait = usePhonePortrait()
   const { lamp, background: bgJobs, label: stateLabel, kids: kidsRunning } = useBotLamp(botId)
   const hostName = useStore((s) => projectHostName(s, s.bots.find((b) => b.id === s.selectedBotId)?.project_id ?? null))
   const hostUp = useStore((s) => {
@@ -1964,13 +1984,13 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
               </button>
             </div>
           ) : null}
-          <ActiveWorkers botId={botId} />
+          {portrait ? null : <ActiveWorkers botId={botId} />}
           <BackgroundJobsBar botId={botId} action={<AbandonTurnAction botId={botId} />} />
           <CompactHint key={botId} botId={botId} />
           {}
           <div className="chat-dock" ref={setDock}>
             <Composer botId={botId} inputRef={composerRef} hideLock={!active && !phoneModeActive} forceFocus={chatEmpty && active} files={files}>
-              <PhoneOutboxTray />
+              {portrait ? null : <PhoneOutboxTray />}
               <PhoneComposerNotice botId={botId} />
               {noAttach ? <div className="composer-cost" role="status" data-k="openai-no-attach">{t('OpenAI API bot 不支援附件')}</div> : null}
             </Composer>
