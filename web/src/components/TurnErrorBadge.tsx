@@ -44,10 +44,8 @@ export function TurnErrorBadge({ botId, short }: { botId: string; short?: boolea
     text: resendFields.text,
     attachments: resendFields.attachmentsJson ? JSON.parse(resendFields.attachmentsJson) as string[] : [],
   }, [resendFields])
-  const busy = useStore((s) => {
-    const st = s.runs[botId]?.agent_status
-    return st === 'working' || st === 'blocked'
-  })
+  const status = useStore((s) => s.runs[botId]?.agent_status)
+  const busy = status === 'working' || status === 'blocked'
   const sendPrompt = useStore((s) => s.sendPrompt)
   const notify = useStore((s) => s.notify)
   const [open, setOpen] = useState(false)
@@ -112,6 +110,9 @@ export function TurnErrorBadge({ botId, short }: { botId: string; short?: boolea
 
   if (!notice || capacity) return null
   const label = quotaLimit ? t('⛔ {quotaName} 額度用盡', { quotaName }) : t('⚠ 回合被中斷（API 錯誤）')
+
+  const sign = quotaLimit ? '⛔' : '⚠'
+  const shortLabel = status === 'blocked' ? sign : `${sign} ${quotaLimit ? copy.limit : copy.error}`
 
   const resend = () => {
     if (!target) return
@@ -210,7 +211,7 @@ export function TurnErrorBadge({ botId, short }: { botId: string; short?: boolea
         title={short ? label : notice}
         onClick={() => setOpen((v) => !v)}
       >
-        {!short ? label : quotaLimit ? <>⛔ {copy.limit}</> : <>⚠ {copy.error}</>}
+        {short ? shortLabel : label}
       </button>
       {pop && createPortal(pop, document.body)}
     </>

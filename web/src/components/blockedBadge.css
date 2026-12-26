@@ -62,6 +62,29 @@
     height: 20px;
   }
 
+  .main-head.bot-head:has(.blocked-badge + .turn-error-badge) {
+    column-gap: 2px;
+    padding-inline: 4px;
+  }
+
+  .main-head.bot-head .mobile-bot-version:has(> .blocked-badge + .turn-error-badge) {
+    padding-left: 0;
+  }
+
+  .bot-head .mobile-bot-version > .blocked-badge:has(+ .turn-error-badge) {
+    padding-inline: 1px;
+  }
+
+  .bot-head .mobile-bot-version > .blocked-badge:has(+ .turn-error-badge) .blocked-badge-dot {
+    display: none;
+  }
+
+  .bot-head .mobile-bot-version > .blocked-badge + .turn-error-badge {
+    min-height: 24px;
+    padding-inline: 1px;
+    margin-left: 0;
+  }
+
   .bot-head .mobile-bot-version:has(> :is(.blocked-badge, .turn-error-badge)) > :is(.codex-warning-chip, .mobile-bot-ver) {
     display: none;
   }

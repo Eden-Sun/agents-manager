@@ -1,6 +1,6 @@
 import test, { after, afterEach, beforeEach, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { act, click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { toRun } from '../api/normalize'
 import { Sidebar } from './Sidebar'
@@ -153,3 +153,25 @@ test('phone quota exhaustion has a distinct short label and names the exhausted 
   assert.equal(badge.title, '⛔ 5 小時 額度用盡')
   assert.equal(badge.getAttribute('aria-label'), badge.title)
 })
+
+for (const [notice, sign, label] of [
+  ['API Error: Connection lost.', '⚠', '⚠ 回合被中斷（API 錯誤）'],
+  ["You've reached your 5-hour limit", '⛔', '⛔ 5 小時 額度用盡'],
+]) {
+  test(`phone reply keeps its text and the ${sign} button still opens the error panel`, async () => {
+    useStore.setState({ runs: { err: run('err', { agent_status: 'blocked', turn_error: notice }) } } as never)
+    await mount(
+      <>
+        <BlockedBadge botId="err" short onOpen={() => {}} />
+        <TurnErrorBadge botId="err" short />
+      </>,
+    )
+    assert.equal(document.querySelector('.blocked-badge')?.textContent, '需回應')
+    const badge = document.querySelector<HTMLButtonElement>('.turn-error-badge')!
+    assert.equal(badge.textContent, sign)
+    assert.equal(badge.title, label)
+    assert.equal(badge.getAttribute('aria-label'), label)
+    await click(badge)
+    assert.ok(document.querySelector('.turn-error-pop'))
+  })
+}
