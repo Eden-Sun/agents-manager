@@ -68,6 +68,30 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
       return t('這台主機不支援語音通話的音訊。')
     case 'call_gone':
       return t('原本的通話已結束，無法重連。')
+    case 'mac_helper_missing':
+      return t('這個版本的 AG Man 沒有附上 Mac 通話程式，更新 AG Man 之後再試。')
+    case 'mac_helper_failed':
+      return t('Mac 上的通話程式沒有啟動成功，Bot 照常運作。可以再撥一次；一直失敗請看 daemon 的紀錄。')
+    case 'mac_host_offline':
+      return t('這顆 Bot 所在的 Mac 目前沒有連線，連上之後再撥。')
+    case 'mac_blackhole_missing':
+      return t('這台 Mac 還沒有安裝 BlackHole 2ch（把手機聲音送給 Claude 的虛擬音訊裝置）。請在那台 Mac 的終端機執行下面兩行，再重撥：')
+    case 'mac_microphone_denied':
+      return t('那台 Mac 沒有允許終端機程式使用麥克風。請到 Mac 的「系統設定 → 隱私權與安全性 → 麥克風」，打開執行 herdr 的那個程式，再重撥。')
+    case 'mac_system_audio_denied':
+      return t('那台 Mac 沒有允許終端機程式錄製系統聲音，所以手機聽不到 Claude。請到 Mac 的「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」，打開執行 herdr 的那個程式，再重撥。')
+    case 'mac_macos_too_old':
+      return t('這台 Mac 的 macOS 太舊，語音通話需要 macOS 14.2 以上。')
+    case 'mac_input_busy':
+      return t('那台 Mac 上有別的程式正在用麥克風（例如會議或錄音），為了不打斷它，這通沒有撥。等它用完再撥。')
+    case 'mac_input_refused':
+      return t('那台 Mac 不讓 AG Man 切換預設麥克風，所以沒有撥。可以再試一次。')
+    case 'mac_input_changed':
+      return t('有人在那台 Mac 上換了預設麥克風，通話已結束，並保留那個新的選擇。')
+    case 'mac_device_lost':
+      return t('那台 Mac 上的 BlackHole 裝置不見了，通話已結束。')
+    case 'mac_link_lost':
+      return t('與那台 Mac 的聲音連線中斷，通話已結束。')
     case 'mic_insecure':
       return t('語音通話需要 HTTPS 連線才能使用麥克風。')
     case 'mic_unsupported':
@@ -85,12 +109,21 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
   }
 }
 
+export function voiceCallFixCommands(reason: string | null): string | null {
+  return reason === 'mac_blackhole_missing' ? 'brew install --cask blackhole-2ch\nsudo killall coreaudiod' : null
+}
+
 export function phoneNotReadyCopy(reason: string | null, t: TFn): { title: string; body: string } {
   switch (reason) {
     case 'audio_missing':
       return {
         title: t('主機不支援語音通話音訊'),
         body: t('這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。'),
+      }
+    case 'mac_helper_missing':
+      return {
+        title: t('Mac 通話程式不在這個版本裡'),
+        body: voiceCallEndedMessage(reason, t),
       }
     default:
       return {

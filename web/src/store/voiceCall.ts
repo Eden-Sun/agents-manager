@@ -19,6 +19,7 @@ export interface VoiceCallStoreState {
   endingSoonSecs: number | null
   endedReason: string | null
   endedDetail: string | null
+  stillRecording: boolean
   startedAt: number | null
   reconnectUntil: number | null
   sheetOpen: boolean
@@ -36,6 +37,7 @@ const INITIAL: VoiceCallStoreState = {
   endingSoonSecs: null,
   endedReason: null,
   endedDetail: null,
+  stillRecording: false,
   startedAt: null,
   reconnectUntil: null,
   sheetOpen: false,
@@ -218,9 +220,14 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
         phase: 'ended',
         endedReason: msg.reason,
         endedDetail: msg.detail ?? null,
+        stillRecording: msg.stillRecording === true,
         reconnectUntil: null,
         sheetOpen: true,
       })
+    },
+    onStillRecording() {
+      if (isVoiceCallLive(useVoiceCallStore.getState().phase)) return
+      useVoiceCallStore.setState({ ...INITIAL, botId, botName, phase: 'ended', endedReason: 'hangup', stillRecording: true, sheetOpen: true })
     },
   })
 }

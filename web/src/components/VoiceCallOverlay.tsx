@@ -15,7 +15,7 @@ import {
   useVoiceCallStore,
   type VoiceCallPhase,
 } from '../store/voiceCall'
-import { formatCallClock, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
+import { formatCallClock, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallFixCommands, voiceCallStateLabel } from './voiceCallCopy'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import './voiceCall.css'
 
@@ -83,6 +83,7 @@ export function VoiceCallOverlay() {
   const endingSoonSecs = useVoiceCallStore((s) => s.endingSoonSecs)
   const endedReason = useVoiceCallStore((s) => s.endedReason)
   const endedDetail = useVoiceCallStore((s) => s.endedDetail)
+  const stillRecording = useVoiceCallStore((s) => s.stillRecording)
   const startedAt = useVoiceCallStore((s) => s.startedAt)
   const reconnectUntil = useVoiceCallStore((s) => s.reconnectUntil)
   const sheetOpen = useVoiceCallStore((s) => s.sheetOpen)
@@ -169,7 +170,8 @@ export function VoiceCallOverlay() {
   const notReadyCopy = notReadyOpen && notReadyBot?.voiceCall ? phoneNotReadyCopy(notReadyBot.voiceCall.reason, t) : null
   const showEndedDetail = Boolean(endedDetail)
   const needsRestart = endedReason === 'bot_needs_restart'
-  const needsScreen = endedReason === 'bot_screen_prompt' || endedReason === 'bot_dialog'
+  const fixCommands = voiceCallFixCommands(endedReason)
+  const needsScreen = stillRecording || endedReason === 'bot_screen_prompt' || endedReason === 'bot_dialog'
 
   return (
     <>
@@ -266,6 +268,10 @@ export function VoiceCallOverlay() {
               {phase === 'ended' ? (
                 <div className="vc-ended-box">
                   <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t)}</p>
+                  {fixCommands ? <pre className="vc-ended-detail vc-fix-commands">{fixCommands}</pre> : null}
+                  {stillRecording ? (
+                    <p className="vc-ended-reason" role="alert">{t('Mac 上的 Claude 還在用麥克風。請到 Bot 畫面按 ctrl+x 再按 h 掛斷，或停止這顆 Bot；停下來之後 AG Man 會把 Mac 的麥克風換回原本的。')}</p>
+                  ) : null}
                   {showEndedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
                 </div>
               ) : null}

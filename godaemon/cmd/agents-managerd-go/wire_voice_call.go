@@ -24,14 +24,18 @@ var _ voicecall.Bots = voiceCallBots{}
 
 func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	audio := voicecall.NewALSA(dataDir)
-	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready}
+	macs := &macHosts{c: c, tunnels: c.outbound.ssh}
+	mac := &voicecall.Mac{Dir: voicecall.Dir(dataDir), Host: macs, Helper: voicecall.MacHelper(), Timing: voicecall.DefaultMacTiming()}
+	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready, macs: macs, macReady: mac.Ready}
 	c.callHost = host
-	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: audio, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	mac.HangUp = svc.HangUpLeftover
 	c.calls = svc
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {
 		if c.opts.live {
 			c.recoverVoiceCall(ctx, svc, audio)
-			voicecall.NewLegacy(dataDir, host).Restore(ctx)
+			spawnLegacyRestore(ctx, voicecall.NewLegacy(dataDir, host))
+			c.watchCallMacs(ctx, macs, mac)
 		}
 		<-ctx.Done()
 		svc.Shutdown(voiceCallShutdownWait)

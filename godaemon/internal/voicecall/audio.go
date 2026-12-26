@@ -27,8 +27,20 @@ type Device interface {
 }
 
 type Audio interface {
-	Ready() bool
+	Ready(botID string) bool
 	Open(ctx context.Context, owner Owner, pid int) (Device, error)
+}
+
+type faulty interface {
+	Fault() string
+	Stuck() bool
+}
+
+func deviceEnd(dev Device) string {
+	if f, ok := dev.(faulty); ok && f.Fault() != "" {
+		return f.Fault()
+	}
+	return EndAudioFailed
 }
 
 type Owner struct {

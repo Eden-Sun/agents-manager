@@ -1,0 +1,351 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
+)
+
+const (
+	callMacTick     = 10 * time.Second
+	callMacExec     = 20 * time.Second
+	callMacLabel    = "am-voice-call"
+	callMacEnter    = 200 * time.Millisecond
+	callMacForward  = 12 * time.Second
+	callMacPoll     = 50 * time.Millisecond
+	callMacSockMax  = 100
+	claudeConfigMax = 32 << 20
+	callMacKernel   = "Darwin"
+	callMacMask     = "0177"
+)
+
+type callAudioByHost struct {
+	host  *callHost
+	local *voicecall.ALSA
+	mac   *voicecall.Mac
+}
+
+func (a callAudioByHost) Ready(botID string) bool {
+	return a.host.hostOf(context.Background(), botID) != tools.LocalHost || a.local.Ready()
+}
+
+func (a callAudioByHost) Open(ctx context.Context, owner voicecall.Owner, pid int) (voicecall.Device, error) {
+	if host := a.host.hostOf(ctx, owner.BotID); host != tools.LocalHost {
+		return a.mac.Open(ctx, host, owner, pid)
+	}
+	return a.local.Open(ctx, owner, pid)
+}
+
+func (h *callHost) hostOf(ctx context.Context, botID string) string {
+	_, project, _, _, err := h.load(ctx, botID)
+	if err != nil || project == nil {
+		return tools.LocalHost
+	}
+	return project.Host
+}
+
+type macKernel struct {
+	generation uint64
+	mac        bool
+}
+
+type macHosts struct {
+	c       *core
+	tunnels ports.SSHPort
+
+	mu      sync.Mutex
+	kernels map[string]macKernel
+	hidden  map[string]func()
+}
+
+var _ voicecall.MacHost = (*macHosts)(nil)
+
+func (m *macHosts) isMac(host string) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.kernels[host].mac
+}
+
+func (m *macHosts) Known(host string) (connected, configured bool) {
+	if _, configured = m.c.hosts.auth.Resolve(host); !configured {
+		return false, false
+	}
+	st, ok := m.c.hosts.conns.mgr.StatusOf(host)
+	return ok && st.Connected, true
+}
+
+func (m *macHosts) fence(ctx context.Context, host string) (ports.HostFence, error) {
+	fence, err := m.c.hosts.auth.CurrentFence(ctx, host)
+	if err == nil && fence == nil {
+		err = fmt.Errorf("host %s is not configured", host)
+	}
+	if err != nil {
+		return ports.HostFence{}, err
+	}
+	return *fence, nil
+}
+
+func (m *macHosts) Exec(ctx context.Context, host, script string, stdin []byte) (int, string, error) {
+	fence, err := m.fence(ctx, host)
+	if err != nil {
+		return 0, "", err
+	}
+	res, err := m.c.rt.HostExec.Exec(ports.WithExecBudget(ctx, callMacExec), fence, script, stdin)
+	return res.ExitCode, string(res.Stdout), err
+}
+
+func (m *macHosts) session(ctx context.Context, host string) (ports.HostFence, ports.SessionID, error) {
+	fence, err := m.fence(ctx, host)
+	if err != nil {
+		return fence, "", err
+	}
+	session, ok := m.c.hosts.sessions.SessionForHost(host)
+	if !ok || session == "" {
+		return fence, "", fmt.Errorf("host %s has no Herdr session", host)
+	}
+	return fence, session, nil
+}
+
+func (m *macHosts) OpenPane(ctx context.Context, host string) (workspace, pane string, err error) {
+	fence, session, err := m.session(ctx, host)
+	if err != nil {
+		return "", "", err
+	}
+	home, err := m.c.hosts.auth.Home(ctx, fence)
+	if err != nil {
+		return "", "", err
+	}
+	ws, p, err := m.c.rt.HerdrPort.WorkspaceCreate(ctx, fence, session, home, callMacLabel, nil)
+	if err != nil {
+		return "", "", err
+	}
+	if socket, err := m.c.rt.HerdrPort.ProbeSocket(ctx, fence, session); err == nil && socket != "" {
+		release := m.c.lcPoll.probes.Register(ctx, socket, ws.ID)
+		m.mu.Lock()
+		if m.hidden == nil {
+			m.hidden = map[string]func(){}
+		}
+		m.hidden[host+"\x00"+ws.ID] = release
+		m.mu.Unlock()
+	}
+	return ws.ID, p.ID, nil
+}
+
+func (m *macHosts) Type(ctx context.Context, host, pane, line string) error {
+	fence, session, err := m.session(ctx, host)
+	if err != nil {
+		return err
+	}
+	if err := m.c.rt.HerdrPort.PaneSendText(ctx, fence, session, pane, line); err != nil {
+		return err
+	}
+	if err := m.c.rt.Clock.Sleep(ctx, callMacEnter); err != nil {
+		return err
+	}
+	return m.c.rt.HerdrPort.PaneSendKeys(ctx, fence, session, pane, []string{"Enter"})
+}
+
+func (m *macHosts) ClosePane(ctx context.Context, host, workspace string) error {
+	fence, session, err := m.session(ctx, host)
+	if err != nil {
+		return err
+	}
+	if err := m.c.rt.HerdrPort.WorkspaceClose(ctx, fence, session, workspace); err != nil {
+		list, lerr := m.c.rt.HerdrPort.WorkspaceList(ctx, fence, session)
+		if lerr != nil || slices.ContainsFunc(list, func(w ports.HerdrWorkspaceInfo) bool { return w.ID == workspace }) {
+			return err
+		}
+	}
+	if socket, err := m.c.rt.HerdrPort.ProbeSocket(ctx, fence, session); err == nil && socket != "" {
+		m.c.lcPoll.probes.Closed(ctx, socket, workspace)
+	}
+	key := host + "\x00" + workspace
+	m.mu.Lock()
+	release := m.hidden[key]
+	delete(m.hidden, key)
+	m.mu.Unlock()
+	if release != nil {
+		release()
+	}
+	return nil
+}
+
+func (m *macHosts) BotPane(ctx context.Context, owner voicecall.Owner) (pane, socket string, err error) {
+	at, _, run, err := voiceCallBots{m.c}.pane(ctx, owner.BotID, owner.RunID)
+	if err != nil {
+		return "", "", err
+	}
+	socket, ok := m.c.hosts.conns.mgr.RemoteSocket(at.fence.HostID)
+	if session, known := m.c.hosts.sessions.SessionForHost(at.fence.HostID); !ok || !known || session != at.session {
+		return "", "", errors.New("the bot's Herdr session on the Mac is not known")
+	}
+	return *run.PaneID, socket, nil
+}
+
+type macTunnel struct {
+	path   string
+	master ports.SSHMaster
+	once   sync.Once
+}
+
+func (m *macHosts) Tunnel(ctx context.Context, host, socket string) (voicecall.MacTunnel, error) {
+	entry, ok := m.c.hosts.auth.Resolve(host)
+	if !ok {
+		return nil, fmt.Errorf("host %s is not configured", host)
+	}
+	dir := hosts.ShortDir(m.c.rt.RuntimeMeta.Instance(), m.c.rt.RuntimeMeta.Isolated())
+	if err := hosts.EnsurePrivateDir(dir); err != nil {
+		return nil, err
+	}
+	id := make([]byte, 8)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "call-"+hex.EncodeToString(id)+".sock")
+	if len(path) > callMacSockMax || strings.Contains(socket, ":") {
+		return nil, errors.New("the call socket's path cannot be forwarded")
+	}
+	master, err := m.tunnels.StartMaster(ctx, host, callTunnelArgs(entry.Cfg, path, socket))
+	if err != nil {
+		return nil, err
+	}
+	return &macTunnel{path: path, master: master}, nil
+}
+
+func callTunnelArgs(cfg hosts.HostCfg, local, remote string) []string {
+	args := []string{
+		"-N", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ExitOnForwardFailure=yes",
+		"-o", "StreamLocalBindUnlink=yes", "-o", "StreamLocalBindMask=" + callMacMask,
+	}
+	return append(append(args, hosts.SSHArgs(cfg)...), "-L", local+":"+remote, cfg.SSH)
+}
+
+func (t *macTunnel) Dial(ctx context.Context) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, callMacForward)
+	defer cancel()
+	for {
+		if _, err := os.Lstat(t.path); err == nil {
+			return (&net.Dialer{}).DialContext(ctx, "unix", t.path)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-t.master.Done():
+			return nil, errors.New("the ssh connection for the call ended")
+		case <-time.After(callMacPoll):
+		}
+	}
+}
+
+func (t *macTunnel) Close() {
+	t.once.Do(func() {
+		t.master.Kill()
+		_ = os.Remove(t.path)
+	})
+}
+
+func (m *macHosts) toolState(ctx context.Context, bot db.Bot, fence ports.HostFence) voicecall.ToolState {
+	home, err := m.c.hosts.auth.Home(ctx, fence)
+	if err != nil {
+		return voicecall.ToolsUnknown
+	}
+	env, ok := m.c.callHost.botEnv(bot, fence.HostID, home)
+	if !ok {
+		return voicecall.ToolsUnknown
+	}
+	dir := env["CLAUDE_CONFIG_DIR"]
+	if dir == "" {
+		dir = home
+	}
+	raw, err := m.c.rt.HostExec.ReadFile(ctx, fence, dir+"/.claude.json", claudeConfigMax)
+	if err != nil {
+		return voicecall.ToolsUnknown
+	}
+	return voicecall.ParseToolState(raw)
+}
+
+func (m *macHosts) learn(ctx context.Context) (changed []string) {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return nil
+	}
+	for _, h := range cfg.Hosts {
+		if up, _ := m.Known(h.Name); !up {
+			continue
+		}
+		fence, err := m.fence(ctx, h.Name)
+		if err != nil {
+			continue
+		}
+		m.mu.Lock()
+		old, known := m.kernels[h.Name]
+		m.mu.Unlock()
+		if known && old.generation == fence.Generation {
+			continue
+		}
+		code, out, err := m.Exec(ctx, h.Name, "uname -s", nil)
+		if err != nil || code != 0 {
+			continue
+		}
+		now := macKernel{generation: fence.Generation, mac: strings.TrimSpace(out) == callMacKernel}
+		m.mu.Lock()
+		if m.kernels == nil {
+			m.kernels = map[string]macKernel{}
+		}
+		m.kernels[h.Name] = now
+		m.mu.Unlock()
+		if now.mac != old.mac {
+			changed = append(changed, h.Name)
+		}
+	}
+	return changed
+}
+
+func (c *core) watchCallMacs(ctx context.Context, hosts *macHosts, mac *voicecall.Mac) {
+	t := time.NewTicker(callMacTick)
+	defer t.Stop()
+	for ctx.Err() == nil {
+		mac.Recover(ctx)
+		for _, host := range hosts.learn(ctx) {
+			ids, err := events.Store{S: c.store}.LiveBotsOnHost(ctx, host)
+			if err != nil {
+				slog.Warn("voice call: the bots of a Mac could not be listed", "host", host, "error", err)
+			}
+			for _, id := range ids {
+				botStatusEmitter{c}.EmitBotStatus(ctx, id)
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+	}
+}
+
+func spawnLegacyRestore(ctx context.Context, l *voicecall.Legacy) {
+	go func() {
+		defer gosafe.Recover("voice call legacy restore")
+		l.Restore(ctx)
+	}()
+}

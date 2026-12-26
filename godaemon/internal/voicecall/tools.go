@@ -11,6 +11,10 @@ func ReadToolState(claudeDir string) ToolState {
 	if err != nil {
 		return ToolsUnknown
 	}
+	return ParseToolState(raw)
+}
+
+func ParseToolState(raw []byte) ToolState {
 	var saved struct {
 		WhileLocked bool `json:"voiceRequestsWhileLocked"`
 	}
