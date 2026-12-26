@@ -766,6 +766,8 @@ export class MockTransport implements Transport {
       codex.five_hour = { used_pct: 100, resets_at: inHours(0.9) }
       const cc1 = this.quota['claude:cc1'] as Rec
       cc1.five_hour = { used_pct: 100, resets_at: inHours(2) }
+      const agy = this.quota.agy as Rec
+      agy.five_hour = { used_pct: 100, resets_at: inHours(3) }
     }
     const p: MockProject = {
       id: ulid('proj'),

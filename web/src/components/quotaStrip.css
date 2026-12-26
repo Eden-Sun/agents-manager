@@ -386,14 +386,31 @@
 }
 
 .q-usedup {
-  grid-column: 2 / 5;
+  position: relative;
+  grid-column: 2 / 4;
   min-width: 0;
   font-size: 10px;
   line-height: 1.1;
-  color: var(--text-dim);
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.q-usedup::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 6px;
+  transform: translateY(-50%);
+  border-radius: 3px;
+  background: var(--q-track);
+}
+
+.q-usedup > * {
+  position: relative;
 }
 
 .q-claude {
@@ -607,26 +624,74 @@
 
 .quota-hp.exhausted-mini {
   flex: none;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   opacity: 0.55;
 }
 
-.quota-hp.exhausted-mini:has(> .q-mini-countdown) {
+.quota-hp.exhausted-mini:has(> .q-mini-rows) {
   opacity: 1;
 }
 
-.quota-hp.exhausted-mini:has(> .q-mini-countdown) > .quota-mini-open {
+.quota-hp.exhausted-mini:has(> .q-mini-rows) > .quota-mini-open {
   opacity: 0.55;
 }
 
-.q-mini-countdown {
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--text-dim);
-  white-space: nowrap;
+.q-mini-rows {
+  display: grid;
+  grid-template-columns: 16px 34px 20px;
+  align-items: center;
+  row-gap: 2px;
+}
+
+.quota-hp.agy .q-mini-rows {
+  grid-template-columns: 16px 33px 20px;
+}
+
+.q-mini-badge {
+  grid-column: 1 / 4;
+}
+
+.q-mini-badge::before {
+  left: 16px;
+  right: auto;
+  width: 54px;
+}
+
+.quota-hp.agy .q-mini-badge::before {
+  width: 53px;
+}
+
+.q-mini-badge .codex-reset-badge {
+  display: block;
+  color: color-mix(in srgb, var(--warn) 80%, var(--text));
+}
+
+@media (width <= 640px) {
+  .q-mini-rows {
+    grid-template-columns: 16px 24px 20px;
+  }
+
+  .quota-hp.claude .q-mini-rows {
+    grid-template-columns: 16px 24px 26px;
+  }
+
+  .quota-hp.agy .q-mini-rows {
+    grid-template-columns: 16px 22px 26px;
+  }
+
+  .q-mini-badge::before {
+    width: 44px;
+  }
+
+  .quota-hp.claude .q-mini-badge::before {
+    width: 50px;
+  }
+
+  .quota-hp.agy .q-mini-badge::before {
+    width: 48px;
+  }
 }
 
 .quota-mini-open {

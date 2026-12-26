@@ -51,11 +51,12 @@ it('codex 已用盡：小格顯示自己的倒數「用完 54m」，公告重置
     await open()
     await until(() => mini('codex') !== null, 'codex 小格')
     const cell = mini('codex')!
-    assert.equal(cell.querySelector('.q-mini-countdown')?.textContent, '用完 54m')
+    const usedRows = [...cell.querySelectorAll('.q-mini-rows .q-usedup')]
+    assert.equal(usedRows[0]?.textContent, '用完 54m')
+    assert.equal(cell.querySelector('.q-win')?.textContent, '5h')
     const badge = cell.querySelector('.codex-reset-badge')
-    assert.equal(badge?.textContent, '官方重置 ≤14h')
-    const kids = [...cell.children].map((e) => e.className)
-    assert.ok(kids.indexOf('q-mini-countdown') < kids.findIndex((c) => c.includes('codex-reset-badge')), '公告在倒數之後')
+    assert.equal(badge?.textContent, '官方 ≤14h')
+    assert.ok(usedRows[0]!.compareDocumentPosition(usedRows[1]!) & Node.DOCUMENT_POSITION_FOLLOWING, '公告行在倒數行之後')
   } finally {
     q.five_hour = savedFive
     await act(async () => setQuotaExhausted('local|codex|', false, null))
@@ -67,7 +68,7 @@ it('沒有視窗用完時：倒數用各視窗最早的重置', async () => {
   try {
     await open()
     await until(() => mini('claude') !== null, 'cc1 小格')
-    assert.equal(mini('claude')!.querySelector('.q-mini-countdown')?.textContent, '用完 1h6m')
+    assert.equal(mini('claude')!.querySelector('.q-mini-rows .q-usedup')?.textContent, '用完 1h6m')
   } finally {
     await act(async () => setQuotaExhausted('local|claude|cc1', false, null))
   }
@@ -83,7 +84,7 @@ it('多個視窗用完時：倒數用最晚的那個重置', async () => {
     await act(async () => setQuotaExhausted('local|claude|cc0', true, 0))
     await open()
     await until(() => mini('claude') !== null, 'cc0 小格')
-    assert.equal(mini('claude')!.querySelector('.q-mini-countdown')?.textContent, '用完 1天6h')
+    assert.equal(mini('claude')!.querySelector('.q-mini-rows .q-usedup')?.textContent, '用完 1天6h')
   } finally {
     q.five_hour = savedFive
     q.seven_day = savedSeven
@@ -101,7 +102,7 @@ it('沒有未來的重置時刻時：小格不顯示倒數行', async () => {
     await act(async () => setQuotaExhausted('local|codex|', true, 0))
     await open()
     await until(() => mini('codex') !== null, 'codex 小格')
-    assert.equal(mini('codex')!.querySelector('.q-mini-countdown'), null)
+    assert.equal(mini('codex')!.querySelector('.q-mini-rows'), null)
   } finally {
     q.five_hour = savedFive
     q.seven_day = savedSeven

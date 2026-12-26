@@ -17,8 +17,8 @@
   row-gap: 1px;
 }
 
-.quota-hp.exhausted-mini:has(> .codex-reset-badge) { opacity: 1; }
-.quota-hp.exhausted-mini:has(> .codex-reset-badge) .quota-mini-open { opacity: .55; }
+.quota-hp.exhausted-mini:has(.codex-reset-badge) { opacity: 1; }
+.quota-hp.exhausted-mini:has(.codex-reset-badge) .quota-mini-open { opacity: .55; }
 
 .codex-reset-source { white-space: nowrap; }
 .codex-reset-detail { display:block; margin-top:6px; font-size:11px; line-height:1.4; color:var(--text-dim); text-decoration:none; }

@@ -2,6 +2,7 @@ import { useDismiss } from '../lib/useDismiss'
 import { AGY_DEFAULT_IDENTITY, quotaIdentityLabel } from '../lib/defaultIdentity'
 import { fmtDateTime } from '../lib/userTime'
 import { CodexResetHint } from './CodexResetHint'
+import { useCodexReset } from '../store/codexReset'
 import { leftFill, leftPct, leftText } from '../lib/quotaLeft'
 import { claudeGptPool, type ClaudeGptPool, type PoolTag, type PoolWindow } from '../lib/claudeGptPool'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -474,9 +475,9 @@ function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
         {spec.staleAt ? <StaleWindowMark at={spec.staleAt} name={spec.name} now={now} /> : null}
       </span>
       {spec.text !== undefined ? (
-        <span className="q-usedup">{spec.text}</span>
+        <span className="q-usedup"><span>{spec.text}</span></span>
       ) : usedUp ? (
-        <span className="q-usedup">{usedUpText(spec.resetsAt, now, t, shortEn)}</span>
+        <span className="q-usedup"><span>{usedUpText(spec.resetsAt, now, t, shortEn)}</span></span>
       ) : spec.pct === null ? (
         <>
           <u className="q-track" />
@@ -724,9 +725,12 @@ function Gauge({
     const usedUpRows = rows.filter((r) => (r.pct !== null && r.pct === 0) || r.blocked)
     const pool = usedUpRows.length ? usedUpRows : rows
     if (!pool.length) return null
-    const pick = pool.reduce((best, r) => (!best || (usedUpRows.length ? r.resetsAt! > best : r.resetsAt! < best) ? r.resetsAt! : best), null as string | null)
-    return pick ? usedUpText(pick, now, t, lang === 'en') : null
+    const pickRow = pool.reduce((best, r) => (!best || (usedUpRows.length ? r.resetsAt! > best.resetsAt! : r.resetsAt! < best.resetsAt!) ? r : best), null as StripRowSpec | null)
+    return pickRow?.resetsAt ? { text: usedUpText(pickRow.resetsAt, now, t, lang === 'en'), label: windowText(pickRow.name as WindowName, t) } : null
   })()
+  const resetInfo = useCodexReset((s) => s.info)
+  const showMiniBadge = Boolean(resetInfo?.upcoming && now - Date.parse(resetInfo.checked_at) <= 70 * 60_000)
+  const miniResetHint = entry.kind === 'codex' && showMiniBadge ? <CodexResetHint now={now} short /> : null
   if (exhausted) {
     const wk = weeklyRemainingOf(q)
     const miniTitle = wk !== null
@@ -746,8 +750,17 @@ function Gauge({
             </span>
           </span>
         </button>
-        {ownCountdown ? <span className="q-mini-countdown">{ownCountdown}</span> : null}
-        {resetHint}
+        {ownCountdown || miniResetHint ? (
+          <span className="q-mini-rows">
+            {ownCountdown ? (
+              <>
+                <span className="q-win">{ownCountdown.label}</span>
+                <span className="q-usedup"><span>{ownCountdown.text}</span></span>
+              </>
+            ) : null}
+            {miniResetHint ? <span className="q-usedup q-mini-badge">{miniResetHint}</span> : null}
+          </span>
+        ) : null}
       </span>
     )
   }

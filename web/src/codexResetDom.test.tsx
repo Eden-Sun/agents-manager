@@ -123,7 +123,7 @@ test('each Codex cell owns its badge and detail; source clicks do not open or di
   }
   try {
     await act(async () => setQuotaExhausted('local|codex|work', true, 80))
-    assert.ok(document.querySelector('.quota-hp.codex.exhausted-mini > .quota-mini-open + .q-mini-countdown + .codex-reset-badge'))
+    assert.ok(document.querySelector('.quota-hp.codex.exhausted-mini > .quota-mini-open + .q-mini-rows .q-usedup .codex-reset-badge'))
   } finally {
     await act(async () => setQuotaExhausted('local|codex|work', false, null))
   }
