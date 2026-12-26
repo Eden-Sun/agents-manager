@@ -156,6 +156,14 @@ function hitUntilFuture(q: KindQuota | null | undefined, now: number): string | 
   return Number.isNaN(at) || at <= now ? null : until
 }
 
+function hitZeroWindow(q: KindQuota | null | undefined, buckets: string[], now: number): { until: string | null } | null {
+  const hit = q?.limit_hit
+  if (!hit?.bucket || !buckets.includes(hit.bucket)) return null
+  const until = hitUntilFuture(q, now)
+  if (!until && hit.until) return null
+  return { until }
+}
+
 function blockedNote(hit: QuotaLimitHit | null | undefined, buckets: string[], perModel: boolean, until: string | null, now: number, t: ReturnType<typeof useT>): string | null {
   if (!hit) return null
   const left = msUntil(until, now)
@@ -224,12 +232,17 @@ function entryLabel(entry: QuotaEntry): string {
 
 function label(entry: QuotaEntry, q: KindQuota | null, loggedOut: boolean, loginExpired: boolean, now: number, t: ReturnType<typeof useT>): string {
   const parts = [entryLabel(entry)]
-  const five = remaining(q?.five_hour)
-  const seven = remaining(q?.seven_day)
-  const fable = remaining(q?.fable)
+  const five0 = remaining(q?.five_hour)
+  const five = five0 !== null && hitZeroWindow(q, WIN_BUCKETS.five, now) ? 0 : five0
+  const seven0 = remaining(q?.seven_day)
+  const seven = seven0 !== null && hitZeroWindow(q, WIN_BUCKETS.week, now) ? 0 : seven0
+  const fable0 = remaining(q?.fable)
+  const fable = fable0 !== null && hitZeroWindow(q, WIN_BUCKETS.fable, now) ? 0 : fable0
   const argon = entry.kind === 'agy' ? remaining(q?.argon_weekly) : null
-  const cgFive = entry.kind === 'agy' ? remaining(q?.claude_gpt_five_hour) : null
-  const cgWeek = entry.kind === 'agy' ? remaining(q?.claude_gpt_weekly) : null
+  const cgFive0 = entry.kind === 'agy' ? remaining(q?.claude_gpt_five_hour) : null
+  const cgFive = cgFive0 !== null && hitZeroWindow(q, WIN_BUCKETS.cgFive, now) ? 0 : cgFive0
+  const cgWeek0 = entry.kind === 'agy' ? remaining(q?.claude_gpt_weekly) : null
+  const cgWeek = cgWeek0 !== null && hitZeroWindow(q, WIN_BUCKETS.cgWeek, now) ? 0 : cgWeek0
   if (five === null && seven === null && fable === null && argon === null && cgFive === null && cgWeek === null) parts.push(loggedOut ? t('這台主機偵測不到登入，額度尚未取得') : t('額度尚未取得'))
   if (five !== null) parts.push(t('5 小時剩餘 {pct}%', { pct: leftText(five) }))
   if (seven !== null) {
@@ -620,21 +633,23 @@ function Gauge({
       windows.push(poolBar('C', pool, q?.updated_at))
     }
   }
-  const poolWinPart = (name: string, pw: PoolWindow | null, blocked = false) => {
+  const poolWinPart = (name: string, pw: PoolWindow | null, hz: ReturnType<typeof hitZeroWindow> = null) => {
     if (!pw) return null
-    const left = msUntil(pw.window.resets_at, now)
-    if (left !== null && left > 0 && pw.pct > 0 && !blocked) {
+    const effReset = hz ? hz.until ?? pw.window.resets_at : pw.window.resets_at
+    const left = msUntil(effReset, now)
+    if (left !== null && left > 0 && pw.pct > 0 && !hz) {
       const soonMin = fiveHourSoonMinutes(name, pw.window.resets_at, now)
       if (soonMin !== null) return soonDesc(soonMin, t)
       const sc = windowScale(name, pw.window.resets_at, now)
       if (sc.unit) return scaleDesc(name, pw.pct, left, sc.unit, t)
     }
+    const shownPct = hz ? 0 : pw.pct
     return left !== null
-      ? t('{win} {pct}%（還有 {back} 重置）', { win: name, pct: leftText(pw.pct), back: fmtLeft(left) })
-      : `${name} ${leftText(pw.pct)}%`
+      ? t('{win} {pct}%（還有 {back} 重置）', { win: name, pct: leftText(shownPct), back: fmtLeft(left) })
+      : `${name} ${leftText(shownPct)}%`
   }
   const poolCardTitle = (pl: ClaudeGptPool, pb: { five: string[]; week: string[] }) =>
-    [poolWinPart('5h', pl.five, limitHitFor(q, pb.five)), poolWinPart('7d', pl.week, limitHitFor(q, pb.week))].filter((x): x is string => x !== null).join(' · ')
+    [poolWinPart('5h', pl.five, hitZeroWindow(q, pb.five, now)), poolWinPart('7d', pl.week, hitZeroWindow(q, pb.week, now))].filter((x): x is string => x !== null).join(' · ')
   const uncapped = noFiveHourCap(entry.kind, q)
   const rowTitleFor = (w: WindowBar, blocked: boolean): string | undefined => {
     const left = msUntil(w.resetsAt, now)
@@ -698,7 +713,7 @@ function Gauge({
         blocked,
         staleAt: carriedOverAt(pw.window, q?.updated_at),
         name: label,
-        title: poolWinPart(label, pw, blocked) ?? undefined,
+        title: poolWinPart(label, pw, hitZeroWindow(q, buckets, now)) ?? undefined,
       }
     }
     const f5 = mk(claudePool.five, '5h', pb.five)
@@ -1098,7 +1113,7 @@ function PopPool({
           </span>
           {label}
         </span>
-        <Bar pct={pool.pct} hit={limitHitFor(qLike, pb.five)} />
+        <Bar pct={hitZeroWindow(qLike, pb.five, now) ? 0 : pool.pct} hit={limitHitFor(qLike, pb.five)} />
         <span className="quota-reset">
           <span className="quota-ico" aria-hidden="true">
             ↻
@@ -1115,13 +1130,15 @@ function PopPool({
     <div className={`quota-pool-group${exhausted ? ' pool-exhausted' : ''}`} title={title}>
       {rows.map(({ tag, p }, i) => {
         const w = p.window
-        const left = msUntil(w.resets_at, now)
-        const notStarted = w.used_pct === 0 && !w.resets_at
         const ageAt = windowUpdatedAt(w, updatedAt)
         const ageText = ageAt ? staleAge(ageAt, now, t) : ''
         const buckets = tag === '5h' ? pb.five : pb.week
+        const hz = hitZeroWindow(qLike, buckets, now)
+        const effReset = hz ? hz.until ?? w.resets_at : w.resets_at
+        const left = msUntil(effReset, now)
+        const notStarted = w.used_pct === 0 && !w.resets_at && !hz?.until
         const hit = limitHitFor(qLike, buckets)
-        const note = blockedNote(limitHit, buckets, false, hitUntilFuture(qLike, now), now, t)
+        const note = hz ? null : blockedNote(limitHit, buckets, false, hitUntilFuture(qLike, now), now, t)
         const scale = p.pct === 0 || hit ? null : windowScale(tag, w.resets_at, now)
         const shownTag = scaledWindowName(tag, scale?.unit ?? null)
         const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(tag, p.pct, left, scale.unit, t) : undefined
@@ -1136,8 +1153,8 @@ function PopPool({
               </span>
               <span className="quota-pool-tag">{shownTag}</span>
             </span>
-            <Bar pct={p.pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
-            <span className="quota-reset" title={w.resets_at ? t('重置時刻 {time}', { time: fmtTime(w.resets_at) }) : undefined}>
+            <Bar pct={hz ? 0 : p.pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
+            <span className="quota-reset" title={effReset ? t('重置時刻 {time}', { time: fmtTime(effReset) }) : undefined}>
               <span className="quota-ico" aria-hidden="true">
                 ↻
               </span>
@@ -1177,11 +1194,14 @@ function PopWindow({
   const t = useT()
   const pct = remaining(w)
   if (pct === null) return null
-  const left = msUntil(w?.resets_at, now)
   const ageAt = windowUpdatedAt(w, updatedAt)
   const ageText = ageAt ? staleAge(ageAt, now, t) : ''
-  const hit = limitHitFor(qLike, bucketsForWin(win))
-  const note = blockedNote(limitHit, bucketsForWin(win), win === '7d' || win === '週', hitUntilFuture(qLike, now), now, t)
+  const buckets = bucketsForWin(win)
+  const hz = hitZeroWindow(qLike, buckets, now)
+  const effReset = hz ? hz.until ?? w?.resets_at : w?.resets_at
+  const left = msUntil(effReset, now)
+  const hit = limitHitFor(qLike, buckets)
+  const note = hz ? null : blockedNote(limitHit, buckets, win === '7d' || win === '週', hitUntilFuture(qLike, now), now, t)
   const scale = pct === 0 || hit ? null : windowScale(win, w?.resets_at, now)
   const shownName = scaledWindowName(name, scale?.unit ?? null)
   const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(name, pct, left, scale.unit, t) : undefined
@@ -1194,9 +1214,9 @@ function PopWindow({
         {shownName}
         {extra}
       </span>
-      <Bar pct={pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
+      <Bar pct={hz ? 0 : pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
       {}
-      <span className="quota-reset" title={w?.resets_at ? t('重置時刻 {time}', { time: fmtTime(w.resets_at) }) : undefined}>
+      <span className="quota-reset" title={effReset ? t('重置時刻 {time}', { time: fmtTime(effReset) }) : undefined}>
         <span className="quota-ico" aria-hidden="true">
           ↻
         </span>

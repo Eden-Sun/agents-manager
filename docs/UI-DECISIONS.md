@@ -243,6 +243,7 @@
   （`docs/screenshots/quota-popup/after-fits-one-view.png`）。內容再多還是會捲，這是上限不是保證。
 - 手機：純文字 chip（不改成桌機 bar，使用者指定）；一格一個數字，預設 7d（grok「週」），別的窗口被標 low／critical 且更急時才取代；
   每一格都畫兩條邊框量表、**兩條都在底部**（5h 上、7d 貼底）（使用者指定）；Claude 沒有 5h 窗（如 Ultra）且有 Fable 讀數時，上條改畫 Fable（`F`）、下條維持 `7D`，同樣保留兩條；格子上下貼齊。（2026-12-25 起改方案 A 同格，見上「額度列改方案 A 同格」條，不再是純文字 chip。）
+- **撞限窗口在彈出層顯示 0%（2026-12-26）**：CLI 回報的 used_pct 可達 98.78，但 `limit_hit` 已點名該窗口且 `until` 未到時，該窗口實際上用不了——彈出層該列顯示 0%（空條、紅字），倒數只留一行（`until` 與重置時刻不同或重置時刻不明時，列上的 ↻ 與「重置時刻」tooltip 改用 `until`），不再多一行「用完 …」。`limit_hit` 無 bucket（整帳號受限）、`until` 已過、Opus／Sonnet 單模型註記都不變；格子 tooltip（`label()` 與組別標題）同規則寫 0%。規則集中在 `hitZeroWindow` 一個 helper。
 - **手機的額度彈出層全寬**（2026-10-09 使用者：「按下額度的 pop up 要全螢幕寬度」）：≤640px 的 `.quota-pop` 是 `position: fixed`，
   左右貼齊視窗、只讓出 `env(safe-area-inset-*)`，圓角拿掉（貼螢幕邊的圓角會露出底色）；超過 `min(60dvh, 480px)` 在彈層內捲。
   舊版留 8px 邊，使用者看起來不是全寬。桌機 336px 不變。`web/src/components/quotaPopPhoneWidth.test.ts` 鎖住這條規則。
