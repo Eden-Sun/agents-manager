@@ -587,7 +587,7 @@ func TestTheFooterIsWrittenToTheRunOnlyWhenItChanges(t *testing.T) {
 	if got := strOrNil(runField(t, store, "status_line")); got != "GPT-6.1-Sol high · ~/project/sample-agents/projects/rt · Context 17% used · weekly 100% left" {
 		t.Fatalf("status_line = %s", got)
 	}
-	if got := strOrNil(runField(t, store, "status_json")); got != `{"context_window":{"used_percentage":17.0}}` {
+	if got := strOrNil(runField(t, store, "status_json")); got != `{"codex_warnings":1,"context_window":{"used_percentage":17.0}}` {
 		t.Fatalf("status_json = %s", got)
 	}
 	if rt.RecordFooterFromScreen(ctx, "r", footer) {
@@ -600,9 +600,26 @@ func TestTheFooterIsWrittenToTheRunOnlyWhenItChanges(t *testing.T) {
 	if !rt.RecordFooterFromScreen(ctx, "r", next) {
 		t.Fatal("a changed context percentage is written")
 	}
-	if got := strOrNil(runField(t, store, "status_json")); got != `{"context_window":{"used_percentage":18.0}}` {
+	if got := strOrNil(runField(t, store, "status_json")); got != `{"codex_warnings":1,"context_window":{"used_percentage":18.0}}` {
 		t.Fatalf("status_json = %s", got)
 	}
+}
+
+func TestTheFooterWarningCountIsMergedIntoStatusJSONAndRemovedWithItsRow(t *testing.T) {
+	rt, store, _ := newRuntime(t, runtimeSeed)
+	ctx := context.Background()
+	record := func(screen, want string) {
+		t.Helper()
+		rt.RecordFooterFromScreen(ctx, "r", screen)
+		if got := strOrNil(runField(t, store, "status_json")); got != want {
+			t.Fatalf("status_json = %s, want %s", got, want)
+		}
+	}
+	const model = "  gpt-6 high · ~/p · Context 3% used"
+	record("› \n\n"+model+"        ⚠ 7 warnings · f2 to view\n", `{"codex_warnings":7,"context_window":{"used_percentage":3.0}}`)
+	record("› \n\n  ← for agents · ? for shortcuts        ⚠ 8 warnings · f2 to view\n", `{"codex_warnings":8,"context_window":{"used_percentage":3.0}}`)
+	record("• working\n", `{"codex_warnings":8,"context_window":{"used_percentage":3.0}}`)
+	record("› \n\n  gpt-6 high · ~/p\n", "<nil>")
 }
 
 func TestFastEdgesKeepOnlyTheLatestEdgeAndDoNotEvictActiveRunsAtCapacity(t *testing.T) {

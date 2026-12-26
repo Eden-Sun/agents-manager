@@ -33,6 +33,7 @@ type lifecyclePollWiring struct {
 	fallback   *poller.Fallbacker
 	timers     *poller.FallbackTimers
 	banners    *limitbanner.Table
+	headsUp    *poller.HeadsUpRows
 	agyBusy    *agybusy.Tracker
 	stall      *poller.StallWatch
 	external   *poller.ExternalTurns
@@ -90,6 +91,7 @@ func wireLifecyclePoll(c *core) error {
 	}
 	w.messages = msgs
 	w.banners = limitbanner.NewTable()
+	w.headsUp = &poller.HeadsUpRows{}
 	w.codexIdle = poller.NewCodexIdleBinds()
 	w.agyBusy = agybusy.New(c.store, c.rt.Clock, pollHeld{c})
 	w.probes = probews.New(c.rt.Clock, c.rt.LocalFS)

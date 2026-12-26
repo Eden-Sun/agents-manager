@@ -32,21 +32,46 @@ func ParseFooter(screen string) (Footer, bool) {
 }
 
 func withoutWarning(row string) string {
+	if head, _, ok := splitWarning(row); ok && head != "" {
+		return head
+	}
+	return row
+}
+
+func splitWarning(row string) (string, int, bool) {
 	i := strings.LastIndex(row, "⚠")
 	if i < 0 {
-		return row
+		return "", 0, false
 	}
 	head, tail := row[:i], row[i:]
 	counted, ok := strings.CutPrefix(tail, "⚠ ")
-	if !ok {
-		return row
+	if !ok || (head != "" && !strings.HasSuffix(head, "  ")) {
+		return "", 0, false
 	}
 	n, rest, ok := strings.Cut(counted, " ")
-	isWarning := ok && n != "" && allASCIIDigits(n) && (rest == "warning · f2 to view" || rest == "warnings · f2 to view")
-	if isWarning && strings.HasSuffix(head, "  ") {
-		return strings.TrimRightFunc(head, unicode.IsSpace)
+	if !ok || n == "" || !allASCIIDigits(n) || (rest != "warning · f2 to view" && rest != "warnings · f2 to view") {
+		return "", 0, false
 	}
-	return row
+	count, err := strconv.Atoi(n)
+	if err != nil {
+		return "", 0, false
+	}
+	return strings.TrimRightFunc(head, unicode.IsSpace), count, true
+}
+
+func WarningCount(screen string) (int, bool) {
+	lines := composer.Lines(screen)
+	at, ok := composer.CodexComposerRow(lines)
+	if !ok {
+		return 0, false
+	}
+	count := 0
+	for _, raw := range lines[min(composer.CodexBoundary(lines, at), len(lines)):] {
+		if _, n, ok := splitWarning(strings.TrimSpace(composer.StripANSI(raw))); ok {
+			count = n
+		}
+	}
+	return count, true
 }
 
 func allASCIIDigits(s string) bool {

@@ -13,6 +13,7 @@ import { terminalFooterFor } from '../hooks/useCodexTerminalFooter'
 import { ApiTurnCostTag, ApiTurnProgress } from './ApiTurnCost'
 import { ApiBotCostOverviewDeferred, BotSettingsPanelDeferred, HostShellPanelDeferred } from './deferred'
 import { CodexTerminalFooterItems } from './CodexTerminalFooter'
+import { CodexWarningChip } from './CodexWarningChip'
 import { parseCodexModelLine, splitCodexTerminalFooter } from '../lib/codexTerminalFooter'
 import { projectNoFiveHour } from '../lib/quotaNoFiveHour'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useId, useMemo } from 'react'
@@ -1714,6 +1715,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
                 </span>
               ) : null}
               {apiBot ? <ApiBalanceInline /> : null}
+              <CodexWarningChip botId={botId} short />
               <span className="mobile-bot-ver">{statusInfo?.version?.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/)?.[0] ?? statusInfo?.version ?? '—'}</span>
               <BlockedBadge botId={botId} onOpen={openBlockedFull} />
               {}
@@ -1749,6 +1751,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
                 {turboShown ? <span className="model-tag-turbo">{t('極速')}</span> : null}
               </ModelQuickPicker>
             ) : null}
+            <CodexWarningChip botId={botId} />
             {}
             {run?.pane_id && !apiBot ? <PaneCopy paneId={run.pane_id} detail={t('{pane}（{status}）', { pane: herdrId?.title ?? `pane ${run.pane_id}`, status: stateLabel })} /> : null}
             {}

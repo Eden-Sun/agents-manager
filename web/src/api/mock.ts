@@ -3583,6 +3583,10 @@ export class MockTransport implements Transport {
       if (this.bot(botId).kind === 'codex') {
         const cx = mockSessionOverride('mock_codex_ctx')
         run.prompt_cache = cx ? { source: 'rollout_estimate', warm: true, expires_at: null, ttl_secs: null, context_used_tokens: cx.used, context_size: cx.size, context_used_pct: null } : null
+        const warnings = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem('mock_codex_warnings')
+        if (warnings) {
+          run.status_json = { codex_warnings: Number(warnings) }
+        }
       }
       if (this.bot(botId).kind === 'agy') {
         const ag = mockSessionOverride('mock_agy_ctx')

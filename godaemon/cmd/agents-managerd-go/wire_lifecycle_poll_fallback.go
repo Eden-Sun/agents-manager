@@ -57,7 +57,11 @@ func (e pollEffects) BotStatusChanged(ctx context.Context, bot ports.BotID) {
 }
 
 func (e pollEffects) CaptureUsageNotices(ctx context.Context, bot ports.BotID, run ports.RunID) error {
-	return poller.CaptureCodexUsageNotices(ctx, poller.NoticeDeps{DB: e.c.store, Banners: e.c.lcPoll.banners, Host: pollFallback(e)}, bot, run)
+	return poller.CaptureCodexUsageNotices(ctx, e.noticeDeps(), bot, run)
+}
+
+func (e pollEffects) noticeDeps() poller.NoticeDeps {
+	return poller.NoticeDeps{DB: e.c.store, Banners: e.c.lcPoll.banners, Host: pollFallback(e), HeadsUp: e.c.lcPoll.headsUp}
 }
 
 func (e pollEffects) Emit(ctx context.Context, kind string, payload map[string]any) error {

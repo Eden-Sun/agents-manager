@@ -134,6 +134,11 @@ func CodexUsageNoticeLines(text string) []string {
 			i++
 			continue
 		}
+		if notice, next, ok := codexHeadsUp(lines, i); ok {
+			push(notice)
+			i = next
+			continue
+		}
 		if notice, ok := claude.CodexUsageNoticeLine(line); ok {
 			push(notice)
 			i++
