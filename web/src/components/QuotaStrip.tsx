@@ -11,7 +11,7 @@ import { identityPrefKey, kindPrefKey } from '../api'
 import { identitiesOfHost, identityStatusOfHost, quotaClaimantsOf, toolsOfHost, useStore } from '../store/store'
 import { useLang, useT } from '../lib/i18n'
 import { TurboFableMark } from './TurboMarks'
-import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
+import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import './mobileQuota.css'
 import { claudePoolWeeklyRemainingOf, isQuotaExhausted, quotaEntryKey, quotaPoolKey, setQuotaExhausted, useExhaustedQuota, weeklyIncreased, weeklyRemainingOf } from '../store/quotaExhausted'
 import { applyQuotaOrder, movedQuotaOrder, setQuotaOrder, useQuotaOrder } from '../lib/quotaOrder'
@@ -553,12 +553,14 @@ function Gauge({
   focused,
   open,
   onOpen,
+  compact = false,
 }: {
   entry: QuotaEntry
   host: string
   focused: boolean
   open: boolean
   onOpen: () => void
+  compact?: boolean
 }) {
   const t = useT()
   const lang = useLang()
@@ -732,7 +734,7 @@ function Gauge({
               </span>
             </span>
             <span className="quota-identity" aria-hidden="true">
-              {quotaIdentityLabel(entry.kind, entry.identity)}
+              {quotaIdentityLabel(entry.kind, entry.identity, compact)}
             </span>
           </span>
         </button>
@@ -772,7 +774,7 @@ function Gauge({
         </span>
         <span className="q-namewrap">
           <span className={`quota-identity${loggedOut ? ' logged-out' : ''}`} aria-hidden="true">
-            {quotaIdentityLabel(entry.kind, entry.identity)}
+            {quotaIdentityLabel(entry.kind, entry.identity, compact)}
           </span>
           {staleAccount ? <i className="q-stale-dot" title={staleSuffix(q, now, t, entry.kind)} aria-hidden="true" /> : null}
         </span>
@@ -1422,6 +1424,8 @@ export function QuotaStrip({
   const openaiBalanceVisible = useOpenAiBalanceVisible()
   const geminiBalanceVisible = useGeminiBalanceVisible()
   const phone = useMediaQuery(PHONE_QUERY)
+  const landscapePhone = useMediaQuery(PHONE_LANDSCAPE_QUERY)
+  const compactPhone = phone || landscapePhone
   const [popTop, setPopTop] = useState<number | null>(null)
   const measure = () => {
     const r = wrap.current?.getBoundingClientRect()
@@ -1548,7 +1552,7 @@ export function QuotaStrip({
     }
     return (
       <Fragment key={entryReactKey(entry)}>
-        <Gauge entry={entry} host={host} focused={focused} open={open} onOpen={onOpen} />
+        <Gauge entry={entry} host={host} focused={focused} open={open} onOpen={onOpen} compact={compactPhone} />
       </Fragment>
     )
   }

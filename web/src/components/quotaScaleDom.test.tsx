@@ -207,3 +207,57 @@ test('clock crossing 3d and 1d thresholds updates label, fill, and mark live whi
     globalThis.clearInterval = realClearInterval
   }
 })
+
+test('muse weekly window scales to 3d in strip and popup, and shows mu on phone while keeping Muse in title and aria-label', async () => {
+  const now = Date.now()
+  const at = (ms: number) => new Date(now + ms).toISOString()
+  const museQuota = {
+    muse: {
+      ...base(),
+      five_hour: win(99, at(4.5 * HOUR)),
+      seven_day: win(16, at(43 * HOUR)),
+    },
+  }
+  setLangPref('zh-TW')
+  await prepareLang()
+  await mountQuotaMap(museQuota)
+  const desktopCell = document.querySelector<HTMLElement>('.quota-hp.muse')!
+  assert.equal(desktopCell.querySelector('.quota-identity')?.textContent, 'muse')
+  assert.deepEqual(stripLabels(desktopCell), ['5h', '3d'])
+  assert.deepEqual(stripNums(desktopCell), ['99%', '16%'])
+  assert.deepEqual(stripFills(desktopCell), [99, 37])
+  assert.deepEqual(stripMarks(desktopCell), [90, 60])
+  assert.equal(desktopCell.querySelectorAll('.q-row')[1].classList.contains('low'), true)
+  assert.match(desktopCell.getAttribute('title') ?? '', /\bmuse\b/i)
+  assert.match(desktopCell.querySelector('.quota-bars-open')!.getAttribute('aria-label') ?? '', /\bmuse\b.*7d 額度，刻度 3 天，剩餘 16%，還有 1d19h 重置/i)
+
+  await click(desktopCell.querySelector('.quota-bars-open')!)
+  const pop = document.querySelector<HTMLElement>('.quota-pop')!
+  const popWins = [...pop.querySelectorAll('.quota-pop-line > .quota-win')].map((n) => n.textContent?.replace(/[⏱📅]/gu, '').trim())
+  assert.deepEqual(popWins, ['5h', '3d'])
+  const popFills = [...pop.querySelectorAll<HTMLElement>('.quota-bar-fill')].map((n) => parseFloat(n.style.width))
+  assert.deepEqual(popFills, [99, 37])
+  assert.deepEqual(stripMarks(pop), [90, 60])
+
+  const original = window.matchMedia
+  try {
+    await unmountAll()
+    window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+    await mountQuotaMap(museQuota)
+    const phoneCell = document.querySelector<HTMLElement>('.quota-hp.muse')!
+    assert.equal(phoneCell.querySelector('.quota-identity')?.textContent, 'mu')
+    assert.match(phoneCell.getAttribute('title') ?? '', /\bmuse\b/i)
+    assert.match(phoneCell.querySelector('.quota-bars-open')!.getAttribute('aria-label') ?? '', /\bmuse\b/i)
+
+    await unmountAll()
+    window.matchMedia = ((q: string) => ({ matches: q.includes('max-height: 500px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+    await mountQuotaMap(museQuota)
+    const landscapeCell = document.querySelector<HTMLElement>('.quota-hp.muse')!
+    assert.equal(landscapeCell.querySelector('.quota-identity')?.textContent, 'mu')
+    assert.match(landscapeCell.getAttribute('title') ?? '', /\bmuse\b/i)
+    assert.match(landscapeCell.querySelector('.quota-bars-open')!.getAttribute('aria-label') ?? '', /\bmuse\b/i)
+  } finally {
+    window.matchMedia = original
+  }
+})
+

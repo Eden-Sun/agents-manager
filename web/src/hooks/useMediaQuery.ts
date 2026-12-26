@@ -4,6 +4,8 @@ export const DRAWER_QUERY = '(max-width: 1024px)'
 
 export const PHONE_QUERY = '(max-width: 640px)'
 
+export const PHONE_LANDSCAPE_QUERY = '(max-height: 500px) and (min-width: 500px) and (max-width: 1000px) and (pointer: coarse)'
+
 export const TABLET_QUERY = '(min-width: 641px) and (max-width: 1366px)'
 
 export const VIEWPORT_PIN_QUERY = '(max-width: 1366px)'

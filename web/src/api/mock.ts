@@ -663,7 +663,13 @@ export class MockTransport implements Transport {
       host: 'local',
     },
     grok: null,
-    muse: null,
+    muse: {
+      five_hour: { used_pct: 1, resets_at: inHours(4.5) },
+      seven_day: { used_pct: 84, resets_at: inHours(43) },
+      plan: null,
+      updated_at: now(),
+      host: 'local',
+    },
     agy: {
       five_hour: { used_pct: 43, resets_at: inHours(3) },
       seven_day: { used_pct: 82, resets_at: inHours(44) },
