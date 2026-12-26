@@ -55,6 +55,15 @@ func (c SQLCache) Save(ctx context.Context, key, raw, updatedAt string) error {
 	})
 }
 
+func (c SQLCache) SaveForce(ctx context.Context, key, raw, updatedAt string) error {
+	const sqlText = `INSERT INTO quota_cache (key, quota_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET quota_json=excluded.quota_json, updated_at=excluded.updated_at`
+	return db.WithWriteTx(ctx, c.DB, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, sqlText, key, raw, updatedAt)
+		return err
+	})
+}
+
 func (c SQLCache) Delete(ctx context.Context, key string) error {
 	return db.WithWriteTx(ctx, c.DB, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "DELETE FROM quota_cache WHERE key = ?", key)
