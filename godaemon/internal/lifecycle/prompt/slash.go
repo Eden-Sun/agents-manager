@@ -23,6 +23,7 @@ const (
 	setPaneTypedSQL    = "UPDATE runs SET pane_typed = 1 WHERE id = ?"
 	insertSupplementSQ = "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, sent_via, relay_from, relay_unverified, relay_auth, reply_quote_json, created_at)\n         VALUES (?,?,?,'user',?,'web','supplement',?,?,?,?,?)"
 	compactTurnSQL     = "INSERT INTO turns (id,conversation_id,run_id,origin,status,delivery,prompt_text,created_at)\n             VALUES (?,?,?,'external','in_flight','ok',?,?)"
+	dropCompactTurnSQL = "DELETE FROM turns WHERE id=? AND status='in_flight' AND native_turn_id IS NULL"
 
 	slashTypeSettle    = 800 * time.Millisecond
 	slashEnterSettle   = 1200 * time.Millisecond
@@ -1032,26 +1033,41 @@ func (s *Slash) CompactLocked(ctx context.Context, guard ports.BotLockGuard, bot
 	if err := s.MarkPaneTyped(ctx, run.ID); err != nil {
 		return LoginOut{}, lcUpstream(err.Error())
 	}
-	if err := s.sendSlashLine(ctx, c, pane, line); err != nil {
-		return LoginOut{}, err
-	}
+	tid := ""
 	if bot.Kind == "codex" {
 		conv, err := db.EnsureConversationID(ctx, s.d.Store, botID)
 		if err != nil {
 			return LoginOut{}, lcUp(err)
 		}
-		tid := db.NewULID()
+		tid = db.NewULID()
 		if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
 			_, err := q.ExecContext(ctx, compactTurnSQL, tid, conv, run.ID, line, db.Now())
 			return err
 		}); err != nil {
 			return LoginOut{}, lcUp(err)
 		}
+	}
+	if err := s.sendSlashLine(ctx, c, pane, line); err != nil {
+		if tid != "" {
+			s.dropCompactTurn(context.WithoutCancel(ctx), tid)
+		}
+		return LoginOut{}, err
+	}
+	if tid != "" {
 		s.d.Messages.EmitTurn(ctx, ports.TurnID(tid))
 		s.d.Progress.ArmProgress(ctx, ports.RunID(run.ID), ports.BotID(botID), ports.TurnID(tid))
 	}
 	slog.Info("sent /compact", "bot_id", botID, "kind", bot.Kind)
 	return LoginOut{RunID: run.ID, Kind: bot.Kind, Command: line}, nil
+}
+
+func (s *Slash) dropCompactTurn(ctx context.Context, tid string) {
+	if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, dropCompactTurnSQL, tid)
+		return err
+	}); err != nil {
+		slog.Warn("could not drop the turn of a /compact that was not sent", "turn", tid, "error", err)
+	}
 }
 
 func (s *Slash) agyBoxState(screen string) composer.BoxState {

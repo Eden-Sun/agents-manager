@@ -367,6 +367,28 @@ func TestSyntheticCodexCompactRecordsTheSentCommand(t *testing.T) {
 	eq(t, len(e.f.progress), 1)
 }
 
+func TestACodexCompactThatCannotBeRecordedTypesNothing(t *testing.T) {
+	t.Parallel()
+	e := newSlashEnv(t, "codex", "› \n", "CREATE TRIGGER no_turn BEFORE INSERT ON turns BEGIN SELECT RAISE(ABORT, 'disk'); END;")
+	run := "r"
+	if _, err := e.s.Compact(testCtx, "b", &run); lcKind(err) != ports.LcUpstream {
+		t.Fatal(err)
+	}
+	eq(t, len(e.client.texts)+e.client.keyCount(), 0)
+}
+
+func TestACodexCompactThatWasNotSentLeavesNoTurn(t *testing.T) {
+	t.Parallel()
+	e := newSlashEnv(t, "codex", "› \n")
+	e.client.refuse = true
+	run := "r"
+	if _, err := e.s.Compact(testCtx, "b", &run); err == nil {
+		t.Fatal("want an error")
+	}
+	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM turns"), int64(0))
+	eq(t, len(e.f.turns)+len(e.f.progress), 0)
+}
+
 func TestClaudeAPICompactVerifiesIdleAndActiveRun(t *testing.T) {
 	t.Parallel()
 	e := newSlashEnv(t, "claude-api", "")
