@@ -14,7 +14,7 @@
 }
 
 .q-cell-stack:has(> .codex-reset-badge) .q-rows {
-  gap: 1px;
+  row-gap: 1px;
 }
 
 .quota-hp.exhausted-mini:has(> .codex-reset-badge) { opacity: 1; }
