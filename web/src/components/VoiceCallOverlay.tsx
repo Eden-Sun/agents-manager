@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useT } from '../lib/i18n'
+import { useLang, useT } from '../lib/i18n'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useStore } from '../store/store'
 import {
@@ -66,6 +66,7 @@ function phaseGlyph(phase: VoiceCallPhase): string {
 
 export function VoiceCallOverlay() {
   const t = useT()
+  const lang = useLang()
   const botId = useVoiceCallStore((s) => s.botId)
   const botName = useVoiceCallStore((s) => s.botName)
   const phase = useVoiceCallStore((s) => s.phase)
@@ -88,9 +89,13 @@ export function VoiceCallOverlay() {
 
   const live = isVoiceCallLive(phase)
   const sheetRef = useRef<HTMLDivElement>(null)
+  const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
   const notReadyOpen = Boolean(notReadyBot?.phone && !notReadyBot.phone.ready)
-  useDialogFocus(sheetOpen, sheetRef)
+  const stopJobs = phase === 'ended' ? jobsToStop(endedReason, endedDetail) : 0
+  useDialogFocus(sheetOpen, sheetRef, {
+    initialFocus: () => (stopJobs > 0 ? cancelBtnRef.current : null),
+  })
   useDialogFocus(notReadyOpen, notReadyRef)
   const [now, setNow] = useState(() => Date.now())
 
@@ -107,8 +112,10 @@ export function VoiceCallOverlay() {
   const stateLabel =
     phase === 'reconnecting'
       ? t('重新連線中（剩 {secs} 秒）', { secs: reconnectLeft })
-      : phase === 'ended' && jobsToStop(endedReason, endedDetail) > 0
-        ? t('要停掉背景工作嗎？')
+      : stopJobs > 0
+        ? stopJobs === 1 && lang === 'en'
+          ? 'Stop the background job?'
+          : t('要停掉背景工作嗎？')
         : voiceCallStateLabel(phase, t)
 
   const jumpToBot = () => {
@@ -129,7 +136,6 @@ export function VoiceCallOverlay() {
   }
 
   const notReadyCopy = notReadyOpen && notReadyBot?.phone ? phoneNotReadyCopy(notReadyBot.phone.reason, t) : null
-  const stopJobs = phase === 'ended' ? jobsToStop(endedReason, endedDetail) : 0
   const showEndedDetail = Boolean(endedDetail) && endedReason !== 'bot_background_jobs'
 
   return (
@@ -266,13 +272,18 @@ export function VoiceCallOverlay() {
                   ) : botId && botName ? (
                     <button
                       type="button"
-                      className="btn primary vc-ended-btn"
+                      className={stopJobs > 0 ? 'btn danger vc-ended-btn' : 'btn primary vc-ended-btn'}
                       onClick={() => void startVoiceCall(botId, botName, stopJobs)}
                     >
-                      {stopJobs > 0 ? t('停掉並撥號') : t('重撥')}
+                      {stopJobs > 0 ? (stopJobs === 1 && lang === 'en' ? 'Stop it and call' : t('停掉並撥號')) : t('重撥')}
                     </button>
                   ) : null}
-                  <button type="button" className="btn vc-ended-btn" onClick={dismissVoiceCallEnded}>
+                  <button
+                    ref={cancelBtnRef}
+                    type="button"
+                    className={stopJobs > 0 ? 'btn primary vc-ended-btn' : 'btn vc-ended-btn'}
+                    onClick={dismissVoiceCallEnded}
+                  >
                     {stopJobs > 0 ? t('取消') : t('關閉')}
                   </button>
                 </>

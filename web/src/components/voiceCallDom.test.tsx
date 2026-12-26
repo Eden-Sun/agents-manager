@@ -7,6 +7,7 @@ import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } fro
 import { voiceCallEndedMessage } from './voiceCallCopy'
 import type { BotPhone } from '../api/types'
 import type { TFn } from '../lib/i18n'
+import { setLangOverride } from '../lib/i18n'
 
 before(setupDom)
 after(() => {
@@ -527,4 +528,101 @@ test('review #5：onInterrupt 發生時先送 hangup 再結束通話，不讓 da
   assert.equal(audioStopped, 1)
   assert.equal(useVoiceCallStore.getState().phase, 'ended')
   assert.equal(useVoiceCallStore.getState().endedReason, 'audio_failed')
+})
+
+test('ended state button classes, order, and initial focus in stopJobs vs normal ended state', async () => {
+  const root = await mount(<VoiceCallOverlay />)
+
+  await act(async () => {
+    useVoiceCallStore.setState({
+      botId: 'b1',
+      botName: 'voice-bot',
+      phase: 'ended',
+      endedReason: 'bot_background_jobs',
+      endedDetail: '2',
+      sheetOpen: true,
+    })
+  })
+  await new Promise((r) => requestAnimationFrame(r))
+  await settle()
+
+  const stopBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+  assert.equal(stopBtns.length, 2)
+  assert.equal(stopBtns[0]!.textContent, '停掉並撥號')
+  assert.equal(stopBtns[0]!.classList.contains('btn'), true)
+  assert.equal(stopBtns[0]!.classList.contains('danger'), true)
+  assert.equal(stopBtns[0]!.classList.contains('primary'), false)
+  assert.equal(stopBtns[1]!.textContent, '取消')
+  assert.equal(stopBtns[1]!.classList.contains('btn'), true)
+  assert.equal(stopBtns[1]!.classList.contains('primary'), true)
+  assert.equal(stopBtns[1]!.classList.contains('danger'), false)
+  assert.notEqual(document.activeElement, stopBtns[0])
+  assert.equal(document.activeElement?.classList.contains('danger') ?? false, false)
+
+  await act(async () => {
+    useVoiceCallStore.setState({
+      endedReason: 'hangup',
+      endedDetail: null,
+    })
+  })
+  await settle()
+
+  const normalBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+  assert.equal(normalBtns.length, 2)
+  assert.equal(normalBtns[0]!.textContent, '重撥')
+  assert.equal(normalBtns[0]!.classList.contains('btn'), true)
+  assert.equal(normalBtns[0]!.classList.contains('primary'), true)
+  assert.equal(normalBtns[0]!.classList.contains('danger'), false)
+  assert.equal(normalBtns[1]!.textContent, '關閉')
+  assert.equal(normalBtns[1]!.classList.contains('btn'), true)
+  assert.equal(normalBtns[1]!.classList.contains('primary'), false)
+  assert.equal(normalBtns[1]!.classList.contains('danger'), false)
+})
+
+test('background jobs prompt in English uses singular for 1 job and plural for 3 jobs', async () => {
+  setLangOverride('en')
+  try {
+    const root = await mount(<VoiceCallOverlay />)
+
+    await act(async () => {
+      useVoiceCallStore.setState({
+        botId: 'b1',
+        botName: 'voice-bot',
+        phase: 'ended',
+        endedReason: 'bot_background_jobs',
+        endedDetail: '1',
+        sheetOpen: true,
+      })
+    })
+    await settle()
+
+    assert.equal(root.querySelector('.vc-state-text')?.textContent, 'Stop the background job?')
+    assert.equal(
+      root.querySelector('.vc-ended-reason')?.textContent,
+      'The bot still has 1 background job running. Calling stops it first, and unfinished work is lost.',
+    )
+    const oneBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+    assert.equal(oneBtns[0]!.textContent, 'Stop it and call')
+    assert.equal(oneBtns[0]!.classList.contains('danger'), true)
+    assert.equal(oneBtns[1]!.textContent, 'Cancel')
+    assert.equal(oneBtns[1]!.classList.contains('primary'), true)
+
+    await act(async () => {
+      useVoiceCallStore.setState({ endedDetail: '3' })
+    })
+    await settle()
+
+    assert.equal(root.querySelector('.vc-state-text')?.textContent, 'Stop background jobs?')
+    assert.equal(
+      root.querySelector('.vc-ended-reason')?.textContent,
+      'The bot still has 3 background jobs running. Calling stops them first, and unfinished work is lost.',
+    )
+    const threeBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+    assert.equal(threeBtns[0]!.textContent, 'Stop them and call')
+    assert.equal(threeBtns[0]!.classList.contains('danger'), true)
+    assert.equal(threeBtns[1]!.textContent, 'Cancel')
+    assert.equal(threeBtns[1]!.classList.contains('primary'), true)
+  } finally {
+    setLangOverride(null)
+  }
 })
