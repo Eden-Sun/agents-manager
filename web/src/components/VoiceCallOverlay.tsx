@@ -15,7 +15,7 @@ import {
   useVoiceCallStore,
   type VoiceCallPhase,
 } from '../store/voiceCall'
-import { formatCallClock, jobsToStop, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
+import { formatCallClock, jobsToStop, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallModeNotice, voiceCallStateLabel } from './voiceCallCopy'
 import './voiceCall.css'
 
 const MIC_ON_ICON = (
@@ -80,7 +80,7 @@ export function VoiceCallOverlay() {
   const phase = useVoiceCallStore((s) => s.phase)
   const muted = useVoiceCallStore((s) => s.muted)
   const attention = useVoiceCallStore((s) => s.attention)
-  const autoMode = useVoiceCallStore((s) => s.autoMode)
+  const mode = useVoiceCallStore((s) => s.mode)
   const toolsBlocked = useVoiceCallStore((s) => s.toolsBlocked)
   const endingSoonSecs = useVoiceCallStore((s) => s.endingSoonSecs)
   const endedReason = useVoiceCallStore((s) => s.endedReason)
@@ -97,6 +97,7 @@ export function VoiceCallOverlay() {
   const setRightTab = useStore((s) => s.setRightTab)
 
   const live = isVoiceCallLive(phase)
+  const modeNotice = voiceCallModeNotice(mode, t)
   const sheetRef = useRef<HTMLDivElement>(null)
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
@@ -189,7 +190,7 @@ export function VoiceCallOverlay() {
             <span className="vc-bar-state">{stateLabel}</span>
             {muted ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
             {attention ? <span className="vc-pill attention">{t('需確認')}</span> : null}
-            {autoMode ? <span className="vc-pill warn">{t('自動模式')}</span> : null}
+            {modeNotice ? <span className="vc-pill warn">{modeNotice.pill}</span> : null}
             <span className="vc-bar-clock">{elapsed}</span>
           </button>
           <div className="vc-bar-actions">
@@ -258,11 +259,11 @@ export function VoiceCallOverlay() {
               </div>
             ) : null}
 
-            {autoMode && live ? (
-              <div className="vc-banner warn" role="alert" data-k="voice-call-auto-mode">
+            {modeNotice && live ? (
+              <div className="vc-banner warn" role="alert" data-k="voice-call-mode">
                 <div className="vc-banner-text">
-                  <strong>{t('Bot 現在是自動模式')}</strong>
-                  <span>{t('用說的要求可能不會先問你就執行。如果不是你切換的，請立刻掛斷。')}</span>
+                  <strong>{modeNotice.title}</strong>
+                  <span>{modeNotice.body}</span>
                 </div>
               </div>
             ) : null}

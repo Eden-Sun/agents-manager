@@ -24,6 +24,17 @@ export function voiceCallStateLabel(phase: VoiceCallPhase, t: TFn): string {
   }
 }
 
+export function voiceCallModeNotice(mode: string, t: TFn): { pill: string; title: string; body: string } | null {
+  switch (mode) {
+    case 'auto':
+      return { pill: t('自動模式'), title: t('Bot 現在是自動模式'), body: t('用說的要求可能不會先問你就執行。如果不是你切換的，請立刻掛斷。') }
+    case 'acceptEdits':
+      return { pill: t('自動接受修改'), title: t('Bot 現在會自動接受檔案修改'), body: t('Bot 改檔案時不會先問你。如果不是你切換的，請立刻掛斷。') }
+    default:
+      return null
+  }
+}
+
 export function jobsToStop(reason: string | null, detail: string | null): number {
   return reason === 'bot_background_jobs' && detail && /^[1-9]\d*$/.test(detail) ? Number(detail) : 0
 }
@@ -83,7 +94,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
     case 'bot_draft':
       return t('Bot 的輸入框裡還有草稿，請先清空或送出後再通話。')
     case 'bot_auto_mode':
-      return t('不是斷線：通話中只能用手動或自動模式。Bot 換成了別的模式，或一直讀不到模式，所以通話自動結束。重撥會從手動模式開始。')
+      return t('不是斷線：通話中只能用手動、自動或自動接受修改模式。Bot 換成了別的模式，或一直讀不到模式，所以通話自動結束。重撥會從手動模式開始。')
     case 'bot_not_supported':
       return t('這顆 Bot 不支援語音通話。')
     case 'audio_missing':

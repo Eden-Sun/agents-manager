@@ -128,6 +128,10 @@ export default {
   '縮到頂部': 'Minimize',
   '通話將在約 {secs} 秒後達 30 分鐘上限。': 'Call will reach the 30-minute limit in about {secs} seconds.',
   '自動模式': 'Auto mode',
+  '自動接受修改': 'Auto edits',
+  'Bot 現在會自動接受檔案修改': 'The Bot now accepts file edits automatically',
+  'Bot 改檔案時不會先問你。如果不是你切換的，請立刻掛斷。':
+    'The Bot will change files without asking you first. If you did not switch it, hang up now.',
   'Bot 現在是自動模式': 'The Bot is now in auto mode',
   '用說的要求可能不會先問你就執行。如果不是你切換的，請立刻掛斷。':
     'Spoken requests may run without asking you first. If you did not switch it, hang up now.',
@@ -170,8 +174,8 @@ export default {
   '無法讀取語音模式狀態，請稍後再試。': 'Could not read phone mode state; try again later.',
   'Bot 畫面上有待處理的對話框，請先處理後再通話。': 'A dialog is waiting on the Bot screen; handle it before calling.',
   'Bot 的輸入框裡還有草稿，請先清空或送出後再通話。': 'The Bot input still has a draft; clear or send it before calling.',
-  '不是斷線：通話中只能用手動或自動模式。Bot 換成了別的模式，或一直讀不到模式，所以通話自動結束。重撥會從手動模式開始。':
-    'Not a dropped line: a call needs manual or auto mode. The Bot changed to another mode, or its mode could not be read, so the call ended. A new call starts in manual mode.',
+  '不是斷線：通話中只能用手動、自動或自動接受修改模式。Bot 換成了別的模式，或一直讀不到模式，所以通話自動結束。重撥會從手動模式開始。':
+    'Not a dropped line: a call needs manual, auto or accept edits mode. The Bot changed to another mode, or its mode could not be read, so the call ended. A new call starts in manual mode.',
   '讀不到 Bot 現在的權限模式，所以沒有撥號。請到 Bot 畫面確認後再試。':
     "Could not read the Bot's current permission mode, so no call was made. Check the Bot screen and try again.",
   '可以正常對話，但需要操作工具的要求目前會被拒絕。': 'Conversation works, but spoken requests that need tools are currently refused.',

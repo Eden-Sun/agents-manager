@@ -340,7 +340,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   assert.match(voiceCallEndedMessage('call_busy', t), /其他 Bot 仍在語音模式/)
   assert.equal(
     voiceCallEndedMessage('bot_auto_mode', t),
-    '不是斷線：通話中只能用手動或自動模式。Bot 換成了別的模式，或一直讀不到模式，所以通話自動結束。重撥會從手動模式開始。',
+    '不是斷線：通話中只能用手動、自動或自動接受修改模式。Bot 換成了別的模式，或一直讀不到模式，所以通話自動結束。重撥會從手動模式開始。',
   )
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
   assert.equal(voiceCallEndedMessage('bad_audio', t), '手機送來的聲音資料不正常，通話已結束。可以直接重撥。')
@@ -386,7 +386,7 @@ test('背景工作：確認後才帶使用者看到的數量重撥，數量變�
   assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /不是斷線/, 'a minimized call shows why it ended')
 })
 
-test('自動模式：狀態一到就在通話頁與縮小列標示，回到手動才消失', async () => {
+test('自動模式與自動接受修改：狀態一到就在通話頁與縮小列標示，回到手動才消失', async () => {
   const { startVoiceCall } = await import('../store/voiceCall')
   let mode!: (m: string) => void
   setVoiceCallDepsForTest({
@@ -400,7 +400,7 @@ test('自動模式：狀態一到就在通話頁與縮小列標示，回到手�
   })
   const root = await mount(<VoiceCallOverlay />)
   await act(async () => startVoiceCall('b1', 'voice-bot'))
-  const banner = () => root.querySelector('[data-k="voice-call-auto-mode"]')
+  const banner = () => root.querySelector('[data-k="voice-call-mode"]')
   assert.equal(banner(), null)
   assert.doesNotMatch(root.querySelector('.vc-bar')?.textContent ?? '', /自動模式/)
   await act(async () => mode('auto'))
@@ -408,6 +408,12 @@ test('自動模式：狀態一到就在通話頁與縮小列標示，回到手�
   assert.equal(banner()?.className, 'vc-banner warn', '是使用者選的模式，不用錯誤的紅色')
   assert.ok(root.querySelector('.vc-bar .vc-pill.warn'))
   assert.match(root.querySelector('.vc-bar')?.textContent ?? '', /自動模式/)
+  await act(async () => mode('acceptEdits'))
+  assert.match(banner()?.textContent ?? '', /^Bot 現在會自動接受檔案修改Bot 改檔案時不會先問你。如果不是你切換的，請立刻掛斷。$/)
+  assert.equal(banner()?.className, 'vc-banner warn')
+  assert.equal(root.querySelector('.vc-bar .vc-pill.warn')?.textContent, '自動接受修改')
+  await act(async () => mode('plan'))
+  assert.equal(banner(), null)
   await act(async () => mode('manual'))
   assert.equal(banner(), null)
 })

@@ -471,10 +471,10 @@ func (c *Call) modeLeft(screen string) bool {
 		mode = c.mode
 	}
 	switch mode {
-	case ModeManual, ModeAuto:
+	case ModeManual, ModeAuto, ModeEdits:
 		c.mode, c.badModes, c.modeAway = mode, 0, time.Time{}
 		return false
-	case ModeEdits, ModePlan:
+	case ModePlan:
 		c.mode = mode
 	case "":
 	default:

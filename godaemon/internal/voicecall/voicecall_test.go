@@ -788,13 +788,15 @@ func TestTheCallPageIsToldWhenTheModeChanges(t *testing.T) {
 	s, _, _, l := begin(t, b)
 	b.set(func(b *fakeBots) { b.mode = "  ⏵⏵ auto mode on (shift+tab to cycle)" })
 	waitState(t, l, func(v View) bool { return v.Mode == ModeAuto && v.State == StateListening })
+	b.set(func(b *fakeBots) { b.mode = "  ⏵⏵ accept edits on (shift+tab to cycle)" })
+	waitState(t, l, func(v View) bool { return v.Mode == ModeEdits })
 	b.set(func(b *fakeBots) { b.mode = "  ⏸ manual mode on" })
 	waitState(t, l, func(v View) bool { return v.Mode == ModeManual })
 	s.HangUp("b1")
 	waitEnd(t, l)
 }
 
-func TestTheCallStaysUpOnlyInManualOrAutoMode(t *testing.T) {
+func TestTheCallStaysUpOnlyInManualAutoOrAcceptEditsMode(t *testing.T) {
 	row := func(name string) func(*fakeBots) {
 		return func(b *fakeBots) { b.mode = "  ⏵⏵ " + name + " on (shift+tab to cycle)" }
 	}
@@ -812,13 +814,15 @@ func TestTheCallStaysUpOnlyInManualOrAutoMode(t *testing.T) {
 		{"bypass after auto", "auto mode", row("bypass permissions"), true, false},
 		{"don't ask", "", row("don't ask"), true, false},
 		{"a mode we do not know", "", row("super auto mode"), true, false},
-		{"stays in accept edits", "", row("accept edits"), true, true},
+		{"accept edits", "", row("accept edits"), false, false},
+		{"bypass after accept edits", "accept edits", row("bypass permissions"), true, false},
+		{"stays in plan after accept edits", "accept edits", row("plan mode"), true, true},
 		{"stays in plan after auto", "auto mode", row("plan mode"), true, true},
 		{"no mode row and no question", "", func(b *fakeBots) { b.mode = "  loading" }, true, true},
 		{"typed words are not a mode", "", func(b *fakeBots) { b.mode, b.typed = "  loading", "manual mode on" }, true, true},
 		{"a question in manual", "", func(b *fakeBots) { b.mode = question }, false, false},
 		{"a question in auto", "auto mode", func(b *fakeBots) { b.mode = question }, false, false},
-		{"a question in accept edits", "accept edits", func(b *fakeBots) { b.mode = question }, true, true},
+		{"a question in accept edits", "accept edits", func(b *fakeBots) { b.mode = question }, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBots()
@@ -851,24 +855,51 @@ func TestTheCallStaysUpOnlyInManualOrAutoMode(t *testing.T) {
 	}
 }
 
-func TestPassingThroughTwoModesSharesOneLimit(t *testing.T) {
+func TestAnsweringAQuestionWithAnotherModeKeepsTheCall(t *testing.T) {
+	for _, mode := range []string{ModeAuto, ModeEdits} {
+		t.Run(mode, func(t *testing.T) {
+			b := newBots()
+			s, _, _, l := begin(t, b)
+			s.Asks = func(screen string) bool { return strings.Contains(screen, "Do you want to proceed?") }
+			b.set(func(b *fakeBots) { b.mode = " Do you want to proceed?\n ❯ 1. Yes\n   2. No" })
+			time.Sleep(2 * s.Timing.Mode)
+			b.set(func(b *fakeBots) {
+				b.mode = "  ⏵⏵ " + map[string]string{ModeAuto: "auto mode", ModeEdits: "accept edits"}[mode] + " on (shift+tab to cycle)"
+			})
+			waitState(t, l, func(v View) bool { return v.Mode == mode })
+			time.Sleep(2 * s.Timing.Mode)
+			s.HangUp("b1")
+			if end := waitEnd(t, l); end.Reason != EndHangup {
+				t.Fatalf("%+v", end)
+			}
+		})
+	}
+}
+
+func TestShiftTabThroughTheModesOnlyCountsPlanAndUnreadable(t *testing.T) {
 	c := &Call{mode: ModeManual, s: &Service{Timing: Timing{Mode: time.Hour}}}
 	at := func(name string) string {
 		return "❯ \n  ⏵⏵ " + name + " on (shift+tab to cycle)\n  ✔ Call · listening\n"
 	}
-	if c.modeLeft(at("accept edits")) {
-		t.Fatal("ended at once")
+	if c.modeLeft(at("accept edits")) || !c.modeAway.IsZero() {
+		t.Fatal("accept edits started the limit")
+	}
+	if c.modeLeft(at("plan mode")) || c.modeAway.IsZero() {
+		t.Fatal("plan ended at once or started no limit")
 	}
 	c.modeAway = c.modeAway.Add(-40 * time.Minute)
-	if c.modeLeft(at("plan mode")) || c.modeLeft("") {
+	if c.modeLeft("") || c.modeLeft(at("plan mode")) {
 		t.Fatal("ended early")
 	}
 	c.modeAway = c.modeAway.Add(-21 * time.Minute)
-	if !c.modeLeft(at("accept edits")) {
-		t.Fatal("the limit started again at the next mode")
+	if !c.modeLeft("") {
+		t.Fatal("the limit started again when the mode became unreadable")
 	}
 	if c.modeLeft(at("auto mode")) || !c.modeAway.IsZero() {
 		t.Fatal("auto mode did not settle it")
+	}
+	if c.modeLeft(at("manual mode")) || c.modeLeft(at("accept edits")) || !c.modeAway.IsZero() || c.mode != ModeEdits {
+		t.Fatal("a second round")
 	}
 	if c.modeLeft(at("bypass permissions")) || c.modeLeft("") || !c.modeLeft(at("bypass permissions")) {
 		t.Fatal("an unreadable screen forgave bypass mode")

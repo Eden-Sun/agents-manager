@@ -688,11 +688,12 @@ func TestTheModeBeforeTheCallComesBackAfterAHangUpACrashAndARestart(t *testing.T
 		})
 		start := e.lastStart()
 		args := " " + strings.Join(start.args, " ") + " "
-		if start.phone() || !strings.Contains(args, " --permission-mode plan ") || strings.Contains(args, " auto ") || strings.Contains(args, " manual ") || strings.Contains(args, " --dangerously-skip-permissions ") {
+		if start.phone() || !strings.Contains(args, " --permission-mode plan ") || strings.Contains(args, " auto ") || strings.Contains(args, " acceptEdits ") || strings.Contains(args, " manual ") || strings.Contains(args, " --dangerously-skip-permissions ") {
 			t.Fatalf("the bot came back with %q", args)
 		}
 	}
-	for _, how := range []string{"hang up", "the phone run died", "daemon restart"} {
+	const edits = "  ⏵⏵ accept edits on (shift+tab to cycle)\n"
+	for _, how := range []string{"hang up", "hang up in accept edits", "the phone run died", "daemon restart"} {
 		t.Run(how, func(t *testing.T) {
 			home := phoneHome(t)
 			e := phoneCore(t, home, nil)
@@ -700,6 +701,9 @@ func TestTheModeBeforeTheCallComesBackAfterAHangUpACrashAndARestart(t *testing.T
 			footer(plan)
 			run := e.enter()
 			footer(auto)
+			if how == "hang up in accept edits" {
+				footer(edits)
+			}
 			switch how {
 			case "daemon restart":
 				snap := e.snapshot()
