@@ -1,8 +1,10 @@
 import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { isHtmlFile } from '../lib/htmlPreview'
-import { emptyReason, fileSize, isBrowserPreviewable, isPreviewableImage, isPreviewableVideo, LOAD_FAILED, outboxExtTone, remainingLabel, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
+import { emptyReason, fileSize, isBrowserPreviewable, isPreviewableImage, isPreviewableVideo, LOAD_FAILED, outboxExtTone, remainingLabel, remainingLabelShort, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
 import { openOutboxVideoWindow } from '../lib/outboxShare'
+import { DRAWER_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
+import { useMobilePreviewDevice, useMobilePreviewOpen } from '../store/mobilePreview'
 import { useStore } from '../store/store'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { OutboxImagePreview } from './OutboxImagePreview'
@@ -54,6 +56,10 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
 
   const loading = Boolean(botId) && loadedFor !== botId
   const quietEmpty = files.length === 0 && !loading && Boolean(botId) && reason === null
+  const previewOpen = useMobilePreviewOpen()
+  const previewDevice = useMobilePreviewDevice()
+  const drawer = useMediaQuery(DRAWER_QUERY)
+  const narrowPreview = previewOpen && previewDevice === 'phone' && !drawer
   const headTip = quietEmpty ? (dir ? `${emptyReason(null, true, kept)}\n${dir}` : emptyReason(null, true, kept)) : dir || undefined
 
   return (
@@ -126,7 +132,11 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
                       {f.ownerName ? t(' · 來自 {name}', { name: f.ownerName }) : ''}
                       {itemBusy === 'preview' ? t(' · 開啟中…') : itemBusy === 'download' ? t(' · 下載中…') : ''}
                     </span>
-                    {left === null ? null : <span className="outbox-meta-ttl">{remainingLabel(left)}</span>}
+                    {left === null ? null : (
+                      <span className="outbox-meta-ttl" title={narrowPreview ? remainingLabel(left) : undefined}>
+                        {narrowPreview ? remainingLabelShort(left) : remainingLabel(left)}
+                      </span>
+                    )}
                   </span>
                 </button>
                 {canPreview ? (

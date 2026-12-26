@@ -41,6 +41,40 @@ export function MobilePreviewButton() {
   )
 }
 
+function DeviceIcon({ device }: { device: PreviewDevice }) {
+  if (device === 'phone') {
+    return (
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+        <rect x="4.5" y="1.75" width="7" height="12.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <path d="M7 11.75h2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  if (device === 'ipad-portrait') {
+    return (
+      <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+        <rect x="3" y="1.75" width="10" height="12.5" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        <path d="M7 12h2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+      <rect x="1.75" y="3" width="12.5" height="10" rx="1.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M12 7v2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function KeyboardIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+      <rect x="1.75" y="3.5" width="12.5" height="9" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M4.25 6.5h1M7.5 6.5h1M10.75 6.5h1M5.25 9.5h5.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 export function MobilePreview() {
   const t = useT()
   const open = useMobilePreviewOpen()
@@ -82,6 +116,7 @@ export function MobilePreview() {
 
   const { w, h } = PREVIEW_DEVICES[device]
   const scale = previewScaleFor(device, wrapSize.w, wrapSize.h || undefined)
+  const sizeText = `${w}×${h} · ${Math.round(scale * 100)}%`
   const src = `${window.location.pathname}?mobilePreview=1`
   const choices: Array<{ id: PreviewDevice; label: string }> = [
     { id: 'phone', label: t('手機') },
@@ -92,15 +127,35 @@ export function MobilePreview() {
   return (
     <aside className="mobile-preview" data-device={device} aria-label={t('裝置預覽')}>
       <div className="mp-head">
-        <span className="mp-title">{device === 'phone' ? t('手機預覽') : t('iPad 預覽')}</span>
-        <span className="mp-size">{w}×{h} · {Math.round(scale * 100)}%</span>
+        <div className="mp-devices" role="group" aria-label={t('預覽裝置尺寸')}>
+          {choices.map((c) => {
+            const active = device === c.id
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className={`mp-dev-btn${active ? ' on' : ''}`}
+                aria-pressed={active}
+                aria-label={c.label}
+                title={active ? `${c.label} · ${sizeText}` : c.label}
+                onClick={() => setMobilePreviewDevice(c.id)}
+              >
+                <DeviceIcon device={c.id} />
+                <span className="mp-dev-label">{c.label}</span>
+              </button>
+            )
+          })}
+        </div>
         <button
           type="button"
           className="mp-keyboard-toggle"
           aria-pressed={keyboard}
+          aria-label={t('鍵盤')}
+          title={keyboard ? t('鍵盤：開') : t('鍵盤：關')}
           onClick={() => setMobilePreviewKeyboard(!keyboard)}
         >
-          {t('鍵盤')}
+          <KeyboardIcon />
+          <span className="mp-kb-label">{t('鍵盤')}</span>
         </button>
         <button type="button" className="icon-btn" title={t('重新載入預覽')} aria-label={t('重新載入預覽')} onClick={reload}>
           ↻
@@ -114,19 +169,6 @@ export function MobilePreview() {
         >
           ✕
         </button>
-      </div>
-      <div className="mp-devices" role="group" aria-label={t('預覽裝置尺寸')}>
-        {choices.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className={`mp-dev-btn${device === c.id ? ' on' : ''}`}
-            aria-pressed={device === c.id}
-            onClick={() => setMobilePreviewDevice(c.id)}
-          >
-            {c.label}
-          </button>
-        ))}
       </div>
       <div ref={wrapRef} className="mp-frame-wrap">
         <div
