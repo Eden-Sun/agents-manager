@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
@@ -99,7 +100,7 @@ type Registry struct {
 	nextGen  uint64
 	seq      map[PaneKey]uint64
 	nextSeq  uint64
-	locks    map[PaneKey]*sync.Mutex
+	locks    *appstate.KeyedMutex[PaneKey]
 	live     map[*task]struct{}
 	closing  bool
 }
@@ -110,20 +111,17 @@ func NewRegistry() *Registry {
 		watchers: map[PaneKey]*task{},
 		gens:     map[PaneKey]uint64{},
 		seq:      map[PaneKey]uint64{},
-		locks:    map[PaneKey]*sync.Mutex{},
+		locks:    appstate.NewKeyedMutex[PaneKey](),
 		live:     map[*task]struct{}{},
 	}
 }
 
-func (r *Registry) PaneLock(key PaneKey) *sync.Mutex {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	l, ok := r.locks[key]
-	if !ok {
-		l = &sync.Mutex{}
-		r.locks[key] = l
-	}
-	return l
+func (r *Registry) LockPane(key PaneKey) func() {
+	return r.locks.Lock(key)
+}
+
+func (r *Registry) PaneLockCount() int {
+	return r.locks.Len()
 }
 
 func (r *Registry) NextStatusSeq(key PaneKey) uint64 {
@@ -151,7 +149,6 @@ func (r *Registry) ForgetPaneState(key PaneKey) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.seq, key)
-	delete(r.locks, key)
 }
 
 func (r *Registry) forgetWatcher(key PaneKey, gen uint64, runEnded bool) {
@@ -164,7 +161,6 @@ func (r *Registry) forgetWatcher(key PaneKey, gen uint64, runEnded bool) {
 	delete(r.watchers, key)
 	if runEnded {
 		delete(r.seq, key)
-		delete(r.locks, key)
 	}
 }
 
@@ -181,7 +177,6 @@ func (r *Registry) Unwatch(key PaneKey) {
 	delete(r.watchers, key)
 	delete(r.gens, key)
 	delete(r.seq, key)
-	delete(r.locks, key)
 	r.mu.Unlock()
 	if t != nil {
 		t.cancel()
