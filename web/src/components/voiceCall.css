@@ -622,13 +622,19 @@
     min-height: 126px;
   }
 
-  :root:not([data-kb-open='1']) .app:has(> .shelf.open) > .main:has(.vc-slot-composer) > .unread-bar-wrap {
+  .app:has(.vc-bar) > .shelf.open > .shelf-body > :not(.shelf-head) {
+    display: none;
+  }
+}
+
+@media (height <= 400px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .main:has(.vc-slot-composer) > .unread-bar-wrap {
     display: none;
   }
 }
 
 @media (height <= 380px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
-  .main:has(.vc-slot-composer) > .unread-bar-wrap {
+  .chat:has(.vc-slot) > .msg-list-wrap > .track-bar {
     display: none;
   }
 

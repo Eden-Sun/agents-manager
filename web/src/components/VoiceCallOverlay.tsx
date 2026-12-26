@@ -16,7 +16,7 @@ import {
   type VoiceCallPhase,
 } from '../store/voiceCall'
 import { formatCallClock, jobsToStop, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
-import { inVoiceCallBarSlot, useVoiceCallBarSlot } from './VoiceCallBarSlot'
+import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import './voiceCall.css'
 
 const MIC_ON_ICON = (
