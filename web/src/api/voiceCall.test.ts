@@ -387,3 +387,74 @@ test('toBotVoiceCall 正規化，bot_status 的 voice_call 會更新 bot', async
   assert.deepEqual(patched.voiceCall, { ready: false, reason: 'audio_missing' })
   assert.equal(mergeBotPatch({ id: 'b1', voiceCall: { ready: true, reason: null } } as never, { voice_call: null }).voiceCall, null)
 })
+
+test('connectVoiceCall：麥克風啟動期間先簽 ticket 開 socket，麥克風就緒才送帶時間的 start；等待中被伺服器關掉會重開，麥克風失敗永不送 start', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+  const make = (ready: Promise<number>) => {
+    const sockets: FakeSocket[] = []
+    const ended: VoiceCallEndedMsg[] = []
+    let now = 100
+    const conn = connectVoiceCall(
+      'b1',
+      { onState() {}, onNotice() {}, onEnded: (m) => ended.push(m), onReconnecting() {}, onAudio() {} },
+      {
+        mintTicket: async () => {
+          now += 30
+          return 'tk'
+        },
+        createSocket: (url) => {
+          const s = new FakeSocket(url)
+          sockets.push(s)
+          return s as unknown as WebSocket
+        },
+        now: () => now,
+        reconnectWindowMs: 1000,
+        reconnectDelaysMs: [0],
+      },
+      ready,
+    )
+    return { sockets, ended, conn, advance: (ms: number) => (now += ms) }
+  }
+  try {
+    let micReady!: (ms: number) => void
+    const a = make(new Promise<number>((r) => (micReady = r)))
+    await tick()
+    assert.equal(a.sockets.length, 1)
+    a.advance(20)
+    a.sockets[0].emitOpen()
+    await tick()
+    assert.deepEqual(a.sockets[0].sent, [])
+    a.sockets[0].emitMessage(JSON.stringify({ type: 'ended', reason: 'bad_message' }))
+    a.sockets[0].emitClose()
+    await tick()
+    assert.deepEqual(a.ended, [])
+    assert.equal(a.sockets.length, 1)
+    micReady(900)
+    await tick()
+    assert.equal(a.sockets.length, 2)
+    a.sockets[1].emitOpen()
+    await tick()
+    assert.equal(a.sockets[1].sent.length, 1)
+    const start = JSON.parse(a.sockets[1].sent[0] as string)
+    assert.equal(start.type, 'start')
+    assert.equal(start.mic, 900)
+    assert.equal(typeof start.ticket, 'number')
+    assert.ok(start.socket >= start.ticket)
+    a.conn.close()
+
+    let micFail!: (e: Error) => void
+    const failed = new Promise<number>((_, r) => (micFail = r))
+    const b = make(failed)
+    await tick()
+    b.sockets[0].emitOpen()
+    micFail(new Error('denied'))
+    await tick()
+    assert.deepEqual(b.sockets[0].sent, [])
+    b.conn.close()
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})

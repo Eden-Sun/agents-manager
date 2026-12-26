@@ -69,6 +69,8 @@ type Bots interface {
 
 type Timing struct {
 	Poll       time.Duration
+	Dial       time.Duration
+	Hidden     time.Duration
 	Echo       time.Duration
 	Ready      time.Duration
 	Settle     time.Duration
@@ -82,7 +84,8 @@ type Timing struct {
 
 func DefaultTiming() Timing {
 	return Timing{
-		Poll: 400 * time.Millisecond, Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 300 * time.Millisecond, Start: 20 * time.Second,
+		Poll: 400 * time.Millisecond, Dial: 100 * time.Millisecond, Hidden: 1200 * time.Millisecond,
+		Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 50 * time.Millisecond, Start: 20 * time.Second,
 		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
 	}
 }
@@ -121,6 +124,7 @@ func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refus
 		mic: newRing(), speaker: newRing(), endc: make(chan ending, 1), done: make(chan struct{}),
 		view: View{Type: "state", State: StateConnecting},
 	}
+	c.trace.start = time.Now()
 	c.view.CallID = c.ID
 	s.mu.Lock()
 	if s.stopped || s.current != nil {

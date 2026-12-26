@@ -120,6 +120,71 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
     sheetOpen: true,
   })
 
+  const pressedAt = runtimeDeps.now()
+  let micStarted: (ms: number) => void = () => {}
+  let micFailed: () => void = () => {}
+  const micReady = new Promise<number>((resolve, reject) => {
+    micStarted = resolve
+    micFailed = () => reject(new Error('microphone'))
+  })
+  micReady.catch(() => undefined)
+  let answered = false
+
+  activeConn = runtimeDeps.connect(
+    botId,
+    {
+      onState(msg) {
+        if (activeGen !== gen) return
+        useVoiceCallStore.setState((s) => ({
+          callId: msg.call_id || s.callId,
+          phase: msg.state,
+          muted: msg.muted,
+          attention: msg.attention,
+          reconnectUntil: null,
+        }))
+        if (!answered && (msg.state === 'listening' || msg.state === 'speaking')) {
+          answered = true
+          if (msg.state === 'listening') activeAudio?.connected?.()
+        }
+      },
+      onNotice(msg) {
+        if (activeGen !== gen) return
+        if (msg.code === 'ending_soon') {
+          useVoiceCallStore.setState({ endingSoonSecs: msg.seconds ?? 60 })
+        } else if (msg.code === 'tools_blocked') {
+          useVoiceCallStore.setState({ toolsBlocked: true })
+        }
+      },
+      onReconnecting(untilMs) {
+        if (activeGen !== gen) return
+        useVoiceCallStore.setState({
+          phase: 'reconnecting',
+          reconnectUntil: untilMs,
+        })
+      },
+      onAudio(frame) {
+        if (activeGen !== gen) return
+        activeAudio?.play(frame)
+      },
+      onEnded(msg) {
+        if (activeGen !== gen) return
+        activeAudio?.stop()
+        activeAudio = null
+        activeConn = null
+        releaseMic('call')
+        useVoiceCallStore.setState({
+          phase: 'ended',
+          endedReason: msg.reason,
+          endedDetail: msg.detail ?? null,
+          reconnectUntil: null,
+          sheetOpen: true,
+        })
+      },
+    },
+    undefined,
+    micReady,
+  )
+
   let audio: VoiceCallAudio
   try {
     audio = await runtimeDeps.startAudio({
@@ -145,7 +210,10 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
       },
     })
   } catch (e) {
+    micFailed()
     if (activeGen !== gen) return
+    activeConn?.close()
+    activeConn = null
     releaseMic('call')
     const fail = micFailure(e)
     const reason =
@@ -168,61 +236,12 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
   }
 
   if (activeGen !== gen) {
+    micFailed()
     audio.stop()
     return
   }
   activeAudio = audio
-  let answered = false
-
-  activeConn = runtimeDeps.connect(botId, {
-    onState(msg) {
-      if (activeGen !== gen) return
-      useVoiceCallStore.setState((s) => ({
-        callId: msg.call_id || s.callId,
-        phase: msg.state,
-        muted: msg.muted,
-        attention: msg.attention,
-        reconnectUntil: null,
-      }))
-      if (!answered && (msg.state === 'listening' || msg.state === 'speaking')) {
-        answered = true
-        if (msg.state === 'listening') activeAudio?.connected?.()
-      }
-    },
-    onNotice(msg) {
-      if (activeGen !== gen) return
-      if (msg.code === 'ending_soon') {
-        useVoiceCallStore.setState({ endingSoonSecs: msg.seconds ?? 60 })
-      } else if (msg.code === 'tools_blocked') {
-        useVoiceCallStore.setState({ toolsBlocked: true })
-      }
-    },
-    onReconnecting(untilMs) {
-      if (activeGen !== gen) return
-      useVoiceCallStore.setState({
-        phase: 'reconnecting',
-        reconnectUntil: untilMs,
-      })
-    },
-    onAudio(frame) {
-      if (activeGen !== gen) return
-      activeAudio?.play(frame)
-    },
-    onEnded(msg) {
-      if (activeGen !== gen) return
-      activeAudio?.stop()
-      activeAudio = null
-      activeConn = null
-      releaseMic('call')
-      useVoiceCallStore.setState({
-        phase: 'ended',
-        endedReason: msg.reason,
-        endedDetail: msg.detail ?? null,
-        reconnectUntil: null,
-        sheetOpen: true,
-      })
-    },
-  })
+  micStarted(runtimeDeps.now() - pressedAt)
 }
 
 export function toggleVoiceCallMute(): void {

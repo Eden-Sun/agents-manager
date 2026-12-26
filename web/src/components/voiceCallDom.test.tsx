@@ -310,8 +310,13 @@ test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得�
       new Promise((resolve) => {
         resolveFirst = resolve
       }),
-    connect: () => {
-      connectCount++
+    connect: (_id, _cb, _deps, ready) => {
+      void ready?.then(
+        () => {
+          connectCount++
+        },
+        () => undefined,
+      )
       return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
     },
   })
@@ -327,7 +332,7 @@ test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得�
   await p1
 
   assert.equal(firstStopped, 1, 'pending mic tracks must be stopped after hangup')
-  assert.equal(connectCount, 0, 'must not connect after hangup during permission prompt')
+  assert.equal(connectCount, 0, 'must not start the call after hangup during permission prompt')
   assert.equal(useVoiceCallStore.getState().phase, 'ended')
 
   let resolveA!: (a: { play: () => void; stop: () => void }) => void
@@ -343,9 +348,14 @@ test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得�
         if (callNum === 1) resolveA = resolve
         else resolveB = resolve
       }),
-    connect: (_id, cb) => {
-      connectCount++
-      cb.onState({ call_id: `c-${connectCount}`, state: 'listening', muted: false, attention: false })
+    connect: (_id, cb, _deps, ready) => {
+      void ready?.then(
+        () => {
+          connectCount++
+          cb.onState({ call_id: `c-${connectCount}`, state: 'listening', muted: false, attention: false })
+        },
+        () => undefined,
+      )
       return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
     },
   })
