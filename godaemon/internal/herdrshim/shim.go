@@ -23,6 +23,9 @@ var agmPy string
 //go:embed assets/muse.sh
 var museSH string
 
+//go:embed assets/bun.sh
+var bunSH string
+
 const (
 	NameHerdr   = "herdr"
 	NameCargo   = "cargo"
@@ -30,6 +33,8 @@ const (
 	NameKillall = "killall"
 	NameAgm     = "agm"
 	NameMuse    = "muse"
+	NameBun     = "bun"
+	NameBunx    = "bunx"
 )
 
 const killDeniedExit = 2
@@ -47,6 +52,8 @@ func AgmShim() string { return agmPy }
 
 func MuseShim() string { return museSH }
 
+func BunShim() string { return bunSH }
+
 func KillShim() string {
 	return strings.NewReplacer(
 		"@AM_HOW_TO@", killguard.HowTo,
@@ -63,5 +70,7 @@ func Shims() []Shim {
 		{Name: NameKillall, Content: kill},
 		{Name: NameAgm, Content: agmPy},
 		{Name: NameMuse, Content: museSH},
+		{Name: NameBun, Content: bunSH},
+		{Name: NameBunx, Content: bunSH},
 	}
 }
