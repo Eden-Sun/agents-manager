@@ -129,7 +129,8 @@ func TestDeliberateColumnChangeIsCaught(t *testing.T) {
 }
 
 func TestMigrationPinsThroughVersion124AreFrozen(t *testing.T) {
-	frozen := []Pin{{Version: 122, Fingerprint: "36796fca992a8709"}, {Version: 123, Fingerprint: "f99c843d890fa4fa"}, {Version: 124, Fingerprint: "9521558589b200d2"}}
+	frozen := []Pin{{Version: 118, Fingerprint: "adbb72ff777a278e"}, {Version: 119, Fingerprint: "d99c2438b9dfe767"}, {Version: 120, Fingerprint: "f805ae37211356f8"},
+		{Version: 121, Fingerprint: "d548c9808d7531ed"}, {Version: 122, Fingerprint: "36796fca992a8709"}, {Version: 123, Fingerprint: "f99c843d890fa4fa"}, {Version: 124, Fingerprint: "9521558589b200d2"}}
 	if got := History(); len(got) < len(frozen) || !reflect.DeepEqual(got[:len(frozen)], frozen) {
 		t.Fatalf("migration pins %v must start with %v", got, frozen)
 	}

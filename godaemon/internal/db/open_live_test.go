@@ -86,7 +86,7 @@ func TestLiveOpenRejectsIncompatibleDatabasesWithoutChangingThem(t *testing.T) {
 		name, reason string
 		version      int64
 	}{
-		{"older", "v0.3.3", 121},
+		{"older", "v0.3.3", schemaguard.BaseVersion - 1},
 		{"newer", "比支援的", schemaguard.PinnedVersion + 1},
 		{"drift", "schema drift", schemaguard.PinnedVersion},
 	} {
