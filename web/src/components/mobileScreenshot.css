@@ -81,13 +81,13 @@
   max-height: 100%;
   touch-action: none;
   border-radius: 6px;
-  overflow: hidden;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
   outline: 1px solid rgba(255, 255, 255, 0.18);
 }
 
 .mshot-img {
   display: block;
+  border-radius: 6px;
   max-width: 100%;
   max-height: calc(100dvh - 136px);
   width: auto;
@@ -177,6 +177,8 @@
 .mshot-crop-frame {
   position: absolute;
   border: 2px solid #ffffff;
+  outline: 1px solid rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
   pointer-events: none;
 }
 
@@ -186,46 +188,88 @@
   height: 44px;
   transform: translate(-50%, -50%);
   pointer-events: none;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
 }
 
+.mshot-handle.active {
+  transform: translate(-50%, -50%) scale(1.15);
+  z-index: 2;
+}
+
+.mshot-handle::before,
 .mshot-handle::after {
   content: '';
   position: absolute;
-  inset: 12px;
-  border: 3px solid #ffffff;
-  border-radius: 3px;
+  background: #ffffff;
 }
 
-.mshot-handle.nw::after {
-  border-right: 0;
-  border-bottom: 0;
+.mshot-handle.nw::before,
+.mshot-handle.sw::before {
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 5px;
+  transform: translateY(-50%);
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.75);
 }
 
+.mshot-handle.ne::before,
+.mshot-handle.se::before {
+  right: 50%;
+  top: 50%;
+  width: 26px;
+  height: 5px;
+  transform: translateY(-50%);
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.75);
+}
+
+.mshot-handle.nw::after,
 .mshot-handle.ne::after {
-  border-left: 0;
-  border-bottom: 0;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 26px;
+  transform: translateX(-50%);
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.75);
 }
 
-.mshot-handle.sw::after {
-  border-right: 0;
-  border-top: 0;
-}
-
+.mshot-handle.sw::after,
 .mshot-handle.se::after {
-  border-left: 0;
-  border-top: 0;
+  left: 50%;
+  bottom: 50%;
+  width: 5px;
+  height: 26px;
+  transform: translateX(-50%);
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.75);
 }
 
 .mshot-handle.n::after,
 .mshot-handle.s::after {
-  inset: 12px 16px;
-  border-left: 0;
-  border-right: 0;
+  width: 36px;
+  height: 6px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent, #0a84ff),
+    0 0 0 1px rgba(0, 0, 0, 0.5);
 }
 
 .mshot-handle.e::after,
 .mshot-handle.w::after {
-  inset: 16px 12px;
-  border-top: 0;
-  border-bottom: 0;
+  width: 6px;
+  height: 36px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent, #0a84ff),
+    0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.mshot-handle.active::before,
+.mshot-handle.active::after {
+  background: var(--accent, #0a84ff);
 }
