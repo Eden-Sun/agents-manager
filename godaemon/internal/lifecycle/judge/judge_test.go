@@ -223,3 +223,20 @@ func TestTheRequestCarriesNoBotOrProjectIdentity(t *testing.T) {
 		t.Fatal(body["model"])
 	}
 }
+
+func TestMaskHidesAValueSpacedFromItsName(t *testing.T) {
+	for _, line := range []string{
+		"API_KEY = hunter2", "api_key =hunter2", "password : hunter2", "TOKEN = hunter2", "db_password := 'hunter2'",
+		`"client_secret" : "hunter2",`, `password ="hunter2"`, "Authorization : Bearer hunter2", "secret => hunter2",
+	} {
+		got := Mask(line)
+		if strings.Contains(got, "hunter2") || !strings.Contains(got, Redacted) {
+			t.Fatalf("%q -> %q", line, got)
+		}
+	}
+	for _, line := range []string{"the password was changed", "count = 3", "ratio : 4"} {
+		if got := Mask(line); got != line {
+			t.Fatalf("%q -> %q", line, got)
+		}
+	}
+}

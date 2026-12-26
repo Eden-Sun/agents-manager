@@ -14,13 +14,25 @@ var secretNames = []string{"TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "
 
 func maskLine(line string) string {
 	var out strings.Builder
-	secretNext := false
+	secretNext, named := false, false
 	for _, piece := range splitKeepWS(line) {
 		if strings.IndexFunc(piece, func(c rune) bool { return !unicode.IsSpace(c) }) < 0 {
 			out.WriteString(piece)
 			continue
 		}
 		up := asciiUpper(bare(piece))
+		if (named || secretNext) && up != "" && strings.Trim(up, "=:") == "" {
+			secretNext, named = true, false
+			out.WriteString(piece)
+			continue
+		}
+		if value := strings.TrimLeft(up, "=:"); named && value != up {
+			sep := strings.IndexAny(piece, "=:")
+			lead, trail := wrapping(piece[sep+len(up)-len(value):])
+			out.WriteString(piece[:sep+len(up)-len(value)] + lead + Redacted + trail)
+			secretNext, named = value == "BEARER" || value == "BASIC" || value == "DIGEST", false
+			continue
+		}
 		scheme := up == "BEARER" || up == "BASIC" || up == "DIGEST" || up == "TOKEN"
 		var masked string
 		if secretNext && !scheme {
@@ -30,6 +42,7 @@ func maskLine(line string) string {
 			masked = maskWord(piece)
 		}
 		secretNext = scheme || ((strings.HasSuffix(up, "=") || strings.HasSuffix(up, ":")) && containsSecretName(up))
+		named = containsSecretName(up) && !strings.ContainsAny(up, "=:")
 		out.WriteString(masked)
 	}
 	return out.String()
