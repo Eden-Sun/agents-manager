@@ -1,5 +1,6 @@
 import { fmtDateTime } from '../lib/userTime'
-import { useT } from '../lib/i18n'
+import { phoneBadgeCopy } from '../i18n/phoneBadge'
+import { useLang, useT } from '../lib/i18n'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
@@ -12,8 +13,9 @@ import './turnErrorBadge.css'
 
 const opusId = () => canonicalModel('claude', 'opus')
 
-export function TurnErrorBadge({ botId }: { botId: string }) {
+export function TurnErrorBadge({ botId, short }: { botId: string; short?: boolean }) {
   const t = useT()
+  const copy = phoneBadgeCopy[useLang()]
   const notice = useStore((s) => s.runs[botId]?.turn_error ?? null)
   const capacity = useStore((s) => modelAtCapacity(s.runs[botId]))
   const quotaLimit = notice !== null && /^you've reached your .*limit/i.test(notice)
@@ -109,6 +111,7 @@ export function TurnErrorBadge({ botId }: { botId: string }) {
   }, [open])
 
   if (!notice || capacity) return null
+  const label = quotaLimit ? t('⛔ {quotaName} 額度用盡', { quotaName }) : t('⚠ 回合被中斷（API 錯誤）')
 
   const resend = () => {
     if (!target) return
@@ -203,10 +206,11 @@ export function TurnErrorBadge({ botId }: { botId: string }) {
         className="turn-error-badge"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={notice}
+        aria-label={short ? label : undefined}
+        title={short ? label : notice}
         onClick={() => setOpen((v) => !v)}
       >
-        {quotaLimit ? t('⛔ {quotaName} 額度用盡', { quotaName }) : t('⚠ 回合被中斷（API 錯誤）')}
+        {short ? <>⚠ {copy.error}</> : label}
       </button>
       {pop && createPortal(pop, document.body)}
     </>

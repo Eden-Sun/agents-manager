@@ -7,6 +7,7 @@ import { Sidebar } from './Sidebar'
 import { UnreadChip } from './UnreadChip'
 import { ModelCapacityNote } from './ModelCapacityNote'
 import { TurnErrorBadge } from './TurnErrorBadge'
+import { BlockedBadge } from './BlockedBadge'
 
 afterEach(unmountAll)
 before(setupDom)
@@ -123,4 +124,23 @@ test('下一個回合開始（turn_error 與種類被清掉）：側欄、晶片
   assert.equal(rowOf('cap').querySelector('.lamp-capacity'), null)
   assert.ok(!chipOf('bot-cap')!.classList.contains('at-capacity'))
   assert.equal(document.querySelector('.composer-capacity'), null)
+})
+
+test('phone badges keep their full labels for assistive technology and tooltips', async () => {
+  useStore.setState({ runs: { ok: run('ok', { agent_status: 'blocked' }), err: apiErrorRun('err') } } as never)
+  await mount(
+    <>
+      <BlockedBadge botId="ok" short onOpen={() => {}} />
+      <TurnErrorBadge botId="err" short />
+    </>,
+  )
+  for (const [selector, short, full] of [
+    ['.blocked-badge', '需回應', '需要回應'],
+    ['.turn-error-badge', '⚠ 中斷', '⚠ 回合被中斷（API 錯誤）'],
+  ] as const) {
+    const badge = document.querySelector<HTMLButtonElement>(selector)!
+    assert.equal(badge.textContent, short)
+    assert.equal(badge.title, full)
+    assert.equal(badge.getAttribute('aria-label'), full)
+  }
 })
