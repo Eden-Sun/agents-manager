@@ -64,8 +64,8 @@ export async function dismissDeployWait(id: string): Promise<DeployWait | null> 
 
 export const BLOCKER_WHY: Record<string, string> = {
   working: msg('工作中'),
-  delivering: msg('正在送訊息或排隊待送'),
+  delivering: msg('正在送訊息'),
   call: msg('通話中'),
-  unreadable: msg('讀不到狀態'),
-  lease: msg('握著窗口'),
+  unreadable: msg('暫時確認不了狀態'),
+  lease: msg('另一個更新正在進行'),
 }

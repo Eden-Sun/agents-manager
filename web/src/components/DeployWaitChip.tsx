@@ -53,6 +53,8 @@ export function DeployWaitChip() {
   if (confirmCall && !callBlocker) setConfirmCall(false)
   const since = Date.parse(wait.since)
   const mins = Math.max(0, Math.floor((Number.isFinite(since) ? now - since : wait.waited_secs * 1000) / 60_000))
+  const label = t('更新 {commit} 已等 {mins} 分鐘，點開處理', { commit: wait.commit.slice(0, 8), mins })
+  const relaxesAt = limitHitWhen(wait.escalates_at, now)
   const run = async (what: () => Promise<DeployWait | null>, done: string) => {
     setBusy(true)
     try {
@@ -75,16 +77,16 @@ export function DeployWaitChip() {
         className="deploy-wait-chip"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={t('部署 {commit} 等換版窗口 {mins} 分鐘，點開調度', { commit: wait.commit.slice(0, 8), mins })}
-        title={wait.summary}
+        aria-label={label}
+        title={label}
         onClick={() => setOpen((o) => !o)}
       >
         {t('⏳ 部署等 {mins} 分', { mins })}
       </button>
       {open ? (
-        <div ref={pop} tabIndex={-1} className="deploy-wait-pop" role="dialog" aria-label={t('部署等換版窗口')}>
+        <div ref={pop} tabIndex={-1} className="deploy-wait-pop" role="dialog" aria-label={t('等著更新')}>
           <p>
-            {t.x('要上 {commit}，已等 {mins} 分鐘。', {
+            {t.x('更新 {commit} 已等 {mins} 分鐘。', {
               commit: <code>{wait.commit.slice(0, 8)}</code>,
               mins: <strong>{mins}</strong>,
             })}
@@ -116,15 +118,13 @@ export function DeployWaitChip() {
           ) : null}
           <p className="deploy-wait-note">
             {wait.user_escalated && wait.interrupt_call
-              ? t('已確認仍要換版：working 與通話中不再擋，正在送訊息、別人握著窗口、讀不到狀態照樣擋。')
-              : wait.user_escalated
-                ? t('已按「現在換版」：working 不再擋，通話中、正在送訊息、別人握著窗口、讀不到狀態照樣擋。')
-                : wait.escalates_at
-                  ? t('沒動作的話約 {when} 自動放寬（working 不再擋）。', { when: limitHitWhen(wait.escalates_at, now) ?? '' })
-                  : t('已自動放寬，只剩通話中、正在送訊息、別人握著窗口或讀不到狀態在擋。')}
+              ? t('工作中的 bot 和這通電話都不再擋住更新。')
+              : !wait.user_escalated && relaxesAt
+                ? t('約 {when} 起，工作中的 bot 就不再擋住更新。', { when: relaxesAt })
+                : t('工作中的 bot 不再擋住更新。')}
           </p>
           <div className="deploy-wait-actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => void run(() => dismissDeployWait(wait.id), t('先等：部署照樣在等，等擋住解除就會換版'))}>
+            <button type="button" className="btn" disabled={busy} onClick={() => void run(() => dismissDeployWait(wait.id), t('好，等到可以更新時會自動更新'))}>
               {t('先等')}
             </button>
             <button
@@ -136,7 +136,7 @@ export function DeployWaitChip() {
                   setConfirmCall(true)
                   return
                 }
-                void run(() => escalateDeployWait(wait.id), t('已放寬這次部署：working 不再擋，下一次試窗口就換版'))
+                void run(() => escalateDeployWait(wait.id), t('好，會盡快更新'))
               }}
             >
               {t('現在換版')}
@@ -154,11 +154,11 @@ export function DeployWaitChip() {
         onDismiss={() => setConfirmCall(false)}
         onCancel={() => {
           setConfirmCall(false)
-          if (!wait.user_escalated) void run(() => escalateDeployWait(wait.id), t('等掛斷再換：通話結束後下一次試窗口就換版'))
+          if (!wait.user_escalated) void run(() => escalateDeployWait(wait.id), t('通話結束後就更新'))
         }}
         onConfirm={() => {
           setConfirmCall(false)
-          void run(() => escalateDeployWait(wait.id, true), t('已確認仍要換版：下一次試窗口就換版'))
+          void run(() => escalateDeployWait(wait.id, true), t('會中斷通話並盡快更新'))
         }}
       />
     </span>
