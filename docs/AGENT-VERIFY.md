@@ -6,14 +6,31 @@
 
 正式版是 Go；收尾入口 `scripts/check.sh` 與 Ubuntu CI 只驗 web／ops／ob／go。Rust 原始碼已自 main 刪除（#2644），舊版只剩 `rust-legacy` 分支；先前的 Blaze 開發加速、`fmt`／`clippy`、`macos-local`、`windows-gnu` 等 Rust 驗證模式都已隨之移除。安裝與背景 worker 不會由驗證入口自動啟動。
 
+## 哪種改動跑什麼
+
+不是每個改動都跑全部測試（使用者 2026-12-26）。這張表是唯一的規則，別處只指到這裡。
+
+| 改動 | worker 推送前 | lead 合併時 | 背景 `ubuntu-ci` | 全部測試 |
+|---|---|---|---|---|
+| 文件（`docs/`、`reports/`、一般 `.md`） | `check.sh quick`（自己判斷不用跑） | 不跑 | 不跑 | 不跑 |
+| web | `check.sh quick` 一次 | 不重跑 | 只有 web 段 | 安靜時 |
+| ops 腳本 | `check.sh quick` 一次 | 不重跑 | 只有 ops 段 | 安靜時 |
+| Go（含只改測試檔） | `check.sh quick` 一次 | 不重跑 | 只有 go 段：靜態檢查全樹；測試只跑改到的套件、直接 import 它們的、挑出的 `cmd` 測試，加固定守門套件 | 安靜時 |
+| 核心路徑：`schemaguard`、`auth/policy`、`db`、`ports`、`go.mod`／`go.sum`、`testdata` 等 Go 會讀的非 `.go` 檔 | `check.sh quick`（自動退回 `changed`） | `check.sh changed` 一次 | go 段跑全部套件 | 當下的 go 段 |
+| CI／檢查腳本：`check.sh`、`race-shards.sh`、`check-go-*.sh`、`ci-rules.tsv`、`ci-changed-parts.sh`、`ci-go-guards.txt`、`ubuntu-ci.sh`；沒有規則的路徑 | 同上 | `check.sh changed` 一次 | 命中的段（沒有規則的路徑四段都跑），go 段跑全部套件 | 當下的 go 段 |
+
+- **lead 不重跑 worker 在同一個 commit 跑過的檢查**。只有三種情況跑一次 `check.sh changed`：合併帶進別人對同一批套件的改動、合併有衝突、改到上表最後兩列。
+- **全部測試只在三種時候跑**：上表最後兩列、main 安靜 20 分鐘後的背景補跑、最遲每 24 小時一次。背景補跑不擋部署；補跑中有新的 push 就停下先驗新的（24 小時那次不停）。補跑紅了 main 就是紅的，訊息點名測試與「上次全部綠..HEAD」的範圍；之後的 push 會跑全部 Go 套件，直到修好。
+- 固定守門套件（讀別的套件原始碼，從 import 看不出來）列在 `scripts/ci-go-guards.txt`；漏列時 `internal/repoguard` 的測試會紅並說要加哪個。
+
 ## 驗證（收尾前必跑）
 - **不建置、不測試 Rust**（使用者 2026-12-12）：`scripts/check.sh changed` 只跑 web／ops／ob／go，結束碼只反映這些部分。路徑沒有命中規則時照舊走 FULL（全部跑，仍不含 Rust）。不要自己補跑 `cargo check`／`test`／`clippy`。
 - **隔離 daemon 測 agy 的收尾順序**：清 data dir 之前，必須先還原 agy 全域設定，即移除 `~/.gemini/config/hooks.json` 裡該隔離 daemon 加的 hook 區塊，並把 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine` 改回正式 daemon 的 `agy-hook.sh state` dispatcher；否則 agy 所有工具呼叫都會因指向已刪除腳本的 hook 而 exit 127（2026-12-03 事故）。
 - **瀏覽器簡稱（使用者 2026-10-14）**：對話與派工中的 `ab` 一律指 `agent-browser`；實際 CLI 指令仍用 `agent-browser`，沿用自己的 `--session <agent 名>`，做完 `close`。
-- Claude 端另有 project skill `verify`（`.claude/skills/verify/`，issue #747）在 commit 前叫起同一個 `scripts/check.sh`（worker 用 `quick`，lead 合併前用 `changed`）；它只是這條規則的入口，不另有判斷，Ubuntu Full CI 仍非同步。
-- **worker 用 `quick`、lead 合併前用 `changed`**（`scripts/check.sh quick`／`scripts/check.sh changed`）：
+- Claude 端另有 project skill `verify`（`.claude/skills/verify/`，issue #747）在 commit 前叫起同一個 `scripts/check.sh`（worker 用 `quick`，lead 照上表才用 `changed`）；它只是這條規則的入口，不另有判斷，Ubuntu Full CI 仍非同步。
+- **`quick` 與 `changed` 各跑什麼**（`scripts/check.sh quick`／`scripts/check.sh changed`）：
   - `scripts/check.sh quick`：偵測改動範圍與靜態檢查（`gofmt`、`go vet`、`staticcheck`、`exhaustive`、三平台 build、web typecheck／lint／test／build）與 `changed` 相同；Go 測試只對**改動的套件與直接 import 它們的套件**跑 `-race`（`GOMAXPROCS=4 -p=4 -parallel=4`），`cmd/agents-managerd-go` 只跑相關測試且不開 `-race`（改到 `cmd` 核心檔時不開 `-race` 跑整個 `cmd`）。改到 `schemaguard`、`auth/policy`、`db`、`ports`、`go.mod`／`go.sum` 或 `full` 時自動退回 `changed`。最多 3 份同時跑，不進重型排隊。
-  - `scripts/check.sh changed`（issue #716）：維持既有完整受影響測試（含遞移相依與 `cmd/agents-managerd-go` 5 片 `-race`），由 lead 在合併前跑一次；`ubuntu-ci` 維持不變。跨模組的連帶影響由 lead 的 `changed` 與 `ubuntu-ci` 補齊。
+  - `scripts/check.sh changed`（issue #716）：維持既有完整受影響測試（含遞移相依與 `cmd/agents-managerd-go` 5 片 `-race`），什麼時候由 lead 跑見上表。隔了一層以上的跨模組影響由 `ubuntu-ci` 的全部測試補齊。
 - **公平排隊與負載閘**（`scripts/check-queue.sh`＋`scripts/wait-load.sh`，issue #813）：`changed` 在負載閘前先進入 `~/.cache/agents-manager/check-queue` 的先來後到（FIFO）排隊，一次只放行一份重型檢查，依票號順序印出排隊名次與目前執行者；持有者或排隊者異常終止（含 `kill -9`）時由核心自動釋放 `flock`（macOS 沒有 `flock` 指令時退回 `python3 fcntl.flock`），逾時（預設 1800 秒，可用 `CHECK_QUEUE_TIMEOUT` 調）印明原因並回 124。`quick` 不進重型排隊，改用獨立的 3 個名額（`CHECK_QUICK_SLOTS=3`）。排到之後再過 `CHECK_MAX_LOAD=16` 負載閘（不調高負載門檻），本機跑重工作前也可接 `scripts/wait-load.sh --max 16 && …`。逾時（`CHECK_LOAD_TIMEOUT`／`--timeout`，預設 1800 秒）一律回非 0、後面的指令不跑——手寫迴圈逾時回成功、在 load≈152 照跑的事故就是這樣來的（#789）。記憶體一樣有閘（issue #1783）：`scripts/wait-load.sh --min-free-mem <百分比>` 等可用記憶體夠（macOS 另要壓力不是 critical；warn 在 mac_builder 是常態，放行）才放行。
 - **正式版建置優先**（使用者 2026-12-17）：`daemon-update-kick.sh` 建置期間寫 `~/.cache/agents-manager/deploy-building`，`scripts/wait-load.sh`（含 `CHECK_MAX_LOAD` 負載閘）與 PATH 上 `go` 包裝的 test／vet 名額都會等它消失才開新的（超過 30 分鐘的標記視為殘留）；已在跑的測試 CPU 權重 20，讓給建置。負載閘門檻用 16，不用 40。
 - **Go 段走本機沙箱**：`scripts/check.sh` 的 go 段與單獨跑的 Go 指令都經 PATH 上的 `go` 包裝在本機 bwrap 沙箱跑，包括整套 `-race`（見 BUILD-CACHE「本機名額」；只有 go 部分的 `changed` 仍照常等 `CHECK_MAX_LOAD` 負載閘）。`check.sh` 的 race 步把最大套件 `cmd/agents-managerd-go` 按 `scripts/race-weights.tsv` 的秒數分 5 片跑（與其餘套件並行、每片與每套件 `-timeout 20m`，輸出整段依序印；清單為空或任一片紅就失敗）—單套件整跑在 `-race` 下超過 Go 預設 10m 上限，與 CI 的 `daemon_main` 分片同一規則。
@@ -38,4 +55,4 @@
 - 工作樹裡別人的 WIP 讓編譯掛掉時，對**你 staged 的內容**驗：`git archive` 出來或用 `git stash --keep-index` 以外的方式，總之不能碰別人的檔。
 - UI 改動要看真畫面：**一律用 agent-browser**（CLI，使用者 2026-10-13 裁示；`agent-browser --session <你的 agent 名> open <網址>`、`screenshot`、`snapshot`，用法看 `agent-browser skills get core`；用完 `close`）。禁止用 ego lite、禁止自己另起 Chrome／其他 headless（AG Man 硬規則）。repo 裡要量座標、拖曳或逐步截圖的腳本（`scripts/pinned-drag-shots.mjs`、`rewind-shots.mjs`、`auth-login-shots.mjs`、`verify-blocked-mobile.mjs`）透過 `scripts/ab-cdp.mjs` 接上自己的 agent-browser session（`AGENT_BROWSER_SESSION`，沒設就用 `AM_AGENT_NAME`）的 CDP，不另起瀏覽器，跑完會關掉那個 session；新腳本照這個寫法；截圖放 `docs/screenshots/<feature>/`。主機沒裝 agent-browser 就只做 DOM／純函式測試，回報時講清楚沒看過真畫面。
 - daemon 的 loopback 位址只適用於 **daemon 所在主機**。本機 Bot 用注入的 `AM_PORT`；遠端 Bot 沒有 `AM_PORT` 是設計，依共用啟動指引的部署入口連線，不猜遠端 localhost、不另開 daemon。Bot 使用自己的 `X-AM-Bot-Id`／`X-AM-Bot-Token`，不讀共用 ui-token。模型查詢另帶實際執行 child 的 `host`／`identity`，詳見 [API §12.1](API.md#121-get-apimodelskindclaudecodexgrokagyhostnameidentitynamerefresh1)。
-- **完整 CI 在 ubuntu 背景跑，不要等**（issue #716，使用者 2026-09-28）：agm-host 上的 `scripts/ops/ubuntu-ci.sh` 每分鐘撿最新的 main HEAD，依各段成功祖先到 HEAD 的累積差異挑受影響部分，預設每 24 小時補整樹 `scripts/check.sh`（同時只跑一輪、中間的 sha 不補跑；基準失效或未知路徑仍全跑），結果寫成 commit status `ubuntu-ci`。推完就去做下一件事；之後用 `gh api repos/Eden-Sun/agents-manager/commits/<sha>/status -q '.statuses[]|select(.context=="ubuntu-ci")'` 看結果。GitHub Actions 只剩 PR 與每日排程，**任何收尾、驗收、restart 判斷都不等它**（使用者 2026-09-28）。
+- **完整 CI 在 ubuntu 背景跑，不要等**（issue #716，使用者 2026-09-28）：agm-host 上的 `scripts/ops/ubuntu-ci.sh` 每分鐘撿最新的 main HEAD，依各段成功祖先到 HEAD 的累積差異挑受影響部分（go 段的測試再縮到 `scripts/check-go-ci-plan.sh` 列的套件），全部測試只在上表的時候補跑（同時只跑一輪、中間的 sha 不補跑；基準失效或未知路徑仍全跑），結果寫成 commit status `ubuntu-ci`。推完就去做下一件事；之後用 `gh api repos/Eden-Sun/agents-manager/commits/<sha>/status -q '.statuses[]|select(.context=="ubuntu-ci")'` 看結果。GitHub Actions 只剩 PR 與每日排程，**任何收尾、驗收、restart 判斷都不等它**（使用者 2026-09-28）。

@@ -4,6 +4,10 @@
 .claude/skills/*|ops|-|@default
 scripts/check.sh|web,ops,ob,go|-|__all__
 scripts/race-shards.sh|web,ops,ob,go|-|__all__
+scripts/check-go-ci-plan.sh|ops,go|-|scripts/check-go-quick_test.sh
+scripts/check-go-quick.sh|ops,go|-|scripts/check-go-quick_test.sh
+scripts/check-go-affected.sh|ops,go|-|scripts/check_go_part_test.sh
+scripts/ci-go-guards.txt|ops,go|-|scripts/check-go-quick_test.sh
 scripts/flake-record.sh|web,ops,go|-|scripts/go-test-retry_test.sh,scripts/web-test-shards_test.sh,scripts/web-check-remote_test.sh
 scripts/go-test-retry_test.sh|ops|-|scripts/go-test-retry_test.sh
 scripts/ops/lint-shell-vars.sh|ops|-|@default
@@ -55,7 +59,7 @@ scripts/ops/herdr-update-kick.sh|ops|-|scripts/ops/herdr-update-kick_test.sh
 scripts/ops/outbox-gc.sh|ops|-|scripts/ops/outbox-gc_test.sh
 scripts/ops/pane-gc.sh|ops|-|scripts/ops/pane-gc_test.sh
 scripts/ops/release-triage-kick.sh|ops|-|scripts/ops/release-triage-kick_test.sh
-scripts/ops/ubuntu-ci.sh|ops|-|scripts/ops/ubuntu-ci_test.sh
+scripts/ops/ubuntu-ci.sh|ops,go|-|scripts/ops/ubuntu-ci_test.sh
 scripts/ops/browser_gc_linux.py|ops|-|scripts/ops/browser-gc-linux_test.sh
 scripts/ops/claude_binary_diff.py|ops|-|scripts/ops/claude_binary_diff_test.sh
 scripts/ops/project-transfer|ops|-|scripts/ops/project-transfer_test.sh
@@ -63,9 +67,9 @@ scripts/ops/host-state-transfer.py|ops|-|scripts/ops/cutover-to-host_test.sh
 scripts/ops/host-state-transfer_test.py|ops|-|scripts/ops/cutover-to-host_test.sh
 scripts/ops/browser_gc_linux_test.py|ops|-|scripts/ops/browser-gc-linux_test.sh
 scripts/ops/canary-baseline.tsv|ops|-|scripts/ops/destructive-canary_test.sh
-scripts/ci-changed-parts.sh|ops|-|__all__
+scripts/ci-changed-parts.sh|ops,go|-|__all__
 scripts/ci-ops-tests.py|ops|-|__all__
-scripts/ci-rules.tsv|ops|-|scripts/ci-rules_test.sh,scripts/ci-changed-parts_test.sh,scripts/ci-ops-tests_test.sh,scripts/ci-pr-parts_test.sh,scripts/check_disk_hint_test.sh,scripts/check_pipe_grep_test.sh,scripts/wait-load_test.sh
+scripts/ci-rules.tsv|ops,go|-|scripts/ci-rules_test.sh,scripts/ci-changed-parts_test.sh,scripts/ci-ops-tests_test.sh,scripts/ci-pr-parts_test.sh,scripts/check_disk_hint_test.sh,scripts/check_pipe_grep_test.sh,scripts/wait-load_test.sh
 scripts/ci-pr-parts.py|ops|-|__all__
 scripts/ops/destructive-canary.sh|ops|-|__all__
 scripts/gomutate/*|ops|-|scripts/go-mutation_test.sh

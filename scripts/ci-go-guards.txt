@@ -1,0 +1,12 @@
+cmd/agents-managerd-go/b2_child_rules_test.go
+cmd/agents-managerd-go/live_offline_http_test.go
+cmd/agents-managerd-go/shadow_guard_test.go
+cmd/agents-managerd-go/wire_schedules_test.go
+cmd/agents-managerd-go/wire_shadow_test.go
+cmd/agents-managerd-go/wire_test.go
+contract
+internal/auth
+internal/db
+internal/deps
+internal/goroutineguard
+internal/repoguard

@@ -18,7 +18,8 @@ setup() {
   cp "$HERE/../ci-rules.tsv" "$ROOT/work/scripts/ci-rules.tsv"
   cat > "$ROOT/work/scripts/check.sh" <<'CK'
 #!/bin/bash
-part="$1"
+part="${1%%-*}"
+echo "$*" >> "$FIX/modes"
 echo "==> fake $part"
 echo "start $part" >> "$FIX/events"
 [ -e "$AGM_CI_ROOT/part-pending/$part" ] || echo "$part" >> "$FIX/no-pending"
@@ -41,6 +42,12 @@ fi
 echo "end $part" >> "$FIX/events"
 exit "$(cat "$FIX/rc.$part" 2>/dev/null || echo 0)"
 CK
+  cat > "$ROOT/work/scripts/check-go-ci-plan.sh" <<'PLAN'
+#!/bin/bash
+echo "$*" >> "$FIX/plan.args"
+cat "$FIX/plan" 2>/dev/null || exit 1
+exit "$(cat "$FIX/plan.rc" 2>/dev/null || echo 0)"
+PLAN
   cat > "$ROOT/work/scripts/agm.py" <<'AGMPY'
 import os, sys
 fix = os.environ["FIX"]
@@ -78,7 +85,7 @@ HERDR
   chmod +x "$ROOT/bin/herdr"
   export PATH="$ROOT/bin:$PATH"
   export AGM_CI_WEB_BUNDLE_CMD='echo bundle >> "$FIX/bundle.log"; mkdir -p web/dist && echo x > web/dist/index.html; exit "$(cat "$FIX/bundle.rc" 2>/dev/null || echo 0)"'
-  unset AGM_CI_FULL_INTERVAL
+  unset AGM_CI_FULL_INTERVAL AGM_CI_QUIET_AFTER; export AGM_CI_PUSH_POLL=1
   export AGM_CI_DEPLOY_DIR="$ROOT/agm"; mkdir -p "$AGM_CI_DEPLOY_DIR"; unset AGM_CI_DEPLOY_WAIT AGM_CI_DEPLOY_POLL
   export AGM_CI_ROOT="$ROOT/ci" AGM_CI_REPO_URL="$ROOT/origin.git" AGM_CI_GH_REPO=o/r AGM_CI_TIMEOUT=30s AGM_CI_KILL_AFTER=1s AGM_CI_MIN_FREE_GB=0
   CI="$AGM_CI_ROOT"; : > "$FIX/gh.log"; : > "$FIX/gh.attempts"; export AGM_CI_STATUS_RETRY_SLEEP=0
@@ -788,7 +795,11 @@ equals "失敗後下一輪不重跑" "$(wc -l < "$FIX/gh.log" | tr -d ' ')" "0"
 rm "$FIX/rc.web"; echo 1 > "$CI/full-success-at"; echo 1 > "$CI/full-attempt-at"
 push_file web/src/p.ts p1
 run >/dev/null
-equals "到期時新提交也跑完整四段" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1111"
+equals "到期時的新提交先只跑受影響的段，不擋部署" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get state)" "1000:success"
+: > "$FIX/gh.log"
+run >/dev/null
+equals "下一輪在背景補跑完整四段" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get select_reason)" "1111:periodic"
+check_no "補跑時不把綠燈改回 pending" "state=pending" "$FIX/gh.log"
 teardown
 
 new_baseline
@@ -1158,6 +1169,154 @@ run >/dev/null
 equals "這輪真的是紅的" "$(json_get state)" "failure"
 empty "CI 紅燈不觸發更新" "$FIX/systemctl.log"
 unset AGM_CI_SYSTEMCTL_BIN
+teardown
+
+SCOPED_PLAN=$'RACE example.com/m/internal/db\nRACE example.com/m/internal/quota\nCMD_RUN TestA|TestB'
+go_mode() { grep '^go' "$FIX/modes" | tail -1 | cut -d' ' -f1; }
+quiet_head() { echo "$(cur) $(( $(date +%s) - 5000 ))" > "$CI/head-seen"; }
+
+new_baseline
+equals "整樹跑：go 用全部套件" "$(go_mode):$(json_get go_scope)" "go:all"
+printf '%s\n' "$SCOPED_PLAN" > "$FIX/plan"
+push_file godaemon/a.go scoped1
+FIRST=$(cur)
+run >/dev/null
+equals "有計畫：go 只跑計畫" "$(go_mode):$(json_get go_scope):$(json_get go_packages):$(json_get state)" "go-plan:plan:2:success"
+equals "計畫檔原樣交給 check.sh" "$(cat "$CI/go-plan")" "$SCOPED_PLAN"
+equals "計畫從 go 的成功基準算到 HEAD" "$(tail -1 "$FIX/plan.args")" "$BASE $FIRST"
+equals "計畫綠：go 基準前進、整樹基準不動" "$(cat "$CI/part-success/go"):$(cat "$CI/full-success-sha")" "$FIRST:$BASE"
+equals "計畫綠：沒有殘留標記" "$(pending)$(ls "$CI/go-pending-scoped" 2>/dev/null)" ""
+echo 1 > "$FIX/rc.go"
+push_file godaemon/b.go scoped-red
+run >/dev/null
+equals "計畫紅：failure、基準不動" "$(json_get state):$(cat "$CI/part-success/go")" "failure:$FIRST"
+rm "$FIX/rc.go"
+push_file docs/x.md docs-after-red
+run >/dev/null
+equals "計畫紅之後的 push 從上次成功基準算，不漏中間" "$(tail -1 "$FIX/plan.args"):$(go_mode):$(json_get state)" "$FIRST $(cur):go-plan:success"
+for bad in 'FALLBACK go.mod' '' 'RACE a' $'RACE a\nCMD_RUN ' $'RACE a\nCMD_ALL\nwhat'; do
+  printf '%s\n' "$bad" > "$FIX/plan"
+  push_file godaemon/c.go "bad plan ${bad//$'\n'/ }"
+  run >/dev/null
+  equals "計畫是「${bad//$'\n'/ }」：全部套件" "$(go_mode):$(json_get go_scope)" "go:all"
+done
+printf '%s\n' "$SCOPED_PLAN" > "$FIX/plan"; echo 1 > "$FIX/plan.rc"
+push_file godaemon/c.go plan-rc
+run >/dev/null
+equals "計畫腳本失敗：全部套件" "$(go_mode):$(json_get go_scope_reason)" "go:plan_failed"
+rm "$FIX/plan.rc"
+equals "go 全部套件綠但只跑一段：整樹基準不動" "$(cat "$CI/full-success-sha")" "$BASE"
+push_file web/src/z.ts four1; push_file scripts/ops/z.sh four2; push_file scripts/ob_z.py four3; push_file godaemon/z.go four4
+run >/dev/null
+equals "四段都跑但 go 用計畫：不算整樹成功" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get mode):$(cat "$CI/full-success-sha")" "1111:scoped:$BASE"
+check "四段都跑但 go 用計畫：description 是 scoped" "scoped ob+ops+web+go（沿用" "$FIX/gh.log"
+push_file web/src/z.ts five1; push_file scripts/ops/z.sh five2; push_file scripts/ob_z.py five3; push_file godaemon/z.go five4
+echo 'FALLBACK go.mod' > "$FIX/plan"
+run >/dev/null
+equals "四段都跑、go 也是全部套件：算整樹成功" "$(json_get mode):$(cat "$CI/full-success-sha")" "full:$(cur)"
+teardown
+
+new_baseline
+printf '%s\n' "$SCOPED_PLAN" > "$FIX/plan"
+rm -f "$FIX/modes"
+push_file web/src/only.ts web-only; run >/dev/null
+equals "web-only：只有 web，不算計畫" "$(cut -d' ' -f1 "$FIX/modes" | tr '\n' ','):$(cat "$FIX/plan.args" 2>/dev/null)" "web,:"
+rm -f "$FIX/modes"
+push_file godaemon/internal/quota/only_test.go go-test-only; run >/dev/null
+equals "只改一支 Go 測試：只有 go 計畫" "$(cut -d' ' -f1 "$FIX/modes" | tr '\n' ',')" "go-plan,"
+rm -f "$FIX/modes"
+push_file docs/only.md docs-only; run >/dev/null
+equals "只改文件：什麼都不跑" "$(cat "$FIX/modes" 2>/dev/null):$(json_get state)" ":success"
+teardown
+
+new_baseline
+printf '%s\n' "$SCOPED_PLAN" > "$FIX/plan"
+push_file godaemon/a.go quiet1
+run >/dev/null
+: > "$FIX/gh.log"; run >/dev/null
+equals "剛 push 完不補整樹" "$(wc -l < "$FIX/gh.log" | tr -d ' '):$(json_get mode)" "0:scoped"
+quiet_head
+AGM_CI_QUIET_AFTER=0 run >/dev/null
+equals "AGM_CI_QUIET_AFTER=0：關閉" "$(json_get mode)" "scoped"
+run >/dev/null
+equals "安靜夠久：背景補整樹、go 全部套件" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get select_reason):$(go_mode):$(json_get state)" "1111:quiet:go:success"
+equals "補完整樹基準是 HEAD" "$(cat "$CI/full-success-sha")" "$(cur)"
+check_no "補整樹期間綠燈沒有變回 pending" "state=pending" "$FIX/gh.log"
+echo 1 > "$CI/head-seen"; : > "$FIX/gh.log"; quiet_head; run >/dev/null
+equals "整樹已綠就不再補" "$(wc -l < "$FIX/gh.log" | tr -d ' ')" "0"
+push_file docs/q.md quiet-docs
+run >/dev/null; quiet_head; : > "$FIX/gh.log"; run >/dev/null
+equals "只多了文件：不補整樹" "$(wc -l < "$FIX/gh.log" | tr -d ' '):$(json_get mode)" "0:docs_only"
+teardown
+
+new_baseline
+B8=${BASE:0:8}
+printf '%s\n' "$SCOPED_PLAN" > "$FIX/plan"
+push_file godaemon/a.go red-full
+run >/dev/null; quiet_head
+printf -- '--- FAIL: TestFlaky (0.1s)\n--- FAIL: TestFarAway (0.00s)\nFAIL\texample.com/m/x\t1s\n!! flake：example.com/m/x.TestFlaky（go，單獨重跑綠；近 7 天第 1 次）\n' > "$FIX/title.go"
+echo 1 > "$FIX/rc.go"; : > "$FIX/gh.log"
+run >/dev/null
+check "整樹紅：點名測試與範圍" "state=failure.*紅：go，1 條測試紅（TestFarAway）；範圍 ${B8}\.\.$(cur | cut -c1-8)" "$FIX/gh.log"
+check "整樹紅：log 有完整範圍" "full run red range=$BASE\.\.$(cur)" "$CI/logs/$(cur).log"
+equals "整樹紅：整樹基準不動、go 留 pending" "$(cat "$CI/full-success-sha"):$(pending)" "$BASE:go,"
+: > "$FIX/gh.log"; quiet_head; run >/dev/null
+equals "整樹紅之後同一個 HEAD 不重跑" "$(wc -l < "$FIX/gh.log" | tr -d ' ')" "0"
+push_file docs/r.md docs-after-full-red
+run >/dev/null
+equals "整樹紅之後的 push：go 跑全部套件，不能只靠計畫變綠" "$(go_mode):$(json_get go_scope_reason):$(json_get state)" "go:all_run_not_green:failure"
+rm "$FIX/rc.go" "$FIX/title.go"
+push_file godaemon/fix.go fixed
+run >/dev/null
+equals "修好：全部套件綠才恢復" "$(go_mode):$(json_get state)" "go:success"
+push_file godaemon/next.go next
+run >/dev/null
+equals "恢復後回到計畫" "$(go_mode):$(json_get state)" "go-plan:success"
+teardown
+
+for hang in go ops; do
+new_baseline
+printf '%s\n' "$SCOPED_PLAN" > "$FIX/plan"
+push_file godaemon/a.go before-quiet
+run >/dev/null; quiet_head; GREEN=$(cur)
+rm -f "$FIX/pids"; : > "$FIX/hang.$hang"; : > "$FIX/gh.log"
+start_ci 1
+equals "整樹跑到一半（${hang}）" "$(json_get state)" "running"
+rm "$FIX/hang.$hang"
+push_file godaemon/b.go push-during-full
+CI_RC=0; wait "$CI_PID" || CI_RC=$?
+equals "跑整樹時有 push（${hang}）：停下、改驗新的，go 只跑計畫" "$CI_RC:$(cat "$CI/last-sha"):$(go_mode):$(json_get state):$(json_get mode)" "0:$(cur):go-plan:success:scoped"
+equals "停掉的整樹沒有殘留行程、標記、lane（${hang}）" "$(alive):$(pending):$(ls -d "$CI"/lanes.* 2>/dev/null)" "0::"
+equals "停掉的整樹不算成功（${hang}）" "$(cat "$CI/full-success-sha")" "$BASE"
+check_no "停掉的整樹沒動到舊 HEAD 的綠燈（${hang}）" "statuses/$GREEN" "$FIX/gh.log"
+quiet_head; run >/dev/null
+equals "之後安靜了再補整樹（${hang}）" "$(json_get select_reason):$(cat "$CI/full-success-sha")" "quiet:$(cur)"
+teardown
+done
+
+new_baseline
+printf '%s\n' "$SCOPED_PLAN" > "$FIX/plan"
+push_file godaemon/a.go red-then-push
+run >/dev/null; quiet_head
+rm -f "$FIX/pids"; : > "$FIX/hang.go"; echo 1 > "$FIX/rc.web"
+start_ci 1
+rm "$FIX/hang.go"
+push_file docs/p.md push-after-red-part
+wait "$CI_PID"
+equals "整樹已有一段紅才被打斷：那段留著重驗" "$(ran web)$(ran go):$(json_get state)" "10:failure"
+teardown
+
+new_baseline
+printf '%s\n' "$SCOPED_PLAN" > "$FIX/plan"
+push_file godaemon/a.go killed-quiet
+run >/dev/null; quiet_head
+echo 143 > "$FIX/rc.go"; : > "$FIX/gh.log"
+run >/dev/null
+equals "背景整樹被中斷：綠燈不動、不算成功" "$(wc -l < "$FIX/gh.log" | tr -d ' '):$(json_get reason):$(cat "$CI/full-success-sha")" "0:interrupted:$BASE"
+rm "$FIX/rc.go"
+push_file docs/k.md after-interrupt
+run >/dev/null
+equals "中斷留下的 go 用全部套件補驗" "$(go_mode):$(json_get state)" "go:success"
 teardown
 
 echo "ubuntu-ci_test: $PASS passed, $FAIL failed"

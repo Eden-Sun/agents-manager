@@ -312,7 +312,7 @@ check_go() {
 }
 
 check_go_quick() {
-    local files="${1:-}" plan="${2:-}" t d line cmd_run="" cmd_all=0
+    local files="${1:-}" plan="${2:-}" t d line cmd_run="" cmd_all=0 cores="${3:-4}"
     local -a race_pkgs=() tools=(go gofmt staticcheck exhaustive)
     for d in "$HOME/.local/go/bin" "$HOME/go/bin"; do
         [ -d "$d" ] && PATH="$d:$PATH"
@@ -350,17 +350,82 @@ check_go_quick() {
         echo "go (quick): 改動沒有影響任何 Go 套件，略過 go test"
         return 0
     fi
-    if [ "${#race_pkgs[@]}" -gt 0 ]; then
-        step "go (quick): go test -race -count=1 -p=4 -parallel=4（${#race_pkgs[@]} 個套件）"
-        go_test_retrying gorun env GOMAXPROCS=4 GOFLAGS="${GOFLAGS:-${RACE_GOFLAGS:-}}" go test -race -count=1 -timeout 20m -p=4 -parallel=4 "${race_pkgs[@]}" || return 1
+    if [ "$cores" -gt 4 ] && [ "${#race_pkgs[@]}" -gt 0 ]; then
+        local dir rc=0
+        dir="$(mktemp -d "${TMPDIR:-/tmp}/am-go-plan.XXXXXX")"
+        go_logged "$dir/cmd" go_plan_cmd "$dir" "$cmd_run" "$cmd_all" &
+        go_quick_race "$cores" "${race_pkgs[@]}" || rc=1
+        wait "$!"
+        cat "$dir/cmd.log"
+        [ "$(cat "$dir/cmd.rc" 2>/dev/null)" = 0 ] || rc=1
+        /bin/rm -rf "$dir"
+        return "$rc"
     fi
-    if [ -n "$cmd_run" ]; then
-        step "go (quick): go test -count=1 -p=4 -parallel=4 ./cmd/agents-managerd-go/（無 -race，符合的測試）"
-        go_test_retrying gorun env GOMAXPROCS=4 go test -count=1 -timeout 20m -p=4 -parallel=4 -run "^(${cmd_run})$" ./cmd/agents-managerd-go/ || return 1
-    elif [ "$cmd_all" = 1 ]; then
-        step "go (quick): go test -count=1 -p=4 -parallel=4 ./cmd/agents-managerd-go/（無 -race）"
-        go_test_retrying gorun env GOMAXPROCS=4 go test -count=1 -timeout 20m -p=4 -parallel=4 ./cmd/agents-managerd-go/ || return 1
+    if [ "${#race_pkgs[@]}" -gt 0 ]; then go_quick_race "$cores" "${race_pkgs[@]}" || return 1; fi
+    go_quick_cmd "$cores" "$cmd_run" "$cmd_all"
+}
+
+go_quick_race() {
+    local n="$1"
+    shift
+    step "go (quick): go test -race -count=1 -p=${n} -parallel=${n}（$# 個套件）"
+    go_test_retrying gorun env GOMAXPROCS="$n" GOFLAGS="${GOFLAGS:-${RACE_GOFLAGS:-}}" go test -race -count=1 -timeout 20m -p="$n" -parallel="$n" "$@"
+}
+
+go_quick_cmd() {
+    local n="$1"
+    if [ -n "$2" ]; then
+        step "go (quick): go test -count=1 -p=${n} -parallel=${n} ./cmd/agents-managerd-go/（無 -race，符合的測試）"
+        go_test_retrying gorun env GOMAXPROCS="$n" go test -count=1 -timeout 20m -p="$n" -parallel="$n" -run "^(${2})$" ./cmd/agents-managerd-go/
+    elif [ "$3" = 1 ]; then
+        step "go (quick): go test -count=1 -p=${n} -parallel=${n} ./cmd/agents-managerd-go/（無 -race）"
+        go_test_retrying gorun env GOMAXPROCS="$n" go test -count=1 -timeout 20m -p="$n" -parallel="$n" ./cmd/agents-managerd-go/
     fi
+}
+
+go_plan_cmd() {
+    local dir="$1" i rc=0 names sel
+    local -a pids=() logs=() failed=()
+    if [ "$3" = 1 ]; then
+        gorun go test -list '^(Test|Fuzz|Example)' ./cmd/agents-managerd-go/ >"$dir/list" || return 1
+        grep -E '^(Test|Fuzz|Example)' "$dir/list" | LC_ALL=C sort -u >"$dir/names" || true
+    else
+        tr '|' '\n' <<<"$2" | LC_ALL=C sort -u >"$dir/names"
+    fi
+    names="$(grep -c . "$dir/names" || true)"
+    [ "$names" -gt 0 ] || { echo "go-plan: cmd/agents-managerd-go 沒有列出任何測試，拒絕放行" >&2; return 1; }
+    step "go (plan): go test -count=1 ./cmd/agents-managerd-go/（無 -race，${names} 項分 ${RACE_CMD_SHARDS} 片）"
+    : >"$dir/union"
+    for ((i = 0; i < RACE_CMD_SHARDS; i++)); do
+        sel="$(race_shard_names "$dir/names" "$i" "$RACE_CMD_SHARDS")"
+        [ -n "$sel" ] || continue
+        printf '%s\n' "$sel" >>"$dir/union"
+        logs+=("$dir/shard$i.log")
+        (gorun go test -count=1 -timeout 20m -run "^($(paste -sd '|' - <<<"$sel"))$" ./cmd/agents-managerd-go/) >"$dir/shard$i.log" 2>&1 &
+        pids+=("$!")
+    done
+    for i in "${!pids[@]}"; do
+        wait "${pids[$i]}" || failed+=("${logs[$i]}")
+    done
+    cat "${logs[@]}"
+    if ! LC_ALL=C sort "$dir/union" | cmp -s - "$dir/names"; then
+        echo "go-plan: ${RACE_CMD_SHARDS} 片合起來不等於計畫的測試，拒絕放行" >&2
+        return 1
+    fi
+    [ "${#failed[@]}" -eq 0 ] || go_retry_failed "${failed[@]}" || rc=1
+    return "$rc"
+}
+
+check_go_plan() {
+    local plan
+    plan="$(cat "${1:-}" 2>/dev/null || true)"
+    if ! grep -q '^RACE ' <<<"$plan" || ! grep -qE '^CMD_(ALL$|RUN .)' <<<"$plan" ||
+        grep -qvE '^(RACE [^ ]+|CMD_ALL|CMD_RUN [A-Za-z0-9_|]+)$' <<<"$plan"; then
+        echo "go-plan: 計畫不完整（${1:-沒有給檔案}），改跑全部套件" >&2
+        check_go strict
+        return
+    fi
+    check_go_quick "" "$plan" "${CHECK_GO_PLAN_CORES:-8}"
 }
 
 check_quick() {
@@ -476,6 +541,7 @@ case "${1:-default}" in
         fi
         ;;
     go) check_go "${2:-strict}" "${3:-}" ;;
+    go-plan) check_go_plan "${2:-}" ;;
     default) check_ob; check_ops; check_web; check_go lenient ;;
     all)
         check_ob
@@ -494,6 +560,7 @@ case "${1:-default}" in
   ob                             OB 腳本測試
   ops [<base> <main> [<head>]]   ops 腳本測試；給了 ref 就只跑那段差異碰到的
   go [strict|lenient] [檔案清單] Go：gofmt、vet、staticcheck、exhaustive、三平台 build、go test -race
+  go-plan <計畫檔>               Go：靜態檢查照舊全樹，go test 只跑計畫（scripts/check-go-ci-plan.sh）列的套件
   default                        不帶模式時：ob、ops、web、go lenient
   all                            同 default
 USAGE
