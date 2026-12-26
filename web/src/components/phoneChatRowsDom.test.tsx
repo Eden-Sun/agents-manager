@@ -144,7 +144,7 @@ test('排隊中的通知縮成共用列的鈴鐺：點開看全文與說明，�
   assert.equal(bell(), null)
   await act(async () => withNotices(notice('n1', 'daemon')))
   assert.equal(document.querySelector('.composer-queued-notice'), null)
-  assert.equal(bell()!.parentElement, row())
+  assert.equal(bell()!.parentElement!.parentElement, row())
   assert.equal(bell()!.textContent, '1')
   assert.equal(bell()!.title, '1 則系統通知在排隊，會在你的訊息之後送')
   assert.equal(bell()!.getAttribute('aria-label'), bell()!.title)
@@ -158,6 +158,31 @@ test('排隊中的通知縮成共用列的鈴鐺：點開看全文與說明，�
   assert.equal(document.querySelector('.queued-bell-panel'), null)
   await act(async () => withNotices(Object.assign({}, ...Array.from({ length: 100 }, (_, i) => notice(`x${i}`, 'daemon')))))
   assert.equal(bell()!.textContent, '99+')
+})
+
+test('鈴鐺清單：點外面或 Escape 收起，點清單裡面與撤回不收', async () => {
+  seed()
+  withNotices({ ...notice('n1', 'relay'), ...notice('n2', 'daemon') })
+  await open(390)
+  const panel = () => document.querySelector<HTMLElement>('.queued-bell-panel')
+  const press = (el: Element) => act(async () => { el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })) })
+  await click(bell()!)
+  await press(panel()!.querySelector('.composer-queued-notice-text')!)
+  await press(panel()!.querySelector('button')!)
+  assert.ok(panel())
+  for (const outside of ['.msg-list-wrap', '.composer-box textarea']) {
+    await press(document.querySelector(outside)!)
+    assert.equal(panel(), null, outside)
+    await click(bell()!)
+    assert.ok(panel())
+  }
+  await press(bell()!)
+  await click(bell()!)
+  assert.equal(panel(), null)
+  await click(bell()!)
+  await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  assert.equal(panel(), null)
+  assert.equal(document.activeElement, bell())
 })
 
 test('手機橫向鈴鐺在輸入框工具列；桌機維持原本一行', async () => {

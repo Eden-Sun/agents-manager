@@ -884,7 +884,6 @@ function Composer({
   const notices = noticesKey ? (JSON.parse(noticesKey) as ReturnType<typeof queuedNoticesFor>) : null
   const withdrawQueuedNotice = useStore((s) => s.withdrawQueuedNotice)
   const [noticesOpen, setNoticesOpen] = useState(false)
-  const noticePanelId = useId()
   const [noticeBusy, setNoticeBusy] = useState<string | null>(null)
   const startingKey = useStore(
     useShallow((s) => {
@@ -1102,19 +1101,15 @@ function Composer({
       sentence={noticeSentence}
       count={notices.length}
       open={noticesOpen}
-      panelId={noticePanelId}
       onToggle={() => {
         const underKeyboard = document.documentElement.dataset.kbOpen === '1'
         if (underKeyboard && document.activeElement instanceof HTMLElement) document.activeElement.blur()
         setNoticesOpen(underKeyboard || !noticesOpen)
       }}
-    />
-  ) : null
-  const noticePanel = noticeBell && noticesOpen ? (
-    <div className="queued-bell-panel" id={noticePanelId}>
-      <p>{noticeSentence}</p>
+      onClose={() => setNoticesOpen(false)}
+    >
       {noticeList}
-    </div>
+    </QueuedNoticeBell>
   ) : null
 
   const extras = (
@@ -1178,7 +1173,7 @@ function Composer({
         onWithdraw={(turnId) => void withdrawQueuedIdleSend(turnId)}
         onRestoredAttachments={(turnId) => files.restoreAttachments(attachmentsForTurn(turnId))}
       />
-      {phone ? (portrait ? null : noticePanel) : notices ? (
+      {!phone && notices ? (
         <div className="composer-queued-notice" role="status">
           <button
             type="button"
@@ -1210,7 +1205,6 @@ function Composer({
           <ActiveWorkers botId={botId} countsFirst />
           <PhoneOutboxTray short />
           {noticeBell}
-          {noticePanel}
           {lockInRow ? lock : null}
         </div>
       ) : null}

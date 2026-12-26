@@ -21,11 +21,21 @@
   color: var(--accent-ink);
 }
 
+.queued-bell-wrap {
+  display: contents;
+}
+
 .queued-bell-panel {
+  position: fixed;
+  z-index: 5;
+  right: 0;
+  left: 0;
   box-sizing: border-box;
-  flex: none;
-  max-height: 30dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--border);
+  background: var(--bg-panel);
+  box-shadow: 0 -4px 12px rgb(0 0 0 / 15%);
   padding: 6px 12px 8px;
   color: var(--text-dim);
   font-size: 12.5px;
@@ -54,69 +64,36 @@
   display: none;
 }
 
-.composer-extras > .queued-bell-panel {
-  margin: 0 -8px 6px;
-  border-top: 1px solid var(--border);
-}
-
-.composer-box > .queued-bell {
+.composer-box .queued-bell {
   align-self: center;
   border-radius: 999px;
 }
 
-.phone-dock-row:has(> .queued-bell) > *,
-.phone-dock-row:has(> .queued-bell) :is(.aw-summary, .phone-outbox-bar) {
+.phone-dock-row:has(.queued-bell) > *,
+.phone-dock-row:has(.queued-bell) :is(.aw-summary, .phone-outbox-bar) {
   min-height: 40px;
 }
 
-.phone-dock-row > .queued-bell {
+.phone-dock-row .queued-bell {
   min-width: 40px;
   border-top: 1px solid var(--border);
 }
 
-.phone-dock-row > .queued-bell:not(:has(~ .composer-lock)):not(.active-workers ~ *, .phone-outbox ~ *) {
+.phone-dock-row > .queued-bell-wrap:first-child:last-child > .queued-bell {
   margin-left: auto;
 }
 
-.phone-dock-row > .queued-bell-panel {
-  order: 1;
-  flex: 1 0 100%;
-}
-
-.phone-dock-row:has(> .queued-bell) > .active-workers:not(:has(> .aw-list)) {
+.phone-dock-row:has(.queued-bell) > .active-workers:not(:has(> .aw-list)) {
   flex-basis: 40px;
 }
 
 @media (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
-  .bot-composer .composer-box:has(> .queued-bell) > textarea {
+  .bot-composer .composer-box:has(.queued-bell) > textarea {
     min-width: 56px;
   }
 }
 
-@media (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
-  .bot-composer .composer-extras:has(> .queued-bell-panel) {
-    max-height: none;
-  }
-
-  .composer-extras > .queued-bell-panel {
-    order: 1;
-    flex: 0 1 auto;
-    min-height: 60px;
-  }
-
-  :root:not([data-kb-open='1']) .main:has(.composer-extras > .queued-bell-panel) > .unread-bar-wrap,
-  .chat:has(.composer-extras > .queued-bell-panel) > .active-workers {
-    display: none;
-  }
-
-  :root:not([data-kb-open='1']) .chat:has(.composer-extras > .queued-bell-panel) > .msg-list-wrap {
-    flex: 1 1 0;
-    min-height: 0;
-  }
-}
-
-@media (height <= 380px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
-  .composer-extras:has(> .queued-bell-panel) > .phone-outbox {
-    display: none;
-  }
+.chat > .chat-dock:has(.queued-bell-panel) {
+  position: relative;
+  z-index: 5;
 }
