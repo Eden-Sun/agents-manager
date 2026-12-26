@@ -240,12 +240,29 @@ func TestClaude21329AndAgyFooterBackgrounds(t *testing.T) {
 		{"⏵⏵ bypass permissions on · ◇ 1 cloud session · ← for agents", 1},
 		{"⏵⏵ bypass permissions on · 1 shell · ← for agents", 1},
 		{"⏵⏵ bypass permissions on · 4 shells · ← for agents", 4},
+		{"⏵⏵ bypass permissions on · 2 shells, 1 artifact comment monitor · ← for agents", 2},
+		{"⏵⏵ bypass permissions on · 1 artifact comment monitor · ← for agents", 0},
+		{"⏵⏵ bypass permissions on · 2 artifact comment monitors · ← for agents", 0},
+		{"⏵⏵ bypass permissions on · 1 artifact comment monitor(s) · ← for agents", 0},
 	}
 	for _, tc := range combined {
 		got, ok := claudeShells(tc.line)
 		if !ok || got != tc.want {
 			t.Errorf("claudeShells(%q) = (%d,%v), want (%d,true)", tc.line, got, ok, tc.want)
 		}
+	}
+
+	screenArtifactOnly := "  ⏵⏵ bypass permissions on · 1 shell · ← for agents\n  ⏵⏵ bypass permissions on · 1 artifact comment monitor · ← for agents\n"
+	if got := ParseBackgroundJobs("claude", screenArtifactOnly); got != 0 {
+		t.Fatalf("screenArtifactOnly=%d, want 0", got)
+	}
+	screenArtifactMixed := "  ⏵⏵ bypass permissions on · 2 shells, 1 artifact comment monitor · ← for agents\n"
+	if got := ParseBackgroundJobs("claude", screenArtifactMixed); got != 2 {
+		t.Fatalf("screenArtifactMixed=%d, want 2", got)
+	}
+	screenGenericMonitor := "  ⏵⏵ bypass permissions on · 1 monitor · ← for agents\n"
+	if got := ParseBackgroundJobs("claude", screenGenericMonitor); got != 1 {
+		t.Fatalf("screenGenericMonitor=%d, want 1", got)
 	}
 
 	ignored := []string{
