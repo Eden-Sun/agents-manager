@@ -168,6 +168,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
       },
       onEnded(msg) {
         if (activeGen !== gen) return
+        activeGen++
         activeAudio?.stop()
         activeAudio = null
         activeConn = null
