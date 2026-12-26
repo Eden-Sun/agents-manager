@@ -125,7 +125,7 @@ export default {
   '掛斷通話': 'End call',
   '掛斷': 'End',
   '{name} 語音通話': '{name} voice call',
-  '縮到頂部': 'Minimize',
+  '縮小': 'Minimize',
   '通話將在約 {secs} 秒後達 30 分鐘上限。': 'Call will reach the 30-minute limit in about {secs} seconds.',
   '需要到畫面處理確認': 'Action needed on screen',
   'Bot 畫面上有權限或確認對話框正在等待；語音無法核准，請切換到 Bot 畫面操作。':

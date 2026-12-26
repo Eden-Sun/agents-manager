@@ -29,6 +29,7 @@ import { MobileScreenshot } from './components/MobileScreenshot'
 import { PreviewColumn } from './components/PreviewColumn'
 import { Sidebar } from './components/Sidebar'
 import { TurboGlobal } from './components/TurboMarks'
+import { VoiceCallBarSlot } from './components/VoiceCallBarSlot'
 import { VoiceCallOverlay } from './components/VoiceCallOverlay'
 import { screenTitle, useDrawerRoute } from './store/routeSync'
 import { useStore } from './store/store'
@@ -368,6 +369,7 @@ export default function App() {
         }}
       >
         <Sidebar />
+        {drawerOpen ? <VoiceCallBarSlot place="drawer" /> : null}
       </aside>
       {drawerOpen ? (
         <button type="button" className="scrim" aria-label={t('關閉側邊欄')} onClick={() => setDrawer(false)} />
@@ -398,6 +400,7 @@ export default function App() {
         ) : (
           <ChatPanel key={botId ?? 'none'} onOpenSidebar={() => setDrawer(true)} />
         )}
+        <VoiceCallBarSlot place="page" />
       </main>
       {}
       <ImageShelf />

@@ -133,13 +133,20 @@ test('桌面不變：沒有共用列，使用中在輸入區外', async () => {
 
 test('鍵盤打開：先保輸入框，再保整列，訊息行最後；都放不下時收起整列，連輸入框都不夠才收分頁列', () => {
   const base = { tabs: 79, tabsHidden: false, others: 0, pad: 12, box: 102, row: 37 }
-  assert.deepEqual(phoneKbFit({ ...base, chat: 151 }), { hideTabs: false, showRow: true, showTrack: false })
+  assert.deepEqual(phoneKbFit({ ...base, chat: 151 }), { hideTabs: false, showCall: true, showRow: true, showTrack: false })
   assert.equal(phoneKbFit({ ...base, chat: 229 }).showTrack, true)
   assert.equal(phoneKbFit({ ...base, chat: 228 }).showTrack, false)
-  assert.deepEqual(phoneKbFit({ ...base, chat: 150 }), { hideTabs: false, showRow: false, showTrack: false })
-  assert.deepEqual(phoneKbFit({ ...base, chat: 113 }), { hideTabs: true, showRow: true, showTrack: false })
-  assert.deepEqual(phoneKbFit({ ...base, chat: 113 + 79, tabsHidden: true }), { hideTabs: true, showRow: true, showTrack: false }, '收起分頁列後判斷不來回跳')
-  assert.deepEqual(phoneKbFit({ ...base, chat: 114 + 79, tabsHidden: true }), { hideTabs: false, showRow: false, showTrack: false })
+  assert.deepEqual(phoneKbFit({ ...base, chat: 150 }), { hideTabs: false, showCall: true, showRow: false, showTrack: false })
+  assert.deepEqual(phoneKbFit({ ...base, chat: 113 }), { hideTabs: true, showCall: true, showRow: true, showTrack: false })
+  assert.deepEqual(phoneKbFit({ ...base, chat: 113 + 79, tabsHidden: true }), { hideTabs: true, showCall: true, showRow: true, showTrack: false }, '收起分頁列後判斷不來回跳')
+  assert.deepEqual(phoneKbFit({ ...base, chat: 114 + 79, tabsHidden: true }), { hideTabs: false, showCall: true, showRow: false, showTrack: false })
+})
+
+test('鍵盤打開又在通話：輸入框 → 通話列 → 共用列 → 兩行訊息', () => {
+  const base = { tabs: 79, tabsHidden: false, others: 0, pad: 12, box: 102, row: 37, call: 52 }
+  assert.deepEqual(phoneKbFit({ ...base, chat: 203 }), { hideTabs: false, showCall: true, showRow: true, showTrack: false })
+  assert.deepEqual(phoneKbFit({ ...base, chat: 202 }), { hideTabs: false, showCall: true, showRow: false, showTrack: false })
+  assert.deepEqual(phoneKbFit({ ...base, chat: 165 }), { hideTabs: false, showCall: false, showRow: false, showTrack: false })
 })
 
 test('鍵盤打開時點檔案列：先收鍵盤再展開清單', async () => {
