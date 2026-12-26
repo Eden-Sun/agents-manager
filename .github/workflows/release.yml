@@ -75,6 +75,9 @@ jobs:
       - name: Smoke test serve without herdr (Windows)
         if: runner.os == 'Windows'
         run: python scripts/windows-smoke.py target/release/agents-managerd.exe without-herdr
+      - name: Smoke test a fresh install (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: python3 scripts/fresh-install-smoke.py target/release/agents-managerd
       - name: Package
         if: runner.os != 'Windows'
         shell: bash
