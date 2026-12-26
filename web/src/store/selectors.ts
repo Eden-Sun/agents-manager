@@ -221,7 +221,6 @@ export function composerState(state: StoreState, botId: string | null): Composer
     return { ...base, reason: t('daemon 與 herdr 的連線中斷，無法送出訊息') }
   }
   const run = state.runs[botId]
-  const phoneActive = Boolean(bot?.phone && bot.phone.mode !== 'off')
   const startingList = startingSends(state.turns[botId], state.messages[botId])
   const starting = startingList[0] ?? null
   if (starting && (!run || run.state !== 'running')) {
@@ -231,9 +230,6 @@ export function composerState(state: StoreState, botId: string | null): Composer
       return { ...base, disabled: true, queued: true, starting: true, startingRun: run?.state === 'starting', autoStart: true, queueFull: true, reason: t('排隊已滿（最多 {limit} 則），送出或撤回一則後才能再排', { limit: waitLimit }) }
     }
     return { ...base, disabled: false, queued: true, starting: true, startingRun: run?.state === 'starting', autoStart: true, reason: startingSendLabel(starting, false, startingList.length).replace(/：$/, '') }
-  }
-  if (phoneActive && (!run || run.state !== 'running')) {
-    return { ...base, disabled: false, queued: true, reason: '' }
   }
   if (!run) {
     if (apiBot) return { ...base, disabled: false, autoStart: true }

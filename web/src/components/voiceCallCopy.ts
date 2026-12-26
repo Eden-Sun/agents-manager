@@ -3,8 +3,6 @@ import type { VoiceCallPhase } from '../store/voiceCall'
 
 export function voiceCallStateLabel(phase: VoiceCallPhase, t: TFn): string {
   switch (phase) {
-    case 'switching':
-      return t('切換語音模式中…')
     case 'connecting':
       return t('連線中…')
     case 'listening':
@@ -24,11 +22,7 @@ export function voiceCallStateLabel(phase: VoiceCallPhase, t: TFn): string {
   }
 }
 
-export function jobsToStop(reason: string | null, detail: string | null): number {
-  return reason === 'bot_background_jobs' && detail && /^[1-9]\d*$/.test(detail) ? Number(detail) : 0
-}
-
-export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: string | null): string {
+export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
   switch (reason) {
     case 'hangup':
       return t('已掛斷通話。')
@@ -51,37 +45,23 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
     case 'replaced':
       return t('這通通話已由另一個視窗或裝置接手。')
     case 'refused':
-      return t('Claude Code 拒絕啟動語音通話。')
+      return t('Claude Code 沒有接受語音通話，Bot 照常運作。')
     case 'call_busy':
-      return t('已有另一通通話進行中，或有其他 Bot 仍在語音模式，請先結束後再打。')
+      return t('已有另一通通話進行中，請先結束後再打。')
     case 'bot_not_running':
       return t('Bot 尚未啟動，請先啟動後再通話。')
-    case 'bot_working':
-      return t('Bot 正在處理工作，請等它回到閒置後再通話。')
-    case 'bot_background_jobs':
-      return detail
-        ? t('Bot 還有 {n} 個背景工作在執行。撥號會先停掉它們，沒做完的部分不會保留。', { n: detail })
-        : t('Bot 還有背景工作在執行，結束後才能通話。')
-    case 'bot_jobs_unreadable':
-      return t('讀不到 Bot 有幾個背景工作，所以沒有撥號。請稍後再試。')
-    case 'bot_no_conversation':
-      return t('這顆 Bot 還沒有對話紀錄，請先送出一則訊息後再通話。')
-    case 'bot_switching':
-      return t('Bot 正在切換或切回一般模式，請稍候再試。')
-    case 'login_missing':
-      return t('尚未登入語音通話帳號，請先完成登入後再通話。')
-    case 'login_unusable':
-      return t('這顆 Bot 的 Claude Code 這次沒有使用語音帳號，所以沒有撥號。可以再試一次。')
-    case 'switch_failed':
-      return t('無法切換成語音模式，Bot 正自動切回一般模式。')
-    case 'state_unreadable':
-      return t('無法讀取語音模式狀態，請稍後再試。')
     case 'bot_dialog':
       return t('Bot 畫面上有待處理的對話框，請先處理後再通話。')
     case 'bot_draft':
       return t('Bot 的輸入框裡還有草稿，請先清空或送出後再通話。')
-    case 'bot_auto_mode':
-      return t('不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。')
+    case 'bot_needs_restart':
+      return t('這顆 Bot 是在通話功能加入之前啟動的，還沒有通話用的音訊設定。重啟一次就能通話（只需要這一次），重啟會接回同一個對話。')
+    case 'call_not_connected':
+      return t('通話沒有接通，已經掛斷。可以再撥一次。')
+    case 'bot_screen_prompt':
+      return t('Claude Code 在 Bot 畫面上要你先確認（例如登入或同意），所以沒有接通。請到 Bot 畫面處理後再撥。')
+    case 'call_ending':
+      return t('上一通通話還沒在 Bot 畫面上結束，請等幾秒再撥。')
     case 'bot_not_supported':
       return t('這顆 Bot 不支援語音通話。')
     case 'audio_missing':
@@ -105,37 +85,17 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
   }
 }
 
-export function phoneNotReadyCopy(reason: string | null, t: TFn): { title: string; body: string; canLogin: boolean } {
+export function phoneNotReadyCopy(reason: string | null, t: TFn): { title: string; body: string } {
   switch (reason) {
-    case 'login_missing':
-      return {
-        title: t('尚未登入語音帳號'),
-        body: t('語音通話使用獨立的 Claude 登入帳號，目前尚未登入或已登出。完成登入後即可直接撥號。'),
-        canLogin: true,
-      }
-    case 'login_unusable':
-      return {
-        title: t('無法使用語音通話'),
-        body: t('這顆 Bot 的 Claude Code 這次沒有使用語音帳號，所以沒有撥號。可以再試一次。'),
-        canLogin: false,
-      }
     case 'audio_missing':
       return {
         title: t('主機不支援語音通話音訊'),
         body: t('這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。'),
-        canLogin: false,
-      }
-    case 'state_unreadable':
-      return {
-        title: t('無法讀取語音模式狀態'),
-        body: t('目前無法讀取這顆 Bot 的語音模式狀態。'),
-        canLogin: false,
       }
     default:
       return {
         title: t('語音通話目前無法使用'),
         body: t('這顆 Bot 目前無法啟動語音通話，請稍後再試。'),
-        canLogin: false,
       }
   }
 }

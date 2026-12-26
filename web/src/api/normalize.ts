@@ -27,8 +27,7 @@ import type {
   Bot,
   BotKind,
   BotManagedBy,
-  BotPhone,
-  BotPhoneMode,
+  BotVoiceCall,
   HostShell,
   Host,
   HerdrVersion,
@@ -384,7 +383,7 @@ export function toBot(v: unknown, projectId?: string): Bot | null {
     cwd: optStr(pick(v, 'cwd')),
     share_profile: ((p) => (p === 'restricted' || p === 'trusted' ? p : null))(pick(v, 'share_profile')),
     share_enabled: bool(pick(v, 'share_enabled')),
-    phone: toBotPhone(pick(v, 'phone')),
+    voiceCall: toBotVoiceCall(pick(v, 'voice_call')),
     ...(() => {
       const x = pick(v, 'preview')
       if (x === undefined) return {}
@@ -453,21 +452,14 @@ export function mergeBotPatch(bot: Bot, v: Record<string, unknown>): Bot {
   if ('needs_restart' in v) next.needs_restart = bool(pick(v, 'needs_restart'))
   if ('live_apply_deferred' in v) next.live_apply_deferred = bool(pick(v, 'live_apply_deferred'))
   if ('share_enabled' in v) next.share_enabled = bool(pick(v, 'share_enabled'))
-  if ('phone' in v) next.phone = toBotPhone(pick(v, 'phone'))
+  if ('voice_call' in v) next.voiceCall = toBotVoiceCall(pick(v, 'voice_call'))
   Object.assign(next, turboPatch(v))
   return next
 }
 
-export function toBotPhone(v: unknown): BotPhone | null {
+export function toBotVoiceCall(v: unknown): BotVoiceCall | null {
   if (!isRec(v)) return null
-  const waiting = v.waiting === 'work' || v.waiting === 'permission' || v.waiting === 'draft' ? v.waiting : null
-  return {
-    ready: v.ready === true,
-    reason: optStr(v.reason),
-    mode: oneOf<BotPhoneMode>(v.mode, ['off', 'switching', 'on', 'returning', 'stuck'], 'off'),
-    waiting,
-    detail: optStr(v.detail),
-  }
+  return { ready: v.ready === true, reason: optStr(v.reason) }
 }
 
 export function toBotLimitHit(v: unknown): BotLimitHit | null {

@@ -48,66 +48,9 @@ export default {
   '已有進行中的通話': 'Another voice call is already active',
   '語音通話': 'Voice call',
   '語音通話（{reason}）': 'Voice call ({reason})',
-  '切換語音模式中…': 'Switching to phone mode...',
-  '正在切回一般模式…': 'Returning to normal mode...',
-  '切回一般模式失敗，按一下重試': 'Failed to return to normal mode; click to retry',
-  '需先到終端處理後才能再撥': 'Handle the pending terminal prompt or draft before calling again',
-  '語音模式待命中，再撥一通': 'Phone mode ready; call again',
-  '正在切換成語音模式…': 'Switching to phone mode...',
-  '會保留目前對話並以獨立語音帳號重啟（約 4–6 秒），完成後自動撥號。':
-    'Keeping the current conversation and restarting with the separate voice login (about 4-6 s), then dialing automatically.',
-  '通話已結束，正以原本帳號恢復對話；稍候即可照常使用。':
-    'Call ended; restoring the conversation with the original login. Ready shortly.',
-  '切回一般模式失敗': 'Failed to return to normal mode',
-  '對話內容安全保留在磁碟上，請重試切回。': 'Your conversation is safe on disk. Retry returning to normal mode.',
-  '語音模式使用中（通話中）': 'Phone mode active (on call)',
-  '通話結束後會自動切回一般模式。': 'Will return to normal mode automatically after the call.',
-  '語音模式：等待 Bot 完成工作': 'Phone mode: waiting for Bot to finish work',
-  '正在完成剛剛語音交代的工作，結束後會自動切回一般模式。':
-    'Finishing what was asked by voice; will return to normal mode automatically when done.',
-  '語音模式：等待畫面確認': 'Phone mode: waiting for on-screen confirmation',
-  'Bot 畫面上有權限或對話框待處理，處理完後會自動切回一般模式。':
-    'A permission or dialog is waiting on the Bot screen; will return to normal mode automatically after it is handled.',
-  '語音模式：等待處理終端草稿': 'Phone mode: waiting for terminal draft',
-  '終端輸入框裡還有未送出的草稿，送出或清空後會自動切回一般模式。':
-    'There is unsent text in the terminal input; will return to normal mode automatically once sent or cleared.',
-  '語音模式待命中': 'Phone mode standing by',
-  '可直接再撥號（不需重新切換），或切回一般模式。':
-    'You can dial again without switching, or leave phone mode.',
-  '回到通話畫面': 'Return to call',
-  '打開終端': 'Open terminal',
-  '再撥一通': 'Call again',
-  '切回中…': 'Returning...',
-  '重試切回': 'Retry return',
-  '取消並切回': 'Cancel and return',
-  '強制離開': 'Force leave',
-  '離開語音模式': 'Leave phone mode',
-  '確認強制離開語音模式': 'Confirm force leaving phone mode',
-  '確定要強制離開語音模式嗎？終端輸入框裡未送出的草稿會遺失，尚未完成的工作也會被中斷。':
-    'Force leave phone mode? Unsent text in the terminal input will be lost and unfinished work will be stopped.',
-  '確定要強制離開語音模式嗎？畫面上等待確認的操作與尚未完成的工作會被中斷。':
-    'Force leave phone mode? The pending on-screen confirmation and unfinished work will be stopped.',
-  '確定要強制離開語音模式嗎？尚未完成的工作會被中斷。':
-    'Force leave phone mode? Unfinished work will be stopped.',
-  '確定強制離開': 'Confirm force leave',
-  '語音模式尚未切回：現在送出的訊息會先排隊，切回一般模式後自動送出。':
-    'Phone mode has not returned yet: messages you send now are queued and will go out after returning.',
-  '語音模式進行中：現在送出的訊息會先排隊，切回一般模式後自動送出。':
-    'Phone mode is active: messages you send now are queued and will go out after returning to normal mode.',
-  '正保留對話並以語音帳號重啟（約 4–6 秒；要停掉背景工作時約 15 秒），完成後自動接通。':
-    'Keeping the conversation and restarting with the voice login (about 4-6 s, or 15 s when background jobs have to stop), then connecting.',
-  '登入語音帳號': 'Sign in voice account',
-  '尚未登入語音帳號': 'Voice account not signed in',
-  '語音通話使用獨立的 Claude 登入帳號，目前尚未登入或已登出。完成登入後即可直接撥號。':
-    'Voice calls use a separate Claude login that is not signed in yet or has signed out. Sign in to start calling.',
-  '無法使用語音通話': 'Voice call unavailable',
-  '這顆 Bot 的 Claude Code 這次沒有使用語音帳號，所以沒有撥號。可以再試一次。':
-    "This Bot's Claude Code did not use the voice login this time, so no call was made. You can try again.",
   '主機不支援語音通話音訊': 'Host audio not supported for voice calls',
   '這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。':
     'This host is missing the ALSA audio library, so voice calls cannot be used.',
-  '無法讀取語音模式狀態': 'Could not read phone mode state',
-  '目前無法讀取這顆 Bot 的語音模式狀態。': 'Could not read the phone mode state for this Bot right now.',
   '語音通話目前無法使用': 'Voice call currently unavailable',
   '這顆 Bot 目前無法啟動語音通話，請稍後再試。': 'This Bot cannot start a voice call right now; try again later.',
   '聆聽中': 'Listening',
@@ -144,30 +87,9 @@ export default {
     'The sound data from the phone was not usable, so the call ended. You can call again.',
   '通話訊號異常，請重新開啟頁面再試。': 'Call signaling error; reload and try again.',
   '這通通話已由另一個視窗或裝置接手。': 'This call was taken over by another window or device.',
-  'Claude Code 拒絕啟動語音通話。': 'Claude Code refused to start the voice call.',
-  '已有另一通通話進行中，或有其他 Bot 仍在語音模式，請先結束後再打。':
-    'Another call is already active or another Bot is still in phone mode; end it first before calling.',
   'Bot 尚未啟動，請先啟動後再通話。': 'Bot is not running; start it before calling.',
-  'Bot 正在處理工作，請等它回到閒置後再通話。': 'Bot is currently working; wait until it is idle before calling.',
-  'Bot 還有 {n} 個背景工作在執行。撥號會先停掉它們，沒做完的部分不會保留。': {
-    one: 'The bot still has {n} background job running. Calling stops it first, and unfinished work is lost.',
-    other: 'The bot still has {n} background jobs running. Calling stops them first, and unfinished work is lost.',
-  },
-  '要停掉背景工作嗎？': 'Stop background jobs?',
-  '停掉並撥號': 'Stop them and call',
-  '讀不到 Bot 有幾個背景工作，所以沒有撥號。請稍後再試。':
-    'Could not read how many background jobs the Bot has, so no call was made. Try again shortly.',
-  'Bot 還有背景工作在執行，結束後才能通話。': 'Bot still has background jobs running; wait until they finish before calling.',
-  '這顆 Bot 還沒有對話紀錄，請先送出一則訊息後再通話。': 'This Bot has no conversation yet; send a message first before calling.',
-  'Bot 正在切換或切回一般模式，請稍候再試。': 'Bot is switching or returning to normal mode; try again shortly.',
-  '尚未登入語音通話帳號，請先完成登入後再通話。': 'Voice call account is not signed in; sign in first before calling.',
-  '無法切換成語音模式，Bot 正自動切回一般模式。':
-    'Could not switch to phone mode; the Bot is returning to normal mode automatically.',
-  '無法讀取語音模式狀態，請稍後再試。': 'Could not read phone mode state; try again later.',
   'Bot 畫面上有待處理的對話框，請先處理後再通話。': 'A dialog is waiting on the Bot screen; handle it before calling.',
   'Bot 的輸入框裡還有草稿，請先清空或送出後再通話。': 'The Bot input still has a draft; clear or send it before calling.',
-  '不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。':
-    'Not a dropped line: the Bot left manual permission mode, so the call ended by itself. You can call again; it starts in manual mode.',
   '可以正常對話，但需要操作工具的要求目前會被拒絕。': 'Conversation works, but spoken requests that need tools are currently refused.',
   '這顆 Bot 不支援語音通話。': 'This Bot does not support voice calls.',
   '這台主機不支援語音通話的音訊。': 'This host does not support voice call audio.',
@@ -179,4 +101,13 @@ export default {
   '麥克風被其他程式佔用，關閉後再試。': 'Microphone is in use by another app; close it and try again.',
   '無法取得通話連線票證，請稍後再試。': 'Could not obtain a call ticket; please try again shortly.',
   '通話已結束。': 'Call ended.',
+  '這顆 Bot 是在通話功能加入之前啟動的，還沒有通話用的音訊設定。重啟一次就能通話（只需要這一次），重啟會接回同一個對話。':
+    'This Bot was started before calls existed, so it lacks the audio setting for calls. Restart it once (only this one time) and it can take calls; the restart continues the same conversation.',
+  '通話沒有接通，已經掛斷。可以再撥一次。': 'The call did not connect and was hung up. You can call again.',
+  'Claude Code 在 Bot 畫面上要你先確認（例如登入或同意），所以沒有接通。請到 Bot 畫面處理後再撥。':
+    'Claude Code asks you to confirm something on the Bot screen first (a login or a consent, for example), so the call did not connect. Handle it on the Bot screen, then call again.',
+  '上一通通話還沒在 Bot 畫面上結束，請等幾秒再撥。': 'The previous call has not ended on the Bot screen yet; wait a few seconds and call again.',
+  'Claude Code 沒有接受語音通話，Bot 照常運作。': 'Claude Code did not accept the voice call; the Bot keeps working as before.',
+  '已有另一通通話進行中，請先結束後再打。': 'Another call is already active; end it before calling.',
+  '重啟 Bot': 'Restart Bot',
 } satisfies Dict

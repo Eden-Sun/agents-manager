@@ -247,7 +247,7 @@ interface MockBot {
   project_id: string
   name: string
   kind: BotKind
-  phone?: { ready: boolean; reason: string | null; mode: 'off' | 'switching' | 'on' | 'returning' | 'stuck'; waiting: 'work' | 'permission' | 'draft' | null; detail: string | null } | null
+  voice_call?: { ready: boolean; reason: string | null } | null
   role?: 'manager' | 'executor' | 'advisor' | 'specialist' | 'scheduler' | null
   track?: string | null
   runtime_override?: RuntimeSettings | null
@@ -776,7 +776,7 @@ export class MockTransport implements Transport {
       project_id: p.id,
       name: 'am-claude',
       kind: 'claude',
-      phone: { ready: true, reason: null, mode: 'off', waiting: null, detail: null },
+      voice_call: { ready: true, reason: null },
       model: null,
       effort: null,
       fast: 0,
@@ -1479,15 +1479,6 @@ export class MockTransport implements Transport {
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'kinds' && seg[4] === 'prelogin-update' && seg.length === 5) return this.preloginUpdate(decodeURIComponent(seg[1]), decodeURIComponent(seg[3]))
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'agy' && seg[3] === 'install' && seg.length === 4) return this.installAgy(decodeURIComponent(seg[1]))
     if (method === 'POST' && seg[0] === 'hosts' && seg[2] === 'identities' && seg[4] === 'logout') return this.logoutIdentity(seg[1], decodeURIComponent(seg[3]))
-    if (method === 'POST' && seg[0] === 'bots' && seg[2] === 'voice' && seg[3] === 'phone' && seg[4] === 'leave' && seg.length === 5) {
-      const bot = this.bots.find((x) => x.id === decodeURIComponent(seg[1]))
-      if (!bot?.phone || bot.phone.mode === 'off') {
-        throw new ApiError(409, { error: 'conflict', reason: 'phone_mode_off' }, 'phone mode is off')
-      }
-      bot.phone = { ...bot.phone, mode: 'returning', waiting: null, detail: null }
-      this.emitBotStatus(bot.id)
-      return { mode: 'returning' }
-    }
     if (method === 'DELETE' && seg[0] === 'bots' && seg[2] === 'outbox' && seg[3] === 'file' && seg.length === 4) {
       const id = decodeURIComponent(seg[1])
       const name = q.get('path')
@@ -2731,7 +2722,7 @@ export class MockTransport implements Transport {
     this.emit('bot_status', {
       bot_id: botId,
       ...this.turbo.view(botId),
-      phone: bot?.phone ?? null,
+      voice_call: bot?.voice_call ?? null,
       run: this.activeRun(botId) ?? null,
       connected: host ? host.connected : this.connected,
       ...(hostName ? { host: hostName } : {}),
@@ -2932,7 +2923,7 @@ export class MockTransport implements Transport {
               cwd: b.cwd,
               share_profile: b.share_profile ?? null,
               share_enabled: this.shares.isEnabled(b.id),
-              phone: b.phone ?? null,
+              voice_call: b.voice_call ?? null,
               live_apply_deferred: this.deferredLive.has(b.id),
               needs_restart:
                 run !== null &&

@@ -5,9 +5,8 @@ import { resetStoreForTest, useStore } from '../store/store'
 import { resetMicLockForTest } from '../lib/micLock'
 import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
 import { voiceCallEndedMessage } from './voiceCallCopy'
-import type { BotPhone } from '../api/types'
+import type { BotVoiceCall } from '../api/types'
 import type { TFn } from '../lib/i18n'
-import { setLangOverride } from '../lib/i18n'
 
 before(setupDom)
 after(() => {
@@ -29,11 +28,10 @@ afterEach(async () => {
 
 const { VoiceCallButton } = await import('./VoiceCallButton')
 const { VoiceCallOverlay } = await import('./VoiceCallOverlay')
-const { PhoneModeBanner, PhoneComposerNotice } = await import('./PhoneModeBanner')
 
-const READY_PHONE: BotPhone = { ready: true, reason: null, mode: 'off', waiting: null, detail: null }
+const READY_PHONE: BotVoiceCall = { ready: true, reason: null }
 
-const bot = (id: string, name: string, phone: BotPhone | null = null) => ({
+const bot = (id: string, name: string, voiceCall: BotVoiceCall | null = null) => ({
   id,
   name,
   project_id: 'p1',
@@ -57,17 +55,17 @@ const bot = (id: string, name: string, phone: BotPhone | null = null) => ({
   cwd: null,
   share_profile: null,
   share_enabled: false,
-  phone,
+  voiceCall,
 })
 
-test('VoiceCallButton 只出現在 phone 非 null 的 bot，按下才撥打且不會自動開始', async () => {
+test('VoiceCallButton 只出現在可通話的 bot，按下才撥打且不會自動開始', async () => {
   let started = 0
   setVoiceCallDepsForTest({
     support: () => 'ok',
     startAudio: async () => ({ play() {}, stop() {} }),
     connect: (_id, cb) => {
       started++
-      cb.onState({ call_id: 'c1', state: 'switching', muted: false, attention: false })
+      cb.onState({ call_id: 'c1', state: 'connecting', muted: false, attention: false })
       return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
     },
   })
@@ -92,140 +90,30 @@ test('VoiceCallButton 只出現在 phone 非 null 的 bot，按下才撥打且�
   await click(btns[0]!)
   await settle()
   assert.equal(started, 1)
-  assert.equal(useVoiceCallStore.getState().phase, 'switching')
-  assert.match(root.querySelector('.vc-state-text')?.textContent ?? '', /切換語音模式中/)
+  assert.equal(useVoiceCallStore.getState().phase, 'connecting')
+  assert.match(root.querySelector('.vc-state-text')?.textContent ?? '', /連線中/)
   assert.ok(root.querySelector('.vc-bar'))
   assert.ok(root.querySelector('.vc-sheet'))
 })
 
-test('phone.ready === false（login_missing）時按鈕仍可見，按下去說明原因並可開啟 voice-call 登入終端', async () => {
-  const reqs = fakeApi((req) => {
-    if (req.method === 'POST' && req.path === '/api/hosts/local/identities/voice-call/login') {
-      return { pane_id: 'w1:p9', cwd: '/home/ubuntu' }
-    }
-    return undefined
-  })
-  useStore.setState({
-    bots: [bot('b1', 'voice-bot', { ready: false, reason: 'login_missing', mode: 'off', waiting: null, detail: null })],
-  } as never)
-
+test('主機沒有音訊時按鈕仍可見，按下去只說明原因，沒有登入按鈕也不撥號', async () => {
+  const reqs = fakeApi(() => undefined)
+  useStore.setState({ bots: [bot('b1', 'voice-bot', { ready: false, reason: 'audio_missing' })] } as never)
   const root = await mount(
     <div>
       <VoiceCallButton botId="b1" />
       <VoiceCallOverlay />
     </div>,
   )
-
   const btn = root.querySelector<HTMLButtonElement>('.voice-call-trigger')!
-  assert.ok(btn)
   assert.equal(btn.disabled, false)
   await click(btn)
   await settle()
-
-  const dlg = root.querySelector('[data-k="phone-not-ready-dialog"]')
-  assert.ok(dlg)
-  assert.match(dlg.textContent ?? '', /尚未登入語音帳號/)
-
-  const loginBtn = Array.from(dlg.querySelectorAll<HTMLButtonElement>('button')).find((b) => /登入語音帳號/.test(b.textContent ?? ''))!
-  assert.ok(loginBtn)
-  await click(loginBtn)
-  await settle()
-
-  assert.ok(reqs.some((r) => r.method === 'POST' && r.path === '/api/hosts/local/identities/voice-call/login'))
-  assert.deepEqual(useStore.getState().shellView, { host: 'local', paneId: 'w1:p9', cwd: '/home/ubuntu' })
-})
-
-test('PhoneModeBanner 涵蓋 switching / on / waiting(work, permission) 二次確認 / returning / stuck 與 composer 排隊提示', async () => {
-  let leaveCalls = 0
-  setVoiceCallDepsForTest({
-    leavePhone: async () => {
-      leaveCalls++
-      return { mode: 'returning' }
-    },
-  })
-  useStore.setState({
-    bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'switching', waiting: null, detail: null })],
-  } as never)
-
-  const root = await mount(
-    <div>
-      <PhoneModeBanner botId="b1" />
-      <PhoneComposerNotice botId="b1" />
-    </div>,
-  )
-
-  assert.match(root.querySelector('[data-k="phone-mode-banner"]')?.textContent ?? '', /正在切換成語音模式/)
-  assert.match(root.querySelector('[data-k="phone-composer-note"]')?.textContent ?? '', /先排隊/)
-
-  await act(async () => {
-    useStore.setState({
-      bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'on', waiting: 'work', detail: null })],
-    } as never)
-  })
-  await settle()
-  assert.match(root.textContent ?? '', /等待 Bot 完成工作/)
-  const forceBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '強制離開')!
-  await click(forceBtn)
-  await settle()
-  assert.equal(leaveCalls, 0, 'waiting !== null must confirm before calling leave')
-  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /尚未完成的工作會被中斷/)
-  const confirmBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '確定強制離開')!
-  await click(confirmBtn)
-  await settle()
-  assert.equal(leaveCalls, 1)
-  assert.equal(useStore.getState().bots[0]!.phone?.mode, 'returning')
-
-  await act(async () => {
-    useStore.setState({
-      bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'on', waiting: 'permission', detail: null })],
-    } as never)
-  })
-  await settle()
-  assert.match(root.textContent ?? '', /等待畫面確認/)
-  assert.equal(Array.from(root.querySelectorAll<HTMLButtonElement>('button')).some((b) => b.textContent === '再撥一通'), false)
-  const openTermPermBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '打開終端')!
-  assert.ok(openTermPermBtn)
-  await click(openTermPermBtn)
-  await settle()
-  assert.equal(useStore.getState().rightTab, 'terminal')
-  const forcePermBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '強制離開')!
-  await click(forcePermBtn)
-  await settle()
-  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /等待確認的操作與尚未完成的工作會被中斷/)
-
-  await act(async () => {
-    useStore.setState({
-      bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'on', waiting: 'draft', detail: null })],
-      rightTab: 'chat',
-    } as never)
-  })
-  await settle()
-  assert.match(root.textContent ?? '', /等待處理終端草稿/)
-  assert.equal(Array.from(root.querySelectorAll<HTMLButtonElement>('button')).some((b) => b.textContent === '再撥一通'), false)
-  const openTermDraftBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '打開終端')!
-  assert.ok(openTermDraftBtn)
-  await click(openTermDraftBtn)
-  await settle()
-  assert.equal(useStore.getState().rightTab, 'terminal')
-  const forceDraftBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '強制離開')!
-  await click(forceDraftBtn)
-  await settle()
-  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /未送出的草稿會遺失/)
-  assert.match(root.querySelector('.phone-mode-confirm')?.textContent ?? '', /尚未完成的工作也會被中斷/)
-
-  await act(async () => {
-    useStore.setState({
-      bots: [bot('b1', 'voice-bot', { ready: true, reason: null, mode: 'stuck', waiting: null, detail: 'pane exited 1' })],
-    } as never)
-  })
-  await settle()
-  assert.match(root.textContent ?? '', /切回一般模式失敗/)
-  assert.match(root.textContent ?? '', /安全保留在磁碟上/)
-  assert.match(root.querySelector('.phone-mode-detail')?.textContent ?? '', /pane exited 1/)
-  const retryBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '重試切回')!
-  await click(retryBtn)
-  await settle()
-  assert.equal(leaveCalls, 2)
+  const dlg = root.querySelector('[data-k="phone-not-ready-dialog"]')!
+  assert.match(dlg.textContent ?? '', /主機不支援語音通話音訊/)
+  assert.deepEqual(Array.from(dlg.querySelectorAll('.vc-controls button')).map((b) => b.textContent), ['關閉'])
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.equal(reqs.length, 0)
 })
 
 test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、attention 不自動核准並可切回畫面、reconnecting 與 ended', async () => {
@@ -276,20 +164,11 @@ test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、at
   assert.match(root.querySelector('.vc-state-text')?.textContent ?? '', /重新連線中（剩 \d+ 秒）/)
 
   await act(async () => {
-    useVoiceCallStore.setState({ phase: 'ended', endedReason: 'switch_failed', endedDetail: 'claude exited 1', sheetOpen: true })
+    useVoiceCallStore.setState({ phase: 'ended', endedReason: 'call_not_connected', endedDetail: '… Call · connecting…', sheetOpen: true })
   })
   await settle()
-  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /無法切換成語音模式/)
-  assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /claude exited 1/)
-  await act(async () => {
-    useStore.setState({
-      bots: [bot('b1', 'voice-bot', { ready: false, reason: 'state_unreadable', mode: 'off', waiting: null, detail: 'corrupt phone.json' })],
-    } as never)
-    useVoiceCallStore.setState({ phase: 'idle', sheetOpen: false, notReadyBotId: 'b1' })
-  })
-  await settle()
-  assert.match(root.querySelector('[data-k="phone-not-ready-dialog"]')?.textContent ?? '', /無法讀取語音模式狀態/)
-  assert.match(root.querySelector('[data-k="phone-not-ready-dialog"] .vc-ended-detail')?.textContent ?? '', /corrupt phone\.json/)
+  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /通話沒有接通/)
+  assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /Call · connecting/)
 })
 
 test('每個合約 ended reason 都有對應的白話中文訊息', () => {
@@ -314,75 +193,68 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     'refused',
     'call_busy',
     'bot_not_running',
-    'bot_working',
-    'bot_background_jobs',
-    'bot_jobs_unreadable',
-    'bot_no_conversation',
-    'bot_switching',
-    'login_missing',
-    'login_unusable',
-    'switch_failed',
-    'state_unreadable',
     'bot_dialog',
     'bot_draft',
-    'bot_auto_mode',
+    'bot_needs_restart',
+    'call_not_connected',
+    'bot_screen_prompt',
+    'call_ending',
     'bot_not_supported',
     'audio_missing',
     'call_gone',
   ]
   const fallback = voiceCallEndedMessage('__unknown__', t)
   for (const r of reasons) {
-    const msg = voiceCallEndedMessage(r, t, r === 'bot_background_jobs' ? '3' : null)
+    const msg = voiceCallEndedMessage(r, t)
     assert.ok(msg.length > 0 && msg !== fallback, `missing message for ${r}`)
   }
-  assert.equal(voiceCallEndedMessage('bot_background_jobs', t, '3'), 'Bot 還有 3 個背景工作在執行。撥號會先停掉它們，沒做完的部分不會保留。')
-  assert.match(voiceCallEndedMessage('call_busy', t), /其他 Bot 仍在語音模式/)
-  assert.equal(
-    voiceCallEndedMessage('bot_auto_mode', t),
-    '不是斷線：Bot 的權限模式離開了手動模式，所以通話自動結束。可以直接重撥，會從手動模式開始。',
-  )
+  for (const gone of ['bot_working', 'bot_background_jobs', 'bot_jobs_unreadable', 'bot_no_conversation', 'bot_auto_mode', 'login_missing', 'switch_failed']) {
+    assert.equal(voiceCallEndedMessage(gone, t), fallback, `${gone} is no longer a reason`)
+  }
+  assert.match(voiceCallEndedMessage('bot_needs_restart', t), /重啟一次就能通話（只需要這一次）/)
+  assert.match(voiceCallEndedMessage('bot_screen_prompt', t), /到 Bot 畫面處理後再撥/)
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
   assert.equal(voiceCallEndedMessage('bad_audio', t), '手機送來的聲音資料不正常，通話已結束。可以直接重撥。')
 })
 
-test('背景工作：確認後才帶使用者看到的數量重撥，數量變多會再問一次，取消不撥號', async () => {
-  const { startVoiceCall, minimizeVoiceCallSheet } = await import('../store/voiceCall')
-  const dials: number[] = []
+test('還沒有音訊設定的 Bot：說明要重啟一次並提供重啟，不自己重啟也不重撥', async () => {
+  const { startVoiceCall } = await import('../store/voiceCall')
+  let dials = 0
   let ended!: (m: { reason: string; detail?: string }) => void
   setVoiceCallDepsForTest({
     support: () => 'ok',
     startAudio: async () => ({ play() {}, stop() {} }),
-    connect: (_id, cb, _deps, stopJobs) => {
-      dials.push(stopJobs ?? 0)
+    connect: (_id, cb) => {
+      dials++
       ended = cb.onEnded
       return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
     },
   })
+  const reqs = fakeApi(() => undefined)
+  const restarts = () => reqs.filter((r) => r.method === 'POST' && /\/bots\/b1\/restart/.test(r.path)).length
   const root = await mount(<VoiceCallOverlay />)
-  const press = async (label: string) => {
-    const btn = [...root.querySelectorAll('.vc-ended-btn')].find((b) => b.textContent === label) as HTMLButtonElement
-    assert.ok(btn, `missing ${label}`)
-    await act(async () => btn.click())
-    await settle()
-  }
+  const labels = () => Array.from(root.querySelectorAll('.vc-controls .vc-ended-btn')).map((b) => b.textContent)
   await act(async () => startVoiceCall('b1', 'voice-bot'))
-  await act(async () => ended({ reason: 'bot_background_jobs', detail: '2' }))
-  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /2 個背景工作/)
-  await press('停掉並撥號')
-  await act(async () => ended({ reason: 'bot_background_jobs', detail: '3' }))
-  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /3 個背景工作/)
-  await press('停掉並撥號')
-  await act(async () => ended({ reason: 'bot_background_jobs', detail: '4' }))
-  await press('取消')
+  await act(async () => ended({ reason: 'bot_needs_restart' }))
+  await settle()
+  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /重啟一次就能通話/)
+  assert.deepEqual(labels(), ['重啟 Bot', '關閉'])
+  assert.equal(restarts(), 0, 'nothing restarts until the user asks')
+  await click(root.querySelector<HTMLButtonElement>('[data-k="voice-call-restart"]')!)
+  await settle()
+  assert.equal(restarts(), 1)
+  assert.equal(dials, 1, 'the restart does not dial by itself')
   assert.equal(useVoiceCallStore.getState().phase, 'idle')
-  assert.deepEqual(dials, [0, 2, 3])
 
   await act(async () => startVoiceCall('b1', 'voice-bot'))
-  assert.equal(dials[3], 0, 'the answer covers one dial only')
-  await act(async () => minimizeVoiceCallSheet())
-  assert.equal(root.querySelector('.vc-sheet'), null)
-  await act(async () => ended({ reason: 'bot_auto_mode' }))
-  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /不是斷線/, 'a minimized call shows why it ended')
+  await act(async () => ended({ reason: 'bot_screen_prompt' }))
+  await settle()
+  assert.deepEqual(labels(), ['前往 Bot 畫面', '關閉'])
+  await act(async () => useVoiceCallStore.setState({ endedReason: 'refused', endedDetail: "Couldn't add voice calls to your login. Run /voice call to retry." }))
+  await settle()
+  assert.deepEqual(labels(), ['重撥', '關閉'])
+  assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /Couldn't add voice calls to your login/)
+  assert.equal(root.textContent?.includes('停掉並撥號'), false)
 })
 
 test('tools_blocked notice 只顯示一行提示，不觸發也不覆蓋 ending_soon 橫幅', async () => {
@@ -531,103 +403,6 @@ test('review #5：onInterrupt 發生時先送 hangup 再結束通話，不讓 da
   assert.equal(useVoiceCallStore.getState().endedReason, 'audio_failed')
 })
 
-test('ended state button classes, order, and initial focus in stopJobs vs normal ended state', async () => {
-  const root = await mount(<VoiceCallOverlay />)
-
-  await act(async () => {
-    useVoiceCallStore.setState({
-      botId: 'b1',
-      botName: 'voice-bot',
-      phase: 'ended',
-      endedReason: 'bot_background_jobs',
-      endedDetail: '2',
-      sheetOpen: true,
-    })
-  })
-  await new Promise((r) => requestAnimationFrame(r))
-  await settle()
-
-  const stopBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
-  assert.equal(stopBtns.length, 2)
-  assert.equal(stopBtns[0]!.textContent, '停掉並撥號')
-  assert.equal(stopBtns[0]!.classList.contains('btn'), true)
-  assert.equal(stopBtns[0]!.classList.contains('danger'), true)
-  assert.equal(stopBtns[0]!.classList.contains('primary'), false)
-  assert.equal(stopBtns[1]!.textContent, '取消')
-  assert.equal(stopBtns[1]!.classList.contains('btn'), true)
-  assert.equal(stopBtns[1]!.classList.contains('primary'), true)
-  assert.equal(stopBtns[1]!.classList.contains('danger'), false)
-  assert.notEqual(document.activeElement, stopBtns[0])
-  assert.equal(document.activeElement?.classList.contains('danger') ?? false, false)
-
-  await act(async () => {
-    useVoiceCallStore.setState({
-      endedReason: 'hangup',
-      endedDetail: null,
-    })
-  })
-  await settle()
-
-  const normalBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
-  assert.equal(normalBtns.length, 2)
-  assert.equal(normalBtns[0]!.textContent, '重撥')
-  assert.equal(normalBtns[0]!.classList.contains('btn'), true)
-  assert.equal(normalBtns[0]!.classList.contains('primary'), true)
-  assert.equal(normalBtns[0]!.classList.contains('danger'), false)
-  assert.equal(normalBtns[1]!.textContent, '關閉')
-  assert.equal(normalBtns[1]!.classList.contains('btn'), true)
-  assert.equal(normalBtns[1]!.classList.contains('primary'), false)
-  assert.equal(normalBtns[1]!.classList.contains('danger'), false)
-})
-
-test('background jobs prompt in English uses singular for 1 job and plural for 3 jobs', async () => {
-  setLangOverride('en')
-  try {
-    const root = await mount(<VoiceCallOverlay />)
-
-    await act(async () => {
-      useVoiceCallStore.setState({
-        botId: 'b1',
-        botName: 'voice-bot',
-        phase: 'ended',
-        endedReason: 'bot_background_jobs',
-        endedDetail: '1',
-        sheetOpen: true,
-      })
-    })
-    await settle()
-
-    assert.equal(root.querySelector('.vc-state-text')?.textContent, 'Stop the background job?')
-    assert.equal(
-      root.querySelector('.vc-ended-reason')?.textContent,
-      'The bot still has 1 background job running. Calling stops it first, and unfinished work is lost.',
-    )
-    const oneBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
-    assert.equal(oneBtns[0]!.textContent, 'Stop it and call')
-    assert.equal(oneBtns[0]!.classList.contains('danger'), true)
-    assert.equal(oneBtns[1]!.textContent, 'Cancel')
-    assert.equal(oneBtns[1]!.classList.contains('primary'), true)
-
-    await act(async () => {
-      useVoiceCallStore.setState({ endedDetail: '3' })
-    })
-    await settle()
-
-    assert.equal(root.querySelector('.vc-state-text')?.textContent, 'Stop background jobs?')
-    assert.equal(
-      root.querySelector('.vc-ended-reason')?.textContent,
-      'The bot still has 3 background jobs running. Calling stops them first, and unfinished work is lost.',
-    )
-    const threeBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
-    assert.equal(threeBtns[0]!.textContent, 'Stop them and call')
-    assert.equal(threeBtns[0]!.classList.contains('danger'), true)
-    assert.equal(threeBtns[1]!.textContent, 'Cancel')
-    assert.equal(threeBtns[1]!.classList.contains('primary'), true)
-  } finally {
-    setLangOverride(null)
-  }
-})
-
 async function pressEnterOnActive(): Promise<void> {
   const active = document.activeElement
   assert.ok(active instanceof HTMLElement)
@@ -638,67 +413,6 @@ async function pressEnterOnActive(): Promise<void> {
   await settle()
 }
 
-test('real call path: connecting -> bot_background_jobs focuses 取消, Enter and Escape close without dialling', async () => {
-  const { startVoiceCall } = await import('../store/voiceCall')
-  const dials: number[] = []
-  let onEnded!: (m: { reason: string; detail?: string }) => void
-  setVoiceCallDepsForTest({
-    support: () => 'ok',
-    startAudio: async () => ({ play() {}, stop() {} }),
-    connect: (_id, cb, _deps, stopJobs) => {
-      dials.push(stopJobs ?? 0)
-      onEnded = cb.onEnded
-      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
-    },
-  })
-
-  const root = await mount(<VoiceCallOverlay />)
-
-  await act(async () => {
-    await startVoiceCall('b1', 'voice-bot')
-  })
-  await new Promise((r) => requestAnimationFrame(r))
-  await settle()
-  assert.equal(useVoiceCallStore.getState().phase, 'connecting')
-  assert.equal(document.activeElement?.textContent, '縮小')
-
-  await act(async () => {
-    onEnded({ reason: 'bot_background_jobs', detail: '2' })
-  })
-  await settle()
-
-  const btns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
-  assert.equal(btns[0]!.textContent, '停掉並撥號')
-  assert.equal(btns[1]!.textContent, '取消')
-  assert.equal(document.activeElement === btns[1], true, 'focus must move to 取消 when minimise button unmounts')
-  assert.equal(document.activeElement === btns[0], false)
-
-  await pressEnterOnActive()
-  assert.equal(useVoiceCallStore.getState().phase, 'idle')
-  assert.equal(useVoiceCallStore.getState().sheetOpen, false)
-  assert.equal(root.querySelector('.vc-sheet'), null)
-  assert.deepEqual(dials, [0])
-
-  await act(async () => {
-    await startVoiceCall('b1', 'voice-bot')
-  })
-  await new Promise((r) => requestAnimationFrame(r))
-  await settle()
-  await act(async () => {
-    onEnded({ reason: 'bot_background_jobs', detail: '2' })
-  })
-  await settle()
-
-  const cancelBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn')).find((b) => b.textContent === '取消')!
-  assert.equal(document.activeElement === cancelBtn, true)
-  await keydown(document.activeElement!, 'Escape')
-  await settle()
-  assert.equal(useVoiceCallStore.getState().phase, 'idle')
-  assert.equal(useVoiceCallStore.getState().sheetOpen, false)
-  assert.equal(root.querySelector('.vc-sheet'), null)
-  assert.deepEqual(dials, [0, 0])
-})
-
 test('real call path: connecting -> normal ended focuses 關閉, Enter and Escape close without dialling, and keeps focus if already inside sheet', async () => {
   const { startVoiceCall } = await import('../store/voiceCall')
   const dials: number[] = []
@@ -706,8 +420,8 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
   setVoiceCallDepsForTest({
     support: () => 'ok',
     startAudio: async () => ({ play() {}, stop() {} }),
-    connect: (_id, cb, _deps, stopJobs) => {
-      dials.push(stopJobs ?? 0)
+    connect: (_id, cb) => {
+      dials.push(0)
       onEnded = cb.onEnded
       return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
     },

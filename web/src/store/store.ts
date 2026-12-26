@@ -47,7 +47,7 @@ import {
   str,
   toMessage,
   toBotLimitHit,
-  toBotPhone,
+  toBotVoiceCall,
   toRun,
   toTurn,
   mergeBotPatch,
@@ -659,7 +659,6 @@ const REASON_CODE_TEXT: Record<string, string> = {
   prompt_too_long_to_prove: msg('這則訊息超過 20 萬字，無法確認對方收到，請縮短或分段再送'),
   track_required: msg('專家必須填負責任務（track），空白不能儲存'),
   user_only: msg('只有使用者能改這個設定'),
-  phone_mode: msg('Bot 目前處於語音模式，請先離開語音模式或等它切回一般模式後再操作'),
 }
 
 function reasonText(e: ApiError): string {
@@ -3204,14 +3203,14 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       })
       const limitHit = record && 'limit_hit' in record ? toBotLimitHit(record.limit_hit) : undefined
       const limitChanged = limitHit !== undefined && bot !== undefined && JSON.stringify(bot.limit_hit ?? null) !== JSON.stringify(limitHit)
-      const phone = record && 'phone' in record ? toBotPhone(record.phone) : undefined
-      const phoneChanged = phone !== undefined && bot !== undefined && JSON.stringify(bot.phone ?? null) !== JSON.stringify(phone)
+      const voiceCall = record && 'voice_call' in record ? toBotVoiceCall(record.voice_call) : undefined
+      const callChanged = voiceCall !== undefined && bot !== undefined && JSON.stringify(bot.voiceCall ?? null) !== JSON.stringify(voiceCall)
       const patch: Partial<Bot> = {
         ...turboPatch(record),
         ...(limitChanged ? { limit_hit: limitHit } : {}),
-        ...(phoneChanged ? { phone } : {}),
+        ...(callChanged ? { voiceCall } : {}),
       }
-      const changed = bot !== undefined && Object.entries(patch).some(([k, v]) => k === 'limit_hit' || k === 'phone' || bot[k as keyof Bot] !== v)
+      const changed = bot !== undefined && Object.entries(patch).some(([k, v]) => k === 'limit_hit' || k === 'voiceCall' || bot[k as keyof Bot] !== v)
       set((s) => ({
         runs: { ...s.runs, [botId]: run },
         ...(changed ? { bots: s.bots.map((b) => (b.id === botId ? { ...b, ...patch } : b)) } : {}),

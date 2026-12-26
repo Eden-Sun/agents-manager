@@ -48,7 +48,7 @@ function seed({ running, draft, cold, expiring = false, phone = false }: { runni
       args: [],
       env: {},
       autostart: false,
-      phone: phone ? { ready: true, reason: null, mode: 'off', waiting: null, detail: null } : null,
+      voiceCall: phone ? { ready: true, reason: null } : null,
     }],
     projects: [{ id: 'p1', path: '/tmp/phone-card', host: 'local' }],
     runs: {

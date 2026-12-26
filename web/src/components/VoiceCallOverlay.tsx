@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLang, useT } from '../lib/i18n'
+import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useStore } from '../store/store'
@@ -15,7 +15,7 @@ import {
   useVoiceCallStore,
   type VoiceCallPhase,
 } from '../store/voiceCall'
-import { formatCallClock, jobsToStop, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
+import { formatCallClock, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import './voiceCall.css'
 
@@ -47,7 +47,6 @@ const HANGUP_ICON = (
 
 function phaseGlyph(phase: VoiceCallPhase): string {
   switch (phase) {
-    case 'switching':
     case 'connecting':
     case 'reconnecting':
       return '◌'
@@ -75,7 +74,6 @@ function isTopDialog(sheet: HTMLElement | null): boolean {
 
 export function VoiceCallOverlay() {
   const t = useT()
-  const lang = useLang()
   const botId = useVoiceCallStore((s) => s.botId)
   const botName = useVoiceCallStore((s) => s.botName)
   const phase = useVoiceCallStore((s) => s.phase)
@@ -90,8 +88,8 @@ export function VoiceCallOverlay() {
   const sheetOpen = useVoiceCallStore((s) => s.sheetOpen)
   const notReadyBotId = useVoiceCallStore((s) => s.notReadyBotId)
   const notReadyBot = useStore((s) => (notReadyBotId ? s.bots.find((b) => b.id === notReadyBotId) ?? null : null))
-  const loginIdentity = useStore((s) => s.loginIdentity)
-  const loginBusy = useStore((s) => s.busy['identity-login:local:voice-call'] === true)
+  const restartBot = useStore((s) => s.restartBot)
+  const restartBusy = useStore((s) => (botId ? s.busy[`restart:${botId}`] === true : false))
   const selectBot = useStore((s) => s.selectBot)
   const closeShellView = useStore((s) => s.closeShellView)
   const setRightTab = useStore((s) => s.setRightTab)
@@ -101,8 +99,7 @@ export function VoiceCallOverlay() {
   const sheetRef = useRef<HTMLDivElement>(null)
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
-  const notReadyOpen = Boolean(notReadyBot?.phone && !notReadyBot.phone.ready)
-  const stopJobs = phase === 'ended' ? jobsToStop(endedReason, endedDetail) : 0
+  const notReadyOpen = Boolean(notReadyBot?.voiceCall && !notReadyBot.voiceCall.ready)
   useDialogFocus(sheetOpen, sheetRef, {
     initialFocus: () => (phase === 'ended' ? cancelBtnRef.current : null),
   })
@@ -154,11 +151,7 @@ export function VoiceCallOverlay() {
   const stateLabel =
     phase === 'reconnecting'
       ? t('重新連線中（剩 {secs} 秒）', { secs: reconnectLeft })
-      : stopJobs > 0
-        ? stopJobs === 1 && lang === 'en'
-          ? 'Stop the background job?'
-          : t('要停掉背景工作嗎？')
-        : voiceCallStateLabel(phase, t)
+      : voiceCallStateLabel(phase, t)
 
   const jumpToBot = () => {
     if (botId) {
@@ -169,16 +162,14 @@ export function VoiceCallOverlay() {
     minimizeVoiceCallSheet()
   }
 
-  const startVoiceLogin = async () => {
-    const ok = await loginIdentity('local', 'voice-call')
-    if (ok) {
-      closePhoneNotReady()
-      dismissVoiceCallEnded()
-    }
+  const restartForCalls = async () => {
+    if (botId && (await restartBot(botId))) dismissVoiceCallEnded()
   }
 
-  const notReadyCopy = notReadyOpen && notReadyBot?.phone ? phoneNotReadyCopy(notReadyBot.phone.reason, t) : null
-  const showEndedDetail = Boolean(endedDetail) && endedReason !== 'bot_background_jobs'
+  const notReadyCopy = notReadyOpen && notReadyBot?.voiceCall ? phoneNotReadyCopy(notReadyBot.voiceCall.reason, t) : null
+  const showEndedDetail = Boolean(endedDetail)
+  const needsRestart = endedReason === 'bot_needs_restart'
+  const needsScreen = endedReason === 'bot_screen_prompt' || endedReason === 'bot_dialog'
 
   return (
     <>
@@ -266,9 +257,6 @@ export function VoiceCallOverlay() {
                 <span className="vc-state-text">{stateLabel}</span>
                 {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
               </div>
-              {phase === 'switching' ? (
-                <p className="vc-subtext">{t('正保留對話並以語音帳號重啟（約 4–6 秒；要停掉背景工作時約 15 秒），完成後自動接通。')}</p>
-              ) : null}
               {phase === 'reconnecting' ? (
                 <p className="vc-subtext">{t('重連期間麥克風暫停送出音訊，10 秒內會自動恢復。')}</p>
               ) : null}
@@ -277,7 +265,7 @@ export function VoiceCallOverlay() {
               ) : null}
               {phase === 'ended' ? (
                 <div className="vc-ended-box">
-                  <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t, endedDetail)}</p>
+                  <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t)}</p>
                   {showEndedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
                 </div>
               ) : null}
@@ -302,31 +290,27 @@ export function VoiceCallOverlay() {
                 </>
               ) : (
                 <>
-                  {endedReason === 'login_missing' ? (
+                  {needsRestart ? (
                     <button
                       type="button"
                       className="btn primary vc-ended-btn"
-                      disabled={loginBusy}
-                      onClick={() => void startVoiceLogin()}
+                      data-k="voice-call-restart"
+                      disabled={restartBusy}
+                      onClick={() => void restartForCalls()}
                     >
-                      {loginBusy ? t('開啟中…') : t('登入語音帳號')}
+                      {restartBusy ? t('重啟中…') : t('重啟 Bot')}
+                    </button>
+                  ) : needsScreen ? (
+                    <button type="button" className="btn primary vc-ended-btn" onClick={() => { jumpToBot(); dismissVoiceCallEnded() }}>
+                      {t('前往 Bot 畫面')}
                     </button>
                   ) : botId && botName ? (
-                    <button
-                      type="button"
-                      className={stopJobs > 0 ? 'btn danger vc-ended-btn' : 'btn primary vc-ended-btn'}
-                      onClick={() => void startVoiceCall(botId, botName, stopJobs)}
-                    >
-                      {stopJobs > 0 ? (stopJobs === 1 && lang === 'en' ? 'Stop it and call' : t('停掉並撥號')) : t('重撥')}
+                    <button type="button" className="btn primary vc-ended-btn" onClick={() => void startVoiceCall(botId, botName)}>
+                      {t('重撥')}
                     </button>
                   ) : null}
-                  <button
-                    ref={cancelBtnRef}
-                    type="button"
-                    className={stopJobs > 0 ? 'btn primary vc-ended-btn' : 'btn vc-ended-btn'}
-                    onClick={dismissVoiceCallEnded}
-                  >
-                    {stopJobs > 0 ? t('取消') : t('關閉')}
+                  <button ref={cancelBtnRef} type="button" className="btn vc-ended-btn" onClick={dismissVoiceCallEnded}>
+                    {t('關閉')}
                   </button>
                 </>
               )}
@@ -355,19 +339,8 @@ export function VoiceCallOverlay() {
                 <span className="vc-state-text">{notReadyCopy.title}</span>
               </div>
               <p className="vc-subtext">{notReadyCopy.body}</p>
-              {notReadyBot?.phone?.detail ? <pre className="vc-ended-detail">{notReadyBot.phone.detail}</pre> : null}
             </div>
             <div className="vc-controls">
-              {notReadyCopy.canLogin ? (
-                <button
-                  type="button"
-                  className="btn primary vc-ended-btn"
-                  disabled={loginBusy}
-                  onClick={() => void startVoiceLogin()}
-                >
-                  {loginBusy ? t('開啟中…') : t('登入語音帳號')}
-                </button>
-              ) : null}
               <button type="button" className="btn vc-ended-btn" onClick={closePhoneNotReady}>
                 {t('關閉')}
               </button>

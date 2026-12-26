@@ -1,7 +1,6 @@
 import { useStore } from '../store/store'
 import {
   isVoiceCallLive,
-  leaveBotPhoneMode,
   openPhoneNotReady,
   openVoiceCallSheet,
   startVoiceCall,
@@ -22,62 +21,37 @@ export function VoiceCallButton({ botId }: { botId: string }) {
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const callBotId = useVoiceCallStore((s) => s.botId)
   const phase = useVoiceCallStore((s) => s.phase)
-  const leaving = useVoiceCallStore((s) => s.leavingBotId === botId)
 
-  const phone = bot?.phone
-  if (!bot || !phone) return null
+  const call = bot?.voiceCall
+  if (!bot || !call) return null
 
   const live = isVoiceCallLive(phase)
   const onThisBot = live && callBotId === botId
   const onOtherBot = live && callBotId !== botId
-  const notReady = !phone.ready && phone.mode === 'off'
-  const returning = phone.mode === 'returning'
-  const stuck = phone.mode === 'stuck'
-  const switching = phone.mode === 'switching'
-  const modeOn = phone.mode === 'on'
-  const redialBlocked = modeOn && !onThisBot && (phone.waiting === 'permission' || phone.waiting === 'draft')
+  const notReady = !call.ready
 
   const label = onThisBot
     ? t('回到語音通話畫面')
     : onOtherBot
       ? t('已有進行中的通話')
       : notReady
-        ? t('語音通話（{reason}）', { reason: phoneNotReadyCopy(phone.reason, t).title })
-        : returning
-          ? t('正在切回一般模式…')
-          : stuck
-            ? t('切回一般模式失敗，按一下重試')
-            : switching
-              ? t('切換語音模式中…')
-              : redialBlocked
-                ? t('需先到終端處理後才能再撥')
-                : modeOn
-                  ? t('語音模式待命中，再撥一通')
-                  : t('語音通話')
+        ? t('語音通話（{reason}）', { reason: phoneNotReadyCopy(call.reason, t).title })
+        : t('語音通話')
 
-  const disabled = onOtherBot || returning || leaving || (switching && !onThisBot) || redialBlocked
-  const cls = [
-    'icon-btn voice-call-trigger icon-tip',
-    onThisBot || switching || modeOn ? 'on-call' : '',
-    notReady ? 'not-ready' : '',
-    stuck ? 'is-stuck' : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
+  const cls = ['icon-btn voice-call-trigger icon-tip', onThisBot ? 'on-call' : '', notReady ? 'not-ready' : ''].filter(Boolean).join(' ')
 
   return (
     <button
       type="button"
       className={cls}
       aria-label={label}
-      aria-pressed={onThisBot || modeOn || switching}
+      aria-pressed={onThisBot}
       data-tip={label}
       data-k="voice-call"
-      disabled={disabled}
+      disabled={onOtherBot}
       onClick={() => {
         if (onThisBot) openVoiceCallSheet()
         else if (notReady) openPhoneNotReady(bot.id)
-        else if (stuck) void leaveBotPhoneMode(bot.id)
         else void startVoiceCall(bot.id, bot.name)
       }}
     >
