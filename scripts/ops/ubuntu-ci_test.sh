@@ -1125,5 +1125,40 @@ equals "只有 ops lane：照舊單條跑" "$(ran ob)$(ran ops)$(ran web)$(ran g
 empty "單條 lane 時 pending 一樣先寫" "$FIX/no-pending"
 teardown
 
+new_baseline
+mkdir -p "$ROOT/agm/bin"
+printf '#!/bin/bash\nNOW_FILE="$DIR/daemon-update.now.json"\n' > "$ROOT/agm/bin/daemon-update-kick.sh"
+cat > "$ROOT/fake-systemctl" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$FIX/systemctl.log"
+if python3 -c 'import os; os.fstat(9)' 2>/dev/null; then
+  echo "fd9-leaked" >> "$FIX/fd9.log"
+else
+  echo "fd9-closed" >> "$FIX/fd9.log"
+fi
+[ ! -f "$FIX/fail-systemctl" ] || exit 1
+EOF
+chmod +x "$ROOT/fake-systemctl"
+push_file web/src/ci-kick.ts ci-kick
+export AGM_CI_SYSTEMCTL_BIN="$ROOT/fake-systemctl"
+run >/dev/null
+check "CI 綠燈送出 success 後觸發更新 unit" "--user start --no-block com.agm.daemon-update.service" "$FIX/systemctl.log"
+equals "觸發更新時不繼承鎖檔 fd 9" "$(cat "$FIX/fd9.log")" "fd9-closed"
+: > "$FIX/systemctl.log"
+: > "$FIX/fail-systemctl"
+push_file web/src/ci-kick-fail.ts ci-kick-fail
+equals "觸發更新失敗不讓 CI 紅" "$(run)" "0"
+check "叫不起來時 log 有一行" "叫不起例行更新" "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
+equals "觸發更新失敗時 status.json 仍是 success" "$(json_get state)" "success"
+rm -f "$FIX/fail-systemctl"
+: > "$FIX/systemctl.log"
+echo 1 > "$FIX/rc.web"
+push_file web/src/ci-kick-red.ts ci-kick-red
+run >/dev/null
+equals "這輪真的是紅的" "$(json_get state)" "failure"
+empty "CI 紅燈不觸發更新" "$FIX/systemctl.log"
+unset AGM_CI_SYSTEMCTL_BIN
+teardown
+
 echo "ubuntu-ci_test: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

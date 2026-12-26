@@ -112,6 +112,7 @@ type Deps struct {
 	Quota       QuotaServices
 	Config      ports.ConfigReader
 	OnPhone     func(bot ports.BotID) bool
+	BeginTyping func(bot ports.BotID, turn ports.TurnID) (end func())
 }
 
 type maintHoldLog struct {

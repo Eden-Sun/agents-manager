@@ -90,6 +90,46 @@
   .main-head.bot-head .mobile-bot-version {
     min-height: 0;
     padding-left: 4px;
+    padding-right: 84px;
+  }
+
+  .main-head.bot-head .mobile-bot-version:has(> .codex-warning-chip) {
+    padding-left: 0;
+  }
+
+  .mobile-bot-version > :is(.mobile-bot-model, .codex-warning-chip) ~ .mobile-bot-ver {
+    flex: 1 1 0;
+    container-type: inline-size;
+  }
+
+  .mobile-bot-model {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mobile-bot-model > span {
+    grid-area: 1 / 1;
+  }
+
+  .mobile-bot-model > [aria-hidden] {
+    visibility: hidden;
+  }
+
+  .mobile-model-container {
+    container-type: inline-size;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @container (width < 3ch) {
+    .mobile-model-container > span,
+    .mobile-bot-version > :is(.mobile-bot-model, .codex-warning-chip) ~ .mobile-bot-ver > span {
+      display: none;
+    }
+  }
+
+  .main-head.bot-head:has(.mobile-bot-version > :is(.codex-warning-chip, .blocked-badge, .turn-error-badge)):lang(en) > .tabs > .tab {
+    padding-inline: 2px;
   }
 
   .main-head.bot-head > .tabs {

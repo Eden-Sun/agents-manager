@@ -128,7 +128,7 @@ func (d Deps) Acquire(ctx context.Context, req AcquireRequest) (map[string]any, 
 		if hasWaited && waited < threshold {
 			at := db.IsoIn(threshold - waited)
 			eta = &at
-			hint = fmt.Sprintf("同一張核准等滿 %ds 之後 working 就不再擋（只剩送達臨界區、別人的租約、讀不到狀態）；預計 %s 可以拿。帶同一張 --approval 再試，換一張會重算。", threshold, at)
+			hint = fmt.Sprintf("同一張核准等滿 %ds 之後 working 就不再擋（只剩送達臨界區、通話中、別人的租約、讀不到狀態）；預計 %s 可以拿。帶同一張 --approval 再試，換一張會重算。", threshold, at)
 		}
 		return nil, conflict("something is still running; wait for a safe window", map[string]any{
 			"reason": "not_idle", "waited_secs": waited, "escalate_after_secs": threshold, "escalates_at": eta, "hint": hint, "safety": safety,
@@ -147,12 +147,33 @@ func (d Deps) Acquire(ctx context.Context, req AcquireRequest) (map[string]any, 
 		requestHash = &h
 	}
 	detail := map[string]any{"require_idle": req.RequireIdle, "safety": safety, "excluded_self": excludeSelf, "request_hash": requestHash}
-	lease, err := store.AcquireLease(ctx, d.Store, store.AcquireLeaseRequest{
-		Resource: req.Resource, Owner: req.Owner, ApprovalID: &approval.ID, TargetCommit: req.Commit,
-		ExpiresAt: expiresAt, QuietDelivery: quiet, ExcludeBot: excludeSelf, Detail: detail,
-	})
+	if quiet && safety["call_interrupt_allowed"] != true && d.ActiveCall != nil {
+		if bot, live := d.ActiveCall(); live && len(safety["calls"].([]map[string]any)) == 0 {
+			return nil, conflict("a voice call started while this window was being taken", map[string]any{
+				"reason": "not_idle", "raced": true, "checked_at": db.Now(), "call_bot_id": bot,
+				"hint": "safety 讀完到拿租約之間開始了語音通話；等掛斷後再試",
+			})
+		}
+	}
+	var lease *store.Lease
+	take := func() (err error) {
+		lease, err = store.AcquireLease(ctx, d.Store, store.AcquireLeaseRequest{
+			Resource: req.Resource, Owner: req.Owner, ApprovalID: &approval.ID, TargetCommit: req.Commit,
+			ExpiresAt: expiresAt, QuietDelivery: quiet, ExcludeBot: excludeSelf, Detail: detail,
+		})
+		return err
+	}
+	untyped := true
+	if quiet && d.Typing != nil {
+		untyped, err = d.Typing.WhileQuiet(excludeSelf, take)
+	} else {
+		err = take()
+	}
 	if err != nil {
 		return nil, &Error{Kind: "upstream", Msg: err.Error()}
+	}
+	if !untyped {
+		return nil, racedDelivery()
 	}
 	if lease == nil {
 		held, err := store.LeaseByResource(ctx, d.Store, req.Resource)
@@ -165,10 +186,7 @@ func (d Deps) Acquire(ctx context.Context, req AcquireRequest) (map[string]any, 
 				racing = true
 			}
 			if racing {
-				return nil, conflict("a prompt entered the delivery critical section while this window was being taken", map[string]any{
-					"reason": "not_idle", "raced": true, "checked_at": db.Now(),
-					"hint": "safety 讀完到拿租約之間有一則 prompt 進來了；再問一次 safety 然後重試",
-				})
+				return nil, racedDelivery()
 			}
 		}
 		var heldJSON any
@@ -184,6 +202,13 @@ func (d Deps) Acquire(ctx context.Context, req AcquireRequest) (map[string]any, 
 		d.Emit("supervisor_changed", map[string]any{"lease": lease.ToJSON(db.Now())})
 	}
 	return map[string]any{"lease": lease.ToJSON(db.Now()), "lease_token": lease.LeaseToken, "approval": approval.ToJSON(), "safety": safety}, nil
+}
+
+func racedDelivery() error {
+	return conflict("a prompt entered the delivery critical section while this window was being taken", map[string]any{
+		"reason": "not_idle", "raced": true, "checked_at": db.Now(),
+		"hint": "safety 讀完到拿租約之間有一則 prompt 進來了；再問一次 safety 然後重試",
+	})
 }
 
 func approvalExpiry(a *store.Approval) *string {

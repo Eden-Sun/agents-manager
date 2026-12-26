@@ -132,7 +132,8 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 	claude := kinds.Harness(bot.Kind) == "claude"
 	guardedCodexPaste := bot.Kind == "codex" && (strings.ContainsAny(text, "$@") || strings.HasPrefix(text, "/"))
 	timedSubmit := submitGap(bot.Kind) > 0
-	if !(forcePane || marked || claude || guardedCodexPaste || timedSubmit || !p.AgentSessionBound(ctx, target)) {
+	if !(forcePane || marked || claude || guardedCodexPaste || timedSubmit || !p.AgentSessionBound(ctx, target)) &&
+		!(bot.Kind == "agy" && agyOverlayShown(ctx, p, target)) {
 		return Plan{Kind: PlanAgentPrompt, Target: target}, nil
 	}
 	hostIsLocal, err := s.Host.ProjectHostIsLocal(ctx, bot.ProjectID)
@@ -179,6 +180,13 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 		slog.Warn("could not read the pane before typing", "run", run.ID, "error", err)
 		return Plan{}, unreadable()
 	}
+	if bot.Kind == "agy" {
+		closed, refused := s.closeAgyOverlay(ctx, p, run, target, screen)
+		if refused != nil {
+			return Plan{}, refused
+		}
+		screen = closed
+	}
 	isUnreadable := func(d *Delivered) bool {
 		return d != nil && d.Kind == NotAttempted && d.Reason == "composer_unreadable"
 	}
@@ -208,6 +216,38 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 		return Plan{}, ready
 	}
 	return Plan{Kind: PlanType, Pane: target, Proof: proof, Submit: SubmitEnter}, nil
+}
+
+func agyOverlayShown(ctx context.Context, p Pane, pane string) bool {
+	screen, err := ReadComposer(ctx, p, pane)
+	_, open := agyEscOverlay(screen)
+	return err == nil && open
+}
+
+func (s Services) closeAgyOverlay(ctx context.Context, p Pane, run db.Run, pane, screen string) (string, *Delivered) {
+	reason, open := agyEscOverlay(screen)
+	if !open || s.AgyState == nil || s.AgyState.IsInserting(run.ID) {
+		return screen, nil
+	}
+	keys, ok := p.(Typist)
+	if !ok || !keys.Current(ctx) {
+		return "", notAttempted(reason)
+	}
+	if err := keys.SendKeys(ctx, pane, []string{"esc"}); err != nil {
+		slog.Warn("could not close agy's overlay before delivering", "run", run.ID, "reason", reason, "error", err)
+		return "", notAttempted(reason)
+	}
+	if err := s.settle(ctx, TypeSettleMS); err != nil {
+		return "", notAttempted(reason)
+	}
+	after, err := ReadComposer(ctx, p, pane)
+	if err != nil {
+		return "", unreadable()
+	}
+	if reason, open := agyEscOverlay(after); open {
+		return "", notAttempted(reason)
+	}
+	return after, nil
 }
 
 func (s Services) youngRun(run db.Run) bool {

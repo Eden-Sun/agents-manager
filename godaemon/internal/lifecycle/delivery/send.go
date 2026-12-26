@@ -520,6 +520,9 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 		}
 		out.Done.InBox = out.Done.Kind == NotAttempted
 	}()
+	if s.Typing != nil && !s.Typing.TypingStarts(ctx, bot.ID) {
+		return refused("maintenance_window"), nil
+	}
 	switch ready.Kind {
 	case PlanAgentPrompt:
 		return s.agentPrompt(ctx, p, run, bot, ready.Target, text)

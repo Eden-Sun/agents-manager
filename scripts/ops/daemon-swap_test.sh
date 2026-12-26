@@ -653,5 +653,30 @@ for pre in idle busy ""; do
   teardown
 done
 
+setup 10 10
+export STUB_ACQUIRE_FAIL_TIMES=1 SWAP_WINDOW_TRIES=1 SWAP_WINDOW_WAIT_SECS=0
+export STUB_ACQUIRE_BLOCKERS='{"working":[],"delivering":[{"name":"deliv-bot"}],"calls":[{"name":"phone-bot"}],"unreadable":[{"name":"blind-bot"}],"held_leases":[{"owner":"other-ops","own":false}]}'
+rc=$(run)
+check_eq "各種擋住者沒拿到窗口回 DEFER（rc=4）" "4" "$rc"
+check "no window yet 列出 delivering" "delivering=deliv-bot" "$SWAP_LOG"
+check "no window yet 列出 calls" "calls=phone-bot" "$SWAP_LOG"
+check "no window yet 列出 unreadable" "unreadable=blind-bot" "$SWAP_LOG"
+check "no window yet 列出 foreign leases" "leases=other-ops" "$SWAP_LOG"
+teardown
+
+setup 10 10
+export STUB_WINDOW_ESCALATED_BY="ap-auto-1" STUB_RECHECK_CALL="phone-bot"
+rc=$(run)
+check_eq "3a 複查有進行中通話且未允許中斷時中止（rc=4）" "4" "$rc"
+check "3a 複查中止前歸還窗口" "lease release restart" "$AGM_DIR/calls.log"
+check "3a 複查印出通話名單" "calls=\['phone-bot'\]" "$SWAP_LOG"
+teardown
+
+setup 10 10
+export STUB_RECHECK_CALL="phone-bot" STUB_RECHECK_CALL_ALLOWED=1
+rc=$(run)
+check_eq "使用者明講要中斷通話時照換（rc=0）" "0" "$rc"
+teardown
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

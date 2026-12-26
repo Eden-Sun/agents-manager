@@ -116,6 +116,7 @@ type refusal struct {
 	blockers    []Blocker
 	escalatesAt *string
 	escalated   bool
+	callLive    bool
 }
 
 func lookup(v map[string]any, key string) (any, bool) {
@@ -181,6 +182,13 @@ func blockersOf(err error) *refusal {
 			if !slices.ContainsFunc(out.blockers, func(x Blocker) bool { return sameID(x.BotID, id) && x.Why == why }) {
 				out.blockers = append(out.blockers, Blocker{BotID: id, Name: nameOf(b, "name"), Why: why})
 			}
+		}
+	}
+	mayInterrupt, _ := safety["call_interrupt_allowed"].(bool)
+	for _, b := range objects(safety, "calls") {
+		out.callLive = true
+		if !mayInterrupt {
+			out.blockers = append(out.blockers, Blocker{BotID: strOf(b, "bot_id"), Name: nameOf(b, "name"), Why: whyCall})
 		}
 	}
 	for _, l := range objects(safety, "held_leases") {
@@ -305,6 +313,7 @@ func (w *Wait) refused(err error) (announcement, bool) {
 	changed := !slices.Equal(blockerKeys(r.blockers), blockerKeys(w.Blockers))
 	autoNow := w.Phase == PhaseWaiting && !w.UserEscalated && !w.AutoEscalated && r.escalated
 	w.Blockers = r.blockers
+	w.InterruptCall = w.InterruptCall && r.callLive
 	switch {
 	case r.escalated:
 		w.EscalatesAt = nil
@@ -487,6 +496,14 @@ func (s *Service) UserEscalatedFor(a store.Approval) bool {
 		w.Owner == a.Requester && a.DecidedBy != nil && *a.DecidedBy == deploynow.DaemonSwapActor
 }
 
+func (s *Service) UserInterruptCallFor(a store.Approval) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.cur
+	return w != nil && w.UserEscalated && w.InterruptCall && (w.Phase == PhaseWaiting || w.Phase == PhaseSwapping) &&
+		w.Owner == a.Requester && a.DecidedBy != nil && *a.DecidedBy == deploynow.DaemonSwapActor
+}
+
 func (s *Service) act(ctx context.Context, id string, f func(*Wait)) (map[string]any, error) {
 	w, announced, err := s.apply(ctx, id, f)
 	if err != nil {
@@ -519,9 +536,10 @@ func (s *Service) apply(ctx context.Context, id string, f func(*Wait)) (Wait, bo
 	return w.clone(), announced, nil
 }
 
-func (s *Service) Escalate(ctx context.Context, id string) (map[string]any, error) {
+func (s *Service) Escalate(ctx context.Context, id string, interruptCall bool) (map[string]any, error) {
 	return s.act(ctx, id, func(w *Wait) {
 		w.UserEscalated = true
+		w.InterruptCall = w.InterruptCall || interruptCall
 		w.EscalatesAt = nil
 	})
 }

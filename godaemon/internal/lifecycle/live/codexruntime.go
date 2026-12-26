@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumecontext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -399,36 +401,35 @@ type footerContextWindow struct {
 	UsedPercentage float64 `json:"used_percentage"`
 }
 
-type footerStatusJSON struct {
-	ContextWindow footerContextWindow `json:"context_window"`
-}
+const footerWarningsKey = "codex_warnings"
 
 func (r *Runtime) RecordFooterFromScreen(ctx context.Context, runID, screen string) bool {
 	footer, ok := codexstatus.ParseFooter(screen)
-	if !ok || r.store == nil {
+	warnings, composerSeen := codexstatus.WarningCount(screen)
+	if (!ok && !composerSeen) || r.store == nil {
 		return false
 	}
 	run, err := fetchRun(ctx, r.store, runID)
 	if err != nil || run == nil {
 		return false
 	}
-	var statusJSON *string
-	if footer.ContextUsedPct != nil {
-		raw, err := serdejson.MarshalString(footerStatusJSON{ContextWindow: footerContextWindow{UsedPercentage: *footer.ContextUsedPct}})
-		if err != nil {
-			return false
-		}
-		statusJSON = &raw
+	line := run.StatusLine
+	if ok {
+		line = &footer.Line
 	}
-	if run.StatusLine != nil && *run.StatusLine == footer.Line && sameOptString(run.StatusJSON, statusJSON) {
+	if next, err := footerStatus(run.StatusJSON, footer, ok, warnings, composerSeen); err != nil || sameOptString(run.StatusLine, line) && sameOptString(run.StatusJSON, next) {
 		return false
 	}
-	var jsonArg any
-	if statusJSON != nil {
-		jsonArg = *statusJSON
-	}
 	err = r.store.Write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, "UPDATE runs SET status_line = ?, status_json = ? WHERE id = ?", footer.Line, jsonArg, runID)
+		held, err := db.Fetch[db.Run](ctx, q, runID)
+		if err != nil || held == nil {
+			return err
+		}
+		next, err := footerStatus(held.StatusJSON, footer, ok, warnings, composerSeen)
+		if err != nil {
+			return err
+		}
+		_, err = q.ExecContext(ctx, "UPDATE runs SET status_line = ?, status_json = ? WHERE id = ?", line, next, runID)
 		return err
 	})
 	if err != nil {
@@ -438,6 +439,40 @@ func (r *Runtime) RecordFooterFromScreen(ctx context.Context, runID, screen stri
 		r.emit.BotStatus(ctx, run.BotID)
 	}
 	return true
+}
+
+func footerStatus(previous *string, footer codexstatus.Footer, hasFooter bool, warnings int, composerSeen bool) (*string, error) {
+	status := map[string]any{}
+	if previous != nil {
+		var held map[string]json.RawMessage
+		if json.Unmarshal([]byte(*previous), &held) == nil {
+			for k, v := range held {
+				status[k] = v
+			}
+		}
+	}
+	if hasFooter {
+		for _, key := range resumecontext.ContextKeys() {
+			delete(status, key)
+		}
+		if footer.ContextUsedPct != nil {
+			status["context_window"] = footerContextWindow{UsedPercentage: *footer.ContextUsedPct}
+		}
+	}
+	if composerSeen {
+		delete(status, footerWarningsKey)
+		if warnings > 0 {
+			status[footerWarningsKey] = warnings
+		}
+	}
+	if len(status) == 0 {
+		return nil, nil
+	}
+	raw, err := serdejson.MarshalString(status)
+	if err != nil {
+		return nil, err
+	}
+	return &raw, nil
 }
 
 func sameOptString(a, b *string) bool {

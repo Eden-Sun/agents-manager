@@ -3774,7 +3774,6 @@ button.model-tag:hover:not(:disabled) {
   button.jump-bottom,
   button.lastq-x,
   button.attach-thumb-x,
-  button.shelf-card-x,
   button.update-all-x {
     min-width: 44px;
     min-height: 44px;

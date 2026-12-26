@@ -120,6 +120,7 @@ setup() {
   export STUB_WINDOW_APPROVAL=ap-auto-1
   export STUB_RECHECK_WORKING="" STUB_RECHECK_DELIVERING="" STUB_ESCALATED_APPROVAL=""
   export STUB_WINDOW_ESCALATED_BY="" STUB_RECHECK_UNREADABLE="" STUB_RECHECK_OTHER_LEASE="" STUB_RECHECK_NO_FIELDS=""
+  export STUB_RECHECK_CALL="" STUB_RECHECK_CALL_ALLOWED="" STUB_ACQUIRE_BLOCKERS=""
   unset STUB_SUPERVISOR_BEFORE STUB_QUOTA_RESET_AT STUB_DESIRED_BEFORE STUB_DESIRED STUB_CONFIGURED SWAP_SKIP_SUPERVISOR STUB_PID_AFTER_SOAK STUB_HEALTH_OK_CALLS
   export SWAP_SETTLE_SECS=0
   export STUB_RELEASE_FAIL=""
@@ -148,7 +149,7 @@ done
 case "$sub:$op" in
   lease:safety)  n=$(grep -cE "lease (safety|acquire restart)" "$AGM_DIR/calls.log"); fl=""
                  [ "${STUB_PROBE_INFLIGHT_TIMES:-0}" -ge "$n" ] && fl='{"bot_id":"bot-probe","turn_id":"t-1"}'
-                 if [ -n "${STUB_RECHECK_WORKING:-}${STUB_RECHECK_DELIVERING:-}" ]; then
+                 if [ -n "${STUB_RECHECK_WORKING:-}${STUB_RECHECK_DELIVERING:-}${STUB_RECHECK_CALL:-}" ]; then
                    # 照 daemon `safety_as` 的判斷：全靜止 || （放寬 && 沒人在送達臨界區）。放寬綁 `--approval` 那一張。
                    ap=""; nxt=0
                    for a in "$@"; do
@@ -158,18 +159,20 @@ case "$sub:$op" in
                    esc=false; [ -n "$ap" ] && [ "$ap" = "${STUB_ESCALATED_APPROVAL:-}" ] && esc=true
                    wk=""; [ -n "${STUB_RECHECK_WORKING:-}" ] && wk="{\"bot_id\":\"id-$STUB_RECHECK_WORKING\",\"name\":\"$STUB_RECHECK_WORKING\"}"
                    dl=""; [ -n "${STUB_RECHECK_DELIVERING:-}" ] && dl="{\"bot_id\":\"id-$STUB_RECHECK_DELIVERING\",\"name\":\"$STUB_RECHECK_DELIVERING\",\"turn_id\":\"t-9\"}"
+                   cl=""; [ -n "${STUB_RECHECK_CALL:-}" ] && cl="{\"bot_id\":\"id-$STUB_RECHECK_CALL\",\"name\":\"$STUB_RECHECK_CALL\"}"
+                   ca=false; [ -n "${STUB_RECHECK_CALL_ALLOWED:-}" ] && ca=true
                    ur=""; [ -n "${STUB_RECHECK_UNREADABLE:-}" ] && ur="{\"bot_id\":\"id-$STUB_RECHECK_UNREADABLE\",\"name\":\"$STUB_RECHECK_UNREADABLE\"}"
                    hl='{"resource":"restart","owner":"bot-me","own":true,"fence":9}'
                    [ -n "${STUB_RECHECK_OTHER_LEASE:-}" ] && hl="$hl,{\"resource\":\"rebuild\",\"owner\":\"$STUB_RECHECK_OTHER_LEASE\",\"own\":false,\"fence\":3}"
                    safe=false
-                   if [ -z "$dl" ] && [ -z "$ur" ] && [ -z "${STUB_RECHECK_OTHER_LEASE:-}" ] && { [ -z "$wk" ] || [ "$esc" = true ]; }; then safe=true; fi
+                   if [ -z "$dl" ] && [ -z "$ur" ] && [ -z "${STUB_RECHECK_OTHER_LEASE:-}" ] && { [ -z "$cl" ] || [ "$ca" = true ]; } && { [ -z "$wk" ] || [ "$esc" = true ]; }; then safe=true; fi
                    if [ -n "${STUB_RECHECK_NO_FIELDS:-}" ]; then
                      printf '{"safe":%s,"escalated":%s,"working":[%s],"delivering":[%s],"in_flight":[%s]}' "$safe" "$esc" "$wk" "$dl" "$fl"
                    else
-                     printf '{"safe":%s,"escalated":%s,"working":[%s],"delivering":[%s],"unreadable":[%s],"held_leases":[%s],"in_flight":[%s]}' "$safe" "$esc" "$wk" "$dl" "$ur" "$hl" "$fl"
+                     printf '{"safe":%s,"escalated":%s,"call_interrupt_allowed":%s,"working":[%s],"delivering":[%s],"calls":[%s],"unreadable":[%s],"held_leases":[%s],"in_flight":[%s]}' "$safe" "$esc" "$ca" "$wk" "$dl" "$cl" "$ur" "$hl" "$fl"
                    fi
                  else
-                   printf '{"safe":%s,"working":[],"delivering":[],"in_flight":[%s]}' "$STUB_SAFE" "$fl"
+                   printf '{"safe":%s,"working":[],"delivering":[],"calls":[],"in_flight":[%s]}' "$STUB_SAFE" "$fl"
                  fi ;;
   lease:acquire) printf '{"lease":{"held":true,"fence":9},"lease_token":"tok-legacy"}' ;;
   lease:renew)
@@ -229,7 +232,9 @@ if [ "${STUB_PROBE_INFLIGHT_TIMES:-0}" -ge "$safeties" ] && [ "${STUB_PROBE_INFL
 fi
 tries=$(grep -c "lease acquire restart" "$AGM_DIR/calls.log" 2>/dev/null); tries=${tries:-0}
 if [ "${STUB_ACQUIRE_FAIL_TIMES:-0}" -ge "$tries" ] && [ "${STUB_ACQUIRE_FAIL_TIMES:-0}" -gt 0 ]; then
-  if [ -n "$STUB_ACQUIRE_EMPTY_WORKING" ]; then
+  if [ -n "${STUB_ACQUIRE_BLOCKERS:-}" ]; then
+    printf '{"error":"http_error","status":409,"detail":{"error":"conflict","reason":"not_idle","safety":%s}}' "$STUB_ACQUIRE_BLOCKERS"
+  elif [ -n "$STUB_ACQUIRE_EMPTY_WORKING" ]; then
     printf '{"error":"http_error","status":409,"detail":{"error":"conflict","reason":"not_idle","safety":{"working":[],"in_flight":[{"bot_id":"bot-probe"}]}}}'
   else
     printf '{"error":"http_error","status":409,"detail":{"error":"conflict","reason":"not_idle","escalates_at":"2026-09-21T01:31:00Z","safety":{"working":[{"name":"busy-bot"}]}}}'

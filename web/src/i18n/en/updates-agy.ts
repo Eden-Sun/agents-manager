@@ -15,9 +15,6 @@ const dict: Dict = {
   '關閉': 'Close',
 
   '工作中': 'working',
-  '正在送訊息或排隊待送': 'Sending message or queued',
-  '讀不到狀態': 'status unknown',
-  '握著窗口': 'Holding restart window',
 
   '這顆 daemon 還沒有 integration 更新（HTTP 404），或不認得主機 {host}': 'This daemon does not support integration updates yet (HTTP 404), or does not recognize host {host}',
   '這顆 daemon 還沒有 integration 更新（HTTP 405），二進位比前端舊；要重建並重啟 daemon': 'This daemon does not support integration updates yet (HTTP 405) — binary is older than the frontend; rebuild and restart daemon',

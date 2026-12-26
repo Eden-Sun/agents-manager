@@ -53,6 +53,12 @@ type actIn struct {
 	ID string   `json:"id"`
 }
 
+type escalateIn struct {
+	_             struct{} `serde:"EscalateIn"`
+	ID            string   `json:"id"`
+	InterruptCall bool     `json:"interrupt_call" serde:"default"`
+}
+
 type swapWindowIn struct {
 	_       struct{} `serde:"SwapWindowIn,deny_unknown_fields"`
 	Owner   string   `json:"owner"`
@@ -213,11 +219,14 @@ func decodeAct(p auth.Principal, r *http.Request) (string, error) {
 }
 
 func postEscalate(rt *Runtime, p auth.Principal, r *http.Request) (any, error) {
-	id, err := decodeAct(p, r)
-	if err != nil {
+	var b escalateIn
+	if err := decoded(axumjson.Read(r, &b)); err != nil {
 		return nil, err
 	}
-	v, err := rt.Wait.Escalate(r.Context(), id)
+	if err := userOnly(p); err != nil {
+		return nil, err
+	}
+	v, err := rt.Wait.Escalate(r.Context(), b.ID, b.InterruptCall)
 	if err != nil {
 		return nil, err
 	}

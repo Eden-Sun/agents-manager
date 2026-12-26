@@ -29,6 +29,7 @@ func (c *core) wireVoiceCalls(dataDir string) (*voicecall.Service, *voicecall.Ph
 	phone := voicecall.NewPhone(dataDir, host)
 	c.phone, c.phoneHost = phone, host
 	svc := &voicecall.Service{Bots: voiceCallBots{c}, Phone: phone, Audio: audio, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	c.calls = svc
 	if c.opts.live {
 		c.recover = append(c.recover, step{order: phoneLoadOrder, name: phoneLoadStep, run: func(context.Context) error {
 			phone.Load()

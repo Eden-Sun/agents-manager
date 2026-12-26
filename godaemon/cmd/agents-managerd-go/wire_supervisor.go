@@ -18,6 +18,22 @@ type supervisorWiring struct {
 	w *supwire.Wiring
 }
 
+type lazyTypingView struct{ c *core }
+
+func (l lazyTypingView) Active(bot ports.BotID) (ports.TurnID, bool) {
+	if l.c.lcSend.send == nil {
+		return "", false
+	}
+	return l.c.lcSend.send.Typing.Active(bot)
+}
+
+func (l lazyTypingView) WhileQuiet(exclude *ports.BotID, take func() error) (bool, error) {
+	if l.c.lcSend.send == nil {
+		return true, take()
+	}
+	return l.c.lcSend.send.Typing.WhileQuiet(exclude, take)
+}
+
 func wireSupervisor(c *core) error {
 	hooks := supervisorJudge{c}
 	w, err := supwire.Build(supwire.Config{
@@ -77,6 +93,13 @@ func wireSupervisor(c *core) error {
 			DeployUserEscalated: func(approvalID string) bool {
 				return c.deploy.now != nil && c.deploy.wait != nil && c.deploy.userEscalated(approvalID)
 			},
+			DeployUserInterruptCall: func(approvalID string) bool {
+				return c.deploy.now != nil && c.deploy.wait != nil && c.deploy.userInterruptCall(approvalID)
+			},
+			ActiveVoiceCall: func() (string, bool) {
+				return c.calls.ActiveCall()
+			},
+			Typing:                   lazyTypingView{c},
 			ReleaseTriageHealthProbe: c.triageHealthProbe,
 			DueActionsSnapshot:       c.dueActionsSnapshot,
 			QuotaSnapshot:            c.supervisorQuotaSnapshot,

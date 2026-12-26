@@ -17,6 +17,7 @@ export interface DeployWait {
   blockers: DeployWaitBlocker[]
   escalates_at: string | null
   user_escalated: boolean
+  interrupt_call: boolean
   dismissed: boolean
   phase: DeployWaitPhase
   rev: number
@@ -44,6 +45,7 @@ export function toDeployWait(raw: unknown): DeployWait | null {
     blockers,
     escalates_at: str(o.escalates_at) || null,
     user_escalated: o.user_escalated === true,
+    interrupt_call: o.interrupt_call === true,
     dismissed: o.dismissed === true,
     phase,
     rev: typeof o.rev === 'number' ? o.rev : 0,
@@ -51,8 +53,9 @@ export function toDeployWait(raw: unknown): DeployWait | null {
   }
 }
 
-export async function escalateDeployWait(id: string): Promise<DeployWait | null> {
-  return toDeployWait(await rawTransport.request('POST', '/deploy/wait/escalate', { id }))
+export async function escalateDeployWait(id: string, interruptCall?: boolean): Promise<DeployWait | null> {
+  const body = interruptCall ? { id, interrupt_call: true } : { id }
+  return toDeployWait(await rawTransport.request('POST', '/deploy/wait/escalate', body))
 }
 
 export async function dismissDeployWait(id: string): Promise<DeployWait | null> {
@@ -61,7 +64,8 @@ export async function dismissDeployWait(id: string): Promise<DeployWait | null> 
 
 export const BLOCKER_WHY: Record<string, string> = {
   working: msg('工作中'),
-  delivering: msg('正在送訊息或排隊待送'),
-  unreadable: msg('讀不到狀態'),
-  lease: msg('握著窗口'),
+  delivering: msg('正在送訊息'),
+  call: msg('通話中'),
+  unreadable: msg('暫時確認不了狀態'),
+  lease: msg('另一個更新正在進行'),
 }

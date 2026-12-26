@@ -1,12 +1,13 @@
 import test, { after, afterEach, beforeEach, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { act, click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { toRun } from '../api/normalize'
 import { Sidebar } from './Sidebar'
 import { UnreadChip } from './UnreadChip'
 import { ModelCapacityNote } from './ModelCapacityNote'
 import { TurnErrorBadge } from './TurnErrorBadge'
+import { BlockedBadge } from './BlockedBadge'
 
 afterEach(unmountAll)
 before(setupDom)
@@ -124,3 +125,53 @@ test('下一個回合開始（turn_error 與種類被清掉）：側欄、晶片
   assert.ok(!chipOf('bot-cap')!.classList.contains('at-capacity'))
   assert.equal(document.querySelector('.composer-capacity'), null)
 })
+
+test('phone badges keep their full labels for assistive technology and tooltips', async () => {
+  useStore.setState({ runs: { ok: run('ok', { agent_status: 'blocked' }), err: apiErrorRun('err') } } as never)
+  await mount(
+    <>
+      <BlockedBadge botId="ok" short onOpen={() => {}} />
+      <TurnErrorBadge botId="err" short />
+    </>,
+  )
+  for (const [selector, short, full] of [
+    ['.blocked-badge', '需回應', '需要回應'],
+    ['.turn-error-badge', '⚠ 中斷', '⚠ 回合被中斷（API 錯誤）'],
+  ] as const) {
+    const badge = document.querySelector<HTMLButtonElement>(selector)!
+    assert.equal(badge.textContent, short)
+    assert.equal(badge.title, full)
+    assert.equal(badge.getAttribute('aria-label'), full)
+  }
+})
+
+test('phone quota exhaustion has a distinct short label and names the exhausted quota', async () => {
+  useStore.setState({ runs: { err: run('err', { turn_error: "You've reached your 5-hour limit" }) } } as never)
+  await mount(<TurnErrorBadge botId="err" short />)
+  const badge = document.querySelector<HTMLButtonElement>('.turn-error-badge')!
+  assert.equal(badge.textContent, '⛔ 用盡')
+  assert.equal(badge.title, '⛔ 5 小時 額度用盡')
+  assert.equal(badge.getAttribute('aria-label'), badge.title)
+})
+
+for (const [notice, sign, label] of [
+  ['API Error: Connection lost.', '⚠', '⚠ 回合被中斷（API 錯誤）'],
+  ["You've reached your 5-hour limit", '⛔', '⛔ 5 小時 額度用盡'],
+]) {
+  test(`phone reply keeps its text and the ${sign} button still opens the error panel`, async () => {
+    useStore.setState({ runs: { err: run('err', { agent_status: 'blocked', turn_error: notice }) } } as never)
+    await mount(
+      <>
+        <BlockedBadge botId="err" short onOpen={() => {}} />
+        <TurnErrorBadge botId="err" short />
+      </>,
+    )
+    assert.equal(document.querySelector('.blocked-badge')?.textContent, '需回應')
+    const badge = document.querySelector<HTMLButtonElement>('.turn-error-badge')!
+    assert.equal(badge.textContent, sign)
+    assert.equal(badge.title, label)
+    assert.equal(badge.getAttribute('aria-label'), label)
+    await click(badge)
+    assert.ok(document.querySelector('.turn-error-pop'))
+  })
+}

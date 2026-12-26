@@ -601,6 +601,16 @@ func (m maintenance) WindowHeld(ctx context.Context) (*ports.WindowHeld, *ports.
 	return port.WindowHeld(ctx)
 }
 
+type typingStart struct{ w *Wiring }
+
+func (t typingStart) TypingStarts(ctx context.Context, bot ports.BotID) (allowed bool) {
+	if !t.w.Typing.Restart(bot) {
+		return true
+	}
+	held, unreadable, err := maintenance(t).WindowHeld(ctx)
+	return held == nil && unreadable == nil && err == nil
+}
+
 var (
 	_ queue.Interruption = stopBridge{}
 	_ prompt.Flushes     = lazyQueue{}

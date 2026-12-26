@@ -819,6 +819,10 @@ func (v *FakeLocalAccountView) DeployUserEscalated(approvalID string) bool {
 	return v.escalated[approvalID]
 }
 
+func (v *FakeLocalAccountView) DeployUserInterruptCall(approvalID string) bool {
+	return false
+}
+
 type FakeIncidentState struct {
 	mu        sync.Mutex
 	failures  atomic.Uint32

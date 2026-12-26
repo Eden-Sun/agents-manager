@@ -385,6 +385,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
 - **hook receiver**：`POST /hook/claude|codex|grok`，驗 per-bot token → **寫進 `hook_events` 並 commit** → 才回 200 →
   worker 照寫入順序配對（§6.7）。`200` ＝「已經耐久收下」，不是「已經處理完」；寫不進去回 **503**，送端照 §4.4 第 4 點 spool。
   StatusLine 例外：單槽、最新的贏的重繪訊號，不進佇列（§4.4b）。
+- **agy 的 Esc 浮層**（`Quota limit reached` 額度選單、`?` 快捷鍵說明）：送訊規劃在讀到浮層時只送一次 `esc`、重讀、再照常判輸入框（送訊鎖內）；還開著就以 `quota_menu_open`／`shortcuts_help_open` 拒送、可重試。打字前與打字後的檢查照舊關一次。agy 回合插話中（inserting）一律不按鍵。選單裡有付費升級項目：絕不按 Enter、方向鍵或選項；沒標記 `pane_typed` 的 pane 看到浮層時也不走 `agent.prompt`。額度還沒回來時由排隊的 quota hold 決定要不要送，hold 住就不按任何鍵。
 - **滿意度問卷**：Claude Code 的 `How is Claude doing this session?` 會讓 agent 停下來等人，與工作無關 → 認出畫面（`tui_prompts`）。
   進 `blocked` 當下看一次，另每 10 秒巡 `blocked`／`idle` 的 Run；額度探測 pane 也用同一套（那裡的 Enter 會變成替使用者評分）。
   其他等人回答的畫面一概不動。
@@ -809,6 +810,14 @@ hook body 另外帶 `run_id`＝這個 CLI 行程 pane env 的 `AM_RUN_ID`（本�
   成功取到時 `source` 記為 `'transcript'`、`incomplete = false`，並打結構化日誌（`via = "rollout_fallback"`, `hook_missing = true`，訊息 `"codex reply recovered from rollout"`）；取不到、時間判不準或本回合尚未完成時退回終端畫面快照（`source = 'terminal_fallback'`, `incomplete = true`）。
   有完整 native turn 邊界且 `task_complete.error` 帶有效訊息時，備援把同一回合收成 failed，於同一交易記錄 run 的 turn_error 與 system 訊息；同時有部分回覆時以 incomplete assistant 訊息保留。Codex 空回覆 hook 的 native turn ID 若吻合在飛回合，保留回合並重啟進度輪詢，由備援判斷；hook 路徑不讀 rollout，以免遠端 I/O 延遲。非空 hook 仍照原規則收尾。
 - **Codex warning footer**（#1495）：底部 `⚠ N warning(s) · f2 to view` 獨立一行或與 `? for shortcuts` 同列時，均屬狀態列 chrome。只有 `? for shortcuts` 一行（沒有模型列、沒有 warning）不算 footer，尾端照原樣回傳（#1706）。
+- **Codex 的額度提醒與警告數**：畫面上第 0 欄的 `⚠ Heads up, you have less than N% of your <label> limit left. Run /status for a breakdown.`（含硬換行、下一列縮兩格的寫法）記成 system 通知。它只是通知：不記撞限、不讓回合失敗、不改燈號；使用者輸入與回覆裡引用的同一句（有縮排）不記。回合結束、終端備援計時器與每 60 秒的狀態列讀取（畫面上看得到 `Heads up` 時）都會抓。`5h` 的提醒以最近 5 小時去重，其他以 run 開始起算；一直留在畫面上的同一列不因跨窗重記，列數變多才算新的（這個記憶只在 daemon 行程內，重啟後超過 5 小時的舊列可能再記一次）。輸入框下方的 `⚠ N warning(s) · f2 to view`（任一版面；窄畫面的 `⚠ N · f2`、`⚠ N` 也算）寫成 run 的 `status_json.codex_warnings`，該列消失就拿掉；看不到輸入框的畫面不動它。網頁在該 bot 的標題列顯示「⚠ N 則警告」，手機只顯示 `⚠ N`。
+- **讀 F2 警告頁**：警告全文只在 Codex 記憶體裡。警告數比這個 run 上次讀過的多時（60 秒的狀態列讀取發現），daemon 在持有該 bot 的送訊鎖下開一次 F2、逐則讀完（長的按 `down` 捲動），每則存成 system 通知 `⚠ <全文>`。同一對話 7 天內已有同文就不再記（重啟不會重寫同一批警告）；`Heads up` 開頭的只看本次 run，畫面已記過的不重記。
+  - **晚到的頁面**：F2 之後頁面超過 1.5 秒沒出現（慢的遠端主機），放鎖前再盯 8 秒，出現就用 `k` 關掉；某一步的 `k` 還沒畫出來時，也先等畫面換頁才按下一鍵，避免多出的 `k` 打進輸入框。8 秒後才出現的頁面沒有人關。
+  - **只用 `k`（keep & next）關頁**：Codex 在 `esc`／`f2` 關頁時會把看過的警告丟掉，`k` 到最後一則會關頁並全部保留。daemon 從不按 `escape`。下一個 `k` 只在重新讀到頁面仍開著、且已換到別則時才按。
+  - **關頁沒確認到**（F2 晚到、某個 `k` 沒反應）：記在該 run 上；60 秒的狀態列讀取看到警告頁就在送訊鎖下用 `k` 關掉。沒有這筆紀錄的頁面是使用者自己開的，不碰；2 分鐘後仍看到正常的底部列就清掉紀錄。
+  - 前提：agent `idle`／`done`、沒有進行中或排隊的回合、輸入框空且相隔 400 ms 兩次讀到的內容相同、沒有對話框、沒有「esc to interrupt」、不在電話模式、畫面至少 30 欄（更窄時警告頁認不出來，開了關不掉）。任一不符不按任何鍵，下一輪再看。
+  - 一旦按了 F2，這個警告數就算試過，失敗只記 log 不重試；讀取預算 4 秒、關頁另最多 11 秒。讀過的警告數與未確認關頁記在 `runs.status_json.codex_warnings_read`（不送給網頁），daemon 重啟不會重開每個 pane。只有看得到正常底部列（`for shortcuts`／`← for agents`／模型列在最底／警告列本身）時才調低或移除警告數；`esc again to edit…`、斜線選單等畫面不動它。
+  - 限制：頁面開著時有人直接在 herdr 打字，那段文字會丟失；讀取時終端會短暫顯示警告頁。窄畫面上，下一個字本來就放不下的地方分不出換行與自動折行，會併成空白，因此同一則在不同寬度下可能各記一次。
   終端備援及網頁即時文字不把它併入回答；模型／強度讀值、busy 與空輸入框判斷沿用原有規則。API 快照保留原文，網頁將 Codex 尾端 footer 分離到狀態列並顯示 warning 數（#1664）。
   `› Ask Codex to do anything` 與 `GPT-6-Astra high · ~/… · Context 72% used · weekly 74% left` 同樣屬於 chrome（#1664）。對話泡泡會過濾；終端分頁以及「需要回應」彈窗／留守面板照 pane 原樣顯示快照，尾端的模型列、shortcuts 與 warning 列也留在終端內容裡，不另畫一條（#1680）。尾端 footer 解析給對話面板的狀態列與標題強度使用：保留模型整列（含 Context、weekly 等段），warning 數獨立顯示；標題只採用當前 bot／run 終端快照中可辨識的強度。只展示當前 bot／run 的快照讀數，新快照無 warning 就清掉舊數字；選單判斷、危險操作偵測仍讀未修改的 API 原文。
 - **codex 0.155 的畫面**（#207；程式先照 rust-v0.155.0 原始碼做，真畫面 0.155.1 已驗）：
@@ -4804,7 +4813,7 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 - **codex**：`codex_rpc(app, host, "account/rateLimits/read")`，遠端走 `ssh_exec_path`。有自己 `CODEX_HOME` 的 codex 身份（例 `co1`）同一輪各帶自己的 `CODEX_HOME` 再問一次，寫進 `codex:<身份>`（`refresh_codex_identities`，使用者 2026-10-24）；沒有 `CODEX_HOME` 的身份與預設帳號同一份不另問，單一身份失敗只記 warn。額度另從各 run 的 session 檔讀（`source=codex-rollout`，使用者 2026-12-26；沿用提示快取的讀檔器，遠端主機同樣經它讀）：取最新一行 `limit_id="codex"` 且 `primary`／`secondary` 有值的 `token_count.rate_limits`，依 `window_minutes`（300／10080）分窗；撞限後的 `premium` 行與空窗不算。觀測時間＝該行 `timestamp`：早於 run 開始（resume／fork 帶來的舊行）不採用，不蓋掉較新的窗讀數或撞限紀錄，也不像 app-server 那樣解除沒有桶與期限的撞限。帳號照 run 的身份。30 秒畫面巡邏（回合中）與下述回合結束通知都會讀，不額外呼叫 RPC。Codex 回合結束約 2 秒後只加讀該主機的 session 檔與狀態列，同一主機的待處理通知會合併，不額外呼叫 RPC，也不改變定期輪詢時間。另每 60 秒讀 running codex pane 底下的狀態列（`5h 90% left · weekly 48% left`，`source=codex-statusline`；app-server 每 5 分鐘才問一次、而且落後），寫同一把 key——狀態列是 CLI 當下拿來擋人的依據，但它是**畫面**，數字停在那顆 pane 最後一回合（`screen_at`＝最後一回合結束時間）：
   這個行程裡看著它變了就照寫；其他時候比對 app-server 的重置時間，畫面比現在這個窗的起點（`resets_at − 窗長`）還舊就不採用（閒著的 pane 不能把剛重置的量表蓋回見底），
   在同一個窗裡則只增不減（app-server 落後時補上，2026-09-15 使用者症狀）；還沒有重置時間時只收這個行程第一次看到的畫面（review 2026-09-16）。同帳號有多顆 pane 時先讀最近有回合的那顆，讀不到狀態列（壓縮對話中、捲動中）就換下一顆（2026-09-15 使用者：pane 寫 93% left、header 還是 100）；它沒有重置時間，`resets_at`／`reset_credits`／`limit_hit` 沿用前一份。
-  **同一次讀畫面也餵 run 的狀態列**（#1671）：每顆 running codex pane（不受上面「同帳號讀一次」限制）底部最後 8 列內的模型列（`GPT-6.1-Sol high · ~/cwd · Context 17% used · weekly 100% left`，右側靠右的 `⚠ N warning · f2 to view` 去掉）寫進該 run 的 `status_line`，`Context N% used` 寫成 `status_json.context_window.used_percentage`；只在內容變了才寫並推 `bot_status`，讀不到模型列（壓縮中、選單開著）不清舊值。模型 token 可不含連字號（例如 `m x`）。網頁開著終端快照時仍以快照尾端解析出的 footer 為準（含 warning 數）。`parse_status_quota` 使用同一列 footer，只採其中完整的額度窗口；目前列截斷或沒有完整額度時不回退到畫面上方舊列（#1841）。
+  **同一次讀畫面也餵 run 的狀態列**（#1671）：每顆 running codex pane（不受上面「同帳號讀一次」限制）底部最後 8 列內的模型列（`GPT-6.1-Sol high · ~/cwd · Context 17% used · weekly 100% left`，右側靠右的 `⚠ N warning · f2 to view` 去掉）寫進該 run 的 `status_line`，`Context N% used` 寫成 `status_json.context_window.used_percentage`（與其他欄位合併，警告數 `codex_warnings` 見上）；只在內容變了才寫並推 `bot_status`，讀不到模型列（壓縮中、選單開著）不清舊值。模型 token 可不含連字號（例如 `m x`）。網頁開著終端快照時仍以快照尾端解析出的 footer 為準（含 warning 數）。`parse_status_quota` 使用同一列 footer，只採其中完整的額度窗口；目前列截斷或沒有完整額度時不回退到畫面上方舊列（#1841）。
 - **claude statusLine**：hook 進來時查 `bot_host(bot_id)` 寫進那台的列（遠端經 §11.4.5 的單槽檔）。有 bot 在對話的帳號就有即時數字。多個 session 共用同一帳號時，各自的 statusLine 都會送 `rate_limits`，而每一份都是**那顆 session 最後一次 API 回應**的數字——閒置的 session 會一直重畫同一份舊快照。同一把額度 key 不以「最後到達」作新舊判準（`quota::guard_statusline_windows`，只套用 `source=statusline`）：
   - **新舊看 5h 窗**（#404）：同帳號的 `(5h resets_at, 5h used_pct)` 只會往前走、每個 API 回應都帶，是現成的時鐘。cache 的 5h 窗還沒結束時，新快照**沒有 5h**（claude 不帶已結束的窗＝它最後一次回合在更早的窗裡）、5h 是更早的窗、或同窗但 5h 用量比較低 → 整筆是舊的，丟掉並記 debug。5h 是更晚的窗、或同窗用量比較高 → 比較新，其他桶照它的值寫，**可以往下修**。
   - 分不出先後時（5h 同窗同用量，或兩邊都沒有有效的 5h 窗）才沿用 #399 的規則：各桶的 `resets_at` 比 cache 早、而 cache 那桶還沒結束就整筆丟；同一個窗逐桶取較大的 `used_pct`。reset 時間缺失或不能解析時照原本寫入。
@@ -5240,16 +5249,16 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
    daemon 主檢查與後續 herdr argv parser 契約測試分開記 rc；彙總時一般失敗優先於後續純中斷，避免已知編譯失敗被 124／137／143 降成 infra retry。若兩者都只是中斷，仍照 #885 的規則重跑，連續三次才算 failure。
   ops 測試最多並行 8 支，依一分鐘負載扣除估算的忙碌 CPU 數後調低 worker 數，至少保留 1 支，避免與同機編譯工作競爭。OB CLI 結束時關閉 SQLite 連線，保持錯誤 stderr 為可解析的 JSON，不受 Python 3.13+ 資源警告污染。共用 `sharedMock` 的 web 測試透過 `virtualMockTime()` 的收尾清除殘留 shell／登入 pane，保留每主機 8 顆上限，避免跨檔順序造成失敗。
   同一 SHA 後續產生的新最終 status 會取代 `${CI_ROOT}/unposted` 裡的舊結果，避免延遲補送把較新的 GitHub status 蓋回舊狀態。
-- **例行自動部署**：`com.agm.daemon-update.timer` 保持停用，由使用者決定何時啟用。啟用後每 5 分鐘執行 `daemon-update-kick.sh`，建置與換版前都須確認 `daemon.engine` 選定 Go。
+- **例行自動部署**：`com.agm.daemon-update.timer` 保持停用，由使用者決定何時啟用。啟用後每 5 分鐘執行 `daemon-update-kick.sh`；`ubuntu-ci.sh` 送出 `success` 之後也立刻起同一個 unit 一輪（使用者 2026-12-26；`systemctl --user start --no-block`，跟「立即部署」同一個叫法、不寫請求檔、不自己挑 commit、不繼承 CI 的鎖 fd 9，叫不起來只記 log，5 分鐘的 timer 接手；兩輪撞在一起由 systemd 的同一 unit 與 `daemon-update.lock` 擋掉），建置與換版前都須確認 `daemon.engine` 選定 Go。
   1. `git fetch`（專用 checkout，見 3）→ `git diff --quiet <built> origin/main -- <build-inputs>` 沒有會進 binary 的差異就結束（不問 GitHub）。
   2. 從 `origin/main` 沿 first-parent 往回（最多 `AGM_CI_LOOKBACK`＝30 顆）找最新一顆 commit status `ubuntu-ci`＝`success` 的 sha
      （`gh api repos/Eden-Sun/agents-manager/commits/<sha>/status`）；`ubuntu-ci` 只跑最新 HEAD、會跳過中間的 sha，所以要往回找。走到線上那顆（`daemon-update.built`）或已經沒有 binary 差異就停；
      `daemon-update.rejected` 裡的 sha（換上去被回滾過）不再挑。`gh` 問不到＝這輪不動並記失敗。
   3. 在**專用、乾淨的 checkout**（`AGM_DEPLOY_CHECKOUT`，預設 `~/.cache/agents-manager/deploy-checkout`；只有這支腳本動它，不碰主樹與別人的 worktree）
      checkout 選定的 commit（detached、`git clean`），在本機用同一台的 Go 與 Bun 執行 `go-daemon-build.sh --build-web --require-clean`；建置期間寫 `~/.cache/agents-manager/deploy-building` 讓測試讓路。建好先記下 SHA-256，再以 `--version` 核對內嵌的完整 SHA。等待窗口時以 `target/release/.built-for-go` 快取版本與雜湊，每次使用前重新驗證。
-  4. 換版交給 `daemon-swap.sh --engine go`（自動更新從專用 checkout 跑，送 TERM 後等 60 秒才補 KILL）。**沒有 bot 在 `working`、送達臨界區沒有 prompt、沒有別人握租約**才換，（claude-api 沒有 pane：它的 in_flight 回合只有在 run 為 running、且回合建立未滿 15 分鐘時才算送達臨界區，卡在 stopping run 裡的舊回合不擋換版，#1944）換前一刻再查一次；備份舊 binary 與 DB、重啟後驗 `/api/session`／`agm health`／`agm supervisor`／bot 名單（`SETTLE` 浸泡後 pid 仍是新 daemon、`agm health` 通；狀態值比對只在新 daemon 的 `/api/supervisor` 回 `configured=false` 或 `desired_running=false`＝AGM 刻意停用時略過，新 daemon 沒有這欄才退回「換版前後都 stopped」；env `SWAP_SKIP_SUPERVISOR=1` 只當緊急用；log 寫明套用哪條；`last_deploy` 複核與其餘照驗），
+  4. 換版交給 `daemon-swap.sh --engine go`（自動更新從專用 checkout 跑，送 TERM 後等 60 秒才補 KILL）。**沒有 bot 在 `working`、送達臨界區沒有 prompt、沒有通話、沒有別人握租約**才換，（claude-api 沒有 pane：它的 in_flight 回合只有在 run 為 running、且回合建立未滿 15 分鐘時才算送達臨界區，卡在 stopping run 裡的舊回合不擋換版，#1944）換前一刻再查一次；備份舊 binary 與 DB、重啟後驗 `/api/session`／`agm health`／`agm supervisor`／bot 名單（`SETTLE` 浸泡後 pid 仍是新 daemon、`agm health` 通；狀態值比對只在新 daemon 的 `/api/supervisor` 回 `configured=false` 或 `desired_running=false`＝AGM 刻意停用時略過，新 daemon 沒有這欄才退回「換版前後都 stopped」；env `SWAP_SKIP_SUPERVISOR=1` 只當緊急用；log 寫明套用哪條；`last_deploy` 複核與其餘照驗），
      失敗回滾（升過 schema 預設往前修，§18.13）、成功寫 `daemon-update.built`。窗口由 `POST /api/services/daemon-swap/restart-window` 開（API.md）：daemon-swap 服務身份自己開一筆立即核准的 `restart` 單、再走**同一個** `maintenance::acquire`，
-     所以保護其他 bot 的部分一條都沒拆——持有 `restart` 租約期間 assignment 派送暫停、`lease_token` 與 fence 照舊（§18.10）。停止舊 daemon 前以同一 token／fence 續約；備份等操作超過租期或持有權已變時會交還窗口並延後，不會在失去窗口後停止服務。**等太久照樣縮小封鎖面**（§18.10 的 30 分鐘，2026-10-02 修回）：計時綁在核准上，所以同一個 owner 同 commit 一輪輪**沿用同一張**自動核准（`swap_window`，活 6 小時），只因 `not_idle`、或 daemon 自己讀寫 DB 暫時失敗（`Upstream`／`Unavailable`，例如重啟當下的 `database is locked`）拿不到窗口時不撤；main 動了換 commit 就開新的並 `supersedes` 舊的，等待時間接過來。以前每輪開新單、拿不到就撤，計時每輪歸零——2026-10-01 一直有 bot 在忙，自動部署從 15:18 卡到隔天。其他原因拿不到窗口照舊撤掉。
+     所以保護其他 bot 的部分一條都沒拆——持有 `restart` 租約期間 assignment 派送暫停、`lease_token` 與 fence 照舊（§18.10）。停止舊 daemon 前以同一 token／fence 續約；備份等操作超過租期或持有權已變時會交還窗口並延後，不會在失去窗口後停止服務。**等太久照樣縮小封鎖面**（§18.10 的門檻，2026-10-02 修回）：計時綁在核准上，所以同一個 owner 同 commit 一輪輪**沿用同一張**自動核准（`swap_window`，活 6 小時），只因 `not_idle`、或 daemon 自己讀寫 DB 暫時失敗（`Upstream`／`Unavailable`，例如重啟當下的 `database is locked`）拿不到窗口時不撤；main 動了換 commit 就開新的並 `supersedes` 舊的，等待時間接過來。以前每輪開新單、拿不到就撤，計時每輪歸零——2026-10-01 一直有 bot 在忙，自動部署從 15:18 卡到隔天。其他原因拿不到窗口照舊撤掉。
      換版成功後，以及「沒有 binary 差異」那一輪（只動文件／設定的 commit 不會換版，否則主樹永遠不跟上），同步主樹（`AGM_REPO`，bot 啟動讀的 AGENTS.md／.mcp.json 來自那裡）：不在 main 就不動；能快轉就快轉；本地 commit 全都已在 origin/main（`git cherry` 無 `+`）且無已追蹤檔未提交改動才 `reset --keep origin/main`；其餘推 `main_tree_diverged` 不動。失敗不影響部署結果。
      `daemon-swap.sh` 的本機 API 呼叫忽略環境 proxy，並拒絕 redirect，避免把 UI／service token 轉送到別的主機。
      `daemon-swap.sh` 結束碼 4（有人在忙）不算失敗；6（往前修）補寫 `.built` 並推 `ops_alert`；7（回滾）先把候選 sha 記進 `.rejected`，kick 再確認並推 `ops_alert`；9（線上 daemon 太舊且呼叫端沒有明確的 `--approval` bootstrap）推 `ops_alert`。rc=11 表示找不到唯一的舊 daemon 行程、停止後仍存活，或 rollback 時 daemon 行程不唯一；binary 與 DB 保留原樣並回報失敗。若啟動器 `daemon-start.py` 不在同一 checkout 或不可讀，先以 3 中止，舊 daemon 不會被停掉。
@@ -5281,7 +5290,7 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
   依 #556 使用者裁示，這裡不做真人證明：持有共用 UI token 視為使用者，接受本機／`allow_lan` 取得 token 的風險（原話「沒關系lan開放」，[裁示留言](https://github.com/Eden-Sun/agents-manager/issues/556#issuecomment-5833272486)）。有效 Bot principal 回 403 `ui_only`；缺值、錯值、只帶一半或跟 `X-AM-Token` 混帶的 Bot 標頭在 `/api` 中介層就回 401（#556），不可退回使用者權限；兩者都沒帶才按此政策視為 UI 使用者。
   **不另寫一套 build＋swap**，也不 fork 自己的 kick（`PATH` 只在 plist／unit 裡；launchd／systemd 都保證同一個 job 不會疊）。
   kick 讀到請求檔就**部署那顆 sha，不等 `ubuntu-ci`**（使用者按下就是裁示）：建置、換版與例行路徑同一套，換前複查、備份、驗證失敗回滾一條都不省。
-  **也不等工作中的 bot**（使用者 2026-10-30：「不用等沒有 bot 在工作吧」）：請求檔還在時，daemon-swap 為同一顆 sha 開的自動核准一開始就算已放寬（`deploy_now::requested_for`，等同等滿 §18.10 門檻）——working 不擋，送達臨界區、別人的租約、讀不到狀態照樣擋。例行自動部署照舊等最多 5 分鐘。
+  **也不等工作中的 bot**（使用者 2026-10-30：「不用等沒有 bot 在工作吧」）：請求檔還在時，daemon-swap 為同一顆 sha 開的自動核准一開始就算已放寬（`deploy_now::requested_for`，等同等滿 §18.10 門檻）——working 不擋，送達臨界區、別人的租約、讀不到狀態照樣擋。例行自動部署等最多 1 分鐘。通話中的 bot 兩種都要等（§18.10）。
   kick 再驗一次目標在 `origin/main` 上、線上版本是它的祖先（否則推 `ops_alert` 並收掉請求；`daemon-swap.sh` 取得窗口後還會重驗，#638）、相對線上有 binary 差異（沒有就收掉請求）。
   等不到窗口（結束碼 4）就留著請求下一輪（5 分鐘）再試，同一顆已建好不會重建；請求只在換版完成（含往前修／回滾）、線上已是那顆、目標不能部署、或請求超過 2 小時（看 `requested_at`，`AGM_NOW_TTL_SECS` 可調；推 `now_request_expired`，#2033）時才收掉。
   daemon 只把含有效 `sha`（非空白字串且沒有內部空格）的請求檔算作進行中；請求檔 JSON 壞掉或 `sha` 無效時不回報部署進行中，由 kick 偵測並清掉。有效請求檔還在、或有人握著 rebuild／restart 租約時回 409 `deploy_in_progress`。
@@ -5809,21 +5818,26 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 - **申請與來源證據同一交易**：經驗證的 bot request 把 `{kind:"bot",bot_id}`，User principal 以保留 requester `principal:user` 申請則把 `{kind:"user"}`，寫進既有 `supervisor_notes` 的 `approval_principal` 紀錄，ID 綁 approval id。不新增資料表或欄位；不改寫 requester，lease owner 仍須與它逐字相等。自由文字的外部申請照收，但沒有 principal 證據，不由名稱補猜。
 - **自我核准守衛**：`approve` 只比較申請時已保存的 bot id 與裁示者 bot id，相同回 403 `self_approval_forbidden`。改名、舊名重用、舊 run 結束都不影響；User principal 為獨立人類身份。沒有 `approval_principal` 的舊紀錄（即使舊 `requester_unverified=0`）保持未知，核准回 503 `requester_identity_unknown`（`retryable:false`、`sent:false`），需以可驗證 principal 重申請。DB／證據解碼失敗回 503 `requester_lookup_failed`（`retryable:true`、`sent:false`）。`deny`／`revoke` 不受這個守衛阻擋。重啟窗口排除申請者自己時同樣只用該 principal 的 bot id；外部／未知申請沒有可排除的 bot。
 - **等太久就縮小封鎖面**（AGM 裁示 2026-09-16）：在這台機器的負載下「任何 bot 在回合中就不換」等同永遠不安全——2026-09-15 那筆核准卡了 11 小時，每 5 分鐘那一輪都撞到有人在講話。
-  所以同一筆**已核准、未消耗**的 `rebuild`／`restart` 申請，從**核准時間**（`decided_at`；換 commit 接續的見下）起連續等超過門檻（常數 5 分鐘——使用者 2026-10-04「太久，改成 5 分鐘或者累積三個版本」，原本 30 分鐘；**另外**線上 binary 落後 origin/main ≥ 3 個動到程式碼的 commit 也直接放寬（`ESCALATE_BEHIND_COMMITS`，算法同 `GET /api/deploy/status` 的 `code_commits`，快取 60 秒）；`AM_MAINTENANCE_ESCALATE_MINS` 可調；0、負數或看不懂的值當沒設）之後，安全窗口改判「縮小封鎖面」：
+  所以同一筆**已核准、未消耗**的 `rebuild`／`restart` 申請，從**核准時間**（`decided_at`；換 commit 接續的見下）起連續等超過門檻（常數 1 分鐘——使用者 2026-12-26 核准；2026-10-04「太久，改成 5 分鐘或者累積三個版本」時是 5 分鐘，更早是 30 分鐘；**另外**線上 binary 落後 origin/main ≥ 3 個動到程式碼的 commit 也直接放寬（`ESCALATE_BEHIND_COMMITS`，算法同 `GET /api/deploy/status` 的 `code_commits`，快取 60 秒）；`AM_MAINTENANCE_ESCALATE_MINS` 可調；0、負數或看不懂的值當沒設）之後，安全窗口改判「縮小封鎖面」：
   - **誰等太久就放寬誰**（AGM 裁示 2026-09-16）：`acquire` 只看**當下這筆核准自己**等了多久，別人放著沒用掉的核准不算數——否則一張被遺忘的核准等於把所有人的窗口都打開。
     唯讀的 `safety` 帶 `?approval=<id>`（CLI `agm lease safety --approval <id>`）時同樣只看那一筆；不帶（純查詢，還不知道會用哪一筆）才退回看最早那筆還活著的核准。回傳的 `escalation_approval_id` 就是這次計時用的那一筆。
     認不得、已消耗、被撤、過期或還沒決定的核准一律不計時（＝不放寬）。
   - **不擋（issue #2223）**：排著的一則帶**有效的額度暫扣**（`turns.quota_hold` 的 `until` 還沒過，或沒寫 `until`）時不算臨界區——flush 看到暫扣就原地不送（`quota_hold::blocking_hit`），暫扣寫在這一列上、跨重啟保得住，等的是額度回來而不是有人會被打斷。暫扣過期、被清掉、或 `quota_hold` 解不開（非 JSON）的那一刻，條件照當下時間回到臨界區，不靠任何 timer；in_flight＋pending 照算。`acquire_lease` 的條件式寫入與安全檢查讀同一份 `DELIVERY_CRITICAL_PREDICATE`，所以兩邊一起放行／一起擋。部署卡 17 小時的根因就是 m4p 上兩顆 codex bot 各一則被 quota_hold（until 2026-11-26T12:04Z）擋住的 web turn 一直被算成臨界區。
-  - **仍然擋**：送達臨界區（`turns.status='queued'` **且那顆 bot 還有活著的 run、run 此刻不是 `blocked`、也不是 `working`**——沒有 run 的 queued 沒有人會送，是遺留的，會被撤銷（§4.4a），算進來的話永遠 unsafe；
+  - **送達最多擋 60 秒**（使用者 2026-12-26；當天 05:08Z 按了「現在換版」，被一顆閒置 bot 身上 16 分鐘前的 in_flight 與一則排隊訊息又擋了 2 分多鐘）：要保護的是**正在往 pane 打字**的那一刻，重啟在中間會丟字或重送。
+    「正在打字」由 daemon 記憶體裡的 `delivery.TypingTracker` 認定，每顆 bot 一筆，不看回合的 `created_at`：排隊的那則在 flush 查維護窗口**之前**標記，直送、插隊、補充說明在拿到 bot 鎖、查窗口之前標記，都到送達結果寫進 DB 才收掉；真正送出第一個鍵之前（`Services.TypeText`）從頭起算 60 秒。所以一小時前排的訊息，兩秒前才開始打也照擋。
+    標記滿 60 秒還沒打第一個字就不再擋；之後真的要打時會先重看一次窗口，窗口已被拿走就一個字都不打、放回佇列。acquire 在握著 tracker 的鎖時才寫入租約：開始打字的人要嘛先被它看到，要嘛看得到租約，沒有中間；這樣搶輸時核准還沒用掉，下一次照用同一張。
+    DB 那份條件（下一條）只看建立未滿 60 秒的回合，補上標記之前與草稿送出的那一小段。daemon 重啟後標記歸零，沒打過字的排隊訊息照常送一次。打字或等送達證明本身超過 60 秒時不再擋，這時重啟會把那一則留成「送達不明」，不會自動重送。claude-api／openai-api 沒有 pane，維持 15 分鐘那一條。
+  - **通話中一律擋**（使用者 2026-12-26）：`internal/voicecall` 有進行中的通話（從撥出到收線）時，全靜止與放寬後都不換版，列在 `calls`，`why="call"`；一通最長 30 分鐘，所以等得到。排除名單對它無效。換 binary 前的複查（§3a）也看同一份。唯一例外是使用者按「現在換版」並在確認框按「仍要換版」（`interrupt_call`），只算眼前那通。
+  - **仍然擋**：送達臨界區（建立未滿 60 秒的 `turns.status='queued'` **且那顆 bot 還有活著的 run、run 此刻不是 `blocked`、也不是 `working`**——沒有 run 的 queued 沒有人會送，是遺留的，會被撤銷（§4.4a），算進來的話永遠 unsafe；
     run 停在 `blocked`（等使用者回答）時 flush 不會開始打字、queued 跨 daemon 重啟保得住，放行才不會「有人在等使用者」就整台不能換版（AGM 裁示 2026-09-16）。
     這個判定讀 runs 的即時狀態、acquire 在鎖內重判：一離開 blocked 就立刻回到臨界區；
     **`working` 也不算**（issue #1677，2026-10-13 使用者按了「現在換版」仍被 console-pm 長回合＋一則排隊訊息擋了 70 分鐘）：flush 在 working 時一個字都不會打（`flush_queued_locked` 的閘門讀同一欄 `runs.agent_status`），排隊那一筆在 DB 裡、跨 daemon 重啟保得住（`reconcile::rearm_progress` 重掛所有 queued）；換版期間回合結束的訊號由 hook spool 與 herdr 狀態邊在新 daemon 補上，照原順序送出、不重複（測試 `a_prompt_queued_behind_a_working_turn_is_sent_once_after_a_restart_that_took_the_window`）。算進臨界區的話，只要有一顆 bot 跑長回合又排著一則訊息，部署就整個小時拿不到窗口，連「現在換版」也沒用。一轉成 `idle`／`unknown` 就回到臨界區（flush 隨時會領）；**flush 認領之後、打字之前還要再看一次維護窗口**：讀完 run（idle）到認領之間 bot 轉 working、窗口恰好此時拿走的那一瞬，acquire 不擋（working），所以靠認領後的複查收尾——窗口握著（或讀不到）就把那一筆放回佇列、一個字都不打（測試 `a_window_taken_between_the_flush_check_and_the_claim_stops_the_typing`）；這條放回**不花送達重試**（issue #1683：窗口不是送不進去，不該把 `flush_retries` 加一、也不能在上限時把還沒送出的訊息判 failed）：走 `turn_controller::return_to_queue_unspent`（`in_flight → queued`、拔 run、`flush_retries` 不動、`next_flush_at` 設成租約到期；讀不到就 10 秒），並掛 timer；寫不進去同樣記成欠著、補寫時也不花重試（測試 `a_window_seen_after_the_claim_spends_no_delivery_retry`、`a_window_release_that_cannot_be_written_is_owed_and_still_spends_no_retry`）；認領先 commit 的話（`in_flight`＋`pending`）acquire 的條件式 UPDATE 被擋，兩邊加起來才是「acquire 回 Ok 之後不會有任何一個字進 pane」。
-    臨界區還剩的：`status='in_flight'` 且 `delivery='pending'`——daemon 正在往 pane 打字／送出）、**別人**還握著的租約、讀不到狀態的 bot（`unreadable`）。
+    臨界區還剩的：正在打字的標記，以及建立未滿 60 秒的 `status='in_flight'` 且 `delivery='pending'`）、通話、**別人**還握著的租約、讀不到狀態的 bot（`unreadable`）。
   - **自己的租約不擋自己**（AGM 2026-09-16，58d3587 的規格漏洞）：跟這次 acquire **同一個 owner** 握著的租約不算擋。標準換版是同一人先拿 rebuild、build 完再拿 restart；把自己手上的 rebuild 也算成「別人握著窗口」，restart 就會被卡到 rebuild 自己到期為止（09:26Z 實測：k8bw2f 握 rebuild fence 21，restart 的 safety 列出來的就是它自己）。別人的照擋，「窗口一次只給一個人」的語意不變。唯讀 safety 帶 `owner` 時套同一條規則，不帶就維持舊行為（每一把都算擋）；`held_leases` 每一筆都帶 `owner` 與 `own`。全靜止模式本來就不看租約，不受影響。
     `held_leases` 為空時回 `[]`。
   - **不再擋**：bot 只是在 `working`／思考（已送達的 `in_flight`）。`blocked` 照舊只回報不擋。`delivery='unknown'` 是停在那裡等人處理的狀態，不算臨界區。
   - **放寬只會放寬**（review 2 總管 4）：`safe = 全靜止 || 縮小封鎖面的條件`。全靜止成立的窗口，等滿門檻之後也一定成立——
-    以前是二選一，等超過 30 分鐘反而多擋全靜止不看的兩樣（放回佇列、正在閒置的 queued；別人握著的租約，其互斥由 acquire 本身把關）。
+    以前是二選一，等超過門檻反而多擋全靜止不看的兩樣（放回佇列、正在閒置的 queued；別人握著的租約，其互斥由 acquire 本身把關）。
   - AGM 兩顆（巡檢、協調者）與申請者自己的 bot 照舊由呼叫端排除，門檻高低都一樣。
   - **留痕**：safety 多回 `escalated`、`waited_secs`、`escalation_approval_id`，以及 `delivering`／`held_leases` 兩份清單；acquire 把整份 safety 寫進租約 meta 並在 log 明寫「升級後才拿到窗口」。
   沒等超過門檻時**完全不變**：全靜止才 `safe`。
@@ -5833,7 +5847,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   「卡住沒人管」是另一張具名的表（`STALLED_STATES`），刻意不含 `quota_blocked`（在等一個已知時間點）與 `blocked`（在等人回答）。
 - 前一個持有者**過期**而不是 release 時，接手的那次會把舊租約的核准標成 `consumed`（理由 `lease expired`，寫進 `supervisor_notes`）：
   否則同一張「可以」能在有效期內開好幾個窗口，而決定歷程上一筆紀錄都沒有。consume 一律走 `decide_approval_from`（有稽核、不覆寫 `decided_at`，升級判定的計時看的就是那一欄）。
-- **換 commit 接續等待**（review2 2026-09-16）：核准綁 `target_commit`，main 一動就要換一筆；升級計時若只看新那筆的 `decided_at`，忙碌的 repo 上永遠等不滿 30 分鐘。
+- **換 commit 接續等待**（review2 2026-09-16）：核准綁 `target_commit`，main 一動就要換一筆；升級計時若只看新那筆的 `decided_at`，忙碌的 repo 上永遠等不滿門檻。
   申請帶 `supersedes=<舊 id>`（同 requester、同 purpose）時，舊的還能用就標 `superseded`、它未送出的 `approval_requested` 一起收掉（任何從 `pending` 出去的裁示——approve／deny／revoke——也一樣把那則 `approval_requested` 收成 `handled`，不再補送、不再改派），新的 `wait_since` 接過舊的等待起點；
   升級計時看 `min(wait_since, decided_at)`。舊的已經不能用（過期、被駁、用掉）就不接。`consumed`／`superseded` 都不覆寫 `decided_at`／`decided_by`。
 - 例行更新腳本計算「別人的重建申請」時排除自己的 requester 與已過期的；自己有還在等的核准時照常每輪往下跑。main 只動到不進 binary 的檔就沿用原核准，**派工目標仍是核准針對的那顆 commit**（交辦正文與 request-id 都用它，不派派工當下的 HEAD；2026-09-22 核准 513f2320 卻建了 69010d72），
@@ -5844,14 +5858,14 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 - **部署等太久就請使用者調度**（使用者 2026-10-04：「等待部署超過 3 分鐘，馬上通知 user 調度」，`godaemon/internal/deploywait`，issue #856）：
   例行自動部署與立即部署都走 daemon-swap → restart-window，每次試窗口都回報。**一次部署**＝同一個 owner 連續在試的那段（換 commit、換核准都算同一次；
   拿到窗口換好、15 分鐘沒再試、或換版後回滾才結束）。從開始等窗口（核准的 `waiting_since`）滿 **3 分鐘**還沒拿到就通知一次：WS `deploy_wait`（網頁側欄標題列
-  「⏳ 部署等 N 分」＋toast）與 inbox `deploy_waiting`（巡檢收；擋住的**只有** working 的 bot 且放寬已排定時 `wake:false`——幾分鐘後自己會換，只記錄不叫醒 LLM；有送達中、讀不到狀態、別人的租約擋著，或沒排放寬時 `wake:true`，issue #1478）；內容是要上的 commit、等了多久、被誰擋
-  （working／送達中的 bot 名、讀不到狀態、別人的租約；「送達中」＝正在打字，或閒著的 bot 身上排隊訊息即將送出，網頁寫成「正在送訊息或排隊待送」；working 的 bot 身上等回合結束才送的排隊訊息不擋）、預計幾點自動放寬。網頁首次等待通知顯示在上方中央，時間用 UTC+8 的時分及剩餘分鐘；其他通知位置不變。之後只在狀態轉換時推 inbox（同一個 `id`、`rev` 遞增）：使用者按鈕（現在換版／先等）、
+  「⏳ 部署等 N 分」＋toast）與 inbox `deploy_waiting`（巡檢收；擋住的**只有** working 的 bot 且放寬已排定時 `wake:false`——等下去自己會換，只記錄不叫醒 LLM；有送達中、通話中、讀不到狀態、別人的租約擋著，或沒排放寬時 `wake:true`，issue #1478）；內容是要上的 commit、等了多久、被誰擋
+  （working／送達中／通話中的 bot 名、讀不到狀態、別人的租約；「送達中」＝正在打字，或閒著的 bot 身上剛排進（60 秒內）的訊息即將送出，網頁寫成「正在送訊息或排隊待送」；working 的 bot 身上等回合結束才送的排隊訊息不擋）、有排定時才寫的自動放寬時間（門檻 1 分鐘，滿 3 分鐘才通知時通常已經放寬，擋著的是別的）。網頁首次等待通知顯示在上方中央，時間用 UTC+8 的時分及剩餘分鐘；其他通知位置不變。之後只在狀態轉換時推 inbox（同一個 `id`、`rev` 遞增）：使用者按鈕（現在換版／先等）、
   自動放寬生效、拿到窗口、換好（新 daemon 開機確認跑的是那顆）或放棄才更新同一則；擋住名單變動不單獨推 inbox（WS frame 照常推送供網頁即時更新名單），
   且「拿到窗口→§3a 複查 abort 退回交還」的循環同一 sha 最多每 30 分鐘推一則；`wait.auto_escalated` 表示等待門檻已自動放寬。除首次超過 3 分鐘設 `wake:true` 叫醒巡檢外，其餘轉換皆為 `wake:false` 僅做紀錄。
   首次 inbox 通知寫入失敗時保留原 `event_key`（`deploy_waiting:<id>:<rev>`）、內容與 `wake`，每拍冪等補送，成功才清除待送狀態（issue #1485）；不因 `notified_at` 已設定而漏送，也不重複發首次 WS。後續通知（使用者操作、拿到窗口、換版完成、放棄）的 inbox 寫入失敗時，同樣排進 `pending_events`（照 rev 順序、`event_key` 與內容排隊當下凍結），每拍依序冪等重送、送達才清；前一則送不進就不越過它送後面的。有待送的等待記錄不因結束過期而清掉；換掉一次部署時，它還沒送出的通知搬到新的那次（issue #1507）。
   狀態存 `<data_dir>/deploy-wait.json`，跨過換版那次重啟；新增的 `pending_first`、`pending_events` 欄位缺省為空，相容舊檔，待送通知可在重啟後補送。以暫存檔＋fsync＋rename 寫入（不會留半份）；開機讀到壞檔會改名成 `deploy-wait.json.corrupt-<時間>` 並記 error、讀不了的檔原樣不動，都不會被當成「沒有等待」靜默覆寫（issue #869）。`GET /api/state` 的 `deploy_wait` 供重整對帳。
   等待狀態落盤時，空的 `blockers` 寫為 `[]`。 讀取舊檔時，`blockers: null` 也視為空清單。
-  使用者調度（只收 UI token）：「現在換版」＝這次部署的自動核准當成已等滿門檻（working 不擋，送達臨界區、別人的租約、讀不到狀態照樣擋），只認同一個 owner、
+  使用者調度（只收 UI token）：「現在換版」＝這次部署的自動核准當成已等滿門檻（working 不擋，送達臨界區、通話、別人的租約、讀不到狀態照樣擋；有通話時網頁先問，見上），只認同一個 owner、
   `decided_by=service(daemon-swap)` 的核准，AGM 親手核的與下一次部署都不受影響，並順手叫排程器跑一輪；「先等」＝收起通知，到門檻照樣自動放寬。
   放寬持續到**這次部署結束**（換好或放棄），拿到窗口在換（`Swapping`）時仍算數；daemon-swap 拿到窗口後換 binary 前的複查（§3a）帶 restart-window 回應裡的
   `approval.id` 問 `lease safety --approval <id> --owner <owner>`，跟 acquire 同一套判斷——working 不擋，送達臨界區、別人的租約、讀不到狀態照擋
@@ -5862,7 +5876,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   核准的 `reason` 記 `lease released`（強制收掉——daemon 開機收上一輪殘留、AGM `--force`——記 `lease force-released`）。下一輪 restart-window
   找不到活的自動核准時，若同一個 owner 最近那張自動核准是 `lease released`、交還不到 15 分鐘（同一次部署）、而且線上跑的不是它要換的 commit，
   新開的那張接過它的 `waiting_since`（換 commit 也接）——以前每輪都在瞬間閒置時拿到窗口、§3a 複查又看到有人 working 而交還，
-  `escalates_at` 每輪往後推 5 分鐘，忙碌的機群永遠等不到放寬。等滿門檻後 acquire 與 §3a 複查（同一張核准的 safety）一樣只剩送達臨界區、
+  `escalates_at` 每輪往後推一整個門檻，忙碌的機群永遠等不到放寬。等滿門檻後 acquire 與 §3a 複查（同一張核准的 safety）一樣只剩送達臨界區、
   別人的租約、讀不到狀態會擋。
   被擋的 bot 名字可以點，直接跳過去看它在忙什麼。AGM 看到 `wake:true` 的 `deploy_waiting` 要立刻轉告使用者、請使用者調度，不自己默默等（兩份 persona）；`wake:false` 的使用者在網頁 header／toast 已經看到，AGM 不必再講。
 - 自動部署的專用 checkout 來源必須等於正式 repo 的 `origin` URL；不符或讀不到就告警並停止 fetch、建置與部署。首次 clone 放在同目錄暫存目錄，成功後才移到正式 checkout 路徑；失敗時清掉暫存 clone，不留下會阻塞重試的半成品。正式路徑若已存在但不是 clone，保留原物並告警，不自動刪除。

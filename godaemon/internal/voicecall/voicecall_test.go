@@ -329,6 +329,9 @@ func TestHangUpEndsTheCallAndFreesTheSlot(t *testing.T) {
 	if _, _, no := s.Start(context.Background(), "b2", 0); no == nil || no.Reason != RefuseBusy {
 		t.Fatalf("second call: %+v", no)
 	}
+	if bot, live := s.ActiveCall(); !live || bot != "b1" {
+		t.Fatalf("live call: %q %v", bot, live)
+	}
 	c.EndFrom(l, EndHangup)
 	if end := waitEnd(t, l); end.Reason != EndHangup {
 		t.Fatalf("%+v", end)
@@ -342,6 +345,9 @@ func TestHangUpEndsTheCallAndFreesTheSlot(t *testing.T) {
 	<-c.done
 	if left := s.Phone.(*fakeSwitch).left(); !slices.Equal(left, []string{"b1"}) {
 		t.Fatalf("the bot was not sent back: %v", left)
+	}
+	if bot, live := s.ActiveCall(); live {
+		t.Fatalf("still live after the hangup: %q", bot)
 	}
 	if _, _, no := s.Resume("b1", "call-1"); no == nil || no.Reason != RefuseGone {
 		t.Fatalf("resume after the end: %+v", no)
