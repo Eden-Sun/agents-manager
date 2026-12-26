@@ -95,14 +95,14 @@ it('手機 AGY 與桌機同格：Gemini 兩列加 Claude 兩列，左欄 icon／
   })
 })
 
-it('手機 AGY：週窗標籤不再縮放成 3d／1d，永遠是 7d', async () => {
+it('手機 AGY：週窗隨剩餘時間縮放成 3d／1d', async () => {
   await withPhone(async () => {
     await mountPhone({
       g: { five: quotaWindow(3, 4), week: quotaWindow(84, 60) },
       c: { five: quotaWindow(100, 4), week: quotaWindow(5, 12) },
     })
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-    assert.deepEqual(qLabels(cell), ['5h', '7d', '5h', '7d'], '標籤不隨剩餘時間縮放')
+    assert.deepEqual(qLabels(cell), ['5h', '3d', '5h', '1d'], '週窗低於 3 天改 3d、低於 1 天改 1d')
     const [g5] = gRows(cell)
     assert.ok(g5.classList.contains('bad'), 'G 5h 剩 3% 是 bad')
     assert.equal(g5.querySelector('.q-num')?.textContent, '3%')
@@ -238,15 +238,33 @@ test('方案 A 色票：健康綠、琥珀、紅各有專用色票，被擋不�
   assert.match(styles, /--q-bad:\s*#ff8b78/, '深色紅')
 })
 
-test('方案 A 列欄寬固定：標籤 14px、條 34px、數字 23px（裝得下 100，條上省略 %）右對齊（CSS）', () => {
+test('方案 A 列欄寬由同組共用 subgrid：標籤與數字依內容收窄，條維持 34px／33px，數字左距 3px 右對齊（CSS）', () => {
   const stripCss = readFileSync(new URL('./quotaStrip.css', import.meta.url), 'utf8')
+  const rowsIdx = stripCss.indexOf('.q-rows {')
+  assert.ok(rowsIdx >= 0, '方案 A 組格線規則在')
+  const rowsRule = stripCss.slice(rowsIdx, stripCss.indexOf('}', rowsIdx))
+  assert.match(rowsRule, /grid-template-columns:\s*max-content 34px max-content 1fr/, '同組共用欄寬，條維持 34px')
+  const agyRowsIdx = stripCss.indexOf('.quota-hp.agy .q-rows {')
+  assert.ok(agyRowsIdx >= 0, 'agy 組格線規則在')
+  const agyRowsRule = stripCss.slice(agyRowsIdx, stripCss.indexOf('}', agyRowsIdx))
+  assert.match(agyRowsRule, /grid-template-columns:\s*max-content 33px max-content 1fr/, 'agy 條維持 33px')
   const rowIdx = stripCss.indexOf('.q-row {')
   assert.ok(rowIdx >= 0, '方案 A 列規則在')
   const rowRule = stripCss.slice(rowIdx, stripCss.indexOf('}', rowIdx))
-  assert.match(rowRule, /grid-template-columns:\s*14px 34px 23px/, '三欄固定寬')
+  assert.match(rowRule, /grid-template-columns:\s*subgrid/, '同組各列共用欄寬（subgrid）')
+  assert.match(rowRule, /grid-column:\s*1 \/ -1/, '列跨整組欄')
   const numIdx = stripCss.indexOf('.q-num {')
   const numRule = stripCss.slice(numIdx, stripCss.indexOf('}', numIdx))
   assert.match(numRule, /text-align:\s*right/, '數字右對齊')
+  assert.match(numRule, /margin-left:\s*3px/, '條尾到數字首字距 3px')
+  const usedIdx = stripCss.indexOf('.q-usedup {')
+  const usedRule = stripCss.slice(usedIdx, stripCss.indexOf('}', usedIdx))
+  assert.match(usedRule, /grid-column:\s*2 \/ 5/, '用完文字跨條與數字欄且不撐寬數字欄')
+  assert.doesNotMatch(usedRule, /max-width:/, '用完文字不截斷倒數')
+  const mobileCss = readFileSync(new URL('./mobileQuota.css', import.meta.url), 'utf8')
+  assert.match(mobileCss, /\.main-head \.q-rows\s*\{[^}]*grid-template-columns:\s*max-content 24px max-content 1fr/, '手機條維持 24px 並共用欄寬')
+  assert.match(mobileCss, /\.main-head \.quota-hp\.agy \.q-rows\s*\{[^}]*grid-template-columns:\s*max-content 22px max-content 1fr/, '手機 agy 條維持 22px 並共用欄寬')
+  assert.match(mobileCss, /\.main-head \.q-num\s*\{[^}]*margin-left:\s*2px/, '手機條尾到數字首字距 2px')
   const limitCss = readFileSync(new URL('./quotaLimitHit.css', import.meta.url), 'utf8')
   assert.doesNotMatch(limitCss, /\.quota-limit-slot/, '不再有記號槽')
 })

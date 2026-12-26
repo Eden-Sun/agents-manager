@@ -318,3 +318,71 @@ type heldTasks struct{}
 func (heldTasks) PortMode() ports.Mode                              { return ports.ModeReplay }
 func (heldTasks) Go(context.Context, string, func(context.Context)) {}
 func (heldTasks) Wait()                                             {}
+
+func TestArtifactWatcherIsExcludedWhileOtherMonitorsAndShellsStillCount(t *testing.T) {
+	watcher := map[string]any{
+		"description": "live updates for artifact https://claude.ai/artifact/XXXX (re-armed on session resume)",
+		"id":          "s5qw612go",
+		"status":      "running",
+		"type":        "monitor",
+	}
+	shell := map[string]any{
+		"id":          "sh1",
+		"type":        "shell",
+		"status":      "running",
+		"description": "run tests",
+	}
+	normalMonitor := map[string]any{
+		"id":          "m1",
+		"type":        "monitor",
+		"status":      "running",
+		"description": "watch deploy status",
+	}
+	shellSamePrefix := map[string]any{
+		"id":          "sh2",
+		"type":        "shell",
+		"status":      "running",
+		"description": "live updates for artifact https://claude.ai/artifact/XXXX",
+	}
+
+	e := setup(t)
+	e.stop(map[string]any{"background_tasks": []any{watcher}, "session_crons": []any{}})
+	if n, ok := e.known(); !ok || n != 0 {
+		t.Fatalf("only watcher: known = (%d, %v), want (0, true)", n, ok)
+	}
+	if got := e.snaps.HookJobs(e.run.ID); got != 0 {
+		t.Fatalf("only watcher: HookJobs = %d, want 0", got)
+	}
+	v := e.runJSON()
+	if got, ok := v["background_tasks"].([]any); !ok || len(got) != 0 {
+		t.Fatalf("only watcher: background_tasks = %#v, want empty slice", v["background_tasks"])
+	}
+	if v["background_source"] != "hook" {
+		t.Fatalf("only watcher: background_source = %v, want hook", v["background_source"])
+	}
+
+	e.stop(map[string]any{"background_tasks": []any{watcher, shell}, "session_crons": []any{}})
+	if n, ok := e.known(); !ok || n != 1 {
+		t.Fatalf("watcher + shell: known = (%d, %v), want (1, true)", n, ok)
+	}
+	if got := e.snaps.HookJobs(e.run.ID); got != 1 {
+		t.Fatalf("watcher + shell: HookJobs = %d, want 1", got)
+	}
+	tasks, _ := e.snaps.HookDetails(e.run.ID)
+	if list := tasks.([]any); len(list) != 1 || list[0].(map[string]any)["id"] != "sh1" {
+		t.Fatalf("watcher + shell: HookDetails = %#v, want only sh1", list)
+	}
+
+	e.stop(map[string]any{"background_tasks": []any{normalMonitor}, "session_crons": []any{}})
+	if n, ok := e.known(); !ok || n != 1 {
+		t.Fatalf("normal monitor: known = (%d, %v), want (1, true)", n, ok)
+	}
+	if got := e.snaps.HookJobs(e.run.ID); got != 1 {
+		t.Fatalf("normal monitor: HookJobs = %d, want 1", got)
+	}
+
+	r, ok := Parse(map[string]any{"background_tasks": []any{shellSamePrefix}})
+	if !ok || len(r.Tasks) != 1 || r.Tasks[0].ID != "sh2" {
+		t.Fatalf("non-monitor with prefix must stay: %+v %v", r, ok)
+	}
+}

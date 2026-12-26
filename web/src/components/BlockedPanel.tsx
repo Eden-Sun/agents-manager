@@ -1,6 +1,7 @@
 import { useT } from "../lib/i18n"
 import { useCodexTerminalFooter } from '../hooks/useCodexTerminalFooter'
 import { useRef, useState } from 'react'
+import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useChoiceMenu } from '../hooks/useChoiceMenu'
 import { usePendingQuestion } from '../hooks/usePendingQuestion'
 import { pendingAtOnScreen, questionVisibleOnScreen } from '../lib/pendingQuestion'
@@ -41,6 +42,8 @@ export function BlockedPanel({
   const showPending = pending.length > 0 && !questionVisibleOnScreen(pending, menu?.question)
   const pendingAt = pendingAtOnScreen(pending, menu)
   const [extras, setExtras] = useState(false)
+  const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY)
+  const [trSlot, setTrSlot] = useState<HTMLSpanElement | null>(null)
   const body = err
     ? t('讀取終端失敗：{err}', { err })
     : (snap ? terminal.body : (paused ? t('（全畫面終端開著，這裡暫停更新）') : t('讀取中…')))
@@ -75,6 +78,7 @@ export function BlockedPanel({
             )}
           </span>
         )}
+        {landscape ? <span className="blocked-head-tr" ref={setTrSlot} /> : null}
         {onExpand ? (
           <button type="button" className="mini-btn" title={t("展開整個 herdr 畫面")} onClick={onExpand}>
             {t('展開全畫面')}
@@ -90,7 +94,7 @@ export function BlockedPanel({
       {menu && !paused ? (
         <>
           {surveyDraftAllowed(isSurvey(menu)) ? (
-            <BlockedDraft botId={botId} menu={menu} runId={snap?.run_id} onAnswered={refresh} />
+            <BlockedDraft botId={botId} menu={menu} runId={snap?.run_id} onAnswered={refresh} trHost={landscape ? trSlot : null} />
           ) : (
             <BlockedChoices
               botId={botId}
@@ -98,6 +102,7 @@ export function BlockedPanel({
               runId={snap?.run_id}
               onAnswered={refresh}
               pendingAt={pendingAt}
+              trHost={landscape ? trSlot : null}
             />
           )}
           {showPending ? <PendingQuestionCard questions={pending} current={pendingAt?.at ?? -1} /> : null}

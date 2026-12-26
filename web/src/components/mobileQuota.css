@@ -48,26 +48,26 @@
     gap: 3px;
   }
 
+  .main-head .quota-hp.agy .q-cell-body {
+    gap: 2px;
+  }
+
   .main-head .q-claude {
     gap: 2px;
   }
 
   .main-head .q-rows {
-    gap: 2px;
+    grid-template-columns: max-content 24px max-content 1fr;
+    row-gap: 2px;
+    column-gap: 0;
   }
 
   .main-head .q-rows:has(> :nth-child(3)) {
-    gap: 1px;
+    row-gap: 1px;
   }
 
-  .main-head .q-row {
-    grid-template-columns: 12px 24px 20px;
-    gap: 2px;
-  }
-
-  .main-head .quota-hp.agy .q-row {
-    grid-template-columns: 11px 22px 19px;
-    gap: 2px;
+  .main-head .quota-hp.agy .q-rows {
+    grid-template-columns: max-content 22px max-content 1fr;
   }
 
   .main-head .q-track {
@@ -75,10 +75,16 @@
   }
 
   .main-head .q-win {
+    margin-right: 2px;
     font-size: 10px;
   }
 
+  .main-head .quota-hp.agy .q-win {
+    margin-right: 1px;
+  }
+
   .main-head .q-num {
+    margin-left: 2px;
     font-size: 10.5px;
   }
 
@@ -88,10 +94,5 @@
 
   .main-head .q-usedup {
     font-size: 10px;
-  }
-
-  .main-head .q-row:has(> .q-usedup) {
-    grid-template-columns: 10px minmax(46px, 56px);
-    gap: 2px;
   }
 }
