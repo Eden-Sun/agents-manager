@@ -131,6 +131,16 @@ test('mobile 2 rapid taps captures, draws boxes, undoes, and saves to shelf', as
 
   const overlay = document.querySelector('.mshot-overlay')
   assert.ok(overlay, 'overlay must open after 2 rapid taps')
+  assert.ok(document.querySelector('.mshot-crop-frame'), 'frame is drawn at full crop in the default crop mode')
+  const defaultCropBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.mshot-btn')).find((b) => b.textContent === '裁切')!
+  assert.equal(defaultCropBtn.getAttribute('aria-pressed'), 'true', 'crop is the default mode')
+  assert.equal(document.querySelectorAll('[data-crop-handle]').length, 8, 'all handles render at full crop')
+  const boxModeBtn0 = Array.from(document.querySelectorAll<HTMLButtonElement>('.mshot-btn')).find((b) => b.textContent === '畫框')!
+  await act(async () => {
+    boxModeBtn0.click()
+  })
+  assert.equal(document.querySelector('.mshot-crop-frame'), null, 'box mode at full crop draws no frame')
+  assert.equal(document.querySelectorAll('[data-crop-handle]').length, 0, 'box mode draws no handles')
 
   const stage = document.querySelector<HTMLDivElement>('.mshot-stage')!
   stage.getBoundingClientRect = () =>
@@ -165,6 +175,7 @@ test('mobile 2 rapid taps captures, draws boxes, undoes, and saves to shelf', as
     cropModeBtn.click()
   })
   assert.ok(document.querySelector('[data-crop-handle="nw"]'), 'crop handles render in crop mode')
+  assert.ok(document.querySelector('.mshot-crop-frame'), 'box-mode crop frame remains visible in crop mode')
 
   await act(async () => {
     stage.dispatchEvent(ptr('pointerdown', 0, 0, 4))
@@ -189,4 +200,96 @@ test('mobile 2 rapid taps captures, draws boxes, undoes, and saves to shelf', as
   assert.equal(Math.round(rc.w * 100), 80)
   assert.equal(useShelf.getState().items.length, 1)
   assert.equal(useShelf.getState().items[0].name, 'screenshot-test.jpg')
+})
+
+async function openEditor() {
+  await mount(
+    <MobileScreenshot
+      capture={async () => fakeCanvas()}
+      render={async (_src, _boxes, crop) => {
+        ;(globalThis as unknown as { __shotCrop?: CropRect }).__shotCrop = crop
+        return new File([new Uint8Array([137, 80, 78, 71])], 'screenshot-test.jpg', { type: 'image/jpeg' })
+      }}
+    />,
+  )
+  await act(async () => {
+    document.body.dispatchEvent(ptr('pointerdown', 120, 220))
+    document.body.dispatchEvent(ptr('pointerup', 120, 220))
+    document.body.dispatchEvent(ptr('pointerdown', 120, 220))
+    document.body.dispatchEvent(ptr('pointerup', 120, 220))
+  })
+  const stage = document.querySelector<HTMLDivElement>('.mshot-stage')!
+  stage.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 200, height: 400, right: 200, bottom: 400, x: 0, y: 0, toJSON: () => ({}) })
+  return stage
+}
+
+const btnByText = (text: string) =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>('.mshot-btn')).find((b) => b.textContent === text)!
+
+test('every capture opens in crop mode with the frame at full crop, and the hint follows the mode', async () => {
+  mockMedia(true)
+  const stage = await openEditor()
+  assert.ok(stage)
+  assert.equal(document.querySelector('.mshot-hint')?.textContent, '拖曳邊角裁切')
+  assert.equal(btnByText('裁切').getAttribute('aria-pressed'), 'true')
+  assert.ok(document.querySelector('.mshot-crop-frame'), 'frame drawn even at full crop')
+  assert.equal(document.querySelectorAll('[data-crop-handle]').length, 8)
+  await act(async () => {
+    btnByText('畫框').click()
+  })
+  assert.equal(document.querySelector('.mshot-hint')?.textContent, '拖曳畫面畫框標記')
+  assert.equal(document.querySelector('.mshot-crop-frame'), null, 'box mode at full crop has no frame')
+  await act(async () => {
+    btnByText('裁切').click()
+  })
+  assert.equal(document.querySelector('.mshot-hint')?.textContent, '拖曳邊角裁切')
+  await act(async () => {
+    btnByText('取消').click()
+  })
+  assert.equal(document.querySelector('.mshot-overlay'), null)
+  await act(async () => {
+    document.body.dispatchEvent(ptr('pointerdown', 120, 220))
+    document.body.dispatchEvent(ptr('pointerup', 120, 220))
+    document.body.dispatchEvent(ptr('pointerdown', 120, 220))
+    document.body.dispatchEvent(ptr('pointerup', 120, 220))
+  })
+  assert.ok(document.querySelector('.mshot-overlay'), 'second capture reopened')
+  assert.equal(btnByText('裁切').getAttribute('aria-pressed'), 'true', 'second capture also defaults to crop')
+  assert.ok(document.querySelector('.mshot-crop-frame'))
+})
+
+test('a small crop hides the side bars but keeps corners grabbable', async () => {
+  mockMedia(true)
+  const stage = await openEditor()
+  await act(async () => {
+    stage.dispatchEvent(ptr('pointerdown', 0, 0, 5))
+    stage.dispatchEvent(ptr('pointermove', 184, 368, 5))
+    stage.dispatchEvent(ptr('pointerup', 184, 368, 5))
+  })
+  assert.equal(document.querySelector('[data-crop-handle="n"]'), null, 'top side bar hidden on a short side')
+  assert.equal(document.querySelector('[data-crop-handle="s"]'), null)
+  assert.equal(document.querySelector('[data-crop-handle="e"]'), null)
+  assert.equal(document.querySelector('[data-crop-handle="w"]'), null)
+  assert.ok(document.querySelector('[data-crop-handle="nw"]'), 'corners stay')
+  assert.ok(document.querySelector('[data-crop-handle="se"]'))
+  await act(async () => {
+    stage.dispatchEvent(ptr('pointerdown', 184, 368, 6))
+    stage.dispatchEvent(ptr('pointermove', 100, 200, 6))
+    stage.dispatchEvent(ptr('pointerup', 100, 200, 6))
+  })
+  const frame = document.querySelector<HTMLDivElement>('.mshot-crop-frame')!
+  assert.ok(Math.abs(parseFloat(frame.style.width) - 50) < 0.01, 'corner still draggable after sides are hidden')
+})
+
+test('saving without touching anything keeps the full picture', async () => {
+  mockMedia(true)
+  await openEditor()
+  const g = globalThis as unknown as { __shotCrop?: CropRect }
+  delete g.__shotCrop
+  await act(async () => {
+    btnByText('放進暫存區').click()
+  })
+  await act(async () => {})
+  assert.deepEqual(g.__shotCrop, { x: 0, y: 0, w: 1, h: 1 })
 })
