@@ -2,13 +2,11 @@ package voicecall
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 )
 
 const (
 	StateConnecting = "connecting"
-	StateSwitching  = "switching"
 	StateListening  = "listening"
 	StateThinking   = "thinking"
 	StateSpeaking   = "speaking"
@@ -20,8 +18,6 @@ const (
 	endedLines   = 10
 )
 
-var otherModeRe = regexp.MustCompile(`^\S{1,3} (bypass permissions|auto mode|accept edits|plan mode|don['’]t ask) on\b`)
-
 var endedRe = regexp.MustCompile(`(Call ended( after| because|\.)|Claude's safeguards ended the call\.).*`)
 
 var callLineRe = regexp.MustCompile(`^\S{1,2} Call( muted)? · (.+)$`)
@@ -30,6 +26,7 @@ type screenCall struct {
 	shown bool
 	muted bool
 	state string
+	text  string
 }
 
 func screenLines(screen string) []string {
@@ -56,14 +53,10 @@ func readCall(screen string) screenCall {
 		default:
 			word = StateUnknown
 		}
-		return screenCall{shown: true, muted: m[1] != "", state: word}
+		text, _, _ := strings.Cut(lines[i], " · ctrl+")
+		return screenCall{shown: true, muted: m[1] != "", state: word, text: clip(text)}
 	}
 	return screenCall{}
-}
-
-func leftManual(screen string) bool {
-	lines := screenLines(screen)
-	return slices.ContainsFunc(lines[max(0, len(lines)-footerLines):], otherModeRe.MatchString)
 }
 
 func composerHoldsStart(screen string) bool {
@@ -76,21 +69,25 @@ func composerHoldsStart(screen string) bool {
 	return false
 }
 
-func startAnswer(screen string) string {
+type startEcho struct {
+	count  int
+	answer string
+}
+
+func startAnswer(screen string) startEcho {
 	lines := screenLines(screen)
-	for i := len(lines) - 1; i >= 0; i-- {
-		rest, ok := strings.CutPrefix(lines[i], "❯")
-		if !ok || strings.TrimSpace(rest) != startCommand {
+	var out startEcho
+	for i, l := range lines {
+		rest, ok := strings.CutPrefix(l, "❯")
+		if !ok || strings.TrimSpace(rest) != startCommand || i+1 >= len(lines) {
 			continue
 		}
-		if i+1 < len(lines) {
-			if text, ok := strings.CutPrefix(lines[i+1], "⎿"); ok {
-				return clip(strings.TrimSpace(text))
-			}
+		if text, ok := strings.CutPrefix(lines[i+1], "⎿"); ok {
+			out.count++
+			out.answer = clip(strings.TrimSpace(text))
 		}
-		return ""
 	}
-	return ""
+	return out
 }
 
 func endedText(screen string) string {

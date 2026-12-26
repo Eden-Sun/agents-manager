@@ -22,7 +22,6 @@ type Runtime struct {
 	Voice     *voice.Service
 	Speech    *speech.Service
 	Calls     *voicecall.Service
-	Phone     *voicecall.Phone
 	OriginOK  func(host string, origins []string) bool
 }
 
@@ -44,7 +43,6 @@ func init() {
 	route("/api/pending-questions/translate", postQuestions)
 	route("/api/bots/{id}/voice/transcriptions", postTranscription)
 	route("/api/messages/{id}/speech", postSpeech)
-	route("/api/bots/{id}/voice/phone/leave", postLeavePhone)
 	deps.RouteStream("/api/bots/{id}/voice/live", group, http.HandlerFunc(voiceLive))
 	deps.RouteStream("/api/bots/{id}/voice/call", group, http.HandlerFunc(voiceCall))
 }

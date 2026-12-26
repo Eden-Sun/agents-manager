@@ -17,7 +17,7 @@ import (
 type options struct {
 	forRestart                bool
 	onlyIfIdle                bool
-	jobs                      ports.JobsRule
+	refuseBackgroundJobs      bool
 	fence                     *ports.HostFence
 	promoteRun, promoteIntent string
 }
@@ -52,8 +52,8 @@ func (s *Service) StopForRestartLocked(ctx context.Context, guard ports.BotLockG
 	return s.stopLocked(ctx, guard, options{forRestart: true, fence: fence})
 }
 
-func (s *Service) StopForRestartIfIdleLocked(ctx context.Context, guard ports.BotLockGuard, jobs ports.JobsRule, fence *ports.HostFence) (bool, error) {
-	return s.stopLocked(ctx, guard, options{forRestart: true, onlyIfIdle: true, jobs: jobs, fence: fence})
+func (s *Service) StopForRestartIfIdleLocked(ctx context.Context, guard ports.BotLockGuard, refuseBackgroundJobs bool, fence *ports.HostFence) (bool, error) {
+	return s.stopLocked(ctx, guard, options{forRestart: true, onlyIfIdle: true, refuseBackgroundJobs: refuseBackgroundJobs, fence: fence})
 }
 
 func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o options) (bool, error) {
@@ -74,9 +74,6 @@ func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o op
 	}
 	if kinds.IsAPI(bot.Kind) {
 		return s.stopAPIBot(ctx, *bot, o)
-	}
-	if o.onlyIfIdle && !o.forRestart && s.d.OnPhone != nil && s.d.OnPhone(botID) {
-		return false, conflict("not_idle", map[string]any{"bot_id": botID, "busy": "phone_mode"})
 	}
 	run, err := s.activeRun(ctx, botID)
 	if err != nil {
@@ -118,12 +115,12 @@ func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o op
 	s.race("stop_before_stopping", botID)
 
 	agySleep := o.onlyIfIdle && !o.forRestart && bot.Kind == "agy"
-	if o.onlyIfIdle && (o.jobs.Refuse || agySleep) {
+	if o.onlyIfIdle && (o.refuseBackgroundJobs || agySleep) {
 		read := s.d.Runtime.RefreshBackgroundJobs(ctx, *run, bot.Kind)
 		if agySleep && !read {
 			return false, conflict("not_idle", map[string]any{"bot_id": botID, "busy": "background_jobs_unreadable"})
 		}
-		if err := s.refuseBackgroundJobs(o.jobs, read, botID, run.ID); err != nil {
+		if err := s.refuseBackgroundJobs(botID, run.ID); err != nil {
 			return false, err
 		}
 	}
@@ -173,17 +170,11 @@ func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o op
 	return s.recordStopped(ctx, *bot, *run, host, o.forRestart)
 }
 
-func (s *Service) refuseBackgroundJobs(jobs ports.JobsRule, read bool, bot ports.BotID, run ports.RunID) error {
-	jobs.Refuse = true
-	n, known := s.d.Runtime.BackgroundJobsCount(run)
-	switch busy := jobs.Busy(read, n, known); busy {
-	case "":
-		return nil
-	case "background_jobs":
-		return conflict("not_idle", map[string]any{"bot_id": bot, "busy": busy, "background_jobs": n})
-	default:
-		return conflict("not_idle", map[string]any{"bot_id": bot, "busy": busy})
+func (s *Service) refuseBackgroundJobs(bot ports.BotID, run ports.RunID) error {
+	if n, ok := s.d.Runtime.BackgroundJobsCount(run); ok && n > 0 {
+		return conflict("not_idle", map[string]any{"bot_id": bot, "busy": "background_jobs", "background_jobs": n})
 	}
+	return nil
 }
 
 func (s *Service) afterBegin(ctx context.Context, bot ports.BotID, run ports.RunID, onlyIfIdle bool, moved runstate.Moved, withdrawn []Withdrawn) (bool, bool, error) {

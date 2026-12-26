@@ -9,12 +9,11 @@ import (
 type Holds struct {
 	mu      sync.Mutex
 	counts  map[string]uint32
-	phone   map[string]bool
 	adopted map[string]*Hold
 }
 
 func NewHolds() *Holds {
-	return &Holds{counts: map[string]uint32{}, phone: map[string]bool{}, adopted: map[string]*Hold{}}
+	return &Holds{counts: map[string]uint32{}, adopted: map[string]*Hold{}}
 }
 
 type Hold struct {
@@ -45,36 +44,6 @@ func (x *Hold) Release() {
 			}
 		}
 	})
-}
-
-func (h *Holds) SetPhone(bot string, held, canStart bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if held {
-		h.phone[bot] = canStart
-	} else {
-		delete(h.phone, bot)
-	}
-}
-
-func (h *Holds) OnPhone(bot string) bool {
-	if h == nil {
-		return false
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	_, held := h.phone[bot]
-	return held
-}
-
-func (h *Holds) PhoneBlocksStart(bot string) bool {
-	if h == nil {
-		return false
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	canStart, held := h.phone[bot]
-	return held && !canStart
 }
 
 func (h *Holds) InProgress(bot string) bool {

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestAChildNeverInheritsTheVoiceLoginOrTheCallAudio(t *testing.T) {
+func TestAChildPaneIsNeverGivenTheCallAudio(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("herdr shim uses POSIX shell")
 	}
@@ -42,7 +42,7 @@ func TestAChildNeverInheritsTheVoiceLoginOrTheCallAudio(t *testing.T) {
 		cmd.Env = []string{
 			"PATH=/usr/bin:/bin", "HOME=" + root, "AM_BOT_ID=fakebot", "AM_BOT_TOKEN=faketoken", "AM_AGENT_NAME=parent", "AM_KIND=claude",
 			"AM_DAEMON_URL=" + stub.URL, "AM_REAL_HERDR=" + fake, "HERDR_PANE_ID=p0", "CLAUDE_CONFIG_DIR=" + root + "/.claude-own",
-			"CLAUDE_SECURESTORAGE_CONFIG_DIR=/voice-login", "ALSA_CONFIG_PATH=/call-audio",
+			"ALSA_CONFIG_PATH=/call-audio",
 		}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -53,7 +53,7 @@ func TestAChildNeverInheritsTheVoiceLoginOrTheCallAudio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(data); !strings.Contains(got, ".claude-own") || strings.Contains(got, "voice-login") || strings.Contains(got, "call-audio") {
+	if got := string(data); !strings.Contains(got, ".claude-own") || strings.Contains(got, "call-audio") {
 		t.Fatalf("%s", got)
 	}
 }

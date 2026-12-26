@@ -16,7 +16,7 @@ import (
 
 const RestartIntentTTLSecs int64 = 15 * 60
 
-func (s *Service) busyReasonLocked(ctx context.Context, botID ports.BotID, jobs ports.JobsRule) (*string, error) {
+func (s *Service) busyReasonLocked(ctx context.Context, botID ports.BotID, refuseBackgroundJobs bool) (*string, error) {
 	run, err := activeRun(ctx, s, botID)
 	if err != nil {
 		return nil, up(err)
@@ -48,18 +48,15 @@ func (s *Service) busyReasonLocked(ctx context.Context, botID ports.BotID, jobs 
 	if why != "" {
 		return &why, nil
 	}
-	if jobs.Refuse {
+	if refuseBackgroundJobs {
 		bot, err := fetchBot(ctx, s, botID)
 		if err != nil {
 			return nil, up(err)
 		}
 		if bot != nil {
-			read := s.d.Jobs.Refresh(ctx, *run, bot.Kind)
-			n, known := s.d.Jobs.Known(run.ID)
-			if why = jobs.Busy(read, n, known); why == "background_jobs" {
+			s.d.Jobs.Refresh(ctx, *run, bot.Kind)
+			if n, ok := s.d.Jobs.Known(run.ID); ok && n > 0 {
 				why = fmt.Sprintf("background_jobs:%d", n)
-			}
-			if why != "" {
 				return &why, nil
 			}
 		}
@@ -147,9 +144,6 @@ func (s *Service) restartWithAuthority(ctx context.Context, botID ports.BotID, o
 	if err := lcaux.RefuseDefaultSession(*bot); err != nil {
 		return "", err
 	}
-	if opts.RequireIdle && opts.Phone == nil && !opts.PhoneReturn && s.d.OnPhone != nil && s.d.OnPhone(botID) {
-		return "", notIdle(botID, "phone_mode")
-	}
 	if opts.ExpectedRestartRun != nil {
 		expected := *opts.ExpectedRestartRun
 		run, err := activeRun(ctx, s, botID)
@@ -160,9 +154,6 @@ func (s *Service) restartWithAuthority(ctx context.Context, botID ports.BotID, o
 			return "", conflict("restart_run_changed", map[string]any{"expected_run_id": expected})
 		}
 		sid := str(run.NativeSessionID)
-		if strings.TrimSpace(sid) == "" && opts.PhoneReturn {
-			sid = str(opts.ResumeSession)
-		}
 		if strings.TrimSpace(sid) == "" {
 			return "", cannotResume(botID, "no_session_id")
 		}
@@ -172,7 +163,7 @@ func (s *Service) restartWithAuthority(ctx context.Context, botID ports.BotID, o
 		return "", conflict("child_restarts_in_pane", map[string]any{"bot_id": botID, "message": "子 agent 的 pane 是父 agent 開的，daemon 不能 stop + start：由父 bot 用 herdr 重開。"})
 	}
 	if opts.RequireIdle {
-		why, err := s.busyReasonLocked(ctx, botID, opts.JobsRule())
+		why, err := s.busyReasonLocked(ctx, botID, opts.RefuseBackgroundJobs)
 		if err != nil {
 			return "", err
 		}
@@ -263,7 +254,7 @@ func (s *Service) restartStopAndStart(ctx context.Context, guard ports.BotLockGu
 	var stopped bool
 	var err error
 	if opts.RequireIdle {
-		stopped, err = s.d.Stopper.StopForRestartIfIdleLocked(ctx, guard, opts.JobsRule(), fence)
+		stopped, err = s.d.Stopper.StopForRestartIfIdleLocked(ctx, guard, opts.RefuseBackgroundJobs, fence)
 	} else {
 		stopped, err = s.d.Stopper.StopForRestartLocked(ctx, guard, fence)
 	}
@@ -273,7 +264,7 @@ func (s *Service) restartStopAndStart(ctx context.Context, guard ports.BotLockGu
 		return "", conflict("restart_run_changed", map[string]any{"expected_run_id": *opts.ExpectedRestartRun})
 	case err != nil && errors.As(err, &lc) && lc.Kind == ports.LcConflict && lc.Body["reason"] == "no_longer_idle":
 		why := "working"
-		if w, werr := s.busyReasonLocked(ctx, botID, opts.JobsRule()); werr == nil && w != nil {
+		if w, werr := s.busyReasonLocked(ctx, botID, opts.RefuseBackgroundJobs); werr == nil && w != nil {
 			why = *w
 		}
 		return "", notIdle(botID, why)

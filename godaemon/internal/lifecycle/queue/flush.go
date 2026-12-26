@@ -104,9 +104,6 @@ type flushPass struct {
 }
 
 func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
-	if s.d.OnPhone != nil && s.d.OnPhone(botID) {
-		return nil
-	}
 	endTyping := func() {}
 	defer func() { endTyping() }()
 	p := &flushPass{bot: botID}

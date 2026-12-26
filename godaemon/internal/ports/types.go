@@ -208,41 +208,6 @@ type StartOpts struct {
 	ResumeSession        *string `json:"resume_session"`
 	ExpectedRestartRun   *string `json:"expected_restart_run,omitempty"`
 	RequireEmptyComposer bool    `json:"require_empty_composer,omitempty"`
-
-	Phone       *PhoneLaunch `json:"-"`
-	PhoneReturn bool         `json:"-"`
-}
-
-type PhoneLaunch struct {
-	Env       map[string]string
-	StopJobs  uint32
-	Launching func(run RunID) error
-}
-
-type JobsRule struct {
-	Refuse   bool
-	MustRead bool
-	Allowed  uint32
-}
-
-func (o StartOpts) JobsRule() JobsRule {
-	rule := JobsRule{Refuse: o.RefuseBackgroundJobs}
-	if o.Phone != nil {
-		rule.MustRead, rule.Allowed = true, o.Phone.StopJobs
-	}
-	return rule
-}
-
-func (r JobsRule) Busy(read bool, n uint32, known bool) string {
-	switch {
-	case !r.Refuse:
-		return ""
-	case r.MustRead && (!read || !known):
-		return "background_jobs_unreadable"
-	case known && n > r.Allowed:
-		return "background_jobs"
-	}
-	return ""
 }
 
 type QueueClass string

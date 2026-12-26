@@ -34,8 +34,6 @@ type MarkerDeps struct {
 	Clock  ports.Clock
 	Quotas QuotaAccess
 	Host   LimitHost
-
-	OnPhone func(bot string) bool
 }
 
 type Marker struct {
@@ -158,7 +156,7 @@ func (s *Marker) botHost(ctx context.Context, bot ports.BotID) (string, error) {
 }
 
 func (s *Marker) MarkClaudeLimitHit(ctx context.Context, bot db.Bot, line string) error {
-	if bot.Kind != "claude" || (s.d.OnPhone != nil && s.d.OnPhone(bot.ID)) {
+	if bot.Kind != "claude" {
 		return nil
 	}
 	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {

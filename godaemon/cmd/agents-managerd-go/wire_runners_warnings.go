@@ -9,7 +9,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexwarnings"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 const warningsPageLines = 120
@@ -89,18 +88,11 @@ func (c *core) warningsLock(botID string) func() (func(), bool) {
 	}
 }
 
-func (c *core) phoneHolds(botID string) bool {
-	return c.phone != nil && c.phone.View(botID, nil)["mode"] != voicecall.PhoneOff
-}
-
 func (c *core) closeCodexWarnings(ctx context.Context, botID, runID string) {
 	err := c.lcPoll.warnings.Recover(ctx, runID, codexwarnings.Session{
 		TryLock: c.warningsLock(botID),
 		Target: func(ctx context.Context) (codexwarnings.Pane, bool) {
 			var run *db.Run
-			if c.phoneHolds(botID) {
-				return nil, false
-			}
 			if err := c.store.Read(func(q db.CoreConn) (err error) {
 				run, err = db.ActiveRun(ctx, q, botID)
 				return err
@@ -122,9 +114,6 @@ func (c *core) readCodexWarnings(ctx context.Context, botID, runID string) {
 	err := c.lcPoll.warnings.Run(ctx, runID, codexwarnings.Session{
 		TryLock: c.warningsLock(botID),
 		Target: func(ctx context.Context) (codexwarnings.Pane, bool) {
-			if c.phoneHolds(botID) {
-				return nil, false
-			}
 			busy := true
 			if err := c.store.Read(func(q db.CoreConn) (err error) {
 				if run, err = db.ActiveRun(ctx, q, botID); err != nil || run == nil {

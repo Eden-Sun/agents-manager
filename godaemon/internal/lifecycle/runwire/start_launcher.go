@@ -21,10 +21,11 @@ type LauncherSources struct {
 	Identities    func(ctx context.Context, host string) ([]tools.Identity, error)
 	Models        func(ctx context.Context, host, kind string, identity *string, refresh bool) (map[string]any, error)
 	StartupDigest func(ctx context.Context, projectID, botID string) (string, bool, error)
+	CallEnv       func(bot db.Bot, host string) map[string]string
 }
 
 func (r *Run) StartLauncher(src *LauncherSources) start.Launcher {
-	return start.ServiceLauncher{S: r.Start, Deps: start.SetupLauncherDeps{Deps: r.Setup, Extras: launcherExtras{r: r, src: src}}}
+	return start.ServiceLauncher{S: r.Start, Deps: start.SetupLauncherDeps{Deps: r.Setup, Extras: launcherExtras{r: r, src: src}}, CallEnv: src.CallEnv}
 }
 
 type launcherExtras struct {

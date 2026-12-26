@@ -888,24 +888,6 @@ func TestDispatchDeadlineAfterTypingDoesNotRetypeOnRetry(t *testing.T) {
 	eq(t, len(e.client.texts), 1, e.client.texts)
 }
 
-func TestAPromptForABotInPhoneModeWaitsOrIsRefused(t *testing.T) {
-	e := newOrchEnv(t, "claude")
-	e.o.d.OnPhone = func(string) bool { return true }
-	out, err := e.o.PromptFromAPIQueueIfBusy(bg(), "b", "later", "phone-1", nil, TrustedRelay(nil), false, nil)
-	if err != nil || out.Delivery != "queued" {
-		t.Fatalf("%+v %v", out, err)
-	}
-	run := "r"
-	_, err = e.o.inner(bg(), PromptRequest{BotID: "b", Text: "now", ClientRequestID: "phone-2", Relay: TrustedRelay(nil), ExpectedRun: &run}, nil)
-	eq(t, conflictReason(t, err), "phone_mode")
-	bot, err := readBot(bg(), e.store, "b")
-	if err != nil || bot == nil {
-		t.Fatal(err)
-	}
-	_, err = e.o.sendQueuedTurnNowLocked(bg(), nil, *bot, out.TurnID, run)
-	eq(t, conflictReason(t, err), "phone_mode")
-}
-
 func TestAPlainSendGoesBehindTheMessagesThatAreWaiting(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

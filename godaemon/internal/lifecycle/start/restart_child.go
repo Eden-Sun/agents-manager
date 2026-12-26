@@ -31,7 +31,7 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 	}
 	defer guard.Unlock()
 	if requireIdle {
-		why, err := s.busyReasonLocked(ctx, botID, ports.JobsRule{})
+		why, err := s.busyReasonLocked(ctx, botID, false)
 		if err != nil {
 			return "", err
 		}
@@ -100,7 +100,7 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 		s.notify(ctx, botID)
 		if requireIdle {
 			why := "working"
-			if w, werr := s.busyReasonLocked(ctx, botID, ports.JobsRule{}); werr == nil && w != nil {
+			if w, werr := s.busyReasonLocked(ctx, botID, false); werr == nil && w != nil {
 				why = *w
 			}
 			return "", notIdle(botID, why)

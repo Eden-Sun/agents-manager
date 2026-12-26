@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
@@ -23,32 +22,21 @@ type voiceCallBots struct{ c *core }
 
 var _ voicecall.Bots = voiceCallBots{}
 
-func (c *core) wireVoiceCalls(dataDir string) (*voicecall.Service, *voicecall.Phone) {
+func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	audio := voicecall.NewALSA(dataDir)
-	host := &phoneHost{c: c, audio: audio, audioReady: audio.Ready, env: voicecall.PhoneEnv(dataDir, voiceLoginDir())}
-	phone := voicecall.NewPhone(dataDir, host)
-	c.phone, c.phoneHost = phone, host
-	svc := &voicecall.Service{Bots: voiceCallBots{c}, Phone: phone, Audio: audio, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready}
+	c.callHost = host
+	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: audio, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
 	c.calls = svc
-	if c.opts.live {
-		c.recover = append(c.recover, step{order: phoneLoadOrder, name: phoneLoadStep, run: func(context.Context) error {
-			phone.Load()
-			return nil
-		}})
-	}
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {
 		if c.opts.live {
 			c.recoverVoiceCall(ctx, svc, audio)
-			go func() {
-				defer gosafe.Recover("phone readiness")
-				host.watchReady(ctx)
-			}()
-			phone.Run(ctx)
+			voicecall.NewLegacy(dataDir, host).Restore(ctx)
 		}
 		<-ctx.Done()
 		svc.Shutdown(voiceCallShutdownWait)
 	}})
-	return svc, phone
+	return svc
 }
 
 func (c *core) recoverVoiceCall(ctx context.Context, svc *voicecall.Service, audio *voicecall.ALSA) {
@@ -79,27 +67,12 @@ func (c *core) recoverVoiceCall(ctx context.Context, svc *voicecall.Service, aud
 	}
 }
 
-func (b voiceCallBots) load(ctx context.Context, id string) (bot *db.Bot, run *db.Run, host string, err error) {
-	err = b.c.store.Read(func(q db.CoreConn) (err error) {
-		if bot, err = db.Fetch[db.Bot](ctx, q, id); err != nil || bot == nil || bot.DeletedAt != nil {
-			bot = nil
-			return err
-		}
-		if run, err = db.ActiveRun(ctx, q, id); err != nil {
-			return err
-		}
-		host, err = db.BotHost(ctx, q, id)
-		return err
-	})
-	return bot, run, host, err
-}
-
 func (b voiceCallBots) Bot(ctx context.Context, id string) (voicecall.Bot, error) {
-	bot, run, host, err := b.load(ctx, id)
+	bot, project, run, shared, err := b.c.callHost.load(ctx, id)
 	if err != nil || bot == nil {
 		return voicecall.Bot{}, err
 	}
-	out := voicecall.Bot{Tools: b.c.voiceCallTools(*bot, host)}
+	out := voicecall.Bot{Supported: b.c.callHost.supported(*bot, project.Host, shared), Tools: b.c.voiceCallTools(*bot, project.Host)}
 	if run != nil {
 		out.RunID, out.Running, out.Blocked = run.ID, run.State == "running" && run.PaneID != nil, run.AgentStatus == "blocked"
 	}
@@ -115,7 +88,7 @@ func (b voiceCallBots) Lock(ctx context.Context, id string) (func(), error) {
 }
 
 func (b voiceCallBots) pane(ctx context.Context, id, runID string) (apiPane, *db.Bot, *db.Run, error) {
-	bot, run, _, err := b.load(ctx, id)
+	bot, _, run, _, err := b.c.callHost.load(ctx, id)
 	if err != nil {
 		return apiPane{}, nil, nil, err
 	}

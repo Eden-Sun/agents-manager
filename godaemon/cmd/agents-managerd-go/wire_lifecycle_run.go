@@ -172,6 +172,12 @@ func (c *core) launcherSources(base *runwire.Base) *runwire.LauncherSources {
 		return cfg.Identities
 	}
 	return &runwire.LauncherSources{
+		CallEnv: func(bot db.Bot, host string) map[string]string {
+			if c.callHost == nil {
+				return nil
+			}
+			return c.callHost.launchEnv(bot, host)
+		},
 		Share: func() admin.PrepareDeps { return c.share.prepare },
 		Identities: func(_ context.Context, host string) ([]tools.Identity, error) {
 			cfg, err := c.hosts.cfg.Get()

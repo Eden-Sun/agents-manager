@@ -15,7 +15,6 @@ import (
 
 const (
 	EnvAudio = "ALSA_CONFIG_PATH"
-	EnvLogin = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 
 	audioDir   = "voice-call"
 	confFile   = "asound.conf"
@@ -27,9 +26,9 @@ const (
 
 func Dir(dataDir string) string { return filepath.Join(dataDir, audioDir) }
 
-func PhoneEnv(dataDir, loginDir string) map[string]string {
-	return map[string]string{EnvAudio: filepath.Join(Dir(dataDir), confFile), EnvLogin: loginDir}
-}
+func ConfPath(dataDir string) string { return filepath.Join(Dir(dataDir), confFile) }
+
+func Embedded() bool { return len(alsaPlugin) != 0 }
 
 type ALSA struct {
 	Dir string

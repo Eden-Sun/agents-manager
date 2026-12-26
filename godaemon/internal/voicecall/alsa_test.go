@@ -14,9 +14,8 @@ func TestPreparedFilesArePrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	conf := a.path(confFile)
-	env := PhoneEnv(filepath.Dir(a.Dir), "/login")
-	if len(env) != 2 || env[EnvAudio] != conf || env[EnvLogin] != "/login" {
-		t.Fatalf("%v", env)
+	if got := ConfPath(filepath.Dir(a.Dir)); got != conf {
+		t.Fatalf("%s", got)
 	}
 	if len(alsaPlugin) == 0 {
 		return

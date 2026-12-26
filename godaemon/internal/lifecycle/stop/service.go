@@ -104,7 +104,6 @@ type Deps struct {
 	Race          func(point, id string)
 	FlushQueued   func(bot ports.BotID)
 	ForgetBlocked func(run ports.RunID, bot ports.BotID)
-	OnPhone       func(bot ports.BotID) bool
 }
 
 type Service struct {

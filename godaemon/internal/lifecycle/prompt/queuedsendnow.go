@@ -107,9 +107,6 @@ func (o *Orchestrator) queuedUserTurn(ctx context.Context, turn string) (*queued
 }
 
 func (o *Orchestrator) sendQueuedTurnNowLocked(ctx context.Context, guard ports.BotLockGuard, bot db.Bot, turn, expectRun string) (ports.PromptOut, error) {
-	if o.onPhone(bot.ID) {
-		return ports.PromptOut{}, phoneRefusal()
-	}
 	queued, err := o.queuedUserTurn(ctx, turn)
 	if err != nil {
 		return ports.PromptOut{}, err

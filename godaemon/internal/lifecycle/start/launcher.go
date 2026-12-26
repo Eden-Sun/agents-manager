@@ -180,8 +180,9 @@ type LauncherDeps interface {
 }
 
 type ServiceLauncher struct {
-	S    *Service
-	Deps LauncherDeps
+	S       *Service
+	Deps    LauncherDeps
+	CallEnv func(bot db.Bot, host string) map[string]string
 }
 
 func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (LaunchPlan, error) {
@@ -189,14 +190,12 @@ func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (Launch
 	if err != nil {
 		return LaunchPlan{}, err
 	}
-	if req.Phone != nil {
-		if env.Restricted != nil {
-			return LaunchPlan{}, conflict("phone_mode_unsupported", map[string]any{"bot_id": req.Bot.ID})
+	if l.CallEnv != nil && env.Restricted == nil {
+		for k, v := range l.CallEnv(req.Bot, req.Host) {
+			if _, set := env.Env[k]; !set {
+				env.Env[k] = v
+			}
 		}
-		for k, v := range req.Phone.Env {
-			env.Env[k] = v
-		}
-		req.Bot.AutoApprove = 0
 	}
 	identityArgs, staged, err := l.S.StartPersona(ctx, l.Deps, req.Bot, req.Project, env.Restricted, env.ShimDir, env.Env, env.Agent, env.AgentMD, env.ChildInstructionsReady)
 	if err != nil {
@@ -205,12 +204,6 @@ func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (Launch
 	args, rev, err := l.S.StartLaunchArgs(ctx, l.Deps, l.Deps, l.Deps, req.Bot, req.Project, req.Host, env.Restricted, env.Env, identityArgs, env.Agent, env.AgentMD, staged)
 	if err != nil {
 		return LaunchPlan{}, err
-	}
-	if req.Phone != nil {
-		args = manualPermissionArgs(args)
-		if err := req.Phone.Launching(req.RunID); err != nil {
-			return LaunchPlan{}, up(err)
-		}
 	}
 	return LaunchPlan{Agent: env.Agent, Restricted: env.Restricted, ShimDir: env.ShimDir, Env: env.Env, Args: args, PolicyRev: &rev}, nil
 }

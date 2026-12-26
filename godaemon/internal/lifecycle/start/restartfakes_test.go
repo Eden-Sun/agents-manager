@@ -16,7 +16,6 @@ import (
 
 type restartWorld struct {
 	jobs         map[ports.RunID]uint32
-	jobsUnread   bool
 	intents      map[string]string
 	intentSeq    int
 	intentErr    error
@@ -40,7 +39,7 @@ func newRestartWorld() *restartWorld {
 	return &restartWorld{jobs: map[ports.RunID]uint32{}, intents: map[string]string{}, shares: map[string]string{}}
 }
 
-func (w *world) Refresh(context.Context, db.Run, string) bool { return !w.rw.jobsUnread }
+func (w *world) Refresh(context.Context, db.Run, string) {}
 func (w *world) Known(run ports.RunID) (uint32, bool) {
 	n, ok := w.rw.jobs[run]
 	return n, ok
@@ -100,7 +99,7 @@ func (w *world) StopForRestartLocked(ctx context.Context, g ports.BotLockGuard, 
 	w.log("stop_for_restart")
 	return w.stopActive(ctx, g.BotID(), false)
 }
-func (w *world) StopForRestartIfIdleLocked(ctx context.Context, g ports.BotLockGuard, _ ports.JobsRule, _ *ports.HostFence) (bool, error) {
+func (w *world) StopForRestartIfIdleLocked(ctx context.Context, g ports.BotLockGuard, _ bool, _ *ports.HostFence) (bool, error) {
 	w.log("stop_for_restart_if_idle")
 	return w.stopActive(ctx, g.BotID(), true)
 }

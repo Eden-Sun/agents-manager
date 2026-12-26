@@ -27,16 +27,20 @@ func TestReadCall(t *testing.T) {
 		name, screen string
 		want         screenCall
 	}{
-		{"connecting", callScreen("… Call · connecting…" + keys), screenCall{true, false, StateConnecting}},
-		{"listening", callScreen("✔ Call · listening" + keys), screenCall{true, false, StateListening}},
-		{"thinking", callScreen("✔ Call · thinking" + keys), screenCall{true, false, StateThinking}},
-		{"muted while speaking", callScreen("◯ Call muted · speaking" + keys), screenCall{true, true, StateSpeaking}},
-		{"new word", callScreen("✔ Call · dreaming" + keys), screenCall{true, false, StateUnknown}},
+		{"connecting", callScreen("… Call · connecting…" + keys), screenCall{shown: true, muted: false, state: StateConnecting}},
+		{"listening", callScreen("✔ Call · listening" + keys), screenCall{shown: true, muted: false, state: StateListening}},
+		{"thinking", callScreen("✔ Call · thinking" + keys), screenCall{shown: true, muted: false, state: StateThinking}},
+		{"muted while speaking", callScreen("◯ Call muted · speaking" + keys), screenCall{shown: true, muted: true, state: StateSpeaking}},
+		{"new word", callScreen("✔ Call · dreaming" + keys), screenCall{shown: true, muted: false, state: StateUnknown}},
 		{"no call", callScreen(""), screenCall{}},
 		{"quoted higher up", "✔ Call · listening" + keys + "\na\nb\nc\nd\n", screenCall{}},
 		{"inside a sentence", callScreen("the line ✔ Call · listening"), screenCall{}},
 	} {
-		if got := readCall(c.screen); got != c.want {
+		got := readCall(c.screen)
+		if got.shown != (got.text != "") {
+			t.Errorf("%s: text %q", c.name, got.text)
+		}
+		if got.text = ""; got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}
@@ -48,8 +52,8 @@ func TestReadCall(t *testing.T) {
 			t.Errorf("ended text %q", got)
 		}
 	}
-	if got := startAnswer("❯ /voice call\n  ⎿  Voice calls are not available.\n❯\n"); got != "Voice calls are not available." {
-		t.Errorf("answer %q", got)
+	if got := startAnswer("❯ /voice call\n  ⎿  Voice calls are not available.\n❯\n"); got != (startEcho{1, "Voice calls are not available."}) {
+		t.Errorf("answer %+v", got)
 	}
 }
 
@@ -93,10 +97,13 @@ type fakeBots struct {
 	after    string
 	tools    ToolState
 	reads    []string
+	foreign  bool
+	proc     Process
+	procErr  error
 }
 
 func newBots() *fakeBots {
-	return &fakeBots{run: "r1", running: true, composer: "empty", onEnter: func(b *fakeBots) { b.line = "✔ Call · listening" }}
+	return &fakeBots{run: "r1", running: true, composer: "empty", proc: Process{PID: 4242, Audio: true}, onEnter: func(b *fakeBots) { b.line = "✔ Call · listening" }}
 }
 
 func (b *fakeBots) set(edit func(b *fakeBots)) { b.mu.Lock(); defer b.mu.Unlock(); edit(b) }
@@ -106,7 +113,16 @@ func (b *fakeBots) sent() []string { b.mu.Lock(); defer b.mu.Unlock(); return sl
 func (b *fakeBots) Bot(context.Context, string) (Bot, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return Bot{RunID: b.run, Running: b.running, Blocked: b.blocked, Tools: b.tools}, nil
+	return Bot{Supported: !b.foreign, RunID: b.run, Running: b.running, Blocked: b.blocked, Tools: b.tools}, nil
+}
+
+func (b *fakeBots) Process(_ context.Context, _, run string) (Process, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if run != b.run {
+		return Process{}, ErrOtherRun
+	}
+	return b.proc, b.procErr
 }
 
 func (b *fakeBots) Lock(context.Context, string) (func(), error) {
@@ -236,47 +252,23 @@ func (d *fakeDevice) Close() {
 type fakeAudio struct {
 	dev *fakeDevice
 	err error
+	pid int
 }
 
 func (a *fakeAudio) Ready() bool { return !errors.Is(a.err, ErrAudioMissing) }
 
-type fakeSwitch struct {
-	b      *fakeBots
-	no     *Refusal
-	jobs   uint32
-	mu     sync.Mutex
-	exited []string
-}
-
-func (p *fakeSwitch) Enter(_ context.Context, _ string, jobs uint32) (string, *Refusal) {
-	p.jobs = jobs
-	if p.no != nil {
-		return "", p.no
-	}
-	p.b.mu.Lock()
-	defer p.b.mu.Unlock()
-	return p.b.run, nil
-}
-
-func (p *fakeSwitch) Exit(id string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.exited = append(p.exited, id)
-}
-
-func (p *fakeSwitch) left() []string { p.mu.Lock(); defer p.mu.Unlock(); return slices.Clone(p.exited) }
-
-func (a *fakeAudio) Open(context.Context, Owner) (Device, error) {
+func (a *fakeAudio) Open(_ context.Context, _ Owner, pid int) (Device, error) {
 	if a.err != nil {
 		return nil, a.err
 	}
+	a.pid = pid
 	a.dev = &fakeDevice{done: make(chan struct{})}
 	return a.dev, nil
 }
 
 func newService(b *fakeBots) (*Service, *fakeAudio) {
 	a := &fakeAudio{}
-	return &Service{Bots: b, Phone: &fakeSwitch{b: b}, Audio: a, NewID: func() string { return "call-1" }, Timing: Timing{
+	return &Service{Bots: b, Audio: a, NewID: func() string { return "call-1" }, Timing: Timing{
 		Poll: 5 * time.Millisecond, Echo: 100 * time.Millisecond, Ready: 50 * time.Millisecond, Settle: time.Millisecond, Start: 300 * time.Millisecond,
 		Rejoin: 150 * time.Millisecond, Limit: time.Minute, Warn: time.Second, HangUp: 100 * time.Millisecond, LostChecks: 2,
 	}}, a
@@ -315,7 +307,7 @@ func listening(v View) bool { return v.State == StateListening }
 func begin(t *testing.T, b *fakeBots) (*Service, *fakeAudio, *Call, *Link) {
 	t.Helper()
 	s, a := newService(b)
-	c, l, no := s.Start(context.Background(), "b1", 0)
+	c, l, no := s.Start(context.Background(), "b1")
 	if no != nil {
 		t.Fatalf("refused: %+v", no)
 	}
@@ -326,7 +318,7 @@ func begin(t *testing.T, b *fakeBots) (*Service, *fakeAudio, *Call, *Link) {
 func TestHangUpEndsTheCallAndFreesTheSlot(t *testing.T) {
 	b := newBots()
 	s, a, c, l := begin(t, b)
-	if _, _, no := s.Start(context.Background(), "b2", 0); no == nil || no.Reason != RefuseBusy {
+	if _, _, no := s.Start(context.Background(), "b2"); no == nil || no.Reason != RefuseBusy {
 		t.Fatalf("second call: %+v", no)
 	}
 	if bot, live := s.ActiveCall(); !live || bot != "b1" {
@@ -342,9 +334,8 @@ func TestHangUpEndsTheCallAndFreesTheSlot(t *testing.T) {
 	if !a.dev.closed {
 		t.Fatal("audio left open")
 	}
-	<-c.done
-	if left := s.Phone.(*fakeSwitch).left(); !slices.Equal(left, []string{"b1"}) {
-		t.Fatalf("the bot was not sent back: %v", left)
+	if a.pid != 4242 {
+		t.Fatalf("the audio was opened for process %d", a.pid)
 	}
 	if bot, live := s.ActiveCall(); live {
 		t.Fatalf("still live after the hangup: %q", bot)
@@ -353,7 +344,7 @@ func TestHangUpEndsTheCallAndFreesTheSlot(t *testing.T) {
 		t.Fatalf("resume after the end: %+v", no)
 	}
 	<-c.done
-	if _, _, no := s.Start(context.Background(), "b1", 0); no != nil {
+	if _, _, no := s.Start(context.Background(), "b1"); no != nil {
 		t.Fatalf("slot not freed: %+v", no)
 	}
 }
@@ -370,14 +361,16 @@ func TestStartRefusals(t *testing.T) {
 		{"blocked", func(b *fakeBots) { b.blocked = true }, RefuseDialog, 0},
 		{"unreadable", func(b *fakeBots) { b.composer = "unready" }, EndRefused, 0},
 		{"a call typed in the terminal", func(b *fakeBots) { b.line = "✔ Call · listening" }, RefuseBusy, 0},
-		{"bypass mode", func(b *fakeBots) { b.mode = "  ⏵⏵ bypass permissions on (shift+tab to cycle)" }, RefuseMode, 0},
-		{"auto mode", func(b *fakeBots) { b.mode = "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents" }, RefuseMode, 0},
-		{"never appears", func(b *fakeBots) { b.onEnter = func(*fakeBots) {} }, EndRefused, 1},
+		{"never appears", func(b *fakeBots) { b.onEnter = func(*fakeBots) {} }, EndNoAnswer, 1},
+		{"started before the audio setting", func(b *fakeBots) { b.proc.Audio = false }, RefuseRestart, 0},
+		{"no Claude Code in the pane", func(b *fakeBots) { b.procErr = errors.New("none") }, EndRefused, 0},
+		{"another kind of bot", func(b *fakeBots) { b.foreign = true }, RefuseNotSupported, 0},
+		{"stopped", func(b *fakeBots) { b.running = false }, RefuseNotRunning, 0},
 	} {
 		b := newBots()
 		c.edit(b)
 		s, _ := newService(b)
-		_, l, no := s.Start(context.Background(), "b1", 0)
+		_, l, no := s.Start(context.Background(), "b1")
 		if no != nil {
 			t.Fatalf("%s: %+v", c.name, no)
 		}
@@ -390,17 +383,8 @@ func TestStartRefusals(t *testing.T) {
 	}
 	s, a := newService(newBots())
 	a.err = ErrAudioMissing
-	if _, _, no := s.Start(context.Background(), "b1", 0); no == nil || no.Reason != RefuseNoAudio {
+	if _, _, no := s.Start(context.Background(), "b1"); no == nil || no.Reason != RefuseNoAudio {
 		t.Errorf("no packages: %+v", no)
-	}
-	s, a = newService(newBots())
-	s.Phone.(*fakeSwitch).no = &Refusal{RefuseBackgroundJobs, "3"}
-	_, l, _ := s.Start(context.Background(), "b1", 2)
-	if end := waitEnd(t, l); s.Phone.(*fakeSwitch).jobs != 2 || end.Reason != RefuseBackgroundJobs || end.Detail != "3" || a.dev != nil {
-		t.Errorf("a refused switch: %+v", end)
-	}
-	if left := s.Phone.(*fakeSwitch).left(); len(left) != 0 {
-		t.Errorf("a switch that never happened was undone: %v", left)
 	}
 }
 
@@ -464,7 +448,7 @@ func TestMuteAttentionAndLimits(t *testing.T) {
 	b := newBots()
 	s, a := newService(b)
 	s.Timing.Limit, s.Timing.Warn = 700*time.Millisecond, 400*time.Millisecond
-	c, l, _ := s.Start(context.Background(), "b1", 0)
+	c, l, _ := s.Start(context.Background(), "b1")
 	waitState(t, l, listening)
 	loud := make([]byte, FrameBytes)
 	loud[0] = 1
@@ -670,7 +654,7 @@ func TestAudioFailureAndShutdownHangUp(t *testing.T) {
 	if end := waitEnd(t, l); end.Reason != EndDaemon {
 		t.Fatalf("%+v", end)
 	}
-	if _, _, no := s.Start(context.Background(), "b1", 0); no == nil {
+	if _, _, no := s.Start(context.Background(), "b1"); no == nil {
 		t.Fatal("a call began while the daemon was stopping")
 	}
 }
@@ -695,7 +679,7 @@ func TestTheCallSaysWhenToolsAreBlocked(t *testing.T) {
 		b := newBots()
 		b.tools = state
 		s, _ := newService(b)
-		c, l, no := s.Start(context.Background(), "b1", 0)
+		c, l, no := s.Start(context.Background(), "b1")
 		if no != nil {
 			t.Fatal(no)
 		}
@@ -743,19 +727,20 @@ func TestTheTypedCommandIsClearedWhenItIsNotAccepted(t *testing.T) {
 		edit func(b *fakeBots)
 		left string
 		keys []string
+		want string
 	}{
-		{"Enter did nothing", func(b *fakeBots) { b.onEnter = func(b *fakeBots) { b.typed = startCommand } }, "", []string{"Enter", "ctrl+u"}},
-		{"someone added to it", func(b *fakeBots) { b.after = " and more" }, startCommand + " and more", nil},
-		{"replaced after Enter", func(b *fakeBots) { b.onEnter = func(b *fakeBots) { b.typed = "my own words" } }, "my own words", []string{"Enter"}},
+		{"Enter did nothing", func(b *fakeBots) { b.onEnter = func(b *fakeBots) { b.typed = startCommand } }, "", []string{"Enter", "ctrl+u"}, EndNoAnswer},
+		{"someone added to it", func(b *fakeBots) { b.after = " and more" }, startCommand + " and more", nil, EndRefused},
+		{"replaced after Enter", func(b *fakeBots) { b.onEnter = func(b *fakeBots) { b.typed = "my own words" } }, "my own words", []string{"Enter"}, EndNoAnswer},
 	} {
 		b := newBots()
 		c.edit(b)
 		s, _ := newService(b)
-		call, l, no := s.Start(context.Background(), "b1", 0)
+		call, l, no := s.Start(context.Background(), "b1")
 		if no != nil {
 			t.Fatal(no)
 		}
-		if end := waitEnd(t, l); end.Reason != EndRefused {
+		if end := waitEnd(t, l); end.Reason != c.want {
 			t.Errorf("%s: %+v", c.name, end)
 		}
 		<-call.done
@@ -782,45 +767,140 @@ func TestALateEchoIsStillCleared(t *testing.T) {
 	}
 }
 
-func TestTheCallEndsWhenTheBotLeavesManualMode(t *testing.T) {
-	const manual, half = "⏸ manual mode on", "❯ "
-	for _, name := range []string{"auto mode", "bypass permissions", "accept edits", "plan mode", "don't ask"} {
+func TestAnyPermissionModeMayCallAndKeepsItsMode(t *testing.T) {
+	for _, name := range []string{"manual mode", "auto mode", "bypass permissions", "accept edits", "plan mode", "don't ask"} {
 		b := newBots()
-		_, _, _, l := begin(t, b)
-		b.set(func(b *fakeBots) { b.mode = "  ⏵⏵ " + name + " on (shift+tab to cycle)" })
-		if end := waitEnd(t, l); end.Reason != RefuseMode {
+		b.mode = "  ⏵⏵ " + name + " on (shift+tab to cycle)"
+		s, _, _, l := begin(t, b)
+		b.set(func(b *fakeBots) { b.mode = "  ⏵⏵ auto mode on (shift+tab to cycle)" })
+		time.Sleep(10 * s.Timing.Poll)
+		b.set(func(b *fakeBots) { b.line = "✔ Call · thinking" })
+		waitState(t, l, func(v View) bool { return v.State == StateThinking })
+		s.HangUp("b1")
+		if end := waitEnd(t, l); end.Reason != EndHangup {
 			t.Errorf("%s: %+v", name, end)
 		}
-		if got := b.sent(); got[len(got)-1] != "ctrl+x h" {
+		if got := b.sent(); !slices.Equal(got, []string{"Enter", "ctrl+x h"}) {
 			t.Errorf("%s: keys %v", name, got)
 		}
 	}
-	with := func(mode string) string { return "❯ \n  " + mode + "\n  ✔ Call · listening\n" }
-	auto := with("⏵⏵ auto mode on")
-	b := newBots()
-	s, _, _, l := begin(t, b)
-	b.set(func(b *fakeBots) {
-		b.reads = []string{auto, with(manual), auto, "", auto, half, auto, with(manual), "", "", half, half}
-	})
-	deadline := time.Now().Add(3 * time.Second)
-	for left := 1; left > 0; time.Sleep(time.Millisecond) {
-		b.set(func(b *fakeBots) { left = len(b.reads) })
-		if time.Now().After(deadline) {
-			t.Fatal("the screen was not read")
+}
+
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "claude-2.1.358", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestTheRealScreensOfClaudeCode(t *testing.T) {
+	for name, want := range map[string]screenCall{
+		"connecting.txt":     {shown: true, state: StateConnecting, text: "… Call · connecting…"},
+		"listening.txt":      {shown: true, state: StateListening, text: "✔ Call · listening"},
+		"midturn.txt":        {shown: true, state: StateListening, text: "✔ Call · listening"},
+		"midturn-before.txt": {},
+		"ended.txt":          {},
+	} {
+		if got := readCall(fixture(t, name)); got != want {
+			t.Errorf("%s: %+v", name, got)
 		}
 	}
-	b.set(func(b *fakeBots) { b.line = "✔ Call · thinking" })
-	waitState(t, l, func(v View) bool { return v.State == StateThinking })
-	s.HangUp("b1")
-	if end := waitEnd(t, l); end.Reason != EndHangup {
-		t.Fatalf("one read, or an unreadable screen, ended the call: %+v", end)
+	if got := startAnswer(fixture(t, "midturn.txt")); got != (startEcho{1, startedText}) {
+		t.Errorf("answer %+v", got)
 	}
+}
+
+func TestACallTypedDuringATurnIsAcceptedByItsFooter(t *testing.T) {
+	b := newBots()
+	before, after := fixture(t, "midturn-before.txt"), fixture(t, "midturn.txt")
+	stale := strings.Replace(before, startedText, "Couldn't add voice calls to your login. Run /voice call to retry.", 1)
+	b.reads = []string{stale}
+	b.onEnter = func(b *fakeBots) {
+		b.reads = []string{stale, stale, strings.Replace(after, "✔ Call · listening", "… Call · connecting…", 1), after}
+	}
+	s, _ := newService(b)
+	_, l, no := s.Start(context.Background(), "b1")
+	if no != nil {
+		t.Fatal(no)
+	}
+	waitState(t, l, listening)
+	s.HangUp("b1")
+	waitEnd(t, l)
+}
+
+func TestTheUserHearsWhyACallDidNotConnect(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		enter  func(b *fakeBots)
+		reason string
+		detail string
+		keys   []string
+	}{
+		{"it says why", func(b *fakeBots) {
+			b.reads = slices.Repeat([]string{"❯ /voice call\n  ⎿  Couldn't add voice calls to your login. Run /voice call to retry.\n❯ \n"}, 200)
+		}, EndRefused, "Couldn't add voice calls to your login. Run /voice call to retry.", []string{"Enter"}},
+		{"it stays at connecting", func(b *fakeBots) { b.line = "… Call · connecting…" }, EndNoAnswer, "… Call · connecting…", []string{"Enter", "ctrl+x h"}},
+		{"it asks on the bot's screen", func(b *fakeBots) { b.composer = "dialog" }, EndScreenAsks, "", []string{"Enter"}},
+		{"a screen nobody knows", func(b *fakeBots) { b.composer = "unready" }, EndScreenAsks, "", []string{"Enter"}},
+		{"the bot waits for a permission", func(b *fakeBots) { b.blocked = true }, EndScreenAsks, "", []string{"Enter"}},
+	} {
+		b := newBots()
+		b.onEnter = c.enter
+		s, a := newService(b)
+		call, l, _ := s.Start(context.Background(), "b1")
+		end := waitEnd(t, l)
+		<-call.done
+		if end.Reason != c.reason || end.Detail != c.detail {
+			t.Errorf("%s: %+v", c.name, end)
+		}
+		if got := b.sent(); !slices.Equal(got, c.keys) {
+			t.Errorf("%s: keys %v", c.name, got)
+		}
+		if !a.dev.closed {
+			t.Errorf("%s: the audio was left open", c.name)
+		}
+	}
+}
+
+func TestTheNextCallWaitsUntilTheLastOneIsSeenToEnd(t *testing.T) {
+	b := newBots()
+	b.noHangUp = true
+	s, a, c, l := begin(t, b)
+	c.EndFrom(l, EndHangup)
+	waitEnd(t, l)
+	<-c.done
+	if !a.dev.closed {
+		t.Fatal("the audio was left open")
+	}
+	_, l, _ = s.Start(context.Background(), "b2")
+	if end := waitEnd(t, l); end.Reason != RefuseEnding || a.dev == nil || !a.dev.closed {
+		t.Fatalf("the audio went to another bot while the last call still shows: %+v", end)
+	}
+	b.set(func(b *fakeBots) { b.noHangUp = false })
+	_, l, _ = s.Start(context.Background(), "b2")
+	if end := waitEnd(t, l); end.Reason != RefuseEnding {
+		t.Fatalf("%+v", end)
+	}
+	for s.current != nil {
+		time.Sleep(time.Millisecond)
+	}
+	_, l, no := s.Start(context.Background(), "b2")
+	if no != nil {
+		t.Fatal(no)
+	}
+	waitState(t, l, listening)
+	s.Shutdown(3 * time.Second)
 
 	b = newBots()
-	b.onEnter = func(b *fakeBots) { b.line, b.mode = "… Call · connecting…", "  ⏵⏵ auto mode on" }
-	s, _ = newService(b)
-	_, l, _ = s.Start(context.Background(), "b1", 0)
-	if end := waitEnd(t, l); end.Reason != RefuseMode {
-		t.Fatalf("while connecting: %+v", end)
-	}
+	b.noHangUp = true
+	s, _, c, l = begin(t, b)
+	c.EndFrom(l, EndHangup)
+	waitEnd(t, l)
+	<-c.done
+	b.set(func(b *fakeBots) { b.run = "r2"; b.line = "" })
+	_, l, _ = s.Start(context.Background(), "b2")
+	waitState(t, l, listening)
+	s.Shutdown(3 * time.Second)
 }

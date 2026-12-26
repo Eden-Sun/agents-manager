@@ -31,7 +31,7 @@ func shortALSA(t *testing.T) *ALSA {
 
 func openALSA(t *testing.T, a *ALSA) *alsaDevice {
 	t.Helper()
-	dev, err := a.Open(context.Background(), Owner{BotID: "b", RunID: "r"})
+	dev, err := a.Open(context.Background(), Owner{BotID: "b", RunID: "r"}, os.Getpid())
 	if errors.Is(err, ErrAudioMissing) {
 		t.Skip("libasound is not installed")
 	}
@@ -72,9 +72,32 @@ func alsaTool(t *testing.T, a *ALSA, tool string, args ...string) *exec.Cmd {
 	if err != nil {
 		t.Skip("no " + tool + "; set VOICECALL_ALSA_TOOLS to the folder that has it")
 	}
-	cmd := exec.Command(bin, append([]string{"-q", "-t", "raw", "-f", "S16_LE", "-r", "24000", "-c", "1", "--period-size=600", "--buffer-size=2400"}, args...)...)
+	cmd := exec.Command("sh", append([]string{"-c", `read x <&3; exec "$0" "$@"`, bin, "-q", "-t", "raw", "-f", "S16_LE", "-r", "24000", "-c", "1", "--period-size=600", "--buffer-size=2400"}, args...)...)
 	cmd.Env = append(os.Environ(), "ALSA_CONFIG_PATH="+a.path(confFile))
 	return cmd
+}
+
+func (d *alsaDevice) startAs(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	cmd.ExtraFiles = []*os.File{r}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	if d != nil {
+		d.mu.Lock()
+		d.pid = cmd.Process.Pid
+		d.mu.Unlock()
+	}
+	if _, err := w.WriteString("go\n"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestTheRealPluginCarriesTheMicrophoneWithoutABreak(t *testing.T) {
@@ -110,11 +133,14 @@ func TestTheRealPluginCarriesTheMicrophoneWithoutABreak(t *testing.T) {
 			t.Error("not in use while the bot records")
 		}
 	})
+	var sound bytes.Buffer
+	rec.Stdout = &sound
 	start := time.Now()
-	out, err := rec.Output()
-	if err != nil {
+	d.startAs(t, rec)
+	if err := rec.Wait(); err != nil {
 		t.Fatal(err)
 	}
+	out := sound.Bytes()
 	if took := time.Since(start); math.Abs(took.Seconds()-4) > 0.3 {
 		t.Errorf("4 s of sound took %v", took)
 	}
@@ -132,9 +158,7 @@ func TestTheRealPluginCarriesTheVoiceWithoutABreak(t *testing.T) {
 	play := alsaTool(t, a, "aplay")
 	in := ramp(2)
 	play.Stdin = strings.NewReader(string(in))
-	if err := play.Start(); err != nil {
-		t.Fatal(err)
-	}
+	d.startAs(t, play)
 	var got []byte
 	for start := time.Now(); time.Since(start) < 2500*time.Millisecond; {
 		f := make([]byte, FrameBytes)
@@ -303,7 +327,7 @@ func TestACrashLeavesTheOwnerForTheNextDaemon(t *testing.T) {
 	if left, err := next.Leftover(); err != nil || left != nil {
 		t.Fatalf("reported after it was hung up: %+v %v", left, err)
 	}
-	dev, err := next.Open(context.Background(), Owner{BotID: "b", RunID: "r2"})
+	dev, err := next.Open(context.Background(), Owner{BotID: "b", RunID: "r2"}, os.Getpid())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,8 +372,141 @@ func TestOnlyTheSameUserMayConnect(t *testing.T) {
 	d.mu.Lock()
 	raw := d.plugs[0].raw
 	d.mu.Unlock()
-	if !sameUser(raw, os.Geteuid()) || sameUser(raw, os.Geteuid()+1) {
+	if !peerIs(raw, os.Geteuid(), os.Getpid()) || peerIs(raw, os.Geteuid()+1, os.Getpid()) {
 		t.Fatal("the peer's user is not checked")
+	}
+	if peerIs(raw, os.Geteuid(), os.Getpid()+1) || peerIs(raw, os.Geteuid(), 0) {
+		t.Fatal("the peer's process is not checked")
+	}
+}
+
+const peerSocketEnv = "VOICECALL_TEST_PEER_SOCKET"
+
+func TestMain(m *testing.M) {
+	if path := os.Getenv(peerSocketEnv); path != "" {
+		os.Exit(peerMain(path))
+	}
+	os.Exit(m.Run())
+}
+
+func peerMain(path string) int {
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		return 3
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	var b []byte
+	for _, v := range []uint32{plugMagic, 0, 0, 0, plugStart, 1, 0, 0} {
+		b = binary.NativeEndian.AppendUint32(b, v)
+	}
+	if _, err := conn.Write(b); err != nil {
+		return 2
+	}
+	frame := make([]byte, FrameBytes)
+	if _, err := io.ReadFull(conn, frame); err != nil {
+		return 2
+	}
+	_, _ = os.Stdout.Write(frame)
+	return 0
+}
+
+func peerProcess(a *ALSA) *exec.Cmd {
+	cmd := exec.Command("sh", "-c", `read x <&3; exec "$0"`, os.Args[0])
+	cmd.Env = append(os.Environ(), peerSocketEnv+"="+a.path(socketFile))
+	return cmd
+}
+
+func feedMic(d *alsaDevice, frame []byte) (stop func()) {
+	done := make(chan struct{})
+	go func() {
+		tick := time.NewTicker(frameTime)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				_ = d.WriteMic(frame)
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+func TestTheSoundReachesOnlyTheCalledBotsProcess(t *testing.T) {
+	a := shortALSA(t)
+	d := openALSA(t, a)
+	known := ramp(1)[:FrameBytes]
+	defer feedMic(d, known)()
+
+	mic := client(t, a, 0)
+	message(t, mic, plugStart, 1, 0)
+	got := make([]byte, FrameBytes)
+	if _, err := io.ReadFull(mic, got); err != nil || !bytes.Equal(got, known) {
+		t.Fatalf("the called process did not get the microphone: %v", err)
+	}
+	speaker := client(t, a, 1)
+	message(t, speaker, plugStart, 1, 0)
+	message(t, speaker, plugData, 1, uint32(len(known)))
+	if _, err := speaker.Write(known); err != nil {
+		t.Fatal(err)
+	}
+	heard := false
+	for range 50 {
+		f := make([]byte, FrameBytes)
+		if err := d.ReadSpeaker(f); err != nil {
+			t.Fatal(err)
+		}
+		if heard = bytes.Equal(f, known); heard {
+			break
+		}
+	}
+	if !heard {
+		t.Fatal("the called process's voice did not arrive")
+	}
+
+	other := peerProcess(a)
+	var out bytes.Buffer
+	other.Stdout = &out
+	(*alsaDevice)(nil).startAs(t, other)
+	var exit *exec.ExitError
+	if err := other.Wait(); !errors.As(err, &exit) || exit.ExitCode() != 2 || out.Len() != 0 {
+		t.Fatalf("another process was served: %v, %d bytes", err, out.Len())
+	}
+	if n := len(d.plugs); n != 2 {
+		t.Fatalf("%d connections", n)
+	}
+}
+
+func TestAnotherProcessIsServedOnlyWhenItIsTheCalledOne(t *testing.T) {
+	a := shortALSA(t)
+	dev, err := a.Open(context.Background(), Owner{BotID: "b", RunID: "r"}, 0)
+	if errors.Is(err, ErrAudioMissing) {
+		t.Skip("libasound is not installed")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(dev.Close)
+	d := dev.(*alsaDevice)
+	known := ramp(1)[:FrameBytes]
+	defer feedMic(d, known)()
+	called := peerProcess(a)
+	var out bytes.Buffer
+	called.Stdout = &out
+	d.startAs(t, called)
+	if err := called.Wait(); err != nil || !bytes.Equal(out.Bytes(), known) {
+		t.Fatalf("the called process did not get the microphone: %v, %d bytes", err, out.Len())
+	}
+	conn, err := net.Dial("unix", a.path(socketFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Fatalf("this process is not the called one, yet it was kept: %v", err)
 	}
 }
 

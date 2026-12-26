@@ -28,7 +28,7 @@ type Device interface {
 
 type Audio interface {
 	Ready() bool
-	Open(ctx context.Context, owner Owner) (Device, error)
+	Open(ctx context.Context, owner Owner, pid int) (Device, error)
 }
 
 type Owner struct {

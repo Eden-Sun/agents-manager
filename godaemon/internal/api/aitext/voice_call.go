@@ -29,7 +29,6 @@ type voiceCallMessage struct {
 	Type   string `json:"type"`
 	CallID string `json:"call_id"`
 	On     *bool  `json:"on"`
-	Jobs   uint32 `json:"stop_background_jobs"`
 }
 
 func voiceCall(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +87,7 @@ func openVoiceCall(ctx context.Context, calls *voicecall.Service, conn *websocke
 	var no *voicecall.Refusal
 	switch first.Type {
 	case "start":
-		call, link, no = calls.Start(ctx, botID, first.Jobs)
+		call, link, no = calls.Start(ctx, botID)
 	case "resume":
 		call, link, no = calls.Resume(botID, first.CallID)
 	default:

@@ -45,9 +45,8 @@ func (l *Link) Final() Ended { return l.final }
 type ending struct{ reason, detail string }
 
 type Call struct {
-	ID       string
-	BotID    string
-	stopJobs uint32
+	ID    string
+	BotID string
 
 	runID        string
 	s            *Service
@@ -56,7 +55,9 @@ type Call struct {
 	speaker      *ring
 	endc         chan ending
 	toolsBlocked bool
-	otherMode    int
+	typed        bool
+	before       startEcho
+	beforeEnded  string
 	done         chan struct{}
 
 	mu          sync.Mutex
@@ -221,20 +222,34 @@ func (c *Call) finish(end ending) {
 }
 
 func (c *Call) live(ctx context.Context) ending {
-	runID, no := c.s.Phone.Enter(ctx, c.BotID, c.stopJobs)
-	if no != nil {
-		return ending{no.Reason, no.Detail}
+	if !c.s.settle(ctx) {
+		return ending{RefuseEnding, ""}
 	}
-	defer c.s.Phone.Exit(c.BotID)
 	bot, err := c.s.Bots.Bot(ctx, c.BotID)
+	switch {
+	case err != nil:
+		return ending{EndRefused, err.Error()}
+	case !bot.Supported:
+		return ending{RefuseNotSupported, ""}
+	case !bot.Running:
+		return ending{RefuseNotRunning, ""}
+	}
+	proc, err := c.s.Bots.Process(ctx, c.BotID, bot.RunID)
+	switch {
+	case errors.Is(err, ErrOtherRun):
+		return ending{RefuseNotRunning, ""}
+	case err != nil:
+		return ending{EndRefused, err.Error()}
+	case !proc.Audio:
+		return ending{RefuseRestart, ""}
+	}
 	c.mu.Lock()
-	c.runID, c.toolsBlocked = runID, err == nil && bot.Tools == ToolsBlocked
-	c.changeLocked(func(v *View) { v.State = StateConnecting })
+	c.runID, c.toolsBlocked = bot.RunID, bot.Tools == ToolsBlocked
 	if c.toolsBlocked {
 		c.sendLocked(Notice{Type: "notice", Code: "tools_blocked"})
 	}
 	c.mu.Unlock()
-	dev, err := c.s.Audio.Open(ctx, Owner{BotID: c.BotID, RunID: c.runID})
+	dev, err := c.s.Audio.Open(ctx, Owner{BotID: c.BotID, RunID: c.runID}, proc.PID)
 	if err != nil {
 		if errors.Is(err, ErrAudioMissing) {
 			return ending{RefuseNoAudio, ""}
@@ -245,18 +260,27 @@ func (c *Call) live(ctx context.Context) ending {
 	defer dev.Close()
 	spawn("voice call microphone", func() { c.pumpMic(ctx, dev) })
 	spawn("voice call speaker", func() { c.pumpSpeaker(ctx, dev) })
-	if end, ok := c.dial(ctx, dev); !ok {
-		if end.reason != RefuseBusy {
-			c.hangUp()
+	end, ok := c.dial(ctx, dev)
+	if !ok {
+		switch {
+		case end.reason == EndScreenAsks:
+			c.s.doubt(Owner{BotID: c.BotID, RunID: c.runID})
+		case c.typed:
+			c.leave()
 			c.untypeStart()
 		}
 		return end
 	}
-	end := c.watch(ctx, dev)
-	if end.reason != EndBotStopped && end.reason != EndCallLost {
-		c.hangUp()
+	if end = c.watch(ctx, dev); end.reason != EndBotStopped && end.reason != EndCallLost {
+		c.leave()
 	}
 	return end
+}
+
+func (c *Call) leave() {
+	if !c.hangUp() {
+		c.s.doubt(Owner{BotID: c.BotID, RunID: c.runID})
+	}
 }
 
 func (c *Call) pumpMic(ctx context.Context, dev Device) {
@@ -306,33 +330,48 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 	if end, ok := c.typeStart(ctx); !ok {
 		return end, false
 	}
+	seen, answer, hidden := "", "", 0
 	deadline := time.Now().Add(c.s.Timing.Start)
 	for time.Now().Before(deadline) {
 		if end, stop := c.pause(ctx, dev); stop {
 			return end, false
 		}
-		screen, end, ok := c.look(ctx)
+		screen, blocked, end, ok := c.look(ctx)
 		if !ok {
 			return end, false
-		}
-		if c.modeLeft(screen) {
-			return ending{RefuseMode, ""}, false
 		}
 		if call := readCall(screen); call.shown {
 			c.show(call)
 			if call.state != StateConnecting {
 				return ending{}, true
 			}
+			seen = call.text
 			continue
 		}
-		if text := endedText(screen); text != "" {
+		if text := endedText(screen); text != "" && text != c.beforeEnded {
 			return ending{EndRefused, text}, false
 		}
-		if answer := startAnswer(screen); answer != "" && answer != startedText {
+		echo := startAnswer(screen)
+		if answer = echo.answer; answer == startedText {
+			answer = ""
+		}
+		if answer != "" && echo != c.before {
 			return ending{EndRefused, answer}, false
 		}
+		state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
+		if err == nil && state == "unready" {
+			hidden++
+		} else {
+			hidden = 0
+		}
+		if blocked || (err == nil && state == "dialog") || hidden >= c.s.Timing.LostChecks {
+			return ending{EndScreenAsks, ""}, false
+		}
 	}
-	return ending{EndRefused, ""}, false
+	if seen == "" {
+		seen = answer
+	}
+	return ending{EndNoAnswer, seen}, false
 }
 
 func (c *Call) typeStart(ctx context.Context) (ending, bool) {
@@ -363,13 +402,14 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 	} else if bot.Blocked {
 		return ending{RefuseDialog, ""}, false
 	}
-	if screen, err := c.s.Bots.Screen(ctx, c.BotID, c.runID); err != nil {
+	screen, err := c.s.Bots.Screen(ctx, c.BotID, c.runID)
+	if err != nil {
 		return refused, false
-	} else if readCall(screen).shown {
-		return ending{RefuseBusy, ""}, false
-	} else if leftManual(screen) {
-		return ending{RefuseMode, ""}, false
 	}
+	if readCall(screen).shown {
+		return ending{RefuseBusy, ""}, false
+	}
+	c.before, c.beforeEnded, c.typed = startAnswer(screen), endedText(screen), true
 	sent := false
 	defer func() {
 		if !sent {
@@ -431,31 +471,22 @@ func (c *Call) untypeStart() {
 	c.clearStart(0)
 }
 
-func (c *Call) look(ctx context.Context) (string, ending, bool) {
+func (c *Call) look(ctx context.Context) (string, bool, ending, bool) {
 	bot, err := c.s.Bots.Bot(ctx, c.BotID)
 	if err != nil {
-		return "", ending{}, true
+		return "", false, ending{}, true
 	}
 	if bot.RunID != c.runID || !bot.Running {
-		return "", ending{EndBotStopped, ""}, false
+		return "", false, ending{EndBotStopped, ""}, false
 	}
 	c.mu.Lock()
 	c.changeLocked(func(v *View) { v.Attention = bot.Blocked })
 	c.mu.Unlock()
 	screen, err := c.s.Bots.Screen(ctx, c.BotID, c.runID)
 	if err != nil {
-		return "", ending{}, true
+		return "", false, ending{}, true
 	}
-	return screen, ending{}, true
-}
-
-func (c *Call) modeLeft(screen string) bool {
-	if !leftManual(screen) {
-		c.otherMode = 0
-		return false
-	}
-	c.otherMode++
-	return c.otherMode >= modeChecks
+	return screen, bot.Blocked, ending{}, true
 }
 
 func (c *Call) show(call screenCall) {
@@ -507,12 +538,9 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 			c.sendLocked(Notice{Type: "notice", Code: "ending_soon", Seconds: int(left.Round(time.Second).Seconds())})
 			c.mu.Unlock()
 		}
-		screen, end, ok := c.look(ctx)
+		screen, _, end, ok := c.look(ctx)
 		if !ok {
 			return end
-		}
-		if c.modeLeft(screen) {
-			return ending{RefuseMode, ""}
 		}
 		call := readCall(screen)
 		if call.shown {
@@ -530,19 +558,23 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 	}
 }
 
-func (c *Call) hangUp() {
+func (c *Call) hangUp() (gone bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.s.Timing.HangUp)
 	defer cancel()
 	pressed := false
 	for ctx.Err() == nil {
 		shown, err := c.s.pressHangUpOnce(ctx, c.BotID, c.runID, pressed)
-		if err != nil || !shown {
-			return
+		if err != nil {
+			break
+		}
+		if !shown {
+			return true
 		}
 		pressed = true
 		sleep(ctx, c.s.Timing.Poll)
 	}
-	slog.Warn("voice call: the call still shows after hanging up; stopping its audio", "call", c.ID, "bot", c.BotID)
+	slog.Warn("voice call: the call could not be seen to end on the bot's screen; its audio stops and the next call checks again", "call", c.ID, "bot", c.BotID)
+	return false
 }
 
 func (s *Service) pressHangUpOnce(ctx context.Context, botID, runID string, pressed bool) (bool, error) {
@@ -550,6 +582,9 @@ func (s *Service) pressHangUpOnce(ctx context.Context, botID, runID string, pres
 		return s.pressHangUp(ctx, botID, runID)
 	}
 	screen, err := s.Bots.Screen(ctx, botID, runID)
+	if errors.Is(err, ErrOtherRun) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}

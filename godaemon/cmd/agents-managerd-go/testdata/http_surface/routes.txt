@@ -167,7 +167,6 @@ POST /api/bots/{id}/start access=user+bot child=refused group=core bot=user_or_a
 POST /api/bots/{id}/stop access=user+bot child=refused group=core bot=user_or_agm
 POST /api/bots/{id}/suggestion/accept access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/text access=user child=refused group=core bot=user_only
-POST /api/bots/{id}/voice/phone/leave access=user+bot child=refused group=ai-text bot=user_only
 POST /api/bots/{id}/voice/transcriptions access=user+bot child=refused group=ai-text bot=user_only
 POST /api/changelog/translation access=user child=refused group=ai-api bot=user_only
 POST /api/claude-update/review access=user+bot child=refused group=ai-api bot=user_or_agm

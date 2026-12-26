@@ -114,8 +114,8 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	if w.Queue, err = queue.New(queue.Deps{
-		OnPhone: env.Holds.OnPhone, BeginTyping: w.Typing.Begin,
-		Store: env.Store, Locks: rt.BotLock, Clock: rt.Clock, Tasks: rt.BgTasks, BootID: env.BootID,
+		BeginTyping: w.Typing.Begin,
+		Store:       env.Store, Locks: rt.BotLock, Clock: rt.Clock, Tasks: rt.BgTasks, BootID: env.BootID,
 		Messages: msgs, Status: msgs, Maintenance: maint, Gates: queueGates{w}, Delivery: queueDelivery{w},
 		Owed: lazyOwed{w}, After: afterDelivery{w}, Runs: runHooks{w}, Quota: quotaHold{w}, Config: env.Config,
 	}); err != nil {
@@ -170,8 +170,8 @@ func Build(env Env) (*Wiring, error) {
 		return nil, err
 	}
 	if w.Orchestrator, err = prompt.NewOrchestrator(prompt.OrchestratorDeps{
-		OnPhone: env.Holds.OnPhone, BeginTyping: w.Typing.Begin,
-		Store: env.Store, Locks: rt.BotLock, Runs: runs, Prompts: w.Prompts, Guards: w.Guards, Resume: w.Resume,
+		BeginTyping: w.Typing.Begin,
+		Store:       env.Store, Locks: rt.BotLock, Runs: runs, Prompts: w.Prompts, Guards: w.Guards, Resume: w.Resume,
 		Maintenance: maint, Owed: w.Owed, Interrupt: bridge, API: apiBots{w}, Ledger: ledgerIngest{w}, Shares: shares{w},
 		Handoffs: handoffs{w}, Wake: idleWake{w}, Attach: attachments{w}, Reply: replyComposer{w}, AgyInsert: w.AgyInsert,
 		KeepWarm: env.KeepWarm, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},

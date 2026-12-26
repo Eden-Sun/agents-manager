@@ -70,7 +70,6 @@ type LaunchRequest struct {
 	RunID   ports.RunID
 	Host    string
 	Fence   *ports.HostFence
-	Phone   *ports.PhoneLaunch
 }
 
 type LaunchPlan struct {
@@ -141,7 +140,7 @@ type APIBots interface {
 }
 
 type BackgroundJobs interface {
-	Refresh(ctx context.Context, run db.Run, kind string) bool
+	Refresh(ctx context.Context, run db.Run, kind string)
 	Known(run ports.RunID) (uint32, bool)
 }
 
@@ -158,7 +157,7 @@ type RestartHolds interface {
 
 type Stopper interface {
 	StopForRestartLocked(ctx context.Context, guard ports.BotLockGuard, fence *ports.HostFence) (bool, error)
-	StopForRestartIfIdleLocked(ctx context.Context, guard ports.BotLockGuard, jobs ports.JobsRule, fence *ports.HostFence) (bool, error)
+	StopForRestartIfIdleLocked(ctx context.Context, guard ports.BotLockGuard, refuseBackgroundJobs bool, fence *ports.HostFence) (bool, error)
 	RunAlive(ctx context.Context, run db.Run) bool
 	FailInFlight(ctx context.Context, run ports.RunID, note string) error
 	TurnUnwritable(ctx context.Context, bot ports.BotID, run ports.RunID, what string, cause error) error

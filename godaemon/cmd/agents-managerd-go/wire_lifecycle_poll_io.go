@@ -237,7 +237,7 @@ type pollLimits struct{ c *core }
 
 func (l pollLimits) ClearLimitHitForBotIfOlderThan(ctx context.Context, bot db.Bot, at time.Time) (bool, error) {
 	r := l.c.lcObs.hooks.resolve()
-	d := runquota.ClearDeps{DB: l.c.store, Quotas: r.quotas, Push: l.c.run.peers.quotaPush, Judge: l.c.lcPoll.judge, Ids: r.quotaIDs, OnPhone: l.c.holds.OnPhone}
+	d := runquota.ClearDeps{DB: l.c.store, Quotas: r.quotas, Push: l.c.run.peers.quotaPush, Judge: l.c.lcPoll.judge, Ids: r.quotaIDs}
 	if d.Push == nil {
 		d.Push = obsNoop{}
 	}

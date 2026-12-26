@@ -73,8 +73,6 @@ type Deps struct {
 	Prompts     Prompts
 	Sends       Sends
 	Config      ports.ConfigReader
-	OnPhone     func(bot ports.BotID) bool
-	PhoneBlocks func(bot ports.BotID) bool
 }
 
 type Service struct {

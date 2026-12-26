@@ -29,7 +29,10 @@ type callBots struct {
 }
 
 func (b *callBots) Bot(context.Context, string) (voicecall.Bot, error) {
-	return voicecall.Bot{RunID: "r", Running: true}, nil
+	return voicecall.Bot{Supported: true, RunID: "r", Running: true}, nil
+}
+func (b *callBots) Process(context.Context, string, string) (voicecall.Process, error) {
+	return voicecall.Process{PID: 1, Audio: true}, nil
 }
 func (b *callBots) Lock(context.Context, string) (func(), error)             { return func() {}, nil }
 func (b *callBots) Composer(context.Context, string, string) (string, error) { return "empty", nil }
@@ -60,7 +63,7 @@ type callDevice struct {
 }
 
 func (d *callDevice) Ready() bool { return true }
-func (d *callDevice) Open(context.Context, voicecall.Owner) (voicecall.Device, error) {
+func (d *callDevice) Open(context.Context, voicecall.Owner, int) (voicecall.Device, error) {
 	return &callDevice{done: make(chan struct{})}, nil
 }
 func (d *callDevice) WriteMic([]byte) error { return nil }
@@ -77,16 +80,6 @@ func (d *callDevice) InUse(context.Context) (bool, error) { return true, nil }
 func (d *callDevice) Done() <-chan struct{}               { return d.done }
 func (d *callDevice) Close()                              { d.once.Do(func() { close(d.done) }) }
 
-type callPhone struct{}
-
-func (callPhone) Enter(_ context.Context, _ string, jobs uint32) (string, *voicecall.Refusal) {
-	if jobs == 7 {
-		return "", &voicecall.Refusal{Reason: voicecall.RefuseBackgroundJobs, Detail: "8"}
-	}
-	return "r", nil
-}
-func (callPhone) Exit(string) {}
-
 type callRig struct {
 	t     *testing.T
 	srv   *httptest.Server
@@ -99,7 +92,7 @@ func newCallRig(t *testing.T) *callRig {
 	depstest.Live(t, deps.Deps{UIToken: auth.Fixed("tok"), WSTickets: store})
 	timing := voicecall.DefaultTiming()
 	timing.Poll, timing.Settle, timing.Rejoin = 10*time.Millisecond, time.Millisecond, 2*time.Second
-	calls := &voicecall.Service{Bots: &callBots{}, Phone: callPhone{}, Audio: &callDevice{}, NewID: func() string { return "call-1" }, Timing: timing}
+	calls := &voicecall.Service{Bots: &callBots{}, Audio: &callDevice{}, NewID: func() string { return "call-1" }, Timing: timing}
 	if err := Configure(Runtime{Translate: &msgtranslate.Service{}, Voice: &voice.Service{}, Calls: calls}); err != nil {
 		t.Fatal(err)
 	}
@@ -242,9 +235,6 @@ func TestVoiceCallEndsOnAnythingUnexpected(t *testing.T) {
 	r := newCallRig(t)
 	r.ended(r.open(`{"type":"hangup"}`), voicecall.EndBadMessage)
 	r.ended(r.open(`nope`), voicecall.EndBadMessage)
-	r.ended(r.open(`{"type":"start","stop_background_jobs":-1}`), voicecall.EndBadMessage)
-	r.ended(r.open(`{"type":"start","stop_background_jobs":true}`), voicecall.EndBadMessage)
-	r.ended(r.open(`{"type":"start","stop_background_jobs":7}`), voicecall.RefuseBackgroundJobs)
 	for name, c := range map[string]struct {
 		typ  websocket.MessageType
 		data []byte

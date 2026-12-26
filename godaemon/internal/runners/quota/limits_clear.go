@@ -33,8 +33,6 @@ type ClearDeps struct {
 	Push   QuotaPushClearer
 	Judge  ClearedNoter
 	Ids    qm.Identities
-
-	OnPhone func(bot string) bool
 }
 
 func (d ClearDeps) keyOf(ctx context.Context, bot db.Bot) (string, string, error) {
@@ -73,9 +71,6 @@ func (d ClearDeps) noteCleared(ctx context.Context, botID string) {
 }
 
 func ClearLimitHitForBotIfOlderThan(ctx context.Context, d ClearDeps, bot db.Bot, success time.Time) (bool, error) {
-	if d.OnPhone != nil && d.OnPhone(bot.ID) {
-		return false, nil
-	}
 	host, base, err := d.keyOf(ctx, bot)
 	if err != nil {
 		return false, fmt.Errorf("bot %s 無法讀取主機或執行中的身份，撞限保留原樣：%w", bot.ID, err)

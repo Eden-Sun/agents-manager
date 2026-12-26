@@ -1,0 +1,13 @@
+ ▝▝   ▝▝   /tmp/trial-cwd
+
+  ✉ You've got mail · a letter from the Claude Code team · /letter to open
+
+❯ /voice call
+  ⎿  Started a call with Claude.
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  hunta | trial-cwd | SON5.6 M | 5h:- | 7d left 81%(rst 5d 22h) | F5 left 92%
+  ⏵⏵ bypass permissions on (shift+tab to cycle)
+  ✔ Call · listening · ctrl+x m to mute · ctrl+x h to hang up

@@ -67,8 +67,6 @@ func SettleQueuedForEndedRunTx(ctx context.Context, q db.CoreConn, turn ports.Tu
 
 func (s *Service) KeepsQueued(ctx context.Context, bot ports.BotID) (why string, keep bool) {
 	switch {
-	case s.d.OnPhone != nil && s.d.OnPhone(bot):
-		return "電話模式：排著的 prompt 等 bot 回到正常再送，不當孤兒撤掉", true
 	case s.d.Runs.RestartInProgress(bot):
 		return "重啟中：排著的 prompt 留給新的 run，不當孤兒撤掉", true
 	case s.metaDueKeepQueued(ctx, bot):

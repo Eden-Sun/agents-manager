@@ -1,0 +1,17 @@
+❯ /voice call
+  ⎿  Started a call with Claude.
+
+❯ Run the shell command: sleep 40 (foreground), then say done.
+
+  Waiting 40 seconds in the foreground · 10s
+  ⎿  $ sleep 40 (11s)
+     (ctrl+b twice to run in background)
+
+✻ Percolating… (12s · ↓ 85 tokens)
+  ⎿  Tip: Run /doctor prompt-audit to tune CLAUDE.md and skills for Sonnet 5.6
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  hunta | trial-cwd | SON5.6 M ctx 13% | 5h:- | 7d left 81%(rst 5d 22h) | F5 left 92%
+  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt

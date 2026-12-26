@@ -43,7 +43,7 @@ func alsaInstalled() bool {
 
 func (a *ALSA) Ready() bool { return len(alsaPlugin) != 0 && alsaInstalled() }
 
-func (a *ALSA) Open(_ context.Context, owner Owner) (Device, error) {
+func (a *ALSA) Open(_ context.Context, owner Owner, pid int) (Device, error) {
 	if !a.Ready() {
 		return nil, ErrAudioMissing
 	}
@@ -64,7 +64,7 @@ func (a *ALSA) Open(_ context.Context, owner Owner) (Device, error) {
 		_ = l.Close()
 		return nil, err
 	}
-	d := &alsaDevice{a: a, l: l, done: make(chan struct{}), next: time.Now()}
+	d := &alsaDevice{a: a, l: l, pid: pid, done: make(chan struct{}), next: time.Now()}
 	spawn("voice call audio socket", d.accept)
 	return d, nil
 }
@@ -84,6 +84,7 @@ type plug struct {
 type alsaDevice struct {
 	a    *ALSA
 	l    *net.UnixListener
+	pid  int
 	done chan struct{}
 	next time.Time
 
@@ -109,7 +110,7 @@ func (d *alsaDevice) accept() {
 		}
 		raw, err := conn.SyscallConn()
 		p := &plug{conn: conn, raw: raw}
-		if err != nil || !sameUser(raw, os.Geteuid()) || !d.add(p) {
+		if err != nil || !peerIs(raw, os.Geteuid(), d.peer()) || !d.add(p) {
 			_ = conn.Close()
 			continue
 		}
@@ -117,13 +118,19 @@ func (d *alsaDevice) accept() {
 	}
 }
 
-func sameUser(raw syscall.RawConn, uid int) bool {
+func (d *alsaDevice) peer() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.pid
+}
+
+func peerIs(raw syscall.RawConn, uid, pid int) bool {
 	var peer *syscall.Ucred
 	var err error
 	cerr := raw.Control(func(fd uintptr) {
 		peer, err = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
 	})
-	return cerr == nil && err == nil && int(peer.Uid) == uid
+	return cerr == nil && err == nil && int(peer.Uid) == uid && pid > 0 && int(peer.Pid) == pid
 }
 
 func (d *alsaDevice) serve(p *plug) {

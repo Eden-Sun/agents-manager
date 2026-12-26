@@ -206,8 +206,8 @@ func wireAIText(c *core) error {
 	speaker := &speech.Service{
 		Settings: cfg.speech, Keys: keys, HTTP: c.ai.http, Files: c.rt.LocalFS, Message: c.speechMessage, DataDir: dataDir, Now: c.rt.Clock.Now,
 	}
-	calls, phone := c.wireVoiceCalls(dataDir)
-	if err := aitext.Configure(aitext.Runtime{Translate: translate, Voice: transcriber, Speech: speaker, Calls: calls, Phone: phone, OriginOK: c.socketOriginOK}); err != nil {
+	calls := c.wireVoiceCalls(dataDir)
+	if err := aitext.Configure(aitext.Runtime{Translate: translate, Voice: transcriber, Speech: speaker, Calls: calls, OriginOK: c.socketOriginOK}); err != nil {
 		return err
 	}
 	if err := c.wireAIAPI(cfg, api, keys); err != nil {

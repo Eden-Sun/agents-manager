@@ -222,17 +222,15 @@ func (j *fakeJobs) record(run string, n uint32) {
 	j.mu.Unlock()
 }
 
-func (j *fakeJobs) Refresh(_ context.Context, run db.Run, kind string) bool {
+func (j *fakeJobs) Refresh(_ context.Context, run db.Run, kind string) {
 	if run.State != "running" || run.PaneID == nil {
-		return false
+		return
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	n, ok := j.screens[*run.PaneID]
-	if ok {
+	if n, ok := j.screens[*run.PaneID]; ok {
 		j.known[run.ID] = n
 	}
-	return ok
 }
 
 func (j *fakeJobs) ReadOnce(_ context.Context, run db.Run, _ string) (uint32, bool) {
