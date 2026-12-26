@@ -93,6 +93,7 @@ type fakeBots struct {
 	locked   bool
 	onEnter  func(b *fakeBots)
 	noHangUp bool
+	onHangUp func()
 	mode     string
 	after    string
 	tools    ToolState
@@ -107,6 +108,8 @@ func newBots() *fakeBots {
 }
 
 func (b *fakeBots) set(edit func(b *fakeBots)) { b.mu.Lock(); defer b.mu.Unlock(); edit(b) }
+
+func (b *fakeBots) shown() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.line != "" }
 
 func (b *fakeBots) sent() []string { b.mu.Lock(); defer b.mu.Unlock(); return slices.Clone(b.keys) }
 
@@ -184,6 +187,9 @@ func (b *fakeBots) SendKeys(_ context.Context, _, run string, keys ...string) er
 	case "ctrl+x h":
 		if !b.noHangUp {
 			b.line = ""
+			if b.onHangUp != nil {
+				b.onHangUp()
+			}
 		}
 	case "ctrl+x m":
 		b.line = strings.Replace(b.line, "◯ Call muted", "✔ Call", 1)
@@ -255,7 +261,7 @@ type fakeAudio struct {
 	pid int
 }
 
-func (a *fakeAudio) Ready() bool { return !errors.Is(a.err, ErrAudioMissing) }
+func (a *fakeAudio) Ready(string) bool { return !errors.Is(a.err, ErrAudioMissing) }
 
 func (a *fakeAudio) Open(_ context.Context, _ Owner, pid int) (Device, error) {
 	if a.err != nil {

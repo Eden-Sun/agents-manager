@@ -185,6 +185,53 @@ test('connectVoiceCall：送 start、960B 音訊與背壓丟棄、斷線重簽 t
   }
 })
 
+test('掛斷後連線多留一下，只為了收到「Mac 上的 Claude 還在用麥克風」', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  try {
+    for (const still of [true, false]) {
+      const sockets: FakeSocket[] = []
+      const seen: string[] = []
+      const conn = connectVoiceCall(
+        'b1',
+        {
+          onState() {},
+          onNotice() {},
+          onAudio: () => seen.push('audio'),
+          onReconnecting() {},
+          onEnded: (m) => seen.push(m.reason),
+          onStillRecording: () => seen.push('still'),
+        },
+        {
+          mintTicket: async () => 't',
+          now: Date.now,
+          reconnectWindowMs: 10_000,
+          reconnectDelaysMs: [10],
+          createSocket: (u) => {
+            const s = new FakeSocket(u)
+            sockets.push(s)
+            return s as unknown as WebSocket
+          },
+        },
+      )
+      await new Promise((r) => setTimeout(r, 5))
+      const ws = sockets[0]!
+      ws.readyState = FakeSocket.OPEN
+      ws.emitOpen()
+      conn.hangup()
+      assert.deepEqual(seen, ['hangup'])
+      ws.emitMessage(new ArrayBuffer(VOICE_CALL_FRAME_BYTES))
+      ws.emitMessage(JSON.stringify({ type: 'ended', reason: 'hangup', ...(still ? { still_recording: true } : {}) }))
+      assert.deepEqual(seen, still ? ['hangup', 'still'] : ['hangup'])
+      assert.equal(ws.readyState, FakeSocket.CLOSED)
+      assert.equal(sockets.length, 1)
+    }
+  } finally {
+    restoreWS()
+    restoreLoc()
+  }
+})
+
 test('micLock：通話取得麥克風會取消語音輸入，且通話中語音輸入與語音對話不能搶麥克風', () => {
   resetMicLockForTest()
   let inputReleased = false

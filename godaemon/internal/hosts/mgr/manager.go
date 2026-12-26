@@ -238,6 +238,18 @@ func (m *Manager) Client(name string) *herdr.Client {
 	return nil
 }
 
+func (m *Manager) RemoteSocket(name string) (string, bool) {
+	m.mu.Lock()
+	r := m.runs[name]
+	m.mu.Unlock()
+	if r == nil {
+		return "", false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sock, r.sock != ""
+}
+
 func (m *Manager) StatusOf(name string) (Status, bool) {
 	if name == hosts.LocalHost {
 		m.local.mu.Lock()

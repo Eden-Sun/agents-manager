@@ -5,6 +5,7 @@ import { resetStoreForTest, useStore } from '../store/store'
 import { resetMicLockForTest, useMicLock } from '../lib/micLock'
 import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
 import { voiceCallEndedMessage } from './voiceCallCopy'
+import en from '../i18n/en/chat-voice'
 import type { BotVoiceCall } from '../api/types'
 import type { TFn } from '../lib/i18n'
 
@@ -116,6 +117,25 @@ test('主機沒有音訊時按鈕仍可見，按下去只說明原因，沒有�
   assert.equal(reqs.length, 0)
 })
 
+test('Mac 沒連線時通話鈕說明原因；bot_status 說連回來了就能撥，說明自己關掉', async () => {
+  fakeApi(() => undefined)
+  useStore.setState({ bots: [bot('b1', 'mac-bot', { ready: false, reason: 'mac_host_offline' })] } as never)
+  const root = await mount(
+    <div>
+      <VoiceCallButton botId="b1" />
+      <VoiceCallOverlay />
+    </div>,
+  )
+  await click(root.querySelector<HTMLButtonElement>('.voice-call-trigger')!)
+  await settle()
+  assert.match(root.querySelector('[data-k="phone-not-ready-dialog"]')?.textContent ?? '', /Mac 目前沒有連線.*連上之後再撥/)
+  await act(async () => {
+    useStore.setState({ bots: [bot('b1', 'mac-bot', READY_PHONE)] } as never)
+  })
+  assert.equal(root.querySelector('[data-k="phone-not-ready-dialog"]'), null)
+  assert.equal(root.querySelector('.voice-call-trigger.not-ready'), null)
+})
+
 test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、attention 不自動核准並可切回畫面、reconnecting 與 ended', async () => {
   useStore.setState({
     bots: [bot('b1', 'voice-bot', READY_PHONE), bot('b2', 'other-bot', null)],
@@ -202,11 +222,28 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     'bot_not_supported',
     'audio_missing',
     'call_gone',
+    'mac_not_apple_silicon',
+    'mac_helper_failed',
+    'mac_host_offline',
+    'mac_blackhole_missing',
+    'mac_microphone_denied',
+    'mac_system_audio_denied',
+    'mac_macos_too_old',
+    'mac_input_busy',
+    'mac_input_refused',
+    'mac_input_changed',
+    'mac_device_lost',
+    'mac_link_lost',
   ]
   const fallback = voiceCallEndedMessage('__unknown__', t)
   for (const r of reasons) {
     const msg = voiceCallEndedMessage(r, t)
     assert.ok(msg.length > 0 && msg !== fallback, `missing message for ${r}`)
+  }
+  for (const r of reasons.filter((r) => r.startsWith('mac_'))) {
+    const zh = voiceCallEndedMessage(r, t)
+    assert.ok(en[zh as keyof typeof en], `no English for ${r}`)
+    assert.doesNotMatch(zh + en[zh as keyof typeof en], /daemon|herdr/i, r)
   }
   for (const gone of ['bot_working', 'bot_background_jobs', 'bot_jobs_unreadable', 'bot_no_conversation', 'bot_auto_mode', 'login_missing', 'switch_failed']) {
     assert.equal(voiceCallEndedMessage(gone, t), fallback, `${gone} is no longer a reason`)
@@ -215,6 +252,60 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   assert.match(voiceCallEndedMessage('bot_screen_prompt', t), /到 Bot 畫面處理後再撥/)
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
   assert.equal(voiceCallEndedMessage('bad_audio', t), '手機送來的聲音資料不正常，通話已結束。可以直接重撥。')
+})
+
+test('Mac 缺 BlackHole：寫出要裝什麼與兩行指令，可以重撥', async () => {
+  useStore.setState({ bots: [bot('b1', 'mac-bot', READY_PHONE)] } as never)
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    useVoiceCallStore.setState({ botId: 'b1', botName: 'mac-bot', phase: 'ended', endedReason: 'mac_blackhole_missing', sheetOpen: true })
+  })
+  await settle()
+  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /聲音元件（BlackHole 2ch）.*需輸入 Mac 密碼/)
+  assert.equal(root.querySelector('.vc-fix-commands')?.textContent, 'brew install --cask blackhole-2ch\nsudo killall coreaudiod')
+  assert.match(root.querySelector('.vc-ended-btn')?.textContent ?? '', /重撥/)
+})
+
+test('Intel 或 macOS 太舊的 Mac 重撥也不會通：只留關閉；其他 Mac 原因可以重撥', async () => {
+  useStore.setState({ bots: [bot('b1', 'mac-bot', READY_PHONE)] } as never)
+  const root = await mount(<VoiceCallOverlay />)
+  for (const [endedReason, want] of [
+    ['mac_not_apple_silicon', ['關閉']],
+    ['mac_macos_too_old', ['關閉']],
+    ['mac_link_lost', ['重撥', '關閉']],
+  ] as const) {
+    await act(async () => {
+      useVoiceCallStore.setState({ botId: 'b1', botName: 'mac-bot', phase: 'ended', endedReason, sheetOpen: true })
+    })
+    assert.deepEqual(Array.from(root.querySelectorAll('.vc-controls button')).map((b) => b.textContent), want, endedReason)
+  }
+})
+
+test('掛斷後 Mac 上的 Claude 還在用麥克風：跳出說明並帶去 Bot 畫面；已在另一通時不打擾', async () => {
+  const { hangupVoiceCall, startVoiceCall } = await import('../store/voiceCall')
+  let late: (() => void) | undefined
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb) => {
+      late = cb.onStillRecording
+      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+  useStore.setState({ bots: [bot('b1', 'mac-bot', READY_PHONE)] } as never)
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => { await startVoiceCall('b1', 'mac-bot') })
+  const first = late!
+  await act(async () => { hangupVoiceCall() })
+  await act(async () => { first() })
+  await settle()
+  assert.match(root.querySelector('.vc-ended-box')?.textContent ?? '', /還佔著麥克風/)
+  assert.match(root.querySelector('.vc-ended-btn')?.textContent ?? '', /前往 Bot 畫面/)
+  await act(async () => { await startVoiceCall('b1', 'mac-bot') })
+  await act(async () => { first() })
+  assert.equal(useVoiceCallStore.getState().phase, 'listening')
+  assert.equal(useVoiceCallStore.getState().stillRecording, false)
 })
 
 test('還沒有音訊設定的 Bot：說明要重啟一次並提供重啟，不自己重啟也不重撥', async () => {
@@ -687,4 +778,32 @@ test('連線先結束後麥克風才回來：晚到的音訊立刻停掉、晚�
   assert.equal(late, 1)
   assert.equal(c.started(), 0, 'start must not be sent after a hang-up during the permission dialog')
   assert.equal(useVoiceCallStore.getState().endedReason, 'hangup')
+})
+
+test('Mac 原本的麥克風換不回去時，結束畫面用一句話告訴使用者；其他情況不顯示', async () => {
+  const { startVoiceCall } = await import('../store/voiceCall')
+  for (const [input, want] of [
+    ['other', /改成另一個麥克風/],
+    ['none', /停在通話用音訊（BlackHole）/],
+    [undefined, null],
+  ] as const) {
+    setVoiceCallDepsForTest({
+      support: () => 'ok',
+      startAudio: async () => ({ play() {}, stop() {} }),
+      connect: (_id, cb, _deps, ready) => {
+        void ready?.then(() => cb.onEnded(input ? { reason: 'hangup', input } : { reason: 'hangup' }), () => undefined)
+        return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+      },
+    })
+    await startVoiceCall('b1', 'voice-bot')
+    await new Promise((r) => setTimeout(r, 0))
+    assert.equal(useVoiceCallStore.getState().macInput, input ?? null)
+    const root = await mount(<VoiceCallOverlay />)
+    await settle()
+    const text = root.textContent ?? ''
+    if (want) assert.match(text, want)
+    else assert.doesNotMatch(text, /原本的麥克風/)
+    await unmountAll()
+    resetVoiceCallForTest()
+  }
 })

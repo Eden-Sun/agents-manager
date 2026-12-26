@@ -31,6 +31,13 @@ type run struct {
 	connected bool
 	err       string
 	downSince string
+	sock      string
+}
+
+func (r *run) setSock(path string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sock = path
 }
 
 func (r *run) markUp() {
@@ -155,6 +162,7 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 				m.killOwnMaster(r)
 				return err
 			}
+			r.setSock(remoteSock)
 			slog.Info("ssh master up; herdr ping ok", "host", r.name, "socket", local)
 			r.client.SetRelay(herdr.NewRelay(herdr.SSHArgv(opts, r.cfg.SSH, remoteSock)))
 			r.client.SetObserveRemote(&herdr.RemoteObserve{

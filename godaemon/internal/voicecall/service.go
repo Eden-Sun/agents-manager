@@ -55,6 +55,7 @@ type Bot struct {
 type Process struct {
 	PID   int
 	Audio bool
+	Tools ToolState
 }
 
 type Bots interface {
@@ -107,6 +108,8 @@ type Refusal struct {
 	Detail string
 }
 
+func (r *Refusal) Error() string { return "voicecall: " + r.Reason }
+
 func (r *Refusal) Text() string {
 	if r.Detail != "" {
 		return r.Detail
@@ -115,7 +118,7 @@ func (r *Refusal) Text() string {
 }
 
 func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refusal) {
-	if !s.Audio.Ready() {
+	if !s.Audio.Ready(botID) {
 		return nil, nil, &Refusal{Reason: RefuseNoAudio}
 	}
 	callCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))

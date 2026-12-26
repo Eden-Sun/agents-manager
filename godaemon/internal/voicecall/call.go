@@ -28,6 +28,8 @@ type Ended struct {
 	Type   string `json:"type"`
 	Reason string `json:"reason"`
 	Detail string `json:"detail,omitempty"`
+	Stuck  bool   `json:"still_recording,omitempty"`
+	Input  string `json:"input,omitempty"`
 }
 
 func NewEnded(reason, detail string) Ended {
@@ -42,7 +44,19 @@ type Link struct {
 
 func (l *Link) Final() Ended { return l.final }
 
-type ending struct{ reason, detail string }
+type ending struct {
+	reason, detail string
+	stuck          bool
+	input          string
+}
+
+func refusedBy(err error) (ending, bool) {
+	var no *Refusal
+	if !errors.As(err, &no) {
+		return ending{}, false
+	}
+	return ending{reason: no.Reason, detail: no.Detail}, true
+}
 
 type Call struct {
 	ID    string
@@ -103,7 +117,7 @@ func (c *Call) Detach(l *Link) {
 
 func (c *Call) End(reason, detail string) {
 	select {
-	case c.endc <- ending{reason, detail}:
+	case c.endc <- ending{reason: reason, detail: detail}:
 	default:
 	}
 }
@@ -200,7 +214,7 @@ func (c *Call) sendLocked(event any) {
 }
 
 func (c *Call) run(ctx context.Context) {
-	started, end := time.Now(), ending{EndAudioFailed, ""}
+	started, end := time.Now(), ending{reason: EndAudioFailed}
 	defer func() {
 		c.finish(end)
 		slog.Info("voice call ended", "call", c.ID, "bot", c.BotID, "reason", end.reason, "seconds", int(time.Since(started).Seconds()))
@@ -215,6 +229,7 @@ func (c *Call) finish(end ending) {
 	c.over = true
 	if l := c.link; l != nil {
 		l.final = NewEnded(end.reason, end.detail)
+		l.final.Stuck, l.final.Input = end.stuck, end.input
 		close(l.Closed)
 		c.link = nil
 	}
@@ -222,48 +237,63 @@ func (c *Call) finish(end ending) {
 	close(c.done)
 }
 
-func (c *Call) live(ctx context.Context) ending {
-	if !c.s.settle(ctx) {
-		return ending{RefuseEnding, ""}
-	}
+func (c *Call) live(ctx context.Context) (end ending) {
 	bot, err := c.s.Bots.Bot(ctx, c.BotID)
 	switch {
 	case err != nil:
-		return ending{EndRefused, err.Error()}
+		return ending{reason: EndRefused, detail: err.Error()}
 	case !bot.Supported:
-		return ending{RefuseNotSupported, ""}
+		return ending{reason: RefuseNotSupported}
 	case !bot.Running:
-		return ending{RefuseNotRunning, ""}
+		return ending{reason: RefuseNotRunning}
 	}
 	proc, err := c.s.Bots.Process(ctx, c.BotID, bot.RunID)
+	if no, ok := refusedBy(err); ok {
+		return no
+	}
 	switch {
 	case errors.Is(err, ErrOtherRun):
-		return ending{RefuseNotRunning, ""}
+		return ending{reason: RefuseNotRunning}
 	case err != nil:
-		return ending{EndRefused, err.Error()}
+		return ending{reason: EndRefused, detail: err.Error()}
 	case !proc.Audio:
-		return ending{RefuseRestart, ""}
+		return ending{reason: RefuseRestart}
+	}
+	if !c.s.settle(ctx) {
+		return ending{reason: RefuseEnding}
 	}
 	c.trace.mark(stepChecks)
 	c.mu.Lock()
-	c.runID, c.toolsBlocked = bot.RunID, bot.Tools == ToolsBlocked
+	c.runID, c.toolsBlocked = bot.RunID, bot.Tools == ToolsBlocked || proc.Tools == ToolsBlocked
 	if c.toolsBlocked {
 		c.sendLocked(Notice{Type: "notice", Code: "tools_blocked"})
 	}
 	c.mu.Unlock()
-	dev, err := c.s.Audio.Open(ctx, Owner{BotID: c.BotID, RunID: c.runID}, proc.PID)
+	dev, early, err := c.open(ctx, proc.PID)
+	if early != nil {
+		return *early
+	}
 	if err != nil {
+		if no, ok := refusedBy(err); ok {
+			return no
+		}
 		if errors.Is(err, ErrAudioMissing) {
-			return ending{RefuseNoAudio, ""}
+			return ending{reason: RefuseNoAudio}
 		}
 		slog.Warn("voice call: audio did not start", "call", c.ID, "error", err)
-		return ending{EndAudioFailed, ""}
+		return ending{reason: EndAudioFailed}
 	}
-	defer dev.Close()
+	defer func() {
+		dev.Close()
+		if f, ok := dev.(faulty); ok {
+			end.stuck, end.input = f.Stuck(), f.Input()
+		}
+	}()
 	c.trace.mark(stepAudio)
 	spawn("voice call microphone", func() { c.pumpMic(ctx, dev) })
 	spawn("voice call speaker", func() { c.pumpSpeaker(ctx, dev) })
-	end, ok := c.dial(ctx, dev)
+	var ok bool
+	end, ok = c.dial(ctx, dev)
 	c.connected(end, ok)
 	if !ok {
 		switch {
@@ -279,6 +309,49 @@ func (c *Call) live(ctx context.Context) ending {
 		c.leave()
 	}
 	return end
+}
+
+func (c *Call) open(ctx context.Context, pid int) (Device, *ending, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type opened struct {
+		dev Device
+		err error
+	}
+	got := make(chan opened, 1)
+	spawn("voice call audio start", func() {
+		out := opened{err: errors.New("the audio did not start")}
+		defer func() { got <- out }()
+		out.dev, out.err = c.s.Audio.Open(ctx, Owner{BotID: c.BotID, RunID: c.runID}, pid)
+	})
+	var early *ending
+	t := time.NewTicker(c.s.Timing.Poll)
+	defer t.Stop()
+	for {
+		select {
+		case o := <-got:
+			if early != nil && o.err == nil {
+				o.dev.Close()
+			}
+			return o.dev, early, o.err
+		case end := <-c.endc:
+			if early == nil {
+				early = &end
+			}
+			cancel()
+		case <-t.C:
+			if early == nil && c.phoneGone() {
+				early = &ending{reason: EndPhoneLost}
+				cancel()
+			}
+		}
+	}
+}
+
+func (c *Call) phoneGone() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.lostAt.IsZero() && time.Since(c.lostAt) >= c.s.Timing.Rejoin
 }
 
 func (c *Call) connected(end ending, ok bool) {
@@ -313,7 +386,7 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 			frame = silence
 		}
 		if err := dev.WriteMic(frame); err != nil {
-			c.End(EndAudioFailed, "")
+			c.End(deviceEnd(dev), "")
 			return
 		}
 	}
@@ -323,7 +396,7 @@ func (c *Call) pumpSpeaker(ctx context.Context, dev Device) {
 	for ctx.Err() == nil {
 		frame := make([]byte, FrameBytes)
 		if err := dev.ReadSpeaker(frame); err != nil {
-			c.End(EndAudioFailed, "")
+			c.End(deviceEnd(dev), "")
 			return
 		}
 		c.speaker.push(frame)
@@ -368,14 +441,14 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 			continue
 		}
 		if text := endedText(screen); text != "" && text != c.beforeEnded {
-			return ending{EndRefused, text}, false
+			return ending{reason: EndRefused, detail: text}, false
 		}
 		echo := startAnswer(screen)
 		if answer = echo.answer; answer == startedText {
 			answer = ""
 		}
 		if answer != "" && echo != c.before {
-			return ending{EndRefused, answer}, false
+			return ending{reason: EndRefused, detail: answer}, false
 		}
 		state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
 		if err != nil || state != "unready" {
@@ -384,17 +457,17 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 			hidden = time.Now()
 		}
 		if blocked || (err == nil && state == "dialog") || (!hidden.IsZero() && time.Since(hidden) >= c.s.Timing.Hidden) {
-			return ending{EndScreenAsks, ""}, false
+			return ending{reason: EndScreenAsks}, false
 		}
 	}
 	if seen == "" {
 		seen = answer
 	}
-	return ending{EndNoAnswer, seen}, false
+	return ending{reason: EndNoAnswer, detail: seen}, false
 }
 
 func (c *Call) typeStart(ctx context.Context) (ending, bool) {
-	refused := ending{EndRefused, ""}
+	refused := ending{reason: EndRefused}
 	unlock, err := c.s.Bots.Lock(ctx, c.BotID)
 	if err != nil {
 		return refused, false
@@ -403,7 +476,7 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 	c.trace.mark(stepLock)
 	state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
 	if errors.Is(err, ErrOtherRun) {
-		return ending{EndBotStopped, ""}, false
+		return ending{reason: EndBotStopped}, false
 	}
 	if err != nil {
 		return refused, false
@@ -411,23 +484,23 @@ func (c *Call) typeStart(ctx context.Context) (ending, bool) {
 	switch state {
 	case "empty":
 	case "draft":
-		return ending{RefuseDraft, ""}, false
+		return ending{reason: RefuseDraft}, false
 	case "dialog":
-		return ending{RefuseDialog, ""}, false
+		return ending{reason: RefuseDialog}, false
 	default:
 		return refused, false
 	}
 	if bot, err := c.s.Bots.Bot(ctx, c.BotID); err != nil || bot.RunID != c.runID {
-		return ending{EndBotStopped, ""}, false
+		return ending{reason: EndBotStopped}, false
 	} else if bot.Blocked {
-		return ending{RefuseDialog, ""}, false
+		return ending{reason: RefuseDialog}, false
 	}
 	screen, err := c.s.Bots.Screen(ctx, c.BotID, c.runID)
 	if err != nil {
 		return refused, false
 	}
 	if readCall(screen).shown {
-		return ending{RefuseBusy, ""}, false
+		return ending{reason: RefuseBusy}, false
 	}
 	c.before, c.beforeEnded, c.typed = startAnswer(screen), endedText(screen), true
 	sent := false
@@ -497,7 +570,7 @@ func (c *Call) look(ctx context.Context) (string, bool, ending, bool) {
 		return "", false, ending{}, true
 	}
 	if bot.RunID != c.runID || !bot.Running {
-		return "", false, ending{EndBotStopped, ""}, false
+		return "", false, ending{reason: EndBotStopped}, false
 	}
 	c.mu.Lock()
 	c.changeLocked(func(v *View) { v.Attention = bot.Blocked })
@@ -525,18 +598,15 @@ func (c *Call) pause(ctx context.Context, dev Device, wait time.Duration) (endin
 	defer t.Stop()
 	select {
 	case <-ctx.Done():
-		return ending{EndDaemon, ""}, true
+		return ending{reason: EndDaemon}, true
 	case <-dev.Done():
-		return ending{EndAudioFailed, ""}, true
+		return ending{reason: deviceEnd(dev)}, true
 	case end := <-c.endc:
 		return end, true
 	case <-t.C:
 	}
-	c.mu.Lock()
-	lost := !c.lostAt.IsZero() && time.Since(c.lostAt) >= c.s.Timing.Rejoin
-	c.mu.Unlock()
-	if lost {
-		return ending{EndPhoneLost, ""}, true
+	if c.phoneGone() {
+		return ending{reason: EndPhoneLost}, true
 	}
 	return ending{}, false
 }
@@ -550,7 +620,7 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 		}
 		left := time.Until(deadline)
 		if left <= 0 {
-			return ending{EndTimeout, ""}
+			return ending{reason: EndTimeout}
 		}
 		if !warned && left <= c.s.Timing.Warn {
 			warned = true
@@ -573,7 +643,7 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 		}
 		c.show(call)
 		if used, err := dev.InUse(ctx); err == nil && !used {
-			return ending{EndCallLost, endedText(screen)}
+			return ending{reason: EndCallLost, detail: endedText(screen)}
 		}
 	}
 }

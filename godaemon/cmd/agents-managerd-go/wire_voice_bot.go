@@ -27,11 +27,12 @@ type callHost struct {
 	c     *core
 	conf  string
 	ready func() bool
+	macs  *macHosts
 }
 
 var _ voicecall.LegacyHost = (*callHost)(nil)
 
-func (h *callHost) botEnv(bot db.Bot, host string) (map[string]string, bool) {
+func (h *callHost) botEnv(bot db.Bot, host, home string) (map[string]string, bool) {
 	env := map[string]string{}
 	if bot.Identity != nil {
 		id, ok := h.c.identityOn(host, *bot.Identity)
@@ -50,10 +51,10 @@ func (h *callHost) botEnv(bot db.Bot, host string) (map[string]string, bool) {
 		env[k] = v
 	}
 	for k, v := range env {
-		env[k] = config.ExpandHome(v, os.Getenv("HOME"))
+		env[k] = config.ExpandHome(v, home)
 	}
 	for _, k := range callEnvKeys {
-		if env[k] != "" {
+		if env[k] != "" && (k != voicecall.EnvAudio || host == tools.LocalHost) {
 			return nil, false
 		}
 	}
@@ -61,15 +62,15 @@ func (h *callHost) botEnv(bot db.Bot, host string) (map[string]string, bool) {
 }
 
 func (h *callHost) supported(bot db.Bot, host string, shared bool) bool {
-	if bot.Kind != "claude" || bot.ParentBotID != nil || bot.ManagedBy == "child" || host != tools.LocalHost || shared || lcaux.RefuseDefaultSession(bot) != nil {
+	if bot.Kind != "claude" || bot.ParentBotID != nil || bot.ManagedBy == "child" || shared || host != tools.LocalHost && !h.macs.isMac(host) || lcaux.RefuseDefaultSession(bot) != nil {
 		return false
 	}
-	_, ok := h.botEnv(bot, host)
+	_, ok := h.botEnv(bot, host, os.Getenv("HOME"))
 	return ok
 }
 
 func (h *callHost) launchEnv(bot db.Bot, host string) map[string]string {
-	if runtime.GOOS != "linux" || !voicecall.Embedded() || !h.supported(bot, host, false) {
+	if host != tools.LocalHost || runtime.GOOS != "linux" || !voicecall.Embedded() || !h.supported(bot, host, false) {
 		return nil
 	}
 	return map[string]string{voicecall.EnvAudio: h.conf}
@@ -80,10 +81,30 @@ func (s apiStateSources) VoiceCall(_ context.Context, bot db.Bot, host string, s
 	if h == nil || !h.supported(bot, host, shared) {
 		return nil
 	}
-	if !h.ready() {
+	if host == tools.LocalHost && !h.ready() {
 		return map[string]any{"ready": false, "reason": voicecall.RefuseNoAudio}
 	}
+	if host != tools.LocalHost {
+		if up, _ := h.macs.Known(host); !up {
+			return map[string]any{"ready": false, "reason": voicecall.RefuseMacOffline}
+		}
+	}
 	return map[string]any{"ready": true, "reason": nil}
+}
+
+func (c *core) voiceCallView(ctx context.Context, bot db.Bot, host string) (call any, known bool) {
+	var shared bool
+	err := c.store.Read(func(q db.CoreConn) (err error) {
+		shared, err = db.IsShareBot(ctx, q, bot.ID)
+		return err
+	})
+	if err != nil {
+		return nil, false
+	}
+	if v := (apiStateSources{c: c}).VoiceCall(ctx, bot, host, shared); v != nil {
+		return v, true
+	}
+	return nil, true
 }
 
 func (h *callHost) load(ctx context.Context, id string) (bot *db.Bot, project *db.Project, run *db.Run, shared bool, err error) {
@@ -178,7 +199,12 @@ func (h *callHost) StartAgain(ctx context.Context, id, session string) error {
 }
 
 func (b voiceCallBots) Process(ctx context.Context, id, runID string) (voicecall.Process, error) {
-	pane, _, run, err := b.pane(ctx, id, runID)
+	if host, err := b.c.callHost.hostOf(ctx, id); err == nil && host != tools.LocalHost {
+		if up, _ := b.c.callHost.macs.Known(host); !up {
+			return voicecall.Process{}, &voicecall.Refusal{Reason: voicecall.RefuseMacOffline}
+		}
+	}
+	pane, bot, run, err := b.pane(ctx, id, runID)
 	if err != nil {
 		return voicecall.Process{}, err
 	}
@@ -189,6 +215,9 @@ func (b voiceCallBots) Process(ctx context.Context, id, runID string) (voicecall
 	for _, p := range procs {
 		if p.PID == nil || !strings.HasPrefix(filepath.Base(strings.Fields(p.Command() + " -")[0]), "claude") {
 			continue
+		}
+		if pane.fence.HostID != tools.LocalHost {
+			return voicecall.Process{PID: int(*p.PID), Audio: true, Tools: b.c.callHost.macs.toolState(ctx, *bot, pane.fence)}, nil
 		}
 		raw, err := os.ReadFile("/proc/" + strconv.FormatInt(*p.PID, 10) + "/environ")
 		if err != nil {
@@ -209,8 +238,8 @@ func processHas(environ, key, want string) bool {
 }
 
 func (c *core) voiceCallTools(bot db.Bot, host string) voicecall.ToolState {
-	env, ok := c.callHost.botEnv(bot, host)
-	if !ok {
+	env, ok := c.callHost.botEnv(bot, host, os.Getenv("HOME"))
+	if !ok || host != tools.LocalHost {
 		return voicecall.ToolsUnknown
 	}
 	dir := env["CLAUDE_CONFIG_DIR"]

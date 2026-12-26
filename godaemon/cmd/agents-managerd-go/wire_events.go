@@ -554,6 +554,7 @@ func wireEvents(c *core) error {
 			Hosts:      c.rt.HostRuntime,
 			Events:     c.bus,
 			Turbo:      c.turboView,
+			VoiceCall:  c.voiceCallView,
 		})
 	}
 	if c.events.project == nil || len(c.events.openInputs()) > 0 {

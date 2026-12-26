@@ -62,7 +62,7 @@ type callDevice struct {
 	once sync.Once
 }
 
-func (d *callDevice) Ready() bool { return true }
+func (d *callDevice) Ready(string) bool { return true }
 func (d *callDevice) Open(context.Context, voicecall.Owner, int) (voicecall.Device, error) {
 	return &callDevice{done: make(chan struct{})}, nil
 }

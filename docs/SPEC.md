@@ -5161,13 +5161,13 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 
 ## 16e. 用手機跟 Claude Code 通話（使用者 2026-12-25）
 
-跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。只支援本機的 claude。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`、`wire_voice_bot.go`。
+跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。支援本機（Linux）與遠端 Mac 主機上的 claude；遠端 Linux 不支援。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`、`wire_voice_bot.go`。
 
 **接通時間**：每通電話在撥號結束（接通或失敗）時寫一行 `voice call connect`，只有毫秒數、沒有內容：`start_wait_ms`（socket 打開到收到 `start`）、`checks_ms`、`audio_ms`、`composer_ms`、`lock_ms`、`typed_ms`、`footer_ms`、`opened_ms`（Claude 打開音訊裝置）、`listening_ms`，都從收到 `start` 起算，沒走到的步驟不出現；頁面有回報時另有 `phone_mic_ms`、`phone_ticket_ms`、`phone_socket_ms`（從按下通話鍵起算）。撥號期間每 100 ms 看一次畫面（通話中 400 ms），輸入框已可讀就不等；打字後每 50 ms 確認指令在輸入框裡才按 Enter。
 
 - **直接打進正在跑的對話**（使用者 2026-12-26）：撥號時 daemon 把 `/voice call` 打進這顆 bot 自己正在跑的 Claude Code，不重啟、不換登入、不複製任何東西。用的是 bot 自己的登入：Claude Code 第一次通話時會自己把 `user:voice` 加進那個登入並重新簽發（2.1.358 在預設帳號實測：沒有瀏覽器登入或同意畫面，同帳號的其他 bot 照常運作）。其他帳號（cc1 等）走同一條路，沒有實測過；Claude Code 拒絕時 bot 不受影響，畫面顯示它寫的原文。
-- **哪些 bot 能打**：本機、非子 agent、非分享限制、kind 是 claude，而且身份與 bot 的 env 沒有自己指定 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ALSA_CONFIG_PATH` 等。其他 kind 不變。
-- **音訊設定跟著每次正常啟動**：上面那些 bot 在 Linux 每次啟動都帶 `ALSA_CONFIG_PATH=<資料目錄>/voice-call/asound.conf`（身份或 bot 自己設了同名變數就不蓋）。這個變數不進 DB、config 或 `AM_IDENTITIES`；herdr shim 的轉帶清單沒有它，子 pane 與子 agent 拿不到。沒有通話時那個 socket 不存在，bot 裡用到 ALSA 的程式只會看到「沒有裝置」。
+- **哪些 bot 能打**：在本機或遠端 Mac 主機上、非子 agent、非分享限制、kind 是 claude，而且身份與 bot 的 env 沒有自己指定 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ALSA_CONFIG_PATH` 等。其他 kind 不變。
+- **音訊設定跟著每次正常啟動**（只有本機 Linux；Mac 不需要，見 §16e.1）：上面那些 bot 每次啟動都帶 `ALSA_CONFIG_PATH=<資料目錄>/voice-call/asound.conf`（身份或 bot 自己設了同名變數就不蓋）。這個變數不進 DB、config 或 `AM_IDENTITIES`；herdr shim 的轉帶清單沒有它，子 pane 與子 agent 拿不到。沒有通話時那個 socket 不存在，bot 裡用到 ALSA 的程式只會看到「沒有裝置」。
 - **功能加入前就在跑的 bot**：撥號時 daemon 讀那個 Claude Code 行程的環境（`/proc/<pid>/environ`），沒有這個變數就回 `bot_needs_restart`，畫面說明「重啟一次就能通話」並提供既有的重啟。daemon 不會為了通話重啟任何 bot。
 - **什麼情況不打**：畫面上有對話框或 bot 在等權限（`bot_dialog`）、輸入框有草稿（`bot_draft`，草稿不動）、已有一通（`call_busy`）。bot 正在做事、有背景工作、任何權限模式都可以打，權限模式維持原樣：通話只有使用者能撥，說的話等同使用者打字。
 - **用畫面底部的通話狀態列判斷有沒有打成**：打出 `/voice call`、確認輸入框剛好是這一句才按 Enter；之後只看狀態列（`… Call · connecting…`、`✔ Call · listening`）。回合進行中打的通話不會多一行「Started a call with Claude.」，所以不靠那一行。20 秒內沒有離開 `connecting` 就掛斷、放掉音訊，回 `call_not_connected`，`detail` 是畫面上看到的那一行。Claude Code 回了別的話（例如 `Couldn't add voice calls to your login.`）回 `refused` 並附原文；撥號前就在畫面上的舊回答不算。
@@ -5185,8 +5185,29 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率限制（持續 55 格／秒，允許最多 1000 格＝20 秒突發以容忍網路或裝置卡頓後一次湧入，進 ring 後仍只留最新 200 ms）就結束通話，並記下原因（`wrong_frame_size` 含長度或 `too_many_frames`，不寫音訊內容）。
 - **語音不能回答權限確認**：通話中出現權限或確認對話框只通知手機（`attention`），要到 bot 畫面按。
 - **通話中 bot 畫面只有使用者能碰**：那顆 bot 正在通話時，AG Man 不自動確認 Dangerous rm（留給使用者）；別的 bot 的 `answer-prompt` 回 409 `voice_call`；任何 bot 透過 pane API 對那顆 bot 的 pane（依 pane 的擁有者判斷）送鍵或操作回 403 `voice_call_pane_forbidden`。使用者自己的操作不受影響。權限問題的選項在 2.1.358 是「Yes, and switch to auto mode」（Bash）與「Yes, and switch to accept edits … (shift+tab)」（檔案），問題出現時通話狀態列仍在最下面一行。
-- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`）的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
+- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`）的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。Mac 上的 bot 在那台 Mac 上用 `grep` 查這一個鍵，不把整份檔案（可能好幾 MB）傳回來；讀不到就不通知。
 - **舊版留下的 `voice-call/phone.json`**：以前撥號會把 bot 重啟到另一個登入（電話模式），那套已移除。開機時若還有這個檔，把它記的那顆 bot 接回原本的對話正常重啟一次，然後刪檔：等它閒置、沒有背景工作、輸入框是空的才重啟，最多等 10 分鐘，等不到就只寫 log 並刪檔。重啟前先在檔裡記 `leaving`，所以 daemon 在任何一步重啟都不會重複：已經在別的 run 上就只刪檔，使用者自己停掉的保持停著。讀不懂的檔只寫 log 後刪掉。除此之外沒有任何自動重啟。`~/.claude-voice` 不再使用，daemon 不讀也不刪它。
+
+### 16e.1 遠端 Mac 上的 bot（使用者 2026-12-26）
+
+打字、狀態列、掛斷、run 核對、通話中 pane 的權限都跟本機同一套程式；不同的只有音訊。實作在 `internal/voicecall/mac.go`、`macdevice.go`、`macwire.go`、`cmd/agents-managerd-go/wire_voice_mac.go`；Mac 上的程式在 `internal/voicecall/machelper/`。
+
+- **音訊怎麼走**：Mac 上的小程式 `agm-call` 把手機的聲音播進 BlackHole 2ch 的隱藏鏡像裝置，通話期間把 Mac 的預設輸入換成 BlackHole 2ch（使用者同意整通都這樣），Claude 就從那裡聽；Claude 說的話用 process tap 只錄它自己的音訊行程，不錄其他聲音，錄的同時 Mac 喇叭不會放出來；tap 要等 Claude 的音訊行程出現才接上，所以是 `/voice call` 之後一下子才開始。結束後換回原本的麥克風。
+- **怎麼連**：小程式只聽一個自己家目錄裡 0700 目錄的 0600 Unix socket，Mac 上沒有開任何 port，也不存任何登入或金鑰。daemon 另開一條只給這通電話用的 `ssh -N -L`（不共用主機的 master）接過去，本機這端也是 0600 socket。每通電話一把 32 bytes 隨機 token，經 ssh 的 stdin 寫進 0600 檔，小程式讀完就刪；token 不出現在命令列、環境變數或 log。
+- **小程式從哪來**：執行檔內嵌在 daemon 裡，第一次撥號時經 ssh stdin 傳到 `~/.config/agents-manager/voice-call/bin/agm-call-<雜湊>`（先寫暫存檔、比對 SHA-256、再 rename）；每通電話前都重算雜湊，不同就重裝。只有 Apple 晶片版。它在那台主機 herdr 的一個隱藏 workspace 裡執行，這樣才拿得到使用者在桌面給終端機的麥克風與錄音權限。
+- **協定**：8 bytes 標頭（型別、旗標、長度、序號，big-endian），型別 1 是 960 bytes 音訊、型別 2 是最多 4 KB 的 JSON（`hello`→`ready`→`open`→`opened`／`failed`，之後 `state`、`stop`、`bye`）。雙方各 50 格／秒，安靜時送靜音，同時當心跳；各方向最多留 200 ms，丟最舊的。版本不同就不撥。`ready.checks` 的 `audio_capture` 永遠是 `unknown`（macOS 沒有查詢的方法），`microphone` 只有在 herdr 裡執行時才準；`missing` 才擋。`failed` 的代碼：`claude_not_found`、`macos_too_old`、`blackhole_missing`、`call_running`、`input_busy`、`input_refused`、`feed_failed`。聲音在 `opened` 之後才開始送。
+- **撥號前先檢查，`opened` 之後才打 `/voice call`**：Mac 沒連線、不是 Apple 晶片、小程式起不來、沒裝 BlackHole、沒給權限、macOS 低於 14.2、別的程式正在用麥克風，各有自己的原因，都在打任何字之前回報。連線中隨時可以掛斷。
+- **通話中**：有人在 Mac 換了預設麥克風就立刻結束並保留他的選擇（`mac_input_changed`）；BlackHole 不見（`mac_device_lost`）；5 秒沒收到小程式的聲音（`mac_link_lost`）。
+- **結束的順序**：先在 bot 畫面掛斷 Claude，再請小程式停；它等 Claude 真的停止錄音才把麥克風換回去（否則 Claude 會改錄真的麥克風），回 `bye` 後 daemon 才關隱藏 workspace、ssh 與通話目錄。3 秒後 Claude 還在錄，`ended` 帶 `still_recording: true`，畫面請使用者到 bot 畫面掛斷或停止 bot。
+- **沒收乾淨時**：`<資料目錄>/voice-call/mac-call.json` 記著那通電話的主機、run、workspace 與目錄，收完才刪。daemon 每 10 秒（含剛開機、Mac 重新連上之後）檢查一次：先掛斷那個 run，再跑 `agm-call restore`，成功才收掉其餘部分；這段期間新的撥號回 `call_ending`。Mac 失聯超過 10 秒時，小程式自己在同一個 Claude 行程上按掛斷。daemon 被強制結束時，那通電話的音訊 ssh 通道（`ControlPath=none`，新 daemon 找不到它的控制檔）會留在本機：daemon 開機與每次開新通道前，會找出本機通道目錄裡留下的 `call-*.sock`，只停掉指令列 `-L` 正好指向該 socket 的 `ssh`，再刪掉 socket。
+- **原本的麥克風不在了**（通話中 AirPods 跳到手機、USB 麥克風被拔掉）：小程式換回時找不到記下的裝置，就改選另一個真的輸入裝置（內建麥克風優先；BlackHole、它的鏡像、虛擬與聚合裝置都不選），`bye` 帶 `input: "other"`；一個都沒有時 `input: "none"`，保留 `saved-input.json`，小程式結束後由守護行程每 2 秒再試，接上麥克風就換回。daemon 把 `other`／`none` 放進 `ended` 的 `input`，頁面各用一句話告訴使用者。`restore` 指令同樣處理，`none` 時回 5 並保留紀錄。
+- **只認自己的東西**：小程式判斷「上一通的小程式還在不在」時，除了 pid 還要求行程名稱以 `agm-call` 開頭、同一個使用者、啟動時間相符（重開機後 pid 被別的程式拿走不再擋住通話與換回）。紀錄檔另記通道 ssh 的 pid、啟動時間與本機 socket，復原時只結束三者都相符、且指令列 `-L` 正好指向該 socket 的那個行程。關 workspace 前先確認它的標籤是 `am-voice-call`（Herdr 重啟後同一個 id 可能已是別人的）；開新通話前、每通結束與復原時，會把同標籤、沒有紀錄的 workspace 一併關掉。讀不到 bot 所在主機時拒絕通話，不當成本機。
+- **對真的 Mac 驗證**：`cmd/agents-managerd-go` 的 `TestVoiceCallOnARealMac` 預設略過；設 `AGM_CALL_MAC_SSH`（ssh 目標）與 `AGM_CALL_MAC_MODE`（`setup`／`probe`／`normal`／`cut`／`kill`／`recover`／`teardown`）才跑。它不起 daemon：用真的主機連線（hostauth、hostexec、hosts/mgr，以共用主機模式連上既有的 Herdr session，不動 server）、真的通道與 `voicecall` 撥號流程，對自己開的 workspace 裡一顆拋棄式 Claude Code 打電話；其餘變數見測試檔。讀 bot 畫面走既有連線上的 Herdr 呼叫（實測每次約 4–7 ms，不另開 ssh），所以撥號期間 100 ms 的輪詢在 Mac 上沿用。
+- **小程式自己當掉或 workspace 被關**：換麥克風之前它先把原本的裝置寫進 Mac 上的 `~/.config/agents-manager/voice-call/saved-input.json`，並另起一個脫離終端機的看守行程；小程式不在了，看守行程等 Claude 停止錄音後換回麥克風，它不按任何鍵。daemon 確認 Claude 已掛斷、小程式卻一直不退時，就是關掉那個 workspace 交給看守行程。
+- **重建小程式**：`machelper/build.sh` 在 Apple 晶片的 Mac 上用固定的 Swift 版本建置並以固定識別碼簽章，`--check` 逐位元比對已提交的執行檔；`SHA256SUMS` 記原始碼與執行檔的雜湊，Go 測試核對兩者與內嵌的 build id，改了 Swift 沒重建就會失敗。`testclient.py` 是不經 daemon 的手動測試端。
+- **Mac 沒連線**：`voice_call` 變成 `ready:false`／`mac_host_offline`，斷線與連回時隨 `bot_status` 推給開著的網頁；這時撥號直接回 `mac_host_offline`，不管上一通是否還沒收尾。查不到那台 Mac 的 Herdr socket 時不開小程式的 workspace（開了就沒辦法從 AG Man 的 pane 清單藏起來）。
+- **daemon 怎麼知道主機是 Mac**：主機連上後跑一次 `uname -s`，每次連線設定改變重查；還沒查到之前 `voice_call` 是 `null`。
+- 「Voice requests while locked」一樣只讀那台 Mac 上 bot 自己的 `.claude.json`，不改它。
 
 ## 17. claude 的 `--effort`
 

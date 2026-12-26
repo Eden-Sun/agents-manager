@@ -18,12 +18,15 @@ export interface VoiceCallNoticeMsg {
 export interface VoiceCallEndedMsg {
   reason: string
   detail?: string
+  stillRecording?: boolean
+  input?: 'other' | 'none'
 }
 
 export interface VoiceCallCallbacks {
   onState: (msg: VoiceCallStateMsg) => void
   onNotice: (msg: VoiceCallNoticeMsg) => void
   onEnded: (msg: VoiceCallEndedMsg) => void
+  onStillRecording?: () => void
   onReconnecting: (untilMs: number) => void
   onAudio: (frame: ArrayBuffer) => void
 }
@@ -45,6 +48,7 @@ export interface VoiceCallTransportDeps {
 
 export const VOICE_CALL_RECONNECT_WINDOW_MS = 10_000
 export const VOICE_CALL_TICKET_TIMEOUT_MS = 5_000
+const HANGUP_LINGER_MS = 15_000
 const MAX_FRAMES_PER_SEC = 55
 const RECONNECT_DELAYS_MS = [400, 1200, 2400, 3000] as const
 
@@ -102,7 +106,10 @@ function parseServerMessage(raw: string):
     if (msg.type === 'ended') {
       const reason = typeof msg.reason === 'string' && msg.reason.trim() ? msg.reason.trim() : 'call_lost'
       const detail = typeof msg.detail === 'string' && msg.detail.trim() ? msg.detail.trim() : undefined
-      return { type: 'ended', data: detail ? { reason, detail } : { reason } }
+      const data: VoiceCallEndedMsg = detail ? { reason, detail } : { reason }
+      if (msg.still_recording === true) data.stillRecording = true
+      if (msg.input === 'other' || msg.input === 'none') data.input = msg.input
+      return { type: 'ended', data }
     }
   } catch {
   }
@@ -195,6 +202,27 @@ export function connectVoiceCall(
       ws.close()
     } catch {
     }
+  }
+
+  const lingerForEnd = (ws: WebSocket) => {
+    const done = () => {
+      clearTimeout(timer)
+      ws.onmessage = null
+      ws.onclose = null
+      try {
+        ws.close()
+      } catch {
+      }
+    }
+    const timer = setTimeout(done, HANGUP_LINGER_MS)
+    ws.onmessage = (ev: MessageEvent) => {
+      if (typeof ev.data !== 'string') return
+      const parsed = parseServerMessage(ev.data)
+      if (parsed?.type !== 'ended') return
+      done()
+      if (parsed.data.stillRecording) cb.onStillRecording?.()
+    }
+    ws.onclose = done
   }
 
   const finish = (msg: VoiceCallEndedMsg) => {
@@ -394,6 +422,8 @@ export function connectVoiceCall(
       if (socket && socket.readyState === WebSocket.OPEN) {
         try {
           socket.send(JSON.stringify({ type: 'hangup' }))
+          lingerForEnd(socket)
+          socket = null
         } catch {
         }
       }

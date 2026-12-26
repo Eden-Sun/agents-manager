@@ -15,7 +15,7 @@ import {
   useVoiceCallStore,
   type VoiceCallPhase,
 } from '../store/voiceCall'
-import { formatCallClock, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
+import { formatCallClock, phoneNotReadyCopy, voiceCallCanRedial, voiceCallEndedMessage, voiceCallFixCommands, voiceCallStateLabel } from './voiceCallCopy'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import './voiceCall.css'
 
@@ -83,6 +83,8 @@ export function VoiceCallOverlay() {
   const endingSoonSecs = useVoiceCallStore((s) => s.endingSoonSecs)
   const endedReason = useVoiceCallStore((s) => s.endedReason)
   const endedDetail = useVoiceCallStore((s) => s.endedDetail)
+  const stillRecording = useVoiceCallStore((s) => s.stillRecording)
+  const macInput = useVoiceCallStore((s) => s.macInput)
   const startedAt = useVoiceCallStore((s) => s.startedAt)
   const reconnectUntil = useVoiceCallStore((s) => s.reconnectUntil)
   const sheetOpen = useVoiceCallStore((s) => s.sheetOpen)
@@ -169,7 +171,8 @@ export function VoiceCallOverlay() {
   const notReadyCopy = notReadyOpen && notReadyBot?.voiceCall ? phoneNotReadyCopy(notReadyBot.voiceCall.reason, t) : null
   const showEndedDetail = Boolean(endedDetail)
   const needsRestart = endedReason === 'bot_needs_restart'
-  const needsScreen = endedReason === 'bot_screen_prompt' || endedReason === 'bot_dialog'
+  const fixCommands = voiceCallFixCommands(endedReason)
+  const needsScreen = stillRecording || endedReason === 'bot_screen_prompt' || endedReason === 'bot_dialog'
 
   return (
     <>
@@ -266,6 +269,16 @@ export function VoiceCallOverlay() {
               {phase === 'ended' ? (
                 <div className="vc-ended-box">
                   <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t)}</p>
+                  {fixCommands ? <pre className="vc-ended-detail vc-fix-commands">{fixCommands}</pre> : null}
+                  {stillRecording ? (
+                    <p className="vc-ended-reason" role="alert">{t('Mac 上的 Claude 還佔著麥克風。請點「前往 Bot 畫面」停止這顆 Bot（或在終端機按 ctrl+x 再按 h），停下後麥克風會自動換回原本的。')}</p>
+                  ) : null}
+                  {macInput === 'other' ? (
+                    <p className="vc-ended-reason" role="alert">{t('Mac 原本的麥克風已經不在，輸入裝置改成另一個麥克風了；要用別的請到 Mac 的「聲音」設定裡選。')}</p>
+                  ) : null}
+                  {macInput === 'none' ? (
+                    <p className="vc-ended-reason" role="alert">{t('Mac 原本的麥克風已不在，也找不到其他麥克風，目前暫時停在通話用音訊（BlackHole）；接上麥克風後會自動切回。')}</p>
+                  ) : null}
                   {showEndedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
                 </div>
               ) : null}
@@ -304,7 +317,7 @@ export function VoiceCallOverlay() {
                     <button type="button" className="btn primary vc-ended-btn" onClick={() => { jumpToBot(); dismissVoiceCallEnded() }}>
                       {t('前往 Bot 畫面')}
                     </button>
-                  ) : botId && botName ? (
+                  ) : botId && botName && voiceCallCanRedial(endedReason) ? (
                     <button type="button" className="btn primary vc-ended-btn" onClick={() => void startVoiceCall(botId, botName)}>
                       {t('重撥')}
                     </button>

@@ -392,7 +392,7 @@ type callDevice struct {
 	once sync.Once
 }
 
-func (a *callAudio) Ready() bool { return true }
+func (a *callAudio) Ready(string) bool { return true }
 
 func (a *callAudio) Open(_ context.Context, _ voicecall.Owner, pid int) (voicecall.Device, error) {
 	a.mu.Lock()
