@@ -739,3 +739,26 @@ func TestAStrangerAdoptedThroughThePassCarriesItsCwd(t *testing.T) {
 		t.Fatal(kids)
 	}
 }
+
+func TestChildAdoptionRollsBackWhenRunInsertFails(t *testing.T) {
+	pe := newPassEnv(t)
+	ws, _ := pe.herdr.workspace()
+	a := agent("parent-kid", pe.herdr.tab(ws), "idle")
+	par := *pe.botRow(pe.bot("parent", "claude", "p-local"))
+	if _, err := pe.raw.Exec("CREATE TRIGGER reject_run BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT,'reject run'); END"); err != nil {
+		t.Fatal(err)
+	}
+	adopt := func() error {
+		_, err := pe.pass.adoptChild(context.Background(), pe.st(), a, "parent-kid", par, "kid", "claude")
+		return err
+	}
+	if err := adopt(); err == nil || pe.n64("SELECT count(*) FROM bots WHERE parent_bot_id=?", par.ID) != 0 {
+		t.Fatal("partial adoption", err)
+	}
+	if _, err := pe.raw.Exec("DROP TRIGGER reject_run"); err != nil {
+		t.Fatal(err)
+	}
+	if err := adopt(); err != nil {
+		t.Fatal(err)
+	}
+}
