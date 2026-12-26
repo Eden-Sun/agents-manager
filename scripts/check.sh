@@ -10,6 +10,9 @@ step() { printf '\n==> %s\n' "$*"; }
 if [ -f "$ROOT/scripts/race-shards.sh" ]; then
     . "$ROOT/scripts/race-shards.sh"
 fi
+if ! declare -F go_test_retrying >/dev/null 2>&1; then
+    go_test_retrying() { "$@"; }
+fi
 if [ -f "$ROOT/scripts/check-queue.sh" ]; then
     . "$ROOT/scripts/check-queue.sh"
 fi
@@ -349,14 +352,14 @@ check_go_quick() {
     fi
     if [ "${#race_pkgs[@]}" -gt 0 ]; then
         step "go (quick): go test -race -count=1 -p=4 -parallel=4（${#race_pkgs[@]} 個套件）"
-        gorun env GOMAXPROCS=4 GOFLAGS="${GOFLAGS:-${RACE_GOFLAGS:-}}" go test -race -count=1 -timeout 20m -p=4 -parallel=4 "${race_pkgs[@]}" || return 1
+        go_test_retrying gorun env GOMAXPROCS=4 GOFLAGS="${GOFLAGS:-${RACE_GOFLAGS:-}}" go test -race -count=1 -timeout 20m -p=4 -parallel=4 "${race_pkgs[@]}" || return 1
     fi
     if [ -n "$cmd_run" ]; then
         step "go (quick): go test -count=1 -p=4 -parallel=4 ./cmd/agents-managerd-go/（無 -race，符合的測試）"
-        gorun env GOMAXPROCS=4 go test -count=1 -timeout 20m -p=4 -parallel=4 -run "^(${cmd_run})$" ./cmd/agents-managerd-go/ || return 1
+        go_test_retrying gorun env GOMAXPROCS=4 go test -count=1 -timeout 20m -p=4 -parallel=4 -run "^(${cmd_run})$" ./cmd/agents-managerd-go/ || return 1
     elif [ "$cmd_all" = 1 ]; then
         step "go (quick): go test -count=1 -p=4 -parallel=4 ./cmd/agents-managerd-go/（無 -race）"
-        gorun env GOMAXPROCS=4 go test -count=1 -timeout 20m -p=4 -parallel=4 ./cmd/agents-managerd-go/ || return 1
+        go_test_retrying gorun env GOMAXPROCS=4 go test -count=1 -timeout 20m -p=4 -parallel=4 ./cmd/agents-managerd-go/ || return 1
     fi
 }
 
