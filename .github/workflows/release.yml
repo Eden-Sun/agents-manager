@@ -72,6 +72,9 @@ jobs:
           bash scripts/ops/go-daemon-build.sh --build-web --require-clean --out "$PWD/target/release/${{ matrix.binary }}"
           version=$("target/release/${{ matrix.binary }}" --version)
           test "${version##* }" = "$(git rev-parse HEAD)"
+      - name: Check third-party notices
+        if: matrix.asset == 'linux-x86_64'
+        run: python3 scripts/third-party-notices.py --check
       - name: Smoke test serve without herdr (Windows)
         if: runner.os == 'Windows'
         run: python scripts/windows-smoke.py target/release/agents-managerd.exe without-herdr
@@ -84,7 +87,7 @@ jobs:
         run: |
           name="agents-managerd-${GITHUB_REF_NAME//\//-}-${{ matrix.asset }}"
           mkdir -p "dist/$name"
-          cp "target/release/agents-managerd" LICENSE README.md README.zh-TW.md "dist/$name/"
+          cp "target/release/agents-managerd" LICENSE THIRD_PARTY_NOTICES.md README.md README.zh-TW.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
           echo "PKG=$name" >> "$GITHUB_ENV"
@@ -97,7 +100,7 @@ jobs:
           & $exe --version
           $name = "agents-managerd-$($env:GITHUB_REF_NAME -replace '/', '-')-${{ matrix.asset }}"
           New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
-          Copy-Item -LiteralPath $exe, "docs/README-windows.md", "LICENSE" -Destination "dist/$name"
+          Copy-Item -LiteralPath $exe, "docs/README-windows.md", "LICENSE", "THIRD_PARTY_NOTICES.md" -Destination "dist/$name"
           Compress-Archive -LiteralPath "dist/$name" -DestinationPath "dist/$name.zip"
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$name.zip").Hash.ToLower()
           Set-Content -NoNewline -LiteralPath "dist/$name.zip.sha256" -Value "$hash  $name.zip`n"
