@@ -6,20 +6,15 @@ import (
 	"sync"
 )
 
-type phoneHold struct {
-	canStart bool
-	ownMode  string
-}
-
 type Holds struct {
 	mu      sync.Mutex
 	counts  map[string]uint32
-	phone   map[string]phoneHold
+	phone   map[string]bool
 	adopted map[string]*Hold
 }
 
 func NewHolds() *Holds {
-	return &Holds{counts: map[string]uint32{}, phone: map[string]phoneHold{}, adopted: map[string]*Hold{}}
+	return &Holds{counts: map[string]uint32{}, phone: map[string]bool{}, adopted: map[string]*Hold{}}
 }
 
 type Hold struct {
@@ -52,11 +47,11 @@ func (x *Hold) Release() {
 	})
 }
 
-func (h *Holds) SetPhone(bot string, held, canStart bool, ownMode string) {
+func (h *Holds) SetPhone(bot string, held, canStart bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if held {
-		h.phone[bot] = phoneHold{canStart, ownMode}
+		h.phone[bot] = canStart
 	} else {
 		delete(h.phone, bot)
 	}
@@ -78,17 +73,8 @@ func (h *Holds) PhoneBlocksStart(bot string) bool {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	p, held := h.phone[bot]
-	return held && !p.canStart
-}
-
-func (h *Holds) PhoneMode(bot string) string {
-	if h == nil {
-		return ""
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.phone[bot].ownMode
+	canStart, held := h.phone[bot]
+	return held && !canStart
 }
 
 func (h *Holds) InProgress(bot string) bool {

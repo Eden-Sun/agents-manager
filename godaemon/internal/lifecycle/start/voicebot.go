@@ -1,11 +1,13 @@
 package start
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const (
@@ -36,6 +38,13 @@ func phoneBot(bot db.Bot) (db.Bot, error) {
 	args, err := json.Marshal(withoutModeArgs(botArgs(bot)))
 	bot.ArgsJSON = string(args)
 	return bot, err
+}
+
+func (s *Service) withOwnMode(ctx context.Context, args []string, bot ports.BotID, session string, opts ports.StartOpts) []string {
+	if opts.Phone != nil || s.d.OwnMode == nil {
+		return args
+	}
+	return ownModeArgs(args, s.d.OwnMode(ctx, bot, session))
 }
 
 func ownModeArgs(args []string, mode string) []string {

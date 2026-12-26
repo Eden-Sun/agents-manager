@@ -70,17 +70,40 @@ func TestABotComesBackInTheModeItHadBeforeTheCall(t *testing.T) {
 			t.Errorf("%s: %q", c.name, got)
 		}
 	}
-	e := newLaunchEnv(t, "")
-	bot := e.kindBot("phone", "claude", "")
-	e.svc.d.PhoneMode = func(id ports.BotID) string {
-		if id == bot.ID {
-			return "plan"
-		}
-		return ""
+}
+
+func TestEveryStartOnAConversationFromACallAsksForItsOwnMode(t *testing.T) {
+	l := newLaunchEnv(t, "")
+	e := l.env
+	source, other := e.bot("called", "claude"), e.bot("forked", "claude")
+	stoppedRun(e, source.ID, sp("sid-call"))
+	e.exec("UPDATE runs SET transcript_path='/home/u/.claude/projects/p/sid-call.jsonl' WHERE bot_id=?", source.ID)
+	var asked []string
+	e.svc.d.OwnMode = func(_ context.Context, bot ports.BotID, session string) string {
+		asked = append(asked, bot+" "+session)
+		return "plan"
 	}
-	e.mustStart(bot)
-	if args := " " + strings.Join(e.lastArgs(), " ") + " "; !strings.Contains(args, " --permission-mode plan ") {
-		t.Fatal(args)
+	call := &ports.PhoneLaunch{Launching: func(ports.RunID) error { return nil }}
+	for _, c := range []struct {
+		name string
+		bot  string
+		opts ports.StartOpts
+		own  bool
+	}{
+		{"resumed by a normal start", source.ID, ports.StartOpts{ResumeNative: true}, true},
+		{"forked by another bot", other.ID, ports.StartOpts{ForkSession: sp("sid-call"), ForkSourceBot: &source.ID}, true},
+		{"a new conversation", source.ID, ports.StartOpts{}, false},
+		{"a call", source.ID, ports.StartOpts{ResumeNative: true, ResumeSession: sp("sid-call"), Phone: call}, false},
+	} {
+		asked = nil
+		if _, err := e.svc.StartBotWith(context.Background(), c.bot, c.opts); err != nil {
+			t.Fatal(c.name, err)
+		}
+		args := lastStartArgs(e)
+		endActiveRun(e, c.bot)
+		if got := hasPair(args, "--permission-mode", "plan") == 1; got != c.own || (len(asked) == 1) != c.own || (c.own && asked[0] != source.ID+" sid-call") {
+			t.Errorf("%s: %q, asked %v", c.name, args, asked)
+		}
 	}
 }
 

@@ -68,11 +68,17 @@ func wireLifecycleRun(c *core) error {
 	path := os.Getenv("PATH")
 	home, _ := os.UserHomeDir()
 	base := &runwire.Base{
-		RT:       &c.rt,
-		Store:    c.store,
-		State:    c.state,
-		Auth:     runwire.LateAuthority{Get: auth.current},
-		Holds:    c.holds,
+		RT:    &c.rt,
+		Store: c.store,
+		State: c.state,
+		Auth:  runwire.LateAuthority{Get: auth.current},
+		Holds: c.holds,
+		OwnMode: func(ctx context.Context, bot, session string) string {
+			if c.phone == nil {
+				return ""
+			}
+			return c.phone.OwnMode(ctx, bot, session)
+		},
 		Counts:   c.bgCounts,
 		Intents:  &intents.Store{Core: c.store, Inbox: intents.SupervisorInbox{}},
 		DataDir:  c.rt.RuntimeMeta.DataDir(),

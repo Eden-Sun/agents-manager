@@ -213,8 +213,6 @@ func (l ServiceLauncher) Prepare(ctx context.Context, req LaunchRequest) (Launch
 		if err := req.Phone.Launching(req.RunID); err != nil {
 			return LaunchPlan{}, up(err)
 		}
-	} else if l.S.d.PhoneMode != nil {
-		args = ownModeArgs(args, l.S.d.PhoneMode(req.Bot.ID))
 	}
 	return LaunchPlan{Agent: env.Agent, Restricted: env.Restricted, ShimDir: env.ShimDir, Env: env.Env, Args: args, PolicyRev: &rev}, nil
 }

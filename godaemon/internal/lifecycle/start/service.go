@@ -75,7 +75,7 @@ type Deps struct {
 	Config      ports.ConfigReader
 	OnPhone     func(bot ports.BotID) bool
 	PhoneBlocks func(bot ports.BotID) bool
-	PhoneMode   func(bot ports.BotID) string
+	OwnMode     func(ctx context.Context, bot ports.BotID, session string) string
 }
 
 type Service struct {

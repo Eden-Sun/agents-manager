@@ -37,6 +37,7 @@ const (
 	phoneModeReads   = 5
 	phoneModeEvery   = 400 * time.Millisecond
 	phoneCredentials = ".credentials.json"
+	modeRecordedSQL  = "SELECT EXISTS(SELECT 1 FROM runs r JOIN turns t ON t.run_id=r.id WHERE r.native_session_id=? AND r.started_at>(SELECT started_at FROM runs WHERE id=?) AND t.claude_submit_event_id IS NOT NULL AND t.status IN ('completed','completed_fallback'))"
 	lastRunSQL       = "SELECT id, state, native_session_id FROM runs WHERE bot_id = ? ORDER BY started_at DESC, id DESC LIMIT 1"
 )
 
@@ -419,8 +420,23 @@ func processHas(environ string, want map[string]string) bool {
 	return found == len(want)
 }
 
-func (h *phoneHost) Hold(id string, held, canStart bool, ownMode string) {
-	h.c.holds.SetPhone(id, held, canStart, ownMode)
+func (h *phoneHost) Hold(id string, held, canStart bool) { h.c.holds.SetPhone(id, held, canStart) }
+
+func (h *phoneHost) ModeRecorded(ctx context.Context, session, phoneRun string) (recorded bool, err error) {
+	err = h.c.store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, modeRecordedSQL, session, phoneRun)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		if rows.Next() {
+			if err := rows.Scan(&recorded); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	})
+	return recorded, err
 }
 
 func (h *phoneHost) OwnMode(ctx context.Context, id, run string) (string, *voicecall.Refusal) {

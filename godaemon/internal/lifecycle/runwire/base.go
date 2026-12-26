@@ -33,6 +33,7 @@ type Base struct {
 	LocalSession string
 	Counts       *lcaux.BackgroundCounts
 	Peers        *Peers
+	OwnMode      func(ctx context.Context, bot, session string) string
 
 	gates hostGates
 }

@@ -498,6 +498,7 @@ func (s *Service) forkAndResume(ctx context.Context, bot db.Bot, project db.Proj
 			if why := s.stageCrossIdentityTranscript(ctx, bot, host, t.String); why != "" {
 				return nil, opts, conflict("fork_transcript_unavailable", map[string]any{"session_id": from, "cause": why})
 			}
+			args = s.withOwnMode(ctx, args, *opts.ForkSourceBot, from, opts)
 		}
 		if bot.Kind == "codex" {
 			args = append(fork, args...)
@@ -506,6 +507,9 @@ func (s *Service) forkAndResume(ctx context.Context, bot db.Bot, project db.Proj
 		}
 	}
 	if resume != nil {
+		if kinds.Harness(bot.Kind) == "claude" {
+			args = s.withOwnMode(ctx, args, bot.ID, resume.SessionID, opts)
+		}
 		if bot.Kind == "codex" {
 			resumed := append(append([]string(nil), resume.Args...), codexResumeCwdArgs(botArgs(bot), cwd)...)
 			args = append(resumed, args...)

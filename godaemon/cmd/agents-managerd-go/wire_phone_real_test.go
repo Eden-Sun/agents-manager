@@ -720,6 +720,68 @@ func TestTheModeBeforeTheCallComesBackAfterAHangUpACrashAndARestart(t *testing.T
 	}
 }
 
+func TestTheOwnModeSurvivesAStopUntilAMessageRecordsItAgain(t *testing.T) {
+	for _, how := range []string{"stop", "stop and daemon restart", "daemon restart before the stop is noticed", "a new conversation in the call, then stop"} {
+		t.Run(how, func(t *testing.T) {
+			home := phoneHome(t)
+			e := phoneCore(t, home, nil)
+			e.h.mu.Lock()
+			e.h.footer = "  ⏸ plan mode on (shift+tab to cycle)\n"
+			e.h.mu.Unlock()
+			run := e.enter()
+			restart := func() {
+				snap := e.snapshot()
+				e.stop()
+				e = phoneCore(t, home, snap)
+			}
+			if strings.HasPrefix(how, "a new conversation") {
+				apibotExec(t, e.c, "UPDATE runs SET native_session_id='sid-new', state='stopped', ended_at='2099-01-01T00:00:00Z' WHERE id='"+run+"'")
+				e.c.phone.Exit("w72-b")
+			} else if how == "daemon restart before the stop is noticed" {
+				apibotExec(t, e.c, "UPDATE runs SET state='stopped', ended_at='2099-01-01T00:00:00Z' WHERE id='"+run+"'")
+				restart()
+			} else {
+				if _, err := e.c.lcRun.stop.StopBot(t.Context(), "w72-b"); err != nil {
+					t.Fatal(err)
+				}
+				e.c.phone.Exit("w72-b")
+			}
+			e.wait("the end of phone mode", func() bool { return e.mode() == voicecall.PhoneOff })
+			if how == "stop and daemon restart" {
+				restart()
+			}
+			if e.active() != "" {
+				t.Fatal("a stopped bot came back by itself", e.runs())
+			}
+			start := func() string {
+				t.Helper()
+				if _, err := e.c.lcRun.start.StartBotWith(t.Context(), "w72-b", ports.StartOpts{ResumeNative: true}); err != nil {
+					t.Fatal(err)
+				}
+				return " " + strings.Join(e.lastStart().args, " ") + " "
+			}
+			session := phoneSession
+			if strings.HasPrefix(how, "a new conversation") {
+				session = "sid-new"
+			}
+			for _, when := range []string{"the first start", "the start after a crash without a message"} {
+				if args := start(); !strings.Contains(args, " --permission-mode plan ") || !strings.Contains(args, " --resume "+session+" ") {
+					t.Fatalf("%s: %q", when, args)
+				}
+				apibotExec(t, e.c, "UPDATE runs SET native_session_id='"+session+"', state='exited' WHERE id='"+e.active()+"'")
+			}
+			start()
+			now := e.active()
+			apibotExec(t, e.c, "UPDATE runs SET native_session_id='"+session+"' WHERE id='"+now+"'")
+			apibotExec(t, e.c, "INSERT INTO turns (id,conversation_id,run_id,origin,status,delivery,created_at,claude_submit_event_id) SELECT 'said',id,'"+now+"','web','completed','ok','2099-01-01T00:00:00Z','ev' FROM conversations WHERE bot_id='w72-b' LIMIT 1")
+			apibotExec(t, e.c, "UPDATE runs SET state='exited' WHERE id='"+now+"'")
+			if args := start(); strings.Contains(args, "--permission-mode") {
+				t.Fatalf("the mode the user may have changed since is overruled: %q", args)
+			}
+		})
+	}
+}
+
 func TestOnlyTheAgreedBackgroundJobsAreStoppedForACall(t *testing.T) {
 	e := phoneCore(t, phoneHome(t), nil)
 	e.h.footer = "  ⏵⏵ bypass permissions on (shift+tab to cycle) · 2 shells\n"

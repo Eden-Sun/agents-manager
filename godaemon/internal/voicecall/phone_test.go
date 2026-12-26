@@ -27,7 +27,7 @@ type fakePhoneHost struct {
 	n        int
 	jobs     uint32
 	noMode   bool
-	own      string
+	recorded bool
 }
 
 func newPhoneHost() *fakePhoneHost {
@@ -119,11 +119,15 @@ func (h *fakePhoneHost) StartNormal(_ context.Context, _, session string) error 
 	return nil
 }
 
-func (h *fakePhoneHost) Hold(id string, held, canStart bool, own string) {
+func (h *fakePhoneHost) Hold(id string, held, canStart bool) {
 	h.mu.Lock()
-	h.own = own
 	defer h.mu.Unlock()
 	h.held[id], h.canStart = held, canStart
+}
+func (h *fakePhoneHost) ModeRecorded(_ context.Context, _, run string) (bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.recorded && run == "p1", nil
 }
 func (h *fakePhoneHost) Flush(string)   { h.mu.Lock(); defer h.mu.Unlock(); h.note("flush") }
 func (h *fakePhoneHost) Stopped(string) { h.mu.Lock(); defer h.mu.Unlock(); h.note("stopped") }
@@ -181,24 +185,42 @@ func TestTheBotsOwnModeIsKeptForItsReturn(t *testing.T) {
 		t.Fatalf("%+v %s", no, h.did())
 	}
 	h.noMode = false
+	ctx := context.Background()
+	own := func(p *Phone, bot, session, want string) {
+		t.Helper()
+		if got := p.OwnMode(ctx, bot, session); got != want {
+			t.Fatalf("%s %s: %q, want %q", bot, session, got, want)
+		}
+	}
+	own(p, "b1", "s1", "")
 	enter(t, p)
-	if h.own != ModePlan {
-		t.Fatalf("on the call: %q", h.own)
-	}
+	own(p, "b1", "s1", ModePlan)
+	own(p, "b2", "other", "")
+	p.Exit("b1")
+	h.set(func() { h.bot = &PhoneBot{LastRun: "p1", LastState: "stopped", Session: "cleared"} })
+	p.tick(ctx)
+	settled(t, p, h)
 	next := &Phone{Dir: p.Dir, Host: h, mode: PhoneOff, wake: make(chan struct{}, 1)}
-	h.own = ""
 	next.Load()
-	if h.own != ModePlan {
-		t.Fatalf("after a daemon restart: %q", h.own)
+	for range 2 {
+		own(next, "b1", "s1", ModePlan)
+		own(next, "b1", "cleared", ModePlan)
 	}
-	next.Leave("b1")
-	if h.own != ModePlan {
-		t.Fatalf("forced to leave: %q", h.own)
+	h.set(func() { h.recorded = true })
+	own(next, "b1", "s1", "")
+	h.set(func() { h.recorded = false })
+	own(next, "b1", "s1", "")
+	own(next, "b1", "cleared", ModePlan)
+	if st, err := os.Stat(next.Dir + "/" + ownModesFile); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("%v %v", st, err)
 	}
-	next.tick(context.Background())
-	settled(t, next, h)
-	if h.own != "" {
-		t.Fatalf("left over: %q", h.own)
+	if err := os.WriteFile(next.Dir+"/"+ownModesFile, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	own(next, "b1", "cleared", "")
+	h.set(func() { h.bot = &PhoneBot{Supported: true, RunID: "r0", RunState: "running", Session: "s1"} })
+	if _, no := next.Enter(ctx, "b1", 0); no == nil || mode(next) == PhoneOn {
+		t.Fatalf("a call began without a place to keep the mode: %+v", no)
 	}
 }
 
