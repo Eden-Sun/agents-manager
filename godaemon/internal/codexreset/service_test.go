@@ -205,3 +205,40 @@ func TestAFetchThatPanicsFailsTheTickInsteadOfHangingTheLoop(t *testing.T) {
 		t.Fatalf("a failed fetch emitted %d update(s)", len(h.emits))
 	}
 }
+
+func TestRevisedWindowAfterLegacySnapshot(t *testing.T) {
+	h := newHarness(t)
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	h.clock = portstest.NewFakeClock(ports.UnixMillis(now.UnixMilli()))
+	h.fs.Seed(h.path, []byte(`{"initialized":true,"seen":[],"snapshot":{"source":"https://codex-reset.com/","checked_at":"2026-12-26T11:30:00.000Z","source_updated_at":"2026-12-26T11:30:00.000Z","last_reset_at":null,"upcoming":false,"latest":null,"notice":null}}`), 0600)
+	s := h.service()
+	if view := s.View(); view == nil || view.(map[string]any)["upcoming_window"] != nil {
+		t.Fatalf("legacy view = %v", view)
+	}
+	h.http.feed = feedOf(now)
+	f := forecastAt(now)
+	h.http.forecast = f
+	f["last_reset_at"] = "2026-12-25T22:49:12.000Z"
+	w := map[string]any{"label": "by 4 PM PT on Dec 26", "start_at": "2026-12-25T22:49:48.000Z", "end_at": "2026-12-27T00:00:00.000Z", "time_zone": "America/Los_Angeles", "target_kind": "deadline"}
+	f["official_signal"] = map[string]any{"tweet_id": "2136595292728484104", "at": "2026-12-25T22:49:48.000Z", "summary": "Second reset landing tomorrow by 4pm PST", "window": w}
+	var id string
+	for i, target := range []string{"2026-12-27T00:00:00.000Z", "2026-12-27T02:00:00.000Z"} {
+		w["target_at"] = target
+		if err := h.tick(s); err != nil {
+			t.Fatal(err)
+		}
+		for _, view := range []map[string]any{h.emits[i], s.View().(map[string]any), h.service().View().(map[string]any)} {
+			got := view["upcoming_window"].(map[string]any)
+			if len(got) != 2 || got["target_at"] != target || got["kind"] != "deadline" || view["upcoming"] != true {
+				t.Fatalf("view = %v", view)
+			}
+			notice := view["notice"].(map[string]any)
+			if id == "" {
+				id = notice["id"].(string)
+			}
+			if notice["id"] != id {
+				t.Fatalf("notice changed: %v", notice)
+			}
+		}
+	}
+}

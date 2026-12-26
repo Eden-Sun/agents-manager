@@ -2,6 +2,7 @@ package codexreset
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -161,5 +162,53 @@ func TestAConfirmedResetNotifiesAndUntrustedLinksFallBackToTheSource(t *testing.
 	}
 	if reset.Snapshot.LastResetAt == nil {
 		t.Fatal("confirmed reset did not record last_reset_at")
+	}
+}
+
+func TestUpcomingWindow(t *testing.T) {
+	const at = "2026-12-12T10:00:00Z"
+	const target = "2026-12-12T11:00:00Z"
+	fallback := map[string]any{"end_at": target}
+	for _, tc := range []struct {
+		name                   string
+		signalAt, window, last any
+		want                   string
+	}{
+		{"missing signal", nil, nil, nil, ""},
+		{"missing window", at, nil, nil, ""},
+		{"bad window", at, []any{}, nil, ""},
+		{"missing signal time", nil, fallback, nil, ""},
+		{"bad signal time", 123, fallback, nil, ""},
+		{"missing target", at, map[string]any{}, nil, ""},
+		{"bad target", at, map[string]any{"target_at": "bad", "end_at": target}, nil, ""},
+		{"non-string target", at, map[string]any{"target_at": []any{}, "end_at": target}, nil, ""},
+		{"oversized", at, map[string]any{"end_at": "2026-12-12T11:00:00." + strings.Repeat("0", 1000) + "Z"}, nil, ""},
+		{"bad fallback", at, map[string]any{"end_at": true}, nil, ""},
+		{"too far", at, map[string]any{"target_at": "2026-12-26T12:00:00.001Z"}, nil, ""},
+		{"boundary", at, map[string]any{"target_at": "2026-12-26T12:00:00Z"}, nil, "2026-12-26T12:00:00.000Z"},
+		{"equal", at, map[string]any{"target_at": at}, nil, ""},
+		{"earlier", target, map[string]any{"target_at": at}, nil, ""},
+		{"already reset", at, fallback, target, ""},
+		{"invalid reset", at, fallback, false, ""},
+		{"past fallback", at, fallback, at, "2026-12-12T11:00:00.000Z"},
+		{"null target", at, map[string]any{"target_at": nil, "end_at": target}, nil, "2026-12-12T11:00:00.000Z"},
+		{"offset", at, map[string]any{"target_at": "2026-12-12T20:01:02.123456+08:00", "target_kind": []any{}}, nil, "2026-12-12T12:01:02.123Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := forecastAt(testNow)
+			if tc.signalAt != nil || tc.window != nil {
+				f["official_signal"] = map[string]any{"at": tc.signalAt, "window": tc.window}
+			}
+			f["last_reset_at"] = tc.last
+			snap := mustUpdate(t, State{}, f, feedOf(testNow)).Snapshot
+			got, exists := snap.view()["upcoming_window"]
+			var want any
+			if tc.want != "" {
+				want = map[string]any{"target_at": tc.want, "kind": "estimate"}
+			}
+			if !exists || !reflect.DeepEqual(got, want) {
+				t.Fatalf("window = %v, present = %v, want %v", got, exists, want)
+			}
+		})
 	}
 }
