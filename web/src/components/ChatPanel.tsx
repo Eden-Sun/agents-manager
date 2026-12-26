@@ -25,7 +25,7 @@ import type { BotKind, KindQuota, Message, QuotaWindow, StatusInfo } from '../ap
 import { isClaudeHarness, quotaKey } from '../api/types'
 import { codexHeaderEffort, headerEffortLabel } from '../lib/headerEffort'
 import { compactThreshold } from '../lib/contextLimit'
-import { DRAWER_QUERY, PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
+import { DRAWER_QUERY, PHONE_QUERY, useMediaQuery, usePhoneChat } from '../hooks/useMediaQuery'
 import { useEnterToSend } from '../hooks/useEnterToSend'
 import { useComposerFocus } from '../hooks/useComposerFocus'
 import { useRefocusAfterSend } from '../hooks/useRefocusAfterSend'
@@ -893,7 +893,7 @@ function Composer({
   const startingBot = useStore((s) => Boolean(s.busy[`start:${botId}`]))
   const hasRun = useStore((s) => Boolean(s.runs[botId]))
   const draftKey = `bot:${botId}` as const
-  const phone = useMediaQuery(PHONE_QUERY)
+  const phone = usePhoneChat()
   const text = useStore((s) => s.drafts[draftKey] ?? '')
   const setDraft = useStore((s) => s.setDraft)
   const setDraftCursor = useStore((s) => s.setDraftCursor)

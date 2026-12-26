@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useT } from '../lib/i18n'
 import { usePaneKeys } from '../hooks/usePaneKeys'
 import {
@@ -49,12 +50,14 @@ export function BlockedChoices({
   onAnswered,
   pendingAt = null,
   runId,
+  trHost,
 }: {
   botId: string
   menu: TuiChoiceMenu
   onAnswered?: () => void
   pendingAt?: PendingAt | null
   runId?: string | null
+  trHost?: HTMLElement | null
 }) {
   const t = useT()
   const jev = pendingAt?.jev ?? null
@@ -471,7 +474,7 @@ export function BlockedChoices({
             {disp?.question ?? pendingAt.question}
           </p>
         ) : null}
-        {tr.button ? <div className="bc-tr">{tr.button}</div> : null}
+        {tr.button ? (trHost ? createPortal(<div className="bc-tr">{tr.button}</div>, trHost) : <div className="bc-tr">{tr.button}</div>) : null}
         {}
         {menu.notes.length ? <pre className="bc-context bc-notes">{menu.notes.join('\n')}</pre> : null}
       </div>

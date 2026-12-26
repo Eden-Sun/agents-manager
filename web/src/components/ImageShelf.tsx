@@ -2,7 +2,7 @@ import { useT } from '../lib/i18n'
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
-import { DRAWER_QUERY, PHONE_QUERY, TABLET_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
+import { DRAWER_QUERY, PHONE_LANDSCAPE_QUERY, TABLET_QUERY, useMediaQuery, usePhoneChat } from '../hooks/useMediaQuery'
 import { FileIcon } from './Attachments'
 import { formatSize, useDropTarget } from './attachmentsHelpers'
 import { MAX_BYTES, SHELF_MAX, SHELF_MIME, useShelf } from '../store/shelf'
@@ -88,15 +88,17 @@ export function ImageShelf() {
   const [stored, setStored] = useState(readStoredOpen)
   const [outboxCount, setOutboxCount] = useState(0)
   const atBottom = useMediaQuery(DRAWER_QUERY)
-  const isPhone = useMediaQuery(PHONE_QUERY)
+  const isPhone = usePhoneChat()
+  const isLandscapePhone = useMediaQuery(PHONE_LANDSCAPE_QUERY)
   const isTablet = useMediaQuery(TABLET_QUERY)
   const isWide = useMediaQuery(WIDE_QUERY)
   const fileDrag = useFileDragActive()
-  const autoOpen = isWide ? items.length > 0 || outboxCount > 0 : !isTablet || items.length > 0
-  const layout = isWide ? 'wide' : isTablet ? 'tablet' : 'narrow'
+  const autoOpen = isWide ? items.length > 0 || outboxCount > 0 : isLandscapePhone ? false : !isTablet || items.length > 0
+  const layout = isWide ? 'wide' : isLandscapePhone ? 'landscape' : isTablet ? 'tablet' : 'narrow'
   const [latched, setLatched] = useState<string | null>(null)
+  const [landscapeOpen, setLandscapeOpen] = useState(false)
   if (autoOpen && latched !== layout) setLatched(layout)
-  const pinned = stored ?? (autoOpen || latched === layout)
+  const pinned = isLandscapePhone ? landscapeOpen : (stored ?? (autoOpen || latched === layout))
   const open = pinned || (isWide && fileDrag)
   const openRef = useRef(open)
   openRef.current = open
@@ -163,6 +165,10 @@ export function ImageShelf() {
   }, [peek])
 
   const setOpenPersisted = (next: boolean) => {
+    if (isLandscapePhone) {
+      setLandscapeOpen(next)
+      return
+    }
     setStored(next)
     try {
       localStorage.setItem(OPEN_KEY, next ? '1' : '0')
@@ -199,7 +205,7 @@ export function ImageShelf() {
     const r = addToShelf(files)
     for (const name of r.tooBig) notify('error', t('「{name}」超過 {max} 上限，沒有放進暫存區。', { name, max: formatSize(MAX_BYTES) }))
     if (r.overflow > 0) notify('error', t('暫存區最多 {max} 張，有 {overflow} 張沒放進去。', { max: SHELF_MAX, overflow: r.overflow }))
-    if (r.added > 0 && !pinned) setOpenPersisted(true)
+    if (r.added > 0 && !pinned && !isLandscapePhone) setOpenPersisted(true)
   }
 
   const drop = useDropTarget(take)
