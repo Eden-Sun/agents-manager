@@ -505,6 +505,33 @@ check_no "兩顆不相干的 daemon：log 不帶參數" "top-secret" "$SWAP_LOG"
 check_eq "兩顆不相干的 daemon：沒有送任何訊號" "0" "$(grep -c 'TERM\|KILL' "$AGM_DIR/kills.log")"
 teardown
 
+for custom_bin in "" /opt/custom/agents-managerd-go; do
+  setup 10 10
+  [ -z "$custom_bin" ] || cp "$AGM_REPO/target/release/agents-managerd-go" "$ROOT/custom-go"
+  go_bin="${custom_bin:+$ROOT/custom-go}"
+  hook_bin="${go_bin:-$AGM_REPO/target/release/agents-managerd-go}"
+  export STUB_CMDLINES="99997 $hook_bin hook claude --bot b --port 7788 --data-dir /d
+99998 $hook_bin statusline --bot b --port 7788 --data-dir /d
+99999 ${go_bin:-./target/release/agents-managerd-go} --live"
+  record_kills
+  rc=$([ -z "$go_bin" ] || export AM_GO_BIN="$go_bin"; run_capture)
+  unset -f kill
+  check_eq "bot 的 hook／statusline 一直在跑（AM_GO_BIN=${custom_bin:-未設}）：照常換版" "0" "$rc"
+  check "hook／statusline 在跑：停的是 daemon" "^kill -TERM 99999$" "$AGM_DIR/kills.log"
+  check_no "hook／statusline 在跑：不會送訊號給它們" "9999[78]" "$AGM_DIR/kills.log"
+  teardown
+done
+
+for daemon_args in "" " serve" " serve --config /c/config.toml" " --live --port 7788"; do
+  setup 10 10
+  export STUB_CMDLINES="99998 $AGM_REPO/target/release/agents-managerd-go$daemon_args
+99999 ./target/release/agents-managerd-go --live"
+  rc=$(run_capture)
+  check_eq "第二顆 daemon（參數「${daemon_args}」）仍然中止" "11" "$rc"
+  check "第二顆 daemon（參數「${daemon_args}」）有記下來" "found 2 matching daemon processes" "$SWAP_LOG"
+  teardown
+done
+
 setup 10 10
 export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_PID_AFTER_START=$'99997\n99998'
 STUB_PS_ROWS="$(ps_row 99998 1 0)

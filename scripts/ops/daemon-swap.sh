@@ -402,13 +402,13 @@ escape_ere() {
     printf '%s' "$1" | sed 's/[][(){}.+*?^$|\\]/\\&/g'
 }
 daemon_pid_pattern() {
-    local suffix='target/release/agents-managerd( serve|-go( .*)?| --live( .*)?)$'
+    local suffix='target/release/agents-managerd( serve|-go( (-|serve).*)?| --live( .*)?)$'
     local pat="^\./${suffix}"
     if [ -n "${AGM_REPO:-}" ]; then
         pat="${pat}|^$(escape_ere "${AGM_REPO}")/${suffix}"
     fi
     if [ -n "${AM_GO_BIN:-}" ]; then
-        pat="${pat}|^$(escape_ere "${AM_GO_BIN}")( .*)?$"
+        pat="${pat}|^$(escape_ere "${AM_GO_BIN}")( (-|serve).*)?$"
     fi
     printf '%s\n' "$pat"
 }
