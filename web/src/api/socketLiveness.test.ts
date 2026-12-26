@@ -229,3 +229,114 @@ test('剛發起未滿 8 秒的 CONNECTING 不被丟掉', async () => {
   assert.equal(FakeWS.instances.length, 1, '未滿 8 秒放過')
   r.stop()
 })
+
+test('ws ticket 請求逾時時透過 AbortController 中止底層 POST，不殘留懸掛連線', async () => {
+  FakeWS.instances = []
+  const listeners: Record<string, (() => void)[]> = {}
+  const g = globalThis as unknown as Record<string, unknown>
+  g.WebSocket = FakeWS
+  g.location = { protocol: 'http:', host: '127.0.0.1:7788' }
+  g.window = {
+    addEventListener: (t: string, fn: () => void) => (listeners[t] ??= []).push(fn),
+    removeEventListener: () => {},
+  }
+  g.document = {
+    visibilityState: 'visible',
+    addEventListener: (t: string, fn: () => void) => (listeners[`doc:${t}`] ??= []).push(fn),
+    removeEventListener: () => {},
+  }
+  let nextId = 1
+  const pendingTimers = new Map<number, { fn: () => void; ms: number }>()
+  const timers = {
+    setTimeout: (fn: () => void, ms: number) => {
+      const id = nextId++
+      pendingTimers.set(id, { fn, ms })
+      return id
+    },
+    clearTimeout: (id: unknown) => void pendingTimers.delete(id as number),
+  }
+  const signals: (AbortSignal | undefined)[] = []
+  g.fetch = ((input: string, init?: RequestInit) => {
+    if (String(input) === '/api/ws-tickets') {
+      signals.push(init?.signal ?? undefined)
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      })
+    }
+    return Promise.resolve(new Response(JSON.stringify({ token: 'tok' }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  }) as unknown as typeof fetch
+
+  const statuses: string[] = []
+  const t = new HttpTransport({ timers })
+  ;(t as unknown as { token: string }).token = 'tok'
+  const stop = t.openSocket(
+    { since: () => 0, onStatus: (s) => statuses.push(s), onFrame: () => {} },
+    { now: () => 1_000_000, every: () => () => {} },
+  )
+
+  assert.equal(signals.length, 1)
+  assert.ok(signals[0], 'POST /api/ws-tickets must receive an AbortSignal')
+  assert.equal(signals[0].aborted, false)
+  assert.equal(pendingTimers.size, 1)
+
+  for (const [id, entry] of [...pendingTimers]) {
+    pendingTimers.delete(id)
+    entry.fn()
+  }
+  await new Promise((r) => setTimeout(r, 0))
+
+  assert.equal(signals[0].aborted, true)
+  assert.equal(pendingTimers.size, 0)
+  assert.equal(FakeWS.instances.length, 0)
+  assert.equal(statuses.at(-1), 'closed')
+  stop()
+})
+
+test('ws ticket 請求進行中觸發 focus 或 online 時不重發第二個 ticket 請求', async () => {
+  FakeWS.instances = []
+  const listeners: Record<string, (() => void)[]> = {}
+  const g = globalThis as unknown as Record<string, unknown>
+  g.WebSocket = FakeWS
+  g.location = { protocol: 'http:', host: '127.0.0.1:7788' }
+  g.window = {
+    addEventListener: (t: string, fn: () => void) => (listeners[t] ??= []).push(fn),
+    removeEventListener: () => {},
+  }
+  g.document = {
+    visibilityState: 'visible',
+    addEventListener: (t: string, fn: () => void) => (listeners[`doc:${t}`] ??= []).push(fn),
+    removeEventListener: () => {},
+  }
+  let ticketCalls = 0
+  let resolveTicket!: (res: Response) => void
+  g.fetch = ((input: string) => {
+    if (String(input) === '/api/ws-tickets') {
+      ticketCalls += 1
+      return new Promise<Response>((resolve) => {
+        resolveTicket = resolve
+      })
+    }
+    return Promise.resolve(new Response(JSON.stringify({ token: 'tok' }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  }) as unknown as typeof fetch
+
+  const t = new HttpTransport()
+  ;(t as unknown as { token: string }).token = 'tok'
+  const stop = t.openSocket(
+    { since: () => 0, onStatus: () => {}, onFrame: () => {} },
+    { now: () => 1_000_000, every: () => () => {} },
+  )
+
+  assert.equal(ticketCalls, 1)
+  listeners['focus']?.forEach((fn) => fn())
+  listeners['online']?.forEach((fn) => fn())
+  listeners['doc:visibilitychange']?.forEach((fn) => fn())
+  assert.equal(ticketCalls, 1)
+  assert.equal(FakeWS.instances.length, 0)
+
+  resolveTicket(new Response(JSON.stringify({ ticket: 't-once' }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  await untilInstances(1)
+  assert.equal(ticketCalls, 1)
+  assert.equal(FakeWS.instances.length, 1)
+  assert.ok(FakeWS.instances[0].url.includes('ticket=t-once'))
+  stop()
+})
