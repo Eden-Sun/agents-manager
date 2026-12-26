@@ -762,6 +762,12 @@ export class MockTransport implements Transport {
   private replyIndex = 0
 
   constructor() {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('am-mock-hit') === '1') {
+      const agy = this.quota.agy as Rec
+      const resets = inHours(0.65)
+      agy.seven_day = { used_pct: 98.78, resets_at: resets }
+      agy.limit_hit = { message: 'hit', bucket: 'gemini_weekly', until: new Date(Date.parse(resets) + 500).toISOString(), at: now() }
+    }
     const p: MockProject = {
       id: ulid('proj'),
       path: '/Users/me/project/agents-manager',
