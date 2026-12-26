@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/url"
+	"net/http"
 	"strings"
 	"time"
 
@@ -22,10 +22,6 @@ const GeminiLiveEndpointBase = "wss://generativelanguage.googleapis.com/ws/googl
 const GeminiLiveVoiceModel = "gemini-transcribe-live-1"
 
 var ErrLiveUnavailable = errors.New("voice live unavailable")
-
-func GeminiLiveURL(key string) string {
-	return GeminiLiveEndpointBase + "?key=" + url.QueryEscape(key)
-}
 
 type LiveConn interface {
 	WriteText(ctx context.Context, text string) error
@@ -52,10 +48,10 @@ func (l liveWSConn) ReadText(ctx context.Context) (string, error) {
 
 func (l liveWSConn) Close() error { return l.c.CloseNow() }
 
-func dialGeminiLive(ctx context.Context, url string) (LiveConn, error) {
-	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{})
+func dialGeminiLive(ctx context.Context, url, key string) (LiveConn, error) {
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"X-Goog-Api-Key": {key}}})
 	if err != nil {
-		return nil, err
+		return nil, ErrLiveUnavailable
 	}
 	conn.SetReadLimit(geminiReplyBodyCap)
 	return liveWSConn{c: conn}, nil
@@ -149,11 +145,11 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 	if strings.TrimSpace(mime) == "" {
 		mime = "audio/webm"
 	}
-	url, _, err := s.LiveEndpoint(ctx)
+	url, key, err := s.LiveEndpoint(ctx)
 	if err != nil {
 		for range chunks {
 		}
-		return "", fmt.Errorf("%w: endpoint: %v", ErrLiveUnavailable, err)
+		return "", fmt.Errorf("%w: endpoint", ErrLiveUnavailable)
 	}
 	dial := s.LiveDial
 	if dial == nil {
@@ -161,11 +157,11 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	conn, err := dial(ctx, url)
+	conn, err := dial(ctx, url, key)
 	if err != nil {
 		for range chunks {
 		}
-		return "", fmt.Errorf("%w: dial: %v", ErrLiveUnavailable, err)
+		return "", fmt.Errorf("%w: dial", ErrLiveUnavailable)
 	}
 	defer func() { _ = conn.Close() }()
 	var lang Language
