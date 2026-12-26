@@ -228,3 +228,43 @@ test('WebKit vars resolve for the current theme, own outlines win over ring conv
     styles.remove()
   }
 })
+
+test('the copy keeps the pinned bottom gap with live safe areas in rules, variables and inline styles', () => {
+  const sheet = document.createElement('style')
+  sheet.textContent = `
+    :root { --edge: env(safe-area-inset-left, calc(2px + var(--other))); }
+    .test-dock { --padding: max(6px, env(safe-area-inset-bottom, 0px)); }
+    .test-shelf { height: calc(44px + env(safe-area-inset-bottom)); }
+  `
+  const host = document.createElement('section')
+  host.innerHTML = '<div style="--top:env(safe-area-inset-top);--right:env(safe-area-inset-right, 1px)"><article style="position:static">last</article></div>'
+  document.head.append(sheet)
+  document.body.append(host)
+  const original = globalThis.getComputedStyle
+  try {
+    for (const bottom of [0, 34]) {
+      globalThis.getComputedStyle = (element, pseudo) => element.parentNode === document.body && element !== host
+        ? { paddingTop: '3px', paddingRight: '4px', paddingBottom: bottom + 'px', paddingLeft: '5px' } as CSSStyleDeclaration
+        : original(element, pseudo)
+      const list = host.firstElementChild!
+      const liveHeight = 812 - 44 - bottom - Math.max(6, bottom)
+      list.scrollTop = 1200 + 24 - liveHeight
+      const before = document.body.innerHTML
+      const { html } = copyViewport(new DOMRect(0, 0, 402, 812))
+      assert.equal(document.body.innerHTML, before)
+      const css = html.querySelector('style')!.textContent!
+      assert.match(css, /--edge:\s*5px\s*;/)
+      const inline = html.querySelector('section > div')!.getAttribute('style')!
+      assert.match(inline, /--top:\s*3px/)
+      assert.match(inline, /--right:\s*4px/)
+      const dock = Number(/max\(6px,\s*(\d+)px\)/.exec(css)![1])
+      const shelf = Number(/calc\(44px \+ (\d+)px\)/.exec(css)![1])
+      const lastBottom = 1200 + parseFloat(html.querySelector('article')!.style.top)
+      assert.equal(812 - 44 - shelf - Math.max(6, dock) - lastBottom, 24)
+    }
+  } finally {
+    globalThis.getComputedStyle = original
+    host.remove()
+    sheet.remove()
+  }
+})

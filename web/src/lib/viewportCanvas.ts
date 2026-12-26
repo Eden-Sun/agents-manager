@@ -69,6 +69,36 @@ export function webkitShadowFix(value: string, vars: Map<string, string>): { sha
   return { shadow: kept.length ? kept.join(', ') : 'none', ...(outline ? { outline } : {}) }
 }
 
+function readSafeArea() {
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'
+  document.body.append(probe)
+  try {
+    const style = getComputedStyle(probe)
+    return { top: style.paddingTop, right: style.paddingRight, bottom: style.paddingBottom, left: style.paddingLeft }
+  } finally {
+    probe.remove()
+  }
+}
+
+function resolveSafeArea(text: string, insets: ReturnType<typeof readSafeArea>) {
+  const start = /\benv\(\s*safe-area-inset-(top|right|bottom|left)\s*(?=[,)])/gi
+  let result = ''
+  let from = 0
+  for (let match; (match = start.exec(text));) {
+    let depth = 1
+    while (depth && start.lastIndex < text.length) {
+      const ch = text[start.lastIndex++]
+      if (ch === '(') depth++
+      if (ch === ')') depth--
+    }
+    if (depth) break
+    result += text.slice(from, match.index) + insets[match[1].toLowerCase() as keyof typeof insets]
+    from = start.lastIndex
+  }
+  return result + text.slice(from)
+}
+
 function copyStyles(webkit: boolean) {
   const rules: { selector: string; text: string }[] = []
   for (const sheet of document.styleSheets) {
@@ -143,6 +173,7 @@ export function copyViewport(bounds: DOMRect, nav = navigator) {
   const ios = /iPhone|iPad|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1)
   const webkit = ios || (/AppleWebKit/.test(nav.userAgent) && !/(Chrome|Chromium)\//.test(nav.userAgent))
   const { css: styles, vars: shadowVars } = copyStyles(webkit)
+  const insets = readSafeArea()
   const checkCSS = webkit && dataUrl.test(styles)
   let redraw = false
   const doc = document.implementation.createHTMLDocument()
@@ -254,8 +285,12 @@ export function copyViewport(bounds: DOMRect, nav = navigator) {
   }
   const html = doc.importNode(document.documentElement, false)
   const style = doc.createElement('style')
-  style.textContent = styles
+  style.textContent = resolveSafeArea(styles, insets)
   html.append(style, clone(document.body)!)
+  for (const element of [html, ...html.querySelectorAll('[style]')]) {
+    const value = element.getAttribute('style')
+    if (value && /safe-area-inset-/i.test(value)) element.setAttribute('style', resolveSafeArea(value, insets))
+  }
   return { html, redraw }
 }
 
