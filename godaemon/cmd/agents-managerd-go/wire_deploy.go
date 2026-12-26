@@ -7,6 +7,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/buildid"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploynow"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploywait"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploywhatsnew"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
@@ -17,8 +18,9 @@ const (
 )
 
 type deployWiring struct {
-	now  *deploynow.Service
-	wait *deploywait.Service
+	now      *deploynow.Service
+	wait     *deploywait.Service
+	whatsNew *deploywhatsnew.Service
 }
 
 func wireDeploy(c *core) error {
@@ -33,6 +35,9 @@ func wireDeploy(c *core) error {
 			Emit: c.apiEmit, Exe: c.rt.RuntimeMeta.ExePath, DataDir: c.dataRoot(), LiveSHA: live,
 		},
 		wait: &deploywait.Service{Store: c.store, FS: c.rt.LocalFS, Emit: c.apiEmit, DataDir: c.dataRoot(), RunningSHA: live},
+		whatsNew: &deploywhatsnew.Service{
+			Git: c.outbound.deployGit, FS: c.rt.LocalFS, Exe: c.rt.RuntimeMeta.ExePath, DataDir: c.dataRoot(), RunningSHAFull: full,
+		},
 	}
 	c.deploy = w
 	c.api.state.DeployWait = func(context.Context) any { return w.wait.View() }
@@ -42,7 +47,7 @@ func wireDeploy(c *core) error {
 	c.loops = append(c.loops, loop{name: deploywait.LoopName, run: w.wait.RunTicker})
 	c.recover = append(c.recover, step{order: orderDeployWait, name: deploywait.StartupStep, run: w.wait.Startup})
 	apideploy.Configure(apideploy.Runtime{
-		Store: c.store, Now: w.now, Wait: w.wait, Prompt: c.lcSend.send.Orchestrator, RunningSHAFull: full,
+		Store: c.store, Now: w.now, Wait: w.wait, WhatsNew: w.whatsNew, Prompt: c.lcSend.send.Orchestrator, RunningSHAFull: full,
 		Acquire: func(ctx context.Context, req maint.AcquireRequest) (map[string]any, error) {
 			return c.sup.w.Maint.Acquire(ctx, req)
 		},

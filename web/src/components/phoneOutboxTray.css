@@ -184,6 +184,12 @@
   white-space: nowrap;
 }
 
+.phone-outbox-item .outbox-share-btn:active:not(:disabled) {
+  background: var(--btn-ghost-bg-hover);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
 .phone-outbox-item .outbox-share-btn[aria-busy='true'] {
   opacity: 0.7;
 }
@@ -193,4 +199,8 @@
   min-width: 44px;
   min-height: 44px;
   padding: 0;
+}
+
+.phone-outbox-n {
+  display: none;
 }

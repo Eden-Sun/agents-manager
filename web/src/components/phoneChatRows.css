@@ -1,0 +1,295 @@
+@media (width <= 640px) and (not ((height <= 500px) and (width >= 500px) and (pointer: coarse))) {
+  .chat > .chat-dock,
+  .chat-dock > .bot-composer {
+    min-height: auto;
+  }
+
+  .phone-dock-row {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    min-height: 37px;
+    margin: -6px -8px 6px;
+    overflow: hidden auto;
+  }
+
+  .phone-dock-row:empty {
+    display: none;
+  }
+
+  .phone-dock-row > * {
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 37px;
+    margin: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .phone-dock-row > .active-workers {
+    flex: 999 1 100px;
+    width: auto;
+    padding: 0;
+  }
+
+  .phone-dock-row > .active-workers:has(> .aw-list) {
+    flex-basis: 100%;
+  }
+
+  .phone-dock-row .aw-summary {
+    align-items: center;
+    gap: 2px;
+    height: 36px;
+    padding: 0 6px 0 12px;
+  }
+
+  .phone-dock-row .aw-list {
+    margin: 0;
+    padding: 0 12px 4px;
+  }
+
+  .phone-dock-row > .phone-outbox {
+    flex: 1 1 auto;
+  }
+
+  .phone-dock-row .phone-outbox-bar {
+    min-height: 36px;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .phone-dock-row > .phone-outbox.open {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .phone-dock-row .phone-outbox-body {
+    max-height: 30dvh;
+  }
+
+  :root[data-kb-open='1'] .phone-dock-row > .phone-outbox:not(.open):has(~ .composer-lock) .phone-outbox-title,
+  :root:not([data-kb-open='1']) .phone-dock-row > .active-workers:not(:has(> .aw-list)) ~ .phone-outbox:not(.open) .phone-outbox-title,
+  .phone-dock-row > .composer-lock.in-row:not(:only-child) > span:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-width: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  :root[data-kb-open='1'] .phone-dock-row > .phone-outbox:has(~ .composer-lock) .phone-outbox-n,
+  :root:not([data-kb-open='1']) .phone-dock-row > .active-workers:not(:has(> .aw-list)) ~ .phone-outbox .phone-outbox-n {
+    display: inline;
+    font-weight: 600;
+  }
+
+  .bot-composer .phone-dock-row > .composer-lock.in-row {
+    position: relative;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin: 0 0 0 auto;
+    padding: 0 8px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .bot-composer .phone-dock-row > .composer-lock.in-row:only-child {
+    flex: 1 1 auto;
+  }
+
+  .bot-composer .phone-dock-row > .composer-lock.in-row .mini-btn {
+    position: relative;
+    min-height: 30px;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+
+  .bot-composer .phone-dock-row > .composer-lock.in-row .mini-btn::after {
+    content: '';
+    position: absolute;
+    inset: -3px 0;
+  }
+
+  :root[data-kb-open='1'] .phone-dock-row > .active-workers,
+  :root[data-kb-open='1'] .phone-dock-row:not(:has(> :not(.active-workers))) {
+    display: none;
+  }
+
+  :root[data-kb-open='1'] .chat:has(> .blocked) > .msg-list-wrap {
+    flex: 1 1 0;
+  }
+
+  :root[data-kb-open='1'] .chat:not(:has(> .blocked)) > .msg-list-wrap {
+    flex: 1 1 78px;
+  }
+
+  :root[data-kb-open='1'] .chat > .blocked {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  :root[data-kb-open='1'] .chat > .msg-list-wrap {
+    overflow: hidden;
+  }
+
+  :root[data-kb-open='1'] .chat > .chat-dock {
+    flex-shrink: 1000;
+  }
+
+  :root[data-kb-open='1'] .chat-dock > .bot-composer {
+    --kb-pad: clamp(1px, calc((var(--vvh, 100dvh) - 250px) / 4), 6px);
+    padding-block: var(--kb-pad);
+  }
+
+  :root[data-kb-open='1'] .bot-composer .composer-box > textarea {
+    max-height: clamp(40px, calc(var(--vvh, 100dvh) - 232px), max(64px, calc(var(--vvh, 100dvh) * 0.2)));
+  }
+
+  :root[data-kb-open='1'] .phone-dock-row {
+    flex-shrink: 0;
+    margin-top: calc(-1 * var(--kb-pad));
+    overflow: hidden;
+  }
+
+  :root[data-kb-open='1'] .phone-dock-row .phone-outbox-body {
+    display: none;
+  }
+
+  :root[data-kb-open='1'] .phone-dock-row > .phone-outbox.open {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  :root[data-kb-open='1'] .bot-composer[data-kb-row='off'] {
+    position: relative;
+  }
+
+  :root[data-kb-open='1'] .bot-composer[data-kb-row='off'] > .phone-dock-row {
+    position: absolute;
+    inset: 0 0 auto;
+    margin-inline: 0;
+    visibility: hidden;
+  }
+
+  :root[data-kb-open='1'] .chat:has(.bot-composer[data-kb-track='off']) > .msg-list-wrap > .track-bar {
+    display: none;
+  }
+
+  :root[data-kb-open='1'] .main:has(.bot-composer[data-kb-tabs='off']) > .unread-bar-wrap {
+    display: none;
+  }
+
+  .chat:has(> .blocked) > .msg-list-wrap {
+    flex: 1 1 96px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .chat:has(> .blocked) > .chat-dock {
+    flex-shrink: 1000;
+  }
+
+  .track-bar-collapsed {
+    position: absolute;
+    top: 0;
+    right: 40px;
+    padding: 2px 0 0;
+  }
+
+  .track-bar-collapsed + .msg-list {
+    padding-top: 36px;
+    scroll-padding-top: 36px;
+  }
+
+  .track-bar-collapsed > .track-pill {
+    position: relative;
+    background: var(--bg-panel);
+  }
+
+  .track-bar-collapsed > .track-pill::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 -12px;
+  }
+
+  .app > .shelf.open.has-items > .shelf-body {
+    display: grid;
+    grid-template: 34px 22px / auto auto minmax(0, 1fr) auto auto auto;
+    align-items: center;
+  }
+
+  .app > .shelf.open.has-items .shelf-head {
+    display: contents;
+  }
+
+  .app > .shelf.open.has-items .shelf-head > svg {
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: end;
+    margin: 0 4px 2px 8px;
+    color: var(--text-dim);
+  }
+
+  .app > .shelf.open.has-items .shelf-count {
+    grid-area: 1 / 2;
+    align-self: end;
+    justify-self: start;
+    margin-bottom: 1px;
+  }
+
+  .app > .shelf.open.has-items .shelf-title {
+    grid-area: 2 / 1 / 3 / 3;
+    align-self: start;
+    padding-left: 8px;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
+  }
+
+  .app > .shelf.open.has-items .shelf-list {
+    grid-area: 1 / 3 / 3 / 4;
+    gap: 6px;
+    padding: 4px 6px;
+  }
+
+  .app > .shelf.open.has-items .shelf-head > button {
+    grid-row: 1 / 3;
+  }
+
+  .app > .shelf.open.has-items .shelf-card {
+    width: min(170px, 100%);
+  }
+
+  .app > .shelf.open.has-items .shelf-card-main {
+    display: grid;
+    grid-template: 1fr 1fr / 40px minmax(0, 1fr);
+    column-gap: 6px;
+    row-gap: 0;
+    height: 48px;
+    padding: 3px 44px 3px 3px;
+  }
+
+  .app > .shelf.open.has-items .shelf-card-main > :is(img, .shelf-card-file) {
+    grid-area: 1 / 1 / 3 / 2;
+    width: 40px;
+    height: 40px;
+  }
+
+  .app > .shelf.open.has-items .shelf-card-name {
+    align-self: end;
+  }
+
+  .app > .shelf.open.has-items .shelf-card-size {
+    align-self: start;
+  }
+
+  .app > .shelf.open.has-items .shelf-card-x {
+    top: 2px;
+    right: 1px;
+  }
+}

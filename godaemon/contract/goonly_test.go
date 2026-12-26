@@ -34,4 +34,5 @@ var goOnlyRoutes = map[string]bool{
 	"GET /api/outbox-ticket/{ticket}/{name}":        true,
 	"GET /api/relay-requests/{id}/reply":            true,
 	"GET /api/schedules/holidays":                   true,
+	"GET /api/deploy/whats-new":                     true,
 }

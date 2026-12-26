@@ -11,7 +11,7 @@ import { identityPrefKey, kindPrefKey } from '../api'
 import { identitiesOfHost, identityStatusOfHost, quotaClaimantsOf, toolsOfHost, useStore } from '../store/store'
 import { useLang, useT } from '../lib/i18n'
 import { TurboFableMark } from './TurboMarks'
-import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
+import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import './mobileQuota.css'
 import { claudePoolWeeklyRemainingOf, isQuotaExhausted, quotaEntryKey, quotaPoolKey, setQuotaExhausted, useExhaustedQuota, weeklyIncreased, weeklyRemainingOf } from '../store/quotaExhausted'
 import { applyQuotaOrder, movedQuotaOrder, setQuotaOrder, useQuotaOrder } from '../lib/quotaOrder'
@@ -37,6 +37,7 @@ import { useAgyMissing } from './agyInstallState'
 import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft } from '../lib/resetCredits'
 import { fmtLeft, fmtLeftLong, msUntil } from '../lib/quotaReset'
 import { timeMark } from '../lib/quotaTimeMark'
+import { fiveHourSoonMinutes, scaledFillPct, scaledWindowName, windowScale, type QuotaScaleUnit } from '../lib/quotaScale'
 import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import './quotaLimitHit.css'
 import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
@@ -394,14 +395,28 @@ function TimeMark({ at }: { at: number | null }) {
   return at === null ? null : <i className="quota-bar-mark" aria-hidden="true" style={{ left: `${at}%` }} />
 }
 
-function Bar({ pct, hit = false, mark = null }: { pct: number | null; hit?: boolean; mark?: number | null }) {
+function soonDesc(min: number, t: ReturnType<typeof useT>): string {
+  return t('5h 還有 {m} 分重置', { m: min })
+}
+
+function scaleDesc(name: string, pct: number, left: number, unit: QuotaScaleUnit, t: ReturnType<typeof useT>): string {
+  return t('{name} 額度，刻度 {days} 天，剩餘 {pct}%，還有 {back} 重置', {
+    name,
+    days: unit === '3d' ? 3 : 1,
+    pct: leftText(pct),
+    back: fmtLeft(left),
+  })
+}
+
+function Bar({ pct, hit = false, mark = null, factor = 1 }: { pct: number | null; hit?: boolean; mark?: number | null; factor?: number }) {
   const rounded = pct === null ? null : Math.round(pct)
   const lv = rounded === null ? 'nodata' : rounded <= 5 ? 'crit' : rounded <= 30 ? 'warn' : 'ok'
+  const fillPct = pct === null ? 0 : leftFill(hit || pct === 0 ? pct : scaledFillPct(pct, factor))
   return (
     <span className="quota-bar-row">
       <span className="quota-bar-wrap">
         <span className={`quota-bar ${lv}${lv === 'crit' && !hit && pct !== 0 ? ' tint' : ''}`}>
-          <span className="quota-bar-fill" style={{ width: `${leftFill(pct ?? 0)}%` }} />
+          <span className="quota-bar-fill" style={{ width: `${fillPct}%` }} />
         </span>
         <TimeMark at={pct === null || hit || pct === 0 ? null : mark} />
       </span>
@@ -451,13 +466,16 @@ function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
   const lang = useLang()
   const lv = stripLevel(spec.pct)
   const usedUp = spec.text === undefined && spec.pct !== null && (spec.pct === 0 || spec.blocked)
+  const scale = !usedUp && spec.text === undefined && spec.pct !== null ? windowScale(spec.name, spec.resetsAt, now) : null
+  const soonMin = !usedUp && spec.text === undefined && spec.pct !== null ? fiveHourSoonMinutes(spec.name, spec.resetsAt, now) : null
+  const shownLabel = soonMin !== null ? `${soonMin}m` : scale?.unit && (spec.name === '7d' || spec.name === '週') ? scale.unit : spec.label
   const shortEn = lang === 'en'
   const longUsedUp = usedUp && shortEn ? usedUpText(spec.resetsAt, now, t) : null
   const rowTitle = longUsedUp ? (spec.title ? `${longUsedUp} · ${spec.title}` : longUsedUp) : spec.title
   return (
     <span className={`q-row ${lv}`} title={rowTitle}>
-      <span className="q-win">
-        {spec.label}
+      <span className={`q-win${soonMin !== null ? ' soon' : ''}`}>
+        {shownLabel}
         {spec.staleAt ? <StaleWindowMark at={spec.staleAt} name={spec.name} now={now} /> : null}
       </span>
       {spec.text !== undefined ? (
@@ -473,9 +491,9 @@ function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
         <>
           <span className="q-bar">
             <u className="q-track">
-              <em style={{ width: `${leftFill(spec.pct)}%` }} />
+              <em style={{ width: `${leftFill(scaledFillPct(spec.pct, scale?.factor ?? 1))}%` }} />
             </u>
-            <TimeMark at={timeMark(spec.name, spec.resetsAt, now)} />
+            <TimeMark at={scale?.mark ?? null} />
           </span>
           <strong className="q-num">
             {leftText(spec.pct)}
@@ -540,12 +558,14 @@ function Gauge({
   focused,
   open,
   onOpen,
+  compact = false,
 }: {
   entry: QuotaEntry
   host: string
   focused: boolean
   open: boolean
   onOpen: () => void
+  compact?: boolean
 }) {
   const t = useT()
   const lang = useLang()
@@ -600,35 +620,55 @@ function Gauge({
       windows.push(poolBar('C', pool, q?.updated_at))
     }
   }
-  const poolWinPart = (name: string, pw: PoolWindow | null) => {
+  const poolWinPart = (name: string, pw: PoolWindow | null, blocked = false) => {
     if (!pw) return null
     const left = msUntil(pw.window.resets_at, now)
+    if (left !== null && left > 0 && pw.pct > 0 && !blocked) {
+      const soonMin = fiveHourSoonMinutes(name, pw.window.resets_at, now)
+      if (soonMin !== null) return soonDesc(soonMin, t)
+      const sc = windowScale(name, pw.window.resets_at, now)
+      if (sc.unit) return scaleDesc(name, pw.pct, left, sc.unit, t)
+    }
     return left !== null
       ? t('{win} {pct}%（還有 {back} 重置）', { win: name, pct: leftText(pw.pct), back: fmtLeft(left) })
       : `${name} ${leftText(pw.pct)}%`
   }
-  const poolCardTitle = (pl: ClaudeGptPool) =>
-    [poolWinPart('5h', pl.five), poolWinPart('7d', pl.week)].filter((x): x is string => x !== null).join(' · ')
+  const poolCardTitle = (pl: ClaudeGptPool, pb: { five: string[]; week: string[] }) =>
+    [poolWinPart('5h', pl.five, limitHitFor(q, pb.five)), poolWinPart('7d', pl.week, limitHitFor(q, pb.week))].filter((x): x is string => x !== null).join(' · ')
   const uncapped = noFiveHourCap(entry.kind, q)
-  const rowTitleFor = (w: WindowBar): string | undefined => {
+  const rowTitleFor = (w: WindowBar, blocked: boolean): string | undefined => {
     const left = msUntil(w.resetsAt, now)
+    const active = w.pct !== null && w.pct > 0 && !blocked
+    const soonMin = active ? fiveHourSoonMinutes(w.name, w.resetsAt, now) : null
+    const sc = active ? windowScale(w.name, w.resetsAt, now) : null
+    const timePart =
+      left !== null
+        ? soonMin !== null
+          ? soonDesc(soonMin, t)
+          : sc?.unit && w.pct !== null
+            ? scaleDesc(windowText(w.name, t), w.pct, left, sc.unit, t)
+            : t('{name} 還有 {back} 重置', { name: windowText(w.name, t), back: fmtLeft(left) })
+        : null
     if (w.name === 'Ar') {
-      return left !== null
-        ? `${t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制')} (${t('{name} 還有 {back} 重置', { name: w.name, back: fmtLeft(left) })})`
+      return timePart
+        ? `${t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制')} (${timePart})`
         : t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制')
     }
-    return left !== null ? t('{name} 還有 {back} 重置', { name: windowText(w.name, t), back: fmtLeft(left) }) : undefined
+    return timePart ?? undefined
   }
   const hitUntil = hitUntilFuture(q, now)
-  const specFor = (w: WindowBar, buckets: string[]): StripRowSpec => ({
-    label: windowText(w.name, t),
-    pct: w.pct,
-    resetsAt: limitHitFor(q, buckets) ? hitUntil : w.resetsAt,
-    blocked: limitHitFor(q, buckets),
-    staleAt: w.staleAt,
-    name: w.name,
-    title: rowTitleFor(w),
-  })
+  const specFor = (w: WindowBar, buckets: string[]): StripRowSpec => {
+    const blocked = limitHitFor(q, buckets)
+    return {
+      label: windowText(w.name, t),
+      pct: w.pct,
+      resetsAt: blocked ? hitUntil : w.resetsAt,
+      blocked,
+      staleAt: w.staleAt,
+      name: w.name,
+      title: rowTitleFor(w, blocked),
+    }
+  }
   const primaryRows: StripRowSpec[] = []
   let claudePool: ClaudeGptPool | null = null
   for (const w of windows) {
@@ -648,15 +688,19 @@ function Gauge({
   const claudeSpecs: StripRowSpec[] = []
   if (claudePool) {
     const pb = poolBuckets('C')
-    const mk = (pw: PoolWindow | null, label: string, buckets: string[]): StripRowSpec | null => pw ? ({
-      label,
-      pct: pw.pct,
-      resetsAt: limitHitFor(q, buckets) ? hitUntil : pw.window.resets_at,
-      blocked: limitHitFor(q, buckets),
-      staleAt: carriedOverAt(pw.window, q?.updated_at),
-      name: label,
-      title: poolWinPart(label, pw) ?? undefined,
-    }) : null
+    const mk = (pw: PoolWindow | null, label: string, buckets: string[]): StripRowSpec | null => {
+      if (!pw) return null
+      const blocked = limitHitFor(q, buckets)
+      return {
+        label,
+        pct: pw.pct,
+        resetsAt: blocked ? hitUntil : pw.window.resets_at,
+        blocked,
+        staleAt: carriedOverAt(pw.window, q?.updated_at),
+        name: label,
+        title: poolWinPart(label, pw, blocked) ?? undefined,
+      }
+    }
     const f5 = mk(claudePool.five, '5h', pb.five)
     if (f5) claudeSpecs.push(f5)
     const k7 = mk(claudePool.week, '7d', pb.week)
@@ -671,12 +715,19 @@ function Gauge({
   const blocked = q?.limit_hit ?? null
   const poolSep = t('；')
   const poolParts: string[] = []
-  if (pairPool) poolParts.push(t('{label}：{detail}', { label: 'G', detail: poolCardTitle(pairPool) }))
-  if (claudePool) poolParts.push(t('{label}：{detail}', { label: 'C', detail: poolCardTitle(claudePool) }))
+  if (pairPool) poolParts.push(t('{label}：{detail}', { label: 'G', detail: poolCardTitle(pairPool, poolBuckets('G')) }))
+  if (claudePool) poolParts.push(t('{label}：{detail}', { label: 'C', detail: poolCardTitle(claudePool, poolBuckets('C')) }))
   const poolAccessible = poolParts.length ? poolSep + poolParts.join(poolSep) : ''
   const timeLeft = primaryRows
     .filter((r) => !(pairPool && (r.name === '5h' || r.name === '7d')) && timeMark(r.name, r.resetsAt, now) !== null)
-    .map((r) => poolSep + t('{name} 還有 {back} 重置', { name: windowText(r.name as WindowName, t), back: fmtLeft(msUntil(r.resetsAt, now) ?? 0) }))
+    .map((r) => {
+      const left = msUntil(r.resetsAt, now) ?? 0
+      const active = r.pct !== null && r.pct > 0 && !r.blocked
+      const soonMin = active ? fiveHourSoonMinutes(r.name, r.resetsAt, now) : null
+      const sc = active ? windowScale(r.name, r.resetsAt, now) : null
+      const name = windowText(r.name as WindowName, t)
+      return poolSep + (soonMin !== null ? soonDesc(soonMin, t) : sc?.unit && r.pct !== null ? scaleDesc(name, r.pct, left, sc.unit, t) : t('{name} 還有 {back} 重置', { name, back: fmtLeft(left) }))
+    })
     .join('')
   const accessibleTitle = `${focused ? t('目前選取的 {title}', { title: withOff }) : withOff}${timeLeft}${poolAccessible}`
 
@@ -696,7 +747,7 @@ function Gauge({
               </span>
             </span>
             <span className="quota-identity" aria-hidden="true">
-              {quotaIdentityLabel(entry.kind, entry.identity)}
+              {quotaIdentityLabel(entry.kind, entry.identity, compact)}
             </span>
           </span>
         </button>
@@ -736,7 +787,7 @@ function Gauge({
         </span>
         <span className="q-namewrap">
           <span className={`quota-identity${loggedOut ? ' logged-out' : ''}`} aria-hidden="true">
-            {quotaIdentityLabel(entry.kind, entry.identity)}
+            {quotaIdentityLabel(entry.kind, entry.identity, compact)}
           </span>
           {staleAccount ? <i className="q-stale-dot" title={staleSuffix(q, now, t, entry.kind)} aria-hidden="true" /> : null}
         </span>
@@ -1068,9 +1119,14 @@ function PopPool({
         const notStarted = w.used_pct === 0 && !w.resets_at
         const ageAt = windowUpdatedAt(w, updatedAt)
         const ageText = ageAt ? staleAge(ageAt, now, t) : ''
-        const note = blockedNote(limitHit, tag === '5h' ? pb.five : pb.week, false, hitUntilFuture(qLike, now), now, t)
+        const buckets = tag === '5h' ? pb.five : pb.week
+        const hit = limitHitFor(qLike, buckets)
+        const note = blockedNote(limitHit, buckets, false, hitUntilFuture(qLike, now), now, t)
+        const scale = p.pct === 0 || hit ? null : windowScale(tag, w.resets_at, now)
+        const shownTag = scaledWindowName(tag, scale?.unit ?? null)
+        const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(tag, p.pct, left, scale.unit, t) : undefined
         return (
-          <div key={tag} className="quota-pop-line quota-pool-win">
+          <div key={tag} className="quota-pop-line quota-pool-win" title={scaleTitle} aria-label={scaleTitle}>
             <span className="quota-win">
               <span className="quota-ico" aria-hidden="true">
                 {i === 0 ? icon : ''}
@@ -1078,9 +1134,9 @@ function PopPool({
               <span className={i === 0 ? 'quota-pool-lead' : 'quota-pool-lead ghost'} aria-hidden={i > 0 || undefined}>
                 {label}
               </span>
-              <span className="quota-pool-tag">{tag}</span>
+              <span className="quota-pool-tag">{shownTag}</span>
             </span>
-            <Bar pct={p.pct} hit={limitHitFor(qLike, tag === '5h' ? pb.five : pb.week)} mark={timeMark(tag, w.resets_at, now)} />
+            <Bar pct={p.pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
             <span className="quota-reset" title={w.resets_at ? t('重置時刻 {time}', { time: fmtTime(w.resets_at) }) : undefined}>
               <span className="quota-ico" aria-hidden="true">
                 ↻
@@ -1124,17 +1180,21 @@ function PopWindow({
   const left = msUntil(w?.resets_at, now)
   const ageAt = windowUpdatedAt(w, updatedAt)
   const ageText = ageAt ? staleAge(ageAt, now, t) : ''
+  const hit = limitHitFor(qLike, bucketsForWin(win))
   const note = blockedNote(limitHit, bucketsForWin(win), win === '7d' || win === '週', hitUntilFuture(qLike, now), now, t)
+  const scale = pct === 0 || hit ? null : windowScale(win, w?.resets_at, now)
+  const shownName = scaledWindowName(name, scale?.unit ?? null)
+  const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(name, pct, left, scale.unit, t) : undefined
   return (
-    <div className="quota-pop-line">
+    <div className="quota-pop-line" title={scaleTitle} aria-label={scaleTitle}>
       <span className="quota-win">
         <span className="quota-ico" aria-hidden="true">
           {icon}
         </span>
-        {name}
+        {shownName}
         {extra}
       </span>
-      <Bar pct={pct} hit={limitHitFor(qLike, bucketsForWin(win))} mark={timeMark(win, w?.resets_at, now)} />
+      <Bar pct={pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
       {}
       <span className="quota-reset" title={w?.resets_at ? t('重置時刻 {time}', { time: fmtTime(w.resets_at) }) : undefined}>
         <span className="quota-ico" aria-hidden="true">
@@ -1377,6 +1437,8 @@ export function QuotaStrip({
   const openaiBalanceVisible = useOpenAiBalanceVisible()
   const geminiBalanceVisible = useGeminiBalanceVisible()
   const phone = useMediaQuery(PHONE_QUERY)
+  const landscapePhone = useMediaQuery(PHONE_LANDSCAPE_QUERY)
+  const compactPhone = phone || landscapePhone
   const [popTop, setPopTop] = useState<number | null>(null)
   const measure = () => {
     const r = wrap.current?.getBoundingClientRect()
@@ -1503,7 +1565,7 @@ export function QuotaStrip({
     }
     return (
       <Fragment key={entryReactKey(entry)}>
-        <Gauge entry={entry} host={host} focused={focused} open={open} onOpen={onOpen} />
+        <Gauge entry={entry} host={host} focused={focused} open={open} onOpen={onOpen} compact={compactPhone} />
       </Fragment>
     )
   }

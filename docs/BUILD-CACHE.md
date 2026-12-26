@@ -55,6 +55,11 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 `scripts/race-shards.sh` 把 `cmd/agents-managerd-go` 分成 5 片，和「其餘套件」那一個 `go test` 同時跑；16 核以上的機器，其餘套件以 `-p=16` 同時跑 16 個（測試多半在等待，沙箱預設的 12 個用不滿 CPU）。`scripts/race-weights.tsv` 是實測秒數（`pkg <秒> <套件相對路徑>`、`test <秒> <測試名>`）：5 片用「秒數長的先放進目前最空的那片」分配，沒列到的測試算 0.2 秒；其餘套件照秒數由慢到快傳給 `go test -p`（它照引數順序開跑），沒列到的排在後面、維持原順序。權重檔過期、空白或不存在只會讓分配變差，不會漏測：5 片併集必須剛好等於 `go test -list`，否則直接失敗。只列套件約 15 秒以上、測試約 1 秒以上的；明顯失衡時照最新的 `ubuntu-ci` 完整 log 更新。
 
+### `quick` 輕量檢查與 `changed` 公平排隊
+
+- `scripts/check.sh quick`（worker 推前用）：與 `changed` 共用靜態檢查與 `RACE_GOFLAGS` 快取，但 Go 測試限制在改動套件＋直接 import 者（`-race`、`GOMAXPROCS=4 -p=4 -parallel=4`）加上 `cmd/agents-managerd-go` 相關測試（無 `-race`），最多 3 份同時執行（`CHECK_QUICK_SLOTS=3`），不排進重型佇列；觸及 `schemaguard`、`auth/policy`、`db`、`ports`、`go.mod`／`go.sum` 或 `full` 時退回 `changed`。
+- `scripts/check-queue.sh`（`changed` 負載閘前的公平排隊）：在 `${XDG_CACHE_HOME:-$HOME/.cache}/agents-manager/check-queue` 以 `flock`（macOS 用 `python3 fcntl.flock`）與遞增票號維持 FIFO，一次只放行一份 `changed` 進入負載閘與 16 核 `-race` 分片，避免多份 `changed` 同時佔滿核心並互相搶輪詢。持有者或排隊者被殺時核心自動釋放鎖。
+
 ### `-race` 不檢查 SQLite 函式庫
 
 `-race` 會把 `modernc.org/sqlite`（C 轉成的 Go）也加上檢查，資料庫多的測試因此慢約 6 倍。`scripts/race-shards.sh` 的 `RACE_GOFLAGS`、`.github/workflows/ci.yml` 與本機沙箱的 `go-shim-local.sh` 都以 `GOFLAGS` 關掉 `modernc.org/...` 的 race 與 checkptr，只留驅動層 `modernc.org/sqlite` 本身；我們自己的程式與其他依賴照常檢查。三處的值要一致，否則編譯快取不共用。自己設了 `GOFLAGS` 就以自己的為準；要連 SQLite 一起檢查時用 `GOFLAGS=-mod=readonly`。

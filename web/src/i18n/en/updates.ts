@@ -489,6 +489,7 @@ export default {
   '沒能送出：{reason}': 'Could not send: {reason}',
   'herdr 更新沒開始：{reason}': 'herdr update did not start: {reason}',
   'AG Man 已更新，請重新整理頁面': 'AG Man has been updated. Refresh the page.',
+  '還有 {n} 項': 'and {n} more',
   '介面已更新或元件載入失敗，請重新整理頁面': 'The interface was updated or a component failed to load. Refresh the page.',
   '這個區塊沒有載入': 'This section did not load',
   '重新載入': 'Reload',

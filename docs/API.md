@@ -218,6 +218,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/claude-api/cap` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/claude-update/review` | User-only；一般 Bot → 403 `user_only`；已驗證 AGM role 可讀 |
 | GET | `/api/deploy/status` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`；含全域部署、工作中 Bot、repo 與 log 路徑 |
+| GET | `/api/deploy/whats-new` | User-only；一般 Bot 與 AGM role Bot 均 → 403 `user_only`；查詢頁面舊版到執行中版本的更新摘要或清單（`?from=<sha>&lang=zh-TW\|en`） |
 | GET | `/api/drafts` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/fs/dirs` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/hosts/{name}/gh` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -3276,6 +3277,10 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
   `running`＝現在有沒有部署在跑（`null`＝沒有）：`{kind:"requested",sha,requested_at}`（按過、kick 還沒吃到、正在建置或在等安全窗口）、`{kind:"lease",resource,owner,expires_at}`（有人握著 rebuild／restart 窗口）。
   `working`＝此刻 `working` 的 bot（`lease safety` 同一份判定，沒有排除任何人）。`kick_ready:false`＝裝好的 `bin/daemon-update-kick.sh` 不存在或還不認得立即模式。
   說不出落後多少（sha 是 `unknown`、不在 repo、讀不到 origin/main）時 `code_changed:false` 並帶 `error`。repo 是 daemon binary 往上第一個有 `.git` 與 `daemon/Cargo.toml` 的目錄（找不到退回 `~/project/agents-manager`）；每 5 分鐘最多在背景 `git fetch origin main` 一次，這一次的回應用 fetch 之前的 ref。
+- `GET /api/deploy/whats-new?from=<sha>&lang=<zh-TW|en>` → `{from,to,lang,source:"summary"|"fallback"|"empty",items:[string],total,more}`。
+  只供 User／網頁讀取；Bot（含 AGM role）回 403 `user_only`。
+  - `from`：頁面建置時寫入 `index.html` 的 `<meta name="am-build-sha">`（7～40 碼十六進位 sha）；必須是執行中版本的祖先（否則回 `400 bad_request`）。未提供或為 `unknown` 時，退回 `<data_dir>/last-deploy.json` 的 `previous.sha` 範圍。最多取 200 個非 merge commit，排除 docs／test／chore／ci-only 改動。
+  - 摘要沿用 `changelog_translate` 路徑（`claude-haiku-5-5`、共用每小時／並行上限與花費帳本），以 `(from, to, lang)` 寫檔快取於 `<data_dir>/deploy-whats-new/`，多個分頁同時開啟只花一次呼叫、失敗不自動重試。API 關閉、撞限、失敗或超過 8 秒未完成時，直接回傳去除 `fix(web):` 等前綴的純文字清單（最多 5 項＋`more` 計數）。
 - `POST /api/deploy/now {sha?}` → `{started:true,sha,short,live_sha,log_path,request_path}`。`sha` 是確認框上那顆（不帶＝當下的 origin/main）：部署的就是它，不是按下去那一刻的 HEAD。
   **只給 UI**：有效 Bot principal（`X-AM-Bot-Id`＋自己的 `X-AM-Bot-Token`）一律 `403 {"reason":"ui_only"}`；缺值、錯 token、非 UTF-8、只帶一半或跟 `X-AM-Token` 混帶的 Bot 標頭由 `/api` 中介層回 401，不能降級成使用者（#339、#556）。bot 要重建照 §18.10 申請核准。兩個 bot 標頭都沒帶時，共用 UI token 持有者依 #556 使用者裁示視為使用者；不做真人證明，接受本機／`allow_lan` 取得 UI token 的風險（使用者原話「沒關系lan開放」，[裁示留言](https://github.com/Eden-Sun/agents-manager/issues/556#issuecomment-5833272486)）。
   做的事：**不開核准單**（使用者 2026-09-29），只寫 `supervisor/AGM/daemon-update.now.json`（`{sha,live_sha,requested_at,requested_by}`），再 `launchctl kickstart gui/<uid>/com.agm.daemon-update`（Linux：`systemctl --user start --no-block com.agm.daemon-update.service`）；留一筆 `deploy_now` note。kick 讀到就部署那顆 sha、不等 `ubuntu-ci`，做完刪檔。

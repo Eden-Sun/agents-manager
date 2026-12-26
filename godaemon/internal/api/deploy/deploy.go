@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploynow"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploywait"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploywhatsnew"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -27,6 +28,7 @@ const (
 	Group = "deploy"
 
 	RouteStatus        = "/api/deploy/status"
+	RouteWhatsNew      = "/api/deploy/whats-new"
 	RouteNow           = "/api/deploy/now"
 	RouteEscalate      = "/api/deploy/wait/escalate"
 	RouteDismiss       = "/api/deploy/wait/dismiss"
@@ -87,6 +89,7 @@ type Runtime struct {
 	Store          *db.CoreStore
 	Now            *deploynow.Service
 	Wait           *deploywait.Service
+	WhatsNew       *deploywhatsnew.Service
 	Acquire        func(ctx context.Context, req maint.AcquireRequest) (map[string]any, error)
 	Prompt         Prompter
 	RunningSHAFull string
@@ -103,6 +106,9 @@ func (rt *Runtime) problem(route string) []string {
 	check("Store", rt.Store == nil)
 	check("Now", rt.Now == nil)
 	check("Wait", rt.Wait == nil)
+	if route == RouteWhatsNew {
+		check("WhatsNew", rt.WhatsNew == nil)
+	}
 	check("Acquire", rt.Acquire == nil)
 	check("Prompt", rt.Prompt == nil)
 	if rt.Unwired != nil {
@@ -121,6 +127,7 @@ type handlerFunc func(rt *Runtime, p auth.Principal, r *http.Request) (any, erro
 
 func init() {
 	deps.RouteGroup(RouteStatus, Group, deps.UserAndBot, serve(RouteStatus, getStatus))
+	deps.RouteGroup(RouteWhatsNew, Group, deps.UserAndBot, serve(RouteWhatsNew, getWhatsNew))
 	deps.RouteWrite(http.MethodPost, RouteNow, Group, deps.UserAndBot, serve(RouteNow, postNow))
 	deps.RouteWrite(http.MethodPost, RouteEscalate, Group, deps.UserAndBot, serve(RouteEscalate, postEscalate))
 	deps.RouteWrite(http.MethodPost, RouteDismiss, Group, deps.UserAndBot, serve(RouteDismiss, postDismiss))
@@ -179,6 +186,14 @@ func requireService(p auth.Principal, expected string) error {
 
 func getStatus(rt *Runtime, _ auth.Principal, r *http.Request) (any, error) {
 	return rt.Now.Status(r.Context())
+}
+
+func getWhatsNew(rt *Runtime, p auth.Principal, r *http.Request) (any, error) {
+	if err := userOnly(p); err != nil {
+		return nil, err
+	}
+	q := r.URL.Query()
+	return rt.WhatsNew.WhatsNew(r.Context(), q.Get("from"), q.Get("lang"))
 }
 
 func postNow(rt *Runtime, _ auth.Principal, r *http.Request) (any, error) {

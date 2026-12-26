@@ -6120,6 +6120,9 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   以前 `at` 是 process 起來的時間，binary 沒換的重啟（launchd 拉回、restart 窗口、手動重啟）也會把它往前推，
   上線前提出的重建申請就從 chip 與清單上消失，而腳本照 `daemon-update.built` 的 mtime 仍然數得到（review 2026-09-16 c3 L3）。
   沒有 git 的建置（sha `unknown`）分不出版本，仍用 process 的時間。
+- **更新橫幅顯示新版內容（使用者 2026-12-26）**：使用者原話「每次可以重新整理的時候就提示我 新的版本帶了哪些更新 若要使用API做簡單的摘要也是可以的」。
+  前端建置時由 Vite 把 commit SHA 寫入 `index.html` 的 `<meta name="am-build-sha">`。偵測到新版 bundle 時，`StaleBundleBanner` 立刻出現、不等後端回應，同時以 `GET /api/deploy/whats-new?from=<sha>&lang=<lang>` 取得使用者頁面版本到執行中版本之間的更新重點（跨越多次部署也能涵蓋；`from` 驗證為 7～40 碼十六進位且為執行中版本的祖先，最多 200 個非 merge commit，濾掉 docs／test／chore／ci-only；缺 `from` 或 `unknown` 時退回 `last-deploy.json` 的前一次部署範圍）。
+  摘要沿用既有 `changelog_translate` 路徑（`claude-haiku-5-5`、共用 client、共用每小時／並行上限與花費帳本，不另起 client 也不調高上限），依 `(from, to, lang)` 快取於磁碟，首次有頁面查詢時才產生、多開分頁共用單次呼叫、失敗不自動重試；commit 主旨僅作為 prompt 資料而非指令，結果一律以純文字呈現。API 關閉、達上限、失敗或 8 秒內未就緒時，退回去除 `fix(web):` 等前綴的純文字清單（最多 5 項與 `還有 N 項`）。重新整理後不另跳通知。
 - **交辦的來源綁呼叫者**：`POST /supervisor/assignments` 記的「使用者原話」只認**呼叫的那個角色自己**的回合
   （`X-AM-Bot-Id`+token 驗過）。兩個角色同時在回合中時，照固定順序先撿巡檢的回合，會把協調者派的工記成
   「使用者對巡檢說的另一句話」，授權與稽核從此對不上人。明講 `source_turn_id` 也只能指自己的回合；

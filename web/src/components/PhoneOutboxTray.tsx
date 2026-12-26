@@ -1,5 +1,5 @@
 import { useEffect, useId, useReducer, useRef, useState } from 'react'
-import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
+import { usePhoneChat } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
 import {
   fileSize,
@@ -39,12 +39,12 @@ function writeOpen(open: boolean) {
   }
 }
 
-export function PhoneOutboxTray() {
-  const phone = useMediaQuery(PHONE_QUERY)
-  return phone ? <PhoneOutboxTrayInner /> : null
+export function PhoneOutboxTray({ short = false }: { short?: boolean }) {
+  const phone = usePhoneChat()
+  return phone ? <PhoneOutboxTrayInner short={short} /> : null
 }
 
-function PhoneOutboxTrayInner() {
+function PhoneOutboxTrayInner({ short }: { short: boolean }) {
   const t = useT()
   const { botId, botName, files, fetchedAt, now, loadedFor, busy, openPreview, remove } = useOutboxFiles()
   const notify = useStore((s) => s.notify)
@@ -97,7 +97,9 @@ function PhoneOutboxTrayInner() {
   const others = files.filter((f) => !isPreviewableImage(f.name))
   const confirmImage = open && confirmImageKey ? (images.find((f) => f.key === confirmImageKey) ?? null) : null
   const toggle = () => {
-    const next = !open
+    const underKeyboard = short && document.documentElement.dataset.kbOpen === '1'
+    if (underKeyboard && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    const next = underKeyboard || !open
     setOpen(next)
     writeOpen(next)
     if (!next) setConfirmImageKey(null)
@@ -136,6 +138,7 @@ function PhoneOutboxTrayInner() {
       <button type="button" className="phone-outbox-bar" aria-expanded={open} onClick={toggle}>
         <span aria-hidden="true">📎</span>
         <span className="phone-outbox-title">{t('bot 給的檔案（{n}）', { n: files.length })}</span>
+        {short && !open ? <span className="phone-outbox-n" aria-hidden="true">{files.length}</span> : null}
         {fresh > 0 ? (
           <span className="phone-outbox-new" title={t('收合後新進來的檔案')}>
             {t('+{n} 新', { n: fresh })}
@@ -387,7 +390,7 @@ function OutboxShareButton({ botId, file, disabled }: { botId: string; file: Out
     <button
       ref={holder}
       type="button"
-      className="outbox-share-btn"
+      className="mini-btn outbox-share-btn"
       disabled={disabled || preparing}
       aria-busy={preparing}
       aria-label={t('分享 {name}', { name: file.name })}

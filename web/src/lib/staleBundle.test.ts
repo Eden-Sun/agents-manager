@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isStaleBundle, loadedMainScript, mainScriptFromHtml, shouldCheck } from './staleBundle.ts'
+import { isStaleBundle, loadedBuildSha, loadedMainScript, mainScriptFromHtml, shouldCheck } from './staleBundle.ts'
 
 const BUILT = `<!doctype html><html><head>
 <link rel="stylesheet" href="/assets/index-OLD.css">
@@ -18,6 +18,14 @@ test('載入中的主 script：從 DOM 讀；dev 模式回 null', () => {
   const doc = { querySelector: (sel: string) => (sel.includes('/assets/') ? { getAttribute: () => '/assets/index-AAA111.js' } : null) }
   assert.equal(loadedMainScript(doc as unknown as Document), '/assets/index-AAA111.js')
   assert.equal(loadedMainScript({ querySelector: () => null } as unknown as Document), null)
+})
+
+test('載入中的 build sha：從 meta 讀並驗證 hex 長度', () => {
+  const docWith = (val: string) => ({ querySelector: () => ({ getAttribute: () => val }) }) as unknown as Document
+  assert.equal(loadedBuildSha(docWith('a1b2c3d4e')), 'a1b2c3d4e')
+  assert.equal(loadedBuildSha(docWith('not-hex!')), null)
+  assert.equal(loadedBuildSha(docWith('abc')), null)
+  assert.equal(loadedBuildSha({ querySelector: () => null } as unknown as Document), null)
 })
 
 test('相同不算換版；不同才算；任一邊拿不到都不算', () => {
