@@ -38,6 +38,23 @@ func TestARemoteScanListsDevServersWithTheirRemoteCwd(t *testing.T) {
 	}
 }
 
+func TestRemoteScanExcludesGoDaemonButKeepsNormalDevServers(t *testing.T) {
+	roots := []string{remoteBase}
+	out := split(
+		"  101 node /Users/me/proj/web/node_modules/.bin/vite --host 127.0.0.1\n  104 node server.js\n  105 /Users/me/proj/target/release/agents-managerd-go serve\n",
+		"p101\nn127.0.0.1:5173\np104\nn127.0.0.1:3000\np105\nn127.0.0.1:7788\n",
+		"p101\nfcwd\nn/Users/me/proj/web\np104\nfcwd\nn/Users/me/proj/app\np105\nfcwd\nn/Users/me/proj\n",
+	)
+	got, ok := ParseScan(out, roots)
+	want := []ViteProc{
+		{PID: 104, Port: 3000, Cwd: "/Users/me/proj/app", Kind: "unknown"},
+		{PID: 101, Port: 5173, Cwd: "/Users/me/proj/web", Kind: "vite"},
+	}
+	if !ok || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
 func TestARemoteRepoKeyKeepsTheRemoteAbsolutePath(t *testing.T) {
 	k, ok := ParseRepo(split("/Users/me/proj/.git\n", "git@github.com:me/proj.git\n"))
 	if !ok || k != rk("/Users/me/proj/.git", "git@github.com:me/proj.git") {

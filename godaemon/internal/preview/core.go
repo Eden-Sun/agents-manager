@@ -247,8 +247,11 @@ func isInfrastructure(cmd string) bool {
 	if i := strings.LastIndex(first, "/"); i >= 0 {
 		base = first[i+1:]
 	}
-	base = strings.TrimRight(strings.TrimLeft(base, "-"), ":")
-	return slices.Contains([]string{"ssh", "sshd", "postgres", "mysqld", "mongod", "redis-server", "agents-managerd", "herdr", "launchd"}, base)
+	base = strings.TrimSuffix(strings.TrimRight(strings.TrimLeft(base, "-"), ":"), ".exe")
+	if base == "agents-managerd" || strings.HasPrefix(base, "agents-managerd-") {
+		return true
+	}
+	return slices.Contains([]string{"ssh", "sshd", "postgres", "mysqld", "mongod", "redis-server", "herdr", "launchd"}, base)
 }
 
 func norm(p string) string {

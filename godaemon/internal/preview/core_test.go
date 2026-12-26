@@ -116,21 +116,21 @@ func TestAListenerCountsByCommandOrByLivingUnderAProject(t *testing.T) {
 	check("node server.js", "/home/wt", "unknown")
 	check("node server.js", "/home/wt-other/x", "")
 	check("node server.js", "/elsewhere", "")
-	for _, c := range []string{"/x/target/release/agents-managerd serve", "ssh -N host", "/usr/local/bin/postgres -D data", "herdr server"} {
+	for _, c := range []string{"/x/target/release/agents-managerd serve", "/x/target/release/agents-managerd-go serve", "/x/agents-managerd-go --live", "ssh -N host", "/usr/local/bin/postgres -D data", "herdr server"} {
 		check(c, "/home/wt/agents-manager", "")
 	}
 }
 
 func TestJoinServersFiltersAndLabelsListeners(t *testing.T) {
-	ports := map[int32][]uint16{1: {3200}, 2: {7788}, 3: {22}, 4: {9999}, 5: {5173, 5174}}
-	cwds := map[int32]string{1: "/home/wt/litware-ops", 2: "/home/wt/agents-manager", 3: "/home/wt", 4: "/unrelated", 5: "/unrelated/web"}
-	cmds := map[int32]string{1: "next-server (v16.3.5)", 2: "/x/agents-managerd serve", 3: "sshd: me", 4: "node other.js", 5: "node /x/.bin/vite"}
+	ports := map[int32][]uint16{1: {3200}, 2: {7788}, 3: {22}, 4: {9999}, 5: {5173, 5174}, 6: {7789}, 7: {3000}}
+	cwds := map[int32]string{1: "/home/wt/litware-ops", 2: "/home/wt/agents-manager", 3: "/home/wt", 4: "/unrelated", 5: "/unrelated/web", 6: "/home/wt/agents-manager", 7: "/home/wt/app"}
+	cmds := map[int32]string{1: "next-server (v16.3.5)", 2: "/x/agents-managerd serve", 3: "sshd: me", 4: "node other.js", 5: "node /x/.bin/vite", 6: "/x/target/release/agents-managerd-go serve", 7: "node server.js"}
 	got := JoinServers(ports, cwds, cmds, []string{"/home/wt"}, 999)
 	var brief []string
 	for _, p := range got {
 		brief = append(brief, fmt.Sprintf("%d:%s", p.Port, p.Kind))
 	}
-	if !reflect.DeepEqual(brief, []string{"3200:next", "5173:vite", "5174:vite"}) {
+	if !reflect.DeepEqual(brief, []string{"3000:unknown", "3200:next", "5173:vite", "5174:vite"}) {
 		t.Fatal(brief)
 	}
 	for _, p := range JoinServers(ports, cwds, cmds, []string{"/home/wt"}, 1) {
