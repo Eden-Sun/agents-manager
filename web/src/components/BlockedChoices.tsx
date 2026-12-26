@@ -500,6 +500,7 @@ export function BlockedChoices({
       ) : null}
 
       <ol
+        ref={listRef}
         className={`bc-list${menu.multi ? ' bc-list-multi' : ' bc-list-radio'}`}
         role={menu.multi ? undefined : 'radiogroup'}
       >
