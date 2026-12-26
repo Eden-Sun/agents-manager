@@ -23,3 +23,15 @@ except OSError:
 }
 
 note_fail() { ROUND_FAIL="${ROUND_FAIL:-$1}"; log "$1"; }
+
+acquire_guard() {
+  [ ! -L "$LOCK_GUARD" ] || return 2
+  exec 9>>"$LOCK_GUARD" || return 2
+  python3 -c '
+import errno, fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError as e:
+    sys.exit(1 if e.errno in (errno.EACCES, errno.EAGAIN) else 2)
+' >/dev/null 2>&1
+}
