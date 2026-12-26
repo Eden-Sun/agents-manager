@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { toRun } from '../api/normalize'
+import { phoneKbFit } from '../hooks/usePhoneKbFit'
 import { ChatPanel } from './ChatPanel'
 
 let realMatchMedia: typeof window.matchMedia
@@ -59,7 +60,7 @@ function seed({ status = 'working', delivery = 'ok', draft = '' }: { status?: st
   } as never)
 }
 
-const row = () => document.querySelector<HTMLElement>('.composer-extras > .phone-dock-row')
+const row = () => document.querySelector<HTMLElement>('.bot-composer > .phone-dock-row')
 const unlock = (root: ParentNode) => [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '解除卡對話')
 
 async function open(width: number) {
@@ -128,6 +129,32 @@ test('桌面不變：沒有共用列，使用中在輸入區外', async () => {
   await until(() => document.querySelector('.chat > .active-workers') !== null, '使用中載入')
   assert.equal(document.querySelector('.phone-dock-row'), null)
   assert.ok(document.querySelector('.bot-composer > .composer-lock:not(.in-row)'))
+})
+
+test('鍵盤打開：先保輸入框，再保整列，訊息行最後；都放不下時收起整列，連輸入框都不夠才收分頁列', () => {
+  const base = { tabs: 79, tabsHidden: false, others: 0, pad: 12, box: 102, row: 37 }
+  assert.deepEqual(phoneKbFit({ ...base, chat: 151 }), { hideTabs: false, showRow: true, showTrack: false })
+  assert.equal(phoneKbFit({ ...base, chat: 229 }).showTrack, true)
+  assert.equal(phoneKbFit({ ...base, chat: 228 }).showTrack, false)
+  assert.deepEqual(phoneKbFit({ ...base, chat: 150 }), { hideTabs: false, showRow: false, showTrack: false })
+  assert.deepEqual(phoneKbFit({ ...base, chat: 113 }), { hideTabs: true, showRow: true, showTrack: false })
+  assert.deepEqual(phoneKbFit({ ...base, chat: 113 + 79, tabsHidden: true }), { hideTabs: true, showRow: true, showTrack: false }, '收起分頁列後判斷不來回跳')
+  assert.deepEqual(phoneKbFit({ ...base, chat: 114 + 79, tabsHidden: true }), { hideTabs: false, showRow: false, showTrack: false })
+})
+
+test('鍵盤打開時點檔案列：先收鍵盤再展開清單', async () => {
+  seed()
+  await open(390)
+  const input = document.querySelector<HTMLTextAreaElement>('.bot-composer textarea')!
+  input.focus()
+  document.documentElement.dataset.kbOpen = '1'
+  try {
+    await click(row()!.querySelector('.phone-outbox-bar')!)
+    assert.notEqual(document.activeElement, input)
+    assert.ok(row()!.querySelector('.phone-outbox-body'))
+  } finally {
+    delete document.documentElement.dataset.kbOpen
+  }
 })
 
 test('樣式只在手機直向生效；暫存區一列、× 觸控區不縮、鍵盤打開留兩行訊息', () => {

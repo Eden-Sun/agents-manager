@@ -26,6 +26,7 @@ import { isClaudeHarness, quotaKey } from '../api/types'
 import { codexHeaderEffort, headerEffortLabel } from '../lib/headerEffort'
 import { compactThreshold } from '../lib/contextLimit'
 import { DRAWER_QUERY, PHONE_QUERY, useMediaQuery, usePhoneChat, usePhonePortrait } from '../hooks/useMediaQuery'
+import { usePhoneKbFit } from '../hooks/usePhoneKbFit'
 import { useEnterToSend } from '../hooks/useEnterToSend'
 import { useComposerFocus } from '../hooks/useComposerFocus'
 import { useRefocusAfterSend } from '../hooks/useRefocusAfterSend'
@@ -896,6 +897,7 @@ function Composer({
   const draftKey = `bot:${botId}` as const
   const phone = usePhoneChat()
   const portrait = usePhonePortrait()
+  const fitRef = usePhoneKbFit(portrait)
   const text = useStore((s) => s.drafts[draftKey] ?? '')
   const setDraft = useStore((s) => s.setDraft)
   const setDraftCursor = useStore((s) => s.setDraftCursor)
@@ -1184,16 +1186,16 @@ function Composer({
   )
 
   const composer = (
-    <div className="composer bot-composer">
+    <div className="composer bot-composer" ref={fitRef}>
+      {portrait ? (
+        <div className="phone-dock-row">
+          <ActiveWorkers botId={botId} countsFirst />
+          <PhoneOutboxTray short />
+          {lockInRow ? lock : null}
+        </div>
+      ) : null}
       {phone ? (
         <div className="composer-extras">
-          {portrait ? (
-            <div className="phone-dock-row">
-              <ActiveWorkers botId={botId} countsFirst />
-              <PhoneOutboxTray short />
-              {lockInRow ? lock : null}
-            </div>
-          ) : null}
           {children}
           {extras}
         </div>

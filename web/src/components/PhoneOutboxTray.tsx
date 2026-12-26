@@ -97,7 +97,9 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
   const others = files.filter((f) => !isPreviewableImage(f.name))
   const confirmImage = open && confirmImageKey ? (images.find((f) => f.key === confirmImageKey) ?? null) : null
   const toggle = () => {
-    const next = !open
+    const underKeyboard = short && document.documentElement.dataset.kbOpen === '1'
+    if (underKeyboard && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    const next = underKeyboard || !open
     setOpen(next)
     writeOpen(next)
     if (!next) setConfirmImageKey(null)
