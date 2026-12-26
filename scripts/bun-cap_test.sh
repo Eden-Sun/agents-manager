@@ -52,6 +52,15 @@ capped_is 0 bun -e test
 capped_is 0 bun vite test
 capped_is 0 bunx vite test
 
+mkdir -p "$fx/earlier" "$fx/home/.bun/bin"
+printf '#!/bin/sh\necho earlier\n' >"$fx/earlier/bun"
+printf '#!/bin/sh\necho from-home\n' >"$fx/home/.bun/bin/bun"
+chmod +x "$fx/earlier/bun" "$fx/home/.bun/bin/bun"
+PATH="$fx/earlier:$fx/bots/b1/bin:$fx/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" "$fx/bots/b1/bin/bun" install >"$fx/out.log" 2>&1
+grep -q '^args:install' "$fx/out.log" && ok "by its path, runs the bun behind it on PATH" || bad "picked a bun ahead of itself"
+HOME="$fx/home" PATH="$fx/earlier:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" "$fx/bots/b1/bin/bun" install >"$fx/out.log" 2>&1
+grep -qx from-home "$fx/out.log" && ok "off PATH, runs the installed bun" || bad "picked the PATH bun while off PATH"
+
 rc=0
 shimmed bun test exit7 || rc=$?
 [ "$rc" = 7 ] && ok "exit code passes through" || bad "exit $rc, want 7"

@@ -4,15 +4,30 @@ AM_BUN_SHIM_MARKER=1
 name=bun
 [ "${0##*/}" != bunx ] || name=bunx
 
+is_real() {
+    [ -f "$1" ] && [ -x "$1" ] || return 1
+    case "${1%/*}" in */bots/*/bin) return 1 ;; esac
+    ! head -n 3 "$1" 2>/dev/null | grep -q AM_BUN_SHIM_MARKER
+}
+
 find_real() {
-    local d c
+    local d self="${0%/*}" behind="" found=0 list
     local IFS=:
-    for d in $PATH "$HOME/.bun/bin"; do
-        c="${d:-.}/$1"
-        [ -f "$c" ] && [ -x "$c" ] || continue
-        case "${d%/}" in */bots/*/bin) continue ;; esac
-        head -n 3 "$c" 2>/dev/null | grep -q AM_BUN_SHIM_MARKER && continue
-        printf '%s\n' "$c"
+    for d in $PATH; do
+        if [ "$found" = 1 ]; then behind="$behind${d:-.}:"; fi
+        [ "${d%/}" != "$self" ] || found=1
+    done
+    if [ "$found" = 1 ]; then
+        list="$behind$HOME/.bun/bin"
+    else
+        case "$self" in
+            */bots/*/bin) list="$HOME/.bun/bin:$PATH" ;;
+            *) list="$PATH:$HOME/.bun/bin" ;;
+        esac
+    fi
+    for d in $list; do
+        is_real "${d:-.}/$1" || continue
+        printf '%s\n' "${d:-.}/$1"
         return 0
     done
     return 1
