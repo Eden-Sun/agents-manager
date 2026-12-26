@@ -31,7 +31,10 @@ export function DeployWaitChip() {
   }, [open])
   useEffect(() => {
     if (!open) return
-    const close = (e: MouseEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false)
+    const close = (e: MouseEvent) => {
+      const at = e.target as Element
+      if (!wrap.current?.contains(at) && !at.closest('.confirm-backdrop')) setOpen(false)
+    }
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (pop.current?.contains(document.activeElement)) chip.current?.focus()
@@ -148,6 +151,7 @@ export function DeployWaitChip() {
         body={<p>{t('「{bot}」正在通話，現在換版會中斷通話。', { bot: callBlocker?.name ?? '' })}</p>}
         confirmLabel={t('仍要換版')}
         cancelLabel={t('等掛斷再換')}
+        onDismiss={() => setConfirmCall(false)}
         onCancel={() => {
           setConfirmCall(false)
           if (!wait.user_escalated) void run(() => escalateDeployWait(wait.id), t('等掛斷再換：通話結束後下一次試窗口就換版'))

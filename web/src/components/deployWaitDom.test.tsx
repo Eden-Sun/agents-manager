@@ -1,7 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { act, click, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { act, click, keydown, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { rawTransport } from '../api/index'
 import { toDeployWait } from '../api/deployWait'
 import { resetStoreForTest, useStore } from '../store/store'
@@ -110,6 +110,19 @@ test('有通話在擋：「現在換版」先問，答「仍要換版」才帶�
     await click(btn('現在換版'))
     assert.ok(asks())
     assert.deepEqual(sent, [], '還沒回答就什麼都不送')
+    const closes: [string, () => Promise<unknown>][] = [
+      ['Esc', () => keydown(btn('等掛斷再換'), 'Escape')],
+      ['點框外', () => act(async () => void document.querySelector('.confirm-backdrop')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })))],
+    ]
+    for (const [how, dismiss] of closes) {
+      await dismiss()
+      assert.ok(!asks(), `${how}：確認框關掉`)
+      assert.deepEqual(sent, [], `${how}：什麼都不送`)
+      assert.equal(useDeployWait.getState().wait?.user_escalated, false, `${how}：沒有放寬`)
+      assert.ok(document.querySelector('.deploy-wait-pop'), `${how}：回到原本的調度框`)
+      await click(btn('現在換版'))
+      assert.ok(asks())
+    }
     await click(btn('等掛斷再換'))
     assert.deepEqual(sent, [{ id: 'w1' }], '只放寬 working，通話照擋')
 
