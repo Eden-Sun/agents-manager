@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage="usage: build.sh [--check]   rebuild agm-call on a Mac; --check only compares with the committed files"
+usage="usage: build.sh [--check]   rebuild agm-call on an Apple silicon Mac; --check only compares with the committed files"
 check=
 case "${1:-}" in
     "") ;;
@@ -22,12 +22,9 @@ cp $sources "$work/"
 cd "$work"
 printf 'let buildID = "%s"\n' "$source_hash" > build.swift
 export ZERO_AR_DATE=1
-for arch in arm64 x86_64; do
-    swiftc -O -swift-version 5 -module-name agmcall -target "$arch-apple-macos13.0" \
-        -file-prefix-map "$work=." -Xlinker -no_adhoc_codesign -Xlinker -reproducible \
-        -o "agm-call.$arch" build.swift $sources
-done
-lipo -create -output agm-call agm-call.arm64 agm-call.x86_64
+swiftc -O -swift-version 5 -module-name agmcall -target arm64-apple-macos13.0 \
+    -file-prefix-map "$work=." -Xlinker -no_adhoc_codesign -Xlinker -reproducible \
+    -o agm-call build.swift $sources
 strip -x agm-call 2>/dev/null
 codesign --force --sign - --identifier dev.agman.agm-call agm-call
 

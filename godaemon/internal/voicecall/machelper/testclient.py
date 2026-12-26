@@ -66,7 +66,7 @@ class Link:
             if not data:
                 self.closed = True
             self.buf += data
-        except socket.timeout:
+        except (socket.timeout, BlockingIOError):
             pass
         except OSError:
             self.closed = True
