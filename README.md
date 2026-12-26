@@ -81,7 +81,7 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - A built-in guard blocks broad `pkill`/`killall` commands that could take down other agents.
 
 **Workspace extras**
-- Side-by-side dev server preview next to the chat, with phone and iPad viewport presets and a button that shows the on-screen keyboard.
+- Dev server preview next to the chat. On a desktop, you can also view AG Man itself at phone or iPad size, with a simulated on-screen keyboard.
 - Cross-bot **File shelf** and per-bot **Outbox** with one-click HTML page preview and inline generated images.
 - **Share links** to expose a restricted or trusted bot to teammates through a separate entry point.
 
