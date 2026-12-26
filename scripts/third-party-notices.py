@@ -15,6 +15,8 @@ TARGETS = [("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"), ("window
 LICENCE_NAME = re.compile(r"licen[cs]e|copying|notice|patents|authors", re.I)
 CODE_SUFFIX = {".go", ".js", ".ts", ".mjs", ".cjs", ".json", ".png", ".svg"}
 FENCE = "~~~~"
+LEADING_COMMENTS = re.compile(r"""\ufeff?(?:#![^\n]*\n)?(?:\s*(?:(?:"use strict"|'use strict');)?\s*(?:/\*.*?\*/|//[^\n]*))+""", re.S)
+LEGAL = re.compile(r"copyright|licen[cs]e|\(c\)", re.I)
 BUILD_TOOLS = {"vite", "rolldown"}
 BUILD_TOOL_CUT = "# Licenses of bundled dependencies"
 
@@ -39,6 +41,27 @@ def texts(root, directories):
         for path in licence_files(directory):
             found.append((path.relative_to(root).as_posix(), path.read_text(errors="replace")))
     return found
+
+
+def legal_header(source):
+    found = LEADING_COMMENTS.match(source)
+    if not found or not LEGAL.search(found[0]):
+        return ""
+    return found[0].lstrip("\ufeff").strip("\n")
+
+
+def plain(text):
+    return " ".join(re.sub(r"^\s*(?:/\*+|\*+/|\*|//)|\*+/", " ", text, flags=re.M).split()).lower()
+
+
+def headers(root, paths, licences):
+    known = [plain(body) for _, body in licences]
+    found = {}
+    for path in sorted(paths):
+        header = legal_header(path.read_text(encoding="utf-8", errors="replace"))
+        if header and not any(plain(header) in body for body in known):
+            found.setdefault(header, []).append(path.relative_to(root).as_posix())
+    return [(f"Header of {', '.join(names)}", header) for header, names in found.items()]
 
 
 def go_dependencies():
@@ -78,12 +101,13 @@ def web_dependencies():
         listing = Path(tmp) / "bundle.json"
         env = dict(os.environ, AM_BUNDLE_LIST=str(listing))
         run(["bun", "node_modules/vite/bin/vite.js", "build", "--outDir", str(Path(tmp) / "dist")], web, env)
-        directories = json.loads(listing.read_text())
+        bundled = json.loads(listing.read_text())
     packages = {}
-    for raw in directories:
+    for raw in bundled["dirs"]:
         directory = Path(raw) if Path(raw).is_absolute() else web / raw
         meta = json.loads((directory / "package.json").read_text())
-        packages[(meta["name"], meta["version"])] = {"root": directory, "meta": meta}
+        files = [Path(f) for f in bundled["files"] if Path(f).is_relative_to(directory) and Path(f).is_file()]
+        packages[(meta["name"], meta["version"])] = {"root": directory, "meta": meta, "files": files}
     return packages
 
 
@@ -117,7 +141,7 @@ def block(title, facts, files):
     out.extend(f"- {fact}" for fact in facts)
     out.append("")
     for name, body in files:
-        out.extend([f"`{name}`:", "", FENCE, body.rstrip("\n"), FENCE, ""])
+        out.extend([f"{name}:" if name.startswith("Header of ") else f"`{name}`:", "", FENCE, body.rstrip("\n"), FENCE, ""])
     return out
 
 
@@ -215,6 +239,7 @@ def render(go, web):
         if name in BUILD_TOOLS:
             facts.append("Build tool: only its small runtime helper code is in the bundle, so only its own licence is given here.")
             files = [(path, body.split(BUILD_TOOL_CUT)[0]) for path, body in files if path.startswith("LICENSE")]
+        files += headers(entry["root"], entry["files"], files)
         out += block(heading(name, version), facts, files)
     out += other_parts()
     return "\n".join(out).rstrip("\n") + "\n"

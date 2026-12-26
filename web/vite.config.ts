@@ -35,13 +35,17 @@ function bundleListPlugin(): Plugin {
       const out = process.env.AM_BUNDLE_LIST
       if (!out) return
       const dirs = new Set<string>()
+      const files = new Set<string>()
       for (const id of Object.values(bundle).flatMap(c => (c.type === 'chunk' ? c.moduleIds : []))) {
         const dir = /^[^\0?]*node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+/.exec(id)?.[0]
-        if (dir) dirs.add(dir)
+        if (dir) {
+          dirs.add(dir)
+          files.add(id.split('?')[0])
+        }
         else if (id.startsWith('\0vite/')) dirs.add('node_modules/vite')
         else if (id.startsWith('\0rolldown/')) dirs.add('node_modules/rolldown')
       }
-      writeFileSync(out, JSON.stringify([...dirs].sort()))
+      writeFileSync(out, JSON.stringify({ dirs: [...dirs].sort(), files: [...files].sort() }))
     },
   }
 }
