@@ -6,8 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -263,5 +265,132 @@ func TestCodexPaneRunsListsLiveCodexPanesNewestFirst(t *testing.T) {
 	}
 	if got[0].Identity != nil || got[1].Identity == nil || *got[1].Identity != "co1" || got[1].ScreenAt == nil || *got[1].ScreenAt != "2026-09-15T03:00:00Z" {
 		t.Fatalf("%+v %+v", got[0], got[1])
+	}
+}
+
+func TestCodexTurnHosts(t *testing.T) {
+	_, conn := testdb.Fresh(t, codexSeed)
+	for _, id := range []ports.BotID{"bnew", "bcl", "bho", ""} {
+		bot := &id
+		if id == "" {
+			bot = nil
+		}
+		hosts, err := CodexTurnHosts(t.Context(), conn, bot)
+		want := id == "bnew" || id == ""
+		if err != nil || (want && (len(hosts) != 1 || hosts[0] != "m4p")) || (!want && len(hosts) != 0) {
+			t.Fatalf("%q: %v %v", id, hosts, err)
+		}
+	}
+}
+
+func TestCodexTurnWake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newCodexFixture(t)
+		d := f.d
+		d.Now = time.Now
+		d.Turns = eventbus.NewTurnBus()
+		d.TurnHosts = func(_ context.Context, bot *ports.BotID) ([]string, error) {
+			if bot == nil {
+				return []string{"local", "m4p", "offline", "disabled"}, nil
+			}
+			if *bot == "overflow" {
+				for range eventbus.Capacity + 1 {
+					d.Turns.Send(eventbus.TurnEvent{})
+				}
+			}
+			if *bot == "local-codex" {
+				return []string{"local"}, nil
+			}
+			if *bot == "codex" {
+				return []string{"m4p"}, nil
+			}
+			return nil, nil
+		}
+		d.KindDisabled = func(_ context.Context, h string) bool { return h == "disabled" }
+		reads := make(chan string, 200)
+		d.Runs = func(_ context.Context, h string) ([]CodexPaneRun, error) { reads <- h; return nil, nil }
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stopped := make(chan struct{})
+		hosts := []string{"local"}
+		go func() { defer close(stopped); d.Run(ctx, func(context.Context) []string { return hosts }) }()
+		synctest.Wait()
+		initial := len(f.rpcs)
+		if initial == 0 || len(reads) != 1 {
+			t.Fatal("missing startup round")
+		}
+		<-reads
+		hosts = []string{"local", "m4p", "disabled"}
+		send := func(id ports.BotID) { d.Turns.Send(eventbus.TurnEvent{BotID: id, Status: "completed"}) }
+		advance := func(d time.Duration) { time.Sleep(d + time.Millisecond); synctest.Wait() }
+		send("claude")
+		d.Turns.Send(eventbus.TurnEvent{BotID: "codex", Status: "running"})
+		advance(3 * time.Second)
+		if len(reads) != 0 {
+			t.Fatal(reads)
+		}
+		for range 50 {
+			send("codex")
+		}
+		advance(time.Second)
+		if len(reads) != 0 {
+			t.Fatal(reads)
+		}
+		advance(time.Second)
+		if len(reads) != 1 || <-reads != "m4p" || len(f.rpcs) != initial {
+			t.Fatalf("%v %v", reads, f.rpcs)
+		}
+		send("overflow")
+		advance(2 * time.Second)
+		if len(reads) != 2 || <-reads != "local" || <-reads != "m4p" {
+			t.Fatal(reads)
+		}
+		hosts = []string{"local"}
+		for i := 8; i <= 300; i++ {
+			send("local-codex")
+			advance(time.Second)
+			if len(reads) != (i-7)/2+i/60 || (i < 300 && len(f.rpcs) != initial) {
+				t.Fatalf("%ds: %v %v", i, reads, f.rpcs)
+			}
+		}
+		if len(f.rpcs) != 2*initial {
+			t.Fatal(f.rpcs)
+		}
+		hosts = []string{"local", "m4p"}
+		send("codex")
+		synctest.Wait()
+		cancel()
+		<-stopped
+		advance(time.Minute)
+		if len(reads) != 146+5 {
+			t.Fatal(reads)
+		}
+	})
+}
+
+func TestCodexTurnRepaint(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		f := newCodexFixture(t)
+		f.runs = []CodexPaneRun{{PaneID: "pane"}}
+		f.screens["pane"] = codexScreen(90)
+		f.d.RefreshFromPanes(t.Context(), qm.LocalHost)
+		at := f.now.Format(time.RFC3339)
+		f.runs[0].ScreenAt = &at
+		f.now = f.now.Add(2 * time.Second)
+		want := float64(10)
+		if !late {
+			f.screens["pane"] = codexScreen(80)
+			want = 20
+		}
+		f.d.RefreshFromPanes(t.Context(), qm.LocalHost)
+		if got := codexFiveUsed(t, f); got != want {
+			t.Fatalf("late=%t: got %v", late, got)
+		}
+		f.screens["pane"] = codexScreen(80)
+		f.now = f.now.Add(58 * time.Second)
+		f.d.PollOnce(t.Context(), []string{qm.LocalHost}, false)
+		if got := codexFiveUsed(t, f); got != 20 {
+			t.Fatalf("late=%t: regular got %v", late, got)
+		}
 	}
 }
