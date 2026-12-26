@@ -18,6 +18,12 @@ export function usePhoneChat(): boolean {
   return narrow || landscape
 }
 
+export function usePhonePortrait(): boolean {
+  const narrow = useMediaQuery(PHONE_QUERY)
+  const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY)
+  return narrow && !landscape
+}
+
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (onChange: () => void) => {
