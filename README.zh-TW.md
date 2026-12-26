@@ -103,7 +103,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見；�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**從 v0.4.0 或 v0.3.3 升級？** 用同一個資料目錄啟動 v0.5.0 即可。它會先備份資料庫，再從 schema 126（v0.4.0）或 122（v0.3.3）升到 129。舊版打不開升級後的資料庫，退版時要用這份備份還原。詳見 [v0.5.0 升級注意事項](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md)。
+**從 v0.4.0、v0.3.3 或 v0.3.2 升級？** 用同一個資料目錄啟動 v0.5.0 即可。它會先備份資料庫，再從 schema 126（v0.4.0）、122（v0.3.3）或 118（v0.3.2）升到 129。舊版打不開升級後的資料庫，退版時要用這份備份還原。詳見 [v0.5.0 升級注意事項](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md)。
 
 **方式一：Homebrew**（macOS 與 Linux，會自動安裝 `herdr`）
 

@@ -103,7 +103,7 @@ The Settings page checks each host and suggests optional helpers (`rtk`, `zsh`, 
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**Upgrading from v0.4.0 or v0.3.3?** Start v0.5.0 with the same data directory. It backs up the database first, then upgrades it from schema 126 (v0.4.0) or 122 (v0.3.3) to 129. Older versions cannot open the upgraded database, so going back needs that backup. See the [v0.5.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md).
+**Upgrading from v0.4.0, v0.3.3 or v0.3.2?** Start v0.5.0 with the same data directory. It backs up the database first, then upgrades it from schema 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 129. Older versions cannot open the upgraded database, so going back needs that backup. See the [v0.5.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md).
 
 **Option 1: Homebrew** (macOS and Linux — installs `herdr` automatically)
 

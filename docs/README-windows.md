@@ -65,7 +65,7 @@ Only this computer (`127.0.0.1`) can open the page by default.
 
 ## Updating on Windows
 
-**Upgrading from v0.4.0 or v0.3.3?** Follow the steps below. On first startup the daemon backs up the database before upgrading it from schema 126 (v0.4.0) or 122 (v0.3.3) to 129. Older versions cannot open the upgraded database, so keep the backup and the old executable to go back. See the [v0.5.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md).
+**Upgrading from v0.4.0, v0.3.3 or v0.3.2?** Follow the steps below. On first startup the daemon backs up the database before upgrading it from schema 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 129. Older versions cannot open the upgraded database, so keep the backup and the old executable to go back. See the [v0.5.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md).
 
 One-click updates of Agents Manager, herdr and the agent CLIs are not supported on Windows. To update manually:
 
