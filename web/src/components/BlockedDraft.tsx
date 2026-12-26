@@ -1,5 +1,6 @@
 import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { commit, pageNeedsCommit, preload, typeToPaste, wantOf, type Draft, type Io } from '../lib/choiceDraft'
 import { acquirePreload, restartPreload } from '../lib/draftPreload'
 import { runPin, type RunPin } from '../lib/runPin'
@@ -18,11 +19,13 @@ export function BlockedDraft({
   menu,
   onAnswered,
   runId,
+  trHost,
 }: {
   botId: string
   menu: TuiChoiceMenu
   onAnswered?: () => void
   runId?: string | null
+  trHost?: HTMLElement | null
 }) {
   const t = useT()
   const readTerminal = useStore((s) => s.readTerminal)
@@ -226,7 +229,7 @@ export function BlockedDraft({
         </p>
       </div>
 
-      {tr.button ? <div className="bc-tr">{tr.button}</div> : null}
+      {tr.button ? (trHost ? createPortal(<div className="bc-tr">{tr.button}</div>, trHost) : <div className="bc-tr">{tr.button}</div>) : null}
       <div ref={listRef} className="bc-pages">
         {draft.pages.map((page, i) =>
           page.isSubmit ? (

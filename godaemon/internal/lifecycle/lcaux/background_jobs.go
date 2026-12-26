@@ -271,6 +271,15 @@ func ParseBackgroundJobs(kind, screen string) uint32 {
 	}
 }
 
+func isArtifactCommentMonitorUnit(unit string) bool {
+	switch unit {
+	case "artifact comment monitor", "artifact comment monitors", "artifact comment monitor(s)":
+		return true
+	default:
+		return false
+	}
+}
+
 func isClaudeTaskUnit(unit string) bool {
 	switch unit {
 	case "shell", "shells", "shell(s)",
@@ -283,8 +292,7 @@ func isClaudeTaskUnit(unit string) bool {
 		"cloud dynamic workflow", "cloud dynamic workflows",
 		"mcp task", "mcp tasks",
 		"scheduled task", "scheduled tasks",
-		"team", "teams",
-		"artifact comment monitor", "artifact comment monitors":
+		"team", "teams":
 		return true
 	default:
 		return false
@@ -318,6 +326,10 @@ func claudeShells(line string) (uint32, bool) {
 				break
 			}
 			unit = strings.ToLower(strings.TrimSpace(unit))
+			if isArtifactCommentMonitorUnit(unit) {
+				found = true
+				continue
+			}
 			if !isClaudeTaskUnit(unit) {
 				okSeg = false
 				break

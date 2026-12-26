@@ -12,7 +12,7 @@ const (
 	FrameBytes  = SampleRate / 50 * 2
 	frameTime   = 20 * time.Millisecond
 	bufferDepth = 10
-	rateBurst   = 100
+	rateBurst   = 1000
 	ratePerSec  = 55
 )
 

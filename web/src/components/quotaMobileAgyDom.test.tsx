@@ -95,14 +95,14 @@ it('手機 AGY 與桌機同格：Gemini 兩列加 Claude 兩列，左欄 icon／
   })
 })
 
-it('手機 AGY：週窗標籤不再縮放成 3d／1d，永遠是 7d', async () => {
+it('手機 AGY：週窗隨剩餘時間縮放成 3d／1d', async () => {
   await withPhone(async () => {
     await mountPhone({
       g: { five: quotaWindow(3, 4), week: quotaWindow(84, 60) },
       c: { five: quotaWindow(100, 4), week: quotaWindow(5, 12) },
     })
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-    assert.deepEqual(qLabels(cell), ['5h', '7d', '5h', '7d'], '標籤不隨剩餘時間縮放')
+    assert.deepEqual(qLabels(cell), ['5h', '3d', '5h', '1d'], '週窗低於 3 天改 3d、低於 1 天改 1d')
     const [g5] = gRows(cell)
     assert.ok(g5.classList.contains('bad'), 'G 5h 剩 3% 是 bad')
     assert.equal(g5.querySelector('.q-num')?.textContent, '3%')

@@ -45,7 +45,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, detail?: st
     case 'call_lost':
       return t('Claude 端已結束通話。')
     case 'bad_audio':
-      return t('音訊格式或送出速率異常，通話已結束。')
+      return t('手機送來的聲音資料不正常，通話已結束。可以直接重撥。')
     case 'bad_message':
       return t('通話訊號異常，請重新開啟頁面再試。')
     case 'replaced':

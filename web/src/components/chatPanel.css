@@ -426,7 +426,7 @@
   gap: 4px;
 }
 
-@media (width <= 640px) {
+@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
   .composer-queued-multi {
     padding: 5px 8px;
     gap: 3px;
@@ -985,7 +985,7 @@
   }
 }
 
-@media (width <= 640px) {
+@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
   .composer-lock > span:first-child,
   .composer-queued > span:first-child {
     flex: 1 0 100%;

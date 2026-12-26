@@ -1,6 +1,30 @@
+import { execFileSync } from 'node:child_process'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type ProxyOptions } from 'vite'
+import { defineConfig, type Plugin, type ProxyOptions } from 'vite'
 import { DEV_ALLOWED_HOSTS, devHostAllowed } from './src/lib/devHosts.ts'
+
+function resolveBuildSha(): string {
+  const fromEnv = (process.env.VITE_BUILD_SHA ?? '').trim()
+  if (/^[0-9a-f]{7,40}$/i.test(fromEnv)) return fromEnv
+  try {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return /^[0-9a-f]{7,40}$/i.test(sha) ? sha : ''
+  } catch {
+    return ''
+  }
+}
+
+function buildShaPlugin(): Plugin {
+  return {
+    name: 'am-build-sha',
+    apply: 'build',
+    transformIndexHtml() {
+      const sha = resolveBuildSha()
+      if (!sha) return []
+      return [{ tag: 'meta', attrs: { name: 'am-build-sha', content: sha }, injectTo: 'head' }]
+    },
+  }
+}
 
 const DAEMON = process.env.VITE_DAEMON ?? 'http://127.0.0.1:7788'
 const DAEMON_WS = DAEMON.replace(/^http/, 'ws')
@@ -15,7 +39,7 @@ const proxyBypass: ProxyOptions['bypass'] = req => {
 }
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), buildShaPlugin()],
   server: {
     host: true,
     allowedHosts: DEV_ALLOWED_HOSTS,

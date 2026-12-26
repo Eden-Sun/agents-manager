@@ -1,16 +1,43 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { PHONE_LANDSCAPE_QUERY } from './hooks/useMediaQuery'
 
 const css = readFileSync(new URL('./components/composerPhoneCard.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const chatCss = readFileSync(new URL('./components/chatPanel.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const trayCss = readFileSync(new URL('./components/phoneOutboxTray.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const trayTsx = readFileSync(new URL('./components/PhoneOutboxTray.tsx', import.meta.url), 'utf8')
+
+const PHONE_MEDIA = '@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {'
+const LANDSCAPE_MEDIA = '@media (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {'
+const SHORT_LANDSCAPE_MEDIA = '@media (height <= 340px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {'
+
+function blockFrom(header: string): string {
+  const start = css.indexOf(header)
+  assert.ok(start >= 0, `要有 ${header}`)
+  let depth = 0
+  for (let i = start; i < css.length; i++) {
+    if (css[i] === '{') depth++
+    else if (css[i] === '}') {
+      depth--
+      if (depth === 0) return css.slice(start, i + 1)
+    }
+  }
+  return css.slice(start)
+}
+
+function ruleIn(block: string, selector: string): string {
+  const i = block.indexOf(`${selector} {`)
+  assert.ok(i >= 0, `區塊要有 ${selector}`)
+  return block.slice(i, block.indexOf('}', i))
+}
 
 function phoneRule(selector: string): string {
-  const start = css.indexOf('@media (width <= 640px) {')
-  assert.ok(start >= 0, '手機區塊要在 @media (width <= 640px)')
-  const block = css.slice(start)
-  const i = block.indexOf(`${selector} {`)
-  assert.ok(i >= 0, `手機區塊要有 ${selector}`)
-  return block.slice(i, block.indexOf('}', i))
+  return ruleIn(blockFrom(PHONE_MEDIA), selector)
+}
+
+function landscapeRule(selector: string): string {
+  return ruleIn(blockFrom(LANDSCAPE_MEDIA), selector)
 }
 
 test('手機工具列不換行：chip 用 basis 0 收縮、不撐寬，文字省略號，壓縮鍵不縮', () => {
@@ -70,4 +97,40 @@ test('鍵盤打開時收起暫存區與狀態列，輸入框高度不會被壓�
   assert.match(phoneRule(":root[data-kb-open='1'] .chat > .msg-list-wrap"), /min-height:\s*0/)
   assert.match(phoneRule('.chat > .chat-dock'), /min-height:\s*114px/)
   assert.match(phoneRule('.chat-dock > .bot-composer'), /min-height:\s*114px/)
+})
+
+test('手機橫向（高 ≤ 500、寬 500–1000、粗指標）與 PHONE_LANDSCAPE_QUERY 一致，且維持單列輸入框與整列捲動', () => {
+  assert.equal(PHONE_LANDSCAPE_QUERY, '(max-height: 500px) and (min-width: 500px) and (max-width: 1000px) and (pointer: coarse)')
+  assert.ok(chatCss.includes(PHONE_MEDIA))
+  assert.match(landscapeRule('.main > .context-bar'), /display:\s*none/)
+  assert.match(landscapeRule('.bot-composer .composer-box'), /flex-wrap:\s*nowrap/)
+  assert.match(landscapeRule('.bot-composer .composer-box > textarea'), /order:\s*0/)
+  assert.match(landscapeRule('.bot-composer .composer-box > textarea'), /flex:\s*1 1 0/)
+  assert.match(landscapeRule('.chat > .active-workers'), /overflow-y:\s*auto/)
+  assert.match(landscapeRule('.app > .shelf:not(.has-items)'), /display:\s*none/)
+  assert.match(landscapeRule('.phone-outbox-body'), /scroll-snap-type:\s*y mandatory/)
+  assert.match(landscapeRule('.phone-outbox-item'), /scroll-snap-align:\s*start/)
+  const kbHide = blockFrom(LANDSCAPE_MEDIA)
+  assert.ok(kbHide.includes(":root[data-kb-open='1'] .main > :is(.unread-bar-wrap, .tools-hint),"))
+  assert.ok(kbHide.includes(":root[data-kb-open='1'] .chat > .bot-stopped-bar,"))
+  assert.ok(kbHide.includes(":root[data-kb-open='1'] .bot-composer .composer-extras,"))
+  assert.match(landscapeRule(":root[data-kb-open='1'] .chat > .blocked > .blocked-head"), /display:\s*none/)
+  assert.match(landscapeRule(":root[data-kb-open='1'] .bot-composer .composer-box > textarea"), /max-height:\s*max\(52px/)
+  assert.match(landscapeRule(":root[data-kb-open='1'] .notices"), /top:\s*8px/)
+  assert.match(landscapeRule('.chat > .blocked,\n  .chat > .blocked:has(.blocked-choices)'), /display:\s*flex/)
+  assert.match(landscapeRule('.chat > .blocked,\n  .chat > .blocked:has(.blocked-choices)'), /overflow:\s*hidden/)
+  assert.match(landscapeRule('.chat > .blocked:has(.blocked-choices) .bc-top'), /position:\s*static/)
+  assert.ok(kbHide.includes('.app:has(.chat > .blocked) > .shelf,'))
+  assert.ok(kbHide.includes('.chat:has(> .blocked) .composer-lock {'))
+  assert.doesNotMatch(kbHide, /\.chat > \.blocked \.bc-tr\s*\{\s*display:\s*none/)
+  assert.match(landscapeRule('.chat > .blocked > .blocked-head .bc-tr .msg-translate'), /min-height:\s*28px/)
+  assert.match(kbHide, /\.chat > \.blocked > \.keypad \{\s*flex-wrap:\s*nowrap/)
+  const shortBlock = blockFrom(SHORT_LANDSCAPE_MEDIA)
+  assert.ok(shortBlock.includes(":root:not([data-kb-open='1']) .main:has(.phone-outbox.open) > .unread-bar-wrap,"))
+  assert.ok(shortBlock.includes(":root:not([data-kb-open='1']) .main:has(.chat > .blocked) > .unread-bar-wrap"))
+  assert.match(ruleIn(shortBlock, ":root:not([data-kb-open='1']) .chat:has(> .blocked) > .chat-dock"), /display:\s*none/)
+  assert.match(ruleIn(shortBlock, ":root:not([data-kb-open='1']) .chat:not(:has(> .blocked)) > .msg-list-wrap"), /min-height:\s*20px/)
+  assert.doesNotMatch(shortBlock, /\.phone-outbox-body\s*\{\s*display:\s*none/)
+  assert.ok(trayTsx.includes('className="mini-btn outbox-share-btn"'))
+  assert.match(trayCss, /\.phone-outbox-item \.outbox-share-btn:active:not\(:disabled\)/)
 })

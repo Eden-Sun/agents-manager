@@ -43,15 +43,15 @@ Always use English for all replies, commit messages, and agent-to-agent communic
 ## 驗證（收尾前必跑）
 - 等待背景 log 完成用 `scripts/wait-log.py`（用法見 `--help`）。
 - 被派工（尤其 `--expect-result`）時回合結束就等於回報：check／建置／測試不可丟背景就先回「跑完再回報」。背景跑時把結束碼寫進 log（`(… > LOG 2>&1; echo CHECK_RC=$? >> LOG) &`），同一回合用 `scripts/wait-log.py LOG --exit-prefix CHECK_RC= --timeout 540` 等，逾時再等，有結果才回報（shell 前景單次上限約 10 分鐘）。
-- **agy 例外**（#2338）：agy 的 `run_command` 結束時會殺掉它的整棵子行程樹，同一指令裡 `&` 丟出去的 check 會跟著 wait-log 逾時一起死，永遠等不到 `CHECK_RC`。agy 一律前景分段：`timeout 580 scripts/check.sh changed > LOG 2>&1; echo CHECK_RC=$? >> LOG`，逾時（`CHECK_RC=124`）就用同一指令再跑（Go 快取會接續）；真要背景就用 `systemd-run --user --collect` 脫離行程樹。任何 kind 在 wait-log 逾時時都先確認 check 還在跑（log 有在更新、自己記的 PID 還在），不在就重跑；不要用 timer／schedule 空等。
-- 開始驗證前，必讀 [`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md)；完整的負載閘、Mac 原生驗證、UI 真畫面與 CI 分工都在該檔，這裡不複製第二份。
+- **agy 例外**（#2338）：agy 的 `run_command` 結束時會殺掉它的整棵子行程樹，同一指令裡 `&` 丟出去的 check 會跟著 wait-log 逾時一起死，永遠等不到 `CHECK_RC`。agy 一律前景分段：`timeout 580 scripts/check.sh quick > LOG 2>&1; echo CHECK_RC=$? >> LOG`（lead 合併前改用 `changed`），逾時（`CHECK_RC=124`）就用同一指令再跑（Go 快取會接續）；真要背景就用 `systemd-run --user --collect` 脫離行程樹。任何 kind 在 wait-log 逾時時都先確認 check 還在跑（log 有在更新、自己記的 PID 還在），不在就重跑；不要用 timer／schedule 空等。
+- 開始驗證前，必讀 [`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md)；完整的負載閘、排隊機制、Mac 原生驗證、UI 真畫面與 CI 分工都在該檔，這裡不複製第二份。
 - **repo 內已無 Rust 原始碼**（#2596 步驟四自 main 刪除）：不要對本 repo 跑任何 cargo 指令。Go 改動推送前 `go vet` 要乾淨、碰到的套件與 `cmd/agents-managerd-go` 測試要綠；共用基礎的改動由 lead 合併時跑整套。
-- 在自己的 worktree 跑 `CHECK_MAX_LOAD=16 scripts/check.sh changed`；共用基礎或大範圍改動才依細則擴大，不為保險另跑整樹或等待 GitHub Actions。
+- **分工**：worker 推送前在自己的 worktree 跑 `CHECK_MAX_LOAD=16 scripts/check.sh quick`（最多 4 核，改到 `schemaguard`／`auth/policy`／`db`／`ports`／`go.mod` 會自動退回 `changed`）；lead 合併前跑一次 `CHECK_MAX_LOAD=16 scripts/check.sh changed`（在負載閘前依先來後到排隊，一次跑一份），不為保險另跑整樹或等待 GitHub Actions。
 - 修改 shell／行程／signal 或平台差異仍須 Mac 原生驗證（標「Mac 未驗證」由 lead 一起安排）；UI 改動仍須 agent-browser 真畫面驗證。不可把未執行或中斷的檢查報成通過。
 
 ## 提交
 - 只在自己的 worktree 改與 commit；只 `git add` 自己改的檔案與 hunk（混檔用 `git apply --cached` 過濾），一個功能一個 commit。
-- **推完不必等 CI**：`scripts/check.sh changed` 綠了就推、繼續做事。`ubuntu-ci` 之後回報紅燈時，紅的是你造成的就修；不是就回報派工者，指出**哪一條測試、哪個 sha**（log 在 agm-host 的 `~/.cache/agents-manager/ci/logs/<sha>.log`）。
+- **推完不必等 CI**：worker 跑 `scripts/check.sh quick`（lead 合併前跑一次 `scripts/check.sh changed`）綠了就推、繼續做事。`ubuntu-ci` 之後回報紅燈時，紅的是你造成的就修；不是就回報派工者，指出**哪一條測試、哪個 sha**（log 在 agm-host 的 `~/.cache/agents-manager/ci/logs/<sha>.log`）。
 - 訊息：`feat(scope): …` / `fix(scope): …` / `perf` / `docs` / `chore`，scope 用 `daemon` / `web` / `hosts` / `quota` 等，第一行說**為什麼**。
 - 回報 commit hash，讓派工者在主樹只做 `git -C <主樹> merge --ff-only <你的分支>`；需要 rebase 時在自己的 worktree 做完再推自己的分支，禁止在主樹 stash、`checkout --` 或 autostash。
 - 不要 push 已知編不過的 HEAD（別人的半成品被你的 commit 依賴到時，把那部分一起帶上並在訊息裡註明）。整合完成後移除自己的 worktree：`git worktree remove .claude/worktrees/<你的 agent 名>`。
@@ -70,7 +70,7 @@ XDG_RUNTIME_DIR="/run/user/$(id -u)" systemd-run --user --collect -p Type=forkin
 - **派任何 issue 之前先認領**（#425）：`python3 scripts/agm.py issue claim <n> --child <子 agent 名> --worktree <path> --branch <b>`（部署過的總管用 `bin/agm issue claim …`）。回 exit 3 就是別的 bot 正在做——**不要派**，看它印出的 `claimed_by` 去協調。動靜只看當事人 marker，不被他人留言或 issue updatedAt 刷新；持有人每 24 小時至少 `agm issue touch <n>` 一次（或留 claim／release），24 小時都沒動靜的認領才可以接手（它會自己判斷並在留言裡講）。child 收尾（或你決定不做了）時 `agm issue release <n>`；票關掉就不用。
 - 名稱一律 `<你的 agent 名>-<字尾>`（`$AM_AGENT_NAME` 有值；PATH 上的 `herdr` shim 會自動補前綴），daemon 才會把它掛在你底下。
 - 子 pane 用 `herdr pane split --pane $HERDR_PANE_ID`，帳號與 hook 環境會繼承。
-- 子 agent 一樣要遵守本檔；派工 prompt 必須帶上：「先 `git worktree list` 找自己的 `.claude/worktrees/<你的 agent 名>`，沒有就 `git worktree add .claude/worktrees/<你的 agent 名>-<字尾> -b <分支>`；只在自己的 worktree 改與 commit，禁止在主樹 `git stash` / `--autostash` / `git checkout --`，只 `git add` 自己的檔案，收尾前跑 `scripts/check.sh changed`（只改 Go），推完不等 CI（完整驗證由 ubuntu-ci 背景跑，commit status `ubuntu-ci` 紅了再處理），完成後移除自己的 worktree。」
+- 子 agent 一樣要遵守本檔；派工 prompt 必須帶上：「先 `git worktree list` 找自己的 `.claude/worktrees/<你的 agent 名>`，沒有就 `git worktree add .claude/worktrees/<你的 agent 名>-<字尾> -b <分支>`；只在自己的 worktree 改與 commit，禁止在主樹 `git stash` / `--autostash` / `git checkout --`，只 `git add` 自己的檔案，收尾前跑 `CHECK_MAX_LOAD=16 scripts/check.sh quick`，推完不等 CI（合併前由 lead 跑一次 `changed`，完整驗證由 ubuntu-ci 背景跑，commit status `ubuntu-ci` 紅了再處理），完成後移除自己的 worktree。」
 - 派工只走 herdr pane：禁止用 CLI 內建子代理（Claude 的 `Agent`／`Task`／`Workflow`、codex／grok 的同類功能）或在自己 pane 另起 agent CLI 做事，AG Man 追不到。
 - 開子 agent 一律 `herdr agent start <名稱> --kind … --pane <新 pane>`；**禁止** `herdr pane run <pane> "claude …"`／`"codex …"` 在新 pane 直接起 CLI（就算加了 `--name`）：那樣 agent 在 herdr 沒有名稱，AG Man 認領不到。要換身份（別的帳號）就加 `--identity <身份>`（寫在 `--` 之前；這台可用的身份看 `$AM_IDENTITIES`，issue #1775）。
 - 子 agent 不再開子 agent（pane 有 `$AM_CHILD_OF`，shim 會 exit 77 拒絕 `agent start`）：要人手就在回報裡寫清楚，由 parent 決定重用閒置 child 或另開兄弟。派工 prompt 要帶上這條。
