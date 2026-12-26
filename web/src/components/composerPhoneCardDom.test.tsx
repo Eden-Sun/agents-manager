@@ -72,7 +72,6 @@ test('手機 idle：冷快取只出一顆 chip 在卡片左下，不出整行警
   seed({ running: false, draft: '', cold: true })
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
   assert.equal(document.querySelector('.composer-cost'), null, '手機不再畫整行警示')
-  assert.equal(box().dataset.layout, 'two', '一行放不下 chip 就用兩行')
   const chip = box().querySelector<HTMLElement>('.pc-acts > .composer-cost-chip')
   assert.ok(chip, 'chip 在卡片內')
   assert.equal(chip.textContent, '快取冷 · 811K')

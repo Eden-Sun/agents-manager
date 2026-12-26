@@ -157,3 +157,39 @@ test('手機橫向（高 ≤ 500、寬 500–1000、粗指標）與 PHONE_LANDSC
   assert.ok(trayTsx.includes('className="mini-btn outbox-share-btn"'))
   assert.match(trayCss, /\.phone-outbox-item \.outbox-share-btn:active:not\(:disabled\)/)
 })
+
+const tokens = readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
+type Rgb = number[]
+const hex = (v: string): Rgb => [1, 3, 5].map((i) => parseInt((v.length === 4 ? v.replace(/[^#]/g, '$&$&') : v).slice(i, i + 2), 16))
+function luminance(c: Rgb): number {
+  const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+function contrast(a: Rgb, b: Rgb): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi! + 0.05) / (lo! + 0.05)
+}
+
+test('大鈕不能按、等待與「✓ 已送出」的字在深淺色都有 4.5:1 以上', () => {
+  for (const [theme, header] of [['light', ':root {'], ['dark', ':root[data-theme="dark"] {']] as const) {
+    const block = ruleIn(tokens, header.slice(0, -2))
+    const color = (v: string): Rgb => {
+      const mix = v.match(/^color-mix\(in srgb, (.+?) (\d+)%, (.+)\)$/)
+      if (mix) {
+        const [a, b, p] = [color(mix[1]!), color(mix[3]!), Number(mix[2]) / 100]
+        return a.map((x, i) => x * p + b[i]! * (1 - p))
+      }
+      const name = v.match(/^var\((--[\w-]+)\)$/)?.[1]
+      return hex(name ? block.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))![1]! : v)
+    }
+    const prop = (rule: string, name: string) => rule.match(new RegExp(`\\n\\s*${name}:\\s*([^;]+);`))![1]!
+    for (const selector of ['.phone-card .send-btn:disabled', '.phone-card .call-btn.waiting', '.phone-card .call-btn.waiting.sent-note', '.phone-card .call-btn', '.phone-card .call-btn.elsewhere']) {
+      const at = selector.endsWith('sent-note') ? '.phone-card .big-slot > .call-btn.waiting.sent-note' : selector
+      const rule = cardRule(at)
+      const ratio = contrast(color(prop(rule, 'color')), color(prop(rule, 'background')))
+      assert.ok(ratio >= 4.5, `${theme} ${selector} ${ratio.toFixed(2)}`)
+    }
+  }
+  assert.match(cardRule('.phone-card .send-btn:disabled'), /opacity:\s*1/)
+  assert.match(cardRule('.phone-card .call-btn:disabled'), /opacity:\s*1/)
+})

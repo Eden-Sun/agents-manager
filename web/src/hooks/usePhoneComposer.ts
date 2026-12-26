@@ -3,7 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 
 export const CALL_ARM_MS = 1000
 const NO_CLICK_MS = 350
-const FIELD_MIN = 36
+export const FIELD_MIN = 54
+export const FIELD_MIN_WITH_EXTRAS = 94
 const CARD_PAD = 14
 const GAP = 8
 
@@ -45,8 +46,14 @@ function useExpanded(o: { botId: string; want: boolean; busy: boolean; held: boo
   return open
 }
 
-export function rowIsTight(inner: number, parts: number[]): boolean {
-  return inner > 0 && parts.reduce((sum, w) => sum + w + GAP, FIELD_MIN) > inner
+export function rowIsTight(inner: number, parts: number[], extras: number[] = []): boolean {
+  const field = extras.length > 0 ? FIELD_MIN_WITH_EXTRAS : FIELD_MIN
+  return inner > 0 && [...parts, ...extras].reduce((sum, w) => sum + w + GAP, field) > inner
+}
+
+function naturalWidth(el: HTMLElement): number {
+  const text = el.matches('.composer-cost-chip') ? el.querySelector<HTMLElement>(':scope > span') : null
+  return el.offsetWidth + (text ? Math.max(0, text.scrollWidth - text.clientWidth) : 0)
 }
 
 function useTightRow(ref: RefObject<HTMLElement | null>, enabled: boolean, signature: string): boolean {
@@ -55,11 +62,12 @@ function useTightRow(ref: RefObject<HTMLElement | null>, enabled: boolean, signa
     const box = ref.current
     if (!enabled || !box) return
     const parts = [...box.querySelectorAll<HTMLElement>('.composer-tool-stop, .attach-pick, .voice-btn-wrap, .big-slot')]
-    const measure = () => setTight(rowIsTight(box.clientWidth - CARD_PAD, parts.map((el) => el.offsetWidth)))
+    const extras = [...box.querySelectorAll<HTMLElement>('.pc-acts > .voice-talk-btn, .composer-cost-chip')]
+    const measure = () => setTight(rowIsTight(box.clientWidth - CARD_PAD, parts.map((el) => el.offsetWidth), extras.map(naturalWidth)))
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
-    for (const el of [box, ...parts]) ro.observe(el)
+    for (const el of [box, ...parts, ...extras]) ro.observe(el)
     return () => ro.disconnect()
   }, [ref, enabled, signature])
   return enabled && tight
@@ -93,18 +101,17 @@ function useSentNote(botId: string): { note: 'sent' | 'queued' | null; show: (no
   return { note: state?.botId === botId ? state.note : null, show }
 }
 
-export function usePhoneComposer(o: { botId: string; enabled: boolean; oneRow: boolean; content: boolean; crowded: boolean; busy: boolean; signature: string }) {
+export function usePhoneComposer(o: { botId: string; enabled: boolean; oneRow: boolean; content: boolean; busy: boolean; signature: string }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const [focused, setFocused] = useState(false)
   const held = usePointerHeld(o.enabled)
   const tight = useTightRow(boxRef, o.enabled && !o.oneRow, o.signature)
-  const forced = o.crowded || tight
-  const open = useExpanded({ botId: o.botId, want: focused || o.content || forced, busy: o.busy, held })
+  const open = useExpanded({ botId: o.botId, want: focused || o.content || tight, busy: o.busy, held })
   const sent = useSentNote(o.botId)
   return {
     boxRef,
     layout: open && !o.oneRow ? ('two' as const) : ('one' as const),
-    resting: forced && !focused && !o.content,
+    resting: tight && !focused && !o.content,
     sentNote: sent.note,
     showSent: sent.show,
     onFocus: () => {

@@ -924,9 +924,8 @@ function Composer({
     enabled: phone,
     oneRow: phone && !portrait,
     content: text !== '' || files.items.length > 0,
-    crowded: talk.button !== null || (costHint && !inFlight),
     busy: sending || voice.phase !== 'idle',
-    signature: `${lang}:${botKind}:${inFlight}`,
+    signature: `${lang}:${botKind}:${inFlight}:${talk.button !== null}:${costHint}`,
   })
   const setSending = (v: boolean) => {
     if (v) {
@@ -1222,7 +1221,7 @@ function Composer({
 
   const placeholder = phone && voice.phase === 'recording'
     ? t('錄音中 {elapsed}', { elapsed: voice.elapsed })
-    : phone && portrait && inFlight && !state.disabled && card.layout === 'one'
+    : phone && portrait && inFlight && (!state.disabled || state.queueFull) && card.layout === 'one'
       ? t('訊息…')
       : composerPlaceholder(state, { phone, starting: startingItems.length > 0 })
   const field = (

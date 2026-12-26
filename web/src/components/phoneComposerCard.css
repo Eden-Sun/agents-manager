@@ -145,7 +145,7 @@
     position: relative;
     flex: none;
     min-height: 44px;
-    padding: 0 9px;
+    padding: 0 8px;
     border-radius: 18px;
     font-size: 14px;
     font-weight: 700;
@@ -243,9 +243,10 @@
   }
 
   .phone-card .send-btn:disabled {
-    border-color: transparent;
-    background: color-mix(in srgb, var(--accent) 28%, var(--bg-panel));
-    color: var(--accent-text);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--bg-panel));
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
+    color: var(--text-dim);
+    opacity: 1;
   }
 
   .phone-card .big-slot > button.sent-note,
@@ -254,7 +255,6 @@
     background: var(--bg-sunken);
     color: var(--text-dim);
     font-size: 13px;
-    opacity: 1;
   }
 
   .phone-card .call-btn {
@@ -267,9 +267,13 @@
     height: 21px;
   }
 
-  .phone-card .call-btn.waiting,
+  .phone-card .call-btn.waiting {
+    background: color-mix(in srgb, #15803d 22%, var(--bg-panel));
+    color: color-mix(in srgb, #15803d 45%, var(--text));
+  }
+
   .phone-card .call-btn:disabled {
-    opacity: 0.45;
+    opacity: 1;
   }
 
   .phone-card .call-btn.not-ready,

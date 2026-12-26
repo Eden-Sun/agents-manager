@@ -2,7 +2,7 @@ import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, fakeApi, mount, setupDom, teardownDom, unmountAll, until, type FakeRequest } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
-import { toRun } from '../api/normalize'
+import { toPromptCache, toRun } from '../api/normalize'
 import { rawTransport } from '../api/index'
 import type { Transport } from '../api/transport'
 import { resetMicLockForTest } from '../lib/micLock'
@@ -82,7 +82,8 @@ afterEach(async () => {
 })
 after(teardownDom)
 
-type Seed = { kind?: string; working?: boolean; draft?: string; voiceCall?: { ready: boolean; reason: string | null } | null }
+type Seed = { cold?: boolean; kind?: string; working?: boolean; draft?: string; voiceCall?: { ready: boolean; reason: string | null } | null }
+const COLD = () => ({ last_api_at: new Date(Date.now() - 3_900_000).toISOString(), cache_ttl_secs: 3600, prompt_cache: toPromptCache({ source: 'statusline', warm: false, expires_at: Math.floor(Date.now() / 1000) - 3900, recache_tokens_if_cold: 811_000 }) })
 const READY = { ready: true, reason: null }
 const bot = (id: string, o: Seed) => ({
   id, name: id, project_id: 'p1', kind: o.kind ?? 'claude', identity: null, model: null, effort: null, args: [], env: {}, autostart: false,
@@ -99,7 +100,7 @@ async function open(o: Seed = {}, second: Seed = {}): Promise<FakeRequest[]> {
     connected: true, defaultConnected: true, selectedBotId: 'b1',
     bots: [bot('b1', o), bot('b2', second)],
     projects: [{ id: 'p1', path: '/tmp/phone-h', host: 'local' }],
-    runs: { b1: run('b1', Boolean(o.working)), b2: run('b2', false) },
+    runs: { b1: { ...run('b1', Boolean(o.working)), ...(o.cold ? COLD() : {}) }, b2: run('b2', false) },
     turns: { b1: turns(Boolean(o.working)) },
     drafts: { 'bot:b1': o.draft ?? '', 'bot:b2': second.draft ?? '' },
     messages: { b1: [], b2: [] },
@@ -415,13 +416,70 @@ test('claude-api：兩顆送出都在、沒有電話，各送各的快取時間'
   assert.equal((prompts(requests)[0]!.body as Record<string, unknown>).cache_ttl, '1h')
 })
 
-test('一行放不下時改兩行：語音對話鍵出現就不收', async () => {
-  await open()
+const SIZES: [string, number][] = [
+  ['.voice-talk-btn', 44], ['.composer-tool-stop', 65], ['.attach-pick', 44], ['.voice-btn-wrap', 44], ['.big-slot.dual', 96], ['.big-slot', 76], ['.composer-cost-chip', 60],
+]
+function sizes(screenWidth: number, chipText = 0): () => void {
+  const proto = HTMLElement.prototype
+  const kept = (['offsetWidth', 'clientWidth', 'scrollWidth'] as const).map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const)
+  const define = (k: string, get: (this: HTMLElement) => number) => Object.defineProperty(proto, k, { configurable: true, get })
+  define('offsetWidth', function () { return SIZES.find(([sel]) => this.matches(sel))?.[1] ?? 0 })
+  define('clientWidth', function () { return this.matches('.phone-card') ? screenWidth - 18 : this.matches('.composer-cost-chip > span') ? 40 : 0 })
+  define('scrollWidth', function () { return this.matches('.composer-cost-chip > span') ? 40 + chipText : 0 })
+  return () => {
+    for (const [k, d] of kept) {
+      if (d) Object.defineProperty(proto, k, d)
+      else Reflect.deleteProperty(proto, k)
+    }
+  }
+}
+const readAloud = () => act(async () => useVoiceOutput.setState({ loaded: true, settings: { available: true, enabled: true } as never }))
+
+test('語音對話鍵：閒置 390、430 放得下就一行、排在附件左邊；360 與執行中兩行', async () => {
+  for (const [width, busy, want] of [[360, false, 'two'], [390, false, 'one'], [430, false, 'one'], [360, true, 'two'], [390, true, 'two'], [430, true, 'two']] as const) {
+    const restore = sizes(width)
+    try {
+      await open({ working: busy })
+      assert.equal(layout(), 'one', `${width} 沒有語音對話鍵`)
+      await readAloud()
+      assert.equal(layout(), want, `${width} ${busy ? '執行中' : '閒置'}`)
+      assert.equal(card().dataset.resting, want === 'two' ? '1' : undefined)
+      const order = [...card().querySelectorAll('button')].map((b) => b.className)
+      const talk = order.findIndex((c) => c.includes('voice-talk-btn'))
+      assert.ok(order[talk + 1]!.includes('attach-pick'))
+    } finally {
+      await unmountAll()
+      useVoiceOutput.setState(voiceOutput)
+      restore()
+    }
+  }
+})
+
+test('冷快取 chip：放得下就一行；被截短的字照完整寬度算，放不下就兩行', async () => {
+  for (const [chipText, want] of [[0, 'one'], [60, 'two']] as const) {
+    const restore = sizes(390, chipText)
+    try {
+      await open({ cold: true })
+      assert.ok(q('.composer-cost-chip'))
+      assert.equal(layout(), want)
+    } finally {
+      await unmountAll()
+      restore()
+    }
+  }
+})
+
+test('執行中排隊已滿：一行時用短提示字，點開後才寫完整原因', async () => {
+  await open({ working: true })
+  await act(async () => useStore.setState({
+    userQueueLimit: 2,
+    turns: { b1: { ...turns(true), ...Object.fromEntries(['q1', 'q2'].map((id) => [id, { id, run_id: 'r-b1', bot_id: 'b1', status: 'queued', awaitsIdle: true, queue_class: 'user', queueClass: 'user', delivery: null, created_at: new Date().toISOString() }])) } },
+    messages: { b1: ['q1', 'q2'].map((id) => ({ id: `m-${id}`, turn_id: id, role: 'user', content: id, created_at: new Date().toISOString(), source: 'web', bot_id: 'b1', conversation_id: 'c', attachments: [] })), b2: [] },
+  } as never))
   assert.equal(layout(), 'one')
-  await act(async () => useVoiceOutput.setState({ loaded: true, settings: { available: true, enabled: true } as never }))
-  assert.ok(q('.voice-talk-btn'))
-  assert.equal(layout(), 'two')
-  assert.equal(card().dataset.resting, '1')
+  assert.equal(field().placeholder, '訊息…')
+  await tapField()
+  assert.match(field().placeholder, /排隊已滿/)
 })
 
 test('手機橫向永遠一行，中斷與補充都在', async () => {
