@@ -3307,7 +3307,7 @@ button.model-tag:hover:not(:disabled) {
   .main-head {
     position: sticky;
     top: 0;
-    z-index: 5;
+    z-index: 20;
   }
 
   .composer {
