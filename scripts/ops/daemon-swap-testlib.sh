@@ -79,9 +79,9 @@ setup() {
   export STUB_DELAY_RETIRE_INTENT_FOR=""
   export STUB_PID=99999
   export STUB_PID_AFTER_START=""
-  export STUB_NO_PID=""
+  export STUB_NO_PID="" STUB_PID_FIRST="" STUB_PID_FIRST_LOOKS=0 STUB_PS_ROWS="" STUB_CMDLINES=""
   export AGM_BIN="$ROOT/bin/agm" SQLITE_BIN="$ROOT/bin/sqlite3" CURL_BIN="$ROOT/bin/curl"
-  export LAUNCHCTL_BIN="$ROOT/bin/launchctl" PGREP_BIN="$ROOT/bin/pgrep" HERDR_BIN="$ROOT/bin/herdr"
+  export LAUNCHCTL_BIN="$ROOT/bin/launchctl" PGREP_BIN="$ROOT/bin/pgrep" PS_BIN="$ROOT/bin/ps" HERDR_BIN="$ROOT/bin/herdr"
   export SYSTEMD_RUN_BIN="$ROOT/bin/systemd-run" AGM_OPS_PLATFORM=darwin
   export SWAP_PROBE_TRIES=2 SWAP_PROBE_BOT=bot-probe
   export HERDR_PANE_ID="w1:pA"
@@ -343,6 +343,16 @@ STUB
 cat > "$ROOT/bin/pgrep" <<'STUB'
 #!/bin/bash
 [ -z "${STUB_NO_PID:-}" ] || exit 1
+if [ -n "${STUB_CMDLINES:-}" ]; then
+  printf '%s\n' "$STUB_CMDLINES" | while read -r pid cmd; do
+    if printf '%s\n' "$cmd" | grep -Eq -- "$2"; then echo "$pid"; fi
+  done
+  exit 0
+fi
+if [ -n "${STUB_PID_FIRST:-}" ]; then
+  n=$(cat "$AGM_DIR/pgrep-first" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$AGM_DIR/pgrep-first"
+  if [ "$n" -le "$STUB_PID_FIRST_LOOKS" ]; then printf '%s\n' "$STUB_PID_FIRST"; exit 0; fi
+fi
 if [ -n "${STUB_PID_AFTER_SOAK:-}" ] && [ -e "$AGM_DIR/started" ]; then
   n=$(cat "$AGM_DIR/pgrep-after" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$AGM_DIR/pgrep-after"
   if [ "$n" -gt 1 ]; then printf '%s\n' "$STUB_PID_AFTER_SOAK"; exit 0; fi
@@ -352,6 +362,12 @@ if [ -n "${STUB_PID_AFTER_START:-}" ] && [ -e "$AGM_DIR/started" ]; then
 else
   printf '%s\n' "${STUB_PID:-99999}"
 fi
+STUB
+
+  cat > "$ROOT/bin/ps" <<'STUB'
+#!/bin/bash
+[ -n "${STUB_PS_ROWS:-}" ] || exec /bin/ps "$@"
+printf '%s\n' "$STUB_PS_ROWS"
 STUB
 
   cat > "$ROOT/bin/probe" <<'STUB'

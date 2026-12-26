@@ -22,6 +22,7 @@ LAUNCHCTL="${LAUNCHCTL_BIN:-launchctl}"
 SYSTEMD_RUN="${SYSTEMD_RUN_BIN:-systemd-run}"
 PLATFORM="${AGM_OPS_PLATFORM:-$(uname -s | tr 'A-Z' 'a-z')}"
 PGREP="${PGREP_BIN:-pgrep}"
+PS="${PS_BIN:-ps}"
 PYTHON="${PYTHON_BIN:-python3}"
 HERDR="${HERDR_BIN:-herdr}"
 SKIP_PROBE="${SWAP_SKIP_PROBE:-0}"
@@ -411,7 +412,35 @@ daemon_pid_pattern() {
     fi
     printf '%s\n' "$pat"
 }
-daemon_pids() { "$PGREP" -f "$(daemon_pid_pattern)" 2>/dev/null || true; }
+pid_count() { printf '%s\n' "$1" | awk 'NF { n++ } END { print n + 0 }'; }
+daemon_pids() {
+    local found rows roots look=0
+    while :; do
+        found=$("$PGREP" -f "$(daemon_pid_pattern)" 2>/dev/null || true)
+        [ "$(pid_count "$found")" -gt 1 ] || { roots=$found; break; }
+        rows=$(LC_ALL=C "$PS" -o pid= -o ppid= -o lstart= -o comm= -p "$(printf '%s\n' "$found" | paste -s -d , -)" 2>/dev/null)
+        roots=$({ printf '%s\n' "$rows" | sed 's/^/ps /'; printf '%s\n' "$found" | sed 's/^/pid /'; } | awk '
+            $1 == "ps" { parent[$2] = $3 }
+            $1 == "pid" { pid[++n] = $2; matched[$2] = 1 }
+            END { for (i = 1; i <= n; i++) if (!(parent[pid[i]] in matched)) print pid[i] }')
+        [ "$(pid_count "$roots")" -gt 1 ] || break
+        look=$((look + 1))
+        if [ "$look" -ge 5 ]; then
+            log_daemon_matches "$found" "$rows" >&2
+            break
+        fi
+        sleep 0.3
+    done
+    [ -z "$roots" ] || printf '%s\n' "$roots"
+}
+log_daemon_matches() {
+    local pid
+    for pid in $1; do
+        log "matching daemon process: $(printf '%s\n' "$2" | awk -v pid="$pid" '
+            $1 == pid { seen = 1; line = "pid=" $1 " ppid=" $2 " start=" $3 " " $4 " " $5 " " $6 " " $7 " program=" $8 }
+            END { print (seen ? line : "pid=" pid " ppid=? start=? (already gone)") }')"
+    done
+}
 dpid() { daemon_pids | head -1; }
 stop_daemon() {
     local pid="$1" j=0
@@ -433,7 +462,7 @@ stop_daemon() {
 stop_daemon_for_rollback() {
     local pids count
     pids=$(daemon_pids)
-    count=$(printf '%s\n' "$pids" | awk 'NF { n++ } END { print n + 0 }')
+    count=$(pid_count "$pids")
     if [ "$count" -gt 1 ]; then
         log "ERROR: found ${count} matching daemon processes during rollback"
         return 1
@@ -1165,7 +1194,7 @@ PRE_SUP=$(read_supervisor_status 2>/dev/null) || PRE_SUP=""
 log "supervisor status before swap: ${PRE_SUP:-讀不到}"
 
 OLDPIDS=$(daemon_pids)
-OLDPID_COUNT=$(printf '%s\n' "$OLDPIDS" | awk 'NF { n++ } END { print n + 0 }')
+OLDPID_COUNT=$(pid_count "$OLDPIDS")
 if [ "$OLDPID_COUNT" -eq 0 ]; then
     log "ABORT: could not identify the running daemon pid; refusing to replace binary"
     release_window "找不到線上 daemon 的 pid" || true

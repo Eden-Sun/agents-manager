@@ -437,6 +437,88 @@ check_eq "有多個 daemon pid 時不啟動另一顆 daemon" "0" "$(wc -l < "$AG
 check "多個 daemon pid 時記錄拒絕換檔" "found 2 matching daemon processes" "$SWAP_LOG"
 teardown
 
+ps_row() { printf '%s %s Sat Dec 26 14:46:2%s 2026 %s' "$1" "$2" "$3" "/opt/agents-managerd-go"; }
+
+record_kills() {
+  : > "$AGM_DIR/kills.log"
+  kill() {
+    echo "kill $*" >> "$AGM_DIR/kills.log"
+    [ "$1" != -0 ]
+  }
+  export -f kill
+}
+
+setup 10 10
+export STUB_PID_FIRST=$'99998\n99999' STUB_PID_FIRST_LOOKS=2
+record_kills
+rc=$(run_capture)
+unset -f kill
+check_eq "短命的第二個 pid（ps 已查不到）：再看幾次後照常換版" "0" "$rc"
+check "短命的第二個 pid：停的是真 daemon" "^kill -TERM 99999$" "$AGM_DIR/kills.log"
+check_no "短命的第二個 pid：不會送訊號給它" "99998" "$AGM_DIR/kills.log"
+check_no "短命的第二個 pid：沒有中止" "matching daemon process" "$SWAP_LOG"
+teardown
+
+setup 10 10
+export STUB_PID=$'99998\n99999'
+STUB_PS_ROWS="$(ps_row 99999 1 0)
+$(ps_row 99998 99999 5)"
+export STUB_PS_ROWS
+record_kills
+rc=$(run_capture)
+unset -f kill
+check_eq "一直都在的子行程排在前面：照常換版" "0" "$rc"
+check "一直都在的子行程：停的是父行程" "^kill -TERM 99999$" "$AGM_DIR/kills.log"
+check_no "一直都在的子行程：不會送訊號給它" "99998" "$AGM_DIR/kills.log"
+check "一直都在的子行程：new pid 是父行程" "new pid 99999 " "$SWAP_LOG"
+teardown
+
+setup 10 10
+bash -c 'sleep 300 & echo $! > "$1"; wait' _ "$ROOT/child.pid" &
+REAL_PARENT=$!
+while [ ! -s "$ROOT/child.pid" ]; do sleep 0.1; done
+REAL_CHILD=$(cat "$ROOT/child.pid")
+export STUB_PID="$REAL_CHILD
+$REAL_PARENT"
+record_kills
+rc=$(run_capture)
+unset -f kill
+kill "$REAL_CHILD" "$REAL_PARENT" 2>/dev/null
+wait "$REAL_PARENT" 2>/dev/null
+check_eq "真行程與真 ps：認得出父子，照常換版" "0" "$rc"
+check "真行程與真 ps：停的是父行程" "^kill -TERM $REAL_PARENT$" "$AGM_DIR/kills.log"
+check_no "真行程與真 ps：不會送訊號給子行程" " $REAL_CHILD$" "$AGM_DIR/kills.log"
+teardown
+
+setup 10 10
+export STUB_PID=$'99998\n99999'
+STUB_PS_ROWS="$(ps_row 99999 1 0) --token top-secret
+$(ps_row 99998 1 5)"
+export STUB_PS_ROWS
+record_kills
+rc=$(run_capture)
+unset -f kill
+check_eq "兩顆不相干的 daemon：rc=11" "11" "$rc"
+check "兩顆不相干的 daemon：記下第一顆" "matching daemon process: pid=99999 ppid=1 start=Sat Dec 26 14:46:20 2026 program=/opt/agents-managerd-go$" "$SWAP_LOG"
+check "兩顆不相干的 daemon：記下第二顆" "matching daemon process: pid=99998 ppid=1 start=Sat Dec 26 14:46:25 2026 program=/opt/agents-managerd-go$" "$SWAP_LOG"
+check_no "兩顆不相干的 daemon：log 不帶參數" "top-secret" "$SWAP_LOG"
+check_eq "兩顆不相干的 daemon：沒有送任何訊號" "0" "$(grep -c 'TERM\|KILL' "$AGM_DIR/kills.log")"
+teardown
+
+setup 10 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_PID_AFTER_START=$'99997\n99998'
+STUB_PS_ROWS="$(ps_row 99998 1 0)
+$(ps_row 99997 99998 5)"
+export STUB_PS_ROWS
+record_kills
+rc=$(run_capture)
+unset -f kill
+check_eq "rollback 時有子行程：照常回滾（rc=7）" "7" "$rc"
+check "rollback 時有子行程：停的是父行程" "^kill -TERM 99998$" "$AGM_DIR/kills.log"
+check_no "rollback 時有子行程：不會送訊號給它" "99997" "$AGM_DIR/kills.log"
+check_eq "rollback 時有子行程：舊 binary 已還原" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
+teardown
+
 setup 10 10
 export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_MUTATE_DB=1
 : > "$AGM_DIR/kills.log"
@@ -464,6 +546,7 @@ check_eq "rollback 發現多顆 daemon 就以 rc=11 停手" "11" "$rc"
 check_eq "rollback 多顆 daemon 時正式 binary 不還原" "$(shasum -a 256 "$CHECKOUT/target/release/agents-managerd-go" | awk '{print $1}')" "$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd-go" | awk '{print $1}')"
 check_eq "rollback 多顆 daemon 時新版 DB 不被還原" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
 check_no "rollback 多顆 daemon 時不進行 DB restore" "db restored from" "$SWAP_LOG"
+check "rollback 多顆 daemon 時記下每一顆" "matching daemon process: pid=99997 " "$SWAP_LOG"
 teardown
 
 setup 11 10
