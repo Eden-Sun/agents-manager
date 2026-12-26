@@ -271,27 +271,6 @@
   overflow-wrap: anywhere;
 }
 
-.ledger-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 4px;
-  border: 1px solid var(--border, #c8d0db);
-  border-radius: 8px;
-  background: var(--bg-sunken, rgb(0 0 0 / 0.03));
-}
-.ledger-menu button {
-  text-align: left;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  min-height: 40px;
-  padding: 0 10px;
-  font: inherit;
-  cursor: pointer;
-}
-
 .ledger-add {
   display: flex;
   flex-wrap: wrap;
@@ -372,10 +351,12 @@
 }
 .ledger-awaiting-btns button {
   flex: 1 1 0;
+  min-width: 0;
   min-height: 40px;
   border-radius: 8px;
   font: inherit;
   cursor: pointer;
+  overflow-wrap: anywhere;
   border: 1px solid var(--border, #c8d0db);
   background: var(--bg-panel, #ffffff);
   color: inherit;

@@ -167,7 +167,6 @@ export function TrackingBar({ botId, onJump }: { botId: string; onJump: (message
                           type="button"
                           className="ledger-more"
                           aria-label={t('更多操作')}
-                          aria-haspopup="menu"
                           aria-expanded={menuFor === it.id}
                           disabled={busy}
                           onClick={() => setMenuFor((cur) => (cur === it.id ? null : it.id))}
@@ -190,24 +189,14 @@ export function TrackingBar({ botId, onJump }: { botId: string; onJump: (message
                       </div>
                       {hintFor && hintFor.id === it.id ? <div className="track-hint">{hintFor.text}</div> : null}
                       {menuFor === it.id ? (
-                        <div className="ledger-menu" role="menu">
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={busy}
-                            onClick={() => void run(() => patchLedgerItem(projectId, it.id, { op: 'cancel', expected_version: it.version, close_reason: 'cancelled by user' }))}
-                          >
-                            {t('不用做了')}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={busy}
-                            onClick={() => void run(() => patchLedgerItem(projectId, it.id, { op: 'update', expected_version: it.version, status: 'done' }))}
-                          >
-                            {t('已經好了')}
-                          </button>
-                        </div>
+                        <AwaitingActions
+                          busy={busy}
+                          groupLabel={t('更多操作')}
+                          doneLabel={t('已經好了')}
+                          notSureLabel={t('不用做了')}
+                          onDone={() => void run(() => patchLedgerItem(projectId, it.id, { op: 'update', expected_version: it.version, status: 'done' }))}
+                          onNotSure={() => void run(() => patchLedgerItem(projectId, it.id, { op: 'cancel', expected_version: it.version, close_reason: 'cancelled by user' }))}
+                        />
                       ) : null}
                     </div>
                   </li>
