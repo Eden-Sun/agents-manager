@@ -1938,7 +1938,7 @@ abort 之後照常 flush 出去（但先照下一段等寬限）。要取消排�
 **送出之後結果寫不回去**（#149）：prompt 的副作用做完——打字送出、交給 `agent.prompt`、或 herdr 明確拒收（`agent_blocked`）——之後，
 把結果寫回那一筆回合（`mark_delivery`；拒收是收成 failed＋說明，同一個交易）是唯一的一步，寫不進去**不吞**。跟打斷、run 結束欠著的收尾（#147／#156）同一套，
 在 `lifecycle::owed_delivery`：
-- 不重送、也不回普通的成功：記成欠著、排定時重試（1 秒起、約四分鐘），直接送的回 `503 delivery_state_uncommitted`（`delivery` 是看到的結果、
+- 不重送、也不回普通的成功：記成欠著、排定時重試（送達與打斷各自每顆 bot 一個工作，1 秒起、最長間隔 120 秒，直到補上、失效或 daemon 停止），直接送的回 `503 delivery_state_uncommitted`（`delivery` 是看到的結果、
   `sent` 講字有沒有進去），排隊的 flush 回錯誤。watchdog 照樣掛（字真的送出去了，它們每一步都重讀 DB）。
 - 結清的路：這顆 bot 的下一則 prompt（同一個 `client_request_id` 的重試也是——冪等那條路因此拿到寫好的結果；還沒寫成就再回同一個 503，
   不回 `pending`）、下一則回合 hook（先補再對回合，拒收的那一筆不會被別句的回覆認領）、定時重試。只寫記下的那一筆、從不再送，
@@ -4127,21 +4127,21 @@ label = "foo@mac_builder"
 #### 11.4.3 daemon 端：狀態事件 → 讀 spool → 重放
 `events::handle_status` 在遠端 run 上多一步（per-bot 鎖內，與 HTTP hook 同一把）：
 1. 照舊更新 `agent_status`、推 WS。
-2. host ≠ local 且（`working → idle` 或 `→ blocked`）→ **drain**，**兩趟 ssh**：
-   - **claim**：把 `hook-spool.jsonl` **`mv` 成 `.claim`**（rename，原子）→ 併進 `.replaying`（尾巴沒換行先補一個）→ 刪 `.claim` → `cat .replaying`。**不刪 spool 本身**。
-     `hook-spool.d/*.json` 各自 `mv` 進 `hook-spool.replaying/` 再 `cat`（同樣不刪；檔名排序）。claim 進行中新寫好的檔不在這次展開的 glob 裡，留到下一輪。
+2. host ≠ local 且（`working → idle` 或 `→ blocked`）→ **drain**，每批獨立 claim、ack。每批結束後檢查單調時鐘，累計滿 10 秒或完成 64 批即讓出 bot 鎖。已確認的筆數照常回傳，剩餘留待下次掃描，不算失敗；持鎖收集時仍回報尚未清空：
+   - **claim**：把 `hook-spool.jsonl` **`mv` 成 `.claim`**（rename，原子）→ 併進 `.replaying`（尾巴沒換行先補一個）→ 刪 `.claim`。從上次確認的位元組位置取最多 128 筆完整記錄。
+     `hook-spool.d/*.json` 依檔名排序移進 `hook-spool.replaying/`，每批最多 32 檔，優先處理上次留下的檔。任一目錄中的 JSON 檔名含有 `[A-Za-z0-9_.-]` 以外字元時，原地保留、跳過並以 `AM_FOLD_STUCK <bytes>` 回報，繼續接收後面的檔案。兩種來源合計以 512 KiB 為目標，單筆超過時分段取回，每段最多 512 KiB，拼完整才解析。claim 進行中新寫好的檔不在這次展開的 glob 裡，留到下一輪。
      上一輪的 `.claim` 還在（併不進去）時**這一輪不摘新的 spool**：腳本沒有 `set -e`，直接 `mv` 會把那份唯一的副本無聲蓋掉（#500）。
      這種時候 claim 會多印一行 `AM_FOLD_STUCK <bytes>`（#501 複看）：腳本仍然 exit 0、收到的行數是 0，
      沒有這個標記的話 daemon 這邊一行 log 都不會有，而「hook 不再進來」跟「這顆 bot 很閒」長得一模一樣。
      daemon 每看到一次就 `warn!` 並累計，連續 3 輪開 `remote_spool_stuck` incident（`resource` 是 `<host>/<bot_id>`）；
      併回去的那一輪把計數清掉。資料沒丟——`.claim` 還在，空間一回來下一輪整份補上。
    - daemon 逐行寫進 `hook_events` 並 commit（§4.4b）。
-   - **ack**：`rm -f hook-spool.jsonl.replaying`，並刪掉 `hook-spool.replaying/*.json`。
+   - **ack**：原子更新 JSONL 已確認的位元組位置，整份讀完才移除，逐檔只刪本批清單列出的檔。
    遠端那份是唯一的副本，所以刪它的唯一時機是本機已經 commit 之後；以前 `cat` 完就 `rm`，位元組還沒落地就沒了。
    摘下來一定走 rename：`cat` 完再 `rm -f` 那個 live spool 的話，兩支指令之間 hook 附加進來的行會被連檔刪掉（#493）。
    `.claim` 是「摘下來、還沒併進 `.replaying`」的中繼，崩在中間下一輪會接著併。
    ack 失敗（或中間掉線）＝`.replaying` 留在遠端，下一輪 claim 會再讀到它，靠 `dedupe_key` 擋重複。§6.7 的配對交給 worker。
-   `hook-status.json` 仍是讀完就刪：單槽訊號不是佇列（§4.4b）。
+   `hook-status.json` 移到 `.replaying` 後隨批確認，後來更新的單槽訊號留給下一輪（§4.4b）。
 3. drain 是 await 的（預算 4 秒），成功後才 `arm_fallback`——終端備援只在 hook 真的沒來時才贏；失敗或逾時照舊 arm，CAS 保證不雙寫。
 4. 冪等三層：rename 是遠端原子操作；收件匣靠 `dedupe_key` 擋同一則重送（§4.4b）；配對再靠
    `(native_session_id, native_turn_id)` 去重。claim→commit→ack 全程持鎖。

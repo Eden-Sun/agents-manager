@@ -685,7 +685,7 @@ func (c *core) start(ctx context.Context) error {
 	}
 	for _, l := range c.loops {
 		if l.restartable {
-			c.state.Background.SpawnRestartable(l.name, l.run)
+			c.state.Background.SpawnRestartableContext(ctx, l.name, l.run)
 		} else {
 			c.state.Background.Go(ctx, l.name, l.run)
 		}

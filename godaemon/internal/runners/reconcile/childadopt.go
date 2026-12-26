@@ -348,6 +348,7 @@ func (h *HostPass) adoptChild(ctx context.Context, st *passState, agent ports.He
 		return "", fmt.Errorf("%s", msgAmbiguousNative)
 	}
 	var botID string
+	useName := childName
 	if len(existing) == 1 {
 		botID = existing[0]
 		r, err := h.activeRun(ctx, botID)
@@ -357,18 +358,11 @@ func (h *HostPass) adoptChild(ctx context.Context, st *passState, agent ports.He
 		if r != nil {
 			return "", fmt.Errorf(msgChildStillActive, childName, r.ID, debugOpt(r.AgentName))
 		}
-		if err := h.write(ctx, func(q db.CoreConn) error {
-			_, err := q.ExecContext(ctx, sqlReuseChild, agent.Cwd, kind, kind, kind, kind, kind, botID)
-			return err
-		}); err != nil {
-			return "", err
-		}
 	} else {
 		taken := func(n string) (bool, error) {
 			c, err := h.count(ctx, sqlNameTaken, par.ProjectID, n)
 			return c > 0, err
 		}
-		useName := childName
 		t, err := taken(childName)
 		if err != nil {
 			return "", err
@@ -388,20 +382,24 @@ func (h *HostPass) adoptChild(ctx context.Context, st *passState, agent ports.He
 			useName = fullName
 		}
 		botID = db.NewULID()
-		if err := h.write(ctx, func(q db.CoreConn) error {
-			_, err := q.ExecContext(ctx, sqlInsertChild, botID, par.ProjectID, useName, kind, childIdentity(par.Identity, par.Kind, kind),
-				agent.Cwd, st.session, par.ID, db.NewULID(), now)
-			return err
-		}); err != nil {
-			return "", err
-		}
-	}
-	if err := h.alertExpertChild(ctx, par, childName, botID); err != nil {
-		return "", err
 	}
 	runID := db.NewULID()
 	status := normalizedStatus(agent.Status)
+	var alert string
 	if err := h.write(ctx, func(q db.CoreConn) error {
+		var err error
+		if len(existing) == 1 {
+			_, err = q.ExecContext(ctx, sqlReuseChild, agent.Cwd, kind, kind, kind, kind, kind, botID)
+		} else {
+			_, err = q.ExecContext(ctx, sqlInsertChild, botID, par.ProjectID, useName, kind, childIdentity(par.Identity, par.Kind, kind), agent.Cwd, st.session, par.ID, db.NewULID(), now)
+		}
+		if err != nil {
+			return err
+		}
+		alert, err = expertChildAlert(ctx, q, par, childName, botID)
+		if err != nil {
+			return err
+		}
 		if _, err := q.ExecContext(ctx, sqlChildRun, runID, botID, status, agent.WorkspaceID, agent.PaneID, agent.TabID, name, st.session,
 			native, terminalPtr(agent), now, now); err != nil {
 			return err
@@ -412,6 +410,11 @@ func (h *HostPass) adoptChild(ctx context.Context, st *passState, agent ports.He
 		return settleCredentials(ctx, q, st, agent, name, par, botID, runID)
 	}); err != nil {
 		return "", err
+	}
+	if alert != "" {
+		if err := h.notifyChildManager(ctx, par.ProjectID, alert); err != nil {
+			slog.Warn("could not notify manager of adopted child", "bot", botID, "error", err)
+		}
 	}
 	h.deps.Watch.WatchPane(ctx, st.host, st.session, agent.PaneID)
 	h.deps.Watch.SpawnAdoptedCapture(runID, botID)
@@ -474,29 +477,28 @@ func settleCredentials(ctx context.Context, q db.CoreConn, st *passState, agent 
 	return nil
 }
 
-func (h *HostPass) alertExpertChild(ctx context.Context, par db.Bot, childName, botID string) error {
-	var project *db.Project
-	if err := h.read(func(q db.CoreConn) error {
-		var err error
-		project, err = db.ProjectByID(ctx, q, par.ProjectID)
-		return err
-	}); err != nil {
-		return err
+func expertChildAlert(ctx context.Context, q db.CoreConn, par db.Bot, childName, botID string) (string, error) {
+	project, err := db.ProjectByID(ctx, q, par.ProjectID)
+	if err != nil {
+		return "", err
 	}
 	if project == nil || project.Mode != "expert" {
-		return nil
+		return "", nil
 	}
 	if par.Role != nil && *par.Role == "manager" && par.ParentBotID == nil && par.ManagedBy != managedChild {
-		return nil
+		return "", nil
 	}
 	pid := par.ID
 	msg := fmt.Sprintf(msgExpertChild, par.Name, childName)
-	_, inserted, err := supervisorinbox.PushInbox(ctx, h.deps.Store, "expert-unauthorized-child:"+botID, "ops_alert", nil, &pid, nil,
+	_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, "expert-unauthorized-child:"+botID, "ops_alert", nil, &pid, nil,
 		map[string]any{"project_id": project.ID, "child_id": botID, "message": msg})
 	if err != nil || !inserted {
-		return err
+		return "", err
 	}
-	managers, err := h.ids(ctx, sqlProjectManager, project.ID)
+	return msg, nil
+}
+func (h *HostPass) notifyChildManager(ctx context.Context, projectID, msg string) error {
+	managers, err := h.ids(ctx, sqlProjectManager, projectID)
 	if err != nil || len(managers) == 0 {
 		return err
 	}

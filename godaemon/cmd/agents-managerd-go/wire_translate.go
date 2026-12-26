@@ -240,8 +240,8 @@ func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) 
 	}
 	if c.rt.Mode == ports.ModeLive {
 		c.loops = append(c.loops,
-			loop{name: consolebalance.ClaudeLoopName, run: c.ai.console.RunClaude},
-			loop{name: consolebalance.OpenAILoopName, run: c.ai.console.RunOpenAI},
+			loop{name: consolebalance.ClaudeLoopName, restartable: true, run: c.ai.console.RunClaude},
+			loop{name: consolebalance.OpenAILoopName, restartable: true, run: c.ai.console.RunOpenAI},
 		)
 	}
 	changelogSvc := &changelogtext.Service{

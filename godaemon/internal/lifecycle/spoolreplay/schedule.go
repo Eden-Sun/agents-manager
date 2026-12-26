@@ -57,7 +57,7 @@ func (r *Replayer) DrainCoalescedIfIdle(ctx context.Context, host, bot string) (
 	if !r.admit(bot) {
 		return 0, nil
 	}
-	n, err := r.drainLocked(ctx, guard, host)
+	n, _, err := r.drainLocked(ctx, guard, host)
 	if err != nil {
 		return 0, err
 	}

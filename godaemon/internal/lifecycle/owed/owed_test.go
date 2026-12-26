@@ -542,3 +542,35 @@ func boolStr(b bool) string {
 	}
 	return "false"
 }
+
+type retryProbe struct {
+	ports.Clock
+	run   func(context.Context)
+	waits []time.Duration
+	heal  func()
+}
+
+func (p *retryProbe) Wait()                                                    {}
+func (p *retryProbe) Go(_ context.Context, _ string, fn func(context.Context)) { p.run = fn }
+func (p *retryProbe) Sleep(_ context.Context, d time.Duration) error {
+	p.waits = append(p.waits, d)
+	if len(p.waits) == 10 {
+		p.heal()
+	}
+	if len(p.waits) > 11 {
+		return context.Canceled
+	}
+	return nil
+}
+func TestDeliveryRetrySurvivesLongOutage(t *testing.T) {
+	e := newEnv(t)
+	e.lose(t)
+	p := &retryProbe{Clock: e.s.d.Clock, heal: func() { e.heal(t) }}
+	e.s.d.Clock = p
+	e.s.d.Tasks = p
+	eq(t, e.s.DeliveredAt(testCtx, "b", "t", submitted(), db.Now()) != nil, true)
+	p.run(context.Background())
+	if len(p.waits) < 10 || p.waits[9] != 2*time.Minute || e.s.Owes("b") != 0 || e.turn(t, "t").Delivery != "ok" {
+		t.Fatal(p.waits)
+	}
+}

@@ -247,9 +247,9 @@ func (r *Run) Loops() []Loop {
 		}}
 	}
 	return []Loop{
-		{Name: LoopBotTrashGC, Run: r.trashLoop},
+		{Name: LoopBotTrashGC, Restartable: true, Run: r.trashLoop},
 		peerLoop(LoopAgyImages, func(p *Peers) func(context.Context) { return p.AgyImagesLoop }),
-		{Name: LoopAttach, Run: r.attachLoop},
+		{Name: LoopAttach, Restartable: true, Run: r.attachLoop},
 		peerLoop(LoopSurvey, func(p *Peers) func(context.Context) { return p.SurveyLoop }),
 	}
 }

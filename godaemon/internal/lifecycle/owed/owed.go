@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
-	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/localslash"
@@ -34,9 +33,6 @@ const (
 var (
 	ErrMissingDeps = errors.New("owed: missing dependency")
 	ErrEmptyTurn   = errors.New("owed: empty turn id")
-
-	retryDelays = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second,
-		15 * time.Second, 30 * time.Second, 60 * time.Second, 120 * time.Second}
 )
 
 type DeliveryMarker interface {
@@ -112,9 +108,10 @@ type entry struct {
 }
 
 type Service struct {
-	d      Deps
-	mu     sync.Mutex
-	ledger map[ports.BotID][]entry
+	d       Deps
+	mu      sync.Mutex
+	retries turnctl.Retries
+	ledger  map[ports.BotID][]entry
 
 	afterRecord func(bot ports.BotID)
 }
@@ -258,7 +255,6 @@ func (s *Service) SettleLocked(ctx context.Context, bot ports.BotID) error {
 			err = s.finishLocalSlash(ctx, bot, e)
 		}
 		if err != nil {
-			slog.Warn("欠著的送達結果還是寫不進去", "bot", bot, "turn", e.turn, "error", err)
 			if failed == nil {
 				failed = err
 			}
@@ -400,19 +396,7 @@ func isUniqueViolation(err error) bool {
 }
 
 func (s *Service) scheduleRetry(bot ports.BotID) {
-	s.d.Tasks.Go(context.Background(), "owed-delivery-retry", func(ctx context.Context) {
-		for _, delay := range retryDelays {
-			if s.d.Clock.Sleep(ctx, delay) != nil || ctx.Err() != nil {
-				return
-			}
-			if len(s.owed(bot)) == 0 {
-				return
-			}
-			if err := s.settle(ctx, bot); err != nil {
-				slog.Warn("欠著的送達結果還是寫不進去；稍後再試", "bot", bot, "error", err)
-			}
-		}
-	})
+	s.retries.Schedule(s.d.Tasks, s.d.Clock, "owed-delivery-retry", bot, func() bool { return s.Owes(bot) > 0 }, s.settle)
 }
 
 func Uncommitted(run *string, turn, msg, delivery string, cause error) *ports.LcError {

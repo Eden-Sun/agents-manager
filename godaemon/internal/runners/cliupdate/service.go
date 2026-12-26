@@ -73,11 +73,12 @@ type Service struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu         sync.Mutex
-	wg         sync.WaitGroup
-	closed     bool
-	recoveries map[string]recoveryState
-	finished   finishedSignal
+	mu          sync.Mutex
+	wg          sync.WaitGroup
+	closed      bool
+	withdrawals sync.Map
+	recoveries  map[string]recoveryState
+	finished    finishedSignal
 }
 
 func New(lifetime context.Context, d Deps) (*Service, error) {

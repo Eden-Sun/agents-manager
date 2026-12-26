@@ -226,7 +226,9 @@ func TestEveryLoopIsNamedOnceAndJoined(t *testing.T) {
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.start(context.Background()); err != nil {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := c.start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(stepRan, []string{"first", "second"}) {
@@ -241,6 +243,10 @@ func TestEveryLoopIsNamedOnceAndJoined(t *testing.T) {
 	}
 	if got := c.state.Background.Unfinished(); !reflect.DeepEqual(got, []string{"keep-warm", "status-repair"}) {
 		t.Fatalf("running loops = %v", got)
+	}
+	cancel()
+	if left := c.state.Background.WaitFor(5 * time.Second); len(left) != 0 {
+		t.Fatalf("caller cancellation left %v", left)
 	}
 	if left := c.shutdown(nil); len(left) != 0 {
 		t.Fatalf("shutdown left %v running", left)

@@ -215,3 +215,25 @@ func TestCallerContextCancelsOnlyItsTask(t *testing.T) {
 	}
 	b.Stop()
 }
+
+func TestRestartableContextStopsAfterNormalReturn(t *testing.T) {
+	b := NewBackground()
+	defer b.Stop()
+	b.restartDelays = []time.Duration{0}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	b.SpawnRestartableContext(ctx, "sweep", func(context.Context) {
+		calls++
+		if calls == 1 {
+			panic("retry")
+		}
+		if calls > 2 {
+			cancel()
+		}
+	})
+	b.Wait()
+	if calls != 2 {
+		t.Fatalf("calls=%d", calls)
+	}
+}
