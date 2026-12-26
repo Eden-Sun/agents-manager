@@ -9,3 +9,17 @@
   border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
   color: var(--warn);
 }
+
+.mobile-bot-version:has(> .codex-warning-chip + .mobile-bot-ver):not(:has(> .blocked-badge, > .turn-error-badge)) {
+  column-gap: 0;
+  padding-left: 0;
+  max-width: min(85px, calc(100vw - 297px));
+}
+
+.mobile-bot-version:has(> .codex-warning-chip + .mobile-bot-ver) > .mobile-bot-ver {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
