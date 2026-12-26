@@ -39,7 +39,7 @@ load_gate() {
     bash scripts/wait-load.sh --max "${CHECK_MAX_LOAD}" --timeout "${CHECK_LOAD_TIMEOUT:-1800}"
     unset CHECK_MAX_LOAD
 }
-if [ "${1:-default}" != changed ]; then
+if [ "${1:-default}" != changed ] && [ "${1:-default}" != quick ]; then
     load_gate
 fi
 
@@ -294,6 +294,106 @@ check_go() {
     run_go_race_tests "${targets[@]}"
 }
 
+check_go_quick() {
+    local files="${1:-}" plan="${2:-}" t d line cmd_run="" cmd_all=0
+    local -a race_pkgs=() tools=(go gofmt staticcheck exhaustive)
+    for d in "$HOME/.local/go/bin" "$HOME/go/bin"; do
+        [ -d "$d" ] && PATH="$d:$PATH"
+    done
+    GO_MISSING_TOOLS=" "
+    for t in "${tools[@]}"; do
+        if ! command -v "$t" >/dev/null 2>&1; then
+            echo "go: 缺 ${t}（安裝與釘住版本見 docs/BUILD-CACHE.md）" >&2
+            return 2
+        fi
+    done
+    step "go: gofmt -l ./...（列出未格式化的檔案就失敗）"
+    (
+        cd godaemon
+        unformatted="$(gofmt -l .)"
+        if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted" >&2
+            echo "go: 以上檔案未 gofmt，請執行 cd godaemon && gofmt -w ." >&2
+            exit 1
+        fi
+    ) || return "$?"
+    gorun() { (cd godaemon && "$@"); }
+    go_static_parallel || return 1
+    if [ -z "$plan" ] && [ -n "$files" ]; then
+        plan="$(printf '%s\n' "$files" | bash "$ROOT/scripts/check-go-quick.sh")"
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            RACE\ *) race_pkgs+=("${line#RACE }") ;;
+            CMD_RUN\ *) cmd_run="${line#CMD_RUN }" ;;
+            CMD_ALL) cmd_all=1 ;;
+        esac
+    done <<<"$plan"
+    if [ "${#race_pkgs[@]}" -eq 0 ] && [ -z "$cmd_run" ] && [ "$cmd_all" = 0 ]; then
+        echo "go (quick): 改動沒有影響任何 Go 套件，略過 go test"
+        return 0
+    fi
+    if [ "${#race_pkgs[@]}" -gt 0 ]; then
+        step "go (quick): go test -race -count=1 -p=4 -parallel=4（${#race_pkgs[@]} 個套件）"
+        gorun env GOMAXPROCS=4 GOFLAGS="${GOFLAGS:-${RACE_GOFLAGS:-}}" go test -race -count=1 -timeout 20m -p=4 -parallel=4 "${race_pkgs[@]}" || return 1
+    fi
+    if [ -n "$cmd_run" ]; then
+        step "go (quick): go test -count=1 -p=4 -parallel=4 ./cmd/agents-managerd-go/（無 -race，符合的測試）"
+        gorun env GOMAXPROCS=4 go test -count=1 -timeout 20m -p=4 -parallel=4 -run "^(${cmd_run})$" ./cmd/agents-managerd-go/ || return 1
+    elif [ "$cmd_all" = 1 ]; then
+        step "go (quick): go test -count=1 -p=4 -parallel=4 ./cmd/agents-managerd-go/（無 -race）"
+        gorun env GOMAXPROCS=4 go test -count=1 -timeout 20m -p=4 -parallel=4 ./cmd/agents-managerd-go/ || return 1
+    fi
+}
+
+check_quick() {
+    local base="${1:-origin/main}" committed dirty untracked files parts go_plan="" fb=""
+    if ! committed="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.renames GIT_CONFIG_VALUE_0=false git diff --name-only "${base}...HEAD")"; then
+        echo "quick: 無法比較 ${base}...HEAD（${base} 不存在、沒 fetch 或沒有共同祖先？）：看不出改了什麼，拒絕放行" >&2
+        unset CHECK_MAX_LOAD
+        return 2
+    fi
+    if ! dirty="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.renames GIT_CONFIG_VALUE_0=false git diff --name-only HEAD)"; then
+        echo "quick: 無法列出工作樹的改動（git diff --name-only HEAD 失敗）：拒絕放行" >&2
+        unset CHECK_MAX_LOAD
+        return 2
+    fi
+    if ! untracked="$(git ls-files --others --exclude-standard)"; then
+        echo "quick: 無法列出未追蹤的檔案（git ls-files 失敗）：拒絕放行" >&2
+        unset CHECK_MAX_LOAD
+        return 2
+    fi
+    files="$(printf '%s\n%s\n%s\n' "$committed" "$dirty" "$untracked" | sort -u)"
+    parts="$(printf '%s\n' "$files" | bash scripts/ci-changed-parts.sh)"
+    if [ -z "$parts" ]; then
+        echo "quick: 只有文件類改動，不用跑"
+        unset CHECK_MAX_LOAD
+        return 0
+    fi
+    if grep -qx full <<<"$parts"; then
+        echo "quick: 改動觸及 full，退回 changed 檢查"
+        check_changed "$base"
+        return
+    fi
+    if grep -qx go <<<"$parts"; then
+        go_plan="$(printf '%s\n' "$files" | bash "$ROOT/scripts/check-go-quick.sh")"
+        case "$go_plan" in
+            FALLBACK\ *)
+                fb="${go_plan#FALLBACK }"
+                echo "quick: 改動觸及 ${fb}，退回 changed 檢查"
+                check_changed "$base"
+                return
+                ;;
+        esac
+    fi
+    echo "quick（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
+    load_gate
+    if grep -qx ob <<<"$parts"; then check_ob; fi
+    if grep -qx go <<<"$parts"; then check_go_quick "$files" "$go_plan"; fi
+    if grep -qx ops <<<"$parts"; then check_ops "$files"; fi
+    if grep -qx web <<<"$parts"; then CHECK_WEB_SHARDS="${CHECK_WEB_SHARDS:-4}" check_web; fi
+}
+
 check_changed() {
     local base="${1:-origin/main}" committed dirty untracked files parts
     if ! committed="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.renames GIT_CONFIG_VALUE_0=false git diff --name-only "${base}...HEAD")"; then
@@ -332,6 +432,7 @@ check_changed() {
 
 case "${1:-default}" in
     changed) check_changed "${2:-origin/main}" ;;
+    quick) check_quick "${2:-origin/main}" ;;
     web) check_web ;;
     web-bundle) check_web_bundle ;;
     web-verify) check_web_verify ;;
@@ -363,6 +464,7 @@ case "${1:-default}" in
         cat >&2 <<'USAGE'
 用法：scripts/check.sh [模式]
   changed [base]                 只驗相對 base（預設 origin/main）改到的部分
+  quick [base]                   輕量版（Go 只測改動與直接 import 者 -race、cmd 無 -race、最多 4 核；核心路徑退回 changed）
   web                            web：install、typecheck、oxlint、bun test、vite build
   web-bundle                     只跑 web 的 install 與 vite build
   web-verify                     只跑 web 的 typecheck、oxlint、bun test（不 install、不 build）
