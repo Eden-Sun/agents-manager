@@ -110,13 +110,19 @@ func (d MuseDeps) parseUsageText(text, host, base string) (*qm.Quota, error) {
 	if !ok {
 		return nil, errMuseLoggedInNoUsage
 	}
+	q = q.Clone()
 	now := d.Backoff.now()
 	for _, w := range []*qm.Window{q.FiveHour, q.SevenDay} {
-		if w != nil && w.ResetsAt != nil {
+		if w == nil {
+			continue
+		}
+		if w.ResetsAt != nil {
 			if reset, valid := qm.ParseUTC(*w.ResetsAt); valid && !reset.After(now) {
 				*w = qm.Window{}
+				continue
 			}
 		}
+		w.ObservedAt = nil
 	}
 	q.UpdatedAt = qm.FormatTime(now)
 	return &q, nil
