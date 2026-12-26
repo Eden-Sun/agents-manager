@@ -54,6 +54,7 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
         onClick={() => setOpen(true)}
       >
         <KindGlyph kind="codex" label={t('OpenAI API 餘額')} />
+        {variant === 'row' ? <span className="quota-pop-balance-k">OpenAI</span> : null}
         <span className={variant === 'row' ? 'quota-pop-balance-v' : 'quota-balance-v'}>
           {exhausted ? (variant === 'row' ? t('OpenAI 餘額用完') : '$0.0') : configured ? `$${usd.toFixed(1)}` : variant === 'row' ? t('設定 OpenAI 餘額') : t('設定')}
         </span>

@@ -215,15 +215,11 @@ test('手機 ≤640px：popover 重置時間欄固定寬度，量表與 % 欄對
   assert.match(css, /\.quota-pop \.quota-bar-pct \{[^}]*min-width:\s*3\.2em/, '數字欄固定寬度右對齊，量表起訖對齊')
 })
 
-test('popover 列游標：兩顆開關的列空白處是預設游標，單顆開關列與開關標籤維持 pointer（CSS）', () => {
+test('popover 列游標：列空白處一律預設游標，只有已用盡開關標籤是 pointer（CSS）', () => {
   const css = readFileSync(new URL('./quotaStrip.css', import.meta.url), 'utf8')
   const rowIdx = css.indexOf('.quota-pop-row {')
   const rowRule = css.slice(rowIdx, css.indexOf('}', rowIdx))
-  assert.match(rowRule, /cursor:\s*pointer/, '單顆開關列維持 pointer')
-  const twoIdx = css.indexOf('.quota-pop-row:has(> .quota-pop-head.two-switch)')
-  assert.ok(twoIdx > rowIdx, '兩顆開關列有游標覆寫')
-  const twoRule = css.slice(twoIdx, css.indexOf('}', twoIdx))
-  assert.match(twoRule, /cursor:\s*default/)
+  assert.match(rowRule, /cursor:\s*default/, '列空白處為預設游標，不誤導成整列可點')
   const labelIdx = css.indexOf('.quota-disable {')
   const labelRule = css.slice(labelIdx, css.indexOf('}', labelIdx))
   assert.match(labelRule, /cursor:\s*pointer/, '開關標籤維持 pointer')

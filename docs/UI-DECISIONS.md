@@ -1800,7 +1800,12 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 
 ## 餘額列與 bot 圖示：符號取代文字標籤、GPT 同色（2026-11-19，使用者截圖）
 
-- **餘額列用圖示**：額度列與選單「API 餘額」區的 Claude／OpenAI 一律用 kind 圖示（`KindGlyph`，claude 星芒、GPT 商標，顏色用 `--kind-claude`／`--kind-codex`），不再寫「Claude」「OpenAI」文字。手機寬也畫圖示；aria-label／title 仍是「Claude 餘額」「OpenAI 餘額」。
+- **餘額列用圖示**：額度列上的 Claude／OpenAI／Gemini 膠囊維持只畫 kind 圖示（`KindGlyph`）＋金額省寬度；點開額度選單底部的「API 餘額」列改為「圖示＋服務名（Claude／OpenAI／Gemini／Muse）＋右對齊金額」，手機列高至少 40px，避免只剩孤立圖示與對角金額（2026-12-26 使用者回報手機額度選單畫面修正）。
+- **手機額度選單（`.quota-pop`）排版修正（2026-12-26）**：
+  - `.quota-bar-row` 補上 `display: flex`，量表條吃滿中欄、百分比固定寬度右對齊在同一列，保留黑色時間進度標記與右側重置時間對齊；手機隱藏窗口旁的 emoji 圖示（`⏱`／`📅`），僅保留 `↻` 重置符號，騰出橫向空間給量表條。
+  - 更新時間改在帳號列底部顯示一次（`.quota-row-age`），僅當某窗口的 `observed_at` 與帳號 `updated_at` 不同時才於該窗口補顯示單獨更新時間，不再於 5h／7d 重複印出兩行「不到 1 分鐘前更新」。
+  - `↑`／`↓` 排序按鈕改無外框透明圖示鈕、手機維持 40×40px 觸控區，與下方量表留足行距不重疊；「標記已用盡」取消整列點擊，只能點勾選框或其標籤（手機 40px 高）。
+  - 手機額度列左右捲動邊緣淡出由 10px 加寬為 18px，讓邊緣裁切的帳號更明確呈現可橫捲，不更動額度列本體設計。
 - **openai-api 側欄圖示**：跟 codex 同一組綠色（淺色、系統深色、`data-theme="dark"` 三組），加虛線框區分；GPT 商標右下角小「API」字（同 claude-api 的做法）。不再落到預設灰色。
 - 測試：`components/quotaBalanceChipDom.test.tsx`、`openAiBalanceChipDom.test.tsx` 斷言圖示與無文字標籤；`openaiApiBotKindDom.test.tsx` 斷言 openai-api 圖示模式有「API」字樣。
 
