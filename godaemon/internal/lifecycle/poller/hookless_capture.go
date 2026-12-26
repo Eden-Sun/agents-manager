@@ -16,12 +16,12 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/screen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const (
 	idleTranscriptSyncDelay = 2 * time.Second
-	echoBeforeReply         = 2 * time.Millisecond
 
 	sqlConversationMessageCount = "SELECT COUNT(*) FROM messages WHERE conversation_id = ?"
 	sqlNewestMessageAt          = "SELECT created_at FROM messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 1"
@@ -148,30 +148,24 @@ func (h *Hookless) CaptureLocked(ctx context.Context, runID ports.RunID, seed bo
 		status, source = "completed", "transcript"
 		slog.Info("codex reply recovered from rollout", "bot", bot.Name, "turn", turn, "via", "rollout_fallback", "len", len(reply), "hook_missing", true)
 	}
-	if err := f.d.DB.Write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, sqlInsertHooklessTurn, turn, conv, runID, status, now, now)
-		return err
-	}); err != nil {
-		return false, err
-	}
-	if hasEcho {
-		m, err := insertEcho(ctx, f.d.DB, h.d.Relays(), run, conv, turn, echo, "terminal_fallback")
-		if err != nil {
-			return false, err
-		}
-		if m.ID != "" {
-			f.d.Host.EmitMessageAdded(ctx, run.BotID, m)
-		}
-		if err := h.d.Clock.Sleep(ctx, echoBeforeReply); err != nil {
-			return false, err
-		}
-	}
+	var echoMsg db.Message
 	var added db.Message
 	if err := f.d.DB.Write(ctx, func(q db.CoreConn) (err error) {
+		if _, err = q.ExecContext(ctx, sqlInsertHooklessTurn, turn, conv, runID, status, now, now); err != nil {
+			return err
+		}
+		if hasEcho {
+			if echoMsg, err = turnclose.InsertUserEcho(ctx, q, h.d.Relays(), run, conv, turn, echo, "terminal_fallback"); err != nil {
+				return err
+			}
+		}
 		added, err = messages.InsertTx(ctx, q, messages.NewMessage{ConversationID: conv, TurnID: &turn, Role: "assistant", Content: reply, Source: source, Incomplete: !native, Snapshot: &read.Text})
 		return err
 	}); err != nil {
 		return false, err
+	}
+	if echoMsg.ID != "" {
+		f.d.Host.EmitMessageAdded(ctx, run.BotID, echoMsg)
 	}
 	f.d.Host.EmitMessageAdded(ctx, run.BotID, added)
 	if err := remember(); err != nil {

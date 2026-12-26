@@ -181,3 +181,19 @@ func TestHooklessCaptureRetriesAfterTheTurnInsertFails(t *testing.T) {
 	c.turnCount("1")
 	c.messages(l8ExchangeMessages...)
 }
+
+func TestHooklessCaptureRollsBackAtomicallyOnReplyInsertFailure(t *testing.T) {
+	c := l8Rig(t, "claude", l8Exchange, 0, 1)
+	c.rawExec("CREATE TRIGGER l8_reply_fault BEFORE INSERT ON messages WHEN NEW.role = 'assistant' BEGIN SELECT RAISE(ABORT, 'injected reply failure'); END")
+	got, err := c.svc.CaptureLocked(c.ctx, c.runID, false)
+	c.rawExec("DROP TRIGGER l8_reply_fault")
+	if got || err == nil || !strings.Contains(err.Error(), "injected reply failure") {
+		t.Fatalf("capture=%v error=%v; expected the injected reply write failure", got, err)
+	}
+	c.turnCount("0")
+	c.messages()
+
+	c.capture(false, true)
+	c.turnCount("1")
+	c.messages(l8ExchangeMessages...)
+}
