@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-python3 -B - "$root/scripts/third-party-notices.py" <<'PY'
+PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B - "$root/scripts/third-party-notices.py" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("notices", sys.argv[1])
 n = importlib.util.module_from_spec(spec)
