@@ -439,8 +439,7 @@
   .app:has(.chat > .blocked) > .shelf,
   .chat:has(> .blocked) > .active-workers,
   .chat:has(> .blocked) .phone-outbox,
-  .chat:has(> .blocked) .composer-lock,
-  .chat > .blocked .bc-tr {
+  .chat:has(> .blocked) .composer-lock {
     display: none;
   }
 
@@ -470,12 +469,47 @@
 
   .chat > .blocked > .blocked-head {
     flex: none;
+    flex-wrap: nowrap;
+    gap: 6px;
     margin-bottom: 4px;
   }
 
-  .chat > .blocked > .blocked-head .mini-btn {
-    min-height: 24px;
+  .chat > .blocked > .blocked-head .blocked-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat > .blocked > .blocked-head .blocked-head-tr {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    margin-left: auto;
+  }
+
+  .chat > .blocked > .blocked-head .blocked-head-tr:empty {
+    display: none;
+  }
+
+  .chat > .blocked > .blocked-head .bc-tr {
+    margin: 0;
+  }
+
+  .chat > .blocked > .blocked-head .bc-tr .msg-translate {
+    min-height: 28px;
+    height: 28px;
     padding: 0 8px;
+    font-size: 11.5px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .chat > .blocked > .blocked-head .mini-btn {
+    flex: none;
+    min-height: 28px;
+    padding: 0 8px;
+    white-space: nowrap;
   }
 
   .chat > .blocked > .blocked-choices,
@@ -585,7 +619,7 @@
     display: none;
   }
 
-  :root:not([data-kb-open='1']) .chat > .msg-list-wrap {
+  :root:not([data-kb-open='1']) .chat:not(:has(> .blocked)) > .msg-list-wrap {
     min-height: 20px;
   }
 
@@ -608,7 +642,7 @@
   }
 
   :root:not([data-kb-open='1']) .chat > .blocked > .blocked-head .mini-btn {
-    min-height: 20px;
+    min-height: 28px;
     font-size: 11px;
     padding: 0 6px;
   }
