@@ -635,6 +635,7 @@ export class MockTransport implements Transport {
       config_dir: '/Users/me/.claude-ccdev',
     },
   }
+  private readonly resetTarget = new Date(Date.now() + 830 * 60_000).toISOString()
   private quota: Record<string, Rec | null> = {
     claude: { five_hour: { used_pct: 18, resets_at: inHours(2.4) }, seven_day: { used_pct: 97, resets_at: inHours(3.1) }, fable: { used_pct: 100, resets_at: inHours(3.1) }, plan: 'Max 20x', updated_at: now(), host: 'local' },
     'claude:cc1': {
@@ -2805,6 +2806,11 @@ export class MockTransport implements Transport {
   private state() {
     this.queueDemoSeed()
     return {
+      codex_reset: {
+        checked_at: new Date().toISOString(), upcoming: true,
+        upcoming_window: { target_at: this.resetTarget, kind: 'deadline' },
+        last_reset_at: null, latest: null, notice: null,
+      },
       daemon_seq: this.seq,
       herdr_updates: this.herdrUpdate.rows(),
       connected: this.connected,
