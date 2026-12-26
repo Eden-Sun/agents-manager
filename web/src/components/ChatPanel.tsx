@@ -87,6 +87,8 @@ import { DraftTooLargeNote } from './DraftTooLargeNote'
 import { SuggestionBar } from './SuggestionBar'
 import { isAuthFailure } from '../lib/authFailure'
 import { parseAskAnswers } from '../lib/askAnswers'
+import { parseCallTalk } from '../lib/callTalk'
+import { CallTalkCard } from './CallTalkCard'
 import { AskAnswersCard } from './AskAnswersCard'
 import { GearIcon, GitIcon } from './Icons'
 import { useShelfSink } from './useShelfSink'
@@ -229,6 +231,8 @@ function isSlashCommand(content: string): boolean {
 export const Bubble = memo(function Bubble(props: BubbleProps) {
   useT()
   const ask = parseAskAnswers(props.msg)
+  const talk = parseCallTalk(props.msg)
+  if (talk) return <CallTalkCard msg={props.msg} talk={talk} />
   return ask ? <AskAnswersCard msg={props.msg} ask={ask} /> : <PlainBubble {...props} />
 })
 

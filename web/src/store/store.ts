@@ -105,6 +105,7 @@ export interface ApiModelConflict {
 }
 import { laterMark, serverUnread } from './sharedUnread'
 import { applyBotRead } from './botReadFrame'
+import { noteCallTalk } from './callTalkLive'
 import { isKeepWarmRequestId } from '../lib/keepWarm'
 import { viewingBot } from './viewing'
 import {
@@ -3256,6 +3257,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
         if (sel) void get().loadMessages(sel)
         return
       }
+      noteCallTalk(botId, msg)
       if (msg.role === 'assistant' && (!msg.turn_id || liveThrottle.get(botId)?.turnId === msg.turn_id)) {
         clearLiveThrottle(botId, msg.turn_id ?? undefined)
       }

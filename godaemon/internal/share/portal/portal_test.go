@@ -213,6 +213,7 @@ func TestTheHistoryOnlyShowsTheEndUserAndTheBot(t *testing.T) {
 	share := sp(ShareSender)
 	e.addMessage(id, nil, "user", "主人自己打的後台交代", nil)
 	e.addMessage(id, nil, "system", "agent md 有問題：/home/user/secret", nil)
+	e.addMessage(id, nil, "system", `{"type":"voice_call","lines":[{"text":"通話裡說的話"}]}`, nil)
 	e.addMessage(id, nil, "user", SharePrefix+"看這個\n\n"+AttachMark+"\n- inbox/01ARZ3NDEKTSV4RRFFQ69G5FAV-報表.csv", share)
 	e.addMessage(id, nil, "assistant", "好的，你說「"+SharePrefix+"看這個」"+AttachMark, nil)
 	e.addMessage(id, nil, "user", "AGM 派來的", sp("01OTHERBOTID"))

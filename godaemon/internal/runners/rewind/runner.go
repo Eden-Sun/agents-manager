@@ -431,6 +431,7 @@ func uniqueTarget(ctx context.Context, q db.CoreConn, conv, target string) (bool
 func markRewound(ctx context.Context, q db.CoreConn, conv, messageID, now string) (int64, error) {
 	res, err := q.ExecContext(ctx, `UPDATE messages SET rewound_at = ?
 		WHERE conversation_id = ? AND rewound_at IS NULL
+		AND NOT (id LIKE 'call:%' AND json_valid(content) AND json_extract(content, '$.open') = 1)
 		AND rowid >= (SELECT rowid FROM messages WHERE id = ?)`, now, conv, messageID)
 	if err != nil {
 		return 0, err

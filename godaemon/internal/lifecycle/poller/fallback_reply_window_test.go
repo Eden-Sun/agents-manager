@@ -249,3 +249,33 @@ func TestTerminalFallbackIgnoresDuplicateReplyAlreadyStoredByHook(t *testing.T) 
 		t.Fatalf("%v", all)
 	}
 }
+
+var callFoot = "\n" + strings.Repeat("─", 80) + "\n❯ \n" + strings.Repeat("─", 80) + "\n  demo | project | SON5.6 M | 5h:- | 7d left 81%(rst 5d 22h)\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\n  ✔ Call · listening · ctrl+x m to mute · ctrl+x h to hang up\n"
+
+func TestTheStartOfAVoiceCallIsNotStoredAsAReply(t *testing.T) {
+	for name, talk := range map[string]string{
+		"nothing said": "",
+		"short":        "\nUser (voice): 喂，聽得到嗎？\n\nClaude (voice): 聽得到，請說。\n",
+		"wrapped":      "\nUser (voice): 喂\n\nClaude (voice): 第一行說到這裡\n接著第二行。\n\n另一段也是說的。\n\nUser (voice): 好\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, run, turn := claudeFallback(t, "✻ Worked for 3s · done 5:08 PM\n\n❯ /voice call\n  ⎿  Started a call with Claude.\n"+talk+callFoot, "/voice call", nil)
+			if !e.try(run, turn) {
+				t.Fatal("the turn was not closed")
+			}
+			if got := e.replies(turn); len(got) != 0 {
+				t.Fatalf("stored %q", got)
+			}
+		})
+	}
+}
+
+func TestTalkAroundAReplyIsNotStoredWithIt(t *testing.T) {
+	e, run, turn := claudeFallback(t, "❯ 做個調查\n\nUser (voice): 還要多久\n\n⏺ ## 結論\n\n內容一行。\n\nClaude (voice): 快好了\n再等一下\n\n✻ Worked for 3s · done 5:08 PM\n"+callFoot, "做個調查", nil)
+	if !e.try(run, turn) {
+		t.Fatal("not closed")
+	}
+	if got := e.replies(turn); !slices.Equal(got, []string{"## 結論\n\n內容一行。"}) {
+		t.Fatalf("%q", got)
+	}
+}

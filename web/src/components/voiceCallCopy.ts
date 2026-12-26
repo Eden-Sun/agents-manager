@@ -1,3 +1,4 @@
+import type { CallTalkLine } from '../lib/callTalk'
 import type { TFn } from '../lib/i18n'
 import type { VoiceCallPhase } from '../store/voiceCall'
 
@@ -142,4 +143,8 @@ export function formatCallClock(ms: number): string {
   const m = Math.floor(secs / 60)
   const s = secs % 60
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+export function callSpeaker(line: Pick<CallTalkLine, 'who'>, t: TFn): string {
+  return line.who === 'user' ? t('你') : 'Claude'
 }

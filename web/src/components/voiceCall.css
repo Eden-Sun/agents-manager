@@ -599,3 +599,59 @@
     min-height: 96px;
   }
 }
+
+.vc-bar-caption {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container (width <= 640px) {
+  .vc-bar-caption {
+    order: 3;
+  }
+}
+
+.vc-body.has-talk {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+}
+
+.vc-body.has-talk > :not(.call-lines) {
+  flex: none;
+}
+
+.vc-body.has-talk > .vc-orb {
+  width: 44px;
+  height: 44px;
+  font-size: 16px;
+}
+
+.vc-body.has-talk > .call-lines {
+  flex: 1 1 0;
+  min-height: 72px;
+  max-height: none;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+}
+
+.vc-body.has-talk > .vc-subtext {
+  max-width: 100%;
+}
+
+.vc-bar-caption::first-letter {
+  text-transform: capitalize;
+}
+
+@media (width > 640px) {
+  .vc-sheet:has(> .vc-body.has-talk) {
+    min-height: min(620px, 100%);
+  }
+}

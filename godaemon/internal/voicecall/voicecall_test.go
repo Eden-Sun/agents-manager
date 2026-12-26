@@ -910,3 +910,47 @@ func TestTheNextCallWaitsUntilTheLastOneIsSeenToEnd(t *testing.T) {
 	waitState(t, l, listening)
 	s.Shutdown(3 * time.Second)
 }
+
+type fakeTalk struct {
+	mu   sync.Mutex
+	seen []string
+}
+
+func (f *fakeTalk) Started(_ context.Context, botID, runID, callID string, _ time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.seen = append(f.seen, "started "+botID+" "+runID+" "+callID)
+}
+
+func (f *fakeTalk) Ended(callID string, _ time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.seen = append(f.seen, "ended "+callID)
+}
+
+func (f *fakeTalk) events() []string { f.mu.Lock(); defer f.mu.Unlock(); return slices.Clone(f.seen) }
+
+func TestEveryEndOfAnAnsweredCallClosesItsTalk(t *testing.T) {
+	for name, end := range map[string]func(b *fakeBots, s *Service, c *Call){
+		"hang up":        func(_ *fakeBots, s *Service, _ *Call) { s.HangUp("b1") },
+		"bot restarted":  func(b *fakeBots, _ *Service, _ *Call) { b.set(func(b *fakeBots) { b.run = "r2" }) },
+		"program closes": func(_ *fakeBots, s *Service, _ *Call) { s.Shutdown(3 * time.Second) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, talk := newBots(), &fakeTalk{}
+			s, _ := newService(b)
+			s.Talk = talk
+			c, l, no := s.Start(context.Background(), "b1")
+			if no != nil {
+				t.Fatalf("refused: %+v", no)
+			}
+			waitState(t, l, listening)
+			end(b, s, c)
+			waitEnd(t, l)
+			<-c.done
+			if got := talk.events(); !slices.Equal(got, []string{"started b1 r1 call-1", "ended call-1"}) {
+				t.Fatalf("%q", got)
+			}
+		})
+	}
+}

@@ -812,3 +812,21 @@ func anchorLines(t *testing.T, path string) []string {
 	}
 	return out
 }
+
+func TestACallStillOpenIsNotMarkedRewound(t *testing.T) {
+	e := newEnv(t)
+	e.rig(t)
+	first := e.say(nil, promptA)
+	for id, open := range map[string]string{"call:live": "true", "call:done": "false"} {
+		e.exec("INSERT INTO messages(id,conversation_id,role,content,source,created_at) VALUES(?,?,'system',?,'system','t')", id, e.conv, `{"type":"voice_call","open":`+open+`,"lines":[]}`)
+	}
+	if err := e.store.Write(context.Background(), func(q db.CoreConn) error {
+		_, err := markRewound(context.Background(), q, e.conv, first, "now")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.rewound([]string{first, "call:done", "call:live"}); !got[0] || !got[1] || got[2] {
+		t.Fatalf("%v", got)
+	}
+}

@@ -113,7 +113,7 @@ func CleanScreen(kind, text string) (string, bool) {
 		text = composer.CodexMainConversation(text)
 	}
 	if kinds.Harness(kind) == "claude" {
-		text = withoutFeedbackSurvey(text)
+		text = withoutCallTalk(withoutFeedbackSurvey(text))
 	}
 	lines := composer.Lines(text)
 	start := replyStart(kind, lines)
@@ -259,7 +259,7 @@ func ExtractReply(kind, text string, parser ports.CaptureParser) (string, bool, 
 		if parser == nil {
 			return "", false, ErrNoClaudeParser
 		}
-		reply, ok := parser.ExtractReply(withoutFeedbackSurvey(text))
+		reply, ok := parser.ExtractReply(withoutCallTalk(withoutFeedbackSurvey(text)))
 		return reply, ok, nil
 	}
 	if kind == "muse" {

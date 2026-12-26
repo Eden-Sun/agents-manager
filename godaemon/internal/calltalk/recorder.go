@@ -1,0 +1,296 @@
+package calltalk
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+)
+
+const (
+	taskName  = "voice call talk"
+	idleReads = 2
+
+	insertSQL = `INSERT OR IGNORE INTO messages (id, conversation_id, turn_id, role, content, source, incomplete, created_at)
+		VALUES (?,?,NULL,'system',?,'system',0,?)`
+	updateSQL = "UPDATE messages SET content = ?, updated_at = ? WHERE id = ?"
+	openSQL   = `SELECT m.id, m.content, c.bot_id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+		WHERE m.id >= 'call:' AND m.id < 'call;' AND m.role = 'system' AND json_valid(m.content) AND json_extract(m.content, '$.open') = 1`
+)
+
+type Cursor struct {
+	Key    string
+	Path   string
+	Offset int64
+}
+
+type Batch struct {
+	Rows []string
+	Next Cursor
+	Skew time.Duration
+}
+
+type Reader interface {
+	Read(ctx context.Context, bot db.Bot, run db.Run, cur Cursor) (Batch, error)
+}
+
+type Timing struct {
+	Every      time.Duration
+	AfterEnd   time.Duration
+	GiveUp     time.Duration
+	ReadWithin time.Duration
+	SaveWithin time.Duration
+}
+
+func DefaultTiming() Timing {
+	return Timing{Every: time.Second, AfterEnd: 3 * time.Second, GiveUp: 30 * time.Minute, ReadWithin: 10 * time.Second, SaveWithin: 3 * time.Second}
+}
+
+type Recorder struct {
+	Store  *db.CoreStore
+	Reader Reader
+	Emit   func(ctx context.Context, bot ports.BotID, m db.Message)
+	Go     func(ctx context.Context, name string, fn func(context.Context))
+	Now    func() time.Time
+	Timing Timing
+
+	mu    sync.Mutex
+	calls map[string]*session
+}
+
+type session struct {
+	r     *Recorder
+	id    string
+	botID string
+	ended chan struct{}
+
+	mu      sync.Mutex
+	rec     Record
+	until   time.Time
+	unsaved bool
+	gone    bool
+}
+
+func (r *Recorder) Started(ctx context.Context, botID, runID, callID string, at time.Time) {
+	s := &session{r: r, id: IDPrefix + callID, botID: botID, ended: make(chan struct{}), rec: Record{
+		Type: ContentType, Notice: Notice, CallID: callID, RunID: runID, StartedAt: stamp(at), Open: true,
+	}}
+	r.mu.Lock()
+	if r.calls == nil {
+		r.calls = map[string]*session{}
+	}
+	r.calls[callID] = s
+	r.mu.Unlock()
+	if err := s.insert(ctx); err != nil {
+		slog.Warn("voice call: its block could not be added to the chat", "call", callID, "bot", botID, "error", err)
+		r.forget(callID)
+		return
+	}
+	r.Go(context.WithoutCancel(ctx), taskName, s.follow)
+}
+
+func (r *Recorder) Ended(callID string, at time.Time) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	delete(r.calls, callID)
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	end := stamp(at)
+	s.rec.EndedAt, s.until, s.unsaved = &end, at, true
+	s.mu.Unlock()
+	s.save(context.Background())
+	close(s.ended)
+}
+
+func (r *Recorder) forget(callID string) {
+	r.mu.Lock()
+	delete(r.calls, callID)
+	r.mu.Unlock()
+}
+
+func (r *Recorder) Recover(ctx context.Context) error {
+	type row struct{ id, content, bot string }
+	var open []row
+	err := r.Store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, openSQL)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var x row
+			if err := rows.Scan(db.StrictDests(&x.id, &x.content, &x.bot)...); err != nil {
+				return err
+			}
+			open = append(open, x)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return err
+	}
+	for _, x := range open {
+		s := &session{r: r, id: x.id, botID: x.bot, ended: make(chan struct{}), until: r.Now()}
+		if err := serdejson.UnmarshalString(x.content, &s.rec); err != nil {
+			slog.Warn("voice call: the block of an earlier call is unreadable", "message", x.id)
+			continue
+		}
+		if s.rec.EndedAt == nil {
+			s.rec.endCut()
+			s.unsaved = true
+			s.save(ctx)
+		} else if at, ok := parseTime(*s.rec.EndedAt); ok && !s.rec.Interrupted {
+			s.until = at
+		}
+		close(s.ended)
+		r.Go(ctx, taskName, s.follow)
+	}
+	return nil
+}
+
+func (s *session) follow(ctx context.Context) {
+	var cur Cursor
+	var failed bool
+	var giveUp time.Time
+	idle, over := 0, false
+	ended := s.ended
+	for {
+		run, err := s.read(ctx, &cur)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil && !failed {
+			failed = true
+			slog.Warn("voice call: what is said could not be read yet; still trying", "message", s.id, "bot", s.botID, "error", err)
+		}
+		if over {
+			if err == nil && (run == nil || run.State != "running" || run.AgentStatus != "working" && run.AgentStatus != "blocked") {
+				idle++
+			} else {
+				idle = 0
+			}
+			if idle >= idleReads || !s.r.Now().Before(giveUp) {
+				s.settle(ctx)
+				return
+			}
+		}
+		if !s.save(ctx) {
+			return
+		}
+		wait := s.r.Timing.Every
+		if over {
+			wait = s.r.Timing.AfterEnd
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-ended:
+			t.Stop()
+			ended, over, giveUp = nil, true, s.r.Now().Add(s.r.Timing.GiveUp)
+		case <-t.C:
+		}
+	}
+}
+
+func (s *session) read(ctx context.Context, cur *Cursor) (*db.Run, error) {
+	var bot *db.Bot
+	var run *db.Run
+	if err := s.r.Store.Read(func(q db.CoreConn) (err error) {
+		if bot, err = db.Fetch[db.Bot](ctx, q, s.botID); err != nil {
+			return err
+		}
+		run, err = db.Fetch[db.Run](ctx, q, s.rec.RunID)
+		return err
+	}); err != nil || bot == nil || run == nil {
+		return nil, err
+	}
+	readCtx, cancel := context.WithTimeout(ctx, s.r.Timing.ReadWithin)
+	defer cancel()
+	got, err := s.r.Reader.Read(readCtx, *bot, *run, *cur)
+	if err != nil {
+		return run, err
+	}
+	*cur = got.Next
+	var lines []Line
+	for _, row := range got.Rows {
+		lines = append(lines, Parse(row)...)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rec.add(lines, s.until, got.Skew) {
+		s.unsaved = true
+		if s.rec.Interrupted {
+			s.rec.endCut()
+		}
+	}
+	return run, nil
+}
+
+func (s *session) settle(ctx context.Context) {
+	s.mu.Lock()
+	s.rec.Open, s.unsaved = false, true
+	s.mu.Unlock()
+	s.save(ctx)
+}
+
+func (s *session) insert(ctx context.Context) error {
+	conv, err := db.EnsureConversationID(ctx, s.r.Store, s.botID)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	content, err := s.rec.content()
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, insertSQL, s.id, conv, content, s.rec.StartedAt)
+}
+
+func (s *session) save(ctx context.Context) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gone || !s.unsaved {
+		return !s.gone
+	}
+	content, err := s.rec.content()
+	if err == nil {
+		err = s.write(ctx, updateSQL, content, stamp(s.r.Now()), s.id)
+	}
+	if err != nil {
+		slog.Warn("voice call: the talk could not be saved; trying again", "message", s.id, "bot", s.botID, "error", err)
+		return true
+	}
+	s.unsaved = false
+	return !s.gone
+}
+
+func (s *session) write(ctx context.Context, query string, args ...any) error {
+	ctx, cancel := context.WithTimeout(ctx, s.r.Timing.SaveWithin)
+	defer cancel()
+	var m *db.Message
+	if err := s.r.Store.Write(ctx, func(q db.CoreConn) (err error) {
+		if _, err = q.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+		m, err = db.Fetch[db.Message](ctx, q, s.id)
+		return err
+	}); err != nil {
+		return err
+	}
+	if m == nil {
+		s.gone = true
+		return nil
+	}
+	s.r.Emit(ctx, s.botID, *m)
+	return nil
+}

@@ -30,9 +30,14 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	c.callHost = host
 	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
 	mac.HangUp = svc.HangUpLeftover
+	talk := c.callTalk()
+	svc.Talk = talk
 	c.calls = svc
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {
 		if c.opts.live {
+			if err := talk.Recover(ctx); err != nil {
+				slog.Warn("voice call: blocks of earlier calls could not be closed", "error", err)
+			}
 			c.recoverVoiceCall(ctx, svc, audio)
 			spawnLegacyRestore(ctx, voicecall.NewLegacy(dataDir, host))
 			c.watchCallMacs(ctx, macs, mac)
