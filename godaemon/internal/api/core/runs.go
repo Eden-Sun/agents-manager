@@ -24,6 +24,8 @@ type Runtime struct {
 	Port   uint16
 	Relay  *relay.Deps
 
+	RefuseHandedOff HandedOffRefuser
+
 	BotsRuntime
 	LifeRuntime
 	ProjRuntime

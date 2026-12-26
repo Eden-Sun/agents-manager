@@ -3579,7 +3579,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--identity")
     s.add_argument("--role", choices=["executor", "advisor", "specialist"], help="預設 executor；advisor 為顧問（只有使用者能收掉）；specialist 必須同時給 --track")
     s.add_argument("--track", help="專家負責的軌道（--role specialist 必填）")
-    s.add_argument("--fork-from", dest="fork_from", metavar="BOT", help="從同專案同主機的 codex bot 分岔（新成員也必須是 codex；第一次啟動用 codex fork，之後走自己的 session）")
+    s.add_argument("--fork-from", dest="fork_from", metavar="BOT", help="從同專案同主機、同 kind 的 codex 或 claude bot 分岔（其他 kind 不支援；來源可以正在忙；第一次啟動接著來源的對話脈絡分岔，之後走自己的 session；model／effort／identity 沒給就沿用來源）")
     s.set_defaults(func=cmd_hire)
     s = sub.add_parser("project", help="專案設定（set-path：檔案搬好後改專案路徑）")
     psub = s.add_subparsers(dest="op", required=True)

@@ -4,19 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/promote"
@@ -26,9 +22,6 @@ import (
 const (
 	sourceSessionSQL = `SELECT native_session_id, transcript_path FROM runs
           WHERE bot_id = ? AND native_session_id IS NOT NULL AND native_session_id != ''
-          ORDER BY started_at DESC, rowid DESC LIMIT 1`
-	sourceTranscriptSQL = `SELECT transcript_path FROM runs
-          WHERE bot_id = ? AND native_session_id = ? AND transcript_path IS NOT NULL AND transcript_path != ''
           ORDER BY started_at DESC, rowid DESC LIMIT 1`
 	liveBotNamesSQL = "SELECT name FROM bots WHERE project_id = ? AND deleted_at IS NULL"
 	noteSeenSQL     = "SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'system' AND content = ? LIMIT 1"
@@ -130,13 +123,7 @@ func planFork(ctx context.Context, rt *Runtime, id, requestID, requested string)
 	if source.DeletedAt != nil {
 		return nil, notFound("bot")
 	}
-	if source.ManagedBy == "child" {
-		return nil, conflict("fork_child", map[string]any{"message": "子 agent 不能 fork：它的 pane 與帳號環境是母 agent 開的。請 fork 它的母 bot。"})
-	}
-	if err := lcaux.RefuseDefaultSession(*source); err != nil {
-		return nil, err
-	}
-	if err := rt.RefuseHandedOff(ctx, source.ID); err != nil {
+	if err := apicore.RefuseForkSource(ctx, source, rt.RefuseHandedOff); err != nil {
 		return nil, err
 	}
 	sessionID, err := forkableSession(ctx, rt, source)
@@ -175,35 +162,7 @@ func forkableSession(ctx context.Context, rt *Runtime, source *db.Bot) (string, 
 		return "", conflict("no_session", map[string]any{
 			"message": source.Name + " 還沒有可以接續的對話（沒有記到 session），先跟它說過話再 fork。"})
 	}
-	if _, why := start.ForkArgsByKind(source.Kind, from.id); why != "" {
-		return "", conflict(why, map[string]any{"kind": source.Kind})
-	}
-	project, err := fetch[db.Project](ctx, rt, source.ProjectID)
-	if err != nil {
-		return "", err
-	}
-	if project == nil {
-		return "", notFound("project")
-	}
-	if project.Host == dbview.LocalHost && trimmed(from.transcript) != "" {
-		if _, err := os.Stat(*from.transcript); err != nil {
-			return "", conflict("transcript_missing", map[string]any{"session_id": from.id, "transcript_path": *from.transcript})
-		}
-	}
-	if kinds.Harness(source.Kind) != "claude" {
-		return from.id, nil
-	}
-	recorded, err := read(rt, func(q db.CoreConn) ([]string, error) {
-		return scanAll[string](ctx, q, sourceTranscriptSQL, source.ID, from.id)
-	})
-	if err != nil {
-		return "", err
-	}
-	if len(recorded) == 0 || strings.TrimSpace(recorded[0]) == "" {
-		return "", conflict("no_source_transcript", map[string]any{"session_id": from.id,
-			"message": source.Name + " 的對話檔位置沒有記下來，fork 無法確認新身份底下找得到這段對話，所以不建立。"})
-	}
-	return from.id, nil
+	return from.id, apicore.RefuseForkSession(ctx, rt.Store, source, from.id, from.transcript)
 }
 
 func finishFork(ctx context.Context, rt *Runtime, op *forkOp) (map[string]any, error) {
