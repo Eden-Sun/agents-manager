@@ -2,6 +2,7 @@ package ws
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,5 +123,41 @@ func TestMintTicketHandler(t *testing.T) {
 	}
 	if rec := call(`{"purpose":"ws"}`, false); rec.Code == http.StatusOK {
 		t.Fatal("mint without credentials succeeded")
+	}
+}
+
+func TestQueryTokenRefusedSameAsMissingLogin(t *testing.T) {
+	store := wsticket.New()
+	r := newStreamRig(t, Options{Tickets: store})
+
+	check := func(path string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctxT(t), http.MethodGet, r.url+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		req.Header.Set("Sec-WebSocket-Version", "13")
+		req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode, string(body)
+	}
+
+	wsMissingCode, wsMissingBody := check("/ws")
+	wsTokenCode, wsTokenBody := check("/ws?token=test-token")
+	if wsTokenCode != http.StatusUnauthorized || wsTokenCode != wsMissingCode || wsTokenBody != wsMissingBody {
+		t.Fatalf("/ws?token=: got (%d, %q), missing login got (%d, %q)", wsTokenCode, wsTokenBody, wsMissingCode, wsMissingBody)
+	}
+
+	shMissingCode, shMissingBody := check("/api/hosts/local/shells/w1:p1/stream")
+	shTokenCode, shTokenBody := check("/api/hosts/local/shells/w1:p1/stream?token=test-token")
+	if shTokenCode != http.StatusUnauthorized || shTokenCode != shMissingCode || shTokenBody != shMissingBody {
+		t.Fatalf("shell stream ?token=: got (%d, %q), missing login got (%d, %q)", shTokenCode, shTokenBody, shMissingCode, shMissingBody)
 	}
 }

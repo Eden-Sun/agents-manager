@@ -23,6 +23,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shellstream"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 type streamSource struct {
@@ -71,10 +72,11 @@ func (s *streamSource) count() int {
 const helloThenHang = `printf '{"type":"terminal.frame","seq":1,"encoding":"ansi","width":%s,"height":%s,"full":true,"bytes":"aGVsbG8="}\n' "$6" "$8"; exec sleep 30`
 
 type streamRig struct {
-	h   *Handler
-	src *streamSource
-	bg  *appstate.Background
-	url string
+	h       *Handler
+	src     *streamSource
+	bg      *appstate.Background
+	tickets *wsticket.Store
+	url     string
 }
 
 func newStreamRig(t *testing.T, o Options) *streamRig {
@@ -89,6 +91,9 @@ func newStreamRig(t *testing.T, o Options) *streamRig {
 	o.Background = appstate.NewBackground()
 	if o.UIToken == nil {
 		o.UIToken = auth.Fixed("test-token")
+	}
+	if o.Tickets == nil {
+		o.Tickets = wsticket.New()
 	}
 	o.ShellStream = shellstream.NewHub(shellstream.Options{Source: src, Background: hubCtx})
 	h, err := New(o)
@@ -107,12 +112,26 @@ func newStreamRig(t *testing.T, o Options) *streamRig {
 		stopHub()
 		srv.Close()
 	})
-	return &streamRig{h: h, src: src, bg: o.Background, url: srv.URL}
+	return &streamRig{h: h, src: src, bg: o.Background, tickets: o.Tickets, url: srv.URL}
+}
+
+func (r *streamRig) mint(t *testing.T, bind wsticket.Binding) string {
+	t.Helper()
+	tok, err := r.h.o.UIToken.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.tickets.Mint(bind, "user", "", tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func (r *streamRig) dial(t *testing.T, pane, query string) *websocket.Conn {
 	t.Helper()
-	conn, _, err := websocket.Dial(ctxT(t), r.url+"/api/hosts/local/shells/"+pane+"/stream?token=test-token"+query, nil)
+	ticket := r.mint(t, wsticket.Binding{Purpose: wsticket.PurposeShell, Host: "local", PaneID: pane})
+	conn, _, err := websocket.Dial(ctxT(t), r.url+"/api/hosts/local/shells/"+pane+"/stream?ticket="+ticket+query, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,13 +243,14 @@ func TestTheStreamSharesTheWebSocketCapAndReleasesItsSlot(t *testing.T) {
 	r := newStreamRig(t, Options{MaxConnections: 2})
 	first := r.dial(t, "w1:p1", "")
 	readText(t, first)
-	evRig := r.url + "/ws?token=test-token"
+	evRig := r.url + "/ws?ticket=" + r.mint(t, wsticket.Binding{Purpose: wsticket.PurposeWS})
 	events, _, err := websocket.Dial(ctxT(t), evRig, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = events.CloseNow() })
-	_, resp, err := websocket.Dial(ctxT(t), r.url+"/api/hosts/local/shells/w1:p1/stream?token=test-token", nil)
+	shellTicket := r.mint(t, wsticket.Binding{Purpose: wsticket.PurposeShell, Host: "local", PaneID: "w1:p1"})
+	_, resp, err := websocket.Dial(ctxT(t), r.url+"/api/hosts/local/shells/w1:p1/stream?ticket="+shellTicket, nil)
 	if err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("與 /ws 共用上限: %v", err)
 	}
@@ -359,13 +379,14 @@ func TestAnOversizedOrInvalidInboundMessageClosesTheStream(t *testing.T) {
 
 func TestTheStreamUpgradesARawHTTP11Request(t *testing.T) {
 	r := newStreamRig(t, Options{})
+	ticket := r.mint(t, wsticket.Binding{Purpose: wsticket.PurposeShell, Host: "local", PaneID: "w1:p1"})
 	conn, err := net.Dial("tcp", strings.TrimPrefix(r.url, "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	fmt.Fprintf(conn, "GET /api/hosts/local/shells/w1%%3Ap1/stream?source=visible&format=ansi&token=test-token HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+	fmt.Fprintf(conn, "GET /api/hosts/local/shells/w1%%3Ap1/stream?source=visible&format=ansi&ticket=%s HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", ticket)
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -384,6 +405,7 @@ func TestARotatedUITokenClosesTheShellStream(t *testing.T) {
 	})
 	c := r.dial(t, "w1:p1", "")
 	readText(t, c)
+	oldTicket := r.mint(t, wsticket.Binding{Purpose: wsticket.PurposeShell, Host: "local", PaneID: "w1:p1"})
 	if err := os.WriteFile(path, []byte("rotated-token-value\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -391,8 +413,8 @@ func TestARotatedUITokenClosesTheShellStream(t *testing.T) {
 		t.Fatal("a rotated UI token must close the shell stream")
 	}
 	eventually(t, "released", func() bool { return r.h.Connections() == 0 })
-	_, resp, err := websocket.Dial(ctxT(t), r.url+"/api/hosts/local/shells/w1:p1/stream?token=test-token", nil)
+	_, resp, err := websocket.Dial(ctxT(t), r.url+"/api/hosts/local/shells/w1:p1/stream?ticket="+oldTicket, nil)
 	if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("the old token still opens a shell stream: %v", err)
+		t.Fatalf("the old token ticket still opens a shell stream: %v", err)
 	}
 }

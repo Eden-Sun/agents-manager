@@ -54,7 +54,7 @@ func TestAFailedSessionCheckClosesEveryConnection(t *testing.T) {
 	gone.Store(true)
 	closed(t, conns...)
 	eventually(t, "released", func() bool { return r.h.Connections() == 0 && r.bus.Listeners() == 0 })
-	_, resp, err := websocket.Dial(ctxT(t), r.url+"/ws?token=test-token", nil)
+	_, resp, err := websocket.Dial(ctxT(t), r.url+"/ws?ticket="+r.mintWS(t), nil)
 	if err == nil || resp == nil || resp.StatusCode != 503 {
 		t.Fatalf("a dead session still opens a connection: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestARotatedUITokenClosesEveryLiveConnection(t *testing.T) {
 	closed(t, conns...)
 	eventually(t, "released", func() bool { return r.h.Connections() == 0 })
 
-	fresh, _, err := websocket.Dial(ctxT(t), r.url+"/ws?token=rotated-token-value", nil)
+	fresh, _, err := websocket.Dial(ctxT(t), r.url+"/ws?ticket="+r.mintWS(t), nil)
 	if err != nil {
 		t.Fatalf("the new token must open a connection: %v", err)
 	}
