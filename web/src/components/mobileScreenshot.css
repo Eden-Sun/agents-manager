@@ -204,7 +204,7 @@
 }
 
 .mshot-handle.nw::before,
-.mshot-handle.se::before {
+.mshot-handle.sw::before {
   left: 50%;
   top: 50%;
   width: 26px;
@@ -214,7 +214,7 @@
 }
 
 .mshot-handle.ne::before,
-.mshot-handle.sw::before {
+.mshot-handle.se::before {
   right: 50%;
   top: 50%;
   width: 26px;
