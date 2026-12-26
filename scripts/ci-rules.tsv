@@ -4,6 +4,8 @@
 .claude/skills/*|ops|-|@default
 scripts/check.sh|web,ops,ob,go|-|__all__
 scripts/race-shards.sh|web,ops,ob,go|-|__all__
+scripts/flake-record.sh|web,ops,go|-|scripts/go-test-retry_test.sh,scripts/web-test-shards_test.sh,scripts/web-check-remote_test.sh
+scripts/go-test-retry_test.sh|ops|-|scripts/go-test-retry_test.sh
 scripts/ops/lint-shell-vars.sh|ops|-|@default
 scripts/ops/fixtures/patrol-runtime.json|ops,go|-|@default
 scripts/ops/fixtures/*|ops|-|@default

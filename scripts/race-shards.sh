@@ -7,6 +7,78 @@ RACE_DEFAULT_TEST_WEIGHT=0.2
 RACE_CMD_SHARDS=5
 RACE_PKG_JOBS=16
 
+GO_RETRY_MAX=5
+if [ -f "$(dirname "${BASH_SOURCE[0]}")/flake-record.sh" ]; then
+    . "$(dirname "${BASH_SOURCE[0]}")/flake-record.sh"
+fi
+
+go_failed_tests() {
+    awk '
+        /^--- FAIL: / { pending[++n] = $3; next }
+        $1 == "FAIL" && NF >= 2 { if (n == 0) bad = 1; for (i = 1; i <= n; i++) print $2, pending[i]; n = 0; packages++; next }
+        $1 == "ok" && NF >= 2 && n > 0 { bad = 1 }
+        END { exit (bad || n > 0 || packages == 0) ? 1 : 0 }' "$1"
+}
+
+go_retry_refused() {
+    printf '!! go 不重試：%s\n' "$1" >&2
+    return 1
+}
+
+go_retry_failed() {
+    local log found plan="" hit total pkg names name pattern out
+    declare -F flake_note >/dev/null 2>&1 || return 1
+    for log in "$@"; do
+        hit="$(grep -m1 -E 'WARNING: DATA RACE|^panic:|^fatal error:|test timed out after|\[build failed\]|\[setup failed\]|^signal: ' "$log")" &&
+            { go_retry_refused "$hit"; return 1; }
+        found="$(go_failed_tests "$log")" || { go_retry_refused "紅的原因不只是具名的測試失敗"; return 1; }
+        plan+="$found"$'\n'
+    done
+    plan="$(printf '%s' "$plan" | grep . | LC_ALL=C sort -u)"
+    total="$(printf '%s\n' "$plan" | grep -c .)"
+    if [ "$total" = 0 ] || [ "$total" -gt "$GO_RETRY_MAX" ]; then
+        go_retry_refused "失敗的測試有 ${total} 條（只重試 1 到 ${GO_RETRY_MAX} 條）"
+        return 1
+    fi
+    flaky=()
+    out="$(mktemp "${TMPDIR:-/tmp}/am-go-retry.XXXXXX")"
+    for pkg in $(printf '%s\n' "$plan" | awk '{ print $1 }' | uniq); do
+        names="$(printf '%s\n' "$plan" | awk -v pkg="$pkg" '$1 == pkg { print $2 }')"
+        pattern="$(printf '%s\n' "$names" | paste -sd '|' -)"
+        printf '\n==> go 重試（單獨跑一次，-race）：%s %s\n' "$pkg" "$(printf '%s' "$names" | tr '\n' ' ')" >&2
+        if ! gorun env GOFLAGS="${GOFLAGS:-$RACE_GOFLAGS}" go test -race -count=1 -timeout 20m -v -run "^(${pattern})$" "$pkg" >"$out" 2>&1; then
+            cat "$out"
+            /bin/rm -f "$out"
+            go_retry_refused "單獨重跑仍紅：$pkg"
+            return 1
+        fi
+        for name in $names; do
+            if ! grep -q "^--- PASS: ${name} " "$out"; then
+                cat "$out"
+                /bin/rm -f "$out"
+                go_retry_refused "重跑沒有看到 ${name} 的 PASS"
+                return 1
+            fi
+        done
+        flake_note go "go，單獨重跑綠" "$(printf '%s\n' "$names" | sed "s|^|${pkg}.|")"
+    done
+    /bin/rm -f "$out"
+    if [ "${#flaky[@]}" -gt 0 ]; then
+        printf '!! 同一條測試近 %s 天已 flake 滿 %s 次，不再當成綠燈：%s\n' "$flake_days" "$flake_fail_after" "${flaky[*]}" >&2
+        return 1
+    fi
+    printf '!! go：%s 條平行跑時紅、單獨重跑綠的測試仍算綠（見上面的 flake 紀錄）\n' "$total" >&2
+}
+
+go_test_retrying() {
+    local log rc=0
+    log="$(mktemp "${TMPDIR:-/tmp}/am-go-test.XXXXXX")"
+    "$@" 2>&1 | tee "$log" && rc=0 || rc=${PIPESTATUS[0]}
+    if [ "$rc" != 0 ] && go_retry_failed "$log"; then rc=0; fi
+    /bin/rm -f "$log"
+    return "$rc"
+}
+
 race_pkg_flags() {
     local cores="${AM_TEST_RACE_CORES:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)}"
     if [ "$cores" -ge "$RACE_PKG_JOBS" ]; then echo "-p=$RACE_PKG_JOBS"; fi
@@ -40,7 +112,7 @@ run_go_race_tests() {
         esac
     done
     if [ "$has_main" = 0 ]; then
-        gorun go test -race -count=1 -timeout 20m "$@"
+        go_test_retrying gorun go test -race -count=1 -timeout 20m "$@"
         return $?
     fi
     main_pkg="$(gorun go list ./cmd/agents-managerd-go/ 2>/dev/null | tail -n 1)"
@@ -119,10 +191,11 @@ run_go_race_tests() {
         pids+=("$!")
     done
     local i rc=0
-    local -a failed=()
+    local -a failed=() failed_logs=()
     for i in "${!pids[@]}"; do
         if ! wait "${pids[$i]}"; then
             failed+=("${labels[$i]}")
+            failed_logs+=("${logs[$i]}")
             rc=1
         fi
     done
@@ -133,6 +206,7 @@ run_go_race_tests() {
             echo "!! ${labels[$i]} 逾時：go test -timeout 20m（每套件／每片上限 20m）" >&2
         fi
     done
+    if [ "$rc" != 0 ] && go_retry_failed "${failed_logs[@]}"; then rc=0; fi
     /bin/rm -rf "$tmpdir"
     if [ "$rc" != 0 ]; then
         echo "!! go test -race 失敗：${failed[*]}" >&2

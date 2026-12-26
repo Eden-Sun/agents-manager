@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -u
 cap_script="$(cd "$(dirname "$0")/.." && pwd)/godaemon/internal/herdrshim/assets/bun.sh"
+scripts_dir="$(cd "$(dirname "$0")" && pwd)"
 cd "$(dirname "$0")/../web" || exit 1
 
 n="${CHECK_WEB_SHARDS:-}"
@@ -38,26 +39,12 @@ done
 rc=0
 failed=()
 retried=()
-flake_log="${WEB_FLAKE_LOG:-${XDG_CACHE_HOME:-$HOME/.cache}/agents-manager/web-flakes.tsv}"
-flake_days="${WEB_FLAKE_WINDOW_DAYS:-7}"
-flake_fail_after="${WEB_FLAKE_FAIL_AFTER:-3}"
-flaky=()
+. "$scripts_dir/flake-record.sh"
 note_flake() {
-    local shard="$1" log="$2" now iso names name seen
-    now="$(date +%s)"
-    iso="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    local shard="$1" log="$2" names
     names="$(sed -n 's/^(fail) //p' "$log" | sed 's/ \[[0-9.]*m\{0,1\}s\]$//' | LC_ALL=C sort -u)"
     [ -n "$names" ] || names="(shard ${shard} 沒有印出失敗的測試名：逾時或整個程序掛掉)"
-    mkdir -p "$(dirname "$flake_log")" 2>/dev/null || return 0
-    while IFS= read -r name; do
-        printf '%s\t%s\t%s\t%s\n' "$now" "$iso" "$shard" "$name" >> "$flake_log" 2>/dev/null || return 0
-        seen="$(awk -F '\t' -v since="$((now - flake_days * 86400))" -v name="$name" '$1 >= since && $4 == name { n++ } END { print n + 0 }' "$flake_log" 2>/dev/null)"
-        printf '!! flake：%s（shard %s；近 %s 天第 %s 次，紀錄在 %s）\n' "$name" "$shard" "$flake_days" "${seen:-1}" "$flake_log" >&2
-        if [ "$flake_fail_after" -gt 0 ] && [ "${seen:-1}" -ge "$flake_fail_after" ]; then flaky+=("$name"); fi
-    done <<<"$names"
-    if [ "$(wc -l < "$flake_log" 2>/dev/null || echo 0)" -gt 2000 ]; then
-        tail -n 1000 "$flake_log" > "$flake_log.tmp" 2>/dev/null && mv "$flake_log.tmp" "$flake_log"
-    fi
+    flake_note "$shard" "shard $shard" "$names"
 }
 for i in $(seq 1 "$n"); do
     wait "${pids[$((i - 1))]}" || failed+=("$i")
