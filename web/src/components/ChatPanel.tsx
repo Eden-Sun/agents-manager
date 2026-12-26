@@ -41,6 +41,7 @@ import { useVoiceInput } from './useVoiceInput'
 import { useVoiceConversation } from './useVoiceConversation'
 import { VoiceCallButton } from './VoiceCallButton'
 import { PhoneComposerNotice, PhoneModeBanner } from './PhoneModeBanner'
+import { VoiceCallBarSlot } from './VoiceCallBarSlot'
 import { SpeakButton } from './SpeakButton'
 import { SentViaTag } from './SentViaTag'
 import { startingSend, startingSendLabel, startingSends, type StartingSend } from '../store/startingSend'
@@ -897,7 +898,7 @@ function Composer({
   const draftKey = `bot:${botId}` as const
   const phone = usePhoneChat()
   const portrait = usePhonePortrait()
-  const fitRef = usePhoneKbFit(portrait)
+  const fitRef = usePhoneKbFit(phone)
   const text = useStore((s) => s.drafts[draftKey] ?? '')
   const setDraft = useStore((s) => s.setDraft)
   const setDraftCursor = useStore((s) => s.setDraftCursor)
@@ -1201,6 +1202,7 @@ function Composer({
         </div>
       ) : extras}
       <ReplySelectionPopover />
+      <VoiceCallBarSlot place="composer" />
       <div className="composer-box">
         {}
         {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}

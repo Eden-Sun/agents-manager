@@ -660,7 +660,7 @@ test('real call path: connecting -> bot_background_jobs focuses 取消, Enter an
   await new Promise((r) => requestAnimationFrame(r))
   await settle()
   assert.equal(useVoiceCallStore.getState().phase, 'connecting')
-  assert.equal(document.activeElement?.textContent, '縮到頂部')
+  assert.equal(document.activeElement?.textContent, '縮小')
 
   await act(async () => {
     onEnded({ reason: 'bot_background_jobs', detail: '2' })
@@ -720,7 +720,7 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
   })
   await new Promise((r) => requestAnimationFrame(r))
   await settle()
-  assert.equal(document.activeElement?.textContent, '縮到頂部')
+  assert.equal(document.activeElement?.textContent, '縮小')
 
   await act(async () => {
     onEnded({ reason: 'hangup' })
@@ -743,7 +743,7 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
   })
   await new Promise((r) => requestAnimationFrame(r))
   await settle()
-  const closeIcon = root.querySelector<HTMLButtonElement>('.vc-head button[aria-label="縮到頂部"]')!
+  const closeIcon = root.querySelector<HTMLButtonElement>('.vc-head button[aria-label="縮小"]')!
   assert.ok(closeIcon)
   closeIcon.focus()
   assert.equal(document.activeElement, closeIcon)
@@ -865,4 +865,31 @@ test('Escape during connecting or live call does nothing, and ended Escape respe
   await settle()
   assert.equal(useVoiceCallStore.getState().phase, 'idle')
   assert.equal(useVoiceCallStore.getState().sheetOpen, false)
+})
+
+test('通話列放進目前畫面的位置：輸入框上方優先，沒有輸入框時在頁面底部，結束後位置收掉', async () => {
+  const { VoiceCallBarSlot } = await import('./VoiceCallBarSlot')
+  const view = (composer: boolean) => (
+    <div>
+      <div id="page"><VoiceCallBarSlot place="page" /></div>
+      <div id="chat">{composer ? <VoiceCallBarSlot place="composer" /> : null}</div>
+      <VoiceCallOverlay />
+    </div>
+  )
+  useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'listening', startedAt: Date.now(), sheetOpen: false })
+  await mount(view(true))
+  await settle()
+  assert.ok(document.querySelector('#chat .vc-bar'))
+  assert.equal(document.querySelectorAll('.vc-bar').length, 1)
+  await click([...document.querySelectorAll<HTMLButtonElement>('.vc-bar button')].find((b) => b.textContent === '靜音')!)
+  assert.equal(useVoiceCallStore.getState().muted, true)
+  await click(document.querySelector('.vc-bar-main')!)
+  assert.ok(document.querySelector('.vc-sheet'))
+  await unmountAll()
+  await mount(view(false))
+  await settle()
+  assert.ok(document.querySelector('#page .vc-bar'))
+  useVoiceCallStore.setState({ phase: 'idle', sheetOpen: false })
+  await settle()
+  assert.equal(document.querySelector('.vc-slot'), null)
 })
