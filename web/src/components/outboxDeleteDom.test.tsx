@@ -175,3 +175,50 @@ for (const phone of [false, true]) {
     }
   })
 }
+
+test('phone image thumbnail delete confirmation renders full-width below thumbs strip, switches cleanly, and deletes', async () => {
+  const imgA = { name: 'shot-a.png', modified: 10, size: 100, remaining_secs: 900 }
+  const imgB = { name: 'shot-b.png', modified: 11, size: 120, remaining_secs: 900 }
+  let current = [imgA, imgB]
+  const deleted: string[] = []
+  useStore.setState({
+    bots: [{ id: 'alpha', name: 'Alpha' }],
+    selectedBotId: 'alpha',
+    messages: { alpha: [] },
+  } as never)
+  transport.request = async (method, path) => {
+    if (method === 'GET' && path === '/bots/alpha/outbox') return { files: current }
+    if (method === 'DELETE') {
+      deleted.push(path)
+      current = current.filter((f) => !path.endsWith(encodeURIComponent(f.name)))
+      return undefined
+    }
+    return request.call(transport, method, path)
+  }
+
+  try {
+    await mount(<PhoneOutboxTray />)
+    await until(() => document.querySelector('.phone-outbox-bar') !== null, 'phone tray loaded')
+    const bar = document.querySelector<HTMLButtonElement>('.phone-outbox-bar')!
+    if (bar.getAttribute('aria-expanded') === 'false') await click(bar)
+    await until(() => document.querySelectorAll('.phone-outbox-image-item').length === 2, 'two thumbs rendered')
+
+    await click(button('刪除 shot-a.png'))
+    const confirmA = document.querySelector('.outbox-delete-confirm')!
+    assert.ok(confirmA, 'confirm panel rendered')
+    assert.equal(document.querySelector('.phone-outbox-thumbs .outbox-delete-confirm'), null, 'confirm panel is outside horizontal thumbs strip')
+    assert.match(confirmA.textContent ?? '', /shot-a\.png/)
+    assert.ok(document.querySelector('.phone-outbox-thumb.confirming'))
+
+    await click(button('刪除 shot-b.png'))
+    assert.equal(document.querySelectorAll('.outbox-delete-confirm').length, 1, 'only one confirm panel open')
+    assert.match(document.querySelector('.outbox-delete-confirm')?.textContent ?? '', /shot-b\.png/)
+
+    await click(button('刪除'))
+    await until(() => document.querySelectorAll('.phone-outbox-image-item').length === 1, 'shot-b removed')
+    assert.equal(document.querySelector('.outbox-delete-confirm'), null, 'confirm closes after deletion')
+    assert.deepEqual(deleted, ['/bots/alpha/outbox/file?path=shot-b.png'])
+  } finally {
+    await unmountAll()
+  }
+})

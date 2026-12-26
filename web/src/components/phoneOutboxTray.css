@@ -52,6 +52,7 @@
 }
 
 .phone-outbox-thumbs {
+  flex: none;
   list-style: none;
   margin: 0;
   padding: 2px 0;

@@ -1,17 +1,16 @@
 .outbox-item,
-.phone-outbox-item,
-.phone-outbox-image-item {
+.phone-outbox-item {
   flex-wrap: wrap;
 }
 
 .phone-outbox-image-item {
-  display: flex;
-  align-items: center;
-  gap: 3px;
+  position: relative;
+  flex: none;
 }
 
-.phone-outbox-image-item:has(.outbox-delete-confirm) {
-  flex: 0 0 min(240px, 74vw);
+.phone-outbox-thumb.confirming {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 28%, transparent);
 }
 
 .outbox-delete-button {
@@ -31,31 +30,76 @@
   color: var(--danger);
 }
 
+.btn.outbox-delete-destructive {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  font-weight: 600;
+}
+
 .outbox-delete-confirm {
   box-sizing: border-box;
-  flex: 0 0 100%;
+  flex: none;
+  width: 100%;
   min-width: 0;
-  margin: 2px 0 5px;
-  padding: 7px 8px;
-  border: 1px solid var(--border);
+  margin: 4px 0 5px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
   border-radius: var(--radius);
   background: var(--bg-sunken);
   font-size: 12px;
 }
 
+.outbox-item > .outbox-delete-confirm,
+.phone-outbox-item > .outbox-delete-confirm {
+  flex: 0 0 100%;
+}
+
 .outbox-delete-confirm p {
-  margin: 0 0 5px;
+  margin: 0 0 6px;
   overflow-wrap: anywhere;
 }
 
 .outbox-delete-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
 }
 
 .phone-outbox .outbox-delete-button,
 .phone-outbox .outbox-delete-actions button {
   min-width: 44px;
   min-height: 44px;
+}
+
+.phone-outbox .outbox-delete-actions button {
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.phone-outbox .phone-outbox-thumb-del {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 76%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 22%);
+  color: #fff;
+}
+
+.phone-outbox .phone-outbox-thumb-del.confirming,
+.phone-outbox .phone-outbox-thumb-del:hover:not(:disabled) {
+  background: var(--danger);
+  color: #fff;
+}
+
+.phone-outbox .phone-outbox-thumb-del svg {
+  width: 13px;
+  height: 13px;
 }
