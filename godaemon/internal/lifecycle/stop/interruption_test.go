@@ -479,3 +479,38 @@ func TestAnOwedSendNowCarriesItsDeliveryRecordToTheRetry(t *testing.T) {
 		t.Fatal(err, e.w.deliveries)
 	}
 }
+
+type retryProbe struct {
+	ports.Clock
+	run   func(context.Context)
+	waits []time.Duration
+	heal  func()
+}
+
+func (p *retryProbe) Wait()                                                    {}
+func (p *retryProbe) Go(_ context.Context, _ string, fn func(context.Context)) { p.run = fn }
+func (p *retryProbe) Sleep(_ context.Context, d time.Duration) error {
+	if d < time.Second {
+		return nil
+	}
+	p.waits = append(p.waits, d)
+	if len(p.waits) == 10 {
+		p.heal()
+	}
+	if len(p.waits) > 11 {
+		return context.Canceled
+	}
+	return nil
+}
+func TestInterruptRetrySurvivesLongOutage(t *testing.T) {
+	e, turn := busy(t)
+	e.loseTurnWrites()
+	p := &retryProbe{Clock: e.s.d.Clock, heal: func() { e.healTurnWrites() }}
+	e.s.d.Clock = p
+	e.s.d.Tasks = p
+	reason(t, e.interrupt(), ports.LcUncommitted)
+	p.run(context.Background())
+	if len(p.waits) < 10 || p.waits[9] != 2*time.Minute || e.s.Owes("b", turn) || e.status(turn) != "failed" || e.escs() != 1 {
+		t.Fatal(p.waits)
+	}
+}

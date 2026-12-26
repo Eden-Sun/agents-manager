@@ -615,3 +615,97 @@ func TestTheFoldStuckSinkSeesEveryRoundAndTheClear(t *testing.T) {
 		t.Fatalf("sink saw %v, want %v", seen, want)
 	}
 }
+
+func TestRemoteDrainResumesAfterInterruptedLargeEvent(t *testing.T) {
+	e := setup(t)
+	e.hosts.connected = []string{"mac"}
+	home := t.TempDir()
+	dir := filepath.Join(home, hosts.RemoteRootFor("", false), "bots", "c")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	large := strings.Replace(line("c", "two"), "done", strings.Repeat("界", 230000), 1)
+	e.write(filepath.Join(dir, spoolName), line("c", "one")+large+line("c", "three"))
+	cut := true
+	e.ssh.answer = func(script string) (ports.ExecResult, error) {
+		cmd := exec.Command("/bin/sh", "-s")
+		cmd.Stdin = strings.NewReader(script)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, err := cmd.Output()
+		if len(out) > hookrecv.BatchBytes+64 {
+			t.Fatal("transfer exceeded budget", len(out))
+		}
+		if cut && strings.Contains(script, "tail -c +524289") {
+			cut = false
+			out = out[:len(out)-1]
+		}
+		return ports.ExecResult{Stdout: string(out)}, err
+	}
+	if _, err := e.DrainRemote(ctx, "mac", "c"); err == nil || cut || e.rows("c") != 1 {
+		t.Fatal(err, cut, e.rows("c"))
+	}
+	if n, err := e.DrainRemote(ctx, "mac", "c"); err != nil || n != 2 || e.rows("c") != 3 {
+		t.Fatal(n, err, e.rows("c"))
+	}
+	if n, err := e.DrainRemote(ctx, "mac", "c"); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+}
+
+func TestPartialRemoteDrainReturnsAcknowledgedProgress(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		elapsed time.Duration
+		want    int
+	}{
+		{"elapsed", 6 * time.Second, 2}, {"boundary", 10 * time.Second, 1}, {"count", 0, 64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := setup(t)
+			e.hosts.connected = []string{"mac"}
+			claims, acks := 0, 0
+			e.ssh.answer = func(script string) (ports.ExecResult, error) {
+				if strings.Contains(script, "umask 077") {
+					claims++
+					return ports.ExecResult{Stdout: line("c", fmt.Sprint(claims)) + "AM_MORE\n"}, nil
+				}
+				acks++
+				e.clock.Advance(tc.elapsed)
+				return ports.ExecResult{}, nil
+			}
+			drain := e.DrainCoalesced
+			if tc.name == "boundary" {
+				drain = e.DrainCoalescedIfIdle
+			}
+			n, err := drain(ctx, "mac", "c")
+			if err != nil || n != tc.want || claims != n || acks != n || e.rows("c") != n {
+				t.Fatal(n, err, claims, acks, e.rows("c"))
+			}
+			g, ok := e.locks.TryLockBot("c")
+			if !ok {
+				t.Fatal("bot still locked")
+			}
+			g.Unlock()
+		})
+	}
+}
+
+func TestCollectLockedDoesNotDeclarePartialDrainClear(t *testing.T) {
+	e := setup(t)
+	e.hosts.connected = []string{"mac"}
+	e.ssh.answer = func(script string) (ports.ExecResult, error) {
+		if strings.Contains(script, "umask 077") {
+			e.clock.Advance(10 * time.Second)
+			return ports.ExecResult{Stdout: "AM_MORE\n"}, nil
+		}
+		return ports.ExecResult{}, nil
+	}
+	g, err := e.locks.LockBot(ctx, "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Unlock()
+	if clear, err := e.CollectLocked(ctx, g); err != nil || clear {
+		t.Fatal(clear, err)
+	}
+}

@@ -217,6 +217,14 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 	if _, err := s.exec(ctx, sqlInsertChildRun, runID, botID, orNil(run.WorkspaceID), paneID, orNil(run.TabID), agent, orNil(run.HerdrSession), resumeSID, db.Now()); err != nil {
 		return "", up(err)
 	}
+	started := false
+	failure := "子 agent 重啟時 agent.start 失敗"
+	defer func() {
+		if !started {
+			s.d.Exits.MarkRunExited(context.WithoutCancel(ctx), runID, failure)
+			s.notify(context.WithoutCancel(ctx), botID)
+		}
+	}()
 	if kinds.Harness(bot.Kind) == "claude" && resume != nil {
 		model, _ := runaux.ModelEffortFromArgv(bot.Kind, args)
 		if err := resumecontext.Restore(ctx, s.d.Store, botID, runID, resume.SessionID, nonEmpty(model)); err != nil {
@@ -225,7 +233,6 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 	}
 	release()
 	held = false
-	started := false
 	for attempt := uint32(0); attempt < 10 && !started; attempt++ {
 		_, err := client.AgentStart(agent, kinds.Harness(bot.Kind), paneID, args, 60_000)
 		switch {
@@ -240,10 +247,13 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 			if werr := s.d.ChildSafety.HoldAfterNameTaken(ctx, botID, agent); werr != nil {
 				return "", upstream("herdr returned agent_name_taken, and the child retirement reason could not be recorded: " + werr.Error())
 			}
-			_ = s.write(ctx, func(q db.CoreConn) error {
+			if err := s.write(ctx, func(q db.CoreConn) error {
 				_, err := runstate.Transition(ctx, q, runID, []string{"starting"}, "running", nil)
 				return err
-			})
+			}); err != nil {
+				return "", up(err)
+			}
+			started = true
 			s.notify(ctx, botID)
 			slog.Warn("子 agent 重啟：herdr 說名字還被原 pane 的舊 agent 占著；當作沒重啟、保留 bot", "bot", bot.Name, "run", runID)
 			return "", conflict("agent_name_taken", map[string]any{"bot_id": botID, "run_id": runID, "message": "舊 agent 還在原 pane，沒有重啟；由父 bot 用 herdr 重開"})
@@ -251,14 +261,11 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 			if werr := s.d.ChildSafety.ClearRetirementGrace(ctx, botID); werr != nil {
 				return "", upstream("child restart failed and its grace could not be cleared: " + werr.Error())
 			}
-			s.d.Exits.MarkRunExited(ctx, runID, "子 agent 重啟時 agent.start 失敗")
-			s.notify(ctx, botID)
 			return "", up(err)
 		}
 	}
 	if !started {
-		s.d.Exits.MarkRunExited(ctx, runID, "子 agent 的 pane 一直不是可用的 shell")
-		s.notify(ctx, botID)
+		failure = "子 agent 的 pane 一直不是可用的 shell"
 		return "", upstream(fmt.Sprintf("pane %s never became an available shell", paneID))
 	}
 	if err := s.write(ctx, func(q db.CoreConn) (err error) {

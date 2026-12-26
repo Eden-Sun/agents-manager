@@ -270,3 +270,20 @@ func TestAChildRestartRetriesItsStartAfterTheCallerCancels(t *testing.T) {
 		t.Fatal(e.sw.herdr.methods())
 	}
 }
+
+type brokenGrace struct{ ChildSafety }
+
+func (brokenGrace) ClearRetirementGrace(context.Context, ports.BotID) error {
+	return context.Canceled
+}
+
+func TestRestartEndsRunEvenWhenGraceCleanupFails(t *testing.T) {
+	e := newEnv(t, "")
+	e.autoClock()
+	kid, _ := e.botWithRun("child", "claude", "idle")
+	e.svc.d.ChildSafety = brokenGrace{e.svc.d.ChildSafety}
+	e.sw.herdr.failNext["agent.start"] = &herdr.HerdrError{Code: "boom", Message: "boom"}
+	if _, err := e.svc.RestartChildInPane(context.Background(), kid.ID); err == nil || e.activeRun(kid.ID) != nil {
+		t.Fatal(err, e.events)
+	}
+}

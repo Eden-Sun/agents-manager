@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
@@ -301,11 +302,15 @@ func (r *Replayer) CollectLocked(ctx context.Context, guard ports.BotLockGuard) 
 		if _, connected := r.Hosts.Fence(ctx, host); !connected {
 			return false, fmt.Errorf("host `%s` is not connected", host)
 		}
-		if _, err := r.drainLocked(ctx, guard, host); err != nil {
+		_, more, err := r.drainLocked(ctx, guard, host)
+		if err != nil {
 			return false, err
 		}
 		if _, stuck := r.FoldStuck(host, bot); stuck {
 			return false, fmt.Errorf("the hook spool on `%s` is stuck", host)
+		}
+		if more {
+			return false, nil
 		}
 	}
 	pending := false
@@ -373,7 +378,7 @@ func (r *Replayer) exec(ctx context.Context, fence ports.HostFence, script strin
 	if res.StdoutTruncated {
 		return "", truncatedOutput(len(res.Stdout))
 	}
-	return utf8lossy.String([]byte(res.Stdout)), nil
+	return res.Stdout, nil
 }
 
 func (r *Replayer) DrainRemote(ctx context.Context, host, bot string) (int, error) {
@@ -385,63 +390,102 @@ func (r *Replayer) DrainRemote(ctx context.Context, host, bot string) (int, erro
 		return 0, err
 	}
 	defer guard.Unlock()
-	return r.drainLocked(ctx, guard, host)
+	n, _, err := r.drainLocked(ctx, guard, host)
+	return n, err
 }
 
-func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, host string) (int, error) {
+func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, host string) (int, bool, error) {
 	bot := string(guard.BotID())
 	root := hosts.RemoteRootFor(r.Instance, r.Instance != "")
 	claim, err := hookrecv.ClaimScript(bot, root)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	ack, err := hookrecv.AckScript(bot, root)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	fence, connected := r.Hosts.Fence(ctx, host)
 	if !connected {
-		return 0, nil
+		return 0, false, nil
 	}
-	text, err := r.exec(ports.WithExecOutputLimit(ctx, math.MaxInt64), fence, claim)
-	if err != nil {
-		var cut truncatedOutput
-		if errors.As(err, &cut) {
-			kept := int64(cut)
-			r.NoteFoldStuck(host, bot, &kept)
-		}
-		return 0, err
-	}
-	drained := hookrecv.ParseDrainOutput(text)
-	r.NoteFoldStuck(host, bot, drained.StuckBytes)
-	n := 0
-	for _, line := range drained.Lines {
-		ok, err := r.accept(ctx, bot, line, hookinbox.SourceRemote)
+	start := r.Clock.MonoNow()
+	total := 0
+	for range 64 {
+		text, err := r.fetchBatch(ctx, fence, claim, bot, root)
 		if err != nil {
-			return 0, err
-		}
-		if ok {
-			n++
-		}
-	}
-	if _, err := r.exec(ctx, fence, ack); err != nil {
-		return 0, err
-	}
-	if n > 0 {
-		r.Wake()
-	}
-	if drained.Status != nil {
-		now := rstime.Time{Instant: r.Clock.Now()}.ISOMillis()
-		if body, ok := hookrecv.StatusBody(bot, *drained.Status, now); ok {
-			if err := r.Process.ProcessLocked(ctx, guard, body); err != nil {
-				slog.Warn("remote statusline replay failed", "error", err)
+			var cut truncatedOutput
+			if errors.As(err, &cut) {
+				kept := int64(cut)
+				r.NoteFoldStuck(host, bot, &kept)
 			}
-		} else {
-			slog.Warn("unparseable remote hook-status.json; dropped", "bot_id", bot, "host", host)
+			return total, false, err
+		}
+		drained := hookrecv.ParseDrainOutput(utf8lossy.String([]byte(text)))
+		r.NoteFoldStuck(host, bot, drained.StuckBytes)
+		n := 0
+		for _, line := range drained.Lines {
+			ok, err := r.accept(ctx, bot, line, hookinbox.SourceRemote)
+			if err != nil {
+				return total, false, err
+			}
+			if ok {
+				n++
+			}
+		}
+		if n > 0 {
+			r.Wake()
+		}
+		if _, err := r.exec(ctx, fence, ack); err != nil {
+			return total, false, err
+		}
+		if drained.Status != nil {
+			now := rstime.Time{Instant: r.Clock.Now()}.ISOMillis()
+			if body, ok := hookrecv.StatusBody(bot, *drained.Status, now); ok {
+				if err := r.Process.ProcessLocked(ctx, guard, body); err != nil {
+					slog.Warn("remote statusline replay failed", "error", err)
+				}
+			} else {
+				slog.Warn("unparseable remote hook-status.json; dropped", "bot_id", bot, "host", host)
+			}
+		}
+		total += n
+		if !drained.More {
+			return total, false, nil
+		}
+		if time.Duration(r.Clock.MonoNow()-start) >= 10*time.Second {
+			break
 		}
 	}
-	if n > 0 {
-		slog.Info("remote hook spool replayed", "bot_id", bot, "host", host, "replayed", n)
+	return total, true, nil
+}
+
+func (r *Replayer) fetchBatch(ctx context.Context, fence ports.HostFence, claim, bot, root string) (string, error) {
+	ctx = ports.WithExecOutputLimit(ctx, hookrecv.BatchBytes+64)
+	text, err := r.exec(ctx, fence, claim)
+	if err != nil || !strings.HasPrefix(text, "AM_BYTES ") {
+		return text, err
 	}
-	return n, nil
+	header, first, ok := strings.Cut(text, "\n")
+	size, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(header, "AM_BYTES ")))
+	if !ok || err != nil || size <= hookrecv.BatchBytes || size > 2*hookrecv.MaxSpoolLine || len(first) != hookrecv.BatchBytes {
+		return "", truncatedOutput(len(first))
+	}
+	var b strings.Builder
+	b.WriteString(first)
+	for b.Len() < size {
+		script, err := hookrecv.BatchPartScript(bot, root, b.Len())
+		if err != nil {
+			return "", err
+		}
+		part, err := r.exec(ctx, fence, script)
+		if err != nil {
+			return "", err
+		}
+		if len(part) != min(hookrecv.BatchBytes, size-b.Len()) {
+			return "", truncatedOutput(b.Len())
+		}
+		b.WriteString(part)
+	}
+	return b.String(), nil
 }
