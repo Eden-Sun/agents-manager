@@ -112,7 +112,9 @@ func wireHostUpdates(c *core) error {
 		return err
 	}
 	wireHostUpdateRecovery(c)
-	c.onShutdown = append(c.onShutdown, w.updates.Close, w.chain.Close, hostupdate.Reset, hostchain.Reset)
+	c.addDrain("cli-updates", w.updates.Close)
+	c.addDrain("update-chains", w.chain.Close)
+	c.onShutdown = append(c.onShutdown, hostupdate.Reset, hostchain.Reset)
 	return nil
 }
 

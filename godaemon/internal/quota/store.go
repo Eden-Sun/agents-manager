@@ -98,6 +98,25 @@ func (s *Store) persist(key string, q Quota) {
 	}
 }
 
+func (s *Store) persistForce(key string, q Quota) {
+	raw, err := json.Marshal(q)
+	if err != nil {
+		slog.Warn("cannot serialize quota cache", "key", key, "error", err)
+		return
+	}
+	if fc, ok := s.cache.(interface {
+		SaveForce(ctx context.Context, key, raw, updatedAt string) error
+	}); ok {
+		if err := fc.SaveForce(context.Background(), key, string(raw), q.UpdatedAt); err != nil {
+			slog.Warn("cannot persist quota cache", "key", key, "error", err)
+		}
+		return
+	}
+	if err := s.cache.Save(context.Background(), key, string(raw), q.UpdatedAt); err != nil {
+		slog.Warn("cannot persist quota cache", "key", key, "error", err)
+	}
+}
+
 func (s *Store) deleteCache(key string) {
 	if err := s.cache.Delete(context.Background(), key); err != nil {
 		slog.Warn("cannot delete quota cache", "key", key, "error", err)
@@ -432,7 +451,7 @@ func (s *Store) ClearLimitHit(host, base string) {
 	out := q.Clone()
 	_, stale := s.stale[key]
 	s.mu.Unlock()
-	s.persist(key, out)
+	s.persistForce(key, out)
 	release()
 	s.emitQuota(host, key, out, stale)
 }
@@ -463,7 +482,7 @@ func (s *Store) ClearLimitHitIfOlderThan(host, base string, success time.Time) b
 	}
 	_, stale := s.stale[key]
 	s.mu.Unlock()
-	s.persist(key, out)
+	s.persistForce(key, out)
 	release()
 	s.emitQuota(host, key, out, stale)
 	return true
@@ -505,7 +524,7 @@ func (s *Store) SeedLimitHit(host, base, until, message string, bucket *string) 
 	out := q.Clone()
 	_, stale := s.stale[key]
 	s.mu.Unlock()
-	s.persist(key, out)
+	s.persistForce(key, out)
 	release()
 	s.emitQuota(host, key, out, stale)
 	return true
@@ -530,7 +549,7 @@ func (s *Store) SetErrorReason(host, base, reason string, fence *Fence) bool {
 	out := q.Clone()
 	_, stale := s.stale[key]
 	s.mu.Unlock()
-	s.persist(key, out)
+	s.persistForce(key, out)
 	release()
 	s.emitQuota(host, key, out, stale)
 	return true

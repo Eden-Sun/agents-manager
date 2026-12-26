@@ -89,6 +89,22 @@ func (h *fakeHerdr) WorkspaceCreate(cwd, label string, env any) (herdr.Workspace
 	return herdr.WorkspaceInfo{WorkspaceID: ws}, h.newTab(ws), nil
 }
 
+func (h *fakeHerdr) WorkspaceClose(ws string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.record("workspace.close", map[string]any{"workspace_id": ws}); err != nil {
+		return err
+	}
+	kept := h.tabs[:0]
+	for _, t := range h.tabs {
+		if t.ws != ws {
+			kept = append(kept, t)
+		}
+	}
+	h.tabs = kept
+	return nil
+}
+
 func (h *fakeHerdr) TabCreate(ws, cwd, label string, env any) (herdr.PaneInfo, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

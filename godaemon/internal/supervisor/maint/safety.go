@@ -17,9 +17,10 @@ func jsonUnmarshal(raw string, v any) error {
 }
 
 type Escalation struct {
-	ApprovalID string
-	WaitedSecs int64
-	Escalated  bool
+	ApprovalID  string
+	WaitedSecs  int64
+	Escalated   bool
+	PhoneBlocks bool
 }
 
 func (d Deps) EscalationFor(ctx context.Context, approvalID *string) (*Escalation, error) {
@@ -52,8 +53,9 @@ func (d Deps) EscalationFor(ctx context.Context, approvalID *string) (*Escalatio
 	}
 	waited := WaitedSecs(since, now)
 	byUser := d.Account != nil && d.Account.DeployUserEscalated(found.ID)
-	escalated := byUser || waited >= EscalateAfterSecs() || BehindEscalates(d.codeCommits(ctx))
-	return &Escalation{ApprovalID: found.ID, WaitedSecs: waited, Escalated: escalated}, nil
+	auto := d.PhoneInUse != nil && found.DecidedBy != nil && *found.DecidedBy == DaemonSwapActor
+	escalated := byUser || auto || waited >= EscalateAfterSecs() || BehindEscalates(d.codeCommits(ctx))
+	return &Escalation{ApprovalID: found.ID, WaitedSecs: waited, Escalated: escalated, PhoneBlocks: auto && !byUser && d.PhoneInUse()}, nil
 }
 
 var behind struct {
@@ -228,6 +230,7 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 	}
 	escalated := esc != nil && esc.Escalated
 	allowCall := esc != nil && d.Account != nil && d.Account.DeployUserInterruptCall(esc.ApprovalID)
+	phoneBlocks := esc != nil && esc.PhoneBlocks
 	callBlocks := len(calls) > 0 && !allowCall
 	strict := len(working) == 0 && len(inFlight) == 0 && len(unreadableList) == 0 && !typing && !callBlocks
 	relaxed := escalated && len(delivering) == 0 && len(unreadableList) == 0 && heldByOthers == 0 && !callBlocks
@@ -238,9 +241,10 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 		}
 	}
 	out := map[string]any{
-		"safe":                     strict || relaxed,
+		"safe":                     (strict || relaxed) && !phoneBlocks,
 		"escalated":                escalated,
 		"call_interrupt_allowed":   allowCall,
+		"phone_blocks":             phoneBlocks,
 		"waited_secs":              nil,
 		"escalation_approval_id":   nil,
 		"escalate_after_secs":      EscalateAfterSecs(),

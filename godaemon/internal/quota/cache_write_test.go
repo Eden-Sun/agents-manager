@@ -299,3 +299,51 @@ func TestACallThatClearsNothingHasNoSideEffects(t *testing.T) {
 		check(t, !ok, c.base+" 不寫 cleared_at")
 	}
 }
+
+func TestClearedLimitHitPersistsEvenWhenCacheRowHasNewerTimestamp(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		base  string
+		clear func(s *Store, base string)
+	}{
+		{
+			name: "ClearLimitHit",
+			base: "grok:clear-newer-cache",
+			clear: func(s *Store, base string) {
+				s.ClearLimitHit(LocalHost, base)
+			},
+		},
+		{
+			name: "ClearLimitHitIfOlderThan",
+			base: "grok:clear-older-newer-cache",
+			clear: func(s *Store, base string) {
+				if !s.ClearLimitHitIfOlderThan(LocalHost, base, utc(t, "2026-10-21T00:10:00Z")) {
+					t.Fatal("expected ClearLimitHitIfOlderThan to clear")
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			s := e.s
+			older := withHit("2026-10-20T00:17:11.000Z")
+			older.UpdatedAt = "2026-10-20T00:17:11.000Z"
+			key := seedQuota(e, tc.base, older)
+
+			newerOnDisk := older.Clone()
+			newerOnDisk.UpdatedAt = "2026-10-20T00:25:00.000Z"
+			if err := s.cache.Save(t.Context(), key, mustMarshal(t, newerOnDisk), newerOnDisk.UpdatedAt); err != nil {
+				t.Fatal(err)
+			}
+
+			tc.clear(s, tc.base)
+			check(t, dbLimitHit(t, e.db, key) == nil, "cleared limit hit must be persisted even when cache row has newer updated_at")
+
+			s.mu.Lock()
+			delete(s.quotas, key)
+			s.mu.Unlock()
+			equal(t, e.loadCache(t, s), 1, "reload cache")
+			check(t, e.get(t, key).LimitHit == nil, "cleared limit hit must not return after restart")
+		})
+	}
+}

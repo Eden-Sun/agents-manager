@@ -99,6 +99,7 @@ func wireSupervisor(c *core) error {
 			ActiveVoiceCall: func() (string, bool) {
 				return c.calls.ActiveCall()
 			},
+			PhoneInUse:               c.phone.Blocks,
 			Typing:                   lazyTypingView{c},
 			ReleaseTriageHealthProbe: c.triageHealthProbe,
 			DueActionsSnapshot:       c.dueActionsSnapshot,

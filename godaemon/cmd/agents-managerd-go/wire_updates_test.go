@@ -203,6 +203,31 @@ func TestLivesweepSharesTheCompactionLedgerWithTheHooks(t *testing.T) {
 	}
 }
 
+func TestARoundForgetsEndedAgyCompactions(t *testing.T) {
+	c := sweepCore(t, "")
+	ctx := testCtx(t)
+	seed := `{"context_window":{"context_window_size":1000000,"used_percentage":40}}`
+	screen := "12 steps summarized · context 404.9k → ~23.0k (3.3k summary)\n"
+	for _, run := range []string{"r1", "gone"} {
+		if _, ok := c.lcObs.agyCompactions.Update(run, &seed, screen, 1_048_576); !ok {
+			t.Fatalf("compaction must apply for %s", run)
+		}
+	}
+	c.events.runtime.updates.Round(ctx)
+	if _, ok := c.lcObs.agyCompactions.PreCompactTokens("gone"); ok {
+		t.Error("ended run must be pruned from agy compactions")
+	}
+	if _, ok := c.lcObs.agyCompactions.PreCompactTokens("r1"); !ok {
+		t.Error("active run must remain in agy compactions")
+	}
+	if _, ok := c.lcObs.agyCompactions.Update("gone", &seed, screen, 1_048_576); !ok {
+		t.Error("pruned run must be cleared from applied compactions")
+	}
+	if _, ok := c.lcObs.agyCompactions.Update("r1", &seed, screen, 1_048_576); ok {
+		t.Error("active run must remain marked applied")
+	}
+}
+
 func TestTheFourUpdateLoopsAreKnownAndRestartable(t *testing.T) {
 	c := shadowCore(t, nil)
 	c.events.runtime = nil

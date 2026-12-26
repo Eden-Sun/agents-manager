@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/swapwindow"
 )
 
@@ -24,6 +25,8 @@ const (
 	whyCall                        = "call"
 	whyUnreadable                  = "unreadable"
 	whyLease                       = "lease"
+	whyPhone                       = "phone"
+	phoneBlockerName               = "手機"
 	unknownBlocker                 = "?"
 	noBlockers                     = "（沒有回報擋住的人）"
 	userEscalatedSummary           = "使用者已按「現在換版」，working 不再擋"
@@ -91,6 +94,7 @@ type Wait struct {
 	Rev             uint32            `json:"rev"`
 	EndedAt         *string           `json:"ended_at"`
 	SwapAnnouncedAt map[string]string `json:"swap_announced_at" serde:"default"`
+	PhoneUntil      *string           `json:"phone_until,omitempty" serde:"default"`
 }
 
 func (w *Wait) clone() Wait {
@@ -99,6 +103,19 @@ func (w *Wait) clone() Wait {
 	out.PendingEvents = slices.Clone(w.PendingEvents)
 	out.SwapAnnouncedAt = maps.Clone(w.SwapAnnouncedAt)
 	return out
+}
+
+func (w *Wait) phoneBlocks() bool {
+	return slices.ContainsFunc(w.Blockers, func(b Blocker) bool { return b.Why == whyPhone })
+}
+
+func (w *Wait) visible() bool { return w.NotifiedAt != nil || w.PhoneUntil != nil }
+
+func (w *Wait) noticeSince() string {
+	if w.PhoneUntil != nil && store.CmpTS(*w.PhoneUntil, w.Since) > 0 {
+		return *w.PhoneUntil
+	}
+	return w.Since
 }
 
 type announcement int
@@ -111,11 +128,12 @@ const (
 	announceSwapping
 	announceDone
 	announceAbandoned
+	announceQuiet
 )
 
 func evaluate(w *Wait, transition announcement, now string) announcement {
 	if w.NotifiedAt == nil {
-		if w.Phase == PhaseWaiting && maint.WaitedSecs(w.Since, now) >= NotifyAfterSecs {
+		if w.Phase == PhaseWaiting && !w.phoneBlocks() && maint.WaitedSecs(w.noticeSince(), now) >= NotifyAfterSecs {
 			w.NotifiedAt = &now
 			w.Rev++
 			w.PendingFirst = &PendingFirst{Rev: w.Rev, Payload: map[string]any{

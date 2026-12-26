@@ -82,6 +82,11 @@ test('右側預覽可切換 iPad 直向／橫向並記住於 localStorage，縮�
   await mount(<MobilePreview />)
 
   const aside = () => document.querySelector<HTMLElement>('.mobile-preview')!
+  const toggle = document.querySelector<HTMLButtonElement>(".mp-keyboard-toggle")!
+  assert.equal(toggle.getAttribute("aria-pressed"), "true")
+  await click(toggle)
+  assert.equal(localStorage.getItem("am.mobilePreview.keyboard"), "0")
+  assert.equal(document.querySelector(".mp-frame")?.getAttribute("data-keyboard"), "off")
   assert.equal(aside().dataset.device, 'phone')
 
   const buttons = [...document.querySelectorAll<HTMLButtonElement>('.mp-dev-btn')]

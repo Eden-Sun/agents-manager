@@ -702,10 +702,12 @@ func (d *Deps) sendChildNotice(ctx context.Context, c *cdChildRow, st cdStateRow
 			var err error
 			run, err = db.ActiveRun(ctx, q, c.Parent)
 			return err
-		}); err != nil || run == nil {
+		}); err != nil {
 			return err
 		}
-		slog.Warn("child notice attempt failed", "child", c.Name, "error", perr)
+		if run != nil {
+			slog.Warn("child notice attempt failed", "child", c.Name, "error", perr)
+		}
 	}
 	if d.Clock == nil {
 		return errClockMissing

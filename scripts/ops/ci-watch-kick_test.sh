@@ -25,6 +25,7 @@ for a in "$@"; do
 done
 case "$*" in
   *" assign "*)
+    [ -n "${STUB_ASSIGN_SLEEP:-}" ] && sleep "$STUB_ASSIGN_SLEEP"
     [ -n "${STUB_ASSIGN_FAIL:-}" ] && exit 1
     for i in $(seq 1 $#); do
       eval "a=\${$i}"
@@ -679,6 +680,49 @@ PY
 mk_log 1 "tests::old_red"
 bash "$SCRIPT"
 equals "actions：較新的 run 綠、舊的 run 晚寫入紅：不開票" "$(creates)" "0"
+teardown
+
+setup
+mk_runs 5:failure 4:success
+mk_log 5 mod::a
+mkdir -p "$ROOT/racebin" "$AGM_DIR/ci-watch.lock"
+echo '999999 1' > "$AGM_DIR/ci-watch.lock/owner"
+cat > "$ROOT/racebin/rm" <<'STUB'
+#!/bin/bash
+is_lock=0
+for arg in "$@"; do [ "$arg" = "$AGM_DIR/ci-watch.lock" ] && is_lock=1; done
+if [ "$is_lock" = 1 ] && [ "${RACE_ROLE:-}" = a ] && [ ! -e "$AGM_DIR/race-a-entered" ]; then
+  : > "$AGM_DIR/race-a-entered"
+  _w=0
+  while [ ! -e "$AGM_DIR/race-b-entered" ] && [ ! -e "$AGM_DIR/race-b-done" ] && [ "$_w" -lt 500 ]; do
+    sleep 0.02; _w=$((_w + 1))
+  done
+elif [ "$is_lock" = 1 ] && [ "${RACE_ROLE:-}" = b ] && [ ! -e "$AGM_DIR/race-b-entered" ]; then
+  : > "$AGM_DIR/race-b-entered"
+  _w=0
+  while { [ ! -s "$AGM_DIR/ci-watch.lock/owner" ] || grep -q '^999999 ' "$AGM_DIR/ci-watch.lock/owner"; } && [ "$_w" -lt 500 ]; do
+    sleep 0.02; _w=$((_w + 1))
+  done
+fi
+exec /bin/rm "$@"
+STUB
+chmod +x "$ROOT/racebin/rm"
+_saved_rm=$(declare -f rm 2>/dev/null || true)
+export ROOT
+rm() { "$ROOT/racebin/rm" "$@"; }
+export -f rm
+RACE_ROLE=a AGM_EXTRA_PATH="$ROOT/racebin" AGM_LOCK_STALE_SECS=0 STUB_ASSIGN_SLEEP=1 bash "$SCRIPT" >/dev/null 2>&1 &
+RACE_A=$!
+_w=0
+while [ ! -e "$AGM_DIR/race-a-entered" ] && [ "$_w" -lt 500 ]; do sleep 0.02; _w=$((_w + 1)); done
+( RACE_ROLE=b AGM_EXTRA_PATH="$ROOT/racebin" AGM_LOCK_STALE_SECS=0 STUB_ASSIGN_SLEEP=1 bash "$SCRIPT" >/dev/null 2>&1
+  : > "$AGM_DIR/race-b-done" ) &
+RACE_B=$!
+wait "$RACE_A"; wait "$RACE_B"
+unset -f rm
+if [ -n "$_saved_rm" ]; then eval "$_saved_rm"; export -f rm; fi
+equals "race-a 進過 rm 回收流程" "$([ -e "$AGM_DIR/race-a-entered" ] && echo 1 || echo 0)" "1"
+equals "兩輪同時回收 stale lock 只派一次" "$(assigns)" "1"
 teardown
 
 echo "$PASS passed, $FAIL failed"

@@ -23,6 +23,7 @@ echo "pane-gc called" >> "$FIX/kills.log"' > "$ROOT/agm/bin/pane-gc.sh"
   echo "TASK-BODY-MARKER" > "$ROOT/agm/browser-gc-task.md"
   cat > "$ROOT/agm/bin/agm" <<'STUB'
 #!/bin/bash
+[ -n "${STUB_AGM_SLEEP:-}" ] && sleep "$STUB_AGM_SLEEP"
 echo "$*" >> "$FIX/agm.log"
 case "$*" in
   *" state"*) printf '{"bots":[{"id":"01M248GA4H1TAHJCZRKVR73S3C","run":%s}]}' "$(cat "$FIX/agm-state" 2>/dev/null || echo '{"state":"running"}')" ;;
@@ -287,6 +288,50 @@ chrome 1302 1 "10:00" 9802 "$spaced"
 run >/dev/null
 check  "孤兒含空白 profile：行程照收" "reap headless pid 1302" "$LOG"
 exists "截斷成 am-my 不能誤刪同前綴的目錄" "$bare"
+teardown
+
+setup
+mkdir -p "$ROOT/agm/browser-gc.lock"
+echo '999999 1' > "$ROOT/agm/browser-gc.lock/owner"
+cat > "$ROOT/fakebin/rm" <<'STUB'
+#!/bin/bash
+is_lock=0
+for arg in "$@"; do [ "$arg" = "$RACE_LOCK" ] && is_lock=1; done
+if [ "$is_lock" = 1 ] && [ "${RACE_ROLE:-}" = a ] && [ ! -e "$RACE_DIR/race-a-entered" ]; then
+  : > "$RACE_DIR/race-a-entered"
+  _w=0
+  while [ ! -e "$RACE_DIR/race-b-entered" ] && [ ! -e "$RACE_DIR/race-b-done" ] && [ "$_w" -lt 500 ]; do
+    sleep 0.02; _w=$((_w + 1))
+  done
+elif [ "$is_lock" = 1 ] && [ "${RACE_ROLE:-}" = b ] && [ ! -e "$RACE_DIR/race-b-entered" ]; then
+  : > "$RACE_DIR/race-b-entered"
+  _w=0
+  while { [ ! -s "$RACE_LOCK/owner" ] || grep -q '^999999 ' "$RACE_LOCK/owner"; } && [ "$_w" -lt 500 ]; do
+    sleep 0.02; _w=$((_w + 1))
+  done
+fi
+exec /bin/rm "$@"
+STUB
+chmod +x "$ROOT/fakebin/rm"
+mkdir -p "$ROOT/race-zdot"
+cat > "$ROOT/race-zdot/.zshenv" <<'ZENV'
+[ -n "${ORIG_ZDOTDIR:-}" ] && [ -f "$ORIG_ZDOTDIR/.zshenv" ] && . "$ORIG_ZDOTDIR/.zshenv"
+rm() { "$RACE_RM" "$@"; }
+ZENV
+ORIG_ZDOTDIR="${ZDOTDIR:-}" ZDOTDIR="$ROOT/race-zdot" RACE_RM="$ROOT/fakebin/rm" \
+  RACE_DIR="$ROOT/agm" RACE_LOCK="$ROOT/agm/browser-gc.lock" RACE_ROLE=a AGM_LOCK_STALE_SECS=0 STUB_AGM_SLEEP=1 \
+  PATH="$ROOT/fakebin:$PATH" zsh "$ROOT/agm/bin/browser-gc-kick.sh" >/dev/null 2>&1 &
+RACE_A=$!
+_w=0
+while [ ! -e "$ROOT/agm/race-a-entered" ] && [ "$_w" -lt 500 ]; do sleep 0.02; _w=$((_w + 1)); done
+( ORIG_ZDOTDIR="${ZDOTDIR:-}" ZDOTDIR="$ROOT/race-zdot" RACE_RM="$ROOT/fakebin/rm" \
+    RACE_DIR="$ROOT/agm" RACE_LOCK="$ROOT/agm/browser-gc.lock" RACE_ROLE=b AGM_LOCK_STALE_SECS=0 STUB_AGM_SLEEP=1 \
+    PATH="$ROOT/fakebin:$PATH" zsh "$ROOT/agm/bin/browser-gc-kick.sh" >/dev/null 2>&1
+  : > "$ROOT/agm/race-b-done" ) &
+RACE_B=$!
+wait "$RACE_A"; wait "$RACE_B"
+exists "race-a 進過 rm 回收流程" "$ROOT/agm/race-a-entered"
+equals "兩輪同時回收 stale lock 只派一次" "$(grep -c ' assign ' "$FIX/agm.log" | tr -d ' ')" "1"
 teardown
 
 echo "$PASS passed, $FAIL failed"

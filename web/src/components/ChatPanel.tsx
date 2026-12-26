@@ -1,4 +1,5 @@
 import { turboApplies } from '../lib/turbo'
+import { SidebarMenuButton } from './SidebarMenuButton'
 import { TurboPill } from './TurboMarks'
 import { SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
 import { QueuedNoticeBell, QueuedNoticeList } from './QueuedNoticeBell'
@@ -1659,15 +1660,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
     return (
       <>
         <div className="main-head">
-          <button
-            type="button"
-            className="btn menu-btn icon-tip"
-            onClick={onOpenSidebar}
-            aria-label={t('開啟側邊欄')}
-            data-tip={t('開啟側邊欄')}
-          >
-            ☰
-          </button>
+          <SidebarMenuButton onClick={onOpenSidebar} />
           <span className="main-status">{t('未選擇 Bot')}</span>
           <span className="spacer" />
           <QuotaStrip />
@@ -1697,15 +1690,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   return (
     <>
       <div className="main-head bot-head">
-        <button
-          type="button"
-          className="btn menu-btn icon-tip"
-          onClick={onOpenSidebar}
-          aria-label={t('開啟側邊欄')}
-          data-tip={t('開啟側邊欄')}
-        >
-          ☰
-        </button>
+        <SidebarMenuButton onClick={onOpenSidebar} />
         <div className="main-title">
           <div className="main-title-row">
             <StatusLamp lamp={lamp} background={bgJobs} showBackground={bot.kind === 'agy'} kids={kidsRunning} />

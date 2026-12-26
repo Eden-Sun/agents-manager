@@ -96,15 +96,15 @@ func DeleteLocal(dataDir, botID, requested string) bool {
 
 func deleteWith(dataDir, botID, requested string, beforeCapture func()) bool {
 	parts, ok := DeletablePath(dataDir, botID, requested)
-	return ok && deleteIn(dataDir, []string{"outbox", botID}, parts, true, beforeCapture) == nil
+	return ok && deleteIn(dataDir, []string{"outbox", botID}, parts, true, beforeCapture, nil) == nil
 }
 
 func DeleteFromOutbox(dataDir, botID string, parts []string) error {
-	return deleteIn(dataDir, []string{"outbox", botID}, parts, true, func() {})
+	return deleteIn(dataDir, []string{"outbox", botID}, parts, true, func() {}, nil)
 }
 
 func DeleteAttachment(dataDir, botID, name string) error {
-	return deleteIn(dataDir, []string{"attachments", botID}, []string{name}, false, func() {})
+	return deleteIn(dataDir, []string{"attachments", botID}, []string{name}, false, func() {}, nil)
 }
 
 func deleteFailure(err error) error {
@@ -117,7 +117,7 @@ func deleteFailure(err error) error {
 	return err
 }
 
-func deleteIn(dataDir string, prefix, parts []string, checkHead bool, beforeCapture func()) error {
+func deleteIn(dataDir string, prefix, parts []string, checkHead bool, beforeCapture, beforeRestore func()) error {
 	if !deleteSupported {
 		return errors.ErrUnsupported
 	}
@@ -172,7 +172,7 @@ func deleteIn(dataDir string, prefix, parts []string, checkHead bool, beforeCapt
 			return ErrInvalid
 		}
 	}
-	if err := captureRemove(parent, name, file, beforeCapture); err != nil {
+	if err := captureRemove(parent, name, file, beforeCapture, beforeRestore); err != nil {
 		return err
 	}
 	for i := len(parts) - 2; i >= 0; i-- {
@@ -183,7 +183,7 @@ func deleteIn(dataDir string, prefix, parts []string, checkHead bool, beforeCapt
 	return nil
 }
 
-func captureRemove(parent *os.File, name string, file *os.File, beforeCapture func()) error {
+func captureRemove(parent *os.File, name string, file *os.File, beforeCapture, beforeRestore func()) error {
 	var expected unix.Stat_t
 	if err := unix.Fstat(fsbound.FdOf(file), &expected); err != nil {
 		return deleteFailure(err)
@@ -218,7 +218,13 @@ func captureRemove(parent *os.File, name string, file *os.File, beforeCapture fu
 		}
 		result = deleteFailure(err)
 	}
+	if beforeRestore != nil {
+		beforeRestore()
+	}
 	if err := renameNoReplace(quarantine, captured, parent, name); err != nil {
+		if errors.Is(err, unix.EEXIST) && fsbound.UnlinkIn(quarantine, captured) == nil {
+			return result
+		}
 		return deleteFailure(err)
 	}
 	return result

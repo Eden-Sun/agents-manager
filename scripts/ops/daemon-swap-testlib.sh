@@ -123,7 +123,7 @@ setup() {
   export STUB_RECHECK_CALL="" STUB_RECHECK_CALL_ALLOWED="" STUB_ACQUIRE_BLOCKERS=""
   unset STUB_SUPERVISOR_BEFORE STUB_QUOTA_RESET_AT STUB_DESIRED_BEFORE STUB_DESIRED STUB_CONFIGURED SWAP_SKIP_SUPERVISOR STUB_PID_AFTER_SOAK STUB_HEALTH_OK_CALLS
   export SWAP_SETTLE_SECS=0
-  export STUB_RELEASE_FAIL=""
+  export STUB_RELEASE_FAIL="" STUB_PHONE="" STUB_RECHECK_PHONE=""
   export STUB_RENEW_FAIL=""
   export STUB_NAMES_BEFORE='["a","b"]' STUB_NAMES_AFTER='["a","b"]'
   export STUB_RESTART_HELD=false
@@ -164,12 +164,12 @@ case "$sub:$op" in
                    ur=""; [ -n "${STUB_RECHECK_UNREADABLE:-}" ] && ur="{\"bot_id\":\"id-$STUB_RECHECK_UNREADABLE\",\"name\":\"$STUB_RECHECK_UNREADABLE\"}"
                    hl='{"resource":"restart","owner":"bot-me","own":true,"fence":9}'
                    [ -n "${STUB_RECHECK_OTHER_LEASE:-}" ] && hl="$hl,{\"resource\":\"rebuild\",\"owner\":\"$STUB_RECHECK_OTHER_LEASE\",\"own\":false,\"fence\":3}"
-                   safe=false
-                   if [ -z "$dl" ] && [ -z "$ur" ] && [ -z "${STUB_RECHECK_OTHER_LEASE:-}" ] && { [ -z "$cl" ] || [ "$ca" = true ]; } && { [ -z "$wk" ] || [ "$esc" = true ]; }; then safe=true; fi
+                   safe=false; ph=false; [ -n "${STUB_RECHECK_PHONE:-}" ] && ph=true
+                   if [ -z "$dl" ] && [ -z "$ur" ] && [ -z "${STUB_RECHECK_OTHER_LEASE:-}" ] && { [ -z "$cl" ] || [ "$ca" = true ]; } && [ "$ph" = false ] && { [ -z "$wk" ] || [ "$esc" = true ]; }; then safe=true; fi
                    if [ -n "${STUB_RECHECK_NO_FIELDS:-}" ]; then
                      printf '{"safe":%s,"escalated":%s,"working":[%s],"delivering":[%s],"in_flight":[%s]}' "$safe" "$esc" "$wk" "$dl" "$fl"
                    else
-                     printf '{"safe":%s,"escalated":%s,"call_interrupt_allowed":%s,"working":[%s],"delivering":[%s],"calls":[%s],"unreadable":[%s],"held_leases":[%s],"in_flight":[%s]}' "$safe" "$esc" "$ca" "$wk" "$dl" "$cl" "$ur" "$hl" "$fl"
+                     printf '{"safe":%s,"escalated":%s,"call_interrupt_allowed":%s,"phone_blocks":%s,"working":[%s],"delivering":[%s],"calls":[%s],"unreadable":[%s],"held_leases":[%s],"in_flight":[%s]}' "$safe" "$esc" "$ca" "$ph" "$wk" "$dl" "$cl" "$ur" "$hl" "$fl"
                    fi
                  else
                    printf '{"safe":%s,"working":[],"delivering":[],"calls":[],"in_flight":[%s]}' "$STUB_SAFE" "$fl"
@@ -221,6 +221,16 @@ STUB
 
   cat > "$ROOT/bin/window" <<'STUB'
 #!/bin/bash
+phone='{"error":"http_error","status":409,"detail":{"error":"conflict","reason":"not_idle","safety":{"escalated":true,"phone_blocks":true,"working":[{"name":"busy-bot"}]}}}'
+if [ "${3:-}" = preflight ]; then
+  echo "window preflight" >> "$AGM_DIR/calls.log"
+  case "${STUB_PHONE:-}" in
+    before) printf '%s' "$phone" ;;
+    old-daemon) printf 'Failed to deserialize the JSON body into the target type: unknown field `preflight`' ;;
+    *) printf '{"preflight":true,"ready":true}' ;;
+  esac
+  exit 0
+fi
 echo "lease acquire restart --owner $1 --commit $2" >> "$AGM_DIR/calls.log"
 [ -z "${STUB_ACQUIRE_WRITES_DB:-}" ] || printf 'old-daemon-late-write\n' >> "$DAEMON_DB"
 # 自測回合還在飛就拿不到窗口（跟正式 daemon 一樣：in_flight 擋，working 名單是空的）。
@@ -231,6 +241,7 @@ if [ "${STUB_PROBE_INFLIGHT_TIMES:-0}" -ge "$safeties" ] && [ "${STUB_PROBE_INFL
   exit 0
 fi
 tries=$(grep -c "lease acquire restart" "$AGM_DIR/calls.log" 2>/dev/null); tries=${tries:-0}
+[ "${STUB_PHONE:-}" != window ] || { printf '%s' "$phone"; exit 0; }
 if [ "${STUB_ACQUIRE_FAIL_TIMES:-0}" -ge "$tries" ] && [ "${STUB_ACQUIRE_FAIL_TIMES:-0}" -gt 0 ]; then
   if [ -n "${STUB_ACQUIRE_BLOCKERS:-}" ]; then
     printf '{"error":"http_error","status":409,"detail":{"error":"conflict","reason":"not_idle","safety":%s}}' "$STUB_ACQUIRE_BLOCKERS"

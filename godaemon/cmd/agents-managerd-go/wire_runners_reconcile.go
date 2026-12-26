@@ -632,13 +632,11 @@ func wireRunnersReconcile(c *core) error {
 	c.hosts.conns.peers.Autostart = func(ctx context.Context, host string, reconciled bool) {
 		c.run.reconcile.runner.AutostartAfterReconcile(ctx, host, reconciled)
 	}
-	c.onShutdown = append(c.onShutdown, func() {
-		c.run.reconcile.runner.Close()
-		c.run.reconcile.reviver.Wait()
-		c.run.reconcile.restart.Close()
-		c.run.reconcile.deletes.Close()
-		c.run.reconcile.promote.Close()
-	})
+	c.addDrain("reconcile-runner", func() { c.run.reconcile.runner.Close() })
+	c.addDrain("autostart-reviver", func() { c.run.reconcile.reviver.Wait() })
+	c.addDrain("reconcile-restart", func() { c.run.reconcile.restart.Close() })
+	c.addDrain("reconcile-deletes", func() { c.run.reconcile.deletes.Close() })
+	c.addDrain("reconcile-promote", func() { c.run.reconcile.promote.Close() })
 
 	reconciled := false
 	c.recover = append(c.recover,

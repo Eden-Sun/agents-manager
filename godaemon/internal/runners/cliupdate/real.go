@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -62,7 +61,7 @@ func NewReal(exec ports.HostExecPort, resolver HostResolver, connected func(host
 }
 
 func (r *Real) run(ctx context.Context, fence ports.HostFence, script string, timeout time.Duration) (ports.ExecResult, error) {
-	return r.exec.Exec(ports.WithExecOutputLimit(ports.WithExecBudget(ctx, timeout), math.MaxInt64), fence, script, nil)
+	return r.exec.Exec(ports.WithExecBudget(ctx, timeout), fence, script, nil)
 }
 
 func exitStatus(code int) string {

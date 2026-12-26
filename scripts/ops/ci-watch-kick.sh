@@ -44,11 +44,33 @@ command -v gh >/dev/null 2>&1 || { alert missing_dependency "找不到 gh（PATH
 [ -d "$REPO" ] || { log "找不到 ${REPO}，跳過"; exit 0; }
 
 LOCK="$DIR/ci-watch.lock"
+LOCK_GUARD="$DIR/ci-watch.lock.guard"
 LOCK_STALE_SECS=${AGM_LOCK_STALE_SECS:-120}
 LOCK_HUNG_SECS=${AGM_LOCK_HUNG_SECS:-3600}
 WORK=""
 cleanup() { rm -rf "$LOCK" 2>/dev/null || true; [ -n "$WORK" ] && rm -rf "$WORK" 2>/dev/null; true; }
 take_lock() { mkdir "$LOCK" 2>/dev/null && { echo "$$ $(date +%s)" > "$LOCK/owner"; trap cleanup EXIT; return 0; }; return 1; }
+_guard_rc=0
+acquire_guard || _guard_rc=$?
+if [ "$_guard_rc" -eq 1 ]; then
+  _pid=$(cut -d' ' -f1 "$LOCK/owner" 2>/dev/null)
+  _age=$(lock_age)
+  if [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null && ps -o command= -p "$_pid" 2>/dev/null | grep -q 'ci-watch-kick'; then
+    if [ "$_age" -ge "$LOCK_HUNG_SECS" ]; then
+      alert runner_hung "上一輪（pid ${_pid}）已經跑了 ${_age} 秒還沒結束，main CI 盯哨停住。請確認它在做什麼，必要時結束它並移除 ${LOCK}"
+    else
+      log "盯哨已有執行者（pid ${_pid}，${_age} 秒），這輪跳過"
+    fi
+  elif [ "$_age" -ge "$LOCK_HUNG_SECS" ]; then
+    alert runner_hung "main CI 盯哨持有 OS lock 已 ${_age} 秒，但鎖的 owner（${_pid:-未知}）無法驗證；停住。請確認後必要時結束行程並移除 ${LOCK}"
+  else
+    log "盯哨已有執行者持有鎖（${_age} 秒），這輪跳過"
+  fi
+  exit 0
+elif [ "$_guard_rc" -ne 0 ]; then
+  alert lock_unavailable "無法建立或取得盯哨鎖（${LOCK_GUARD}），本輪跳過"
+  exit 0
+fi
 if ! take_lock; then
   _pid=$(cut -d' ' -f1 "$LOCK/owner" 2>/dev/null)
   _age=$(lock_age)

@@ -15,10 +15,32 @@ log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 echo "== $(date '+%F %T') kick" >> "$LOG"
 
 LOCK="$DIR/browser-gc.lock"
+LOCK_GUARD="$DIR/browser-gc.lock.guard"
 LOCK_STALE_SECS=${AGM_LOCK_STALE_SECS:-120}
 LOCK_HUNG_SECS=${AGM_LOCK_HUNG_SECS:-3600}
 cleanup() { rm -rf "$LOCK" 2>/dev/null || true; true; }
 take_lock() { mkdir "$LOCK" 2>/dev/null && { echo "$$ $(date +%s)" > "$LOCK/owner"; trap cleanup EXIT; return 0; }; return 1; }
+_guard_rc=0
+acquire_guard || _guard_rc=$?
+if [ "$_guard_rc" -eq 1 ]; then
+  _pid=$(cut -d' ' -f1 "$LOCK/owner" 2>/dev/null)
+  _age=$(lock_age)
+  if [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null && ps -o command= -p "$_pid" 2>/dev/null | grep -q 'browser-gc-kick'; then
+    if [ "$_age" -ge "$LOCK_HUNG_SECS" ]; then
+      log "WARN: 上一輪（pid ${_pid}）已經跑了 ${_age} 秒還沒結束，瀏覽器清理停住；必要時結束它並移除 ${LOCK}"
+    else
+      log "已有執行者（pid ${_pid}，${_age} 秒），這輪跳過"
+    fi
+  elif [ "$_age" -ge "$LOCK_HUNG_SECS" ]; then
+    log "WARN: 瀏覽器清理持有 OS lock 已 ${_age} 秒，但鎖的 owner（${_pid:-未知}）無法驗證；必要時結束行程並移除 ${LOCK}"
+  else
+    log "已有執行者持有鎖（${_age} 秒），這輪跳過"
+  fi
+  exit 0
+elif [ "$_guard_rc" -ne 0 ]; then
+  log "WARN: 無法建立或取得鎖（${LOCK_GUARD}），這輪跳過"
+  exit 0
+fi
 if ! take_lock; then
   _pid=$(cut -d' ' -f1 "$LOCK/owner" 2>/dev/null)
   _age=$(lock_age)

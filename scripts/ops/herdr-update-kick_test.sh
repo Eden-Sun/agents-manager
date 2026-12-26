@@ -29,6 +29,7 @@ for i in $(seq 1 $#); do
   eval "a=\${$i}"
   case "$a" in --text-file) eval "f=\${$((i+1))}"; cat "$f" >> "$AGM_DIR/assign-body.txt" ;; esac
 done
+[ -n "${STUB_ASSIGN_SLEEP:-}" ] && sleep "$STUB_ASSIGN_SLEEP"
 [ -n "${STUB_ASSIGN_FAIL:-}" ] && exit 1
 # 同一個 request id 已經被更新框的「請 AGM 解析」用掉（正文不同）：daemon 回 409，agm 把錯誤 JSON 印到 stderr、exit 4。
 if [ -n "${STUB_ASSIGN_409:-}" ]; then
@@ -488,6 +489,47 @@ cp "$AM_BINARY" "$AGM_REPO/target/release/agents-managerd-go"
 unset AM_BINARY
 bash "$SCRIPT"
 check "沒設 AM_BINARY 時用 repo 裡的 Go binary" "已派 AGM 解析" "$AGM_DIR/herdr-update.log"
+teardown
+
+setup
+mkdir -p "$ROOT/racebin" "$AGM_DIR/herdr-update.lock"
+echo '999999 1' > "$AGM_DIR/herdr-update.lock/owner"
+cat > "$ROOT/racebin/rm" <<'STUB'
+#!/bin/bash
+is_lock=0
+for arg in "$@"; do [ "$arg" = "$AGM_DIR/herdr-update.lock" ] && is_lock=1; done
+if [ "$is_lock" = 1 ] && [ "${RACE_ROLE:-}" = a ] && [ ! -e "$AGM_DIR/race-a-entered" ]; then
+  : > "$AGM_DIR/race-a-entered"
+  _w=0
+  while [ ! -e "$AGM_DIR/race-b-entered" ] && [ ! -e "$AGM_DIR/race-b-done" ] && [ "$_w" -lt 500 ]; do
+    sleep 0.02; _w=$((_w + 1))
+  done
+elif [ "$is_lock" = 1 ] && [ "${RACE_ROLE:-}" = b ] && [ ! -e "$AGM_DIR/race-b-entered" ]; then
+  : > "$AGM_DIR/race-b-entered"
+  _w=0
+  while { [ ! -s "$AGM_DIR/herdr-update.lock/owner" ] || grep -q '^999999 ' "$AGM_DIR/herdr-update.lock/owner"; } && [ "$_w" -lt 500 ]; do
+    sleep 0.02; _w=$((_w + 1))
+  done
+fi
+exec /bin/rm "$@"
+STUB
+chmod +x "$ROOT/racebin/rm"
+_saved_rm=$(declare -f rm 2>/dev/null || true)
+export ROOT
+rm() { "$ROOT/racebin/rm" "$@"; }
+export -f rm
+RACE_ROLE=a AGM_EXTRA_PATH="$ROOT/racebin:$ROOT/stubbin" AGM_LOCK_STALE_SECS=0 STUB_ASSIGN_SLEEP=1 bash "$SCRIPT" >/dev/null 2>&1 &
+RACE_A=$!
+_w=0
+while [ ! -e "$AGM_DIR/race-a-entered" ] && [ "$_w" -lt 500 ]; do sleep 0.02; _w=$((_w + 1)); done
+( RACE_ROLE=b AGM_EXTRA_PATH="$ROOT/racebin:$ROOT/stubbin" AGM_LOCK_STALE_SECS=0 STUB_ASSIGN_SLEEP=1 bash "$SCRIPT" >/dev/null 2>&1
+  : > "$AGM_DIR/race-b-done" ) &
+RACE_B=$!
+wait "$RACE_A"; wait "$RACE_B"
+unset -f rm
+if [ -n "$_saved_rm" ]; then eval "$_saved_rm"; export -f rm; fi
+equals "race-a 進過 rm 回收流程" "$([ -e "$AGM_DIR/race-a-entered" ] && echo 1 || echo 0)" "1"
+equals "兩輪同時回收 stale lock 只派一次" "$(assigns)" "1"
 teardown
 
 echo "$PASS passed, $FAIL failed"

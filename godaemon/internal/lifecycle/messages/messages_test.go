@@ -435,10 +435,37 @@ func TestAWatcherThatExitsOnItsOwnTakesThePanesStatusStateWithIt(t *testing.T) {
 		t.Fatal("one watcher per pane")
 	}
 	seq := p.NextStatusSeq(key)
-	lock := p.StatusLock(key)
+	unlock, err := p.LockStatus(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	p.Forget(key, old, true)
-	if p.Watching(key) || p.IsLatestStatus(key, seq) || p.StatusLock(key) == lock {
-		t.Fatal("registration, status sequence and lock all go")
+	if p.Watching(key) || p.IsLatestStatus(key, seq) {
+		t.Fatal("registration and status sequence must go")
+	}
+	entered := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		u2, err := p.LockStatus(context.Background(), key)
+		if err != nil {
+			t.Errorf("second lock: %v", err)
+			return
+		}
+		close(entered)
+		u2()
+	}()
+	select {
+	case <-entered:
+		unlock()
+		<-done
+		t.Fatal("second handler entered while first held status lock across Forget")
+	case <-time.After(30 * time.Millisecond):
+	}
+	unlock()
+	<-done
+	if p.StatusLockCount() != 0 {
+		t.Fatalf("status lock map leaked: %d", p.StatusLockCount())
 	}
 	newer, _ := p.Register(key, func() {})
 	seq = p.NextStatusSeq(key)
@@ -452,11 +479,18 @@ func TestAWatcherThatLeavesBecauseTheHostIsUnreachableKeepsThePanesStatusState(t
 	p := NewPaneWatches()
 	key := PaneKey{"local", "unreachable", "pane"}
 	seq := p.NextStatusSeq(key)
-	lock := p.StatusLock(key)
+	unlock, err := p.LockStatus(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	generation, _ := p.Register(key, func() {})
 	p.Forget(key, generation, false)
-	if p.Watching(key) || !p.IsLatestStatus(key, seq) || p.StatusLock(key) != lock {
+	if p.Watching(key) || !p.IsLatestStatus(key, seq) || p.StatusLockCount() != 1 {
 		t.Fatal("only the registration goes while the run is alive")
+	}
+	unlock()
+	if p.StatusLockCount() != 0 {
+		t.Fatalf("status lock map leaked: %d", p.StatusLockCount())
 	}
 }
 
@@ -486,9 +520,8 @@ func TestUnwatchCancelsTheWatcherAndNeverReusesAStatusSequence(t *testing.T) {
 				p.NextStatusSeq(key)
 				p.Forget(key, generation, true)
 			}
-			l := p.StatusLock(key)
-			if err := l.Lock(ctx); err == nil {
-				l.Unlock()
+			if unlock, err := p.LockStatus(ctx, key); err == nil {
+				unlock()
 			}
 			p.Unwatch(key)
 		}()

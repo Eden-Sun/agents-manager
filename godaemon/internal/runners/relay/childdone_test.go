@@ -16,16 +16,20 @@ import (
 )
 
 type noticeQueue struct {
-	mu    sync.Mutex
-	store *db.CoreStore
-	err   error
-	n     int
+	mu        sync.Mutex
+	store     *db.CoreStore
+	beforeErr func()
+	err       error
+	n         int
 }
 
 func (f *noticeQueue) PromptRelayedQueueable(ctx context.Context, botID ports.BotID, text, crid string, relayFrom *string, class ports.QueueClass) (ports.PromptOut, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
+		if f.beforeErr != nil {
+			f.beforeErr()
+		}
 		return ports.PromptOut{}, f.err
 	}
 	f.n++
@@ -736,6 +740,19 @@ func TestChildDoneUnreadableComposerRecordsAttempt(t *testing.T) {
 	f.sweep()
 	if f.all() != 1 {
 		t.Fatal(f.all())
+	}
+}
+
+func TestChildDoneFailedAttemptRecordedWhenParentLosesActiveRun(t *testing.T) {
+	t.Parallel()
+	f := newCD(t, "hook", "completed")
+	f.q.beforeErr = func() {
+		f.exec("UPDATE runs SET state='stopped' WHERE id=?", f.parentRun)
+	}
+	f.q.err = errors.New("parent run ended mid-send")
+	f.notify(f.cturn)
+	if s := f.str("SELECT status||'/'||delivery FROM turns WHERE conversation_id=? AND client_request_id=?", f.parentConv, f.base()); s == nil || *s != "failed/failed" {
+		t.Fatalf("expected failed/failed attempt recorded, got %v", s)
 	}
 }
 

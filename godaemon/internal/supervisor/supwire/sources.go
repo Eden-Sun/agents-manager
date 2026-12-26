@@ -133,6 +133,7 @@ type Sources struct {
 	DeployUserEscalated      func(approvalID string) bool
 	DeployUserInterruptCall  func(approvalID string) bool
 	ActiveVoiceCall          func() (string, bool)
+	PhoneInUse               func() bool
 	Typing                   maint.TypingView
 	ReleaseTriageHealthProbe func(ctx context.Context) (json.RawMessage, bool, error)
 	DueActionsSnapshot       func(ctx context.Context) (json.RawMessage, error)

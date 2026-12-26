@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
 )
@@ -433,4 +434,68 @@ func TestRunnersLimitClearerReadsItsPeersAtCallTimeSoALaterWiringTakesEffect(t *
 	if err != nil || cleared {
 		t.Fatalf("nothing left to clear: %v, %v", cleared, err)
 	}
+}
+
+type blockingReviveEnv struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingReviveEnv) AutostartStatus(string) reconcile.AutostartStatus {
+	return reconcile.AutostartDone
+}
+func (b *blockingReviveEnv) Connected(context.Context, string) bool               { return true }
+func (b *blockingReviveEnv) HerdrMaintenanceActive(context.Context) (bool, error) { return false, nil }
+func (b *blockingReviveEnv) StartBotLocked(context.Context, ports.BotLockGuard, string) (string, error) {
+	close(b.started)
+	<-b.release
+	return "r2", nil
+}
+
+func TestShutdownGivesUpWhenAutostartReviverStalls(t *testing.T) {
+	c := shadowCore(t, nil)
+	c.bgWait = 50 * time.Millisecond
+	raw := shadowRaw(t, c)
+	if _, err := raw.Exec("INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec("INSERT INTO bots (id, project_id, name, kind, hook_token, autostart, created_at) VALUES ('b1','p','alfa','claude','h1',1,'t')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec("INSERT INTO runs (id, bot_id, state, exit_reason, started_at, ended_at) VALUES ('r1','b1','exited','pane gone','t','t')"); err != nil {
+		t.Fatal(err)
+	}
+	env := &blockingReviveEnv{started: make(chan struct{}), release: make(chan struct{})}
+	rev, err := reconcile.NewAutostartReviver(reconcile.ReviveDeps{
+		Store: c.store, Boot: env, Hosts: env, Maintenance: env, Starter: env, Locks: c.rt.BotLock, Shutdown: c.lifetime(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.run.reconcile.reviver = rev
+	released := false
+	defer func() {
+		if !released {
+			close(env.release)
+			rev.Wait()
+		}
+	}()
+	rev.SpawnRevive("local", []reconcile.Lost{{BotID: "b1", RunID: "r1"}})
+	<-env.started
+	done := make(chan []string, 1)
+	go func() { done <- c.shutdown(nil) }()
+	select {
+	case left := <-done:
+		if !slices.Contains(left, "autostart-reviver") {
+			t.Fatalf("shutdown must report stalled autostart-reviver, got %v", left)
+		}
+	case <-time.After(time.Second):
+		close(env.release)
+		released = true
+		<-done
+		t.Fatal("shutdown hung waiting on stalled autostart-reviver")
+	}
+	close(env.release)
+	released = true
+	rev.Wait()
 }

@@ -13,6 +13,7 @@ import (
 type HerdrClient interface {
 	WorkspaceGet(workspaceID string) (*herdr.WorkspaceInfo, error)
 	WorkspaceCreate(cwd, label string, env any) (herdr.WorkspaceInfo, herdr.PaneInfo, error)
+	WorkspaceClose(workspaceID string) error
 	TabCreate(workspaceID, cwd, label string, env any) (herdr.PaneInfo, error)
 	TabList(workspaceID string) ([]herdr.TabInfo, error)
 	TabClose(tabID string) (bool, error)

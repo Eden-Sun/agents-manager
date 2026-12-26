@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { SidebarMenuButton } from './SidebarMenuButton'
 import { useShallow } from 'zustand/react/shallow'
 import { useT } from '../lib/i18n'
 import { projectHostName, useStore } from '../store/store'
@@ -27,7 +28,7 @@ export function ProjectSettingsPanel({ projectId, onOpenSidebar }: { projectId: 
   const blockers = projectDeleteBlockers(members, runs, projectId)
   return <>
     <div className="main-head project-settings-head">
-      {onOpenSidebar ? <button type="button" className="btn menu-btn icon-tip" onClick={onOpenSidebar} aria-label={t('開啟側邊欄')} data-tip={t('開啟側邊欄')}>☰</button> : null}
+      {onOpenSidebar ? <SidebarMenuButton onClick={onOpenSidebar} /> : null}
       <div className="main-title"><ProjectNameField projectId={projectId} label={project.label} editing={editing} onEditing={setEditing} /> <HostBadge host={host} connected={connected} /></div>
       <span className="spacer" />
       <QuotaStrip />

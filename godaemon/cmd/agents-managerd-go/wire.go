@@ -24,6 +24,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/phoneuse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/turboapply"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
@@ -74,6 +75,7 @@ type core struct {
 	turns      *eventbus.TurnBus
 	holds      *intents.Holds
 	calls      *voicecall.Service
+	phone      *phoneuse.Tracker
 	callHost   *callHost
 	claudeLive *claudelive.Baselines
 	turbo      *turboapply.Applier
@@ -94,9 +96,11 @@ type core struct {
 
 	loops      []loop
 	recover    []step
+	onDrain    []drainTask
 	onShutdown []func()
 
 	loopsStarted bool
+	drained      bool
 
 	httpWait time.Duration
 	bgWait   time.Duration
@@ -205,6 +209,7 @@ func buildCore(opts options) (*core, error) {
 		return nil, err
 	}
 	c.rt = newRuntimeSet(c)
+	c.phone = phoneuse.New(time.Now)
 	if opts.beforeWire != nil {
 		opts.beforeWire(c)
 	}
@@ -303,7 +308,33 @@ func (c *core) dataRoot() string {
 	return c.shadowRoot
 }
 
+type drainTask struct {
+	name string
+	fn   func()
+}
+
+func (c *core) addDrain(name string, fn func()) {
+	c.onDrain = append(c.onDrain, drainTask{name: name, fn: fn})
+}
+
+func (c *core) startDrains() {
+	if c.drained {
+		return
+	}
+	c.drained = true
+	for i := len(c.onDrain) - 1; i >= 0; i-- {
+		d := c.onDrain[i]
+		c.state.Background.Go(context.Background(), d.name, func(context.Context) {
+			d.fn()
+		})
+	}
+}
+
 func (c *core) closeResources() {
+	if !c.drained && len(c.onDrain) > 0 {
+		c.startDrains()
+		c.state.Background.WaitFor(c.bgWait)
+	}
 	for i := len(c.onShutdown) - 1; i >= 0; i-- {
 		c.onShutdown[i]()
 	}
@@ -673,6 +704,7 @@ func (c *core) shutdown(srv *http.Server) []string {
 			c.preview.service.Wait()
 		})
 	}
+	c.startDrains()
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), c.httpWait)
 		if err := srv.Shutdown(ctx); err != nil {

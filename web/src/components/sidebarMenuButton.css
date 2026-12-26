@@ -1,0 +1,21 @@
+.menu-btn:has(> .menu-update-mark) {
+  position: relative;
+  overflow: visible;
+}
+
+.menu-update-mark {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}

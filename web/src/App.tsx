@@ -1,4 +1,5 @@
 import { AgmDeleteConfirm } from './components/AgmDeleteConfirm'
+import { SidebarMenuButton } from './components/SidebarMenuButton'
 import { ResetCreditOffer } from './components/ResetCreditOffer'
 import { useEffect, useRef, useState } from 'react'
 import { MOCK_MODE } from './api'
@@ -21,9 +22,11 @@ import { herdrDropBannerHidden } from './lib/onboarding'
 import { useOnboarding } from './lib/useOnboarding'
 import { lazy, Suspense } from 'react'
 
+const PreviewKeyboard = lazy(() => import('./components/PreviewKeyboard'))
 const ProjectSettingsPanel = lazy(() => import('./components/ProjectSettingsPanel').then((m) => ({ default: m.ProjectSettingsPanel })))
 import { HostShellPanelDeferred } from './components/deferred'
 import { ImageShelf } from './components/ImageShelf'
+import { previewKeyboardFrame } from './store/mobilePreview'
 import { MobilePreview } from './components/MobilePreview'
 import { MobileScreenshot } from './components/MobileScreenshot'
 import { PreviewColumn } from './components/PreviewColumn'
@@ -37,6 +40,7 @@ import { useBlockedPrefetch } from './hooks/useBlockedPrefetch'
 import { titleUnread } from './store/unread'
 import './components/relayedMessage.css'
 import { useT } from './lib/i18n'
+import { installPhoneUseReporter } from './lib/phoneUse'
 import { installPresenceReporter, installPushClickBridge, parseResetOfferUrl, takeBotFromColdStart } from './lib/pushNotify'
 import { isStandalone, pageTitle } from './lib/pageTitle'
 import { reopenResetCreditOffer } from './store/resetCreditOffer'
@@ -80,11 +84,13 @@ function usePushClickBridge() {
       }
     }
     const stop = installPresenceReporter(() => useStore.getState().selectedBotId)
+    const stopPhoneUse = installPhoneUseReporter()
     return () => {
       unsubReady?.()
       window.removeEventListener('agm:open-bot', onOpen)
       window.removeEventListener('agm:open-reset-offer', onOffer)
       stop()
+      stopPhoneUse()
     }
   }, [])
 }
@@ -264,9 +270,7 @@ function ProjectSettingsLoadFailed({ onOpenSidebar }: { onOpenSidebar: () => voi
   return (
     <>
       <div className="main-head">
-        <button type="button" className="btn menu-btn icon-tip" onClick={onOpenSidebar} aria-label={t('開啟側邊欄')} data-tip={t('開啟側邊欄')}>
-          ☰
-        </button>
+        <SidebarMenuButton onClick={onOpenSidebar} />
         <div className="main-title">{t('專案設定')}</div>
       </div>
       <ChunkLoadNotice />
@@ -287,7 +291,8 @@ export default function App() {
   const isMobile = useMediaQuery(DRAWER_QUERY)
   const setupNeeded = useOnboarding().needed
   const setupShown = setupNeeded && !botId && !groupProjectId && !shellView
-  useViewportPin()
+  const previewFrame = previewKeyboardFrame()
+  const setKeyboardHeight = useViewportPin()
   useWakeLockHolder()
   useFileDropGuard()
   const sidebarRef = useRef<HTMLElement>(null)
@@ -405,6 +410,11 @@ export default function App() {
       {}
       <ImageShelf />
       <MobilePreview />
+      {previewFrame && (
+        <Suspense fallback={null}>
+          <PreviewKeyboard frame={previewFrame} onHeight={setKeyboardHeight} />
+        </Suspense>
+      )}
       <MobileScreenshot />
       <PreviewColumn />
       <Notices />

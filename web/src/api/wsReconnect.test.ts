@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import { HttpTransport } from './transport'
 
 class FakeWS {
+  sent: string[] = []
+  send(data: string) {
+    this.sent.push(data)
+  }
   static OPEN = 1
   static CONNECTING = 0
   static instances: FakeWS[] = []
@@ -84,10 +88,11 @@ function rig(token: string, sessionToken = 'new') {
   }) as unknown as typeof fetch
   let clock = 1_000_000
   const statuses: string[] = []
+  const senders: (((message: unknown) => void) | null)[] = []
   const t = new HttpTransport()
   ;(t as unknown as { token: string }).token = token
   const stop = t.openSocket(
-    { since: () => 0, onStatus: (s) => statuses.push(s), onFrame: () => {} },
+    { since: () => 0, onStatus: (s) => statuses.push(s), onFrame: () => {}, onSender: (s) => senders.push(s) },
     { now: () => clock, every: () => () => {} },
   )
   return {
@@ -100,6 +105,7 @@ function rig(token: string, sessionToken = 'new') {
       g.clearTimeout = realClearTimeout
     },
     statuses,
+    senders,
     fetched,
     advance: (ms: number) => { clock += ms },
     last: () => FakeWS.instances[FakeWS.instances.length - 1],
@@ -120,6 +126,21 @@ test('token 換了：mint 票時拿舊 token 被拒要自己重拿，哪一條�
   assert.equal(r.last().ticket, 't-new', `預存的舊 token 在 mint 時就該被換掉（拿過：${r.fetched.join(',')}）`)
   assert.ok(r.fetched.includes('/api/session'))
   r.last().open()
+  r.stop()
+})
+
+test('連上才給送訊息的函式，斷線收回，舊的不會送到新連線', async () => {
+  const r = rig('tok', 'tok')
+  await r.ready()
+  assert.equal(r.senders.length, 0)
+  const first = r.last()
+  first.open()
+  r.senders[0]!({ a: 1 })
+  assert.deepEqual(first.sent, ['{"a":1}'])
+  first.drop()
+  assert.equal(r.senders.at(-1), null)
+  r.senders[0]!({ a: 2 })
+  assert.equal(first.sent.length, 1)
   r.stop()
 })
 

@@ -493,14 +493,14 @@ restart_window() {
         agm lease acquire restart --owner "$OWNER" --approval "$APPROVAL" --commit "$SHA" --ttl 900 --exclude-bot "$OWNER" 2>&1
         return
     fi
-    [ -n "${SWAP_WINDOW_CMD:-}" ] && { "$SWAP_WINDOW_CMD" "$OWNER" "$SHA"; return; }
-    "$PYTHON" - "$PORT" "$SERVICE_TOKEN_FILE" "$OWNER" "$SHA" <<'PY'
+    [ -n "${SWAP_WINDOW_CMD:-}" ] && { "$SWAP_WINDOW_CMD" "$OWNER" "$SHA" ${1:+"$1"}; return; }
+    "$PYTHON" - "$PORT" "$SERVICE_TOKEN_FILE" "$OWNER" "$SHA" "${1:-}" <<'PY'
 import json, os, stat, sys, urllib.error, urllib.request
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, _req, _fp, _code, _msg, _headers, _newurl):
         return None
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-port, token_path, owner, sha = sys.argv[1:]
+port, token_path, owner, sha, mode = sys.argv[1:]
 try:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(token_path, flags)
@@ -512,7 +512,10 @@ try:
     finally:
         os.close(fd)
     headers = {"X-AM-Service-Id": "daemon-swap", "X-AM-Service-Token": tok, "Content-Type": "application/json"}
-    body = json.dumps({"owner": owner, "commit": sha, "ttl_secs": 900}).encode()
+    fields = {"owner": owner, "commit": sha, "ttl_secs": 900}
+    if mode == "preflight":
+        fields["preflight"] = True
+    body = json.dumps(fields).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/services/daemon-swap/restart-window", data=body, headers=headers, method="POST")
     try:
         print(opener.open(req, timeout=30).read().decode("utf-8", "replace"))
@@ -623,6 +626,20 @@ else
             log "ABORT: herdr pane read $PANE rc=${RRC}：$(printf '%s' "$READ" | tr -d '\n' | head -c 160)"; exit 3 ;;
     esac
     log "3b herdr pane read $PANE ok"
+fi
+
+phone_blocks() {
+    printf '%s' "$1" | "$PYTHON" -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+    s = (d.get("detail") or d).get("safety") or {}
+    sys.exit(0 if s.get("phone_blocks") is True else 1)
+except Exception:
+    sys.exit(1)'
+}
+if [ "$WINDOW_MODE" = service ] && phone_blocks "$(restart_window preflight)"; then
+    log "DEFER: 有人正在用手機，先不換版（沒送自測、沒拿窗口）；手機放下後會自動再起一輪"
+    exit 4
 fi
 
 PROBE_SKIPPED=no; PROBE_SKIP_WHY=""; PROBE_BLOCKED_REPLY=""; PROBE=""
@@ -739,6 +756,8 @@ det = d.get("detail") or d
 bits = [det.get("reason") or det.get("error") or d.get("error") or ""]
 s = det.get("safety") or {}
 if isinstance(s, dict):
+    if s.get("phone_blocks") is True:
+        bits.append("phone")
     for k in ("working", "delivering", "calls", "unreadable"):
         names = [str(x.get("name") or x.get("bot_id") or "?") for x in (s.get(k) or []) if isinstance(x, dict)]
         if names:
@@ -758,6 +777,7 @@ if isinstance(s, dict):
 if det.get("escalates_at"): bits.append("escalates_at=" + str(det["escalates_at"]))
 print(" ".join(b for b in bits if b))')
     log "no window yet (try $i/$WINDOW_TRIES) reason=${WHY:-unparsed}: $(printf '%s' "$OUT" | tr -d '\n' | head -c 200)"
+    phone_blocks "$OUT" && break
     [ "$i" -lt "$WINDOW_TRIES" ] && sleep "$WINDOW_WAIT"
 done
 [ "$HELD" = True ] || { log "DEFER: 拿不到 restart 窗口（試了 $WINDOW_TRIES 次，最後 reason=${WHY:-unparsed}）"; exit 4; }
@@ -772,7 +792,8 @@ esc = d.get("escalated")
 calls = d.get("calls") if isinstance(d.get("calls"), list) else []
 allow_call = d.get("call_interrupt_allowed") is True
 carried = ""
-if not safe and os.environ.get("ACQ_ESC") == "yes" and os.environ.get("ACQ_AP", "-") != "-" \
+phone = d.get("phone_blocks") is True
+if not safe and not phone and os.environ.get("ACQ_ESC") == "yes" and os.environ.get("ACQ_AP", "-") != "-" \
         and os.environ.get("ACQ_ESC_AP") == os.environ.get("ACQ_AP"):
     fields = ("delivering", "unreadable", "held_leases")
     if all(isinstance(d.get(k), list) for k in fields):
@@ -782,7 +803,7 @@ if not safe and os.environ.get("ACQ_ESC") == "yes" and os.environ.get("ACQ_AP", 
 if safe and calls and not allow_call:
     safe = False
 print(safe, [w.get("name") for w in d.get("working") or []], d.get("delivering"), "escalated=%s%s" % (esc, carried),
-      *(["calls=%s" % [c.get("name") for c in calls if isinstance(c, dict)]] if calls else []))')
+      *(["calls=%s" % [c.get("name") for c in calls if isinstance(c, dict)]] if calls else []), *(["phone"] if phone else []))')
 log "3a recheck: $SAFE"
 case "$SAFE" in
     True*) ;;

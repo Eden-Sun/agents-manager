@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -363,5 +364,97 @@ func TestMarshalStringsKeepsRustEscaping(t *testing.T) {
 	var back []string
 	if err := serdejson.UnmarshalString(got, &back); err != nil || len(back) != 2 {
 		t.Fatal(err)
+	}
+}
+
+func TestRemoteHookInstallWritesAtomicallyAndSkipsUnchanged(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX sh test")
+	}
+	h := newHarness(t, "")
+	h.hosts.homes["box"] = h.home
+	h.exec.handler = shellRun()
+	box, _ := h.hosts.Lookup(t.Context(), "box")
+	bot := testBot("claude")
+
+	p, err := h.installRemoteHook(t.Context(), box, bot, "Asia/Taipei", false, "run-1")
+	if err != nil {
+		t.Fatalf("first install: %v", err)
+	}
+	if modeOf(t, p.HookSH) != 0o700 || modeOf(t, p.Settings) != 0o600 {
+		t.Fatalf("modes: hook=%o settings=%o", modeOf(t, p.HookSH), modeOf(t, p.Settings))
+	}
+
+	oldTime := time.Now().Add(-2 * time.Minute).Truncate(time.Second)
+	for _, f := range []string{p.HookSH, p.Settings} {
+		if err := os.Chtimes(f, oldTime, oldTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hookBefore, err := os.Stat(p.HookSH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsBefore, err := os.Stat(p.Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := h.installRemoteHook(t.Context(), box, bot, "Asia/Taipei", false, "run-2"); err != nil {
+		t.Fatalf("second install: %v", err)
+	}
+	hookAfter, err := os.Stat(p.HookSH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settingsAfter, err := os.Stat(p.Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(hookBefore, hookAfter) || !hookAfter.ModTime().Equal(hookBefore.ModTime()) {
+		t.Fatalf("unchanged hook.sh was rewritten: before=%v after=%v", hookBefore.ModTime(), hookAfter.ModTime())
+	}
+	if !os.SameFile(settingsBefore, settingsAfter) || !settingsAfter.ModTime().Equal(settingsBefore.ModTime()) {
+		t.Fatalf("unchanged claude-settings.json was rewritten: before=%v after=%v", settingsBefore.ModTime(), settingsAfter.ModTime())
+	}
+
+	if err := os.WriteFile(p.HookSH, []byte("stale\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	staleInfo, err := os.Stat(p.HookSH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.installRemoteHook(t.Context(), box, bot, "Asia/Taipei", false, "run-3"); err != nil {
+		t.Fatalf("update install: %v", err)
+	}
+	updatedInfo, err := os.Stat(p.HookSH)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(staleInfo, updatedInfo) {
+		t.Fatal("hook.sh was overwritten in place instead of atomic rename")
+	}
+	if modeOf(t, p.HookSH) != 0o700 {
+		t.Fatalf("updated hook.sh mode = %o, want 700", modeOf(t, p.HookSH))
+	}
+
+	if err := os.Remove(p.HookSH); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p.HookSH, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.installRemoteHook(t.Context(), box, bot, "Asia/Taipei", false, "run-4"); err == nil {
+		t.Fatal("expected failure when hook.sh is a directory")
+	}
+	entries, err := os.ReadDir(p.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".tmp.") {
+			t.Fatalf("leftover temp file after failure: %s", e.Name())
+		}
 	}
 }

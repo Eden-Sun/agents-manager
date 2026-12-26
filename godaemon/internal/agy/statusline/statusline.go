@@ -481,6 +481,29 @@ func (c *Compactions) Unapply(runID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.applied, runID)
+	delete(c.before, runID)
+}
+
+func (c *Compactions) RetainRuns(active []string) {
+	if c == nil {
+		return
+	}
+	keep := make(map[string]struct{}, len(active))
+	for _, id := range active {
+		keep[id] = struct{}{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id := range c.before {
+		if _, ok := keep[id]; !ok {
+			delete(c.before, id)
+		}
+	}
+	for id := range c.applied {
+		if _, ok := keep[id]; !ok {
+			delete(c.applied, id)
+		}
+	}
 }
 
 func (c *Compactions) Update(runID string, statusJSON *string, screen string, sizeFallback uint64) (string, bool) {
@@ -491,7 +514,6 @@ func (c *Compactions) Update(runID string, statusJSON *string, screen string, si
 	key := strconv.FormatInt(before, 10) + ">" + strconv.FormatInt(after, 10)
 	c.mu.Lock()
 	seen := c.applied[runID] == key
-	c.applied[runID] = key
 	c.mu.Unlock()
 	if seen {
 		return "", false
@@ -501,7 +523,11 @@ func (c *Compactions) Update(runID string, statusJSON *string, screen string, si
 		return "", false
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.applied[runID] == key {
+		return "", false
+	}
+	c.applied[runID] = key
 	c.before[runID] = before
-	c.mu.Unlock()
 	return updated, true
 }

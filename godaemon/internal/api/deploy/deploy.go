@@ -60,10 +60,11 @@ type escalateIn struct {
 }
 
 type swapWindowIn struct {
-	_       struct{} `serde:"SwapWindowIn,deny_unknown_fields"`
-	Owner   string   `json:"owner"`
-	Commit  string   `json:"commit"`
-	TTLSecs *int64   `json:"ttl_secs" serde:"default"`
+	_         struct{} `serde:"SwapWindowIn,deny_unknown_fields"`
+	Owner     string   `json:"owner"`
+	Commit    string   `json:"commit"`
+	TTLSecs   *int64   `json:"ttl_secs" serde:"default"`
+	Preflight bool     `json:"preflight" serde:"default"`
 }
 
 type rejected struct{ axumjson.Rejection }
@@ -91,6 +92,7 @@ type Runtime struct {
 	Wait           *deploywait.Service
 	WhatsNew       *deploywhatsnew.Service
 	Acquire        func(ctx context.Context, req maint.AcquireRequest) (map[string]any, error)
+	Safety         func(ctx context.Context, approvalID, owner string) (map[string]any, error)
 	Prompt         Prompter
 	RunningSHAFull string
 	Unwired        func(route string) []string
@@ -110,6 +112,9 @@ func (rt *Runtime) problem(route string) []string {
 		check("WhatsNew", rt.WhatsNew == nil)
 	}
 	check("Acquire", rt.Acquire == nil)
+	if route == RouteRestartWindow {
+		check("Safety", rt.Safety == nil)
+	}
 	check("Prompt", rt.Prompt == nil)
 	if rt.Unwired != nil {
 		out = append(out, rt.Unwired(route)...)
@@ -309,6 +314,9 @@ func postRestartWindow(rt *Runtime, p auth.Principal, r *http.Request) (any, err
 	if err != nil {
 		return nil, err
 	}
+	if b.Preflight {
+		return preflight(ctx, rt, owner, id, commit)
+	}
 	v, err := rt.Acquire(ctx, maint.AcquireRequest{Resource: "restart", Owner: owner, ApprovalID: id, Commit: &commit, TTLSecs: ttl, RequireIdle: true})
 	if err == nil {
 		safety, _ := v["safety"].(map[string]any)
@@ -322,6 +330,19 @@ func postRestartWindow(rt *Runtime, p auth.Principal, r *http.Request) (any, err
 		why := "沒拿到窗口"
 		_, _ = store.DecideApprovalFrom(ctx, rt.Store, id, "approved", "revoked", actor, &why, nil)
 	}
+	return nil, refused
+}
+
+func preflight(ctx context.Context, rt *Runtime, owner, approvalID, commit string) (any, error) {
+	safety, err := rt.Safety(ctx, approvalID, owner)
+	if err != nil {
+		return nil, lcOf(err)
+	}
+	if safety["phone_blocks"] != true {
+		return map[string]any{"preflight": true, "ready": true}, nil
+	}
+	refused := ports.NewLcConflict("the phone is in use; wait until it is put down", map[string]any{"reason": "not_idle", "safety": safety})
+	rt.Wait.Observe(ctx, owner, approvalID, commit, false, refused)
 	return nil, refused
 }
 

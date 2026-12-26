@@ -215,6 +215,7 @@ export default {
   '結束的是那個 pane 裡的程序，pane 本身還在。': 'Terminates the process inside the pane; the pane itself remains.',
   '關閉手機預覽': 'Close mobile preview',
   '開啟手機預覽': 'Open mobile preview',
+  '鍵盤': 'Keyboard',
   '關閉 · 手機預覽': 'Close · Mobile preview',
   '手機預覽 · {size}': 'Mobile preview · {size}',
   '手機預覽': 'Mobile preview',
