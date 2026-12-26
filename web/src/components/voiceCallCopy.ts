@@ -69,19 +69,19 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
     case 'call_gone':
       return t('原本的通話已結束，無法重連。')
     case 'mac_not_apple_silicon':
-      return t('這台 Mac 是 Intel 處理器，語音通話只支援 Apple 晶片的 Mac。')
+      return t('這台 Mac 是舊款 Intel 機型，語音通話只支援 Apple 晶片（M 系列）的 Mac，請改用文字對話。')
     case 'mac_helper_failed':
-      return t('Mac 上的通話程式沒有啟動成功，Bot 照常運作。可以再撥一次；一直失敗請看 daemon 的紀錄。')
+      return t('Mac 上的通話功能沒有啟動成功，Bot 照常運作。可以再撥一次；一直失敗就先用文字對話。')
     case 'mac_host_offline':
       return t('這顆 Bot 所在的 Mac 目前沒有連線，連上之後再撥。')
     case 'mac_blackhole_missing':
-      return t('這台 Mac 還沒有安裝 BlackHole 2ch（把手機聲音送給 Claude 的虛擬音訊裝置）。請在那台 Mac 的終端機執行下面兩行，再重撥：')
+      return t('這台 Mac 還沒安裝通話需要的聲音元件（BlackHole 2ch）。請在 Mac 的終端機執行下面兩行（需輸入 Mac 密碼），完成後再重撥：')
     case 'mac_microphone_denied':
-      return t('那台 Mac 沒有允許終端機程式使用麥克風。請到 Mac 的「系統設定 → 隱私權與安全性 → 麥克風」，打開執行 herdr 的那個程式，再重撥。')
+      return t('這台 Mac 還沒允許使用麥克風。請到 Mac 的「系統設定 → 隱私權與安全性 → 麥克風」，開啟用來執行 Bot 的終端機程式，再重撥。')
     case 'mac_system_audio_denied':
-      return t('那台 Mac 沒有允許終端機程式錄製系統聲音，所以手機聽不到 Claude。請到 Mac 的「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」，打開執行 herdr 的那個程式，再重撥。')
+      return t('這台 Mac 還沒允許錄製系統聲音，所以手機聽不到回應。請到 Mac 的「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」，開啟用來執行 Bot 的終端機程式，再重撥。')
     case 'mac_macos_too_old':
-      return t('這台 Mac 的 macOS 太舊，語音通話需要 macOS 14.2 以上。')
+      return t('這台 Mac 的 macOS 版本太舊，語音通話需要 macOS 14.2 以上。請先更新系統，目前可改用文字對話。')
     case 'mac_input_busy':
       return t('那台 Mac 上有別的程式正在用麥克風（例如會議或錄音），為了不打斷它，這通沒有撥。等它用完再撥。')
     case 'mac_input_refused':
@@ -89,9 +89,9 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
     case 'mac_input_changed':
       return t('有人在那台 Mac 上換了預設麥克風，通話已結束，並保留那個新的選擇。')
     case 'mac_device_lost':
-      return t('那台 Mac 上的 BlackHole 裝置不見了，通話已結束。')
+      return t('這台 Mac 的通話聲音裝置中斷了，通話已結束。可以再撥一次；若持續發生，請重新確認 Mac 上的 BlackHole 音訊設定。')
     case 'mac_link_lost':
-      return t('與那台 Mac 的聲音連線中斷，通話已結束。')
+      return t('與這台 Mac 的聲音連線中斷，通話已結束。確認網路正常後可以重撥。')
     case 'mic_insecure':
       return t('語音通話需要 HTTPS 連線才能使用麥克風。')
     case 'mic_unsupported':
@@ -107,6 +107,10 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
     default:
       return t('通話已結束。')
   }
+}
+
+export function voiceCallCanRedial(reason: string | null): boolean {
+  return reason !== 'mac_not_apple_silicon' && reason !== 'mac_macos_too_old'
 }
 
 export function voiceCallFixCommands(reason: string | null): string | null {

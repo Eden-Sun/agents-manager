@@ -110,28 +110,32 @@ export default {
   'Claude Code 沒有接受語音通話，Bot 照常運作。': 'Claude Code did not accept the voice call; the Bot keeps working as before.',
   '已有另一通通話進行中，請先結束後再打。': 'Another call is already active; end it before calling.',
   '重啟 Bot': 'Restart Bot',
-  '這台 Mac 是 Intel 處理器，語音通話只支援 Apple 晶片的 Mac。': 'This Mac has an Intel processor; voice calls work only on Macs with Apple silicon.',
-  'Mac 上的通話程式沒有啟動成功，Bot 照常運作。可以再撥一次；一直失敗請看 daemon 的紀錄。':
-    'The call helper did not start on the Mac; the Bot keeps working as before. You can call again; if it keeps failing, check the daemon log.',
+  '這台 Mac 是舊款 Intel 機型，語音通話只支援 Apple 晶片（M 系列）的 Mac，請改用文字對話。':
+    'This is an older Intel Mac. Voice calls work only on Macs with Apple silicon (M series); please use text chat instead.',
+  'Mac 上的通話功能沒有啟動成功，Bot 照常運作。可以再撥一次；一直失敗就先用文字對話。':
+    'Voice calling did not start on the Mac; the Bot keeps working as before. You can call again; if it keeps failing, use text chat for now.',
   'Mac 目前沒有連線': 'Mac not connected',
   '這顆 Bot 所在的 Mac 目前沒有連線，連上之後再撥。': "This Bot's Mac is not connected right now; call again once it is.",
-  '這台 Mac 還沒有安裝 BlackHole 2ch（把手機聲音送給 Claude 的虛擬音訊裝置）。請在那台 Mac 的終端機執行下面兩行，再重撥：':
-    'BlackHole 2ch is not installed on this Mac (the virtual audio device that brings your voice to Claude). Run these two lines in a terminal on that Mac, then call again:',
-  '那台 Mac 沒有允許終端機程式使用麥克風。請到 Mac 的「系統設定 → 隱私權與安全性 → 麥克風」，打開執行 herdr 的那個程式，再重撥。':
-    'That Mac does not allow the terminal app to use the microphone. On the Mac, open System Settings → Privacy & Security → Microphone, turn on the app that runs herdr, then call again.',
-  '那台 Mac 沒有允許終端機程式錄製系統聲音，所以手機聽不到 Claude。請到 Mac 的「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」，打開執行 herdr 的那個程式，再重撥。':
-    'That Mac does not allow the terminal app to record system audio, so your phone could not hear Claude. On the Mac, open System Settings → Privacy & Security → Screen & System Audio Recording, turn on the app that runs herdr, then call again.',
-  '這台 Mac 的 macOS 太舊，語音通話需要 macOS 14.2 以上。': 'The macOS on this Mac is too old; voice calls need macOS 14.2 or later.',
+  '這台 Mac 還沒安裝通話需要的聲音元件（BlackHole 2ch）。請在 Mac 的終端機執行下面兩行（需輸入 Mac 密碼），完成後再重撥：':
+    'This Mac does not have the audio component that calls need (BlackHole 2ch). Run these two lines in a terminal on the Mac (it asks for the Mac password), then call again:',
+  '這台 Mac 還沒允許使用麥克風。請到 Mac 的「系統設定 → 隱私權與安全性 → 麥克風」，開啟用來執行 Bot 的終端機程式，再重撥。':
+    'This Mac has not allowed use of the microphone yet. On the Mac, open System Settings → Privacy & Security → Microphone, turn on the terminal app that runs the Bot, then call again.',
+  '這台 Mac 還沒允許錄製系統聲音，所以手機聽不到回應。請到 Mac 的「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」，開啟用來執行 Bot 的終端機程式，再重撥。':
+    'This Mac has not allowed recording of system audio yet, so your phone cannot hear the replies. On the Mac, open System Settings → Privacy & Security → Screen & System Audio Recording, turn on the terminal app that runs the Bot, then call again.',
+  '這台 Mac 的 macOS 版本太舊，語音通話需要 macOS 14.2 以上。請先更新系統，目前可改用文字對話。':
+    'The macOS version on this Mac is too old; voice calls need macOS 14.2 or later. Update the system first; until then you can use text chat.',
   '那台 Mac 上有別的程式正在用麥克風（例如會議或錄音），為了不打斷它，這通沒有撥。等它用完再撥。':
     'Another app on that Mac is using the microphone (a meeting or a recording, for example). The call was not placed so as not to interrupt it; call again when it is done.',
   '那台 Mac 不讓 AG Man 切換預設麥克風，所以沒有撥。可以再試一次。': 'That Mac did not let AG Man switch the default microphone, so the call was not placed. You can try again.',
   '有人在那台 Mac 上換了預設麥克風，通話已結束，並保留那個新的選擇。': 'Someone changed the default microphone on that Mac, so the call ended; their choice was kept.',
-  '那台 Mac 上的 BlackHole 裝置不見了，通話已結束。': 'The BlackHole device on that Mac disappeared; call ended.',
-  '與那台 Mac 的聲音連線中斷，通話已結束。': 'The audio connection to that Mac was lost; call ended.',
-  'Mac 上的 Claude 還在用麥克風。請到 Bot 畫面按 ctrl+x 再按 h 掛斷，或停止這顆 Bot；停下來之後 AG Man 會把 Mac 的麥克風換回原本的。':
-    'Claude on the Mac is still using the microphone. On the Bot screen press ctrl+x then h to hang up, or stop this Bot; once it stops, AG Man switches the Mac back to its own microphone.',
+  '這台 Mac 的通話聲音裝置中斷了，通話已結束。可以再撥一次；若持續發生，請重新確認 Mac 上的 BlackHole 音訊設定。':
+    'The call audio device on this Mac was interrupted, so the call ended. You can call again; if it keeps happening, check the BlackHole audio setup on the Mac.',
+  '與這台 Mac 的聲音連線中斷，通話已結束。確認網路正常後可以重撥。':
+    'The audio connection to this Mac was lost, so the call ended. Call again once the network is working.',
+  'Mac 上的 Claude 還佔著麥克風。請點「前往 Bot 畫面」停止這顆 Bot（或在終端機按 ctrl+x 再按 h），停下後麥克風會自動換回原本的。':
+    'Claude on the Mac is still holding the microphone. Tap “Go to Bot screen” and stop this Bot (or press ctrl+x then h in the terminal); once it stops, the microphone switches back by itself.',
   'Mac 原本的麥克風已經不在，輸入裝置改成另一個麥克風了；要用別的請到 Mac 的「聲音」設定裡選。':
     "The Mac's earlier microphone is gone, so its input is now another microphone; pick a different one in the Mac's Sound settings if you want.",
-  'Mac 原本的麥克風已經不在，也找不到其他麥克風，輸入裝置還停在通話用的 BlackHole；接上麥克風後會自動換回。':
-    "The Mac's earlier microphone is gone and no other microphone was found, so its input is still the BlackHole device used for calls; it switches back by itself once a microphone is connected.",
+  'Mac 原本的麥克風已不在，也找不到其他麥克風，目前暫時停在通話用音訊（BlackHole）；接上麥克風後會自動切回。':
+    'The original microphone on the Mac is gone and no other was found, so its input stays on the call audio (BlackHole) for now; it switches back by itself once a microphone is connected.',
 } satisfies Dict
