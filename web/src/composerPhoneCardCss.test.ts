@@ -46,3 +46,15 @@ test('手機 composer 不超出視窗：容器與輸入框區都 min-width 0、m
   assert.match(box, /max-width:\s*100%/)
   assert.match(box, /box-sizing:\s*border-box/)
 })
+
+test('phone focus cannot scroll the shell and crowded dock content scrolls locally', () => {
+  assert.match(phoneRule('.app:has(.chat-dock)'), /overflow: clip/)
+  assert.match(phoneRule('.chat > .msg-list-wrap'), /flex: 1 0 min/)
+  const dock = phoneRule('.chat > .chat-dock')
+  assert.match(dock, /flex: 0 1 auto/)
+  assert.match(dock, /min-height: 0/)
+  assert.match(dock, /flex-direction: column-reverse/)
+  assert.match(phoneRule('.chat-dock > .phone-outbox'), /flex-shrink: 1/)
+  assert.match(phoneRule('.bot-composer > .composer-queued'), /overflow-y: auto/)
+  assert.match(phoneRule('.bot-composer > .composer-queued-multi'), /flex-wrap: nowrap/)
+})

@@ -1,5 +1,58 @@
 @media (width <= 640px) {
+  .app:has(.chat-dock) {
+    overflow: clip;
+  }
+
+  .chat > .msg-list-wrap {
+    flex: 1 0 min(18%, 120px);
+  }
+
+  .chat > .chat-dock {
+    display: flex;
+    flex-direction: column-reverse;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .chat-dock > .phone-outbox {
+    order: 1;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+  }
+
+  .chat-dock > .phone-outbox.open {
+    min-height: 96px;
+  }
+
+  .phone-outbox-item .outbox-delete-confirm:not(:has(p + p)) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-block: 4px;
+  }
+
+  .phone-outbox-body > * {
+    flex-shrink: 0;
+  }
+
+  .bot-composer > .composer-queued {
+    max-height: max(76px, calc(var(--vvh, 100dvh) * 0.12));
+    overflow-y: auto;
+  }
+
+  .bot-composer > .composer-queued-multi {
+    flex-wrap: nowrap;
+  }
+
+  .bot-composer .composer-queued-list {
+    flex-shrink: 0;
+  }
+
   .bot-composer {
+    order: -1;
     border-top: 0;
     padding: 8px 8px max(8px, env(safe-area-inset-bottom));
     min-height: 0;
