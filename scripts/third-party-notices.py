@@ -135,7 +135,14 @@ HEIC_FACTS = [
     "Built into the web bundle as a separate JavaScript chunk (`assets/heic-to-*.js`) that the page loads only when the browser cannot decode a HEIC photo itself. The chunk is embedded in the AG Man executable.",
     "The chunk contains libheif 1.23.7 and libde265 1.0.16 compiled to JavaScript with Emscripten (stated in the header of `src/lib/libheif.js` in the package; the package README says libheif 1.23.6).",
     "Sources: https://github.com/hoppergee/heic-to (npm https://www.npmjs.com/package/heic-to/v/1.6.7), https://github.com/strukturag/libheif, https://github.com/strukturag/libde265.",
-    "The package ships only its own licence file (LGPL-3.0); it carries no separate licence or copyright file for libheif, libde265 or the Emscripten runtime.",
+    "The package ships only its own licence file (`LICENSE` below, LGPL-3.0). The other files below were added from their projects, unmodified.",
+]
+HEIC_EXTRA = [
+    ("gpl-3.0.txt", "GNU GPL 3.0, which LGPL-3.0 refers to", "https://www.gnu.org/licenses/gpl-3.0.txt"),
+    ("libheif-v1.23.7-COPYING", "`COPYING` of libheif, tag v1.23.7", "https://github.com/strukturag/libheif/blob/v1.23.7/COPYING"),
+    ("libde265-v1.0.16-COPYING", "`COPYING` of libde265, tag v1.0.16", "https://github.com/strukturag/libde265/blob/v1.0.16/COPYING"),
+    ("emscripten-LICENSE", "`LICENSE` of Emscripten; the package does not say which Emscripten version built the chunk, so this is the file at one commit of its main branch",
+     "https://github.com/emscripten-core/emscripten/blob/3619a4ccc0caf429721179071c1f2c52c47e961c/LICENSE"),
 ]
 
 
@@ -203,6 +210,8 @@ def render(go, web):
             facts.append("The package ships no licence file.")
         if name == "heic-to":
             facts += HEIC_FACTS
+            facts += [f"`{file}`: {what}, from {url}" for file, what, url in HEIC_EXTRA]
+            files += [(file, (ROOT / "scripts/third-party-licenses" / file).read_text(encoding="utf-8")) for file, _, _ in HEIC_EXTRA]
         if name in BUILD_TOOLS:
             facts.append("Build tool: only its small runtime helper code is in the bundle, so only its own licence is given here.")
             files = [(path, body.split(BUILD_TOOL_CUT)[0]) for path, body in files if path.startswith("LICENSE")]
