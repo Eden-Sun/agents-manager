@@ -24,11 +24,10 @@ const lastRunSQL = "SELECT id, state, native_session_id FROM runs WHERE bot_id =
 var callEnvKeys = append([]string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", voicecall.EnvAudio}, muse.AnthropicBadEnvKeys...)
 
 type callHost struct {
-	c        *core
-	conf     string
-	ready    func() bool
-	macs     *macHosts
-	macReady func() bool
+	c     *core
+	conf  string
+	ready func() bool
+	macs  *macHosts
 }
 
 var _ voicecall.LegacyHost = (*callHost)(nil)
@@ -81,9 +80,6 @@ func (s apiStateSources) VoiceCall(_ context.Context, bot db.Bot, host string, s
 	h := s.c.callHost
 	if h == nil || !h.supported(bot, host, shared) {
 		return nil
-	}
-	if host != tools.LocalHost && !h.macReady() {
-		return map[string]any{"ready": false, "reason": voicecall.RefuseMacHelper}
 	}
 	if host == tools.LocalHost && !h.ready() {
 		return map[string]any{"ready": false, "reason": voicecall.RefuseNoAudio}

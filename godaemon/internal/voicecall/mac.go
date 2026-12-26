@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"embed"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,13 +21,13 @@ import (
 )
 
 const (
-	RefuseMacHelper     = "mac_helper_missing"
 	RefuseMacStart      = "mac_helper_failed"
 	RefuseMacOffline    = "mac_host_offline"
 	RefuseMacBlackHole  = "mac_blackhole_missing"
 	RefuseMacMicrophone = "mac_microphone_denied"
 	RefuseMacCapture    = "mac_system_audio_denied"
 	RefuseMacOld        = "mac_macos_too_old"
+	RefuseMacIntel      = "mac_not_apple_silicon"
 	RefuseMacInputBusy  = "mac_input_busy"
 	RefuseMacInput      = "mac_input_refused"
 
@@ -35,7 +35,6 @@ const (
 	EndMacDevice = "mac_device_lost"
 	EndMacLink   = "mac_link_lost"
 
-	macHelperFile = "machelper/agm-call"
 	macRecordFile = "mac-call.json"
 	macTokenBytes = 32
 	macCleanup    = 10 * time.Second
@@ -46,18 +45,12 @@ const (
 	restoreRunning   = 4
 )
 
-//go:embed machelper/agm-call*
-var macFiles embed.FS
+//go:embed machelper/agm-call
+var macHelper []byte
 
 var errMacClosed = errors.New("voicecall: the connection to the Mac helper is closed")
 
-func MacHelper() []byte {
-	raw, err := macFiles.ReadFile(macHelperFile)
-	if err != nil {
-		return nil
-	}
-	return raw
-}
+func MacHelper() []byte { return macHelper }
 
 type MacTunnel interface {
 	Dial(ctx context.Context) (net.Conn, error)
@@ -107,8 +100,6 @@ type macRecord struct {
 	Workspace string `json:"workspace"`
 }
 
-func (m *Mac) Ready() bool { return len(m.Helper) != 0 }
-
 func (m *Mac) sum() string {
 	s := sha256.Sum256(m.Helper)
 	return hex.EncodeToString(s[:])
@@ -122,6 +113,7 @@ sum() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha2
 
 func (m *Mac) lookScript() string {
 	return macScriptHead + fmt.Sprintf(`[ "$(uname -s)" = Darwin ] || { echo other; exit 0; }
+[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || { echo intel; exit 0; }
 f="$d/bin/agm-call-%s"
 [ -x "$f" ] && [ "$(sum "$f")" = %s ] || { echo install; exit 0; }
 echo ok
@@ -225,6 +217,8 @@ func (m *Mac) ensure(ctx context.Context, host string) (string, error) {
 			return helper, nil
 		case "other":
 			return "", &Refusal{Reason: RefuseNotSupported}
+		case "intel":
+			return "", &Refusal{Reason: RefuseMacIntel}
 		}
 		if _, err := m.run(ctx, host, "install", m.installScript(), m.Helper); err != nil {
 			return "", err
@@ -234,9 +228,6 @@ func (m *Mac) ensure(ctx context.Context, host string) (string, error) {
 }
 
 func (m *Mac) Open(ctx context.Context, host string, owner Owner, pid int) (Device, error) {
-	if !m.Ready() {
-		return nil, &Refusal{Reason: RefuseMacHelper}
-	}
 	if up, _ := m.Host.Known(host); !up {
 		return nil, &Refusal{Reason: RefuseMacOffline}
 	}

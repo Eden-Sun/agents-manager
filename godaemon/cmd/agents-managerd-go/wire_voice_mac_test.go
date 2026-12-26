@@ -22,7 +22,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/remotelab"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 func TestABotOnAMacCanBeCalledWithoutAnyLaunchChange(t *testing.T) {
@@ -33,16 +32,11 @@ func TestABotOnAMacCanBeCalledWithoutAnyLaunchChange(t *testing.T) {
 	state := func(b db.Bot, host string, shared bool) map[string]any {
 		return apiStateSources{e.c}.VoiceCall(context.Background(), b, host, shared)
 	}
-	h.macReady = func() bool { return true }
 	if got := state(bot, "m4p", false); got["ready"] != true || got["reason"] != nil {
 		t.Errorf("a bot on a Mac: %v", got)
 	}
 	if env := h.launchEnv(bot, "m4p"); env != nil {
 		t.Errorf("a bot on a Mac is started with %v", env)
-	}
-	h.macReady = func() bool { return false }
-	if got := state(bot, "m4p", false); got["ready"] != false || got["reason"] != voicecall.RefuseMacHelper {
-		t.Errorf("without the helper: %v", got)
 	}
 	other, child, api := bot, bot, bot
 	parent := "p"

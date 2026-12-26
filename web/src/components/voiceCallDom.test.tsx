@@ -202,7 +202,7 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
     'bot_not_supported',
     'audio_missing',
     'call_gone',
-    'mac_helper_missing',
+    'mac_not_apple_silicon',
     'mac_helper_failed',
     'mac_host_offline',
     'mac_blackhole_missing',

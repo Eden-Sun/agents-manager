@@ -26,7 +26,7 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	audio := voicecall.NewALSA(dataDir)
 	macs := &macHosts{c: c, tunnels: c.outbound.ssh}
 	mac := &voicecall.Mac{Dir: voicecall.Dir(dataDir), Host: macs, Helper: voicecall.MacHelper(), Timing: voicecall.DefaultMacTiming()}
-	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready, macs: macs, macReady: mac.Ready}
+	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready, macs: macs}
 	c.callHost = host
 	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
 	mac.HangUp = svc.HangUpLeftover

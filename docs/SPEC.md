@@ -5190,14 +5190,16 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 
 打字、狀態列、掛斷、run 核對、通話中 pane 的權限都跟本機同一套程式；不同的只有音訊。實作在 `internal/voicecall/mac.go`、`macdevice.go`、`macwire.go`、`cmd/agents-managerd-go/wire_voice_mac.go`；Mac 上的程式在 `internal/voicecall/machelper/`。
 
-- **音訊怎麼走**：Mac 上的小程式 `agm-call` 把手機的聲音播進 BlackHole 2ch 的隱藏鏡像裝置，通話期間把 Mac 的預設輸入換成 BlackHole 2ch（使用者同意整通都這樣），Claude 就從那裡聽；Claude 說的話用 process tap 只錄它自己的音訊行程，不錄其他聲音。結束後換回原本的麥克風。
+- **音訊怎麼走**：Mac 上的小程式 `agm-call` 把手機的聲音播進 BlackHole 2ch 的隱藏鏡像裝置，通話期間把 Mac 的預設輸入換成 BlackHole 2ch（使用者同意整通都這樣），Claude 就從那裡聽；Claude 說的話用 process tap 只錄它自己的音訊行程，不錄其他聲音，錄的同時 Mac 喇叭不會放出來；tap 要等 Claude 的音訊行程出現才接上，所以是 `/voice call` 之後一下子才開始。結束後換回原本的麥克風。
 - **怎麼連**：小程式只聽一個自己家目錄裡 0700 目錄的 0600 Unix socket，Mac 上沒有開任何 port，也不存任何登入或金鑰。daemon 另開一條只給這通電話用的 `ssh -N -L`（不共用主機的 master）接過去，本機這端也是 0600 socket。每通電話一把 32 bytes 隨機 token，經 ssh 的 stdin 寫進 0600 檔，小程式讀完就刪；token 不出現在命令列、環境變數或 log。
-- **小程式從哪來**：執行檔內嵌在 daemon 裡，第一次撥號時經 ssh stdin 傳到 `~/.config/agents-manager/voice-call/bin/agm-call-<雜湊>`（先寫暫存檔、比對 SHA-256、再 rename）；每通電話前都重算雜湊，不同就重裝。它在那台主機 herdr 的一個隱藏 workspace 裡執行，這樣才拿得到使用者在桌面給終端機的麥克風與錄音權限。
-- **協定**：8 bytes 標頭（型別、旗標、長度、序號，big-endian），型別 1 是 960 bytes 音訊、型別 2 是最多 4 KB 的 JSON（`hello`→`ready`→`open`→`opened`／`failed`，之後 `state`、`stop`、`bye`）。雙方各 50 格／秒，安靜時送靜音，同時當心跳；各方向最多留 200 ms，丟最舊的。版本不同就不撥。
-- **撥號前先檢查，`opened` 之後才打 `/voice call`**：Mac 沒連線、沒有小程式、沒裝 BlackHole、沒給權限、macOS 低於 14.2、別的程式正在用麥克風，各有自己的原因，都在打任何字之前回報。連線中隨時可以掛斷。
+- **小程式從哪來**：執行檔內嵌在 daemon 裡，第一次撥號時經 ssh stdin 傳到 `~/.config/agents-manager/voice-call/bin/agm-call-<雜湊>`（先寫暫存檔、比對 SHA-256、再 rename）；每通電話前都重算雜湊，不同就重裝。只有 Apple 晶片版。它在那台主機 herdr 的一個隱藏 workspace 裡執行，這樣才拿得到使用者在桌面給終端機的麥克風與錄音權限。
+- **協定**：8 bytes 標頭（型別、旗標、長度、序號，big-endian），型別 1 是 960 bytes 音訊、型別 2 是最多 4 KB 的 JSON（`hello`→`ready`→`open`→`opened`／`failed`，之後 `state`、`stop`、`bye`）。雙方各 50 格／秒，安靜時送靜音，同時當心跳；各方向最多留 200 ms，丟最舊的。版本不同就不撥。`ready.checks` 的 `audio_capture` 永遠是 `unknown`（macOS 沒有查詢的方法），`microphone` 只有在 herdr 裡執行時才準；`missing` 才擋。`failed` 的代碼：`claude_not_found`、`macos_too_old`、`blackhole_missing`、`call_running`、`input_busy`、`input_refused`、`feed_failed`。聲音在 `opened` 之後才開始送。
+- **撥號前先檢查，`opened` 之後才打 `/voice call`**：Mac 沒連線、不是 Apple 晶片、小程式起不來、沒裝 BlackHole、沒給權限、macOS 低於 14.2、別的程式正在用麥克風，各有自己的原因，都在打任何字之前回報。連線中隨時可以掛斷。
 - **通話中**：有人在 Mac 換了預設麥克風就立刻結束並保留他的選擇（`mac_input_changed`）；BlackHole 不見（`mac_device_lost`）；5 秒沒收到小程式的聲音（`mac_link_lost`）。
 - **結束的順序**：先在 bot 畫面掛斷 Claude，再請小程式停；它等 Claude 真的停止錄音才把麥克風換回去（否則 Claude 會改錄真的麥克風），回 `bye` 後 daemon 才關隱藏 workspace、ssh 與通話目錄。3 秒後 Claude 還在錄，`ended` 帶 `still_recording: true`，畫面請使用者到 bot 畫面掛斷或停止 bot。
 - **沒收乾淨時**：`<資料目錄>/voice-call/mac-call.json` 記著那通電話的主機、run、workspace 與目錄，收完才刪。daemon 每 10 秒（含剛開機、Mac 重新連上之後）檢查一次：先掛斷那個 run，再跑 `agm-call restore`，成功才收掉其餘部分；這段期間新的撥號回 `call_ending`。Mac 失聯超過 10 秒時，小程式自己在同一個 Claude 行程上按掛斷。
+- **小程式自己當掉或 workspace 被關**：換麥克風之前它先把原本的裝置寫進 Mac 上的 `~/.config/agents-manager/voice-call/saved-input.json`，並另起一個脫離終端機的看守行程；小程式不在了，看守行程等 Claude 停止錄音後換回麥克風，它不按任何鍵。daemon 確認 Claude 已掛斷、小程式卻一直不退時，就是關掉那個 workspace 交給看守行程。
+- **重建小程式**：`machelper/build.sh` 在 Apple 晶片的 Mac 上用固定的 Swift 版本建置並以固定識別碼簽章，`--check` 逐位元比對已提交的執行檔；`SHA256SUMS` 記原始碼與執行檔的雜湊，Go 測試核對兩者與內嵌的 build id，改了 Swift 沒重建就會失敗。`testclient.py` 是不經 daemon 的手動測試端。
 - **daemon 怎麼知道主機是 Mac**：主機連上後跑一次 `uname -s`，每次連線設定改變重查；還沒查到之前 `voice_call` 是 `null`。
 - 「Voice requests while locked」一樣只讀那台 Mac 上 bot 自己的 `.claude.json`，不改它。
 

@@ -68,8 +68,8 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn): string {
       return t('這台主機不支援語音通話的音訊。')
     case 'call_gone':
       return t('原本的通話已結束，無法重連。')
-    case 'mac_helper_missing':
-      return t('這個版本的 AG Man 沒有附上 Mac 通話程式，更新 AG Man 之後再試。')
+    case 'mac_not_apple_silicon':
+      return t('這台 Mac 是 Intel 處理器，語音通話只支援 Apple 晶片的 Mac。')
     case 'mac_helper_failed':
       return t('Mac 上的通話程式沒有啟動成功，Bot 照常運作。可以再撥一次；一直失敗請看 daemon 的紀錄。')
     case 'mac_host_offline':
@@ -119,11 +119,6 @@ export function phoneNotReadyCopy(reason: string | null, t: TFn): { title: strin
       return {
         title: t('主機不支援語音通話音訊'),
         body: t('這台主機缺少 ALSA 音訊函式庫，無法使用語音通話。'),
-      }
-    case 'mac_helper_missing':
-      return {
-        title: t('Mac 通話程式不在這個版本裡'),
-        body: voiceCallEndedMessage(reason, t),
       }
     default:
       return {

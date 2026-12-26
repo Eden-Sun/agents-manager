@@ -184,7 +184,7 @@ func fakeServe(home, dir string, plan fakePlan, note func(string, ...any)) int {
 		ticks++
 		if now := recording(); now != was {
 			was = now
-			say(map[string]any{"type": "state", "claude_recording": now, "input_guard": "held", "mic_silent": false, "stuck_recording": false})
+			say(map[string]any{"type": "state", "claude_recording": now, "input_guard": "held", "stuck_recording": false})
 		}
 		if plan.Bye != "" && was && ticks > 10 {
 			say(map[string]any{"type": "bye", "reason": plan.Bye, "input_restored": false})
@@ -197,7 +197,7 @@ func fakeServe(home, dir string, plan fakePlan, note func(string, ...any)) int {
 			return 0
 		}
 		if stopped && time.Since(since) > 200*time.Millisecond {
-			say(map[string]any{"type": "state", "claude_recording": true, "input_guard": "held", "mic_silent": false, "stuck_recording": true})
+			say(map[string]any{"type": "state", "claude_recording": true, "input_guard": "held", "stuck_recording": true})
 			since = time.Now()
 		}
 		if plan.Mute {

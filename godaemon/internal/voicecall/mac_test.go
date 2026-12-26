@@ -66,7 +66,7 @@ func newMac(t *testing.T, plan fakePlan) (*Service, *fakeBots, *Mac, *fakeMac) {
 		t.Fatal(err)
 	}
 	stub := filepath.Join(home, "stub")
-	if err := errors.Join(os.Mkdir(stub, 0o700), os.WriteFile(filepath.Join(stub, "uname"), []byte("#!/bin/sh\necho Darwin\n"), 0o700)); err != nil {
+	if err := errors.Join(os.Mkdir(stub, 0o700), os.WriteFile(filepath.Join(stub, "uname"), []byte("#!/bin/sh\necho Darwin\n"), 0o700), os.WriteFile(filepath.Join(stub, "sysctl"), []byte("#!/bin/sh\necho 1\n"), 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeMac{t: t, home: home, path: stub + ":" + os.Getenv("PATH"), up: true, known: true, panes: map[string]*exec.Cmd{}}
@@ -376,21 +376,23 @@ func TestEachReasonAMacCannotTakeACallIsNamedBeforeAnythingIsTyped(t *testing.T)
 		edit func(m *Mac, f *fakeMac)
 		want string
 	}{
-		"no helper in this build": {edit: func(m *Mac, _ *fakeMac) { m.Helper = nil }, want: RefuseMacHelper},
-		"host offline":            {edit: func(_ *Mac, f *fakeMac) { f.up = false }, want: RefuseMacOffline},
-		"BlackHole missing":       {plan: fakePlan{Check: with(okChecks, "blackhole", "missing")}, want: RefuseMacBlackHole},
-		"macOS too old":           {plan: fakePlan{Check: with(okChecks, "process_tap", "missing")}, want: RefuseMacOld},
-		"microphone denied":       {plan: fakePlan{Ready: with(okChecks, "microphone", "missing")}, want: RefuseMacMicrophone},
-		"system audio denied":     {plan: fakePlan{Ready: with(okChecks, "audio_capture", "missing")}, want: RefuseMacCapture},
-		"another app records":     {plan: fakePlan{Fail: "input_busy"}, want: RefuseMacInputBusy},
-		"input not switched":      {plan: fakePlan{Fail: "input_refused"}, want: RefuseMacInput},
-		"Claude is gone":          {plan: fakePlan{Fail: "claude_not_found"}, want: RefuseNotRunning},
-		"another helper runs":     {plan: fakePlan{Fail: "call_running"}, want: RefuseEnding},
-		"audio did not start":     {plan: fakePlan{Fail: "feed_failed"}, want: EndAudioFailed},
-		"an unknown code":         {plan: fakePlan{Fail: "surprise"}, want: RefuseMacStart},
-		"another version":         {plan: fakePlan{V: 2}, want: RefuseMacStart},
-		"token refused":           {plan: fakePlan{Refuse: true}, want: RefuseMacStart},
-		"helper never starts":     {edit: func(m *Mac, f *fakeMac) { f.noType, m.Timing.Socket = true, 100*time.Millisecond }, want: RefuseMacStart},
+		"host offline":        {edit: func(_ *Mac, f *fakeMac) { f.up = false }, want: RefuseMacOffline},
+		"BlackHole missing":   {plan: fakePlan{Check: with(okChecks, "blackhole", "missing")}, want: RefuseMacBlackHole},
+		"macOS too old":       {plan: fakePlan{Check: with(okChecks, "process_tap", "missing")}, want: RefuseMacOld},
+		"microphone denied":   {plan: fakePlan{Ready: with(okChecks, "microphone", "missing")}, want: RefuseMacMicrophone},
+		"system audio denied": {plan: fakePlan{Ready: with(okChecks, "audio_capture", "missing")}, want: RefuseMacCapture},
+		"another app records": {plan: fakePlan{Fail: "input_busy"}, want: RefuseMacInputBusy},
+		"input not switched":  {plan: fakePlan{Fail: "input_refused"}, want: RefuseMacInput},
+		"Claude is gone":      {plan: fakePlan{Fail: "claude_not_found"}, want: RefuseNotRunning},
+		"another helper runs": {plan: fakePlan{Fail: "call_running"}, want: RefuseEnding},
+		"audio did not start": {plan: fakePlan{Fail: "feed_failed"}, want: EndAudioFailed},
+		"an unknown code":     {plan: fakePlan{Fail: "surprise"}, want: RefuseMacStart},
+		"another version":     {plan: fakePlan{V: 2}, want: RefuseMacStart},
+		"token refused":       {plan: fakePlan{Refuse: true}, want: RefuseMacStart},
+		"helper never starts": {edit: func(m *Mac, f *fakeMac) { f.noType, m.Timing.Socket = true, 100*time.Millisecond }, want: RefuseMacStart},
+		"an Intel Mac": {edit: func(_ *Mac, f *fakeMac) {
+			_ = os.WriteFile(filepath.Join(f.home, "stub/sysctl"), []byte("#!/bin/sh\necho 'unknown oid' >&2; exit 1\n"), 0o700)
+		}, want: RefuseMacIntel},
 		"not a Mac": {edit: func(_ *Mac, f *fakeMac) {
 			_ = os.WriteFile(filepath.Join(f.home, "stub/uname"), []byte("#!/bin/sh\necho Linux\n"), 0o700)
 		}, want: RefuseNotSupported},
@@ -542,12 +544,5 @@ func TestOnlyACallDirectoryIsEverRemoved(t *testing.T) {
 	}
 	if len(f.seen) != 0 {
 		t.Errorf("ran %v", f.seen)
-	}
-}
-
-func TestTheHelperBesideThisSourceSpeaksThisProtocol(t *testing.T) {
-	raw, err := macFiles.ReadFile("machelper/agm-call.protocol")
-	if err != nil || strings.TrimSpace(string(raw)) != fmt.Sprint(macProtocol) {
-		t.Fatalf("%q %v", raw, err)
 	}
 }
