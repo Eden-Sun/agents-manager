@@ -131,13 +131,13 @@ it('手機：沒有 5h 的 Claude 帳號（Ultra）同格畫 7d 與 F 兩列', a
   }
 })
 
-it('手機：有 5h 的 Claude 帳號同格畫三列（分兩欄）', async () => {
+it('手機：有 5h 的 Claude 帳號同格畫三列（疊在同一欄）', async () => {
   resetStoreForTest()
   const restore = phoneWidth()
   try {
     const cell = await openWith({ five: true, seven: true, fable: true })
     assert.equal(cell.querySelectorAll('.q-row').length, 3)
-    assert.equal(cell.querySelectorAll('.q-rows').length, 2)
+    assert.equal(cell.querySelectorAll('.q-rows').length, 1)
   } finally {
     restore()
   }

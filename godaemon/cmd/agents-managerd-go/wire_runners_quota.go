@@ -394,6 +394,14 @@ func wireRunnersQuota(c *core) {
 	obs.mu.Unlock()
 
 	codex := rq.CodexDeps{
+		Turns: c.turns,
+		TurnHosts: func(ctx context.Context, bot *ports.BotID) (hosts []string, err error) {
+			err = c.store.Read(func(conn db.CoreConn) (err error) {
+				hosts, err = rq.CodexTurnHosts(ctx, conn, bot)
+				return err
+			})
+			return hosts, err
+		},
 		KindDisabled: func(ctx context.Context, host string) bool { return c.run.kindPrefs.KindDisabled(ctx, host, "codex") },
 		Fence:        auth.Fence, IsCurrent: q.isCurrent, Tools: c.hosts.tools, Detect: q.detect,
 		RPC: c.run.models.CodexRPC, IdentityHome: c.run.models.IdentityHome, Identities: q.identities,
@@ -410,6 +418,7 @@ func wireRunnersQuota(c *core) {
 		},
 		ReadPane:     q.readCodexPane,
 		RecordFooter: func(ctx context.Context, run, screen string) { q.live.RecordFooterFromScreen(ctx, run, screen) },
+		ReadRollout:  c.readCodexRollout,
 		Sightings:    rq.NewSightings(),
 		Now:          now,
 	}

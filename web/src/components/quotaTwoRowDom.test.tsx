@@ -43,11 +43,11 @@ const names = (root: ParentNode, sel: string) => [...root.querySelectorAll(sel)]
 const qLabels = (root: ParentNode) => [...root.querySelectorAll('.q-win')].map((n) => n.childNodes[0]?.textContent)
 const qNums = (root: ParentNode) => [...root.querySelectorAll('.q-num')].map((n) => n.textContent)
 
-it('Claude：5h／7d／F 三列，第三列排到旁邊第二欄', async () => {
+it('Claude：5h／7d／F 三列疊在同一欄', async () => {
   const cell = await mountKind('claude', { five_hour: win(60, 2), seven_day: win(40, 100), fable: win(80, 100) })
   assert.deepEqual(qLabels(cell), ['5h', '7d', 'F'])
   assert.equal(cell.querySelectorAll('.q-track').length, 3)
-  assert.equal(cell.querySelectorAll('.q-rows').length, 2, '第三列在第二欄')
+  assert.equal(cell.querySelectorAll('.q-rows').length, 1, '三列在同一欄')
   assert.deepEqual(qNums(cell), ['60%', '40%', '80%'])
 })
 
@@ -134,7 +134,7 @@ it('Claude 手機版：與桌機同格，Ultra 沒 5h 時畫 7d 與 F 兩列', a
   })
 })
 
-it('Claude 手機版：Fable 用完時該列寫「用完」；有 5h 時三列分兩欄', async () => {
+it('Claude 手機版：Fable 用完時該列寫「用完」；有 5h 時三列疊在同一欄', async () => {
   await withPhone(async () => {
     const ultra = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(0, 14), plan: 'Ultra' })
     assert.deepEqual(qLabels(ultra), ['7d', 'F'])
@@ -145,6 +145,6 @@ it('Claude 手機版：Fable 用完時該列寫「用完」；有 5h 時三列�
   await withPhone(async () => {
     const regular = await mountKind('claude', { five_hour: win(55, 2), seven_day: win(40, 50), fable: win(80, 60) })
     assert.deepEqual(qLabels(regular), ['5h', '7d', 'F'])
-    assert.equal(regular.querySelectorAll('.q-rows').length, 2)
+    assert.equal(regular.querySelectorAll('.q-rows').length, 1)
   })
 })

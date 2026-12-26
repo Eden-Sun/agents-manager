@@ -353,6 +353,7 @@ const dict: Dict = {
   "儲存截圖失敗，請再試一次": "Failed to save screenshot, please try again",
   "螢幕截圖標記": "Screenshot annotation",
   "拖曳畫面畫框標記": "Drag on screen to draw highlight boxes",
+  "拖曳邊角裁切": "Drag corners or edges to crop",
   "框線顏色": "Box color",
   "紅色框線": "Red box",
   "黃色框線": "Yellow box",

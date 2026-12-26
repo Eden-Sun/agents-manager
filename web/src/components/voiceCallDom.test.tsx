@@ -1,12 +1,13 @@
 import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { act, click, fakeApi, keydown, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { resetMicLockForTest } from '../lib/micLock'
 import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
 import { voiceCallEndedMessage } from './voiceCallCopy'
 import type { BotPhone } from '../api/types'
 import type { TFn } from '../lib/i18n'
+import { setLangOverride } from '../lib/i18n'
 
 before(setupDom)
 after(() => {
@@ -552,4 +553,340 @@ test('review #5：onInterrupt 發生時先送 hangup 再結束通話，不讓 da
   assert.equal(audioStopped, 1)
   assert.equal(useVoiceCallStore.getState().phase, 'ended')
   assert.equal(useVoiceCallStore.getState().endedReason, 'audio_failed')
+})
+
+test('ended state button classes, order, and initial focus in stopJobs vs normal ended state', async () => {
+  const root = await mount(<VoiceCallOverlay />)
+
+  await act(async () => {
+    useVoiceCallStore.setState({
+      botId: 'b1',
+      botName: 'voice-bot',
+      phase: 'ended',
+      endedReason: 'bot_background_jobs',
+      endedDetail: '2',
+      sheetOpen: true,
+    })
+  })
+  await new Promise((r) => requestAnimationFrame(r))
+  await settle()
+
+  const stopBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+  assert.equal(stopBtns.length, 2)
+  assert.equal(stopBtns[0]!.textContent, '停掉並撥號')
+  assert.equal(stopBtns[0]!.classList.contains('btn'), true)
+  assert.equal(stopBtns[0]!.classList.contains('danger'), true)
+  assert.equal(stopBtns[0]!.classList.contains('primary'), false)
+  assert.equal(stopBtns[1]!.textContent, '取消')
+  assert.equal(stopBtns[1]!.classList.contains('btn'), true)
+  assert.equal(stopBtns[1]!.classList.contains('primary'), true)
+  assert.equal(stopBtns[1]!.classList.contains('danger'), false)
+  assert.notEqual(document.activeElement, stopBtns[0])
+  assert.equal(document.activeElement?.classList.contains('danger') ?? false, false)
+
+  await act(async () => {
+    useVoiceCallStore.setState({
+      endedReason: 'hangup',
+      endedDetail: null,
+    })
+  })
+  await settle()
+
+  const normalBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+  assert.equal(normalBtns.length, 2)
+  assert.equal(normalBtns[0]!.textContent, '重撥')
+  assert.equal(normalBtns[0]!.classList.contains('btn'), true)
+  assert.equal(normalBtns[0]!.classList.contains('primary'), true)
+  assert.equal(normalBtns[0]!.classList.contains('danger'), false)
+  assert.equal(normalBtns[1]!.textContent, '關閉')
+  assert.equal(normalBtns[1]!.classList.contains('btn'), true)
+  assert.equal(normalBtns[1]!.classList.contains('primary'), false)
+  assert.equal(normalBtns[1]!.classList.contains('danger'), false)
+})
+
+test('background jobs prompt in English uses singular for 1 job and plural for 3 jobs', async () => {
+  setLangOverride('en')
+  try {
+    const root = await mount(<VoiceCallOverlay />)
+
+    await act(async () => {
+      useVoiceCallStore.setState({
+        botId: 'b1',
+        botName: 'voice-bot',
+        phase: 'ended',
+        endedReason: 'bot_background_jobs',
+        endedDetail: '1',
+        sheetOpen: true,
+      })
+    })
+    await settle()
+
+    assert.equal(root.querySelector('.vc-state-text')?.textContent, 'Stop the background job?')
+    assert.equal(
+      root.querySelector('.vc-ended-reason')?.textContent,
+      'The bot still has 1 background job running. Calling stops it first, and unfinished work is lost.',
+    )
+    const oneBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+    assert.equal(oneBtns[0]!.textContent, 'Stop it and call')
+    assert.equal(oneBtns[0]!.classList.contains('danger'), true)
+    assert.equal(oneBtns[1]!.textContent, 'Cancel')
+    assert.equal(oneBtns[1]!.classList.contains('primary'), true)
+
+    await act(async () => {
+      useVoiceCallStore.setState({ endedDetail: '3' })
+    })
+    await settle()
+
+    assert.equal(root.querySelector('.vc-state-text')?.textContent, 'Stop background jobs?')
+    assert.equal(
+      root.querySelector('.vc-ended-reason')?.textContent,
+      'The bot still has 3 background jobs running. Calling stops them first, and unfinished work is lost.',
+    )
+    const threeBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+    assert.equal(threeBtns[0]!.textContent, 'Stop them and call')
+    assert.equal(threeBtns[0]!.classList.contains('danger'), true)
+    assert.equal(threeBtns[1]!.textContent, 'Cancel')
+    assert.equal(threeBtns[1]!.classList.contains('primary'), true)
+  } finally {
+    setLangOverride(null)
+  }
+})
+
+async function pressEnterOnActive(): Promise<void> {
+  const active = document.activeElement
+  assert.ok(active instanceof HTMLElement)
+  const ev = await keydown(active, 'Enter')
+  if (!ev.defaultPrevented && active instanceof HTMLButtonElement) {
+    await click(active)
+  }
+  await settle()
+}
+
+test('real call path: connecting -> bot_background_jobs focuses 取消, Enter and Escape close without dialling', async () => {
+  const { startVoiceCall } = await import('../store/voiceCall')
+  const dials: number[] = []
+  let onEnded!: (m: { reason: string; detail?: string }) => void
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb, _deps, stopJobs) => {
+      dials.push(stopJobs ?? 0)
+      onEnded = cb.onEnded
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+
+  const root = await mount(<VoiceCallOverlay />)
+
+  await act(async () => {
+    await startVoiceCall('b1', 'voice-bot')
+  })
+  await new Promise((r) => requestAnimationFrame(r))
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'connecting')
+  assert.equal(document.activeElement?.textContent, '縮到頂部')
+
+  await act(async () => {
+    onEnded({ reason: 'bot_background_jobs', detail: '2' })
+  })
+  await settle()
+
+  const btns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+  assert.equal(btns[0]!.textContent, '停掉並撥號')
+  assert.equal(btns[1]!.textContent, '取消')
+  assert.equal(document.activeElement === btns[1], true, 'focus must move to 取消 when minimise button unmounts')
+  assert.equal(document.activeElement === btns[0], false)
+
+  await pressEnterOnActive()
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, false)
+  assert.equal(root.querySelector('.vc-sheet'), null)
+  assert.deepEqual(dials, [0])
+
+  await act(async () => {
+    await startVoiceCall('b1', 'voice-bot')
+  })
+  await new Promise((r) => requestAnimationFrame(r))
+  await settle()
+  await act(async () => {
+    onEnded({ reason: 'bot_background_jobs', detail: '2' })
+  })
+  await settle()
+
+  const cancelBtn = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn')).find((b) => b.textContent === '取消')!
+  assert.equal(document.activeElement === cancelBtn, true)
+  await keydown(document.activeElement!, 'Escape')
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, false)
+  assert.equal(root.querySelector('.vc-sheet'), null)
+  assert.deepEqual(dials, [0, 0])
+})
+
+test('real call path: connecting -> normal ended focuses 關閉, Enter and Escape close without dialling, and keeps focus if already inside sheet', async () => {
+  const { startVoiceCall } = await import('../store/voiceCall')
+  const dials: number[] = []
+  let onEnded!: (m: { reason: string; detail?: string }) => void
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb, _deps, stopJobs) => {
+      dials.push(stopJobs ?? 0)
+      onEnded = cb.onEnded
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+
+  const root = await mount(<VoiceCallOverlay />)
+
+  await act(async () => {
+    await startVoiceCall('b1', 'voice-bot')
+  })
+  await new Promise((r) => requestAnimationFrame(r))
+  await settle()
+  assert.equal(document.activeElement?.textContent, '縮到頂部')
+
+  await act(async () => {
+    onEnded({ reason: 'hangup' })
+  })
+  await settle()
+
+  const btns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+  assert.equal(btns[0]!.textContent, '重撥')
+  assert.equal(btns[1]!.textContent, '關閉')
+  assert.equal(document.activeElement === btns[1], true, 'focus must move to 關閉 on normal ended page')
+  assert.equal(document.activeElement === btns[0], false)
+
+  await pressEnterOnActive()
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, false)
+  assert.deepEqual(dials, [0])
+
+  await act(async () => {
+    await startVoiceCall('b1', 'voice-bot')
+  })
+  await new Promise((r) => requestAnimationFrame(r))
+  await settle()
+  const closeIcon = root.querySelector<HTMLButtonElement>('.vc-head button[aria-label="縮到頂部"]')!
+  assert.ok(closeIcon)
+  closeIcon.focus()
+  assert.equal(document.activeElement, closeIcon)
+
+  await act(async () => {
+    onEnded({ reason: 'hangup' })
+  })
+  await settle()
+  assert.equal(document.activeElement === closeIcon, true, 'must not move focus when already on an element inside the sheet')
+
+  await keydown(document.activeElement!, 'Escape')
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, false)
+  assert.deepEqual(dials, [0, 0])
+})
+
+test('Escape during connecting or live call does nothing, and ended Escape respects top dialog, IME, and defaultPrevented', async () => {
+  const { startVoiceCall } = await import('../store/voiceCall')
+  let onState!: (m: { call_id: string; state: 'listening'; muted: boolean; attention: boolean }) => void
+  let onEnded!: (m: { reason: string; detail?: string }) => void
+  let hangupCalls = 0
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb) => {
+      onState = cb.onState
+      onEnded = cb.onEnded
+      return {
+        sendAudio() {},
+        setMuted() {},
+        hangup() {
+          hangupCalls++
+        },
+        close() {},
+      }
+    },
+  })
+
+  await mount(<VoiceCallOverlay />)
+
+  await act(async () => {
+    await startVoiceCall('b1', 'voice-bot')
+  })
+  await new Promise((r) => requestAnimationFrame(r))
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'connecting')
+
+  await keydown(document.activeElement!, 'Escape')
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'connecting')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, true)
+  assert.equal(hangupCalls, 0)
+
+  await act(async () => {
+    onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+  })
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'listening')
+
+  await keydown(document.activeElement!, 'Escape')
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'listening')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, true)
+  assert.equal(hangupCalls, 0)
+
+  await act(async () => {
+    onEnded({ reason: 'hangup' })
+  })
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+
+  await keydown(document.activeElement!, 'Escape', { isComposing: true })
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, true)
+
+  const ime229 = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  Object.defineProperty(ime229, 'keyCode', { value: 229 })
+  await act(async () => {
+    document.activeElement!.dispatchEvent(ime229)
+  })
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, true)
+
+  const handled = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  handled.preventDefault()
+  await act(async () => {
+    document.activeElement!.dispatchEvent(handled)
+  })
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, true)
+
+  const upperModal = document.createElement('div')
+  upperModal.setAttribute('role', 'dialog')
+  upperModal.setAttribute('aria-modal', 'true')
+  const upperBtn = document.createElement('button')
+  upperBtn.textContent = 'top'
+  upperModal.appendChild(upperBtn)
+  document.body.appendChild(upperModal)
+  try {
+    upperBtn.focus()
+    await keydown(upperBtn, 'Escape')
+    await settle()
+    assert.equal(useVoiceCallStore.getState().phase, 'ended')
+    assert.equal(useVoiceCallStore.getState().sheetOpen, true)
+
+    await keydown(document.body, 'Escape')
+    await settle()
+    assert.equal(useVoiceCallStore.getState().phase, 'ended')
+    assert.equal(useVoiceCallStore.getState().sheetOpen, true)
+  } finally {
+    upperModal.remove()
+  }
+
+  await keydown(document.body, 'Escape')
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, false)
 })

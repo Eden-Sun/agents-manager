@@ -223,10 +223,35 @@ func (c *core) refreshCodexCacheNow(ctx context.Context, run db.Run, pane string
 		}
 		session = &got
 	}
+	codex := c.run.pollers.codex
+	var fence *ports.HostFence
+	if codex != nil {
+		if host, err := c.botHost(ctx, run.BotID); err == nil {
+			fence, _ = codex.Fence(ctx, host)
+		}
+	}
 	promptcache.Refresher{
 		Store: c.lcTurn.ledger.PromptCache(), BotHost: c.botHost, Rollouts: c.rt.Transcripts, Files: c.rt.LocalFS,
 		Lineage: lineage.TokenWriter{RW: c.conn}, Events: c.rt.EventSink,
 	}.RefreshCodex(ctx, run.ID, run.BotID, session)
+	if fence == nil {
+		return
+	}
+	if reading, ok := c.lcTurn.ledger.PromptCache().TakeRateLimits(run.ID); ok {
+		codex.StoreRollout(ctx, *fence, run.ID, reading)
+	}
+}
+
+func (c *core) readCodexRollout(ctx context.Context, runID string) {
+	var run *db.Run
+	err := c.store.Read(func(q db.CoreConn) (err error) {
+		run, err = db.Fetch[db.Run](ctx, q, runID)
+		return err
+	})
+	if err != nil || run == nil || run.PaneID == nil || run.NativeSessionID == nil {
+		return
+	}
+	c.refreshCodexCache(ctx, *run, *run.PaneID)
 }
 
 func (c *core) retainRunState(ctx context.Context, active []string) {

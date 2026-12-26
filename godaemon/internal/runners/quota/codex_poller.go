@@ -3,8 +3,10 @@ package quota
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,13 +14,14 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
 const sqlCodexPaneRuns = `SELECT r.id, r.pane_id, CASE WHEN r.runtime_identity IS NULL THEN b.identity ELSE NULLIF(TRIM(r.runtime_identity), '') END,
-                COALESCE((SELECT MAX(COALESCE(t.completed_at, t.created_at)) FROM turns t WHERE t.run_id = r.id), r.started_at)
+                COALESCE((SELECT MAX(COALESCE(t.completed_at, t.created_at)) FROM turns t WHERE t.run_id = r.id), r.started_at), r.started_at
            FROM runs r JOIN bots b ON b.id = r.bot_id JOIN projects p ON p.id = b.project_id
           WHERE p.host = ? AND b.kind = 'codex' AND r.state = 'running' AND r.pane_id IS NOT NULL
             AND b.deleted_at IS NULL AND p.handed_off_to IS NULL
@@ -29,6 +32,7 @@ type CodexPaneRun struct {
 	PaneID   string
 	Identity *string
 	ScreenAt *string
+	Started  *string
 }
 
 func CodexPaneRuns(ctx context.Context, conn db.CoreConn, host string) ([]CodexPaneRun, error) {
@@ -40,7 +44,7 @@ func CodexPaneRuns(ctx context.Context, conn db.CoreConn, host string) ([]CodexP
 	var out []CodexPaneRun
 	for rows.Next() {
 		var r CodexPaneRun
-		if err := rows.Scan(db.StrictDests(&r.RunID, &r.PaneID, &r.Identity, &r.ScreenAt)...); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.RunID, &r.PaneID, &r.Identity, &r.ScreenAt, &r.Started)...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -61,7 +65,35 @@ func (s *Sightings) Note(host, paneID, line string, now time.Time) qm.Sighting {
 	return qm.NoteSighting(s.m, host+":"+paneID, line, now)
 }
 
+func CodexTurnHosts(ctx context.Context, conn db.CoreConn, bot *ports.BotID) ([]string, error) {
+	query := `SELECT DISTINCT p.host FROM bots b JOIN projects p ON p.id=b.project_id
+ WHERE b.kind='codex' AND b.deleted_at IS NULL AND p.handed_off_to IS NULL`
+	var args []any
+	if bot != nil {
+		query += " AND b.id=?"
+		args = append(args, *bot)
+	} else {
+		query += " AND EXISTS (SELECT 1 FROM runs r WHERE r.bot_id=b.id AND r.state='running' AND r.pane_id IS NOT NULL)"
+	}
+	rows, err := conn.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var hosts []string
+	for rows.Next() {
+		var host string
+		if err := rows.Scan(&host); err != nil {
+			return nil, err
+		}
+		hosts = append(hosts, host)
+	}
+	return hosts, rows.Err()
+}
+
 type CodexDeps struct {
+	Turns     *eventbus.TurnBus
+	TurnHosts func(context.Context, *ports.BotID) ([]string, error)
 	Fence     func(ctx context.Context, host string) (*ports.HostFence, error)
 	IsCurrent func(ctx context.Context, fence ports.HostFence) bool
 	Tools     interface {
@@ -81,6 +113,7 @@ type CodexDeps struct {
 	Runs         func(ctx context.Context, host string) ([]CodexPaneRun, error)
 	ReadPane     func(ctx context.Context, fence ports.HostFence, paneID string) (string, error)
 	RecordFooter func(ctx context.Context, runID, screen string)
+	ReadRollout  func(ctx context.Context, runID string)
 	Sightings    *Sightings
 	Now          func() time.Time
 }
@@ -126,6 +159,12 @@ func (d CodexDeps) RefreshFromPanes(ctx context.Context, host string) int {
 	wrote := 0
 	seen := map[string]struct{}{}
 	for _, r := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		if d.ReadRollout != nil {
+			d.ReadRollout(ctx, r.RunID)
+		}
 		base := d.Base(host, "codex", r.Identity)
 		text, err := d.ReadPane(ctx, fence, r.PaneID)
 		if err != nil {
@@ -279,16 +318,76 @@ func (d CodexDeps) PollOnce(ctx context.Context, hosts []string, askServer bool)
 }
 
 func (d CodexDeps) Run(ctx context.Context, hosts func(ctx context.Context) []string) {
-	var last time.Time
-	asked := false
-	for {
-		askServer := !asked || d.Now().Sub(last) >= qm.CodexPoll
-		if askServer {
-			last, asked = d.Now(), true
+	rx := d.Turns.Subscribe()
+	defer rx.Close()
+	pending := map[string]time.Time{}
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	var regular, last time.Time
+	for ctx.Err() == nil {
+		now := time.Now()
+		if !now.Before(regular) {
+			ask := regular.IsZero() || d.Now().Sub(last) >= qm.CodexPoll
+			if ask {
+				last = d.Now()
+			}
+			d.PollOnce(ctx, hosts(ctx), ask)
+			regular = time.Now().Add(qm.CodexPanePoll)
+			continue
 		}
-		d.PollOnce(ctx, hosts(ctx), askServer)
-		if sleepCtx(ctx, qm.CodexPanePoll) != nil {
+		next := regular
+		var due string
+		for host, at := range pending {
+			if !now.Before(at) && (due == "" || host == qm.LocalHost) {
+				due = host
+			}
+			if at.Before(next) {
+				next = at
+			}
+		}
+		if due != "" {
+			delete(pending, due)
+			if slices.Contains(hosts(ctx), due) && (d.KindDisabled == nil || !d.KindDisabled(ctx, due)) {
+				deadline := regular
+				if limit := now.Add(2 * time.Second); due != qm.LocalHost && limit.Before(deadline) {
+					deadline = limit
+				}
+				read, cancel := context.WithDeadline(ctx, deadline)
+				d.RefreshFromPanes(read, due)
+				cancel()
+			}
+			continue
+		}
+		event, wake, err := rx.Poll()
+		var lagged *eventbus.LaggedError
+		var bot *ports.BotID
+		switch {
+		case errors.Is(err, eventbus.ErrEmpty):
+			timer.Reset(time.Until(next))
+			select {
+			case <-ctx.Done():
+				return
+			case <-wake:
+			case <-timer.C:
+			}
+			continue
+		case errors.As(err, &lagged):
+		case err != nil:
 			return
+		case !event.IsDone():
+			continue
+		default:
+			bot = &event.BotID
+		}
+		targets, err := d.TurnHosts(ctx, bot)
+		if err != nil {
+			slog.Warn("codex turn quota lookup failed", "error", err)
+			continue
+		}
+		for _, host := range targets {
+			if _, ok := pending[host]; !ok {
+				pending[host] = now.Add(2 * time.Second)
+			}
 		}
 	}
 }

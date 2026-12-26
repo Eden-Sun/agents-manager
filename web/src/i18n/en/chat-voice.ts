@@ -152,8 +152,10 @@ export default {
     'Another call is already active or another Bot is still in phone mode; end it first before calling.',
   'Bot 尚未啟動，請先啟動後再通話。': 'Bot is not running; start it before calling.',
   'Bot 正在處理工作，請等它回到閒置後再通話。': 'Bot is currently working; wait until it is idle before calling.',
-  'Bot 還有 {n} 個背景工作在執行。撥號會先停掉它們，沒做完的部分不會保留。':
-    'Background jobs still running on the Bot: {n}. Calling stops them first, and their unfinished work is not kept.',
+  'Bot 還有 {n} 個背景工作在執行。撥號會先停掉它們，沒做完的部分不會保留。': {
+    one: 'The bot still has {n} background job running. Calling stops it first, and unfinished work is lost.',
+    other: 'The bot still has {n} background jobs running. Calling stops them first, and unfinished work is lost.',
+  },
   '要停掉背景工作嗎？': 'Stop background jobs?',
   '停掉並撥號': 'Stop them and call',
   '讀不到 Bot 有幾個背景工作，所以沒有撥號。請稍後再試。':
