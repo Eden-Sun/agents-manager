@@ -172,6 +172,7 @@
   :root[data-kb-open='1'] .bot-composer[data-kb-row='off'] > .phone-dock-row {
     position: absolute;
     inset: 0 0 auto;
+    margin-inline: 0;
     visibility: hidden;
   }
 

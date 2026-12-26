@@ -169,6 +169,7 @@ test('樣式只在手機直向生效；暫存區一列、× 觸控區不縮、�
   assert.match(rule('.app > .shelf.open.has-items > .shelf-body'), /grid-template:\s*34px 22px/)
   assert.doesNotMatch(rule('.app > .shelf.open.has-items .shelf-card-x'), /width|height/)
   assert.match(rule(":root[data-kb-open='1'] .chat:not(:has(> .blocked)) > .msg-list-wrap"), /flex:\s*1 1 78px/)
+  assert.match(rule(":root[data-kb-open='1'] .bot-composer[data-kb-row='off'] > .phone-dock-row"), /margin-inline:\s*0/)
   assert.match(rule(":root[data-kb-open='1'] .chat > .chat-dock"), /flex-shrink:\s*1000/)
   assert.match(rule('.bot-composer .phone-dock-row > .composer-lock.in-row'), /flex:\s*0 0 auto/)
 })
