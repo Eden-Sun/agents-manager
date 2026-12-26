@@ -68,20 +68,40 @@ func recordHeadsUp(ctx context.Context, d NoticeDeps, bot db.Bot, run db.Run, co
 		if label, ok := screen.CodexHeadsUpWindow(notice); ok && label == "5h" {
 			since = max(since, now().Add(-headsUpShortWindow).UTC().Format("2006-01-02T15:04:05.000Z"))
 		}
-		var exists int64
-		if err := d.DB.Read(func(q db.CoreConn) error {
-			_, err := scanOne(ctx, q, sqlNoticeExists, []any{conv, notice, since}, &exists)
-			return err
-		}); err != nil {
+		if err := insertNoticeOnce(ctx, d, bot, conv, notice, since); err != nil {
 			return err
 		}
-		if exists != 0 {
-			continue
-		}
-		if err := d.Host.InsertSystemNotice(ctx, conv, notice); err != nil {
+	}
+	return nil
+}
+
+func insertNoticeOnce(ctx context.Context, d NoticeDeps, bot db.Bot, conv, notice, since string) error {
+	var exists int64
+	if err := d.DB.Read(func(q db.CoreConn) error {
+		_, err := scanOne(ctx, q, sqlNoticeExists, []any{conv, notice, since}, &exists)
+		return err
+	}); err != nil || exists != 0 {
+		return err
+	}
+	if err := d.Host.InsertSystemNotice(ctx, conv, notice); err != nil {
+		return err
+	}
+	slog.Info("CLI account notice captured", "bot", bot.Name, "kind", bot.Kind, "notice", notice)
+	return nil
+}
+
+func RecordCodexWarnings(ctx context.Context, d NoticeDeps, bot db.Bot, run db.Run, entries []string) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	conv, err := db.EnsureConversationID(ctx, d.DB, ports.BotID(bot.ID))
+	if err != nil {
+		return err
+	}
+	for _, text := range entries {
+		if err := insertNoticeOnce(ctx, d, bot, conv, "⚠ "+text, run.StartedAt); err != nil {
 			return err
 		}
-		slog.Info("CLI account notice captured", "bot", bot.Name, "kind", bot.Kind, "notice", notice)
 	}
 	return nil
 }

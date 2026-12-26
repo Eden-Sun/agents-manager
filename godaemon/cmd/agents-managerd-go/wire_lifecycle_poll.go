@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agybusy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexrollout"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexwarnings"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/limitbanner"
@@ -34,6 +35,7 @@ type lifecyclePollWiring struct {
 	timers     *poller.FallbackTimers
 	banners    *limitbanner.Table
 	headsUp    *poller.HeadsUpRows
+	warnings   *codexwarnings.Reader
 	agyBusy    *agybusy.Tracker
 	stall      *poller.StallWatch
 	external   *poller.ExternalTurns
@@ -92,6 +94,7 @@ func wireLifecyclePoll(c *core) error {
 	w.messages = msgs
 	w.banners = limitbanner.NewTable()
 	w.headsUp = &poller.HeadsUpRows{}
+	w.warnings = &codexwarnings.Reader{Sleep: c.rt.Clock.Sleep}
 	w.codexIdle = poller.NewCodexIdleBinds()
 	w.agyBusy = agybusy.New(c.store, c.rt.Clock, pollHeld{c})
 	w.probes = probews.New(c.rt.Clock, c.rt.LocalFS)

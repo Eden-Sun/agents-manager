@@ -1,6 +1,7 @@
 package codexstatus
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -10,6 +11,8 @@ import (
 )
 
 const footerTailLines = 8
+
+var warningSuffixes = []string{"warning · f2 to view", "warnings · f2 to view", "· f2", ""}
 
 type Footer struct {
 	Line           string
@@ -48,8 +51,8 @@ func splitWarning(row string) (string, int, bool) {
 	if !ok || (head != "" && !strings.HasSuffix(head, "  ")) {
 		return "", 0, false
 	}
-	n, rest, ok := strings.Cut(counted, " ")
-	if !ok || n == "" || !allASCIIDigits(n) || (rest != "warning · f2 to view" && rest != "warnings · f2 to view") {
+	n, rest, _ := strings.Cut(counted, " ")
+	if n == "" || !allASCIIDigits(n) || !slices.Contains(warningSuffixes, rest) {
 		return "", 0, false
 	}
 	count, err := strconv.Atoi(n)
@@ -66,7 +69,13 @@ func WarningCount(screen string) (int, bool) {
 		return 0, false
 	}
 	count := 0
-	for _, raw := range lines[min(composer.CodexBoundary(lines, at), len(lines)):] {
+	from := composer.CodexBoundary(lines, at)
+	for i := at + 1; from >= len(lines) && i < len(lines); i++ {
+		if strings.TrimSpace(composer.StripANSI(lines[i])) == "" {
+			from = i
+		}
+	}
+	for _, raw := range lines[min(from, len(lines)):] {
 		if _, n, ok := splitWarning(strings.TrimSpace(composer.StripANSI(raw))); ok {
 			count = n
 		}
