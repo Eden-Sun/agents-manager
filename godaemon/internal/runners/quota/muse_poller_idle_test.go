@@ -43,8 +43,8 @@ func (museAllowHosts) Known(string) bool        { return true }
 
 func TestMuseServerSentNoUsageClearsObservedAtWithoutMutatingStore(t *testing.T) {
 	t.Parallel()
-	oldAt := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
-	now := oldAt.Add(30 * time.Minute)
+	now := time.Now().UTC().Truncate(time.Second)
+	oldAt := now.Add(-30 * time.Minute)
 	fiveReset := qm.FormatTime(now.Add(2 * time.Hour))
 	sevenReset := qm.FormatTime(now.Add(48 * time.Hour))
 	hitAt := qm.FormatTime(oldAt)
@@ -102,8 +102,8 @@ func TestMuseServerSentNoUsageClearsObservedAtWithoutMutatingStore(t *testing.T)
 
 func TestMuseServerSentNoUsageStampsViaStoreAndEmptiesExpiredWeek(t *testing.T) {
 	t.Parallel()
-	oldAt := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
-	now := oldAt.Add(30 * time.Minute)
+	now := time.Now().UTC().Truncate(time.Second)
+	oldAt := now.Add(-30 * time.Minute)
 	fiveReset := qm.FormatTime(now.Add(2 * time.Hour))
 	pastWeekReset := qm.FormatTime(now.Add(-5 * time.Minute))
 	oldStamp := qm.FormatTime(oldAt)
@@ -168,8 +168,8 @@ func TestMuseServerSentNoUsageStampsViaStoreAndEmptiesExpiredWeek(t *testing.T) 
 
 func TestMuseRealFailuresKeepOldObservedAt(t *testing.T) {
 	t.Parallel()
-	oldAt := time.Date(2026, 12, 26, 8, 0, 0, 0, time.UTC)
-	now := oldAt.Add(30 * time.Minute)
+	now := time.Now().UTC().Truncate(time.Second)
+	oldAt := now.Add(-30 * time.Minute)
 	fiveReset := qm.FormatTime(now.Add(2 * time.Hour))
 	oldStamp := qm.FormatTime(oldAt)
 
