@@ -9,11 +9,12 @@ let realMatchMedia: typeof window.matchMedia
 const realFetch = globalThis.fetch
 const outboxFiles: { name: string; size: number; modified: number; remaining_secs: number }[] = []
 
-function installMatchMedia(width: number) {
+function installMatchMedia(width: number, height = 900) {
   window.matchMedia = ((query: string) => {
     const maxM = query.match(/max-width:\s*(\d+)px/)
     const minM = query.match(/min-width:\s*(\d+)px/)
-    const matches = (maxM ? width <= Number(maxM[1]) : true) && (minM ? width >= Number(minM[1]) : true)
+    const maxH = query.match(/max-height:\s*(\d+)px/)
+    const matches = (maxM ? width <= Number(maxM[1]) : true) && (minM ? width >= Number(minM[1]) : true) && (maxH ? height <= Number(maxH[1]) : true)
     return {
       matches,
       media: query,
