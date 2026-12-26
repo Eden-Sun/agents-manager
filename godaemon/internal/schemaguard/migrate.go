@@ -124,7 +124,15 @@ func backupBeforeMigrate(ctx context.Context, conn *sql.Conn, path string, versi
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}
+	f, err := os.OpenFile(backup, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
 	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", backup); err != nil {
+		_ = os.Remove(backup)
 		return "", err
 	}
 	if err := verifyBackup(ctx, conn, backup, version); err != nil {

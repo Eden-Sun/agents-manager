@@ -101,6 +101,9 @@ func TestMigrateAppliesStepsInOrderAndBacksUpFirst(t *testing.T) {
 	if res.Backup != path+fmt.Sprintf(".v%d.bak", BaseVersion) {
 		t.Fatalf("backup path %q", res.Backup)
 	}
+	if info, err := os.Stat(res.Backup); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("backup mode: %v %v", info, err)
+	}
 	backup := openMigrateDB(t, res.Backup)
 	if versionOf(t, backup) != BaseVersion || hasTable(t, backup, "mig_a") {
 		t.Fatal("backup must hold the database as it was before the first step")
