@@ -253,7 +253,7 @@ func TestMp4StopsCollectingPastThePacketLimit(t *testing.T) {
 	}, func(s *mp4Spec) { s.asc = []byte{0x17, 0xfa, 0x12, 0x00, 0x08} })
 	_, patched, _ := Sniff(b)
 	d, err := demuxMp4(patched)
-	if err != nil || len(d.packets) != MaxAACPackets+1 {
+	if err != nil || len(d.packets) != MaxAACPackets || d.tail != AudioDurationUnverified {
 		t.Fatal(err, len(d.packets))
 	}
 	if _, err := ValidateAudio(b); err != AudioDurationUnverified {
@@ -271,6 +271,9 @@ func TestMp4PacketLimitIsUnverified(t *testing.T) {
 		s.sizes[i] = 1
 	}
 	s.perChunk = uint32(n)
+	if d, err := demuxMp4(buildMp4(s)); err != AudioDurationUnverified || len(d.packets) != 0 {
+		t.Fatal(err, len(d.packets))
+	}
 	if _, err := ValidateAudio(buildMp4(s)); err != AudioDurationUnverified {
 		t.Fatal(err)
 	}
@@ -675,5 +678,17 @@ func TestFragmentedMp4Fields(t *testing.T) {
 		"short trun cts":      {tfhdFlags: 0x20000, trunFlags: 0x800, count: 1},
 	} {
 		bad(name, fragmented(1024, 4, frames(1), func(_, _ int) []traf { return []traf{tr} }), AudioInvalid)
+	}
+}
+
+func TestWebmChecksLaceBeforeAppending(t *testing.T) {
+	d := demuxed{packets: make([]demuxPacket, MaxPackets-2)}
+	block := []byte{0x81, 0, 0, 4, 1, 1, 2}
+	if !webmBlock(&d, block, 0, 1, true, nil) || len(d.packets) != MaxPackets {
+		t.Fatal("exact limit")
+	}
+	d.packets = d.packets[:MaxPackets-1]
+	if webmBlock(&d, block, 0, 1, true, nil) || len(d.packets) != MaxPackets-1 || d.tail != AudioDurationUnverified {
+		t.Fatal(len(d.packets), d.tail)
 	}
 }

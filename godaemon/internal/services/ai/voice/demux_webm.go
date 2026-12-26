@@ -151,7 +151,9 @@ func demuxWebm(b []byte) (demuxed, error) {
 				base = int64(v)
 			case idSimpleBlock:
 				if !webmBlock(&d, f.data, base, 0, false, defaults) {
-					d.tail = AudioInvalid
+					if d.tail == nil {
+						d.tail = AudioInvalid
+					}
 					return d, nil
 				}
 			case idBlockGroup:
@@ -172,7 +174,9 @@ func demuxWebm(b []byte) (demuxed, error) {
 					}
 				}
 				if !webmBlock(&d, block, base, dur, hasDur, defaults) {
-					d.tail = AudioInvalid
+					if d.tail == nil {
+						d.tail = AudioInvalid
+					}
 					return d, nil
 				}
 			}
@@ -192,6 +196,14 @@ func webmBlock(d *demuxed, b []byte, base int64, dur uint64, hasDur bool, defaul
 	}
 	pts := base + int64(int16(binary.BigEndian.Uint16(rest[:2])))
 	flags := rest[2]
+	count := 1
+	if flags&6 != 0 && len(rest) > 3 {
+		count += int(rest[3])
+	}
+	if count > MaxPackets-len(d.packets) {
+		d.tail = AudioDurationUnverified
+		return false
+	}
 	frames, ok := unlace(rest[3:], flags>>1&3)
 	if !ok {
 		return false
