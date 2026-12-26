@@ -132,6 +132,20 @@ func TestABotThatGotBusyBeforeTheLockIsNotRestarted(t *testing.T) {
 	}
 }
 
+func TestABotWithAQueuedPromptIsNotRestartedWhenAskedToRefuse(t *testing.T) {
+	e := newEnv(t, "")
+	bot, run := e.botWithRun("user", "claude", "idle")
+	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VALUES (?,?,'web','queued','pending',?)", db.NewULID(), e.conv(bot.ID), db.Now())
+	_, err := e.svc.RestartBot(context.Background(), bot.ID, ports.StartOpts{RequireIdle: true, RequireNoQueued: true}, nil)
+	if r, busy := reasonBusy(t, err); r != "not_idle" || busy != "turn_queued" {
+		t.Fatal(r, busy)
+	}
+	if r := e.activeRun(bot.ID); r == nil || r.ID != run || r.State != "running" {
+		t.Fatal(r)
+	}
+	noInterrupt(t, e)
+}
+
 func TestABotWithBackgroundJobsIsNotRestartedWhenAskedToRefuse(t *testing.T) {
 	e := newEnv(t, "")
 	bot, run := e.botWithRun("user", "claude", "idle")

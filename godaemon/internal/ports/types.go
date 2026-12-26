@@ -208,6 +208,7 @@ type StartOpts struct {
 	ResumeSession        *string `json:"resume_session"`
 	ExpectedRestartRun   *string `json:"expected_restart_run,omitempty"`
 	RequireEmptyComposer bool    `json:"require_empty_composer,omitempty"`
+	RequireNoQueued      bool    `json:"require_no_queued,omitempty"`
 }
 
 type QueueClass string

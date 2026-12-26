@@ -120,7 +120,7 @@ func (h *LiveHost) PaneText(kind, prompt string) (string, bool) {
 }
 
 func (h *LiveHost) RestartIdle(ctx context.Context, botID string) (string, error) {
-	run, err := h.d.Starter.RestartBotWith(ctx, ports.BotID(botID), ports.StartOpts{RequireIdle: true})
+	run, err := h.d.Starter.RestartBotWith(ctx, ports.BotID(botID), ports.StartOpts{RequireIdle: true, RequireNoQueued: true})
 	return string(run), err
 }
 

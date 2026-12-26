@@ -69,7 +69,7 @@ func TestLiveHostForwardsEveryCallToItsService(t *testing.T) {
 		"emit schedules_changed map[id:s1]",
 		"push s1 o1 success",
 		"push-unavailable " + (&schedules.Schedule{CodeNo: 3}).Code() + " n bot_stopped p1 s1 o1",
-		fmt.Sprintf("restart b1 %+v", ports.StartOpts{RequireIdle: true}),
+		fmt.Sprintf("restart b1 %+v", ports.StartOpts{RequireIdle: true, RequireNoQueued: true}),
 		"revoked t1 b1",
 		"prompt b1 m1",
 		"turn t2",

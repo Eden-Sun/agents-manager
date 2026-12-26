@@ -171,6 +171,18 @@ func (s *Service) restartWithAuthority(ctx context.Context, botID ports.BotID, o
 			return "", notIdle(botID, *why)
 		}
 	}
+	if opts.RequireNoQueued {
+		var queued *db.Turn
+		if err := s.read(func(q db.CoreConn) (err error) {
+			queued, err = db.QueuedTurnForBot(ctx, q, botID)
+			return err
+		}); err != nil {
+			return "", up(err)
+		}
+		if queued != nil {
+			return "", notIdle(botID, "turn_queued")
+		}
+	}
 	if opts.RequireEmptyComposer {
 		why, err := s.composerHeldLocked(ctx, *bot)
 		if err != nil {
