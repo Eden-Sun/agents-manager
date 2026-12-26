@@ -1108,3 +1108,13 @@ func TestRemoteEditKeepsPermissionsAndLeavesNoTemp(t *testing.T) {
 		t.Fatalf("edit left entries behind: %v", got)
 	}
 }
+
+func TestRemoteBashNeedsNoTempFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", filepath.Join(dir, "missing"))
+	out := runSh(t, bashScript(dir, "printf abcdef; exit 42", "marker", 3))
+	body, code, err := parseBashReply(out, "marker", 3)
+	if err != nil || code != 42 || !strings.HasPrefix(body, "abc") {
+		t.Fatal(out, err)
+	}
+}

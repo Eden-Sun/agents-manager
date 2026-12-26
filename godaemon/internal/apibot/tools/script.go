@@ -13,13 +13,9 @@ import (
 
 func bashScript(root, command, marker string, limit int) string {
 	inner := "cd " + shellPath(root) + " || exit 97\n" + command
-	return strings.Join([]string{
-		`rcf="${TMPDIR:-/tmp}/.am-api-rc.$$"`,
-		"{ /bin/bash --noprofile --norc -c " + hosts.SHQuote(inner) + " </dev/null 2>&1; echo $? > \"$rcf\"; } | head -c " + strconv.Itoa(limit+1),
-		`rc=$(cat "$rcf" 2>/dev/null); rm -f "$rcf"`,
-		"printf '\\n%s%s\\n' " + hosts.SHQuote(marker) + ` "${rc:-255}"`,
-		"",
-	}, "\n")
+	pipeline := "/bin/bash --noprofile --norc -c " + hosts.SHQuote(inner) + " </dev/null 2>&1 | head -c " + strconv.Itoa(limit+1)
+	report := "printf '\\n%s%s\\n' " + hosts.SHQuote(marker) + ` "${PIPESTATUS[0]}"`
+	return "/bin/bash --noprofile --norc -c " + hosts.SHQuote(pipeline+"\n"+report) + "\n"
 }
 
 func parseBashReply(out, marker string, limit int) (string, int, error) {
