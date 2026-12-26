@@ -29,6 +29,7 @@ type Store struct {
 	clearedAt  map[string]time.Time
 	grokClears map[string]*GrokPctClear
 	flushed    map[string]time.Time
+	fableHeld  map[string]time.Time
 	dataDir    string
 	ids        Identities
 	hosts      Hosts
@@ -45,6 +46,7 @@ func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emi
 		clearedAt:  map[string]time.Time{},
 		grokClears: map[string]*GrokPctClear{},
 		flushed:    map[string]time.Time{},
+		fableHeld:  map[string]time.Time{},
 		dataDir:    dataDir,
 		ids:        ids,
 		hosts:      hosts,
@@ -222,6 +224,8 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 	}
 	fableText := q.fableText
 	q.fableText = false
+	pending := q.fablePending
+	q.fablePending = false
 	if fableText && hasPrev && keepStoredFable(prev.Fable, q.Fable, now) {
 		q.Fable = nil
 	}
@@ -250,6 +254,9 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 		if *w != nil && (*w).ObservedAt == nil {
 			(*w).ObservedAt = strp(stamp)
 		}
+	}
+	if s.holdFableLocked(key, pending, prev, now) {
+		q.UpdatedAt = prev.UpdatedAt
 	}
 	if hasPrev {
 		s.inheritLocked(&q, prev, &fresh, now)

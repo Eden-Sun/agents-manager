@@ -105,6 +105,7 @@ type Quota struct {
 	Host              string
 	ErrorReason       *string
 	fableText         bool
+	fablePending      bool
 }
 
 type quotaJSON struct {

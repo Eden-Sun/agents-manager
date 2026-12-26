@@ -4157,7 +4157,8 @@ label = "foo@mac_builder"
 
 #### 11.4.5 statusLine（額度）
 claude 的 statusLine 每次重繪都呼叫、沒有回合語意，不進 spool，改**單槽檔**：
-- `hook.sh statusline …` 把 stdin JSON 加 `"hook_event_name":"StatusLine"` 後**覆寫**遠端 `bots/<bot_id>/hook-status.json`，再跑使用者自己的 statusLine 命令（讀遠端設定目錄的 `settings.json`）並原樣印出（NUL 除外）；命令有輸出時把同一份 JSON 加上 `status_line`（去掉 ANSI 與控制字元，超過 64 KiB 不帶）再覆寫一次。先送原始讀數，所以命令慢、失敗或不存在都不影響 5h／7d；較舊的重繪晚結束時不蓋掉較新的。`hook.sh` 只在 bot 啟動時安裝，執行中的 bot 每次重繪都重讀這個檔。
+- `hook.sh statusline …` 把 stdin JSON 加 `"hook_event_name":"StatusLine"` 後**覆寫**遠端 `bots/<bot_id>/hook-status.json`，再跑使用者自己的 statusLine 命令（讀遠端設定目錄的 `settings.json`）並原樣印出（NUL 除外）；命令有輸出時把同一份 JSON 加上 `status_line`（去掉 ANSI 與控制字元，超過 64 KiB 不帶）再覆寫一次。先送原始讀數，所以命令慢、失敗或不存在都不影響 5h／7d；較舊的重繪晚結束時不蓋掉較新的。設有 statusLine 命令時，第一份帶 `status_line_pending: true`，第二份沒有；daemon 讀到還在等文字的那一份時，7d 照收，但額度的 `updated_at` 最多 45 秒不往前推，Fable 才不會每次都被當成過時（網頁的黃點）。寬限從第一份等待中的讀數起算；兩次排空間隔 30 秒，所以要比它長。
+- **`hook.sh` 熱更新**（`setup/hookrefresh.go`）：bot 啟動時安裝；daemon 啟動後第一次連上與每次重連遠端主機時，跟守門熱更新同一個背景工作，用一趟 ssh（上限 30 秒）把 `bots/*/hook.sh` 內容不同的換成這顆 binary 內嵌的：同目錄暫存檔＋`mv`、權限照舊，不重啟 bot（執行中的 bot 下一次 hook 就用新版），沒有 `hook.sh` 的 bot 不建，符號連結不動。換之前 bot 啟動已經寫了新檔就讓它。只換參數順序與讀取的檔案（`PROVIDER=` 到 `DIR=` 那一段）跟新版相同的；不同的留著並寫進 log，等那顆 bot 下次啟動。失敗只寫 log 並照守門的退避重試，不擋連線。
 - daemon 每次 drain 的同一段 ssh 順便 `cat` 並 `rm` 這個檔，當成 `provider=claude`、`StatusLine` 的 `HookBody` 走 `HookKind::StatusLine`（寫 `runs.status_line` / `status_json`，§14）。
   遠端額度最多晚 30 秒。
 

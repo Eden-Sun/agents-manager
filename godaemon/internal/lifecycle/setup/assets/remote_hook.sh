@@ -36,8 +36,6 @@ if [ "$PROVIDER" = "statusline" ]; then
           && mv -f "$DIR/hook-status.json.tmp.$$" "$DIR/hook-status.json" 2>/dev/null ;;
     esac
   }
-  printf '%s' "$$" > "$DIR/hook-status.owner" 2>/dev/null
-  am_slot ''
   CFG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
   CMD=""
   if [ -f "$CFG" ]; then
@@ -50,17 +48,20 @@ print(s.get("command","") if s.get("type","command")=="command" else "")' "$CFG"
     fi
   fi
   case "$CMD" in *"hook.sh statusline"*|*"agents-managerd statusline"*) CMD="" ;; esac
+  printf '%s' "$$" > "$DIR/hook-status.owner" 2>/dev/null
+  am_slot "${CMD:+\"status_line_pending\":true,}"
   if [ -n "$CMD" ]; then
     OUT=$(umask "$AM_UMASK"; printf '%s' "$INPUT" | sh -c "$CMD" 2>/dev/null; printf x)
     OUT=${OUT%x}
     printf '%s' "$OUT"
-    if [ -n "$OUT" ] && [ "${#OUT}" -le 65536 ] && [ "$(cat "$DIR/hook-status.owner" 2>/dev/null)" = "$$" ]; then
+    TEXT=""
+    if [ "$(cat "$DIR/hook-status.owner" 2>/dev/null)" = "$$" ]; then
       ESC=$(printf '\033')
       BEL=$(printf '\007')
-      TEXT=$(printf '%s\n' "$OUT" | LC_ALL=C sed -e "s,$ESC\[[0-?]*[ -/]*[@-~],,g" -e "s,$ESC\][^$BEL$ESC]*$BEL,,g" -e "s,$ESC\][^$BEL$ESC]*$ESC\\\\,,g" -e "s,$ESC.,,g" \
+      [ "${#OUT}" -gt 65536 ] || TEXT=$(printf '%s\n' "$OUT" | LC_ALL=C sed -e "s,$ESC\[[0-?]*[ -/]*[@-~],,g" -e "s,$ESC\][^$BEL$ESC]*$BEL,,g" -e "s,$ESC\][^$BEL$ESC]*$ESC\\\\,,g" -e "s,$ESC.,,g" \
         | LC_ALL=C tr '\011' ' ' | LC_ALL=C tr -d '\000-\010\013-\037' \
         | LC_ALL=C sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | LC_ALL=C awk '{printf "%s%s", sep, $0; sep="\\n"}')
-      am_slot "\"status_line\":\"$TEXT\","
+      am_slot "${TEXT:+\"status_line\":\"$TEXT\",}"
     fi
   fi
   exit 0

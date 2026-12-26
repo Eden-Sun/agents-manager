@@ -30,6 +30,9 @@ func slotOf(t *testing.T, sb *sandbox) map[string]any {
 		t.Fatalf("slot is not JSON: %v\n%q", err, raw)
 	}
 	m := v.(map[string]any)
+	if name := "status_line_pending"; m[name] != nil && m["status_line"] != nil {
+		t.Fatalf("text and pending together: %q", raw)
+	}
 	if m["rate_limits"] == nil || m["hook_event_name"] != "StatusLine" {
 		t.Fatalf("the raw payload is gone: %q", raw)
 	}
@@ -62,6 +65,9 @@ func TestHookStatuslineSendsTheRenderedText(t *testing.T) {
 			if got := slotOf(t, sb)["status_line"]; got != c.want {
 				t.Fatalf("status_line = %q, want %q", got, c.want)
 			}
+			if slotOf(t, sb)["status_line_pending"] != nil {
+				t.Fatal("still pending after the command ended")
+			}
 			if left, _ := filepath.Glob(filepath.Join(sb.botDir(), "*.tmp*")); len(left) != 0 {
 				t.Fatal(left)
 			}
@@ -84,7 +90,7 @@ func TestHookStatuslineKeepsTheReadingWhenTheUserCommandFails(t *testing.T) {
 			if got := sb.run(statusInput, []string{"statusline", sb.bot, "-"}); got != c.out {
 				t.Fatalf("%q", got)
 			}
-			if got := slotOf(t, sb)["status_line"]; got != c.want {
+			if got := slotOf(t, sb); got["status_line"] != c.want || got["status_line_pending"] != nil {
 				t.Fatalf("%q", got)
 			}
 		})
@@ -109,7 +115,7 @@ func TestHookStatuslineDeliversTheReadingBeforeASlowCommandEnds(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := slotOf(t, sb); got["status_line"] != nil {
+	if got := slotOf(t, sb); got["status_line"] != nil || got["status_line_pending"] != true {
 		t.Fatal(got)
 	}
 	userStatusCommand(t, sb, "printf NEW")
@@ -120,5 +126,13 @@ func TestHookStatuslineDeliversTheReadingBeforeASlowCommandEnds(t *testing.T) {
 	}
 	if got := slotOf(t, sb)["status_line"]; got != "NEW" {
 		t.Fatalf("a late older repaint replaced the newer one: %q", got)
+	}
+}
+
+func TestHookStatuslineIsNotPendingWithoutAUserCommand(t *testing.T) {
+	sb := newSandbox(t, true)
+	sb.run(statusInput, []string{"statusline", sb.bot, "-"})
+	if got := slotOf(t, sb); got["status_line_pending"] != nil {
+		t.Fatal(got)
 	}
 }
