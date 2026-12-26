@@ -9,20 +9,35 @@
 
   .chat > .chat-dock {
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
     flex: 0 1 auto;
     min-height: 0;
-    overflow-y: auto;
   }
 
-  .chat-dock > .phone-outbox {
-    order: 1;
+  .bot-composer .composer-extras {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    margin: 0 -8px;
+    padding: 0 8px;
+  }
+
+  .composer-extras:has(.phone-outbox) {
+    margin-top: -6px;
+  }
+
+  .composer-extras > * {
+    flex-shrink: 0;
+  }
+
+  .composer-extras > .phone-outbox {
+    margin: 0 -8px 6px;
     display: flex;
     flex-direction: column;
     flex-shrink: 1;
   }
 
-  .chat-dock > .phone-outbox.open {
+  .composer-extras > .phone-outbox.open {
     min-height: 96px;
   }
 
@@ -38,12 +53,14 @@
     flex-shrink: 0;
   }
 
-  .bot-composer > .composer-queued {
-    max-height: max(76px, calc(var(--vvh, 100dvh) * 0.12));
+  .composer-extras > .composer-queued {
+    flex-shrink: 1;
+    min-height: 54px;
     overflow-y: auto;
   }
 
-  .bot-composer > .composer-queued-multi {
+  .composer-extras > .composer-queued-multi {
+    min-height: 80px;
     flex-wrap: nowrap;
   }
 
@@ -51,10 +68,13 @@
     flex-shrink: 0;
   }
 
-  .bot-composer {
-    order: -1;
+  .chat-dock > .bot-composer {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+    justify-content: flex-end;
     border-top: 0;
-    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
     min-height: 0;
     min-width: 0;
     max-width: 100%;
@@ -65,7 +85,29 @@
     padding-bottom: 6px;
   }
 
+  .composer-box .icon-tip[data-tip]::after {
+    width: max-content;
+    white-space: normal;
+  }
+
+  .composer-box :is(.attach-pick, .voice-talk-btn).icon-tip[data-tip]::after {
+    left: 0;
+    transform: none;
+  }
+
+  .bot-composer .attach-peek {
+    position: fixed;
+    inset: calc(var(--vvh, 100dvh) / 2) 8px auto;
+    transform: translateY(-50%);
+    z-index: 1100;
+  }
+
+  .bot-composer .attach-peek img {
+    max-height: min(calc(var(--vvh, 100dvh) * 0.52), 460px);
+  }
+
   .bot-composer .composer-box {
+    flex-shrink: 0;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
