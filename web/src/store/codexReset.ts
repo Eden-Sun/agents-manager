@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { t } from '../lib/i18n'
-import { fmtLeftLong, msUntil } from '../lib/quotaReset'
+import { msUntil } from '../lib/quotaReset'
 import { zonedParts } from '../lib/userTime'
 import type { Notice } from './store'
 
@@ -32,15 +32,22 @@ export function resetCountdown(window: CodexResetInfo['upcoming_window'], now: n
   if (left === null) return null
   if (left <= 0) return { detail: t('預估時間已過，尚未確認'), badge: t('即將重置') }
   const hours = Math.ceil(left / 3600_000)
-  const duration = left < 3600_000 ? t('{n} 分鐘', { n: Math.ceil(left / 60_000) })
-    : left < 48 * 3600_000 ? t('{hours} 小時', { hours })
-    : hours % 24 ? fmtLeftLong(hours * 3600_000) : t('{days} 天', { days: hours / 24 })
+  const minutes = Math.ceil(left / 60_000)
+  const days = Math.floor(hours / 24)
+  const rest = hours % 24
+  const [short, duration] = left < 3600_000
+    ? [`${minutes}m`, t('{minutes} 分鐘', { minutes })]
+    : left < 48 * 3600_000
+      ? [`${hours}h`, t('{hours} 小時', { hours })]
+      : rest
+        ? [`${days}d${rest}h`, t('{days} 天 {hours} 小時', { days, hours: rest })]
+        : [`${days}d`, t('{days} 天', { days })]
   const { month, day, hour, minute } = zonedParts(Date.parse(window.target_at))
   const pad = (n: number) => String(n).padStart(2, '0')
   const time = `${pad(month)}/${pad(day)} ${pad(hour)}:${pad(minute)}`
   return window.kind === 'deadline'
-    ? { detail: t('最晚 {duration}後（{time}）', { duration, time }), badge: t('{duration}內重置', { duration }) }
-    : { detail: t('約 {duration}後（{time}）', { duration, time }), badge: t('約 {duration}後重置', { duration }) }
+    ? { detail: t('最晚 {duration}後（{time}）', { duration, time }), badge: t('重置 ≤{short}', { short }) }
+    : { detail: t('約 {duration}後（{time}）', { duration, time }), badge: t('重置 約{short}', { short }) }
 }
 
 function news(v: unknown): CodexResetInfo['latest'] {

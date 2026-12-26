@@ -231,12 +231,12 @@ async function withPhone(run: () => Promise<void>) {
   }
 }
 
-test('agy 手機：Ar 排在 Gemini 兩列旁邊第二欄，不取代', { timeout: 30_000 }, async () => {
+test('agy 手機：Ar 排在 Gemini 兩列下方第三列，不取代', { timeout: 30_000 }, async () => {
   await withPhone(async () => {
     await mountAgyWith({ five_hour: quotaWindow(90, 4), argon_weekly: quotaWindow(88, 100) })
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual([...cell.querySelectorAll('.q-win')].map((n) => n.childNodes[0]?.textContent), ['5h', '7d', 'Ar'])
-    assert.equal(cell.querySelectorAll('.q-rows').length, 2, 'Ar 在第二欄')
+    assert.equal(cell.querySelectorAll('.q-rows').length, 1, 'Ar 在同一欄第三列')
   })
 })
 

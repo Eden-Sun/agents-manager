@@ -1,8 +1,81 @@
 @media (width <= 640px) {
-  .bot-composer {
+  .app:has(.chat-dock) {
+    overflow: clip;
+  }
+
+  .chat > .msg-list-wrap {
+    flex: 1 0 min(18%, 120px);
+  }
+
+  .chat > .chat-dock {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 114px;
+  }
+
+  .bot-composer .composer-extras {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    margin: 0 -8px;
+    padding: 0 8px;
+  }
+
+  .composer-extras:has(.phone-outbox) {
+    margin-top: -6px;
+  }
+
+  .composer-extras > * {
+    flex-shrink: 0;
+  }
+
+  .composer-extras > .phone-outbox {
+    margin: 0 -8px 6px;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+  }
+
+  .composer-extras > .phone-outbox.open {
+    min-height: 96px;
+  }
+
+  .phone-outbox-item .outbox-delete-confirm:not(:has(p + p)) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-block: 4px;
+  }
+
+  .phone-outbox-body > * {
+    flex-shrink: 0;
+  }
+
+  .composer-extras > .composer-queued {
+    flex-shrink: 1;
+    min-height: 54px;
+    overflow-y: auto;
+  }
+
+  .composer-extras > .composer-queued-multi {
+    min-height: 80px;
+    flex-wrap: nowrap;
+  }
+
+  .bot-composer .composer-queued-list {
+    flex-shrink: 0;
+  }
+
+  .chat-dock > .bot-composer {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+    justify-content: flex-end;
     border-top: 0;
-    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
-    min-height: 0;
+    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+    min-height: 114px;
     min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
@@ -12,7 +85,43 @@
     padding-bottom: 6px;
   }
 
+  :root[data-kb-open='1'] .app > .shelf,
+  :root[data-kb-open='1'] .chat > :is(.active-workers, .bg-jobs-bar, .compact-hint) {
+    display: none;
+  }
+
+  :root[data-kb-open='1'] .chat > .msg-list-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  :root[data-kb-open='1'] .bot-composer .composer-box > textarea {
+    max-height: max(64px, calc(var(--vvh, 100dvh) * 0.2));
+  }
+
+  .composer-box .icon-tip[data-tip]::after {
+    width: max-content;
+    white-space: normal;
+  }
+
+  .composer-box :is(.attach-pick, .voice-talk-btn).icon-tip[data-tip]::after {
+    left: 0;
+    transform: none;
+  }
+
+  .bot-composer .attach-peek {
+    position: fixed;
+    inset: calc(var(--vvh, 100dvh) / 2) 8px auto;
+    transform: translateY(-50%);
+    z-index: 1100;
+  }
+
+  .bot-composer .attach-peek img {
+    max-height: min(calc(var(--vvh, 100dvh) * 0.52), 460px);
+  }
+
   .bot-composer .composer-box {
+    flex-shrink: 0;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;

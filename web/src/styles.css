@@ -3323,6 +3323,10 @@ button.model-tag:hover:not(:disabled) {
     max-height: min(calc(176px + env(safe-area-inset-bottom)), calc(var(--vvh, 100dvh) * 0.35));
   }
 
+  .shelf:not(.open) {
+    padding-bottom: 0;
+  }
+
   .main-head .icon-btn,
   .main-head .menu-btn,
   .main-head .attach .icon-btn,

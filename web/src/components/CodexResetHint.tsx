@@ -3,7 +3,7 @@ import { useT } from '../lib/i18n'
 import { resetCountdown, useCodexReset } from '../store/codexReset'
 import './codexResetHint.css'
 
-export function CodexResetHint({ now, detail = false, compact = false }: { now: number; detail?: boolean; compact?: boolean }) {
+export function CodexResetHint({ now, detail = false }: { now: number; detail?: boolean }) {
   const t = useT()
   const info = useCodexReset((s) => s.info)
   if (!info) return null
@@ -15,12 +15,12 @@ export function CodexResetHint({ now, detail = false, compact = false }: { now: 
   const announcement = countdown ? `${t('即將重置')} · ${countdown.detail}` : t('即將重置')
   const target = countdown && info.upcoming_window ? fmtDateTime(Date.parse(info.upcoming_window.target_at), { dateStyle: 'medium', timeStyle: 'long' }) : ''
   const title = `${stale ? t('資料過期') : upcoming ? t('即將重置（公告預告，尚未確認生效）') : t('Codex 重置紀錄')}${countdown ? `\n${countdown.detail} · ${target}` : ''}\n${t('個人額度仍以 /status 為準。')}\n${t('最近全域重置：{last}', { last })}\n${info.latest?.text ?? ''}\n${t('每 30 分鐘刷新；最後成功讀取：{time}', { time: fmtDateTime(new Date(info.checked_at)) })}\n${t('資料：codex-reset.com（第三方追蹤）')}`
-  return <a className={`codex-reset-${detail ? 'detail' : 'badge'}${upcoming ? ' upcoming' : ''}${stale ? ' stale' : ''}${compact ? ' compact' : ''}`} href={info.source} target="_blank" rel="noopener noreferrer" title={title} aria-label={title}>
+  return <a className={`codex-reset-${detail ? 'detail' : 'badge'}${upcoming ? ' upcoming' : ''}${stale ? ' stale' : ''}`} href={info.source} target="_blank" rel="noopener noreferrer" title={title} aria-label={title}>
     {detail ? <>
       {stale ? <span>{t('資料過期 · ')}</span> : null}
       <span className="codex-reset-record">{t('最近全域重置：{last}', { last })}</span>
       {upcoming ? <span className="codex-reset-announcement">{announcement}</span> : null}
-      <span> · codex-reset.com ↗</span>
-    </> : <><span className="codex-reset-dot" aria-hidden="true" /><span className="codex-reset-label">{countdown?.badge ?? t('即將重置')}</span></>}
+      {' '}<span className="codex-reset-source">codex-reset.com ↗</span>
+    </> : countdown?.badge ?? t('即將重置')}
   </a>
 }

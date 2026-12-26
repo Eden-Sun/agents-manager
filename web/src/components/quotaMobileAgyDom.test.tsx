@@ -238,12 +238,12 @@ test('方案 A 色票：健康綠、琥珀、紅各有專用色票，被擋不�
   assert.match(styles, /--q-bad:\s*#ff8b78/, '深色紅')
 })
 
-test('方案 A 列欄寬固定：標籤 16px、條 42px、數字 40px（裝得下 100%）右對齊（CSS）', () => {
+test('方案 A 列欄寬固定：標籤 14px、條 34px、數字 23px（裝得下 100，條上省略 %）右對齊（CSS）', () => {
   const stripCss = readFileSync(new URL('./quotaStrip.css', import.meta.url), 'utf8')
   const rowIdx = stripCss.indexOf('.q-row {')
   assert.ok(rowIdx >= 0, '方案 A 列規則在')
   const rowRule = stripCss.slice(rowIdx, stripCss.indexOf('}', rowIdx))
-  assert.match(rowRule, /grid-template-columns:\s*16px 42px 40px/, '三欄固定寬')
+  assert.match(rowRule, /grid-template-columns:\s*14px 34px 23px/, '三欄固定寬')
   const numIdx = stripCss.indexOf('.q-num {')
   const numRule = stripCss.slice(numIdx, stripCss.indexOf('}', numIdx))
   assert.match(numRule, /text-align:\s*right/, '數字右對齊')

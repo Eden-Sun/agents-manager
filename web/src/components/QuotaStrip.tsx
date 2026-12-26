@@ -638,7 +638,7 @@ function Gauge({
     primaryRows.unshift({ label: '5h', pct: null, resetsAt: null, blocked: false, staleAt: null, name: '5h', text: t('無上限'), title: t('這個方案沒有 5 小時上限，只看週額度') })
   }
   const primaryCols: StripRowSpec[][] = []
-  for (let i = 0; i < primaryRows.length; i += 2) primaryCols.push(primaryRows.slice(i, i + 2))
+  for (let i = 0; i < primaryRows.length; i += 3) primaryCols.push(primaryRows.slice(i, i + 3))
   const claudeSpecs: StripRowSpec[] = []
   if (claudePool) {
     const pb = poolBuckets('C')
@@ -674,6 +674,7 @@ function Gauge({
     .join('')
   const accessibleTitle = `${focused ? t('目前選取的 {title}', { title: withOff }) : withOff}${timeLeft}${poolAccessible}`
 
+  const resetHint = entry.kind === 'codex' ? <CodexResetHint now={now} /> : null
   if (exhausted) {
     const wk = weeklyRemainingOf(q)
     const miniTitle = wk !== null
@@ -693,12 +694,13 @@ function Gauge({
             </span>
           </span>
         </button>
+        {resetHint}
       </span>
     )
   }
   return (
     <span
-      className={`quota-hp ${entry.kind} ${level}${focused ? ' focused' : ''}${q?.stale ? ' stale' : ''}`}
+      className={`quota-hp ${entry.kind} ${level}${focused ? ' focused' : ''}${q?.stale ? ' stale' : ''}${noReading ? ' no-reading' : ''}`}
       title={blocked ? `${accessibleTitle}\n\n${blockedLine(blocked, t)}` : accessibleTitle}
       aria-current={focused ? 'true' : undefined}
       onClick={(e) => {
@@ -733,56 +735,58 @@ function Gauge({
           {staleAccount ? <i className="q-stale-dot" title={staleSuffix(q, now, t, entry.kind)} aria-hidden="true" /> : null}
         </span>
         {entry.kind === 'claude' && fable !== null ? <TurboFableMark host={host} entryKey={entry.fullKey} /> : null}
-        {entry.kind === 'codex' ? <CodexResetHint now={now} /> : null}
       </span>
-      <button
-        type="button"
-        className="quota-bars-open"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-label={accessibleTitle}
-        onClick={onOpen}
-      >
-        {noReading ? (
-          <span className="quota-placeholder" title={placeholderTitle}>{placeholder}</span>
-        ) : (
-          <span className="q-cell-body">
-            {primaryCols.map((col, ci) => (
-              <span className="q-rows" key={ci}>
-                {col.map((spec, ri) => (
-                  <StripRow key={`${ci}-${ri}`} spec={spec} now={now} />
-                ))}
-              </span>
-            ))}
-            {claudePool ? (
-              claudeUsedUp ? (
-                <span className="q-claude-out">
-                  <span className="q-claude-head">
-                    <span>Claude</span>
-                  </span>
-                  <span>{usedUpText(claudeLaterReset, now, t)}</span>
+      <span className="q-cell-stack">
+        <button
+          type="button"
+          className="quota-bars-open"
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-label={accessibleTitle}
+          onClick={onOpen}
+        >
+          {noReading ? (
+            <span className="quota-placeholder" title={placeholderTitle}>{placeholder}</span>
+          ) : (
+            <span className="q-cell-body">
+              {primaryCols.map((col, ci) => (
+                <span className="q-rows" key={ci}>
+                  {col.map((spec, ri) => (
+                    <StripRow key={`${ci}-${ri}`} spec={spec} now={now} />
+                  ))}
                 </span>
-              ) : (
-                <span className="q-claude">
-                  <span className="quota-head q-subhead">
-                    <span className="quota-kind claude">
-                      <span aria-hidden="true" className="quota-kind-icon">
-                        <KindIcon kind="claude" />
-                      </span>
+              ))}
+              {claudePool ? (
+                claudeUsedUp ? (
+                  <span className="q-claude-out">
+                    <span className="q-claude-head">
+                      <span>Claude</span>
                     </span>
-                    <span className="quota-identity" aria-hidden="true">Claude</span>
+                    <span>{usedUpText(claudeLaterReset, now, t)}</span>
                   </span>
-                  <span className="q-rows">
-                    {claudeSpecs.map((spec) => (
-                      <StripRow key={spec.label} spec={spec} now={now} />
-                    ))}
+                ) : (
+                  <span className="q-claude">
+                    <span className="quota-head q-subhead">
+                      <span className="quota-kind claude">
+                        <span aria-hidden="true" className="quota-kind-icon">
+                          <KindIcon kind="claude" />
+                        </span>
+                      </span>
+                      <span className="quota-identity" aria-hidden="true">Claude</span>
+                    </span>
+                    <span className="q-rows">
+                      {claudeSpecs.map((spec) => (
+                        <StripRow key={spec.label} spec={spec} now={now} />
+                      ))}
+                    </span>
                   </span>
-                </span>
-              )
-            ) : null}
-          </span>
-        )}
-      </button>
+                )
+              ) : null}
+            </span>
+          )}
+        </button>
+        {resetHint}
+      </span>
     </span>
   )
 }

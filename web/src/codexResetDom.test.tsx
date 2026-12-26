@@ -1,7 +1,8 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, mount, setupDom, teardownDom, unmountAll } from './testing/domHarness'
-import { receiveCodexReset, useCodexReset } from './store/codexReset'
+import { setQuotaExhausted } from './store/quotaExhausted'
+import { receiveCodexReset, resetCountdown, useCodexReset } from './store/codexReset'
 import { CodexResetHint } from './components/CodexResetHint'
 import { QuotaStrip } from './components/QuotaStrip'
 import { Notices } from './App'
@@ -103,7 +104,7 @@ test('each Codex cell owns its badge and detail; source clicks do not open or di
   useStore.setState({ quota, identities: [{ name: 'work', kind: 'codex', env: { CODEX_HOME: '/tmp/test-work' }, args: [], host: null }] } as never)
   receiveCodexReset({ ...snapshot(null), upcoming: true }, () => {})
   await mount(<QuotaStrip focusKind="codex" />)
-  assert.equal(document.querySelectorAll('.quota-hp.codex .quota-head .codex-reset-badge').length, 2)
+  assert.equal(document.querySelectorAll('.quota-hp.codex .q-cell-stack > .quota-bars-open + .codex-reset-badge').length, 2)
   assert.equal(document.querySelector('.quota-hp.claude .codex-reset-badge'), null)
   assert.equal(document.querySelector('.quota-open > .codex-reset-badge'), null)
   const badge = document.querySelector<HTMLAnchorElement>('.codex-reset-badge')!
@@ -115,10 +116,16 @@ test('each Codex cell owns its badge and detail; source clicks do not open or di
   assert.equal(details.length, 2)
   for (const link of details) {
     assert.ok(link.closest('.quota-pop-row')?.querySelector('.quota-kind.codex'))
-    assert.match(link.textContent!, /codex-reset.com/)
+    assert.equal(link.querySelector('.codex-reset-source')?.textContent, 'codex-reset.com ↗')
     link.addEventListener('click', (e) => e.preventDefault())
     await act(async () => link.click())
     assert.equal(link.closest('.quota-pop-row')!.classList.contains('off'), false)
+  }
+  try {
+    await act(async () => setQuotaExhausted('local|codex|work', true, 80))
+    assert.ok(document.querySelector('.quota-hp.codex.exhausted-mini > .quota-mini-open + .codex-reset-badge'))
+  } finally {
+    await act(async () => setQuotaExhausted('local|codex|work', false, null))
   }
   await act(async () => useCodexReset.setState({ info: { ...useCodexReset.getState().info!, upcoming: false } }))
   assert.equal(document.querySelectorAll('.codex-reset-badge').length, 0)
@@ -144,15 +151,19 @@ test('reset windows use the user zone, round up and expire without negative coun
   const badge = () => document.querySelector<HTMLAnchorElement>('.codex-reset-badge')!
   await update(839, 'deadline')
   assert.equal(detail(), '即將重置 · 最晚 14 小時後（12/27 08:00）')
-  assert.equal(badge().textContent, '14 小時內重置')
+  assert.equal(badge().textContent, '重置 ≤14h')
   assert.match(badge().title, /2026.*8:00/)
   assert.equal(badge().getAttribute('aria-label'), badge().title)
   await update(839)
   assert.equal(detail(), '即將重置 · 約 14 小時後（12/27 08:00）')
-  assert.equal(badge().textContent, '約 14 小時後重置')
+  assert.equal(badge().textContent, '重置 約14h')
   for (const [minutes, expected] of [[0.1, '1 分鐘'], [60, '1 小時'], [2879, '48 小時'], [2880, '2 天'], [2881, '2 天 1 小時']] as const) {
     await update(minutes)
     assert.ok(detail()?.includes(`約 ${expected}後`))
+  }
+  for (const [minutes, expected] of [[35.1, '36m'], [60, '1h'], [2879, '48h'], [2880, '2d'], [3359, '2d8h']] as const) {
+    await update(minutes, 'deadline')
+    assert.equal(badge().textContent, '重置 ≤' + expected)
   }
   for (const minutes of [0, -1]) {
     await update(minutes)
@@ -178,4 +189,20 @@ test('invalid reset windows are discarded and upcoming notices carry one countdo
   for (let i = 0; i < 2; i++) receiveCodexReset({ ...raw, upcoming_window: valid }, (_, text) => notices.push(text))
   assert.equal(notices.length, 1)
   assert.match(notices[0], /^Codex 額度即將重置 · 最晚 14 小時後（/)
+})
+
+test('English reset labels distinguish deadlines and estimates with consistent units', () => {
+  setLangOverride('en')
+  const now = Date.now()
+  for (const [minutes, short, detail] of [[36, '36m', '36m'], [1321, '23h', '23h'], [2880, '2d', '2d'], [3359, '2d8h', '2d 8h']] as const) {
+    const target_at = new Date(now + minutes * 60_000).toISOString()
+    const deadline = resetCountdown({ target_at, kind: 'deadline' }, now)!
+    const estimate = resetCountdown({ target_at, kind: 'estimate' }, now)!
+    assert.equal(deadline.badge, 'Reset ≤' + short)
+    assert.equal(estimate.badge, 'Reset ~' + short)
+    assert.ok(deadline.detail.startsWith('within ' + detail + ' (by '))
+    assert.ok(estimate.detail.startsWith('in about ' + detail + ' ('))
+  }
+  const past = resetCountdown({ target_at: new Date(now).toISOString(), kind: 'estimate' }, now)!
+  assert.equal(past.detail, 'estimated time passed, reset unconfirmed')
 })

@@ -829,10 +829,12 @@ function Composer({
   hideLock,
   forceFocus,
   files,
+  children,
 }: {
   botId: string
   inputRef: RefObject<HTMLTextAreaElement | null>
   hideLock?: boolean
+  children: ReactNode
   forceFocus?: boolean
   files: ReturnType<typeof useAttachments>
 }) {
@@ -1025,8 +1027,8 @@ function Composer({
     </button>
   )
 
-  return (
-    <div className="composer bot-composer">
+  const extras = (
+    <>
       <ComposerDraftBar
         botId={botId}
         text={text}
@@ -1173,6 +1175,12 @@ function Composer({
       {voice.bar}
       {talk.bar}
       <ReplyQuoteCard botId={botId} />
+    </>
+  )
+
+  const composer = (
+    <div className="composer bot-composer">
+      {phone ? <div className="composer-extras">{children}{extras}</div> : extras}
       <ReplySelectionPopover />
       <div className="composer-box">
         {}
@@ -1259,6 +1267,7 @@ function Composer({
       </div>
     </div>
   )
+  return phone ? composer : <>{children}{composer}</>
 }
 
 function pct(n: number): string {
@@ -1960,10 +1969,11 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           <CompactHint key={botId} botId={botId} />
           {}
           <div className="chat-dock" ref={setDock}>
-            <PhoneOutboxTray />
-            <PhoneComposerNotice botId={botId} />
-            {noAttach ? <div className="composer-cost" role="status" data-k="openai-no-attach">{t('OpenAI API bot 不支援附件')}</div> : null}
-            <Composer botId={botId} inputRef={composerRef} hideLock={!active && !phoneModeActive} forceFocus={chatEmpty && active} files={files} />
+            <Composer botId={botId} inputRef={composerRef} hideLock={!active && !phoneModeActive} forceFocus={chatEmpty && active} files={files}>
+              <PhoneOutboxTray />
+              <PhoneComposerNotice botId={botId} />
+              {noAttach ? <div className="composer-cost" role="status" data-k="openai-no-attach">{t('OpenAI API bot 不支援附件')}</div> : null}
+            </Composer>
           </div>
           {settingsOpen ? <BotSettingsPanelDeferred key={botId} botId={botId} /> : null}
         </div>
