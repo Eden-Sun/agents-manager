@@ -101,6 +101,7 @@
 - 「可更新」記號：kind icon 右上角綠色雙 chevron，無底色（使用者指定）。
 - **側欄左上極致兩列並排（方案 3，2026-11-28 使用者選定）**：
   第一列固定單行（22px）：`AG Man`＋部署徽章（有才出現，橫排、可截斷）靠左；`pane N`、`建置 N＋M`（0 時淡化、排隊琥珀、hover 是完整 cargo 佇列）、瀏覽器分頁晶片、主題鈕、連線燈靠右。
+  有瀏覽器分頁晶片或「⏳ 部署等 N 分」時一行放不下（2026-12-26 修正：原本標題被切成「AG Ma」、晶片超出頂端，平板與手機收起的側欄還會露出一截蓋住 ☰），改由整組晶片換行、最多兩列，`AG Man` 永遠完整；瀏覽器晶片、主題鈕、連線燈是一組不拆開（沒有瀏覽器晶片時改跟建置晶片同組）；Chrome 與 ego 並排，部署等待或極速模式時只留分頁數（用量在 hover）；等待標籤遇到重啟進度或極速晶片時縮成「⏳ N 分」（全文在 hover 與 aria-label）。沒有瀏覽器晶片也沒有部署等待時仍是固定單行 22px。
   第二列主機資源區（`.head-ram`）以雙欄格線並排（單機滿寬 1 欄、雙主機 `repeat(2, minmax(0, 1fr))` 並排同一列、3 台以上自動折行），每台以精簡格式 `本機 剩41G · CPU 1%`、`@m4p 剩6.7G · CPU 3%` 左右貼齊呈現（2026-12-24 使用者改定：舊式 `4.3G/58G · 1%` 把 herdr 已用／整機剩餘寫成斜線，容易誤讀成「已用／總量」，改只顯示回答「還塞得下 bot 嗎、忙不忙」的剩餘記憶體與整機 CPU，低記憶體 `<15%` 標 `⚠剩…`、高 CPU `≥85%` 標 `CPU ⚠…`，herdr 用量與整機總量留給 hover 與點開的明細彈窗），不浪費右半邊空白、雙主機總高僅約 60–64px；點開任一台主機的行程清單上方仍提供主機分頁可一鍵切換。
   手機的點擊區照舊保留並用負 margin 不撐高列高。對話標題列不放記憶體徽章（2026-09-29 使用者：側欄 RAM 格已有每台主機，標題列再放一次只佔版面；標題列的 `@host` 徽章照舊）。RAM 點開的清單 portal 到 `body`、`position: fixed`。
 - RAM 清單：只列每棵子樹最上層（≥ 8 MiB 的 shell／CLI），大小是子樹加總；bot 那幾列走「停止 bot」不給 kill；kill 是 TERM → 再按才 KILL；
@@ -2050,7 +2051,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 
 ## 側欄部署狀態單列讓位（2026-12-02，使用者選定方案 2）
 
-- **位置**：維持 `.sidebar-head` 固定兩列不增高，將 `.head-deploy`（`DeployNowBadge`、`DeployWaitChip`）放進第一列 `.head-brand-meta` 最前面（靠右與狀態群對齊）。平常無部署狀態時 `:empty { display: none }` 照常顯示 `pane` 數；有部署狀態時以 `:has(> .head-deploy:not(:empty)) > .pane-badge { display: none }` 由 `pane` 數自動讓位；當「⏳ 部署等 N 分」（`.deploy-wait`）出現時同步隱藏冗餘的 `⇪ 部署中`（`.deploy-badge.running`），確保 280px 側欄單列完整顯示不切邊。
+- **位置**：維持 `.sidebar-head` 固定兩列不增高，將 `.head-deploy`（`DeployNowBadge`、`DeployWaitChip`）放進第一列 `.head-brand-meta` 最前面（靠右與狀態群對齊）。平常無部署狀態時 `:empty { display: none }` 照常顯示 `pane` 數；有部署狀態時以 `:has(> .head-deploy:not(:empty)) > .pane-badge { display: none }` 由 `pane` 數自動讓位；當「⏳ 部署等 N 分」（`.deploy-wait`）出現時同步隱藏冗餘的 `⇪ 部署中`（`.deploy-badge.running`），確保 280px 側欄單列完整顯示不切邊。（2026-12-26：等待標籤加上其他晶片實際超過一行，放不下時晶片換行，見「側欄左上極致兩列並排」。）
 
 ## 外部裝置連線由環境設定控制
 

@@ -19,6 +19,52 @@
   height: 22px;
 }
 
+.head-brand:has(.tabs-badge, .deploy-wait) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px 6px;
+  height: auto;
+  min-height: 22px;
+}
+
+.head-brand:has(.tabs-badge, .deploy-wait) > .head-brand-title {
+  flex: none;
+  min-height: 22px;
+  margin-right: auto;
+}
+
+.head-brand:has(.tabs-badge, .deploy-wait) > .head-brand-meta {
+  display: contents;
+}
+
+.head-brand:has(.deploy-wait):not(:has(.tabs-badge)) .head-rest,
+.head-brand:has(.tabs-badge, .deploy-wait) .head-tail {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.head-brand:has(.tabs-badge, .deploy-wait) .head-tail > .theme-toggle {
+  margin-left: 0;
+}
+
+.head-brand:has(.tabs-badge, .deploy-wait) .tabs-badge {
+  flex-direction: row;
+}
+
+.head-brand:has(.deploy-wait, .turbo-pill) .tabs-bytes {
+  display: none;
+}
+
+.head-brand:has(.quota-update, .turbo-pill) .deploy-wait-text {
+  display: none;
+}
+
+.head-brand:has(.quota-update, .turbo-pill) .deploy-wait-chip::after {
+  content: attr(data-short);
+}
+
 .head-brand-title {
   flex: 1 1 auto;
   display: flex;
@@ -55,6 +101,11 @@
   align-items: center;
   gap: 6px;
   margin-left: auto;
+}
+
+.head-rest,
+.head-tail {
+  display: contents;
 }
 
 .head-ram {
@@ -106,7 +157,7 @@
   white-space: nowrap;
 }
 
-.head-brand-meta > .build-slots-chip {
+.head-rest > .build-slots-chip {
   flex: none;
   padding: 1px 5px;
   font-size: 11px;
@@ -779,11 +830,11 @@ p.project-quota-hidden {
   white-space: nowrap;
 }
 
-.head-brand-meta > .theme-toggle {
+.head-tail > .theme-toggle {
   margin-left: auto;
 }
 
-.head-brand-meta > .theme-toggle + .conn {
+.head-tail > .theme-toggle + .conn {
   margin-left: 0;
 }
 
