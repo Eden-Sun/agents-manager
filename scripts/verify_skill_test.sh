@@ -11,8 +11,10 @@ bad() { printf 'FAIL: %s\n' "$*" >&2; fail=1; }
 [ "$(sed -n 1p "$SKILL")" = '---' ] || bad 'SKILL.md 第一行不是 frontmatter 的 ---'
 grep -qx 'name: verify' "$SKILL" || bad 'frontmatter 缺 name: verify'
 grep -Eq '^description: .{20,}' "$SKILL" || bad 'frontmatter 缺 description（要寫清楚什麼時候該叫起）'
-cmd="$(grep -m1 -E '^scripts/check\.sh changed( |$)' "$SKILL" || true)"
-[ -n "$cmd" ] || bad 'SKILL.md 沒有單獨一行的 `scripts/check.sh changed` 指令'
+for mode in quick changed; do
+    grep -Eq "^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]* +)*scripts/check\.sh $mode( |\$)" "$SKILL" ||
+        bad "SKILL.md 沒有單獨一行的 \`scripts/check.sh $mode\` 指令"
+done
 dup="$(awk '/^```/{f=!f; next} f && /^[[:space:]]*(cargo|bun|bunx|npx|python3|node|pytest)[[:space:]]/' "$SKILL")"
 [ -z "$dup" ] || bad "SKILL.md 的指令區塊複製了 check.sh 的內容：$dup"
 grep -q 'ubuntu-ci' "$SKILL" || bad 'SKILL.md 沒講 Ubuntu Full CI 是非同步的另一道'

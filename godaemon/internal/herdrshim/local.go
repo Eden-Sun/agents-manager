@@ -86,7 +86,7 @@ func RefreshAll(ctx context.Context, lf ports.LocalFS, dataDir string) LocalRefr
 }
 
 func isLateShim(name string) bool {
-	return name == NamePkill || name == NameKillall || name == NameAgm
+	return name == NamePkill || name == NameKillall || name == NameAgm || name == NameBun || name == NameBunx
 }
 
 func writeAtomic(ctx context.Context, lf ports.LocalFS, path, content string) (bool, error) {

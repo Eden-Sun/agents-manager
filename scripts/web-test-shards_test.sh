@@ -5,6 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 ops_test_guard
 script="$here/web-test-shards.sh"
 
+unset AGM_BUN_CAPPED AGM_BUN_SCOPED AGM_BUN_CAP_MARK
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
@@ -115,7 +116,7 @@ dead() {
 start=$SECONDS
 WEB_TEST_MEM_CAP_MB=100 run grow grow
 expect "over-cap rc=1 且很快" "$([ "$(cat "$tmp/grow.rc")" = 1 ] && [ $((SECONDS - start)) -lt 20 ] && echo 0 || echo 1)"
-expect "over-cap stderr 點名 shard 2/2 與上限" "$(grep -q '!! shard 2/2 killed: RSS [0-9]* MB is over the 100 MB cap' "$tmp/grow.err" && echo 0 || echo 1)"
+expect "over-cap stderr 點名 shard 2/2 與上限" "$(grep -q '!! shard 2/2 killed: over the 100 MB cap' "$tmp/grow.err" && echo 0 || echo 1)"
 expect "over-cap 不重跑，另一個 shard 跑完" "$([ "$(calls_of grow 2)" = 1 ] && [ "$(calls_of grow 1)" = 1 ] && ! grep -q '單獨重跑' "$tmp/grow.out" && grep -q '(mock) shard 1' "$tmp/grow.out" && echo 0 || echo 1)"
 expect "over-cap 不寫 flake 紀錄、不留行程" "$([ ! -e "$tmp/flakes.tsv" ] && dead grow && echo 0 || echo 1)"
 
@@ -126,7 +127,7 @@ export MOCK_MODE=growsingle MOCK_DIR="$tmp/single"
 mkdir -p "$MOCK_DIR"
 CHECK_WEB_SHARDS=1 WEB_TEST_MEM_CAP_MB=100 PATH="$tmp/bin:$PATH" bash "$script" >"$tmp/single.out" 2>&1
 rc=$?
-expect "單程序模式也有上限" "$([ "$rc" != 0 ] && grep -q '!! shard 1/1 killed' "$tmp/single.out" && dead single && echo 0 || echo 1)"
+expect "單程序模式也有上限" "$([ "$rc" != 0 ] && grep -q 'bun test used more than 100 MB' "$tmp/single.out" && dead single && echo 0 || echo 1)"
 
 if [ "$failures" -ne 0 ]; then
     echo "web-test-shards_test: $failures 條失敗" >&2
