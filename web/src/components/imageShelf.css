@@ -161,6 +161,29 @@
   color: var(--danger);
 }
 
+@media (width <= 640px) {
+  .shelf-card-x {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 6px 0 0;
+    border: 0;
+    background: radial-gradient(circle at calc(100% - 11px) 11px, var(--bg-panel) 0 10px, var(--border) 10px 11px, transparent 11px) no-repeat;
+    font-size: 18px;
+    line-height: 22px;
+    display: grid;
+    place-items: start end;
+  }
+
+  .shelf-card-x:hover {
+    background: radial-gradient(circle at calc(100% - 11px) 11px, var(--danger-soft) 0 10px, var(--danger) 10px 11px, transparent 11px) no-repeat;
+  }
+
+  .shelf-card-x:focus-visible {
+    outline: none;
+    background: radial-gradient(circle at calc(100% - 11px) 11px, var(--bg-panel) 0 10px, var(--border) 10px 11px, transparent 11px 12px, var(--ring) 12px 14px, transparent 14px) no-repeat;
+  }
+}
+
 .shelf.dropping .shelf-body {
   background: var(--accent-soft);
 }

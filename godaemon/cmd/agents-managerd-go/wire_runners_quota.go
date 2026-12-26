@@ -416,11 +416,15 @@ func wireRunnersQuota(c *core) {
 			})
 			return runs, err
 		},
-		ReadPane:     q.readCodexPane,
-		RecordFooter: func(ctx context.Context, run, screen string) { q.live.RecordFooterFromScreen(ctx, run, screen) },
-		ReadRollout:  c.readCodexRollout,
-		Sightings:    rq.NewSightings(),
-		Now:          now,
+		ReadPane: q.readCodexPane,
+		RecordFooter: func(ctx context.Context, run, screen string) {
+			q.live.RecordFooterFromScreen(ctx, run, screen)
+			c.captureIdleHeadsUp(ctx, run, screen)
+			c.considerCodexWarnings(run, screen)
+		},
+		ReadRollout: c.readCodexRollout,
+		Sightings:   rq.NewSightings(),
+		Now:         now,
 	}
 
 	claude := rq.ClaudeDeps{

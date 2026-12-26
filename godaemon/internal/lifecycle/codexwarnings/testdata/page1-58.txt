@@ -1,0 +1,30 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /tmp/x/work
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Warnings · 1 of 2 · Deprecation
+
+  `[features].use_legacy_landlock` is deprecated and
+  will be removed soon.
+  Remove this setting to stop opting into the legacy
+  Linux sandbox behavior.
+
+
+
+
+
+  k keep & next · esc dismiss & close · ^o copy

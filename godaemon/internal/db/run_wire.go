@@ -1,5 +1,32 @@
 package db
 
+import (
+	"encoding/json"
+	"strings"
+)
+
+const CodexWarningsReadKey = "codex_warnings_read"
+
+func wireStatusJSON(raw *string) *string {
+	if raw == nil || !strings.Contains(*raw, CodexWarningsReadKey) {
+		return raw
+	}
+	var held map[string]json.RawMessage
+	if json.Unmarshal([]byte(*raw), &held) != nil {
+		return raw
+	}
+	delete(held, CodexWarningsReadKey)
+	if len(held) == 0 {
+		return nil
+	}
+	out, err := json.Marshal(held)
+	if err != nil {
+		return raw
+	}
+	s := string(out)
+	return &s
+}
+
 type RunWire struct {
 	ID                    string  `json:"id"`
 	BotID                 string  `json:"bot_id"`
@@ -54,7 +81,7 @@ func WireRun(r Run) RunWire {
 		HerdrSession:          r.HerdrSession,
 		AgentTitle:            r.AgentTitle,
 		StatusLine:            r.StatusLine,
-		StatusJSON:            r.StatusJSON,
+		StatusJSON:            wireStatusJSON(r.StatusJSON),
 		UpdateNotice:          r.UpdateNotice,
 		RuntimeModel:          r.RuntimeModel,
 		RuntimeEffort:         r.RuntimeEffort,

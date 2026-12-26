@@ -2341,3 +2341,7 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 ![桌機深色](screenshots/deploy-call/desktop-1440-dark.png)
 ![手機淺色](screenshots/deploy-call/mobile-390-light.png)
 ![手機深色](screenshots/deploy-call/mobile-390-dark.png)
+
+## Codex 警告數的小標籤（2026-12-26，使用者指定）
+
+該 bot 聊天標題列、模型資訊旁顯示「⚠ N 則警告」（en：`⚠ N warnings`），沒有警告就不佔位。手機只顯示 `⚠ N`（完整文字放在 `aria-label` 與 `title`）：手機那一列寬度只夠一個模型名，完整文字在 360／390 會把模型名擠到看不見。
