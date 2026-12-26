@@ -178,8 +178,8 @@ func wireAPIBot(c *core) error {
 		return nil
 	}})
 	c.loops = append(c.loops,
-		loop{name: apibotRetentionLoopName, run: c.apibot.retention.Loop},
-		loop{name: apibotSweeperLoopName, run: c.apibot.sweeper.Loop},
+		loop{name: apibotRetentionLoopName, restartable: true, run: c.apibot.retention.Loop},
+		loop{name: apibotSweeperLoopName, restartable: true, run: c.apibot.sweeper.Loop},
 	)
 	return nil
 }

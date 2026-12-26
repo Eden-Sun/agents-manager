@@ -59,10 +59,14 @@ func (b *Background) Go(ctx context.Context, name string, fn func(context.Contex
 }
 
 func (b *Background) SpawnRestartable(name string, factory func(context.Context)) {
-	if b.root.Err() != nil {
+	b.SpawnRestartableContext(b.root, name, factory)
+}
+
+func (b *Background) SpawnRestartableContext(ctx context.Context, name string, factory func(context.Context)) {
+	if b.root.Err() != nil || ctx.Err() != nil {
 		return
 	}
-	b.Go(b.root, name, func(task context.Context) {
+	b.Go(ctx, name, func(task context.Context) {
 		b.restartLoop(task, name, factory)
 	})
 }

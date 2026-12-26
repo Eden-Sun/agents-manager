@@ -673,7 +673,7 @@ func wireRunnersReconcile(c *core) error {
 		}},
 	)
 	c.loops = append(c.loops,
-		loop{name: paneScannerLoopName, run: r.scan.Run},
+		loop{name: paneScannerLoopName, restartable: true, run: r.scan.Run},
 		loop{name: paneGoneLoopName, restartable: true, run: r.reviver.RunPaneGoneSweeper},
 	)
 	return nil

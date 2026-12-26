@@ -485,7 +485,7 @@ func (r *eventsRuntime) loops() []loop {
 	return []loop{
 		{name: "events-global", run: r.runGlobal},
 		{name: "hook-inbox-worker", restartable: true, run: r.worker.Run},
-		{name: "status-repair", run: r.status.RunRepairLoop},
+		{name: "status-repair", restartable: true, run: r.status.RunRepairLoop},
 		{name: "title-poller", restartable: true, run: r.titles.Run},
 		{name: "claude-session-watch", restartable: true, run: r.sessions.Run},
 		{name: "upstream-update", restartable: true, run: r.upstream.Run},

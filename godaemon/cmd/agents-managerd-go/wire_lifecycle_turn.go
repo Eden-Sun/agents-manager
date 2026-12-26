@@ -105,7 +105,7 @@ func wireLifecycleTurn(c *core) error {
 	)
 	c.loops = append(c.loops,
 		loop{name: "keep-warm", run: w.runKeepWarm},
-		loop{name: "late-proof-sweep", run: w.runLateProofSweep},
+		loop{name: "late-proof-sweep", restartable: true, run: w.runLateProofSweep},
 	)
 	return nil
 }

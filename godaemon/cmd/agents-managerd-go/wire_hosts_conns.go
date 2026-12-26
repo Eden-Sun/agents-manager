@@ -188,7 +188,8 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector
 	hooks.Attach(set)
 	c.loops = append(c.loops, loop{name: mgr.LoopName, run: m.Run})
 	for _, l := range set.Loops() {
-		c.loops = append(c.loops, loop{name: l.Name, run: l.Run})
+		restartable := l.Name == hostloops.AliasLoop || l.Name == hostloops.BaselineLoop || l.Name == hostloops.VersionLoop
+		c.loops = append(c.loops, loop{name: l.Name, restartable: restartable, run: l.Run})
 	}
 	return &hostConns{peers: peers, hooks: hooks, mgr: m, loops: set}, nil
 }
