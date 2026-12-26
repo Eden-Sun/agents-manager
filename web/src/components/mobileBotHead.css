@@ -11,8 +11,6 @@
   }
 
   .main-head.bot-head > .main-title {
-    --star-right: 44px;
-    --star-width: 36px;
     grid-area: 1 / 2;
     position: relative;
     justify-content: center;
@@ -50,9 +48,9 @@
   }
 
   .main-head.bot-head .main-title-row > .primary-star {
-    right: var(--star-right);
-    width: var(--star-width);
-    min-width: var(--star-width);
+    right: 44px;
+    width: 36px;
+    min-width: 36px;
   }
 
   .main-head.bot-head:lang(en) .main-title-row > .bot-switcher > .bot-name-btn {
@@ -92,20 +90,20 @@
   .main-head.bot-head .mobile-bot-version {
     min-height: 0;
     padding-left: 4px;
+    padding-right: 84px;
   }
 
   .main-head.bot-head .mobile-bot-version:has(> .codex-warning-chip) {
-    margin-right: calc(var(--star-right) + var(--star-width));
-    padding-inline: 0;
+    padding-left: 0;
   }
 
-  .mobile-bot-version > .codex-warning-chip ~ .mobile-bot-ver {
+  .mobile-bot-version > :is(.mobile-bot-model, .codex-warning-chip) ~ .mobile-bot-ver {
     flex: 1 1 0;
     container-type: inline-size;
   }
 
   @container (width < 3ch) {
-    .mobile-bot-version > .codex-warning-chip ~ .mobile-bot-ver > span {
+    .mobile-bot-version > :is(.mobile-bot-model, .codex-warning-chip) ~ .mobile-bot-ver > span {
       display: none;
     }
   }
@@ -114,11 +112,11 @@
     padding-inline: 2px;
   }
 
-  .main-head.bot-head:has(.codex-warning-chip ~ :is(.blocked-badge, .turn-error-badge)) > .main-title {
+  .main-head.bot-head:has(.mobile-bot-version > :is(.blocked-badge, .turn-error-badge)) > .main-title {
     grid-column-end: -1;
   }
 
-  .main-head.bot-head:has(.codex-warning-chip ~ :is(.blocked-badge, .turn-error-badge)) > .tabs {
+  .main-head.bot-head:has(.mobile-bot-version > :is(.blocked-badge, .turn-error-badge)) > .tabs {
     grid-area: 4 / 1 / 5 / -1;
   }
 

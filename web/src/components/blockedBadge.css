@@ -52,11 +52,6 @@
     margin-left: auto;
   }
 
-  .bot-head .mobile-bot-version:has(> .blocked-badge),
-  .bot-head .mobile-bot-version:has(> .turn-error-badge) {
-    padding-right: 84px;
-  }
-
   .bot-head .mobile-bot-version:has(> .blocked-badge) > .mobile-bot-ver,
   .bot-head .mobile-bot-version:has(> .turn-error-badge) > .mobile-bot-ver {
     display: none;
