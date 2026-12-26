@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
 
 const serveUsage = "usage: agents-managerd serve [--config <path>]"
@@ -54,7 +55,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 		return fatalStatus(err)
 	}
 	dir := filepath.Dir(cfgPath)
-	if err := ensureDataDirPlatform(dir); err != nil {
+	if err := localfs.EnsureDataDir(dir); err != nil {
 		return fatalStatus(err)
 	}
 	err = serve(ctx, []string{"--live", "--data-dir", dir})

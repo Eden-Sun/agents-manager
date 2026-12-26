@@ -16,8 +16,9 @@ type Pin struct {
 }
 
 const (
-	BaseVersion     int64  = 122
-	BaseFingerprint string = "36796fca992a8709"
+	BaseVersion     int64  = 118
+	BaseFingerprint string = "adbb72ff777a278e"
+	lastRustVersion int64  = 122
 )
 
 type Migration struct {
@@ -28,6 +29,10 @@ type Migration struct {
 }
 
 var Migrations = []Migration{
+	{Version: 119, Fingerprint: "d99c2438b9dfe767", Up: migrate119RemotePurgesByHost},
+	{Version: 120, Fingerprint: "f805ae37211356f8", Up: migrate120MessagesReplyQuote},
+	{Version: 121, Fingerprint: "d548c9808d7531ed", Up: migrate121RelayOriginRequest},
+	{Version: 122, Fingerprint: "36796fca992a8709", Up: migrate122AgyKickstarts},
 	{Version: 123, Fingerprint: "f99c843d890fa4fa", Up: migrate123RunsAgySendNow},
 	{Version: 124, Fingerprint: "9521558589b200d2", Up: migrate124BotsKind},
 	{Version: 125, Fingerprint: "b0c242674140928b", NoForeignKeys: true, Up: migrate125BotsKind},
@@ -82,7 +87,7 @@ func migrateWith(ctx context.Context, db *sql.DB, path string, base int64, steps
 	case version == target:
 		return res, nil
 	case version < base:
-		return res, fmt.Errorf("%w：資料庫是 %d，Go 只能從 %d 往上升，請先備份，再用 v0.3.3 升到 %d", ErrTooOld, version, base, base)
+		return res, fmt.Errorf("%w：資料庫是 %d，Go 只能從 %d 往上升，請先備份，再用 v0.3.3 升到 %d", ErrTooOld, version, base, lastRustVersion)
 	}
 	if path != "" {
 		backup, err := backupBeforeMigrate(ctx, conn, path, version)

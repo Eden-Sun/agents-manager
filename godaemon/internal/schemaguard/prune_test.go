@@ -85,7 +85,7 @@ func TestASuccessfulMigrationPrunesOlderBackupsAfterWritingAVerifiedOne(t *testi
 	for i, v := range []string{"121", "122", "123"} {
 		touchAt(t, path+".v"+v+".bak", old.Add(time.Duration(i)*time.Hour))
 	}
-	res, err := migrateWith(context.Background(), db, path, BaseVersion, []Migration{execStep(BaseVersion+1, "CREATE TABLE mig_a(id TEXT)")})
+	res, err := migrateWith(context.Background(), db, path, fixtureVersion, []Migration{execStep(fixtureVersion+1, "CREATE TABLE mig_a(id TEXT)")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestAFailedMigrationKeepsEveryBackup(t *testing.T) {
 	old := time.Now().Add(-48 * time.Hour)
 	touchAt(t, path+".v122.bak", old)
 	touchAt(t, path+".v123.bak", old.Add(time.Hour))
-	if _, err := migrateWith(context.Background(), db, path, BaseVersion, []Migration{execStep(BaseVersion+1, "NOT SQL")}); err == nil {
+	if _, err := migrateWith(context.Background(), db, path, fixtureVersion, []Migration{execStep(fixtureVersion+1, "NOT SQL")}); err == nil {
 		t.Fatal("broken step should fail")
 	}
 	left := remaining(t, filepath.Dir(path))
@@ -125,10 +125,10 @@ func TestABackupThatFailsVerificationStopsTheMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := verifyBackup(context.Background(), conn, path, BaseVersion+1); err == nil {
+	if err := verifyBackup(context.Background(), conn, path, fixtureVersion+1); err == nil {
 		t.Fatal("a backup at the wrong user_version must not verify")
 	}
-	if err := verifyBackup(context.Background(), conn, path, BaseVersion); err != nil {
+	if err := verifyBackup(context.Background(), conn, path, fixtureVersion); err != nil {
 		t.Fatalf("a good copy must verify: %v", err)
 	}
 }
