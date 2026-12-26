@@ -66,6 +66,9 @@ it('codex 已用盡：小格顯示自己的倒數「用完 54m」，公告重置
 })
 
 it('沒有視窗用完時：倒數用各視窗最早的重置', async () => {
+  const q = quotas()['claude:cc1']
+  const savedFive = { ...q.five_hour }
+  q.five_hour = { ...savedFive, resets_at: at(66 * 60_000) }
   await act(async () => setQuotaExhausted('local|claude|cc1', true, 70))
   try {
     await open()
@@ -73,6 +76,7 @@ it('沒有視窗用完時：倒數用各視窗最早的重置', async () => {
     assert.equal(mini('claude')!.querySelector('.q-mini-rows .q-usedup')?.textContent, '1h6m')
     assert.equal(mini('claude')!.title.includes('用完'), false, '只有標記沒有用完時 title 不說用完')
   } finally {
+    q.five_hour = savedFive
     await act(async () => setQuotaExhausted('local|claude|cc1', false, null))
   }
 })
