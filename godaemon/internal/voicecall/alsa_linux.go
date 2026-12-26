@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -88,10 +90,16 @@ type alsaDevice struct {
 	done chan struct{}
 	next time.Time
 
-	mu     sync.Mutex
-	plugs  []*plug
-	closed bool
+	mu      sync.Mutex
+	plugs   []*plug
+	closed  bool
+	refused int
 }
+
+const (
+	refusalsLogged = 5
+	maxAncestors   = 16
+)
 
 func (d *alsaDevice) accept() {
 	for {
@@ -110,7 +118,7 @@ func (d *alsaDevice) accept() {
 		}
 		raw, err := conn.SyscallConn()
 		p := &plug{conn: conn, raw: raw}
-		if err != nil || !peerIs(raw, os.Geteuid(), d.peer()) || !d.add(p) {
+		if err != nil || !d.called(raw) || !d.add(p) {
 			_ = conn.Close()
 			continue
 		}
@@ -124,13 +132,67 @@ func (d *alsaDevice) peer() int {
 	return d.pid
 }
 
-func peerIs(raw syscall.RawConn, uid, pid int) bool {
+func (d *alsaDevice) called(raw syscall.RawConn) bool {
+	want := d.peer()
+	uid, pid, ok := peerOf(raw)
+	if ok && uid == os.Geteuid() && within(pid, want) {
+		return true
+	}
+	d.mu.Lock()
+	d.refused++
+	first := d.refused <= refusalsLogged
+	d.mu.Unlock()
+	if first {
+		slog.Warn("voice call: audio refused, the process is neither the called bot's Claude Code nor started by it", "process", pid, "called", want)
+	}
+	return false
+}
+
+func within(pid, root int) bool {
+	if root <= 0 {
+		return false
+	}
+	for range maxAncestors {
+		if pid == root {
+			return true
+		}
+		if pid <= 1 {
+			return false
+		}
+		stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+		if err != nil {
+			return false
+		}
+		i := strings.LastIndex(string(stat), ") ")
+		if i < 0 {
+			return false
+		}
+		f := strings.Fields(string(stat)[i+2:])
+		if len(f) < 2 {
+			return false
+		}
+		if pid, err = strconv.Atoi(f[1]); err != nil {
+			return false
+		}
+	}
+	return false
+}
+
+func peerOf(raw syscall.RawConn) (uid, pid int, ok bool) {
 	var peer *syscall.Ucred
 	var err error
 	cerr := raw.Control(func(fd uintptr) {
 		peer, err = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
 	})
-	return cerr == nil && err == nil && int(peer.Uid) == uid && pid > 0 && int(peer.Pid) == pid
+	if cerr != nil || err != nil {
+		return 0, 0, false
+	}
+	return int(peer.Uid), int(peer.Pid), true
+}
+
+func peerIs(raw syscall.RawConn, uid, pid int) bool {
+	u, p, ok := peerOf(raw)
+	return ok && u == uid && pid > 0 && p == pid
 }
 
 func (d *alsaDevice) serve(p *plug) {

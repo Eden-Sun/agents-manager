@@ -1,0 +1,10 @@
+❯ /voice call
+  ⎿  Started a call with Claude.
+
+∷ No speaker found. Connect one, then run /voice call.
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  hunta | trial-cwd | SON5.6 M | 5h:- | 7d left 79%(rst 5d 20h) | F5 left 90%
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

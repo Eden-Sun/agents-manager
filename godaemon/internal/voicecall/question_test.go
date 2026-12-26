@@ -16,3 +16,13 @@ func TestAQuestionAboveTheCallLineKeepsTheCallReadable(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAudioDeviceClaudeCodeCannotOpenIsToldInItsWords(t *testing.T) {
+	raw, err := os.ReadFile("testdata/claude-2.1.358/no-speaker.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := endedText(string(raw)); got != "No speaker found. Connect one, then run /voice call." || readCall(string(raw)).shown {
+		t.Fatalf("%q", got)
+	}
+}

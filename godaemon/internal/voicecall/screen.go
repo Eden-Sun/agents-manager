@@ -18,7 +18,7 @@ const (
 	endedLines   = 10
 )
 
-var endedRe = regexp.MustCompile(`(Call ended( after| because|\.)|Claude's safeguards ended the call\.).*`)
+var endedRe = regexp.MustCompile(`(Call ended( after| because|\.)|Claude's safeguards ended the call\.|No \w+ found\. Connect one).*`)
 
 var callLineRe = regexp.MustCompile(`^\S{1,2} Call( muted)? · (.+)$`)
 

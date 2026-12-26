@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -380,7 +381,10 @@ func TestOnlyTheSameUserMayConnect(t *testing.T) {
 	}
 }
 
-const peerSocketEnv = "VOICECALL_TEST_PEER_SOCKET"
+const (
+	peerSocketEnv = "VOICECALL_TEST_PEER_SOCKET"
+	peerOrphanEnv = "VOICECALL_TEST_PEER_ORPHAN_OF"
+)
 
 func TestMain(m *testing.M) {
 	if path := os.Getenv(peerSocketEnv); path != "" {
@@ -390,6 +394,13 @@ func TestMain(m *testing.M) {
 }
 
 func peerMain(path string) int {
+	if was, err := strconv.Atoi(os.Getenv(peerOrphanEnv)); err == nil {
+		for end := time.Now().Add(3 * time.Second); os.Getppid() == was; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				return 4
+			}
+		}
+	}
 	conn, err := net.Dial("unix", path)
 	if err != nil {
 		return 3
@@ -466,16 +477,37 @@ func TestTheSoundReachesOnlyTheCalledBotsProcess(t *testing.T) {
 		t.Fatal("the called process's voice did not arrive")
 	}
 
-	other := peerProcess(a)
+	helper := peerProcess(a)
+	var own bytes.Buffer
+	helper.Stdout = &own
+	(*alsaDevice)(nil).startAs(t, helper)
+	if err := helper.Wait(); err != nil || !bytes.Equal(own.Bytes(), known) {
+		t.Fatalf("a process started by the called one did not get the microphone: %v, %d bytes", err, own.Len())
+	}
+
+	other := exec.Command("sh", "-c", `read x <&3; `+peerOrphanEnv+`=$$ "$0" &`, os.Args[0])
+	other.Env = append(os.Environ(), peerSocketEnv+"="+a.path(socketFile))
 	var out bytes.Buffer
 	other.Stdout = &out
 	(*alsaDevice)(nil).startAs(t, other)
-	var exit *exec.ExitError
-	if err := other.Wait(); !errors.As(err, &exit) || exit.ExitCode() != 2 || out.Len() != 0 {
-		t.Fatalf("another process was served: %v, %d bytes", err, out.Len())
+	if err := other.Wait(); err != nil || out.Len() != 0 {
+		t.Fatalf("a process outside the called one's tree was served: %v, %d bytes", err, out.Len())
 	}
-	if n := len(d.plugs); n != 2 {
-		t.Fatalf("%d connections", n)
+	d.mu.Lock()
+	refused := d.refused
+	d.mu.Unlock()
+	if refused != 1 {
+		t.Fatalf("%d refusals, want the outside process and nothing else", refused)
+	}
+}
+
+func TestOnlyTheCalledProcessAndWhatItStartedCount(t *testing.T) {
+	me := os.Getpid()
+	if !within(me, me) || !within(me, os.Getppid()) {
+		t.Fatal("the process itself or its child is not counted")
+	}
+	if within(os.Getppid(), me) || within(me, 0) || within(1, me) || within(me, me+1) {
+		t.Fatal("a process outside the tree is counted")
 	}
 }
 
