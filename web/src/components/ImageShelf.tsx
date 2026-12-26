@@ -213,7 +213,7 @@ export function ImageShelf() {
 
   const count = items.length
   const previewOpen = useMobilePreviewOpen() && !atBottom
-  const hideEmptyHelp = previewOpen || outboxCount > 0
+  const hideEmptyHelp = !atBottom && (previewOpen || outboxCount > 0)
   const helpText = t('把檔案（圖片、PDF、log 都可以）拖到這裡先放著，換到想給的對話再拖（或點）進去。跨 bot、跨 project 都在，重新整理也還在，放進來 30 分鐘後自動清掉。')
   const addHelpId = useId()
   const peekItem = peek ? (items.find((it) => it.key === peek.key) ?? null) : null

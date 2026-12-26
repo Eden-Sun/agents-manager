@@ -12,13 +12,15 @@
   -webkit-touch-callout: none;
 }
 
-.shelf-body:not(:has(.shelf-list)) > .outbox-files {
-  border-top: 0;
-}
+@media (width > 1024px) {
+  .shelf-body:not(:has(.shelf-list)) > .outbox-files {
+    border-top: 0;
+  }
 
-.shelf-body:not(:has(.shelf-list)) > .outbox-files:not(.compact) {
-  flex: 1 1 0;
-  max-height: none;
+  .shelf-body:not(:has(.shelf-list)) > .outbox-files:not(.compact) {
+    flex: 1 1 0;
+    max-height: none;
+  }
 }
 
 @media (width <= 1024px) {

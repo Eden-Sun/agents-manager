@@ -1,5 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { act, click, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { ImageShelf } from './ImageShelf'
 import { MobilePreview } from './MobilePreview'
@@ -207,4 +208,26 @@ test('OutboxFiles shortens remaining time only in narrow phone preview', async (
   await mount(<OutboxFiles />)
   await until(() => document.querySelector('.outbox-meta-ttl') !== null, 'ipad ttl rendered')
   assert.equal(document.querySelector('.outbox-meta-ttl')!.textContent, '剩 59 分鐘')
+})
+
+test('bottom shelf at <=1024px keeps help paragraph with bot files and scopes flex fill to >1024px', async () => {
+  installMatchMedia(1024)
+  localStorage.setItem('am.shelf.open', '1')
+  setMobilePreviewOpen(true)
+  outboxFiles = [
+    { name: 'a.pdf', size: 12_000, modified: 9, remaining_secs: 3500 },
+    { name: 'b.png', size: 24_000, modified: 8, remaining_secs: 3400 },
+  ]
+  useStore.setState({
+    selectedBotId: 'a',
+    bots: [{ id: 'a', name: 'alpha', parent_bot_id: null, managed_by: 'user', project_id: 'p1', kind: 'claude', identity: null }],
+  } as never)
+  await mount(<ImageShelf />)
+  await until(() => document.querySelectorAll('.outbox-item').length === 2, 'outbox loaded at 1024px')
+  assert.ok(document.querySelector('.shelf-list'), 'shelf-list stays rendered on bottom shelf')
+  assert.ok(document.querySelector('.shelf-empty')?.textContent?.includes(helpSnippet), 'help paragraph stays on bottom shelf')
+  const add = document.querySelector<HTMLButtonElement>('.shelf-add')!
+  assert.equal(add.hasAttribute('aria-describedby'), false)
+  const css = readFileSync(new URL('./outboxFiles.css', import.meta.url), 'utf8')
+  assert.match(css, /@media \(width > 1024px\)\s*\{[\s\S]*\.shelf-body:not\(:has\(\.shelf-list\)\) > \.outbox-files:not\(\.compact\)\s*\{\s*flex:\s*1 1 0;/)
 })
