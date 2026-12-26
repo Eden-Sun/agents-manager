@@ -18,6 +18,13 @@ export function usePhoneChat(): boolean {
   return narrow || landscape
 }
 
+export function usePhonePage(): boolean {
+  const narrow = useMediaQuery(PHONE_QUERY)
+  const drawer = useMediaQuery(DRAWER_QUERY)
+  const coarse = useMediaQuery('(pointer: coarse)')
+  return narrow || (coarse && drawer)
+}
+
 export function usePhonePortrait(): boolean {
   const narrow = useMediaQuery(PHONE_QUERY)
   const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY)

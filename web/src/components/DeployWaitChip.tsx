@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { BLOCKER_WHY, dismissDeployWait, escalateDeployWait, type DeployWait } from '../api/deployWait'
-import { setDeployWait, useDeployWait } from '../store/deployWait'
+import { heldByPhone, setDeployWait, useDeployWait } from '../store/deployWait'
 import { useStore } from '../store/store'
 import './deployWait.css'
 import { limitHitWhen } from '../lib/limitHitWhen'
 import { useT } from '../lib/i18n'
+import { usePhonePage } from '../hooks/useMediaQuery'
 import { useUserTimeZone } from '../lib/userTime'
 import { ConfirmDialog } from './ConfirmDialog'
 
@@ -12,6 +13,7 @@ export function DeployWaitChip() {
   const t = useT()
   useUserTimeZone()
   const wait = useDeployWait((s) => s.wait)
+  const phonePage = usePhonePage()
   const notify = useStore((s) => s.notify)
   const selectBot = useStore((s) => s.selectBot)
   const [open, setOpen] = useState(false)
@@ -48,12 +50,15 @@ export function DeployWaitChip() {
     }
   }, [open])
 
-  if (!wait || wait.phase !== 'waiting' || wait.dismissed) return null
+  if (!wait || wait.phase !== 'waiting' || wait.dismissed || (!wait.notified && !phonePage)) return null
+  const ready = phonePage && heldByPhone(wait)
   const callBlocker = wait.blockers.find((b) => b.why === 'call') ?? null
   if (confirmCall && !callBlocker) setConfirmCall(false)
   const since = Date.parse(wait.since)
   const mins = Math.max(0, Math.floor((Number.isFinite(since) ? now - since : wait.waited_secs * 1000) / 60_000))
-  const label = t('更新 {commit} 已等 {mins} 分鐘，點開處理', { commit: wait.commit.slice(0, 8), mins })
+  const label = ready
+    ? t('有新版本 {commit} 可更新，點開處理', { commit: wait.commit.slice(0, 8) })
+    : t('更新 {commit} 已等 {mins} 分鐘，點開處理', { commit: wait.commit.slice(0, 8), mins })
   const relaxesAt = limitHitWhen(wait.escalates_at, now)
   const run = async (what: () => Promise<DeployWait | null>, done: string) => {
     setBusy(true)
@@ -74,24 +79,26 @@ export function DeployWaitChip() {
       <button
         ref={chip}
         type="button"
-        className="deploy-wait-chip"
+        className={`deploy-wait-chip${ready ? ' ready' : ''}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={label}
         title={label}
         onClick={() => setOpen((o) => !o)}
       >
-        {t('⏳ 部署等 {mins} 分', { mins })}
+        {ready ? t('↑ 有新版本') : t('⏳ 部署等 {mins} 分', { mins })}
       </button>
       {open ? (
         <div ref={pop} tabIndex={-1} className="deploy-wait-pop" role="dialog" aria-label={t('等著更新')}>
           <p>
-            {t.x('更新 {commit} 已等 {mins} 分鐘。', {
-              commit: <code>{wait.commit.slice(0, 8)}</code>,
-              mins: <strong>{mins}</strong>,
-            })}
+            {ready
+              ? t.x('新版本 {commit} 準備好了。', { commit: <code>{wait.commit.slice(0, 8)}</code> })
+              : t.x('更新 {commit} 已等 {mins} 分鐘。', {
+                  commit: <code>{wait.commit.slice(0, 8)}</code>,
+                  mins: <strong>{mins}</strong>,
+                })}
           </p>
-          {wait.blockers.length ? (
+          {wait.blockers.length && !ready ? (
             <p>
               {t('被擋住：')}
               {wait.blockers.map((b, i) => (
@@ -109,7 +116,7 @@ export function DeployWaitChip() {
                       {b.name}
                     </button>
                   ) : (
-                    <span>{b.name}</span>
+                    <span>{b.why === 'phone' ? t('手機') : b.name}</span>
                   )}
                   {t('（{why}）', { why: t.tr(BLOCKER_WHY[b.why] ?? b.why) })}
                 </span>
@@ -117,7 +124,9 @@ export function DeployWaitChip() {
             </p>
           ) : null}
           <p className="deploy-wait-note">
-            {wait.user_escalated && wait.interrupt_call
+            {ready
+              ? t('你正在用手機，所以先不更新。3 分鐘沒碰手機就會自動更新，也可以現在換。')
+              : wait.user_escalated && wait.interrupt_call
               ? t('工作中的 bot 和這通電話都不再擋住更新。')
               : !wait.user_escalated && relaxesAt
                 ? t('約 {when} 起，工作中的 bot 就不再擋住更新。', { when: relaxesAt })

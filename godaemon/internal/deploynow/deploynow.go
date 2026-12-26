@@ -35,7 +35,7 @@ const (
 
 	UnknownSHA = "unknown"
 
-	DaemonSwapActor = "service(daemon-swap)"
+	DaemonSwapActor = maint.DaemonSwapActor
 
 	decisionStaleSecs     int64 = 5 * 60
 	decisionCandidatesMax       = 20

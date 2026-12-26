@@ -566,7 +566,7 @@ case "$SWAP_RC" in
     ops_install_step "$TARGET" 0
     ;;
   4)
-    decide deploying "daemon 忙碌（或複查不安全），這輪沒換版，下一輪再試" "" "" "$TARGET"
+    decide deploying "daemon 忙碌、有人正在用手機（或複查不安全），這輪沒換版，下一輪再試" "" "" "$TARGET"
     log "還有人在忙（或複查不安全），這輪沒換版（daemon-swap rc=4）；下一輪再試"
     rm -f "$NOW_FAILS"
     ;;

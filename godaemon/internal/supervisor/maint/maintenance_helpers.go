@@ -15,6 +15,8 @@ var Resources = []string{"rebuild", "restart"}
 
 var Exclusive = []string{"restart"}
 
+const DaemonSwapActor = "service(daemon-swap)"
+
 const (
 	EscalateAfterMins     int64  = 1
 	EscalateBehindCommits uint64 = 3

@@ -16,6 +16,12 @@
   cursor: pointer;
 }
 
+.deploy-wait-chip.ready {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
 .deploy-wait-pop {
   position: absolute;
   top: calc(100% + 6px);

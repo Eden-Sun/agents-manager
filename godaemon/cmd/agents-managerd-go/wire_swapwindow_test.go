@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/phoneuse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
@@ -33,6 +34,7 @@ type swapFixture struct {
 func swapNew(t *testing.T) *swapFixture {
 	t.Helper()
 	c := shadowCore(t, nil)
+	c.phone.StartAt(time.Now().Add(-time.Hour))
 	unhandled := depstest.Live(t, deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(supUIToken), ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("swap-token"), "herdr-upgrade": auth.Fixed("herdr-token")}})
 	t.Cleanup(func() {
 		if seen := unhandled.Seen(); len(seen) != 0 {
@@ -101,6 +103,11 @@ func swapChild(t *testing.T, m map[string]any, key string) map[string]any {
 func (f *swapFixture) busy() {
 	f.exec("INSERT INTO runs (id,bot_id,state,agent_status,started_at) VALUES ('swap-run','swap-b','running','working',?)", db.Now())
 }
+func (f *swapFixture) phoneInUse() *phoneuse.Page {
+	page := f.c.phone.Open()
+	page.Report([]byte(`{"type":"phone_use","phone":true,"visible":true,"idle_ms":0}`))
+	return page
+}
 func swapReason(m map[string]any) string {
 	if s, ok := m["reason"].(string); ok {
 		return s
@@ -164,12 +171,74 @@ func TestSwapWindowRetryKeepsLeaseAndApproval(t *testing.T) {
 		t.Fatalf("renew=%d %s", renew.Code, renew.Body)
 	}
 }
-func TestSwapWindowRejectsBusyFleet(t *testing.T) {
+func TestSwapWindowIgnoresBusyBotsWhenThePhoneIsFree(t *testing.T) {
 	f := swapNew(t)
 	f.busy()
 	w := f.ask("ops", "abc1234")
-	if w.Code != 409 || swapReason(swapMap(t, w)) != "not_idle" {
+	if w.Code != 200 || swapChild(t, swapMap(t, w), "safety")["escalated"] != true {
 		t.Fatalf("busy=%d %s", w.Code, w.Body)
+	}
+}
+func TestSwapWindowWaitsForThePhone(t *testing.T) {
+	f := swapNew(t)
+	page := f.phoneInUse()
+	preflight := func() *httptest.ResponseRecorder {
+		return f.post(swapPath, swapService("daemon-swap", "swap-token"), map[string]any{"owner": "ops", "commit": "abc1234", "preflight": true})
+	}
+	for name, w := range map[string]*httptest.ResponseRecorder{"preflight": preflight(), "window": f.ask("ops", "abc1234")} {
+		if w.Code != 409 || swapReason(swapMap(t, w)) != "not_idle" || swapChild(t, swapDetail(swapMap(t, w)), "safety")["phone_blocks"] != true {
+			t.Fatalf("%s with the phone in use=%d %s", name, w.Code, w.Body)
+		}
+	}
+	if n := f.count("SELECT count(*) FROM supervisor_leases"); n != 0 {
+		t.Fatalf("a refused deploy left %d leases", n)
+	}
+	wait, ok := f.c.deploy.wait.View().(map[string]any)
+	if !ok || wait["phase"] != deploywait.PhaseWaiting {
+		t.Fatalf("the page is not told about the wait: %v", f.c.deploy.wait.View())
+	}
+	page.Close()
+	if w := preflight(); w.Code != 200 || swapMap(t, w)["ready"] != true || f.count("SELECT count(*) FROM supervisor_leases") != 0 {
+		t.Fatalf("preflight with the phone free=%d %s", w.Code, w.Body)
+	}
+	if w := f.ask("ops", "abc1234"); w.Code != 200 {
+		t.Fatalf("phone free=%d %s", w.Code, w.Body)
+	}
+	if n := f.count("SELECT count(*) FROM supervisor_inbox WHERE kind='deploy_waiting'"); n != 0 {
+		t.Fatalf("AGM was woken %d times", n)
+	}
+}
+func TestSwapNowOverridesThePhone(t *testing.T) {
+	f := swapNew(t)
+	f.busy()
+	f.phoneInUse()
+	if w := f.ask("ops", "abc1234"); w.Code != 409 {
+		t.Fatalf("phone in use=%d %s", w.Code, w.Body)
+	}
+	id := f.c.deploy.wait.View().(map[string]any)["id"].(string)
+	if _, err := f.c.deploy.wait.Escalate(context.Background(), id, false); err != nil {
+		t.Fatal(err)
+	}
+	w := f.ask("ops", "abc1234")
+	if w.Code != 200 {
+		t.Fatalf("swap now=%d %s", w.Code, w.Body)
+	}
+	approval := swapChild(t, swapMap(t, w), "approval")["id"].(string)
+	owner := "ops"
+	again, err := f.c.sup.w.Maint.Safety(context.Background(), nil, &approval, &owner)
+	if err != nil || again["safe"] != true || again["phone_blocks"] != false {
+		t.Fatalf("the recheck must see the same go-ahead: %v %v", again, err)
+	}
+}
+func TestSwapWindowSettlesAfterARestart(t *testing.T) {
+	f := swapNew(t)
+	f.c.phone.StartAt(time.Now())
+	if w := f.ask("ops", "abc1234"); w.Code != 409 {
+		t.Fatalf("right after a restart=%d %s", w.Code, w.Body)
+	}
+	f.c.phone.StartAt(time.Now().Add(-phoneuse.Settle))
+	if w := f.ask("ops", "abc1234"); w.Code != 200 {
+		t.Fatalf("settled=%d %s", w.Code, w.Body)
 	}
 }
 func swapDetail(m map[string]any) map[string]any {
@@ -191,6 +260,7 @@ func swapApproval(t *testing.T, w *httptest.ResponseRecorder) string {
 func TestSwapWindowReusesApprovalAndSupersedesOldCommit(t *testing.T) {
 	f := swapNew(t)
 	f.busy()
+	page := f.phoneInUse()
 	a := f.ask("ops", "c1c1c1c1")
 	b := f.ask("ops", "c1c1c1c1")
 	if a.Code != 409 || b.Code != 409 || swapReason(swapMap(t, a)) != "not_idle" {
@@ -205,6 +275,7 @@ func TestSwapWindowReusesApprovalAndSupersedesOldCommit(t *testing.T) {
 	}
 	old := db.IsoIn(-31 * 60)
 	f.exec("UPDATE supervisor_approvals SET decided_at=?,created_at=? WHERE id=?", old, old, id)
+	page.Close()
 	w := f.ask("ops", "c2c2c2c2")
 	if w.Code != 200 || swapChild(t, swapMap(t, w), "lease")["held"] != true {
 		t.Fatalf("new=%d %s", w.Code, w.Body)
@@ -245,6 +316,7 @@ func TestSwapWindowContinuesWaitingAfterRelease(t *testing.T) {
 	lease := swapChild(t, m, "lease")
 	f.exec("UPDATE supervisor_approvals SET wait_since=? WHERE id=?", db.IsoIn(-20), a1)
 	f.busy()
+	page := f.phoneInUse()
 	release := f.post("/api/supervisor/leases/restart/release", swapService("daemon-swap", "swap-token"), map[string]any{"owner": "ops", "fence": lease["fence"], "lease_token": m["lease_token"]})
 	if release.Code != 200 {
 		t.Fatalf("release=%d %s", release.Code, release.Body)
@@ -262,20 +334,11 @@ func TestSwapWindowContinuesWaitingAfterRelease(t *testing.T) {
 	if err := f.c.conn.QueryRow("SELECT COALESCE(wait_since,decided_at,created_at) FROM supervisor_approvals WHERE id=?", a2).Scan(&since2); err != nil || since2 != since {
 		t.Fatalf("since=%q second=%q err=%v", since, since2, err)
 	}
-	d := swapDetail(swapMap(t, second))
-	eta, err := time.Parse(time.RFC3339Nano, d["escalates_at"].(string))
-	if err != nil {
-		t.Fatal(err)
-	}
-	at, err := time.Parse(time.RFC3339Nano, since)
-	if err != nil {
-		t.Fatal(err)
-	}
-	delta := eta.Sub(at.Add(time.Duration(maint.EscalateAfterSecs()) * time.Second))
-	if delta < -2*time.Second || delta > 2*time.Second {
-		t.Fatalf("escalation drift=%v", delta)
+	if d := swapDetail(swapMap(t, second)); d["escalates_at"] != nil {
+		t.Fatalf("time does not release the phone, so no deadline may be promised: %v", d)
 	}
 	f.exec("UPDATE supervisor_approvals SET wait_since=? WHERE id=?", db.IsoIn(-31*60), a2)
+	page.Close()
 	last := f.ask("ops", "d4d4d4d4")
 	if last.Code != 200 {
 		t.Fatalf("escalated=%d %s", last.Code, last.Body)

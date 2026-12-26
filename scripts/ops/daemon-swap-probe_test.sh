@@ -156,6 +156,38 @@ check_no "複查也不拿舊 task 的 approval" "lease safety.*--approval ap-1" 
 teardown
 
 setup 10 10
+export STUB_PHONE=before
+rc=$(run)
+check_eq "手機使用中：延後（rc=4）" "4" "$rc"
+check "log 寫明是手機" "DEFER: 有人正在用手機" "$SWAP_LOG"
+check_no "手機使用中不送自測，不吵協調者" "." "$AGM_DIR/probe.log"
+check_no "手機使用中不拿窗口" "lease acquire restart" "$AGM_DIR/calls.log"
+check_no "手機使用中不換 binary" "submit" "$AGM_DIR/launchctl.log"
+teardown
+
+setup 10 10
+export STUB_PHONE=window
+rc=$(run)
+check_eq "自測後才拿起手機：延後（rc=4）" "4" "$rc"
+check_eq "手機擋著就不連試窗口" "1" "$(grep -c 'lease acquire restart' "$AGM_DIR/calls.log")"
+check "log 的原因帶 phone" "reason=not_idle phone" "$SWAP_LOG"
+teardown
+
+setup 10 10
+export STUB_PHONE=old-daemon
+rc=$(run)
+check_eq "線上的舊 daemon 不認得 preflight：照常換版（rc=0）" "0" "$rc"
+teardown
+
+setup 10 10
+export STUB_RECHECK_WORKING=busy-bot STUB_RECHECK_PHONE=1 STUB_WINDOW_ESCALATED_BY=ap-auto-1
+rc=$(run)
+check_eq "拿到窗口後才拿起手機：複查照擋，不沿用放寬（rc=4）" "4" "$rc"
+check "手機擋下時交還窗口" "lease release restart" "$AGM_DIR/calls.log"
+check_no "手機擋下時不換 binary" "submit" "$AGM_DIR/launchctl.log"
+teardown
+
+setup 10 10
 export STUB_RECHECK_WORKING=busy-bot STUB_ESCALATED_APPROVAL=ap-auto-1
 rc=$(run)
 check_eq "放寬生效時有 bot working 仍能換版（rc=0）" "0" "$rc"

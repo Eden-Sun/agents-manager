@@ -24,6 +24,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/phoneuse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/turboapply"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
@@ -74,6 +75,7 @@ type core struct {
 	turns      *eventbus.TurnBus
 	holds      *intents.Holds
 	calls      *voicecall.Service
+	phone      *phoneuse.Tracker
 	callHost   *callHost
 	claudeLive *claudelive.Baselines
 	turbo      *turboapply.Applier
@@ -205,6 +207,7 @@ func buildCore(opts options) (*core, error) {
 		return nil, err
 	}
 	c.rt = newRuntimeSet(c)
+	c.phone = phoneuse.New(time.Now)
 	if opts.beforeWire != nil {
 		opts.beforeWire(c)
 	}

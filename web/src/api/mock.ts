@@ -2816,6 +2816,7 @@ export class MockTransport implements Transport {
   }
 
   private mockDeployWait = {
+    notified_at: new Date(Date.now() - 60_000).toISOString() as string | null,
     id: 'dw-mock-call',
     commit: '27869ed401234567',
     since: new Date(Date.now() - 4 * 60_000).toISOString(),
@@ -2828,6 +2829,16 @@ export class MockTransport implements Transport {
     phase: 'waiting',
     rev: 1,
     summary: '部署 27869ed4 等換版窗口 4 分鐘了，被 am-claude（call）擋住；已自動放寬，working 不再擋。請使用者調度：網頁 header「現在換版」或「先等」。',
+  }
+
+  phoneHoldsDeploy() {
+    this.mockDeployWait = {
+      ...this.mockDeployWait,
+      id: 'dw-mock-phone',
+      notified_at: null,
+      blockers: [{ bot_id: null as unknown as string, name: '手機', why: 'phone' }],
+      summary: '部署 27869ed4 等換版窗口 4 分鐘了，被 手機（phone）擋住',
+    }
   }
 
   private state() {
@@ -5037,6 +5048,7 @@ export class MockTransport implements Transport {
 function installDevHelpers(mock: MockTransport) {
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('mock_windows') === 'first') mock.windowsFirstOpen()
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('mock_hostback')) void mock.hostBackOpen()
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('mock_deploywait') === 'phone') mock.phoneHoldsDeploy()
   ;(globalThis as unknown as Rec).__amMock = {
     resync: () => mock.forceResync(),
     freshStart: () => mock.freshStart(),

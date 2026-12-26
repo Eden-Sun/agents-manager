@@ -12,7 +12,7 @@ Replace every angle-bracket placeholder before running anything. None of them is
 - `<checkout-at-target>`: a clean checkout at `<approved-target-sha>`.
 - `<owner>` and `<approval-id>`: the same values the approval flow issued for this swap.
 
-Keep `com.agm.daemon-update.timer` disabled. The restart window, lease and self-test checks in `daemon-swap.sh` apply unchanged.
+`com.agm.daemon-update.timer` is enabled and runs every five minutes; the restart window goes to one owner at a time, so it does not overlap with this swap. The restart window, lease and self-test checks in `daemon-swap.sh` apply unchanged.
 
 ```bash
 set -euo pipefail
