@@ -385,6 +385,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
 - **hook receiver**：`POST /hook/claude|codex|grok`，驗 per-bot token → **寫進 `hook_events` 並 commit** → 才回 200 →
   worker 照寫入順序配對（§6.7）。`200` ＝「已經耐久收下」，不是「已經處理完」；寫不進去回 **503**，送端照 §4.4 第 4 點 spool。
   StatusLine 例外：單槽、最新的贏的重繪訊號，不進佇列（§4.4b）。
+- **agy 的 Esc 浮層**（`Quota limit reached` 額度選單、`?` 快捷鍵說明）：送訊規劃在讀到浮層時只送一次 `esc`、重讀、再照常判輸入框（送訊鎖內）；還開著就以 `quota_menu_open`／`shortcuts_help_open` 拒送、可重試。打字前與打字後的檢查照舊關一次。agy 回合插話中（inserting）一律不按鍵。選單裡有付費升級項目：絕不按 Enter、方向鍵或選項；沒標記 `pane_typed` 的 pane 看到浮層時也不走 `agent.prompt`。額度還沒回來時由排隊的 quota hold 決定要不要送，hold 住就不按任何鍵。
 - **滿意度問卷**：Claude Code 的 `How is Claude doing this session?` 會讓 agent 停下來等人，與工作無關 → 認出畫面（`tui_prompts`）。
   進 `blocked` 當下看一次，另每 10 秒巡 `blocked`／`idle` 的 Run；額度探測 pane 也用同一套（那裡的 Enter 會變成替使用者評分）。
   其他等人回答的畫面一概不動。
