@@ -108,8 +108,10 @@ export function StaleBundleBanner({
 
   const whatsNew = loadedWhatsNew && loadedWhatsNew.key === fetchKey ? loadedWhatsNew.data : null
 
+  const permanentRefusal = whatsNew?.retryRefused === 'attempts_cap' || whatsNew?.retryRefused === 'disabled'
+
   useEffect(() => {
-    if (!fetchKey || whatsNew?.source !== 'fallback' || whatsNew.retryRefused) return
+    if (!fetchKey || whatsNew?.source !== 'fallback' || permanentRefusal) return
     if (autoReaskedKeyRef.current === fetchKey) return
     let alive = true
     const id = setTimeout(() => {
@@ -126,7 +128,7 @@ export function StaleBundleBanner({
       alive = false
       clearTimeout(id)
     }
-  }, [fetchKey, loadedSha, lang, fetchWhatsNew, whatsNew?.source, whatsNew?.retryRefused, autoRetryDelayMs])
+  }, [fetchKey, loadedSha, lang, fetchWhatsNew, whatsNew?.source, permanentRefusal, autoRetryDelayMs])
 
   if (!stale) return null
 
@@ -168,6 +170,7 @@ export function StaleBundleBanner({
 
   const translateBusy = activeTranslate?.status === 'busy'
   const translateRefused = activeTranslate?.status === 'refused' ? activeTranslate.refused : whatsNew?.retryRefused
+  const translateDisabled = translateBusy || translateRefused === 'attempts_cap' || translateRefused === 'disabled'
   const translateLabel = translateBusy
     ? t('翻譯中…')
     : translateRefused
@@ -219,7 +222,7 @@ export function StaleBundleBanner({
               <button
                 type="button"
                 className="stale-bundle-translate"
-                disabled={translateBusy || Boolean(translateRefused)}
+                disabled={translateDisabled}
                 aria-busy={translateBusy}
                 onClick={onTranslate}
               >
