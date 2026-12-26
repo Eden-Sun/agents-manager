@@ -1,5 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { act, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { MobileScreenshot } from './MobileScreenshot'
 import type { CropRect, RectBox } from '../lib/mobileScreenshot'
@@ -292,4 +293,14 @@ test('saving without touching anything keeps the full picture', async () => {
   })
   await act(async () => {})
   assert.deepEqual(g.__shotCrop, { x: 0, y: 0, w: 1, h: 1 })
+})
+
+test('dismissing the phone screenshot cannot leave an inactive header tab hovered on touch', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
+  const hover = ".tab:not([aria-selected='true']):hover:not(:disabled)"
+  const desktop = css.match(/@media \(hover: hover\)\s*\{\s*:where\(\.main-head > \.tabs\) > [^}]+\}\s*\}/)?.[0]
+  assert.ok(desktop?.includes(hover))
+  assert.ok(desktop?.includes('background: var(--btn-ghost-bg-hover)'))
+  assert.ok(css.includes(hover + ':not(:where(.main-head > .tabs > .tab))'))
+  assert.ok(!css.includes(hover + ','))
 })

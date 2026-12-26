@@ -1247,7 +1247,14 @@ button:disabled {
   --btn-ghost-border: color-mix(in srgb, var(--text) 50%, transparent);
 }
 
-.tab:not([aria-selected='true']):hover:not(:disabled),
+@media (hover: hover) {
+  :where(.main-head > .tabs) > .tab:not([aria-selected='true']):hover:not(:disabled) {
+    background: var(--btn-ghost-bg-hover);
+    color: var(--btn-ghost-fg-hover);
+  }
+}
+
+.tab:not([aria-selected='true']):hover:not(:disabled):not(:where(.main-head > .tabs > .tab)),
 .mem-open:hover:not(:disabled) .mem-badge,
 .mem-pop-refresh:hover:not(:disabled),
 .mem-pop-act button:hover:not(:disabled),
