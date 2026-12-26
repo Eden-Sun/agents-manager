@@ -705,3 +705,24 @@ func TestAStartRecordsTheModelItLaunchedWith(t *testing.T) {
 		t.Fatalf("a bot without a model must record an empty launch model, got %v", got)
 	}
 }
+
+func TestWorkspaceClosedWhenRecordingOnProjectFails(t *testing.T) {
+	e := newEnv(t, "CREATE TRIGGER refuse_project_workspace BEFORE UPDATE OF workspace_id ON projects BEGIN SELECT RAISE(ABORT, 'refused project workspace'); END;")
+	bot := e.bot("ws-leak", "claude")
+	_, err := e.svc.StartBot(context.Background(), bot.ID)
+	if err == nil {
+		t.Fatal("start must fail when recording workspace on project fails")
+	}
+	created := e.sw.herdr.callsTo("workspace.create")
+	if len(created) != 1 {
+		t.Fatalf("workspace.create calls = %d, want 1", len(created))
+	}
+	closed := e.sw.herdr.callsTo("workspace.close")
+	if len(closed) != 1 {
+		t.Fatalf("workspace.close calls = %d, want 1", len(closed))
+	}
+	wsID, _ := closed[0]["workspace_id"].(string)
+	if wsID == "" || len(e.sw.herdr.tabsIn(wsID)) != 0 {
+		t.Fatalf("closed workspace %q still has tabs: %+v", wsID, e.sw.herdr.tabsIn(wsID))
+	}
+}

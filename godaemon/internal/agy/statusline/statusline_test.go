@@ -190,3 +190,37 @@ func TestWaitingSubagentMarksConfirmationPendingAndIsKept(t *testing.T) {
 	}
 	want(t, raw, `false`, "tool_confirmation_pending")
 }
+
+func TestCompactionsRetainRunsAndUnapply(t *testing.T) {
+	c := NewCompactions()
+	seed := `{"context_window":{"context_window_size":1000000,"used_percentage":40}}`
+	screen := "12 steps summarized · context 404.9k → ~23.0k (3.3k summary)\n"
+	if _, ok := c.Update("bad", nil, screen, 0); ok {
+		t.Fatal("missing status and fallback must not apply")
+	}
+	if _, ok := c.Update("bad", &seed, screen, 1_048_576); !ok {
+		t.Fatal("failed compaction must not prevent later apply")
+	}
+	c.Unapply("bad")
+	if _, ok := c.PreCompactTokens("bad"); ok {
+		t.Fatal("Unapply must clear pre-compact tokens")
+	}
+	for _, id := range []string{"keep", "gone"} {
+		if _, ok := c.Update(id, &seed, screen, 1_048_576); !ok {
+			t.Fatalf("compaction must apply for %s", id)
+		}
+	}
+	c.RetainRuns([]string{"keep"})
+	if _, ok := c.PreCompactTokens("gone"); ok {
+		t.Fatal("RetainRuns must prune before for ended run")
+	}
+	if _, ok := c.PreCompactTokens("keep"); !ok {
+		t.Fatal("RetainRuns must keep active run")
+	}
+	if _, ok := c.Update("gone", &seed, screen, 1_048_576); !ok {
+		t.Fatal("RetainRuns must prune applied for ended run")
+	}
+	if _, ok := c.Update("keep", &seed, screen, 1_048_576); ok {
+		t.Fatal("RetainRuns must keep applied for active run")
+	}
+}

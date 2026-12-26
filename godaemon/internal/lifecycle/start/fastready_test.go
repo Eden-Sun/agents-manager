@@ -26,6 +26,7 @@ func (f *readyFake) WorkspaceGet(string) (*herdr.WorkspaceInfo, error) { return 
 func (f *readyFake) WorkspaceCreate(string, string, any) (herdr.WorkspaceInfo, herdr.PaneInfo, error) {
 	return herdr.WorkspaceInfo{}, herdr.PaneInfo{}, nil
 }
+func (f *readyFake) WorkspaceClose(string) error { return nil }
 func (f *readyFake) TabCreate(string, string, string, any) (herdr.PaneInfo, error) {
 	return herdr.PaneInfo{}, nil
 }
