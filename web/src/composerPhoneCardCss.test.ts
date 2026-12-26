@@ -52,7 +52,7 @@ test('phone focus cannot scroll the shell and crowded dock content scrolls local
   assert.match(phoneRule('.chat > .msg-list-wrap'), /flex: 1 0 min/)
   const dock = phoneRule('.chat > .chat-dock')
   assert.match(dock, /flex: 0 1 auto/)
-  assert.match(dock, /min-height: 0/)
+  assert.match(dock, /min-height: 114px/)
   assert.doesNotMatch(dock, /overflow/)
   assert.match(phoneRule('.bot-composer .composer-extras'), /overflow-y: auto/)
   assert.match(phoneRule('.bot-composer .attach-peek'), /position: fixed/)
@@ -62,4 +62,12 @@ test('phone focus cannot scroll the shell and crowded dock content scrolls local
   assert.match(queue, /flex-shrink: 1/)
   assert.doesNotMatch(queue, /max-height/)
   assert.match(phoneRule('.composer-extras > .composer-queued-multi'), /flex-wrap: nowrap/)
+})
+
+test('鍵盤打開時收起暫存區與狀態列，輸入框高度不會被壓縮', () => {
+  assert.match(phoneRule(":root[data-kb-open='1'] .chat > :is(.active-workers, .bg-jobs-bar, .compact-hint)"), /display:\s*none/)
+  assert.ok(css.includes(":root[data-kb-open='1'] .app > .shelf,"))
+  assert.match(phoneRule(":root[data-kb-open='1'] .chat > .msg-list-wrap"), /min-height:\s*0/)
+  assert.match(phoneRule('.chat > .chat-dock'), /min-height:\s*114px/)
+  assert.match(phoneRule('.chat-dock > .bot-composer'), /min-height:\s*114px/)
 })

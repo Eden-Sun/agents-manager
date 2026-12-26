@@ -11,7 +11,7 @@
     display: flex;
     flex-direction: column;
     flex: 0 1 auto;
-    min-height: 0;
+    min-height: 114px;
   }
 
   .bot-composer .composer-extras {
@@ -75,7 +75,7 @@
     justify-content: flex-end;
     border-top: 0;
     padding: 6px 8px max(6px, env(safe-area-inset-bottom));
-    min-height: 0;
+    min-height: 114px;
     min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
@@ -83,6 +83,20 @@
 
   :root[data-kb-open='1'] .bot-composer {
     padding-bottom: 6px;
+  }
+
+  :root[data-kb-open='1'] .app > .shelf,
+  :root[data-kb-open='1'] .chat > :is(.active-workers, .bg-jobs-bar, .compact-hint) {
+    display: none;
+  }
+
+  :root[data-kb-open='1'] .chat > .msg-list-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  :root[data-kb-open='1'] .bot-composer .composer-box > textarea {
+    max-height: max(64px, calc(var(--vvh, 100dvh) * 0.2));
   }
 
   .composer-box .icon-tip[data-tip]::after {
