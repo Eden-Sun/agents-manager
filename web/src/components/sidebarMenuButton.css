@@ -1,3 +1,17 @@
+button.menu-btn > svg.menu-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  button.menu-btn > svg.menu-icon {
+    width: 24px;
+    height: 24px;
+  }
+}
+
 .menu-btn:has(> .menu-update-mark) {
   position: relative;
   overflow: visible;
