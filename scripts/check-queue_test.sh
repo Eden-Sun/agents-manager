@@ -9,6 +9,27 @@ fail=0
 ok() { printf 'ok   - %s\n' "$1"; }
 bad() { printf 'FAIL - %s\n' "$1" >&2; fail=1; }
 
+wait_for_file() {
+    local path="$1" i=0
+    while [ ! -f "$path" ] && [ "$i" -lt 200 ]; do
+        sleep 0.05
+        i=$((i + 1))
+    done
+    [ -f "$path" ]
+}
+
+wait_for_grep() {
+    local path="$1" pat="$2" i=0
+    while [ "$i" -lt 200 ]; do
+        if [ -f "$path" ] && grep -qF -- "$pat" "$path" 2>/dev/null; then
+            return 0
+        fi
+        sleep 0.05
+        i=$((i + 1))
+    done
+    return 1
+}
+
 run_suite() {
     local mode_label="$1" force_py="$2"
     local qdir="$tmp/q-${mode_label}"
@@ -30,22 +51,23 @@ run_suite() {
     ) >"$tmp/holder-${mode_label}.out" 2>&1 &
     local hpid=$!
 
-    local i=0
-    while [ ! -f "$h_ready" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+    wait_for_file "$h_ready" || true
 
     local w_pids=()
-    local w
+    local pos=1 pos_ok=1 w
     for w in w1 w2 w3; do
         (
             . "$ROOT/scripts/check-queue.sh"
             trap check_queue_release EXIT
-            CHECK_QUEUE_DIR="$qdir" CHECK_QUEUE_WHO="$w" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
+            CHECK_QUEUE_DIR="$qdir" CHECK_QUEUE_WHO="$w" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=30 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
                 check_queue_acquire_heavy
             printf '%s\n' "$w" >>"$order_log"
-            sleep 0.08
         ) >"$tmp/${w}-${mode_label}.out" 2>&1 &
         w_pids+=("$!")
-        sleep 0.15
+        if ! wait_for_grep "$tmp/${w}-${mode_label}.out" "排隊第 ${pos} 位（目前執行：holder-a"; then
+            pos_ok=0
+        fi
+        pos=$((pos + 1))
     done
 
     : >"$h_go"
@@ -60,9 +82,7 @@ run_suite() {
         bad "${mode_label}: expected holder-a,w1,w2,w3, got ${got_order}"
     fi
 
-    if grep -q '排隊第 1 位（目前執行：holder-a' "$tmp/w1-${mode_label}.out" \
-        && grep -q '排隊第 2 位（目前執行：holder-a' "$tmp/w2-${mode_label}.out" \
-        && grep -q '排隊第 3 位（目前執行：holder-a' "$tmp/w3-${mode_label}.out"; then
+    if [ "$pos_ok" = 1 ]; then
         ok "${mode_label}: waiters print queue position and current holder"
     else
         bad "${mode_label}: missing position/holder output: w1=$(cat "$tmp/w1-${mode_label}.out") w2=$(cat "$tmp/w2-${mode_label}.out") w3=$(cat "$tmp/w3-${mode_label}.out")"
@@ -79,19 +99,18 @@ run_suite() {
         exec sleep 30
     ) >/dev/null 2>&1 &
     local doomed_pid=$!
-    i=0
-    while [ ! -f "$k_ready" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+    wait_for_file "$k_ready" || true
 
     local next_ok="$tmp/next-ok-${mode_label}"
     (
         . "$ROOT/scripts/check-queue.sh"
         trap check_queue_release EXIT
-        CHECK_QUEUE_DIR="$qkill" CHECK_QUEUE_WHO="survivor" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=10 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
+        CHECK_QUEUE_DIR="$qkill" CHECK_QUEUE_WHO="survivor" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=15 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
             check_queue_acquire_heavy
         : >"$next_ok"
     ) >"$tmp/survivor-${mode_label}.out" 2>&1 &
     local surv_pid=$!
-    sleep 0.2
+    wait_for_grep "$tmp/survivor-${mode_label}.out" "排隊第 1 位（目前執行：doomed-holder" || true
     kill -9 "$doomed_pid" 2>/dev/null || true
     wait "$doomed_pid" 2>/dev/null || true
     local surv_rc=0
@@ -115,27 +134,26 @@ run_suite() {
         while [ ! -f "$dw_go" ]; do sleep 0.05; done
     ) >/dev/null 2>&1 &
     local hdw_pid=$!
-    i=0
-    while [ ! -f "$dw_ready" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+    wait_for_file "$dw_ready" || true
 
     (
         . "$ROOT/scripts/check-queue.sh"
-        CHECK_QUEUE_DIR="$qdeadw" CHECK_QUEUE_WHO="dead-waiter" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=10 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
+        CHECK_QUEUE_DIR="$qdeadw" CHECK_QUEUE_WHO="dead-waiter" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=15 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
             check_queue_acquire_heavy
-    ) >/dev/null 2>&1 &
+    ) >"$tmp/deadw-${mode_label}.out" 2>&1 &
     local deadw_pid=$!
-    sleep 0.2
+    wait_for_grep "$tmp/deadw-${mode_label}.out" "排隊第 1 位（目前執行：h-dw" || true
 
     local behind_ok="$tmp/behind-ok-${mode_label}"
     (
         . "$ROOT/scripts/check-queue.sh"
         trap check_queue_release EXIT
-        CHECK_QUEUE_DIR="$qdeadw" CHECK_QUEUE_WHO="behind-waiter" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=10 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
+        CHECK_QUEUE_DIR="$qdeadw" CHECK_QUEUE_WHO="behind-waiter" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=15 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
             check_queue_acquire_heavy
         : >"$behind_ok"
-    ) >/dev/null 2>&1 &
+    ) >"$tmp/behind-${mode_label}.out" 2>&1 &
     local behind_pid=$!
-    sleep 0.2
+    wait_for_grep "$tmp/behind-${mode_label}.out" "排隊第 2 位（目前執行：h-dw" || true
 
     kill -9 "$deadw_pid" 2>/dev/null || true
     wait "$deadw_pid" 2>/dev/null || true
@@ -158,11 +176,10 @@ run_suite() {
         CHECK_QUEUE_DIR="$qto" CHECK_QUEUE_WHO="long-runner" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
             check_queue_acquire_heavy
         : >"$to_ready"
-        exec sleep 10
+        exec sleep 15
     ) >/dev/null 2>&1 &
     local to_hpid=$!
-    i=0
-    while [ ! -f "$to_ready" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+    wait_for_file "$to_ready" || true
 
     local to_rc=0
     (
@@ -188,11 +205,10 @@ run_suite() {
         CHECK_QUEUE_DIR="$qq" CHECK_QUEUE_WHO="heavy-holder" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
             check_queue_acquire_heavy
         : >"$qh_ready"
-        exec sleep 15
+        exec sleep 20
     ) >/dev/null 2>&1 &
     local qh_pid=$!
-    i=0
-    while [ ! -f "$qh_ready" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+    wait_for_file "$qh_ready" || true
 
     local q_pids=()
     local s
@@ -200,24 +216,20 @@ run_suite() {
         (
             . "$ROOT/scripts/check-queue.sh"
             trap check_queue_release EXIT
-            CHECK_QUEUE_DIR="$qq" CHECK_QUEUE_WHO="q${s}" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=5 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
+            CHECK_QUEUE_DIR="$qq" CHECK_QUEUE_WHO="q${s}" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=15 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
                 check_queue_acquire_quick
             : >"$tmp/q${s}-got-${mode_label}"
-            exec sleep 10
+            exec sleep 20
         ) >/dev/null 2>&1 &
         q_pids+=("$!")
     done
 
-    i=0
-    while [ "$i" -lt 100 ]; do
-        if [ -f "$tmp/q1-got-${mode_label}" ] && [ -f "$tmp/q2-got-${mode_label}" ] && [ -f "$tmp/q3-got-${mode_label}" ]; then
-            break
-        fi
-        sleep 0.05
-        i=$((i + 1))
+    local q123_ok=1
+    for s in 1 2 3; do
+        wait_for_file "$tmp/q${s}-got-${mode_label}" || q123_ok=0
     done
 
-    if [ -f "$tmp/q1-got-${mode_label}" ] && [ -f "$tmp/q2-got-${mode_label}" ] && [ -f "$tmp/q3-got-${mode_label}" ]; then
+    if [ "$q123_ok" = 1 ]; then
         ok "${mode_label}: 3 quick slots run concurrently while heavy queue is held"
     else
         bad "${mode_label}: 3 quick slots did not all acquire while heavy held"
@@ -227,13 +239,12 @@ run_suite() {
     (
         . "$ROOT/scripts/check-queue.sh"
         trap check_queue_release EXIT
-        CHECK_QUEUE_DIR="$qq" CHECK_QUEUE_WHO="q4" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=5 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
+        CHECK_QUEUE_DIR="$qq" CHECK_QUEUE_WHO="q4" CHECK_QUEUE_INTERVAL=0.05 CHECK_QUEUE_TIMEOUT=15 CHECK_QUEUE_FORCE_PY_FLOCK="$force_py" \
             check_queue_acquire_quick
         : >"$q4_got"
     ) >"$tmp/q4-${mode_label}.out" 2>&1 &
     local q4_pid=$!
-    sleep 0.25
-    if [ ! -f "$q4_got" ] && grep -q 'quick 名額已滿（3/3）' "$tmp/q4-${mode_label}.out"; then
+    if wait_for_grep "$tmp/q4-${mode_label}.out" "quick 名額已滿（3/3）" && [ ! -f "$q4_got" ]; then
         ok "${mode_label}: 4th quick waits while 3 slots are full"
     else
         bad "${mode_label}: 4th quick should wait: got=$(ls "$q4_got" 2>/dev/null || echo no) out=$(cat "$tmp/q4-${mode_label}.out")"
