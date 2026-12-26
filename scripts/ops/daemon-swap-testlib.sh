@@ -5,7 +5,7 @@ HERE="$(mktemp -d "${TMP_BASE%/}/daemon-swap-test.XXXXXX")"
 trap 'rm -rf "$HERE"' EXIT
 cp "$REAL_HERE/daemon-swap.sh" "$HERE/daemon-swap.sh"
 ln -s "$REAL_HERE/daemon-start.py" "$HERE/daemon-start.py"
-printf 'dg_verify() { return 0; }\n' > "$HERE/daemon-guard.sh"
+{ cat "$REAL_HERE/daemon-guard.sh"; printf '\ndg_verify() { return 0; }\n'; } > "$HERE/daemon-guard.sh"
 SCRIPT="$HERE/daemon-swap.sh"
 PASS=0
 FAIL=0

@@ -15,7 +15,6 @@ WAIT_SECS="${DAEMON_ENGINE_WAIT_SECS:-30}"
 DIRECT="${DAEMON_ENGINE_DIRECT:-0}"
 FORCE=0
 PLATFORM="${AGM_OPS_PLATFORM:-$(uname -s | tr '[:upper:]' '[:lower:]')}"
-PGREP_BIN="${PGREP_BIN:-pgrep}"
 KILL_BIN="${KILL_BIN:-kill}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 SQLITE_BIN="${SQLITE_BIN:-sqlite3}"
@@ -116,21 +115,7 @@ write_selector() {
     mv -f "${tmp}" "${SELECTOR}"
 }
 
-escape_ere() {
-    printf '%s' "$1" | sed 's/[][(){}.+*?^$|\\]/\\&/g'
-}
-
-daemon_pid_pattern() {
-    local pat='^\./target/release/agents-managerd( serve|-go( .*)?| --live( .*)?)$'
-    if [ -n "${AM_GO_BIN:-}" ]; then
-        pat="${pat}|^$(escape_ere "${AM_GO_BIN}")( .*)?$"
-    fi
-    printf '%s\n' "${pat}"
-}
-
-daemon_pids() {
-    "${PGREP_BIN}" -f "$(daemon_pid_pattern)" 2>/dev/null || true
-}
+daemon_pids() { dg_daemon_pids "${REPO}"; }
 
 verify_pid() {
     dg_verify "${1}" "${DATA_DIR}" "${PORT}" "${DG_EXPLICIT_DATA}" "${DG_EXPLICIT_PORT}" \
@@ -362,6 +347,12 @@ PY
                 exit 1
             }
         done
+        PID_COUNT="$(dg_pid_count "${PIDS}")"
+        if [ "${PID_COUNT}" -gt 1 ]; then
+            rm -f "${RESTORE}"
+            echo "daemon-engine: 找到 ${PID_COUNT} 顆 daemon，拒絕退回；沒有停任何 daemon、沒有動 binary" >&2
+            exit 1
+        fi
         for p in ${PIDS}; do
             stop_pid "${p}" || {
                 rm -f "${RESTORE}"

@@ -128,3 +128,53 @@ dg_exe_expected() {
     done
     return 1
 }
+
+dg_note() { printf 'daemon-guard: %s\n' "$*" >&2; }
+
+dg_escape_ere() {
+    printf '%s' "$1" | sed 's/[][(){}.+*?^$|\\]/\\&/g'
+}
+
+dg_daemon_pid_pattern() {
+    local suffix='target/release/agents-managerd( serve|-go( (-|serve).*)?| --live( .*)?)$'
+    local pat="^\./${suffix}"
+    if [ -n "$1" ]; then
+        pat="${pat}|^$(dg_escape_ere "$1")/${suffix}"
+    fi
+    if [ -n "${AM_GO_BIN:-}" ]; then
+        pat="${pat}|^$(dg_escape_ere "${AM_GO_BIN}")( (-|serve).*)?$"
+    fi
+    printf '%s\n' "$pat"
+}
+
+dg_pid_count() { printf '%s\n' "$1" | awk 'NF { n++ } END { print n + 0 }'; }
+
+dg_daemon_pids() {
+    local found rows roots look=0
+    while :; do
+        found=$("${PGREP_BIN:-pgrep}" -f "$(dg_daemon_pid_pattern "$1")" 2>/dev/null || true)
+        [ "$(dg_pid_count "$found")" -gt 1 ] || { roots=$found; break; }
+        rows=$(LC_ALL=C "${PS_BIN:-ps}" -o pid= -o ppid= -o lstart= -o comm= -p "$(printf '%s\n' "$found" | paste -s -d , -)" 2>/dev/null || true)
+        roots=$({ printf '%s\n' "$rows" | sed 's/^/ps /'; printf '%s\n' "$found" | sed 's/^/pid /'; } | awk '
+            $1 == "ps" { parent[$2] = $3 }
+            $1 == "pid" { pid[++n] = $2; matched[$2] = 1 }
+            END { for (i = 1; i <= n; i++) if (!(parent[pid[i]] in matched)) print pid[i] }')
+        [ "$(dg_pid_count "$roots")" -gt 1 ] || break
+        look=$((look + 1))
+        if [ "$look" -ge 5 ]; then
+            dg_note_matches "$found" "$rows"
+            break
+        fi
+        sleep 0.3
+    done
+    [ -z "$roots" ] || printf '%s\n' "$roots"
+}
+
+dg_note_matches() {
+    local pid
+    for pid in $1; do
+        dg_note "matching daemon process: $(printf '%s\n' "$2" | awk -v pid="$pid" '
+            $1 == pid { seen = 1; line = "pid=" $1 " ppid=" $2 " start=" $3 " " $4 " " $5 " " $6 " " $7 " program=" $8 }
+            END { print (seen ? line : "pid=" pid " ppid=? start=? (already gone)") }')"
+    done
+}

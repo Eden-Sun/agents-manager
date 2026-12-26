@@ -5299,7 +5299,7 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
 - **換版固定條件**（`daemon-swap.sh` 內建，全中才動手，否則回報阻塞）：
   1. 在**乾淨的專用 checkout** 建 web 與 daemon（共用樹的 WIP 不得編進 release）；`--old`（線上）必須是 `--sha` 的祖先或同一顆，否則拒絕降版（#638）。
   2. 沒有 bot 在 `working`：拿窗口最多重試 3 分鐘，拿不到就 defer；**換 binary 前一刻再查一次**，再確認正式 binary 的 hash 沒在等待期間被另一趟換掉。
-     **只認得出一顆 daemon 才停**：比對到多個 pid 時，父行程也在比對結果裡的略過（daemon 剛 fork、還沒 exec 的子行程），bot 跑的 `agents-managerd-go hook`／`statusline` 不算 daemon，仍多於一顆就每 0.3 秒重看、最多看 5 次；還是多顆就中止（換版 rc=11，回滾也停手），log 記每個 pid 的 ppid、啟動時間與程式路徑，不記參數與環境。
+     **只認得出一顆 daemon 才停**：比對到多個 pid 時，父行程也在比對結果裡的略過（daemon 剛 fork、還沒 exec 的子行程），bot 跑的 `agents-managerd-go hook`／`statusline` 不算 daemon，仍多於一顆就每 0.3 秒重看、最多看 5 次；還是多顆就中止（換版 rc=11，回滾也停手），log 記每個 pid 的 ppid、啟動時間與程式路徑，不記參數與環境。`daemon-engine.sh rollback-go` 用同一套比對（`daemon-guard.sh` 的 `dg_daemon_pids`），多顆同樣拒絕。
   3. 備份舊 binary 為 `target/release/agents-managerd-go.bak-<old>`（hash 對得上才算數）與 DB（`integrity_check` 通過）。
      DB 備份 `<db>.bak-<YYYYMMDD-HHMMSS>`：**權限 600**（DB 裡有 bot 的 hook token，不看呼叫端 umask）、**已經有同名檔就拒絕（結束碼 5）**不覆蓋（`.backup` 對既有檔是整個覆蓋，會把上一趟換版前唯一的好備份蓋成已 migrate 過的）；備份失敗與已存在都先交還 restart 窗口再結束。成功後只留最新一份。
      **binary 備份**（#943）：每趟另留 `target/release/agents-managerd-go.bak-<舊 sha>` 與 `.prev-<舊 sha>-<時間>-<六碼隨機>`（mktemp，同秒連換兩趟也不撞名）；**成功**路徑最後（`prune_old_binary_backups`）只留這趟的 `.bak-`／`.prev-`，其餘固定前綴 glob 下的一般檔全刪（符號連結與目錄不碰，刪不掉只 WARN）；回滾與中止不清，舊備份全留。
