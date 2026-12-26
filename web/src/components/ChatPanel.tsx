@@ -13,6 +13,7 @@ import { terminalFooterFor } from '../hooks/useCodexTerminalFooter'
 import { ApiTurnCostTag, ApiTurnProgress } from './ApiTurnCost'
 import { ApiBotCostOverviewDeferred, BotSettingsPanelDeferred, HostShellPanelDeferred } from './deferred'
 import { CodexTerminalFooterItems } from './CodexTerminalFooter'
+import { CodexWarningChip } from './CodexWarningChip'
 import { parseCodexModelLine, splitCodexTerminalFooter } from '../lib/codexTerminalFooter'
 import { projectNoFiveHour } from '../lib/quotaNoFiveHour'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useId, useMemo } from 'react'
@@ -1670,6 +1671,13 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const blocked = blockedNow
   const settingsOpen = settingsBotId === botId
   const shellOpen = shellView !== null && !settingsOpen
+  const mobileModel = phone && (bot.model || statusInfo?.model_name) ? (
+    <>
+      {shortModel(bot.kind, turboShown ? (bot.effective_model ?? null) : (bot.model ?? statusInfo?.model_name ?? null))}
+      {headerEffort ? ` · ${headerEffortLabel(headerEffort)}` : ''}
+      {turboShown ? <span className="model-tag-turbo">{t('極速')}</span> : null}
+    </>
+  ) : null
   const closeBlockedFull = () => setBlockedUi((u) => ({ ...u, armed: false, open: false, dismissed: true }))
   const openBlockedFull = () => setBlockedUi((u) => ({ ...u, armed: false, open: true }))
 
@@ -1726,18 +1734,18 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             <div className="mobile-bot-version" title={t('{kind} · {version}', { kind: bot.kind, version: statusInfo?.version ?? t('版本未回報') })}>
               <TurboPill short beforeOpen={onOpenSidebar} />
               <span className={`mobile-kind-icon ${bot.kind}${codexFast ? ' fast' : ''}`} role="img" aria-label={codexFast ? t('{kind}（fast）', { kind: KIND_LABEL[bot.kind] }) : KIND_LABEL[bot.kind]}><KindIcon kind={bot.kind} />{codexFast ? <FastBolt /> : null}</span>
-              {bot.model || statusInfo?.model_name ? (
+              {mobileModel && (
                 <span className="mobile-bot-model">
-                  {shortModel(bot.kind, turboShown ? (bot.effective_model ?? null) : (bot.model ?? statusInfo?.model_name ?? null))}
-                  {headerEffort ? ` · ${headerEffortLabel(headerEffort)}` : ''}
-                  {turboShown ? <span className="model-tag-turbo">{t('極速')}</span> : null}
+                  <span aria-hidden="true">{mobileModel}</span>
+                  <span className="mobile-model-container"><span>{mobileModel}</span></span>
                 </span>
-              ) : null}
+              )}
               {apiBot ? <ApiBalanceInline /> : null}
-              <span className="mobile-bot-ver">{statusInfo?.version?.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/)?.[0] ?? statusInfo?.version ?? '—'}</span>
-              <BlockedBadge botId={botId} onOpen={openBlockedFull} />
+              <CodexWarningChip botId={botId} short />
+              <span className="mobile-bot-ver"><span>{statusInfo?.version?.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/)?.[0] ?? statusInfo?.version ?? '—'}</span></span>
+              <BlockedBadge botId={botId} onOpen={openBlockedFull} short />
               {}
-              <TurnErrorBadge botId={botId} />
+              <TurnErrorBadge botId={botId} short />
             </div>
           ) : <div className="main-title-sub">
             {}
@@ -1769,6 +1777,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
                 {turboShown ? <span className="model-tag-turbo">{t('極速')}</span> : null}
               </ModelQuickPicker>
             ) : null}
+            <CodexWarningChip botId={botId} />
             {}
             {run?.pane_id && !apiBot ? <PaneCopy paneId={run.pane_id} detail={t('{pane}（{status}）', { pane: herdrId?.title ?? `pane ${run.pane_id}`, status: stateLabel })} /> : null}
             {}

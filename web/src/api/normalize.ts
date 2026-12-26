@@ -511,6 +511,19 @@ export function toIdentity(v: unknown): Identity | null {
   }
 }
 
+function toCodexWarnings(v: unknown): number | undefined {
+  let raw: unknown = v
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw) as unknown
+    } catch {
+      return undefined
+    }
+  }
+  const n = isRec(raw) ? raw.codex_warnings : undefined
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined
+}
+
 export function toStatusInfo(v: unknown): StatusInfo | null {
   let raw: unknown = v
   if (typeof raw === 'string') {
@@ -521,7 +534,7 @@ export function toStatusInfo(v: unknown): StatusInfo | null {
       return null
     }
   }
-  if (!isRec(raw)) return null
+  if (!isRec(raw) || Object.keys(raw).join() === 'codex_warnings') return null
   const ctx = isRec(raw.context_window) ? raw.context_window : {}
   const limits = isRec(raw.rate_limits) ? raw.rate_limits : {}
   const five = isRec(limits.five_hour) ? limits.five_hour : {}
@@ -610,6 +623,7 @@ export function toRun(v: unknown, botId?: string): Run | null {
     agent_title: optStr(pick(v, 'agent_title')),
     status_line: optStr(pick(v, 'status_line')),
     status: toStatusInfo(pick(v, 'status_json')),
+    codex_warnings: toCodexWarnings(pick(v, 'status_json')),
     send_now_supported: v.send_now_supported === true,
     update_notice: optStr(pick(v, 'update_notice')),
     background_jobs: v.background_jobs === null ? null : Math.max(0, Math.floor(num(pick(v, 'background_jobs')))),

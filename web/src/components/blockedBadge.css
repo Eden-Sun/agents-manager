@@ -40,6 +40,10 @@
 }
 
 @media (width <= 640px) {
+  .blocked-badge-dot {
+    flex: none;
+  }
+
   .bot-head .main-title-row > .blocked-badge,
   .bot-head .main-title-row > .turn-error-badge {
     display: none;
@@ -49,16 +53,39 @@
   .bot-head .mobile-bot-version > .turn-error-badge {
     display: inline-flex;
     height: 24px;
+    padding-inline: 2px;
+    gap: 3px;
     margin-left: auto;
   }
 
-  .bot-head .mobile-bot-version:has(> .blocked-badge),
-  .bot-head .mobile-bot-version:has(> .turn-error-badge) {
-    padding-right: 84px;
+  .bot-head .mobile-bot-version > .codex-warning-chip ~ :is(.blocked-badge, .turn-error-badge) {
+    height: 20px;
   }
 
-  .bot-head .mobile-bot-version:has(> .blocked-badge) > .mobile-bot-ver,
-  .bot-head .mobile-bot-version:has(> .turn-error-badge) > .mobile-bot-ver {
+  .main-head.bot-head:has(.blocked-badge + .turn-error-badge) {
+    column-gap: 2px;
+    padding-inline: 4px;
+  }
+
+  .main-head.bot-head .mobile-bot-version:has(> .blocked-badge + .turn-error-badge) {
+    padding-left: 0;
+  }
+
+  .bot-head .mobile-bot-version > .blocked-badge:has(+ .turn-error-badge) {
+    padding-inline: 1px;
+  }
+
+  .bot-head .mobile-bot-version > .blocked-badge:has(+ .turn-error-badge) .blocked-badge-dot {
+    display: none;
+  }
+
+  .bot-head .mobile-bot-version > .blocked-badge + .turn-error-badge {
+    min-height: 24px;
+    padding-inline: 1px;
+    margin-left: 0;
+  }
+
+  .bot-head .mobile-bot-version:has(> :is(.blocked-badge, .turn-error-badge)) > :is(.codex-warning-chip, .mobile-bot-ver) {
     display: none;
   }
 }

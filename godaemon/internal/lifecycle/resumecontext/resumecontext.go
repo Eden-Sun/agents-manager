@@ -23,6 +23,8 @@ const (
 	candidates  = 64
 )
 
+func ContextKeys() []string { return []string{"context_window", marker, modelKey, invalidated} }
+
 var usageKeys = []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"}
 
 func get(v any, path ...string) (any, bool) {
