@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLang, useT } from '../lib/i18n'
+import { isImeEnter } from '../lib/ime'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useStore } from '../store/store'
 import {
@@ -64,6 +65,13 @@ function phaseGlyph(phase: VoiceCallPhase): string {
   }
 }
 
+function isTopDialog(sheet: HTMLElement | null): boolean {
+  const dialog = sheet?.closest<HTMLElement>('[aria-modal="true"], dialog[open]')
+  if (!dialog) return false
+  const modals = document.querySelectorAll<HTMLElement>('[aria-modal="true"], dialog[open]')
+  return modals.length > 0 && modals[modals.length - 1] === dialog
+}
+
 export function VoiceCallOverlay() {
   const t = useT()
   const lang = useLang()
@@ -94,10 +102,42 @@ export function VoiceCallOverlay() {
   const notReadyOpen = Boolean(notReadyBot?.phone && !notReadyBot.phone.ready)
   const stopJobs = phase === 'ended' ? jobsToStop(endedReason, endedDetail) : 0
   useDialogFocus(sheetOpen, sheetRef, {
-    initialFocus: () => (stopJobs > 0 ? cancelBtnRef.current : null),
+    initialFocus: () => (phase === 'ended' ? cancelBtnRef.current : null),
   })
   useDialogFocus(notReadyOpen, notReadyRef)
   const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (!sheetOpen || phase !== 'ended') return
+    const sheet = sheetRef.current
+    const safeBtn = cancelBtnRef.current
+    if (!sheet || !safeBtn || !isTopDialog(sheet)) return
+    const active = document.activeElement
+    if (active && active !== document.body && sheet.contains(active)) return
+    safeBtn.focus()
+  }, [sheetOpen, phase])
+
+  useEffect(() => {
+    if (!sheetOpen || phase !== 'ended') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || isImeEnter(e)) return
+      const sheet = sheetRef.current
+      const dialog = sheet?.closest<HTMLElement>('[aria-modal="true"], dialog[open]')
+      if (!dialog || !isTopDialog(sheet)) return
+      const targetDialog = e.target instanceof Element
+        ? e.target.closest<HTMLElement>('[aria-modal="true"], dialog[open], [role="dialog"]')
+        : null
+      if (targetDialog && targetDialog !== dialog && !dialog.contains(targetDialog)) return
+      const activeDialog = document.activeElement instanceof Element
+        ? document.activeElement.closest<HTMLElement>('[aria-modal="true"], dialog[open], [role="dialog"]')
+        : null
+      if (activeDialog && activeDialog !== dialog && !dialog.contains(activeDialog)) return
+      e.preventDefault()
+      dismissVoiceCallEnded()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sheetOpen, phase])
 
   useEffect(() => {
     if (!live) return
