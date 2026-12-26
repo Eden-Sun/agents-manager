@@ -4,6 +4,7 @@ package outbox
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -529,4 +530,36 @@ func TestReadImageCapsOversizeAndGrowth(t *testing.T) {
 		t.Fatal("oversize image read")
 	}
 	g.Close()
+}
+
+func TestDeleteFailedRestoreDoesNotLeaveHiddenQuarantineCopy(t *testing.T) {
+	dataDir, outboxDir := setup(t)
+	file := filepath.Join(outboxDir, "note.txt")
+	write(t, file, "original")
+	err := deleteIn(
+		dataDir,
+		[]string{"outbox", "bot1"},
+		[]string{"note.txt"},
+		true,
+		func() {
+			if err := os.Rename(file, filepath.Join(outboxDir, "original")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, file, "replacement-1")
+		},
+		func() {
+			write(t, file, "replacement-2")
+		},
+	)
+	if !errors.Is(err, ErrChanged) {
+		t.Fatalf("err = %v, want ErrChanged", err)
+	}
+	body, err := os.ReadFile(file)
+	if err != nil || string(body) != "replacement-2" {
+		t.Fatalf("file = %q, %v", body, err)
+	}
+	leftovers, _ := filepath.Glob(filepath.Join(outboxDir, ".am-outbox-delete-*"))
+	if len(leftovers) != 0 {
+		t.Fatalf("quarantine left behind: %v", leftovers)
+	}
 }
