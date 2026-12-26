@@ -3926,6 +3926,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   Stop 當下先照原數字記、背景查完再修正，不卡 hook 處理）。**沒有這個鍵（舊版 claude、舊的遠端 hook）完全不碰，維持畫面判斷**；畫面判斷也沒拿掉，
   它是巡邏的常規讀法，也用來校正過期的 hook 帳：hook 帳 60 秒內畫面不能推翻；過了之後整份 hook 帳退場、只採目前畫面，過期 task 明細也不再投影。`session_crons` 只當資訊顯示，**不算背景工作**（不擋一鍵重啟）。
   codex 沒有這個欄位，照舊只看畫面。
+- **artifact 監看器不算背景工作**：Claude Code 為已發布 artifact 保留的監看器（Stop hook `type == "monitor"` 且 `description` 以 `"live updates for artifact "` 開頭；畫面底列 `artifact comment monitor(s)`）本身不執行工作且 resume 後會自動重掛，解析時直接排除（底列只剩它時視為已知 0，不當成不可讀）；其他 `monitor` 與任務照常計入。
 - 數字記在記憶體、以 run 為鍵（`godaemon/internal/lifecycle/lcaux/background_jobs.go`）：屬於這個 process，新 run 自然歸零；run 結束那一輪就丟掉；daemon 重啟後
   等下一輪巡邏補上。數字變了才推 `bot_status`。背景跑完到畫面更新之間最多晚一輪（30 秒）。
 - **誰看這本帳**：一鍵重啟（§6.9）、閒置回收（§6.11，帳上有就不收，帳上沒有仍要行程樹證明沒有）、網頁。daemon 換版（`daemon-swap`、maintenance 的 `safety`）**不看**背景工作：它只殺 daemon 行程；Linux 上 herdr server 與所有 pane 在自己的 systemd unit／cgroup（`herdr@<session>.service`，`KillMode=process`，2026-10-02 實測 pane 的 cgroup 是 `app-herdr.slice`），背景 shell 不受影響。macOS 上 herdr server 是 daemon 直接 spawn 的（launchd 管不到），換版時它會不會跟著走**沒有驗證過**。herdr server 升級（`herdr_upgrade`）會殺掉所有 pane 的行程，目前它的 `busy` 只看 working／blocked／回合在飛，不看背景工作（待使用者決定）。

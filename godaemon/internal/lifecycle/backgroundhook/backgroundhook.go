@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,9 +14,10 @@ import (
 )
 
 const (
-	Grace     = 60 * time.Second
-	maxListed = 20
-	clipChars = 200
+	Grace                 = 60 * time.Second
+	maxListed             = 20
+	clipChars             = 200
+	artifactWatcherPrefix = "live updates for artifact "
 )
 
 type Task struct {
@@ -50,6 +52,10 @@ func text(o map[string]any, key string) (string, bool) {
 	return s, ok
 }
 
+func isArtifactWatcher(t Task) bool {
+	return t.Kind == "monitor" && strings.HasPrefix(t.Description, artifactWatcherPrefix)
+}
+
 func Parse(payload any) (Reported, bool) {
 	root, _ := payload.(map[string]any)
 	list, ok := root["background_tasks"].([]any)
@@ -71,6 +77,9 @@ func Parse(payload any) (Reported, bool) {
 		task.Description, _ = text(t, "description")
 		if command, ok := text(t, "command"); ok {
 			task.Command = &command
+		}
+		if isArtifactWatcher(task) {
+			continue
 		}
 		r.Tasks = append(r.Tasks, task)
 	}
