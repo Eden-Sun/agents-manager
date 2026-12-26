@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -47,5 +48,33 @@ func TestGoldenRecordingIsOffWithoutTheEnvAndWritesARedactedLineWithIt(t *testin
 	}
 	if line["exit_code"] != float64(0) {
 		t.Errorf("exit_code = %v", line["exit_code"])
+	}
+}
+
+func TestRecordingPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permissions")
+	}
+	t.Setenv(envGoldenRecordDir, t.TempDir())
+	g := goldenFromEnv()
+	path := filepath.Join(g.dir, "hook.jsonl")
+	for i := 1; i <= 2; i++ {
+		if i == 2 {
+			if err := os.Chmod(path, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		g.recordHook("test", "stop", "bot", "", "")
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0600 {
+			t.Errorf("record %d: %v", i, info.Mode())
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || bytes.Count(data, []byte("\n")) != i {
+			t.Fatal("append", err)
+		}
 	}
 }
