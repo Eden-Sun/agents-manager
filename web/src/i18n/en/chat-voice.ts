@@ -85,7 +85,7 @@ export default {
   '與手機的連線中斷超過 10 秒，通話已結束。': 'Phone connection dropped for over 10 seconds; call ended.',
   '已達 30 分鐘通話上限，通話已結束。': 'Reached the 30-minute call limit; call ended.',
   'Bot 已停止，通話結束。': 'Bot stopped; call ended.',
-  'daemon 正在重新啟動，通話已結束。': 'Daemon is restarting; call ended.',
+  '系統正在重新啟動，通話已結束。': 'The system is restarting; call ended.',
   '音訊連線失敗或麥克風中斷，請再試一次。': 'Audio connection failed or microphone interrupted; please try again.',
   'Claude 端已結束通話。': 'Claude ended the call.',
   '手機送來的聲音資料不正常，通話已結束。可以直接重撥。':

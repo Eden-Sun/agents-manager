@@ -255,6 +255,10 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   assert.match(voiceCallEndedMessage('audio_missing', t, 'macos'), /Apple 晶片 Mac/)
   assert.doesNotMatch(voiceCallEndedMessage('audio_missing', t, 'windows'), /ALSA|Apple/)
   assert.equal(voiceCallEndedMessage('bad_audio', t), '手機送來的聲音資料不正常，通話已結束。可以直接重撥。')
+  const restartingZh = voiceCallEndedMessage('daemon_stopping', t)
+  assert.equal(restartingZh, '系統正在重新啟動，通話已結束。')
+  assert.equal(en[restartingZh as keyof typeof en], 'The system is restarting; call ended.')
+  assert.doesNotMatch(restartingZh + en[restartingZh as keyof typeof en], /daemon/i)
 })
 
 test('Mac 缺 BlackHole：寫出要裝什麼與兩行指令，可以重撥', async () => {

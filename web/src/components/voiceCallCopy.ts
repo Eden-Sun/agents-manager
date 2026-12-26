@@ -46,7 +46,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, platform = 
     case 'bot_stopped':
       return t('Bot 已停止，通話結束。')
     case 'daemon_stopping':
-      return t('daemon 正在重新啟動，通話已結束。')
+      return t('系統正在重新啟動，通話已結束。')
     case 'audio_failed':
       return t('音訊連線失敗或麥克風中斷，請再試一次。')
     case 'call_lost':
