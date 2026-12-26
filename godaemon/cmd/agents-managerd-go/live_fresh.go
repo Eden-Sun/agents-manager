@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"runtime"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/extaccess"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
 
@@ -34,4 +36,16 @@ func liveConfigInfo(dataDir string) (os.FileInfo, bool, error) {
 		return nil, false, err
 	}
 	return nil, true, nil
+}
+
+func persistFreshExternalAccess(path, exe string) error {
+	ctx := context.Background()
+	store, err := config.OpenLiveStore(ctx, path, localfs.New())
+	if err == nil {
+		_, err = extaccess.InitializeConfig(ctx, store, false, runtime.GOOS == "windows", exe)
+	}
+	if err != nil {
+		return fmt.Errorf("新安裝要先把 external_access = false 寫進 %s 才能建立資料庫，寫不進去所以拒絕啟動：%w", path, err)
+	}
+	return nil
 }

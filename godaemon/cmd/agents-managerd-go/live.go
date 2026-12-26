@@ -89,6 +89,11 @@ func newLiveCore(opts options) (*core, error) {
 		return nil, err
 	}
 	opts.existingInstall = !fresh && cfgInfo.Mode().IsRegular() && (isRegularFile(db.Path(root)) || isRegularFile(filepath.Join(root, "ui-token")))
+	if !opts.existingInstall {
+		if err := persistFreshExternalAccess(config.PathIn(opts.dataDir), opts.exe); err != nil {
+			return nil, err
+		}
+	}
 	conn, store, release, err := db.OpenLiveCore(root)
 	if err != nil {
 		return nil, err

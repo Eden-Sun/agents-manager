@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +11,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/extaccess"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -95,5 +98,131 @@ func TestNewLiveCoreRefusesADanglingConfigLink(t *testing.T) {
 	}
 	if info, err := os.Lstat(config.PathIn(dir)); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("the link was replaced: %v %v", info, err)
+	}
+}
+
+const handWritten = "# my notes\n[server]\nlisten = \"127.0.0.1:45679\" # keep this port\nherdr_session = \"mine\"\n"
+
+func writeConfig(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func bootAndDecide(t *testing.T, dir string) bool {
+	t.Helper()
+	c, err := newLiveCore(freshOptions(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.closeResources()
+	store, err := config.OpenLiveStore(context.Background(), config.PathIn(dir), localfs.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, err := extaccess.InitializeConfig(context.Background(), store, c.opts.existingInstall, false, c.opts.exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return on
+}
+
+func TestAHandWrittenConfigStaysLocalAfterAFirstStartThatFailed(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		t.Run(map[bool]string{false: "regular", true: "symlink"}[linked], func(t *testing.T) {
+			dir := t.TempDir()
+			file := config.PathIn(dir)
+			if linked {
+				file = filepath.Join(t.TempDir(), "dotfiles.toml")
+				if err := os.Symlink(file, config.PathIn(dir)); err != nil {
+					t.Skip("no symlinks here:", err)
+				}
+			}
+			writeConfig(t, file, handWritten)
+			c, err := newLiveCore(freshOptions(t, dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.closeResources()
+			wantNoExternalAccess(t, dir)
+			raw, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, keep := range []string{"# my notes", "listen = \"127.0.0.1:45679\" # keep this port", "herdr_session = \"mine\"", "external_access = false"} {
+				if !strings.Contains(string(raw), keep) {
+					t.Errorf("%q missing from the written file:\n%s", keep, raw)
+				}
+			}
+			info, err := os.Lstat(config.PathIn(dir))
+			if err != nil || (info.Mode()&os.ModeSymlink != 0) != linked {
+				t.Errorf("config link not kept: %v %v", info, err)
+			}
+			if bootAndDecide(t, dir) {
+				t.Error("the second start opened a new install to the network")
+			}
+		})
+	}
+}
+
+func TestAnExplicitExternalAccessIsNeverRewritten(t *testing.T) {
+	for _, want := range []bool{true, false} {
+		dir := t.TempDir()
+		text := handWritten + map[bool]string{true: "external_access = true\n", false: "external_access = false\n"}[want]
+		writeConfig(t, config.PathIn(dir), text)
+		for range 2 {
+			if got := bootAndDecide(t, dir); got != want {
+				t.Errorf("external access %v, want %v", got, want)
+			}
+		}
+		if raw, err := os.ReadFile(config.PathIn(dir)); err != nil || string(raw) != text {
+			t.Errorf("config changed: %v\n%s", err, raw)
+		}
+	}
+}
+
+func TestAnExistingInstallWithoutTheSettingIsDecidedAsBefore(t *testing.T) {
+	for _, evidence := range []string{"database", "ui-token"} {
+		t.Run(evidence, func(t *testing.T) {
+			dir := t.TempDir()
+			writeConfig(t, config.PathIn(dir), handWritten)
+			path := db.Path(dir)
+			if evidence == "ui-token" {
+				path = filepath.Join(dir, "ui-token")
+			}
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c, err := newLiveCore(freshOptions(t, dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			existing := c.opts.existingInstall
+			c.closeResources()
+			if raw, err := os.ReadFile(config.PathIn(dir)); err != nil || string(raw) != handWritten || !existing {
+				t.Fatalf("existing=%v err=%v config:\n%s", existing, err, raw)
+			}
+			if !bootAndDecide(t, dir) {
+				t.Error("an existing install must keep its network access")
+			}
+		})
+	}
+}
+
+func TestAFreshInstallIsRefusedBeforeItsDatabaseWhenTheSettingCannotBeSaved(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, config.PathIn(dir), handWritten)
+	if err := os.Mkdir(config.PathIn(dir)+".lock", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := newLiveCore(freshOptions(t, dir)); err == nil {
+		c.closeResources()
+		t.Error("started without saving external_access = false")
+	} else if !strings.Contains(err.Error(), "external_access") {
+		t.Errorf("unclear refusal: %v", err)
+	}
+	if _, err := os.Lstat(db.Path(dir)); !os.IsNotExist(err) {
+		t.Errorf("database created before the setting was saved: %v", err)
 	}
 }

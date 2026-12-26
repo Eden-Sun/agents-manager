@@ -92,6 +92,27 @@ def refuse(exe, home, *wanted):
     assert done.returncode == 1 and all(word in text for word in wanted), (done.returncode, text)
 
 
+def hand_written(exe):
+    for linked in (False, True):
+        home = pathlib.Path(tempfile.mkdtemp(prefix="am-smoke-", dir="/tmp"))
+        data = home / ".config" / "agents-manager"
+        try:
+            data.mkdir(parents=True, mode=0o700)
+            config = data / "config.toml"
+            target = home / "dotfiles.toml" if linked else config
+            target.write_text(f'# my notes\n[server]\nlisten = "127.0.0.1:{PORT}" # keep\n')
+            if linked:
+                config.symlink_to(target)
+            with socket.create_server(("127.0.0.1", PORT)):
+                refuse(exe, home, "address already in use")
+            first_or_later_start(exe, home, data)
+            text = target.read_text()
+            assert "# my notes" in text and "# keep" in text, text
+            assert config.is_symlink() == linked, "the config link must stay a link"
+        finally:
+            shutil.rmtree(home)
+
+
 def main():
     exe = str(pathlib.Path(sys.argv[1]).resolve())
     if listening("127.0.0.1"):
@@ -109,9 +130,10 @@ def main():
         (data / "config.toml").unlink()
         refuse(exe, home, "config.toml", "拒絕啟動")
         assert not (data / "config.toml").exists(), "an existing install must not get an empty config"
-        print("fresh install: ok")
     finally:
         shutil.rmtree(home)
+    hand_written(exe)
+    print("fresh install: ok")
 
 
 if __name__ == "__main__":
