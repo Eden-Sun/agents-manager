@@ -644,13 +644,17 @@
 
 .q-mini-rows {
   display: grid;
-  grid-template-columns: 16px 34px 20px;
+  grid-template-columns: 13px 34px 14px;
   align-items: center;
   row-gap: 2px;
 }
 
 .quota-hp.agy .q-mini-rows {
-  grid-template-columns: 16px 33px 20px;
+  grid-template-columns: 13px 33px 14px;
+}
+
+.q-mini-rows .q-win {
+  margin-right: 0;
 }
 
 .q-mini-badge {
@@ -658,13 +662,13 @@
 }
 
 .q-mini-badge::before {
-  left: 16px;
+  left: 13px;
   right: auto;
-  width: 54px;
+  width: 48px;
 }
 
 .quota-hp.agy .q-mini-badge::before {
-  width: 53px;
+  width: 47px;
 }
 
 .q-mini-badge .codex-reset-badge {
@@ -675,27 +679,28 @@
 
 @media (width <= 640px) {
   .q-mini-rows {
-    grid-template-columns: 16px 24px 20px;
-  }
-
-  .quota-hp.claude .q-mini-rows {
-    grid-template-columns: 16px 24px 26px;
+    grid-template-columns: 13px 24px 14px;
   }
 
   .quota-hp.agy .q-mini-rows {
-    grid-template-columns: 16px 22px 26px;
+    grid-template-columns: 13px 22px 14px;
+  }
+
+  .quota-hp.exhausted-mini .q-usedup {
+    font-size: 8px;
   }
 
   .q-mini-badge::before {
-    width: 44px;
-  }
-
-  .quota-hp.claude .q-mini-badge::before {
-    width: 50px;
+    left: 13px;
+    width: 38px;
   }
 
   .quota-hp.agy .q-mini-badge::before {
-    width: 48px;
+    width: 36px;
+  }
+
+  .q-mini-badge .codex-reset-badge {
+    font-size: 8px;
   }
 }
 

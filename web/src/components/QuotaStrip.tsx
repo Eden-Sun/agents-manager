@@ -739,16 +739,20 @@ function Gauge({
     const pool = usedUpRows.length ? usedUpRows : rows
     if (!pool.length) return null
     const pickRow = pool.reduce((best, r) => (!best || (usedUpRows.length ? r.resetsAt! > best.resetsAt! : r.resetsAt! < best.resetsAt!) ? r : best), null as StripRowSpec | null)
-    return pickRow?.resetsAt ? { text: usedUpText(pickRow.resetsAt, now, t, lang === 'en'), label: windowText(pickRow.name as WindowName, t) } : null
+    if (!pickRow?.resetsAt) return null
+    const left = msUntil(pickRow.resetsAt, now) ?? 0
+    const label = windowText(pickRow.name as WindowName, t)
+    return { text: `↻${usedLeftText(left, t)}`, label, full: `${label} ${usedUpText(pickRow.resetsAt, now, t, lang === 'en')}` }
   })()
   const resetInfo = useCodexReset((s) => s.info)
   const showMiniBadge = Boolean(resetInfo?.upcoming && now - Date.parse(resetInfo.checked_at) <= 70 * 60_000)
   const miniResetHint = entry.kind === 'codex' && showMiniBadge ? <CodexResetHint now={now} short /> : null
   if (exhausted) {
     const wk = weeklyRemainingOf(q)
-    const miniTitle = wk !== null
+    const miniTitleBase = wk !== null
       ? t('{name} 已用盡 · 每週剩餘 {pct}% · 7d 額度增加後自動展開', { name: title, pct: leftText(wk) })
       : t('{name} 已用盡 · 7d 額度增加後自動展開', { name: title })
+    const miniTitle = ownCountdown ? `${miniTitleBase} · ${ownCountdown.full}` : miniTitleBase
     return (
       <span className={`quota-hp exhausted-mini ${entry.kind}`} title={miniTitle}>
         <button type="button" className="quota-mini-open" aria-expanded={open} aria-label={miniTitle} onClick={onOpen}>
