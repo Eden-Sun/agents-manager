@@ -59,7 +59,7 @@ export function webkitShadowFix(value: string, vars: Map<string, string>): { sha
     const lens = tokens.filter((t) => shadowLength.test(t))
     const color = tokens.filter((t) => !shadowLength.test(t) && t !== 'inset').join(' ')
     const zero = (t: string | undefined) => t !== undefined && parseFloat(t) === 0
-    if (!inset && lens.length >= 3 && !zero(lens[2]) && Math.abs(parseFloat(lens[2])) >= 6) continue
+    if (!inset && lens.length >= 3 && !zero(lens[2])) continue
     if (!inset && lens.length >= 4 && zero(lens[0]) && zero(lens[1]) && zero(lens[2]) && !zero(lens[3])) {
       outline ??= `${lens[3]} solid ${color || 'currentColor'}`
       continue
@@ -70,16 +70,20 @@ export function webkitShadowFix(value: string, vars: Map<string, string>): { sha
 }
 
 function copyStyles(webkit: boolean) {
-  const rules: string[] = []
+  const rules: { selector: string; text: string }[] = []
   for (const sheet of document.styleSheets) {
     if (sheet.disabled || (sheet.media?.mediaText && !matchMedia(sheet.media.mediaText).matches)) continue
     try {
       for (const rule of sheet.cssRules) {
         if (rule instanceof CSSMediaRule) {
           if (matchMedia(rule.conditionText).matches) {
-            for (const nested of rule.cssRules) rules.push(nested.cssText)
+            for (const nested of rule.cssRules) {
+              rules.push({ selector: nested instanceof CSSStyleRule ? nested.selectorText : '', text: nested.cssText })
+            }
           }
-        } else rules.push(rule.cssText)
+        } else {
+          rules.push({ selector: rule instanceof CSSStyleRule ? rule.selectorText : '', text: rule.cssText })
+        }
       }
     } catch {
       continue
@@ -87,20 +91,24 @@ function copyStyles(webkit: boolean) {
   }
   const vars = new Map<string, string>()
   if (webkit) {
-    for (const text of rules) {
+    const theme = document.documentElement.dataset.theme
+    for (const { selector, text } of rules) {
+      if (selector.includes('data-theme') && !(theme && (selector.includes(`"${theme}"`) || selector.includes(`'${theme}'`)))) continue
       for (const m of text.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) vars.set('--' + m[1], m[2].trim())
     }
   }
   const fixed = webkit
-    ? rules.map((text) =>
-        text.replace(/box-shadow\s*:\s*([^;]+);/gi, (_whole, raw: string) => {
+    ? rules.map(({ text }) =>
+        text.replace(/box-shadow\s*:\s*([^;{}]+?)(\s*)(;|}|$)/gi, (_whole, raw: string, _sp: string, term: string, _offset: number, full: string) => {
           const important = /!important\s*$/.test(raw)
           const { shadow, outline } = webkitShadowFix(raw.replace(/!important\s*$/, ''), vars)
           const bang = important ? '!important' : ''
-          return `box-shadow: ${shadow}${bang};` + (outline ? `outline: ${outline}${bang};outline-offset: 0;` : '')
+          const hasOwnOutline = /(^|[;{])\s*outline(?:-(?:width|style|color))?\s*:/.test(full)
+          const converted = outline && !hasOwnOutline ? `outline: ${outline}${bang};outline-offset: 0;` : ''
+          return `box-shadow: ${shadow}${bang};${converted}${term === '}' ? '}' : ''}`
         }),
       )
-    : rules
+    : rules.map(({ text }) => text)
   fixed.push('*{scrollbar-width:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}')
   return { css: fixed.join('\n'), vars }
 }
@@ -161,7 +169,7 @@ export function copyViewport(bounds: DOMRect, nav = navigator) {
       if (webkit && source.style.boxShadow) {
         const fixedInline = webkitShadowFix(source.style.boxShadow, shadowVars)
         copy.style.boxShadow = fixedInline.shadow
-        if (fixedInline.outline) {
+        if (fixedInline.outline && !source.style.outline) {
           copy.style.outline = fixedInline.outline
           copy.style.outlineOffset = '0px'
         }
@@ -172,8 +180,12 @@ export function copyViewport(bounds: DOMRect, nav = navigator) {
         if (webkit) {
           const fixedActive = webkitShadowFix(style.boxShadow, shadowVars)
           copy.style.boxShadow = fixedActive.shadow
-          copy.style.outline = fixedActive.outline ?? style.outline
-          if (fixedActive.outline) copy.style.outlineOffset = '0px'
+          if (fixedActive.outline && style.outlineStyle === 'none') {
+            copy.style.outline = fixedActive.outline
+            copy.style.outlineOffset = '0px'
+          } else {
+            copy.style.outline = style.outline
+          }
         } else {
           copy.style.boxShadow = style.boxShadow
           copy.style.outline = style.outline
