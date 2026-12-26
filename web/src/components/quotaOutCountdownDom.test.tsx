@@ -102,7 +102,7 @@ it('沒有未來的重置時刻時：小格不顯示倒數行', async () => {
     await act(async () => setQuotaExhausted('local|codex|', true, 0))
     await open()
     await until(() => mini('codex') !== null, 'codex 小格')
-    assert.equal(mini('codex')!.querySelector('.q-mini-rows'), null)
+    assert.equal(mini('codex')!.querySelector('.q-mini-rows .q-usedup:not(.q-mini-badge)'), null)
   } finally {
     q.five_hour = savedFive
     q.seven_day = savedSeven

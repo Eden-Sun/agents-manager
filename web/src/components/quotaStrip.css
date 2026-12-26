@@ -669,6 +669,7 @@
 
 .q-mini-badge .codex-reset-badge {
   display: block;
+  font-size: 9px;
   color: color-mix(in srgb, var(--warn) 80%, var(--text));
 }
 
