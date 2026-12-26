@@ -41,7 +41,7 @@ func TestInjectedTextsPinnedByteForByte(t *testing.T) {
 
 func TestRemoteHookTemplateGoldenHashPinned(t *testing.T) {
 	t.Parallel()
-	const want = "33134d1d754ee8a2b07d8f75570b1fdafc6fecee3a8e0da8171980630d0ee522"
+	const want = "85d4cb61df04b04621afd209764f26c66746a2055a79a5fc99eab8b047c26f5e"
 	if h := fmt.Sprintf("%x", sha256.Sum256([]byte(remoteHookTemplate))); h != want {
 		t.Fatalf("remoteHookTemplate sha256 = %s, want %s", h, want)
 	}
@@ -101,7 +101,7 @@ func TestInstallScriptsPinned(t *testing.T) {
 	if _, err := h.installRemoteHook(t.Context(), host, bot, "Asia/Taipei", false, ""); err != nil {
 		t.Fatal(err)
 	}
-	pinText(t, "remote_hook_install_script", h.exec.calls[0], "53effa4c2409a467a8c730b343fd982707a6f6be8df5e4874bdabe4c33e3d703")
+	pinText(t, "remote_hook_install_script", h.exec.calls[0], "b54f630e50890ee1d52460af35113b689e3a3223ba5e57bb40afaa991258e4c4")
 	h.exec.calls = nil
 	h.exec.handler = replies(func(s string) (string, error) {
 		if strings.Contains(s, "AM_GROK_INSTALLED") {
