@@ -347,7 +347,7 @@ func TestSlowWriteTxFailsAtTheBudgetAndCommitsNothing(t *testing.T) {
 	rw := openRWForTest(t, dir)
 	ctx := context.WithValue(testContext(), writeTxBudgetKey{}, 50*time.Millisecond)
 	err := WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
-		time.Sleep(300 * time.Millisecond)
+		untilRolledBack(tx)
 		_, err := tx.ExecContext(testContext(), "INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('slow', '{}', 't')")
 		return err
 	})

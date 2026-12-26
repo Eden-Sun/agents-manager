@@ -100,6 +100,7 @@ func TestProjectWriteTimeoutReleasesBotAndProjectionLocks(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
+	settleTimeout = old
 	if _, err := e.callCtx(context.Background(), user, patchProject, "PATCH", "/api/projects/p1", `{"path":"/new"}`); err != nil {
 		t.Fatalf("next request could not acquire the locks: %v", err)
 	}
@@ -124,9 +125,45 @@ func (s settleStore) RestoreProjectPath(ctx context.Context, _ string, p Relocat
 	})
 }
 
-type expireRewrite struct{ *fakeRelocator }
+func expireSettled(t *testing.T) *expiringRequest {
+	t.Helper()
+	settled := newExpiringRequest()
+	old := settleContext
+	settleContext = func(context.Context) (context.Context, context.CancelFunc, error) {
+		return settled, func() {}, nil
+	}
+	t.Cleanup(func() { settleContext = old })
+	return settled
+}
+
+type expiringRequest struct {
+	context.Context
+	done chan struct{}
+}
+
+func newExpiringRequest() *expiringRequest {
+	return &expiringRequest{Context: context.Background(), done: make(chan struct{})}
+}
+
+func (c *expiringRequest) expire()               { close(c.done) }
+func (c *expiringRequest) Done() <-chan struct{} { return c.done }
+
+func (c *expiringRequest) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+type expireRewrite struct {
+	*fakeRelocator
+	request *expiringRequest
+}
 
 func (r expireRewrite) RewriteDB(ctx context.Context, _ string, _ Relocation) error {
+	r.request.expire()
 	<-ctx.Done()
 	return ctx.Err()
 }
@@ -142,10 +179,9 @@ func TestProjectRestoreGetsANewDeadlineAfterRewriteExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.rt.Config = settleStore{e.cfg, store}
-	e.rt.Relocator = expireRewrite{e.reloc}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	_, err = e.callCtx(ctx, user, patchProject, "PATCH", "/api/projects/p1", `{"path":"/new"}`)
+	ctx := expireSettled(t)
+	e.rt.Relocator = expireRewrite{e.reloc, ctx}
+	_, err = e.callCtx(context.Background(), user, patchProject, "PATCH", "/api/projects/p1", `{"path":"/new"}`)
 	<-ctx.Done()
 	if err == nil || !strings.Contains(err.Error(), context.DeadlineExceeded.Error()) || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.Fatalf("error %v, context %v", err, ctx.Err())
@@ -172,11 +208,13 @@ func (s *observedRestore) RestoreProjectPath(ctx context.Context, id string, p R
 
 type expireRewriteLocked struct {
 	*fakeRelocator
-	path   string
-	locked chan io.Closer
+	request *expiringRequest
+	path    string
+	locked  chan io.Closer
 }
 
 func (r expireRewriteLocked) RewriteDB(ctx context.Context, _ string, _ Relocation) error {
+	r.request.expire()
 	<-ctx.Done()
 	lock, err := localfs.New().LockExclusive(context.Background(), r.path+".lock")
 	if err != nil {
@@ -203,12 +241,11 @@ func TestProjectRestoreWithHeldLockIsBounded(t *testing.T) {
 	observed := &observedRestore{settleStore: settleStore{e.cfg, store}}
 	e.rt.Config = observed
 	locked := make(chan io.Closer, 1)
-	e.rt.Relocator = expireRewriteLocked{e.reloc, path, locked}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
+	ctx := expireSettled(t)
+	e.rt.Relocator = expireRewriteLocked{e.reloc, ctx, path, locked}
 	done := make(chan error, 1)
 	go func() {
-		_, err := e.callCtx(ctx, user, patchProject, "PATCH", "/api/projects/p1", `{"path":"/new"}`)
+		_, err := e.callCtx(context.Background(), user, patchProject, "PATCH", "/api/projects/p1", `{"path":"/new"}`)
 		done <- err
 	}()
 	var lock io.Closer

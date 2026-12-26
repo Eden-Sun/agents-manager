@@ -78,6 +78,23 @@ func SetWriteTxBudget(db *sql.DB, d time.Duration) {
 	laneFor(db).budget.Store(int64(d))
 }
 
+type writeTxExpiryKey struct{}
+
+type WriteTxExpiry struct {
+	After func(callbackErr error) bool
+	fire  atomic.Pointer[context.CancelCauseFunc]
+}
+
+func (e *WriteTxExpiry) Fire() {
+	if fire := e.fire.Load(); fire != nil {
+		(*fire)(errBudgetFired)
+	}
+}
+
+func WithWriteTxExpiry(ctx context.Context, e *WriteTxExpiry) context.Context {
+	return context.WithValue(ctx, writeTxExpiryKey{}, e)
+}
+
 type rollbackHookKey struct{}
 
 func rollbackOf(ctx context.Context, tx *sql.Tx) error {
@@ -234,7 +251,15 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 	}
 	defer func() { lane.nextAt = time.Now().Add(lane.pace()) }()
 
-	txctx, cancel := txContext(ctx, writeTxBudgetOf(ctx, lane))
+	base := ctx
+	expiry, _ := ctx.Value(writeTxExpiryKey{}).(*WriteTxExpiry)
+	if expiry != nil {
+		expirable, fire := context.WithCancelCause(ctx)
+		defer fire(nil)
+		expiry.fire.Store(&fire)
+		base = expirable
+	}
+	txctx, cancel := txContext(base, writeTxBudgetOf(ctx, lane))
 	defer cancel()
 	tx, err := db.BeginTx(txctx, nil)
 	if err != nil {
@@ -242,6 +267,9 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 	}
 	defer func() { _ = tx.Rollback() }()
 	err = fn(tx)
+	if expiry != nil && expiry.After != nil && expiry.After(err) {
+		expiry.Fire()
+	}
 	if err == nil {
 		err = txctx.Err()
 	}
