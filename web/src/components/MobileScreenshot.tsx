@@ -10,7 +10,6 @@ import {
   clampBoxToCrop,
   createQuadTapDetector,
   normalizeRect,
-  preloadScreenshot,
   renderAnnotatedScreenshot,
 } from '../lib/mobileScreenshot'
 import type { CropHandle, CropRect, RectBox } from '../lib/mobileScreenshot'
@@ -114,29 +113,6 @@ export function MobileScreenshot({
     } catch {}
   }, [shot])
 
-  useEffect(() => {
-    if (!enabled) return
-    let cancelled = false
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const run = () => {
-      if (!cancelled) void preloadScreenshot().catch(() => {})
-    }
-    const ric = (window as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
-    if (ric) {
-      const id = ric.call(window, run, { timeout: 1500 })
-      const cancelIdle = (window as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback
-      return () => {
-        cancelled = true
-        cancelIdle?.call(window, id)
-      }
-    }
-    timer = setTimeout(run, 1500)
-    return () => {
-      cancelled = true
-      if (timer) clearTimeout(timer)
-    }
-  }, [enabled])
-
   const triggerCapture = useCallback(async () => {
     if (busyRef.current || openRef.current) return
     busyRef.current = true
@@ -168,7 +144,6 @@ export function MobileScreenshot({
     })
     const onDown = (e: PointerEvent) => {
       if (openRef.current || busyRef.current) return
-      void preloadScreenshot().catch(() => {})
       detector.onPointerDown({
         x: e.clientX,
         y: e.clientY,

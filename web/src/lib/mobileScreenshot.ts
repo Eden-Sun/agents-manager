@@ -1,3 +1,5 @@
+import { renderViewport, SCREENSHOT_OVERLAY_ATTR } from './viewportCanvas'
+
 export interface RectBox {
   x: number
   y: number
@@ -38,7 +40,7 @@ const DEFAULT_MAX_WINDOW_MS = 380
 const DEFAULT_MAX_DRIFT_PX = 48
 const DEFAULT_MAX_MOVE_PX = 14
 
-export const SCREENSHOT_OVERLAY_ATTR = 'data-screenshot-overlay'
+export { SCREENSHOT_OVERLAY_ATTR }
 
 export function isIgnoredTapTarget(target: EventTarget | null | undefined): boolean {
   if (!target || typeof (target as Element).closest !== 'function') return false
@@ -151,20 +153,6 @@ export function screenshotFileName(date = new Date()): string {
   return `screenshot-${stamp}.jpg`
 }
 
-type ModernScreenshotModule = typeof import('modern-screenshot')
-
-let screenshotModulePromise: Promise<ModernScreenshotModule> | null = null
-
-export function preloadScreenshot(): Promise<ModernScreenshotModule> {
-  if (!screenshotModulePromise) {
-    screenshotModulePromise = import('modern-screenshot').catch((e) => {
-      screenshotModulePromise = null
-      throw e
-    })
-  }
-  return screenshotModulePromise
-}
-
 export interface CropRect {
   x: number
   y: number
@@ -269,60 +257,8 @@ export function resolveScreenshotBackground(rootEl?: Element | null): string {
 }
 
 export async function captureViewportCanvas(): Promise<HTMLCanvasElement> {
-  const { domToCanvas } = await preloadScreenshot()
-  const width = window.innerWidth
-  const height = window.innerHeight
-  const vh = height
-  const scale = Math.min(window.devicePixelRatio || 1, 1.5)
-  const target = document.getElementById('root') ?? document.body
-  const bg = resolveScreenshotBackground(target)
-  const hollowParents = new WeakSet<Element>()
-  const skipNodes = new WeakSet<Element>()
-  const restore: { el: HTMLElement; height: string }[] = []
-
-  const msgs = Array.from(document.querySelectorAll<HTMLElement>('.msg'))
-  const msgRects = msgs.map((el) => ({ el, r: el.getBoundingClientRect() }))
-  for (const side of document.querySelectorAll<HTMLElement>(
-    `[${SCREENSHOT_OVERLAY_ATTR}], .shelf, .sidebar, [aria-hidden="true"]`,
-  )) {
-    if (side.hasAttribute(SCREENSHOT_OVERLAY_ATTR)) {
-      skipNodes.add(side)
-      continue
-    }
-    const r = side.getBoundingClientRect()
-    const offscreen = r.bottom < -32 || r.top > vh + 32 || r.width === 0 || r.height === 0
-    if (side.classList.contains('shelf') || side.classList.contains('sidebar')) {
-      if (offscreen || getComputedStyle(side).display === 'none') skipNodes.add(side)
-    } else if (offscreen) {
-      skipNodes.add(side)
-    }
-  }
-  for (const { el, r } of msgRects) {
-    if (r.bottom < -32 || r.top > vh + 32) {
-      restore.push({ el, height: el.style.height })
-      el.style.height = `${r.height}px`
-      hollowParents.add(el)
-    }
-  }
-
-  try {
-    return await domToCanvas(target, {
-      width,
-      height,
-      scale,
-      font: false,
-      fetch: { bypassingCache: false },
-      backgroundColor: bg,
-      filter: (node) => {
-        if (!(node instanceof Element)) return true
-        if (node.hasAttribute(SCREENSHOT_OVERLAY_ATTR) || skipNodes.has(node)) return false
-        if (node.parentElement && hollowParents.has(node.parentElement)) return false
-        return true
-      },
-    })
-  } finally {
-    for (const { el, height: h } of restore) el.style.height = h
-  }
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  return renderViewport(resolveScreenshotBackground())
 }
 
 export async function renderAnnotatedScreenshot(
