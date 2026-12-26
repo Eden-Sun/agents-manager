@@ -1357,10 +1357,14 @@ export function Sidebar() {
               <DeployWaitChip />
             </span>
             <PaneBadge />
-            <BuildSlotsChip />
-            <TabsBadge />
-            <ThemeToggle />
-            <ConnBadge socket={socket} connected={connected} />
+            <span className="head-rest">
+              <BuildSlotsChip />
+              <span className="head-tail">
+                <TabsBadge />
+                <ThemeToggle />
+                <ConnBadge socket={socket} connected={connected} />
+              </span>
+            </span>
           </div>
         </div>
         <HeadMemBadges />

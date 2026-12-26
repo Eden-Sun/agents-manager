@@ -103,8 +103,11 @@ test('有瀏覽器分頁晶片或部署等待時晶片換行，AG Man 不被切�
     assert.ok(at >= 0, sel)
     return side.slice(at, side.indexOf('}', at))
   }
-  assert.match(body(crowded), /height:\s*auto/)
+  assert.match(body(crowded), /flex-wrap:\s*wrap[\s\S]*height:\s*auto/)
   assert.match(body(`${crowded} > .head-brand-title`), /flex:\s*none/)
-  assert.match(body(`${crowded} > .head-brand-meta`), /flex-wrap:\s*wrap[\s\S]*min-width:\s*0/)
+  assert.match(body(`${crowded} > .head-brand-meta`), /display:\s*contents/)
+  assert.match(body(`${crowded} .head-tail`), /display:\s*flex[\s\S]*flex:\s*none/)
   assert.match(body(`${crowded} .tabs-badge`), /flex-direction:\s*row/)
+  assert.match(body('.head-brand:has(.quota-update, .turbo-pill) .deploy-wait-text'), /display:\s*none/)
+  assert.match(body('.head-rest,\n.head-tail'), /display:\s*contents/)
 })
