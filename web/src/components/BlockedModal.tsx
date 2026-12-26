@@ -1,6 +1,7 @@
 import { useT } from '../lib/i18n'
 import { useCodexTerminalFooter } from '../hooks/useCodexTerminalFooter'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { VoiceCallBarSlot } from './VoiceCallBarSlot'
 import { createPortal } from 'react-dom'
 import { useChoiceMenu } from '../hooks/useChoiceMenu'
 import { usePendingQuestion } from '../hooks/usePendingQuestion'
@@ -241,6 +242,7 @@ export function BlockedModal({
             </span>
           </div>
         </div>
+        <VoiceCallBarSlot place="dialog" />
       </div>
     </div>,
     document.body,

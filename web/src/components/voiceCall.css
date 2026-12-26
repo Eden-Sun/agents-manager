@@ -43,34 +43,67 @@
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
+.vc-slot {
+  flex: none;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.vc-slot-page,
+.vc-slot-dialog {
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bg-panel);
+}
+
+.vc-slot-page {
+  margin-top: auto;
+}
+
+.vc-slot-drawer {
+  background: var(--bg-panel);
+}
+
+:root[data-kb-open='1'] :is(.vc-slot-page, .vc-slot-dialog) {
+  padding-bottom: 0;
+}
+
+.modal.blocked-modal > .vc-slot {
+  margin: auto 0 -12px;
+}
+
+.vc-slot-composer {
+  margin-bottom: 8px;
+}
+
 .vc-bar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 950;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
+  box-sizing: border-box;
+  min-height: 46px;
+  padding: 2px 10px;
   background: var(--bg-panel);
-  border-bottom: 2px solid var(--accent);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  border-top: 2px solid var(--accent);
   font-size: 12px;
 }
 
+.vc-bar .mini-btn {
+  min-height: 40px;
+}
+
 .vc-bar.vc-phase-reconnecting {
-  border-bottom-color: var(--warn, #d97706);
+  border-top-color: var(--warn, #d97706);
 }
 
 .vc-bar.has-attention {
-  border-bottom-color: var(--danger);
+  border-top-color: var(--danger);
 }
 
 .vc-bar-main {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 40px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -517,5 +550,126 @@
     border-radius: 0;
     border: 0;
     padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+  }
+}
+
+@container (width <= 640px) {
+  .vc-bar-main {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 6px;
+    padding: 0;
+  }
+
+  .vc-slot-drawer > .vc-bar.has-attention {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .vc-slot-drawer > .vc-bar.has-attention > .vc-bar-main {
+    flex-basis: 100%;
+  }
+
+  .vc-bar-name {
+    flex: 1 1 calc(100% - 80px);
+    min-width: 0;
+  }
+
+  .vc-bar-clock {
+    order: 1;
+  }
+
+  .vc-bar :is(.vc-bar-state, .vc-pill) {
+    order: 2;
+  }
+
+  .vc-bar .mini-btn {
+    padding-inline: 8px;
+  }
+}
+
+@media (width <= 640px) {
+  .app:has(> .main > .vc-slot-page > .vc-bar) > .notices {
+    bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .vc-slot-composer {
+    margin: 0 -8px 6px;
+  }
+
+  .chat > .chat-dock:has(.vc-slot),
+  .chat > .chat-dock > .bot-composer:has(> .vc-slot) {
+    min-height: auto;
+  }
+
+  :root[data-kb-open='1'] .bot-composer[data-kb-call='off'] {
+    position: relative;
+  }
+
+  :root[data-kb-open='1'] .bot-composer[data-kb-call='off'] > .vc-slot {
+    position: absolute;
+    inset: 0 0 auto;
+    margin-inline: 0;
+    visibility: hidden;
+  }
+}
+
+@media (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  :root:not([data-kb-open='1']) .chat:not(:has(> .blocked)) > .chat-dock:has(.vc-slot),
+  :root:not([data-kb-open='1']) .chat:not(:has(> .blocked)) > .chat-dock > .bot-composer:has(> .vc-slot) {
+    min-height: 126px;
+  }
+
+  .app:has(.vc-bar) > .shelf.open > .shelf-body > :not(.shelf-head) {
+    display: none;
+  }
+}
+
+@media (height <= 400px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .main:has(.vc-slot-composer) > .unread-bar-wrap {
+    display: none;
+  }
+}
+
+@media (height <= 380px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .chat:has(.vc-slot) > .msg-list-wrap > .track-bar {
+    display: none;
+  }
+
+  :root:not([data-kb-open='1']) .chat:not(:has(> .blocked)):has(.vc-slot) > .msg-list-wrap {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+}
+
+@media (height <= 340px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .app:has(.vc-bar) > .shelf.open {
+    display: none;
+  }
+
+  :root:not([data-kb-open='1']) .chat:has(> .blocked) > .chat-dock:has(.vc-slot) {
+    display: flex;
+    flex-shrink: 0;
+  }
+
+  :root:not([data-kb-open='1']) .chat:has(> .blocked) > .chat-dock > .bot-composer > :not(.vc-slot) {
+    display: none;
+  }
+}
+
+.main:has(> .vc-slot-page) > .tab-panel > .msg-empty,
+.main:has(> .vc-slot-page) > .msg-empty {
+  flex-shrink: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+@media (height <= 500px) {
+  .sidebar:has(> .vc-slot) > .sidebar-foot {
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
 }

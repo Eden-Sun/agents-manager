@@ -119,6 +119,7 @@ func (d Deps) installShim(ctx context.Context, bot db.Bot, project db.Project) (
 	}{
 		{"cargo build-slot shim", []string{"cargo"}},
 		{"pkill/killall guard shim", []string{"pkill", "killall"}},
+		{"bun test memory cap shim", []string{herdrshim.NameBun, herdrshim.NameBunx}},
 	}
 	names := herdrShimNames()
 	if bot.Kind == muse.Kind {

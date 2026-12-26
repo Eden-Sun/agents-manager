@@ -16,6 +16,7 @@ import {
   type VoiceCallPhase,
 } from '../store/voiceCall'
 import { formatCallClock, jobsToStop, phoneNotReadyCopy, voiceCallEndedMessage, voiceCallStateLabel } from './voiceCallCopy'
+import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import './voiceCall.css'
 
 const MIC_ON_ICON = (
@@ -96,6 +97,7 @@ export function VoiceCallOverlay() {
   const setRightTab = useStore((s) => s.setRightTab)
 
   const live = isVoiceCallLive(phase)
+  const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
@@ -180,7 +182,7 @@ export function VoiceCallOverlay() {
 
   return (
     <>
-      {live ? (
+      {live ? inVoiceCallBarSlot(barSlot,
         <div className={`vc-bar vc-phase-${phase}${attention ? ' has-attention' : ''}`} role="status" aria-live="polite">
           <button type="button" className="vc-bar-main" onClick={openVoiceCallSheet}>
             <span className="vc-bar-dot" aria-hidden="true">{phaseGlyph(phase)}</span>
@@ -209,7 +211,7 @@ export function VoiceCallOverlay() {
               {t('掛斷')}
             </button>
           </div>
-        </div>
+        </div>,
       ) : null}
 
       {sheetOpen ? (
@@ -218,7 +220,7 @@ export function VoiceCallOverlay() {
             <div className="vc-head">
               {live ? (
                 <button type="button" className="mini-btn" onClick={minimizeVoiceCallSheet}>
-                  {t('縮到頂部')}
+                  {t('縮小')}
                 </button>
               ) : (
                 <span />
@@ -230,7 +232,7 @@ export function VoiceCallOverlay() {
               <button
                 type="button"
                 className="mini-btn"
-                aria-label={live ? t('縮到頂部') : t('關閉')}
+                aria-label={live ? t('縮小') : t('關閉')}
                 onClick={live ? minimizeVoiceCallSheet : dismissVoiceCallEnded}
               >
                 ✕

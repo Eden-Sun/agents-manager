@@ -33,7 +33,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-web-remote.XXXXXX")" || skip "no temp dir"
 trap '/bin/rm -rf "${tmp:?}"' EXIT
 
 cd "$ROOT" || skip "no repo root"
-git ls-files -z -co --exclude-standard -- web scripts/check.sh scripts/web-test-shards.sh >"$tmp/all" || skip "git ls-files failed"
+git ls-files -z -co --exclude-standard -- web scripts/check.sh scripts/web-test-shards.sh godaemon/internal/herdrshim/assets/bun.sh >"$tmp/all" || skip "git ls-files failed"
 while IFS= read -r -d '' f; do
     case "/$f" in
         */.env | */.env.* | *.pem | *.key | *.p12 | *.pfx | *.sqlite* | *.db | */.npmrc)

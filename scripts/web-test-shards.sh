@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+cap_script="$(cd "$(dirname "$0")/.." && pwd)/godaemon/internal/herdrshim/assets/bun.sh"
 cd "$(dirname "$0")/../web" || exit 1
 
 n="${CHECK_WEB_SHARDS:-}"
@@ -8,50 +9,30 @@ if [ -z "$n" ]; then
     n=$(( cores < 8 ? cores : 8 ))
 fi
 mem_cap_mb="${WEB_TEST_MEM_CAP_MB:-6144}"
-[ -n "$(ps -o rss= -p $$)" ] || echo "!! ps cannot read RSS here: the ${mem_cap_mb} MB memory cap is not enforced" >&2
+bun_test=(bun test)
+if [ -f "$cap_script" ]; then
+    bun_test=(bash "$cap_script" test)
+else
+    echo "!! $cap_script is missing: bun test runs without a memory cap" >&2
+fi
 capped() {
-    local mark="$1" pid watcher rc
+    local mark="$1"
     shift
-    "$@" &
-    pid=$!
-    trap 'kill "$pid" 2>/dev/null; exit 130' INT TERM
-    (
-        while sleep 2; do
-            rss="$(ps -o rss= -p "$pid" | tr -d ' ')"
-            [ -n "$rss" ] || exit 0
-            if [ "$mem_cap_mb" -gt 0 ] && [ "$rss" -gt $((mem_cap_mb * 1024)) ]; then
-                echo $((rss / 1024)) > "$mark"
-                kill -KILL "$pid"
-                exit 0
-            fi
-        done
-    ) >/dev/null 2>&1 &
-    watcher=$!
-    wait "$pid"
-    rc=$?
-    kill "$watcher" 2>/dev/null
-    wait "$watcher" 2>/dev/null
-    trap - INT TERM
-    return "$rc"
+    AGM_BUN_CAP_MARK="$mark" "${bun_test[@]}" "$@"
 }
 over_cap() {
-    printf '!! shard %s killed: RSS %s MB is over the %s MB cap; not retried (WEB_TEST_MEM_CAP_MB)\n' "$1" "$(cat "$2")" "$mem_cap_mb" >&2
+    printf '!! shard %s killed: over the %s MB cap; not retried (WEB_TEST_MEM_CAP_MB)\n' "$1" "$mem_cap_mb" >&2
 }
 
 if [ "$n" -le 1 ]; then
-    mark="$(mktemp "${TMPDIR:-/tmp}/web-mem.XXXXXX")" || exit 1
-    trap 'rm -f "${mark:?}"' EXIT
-    capped "$mark" bun test "$@"
-    rc=$?
-    [ ! -s "$mark" ] || over_cap 1/1 "$mark"
-    exit "$rc"
+    exec "${bun_test[@]}" "$@"
 fi
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/web-shards.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 pids=()
 for i in $(seq 1 "$n"); do
-    capped "$tmp/$i.mem" bun test --shard="$i/$n" "$@" > "$tmp/$i.log" 2>&1 &
+    capped "$tmp/$i.mem" --shard="$i/$n" "$@" > "$tmp/$i.log" 2>&1 &
     pids+=($!)
 done
 rc=0
@@ -92,7 +73,7 @@ for i in ${failed[@]+"${failed[@]}"}; do
         continue
     fi
     printf '\n--- shard %s/%s 第一次紅，單獨重跑 ---\n' "$i" "$n"
-    if capped "$tmp/$i.mem" bun test --shard="$i/$n" "$@" > "$tmp/$i.retry.log" 2>&1; then
+    if capped "$tmp/$i.mem" --shard="$i/$n" "$@" > "$tmp/$i.retry.log" 2>&1; then
         tail -4 "$tmp/$i.retry.log"
         retried+=("$i")
         note_flake "$i/$n" "$tmp/$i.log"
