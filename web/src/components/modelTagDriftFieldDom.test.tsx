@@ -48,3 +48,30 @@ test('多欄不同：窄列每欄一個字，完整欄位在 aria-label', async 
   assert.equal(stale('m')?.textContent, '⟳模/強/fast')
   assert.equal(stale('m')?.getAttribute('aria-label'), '需重啟才生效：模型/強度/fast')
 })
+
+test('已停止的 bot 不套用上一輪殘留的 status model_name／effort，執行中才升級顯示版本', async () => {
+  await render(
+    [
+      bot('stopped', { kind: 'claude', model: 'opus', effort: 'high' }),
+      bot('live', { kind: 'claude', model: 'opus', effort: 'medium' }),
+    ],
+    {
+      stopped: run('stopped', {
+        state: 'stopped',
+        runtime_model: 'claude-opus-5-5',
+        runtime_effort: 'low',
+        status: { model_name: 'claude-opus-5-5', effort: 'low', thinking: true },
+      }),
+      live: run('live', {
+        state: 'running',
+        runtime_model: 'opus',
+        runtime_effort: 'medium',
+        status: { model_name: 'claude-opus-5-6', effort: 'medium' },
+      }),
+    },
+  )
+  const tagOf = (id: string) => document.querySelector<HTMLElement>(`.bot-row[data-bot-id="${id}"] .model-tag`)
+  assert.equal(tagOf('stopped')?.querySelector('.model-tag-main')?.textContent, 'opuHigh')
+  assert.doesNotMatch(tagOf('stopped')?.getAttribute('title') ?? '', /5\.5|thinking/)
+  assert.equal(tagOf('live')?.querySelector('.model-tag-main')?.textContent, 'opu-5.6Medium')
+})

@@ -26,10 +26,14 @@ function identityLabel(value: string | null | undefined, kind: string): string {
   return canonicalIdentity(kind, value) ?? defaultIdentityName(kind) ?? '（預設）'
 }
 
+export function isRunActive(run: Run | null): boolean {
+  return Boolean(run && (run.state === 'running' || run.state === 'starting'))
+}
+
 export function runtimeIdentity(run: Run | null): string | null | undefined {
-  if (!run || (run.state !== 'running' && run.state !== 'starting')) return undefined
-  if (typeof run.runtime_identity !== 'string') return undefined
-  return normalizedIdentity(run.runtime_identity)
+  if (!isRunActive(run)) return undefined
+  if (typeof run!.runtime_identity !== 'string') return undefined
+  return normalizedIdentity(run!.runtime_identity)
 }
 
 export function quotaIdentity(bot: { identity: string | null } | null | undefined, run: Run | null): string | null {
@@ -38,11 +42,12 @@ export function quotaIdentity(bot: { identity: string | null } | null | undefine
 }
 
 export function runtimeSettingsKnown(run: Run | null): boolean {
-  if (!run || (run.state !== 'running' && run.state !== 'starting')) return false
-  return run.runtime_model !== null || run.runtime_effort !== null || run.runtime_fast !== null
+  if (!isRunActive(run)) return false
+  return run!.runtime_model !== null || run!.runtime_effort !== null || run!.runtime_fast !== null
 }
 
 export function runningFast(bot: Bot, run: Run | null): boolean {
+  if (!isRunActive(run)) return Boolean(bot.fast)
   const reported = run?.status?.fast_mode
   if (reported != null) return Boolean(reported)
   return Boolean(runtimeSettingsKnown(run) ? (run!.runtime_fast ?? bot.fast) : bot.fast)

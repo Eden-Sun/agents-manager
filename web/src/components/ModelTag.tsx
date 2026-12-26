@@ -6,7 +6,7 @@ import { useCacheTick } from '../hooks/useCacheTick'
 import './cacheClock.css'
 import { effortLabel, effortShort } from '../api/types'
 import { agyEffort, shortModel } from '../lib/shortModel'
-import { driftFieldsLabel, driftTitle, runningFast, runtimeDrift, runtimeSettingsKnown } from '../lib/runtimeDrift'
+import { driftFieldsLabel, driftTitle, isRunActive, runningFast, runtimeDrift, runtimeSettingsKnown } from '../lib/runtimeDrift'
 import { useT } from '../lib/i18n'
 import { turboApplies } from '../lib/turbo'
 import './turboMode.css'
@@ -25,7 +25,7 @@ export function ModelTag({
   const t = useT()
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const run = useStore((s) => s.runs[botId] ?? null)
-  const reported = useStore((s) => s.runs[botId]?.status ?? null)
+  const reported = isRunActive(run) ? (run?.status ?? null) : null
   const working = useStore((s) => s.runs[botId]?.agent_status === 'working' || composerState(s, botId).inFlightTurnId !== null)
   const museApi = isMuseApiCache(bot?.kind, bot?.model)
   const ticking = withCache && (Boolean(run?.cache_ttl_secs) || museApi)
