@@ -114,3 +114,12 @@ test('IPv4-mapped IPv6 指到本機／內網時也要標成內網（URL 會正�
   }
   assert.equal(remoteImageInfo('http://[::ffff:8.8.8.8]/a.png')?.internal, false)
 })
+
+test('100.64.0.0/10 算內網，兩側相鄰的公開位址不算', () => {
+  for (const host of ['100.64.0.0', '100.100.1.2', '100.127.255.255', '[::ffff:100.64.0.1]']) {
+    assert.equal(remoteImageInfo(`http://${host}/a.png`)?.internal, true, host)
+  }
+  for (const host of ['100.63.255.255', '100.128.0.0', '[::ffff:100.128.0.1]']) {
+    assert.equal(remoteImageInfo(`http://${host}/a.png`)?.internal, false, host)
+  }
+})
