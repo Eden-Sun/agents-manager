@@ -815,7 +815,7 @@ hook body 另外帶 `run_id`＝這個 CLI 行程 pane env 的 `AM_RUN_ID`（本�
   - **晚到的頁面**：F2 之後頁面超過 1.5 秒沒出現（慢的遠端主機），放鎖前再盯 8 秒，出現就用 `k` 關掉；某一步的 `k` 還沒畫出來時，也先等畫面換頁才按下一鍵，避免多出的 `k` 打進輸入框。8 秒後才出現的頁面沒有人關。
   - **只用 `k`（keep & next）關頁**：Codex 在 `esc`／`f2` 關頁時會把看過的警告丟掉，`k` 到最後一則會關頁並全部保留。daemon 從不按 `escape`。下一個 `k` 只在重新讀到頁面仍開著、且已換到別則時才按。
   - **關頁沒確認到**（F2 晚到、某個 `k` 沒反應）：記在該 run 上；60 秒的狀態列讀取看到警告頁就在送訊鎖下用 `k` 關掉。沒有這筆紀錄的頁面是使用者自己開的，不碰；2 分鐘後仍看到正常的底部列就清掉紀錄。
-  - 前提：agent `idle`／`done`、沒有進行中或排隊的回合、輸入框空且相隔 400 ms 兩次讀到的內容相同、沒有對話框、沒有「esc to interrupt」、不在電話模式、畫面至少 30 欄（更窄時警告頁認不出來，開了關不掉）。任一不符不按任何鍵，下一輪再看。
+  - 前提：agent `idle`／`done`、沒有進行中或排隊的回合、輸入框空且相隔 400 ms 兩次讀到的內容相同、沒有對話框、沒有「esc to interrupt」、畫面至少 30 欄（更窄時警告頁認不出來，開了關不掉）。任一不符不按任何鍵，下一輪再看。
   - 一旦按了 F2，這個警告數就算試過，失敗只記 log 不重試；讀取預算 4 秒、關頁另最多 11 秒。讀過的警告數與未確認關頁記在 `runs.status_json.codex_warnings_read`（不送給網頁），daemon 重啟不會重開每個 pane。只有看得到正常底部列（`for shortcuts`／`← for agents`／模型列在最底／警告列本身）時才調低或移除警告數；`esc again to edit…`、斜線選單等畫面不動它。
   - 限制：頁面開著時有人直接在 herdr 打字，那段文字會丟失；讀取時終端會短暫顯示警告頁。窄畫面上，下一個字本來就放不下的地方分不出換行與自動折行，會併成空白，因此同一則在不同寬度下可能各記一次。
   終端備援及網頁即時文字不把它併入回答；模型／強度讀值、busy 與空輸入框判斷沿用原有規則。API 快照保留原文，網頁將 Codex 尾端 footer 分離到狀態列並顯示 warning 數（#1664）。
@@ -1734,7 +1734,7 @@ marker 列與框的邊之間多出任何一列（含空白列）、marker 後多
 - **放回**：認領後沒打字而放回的，與「現在插入」被拒而放回的，都是同一筆 turn 回到原位（id 與 `created_at` 不變，時間相同也不換順序），不看上限（可能短暫有 4 則），不會因此失敗或遺失。
 - **等啟動的幾則**：bot 沒在跑時收下的訊息一直是 `awaits_start=1`，直到自己送出或撤回為止；第一則送出後其餘的不改狀態，也不看第一則的結果。run 在跑時它們跟 `awaits_idle` 的同一條隊：照 `created_at, id`、一則一個回合、算進 3 則上限、擋在 relay 與 daemon 通知前面、可以撤回與「現在插入」（被拒時仍是 `awaits_start`）；run 的第一則在 bot 起來後就送，之後的要等 agent 明確 `idle`。第一則送出前，run 的狀態若還是 `unknown`（例如對帳看到 agent 就把停在 `starting` 的 run 收成 `running`，但 CLI 還在開機），flush 直接問 herdr：回 `idle`／`done`，或回 `working` 而 claude 自己的回報是閒置，才把狀態記成 `idle` 並送出；其他（含問不到）一律留在佇列，5 秒後再問，不只看輸入框。409 的 `holder.kind` 在 run 在跑時是 `user`，否則是 `start`。run 結束時它們留著，`start_error` 記原因，下次 bot 起來（任何人啟動，成功時清掉 `start_error`）照原順序送；只有使用者按停止才撤，重啟保留。留著的訊息不會自己把 bot 再叫起來：開機只替「收下之後還沒有 run 真的起來過」（`runs.up_at` 有值才算起來過；不看 `agent_status_since`，因為還在 `starting` 的 pane 也會報狀態）的訊息補啟動一次，排程只在自己有到期的執行時啟動 bot（啟動失敗後的間隔見排程的「綁定」；那時留著的先照順序送，佇列空了才輪到排程）。網頁在 run 在跑時把它們列在排隊清單，沒有 run 或還在啟動時才顯示等啟動。
 - **run 起來就叫 flush**：`runs.up_at`（SCHEMA 129）在 run 第一次變成 `running` 的同一個交易寫下（`runstate.CameUp`：`Transition`、對帳收成 `running`、認領既有 pane 都走它），commit 後 `CoreStore.OnRunUp` 排一次 flush。所以誰啟動都一樣：手動啟動、重啟、替訊息啟動、對帳，不靠之後的 idle 邊。停到一半又回到 `running` 不算再起來一次。升級前的列（含升級時還活著的 run）一直是 `NULL`＝沒有起來過的紀錄，開機照樣補啟動一次。沒帶 `queue_if_busy` 的送出（網頁、relay）遇到前面有使用者訊息排著、又沒有 in-flight 時也排進佇列，不插隊。
-- **現在插入的保留**：新的回合（或 steer 帳）寫入的同一個交易裡，原本那則由 `queued` 改成保留中（`in_flight`、`run_id` 空、`claimed_from_queue=1`），flush 領不到它。結果只分三種（`delivery.EffectOf`）：①一個字都沒打（含 `agent_blocked`、附件綁不上、維護窗口）：在撤掉新回合（或 steer 帳）的同一個交易裡改回 `queued`、附件掛回原訊息；同一個交易也重查原本的 run，已經結束就照 run 結束的規則處理：`awaits_idle` 的撤銷（同一句說明、同樣的事件；重啟中、電話模式、Meta 到期照舊保留），不會送到下一個 run；`awaits_start` 的留著並記 `start_error`。②字進了輸入框但送出鍵確定沒生效：不放回，撤掉新回合，原本那則收成 `failed`、`delivery='unknown'` 並留一則說明請使用者看終端，不會同時有兩份可送的。③可能送出：原本那則收成 `failed`，結果記在新的那一則。①②之後都推 `resync`，其他分頁跟著更新。`queued-send-now:` 是保留前綴，外部的 `client_request_id` 不能用。daemon 在中間停掉時，開機把保留中的收掉、不重送：新的那一則已有紀錄就收成 `failed`，沒有就 `delivery='unknown'` 並留一則說明請使用者看終端。
+- **現在插入的保留**：新的回合（或 steer 帳）寫入的同一個交易裡，原本那則由 `queued` 改成保留中（`in_flight`、`run_id` 空、`claimed_from_queue=1`），flush 領不到它。結果只分三種（`delivery.EffectOf`）：①一個字都沒打（含 `agent_blocked`、附件綁不上、維護窗口）：在撤掉新回合（或 steer 帳）的同一個交易裡改回 `queued`、附件掛回原訊息；同一個交易也重查原本的 run，已經結束就照 run 結束的規則處理：`awaits_idle` 的撤銷（同一句說明、同樣的事件；重啟中、Meta 到期照舊保留），不會送到下一個 run；`awaits_start` 的留著並記 `start_error`。②字進了輸入框但送出鍵確定沒生效：不放回，撤掉新回合，原本那則收成 `failed`、`delivery='unknown'` 並留一則說明請使用者看終端，不會同時有兩份可送的。③可能送出：原本那則收成 `failed`，結果記在新的那一則。①②之後都推 `resync`，其他分頁跟著更新。`queued-send-now:` 是保留前綴，外部的 `client_request_id` 不能用。daemon 在中間停掉時，開機把保留中的收掉、不重送：新的那一則已有紀錄就收成 `failed`，沒有就 `delivery='unknown'` 並留一則說明請使用者看終端。
 - **停止、刪除、run 結束**：每一則各自照單則的規則處理，各留一則 system 說明。
 - **agy 等背景工作時的插話**（「一則一個回合」的例外）：回合在等背景工作時，排著的幾則會依序一則一則插進同一個進行中的回合，各成一則補充、不另開回合。最舊那則插進去後，15 秒後再看下一則；放行條件見 §12a.14。
 - 「現在插入」較新的一則之後，較舊的才送出，所以「這個 run 目前的回合」先看 in_flight，沒有才取最後送出的一筆（`delivered_at`，沒有就用 `created_at`；`db.CurrentTurnOfRunSQL`，選單、終端錯誤的歸屬、API 錯誤的自動提醒與沒帶 turn id 的回合完成事件都用它）。claude 的 idle receipt 與卡住判定（`observed/receipt.go`、`observed/settle.go`）仍取 `created_at` 最新的一筆，寫入與比對要用同一種取法，只能一起改。
@@ -5157,30 +5157,29 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 
 ## 16e. 用手機跟 Claude Code 通話（使用者 2026-12-25）
 
-跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。只支援本機的 claude。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`。
+跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。只支援本機的 claude。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`、`wire_voice_bot.go`。
 
-- **電話模式**：`/voice call` 需要含 `user:voice` 的登入，而且會把它重新簽發，所以不能用 bot 自己的登入。撥號時 daemon 把 bot 重新啟動一次，接回同一個對話，但這一次的行程多兩個環境變數：`CLAUDE_SECURESTORAGE_CONFIG_DIR=~/.claude-voice`（Claude Code 只從那裡拿登入；設定、CLAUDE.md、記憶、MCP 與對話檔都還是 bot 自己的）與 `ALSA_CONFIG_PATH`（通話音訊），並以手動權限模式啟動。通話結束後再重新啟動一次回到原樣。只支援本機、非子 agent、非分享限制的 claude；其他 kind 不變。`bots.identity` 與 `runs.runtime_identity` 不變。
-- **只影響那一次啟動**：這些設定只在 `StartOpts.Phone` 的記憶體裡，不進重啟意圖、DB、config 或 `AM_IDENTITIES`；herdr shim 的轉帶清單也沒有這兩個變數，所以子 pane、fork、之後的重啟都拿不到。
-- **先證明登入，再停 bot**：停 bot 之前跑兩次 `claude auth status`，一次直接用語音登入，一次用這顆 bot 的環境加上語音登入；登入方式與到期時間要完全相同才繼續，否則回 `login_unusable`，bot 沒被動過；語音登入本身已登出則回 `login_missing`（畫面給登入按鈕）。只記住「已登出」，憑證檔更新或下一次撥號重查就解除；其他失敗不記住，下次照樣能撥。切換後、打 `/voice call` 之前，再核對 bot 行程的環境真的有這兩個變數。只比對，不輸出內容；憑證檔不讀、不複製、不連結。
-- **忙的時候不打，也不等**：正在工作、有對話框、輸入框有草稿、已有一通，都直接回確切原因。
-- **有背景工作時先問使用者**（使用者 2026-12-26）：daemon 回 `bot_background_jobs` 與件數，畫面問「停掉並撥號／取消」。同意只能跟著使用者那一次撥號的 `start` 訊息送來（bot 與 AGM 拿不到撥號票證），帶的是使用者看到的件數，不保存；取消什麼都不改。停 bot 之前在同一把 bot 鎖裡重數：件數比同意的多就再問一次，畫面讀不到或沒有數字就回 `bot_jobs_unreadable`，不撥也不停。停掉的工作不會重開；Claude Code 結束前會多問一次，daemon 不回答它，約 10 秒後關掉 pane，背景 shell 跟著結束。
-- **狀態檔** `<資料目錄>/voice-call/phone.json`（0600，先寫暫存檔、fsync 再 rename）記 bot、原本的 run、電話的 run 與對話 id：停 bot 之前寫第一次，電話的 CLI 啟動之前補上它的 run id。所以「在跑的 run 不是紀錄裡那個」就一定是正常啟動的 run。讀不懂或不完整就只回報（log 與 `phone.reason: state_unreadable`）、不接新的通話、不動任何 bot，也不刪檔；使用者把當時那顆 bot 正常重啟、再移走檔案並重啟 daemon 才恢復。
-- **一定會回來**：掛斷、手機斷線、切換失敗、CLI 當掉，daemon 都用正常的啟動參數接回原本的對話；模型與強度來自 bot 設定，權限模式照 `auto_approve` 與參數。等 bot 做完事、沒有背景工作、輸入框是空的才返回；等權限回答時留在電話模式並顯示，使用者可以按「離開」強制返回。返回失敗會在 5、30 秒後各再試一次，仍不行就停在 `stuck` 並顯示原因，對話不受影響。daemon 重啟或自動更新時先掛斷，下次開機讀狀態檔接著返回；重啟意圖還沒處理完就先等它。使用者自己停掉的就保持停著，自己重啟的就當作已回到正常。
-- **只有使用者按停止才會停著**：返回要停掉電話的 run 之前，先在狀態檔記 `leaving`。之後看到電話的 run 是 `stopped` 而沒有新的 run，就是返回做到一半（例如 daemon 剛好重啟、重啟意圖又過期），照樣開回來；沒有 `leaving` 的 `stopped` 才算使用者自己停的。切換途中按「離開」時畫面一直是返回中，不會先跳成電話模式。
-- **不寫 bot 自己帳號的額度**：電話模式用的是語音登入的帳號，這段期間狀態列的額度、撞限訊息、撞限解除、登入失效與登入恢復都不記到 bot 的身分；狀態列文字照常更新。
-- **排隊的工作等返回後才送一次**：電話模式中佇列不送出、不撤銷，派工挑選（`bot:auto`、群集）當它不閒置，排程與 turbo 的閒置重啟、閒置睡眠都跳過它。
+- **直接打進正在跑的對話**（使用者 2026-12-26）：撥號時 daemon 把 `/voice call` 打進這顆 bot 自己正在跑的 Claude Code，不重啟、不換登入、不複製任何東西。用的是 bot 自己的登入：Claude Code 第一次通話時會自己把 `user:voice` 加進那個登入並重新簽發（2.1.358 在預設帳號實測：沒有瀏覽器登入或同意畫面，同帳號的其他 bot 照常運作）。其他帳號（cc1 等）走同一條路，沒有實測過；Claude Code 拒絕時 bot 不受影響，畫面顯示它寫的原文。
+- **哪些 bot 能打**：本機、非子 agent、非分享限制、kind 是 claude，而且身份與 bot 的 env 沒有自己指定 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ALSA_CONFIG_PATH` 等。其他 kind 不變。
+- **音訊設定跟著每次正常啟動**：上面那些 bot 在 Linux 每次啟動都帶 `ALSA_CONFIG_PATH=<資料目錄>/voice-call/asound.conf`（身份或 bot 自己設了同名變數就不蓋）。這個變數不進 DB、config 或 `AM_IDENTITIES`；herdr shim 的轉帶清單沒有它，子 pane 與子 agent 拿不到。沒有通話時那個 socket 不存在，bot 裡用到 ALSA 的程式只會看到「沒有裝置」。
+- **功能加入前就在跑的 bot**：撥號時 daemon 讀那個 Claude Code 行程的環境（`/proc/<pid>/environ`），沒有這個變數就回 `bot_needs_restart`，畫面說明「重啟一次就能通話」並提供既有的重啟。daemon 不會為了通話重啟任何 bot。
+- **什麼情況不打**：畫面上有對話框或 bot 在等權限（`bot_dialog`）、輸入框有草稿（`bot_draft`，草稿不動）、已有一通（`call_busy`）。bot 正在做事、有背景工作、任何權限模式都可以打，權限模式維持原樣：通話只有使用者能撥，說的話等同使用者打字。
+- **用畫面底部的通話狀態列判斷有沒有打成**：打出 `/voice call`、確認輸入框剛好是這一句才按 Enter；之後只看狀態列（`… Call · connecting…`、`✔ Call · listening`）。回合進行中打的通話不會多一行「Started a call with Claude.」，所以不靠那一行。20 秒內沒有離開 `connecting` 就掛斷、放掉音訊，回 `call_not_connected`，`detail` 是畫面上看到的那一行。Claude Code 回了別的話（例如 `Couldn't add voice calls to your login.`）回 `refused` 並附原文；撥號前就在畫面上的舊回答不算。
+- **Claude Code 改問別的**：按下 Enter 後沒有狀態列，而畫面是對話框、bot 進入等待權限、或連續讀不到輸入框，就當成它在問登入、付款或同意：什麼鍵都不按，結束這一通，回 `bot_screen_prompt`，請使用者到 bot 畫面處理。
+- **打進去沒被接受**：輸入框剛好只有 `/voice call` 這一句才用 `ctrl+u` 清掉，多了別的字就不動。
 - **音訊檔**：daemon 開機時與每通電話開始前都會寫好並逐位元比對 `asound.conf` 與內嵌的 ALSA 外掛 `agm-<雜湊>.so`（0600；不同就用 rename 換新檔，不就地覆寫，所以正在使用舊檔的 Claude 不受影響）。
-- **只有使用者按下才開始**：沒有自動撥號。整個 daemon 同時一通、一顆 bot 在電話模式；畫面底部顯示手動以外的權限模式（bypass、auto、accept edits、plan、don't ask）也不打（`bot_auto_mode`）；通話中（含連線中）連續兩次讀到就掛斷並照常返回，讀不到畫面或畫到一半不算換模式。打進去的 `/voice call` 沒被接受時，輸入框剛好只有這一句才用 `ctrl+u` 清掉，多了別的字就不動。
-- **音訊**：不需要安裝任何套件。daemon 內嵌一個約 10 KB 的 ALSA 外掛（`internal/voicecall/alsaplugin/agm.c`，amd64 與 arm64 各一份 `.so`，需 glibc 2.17 以上），Claude Code 透過 `ALSA_CONFIG_PATH` 載入它，它再連到 daemon 在 `voice-call/audio.sock`（目錄 0700）開的 socket；沒有通話就沒有 socket，bot 端開裝置會立刻失敗，看到「沒有麥克風」。socket 只收同一個使用者（`SO_PEERCRED`）的連線，最多 8 條，單筆與未播的聲音各最多 9600 bytes。節奏與丟棄由 daemon 決定：麥克風每 20 ms 送一格、沒聲音送靜音、bot 沒在讀就丟掉；喇叭每 20 ms 取一格，bot 停止播放時還沒播的立刻丟掉。手機每方向最多留 200 ms，超過丟最舊的。音訊只在記憶體，不寫 log、不存檔；通話的文字由 Claude Code 自己寫進它的 transcript。主機要有 `libasound.so.2` 與 `/usr/share/alsa/alsa.conf`，沒有就回 `audio_missing`。只支援 Linux。
+- **音訊**：不需要安裝任何套件。daemon 內嵌一個約 10 KB 的 ALSA 外掛（`internal/voicecall/alsaplugin/agm.c`，amd64 與 arm64 各一份 `.so`，需 glibc 2.17 以上），Claude Code 透過 `ALSA_CONFIG_PATH` 載入它，它再連到 daemon 在 `voice-call/audio.sock`（目錄 0700）開的 socket；沒有通話就沒有 socket，bot 端開裝置會立刻失敗，看到「沒有麥克風」。socket 只收被撥號那顆 bot 的 Claude Code 行程（`SO_PEERCRED` 的使用者與 PID 都要相符；PID 是撥號當下從那個 run 的 pane 行程裡找到的 claude），其他行程一連上就被關掉，最多 8 條，單筆與未播的聲音各最多 9600 bytes。節奏與丟棄由 daemon 決定：麥克風每 20 ms 送一格、沒聲音送靜音、bot 沒在讀就丟掉；喇叭每 20 ms 取一格，bot 停止播放時還沒播的立刻丟掉。手機每方向最多留 200 ms，超過丟最舊的。音訊只在記憶體，不寫 log、不存檔；通話的文字由 Claude Code 自己寫進它的 transcript。主機要有 `libasound.so.2` 與 `/usr/share/alsa/alsa.conf`，沒有就回 `audio_missing`。只支援 Linux。
 - **外掛跑在 Claude 的行程裡**，所以不能卡住、弄壞它或漏 fd：所有收送都不等待；daemon 斷線、送出不合協定的資料、或通話中連續 3 秒沒有任何回應，就把裝置標成已斷線並回錯誤。Claude 太晚讀麥克風時回報 overrun（`-EPIPE`），由它重新開始，不會累積延遲。
 - **改外掛**：改 `agm.c` 後跑 `alsaplugin/build.sh`（下載固定版本並驗 SHA-256 的 zig 與 alsa-lib，建出來逐位元相同；`--check` 只比對），再跑 `alsaplugin/check.sh`（用 AddressSanitizer／UBSan 對八種壞掉的 daemon 測阻塞、當掉與 fd）。`SHA256SUMS` 對不上原始碼或內嵌檔時 Go 測試會紅。平常建 daemon 不需要 C 工具。arm64 版只編譯過，沒有實際執行過。
 - **狀態讀畫面**：只認畫面最後 4 行裡的通話狀態列（`✔ Call · listening` 等）。讀不懂顯示 `unknown`，不猜；連續看不到狀態列、而且 bot 已經沒在用麥克風，才算 `call_lost`。
 - **按鍵只送給撥號的那個 run**：打 `/voice call`、按 Enter、掛斷、取消靜音之前都重新核對 run id；畫面上沒有通話就不送 `ctrl+x h`。
-- **掛斷**：使用者結束、手機離線 10 秒沒回來（期間麥克風靜音）、30 分鐘上限（前 1 分鐘通知）、音訊 socket 壞掉、daemon 正常關機，都先送 `ctrl+x h`、確認狀態列消失，再停音訊；沒消失也停音訊，Claude 約 10 秒後會自己結束。bot 停止或換了 run 只停音訊，不送鍵。
+- **掛斷**：使用者結束、手機離線 10 秒沒回來（期間麥克風靜音）、30 分鐘上限（前 1 分鐘通知）、音訊 socket 壞掉、daemon 正常關機，都先送 `ctrl+x h`、等狀態列消失，再停音訊。bot 停止或換了 run 只停音訊，不送鍵。
+- **看到上一通結束才接下一通**：3 秒內沒看到狀態列消失時照樣停音訊（Claude 約 10 秒後會自己結束），但記下那顆 bot；下一次撥號（不論哪顆 bot）先回去看它的畫面，還在就再送一次 `ctrl+x h` 並回 `call_ending`，看到消失或那個 run 已經不在才開新的 socket。整個 daemon 同時一通。
 - **daemon 當掉後**：socket 跟著 daemon 消失，Claude 約 10～12 秒後自己結束通話。下次開機讀 `voice-call/owner.json`，對同一個 run 再掛斷一次，成功才刪掉這份紀錄；沒有要清的行程。
 - **手機送來的音訊不可信**：大小不是剛好 960 bytes、或超過速率限制（持續 55 格／秒，允許最多 1000 格＝20 秒突發以容忍網路或裝置卡頓後一次湧入，進 ring 後仍只留最新 200 ms）就結束通話，並記下原因（`wrong_frame_size` 含長度或 `too_many_frames`，不寫音訊內容）。
-- **權限**：電話模式一律以 `--permission-mode manual` 啟動，`auto_approve` 與參數裡其他的權限模式、`--dangerously-skip-permissions` 在那一次都不生效（使用者 2026-12-25），返回後恢復。語音不能回答權限確認，要到 bot 畫面按。
-- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求；電話模式看的是 bot 自己的設定資料夾。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`） 的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
+- **語音不能回答權限確認**：通話中出現權限或確認對話框只通知手機（`attention`），要到 bot 畫面按。
+- **「Voice requests while locked」**：Claude Code 判斷不了這台有沒有鎖定時，會拒絕用到工具的語音要求。daemon 只讀 `<CLAUDE_CONFIG_DIR>/.claude.json`（預設帳號是 `~/.claude.json`）的 `voiceRequestsWhileLocked`，不改它；沒開時通話開頭送 `tools_blocked` 通知。
+- **舊版留下的 `voice-call/phone.json`**：以前撥號會把 bot 重啟到另一個登入（電話模式），那套已移除。開機時若還有這個檔，把它記的那顆 bot 接回原本的對話正常重啟一次，然後刪檔：等它閒置、沒有背景工作、輸入框是空的才重啟，最多等 10 分鐘，等不到就只寫 log 並刪檔。重啟前先在檔裡記 `leaving`，所以 daemon 在任何一步重啟都不會重複：已經在別的 run 上就只刪檔，使用者自己停掉的保持停著。讀不懂的檔只寫 log 後刪掉。除此之外沒有任何自動重啟。`~/.claude-voice` 不再使用，daemon 不讀也不刪它。
 
 ## 17. claude 的 `--effort`
 

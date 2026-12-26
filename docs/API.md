@@ -3079,25 +3079,18 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 
 **GET /api/bots/{id}/voice/live** · WebSocket 串流轉錄（issue #2724）。認證比照主 WebSocket：`?ticket=`（`POST /api/ws-tickets` 以 purpose=voice、bot_id 綁定該 bot 簽發），混帶 Bot／Child／Service 憑證拒絕；舊頁面 `?token=` 相容一版，Host 與 Origin 走主 WebSocket 同一條規則（沒開外部存取時只收 loopback 名稱，開了才收 LAN／`AM_ALLOWED_HOSTS`；Origin 不必與 Host 同名）；無效回 401、bot 不存在回 404。連線後瀏覽器依序送：文字 `{"type":"start","mime":"<recorder mime>"}`、二進位音訊塊（MediaRecorder 250ms 一塊）、結束文字 `{"type":"end","request_id":"<uuid>","duration_ms":<毫秒>}`。daemon 只回一則最終文字訊息：`{"text":"…"}` 或 `{"error":"<reason>"}`（reason 同下表代碼，如 `transcription_upstream_error`）；同一時間只允許一段串流。串流轉 Gemini Live API，失敗時 daemon 用緩衝音訊走批次路徑（見上）；連線在最終訊息前斷掉時瀏覽器改走 POST 批次端點。最終訊息之前的關閉（busy、超上限、供應商不可用）不帶 error JSON，視為「改走批次」。OpenAI 供應商不串流。
 
-**GET /api/bots/{id}/voice/call** · 用手機跟 Claude Code 通話（WebSocket）。只有 bot 欄位 `phone` 不是 `null` 的 bot 能打（本機的 claude，見下）；撥號時 daemon 先把 bot 切到電話模式，通話結束再切回來。認證：`?ticket=`，由 `POST /api/ws-tickets` 以 `{purpose:"voice_call", bot_id}` 簽發，綁定該 bot、30 秒、單次；User-only，不收 `?token=`，混帶 Bot／Child／Service 憑證回 401；Host 與 Origin 規則同主 WebSocket。整個 daemon 同時只有一通。音訊只在記憶體，不寫 log、不存檔。
+**GET /api/bots/{id}/voice/call** · 用手機跟 Claude Code 通話（WebSocket）。只有 bot 欄位 `voice_call` 不是 `null` 的 bot 能打（本機的 claude，見下）；daemon 把 `/voice call` 打進這顆 bot 正在跑的對話，不重啟、不換登入。認證：`?ticket=`，由 `POST /api/ws-tickets` 以 `{purpose:"voice_call", bot_id}` 簽發，綁定該 bot、30 秒、單次；User-only，不收 `?token=`，混帶 Bot／Child／Service 憑證回 401；Host 與 Origin 規則同主 WebSocket。整個 daemon 同時只有一通。音訊只在記憶體，不寫 log、不存檔。
 
 - **音訊**：雙向都是二進位訊息，24000 Hz、單聲道、s16le，一則剛好 20 ms＝960 bytes。瀏覽器送出上限：平均 55 則／秒、瞬間 100 則；大小不對或超量就以 `bad_audio` 結束。daemon 每個方向最多留 200 ms，超過丟最舊的；瀏覽器也要這樣做（`ws.bufferedAmount` 超過 9600 就不送、播放佇列超過 200 ms 就丟舊的），否則延遲會一直累積。
-- **瀏覽器 → daemon（文字，最多 1 KiB）**：第一則必須在 10 秒內送 `{"type":"start"}` 或 `{"type":"resume","call_id":"…"}`；`start` 可帶 `stop_background_jobs`（非負整數）：使用者看過件數並同意停掉的背景工作數，只對這一次撥號有效，現在的件數比它多就再回一次 `bot_background_jobs`；之後 `{"type":"mute","on":true|false}`、`{"type":"hangup"}`。其他內容以 `bad_message` 結束。
+- **瀏覽器 → daemon（文字，最多 1 KiB）**：第一則必須在 10 秒內送 `{"type":"start"}` 或 `{"type":"resume","call_id":"…"}`；之後 `{"type":"mute","on":true|false}`、`{"type":"hangup"}`。其他內容以 `bad_message` 結束。
 - **daemon → 瀏覽器（文字）**：
-  - `{"type":"state","call_id":"…","state":"switching|connecting|listening|thinking|speaking|unknown","muted":false,"attention":false}`：有變就送，resume 後先送一則。`switching`＝正在切到電話模式（約 5～15 秒），第一則一定是它。`attention: true`＝畫面上有要使用者處理的對話框（權限確認等），請到 bot 畫面處理，語音不能核准。`unknown`＝通話還在，但讀不懂畫面。
+  - `{"type":"state","call_id":"…","state":"connecting|listening|thinking|speaking|unknown","muted":false,"attention":false}`：有變就送，resume 後先送一則，第一則是 `connecting`。`attention: true`＝畫面上有要使用者處理的對話框（權限確認等），請到 bot 畫面處理，語音不能核准。`unknown`＝通話還在，但讀不懂畫面。
   - `{"type":"notice","code":"ending_soon","seconds":60}`：30 分鐘上限前約 1 分鐘。
-  - `{"type":"notice","code":"tools_blocked"}`：接在 `connecting` 後面（resume 也會再送），表示這顆 bot 的設定資料夾沒開「Voice requests while locked」，Claude 會拒絕要用工具的語音要求；畫面請顯示。讀不到設定時不送。
-  - `{"type":"ended","reason":"…","detail":"…"}`：最後一則，接著 daemon 關閉連線；只表示通話結束，bot 是否已回到正常看 `phone.mode`；`detail` 可省略，是畫面原文。
-- **ended 的 reason**：通話後 `hangup`、`phone_lost`、`timeout`、`bot_stopped`、`daemon_stopping`、`audio_failed`、`call_lost`（Claude 端自己結束，`detail` 是畫面上的原文；例如雙方約 10 分鐘沒說話，Claude Code 會自己掛斷）、`bad_audio`、`bad_message`、`replaced`（同一通被另一條連線接走）；沒打成 `refused`（Claude Code 拒絕，看 `detail`）、`call_busy`（已有一通，或另一顆 bot 還在電話模式）、`bot_not_running`、`bot_dialog`（有對話框）、`bot_draft`（輸入框有草稿）、`bot_auto_mode`（bot 畫面顯示手動以外的權限模式，語音要求可能不問就執行；撥號前看到就不打，通話中連續兩次讀到就掛斷，bot 照常返回）、`bot_working`（正在做事）、`bot_background_jobs`（`detail` 是件數；使用者同意後用 `stop_background_jobs` 重撥）、`bot_jobs_unreadable`（讀不到背景工作件數）、`bot_no_conversation`（還沒有可接回的對話）、`bot_switching`（正在切換或返回）、`login_missing`（還沒登入語音用的帳號）、`login_unusable`（那個登入不能用，或這顆 bot 的 Claude Code 沒有吃到它，看 `detail`）、`state_unreadable`（上次的電話模式紀錄讀不懂，看 `detail`）、`switch_failed`（切換失敗，bot 會自己回到正常）、`bot_not_supported`、`audio_missing`（主機不是 Linux，或沒有 ALSA 函式庫）、`call_gone`（resume 時那通已結束）。被拒絕時 bot 沒有被停過；只有 `switch_failed` 例外。
-- `GET /api/state` 的 bot、`bot_status` 與 `bot_changed` 的 `patch` 帶 `phone`：`null`＝這顆不能通話（不是 claude、遠端、子 agent、分享限制的 bot、或 env 自己指定了登入），不顯示電話鈕；否則是 `{"ready":true,"reason":null,"mode":"off","waiting":null,"detail":null}`。
-  - `ready`／`reason`：還不能打的原因，`login_missing`、`login_unusable`、`audio_missing`、`state_unreadable`；`detail` 可能帶原文。
-  - `mode`：`off`、`switching`（正在切過去）、`on`（在電話模式，通話中或等著返回）、`returning`（正在回到正常）、`stuck`（回不去，`detail` 是原因；用下面的 `leave` 重試）。
-  - `waiting`：通話結束了但還不能返回，`work`（還在做事）、`permission`（等你在 bot 畫面回答權限）、`draft`（輸入框還有字）。
-- 登入語音用的帳號：`POST /api/hosts/local/identities/voice-call/login`（User-only，跟其他身份登入同一套流程）；`voice-call` 是保留名稱，不在身份清單裡，也不能指定給 bot。
-- **電話模式中的其他請求**：會排隊的訊息照樣回 `queued`，返回後才送；不能排隊的（指定 run、立刻送出排隊訊息、送出草稿）回 409 `phone_mode`。要求 bot 閒置的重啟回 409 `not_idle`、`busy: "phone_mode"`。
+  - `{"type":"notice","code":"tools_blocked"}`：通話開頭（resume 也會再送），表示這顆 bot 的設定資料夾沒開「Voice requests while locked」，Claude 會拒絕要用工具的語音要求；畫面請顯示。讀不到設定時不送。
+  - `{"type":"ended","reason":"…","detail":"…"}`：最後一則，接著 daemon 關閉連線；`detail` 可省略，是畫面原文。
+- **ended 的 reason**：通話後 `hangup`、`phone_lost`、`timeout`、`bot_stopped`、`daemon_stopping`、`audio_failed`、`call_lost`（Claude 端自己結束，`detail` 是畫面上的原文；例如雙方約 10 分鐘沒說話，Claude Code 會自己掛斷）、`bad_audio`、`bad_message`、`replaced`（同一通被另一條連線接走）；沒打成 `refused`（Claude Code 沒接受，`detail` 是它寫的原文）、`call_not_connected`（20 秒內沒接通，已掛斷，`detail` 是畫面上那一行）、`bot_screen_prompt`（Claude Code 在 bot 畫面上問登入、付款或同意；daemon 沒有按任何鍵）、`bot_needs_restart`（這顆 bot 是通話功能加入前啟動的，重啟一次就能打；daemon 不會自己重啟）、`call_busy`（已有一通）、`call_ending`（上一通還沒在 bot 畫面上結束，過幾秒再撥）、`bot_not_running`、`bot_dialog`（有對話框或在等權限）、`bot_draft`（輸入框有草稿）、`bot_not_supported`、`audio_missing`（主機不是 Linux，或沒有 ALSA 函式庫）、`call_gone`（resume 時那通已結束）。bot 正在做事、有背景工作、任何權限模式都不會拒絕。沒打成時 bot 照常運作，從不為通話重啟。
+- `GET /api/state` 的 bot、`bot_status` 與 `bot_changed` 的 `patch` 帶 `voice_call`：`null`＝這顆不能通話（不是 claude、遠端、子 agent、分享限制的 bot、或 env 自己指定了 API 位址／金鑰／`ALSA_CONFIG_PATH`），不顯示電話鈕；否則是 `{"ready":true,"reason":null}`，主機不能帶通話音訊時是 `{"ready":false,"reason":"audio_missing"}`。
 - **斷線重連**：連線不是因 `hangup` 或 `ended` 斷掉時，通話保留 10 秒，期間麥克風是靜音；重新簽票連上後送 `resume`。超過就掛斷。
-
-**POST /api/bots/{id}/voice/phone/leave** · User-only。立刻離開電話模式：掛斷通話並重新啟動回原本的對話，不等 bot 做完事、回答權限或清掉輸入框的字（那些會中斷或消失）。回 202 `{"mode":"returning"}`，結果看 `phone.mode`；`stuck` 時再按就是重試。不在電話模式回 409 `phone_mode_off`。
 
 語音路由的錯誤 JSON 包含 `error` 和機器可讀的 `reason`。
 
