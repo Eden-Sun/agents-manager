@@ -24,7 +24,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}
-	release, ok := c.Calls.ReserveMeeting()
+	slot, ok := c.Calls.ReserveMeeting()
 	if !ok {
 		return nil, ErrBusy
 	}
@@ -35,7 +35,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	if !s.stop(ctx, string(raw), left) {
 		return nil, ErrCleanup
 	}
-	release()
+	slot.Release()
 	return s, nil
 }
 

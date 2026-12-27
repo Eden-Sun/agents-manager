@@ -182,7 +182,7 @@ func (s *Service) Start(ctx context.Context, bot, link, password, brief string, 
 	if !s.available() {
 		return Meeting{}, ErrBusy
 	}
-	release, ok := s.cfg.Calls.ReserveMeeting()
+	slot, ok := s.cfg.Calls.ReserveMeeting()
 	if !ok {
 		return Meeting{}, ErrBusy
 	}
@@ -191,7 +191,7 @@ func (s *Service) Start(ctx context.Context, bot, link, password, brief string, 
 	r.view.Briefing = brief
 	s.limit(r, minutes)
 	s.publish(r)
-	go s.run(r, c, release)
+	go s.run(r, c, slot)
 	return r.view, nil
 }
 

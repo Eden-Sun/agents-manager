@@ -44,6 +44,10 @@ type callAudioByHost struct {
 	mac   *voicecall.Mac
 }
 
+func (a callAudioByHost) HostOf(ctx context.Context, id string) (string, error) {
+	return a.host.hostOf(ctx, id)
+}
+
 func (a callAudioByHost) Ready(botID string) bool {
 	host, err := a.host.hostOf(context.Background(), botID)
 	return err != nil || host != tools.LocalHost || a.local.Ready()

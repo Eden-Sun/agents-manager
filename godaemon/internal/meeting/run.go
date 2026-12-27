@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 var lost = &Problem{"connection_lost", "會議連線中斷 / Meeting connection lost"}
@@ -15,7 +17,7 @@ func (s *Service) fail(r *session) {
 	s.leave(r, lost)
 }
 
-func (s *Service) run(r *session, c credentials, release func()) {
+func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservation) {
 	var workers sync.WaitGroup
 	var recorded, joined, active bool
 	defer func() {
@@ -23,7 +25,7 @@ func (s *Service) run(r *session, c credentials, release func()) {
 			s.fail(r)
 		}
 		workers.Wait()
-		s.finish(r, c, release, recorded, joined, active)
+		s.finish(r, c, slot, recorded, joined, active)
 	}()
 	id := r.view.ID
 	if s.record(r.ctx, id) != nil {
@@ -212,7 +214,7 @@ func (s *Service) caption(r *session, cap Caption) {
 	}
 }
 
-func (s *Service) finish(r *session, c credentials, release func(), recorded, joined, active bool) {
+func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReservation, recorded, joined, active bool) {
 	ctx := context.Background()
 	id := r.view.ID
 	clean := true
@@ -233,7 +235,7 @@ func (s *Service) finish(r *session, c credentials, release func(), recorded, jo
 	defer s.mu.Unlock()
 	defer close(r.done)
 	if clean {
-		release()
+		slot.Release()
 	} else {
 		s.closed = true
 		r.view.Error = &Problem{"cleanup_failed", "會議清理失敗 / Meeting cleanup failed"}

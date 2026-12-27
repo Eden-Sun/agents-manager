@@ -116,6 +116,8 @@ type guestBots struct {
 
 var _ voicecall.Bots = guestBots{}
 
+func (b guestBots) IsMeetingGuest(id string) bool { return b.guests.Get(id) != nil }
+
 func (b guestBots) of(id string) voicecall.Bots {
 	if !meetingguest.IsGuest(id) {
 		return b.Bots

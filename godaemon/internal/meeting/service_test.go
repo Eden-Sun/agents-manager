@@ -114,11 +114,11 @@ func TestGatesAndLeave(t *testing.T) {
 		if v := s.Current(); v.State != Ready || v.Briefing != "terms" {
 			t.Fatal(v)
 		}
-		release, ok := s.cfg.Calls.ReserveMeeting()
+		slot, ok := s.cfg.Calls.ReserveMeeting()
 		if !ok {
 			t.Fatal("briefing took audio")
 		}
-		release()
+		slot.Release()
 		start(t, s)
 		check := func(from, to *fakeAudio, want byte) {
 			from.in <- Frame{1}
@@ -224,11 +224,11 @@ func TestWishesBoundAndRecovery(t *testing.T) {
 			t.Fatal("guest not stopped")
 		}
 		close(f.wait)
-		release, ok := s.cfg.Calls.ReserveMeeting()
+		slot, ok := s.cfg.Calls.ReserveMeeting()
 		if !ok {
 			t.Fatal("reservation not released")
 		}
-		release()
+		slot.Release()
 		start(t, s)
 		f.stopErr = errors.New(marker)
 		s.Leave()
