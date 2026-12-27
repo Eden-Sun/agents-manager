@@ -1,7 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
-import { useStore } from '../store/store'
+import { resetStoreForTest, useStore } from '../store/store'
 import { registerSettingsLeaveGuard } from '../lib/settingsLeaveGuard'
 import { dialogOpen } from '../lib/dialogOpen'
 
@@ -33,6 +33,7 @@ function setup() {
 }
 
 afterEach(() => document.querySelector('.unread-pin-grid')?.remove())
+afterEach(() => resetStoreForTest())
 
 async function press(init: KeyboardEventInit & { keyCode?: number }, target: EventTarget = document.body) {
   const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
