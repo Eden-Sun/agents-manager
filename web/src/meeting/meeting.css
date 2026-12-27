@@ -202,6 +202,15 @@
   color: var(--text-faint);
 }
 
+.mtg-no-action-note {
+  flex: none;
+  margin: 0;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
 .mtg-bottom {
   flex: none;
   display: flex;

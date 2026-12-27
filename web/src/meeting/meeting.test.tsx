@@ -205,6 +205,8 @@ test('gates start off, flip on only after server confirmation, and reload/reconn
 
   const listenBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')!
   const speakBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')!
+  const noActionNote = document.querySelector('[data-k="meeting-no-action-note"]')
+  assert.ok(noActionNote?.textContent?.includes('會議中 Claude 不會動手做事；交代的事會列在會後清單'))
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'false')
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
   assert.ok(listenBtn.textContent?.includes('已關閉'))

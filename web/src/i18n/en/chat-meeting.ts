@@ -44,6 +44,7 @@ const dict: Dict = {
   '無法加入會議，請稍後再試。': 'Could not join the meeting. Please try again later.',
   '剩 {clock}': '{clock} left',
   '會議字幕會顯示在這裡': 'Live captions will appear here',
+  '會議中 Claude 不會動手做事；交代的事會列在會後清單': 'Claude never takes actions during a meeting; any requests are listed afterwards.',
   '進入會議時聽取與發言預設關閉，需要時請點按下方按鈕開啟。': 'Listening and speaking start off. Tap below when ready.',
   '偵測到會議人數不是 2 人，已立即關閉聽取與發言，即將自動離開。': 'Participant count is not 2. Listening and speaking are off; leaving shortly.',
   '會議即將到達時間上限，可在下方延長時間或先離開。': 'Approaching the time limit. Extend below or leave now.',

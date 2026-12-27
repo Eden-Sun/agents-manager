@@ -66,6 +66,10 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
         )}
       </div>
 
+      <p className="mtg-no-action-note" data-k="meeting-no-action-note">
+        {t('會議中 Claude 不會動手做事；交代的事會列在會後清單')}
+      </p>
+
       <div className="mtg-bottom">
         {unexpectedPeople ? (
           <div className="vc-banner attention" role="alert">
