@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
@@ -61,6 +62,7 @@ func (s *Service) retryCleanup(slot *voicecall.MeetingReservation, id, host stri
 		cancel()
 	}
 	go func() {
+		defer gosafe.Recover("meeting cleanup retries")
 		defer close(done)
 		defer cancel()
 		for ctx.Err() == nil {
