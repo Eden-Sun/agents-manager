@@ -9,7 +9,6 @@ let current: Meeting | null = null
 let captions: MeetingCaption[] = []
 let seq = 0
 let seqId = 1
-let startedAtMs: number | null = null
 let clearedWishCount = 0
 const timers = new Set<ReturnType<typeof setTimeout>>()
 
@@ -19,7 +18,7 @@ const MOCK_BRIEFING =
   '專有名詞與人名：Robins Hub、WebSocket 單次票證、會前簡報、會後待辦。'
 
 const MOCK_WISHES: MeetingWish[] = [
-  { id: 'wish-1', index: 0, text: '補上會議逾時前 2 分鐘的提醒文案與測試' },
+  { id: 'wish-1', index: 0, text: '補上會議離場倒數文案與測試' },
   { id: 'wish-2', index: 1, text: '整理今天討論的三個驗收項目並更新到專案文件' },
 ]
 
@@ -58,7 +57,6 @@ export function resetMockMeeting(): void {
   current = null
   captions = []
   seq = 0
-  startedAtMs = null
   clearedWishCount = 0
 }
 
@@ -66,11 +64,6 @@ export function pushMockMeetingState(m: Meeting | null, nextCaptions?: MeetingCa
   clearTimers()
   clearedWishCount = 0
   current = m ? normalizeMeeting(m) : null
-  if (current?.ends_at && current.limit_minutes) {
-    startedAtMs = Date.parse(current.ends_at) - current.limit_minutes * 60_000
-  } else {
-    startedAtMs = null
-  }
   if (nextCaptions) {
     captions = nextCaptions.map(normalizeCaption).filter((c): c is MeetingCaption => c !== null)
     seq = captions.reduce((acc, c) => Math.max(acc, c.seq), 0)
@@ -96,7 +89,7 @@ export const mockMeetingClient: MeetingApiClient = {
       participants: null,
       listen: false,
       speak: false,
-      ends_at: null,
+      alone_until: null,
       wishes_handled: [],
     })
     later(() => {
@@ -120,9 +113,6 @@ export const mockMeetingClient: MeetingApiClient = {
     const id = current?.bot_id === botId && (current.state === 'briefing' || current.state === 'ready') ? current.id : `mtg-${seqId++}`
     captions = []
     seq = 0
-    const minutes = Math.min(120, Math.max(5, Math.round(input.minutes || 30)))
-    startedAtMs = Date.now()
-    const endsAt = new Date(startedAtMs + minutes * 60_000).toISOString()
     const joining: Meeting = {
       id,
       bot_id: botId,
@@ -130,8 +120,7 @@ export const mockMeetingClient: MeetingApiClient = {
       participants: null,
       listen: false,
       speak: false,
-      ends_at: endsAt,
-      limit_minutes: minutes,
+      alone_until: null,
       briefing: input.briefing,
       wishes_handled: [],
     }
@@ -144,6 +133,7 @@ export const mockMeetingClient: MeetingApiClient = {
         participants: 2,
         listen: false,
         speak: false,
+        alone_until: null,
       })
       later(() => {
         if (!current || current.id !== id || current.state !== 'in_meeting') return
@@ -163,39 +153,22 @@ export const mockMeetingClient: MeetingApiClient = {
 
   async setGates(listen, speak) {
     if (!current || current.state !== 'in_meeting') return current
+    if (current.alone_until) {
+      throw new ApiError(409, { error: 'meeting_state' }, '409')
+    }
     const id = current.id
     later(() => {
-      if (!current || current.id !== id || current.state !== 'in_meeting') return
+      if (!current || current.id !== id || current.state !== 'in_meeting' || current.alone_until) return
       emitMeeting({ ...current, listen, speak })
     }, 120)
     return current
-  },
-
-  async setLimit(minutes) {
-    if (!current) return null
-    const clamped = Math.min(120, Math.max(5, Math.round(minutes)))
-    const base =
-      startedAtMs ??
-      (current.ends_at && current.limit_minutes ? Date.parse(current.ends_at) - current.limit_minutes * 60_000 : Date.now())
-    const nextEnd = base + clamped * 60_000
-    if (nextEnd - Date.now() <= 60_000) {
-      throw new ApiError(400, { code: 'limit_passed', message: '' }, '400')
-    }
-    startedAtMs = base
-    const updated: Meeting = {
-      ...current,
-      ends_at: new Date(nextEnd).toISOString(),
-      limit_minutes: clamped,
-    }
-    emitMeeting(updated)
-    return updated
   },
 
   async leave() {
     if (!current) return null
     clearTimers()
     const id = current.id
-    const leaving: Meeting = { ...current, state: 'leaving', listen: false, speak: false }
+    const leaving: Meeting = { ...current, state: 'leaving', listen: false, speak: false, alone_until: null }
     emitMeeting(leaving)
     later(() => {
       if (!current || current.id !== id) return
@@ -205,6 +178,7 @@ export const mockMeetingClient: MeetingApiClient = {
         participants: null,
         listen: false,
         speak: false,
+        alone_until: null,
         end_reason: 'left_by_user',
         wishes: MOCK_WISHES.map((w) => ({ ...w })),
         wishes_handled: [],

@@ -18,8 +18,7 @@ export interface Meeting {
   participants: number | null
   listen: boolean
   speak: boolean
-  ends_at: string | null
-  limit_minutes?: number
+  alone_until: string | null
   briefing?: string
   wishes?: MeetingWish[]
   wishes_handled?: number[]
@@ -37,7 +36,6 @@ export interface MeetingCaption {
 export interface JoinMeetingInput {
   link: string
   password: string
-  minutes: number
   briefing: string
 }
 
@@ -56,11 +54,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const participants = typeof raw.participants === 'number' && Number.isFinite(raw.participants) ? raw.participants : null
   const listen = raw.listen === true
   const speak = raw.speak === true
-  const endsAt = typeof raw.ends_at === 'string' && raw.ends_at ? raw.ends_at : null
-  const limitMinutes =
-    typeof raw.limit_minutes === 'number' && Number.isFinite(raw.limit_minutes) && raw.limit_minutes > 0
-      ? Math.round(raw.limit_minutes)
-      : undefined
+  const aloneUntil = typeof raw.alone_until === 'string' && raw.alone_until ? raw.alone_until : null
   const briefing = typeof raw.briefing === 'string' ? raw.briefing : undefined
   const endReason =
     typeof raw.end_reason === 'string' && raw.end_reason
@@ -112,8 +106,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     participants,
     listen,
     speak,
-    ends_at: endsAt,
-    ...(limitMinutes !== undefined ? { limit_minutes: limitMinutes } : {}),
+    alone_until: aloneUntil,
     ...(briefing !== undefined ? { briefing } : {}),
     ...(wishes !== undefined ? { wishes } : {}),
     ...(wishesHandled !== undefined ? { wishes_handled: wishesHandled } : {}),
@@ -146,14 +139,9 @@ export function openWishesCount(meeting: Meeting | null | undefined): number {
   return count
 }
 
-export function meetingHadJoined(meeting: Meeting | null | undefined, captionCount = 0): boolean {
+export function meetingHadJoined(meeting: Meeting | null | undefined, captionCount = 0, joinedInSession = false): boolean {
   if (!meeting) return false
-  return Boolean(
-    meeting.ends_at ||
-      (meeting.limit_minutes && meeting.limit_minutes > 0) ||
-      captionCount > 0 ||
-      (meeting.wishes?.length ?? 0) > 0,
-  )
+  return Boolean(joinedInSession || meeting.alone_until || captionCount > 0 || (meeting.wishes?.length ?? 0) > 0)
 }
 
 export function isHttpsLink(raw: string): boolean {

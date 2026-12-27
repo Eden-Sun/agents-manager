@@ -10,8 +10,6 @@ import {
 import { isHttpsLink } from './types'
 import { meetingCodeMessage, meetingReasonMessage } from './copy'
 
-const PRESET_MINUTES = [15, 30, 60] as const
-
 export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: string }) {
   const t = useT()
   const meeting = useMeetingStore((s) => s.meeting)
@@ -22,7 +20,6 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const initialDraft = retryDraft?.botId === botId ? retryDraft : null
   const [link, setLink] = useState(() => initialDraft?.link ?? '')
   const [password, setPassword] = useState('')
-  const [minutes, setMinutes] = useState(() => initialDraft?.minutes ?? 30)
   const [briefingEdit, setBriefingEdit] = useState<string | null>(() => (initialDraft?.briefing ? initialDraft.briefing : null))
   const [formError, setFormError] = useState<string | null>(null)
 
@@ -67,11 +64,9 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       return
     }
     setFormError(null)
-    const clampedMinutes = Math.min(120, Math.max(5, Math.round(Number(minutes) || 30)))
     const ok = await joinMeetingAction(botId, {
       link: trimmed,
       password,
-      minutes: clampedMinutes,
       briefing,
     })
     if (ok) {
@@ -89,7 +84,8 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       </div>
 
       <div className="mtg-notice" role="note">
-        {t('Claude 只回答，不會動手做事。目前只支援你和 Claude 兩個人。')}
+        <div>{t('Claude 只回答，不會動手做事。目前只支援你和 Claude 兩個人。')}</div>
+        <div>{t('你離開 10 分鐘後，Claude 會自動離開。')}</div>
       </div>
 
       <div className="mtg-form-body">
@@ -110,48 +106,20 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
           />
         </label>
 
-        <div className="mtg-row-two">
-          <label className="mtg-field mtg-field-grow">
-            <span className="mtg-label">{t('會議密碼（不會儲存）')}</span>
-            <input
-              type="password"
-              name="meeting-password"
-              autoComplete="off"
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value)
-                if (formError) setFormError(null)
-              }}
-              required
-            />
-          </label>
-
-          <label className="mtg-field mtg-field-mins">
-            <span className="mtg-label">{t('時間上限（分）')}</span>
-            <input
-              type="number"
-              name="meeting-minutes"
-              min={5}
-              max={120}
-              value={minutes}
-              onChange={(e) => setMinutes(Number(e.target.value))}
-            />
-          </label>
-        </div>
-
-        <div className="mtg-presets" role="group" aria-label={t('快速選擇時間上限')}>
-          {PRESET_MINUTES.map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`mini-btn${minutes === m ? ' active' : ''}`}
-              aria-pressed={minutes === m}
-              onClick={() => setMinutes(m)}
-            >
-              {t('{n} 分鐘', { n: m })}
-            </button>
-          ))}
-        </div>
+        <label className="mtg-field">
+          <span className="mtg-label">{t('會議密碼（不會儲存）')}</span>
+          <input
+            type="password"
+            name="meeting-password"
+            autoComplete="off"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value)
+              if (formError) setFormError(null)
+            }}
+            required
+          />
+        </label>
 
         <label className="mtg-field mtg-field-briefing">
           <span className="mtg-label-row">

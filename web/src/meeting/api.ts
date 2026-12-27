@@ -7,7 +7,6 @@ export interface MeetingApiClient {
   join: (botId: string, input: JoinMeetingInput) => Promise<Meeting | null>
   get: () => Promise<Meeting | null>
   setGates: (listen: boolean, speak: boolean) => Promise<Meeting | null>
-  setLimit: (minutes: number) => Promise<Meeting | null>
   leave: () => Promise<Meeting | null>
   captions: (after: number) => Promise<MeetingCaption[]>
   markWishesHandled: (id: string, index?: number) => Promise<Meeting | null>
@@ -37,7 +36,6 @@ const httpMeetingClient: MeetingApiClient = {
     const res = await rawTransport.request('POST', `/bots/${encodeURIComponent(botId)}/meeting`, {
       link: input.link,
       password: input.password,
-      minutes: input.minutes,
       briefing: input.briefing,
     })
     return extractMeeting(res)
@@ -48,10 +46,6 @@ const httpMeetingClient: MeetingApiClient = {
   },
   async setGates(listen, speak) {
     const res = await rawTransport.request('POST', '/meeting/gates', { listen, speak })
-    return extractMeeting(res)
-  },
-  async setLimit(minutes) {
-    const res = await rawTransport.request('POST', '/meeting/limit', { minutes })
     return extractMeeting(res)
   },
   async leave() {

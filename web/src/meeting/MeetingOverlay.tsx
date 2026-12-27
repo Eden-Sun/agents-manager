@@ -5,7 +5,8 @@ import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
-import { formatRemainingTime, meetingStateLabel } from './copy'
+import { formatCallClock } from '../components/voiceCallCopy'
+import { formatAloneCountdown, meetingStateLabel } from './copy'
 import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { MeetingActiveView } from './MeetingActiveView'
 import { MeetingJoinSheet } from './MeetingJoinSheet'
@@ -39,6 +40,7 @@ export function MeetingOverlay() {
   const inJoinForm = useMeetingStore((s) => s.inJoinForm)
   const setupBotId = useMeetingStore((s) => s.setupBotId)
   const setupBotName = useMeetingStore((s) => s.setupBotName)
+  const startedAt = useMeetingStore((s) => s.startedAt)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
   const busy = useMeetingStore((s) => s.busy)
   const bots = useStore((s) => s.bots)
@@ -97,7 +99,9 @@ export function MeetingOverlay() {
   const resolvedBotName =
     bots.find((b) => b.id === targetBotId)?.name ?? setupBotName ?? targetBotId ?? ''
 
-  const remaining = live && meeting ? formatRemainingTime(meeting.ends_at, now, t) : null
+  const aloneClock = live && meeting ? formatAloneCountdown(meeting.alone_until, now) : null
+  const alone = Boolean(aloneClock)
+  const elapsed = live && startedAt !== null ? formatCallClock(Math.max(0, now - startedAt)) : null
 
   if (!live && openWishes === 0 && !sheetOpen) return null
 
@@ -142,8 +146,10 @@ export function MeetingOverlay() {
           <button type="button" className="vc-bar-main" onClick={openMeetingSheet}>
             <span className="vc-bar-dot" aria-hidden="true">●</span>
             <span className="vc-bar-name">{resolvedBotName}</span>
-            <span className="vc-bar-state">{meetingStateLabel(meeting.state, meeting.participants, t)}</span>
-            {remaining ? <span className="vc-bar-clock">{remaining}</span> : null}
+            <span className="vc-bar-state" data-k="meeting-bar-state">
+              {alone && aloneClock ? t('只剩 Claude · {clock}', { clock: aloneClock }) : meetingStateLabel(meeting.state, meeting.participants, t)}
+            </span>
+            {!alone && elapsed ? <span className="vc-bar-clock">{elapsed}</span> : null}
           </button>
           <div className="vc-bar-actions mtg-bar-icons">
             <button
@@ -152,7 +158,7 @@ export function MeetingOverlay() {
               data-k="meeting-bar-listen"
               aria-pressed={meeting.listen}
               aria-label={meeting.listen ? t('聽取會議：已開啟') : t('聽取會議：已關閉')}
-              disabled={meeting.state !== 'in_meeting' || (pendingGate?.listen !== undefined && pendingGate.listen !== meeting.listen)}
+              disabled={meeting.state !== 'in_meeting' || alone || (pendingGate?.listen !== undefined && pendingGate.listen !== meeting.listen)}
               onClick={() => void toggleMeetingGate('listen')}
             >
               {meeting.listen ? LISTEN_ON_ICON : LISTEN_OFF_ICON}
@@ -163,7 +169,7 @@ export function MeetingOverlay() {
               data-k="meeting-bar-speak"
               aria-pressed={meeting.speak}
               aria-label={meeting.speak ? t('允許發言：已開啟') : t('允許發言：已關閉')}
-              disabled={meeting.state !== 'in_meeting' || (pendingGate?.speak !== undefined && pendingGate.speak !== meeting.speak)}
+              disabled={meeting.state !== 'in_meeting' || alone || (pendingGate?.speak !== undefined && pendingGate.speak !== meeting.speak)}
               onClick={() => void toggleMeetingGate('speak')}
             >
               {meeting.speak ? SPEAK_ON_ICON : SPEAK_OFF_ICON}

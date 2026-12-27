@@ -22,7 +22,6 @@ export interface MeetingStoreError {
 export interface MeetingRetryDraft {
   botId: string
   link: string
-  minutes: number
   briefing: string
 }
 
@@ -30,13 +29,14 @@ export interface MeetingStoreState {
   meeting: Meeting | null
   captions: MeetingCaption[]
   lastCaptionSeq: number
+  startedAt: number | null
+  hadJoined: boolean
   sheetOpen: boolean
   inJoinForm: boolean
   setupBotId: string | null
   setupBotName: string | null
   retryDraft: MeetingRetryDraft | null
   pendingGate: { listen?: boolean; speak?: boolean } | null
-  limitMinutes: number | null
   busy: boolean
   sentWishIds: Record<string, true>
   sendingWishId: string | null
@@ -51,13 +51,14 @@ const INITIAL: MeetingStoreState = {
   meeting: null,
   captions: [],
   lastCaptionSeq: 0,
+  startedAt: null,
+  hadJoined: false,
   sheetOpen: false,
   inJoinForm: false,
   setupBotId: null,
   setupBotName: null,
   retryDraft: null,
   pendingGate: null,
-  limitMinutes: null,
   busy: false,
   sentWishIds: {},
   sendingWishId: null,
@@ -118,21 +119,23 @@ function applyServerMeeting(next: Meeting | null): void {
         : next.state !== 'in_meeting'
           ? null
           : s.pendingGate
+    const prevHadJoined = sameId ? s.hadJoined : false
+    const nextHadJoined = prevHadJoined || next.state === 'in_meeting'
     const stayInJoinForm =
       s.inJoinForm &&
       s.setupBotId === next.bot_id &&
       (next.state === 'briefing' ||
         next.state === 'ready' ||
-        (next.state === 'failed' && !meetingHadJoined(next, sameId ? s.captions.length : 0)))
+        (next.state === 'failed' && !meetingHadJoined(next, sameId ? s.captions.length : 0, nextHadJoined)))
     const openOnEnd =
       sameId && isMeetingLive(s.meeting?.state) && (next.state === 'ended' || next.state === 'failed')
         ? true
         : s.sheetOpen
-    const nextLimit =
-      next.limit_minutes && next.limit_minutes > 0
-        ? next.limit_minutes
-        : sameId
-          ? s.limitMinutes
+    const nextStartedAt =
+      sameId && s.startedAt !== null
+        ? s.startedAt
+        : next.state === 'in_meeting'
+          ? Date.now()
           : null
     const hadOpenWishes = sameId && openWishesCount(s.meeting) > 0
     const nowOpenWishes = openWishesCount(next) > 0
@@ -142,8 +145,9 @@ function applyServerMeeting(next: Meeting | null): void {
       meeting: next,
       captions: sameId ? s.captions : [],
       lastCaptionSeq: sameId ? s.lastCaptionSeq : 0,
+      startedAt: nextStartedAt,
+      hadJoined: nextHadJoined,
       pendingGate,
-      limitMinutes: nextLimit,
       retryDraft: clearRetryDraft ? null : s.retryDraft,
       sentWishIds: sameId ? s.sentWishIds : {},
       sheetOpen: openOnEnd,
@@ -215,7 +219,7 @@ function triggerBriefingRequest(botId: string): void {
               participants: null,
               listen: false,
               speak: false,
-              ends_at: null,
+              alone_until: null,
               briefing: s.meeting?.briefing ?? '',
               error: { code: err.code, message: err.message },
             },
@@ -259,7 +263,7 @@ export function retryMeetingBriefing(botId: string): void {
       participants: null,
       listen: false,
       speak: false,
-      ends_at: null,
+      alone_until: null,
       briefing: s.meeting?.briefing ?? '',
       error: null,
     },
@@ -291,19 +295,17 @@ export function closeCompletedWishesCard(): void {
 }
 
 export async function joinMeetingAction(botId: string, input: JoinMeetingInput): Promise<boolean> {
-  const clampedMinutes = Math.min(120, Math.max(5, Math.round(input.minutes || 30)))
   const retryDraft: MeetingRetryDraft = {
     botId,
     link: input.link,
-    minutes: clampedMinutes,
     briefing: input.briefing,
   }
   useMeetingStore.setState({ busy: true, localError: null, statusError: null, retryDraft })
   try {
-    const m = await getMeetingApi().join(botId, { ...input, minutes: clampedMinutes })
+    const m = await getMeetingApi().join(botId, input)
     useMeetingStore.setState({ inJoinForm: false })
     if (m) applyServerMeeting(m)
-    useMeetingStore.setState({ busy: false, sheetOpen: true, inJoinForm: false, limitMinutes: m?.limit_minutes ?? clampedMinutes })
+    useMeetingStore.setState({ busy: false, sheetOpen: true, inJoinForm: false })
     return true
   } catch (e) {
     useMeetingStore.setState({ busy: false, localError: errorOf(e, '') })
@@ -314,7 +316,7 @@ export async function joinMeetingAction(botId: string, input: JoinMeetingInput):
 export async function toggleMeetingGate(which: 'listen' | 'speak'): Promise<void> {
   const cur = useMeetingStore.getState()
   const m = cur.meeting
-  if (!m || m.state !== 'in_meeting') return
+  if (!m || m.state !== 'in_meeting' || m.alone_until) return
   const nextListen = which === 'listen' ? !m.listen : m.listen
   const nextSpeak = which === 'speak' ? !m.speak : m.speak
   useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localError: null, statusError: null })
@@ -323,22 +325,6 @@ export async function toggleMeetingGate(which: 'listen' | 'speak'): Promise<void
     if (updated) applyServerMeeting(updated)
   } catch (e) {
     useMeetingStore.setState({ pendingGate: null, statusError: errorOf(e, 'meeting_state') })
-  }
-}
-
-export async function updateMeetingLimit(minutes: number): Promise<boolean> {
-  const cur = useMeetingStore.getState()
-  if (!cur.meeting || !isMeetingLive(cur.meeting.state)) return false
-  const clamped = Math.min(120, Math.max(5, Math.round(minutes)))
-  useMeetingStore.setState({ statusError: null })
-  try {
-    const updated = await getMeetingApi().setLimit(clamped)
-    if (updated) applyServerMeeting(updated)
-    useMeetingStore.setState({ limitMinutes: updated?.limit_minutes ?? clamped })
-    return true
-  } catch (e) {
-    useMeetingStore.setState({ statusError: errorOf(e, 'meeting_state') })
-    return false
   }
 }
 

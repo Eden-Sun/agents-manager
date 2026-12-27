@@ -27,6 +27,7 @@ export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botN
   const sendingWishId = useMeetingStore((s) => s.sendingWishId)
   const dismissingWishIndex = useMeetingStore((s) => s.dismissingWishIndex)
   const captionsCount = useMeetingStore((s) => s.captions.length)
+  const hadJoinedInSession = useMeetingStore((s) => s.hadJoined)
   const wishesDone = useMeetingStore((s) => s.wishesDone)
   const wishesError = useMeetingStore((s) => s.wishesError)
   const busy = useMeetingStore((s) => s.busy)
@@ -38,7 +39,7 @@ export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botN
   const [confirmDiscardAll, setConfirmDiscardAll] = useState(false)
 
   const failed = meeting.state === 'failed'
-  const hadJoined = meetingHadJoined(meeting, captionsCount)
+  const hadJoined = meetingHadJoined(meeting, captionsCount, hadJoinedInSession)
   const openCount = openWishesCount(meeting)
   const hasWishesList = wishes.length > 0
   const hasOpenWishes = openCount > 0

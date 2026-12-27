@@ -3,14 +3,12 @@ import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { CallTalkLines } from '../components/CallTalkLines'
+import { formatCallClock } from '../components/voiceCallCopy'
 import type { CallTalkLine } from '../lib/callTalk'
-import { formatEndClock, formatRemainingTime, meetingCodeMessage, meetingStateLabel } from './copy'
+import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel } from './copy'
 import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, MINIMIZE_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
-import { leaveMeetingAction, minimizeMeetingSheet, toggleMeetingGate, updateMeetingLimit, useMeetingStore } from './store'
+import { leaveMeetingAction, minimizeMeetingSheet, toggleMeetingGate, useMeetingStore } from './store'
 import type { Meeting, MeetingCaption } from './types'
-
-const EXTEND_DELTAS = [15, 30, 60] as const
-const FALLBACK_LIMIT_OPTIONS = [15, 30, 45, 60, 90, 120] as const
 
 function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
   return captions.map((c) => ({
@@ -55,8 +53,8 @@ function SpeakGateButton({
 export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botName: string }) {
   const t = useT()
   const captions = useMeetingStore((s) => s.captions)
+  const startedAt = useMeetingStore((s) => s.startedAt)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
-  const storeLimitMinutes = useMeetingStore((s) => s.limitMinutes)
   const statusError = useMeetingStore((s) => s.statusError)
   const busy = useMeetingStore((s) => s.busy)
   const [now, setNow] = useState(() => Date.now())
@@ -81,11 +79,10 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const speakOn = meeting.speak === true
   const listenPending = pendingGate?.listen !== undefined && pendingGate.listen !== listenOn
   const speakPending = pendingGate?.speak !== undefined && pendingGate.speak !== speakOn
-  const remaining = formatRemainingTime(meeting.ends_at, now, t)
-  const endClock = formatEndClock(meeting.ends_at)
-  const remainingMs = meeting.ends_at ? Date.parse(meeting.ends_at) - now : null
-  const endingSoon = remainingMs !== null && !Number.isNaN(remainingMs) && remainingMs > 0 && remainingMs <= 120_000
-  const unexpectedPeople = inMeeting && meeting.participants !== null && meeting.participants !== 2
+  const aloneClock = formatAloneCountdown(meeting.alone_until, now)
+  const alone = Boolean(aloneClock)
+  const elapsed = startedAt !== null ? formatCallClock(Math.max(0, now - startedAt)) : null
+  const unexpectedPeople = inMeeting && !alone && meeting.participants !== null && meeting.participants !== 2
   const lines = toTalkLines(captions)
   const leaveDisabled = busy || meeting.state === 'leaving'
   const leaveHold = useHoldToConfirm(() => {
@@ -93,18 +90,6 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   })
 
   const speakMode: SpeakGateMode = speakOn ? 'on' : 'off'
-  const effectiveLimit = meeting.limit_minutes && meeting.limit_minutes > 0 ? meeting.limit_minutes : storeLimitMinutes
-  const atMaxLimit = effectiveLimit !== null && effectiveLimit >= 120
-
-  const extendOptions: { total: number; delta: number }[] = []
-  if (effectiveLimit !== null && effectiveLimit < 120) {
-    for (const d of EXTEND_DELTAS) {
-      const total = effectiveLimit + d
-      if (total <= 120) {
-        extendOptions.push({ total, delta: d })
-      }
-    }
-  }
 
   return (
     <div className="mtg-active">
@@ -136,9 +121,9 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           </div>
         ) : null}
 
-        {endingSoon && inMeeting ? (
-          <div className="vc-banner warn" role="status">
-            <span>{t('會議即將到達時間上限，可在下方延長時間或先離開。')}</span>
+        {alone && aloneClock ? (
+          <div className="vc-banner warn" role="status" data-k="meeting-alone-banner">
+            <span>{t('你已離開，Claude 會在 {clock} 後離開；你回來後要重新打開聽取與發言', { clock: aloneClock })}</span>
           </div>
         ) : null}
 
@@ -152,65 +137,11 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           <div className="mtg-status-info">
             <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
             <span className="mtg-status-main">{meetingStateLabel(meeting.state, meeting.participants, t)}</span>
-            {remaining ? (
-              <span className="mtg-status-time" data-k="meeting-remaining">
-                {remaining}
-                {endClock ? ` · ${t('{time} 結束', { time: endClock })}` : ''}
-              </span>
-            ) : null}
           </div>
-          {inMeeting ? (
-            effectiveLimit !== null ? (
-              atMaxLimit || extendOptions.length === 0 ? (
-                <span className="mtg-limit-max" data-k="meeting-limit-max">
-                  {t('已到上限 120 分')}
-                </span>
-              ) : (
-                <label className="mtg-limit-ctl">
-                  <span className="sr-only">{t('調整時間上限')}</span>
-                  <select
-                    aria-label={t('調整時間上限')}
-                    data-k="meeting-limit-select"
-                    value=""
-                    onChange={(e) => {
-                      const n = Number(e.target.value)
-                      if (Number.isFinite(n) && n >= 5) void updateMeetingLimit(n)
-                    }}
-                  >
-                    <option value="" disabled>
-                      {t('延長')}
-                    </option>
-                    {extendOptions.map((o) => (
-                      <option key={o.total} value={String(o.total)}>
-                        {t('加 {n} 分', { n: o.delta })}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )
-            ) : (
-              <label className="mtg-limit-ctl">
-                <span className="sr-only">{t('調整時間上限')}</span>
-                <select
-                  aria-label={t('調整時間上限')}
-                  data-k="meeting-limit-select"
-                  value=""
-                  onChange={(e) => {
-                    const n = Number(e.target.value)
-                    if (Number.isFinite(n) && n >= 5) void updateMeetingLimit(n)
-                  }}
-                >
-                  <option value="" disabled>
-                    {t('調整')}
-                  </option>
-                  {FALLBACK_LIMIT_OPTIONS.map((m) => (
-                    <option key={m} value={String(m)}>
-                      {t('{n} 分', { n: m })}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )
+          {elapsed ? (
+            <span className="mtg-status-time" data-k="meeting-elapsed">
+              {elapsed}
+            </span>
           ) : null}
         </div>
 
@@ -251,7 +182,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             className={`vc-ctrl-btn mtg-gate-btn${listenOn ? ' on' : ''}`}
             data-k="meeting-listen"
             aria-pressed={listenOn}
-            disabled={!inMeeting || listenPending}
+            disabled={!inMeeting || alone || listenPending}
             onClick={() => void toggleMeetingGate('listen')}
           >
             {listenOn ? LISTEN_ON_ICON : LISTEN_OFF_ICON}
@@ -262,7 +193,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           <SpeakGateButton
             mode={speakMode}
             pending={speakPending}
-            disabled={!inMeeting}
+            disabled={!inMeeting || alone}
             onToggle={() => void toggleMeetingGate('speak')}
           />
         </div>

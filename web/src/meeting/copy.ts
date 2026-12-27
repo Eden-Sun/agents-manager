@@ -27,8 +27,6 @@ export function meetingCodeMessage(
   serverMessage?: string | null,
 ): string {
   switch (code ?? '') {
-    case 'limit_passed':
-      return t('這個時間上限已經超過或剩不到 1 分鐘，請選更長的時間。')
     case 'bad_link':
       return t('請輸入有效的 https:// 會議連結。')
     case 'bad_password':
@@ -144,20 +142,12 @@ export function meetingReasonMessage(meeting: Pick<Meeting, 'state' | 'error' | 
   return meetingCodeMessage(code, t, meeting.state === 'failed', meeting.error?.message)
 }
 
-export function formatEndClock(endsAt: string | null): string | null {
-  if (!endsAt) return null
-  const ms = Date.parse(endsAt)
-  if (Number.isNaN(ms)) return null
-  const d = new Date(ms)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-
-export function formatRemainingTime(endsAt: string | null, nowMs: number, t: TFn): string | null {
-  if (!endsAt) return null
-  const target = Date.parse(endsAt)
+export function formatAloneCountdown(aloneUntil: string | null, nowMs: number): string | null {
+  if (!aloneUntil) return null
+  const target = Date.parse(aloneUntil)
   if (Number.isNaN(target)) return null
   const secs = Math.max(0, Math.ceil((target - nowMs) / 1000))
   const m = Math.floor(secs / 60)
   const s = secs % 60
-  return t('剩 {clock}', { clock: `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` })
+  return `${m}:${String(s).padStart(2, '0')}`
 }

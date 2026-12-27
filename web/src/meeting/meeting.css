@@ -119,21 +119,6 @@
   line-height: 1.45;
 }
 
-.mtg-row-two {
-  display: flex;
-  gap: 10px;
-  align-items: flex-end;
-}
-
-.mtg-field-grow {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.mtg-field-mins {
-  flex: 0 0 112px;
-}
-
 .mtg-field-briefing {
   flex: 1 1 0;
   min-height: 120px;
@@ -176,18 +161,6 @@
   line-height: 1.35;
   color: var(--text-dim);
   text-align: center;
-}
-
-.mtg-presets {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.mtg-presets .mini-btn.active {
-  border-color: var(--accent);
-  color: var(--accent-ink, var(--accent));
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .mtg-inline-error {
@@ -308,14 +281,6 @@
   flex-wrap: wrap;
 }
 
-.mtg-limit-max {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-dim);
-  white-space: nowrap;
-  margin-left: auto;
-}
-
 .mtg-status-dot {
   flex: none;
   font-size: 10px;
@@ -337,21 +302,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
   white-space: nowrap;
-}
-
-.mtg-limit-ctl {
   margin-left: auto;
-  flex: none;
-}
-
-.mtg-limit-ctl select {
-  min-height: 44px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
-  color: var(--text);
-  font-size: 12px;
 }
 
 .mtg-controls {
