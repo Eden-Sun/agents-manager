@@ -122,11 +122,31 @@ async function readBody(res: Response): Promise<unknown> {
 export interface TransportTimers {
   setTimeout: (fn: () => void, ms: number) => unknown
   clearTimeout: (id: unknown) => void
+  now?: () => number
+}
+
+export interface VisibilitySource {
+  isHidden: () => boolean
+  onChange: (fn: () => void) => () => void
 }
 
 export interface TransportOptions {
   getTimeoutMs?: number
   timers?: TransportTimers
+  visibility?: VisibilitySource
+}
+
+export class RequestTimeoutError extends Error {
+  readonly method: HttpMethod
+  readonly path: string
+  readonly timeoutMs: number
+  constructor(method: HttpMethod, path: string, timeoutMs: number) {
+    super(t('{method} {path} 逾時：{sec} 秒沒有回應', { method, path, sec: timeoutMs / 1000 }))
+    this.name = 'RequestTimeoutError'
+    this.method = method
+    this.path = path
+    this.timeoutMs = timeoutMs
+  }
 }
 
 const TOKEN_TEXT = /^[^\s<>]{1,256}$/
@@ -135,6 +155,116 @@ const GET_TIMEOUT_MS = 30_000
 const realTimers: TransportTimers = {
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+  now: () => Date.now(),
+}
+const realVisibility: VisibilitySource = {
+  isHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  onChange: (fn) => {
+    if (typeof document === 'undefined') return () => {}
+    document.addEventListener('visibilitychange', fn)
+    return () => document.removeEventListener('visibilitychange', fn)
+  },
+}
+
+async function runGetWithResumeRetry<T>(
+  method: HttpMethod,
+  path: string,
+  opts: TransportOptions,
+  callerSignal: AbortSignal | undefined,
+  run: (attemptSignal: AbortSignal, disarmTimeout: () => void) => Promise<T>,
+): Promise<T> {
+  const timers = opts.timers ?? realTimers
+  const now = timers.now ?? (() => Date.now())
+  const visibility = opts.visibility ?? realVisibility
+  const limitMs = opts.getTimeoutMs ?? GET_TIMEOUT_MS
+  let resumedRetryUsed = false
+
+  for (;;) {
+    if (callerSignal?.aborted) throw callerSignal.reason ?? abortError()
+    const ctl = new AbortController()
+    let callerAborted = false
+    const onCallerAbort = () => {
+      callerAborted = true
+      ctl.abort(callerSignal?.reason ?? abortError())
+    }
+    callerSignal?.addEventListener('abort', onCallerAbort, { once: true })
+
+    let remainingMs = limitMs
+    let timerStartedAt = 0
+    let timeoutId: unknown = null
+    let timeoutDisarmed = false
+    let timedOut = false
+    let sawHidden = false
+    let abortedForResume = false
+
+    const clearTimer = () => {
+      if (timeoutId !== null) {
+        timers.clearTimeout(timeoutId)
+        timeoutId = null
+      }
+    }
+
+    const startTimer = () => {
+      if (timeoutDisarmed || timeoutId !== null || visibility.isHidden()) return
+      timerStartedAt = now()
+      timeoutId = timers.setTimeout(() => {
+        timeoutId = null
+        if (visibility.isHidden()) {
+          sawHidden = true
+          return
+        }
+        timedOut = true
+        ctl.abort()
+      }, Math.max(0, remainingMs))
+    }
+
+    const pauseTimer = () => {
+      if (timeoutId === null) return
+      clearTimer()
+      remainingMs = Math.max(0, remainingMs - Math.max(0, now() - timerStartedAt))
+    }
+
+    const disarmTimeout = () => {
+      timeoutDisarmed = true
+      clearTimer()
+    }
+
+    const offVis = visibility.onChange(() => {
+      if (visibility.isHidden()) {
+        sawHidden = true
+        pauseTimer()
+        return
+      }
+      if (sawHidden && !resumedRetryUsed && !timeoutDisarmed && !callerAborted) {
+        abortedForResume = true
+        resumedRetryUsed = true
+        clearTimer()
+        ctl.abort()
+        return
+      }
+      if (!timeoutDisarmed) startTimer()
+    })
+
+    if (visibility.isHidden()) sawHidden = true
+    else startTimer()
+
+    try {
+      return await untilAborted(run(ctl.signal, disarmTimeout), ctl.signal)
+    } catch (e) {
+      if (callerAborted || callerSignal?.aborted) throw callerSignal?.reason ?? e
+      if (abortedForResume) continue
+      if (sawHidden && !visibility.isHidden() && !resumedRetryUsed && !timeoutDisarmed && !(e instanceof ApiError) && !(e instanceof RequestTimeoutError)) {
+        resumedRetryUsed = true
+        continue
+      }
+      if (timedOut) throw new RequestTimeoutError(method, path, limitMs)
+      throw e
+    } finally {
+      clearTimer()
+      offVis()
+      callerSignal?.removeEventListener('abort', onCallerAbort)
+    }
+  }
 }
 
 export class HttpTransport implements Transport {
@@ -208,19 +338,7 @@ export class HttpTransport implements Transport {
   }
 
   async request(method: HttpMethod, path: string, body?: unknown, signal?: AbortSignal): Promise<unknown> {
-    const timers = this.opts.timers ?? realTimers
-    let timedOut = false
-    let timeoutId: unknown = null
-    let effective = signal
-    if (!signal && method === 'GET') {
-      const ctl = new AbortController()
-      timeoutId = timers.setTimeout(() => {
-        timedOut = true
-        ctl.abort()
-      }, this.opts.getTimeoutMs ?? GET_TIMEOUT_MS)
-      effective = ctl.signal
-    }
-    try {
+    const execute = async (effective: AbortSignal | undefined): Promise<unknown> => {
       const send = (tok: string) => {
         const headers: Record<string, string> = { Accept: 'application/json' }
         if (tok) headers['X-AM-Token'] = tok
@@ -244,12 +362,12 @@ export class HttpTransport implements Transport {
         throw new ApiError(res.status, errBody, `${method} ${path} failed (${res.status})`)
       }
       return parsed
-    } catch (e) {
-      if (timedOut) throw new Error(t('{method} {path} 逾時：{sec} 秒沒有回應', { method, path, sec: (this.opts.getTimeoutMs ?? GET_TIMEOUT_MS) / 1000 }))
-      throw e
-    } finally {
-      if (timeoutId !== null) timers.clearTimeout(timeoutId)
     }
+
+    if (method === 'GET') {
+      return runGetWithResumeRetry(method, path, this.opts, signal, (attemptSignal) => execute(attemptSignal))
+    }
+    return execute(signal)
   }
 
   async upload(path: string, file: Blob, opts?: UploadOptions): Promise<unknown> {
@@ -268,39 +386,25 @@ export class HttpTransport implements Transport {
   }
 
   async blobUrl(path: string, signal?: AbortSignal): Promise<string> {
-    const timers = this.opts.timers ?? realTimers
-    const limitMs = this.opts.getTimeoutMs ?? GET_TIMEOUT_MS
-    const ctl = new AbortController()
-    if (signal?.aborted) ctl.abort()
-    else signal?.addEventListener('abort', () => ctl.abort(), { once: true })
-    let timedOut = false
-    const timeoutId = timers.setTimeout(() => {
-      timedOut = true
-      ctl.abort()
-    }, limitMs)
-    try {
-      const send = (tok: string) => fetch(`/api${path}`, {
-        headers: tok ? { 'X-AM-Token': tok } : {},
-        signal: ctl.signal,
-        ...(path.startsWith('/attachments/') ? { cache: 'no-cache' } : {}),
-      })
-      const res = await untilAborted(this.withFreshToken(send, async (r) => r, ctl.signal), ctl.signal)
+    return runGetWithResumeRetry('GET', path, this.opts, signal, async (attemptSignal, disarmTimeout) => {
+      const send = (tok: string) =>
+        fetch(`/api${path}`, {
+          headers: tok ? { 'X-AM-Token': tok } : {},
+          signal: attemptSignal,
+          ...(path.startsWith('/attachments/') ? { cache: 'no-cache' } : {}),
+        })
+      const res = await untilAborted(this.withFreshToken(send, async (r) => r, attemptSignal), attemptSignal)
       if (!res.ok) {
-        const parsed = parseText(res.status, await untilAborted(res.text().catch(() => ''), ctl.signal))
+        const parsed = parseText(res.status, await untilAborted(res.text().catch(() => ''), attemptSignal))
         const body: ApiErrorBody =
           parsed && typeof parsed === 'object'
             ? (parsed as ApiErrorBody)
             : { reason: plainReason(parsed) || res.statusText }
         throw new ApiError(res.status, body, `GET ${path} failed (${res.status})`)
       }
-      timers.clearTimeout(timeoutId)
+      disarmTimeout()
       return URL.createObjectURL(await res.blob())
-    } catch (e) {
-      if (timedOut) throw new Error(t('GET {path} 逾時：{sec} 秒沒有回應', { path, sec: limitMs / 1000 }))
-      throw e
-    } finally {
-      timers.clearTimeout(timeoutId)
-    }
+    })
   }
 
   async postBlob(path: string, signal?: AbortSignal): Promise<{ blob: Blob; headers: Headers }> {

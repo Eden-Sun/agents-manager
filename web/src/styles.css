@@ -268,10 +268,22 @@ button:disabled {
   transition: opacity 0s linear 400ms, transform 0s linear 400ms;
 }
 
-.icon-tip[data-tip]:hover::after,
+@media (hover: hover) and (pointer: fine) {
+  .icon-tip[data-tip]:hover::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
 .icon-tip[data-tip]:focus-visible::after {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+
+@media (pointer: coarse) {
+  .icon-tip[data-tip]:hover::after {
+    opacity: 0;
+  }
 }
 
 .bot-actions .icon-tip[data-tip]::after {
