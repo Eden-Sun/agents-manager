@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test'
 import { setupDom, teardownDom } from '../testing/domHarness'
 import { copyViewport, paintViewport } from './viewportCanvas'
 
-type ShadowStyleOverride = Partial<Record<'boxShadow' | 'outlineStyle' | 'borderTopLeftRadius' | 'borderTopRightRadius' | 'borderBottomRightRadius' | 'borderBottomLeftRadius', string>>
+type ShadowStyleOverride = Partial<Record<'boxShadow' | 'outline' | 'outlineOffset' | 'outlineStyle' | 'borderTopLeftRadius' | 'borderTopRightRadius' | 'borderBottomRightRadius' | 'borderBottomLeftRadius', string>>
 
 function withComputedStyleOverrides(overrides: Map<Element, ShadowStyleOverride>, run: () => void) {
   const original = window.getComputedStyle
@@ -391,6 +391,79 @@ test('Chromium copy leaves shadow styles unchanged', () => {
     const copy = copyViewport(new DOMRect(0, 0, 390, 844), { userAgent: 'Mozilla/5.0 AppleWebKit/537.36 Chrome/135 Safari/537.36', platform: '', maxTouchPoints: 0 } as Navigator).html
     assert.match(copy.querySelector('style')!.textContent!, /\.wk-chrome\s*\{[^}]*box-shadow:/)
     assert.equal((copy.querySelector('.wk-chrome') as HTMLElement).style.boxShadow, '')
+  } finally {
+    host.remove()
+    styles.remove()
+  }
+})
+
+test('WebKit copy preserves focused focus-visible outlines with and without shadows', () => {
+  const styles = document.createElement('style')
+  styles.textContent = [
+    '.wk-focus:focus-visible{outline:3px dashed rgb(0, 0, 255);outline-offset:2px}',
+    '.wk-focus-shadow:focus-visible{outline:3px dashed rgb(0, 0, 255);outline-offset:2px;box-shadow:0 0 0 2px rgb(255, 0, 0)}',
+  ].join('\n')
+  document.head.append(styles)
+  const host = document.createElement('section')
+  host.innerHTML = '<input class="wk-focus"><input class="wk-focus-shadow">'
+  document.body.append(host)
+  const focus = host.querySelector('.wk-focus') as HTMLInputElement
+  const focusShadow = host.querySelector('.wk-focus-shadow') as HTMLInputElement
+  const overrides = new Map<Element, ShadowStyleOverride>([
+    [focus, { boxShadow: 'none', outline: 'rgb(0, 0, 255) dashed 3px', outlineOffset: '2px', outlineStyle: 'dashed' }],
+    [focusShadow, { boxShadow: 'rgb(255, 0, 0) 0px 0px 0px 2px', outline: 'rgb(0, 0, 255) dashed 3px', outlineOffset: '2px', outlineStyle: 'dashed' }],
+  ])
+  try {
+    for (const [source, selector] of [[focus, '.wk-focus'], [focusShadow, '.wk-focus-shadow']] as const) {
+      source.focus()
+      withComputedStyleOverrides(overrides, () => {
+        const copy = copyViewport(new DOMRect(0, 0, 390, 844), { userAgent: 'Mozilla/5.0 AppleWebKit/605.1.15 Safari/605', platform: '', maxTouchPoints: 0 } as Navigator).html
+        const copied = copy.querySelector(selector) as HTMLElement
+        assert.match(copied.style.outline, /rgb\(0, 0, 255\) dashed 3px/)
+        if (source === focusShadow) assert.match(copied.style.boxShadow, /0px 0px 0px 2px/)
+      })
+    }
+  } finally {
+    host.remove()
+    styles.remove()
+  }
+})
+
+test('WebKit copy freezes shadows before freezing offscreen boxes', () => {
+  const styles = document.createElement('style')
+  styles.textContent = '.sidebar{box-shadow:0 4px 14px rgb(0, 0, 0 / 20%)}'
+  document.head.append(styles)
+  const host = document.createElement('section')
+  host.innerHTML = '<aside class="sidebar"></aside>'
+  document.body.append(host)
+  const sidebar = host.querySelector('.sidebar')!
+  sidebar.getBoundingClientRect = () => new DOMRect(-312, 0, 312, 844)
+  try {
+    withComputedStyleOverrides(new Map([[sidebar, { boxShadow: 'rgba(0, 0, 0, 0.2) 0px 4px 14px 0px' }]]), () => {
+      const copy = copyViewport(new DOMRect(0, 0, 390, 844), { userAgent: 'Mozilla/5.0 AppleWebKit/605.1.15 Safari/605', platform: '', maxTouchPoints: 0 } as Navigator).html
+      assert.equal((copy.querySelector('.sidebar') as HTMLElement).style.boxShadow, 'none')
+    })
+  } finally {
+    host.remove()
+    styles.remove()
+  }
+})
+
+test('WebKit copy leaves focus-within shadows to the copied selector state', () => {
+  const styles = document.createElement('style')
+  styles.textContent = '.wk-focus-parent:focus-within{box-shadow:0 0 0 2px red}'
+  document.head.append(styles)
+  const host = document.createElement('section')
+  host.innerHTML = '<div class="wk-focus-parent"><input></div>'
+  document.body.append(host)
+  const parent = host.querySelector('.wk-focus-parent')!
+  host.querySelector('input')!.focus()
+  try {
+    withComputedStyleOverrides(new Map([[parent, { boxShadow: 'rgb(255, 0, 0) 0px 0px 0px 2px' }]]), () => {
+      const copy = copyViewport(new DOMRect(0, 0, 390, 844), { userAgent: 'Mozilla/5.0 AppleWebKit/605.1.15 Safari/605', platform: '', maxTouchPoints: 0 } as Navigator).html
+      assert.equal((copy.querySelector('.wk-focus-parent') as HTMLElement).style.boxShadow, 'none')
+      assert.equal((copy.querySelector('.wk-focus-parent') as HTMLElement).style.outline, '')
+    })
   } finally {
     host.remove()
     styles.remove()
