@@ -2286,6 +2286,18 @@ button.pane-toggle:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 
+@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .notice > button:not(.notice-action) {
+    position: relative;
+  }
+
+  .notice > button:not(.notice-action)::before {
+    content: '';
+    position: absolute;
+    inset: -9px;
+  }
+}
+
 @keyframes notice-in {
   from {
     transform: translateY(6px);
