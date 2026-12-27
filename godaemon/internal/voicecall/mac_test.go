@@ -50,6 +50,7 @@ type fakeMac struct {
 	ended  []string
 	stray  []string
 	swept  int
+	during func(step string)
 }
 
 var okChecks = map[string]string{"microphone": "ok", "audio_capture": "unknown", "blackhole": "ok", "process_tap": "ok"}
@@ -154,6 +155,12 @@ func (f *fakeMac) shell(ctx context.Context, script string) *exec.Cmd {
 	return cmd
 }
 
+func (f *fakeMac) reached(step string) {
+	if f.during != nil {
+		f.during(step)
+	}
+}
+
 func (f *fakeMac) Exec(ctx context.Context, _, script string, stdin []byte) (int, string, error) {
 	if up, _ := f.Known(""); !up {
 		return 0, "", errors.New("ssh failed")
@@ -161,6 +168,7 @@ func (f *fakeMac) Exec(ctx context.Context, _, script string, stdin []byte) (int
 	cmd := f.shell(ctx, script)
 	cmd.Stdin = bytes.NewReader(stdin)
 	out, err := cmd.Output()
+	f.reached(script)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return exit.ExitCode(), string(out), nil
@@ -173,6 +181,7 @@ func (f *fakeMac) OpenPane(context.Context, string) (string, string, error) {
 	defer f.mu.Unlock()
 	ws := fmt.Sprintf("w%d", len(f.panes)+1)
 	f.panes[ws] = nil
+	f.reached("pane")
 	return ws, ws + ":p1", nil
 }
 
@@ -188,6 +197,7 @@ func (f *fakeMac) Type(_ context.Context, _, pane, line string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.panes[strings.TrimSuffix(pane, ":p1")] = cmd
+	f.reached("type")
 	return nil
 }
 
@@ -216,6 +226,7 @@ func (f *fakeMac) Tunnel(_ context.Context, _, socket string) (MacTunnel, error)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.links++
+	f.reached("tunnel")
 	return &fakeTunnel{f: f, path: socket}, nil
 }
 
@@ -468,18 +479,155 @@ func TestWhatEndsACallOnTheMacIsNamedAndClaudeIsHungUp(t *testing.T) {
 }
 
 func TestAHangUpWhileTheMacIsStillStartingEndsAtOnce(t *testing.T) {
-	s, b, mac, f := newMac(t, fakePlan{Slow: 3000})
-	c, l := startMac(t, s)
-	time.Sleep(300 * time.Millisecond)
-	at := time.Now()
-	c.End(EndHangup, "")
-	if end := finalOf(t, l); end.Reason != EndHangup || time.Since(at) > 2*time.Second {
-		t.Errorf("%+v after %v", end, time.Since(at))
+	for name, step := range map[string]func(m *Mac) string{
+		"the helper is looked for": (*Mac).lookScript,
+		"the helper is installed":  (*Mac).installScript,
+		"the call is prepared":     func(*Mac) string { return macBeginScript },
+		"the pane opens":           func(*Mac) string { return "pane" },
+		"the tunnel opens":         func(*Mac) string { return "tunnel" },
+		"the helper starts":        func(*Mac) string { return "type" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, b, mac, f := newMac(t, fakePlan{Slow: 60000})
+			mac.Timing.Socket = time.Minute
+			at, once := step(mac), sync.Once{}
+			f.during = func(now string) {
+				if now == at {
+					once.Do(func() {
+						s.HangUp("b1")
+						time.Sleep(50 * time.Millisecond)
+					})
+				}
+			}
+			c, l := startMac(t, s)
+			if end := finalOf(t, l); end.Reason != EndHangup {
+				t.Errorf("%+v", end)
+			}
+			<-c.done
+			if len(b.sent()) != 0 || strings.Contains(f.log(), "claude") {
+				t.Errorf("the call went on: keys %v, helper %s", b.sent(), f.log())
+			}
+			f.nothingLeft(mac)
+			f.during = nil
+			f.canCallAgain(s, mac)
+		})
 	}
-	if len(b.sent()) != 0 {
-		t.Error("the call was dialled")
+}
+
+func TestAHangUpDoesNotWaitForAnEarlierCallBeingSettled(t *testing.T) {
+	s, _, mac, _ := newMac(t, fakePlan{})
+	if err := mac.record(&macRecord{Host: "mac", Owner: Owner{BotID: "b1", RunID: "r1"}}); err != nil {
+		t.Fatal(err)
+	}
+	busy, free, settled := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	mac.HangUp = func(context.Context, Owner) bool { close(busy); <-free; return false }
+	go func() { defer close(settled); mac.Recover(context.Background()) }()
+	<-busy
+	defer func() { close(free); <-settled }()
+	c, l := startMac(t, s)
+	c.End(EndHangup, "")
+	if end := finalOf(t, l); end.Reason != EndHangup {
+		t.Errorf("%+v", end)
+	}
+	<-c.done
+	if _, live := s.ActiveCall(); live {
+		t.Error("the call is still reserved")
+	}
+}
+
+func (f *fakeMac) canCallAgain(s *Service, mac *Mac) {
+	f.t.Helper()
+	for end := time.Now().Add(5 * time.Second); !mac.Recover(context.Background()); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			f.t.Fatal("never settled")
+		}
 	}
 	f.nothingLeft(mac)
+	f.plan(fakePlan{V: 1, Check: okChecks, Ready: okChecks})
+	c, l := startMac(f.t, s)
+	onTheMac(f.t, l)
+	c.End(EndHangup, "")
+	finalOf(f.t, l)
+	<-c.done
+	f.nothingLeft(mac)
+}
+
+func TestACallEndedWhileTheMacSwitchesItsMicrophoneReleasesEverything(t *testing.T) {
+	for name, fail := range map[string]string{"the switch works": "", "the switch fails": "input_busy"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, b, mac, f := newMac(t, fakePlan{Opening: 500, Fail: fail})
+			c, l := startMac(t, s)
+			for end := time.Now().Add(10 * time.Second); !strings.Contains(f.log(), "open "); time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("the helper was never asked to switch")
+				}
+			}
+			c.End(EndHangup, "")
+			if end := finalOf(t, l); end.Reason != EndHangup || len(b.sent()) != 0 {
+				t.Errorf("%+v, keys %v", end, b.sent())
+			}
+			<-c.done
+			f.canCallAgain(s, mac)
+		})
+	}
+}
+
+type noWrites struct{ net.Conn }
+
+func (noWrites) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+func TestTheHelpersGoodbyeCountsWhenWritingFailsFirst(t *testing.T) {
+	for name, act := range map[string]func(d *macDevice){
+		"a microphone frame": func(d *macDevice) { _ = d.WriteMic(make([]byte, FrameBytes)) },
+		"the stop message":   func(d *macDevice) { d.Close() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, _, mac, f := newMac(t, fakePlan{})
+			ours, helper := net.Pipe()
+			defer func() { _ = helper.Close() }()
+			tunnel, err := f.Tunnel(context.Background(), "mac", "x")
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := &macDevice{m: mac, w: &macWire{conn: noWrites{ours}}, rec: &macRecord{Host: "mac"}, tunnel: tunnel, in: newRing(), done: make(chan struct{}), stuck: make(chan struct{})}
+			go d.read()
+			sent := make(chan error, 1)
+			time.AfterFunc(50*time.Millisecond, func() {
+				sent <- (&macWire{conn: helper}).control(map[string]any{"type": "bye", "reason": "input_changed", "input": InputOther})
+			})
+			act(d)
+			if err := <-sent; err != nil {
+				t.Fatal(err)
+			}
+			<-d.done
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			if d.fault != EndMacInput || !d.bye || d.input != InputOther {
+				t.Errorf("fault %q, confirmed %v, input %q", d.fault, d.bye, d.input)
+			}
+		})
+	}
+}
+
+func TestAnotherMicrophoneChosenWhileConnectingReleasesEverything(t *testing.T) {
+	s, b, mac, f := newMac(t, fakePlan{Bye: "input_changed"})
+	s.Timing.Start = 10 * time.Second
+	enter := b.onEnter
+	b.onEnter = func(b *fakeBots) { b.line = "… Call · connecting…"; f.record(true) }
+	c, l := startMac(t, s)
+	if end := finalOf(t, l); end.Reason != EndMacInput {
+		t.Errorf("%+v", end)
+	}
+	<-c.done
+	if keys := b.sent(); !slices.Equal(keys, []string{"Enter", "ctrl+x h"}) || b.shown() {
+		t.Errorf("Claude's call stays open, keys %v", keys)
+	}
+	f.nothingLeft(mac)
+	b.set(func(b *fakeBots) { b.onEnter = enter })
+	f.canCallAgain(s, mac)
 }
 
 func TestClaudeStillRecordingIsReportedAndSettledLater(t *testing.T) {

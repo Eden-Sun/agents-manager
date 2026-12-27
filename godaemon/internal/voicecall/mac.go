@@ -41,6 +41,7 @@ const (
 	macRecordFile = "mac-call.json"
 	macTokenBytes = 32
 	macCleanup    = 10 * time.Second
+	macLockPoll   = 10 * time.Millisecond
 	macKillAfter  = 3
 	macGiveUp     = 6
 
@@ -238,7 +239,11 @@ func (m *Mac) Open(ctx context.Context, host string, owner Owner, pid int) (Devi
 	if up, _ := m.Host.Known(host); !up {
 		return nil, &Refusal{Reason: RefuseMacOffline}
 	}
-	m.mu.Lock()
+	for !m.mu.TryLock() {
+		if sleep(ctx, macLockPoll); ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
 	defer m.mu.Unlock()
 	if m.active || !m.recover(ctx) {
 		return nil, &Refusal{Reason: RefuseEnding}
@@ -253,7 +258,9 @@ func (m *Mac) Open(ctx context.Context, host string, owner Owner, pid int) (Devi
 		return nil, err
 	}
 	token := hex.EncodeToString(secret)
-	dir, err := m.run(ctx, host, "prepare", macBeginScript, []byte(token))
+	prepare, cancel := context.WithTimeout(context.WithoutCancel(ctx), macCleanup)
+	dir, err := m.run(prepare, host, "prepare", macBeginScript, []byte(token))
+	cancel()
 	if err != nil {
 		return nil, err
 	}
