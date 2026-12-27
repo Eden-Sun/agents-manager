@@ -1030,6 +1030,15 @@ func (s *Slash) CompactLocked(ctx context.Context, guard ports.BotLockGuard, bot
 		case composer.BoxEmpty:
 		}
 	}
+	if bot.Kind == "codex" {
+		screen, err := c.ReadStyled(ctx, pane, delivery.ScanSource, delivery.DeliverScanLines)
+		if err != nil {
+			return LoginOut{}, lcUp(err)
+		}
+		if reason := codexCompactBlocked(screen); reason != "" {
+			return LoginOut{}, lcConflict(reason, map[string]any{"bot_id": botID, "run_id": run.ID})
+		}
+	}
 	if err := s.MarkPaneTyped(ctx, run.ID); err != nil {
 		return LoginOut{}, lcUpstream(err.Error())
 	}
@@ -1059,6 +1068,24 @@ func (s *Slash) CompactLocked(ctx context.Context, guard ports.BotLockGuard, bot
 	}
 	slog.Info("sent /compact", "bot_id", botID, "kind", bot.Kind)
 	return LoginOut{RunID: run.ID, Kind: bot.Kind, Command: line}, nil
+}
+
+func codexCompactBlocked(screen string) string {
+	plain := composer.StripANSI(screen)
+	if delivery.CodexDialogOpen(plain) || tuiprompts.AwaitsMenuChoice(plain) {
+		return "dialog_open"
+	}
+	if delivery.CodexHasQueuedFollowup(plain) {
+		return "composer_busy"
+	}
+	switch composer.BoxStateFor("codex", screen) {
+	case composer.BoxNonEmpty:
+		return "composer_busy"
+	case composer.BoxUnready:
+		return "composer_unreadable"
+	case composer.BoxEmpty:
+	}
+	return ""
 }
 
 func (s *Slash) dropCompactTurn(ctx context.Context, tid string) {

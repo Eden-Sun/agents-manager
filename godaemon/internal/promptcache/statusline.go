@@ -192,29 +192,33 @@ func FromCodexUsage(u CodexUsage, ttlSecs *int64, nowMs int64) map[string]any {
 		expiresAt = &x
 	}
 	var hit *float64
+	var used *int64
 	if u.Input > 0 {
+		used = &u.Input
 		h := math.Round(float64(u.Cached)/float64(u.Input)*1000) / 1000
 		hit = &h
 	}
 	var pct *float64
 	var window *int64
 	if u.Window > 0 {
-		p := pct1(float64(u.Input) / float64(u.Window) * 100)
-		pct = &p
+		if used != nil {
+			p := pct1(float64(u.Input) / float64(u.Window) * 100)
+			pct = &p
+		}
 		w := u.Window
 		window = &w
 	}
 	return map[string]any{
 		"source":                 "rollout_estimate",
-		"warm":                   expiresMs == nil || nowMs < *expiresMs,
+		"warm":                   used != nil && (expiresMs == nil || nowMs < *expiresMs),
 		"expires_at":             ptrAny(expiresAt),
 		"ttl_secs":               ptrAny(ttlSecs),
-		"recache_tokens_if_cold": u.Input,
+		"recache_tokens_if_cold": ptrAny(used),
 		"hit_ratio":              ptrAny(hit),
 		"last_miss_cause":        nil,
 		"caching_observed":       u.Cached > 0,
 		"context_used_pct":       ptrAny(pct),
-		"context_used_tokens":    u.Input,
+		"context_used_tokens":    ptrAny(used),
 		"context_size":           ptrAny(window),
 	}
 }

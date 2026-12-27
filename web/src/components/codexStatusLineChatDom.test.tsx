@@ -95,12 +95,12 @@ test('Codex 沒有 context 讀數也能看到手動壓縮；忙碌時仍禁止�
   const button = document.querySelector<HTMLButtonElement>('.compact-btn')
   assert.ok(button, '沒有 context 讀數時仍應顯示壓縮')
   assert.equal(button.disabled, false)
-  assert.match(document.querySelector('.statusline-bar')?.textContent ?? '', /必快取/)
+  assert.doesNotMatch(document.querySelector('.statusline-bar')?.textContent ?? '', /必快取/)
   await act(() => useStore.setState({ runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'working' } as Run } }))
   assert.equal(button.disabled, true)
 })
 
-test('Codex 必快取的手動壓縮會呼叫既有 API 一次', async () => {
+test('Codex 的手動壓縮會呼叫既有 API 一次', async () => {
   const requests: Array<[string, string]> = []
   const original = rawTransport.request
   rawTransport.request = async (method, path) => { requests.push([method, path]); return { command: '/compact', kind: 'codex' } }
@@ -117,12 +117,12 @@ test('Codex 必快取的手動壓縮會呼叫既有 API 一次', async () => {
 test('Codex 的 rollout context 在快取欄補顯時仍有壓縮按鈕', async () => {
   useStore.setState({
     bots: [{ id: 'b1', kind: 'codex', model: 'gpt-6.1-terra' } as Bot],
-    runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle', prompt_cache: { context_used_pct: 38.1, context_used_tokens: 181000, context_size: 475000 } } as Run },
+    runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle', prompt_cache: { source: 'rollout_estimate', warm: true, expires_at: Math.round(Date.now() / 1000) + 1800, context_used_pct: 38.1, context_used_tokens: 181000, context_size: 475000 } } as Run },
   })
   await mount(<StatusLineBar botId="b1" status={{ ...status, context_used_pct: null, context_used_tokens: null, context_size: null }} text={null} />)
   const bar = document.querySelector('.statusline-bar')!
   assert.match(bar.textContent ?? '', /38\.1%/)
-  assert.match(bar.textContent ?? '', /必快取/)
+  assert.match(bar.textContent ?? '', /快取熱（約剩 \d+ 分）/)
   assert.equal(document.querySelectorAll('.compact-btn').length, 1)
   assert.equal(document.querySelector<HTMLButtonElement>('.compact-btn')!.disabled, false)
 })

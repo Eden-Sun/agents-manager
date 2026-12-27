@@ -11,6 +11,7 @@ import (
 const (
 	RemoteEvery         = 20 * time.Second
 	RemoteBackwardBytes = 8 * 1024 * 1024
+	contextFreshFor     = 5 * time.Minute
 )
 
 type RemoteRead func(ctx context.Context, offset *uint64, capBytes uint64) (ports.RemoteRollout, bool)
@@ -36,6 +37,8 @@ type entry struct {
 	remoteWideTried bool
 	limits          *RateLimits
 	limitsTaken     time.Time
+	readAt          ports.MonoTime
+	hasReadAt       bool
 }
 
 type Store struct {
@@ -104,6 +107,16 @@ func (s *Store) CodexContextPct(runID string) (float64, bool) {
 	return float64(u.Input) / float64(u.Window) * 100, true
 }
 
+func (s *Store) CodexContextTokens(runID string) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.entries[runID]
+	if e == nil || e.usage == nil || e.usage.Input <= 0 || !e.hasReadAt || s.clock.Since(e.readAt) > contextFreshFor {
+		return 0, false
+	}
+	return e.usage.Input, true
+}
+
 func applyReadingLocked(e *entry, u CodexUsage, t *CodexTotalUsage, found bool) (bool, *SyncTotals) {
 	changed := found && (e.usage == nil || *e.usage != u)
 	if found {
@@ -159,6 +172,7 @@ func (s *Store) RefreshLocal(ctx context.Context, files ports.LocalFS, runID, se
 	}
 	e.path, e.hasPath = path, true
 	e.offset = newOffset
+	e.readAt, e.hasReadAt = s.clock.MonoNow(), true
 	noteRateLimitsLocked(e, text)
 	return applyReadingLocked(e, u, t, found)
 }
@@ -202,6 +216,7 @@ func (s *Store) RefreshRemote(ctx context.Context, runID, sessionID string, read
 		return false, nil
 	}
 	e.offset = now.Next
+	e.readAt, e.hasReadAt = s.clock.MonoNow(), true
 	noteRateLimitsLocked(e, now.Text)
 	return applyReadingLocked(e, u, t, found)
 }

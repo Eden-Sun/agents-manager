@@ -10,7 +10,7 @@ export function StatusCache({ botId, status, contextAction = false }: { botId: s
   const ctx = contextFallback({ ...input, status })
   const view = cacheView(input)
   const isCodex = input.kind === 'codex'
-  if (!ctx && !view && !isCodex) return null
+  if (!ctx && !view && !(isCodex && contextAction)) return null
   return (
     <>
       {ctx || (isCodex && contextAction) ? (
@@ -19,10 +19,10 @@ export function StatusCache({ botId, status, contextAction = false }: { botId: s
           <span className="sl-v">{ctx ? <>{ctx.pct}{ctx.detail ? <span className="sl-dim"> · {ctx.detail}</span> : null}</> : '—'}{contextAction ? <CompactButton botId={botId} /> : null}</span>
         </span>
       ) : null}
-      {isCodex || view ? (
-        <span className={`sl-item${view?.state === 'api' ? ' cache-api' : ''}`} data-k={t('快取')} title={view?.approx ? t('依 codex 的 rollout 推估，實際以 API 為準') : undefined}>
-          <span className="sl-k">{isCodex ? 'codex' : t('快取')}</span>
-          <span className="sl-v">{isCodex ? t('必快取') : cacheLabel(view!)}</span>
+      {view ? (
+        <span className={`sl-item${view.state === 'api' ? ' cache-api' : ''}`} data-k={t('快取')} title={view.approx ? t('依 codex 的 rollout 推估，實際以 API 為準') : undefined}>
+          <span className="sl-k">{t('快取')}</span>
+          <span className="sl-v">{cacheLabel(view)}</span>
         </span>
       ) : null}
     </>

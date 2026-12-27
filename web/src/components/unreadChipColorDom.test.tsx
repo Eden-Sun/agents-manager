@@ -130,22 +130,22 @@ test('快取倒數在完成待看的晶片上照一般濃度畫（不再因為�
   }
 })
 
-test('codex 主力晶片底色（.cache-codex）：淺藍底在淺色與深色模式下對比足夠（中性字 ≥ 4.5、hover 字 ≥ 4.5）', () => {
-  assert.ok(cacheCss.includes('.cache-codex'), 'cacheClock.css 定義 .cache-codex')
+test('codex 主力晶片：深藍用量疊在倒數底色上（與已冷的一般底色上），淺色與深色模式字對底 ≥ 4.5', () => {
+  assert.ok(!cacheCss.includes('.cache-codex'), '淺藍特例已拿掉')
+  assert.match(blockOf(cacheCss, '.unread-chip.pinned.ctx-use {'), /--lamp-blue\) var\(--ctx-strong-pct, 12%\)/)
   for (const theme of THEMES) {
     const body = blockOf(styles, theme.header)
-    const lampBlue = hexOf(body, 'lamp-blue')
-    const bgPanel = hexOf(body, 'bg-panel')
-    const text = hexOf(body, 'text')
-    const textDim = hexOf(body, 'text-dim')
-    const alpha = 0.12 + 0.06 * 0.88
-    const effBgRgb = [0, 1, 2].map((i) => rgb(lampBlue)[i] * alpha + rgb(bgPanel)[i] * (1 - alpha))
-    const effBgLum = 0.2126 * lin(effBgRgb[0]) + 0.7152 * lin(effBgRgb[1]) + 0.0722 * lin(effBgRgb[2])
-    const textRgb = [0, 1, 2].map((i) => rgb(text)[i] * 0.55 + rgb(textDim)[i] * 0.45)
-    const textLum = 0.2126 * lin(textRgb[0]) + 0.7152 * lin(textRgb[1]) + 0.0722 * lin(textRgb[2])
-    const [hi, lo] = [effBgLum, textLum].sort((x, y) => y - x)
-    const c = (hi + 0.05) / (lo + 0.05)
-    assert.ok(c >= 4.5, `${theme.name}：codex 主力晶片字對底對比 ${c.toFixed(2)}:1 須 ≥ 4.5`)
+    const over = (top: number[], under: number[], a: number) => under.map((v, i) => top[i] * a + v * (1 - a))
+    const lumOf = (c: number[]) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+    const panel = rgb(hexOf(body, 'bg-panel'))
+    const text = over(rgb(hexOf(body, 'text')), rgb(hexOf(body, 'text-dim')), 0.55)
+    for (const hue of ['lamp-green', 'lamp-yellow', 'lamp-red', null]) {
+      const counted = hue ? over(rgb(hexOf(body, hue)), over(rgb(hexOf(body, hue)), panel, 0.1), 0.2) : panel
+      const bg = over(rgb(hexOf(body, 'lamp-blue')), counted, 0.12)
+      const [hi, lo] = [lumOf(bg), lumOf(text)].sort((x, y) => y - x)
+      const c = (hi + 0.05) / (lo + 0.05)
+      assert.ok(c >= 4.5, `${theme.name} ${hue ?? '已冷'}：${c.toFixed(2)}:1 須 ≥ 4.5`)
+    }
   }
 })
 

@@ -9,7 +9,7 @@ import (
 )
 
 func TestThresholds(t *testing.T) {
-	if KeepWarmAfterSecs != 3480 || HotCompactMinTokensClaude != 200_000 || WarmCompactMinContextPctClaude != 30 {
+	if KeepWarmAfterSecs != 3480 || HotCompactMinTokens != 200_000 || WarmCompactMinContextPctClaude != 30 {
 		t.Fatal("thresholds")
 	}
 	if p, ok := WarmCompactMinContextPct("claude"); !ok || p != 30 {
@@ -76,16 +76,15 @@ func TestDecideStep(t *testing.T) {
 }
 
 func TestDecideFrozen(t *testing.T) {
-	pct := func(v float64) *float64 { return &v }
-	if DecideFrozen(55*60, 3600, false, pct(45), 30) != StepWarmCompact {
+	if DecideFrozen(54*60, 3600, false, true) != StepWarmCompact || DecideFrozen(58*60-1, 3600, false, true) != StepWarmCompact {
 		t.Fatal("due")
 	}
 	for i, got := range []Step{
-		DecideFrozen(55*60, 3600, true, pct(45), 30),
-		DecideFrozen(55*60, 3600, false, pct(20), 30),
-		DecideFrozen(4*60, 5*60, false, pct(90), 30),
-		DecideFrozen(55*60, 3600, false, nil, 30),
-		DecideFrozen(59*60, 3600, false, pct(45), 30),
+		DecideFrozen(55*60, 3600, true, true),
+		DecideFrozen(55*60, 3600, false, false),
+		DecideFrozen(4*60, 5*60, false, true),
+		DecideFrozen(54*60-1, 3600, false, true),
+		DecideFrozen(58*60, 3600, false, true),
 	} {
 		if got != StepWait {
 			t.Errorf("case %d", i)
@@ -93,12 +92,12 @@ func TestDecideFrozen(t *testing.T) {
 	}
 }
 
-func TestOnlyAnIdlePrimaryClaudeOrAgyWithNothingPendingIsTouched(t *testing.T) {
-	if !Eligible("claude", true, "running", "idle", false, false) || !Eligible("agy", true, "running", "idle", false, false) {
+func TestOnlyAnIdlePrimaryClaudeAgyOrCodexWithNothingPendingIsTouched(t *testing.T) {
+	if !Eligible("claude", true, "running", "idle", false, false) || !Eligible("agy", true, "running", "idle", false, false) || !Eligible("codex", true, "running", "idle", false, false) {
 		t.Fatal("eligible")
 	}
 	for i, got := range []bool{
-		Eligible("codex", true, "running", "idle", false, false),
+		Eligible("codex", false, "running", "idle", false, false),
 		Eligible("grok", true, "running", "idle", false, false),
 		Eligible("agy", false, "running", "idle", false, false),
 		Eligible("claude", false, "running", "idle", false, false),

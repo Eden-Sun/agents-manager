@@ -21,10 +21,9 @@ const lastTurnTemplate = `SELECT c.bot_id, t.status, t.completed_at,
                             AND k.status IN ('in_flight','completed','completed_fallback')) AS mk,
                         (SELECT MAX(m.created_at) FROM messages m
                           WHERE m.conversation_id = c.id AND m.role = 'system' AND {note}) AS w)), '') AS kept_warm_at,
-       COALESCE((SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {manual_note}
-          AND m.created_at > t.created_at),
-         CASE WHEN t.status IN ('completed','completed_fallback') AND EXISTS(SELECT 1 FROM messages u WHERE u.turn_id = t.id AND u.role = 'user'
-           AND (trim(u.content) = '/compact' OR trim(u.content) LIKE '/compact %')) THEN t.completed_at END) AS compacted_at,
+       COALESCE(CASE WHEN t.status IN ('completed','completed_fallback') AND {compact_command} THEN t.completed_at END,
+         (SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {manual_note}
+          AND m.created_at > t.created_at)) AS compacted_at,
        (SELECT NULLIF(MAX(m.created_at), '') FROM messages m WHERE m.conversation_id = c.id AND m.role = 'system' AND {system_note}
           AND m.created_at > t.created_at) AS system_compacted_at,
        t.cache_ttl_secs AS cache_ttl_secs,
@@ -34,14 +33,20 @@ const lastTurnTemplate = `SELECT c.bot_id, t.status, t.completed_at,
                             AND (u.client_request_id IS NULL OR NOT {kw_u})) AS ur
             FROM (SELECT k.rowid AS kr, COALESCE(k.completed_at, k.created_at) AS ka FROM turns k
                    WHERE k.conversation_id = c.id AND {kw_k} AND k.status IN ('completed','completed_fallback')
-                   ORDER BY k.rowid DESC LIMIT 1))) AS keep_warm_replied_at
+                   ORDER BY k.rowid DESC LIMIT 1))) AS keep_warm_replied_at,
+       {compact_command} AS compact_command
      FROM conversations c
      JOIN turns t ON t.id = (SELECT id FROM turns WHERE conversation_id = c.id AND status != 'queued'
                               AND NOT (status = 'failed' AND delivery = 'failed')
                               AND (client_request_id IS NULL OR NOT {kw_t})
                               ORDER BY created_at DESC, rowid DESC LIMIT 1)`
 
+const compactCommandSQL = `(trim(COALESCE(t.prompt_text, '')) = '/compact' OR trim(COALESCE(t.prompt_text, '')) LIKE '/compact %'
+         OR EXISTS(SELECT 1 FROM messages u WHERE u.turn_id = t.id AND u.role = 'user'
+           AND (trim(u.content) = '/compact' OR trim(u.content) LIKE '/compact %')))`
+
 var lastTurnQuery = strings.NewReplacer(
+	"{compact_command}", compactCommandSQL,
 	"{kw_k}", db.KeepWarmCridSQL("k.client_request_id"),
 	"{kw_u}", db.KeepWarmCridSQL("u.client_request_id"),
 	"{kw_t}", db.KeepWarmCridSQL("client_request_id"),
@@ -87,8 +92,8 @@ func scanLastTurn(rows *sql.Rows) (string, LastTurn, error) {
 	var bot, status string
 	var completed, keptWarm, compacted, systemCompacted, repliedAt sql.NullString
 	var ttl sql.NullInt64
-	var skip int64
-	if err := rows.Scan(db.StrictDests(&bot, &status, &completed, &keptWarm, &compacted, &systemCompacted, &ttl, &skip, &repliedAt)...); err != nil {
+	var skip, compactCommand int64
+	if err := rows.Scan(db.StrictDests(&bot, &status, &completed, &keptWarm, &compacted, &systemCompacted, &ttl, &skip, &repliedAt, &compactCommand)...); err != nil {
 		return "", LastTurn{}, err
 	}
 	last := LastTurn{
@@ -99,6 +104,7 @@ func scanLastTurn(rows *sql.Rows) (string, LastTurn, error) {
 		KeepWarmRepliedAt: nullableString(repliedAt),
 		CompactedAt:       nullableString(compacted),
 		SystemCompactedAt: nullableString(systemCompacted),
+		CompactCommand:    compactCommand != 0,
 	}
 	if ttl.Valid {
 		v := ttl.Int64

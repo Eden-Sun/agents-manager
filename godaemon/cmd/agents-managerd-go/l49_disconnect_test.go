@@ -52,7 +52,10 @@ var l49Ops = map[string]l49Op{
 	"compact": {path: "compact", mid: "typed", sent: []string{"/compact"}, keys: []string{"enter"}},
 	"login":   {path: "login", mid: "typed", sent: []string{"/login"}, keys: []string{"enter"}},
 	"codex compact": {path: "compact", mid: "typed",
-		prep: func(t *testing.T, w *l12World) { l12Exec(t, w.core, "UPDATE bots SET kind='codex' WHERE id='b'") },
+		prep: func(t *testing.T, w *l12World) {
+			l12Exec(t, w.core, "UPDATE bots SET kind='codex' WHERE id='b'")
+			w.pane.edit(func(p *l12Pane) { p.codex = true })
+		},
 		sent: []string{"/compact"}, keys: []string{"enter"}, turns: []string{"- external in_flight ok"}},
 }
 

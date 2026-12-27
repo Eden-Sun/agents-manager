@@ -215,11 +215,9 @@ func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, run *db.Run, s
 
 func cacheWarm(bot db.Bot, lastTurns map[string]cacheclock.LastTurn, now time.Time) bool {
 	switch bot.Kind {
-	case "codex":
-		return true
-	case "claude":
+	case "claude", "codex":
 		last, ok := lastTurns[bot.ID]
-		if !ok || last.CompletedAt == nil {
+		if !ok || last.CompletedAt == nil || cacheclock.CompactedSince(last.CompletedAt, &last) {
 			return false
 		}
 		completed, ok := quota.ParseUTC(*last.CompletedAt)
