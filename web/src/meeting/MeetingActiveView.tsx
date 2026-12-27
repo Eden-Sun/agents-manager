@@ -3,7 +3,7 @@ import { useT } from '../lib/i18n'
 import { CallTalkLines } from '../components/CallTalkLines'
 import type { CallTalkLine } from '../lib/callTalk'
 import { formatRemainingTime, meetingStateLabel } from './copy'
-import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
+import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, MINIMIZE_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { leaveMeetingAction, minimizeMeetingSheet, toggleMeetingGate, updateMeetingLimit, useMeetingStore } from './store'
 import type { Meeting, MeetingCaption } from './types'
 
@@ -16,6 +16,37 @@ function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
     text: c.text,
     at: c.at,
   }))
+}
+
+type SpeakGateMode = 'off' | 'on'
+
+function SpeakGateButton({
+  mode,
+  pending,
+  disabled,
+  onToggle,
+}: {
+  mode: SpeakGateMode
+  pending: boolean
+  disabled: boolean
+  onToggle: () => void
+}) {
+  const t = useT()
+  const on = mode === 'on'
+  return (
+    <button
+      type="button"
+      className={`vc-ctrl-btn mtg-gate-btn${on ? ' on' : ''}`}
+      data-k="meeting-speak"
+      aria-pressed={on}
+      disabled={disabled || pending}
+      onClick={onToggle}
+    >
+      {on ? SPEAK_ON_ICON : SPEAK_OFF_ICON}
+      <span className="mtg-gate-title">{t('發言')}</span>
+      <span className="mtg-gate-state">{pending ? t('切換中…') : on ? t('已開啟') : t('已關閉')}</span>
+    </button>
+  )
 }
 
 export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botName: string }) {
@@ -41,18 +72,14 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const unexpectedPeople = inMeeting && meeting.participants !== null && meeting.participants !== 2
   const lines = toTalkLines(captions)
 
+  const speakMode: SpeakGateMode = speakOn ? 'on' : 'off'
+
   return (
     <div className="mtg-active">
-      <div className="vc-head">
-        <button type="button" className="mini-btn" onClick={minimizeMeetingSheet}>
-          {t('縮小')}
-        </button>
+      <div className="vc-head mtg-head-center">
         <div className="vc-head-title">
           <span className="vc-bot-name">{botName}</span>
         </div>
-        <button type="button" className="mini-btn" aria-label={t('縮小')} onClick={minimizeMeetingSheet}>
-          ✕
-        </button>
       </div>
 
       <div className="mtg-captions-wrap">
@@ -84,6 +111,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
         ) : null}
 
         <div className="mtg-status-line" role="status" aria-live="polite">
+          <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
           <span className="mtg-status-main">{meetingStateLabel(meeting.state, meeting.participants, t)}</span>
           {remaining ? <span className="mtg-status-time">{remaining}</span> : null}
           {inMeeting ? (
@@ -96,7 +124,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
               >
                 {LIMIT_OPTIONS.map((m) => (
                   <option key={m} value={m}>
-                    {t('上限 {n} 分', { n: m })}
+                    {t('{n} 分', { n: m })}
                   </option>
                 ))}
               </select>
@@ -113,7 +141,17 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             onClick={() => void leaveMeetingAction()}
           >
             {LEAVE_ICON}
-            <span>{t('離開會議')}</span>
+            <span className="mtg-ctrl-label">{t('離開會議')}</span>
+          </button>
+
+          <button
+            type="button"
+            className="vc-ctrl-btn mtg-min-btn"
+            data-k="meeting-minimize"
+            onClick={minimizeMeetingSheet}
+          >
+            {MINIMIZE_ICON}
+            <span className="mtg-ctrl-label">{t('縮小')}</span>
           </button>
 
           <button
@@ -125,22 +163,16 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             onClick={() => void toggleMeetingGate('listen')}
           >
             {listenOn ? LISTEN_ON_ICON : LISTEN_OFF_ICON}
-            <span className="mtg-gate-title">{t('聽取會議')}</span>
+            <span className="mtg-gate-title">{t('聽取')}</span>
             <span className="mtg-gate-state">{listenPending ? t('切換中…') : listenOn ? t('已開啟') : t('已關閉')}</span>
           </button>
 
-          <button
-            type="button"
-            className={`vc-ctrl-btn mtg-gate-btn${speakOn ? ' on' : ''}`}
-            data-k="meeting-speak"
-            aria-pressed={speakOn}
-            disabled={!inMeeting || speakPending}
-            onClick={() => void toggleMeetingGate('speak')}
-          >
-            {speakOn ? SPEAK_ON_ICON : SPEAK_OFF_ICON}
-            <span className="mtg-gate-title">{t('允許發言')}</span>
-            <span className="mtg-gate-state">{speakPending ? t('切換中…') : speakOn ? t('已開啟') : t('已關閉')}</span>
-          </button>
+          <SpeakGateButton
+            mode={speakMode}
+            pending={speakPending}
+            disabled={!inMeeting}
+            onToggle={() => void toggleMeetingGate('speak')}
+          />
         </div>
       </div>
     </div>

@@ -13,7 +13,7 @@ import type { JoinMeetingInput, Meeting, MeetingCaption } from './types'
 import type { TFn } from '../lib/i18n'
 
 let MeetingButton: typeof import('./MeetingAction').MeetingButton
-let MeetingHeaderMenu: typeof import('./MeetingAction').MeetingHeaderMenu
+let MeetingSwitcherItem: typeof import('./MeetingAction').MeetingSwitcherItem
 let MeetingOverlay: typeof import('./MeetingOverlay').MeetingOverlay
 
 before(async () => {
@@ -21,7 +21,7 @@ before(async () => {
   const actionMod = await import('./MeetingAction')
   const overlayMod = await import('./MeetingOverlay')
   MeetingButton = actionMod.MeetingButton
-  MeetingHeaderMenu = actionMod.MeetingHeaderMenu
+  MeetingSwitcherItem = actionMod.MeetingSwitcherItem
   MeetingOverlay = overlayMod.MeetingOverlay
 })
 
@@ -80,21 +80,21 @@ function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClien
   }
 }
 
-test('entry button and header menu only appear where a call to that bot is possible', async () => {
+test('entry button and switcher menu item only appear where a call to that bot is possible', async () => {
   seedBot('b1', 'Lead', null)
   await mount(
     <>
       <MeetingButton botId="b1" />
-      <MeetingHeaderMenu botId="b1" />
+      <MeetingSwitcherItem botId="b1" onDone={() => {}} />
     </>,
   )
   assert.equal(document.querySelector('[data-k="meeting-join"]'), null)
-  assert.equal(document.querySelector('.meeting-head-menu-btn'), null)
+  assert.equal(document.querySelector('[data-k="meeting-join-menu"]'), null)
 
   seedBot('b1', 'Lead', READY_PHONE)
   await settle()
   assert.ok(document.querySelector('[data-k="meeting-join"]'))
-  assert.ok(document.querySelector('.meeting-head-menu-btn'))
+  assert.ok(document.querySelector('[data-k="meeting-join-menu"]'))
 })
 
 test('join sheet enforces https link, clears password immediately after send, and never stores password', async () => {
@@ -203,8 +203,12 @@ test('gates start off, flip on only after server confirmation, and reload/reconn
   })
   await settle()
 
+  const leaveBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')!
+  const minBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-minimize"]')!
   const listenBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')!
   const speakBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')!
+  assert.ok(leaveBtn && minBtn && listenBtn && speakBtn, 'all 4 bottom buttons must render')
+  assert.equal(document.querySelector('.vc-head button'), null, 'in-meeting header has only the bot name')
   const noActionNote = document.querySelector('[data-k="meeting-no-action-note"]')
   assert.ok(noActionNote?.textContent?.includes('會議中 Claude 不會動手做事；交代的事會列在會後清單'))
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'false')

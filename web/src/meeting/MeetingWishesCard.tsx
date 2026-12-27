@@ -29,21 +29,11 @@ export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botN
 
   return (
     <div className="mtg-ended">
-      <div className="vc-head">
-        <span />
+      <div className="vc-head mtg-head-center">
         <div className="vc-head-title">
           <span className="vc-bot-name">{meetingStateLabel(meeting.state, null, t)}</span>
           <span className="mtg-head-sub">{botName}</span>
         </div>
-        <button
-          type="button"
-          className="mini-btn"
-          aria-label={t('關閉')}
-          disabled={busy}
-          onClick={() => void markMeetingWishesHandled()}
-        >
-          ✕
-        </button>
       </div>
 
       <div className="mtg-ended-body">

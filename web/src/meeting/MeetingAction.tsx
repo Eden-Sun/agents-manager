@@ -1,7 +1,6 @@
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { isVoiceCallLive, useVoiceCallStore } from '../store/voiceCall'
-import { HeadMoreMenu } from '../components/HeadMoreMenu'
 import { openMeetingSetup, openMeetingSheet, useMeetingStore } from './store'
 import { isMeetingLive } from './types'
 import './meeting.css'
@@ -68,23 +67,26 @@ export function MeetingButton({ botId }: { botId: string }) {
   )
 }
 
-export function MeetingHeaderMenu({ botId }: { botId: string }) {
-  const t = useT()
-  const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
+export function MeetingSwitcherItem({ botId, onDone }: { botId: string; onDone: () => void }) {
   const action = useMeetingAction(botId)
-  if (!bot || !action) return null
+  if (!action) return null
   return (
-    <HeadMoreMenu label={t('{name} 的會議操作', { name: bot.name })} triggerClassName="icon-btn head-menu-btn meeting-head-menu-btn">
+    <div className="mtg-switcher-section">
       <button
         type="button"
-        className="head-menu-item"
+        className="bot-switcher-item mtg-switcher-item"
         role="menuitem"
+        tabIndex={-1}
         data-k="meeting-join-menu"
         disabled={action.mode === 'busy' || action.mode === 'not-ready'}
-        onClick={action.run}
+        onClick={() => {
+          onDone()
+          action.run()
+        }}
       >
-        {action.label}
+        {MEETING_ICON}
+        <span className="bot-switcher-name">{action.label}</span>
       </button>
-    </HeadMoreMenu>
+    </div>
   )
 }

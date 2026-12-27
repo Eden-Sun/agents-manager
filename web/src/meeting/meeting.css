@@ -19,9 +19,24 @@
   color: var(--warn, #d97706);
 }
 
+.mtg-switcher-section {
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mtg-switcher-item {
+  width: 100%;
+  font-weight: 600;
+}
+
 .mtg-sheet {
   max-width: 460px;
   min-height: min(540px, 100%);
+}
+
+.mtg-head-center {
+  justify-content: center;
 }
 
 .mtg-head-sub {
@@ -99,6 +114,17 @@
 
 .mtg-field-mins {
   flex: 0 0 112px;
+}
+
+.mtg-field-briefing {
+  flex: 1 1 0;
+  min-height: 120px;
+}
+
+.mtg-field-briefing textarea {
+  flex: 1 1 0;
+  min-height: 96px;
+  resize: none;
 }
 
 .mtg-label {
@@ -222,12 +248,23 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   flex-wrap: nowrap;
   padding: 6px 8px;
   border-radius: 10px;
   background: var(--bg-sunken);
   border: 1px solid var(--border);
   font-size: 12.5px;
+}
+
+.mtg-status-dot {
+  flex: none;
+  font-size: 10px;
+  color: var(--text-faint);
+}
+
+.mtg-status-dot.live {
+  color: var(--lamp-green, var(--accent));
 }
 
 .mtg-status-main {
@@ -260,19 +297,26 @@
 .mtg-controls {
   display: flex;
   align-items: stretch;
-  gap: 10px;
+  gap: 8px;
 }
 
-.mtg-leave-btn {
-  flex: 0 0 auto;
-  min-width: 92px;
-  min-height: 56px;
-}
-
+.mtg-leave-btn,
+.mtg-min-btn,
 .mtg-gate-btn {
   flex: 1 1 0;
+  min-width: 0;
   min-height: 56px;
+  padding: 8px 4px;
   gap: 2px;
+}
+
+.mtg-ctrl-label,
+.mtg-gate-title {
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .mtg-gate-btn.on {
@@ -282,15 +326,12 @@
   color: var(--accent-ink, var(--accent));
 }
 
-.mtg-gate-title {
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
 .mtg-gate-state {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   opacity: 0.9;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 
 .mtg-bar-icons {
@@ -404,35 +445,23 @@
 }
 
 @media (width <= 640px) {
-  .main-head.bot-head .main-title-row .meeting-head-menu-btn {
-    width: 24px;
-    min-width: 24px;
-    height: 24px;
-    min-height: 24px;
-    padding: 0;
-    font-size: 14px;
-  }
-
   .mtg-bar .vc-bar-main {
     gap: 2px 4px;
   }
 
   .mtg-sheet {
     max-width: none;
+    padding-inline: 12px;
   }
 
   .mtg-controls {
-    gap: 8px;
-  }
-
-  .mtg-leave-btn {
-    min-width: 82px;
-    padding: 8px 10px;
+    gap: 6px;
   }
 }
 
 @media (height <= 500px) {
   .mtg-gate-btn,
+  .mtg-min-btn,
   .mtg-leave-btn {
     min-height: 56px;
   }

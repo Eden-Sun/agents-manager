@@ -46,23 +46,11 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
 
   return (
     <form className="mtg-form" onSubmit={(e) => void onSubmit(e)} noValidate>
-      <div className="vc-head">
-        <span />
+      <div className="vc-head mtg-head-center">
         <div className="vc-head-title">
           <span className="vc-bot-name">{t('加入會議')}</span>
           <span className="mtg-head-sub">{botName}</span>
         </div>
-        <button
-          type="button"
-          className="mini-btn"
-          aria-label={t('關閉')}
-          onClick={() => {
-            setPassword('')
-            minimizeMeetingSheet()
-          }}
-        >
-          ✕
-        </button>
       </div>
 
       <div className="mtg-notice" role="note">
