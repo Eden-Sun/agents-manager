@@ -16,23 +16,28 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const [password, setPassword] = useState('')
   const [minutes, setMinutes] = useState(30)
   const [briefingEdit, setBriefingEdit] = useState<string | null>(null)
-  const [linkError, setLinkError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const loadingBriefing = meeting?.bot_id === botId && meeting.state === 'briefing'
   const briefingFailed = meeting?.bot_id === botId && meeting.error?.code === 'briefing_failed'
   const serverBriefing = meeting?.bot_id === botId ? meeting.briefing : undefined
   const briefing = briefingEdit ?? serverBriefing ?? ''
+  const hasPassword = password.trim().length > 0
 
   useEffect(() => () => setPassword(''), [])
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    const trimmed = link.trim()
-    if (!isHttpsLink(trimmed)) {
-      setLinkError(t('請輸入有效的 https:// 會議連結。'))
+    if (!hasPassword) {
+      setFormError(t('會議密碼不正確或缺少密碼，請重新輸入後再試。'))
       return
     }
-    setLinkError(null)
+    const trimmed = link.trim()
+    if (!isHttpsLink(trimmed)) {
+      setFormError(t('請輸入有效的 https:// 會議連結。'))
+      return
+    }
+    setFormError(null)
     const clampedMinutes = Math.min(120, Math.max(5, Math.round(Number(minutes) || 30)))
     const pw = password
     setPassword('')
@@ -69,7 +74,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
             value={link}
             onChange={(e) => {
               setLink(e.target.value)
-              if (linkError) setLinkError(null)
+              if (formError) setFormError(null)
             }}
             required
           />
@@ -77,13 +82,17 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
 
         <div className="mtg-row-two">
           <label className="mtg-field mtg-field-grow">
-            <span className="mtg-label">{t('會議密碼（選填，不會儲存）')}</span>
+            <span className="mtg-label">{t('會議密碼（不會儲存）')}</span>
             <input
               type="password"
               name="meeting-password"
               autoComplete="off"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value)
+                if (formError) setFormError(null)
+              }}
+              required
             />
           </label>
 
@@ -136,9 +145,9 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
           </p>
         ) : null}
 
-        {linkError || localErrorCode ? (
+        {formError || localErrorCode ? (
           <div className="mtg-inline-error" role="alert">
-            <span>{linkError ?? meetingCodeMessage(localErrorCode, t, true)}</span>
+            <span>{formError ?? meetingCodeMessage(localErrorCode, t, true)}</span>
             {localErrorCode === 'meeting_wishes_open' ? (
               <button
                 type="button"
@@ -164,7 +173,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
         >
           {t('取消')}
         </button>
-        <button type="submit" className="btn primary vc-ended-btn" data-k="meeting-submit" disabled={busy}>
+        <button type="submit" className="btn primary vc-ended-btn" data-k="meeting-submit" disabled={busy || !hasPassword}>
           {busy ? t('加入中…') : t('加入')}
         </button>
       </div>

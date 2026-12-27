@@ -8,7 +8,7 @@ const dict: Dict = {
   '{name} 會議': '{name} meeting',
   'Claude 只回答，不會動手做事。目前只支援你和 Claude 兩個人。': 'Claude only answers and never takes actions. Only you and Claude are supported for now.',
   '會議連結': 'Meeting link',
-  '會議密碼（選填，不會儲存）': 'Password (optional, never stored)',
+  '會議密碼（不會儲存）': 'Password (never stored)',
   '時間上限（分）': 'Time limit (min)',
   '快速選擇時間上限': 'Quick time limit',
   '會前簡報（加入前可編輯）': 'Pre-meeting briefing (editable)',

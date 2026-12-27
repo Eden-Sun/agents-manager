@@ -1,3 +1,4 @@
+import { ApiError } from '../api/types'
 import type { MeetingApiClient } from './api'
 import type { JoinMeetingInput, Meeting, MeetingCaption, MeetingWish } from './types'
 
@@ -98,6 +99,9 @@ export const mockMeetingClient: MeetingApiClient = {
   },
 
   async join(botId, input: JoinMeetingInput) {
+    if (!input.password.trim()) {
+      throw new ApiError(400, { code: 'password_required', message: '' }, '400')
+    }
     clearTimers()
     const id = current?.bot_id === botId && (current.state === 'briefing' || current.state === 'ready') ? current.id : `mtg-${seqId++}`
     captions = []

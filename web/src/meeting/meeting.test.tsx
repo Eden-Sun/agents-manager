@@ -138,8 +138,12 @@ test('join sheet enforces https link, clears password immediately after send, an
 
   const linkInput = document.querySelector<HTMLInputElement>('input[name="meeting-link"]')!
   const pwInput = document.querySelector<HTMLInputElement>('input[name="meeting-password"]')!
+  const submitBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!
   assert.equal(pwInput.type, 'password')
   assert.equal(pwInput.autocomplete, 'off')
+  assert.equal(pwInput.required, true)
+  assert.ok(pwInput.closest('label')?.textContent?.includes('會議密碼（不會儲存）'))
+  assert.equal(submitBtn.disabled, true, 'join button stays disabled without password')
 
   handleMeetingFrame({
     type: 'meeting',
@@ -149,15 +153,21 @@ test('join sheet enforces https link, clears password immediately after send, an
   const briefArea = document.querySelector<HTMLTextAreaElement>('textarea[name="meeting-briefing"]')!
   assert.equal(briefArea.value, 'Project terms: Alpha')
 
+  await typeInto(linkInput, 'https://meet.example/room-1')
+  assert.equal(submitBtn.disabled, true, 'join button stays disabled when password is empty')
+  await typeInto(pwInput, '   ')
+  assert.equal(submitBtn.disabled, true, 'join button stays disabled for whitespace-only password')
+
   await typeInto(linkInput, 'http://insecure.example/room')
   await typeInto(pwInput, 'secret-pass-999')
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  assert.equal(submitBtn.disabled, false)
+  await click(submitBtn)
   await settle()
   assert.equal(sentJoins.length, 0)
   assert.ok(document.querySelector('.mtg-inline-error')?.textContent?.includes('https://'))
 
   await typeInto(linkInput, 'https://meet.example/room-1')
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  await click(submitBtn)
   await settle()
 
   assert.equal(sentJoins.length, 1)
