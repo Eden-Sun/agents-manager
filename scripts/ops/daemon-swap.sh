@@ -711,6 +711,11 @@ done
 [ "$SETTLED" = yes ] && log "3b self probe turn settled (check $i/$SETTLE_TRIES)"
 [ "$BUSY" = yes ] && log "自測回合等了 $SETTLE_TRIES 次還在飛，照樣去拿窗口（被拒會重試）"
 
+exec 8>>"$AGM_DIR/daemon-swap.guard" || exit 4
+"$PYTHON" -c 'import fcntl
+fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)' || { log "DEFER: another swap or recovery is active"; exit 4; }
+RECOVERY="$AGM_DIR/daemon-swap.recovery"
+rm -f "$RECOVERY" || { log "ABORT: cannot clear prior recovery record"; exit 3; }
 TOKEN=""; FENCE=""
 i=0
 while [ "$i" -lt "$WINDOW_TRIES" ]; do
@@ -879,14 +884,26 @@ for line in sys.stdin:
         print("%s (%s)" % (name, ident))' "$BEFORE_ROWS"
 }
 
+restart_old() {
+    "$PYTHON" "$SCRIPT_DIR/daemon-recovery.py" arm "$AGM_DIR" "$DB" "$OLDHASH" "$PRE_UV" "$OWNER" "$FENCE" \
+        || log "WARN: cannot arm automatic daemon recovery"
+    start "$OLD_ENGINE"
+}
+
 wait_session_after_rollback() {
     local j=0
-    while [ $j -lt 30 ]; do api /api/session && return 0; sleep 1; j=$((j + 1)); done
+    while [ $j -lt 30 ]; do
+        if api /api/session; then
+            rm -f "$RECOVERY" || log "WARN: cannot clear recovery record"
+            return 0
+        fi
+        sleep 1; j=$((j + 1))
+    done
     return 1
 }
 
 abort_with_old_daemon() {
-    start "$OLD_ENGINE"; sleep 3
+    restart_old; sleep 3
     if wait_session_after_rollback; then
         release_window "$1，沒換版" || true
         exit 5
@@ -987,7 +1004,7 @@ rollback() {
         rmdir "$AM_DATA/service-tokens" 2>/dev/null || true
         log "db left as is（schema 未升，舊 binary 可直接開；備份 ${DBB} 保留）"
         ACTIVE_ENGINE="$OLD_ENGINE"
-        start "$OLD_ENGINE"; sleep 5
+        restart_old; sleep 5
         if ! wait_session_after_rollback; then
             log "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
             write_last_attempt rollback_failed "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
@@ -1082,7 +1099,7 @@ finally:
         exit 11
     fi
     ACTIVE_ENGINE="$OLD_ENGINE"
-    start "$OLD_ENGINE"; sleep 5
+    restart_old; sleep 5
     if ! wait_session_after_rollback; then
         log "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
         write_last_attempt rollback_failed "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
@@ -1191,7 +1208,7 @@ if ! stop_daemon "$OLDPID"; then
 fi
 if [ "$BUMPED" = yes ] && ! make_db_backup; then
     log "ABORT: 升版備份失敗，把舊 daemon 起回來，不換版"
-    start "$OLD_ENGINE"; sleep 3
+    restart_old; sleep 3
     if wait_session_after_rollback; then
         release_window "升版備份失敗，已起回舊 daemon" || true
         exit 5

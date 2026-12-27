@@ -6001,6 +6001,26 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   別人的租約、讀不到狀態會擋。
   被擋的 bot 名字可以點，直接跳過去看它在忙什麼。AGM 看到 `wake:true` 的 `deploy_waiting` 要立刻轉告使用者、請使用者調度，不自己默默等（兩份 persona）；`wake:false` 的使用者在網頁 header／toast 已經看到，AGM 不必再講。
 - 自動部署的專用 checkout 來源必須等於正式 repo 的 `origin` URL；不符或讀不到就告警並停止 fetch、建置與部署。首次 clone 放在同目錄暫存目錄，成功後才移到正式 checkout 路徑；失敗時清掉暫存 clone，不留下會阻塞重試的半成品。正式路徑若已存在但不是 clone，保留原物並告警，不自動刪除。
+#### Swap exit states and unattended recovery
+
+| daemon-swap.sh exit | State on return |
+|---|---|
+| 0 | Candidate verified and built marker updated. |
+| 2 | Argument or engine error before stopping. |
+| 3 | Preflight, backup verification, authentication, probe or roster failure before stopping. Staged backups may remain. |
+| 4 | Restart window deferred, unsafe, unavailable or renewal failed. No stop. A failed release may leave a lease until expiry. |
+| 5 | Backup or space failure before stopping, or preparation/install failed after stopping and the old session responded again. |
+| 6 | Forward fix serves the candidate on the upgraded schema. Kick updates the built marker. |
+| 7 | Old binary serves again. Same-schema rollback retains the DB. Schema rollback restores the snapshot and retains the upgraded copy. |
+| 8 | Verified candidate serves but lease release failed. Takes precedence over 13 if both fail. |
+| 9 | Legacy daemon needs explicit bootstrap approval. No stop. |
+| 10 | Invalid SHA or candidate version mismatch before stopping. |
+| 11 | Missing/ambiguous PID or failed stop can leave a process running. After a stop, backup/install aborts can leave the old daemon down. Failed rollback can leave an unverified binary, upgraded DB or incomplete sidecars. Inspect the swap log before manual intervention. |
+| 12 | Old binary restored, DB retained or restored, but the old session never responded. A slow process may still exist. |
+| 13 | Verified candidate serves but the built marker failed. Kick retries the marker. |
+
+The update kick checks the local session before deployment and after 11/12. An offline daemon alone cannot distinguish a user stop. Only a swap that stopped it and failed to bring back the old session can authorize one short recovery round. A successful start or later DB activity invalidates that evidence. Recovery checks the swap guard, restart lease, daemon lock, installed binary hash and pre-swap schema before starting through daemon-start.py. It never repairs files or restores a DB. Up to three attempts use increasing waits. A failed or unsafe recovery leaves an immediate alert in daemon-update.log and daemon-update.decision.json. Deployment waits for a subsequent serving round.
+
 - 運維腳本在 `scripts/ops/`，附隔離測試（`scripts/ops/daemon-update-kick_test.sh`，假 CLI + 暫存 repo）。
 - 邊界：租約只約束走 API 與這些腳本的路徑，shell 仍可直接 kill daemon 或自己建置、替換 binary。租約讓「問過 AGM」在執行期間持續成立，不取代它。
 

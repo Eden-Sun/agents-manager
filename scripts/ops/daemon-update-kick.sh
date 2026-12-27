@@ -253,7 +253,33 @@ if ! take_lock; then
     exit 0
   fi
 fi
+daemon_serving() {
+  local code
+  code=$("${CURL_BIN:-curl}" -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${AM_PORT_SWAP:-7788}/api/session") || return 1
+  case "$code" in 2??|401) return 0 ;; *) return 1 ;; esac
+}
+check_daemon() {
+  local reason="$1" data="${AM_DATA:-${AM_DATA_DIR:-$HOME/.config/agents-manager}}" msg
+  if daemon_serving; then
+    if [ -e "$DIR/daemon-swap.recovery" ]; then
+      python3 "${SELF%/*}/daemon-recovery.py" clear "$DIR" >> "$LOG" 2>&1 || { log "Cannot clear recovery record, skipping deploy"; exit 0; }
+    fi
+    [ "$reason" != preflight ] || return 0
+    msg="$reason, daemon serving again. Inspect $DIR/daemon-swap.log"
+    alert swap_failed "$msg"
+  elif python3 "${SELF%/*}/daemon-recovery.py" recover "$DIR" "${DAEMON_DB:-$data/agents-manager.sqlite3}" "$REPO" "${AM_PORT_SWAP:-7788}" >> "$LOG" 2>&1; then
+    msg="$reason, pre-swap daemon recovered. Inspect $DIR/daemon-swap.log"
+    alert swap_recovered "$msg"
+  else
+    msg="$reason, daemon unavailable. Deployment paused. Inspect $LOG and $DIR/daemon-swap.log before manual restart"
+    log "ALERT daemon_unavailable $msg"
+    echo "$msg" >&2
+  fi
+  decide check_failed "$msg" recovery "$msg"
+  exit 0
+}
 log "== check"
+check_daemon preflight
 
 NOW=0; NOW_SHA=""
 NOW_FAILS="$DIR/daemon-update.now.fails"
@@ -554,6 +580,7 @@ log "換版 ${BUILT_SHA} → ${SHORT}"
 SWAP_RC=0
 go_selected || { log "Go swap skipped: engine selector changed"; exit 0; }
 if [ -z "${AM_DATA:-}" ] && [ -n "${AM_DATA_DIR:-}" ]; then export AM_DATA="$AM_DATA_DIR"; fi
+daemon_serving || { check_daemon before_swap; exit 0; }
 SWAP_NEWBIN="$CANDIDATE" SWAP_OLD_ENGINE="" \
   AGM_DIR="$DIR" AGM_REPO="$REPO" bash "$SWAP" --sha "$TARGET" --old "$BUILT_SHA" --old-hash "$OLDHASH" \
   --owner "$OWNER" --checkout "$DEPLOY" --engine go >> "$LOG" 2>&1 || SWAP_RC=$?
@@ -601,6 +628,9 @@ case "$SWAP_RC" in
     ROUND_FAIL="${ROUND_FAIL:-新 binary 的內嵌 sha 對不上 ${SHORT}}"
     rm -f "$BUILD_MARK"
     now_fail "rc=10"
+    ;;
+  11|12)
+    check_daemon "daemon-swap rc=$SWAP_RC ($SHORT)"
     ;;
   13)
     decide deploying "新 binary ${SHORT} 已驗證並在線，部署 sha 標記寫入失敗（kick 會修復）" "" "" "$TARGET"
