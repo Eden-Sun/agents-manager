@@ -57,3 +57,53 @@ func TestSetErrorReasonWithoutAPriorReadingAndWithAStaleFence(t *testing.T) {
 		t.Fatalf("reason must be unchanged after a stale fence, got %v", got.ErrorReason)
 	}
 }
+
+func TestLoginExpiredSurvivesPassiveReadingsUntilRealProbeSucceeds(t *testing.T) {
+	e := newTestEnv(t)
+	fence := e.hosts.fence(LocalHost)
+	q := codexQ("codex-app-server", nil)
+	q.FiveHour = wnd(20, nil)
+	q.UpdatedAt = stampIn(-2 * time.Minute)
+	if err := e.s.SetFenced(LocalHost, "codex", q, fence); err != nil {
+		t.Fatal(err)
+	}
+	if !e.s.SetErrorReason(LocalHost, "codex", ErrorReasonLoginExpired, fence) {
+		t.Fatal("SetErrorReason failed")
+	}
+
+	for _, tc := range []struct {
+		name   string
+		source string
+		used   float64
+		at     string
+	}{
+		{name: "codex statusline", source: "codex-statusline", used: 25, at: stampIn(-time.Minute)},
+		{name: "codex rollout", source: CodexRolloutSource, used: 30, at: stampIn(-30 * time.Second)},
+		{name: "claude statusline", source: "statusline", used: 35, at: stampIn(-10 * time.Second)},
+	} {
+		passive := Quota{
+			FiveHour:  wnd(tc.used, nil),
+			UpdatedAt: tc.at,
+			Source:    tc.source,
+			Host:      LocalHost,
+		}
+		if err := e.s.SetFenced(LocalHost, "codex", passive, fence); err != nil {
+			t.Fatalf("%s: SetFenced failed: %v", tc.name, err)
+		}
+		got := e.get(t, "codex")
+		if got.ErrorReason == nil || *got.ErrorReason != ErrorReasonLoginExpired {
+			t.Fatalf("%s cleared login_expired: got %v", tc.name, got.ErrorReason)
+		}
+	}
+
+	fresh := codexQ("codex-app-server", nil)
+	fresh.FiveHour = wnd(40, nil)
+	fresh.UpdatedAt = stampIn(0)
+	if err := e.s.SetFenced(LocalHost, "codex", fresh, fence); err != nil {
+		t.Fatalf("fresh probe SetFenced failed: %v", err)
+	}
+	got := e.get(t, "codex")
+	if got.ErrorReason != nil {
+		t.Fatalf("real authenticated probe must clear login_expired, got %q", *got.ErrorReason)
+	}
+}

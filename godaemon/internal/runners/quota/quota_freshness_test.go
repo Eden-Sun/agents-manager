@@ -357,3 +357,35 @@ func TestCodexTokenExpiredWithoutAPriorReadingStillExposesReason(t *testing.T) {
 		t.Fatalf("api value = %v", value["error_reason"])
 	}
 }
+
+func TestCodexStatuslineDoesNotClearLoginExpired(t *testing.T) {
+	f := newCodexFixture(t)
+	realStore := qm.NewStore(t.TempDir(), nil, museAllowHosts{}, restartCache{}, nil)
+	f.d.Store = realStore
+	fence := &qm.Fence{Host: "m4p", Generation: 1}
+	seed := qm.Quota{FiveHour: &qm.Window{UsedPct: 20}, Source: "codex-app-server", UpdatedAt: "2026-09-15T09:00:00Z"}
+	if err := realStore.SetFenced("m4p", "codex", seed, fence); err != nil {
+		t.Fatal(err)
+	}
+	f.rpcErr = errors.New("401 token_expired")
+	if ok, err := f.d.RefreshCodex(context.Background(), "m4p"); ok || err == nil {
+		t.Fatalf("expired login refresh = %v %v", ok, err)
+	}
+	f.runs = []CodexPaneRun{{RunID: "r1", PaneID: "%1"}}
+	f.screens["%1"] = codexScreen(70)
+	if wrote := f.d.RefreshFromPanes(context.Background(), "m4p"); wrote != 1 {
+		t.Fatalf("RefreshFromPanes wrote = %d, want 1", wrote)
+	}
+	q, ok := realStore.Get("m4p/codex")
+	if !ok || q.ErrorReason == nil || *q.ErrorReason != qm.ErrorReasonLoginExpired {
+		t.Fatalf("statusline reading cleared login_expired: ok=%v reason=%v", ok, q.ErrorReason)
+	}
+	f.rpcErr = nil
+	if ok, err := f.d.RefreshCodex(context.Background(), "m4p"); !ok || err != nil {
+		t.Fatalf("refresh after login = %v %v", ok, err)
+	}
+	q, ok = realStore.Get("m4p/codex")
+	if !ok || q.ErrorReason != nil {
+		t.Fatalf("real RPC reading must clear login_expired: ok=%v reason=%v", ok, q.ErrorReason)
+	}
+}

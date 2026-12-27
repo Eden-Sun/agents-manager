@@ -325,7 +325,18 @@ func sameReading(a, b Quota) bool {
 	return reflect.DeepEqual(a, b)
 }
 
+func clearsLoginExpired(source string) bool {
+	switch source {
+	case "codex-app-server", claudeUsageSource, grokUsageSource, "agy-usage", "muse-usage":
+		return true
+	}
+	return false
+}
+
 func (s *Store) inheritLocked(q *Quota, prev Quota, fresh *Quota, now time.Time) {
+	if q.ErrorReason == nil && prev.ErrorReason != nil && *prev.ErrorReason == ErrorReasonLoginExpired && !clearsLoginExpired(q.Source) {
+		q.ErrorReason = copyStr(prev.ErrorReason)
+	}
 	if q.Fable == nil && !fableDropped(q.Source, prev.Fable, fresh, now) {
 		q.Fable = prev.Fable.Clone()
 	}
