@@ -87,18 +87,26 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /api/meeting/leave":
 		v, err = s.Leave()
 	case "POST /api/meeting/wishes/handled":
-		var b struct{ ID string }
+		var b struct {
+			ID    string
+			Index json.RawMessage
+		}
 		if !decode(w, r, &b) || strings.TrimSpace(b.ID) == "" {
 			err = ErrInvalid
 			break
 		}
-		v, err = s.Handled(b.ID)
+		var index *int
+		if b.Index != nil && (json.Unmarshal(b.Index, &index) != nil || index == nil) {
+			err = ErrInvalid
+			break
+		}
+		v, err = s.Handled(b.ID, index)
 	default:
 		err = ErrInvalid
 	}
 	if err != nil {
 		status = 409
-		if err == ErrInvalid || err == ErrBriefingLong {
+		if err == ErrInvalid || err == ErrBriefingLong || err == ErrLimitPassed {
 			status = 400
 		}
 		if err == ErrUnsupported {

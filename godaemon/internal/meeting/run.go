@@ -2,6 +2,7 @@ package meeting
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -277,18 +278,12 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 	}
 	r.view.Briefing = ""
 	r.view.Wishes = wishes
+	r.expires = time.Now().UTC().Add(wishesKept)
+	if len(wishes) > 0 && s.storeWishes(r.view, r.expires) != nil {
+		slog.Warn("meeting wishes could not be stored")
+	}
 	s.publish(r)
-	time.AfterFunc(24*time.Hour, func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if r := s.current; r != nil && r.view.ID == id {
-			r.captions = nil
-			if len(r.view.Wishes) > 0 {
-				r.view.Wishes = nil
-				s.publish(r)
-			}
-		}
-	})
+	s.expire(r)
 }
 
 func (s *Service) collect(c credentials) ([]string, *Problem) {
