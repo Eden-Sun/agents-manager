@@ -7,6 +7,7 @@ var hostGroupRoutes = map[string][]string{
 		"PUT /api/kinds/{kind}/disabled",
 	},
 	"cclass": {
+		"PUT /api/settings/meeting",
 		"PUT /api/settings/time-zone",
 		"PUT /api/settings/auto-update",
 		"PUT /api/settings/external-access", "PUT /api/settings/turbo", "PUT /api/settings/dangerous-rm",

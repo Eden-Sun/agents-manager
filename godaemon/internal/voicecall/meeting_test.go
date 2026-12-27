@@ -125,3 +125,25 @@ func TestReservationAdmitsOnlyRegisteredGuestOnceAndScopesCleanup(t *testing.T) 
 	slot.Release()
 	check("home", true)
 }
+
+func TestAMeetingIsPossibleAfterACallThatDidNotEndCleanly(t *testing.T) {
+	b := newBots()
+	s, a := newService(b)
+	s.Bots = guestRegistry{s.Bots}
+	s.Audio = hostAudio{a}
+	s.doubt(Owner{BotID: "b1", RunID: "r1"})
+	slot, ok := s.ReserveMeeting()
+	if !ok {
+		t.Fatal("an unsettled call blocks every meeting")
+	}
+	defer slot.Release()
+	if !s.Settle(t.Context()) {
+		t.Fatal("not settled")
+	}
+	s.mu.Lock()
+	left := s.unsure
+	s.mu.Unlock()
+	if left != nil {
+		t.Error(left)
+	}
+}

@@ -33,7 +33,7 @@ env | sort > "$b/$kind.env"
 for a in "$@"; do printf '%s\0' "$a" >> "$b/$kind.args"; done
 pwd -P > "$b/$kind.cwd"
 if [ -f "$b/unknown" ]; then echo "error: unknown option '--restricted'" >&2; exit 1; fi
-if [ $kind = oneoff ]; then cat > "$b/oneoff.in"; echo run >> "$b/oneoff.runs"; cat "$b/answer"; exit 0; fi
+if [ $kind = oneoff ]; then cat > "$b/oneoff.in"; echo run >> "$b/oneoff.runs"; for a in "$@"; do if [ -f "$b/no-$a" ]; then cat "$b/no-$a"; exit 1; fi; done; cat "$b/answer"; exit 0; fi
 [ -f "$b/quiet" ] && exec sleep 60
 m="$HOME/.claude/projects/-fake"; mkdir -p "$m"
 [ -n "$CLAUDE_CONFIG_DIR" ] && m="$CLAUDE_CONFIG_DIR/projects/-fake" && mkdir -p "$m"

@@ -134,7 +134,7 @@ func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refus
 		mic: newRing(), speaker: newRing(), endc: make(chan ending, 1), done: make(chan struct{}),
 		view: View{Type: "state", State: StateConnecting},
 	}
-	if guests, ok := s.Bots.(interface{ IsMeetingGuest(string) bool }); !ok || !guests.IsMeetingGuest(botID) {
+	if !s.isMeetingGuest(botID) {
 		c.limit = s.Timing.Limit
 	}
 	c.trace.start = time.Now()
@@ -206,6 +206,8 @@ func (s *Service) doubt(o Owner) {
 	s.unsure = &o
 	s.mu.Unlock()
 }
+
+func (s *Service) Settle(ctx context.Context) bool { return s.settle(ctx) }
 
 func (s *Service) settle(ctx context.Context) bool {
 	s.mu.Lock()
@@ -280,6 +282,11 @@ func (s *Service) pressHangUp(ctx context.Context, botID, runID string) (shown b
 	return true, s.Bots.SendKeys(ctx, botID, runID, "ctrl+x", "h")
 }
 
+func (s *Service) isMeetingGuest(botID string) bool {
+	guests, ok := s.Bots.(interface{ IsMeetingGuest(string) bool })
+	return ok && guests.IsMeetingGuest(botID)
+}
+
 type MeetingReservation struct {
 	svc         *Service
 	cleanupHost string
@@ -290,8 +297,7 @@ func (r *MeetingReservation) admit(botID, host string) bool {
 	if r.cleanupHost != "" {
 		return host != "" && host != r.cleanupHost
 	}
-	guests, ok := r.svc.Bots.(interface{ IsMeetingGuest(string) bool })
-	if r.admitted || !ok || !guests.IsMeetingGuest(botID) {
+	if r.admitted || !r.svc.isMeetingGuest(botID) {
 		return false
 	}
 	r.admitted = true
@@ -301,7 +307,7 @@ func (r *MeetingReservation) admit(botID, host string) bool {
 func (s *Service) ReserveMeeting() (*MeetingReservation, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped || s.current != nil || s.meeting != nil || s.unsure != nil {
+	if s.stopped || s.current != nil || s.meeting != nil {
 		return nil, false
 	}
 	s.meeting = &MeetingReservation{svc: s}

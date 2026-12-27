@@ -2,6 +2,7 @@ package meetingguest
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -11,11 +12,17 @@ import (
 )
 
 const (
-	MinVersion   = "2.1.358"
-	DefaultModel = "claude-haiku-5-5"
+	MinVersion    = "2.1.358"
+	DefaultModel  = "claude-opus-5-6"
+	DefaultEffort = "low"
+	FallbackModel = "claude-sonnet-5-6"
 
 	configDirKey = "CLAUDE_CONFIG_DIR"
 )
+
+const modelMissing = `"model_not_found"`
+
+var errNoModel = errors.New("the login does not offer the model")
 
 var restrictions = []string{
 	"--restricted", "--strict-mcp-config", "--no-chrome", "--permission-mode", "dontAsk", "--tools", "",
@@ -33,6 +40,7 @@ type launch struct {
 	cwd       string
 	configDir string
 	model     string
+	effort    string
 	resume    string
 	session   string
 	version   string
@@ -43,7 +51,12 @@ func (l launch) claude(args ...string) string {
 	if l.configDir != "" {
 		out = append(out, configDirKey+"="+hosts.SHQuote(l.configDir))
 	}
-	out = append(out, "claude", "--model", hosts.SHQuote(l.model))
+	out = append(out, "claude")
+	for _, a := range [][2]string{{"--model", l.model}, {"--effort", l.effort}} {
+		if a[1] != "" {
+			out = append(out, a[0], hosts.SHQuote(a[1]))
+		}
+	}
 	for _, a := range slices.Concat(restrictions, args) {
 		out = append(out, hosts.SHQuote(a))
 	}
@@ -90,6 +103,7 @@ func readOneOff(out string) (oneOffAnswer, error) {
 			Version    string            `json:"claude_code_version"`
 			Failed     bool              `json:"is_error"`
 			Result     string            `json:"result"`
+			Error      json.RawMessage   `json:"error"`
 		}
 		if json.Unmarshal([]byte(line), &row) != nil {
 			continue
@@ -103,6 +117,8 @@ func readOneOff(out string) (oneOffAnswer, error) {
 				return got, fail(CodeCLI, fmt.Errorf("the installed Claude Code %q is older than %s", row.Version, MinVersion))
 			}
 			got.version, started = row.Version, true
+		case row.Type == "assistant" && string(row.Error) == modelMissing:
+			return got, fail(CodeStart, errNoModel)
 		case row.Type == "result":
 			if askedToLogIn(row.Result) {
 				return got, fail(CodeLogin, nil)

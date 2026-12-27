@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -18,17 +19,24 @@ type MeetingCfg struct {
 func DefaultMeetingCfg() MeetingCfg { return MeetingCfg{Name: MeetingNameDefault} }
 
 func (m *MeetingCfg) clamp() {
-	name := strings.TrimSpace(strings.Map(func(r rune) rune {
+	if m.Name = plainMeetingName(m.Name); m.Name == "" {
+		m.Name = MeetingNameDefault
+	}
+	if r := []rune(m.Name); len(r) > meetingNameMaxRunes {
+		m.Name = strings.TrimSpace(string(r[:meetingNameMaxRunes]))
+	}
+}
+
+func plainMeetingName(text string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || strings.ContainsRune("@\"“”", r) {
 			return -1
 		}
 		return r
-	}, m.Name))
-	if name == "" {
-		name = MeetingNameDefault
-	}
-	if r := []rune(name); len(r) > meetingNameMaxRunes {
-		name = strings.TrimSpace(string(r[:meetingNameMaxRunes]))
-	}
-	m.Name = name
+	}, text))
+}
+
+func ValidMeetingName(name string) bool {
+	n := utf8.RuneCountInString(name)
+	return n > 0 && n <= meetingNameMaxRunes && plainMeetingName(name) == name
 }

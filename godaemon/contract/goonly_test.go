@@ -8,6 +8,8 @@ var goOnlyRoutes = map[string]bool{
 	"POST /api/bots/{}/meeting":                     true,
 	"POST /api/bots/{id}/meeting":                   true,
 	"POST /api/meeting/gates":                       true,
+	"GET /api/settings/meeting":                     true,
+	"PUT /api/settings/meeting":                     true,
 	"POST /api/meeting/leave":                       true,
 	"POST /api/meeting/wishes/handled":              true,
 	"GET /api/settings/turbo":                       true,

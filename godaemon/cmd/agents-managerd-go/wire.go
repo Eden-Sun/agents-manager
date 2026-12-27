@@ -79,6 +79,7 @@ type core struct {
 	phone      *phoneuse.Tracker
 	callHost   *callHost
 	guests     *meetingguest.Service
+	meetings   *meetings
 	claudeLive *claudelive.Baselines
 	turbo      *turboapply.Applier
 	bgCounts   *lcaux.BackgroundCounts
