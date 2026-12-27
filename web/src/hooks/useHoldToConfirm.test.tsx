@@ -18,7 +18,7 @@ const ptr = (type: string, x = 10, y = 10, pointerId = 1) =>
 function Probe({ onConfirm }: { onConfirm: () => void }) {
   const hold = useHoldToConfirm(onConfirm)
   return (
-    <button type="button" data-holding={hold.holding} data-progress={hold.progress} {...hold.bind}>
+    <button type="button" data-holding={hold.holding} {...hold.bind}>
       {hold.showHint ? 'HINT' : 'HOLD'}
     </button>
   )
@@ -48,8 +48,7 @@ test('按滿 1 秒才掛斷，之後的 pointerup 與 click 不重複觸發', as
       btn.dispatchEvent(ptr('pointerdown'))
       await clock.advance(400)
     })
-    const mid = Number(btn.dataset.progress)
-    assert.ok(mid > 0.3 && mid < 0.6, `400ms 時進度約 0.4，實際 ${mid}`)
+    assert.equal(confirms(), 0, '400ms 還沒掛斷')
     assert.equal(btn.dataset.holding, 'true')
     await act(async () => {
       await clock.advance(600)
@@ -83,18 +82,21 @@ test('提早放開不掛斷，顯示按住提示 1.5 秒後消失', async () => 
   })
 })
 
-test('按住中移動超過 12px 取消，不掛斷也不顯示提示', async () => {
+test('按住中移動超過 24px 取消，不掛斷也不顯示提示；24px 內仍按住中', async () => {
   await withTimers(async (clock, btn, confirms) => {
     await act(async () => {
       btn.dispatchEvent(ptr('pointerdown', 10, 10))
       await clock.advance(300)
       btn.dispatchEvent(ptr('pointermove', 30, 10))
+    })
+    assert.equal(btn.dataset.holding, 'true', '移動 20px 仍在按住中（拇指滾動）')
+    await act(async () => {
+      btn.dispatchEvent(ptr('pointermove', 40, 10))
       await clock.advance(1000)
     })
     assert.equal(confirms(), 0)
     assert.equal(btn.textContent, 'HOLD')
     assert.equal(btn.dataset.holding, 'false')
-    assert.equal(btn.dataset.progress, '0')
   })
 })
 

@@ -54,8 +54,6 @@ const MINIMIZE_ICON = (
   </svg>
 )
 
-const HOLD_RING_C = 2 * Math.PI * 19
-
 function phaseGlyph(phase: VoiceCallPhase): string {
   switch (phase) {
     case 'connecting':
@@ -120,22 +118,33 @@ export function VoiceCallOverlay() {
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const minimizeBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
-  const swallowClickUntil = useRef(0)
-  const hangupByHold = useCallback(() => {
-    swallowClickUntil.current = Date.now() + 500
+  const swallowRef = useRef<{ pointerId: number | null; until: number }>({ pointerId: null, until: 0 })
+  const hangupByHold = useCallback((pointerId: number | null) => {
+    if (pointerId !== null) swallowRef.current = { pointerId, until: 0 }
     hangupVoiceCall()
   }, [])
   const sheetHangupHold = useHoldToConfirm(hangupByHold)
   const barHangupHold = useHoldToConfirm(hangupByHold)
   useEffect(() => {
+    const onLift = (e: PointerEvent) => {
+      const s = swallowRef.current
+      if (s.pointerId === null || e.pointerId !== s.pointerId) return
+      swallowRef.current = { pointerId: null, until: Date.now() + 400 }
+    }
     const swallow = (e: MouseEvent) => {
-      if (Date.now() > swallowClickUntil.current) return
-      swallowClickUntil.current = 0
+      const s = swallowRef.current
+      if (s.pointerId === null && Date.now() > s.until) return
       e.preventDefault()
       e.stopPropagation()
     }
+    window.addEventListener('pointerup', onLift, true)
+    window.addEventListener('pointercancel', onLift, true)
     window.addEventListener('click', swallow, true)
-    return () => window.removeEventListener('click', swallow, true)
+    return () => {
+      window.removeEventListener('pointerup', onLift, true)
+      window.removeEventListener('pointercancel', onLift, true)
+      window.removeEventListener('click', swallow, true)
+    }
   }, [])
   const notReadyOpen = Boolean(notReadyBot?.voiceCall && !notReadyBot.voiceCall.ready)
   useDialogFocus(sheetOpen, sheetRef, {
@@ -234,9 +243,9 @@ export function VoiceCallOverlay() {
               </button>
             ) : null}
             <button type="button" className={`vc-bar-icon-btn hangup${barHangupHold.holding ? ' holding' : ''}`} aria-label={t('掛斷通話（按住 1 秒）')} title={t('掛斷通話（按住 1 秒）')} {...barHangupHold.bind}>
-              {barHangupHold.progress > 0 ? (
+              {barHangupHold.holding ? (
                 <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
-                  <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" strokeDasharray={HOLD_RING_C} strokeDashoffset={HOLD_RING_C * (1 - barHangupHold.progress)} transform="rotate(-90 22 22)" />
+                  <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" transform="rotate(-90 22 22)" />
                 </svg>
               ) : null}
               {HANGUP_ICON}
@@ -339,9 +348,9 @@ export function VoiceCallOverlay() {
                 <>
                   <button type="button" className={`vc-ctrl-btn hangup${sheetHangupHold.holding ? ' holding' : ''}`} aria-label={t('掛斷通話（按住 1 秒）')} title={t('掛斷通話（按住 1 秒）')} {...sheetHangupHold.bind}>
                     <span className="vc-hold-icon-wrap">
-                      {sheetHangupHold.progress > 0 ? (
+                      {sheetHangupHold.holding ? (
                         <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
-                          <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" strokeDasharray={HOLD_RING_C} strokeDashoffset={HOLD_RING_C * (1 - sheetHangupHold.progress)} transform="rotate(-90 22 22)" />
+                          <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" transform="rotate(-90 22 22)" />
                         </svg>
                       ) : null}
                       {HANGUP_ICON}

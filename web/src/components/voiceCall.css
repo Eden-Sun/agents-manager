@@ -193,6 +193,24 @@
 .vc-hold-ring circle {
   stroke: var(--danger);
   stroke-linecap: round;
+  stroke-dasharray: 119.4;
+  stroke-dashoffset: 119.4;
+}
+
+.holding .vc-hold-ring circle {
+  animation: vc-hold-ring 1s linear forwards;
+}
+
+@keyframes vc-hold-ring {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holding .vc-hold-ring circle {
+    animation: none;
+  }
 }
 
 .vc-hold-bubble {

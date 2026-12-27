@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 
 const HOLD_MS = 1000
-const TICK_MS = 16
-const MOVE_CANCEL_PX = 12
+const MOVE_CANCEL_PX = 24
 const HINT_MS = 1500
 const STRAY_CLICK_WINDOW_MS = 800
 
@@ -18,41 +17,33 @@ export interface HoldToConfirmBind {
 
 export interface HoldToConfirmState {
   holding: boolean
-  progress: number
   showHint: boolean
   bind: HoldToConfirmBind
 }
 
-export function useHoldToConfirm(onConfirm: () => void): HoldToConfirmState {
+export function useHoldToConfirm(onConfirm: (pointerId: number | null) => void): HoldToConfirmState {
   const [holding, setHolding] = useState(false)
-  const [progress, setProgress] = useState(0)
   const [showHint, setShowHint] = useState(false)
   const confirmRef = useRef(onConfirm)
   confirmRef.current = onConfirm
   const activeId = useRef<number | null>(null)
   const startX = useRef(0)
   const startY = useRef(0)
-  const ticks = useRef(0)
   const doneTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const tickTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastPointerDownAt = useRef(0)
   const pendingClick = useRef(false)
 
-  const clearPressTimers = useCallback(() => {
+  const clearDoneTimer = useCallback(() => {
     if (doneTimer.current !== null) clearTimeout(doneTimer.current)
-    if (tickTimer.current !== null) clearTimeout(tickTimer.current)
     doneTimer.current = null
-    tickTimer.current = null
   }, [])
 
   const cancelPress = useCallback(() => {
     activeId.current = null
-    clearPressTimers()
-    ticks.current = 0
+    clearDoneTimer()
     setHolding(false)
-    setProgress(0)
-  }, [clearPressTimers])
+  }, [clearDoneTimer])
 
   const showHintBriefly = useCallback(() => {
     setShowHint(true)
@@ -71,11 +62,11 @@ export function useHoldToConfirm(onConfirm: () => void): HoldToConfirmState {
     return () => {
       document.removeEventListener('visibilitychange', onVis)
       activeId.current = null
-      clearPressTimers()
+      clearDoneTimer()
       if (hintTimer.current !== null) clearTimeout(hintTimer.current)
       hintTimer.current = null
     }
-  }, [cancelPress, clearPressTimers])
+  }, [cancelPress, clearDoneTimer])
 
   const onPointerDown = useCallback(
     (e: ReactPointerEvent) => {
@@ -84,40 +75,27 @@ export function useHoldToConfirm(onConfirm: () => void): HoldToConfirmState {
       activeId.current = e.pointerId
       startX.current = e.clientX
       startY.current = e.clientY
-      ticks.current = 0
       lastPointerDownAt.current = Date.now()
       pendingClick.current = true
       if (hintTimer.current !== null) clearTimeout(hintTimer.current)
       hintTimer.current = null
       setShowHint(false)
       setHolding(true)
-      setProgress(0)
       try {
         e.currentTarget.setPointerCapture(e.pointerId)
       } catch {
       }
-      const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (!reduced) {
-        const step = () => {
-          if (activeId.current === null) return
-          ticks.current += 1
-          setProgress(Math.min(1, (ticks.current * TICK_MS) / HOLD_MS))
-          tickTimer.current = setTimeout(step, TICK_MS)
-        }
-        tickTimer.current = setTimeout(step, TICK_MS)
-      }
       doneTimer.current = setTimeout(() => {
         if (activeId.current === null) return
+        const pointerId = activeId.current
         activeId.current = null
-        clearPressTimers()
-        ticks.current = 0
+        clearDoneTimer()
         setHolding(false)
-        setProgress(0)
         if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(30)
-        confirmRef.current()
+        confirmRef.current(pointerId)
       }, HOLD_MS)
     },
-    [clearPressTimers],
+    [clearDoneTimer],
   )
 
   const onPointerMove = useCallback(
@@ -154,12 +132,12 @@ export function useHoldToConfirm(onConfirm: () => void): HoldToConfirmState {
     }
     pendingClick.current = false
     if (e.detail !== 0) return
-    confirmRef.current()
+    confirmRef.current(null)
   }, [])
 
   const onContextMenu = useCallback((e: ReactMouseEvent) => {
     e.preventDefault()
   }, [])
 
-  return { holding, progress, showHint, bind: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onClick, onContextMenu } }
+  return { holding, showHint, bind: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onClick, onContextMenu } }
 }
