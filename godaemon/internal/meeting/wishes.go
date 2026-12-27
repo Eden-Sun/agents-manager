@@ -62,7 +62,7 @@ func (s *Service) loadWishes() {
 	v.WishesHandled = marks
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	r := &session{view: v.Meeting, ctx: ctx, cancel: cancel, done: make(chan struct{}), expires: v.Expires}
+	r := &session{view: v.Meeting, ctx: ctx, cancel: cancel, done: make(chan struct{}), expires: v.Expires, voice: newVoice(nameMatcher{})}
 	close(r.done)
 	s.current = r
 	s.expire(r)

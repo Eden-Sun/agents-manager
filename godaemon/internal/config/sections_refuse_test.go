@@ -20,6 +20,7 @@ func TestReadOnlySectionsStayRefusedOnWrite(t *testing.T) {
 		"panes":         func(c *config.Config) { c.Panes.CloseLogLines = 1 },
 		"ledger":        func(c *config.Config) { c.Ledger.AutoIngest = false },
 		"codex_history": func(c *config.Config) { c.CodexHistory.Enabled = false },
+		"meeting":       func(c *config.Config) { c.Meeting.Name = "x" },
 		"agy":           func(c *config.Config) { c.Agy.ContextWindowTokens = 5 },
 		"host_baseline": func(c *config.Config) { c.HostBaseline.Sync["local"] = config.HostBaselineAuto },
 		"golden":        func(c *config.Config) { c.Golden.Trace = false },

@@ -109,7 +109,7 @@ func start(t *testing.T, s *Service) {
 		t.Fatal(v, err)
 	}
 	synctest.Wait()
-	if v := s.Current(); v.State != InMeeting || v.Listen || v.Speak || v.Participants == nil || *v.Participants != 2 || v.AloneUntil != nil {
+	if v := s.Current(); v.State != InMeeting || v.Listen || v.Speak != SpeakOff || v.Participants == nil || *v.Participants != 2 || v.AloneUntil != nil {
 		t.Fatal(v)
 	}
 }
@@ -117,7 +117,7 @@ func advance(d time.Duration) { <-time.After(d); synctest.Wait() }
 func TestGatesAndLeave(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := setup(t)
-		if _, err := s.Gates(true, true); err == nil {
+		if _, err := s.Gates(true, SpeakFree); err == nil {
 			t.Fatal("opened before join")
 		}
 		if _, err := s.Prepare(t.Context(), "bot"); err != nil {
@@ -142,21 +142,20 @@ func TestGatesAndLeave(t *testing.T) {
 		}
 		check(f.fakeAudio, f.guest, 0)
 		check(f.guest, f.fakeAudio, 0)
-		if _, err := s.Gates(true, false); err != nil {
+		if _, err := s.Gates(true, SpeakOff); err != nil {
 			t.Fatal(err)
 		}
 		check(f.fakeAudio, f.guest, 0)
 		check(f.fakeAudio, f.guest, 1)
 		check(f.guest, f.fakeAudio, 0)
-		if _, err := s.Gates(false, true); err != nil {
+		if _, err := s.Gates(false, SpeakFree); err != nil {
 			t.Fatal(err)
 		}
-		check(f.guest, f.fakeAudio, 0)
 		check(f.guest, f.fakeAudio, 1)
 		check(f.fakeAudio, f.guest, 0)
 		f.captions <- Caption{Who: "claude", Text: "離開會議"}
 		f.captions <- Caption{Who: "user", Text: "Do not leave the meeting."}
-		synctest.Wait()
+		advance(2 * time.Second)
 		if s.Current().State != InMeeting || len(s.Captions(1)) != 1 {
 			t.Fatal(s.Current())
 		}
@@ -164,7 +163,7 @@ func TestGatesAndLeave(t *testing.T) {
 		f.captions <- Caption{Who: "user", Text: "Please leave the meeting!"}
 		synctest.Wait()
 		v := s.Current()
-		if v.State != Ended || !slices.Equal(v.Wishes, f.wishes) || v.Speak || f.left != v.ID || f.stopped != v.ID || f.gates != [2]bool{} {
+		if v.State != Ended || !slices.Equal(v.Wishes, f.wishes) || v.Speak != SpeakOff || f.left != v.ID || f.stopped != v.ID || f.gates != [2]bool{} {
 			t.Fatal(v)
 		}
 		if _, err := s.Handled("other", nil); err == nil {
@@ -181,7 +180,7 @@ func TestSafetyStops(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s, f := setup(t)
 				start(t, s)
-				if _, err := s.Gates(true, true); err != nil {
+				if _, err := s.Gates(true, SpeakFree); err != nil {
 					t.Fatal(err)
 				}
 				switch reason {
@@ -200,7 +199,7 @@ func TestSafetyStops(t *testing.T) {
 					f.guest.done <- errors.New(marker)
 				case "limit":
 					advance(4*time.Hour - time.Second)
-					if v := s.Current(); v.State != InMeeting || !v.Listen || !v.Speak {
+					if v := s.Current(); v.State != InMeeting || !v.Listen || v.Speak != SpeakFree {
 						t.Fatal("ended before the backstop", v)
 					}
 				case "voice":
@@ -214,7 +213,7 @@ func TestSafetyStops(t *testing.T) {
 				if v.EndReason != want[reason] {
 					t.Fatalf("got end %s", v.EndReason)
 				}
-				if v.Listen || v.Speak || v.State != Ended && v.State != Failed || f.left != v.ID || f.stopped != v.ID || f.gates != [2]bool{} {
+				if v.Listen || v.Speak != SpeakOff || v.State != Ended && v.State != Failed || f.left != v.ID || f.stopped != v.ID || f.gates != [2]bool{} {
 					t.Fatal(v)
 				}
 				if strings.Contains(strings.Join(f.events, ""), marker) {
@@ -380,22 +379,22 @@ func TestBrowserGuardOwnsGraceAndGateChanges(t *testing.T) {
 		s, f := setup(t)
 		start(t, s)
 		for _, n := range []int{1, -1, 3, 2} {
-			if _, err := s.Gates(true, true); err != nil {
+			if _, err := s.Gates(true, SpeakFree); err != nil {
 				t.Fatal(err)
 			}
 			f.update(n)
 			advance(time.Second)
 			v := s.Current()
-			if v.State != InMeeting || v.Listen || v.Speak || (v.Participants == nil) != (n < 0) {
+			if v.State != InMeeting || v.Listen || v.Speak != SpeakOff || (v.Participants == nil) != (n < 0) {
 				t.Fatal(v)
 			}
 			if n != 2 {
-				if _, err := s.Gates(true, true); err != ErrState {
+				if _, err := s.Gates(true, SpeakFree); err != ErrState {
 					t.Fatal("opened with wrong count")
 				}
 			}
 			f.update(2)
-			if s.Current().Listen || s.Current().Speak {
+			if s.Current().Listen || s.Current().Speak != SpeakOff {
 				t.Fatal("reopened after recovery")
 			}
 		}
