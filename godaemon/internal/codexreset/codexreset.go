@@ -2,10 +2,12 @@ package codexreset
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
@@ -185,15 +187,79 @@ func upcomingWindow(signal, lastReset any, now rstime.Time) *Window {
 	if raw == nil {
 		raw = field(window, "end_at")
 	}
-	target, ok := windowTime(raw)
-	if !ok || target.Compare(announcedAt) <= 0 || target.Compare(now.Add(14*24*time.Hour)) > 0 {
+	if raw != nil {
+		target, ok := windowTime(raw)
+		if !ok || target.Compare(announcedAt) <= 0 || target.Compare(now.Add(14*24*time.Hour)) > 0 {
+			return nil
+		}
+		kind := "estimate"
+		if field(window, "target_kind") == "deadline" {
+			kind = "deadline"
+		}
+		return &Window{TargetAt: target.ISOMillis(), Kind: kind}
+	}
+	return derivedWindow(signal, announcedAt, now)
+}
+
+var (
+	summaryTimePattern = regexp.MustCompile(`(?i)\bby\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s+(pst|pdt|pt)\b`)
+	summaryDayPattern  = regexp.MustCompile(`(?i)\b(today|tonight|tomorrow)\b`)
+)
+
+func derivedWindow(signal any, announcedAt, now rstime.Time) *Window {
+	summary, ok := field(signal, "summary").(string)
+	if !ok {
 		return nil
 	}
-	kind := "estimate"
-	if field(window, "target_kind") == "deadline" {
-		kind = "deadline"
+	matches := summaryTimePattern.FindAllStringSubmatch(summary, -1)
+	if len(matches) != 1 {
+		return nil
 	}
-	return &Window{TargetAt: target.ISOMillis(), Kind: kind}
+	hour, err := strconv.Atoi(matches[0][1])
+	if err != nil || hour < 1 || hour > 12 {
+		return nil
+	}
+	minute := 0
+	if matches[0][2] != "" {
+		if minute, err = strconv.Atoi(matches[0][2]); err != nil || minute > 59 {
+			return nil
+		}
+	}
+	if strings.EqualFold(matches[0][3], "am") {
+		if hour == 12 {
+			hour = 0
+		}
+	} else if hour != 12 {
+		hour += 12
+	}
+	days := map[string]bool{}
+	for _, m := range summaryDayPattern.FindAllStringSubmatch(summary, -1) {
+		days[strings.ToLower(m[1])] = true
+	}
+	if len(days) > 1 {
+		return nil
+	}
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		return nil
+	}
+	local := announcedAt.Instant.In(loc)
+	dayOffset := 0
+	if days["tomorrow"] {
+		dayOffset = 1
+	}
+	target := time.Date(local.Year(), local.Month(), local.Day()+dayOffset, hour, minute, 0, 0, loc)
+	if len(days) == 0 && !target.After(announcedAt.Instant) {
+		target = time.Date(local.Year(), local.Month(), local.Day()+1, hour, minute, 0, 0, loc)
+	}
+	if !target.After(announcedAt.Instant) || target.After(announcedAt.Instant.Add(48*time.Hour)) {
+		return nil
+	}
+	derived := rstime.Time{Instant: target}
+	if derived.Compare(now.Add(14*24*time.Hour)) > 0 {
+		return nil
+	}
+	return &Window{TargetAt: derived.ISOMillis(), Kind: "deadline"}
 }
 
 func upcomingID(signal, lastReset any) (string, error) {

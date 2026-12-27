@@ -212,3 +212,83 @@ func TestUpcomingWindow(t *testing.T) {
 		})
 	}
 }
+
+func TestDerivedWindowFromSummaryText(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		at      string
+		summary string
+		want    string
+	}{
+		{"announced example", "2026-12-27T01:21:52Z", "Tomorrow there is another one to celebrate the holidays. Lands by 4pm PST.", "2026-12-28T00:00:00.000Z"},
+		{"no day word later today", "2026-12-26T20:00:00Z", "Lands by 4pm PST", "2026-12-27T00:00:00.000Z"},
+		{"no day word already passed", "2026-12-27T01:21:52Z", "Lands by 4pm PST", "2026-12-28T00:00:00.000Z"},
+		{"tonight", "2026-12-27T01:21:52Z", "Lands by 11pm PST tonight", "2026-12-27T07:00:00.000Z"},
+		{"tonight already passed", "2026-12-27T01:21:52Z", "Lands by 4pm PST tonight", ""},
+		{"two times", "2026-12-27T01:21:52Z", "by 4pm PST today, another by 5pm PST tomorrow", ""},
+		{"no zone", "2026-12-27T01:21:52Z", "Lands by 4pm tomorrow", ""},
+		{"contradictory days", "2026-12-27T01:21:52Z", "today it lands by 4pm PST, tomorrow too", ""},
+		{"shortly after midnight there", "2026-12-27T08:05:00Z", "tomorrow by 4pm PST", "2026-12-29T00:00:00.000Z"},
+		{"utc date ahead of local date", "2026-12-27T07:40:00Z", "tomorrow by 4pm PST", "2026-12-28T00:00:00.000Z"},
+		{"dst spring forward day", "2026-03-07T20:00:00Z", "tomorrow by 4pm PDT", "2026-03-08T23:00:00.000Z"},
+		{"dst fall back day", "2026-10-31T19:00:00Z", "tomorrow by 4pm PST", "2026-11-02T00:00:00.000Z"},
+		{"minutes space and PT", "2026-12-27T01:21:52Z", "by 4:30 PM PT tomorrow", "2026-12-28T00:30:00.000Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at, err := time.Parse(time.RFC3339, tc.at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := at.Add(time.Hour)
+			f := forecastAt(now)
+			f["official_signal"] = map[string]any{"at": tc.at, "summary": tc.summary, "window": nil}
+			next, err := update(State{}, f, feedOf(now), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := next.Snapshot.UpcomingWindow
+			if tc.want == "" {
+				if got != nil {
+					t.Fatalf("window = %+v, want nil", got)
+				}
+				return
+			}
+			if got == nil || got.TargetAt != tc.want || got.Kind != "deadline" {
+				t.Fatalf("window = %+v, want %s deadline", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSourceWindowWinsOverDerivedAndNoticeIDStays(t *testing.T) {
+	now := time.Date(2026, 12, 27, 2, 0, 0, 0, time.UTC)
+	f := forecastAt(now)
+	signal := map[string]any{"at": "2026-12-27T01:21:52Z", "summary": "Tomorrow there is another one to celebrate the holidays. Lands by 4pm PST.", "window": nil}
+	f["official_signal"] = signal
+	baseline, err := update(State{}, forecastAt(now), feedOf(now), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	derived, err := update(baseline, f, feedOf(now), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := derived.Snapshot.UpcomingWindow; got == nil || got.TargetAt != "2026-12-28T00:00:00.000Z" || got.Kind != "deadline" {
+		t.Fatalf("derived window = %+v", got)
+	}
+	notice := derived.Snapshot.Notice
+	if notice == nil {
+		t.Fatal("derived window round produced no notice")
+	}
+	signal["window"] = map[string]any{"target_at": "2026-12-29T12:00:00Z"}
+	withWindow, err := update(derived, f, feedOf(now), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withWindow.Snapshot.UpcomingWindow; got == nil || got.TargetAt != "2026-12-29T12:00:00.000Z" || got.Kind != "estimate" {
+		t.Fatalf("source window = %+v, want the source target", got)
+	}
+	if got := withWindow.Snapshot.Notice; got == nil || got.ID != notice.ID {
+		t.Fatalf("notice changed when the source window arrived: %+v, want id %s", got, notice.ID)
+	}
+}
