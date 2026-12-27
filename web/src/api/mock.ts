@@ -650,6 +650,7 @@ export class MockTransport implements Transport {
     codex: {
       five_hour: { used_pct: 63, resets_at: inHours(3.2) },
       seven_day: { used_pct: 88, resets_at: inHours(41) },
+      week_ratio: { value: 6.5, low: 6.2, high: 6.8, at: now() },
       reset_credits: {
         available: 2,
         title: 'Full reset (Weekly + 5 hr)',
@@ -676,6 +677,8 @@ export class MockTransport implements Transport {
       seven_day: { used_pct: 82, resets_at: inHours(44) },
       claude_gpt_five_hour: { used_pct: 12, resets_at: inHours(4) },
       claude_gpt_weekly: { used_pct: 92, resets_at: inHours(12) },
+      week_ratio: { value: 4, low: 3.9, high: 4.1, at: now() },
+      claude_gpt_week_ratio: { value: 5.2, low: 4.9, high: 5.6, at: now() },
       plan: 'Pro',
       updated_at: now(),
       host: 'local',

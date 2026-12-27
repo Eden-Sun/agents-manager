@@ -2,6 +2,7 @@ import { useDismiss } from '../lib/useDismiss'
 import { AGY_DEFAULT_IDENTITY, quotaIdentityLabel } from '../lib/defaultIdentity'
 import { fmtDateTime } from '../lib/userTime'
 import { CodexResetHint } from './CodexResetHint'
+import { QuotaRowFoot } from './QuotaWeekRatio'
 import { leftFill, leftPct, leftText } from '../lib/quotaLeft'
 import { claudeGptPool, type ClaudeGptPool, type PoolTag, type PoolWindow } from '../lib/claudeGptPool'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -1417,7 +1418,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
         </>
         )
       )}
-      {hasReadings && rowAgeText ? <span className="quota-row-age">{t('{age}前更新', { age: rowAgeText })}</span> : null}
+      {hasReadings && rowAgeText ? <QuotaRowFoot quota={q} pools={pool !== null} ageText={t('{age}前更新', { age: rowAgeText })} /> : null}
       {}
       {loggedOut && !loginExpired && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
         <>
