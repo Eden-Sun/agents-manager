@@ -572,6 +572,39 @@ func TestRemoteRestoreDoesNotFollowASymlinkedParentOutsideTheInstance(t *testing
 	}
 }
 
+func TestARootRemoteHomeIsRefused(t *testing.T) {
+	sh := &shell{}
+	for _, rootHome := range []string{"/", "//", "///", "/.", "/./", "/.."} {
+		dir := t.TempDir()
+		rel := strings.TrimPrefix(dir, "/")
+		entry := dir + "/bots-trash/b1.1/keep.txt"
+		write(t, entry, "mine")
+
+		idsOut, err := sh.Exec(context.Background(), ports.HostFence{}, idsScript(rootHome, rel), nil)
+		if err != nil || strings.TrimSpace(idsOut.Stdout) != "AM_IDS_END" {
+			t.Fatalf("ids rootHome=%q: out=%+v err=%v", rootHome, idsOut, err)
+		}
+
+		gcOut, err := sh.Exec(context.Background(), ports.HostFence{}, gcScript(rootHome, rel, nowMS, 0, []string{"b1"}), nil)
+		if err != nil || strings.TrimSpace(gcOut.Stdout) != "AM_TRASH_GC 0 0" || !exists(entry) {
+			t.Fatalf("gc rootHome=%q: out=%+v err=%v exists=%v", rootHome, gcOut, err, exists(entry))
+		}
+
+		dst := dir + "/bots/b1"
+		resOut, err := sh.Exec(context.Background(), ports.HostFence{}, restoreScript(rootHome, rel, "b1", dst), nil)
+		if err != nil || strings.TrimSpace(resOut.Stdout) != "AM_NONE" || !exists(entry) || exists(dst) {
+			t.Fatalf("restore rootHome=%q: out=%+v err=%v", rootHome, resOut, err)
+		}
+
+		newTrash := dir + "/created-trash"
+		guardOnly := "T=" + hosts.SHQuote(rootHome+"/"+strings.TrimPrefix(newTrash, "/")) + "\n" + trashRootGuard(rootHome, "printf 'AM_UNTRUSTED\\n'", true)
+		gOut, err := sh.Exec(context.Background(), ports.HostFence{}, guardOnly, nil)
+		if err != nil || !strings.Contains(gOut.Stdout, "AM_UNTRUSTED") || exists(newTrash) {
+			t.Fatalf("guard create rootHome=%q: out=%+v err=%v created=%v", rootHome, gOut, err, exists(newTrash))
+		}
+	}
+}
+
 func TestARemoteEntryWhoseNameHasSpacesIsNeverEvictedForSize(t *testing.T) {
 	b := remote(t, "trashbox-space")
 	spaced := filepath.Join(b.trash, fmt.Sprintf("has space.%d", nowMS-9000))
