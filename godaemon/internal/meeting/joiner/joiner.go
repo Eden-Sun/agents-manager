@@ -4,8 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/entry"
 )
@@ -73,9 +75,22 @@ func failure(code, detail string) *Error {
 	return &Error{Code: code, Message: m}
 }
 
+type JoinTiming struct {
+	Prepared                                                               bool
+	Browser, Tab, Load, Form, Consent, Join, FirstCount, AloneGrace, Total time.Duration
+}
+
+func (j *Joiner) Timing() JoinTiming {
+	if s := j.current(); s != nil {
+		return s.times
+	}
+	return JoinTiming{}
+}
+
 type Config struct {
 	Dir    string
 	Chrome string
+	Name   func() string
 }
 
 type timing struct {
@@ -96,6 +111,9 @@ type Joiner struct {
 	timing  timing
 	extra   []string
 	slot    sync.Mutex
+	warmMu  sync.Mutex
+	warm    *session
+	expiry  *time.Timer
 
 	mu  sync.Mutex
 	id  string
@@ -134,13 +152,67 @@ func (j *Joiner) chrome() (string, bool) {
 	return findChrome(home)
 }
 
-func (j *Joiner) open(ctx context.Context, link, password string) (*session, error) {
-	if !entry.Link(link) {
-		return nil, failure(CodeBadLink, "")
+func (j *Joiner) participant() string {
+	if j.cfg.Name == nil {
+		return guestName
 	}
-	if !entry.Password(password) {
-		return nil, failure(CodeBadPassword, "")
+	name := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Quotation_Mark, unicode.Zl, unicode.Zp) || r == '`' {
+			return -1
+		}
+		return r
+	}, j.cfg.Name()))
+	if name == "" {
+		return guestName
 	}
+	const suffix = " (AI)"
+	runes := []rune(name)
+	return strings.TrimSpace(string(runes[:min(len(runes), 40-len(suffix))])) + suffix
+}
+
+func (j *Joiner) Prepare(ctx context.Context) error {
+	return j.prepare(ctx, 5*time.Minute)
+}
+
+func (j *Joiner) prepare(ctx context.Context, ttl time.Duration) error {
+	j.warmMu.Lock()
+	defer j.warmMu.Unlock()
+	if ctx.Err() != nil {
+		return failure(CodeCancelled, "")
+	}
+	if j.warm != nil {
+		return nil
+	}
+	s, err := j.start(ctx)
+	if err != nil {
+		return err
+	}
+	j.warm = s
+	j.expiry = time.AfterFunc(ttl, func() { j.discard(s) })
+	return nil
+}
+
+func (j *Joiner) Discard() { j.discard(nil) }
+
+func (j *Joiner) discard(expected *session) {
+	j.warmMu.Lock()
+	defer j.warmMu.Unlock()
+	if j.warm != nil && (expected == nil || j.warm == expected) {
+		j.takeLocked().Leave()
+	}
+}
+
+func (j *Joiner) takeLocked() *session {
+	s := j.warm
+	if s != nil {
+		j.expiry.Stop()
+		j.warm, j.expiry = nil, nil
+	}
+	return s
+}
+
+func (j *Joiner) start(ctx context.Context) (*session, error) {
+	start := time.Now()
 	chrome, ok := j.chrome()
 	if !ok {
 		return nil, failure(CodeNoBrowser, "")
@@ -170,7 +242,35 @@ func (j *Joiner) open(ctx context.Context, link, password string) (*session, err
 		return nil, failure(code, "")
 	}
 	s.watch(b)
-	if fail := s.join(ctx, link, password, guestName); fail != nil {
+	s.times.Browser = time.Since(start)
+	return s, nil
+}
+
+func (j *Joiner) open(ctx context.Context, link, password string) (*session, error) {
+	start := time.Now()
+	if !entry.Link(link) {
+		return nil, failure(CodeBadLink, "")
+	}
+	if !entry.Password(password) {
+		return nil, failure(CodeBadPassword, "")
+	}
+	j.warmMu.Lock()
+	if ctx.Err() != nil {
+		j.warmMu.Unlock()
+		return nil, failure(CodeCancelled, "")
+	}
+	s := j.takeLocked()
+	j.warmMu.Unlock()
+	if s == nil {
+		var err error
+		s, err = j.start(ctx)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		s.times.Prepared = true
+	}
+	if fail := s.join(ctx, link, password, j.participant()); fail != nil {
 		if ctx.Err() != nil {
 			fail = failure(CodeCancelled, "")
 		}
@@ -181,6 +281,7 @@ func (j *Joiner) open(ctx context.Context, link, password string) (*session, err
 		}
 		return nil, fail
 	}
-	slog.Info("meeting: joined", "pid", b.record.PID)
+	s.times.Total = time.Since(start)
+	slog.Info("meeting: joined", "timing", s.times)
 	return s, nil
 }

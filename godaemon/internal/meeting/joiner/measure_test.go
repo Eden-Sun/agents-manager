@@ -5,6 +5,8 @@ package joiner
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"flag"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -66,4 +68,28 @@ func TestMeasureTheBrowserInALoopback(t *testing.T) {
 	if l := r.heardByOther(660, 300); l < 0.2 {
 		t.Errorf("speech at the end: %f", l)
 	}
+}
+
+var prepared = flag.Bool("prepared", false, "prepare the browser before joining")
+
+func TestMeasureEmptyJoin(t *testing.T) {
+	r := newRoom(t)
+	r.solo, r.people = true, 1
+	j := newJoiner(t)
+	ctx := context.Background()
+	if *prepared {
+		if err := j.Prepare(ctx); err != nil {
+			t.Fatal(err)
+		}
+		defer j.Discard()
+	}
+	if err := j.Join(ctx, "test", r.link(""), testPassword); err != nil {
+		t.Fatal(err)
+	}
+	defer j.Leave(ctx, "test")
+	m := j.Timing()
+	if m.FirstCount <= 0 || m.AloneGrace < defaultTiming.grace || j.State().Participants != 1 {
+		t.Fatal(m)
+	}
+	t.Logf("ms %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f", m.Browser.Seconds()*1000, m.Tab.Seconds()*1000, m.Load.Seconds()*1000, m.Form.Seconds()*1000, m.Consent.Seconds()*1000, m.Join.Seconds()*1000, m.FirstCount.Seconds()*1000, m.AloneGrace.Seconds()*1000, m.Total.Seconds()*1000)
 }

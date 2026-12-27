@@ -109,18 +109,20 @@ func TestAWrongNumberOfParticipantsClosesTheGatesAndLeaves(t *testing.T) {
 		{"page hangs", CodeCountUnread, map[string]any{"hang": 20000}, 2500 * time.Millisecond},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := newRoom(t)
-			s := joined(t, r, newJoiner(t))
-			gates(t, s, true, true)
-			r.send("meet", c.message)
-			t.Log("gates closed after", shutWithin(t, s, c.shut))
-			if err := s.SetGates(context.Background(), true, false); !errors.Is(err, ErrNotReady) && !errors.Is(err, ErrEnded) {
-				t.Errorf("a gate opened again: %v", err)
-			}
-			ended(t, s, 15*time.Second, c.reason)
-			if c.name != "page hangs" && r.leftAt().IsZero() {
-				t.Error("the leave button was not pressed")
-			}
+			bothStarts(t, func(t *testing.T, j *Joiner) {
+				r := newRoom(t)
+				s := joined(t, r, j)
+				gates(t, s, true, true)
+				r.send("meet", c.message)
+				t.Log("gates closed after", shutWithin(t, s, c.shut))
+				if err := s.SetGates(context.Background(), true, false); !errors.Is(err, ErrNotReady) && !errors.Is(err, ErrEnded) {
+					t.Errorf("a gate opened again: %v", err)
+				}
+				ended(t, s, 15*time.Second, c.reason)
+				if c.name != "page hangs" && r.leftAt().IsZero() {
+					t.Error("the leave button was not pressed")
+				}
+			})
 		})
 	}
 }
@@ -149,8 +151,11 @@ func TestAReloadEndsTheSession(t *testing.T) {
 }
 
 func TestALostParticipantClosesTheGatesEvenWhileTheCountStaysTwo(t *testing.T) {
+	bothStarts(t, checkLostConnection)
+}
+
+func checkLostConnection(t *testing.T, j *Joiner) {
 	r := newRoom(t)
-	j := newJoiner(t)
 	j.timing.relink = 3 * time.Second
 	s := joined(t, r, j)
 	gates(t, s, true, true)
@@ -309,12 +314,16 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 }
 
 func TestThePageGetsNothingButTheSyntheticMicrophone(t *testing.T) {
+	bothStarts(t, checkBrowserPrivacy)
+}
+
+func checkBrowserPrivacy(t *testing.T, j *Joiner) {
 	var logs bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(old)
 	r := newRoom(t)
-	s := joined(t, r, newJoiner(t))
+	s := joined(t, r, j)
 	for _, c := range [][2]string{
 		{`navigator.mediaDevices.getUserMedia({video:true}).then(()=>'open',e=>e.name)`, "NotAllowedError"},
 		{`navigator.mediaDevices.getUserMedia({audio:true,video:true}).then(()=>'open',e=>e.name)`, "NotAllowedError"},
