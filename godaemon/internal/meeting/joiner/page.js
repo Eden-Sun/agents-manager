@@ -20,7 +20,7 @@ for(let k=0;k<d.length;k++){if(!this.q.length){this.go=false;break}d[k]=this.q[0
 registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
 
   let listen = 0, speak = 0, cap, play, dest, mix, asked = 0, last = performance.now(), expired = false;
-  let met = false, alone = null, back = null;
+  let company = false, alone = null, back = null;
   const mine = [], pcs = [], heard = new WeakSet(), keep = [];
   const ctx = new AudioContext({ sampleRate: 24000, latencyHint: 'interactive' });
   const ready = (async () => {
@@ -137,8 +137,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const goodbye = () => { quit(); expired = true; setTimeout(drop, 500) };
   const check = () => {
     const n = people(), now = performance.now();
-    if (n === 2) met = true;
-    if (expired || !met) return n;
+    if (expired) return n;
     if (n === 1) {
       if (alone === null) alone = now;
       back = null;
@@ -146,9 +145,11 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       if (now - alone >= p.alone) { send('alone'); goodbye() }
     } else if (alone !== null) {
       if (n < 1) back = null;
+      else if (!company && now - alone < p.back) alone = back = null;
       else if (back === null) back = now;
       else if (now - back >= p.back) alone = back = null;
     }
+    if (alone === null && n === 2) company = true;
     return alone !== null && n === 2 ? 1 : n;
   };
 

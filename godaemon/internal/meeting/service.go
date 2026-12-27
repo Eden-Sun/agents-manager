@@ -51,6 +51,7 @@ type Meeting struct {
 	Listen        bool       `json:"listen"`
 	Speak         string     `json:"speak"`
 	Name          string     `json:"name"`
+	Met           bool       `json:"met"`
 	JoinedAt      *time.Time `json:"joined_at"`
 	AloneUntil    *time.Time `json:"alone_until"`
 	Briefing      string     `json:"briefing,omitempty"`

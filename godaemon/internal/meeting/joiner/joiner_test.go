@@ -257,7 +257,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 		{"wrong password", "", "000000", CodeRefused, "password", 2},
 		{"missing button", "nojoin", testPassword, CodeFormChanged, "join button", 2},
 		{"three already", "", testPassword, CodeOthers, "", 3},
-		{"alone", "", testPassword, CodeAlone, "", 1},
+		{"nobody counted", "", testPassword, CodeAlone, "", 0},
 		{"no count", "", testPassword, CodeCountUnread, "", -1},
 		{"no media", "", testPassword, CodeNoAudio, "", 2},
 	} {

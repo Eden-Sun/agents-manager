@@ -66,6 +66,9 @@ func (s *Service) fail(r *session, err error) {
 		switch reason {
 		case "participant_left":
 			reason, p = "user_left", nil
+			if !r.view.Met {
+				reason = "nobody_came"
+			}
 		case "other_joined":
 			p = nil
 		case "left":

@@ -64,6 +64,45 @@ func TestAloneKeepsTheMeetingWithClosedGates(t *testing.T) {
 	})
 }
 
+func TestAnEmptyMeetingIsJoinedAndWaits(t *testing.T) {
+	for _, came := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			s, f := setup(t)
+			f.count.Store(1)
+			f.alone = time.Now().Add(10 * time.Minute)
+			if _, err := s.Start(t.Context(), "bot", testLink, marker, "terms"); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			v := s.Current()
+			if v.State != InMeeting || *v.Participants != 1 || v.AloneUntil == nil || !v.AloneUntil.Equal(f.alone) || v.JoinedAt == nil || v.Met || v.Listen || v.Speak != SpeakOff {
+				t.Fatal(v)
+			}
+			if _, err := s.Gates(true, SpeakCalled); err != ErrState {
+				t.Fatal(err)
+			}
+			want := "nobody_came"
+			if came {
+				want = "user_left"
+				f.alone = time.Time{}
+				f.update(2)
+				if v := s.Current(); !v.Met || v.AloneUntil != nil || v.Listen || v.Speak != SpeakOff {
+					t.Fatal(v)
+				}
+				leftAlone(t, s, f)
+				if !s.Current().Met {
+					t.Fatal("forgot that somebody was there")
+				}
+			}
+			f.done <- codedError{"participant_left"}
+			synctest.Wait()
+			if v := s.Current(); v.State != Ended || v.EndReason != want || v.Error != nil || v.AloneUntil != nil {
+				t.Fatal(v)
+			}
+		})
+	}
+}
+
 func TestLeavingWhileAlone(t *testing.T) {
 	for want, end := range map[string]func(*Service, *fake){
 		"left_by_user":  func(s *Service, _ *fake) { _, _ = s.Leave() },

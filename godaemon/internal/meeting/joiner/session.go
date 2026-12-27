@@ -598,7 +598,7 @@ func (s *session) join(ctx context.Context, link, password, name string) *Error 
 func (s *session) admitted(ctx context.Context) *Error {
 	t := s.j.timing
 	var last pageState
-	var formSince time.Time
+	var formSince, aloneSince time.Time
 	code := ""
 	s.until(ctx, t.joined, func() bool {
 		p, err := s.beat()
@@ -606,15 +606,22 @@ func (s *session) admitted(ctx context.Context) *Error {
 			p.People = unreadable
 		}
 		last = p
+		alone := err == nil && p.People == 1 && p.Alone >= 0 && !p.Form && !p.Dropped
+		if !alone {
+			aloneSince = time.Time{}
+		} else if aloneSince.IsZero() {
+			aloneSince = time.Now()
+		}
 		switch {
 		case p.Expired:
 			code = CodeWatchdog
 		case p.People > 2:
 			code = CodeOthers
-		case p.People == 2 && p.Linked && p.Asked > 0:
+		case p.People == 2 && p.Linked && p.Asked > 0, alone && time.Since(aloneSince) >= t.grace:
 			s.mu.Lock()
 			if s.reason == "" {
-				s.joined, s.people, s.linked = true, 2, true
+				s.joined, s.people, s.linked = true, p.People, p.Linked
+				s.aloneFor(p.Alone)
 				s.publish()
 			}
 			s.mu.Unlock()

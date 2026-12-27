@@ -28,12 +28,17 @@ func company(t *testing.T, s *session) {
 func aloneRoom(t *testing.T, alone time.Duration, change ...func(*timing)) (*room, *session) {
 	t.Helper()
 	r := newRoom(t)
+	return r, enter(t, r, alone, change...)
+}
+
+func enter(t *testing.T, r *room, alone time.Duration, change ...func(*timing)) *session {
+	t.Helper()
 	j := newJoiner(t)
 	j.timing.alone = alone
 	for _, f := range change {
 		f(&j.timing)
 	}
-	return r, joined(t, r, j)
+	return joined(t, r, j)
 }
 
 func TestAloneStaysWithClosedGatesAndLeavesAtTheDeadline(t *testing.T) {
@@ -189,5 +194,91 @@ func TestTheShippedDeadlineIsTenMinutesInThePage(t *testing.T) {
 	}
 	if script := j.profile.script(j.timing); !strings.Contains(script, `"silence":5000,"alone":600000,"back":2000}`) {
 		t.Error(script[len(script)-200:])
+	}
+}
+
+func empty(t *testing.T, alone time.Duration) (*room, *session, time.Time) {
+	t.Helper()
+	r := newRoom(t)
+	r.solo, r.people = true, 1
+	at := time.Now()
+	s := enter(t, r, alone)
+	return r, s, at
+}
+
+func TestAnEmptyMeetingIsJoinedAndLeftAtTheDeadline(t *testing.T) {
+	r, s, at := empty(t, 7*time.Second)
+	until := aloneAt(t, s)
+	if d := until.Sub(at); d < 7*time.Second || d > 11*time.Second {
+		t.Errorf("alone until %v after the start", d)
+	}
+	if err := s.SetGates(context.Background(), true, true); !errors.Is(err, ErrNotReady) {
+		t.Error(err)
+	}
+	ended(t, s, 9*time.Second, CodeAlone)
+	if d := r.leftAt().Sub(until).Abs(); d > time.Second {
+		t.Errorf("left %v away from the deadline", d)
+	}
+}
+
+func TestSomebodyComesToAnEmptyMeeting(t *testing.T) {
+	r, s, _ := empty(t, time.Minute)
+	aloneAt(t, s)
+	if err := r.other.eval("start()", nil); err != nil {
+		t.Fatal(err)
+	}
+	people(r, 2)
+	company(t, s)
+	talk(t, s).freq.Store(660)
+	time.Sleep(500 * time.Millisecond)
+	if l := r.heardByOther(660, 300); l > 0.001 {
+		t.Errorf("heard before a gate was opened: %f", l)
+	}
+	waitFor(t, 5*time.Second, "open gates", func() bool { return s.SetGates(context.Background(), true, true) == nil })
+	waitFor(t, 5*time.Second, "speech at the participant", func() bool { return r.heardByOther(660, 300) > 0.2 })
+	people(r, 3)
+	ended(t, s, 6*time.Second, CodeOthers)
+}
+
+func TestTheCountWhileLoading(t *testing.T) {
+	for name, c := range map[string]struct {
+		first, then int
+		solo        bool
+	}{
+		"one, then two":        {1, 2, false},
+		"unreadable, then two": {-1, 2, false},
+		"unreadable, then one": {-1, 1, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRoom(t)
+			r.people, r.solo = c.first, c.solo
+			came := make(chan time.Time, 1)
+			go func() {
+				for {
+					r.mu.Lock()
+					in := len(r.entered) > 0
+					r.mu.Unlock()
+					if in {
+						break
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+				time.Sleep(time.Second)
+				came <- time.Now()
+				people(r, c.then)
+			}()
+			s := enter(t, r, time.Minute)
+			at := <-came
+			if c.then == 2 {
+				if st := s.State(); st != (State{Participants: 2}) {
+					t.Fatalf("%+v", st)
+				}
+				gates(t, s, true, true)
+				return
+			}
+			if d := aloneAt(t, s).Sub(at); d < 59*time.Second || d > 62*time.Second {
+				t.Errorf("alone until %v after the count was there", d)
+			}
+		})
 	}
 }
