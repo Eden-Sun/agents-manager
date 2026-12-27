@@ -11,7 +11,8 @@ import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } fro
 import { cancelTranscription, startTranscription } from './voiceJob'
 import { BigButtonSlot, type BigButtonSlotProps } from './BigButtonSlot'
 import { ChatPanel } from './ChatPanel'
-import { FIELD_MIN_COLD, rowIsTight } from '../hooks/usePhoneComposer'
+import { resetMeetingStoreForTest, useMeetingStore } from '../meeting/store'
+import { FIELD_MIN_COLD, FIELD_MIN_WITH_MEETING, rowIsTight } from '../hooks/usePhoneComposer'
 
 const transport = rawTransport as Transport
 const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, fetch: globalThis.fetch, upload: transport.upload }
@@ -71,6 +72,7 @@ afterEach(async () => {
   cancelTranscription()
   await unmountAll()
   resetVoiceCallForTest()
+  resetMeetingStoreForTest()
   resetMicLockForTest()
   resetStoreForTest()
   window.matchMedia = realMatchMedia
@@ -146,11 +148,11 @@ const prompts = (r: FakeRequest[]) => r.filter((x) => x.method === 'POST' && /pr
 const working = (on: boolean) => act(async () => useStore.setState({ runs: { b1: run('b1', on), b2: run('b2', false) }, turns: { b1: turns(on) } } as never))
 const snap = { botId: 'b1', key: 'bot:b1' as const, text: '', start: 0, end: 0 }
 
-test('閒置：一行；順序是輸入框、附件、麥克風、大鈕；滿 1 秒的電話才會撥出', async () => {
+test('閒置：一行；順序是輸入框、會議、附件、麥克風、大鈕；滿 1 秒的電話才會撥出', async () => {
   await open()
   assert.equal(layout(), 'one')
-  const order = [...card().querySelectorAll('textarea, button')].map((e) => e.className.split(' ').find((c) => /attach|voice-btn|call-btn/.test(c)) ?? e.tagName)
-  assert.deepEqual(order, ['TEXTAREA', 'attach-pick', 'voice-btn', 'call-btn'])
+  const order = [...card().querySelectorAll('textarea, button')].map((e) => e.className.split(' ').find((c) => /attach|voice-btn|call-btn|meeting/.test(c)) ?? e.tagName)
+  assert.deepEqual(order, ['TEXTAREA', 'meeting-trigger', 'attach-pick', 'voice-btn', 'call-btn'])
   assert.ok(isCall())
   assert.equal(big().getAttribute('aria-label'), '語音通話')
   assert.equal(big().getAttribute('aria-disabled'), 'true')
@@ -435,7 +437,7 @@ test('冷快取 chip：放得下就一行；被截短的字照完整寬度算，
   for (const [chipText, want] of [[0, 'one'], [60, 'two']] as const) {
     const restore = sizes(390, chipText)
     try {
-      await open({ cold: true })
+      await open({ cold: true, voiceCall: null })
       assert.ok(q('.composer-cost-chip'))
       assert.equal(layout(), want)
     } finally {
@@ -566,4 +568,112 @@ test('冷快取的提示字放不進一列時，手機卡片換成兩列', () =>
   assert.equal(rowIsTight(546, parts, [175]), false)
   assert.equal(rowIsTight(546, parts, [175], FIELD_MIN_COLD), true)
   assert.equal(rowIsTight(626, parts, [175], FIELD_MIN_COLD), false)
+})
+
+const cam = () => q<HTMLButtonElement>('.pc-tools > .meeting-trigger')
+const meetingIs = (state: string, bot_id = 'b1', wishes: string[] = []) => act(async () => useMeetingStore.setState({
+  meeting: { id: 'm1', bot_id, state, participants: 2, listen: true, speak: 'off', joined_at: null, alone_until: null, wishes: wishes.map((text, index) => ({ id: `w${index}`, index, text })) } as never,
+  sheetOpen: false,
+}))
+
+test('會議鍵：空的才在，按了打開加入會議；有字、錄音、轉文字時收起', async () => {
+  await open()
+  await draft('嗨')
+  assert.equal(cam(), null)
+  await draft('')
+  assert.ok(cam())
+  let finish!: (text: string) => void
+  await act(async () => startTranscription(snap, new Blob(['x']), () => new Promise((resolve) => { finish = (text) => resolve({ text }) })))
+  assert.equal(cam(), null)
+  await act(async () => finish(''))
+  await until(() => cam() !== null, '轉完又出現')
+  await tap(cam()!)
+  assert.equal(useMeetingStore.getState().setupBotId, 'b1')
+  assert.equal(useMeetingStore.getState().sheetOpen, true)
+})
+
+test('會議鍵：只有附件時收起，移除後回來', async () => {
+  transport.upload = (async () => ({ id: 'att1', name: 'a.txt', mime: 'text/plain', size: 1 })) as typeof transport.upload
+  await open()
+  const paste = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { files: [new File(['x'], 'a.txt', { type: 'text/plain' })], items: [], types: ['Files'] } })
+  await act(async () => void field().dispatchEvent(paste))
+  assert.equal(cam(), null)
+  await tap(q('.att-x, .attach-tray button[aria-label*="移除"]')!)
+  await until(() => cam() !== null, '移除後回來')
+})
+
+test('不能開會的 bot 沒有會議鍵', async () => {
+  for (const kind of ['phone', 'landscape'] as const) {
+    screen(kind)
+    await open({ voiceCall: null })
+    assert.equal(q('.phone-card .meeting-trigger'), null)
+    await unmountAll()
+  }
+})
+
+test('會議不能用時：按會議鍵用通知說原因，不開表單', async () => {
+  const said = () => useStore.getState().notices.map((n) => n.text).join('|')
+  await open({ voiceCall: { ready: false, reason: 'mac_host_offline' } })
+  assert.equal(cam()!.getAttribute('aria-disabled'), 'true')
+  assert.equal(cam()!.disabled, false)
+  await tap(cam()!)
+  assert.match(said(), /Mac 目前沒有連線/)
+  await act(async () => useStore.setState((s) => ({ bots: s.bots.map((b) => ({ ...b, voiceCall: READY })) }) as never))
+  await meetingIs('in_meeting', 'b2')
+  await tap(cam()!)
+  assert.match(said(), /已有進行中的會議/)
+  assert.equal(useMeetingStore.getState().sheetOpen, false)
+})
+
+test('會議進行中或有會後待辦：有字、執行中、兩種方向都在，標亮，按了打開', async () => {
+  for (const kind of ['phone', 'landscape'] as const) {
+    for (const [state, wishes, label] of [['in_meeting', [], '回到會議'], ['ended', ['補測試'], '會後待辦（1）']] as const) {
+      screen(kind)
+      await open({ working: true, draft: '補一句' })
+      await meetingIs(state, 'b1', [...wishes])
+      assert.ok(cam()!.matches('.on-meeting'))
+      assert.equal(cam()!.getAttribute('aria-label'), label)
+      await tap(cam()!)
+      assert.equal(useMeetingStore.getState().sheetOpen, true)
+      await unmountAll()
+      resetMeetingStoreForTest()
+    }
+  }
+})
+
+test('會議鍵算進一列的寬度：閒置放不下換兩列，執行中放不下就收起、版面不變', async () => {
+  for (const [width, idle, workingShown] of [[340, 'two', false], [360, 'one', false], [390, 'one', false], [430, 'one', true]] as const) {
+    const restore = sizes(width)
+    try {
+      await open()
+      assert.ok(cam(), `${width}`)
+      assert.equal(layout(), idle, `${width}`)
+      await working(true)
+      assert.equal(cam() !== null, workingShown, `${width} 執行中`)
+      if (width > 340) assert.equal(layout(), 'one', `${width} 執行中`)
+      await meetingIs('in_meeting')
+      assert.ok(cam(), `${width} 會議中`)
+      assert.equal(layout(), workingShown ? 'one' : 'two', `${width} 會議中`)
+    } finally {
+      await unmountAll()
+      resetMeetingStoreForTest()
+      restore()
+    }
+  }
+})
+
+test('手機橫向執行中：會議鍵還在', async () => {
+  screen('landscape')
+  await open({ working: true })
+  assert.ok(cam())
+  assert.equal(layout(), 'one')
+})
+
+test('有會議鍵時 360 寬：中文提示字放得下一行，較長的英文換兩列', () => {
+  const inner = 360 - 18 - 14
+  const parts = [44, 44, 44, 76]
+  assert.equal(rowIsTight(inner, parts, [], FIELD_MIN_WITH_MEETING.zh.plain), false)
+  assert.equal(rowIsTight(inner, parts, [], FIELD_MIN_WITH_MEETING.en.plain), true)
+  assert.equal(rowIsTight(inner + 30, parts, [], FIELD_MIN_WITH_MEETING.en.plain), false)
 })

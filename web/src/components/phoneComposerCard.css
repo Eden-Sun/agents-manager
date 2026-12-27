@@ -131,6 +131,25 @@
     height: 20px;
   }
 
+  .phone-card[data-layout='two'] .pc-side:has(.meeting-trigger) {
+    width: 148px;
+  }
+
+  .bot-composer .phone-card[data-resting]:has(.meeting-trigger) textarea {
+    height: auto !important;
+    min-height: 60px;
+  }
+
+  .bot-composer .phone-card .meeting-trigger.on-meeting {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .bot-composer .phone-card .meeting-trigger[aria-disabled='true'] {
+    border: 1px solid var(--border-strong);
+    background: transparent;
+  }
+
   .phone-card .icon-btn.voice-btn.recording,
   .phone-card .icon-btn.voice-btn.recording:hover:not(:disabled) {
     background: var(--danger);

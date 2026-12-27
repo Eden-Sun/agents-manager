@@ -20,7 +20,7 @@ const MEETING_ICON = (
   </svg>
 )
 
-function useMeetingAction(botId: string): MeetingAction | null {
+export function useMeetingAction(botId: string): MeetingAction | null {
   const t = useT()
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const platform = useStore((s) => s.platform)
@@ -49,27 +49,30 @@ function useMeetingAction(botId: string): MeetingAction | null {
   return { mode: 'join', label: t('加入會議'), run: () => openMeetingSetup(bot.id, bot.name) }
 }
 
-export function MeetingButton({ botId }: { botId: string }) {
+export function MeetingButton({ botId, phone = false }: { botId: string; phone?: boolean }) {
   const action = useMeetingAction(botId)
+  const notify = useStore((s) => s.notify)
   if (!action) return null
   const cls = [
-    'icon-btn meeting-trigger icon-tip',
+    phone ? 'icon-btn meeting-trigger' : 'icon-btn meeting-trigger icon-tip',
     action.mode === 'return' || action.mode === 'wishes' ? 'on-meeting' : '',
     action.mode === 'not-ready' ? 'not-ready' : '',
   ]
     .filter(Boolean)
     .join(' ')
   const tip = action.reason ? `${action.label}（${action.reason}）` : action.label
+  const blocked = action.mode === 'busy' || action.mode === 'not-ready'
   return (
     <button
       type="button"
       className={cls}
       aria-label={tip}
       aria-pressed={action.mode === 'return'}
-      data-tip={tip}
+      data-tip={phone ? undefined : tip}
       data-k="meeting-join"
-      disabled={action.mode === 'busy' || action.mode === 'not-ready'}
-      onClick={action.run}
+      disabled={blocked && !phone}
+      aria-disabled={blocked && phone ? true : undefined}
+      onClick={blocked && phone ? () => notify('info', tip) : action.run}
     >
       {MEETING_ICON}
     </button>
