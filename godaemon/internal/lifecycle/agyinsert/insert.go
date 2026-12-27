@@ -66,17 +66,46 @@ type Deps struct {
 	OnRace      func(point, botID string)
 }
 
+type steerKey struct {
+	bot       string
+	requestID string
+}
+
 type Inserter struct {
-	d         Deps
-	mu        sync.Mutex
-	inserting map[ports.RunID]ports.TurnID
+	d            Deps
+	mu           sync.Mutex
+	inserting    map[ports.RunID]ports.TurnID
+	neverApplied map[steerKey]struct{}
 }
 
 func NewInserter(d Deps) (*Inserter, error) {
 	if d.Store == nil || d.Clock == nil || d.Held == nil || d.Busy == nil || d.Host == nil || d.AgyDialog == nil {
 		return nil, errors.New("agyinsert: Store、Clock、Held、Busy、Host、AgyDialog 皆必要")
 	}
-	return &Inserter{d: d, inserting: map[ports.RunID]ports.TurnID{}}, nil
+	return &Inserter{
+		d:            d,
+		inserting:    map[ports.RunID]ports.TurnID{},
+		neverApplied: map[steerKey]struct{}{},
+	}, nil
+}
+
+func (in *Inserter) markNeverApplied(key steerKey) {
+	in.mu.Lock()
+	in.neverApplied[key] = struct{}{}
+	in.mu.Unlock()
+}
+
+func (in *Inserter) isNeverApplied(key steerKey) bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	_, ok := in.neverApplied[key]
+	return ok
+}
+
+func (in *Inserter) clearNeverApplied(key steerKey) {
+	in.mu.Lock()
+	delete(in.neverApplied, key)
+	in.mu.Unlock()
 }
 
 func (in *Inserter) race(point, bot string) {
@@ -417,10 +446,12 @@ func (in *Inserter) exec(ctx context.Context, query string, args ...any) error {
 	})
 }
 
-func (in *Inserter) forgetPending(ctx context.Context, bot, requestID string) {
-	if err := in.exec(ctx, "DELETE FROM codex_steers WHERE bot_id = ? AND client_request_id = ? AND delivery = 'pending'", bot, requestID); err != nil {
+func (in *Inserter) forgetPending(ctx context.Context, bot, requestID string) bool {
+	if err := in.exec(context.WithoutCancel(ctx), "DELETE FROM codex_steers WHERE bot_id = ? AND client_request_id = ? AND delivery = 'pending'", bot, requestID); err != nil {
 		slog.Warn("could not drop the pending codex steer record", "error", err)
+		return false
 	}
+	return true
 }
 
 func (in *Inserter) firstUserMessage(ctx context.Context, q db.CoreConn, turnID, cols string, dest ...any) error {
@@ -489,7 +520,9 @@ func (in *Inserter) Insert(ctx context.Context, bot db.Bot, run db.Run, current,
 	case err != nil && in.d.Host.NeverApplied(err):
 		done()
 		slog.Info("插話一個字都沒打進去：留在佇列，稍後再試", "bot", bot.ID, "turn", queued.ID, "reason", "pane_send_refused")
-		in.forgetPending(ctx, bot.ID, requestID)
+		if !in.forgetPending(ctx, bot.ID, requestID) {
+			in.markNeverApplied(steerKey{bot: bot.ID, requestID: requestID})
+		}
 		in.d.Host.ScheduleFlushRetry(ports.BotID(bot.ID), Recheck)
 		return nil
 	case err != nil:
@@ -504,7 +537,9 @@ func (in *Inserter) Insert(ctx context.Context, bot db.Bot, run db.Run, current,
 		slog.Info("插話一個字都沒打進去：留在佇列，稍後再試", "bot", bot.ID, "turn", queued.ID, "reason", d.Reason)
 		reason := d.Reason
 		in.noteHeld(ctx, run, &reason)
-		in.forgetPending(ctx, bot.ID, requestID)
+		if !in.forgetPending(ctx, bot.ID, requestID) {
+			in.markNeverApplied(steerKey{bot: bot.ID, requestID: requestID})
+		}
 		in.d.Host.ScheduleFlushRetry(ports.BotID(bot.ID), Recheck)
 		return nil
 	default:
@@ -514,7 +549,7 @@ func (in *Inserter) Insert(ctx context.Context, bot db.Bot, run db.Run, current,
 	done()
 	in.d.Busy.NoteInserted(ports.RunID(run.ID))
 	in.noteHeld(ctx, run, nil)
-	if err := in.exec(ctx, "UPDATE codex_steers SET delivery = ? WHERE bot_id = ? AND client_request_id = ?", outcome, bot.ID, requestID); err != nil {
+	if err := in.exec(context.WithoutCancel(ctx), "UPDATE codex_steers SET delivery = ? WHERE bot_id = ? AND client_request_id = ?", outcome, bot.ID, requestID); err != nil {
 		slog.Warn("插話的送達結果沒寫進帳，補記時會當成 unknown", "bot", bot.ID, "error", err)
 	}
 	return in.absorb(ctx, bot.ID, requestID, queued, current.ID, outcome)
@@ -524,12 +559,26 @@ func (in *Inserter) Recover(ctx context.Context, bot ports.BotID, queued db.Turn
 	if queued.ClientRequestID == nil {
 		return false, nil
 	}
-	row, err := in.loadSteer(ctx, string(bot), *queued.ClientRequestID)
-	if err != nil || row == nil {
+	key := steerKey{bot: string(bot), requestID: *queued.ClientRequestID}
+	row, err := in.loadSteer(ctx, key.bot, key.requestID)
+	if err != nil {
 		return false, err
 	}
+	if row == nil {
+		in.clearNeverApplied(key)
+		return false, nil
+	}
+	if row.delivery == "pending" && in.isNeverApplied(key) {
+		if !in.forgetPending(ctx, key.bot, key.requestID) {
+			in.d.Host.ScheduleFlushRetry(bot, Recheck)
+			return true, nil
+		}
+		in.clearNeverApplied(key)
+		return false, nil
+	}
+	in.clearNeverApplied(key)
 	slog.Warn("這一則上次已經打進 agy，只補記成補充，不重送", "bot", bot, "turn", queued.ID, "into", row.turnID, "delivery", row.delivery)
-	if err := in.absorb(ctx, string(bot), *queued.ClientRequestID, queued, row.turnID, DeliveryOf(row.delivery)); err != nil {
+	if err := in.absorb(ctx, key.bot, key.requestID, queued, row.turnID, DeliveryOf(row.delivery)); err != nil {
 		return false, err
 	}
 	return true, nil
