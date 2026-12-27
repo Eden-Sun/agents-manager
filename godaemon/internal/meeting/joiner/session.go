@@ -31,10 +31,9 @@ var (
 	netError = regexp.MustCompile(`^net::[A-Z_]+$`)
 )
 
-type State struct {
-	Participants int
-	Listen       bool
-	Speak        bool
+type State = struct {
+	Participants  int
+	Listen, Speak bool
 }
 
 type pageState struct {
@@ -47,6 +46,7 @@ type pageState struct {
 
 type session struct {
 	j       *Joiner
+	changes chan State
 	heard   chan struct{}
 	spoken  chan struct{}
 	ending  chan struct{}
@@ -65,15 +65,15 @@ type session struct {
 	epoch    int64
 	listen   int64
 	speak    int64
-	forced   bool
 	silentAt time.Time
 	in       [][]byte
 	out      [][]byte
+	told     State
 }
 
 func newSession(j *Joiner) *session {
 	return &session{
-		j: j, people: unreadable,
+		j: j, people: unreadable, told: State{Participants: unreadable}, changes: make(chan State, 1),
 		heard: make(chan struct{}, 1), spoken: make(chan struct{}, 1),
 		ending: make(chan struct{}), done: make(chan struct{}), over: make(chan error, 1),
 	}
@@ -90,7 +90,24 @@ func (s *session) Reason() string {
 func (s *session) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.state()
+}
+
+func (s *session) state() State {
 	return State{Participants: s.people, Listen: s.listen != 0, Speak: s.speak != 0}
+}
+
+func (s *session) publish() {
+	now := s.state()
+	if now == s.told {
+		return
+	}
+	s.told = now
+	select {
+	case <-s.changes:
+	default:
+	}
+	s.changes <- now
 }
 
 func (s *session) Leave() {
@@ -112,6 +129,7 @@ func (s *session) end(reason string) {
 	}
 	s.reason = reason
 	s.shut()
+	s.publish()
 	page, target := s.page, s.target
 	s.mu.Unlock()
 	close(s.ending)
@@ -119,8 +137,8 @@ func (s *session) end(reason string) {
 	close(s.over)
 	go func() {
 		defer gosafe.Recover("meeting browser close")
-		defer s.j.slot.Unlock()
 		defer close(s.done)
+		defer s.j.slot.Unlock()
 		if page != nil && target != "" {
 			s.quit(page, target)
 		}
@@ -356,7 +374,6 @@ func (s *session) SetGates(ctx context.Context, listen, speak bool) error {
 		s.mu.Unlock()
 		return ErrNotReady
 	}
-	s.forced = false
 	if !listen {
 		s.listen, s.in = 0, nil
 	} else if s.listen == 0 {
@@ -369,6 +386,7 @@ func (s *session) SetGates(ctx context.Context, listen, speak bool) error {
 		s.epoch++
 		s.speak = s.epoch
 	}
+	s.publish()
 	s.mu.Unlock()
 	if err := s.tellPage(ctx); err != nil {
 		s.closeGates()
@@ -380,15 +398,19 @@ func (s *session) SetGates(ctx context.Context, listen, speak bool) error {
 func (s *session) closeGates() {
 	s.mu.Lock()
 	changed := s.shut()
-	s.forced = s.forced || changed
+	s.publish()
 	s.mu.Unlock()
 	if changed {
-		signal(s.heard)
-		go func() {
-			defer gosafe.Recover("meeting gates")
-			_ = s.tellPage(context.Background())
-		}()
+		s.tellSoon()
 	}
+}
+
+func (s *session) tellSoon() {
+	signal(s.heard)
+	go func() {
+		defer gosafe.Recover("meeting gates")
+		_ = s.tellPage(context.Background())
+	}()
 }
 
 func (s *session) tellPage(ctx context.Context) error {
@@ -448,9 +470,11 @@ func (s *session) guard() {
 			s.linked = p.Linked
 		}
 		bad := !good || !s.linked
+		changed := bad && s.shut()
+		s.publish()
 		s.mu.Unlock()
-		if bad {
-			s.closeGates()
+		if changed {
+			s.tellSoon()
 		}
 		now := time.Now()
 		if good {
@@ -549,6 +573,7 @@ func (s *session) admitted(ctx context.Context) *Error {
 			s.mu.Lock()
 			if s.reason == "" {
 				s.joined, s.people, s.linked = true, 2, true
+				s.publish()
 			}
 			s.mu.Unlock()
 			return true

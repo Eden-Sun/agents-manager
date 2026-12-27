@@ -274,17 +274,23 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	t.Run("cancelled", func(t *testing.T) {
-		r := newRoom(t)
-		r.solo = true
-		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-		defer cancel()
-		_, err := newJoiner(t).open(ctx, r.link(""), testPassword)
-		var e *Error
-		if !errors.As(err, &e) || e.Code != CodeCancelled {
-			t.Fatal(err)
-		}
-	})
+	for _, after := range []time.Duration{200 * time.Millisecond, 700 * time.Millisecond, 1500 * time.Millisecond} {
+		t.Run("cancelled after "+after.String(), func(t *testing.T) {
+			r := newRoom(t)
+			r.solo = true
+			j := newJoiner(t)
+			ctx, cancel := context.WithTimeout(context.Background(), after)
+			defer cancel()
+			_, err := j.open(ctx, r.link(""), testPassword)
+			var e *Error
+			if !errors.As(err, &e) || e.Code != CodeCancelled {
+				t.Fatal(err)
+			}
+			if left, _ := os.ReadDir(j.cfg.Dir); len(left) != 0 {
+				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
 }
 
 func TestThePageGetsNothingButTheSyntheticMicrophone(t *testing.T) {
@@ -388,7 +394,7 @@ func silent(frames [][]byte) bool {
 	return true
 }
 
-func TestThePortReportsForcedClosingAndLeavesByID(t *testing.T) {
+func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 	r := newRoom(t)
 	j := newJoiner(t)
 	ctx := context.Background()
@@ -400,26 +406,34 @@ func TestThePortReportsForcedClosingAndLeavesByID(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = j.Leave(ctx, "m1") })
-	if n, err := j.Participants(ctx); n != 2 || err != nil {
-		t.Fatal(n, err)
+	next := func(want State) {
+		t.Helper()
+		select {
+		case got := <-j.Participants():
+			if got != want || j.State() != want {
+				t.Fatalf("%+v and %+v, want %+v", got, j.State(), want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("no change to %+v", want)
+		}
 	}
+	next(State{Participants: 2})
 	if err := j.SetGates(ctx, true, true); err != nil {
 		t.Fatal(err)
 	}
-	j.current().closeGates()
-	var e *Error
-	if _, err := j.Participants(ctx); !errors.As(err, &e) || e.Code != CodeConnectionLost {
-		t.Fatalf("gates closed by the joiner were not reported: %v", err)
-	}
-	if err := j.SetGates(ctx, false, false); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := j.Participants(ctx); n != 2 || err != nil {
-		t.Fatal(n, err)
+	next(State{Participants: 2, Listen: true, Speak: true})
+	r.send("meet", map[string]any{"people": 3})
+	next(State{Participants: 3})
+	r.send("meet", map[string]any{"people": 2})
+	next(State{Participants: 2})
+	time.Sleep(2500 * time.Millisecond)
+	if s := j.State(); s != (State{Participants: 2}) {
+		t.Fatalf("after a short miscount: %+v", s)
 	}
 	if j.Leave(ctx, "m2") == nil {
 		t.Fatal("another meeting's id was accepted")
 	}
+	var e *Error
 	over := j.Done()
 	if err := j.Leave(ctx, "m1"); err != nil {
 		t.Fatal(err)

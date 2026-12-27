@@ -1,8 +1,6 @@
 package joiner
 
-import (
-	"context"
-)
+import "context"
 
 const guestName = "Claude (AI)"
 
@@ -31,22 +29,20 @@ func (j *Joiner) SetGates(ctx context.Context, listen, speak bool) error {
 	return s.SetGates(ctx, listen, speak)
 }
 
-func (j *Joiner) Participants(context.Context) (int, error) {
+func (j *Joiner) Participants() <-chan State {
 	s := j.current()
 	if s == nil {
-		return 0, ErrEnded
+		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	switch {
-	case s.reason != "":
-		return 0, failure(s.reason, "")
-	case s.people < 0:
-		return 0, failure(CodeCountUnread, "")
-	case s.people == 2 && (!s.linked || s.forced):
-		return 0, failure(CodeConnectionLost, "")
+	return s.changes
+}
+
+func (j *Joiner) State() State {
+	s := j.current()
+	if s == nil {
+		return State{Participants: unreadable}
 	}
-	return s.people, nil
+	return s.State()
 }
 
 func (j *Joiner) ReadFrame(ctx context.Context, dst *[FrameBytes]byte) error {

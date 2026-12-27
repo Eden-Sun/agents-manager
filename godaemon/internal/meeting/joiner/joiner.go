@@ -182,12 +182,19 @@ func (j *Joiner) open(ctx context.Context, link, password string) (*session, err
 	b, err := startBrowser(ctx, j.cfg.Dir, chrome, j.profile.Language, j.extra)
 	if err != nil {
 		slog.Warn("meeting: the browser could not be started", "error", err)
-		s.end(CodeBrowserFailed)
+		code := CodeBrowserFailed
+		if ctx.Err() != nil {
+			code = CodeCancelled
+		}
+		s.end(code)
 		<-s.done
-		return nil, failure(CodeBrowserFailed, "")
+		return nil, failure(code, "")
 	}
 	s.watch(b)
 	if fail := s.join(ctx, b, link, password, guestName); fail != nil {
+		if ctx.Err() != nil {
+			fail = failure(CodeCancelled, "")
+		}
 		s.end(fail.Code)
 		<-s.done
 		if r := s.Reason(); r != fail.Code {
