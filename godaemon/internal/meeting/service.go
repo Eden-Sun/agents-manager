@@ -49,7 +49,9 @@ type Meeting struct {
 	State         string     `json:"state"`
 	Participants  *int       `json:"participants"`
 	Listen        bool       `json:"listen"`
-	Speak         bool       `json:"speak"`
+	Speak         string     `json:"speak"`
+	Name          string     `json:"name"`
+	JoinedAt      *time.Time `json:"joined_at"`
 	AloneUntil    *time.Time `json:"alone_until"`
 	Briefing      string     `json:"briefing,omitempty"`
 	Wishes        []string   `json:"wishes,omitempty"`
@@ -59,6 +61,7 @@ type Meeting struct {
 
 type Config struct {
 	Host         string
+	Name         func() (name string, sounds []string)
 	RecoverGuest func(context.Context) bool
 	Guest        Guest
 	Joiner       Joiner
@@ -86,6 +89,7 @@ type session struct {
 	timer    *time.Timer
 	captions []Caption
 	epoch    uint64
+	voice    *voice
 	gateMu   sync.Mutex
 	expires  time.Time
 	cleared  int
@@ -139,7 +143,14 @@ func (s *Service) unavailable() error {
 
 func (s *Service) begin(bot, state string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &session{view: Meeting{ID: db.NewULID(), BotID: bot, State: state, WishesHandled: []int{}}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	name, sounds := "", []string(nil)
+	if s.cfg.Name != nil {
+		name, sounds = s.cfg.Name()
+	}
+	if name == "" {
+		name = defaultName
+	}
+	r := &session{view: Meeting{ID: db.NewULID(), BotID: bot, State: state, Speak: SpeakOff, Name: name, WishesHandled: []int{}}, voice: newVoice(newNameMatcher(name, sounds)), ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	s.current = r
 	return r
 }
@@ -227,7 +238,9 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 	if r.ctx.Err() != nil {
 		return
 	}
-	r.view.Listen, r.view.Speak, r.view.AloneUntil = false, false, nil
+	s.tellJudged(r, true)
+	r.view.Listen, r.view.Speak, r.view.AloneUntil = false, SpeakOff, nil
+	r.voice.set(SpeakOff, time.Now())
 	r.view.State = Leaving
 	r.view.Error = problem
 	r.view.EndReason = reason

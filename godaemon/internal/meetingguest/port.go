@@ -23,7 +23,7 @@ type Port struct {
 	Guests *Service
 	Engine *voicecall.Service
 	Source func(ctx context.Context, botID string) (Source, error)
-	Name   func() string
+	Name   func() (name string, sounds []string)
 
 	mu  sync.Mutex
 	now *attendance
@@ -55,7 +55,8 @@ func (p *Port) Start(ctx context.Context, meetingID, botID, briefing string) (me
 	if err != nil {
 		return nil, err
 	}
-	g, err := p.Guests.Start(ctx, Params{Host: from.Host, ConfigDir: from.ConfigDir, Name: p.Name(), Briefing: briefing})
+	name, _ := p.Name()
+	g, err := p.Guests.Start(ctx, Params{Host: from.Host, ConfigDir: from.ConfigDir, Name: name, Briefing: briefing})
 	if err != nil {
 		return nil, err
 	}

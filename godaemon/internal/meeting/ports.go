@@ -10,10 +10,11 @@ const FrameBytes = 960
 type Frame = [FrameBytes]byte
 
 type Caption struct {
-	Seq  uint64    `json:"seq"`
-	Who  string    `json:"who"`
-	Text string    `json:"text"`
-	At   time.Time `json:"at"`
+	Seq     uint64    `json:"seq"`
+	Who     string    `json:"who"`
+	Text    string    `json:"text"`
+	At      time.Time `json:"at"`
+	Unheard bool      `json:"unheard,omitempty"`
 }
 
 type Audio interface {

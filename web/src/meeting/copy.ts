@@ -85,6 +85,7 @@ export function meetingCodeMessage(
     case 'guest_busy':
       return t('會議助理忙碌中，請稍候再試。')
     case 'guest_host_offline':
+    case 'mac_host_offline':
       return t('這顆 Bot 所在的電腦目前離線，請確認連線後再試。')
     case 'guest_cli_unsupported':
       return t('這台電腦上的 Claude 版本不支援會議模式，請先更新後再試。')
@@ -116,6 +117,25 @@ export function meetingCodeMessage(
       return t('會議語音連線失敗，請稍後再試。')
     case 'audio_missing':
       return t('找不到可用的會議語音裝置，請檢查音訊設定後再試。')
+    case 'mac_helper_failed':
+    case 'mac_input_refused':
+      return t('這台 Mac 的會議聲音沒有準備好，請再試一次。')
+    case 'mac_blackhole_missing':
+      return t('這台 Mac 還沒安裝 BlackHole 2ch 聲音元件，請先安裝後再試。')
+    case 'mac_microphone_denied':
+      return t('這台 Mac 還沒允許使用麥克風，請到「系統設定 → 隱私權與安全性 → 麥克風」開啟後再試。')
+    case 'mac_system_audio_denied':
+      return t('這台 Mac 還沒允許錄製系統聲音，請到「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」開啟後再試。')
+    case 'mac_macos_too_old':
+    case 'mac_not_apple_silicon':
+      return t('這台 Mac 不支援會議語音：需要 Apple 晶片與 macOS 14.2 以上。')
+    case 'mac_input_busy':
+      return t('這台 Mac 上有別的程式正在用麥克風，請等它用完再試。')
+    case 'mac_input_changed':
+      return t('有人在這台 Mac 上換了預設麥克風，Claude 已離開會議。')
+    case 'mac_device_lost':
+    case 'mac_link_lost':
+      return t('與這台 Mac 的聲音連線中斷，Claude 已離開會議。')
     case 'meeting_wishes_open':
       return t('上一場會議的待辦建議還沒處理完，請先確認或關閉後再加入新會議。')
     case 'invalid_meeting':

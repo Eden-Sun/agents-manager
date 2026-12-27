@@ -56,7 +56,7 @@ func newPort(t *testing.T, h *fakeHost) *Port {
 	t.Helper()
 	s := newService(t, h)
 	engine, _ := callEngine(h, lateGuest{s})
-	return &Port{Guests: s, Engine: engine, Name: func() string { return "弱雞" }, Source: func(_ context.Context, bot string) (Source, error) {
+	return &Port{Guests: s, Engine: engine, Name: func() (string, []string) { return "弱雞", nil }, Source: func(_ context.Context, bot string) (Source, error) {
 		if bot != "bot" {
 			return Source{}, errors.New("no such bot")
 		}

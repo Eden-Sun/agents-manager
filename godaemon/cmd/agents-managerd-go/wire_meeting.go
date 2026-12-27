@@ -65,7 +65,7 @@ func (m *meetings) open(ctx context.Context) {
 func (m *meetings) config(host string, j meeting.Joiner) meeting.Config {
 	port := &meetingguest.Port{Guests: m.c.guests, Engine: m.c.calls, Source: m.source, Name: m.name}
 	return meeting.Config{
-		Host: host, Guest: port, Joiner: j, Calls: m.c.calls, Dir: m.dir, RecoverGuest: m.recoverGuest,
+		Host: host, Name: m.name, Guest: port, Joiner: j, Calls: m.c.calls, Dir: m.dir, RecoverGuest: m.recoverGuest,
 		Eligible: func(ctx context.Context, bot string) bool {
 			from, err := m.source(ctx, bot)
 			return err == nil && from.Host == host
@@ -78,11 +78,12 @@ func (m *meetings) recoverGuest(ctx context.Context) bool {
 	return m.mac.Recover(ctx) && m.c.guests.Recover(ctx) && m.c.calls.Settle(ctx)
 }
 
-func (m *meetings) name() string {
-	if cfg, err := m.c.hosts.cfg.Get(); err == nil {
-		return cfg.Meeting.Name
+func (m *meetings) name() (string, []string) {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return config.MeetingNameDefault, nil
 	}
-	return config.MeetingNameDefault
+	return cfg.Meeting.Name, cfg.Meeting.NameSounds
 }
 
 func (m *meetings) host() string {

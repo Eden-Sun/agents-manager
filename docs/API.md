@@ -192,7 +192,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/push/test` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/spawn-authority` | 僅限 Bot，按目前角色核對 |
 | GET | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| GET | `/api/settings/meeting` | User-only；會議助理的名字，回 `{"name","default_name"}` |
+| GET | `/api/settings/meeting` | User-only；會議助理的名字，回 `{"meeting":{"name":"弱雞"}}` |
 | GET | `/api/settings/time-zone` | Bot 與 User 皆可讀；回 `{"time_zone","utc_offset"}`（如 `Asia/Taipei`、`+8`） |
 | HEAD | `/api/settings/time-zone` | 同 GET |
 | GET | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"claude":false,"codex":false,"agy":false,"grok":false}` |
@@ -528,7 +528,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/relay/spawn/claim` | Bot per-bot `X-AM-Bot-Token`；body `bot_id` 需和驗證憑證一致 |
 | POST | `/relay/spawn/finish` | Bot per-bot `X-AM-Bot-Token`；body 身份／permit 需和驗證憑證一致 |
 | PUT | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| PUT | `/api/settings/meeting` | User-only；body `{"name":"弱雞"}`，寫入 `[meeting] name`，回同 GET；空字串＝回到預設。超過 20 字、含換行／控制字元、`@` 或雙引號 → 400 `bad_meeting_name`。下一場會議生效，進行中的不變 |
+| PUT | `/api/settings/meeting` | User-only；body 與回應同 GET，寫入 `[meeting] name`。去頭尾空白後 1–20 字，不能有換行／控制字元、`@` 或雙引號，否則 400 `bad_meeting_name` 加中文 `message`。改成別的名字時一併清掉舊名字的 `name_sounds`。下一場會議生效，進行中的不變 |
 | PUT | `/api/settings/time-zone` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"time_zone":"America/New_York"}`，寫入 `[agents] user_time_zone`；不合法的 IANA 名稱回 400 `{"error":"bad_time_zone"}`；回同 GET 形狀。新啟動的 bot 套用 |
 | PUT | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"codex":true}`（部分欄位可），更新 `[updates] auto`；回同 GET 形狀 |
 | PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；body `{"enabled":true}` 或 `{"enabled":false}`，開啟限本機 |
@@ -3096,12 +3096,12 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 | POST /api/bots/{id}/meeting/briefing | No body | 202 `{meeting}`. Wait for the ready or failed event |
 | POST /api/bots/{id}/meeting | `{link,password,briefing}`. HTTPS only, no embedded user info. Send the user-reviewed briefing in this request | 202 `{meeting}` in joining state |
 | GET /api/meeting | — | 200 `{meeting}` or `{"meeting":null}` |
-| POST /api/meeting/gates | `{listen:boolean,speak:boolean}`. Both fields required | 200 `{meeting}`. While Claude is alone every request returns 409 `meeting_state` and both gates stay closed |
+| POST /api/meeting/gates | `{listen:boolean,speak:"off"\|"called"\|"free"}`. Both fields required; any other `speak` returns 400 `invalid_meeting` | 200 `{meeting}`. While Claude is alone every request returns 409 `meeting_state` and both gates stay closed |
 | POST /api/meeting/leave | No body | 200 `{meeting}`. Cleanup continues asynchronously |
 | GET /api/meeting/captions | Optional `after` is an unsigned sequence number, default 0 | 200 `{captions:[...]}` in ascending order, strictly after the cursor |
 | POST /api/meeting/wishes/handled | `{id,index?}`. `id` matches the finished meeting, `index` is a position in `wishes` | 200 `{meeting}`. Sends no message. With `index`, marks that wish; repeating it is safe. Without `index`, marks all. Once all are marked the wishes are cleared. An unknown index returns 400 `invalid_meeting`. If the mark cannot be stored, 409 `meeting_cleanup` and nothing changes |
 
-The WebSocket event `meeting` carries the entire object as data. Its fields are `id`, `bot_id`, `state`, `participants` (integer or null), `listen`, `speak`, `alone_until` (RFC 3339 or null), `wishes_handled` (indexes into `wishes` already handed over or dismissed, `[]` when none), optional `briefing` (string), `wishes` (array of strings), `end_reason` (string) and `error` with `code` and `message`. The event `meeting_caption` carries one caption with `seq`, `who` (user or claude), `text` and RFC 3339 `at`. Both events are live only. After reconnect, read current state and fetch missing captions. Reset the cursor when the meeting ID changes. A phone reconnect never changes the gates.
+The WebSocket event `meeting` carries the entire object as data. Its fields are `id`, `bot_id`, `state`, `participants` (integer or null), `listen` (boolean), `speak` (`off`, `called` or `free`), `name` (the name it listens to), `joined_at` (RFC 3339 or null; the moment Claude was in the meeting, null before, kept after the end), `alone_until` (RFC 3339 or null), `wishes_handled` (indexes into `wishes` already handed over or dismissed, `[]` when none), optional `briefing` (string), `wishes` (array of strings), `end_reason` (string) and `error` with `code` and `message`. The event `meeting_caption` carries one caption with `seq`, `who` (user or claude), `text`, RFC 3339 `at` and, on Claude's captions whose sound was dropped, `unheard: true`. Claude's caption is sent once it is known whether its sound was played, so it can come up to about two seconds after the caption was written. Both events are live only. After reconnect, read current state and fetch missing captions. Reset the cursor when the meeting ID changes. A phone reconnect never changes the gates.
 
 Generated briefings are cut at 16,000 Unicode code points. A longer submitted briefing returns 400 `briefing_too_long`. Pending wishes return 409 `meeting_wishes_open` on preparation or join until handled or expired. A transient participant count change closes both gates while the meeting stays open for the browser guard’s decision.
 

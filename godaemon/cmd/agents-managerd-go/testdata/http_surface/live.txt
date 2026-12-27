@@ -247,7 +247,7 @@ GET /api/session user=200:d4b9833a self=403:1cca58b7 other=403:1cca58b7 child=40
 GET /api/settings/auto-update user=200:78113f2f self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/settings/dangerous-rm user=200:7d27663d self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/settings/external-access user=200:4a55bb9d self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
-GET /api/settings/meeting user=200:e77275fe self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
+GET /api/settings/meeting user=200:506fb903 self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/settings/time-zone user=200:8eea7866 self=200:8eea7866 other=200:8eea7866 child=200:8eea7866 executor=200:8eea7866 manager=200:8eea7866 deputy=200:8eea7866 specialist=200:8eea7866 advisor=200:8eea7866 agm=200:8eea7866 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=200:8eea7866 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/settings/turbo user=200:7ab8a5b0 self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/spawn-authority user=403:e17108ca self=403:b0ae915a other=200:9568498e child=403:e17108ca executor=403:b0ae915a manager=403:b0ae915a deputy=403:b0ae915a specialist=403:b0ae915a advisor=403:b0ae915a agm=200:9568498e caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:b0ae915a stale=401:55f9d4b4 service:daemon-swap=403:e17108ca service:herdr-upgrade=403:e17108ca
@@ -760,6 +760,7 @@ body 4a55bb9d application/json object{available,enabled,urls}
 body 4ab2ca07 application/json "{\"error\":\"not_found\",\"what\":\"turn\"}"
 body 4c0662f4 application/json object{project_id,submodules}
 body 4e0ad5d9 application/json object{error,found,from_version,host,installed_version,kind,sections,source_url}
+body 506fb903 application/json object{meeting}
 body 507bce9e application/json object{bot_id,bot_present,configured,desired_running,effort,identity,inbox_open,model,project_id,quota_reset_at,runtime,stats,status,status_detail,unavailable_reason,wake_pending,watchdog}
 body 5090c834 application/json object{hosts}
 body 5226e800 application/json "{\"error\":\"forbidden\",\"reason\":\"invalid_ticket\"}"
@@ -904,7 +905,6 @@ body e4181fdb application/json object{api_bot,enabled,key_error,key_file,key_pre
 body e4189e65 application/json object{bots,open_assignments,open_incidents,pending_inbox,projects,supervisor_id}
 body e4b07664 application/json object{public_key}
 body e5388a33 application/json object{project_id,sessions}+nl
-body e77275fe application/json object{default_name,name}
 body e8099899 application/json "{\"error\":\"not_found\",\"what\":\"bot\"}"
 body eacab414 application/json "{\"error\":\"not_found\",\"what\":\"run\"}"
 body ece4f2cd application/json "{\"error\":\"unavailable\",\"reason\":\"live_not_wired\"}"

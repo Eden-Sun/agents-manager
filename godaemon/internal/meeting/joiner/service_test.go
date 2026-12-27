@@ -90,7 +90,7 @@ func TestTheServiceDrivesTheRealJoiner(t *testing.T) {
 	if h := g.take(); len(h) < 45 || len(h) > 55 || !silent(h) {
 		t.Errorf("closed: %d frames, silent %v", len(h), silent(h))
 	}
-	if _, err := s.Gates(true, true); err != nil {
+	if _, err := s.Gates(true, meeting.SpeakFree); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(1500 * time.Millisecond)
@@ -100,17 +100,17 @@ func TestTheServiceDrivesTheRealJoiner(t *testing.T) {
 		t.Error("no sound")
 	}
 	r.send("meet", map[string]any{"people": 3})
-	t.Log("gates closed after", waitFor(t, 2*time.Second, "gates closed", func() bool { v := s.Current(); return !v.Speak && !v.Listen }))
+	t.Log("gates closed after", waitFor(t, 2*time.Second, "gates closed", func() bool { v := s.Current(); return v.Speak == meeting.SpeakOff && !v.Listen }))
 	r.send("meet", map[string]any{"people": 2})
 	time.Sleep(2500 * time.Millisecond)
-	if v := s.Current(); v.State != meeting.InMeeting || v.Listen || v.Speak || *v.Participants != 2 {
+	if v := s.Current(); v.State != meeting.InMeeting || v.Listen || v.Speak != meeting.SpeakOff || *v.Participants != 2 {
 		t.Errorf("after a short miscount: %+v", v)
 	}
-	if _, err := s.Gates(true, true); err != nil {
+	if _, err := s.Gates(true, meeting.SpeakFree); err != nil {
 		t.Fatal(err)
 	}
 	r.send("meet", map[string]any{"people": 3})
-	t.Log("gates closed after", waitFor(t, 2*time.Second, "gates closed", func() bool { v := s.Current(); return !v.Speak && !v.Listen }))
+	t.Log("gates closed after", waitFor(t, 2*time.Second, "gates closed", func() bool { v := s.Current(); return v.Speak == meeting.SpeakOff && !v.Listen }))
 	t.Log("ended after", waitFor(t, 15*time.Second, "end", func() bool { return over(s) }))
 	v := s.Current()
 	t.Logf("%+v", v)

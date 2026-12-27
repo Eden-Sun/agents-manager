@@ -99,7 +99,7 @@ func TestMeetingsAppearWithTheFirstMacAndKnowTheirBot(t *testing.T) {
 	if _, err := l.c.meetings.source(ctx, "nobody"); err == nil {
 		t.Error("an unknown bot has a source")
 	}
-	if name := l.c.meetings.name(); name != "弱雞" {
+	if name, _ := l.c.meetings.name(); name != "弱雞" {
 		t.Error(name)
 	}
 	if _, busy := l.c.activeTalk(); busy {

@@ -123,7 +123,7 @@ func getMeetingSettings(ctx context.Context, q request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"name": cfg.Meeting.Name, "default_name": config.MeetingNameDefault}, nil
+	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name}}, nil
 }
 
 func putMeetingSettings(ctx context.Context, q request) (any, error) {
@@ -131,21 +131,24 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var input struct {
-		Name *string `json:"name"`
+		Meeting *struct {
+			Name *string `json:"name"`
+		} `json:"meeting"`
 	}
 	if err := axumjson.Body(q.Request, &input); err != nil {
 		return nil, err
 	}
-	if input.Name == nil {
-		return nil, badValue(map[string]any{"error": "bad_meeting_name"})
+	name := ""
+	if input.Meeting != nil && input.Meeting.Name != nil {
+		name = strings.TrimSpace(*input.Meeting.Name)
 	}
-	text := strings.TrimSpace(*input.Name)
-	name := config.MeetingName(text)
-	if text != "" && name != text {
-		return nil, badValue(map[string]any{"error": "bad_meeting_name"})
+	if !config.ValidMeetingName(name) {
+		return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
 	}
 	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
-		cfg.Meeting.Name = name
+		if cfg.Meeting.Name != name {
+			cfg.Meeting = config.MeetingCfg{Name: name}
+		}
 		return nil
 	}); err != nil {
 		return nil, err
