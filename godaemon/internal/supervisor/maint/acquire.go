@@ -2,6 +2,7 @@ package maint
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -46,6 +47,20 @@ func (d Deps) Acquire(ctx context.Context, req AcquireRequest) (map[string]any, 
 	if slices.Contains(Exclusive, req.Resource) && !req.RequireIdle {
 		return nil, &Error{Kind: "bad", Msg: fmt.Sprintf("the `%s` window cannot skip the idle check; wait for a safe window instead", req.Resource)}
 	}
+	result, err := d.acquireLocked(ctx, req, rid, nil)
+	if err != errProbeNeeded {
+		return result, err
+	}
+	n := d.codeCommits(ctx)
+	if err := ctx.Err(); err != nil {
+		return nil, &Error{Kind: "upstream", Msg: err.Error()}
+	}
+	return d.acquireLocked(ctx, req, rid, &n)
+}
+
+var errProbeNeeded = errors.New("maintenance needs deploy status")
+
+func (d Deps) acquireLocked(ctx context.Context, req AcquireRequest, rid *string, commits *uint64) (map[string]any, error) {
 	ttl := min(max(req.TTLSecs, 30), MaxTTLSecs)
 	supervisorLock.Lock()
 	defer supervisorLock.Unlock()
@@ -114,6 +129,17 @@ func (d Deps) Acquire(ctx context.Context, req AcquireRequest) (map[string]any, 
 				})
 			}
 		}
+	}
+	if commits == nil && (d.Probes != nil || d.CodeCommits != nil) {
+		if esc := d.escalationWithoutProbe(approval, now); esc != nil && !esc.Escalated {
+			return nil, errProbeNeeded
+		}
+	}
+	d.CodeCommits = func(context.Context) uint64 {
+		if commits == nil {
+			return 0
+		}
+		return *commits
 	}
 	owner := req.Owner
 	safety, err := d.Safety(ctx, req.Exclude, &approval.ID, &owner)

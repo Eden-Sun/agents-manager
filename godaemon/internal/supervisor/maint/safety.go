@@ -47,22 +47,36 @@ func (d Deps) EscalationFor(ctx context.Context, approvalID *string) (*Escalatio
 	if found == nil {
 		return nil, nil
 	}
+	esc := d.escalationWithoutProbe(found, now)
+	if esc != nil && !esc.Escalated {
+		esc.Escalated = BehindEscalates(d.codeCommits(ctx))
+	}
+	return esc, nil
+}
+
+func (d Deps) escalationWithoutProbe(found *store.Approval, now string) *Escalation {
 	since, ok := found.WaitingSince()
 	if !ok {
-		return nil, nil
+		return nil
 	}
 	waited := WaitedSecs(since, now)
 	byUser := d.Account != nil && d.Account.DeployUserEscalated(found.ID)
 	auto := d.PhoneInUse != nil && found.DecidedBy != nil && *found.DecidedBy == DaemonSwapActor
-	escalated := byUser || auto || waited >= EscalateAfterSecs() || BehindEscalates(d.codeCommits(ctx))
-	return &Escalation{ApprovalID: found.ID, WaitedSecs: waited, Escalated: escalated, PhoneBlocks: auto && !byUser && d.PhoneInUse()}, nil
+	escalated := byUser || auto || waited >= EscalateAfterSecs()
+	return &Escalation{ApprovalID: found.ID, WaitedSecs: waited, Escalated: escalated, PhoneBlocks: auto && !byUser && d.PhoneInUse()}
+}
+
+type behindProbe struct {
+	done chan struct{}
+	n    uint64
 }
 
 var behind struct {
-	mu  sync.Mutex
-	at  time.Time
-	n   uint64
-	set bool
+	pending *behindProbe
+	mu      sync.Mutex
+	at      time.Time
+	n       uint64
+	set     bool
 }
 
 func (d Deps) codeCommits(ctx context.Context) uint64 {
@@ -73,16 +87,34 @@ func (d Deps) codeCommits(ctx context.Context) uint64 {
 		return 0
 	}
 	behind.mu.Lock()
-	defer behind.mu.Unlock()
 	if behind.set && time.Since(behind.at) < time.Minute {
-		return behind.n
+		n := behind.n
+		behind.mu.Unlock()
+		return n
 	}
-	var n uint64
-	if info, err := d.Probes.DeployBehind(ctx); err == nil {
-		n = uint64(max(info.CodeCommits, 0))
+	if pending := behind.pending; pending != nil {
+		behind.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return 0
+		case <-pending.done:
+			return pending.n
+		}
 	}
-	behind.at, behind.n, behind.set = time.Now(), n, true
-	return n
+	pending := &behindProbe{done: make(chan struct{})}
+	behind.pending = pending
+	behind.mu.Unlock()
+
+	info, err := d.Probes.DeployBehind(ctx)
+	behind.mu.Lock()
+	if err == nil {
+		pending.n = uint64(max(info.CodeCommits, 0))
+		behind.at, behind.n, behind.set = time.Now(), pending.n, true
+	}
+	behind.pending = nil
+	close(pending.done)
+	behind.mu.Unlock()
+	return pending.n
 }
 
 func activeRun(ctx context.Context, s *db.CoreStore, botID string) (*db.Run, error) {
