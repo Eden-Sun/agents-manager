@@ -115,6 +115,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const speakPending = pendingGate?.speak !== undefined && pendingGate.speak !== speakMode
   const aloneClock = formatAloneCountdown(meeting.alone_until, now)
   const alone = Boolean(aloneClock)
+  const reconnecting = inMeeting && meeting.reconnecting === true && !alone
   const met = meeting.met === true || hasMet
   const joinedAtMs = meeting.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
@@ -205,7 +206,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
         <div className="mtg-status-line" role="status" aria-live="polite" data-k="meeting-status-line">
           <div className="mtg-status-info">
             <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
-            <span className="mtg-status-main">{meetingStateLabel(meeting.state, meeting.participants, t)}</span>
+            <span className="mtg-status-main">{reconnecting ? t('重新接上聲音…') : meetingStateLabel(meeting.state, meeting.participants, t)}</span>
           </div>
           {elapsed ? (
             <span className="mtg-status-time" data-k="meeting-elapsed">

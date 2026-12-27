@@ -26,6 +26,7 @@ const dict: Dict = {
   '正在加入會議…': 'Joining meeting…',
   '已加入 · {n} 人': { one: 'Joined · {n} person', other: 'Joined · {n} people' },
   '已加入': 'Joined',
+  '重新接上聲音…': 'Reconnecting audio…',
   '正在離開會議…': 'Leaving meeting…',
   '已離開會議': 'Left meeting',
   '會議中斷': 'Meeting interrupted',

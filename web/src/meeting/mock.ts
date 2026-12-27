@@ -86,6 +86,11 @@ export function pushMockMeetingState(m: Meeting | null, nextCaptions?: MeetingCa
   }
 }
 
+export function setMockMeetingReconnecting(reconnecting: boolean): void {
+  if (!current || current.state !== 'in_meeting') return
+  emitMeeting({ ...current, reconnecting })
+}
+
 export const mockMeetingClient: MeetingApiClient = {
   async requestBriefing(botId) {
     clearTimers()
@@ -181,7 +186,7 @@ export const mockMeetingClient: MeetingApiClient = {
     if (!current) return null
     clearTimers()
     const id = current.id
-    const leaving: Meeting = { ...current, state: 'leaving', listen: false, speak: 'off', alone_until: null }
+    const leaving: Meeting = { ...current, state: 'leaving', listen: false, speak: 'off', alone_until: null, reconnecting: false }
     emitMeeting(leaving)
     later(() => {
       if (!current || current.id !== id) return

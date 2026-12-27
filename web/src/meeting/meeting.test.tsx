@@ -1070,6 +1070,77 @@ test('send succeeds but mark fails with meeting_cleanup shows 無法儲存 and r
   assert.ok(document.querySelector('[data-k="meeting-wishes-done"]')?.textContent?.includes('都處理完了'))
 })
 
+test('reconnecting audio shows status in sheet and bar, keeps gates usable, and yields to alone countdown', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const gateCalls: Array<{ listen: boolean; speak: MeetingSpeakMode }> = []
+  setMeetingApiForTest(
+    makeFakeApi({
+      setGates: async (listen, speak) => {
+        gateCalls.push({ listen, speak })
+        const cur = useMeetingStore.getState().meeting!
+        const next: Meeting = { ...cur, listen, speak }
+        handleMeetingFrame({ type: 'meeting', data: next })
+        return next
+      },
+    }),
+  )
+  await mount(<MeetingOverlay />)
+
+  const joinedAt = new Date(Date.now() - 125_000).toISOString()
+  const base: Meeting = {
+    id: 'm-reconn',
+    bot_id: 'b1',
+    state: 'in_meeting',
+    participants: 2,
+    listen: true,
+    speak: 'called',
+    name: '弱雞',
+    met: true,
+    joined_at: joinedAt,
+    alone_until: null,
+  }
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: base })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  await settle()
+  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '已加入 · 2 人')
+  assert.equal(document.querySelector('[data-k="meeting-bar-state"]')?.textContent, '已加入 · 2 人')
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { ...base, reconnecting: true } })
+  })
+  await settle()
+  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '重新接上聲音…')
+  assert.equal(document.querySelector('[data-k="meeting-bar-state"]')?.textContent, '重新接上聲音…')
+  assert.equal(document.querySelectorAll('.mtg-bottom .vc-banner').length, 0, 'no banner while reconnecting')
+
+  const listenBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')!
+  const speakBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')!
+  const barListen = document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')!
+  const barSpeak = document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')!
+  assert.equal(listenBtn.disabled, false)
+  assert.equal(speakBtn.disabled, false)
+  assert.equal(barListen.disabled, false)
+  assert.equal(barSpeak.disabled, false)
+  assert.equal(listenBtn.getAttribute('aria-pressed'), 'true')
+  assert.equal(speakBtn.getAttribute('aria-pressed'), 'true')
+
+  await click(listenBtn)
+  await settle()
+  assert.deepEqual(gateCalls, [{ listen: false, speak: 'called' }])
+  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '重新接上聲音…')
+
+  const aloneUntil = new Date(Date.now() + 9 * 60_000).toISOString()
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { ...base, participants: 1, listen: false, speak: 'off', reconnecting: true, alone_until: aloneUntil } })
+  })
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你已離開'))
+  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '已加入 · 1 人')
+  assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 Claude ·'))
+})
+
 test('every error code and end reason in Go meeting sources has its own message and never mentions daemon or herdr', () => {
   const repoRoot = resolve(import.meta.dirname, '../../..')
   const readGo = (rel: string) => readFileSync(resolve(repoRoot, rel), 'utf8')

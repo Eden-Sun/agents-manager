@@ -11,7 +11,7 @@ import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_CALLED_ICON, SPEAK_O
 import { MeetingActiveView } from './MeetingActiveView'
 import { MeetingJoinSheet } from './MeetingJoinSheet'
 import { MeetingWishesCard } from './MeetingWishesCard'
-import { pushMockMeetingState, resetMockMeeting } from './mock'
+import { pushMockMeetingState, resetMockMeeting, setMockMeetingReconnecting } from './mock'
 import {
   leaveMeetingAction,
   openMeetingSetup,
@@ -29,6 +29,7 @@ declare global {
     __meetingMock?: {
       openSetup: (botId: string, botName: string) => void
       setState: (meeting: Meeting | null, captions?: MeetingCaption[], opts?: { sheetOpen?: boolean; inJoinForm?: boolean }) => void
+      setReconnecting: (on: boolean) => void
       reset: () => void
     }
   }
@@ -92,6 +93,7 @@ export function MeetingOverlay() {
           useMeetingStore.setState({ sheetOpen: opts.sheetOpen })
         }
       },
+      setReconnecting: (on) => setMockMeetingReconnecting(on),
       reset: () => {
         resetMockMeeting()
         resetMeetingStoreForTest()
@@ -162,7 +164,9 @@ export function MeetingOverlay() {
                 ? met
                   ? t('只剩 Claude · {clock}', { clock: aloneClock })
                   : t('等你加入 · {clock}', { clock: aloneClock })
-                : meetingStateLabel(meeting.state, meeting.participants, t)}
+                : meeting.state === 'in_meeting' && meeting.reconnecting === true
+                  ? t('重新接上聲音…')
+                  : meetingStateLabel(meeting.state, meeting.participants, t)}
             </span>
             {!alone && elapsed ? <span className="vc-bar-clock">{elapsed}</span> : null}
           </button>
