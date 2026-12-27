@@ -128,16 +128,29 @@ export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botN
                         }
                       }}
                     />
-                    {rowErr ? (
+                    {!handled && rowErr ? (
                       <p className="mtg-wish-row-error" role="alert" data-k={`meeting-wish-error-${w.id}`}>
                         {rowErr}
                       </p>
                     ) : null}
                     <div className="mtg-wish-actions">
                       {handled ? (
-                        <span className="mtg-wish-sent">
-                          {sent ? t('已交給 {name}', { name: botName }) : t('已略過')}
-                        </span>
+                        <>
+                          <span className="mtg-wish-sent">
+                            {sent ? t('已交給 {name}', { name: botName }) : t('已處理')}
+                          </span>
+                          {sent && !handledSet.has(w.index) ? (
+                            <button
+                              type="button"
+                              className="btn mtg-wish-btn"
+                              data-k={`meeting-wish-retry-mark-${w.id}`}
+                              disabled={dismissing || busy}
+                              onClick={() => void dismissSingleMeetingWish(w.index)}
+                            >
+                              {t('重試儲存')}
+                            </button>
+                          ) : null}
+                        </>
                       ) : (
                         <>
                           <button
@@ -147,6 +160,12 @@ export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botN
                             disabled={sending || dismissing || busy}
                             onClick={() => {
                               setConfirmDiscardAll(false)
+                              setRowErrors((prev) => {
+                                if (!prev[w.id]) return prev
+                                const next = { ...prev }
+                                delete next[w.id]
+                                return next
+                              })
                               void dismissSingleMeetingWish(w.index)
                             }}
                           >
@@ -173,7 +192,11 @@ export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botN
 
         {wishesError ? (
           <div className="mtg-inline-error" role="alert" data-k="meeting-wishes-error">
-            <span>{meetingCodeMessage(wishesError.code, t, true, wishesError.message || t('無法更新待辦狀態，請稍後再試。'))}</span>
+            <span>
+              {wishesError.code === 'meeting_cleanup'
+                ? t('無法儲存，請再試一次')
+                : meetingCodeMessage(wishesError.code, t, true, wishesError.message || t('無法更新待辦狀態，請稍後再試。'))}
+            </span>
           </div>
         ) : null}
       </div>

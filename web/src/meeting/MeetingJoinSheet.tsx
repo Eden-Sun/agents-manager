@@ -15,13 +15,15 @@ const PRESET_MINUTES = [15, 30, 60] as const
 export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: string }) {
   const t = useT()
   const meeting = useMeetingStore((s) => s.meeting)
+  const retryDraft = useMeetingStore((s) => s.retryDraft)
   const busy = useMeetingStore((s) => s.busy)
   const localError = useMeetingStore((s) => s.localError)
 
-  const [link, setLink] = useState('')
+  const initialDraft = retryDraft?.botId === botId ? retryDraft : null
+  const [link, setLink] = useState(() => initialDraft?.link ?? '')
   const [password, setPassword] = useState('')
-  const [minutes, setMinutes] = useState(30)
-  const [briefingEdit, setBriefingEdit] = useState<string | null>(null)
+  const [minutes, setMinutes] = useState(() => initialDraft?.minutes ?? 30)
+  const [briefingEdit, setBriefingEdit] = useState<string | null>(() => (initialDraft?.briefing ? initialDraft.briefing : null))
   const [formError, setFormError] = useState<string | null>(null)
 
   const loadingBriefing = meeting?.bot_id === botId && meeting.state === 'briefing'

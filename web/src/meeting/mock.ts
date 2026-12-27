@@ -1,6 +1,6 @@
 import { ApiError } from '../api/types'
 import type { MeetingApiClient } from './api'
-import type { JoinMeetingInput, Meeting, MeetingCaption, MeetingWish } from './types'
+import { normalizeCaption, normalizeMeeting, type JoinMeetingInput, type Meeting, type MeetingCaption, type MeetingWish } from './types'
 
 type MeetingListener = (frame: { type: 'meeting'; data: Meeting } | { type: 'meeting_caption'; data: MeetingCaption }) => void
 
@@ -10,6 +10,7 @@ let captions: MeetingCaption[] = []
 let seq = 0
 let seqId = 1
 let startedAtMs: number | null = null
+let clearedWishCount = 0
 const timers = new Set<ReturnType<typeof setTimeout>>()
 
 const MOCK_BRIEFING =
@@ -58,25 +59,27 @@ export function resetMockMeeting(): void {
   captions = []
   seq = 0
   startedAtMs = null
+  clearedWishCount = 0
 }
 
 export function pushMockMeetingState(m: Meeting | null, nextCaptions?: MeetingCaption[]): void {
   clearTimers()
-  current = m ? { ...m } : null
+  clearedWishCount = 0
+  current = m ? normalizeMeeting(m) : null
   if (current?.ends_at && current.limit_minutes) {
     startedAtMs = Date.parse(current.ends_at) - current.limit_minutes * 60_000
   } else {
     startedAtMs = null
   }
   if (nextCaptions) {
-    captions = [...nextCaptions]
+    captions = nextCaptions.map(normalizeCaption).filter((c): c is MeetingCaption => c !== null)
     seq = captions.reduce((acc, c) => Math.max(acc, c.seq), 0)
   }
   if (current) {
     for (const fn of listeners) fn({ type: 'meeting', data: current })
   }
   if (nextCaptions) {
-    for (const c of nextCaptions) {
+    for (const c of captions) {
       for (const fn of listeners) fn({ type: 'meeting_caption', data: c })
     }
   }
@@ -217,18 +220,27 @@ export const mockMeetingClient: MeetingApiClient = {
   async markWishesHandled(id, index) {
     if (!current || current.id !== id) return null
     const wishes = current.wishes ?? []
+    const count = Math.max(wishes.length, clearedWishCount)
+    if (count === 0 || (index === undefined && clearedWishCount > 0)) {
+      throw new ApiError(409, { error: 'meeting_state' }, '409')
+    }
     if (index !== undefined) {
-      if (!Number.isInteger(index) || index < 0 || index >= wishes.length) {
-        throw new ApiError(400, { code: 'invalid_meeting', message: '' }, '400')
+      if (!Number.isInteger(index) || index < 0 || index >= count) {
+        throw new ApiError(400, { error: 'invalid_meeting' }, '400')
+      }
+      if (clearedWishCount > 0 || (current.wishes_handled ?? []).includes(index)) {
+        return { ...current }
       }
       const nextHandled = Array.from(new Set([...(current.wishes_handled ?? []), index])).sort((a, b) => a - b)
       const allDone = wishes.length > 0 && wishes.every((w) => nextHandled.includes(w.index))
       const updated: Meeting = allDone
         ? { ...current, wishes: [], wishes_handled: [] }
         : { ...current, wishes_handled: nextHandled }
+      if (allDone) clearedWishCount = count
       emitMeeting(updated)
       return updated
     }
+    clearedWishCount = count
     const updated: Meeting = { ...current, wishes: [], wishes_handled: [] }
     emitMeeting(updated)
     return updated

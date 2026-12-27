@@ -19,6 +19,13 @@ export interface MeetingStoreError {
   message: string
 }
 
+export interface MeetingRetryDraft {
+  botId: string
+  link: string
+  minutes: number
+  briefing: string
+}
+
 export interface MeetingStoreState {
   meeting: Meeting | null
   captions: MeetingCaption[]
@@ -27,6 +34,7 @@ export interface MeetingStoreState {
   inJoinForm: boolean
   setupBotId: string | null
   setupBotName: string | null
+  retryDraft: MeetingRetryDraft | null
   pendingGate: { listen?: boolean; speak?: boolean } | null
   limitMinutes: number | null
   busy: boolean
@@ -47,6 +55,7 @@ const INITIAL: MeetingStoreState = {
   inJoinForm: false,
   setupBotId: null,
   setupBotName: null,
+  retryDraft: null,
   pendingGate: null,
   limitMinutes: null,
   busy: false,
@@ -128,12 +137,14 @@ function applyServerMeeting(next: Meeting | null): void {
     const hadOpenWishes = sameId && openWishesCount(s.meeting) > 0
     const nowOpenWishes = openWishesCount(next) > 0
     const nextWishesDone = sameId ? (s.wishesDone || (hadOpenWishes && !nowOpenWishes && s.sheetOpen)) : false
+    const clearRetryDraft = next.state === 'in_meeting' || next.state === 'ended'
     return {
       meeting: next,
       captions: sameId ? s.captions : [],
       lastCaptionSeq: sameId ? s.lastCaptionSeq : 0,
       pendingGate,
       limitMinutes: nextLimit,
+      retryDraft: clearRetryDraft ? null : s.retryDraft,
       sentWishIds: sameId ? s.sentWishIds : {},
       sheetOpen: openOnEnd,
       inJoinForm: stayInJoinForm,
@@ -224,14 +235,18 @@ export function openMeetingSetup(botId: string, botName: string): void {
     useMeetingStore.setState({ sheetOpen: true, inJoinForm: false, setupBotId: botId, setupBotName: botName })
     return
   }
+  const preservedDraft = cur.retryDraft?.botId === botId ? cur.retryDraft : null
   useMeetingStore.setState({
     ...INITIAL,
     sheetOpen: true,
     inJoinForm: true,
     setupBotId: botId,
     setupBotName: botName,
+    retryDraft: preservedDraft,
   })
-  triggerBriefingRequest(botId)
+  if (!preservedDraft?.briefing.trim()) {
+    triggerBriefingRequest(botId)
+  }
 }
 
 export function retryMeetingBriefing(botId: string): void {
@@ -277,7 +292,13 @@ export function closeCompletedWishesCard(): void {
 
 export async function joinMeetingAction(botId: string, input: JoinMeetingInput): Promise<boolean> {
   const clampedMinutes = Math.min(120, Math.max(5, Math.round(input.minutes || 30)))
-  useMeetingStore.setState({ busy: true, localError: null, statusError: null })
+  const retryDraft: MeetingRetryDraft = {
+    botId,
+    link: input.link,
+    minutes: clampedMinutes,
+    briefing: input.briefing,
+  }
+  useMeetingStore.setState({ busy: true, localError: null, statusError: null, retryDraft })
   try {
     const m = await getMeetingApi().join(botId, { ...input, minutes: clampedMinutes })
     useMeetingStore.setState({ inJoinForm: false })

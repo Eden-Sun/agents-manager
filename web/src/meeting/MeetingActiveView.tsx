@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
 import { useT } from '../lib/i18n'
+import { isImeEnter } from '../lib/ime'
 import { CallTalkLines } from '../components/CallTalkLines'
 import type { CallTalkLine } from '../lib/callTalk'
 import { formatEndClock, formatRemainingTime, meetingCodeMessage, meetingStateLabel } from './copy'
@@ -65,6 +66,16 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
     return () => clearInterval(id)
   }, [])
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || isImeEnter(e)) return
+      e.preventDefault()
+      minimizeMeetingSheet()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   const inMeeting = meeting.state === 'in_meeting'
   const listenOn = meeting.listen === true
   const speakOn = meeting.speak === true
@@ -83,19 +94,14 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
   const speakMode: SpeakGateMode = speakOn ? 'on' : 'off'
   const effectiveLimit = meeting.limit_minutes && meeting.limit_minutes > 0 ? meeting.limit_minutes : storeLimitMinutes
-  const endsAtMs = meeting.ends_at ? Date.parse(meeting.ends_at) : NaN
-  const hasStartBase = effectiveLimit !== null && !Number.isNaN(endsAtMs)
-  const elapsedMin = hasStartBase ? Math.max(0, Math.ceil((now - (endsAtMs - effectiveLimit * 60_000)) / 60_000)) : null
+  const atMaxLimit = effectiveLimit !== null && effectiveLimit >= 120
 
   const extendOptions: { total: number; delta: number }[] = []
-  if (elapsedMin !== null) {
-    const seen = new Set<number>()
+  if (effectiveLimit !== null && effectiveLimit < 120) {
     for (const d of EXTEND_DELTAS) {
-      const total = Math.min(120, elapsedMin + d)
-      const actualDelta = total - elapsedMin
-      if (actualDelta > 1 && !seen.has(total)) {
-        seen.add(total)
-        extendOptions.push({ total, delta: actualDelta })
+      const total = effectiveLimit + d
+      if (total <= 120) {
+        extendOptions.push({ total, delta: d })
       }
     }
   }
@@ -142,39 +148,49 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           </p>
         ) : null}
 
-        <div className="mtg-status-line" role="status" aria-live="polite">
-          <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
-          <span className="mtg-status-main">{meetingStateLabel(meeting.state, meeting.participants, t)}</span>
-          {remaining ? (
-            <span className="mtg-status-time" data-k="meeting-remaining">
-              {remaining}
-              {endClock ? ` · ${t('{time} 結束', { time: endClock })}` : ''}
-            </span>
-          ) : null}
+        <div className="mtg-status-line" role="status" aria-live="polite" data-k="meeting-status-line">
+          <div className="mtg-status-info">
+            <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
+            <span className="mtg-status-main">{meetingStateLabel(meeting.state, meeting.participants, t)}</span>
+            {remaining ? (
+              <span className="mtg-status-time" data-k="meeting-remaining">
+                {remaining}
+                {endClock ? ` · ${t('{time} 結束', { time: endClock })}` : ''}
+              </span>
+            ) : null}
+          </div>
           {inMeeting ? (
-            <label className="mtg-limit-ctl">
-              <span className="sr-only">{t('調整時間上限')}</span>
-              {hasStartBase ? (
-                <select
-                  aria-label={t('調整時間上限')}
-                  data-k="meeting-limit-select"
-                  value=""
-                  disabled={extendOptions.length === 0}
-                  onChange={(e) => {
-                    const n = Number(e.target.value)
-                    if (Number.isFinite(n) && n >= 5) void updateMeetingLimit(n)
-                  }}
-                >
-                  <option value="" disabled>
-                    {t('延長')}
-                  </option>
-                  {extendOptions.map((o) => (
-                    <option key={o.total} value={String(o.total)}>
-                      {t('再 {n} 分', { n: o.delta })}
-                    </option>
-                  ))}
-                </select>
+            effectiveLimit !== null ? (
+              atMaxLimit || extendOptions.length === 0 ? (
+                <span className="mtg-limit-max" data-k="meeting-limit-max">
+                  {t('已到上限 120 分')}
+                </span>
               ) : (
+                <label className="mtg-limit-ctl">
+                  <span className="sr-only">{t('調整時間上限')}</span>
+                  <select
+                    aria-label={t('調整時間上限')}
+                    data-k="meeting-limit-select"
+                    value=""
+                    onChange={(e) => {
+                      const n = Number(e.target.value)
+                      if (Number.isFinite(n) && n >= 5) void updateMeetingLimit(n)
+                    }}
+                  >
+                    <option value="" disabled>
+                      {t('延長')}
+                    </option>
+                    {extendOptions.map((o) => (
+                      <option key={o.total} value={String(o.total)}>
+                        {t('加 {n} 分', { n: o.delta })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )
+            ) : (
+              <label className="mtg-limit-ctl">
+                <span className="sr-only">{t('調整時間上限')}</span>
                 <select
                   aria-label={t('調整時間上限')}
                   data-k="meeting-limit-select"
@@ -193,8 +209,8 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
                     </option>
                   ))}
                 </select>
-              )}
-            </label>
+              </label>
+            )
           ) : null}
         </div>
 

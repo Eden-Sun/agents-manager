@@ -763,7 +763,36 @@ test('limit select reflects joined/updated minutes, gate and limit errors show a
   const select = document.querySelector<HTMLSelectElement>('[data-k="meeting-limit-select"]')!
   assert.notEqual(document.activeElement, select, 'first focus must not land on limit select')
   assert.equal(select.options[0]?.textContent, '延長')
-  assert.ok([...select.options].some((o) => o.textContent === '再 15 分'))
+  assert.deepEqual([...select.options].map((o) => o.textContent), ['延長', '加 15 分', '加 30 分', '加 60 分'])
+  assert.deepEqual([...select.options].map((o) => o.value), ['', '75', '90', '120'])
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { ...serverMeeting, limit_minutes: 90 } })
+  })
+  await settle()
+  assert.deepEqual([...select.options].map((o) => o.textContent), ['延長', '加 15 分', '加 30 分'])
+  assert.deepEqual([...select.options].map((o) => o.value), ['', '105', '120'])
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { ...serverMeeting, limit_minutes: 120 } })
+  })
+  await settle()
+  assert.equal(document.querySelector('[data-k="meeting-limit-max"]')?.textContent, '已到上限 120 分')
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: serverMeeting })
+  })
+  await settle()
+
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  await settle()
+  assert.equal(useMeetingStore.getState().sheetOpen, false, 'Escape minimises live meeting sheet')
+  await act(async () => {
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  await settle()
 
   failNextGate = true
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')!)
@@ -794,6 +823,117 @@ test('limit select reflects joined/updated minutes, gate and limit errors show a
   const selectAfterReload = document.querySelector<HTMLSelectElement>('[data-k="meeting-limit-select"]')!
   assert.equal(selectAfterReload.options[0]?.textContent, '延長', 'after reload limit_minutes restores extend options')
   assert.ok(document.querySelector('[data-k="meeting-remaining"]')?.textContent?.includes('結束'))
+})
+
+test('retry after refused join preserves link, minutes, and edited briefing without new briefing request, and clears password', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  let briefingCalls = 0
+  setMeetingApiForTest(
+    makeFakeApi({
+      requestBriefing: async () => {
+        briefingCalls += 1
+      },
+      join: async (botId, input) => ({
+        id: 'm-refused',
+        bot_id: botId,
+        state: 'joining',
+        participants: null,
+        listen: false,
+        speak: false,
+        ends_at: new Date(Date.now() + input.minutes * 60_000).toISOString(),
+        limit_minutes: input.minutes,
+        briefing: input.briefing,
+      }),
+    }),
+  )
+
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    await joinMeetingAction('b1', { link: 'https://meet.example/keep', password: 'wrong', minutes: 45, briefing: 'My edited briefing' })
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'm-refused',
+        bot_id: 'b1',
+        state: 'failed',
+        participants: null,
+        listen: false,
+        speak: false,
+        ends_at: null,
+        error: { code: 'refused', message: '' },
+      },
+    })
+  })
+  await settle()
+
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-retry"]')!)
+  await settle()
+
+  assert.equal(briefingCalls, 0, 'must not request a new briefing when edited briefing is already kept')
+  assert.equal(document.querySelector<HTMLInputElement>('input[name="meeting-link"]')?.value, 'https://meet.example/keep')
+  assert.equal(document.querySelector<HTMLInputElement>('input[name="meeting-minutes"]')?.value, '45')
+  assert.equal(document.querySelector<HTMLTextAreaElement>('textarea[name="meeting-briefing"]')?.value, 'My edited briefing')
+  assert.equal(document.querySelector<HTMLInputElement>('input[name="meeting-password"]')?.value, '')
+})
+
+test('send succeeds but mark fails with meeting_cleanup shows 無法儲存 and retry save without resending; reloaded handled wish reads 已處理', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  let promptCalls = 0
+  let markCalls = 0
+  let failMark = true
+  useStore.setState({
+    sendPrompt: (async () => {
+      promptCalls += 1
+      return true
+    }) as never,
+  })
+  setMeetingApiForTest(
+    makeFakeApi({
+      markWishesHandled: async () => {
+        markCalls += 1
+        if (failMark) throw new ApiError(409, { error: 'meeting_cleanup' } as never, '409')
+        return null
+      },
+    }),
+  )
+
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'm-mark-fail',
+        bot_id: 'b1',
+        state: 'ended',
+        participants: null,
+        listen: false,
+        speak: false,
+        ends_at: null,
+        end_reason: 'left_by_user',
+        wishes: ['Already handled before reload', 'Send now'],
+        wishes_handled: [0],
+      },
+    })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  await settle()
+
+  assert.ok(document.querySelector('[data-k="meeting-wish-row-wish-1"]')?.textContent?.includes('已處理'))
+
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-send-wish-2"]')!)
+  await settle()
+  assert.equal(promptCalls, 1)
+  assert.equal(markCalls, 1)
+  assert.equal(document.querySelector('[data-k="meeting-wishes-error"]')?.textContent, '無法儲存，請再試一次')
+
+  const retrySaveBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-retry-mark-wish-2"]')!
+  assert.ok(retrySaveBtn, 'retry save button appears when mark failed after send')
+  failMark = false
+  await click(retrySaveBtn)
+  await settle()
+  assert.equal(promptCalls, 1, 'retrying save must not resend prompt')
+  assert.equal(markCalls, 2)
+  assert.ok(document.querySelector('[data-k="meeting-wishes-done"]')?.textContent?.includes('都處理完了'))
 })
 
 test('every error code and end reason in Go meeting sources has its own message and never mentions daemon or herdr', () => {
