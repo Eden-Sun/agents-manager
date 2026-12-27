@@ -5,10 +5,12 @@ import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useT } from '../lib/i18n'
 import {
   FULL_CROP,
+  SCREENSHOT_OVERLAY_ATTR,
   applyCropDrag,
   captureViewportCanvas,
   clampBoxToCrop,
   createQuadTapDetector,
+  createTwoFingerTapDetector,
   normalizeRect,
   renderAnnotatedScreenshot,
 } from '../lib/mobileScreenshot'
@@ -144,13 +146,50 @@ export function MobileScreenshot({
 
   useEffect(() => {
     if (!enabled) return
+    let swallowUntil = 0
+    let dispatchingSyntheticCancel = false
     const detector = createQuadTapDetector({
       onTrigger: () => {
         void triggerCapture()
       },
     })
+    const twoFinger = createTwoFingerTapDetector({
+      onTrigger: () => {
+        void triggerCapture()
+      },
+    })
     const onDown = (e: PointerEvent) => {
+      if (dispatchingSyntheticCancel) return
+      swallowUntil = 0
       if (openRef.current || busyRef.current) return
+      const res = twoFinger.onPointerDown({
+        x: e.clientX,
+        y: e.clientY,
+        pointerId: e.pointerId,
+        pointerType: e.pointerType,
+        target: e.target,
+      })
+      if (res.engaged) {
+        detector.reset()
+        e.preventDefault()
+        e.stopPropagation()
+        if (res.firstTarget && typeof res.firstTarget.dispatchEvent === 'function' && res.firstPointerId !== undefined) {
+          dispatchingSyntheticCancel = true
+          try {
+            res.firstTarget.dispatchEvent(
+              new PointerEvent('pointercancel', {
+                bubbles: true,
+                pointerId: res.firstPointerId,
+                isPrimary: true,
+                pointerType: e.pointerType || 'touch',
+              }),
+            )
+          } finally {
+            dispatchingSyntheticCancel = false
+          }
+        }
+        return
+      }
       detector.onPointerDown({
         x: e.clientX,
         y: e.clientY,
@@ -160,6 +199,13 @@ export function MobileScreenshot({
       })
     }
     const onMove = (e: PointerEvent) => {
+      twoFinger.onPointerMove({
+        x: e.clientX,
+        y: e.clientY,
+        pointerId: e.pointerId,
+        pointerType: e.pointerType,
+        target: e.target,
+      })
       detector.onPointerMove({
         x: e.clientX,
         y: e.clientY,
@@ -170,6 +216,19 @@ export function MobileScreenshot({
     }
     const onUp = (e: PointerEvent) => {
       if (openRef.current || busyRef.current) return
+      const res = twoFinger.onPointerUp({
+        x: e.clientX,
+        y: e.clientY,
+        pointerId: e.pointerId,
+        pointerType: e.pointerType,
+        target: e.target,
+      })
+      if (res.triggered) swallowUntil = Date.now() + 450
+      if (res.suppress || res.triggered) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
       detector.onPointerUp({
         x: e.clientX,
         y: e.clientY,
@@ -178,30 +237,77 @@ export function MobileScreenshot({
         target: e.target,
       })
     }
-    const onCancel = () => detector.onPointerCancel()
+    const onCancel = (e: PointerEvent) => {
+      if (dispatchingSyntheticCancel) return
+      twoFinger.onPointerCancel(e.pointerId)
+      detector.onPointerCancel()
+    }
+    const onTouch = (e: TouchEvent) => {
+      if (openRef.current || busyRef.current) return
+      if (!twoFinger.isEngaged() && Date.now() > swallowUntil) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    const onSwallow = (e: MouseEvent) => {
+      if (Date.now() > swallowUntil) return
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest(`[${SCREENSHOT_OVERLAY_ATTR}]`)) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
     window.addEventListener('pointerdown', onDown, true)
     window.addEventListener('pointermove', onMove, true)
     window.addEventListener('pointerup', onUp, true)
     window.addEventListener('pointercancel', onCancel, true)
+    window.addEventListener('touchstart', onTouch, { capture: true, passive: false })
+    window.addEventListener('touchend', onTouch, { capture: true, passive: false })
+    window.addEventListener('mousedown', onSwallow, true)
+    window.addEventListener('mouseup', onSwallow, true)
+    window.addEventListener('click', onSwallow, true)
     return () => {
       detector.reset()
+      twoFinger.reset()
       window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('pointermove', onMove, true)
       window.removeEventListener('pointerup', onUp, true)
       window.removeEventListener('pointercancel', onCancel, true)
+      window.removeEventListener('touchstart', onTouch, true)
+      window.removeEventListener('touchend', onTouch, true)
+      window.removeEventListener('mousedown', onSwallow, true)
+      window.removeEventListener('mouseup', onSwallow, true)
+      window.removeEventListener('click', onSwallow, true)
     }
   }, [enabled, triggerCapture])
+
+  useEffect(() => {
+    if (!shot && !capturing) return
+    const stopOverlayBubble = (e: Event) => {
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest(`[${SCREENSHOT_OVERLAY_ATTR}]`)) {
+        e.stopPropagation()
+      }
+    }
+    document.body.addEventListener('pointerdown', stopOverlayBubble)
+    document.body.addEventListener('mousedown', stopOverlayBubble)
+    document.body.addEventListener('click', stopOverlayBubble)
+    return () => {
+      document.body.removeEventListener('pointerdown', stopOverlayBubble)
+      document.body.removeEventListener('mousedown', stopOverlayBubble)
+      document.body.removeEventListener('click', stopOverlayBubble)
+    }
+  }, [shot, capturing])
 
   useEffect(() => {
     if (!shot) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         setShot(null)
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [shot])
 
   const measureStage = useCallback(() => {

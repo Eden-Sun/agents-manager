@@ -14,6 +14,8 @@ export function useDismiss<T extends Element = Element>(
   useEffect(() => {
     if (!open) return
     const onDoc = (e: MouseEvent) => {
+      const target = e.target as Element | null
+      if (target?.closest?.('[data-screenshot-overlay]')) return
       if (ref.current && !ref.current.contains(e.target as Node)) closeRef.current('outside')
     }
     const onKey = (e: KeyboardEvent) => {
