@@ -8,7 +8,7 @@ fx="$(mktemp -d "${TMPDIR:-/tmp}/mac-test-remote.XXXXXX")" || exit 1
 fx="$(cd "$fx" && pwd -P)"
 trap '/bin/rm -rf "${fx:?}"' EXIT
 ctl="$fx/ctl" repo="$fx/repo" rhome="$fx/rhome"
-base="$rhome/.cache/agents-manager/mt"
+base="$fx/agm-mt-$(id -u)"
 mkdir -p "$ctl" "$repo/scripts" "$repo/godaemon/a/testdata" "$repo/godaemon/b" "$fx/bin" "$fx/rbin" "$fx/lhome" "$rhome"
 fail=0
 ok() { echo "ok   - $*"; }
@@ -18,6 +18,7 @@ cp "$HERE/mac-test-remote.sh" "$repo/scripts/"
 echo committed >"$repo/godaemon/a/testdata/x"
 echo SECRET=1 >"$repo/godaemon/a/.env.test"
 echo b >"$repo/godaemon/b/b.go"
+echo 'exec.Command("ps", "-p", pid)' >"$repo/godaemon/b/b_test.go"
 printf '[ -f godaemon/b/b.go ] && echo shell-ran; exit "$(cat "%s/shell_rc")"\n' "$ctl" >"$repo/scripts/some_test.sh"
 (cd "$repo" && git init -q && git add . && git -c user.name=t -c user.email=t@t commit -qm x) || exit 1
 echo uncommitted >"$repo/godaemon/a/testdata/x"
@@ -28,9 +29,10 @@ cat >"$fx/a.test" <<SH
 echo "\$PWD" >"$ctl/ran"
 printf '[%s]' "\$@" >"$ctl/argv"
 env >"$ctl/env"
-mktemp -d >"$ctl/made"
+{ mktemp -d; env -u TMPDIR mktemp -d; } >"$ctl/made"
+perl -e 'print join ",", map { \$SIG{\$_} // "default" } qw(HUP INT QUIT PIPE)' >"$ctl/signals"
 { ls -A .; cat testdata/x; } >"$ctl/seen"
-echo "path \$HOME on somewhere"
+echo "path $rhome/x on somewhere"
 case "\$(cat "$ctl/mode")" in
     pass) printf '=== RUN   TestOne\n--- PASS: TestOne (0.00s)\n=== RUN   TestTwo\n    a_test.go:5: no such tool\n--- SKIP: TestTwo (0.00s)\nPASS\n' ;;
     fail) printf -- '--- FAIL: TestBad (0.00s)\n    --- FAIL: TestBad/sub (0.00s)\nFAIL\nAGM_MAC_END 0000000000000000 0\n'; exit 1 ;;
@@ -117,6 +119,7 @@ shift 4
 exec /usr/bin/env -i PERL5OPT="-I$fx -MFakeSandbox" FAKE_HOLES="\$(cat "$ctl/holes")" "\$@"
 SH
 printf '#!/bin/sh\necho Darwin\n' >"$fx/rbin/uname"
+printf '#!/bin/sh\n[ "$*" != "-x agm-call" ] || cat "%s/audio"\n' "$ctl" >"$fx/rbin/pgrep"
 printf '#!/bin/sh\necho "{ $(cat "%s/load") 1.0 1.0 }"\n' "$ctl" >"$fx/rbin/sysctl"
 cat >"$fx/rbin/vm_stat" <<SH
 #!/bin/sh
@@ -133,12 +136,13 @@ reset() {
     echo 500000 >"$ctl/pages"
     echo 0 >"$ctl/shell_rc"
     : >"$ctl/holes"
+    : >"$ctl/audio"
     : >"$ctl/nobuild"
     /bin/rm -f "$ctl/ran" "$ctl/env" "$ctl/seen" "$ctl/pids" "$ctl/ssh_calls" "$ctl/remote.out"
 }
 launch() {
     export PATH="$fx/bin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" HOME="$fx/lhome" AGM_WEB_CHECK_SSH="${TARGET-somewhere}" \
-        AGM_WEB_CHECK_CONF="$fx/no-conf" AGM_GO_LOCAL=1
+        AGM_WEB_CHECK_CONF="$fx/no-conf" AGM_GO_LOCAL=1 AGM_MAC_TEST_PARENT="$fx"
     exec bash "$repo/scripts/mac-test-remote.sh" "$@" >"$fx/out.log" 2>&1
 }
 expect() {
@@ -163,6 +167,7 @@ gone() {
 reset pass
 expect 0 "ok    b" "two packages pass" ./a ./b -- -test.run 'One Two' -test.v
 grep -q 'a  [0-9.]*s  1 passed' "$fx/out.log" && grep -qF 'skipped: TestTwo (no such tool)' "$fx/out.log" && ok "skip is named" || bad "summary"
+[ "$(grep -c 'note: its tests call ps' "$fx/out.log")" = 1 ] && grep -A1 '^ok    b' "$fx/out.log" | grep -q 'call ps' && ok "tests that need ps are noted" || bad "ps note"
 [ "$(grep -c '^sandbox proof: .*: refused (Operation not permitted)' "$fx/out.log")" = 4 ] && ok "four proofs shown" || bad "proofs"
 grep -qF '[-test.run][One Two]' "$ctl/argv" && ok "arguments arrive unchanged" || bad "argv $(cat "$ctl/argv")"
 [ "$(cat "$ctl/build")" = "darwin arm64 0 unset" ] && ok "cross build through the wrapper" || bad "build env $(cat "$ctl/build")"
@@ -170,8 +175,9 @@ grep -q "/tree/godaemon/a$" "$ctl/ran" && grep -q uncommitted "$ctl/seen" && ! g
     ok "runs in the package directory with the tracked worktree state" || bad "tree: $(cat "$ctl/seen")"
 grep -q "^HOME=$base/" "$ctl/env" && grep -q "^TMPDIR=$base/" "$ctl/env" && grep -q "^XDG_CACHE_HOME=$base/" "$ctl/env" &&
     ! grep -qE '^(AM_|HERDR_|CLAUDE|AGM_)' "$ctl/env" && ok "clean environment" || bad "environment: $(cat "$ctl/env")"
-grep -q "^$base/.*/tmp\." "$ctl/made" && ok "mktemp without a template stays in the run directory" || bad "mktemp: $(cat "$ctl/made")"
-! grep -qF "$rhome" "$fx/out.log" && ! grep -q somewhere "$fx/out.log" && grep -q 'path ~/.cache.* on <mac>' "$fx/out.log" &&
+[ "$(cat "$ctl/signals")" = default,default,default,default ] && ok "tests start with default signal handling" || bad "signals: $(cat "$ctl/signals")"
+[ "$(grep -c "^$base/.*/tmp\." "$ctl/made")" = 2 ] && ok "mktemp without a template stays in the run directory" || bad "mktemp: $(cat "$ctl/made")"
+! grep -qF "$rhome" "$fx/out.log" && ! grep -q somewhere "$fx/out.log" && grep -q 'path .* on <mac>' "$fx/out.log" &&
     ok "home and target are masked" || bad "masking"
 clean && ok "nothing left behind" || bad "leftovers"
 
@@ -201,6 +207,26 @@ expect 75 "load 6.5 is above 6" "busy load refused"
 reset pass
 echo 1000 >"$ctl/pages"
 expect 75 "under 3 GB" "low memory refused"
+reset pass
+echo 4242 >"$ctl/audio"
+expect 75 "an audio test (agm-call) is running" "running audio test refused"
+[ ! -e "$ctl/ran" ] && clean && ok "audio test: nothing touched" || bad "audio test"
+for kind in link open file; do
+    reset pass
+    /bin/rm -rf "${base:?}"
+    mkdir -p "$fx/elsewhere"
+    case "$kind" in
+        link) ln -s "$fx/elsewhere" "$base" ;;
+        open) mkdir -m 755 "$base" ;;
+        file) : >"$base" ;;
+    esac
+    expect 75 "is not a private directory of ours" "base directory as $kind refused"
+    [ ! -e "$ctl/ran" ] && [ -z "$(ls -A "$fx/elsewhere")" ] && ok "$kind: nothing written" || bad "$kind: written"
+done
+/bin/rm -rf "${base:?}"
+reset pass
+expect 0 "ok    a" "base directory is created"
+[ "$(ls -ld "$base" | cut -c1-10)" = drwx------ ] && ok "base directory is private" || bad "mode of $base"
 reset pass
 mkdir -p "$base/lock"
 echo 1000 >"$base/lock/limit"
