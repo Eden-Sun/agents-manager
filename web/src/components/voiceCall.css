@@ -573,18 +573,24 @@
   color: #fff;
 }
 
-.vc-ctrl-btn.hangup > svg,
-.vc-ctrl-btn.hangup > span:not(.vc-hold-fill):not(.vc-sr-only) {
+.vc-ctrl-btn.hangup > span:not(.vc-sr-only) {
   position: relative;
 }
 
-.vc-hold-fill {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  background: rgba(255, 255, 255, 0.35);
-  pointer-events: none;
+.vc-hold-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+}
+
+.vc-hold-icon-wrap .vc-hold-ring {
+  inset: 0;
+}
+
+.vc-hold-icon-wrap .vc-hold-ring circle {
+  stroke: #fff;
 }
 
 .vc-ended-btn {

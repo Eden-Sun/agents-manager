@@ -338,8 +338,14 @@ export function VoiceCallOverlay() {
               {live ? (
                 <>
                   <button type="button" className={`vc-ctrl-btn hangup${sheetHangupHold.holding ? ' holding' : ''}`} aria-label={t('掛斷通話（按住 1 秒）')} title={t('掛斷通話（按住 1 秒）')} {...sheetHangupHold.bind}>
-                    {sheetHangupHold.progress > 0 ? <span className="vc-hold-fill" style={{ width: `${sheetHangupHold.progress * 100}%` }} aria-hidden="true" /> : null}
-                    {HANGUP_ICON}
+                    <span className="vc-hold-icon-wrap">
+                      {sheetHangupHold.progress > 0 ? (
+                        <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
+                          <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" strokeDasharray={HOLD_RING_C} strokeDashoffset={HOLD_RING_C * (1 - sheetHangupHold.progress)} transform="rotate(-90 22 22)" />
+                        </svg>
+                      ) : null}
+                      {HANGUP_ICON}
+                    </span>
                     <span>{sheetHangupHold.showHint ? t('按住才會掛斷') : t('掛斷')}</span>
                     <span className="vc-sr-only" aria-live="polite">{sheetHangupHold.showHint ? t('按住才會掛斷') : ''}</span>
                   </button>
