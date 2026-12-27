@@ -28,10 +28,11 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	mac := &voicecall.Mac{Dir: voicecall.Dir(dataDir), Host: macs, Helper: voicecall.MacHelper(), Timing: voicecall.DefaultMacTiming()}
 	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready, macs: macs}
 	c.callHost = host
-	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	c.guests = c.newGuests(dataDir, macs)
+	svc := &voicecall.Service{Bots: guestBots{Bots: voiceCallBots{c}, guests: c.guests}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
 	mac.HangUp = svc.HangUpLeftover
 	talk := c.callTalk()
-	svc.Talk = talk
+	svc.Talk = guestTalk{talk}
 	c.calls = svc
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {
 		if c.opts.live {

@@ -105,6 +105,7 @@ type Service struct {
 
 	mu      sync.Mutex
 	current *Call
+	meeting *MeetingReservation
 	unsure  *Owner
 	stopped bool
 }
@@ -136,7 +137,20 @@ func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refus
 	c.trace.start = time.Now()
 	c.view.CallID = c.ID
 	s.mu.Lock()
-	if s.stopped || s.current != nil {
+	slot := s.meeting
+	host := ""
+	if slot != nil && slot.cleanupHost != "" {
+		s.mu.Unlock()
+		if a, ok := s.Audio.(interface {
+			HostOf(context.Context, string) (string, error)
+		}); ok {
+			if h, err := a.HostOf(ctx, botID); err == nil {
+				host = h
+			}
+		}
+		s.mu.Lock()
+	}
+	if s.stopped || s.current != nil || (s.meeting != nil && (s.meeting != slot || !slot.admit(botID, host))) {
 		s.mu.Unlock()
 		cancel()
 		return nil, nil, &Refusal{Reason: RefuseBusy}
@@ -261,4 +275,48 @@ func (s *Service) pressHangUp(ctx context.Context, botID, runID string) (shown b
 		return false, nil
 	}
 	return true, s.Bots.SendKeys(ctx, botID, runID, "ctrl+x", "h")
+}
+
+type MeetingReservation struct {
+	svc         *Service
+	cleanupHost string
+	admitted    bool
+}
+
+func (r *MeetingReservation) admit(botID, host string) bool {
+	if r.cleanupHost != "" {
+		return host != "" && host != r.cleanupHost
+	}
+	guests, ok := r.svc.Bots.(interface{ IsMeetingGuest(string) bool })
+	if r.admitted || !ok || !guests.IsMeetingGuest(botID) {
+		return false
+	}
+	r.admitted = true
+	return true
+}
+
+func (s *Service) ReserveMeeting() (*MeetingReservation, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped || s.current != nil || s.meeting != nil || s.unsure != nil {
+		return nil, false
+	}
+	s.meeting = &MeetingReservation{svc: s}
+	return s.meeting, true
+}
+
+func (r *MeetingReservation) Cleanup(host string) {
+	r.svc.mu.Lock()
+	defer r.svc.mu.Unlock()
+	r.cleanupHost = host
+	r.admitted = true
+}
+
+func (r *MeetingReservation) Release() {
+	s := r.svc
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.meeting == r {
+		s.meeting = nil
+	}
 }
