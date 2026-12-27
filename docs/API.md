@@ -192,6 +192,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/push/test` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/spawn-authority` | 僅限 Bot，按目前角色核對 |
 | GET | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| GET | `/api/settings/meeting` | User-only；會議助理的名字，回 `{"meeting":{"name":"弱雞"}}` |
 | GET | `/api/settings/time-zone` | Bot 與 User 皆可讀；回 `{"time_zone","utc_offset"}`（如 `Asia/Taipei`、`+8`） |
 | HEAD | `/api/settings/time-zone` | 同 GET |
 | GET | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"claude":false,"codex":false,"agy":false,"grok":false}` |
@@ -524,6 +525,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/relay/spawn/claim` | Bot per-bot `X-AM-Bot-Token`；body `bot_id` 需和驗證憑證一致 |
 | POST | `/relay/spawn/finish` | Bot per-bot `X-AM-Bot-Token`；body 身份／permit 需和驗證憑證一致 |
 | PUT | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| PUT | `/api/settings/meeting` | User-only；body 與回應同 GET，寫入 `[meeting] name`。去頭尾空白後 1–20 字，不能有換行／控制字元、`@` 或雙引號，否則 400 `bad_meeting_name` 加中文 `message`。改成別的名字時一併清掉舊名字的 `name_sounds`。下一場會議生效，進行中的不變 |
 | PUT | `/api/settings/time-zone` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"time_zone":"America/New_York"}`，寫入 `[agents] user_time_zone`；不合法的 IANA 名稱回 400 `{"error":"bad_time_zone"}`；回同 GET 形狀。新啟動的 bot 套用 |
 | PUT | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"codex":true}`（部分欄位可），更新 `[updates] auto`；回同 GET 形狀 |
 | PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；body `{"enabled":true}` 或 `{"enabled":false}`，開啟限本機 |
@@ -3082,6 +3084,26 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 轉文字供應商由 `[openai_api.voice_input]` 的 `provider`（`openai` 預設／`gemini`）與 `backup`（預設 `true`）決定（issue #2605，設定頁在「OpenAI API」區塊）。主要供應商沒金鑰／未啟用、沒額度、429、5xx、連線失敗或逾時時，若 `backup` 開著且備援供應商有啟用並有 key，自動改用備援一次（不迴圈）；壞音檔、其他 4xx 不備援。兩家都失敗回 `transcription_all_providers_failed`，`detail` 欄位帶兩家的錯誤碼（不含 key 或音檔內容）。Gemini 只收官方音訊格式（`audio/ogg`、`audio/aac` 等）：瀏覽器 webm 錄音在送 Gemini 前轉封裝成 ogg/opus，mp4（AAC，含 iPhone Safari 錄音）拆出 AAC 音框包成 ADTS AAC 再送；ADTS 包不下的（取樣率不在 ADTS 表、聲道組態無法表示、單幀過大）才略過 Gemini，該次失敗在 `detail` 會寫 `unsupported_audio_format`。哪一家真的跑了，就由哪一家記 `creditwatch` 成功／額度用盡；既有的 request ID 綁定與「至多送一次上游」對備援同樣生效（備援也只送一次，送出後結果不明時維持 `transcription_unconfirmed` 的語意）。
 
 **GET /api/bots/{id}/voice/live** · WebSocket 串流轉錄（issue #2724）。認證比照主 WebSocket：`?ticket=`（`POST /api/ws-tickets` 以 purpose=voice、bot_id 綁定該 bot 簽發），不收 `?token=`，混帶 Bot／Child／Service 憑證拒絕；Host 與 Origin 走主 WebSocket 同一條規則（沒開外部存取時只收 loopback 名稱，開了才收 LAN／`AM_ALLOWED_HOSTS`；Origin 不必與 Host 同名）；無效回 401、bot 不存在回 404。連線後瀏覽器依序送：文字 `{"type":"start","mime":"<recorder mime>"}`、二進位音訊塊（MediaRecorder 250ms 一塊）、結束文字 `{"type":"end","request_id":"<uuid>","duration_ms":<毫秒>}`。daemon 只回一則最終文字訊息：`{"text":"…"}` 或 `{"error":"<reason>"}`（reason 同下表代碼，如 `transcription_upstream_error`）；同一時間只允許一段串流。串流轉 Gemini Live API，失敗時 daemon 用緩衝音訊走批次路徑（見上）；連線在最終訊息前斷掉時瀏覽器改走 POST 批次端點。最終訊息之前的關閉（busy、超上限、供應商不可用）不帶 error JSON，視為「改走批次」。OpenAI 供應商不串流。
+
+**Meeting controls** (§16f). All seven endpoints require the user. Bot credentials receive 403. Responses use `Cache-Control: no-store`. Until the meeting service is configured they return 503. A malformed request returns 400, a conflicting operation 409, and an ineligible bot 422. Failures use fixed error codes and never include the request body or downstream diagnostics.
+
+| Method and path | JSON body or query | Success |
+|---|---|---|
+| POST /api/bots/{id}/meeting/briefing | No body | 202 `{meeting}`. Wait for the ready or failed event |
+| POST /api/bots/{id}/meeting | `{link,password,briefing}`. HTTPS only, no embedded user info. Send the user-reviewed briefing in this request. Checked before anything starts: 400 `bad_link` (not a complete https address, or over 2048 bytes), `bad_password` (empty, over 64 bytes or with control characters), `briefing_has_password` (with a bilingual `message`) | 202 `{meeting}` in joining state |
+| GET /api/meeting | — | 200 `{meeting}` or `{"meeting":null}` |
+| POST /api/meeting/gates | `{listen:boolean,speak:"off"\|"called"\|"free"}`. Both fields required; any other `speak` returns 400 `invalid_meeting` | 200 `{meeting}`. While Claude is alone every request returns 409 `meeting_state` and both gates stay closed |
+| POST /api/meeting/leave | No body | 200 `{meeting}`. Cleanup continues asynchronously |
+| GET /api/meeting/captions | Optional `after` is an unsigned sequence number, default 0 | 200 `{captions:[...]}` in ascending order, strictly after the cursor |
+| POST /api/meeting/wishes/handled | `{id,index?}`. `id` matches the finished meeting, `index` is a position in `wishes` | 200 `{meeting}`. Sends no message. With `index`, marks that wish; repeating it is safe. Without `index`, marks all. Once all are marked the wishes are cleared. An unknown index returns 400 `invalid_meeting`. If the mark cannot be stored, 409 `meeting_cleanup` and nothing changes |
+
+The WebSocket event `meeting` carries the entire object as data. Its fields are `id`, `bot_id`, `state`, `participants` (integer or null), `listen` (boolean), `speak` (`off`, `called` or `free`), `name` (the name it listens to), `met` (boolean; true once somebody else was in the meeting), `joined_at` (RFC 3339 or null; the moment Claude was in the meeting, null before, kept after the end), `alone_until` (RFC 3339 or null), `reconnecting` (boolean; true while Claude's call is dialled again after a long silence, when it neither hears nor speaks), `wishes_handled` (indexes into `wishes` already handed over or dismissed, `[]` when none), optional `briefing` (string), `wishes` (array of strings), `end_reason` (string) and `error` with `code` and `message`. The event `meeting_caption` carries one caption with `seq`, `who` (user or claude), `text`, RFC 3339 `at` and, on Claude's captions whose sound was dropped, `unheard: true`. Claude's caption is sent once it is known whether its sound was played, so it can come up to about two seconds after the caption was written. Both events are live only. After reconnect, read current state and fetch missing captions. Reset the cursor when the meeting ID changes. A phone reconnect never changes the gates.
+
+Generated briefings are cut at 16,000 Unicode code points. A longer submitted briefing returns 400 `briefing_too_long`. Pending wishes return 409 `meeting_wishes_open` on preparation or join until handled or expired. A transient participant count change closes both gates while the meeting stays open for the browser guard’s decision.
+
+A meeting has no time limit to choose. When the user leaves, `state` stays `in_meeting`, `participants` is 1 and `alone_until` is the moment Claude leaves by itself, ten minutes later, with `end_reason` `user_left`. Joining an empty meeting works the same: `state` is `in_meeting`, `met` is false and `alone_until` is ten minutes after joining. If nobody ever comes, `end_reason` is `nobody_came`. When somebody is back, `alone_until` becomes null and both gates stay closed until the user opens them. `participants` stays 1 until the return has held for two seconds. `alone_until` is null in every other state.
+
+End reasons include `user_left`, `other_joined`, `time_over`, `left_by_user`, `left_by_voice`, `daemon_stopping` and `connection_lost`. A failed operation carries a recognized error code such as `refused` (possible wrong password), `form_changed`, `no_browser`, `guest_host_offline` or `guest_not_logged_in` with a fixed bilingual message. Unknown adapter diagnostics are discarded. The link and the password never appear in captions or wishes: each occurrence is replaced by `•••`, the password only where it stands as a whole word or number. After a daemon stop there are no wishes. When the guest needs longer to close, `state` is already `ended` without an error, and a new meeting returns 409 `meeting_busy` until it is gone.
 
 **GET /api/bots/{id}/voice/call** · 用手機跟 Claude Code 通話（WebSocket）。只有 bot 欄位 `voice_call` 不是 `null` 的 bot 能打（本機或遠端 Mac 上的 claude，見下）；daemon 把 `/voice call` 打進這顆 bot 正在跑的對話，不重啟、不換登入。認證：`?ticket=`，由 `POST /api/ws-tickets` 以 `{purpose:"voice_call", bot_id}` 簽發，綁定該 bot、30 秒、單次；User-only，不收 `?token=`，混帶 Bot／Child／Service 憑證回 401；Host 與 Origin 規則同主 WebSocket。整個 daemon 同時只有一通。音訊只在記憶體，不寫 log、不存檔。
 

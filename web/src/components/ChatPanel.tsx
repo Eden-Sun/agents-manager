@@ -43,6 +43,7 @@ import { canSteerSupplement, phoneSteerVisible, supplementSendsNow } from '../li
 import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { VoiceCallButton } from './VoiceCallButton'
+import { MeetingButton } from '../meeting/MeetingAction'
 import { PhoneComposerCard } from './PhoneComposerCard'
 import { BigButtonSlot } from './BigButtonSlot'
 import { usePhoneComposer } from '../hooks/usePhoneComposer'
@@ -1321,6 +1322,7 @@ function Composer({
         <div className="composer-box">
           {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
           {field}
+          <MeetingButton botId={botId} />
           <VoiceCallButton botId={botId} />
           {voice.button}
           {botKind === 'claude-api' ? (

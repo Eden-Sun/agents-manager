@@ -28,13 +28,16 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	mac := &voicecall.Mac{Dir: voicecall.Dir(dataDir), Host: macs, Helper: voicecall.MacHelper(), Timing: voicecall.DefaultMacTiming()}
 	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready, macs: macs}
 	c.callHost = host
-	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	c.guests = c.newGuests(dataDir, macs)
+	svc := &voicecall.Service{Bots: guestBots{Bots: voiceCallBots{c}, guests: c.guests}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
 	mac.HangUp = svc.HangUpLeftover
 	talk := c.callTalk()
-	svc.Talk = talk
+	svc.Talk = guestTalk{talk}
 	c.calls = svc
+	c.meetings = c.newMeetings(dataDir, macs, mac)
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {
 		if c.opts.live {
+			c.meetings.open(ctx)
 			if err := talk.Recover(ctx); err != nil {
 				slog.Warn("voice call: blocks of earlier calls could not be closed", "error", err)
 			}
@@ -43,6 +46,7 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 			c.watchCallMacs(ctx, macs, mac)
 		}
 		<-ctx.Done()
+		c.meetings.shutdown(voiceCallShutdownWait)
 		svc.Shutdown(voiceCallShutdownWait)
 	}})
 	return svc

@@ -1,0 +1,258 @@
+package meeting
+
+import (
+	"slices"
+	"time"
+)
+
+const (
+	SpeakOff    = "off"
+	SpeakCalled = "called"
+	SpeakFree   = "free"
+
+	callWait    = time.Second
+	restWait    = 200 * time.Millisecond
+	restPause   = 1200 * time.Millisecond
+	restLongest = 30 * time.Second
+	answerPause = 500 * time.Millisecond
+	wordPause   = 300 * time.Millisecond
+	lateCaption = 300 * time.Millisecond
+	matchWait   = 1500 * time.Millisecond
+	answerStale = 10 * time.Second
+
+	heldFrames  = 100
+	leadFrames  = 2
+	calmFrames  = 5
+	keptAnswers = 5
+	heldLongest = 2 * time.Second
+	loudFrames  = 5
+	loudLevel   = 60
+)
+
+type voiceState int
+
+const (
+	dropping voiceState = iota
+	holding
+	playing
+)
+
+type answer struct {
+	heard bool
+	turn  int
+	end   time.Time
+}
+
+type waitingCaption struct {
+	Caption
+	until time.Time
+}
+
+type voice struct {
+	name     nameMatcher
+	mode     string
+	state    voiceState
+	held     []Frame
+	sure     int
+	quiet    int
+	lead     []Frame
+	onset    time.Time
+	until    time.Time
+	lastLoud time.Time
+	rest     bool
+	named    bool
+	turn     int
+	turnAt   int
+	loud     int
+	noted    bool
+	last     *answer
+	answers  []*answer
+	waiting  []waitingCaption
+}
+
+func newVoice(name nameMatcher) *voice { return &voice{name: name, mode: SpeakOff} }
+
+func audible(f *Frame) bool {
+	for i := 0; i < len(f); i += 2 {
+		if x := int(int16(uint16(f[i]) | uint16(f[i+1])<<8)); x >= loudLevel || x <= -loudLevel {
+			return true
+		}
+	}
+	return false
+}
+
+func (v *voice) set(mode string, now time.Time) {
+	if v.mode == mode {
+		return
+	}
+	v.mode = mode
+	switch mode {
+	case SpeakOff:
+		v.state, v.held, v.sure, v.lead, v.named = dropping, nil, 0, nil, false
+	case SpeakFree:
+		if v.state == holding || v.state == dropping && now.Sub(v.lastLoud) < wordPause {
+			if v.last != nil && v.noted {
+				v.last.heard = true
+			}
+			v.lead = nil
+			v.play()
+		}
+	}
+}
+
+func (v *voice) restart(now time.Time) {
+	mode := v.mode
+	v.set(SpeakOff, now)
+	v.lastLoud = time.Time{}
+	v.set(mode, now)
+}
+
+func (v *voice) play() {
+	v.state, v.named, v.turnAt = playing, false, v.turn
+}
+
+func (v *voice) drop() {
+	v.state, v.named, v.turnAt = dropping, false, v.turn
+	v.held = v.held[:v.sure]
+}
+
+func (v *voice) begin(now time.Time) {
+	pause := now.Sub(v.lastLoud)
+	if v.state == holding {
+		if until, longest := now.Add(callWait), v.onset.Add(heldLongest); !v.rest {
+			v.until = until
+			if longest.Before(until) {
+				v.until = longest
+			}
+		}
+		return
+	}
+	rest := v.state == playing && v.turn == v.turnAt && pause < restLongest
+	v.onset, v.loud, v.noted = now, 0, false
+	v.sure = len(v.held)
+	v.held = append(v.held, v.lead...)
+	v.lead = nil
+	switch {
+	case v.mode == SpeakOff:
+		v.drop()
+	case v.mode == SpeakFree || v.named:
+		v.play()
+	default:
+		v.state, v.rest, v.until = holding, rest, now.Add(callWait)
+		if rest && pause < restPause {
+			v.until = now.Add(restWait)
+		}
+	}
+}
+
+func (v *voice) next(in *Frame, now time.Time) (out Frame) {
+	if audible(in) {
+		pause := wordPause
+		if v.state == playing {
+			pause = answerPause
+		}
+		if now.Sub(v.lastLoud) >= pause {
+			v.begin(now)
+		}
+		v.lastLoud = now
+		v.loud++
+	}
+	if v.state == holding && !now.Before(v.until) {
+		if v.rest {
+			v.play()
+		} else {
+			v.drop()
+		}
+	}
+	v.note(now)
+	if v.state == dropping && v.mode == SpeakFree {
+		return *in
+	}
+	if v.state == dropping {
+		v.lead = append(v.lead, *in)
+		v.lead = v.lead[max(0, len(v.lead)-leadFrames):]
+	} else {
+		v.held = append(v.held, *in)
+		if len(v.held)-v.sure > heldFrames {
+			v.held = slices.Delete(v.held, v.sure, v.sure+1)
+		}
+	}
+	for (v.state == playing || v.sure > 0) && len(v.held) > 0 {
+		out = v.held[0]
+		v.held = v.held[1:]
+		v.sure = max(0, v.sure-1)
+		if audible(&out) {
+			v.quiet = 0
+			break
+		}
+		if v.quiet++; v.quiet <= calmFrames || len(v.held) == 0 {
+			break
+		}
+	}
+	return out
+}
+
+func (v *voice) note(now time.Time) {
+	if v.state == holding || v.loud < loudFrames {
+		return
+	}
+	heard := v.state == playing
+	if !v.noted {
+		v.noted = true
+		if v.last == nil || v.last.turn != v.turnAt || v.last.heard != heard {
+			v.last = &answer{heard: heard, turn: v.turnAt}
+			v.answers = append(v.answers, v.last)
+			v.answers = v.answers[max(0, len(v.answers)-keptAnswers):]
+		}
+	}
+	if v.lastLoud.Equal(now) {
+		v.last.end = now
+	}
+}
+
+func (v *voice) user(text string, now time.Time) {
+	if v.state == playing && now.Sub(v.onset) < lateCaption {
+		return
+	}
+	v.turn++
+	v.named = v.mode != SpeakOff && (v.named || v.name.in(text))
+	if v.state != holding {
+		return
+	}
+	if v.named {
+		v.play()
+		return
+	}
+	v.rest = false
+	if until := v.onset.Add(callWait); v.until.Before(until) {
+		v.until = until
+	}
+}
+
+func (v *voice) claude(c Caption, now time.Time) {
+	v.waiting = append(v.waiting, waitingCaption{c, now.Add(matchWait)})
+}
+
+func (v *voice) judged(now time.Time, all bool) []Caption {
+	var out []Caption
+	for len(v.waiting) > 0 {
+		c := v.waiting[0]
+		if !all && (v.state == holding || len(v.answers) == 0 && now.Before(c.until)) {
+			break
+		}
+		for len(v.answers) > 1 && now.Sub(v.answers[0].end) > answerStale {
+			v.answers = v.answers[1:]
+		}
+		heard := v.mode != SpeakOff
+		if len(v.answers) > 0 {
+			heard = v.answers[0].heard
+			v.answers = v.answers[1:]
+		} else if v.last != nil {
+			heard = v.last.heard
+		}
+		c.Unheard = !heard
+		out = append(out, c.Caption)
+		v.waiting = v.waiting[1:]
+	}
+	return out
+}

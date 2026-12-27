@@ -5,6 +5,7 @@ export interface CallTalkLine {
   at: string
   who: 'user' | 'claude'
   text: string
+  unheard?: boolean
 }
 
 export interface CallTalk {

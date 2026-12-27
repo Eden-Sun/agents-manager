@@ -83,6 +83,8 @@ type Call struct {
 	screenMuted bool
 	over        bool
 	rate        limiter
+	limit       time.Duration
+	redialling  bool
 	trace       trace
 }
 
@@ -146,7 +148,7 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 		slog.Warn("voice call: bad audio", "call", c.ID, "bot", c.BotID, "cause", "too_many_frames")
 		return false
 	}
-	if !c.phoneMuted {
+	if !c.phoneMuted && !c.redialling {
 		c.mic.push(frame)
 	}
 	return true
@@ -300,19 +302,18 @@ func (c *Call) live(ctx context.Context) (end ending) {
 	end, ok = c.dial(ctx, dev)
 	c.connected(end, ok)
 	if !ok {
-		switch {
-		case end.reason == EndScreenAsks:
-			c.s.doubt(Owner{BotID: c.BotID, RunID: c.runID})
-		case c.typed:
-			c.leave()
-			c.untypeStart()
-		}
+		c.undial(end)
 		return end
 	}
 	if c.s.Talk != nil {
 		c.s.Talk.Started(ctx, c.BotID, c.runID, c.ID, time.Now())
 	}
-	if end = c.watch(ctx, dev); end.reason != EndBotStopped && end.reason != EndCallLost {
+	for end = c.watch(ctx, dev); end.reason == endRedial; end = c.watch(ctx, dev) {
+		if end, ok = c.redial(ctx, dev, end.detail); !ok {
+			return end
+		}
+	}
+	if end.reason != EndBotStopped && end.reason != EndCallLost {
 		c.leave()
 	}
 	return end
@@ -405,6 +406,9 @@ func (c *Call) pumpSpeaker(ctx context.Context, dev Device) {
 		if err := dev.ReadSpeaker(frame); err != nil {
 			c.End(deviceEnd(dev), "")
 			return
+		}
+		if c.isRedialling() {
+			clear(frame)
 		}
 		c.speaker.push(frame)
 	}
@@ -540,7 +544,17 @@ func (c *Call) typeStart(ctx context.Context, dev Device) (ending, bool) {
 		}
 		sleep(ctx, c.s.Timing.Settle)
 	}
-	if err := c.s.Bots.SendKeys(ctx, c.BotID, c.runID, "Enter"); err != nil {
+	var late ending
+	hungUp := false
+	look := func() bool {
+		if !hungUp {
+			late, hungUp = c.stopped(ctx, dev)
+		}
+		return hungUp
+	}
+	if err := c.s.Bots.SendKeys(context.WithValue(ctx, lastLook{}, look), c.BotID, c.runID, "Enter"); errors.Is(err, ErrHungUp) {
+		return late, false
+	} else if err != nil {
 		c.unseen = true
 		return refused, false
 	}
@@ -640,17 +654,18 @@ func (c *Call) stopped(ctx context.Context, dev Device) (ending, bool) {
 }
 
 func (c *Call) watch(ctx context.Context, dev Device) ending {
-	deadline := time.Now().Add(c.s.Timing.Limit)
+	started := time.Now()
+	deadline := started.Add(c.limit)
 	warned, missing := false, 0
 	for {
 		if end, stop := c.pause(ctx, dev, c.s.Timing.Poll); stop {
 			return end
 		}
 		left := time.Until(deadline)
-		if left <= 0 {
+		if c.limit > 0 && left <= 0 {
 			return ending{reason: EndTimeout}
 		}
-		if !warned && left <= c.s.Timing.Warn {
+		if c.limit > 0 && !warned && left <= c.s.Timing.Warn {
 			warned = true
 			c.mu.Lock()
 			c.sendLocked(Notice{Type: "notice", Code: "ending_soon", Seconds: int(left.Round(time.Second).Seconds())})
@@ -671,7 +686,7 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 		}
 		c.show(call)
 		if used, err := dev.InUse(ctx); err == nil && !used {
-			return ending{reason: EndCallLost, detail: endedText(screen)}
+			return c.lost(endedText(screen), time.Since(started))
 		}
 	}
 }

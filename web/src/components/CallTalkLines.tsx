@@ -75,9 +75,12 @@ export function CallTalkLines({ lines, className }: { lines: CallTalkLine[]; cla
         </button>
       ) : null}
       {lines.slice(hidden).map((l) => (
-        <p key={l.id} className={`call-line ${l.who}`} title={l.at ? msgTimeTitle(l.at) : undefined}>
+        <p key={l.id} className={`call-line ${l.who}${l.unheard ? ' unheard' : ''}`} title={l.at ? msgTimeTitle(l.at) : undefined}>
           <span className="call-who">{callSpeaker(l, t)}</span>
-          <span className="call-text">{l.text}</span>
+          <span className="call-text">
+            {l.text}
+            {l.unheard ? <span className="call-unheard-tag">{t('沒有說出來')}</span> : null}
+          </span>
         </p>
       ))}
     </div>

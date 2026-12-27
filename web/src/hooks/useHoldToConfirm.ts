@@ -5,6 +5,65 @@ const HOLD_MS = 1000
 const MOVE_CANCEL_PX = 24
 const HINT_MS = 1500
 const STRAY_CLICK_WINDOW_MS = 800
+const SWALLOW_AFTER_LIFT_MS = 400
+
+let swallowPointerId: number | null = null
+let swallowUntil = 0
+let swallowDoc: Document | null = null
+
+function disarmPostHoldClickSwallow(): void {
+  swallowPointerId = null
+  swallowUntil = 0
+  const doc = swallowDoc
+  swallowDoc = null
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('pointerdown', onSwallowDisarm, true)
+    window.removeEventListener('pointerup', onSwallowLift, true)
+    window.removeEventListener('pointercancel', onSwallowLift, true)
+    window.removeEventListener('click', onSwallowClick, true)
+  }
+  doc?.removeEventListener('visibilitychange', onSwallowVis)
+}
+
+function onSwallowDisarm(): void {
+  disarmPostHoldClickSwallow()
+}
+
+function onSwallowLift(e: PointerEvent): void {
+  if (swallowPointerId === null || e.pointerId !== swallowPointerId) return
+  swallowPointerId = null
+  swallowUntil = Date.now() + SWALLOW_AFTER_LIFT_MS
+}
+
+function onSwallowVis(): void {
+  if (document.hidden) disarmPostHoldClickSwallow()
+}
+
+function onSwallowClick(e: MouseEvent): void {
+  if (swallowPointerId === null && Date.now() > swallowUntil) {
+    disarmPostHoldClickSwallow()
+    return
+  }
+  e.preventDefault()
+  e.stopPropagation()
+}
+
+export function resetPostHoldClickSwallowForTest(): void {
+  disarmPostHoldClickSwallow()
+}
+
+export function armPostHoldClickSwallow(pointerId: number): void {
+  if (typeof window === 'undefined') return
+  if (swallowDoc && swallowDoc !== document) disarmPostHoldClickSwallow()
+  swallowPointerId = pointerId
+  swallowUntil = 0
+  swallowDoc = document
+  window.addEventListener('pointerdown', onSwallowDisarm, true)
+  window.addEventListener('pointerup', onSwallowLift, true)
+  window.addEventListener('pointercancel', onSwallowLift, true)
+  window.addEventListener('click', onSwallowClick, true)
+  document.addEventListener('visibilitychange', onSwallowVis)
+}
 
 export interface HoldToConfirmBind {
   onPointerDown: (e: ReactPointerEvent) => void
@@ -92,6 +151,7 @@ export function useHoldToConfirm(onConfirm: (pointerId: number | null) => void):
         clearDoneTimer()
         setHolding(false)
         if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(30)
+        armPostHoldClickSwallow(pointerId)
         confirmRef.current(pointerId)
       }, HOLD_MS)
     },

@@ -59,6 +59,8 @@ func readCall(screen string) screenCall {
 	return screenCall{}
 }
 
+func CallShown(screen string) bool { return readCall(screen).shown }
+
 func composerHoldsStart(screen string) bool {
 	lines := screenLines(screen)
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -74,17 +76,18 @@ type startEcho struct {
 	answer string
 }
 
+func startsCall(lines []string, i int) bool {
+	rest, ok := strings.CutPrefix(lines[i], "❯")
+	return ok && strings.TrimSpace(rest) == startCommand && i+1 < len(lines) && strings.HasPrefix(lines[i+1], "⎿")
+}
+
 func startAnswer(screen string) startEcho {
 	lines := screenLines(screen)
 	var out startEcho
-	for i, l := range lines {
-		rest, ok := strings.CutPrefix(l, "❯")
-		if !ok || strings.TrimSpace(rest) != startCommand || i+1 >= len(lines) {
-			continue
-		}
-		if text, ok := strings.CutPrefix(lines[i+1], "⎿"); ok {
+	for i := range lines {
+		if startsCall(lines, i) {
 			out.count++
-			out.answer = clip(strings.TrimSpace(text))
+			out.answer = clip(strings.TrimSpace(strings.TrimPrefix(lines[i+1], "⎿")))
 		}
 	}
 	return out
@@ -92,7 +95,7 @@ func startAnswer(screen string) startEcho {
 
 func endedText(screen string) string {
 	lines := screenLines(screen)
-	for i := len(lines) - 1; i >= max(0, len(lines)-endedLines); i-- {
+	for i := len(lines) - 1; i >= max(0, len(lines)-endedLines) && !startsCall(lines, i); i-- {
 		if text := endedRe.FindString(lines[i]); text != "" {
 			return clip(text)
 		}
