@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -39,15 +40,15 @@ func (a *fakeAudio) WriteFrame(ctx context.Context, f *Frame) error {
 
 type fake struct {
 	*fakeAudio
-	guest                 *fakeAudio
-	captions              chan Caption
-	count                 int
-	err, joinErr, stopErr error
-	gates                 [2]bool
-	left, stopped         string
-	wishes                string
-	wait                  chan struct{}
-	events                []string
+	guest            *fakeAudio
+	captions         chan Caption
+	count            atomic.Int32
+	joinErr, stopErr error
+	gates            [2]bool
+	left, stopped    string
+	wishes           string
+	wait             chan struct{}
+	events           []string
 }
 
 func (f *fake) Briefing(context.Context, string) (string, error)             { return "terms", nil }
@@ -62,11 +63,18 @@ func (f *fake) Wishes(context.Context) (string, error) {
 func (f *fake) Stop(_ context.Context, id string) error            { f.stopped = id; return f.stopErr }
 func (f *fake) Join(context.Context, string, string, string) error { return f.joinErr }
 func (f *fake) SetGates(_ context.Context, l, s bool) error        { f.gates = [2]bool{l, s}; return nil }
-func (f *fake) Participants(context.Context) (int, error)          { return f.count, f.err }
-func (f *fake) Leave(_ context.Context, id string) error           { f.left = id; return nil }
+func (f *fake) Participants(context.Context) (int, error) {
+	n := f.count.Load()
+	if n < 0 {
+		return 0, errors.New(marker)
+	}
+	return int(n), nil
+}
+func (f *fake) Leave(_ context.Context, id string) error { f.left = id; return nil }
 func setup(t *testing.T) (*Service, *fake) {
 	t.Helper()
-	f := &fake{fakeAudio: audio(), guest: audio(), captions: make(chan Caption), count: 2}
+	f := &fake{fakeAudio: audio(), guest: audio(), captions: make(chan Caption)}
+	f.count.Store(2)
 	s, err := New(t.Context(), Config{Guest: f, Joiner: f, Calls: &voicecall.Service{}, Dir: t.TempDir(), Eligible: func(_ context.Context, id string) bool { return id == "bot" }, Emit: func(_ context.Context, kind string, v any) error {
 		data, err := json.Marshal(v)
 		f.events = append(f.events, kind+string(data))
@@ -165,11 +173,11 @@ func TestSafetyStops(t *testing.T) {
 				}
 				switch reason {
 				case "one":
-					f.count = 1
+					f.count.Store(1)
 				case "three":
-					f.count = 3
+					f.count.Store(3)
 				case "unknown":
-					f.err = errors.New(marker)
+					f.count.Store(-1)
 				case "page":
 					close(f.done)
 				case "guest":
