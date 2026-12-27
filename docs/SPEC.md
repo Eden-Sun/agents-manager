@@ -5241,6 +5241,18 @@ Claude 進網頁會議時，跟會議說話的是**訪客**：一個帶簡報的
 - **收尾**：關隱藏 workspace（標籤 `am-meeting-guest`）、等行程結束、刪掉訪客的目錄與 transcript。`<資料目錄>/voice-call/meeting-guest.json` 記到收完為止，daemon 每 10 秒檢查，留下來的由下一個 daemon 收掉。需要登入或出現選單時不按任何鍵，直接收掉並回報原因。
 - **對真的 Mac 驗證**：`TestAMeetingGuestOnARealMac` 預設略過，要 `AGM_CALL_MAC_SSH` 與 `AGM_GUEST_MAC_PARENT`（拋棄式的上層 session）。
 
+## 16f. One-to-one voice meetings
+
+The meeting service uses the configured Claude host and an eligibility check on the selected bot. The guest prepares a short, editable project briefing from an isolated fork without reserving phone audio. Preparation moves from `briefing` to `ready` or `failed`. The join request supplies the reviewed text (at most 1,500 whitespace-delimited words and 32,000 bytes). Only the separate restricted guest receives it. The guest answers questions and collects requests. Meeting text and captions never become terminal input or actions on the selected bot. Recording controls are outside the integration.
+
+Joining acquires the phone service's single audio slot before starting the guest. The guest owns the audio session. The browser joins as Claude (AI). The link and password stay in memory. The service writes only the meeting ID to a private atomic recovery file before starting either side. Construct the service before accepting calls. If that file exists, construction reserves the slot and asks both adapters to clean up that ID. Both cleanup methods must be idempotent, including after partial startup. Unconfirmed cleanup retains the record and blocks reuse of audio.
+
+The service moves from `joining` to `in_meeting` only on a confirmed count of two. Both directions start closed. The daemon bridges 960-byte, 20 ms mono PCM frames at 24 kHz, replacing closed directions with silence. It polls the count every half second with a 1.5 second deadline and checks again before opening. The browser guard must independently close gates on navigation or reconnection and report loss through Done or an unreadable count. The page watchdog mutes and leaves after five seconds without a heartbeat. Adapters must honor cancellation of frame I/O and control operations. Phone lock, reload and reconnect leave the server state unchanged.
+
+A count other than two, a failed count, lost audio, lost page or guest, the user's leave action, or the deadline closes both gates and starts `leaving`. The limit counts from the start of joining. Shortening it past elapsed time ends the session immediately. Only a whole user caption can trigger spoken leave. Accepted sentences are `離開會議`, `請離開會議`, `Claude，離開會議`, `leave the meeting`, `please leave the meeting` and `Claude, leave the meeting`. Matching ignores case, extra whitespace and trailing full stops or exclamation marks.
+
+After leaving the page, the guest gets up to 60 seconds to collect wishes before cleanup. The reservation lasts through cleanup. Terminal states are `ended` and `failed`. Pending wishes prevent replacing the meeting until handled or expired. Captions and wishes remain in memory for at most one day after completion. A daemon restart clears them. The user can edit and send a request through the ordinary bot send path and acknowledge it separately. Acknowledgement alone cannot initiate a send.
+
 ## 17. claude 的 `--effort`
 
 claude 有 `--effort <low|medium|high|xhigh|max>`：

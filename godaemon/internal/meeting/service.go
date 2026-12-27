@@ -1,0 +1,294 @@
+package meeting
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
+)
+
+const (
+	Briefing  = "briefing"
+	Ready     = "ready"
+	Joining   = "joining"
+	InMeeting = "in_meeting"
+	Leaving   = "leaving"
+	Ended     = "ended"
+	Failed    = "failed"
+)
+
+var (
+	ErrBusy        = errors.New("meeting_busy")
+	ErrInvalid     = errors.New("invalid_meeting")
+	ErrUnsupported = errors.New("meeting_unsupported")
+	ErrState       = errors.New("meeting_state")
+	ErrCleanup     = errors.New("meeting_cleanup")
+)
+
+type Problem struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type Meeting struct {
+	ID           string     `json:"id"`
+	BotID        string     `json:"bot_id"`
+	State        string     `json:"state"`
+	Participants *int       `json:"participants"`
+	Listen       bool       `json:"listen"`
+	Speak        bool       `json:"speak"`
+	EndsAt       *time.Time `json:"ends_at"`
+	Briefing     string     `json:"briefing,omitempty"`
+	Wishes       string     `json:"wishes,omitempty"`
+	Error        *Problem   `json:"error,omitempty"`
+}
+
+type Config struct {
+	Guest    Guest
+	Joiner   Joiner
+	Calls    *voicecall.Service
+	Dir      string
+	Eligible func(context.Context, string) bool
+	Emit     func(context.Context, string, any) error
+}
+
+type Service struct {
+	cfg     Config
+	mu      sync.Mutex
+	current *session
+	closed  bool
+	seq     uint64
+}
+
+type session struct {
+	view     Meeting
+	ctx      context.Context
+	cancel   context.CancelFunc
+	done     chan struct{}
+	started  time.Time
+	timer    *time.Timer
+	captions []Caption
+	epoch    uint64
+	gateMu   sync.Mutex
+}
+
+func (s *Service) publish(r *session) {
+	_ = s.cfg.Emit(context.Background(), "meeting", r.view)
+}
+
+func (s *Service) Current() *Meeting {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current == nil {
+		return nil
+	}
+	v := s.current.view
+	return &v
+}
+
+func (s *Service) Captions(after uint64) []Caption {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current == nil {
+		return []Caption{}
+	}
+	list := s.current.captions
+	i := sort.Search(len(list), func(i int) bool { return list[i].Seq > after })
+	return append([]Caption{}, list[i:]...)
+}
+
+func (s *Service) available() bool {
+	if s.closed {
+		return false
+	}
+	r := s.current
+	return r == nil || r.view.State == Ready || ((r.view.State == Ended || r.view.State == Failed) && r.view.Wishes == "")
+}
+
+func (s *Service) begin(bot, state string) *session {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &session{view: Meeting{ID: db.NewULID(), BotID: bot, State: state}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	s.current = r
+	return r
+}
+
+func validBrief(text string) bool {
+	return len(text) <= 32000 && strings.TrimSpace(text) != "" && len(strings.Fields(text)) <= 1500
+}
+
+func (s *Service) Prepare(ctx context.Context, bot string) (Meeting, error) {
+	if !s.cfg.Eligible(ctx, bot) {
+		return Meeting{}, ErrUnsupported
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.available() {
+		return Meeting{}, ErrBusy
+	}
+	r := s.begin(bot, Briefing)
+	s.publish(r)
+	go func() {
+		var text string
+		var err error
+		defer func() {
+			p := recover()
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			defer close(r.done)
+			defer r.cancel()
+			switch {
+			case r.ctx.Err() != nil:
+				r.view.State = Ended
+			case p != nil || err != nil || !validBrief(text):
+				r.view.State = Failed
+				r.view.Error = &Problem{"briefing_failed", "無法準備會議摘要 / Briefing unavailable"}
+			default:
+				r.view.State = Ready
+				r.view.Briefing = text
+			}
+			s.publish(r)
+		}()
+		text, err = s.cfg.Guest.Briefing(r.ctx, bot)
+	}()
+	return r.view, nil
+}
+
+type credentials struct{ link, password string }
+
+func (c credentials) contains(text string) bool {
+	return strings.Contains(text, c.link) || c.password != "" && strings.Contains(text, c.password)
+}
+
+func (s *Service) Start(ctx context.Context, bot, link, password, brief string, minutes int) (Meeting, error) {
+	if minutes == 0 {
+		minutes = 30
+	}
+	c := credentials{link, password}
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(link, " \r\n\t\\") || !validBrief(brief) || c.contains(brief) || minutes < 5 || minutes > 120 {
+		return Meeting{}, ErrInvalid
+	}
+	if !s.cfg.Eligible(ctx, bot) {
+		return Meeting{}, ErrUnsupported
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.available() {
+		return Meeting{}, ErrBusy
+	}
+	release, ok := s.cfg.Calls.ReserveMeeting()
+	if !ok {
+		return Meeting{}, ErrBusy
+	}
+	r := s.begin(bot, Joining)
+	r.started = time.Now().UTC()
+	r.view.Briefing = brief
+	s.limit(r, minutes)
+	s.publish(r)
+	go s.run(r, c, release)
+	return r.view, nil
+}
+
+func (s *Service) limit(r *session, minutes int) {
+	end := r.started.Add(time.Duration(minutes) * time.Minute)
+	r.view.EndsAt = &end
+	if r.timer != nil {
+		r.timer.Stop()
+	}
+	if !time.Now().Before(end) {
+		s.leave(r, nil)
+		return
+	}
+	r.timer = time.AfterFunc(time.Until(end), func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if r.view.EndsAt == &end {
+			s.leave(r, nil)
+		}
+	})
+}
+
+func (s *Service) Limit(minutes int) (Meeting, error) {
+	if minutes < 5 || minutes > 120 {
+		return Meeting{}, ErrInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.current
+	if r == nil || (r.view.State != Joining && r.view.State != InMeeting) {
+		return Meeting{}, ErrState
+	}
+	s.limit(r, minutes)
+	if r.view.State != Leaving {
+		s.publish(r)
+	}
+	return r.view, nil
+}
+
+func (s *Service) leave(r *session, problem *Problem) {
+	if r.ctx.Err() != nil {
+		return
+	}
+	r.view.Listen, r.view.Speak = false, false
+	r.view.State = Leaving
+	r.view.Error = problem
+	if r.timer != nil {
+		r.timer.Stop()
+	}
+	r.cancel()
+	s.publish(r)
+}
+
+func (s *Service) Leave() (Meeting, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.current
+	if r == nil {
+		return Meeting{}, ErrState
+	}
+	if r.view.State == Ready {
+		r.view.State = Ended
+		r.view.Briefing = ""
+		s.publish(r)
+	} else {
+		s.leave(r, nil)
+	}
+	return r.view, nil
+}
+
+func (s *Service) Handled(id string) (Meeting, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.current
+	if r == nil || r.view.ID != id || r.view.Wishes == "" {
+		return Meeting{}, ErrState
+	}
+	r.view.Wishes = ""
+	s.publish(r)
+	return r.view, nil
+}
+
+func (s *Service) Shutdown(ctx context.Context) error {
+	s.mu.Lock()
+	s.closed = true
+	r := s.current
+	if r != nil {
+		s.leave(r, nil)
+	}
+	s.mu.Unlock()
+	if r == nil {
+		return nil
+	}
+	select {
+	case <-r.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
