@@ -213,6 +213,12 @@ func DropRows(ctx context.Context, q db.CoreConn, gone []Stored) error {
 	return nil
 }
 
+func PurgeExpiredCleared(ctx context.Context, q db.CoreConn, cutoff string) error {
+	_, err := q.ExecContext(ctx, `DELETE FROM agy_images WHERE created_at < ?
+         AND EXISTS (SELECT 1 FROM attachments WHERE id = agy_images.attachment_id AND local_path = '')`, cutoff)
+	return err
+}
+
 func NotesFor(c Collected, quota *string) []string {
 	var out []string
 	if len(c.Images) > 0 {
@@ -316,6 +322,9 @@ func Sweep(ctx context.Context, q db.CoreConn, now time.Time, remove func(ctx co
 	}
 	if err := DropRows(ctx, q, gone); err != nil {
 		slog.Warn("agy images: expired rows not dropped", "error", err)
+	}
+	if err := PurgeExpiredCleared(ctx, q, cutoff(RetentionSecs)); err != nil {
+		slog.Warn("agy images: expired cleared rows not dropped", "error", err)
 	}
 	if _, err := GiveUpStaleMarks(ctx, q, cutoff(GiveUpSecs)); err != nil {
 		slog.Warn("agy images: stale marks not closed", "error", err)

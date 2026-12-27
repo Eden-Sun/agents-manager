@@ -231,8 +231,16 @@ func (t site) gather(ctx context.Context, sid string, fresh Snapshot, known map[
 	if t.local() {
 		return Select(fresh, LocalSource{Root: t.brainRoot(sid)}, known), nil
 	}
-	all := fresh.Sorted()
-	head, rest := all[:min(len(all), RemoteFetchCap)], all[min(len(all), RemoteFetchCap):]
+	var images []string
+	for _, rel := range fresh.Sorted() {
+		if LooksLikeImage(rel) {
+			images = append(images, rel)
+		}
+	}
+	if len(images) == 0 {
+		return Collected{}, nil
+	}
+	head, rest := images[:min(len(images), RemoteFetchCap)], images[min(len(images), RemoteFetchCap):]
 	pre, err := t.prefetch(ctx, sid, head)
 	if err != nil {
 		return Collected{}, err
@@ -242,11 +250,7 @@ func (t site) gather(ctx context.Context, sid string, fresh Snapshot, known map[
 		wanted[rel] = struct{}{}
 	}
 	out := Select(wanted, pre, known)
-	for _, rel := range rest {
-		if LooksLikeImage(rel) {
-			out.OverLimit++
-		}
-	}
+	out.OverLimit += len(rest)
 	return out, nil
 }
 
