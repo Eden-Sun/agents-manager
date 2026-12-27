@@ -375,3 +375,22 @@ func TestAnAgyRunFromTheBaseSweepsThePreviousCopyOnlyAfterItIsRunning(t *testing
 		t.Fatalf("%s %s", status, why)
 	}
 }
+
+func TestReplacingParkedAgyBaseSweepsOldFork(t *testing.T) {
+	e, agy, _ := newAgyEnv(t)
+	e.endedSession("ag", "conv-1", nil)
+	e.lock("ag")
+	occ := e.pending(e.fromBaseSchedule("ag", 0))
+	e.life.afterRun = func() {
+		e.h.maint.SetHeld(&ports.WindowHeld{Resource: "maintenance", Owner: "test", Fence: 1, ExpiresAt: "2099-01-01T00:00:00.000Z"})
+	}
+	if e.dispatch(occ) {
+		t.Fatal("queued in window")
+	}
+	e.life.afterRun = nil
+	e.h.maint.SetHeld(nil)
+	exec(t, e.store, "UPDATE bot_base_snapshots SET session_id='replacement' WHERE bot_id='ag'")
+	if !e.dispatch(occ) || len(agy.sweeps) != 3 {
+		t.Fatalf("sweeps = %v", agy.sweeps)
+	}
+}

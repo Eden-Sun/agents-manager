@@ -726,3 +726,14 @@ func TestWorkspaceClosedWhenRecordingOnProjectFails(t *testing.T) {
 		t.Fatalf("closed workspace %q still has tabs: %+v", wsID, e.sw.herdr.tabsIn(wsID))
 	}
 }
+
+func TestExplicitForkUsesReservedRunID(t *testing.T) {
+	e := newEnv(t, "")
+	bot := e.bot("reserved", "codex")
+	ctx, planned := ReserveForkRun(context.Background())
+	sid := "sid-base"
+	got, err := e.svc.StartBotWith(ctx, bot.ID, ports.StartOpts{ForkSession: &sid, ForkSourceBot: &bot.ID})
+	if err != nil || got != planned {
+		t.Fatalf("got %q, %v, want %q", got, err, planned)
+	}
+}
