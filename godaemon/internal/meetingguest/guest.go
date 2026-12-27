@@ -173,6 +173,9 @@ func (g *Guest) SendKeys(ctx context.Context, id, runID string, keys ...string) 
 		if !holdsFixed(screen) {
 			return ErrNotFixed
 		}
+		if voicecall.HungUp(ctx) {
+			return voicecall.ErrHungUp
+		}
 	}
 	return g.s.Host.SendKeys(ctx, g.rec.Host, g.pane, keys)
 }
@@ -191,7 +194,7 @@ func (g *Guest) ready(ctx context.Context) error {
 	t := g.s.Timing
 	t.Follow = min(t.Follow, 10*t.Poll)
 	script := r.config() + "s=" + r.Session + "\nlook() {\nif [ -f " + d + "/failed ]; then echo failed; cat " + d + "/failed; return 0; fi\n" +
-		"for f in \"$c\"/projects/*/\"$s\".jsonl; do\nif [ -f \"$f\" ] && grep -q '\"stop_reason\":\"end_turn\"' \"$f\"; then echo ready; echo \"$f\"; wc -c < \"$f\"; return 0; fi\ndone\nreturn 1\n}\n" +
+		"for f in \"$c\"/projects/*/\"$s\".jsonl; do\nif [ -f \"$f\" ] && grep '\"isApiErrorMessage\":true' \"$f\" | grep -q '" + loginError + "'; then echo login; return 0; fi\nif [ -f \"$f\" ] && grep -q '\"stop_reason\":\"end_turn\"' \"$f\"; then echo ready; echo \"$f\"; wc -c < \"$f\"; return 0; fi\ndone\nreturn 1\n}\n" +
 		waiting(t, "look", ":")
 	for {
 		code, out, err := g.s.Host.Exec(ctx, r.Host, script, nil)
@@ -208,6 +211,9 @@ func (g *Guest) ready(ctx context.Context) error {
 			}
 			return fail(CodeStart, fmt.Errorf("the guest's script stopped: %v", lines[1:]))
 		}
+		if code == 0 && lines[0] == "login" {
+			return fail(CodeLogin, nil)
+		}
 		if code == 0 && len(lines) == 3 && lines[0] == "ready" {
 			size, err := strconv.ParseInt(strings.TrimSpace(lines[2]), 10, 64)
 			if err != nil {
@@ -221,7 +227,7 @@ func (g *Guest) ready(ctx context.Context) error {
 		case errors.Is(err, voicecall.ErrOtherRun):
 			return fail(CodeStart, errors.New("the guest's Claude Code ended while starting"))
 		case err != nil:
-		case askedToLogIn(composer.StripANSI(screen)):
+		case showsLoginError(composer.StripANSI(screen)):
 			return fail(CodeLogin, nil)
 		case composerState(screen) == "dialog", asksForTrust(composer.StripANSI(screen)):
 			return fail(CodeDialog, nil)

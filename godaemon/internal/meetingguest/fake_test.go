@@ -35,6 +35,8 @@ pwd -P > "$b/$kind.cwd"
 if [ -f "$b/unknown" ]; then echo "error: unknown option '--restricted'" >&2; exit 1; fi
 if [ $kind = oneoff ]; then cat > "$b/oneoff.in"; echo run >> "$b/oneoff.runs"; for a in "$@"; do if [ -f "$b/no-$a" ]; then cat "$b/no-$a"; exit 1; fi; done; cat "$b/answer"; exit 0; fi
 cat briefing.txt > "$b/guest.in"; ls -l briefing.txt | cut -c1-10 > "$b/guest.mode"
+m="$HOME/.claude/projects/-fake"
+[ -f "$b/row" ] && mkdir -p "$m" && cat "$b/row" >> "$m/$s.jsonl"
 [ -f "$b/quiet" ] && exec sleep 60
 said=$(sed '/^MORE NOTES$/,$d; s/\\/\\\\/g; s/"/\\"/g' briefing.txt | awk '{printf "%s\\n", $0}')
 [ -f "$b/unread" ] && said="I cannot see a file."
@@ -65,6 +67,7 @@ type fakeHost struct {
 	dialog  bool
 	shown   string
 	login   bool
+	onRead  func()
 	stuck   bool
 	next    int
 	panes   map[string]*fakePane
@@ -240,7 +243,7 @@ func (h *fakeHost) Screen(_ context.Context, _, pane string, styled bool) (strin
 	}
 	switch {
 	case h.login:
-		return "Not logged in · Please run /login\n\n" + rule + "\n❯ \n" + rule + "\n", nil
+		return "❯ " + repeatAll + "\n  ⎿  Not logged in · Please run /login\n\n✻ Worked for 0s\n" + rule + "\n❯ \n" + rule + "\n", nil
 	case h.shown != "":
 		return h.shown, nil
 	case h.dialog:
@@ -251,6 +254,9 @@ func (h *fakeHost) Screen(_ context.Context, _, pane string, styled bool) (strin
 		if box = h.ghost; styled {
 			box = "\x1b[2m" + h.ghost + "\x1b[22m"
 		}
+	}
+	if h.onRead != nil && styled && h.box == callCommand {
+		h.onRead()
 	}
 	screen := "  hello\n\n" + rule + "\n❯\u00a0" + box + "\n" + rule + "\n  don't ask on\n"
 	if h.ended != "" && !h.call {

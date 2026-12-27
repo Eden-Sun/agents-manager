@@ -544,7 +544,17 @@ func (c *Call) typeStart(ctx context.Context, dev Device) (ending, bool) {
 		}
 		sleep(ctx, c.s.Timing.Settle)
 	}
-	if err := c.s.Bots.SendKeys(ctx, c.BotID, c.runID, "Enter"); err != nil {
+	var late ending
+	hungUp := false
+	look := func() bool {
+		if !hungUp {
+			late, hungUp = c.stopped(ctx, dev)
+		}
+		return hungUp
+	}
+	if err := c.s.Bots.SendKeys(context.WithValue(ctx, lastLook{}, look), c.BotID, c.runID, "Enter"); errors.Is(err, ErrHungUp) {
+		return late, false
+	} else if err != nil {
 		c.unseen = true
 		return refused, false
 	}

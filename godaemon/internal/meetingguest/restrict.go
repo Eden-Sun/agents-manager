@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 )
@@ -20,7 +21,11 @@ const (
 	configDirKey = "CLAUDE_CONFIG_DIR"
 )
 
-const modelMissing = `"model_not_found"`
+const (
+	modelMissing = `"model_not_found"`
+	loginMissing = `"authentication_failed"`
+	loginError   = `"error":` + loginMissing
+)
 
 var errNoModel = errors.New("the login does not offer the model")
 
@@ -119,8 +124,10 @@ func readOneOff(out string) (oneOffAnswer, error) {
 			got.version, started = row.Version, true
 		case row.Type == "assistant" && string(row.Error) == modelMissing:
 			return got, fail(CodeStart, errNoModel)
+		case row.Type == "assistant" && string(row.Error) == loginMissing:
+			return got, fail(CodeLogin, nil)
 		case row.Type == "result":
-			if askedToLogIn(row.Result) {
+			if asked := askedToLogIn(row.Result); asked && (row.Failed || isLoginError(row.Result)) {
 				return got, fail(CodeLogin, nil)
 			}
 			if row.Failed {
@@ -137,6 +144,36 @@ func readOneOff(out string) (oneOffAnswer, error) {
 
 func askedToLogIn(text string) bool {
 	return strings.Contains(text, "Please run /login") || strings.Contains(text, "OAuth session expired")
+}
+
+func isLoginError(text string) bool {
+	text = strings.TrimSpace(text)
+	return askedToLogIn(text) && !strings.Contains(text, "\n") &&
+		slices.ContainsFunc([]string{"Not logged in", "Please run /login", "OAuth session expired"}, func(s string) bool { return strings.HasPrefix(text, s) })
+}
+
+func showsLoginError(screen string) bool {
+	lines := strings.Split(strings.ReplaceAll(screen, "\u00a0", " "), "\n")
+	at := slices.IndexFunc(lines, func(l string) bool {
+		return strings.HasPrefix(l, "❯ "+repeatAll[:20]) || strings.HasPrefix(l, "❯ "+repeatFirst[:20])
+	})
+	if at < 0 {
+		return false
+	}
+	for _, l := range lines[at+1:] {
+		text := strings.TrimLeft(l, " ")
+		mark, size := utf8.DecodeRuneInString(text)
+		if !strings.ContainsRune("⎿⏺●∷", mark) {
+			continue
+		}
+		if isLoginError(text[size:]) {
+			return true
+		}
+		if mark == '⏺' || mark == '●' {
+			return false
+		}
+	}
+	return false
 }
 
 func asksForTrust(text string) bool {

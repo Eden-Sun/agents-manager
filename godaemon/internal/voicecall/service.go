@@ -34,7 +34,17 @@ const (
 	RefuseEnding       = "call_ending"
 )
 
-var ErrOtherRun = errors.New("voicecall: the bot is on another run")
+var (
+	ErrOtherRun = errors.New("voicecall: the bot is on another run")
+	ErrHungUp   = errors.New("voicecall: hung up before the call was started")
+)
+
+type lastLook struct{}
+
+func HungUp(ctx context.Context) bool {
+	look, ok := ctx.Value(lastLook{}).(func() bool)
+	return ok && look()
+}
 
 type ToolState int
 
