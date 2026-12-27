@@ -1,0 +1,719 @@
+package joiner
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+)
+
+const (
+	FrameBytes  = 960
+	frameTime   = 20 * time.Millisecond
+	bufferDepth = 10
+	unreadable  = -1
+)
+
+var (
+	ErrEnded    = errors.New("meeting: the session has ended")
+	ErrNotReady = errors.New("meeting: the gates stay closed until exactly two participants are connected")
+
+	netError = regexp.MustCompile(`^net::[A-Z_]+$`)
+)
+
+type State = struct {
+	Participants  int
+	Listen, Speak bool
+}
+
+type pageState struct {
+	People  int  `json:"people"`
+	Linked  bool `json:"linked"`
+	Asked   int  `json:"asked"`
+	Expired bool `json:"expired"`
+	Form    bool `json:"form"`
+}
+
+type session struct {
+	j       *Joiner
+	changes chan State
+	heard   chan struct{}
+	spoken  chan struct{}
+	ending  chan struct{}
+	done    chan struct{}
+	over    chan error
+	sending sync.Mutex
+
+	mu       sync.Mutex
+	page     *cdp
+	tab      string
+	target   string
+	joined   bool
+	reason   string
+	people   int
+	linked   bool
+	epoch    int64
+	listen   int64
+	speak    int64
+	silentAt time.Time
+	in       [][]byte
+	out      [][]byte
+	told     State
+}
+
+func newSession(j *Joiner) *session {
+	return &session{
+		j: j, people: unreadable, told: State{Participants: unreadable}, changes: make(chan State, 1),
+		heard: make(chan struct{}, 1), spoken: make(chan struct{}, 1),
+		ending: make(chan struct{}), done: make(chan struct{}), over: make(chan error, 1),
+	}
+}
+
+func (s *session) Done() <-chan struct{} { return s.done }
+
+func (s *session) Reason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reason
+}
+
+func (s *session) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state()
+}
+
+func (s *session) state() State {
+	return State{Participants: s.people, Listen: s.listen != 0, Speak: s.speak != 0}
+}
+
+func (s *session) publish() {
+	now := s.state()
+	if now == s.told {
+		return
+	}
+	s.told = now
+	select {
+	case <-s.changes:
+	default:
+	}
+	s.changes <- now
+}
+
+func (s *session) Leave() {
+	s.end(CodeLeft)
+	<-s.done
+}
+
+func (s *session) shut() (changed bool) {
+	changed = s.listen != 0 || s.speak != 0
+	s.listen, s.speak, s.in, s.out = 0, 0, nil, nil
+	return changed
+}
+
+func (s *session) end(reason string) {
+	s.mu.Lock()
+	if s.reason != "" {
+		s.mu.Unlock()
+		return
+	}
+	s.reason = reason
+	s.shut()
+	s.publish()
+	page, target := s.page, s.target
+	s.mu.Unlock()
+	close(s.ending)
+	s.over <- failure(reason, "")
+	close(s.over)
+	go func() {
+		defer gosafe.Recover("meeting browser close")
+		defer close(s.done)
+		defer s.j.slot.Unlock()
+		if page != nil && target != "" {
+			s.quit(page, target)
+		}
+		if page != nil {
+			page.close()
+		}
+		if err := clearBrowser(s.j.cfg.Dir); err != nil {
+			slog.Warn("meeting: the browser is not closed yet; the next start tries again", "error", err)
+		}
+		slog.Info("meeting: ended", "reason", reason)
+	}()
+}
+
+func (s *session) quit(page *cdp, target string) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.j.timing.answer)
+	defer cancel()
+	var pressed bool
+	if page.eval(ctx, target, "__am.quit()", &pressed) != nil {
+		return
+	}
+	if pressed {
+		time.Sleep(500 * time.Millisecond)
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), s.j.timing.answer)
+	defer cancel()
+	_ = page.eval(ctx, target, "__am.drop()", nil)
+}
+
+func (s *session) watch(b *browser) {
+	s.mu.Lock()
+	s.page = b.page
+	s.mu.Unlock()
+	go func() {
+		defer gosafe.Recover("meeting browser watch")
+		select {
+		case <-b.exited:
+			s.end(CodeBrowserGone)
+		case <-s.done:
+		}
+	}()
+}
+
+func (s *session) event(session, method string, raw json.RawMessage) {
+	s.mu.Lock()
+	page, target, own := s.page, s.target, s.tab
+	s.mu.Unlock()
+	if method == "Target.targetCreated" && own != "" {
+		var p struct {
+			Info struct {
+				ID   string `json:"targetId"`
+				Type string `json:"type"`
+			} `json:"targetInfo"`
+		}
+		if json.Unmarshal(raw, &p) == nil && p.Info.Type == "page" && p.Info.ID != own {
+			if id, _, err := page.post("", "Target.closeTarget", map[string]any{"targetId": p.Info.ID}); err == nil {
+				page.forget(id)
+			}
+		}
+		return
+	}
+	if target == "" || session != target {
+		return
+	}
+	switch method {
+	case "Runtime.bindingCalled":
+		var p struct {
+			Name    string `json:"name"`
+			Payload string `json:"payload"`
+		}
+		if json.Unmarshal(raw, &p) == nil && p.Name == "amSend" {
+			s.fromPage(p.Payload)
+		}
+	case "Page.frameNavigated":
+		var p struct {
+			Frame struct {
+				ParentID string `json:"parentId"`
+				URL      string `json:"url"`
+			} `json:"frame"`
+		}
+		if json.Unmarshal(raw, &p) == nil && p.Frame.ParentID == "" {
+			s.navigated(p.Frame.URL)
+		}
+	case "Page.javascriptDialogOpening":
+		var p struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal(raw, &p)
+		if id, _, err := page.post(target, "Page.handleJavaScriptDialog", map[string]any{"accept": p.Type == "beforeunload"}); err == nil {
+			page.forget(id)
+		}
+	}
+}
+
+func (s *session) navigated(url string) {
+	s.mu.Lock()
+	joined := s.joined
+	s.mu.Unlock()
+	switch {
+	case joined:
+		s.end(CodeReloaded)
+	case strings.HasPrefix(url, "https://"), strings.HasPrefix(url, "chrome-error://"), url == "about:blank":
+	default:
+		s.end(CodeInsecure)
+	}
+}
+
+func (s *session) fromPage(payload string) {
+	if payload == "lost" {
+		s.mu.Lock()
+		s.linked = false
+		s.mu.Unlock()
+		s.closeGates()
+		return
+	}
+	tag, audio, ok := strings.Cut(payload, ":")
+	epoch, err := strconv.ParseInt(tag, 10, 64)
+	if !ok || err != nil || len(audio) != base64.StdEncoding.EncodedLen(FrameBytes) {
+		return
+	}
+	frame, err := base64.StdEncoding.DecodeString(audio)
+	if err != nil || len(frame) != FrameBytes {
+		return
+	}
+	s.mu.Lock()
+	if epoch == 0 || epoch != s.listen {
+		s.mu.Unlock()
+		return
+	}
+	s.in = enqueue(s.in, frame)
+	s.mu.Unlock()
+	signal(s.heard)
+}
+
+func enqueue(q [][]byte, frame []byte) [][]byte {
+	if len(q) >= bufferDepth {
+		q = q[1:]
+	}
+	return append(q, frame)
+}
+
+func signal(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func (s *session) ReadFrame(ctx context.Context, frame *[FrameBytes]byte) error {
+	for {
+		s.mu.Lock()
+		if s.reason != "" {
+			s.mu.Unlock()
+			return ErrEnded
+		}
+		if len(s.in) > 0 {
+			copy(frame[:], s.in[0])
+			s.in = s.in[1:]
+			s.mu.Unlock()
+			return nil
+		}
+		closed, now := s.listen == 0, time.Now()
+		if now.Sub(s.silentAt) > 10*frameTime {
+			s.silentAt = now
+		}
+		next := s.silentAt.Add(frameTime)
+		if closed && !now.Before(next) {
+			s.silentAt = next
+			s.mu.Unlock()
+			clear(frame[:])
+			return nil
+		}
+		s.mu.Unlock()
+		wait := next.Sub(now)
+		if !closed {
+			wait = time.Second
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-s.heard:
+		case <-t.C:
+		case <-s.ending:
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		}
+		t.Stop()
+	}
+}
+
+func (s *session) WriteFrame(frame *[FrameBytes]byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reason != "" {
+		return ErrEnded
+	}
+	if s.speak != 0 {
+		s.out = enqueue(s.out, append([]byte(nil), frame[:]...))
+		signal(s.spoken)
+	}
+	return nil
+}
+
+func (s *session) speaker() {
+	for {
+		select {
+		case <-s.spoken:
+		case <-s.ending:
+			return
+		}
+		for {
+			s.mu.Lock()
+			if len(s.out) == 0 || s.speak == 0 {
+				s.mu.Unlock()
+				break
+			}
+			frame, epoch := s.out[0], s.speak
+			s.out = s.out[1:]
+			s.mu.Unlock()
+			js := fmt.Sprintf(`__am.push(%d,"%s")`, epoch, base64.StdEncoding.EncodeToString(frame))
+			id, _, err := s.page.post(s.target, "Runtime.evaluate", evalParams{Expression: js})
+			if err != nil {
+				return
+			}
+			s.page.forget(id)
+		}
+	}
+}
+
+func (s *session) SetGates(ctx context.Context, listen, speak bool) error {
+	s.mu.Lock()
+	if s.reason != "" {
+		s.mu.Unlock()
+		return ErrEnded
+	}
+	if (listen || speak) && (!s.joined || s.people != 2 || !s.linked) {
+		s.mu.Unlock()
+		return ErrNotReady
+	}
+	if !listen {
+		s.listen, s.in = 0, nil
+	} else if s.listen == 0 {
+		s.epoch++
+		s.listen = s.epoch
+	}
+	if !speak {
+		s.speak, s.out = 0, nil
+	} else if s.speak == 0 {
+		s.epoch++
+		s.speak = s.epoch
+	}
+	s.publish()
+	s.mu.Unlock()
+	if err := s.tellPage(ctx); err != nil {
+		s.closeGates()
+		return err
+	}
+	return nil
+}
+
+func (s *session) closeGates() {
+	s.mu.Lock()
+	changed := s.shut()
+	s.publish()
+	s.mu.Unlock()
+	if changed {
+		s.tellSoon()
+	}
+}
+
+func (s *session) tellSoon() {
+	signal(s.heard)
+	go func() {
+		defer gosafe.Recover("meeting gates")
+		_ = s.tellPage(context.Background())
+	}()
+}
+
+func (s *session) tellPage(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, s.j.timing.answer)
+	defer cancel()
+	s.sending.Lock()
+	s.mu.Lock()
+	js := fmt.Sprintf("__am.gates(%d,%d)", s.listen, s.speak)
+	s.mu.Unlock()
+	id, ch, err := s.page.post(s.target, "Runtime.evaluate", evalOf(js))
+	s.sending.Unlock()
+	if err != nil {
+		return err
+	}
+	var r evalResult
+	if err := s.page.await(ctx, "Runtime.evaluate", id, ch, &r); err != nil {
+		return err
+	}
+	return r.into(nil)
+}
+
+func (s *session) beat() (pageState, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.j.timing.answer)
+	defer cancel()
+	p := pageState{}
+	err := s.page.eval(ctx, s.target, "__am.beat()", &p)
+	if err != nil || p.People < 0 {
+		p.People = unreadable
+	}
+	return p, err
+}
+
+func countReason(people int) string {
+	switch {
+	case people < 0:
+		return CodeCountUnread
+	case people < 2:
+		return CodeAlone
+	default:
+		return CodeOthers
+	}
+}
+
+func (s *session) guard() {
+	t := s.j.timing
+	var badSince, lostSince time.Time
+	for {
+		p, err := s.beat()
+		if err == nil && p.Expired {
+			s.end(CodeWatchdog)
+			return
+		}
+		good := p.People == 2
+		s.mu.Lock()
+		s.people = p.People
+		if err == nil {
+			s.linked = p.Linked
+		}
+		bad := !good || !s.linked
+		changed := bad && s.shut()
+		s.publish()
+		s.mu.Unlock()
+		if changed {
+			s.tellSoon()
+		}
+		now := time.Now()
+		if good {
+			badSince = time.Time{}
+		} else if badSince.IsZero() {
+			badSince = now
+		}
+		if err != nil || p.Linked {
+			lostSince = time.Time{}
+		} else if lostSince.IsZero() {
+			lostSince = now
+		}
+		if !badSince.IsZero() && now.Sub(badSince) >= t.grace {
+			s.end(countReason(p.People))
+			return
+		}
+		if !lostSince.IsZero() && now.Sub(lostSince) >= t.relink {
+			s.end(CodeConnectionLost)
+			return
+		}
+		select {
+		case <-s.ending:
+			return
+		case <-time.After(t.poll):
+		}
+	}
+}
+
+func (s *session) join(ctx context.Context, link, password, name string) *Error {
+	t := s.j.timing
+	if fail := s.open(ctx, link); fail != nil {
+		return fail
+	}
+	var missing string
+	if !s.until(ctx, t.form, func() bool {
+		var f struct{ Name, Password, Consent, Join bool }
+		missing = "The page did not answer."
+		if s.eval("__am.form()", &f) != nil {
+			return false
+		}
+		var gone []string
+		for _, part := range []struct {
+			there bool
+			name  string
+		}{{f.Name, "name field"}, {f.Password, "password field"}, {f.Consent, "consent tick"}, {f.Join, "join button"}} {
+			if !part.there {
+				gone = append(gone, part.name)
+			}
+		}
+		missing = "Missing: " + strings.Join(gone, ", ") + "."
+		return len(gone) == 0
+	}) {
+		return failure(CodeFormChanged, missing)
+	}
+	for _, f := range []struct{ what, text string }{{"name", name}, {"password", password}} {
+		if !s.fill(ctx, f.what, f.text) {
+			return failure(CodeFormChanged, "The "+f.what+" field did not take the text.")
+		}
+	}
+	pressed := false
+	if !s.until(ctx, 3*time.Second, func() bool {
+		var ticked bool
+		if s.eval("__am.ticked()", &ticked) == nil && !ticked && !pressed {
+			_ = s.eval(`__am.press("consent")`, &pressed)
+		}
+		return ticked
+	}) {
+		return failure(CodeFormChanged, "The consent tick stays empty.")
+	}
+	if !s.until(ctx, 3*time.Second, func() bool {
+		var ok bool
+		return s.eval(`__am.press("join")`, &ok) == nil && ok
+	}) {
+		return failure(CodeFormChanged, "The join button stays disabled.")
+	}
+	return s.admitted(ctx)
+}
+
+func (s *session) admitted(ctx context.Context) *Error {
+	t := s.j.timing
+	var last pageState
+	var formSince time.Time
+	code := ""
+	s.until(ctx, t.joined, func() bool {
+		p, err := s.beat()
+		if err != nil {
+			p.People = unreadable
+		}
+		last = p
+		switch {
+		case p.Expired:
+			code = CodeWatchdog
+		case p.People > 2:
+			code = CodeOthers
+		case p.People == 2 && p.Linked && p.Asked > 0:
+			s.mu.Lock()
+			if s.reason == "" {
+				s.joined, s.people, s.linked = true, 2, true
+				s.publish()
+			}
+			s.mu.Unlock()
+			return true
+		}
+		if !p.Form || p.People != unreadable {
+			formSince = time.Time{}
+		} else if formSince.IsZero() {
+			formSince = time.Now()
+		} else if time.Since(formSince) >= t.refused {
+			code = CodeRefused
+		}
+		return code != ""
+	})
+	s.mu.Lock()
+	joined := s.joined && s.reason == ""
+	s.mu.Unlock()
+	switch {
+	case joined:
+		go func() {
+			defer gosafe.Recover("meeting guard")
+			defer s.end(CodeBrowserGone)
+			s.guard()
+		}()
+		go func() {
+			defer gosafe.Recover("meeting speaker")
+			defer s.end(CodeBrowserGone)
+			s.speaker()
+		}()
+		return nil
+	case code != "":
+		return failure(code, "")
+	case ctx.Err() != nil:
+		return failure(CodeCancelled, "")
+	case last.People == 2:
+		return failure(CodeNoAudio, "")
+	default:
+		return failure(countReason(last.People), "")
+	}
+}
+
+func (s *session) open(ctx context.Context, link string) *Error {
+	ctx, cancel := context.WithTimeout(ctx, s.j.timing.load)
+	defer cancel()
+	var err error
+	var ids struct {
+		Context string `json:"browserContextId"`
+		Target  string `json:"targetId"`
+		Session string `json:"sessionId"`
+	}
+	type args = map[string]any
+	target := ""
+	do := func(method string, params any, out any) {
+		if err == nil {
+			err = s.page.call(ctx, target, method, params, out)
+		}
+	}
+	do("Target.createBrowserContext", nil, &ids)
+	do("Browser.setDownloadBehavior", args{"behavior": "deny", "browserContextId": ids.Context}, nil)
+	for _, p := range []string{"camera", "microphone", "display-capture", "notifications", "geolocation", "clipboard-read"} {
+		do("Browser.setPermission", args{"permission": args{"name": p}, "setting": "denied", "browserContextId": ids.Context}, nil)
+	}
+	do("Target.createTarget", args{"url": "about:blank", "browserContextId": ids.Context}, &ids)
+	s.mu.Lock()
+	s.tab = ids.Target
+	s.mu.Unlock()
+	do("Target.setDiscoverTargets", args{"discover": true}, nil)
+	do("Target.attachToTarget", args{"targetId": ids.Target, "flatten": true}, &ids)
+	target = ids.Session
+	s.mu.Lock()
+	s.target = target
+	s.mu.Unlock()
+	do("Page.enable", nil, nil)
+	do("Runtime.enable", nil, nil)
+	do("Page.setBypassCSP", args{"enabled": true}, nil)
+	do("Emulation.setFocusEmulationEnabled", args{"enabled": true}, nil)
+	do("Runtime.addBinding", args{"name": "amSend"}, nil)
+	do("Page.addScriptToEvaluateOnNewDocument", args{"source": s.j.profile.script(s.j.timing.silence)}, nil)
+	if err != nil {
+		if ctx.Err() != nil {
+			return failure(CodeCancelled, "")
+		}
+		slog.Warn("meeting: the browser could not be prepared", "error", err)
+		return failure(CodeBrowserFailed, "")
+	}
+	var nav struct {
+		Error string `json:"errorText"`
+	}
+	do("Page.navigate", args{"url": link}, &nav)
+	if err != nil || nav.Error != "" {
+		if !netError.MatchString(nav.Error) {
+			nav.Error = ""
+		}
+		return failure(CodePageFailed, nav.Error)
+	}
+	return nil
+}
+
+func (s *session) eval(js string, out any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), s.j.timing.answer)
+	defer cancel()
+	return s.page.eval(ctx, s.target, js, out)
+}
+
+func (s *session) until(ctx context.Context, limit time.Duration, ok func() bool) bool {
+	for end := time.Now().Add(limit); ; {
+		if _, err := s.beat(); errors.Is(err, errBrowserGone) {
+			return false
+		}
+		if ok() {
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-s.ending:
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (s *session) fill(ctx context.Context, what, text string) bool {
+	want := len(utf16.Encode([]rune(text)))
+	return s.until(ctx, 3*time.Second, func() bool {
+		var focused bool
+		if s.eval(`__am.focus("`+what+`")`, &focused) != nil || !focused {
+			return false
+		}
+		ctx, cancel := context.WithTimeout(ctx, s.j.timing.answer)
+		defer cancel()
+		if s.page.call(ctx, s.target, "Input.insertText", map[string]any{"text": text}, nil) != nil {
+			return false
+		}
+		n := 0
+		return s.eval(`__am.length("`+what+`")`, &n) == nil && n == want
+	})
+}

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { useDialogFocus } from '../hooks/useDialogFocus'
+import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
 import { useStore } from '../store/store'
 import {
   closePhoneNotReady,
@@ -44,6 +45,12 @@ const HANGUP_ICON = (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
     <line x1="23" y1="1" x2="1" y2="23" />
+  </svg>
+)
+
+const MINIMIZE_ICON = (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6" />
   </svg>
 )
 
@@ -109,10 +116,50 @@ export function VoiceCallOverlay() {
   const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
+  const minimizeBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
+  const swallowRef = useRef<{ pointerId: number | null; until: number }>({ pointerId: null, until: 0 })
+  const hangupByHold = useCallback((pointerId: number | null) => {
+    if (pointerId !== null) swallowRef.current = { pointerId, until: 0 }
+    hangupVoiceCall()
+  }, [])
+  const sheetHangupHold = useHoldToConfirm(hangupByHold)
+  const barHangupHold = useHoldToConfirm(hangupByHold)
+  useEffect(() => {
+    const onLift = (e: PointerEvent) => {
+      const s = swallowRef.current
+      if (s.pointerId === null || e.pointerId !== s.pointerId) return
+      swallowRef.current = { pointerId: null, until: Date.now() + 400 }
+    }
+    const disarm = () => {
+      swallowRef.current = { pointerId: null, until: 0 }
+    }
+    const onVis = () => {
+      if (document.hidden) disarm()
+    }
+    const swallow = (e: MouseEvent) => {
+      const s = swallowRef.current
+      if (s.pointerId === null && Date.now() > s.until) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('pointerdown', disarm, true)
+    window.addEventListener('pointerup', onLift, true)
+    window.addEventListener('pointercancel', onLift, true)
+    window.addEventListener('click', swallow, true)
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      window.removeEventListener('pointerdown', disarm, true)
+      window.removeEventListener('pointerup', onLift, true)
+      window.removeEventListener('pointercancel', onLift, true)
+      window.removeEventListener('click', swallow, true)
+      document.removeEventListener('visibilitychange', onVis)
+      disarm()
+    }
+  }, [])
   const notReadyOpen = Boolean(notReadyBot?.voiceCall && !notReadyBot.voiceCall.ready)
   useDialogFocus(sheetOpen, sheetRef, {
-    initialFocus: () => (phase === 'ended' ? cancelBtnRef.current : null),
+    initialFocus: () => (phase === 'ended' ? cancelBtnRef.current : minimizeBtnRef.current),
   })
   useDialogFocus(notReadyOpen, notReadyRef)
   const [now, setNow] = useState(() => Date.now())
@@ -206,17 +253,25 @@ export function VoiceCallOverlay() {
                 {t('去看畫面')}
               </button>
             ) : null}
+            <button type="button" className={`vc-bar-icon-btn hangup${barHangupHold.holding ? ' holding' : ''}`} aria-label={t('掛斷通話（按住 1 秒）')} title={t('掛斷通話（按住 1 秒）')} {...barHangupHold.bind}>
+              {barHangupHold.holding ? (
+                <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
+                  <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" transform="rotate(-90 22 22)" />
+                </svg>
+              ) : null}
+              {HANGUP_ICON}
+              {barHangupHold.showHint ? <span className="vc-hold-bubble">{t('按住才會掛斷')}</span> : null}
+              <span className="vc-sr-only" aria-live="polite">{barHangupHold.showHint ? t('按住才會掛斷') : ''}</span>
+            </button>
             <button
               type="button"
-              className={`mini-btn${muted ? ' active' : ''}`}
+              className={`vc-bar-icon-btn mute${muted ? ' on' : ''}`}
               aria-pressed={muted}
               aria-label={muted ? t('取消靜音') : t('靜音')}
+              title={muted ? t('取消靜音') : t('靜音')}
               onClick={toggleVoiceCallMute}
             >
-              {muted ? t('取消靜音') : t('靜音')}
-            </button>
-            <button type="button" className="mini-btn danger" aria-label={t('掛斷通話')} onClick={hangupVoiceCall}>
-              {t('掛斷')}
+              {muted ? MIC_OFF_ICON : MIC_ON_ICON}
             </button>
           </div>
         </div>,
@@ -226,66 +281,12 @@ export function VoiceCallOverlay() {
         <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label={t('{name} 語音通話', { name: botName ?? '' })}>
           <div ref={sheetRef} className={`vc-sheet vc-phase-${phase}${attention ? ' has-attention' : ''}`}>
             <div className="vc-head">
-              {live ? (
-                <button type="button" className="mini-btn" onClick={minimizeVoiceCallSheet}>
-                  {t('縮小')}
-                </button>
-              ) : (
-                <span />
-              )}
               <div className="vc-head-title">
                 <span className="vc-bot-name">{botName ?? botId}</span>
-                {live ? <span className="vc-clock">{elapsed}</span> : null}
               </div>
-              <button
-                type="button"
-                className="mini-btn"
-                aria-label={live ? t('縮小') : t('關閉')}
-                onClick={live ? minimizeVoiceCallSheet : dismissVoiceCallEnded}
-              >
-                ✕
-              </button>
             </div>
 
-            {endingSoonSecs !== null && live ? (
-              <div className="vc-banner warn" role="status">
-                <span aria-hidden="true">⚠</span>
-                <span>{t('通話將在約 {secs} 秒後達 30 分鐘上限。', { secs: endingSoonSecs })}</span>
-              </div>
-            ) : null}
-
-            {attention && live ? (
-              <div className="vc-banner attention" role="alert">
-                <div className="vc-banner-text">
-                  <strong>{t('需要到畫面處理確認')}</strong>
-                  <span>{t('Bot 畫面上有權限或確認對話框正在等待；語音無法核准，請切換到 Bot 畫面操作。')}</span>
-                </div>
-                <button type="button" className="btn primary" onClick={jumpToBot}>
-                  {t('前往 Bot 畫面')}
-                </button>
-              </div>
-            ) : null}
-
-            <div className={`vc-body${said.length > 0 ? ' has-talk' : ''}`}>
-              <div className={`vc-orb vc-phase-${phase}${muted ? ' muted' : ''}`} aria-hidden="true">
-                <span className="vc-orb-glyph">{phaseGlyph(phase)}</span>
-              </div>
-              <div className="vc-status-line" role="status" aria-live="polite">
-                <span className="vc-state-text">{stateLabel}</span>
-                {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
-              </div>
-              {phase === 'reconnecting' ? (
-                <p className="vc-subtext">{t('重連期間麥克風暫停送出音訊，10 秒內會自動恢復。')}</p>
-              ) : null}
-              {toolsBlocked && live ? (
-                <p className="vc-subtext vc-tools-note" role="status">{t('可以正常對話，但需要操作工具的要求目前會被拒絕。')}</p>
-              ) : null}
-              {live && working ? (
-                <p className="vc-subtext vc-late-note">{t('Claude 正在做事，這段時間說的話會晚一點才出現。')}</p>
-              ) : said.length > 0 ? (
-                <p className="vc-subtext">{t('語音辨識，可能聽錯')}</p>
-              ) : null}
-              {said.length > 0 ? <CallTalkLines key={callId} lines={said} /> : null}
+            <div className={`vc-talk-zone${said.length > 0 ? ' has-talk' : ''}`}>
               {phase === 'ended' ? (
                 <div className="vc-ended-box">
                   <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t, platform)}</p>
@@ -302,11 +303,76 @@ export function VoiceCallOverlay() {
                   {showEndedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
                 </div>
               ) : null}
+              {said.length > 0 ? (
+                <CallTalkLines key={callId} lines={said} />
+              ) : (
+                <div className="vc-talk-orb-wrap">
+                  <div className={`vc-orb vc-orb-large vc-phase-${phase}${muted ? ' muted' : ''}`} aria-hidden="true">
+                    <span className="vc-orb-glyph">{phaseGlyph(phase)}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="vc-notices">
+              {endingSoonSecs !== null && live ? (
+                <div className="vc-banner warn" role="status">
+                  <span aria-hidden="true">⚠</span>
+                  <span>{t('通話將在約 {secs} 秒後達 30 分鐘上限。', { secs: endingSoonSecs })}</span>
+                </div>
+              ) : null}
+              {attention && live ? (
+                <div className="vc-banner attention" role="alert">
+                  <div className="vc-banner-text">
+                    <strong>{t('需要到畫面處理確認')}</strong>
+                    <span>{t('Bot 畫面上有權限或確認對話框正在等待；語音無法核准，請切換到 Bot 畫面操作。')}</span>
+                  </div>
+                  <button type="button" className="btn primary" onClick={jumpToBot}>
+                    {t('前往 Bot 畫面')}
+                  </button>
+                </div>
+              ) : null}
+              {toolsBlocked && live ? (
+                <p className="vc-subtext vc-tools-note" role="status">{t('可以正常對話，但需要操作工具的要求目前會被拒絕。')}</p>
+              ) : null}
+              {phase === 'reconnecting' ? (
+                <p className="vc-subtext">{t('重連期間麥克風暫停送出音訊，10 秒內會自動恢復。')}</p>
+              ) : null}
+              {live && working ? (
+                <p className="vc-subtext vc-late-note">{t('Claude 正在做事，這段時間說的話會晚一點才出現。')}</p>
+              ) : said.length > 0 ? (
+                <p className="vc-subtext">{t('語音辨識，可能聽錯')}</p>
+              ) : null}
+            </div>
+
+            <div className="vc-status-line" role="status" aria-live="polite">
+              <span className={`vc-orb vc-orb-small vc-phase-${phase}${muted ? ' muted' : ''}`} aria-hidden="true">
+                <span className="vc-orb-glyph">{phaseGlyph(phase)}</span>
+              </span>
+              <span className="vc-state-text">{stateLabel}</span>
+              {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
+              {startedAt ? <span className="vc-clock">{elapsed}</span> : null}
             </div>
 
             <div className="vc-controls">
               {live ? (
                 <>
+                  <button type="button" className={`vc-ctrl-btn hangup${sheetHangupHold.holding ? ' holding' : ''}`} aria-label={t('掛斷通話（按住 1 秒）')} title={t('掛斷通話（按住 1 秒）')} {...sheetHangupHold.bind}>
+                    <span className="vc-hold-icon-wrap">
+                      {sheetHangupHold.holding ? (
+                        <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
+                          <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" transform="rotate(-90 22 22)" />
+                        </svg>
+                      ) : null}
+                      {HANGUP_ICON}
+                    </span>
+                    <span>{sheetHangupHold.showHint ? t('按住才會掛斷') : t('掛斷')}</span>
+                    <span className="vc-sr-only" aria-live="polite">{sheetHangupHold.showHint ? t('按住才會掛斷') : ''}</span>
+                  </button>
+                  <button ref={minimizeBtnRef} type="button" className="vc-ctrl-btn minimize" onClick={minimizeVoiceCallSheet}>
+                    {MINIMIZE_ICON}
+                    <span>{t('縮小')}</span>
+                  </button>
                   <button
                     type="button"
                     className={`vc-ctrl-btn mute${muted ? ' on' : ''}`}
@@ -315,10 +381,6 @@ export function VoiceCallOverlay() {
                   >
                     {muted ? MIC_OFF_ICON : MIC_ON_ICON}
                     <span>{muted ? t('取消靜音') : t('靜音')}</span>
-                  </button>
-                  <button type="button" className="vc-ctrl-btn hangup" onClick={hangupVoiceCall}>
-                    {HANGUP_ICON}
-                    <span>{t('掛斷')}</span>
                   </button>
                 </>
               ) : (
@@ -356,13 +418,9 @@ export function VoiceCallOverlay() {
         <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label={notReadyCopy.title}>
           <div ref={notReadyRef} className="vc-sheet vc-not-ready-sheet" data-k="phone-not-ready-dialog">
             <div className="vc-head">
-              <span />
               <div className="vc-head-title">
                 <span className="vc-bot-name">{notReadyBot?.name ?? ''}</span>
               </div>
-              <button type="button" className="mini-btn" aria-label={t('關閉')} onClick={closePhoneNotReady}>
-                ✕
-              </button>
             </div>
             <div className="vc-body">
               <div className="vc-orb vc-orb-warn" aria-hidden="true">
