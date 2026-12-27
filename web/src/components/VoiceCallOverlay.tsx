@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { useDialogFocus } from '../hooks/useDialogFocus'
@@ -118,45 +118,8 @@ export function VoiceCallOverlay() {
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const minimizeBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
-  const swallowRef = useRef<{ pointerId: number | null; until: number }>({ pointerId: null, until: 0 })
-  const hangupByHold = useCallback((pointerId: number | null) => {
-    if (pointerId !== null) swallowRef.current = { pointerId, until: 0 }
-    hangupVoiceCall()
-  }, [])
-  const sheetHangupHold = useHoldToConfirm(hangupByHold)
-  const barHangupHold = useHoldToConfirm(hangupByHold)
-  useEffect(() => {
-    const onLift = (e: PointerEvent) => {
-      const s = swallowRef.current
-      if (s.pointerId === null || e.pointerId !== s.pointerId) return
-      swallowRef.current = { pointerId: null, until: Date.now() + 400 }
-    }
-    const disarm = () => {
-      swallowRef.current = { pointerId: null, until: 0 }
-    }
-    const onVis = () => {
-      if (document.hidden) disarm()
-    }
-    const swallow = (e: MouseEvent) => {
-      const s = swallowRef.current
-      if (s.pointerId === null && Date.now() > s.until) return
-      e.preventDefault()
-      e.stopPropagation()
-    }
-    window.addEventListener('pointerdown', disarm, true)
-    window.addEventListener('pointerup', onLift, true)
-    window.addEventListener('pointercancel', onLift, true)
-    window.addEventListener('click', swallow, true)
-    document.addEventListener('visibilitychange', onVis)
-    return () => {
-      window.removeEventListener('pointerdown', disarm, true)
-      window.removeEventListener('pointerup', onLift, true)
-      window.removeEventListener('pointercancel', onLift, true)
-      window.removeEventListener('click', swallow, true)
-      document.removeEventListener('visibilitychange', onVis)
-      disarm()
-    }
-  }, [])
+  const sheetHangupHold = useHoldToConfirm(hangupVoiceCall)
+  const barHangupHold = useHoldToConfirm(hangupVoiceCall)
   const notReadyOpen = Boolean(notReadyBot?.voiceCall && !notReadyBot.voiceCall.ready)
   useDialogFocus(sheetOpen, sheetRef, {
     initialFocus: () => (phase === 'ended' ? cancelBtnRef.current : minimizeBtnRef.current),

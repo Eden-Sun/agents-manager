@@ -4,6 +4,7 @@ import { act, click, fakeApi, mount, settle, setupDom, teardownDom, typeInto, un
 import { resetStoreForTest, useStore } from '../store/store'
 import { ApiError } from '../api/types'
 import { resetVoiceCallForTest } from '../store/voiceCall'
+import { installManualTimers } from '../testing/manualTimers'
 import { setMeetingApiForTest, type MeetingApiClient } from './api'
 import { handleMeetingFrame, resetMeetingStoreForTest, syncMeetingFromServer, useMeetingStore } from './store'
 import { meetingReasonMessage } from './copy'
@@ -367,11 +368,104 @@ test('meeting_wishes_open leads user to the open wishes card and minimised bar u
   const listenBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')!
   const speakBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')!
   assert.equal(bar.firstElementChild, leaveBtn, 'leave round icon must be at the left')
-  assert.equal(leaveBtn.getAttribute('aria-label'), '離開會議')
+  assert.equal(leaveBtn.getAttribute('aria-label'), '離開會議（按住 1 秒）')
+  assert.equal(leaveBtn.title, '離開會議（按住 1 秒）')
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'true')
   assert.equal(listenBtn.getAttribute('aria-label'), '聽取會議：已開啟')
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
   assert.equal(speakBtn.getAttribute('aria-label'), '允許發言：已關閉')
+})
+
+test('leave requires 1s hold on both sheet and minimised bar, and swallows the lift click over the ended card', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  let leaveCalls = 0
+  let handledCalls = 0
+  const endedMeeting: Meeting = {
+    id: 'm-hold',
+    bot_id: 'b1',
+    state: 'ended',
+    participants: null,
+    listen: false,
+    speak: false,
+    ends_at: null,
+    end_reason: 'left_by_user',
+    wishes: [{ id: 'wish-1', text: 'Keep this wish' }],
+  }
+  setMeetingApiForTest(
+    makeFakeApi({
+      leave: async () => {
+        leaveCalls += 1
+        return endedMeeting
+      },
+      markWishesHandled: async () => {
+        handledCalls += 1
+      },
+    }),
+  )
+
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'm-hold',
+        bot_id: 'b1',
+        state: 'in_meeting',
+        participants: 2,
+        listen: false,
+        speak: false,
+        ends_at: new Date(Date.now() + 20 * 60_000).toISOString(),
+      },
+    })
+    useMeetingStore.setState({ sheetOpen: false })
+  })
+  await settle()
+
+  const ptr = (type: string, pointerId = 11) =>
+    new PointerEvent(type, { bubbles: true, clientX: 20, clientY: 20, pointerType: 'touch', button: 0, pointerId })
+
+  const timers = installManualTimers()
+  try {
+    const barLeave = document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-leave"]')!
+    await act(async () => {
+      barLeave.dispatchEvent(ptr('pointerdown', 11))
+      await timers.clock.advance(400)
+      barLeave.dispatchEvent(ptr('pointerup', 11))
+    })
+    assert.equal(leaveCalls, 0, 'short tap on minimised bar must not leave')
+    assert.ok(barLeave.textContent?.includes('按住才會離開'))
+
+    await act(async () => {
+      useMeetingStore.setState({ sheetOpen: true })
+    })
+    const sheetLeave = document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')!
+    assert.equal(sheetLeave.getAttribute('aria-label'), '離開會議（按住 1 秒）')
+    await act(async () => {
+      sheetLeave.dispatchEvent(ptr('pointerdown', 12))
+      await timers.clock.advance(400)
+      sheetLeave.dispatchEvent(ptr('pointerup', 12))
+    })
+    assert.equal(leaveCalls, 0, 'short tap on sheet leave must not leave')
+    assert.ok(sheetLeave.textContent?.includes('按住才會離開'))
+
+    await act(async () => {
+      sheetLeave.dispatchEvent(ptr('pointerdown', 13))
+      await timers.clock.advance(1000)
+      await new Promise<void>((r) => setImmediate(r))
+    })
+    assert.equal(leaveCalls, 1, 'holding 1s leaves the meeting')
+    const dismissBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-dismiss"]')!
+    assert.ok(dismissBtn, 'ended wishes card appeared under the finger')
+
+    await act(async () => {
+      dismissBtn.dispatchEvent(ptr('pointerup', 13))
+      dismissBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      await new Promise<void>((r) => setImmediate(r))
+    })
+    assert.equal(handledCalls, 0, 'lift click over 不用了 must be swallowed')
+  } finally {
+    timers.restore()
+  }
 })
 
 test('copy covers every auto-leave/failure reason and never mentions daemon or herdr', () => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
 import { useT } from '../lib/i18n'
 import { CallTalkLines } from '../components/CallTalkLines'
 import type { CallTalkLine } from '../lib/callTalk'
@@ -71,6 +72,10 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const endingSoon = remainingMs !== null && !Number.isNaN(remainingMs) && remainingMs > 0 && remainingMs <= 120_000
   const unexpectedPeople = inMeeting && meeting.participants !== null && meeting.participants !== 2
   const lines = toTalkLines(captions)
+  const leaveDisabled = busy || meeting.state === 'leaving'
+  const leaveHold = useHoldToConfirm(() => {
+    if (!leaveDisabled) void leaveMeetingAction()
+  })
 
   const speakMode: SpeakGateMode = speakOn ? 'on' : 'off'
 
@@ -135,13 +140,23 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
         <div className="mtg-controls">
           <button
             type="button"
-            className="vc-ctrl-btn hangup mtg-leave-btn"
+            className={`vc-ctrl-btn hangup mtg-leave-btn${leaveHold.holding ? ' holding' : ''}`}
             data-k="meeting-leave"
-            disabled={busy || meeting.state === 'leaving'}
-            onClick={() => void leaveMeetingAction()}
+            aria-label={t('離開會議（按住 1 秒）')}
+            title={t('離開會議（按住 1 秒）')}
+            disabled={leaveDisabled}
+            {...leaveHold.bind}
           >
-            {LEAVE_ICON}
-            <span className="mtg-ctrl-label">{t('離開會議')}</span>
+            <span className="vc-hold-icon-wrap">
+              {leaveHold.holding ? (
+                <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
+                  <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" transform="rotate(-90 22 22)" />
+                </svg>
+              ) : null}
+              {LEAVE_ICON}
+            </span>
+            <span className="mtg-ctrl-label">{leaveHold.showHint ? t('按住才會離開') : t('離開會議')}</span>
+            <span className="vc-sr-only" aria-live="polite">{leaveHold.showHint ? t('按住才會離開') : ''}</span>
           </button>
 
           <button

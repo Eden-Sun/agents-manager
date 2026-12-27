@@ -48,6 +48,8 @@ const dict: Dict = {
   '偵測到會議人數不是 2 人，已立即關閉聽取與發言，即將自動離開。': 'Participant count is not 2. Listening and speaking are off; leaving shortly.',
   '會議即將到達時間上限，可在下方延長時間或先離開。': 'Approaching the time limit. Extend below or leave now.',
   '調整時間上限': 'Adjust time limit',
+  '離開會議（按住 1 秒）': 'Leave meeting (press and hold for 1 second)',
+  '按住才會離開': 'Press and hold to leave',
   '離開會議': 'Leave',
   '聽取': 'Listen',
   '發言': 'Speak',
