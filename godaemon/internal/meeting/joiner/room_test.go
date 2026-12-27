@@ -409,6 +409,9 @@ func helperDaemon(link string) {
 	j, err := New(Config{Dir: os.Getenv("JOINER_HELPER_DIR"), Chrome: os.Getenv("JOINER_HELPER_CHROME")})
 	if err == nil {
 		loopback(j)
+		if d, err := time.ParseDuration(os.Getenv("JOINER_HELPER_ALONE")); err == nil {
+			j.timing.alone = d
+		}
 		var s *session
 		if s, err = j.open(context.Background(), link, testPassword); err == nil {
 			talk(nil, s).freq.Store(660)

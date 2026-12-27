@@ -82,13 +82,13 @@ type Config struct {
 type timing struct {
 	load, form, refused, joined time.Duration
 	poll, answer, grace, relink time.Duration
-	silence                     time.Duration
+	silence, alone              time.Duration
 }
 
 var defaultTiming = timing{
 	load: 20 * time.Second, form: 15 * time.Second, refused: 8 * time.Second, joined: 25 * time.Second,
 	poll: 500 * time.Millisecond, answer: 1500 * time.Millisecond, grace: 2 * time.Second, relink: 10 * time.Second,
-	silence: 5 * time.Second,
+	silence: 5 * time.Second, alone: 10 * time.Minute,
 }
 
 type Joiner struct {

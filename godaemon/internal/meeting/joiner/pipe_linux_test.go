@@ -152,3 +152,37 @@ func TestTheBrowserListensOnNoPortAndThePipeStaysPrivate(t *testing.T) {
 func TestAFrozenDaemonMutesAndLeavesToo(t *testing.T) {
 	daemonGone(t, func(p *os.Process) error { return p.Signal(syscall.SIGSTOP) })
 }
+
+func TestAFrozenDaemonDoesNotDelayTheDeadline(t *testing.T) {
+	r := newRoom(t)
+	j := newJoiner(t)
+	r.join2(t)
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "JOINER_HELPER_LINK="+r.link(""), "JOINER_HELPER_DIR="+j.cfg.Dir, "JOINER_HELPER_CHROME="+j.cfg.Chrome, "JOINER_HELPER_ALONE=1500ms")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	line := make([]byte, 200)
+	n, _ := out.Read(line)
+	if got := strings.TrimSpace(string(line[:n])); got != "open" {
+		t.Fatalf("helper: %q", got)
+	}
+	if err := cmd.Process.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	people(r, 1)
+	waitFor(t, 8*time.Second, "the page leaving by itself", func() bool { return !r.leftAt().IsZero() })
+	if d := r.leftAt().Sub(at); d < 1400*time.Millisecond || d > 3*time.Second {
+		t.Errorf("left after %v", d)
+	}
+	_ = cmd.Process.Kill()
+	if err := j.cleanup(); err != nil {
+		t.Fatal(err)
+	}
+}

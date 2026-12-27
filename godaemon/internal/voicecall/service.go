@@ -83,7 +83,6 @@ type Timing struct {
 	Start      time.Duration
 	Rejoin     time.Duration
 	Limit      time.Duration
-	GuestLimit time.Duration
 	Warn       time.Duration
 	HangUp     time.Duration
 	LostChecks int
@@ -93,7 +92,7 @@ func DefaultTiming() Timing {
 	return Timing{
 		Poll: 400 * time.Millisecond, Dial: 100 * time.Millisecond, Hidden: 1200 * time.Millisecond,
 		Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 50 * time.Millisecond, Start: 20 * time.Second,
-		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, GuestLimit: 5 * time.Hour, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
+		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
 	}
 }
 
@@ -134,6 +133,9 @@ func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refus
 		ID: s.NewID(), BotID: botID, s: s, cancel: cancel,
 		mic: newRing(), speaker: newRing(), endc: make(chan ending, 1), done: make(chan struct{}),
 		view: View{Type: "state", State: StateConnecting},
+	}
+	if !s.isMeetingGuest(botID) {
+		c.limit = s.Timing.Limit
 	}
 	c.trace.start = time.Now()
 	c.view.CallID = c.ID
@@ -283,13 +285,6 @@ func (s *Service) pressHangUp(ctx context.Context, botID, runID string) (shown b
 func (s *Service) isMeetingGuest(botID string) bool {
 	guests, ok := s.Bots.(interface{ IsMeetingGuest(string) bool })
 	return ok && guests.IsMeetingGuest(botID)
-}
-
-func (s *Service) limit(botID string) time.Duration {
-	if s.isMeetingGuest(botID) {
-		return s.Timing.GuestLimit
-	}
-	return s.Timing.Limit
 }
 
 type MeetingReservation struct {

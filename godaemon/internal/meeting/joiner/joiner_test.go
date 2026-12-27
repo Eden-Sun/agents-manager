@@ -104,7 +104,7 @@ func TestAWrongNumberOfParticipantsClosesTheGatesAndLeaves(t *testing.T) {
 		shut         time.Duration
 	}{
 		{"third participant", CodeOthers, map[string]any{"people": 3}, time.Second},
-		{"alone", CodeAlone, map[string]any{"people": 1}, time.Second},
+		{"nobody counted", CodeAlone, map[string]any{"people": 0}, time.Second},
 		{"count gone", CodeCountUnread, map[string]any{"people": -1}, time.Second},
 		{"page hangs", CodeCountUnread, map[string]any{"hang": 20000}, 2500 * time.Millisecond},
 	} {
@@ -192,7 +192,14 @@ func TestTheDaemonDyingMutesAndLeavesAndTheNextOneCleansUp(t *testing.T) {
 	daemonGone(t, (*os.Process).Kill)
 }
 
-func daemonGone(t *testing.T, stop func(*os.Process) error) {
+func TestTheDaemonDyingWhileAloneLeavesLikeAnyOtherTime(t *testing.T) {
+	daemonGone(t, func(p *os.Process) error {
+		time.Sleep(time.Second)
+		return p.Kill()
+	}, map[string]any{"people": 1})
+}
+
+func daemonGone(t *testing.T, stop func(*os.Process) error, before ...map[string]any) {
 	r := newRoom(t)
 	j := newJoiner(t)
 	r.join2(t)
@@ -213,6 +220,9 @@ func daemonGone(t *testing.T, stop func(*os.Process) error) {
 	}
 	waitFor(t, 5*time.Second, "speech at the participant", func() bool { return r.heardByOther(660, 300) > 0.2 })
 	profile, pid := record(t, j.cfg.Dir)
+	for _, m := range before {
+		r.send("meet", m)
+	}
 	if err := stop(cmd.Process); err != nil {
 		t.Fatal(err)
 	}

@@ -207,7 +207,6 @@ POST /api/identities access=user+bot child=refused group=hostidentity bot=user_o
 POST /api/judge/collision-check access=user+bot child=refused group=misc-writes bot=any_bot
 POST /api/meeting/gates access=user child=refused group=ai-text bot=user_only
 POST /api/meeting/leave access=user child=refused group=ai-text bot=user_only
-POST /api/meeting/limit access=user child=refused group=ai-text bot=user_only
 POST /api/meeting/wishes/handled access=user child=refused group=ai-text bot=user_only
 POST /api/mem/processes/kill access=user+bot child=refused group=misc-writes bot=user_or_agm
 POST /api/messages/{id}/speech access=user+bot child=refused group=ai-text bot=user_only

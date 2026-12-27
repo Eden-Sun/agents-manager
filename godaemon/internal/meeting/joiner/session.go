@@ -34,14 +34,17 @@ var (
 type State = struct {
 	Participants  int
 	Listen, Speak bool
+	AloneUntil    time.Time
 }
 
 type pageState struct {
-	People  int  `json:"people"`
-	Linked  bool `json:"linked"`
-	Asked   int  `json:"asked"`
-	Expired bool `json:"expired"`
-	Form    bool `json:"form"`
+	People  int   `json:"people"`
+	Alone   int64 `json:"alone"`
+	Dropped bool  `json:"dropped"`
+	Linked  bool  `json:"linked"`
+	Asked   int   `json:"asked"`
+	Expired bool  `json:"expired"`
+	Form    bool  `json:"form"`
 }
 
 type session struct {
@@ -61,6 +64,7 @@ type session struct {
 	joined   bool
 	reason   string
 	people   int
+	alone    time.Time
 	linked   bool
 	epoch    int64
 	listen   int64
@@ -94,7 +98,11 @@ func (s *session) State() State {
 }
 
 func (s *session) state() State {
-	return State{Participants: s.people, Listen: s.listen != 0, Speak: s.speak != 0}
+	now := State{Participants: s.people, Listen: s.listen != 0, Speak: s.speak != 0}
+	if s.people == 1 {
+		now.AloneUntil = s.alone
+	}
+	return now
 }
 
 func (s *session) publish() {
@@ -128,6 +136,7 @@ func (s *session) end(reason string) {
 		return
 	}
 	s.reason = reason
+	s.alone = time.Time{}
 	s.shut()
 	s.publish()
 	page, target := s.page, s.target
@@ -246,6 +255,14 @@ func (s *session) navigated(url string) {
 }
 
 func (s *session) fromPage(payload string) {
+	switch payload {
+	case "shut":
+		s.closeGates()
+		return
+	case "alone":
+		s.end(CodeAlone)
+		return
+	}
 	if payload == "lost" {
 		s.mu.Lock()
 		s.linked = false
@@ -432,7 +449,14 @@ func (s *session) tellPage(ctx context.Context) error {
 	if err := s.page.await(ctx, "Runtime.evaluate", id, ch, &r); err != nil {
 		return err
 	}
-	return r.into(nil)
+	ok := false
+	if err := r.into(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotReady
+	}
+	return nil
 }
 
 func (s *session) beat() (pageState, error) {
@@ -457,22 +481,37 @@ func countReason(people int) string {
 	}
 }
 
+func (s *session) aloneFor(left int64) {
+	until := time.Now().UTC().Round(0).Add(time.Duration(left) * time.Millisecond)
+	switch {
+	case left < 0:
+		s.alone = time.Time{}
+	case s.alone.IsZero() || until.Sub(s.alone).Abs() > time.Second:
+		s.alone = until
+	}
+}
+
 func (s *session) guard() {
 	t := s.j.timing
 	var badSince, lostSince time.Time
 	for {
 		p, err := s.beat()
 		if err == nil && p.Expired {
-			s.end(CodeWatchdog)
+			if p.Alone == 0 {
+				s.end(CodeAlone)
+			} else {
+				s.end(CodeWatchdog)
+			}
 			return
 		}
-		good := p.People == 2
+		alone := err == nil && p.People == 1 && p.Alone >= 0
 		s.mu.Lock()
 		s.people = p.People
 		if err == nil {
 			s.linked = p.Linked
+			s.aloneFor(p.Alone)
 		}
-		bad := !good || !s.linked
+		bad := p.People != 2 || !s.linked
 		changed := bad && s.shut()
 		s.publish()
 		s.mu.Unlock()
@@ -480,12 +519,12 @@ func (s *session) guard() {
 			s.tellSoon()
 		}
 		now := time.Now()
-		if good {
+		if p.People == 2 || alone {
 			badSince = time.Time{}
 		} else if badSince.IsZero() {
 			badSince = now
 		}
-		if err != nil || p.Linked {
+		if err != nil || p.Linked || alone && !p.Dropped {
 			lostSince = time.Time{}
 		} else if lostSince.IsZero() {
 			lostSince = now
@@ -653,7 +692,7 @@ func (s *session) open(ctx context.Context, link string) *Error {
 	do("Page.setBypassCSP", args{"enabled": true}, nil)
 	do("Emulation.setFocusEmulationEnabled", args{"enabled": true}, nil)
 	do("Runtime.addBinding", args{"name": "amSend"}, nil)
-	do("Page.addScriptToEvaluateOnNewDocument", args{"source": s.j.profile.script(s.j.timing.silence)}, nil)
+	do("Page.addScriptToEvaluateOnNewDocument", args{"source": s.j.profile.script(s.j.timing)}, nil)
 	if err != nil {
 		if ctx.Err() != nil {
 			return failure(CodeCancelled, "")

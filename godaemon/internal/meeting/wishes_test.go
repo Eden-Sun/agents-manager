@@ -63,7 +63,7 @@ func TestMarksSurviveARestart(t *testing.T) {
 		mark(t, s, id, 2, 2)
 		advance(23 * time.Hour)
 		s = restart(t, s, 0)
-		if v := s.Current(); v == nil || v.ID != id || v.State != Ended || v.LimitMinutes != 30 || !slices.Equal(v.Wishes, []string{"a", "b", "c"}) {
+		if v := s.Current(); v == nil || v.ID != id || v.State != Ended || !slices.Equal(v.Wishes, []string{"a", "b", "c"}) {
 			t.Fatal(v)
 		}
 		mark(t, s, id, 0, 0, 2)
@@ -174,43 +174,12 @@ func TestAMarkThatCannotBeStoredChangesNothing(t *testing.T) {
 	})
 }
 
-func TestLimitAtTheEdge(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s, f := setup(t)
-		start(t, s)
-		if s.Current().LimitMinutes != 30 {
-			t.Fatal(s.Current())
-		}
-		advance(9 * time.Minute)
-		before, events := s.Current(), len(f.events)
-		for _, m := range []int{5, 9, 10} {
-			if _, err := s.Limit(m); err != ErrLimitPassed {
-				t.Fatal(m, err)
-			}
-		}
-		if v := s.Current(); v.State != InMeeting || v.LimitMinutes != 30 || v.EndsAt != before.EndsAt || len(f.events) != events {
-			t.Fatal("a refused limit changed the meeting")
-		}
-		if v, err := s.Limit(11); err != nil || v.LimitMinutes != 11 || time.Until(*v.EndsAt) != 2*time.Minute {
-			t.Fatal(v, err)
-		}
-		advance(time.Minute + time.Second)
-		if _, err := s.Limit(11); err != ErrLimitPassed {
-			t.Fatal(err)
-		}
-		advance(time.Minute)
-		if v := s.Current(); v.State != Ended || v.EndReason != "time_over" {
-			t.Fatal(v)
-		}
-	})
-}
-
-func TestMarksAndLimitOverHTTP(t *testing.T) {
+func TestMarksOverHTTP(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := setup(t)
 		f.wishes = []string{"a", "b"}
 		mux := http.NewServeMux()
-		for _, p := range []string{"GET /api/meeting", "POST /api/meeting/limit", "POST /api/meeting/wishes/handled"} {
+		for _, p := range []string{"GET /api/meeting", "POST /api/meeting/wishes/handled"} {
 			mux.Handle(p, s)
 		}
 		do := func(method, path, body string, status int, want string) {
@@ -222,10 +191,7 @@ func TestMarksAndLimitOverHTTP(t *testing.T) {
 			}
 		}
 		start(t, s)
-		do("GET", "/api/meeting", "", 200, `"limit_minutes":30`)
 		do("GET", "/api/meeting", "", 200, `"wishes_handled":[]`)
-		advance(5 * time.Minute)
-		do("POST", "/api/meeting/limit", `{"minutes":5}`, 400, `"limit_passed"`)
 		s.Leave()
 		synctest.Wait()
 		id := `{"id":"` + s.Current().ID + `"`

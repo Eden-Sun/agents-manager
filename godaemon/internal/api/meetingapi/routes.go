@@ -23,7 +23,6 @@ func init() {
 		"/api/bots/{id}/meeting/briefing",
 		"/api/bots/{id}/meeting",
 		"/api/meeting/gates",
-		"/api/meeting/limit",
 		"/api/meeting/leave",
 		"/api/meeting/wishes/handled",
 	} {

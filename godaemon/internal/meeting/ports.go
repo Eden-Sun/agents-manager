@@ -33,6 +33,7 @@ type Guest interface {
 type PageState = struct {
 	Participants  int
 	Listen, Speak bool
+	AloneUntil    time.Time
 }
 
 type Joiner interface {

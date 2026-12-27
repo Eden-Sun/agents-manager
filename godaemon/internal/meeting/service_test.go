@@ -47,6 +47,7 @@ type fake struct {
 	changes          chan PageState
 	joinErr, stopErr error
 	gates            [2]bool
+	alone            time.Time
 	left, stopped    string
 	wishes           []string
 	brief            string
@@ -67,7 +68,9 @@ func (f *fake) Stop(_ context.Context, id string) error            { f.stopped =
 func (f *fake) Join(context.Context, string, string, string) error { return f.joinErr }
 func (f *fake) SetGates(_ context.Context, l, s bool) error        { f.gates = [2]bool{l, s}; return nil }
 func (f *fake) Participants() <-chan PageState                     { return f.changes }
-func (f *fake) State() PageState                                   { return PageState{int(f.count.Load()), f.gates[0], f.gates[1]} }
+func (f *fake) State() PageState {
+	return PageState{Participants: int(f.count.Load()), Listen: f.gates[0], Speak: f.gates[1], AloneUntil: f.alone}
+}
 func (f *fake) update(n int) {
 	f.count.Store(int32(n))
 	f.gates = [2]bool{}
@@ -101,12 +104,12 @@ const testLink = "https" + "://" + marker + ".invalid"
 
 func start(t *testing.T, s *Service) {
 	t.Helper()
-	v, err := s.Start(t.Context(), "bot", testLink, marker, "terms", 0)
+	v, err := s.Start(t.Context(), "bot", testLink, marker, "terms")
 	if err != nil || v.State != Joining {
 		t.Fatal(v, err)
 	}
 	synctest.Wait()
-	if v := s.Current(); v.State != InMeeting || v.Listen || v.Speak || v.Participants == nil || *v.Participants != 2 || time.Until(*v.EndsAt) != 30*time.Minute {
+	if v := s.Current(); v.State != InMeeting || v.Listen || v.Speak || v.Participants == nil || *v.Participants != 2 || v.AloneUntil != nil {
 		t.Fatal(v)
 	}
 }
@@ -196,15 +199,10 @@ func TestSafetyStops(t *testing.T) {
 				case "guest":
 					f.guest.done <- errors.New(marker)
 				case "limit":
-					for _, m := range []int{4, 121} {
-						if _, err := s.Limit(m); err == nil {
-							t.Fatal("limit accepted")
-						}
+					advance(4*time.Hour - time.Second)
+					if v := s.Current(); v.State != InMeeting || !v.Listen || !v.Speak {
+						t.Fatal("ended before the backstop", v)
 					}
-					if _, err := s.Limit(5); err != nil {
-						t.Fatal(err)
-					}
-					advance(5 * time.Minute)
 				case "voice":
 					f.captions <- Caption{Who: "user", Text: "請離開會議。"}
 				case "button":
@@ -358,7 +356,7 @@ func TestBriefingCharacters(t *testing.T) {
 				t.Fatal("incorrect briefing")
 			}
 		}
-		if _, err := s.Start(t.Context(), "bot", testLink, marker, f.brief, 30); err != ErrBriefingLong {
+		if _, err := s.Start(t.Context(), "bot", testLink, marker, f.brief); err != ErrBriefingLong {
 			t.Fatal(err)
 		}
 	})
@@ -410,7 +408,7 @@ func TestOnlyKnownFailureCodesReachUsers(t *testing.T) {
 		s, f := setup(t)
 		for _, code := range []string{"refused", "bad_password", "form_changed", "no_browser", "guest_host_offline", marker} {
 			f.joinErr = codedError{code}
-			if _, err := s.Start(t.Context(), "bot", testLink, marker, "terms", 5); err != nil {
+			if _, err := s.Start(t.Context(), "bot", testLink, marker, "terms"); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()

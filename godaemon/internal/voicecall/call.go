@@ -83,6 +83,7 @@ type Call struct {
 	screenMuted bool
 	over        bool
 	rate        limiter
+	limit       time.Duration
 	trace       trace
 }
 
@@ -640,17 +641,17 @@ func (c *Call) stopped(ctx context.Context, dev Device) (ending, bool) {
 }
 
 func (c *Call) watch(ctx context.Context, dev Device) ending {
-	deadline := time.Now().Add(c.s.limit(c.BotID))
+	deadline := time.Now().Add(c.limit)
 	warned, missing := false, 0
 	for {
 		if end, stop := c.pause(ctx, dev, c.s.Timing.Poll); stop {
 			return end
 		}
 		left := time.Until(deadline)
-		if left <= 0 {
+		if c.limit > 0 && left <= 0 {
 			return ending{reason: EndTimeout}
 		}
-		if !warned && left <= c.s.Timing.Warn {
+		if c.limit > 0 && !warned && left <= c.s.Timing.Warn {
 			warned = true
 			c.mu.Lock()
 			c.sendLocked(Notice{Type: "notice", Code: "ending_soon", Seconds: int(left.Round(time.Second).Seconds())})

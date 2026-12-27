@@ -22,7 +22,7 @@ func TestMeetingHTTP(t *testing.T) {
 		const secret = "other-marker-635"
 		check := func(text string) bool { return strings.Contains(text, marker) || strings.Contains(text, secret) }
 		mux := http.NewServeMux()
-		for _, p := range []string{"POST /api/bots/{id}/meeting", "POST /api/bots/{id}/meeting/briefing", "GET /api/meeting", "GET /api/meeting/captions", "POST /api/meeting/gates", "POST /api/meeting/limit", "POST /api/meeting/leave", "POST /api/meeting/wishes/handled"} {
+		for _, p := range []string{"POST /api/bots/{id}/meeting", "POST /api/bots/{id}/meeting/briefing", "GET /api/meeting", "GET /api/meeting/captions", "POST /api/meeting/gates", "POST /api/meeting/leave", "POST /api/meeting/wishes/handled"} {
 			mux.Handle(p, s)
 		}
 		do := func(method, path, body string, status int) string {
@@ -31,7 +31,7 @@ func TestMeetingHTTP(t *testing.T) {
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, req)
 			synctest.Wait()
-			if w.Code != status || !json.Valid(w.Body.Bytes()) || check(w.Body.String()) || check(strings.Join(f.events, "")) || check(logged.String()) {
+			if w.Code != status || status != 404 && !json.Valid(w.Body.Bytes()) || check(w.Body.String()) || check(strings.Join(f.events, "")) || check(logged.String()) {
 				t.Fatalf("%s %s unexpected status %d or leaked marker", method, path, w.Code)
 			}
 			return w.Body.String()
@@ -41,6 +41,7 @@ func TestMeetingHTTP(t *testing.T) {
 		do("POST", path+"/briefing", "", 202)
 		do("POST", path, `{"link":"`+marker+`"}`, 400)
 		do("POST", path, `{"`+marker+`":1}`, 400)
+		do("POST", path, `{"link":"`+testLink+`","password":"p","briefing":"terms","minutes":30}`, 400)
 		body := `{"link":"` + testLink + `","password":"` + secret + `","briefing":"terms"}`
 		f.joinErr = errors.New(testLink + secret)
 		do("POST", path, body, 202)
@@ -52,7 +53,7 @@ func TestMeetingHTTP(t *testing.T) {
 		do("POST", path, body, 202)
 		do("POST", "/api/meeting/gates", `{"listen":true}`, 400)
 		do("POST", "/api/meeting/gates", `{"listen":true,"speak":false}`, 200)
-		do("POST", "/api/meeting/limit", `{"minutes":120}`, 200)
+		do("POST", "/api/meeting/limit", `{"minutes":120}`, 404)
 		do("GET", "/api/meeting", "", 200)
 		if !s.Current().Listen {
 			t.Fatal("phone reload muted the meeting")

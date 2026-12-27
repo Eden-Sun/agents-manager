@@ -20,6 +20,7 @@ for(let k=0;k<d.length;k++){if(!this.q.length){this.go=false;break}d[k]=this.q[0
 registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
 
   let listen = 0, speak = 0, cap, play, dest, mix, asked = 0, last = performance.now(), expired = false;
+  let met = false, alone = null, back = null;
   const mine = [], pcs = [], heard = new WeakSet(), keep = [];
   const ctx = new AudioContext({ sampleRate: 24000, latencyHint: 'interactive' });
   const ready = (async () => {
@@ -119,23 +120,41 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     return n.size === 1 ? [...n][0] : -1;
   };
   const gates = (l, s) => {
-    if (expired) l = s = 0;
+    const ok = !l && !s || !expired && alone === null;
+    if (!ok) l = s = 0;
     if (l !== listen) { listen = l; cap && cap.port.postMessage(l) }
     if (s !== speak) { speak = s; play && play.port.postMessage(0) }
-    return true;
+    return ok;
   };
   const linked = () => {
     const up = pcs.filter(c => c.amUp);
     return up.length > 0 && up.every(c => c.connectionState === 'connected');
   };
+  const dropped = () => pcs.some(c => c.amUp && c.connectionState !== 'connected');
   const quit = () => { gates(0, 0); return press('leave') };
   const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()) };
 
+  const goodbye = () => { quit(); expired = true; setTimeout(drop, 500) };
+  const check = () => {
+    const n = people(), now = performance.now();
+    if (n === 2) met = true;
+    if (expired || !met) return n;
+    if (n === 1) {
+      if (alone === null) alone = now;
+      back = null;
+      if (listen || speak) { gates(0, 0); send('shut') }
+      if (now - alone >= p.alone) { send('alone'); goodbye() }
+    } else if (alone !== null) {
+      if (n < 1) back = null;
+      else if (back === null) back = now;
+      else if (now - back >= p.back) alone = back = null;
+    }
+    return alone !== null && n === 2 ? 1 : n;
+  };
+
   setInterval(() => {
-    if (expired || performance.now() - last < p.silence) return;
-    quit();
-    expired = true;
-    setTimeout(drop, 500);
+    if (!expired && performance.now() - last >= p.silence) goodbye();
+    check();
   }, 250);
 
   Object.defineProperty(window, '__am', { value: Object.freeze({
@@ -156,8 +175,8 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     form: () => Object.fromEntries(['name', 'password', 'consent', 'join'].map(k => [k, !!find[k]()])),
     beat: () => {
       last = performance.now();
-      const j = find.join();
-      return { people: people(), linked: linked(), asked, expired, form: !!find.password() && !!j && !j.disabled };
+      const j = find.join(), n = check();
+      return { people: n, alone: alone === null ? -1 : Math.max(0, Math.ceil(alone + p.alone - performance.now())), linked: linked(), dropped: dropped(), asked, expired, form: !!find.password() && !!j && !j.disabled };
     }
   }) });
 })

@@ -12,7 +12,6 @@ var miscGroupRoutes = map[string][]string{
 		"POST /api/bots/{id}/meeting/briefing",
 		"POST /api/bots/{id}/meeting",
 		"POST /api/meeting/gates",
-		"POST /api/meeting/limit",
 		"POST /api/meeting/leave",
 		"POST /api/meeting/wishes/handled",
 		"POST /api/bots/{id}/voice/transcriptions",

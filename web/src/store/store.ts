@@ -33,6 +33,7 @@ import { markUserNav } from './userNav'
 import * as api from '../api'
 import { runPreloginUpdate } from '../lib/preloginUpdate'
 import { retireApiSession } from '../api/apiBotSession'
+import { handleMeetingFrame, syncMeetingFromServer } from '../meeting/store'
 import { toClaudeLoginExpiresAt } from '../api/normalize'
 import {
   frameBotId,
@@ -2997,6 +2998,7 @@ function connectSocket(set: SetFn, get: GetFn) {
         flushUnsentReads()
         void get().loadQuota()
         void draftSync.load().catch(() => {})
+        void syncMeetingFromServer()
         if (openedBefore) void get().loadIdentityPrefs()
         if (openedBefore) reloadUpstreamUpdates(set, get)
         if (openedBefore) void get().refreshPanes()
@@ -3053,6 +3055,7 @@ const resyncTrigger = (() => {
       void get().loadIdentityPrefs()
       reloadUpstreamUpdates(set, get)
       void draftSync.load().catch(() => {})
+      void syncMeetingFromServer()
       void get().refreshPanes()
       await reloadLoadedConversations(get)
       } catch (e) {
@@ -3106,6 +3109,11 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
   switch (frame.type) {
     case 'resync': {
       resyncTrigger(set, get)
+      return
+    }
+    case 'meeting':
+    case 'meeting_caption': {
+      handleMeetingFrame(frame)
       return
     }
     case 'daemon_status': {
