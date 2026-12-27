@@ -209,3 +209,31 @@ func TestClientDurationAcceptsRecorderStoppingAtTheLimit(t *testing.T) {
 		t.Fatalf("over the slack must be rejected, got %v", *got)
 	}
 }
+
+func TestTimedOutOrUnconfirmedPrimaryRecordsUncertainAndBackupRecordsOnce(t *testing.T) {
+	s1, cap1 := openAISpendService(t, Settings{Enabled: true, Provider: ProviderOpenAI, Backup: true},
+		func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded },
+		func(*http.Request) (*http.Response, error) {
+			return reply(200, `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"備援文字"}]}}],"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":5}}`), nil
+		})
+	r1 := transcribe(s1, testID, fixture(t, "short.ogg"))
+	if r1.Err != nil || r1.Transcript.Text != "備援文字" {
+		t.Fatalf("openai timeout fallback: result=%+v err=%v", r1.Transcript, r1.Err)
+	}
+	if len(cap1.uncertain) != 1 || cap1.uncertain[0] != "voice_input|openai|gpt-transcribe" || cap1.records != 1 {
+		t.Fatalf("openai timeout fallback: uncertain=%v records=%d, want [voice_input|openai|gpt-transcribe] and 1", cap1.uncertain, cap1.records)
+	}
+
+	s2, cap2 := openAISpendService(t, Settings{Enabled: true, Provider: ProviderGemini, Backup: true},
+		func(*http.Request) (*http.Response, error) {
+			return reply(200, `{"text":"備援","usage":{"seconds":4,"type":"duration"}}`), nil
+		},
+		func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded })
+	r2 := transcribe(s2, testID, fixture(t, "short.ogg"))
+	if r2.Err != nil || r2.Transcript.Text != "備援" {
+		t.Fatalf("gemini timeout fallback: result=%+v err=%v", r2.Transcript, r2.Err)
+	}
+	if len(cap2.uncertain) != 1 || cap2.uncertain[0] != "voice_input|gemini|"+GeminiVoiceModel || len(cap2.providers) != 1 {
+		t.Fatalf("gemini timeout fallback: uncertain=%v providers=%v, want [voice_input|gemini|%s] and 1", cap2.uncertain, cap2.providers, GeminiVoiceModel)
+	}
+}

@@ -33,20 +33,20 @@ type request struct {
 	Instructions   string  `json:"instructions,omitempty"`
 }
 
-func send(ctx context.Context, port ports.APIHTTPPort, url, key string, cfg Settings, text string) ([]byte, error) {
+func send(ctx context.Context, port ports.APIHTTPPort, url, key string, cfg Settings, text string) ([]byte, bool, error) {
 	body := request{Model: cfg.Model, Input: text, Voice: cfg.Voice, Speed: cfg.Speed, ResponseFormat: "mp3"}
 	if cfg.Model == instructModel {
 		body.Instructions = Instructions
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return nil, ErrUpstream
+		return nil, false, ErrUpstream
 	}
 	ctx, cancel := context.WithTimeout(ctx, UpstreamTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
 	if err != nil {
-		return nil, ErrUpstream
+		return nil, false, ErrUpstream
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
@@ -58,27 +58,27 @@ func send(ctx context.Context, port ports.APIHTTPPort, url, key string, cfg Sett
 	}
 	resp, err := port.RoundTrip(req)
 	if err != nil {
-		return nil, transport(err)
+		return nil, true, transport(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusTooManyRequests {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
 		if openai.ClassifyHTTP(resp.StatusCode, strings.ToValidUTF8(string(raw), "�"), nil).Kind == openai.ErrClassInsufficientQuota {
 			creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
-			return nil, ErrNoCredits
+			return nil, false, ErrNoCredits
 		}
-		return nil, ErrRateLimited
+		return nil, false, ErrRateLimited
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, ErrUpstream
+		return nil, false, ErrUpstream
 	}
 	audio, err := io.ReadAll(io.LimitReader(resp.Body, MaxAudioBytes+1))
 	if err != nil {
-		return nil, transport(err)
+		return nil, true, transport(err)
 	}
 	if len(audio) == 0 || len(audio) > MaxAudioBytes {
-		return nil, ErrUpstream
+		return nil, true, ErrUpstream
 	}
 	creditwatch.RecordSuccess(creditwatch.ProviderOpenAI)
-	return audio, nil
+	return audio, true, nil
 }

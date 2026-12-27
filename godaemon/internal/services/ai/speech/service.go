@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 )
 
 const (
@@ -39,12 +40,17 @@ type Audio struct {
 	Cached    bool
 }
 
+type SpendRecorder interface {
+	RecordUncertain(ctx context.Context, useCase, provider, model string)
+}
+
 type Service struct {
 	Settings func(ctx context.Context) Settings
 	Keys     Keys
 	HTTP     ports.APIHTTPPort
 	Files    ports.LocalFS
 	Message  Message
+	Spend    SpendRecorder
 	DataDir  string
 	Endpoint string
 	Now      func() time.Time
@@ -88,7 +94,10 @@ func (s *Service) Speak(ctx context.Context, user bool, id string) (Audio, error
 		return Audio{}, ErrKey
 	}
 	bg := context.WithoutCancel(ctx)
-	audio, err := send(bg, s.HTTP, s.endpoint(), strings.TrimSpace(key), cfg, text)
+	audio, mayHaveBilled, err := send(bg, s.HTTP, s.endpoint(), strings.TrimSpace(key), cfg, text)
+	if mayHaveBilled && s.Spend != nil {
+		s.Spend.RecordUncertain(bg, "voice_output", claudeapi.ProviderOpenAI, cfg.Model)
+	}
 	if err != nil {
 		return Audio{}, err
 	}

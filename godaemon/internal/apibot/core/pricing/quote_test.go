@@ -307,6 +307,38 @@ func TestOneHourBotsMayCarryThe1hCacheControlAndReserveAtThe1hWriteRate(t *testi
 	}
 }
 
+func TestOneHourSettleWithoutCacheCreationBreakdownUses1hWriteRate(t *testing.T) {
+	messages := []core.Message{{Role: "user", Content: "fixture"}}
+	hour := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, true), "fixture", messages)
+	five := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, false), "fixture", messages)
+	resp := usageResponse(t, `{"input_tokens":100,"cache_creation_input_tokens":1000,"cache_read_input_tokens":0,"output_tokens":50,"speed":"standard","service_tier":"standard","inference_geo":"global"}`)
+	settled1h, err := (DirectGlobal{}).Settle(hour, resp)
+	if err != nil {
+		t.Fatalf("1h settle: %v", err)
+	}
+	want1h := ToMicro(100*40 + 1000*80 + 50*200)
+	if settled1h.EstimatedMicrousd != want1h {
+		t.Fatalf("1h settle without breakdown = %d, want %d", settled1h.EstimatedMicrousd, want1h)
+	}
+	settled5m, err := (DirectGlobal{}).Settle(five, resp)
+	if err != nil {
+		t.Fatalf("5m settle: %v", err)
+	}
+	want5m := ToMicro(100*40 + 1000*50 + 50*200)
+	if settled5m.EstimatedMicrousd != want5m {
+		t.Fatalf("5m settle without breakdown = %d, want %d", settled5m.EstimatedMicrousd, want5m)
+	}
+	splitResp := usageResponse(t, `{"input_tokens":100,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_5m_input_tokens":400,"ephemeral_1h_input_tokens":600},"cache_read_input_tokens":0,"output_tokens":50,"speed":"standard","service_tier":"standard","inference_geo":"global"}`)
+	settledSplit, err := (DirectGlobal{}).Settle(hour, splitResp)
+	if err != nil {
+		t.Fatalf("1h split settle: %v", err)
+	}
+	wantSplit := ToMicro(100*40 + 400*50 + 600*80 + 50*200)
+	if settledSplit.EstimatedMicrousd != wantSplit {
+		t.Fatalf("1h settle with breakdown = %d, want %d", settledSplit.EstimatedMicrousd, wantSplit)
+	}
+}
+
 func TestLongSessionReserveIsMuchLowerThanTheLegacyFormula(t *testing.T) {
 	now := int64(1_700_000_000_000)
 	d := DirectGlobal{Now: func() int64 { return now }}
