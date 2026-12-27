@@ -105,6 +105,7 @@ type Service struct {
 
 	mu      sync.Mutex
 	current *Call
+	meeting bool
 	unsure  *Owner
 	stopped bool
 }
@@ -136,7 +137,7 @@ func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refus
 	c.trace.start = time.Now()
 	c.view.CallID = c.ID
 	s.mu.Lock()
-	if s.stopped || s.current != nil {
+	if s.stopped || s.current != nil || s.meeting {
 		s.mu.Unlock()
 		cancel()
 		return nil, nil, &Refusal{Reason: RefuseBusy}
@@ -261,4 +262,18 @@ func (s *Service) pressHangUp(ctx context.Context, botID, runID string) (shown b
 		return false, nil
 	}
 	return true, s.Bots.SendKeys(ctx, botID, runID, "ctrl+x", "h")
+}
+
+func (s *Service) ReserveMeeting() (func(), bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped || s.current != nil || s.meeting || s.unsure != nil {
+		return nil, false
+	}
+	s.meeting = true
+	return sync.OnceFunc(func() {
+		s.mu.Lock()
+		s.meeting = false
+		s.mu.Unlock()
+	}), true
 }
