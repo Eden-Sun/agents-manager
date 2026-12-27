@@ -83,6 +83,16 @@ func (d *macDevice) end(reason string, bye bool) {
 	close(d.done)
 }
 
+func (d *macDevice) settle(wait time.Duration) {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-d.done:
+	case <-d.stuck:
+	case <-t.C:
+	}
+}
+
 func (d *macDevice) WriteMic(frame []byte) error {
 	select {
 	case <-d.done:
@@ -90,6 +100,7 @@ func (d *macDevice) WriteMic(frame []byte) error {
 	default:
 	}
 	if err := d.w.send(macAudio, frame); err != nil {
+		d.settle(macWriteWait)
 		d.end(EndMacLink, false)
 		return errMacClosed
 	}
@@ -144,15 +155,8 @@ func (d *macDevice) Close() {
 	}
 	d.closed, d.stopping = true, true
 	d.mu.Unlock()
-	if d.w.control(macStop{Type: "stop"}) == nil {
-		t := time.NewTimer(d.m.Timing.Bye)
-		defer t.Stop()
-		select {
-		case <-d.done:
-		case <-d.stuck:
-		case <-t.C:
-		}
-	}
+	_ = d.w.control(macStop{Type: "stop"})
+	d.settle(d.m.Timing.Bye)
 	d.mu.Lock()
 	clean := d.bye
 	d.mu.Unlock()

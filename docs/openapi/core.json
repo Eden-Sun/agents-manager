@@ -984,6 +984,30 @@
         ],
         "additionalProperties": false
       },
+      "WeekRatio": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number"
+          },
+          "low": {
+            "type": "number"
+          },
+          "high": {
+            "type": "number"
+          },
+          "at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "high",
+          "low",
+          "value"
+        ],
+        "additionalProperties": false
+      },
       "KindQuota": {
         "type": [
           "object",
@@ -1007,6 +1031,12 @@
           },
           "claude_gpt_weekly": {
             "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "week_ratio": {
+            "$ref": "#/components/schemas/WeekRatio"
+          },
+          "claude_gpt_week_ratio": {
+            "$ref": "#/components/schemas/WeekRatio"
           },
           "reset_credits": {
             "type": [

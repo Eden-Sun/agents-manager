@@ -13,7 +13,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const quotaCacheDDL = `CREATE TABLE quota_cache (
+const quotaCacheDDL = `CREATE TABLE quota_samples (key TEXT NOT NULL, pool TEXT NOT NULL, plan TEXT NOT NULL, five_used REAL NOT NULL, five_resets_at TEXT NOT NULL, week_used REAL NOT NULL, week_resets_at TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (key, pool, at));
+CREATE TABLE quota_cache (
   key TEXT PRIMARY KEY,
   quota_json TEXT NOT NULL,
   updated_at TEXT NOT NULL
