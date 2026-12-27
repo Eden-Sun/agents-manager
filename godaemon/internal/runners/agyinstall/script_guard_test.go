@@ -209,3 +209,50 @@ func TestAnArchiveWhoseAgyIsASymlinkIsRefusedAndKeepsTheOldAgy(t *testing.T) {
 	}
 	requireOldAgyKept(t, home)
 }
+
+func TestACurlZeroExitWithoutAValidDownloadStillFailsAndKeepsTheOldAgy(t *testing.T) {
+	cases := []struct {
+		name   string
+		url    string
+		script string
+	}{
+		{
+			name:   "missing file with zero exit",
+			url:    "file:///nonexistent/agy.tgz",
+			script: "#!/bin/sh\nprintf '000'\nexit 0\n",
+		},
+		{
+			name:   "empty file with zero exit",
+			url:    "https://example.invalid/agy.tgz",
+			script: "#!/bin/sh\nout=''\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then out=$2; shift; fi; shift; done\n: > \"$out\"\nprintf '200'\nexit 0\n",
+		},
+		{
+			name:   "http 503 with zero exit",
+			url:    "https://example.invalid/agy.tgz",
+			script: "#!/bin/sh\nout=''\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then out=$2; shift; fi; shift; done\nprintf 'error' > \"$out\"\nprintf '503'\nexit 0\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			home := filepath.Join(dir, "home")
+			seedOldAgy(t, home)
+			shim := filepath.Join(dir, "shim")
+			if err := os.Mkdir(shim, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(shim, "curl"), []byte(tc.script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			m := Manifest{Version: "1.3.0", URL: tc.url, SHA512: strings.Repeat("0", 128)}
+			code, out := runInstallScriptWithPath(t, home, shim+":"+os.Getenv("PATH"), m)
+			if code != 71 || !strings.Contains(out, "AM_AGY_DOWNLOAD_FAILED") {
+				t.Fatalf("want exit 71 with AM_AGY_DOWNLOAD_FAILED, got %d：%s", code, out)
+			}
+			requireOldAgyKept(t, home)
+			if left := installLeftovers(t, home); len(left) != 0 {
+				t.Fatalf("leftovers: %v", left)
+			}
+		})
+	}
+}

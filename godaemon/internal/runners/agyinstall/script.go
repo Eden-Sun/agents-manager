@@ -24,7 +24,13 @@ BIN="$HOME/.local/bin"
 mkdir -p "$BIN"
 T=$(mktemp -d "${TMPDIR:-/tmp}/am-agy-install.XXXXXX") || exit 70
 trap 'rm -rf "$T"; rm -f "$BIN/.agy.new.$$"' EXIT
-curl -fsSL --retry 2 --connect-timeout 20 -o "$T/agy.tgz" "$URL" || { echo "AM_AGY_DOWNLOAD_FAILED $URL" >&2; exit 71; }
+HTTP_CODE=$(curl -fsSL --retry 2 --connect-timeout 20 -w '%{http_code}' -o "$T/agy.tgz" "$URL") || { echo "AM_AGY_DOWNLOAD_FAILED $URL" >&2; exit 71; }
+case "$URL" in
+  http://*|https://*)
+    case "$HTTP_CODE" in 2??) ;; *) echo "AM_AGY_DOWNLOAD_FAILED $URL status=$HTTP_CODE" >&2; exit 71 ;; esac
+    ;;
+esac
+[ -f "$T/agy.tgz" ] && [ ! -L "$T/agy.tgz" ] && [ -s "$T/agy.tgz" ] || { echo "AM_AGY_DOWNLOAD_FAILED $URL" >&2; exit 71; }
 if command -v sha512sum >/dev/null 2>&1; then GOT=$(sha512sum "$T/agy.tgz" | cut -d' ' -f1)
 elif command -v shasum >/dev/null 2>&1; then GOT=$(shasum -a 512 "$T/agy.tgz" | cut -d' ' -f1)
 elif command -v openssl >/dev/null 2>&1; then GOT=$(openssl dgst -sha512 "$T/agy.tgz" | sed 's/^.*= //')
