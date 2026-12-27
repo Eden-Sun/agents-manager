@@ -83,8 +83,6 @@ func init() {
 	write(http.MethodPut, "/api/muse-api/settings", deps.UserOnly, putMuseSettings)
 	deps.RouteWrite(http.MethodPost, "/api/meta-proxy/v1/messages", Group, deps.SelfAuthenticated, metaProxyHandler())
 	deps.RouteWrite(http.MethodPost, "/api/meta-proxy/v1/messages/count_tokens", Group, deps.SelfAuthenticated, metaProxyHandler())
-	get("/api/voice-output/settings", deps.UserOnly, voiceOutputSettings)
-	write(http.MethodPut, "/api/voice-output/settings", deps.UserOnly, putVoiceOutputSettings)
 	get("/api/changelog/translation", deps.UserOnly, getTranslation)
 	write(http.MethodPost, "/api/changelog/translation", deps.UserOnly, postTranslation)
 	get("/api/claude-update/review", deps.UserAndBot, getReview)

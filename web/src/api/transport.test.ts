@@ -84,17 +84,6 @@ test('token 換掉之後的第一個寫入：401 時重拿 token 再送一次（
   }
 })
 
-test('postBlob 撞 401 也重拿 token 再送一次', async () => {
-  const t = new HttpTransport()
-  const audio = new Blob(['a'])
-  const calls = stubFetch((c) => {
-    if (c.url === '/api/session') return { status: 200, body: { token: 'good' } }
-    return c.token === 'good' ? { status: 200, body: audio } : { status: 401, body: { error: 'missing or bad X-AM-Token' } }
-  })
-  assert.equal((await t.postBlob('/speech')).blob, audio)
-  assert.deepEqual(calls.map((c) => c.url), ['/api/speech', '/api/session', '/api/speech'])
-})
-
 function fakeTimers() {
   let next = 1
   const live = new Map<number, () => void>()

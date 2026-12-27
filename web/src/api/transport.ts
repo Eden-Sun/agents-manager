@@ -26,7 +26,6 @@ export interface Transport {
   request: (method: HttpMethod, path: string, body?: unknown, signal?: AbortSignal) => Promise<unknown>
   upload: (path: string, file: Blob, opts?: UploadOptions) => Promise<unknown>
   blobUrl: (path: string, signal?: AbortSignal) => Promise<string>
-  postBlob?: (path: string, signal?: AbortSignal) => Promise<{ blob: Blob; headers: Headers }>
   openSocket: (handlers: SocketHandlers) => () => void
   openStream?: (path: string, handlers: StreamHandlers, ticket: StreamTicketBody) => () => void
 }
@@ -405,17 +404,6 @@ export class HttpTransport implements Transport {
       disarmTimeout()
       return URL.createObjectURL(await res.blob())
     })
-  }
-
-  async postBlob(path: string, signal?: AbortSignal): Promise<{ blob: Blob; headers: Headers }> {
-    const send = (tok: string) => fetch(`/api${path}`, { method: 'POST', headers: tok ? { 'X-AM-Token': tok } : {}, signal })
-    const res = await this.withFreshToken(send, async (r) => r, signal)
-    if (!res.ok) {
-      const parsed = parseText(res.status, await res.text().catch(() => ''))
-      const body: ApiErrorBody = parsed && typeof parsed === 'object' ? (parsed as ApiErrorBody) : { reason: plainReason(parsed) || res.statusText }
-      throw new ApiError(res.status, body, `POST ${path} failed (${res.status})`)
-    }
-    return { blob: await res.blob(), headers: res.headers }
   }
 
   private async mintTicket(body: StreamTicketBody, signal?: AbortSignal): Promise<string> {

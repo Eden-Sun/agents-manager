@@ -5158,7 +5158,7 @@ daemon 只接受唯一的直接單行 alias 定義。本機 bash（目前 `SHELL
 
 使用者 2026-12-02 決定，管理頁在停錄後才上傳，轉寫結果回到可編輯草稿。沿用 `[openai_api]` 總開關與同一份 `key_file`，`[openai_api.voice_input].enabled` 預設 `true`。使用固定的 OpenAI `gpt-transcribe`，語言提示預設為 `zh-tw` 與 `en`，繁中提示加當前 bot／專案名稱及短詞表。分享頁沒有語音入口。
 
-語音輸入語言（使用者 2026-12-25，#2848）：`[openai_api.voice_input].language` 可選 `zh-tw`（預設）、`zh-cn`、`en`、`ja`、`auto`，設定頁「語音輸入」有下拉選單，每段錄音開始轉寫時讀一次。它決定 OpenAI 的 `languages[]` 與兩家（含 Gemini 即時串流與備援）的提示詞；中文與日文都另帶 `en` 以容許夾雜英文，`auto` 不送語言代碼、中文仍以繁體書寫。只是辨識提示，不翻譯；設定檔裡不認得的值當成 `zh-tw`。語音對話走同一條轉寫路徑，一併適用。
+語音輸入語言（使用者 2026-12-25，#2848）：`[openai_api.voice_input].language` 可選 `zh-tw`（預設）、`zh-cn`、`en`、`ja`、`auto`，設定頁「語音輸入」有下拉選單，每段錄音開始轉寫時讀一次。它決定 OpenAI 的 `languages[]` 與兩家（含 Gemini 即時串流與備援）的提示詞；中文與日文都另帶 `en` 以容許夾雜英文，`auto` 不送語言代碼、中文仍以繁體書寫。只是辨識提示，不翻譯；設定檔裡不認得的值當成 `zh-tw`。
 
 issue #2605 起，`[openai_api.voice_input]` 多 `provider`（`openai` 預設／`gemini`）與 `backup`（沒寫＝`true`）：主要供應商失敗時自動改用另一家一次。備援只在對方已啟用且 key 可讀時才跑（Gemini 備援看 `[gemini_api]`），且只認可歸類的失敗——缺 key（含 401／403 與 Gemini 的 `API_KEY_INVALID`）、沒額度、429、5xx、連線失敗、逾時；壞音檔與其他 4xx 直接回錯誤不備援。兩次嘗試共用一個總逾時預算（80 秒，單次上限仍 45 秒），備援至少留得到時間；瀏覽器端語音 POST 本來就沒有自動逾時，不會先切斷。兩家都失敗回 `transcription_all_providers_failed`，`detail` 帶兩家錯誤碼。Gemini 走官方 `generateContent`（`gemini-4-hydrogen`、`x-goog-api-key` 標頭、音訊放 `inlineData`，≤20MB 的文件上限由既有 4 MiB 錄音上限涵蓋）：ogg 原樣送，瀏覽器 webm（Opus）先轉封裝成 ogg 再送（OpusHead、OpusTags 各自一篇頁面），mp4（AAC，含 iPhone Safari 的 `audio/mp4` 錄音）用既有 mp4 demux 拆出音框、依 AudioSpecificConfig 包上 ADTS 標頭（AAC LC）送 `audio/aac`；取樣率不在 ADTS 表、聲道組態無法表示或單幀超過 ADTS 長度上限才拒絕該格式（歸類為可備援的格式略過）。既有 admission（request ID 指紋綁定、SQLite 完成標記）對兩次嘗試共用同一列，備援不能繞過「同 ID 至多上游一次」；`creditwatch` 記真正跑了的那一家（成功清除該家額度用盡；Gemini 的額度用盡只認共用分類的 402，429 一律是限流不記額度用盡）。Gemini 回覆要 `finishReason: STOP` 且扣掉 `thought` 部份後有文字才算成功，截斷、被擋或空文字都算上游失敗可備援，不把半句當轉錄結果。
 
@@ -5166,17 +5166,9 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 
 每段限 60 秒、4 MiB。同一管理登入同時只處理一段；每日使用量沒有額度上限。長度以音軌樣本／封包與時間軸驗證。錄音與轉寫文字只在記憶體處理，結果可用同 request ID 取回兩分鐘。SQLite 只保存 request ID、目標與音檔的合併指紋、完成標記，讓重啟或斷線後也能拒絕重送。使用者在上傳後取消時，只會停止等待回應。端點只回傳文字，由使用者另行決定是否送出草稿。
 
-## 16d. 管理頁語音朗讀與語音對話（issue #2558）
-
-取代直接裝 VoiceMode plugin：bot 跑在沒有音訊裝置的主機上，錄音與放音都在網頁做。設定在 `[openai_api.voice_output]`（`enabled` 預設 `false`、`voice` 預設 `coral`、`model` 預設 `gpt-4o-mini-tts`（可選 `tts-1`、`tts-1-hd`）、`speed` 預設 `1`，範圍 0.25–4），沿用 `[openai_api]` 總開關與同一份 `key_file`；總開關或 `voice_output` 沒開時，網頁不顯示任何朗讀入口。
-
-- **朗讀**：`POST /api/messages/{id}/speech`（API.md「管理頁語音朗讀」）只念 assistant 訊息，去掉程式碼區塊、網址與 Markdown 記號，超過 2000 字截斷並以標頭告知；依訊息 id＋設定＋文字快取在 `<data_dir>/speech-cache/`，同一則第二次不計費，14 天沒更新的檔寫入時清掉。成功與額度用完一樣記進 `creditwatch` 的 OpenAI 狀態；每次產生記一行 log（字數、模型、是否截斷）。
-- **語音對話（網頁）**：輸入框旁的「語音對話」鍵開啟後循環：錄音 → 前端 VAD（RMS，開頭 0.4 秒估背景噪音，說話累計 0.25 秒後靜音 1.3 秒算說完；30 秒沒聲音暫停；單段 58 秒上限）→ 走既有 `POST /api/bots/{id}/voice/transcriptions` 轉文字 → **直接送出**（同一般送出，bot 忙時排隊）→ 等 bot 閒下來且出現新的 assistant 訊息 → 朗讀最後一則 → 念完再開始錄音。朗讀時麥克風關著，避免把自己念的內容錄進去。朗讀中按一下就打斷、回到錄音。開啟那一下同時解鎖 iOS 的自動播放，並在支援時取 Screen Wake Lock。轉錄失敗、送出失敗、等回覆超過 15 分鐘或錄音被中斷都會暫停並說明原因，按「繼續語音對話」再開。
-- 費用：TTS 按字數計費，跟語音輸入一樣算在 OpenAI 用量；不另設每日上限。
-
 ## 16e. 用手機跟 Claude Code 通話（使用者 2026-12-25）
 
-跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。支援本機（Linux）與遠端 Mac 主機上的 claude；遠端 Linux 不支援。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`、`wire_voice_bot.go`。
+這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。支援本機（Linux）與遠端 Mac 主機上的 claude；遠端 Linux 不支援。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`、`wire_voice_bot.go`。
 
 **接通時間**：每通電話在撥號結束（接通或失敗）時寫一行 `voice call connect`，只有毫秒數、沒有內容：`start_wait_ms`（socket 打開到收到 `start`）、`checks_ms`、`audio_ms`、`composer_ms`、`lock_ms`、`typed_ms`、`footer_ms`、`opened_ms`（Claude 打開音訊裝置）、`listening_ms`，都從收到 `start` 起算，沒走到的步驟不出現；頁面有回報時另有 `phone_mic_ms`、`phone_ticket_ms`、`phone_socket_ms`（從按下通話鍵起算）。撥號期間每 100 ms 看一次畫面（通話中 400 ms），輸入框已可讀就不等；打字後每 50 ms 確認指令在輸入框裡才按 Enter。
 

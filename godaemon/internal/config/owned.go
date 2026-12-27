@@ -34,16 +34,15 @@ var (
 		"gemini_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true},
 		"openai_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true,
 			"console_balance_enabled": true, "console_balance_interval_minutes": true, "console_state_file": true,
-			"console_org_id": true, "api_bot": true, "voice_input": true, "voice_output": true},
+			"console_org_id": true, "api_bot": true, "voice_input": true},
 		"muse_api": {"enabled": true, "key_file": true},
 	}
 	ownedClaudeUseKeys = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
 		"retry_model": true, "provider": true}
 	ownedSubtableKeys = map[[2]string]map[string]bool{
-		{"claude_api", "api_bot"}:      tomlKeys(APIBotCfg{}),
-		{"openai_api", "api_bot"}:      tomlKeys(OpenAIAPIBotCfg{}),
-		{"openai_api", "voice_input"}:  tomlKeys(VoiceInputCfg{}),
-		{"openai_api", "voice_output"}: tomlKeys(VoiceOutputCfg{}),
+		{"claude_api", "api_bot"}:     tomlKeys(APIBotCfg{}),
+		{"openai_api", "api_bot"}:     tomlKeys(OpenAIAPIBotCfg{}),
+		{"openai_api", "voice_input"}: tomlKeys(VoiceInputCfg{}),
 	}
 )
 
