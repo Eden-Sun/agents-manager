@@ -60,6 +60,8 @@ export function meetingCodeMessage(
     case 'participant_left':
     case 'user_left':
       return t('你已離開會議，Claude 也已自動離開。')
+    case 'nobody_came':
+      return t('10 分鐘內沒有人加入，Claude 已離開。')
     case 'other_joined':
       return t('偵測到有其他人加入，已立即關閉聽取與發言並自動離開會議。')
     case 'page_reloaded':

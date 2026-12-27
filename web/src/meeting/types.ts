@@ -22,6 +22,7 @@ export interface Meeting {
   listen: boolean
   speak: MeetingSpeakMode
   name?: string
+  met?: boolean
   joined_at: string | null
   alone_until: string | null
   briefing?: string
@@ -72,6 +73,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const listen = raw.listen === true
   const speak = normalizeSpeakMode(raw.speak)
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : undefined
+  const met = typeof raw.met === 'boolean' ? raw.met : undefined
   const joinedAt = typeof raw.joined_at === 'string' && raw.joined_at ? raw.joined_at : null
   const aloneUntil = typeof raw.alone_until === 'string' && raw.alone_until ? raw.alone_until : null
   const briefing = typeof raw.briefing === 'string' ? raw.briefing : undefined
@@ -126,6 +128,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     listen,
     speak,
     ...(name !== undefined ? { name } : {}),
+    ...(met !== undefined ? { met } : {}),
     joined_at: joinedAt,
     alone_until: aloneUntil,
     ...(briefing !== undefined ? { briefing } : {}),

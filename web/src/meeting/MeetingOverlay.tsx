@@ -41,6 +41,7 @@ export function MeetingOverlay() {
   const inJoinForm = useMeetingStore((s) => s.inJoinForm)
   const setupBotId = useMeetingStore((s) => s.setupBotId)
   const setupBotName = useMeetingStore((s) => s.setupBotName)
+  const hasMet = useMeetingStore((s) => s.hasMet)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
   const busy = useMeetingStore((s) => s.busy)
   const bots = useStore((s) => s.bots)
@@ -107,6 +108,7 @@ export function MeetingOverlay() {
 
   const aloneClock = live && meeting ? formatAloneCountdown(meeting.alone_until, now) : null
   const alone = Boolean(aloneClock)
+  const met = meeting?.met === true || hasMet
   const barGatesLocked = !meeting || meeting.state !== 'in_meeting' || alone || (meeting.participants !== null && meeting.participants !== 2)
   const joinedAtMs = live && meeting?.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
@@ -156,7 +158,11 @@ export function MeetingOverlay() {
             <span className="vc-bar-dot" aria-hidden="true">●</span>
             <span className="vc-bar-name">{resolvedBotName}</span>
             <span className="vc-bar-state" data-k="meeting-bar-state">
-              {alone && aloneClock ? t('只剩 Claude · {clock}', { clock: aloneClock }) : meetingStateLabel(meeting.state, meeting.participants, t)}
+              {alone && aloneClock
+                ? met
+                  ? t('只剩 Claude · {clock}', { clock: aloneClock })
+                  : t('等你加入 · {clock}', { clock: aloneClock })
+                : meetingStateLabel(meeting.state, meeting.participants, t)}
             </span>
             {!alone && elapsed ? <span className="vc-bar-clock">{elapsed}</span> : null}
           </button>
