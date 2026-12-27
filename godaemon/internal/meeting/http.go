@@ -62,7 +62,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusAccepted
 		v, err = s.Start(r.Context(), r.PathValue("id"), b.Link, b.Password, b.Briefing)
 	case "POST /api/meeting/gates":
-		var b struct{ Listen, Speak *bool }
+		var b struct {
+			Listen *bool
+			Speak  *string
+		}
 		if !decode(w, r, &b) || b.Listen == nil || b.Speak == nil {
 			err = ErrInvalid
 			break

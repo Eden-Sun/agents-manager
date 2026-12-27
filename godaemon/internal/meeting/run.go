@@ -75,8 +75,8 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 			}
 		})
 	}
-	stream(func() { s.pipe(r, j, a, true) })
-	stream(func() { s.pipe(r, a, j, false) })
+	stream(func() { s.pipe(r, j, a) })
+	stream(func() { s.speak(r, a, j) })
 	stream(func() { s.listen(r, c) })
 	for {
 		select {
@@ -100,11 +100,14 @@ func (s *Service) syncPage(r *session) bool {
 	if r.ctx.Err() != nil {
 		return false
 	}
-	s.applyPage(r, s.cfg.Joiner.State())
+	s.mu.Lock()
+	mode := r.view.Speak
+	s.mu.Unlock()
+	s.applyPage(r, s.cfg.Joiner.State(), mode)
 	return r.ctx.Err() == nil
 }
 
-func (s *Service) applyPage(r *session, p PageState) Meeting {
+func (s *Service) applyPage(r *session, p PageState, mode string) Meeting {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.ctx.Err() != nil {
@@ -114,10 +117,14 @@ func (s *Service) applyPage(r *session, p PageState) Meeting {
 	if p.Participants != 2 {
 		p.Listen, p.Speak = false, false
 	}
-	if v.Listen != p.Listen || v.Speak != p.Speak {
+	if v.Listen != p.Listen {
 		r.epoch++
 	}
-	v.Listen, v.Speak = p.Listen, p.Speak
+	if !p.Speak {
+		mode = SpeakOff
+	}
+	v.Listen, v.Speak = p.Listen, mode
+	r.voice.set(mode, time.Now())
 	if p.Participants < 0 {
 		v.Participants = nil
 	} else {
@@ -132,7 +139,10 @@ func (s *Service) applyPage(r *session, p PageState) Meeting {
 	return *v
 }
 
-func (s *Service) Gates(listen, speak bool) (Meeting, error) {
+func (s *Service) Gates(listen bool, speak string) (Meeting, error) {
+	if speak != SpeakOff && speak != SpeakCalled && speak != SpeakFree {
+		return Meeting{}, ErrInvalid
+	}
 	s.mu.Lock()
 	r := s.current
 	if r == nil || r.view.State != InMeeting {
@@ -146,19 +156,24 @@ func (s *Service) Gates(listen, speak bool) (Meeting, error) {
 		return Meeting{}, ErrState
 	}
 	j := s.cfg.Joiner
-	if p := j.State(); !p.AloneUntil.IsZero() || (listen || speak) && p.Participants != 2 {
-		s.applyPage(r, p)
+	if p := j.State(); !p.AloneUntil.IsZero() || (listen || speak != SpeakOff) && p.Participants != 2 {
+		s.applyPage(r, p, SpeakOff)
 		return Meeting{}, ErrState
 	}
-	ok := bounded(r.ctx, time.Second, func(ctx context.Context) error { return j.SetGates(ctx, listen, speak) })
-	v := s.applyPage(r, j.State())
+	if speak == SpeakOff {
+		s.mu.Lock()
+		r.voice.set(SpeakOff, time.Now())
+		s.mu.Unlock()
+	}
+	ok := bounded(r.ctx, time.Second, func(ctx context.Context) error { return j.SetGates(ctx, listen, speak != SpeakOff) })
+	v := s.applyPage(r, j.State(), speak)
 	if !ok || r.ctx.Err() != nil || v.Listen != listen || v.Speak != speak {
 		return Meeting{}, ErrState
 	}
 	return v, nil
 }
 
-func (s *Service) pipe(r *session, from, to Audio, listen bool) {
+func (s *Service) pipe(r *session, from, to Audio) {
 	for r.ctx.Err() == nil {
 		s.mu.Lock()
 		epoch := r.epoch
@@ -168,15 +183,31 @@ func (s *Service) pipe(r *session, from, to Audio, listen bool) {
 			return
 		}
 		s.mu.Lock()
-		open := r.view.Listen
-		if !listen {
-			open = r.view.Speak
-		}
-		if !open || epoch != r.epoch {
+		if !r.view.Listen || epoch != r.epoch {
 			clear(frame[:])
 		}
 		s.mu.Unlock()
 		if r.ctx.Err() != nil || to.WriteFrame(r.ctx, &frame) != nil {
+			return
+		}
+	}
+}
+
+func (s *Service) speak(r *session, from, to Audio) {
+	for r.ctx.Err() == nil {
+		var frame Frame
+		if from.ReadFrame(r.ctx, &frame) != nil {
+			return
+		}
+		s.mu.Lock()
+		if r.ctx.Err() != nil {
+			s.mu.Unlock()
+			return
+		}
+		frame = r.voice.next(&frame, time.Now())
+		s.tellJudged(r, false)
+		s.mu.Unlock()
+		if to.WriteFrame(r.ctx, &frame) != nil {
 			return
 		}
 	}
@@ -232,16 +263,40 @@ func (s *Service) caption(r *session, cap Caption) {
 	if r.ctx.Err() != nil {
 		return
 	}
-	s.seq++
-	cap.Seq = s.seq
+	now := time.Now()
 	if cap.At.IsZero() {
-		cap.At = time.Now().UTC()
+		cap.At = now.UTC()
 	}
-	r.captions = append(r.captions, cap)
-	_ = s.cfg.Emit(r.ctx, "meeting_caption", cap)
-	if cap.Who == "user" && spokenLeave(cap.Text) {
+	if cap.Who == "claude" {
+		r.voice.claude(cap, now)
+		s.tellJudged(r, false)
+		time.AfterFunc(matchWait, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if r.ctx.Err() == nil {
+				s.tellJudged(r, false)
+			}
+		})
+		return
+	}
+	r.voice.user(cap.Text, now)
+	s.tell(r, cap)
+	if spokenLeave(cap.Text) {
 		s.leave(r, "left_by_voice", nil)
 	}
+}
+
+func (s *Service) tellJudged(r *session, all bool) {
+	for _, c := range r.voice.judged(time.Now(), all) {
+		s.tell(r, c)
+	}
+}
+
+func (s *Service) tell(r *session, cap Caption) {
+	s.seq++
+	cap.Seq = s.seq
+	r.captions = append(r.captions, cap)
+	_ = s.cfg.Emit(r.ctx, "meeting_caption", cap)
 }
 
 func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReservation, recorded, joined, active bool) {

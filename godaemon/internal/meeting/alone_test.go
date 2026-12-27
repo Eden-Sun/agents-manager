@@ -11,13 +11,13 @@ import (
 
 func leftAlone(t *testing.T, s *Service, f *fake) time.Time {
 	t.Helper()
-	if _, err := s.Gates(true, true); err != nil {
+	if _, err := s.Gates(true, SpeakFree); err != nil {
 		t.Fatal(err)
 	}
 	f.alone = time.Now().Add(10 * time.Minute)
 	f.update(1)
 	v := s.Current()
-	if v.State != InMeeting || v.Listen || v.Speak || *v.Participants != 1 || v.AloneUntil == nil || !v.AloneUntil.Equal(f.alone) {
+	if v.State != InMeeting || v.Listen || v.Speak != SpeakOff || *v.Participants != 1 || v.AloneUntil == nil || !v.AloneUntil.Equal(f.alone) {
 		t.Fatal(v)
 	}
 	return f.alone
@@ -30,7 +30,7 @@ func TestAloneKeepsTheMeetingWithClosedGates(t *testing.T) {
 		until := leftAlone(t, s, f)
 		mux := http.NewServeMux()
 		mux.Handle("POST /api/meeting/gates", s)
-		for _, body := range []string{`{"listen":true,"speak":false}`, `{"listen":false,"speak":true}`, `{"listen":false,"speak":false}`} {
+		for _, body := range []string{`{"listen":true,"speak":"off"}`, `{"listen":false,"speak":"called"}`, `{"listen":false,"speak":"off"}`} {
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/meeting/gates", strings.NewReader(body)))
 			if w.Code != 409 || !strings.Contains(w.Body.String(), `"meeting_state"`) || f.gates != [2]bool{} {
@@ -43,14 +43,14 @@ func TestAloneKeepsTheMeetingWithClosedGates(t *testing.T) {
 		advance(9 * time.Minute)
 		f.alone = time.Time{}
 		f.update(2)
-		if v := s.Current(); v.State != InMeeting || v.AloneUntil != nil || v.Listen || v.Speak || *v.Participants != 2 {
+		if v := s.Current(); v.State != InMeeting || v.AloneUntil != nil || v.Listen || v.Speak != SpeakOff || *v.Participants != 2 {
 			t.Fatal(v)
 		}
 		if last := f.events[len(f.events)-1]; !strings.Contains(last, `"alone_until":null`) {
 			t.Fatal(last)
 		}
 		advance(time.Hour)
-		if v := s.Current(); v.State != InMeeting || v.Listen || v.Speak {
+		if v := s.Current(); v.State != InMeeting || v.Listen || v.Speak != SpeakOff {
 			t.Fatal("opened or ended by itself", v)
 		}
 		if again := leftAlone(t, s, f); again.Sub(until) < time.Hour {

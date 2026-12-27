@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 func TestMeetingHTTP(t *testing.T) {
@@ -52,7 +53,12 @@ func TestMeetingHTTP(t *testing.T) {
 		f.joinErr = nil
 		do("POST", path, body, 202)
 		do("POST", "/api/meeting/gates", `{"listen":true}`, 400)
-		do("POST", "/api/meeting/gates", `{"listen":true,"speak":false}`, 200)
+		for _, speak := range []string{"true", "false", `"loud"`, `""`, "null"} {
+			do("POST", "/api/meeting/gates", `{"listen":true,"speak":`+speak+`}`, 400)
+		}
+		if !strings.Contains(do("POST", "/api/meeting/gates", `{"listen":true,"speak":"called"}`, 200), `"speak":"called","name":"弱雞"`) {
+			t.Fatal("speak and name missing")
+		}
 		do("POST", "/api/meeting/limit", `{"minutes":120}`, 404)
 		do("GET", "/api/meeting", "", 200)
 		if !s.Current().Listen {
@@ -60,7 +66,7 @@ func TestMeetingHTTP(t *testing.T) {
 		}
 		f.captions <- Caption{Who: "user", Text: testLink}
 		f.captions <- Caption{Who: "claude", Text: "answer"}
-		synctest.Wait()
+		advance(2 * time.Second)
 		if !strings.Contains(do("GET", "/api/meeting/captions?after=0", "", 200), "answer") {
 			t.Fatal("caption missing")
 		}
