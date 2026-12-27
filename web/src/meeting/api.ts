@@ -10,7 +10,7 @@ export interface MeetingApiClient {
   setLimit: (minutes: number) => Promise<Meeting | null>
   leave: () => Promise<Meeting | null>
   captions: (after: number) => Promise<MeetingCaption[]>
-  markWishesHandled: (id: string) => Promise<void>
+  markWishesHandled: (id: string, index?: number) => Promise<Meeting | null>
 }
 
 function extractMeeting(res: unknown): Meeting | null {
@@ -62,8 +62,10 @@ const httpMeetingClient: MeetingApiClient = {
     const res = await rawTransport.request('GET', `/meeting/captions?after=${Math.max(0, Math.floor(after))}`)
     return extractCaptions(res)
   },
-  async markWishesHandled(id) {
-    await rawTransport.request('POST', '/meeting/wishes/handled', { id })
+  async markWishesHandled(id, index) {
+    const body = index === undefined ? { id } : { id, index }
+    const res = await rawTransport.request('POST', '/meeting/wishes/handled', body)
+    return extractMeeting(res)
   },
 }
 

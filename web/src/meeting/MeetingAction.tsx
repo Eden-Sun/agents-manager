@@ -1,13 +1,15 @@
 import { useT } from '../lib/i18n'
+import { phoneNotReadyCopy } from '../components/voiceCallCopy'
 import { useStore } from '../store/store'
 import { isVoiceCallLive, useVoiceCallStore } from '../store/voiceCall'
 import { openMeetingSetup, openMeetingSheet, useMeetingStore } from './store'
-import { isMeetingLive } from './types'
+import { isMeetingLive, openWishesCount } from './types'
 import './meeting.css'
 
 export interface MeetingAction {
-  mode: 'join' | 'return' | 'busy' | 'not-ready'
+  mode: 'join' | 'return' | 'wishes' | 'busy' | 'not-ready'
   label: string
+  reason?: string
   run: () => void
 }
 
@@ -21,6 +23,7 @@ const MEETING_ICON = (
 function useMeetingAction(botId: string): MeetingAction | null {
   const t = useT()
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
+  const platform = useStore((s) => s.platform)
   const callPhase = useVoiceCallStore((s) => s.phase)
   const meeting = useMeetingStore((s) => s.meeting)
   const call = bot?.voiceCall
@@ -30,13 +33,18 @@ function useMeetingAction(botId: string): MeetingAction | null {
   if (live && meeting) {
     return meeting.bot_id === botId
       ? { mode: 'return', label: t('回到會議'), run: openMeetingSheet }
-      : { mode: 'busy', label: t('已有進行中的會議'), run: () => {} }
+      : { mode: 'busy', label: t('加入會議'), reason: t('已有進行中的會議'), run: () => {} }
+  }
+  const openWishes = openWishesCount(meeting)
+  if (openWishes > 0) {
+    return { mode: 'wishes', label: t('會後待辦（{n}）', { n: openWishes }), run: openMeetingSheet }
   }
   if (isVoiceCallLive(callPhase)) {
-    return { mode: 'busy', label: t('已有進行中的通話'), run: () => {} }
+    return { mode: 'busy', label: t('加入會議'), reason: t('已有進行中的通話'), run: () => {} }
   }
   if (!call.ready) {
-    return { mode: 'not-ready', label: t('加入會議（目前無法使用）'), run: () => {} }
+    const info = phoneNotReadyCopy(call.reason, t, platform)
+    return { mode: 'not-ready', label: t('加入會議'), reason: info.title, run: () => {} }
   }
   return { mode: 'join', label: t('加入會議'), run: () => openMeetingSetup(bot.id, bot.name) }
 }
@@ -46,18 +54,19 @@ export function MeetingButton({ botId }: { botId: string }) {
   if (!action) return null
   const cls = [
     'icon-btn meeting-trigger icon-tip',
-    action.mode === 'return' ? 'on-meeting' : '',
+    action.mode === 'return' || action.mode === 'wishes' ? 'on-meeting' : '',
     action.mode === 'not-ready' ? 'not-ready' : '',
   ]
     .filter(Boolean)
     .join(' ')
+  const tip = action.reason ? `${action.label}（${action.reason}）` : action.label
   return (
     <button
       type="button"
       className={cls}
-      aria-label={action.label}
+      aria-label={tip}
       aria-pressed={action.mode === 'return'}
-      data-tip={action.label}
+      data-tip={tip}
       data-k="meeting-join"
       disabled={action.mode === 'busy' || action.mode === 'not-ready'}
       onClick={action.run}
@@ -85,7 +94,10 @@ export function MeetingSwitcherItem({ botId, onDone }: { botId: string; onDone: 
         }}
       >
         {MEETING_ICON}
-        <span className="bot-switcher-name">{action.label}</span>
+        <span className="mtg-switcher-copy">
+          <span className="bot-switcher-name">{action.label}</span>
+          {action.reason ? <span className="mtg-switcher-reason" data-k="meeting-menu-reason">{action.reason}</span> : null}
+        </span>
       </button>
     </div>
   )

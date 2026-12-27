@@ -7,6 +7,7 @@ export interface MeetingError {
 
 export interface MeetingWish {
   id: string
+  index: number
   text: string
 }
 
@@ -18,8 +19,10 @@ export interface Meeting {
   listen: boolean
   speak: boolean
   ends_at: string | null
+  limit_minutes?: number
   briefing?: string
   wishes?: MeetingWish[]
+  wishes_handled?: number[]
   error?: MeetingError | null
   end_reason?: string | null
 }
@@ -54,6 +57,10 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const listen = raw.listen === true
   const speak = raw.speak === true
   const endsAt = typeof raw.ends_at === 'string' && raw.ends_at ? raw.ends_at : null
+  const limitMinutes =
+    typeof raw.limit_minutes === 'number' && Number.isFinite(raw.limit_minutes) && raw.limit_minutes > 0
+      ? Math.round(raw.limit_minutes)
+      : undefined
   const briefing = typeof raw.briefing === 'string' ? raw.briefing : undefined
   const endReason =
     typeof raw.end_reason === 'string' && raw.end_reason
@@ -67,15 +74,27 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
       .map((item, idx): MeetingWish | null => {
         if (typeof item === 'string') {
           const text = item.trim()
-          return text ? { id: `wish-${idx + 1}`, text } : null
+          return text ? { id: `wish-${idx + 1}`, index: idx, text } : null
         }
         if (isRec(item) && typeof item.text === 'string' && item.text.trim()) {
           const wid = typeof item.id === 'string' && item.id ? item.id : `wish-${idx + 1}`
-          return { id: wid, text: item.text }
+          const widx = typeof item.index === 'number' && Number.isInteger(item.index) && item.index >= 0 ? item.index : idx
+          return { id: wid, index: widx, text: item.text }
         }
         return null
       })
       .filter((w): w is MeetingWish => w !== null)
+  }
+  let wishesHandled: number[] | undefined
+  if (Array.isArray(raw.wishes_handled)) {
+    const seen = new Set<number>()
+    wishesHandled = []
+    for (const v of raw.wishes_handled) {
+      if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && !seen.has(v)) {
+        seen.add(v)
+        wishesHandled.push(v)
+      }
+    }
   }
   let error: MeetingError | null | undefined
   if (isRec(raw.error)) {
@@ -94,8 +113,10 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     listen,
     speak,
     ends_at: endsAt,
+    ...(limitMinutes !== undefined ? { limit_minutes: limitMinutes } : {}),
     ...(briefing !== undefined ? { briefing } : {}),
     ...(wishes !== undefined ? { wishes } : {}),
+    ...(wishesHandled !== undefined ? { wishes_handled: wishesHandled } : {}),
     ...(error !== undefined ? { error } : {}),
     ...(endReason !== null ? { end_reason: endReason } : {}),
   }
@@ -113,6 +134,26 @@ export function normalizeCaption(raw: unknown): MeetingCaption | null {
 
 export function isMeetingLive(state: MeetingState | null | undefined): boolean {
   return state === 'joining' || state === 'in_meeting' || state === 'leaving'
+}
+
+export function openWishesCount(meeting: Meeting | null | undefined): number {
+  if (!meeting || !meeting.wishes || meeting.wishes.length === 0) return 0
+  const handled = new Set(meeting.wishes_handled ?? [])
+  let count = 0
+  for (const w of meeting.wishes) {
+    if (!handled.has(w.index)) count += 1
+  }
+  return count
+}
+
+export function meetingHadJoined(meeting: Meeting | null | undefined, captionCount = 0): boolean {
+  if (!meeting) return false
+  return Boolean(
+    meeting.ends_at ||
+      (meeting.limit_minutes && meeting.limit_minutes > 0) ||
+      captionCount > 0 ||
+      (meeting.wishes?.length ?? 0) > 0,
+  )
 }
 
 export function isHttpsLink(raw: string): boolean {

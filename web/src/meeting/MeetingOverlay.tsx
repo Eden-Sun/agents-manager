@@ -19,14 +19,14 @@ import {
   toggleMeetingGate,
   useMeetingStore,
 } from './store'
-import { isMeetingLive, type Meeting, type MeetingCaption } from './types'
+import { isMeetingLive, openWishesCount, type Meeting, type MeetingCaption } from './types'
 import './meeting.css'
 
 declare global {
   interface Window {
     __meetingMock?: {
       openSetup: (botId: string, botName: string) => void
-      setState: (meeting: Meeting | null, captions?: MeetingCaption[], opts?: { sheetOpen?: boolean }) => void
+      setState: (meeting: Meeting | null, captions?: MeetingCaption[], opts?: { sheetOpen?: boolean; inJoinForm?: boolean }) => void
       reset: () => void
     }
   }
@@ -36,6 +36,7 @@ export function MeetingOverlay() {
   const t = useT()
   const meeting = useMeetingStore((s) => s.meeting)
   const sheetOpen = useMeetingStore((s) => s.sheetOpen)
+  const inJoinForm = useMeetingStore((s) => s.inJoinForm)
   const setupBotId = useMeetingStore((s) => s.setupBotId)
   const setupBotName = useMeetingStore((s) => s.setupBotName)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
@@ -44,10 +45,16 @@ export function MeetingOverlay() {
 
   const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
-  useDialogFocus(sheetOpen, sheetRef)
+  useDialogFocus(sheetOpen, sheetRef, {
+    initialFocus: () =>
+      sheetRef.current?.querySelector<HTMLElement>(
+        '[data-k="meeting-minimize"], [data-k="meeting-later"], [data-k="meeting-close-done"], [data-k="meeting-dismiss"], input[name="meeting-link"]',
+      ) ?? null,
+  })
   const [now, setNow] = useState(() => Date.now())
 
   const live = isMeetingLive(meeting?.state)
+  const openWishes = openWishesCount(meeting)
   const leaveDisabled = busy || meeting?.state === 'leaving'
   const barLeaveHold = useHoldToConfirm(() => {
     if (!leaveDisabled) void leaveMeetingAction()
@@ -64,6 +71,13 @@ export function MeetingOverlay() {
     window.__meetingMock = {
       openSetup: (botId, botName) => openMeetingSetup(botId, botName),
       setState: (m, caps, opts) => {
+        if (opts?.inJoinForm !== undefined) {
+          useMeetingStore.setState({
+            inJoinForm: opts.inJoinForm,
+            setupBotId: m?.bot_id ?? null,
+            setupBotName: m?.bot_id ?? null,
+          })
+        }
         pushMockMeetingState(m, caps)
         if (opts?.sheetOpen !== undefined) {
           useMeetingStore.setState({ sheetOpen: opts.sheetOpen })
@@ -85,11 +99,14 @@ export function MeetingOverlay() {
 
   const remaining = live && meeting ? formatRemainingTime(meeting.ends_at, now, t) : null
 
-  if (!live && !sheetOpen) return null
+  if (!live && openWishes === 0 && !sheetOpen) return null
 
   const renderSheetContent = () => {
     if (meeting && isMeetingLive(meeting.state)) {
       return <MeetingActiveView meeting={meeting} botName={resolvedBotName} />
+    }
+    if (inJoinForm && targetBotId) {
+      return <MeetingJoinSheet botId={targetBotId} botName={resolvedBotName} />
     }
     if (meeting && (meeting.state === 'ended' || meeting.state === 'failed')) {
       return <MeetingWishesCard meeting={meeting} botName={resolvedBotName} />
@@ -152,6 +169,14 @@ export function MeetingOverlay() {
               {meeting.speak ? SPEAK_ON_ICON : SPEAK_OFF_ICON}
             </button>
           </div>
+        </div>,
+      ) : !live && openWishes > 0 ? inVoiceCallBarSlot(barSlot,
+        <div className="vc-bar mtg-bar mtg-wishes-bar" role="status" aria-live="polite" data-k="meeting-wishes-bar">
+          <button type="button" className="vc-bar-main mtg-wishes-bar-btn" onClick={openMeetingSheet}>
+            <span className="vc-bar-dot" aria-hidden="true">●</span>
+            <span className="vc-bar-name">{t('會後待辦 {n} 項', { n: openWishes })}</span>
+            <span className="vc-bar-state">{resolvedBotName}</span>
+          </button>
         </div>,
       ) : null}
 

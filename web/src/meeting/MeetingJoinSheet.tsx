@@ -1,6 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useT } from '../lib/i18n'
-import { joinMeetingAction, minimizeMeetingSheet, openPendingWishesCard, useMeetingStore } from './store'
+import {
+  joinMeetingAction,
+  minimizeMeetingSheet,
+  openPendingWishesCard,
+  retryMeetingBriefing,
+  useMeetingStore,
+} from './store'
 import { isHttpsLink } from './types'
 import { meetingCodeMessage, meetingReasonMessage } from './copy'
 
@@ -10,7 +16,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const t = useT()
   const meeting = useMeetingStore((s) => s.meeting)
   const busy = useMeetingStore((s) => s.busy)
-  const localErrorCode = useMeetingStore((s) => s.localErrorCode)
+  const localError = useMeetingStore((s) => s.localError)
 
   const [link, setLink] = useState('')
   const [password, setPassword] = useState('')
@@ -19,15 +25,36 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const [formError, setFormError] = useState<string | null>(null)
 
   const loadingBriefing = meeting?.bot_id === botId && meeting.state === 'briefing'
-  const briefingFailed = meeting?.bot_id === botId && meeting.error?.code === 'briefing_failed'
+  const briefingFailed = meeting?.bot_id === botId && (meeting.state === 'failed' || Boolean(meeting.error))
   const serverBriefing = meeting?.bot_id === botId ? meeting.briefing : undefined
   const briefing = briefingEdit ?? serverBriefing ?? ''
+  const hasLink = link.trim().length > 0
   const hasPassword = password.trim().length > 0
+  const hasBriefing = briefing.trim().length > 0
 
   useEffect(() => () => setPassword(''), [])
 
+  const disabledReason = loadingBriefing
+    ? t('正在整理會前簡報，完成後即可加入。')
+    : !hasBriefing
+      ? t('請先填寫會前簡報。')
+      : !hasLink && !hasPassword
+        ? t('請先輸入會議連結與密碼。')
+        : !hasLink
+          ? t('請先輸入會議連結。')
+          : !hasPassword
+            ? t('請先輸入會議密碼。')
+            : null
+
+  const joinDisabled = busy || loadingBriefing || !hasPassword || !hasBriefing
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (loadingBriefing) return
+    if (!hasBriefing) {
+      setFormError(t('請先填寫會前簡報。'))
+      return
+    }
     if (!hasPassword) {
       setFormError(t('請輸入有效的會議密碼。'))
       return
@@ -39,14 +66,15 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
     }
     setFormError(null)
     const clampedMinutes = Math.min(120, Math.max(5, Math.round(Number(minutes) || 30)))
-    const pw = password
-    setPassword('')
-    await joinMeetingAction(botId, {
+    const ok = await joinMeetingAction(botId, {
       link: trimmed,
-      password: pw,
+      password,
       minutes: clampedMinutes,
       briefing,
     })
+    if (ok) {
+      setPassword('')
+    }
   }
 
   return (
@@ -126,7 +154,18 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
         <label className="mtg-field mtg-field-briefing">
           <span className="mtg-label-row">
             <span className="mtg-label">{t('會前簡報（加入前可編輯）')}</span>
-            {loadingBriefing ? <span className="mtg-briefing-status">{t('正在整理會前簡報…')}</span> : null}
+            {loadingBriefing ? (
+              <span className="mtg-briefing-status">{t('正在整理會前簡報…')}</span>
+            ) : briefingFailed ? (
+              <button
+                type="button"
+                className="mini-btn mtg-retry-briefing"
+                data-k="meeting-retry-briefing"
+                onClick={() => retryMeetingBriefing(botId)}
+              >
+                {t('重新整理簡報')}
+              </button>
+            ) : null}
           </span>
           <textarea
             name="meeting-briefing"
@@ -135,20 +174,21 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
             value={briefing}
             onChange={(e) => {
               setBriefingEdit(e.target.value)
+              if (formError) setFormError(null)
             }}
           />
         </label>
 
-        {briefingFailed ? (
-          <p className="mtg-inline-warn" role="status">
-            {meetingReasonMessage({ state: 'ready', error: { code: 'briefing_failed', message: '' } }, t)}
-          </p>
+        {briefingFailed && meeting ? (
+          <div className="mtg-inline-warn" role="status" data-k="meeting-briefing-error">
+            <span>{meetingReasonMessage(meeting, t)}</span>
+          </div>
         ) : null}
 
-        {formError || localErrorCode ? (
+        {formError || localError ? (
           <div className="mtg-inline-error" role="alert">
-            <span>{formError ?? meetingCodeMessage(localErrorCode, t, true)}</span>
-            {localErrorCode === 'meeting_wishes_open' ? (
+            <span>{formError ?? meetingCodeMessage(localError?.code, t, true, localError?.message)}</span>
+            {localError?.code === 'meeting_wishes_open' ? (
               <button
                 type="button"
                 className="btn primary mtg-inline-action"
@@ -162,6 +202,12 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
         ) : null}
       </div>
 
+      {disabledReason ? (
+        <p className="mtg-join-hint" role="status" data-k="meeting-join-hint">
+          {disabledReason}
+        </p>
+      ) : null}
+
       <div className="vc-controls mtg-form-actions">
         <button
           type="button"
@@ -173,7 +219,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
         >
           {t('取消')}
         </button>
-        <button type="submit" className="btn primary vc-ended-btn" data-k="meeting-submit" disabled={busy || !hasPassword}>
+        <button type="submit" className="btn primary vc-ended-btn" data-k="meeting-submit" disabled={joinDisabled}>
           {busy ? t('加入中…') : t('加入')}
         </button>
       </div>

@@ -3,13 +3,28 @@ import { MOCK_MODE } from '../api'
 import { ApiError } from '../api/types'
 import { getMeetingApi } from './api'
 import { subscribeMockMeeting } from './mock'
-import { isMeetingLive, normalizeCaption, normalizeMeeting, type JoinMeetingInput, type Meeting, type MeetingCaption } from './types'
+import {
+  isMeetingLive,
+  meetingHadJoined,
+  normalizeCaption,
+  normalizeMeeting,
+  openWishesCount,
+  type JoinMeetingInput,
+  type Meeting,
+  type MeetingCaption,
+} from './types'
+
+export interface MeetingStoreError {
+  code: string
+  message: string
+}
 
 export interface MeetingStoreState {
   meeting: Meeting | null
   captions: MeetingCaption[]
   lastCaptionSeq: number
   sheetOpen: boolean
+  inJoinForm: boolean
   setupBotId: string | null
   setupBotName: string | null
   pendingGate: { listen?: boolean; speak?: boolean } | null
@@ -17,8 +32,11 @@ export interface MeetingStoreState {
   busy: boolean
   sentWishIds: Record<string, true>
   sendingWishId: string | null
-  localErrorCode: string | null
-  statusErrorCode: string | null
+  dismissingWishIndex: number | null
+  wishesDone: boolean
+  localError: MeetingStoreError | null
+  statusError: MeetingStoreError | null
+  wishesError: MeetingStoreError | null
 }
 
 const INITIAL: MeetingStoreState = {
@@ -26,6 +44,7 @@ const INITIAL: MeetingStoreState = {
   captions: [],
   lastCaptionSeq: 0,
   sheetOpen: false,
+  inJoinForm: false,
   setupBotId: null,
   setupBotName: null,
   pendingGate: null,
@@ -33,8 +52,11 @@ const INITIAL: MeetingStoreState = {
   busy: false,
   sentWishIds: {},
   sendingWishId: null,
-  localErrorCode: null,
-  statusErrorCode: null,
+  dismissingWishIndex: null,
+  wishesDone: false,
+  localError: null,
+  statusError: null,
+  wishesError: null,
 }
 
 export const useMeetingStore = create<MeetingStoreState>(() => ({ ...INITIAL }))
@@ -50,35 +72,75 @@ function mergeCaptions(prev: MeetingCaption[], incoming: MeetingCaption[]): { ca
   return { captions: merged, lastSeq: merged[merged.length - 1]?.seq ?? 0 }
 }
 
+function errorOf(e: unknown, fallbackCode: string): MeetingStoreError {
+  if (e instanceof ApiError) {
+    const body = e.body as { code?: unknown; error?: unknown; message?: unknown } | undefined
+    const code =
+      typeof body?.code === 'string' && body.code
+        ? body.code
+        : typeof body?.error === 'string' && body.error
+          ? body.error
+          : fallbackCode
+    const message = typeof body?.message === 'string' && body.message ? body.message : ''
+    return { code, message }
+  }
+  if (e && typeof e === 'object') {
+    const rec = e as { code?: unknown; message?: unknown }
+    const code = typeof rec.code === 'string' && rec.code ? rec.code : fallbackCode
+    const message = typeof rec.message === 'string' && rec.message ? rec.message : ''
+    return { code, message }
+  }
+  return { code: fallbackCode, message: '' }
+}
+
 function applyServerMeeting(next: Meeting | null): void {
   useMeetingStore.setState((s) => {
     if (!next) {
-      if (s.setupBotId) return { meeting: null, pendingGate: null }
+      if (s.inJoinForm && s.setupBotId) return { meeting: null, pendingGate: null }
+      if (s.wishesDone && s.sheetOpen) return { meeting: null, pendingGate: null }
       return { ...INITIAL }
     }
     const sameId = s.meeting?.id === next.id
     const pendingGate =
       s.pendingGate &&
-      ((s.pendingGate.listen === undefined || s.pendingGate.listen === next.listen) &&
-        (s.pendingGate.speak === undefined || s.pendingGate.speak === next.speak))
+      (s.pendingGate.listen === undefined || s.pendingGate.listen === next.listen) &&
+      (s.pendingGate.speak === undefined || s.pendingGate.speak === next.speak)
         ? null
         : next.state !== 'in_meeting'
           ? null
           : s.pendingGate
+    const stayInJoinForm =
+      s.inJoinForm &&
+      s.setupBotId === next.bot_id &&
+      (next.state === 'briefing' ||
+        next.state === 'ready' ||
+        (next.state === 'failed' && !meetingHadJoined(next, sameId ? s.captions.length : 0)))
     const openOnEnd =
       sameId && isMeetingLive(s.meeting?.state) && (next.state === 'ended' || next.state === 'failed')
         ? true
         : s.sheetOpen
+    const nextLimit =
+      next.limit_minutes && next.limit_minutes > 0
+        ? next.limit_minutes
+        : sameId
+          ? s.limitMinutes
+          : null
+    const hadOpenWishes = sameId && openWishesCount(s.meeting) > 0
+    const nowOpenWishes = openWishesCount(next) > 0
+    const nextWishesDone = sameId ? (s.wishesDone || (hadOpenWishes && !nowOpenWishes && s.sheetOpen)) : false
     return {
       meeting: next,
       captions: sameId ? s.captions : [],
       lastCaptionSeq: sameId ? s.lastCaptionSeq : 0,
       pendingGate,
-      limitMinutes: sameId ? s.limitMinutes : null,
+      limitMinutes: nextLimit,
       sentWishIds: sameId ? s.sentWishIds : {},
       sheetOpen: openOnEnd,
-      localErrorCode: next.state === 'failed' ? null : s.localErrorCode,
-      statusErrorCode: sameId && next.state === 'in_meeting' ? s.statusErrorCode : null,
+      inJoinForm: stayInJoinForm,
+      wishesDone: nextWishesDone,
+      localError: next.state === 'failed' && !stayInJoinForm ? null : s.localError,
+      statusError: sameId && next.state === 'in_meeting' ? s.statusError : null,
+      wishesError: sameId ? s.wishesError : null,
     }
   })
 }
@@ -125,54 +187,26 @@ export async function syncMeetingFromServer(): Promise<void> {
   }
 }
 
-function errorCodeOf(e: unknown, fallback: string): string {
-  if (e instanceof ApiError) {
-    const body = e.body as { code?: unknown; error?: unknown } | undefined
-    if (typeof body?.code === 'string' && body.code) return body.code
-    if (typeof body?.error === 'string' && body.error) return body.error
-  }
-  if (e && typeof e === 'object' && 'code' in e && typeof (e as { code?: unknown }).code === 'string') {
-    const code = (e as { code: string }).code
-    if (code) return code
-  }
-  return fallback
-}
-
-export function openMeetingSetup(botId: string, botName: string): void {
-  const cur = useMeetingStore.getState()
-  if (cur.meeting && (cur.meeting.state === 'ended' || cur.meeting.state === 'failed') && (cur.meeting.wishes?.length ?? 0) > 0) {
-    useMeetingStore.setState({ sheetOpen: true, localErrorCode: null })
-    return
-  }
-  if (cur.meeting && cur.meeting.bot_id === botId && isMeetingLive(cur.meeting.state)) {
-    useMeetingStore.setState({ sheetOpen: true, setupBotId: botId, setupBotName: botName })
-    return
-  }
-  useMeetingStore.setState({
-    ...INITIAL,
-    sheetOpen: true,
-    setupBotId: botId,
-    setupBotName: botName,
-  })
+function triggerBriefingRequest(botId: string): void {
   void getMeetingApi().requestBriefing(botId).catch((e: unknown) => {
-    const code = errorCodeOf(e, 'briefing_failed')
-    if (code === 'meeting_wishes_open') {
-      useMeetingStore.setState({ localErrorCode: 'meeting_wishes_open' })
+    const err = errorOf(e, 'briefing_failed')
+    if (err.code === 'meeting_wishes_open') {
+      useMeetingStore.setState({ localError: err })
       return
     }
     useMeetingStore.setState((s) =>
-      s.setupBotId === botId && (!s.meeting || s.meeting.state === 'briefing')
+      s.inJoinForm && s.setupBotId === botId
         ? {
             meeting: {
               id: s.meeting?.id ?? 'briefing-failed',
               bot_id: botId,
-              state: 'ready',
+              state: 'failed',
               participants: null,
               listen: false,
               speak: false,
               ends_at: null,
-              briefing: '',
-              error: { code, message: '' },
+              briefing: s.meeting?.briefing ?? '',
+              error: { code: err.code, message: err.message },
             },
           }
         : {},
@@ -180,35 +214,78 @@ export function openMeetingSetup(botId: string, botName: string): void {
   })
 }
 
+export function openMeetingSetup(botId: string, botName: string): void {
+  const cur = useMeetingStore.getState()
+  if (cur.meeting && (cur.meeting.state === 'ended' || cur.meeting.state === 'failed') && openWishesCount(cur.meeting) > 0) {
+    useMeetingStore.setState({ sheetOpen: true, inJoinForm: false, localError: null, wishesError: null })
+    return
+  }
+  if (cur.meeting && cur.meeting.bot_id === botId && isMeetingLive(cur.meeting.state)) {
+    useMeetingStore.setState({ sheetOpen: true, inJoinForm: false, setupBotId: botId, setupBotName: botName })
+    return
+  }
+  useMeetingStore.setState({
+    ...INITIAL,
+    sheetOpen: true,
+    inJoinForm: true,
+    setupBotId: botId,
+    setupBotName: botName,
+  })
+  triggerBriefingRequest(botId)
+}
+
+export function retryMeetingBriefing(botId: string): void {
+  useMeetingStore.setState((s) => ({
+    localError: null,
+    meeting: {
+      id: s.meeting?.id ?? 'briefing-retry',
+      bot_id: botId,
+      state: 'briefing',
+      participants: null,
+      listen: false,
+      speak: false,
+      ends_at: null,
+      briefing: s.meeting?.briefing ?? '',
+      error: null,
+    },
+  }))
+  triggerBriefingRequest(botId)
+}
+
 export async function openPendingWishesCard(): Promise<void> {
-  useMeetingStore.setState({ localErrorCode: null, setupBotId: null, setupBotName: null })
+  useMeetingStore.setState({ localError: null, inJoinForm: false, setupBotId: null, setupBotName: null, wishesError: null })
   await syncMeetingFromServer()
   useMeetingStore.setState({ sheetOpen: true })
 }
 
 export function openMeetingSheet(): void {
-  useMeetingStore.setState({ sheetOpen: true })
+  useMeetingStore.setState({ sheetOpen: true, wishesError: null })
 }
 
 export function minimizeMeetingSheet(): void {
   const cur = useMeetingStore.getState()
-  if (isMeetingLive(cur.meeting?.state)) {
-    useMeetingStore.setState({ sheetOpen: false })
+  if (isMeetingLive(cur.meeting?.state) || openWishesCount(cur.meeting) > 0) {
+    useMeetingStore.setState({ sheetOpen: false, inJoinForm: false, wishesError: null })
   } else {
-    useMeetingStore.setState({ sheetOpen: false, setupBotId: null, setupBotName: null, localErrorCode: null })
+    useMeetingStore.setState({ ...INITIAL })
   }
+}
+
+export function closeCompletedWishesCard(): void {
+  useMeetingStore.setState({ ...INITIAL })
 }
 
 export async function joinMeetingAction(botId: string, input: JoinMeetingInput): Promise<boolean> {
   const clampedMinutes = Math.min(120, Math.max(5, Math.round(input.minutes || 30)))
-  useMeetingStore.setState({ busy: true, localErrorCode: null, statusErrorCode: null })
+  useMeetingStore.setState({ busy: true, localError: null, statusError: null })
   try {
     const m = await getMeetingApi().join(botId, { ...input, minutes: clampedMinutes })
+    useMeetingStore.setState({ inJoinForm: false })
     if (m) applyServerMeeting(m)
-    useMeetingStore.setState({ busy: false, sheetOpen: true, limitMinutes: clampedMinutes })
+    useMeetingStore.setState({ busy: false, sheetOpen: true, inJoinForm: false, limitMinutes: m?.limit_minutes ?? clampedMinutes })
     return true
   } catch (e) {
-    useMeetingStore.setState({ busy: false, localErrorCode: errorCodeOf(e, '') })
+    useMeetingStore.setState({ busy: false, localError: errorOf(e, '') })
     return false
   }
 }
@@ -219,84 +296,149 @@ export async function toggleMeetingGate(which: 'listen' | 'speak'): Promise<void
   if (!m || m.state !== 'in_meeting') return
   const nextListen = which === 'listen' ? !m.listen : m.listen
   const nextSpeak = which === 'speak' ? !m.speak : m.speak
-  useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localErrorCode: null, statusErrorCode: null })
+  useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localError: null, statusError: null })
   try {
     const updated = await getMeetingApi().setGates(nextListen, nextSpeak)
     if (updated) applyServerMeeting(updated)
   } catch (e) {
-    useMeetingStore.setState({ pendingGate: null, statusErrorCode: errorCodeOf(e, 'meeting_state') })
+    useMeetingStore.setState({ pendingGate: null, statusError: errorOf(e, 'meeting_state') })
   }
 }
 
-export async function updateMeetingLimit(minutes: number): Promise<void> {
+export async function updateMeetingLimit(minutes: number): Promise<boolean> {
   const cur = useMeetingStore.getState()
-  if (!cur.meeting || !isMeetingLive(cur.meeting.state)) return
+  if (!cur.meeting || !isMeetingLive(cur.meeting.state)) return false
   const clamped = Math.min(120, Math.max(5, Math.round(minutes)))
-  useMeetingStore.setState({ statusErrorCode: null })
+  useMeetingStore.setState({ statusError: null })
   try {
     const updated = await getMeetingApi().setLimit(clamped)
     if (updated) applyServerMeeting(updated)
-    useMeetingStore.setState({ limitMinutes: clamped })
+    useMeetingStore.setState({ limitMinutes: updated?.limit_minutes ?? clamped })
+    return true
   } catch (e) {
-    useMeetingStore.setState({ statusErrorCode: errorCodeOf(e, 'meeting_state') })
+    useMeetingStore.setState({ statusError: errorOf(e, 'meeting_state') })
+    return false
   }
 }
 
-export async function leaveMeetingAction(): Promise<void> {
+export async function leaveMeetingAction(): Promise<boolean> {
   const cur = useMeetingStore.getState()
-  if (!cur.meeting || !isMeetingLive(cur.meeting.state)) return
-  useMeetingStore.setState({ busy: true, statusErrorCode: null })
+  if (!cur.meeting || !isMeetingLive(cur.meeting.state)) return false
+  useMeetingStore.setState({ busy: true, statusError: null })
   try {
     const updated = await getMeetingApi().leave()
     if (updated) applyServerMeeting(updated)
-  } finally {
     useMeetingStore.setState({ busy: false })
+    return true
+  } catch (e) {
+    useMeetingStore.setState({ busy: false, statusError: errorOf(e, 'meeting_state') })
+    return false
   }
 }
 
-export async function markMeetingWishesHandled(): Promise<void> {
+export async function dismissSingleMeetingWish(index: number): Promise<boolean> {
   const cur = useMeetingStore.getState()
-  const id = cur.meeting?.id
-  const hasWishes = (cur.meeting?.wishes?.length ?? 0) > 0
-  useMeetingStore.setState({ busy: true })
+  const m = cur.meeting
+  if (!m) return false
+  useMeetingStore.setState({ dismissingWishIndex: index, wishesError: null })
   try {
-    if (id && hasWishes) {
-      await getMeetingApi().markWishesHandled(id)
+    const updated = await getMeetingApi().markWishesHandled(m.id, index)
+    if (updated) {
+      applyServerMeeting(updated)
+      const remaining = openWishesCount(updated)
+      useMeetingStore.setState({
+        dismissingWishIndex: null,
+        wishesDone: remaining === 0,
+      })
+    } else {
+      const nextHandled = Array.from(new Set([...(m.wishes_handled ?? []), index])).sort((a, b) => a - b)
+      const nextMeeting: Meeting = { ...m, wishes_handled: nextHandled }
+      const remaining = openWishesCount(nextMeeting)
+      useMeetingStore.setState({
+        meeting: nextMeeting,
+        dismissingWishIndex: null,
+        wishesDone: remaining === 0,
+      })
     }
-  } finally {
+    return true
+  } catch (e) {
+    useMeetingStore.setState({ dismissingWishIndex: null, wishesError: errorOf(e, 'meeting_state') })
+    return false
+  }
+}
+
+export async function markAllMeetingWishesHandled(): Promise<boolean> {
+  const cur = useMeetingStore.getState()
+  const m = cur.meeting
+  const hasOpen = openWishesCount(m) > 0
+  if (!m || !hasOpen) {
     useMeetingStore.setState({ ...INITIAL })
+    return true
+  }
+  useMeetingStore.setState({ busy: true, wishesError: null })
+  try {
+    const updated = await getMeetingApi().markWishesHandled(m.id)
+    if (updated) {
+      applyServerMeeting(updated)
+    } else {
+      useMeetingStore.setState({ meeting: { ...m, wishes: [], wishes_handled: [] } })
+    }
+    useMeetingStore.setState({ busy: false, wishesDone: true })
+    return true
+  } catch (e) {
+    useMeetingStore.setState({ busy: false, wishesError: errorOf(e, 'meeting_state') })
+    return false
   }
 }
 
 export async function sendMeetingWishToBot(
   wishId: string,
+  wishIndex: number,
   text: string,
   sendPrompt: (botId: string, text: string) => Promise<boolean>,
-): Promise<boolean> {
+): Promise<{ ok: boolean; error?: MeetingStoreError }> {
   const cur = useMeetingStore.getState()
   const m = cur.meeting
   const trimmed = text.trim()
-  if (!m || !trimmed) return false
-  useMeetingStore.setState({ sendingWishId: wishId })
+  if (!m || !trimmed) return { ok: false }
+  useMeetingStore.setState({ sendingWishId: wishId, wishesError: null })
   try {
     const ok = await sendPrompt(m.bot_id, trimmed)
     if (!ok) {
       useMeetingStore.setState({ sendingWishId: null })
-      return false
+      return { ok: false }
     }
     const nextSent = { ...useMeetingStore.getState().sentWishIds, [wishId]: true as const }
-    const allWishes = useMeetingStore.getState().meeting?.wishes ?? []
-    const allDone = allWishes.length > 0 && allWishes.every((w) => nextSent[w.id])
-    if (allDone) {
-      await getMeetingApi().markWishesHandled(m.id).catch(() => {})
-      useMeetingStore.setState({ ...INITIAL })
-    } else {
-      useMeetingStore.setState({ sentWishIds: nextSent, sendingWishId: null })
+    useMeetingStore.setState({ sentWishIds: nextSent })
+    try {
+      const updated = await getMeetingApi().markWishesHandled(m.id, wishIndex)
+      if (updated) {
+        applyServerMeeting(updated)
+        const remaining = openWishesCount(updated)
+        useMeetingStore.setState({
+          sendingWishId: null,
+          wishesDone: remaining === 0,
+        })
+      } else {
+        const latest = useMeetingStore.getState().meeting ?? m
+        const nextHandled = Array.from(new Set([...(latest.wishes_handled ?? []), wishIndex])).sort((a, b) => a - b)
+        const nextMeeting: Meeting = { ...latest, wishes_handled: nextHandled }
+        const remaining = openWishesCount(nextMeeting)
+        useMeetingStore.setState({
+          meeting: nextMeeting,
+          sendingWishId: null,
+          wishesDone: remaining === 0,
+        })
+      }
+    } catch (e) {
+      const err = errorOf(e, 'meeting_state')
+      useMeetingStore.setState({ sendingWishId: null, wishesError: err })
+      return { ok: true, error: err }
     }
-    return true
-  } catch {
+    return { ok: true }
+  } catch (e) {
     useMeetingStore.setState({ sendingWishId: null })
-    return false
+    return { ok: false, error: errorOf(e, '') }
   }
 }
 

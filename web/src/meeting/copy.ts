@@ -20,8 +20,15 @@ export function meetingStateLabel(state: MeetingState, participants: number | nu
   }
 }
 
-export function meetingCodeMessage(code: string | null | undefined, t: TFn, failed = false): string {
+export function meetingCodeMessage(
+  code: string | null | undefined,
+  t: TFn,
+  failed = false,
+  serverMessage?: string | null,
+): string {
   switch (code ?? '') {
+    case 'limit_passed':
+      return t('這個時間上限已經超過或剩不到 1 分鐘，請選更長的時間。')
     case 'bad_link':
       return t('請輸入有效的 https:// 會議連結。')
     case 'bad_password':
@@ -124,14 +131,25 @@ export function meetingCodeMessage(code: string | null | undefined, t: TFn, fail
       return t('會議功能目前無法使用，請稍後再試。')
     case 'invalid_cursor':
       return t('字幕同步位置無效，請重新開啟會議畫面。')
-    default:
+    default: {
+      const msg = serverMessage?.trim()
+      if (msg) return msg
       return failed ? t('無法加入會議，請稍後再試。') : t('已離開會議。')
+    }
   }
 }
 
 export function meetingReasonMessage(meeting: Pick<Meeting, 'state' | 'error' | 'end_reason'>, t: TFn): string {
   const code = meeting.error?.code || meeting.end_reason || ''
-  return meetingCodeMessage(code, t, meeting.state === 'failed')
+  return meetingCodeMessage(code, t, meeting.state === 'failed', meeting.error?.message)
+}
+
+export function formatEndClock(endsAt: string | null): string | null {
+  if (!endsAt) return null
+  const ms = Date.parse(endsAt)
+  if (Number.isNaN(ms)) return null
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
 export function formatRemainingTime(endsAt: string | null, nowMs: number, t: TFn): string | null {

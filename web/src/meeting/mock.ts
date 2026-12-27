@@ -9,6 +9,7 @@ let current: Meeting | null = null
 let captions: MeetingCaption[] = []
 let seq = 0
 let seqId = 1
+let startedAtMs: number | null = null
 const timers = new Set<ReturnType<typeof setTimeout>>()
 
 const MOCK_BRIEFING =
@@ -17,8 +18,8 @@ const MOCK_BRIEFING =
   '專有名詞與人名：Robins Hub、WebSocket 單次票證、會前簡報、會後待辦。'
 
 const MOCK_WISHES: MeetingWish[] = [
-  { id: 'w-1', text: '補上會議逾時前 2 分鐘的提醒文案與測試' },
-  { id: 'w-2', text: '整理今天討論的三個驗收項目並更新到專案文件' },
+  { id: 'wish-1', index: 0, text: '補上會議逾時前 2 分鐘的提醒文案與測試' },
+  { id: 'wish-2', index: 1, text: '整理今天討論的三個驗收項目並更新到專案文件' },
 ]
 
 function clearTimers(): void {
@@ -56,11 +57,17 @@ export function resetMockMeeting(): void {
   current = null
   captions = []
   seq = 0
+  startedAtMs = null
 }
 
 export function pushMockMeetingState(m: Meeting | null, nextCaptions?: MeetingCaption[]): void {
   clearTimers()
   current = m ? { ...m } : null
+  if (current?.ends_at && current.limit_minutes) {
+    startedAtMs = Date.parse(current.ends_at) - current.limit_minutes * 60_000
+  } else {
+    startedAtMs = null
+  }
   if (nextCaptions) {
     captions = [...nextCaptions]
     seq = captions.reduce((acc, c) => Math.max(acc, c.seq), 0)
@@ -87,6 +94,7 @@ export const mockMeetingClient: MeetingApiClient = {
       listen: false,
       speak: false,
       ends_at: null,
+      wishes_handled: [],
     })
     later(() => {
       if (!current || current.id !== id || current.state !== 'briefing') return
@@ -102,12 +110,16 @@ export const mockMeetingClient: MeetingApiClient = {
     if (!input.password.trim()) {
       throw new ApiError(400, { code: 'bad_password', message: '' }, '400')
     }
+    if (!input.briefing.trim()) {
+      throw new ApiError(400, { code: 'invalid_meeting', message: '' }, '400')
+    }
     clearTimers()
     const id = current?.bot_id === botId && (current.state === 'briefing' || current.state === 'ready') ? current.id : `mtg-${seqId++}`
     captions = []
     seq = 0
     const minutes = Math.min(120, Math.max(5, Math.round(input.minutes || 30)))
-    const endsAt = new Date(Date.now() + minutes * 60_000).toISOString()
+    startedAtMs = Date.now()
+    const endsAt = new Date(startedAtMs + minutes * 60_000).toISOString()
     const joining: Meeting = {
       id,
       bot_id: botId,
@@ -116,7 +128,9 @@ export const mockMeetingClient: MeetingApiClient = {
       listen: false,
       speak: false,
       ends_at: endsAt,
+      limit_minutes: minutes,
       briefing: input.briefing,
+      wishes_handled: [],
     }
     emitMeeting(joining)
     later(() => {
@@ -157,9 +171,18 @@ export const mockMeetingClient: MeetingApiClient = {
   async setLimit(minutes) {
     if (!current) return null
     const clamped = Math.min(120, Math.max(5, Math.round(minutes)))
+    const base =
+      startedAtMs ??
+      (current.ends_at && current.limit_minutes ? Date.parse(current.ends_at) - current.limit_minutes * 60_000 : Date.now())
+    const nextEnd = base + clamped * 60_000
+    if (nextEnd - Date.now() <= 60_000) {
+      throw new ApiError(400, { code: 'limit_passed', message: '' }, '400')
+    }
+    startedAtMs = base
     const updated: Meeting = {
       ...current,
-      ends_at: new Date(Date.now() + clamped * 60_000).toISOString(),
+      ends_at: new Date(nextEnd).toISOString(),
+      limit_minutes: clamped,
     }
     emitMeeting(updated)
     return updated
@@ -181,6 +204,7 @@ export const mockMeetingClient: MeetingApiClient = {
         speak: false,
         end_reason: 'left_by_user',
         wishes: MOCK_WISHES.map((w) => ({ ...w })),
+        wishes_handled: [],
       })
     }, 300)
     return leaving
@@ -190,9 +214,23 @@ export const mockMeetingClient: MeetingApiClient = {
     return captions.filter((c) => c.seq > after)
   },
 
-  async markWishesHandled(id) {
-    if (current && current.id === id) {
-      current = null
+  async markWishesHandled(id, index) {
+    if (!current || current.id !== id) return null
+    const wishes = current.wishes ?? []
+    if (index !== undefined) {
+      if (!Number.isInteger(index) || index < 0 || index >= wishes.length) {
+        throw new ApiError(400, { code: 'invalid_meeting', message: '' }, '400')
+      }
+      const nextHandled = Array.from(new Set([...(current.wishes_handled ?? []), index])).sort((a, b) => a - b)
+      const allDone = wishes.length > 0 && wishes.every((w) => nextHandled.includes(w.index))
+      const updated: Meeting = allDone
+        ? { ...current, wishes: [], wishes_handled: [] }
+        : { ...current, wishes_handled: nextHandled }
+      emitMeeting(updated)
+      return updated
     }
+    const updated: Meeting = { ...current, wishes: [], wishes_handled: [] }
+    emitMeeting(updated)
+    return updated
   },
 }

@@ -28,6 +28,24 @@
 .mtg-switcher-item {
   width: 100%;
   font-weight: 600;
+  min-height: 44px;
+}
+
+.mtg-switcher-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 1px;
+}
+
+.mtg-switcher-reason {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-dim);
+  white-space: normal;
+  text-align: left;
+  line-height: 1.25;
 }
 
 .mtg-sheet {
@@ -143,6 +161,21 @@
 .mtg-briefing-status {
   font-size: 12px;
   color: var(--accent-ink, var(--accent));
+}
+
+.mtg-retry-briefing {
+  min-height: 30px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.mtg-join-hint {
+  flex: none;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-dim);
+  text-align: center;
 }
 
 .mtg-presets {
@@ -294,12 +327,13 @@
 }
 
 .mtg-limit-ctl select {
-  padding: 2px 4px;
-  border-radius: 6px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg-panel);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .mtg-controls {
@@ -344,6 +378,7 @@
 
 .mtg-leave-btn {
   gap: 8px;
+  height: 70px;
 }
 
 .mtg-leave-btn .vc-hold-icon-wrap .vc-hold-ring {
@@ -354,6 +389,10 @@
 
 .mtg-leave-btn .mtg-ctrl-label {
   white-space: normal;
+  font-size: 11.5px;
+  line-height: 1.15;
+  max-height: 2.3em;
+  overflow: hidden;
 }
 
 .mtg-bar-icons {
@@ -361,15 +400,20 @@
 }
 
 .mtg-bar-icon-btn {
+  position: relative;
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   cursor: pointer;
+}
+
+.mtg-wishes-bar-btn {
+  min-height: 44px;
 }
 
 .mtg-bar-icon-btn.leave {
@@ -385,6 +429,12 @@
 
 .mtg-bar-icon-btn.leave.holding {
   filter: brightness(1.18);
+}
+
+.mtg-bar-icon-btn.leave .vc-hold-ring {
+  inset: -4px;
+  width: 50px;
+  height: 50px;
 }
 
 .mtg-bar-hold-bubble {
@@ -464,10 +514,38 @@
   opacity: 0.72;
 }
 
+.mtg-wish-item textarea {
+  field-sizing: content;
+  min-height: 52px;
+}
+
+.mtg-wish-row-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--danger);
+}
+
 .mtg-wish-actions {
   display: flex;
   justify-content: flex-end;
   align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mtg-wish-btn {
+  min-height: 44px;
+  padding-inline: 14px;
+}
+
+.mtg-wishes-done {
+  padding: 16px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-sunken);
+  text-align: center;
+  font-size: 14px;
 }
 
 .mtg-wish-sent {
@@ -481,6 +559,11 @@
 }
 
 @media (width <= 640px) {
+  body:has(.mtg-sheet) .notices {
+    top: calc(env(safe-area-inset-top) + 12px);
+    bottom: auto;
+  }
+
   .mtg-bar .vc-bar-main {
     gap: 2px 4px;
   }

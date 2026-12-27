@@ -3,12 +3,13 @@ import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
 import { useT } from '../lib/i18n'
 import { CallTalkLines } from '../components/CallTalkLines'
 import type { CallTalkLine } from '../lib/callTalk'
-import { formatRemainingTime, meetingCodeMessage, meetingStateLabel } from './copy'
+import { formatEndClock, formatRemainingTime, meetingCodeMessage, meetingStateLabel } from './copy'
 import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, MINIMIZE_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { leaveMeetingAction, minimizeMeetingSheet, toggleMeetingGate, updateMeetingLimit, useMeetingStore } from './store'
 import type { Meeting, MeetingCaption } from './types'
 
-const LIMIT_OPTIONS = [15, 30, 45, 60, 90, 120] as const
+const EXTEND_DELTAS = [15, 30, 60] as const
+const FALLBACK_LIMIT_OPTIONS = [15, 30, 45, 60, 90, 120] as const
 
 function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
   return captions.map((c) => ({
@@ -54,8 +55,8 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const t = useT()
   const captions = useMeetingStore((s) => s.captions)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
-  const limitMinutes = useMeetingStore((s) => s.limitMinutes)
-  const statusErrorCode = useMeetingStore((s) => s.statusErrorCode)
+  const storeLimitMinutes = useMeetingStore((s) => s.limitMinutes)
+  const statusError = useMeetingStore((s) => s.statusError)
   const busy = useMeetingStore((s) => s.busy)
   const [now, setNow] = useState(() => Date.now())
 
@@ -70,6 +71,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const listenPending = pendingGate?.listen !== undefined && pendingGate.listen !== listenOn
   const speakPending = pendingGate?.speak !== undefined && pendingGate.speak !== speakOn
   const remaining = formatRemainingTime(meeting.ends_at, now, t)
+  const endClock = formatEndClock(meeting.ends_at)
   const remainingMs = meeting.ends_at ? Date.parse(meeting.ends_at) - now : null
   const endingSoon = remainingMs !== null && !Number.isNaN(remainingMs) && remainingMs > 0 && remainingMs <= 120_000
   const unexpectedPeople = inMeeting && meeting.participants !== null && meeting.participants !== 2
@@ -80,10 +82,23 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   })
 
   const speakMode: SpeakGateMode = speakOn ? 'on' : 'off'
-  const limitOptions: number[] =
-    limitMinutes !== null && !LIMIT_OPTIONS.includes(limitMinutes as (typeof LIMIT_OPTIONS)[number])
-      ? [...LIMIT_OPTIONS, limitMinutes].sort((a, b) => a - b)
-      : [...LIMIT_OPTIONS]
+  const effectiveLimit = meeting.limit_minutes && meeting.limit_minutes > 0 ? meeting.limit_minutes : storeLimitMinutes
+  const endsAtMs = meeting.ends_at ? Date.parse(meeting.ends_at) : NaN
+  const hasStartBase = effectiveLimit !== null && !Number.isNaN(endsAtMs)
+  const elapsedMin = hasStartBase ? Math.max(0, Math.ceil((now - (endsAtMs - effectiveLimit * 60_000)) / 60_000)) : null
+
+  const extendOptions: { total: number; delta: number }[] = []
+  if (elapsedMin !== null) {
+    const seen = new Set<number>()
+    for (const d of EXTEND_DELTAS) {
+      const total = Math.min(120, elapsedMin + d)
+      const actualDelta = total - elapsedMin
+      if (actualDelta > 1 && !seen.has(total)) {
+        seen.add(total)
+        extendOptions.push({ total, delta: actualDelta })
+      }
+    }
+  }
 
   return (
     <div className="mtg-active">
@@ -121,39 +136,64 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           </div>
         ) : null}
 
-        {statusErrorCode ? (
+        {statusError ? (
           <p className="mtg-status-error" role="alert" data-k="meeting-status-error">
-            {meetingCodeMessage(statusErrorCode, t, true)}
+            {meetingCodeMessage(statusError.code, t, true, statusError.message)}
           </p>
         ) : null}
 
         <div className="mtg-status-line" role="status" aria-live="polite">
           <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
           <span className="mtg-status-main">{meetingStateLabel(meeting.state, meeting.participants, t)}</span>
-          {remaining ? <span className="mtg-status-time">{remaining}</span> : null}
+          {remaining ? (
+            <span className="mtg-status-time" data-k="meeting-remaining">
+              {remaining}
+              {endClock ? ` · ${t('{time} 結束', { time: endClock })}` : ''}
+            </span>
+          ) : null}
           {inMeeting ? (
             <label className="mtg-limit-ctl">
               <span className="sr-only">{t('調整時間上限')}</span>
-              <select
-                aria-label={t('調整時間上限')}
-                data-k="meeting-limit-select"
-                value={limitMinutes === null ? '' : String(limitMinutes)}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  if (Number.isFinite(n) && n >= 5) void updateMeetingLimit(n)
-                }}
-              >
-                {limitMinutes === null ? (
+              {hasStartBase ? (
+                <select
+                  aria-label={t('調整時間上限')}
+                  data-k="meeting-limit-select"
+                  value=""
+                  disabled={extendOptions.length === 0}
+                  onChange={(e) => {
+                    const n = Number(e.target.value)
+                    if (Number.isFinite(n) && n >= 5) void updateMeetingLimit(n)
+                  }}
+                >
+                  <option value="" disabled>
+                    {t('延長')}
+                  </option>
+                  {extendOptions.map((o) => (
+                    <option key={o.total} value={String(o.total)}>
+                      {t('再 {n} 分', { n: o.delta })}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  aria-label={t('調整時間上限')}
+                  data-k="meeting-limit-select"
+                  value=""
+                  onChange={(e) => {
+                    const n = Number(e.target.value)
+                    if (Number.isFinite(n) && n >= 5) void updateMeetingLimit(n)
+                  }}
+                >
                   <option value="" disabled>
                     {t('調整')}
                   </option>
-                ) : null}
-                {limitOptions.map((m) => (
-                  <option key={m} value={String(m)}>
-                    {t('{n} 分', { n: m })}
-                  </option>
-                ))}
-              </select>
+                  {FALLBACK_LIMIT_OPTIONS.map((m) => (
+                    <option key={m} value={String(m)}>
+                      {t('{n} 分', { n: m })}
+                    </option>
+                  ))}
+                </select>
+              )}
             </label>
           ) : null}
         </div>
