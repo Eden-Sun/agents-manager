@@ -347,14 +347,14 @@ func TestTheCallAndThePageStartTogether(t *testing.T) {
 			}
 			advance(5 * time.Second)
 			v := s.Current()
-			if first := c.join < c.dial; v.Preparing != first || (v.State == InMeeting) != first || f.dialled != "bot 弱雞" || f.name != "弱雞" {
+			if first := c.join < c.dial; v.Ready == first || (v.State == InMeeting) != first || f.dialled != "bot 弱雞" || f.name != "弱雞" {
 				t.Fatalf("%+v %q %q", v, f.dialled, f.name)
 			}
 			if _, err := s.Gates(true, SpeakCalled); err != ErrState {
-				t.Fatal("opened while preparing", err)
+				t.Fatal("opened before the bot was ready", err)
 			}
 			advance(time.Second)
-			if v := s.Current(); v.State != InMeeting || v.Preparing || v.Listen || v.Speak != SpeakOff {
+			if v := s.Current(); v.State != InMeeting || !v.Ready || v.Listen || v.Speak != SpeakOff {
 				t.Fatal(v)
 			}
 			if _, err := s.Gates(true, SpeakCalled); err != nil {
@@ -384,7 +384,7 @@ func TestOneFailingSideClosesTheOther(t *testing.T) {
 			}
 			advance(2 * time.Second)
 			v := s.Current()
-			if v.State != Failed || v.Error == nil || v.Error.Code != c.want || v.Error.Message == "" || f.left != v.ID || v.Preparing {
+			if v.State != Failed || v.Error == nil || v.Error.Code != c.want || v.Error.Message == "" || f.left != v.ID || v.Ready {
 				t.Fatalf("%s: %+v", c.want, v)
 			}
 			if up := f.dialErr == nil && f.dialling == 0; up != (f.call.hung.Load() == 1) {

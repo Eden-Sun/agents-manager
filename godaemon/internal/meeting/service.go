@@ -44,7 +44,7 @@ type Meeting struct {
 	ID           string     `json:"id"`
 	BotID        string     `json:"bot_id"`
 	State        string     `json:"state"`
-	Preparing    bool       `json:"preparing"`
+	Ready        bool       `json:"ready"`
 	Participants *int       `json:"participants"`
 	Listen       bool       `json:"listen"`
 	Speak        string     `json:"speak"`
@@ -143,7 +143,7 @@ func (s *Service) begin(bot string) *session {
 		name = defaultName
 	}
 	names := newNameMatcher(name, sounds)
-	r := &session{view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Preparing: true, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	r := &session{view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	s.current = r
 	return r
 }
@@ -194,7 +194,7 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 		return
 	}
 	s.tellJudged(r, true)
-	r.view.Listen, r.view.Speak, r.view.AloneUntil, r.view.Reconnecting, r.view.Preparing = false, SpeakOff, nil, false, false
+	r.view.Listen, r.view.Speak, r.view.AloneUntil, r.view.Reconnecting, r.view.Ready = false, SpeakOff, nil, false, false
 	r.voice.set(SpeakOff, time.Now())
 	r.view.State = Leaving
 	r.view.Error = problem

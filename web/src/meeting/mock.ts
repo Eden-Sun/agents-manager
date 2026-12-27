@@ -1,7 +1,9 @@
 import { ApiError } from '../api/types'
 import type { MeetingApiClient } from './api'
+import { getMeetingSettingsApi } from './settingsApi'
 import {
   DEFAULT_MEETING_NAME,
+  isMeetingLive,
   normalizeCaption,
   normalizeMeeting,
   type JoinMeetingInput,
@@ -17,6 +19,9 @@ let captions: MeetingCaption[] = []
 let seq = 0
 let seqId = 1
 const timers = new Set<ReturnType<typeof setTimeout>>()
+
+const READY_MS = 900
+const SLOW_READY_MS = 6000
 
 function clearTimers(): void {
   for (const t of timers) clearTimeout(t)
@@ -83,6 +88,7 @@ export const mockMeetingClient: MeetingApiClient = {
       throw new ApiError(400, { code: 'bad_password', message: '' }, '400')
     }
     clearTimers()
+    const { name } = await getMeetingSettingsApi().get().catch(() => null) ?? { name: DEFAULT_MEETING_NAME }
     const id = `mtg-${seqId++}`
     captions = []
     seq = 0
@@ -90,36 +96,34 @@ export const mockMeetingClient: MeetingApiClient = {
       id,
       bot_id: botId,
       state: 'joining',
+      ready: false,
       participants: null,
       listen: false,
       speak: 'off',
-      name: DEFAULT_MEETING_NAME,
+      name,
       joined_at: null,
       alone_until: null,
     }
-    emitMeeting(joining)
-    later(() => {
-      if (!current || current.id !== id || current.state !== 'joining') return
-      emitMeeting({
-        ...current,
-        state: 'in_meeting',
-        participants: 2,
-        listen: false,
-        speak: 'off',
-        joined_at: new Date().toISOString(),
-        alone_until: null,
-        preparing: true,
-      })
+    const step = (ms: number, fn: (now: Meeting) => void) =>
       later(() => {
-        if (!current || current.id !== id || current.state !== 'in_meeting') return
-        emitMeeting({ ...current, preparing: false })
-        emitCaption('user', '嗨弱雞，今天來核對一下會議頁面的驗收清單。')
-        later(() => {
-          if (!current || current.id !== id || current.state !== 'in_meeting') return
-          emitCaption('claude', '好，我先打開驗收清單，一項一項跟你對。')
-        }, 450)
-      }, 300)
-    }, 400)
+        if (current?.id === id && isMeetingLive(current.state)) fn(current)
+      }, ms)
+    const fail = (now: Meeting, code: string) => {
+      clearTimers()
+      emitMeeting({ ...now, state: 'failed', ready: false, participants: null, listen: false, speak: 'off', alone_until: null, error: { code, message: '' } })
+    }
+    emitMeeting(joining)
+    step(400, (now) => {
+      if (input.link.includes('fail-page')) return fail(now, 'refused')
+      emitMeeting({ ...now, state: 'in_meeting', participants: 2, met: true, joined_at: new Date().toISOString() })
+    })
+    const readyMs = input.link.includes('slow-ready') ? SLOW_READY_MS : READY_MS
+    step(readyMs, (now) => {
+      if (input.link.includes('fail-voice')) return fail(now, 'call_not_connected')
+      emitMeeting({ ...now, ready: true })
+    })
+    step(readyMs + 300, () => emitCaption('user', `嗨${name}，今天來核對一下會議頁面的驗收清單。`))
+    step(readyMs + 750, () => emitCaption('claude', '收到，我先把清單打開，核對完會直接更新。'))
     return joining
   },
 
@@ -129,7 +133,7 @@ export const mockMeetingClient: MeetingApiClient = {
 
   async setGates(listen, speak) {
     if (!current || current.state !== 'in_meeting') return current
-    if (current.alone_until || current.preparing) {
+    if (current.alone_until || !current.ready) {
       throw new ApiError(409, { error: 'meeting_state' }, '409')
     }
     const id = current.id
@@ -144,7 +148,7 @@ export const mockMeetingClient: MeetingApiClient = {
     if (!current) return null
     clearTimers()
     const id = current.id
-    const leaving: Meeting = { ...current, state: 'leaving', listen: false, speak: 'off', alone_until: null, reconnecting: false }
+    const leaving: Meeting = { ...current, state: 'leaving', ready: false, listen: false, speak: 'off', alone_until: null, reconnecting: false }
     emitMeeting(leaving)
     later(() => {
       if (!current || current.id !== id) return
@@ -156,7 +160,7 @@ export const mockMeetingClient: MeetingApiClient = {
         speak: 'off',
         alone_until: null,
         end_reason: 'left_by_user',
-        })
+      })
     }, 300)
     return leaving
   },

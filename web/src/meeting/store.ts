@@ -131,7 +131,7 @@ function applyServerMeeting(next: Meeting | null): void {
       sameId && isMeetingLive(s.meeting?.state) && (next.state === 'ended' || next.state === 'failed')
         ? true
         : s.sheetOpen
-    const clearRetryDraft = next.state === 'in_meeting' || next.state === 'ended'
+    const clearRetryDraft = (next.state === 'in_meeting' && next.ready) || next.state === 'ended'
     return {
       meeting: next,
       captions: sameId ? s.captions : [],
@@ -221,12 +221,11 @@ export function minimizeMeetingSheet(): void {
   }
 }
 
-export function closeMeetingCard(): void {
-  useMeetingStore.setState({ ...INITIAL })
-}
-
 export async function joinMeetingAction(botId: string, input: JoinMeetingInput): Promise<boolean> {
-  const retryDraft: MeetingRetryDraft = { botId, link: input.link }
+  const retryDraft: MeetingRetryDraft = {
+    botId,
+    link: input.link,
+  }
   useMeetingStore.setState({ busy: true, localError: null, statusError: null, retryDraft })
   try {
     const m = await getMeetingApi().join(botId, input)
@@ -241,7 +240,7 @@ export async function joinMeetingAction(botId: string, input: JoinMeetingInput):
 }
 
 function canToggleGates(m: Meeting | null): m is Meeting {
-  return Boolean(m && m.state === 'in_meeting' && !m.preparing && !m.alone_until && (m.participants === null || m.participants === 2))
+  return Boolean(m && m.state === 'in_meeting' && m.ready && !m.alone_until && (m.participants === null || m.participants === 2))
 }
 
 export async function setMeetingGates(nextListen: boolean, nextSpeak: MeetingSpeakMode): Promise<void> {

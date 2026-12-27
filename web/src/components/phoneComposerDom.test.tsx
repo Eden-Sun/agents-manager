@@ -574,7 +574,7 @@ test('冷快取的提示字放不進一列時，手機卡片換成兩列', () =>
 
 const cam = () => q<HTMLButtonElement>('.pc-tools > .meeting-trigger')
 const meetingIs = (state: string, bot_id = 'b1') => act(async () => useMeetingStore.setState({
-  meeting: { id: 'm1', bot_id, state, participants: 2, listen: true, speak: 'off', joined_at: null, alone_until: null } as never,
+  meeting: { id: 'm1', bot_id, state, ready: true, participants: 2, listen: true, speak: 'off', joined_at: null, alone_until: null } as never,
   sheetOpen: false,
 }))
 

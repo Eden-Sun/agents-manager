@@ -5,7 +5,7 @@ import { isImeEnter } from '../lib/ime'
 import { CallTalkLines } from '../components/CallTalkLines'
 import { formatCallClock } from '../components/voiceCallCopy'
 import type { CallTalkLine } from '../lib/callTalk'
-import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel, meetingStatusLabel } from './copy'
+import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel } from './copy'
 import {
   LEAVE_ICON,
   LISTEN_OFF_ICON,
@@ -22,7 +22,7 @@ import {
   toggleMeetingListen,
   useMeetingStore,
 } from './store'
-import { meetingAssistantName, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
+import { isMeetingPreparing, meetingAssistantName, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
 
 function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
   return captions.map((c) => ({
@@ -34,12 +34,28 @@ function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
   }))
 }
 
+function JoinProgress({ steps }: { steps: { key: string; label: string; done: boolean }[] }) {
+  const t = useT()
+  return (
+    <ul className="mtg-progress">
+      {steps.map((s) => (
+        <li key={s.key} className={s.done ? 'done' : ''} data-k={`meeting-step-${s.key}`}>
+          <span className="mtg-progress-mark" aria-hidden="true">{s.done ? '✓' : null}</span>
+          <span>{s.label}</span>
+          <span className="mtg-progress-state">{s.done ? t('完成') : t('進行中…')}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function SpeakGateButton({
   mode,
   assistantName,
   pending,
   disabled,
   pickerOpen,
+  describedBy,
   onPress,
 }: {
   mode: MeetingSpeakMode
@@ -47,6 +63,7 @@ function SpeakGateButton({
   pending: boolean
   disabled: boolean
   pickerOpen: boolean
+  describedBy?: string
   onPress: () => void
 }) {
   const t = useT()
@@ -71,6 +88,7 @@ function SpeakGateButton({
       data-k="meeting-speak"
       aria-pressed={mode !== 'off'}
       aria-expanded={pickerOpen}
+      aria-describedby={describedBy}
       aria-label={ariaLabel}
       disabled={disabled || pending}
       onClick={onPress}
@@ -108,6 +126,8 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   }, [])
 
   const inMeeting = meeting.state === 'in_meeting'
+  const preparing = isMeetingPreparing(meeting)
+  const waitingForVoice = inMeeting && preparing
   const listenOn = meeting.listen === true
   const speakMode: MeetingSpeakMode = meeting.speak
   const assistantName = meetingAssistantName(meeting)
@@ -115,11 +135,12 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const speakPending = pendingGate?.speak !== undefined && pendingGate.speak !== speakMode
   const aloneClock = formatAloneCountdown(meeting.alone_until, now)
   const alone = Boolean(aloneClock)
+  const reconnecting = inMeeting && meeting.reconnecting === true && !alone
   const met = meeting.met === true || hasMet
   const joinedAtMs = meeting.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const unexpectedPeople = inMeeting && !alone && meeting.participants !== null && meeting.participants !== 2
-  const gatesLocked = !inMeeting || meeting.preparing === true || alone || unexpectedPeople
+  const gatesLocked = !inMeeting || !meeting.ready || alone || unexpectedPeople
   const lines = toTalkLines(captions)
   const leaveDisabled = busy || meeting.state === 'leaving'
   const leaveHold = useHoldToConfirm(() => {
@@ -153,16 +174,27 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
       <div className="mtg-captions-wrap">
         {lines.length > 0 ? (
-          <CallTalkLines key={meeting.id} lines={lines} claude={assistantName} className="mtg-captions" />
+          <CallTalkLines key={meeting.id} lines={lines} className="mtg-captions" speaker={assistantName} />
         ) : (
           <div className="mtg-captions-empty" role="status">
-            <p>{inMeeting ? t('會議字幕會顯示在這裡') : meetingStateLabel(meeting.state, meeting.participants, t)}</p>
-            <p className="mtg-captions-hint">{t('進入會議時聽取與發言預設關閉，需要時請點按下方按鈕開啟。')}</p>
+            {preparing ? (
+              <JoinProgress
+                steps={[
+                  { key: 'page', label: t('進入會議'), done: inMeeting },
+                  { key: 'voice', label: t('接通語音'), done: meeting.ready },
+                ]}
+              />
+            ) : (
+              <>
+                <p>{inMeeting ? t('會議字幕會顯示在這裡') : meetingStateLabel(meeting.state, meeting.participants, t)}</p>
+                <p className="mtg-captions-hint">{t('進入會議時聽取與發言預設關閉，需要時請點按下方按鈕開啟。')}</p>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      <p className="mtg-real-note" data-k="meeting-real-note">
+      <p className="mtg-note" data-k="meeting-acts-note">
         {t('{name} 聽到的要求會真的去做', { name: assistantName })}
         {speakMode === 'called' ? ` · ${t('叫「{name}」它才會說話', { name: assistantName })}` : ''}
       </p>
@@ -184,7 +216,13 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           </div>
         ) : null}
 
-        {returnedNotice ? (
+        {waitingForVoice ? (
+          <div className="vc-banner warn" role="status" id="meeting-gates-reason" data-k="meeting-gates-reason">
+            <span>{t('語音還沒接通，接通後才能打開聽取與發言')}</span>
+          </div>
+        ) : null}
+
+        {returnedNotice && !waitingForVoice ? (
           <div className="vc-banner warn" role="status" data-k="meeting-returned-notice">
             <span>{t('你回來了，聽取與發言是關的')}</span>
           </div>
@@ -198,14 +236,14 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
         {statusError ? (
           <p className="mtg-status-error" role="alert" data-k="meeting-status-error">
-            {meetingCodeMessage(statusError.code, t, true, statusError.message, assistantName)}
+            {meetingCodeMessage(statusError.code, t, assistantName, true, statusError.message)}
           </p>
         ) : null}
 
         <div className="mtg-status-line" role="status" aria-live="polite" data-k="meeting-status-line">
           <div className="mtg-status-info">
             <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
-            <span className="mtg-status-main">{meetingStatusLabel(meeting, t)}</span>
+            <span className="mtg-status-main">{waitingForVoice ? t('準備中') : reconnecting ? t('重新接上聲音…') : meetingStateLabel(meeting.state, meeting.participants, t)}</span>
           </div>
           {elapsed ? (
             <span className="mtg-status-time" data-k="meeting-elapsed">
@@ -286,6 +324,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             className={`vc-ctrl-btn mtg-gate-btn${listenOn ? ' on' : ''}`}
             data-k="meeting-listen"
             aria-pressed={listenOn}
+            aria-describedby={waitingForVoice ? 'meeting-gates-reason' : undefined}
             disabled={gatesLocked || listenPending}
             onClick={() => void toggleMeetingListen()}
           >
@@ -300,6 +339,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             pending={speakPending}
             disabled={gatesLocked}
             pickerOpen={showSpeakPicker}
+            describedBy={waitingForVoice ? 'meeting-gates-reason' : undefined}
             onPress={onSpeakButtonPress}
           />
         </div>

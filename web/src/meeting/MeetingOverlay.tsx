@@ -6,11 +6,11 @@ import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { formatCallClock } from '../components/voiceCallCopy'
-import { formatAloneCountdown, meetingStatusLabel } from './copy'
+import { formatAloneCountdown, meetingStateLabel } from './copy'
 import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_CALLED_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { MeetingActiveView } from './MeetingActiveView'
-import { MeetingJoinSheet } from './MeetingJoinSheet'
 import { MeetingEndedCard } from './MeetingEndedCard'
+import { MeetingJoinSheet } from './MeetingJoinSheet'
 import { pushMockMeetingState, resetMockMeeting, setMockMeetingReconnecting } from './mock'
 import {
   leaveMeetingAction,
@@ -21,7 +21,7 @@ import {
   toggleMeetingSpeakDefault,
   useMeetingStore,
 } from './store'
-import { isMeetingLive, meetingAssistantName, type Meeting, type MeetingCaption } from './types'
+import { isMeetingLive, isMeetingPreparing, meetingAssistantName, type Meeting, type MeetingCaption } from './types'
 import './meeting.css'
 
 declare global {
@@ -103,14 +103,15 @@ export function MeetingOverlay() {
     }
   }, [])
 
-  const targetBotId = meeting?.bot_id ?? setupBotId
+  const targetBotId = (inJoinForm ? setupBotId : null) ?? meeting?.bot_id ?? setupBotId
   const resolvedBotName =
     bots.find((b) => b.id === targetBotId)?.name ?? setupBotName ?? targetBotId ?? ''
 
   const aloneClock = live && meeting ? formatAloneCountdown(meeting.alone_until, now) : null
   const alone = Boolean(aloneClock)
+  const waitingForVoice = meeting?.state === 'in_meeting' && isMeetingPreparing(meeting)
   const met = meeting?.met === true || hasMet
-  const barGatesLocked = !meeting || meeting.state !== 'in_meeting' || meeting.preparing === true || alone || (meeting.participants !== null && meeting.participants !== 2)
+  const barGatesLocked = !meeting || meeting.state !== 'in_meeting' || !meeting.ready || alone || (meeting.participants !== null && meeting.participants !== 2)
   const joinedAtMs = live && meeting?.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const assistantName = meetingAssistantName(meeting)
@@ -159,11 +160,15 @@ export function MeetingOverlay() {
             <span className="vc-bar-dot" aria-hidden="true">●</span>
             <span className="vc-bar-name">{resolvedBotName}</span>
             <span className="vc-bar-state" data-k="meeting-bar-state">
-              {alone && aloneClock && !meeting.preparing
-                ? met
-                  ? t('只剩 {name} · {clock}', { name: assistantName, clock: aloneClock })
-                  : t('等你加入 · {clock}', { clock: aloneClock })
-                : meetingStatusLabel(meeting, t)}
+              {waitingForVoice
+                ? t('準備中')
+                : alone && aloneClock
+                  ? met
+                    ? t('只剩 {name} · {clock}', { name: assistantName, clock: aloneClock })
+                    : t('等你加入 · {clock}', { clock: aloneClock })
+                  : meeting.state === 'in_meeting' && meeting.reconnecting === true
+                    ? t('重新接上聲音…')
+                    : meetingStateLabel(meeting.state, meeting.participants, t)}
             </span>
             {!alone && elapsed ? <span className="vc-bar-clock">{elapsed}</span> : null}
           </button>
@@ -172,6 +177,7 @@ export function MeetingOverlay() {
               type="button"
               className={`mtg-bar-icon-btn gate${meeting.listen ? ' on' : ''}`}
               data-k="meeting-bar-listen"
+              title={waitingForVoice ? t('語音還沒接通，接通後才能打開聽取與發言') : undefined}
               aria-pressed={meeting.listen}
               aria-label={meeting.listen ? t('聽取會議：已開啟') : t('聽取會議：已關閉')}
               disabled={barGatesLocked || (pendingGate?.listen !== undefined && pendingGate.listen !== meeting.listen)}
@@ -183,6 +189,7 @@ export function MeetingOverlay() {
               type="button"
               className={`mtg-bar-icon-btn gate mtg-bar-speak mode-${meeting.speak}`}
               data-k="meeting-bar-speak"
+              title={waitingForVoice ? t('語音還沒接通，接通後才能打開聽取與發言') : undefined}
               aria-pressed={meeting.speak !== 'off'}
               aria-label={
                 meeting.speak === 'called'

@@ -7,9 +7,9 @@ export const useMeetingEntry = create<{ project: string; name: string }>(() => (
 
 let epoch = 0
 
-export function setMeetingEntry(project: string, name?: string): void {
+export function setMeetingEntry(project: string, name: string = DEFAULT_MEETING_NAME): void {
   epoch += 1
-  useMeetingEntry.setState(name === undefined ? { project } : { project, name })
+  useMeetingEntry.setState({ project, name })
 }
 
 export async function syncMeetingEntry(): Promise<void> {

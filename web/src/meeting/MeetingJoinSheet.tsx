@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useT } from '../lib/i18n'
-import { joinMeetingAction, minimizeMeetingSheet, useMeetingStore } from './store'
 import { useMeetingEntry } from './entry'
+import { joinMeetingAction, minimizeMeetingSheet, useMeetingStore } from './store'
 import { isHttpsLink } from './types'
 import { meetingCodeMessage } from './copy'
 
@@ -50,7 +50,10 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       return
     }
     setFormError(null)
-    const ok = await joinMeetingAction(botId, { link: trimmed, password })
+    const ok = await joinMeetingAction(botId, {
+      link: trimmed,
+      password,
+    })
     if (ok) {
       setPassword('')
     }
@@ -66,7 +69,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       </div>
 
       <div className="mtg-notice" role="note">
-        {t('{name}就是這個 Bot 本人，聽到的要求會真的去做；有第三個人進來會馬上離開', { name })}
+        {t('你離開 10 分鐘後，{name} 會自動離開。', { name })}
       </div>
 
       <div className="mtg-form-body">
@@ -105,7 +108,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
 
         {formError || localError ? (
           <div className="mtg-inline-error" role="alert">
-            <span>{formError ?? meetingCodeMessage(localError?.code, t, true, localError?.message, name)}</span>
+            <span>{formError ?? meetingCodeMessage(localError?.code, t, name, true, localError?.message)}</span>
           </div>
         ) : null}
       </div>
@@ -115,6 +118,10 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
           {disabledReason}
         </p>
       ) : null}
+
+      <p className="mtg-note" data-k="meeting-self-note">
+        {t('{name}就是這個 Bot 本人，聽到的要求會真的去做。有第三個人進來會馬上離開。', { name })}
+      </p>
 
       <div className="vc-controls mtg-form-actions">
         <button

@@ -12,13 +12,13 @@ export interface Meeting {
   id: string
   bot_id: string
   state: MeetingState
+  ready: boolean
   participants: number | null
   listen: boolean
   speak: MeetingSpeakMode
   name?: string
   met?: boolean
   reconnecting?: boolean
-  preparing?: boolean
   joined_at: string | null
   alone_until: string | null
   error?: MeetingError | null
@@ -67,7 +67,6 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : undefined
   const met = typeof raw.met === 'boolean' ? raw.met : undefined
   const reconnecting = raw.reconnecting === true
-  const preparing = raw.preparing === true
   const joinedAt = typeof raw.joined_at === 'string' && raw.joined_at ? raw.joined_at : null
   const aloneUntil = typeof raw.alone_until === 'string' && raw.alone_until ? raw.alone_until : null
   const endReason =
@@ -89,13 +88,13 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     id,
     bot_id: botId,
     state,
+    ready: raw.ready === true,
     participants,
     listen,
     speak,
     ...(name !== undefined ? { name } : {}),
     ...(met !== undefined ? { met } : {}),
     ...(reconnecting ? { reconnecting: true } : {}),
-    ...(preparing ? { preparing: true } : {}),
     joined_at: joinedAt,
     alone_until: aloneUntil,
     ...(error !== undefined ? { error } : {}),
@@ -116,6 +115,10 @@ export function normalizeCaption(raw: unknown): MeetingCaption | null {
 
 export function isMeetingLive(state: MeetingState | null | undefined): boolean {
   return state === 'joining' || state === 'in_meeting' || state === 'leaving'
+}
+
+export function isMeetingPreparing(meeting: Meeting | null | undefined): boolean {
+  return meeting?.state === 'joining' || (meeting?.state === 'in_meeting' && !meeting.ready)
 }
 
 export function meetingHadJoined(meeting: Meeting | null | undefined, captionCount = 0, joinedInSession = false): boolean {

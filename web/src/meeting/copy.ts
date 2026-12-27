@@ -1,12 +1,6 @@
 import { voiceCallEndedMessage } from '../components/voiceCallCopy'
 import type { TFn } from '../lib/i18n'
-import { DEFAULT_MEETING_NAME, meetingAssistantName, type Meeting, type MeetingState } from './types'
-
-export function meetingStatusLabel(meeting: Meeting, t: TFn): string {
-  if (meeting.state === 'in_meeting' && meeting.preparing) return t('準備中…')
-  if (meeting.state === 'in_meeting' && meeting.reconnecting && !meeting.alone_until) return t('重新接上聲音…')
-  return meetingStateLabel(meeting.state, meeting.participants, t)
-}
+import { meetingAssistantName, type Meeting, type MeetingState } from './types'
 
 export function meetingStateLabel(state: MeetingState, participants: number | null, t: TFn): string {
   switch (state) {
@@ -26,9 +20,9 @@ export function meetingStateLabel(state: MeetingState, participants: number | nu
 export function meetingCodeMessage(
   code: string | null | undefined,
   t: TFn,
+  name: string,
   failed = false,
   serverMessage?: string | null,
-  name: string = DEFAULT_MEETING_NAME,
 ): string {
   switch (code ?? '') {
     case 'bad_link':
@@ -102,9 +96,9 @@ export function meetingCodeMessage(
     case 'hangup':
       return t('與 Bot 的通話已掛斷，{name} 已離開會議。', { name })
     case 'call_lost':
-      return t('與 Bot 的通話中斷，已自動離開會議。')
+      return t('與 {name} 的語音連線中斷，已自動離開會議。', { name })
     case 'call_not_connected':
-      return t('與 Bot 的通話沒有接通，請稍後再試。')
+      return t('無法接通 {name} 的語音，請稍後再試。', { name })
     case 'audio_failed':
     case 'bad_audio':
       return t('會議語音連線失敗，請稍後再試。')
@@ -154,7 +148,7 @@ export function meetingCodeMessage(
 
 export function meetingReasonMessage(meeting: Pick<Meeting, 'state' | 'error' | 'end_reason' | 'name'>, t: TFn): string {
   const code = meeting.error?.code || meeting.end_reason || ''
-  return meetingCodeMessage(code, t, meeting.state === 'failed', meeting.error?.message, meetingAssistantName(meeting))
+  return meetingCodeMessage(code, t, meetingAssistantName(meeting), meeting.state === 'failed', meeting.error?.message)
 }
 
 export function formatAloneCountdown(aloneUntil: string | null, nowMs: number): string | null {

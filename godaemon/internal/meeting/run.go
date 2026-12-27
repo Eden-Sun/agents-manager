@@ -95,7 +95,7 @@ func (s *Service) ready(r *session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.ctx.Err() == nil {
-		r.view.Preparing = false
+		r.view.Ready = true
 		s.publish(r)
 	}
 }
@@ -177,7 +177,7 @@ func (s *Service) Gates(listen bool, speak string) (Meeting, error) {
 	}
 	s.mu.Lock()
 	r := s.current
-	if r == nil || r.view.State != InMeeting || r.view.Preparing {
+	if r == nil || r.view.State != InMeeting || !r.view.Ready {
 		s.mu.Unlock()
 		return Meeting{}, ErrState
 	}
