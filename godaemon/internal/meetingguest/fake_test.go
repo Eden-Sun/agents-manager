@@ -60,6 +60,7 @@ type fakeHost struct {
 	offline bool
 	deaf    int
 	dialog  bool
+	shown   string
 	login   bool
 	stuck   bool
 	next    int
@@ -237,6 +238,8 @@ func (h *fakeHost) Screen(_ context.Context, _, pane string, styled bool) (strin
 	switch {
 	case h.login:
 		return "Not logged in · Please run /login\n\n" + rule + "\n❯ \n" + rule + "\n", nil
+	case h.shown != "":
+		return h.shown, nil
 	case h.dialog:
 		return "Do you trust the files in this folder?\n\n❯ 1. Yes, proceed\n  2. No, exit\n\nEnter to confirm · Esc to exit\n", nil
 	}

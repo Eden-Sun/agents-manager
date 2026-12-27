@@ -94,6 +94,7 @@ export function meetingCodeMessage(
     case 'guest_not_logged_in':
       return t('這台電腦上的 Claude 尚未登入，請先登入後再試。')
     case 'guest_dialog':
+      return t('Claude 還沒獲准使用會議用的資料夾。請在 Bot 所在的 Mac 打開終端機，執行 cd ~/.config/agents-manager/meeting-guest/empty && claude，選「Yes, I trust this folder」後再試一次。')
     case 'bot_screen_prompt':
       return t('這台電腦上的 Claude 正等待畫面確認，請處理後再試。')
     case 'guest_start_failed':

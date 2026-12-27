@@ -470,6 +470,33 @@ func TestAStartThatNeedsAPersonPressesNothing(t *testing.T) {
 	}
 }
 
+func TestTheQuestionAboutTrustingTheFolderEndsTheStartAtOnceAndIsNotAnswered(t *testing.T) {
+	raw, err := os.ReadFile("testdata/claude-2.1.358-trust-folder.ansi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := string(raw)
+	other := strings.NewReplacer("❯ No, exit", "  No, exit", "  Yes, I trust", "❯ Yes, I trust").Replace(screen)
+	for name, shown := range map[string]string{"as captured": screen, "the other row chosen": other} {
+		h := newFakeHost(t)
+		h.put("quiet", "")
+		h.shown = shown
+		s := newService(t, h)
+		s.Timing.Ready = 20 * time.Second
+		began := time.Now()
+		_, err := s.Start(context.Background(), Params{Host: "mac", Briefing: "x"})
+		if took := time.Since(began); codeOf(err) != CodeDialog || took > 10*time.Second {
+			t.Errorf("%s: %v after %s", name, err, took)
+		}
+		if said := h.said(); len(said) != 2 {
+			t.Errorf("%s: typed %q", name, said)
+		}
+	}
+	if asksForTrust(screen + "\n" + rule + "\n❯ \n" + rule + "\n  don't ask on\n") {
+		t.Error("the words in a conversation were taken for the question")
+	}
+}
+
 func TestAPaneThatIsNotReadyGetsTheLineOnceMore(t *testing.T) {
 	h := newFakeHost(t)
 	h.deaf = 1

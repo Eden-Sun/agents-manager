@@ -139,6 +139,14 @@ func askedToLogIn(text string) bool {
 	return strings.Contains(text, "Please run /login") || strings.Contains(text, "OAuth session expired")
 }
 
+func asksForTrust(text string) bool {
+	lines := strings.FieldsFunc(text, func(r rune) bool { return r == '\n' })
+	lines = slices.DeleteFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "" })
+	n := len(lines)
+	return n > 2 && strings.HasPrefix(strings.TrimSpace(lines[n-1]), "enter to confirm") &&
+		strings.Contains(lines[n-2]+lines[n-3], "Yes, I trust this folder")
+}
+
 func atLeast(version, least string) bool {
 	have, ok := numbers(version)
 	want, _ := numbers(least)

@@ -29,7 +29,7 @@ var messages = map[string]string{
 	"guest_cli_unsupported":   "訪客版本不支援 / Unsupported guest CLI",
 	"guest_not_restricted":    "無法確認訪客權限 / Guest restrictions unverified",
 	"guest_not_logged_in":     "訪客尚未登入 / Guest login required",
-	"guest_dialog":            "訪客需要使用者回應 / Guest dialog open",
+	"guest_dialog":            "請在 Mac 上開一次 Claude 並信任會議用的資料夾 / Open Claude once on the Mac and trust the meeting folder",
 	"guest_start_failed":      "無法啟動訪客 / Guest startup failed",
 	"guest_gone":              "訪客已離開 / Guest disconnected",
 	"briefing_empty":          "會議摘要空白 / Empty briefing",
