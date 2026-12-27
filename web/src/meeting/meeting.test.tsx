@@ -926,6 +926,7 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
     listen: false,
     speak: 'off',
     name: '弱雞',
+    met: false,
     joined_at: new Date(Date.now() - 60_000).toISOString(),
     alone_until: aloneUntil,
   }
@@ -935,11 +936,29 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   })
   await settle()
 
+  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('會議裡還沒有人，Claude 會等到'))
+  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你進來後要打開聽取與發言'))
+  assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('等你加入 ·'))
+
   await act(async () => {
-    handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, participants: 2, alone_until: null } })
+    handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, met: true, participants: 2, alone_until: null } })
+  })
+  await settle()
+  assert.equal(document.querySelector('[data-k="meeting-returned-notice"]'), null, 'first join must not show returned notice')
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, met: true, participants: 1, alone_until: aloneUntil } })
+  })
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你已離開，Claude 會在'))
+  assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 Claude ·'))
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, met: true, participants: 2, alone_until: null } })
   })
   await settle()
   assert.equal(document.querySelector('[data-k="meeting-returned-notice"]')?.textContent, '你回來了，聽取與發言是關的')
+  assert.equal(meetingCodeMessage('nobody_came', ((k: string) => k) as TFn, false), '10 分鐘內沒有人加入，Claude 已離開。')
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')!)
   await settle()

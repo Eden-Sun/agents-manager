@@ -31,6 +31,7 @@ export interface MeetingStoreState {
   captions: MeetingCaption[]
   lastCaptionSeq: number
   hadJoined: boolean
+  hasMet: boolean
   returnedNotice: boolean
   sheetOpen: boolean
   inJoinForm: boolean
@@ -53,6 +54,7 @@ const INITIAL: MeetingStoreState = {
   captions: [],
   lastCaptionSeq: 0,
   hadJoined: false,
+  hasMet: false,
   returnedNotice: false,
   sheetOpen: false,
   inJoinForm: false,
@@ -122,8 +124,11 @@ function applyServerMeeting(next: Meeting | null): void {
           : s.pendingGate
     const prevHadJoined = sameId ? s.hadJoined : false
     const nextHadJoined = prevHadJoined || next.state === 'in_meeting'
+    const prevHasMet = sameId ? s.hasMet : false
+    const nextHasMet = prevHasMet || next.met === true || next.participants === 2
     const cameBack =
       sameId &&
+      prevHasMet &&
       Boolean(s.meeting?.alone_until) &&
       !next.alone_until &&
       next.state === 'in_meeting' &&
@@ -154,6 +159,7 @@ function applyServerMeeting(next: Meeting | null): void {
       captions: sameId ? s.captions : [],
       lastCaptionSeq: sameId ? s.lastCaptionSeq : 0,
       hadJoined: nextHadJoined,
+      hasMet: nextHasMet,
       returnedNotice: nextReturnedNotice,
       pendingGate,
       retryDraft: clearRetryDraft ? null : s.retryDraft,

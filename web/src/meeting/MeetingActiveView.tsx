@@ -85,6 +85,7 @@ function SpeakGateButton({
 export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botName: string }) {
   const t = useT()
   const captions = useMeetingStore((s) => s.captions)
+  const hasMet = useMeetingStore((s) => s.hasMet)
   const returnedNotice = useMeetingStore((s) => s.returnedNotice)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
   const statusError = useMeetingStore((s) => s.statusError)
@@ -114,6 +115,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const speakPending = pendingGate?.speak !== undefined && pendingGate.speak !== speakMode
   const aloneClock = formatAloneCountdown(meeting.alone_until, now)
   const alone = Boolean(aloneClock)
+  const met = meeting.met === true || hasMet
   const joinedAtMs = meeting.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const unexpectedPeople = inMeeting && !alone && meeting.participants !== null && meeting.participants !== 2
@@ -174,7 +176,11 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
         {alone && aloneClock ? (
           <div className="vc-banner warn" role="status" data-k="meeting-alone-banner">
-            <span>{t('你已離開，Claude 會在 {clock} 後離開；你回來後要重新打開聽取與發言', { clock: aloneClock })}</span>
+            <span>
+              {met
+                ? t('你已離開，Claude 會在 {clock} 後離開；你回來後要重新打開聽取與發言', { clock: aloneClock })
+                : t('會議裡還沒有人，Claude 會等到 {clock}；你進來後要打開聽取與發言', { clock: aloneClock })}
+            </span>
           </div>
         ) : null}
 
