@@ -191,6 +191,45 @@ test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、at
   assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /Call · connecting/)
 })
 
+test('通話按鈕順序：大頁面與縮小列都是掛斷在左、靜音在右，靜音切換不換位', async () => {
+  useStore.setState({
+    bots: [bot('b1', 'voice-bot', READY_PHONE)],
+    selectedBotId: 'b1',
+  } as never)
+
+  const root = await mount(<VoiceCallOverlay />)
+
+  const orderOf = (container: Element, hangupCls: string) => {
+    const kids = [...container.children]
+    const hangupAt = kids.findIndex((el) => el.className.includes(hangupCls))
+    const muteAt = kids.findIndex((el) => el.hasAttribute('aria-pressed'))
+    return hangupAt >= 0 && muteAt >= 0 && hangupAt < muteAt
+  }
+
+  for (const muted of [false, true]) {
+    await act(async () => {
+      useVoiceCallStore.setState({
+        botId: 'b1',
+        botName: 'voice-bot',
+        callId: 'c1',
+        phase: 'listening',
+        muted,
+        attention: false,
+        endingSoonSecs: null,
+        startedAt: Date.now() - 5_000,
+        sheetOpen: true,
+      })
+    })
+    await settle()
+    const controls = root.querySelector('.vc-controls')!
+    assert.equal(orderOf(controls, 'hangup'), true, `大頁面 muted=${muted} 時掛斷在靜音左邊`)
+    assert.equal(controls.children[0]?.className.includes('hangup'), true)
+    const barActions = root.querySelector('.vc-bar-actions')!
+    assert.equal(orderOf(barActions, 'danger'), true, `縮小列 muted=${muted} 時掛斷在靜音左邊`)
+    assert.equal(barActions.children[0]?.className.includes('danger'), true)
+  }
+})
+
 test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   const t = ((k: string, vars?: Record<string, string | number>) => {
     let out = k

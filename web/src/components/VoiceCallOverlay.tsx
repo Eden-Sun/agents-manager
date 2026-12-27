@@ -206,6 +206,9 @@ export function VoiceCallOverlay() {
                 {t('去看畫面')}
               </button>
             ) : null}
+            <button type="button" className="mini-btn danger" aria-label={t('掛斷通話')} onClick={hangupVoiceCall}>
+              {t('掛斷')}
+            </button>
             <button
               type="button"
               className={`mini-btn${muted ? ' active' : ''}`}
@@ -214,9 +217,6 @@ export function VoiceCallOverlay() {
               onClick={toggleVoiceCallMute}
             >
               {muted ? t('取消靜音') : t('靜音')}
-            </button>
-            <button type="button" className="mini-btn danger" aria-label={t('掛斷通話')} onClick={hangupVoiceCall}>
-              {t('掛斷')}
             </button>
           </div>
         </div>,
@@ -307,6 +307,10 @@ export function VoiceCallOverlay() {
             <div className="vc-controls">
               {live ? (
                 <>
+                  <button type="button" className="vc-ctrl-btn hangup" onClick={hangupVoiceCall}>
+                    {HANGUP_ICON}
+                    <span>{t('掛斷')}</span>
+                  </button>
                   <button
                     type="button"
                     className={`vc-ctrl-btn mute${muted ? ' on' : ''}`}
@@ -315,10 +319,6 @@ export function VoiceCallOverlay() {
                   >
                     {muted ? MIC_OFF_ICON : MIC_ON_ICON}
                     <span>{muted ? t('取消靜音') : t('靜音')}</span>
-                  </button>
-                  <button type="button" className="vc-ctrl-btn hangup" onClick={hangupVoiceCall}>
-                    {HANGUP_ICON}
-                    <span>{t('掛斷')}</span>
                   </button>
                 </>
               ) : (
