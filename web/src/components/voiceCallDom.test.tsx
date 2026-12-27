@@ -227,6 +227,11 @@ test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列�
     const barActions = root.querySelector('.vc-bar-actions')!
     assert.equal(orderOf(barActions, 'danger'), true, `縮小列 muted=${muted} 時掛斷在靜音左邊`)
     assert.equal(barActions.children[0]?.className.includes('danger'), true)
+    const sheetRows = [...root.querySelector('.vc-sheet')!.children].map((el) => el.className.split(' ')[0])
+    assert.deepEqual(sheetRows, ['vc-head', 'vc-talk-zone', 'vc-notices', 'vc-status-line', 'vc-controls'], '對話在上、通知、狀態列、按鈕在下')
+    assert.ok(root.querySelector('.vc-status-line .vc-orb-small'), '狀態列有小 orb')
+    assert.ok(root.querySelector('.vc-status-line .vc-clock'), '時鐘在狀態列')
+    assert.equal(root.querySelector('.vc-head .vc-clock') === null, true, '標題列不再放時鐘')
     assert.equal(controls.children.length, 3, '大頁面底部三顆按鈕')
     assert.equal(controls.children[1]?.textContent.trim(), '縮小', '中間是縮小')
     assert.equal(root.querySelectorAll('.vc-head button').length, 0, '標題列沒有縮小與關閉按鈕')

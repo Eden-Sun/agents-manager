@@ -235,49 +235,10 @@ export function VoiceCallOverlay() {
             <div className="vc-head">
               <div className="vc-head-title">
                 <span className="vc-bot-name">{botName ?? botId}</span>
-                {live ? <span className="vc-clock">{elapsed}</span> : null}
               </div>
             </div>
 
-            {endingSoonSecs !== null && live ? (
-              <div className="vc-banner warn" role="status">
-                <span aria-hidden="true">⚠</span>
-                <span>{t('通話將在約 {secs} 秒後達 30 分鐘上限。', { secs: endingSoonSecs })}</span>
-              </div>
-            ) : null}
-
-            {attention && live ? (
-              <div className="vc-banner attention" role="alert">
-                <div className="vc-banner-text">
-                  <strong>{t('需要到畫面處理確認')}</strong>
-                  <span>{t('Bot 畫面上有權限或確認對話框正在等待；語音無法核准，請切換到 Bot 畫面操作。')}</span>
-                </div>
-                <button type="button" className="btn primary" onClick={jumpToBot}>
-                  {t('前往 Bot 畫面')}
-                </button>
-              </div>
-            ) : null}
-
-            <div className={`vc-body${said.length > 0 ? ' has-talk' : ''}`}>
-              <div className={`vc-orb vc-phase-${phase}${muted ? ' muted' : ''}`} aria-hidden="true">
-                <span className="vc-orb-glyph">{phaseGlyph(phase)}</span>
-              </div>
-              <div className="vc-status-line" role="status" aria-live="polite">
-                <span className="vc-state-text">{stateLabel}</span>
-                {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
-              </div>
-              {phase === 'reconnecting' ? (
-                <p className="vc-subtext">{t('重連期間麥克風暫停送出音訊，10 秒內會自動恢復。')}</p>
-              ) : null}
-              {toolsBlocked && live ? (
-                <p className="vc-subtext vc-tools-note" role="status">{t('可以正常對話，但需要操作工具的要求目前會被拒絕。')}</p>
-              ) : null}
-              {live && working ? (
-                <p className="vc-subtext vc-late-note">{t('Claude 正在做事，這段時間說的話會晚一點才出現。')}</p>
-              ) : said.length > 0 ? (
-                <p className="vc-subtext">{t('語音辨識，可能聽錯')}</p>
-              ) : null}
-              {said.length > 0 ? <CallTalkLines key={callId} lines={said} /> : null}
+            <div className={`vc-talk-zone${said.length > 0 ? ' has-talk' : ''}`}>
               {phase === 'ended' ? (
                 <div className="vc-ended-box">
                   <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t, platform)}</p>
@@ -294,6 +255,55 @@ export function VoiceCallOverlay() {
                   {showEndedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
                 </div>
               ) : null}
+              {said.length > 0 ? (
+                <CallTalkLines key={callId} lines={said} />
+              ) : (
+                <div className="vc-talk-orb-wrap">
+                  <div className={`vc-orb vc-orb-large vc-phase-${phase}${muted ? ' muted' : ''}`} aria-hidden="true">
+                    <span className="vc-orb-glyph">{phaseGlyph(phase)}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="vc-notices">
+              {endingSoonSecs !== null && live ? (
+                <div className="vc-banner warn" role="status">
+                  <span aria-hidden="true">⚠</span>
+                  <span>{t('通話將在約 {secs} 秒後達 30 分鐘上限。', { secs: endingSoonSecs })}</span>
+                </div>
+              ) : null}
+              {attention && live ? (
+                <div className="vc-banner attention" role="alert">
+                  <div className="vc-banner-text">
+                    <strong>{t('需要到畫面處理確認')}</strong>
+                    <span>{t('Bot 畫面上有權限或確認對話框正在等待；語音無法核准，請切換到 Bot 畫面操作。')}</span>
+                  </div>
+                  <button type="button" className="btn primary" onClick={jumpToBot}>
+                    {t('前往 Bot 畫面')}
+                  </button>
+                </div>
+              ) : null}
+              {toolsBlocked && live ? (
+                <p className="vc-subtext vc-tools-note" role="status">{t('可以正常對話，但需要操作工具的要求目前會被拒絕。')}</p>
+              ) : null}
+              {phase === 'reconnecting' ? (
+                <p className="vc-subtext">{t('重連期間麥克風暫停送出音訊，10 秒內會自動恢復。')}</p>
+              ) : null}
+              {live && working ? (
+                <p className="vc-subtext vc-late-note">{t('Claude 正在做事，這段時間說的話會晚一點才出現。')}</p>
+              ) : said.length > 0 ? (
+                <p className="vc-subtext">{t('語音辨識，可能聽錯')}</p>
+              ) : null}
+            </div>
+
+            <div className="vc-status-line" role="status" aria-live="polite">
+              <span className={`vc-orb vc-orb-small vc-phase-${phase}${muted ? ' muted' : ''}`} aria-hidden="true">
+                <span className="vc-orb-glyph">{phaseGlyph(phase)}</span>
+              </span>
+              <span className="vc-state-text">{stateLabel}</span>
+              {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
+              {startedAt ? <span className="vc-clock">{elapsed}</span> : null}
             </div>
 
             <div className="vc-controls">
