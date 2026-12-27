@@ -2,8 +2,11 @@ package transcript
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os/exec"
 	"path"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -119,8 +122,51 @@ func ParseMtimes(out string) map[string]time.Time {
 	return m
 }
 
+const agyLsofTimeout = 10 * time.Second
+
+func agyLsofOpenConversations(ctx context.Context, site Site, pids []int32) ([]string, error) {
+	if len(pids) == 0 {
+		return nil, nil
+	}
+	parts := make([]string, 0, len(pids))
+	for _, p := range pids {
+		if p > 0 {
+			parts = append(parts, strconv.FormatInt(int64(p), 10))
+		}
+	}
+	if len(parts) == 0 {
+		return nil, nil
+	}
+	bctx, cancel := context.WithTimeout(ctx, agyLsofTimeout)
+	defer cancel()
+	pidArg := strings.Join(parts, ",")
+	if site.Exec != nil {
+		out, err := site.Shell(bctx, "lsof -nP -Fn -p "+pidArg+" 2>/dev/null; :")
+		if err != nil {
+			return nil, err
+		}
+		return ParseLsofConversations(out), nil
+	}
+	lsofBin := "lsof"
+	if _, err := exec.LookPath(lsofBin); err != nil {
+		lsofBin = "/usr/sbin/lsof"
+	}
+	cmd := exec.CommandContext(bctx, lsofBin, "-nP", "-Fn", "-p", pidArg)
+	out, err := cmd.Output()
+	if bctx.Err() != nil {
+		return nil, bctx.Err()
+	}
+	if err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			return nil, err
+		}
+	}
+	return ParseLsofConversations(string(out)), nil
+}
+
 func AgyOpenConversations(ctx context.Context, site Site, pids []int32) ([]string, error) {
-	if site.IsLocal() {
+	if site.IsLocal() && runtime.GOOS == "linux" {
 		var out []string
 		for _, pid := range pids {
 			fdDir := fmt.Sprintf("/proc/%d/fd", pid)
@@ -140,18 +186,7 @@ func AgyOpenConversations(ctx context.Context, site Site, pids []int32) ([]strin
 		}
 		return out, nil
 	}
-	if len(pids) == 0 {
-		return nil, nil
-	}
-	parts := make([]string, 0, len(pids))
-	for _, p := range pids {
-		parts = append(parts, strconv.FormatInt(int64(p), 10))
-	}
-	out, err := site.Shell(ctx, "lsof -nP -Fn -p "+strings.Join(parts, ",")+" 2>/dev/null; :")
-	if err != nil {
-		return nil, err
-	}
-	return ParseLsofConversations(out), nil
+	return agyLsofOpenConversations(ctx, site, pids)
 }
 
 func AgyMtimes(ctx context.Context, site Site, home, recorded string, ids []string) map[string]time.Time {
