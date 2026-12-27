@@ -845,6 +845,7 @@ export class MockTransport implements Transport {
       project_id: p.id,
       name: 'am-claude-2',
       kind: 'claude',
+      voice_call: { ready: true, reason: null },
       model: null,
       effort: null,
       fast: 0,

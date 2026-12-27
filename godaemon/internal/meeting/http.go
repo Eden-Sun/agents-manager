@@ -96,7 +96,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err == ErrInvalid || err == ErrBriefingLong || err == ErrBriefingPass || err == ErrBadLink || err == ErrBadPassword {
 			status = 400
 		}
-		if err == ErrUnsupported {
+		if err == ErrUnsupported || err == ErrNotEntry {
 			status = 422
 		}
 		body := map[string]string{"error": err.Error()}

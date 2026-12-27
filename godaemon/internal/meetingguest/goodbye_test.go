@@ -85,7 +85,7 @@ func TestNoWayOfLeavingIsFollowedByANewCall(t *testing.T) {
 				}
 				s, err := meeting.New(context.Background(), meeting.Config{
 					Host: "mac", Guest: p, Joiner: pg, Calls: p.Engine, Dir: t.TempDir(), RecoverGuest: p.Guests.Recover,
-					Eligible: func(context.Context, string) bool { return true }, Emit: func(context.Context, string, any) error { return nil },
+					Entry: func(context.Context, string) bool { return true }, Eligible: func(context.Context, string) bool { return true }, Emit: func(context.Context, string, any) error { return nil },
 				})
 				if err != nil {
 					t.Fatal(err)

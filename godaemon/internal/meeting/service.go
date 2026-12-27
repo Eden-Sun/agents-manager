@@ -36,6 +36,7 @@ var (
 	ErrBusy         = errors.New("meeting_busy")
 	ErrInvalid      = errors.New("invalid_meeting")
 	ErrUnsupported  = errors.New("meeting_unsupported")
+	ErrNotEntry     = errors.New("meeting_other_bot")
 	ErrState        = errors.New("meeting_state")
 	ErrCleanup      = errors.New("meeting_cleanup")
 )
@@ -72,6 +73,7 @@ type Config struct {
 	Joiner       Joiner
 	Calls        *voicecall.Service
 	Dir          string
+	Entry        func(context.Context, string) bool
 	Eligible     func(context.Context, string) bool
 	Emit         func(context.Context, string, any) error
 }
@@ -162,6 +164,9 @@ func (s *Service) begin(bot, state string) *session {
 }
 
 func (s *Service) Prepare(ctx context.Context, bot string) (Meeting, error) {
+	if !s.cfg.Entry(ctx, bot) {
+		return Meeting{}, ErrNotEntry
+	}
 	if !s.cfg.Eligible(ctx, bot) {
 		return Meeting{}, ErrUnsupported
 	}
@@ -206,6 +211,9 @@ type credentials struct{ link, password string }
 func (c credentials) hide(text string) string { return entry.Hide(text, c.link, c.password) }
 
 func (s *Service) Start(ctx context.Context, bot, link, password, brief string) (Meeting, error) {
+	if !s.cfg.Entry(ctx, bot) {
+		return Meeting{}, ErrNotEntry
+	}
 	brief = entry.Clean(brief)
 	if utf8.RuneCountInString(brief) > limits.MaxBriefingRunes {
 		return Meeting{}, ErrBriefingLong

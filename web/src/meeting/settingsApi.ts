@@ -4,29 +4,31 @@ import { DEFAULT_MEETING_NAME } from './types'
 
 export interface MeetingSettingsValue {
   name: string
+  project: string
 }
+
+export type MeetingSettingsChange = Partial<MeetingSettingsValue>
 
 export interface MeetingSettingsApi {
   get: () => Promise<MeetingSettingsValue | null>
-  save: (name: string) => Promise<{ ok: true; settings: MeetingSettingsValue } | { ok: false; message: string }>
+  save: (change: MeetingSettingsChange) => Promise<{ ok: true; settings: MeetingSettingsValue } | { ok: false; message: string }>
 }
 
 function parseSettings(raw: unknown): MeetingSettingsValue {
   const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   const inner = rec?.meeting && typeof rec.meeting === 'object' ? (rec.meeting as Record<string, unknown>) : rec
   const name = typeof inner?.name === 'string' && inner.name.trim() ? inner.name.trim() : DEFAULT_MEETING_NAME
-  return { name }
+  return { name, project: typeof inner?.project === 'string' ? inner.project : '' }
 }
 
-let mockSettings: MeetingSettingsValue = { name: DEFAULT_MEETING_NAME }
+let mockSettings: MeetingSettingsValue = { name: DEFAULT_MEETING_NAME, project: '' }
 
 const mockClient: MeetingSettingsApi = {
   async get() {
     return { ...mockSettings }
   },
-  async save(name) {
-    const trimmed = name.trim()
-    mockSettings = { name: trimmed || DEFAULT_MEETING_NAME }
+  async save(change) {
+    mockSettings = { ...mockSettings, ...change }
     return { ok: true, settings: { ...mockSettings } }
   },
 }
@@ -41,9 +43,9 @@ const httpClient: MeetingSettingsApi = {
       throw e
     }
   },
-  async save(name) {
+  async save(change) {
     try {
-      const res = await rawTransport.request('PUT', '/settings/meeting', { meeting: { name } })
+      const res = await rawTransport.request('PUT', '/settings/meeting', { meeting: change })
       return { ok: true, settings: parseSettings(res) }
     } catch (e) {
       const msg = e instanceof ApiError && typeof (e.body as { message?: unknown })?.message === 'string'
@@ -67,5 +69,5 @@ export function setMeetingSettingsApiForTest(client: MeetingSettingsApi | null):
 }
 
 export function resetMockMeetingSettingsForTest(): void {
-  mockSettings = { name: DEFAULT_MEETING_NAME }
+  mockSettings = { name: DEFAULT_MEETING_NAME, project: '' }
 }

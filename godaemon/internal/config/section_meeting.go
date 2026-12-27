@@ -14,11 +14,13 @@ const (
 type MeetingCfg struct {
 	Name       string   `toml:"name"`
 	NameSounds []string `toml:"name_sounds,omitempty"`
+	Project    string   `toml:"project,omitempty"`
 }
 
 func DefaultMeetingCfg() MeetingCfg { return MeetingCfg{Name: MeetingNameDefault} }
 
 func (m *MeetingCfg) clamp() {
+	m.Project = strings.TrimSpace(m.Project)
 	if m.Name = plainMeetingName(m.Name); m.Name == "" {
 		m.Name = MeetingNameDefault
 	}

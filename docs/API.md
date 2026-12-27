@@ -192,7 +192,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/push/test` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/spawn-authority` | 僅限 Bot，按目前角色核對 |
 | GET | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| GET | `/api/settings/meeting` | User-only；會議助理的名字，回 `{"meeting":{"name":"弱雞"}}` |
+| GET | `/api/settings/meeting` | User-only；會議助理的名字與可以加入會議的專案，回 `{"meeting":{"name":"弱雞","project":"<專案 id>"}}`。`project` 空字串＝誰都不能加入（預設）；設定裡的專案不存在或已刪除時也回空字串 |
 | GET | `/api/settings/time-zone` | Bot 與 User 皆可讀；回 `{"time_zone","utc_offset"}`（如 `Asia/Taipei`、`+8`） |
 | HEAD | `/api/settings/time-zone` | 同 GET |
 | GET | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"claude":false,"codex":false,"agy":false,"grok":false}` |
@@ -525,7 +525,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/relay/spawn/claim` | Bot per-bot `X-AM-Bot-Token`；body `bot_id` 需和驗證憑證一致 |
 | POST | `/relay/spawn/finish` | Bot per-bot `X-AM-Bot-Token`；body 身份／permit 需和驗證憑證一致 |
 | PUT | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| PUT | `/api/settings/meeting` | User-only；body 與回應同 GET，寫入 `[meeting] name`。去頭尾空白後 1–20 字，不能有換行／控制字元、`@` 或雙引號，否則 400 `bad_meeting_name` 加中文 `message`。改成別的名字時一併清掉舊名字的 `name_sounds`。下一場會議生效，進行中的不變 |
+| PUT | `/api/settings/meeting` | User-only；body 與回應同 GET，寫入 `[meeting] name`、`project`；兩欄都可省略（至少一欄），省略的不變，所以只送 `name` 的舊前端照常可用。`project` 送空字串＝都不要；不存在或已刪除的專案 400 `unknown_meeting_project` 加中文 `message`，整個請求都不寫入。送了 `project` 就推 `project_changed` `{"reason":"meeting"}`，立即生效、不用重啟，進行中的會議不受影響。`name` 去頭尾空白後 1–20 字，不能有換行／控制字元、`@` 或雙引號，否則 400 `bad_meeting_name` 加中文 `message`。改成別的名字時一併清掉舊名字的 `name_sounds`。下一場會議生效，進行中的不變 |
 | PUT | `/api/settings/time-zone` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"time_zone":"America/New_York"}`，寫入 `[agents] user_time_zone`；不合法的 IANA 名稱回 400 `{"error":"bad_time_zone"}`；回同 GET 形狀。新啟動的 bot 套用 |
 | PUT | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"codex":true}`（部分欄位可），更新 `[updates] auto`；回同 GET 形狀 |
 | PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；body `{"enabled":true}` 或 `{"enabled":false}`，開啟限本機 |
@@ -1232,7 +1232,7 @@ Go 正式模式由本機的事件匯流排提供 `/ws`。初次連線與重連�
 | `messages_rewound` | `{"bot_id", "message_id", "rewound_at"}`：這則與之後的訊息被對話倒回標掉（§6.1） |
 | `turn_updated` | `{"bot_id", "turn": <turn 物件>}` |
 | `turn_progress` | 即時輸出，見「WS `turn_progress`」 |
-| `project_changed` | `{"project_id"}`（或 `{}`） |
+| `project_changed` | `{"project_id"}`（或 `{}`）；`{"reason":"meeting"}`＝可以加入會議的專案改了，重讀 `GET /api/settings/meeting` 即可 |
 | `bot_changed` | `{"bot_id", "project_id"?, "patch"?, "project_clusters"?, "project_deputy"?}`：PATCH／PUT role／member 變更時可附帶該 bot 的輕量增量 `patch`（`name`、`role`、`track`、`cluster`、`role_pending`、`policy_pending`、`needs_restart` 等）、同專家專案群集對照 `project_clusters` 與 `project_deputy`，前端收到後直接原地更新，不重抓整份 `/api/state`；未帶 `patch` 或本地尚未見該 bot 時仍重拉 state |
 | `ledger_updated` | `{"project_id", "source_message_id"?, "item_id"}`：承諾帳本的新增、拆項或異動（REST 寫入成功後送出）。網頁據此重抓該則訊息的進度列 |
 | `pending_question_hint` | `{"bot_id","run_id","tool_use_id"}`：Jev 對這顆 bot 正在等的 `AskUserQuestion` 的選項建議答案落帳了（issue #1475）；網頁收到就重讀 `GET /api/bots/{id}/pending-question` 的 `jev_options`。只在答案可用時發（含分數接近、偏低而 `suggested:null`）；問失敗、沒開、沒問不發 |
@@ -3085,7 +3085,7 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 
 **GET /api/bots/{id}/voice/live** · WebSocket 串流轉錄（issue #2724）。認證比照主 WebSocket：`?ticket=`（`POST /api/ws-tickets` 以 purpose=voice、bot_id 綁定該 bot 簽發），不收 `?token=`，混帶 Bot／Child／Service 憑證拒絕；Host 與 Origin 走主 WebSocket 同一條規則（沒開外部存取時只收 loopback 名稱，開了才收 LAN／`AM_ALLOWED_HOSTS`；Origin 不必與 Host 同名）；無效回 401、bot 不存在回 404。連線後瀏覽器依序送：文字 `{"type":"start","mime":"<recorder mime>"}`、二進位音訊塊（MediaRecorder 250ms 一塊）、結束文字 `{"type":"end","request_id":"<uuid>","duration_ms":<毫秒>}`。daemon 只回一則最終文字訊息：`{"text":"…"}` 或 `{"error":"<reason>"}`（reason 同下表代碼，如 `transcription_upstream_error`）；同一時間只允許一段串流。串流轉 Gemini Live API，失敗時 daemon 用緩衝音訊走批次路徑（見上）；連線在最終訊息前斷掉時瀏覽器改走 POST 批次端點。最終訊息之前的關閉（busy、超上限、供應商不可用）不帶 error JSON，視為「改走批次」。OpenAI 供應商不串流。
 
-**Meeting controls** (§16f). All seven endpoints require the user. Bot credentials receive 403. Responses use `Cache-Control: no-store`. Until the meeting service is configured they return 503. A malformed request returns 400, a conflicting operation 409, and an ineligible bot 422. Failures use fixed error codes and never include the request body or downstream diagnostics.
+**Meeting controls** (§16f). All seven endpoints require the user. Bot credentials receive 403. Responses use `Cache-Control: no-store`. Until the meeting service is configured they return 503. A malformed request returns 400, a conflicting operation 409, and an ineligible bot 422. Briefing and join are only for the lead of the project chosen in `[meeting] project`: any other bot, or no chosen project, returns 422 `meeting_other_bot` with a bilingual `message`, before anything else is checked. Failures use fixed error codes and never include the request body or downstream diagnostics.
 
 | Method and path | JSON body or query | Success |
 |---|---|---|

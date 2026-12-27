@@ -65,7 +65,7 @@ func run(t *testing.T, r *room, password string) (*meeting.Service, *guest, *Joi
 	j := newJoiner(t)
 	g := &guest{done: make(chan error), caps: make(chan meeting.Caption)}
 	s, err := meeting.New(context.Background(), meeting.Config{Guest: g, Joiner: j, Calls: &voicecall.Service{}, Dir: filepath.Dir(j.cfg.Dir), Host: "h", RecoverGuest: func(context.Context) bool { return true },
-		Eligible: func(context.Context, string) bool { return true }, Emit: func(context.Context, string, any) error { return nil }})
+		Entry: func(context.Context, string) bool { return true }, Eligible: func(context.Context, string) bool { return true }, Emit: func(context.Context, string, any) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

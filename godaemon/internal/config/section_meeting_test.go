@@ -5,6 +5,15 @@ import (
 	"testing"
 )
 
+func TestTheMeetingProjectIsKept(t *testing.T) {
+	if got := mustParse(t, "").Meeting.Project; got != "" {
+		t.Errorf("default %q", got)
+	}
+	if got := mustParse(t, "[meeting]\nproject = \" p-1 \"\n").Meeting; got.Project != "p-1" || got.Name != MeetingNameDefault {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestTheMeetingNameIsOneShortLine(t *testing.T) {
 	for text, want := range map[string]string{
 		"": MeetingNameDefault, "[meeting]\nname = \"  \"\n": MeetingNameDefault,

@@ -37,6 +37,7 @@ var messages = map[string]string{
 	"briefing_has_password":   "會前簡報裡有會議密碼，請拿掉後再加入 / The briefing contains the meeting password; remove it and join again",
 	"briefing_failed":         "無法準備會議摘要 / Briefing unavailable",
 	"wishes_failed":           "無法取得會後願望 / Wishes unavailable",
+	"meeting_other_bot":       "只有設定裡選定的專案的總管可以加入會議 / Only the lead of the project chosen in the settings can join a meeting",
 	"call_busy":               "通話忙碌中 / Call busy",
 	"call_lost":               "通話已中斷 / Guest call lost",
 	"call_not_connected":      "通話無法連線 / Guest call did not connect",

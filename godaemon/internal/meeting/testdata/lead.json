@@ -1,0 +1,13 @@
+[
+  {"name": "expert: the manager, not the starred bot", "mode": "expert", "lead": "m",
+   "bots": [{"id": "a", "role": "executor", "primary": true, "primary_position": 1}, {"id": "m", "role": "manager"}]},
+  {"name": "expert without a manager", "mode": "expert", "lead": "",
+   "bots": [{"id": "a", "role": "executor", "primary": true, "primary_position": 1}]},
+  {"name": "normal: the first starred bot in the order of the starred row", "mode": "parent_child", "lead": "c",
+   "bots": [{"id": "a"}, {"id": "b", "primary": true, "primary_position": 7}, {"id": "c", "primary": true, "primary_position": 2}, {"id": "d", "primary": true}]},
+  {"name": "normal: never sorted, the oldest starred bot", "mode": "parent_child", "lead": "z",
+   "bots": [{"id": "b", "primary": true, "created_at": "2026-01-02T00:00:00.000Z"}, {"id": "z", "primary": true, "created_at": "2026-01-01T00:00:00.000Z"}]},
+  {"name": "normal without a starred bot", "mode": "parent_child", "lead": "", "bots": [{"id": "a"}, {"id": "b", "role": "manager"}]},
+  {"name": "a child is never the lead", "mode": "parent_child", "lead": "b",
+   "bots": [{"id": "a", "primary": true, "primary_position": 1, "managed_by": "child", "parent_bot_id": "b"}, {"id": "b", "primary": true, "primary_position": 2}]}
+]
