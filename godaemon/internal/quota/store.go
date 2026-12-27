@@ -37,6 +37,8 @@ type Store struct {
 	emit       Emit
 	writes     *keyedLocks
 	rules      claudeRules
+	sampled    map[sampleKey][2]float64
+	ratios     map[sampleKey]WeekRatio
 }
 
 func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emit) *Store {
@@ -53,6 +55,8 @@ func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emi
 		cache:      cache,
 		emit:       emit,
 		writes:     newKeyedLocks(),
+		sampled:    map[sampleKey][2]float64{},
+		ratios:     map[sampleKey]WeekRatio{},
 	}
 }
 
@@ -98,6 +102,7 @@ func (s *Store) persist(key string, q Quota) {
 	if err := s.cache.Save(context.Background(), key, string(raw), q.UpdatedAt); err != nil {
 		slog.Warn("cannot persist quota cache", "key", key, "error", err)
 	}
+	s.saveSamples(key, q)
 }
 
 func (s *Store) persistForce(key string, q Quota) {
@@ -129,7 +134,7 @@ func (s *Store) emitQuota(host, key string, q Quota, stale bool) {
 	if s.emit == nil {
 		return
 	}
-	value, _ := QuotaValue(q, stale)
+	value, _ := s.valueWithRatio(key, q, stale)
 	s.emit("quota_updated", map[string]any{"kind": key, "host": host, "quota": value})
 }
 
@@ -711,7 +716,7 @@ func (s *Store) Snapshot(hosts []string) map[string]any {
 		for _, k := range KINDS {
 			key := QuotaKey(h, k)
 			if v, ok := q[key]; ok {
-				val, _ := QuotaValue(v, flag(key, v))
+				val, _ := s.valueWithRatio(key, v, flag(key, v))
 				m[key] = val
 			} else {
 				m[key] = nil
@@ -725,7 +730,7 @@ func (s *Store) Snapshot(hosts []string) map[string]any {
 			orphan = h == LocalHost
 		}
 		if !orphan {
-			val, _ := QuotaValue(v, flag(k, v))
+			val, _ := s.valueWithRatio(k, v, flag(k, v))
 			m[k] = val
 		}
 	}

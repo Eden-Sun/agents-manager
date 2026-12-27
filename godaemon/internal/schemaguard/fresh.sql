@@ -516,6 +516,17 @@ CREATE TABLE quota_cache (
   quota_json TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE quota_samples (
+  key TEXT NOT NULL,
+  pool TEXT NOT NULL,
+  plan TEXT NOT NULL,
+  five_used REAL NOT NULL,
+  five_resets_at TEXT NOT NULL,
+  week_used REAL NOT NULL,
+  week_resets_at TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (key, pool, at)
+);
 CREATE TABLE relay_requests (
   id TEXT PRIMARY KEY,
   from_bot_id TEXT NOT NULL REFERENCES bots(id),
@@ -1019,6 +1030,7 @@ CREATE INDEX messages_system_conv ON messages(conversation_id, created_at) WHERE
 CREATE INDEX messages_turn ON messages(turn_id);
 CREATE INDEX messages_with_attachments ON messages(id) WHERE attachments_json IS NOT NULL;
 CREATE UNIQUE INDEX projects_host_path_live ON projects(host, path) WHERE deleted_at IS NULL;
+CREATE INDEX idx_quota_samples_at ON quota_samples(at);
 CREATE INDEX relay_requests_source ON relay_requests(from_bot_id,created_at);
 CREATE INDEX relay_requests_target_state ON relay_requests(to_bot_id,state);
 CREATE INDEX release_triage_issue_creates_by_created_at ON release_triage_issue_creates(created_at);
