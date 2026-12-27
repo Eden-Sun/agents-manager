@@ -97,23 +97,12 @@ function resolveSafeArea(text: string, insets: ReturnType<typeof readSafeArea>) 
 function copyStyles(webkit: boolean) {
   const rules: string[] = []
   const shadowElements = new Set<Element>()
-  const focusWithinShadowElements = new Set<Element>()
   const shadowPseudos = new Map<Element, Set<'before' | 'after'>>()
   function addShadowTargets(selector: string) {
     const pseudos = [...selector.matchAll(/::?(before|after)\b/gi)].map(match => match[1].toLowerCase() as 'before' | 'after')
     const target = selector.replace(/::?(?:before|after)\b/gi, '')
     if (!target.trim() || (!pseudos.length && target.includes('::'))) return
     try {
-      if (/:focus-within\b/i.test(selector)) {
-        const focusWithinTarget = target.replace(/:focus-within\b/gi, '')
-        const active = document.activeElement
-        if (active) {
-          for (const element of document.querySelectorAll(focusWithinTarget)) {
-            if (element !== active && element.contains(active)) focusWithinShadowElements.add(element)
-          }
-        }
-        return
-      }
       for (const element of document.querySelectorAll(target)) {
         if (!pseudos.length) {
           shadowElements.add(element)
@@ -156,7 +145,7 @@ function copyStyles(webkit: boolean) {
     }
   }
   rules.push('*{scrollbar-width:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}')
-  return { css: rules.join('\n'), shadowElements, focusWithinShadowElements, shadowPseudos }
+  return { css: rules.join('\n'), shadowElements, shadowPseudos }
 }
 
 function freezeBox(copy: HTMLElement, rect: DOMRect) {
@@ -191,7 +180,7 @@ export function copyViewport(bounds: DOMRect, nav = navigator) {
   const roundedOutlinesWork = iosVersion && (Number(iosVersion[1]) > 16 || (Number(iosVersion[1]) === 16 && Number(iosVersion[2]) >= 4))
   const preserveRoundedRings = ios && !roundedOutlinesWork
   const webkit = ios || (/AppleWebKit/.test(nav.userAgent) && !/(Chrome|Chromium)\//.test(nav.userAgent))
-  const { css: styles, shadowElements, focusWithinShadowElements, shadowPseudos } = copyStyles(webkit)
+  const { css: styles, shadowElements, shadowPseudos } = copyStyles(webkit)
   const insets = readSafeArea()
   const checkCSS = webkit && dataUrl.test(styles)
   let redraw = false
@@ -204,20 +193,17 @@ export function copyViewport(bounds: DOMRect, nav = navigator) {
     if (source.matches(`script,style,link,[${SCREENSHOT_OVERLAY_ATTR}]`)) return null
     const copy = doc.importNode(source, false)
     if (source instanceof HTMLElement && copy instanceof HTMLElement) {
-      const shadowStyle = webkit && (shadowElements.has(source) || focusWithinShadowElements.has(source) || source.style.boxShadow) ? getComputedStyle(source) : undefined
+      const shadowStyle = webkit && (shadowElements.has(source) || source.style.boxShadow) ? getComputedStyle(source) : undefined
       if (shadowStyle) {
-        if (focusWithinShadowElements.has(source) && source !== document.activeElement) {
-          copy.style.setProperty('box-shadow', 'none', 'important')
-        } else {
-          const rounded = preserveRoundedRings && [shadowStyle.borderTopLeftRadius, shadowStyle.borderTopRightRadius, shadowStyle.borderBottomRightRadius, shadowStyle.borderBottomLeftRadius]
-            .some(radius => radius !== '' && radius !== '0px')
-          const hasOutline = shadowStyle.outlineStyle !== '' && shadowStyle.outlineStyle !== 'none'
-          const fixed = webkitShadowFix(shadowStyle.boxShadow, { hasOutline, rounded })
-          copy.style.setProperty('box-shadow', fixed.shadow, 'important')
-          if (fixed.outline) {
-            copy.style.setProperty('outline', fixed.outline, 'important')
-            copy.style.setProperty('outline-offset', '0px', 'important')
-          }
+        copy.style.borderColor = shadowStyle.borderColor
+        const rounded = preserveRoundedRings && [shadowStyle.borderTopLeftRadius, shadowStyle.borderTopRightRadius, shadowStyle.borderBottomRightRadius, shadowStyle.borderBottomLeftRadius]
+          .some(radius => radius !== '' && radius !== '0px')
+        const hasOutline = shadowStyle.outlineStyle !== '' && shadowStyle.outlineStyle !== 'none'
+        const fixed = webkitShadowFix(shadowStyle.boxShadow, { hasOutline, rounded })
+        copy.style.setProperty('box-shadow', fixed.shadow, 'important')
+        if (fixed.outline) {
+          copy.style.setProperty('outline', fixed.outline, 'important')
+          copy.style.setProperty('outline-offset', '0px', 'important')
         }
       }
       if (source.matches('.msg,.sidebar,.shelf')) {

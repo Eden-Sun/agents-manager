@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test'
 import { setupDom, teardownDom } from '../testing/domHarness'
 import { copyViewport, paintViewport } from './viewportCanvas'
 
-type ShadowStyleOverride = Partial<Record<'boxShadow' | 'outline' | 'outlineOffset' | 'outlineStyle' | 'borderTopLeftRadius' | 'borderTopRightRadius' | 'borderBottomRightRadius' | 'borderBottomLeftRadius', string>>
+type ShadowStyleOverride = Partial<Record<'boxShadow' | 'borderColor' | 'outline' | 'outlineOffset' | 'outlineStyle' | 'borderTopLeftRadius' | 'borderTopRightRadius' | 'borderBottomRightRadius' | 'borderBottomLeftRadius', string>>
 
 function withComputedStyleOverrides(overrides: Map<Element, ShadowStyleOverride>, run: () => void) {
   const original = window.getComputedStyle
@@ -449,22 +449,28 @@ test('WebKit copy freezes shadows before freezing offscreen boxes', () => {
   }
 })
 
-test('WebKit copy leaves focus-within shadows to the copied selector state', () => {
+test('WebKit copy freezes computed focus-within shadows with their other shadow layers', () => {
   const styles = document.createElement('style')
-  styles.textContent = '.wk-focus-parent:focus-within{box-shadow:0 0 0 2px red}'
+  styles.textContent = '.wk-focus-parent:focus-within{box-shadow:0 0 0 2px red,inset 0 1px 0 rgb(0 0 0 / 20%)}'
   document.head.append(styles)
   const host = document.createElement('section')
   host.innerHTML = '<div class="wk-focus-parent"><input></div>'
   document.body.append(host)
   const parent = host.querySelector('.wk-focus-parent')!
   host.querySelector('input')!.focus()
+  const querySelectorAll = document.querySelectorAll
+  document.querySelectorAll = ((selector: string) => selector === '.wk-focus-parent:focus-within'
+    ? [parent] as unknown as NodeListOf<Element>
+    : querySelectorAll.call(document, selector)) as typeof document.querySelectorAll
   try {
-    withComputedStyleOverrides(new Map([[parent, { boxShadow: 'rgb(255, 0, 0) 0px 0px 0px 2px' }]]), () => {
+    withComputedStyleOverrides(new Map([[parent, { boxShadow: 'rgb(255, 0, 0) 0px 0px 0px 2px, inset 0px 1px 0px 0px rgba(0, 0, 0, 0.2)', borderColor: 'rgb(47, 111, 228)' }]]), () => {
       const copy = copyViewport(new DOMRect(0, 0, 390, 844), { userAgent: 'Mozilla/5.0 AppleWebKit/605.1.15 Safari/605', platform: '', maxTouchPoints: 0 } as Navigator).html
-      assert.equal((copy.querySelector('.wk-focus-parent') as HTMLElement).style.boxShadow, 'none')
-      assert.equal((copy.querySelector('.wk-focus-parent') as HTMLElement).style.outline, '')
+      assert.equal((copy.querySelector('.wk-focus-parent') as HTMLElement).style.borderColor, 'rgb(47, 111, 228)')
+      assert.match((copy.querySelector('.wk-focus-parent') as HTMLElement).style.boxShadow, /inset 0px 1px 0px 0px rgba\(0, 0, 0, 0.2\)/)
+      assert.match((copy.querySelector('.wk-focus-parent') as HTMLElement).style.outline, /rgb\(255, 0, 0\) solid 2px/)
     })
   } finally {
+    document.querySelectorAll = querySelectorAll
     host.remove()
     styles.remove()
   }
