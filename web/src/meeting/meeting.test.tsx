@@ -20,7 +20,7 @@ import {
 import { meetingCodeMessage } from './copy'
 import enMeeting from '../i18n/en/chat-meeting'
 import type { BotVoiceCall } from '../api/types'
-import type { JoinMeetingInput, Meeting, MeetingCaption } from './types'
+import type { JoinMeetingInput, Meeting, MeetingCaption, MeetingSpeakMode } from './types'
 import type { TFn } from '../lib/i18n'
 
 let MeetingButton: typeof import('./MeetingAction').MeetingButton
@@ -118,7 +118,7 @@ test('join sheet enforces https link, clears password immediately after send, an
         briefingRequested += 1
         handleMeetingFrame({
           type: 'meeting',
-          data: { id: 'm1', bot_id: 'b1', state: 'briefing', participants: null, listen: false, speak: false, alone_until: null },
+          data: { id: 'm1', bot_id: 'b1', state: 'briefing', participants: null, listen: false, speak: 'off', alone_until: null },
         })
       },
       join: async (botId, input) => {
@@ -129,7 +129,7 @@ test('join sheet enforces https link, clears password immediately after send, an
           state: 'joining',
           participants: null,
           listen: false,
-          speak: false,
+          speak: 'off',
           alone_until: null,
           briefing: input.briefing,
         }
@@ -160,7 +160,7 @@ test('join sheet enforces https link, clears password immediately after send, an
 
   handleMeetingFrame({
     type: 'meeting',
-    data: { id: 'm1', bot_id: 'b1', state: 'ready', participants: null, listen: false, speak: false, alone_until: null, briefing: 'Project terms: Alpha' },
+    data: { id: 'm1', bot_id: 'b1', state: 'ready', participants: null, listen: false, speak: 'off', alone_until: null, briefing: 'Project terms: Alpha' },
   })
   await settle()
   const briefArea = document.querySelector<HTMLTextAreaElement>('textarea[name="meeting-briefing"]')!
@@ -193,19 +193,23 @@ test('join sheet enforces https link, clears password immediately after send, an
   assert.equal(sessionStorage.length, 0)
 })
 
-test('gates start off, flip on only after server confirmation, and reload/reconnect changes no gate', async () => {
+test('gates start off, flip on only after server confirmation, speak supports 3-way off/called/free with name and unheard captions, and reload/reconnect changes no gate', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
-  const gateCalls: { listen: boolean; speak: boolean }[] = []
+  const gateCalls: { listen: boolean; speak: MeetingSpeakMode }[] = []
   let serverMeeting: Meeting = {
     id: 'm2',
     bot_id: 'b1',
     state: 'in_meeting',
     participants: 2,
     listen: false,
-    speak: false,
+    speak: 'off',
+    name: '弱雞',
     alone_until: null,
   }
-  const serverCaps: MeetingCaption[] = [{ seq: 1, who: 'user', text: 'Hello Claude', at: new Date().toISOString() }]
+  const serverCaps: MeetingCaption[] = [
+    { seq: 1, who: 'user', text: 'Hello Claude', at: new Date().toISOString() },
+    { seq: 2, who: 'claude', text: 'Muted reply', at: new Date().toISOString(), unheard: true },
+  ]
 
   setMeetingApiForTest(
     makeFakeApi({
@@ -233,14 +237,15 @@ test('gates start off, flip on only after server confirmation, and reload/reconn
   assert.equal(document.querySelector('.vc-head button'), null, 'in-meeting header has only the bot name')
   const noActionNote = document.querySelector('[data-k="meeting-no-action-note"]')
   assert.ok(noActionNote?.textContent?.includes('會議中 Claude 不會動手做事；交代的事會列在會後清單'))
+  assert.ok(document.querySelector('.call-line.unheard')?.textContent?.includes('沒有說出來'))
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'false')
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
   assert.ok(listenBtn.textContent?.includes('已關閉'))
-  assert.ok(speakBtn.textContent?.includes('已關閉'))
+  assert.ok(speakBtn.textContent?.includes('不發言'))
 
   await click(listenBtn)
   await settle()
-  assert.deepEqual(gateCalls, [{ listen: true, speak: false }])
+  assert.deepEqual(gateCalls, [{ listen: true, speak: 'off' }])
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'false', 'must not show on before server confirms')
 
   serverMeeting = { ...serverMeeting, listen: true }
@@ -251,6 +256,29 @@ test('gates start off, flip on only after server confirmation, and reload/reconn
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'true')
   assert.ok(listenBtn.textContent?.includes('已開啟'))
 
+  await click(speakBtn)
+  await settle()
+  assert.deepEqual(gateCalls[1], { listen: true, speak: 'called' }, 'one tap from off goes to called')
+  assert.ok(document.querySelector('[data-k="meeting-speak-choices"]'), 'opens 3-way choices')
+
+  serverMeeting = { ...serverMeeting, speak: 'called' }
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: serverMeeting })
+  })
+  await settle()
+  assert.ok(speakBtn.textContent?.includes('叫「弱雞」才說'))
+  assert.ok(noActionNote?.textContent?.includes('叫「弱雞」它才會說話'))
+
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak-opt-free"]')!)
+  await settle()
+  assert.deepEqual(gateCalls[2], { listen: true, speak: 'free' }, 'one more tap reaches free')
+  serverMeeting = { ...serverMeeting, speak: 'free' }
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: serverMeeting })
+  })
+  await settle()
+  assert.ok(speakBtn.textContent?.includes('自由發言'))
+
   const callsBeforeReload = gateCalls.length
   await act(async () => {
     await syncMeetingFromServer()
@@ -258,7 +286,7 @@ test('gates start off, flip on only after server confirmation, and reload/reconn
   await settle()
   assert.equal(gateCalls.length, callsBeforeReload, 'reload/reconnect must not send gate changes')
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'true')
-  assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
+  assert.equal(speakBtn.getAttribute('aria-pressed'), 'true')
 })
 
 test('wishes card never sends without a tap, hands over with composer options, marks per-wish index, supports 稍後再處理/Escape, 2-tap discard-all, and shows 都處理完了', async () => {
@@ -297,7 +325,7 @@ test('wishes card never sends without a tap, hands over with composer options, m
         state: 'ended',
         participants: null,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
         end_reason: 'user_left',
         wishes: ['Original wish 1', 'Original wish 2'],
@@ -365,7 +393,7 @@ test('meeting_wishes_open leads user to the open wishes card and minimised bar u
     state: 'ended',
     participants: null,
     listen: false,
-    speak: false,
+    speak: 'off',
     alone_until: null,
     end_reason: 'other_joined',
     wishes: [{ id: 'wish-1', index: 0, text: 'Follow up with docs' }],
@@ -405,7 +433,7 @@ test('meeting_wishes_open leads user to the open wishes card and minimised bar u
         state: 'in_meeting',
         participants: 2,
         listen: true,
-        speak: false,
+        speak: 'off',
         alone_until: null,
       },
     })
@@ -423,7 +451,7 @@ test('meeting_wishes_open leads user to the open wishes card and minimised bar u
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'true')
   assert.equal(listenBtn.getAttribute('aria-label'), '聽取會議：已開啟')
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
-  assert.equal(speakBtn.getAttribute('aria-label'), '允許發言：已關閉')
+  assert.equal(speakBtn.getAttribute('aria-label'), '發言：不發言')
 })
 
 test('leave requires 1s hold on both sheet and minimised bar, and swallows the lift click over the ended card', async () => {
@@ -436,7 +464,7 @@ test('leave requires 1s hold on both sheet and minimised bar, and swallows the l
     state: 'ended',
     participants: null,
     listen: false,
-    speak: false,
+    speak: 'off',
     alone_until: null,
     end_reason: 'left_by_user',
     wishes: [{ id: 'wish-1', index: 0, text: 'Keep this wish' }],
@@ -464,7 +492,7 @@ test('leave requires 1s hold on both sheet and minimised bar, and swallows the l
         state: 'in_meeting',
         participants: 2,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
       },
     })
@@ -544,7 +572,7 @@ test('failed meeting with wishes shows 會議中斷 title, keeps card on handled
         state: 'failed',
         participants: null,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
         error: { code: 'connection_lost', message: '' },
         wishes: ['Save notes after reconnect'],
@@ -580,7 +608,7 @@ test('briefing loading/failed stays on form, keeps typed password/fields, allows
         briefingCalls += 1
         handleMeetingFrame({
           type: 'meeting',
-          data: { id: 'm-br', bot_id: 'b1', state: 'briefing', participants: null, listen: false, speak: false, alone_until: null },
+          data: { id: 'm-br', bot_id: 'b1', state: 'briefing', participants: null, listen: false, speak: 'off', alone_until: null },
         })
       },
       join: async () => {
@@ -616,7 +644,7 @@ test('briefing loading/failed stays on form, keeps typed password/fields, allows
         state: 'failed',
         participants: null,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
         error: { code: 'briefing_failed', message: '' },
       },
@@ -636,7 +664,7 @@ test('briefing loading/failed stays on form, keeps typed password/fields, allows
   await act(async () => {
     handleMeetingFrame({
       type: 'meeting',
-      data: { id: 'm-br', bot_id: 'b1', state: 'ready', participants: null, listen: false, speak: false, alone_until: null, briefing: 'Manual brief' },
+      data: { id: 'm-br', bot_id: 'b1', state: 'ready', participants: null, listen: false, speak: 'off', alone_until: null, briefing: 'Manual brief' },
     })
   })
   await settle()
@@ -668,7 +696,7 @@ test('retry after failure and joining again after ended without wishes open the 
         state: 'failed',
         participants: null,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
         error: { code: 'refused', message: '' },
       },
@@ -694,7 +722,7 @@ test('retry after failure and joining again after ended without wishes open the 
         state: 'ended',
         participants: null,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
         end_reason: 'left_by_user',
       },
@@ -714,7 +742,7 @@ test('retry after failure and joining again after ended without wishes open the 
 
 test('elapsed clock, alone countdown with disabled gates and bar text, gate error at status, Escape, and reload sync', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
-  const gateCalls: { listen: boolean; speak: boolean }[] = []
+  const gateCalls: { listen: boolean; speak: MeetingSpeakMode }[] = []
   let failNextGate = false
   const serverMeeting: Meeting = {
     id: 'm-live-reload',
@@ -722,7 +750,7 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
     state: 'in_meeting',
     participants: 2,
     listen: true,
-    speak: false,
+    speak: 'off',
     alone_until: null,
   }
   const serverCaps: MeetingCaption[] = [
@@ -755,7 +783,7 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
   await act(async () => {
     handleMeetingFrame({
       type: 'meeting',
-      data: { ...serverMeeting, participants: 1, listen: false, speak: false, alone_until: aloneUntil },
+      data: { ...serverMeeting, participants: 1, listen: false, speak: 'off', alone_until: aloneUntil },
     })
   })
   await settle()
@@ -773,7 +801,7 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
   await act(async () => {
     handleMeetingFrame({
       type: 'meeting',
-      data: { ...serverMeeting, participants: 2, listen: false, speak: false, alone_until: null },
+      data: { ...serverMeeting, participants: 2, listen: false, speak: 'off', alone_until: null },
     })
   })
   await settle()
@@ -826,7 +854,7 @@ test('retry after refused join preserves link and edited briefing without new br
         state: 'joining',
         participants: null,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
         briefing: input.briefing,
       }),
@@ -844,7 +872,7 @@ test('retry after refused join preserves link and edited briefing without new br
         state: 'failed',
         participants: null,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
         error: { code: 'refused', message: '' },
       },
@@ -892,7 +920,7 @@ test('send succeeds but mark fails with meeting_cleanup shows 無法儲存 and r
         state: 'ended',
         participants: null,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
         end_reason: 'left_by_user',
         wishes: ['Already handled before reload', 'Send now'],

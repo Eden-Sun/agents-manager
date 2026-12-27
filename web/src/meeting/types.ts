@@ -1,4 +1,7 @@
 export type MeetingState = 'briefing' | 'ready' | 'joining' | 'in_meeting' | 'leaving' | 'ended' | 'failed'
+export type MeetingSpeakMode = 'off' | 'called' | 'free'
+
+export const DEFAULT_MEETING_NAME = '弱雞'
 
 export interface MeetingError {
   code: string
@@ -17,7 +20,8 @@ export interface Meeting {
   state: MeetingState
   participants: number | null
   listen: boolean
-  speak: boolean
+  speak: MeetingSpeakMode
+  name?: string
   alone_until: string | null
   briefing?: string
   wishes?: MeetingWish[]
@@ -31,6 +35,7 @@ export interface MeetingCaption {
   who: 'user' | 'claude'
   text: string
   at: string
+  unheard?: boolean
 }
 
 export interface JoinMeetingInput {
@@ -45,6 +50,17 @@ function isRec(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null
 }
 
+export function normalizeSpeakMode(raw: unknown): MeetingSpeakMode {
+  if (raw === 'off' || raw === 'called' || raw === 'free') return raw
+  if (raw === true) return 'free'
+  return 'off'
+}
+
+export function meetingAssistantName(meeting: Pick<Meeting, 'name'> | null | undefined): string {
+  const n = meeting?.name?.trim()
+  return n ? n : DEFAULT_MEETING_NAME
+}
+
 export function normalizeMeeting(raw: unknown): Meeting | null {
   if (!isRec(raw)) return null
   const id = typeof raw.id === 'string' ? raw.id : ''
@@ -53,7 +69,8 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   if (!id || !botId || !state) return null
   const participants = typeof raw.participants === 'number' && Number.isFinite(raw.participants) ? raw.participants : null
   const listen = raw.listen === true
-  const speak = raw.speak === true
+  const speak = normalizeSpeakMode(raw.speak)
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : undefined
   const aloneUntil = typeof raw.alone_until === 'string' && raw.alone_until ? raw.alone_until : null
   const briefing = typeof raw.briefing === 'string' ? raw.briefing : undefined
   const endReason =
@@ -106,6 +123,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     participants,
     listen,
     speak,
+    ...(name !== undefined ? { name } : {}),
     alone_until: aloneUntil,
     ...(briefing !== undefined ? { briefing } : {}),
     ...(wishes !== undefined ? { wishes } : {}),
@@ -121,8 +139,9 @@ export function normalizeCaption(raw: unknown): MeetingCaption | null {
   const who = raw.who === 'user' || raw.who === 'claude' ? raw.who : null
   const text = typeof raw.text === 'string' ? raw.text : ''
   const at = typeof raw.at === 'string' ? raw.at : new Date().toISOString()
+  const unheard = raw.unheard === true
   if (seq === null || who === null || !text) return null
-  return { seq, who, text, at }
+  return unheard ? { seq, who, text, at, unheard: true } : { seq, who, text, at }
 }
 
 export function isMeetingLive(state: MeetingState | null | undefined): boolean {

@@ -6,9 +6,23 @@ import { CallTalkLines } from '../components/CallTalkLines'
 import { formatCallClock } from '../components/voiceCallCopy'
 import type { CallTalkLine } from '../lib/callTalk'
 import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel } from './copy'
-import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, MINIMIZE_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
-import { leaveMeetingAction, minimizeMeetingSheet, toggleMeetingGate, useMeetingStore } from './store'
-import type { Meeting, MeetingCaption } from './types'
+import {
+  LEAVE_ICON,
+  LISTEN_OFF_ICON,
+  LISTEN_ON_ICON,
+  MINIMIZE_ICON,
+  SPEAK_CALLED_ICON,
+  SPEAK_OFF_ICON,
+  SPEAK_ON_ICON,
+} from './icons'
+import {
+  leaveMeetingAction,
+  minimizeMeetingSheet,
+  setMeetingSpeakMode,
+  toggleMeetingListen,
+  useMeetingStore,
+} from './store'
+import { meetingAssistantName, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
 
 function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
   return captions.map((c) => ({
@@ -16,36 +30,54 @@ function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
     who: c.who,
     text: c.text,
     at: c.at,
+    ...(c.unheard ? { unheard: true } : {}),
   }))
 }
 
-type SpeakGateMode = 'off' | 'on'
-
 function SpeakGateButton({
   mode,
+  assistantName,
   pending,
   disabled,
-  onToggle,
+  pickerOpen,
+  onPress,
 }: {
-  mode: SpeakGateMode
+  mode: MeetingSpeakMode
+  assistantName: string
   pending: boolean
   disabled: boolean
-  onToggle: () => void
+  pickerOpen: boolean
+  onPress: () => void
 }) {
   const t = useT()
-  const on = mode === 'on'
+  const icon = mode === 'free' ? SPEAK_ON_ICON : mode === 'called' ? SPEAK_CALLED_ICON : SPEAK_OFF_ICON
+  const stateText = pending
+    ? t('切換中…')
+    : mode === 'called'
+      ? t('叫「{name}」才說', { name: assistantName })
+      : mode === 'free'
+        ? t('自由發言')
+        : t('不發言')
+  const ariaLabel =
+    mode === 'called'
+      ? t('發言：叫「{name}」才說', { name: assistantName })
+      : mode === 'free'
+        ? t('發言：自由發言')
+        : t('發言：不發言')
   return (
     <button
       type="button"
-      className={`vc-ctrl-btn mtg-gate-btn${on ? ' on' : ''}`}
+      className={`vc-ctrl-btn mtg-gate-btn mtg-speak-btn mode-${mode}`}
       data-k="meeting-speak"
-      aria-pressed={on}
+      aria-pressed={mode !== 'off'}
+      aria-expanded={pickerOpen}
+      aria-label={ariaLabel}
       disabled={disabled || pending}
-      onClick={onToggle}
+      onClick={onPress}
     >
-      {on ? SPEAK_ON_ICON : SPEAK_OFF_ICON}
+      {icon}
       <span className="mtg-gate-title">{t('發言')}</span>
-      <span className="mtg-gate-state">{pending ? t('切換中…') : on ? t('已開啟') : t('已關閉')}</span>
+      <span className="mtg-gate-state">{stateText}</span>
     </button>
   )
 }
@@ -58,6 +90,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const statusError = useMeetingStore((s) => s.statusError)
   const busy = useMeetingStore((s) => s.busy)
   const [now, setNow] = useState(() => Date.now())
+  const [speakPickerOpen, setSpeakPickerOpen] = useState(false)
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 500)
@@ -76,9 +109,10 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
   const inMeeting = meeting.state === 'in_meeting'
   const listenOn = meeting.listen === true
-  const speakOn = meeting.speak === true
+  const speakMode: MeetingSpeakMode = meeting.speak
+  const assistantName = meetingAssistantName(meeting)
   const listenPending = pendingGate?.listen !== undefined && pendingGate.listen !== listenOn
-  const speakPending = pendingGate?.speak !== undefined && pendingGate.speak !== speakOn
+  const speakPending = pendingGate?.speak !== undefined && pendingGate.speak !== speakMode
   const aloneClock = formatAloneCountdown(meeting.alone_until, now)
   const alone = Boolean(aloneClock)
   const elapsed = startedAt !== null ? formatCallClock(Math.max(0, now - startedAt)) : null
@@ -89,7 +123,24 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
     if (!leaveDisabled) void leaveMeetingAction()
   })
 
-  const speakMode: SpeakGateMode = speakOn ? 'on' : 'off'
+  const showSpeakPicker = speakPickerOpen && inMeeting && !alone
+
+  const onSpeakButtonPress = () => {
+    if (speakMode === 'off') {
+      setSpeakPickerOpen(true)
+      void setMeetingSpeakMode('called')
+    } else {
+      setSpeakPickerOpen(false)
+      void setMeetingSpeakMode('off')
+    }
+  }
+
+  const chooseSpeakMode = (next: MeetingSpeakMode) => {
+    setSpeakPickerOpen(false)
+    if (next !== speakMode) {
+      void setMeetingSpeakMode(next)
+    }
+  }
 
   return (
     <div className="mtg-active">
@@ -112,6 +163,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
       <p className="mtg-no-action-note" data-k="meeting-no-action-note">
         {t('會議中 Claude 不會動手做事；交代的事會列在會後清單')}
+        {speakMode === 'called' ? ` · ${t('叫「{name}」它才會說話', { name: assistantName })}` : ''}
       </p>
 
       <div className="mtg-bottom">
@@ -144,6 +196,41 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             </span>
           ) : null}
         </div>
+
+        {showSpeakPicker ? (
+          <div className="mtg-speak-choices" role="group" aria-label={t('發言模式')} data-k="meeting-speak-choices">
+            <button
+              type="button"
+              className={`btn mtg-speak-opt mode-off${speakMode === 'off' ? ' active' : ''}`}
+              data-k="meeting-speak-opt-off"
+              aria-pressed={speakMode === 'off'}
+              disabled={speakPending}
+              onClick={() => chooseSpeakMode('off')}
+            >
+              {t('不發言')}
+            </button>
+            <button
+              type="button"
+              className={`btn mtg-speak-opt mode-called${speakMode === 'called' ? ' active' : ''}`}
+              data-k="meeting-speak-opt-called"
+              aria-pressed={speakMode === 'called'}
+              disabled={speakPending}
+              onClick={() => chooseSpeakMode('called')}
+            >
+              {t('叫名字才說')}
+            </button>
+            <button
+              type="button"
+              className={`btn mtg-speak-opt mode-free${speakMode === 'free' ? ' active' : ''}`}
+              data-k="meeting-speak-opt-free"
+              aria-pressed={speakMode === 'free'}
+              disabled={speakPending}
+              onClick={() => chooseSpeakMode('free')}
+            >
+              {t('自由發言')}
+            </button>
+          </div>
+        ) : null}
 
         <div className="mtg-controls">
           <button
@@ -183,7 +270,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             data-k="meeting-listen"
             aria-pressed={listenOn}
             disabled={!inMeeting || alone || listenPending}
-            onClick={() => void toggleMeetingGate('listen')}
+            onClick={() => void toggleMeetingListen()}
           >
             {listenOn ? LISTEN_ON_ICON : LISTEN_OFF_ICON}
             <span className="mtg-gate-title">{t('聽取')}</span>
@@ -192,9 +279,11 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
           <SpeakGateButton
             mode={speakMode}
+            assistantName={assistantName}
             pending={speakPending}
             disabled={!inMeeting || alone}
-            onToggle={() => void toggleMeetingGate('speak')}
+            pickerOpen={showSpeakPicker}
+            onPress={onSpeakButtonPress}
           />
         </div>
       </div>

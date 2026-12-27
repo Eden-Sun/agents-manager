@@ -1,6 +1,14 @@
 import { ApiError } from '../api/types'
 import type { MeetingApiClient } from './api'
-import { normalizeCaption, normalizeMeeting, type JoinMeetingInput, type Meeting, type MeetingCaption, type MeetingWish } from './types'
+import {
+  DEFAULT_MEETING_NAME,
+  normalizeCaption,
+  normalizeMeeting,
+  type JoinMeetingInput,
+  type Meeting,
+  type MeetingCaption,
+  type MeetingWish,
+} from './types'
 
 type MeetingListener = (frame: { type: 'meeting'; data: Meeting } | { type: 'meeting_caption'; data: MeetingCaption }) => void
 
@@ -88,7 +96,8 @@ export const mockMeetingClient: MeetingApiClient = {
       state: 'briefing',
       participants: null,
       listen: false,
-      speak: false,
+      speak: 'off',
+      name: DEFAULT_MEETING_NAME,
       alone_until: null,
       wishes_handled: [],
     })
@@ -119,7 +128,8 @@ export const mockMeetingClient: MeetingApiClient = {
       state: 'joining',
       participants: null,
       listen: false,
-      speak: false,
+      speak: 'off',
+      name: DEFAULT_MEETING_NAME,
       alone_until: null,
       briefing: input.briefing,
       wishes_handled: [],
@@ -132,7 +142,7 @@ export const mockMeetingClient: MeetingApiClient = {
         state: 'in_meeting',
         participants: 2,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
       })
       later(() => {
@@ -168,7 +178,7 @@ export const mockMeetingClient: MeetingApiClient = {
     if (!current) return null
     clearTimers()
     const id = current.id
-    const leaving: Meeting = { ...current, state: 'leaving', listen: false, speak: false, alone_until: null }
+    const leaving: Meeting = { ...current, state: 'leaving', listen: false, speak: 'off', alone_until: null }
     emitMeeting(leaving)
     later(() => {
       if (!current || current.id !== id) return
@@ -177,7 +187,7 @@ export const mockMeetingClient: MeetingApiClient = {
         state: 'ended',
         participants: null,
         listen: false,
-        speak: false,
+        speak: 'off',
         alone_until: null,
         end_reason: 'left_by_user',
         wishes: MOCK_WISHES.map((w) => ({ ...w })),

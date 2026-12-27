@@ -1,12 +1,12 @@
 import { MOCK_MODE, rawTransport } from '../api'
 import { mockMeetingClient } from './mock'
-import { normalizeCaption, normalizeMeeting, type JoinMeetingInput, type Meeting, type MeetingCaption } from './types'
+import { normalizeCaption, normalizeMeeting, type JoinMeetingInput, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
 
 export interface MeetingApiClient {
   requestBriefing: (botId: string) => Promise<void>
   join: (botId: string, input: JoinMeetingInput) => Promise<Meeting | null>
   get: () => Promise<Meeting | null>
-  setGates: (listen: boolean, speak: boolean) => Promise<Meeting | null>
+  setGates: (listen: boolean, speak: MeetingSpeakMode) => Promise<Meeting | null>
   leave: () => Promise<Meeting | null>
   captions: (after: number) => Promise<MeetingCaption[]>
   markWishesHandled: (id: string, index?: number) => Promise<Meeting | null>

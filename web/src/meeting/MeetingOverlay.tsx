@@ -7,7 +7,7 @@ import { useStore } from '../store/store'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { formatCallClock } from '../components/voiceCallCopy'
 import { formatAloneCountdown, meetingStateLabel } from './copy'
-import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
+import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_CALLED_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { MeetingActiveView } from './MeetingActiveView'
 import { MeetingJoinSheet } from './MeetingJoinSheet'
 import { MeetingWishesCard } from './MeetingWishesCard'
@@ -17,10 +17,11 @@ import {
   openMeetingSetup,
   openMeetingSheet,
   resetMeetingStoreForTest,
-  toggleMeetingGate,
+  toggleMeetingListen,
+  toggleMeetingSpeakDefault,
   useMeetingStore,
 } from './store'
-import { isMeetingLive, openWishesCount, type Meeting, type MeetingCaption } from './types'
+import { isMeetingLive, meetingAssistantName, openWishesCount, type Meeting, type MeetingCaption } from './types'
 import './meeting.css'
 
 declare global {
@@ -102,6 +103,7 @@ export function MeetingOverlay() {
   const aloneClock = live && meeting ? formatAloneCountdown(meeting.alone_until, now) : null
   const alone = Boolean(aloneClock)
   const elapsed = live && startedAt !== null ? formatCallClock(Math.max(0, now - startedAt)) : null
+  const assistantName = meetingAssistantName(meeting)
 
   if (!live && openWishes === 0 && !sheetOpen) return null
 
@@ -159,20 +161,26 @@ export function MeetingOverlay() {
               aria-pressed={meeting.listen}
               aria-label={meeting.listen ? t('聽取會議：已開啟') : t('聽取會議：已關閉')}
               disabled={meeting.state !== 'in_meeting' || alone || (pendingGate?.listen !== undefined && pendingGate.listen !== meeting.listen)}
-              onClick={() => void toggleMeetingGate('listen')}
+              onClick={() => void toggleMeetingListen()}
             >
               {meeting.listen ? LISTEN_ON_ICON : LISTEN_OFF_ICON}
             </button>
             <button
               type="button"
-              className={`mtg-bar-icon-btn gate${meeting.speak ? ' on' : ''}`}
+              className={`mtg-bar-icon-btn gate mtg-bar-speak mode-${meeting.speak}`}
               data-k="meeting-bar-speak"
-              aria-pressed={meeting.speak}
-              aria-label={meeting.speak ? t('允許發言：已開啟') : t('允許發言：已關閉')}
+              aria-pressed={meeting.speak !== 'off'}
+              aria-label={
+                meeting.speak === 'called'
+                  ? t('發言：叫「{name}」才說', { name: assistantName })
+                  : meeting.speak === 'free'
+                    ? t('發言：自由發言')
+                    : t('發言：不發言')
+              }
               disabled={meeting.state !== 'in_meeting' || alone || (pendingGate?.speak !== undefined && pendingGate.speak !== meeting.speak)}
-              onClick={() => void toggleMeetingGate('speak')}
+              onClick={() => void toggleMeetingSpeakDefault()}
             >
-              {meeting.speak ? SPEAK_ON_ICON : SPEAK_OFF_ICON}
+              {meeting.speak === 'free' ? SPEAK_ON_ICON : meeting.speak === 'called' ? SPEAK_CALLED_ICON : SPEAK_OFF_ICON}
             </button>
           </div>
         </div>,

@@ -12,6 +12,7 @@ import {
   type JoinMeetingInput,
   type Meeting,
   type MeetingCaption,
+  type MeetingSpeakMode,
 } from './types'
 
 export interface MeetingStoreError {
@@ -36,7 +37,7 @@ export interface MeetingStoreState {
   setupBotId: string | null
   setupBotName: string | null
   retryDraft: MeetingRetryDraft | null
-  pendingGate: { listen?: boolean; speak?: boolean } | null
+  pendingGate: { listen?: boolean; speak?: MeetingSpeakMode } | null
   busy: boolean
   sentWishIds: Record<string, true>
   sendingWishId: string | null
@@ -218,7 +219,7 @@ function triggerBriefingRequest(botId: string): void {
               state: 'failed',
               participants: null,
               listen: false,
-              speak: false,
+              speak: 'off',
               alone_until: null,
               briefing: s.meeting?.briefing ?? '',
               error: { code: err.code, message: err.message },
@@ -262,7 +263,7 @@ export function retryMeetingBriefing(botId: string): void {
       state: 'briefing',
       participants: null,
       listen: false,
-      speak: false,
+      speak: 'off',
       alone_until: null,
       briefing: s.meeting?.briefing ?? '',
       error: null,
@@ -313,12 +314,10 @@ export async function joinMeetingAction(botId: string, input: JoinMeetingInput):
   }
 }
 
-export async function toggleMeetingGate(which: 'listen' | 'speak'): Promise<void> {
+export async function setMeetingGates(nextListen: boolean, nextSpeak: MeetingSpeakMode): Promise<void> {
   const cur = useMeetingStore.getState()
   const m = cur.meeting
   if (!m || m.state !== 'in_meeting' || m.alone_until) return
-  const nextListen = which === 'listen' ? !m.listen : m.listen
-  const nextSpeak = which === 'speak' ? !m.speak : m.speak
   useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localError: null, statusError: null })
   try {
     const updated = await getMeetingApi().setGates(nextListen, nextSpeak)
@@ -326,6 +325,25 @@ export async function toggleMeetingGate(which: 'listen' | 'speak'): Promise<void
   } catch (e) {
     useMeetingStore.setState({ pendingGate: null, statusError: errorOf(e, 'meeting_state') })
   }
+}
+
+export async function toggleMeetingListen(): Promise<void> {
+  const m = useMeetingStore.getState().meeting
+  if (!m || m.state !== 'in_meeting' || m.alone_until) return
+  await setMeetingGates(!m.listen, m.speak)
+}
+
+export async function setMeetingSpeakMode(mode: MeetingSpeakMode): Promise<void> {
+  const m = useMeetingStore.getState().meeting
+  if (!m || m.state !== 'in_meeting' || m.alone_until) return
+  await setMeetingGates(m.listen, mode)
+}
+
+export async function toggleMeetingSpeakDefault(): Promise<void> {
+  const m = useMeetingStore.getState().meeting
+  if (!m || m.state !== 'in_meeting' || m.alone_until) return
+  const next: MeetingSpeakMode = m.speak === 'off' ? 'called' : 'off'
+  await setMeetingGates(m.listen, next)
 }
 
 export async function leaveMeetingAction(): Promise<boolean> {
