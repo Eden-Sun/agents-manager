@@ -1,5 +1,6 @@
 import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { act, click, fakeApi, keydown, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { resetMicLockForTest, useMicLock } from '../lib/micLock'
@@ -873,4 +874,16 @@ test('Mac 原本的麥克風換不回去時，結束畫面用一句話告訴使�
     await unmountAll()
     resetVoiceCallForTest()
   }
+})
+
+test('大頁面對話框吃滿 talk zone（CSS）：call-lines 在通話頁不被 420px 上限截斷，30 分鐘通知文字貼著圖示', () => {
+  const css = readFileSync(new URL('./voiceCall.css', import.meta.url), 'utf8')
+  const talkIdx = css.indexOf('.vc-talk-zone > .call-lines {')
+  assert.ok(talkIdx >= 0, 'talk zone 的 call-lines 規則在')
+  const talkRule = css.slice(talkIdx, css.indexOf('}', talkIdx))
+  assert.match(talkRule, /max-height:\s*none/, '對話框不被 max-height 截斷，填滿剩餘高度')
+  const warnIdx = css.indexOf('.vc-banner.warn {')
+  assert.ok(warnIdx >= 0, 'warn 通知規則在')
+  const warnRule = css.slice(warnIdx, css.indexOf('}', warnIdx))
+  assert.match(warnRule, /justify-content:\s*flex-start/, '30 分鐘通知文字在圖示旁，不靠右')
 })

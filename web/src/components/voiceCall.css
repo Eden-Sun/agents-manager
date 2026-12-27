@@ -242,6 +242,7 @@
 .vc-talk-zone > .call-lines {
   flex: 1 1 0;
   min-height: 120px;
+  max-height: none;
   width: 100%;
   box-sizing: border-box;
   padding: 8px 10px;
@@ -327,6 +328,7 @@
 }
 
 .vc-banner.warn {
+  justify-content: flex-start;
   background: color-mix(in srgb, var(--warn, #d97706) 14%, transparent);
   border: 1px solid var(--warn, #d97706);
   color: var(--text);
