@@ -8,8 +8,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meetingguest/limits"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
@@ -24,11 +26,13 @@ const (
 )
 
 var (
-	ErrBusy        = errors.New("meeting_busy")
-	ErrInvalid     = errors.New("invalid_meeting")
-	ErrUnsupported = errors.New("meeting_unsupported")
-	ErrState       = errors.New("meeting_state")
-	ErrCleanup     = errors.New("meeting_cleanup")
+	ErrWishesOpen   = errors.New("meeting_wishes_open")
+	ErrBriefingLong = errors.New("briefing_too_long")
+	ErrBusy         = errors.New("meeting_busy")
+	ErrInvalid      = errors.New("invalid_meeting")
+	ErrUnsupported  = errors.New("meeting_unsupported")
+	ErrState        = errors.New("meeting_state")
+	ErrCleanup      = errors.New("meeting_cleanup")
 )
 
 type Problem struct {
@@ -45,7 +49,7 @@ type Meeting struct {
 	Speak        bool       `json:"speak"`
 	EndsAt       *time.Time `json:"ends_at"`
 	Briefing     string     `json:"briefing,omitempty"`
-	Wishes       string     `json:"wishes,omitempty"`
+	Wishes       []string   `json:"wishes,omitempty"`
 	Error        *Problem   `json:"error,omitempty"`
 }
 
@@ -107,19 +111,25 @@ func (s *Service) Captions(after uint64) []Caption {
 	return append([]Caption{}, list[i:]...)
 }
 
-func (s *Service) available() bool {
+func (s *Service) unavailable() error {
 	if s.closed {
-		return false
+		return ErrBusy
+	}
+	r := s.current
+	if r != nil && len(r.view.Wishes) > 0 {
+		return ErrWishesOpen
 	}
 	if s.retryDone != nil {
 		select {
 		case <-s.retryDone:
 		default:
-			return false
+			return ErrBusy
 		}
 	}
-	r := s.current
-	return r == nil || r.view.State == Ready || ((r.view.State == Ended || r.view.State == Failed) && r.view.Wishes == "")
+	if r == nil || r.view.State == Ready || r.view.State == Ended || r.view.State == Failed {
+		return nil
+	}
+	return ErrBusy
 }
 
 func (s *Service) begin(bot, state string) *session {
@@ -129,18 +139,14 @@ func (s *Service) begin(bot, state string) *session {
 	return r
 }
 
-func validBrief(text string) bool {
-	return len(text) <= 32000 && strings.TrimSpace(text) != "" && len(strings.Fields(text)) <= 1500
-}
-
 func (s *Service) Prepare(ctx context.Context, bot string) (Meeting, error) {
 	if !s.cfg.Eligible(ctx, bot) {
 		return Meeting{}, ErrUnsupported
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.available() {
-		return Meeting{}, ErrBusy
+	if err := s.unavailable(); err != nil {
+		return Meeting{}, err
 	}
 	r := s.begin(bot, Briefing)
 	s.publish(r)
@@ -156,11 +162,14 @@ func (s *Service) Prepare(ctx context.Context, bot string) (Meeting, error) {
 			switch {
 			case r.ctx.Err() != nil:
 				r.view.State = Ended
-			case p != nil || err != nil || !validBrief(text):
+			case p != nil || err != nil || strings.TrimSpace(text) == "":
 				r.view.State = Failed
 				r.view.Error = &Problem{"briefing_failed", "無法準備會議摘要 / Briefing unavailable"}
 			default:
 				r.view.State = Ready
+				if chars := []rune(text); len(chars) > limits.MaxBriefingRunes {
+					text = string(chars[:limits.MaxBriefingRunes])
+				}
 				r.view.Briefing = text
 			}
 			s.publish(r)
@@ -180,9 +189,12 @@ func (s *Service) Start(ctx context.Context, bot, link, password, brief string, 
 	if minutes == 0 {
 		minutes = 30
 	}
+	if utf8.RuneCountInString(brief) > limits.MaxBriefingRunes {
+		return Meeting{}, ErrBriefingLong
+	}
 	c := credentials{link, password}
 	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(link, " \r\n\t\\") || !validBrief(brief) || c.contains(brief) || minutes < 5 || minutes > 120 {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(link, " \r\n\t\\") || strings.TrimSpace(brief) == "" || c.contains(brief) || minutes < 5 || minutes > 120 {
 		return Meeting{}, ErrInvalid
 	}
 	if !s.cfg.Eligible(ctx, bot) {
@@ -190,8 +202,8 @@ func (s *Service) Start(ctx context.Context, bot, link, password, brief string, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.available() {
-		return Meeting{}, ErrBusy
+	if err := s.unavailable(); err != nil {
+		return Meeting{}, err
 	}
 	slot, ok := s.cfg.Calls.ReserveMeeting()
 	if !ok {
@@ -277,10 +289,10 @@ func (s *Service) Handled(id string) (Meeting, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.current
-	if r == nil || r.view.ID != id || r.view.Wishes == "" {
+	if r == nil || r.view.ID != id || len(r.view.Wishes) == 0 {
 		return Meeting{}, ErrState
 	}
-	r.view.Wishes = ""
+	r.view.Wishes = nil
 	s.publish(r)
 	return r.view, nil
 }

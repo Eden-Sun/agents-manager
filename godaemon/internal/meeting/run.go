@@ -2,9 +2,11 @@ package meeting
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
@@ -171,8 +173,26 @@ func (s *Service) pipe(r *session, from, to Audio, listen bool) {
 }
 
 func spokenLeave(text string) bool {
-	switch strings.ToLower(strings.Join(strings.Fields(strings.TrimRight(strings.TrimSpace(text), ".!。！")), " ")) {
-	case "離開會議", "請離開會議", "claude，離開會議", "leave the meeting", "please leave the meeting", "claude, leave the meeting":
+	normalized := strings.Map(func(ch rune) rune {
+		if unicode.IsSpace(ch) || unicode.IsPunct(ch) {
+			return -1
+		}
+		switch ch {
+		case '离':
+			return '離'
+		case '开':
+			return '開'
+		case '会':
+			return '會'
+		case '议':
+			return '議'
+		case '请':
+			return '請'
+		}
+		return unicode.ToLower(ch)
+	}, text)
+	switch strings.TrimPrefix(normalized, "claude") {
+	case "離開會議", "請離開會議", "請離開", "可以離開了", "leavethemeeting", "pleaseleavethemeeting":
 		return true
 	}
 	return false
@@ -218,7 +238,7 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 	ctx := context.Background()
 	id := r.view.ID
 	clean := true
-	var wishes string
+	var wishes []string
 	if recorded {
 		r.gateMu.Lock()
 		if joined {
@@ -252,23 +272,23 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 		defer s.mu.Unlock()
 		if r := s.current; r != nil && r.view.ID == id {
 			r.captions = nil
-			if r.view.Wishes != "" {
-				r.view.Wishes = ""
+			if len(r.view.Wishes) > 0 {
+				r.view.Wishes = nil
 				s.publish(r)
 			}
 		}
 	})
 }
 
-func (s *Service) collect(c credentials) string {
+func (s *Service) collect(c credentials) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	result := make(chan string, 1)
+	result := make(chan []string, 1)
 	go func() {
 		defer close(result)
 		defer func() { recover() }()
 		text, err := s.cfg.Guest.Wishes(ctx)
-		if err == nil && !c.contains(text) {
+		if err == nil && !slices.ContainsFunc(text, c.contains) {
 			result <- text
 		}
 	}()
@@ -276,6 +296,6 @@ func (s *Service) collect(c credentials) string {
 	case text := <-result:
 		return text
 	case <-ctx.Done():
-		return ""
+		return nil
 	}
 }

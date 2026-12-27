@@ -64,12 +64,18 @@ func TestMeetingHTTP(t *testing.T) {
 			t.Fatal("caption missing")
 		}
 		do("GET", "/api/meeting/captions?after=bad", "", 400)
-		f.wishes = secret
+		f.wishes = []string{secret}
 		do("POST", "/api/meeting/leave", "", 200)
 		do("GET", "/api/meeting", "", 200)
 		do("POST", path, body, 202)
-		f.wishes = "later"
+		f.wishes = []string{"later", "next"}
 		do("POST", "/api/meeting/leave", "", 200)
+		if !strings.Contains(do("GET", "/api/meeting", "", 200), `"wishes":["later","next"]`) {
+			t.Fatal("wishes list")
+		}
+		if !strings.Contains(do("POST", path, body, 409), "meeting_wishes_open") {
+			t.Fatal("missing open wishes reason")
+		}
 		do("POST", "/api/meeting/wishes/handled", `{"id":"`+s.Current().ID+`"}`, 200)
 	})
 }

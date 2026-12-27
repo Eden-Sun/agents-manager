@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -46,15 +47,16 @@ type fake struct {
 	joinErr, stopErr error
 	gates            [2]bool
 	left, stopped    string
-	wishes           string
+	wishes           []string
+	brief            string
 	wait             chan struct{}
 	events           []string
 }
 
-func (f *fake) Briefing(context.Context, string) (string, error)             { return "terms", nil }
+func (f *fake) Briefing(context.Context, string) (string, error)             { return f.brief, nil }
 func (f *fake) Start(context.Context, string, string, string) (Audio, error) { return f.guest, nil }
 func (f *fake) Captions() <-chan Caption                                     { return f.captions }
-func (f *fake) Wishes(context.Context) (string, error) {
+func (f *fake) Wishes(context.Context) ([]string, error) {
 	if f.wait != nil {
 		<-f.wait
 	}
@@ -73,7 +75,7 @@ func (f *fake) Participants(context.Context) (int, error) {
 func (f *fake) Leave(_ context.Context, id string) error { f.left = id; return nil }
 func setup(t *testing.T) (*Service, *fake) {
 	t.Helper()
-	f := &fake{fakeAudio: audio(), guest: audio(), captions: make(chan Caption)}
+	f := &fake{brief: "terms", fakeAudio: audio(), guest: audio(), captions: make(chan Caption)}
 	f.count.Store(2)
 	s, err := New(t.Context(), Config{Host: "home", RecoverGuest: func(context.Context) bool { return true }, Guest: f, Joiner: f, Calls: &voicecall.Service{}, Dir: t.TempDir(), Eligible: func(_ context.Context, id string) bool { return id == "bot" }, Emit: func(_ context.Context, kind string, v any) error {
 		data, err := json.Marshal(v)
@@ -147,17 +149,17 @@ func TestGatesAndLeave(t *testing.T) {
 		if s.Current().State != InMeeting || len(s.Captions(1)) != 1 {
 			t.Fatal(s.Current())
 		}
-		f.wishes = "ask later"
+		f.wishes = []string{"ask later", "second"}
 		f.captions <- Caption{Who: "user", Text: "Please leave the meeting!"}
 		synctest.Wait()
 		v := s.Current()
-		if v.State != Ended || v.Wishes != f.wishes || v.Speak || f.left != v.ID || f.stopped != v.ID || f.gates != [2]bool{} {
+		if v.State != Ended || !slices.Equal(v.Wishes, f.wishes) || v.Speak || f.left != v.ID || f.stopped != v.ID || f.gates != [2]bool{} {
 			t.Fatal(v)
 		}
 		if _, err := s.Handled("other"); err == nil {
 			t.Fatal("wrong id")
 		}
-		if _, err := s.Handled(v.ID); err != nil || s.Current().Wishes != "" {
+		if _, err := s.Handled(v.ID); err != nil || len(s.Current().Wishes) != 0 {
 			t.Fatal(err)
 		}
 	})
@@ -286,14 +288,14 @@ func TestWishesExpire(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := setup(t)
 		start(t, s)
-		f.wishes = "pending"
+		f.wishes = []string{"pending"}
 		s.Leave()
 		synctest.Wait()
-		if _, err := s.Prepare(t.Context(), "bot"); err != ErrBusy {
+		if _, err := s.Prepare(t.Context(), "bot"); err != ErrWishesOpen {
 			t.Fatal("pending wishes lost")
 		}
 		advance(24 * time.Hour)
-		if s.Current().Wishes != "" {
+		if len(s.Current().Wishes) != 0 {
 			t.Fatal("expired wishes")
 		}
 	})
@@ -325,4 +327,37 @@ func TestFinishRetriesWithoutRestart(t *testing.T) {
 		s.Leave()
 		synctest.Wait()
 	})
+}
+
+func TestBriefingCharacters(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := setup(t)
+		for _, text := range []string{strings.Repeat("term ", 1520), strings.Repeat("字", 16001)} {
+			f.brief = text
+			if _, err := s.Prepare(t.Context(), "bot"); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			want := []rune(text)
+			if s.Current().Briefing != string(want[:min(16000, len(want))]) {
+				t.Fatal("incorrect briefing")
+			}
+		}
+		if _, err := s.Start(t.Context(), "bot", testLink, marker, f.brief, 30); err != ErrBriefingLong {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestWholeLeavePhrases(t *testing.T) {
+	for _, text := range []string{"Claude 請離開", "Claude、請離開會議。", "請離開", "Claude可以離開了", "Claude，请离开会议！", "请离开", "可以离开了", "Claude, please leave the meeting!"} {
+		if !spokenLeave(text) {
+			t.Errorf("missed %q", text)
+		}
+	}
+	for _, text := range []string{"他請離開會議的人等一下", "不要請離開", "She said leave the meeting", "Claude，請離開會議後再回來"} {
+		if spokenLeave(text) {
+			t.Errorf("accepted %q", text)
+		}
+	}
 }

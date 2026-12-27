@@ -26,7 +26,7 @@ type Guest interface {
 	Briefing(ctx context.Context, botID string) (string, error)
 	Start(ctx context.Context, meetingID, botID, briefing string) (Audio, error)
 	Captions() <-chan Caption
-	Wishes(ctx context.Context) (string, error)
+	Wishes(ctx context.Context) ([]string, error)
 	Stop(ctx context.Context, meetingID string) error
 }
 

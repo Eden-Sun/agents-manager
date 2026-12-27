@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meetingguest/limits"
 )
 
 const (
@@ -12,7 +14,7 @@ const (
 	readyPrompt  = "Reply only: ready."
 	probePrompt  = "Reply only: ok."
 
-	MaxBriefingRunes = 16000
+	MaxBriefingRunes = limits.MaxBriefingRunes
 	maxWishes        = 50
 	maxWishRunes     = 1000
 

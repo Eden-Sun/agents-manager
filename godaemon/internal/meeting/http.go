@@ -9,7 +9,7 @@ import (
 )
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 262144))
 	d.DisallowUnknownFields()
 	return d.Decode(v) == nil && d.Decode(new(any)) == io.EOF
 }
@@ -98,7 +98,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		status = 409
-		if err == ErrInvalid {
+		if err == ErrInvalid || err == ErrBriefingLong {
 			status = 400
 		}
 		if err == ErrUnsupported {
