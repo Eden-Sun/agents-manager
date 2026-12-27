@@ -75,7 +75,7 @@ func setup(t *testing.T) (*Service, *fake) {
 	t.Helper()
 	f := &fake{fakeAudio: audio(), guest: audio(), captions: make(chan Caption)}
 	f.count.Store(2)
-	s, err := New(t.Context(), Config{Guest: f, Joiner: f, Calls: &voicecall.Service{}, Dir: t.TempDir(), Eligible: func(_ context.Context, id string) bool { return id == "bot" }, Emit: func(_ context.Context, kind string, v any) error {
+	s, err := New(t.Context(), Config{Host: "home", RecoverGuest: func(context.Context) bool { return true }, Guest: f, Joiner: f, Calls: &voicecall.Service{}, Dir: t.TempDir(), Eligible: func(_ context.Context, id string) bool { return id == "bot" }, Emit: func(_ context.Context, kind string, v any) error {
 		data, err := json.Marshal(v)
 		f.events = append(f.events, kind+string(data))
 		return err
@@ -234,23 +234,52 @@ func TestWishesBoundAndRecovery(t *testing.T) {
 		s.Leave()
 		synctest.Wait()
 		raw, err := os.ReadFile(s.path())
-		if err != nil || string(raw) != s.Current().ID {
+		if err != nil || string(raw) != s.Current().ID+"\nhome" {
 			t.Fatal("missing or unsafe record")
 		}
 		if _, ok := s.cfg.Calls.ReserveMeeting(); ok {
 			t.Fatal("slot released before cleanup")
+		}
+		if err := s.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 		f.stopErr = nil
 		f.stopped = ""
 		f.left = ""
 		c := s.cfg
 		c.Calls = &voicecall.Service{}
-		if _, err := New(t.Context(), c); err != nil || f.stopped != string(raw) || f.left != string(raw) {
-			t.Fatal("recovery", err)
+		var attempts atomic.Int32
+		c.RecoverGuest = func(ctx context.Context) bool {
+			if _, ok := ctx.Deadline(); !ok {
+				panic("no cleanup deadline")
+			}
+			return attempts.Add(1) > 2
+		}
+		recovered, err := New(t.Context(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		advance(time.Millisecond)
+		if attempts.Load() != 1 || f.stopped != s.Current().ID || f.left != s.Current().ID {
+			t.Fatal("missing initial attempt")
+		}
+		if _, ok := c.Calls.ReserveMeeting(); ok {
+			t.Fatal("reserved offline host")
+		}
+		advance(time.Second)
+		if attempts.Load() != 2 {
+			t.Fatal("missing retry")
+		}
+		advance(2 * time.Second)
+		if attempts.Load() != 3 {
+			t.Fatal("missing second retry")
 		}
 		if _, err := os.Stat(s.path()); !os.IsNotExist(err) {
 			t.Fatal("record retained")
 		}
+		start(t, recovered)
+		recovered.Leave()
+		synctest.Wait()
 	})
 }
 func TestWishesExpire(t *testing.T) {
@@ -267,5 +296,33 @@ func TestWishesExpire(t *testing.T) {
 		if s.Current().Wishes != "" {
 			t.Fatal("expired wishes")
 		}
+	})
+}
+
+func TestFinishRetriesWithoutRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := setup(t)
+		var attempts atomic.Int32
+		s.cfg.RecoverGuest = func(context.Context) bool { return attempts.Add(1) > 2 }
+		start(t, s)
+		s.Leave()
+		synctest.Wait()
+		if attempts.Load() != 1 {
+			t.Fatal("initial cleanup")
+		}
+		advance(time.Second)
+		if attempts.Load() != 2 {
+			t.Fatal("first retry")
+		}
+		if _, ok := s.cfg.Calls.ReserveMeeting(); ok {
+			t.Fatal("slot released early")
+		}
+		advance(2 * time.Second)
+		if attempts.Load() != 3 {
+			t.Fatal("second retry")
+		}
+		start(t, s)
+		s.Leave()
+		synctest.Wait()
 	})
 }

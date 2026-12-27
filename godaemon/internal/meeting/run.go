@@ -237,7 +237,7 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 	if clean {
 		slot.Release()
 	} else {
-		s.closed = true
+		s.retryCleanup(slot, id, s.cfg.Host, time.Second)
 		r.view.Error = &Problem{"cleanup_failed", "會議清理失敗 / Meeting cleanup failed"}
 	}
 	r.view.State = Ended

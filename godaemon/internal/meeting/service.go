@@ -50,20 +50,24 @@ type Meeting struct {
 }
 
 type Config struct {
-	Guest    Guest
-	Joiner   Joiner
-	Calls    *voicecall.Service
-	Dir      string
-	Eligible func(context.Context, string) bool
-	Emit     func(context.Context, string, any) error
+	Host         string
+	RecoverGuest func(context.Context) bool
+	Guest        Guest
+	Joiner       Joiner
+	Calls        *voicecall.Service
+	Dir          string
+	Eligible     func(context.Context, string) bool
+	Emit         func(context.Context, string, any) error
 }
 
 type Service struct {
-	cfg     Config
-	mu      sync.Mutex
-	current *session
-	closed  bool
-	seq     uint64
+	cfg         Config
+	mu          sync.Mutex
+	current     *session
+	closed      bool
+	retryDone   chan struct{}
+	retryCancel context.CancelFunc
+	seq         uint64
 }
 
 type session struct {
@@ -106,6 +110,13 @@ func (s *Service) Captions(after uint64) []Caption {
 func (s *Service) available() bool {
 	if s.closed {
 		return false
+	}
+	if s.retryDone != nil {
+		select {
+		case <-s.retryDone:
+		default:
+			return false
+		}
 	}
 	r := s.current
 	return r == nil || r.view.State == Ready || ((r.view.State == Ended || r.view.State == Failed) && r.view.Wishes == "")
@@ -282,13 +293,23 @@ func (s *Service) Shutdown(ctx context.Context) error {
 		s.leave(r, nil)
 	}
 	s.mu.Unlock()
-	if r == nil {
-		return nil
+	if r != nil {
+		select {
+		case <-r.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	select {
-	case <-r.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	s.mu.Lock()
+	cancel, done := s.retryCancel, s.retryDone
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
+	return nil
 }
