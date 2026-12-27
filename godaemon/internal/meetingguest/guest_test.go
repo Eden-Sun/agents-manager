@@ -59,7 +59,7 @@ func TestTheGuestStartsWithExactlyTheTestedRestrictions(t *testing.T) {
 		got := args(h.get("guest.args"))
 		message := got[len(got)-1]
 		if want := []string{
-			"--model", "claude-haiku-5-5", "--restricted", "--strict-mcp-config", "--no-chrome", "--permission-mode", "dontAsk", "--tools", "",
+			"--model", "claude-opus-5-6", "--effort", "low", "--restricted", "--strict-mcp-config", "--no-chrome", "--permission-mode", "dontAsk", "--tools", "",
 			"--session-id", g.RunID(), "--",
 		}; !reflect.DeepEqual(got[:len(got)-1], want) {
 			t.Errorf("flags %q", got[:len(got)-1])
@@ -108,8 +108,8 @@ func TestTheBriefingComesFromAToolLessForkThatLeavesNoSession(t *testing.T) {
 		t.Errorf("left behind: %q", left)
 	}
 	startGuest(t, h, s)
-	if n := strings.Count(h.get("oneoff.runs"), "run"); n != 1 {
-		t.Errorf("the restrictions were proven %d times for one version", n)
+	if n := strings.Count(h.get("oneoff.runs"), "run"); n != 2 {
+		t.Errorf("%d one-off runs for a briefing and one check of the model", n)
 	}
 }
 

@@ -618,7 +618,7 @@ func (c *Call) pause(ctx context.Context, dev Device, wait time.Duration) (endin
 }
 
 func (c *Call) watch(ctx context.Context, dev Device) ending {
-	deadline := time.Now().Add(c.s.Timing.Limit)
+	deadline := time.Now().Add(c.s.limit(c.BotID))
 	warned, missing := false, 0
 	for {
 		if end, stop := c.pause(ctx, dev, c.s.Timing.Poll); stop {

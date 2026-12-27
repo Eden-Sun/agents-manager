@@ -97,7 +97,7 @@ func wireSupervisor(c *core) error {
 				return c.deploy.now != nil && c.deploy.wait != nil && c.deploy.userInterruptCall(approvalID)
 			},
 			ActiveVoiceCall: func() (string, bool) {
-				return c.calls.ActiveCall()
+				return c.activeTalk()
 			},
 			PhoneInUse:               c.phone.Blocks,
 			Typing:                   lazyTypingView{c},

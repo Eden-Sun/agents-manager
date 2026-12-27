@@ -103,7 +103,12 @@ type Service struct {
 	busy   bool
 	guest  *Guest
 	proven map[string]string
+	chosen map[string]choice
 }
+
+type choice struct{ model, effort string }
+
+var choices = []choice{{DefaultModel, DefaultEffort}, {FallbackModel, ""}}
 
 type Source struct {
 	Host      string
@@ -117,6 +122,8 @@ type Params struct {
 	Host      string
 	ConfigDir string
 	Model     string
+	Effort    string
+	Name      string
 	Briefing  string
 }
 
@@ -177,8 +184,8 @@ func (s *Service) begin(ctx context.Context, host string) error {
 }
 
 func (s *Service) Briefing(ctx context.Context, from Source) (string, error) {
-	if from.Session == "" || from.Folder == "" || from.Model == "" {
-		return "", fail(CodeStart, errors.New("the bot's session, folder or model is not known"))
+	if from.Session == "" || from.Folder == "" {
+		return "", fail(CodeStart, errors.New("the bot's session or folder is not known"))
 	}
 	if err := s.begin(ctx, from.Host); err != nil {
 		return "", err
@@ -200,12 +207,9 @@ func (s *Service) Briefing(ctx context.Context, from Source) (string, error) {
 }
 
 func (s *Service) Start(ctx context.Context, p Params) (*Guest, error) {
-	message, err := firstMessage(p.Briefing)
+	message, err := firstMessage(p.Name, p.Briefing)
 	if err != nil {
 		return nil, err
-	}
-	if p.Model == "" {
-		p.Model = DefaultModel
 	}
 	if err := s.begin(ctx, p.Host); err != nil {
 		return nil, err
@@ -224,6 +228,13 @@ func (s *Service) Start(ctx context.Context, p Params) (*Guest, error) {
 var errVersion = errors.New("the Claude Code version changed")
 
 func (s *Service) start(ctx context.Context, p Params, message string) (*Guest, error) {
+	if p.Model == "" {
+		c, err := s.choose(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		p.Model, p.Effort = c.model, c.effort
+	}
 	for try := 0; ; try++ {
 		version, err := s.prove(ctx, p)
 		if err != nil {
@@ -245,6 +256,35 @@ func (s *Service) forgetProof(p Params) {
 	s.mu.Unlock()
 }
 
+func (s *Service) choose(ctx context.Context, p Params) (choice, error) {
+	key := proofKey(p.Host, p.ConfigDir)
+	s.mu.Lock()
+	c, known := s.chosen[key]
+	s.mu.Unlock()
+	if known {
+		return c, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.Timing.Probe)
+	defer cancel()
+	var err error
+	for _, c := range choices {
+		if _, err = s.oneOff(ctx, p.Host, launch{configDir: p.ConfigDir, model: c.model, effort: c.effort}, probePrompt); err == nil {
+			s.mu.Lock()
+			if s.chosen == nil {
+				s.chosen = map[string]choice{}
+			}
+			s.chosen[key] = c
+			s.mu.Unlock()
+			return c, nil
+		}
+		if !errors.Is(err, errNoModel) {
+			break
+		}
+		slog.Warn("meeting guest: the login does not offer the model", "host", p.Host, "model", c.model)
+	}
+	return choice{}, err
+}
+
 func (s *Service) prove(ctx context.Context, p Params) (string, error) {
 	s.mu.Lock()
 	version := s.proven[proofKey(p.Host, p.ConfigDir)]
@@ -254,7 +294,7 @@ func (s *Service) prove(ctx context.Context, p Params) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.Timing.Probe)
 	defer cancel()
-	if _, err := s.oneOff(ctx, p.Host, launch{configDir: p.ConfigDir, model: p.Model}, probePrompt); err != nil {
+	if _, err := s.oneOff(ctx, p.Host, launch{configDir: p.ConfigDir, model: p.Model, effort: p.Effort}, probePrompt); err != nil {
 		return "", err
 	}
 	s.mu.Lock()
@@ -404,7 +444,7 @@ func (s *Service) launch(ctx context.Context, p Params, message, version string)
 	if err != nil {
 		return nil, fail(CodeStart, err)
 	}
-	l := launch{configDir: p.ConfigDir, model: p.Model, version: version}
+	l := launch{configDir: p.ConfigDir, model: p.Model, effort: p.Effort, version: version}
 	rec, pane, err := s.open(ctx, p.Host, &l, launch.guestScript, message, session)
 	if err != nil {
 		if rec != nil {

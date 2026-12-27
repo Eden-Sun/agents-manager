@@ -3,6 +3,7 @@ package voicecall
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestMeetingAndCallExcludeEachOther(t *testing.T) {
@@ -78,4 +79,33 @@ func TestReservationAdmitsOnlyRegisteredGuestOnceAndScopesCleanup(t *testing.T) 
 	check("away", true)
 	slot.Release()
 	check("home", true)
+}
+
+func TestAMeetingIsPossibleAfterACallThatDidNotEndCleanly(t *testing.T) {
+	b := newBots()
+	s, a := newService(b)
+	s.Bots = guestRegistry{s.Bots}
+	s.Audio = hostAudio{a}
+	s.doubt(Owner{BotID: "b1", RunID: "r1"})
+	slot, ok := s.ReserveMeeting()
+	if !ok {
+		t.Fatal("an unsettled call blocks every meeting")
+	}
+	defer slot.Release()
+	if !s.Settle(t.Context()) {
+		t.Fatal("not settled")
+	}
+	s.mu.Lock()
+	left := s.unsure
+	s.mu.Unlock()
+	if left != nil {
+		t.Error(left)
+	}
+}
+
+func TestOnlyAMeetingGuestOutlastsAPhoneCall(t *testing.T) {
+	s := &Service{Bots: guestRegistry{newBots()}, Timing: DefaultTiming()}
+	if phone, guest := s.limit("b1"), s.limit("guest-1"); phone != 30*time.Minute || guest <= 4*time.Hour {
+		t.Error(phone, guest)
+	}
 }

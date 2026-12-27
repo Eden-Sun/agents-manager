@@ -514,6 +514,7 @@ func (c *core) watchCallMacs(ctx context.Context, hosts *macHosts, mac *voicecal
 				botStatusEmitter{c}.EmitBotStatus(ctx, id)
 			}
 		}
+		c.meetings.open(ctx)
 		select {
 		case <-ctx.Done():
 		case <-t.C:

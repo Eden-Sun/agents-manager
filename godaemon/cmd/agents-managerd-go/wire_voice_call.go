@@ -34,8 +34,10 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	talk := c.callTalk()
 	svc.Talk = guestTalk{talk}
 	c.calls = svc
+	c.meetings = c.newMeetings(dataDir, macs, mac)
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {
 		if c.opts.live {
+			c.meetings.open(ctx)
 			if err := talk.Recover(ctx); err != nil {
 				slog.Warn("voice call: blocks of earlier calls could not be closed", "error", err)
 			}
@@ -44,6 +46,7 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 			c.watchCallMacs(ctx, macs, mac)
 		}
 		<-ctx.Done()
+		c.meetings.shutdown(voiceCallShutdownWait)
 		svc.Shutdown(voiceCallShutdownWait)
 	}})
 	return svc

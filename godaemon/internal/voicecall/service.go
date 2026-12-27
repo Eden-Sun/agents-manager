@@ -83,6 +83,7 @@ type Timing struct {
 	Start      time.Duration
 	Rejoin     time.Duration
 	Limit      time.Duration
+	GuestLimit time.Duration
 	Warn       time.Duration
 	HangUp     time.Duration
 	LostChecks int
@@ -92,7 +93,7 @@ func DefaultTiming() Timing {
 	return Timing{
 		Poll: 400 * time.Millisecond, Dial: 100 * time.Millisecond, Hidden: 1200 * time.Millisecond,
 		Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 50 * time.Millisecond, Start: 20 * time.Second,
-		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
+		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, GuestLimit: 5 * time.Hour, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
 	}
 }
 
@@ -204,6 +205,8 @@ func (s *Service) doubt(o Owner) {
 	s.mu.Unlock()
 }
 
+func (s *Service) Settle(ctx context.Context) bool { return s.settle(ctx) }
+
 func (s *Service) settle(ctx context.Context) bool {
 	s.mu.Lock()
 	o := s.unsure
@@ -277,6 +280,18 @@ func (s *Service) pressHangUp(ctx context.Context, botID, runID string) (shown b
 	return true, s.Bots.SendKeys(ctx, botID, runID, "ctrl+x", "h")
 }
 
+func (s *Service) isMeetingGuest(botID string) bool {
+	guests, ok := s.Bots.(interface{ IsMeetingGuest(string) bool })
+	return ok && guests.IsMeetingGuest(botID)
+}
+
+func (s *Service) limit(botID string) time.Duration {
+	if s.isMeetingGuest(botID) {
+		return s.Timing.GuestLimit
+	}
+	return s.Timing.Limit
+}
+
 type MeetingReservation struct {
 	svc         *Service
 	cleanupHost string
@@ -287,8 +302,7 @@ func (r *MeetingReservation) admit(botID, host string) bool {
 	if r.cleanupHost != "" {
 		return host != "" && host != r.cleanupHost
 	}
-	guests, ok := r.svc.Bots.(interface{ IsMeetingGuest(string) bool })
-	if r.admitted || !ok || !guests.IsMeetingGuest(botID) {
+	if r.admitted || !r.svc.isMeetingGuest(botID) {
 		return false
 	}
 	r.admitted = true
@@ -298,7 +312,7 @@ func (r *MeetingReservation) admit(botID, host string) bool {
 func (s *Service) ReserveMeeting() (*MeetingReservation, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stopped || s.current != nil || s.meeting != nil || s.unsure != nil {
+	if s.stopped || s.current != nil || s.meeting != nil {
 		return nil, false
 	}
 	s.meeting = &MeetingReservation{svc: s}
