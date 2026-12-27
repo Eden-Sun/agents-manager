@@ -21,6 +21,7 @@ import (
 )
 
 const (
+	testName     = "小雞"
 	testPassword = "749183"
 	testToken    = "tok-5f1c9e77aa"
 )
@@ -253,7 +254,7 @@ func loopback(j *Joiner) {
 func joined(t *testing.T, r *room, j *Joiner) *session {
 	t.Helper()
 	r.join2(t)
-	s, err := j.open(context.Background(), r.link(""), testPassword)
+	s, err := j.open(context.Background(), r.link(""), testPassword, testName+mark)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +414,7 @@ func helperDaemon(link string) {
 			j.timing.alone = d
 		}
 		var s *session
-		if s, err = j.open(context.Background(), link, testPassword); err == nil {
+		if s, err = j.open(context.Background(), link, testPassword, testName+mark); err == nil {
 			talk(nil, s).freq.Store(660)
 			err = s.SetGates(context.Background(), true, true)
 		}

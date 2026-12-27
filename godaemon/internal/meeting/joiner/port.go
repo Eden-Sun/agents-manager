@@ -2,7 +2,7 @@ package joiner
 
 import "context"
 
-const guestName = "Claude (AI)"
+const mark = " (AI)"
 
 func (j *Joiner) current() *session {
 	j.mu.Lock()
@@ -10,8 +10,8 @@ func (j *Joiner) current() *session {
 	return j.now
 }
 
-func (j *Joiner) Join(ctx context.Context, meetingID, link, password string) error {
-	s, err := j.open(ctx, link, password)
+func (j *Joiner) Join(ctx context.Context, meetingID, link, password, name string) error {
+	s, err := j.open(ctx, link, password, name+mark)
 	if err != nil {
 		return err
 	}

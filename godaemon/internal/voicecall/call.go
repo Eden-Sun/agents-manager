@@ -85,6 +85,9 @@ type Call struct {
 	rate        limiter
 	limit       time.Duration
 	redialling  bool
+	meeting     *MeetingCall
+	intro       [][]byte
+	introUntil  time.Time
 	trace       trace
 }
 
@@ -298,6 +301,10 @@ func (c *Call) live(ctx context.Context) (end ending) {
 	c.trace.mark(stepAudio)
 	spawn("voice call microphone", func() { c.pumpMic(ctx, dev) })
 	spawn("voice call speaker", func() { c.pumpSpeaker(ctx, dev) })
+	if c.meeting != nil {
+		screen, _ := c.s.Bots.Screen(ctx, c.BotID, c.runID)
+		spawn("voice call screen", func() { c.followScreen(ctx, readTalk(screen)) })
+	}
 	var ok bool
 	end, ok = c.dial(ctx, dev)
 	c.connected(end, ok)
@@ -307,6 +314,14 @@ func (c *Call) live(ctx context.Context) (end ending) {
 	}
 	if c.s.Talk != nil {
 		c.s.Talk.Started(ctx, c.BotID, c.runID, c.ID, time.Now())
+	}
+	if c.meeting != nil {
+		var stop bool
+		if end, stop = c.introduce(ctx, dev); stop {
+			c.undial(end)
+			return end
+		}
+		c.setRedialling(false, NoticeReady)
 	}
 	for end = c.watch(ctx, dev); end.reason == endRedial; end = c.watch(ctx, dev) {
 		if end, ok = c.redial(ctx, dev, end.detail); !ok {
@@ -389,7 +404,10 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 			return
 		case <-t.C:
 		}
-		frame, ok := c.mic.pop()
+		frame, ok := c.introFrame()
+		if !ok {
+			frame, ok = c.mic.pop()
+		}
 		if !ok {
 			frame = silence
 		}

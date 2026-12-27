@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 )
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -48,19 +47,16 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var err error
 	status := http.StatusOK
 	switch pattern {
-	case "POST /api/bots/{id}/meeting/briefing":
-		status = http.StatusAccepted
-		v, err = s.Prepare(r.Context(), r.PathValue("id"))
 	case "POST /api/bots/{id}/meeting":
 		var b struct {
-			Link, Password, Briefing string
+			Link, Password string
 		}
 		if !decode(w, r, &b) {
 			err = ErrInvalid
 			break
 		}
 		status = http.StatusAccepted
-		v, err = s.Start(r.Context(), r.PathValue("id"), b.Link, b.Password, b.Briefing)
+		v, err = s.Start(r.Context(), r.PathValue("id"), b.Link, b.Password)
 	case "POST /api/meeting/gates":
 		var b struct {
 			Listen *bool
@@ -73,27 +69,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v, err = s.Gates(*b.Listen, *b.Speak)
 	case "POST /api/meeting/leave":
 		v, err = s.Leave()
-	case "POST /api/meeting/wishes/handled":
-		var b struct {
-			ID    string
-			Index json.RawMessage
-		}
-		if !decode(w, r, &b) || strings.TrimSpace(b.ID) == "" {
-			err = ErrInvalid
-			break
-		}
-		var index *int
-		if b.Index != nil && (json.Unmarshal(b.Index, &index) != nil || index == nil) {
-			err = ErrInvalid
-			break
-		}
-		v, err = s.Handled(b.ID, index)
 	default:
 		err = ErrInvalid
 	}
 	if err != nil {
 		status = 409
-		if err == ErrInvalid || err == ErrBriefingLong || err == ErrBriefingPass || err == ErrBadLink || err == ErrBadPassword {
+		if err == ErrInvalid || err == ErrBadLink || err == ErrBadPassword {
 			status = 400
 		}
 		if err == ErrUnsupported || err == ErrNotEntry {

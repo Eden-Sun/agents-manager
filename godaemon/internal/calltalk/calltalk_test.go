@@ -260,6 +260,41 @@ func TestTheTalkOfACallIsOneMarkedBlock(t *testing.T) {
 	})
 }
 
+func TestTheNameSpokenByAGManIsNotTheUsers(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		g := newRig(t, false)
+		g.restart(false, 0)
+		if !late {
+			g.append("call-live.jsonl")
+		}
+		g.rec.Started(context.Background(), "b1", "r1", "c1", at("09:00:02"))
+		if !late {
+			g.until("the live lines", "c1", lines(3))
+		}
+		spoken := at("09:00:03").Add(100 * time.Millisecond)
+		g.rec.Introduced("c1", spoken.Add(-2*time.Second), spoken.Add(500*time.Millisecond))
+		g.rec.Introduced("other", spoken, spoken)
+		if late {
+			g.append("call-live.jsonl")
+		}
+		got := g.until("the mark", "c1", func(r calltalk.Record) bool {
+			return len(r.Lines) >= 3 && slices.ContainsFunc(r.Lines, func(l calltalk.Line) bool { return l.Who == calltalk.WhoAGM })
+		})
+		n := 0
+		for i, l := range got.Lines {
+			if l.Who == calltalk.WhoAGM {
+				n++
+				if said, _ := time.Parse(time.RFC3339Nano, l.At); !said.Equal(spoken) {
+					t.Errorf("line %d is marked", i)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("%d lines are marked", n)
+		}
+	}
+}
+
 func TestReadingTheTranscriptAgainAddsNothingTwice(t *testing.T) {
 	eachHost(t, func(t *testing.T, remote bool) {
 		g := newRig(t, remote)

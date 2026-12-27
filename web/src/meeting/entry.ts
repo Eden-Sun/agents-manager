@@ -1,21 +1,22 @@
 import { create } from 'zustand'
 import type { Bot, Project } from '../api/types'
 import { getMeetingSettingsApi } from './settingsApi'
+import { DEFAULT_MEETING_NAME } from './types'
 
-export const useMeetingEntry = create<{ project: string }>(() => ({ project: '' }))
+export const useMeetingEntry = create<{ project: string; name: string }>(() => ({ project: '', name: DEFAULT_MEETING_NAME }))
 
 let epoch = 0
 
-export function setMeetingEntry(project: string): void {
+export function setMeetingEntry(project: string, name?: string): void {
   epoch += 1
-  useMeetingEntry.setState({ project })
+  useMeetingEntry.setState(name === undefined ? { project } : { project, name })
 }
 
 export async function syncMeetingEntry(): Promise<void> {
   const mine = ++epoch
   try {
     const settings = await getMeetingSettingsApi().get()
-    if (mine === epoch) useMeetingEntry.setState({ project: settings?.project ?? '' })
+    if (mine === epoch) useMeetingEntry.setState({ project: settings?.project ?? '', name: settings?.name ?? DEFAULT_MEETING_NAME })
   } catch {
   }
 }

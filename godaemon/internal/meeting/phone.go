@@ -1,0 +1,140 @@
+package meeting
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
+)
+
+const captionRoom = 64
+
+type EnginePhone struct {
+	Intro func(name string) [][]byte
+}
+
+var _ Phone = EnginePhone{}
+
+type coded struct{ code string }
+
+func (e coded) Error() string             { return "meeting: " + e.code }
+func (e coded) Problem() (string, string) { return e.code, "" }
+
+type engineCall struct {
+	call     *voicecall.Call
+	link     *voicecall.Link
+	captions chan Caption
+	redials  chan bool
+	done     chan error
+}
+
+func (p EnginePhone) Dial(ctx context.Context, slot *voicecall.MeetingReservation, botID, name string) (Call, error) {
+	var intro func() [][]byte
+	if p.Intro != nil {
+		intro = func() [][]byte { return p.Intro(name) }
+	}
+	call, link, no := slot.Start(ctx, botID, voicecall.MeetingCall{Intro: intro})
+	if no != nil {
+		return nil, coded{no.Reason}
+	}
+	c := &engineCall{call: call, link: link, captions: make(chan Caption, captionRoom), redials: make(chan bool, 1), done: make(chan error, 1)}
+	context.AfterFunc(ctx, func() { call.End(voicecall.EndHangup, "") })
+	ready := make(chan struct{})
+	go c.watch(ready)
+	select {
+	case <-ready:
+		return c, nil
+	case <-link.Closed:
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, coded{link.Final().Reason}
+}
+
+func (c *engineCall) watch(ready chan struct{}) {
+	defer gosafe.Recover("meeting call")
+	for {
+		select {
+		case e := <-c.link.Events:
+			switch v := e.(type) {
+			case voicecall.Said:
+				if v.Intro {
+					continue
+				}
+				select {
+				case c.captions <- Caption{Who: v.Who, Text: v.Text, At: time.Now().UTC()}:
+				default:
+					slog.Warn("meeting: a caption was lost")
+				}
+			case voicecall.Notice:
+				switch v.Code {
+				case voicecall.NoticeReady:
+					close(ready)
+				case voicecall.NoticeRedial, voicecall.NoticeRedialed:
+					select {
+					case <-c.redials:
+					default:
+					}
+					c.redials <- v.Code == voicecall.NoticeRedial
+				}
+			}
+		case <-c.link.Closed:
+			c.done <- coded{c.link.Final().Reason}
+			close(c.done)
+			return
+		}
+	}
+}
+
+func (c *engineCall) ReadFrame(ctx context.Context, dst *Frame) error {
+	for {
+		if frame, ok := c.call.Speaker(); ok {
+			if copy(dst[:], frame) != len(dst) {
+				return io.ErrUnexpectedEOF
+			}
+			return nil
+		}
+		select {
+		case <-c.call.SpeakerReady():
+		case <-c.link.Closed:
+			return io.EOF
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (c *engineCall) WriteFrame(ctx context.Context, src *Frame) error {
+	select {
+	case <-c.link.Closed:
+		return io.ErrClosedPipe
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+	}
+	if frame := *src; !c.call.Mic(c.link, frame[:], time.Now()) {
+		return errors.New("meeting: too much audio")
+	}
+	return nil
+}
+
+func (c *engineCall) Captions() <-chan Caption { return c.captions }
+func (c *engineCall) Redials() <-chan bool     { return c.redials }
+func (c *engineCall) Done() <-chan error       { return c.done }
+func (c *engineCall) Steps() []any             { return c.call.Steps() }
+
+func (c *engineCall) HangUp(ctx context.Context) error {
+	c.call.End(voicecall.EndHangup, "")
+	select {
+	case <-c.link.Closed:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("the meeting's call did not end: %w", ctx.Err())
+	}
+}

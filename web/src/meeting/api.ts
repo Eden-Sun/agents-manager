@@ -3,13 +3,11 @@ import { mockMeetingClient } from './mock'
 import { normalizeCaption, normalizeMeeting, type JoinMeetingInput, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
 
 export interface MeetingApiClient {
-  requestBriefing: (botId: string) => Promise<void>
   join: (botId: string, input: JoinMeetingInput) => Promise<Meeting | null>
   get: () => Promise<Meeting | null>
   setGates: (listen: boolean, speak: MeetingSpeakMode) => Promise<Meeting | null>
   leave: () => Promise<Meeting | null>
   captions: (after: number) => Promise<MeetingCaption[]>
-  markWishesHandled: (id: string, index?: number) => Promise<Meeting | null>
 }
 
 function extractMeeting(res: unknown): Meeting | null {
@@ -29,14 +27,10 @@ function extractCaptions(res: unknown): MeetingCaption[] {
 }
 
 const httpMeetingClient: MeetingApiClient = {
-  async requestBriefing(botId) {
-    await rawTransport.request('POST', `/bots/${encodeURIComponent(botId)}/meeting/briefing`)
-  },
   async join(botId, input) {
     const res = await rawTransport.request('POST', `/bots/${encodeURIComponent(botId)}/meeting`, {
       link: input.link,
       password: input.password,
-      briefing: input.briefing,
     })
     return extractMeeting(res)
   },
@@ -55,11 +49,6 @@ const httpMeetingClient: MeetingApiClient = {
   async captions(after) {
     const res = await rawTransport.request('GET', `/meeting/captions?after=${Math.max(0, Math.floor(after))}`)
     return extractCaptions(res)
-  },
-  async markWishesHandled(id, index) {
-    const body = index === undefined ? { id } : { id, index }
-    const res = await rawTransport.request('POST', '/meeting/wishes/handled', body)
-    return extractMeeting(res)
   },
 }
 

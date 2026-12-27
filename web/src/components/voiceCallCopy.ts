@@ -157,6 +157,6 @@ export function formatCallClock(ms: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-export function callSpeaker(line: Pick<CallTalkLine, 'who'>, t: TFn): string {
-  return line.who === 'user' ? t('你') : 'Claude'
+export function callSpeaker(line: Pick<CallTalkLine, 'who'>, t: TFn, claude = 'Claude'): string {
+  return line.who === 'user' ? t('你') : line.who === 'agm' ? 'AG Man' : claude
 }

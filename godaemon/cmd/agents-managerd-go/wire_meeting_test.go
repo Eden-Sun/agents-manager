@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/joiner"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/meetingguest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
@@ -47,13 +47,14 @@ func TestADaemonThatDiedInAMeetingCleansUpAndOffersMeetingsAgain(t *testing.T) {
 	l := newCallLab(t)
 	t.Cleanup(func() { meetingapi.Configure(nil) })
 	host, dir := l.lab.HostCfg().Name, l.c.meetings.dir
-	id := meetingguest.IDPrefix + "GONE"
+	id := "meeting-guest:GONE"
 	guestDir, callDir := l.file(".config/agents-manager/meeting-guest/g.AAAAAAAA"), l.file(".config/agents-manager/voice-call/call.AAAAAAAA")
 	leave(t, filepath.Join(guestDir, "mcp.json"), "{}")
 	leave(t, filepath.Join(callDir, "x"), "")
 	l.put("helper", "#!/bin/sh\necho \"$1\" >> '"+l.file("restored")+"'\n")
-	leave(t, filepath.Join(dir, meetingHostFile), host)
 	left := []string{
+		leave(t, filepath.Join(dir, "meeting.host"), host),
+		leave(t, filepath.Join(dir, "meeting.wishes"), "{}"),
 		leave(t, filepath.Join(dir, "meeting.active"), db.NewULID()+"\n"+host),
 		leave(t, filepath.Join(l.mac.Dir, "meeting-guest.json"), map[string]any{"host": host, "dir": guestDir}),
 		leave(t, filepath.Join(l.mac.Dir, "mac-call.json"), map[string]any{
@@ -87,20 +88,21 @@ func TestADaemonThatDiedInAMeetingCleansUpAndOffersMeetingsAgain(t *testing.T) {
 	}
 }
 
-func TestMeetingsAppearWithTheFirstMacAndKnowTheirBot(t *testing.T) {
+func TestMeetingsFollowTheRulesOfAPhoneCall(t *testing.T) {
 	l := newCallLab(t)
 	t.Cleanup(func() { meetingapi.Configure(nil) })
 	l.begin()
 	waitCond(t, 30*time.Second, "the meeting service", func() bool { return l.c.meetings.current() != nil })
 	ctx := context.Background()
-	l3Exec(t, l.c, "UPDATE runs SET native_session_id='native-1', runtime_model='m-1' WHERE bot_id='"+l.bot+"'")
-	from, err := l.c.meetings.source(ctx, l.bot)
-	if err != nil || from != (meetingguest.Source{Host: l.lab.HostCfg().Name, Folder: l.file("work"), Session: "native-1", Model: "m-1"}) {
-		t.Errorf("%+v %v", from, err)
+	waitCond(t, 30*time.Second, "the bot can take calls", func() bool { return l.c.meetings.eligible(ctx, l.bot) })
+	if l.c.meetings.eligible(ctx, "nobody") {
+		t.Error("an unknown bot may join")
 	}
-	if _, err := l.c.meetings.source(ctx, "nobody"); err == nil {
-		t.Error("an unknown bot has a source")
+	l3Exec(t, l.c, "UPDATE bots SET kind='codex' WHERE id='"+l.bot+"'")
+	if l.c.meetings.eligible(ctx, l.bot) {
+		t.Error("a bot that cannot take calls may join")
 	}
+	l3Exec(t, l.c, "UPDATE bots SET kind='claude' WHERE id='"+l.bot+"'")
 	if name, _ := l.c.meetings.name(); name != "弱雞" {
 		t.Error(name)
 	}
@@ -114,10 +116,10 @@ func TestMeetingsAppearWithTheFirstMacAndKnowTheirBot(t *testing.T) {
 		}
 	}
 	l3Exec(t, l.c, "UPDATE bots SET is_primary=1 WHERE id='"+l.bot+"'")
-	brief := "/api/bots/" + l.bot + "/meeting/briefing"
+	join := "/api/bots/" + l.bot + "/meeting"
 	for _, project := range []string{"", "gone"} {
 		choose(project)
-		if w := doOutboxReq(l.http, http.MethodPost, brief, callLabToken); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "meeting_other_bot") {
+		if w := postJSON(l.http, join, `{"link":"https://meet.invalid/x","password":"p"}`); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "meeting_other_bot") {
 			t.Errorf("project %q: %d %s", project, w.Code, w.Body.String())
 		}
 	}
@@ -125,6 +127,15 @@ func TestMeetingsAppearWithTheFirstMacAndKnowTheirBot(t *testing.T) {
 	if !l.c.meetings.entry(ctx, l.bot) || l.c.meetings.entry(ctx, "nobody") {
 		t.Error("the chosen project does not take effect at once")
 	}
+}
+
+func postJSON(h http.Handler, target, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+target, strings.NewReader(body))
+	req.Header.Set("X-AM-Token", callLabToken)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
 }
 
 type endedPage struct {

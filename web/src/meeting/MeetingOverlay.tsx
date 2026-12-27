@@ -6,11 +6,11 @@ import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { formatCallClock } from '../components/voiceCallCopy'
-import { formatAloneCountdown, meetingStateLabel } from './copy'
+import { formatAloneCountdown, meetingStatusLabel } from './copy'
 import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_CALLED_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { MeetingActiveView } from './MeetingActiveView'
 import { MeetingJoinSheet } from './MeetingJoinSheet'
-import { MeetingWishesCard } from './MeetingWishesCard'
+import { MeetingEndedCard } from './MeetingEndedCard'
 import { pushMockMeetingState, resetMockMeeting, setMockMeetingReconnecting } from './mock'
 import {
   leaveMeetingAction,
@@ -21,7 +21,7 @@ import {
   toggleMeetingSpeakDefault,
   useMeetingStore,
 } from './store'
-import { isMeetingLive, meetingAssistantName, openWishesCount, type Meeting, type MeetingCaption } from './types'
+import { isMeetingLive, meetingAssistantName, type Meeting, type MeetingCaption } from './types'
 import './meeting.css'
 
 declare global {
@@ -56,7 +56,7 @@ export function MeetingOverlay() {
       if (linkInput && pwInput && linkInput.value.trim()) return pwInput
       return (
         sheetRef.current?.querySelector<HTMLElement>(
-          '[data-k="meeting-minimize"], [data-k="meeting-later"], [data-k="meeting-close-done"], [data-k="meeting-dismiss"], input[name="meeting-link"]',
+          '[data-k="meeting-minimize"], [data-k="meeting-dismiss"], input[name="meeting-link"]',
         ) ?? null
       )
     },
@@ -64,7 +64,6 @@ export function MeetingOverlay() {
   const [now, setNow] = useState(() => Date.now())
 
   const live = isMeetingLive(meeting?.state)
-  const openWishes = openWishesCount(meeting)
   const leaveDisabled = busy || meeting?.state === 'leaving'
   const barLeaveHold = useHoldToConfirm(() => {
     if (!leaveDisabled) void leaveMeetingAction()
@@ -111,12 +110,12 @@ export function MeetingOverlay() {
   const aloneClock = live && meeting ? formatAloneCountdown(meeting.alone_until, now) : null
   const alone = Boolean(aloneClock)
   const met = meeting?.met === true || hasMet
-  const barGatesLocked = !meeting || meeting.state !== 'in_meeting' || alone || (meeting.participants !== null && meeting.participants !== 2)
+  const barGatesLocked = !meeting || meeting.state !== 'in_meeting' || meeting.preparing === true || alone || (meeting.participants !== null && meeting.participants !== 2)
   const joinedAtMs = live && meeting?.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const assistantName = meetingAssistantName(meeting)
 
-  if (!live && openWishes === 0 && !sheetOpen) return null
+  if (!live && !sheetOpen) return null
 
   const renderSheetContent = () => {
     if (meeting && isMeetingLive(meeting.state)) {
@@ -126,7 +125,7 @@ export function MeetingOverlay() {
       return <MeetingJoinSheet botId={targetBotId} botName={resolvedBotName} />
     }
     if (meeting && (meeting.state === 'ended' || meeting.state === 'failed')) {
-      return <MeetingWishesCard meeting={meeting} botName={resolvedBotName} />
+      return <MeetingEndedCard meeting={meeting} botName={resolvedBotName} />
     }
     if (targetBotId) {
       return <MeetingJoinSheet botId={targetBotId} botName={resolvedBotName} />
@@ -160,13 +159,11 @@ export function MeetingOverlay() {
             <span className="vc-bar-dot" aria-hidden="true">●</span>
             <span className="vc-bar-name">{resolvedBotName}</span>
             <span className="vc-bar-state" data-k="meeting-bar-state">
-              {alone && aloneClock
+              {alone && aloneClock && !meeting.preparing
                 ? met
-                  ? t('只剩 Claude · {clock}', { clock: aloneClock })
+                  ? t('只剩 {name} · {clock}', { name: assistantName, clock: aloneClock })
                   : t('等你加入 · {clock}', { clock: aloneClock })
-                : meeting.state === 'in_meeting' && meeting.reconnecting === true
-                  ? t('重新接上聲音…')
-                  : meetingStateLabel(meeting.state, meeting.participants, t)}
+                : meetingStatusLabel(meeting, t)}
             </span>
             {!alone && elapsed ? <span className="vc-bar-clock">{elapsed}</span> : null}
           </button>
@@ -200,14 +197,6 @@ export function MeetingOverlay() {
               {meeting.speak === 'free' ? SPEAK_ON_ICON : meeting.speak === 'called' ? SPEAK_CALLED_ICON : SPEAK_OFF_ICON}
             </button>
           </div>
-        </div>,
-      ) : !live && openWishes > 0 ? inVoiceCallBarSlot(barSlot,
-        <div className="vc-bar mtg-bar mtg-wishes-bar" role="status" aria-live="polite" data-k="meeting-wishes-bar">
-          <button type="button" className="vc-bar-main mtg-wishes-bar-btn" onClick={openMeetingSheet}>
-            <span className="vc-bar-dot" aria-hidden="true">●</span>
-            <span className="vc-bar-name">{t('會後待辦 {n} 項', { n: openWishes })}</span>
-            <span className="vc-bar-state">{resolvedBotName}</span>
-          </button>
         </div>,
       ) : null}
 

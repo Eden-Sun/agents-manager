@@ -5,7 +5,7 @@ import { isImeEnter } from '../lib/ime'
 import { CallTalkLines } from '../components/CallTalkLines'
 import { formatCallClock } from '../components/voiceCallCopy'
 import type { CallTalkLine } from '../lib/callTalk'
-import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel } from './copy'
+import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel, meetingStatusLabel } from './copy'
 import {
   LEAVE_ICON,
   LISTEN_OFF_ICON,
@@ -115,12 +115,11 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const speakPending = pendingGate?.speak !== undefined && pendingGate.speak !== speakMode
   const aloneClock = formatAloneCountdown(meeting.alone_until, now)
   const alone = Boolean(aloneClock)
-  const reconnecting = inMeeting && meeting.reconnecting === true && !alone
   const met = meeting.met === true || hasMet
   const joinedAtMs = meeting.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const unexpectedPeople = inMeeting && !alone && meeting.participants !== null && meeting.participants !== 2
-  const gatesLocked = !inMeeting || alone || unexpectedPeople
+  const gatesLocked = !inMeeting || meeting.preparing === true || alone || unexpectedPeople
   const lines = toTalkLines(captions)
   const leaveDisabled = busy || meeting.state === 'leaving'
   const leaveHold = useHoldToConfirm(() => {
@@ -154,7 +153,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
       <div className="mtg-captions-wrap">
         {lines.length > 0 ? (
-          <CallTalkLines key={meeting.id} lines={lines} className="mtg-captions" />
+          <CallTalkLines key={meeting.id} lines={lines} claude={assistantName} className="mtg-captions" />
         ) : (
           <div className="mtg-captions-empty" role="status">
             <p>{inMeeting ? t('會議字幕會顯示在這裡') : meetingStateLabel(meeting.state, meeting.participants, t)}</p>
@@ -163,8 +162,8 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
         )}
       </div>
 
-      <p className="mtg-no-action-note" data-k="meeting-no-action-note">
-        {t('會議中 Claude 不會動手做事；交代的事會列在會後清單')}
+      <p className="mtg-real-note" data-k="meeting-real-note">
+        {t('{name} 聽到的要求會真的去做', { name: assistantName })}
         {speakMode === 'called' ? ` · ${t('叫「{name}」它才會說話', { name: assistantName })}` : ''}
       </p>
 
@@ -179,8 +178,8 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           <div className="vc-banner warn" role="status" data-k="meeting-alone-banner">
             <span>
               {met
-                ? t('你已離開，Claude 會在 {clock} 後離開；你回來後要重新打開聽取與發言', { clock: aloneClock })
-                : t('會議裡還沒有人，Claude 會再等 {clock}；你進來後要打開聽取與發言', { clock: aloneClock })}
+                ? t('你已離開，{name} 會在 {clock} 後離開；你回來後要重新打開聽取與發言', { name: assistantName, clock: aloneClock })
+                : t('會議裡還沒有人，{name} 會再等 {clock}；你進來後要打開聽取與發言', { name: assistantName, clock: aloneClock })}
             </span>
           </div>
         ) : null}
@@ -199,14 +198,14 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
         {statusError ? (
           <p className="mtg-status-error" role="alert" data-k="meeting-status-error">
-            {meetingCodeMessage(statusError.code, t, true, statusError.message)}
+            {meetingCodeMessage(statusError.code, t, true, statusError.message, assistantName)}
           </p>
         ) : null}
 
         <div className="mtg-status-line" role="status" aria-live="polite" data-k="meeting-status-line">
           <div className="mtg-status-info">
             <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
-            <span className="mtg-status-main">{reconnecting ? t('重新接上聲音…') : meetingStateLabel(meeting.state, meeting.participants, t)}</span>
+            <span className="mtg-status-main">{meetingStatusLabel(meeting, t)}</span>
           </div>
           {elapsed ? (
             <span className="mtg-status-time" data-k="meeting-elapsed">

@@ -9,11 +9,9 @@ var miscGroupRoutes = map[string][]string{
 		"GET /api/upstream-updates",
 	},
 	"ai-text": {
-		"POST /api/bots/{id}/meeting/briefing",
 		"POST /api/bots/{id}/meeting",
 		"POST /api/meeting/gates",
 		"POST /api/meeting/leave",
-		"POST /api/meeting/wishes/handled",
 		"POST /api/bots/{id}/voice/transcriptions",
 		"POST /api/messages/{id}/translate",
 		"POST /api/messages/{id}/translate-report",

@@ -77,7 +77,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   };
   const devices = media.enumerateDevices;
   media.enumerateDevices = async function () {
-    const mic = { deviceId: 'am-claude', groupId: 'am', kind: 'audioinput', label: 'Claude', toJSON() { return this } };
+    const mic = { deviceId: 'am-claude', groupId: 'am', kind: 'audioinput', label: 'Microphone', toJSON() { return this } };
     return [mic, ...(await devices.call(this)).filter(d => d.kind === 'audiooutput')];
   };
   const query = Permissions.prototype.query;

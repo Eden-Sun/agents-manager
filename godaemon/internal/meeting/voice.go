@@ -27,6 +27,7 @@ const (
 	heldLongest = 2 * time.Second
 	loudFrames  = 5
 	loudLevel   = 60
+	notCounted  = -1 << 30
 )
 
 type voiceState int
@@ -67,10 +68,11 @@ type voice struct {
 	noted    bool
 	last     *answer
 	answers  []*answer
+	fresh    bool
 	waiting  []waitingCaption
 }
 
-func newVoice(name nameMatcher) *voice { return &voice{name: name, mode: SpeakOff} }
+func newVoice(name nameMatcher) *voice { return &voice{name: name, mode: SpeakOff, fresh: true} }
 
 func audible(f *Frame) bool {
 	for i := 0; i < len(f); i += 2 {
@@ -90,6 +92,9 @@ func (v *voice) set(mode string, now time.Time) {
 	case SpeakOff:
 		v.state, v.held, v.sure, v.lead, v.named = dropping, nil, 0, nil, false
 	case SpeakFree:
+		if v.fresh {
+			return
+		}
 		if v.state == holding || v.state == dropping && now.Sub(v.lastLoud) < wordPause {
 			if v.last != nil && v.noted {
 				v.last.heard = true
@@ -103,7 +108,7 @@ func (v *voice) set(mode string, now time.Time) {
 func (v *voice) restart(now time.Time) {
 	mode := v.mode
 	v.set(SpeakOff, now)
-	v.lastLoud = time.Time{}
+	v.lastLoud, v.fresh = time.Time{}, true
 	v.set(mode, now)
 }
 
@@ -135,7 +140,7 @@ func (v *voice) begin(now time.Time) {
 	switch {
 	case v.mode == SpeakOff:
 		v.drop()
-	case v.mode == SpeakFree || v.named:
+	case v.mode == SpeakFree && !v.fresh || v.named:
 		v.play()
 	default:
 		v.state, v.rest, v.until = holding, rest, now.Add(callWait)
@@ -165,7 +170,7 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 		}
 	}
 	v.note(now)
-	if v.state == dropping && v.mode == SpeakFree {
+	if v.state == dropping && v.mode == SpeakFree && !v.fresh {
 		return *in
 	}
 	if v.state == dropping {
@@ -193,7 +198,7 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 }
 
 func (v *voice) note(now time.Time) {
-	if v.state == holding || v.loud < loudFrames {
+	if v.fresh || v.state == holding || v.loud < loudFrames {
 		return
 	}
 	heard := v.state == playing
@@ -215,11 +220,17 @@ func (v *voice) user(text string, now time.Time) {
 		return
 	}
 	v.turn++
+	if v.fresh {
+		v.fresh = false
+		if v.state == dropping {
+			v.loud = notCounted
+		}
+	}
 	v.named = v.mode != SpeakOff && (v.named || v.name.in(text))
 	if v.state != holding {
 		return
 	}
-	if v.named {
+	if v.named || v.mode == SpeakFree {
 		v.play()
 		return
 	}

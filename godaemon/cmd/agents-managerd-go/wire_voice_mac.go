@@ -19,7 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/meetingguest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/leftover"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -68,9 +68,6 @@ func (a callAudioByHost) Open(ctx context.Context, owner voicecall.Owner, pid in
 var errCallBotGone = errors.New("the bot or its project is gone")
 
 func (h *callHost) hostOf(ctx context.Context, botID string) (string, error) {
-	if meetingguest.IsGuest(botID) {
-		return h.c.guestHostOf(botID)
-	}
 	_, project, _, _, err := h.load(ctx, botID)
 	if err != nil {
 		return "", err
@@ -270,9 +267,6 @@ func (m *macHosts) closed(ctx context.Context, host string, fence ports.HostFenc
 }
 
 func (m *macHosts) BotPane(ctx context.Context, owner voicecall.Owner) (pane, socket string, err error) {
-	if meetingguest.IsGuest(owner.BotID) {
-		return m.guestPane(owner)
-	}
 	at, _, run, err := voiceCallBots{m.c}.pane(ctx, owner.BotID, owner.RunID)
 	if err != nil {
 		return "", "", err
@@ -504,7 +498,7 @@ func (c *core) watchCallMacs(ctx context.Context, hosts *macHosts, mac *voicecal
 	hosts.sweepTunnels()
 	for ctx.Err() == nil {
 		mac.Recover(ctx)
-		c.guests.Recover(ctx)
+		c.oldGuest(hosts).Remove(ctx)
 		for _, host := range hosts.learn(ctx) {
 			ids, err := events.Store{S: c.store}.LiveBotsOnHost(ctx, host)
 			if err != nil {
@@ -515,11 +509,26 @@ func (c *core) watchCallMacs(ctx context.Context, hosts *macHosts, mac *voicecal
 			}
 		}
 		c.meetings.open(ctx)
+		c.meetings.prepareName(ctx)
 		select {
 		case <-ctx.Done():
 		case <-t.C:
 		}
 	}
+}
+
+type oldGuests struct{ *macHosts }
+
+func (h oldGuests) CloseGuestPane(ctx context.Context, host, workspace string) error {
+	return h.closeHidden(ctx, host, workspace, leftover.Label)
+}
+
+func (h oldGuests) SweepGuestPanes(ctx context.Context, host string) error {
+	return h.sweepHidden(ctx, host, leftover.Label)
+}
+
+func (c *core) oldGuest(hosts *macHosts) leftover.Guest {
+	return leftover.Guest{Dir: c.meetings.mac.Dir, Host: oldGuests{hosts}}
 }
 
 func spawnLegacyRestore(ctx context.Context, l *voicecall.Legacy) {

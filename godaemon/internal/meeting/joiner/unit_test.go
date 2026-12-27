@@ -34,7 +34,7 @@ func TestLinksPasswordsAndNamesAreCheckedBeforeAnythingStarts(t *testing.T) {
 		{"https://meet.example/x", "1\r", CodeBadPassword},
 		{"https://meet.example/x", "1", CodeNoBrowser},
 	} {
-		_, err := j.open(context.Background(), c.link, c.password)
+		_, err := j.open(context.Background(), c.link, c.password, testName+mark)
 		var e *Error
 		if !errors.As(err, &e) || e.Code != c.code || e.Message == "" {
 			t.Errorf("%q: %v, want %s", c.link, err, c.code)

@@ -10,7 +10,6 @@ import (
 func TestJoinedAtIsSetOnceAndKept(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := setup(t)
-		f.wishes = []string{"a"}
 		start(t, s)
 		joining := 0
 		for _, e := range f.events {
@@ -37,9 +36,8 @@ func TestJoinedAtIsSetOnceAndKept(t *testing.T) {
 		}
 		s.Leave()
 		synctest.Wait()
-		s = restart(t, s, 0)
 		if v := s.Current(); v == nil || v.JoinedAt == nil || !v.JoinedAt.Equal(*at) {
-			t.Fatal("lost at the end or by a restart", v)
+			t.Fatal("lost at the end", v)
 		}
 	})
 }
@@ -48,7 +46,7 @@ func TestAFailedJoinHasNoJoinedAt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := setup(t)
 		f.joinErr = codedError{"refused"}
-		if _, err := s.Start(t.Context(), "bot", testLink, marker, "terms"); err != nil {
+		if _, err := s.Start(t.Context(), "bot", testLink, marker); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()

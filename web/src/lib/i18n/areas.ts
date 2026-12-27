@@ -52,7 +52,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'meeting/MeetingJoinSheet.tsx',
     'meeting/MeetingOverlay.tsx',
     'meeting/MeetingSettings.tsx',
-    'meeting/MeetingWishesCard.tsx',
+    'meeting/MeetingEndedCard.tsx',
     'meeting/copy.ts',
     'components/attachmentUpload.ts',
     'components/attachmentsHelpers.ts',

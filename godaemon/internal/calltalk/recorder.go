@@ -73,6 +73,7 @@ type session struct {
 	until   time.Time
 	unsaved bool
 	gone    bool
+	intros  []span
 }
 
 func (r *Recorder) Started(ctx context.Context, botID, runID, callID string, at time.Time) {
@@ -107,6 +108,19 @@ func (r *Recorder) Ended(callID string, at time.Time) {
 	s.mu.Unlock()
 	s.save(context.Background())
 	close(s.ended)
+}
+
+func (r *Recorder) Introduced(callID string, from, to time.Time) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.intros = append(s.intros, span{from, to})
+	s.unsaved = s.rec.markIntros(s.intros) || s.unsaved
 }
 
 func (r *Recorder) forget(callID string) {
@@ -226,7 +240,8 @@ func (s *session) read(ctx context.Context, cur *Cursor) (*db.Run, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.rec.add(lines, s.until, got.Skew) {
+	added := s.rec.add(lines, s.until, got.Skew)
+	if s.rec.markIntros(s.intros) || added {
 		s.unsaved = true
 		if s.rec.Interrupted {
 			s.rec.endCut()

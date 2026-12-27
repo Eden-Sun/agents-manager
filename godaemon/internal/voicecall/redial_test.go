@@ -23,7 +23,6 @@ func newRedialRig(t *testing.T, change ...func(*Timing)) *redialRig {
 	t.Helper()
 	r := &redialRig{t: t, b: newBots()}
 	r.s, r.a = newService(r.b)
-	r.s.Bots = guestRegistry{r.b}
 	r.s.Timing.Redial = 20 * time.Millisecond
 	for _, edit := range change {
 		edit(&r.s.Timing)
@@ -34,7 +33,7 @@ func newRedialRig(t *testing.T, change ...func(*Timing)) *redialRig {
 	}
 	r.slot = slot
 	t.Cleanup(slot.Release)
-	c, l, no := r.s.Start(t.Context(), "guest-1")
+	c, l, no := slot.Start(t.Context(), "b1", MeetingCall{})
 	if no != nil {
 		t.Fatal(no)
 	}
@@ -95,7 +94,7 @@ func (r *redialRig) until(what string, ok func() bool) {
 	}
 }
 
-func TestAGuestIsDialledAgainAfterEverySilentEnd(t *testing.T) {
+func TestAMeetingsCallIsDialledAgainAfterEverySilentEnd(t *testing.T) {
 	r := newRedialRig(t)
 	dev := r.a.dev
 	for n := range 2 {
@@ -134,7 +133,7 @@ func TestAGuestIsDialledAgainAfterEverySilentEnd(t *testing.T) {
 	}
 }
 
-func TestOnlyALongSilenceOfAGuestIsDialledAgain(t *testing.T) {
+func TestOnlyALongSilenceIsDialledAgain(t *testing.T) {
 	r := newRedialRig(t)
 	r.b.set(func(b *fakeBots) { b.line = "∷ Call ended because the conversation got too long." })
 	r.a.dev.set(true)
@@ -186,7 +185,7 @@ func TestDiallingAgainIsTriedThreeTimes(t *testing.T) {
 
 func TestLeavingStopsTheDiallingAtOnceAndLeavesNoCall(t *testing.T) {
 	stops := map[string]func(*redialRig){
-		EndHangup:   func(r *redialRig) { r.s.HangUp("guest-1") },
+		EndHangup:   func(r *redialRig) { r.s.HangUp("b1") },
 		EndDaemon:   func(r *redialRig) { r.s.Shutdown(3 * time.Second) },
 		EndMacInput: func(r *redialRig) { r.c.End(EndMacInput, "") },
 	}
@@ -266,7 +265,7 @@ func TestAGuestIsDialledAgainAfterAGoodbyeButNotInALoop(t *testing.T) {
 }
 
 func TestOtherEndsAreNoGoodbye(t *testing.T) {
-	for _, text := range []string{"Call ended. Network lost.", "Call ended. The microphone or speaker is gone.", "Claude's safeguards ended the call. Run /voice call to start a new one.", ""} {
+	for _, text := range []string{"Call ended. Network lost.", "Call ended. The microphone or speaker is gone.", "Claude's safeguards ended the call. Run /voice call to start a new one."} {
 		r := newRedialRig(t)
 		r.b.set(func(b *fakeBots) {
 			if b.line = ""; text != "" {
@@ -289,7 +288,7 @@ func TestOtherEndsAreNoGoodbye(t *testing.T) {
 
 func TestAHangUpBesideAGoodbyeIsNotDialledAgain(t *testing.T) {
 	for reason, stop := range map[string]func(*redialRig){
-		EndHangup: func(r *redialRig) { r.s.HangUp("guest-1") },
+		EndHangup: func(r *redialRig) { r.s.HangUp("b1") },
 		EndDaemon: func(r *redialRig) { go r.s.Shutdown(3 * time.Second) },
 	} {
 		for _, order := range []string{"before", "together", "after"} {
@@ -321,7 +320,7 @@ func TestAHangUpBesideAGoodbyeIsNotDialledAgain(t *testing.T) {
 func TestAnOldEndOnTheScreenIsNotTheReasonOfALaterOne(t *testing.T) {
 	const again = "\n❯ /voice call\n  ⎿  Started a call with Claude.\n  "
 	for _, old := range []string{silent, goodbye} {
-		for text, dials := range map[string]int{"": 2, "∷ Call ended. Network lost.": 2, silent: 3, goodbye: 3} {
+		for text, dials := range map[string]int{"": 3, "∷ Call ended. Network lost.": 2, silent: 3, goodbye: 3} {
 			r := newRedialRig(t)
 			r.b.set(func(b *fakeBots) {
 				b.onEnter = func(b *fakeBots) { b.line = old + again + "✔ Call · listening"; r.a.dev.set(false) }

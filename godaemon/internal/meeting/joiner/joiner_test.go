@@ -61,7 +61,7 @@ func TestAToneTravelsInEachDirectionAndOnlyThroughAnOpenGate(t *testing.T) {
 	if r.leftAt().IsZero() {
 		t.Error("the leave button was not pressed")
 	}
-	if in := r.entered[0]; in["name"] != guestName || in["password"] != testPassword || in["consent"] != true {
+	if in := r.entered[0]; in["name"] != testName+mark || in["password"] != testPassword || in["consent"] != true {
 		t.Errorf("form: %v", in)
 	}
 }
@@ -266,7 +266,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 			r.solo, r.people = true, c.people
 			j := newJoiner(t)
 			j.timing.joined = 5 * time.Second
-			_, err := j.open(context.Background(), r.link(c.mode), c.password)
+			_, err := j.open(context.Background(), r.link(c.mode), c.password, testName+mark)
 			var e *Error
 			if !errors.As(err, &e) || e.Code != c.code || !strings.Contains(e.Message, c.part) {
 				t.Fatalf("got %v, want %s with %q", err, c.code, c.part)
@@ -283,7 +283,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 		r := newRoom(t)
 		link := r.link("")
 		r.srv.Close()
-		_, err := newJoiner(t).open(context.Background(), link, testPassword)
+		_, err := newJoiner(t).open(context.Background(), link, testPassword, testName+mark)
 		var e *Error
 		if !errors.As(err, &e) || e.Code != CodePageFailed || strings.Contains(e.Message, testToken) {
 			t.Fatal(err)
@@ -296,7 +296,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 			j := newJoiner(t)
 			ctx, cancel := context.WithTimeout(context.Background(), after)
 			defer cancel()
-			_, err := j.open(ctx, r.link(""), testPassword)
+			_, err := j.open(ctx, r.link(""), testPassword, testName+mark)
 			var e *Error
 			if !errors.As(err, &e) || e.Code != CodeCancelled {
 				t.Fatal(err)
@@ -319,7 +319,7 @@ func TestThePageGetsNothingButTheSyntheticMicrophone(t *testing.T) {
 		{`navigator.mediaDevices.getUserMedia({video:true}).then(()=>'open',e=>e.name)`, "NotAllowedError"},
 		{`navigator.mediaDevices.getUserMedia({audio:true,video:true}).then(()=>'open',e=>e.name)`, "NotAllowedError"},
 		{`navigator.mediaDevices.getDisplayMedia({video:true}).then(()=>'open',e=>e.name)`, "NotAllowedError"},
-		{`navigator.mediaDevices.enumerateDevices().then(l=>l.filter(d=>d.kind!=='audiooutput').map(d=>d.label).join())`, "Claude"},
+		{`navigator.mediaDevices.enumerateDevices().then(l=>l.filter(d=>d.kind!=='audiooutput').map(d=>d.label).join())`, "Microphone"},
 		{`Notification.requestPermission()`, "denied"},
 		{`String(window.open('/x'))`, "null"},
 		{`navigator.language`, "zh-TW"},
@@ -384,7 +384,7 @@ func TestOneMeetingAtATime(t *testing.T) {
 	r := newRoom(t)
 	j := newJoiner(t)
 	s := joined(t, r, j)
-	_, err := j.open(context.Background(), r.link(""), testPassword)
+	_, err := j.open(context.Background(), r.link(""), testPassword, testName+mark)
 	var e *Error
 	if !errors.As(err, &e) || e.Code != CodeBusy {
 		t.Fatal(err)
@@ -417,7 +417,7 @@ func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 		t.Fatalf("leave after a restart without a leftover: %v", err)
 	}
 	r.join2(t)
-	if err := j.Join(ctx, "m1", r.link(""), testPassword); err != nil {
+	if err := j.Join(ctx, "m1", r.link(""), testPassword, testName); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = j.Leave(ctx, "m1") })

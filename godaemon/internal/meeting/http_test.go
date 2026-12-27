@@ -23,7 +23,7 @@ func TestMeetingHTTP(t *testing.T) {
 		const secret = "other-marker-635"
 		check := func(text string) bool { return strings.Contains(text, marker) || strings.Contains(text, secret) }
 		mux := http.NewServeMux()
-		for _, p := range []string{"POST /api/bots/{id}/meeting", "POST /api/bots/{id}/meeting/briefing", "GET /api/meeting", "GET /api/meeting/captions", "POST /api/meeting/gates", "POST /api/meeting/leave", "POST /api/meeting/wishes/handled"} {
+		for _, p := range []string{"POST /api/bots/{id}/meeting", "GET /api/meeting", "GET /api/meeting/captions", "POST /api/meeting/gates", "POST /api/meeting/leave"} {
 			mux.Handle(p, s)
 		}
 		do := func(method, path, body string, status int) string {
@@ -39,19 +39,17 @@ func TestMeetingHTTP(t *testing.T) {
 		}
 		const path = "/api/bots/bot/meeting"
 		do("GET", "/api/meeting", "", 200)
-		for _, other := range []string{"/api/bots/other/meeting/briefing", "/api/bots/other/meeting"} {
-			if got := do("POST", other, `{"link":"x","password":"p","briefing":"terms"}`, 422); !strings.Contains(got, `"error":"meeting_other_bot"`) || !strings.Contains(got, "選定的專案的總管") {
-				t.Errorf("%s: %s", other, got)
-			}
+		if got := do("POST", "/api/bots/other/meeting", `{"link":"x","password":"p"}`, 422); !strings.Contains(got, `"error":"meeting_other_bot"`) || !strings.Contains(got, "選定的專案的總管") {
+			t.Error(got)
 		}
 		if s.Current() != nil {
 			t.Error("a refused bot started something")
 		}
-		do("POST", path+"/briefing", "", 202)
+		do("POST", path+"/briefing", "", 404)
 		do("POST", path, `{"link":"`+marker+`"}`, 400)
 		do("POST", path, `{"`+marker+`":1}`, 400)
-		do("POST", path, `{"link":"`+testLink+`","password":"p","briefing":"terms","minutes":30}`, 400)
-		body := `{"link":"` + testLink + `","password":"` + secret + `","briefing":"terms"}`
+		do("POST", path, `{"link":"`+testLink+`","password":"p","briefing":"terms"}`, 400)
+		body := `{"link":"` + testLink + `","password":"` + secret + `"}`
 		f.joinErr = errors.New(testLink + secret)
 		do("POST", path, body, 202)
 		if s.Current().State != Failed {
@@ -73,27 +71,16 @@ func TestMeetingHTTP(t *testing.T) {
 			t.Fatal("phone reload muted the meeting")
 		}
 		f.captions <- Caption{Who: "user", Text: testLink}
+		f.captions <- Caption{Who: "user", Text: secret}
 		f.captions <- Caption{Who: "claude", Text: "answer"}
 		advance(2 * time.Second)
 		if !strings.Contains(do("GET", "/api/meeting/captions?after=0", "", 200), "answer") {
 			t.Fatal("caption missing")
 		}
 		do("GET", "/api/meeting/captions?after=bad", "", 400)
-		f.wishes = []string{secret}
 		do("POST", "/api/meeting/leave", "", 200)
-		if !strings.Contains(do("GET", "/api/meeting", "", 200), `"wishes":["•••"]`) {
-			t.Fatal("the wish is lost")
+		if v := s.Current(); v.State != Ended {
+			t.Fatal(v)
 		}
-		do("POST", "/api/meeting/wishes/handled", `{"id":"`+s.Current().ID+`"}`, 200)
-		do("POST", path, body, 202)
-		f.wishes = []string{"later", "next"}
-		do("POST", "/api/meeting/leave", "", 200)
-		if !strings.Contains(do("GET", "/api/meeting", "", 200), `"wishes":["later","next"]`) {
-			t.Fatal("wishes list")
-		}
-		if !strings.Contains(do("POST", path, body, 409), "meeting_wishes_open") {
-			t.Fatal("missing open wishes reason")
-		}
-		do("POST", "/api/meeting/wishes/handled", `{"id":"`+s.Current().ID+`"}`, 200)
 	})
 }

@@ -70,7 +70,7 @@ func TestAnEmptyMeetingIsJoinedAndWaits(t *testing.T) {
 			s, f := setup(t)
 			f.count.Store(1)
 			f.alone = time.Now().Add(10 * time.Minute)
-			if _, err := s.Start(t.Context(), "bot", testLink, marker, "terms"); err != nil {
+			if _, err := s.Start(t.Context(), "bot", testLink, marker); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()

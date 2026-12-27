@@ -23,9 +23,6 @@ func TestThePasswordIsFoundAsAWholeTokenOnly(t *testing.T) {
 		if got := Hide(c.text, "", c.password); got != c.want {
 			t.Errorf("%q in %q: %q, want %q", c.password, c.text, got, c.want)
 		}
-		if got := HasPassword(c.text, c.password); got != (c.text != c.want) {
-			t.Errorf("%q in %q: found %v", c.password, c.text, got)
-		}
 	}
 	const link = "https://meet.example/x?pwd=2026"
 	if got := Hide("go to "+link+"1 with 2026", link, "2026"); got != "go to •••1 with •••" {

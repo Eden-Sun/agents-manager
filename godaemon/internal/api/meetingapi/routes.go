@@ -20,11 +20,9 @@ func init() {
 	deps.RouteGroup("/api/meeting", group, deps.UserOnly, handler)
 	deps.RouteGroup("/api/meeting/captions", group, deps.UserOnly, handler)
 	for _, path := range []string{
-		"/api/bots/{id}/meeting/briefing",
 		"/api/bots/{id}/meeting",
 		"/api/meeting/gates",
 		"/api/meeting/leave",
-		"/api/meeting/wishes/handled",
 	} {
 		deps.RouteWrite(http.MethodPost, path, group, deps.UserOnly, handler)
 	}

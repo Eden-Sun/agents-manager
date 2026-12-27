@@ -7,7 +7,7 @@ import (
 
 func TestAPageEventDuringAPressKeepsTheChosenMode(t *testing.T) {
 	s, f := setup(t)
-	if _, err := s.Start(t.Context(), "bot", testLink, marker, "terms"); err != nil {
+	if _, err := s.Start(t.Context(), "bot", testLink, marker); err != nil {
 		t.Fatal(err)
 	}
 	for end := time.Now().Add(5 * time.Second); s.Current().State != InMeeting; time.Sleep(time.Millisecond) {

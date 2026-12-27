@@ -935,7 +935,7 @@ function Composer({
     signature: `${lang}:${botKind}:${inFlight}:${costHint}`,
     fieldMin: cold === null ? 0 : FIELD_MIN_COLD,
     meeting: {
-      show: meetingMode === 'return' || meetingMode === 'wishes' ? 'yes' : !meetingMode || !empty ? 'no' : inFlight || runWorking ? 'if-room' : 'yes',
+      show: meetingMode === 'return' ? 'yes' : !meetingMode || !empty ? 'no' : inFlight || runWorking ? 'if-room' : 'yes',
       fieldMin: voice.phase === 'recording' ? meetingField.recording : inFlight ? 0 : state.queued ? meetingField.next : meetingField.plain,
     },
   })

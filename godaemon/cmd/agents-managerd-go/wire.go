@@ -24,7 +24,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/meetingguest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/phoneuse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/turboapply"
@@ -78,7 +77,6 @@ type core struct {
 	calls      *voicecall.Service
 	phone      *phoneuse.Tracker
 	callHost   *callHost
-	guests     *meetingguest.Service
 	meetings   *meetings
 	claudeLive *claudelive.Baselines
 	turbo      *turboapply.Applier

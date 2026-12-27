@@ -55,6 +55,12 @@ test('通話中的區塊攤開，兩邊的話分清楚，並標明是語音辨�
   assert.doesNotMatch(root.textContent ?? '', /NOT USER INPUT|voice_call/)
 })
 
+test('AG Man 自己念的那一句標成 AG Man，不是使用者', async () => {
+  const at = '2026-01-05T09:00:01.000Z'
+  const root = await mount(<Bubble msg={talk(0, { lines: [{ id: 'a', at, who: 'agm', text: '你的名字是弱雞。' }, { id: 'b', at, who: 'user', text: '嗨' }] })} />)
+  assert.deepEqual(texts(root, '.call-who'), ['AG Man', '你'])
+})
+
 test('結束的區塊只剩標題與最後一句，點了才攤開', async () => {
   const root = await mount(<Bubble msg={talk(4, { ended_at: '2026-01-05T09:12:05.000Z', open: false })} />)
   assert.deepEqual(texts(root, '.call-text'), ['第3句'])

@@ -17,12 +17,14 @@ const (
 
 	WhoUser   = "user"
 	WhoClaude = "claude"
+	WhoAGM    = "agm"
 
 	talkSubtype  = "voice_call_talk"
 	talkHeader   = "[TALK FROM A VOICE CALL - NOT USER INPUT]"
 	maxLineRunes = 4000
 	maxLines     = 3000
 	edge         = time.Second
+	introLate    = 2 * time.Second
 	isoMillis    = "2006-01-02T15:04:05.000Z"
 )
 
@@ -144,6 +146,23 @@ func (r *Record) add(lines []Line, until time.Time, skew time.Duration) bool {
 	}
 	r.Lines = next
 	return true
+}
+
+type span struct{ from, to time.Time }
+
+func (r *Record) markIntros(intros []span) (changed bool) {
+	for _, i := range intros {
+		for n, l := range r.Lines {
+			at, ok := parseTime(l.At)
+			if !ok || l.Who == WhoClaude || at.Before(i.from.Add(-edge)) || at.After(i.to.Add(introLate)) {
+				continue
+			}
+			changed = changed || l.Who != WhoAGM
+			r.Lines[n].Who = WhoAGM
+			break
+		}
+	}
+	return changed
 }
 
 func (r *Record) endCut() {

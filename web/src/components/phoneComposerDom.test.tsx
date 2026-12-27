@@ -573,8 +573,8 @@ test('冷快取的提示字放不進一列時，手機卡片換成兩列', () =>
 })
 
 const cam = () => q<HTMLButtonElement>('.pc-tools > .meeting-trigger')
-const meetingIs = (state: string, bot_id = 'b1', wishes: string[] = []) => act(async () => useMeetingStore.setState({
-  meeting: { id: 'm1', bot_id, state, participants: 2, listen: true, speak: 'off', joined_at: null, alone_until: null, wishes: wishes.map((text, index) => ({ id: `w${index}`, index, text })) } as never,
+const meetingIs = (state: string, bot_id = 'b1') => act(async () => useMeetingStore.setState({
+  meeting: { id: 'm1', bot_id, state, participants: 2, listen: true, speak: 'off', joined_at: null, alone_until: null } as never,
   sheetOpen: false,
 }))
 
@@ -644,19 +644,17 @@ test('會議不能用時：按會議鍵用通知說原因，不開表單', async
   assert.equal(useMeetingStore.getState().sheetOpen, false)
 })
 
-test('會議進行中或有會後待辦：有字、執行中、兩種方向都在，標亮，按了打開', async () => {
+test('會議進行中：有字、執行中、兩種方向都在，標亮，按了打開', async () => {
   for (const kind of ['phone', 'landscape'] as const) {
-    for (const [state, wishes, label] of [['in_meeting', [], '回到會議'], ['ended', ['補測試'], '會後待辦（1）']] as const) {
-      screen(kind)
-      await open({ working: true, draft: '補一句' })
-      await meetingIs(state, 'b1', [...wishes])
-      assert.ok(cam()!.matches('.on-meeting'))
-      assert.equal(cam()!.getAttribute('aria-label'), label)
-      await tap(cam()!)
-      assert.equal(useMeetingStore.getState().sheetOpen, true)
-      await unmountAll()
-      resetMeetingStoreForTest()
-    }
+    screen(kind)
+    await open({ working: true, draft: '補一句' })
+    await meetingIs('in_meeting')
+    assert.ok(cam()!.matches('.on-meeting'))
+    assert.equal(cam()!.getAttribute('aria-label'), '回到會議')
+    await tap(cam()!)
+    assert.equal(useMeetingStore.getState().sheetOpen, true)
+    await unmountAll()
+    resetMeetingStoreForTest()
   }
 })
 

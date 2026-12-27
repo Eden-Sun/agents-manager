@@ -90,6 +90,7 @@ type Timing struct {
 	Echo       time.Duration
 	Ready      time.Duration
 	Settle     time.Duration
+	Talk       time.Duration
 	Start      time.Duration
 	Rejoin     time.Duration
 	Limit      time.Duration
@@ -103,7 +104,7 @@ type Timing struct {
 func DefaultTiming() Timing {
 	return Timing{
 		Poll: 400 * time.Millisecond, Dial: 100 * time.Millisecond, Hidden: 1200 * time.Millisecond,
-		Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 50 * time.Millisecond, Start: 20 * time.Second,
+		Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 50 * time.Millisecond, Talk: 150 * time.Millisecond, Start: 20 * time.Second,
 		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
 		Redial: 2 * time.Second, Lasting: time.Minute,
 	}
@@ -138,6 +139,10 @@ func (r *Refusal) Text() string {
 }
 
 func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refusal) {
+	return s.start(ctx, botID, nil, nil)
+}
+
+func (s *Service) start(ctx context.Context, botID string, slot *MeetingReservation, meeting *MeetingCall) (*Call, *Link, *Refusal) {
 	if !s.Audio.Ready(botID) {
 		return nil, nil, &Refusal{Reason: RefuseNoAudio}
 	}
@@ -147,31 +152,23 @@ func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refus
 		mic: newRing(), speaker: newRing(), endc: make(chan ending, 1), done: make(chan struct{}),
 		view: View{Type: "state", State: StateConnecting},
 	}
-	if !s.isMeetingGuest(botID) {
+	if meeting == nil {
 		c.limit = s.Timing.Limit
+	} else {
+		c.meeting, c.redialling = meeting, true
 	}
 	c.trace.start = time.Now()
 	c.view.CallID = c.ID
 	s.mu.Lock()
-	slot := s.meeting
-	host := ""
-	if slot != nil && slot.cleanupHost != "" {
-		s.mu.Unlock()
-		if a, ok := s.Audio.(interface {
-			HostOf(context.Context, string) (string, error)
-		}); ok {
-			if h, err := a.HostOf(ctx, botID); err == nil {
-				host = h
-			}
-		}
-		s.mu.Lock()
-	}
-	if s.stopped || s.current != nil || (s.meeting != nil && (s.meeting != slot || !slot.admit(botID, host))) {
+	if s.stopped || s.current != nil || s.meeting != slot || slot != nil && slot.admitted {
 		s.mu.Unlock()
 		cancel()
 		return nil, nil, &Refusal{Reason: RefuseBusy}
 	}
 	s.current = c
+	if slot != nil {
+		slot.admitted = true
+	}
 	s.mu.Unlock()
 	link := c.attach()
 	spawn("voice call", func() { c.run(callCtx) })
@@ -293,52 +290,4 @@ func (s *Service) pressHangUp(ctx context.Context, botID, runID string) (shown b
 		return false, nil
 	}
 	return true, s.Bots.SendKeys(ctx, botID, runID, "ctrl+x", "h")
-}
-
-func (s *Service) isMeetingGuest(botID string) bool {
-	guests, ok := s.Bots.(interface{ IsMeetingGuest(string) bool })
-	return ok && guests.IsMeetingGuest(botID)
-}
-
-type MeetingReservation struct {
-	svc         *Service
-	cleanupHost string
-	admitted    bool
-}
-
-func (r *MeetingReservation) admit(botID, host string) bool {
-	if r.cleanupHost != "" {
-		return host != "" && host != r.cleanupHost
-	}
-	if r.admitted || !r.svc.isMeetingGuest(botID) {
-		return false
-	}
-	r.admitted = true
-	return true
-}
-
-func (s *Service) ReserveMeeting() (*MeetingReservation, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.stopped || s.current != nil || s.meeting != nil {
-		return nil, false
-	}
-	s.meeting = &MeetingReservation{svc: s}
-	return s.meeting, true
-}
-
-func (r *MeetingReservation) Cleanup(host string) {
-	r.svc.mu.Lock()
-	defer r.svc.mu.Unlock()
-	r.cleanupHost = host
-	r.admitted = true
-}
-
-func (r *MeetingReservation) Release() {
-	s := r.svc
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.meeting == r {
-		s.meeting = nil
-	}
 }

@@ -99,9 +99,7 @@
   font-size: 13px;
 }
 
-.mtg-field input,
-.mtg-field textarea,
-.mtg-wish-item textarea {
+.mtg-field input {
   width: 100%;
   box-sizing: border-box;
   padding: 9px 10px;
@@ -113,45 +111,10 @@
   font-size: 14px;
 }
 
-.mtg-field textarea,
-.mtg-wish-item textarea {
-  resize: vertical;
-  line-height: 1.45;
-}
-
-.mtg-field-briefing {
-  flex: 1 1 0;
-  min-height: 120px;
-}
-
-.mtg-field-briefing textarea {
-  flex: 1 1 0;
-  min-height: 96px;
-  resize: none;
-}
-
 .mtg-label {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-dim);
-}
-
-.mtg-label-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.mtg-briefing-status {
-  font-size: 12px;
-  color: var(--accent-ink, var(--accent));
-}
-
-.mtg-retry-briefing {
-  min-height: 30px;
-  padding: 2px 8px;
-  font-size: 12px;
 }
 
 .mtg-join-hint {
@@ -174,20 +137,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.mtg-inline-action {
-  align-self: flex-start;
-}
-
-.mtg-inline-warn {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--warn, #d97706) 12%, transparent);
-  border: 1px solid var(--warn, #d97706);
-  color: var(--text);
-  font-size: 12.5px;
 }
 
 .mtg-captions-wrap {
@@ -251,7 +200,7 @@
   color: var(--text-faint);
 }
 
-.mtg-no-action-note {
+.mtg-real-note {
   flex: none;
   margin: 0;
   padding: 0 2px;
@@ -455,10 +404,6 @@
   min-height: 44px;
 }
 
-.mtg-wishes-bar-btn {
-  min-height: 44px;
-}
-
 .mtg-bar-icon-btn.leave {
   position: relative;
   border: 1px solid var(--danger);
@@ -530,86 +475,6 @@
 .mtg-reason-box.failed {
   background: color-mix(in srgb, var(--danger) 10%, transparent);
   border-color: var(--danger);
-}
-
-.mtg-wishes {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.mtg-wishes-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.mtg-wishes-hint {
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.mtg-wishes-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.mtg-wish-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-sunken);
-}
-
-.mtg-wish-item.sent {
-  opacity: 0.72;
-}
-
-.mtg-wish-item textarea {
-  field-sizing: content;
-  min-height: 52px;
-}
-
-.mtg-wish-row-error {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--danger);
-}
-
-.mtg-wish-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.mtg-wish-btn {
-  min-height: 44px;
-  padding-inline: 14px;
-}
-
-.mtg-wishes-done {
-  padding: 16px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg-sunken);
-  text-align: center;
-  font-size: 14px;
-}
-
-.mtg-wish-sent {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--accent-ink, var(--accent));
 }
 
 .mtg-form-actions {

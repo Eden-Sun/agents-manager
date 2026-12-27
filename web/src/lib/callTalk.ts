@@ -3,7 +3,7 @@ import type { Message } from '../api/types'
 export interface CallTalkLine {
   id: string
   at: string
-  who: 'user' | 'claude'
+  who: 'user' | 'claude' | 'agm'
   text: string
   unheard?: boolean
 }
@@ -40,7 +40,7 @@ function read(content: string): CallTalk | null {
     if (!isRec(l)) continue
     const id = text(l.id)
     const said = text(l.text)
-    if (!id || !said || (l.who !== 'user' && l.who !== 'claude')) continue
+    if (!id || !said || (l.who !== 'user' && l.who !== 'claude' && l.who !== 'agm')) continue
     lines.push({ id, at: text(l.at) ?? '', who: l.who, text: said })
   }
   return { callId, startedAt, endedAt: text(raw.ended_at), interrupted: raw.interrupted === true, open: raw.open === true, lines }

@@ -3,92 +3,119 @@ package meeting
 import (
 	"context"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
+const captionsKept = time.Hour
+
 func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservation) {
 	var workers sync.WaitGroup
-	var recorded, joined, active bool
+	var call Call
+	recorded := false
+	guarded := func(fn func()) {
+		defer func() {
+			if recover() != nil || r.ctx.Err() == nil {
+				s.fail(r, nil)
+			}
+		}()
+		fn()
+	}
 	defer func() {
-		if recover() != nil || r.ctx.Err() == nil {
-			s.fail(r, nil)
-		}
 		workers.Wait()
-		s.finish(r, c, slot, recorded, joined, active)
+		s.finish(r, call, slot, recorded)
 	}()
-	id := r.view.ID
-	if s.record(r.ctx, id) != nil {
-		return
-	}
-	recorded = true
-	a, err := s.cfg.Guest.Start(r.ctx, id, r.view.BotID, r.view.Briefing)
-	if err != nil || a == nil || r.ctx.Err() != nil {
-		s.fail(r, err)
-		return
-	}
-	watch := func(fn func()) {
-		workers.Go(func() {
-			defer func() {
-				if recover() != nil || r.ctx.Err() == nil {
-					s.fail(r, nil)
-				}
-			}()
-			fn()
-		})
-	}
-	monitor := func(a Audio) {
-		watch(func() {
-			select {
-			case <-r.ctx.Done():
-			case err := <-a.Done():
+	guarded(func() {
+		if s.record(r.ctx, r.view.ID) != nil {
+			return
+		}
+		recorded = true
+		began := time.Now()
+		var dialled, joined time.Duration
+		var inside bool
+		var attempts sync.WaitGroup
+		attempts.Go(func() {
+			defer s.failOnPanic(r)
+			got, err := s.cfg.Phone.Dial(r.ctx, slot, r.view.BotID, r.view.Name)
+			if err != nil || got == nil {
 				s.fail(r, err)
+				return
 			}
+			call, dialled = got, time.Since(began)
+			workers.Go(func() { guarded(func() { s.end(r, got) }) })
+			s.ready(r)
 		})
+		attempts.Go(func() {
+			defer s.failOnPanic(r)
+			j := s.cfg.Joiner
+			if err := j.Join(r.ctx, r.view.ID, c.link, c.password, r.view.Name); err != nil {
+				s.fail(r, err)
+				return
+			}
+			joined, inside = time.Since(began), true
+			changes := j.Participants()
+			workers.Go(func() { guarded(func() { s.end(r, j) }) })
+			workers.Go(func() { guarded(func() { s.follow(r, changes) }) })
+		})
+		attempts.Wait()
+		if call == nil || !inside || r.ctx.Err() != nil {
+			return
+		}
+		slog.Info("meeting: joined", append([]any{"meeting", r.view.ID, "seen_ms", joined.Milliseconds(), "answering_ms", max(dialled, joined).Milliseconds(), "call_ms", dialled.Milliseconds()}, call.Steps()...)...)
+		stream := func(fn func()) {
+			workers.Go(func() {
+				guarded(func() {
+					fn()
+					if r.ctx.Err() == nil {
+						select {
+						case <-r.ctx.Done():
+						case <-time.After(100 * time.Millisecond):
+						}
+					}
+				})
+			})
+		}
+		j := s.cfg.Joiner
+		stream(func() { s.pipe(r, j, call) })
+		stream(func() { s.speak(r, call, j) })
+		stream(func() { s.listen(r, call, c) })
+		s.redials(r, call)
+	})
+}
+
+func (s *Service) failOnPanic(r *session) {
+	if recover() != nil {
+		s.fail(r, nil)
 	}
-	monitor(a)
-	j := s.cfg.Joiner
-	if err := j.Join(r.ctx, id, c.link, c.password); err != nil {
+}
+
+func (s *Service) ready(r *session) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.ctx.Err() == nil {
+		r.view.Preparing = false
+		s.publish(r)
+	}
+}
+
+func (s *Service) end(r *session, a Audio) {
+	select {
+	case <-r.ctx.Done():
+	case err := <-a.Done():
 		s.fail(r, err)
-		return
 	}
-	joined = true
-	monitor(j)
-	changes := j.Participants()
-	if !s.syncPage(r) {
-		return
-	}
-	active = true
-	stream := func(fn func()) {
-		watch(func() {
-			fn()
-			if r.ctx.Err() == nil {
-				select {
-				case <-r.ctx.Done():
-				case <-time.After(100 * time.Millisecond):
-				}
-			}
-		})
-	}
-	stream(func() { s.pipe(r, j, a) })
-	stream(func() { s.speak(r, a, j) })
-	stream(func() { s.listen(r, c) })
-	watch(func() { s.redials(r) })
-	for {
+}
+
+func (s *Service) follow(r *session, changes <-chan PageState) {
+	for s.syncPage(r) {
 		select {
 		case <-r.ctx.Done():
 			return
 		case _, ok := <-changes:
 			if !ok {
 				changes = nil
-				continue
-			}
-			if !s.syncPage(r) {
-				return
 			}
 		}
 	}
@@ -150,7 +177,7 @@ func (s *Service) Gates(listen bool, speak string) (Meeting, error) {
 	}
 	s.mu.Lock()
 	r := s.current
-	if r == nil || r.view.State != InMeeting {
+	if r == nil || r.view.State != InMeeting || r.view.Preparing {
 		s.mu.Unlock()
 		return Meeting{}, ErrState
 	}
@@ -218,8 +245,8 @@ func (s *Service) speak(r *session, from, to Audio) {
 	}
 }
 
-func (s *Service) redials(r *session) {
-	redials := s.cfg.Guest.Redials()
+func (s *Service) redials(r *session, call Call) {
+	redials := call.Redials()
 	for {
 		select {
 		case <-r.ctx.Done():
@@ -242,34 +269,8 @@ func (s *Service) redials(r *session) {
 	}
 }
 
-func spokenLeave(text string) bool {
-	normalized := strings.Map(func(ch rune) rune {
-		if unicode.IsSpace(ch) || unicode.IsPunct(ch) {
-			return -1
-		}
-		switch ch {
-		case '离':
-			return '離'
-		case '开':
-			return '開'
-		case '会':
-			return '會'
-		case '议':
-			return '議'
-		case '请':
-			return '請'
-		}
-		return unicode.ToLower(ch)
-	}, text)
-	switch strings.TrimPrefix(normalized, "claude") {
-	case "離開會議", "請離開會議", "請離開", "可以離開了", "leavethemeeting", "pleaseleavethemeeting":
-		return true
-	}
-	return false
-}
-
-func (s *Service) listen(r *session, c credentials) {
-	captions := s.cfg.Guest.Captions()
+func (s *Service) listen(r *session, call Call, c credentials) {
+	captions := call.Captions()
 	for {
 		select {
 		case <-r.ctx.Done():
@@ -298,6 +299,9 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 	if cap.At.IsZero() {
 		cap.At = now.UTC()
 	}
+	if cap.Who == "claude" && r.voice.fresh {
+		return
+	}
 	if cap.Who == "claude" {
 		r.voice.claude(cap, now)
 		s.tellJudged(r, false)
@@ -312,7 +316,7 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 	}
 	r.voice.user(said, now)
 	s.tell(r, cap)
-	if spokenLeave(said) {
+	if spokenLeave(said, r.names) {
 		s.leave(r, "left_by_voice", nil)
 	}
 }
@@ -330,82 +334,43 @@ func (s *Service) tell(r *session, cap Caption) {
 	_ = s.cfg.Emit(r.ctx, "meeting_caption", cap)
 }
 
-func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReservation, recorded, joined, active bool) {
+func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservation, recorded bool) {
 	ctx := context.Background()
 	id := r.view.ID
-	var unclean error
-	var wishes []string
-	var wishError *Problem
+	unclean := false
 	if recorded {
 		r.gateMu.Lock()
-		if joined {
-			bounded(ctx, time.Second, func(ctx context.Context) error { return s.cfg.Joiner.SetGates(ctx, false, false) })
-		}
+		bounded(ctx, time.Second, func(ctx context.Context) error { return s.cfg.Joiner.SetGates(ctx, false, false) })
 		r.gateMu.Unlock()
-		left := bounded(ctx, 10*time.Second, func(ctx context.Context) error { return s.cfg.Joiner.Leave(ctx, id) })
-		if active && left && r.view.EndReason != "daemon_stopping" {
-			wishes, wishError = s.collect(c)
+		var both sync.WaitGroup
+		if call != nil {
+			both.Go(func() {
+				if !bounded(ctx, 15*time.Second, call.HangUp) {
+					slog.Warn("meeting: the call did not end in time; the call engine goes on closing it", "meeting", id)
+				}
+			})
 		}
-		unclean = s.stop(ctx, id, left)
+		both.Go(func() { unclean = s.closePage(ctx, id) != nil })
+		both.Wait()
 	}
+	slot.Release()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer close(r.done)
-	if r.view.Error == nil {
-		r.view.Error = wishError
-	}
-	if unclean == nil {
-		slot.Release()
-	} else {
-		s.retryCleanup(slot, id, s.cfg.Host, time.Second)
-		if r.view.Error == nil && unclean != ErrUnfinished {
-			r.view.Error = &Problem{"cleanup_failed", "會議清理失敗 / Meeting cleanup failed"}
+	if unclean {
+		s.retryCleanup(id, time.Second)
+		if r.view.Error == nil {
+			r.view.Error = &Problem{"cleanup_failed", messages["cleanup_failed"]}
 		}
 	}
 	r.view.State = Ended
 	if r.view.Error != nil {
 		r.view.State = Failed
 	}
-	r.view.Briefing = ""
-	r.view.Wishes = wishes
-	r.expires = time.Now().UTC().Add(wishesKept)
-	if len(wishes) > 0 && s.storeWishes(r.view, r.expires) != nil {
-		slog.Warn("meeting wishes could not be stored")
-	}
 	s.publish(r)
-	s.expire(r)
-}
-
-func (s *Service) collect(c credentials) ([]string, *Problem) {
-	select {
-	case <-s.quit:
-		return nil, problem(nil, "wishes_failed")
-	default:
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	type answer struct {
-		list []string
-		err  error
-	}
-	result := make(chan answer, 1)
-	go func() {
-		defer close(result)
-		defer func() { recover() }()
-		text, err := s.cfg.Guest.Wishes(ctx)
-		for i := range text {
-			text[i] = c.hide(text[i])
-		}
-		result <- answer{text, err}
-	}()
-	select {
-	case v, ok := <-result:
-		if !ok || v.err != nil {
-			return nil, problem(v.err, "wishes_failed")
-		}
-		return v.list, nil
-	case <-s.quit:
-	case <-ctx.Done():
-	}
-	return nil, problem(nil, "wishes_failed")
+	time.AfterFunc(captionsKept, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		r.captions = nil
+	})
 }

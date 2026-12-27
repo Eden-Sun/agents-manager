@@ -8,12 +8,13 @@ import (
 
 const (
 	defaultName   = "弱雞"
-	defaultSounds = "ruo/luo/nuo ji/jin"
+	defaultSounds = "ruo/luo/nuo/rou ji/jin"
 )
 
 var readings = readingTable(map[string]string{
 	"ruo": "若弱偌箬爇",
 	"luo": "洛落羅罗蘿萝邏逻鑼锣籮箩騾骡螺裸駱骆絡络烙珞摞漯囉啰犖荦",
+	"rou": "肉",
 	"nuo": "諾诺挪糯懦儺傩搦喏",
 	"ji": "雞鸡機机基積积擊击跡迹激姬飢饥肌譏讥磯矶畸稽緝缉羈羁箕嘰叽圾屐乩犄笄齎赍" +
 		"及吉即急級级集極极疾籍輯辑棘寂嫉藉脊瘠亟戢楫殛汲岌笈佶幾几己擠挤戟麂" +
@@ -25,6 +26,7 @@ var notTheName = strings.NewReplacer(blanked(
 	"若即若離", "若即若离", "若及時", "若及时", "若基於", "若基于", "若記得", "若记得", "若繼續", "若继续",
 	"弱機率", "弱机率", "弱幾率", "弱几率", "弱積分", "弱积分", "減弱機", "减弱机", "薄弱機", "薄弱机", "諾基亞", "诺基亚",
 	"邏輯", "逻辑",
+	"雞肉", "鸡肉", "豬肉", "猪肉", "牛肉", "羊肉", "魚肉", "鱼肉", "肌肉", "骨肉", "皮肉", "血肉",
 )...)
 
 func blanked(words ...string) []string {
@@ -115,8 +117,18 @@ func (m nameMatcher) written(text string) bool {
 	}
 }
 
+var nameAndYou = []string{"若即若離，", "若即若离，", "若即若離,", "若即若离,"}
+
 func (m nameMatcher) sounded(text string) bool {
-	runes := []rune(notTheName.Replace(strings.Join(strings.Fields(text), "")))
+	text = strings.Join(strings.Fields(text), "")
+	for _, heard := range nameAndYou {
+		if rest, ok := strings.CutPrefix(text, heard); ok && rest != "" {
+			if m.sounded(string([]rune(heard)[:2])) {
+				return true
+			}
+		}
+	}
+	runes := []rune(notTheName.Replace(text))
 	for i := range runes {
 		for _, syllables := range m.sounds {
 			ok := i+len(syllables) <= len(runes)
@@ -126,6 +138,26 @@ func (m nameMatcher) sounded(text string) bool {
 			if ok {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func (m nameMatcher) is(text string) bool {
+	runes := []rune(text)
+	if text == strings.Join(strings.Fields(m.text), "") {
+		return text != ""
+	}
+	if notTheName.Replace(text) != text {
+		return false
+	}
+	for _, syllables := range m.sounds {
+		ok := len(syllables) == len(runes)
+		for i := 0; ok && i < len(syllables); i++ {
+			ok = strings.Contains("/"+syllables[i]+"/", "/"+readings[runes[i]]+"/")
+		}
+		if ok {
+			return true
 		}
 	}
 	return false

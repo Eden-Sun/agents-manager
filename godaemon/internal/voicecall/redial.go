@@ -18,28 +18,20 @@ const (
 	endRedial = "redial"
 )
 
-func (c *Call) forGuest() bool {
-	guests, ok := c.s.Bots.(interface{ IsMeetingGuest(string) bool })
-	return ok && guests.IsMeetingGuest(c.BotID)
-}
-
 func (c *Call) lost(text string, lasted time.Duration) ending {
-	if (strings.HasPrefix(text, silenceText) || strings.TrimSpace(text) == goodbyeText) && lasted >= c.s.Timing.Lasting && c.forGuest() {
+	again := text == "" || strings.HasPrefix(text, silenceText) || strings.TrimSpace(text) == goodbyeText
+	if again && lasted >= c.s.Timing.Lasting && c.meeting != nil {
 		return ending{reason: endRedial, detail: text}
 	}
 	return ending{reason: EndCallLost, detail: text}
 }
 
-func (c *Call) setRedialling(on bool) {
+func (c *Call) setRedialling(on bool, code string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.redialling = on
 	c.mic.clear()
 	c.speaker.clear()
-	code := NoticeRedialed
-	if on {
-		code = NoticeRedial
-	}
 	c.sendLocked(Notice{Type: "notice", Code: code})
 }
 
@@ -53,9 +45,9 @@ func (c *Call) redial(ctx context.Context, dev Device, why string) (ending, bool
 	if stop, stopped := c.stopped(ctx, dev); stopped {
 		return stop, false
 	}
-	c.setRedialling(true)
+	c.setRedialling(true, NoticeRedial)
 	wait := c.s.Timing.Redial
-	if strings.TrimSpace(why) == goodbyeText {
+	if !strings.HasPrefix(why, silenceText) {
 		if stop, stopped := c.pause(ctx, dev, wait); stopped {
 			return stop, false
 		}
@@ -66,7 +58,11 @@ func (c *Call) redial(ctx context.Context, dev Device, why string) (ending, bool
 			c.typed, c.unseen = false, false
 			var ok bool
 			if end, ok = c.dial(ctx, dev); ok {
-				c.setRedialling(false)
+				if stop, stopped := c.introduce(ctx, dev); stopped {
+					c.undial(stop)
+					return stop, false
+				}
+				c.setRedialling(false, NoticeRedialed)
 				slog.Info("voice call: dialled again", "call", c.ID, "bot", c.BotID, "ended", why, "try", try)
 				return end, true
 			}

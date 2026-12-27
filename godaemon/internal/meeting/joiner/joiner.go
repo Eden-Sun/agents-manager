@@ -134,7 +134,7 @@ func (j *Joiner) chrome() (string, bool) {
 	return findChrome(home)
 }
 
-func (j *Joiner) open(ctx context.Context, link, password string) (*session, error) {
+func (j *Joiner) open(ctx context.Context, link, password, name string) (*session, error) {
 	if !entry.Link(link) {
 		return nil, failure(CodeBadLink, "")
 	}
@@ -170,7 +170,7 @@ func (j *Joiner) open(ctx context.Context, link, password string) (*session, err
 		return nil, failure(code, "")
 	}
 	s.watch(b)
-	if fail := s.join(ctx, link, password, guestName); fail != nil {
+	if fail := s.join(ctx, link, password, name); fail != nil {
 		if ctx.Err() != nil {
 			fail = failure(CodeCancelled, "")
 		}

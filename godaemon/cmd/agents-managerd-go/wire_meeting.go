@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,23 +15,22 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/intro"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/joiner"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/meetingguest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
-const (
-	meetingFolder   = "meeting"
-	meetingHostFile = "meeting.host"
-)
+const meetingFolder = "meeting"
+
+var oldMeetingFiles = []string{"meeting.host", "meeting.wishes"}
 
 type meetings struct {
 	c    *core
 	dir  string
 	macs *macHosts
 	mac  *voicecall.Mac
+	say  *intro.Maker
 
 	mu     sync.Mutex
 	svc    *meeting.Service
@@ -38,7 +38,9 @@ type meetings struct {
 }
 
 func (c *core) newMeetings(dataDir string, macs *macHosts, mac *voicecall.Mac) *meetings {
-	return &meetings{c: c, dir: filepath.Join(dataDir, meetingFolder), macs: macs, mac: mac}
+	m := &meetings{c: c, dir: filepath.Join(dataDir, meetingFolder), macs: macs, mac: mac}
+	m.say = &intro.Maker{Dir: m.dir, Say: m.speak}
+	return m
 }
 
 func (m *meetings) open(ctx context.Context) {
@@ -47,13 +49,14 @@ func (m *meetings) open(ctx context.Context) {
 	if m.svc != nil || m.closed {
 		return
 	}
-	host := m.host()
-	if host == "" {
-		return
+	for _, name := range oldMeetingFiles {
+		if err := os.Remove(filepath.Join(m.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("meeting: a file of the previous version could not be removed", "file", name, "error", err)
+		}
 	}
 	j, err := joiner.New(joiner.Config{Dir: filepath.Join(m.dir, "browser")})
 	if err == nil {
-		m.svc, err = meeting.New(ctx, m.config(host, loggedJoiner{j}))
+		m.svc, err = meeting.New(ctx, m.config(loggedJoiner{j}))
 	}
 	if err != nil {
 		slog.Warn("meeting: not available yet; tried again", "error", err)
@@ -62,21 +65,45 @@ func (m *meetings) open(ctx context.Context) {
 	meetingapi.Configure(m.svc)
 }
 
-func (m *meetings) config(host string, j meeting.Joiner) meeting.Config {
-	port := &meetingguest.Port{Guests: m.c.guests, Engine: m.c.calls, Source: m.source, Name: m.name}
+func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
-		Host: host, Name: m.name, Guest: port, Joiner: j, Calls: m.c.calls, Dir: m.dir, RecoverGuest: m.recoverGuest,
-		Entry: m.entry,
-		Eligible: func(ctx context.Context, bot string) bool {
-			from, err := m.source(ctx, bot)
-			return err == nil && from.Host == host
-		},
+		Name: m.name, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
+		Entry: m.entry, Eligible: m.eligible,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
 }
 
-func (m *meetings) recoverGuest(ctx context.Context) bool {
-	return m.mac.Recover(ctx) && m.c.guests.Recover(ctx) && m.c.calls.Settle(ctx)
+func (m *meetings) eligible(ctx context.Context, id string) bool {
+	bot, project, run, shared, err := m.c.callHost.load(ctx, id)
+	return err == nil && bot != nil && run != nil && run.State == "running" && m.c.callHost.supported(*bot, project.Host, shared)
+}
+
+func (m *meetings) prepareName(ctx context.Context) {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil || cfg.Meeting.Project == "" {
+		return
+	}
+	name, _ := m.name()
+	m.say.Prepare(ctx, name)
+}
+
+func (m *meetings) speak(ctx context.Context, script string, text []byte) (string, error) {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return "", err
+	}
+	err = intro.ErrNoMac
+	for _, h := range cfg.Hosts {
+		if up, _ := m.macs.Known(h.Name); !up || !m.macs.isMac(h.Name) {
+			continue
+		}
+		code, out, failed := m.macs.Exec(ctx, h.Name, script, text)
+		if failed == nil && code == 0 {
+			return out, nil
+		}
+		err = errors.Join(fmt.Errorf("the Mac answered %d", code), failed)
+	}
+	return "", err
 }
 
 func (m *meetings) name() (string, []string) {
@@ -103,72 +130,6 @@ func (m *meetings) entry(ctx context.Context, bot string) bool {
 		return false
 	}
 	return lead != "" && lead == bot
-}
-
-func (m *meetings) host() string {
-	cfg, err := m.c.hosts.cfg.Get()
-	if err != nil {
-		return ""
-	}
-	known := func(name string) bool {
-		for _, h := range cfg.Hosts {
-			if h.Name == name {
-				return true
-			}
-		}
-		return false
-	}
-	path := filepath.Join(m.dir, meetingHostFile)
-	if raw, err := os.ReadFile(path); err == nil && known(string(raw)) {
-		return string(raw)
-	}
-	for _, h := range cfg.Hosts {
-		if !m.macs.isMac(h.Name) {
-			continue
-		}
-		if err := errors.Join(os.MkdirAll(m.dir, 0o700), os.WriteFile(path, []byte(h.Name), 0o600)); err != nil {
-			slog.Warn("meeting: the host could not be noted", "error", err)
-			return ""
-		}
-		return h.Name
-	}
-	return ""
-}
-
-var errNoMeetingSource = errors.New("this bot cannot be represented in a meeting")
-
-func (m *meetings) source(ctx context.Context, id string) (meetingguest.Source, error) {
-	bot, project, run, shared, err := m.c.callHost.load(ctx, id)
-	if err != nil {
-		return meetingguest.Source{}, err
-	}
-	if bot == nil || run == nil || run.State != "running" || optText(run.NativeSessionID) == "" || !m.macs.isMac(project.Host) || !m.c.callHost.supported(*bot, project.Host, shared) {
-		return meetingguest.Source{}, errNoMeetingSource
-	}
-	fence, err := m.macs.fence(ctx, project.Host)
-	if err != nil {
-		return meetingguest.Source{}, err
-	}
-	home, err := m.c.hosts.auth.Home(ctx, fence)
-	if err != nil {
-		return meetingguest.Source{}, err
-	}
-	env, ok := m.c.callHost.botEnv(*bot, project.Host, home)
-	if !ok {
-		return meetingguest.Source{}, errNoMeetingSource
-	}
-	return meetingSource(*bot, *project, *run, env, home), nil
-}
-
-func meetingSource(bot db.Bot, project db.Project, run db.Run, env map[string]string, home string) meetingguest.Source {
-	from := meetingguest.Source{
-		Host: project.Host, ConfigDir: env["CLAUDE_CONFIG_DIR"], Folder: config.ExpandHome(start.BotCwd(bot, project), home),
-		Session: optText(run.NativeSessionID), Model: optText(run.RuntimeModel),
-	}
-	if from.Model == "" {
-		from.Model = optText(bot.Model)
-	}
-	return from
 }
 
 func (m *meetings) current() *meeting.Service {
@@ -215,8 +176,8 @@ func logMeetingEnd(step string, err error) {
 	slog.Info("meeting: the page reports", "step", step, "code", code, "detail", strings.TrimPrefix(err.Error(), "meeting: "))
 }
 
-func (j loggedJoiner) Join(ctx context.Context, id, link, password string) error {
-	err := j.Joiner.Join(ctx, id, link, password)
+func (j loggedJoiner) Join(ctx context.Context, id, link, password, name string) error {
+	err := j.Joiner.Join(ctx, id, link, password, name)
 	if err != nil {
 		logMeetingEnd("join", err)
 	}

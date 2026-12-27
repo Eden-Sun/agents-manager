@@ -17,7 +17,7 @@ function readingLine(el: HTMLElement): { node: HTMLElement; top: number } | null
   return null
 }
 
-export function CallTalkLines({ lines, className }: { lines: CallTalkLine[]; className?: string }) {
+export function CallTalkLines({ lines, claude, className }: { lines: CallTalkLine[]; claude?: string; className?: string }) {
   const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
@@ -76,7 +76,7 @@ export function CallTalkLines({ lines, className }: { lines: CallTalkLine[]; cla
       ) : null}
       {lines.slice(hidden).map((l) => (
         <p key={l.id} className={`call-line ${l.who}${l.unheard ? ' unheard' : ''}`} title={l.at ? msgTimeTitle(l.at) : undefined}>
-          <span className="call-who">{callSpeaker(l, t)}</span>
+          <span className="call-who">{callSpeaker(l, t, claude)}</span>
           <span className="call-text">
             {l.text}
             {l.unheard ? <span className="call-unheard-tag">{t('沒有說出來')}</span> : null}

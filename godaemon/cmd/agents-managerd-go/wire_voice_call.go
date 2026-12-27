@@ -28,11 +28,10 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	mac := &voicecall.Mac{Dir: voicecall.Dir(dataDir), Host: macs, Helper: voicecall.MacHelper(), Timing: voicecall.DefaultMacTiming()}
 	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready, macs: macs}
 	c.callHost = host
-	c.guests = c.newGuests(dataDir, macs)
-	svc := &voicecall.Service{Bots: guestBots{Bots: voiceCallBots{c}, guests: c.guests}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
 	mac.HangUp = svc.HangUpLeftover
 	talk := c.callTalk()
-	svc.Talk = guestTalk{talk}
+	svc.Talk = talk
 	c.calls = svc
 	c.meetings = c.newMeetings(dataDir, macs, mac)
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {
@@ -155,6 +154,9 @@ func (b voiceCallBots) SendKeys(ctx context.Context, id, runID string, keys ...s
 	pane, _, run, err := b.pane(ctx, id, runID)
 	if err != nil {
 		return err
+	}
+	if voicecall.HungUp(ctx) {
+		return voicecall.ErrHungUp
 	}
 	return pane.herdr.PaneSendKeys(ctx, pane.fence, pane.session, *run.PaneID, keys)
 }

@@ -2,8 +2,9 @@ package meeting
 
 import (
 	"context"
-	"errors"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 const FrameBytes = 960
@@ -18,21 +19,22 @@ type Caption struct {
 	Unheard bool      `json:"unheard,omitempty"`
 }
 
-var ErrUnfinished = errors.New("meeting: the guest is still being closed")
-
 type Audio interface {
 	ReadFrame(ctx context.Context, dst *Frame) error
 	WriteFrame(ctx context.Context, src *Frame) error
 	Done() <-chan error
 }
 
-type Guest interface {
-	Briefing(ctx context.Context, botID string) (string, error)
-	Start(ctx context.Context, meetingID, botID, briefing string) (Audio, error)
+type Phone interface {
+	Dial(ctx context.Context, slot *voicecall.MeetingReservation, botID, name string) (Call, error)
+}
+
+type Call interface {
+	Audio
 	Captions() <-chan Caption
 	Redials() <-chan bool
-	Wishes(ctx context.Context) ([]string, error)
-	Stop(ctx context.Context, meetingID string) error
+	Steps() []any
+	HangUp(ctx context.Context) error
 }
 
 type PageState = struct {
@@ -43,7 +45,7 @@ type PageState = struct {
 
 type Joiner interface {
 	Audio
-	Join(ctx context.Context, meetingID, link, password string) error
+	Join(ctx context.Context, meetingID, link, password, name string) error
 	SetGates(ctx context.Context, listen, speak bool) error
 	Participants() <-chan PageState
 	State() PageState

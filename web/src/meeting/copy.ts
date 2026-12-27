@@ -1,12 +1,15 @@
+import { voiceCallEndedMessage } from '../components/voiceCallCopy'
 import type { TFn } from '../lib/i18n'
-import type { Meeting, MeetingState } from './types'
+import { DEFAULT_MEETING_NAME, meetingAssistantName, type Meeting, type MeetingState } from './types'
+
+export function meetingStatusLabel(meeting: Meeting, t: TFn): string {
+  if (meeting.state === 'in_meeting' && meeting.preparing) return t('準備中…')
+  if (meeting.state === 'in_meeting' && meeting.reconnecting && !meeting.alone_until) return t('重新接上聲音…')
+  return meetingStateLabel(meeting.state, meeting.participants, t)
+}
 
 export function meetingStateLabel(state: MeetingState, participants: number | null, t: TFn): string {
   switch (state) {
-    case 'briefing':
-      return t('準備會前簡報中…')
-    case 'ready':
-      return t('簡報已備妥')
     case 'joining':
       return t('正在加入會議…')
     case 'in_meeting':
@@ -25,6 +28,7 @@ export function meetingCodeMessage(
   t: TFn,
   failed = false,
   serverMessage?: string | null,
+  name: string = DEFAULT_MEETING_NAME,
 ): string {
   switch (code ?? '') {
     case 'bad_link':
@@ -59,17 +63,17 @@ export function meetingCodeMessage(
       return t('無法確認會議參與人數，已關閉聽取與發言並自動離開。')
     case 'participant_left':
     case 'user_left':
-      return t('你已離開會議，Claude 也已自動離開。')
+      return t('你已離開會議，{name} 也已自動離開。', { name })
     case 'nobody_came':
-      return t('10 分鐘內沒有人加入，Claude 已離開。')
+      return t('10 分鐘內沒有人加入，{name} 已離開。', { name })
     case 'other_joined':
       return t('偵測到有其他人加入，已立即關閉聽取與發言並自動離開會議。')
     case 'page_reloaded':
-      return t('會議頁面已重新載入，Claude 已自動離開會議。')
+      return t('會議頁面已重新載入，{name} 已自動離開會議。', { name })
     case 'connection_lost':
       return t('會議連線中斷，已關閉聽取與發言並自動離開。')
     case 'browser_gone':
-      return t('會議視窗已關閉，Claude 已離開會議。')
+      return t('會議視窗已關閉，{name} 已離開會議。', { name })
     case 'watchdog':
       return t('會議頁面失去回應，已關閉聽取與發言並自動離開。')
     case 'left':
@@ -79,44 +83,30 @@ export function meetingCodeMessage(
       return t('已依語音指示離開會議。')
     case 'time_over':
     case 'timeout':
-      return t('已達會議時間上限，Claude 已自動離開。')
+      return t('已達會議時間上限，{name} 已自動離開。', { name })
     case 'daemon_stopping':
       return t('系統正在重新啟動，已自動離開會議。')
-    case 'guest_busy':
-      return t('會議助理忙碌中，請稍候再試。')
-    case 'guest_host_offline':
     case 'mac_host_offline':
       return t('這顆 Bot 所在的電腦目前離線，請確認連線後再試。')
-    case 'guest_cli_unsupported':
-      return t('這台電腦上的 Claude 版本不支援會議模式，請先更新後再試。')
-    case 'guest_not_restricted':
-      return t('無法確認會議唯讀限制已生效，為安全起見未加入會議。')
-    case 'guest_not_logged_in':
-      return t('這台電腦上的 Claude 尚未登入，請先登入後再試。')
-    case 'guest_dialog':
-      return t('Claude 還沒獲准使用會議用的資料夾。請在 Bot 所在的 Mac 打開終端機，執行 cd ~/.config/agents-manager/meeting-guest/empty && claude，選「Yes, I trust this folder」後再試一次。')
     case 'bot_screen_prompt':
       return t('這台電腦上的 Claude 正等待畫面確認，請處理後再試。')
-    case 'guest_start_failed':
-      return t('無法啟動會議助理，請稍後再試。')
-    case 'guest_gone':
     case 'bot_stopped':
-      return t('會議助理已中斷，Claude 已離開會議。')
-    case 'briefing_empty':
-      return t('整理出的會前簡報為空白，請自行填寫重點後再加入。')
-    case 'briefing_too_long':
-      return t('會前簡報內容過長，請精簡後再試。')
-    case 'briefing_has_password':
-      return t('會前簡報裡有會議密碼，請拿掉後再加入。')
-    case 'briefing_failed':
-      return t('無法整理會前簡報，你可以直接填寫重點後加入，或稍後再試。')
-    case 'wishes_failed':
-      return t('已離開會議，但無法整理會後待辦建議。')
+      return t('Bot 已停止，{name} 已離開會議。', { name })
+    case 'bot_not_running':
+    case 'bot_dialog':
+    case 'bot_draft':
+    case 'bot_needs_restart':
+    case 'bot_not_supported':
+    case 'call_ending':
+      return voiceCallEndedMessage(code ?? null, t)
+    case 'hangup':
+      return t('與 Bot 的通話已掛斷，{name} 已離開會議。', { name })
     case 'call_lost':
-      return t('與會議助理的語音連線中斷，已自動離開會議。')
+      return t('與 Bot 的通話中斷，已自動離開會議。')
     case 'call_not_connected':
-      return t('無法建立與會議助理的語音連線，請稍後再試。')
+      return t('與 Bot 的通話沒有接通，請稍後再試。')
     case 'audio_failed':
+    case 'bad_audio':
       return t('會議語音連線失敗，請稍後再試。')
     case 'audio_missing':
       return t('找不到可用的會議語音裝置，請檢查音訊設定後再試。')
@@ -135,14 +125,12 @@ export function meetingCodeMessage(
     case 'mac_input_busy':
       return t('這台 Mac 上有別的程式正在用麥克風，請等它用完再試。')
     case 'mac_input_changed':
-      return t('有人在這台 Mac 上換了預設麥克風，Claude 已離開會議。')
+      return t('有人在這台 Mac 上換了預設麥克風，{name} 已離開會議。', { name })
     case 'mac_device_lost':
     case 'mac_link_lost':
-      return t('與這台 Mac 的聲音連線中斷，Claude 已離開會議。')
-    case 'meeting_wishes_open':
-      return t('上一場會議的待辦建議還沒處理完，請先確認或關閉後再加入新會議。')
+      return t('與這台 Mac 的聲音連線中斷，{name} 已離開會議。', { name })
     case 'invalid_meeting':
-      return t('會議設定不完整或格式不正確，請確認連結、密碼與簡報內容。')
+      return t('會議設定不完整或格式不正確，請確認連結與密碼。')
     case 'meeting_unsupported':
       return t('這顆 Bot 目前不支援加入會議。')
     case 'meeting_other_bot':
@@ -164,9 +152,9 @@ export function meetingCodeMessage(
   }
 }
 
-export function meetingReasonMessage(meeting: Pick<Meeting, 'state' | 'error' | 'end_reason'>, t: TFn): string {
+export function meetingReasonMessage(meeting: Pick<Meeting, 'state' | 'error' | 'end_reason' | 'name'>, t: TFn): string {
   const code = meeting.error?.code || meeting.end_reason || ''
-  return meetingCodeMessage(code, t, meeting.state === 'failed', meeting.error?.message)
+  return meetingCodeMessage(code, t, meeting.state === 'failed', meeting.error?.message, meetingAssistantName(meeting))
 }
 
 export function formatAloneCountdown(aloneUntil: string | null, nowMs: number): string | null {

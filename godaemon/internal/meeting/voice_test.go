@@ -18,6 +18,7 @@ type scene struct {
 
 func newScene(t *testing.T, mode string) *scene {
 	s := &scene{t: t, v: newVoice(newNameMatcher(defaultName, nil)), now: time.Unix(1000, 0)}
+	s.v.fresh = false
 	s.v.set(mode, s.now)
 	return s
 }
@@ -278,6 +279,28 @@ func TestOffDropsAndFreePassesEverything(t *testing.T) {
 	s.heard(lengths{1: second})
 }
 
+func TestTheConfirmationOfTheNameIsNeverHeard(t *testing.T) {
+	for _, mode := range []string{SpeakOff, SpeakCalled, SpeakFree} {
+		s := newScene(t, SpeakOff)
+		s.v.fresh = true
+		s.sound(1, second)
+		s.v.set(mode, s.now)
+		s.sound(1, second)
+		s.quiet(second)
+		s.sound(2, 300*time.Millisecond)
+		s.user("弱雞，你好")
+		s.quiet(second)
+		s.sound(3, second)
+		s.claude("answer")
+		want := lengths{2: 300 * time.Millisecond, 3: second}
+		if mode == SpeakOff {
+			s.heard(nil, "answer")
+			continue
+		}
+		s.heard(want)
+	}
+}
+
 func TestTheHeldSoundStaysSmall(t *testing.T) {
 	s := newScene(t, SpeakCalled)
 	for range 200 {
@@ -292,12 +315,12 @@ func TestTheHeldSoundStaysSmall(t *testing.T) {
 
 func TestTheNameIsMatchedBySound(t *testing.T) {
 	m := newNameMatcher("弱雞", nil)
-	for _, text := range []string{"弱雞", "弱鸡你好", "請問洛基", "若基？", "诺基，", "若金", "弱 雞", "若記得問弱雞", "弱雞昨天說"} {
+	for _, text := range []string{"弱雞", "弱鸡你好", "請問洛基", "若基？", "诺基，", "若金", "若姬", "肉鸡，你好", "弱 雞", "若記得問弱雞", "弱雞昨天說", "若即若离，听得到吗？", "弱鸡是用客户有几个据点？", "这个我不确定。问问看若基。"} {
 		if !m.in(text) {
 			t.Errorf("missed %q", text)
 		}
 	}
-	for _, text := range []string{"", "雞", "若即若離", "若即若离", "若及時處理", "若基於這點", "若记得", "若继续", "弱機率", "弱幾率事件", "弱几率事件", "弱积分", "減弱機制", "薄弱机", "諾基亞", "诺基亚", "這個邏輯", "弱，雞", "若是", "ruo"} {
+	for _, text := range []string{"", "雞", "若即若離", "若即若离", "若即若离，", "他們若即若离，很奇怪", "若及時處理", "若基於這點", "若记得", "若继续", "弱機率", "弱幾率事件", "弱几率事件", "弱积分", "減弱機制", "薄弱机", "諾基亞", "诺基亚", "這個邏輯", "弱，雞", "若是", "雞肉機會", "豬肉急凍", "肌肉記憶", "ruo"} {
 		if m.in(text) {
 			t.Errorf("took %q", text)
 		}
@@ -352,7 +375,7 @@ func TestTheServiceJudgesClaudesSound(t *testing.T) {
 				if mark != 0 {
 					in[0], in[1] = mark, 1
 				}
-				f.guest.in <- in
+				f.call.in <- in
 				if out := <-f.out; out[1] != 0 {
 					heard++
 				}

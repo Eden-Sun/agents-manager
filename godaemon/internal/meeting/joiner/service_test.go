@@ -14,7 +14,7 @@ import (
 
 var _ meeting.Joiner = (*Joiner)(nil)
 
-type guest struct {
+type phone struct {
 	mu    sync.Mutex
 	heard [][]byte
 	n     int
@@ -23,18 +23,16 @@ type guest struct {
 	tick  *time.Ticker
 }
 
-func (g *guest) Briefing(context.Context, string) (string, error) { return "terms", nil }
-func (g *guest) Start(context.Context, string, string, string) (meeting.Audio, error) {
+func (g *phone) Dial(context.Context, *voicecall.MeetingReservation, string, string) (meeting.Call, error) {
 	g.tick = time.NewTicker(20 * time.Millisecond)
 	return g, nil
 }
-func (g *guest) Redials() <-chan bool { return nil }
-
-func (g *guest) Captions() <-chan meeting.Caption         { return g.caps }
-func (g *guest) Wishes(context.Context) ([]string, error) { return []string{"a wish"}, nil }
-func (g *guest) Stop(context.Context, string) error       { return nil }
-func (g *guest) Done() <-chan error                       { return g.done }
-func (g *guest) ReadFrame(ctx context.Context, f *meeting.Frame) error {
+func (g *phone) Redials() <-chan bool             { return nil }
+func (g *phone) Captions() <-chan meeting.Caption { return g.caps }
+func (g *phone) Steps() []any                     { return nil }
+func (g *phone) HangUp(context.Context) error     { return nil }
+func (g *phone) Done() <-chan error               { return g.done }
+func (g *phone) ReadFrame(ctx context.Context, f *meeting.Frame) error {
 	select {
 	case <-g.tick.C:
 	case <-ctx.Done():
@@ -47,13 +45,13 @@ func (g *guest) ReadFrame(ctx context.Context, f *meeting.Frame) error {
 	}
 	return nil
 }
-func (g *guest) WriteFrame(_ context.Context, f *meeting.Frame) error {
+func (g *phone) WriteFrame(_ context.Context, f *meeting.Frame) error {
 	g.mu.Lock()
 	g.heard = append(g.heard, append([]byte(nil), f[:]...))
 	g.mu.Unlock()
 	return nil
 }
-func (g *guest) take() [][]byte {
+func (g *phone) take() [][]byte {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	h := g.heard
@@ -61,15 +59,15 @@ func (g *guest) take() [][]byte {
 	return h
 }
 
-func run(t *testing.T, r *room, password string) (*meeting.Service, *guest, *Joiner) {
+func run(t *testing.T, r *room, password string) (*meeting.Service, *phone, *Joiner) {
 	j := newJoiner(t)
-	g := &guest{done: make(chan error), caps: make(chan meeting.Caption)}
-	s, err := meeting.New(context.Background(), meeting.Config{Guest: g, Joiner: j, Calls: &voicecall.Service{}, Dir: filepath.Dir(j.cfg.Dir), Host: "h", RecoverGuest: func(context.Context) bool { return true },
+	g := &phone{done: make(chan error), caps: make(chan meeting.Caption)}
+	s, err := meeting.New(context.Background(), meeting.Config{Phone: g, Joiner: j, Calls: &voicecall.Service{}, Dir: filepath.Dir(j.cfg.Dir),
 		Entry: func(context.Context, string) bool { return true }, Eligible: func(context.Context, string) bool { return true }, Emit: func(context.Context, string, any) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Start(context.Background(), "bot", r.link(""), password, "terms"); err != nil {
+	if _, err := s.Start(context.Background(), "bot", r.link(""), password); err != nil {
 		t.Fatal(err)
 	}
 	return s, g, j
@@ -95,6 +93,7 @@ func TestTheServiceDrivesTheRealJoiner(t *testing.T) {
 	if _, err := s.Gates(true, meeting.SpeakFree); err != nil {
 		t.Fatal(err)
 	}
+	g.caps <- meeting.Caption{Who: "user", Text: "hello"}
 	time.Sleep(1500 * time.Millisecond)
 	h := g.take()
 	t.Logf("open: %d frames, 440 Hz %.2f, 660 Hz at the participant %.2f", len(h), level(h[len(h)-25:], 440), r.heardByOther(660, 300))
@@ -116,7 +115,7 @@ func TestTheServiceDrivesTheRealJoiner(t *testing.T) {
 	t.Log("ended after", waitFor(t, 15*time.Second, "end", func() bool { return over(s) }))
 	v := s.Current()
 	t.Logf("%+v", v)
-	if v.State != meeting.Ended || v.EndReason != "other_joined" || len(v.Wishes) != 1 {
+	if v.State != meeting.Ended || v.EndReason != "other_joined" {
 		t.Error("wrong end")
 	}
 	if left, _ := filepath.Glob(filepath.Join(j.cfg.Dir, "*")); len(left) != 0 {
