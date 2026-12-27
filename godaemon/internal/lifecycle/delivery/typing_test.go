@@ -42,16 +42,22 @@ func TestTypingBlocksFromItsStartAndForAMinuteAtMost(t *testing.T) {
 
 func TestTakingTheWindowAndStartingToTypeExcludeEachOther(t *testing.T) {
 	tr := NewTypingTracker(time.Now)
-	taken, begun := false, make(chan bool)
+	taken := false
+	attempted, begun, ended := make(chan bool), make(chan bool), make(chan struct{})
 	quiet, err := tr.WhileQuiet(nil, func() error {
 		go func() {
-			defer tr.Begin("b", "t")()
+			blocked := !tr.mu.TryLock()
+			if !blocked {
+				tr.mu.Unlock()
+			}
+			attempted <- blocked
+			end := tr.Begin("b", "t")
 			begun <- taken
+			end()
+			close(ended)
 		}()
-		select {
-		case <-begun:
-			t.Error("typing began while the window was being taken")
-		case <-time.After(30 * time.Millisecond):
+		if !<-attempted {
+			t.Error("typing lock was not held while the window was being taken")
 		}
 		taken = true
 		return nil
@@ -62,6 +68,7 @@ func TestTakingTheWindowAndStartingToTypeExcludeEachOther(t *testing.T) {
 	if !<-begun {
 		t.Fatal("typing that begins after the window must be able to see it")
 	}
+	<-ended
 
 	defer tr.Begin("other", "t")()
 	refuse := func() error { t.Error("taken while a bot is typing"); return nil }
