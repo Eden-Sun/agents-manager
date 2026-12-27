@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaratio"
 )
 
 type Fence struct {
@@ -37,7 +39,7 @@ type Store struct {
 	emit       Emit
 	writes     *keyedLocks
 	rules      claudeRules
-	sampled    map[sampleKey][2]float64
+	sampled    map[sampleKey][]quotaratio.Sample
 	ratios     map[sampleKey]WeekRatio
 }
 
@@ -55,7 +57,7 @@ func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emi
 		cache:      cache,
 		emit:       emit,
 		writes:     newKeyedLocks(),
-		sampled:    map[sampleKey][2]float64{},
+		sampled:    map[sampleKey][]quotaratio.Sample{},
 		ratios:     map[sampleKey]WeekRatio{},
 	}
 }

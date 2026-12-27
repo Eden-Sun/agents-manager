@@ -47,6 +47,13 @@ test('agy 兩池各寫一個，標 G／C；只有一池有結果就只寫那一�
   assert.equal(document.querySelector('.quota-week-ratio')?.textContent, 'C 7d ≈ 5.0 條 5h')
 })
 
+test('沒有 5h 上限的 Claude 方案：不寫比值，也沒有佔位或警告', async () => {
+  await openRows('claude', { ...base(), five_hour: null })
+  assert.equal(document.querySelector('.quota-week-ratio'), null)
+  assert.equal(document.querySelector('.quota-row-foot'), null)
+  assert.equal(document.querySelector('.quota-pop-row .warn'), null)
+})
+
 test('沒有估算或數字壞掉時什麼都不寫', async () => {
   for (const week_ratio of [undefined, null, { value: 0 }, { value: 'x' }]) {
     await openRows('codex', { ...base(), week_ratio })

@@ -30,8 +30,8 @@ func (e *ratioEnv) read(base, source string, five, week float64) Quota {
 		UpdatedAt: stampAt(e.now), Source: source, Plan: strp("pro"),
 	}
 	if base == "agy" {
-		q.ClaudeGPTFiveHour = &Window{UsedPct: five / 2, ResetsAt: q.FiveHour.ResetsAt}
-		q.ClaudeGPTWeekly = &Window{UsedPct: week / 4, ResetsAt: q.SevenDay.ResetsAt}
+		q.ClaudeGPTFiveHour = &Window{UsedPct: five, ResetsAt: q.FiveHour.ResetsAt}
+		q.ClaudeGPTWeekly = &Window{UsedPct: week / 2, ResetsAt: q.SevenDay.ResetsAt}
 	}
 	return q
 }
@@ -154,6 +154,31 @@ func TestAnAccountWithoutAFiveHourWindowShowsNoRatio(t *testing.T) {
 	e.s.Set(LocalHost, "codex", q)
 	if r := e.shown(t, "codex", "week_ratio"); r != nil {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestReadingsThatFlipBetweenLaggingServersAreStoredOnce(t *testing.T) {
+	e := newRatioEnv(t)
+	for i := range 10 {
+		five, week := 65.63, 14.34
+		if i%2 == 1 {
+			five, week = 65.92, 15.05
+		}
+		e.s.Set(LocalHost, "agy", e.read("agy", "agy-usage", five, week))
+		e.now = e.now.Add(time.Minute)
+	}
+	if got := e.rows(t); got != 4 {
+		t.Fatalf("%d rows for two pairs in two pools", got)
+	}
+}
+
+func TestAPlanWithoutAFiveHourLimitStoresAndShowsNothing(t *testing.T) {
+	e := newRatioEnv(t)
+	e.s.SetClaudeQuotaRules([]string{"cc0"}, nil)
+	e.s.ratios[sampleKey{"claude", poolMain}] = WeekRatio{Value: 13, Low: 12, High: 14}
+	e.s.Set(LocalHost, "claude", e.read("claude", "statusline", 10, 20))
+	if r := e.shown(t, "claude", "week_ratio"); r != nil || e.rows(t) != 0 {
+		t.Fatalf("%+v, %d rows", r, e.rows(t))
 	}
 }
 

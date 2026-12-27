@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"slices"
 	"sort"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 const (
 	RatioEvery   = 10 * time.Minute
 	SampleKeep   = 30 * 24 * time.Hour
+	lastSamples  = 4
 	sampleWait   = 5 * time.Second
 	sampleLayout = "2006-01-02T15:04:05.000Z"
 
@@ -76,11 +78,11 @@ func (s *Store) saveSamples(key string, q Quota) {
 		if !ok {
 			continue
 		}
-		id, used := sampleKey{key, p.pool}, [2]float64{sample.Five, sample.Week}
+		id := sampleKey{key, p.pool}
 		s.mu.Lock()
-		last, seen := s.sampled[id]
+		last := s.sampled[id]
 		s.mu.Unlock()
-		if seen && last == used {
+		if slices.ContainsFunc(last, sample.Repeats) {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), sampleWait)
@@ -91,7 +93,7 @@ func (s *Store) saveSamples(key string, q Quota) {
 			continue
 		}
 		s.mu.Lock()
-		s.sampled[id] = used
+		s.sampled[id] = append(slices.Clone(last[max(0, len(last)-lastSamples+1):]), sample)
 		s.mu.Unlock()
 	}
 }
