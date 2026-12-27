@@ -242,30 +242,39 @@ func (s *Service) redials(r *session) {
 	}
 }
 
-func spokenLeave(text string) bool {
-	normalized := strings.Map(func(ch rune) rune {
-		if unicode.IsSpace(ch) || unicode.IsPunct(ch) {
-			return -1
-		}
-		switch ch {
-		case '离':
-			return '離'
-		case '开':
-			return '開'
-		case '会':
-			return '會'
-		case '议':
-			return '議'
-		case '请':
-			return '請'
-		}
-		return unicode.ToLower(ch)
-	}, text)
-	switch strings.TrimPrefix(normalized, "claude") {
-	case "離開會議", "請離開會議", "請離開", "可以離開了", "leavethemeeting", "pleaseleavethemeeting":
-		return true
+func spokenLeave(text string, names ...nameMatcher) bool {
+	normalize := func(text string) string {
+		return strings.Map(func(ch rune) rune {
+			if unicode.IsSpace(ch) || unicode.IsPunct(ch) {
+				return -1
+			}
+			switch ch {
+			case '离':
+				return '離'
+			case '开':
+				return '開'
+			case '会':
+				return '會'
+			case '议':
+				return '議'
+			case '这':
+				return '這'
+			case '场':
+				return '場'
+			case '请':
+				return '請'
+			}
+			return unicode.ToLower(ch)
+		}, text)
 	}
-	return false
+	var name nameMatcher
+	if len(names) == 0 {
+		name = newNameMatcher(defaultName, nil)
+	} else {
+		name = names[0]
+	}
+	name.text = normalize(name.text)
+	return leavePhrase(normalize(text), name)
 }
 
 func (s *Service) listen(r *session, c credentials) {
@@ -312,7 +321,7 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 	}
 	r.voice.user(said, now)
 	s.tell(r, cap)
-	if spokenLeave(said) {
+	if spokenLeave(said, r.voice.name) {
 		s.leave(r, "left_by_voice", nil)
 	}
 }
