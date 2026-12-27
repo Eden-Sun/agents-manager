@@ -221,7 +221,7 @@ func (g *Guest) ready(ctx context.Context) error {
 		case err != nil:
 		case askedToLogIn(composer.StripANSI(screen)):
 			return fail(CodeLogin, nil)
-		case composerState(screen) == "dialog":
+		case composerState(screen) == "dialog", asksForTrust(composer.StripANSI(screen)):
 			return fail(CodeDialog, nil)
 		}
 	}

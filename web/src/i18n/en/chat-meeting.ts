@@ -61,6 +61,7 @@ const dict: Dict = {
   '這台電腦上的 Claude 版本不支援會議模式，請先更新後再試。': 'The Claude version on this computer does not support meetings yet. Please update and try again.',
   '無法確認會議唯讀限制已生效，為安全起見未加入會議。': 'Could not verify read-only meeting limits, so Claude did not join.',
   '這台電腦上的 Claude 尚未登入，請先登入後再試。': 'Claude is not signed in on this computer. Sign in first and try again.',
+  'Claude 還沒獲准使用會議用的資料夾。請在 Bot 所在的 Mac 打開終端機，執行 cd ~/.config/agents-manager/meeting-guest/empty && claude，選「Yes, I trust this folder」後再試一次。': 'Claude is not yet allowed to use the meeting folder. On the Mac that runs this bot, open a terminal, run cd ~/.config/agents-manager/meeting-guest/empty && claude, choose “Yes, I trust this folder”, then try again.',
   '這台電腦上的 Claude 正等待畫面確認，請處理後再試。': 'Claude is waiting for an on-screen confirmation on its computer. Handle it and try again.',
   '無法啟動會議助理，請稍後再試。': 'Could not start the meeting assistant. Please try again later.',
   '會議助理已中斷，Claude 已離開會議。': 'The meeting assistant disconnected, so Claude left.',
