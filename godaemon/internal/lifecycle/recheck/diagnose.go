@@ -81,11 +81,23 @@ type Screens interface {
 	CompactingSince(run ports.RunID) bool
 }
 
+func agyForegroundWork(screen string) bool {
+	return agyscreen.ForegroundBusy(screen) && agyscreen.IsBusy(screen)
+}
+
 func Diagnose(cx Context, first, last Sample, plain string, s Screens) Finding {
 	kind := cx.Kind
 	box := composer.BoxStateFor(kind, last.Screen.Text)
+	promptView := plain
+	if kind == "agy" && agyForegroundWork(plain) && agyForegroundWork(composer.StripANSI(first.Screen.Text)) {
+		trimmed := strings.TrimRight(plain, " \t\r\n")
+		start := strings.LastIndexByte(trimmed, '\n') + 1
+		if footer, ok := strings.CutPrefix(strings.TrimSpace(trimmed[start:]), "esc to cancel"); ok {
+			promptView = trimmed[:start] + footer
+		}
+	}
 	if observed.Menu(plain) ||
-		(strings.TrimSpace(plain) != "" && tuiprompts.ScreenHasAnswerablePrompt(plain)) ||
+		(strings.TrimSpace(plain) != "" && tuiprompts.ScreenHasAnswerablePrompt(promptView)) ||
 		tuiprompts.StuckAtLogin(plain) ||
 		(kind == "agy" && (s.AgyBlockingDialog(plain) || s.AgyShortcutsHelpOpen(plain) || s.AgyFeedbackSurveyOpen(plain))) {
 		return found(Blocked, "answerable_prompt")

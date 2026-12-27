@@ -900,6 +900,8 @@ R-部署console-fork `01M2MG74HFY3PYD8FMBJKEJX8J` 是 AskUserQuestion 被中斷�
 3. **診斷**：在 bot 鎖內、同一個 run 與主機世代取樣兩次，核對終端身分，只接受完整穩定的可見畫面。這一步唯讀，不解除任何忙碌證據。herdr 的 blocked、unknown，以及 Claude 背景工作數還沒取得時，都不算閒置。agy 的 statusLine、工具待確認與待輸入都參與判斷。
 4. **佇列**：沒有在途回合、`agent_status` 是 idle 而且診斷也是閒置，才喚醒佇列。投遞照 §4.4 的所有守門。
 
+For agy, recheck ignores the final `esc to cancel` footer as a prompt cue only when both screen samples show foreground work and pass the busy check. Menus, dialogs and other prompt cues still count.
+
 輸入框已空但回合仍在途時回 `turn_open`，介面提供「解除卡對話」，由使用者決定。它帶著受診斷的 run 與回合，後端在 bot 鎖內、送鍵之前核對，換了就回 409（API §4.2）。草稿、選單與待答狀態只回診斷。缺少輸入框時回傳畫面摘要及重啟建議，摘要只回給呼叫者。終端 pane 消失而 run 還在時建議重啟。使用者確認後，重啟只針對受診斷的 run 與原對話。run 已換或無法接回時顯示錯誤，開新對話須另行選擇。
 
 排隊訊息持續因 `composer_unreadable` 失敗並用盡重試時，run 狀態帶同名警示。成功送達或重新偵測確認 idle 後清除。
