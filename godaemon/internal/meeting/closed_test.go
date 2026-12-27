@@ -300,3 +300,28 @@ func TestADiscardDuringTheChecksStopsThePreparation(t *testing.T) {
 		}
 	})
 }
+
+func TestARedialThatWasOverBeforeItWasSeenKeepsListening(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := setup(t)
+		start(t, s)
+		listening(t, s)
+		c := &engineCall{link: &voicecall.Link{Events: make(chan any, 2), Closed: make(chan struct{})}, redials: make(chan bool, 1), done: make(chan error, 1)}
+		c.link.Events <- voicecall.Notice{Code: voicecall.NoticeRedial}
+		c.link.Events <- voicecall.Notice{Code: voicecall.NoticeRedialed}
+		go c.watch(make(chan struct{}))
+		synctest.Wait()
+		if len(c.redials) != 1 {
+			t.Fatal("both notices are still queued")
+		}
+		go s.redials(s.current, c)
+		synctest.Wait()
+		say(f, "弱雞，離開會議")
+		if v := s.Current(); v.EndReason != "left_by_voice" {
+			t.Errorf("deaf while listening is shown as %v", v.Listen)
+		}
+		_, _ = s.Leave()
+		close(c.link.Closed)
+		synctest.Wait()
+	})
+}

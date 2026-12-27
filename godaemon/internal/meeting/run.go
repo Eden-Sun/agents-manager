@@ -354,9 +354,9 @@ func (s *Service) redials(r *session, call Call) {
 				r.cut()
 				if r.view.Reconnecting != on {
 					r.view.Reconnecting = on
-					r.hear(r.view.Listen)
 					s.publish(r)
 				}
+				r.hear(r.view.Listen)
 			}
 			s.mu.Unlock()
 		}
