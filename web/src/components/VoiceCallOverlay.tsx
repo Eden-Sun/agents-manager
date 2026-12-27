@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { useDialogFocus } from '../hooks/useDialogFocus'
+import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
 import { useStore } from '../store/store'
 import {
   closePhoneNotReady,
@@ -52,6 +53,8 @@ const MINIMIZE_ICON = (
     <path d="m6 9 6 6 6-6" />
   </svg>
 )
+
+const HOLD_RING_C = 2 * Math.PI * 19
 
 function phaseGlyph(phase: VoiceCallPhase): string {
   switch (phase) {
@@ -117,6 +120,23 @@ export function VoiceCallOverlay() {
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const minimizeBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
+  const swallowClickUntil = useRef(0)
+  const hangupByHold = useCallback(() => {
+    swallowClickUntil.current = Date.now() + 500
+    hangupVoiceCall()
+  }, [])
+  const sheetHangupHold = useHoldToConfirm(hangupByHold)
+  const barHangupHold = useHoldToConfirm(hangupByHold)
+  useEffect(() => {
+    const swallow = (e: MouseEvent) => {
+      if (Date.now() > swallowClickUntil.current) return
+      swallowClickUntil.current = 0
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('click', swallow, true)
+    return () => window.removeEventListener('click', swallow, true)
+  }, [])
   const notReadyOpen = Boolean(notReadyBot?.voiceCall && !notReadyBot.voiceCall.ready)
   useDialogFocus(sheetOpen, sheetRef, {
     initialFocus: () => (phase === 'ended' ? cancelBtnRef.current : minimizeBtnRef.current),
@@ -213,8 +233,15 @@ export function VoiceCallOverlay() {
                 {t('去看畫面')}
               </button>
             ) : null}
-            <button type="button" className="vc-bar-icon-btn hangup" aria-label={t('掛斷通話')} title={t('掛斷通話')} onClick={hangupVoiceCall}>
+            <button type="button" className={`vc-bar-icon-btn hangup${barHangupHold.holding ? ' holding' : ''}`} aria-label={t('掛斷通話（按住 1 秒）')} title={t('掛斷通話（按住 1 秒）')} {...barHangupHold.bind}>
+              {barHangupHold.progress > 0 ? (
+                <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
+                  <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" strokeDasharray={HOLD_RING_C} strokeDashoffset={HOLD_RING_C * (1 - barHangupHold.progress)} transform="rotate(-90 22 22)" />
+                </svg>
+              ) : null}
               {HANGUP_ICON}
+              {barHangupHold.showHint ? <span className="vc-hold-bubble">{t('按住才會掛斷')}</span> : null}
+              <span className="vc-sr-only" aria-live="polite">{barHangupHold.showHint ? t('按住才會掛斷') : ''}</span>
             </button>
             <button
               type="button"
@@ -310,9 +337,11 @@ export function VoiceCallOverlay() {
             <div className="vc-controls">
               {live ? (
                 <>
-                  <button type="button" className="vc-ctrl-btn hangup" onClick={hangupVoiceCall}>
+                  <button type="button" className={`vc-ctrl-btn hangup${sheetHangupHold.holding ? ' holding' : ''}`} aria-label={t('掛斷通話（按住 1 秒）')} title={t('掛斷通話（按住 1 秒）')} {...sheetHangupHold.bind}>
+                    {sheetHangupHold.progress > 0 ? <span className="vc-hold-fill" style={{ width: `${sheetHangupHold.progress * 100}%` }} aria-hidden="true" /> : null}
                     {HANGUP_ICON}
-                    <span>{t('掛斷')}</span>
+                    <span>{sheetHangupHold.showHint ? t('按住才會掛斷') : t('掛斷')}</span>
+                    <span className="vc-sr-only" aria-live="polite">{sheetHangupHold.showHint ? t('按住才會掛斷') : ''}</span>
                   </button>
                   <button ref={minimizeBtnRef} type="button" className="vc-ctrl-btn minimize" onClick={minimizeVoiceCallSheet}>
                     {MINIMIZE_ICON}

@@ -231,8 +231,8 @@ test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列�
     const barHangup = barActions.querySelector<HTMLButtonElement>('.vc-bar-icon-btn.hangup')!
     const barMute = barActions.querySelector<HTMLButtonElement>('.vc-bar-icon-btn.mute')!
     assert.equal(barHangup.textContent.trim(), '', '列上掛斷只有圖示沒有文字')
-    assert.equal(barHangup.getAttribute('aria-label'), '掛斷通話')
-    assert.equal(barHangup.title, '掛斷通話')
+    assert.equal(barHangup.getAttribute('aria-label'), '掛斷通話（按住 1 秒）')
+    assert.equal(barHangup.title, '掛斷通話（按住 1 秒）')
     assert.equal(barMute.textContent.trim(), '', '列上靜音只有圖示沒有文字')
     assert.equal(barMute.getAttribute('aria-pressed'), String(muted))
     assert.equal(barMute.title, muted ? '取消靜音' : '靜音')
