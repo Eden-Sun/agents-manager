@@ -22,6 +22,9 @@ func trashRootGuard(home, fallback string) string {
 	return `H=` + hosts.SHQuote(home) + `
 trash_untrusted() { ` + fallback + `; exit 0; }
 case "$H" in /*) ;; *) trash_untrusted ;; esac
+home_real=$(CDPATH= cd "$H" 2>/dev/null && pwd -P) || trash_untrusted
+while [ "${home_real#//}" != "$home_real" ]; do home_real=${home_real#/}; done
+[ -n "$home_real" ] && [ "$home_real" != "/" ] || trash_untrusted
 case "$T" in "$H"/*) ;; *) trash_untrusted ;; esac
 relative=${T#"$H"/}
 current="$H"
@@ -34,8 +37,8 @@ while [ -n "$relative" ]; do
   case "$relative" in */*) relative=${relative#*/} ;; *) relative= ;; esac
 done
 if [ ! -d "$T" ]; then trash_untrusted; fi
-home_real=$(CDPATH= cd "$H" 2>/dev/null && pwd -P) || trash_untrusted
 trash_real=$(CDPATH= cd "$T" 2>/dev/null && pwd -P) || trash_untrusted
+while [ "${trash_real#//}" != "$trash_real" ]; do trash_real=${trash_real#/}; done
 expected="$home_real/${T#"$H"/}"
 [ "$trash_real" = "$expected" ] || trash_untrusted
 CDPATH= cd "$T" 2>/dev/null || trash_untrusted

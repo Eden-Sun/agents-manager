@@ -157,12 +157,14 @@ func TestAnEmptyRelativeOrRootRemoteHomeIsRefused(t *testing.T) {
 	kept(t, relative.sh.dir+"/rel/.config/agents-manager/bots/b1/keep")
 	dir := t.TempDir()
 	write(t, dir+"/bots/b1/keep", "mine")
-	script := remoteMoveScript("/", strings.TrimPrefix(dir, "/"), "b1", "b1.1")
-	out, err := (&shell{dir: t.TempDir()}).Exec(context.Background(), ports.HostFence{}, script, nil)
-	if err != nil || !strings.Contains(out.Stdout, "AM_UNTRUSTED") {
-		t.Fatal("a root home is not trusted", out, err)
+	for _, rootHome := range []string{"/", "//", "///", "/.", "/./", "/.."} {
+		script := remoteMoveScript(rootHome, strings.TrimPrefix(dir, "/"), "b1", "b1.1")
+		out, err := (&shell{dir: t.TempDir()}).Exec(context.Background(), ports.HostFence{}, script, nil)
+		if err != nil || !strings.Contains(out.Stdout, "AM_UNTRUSTED") {
+			t.Fatalf("root home %q is not trusted: out=%+v err=%v", rootHome, out, err)
+		}
+		kept(t, dir+"/bots/b1/keep")
 	}
-	kept(t, dir+"/bots/b1/keep")
 }
 
 func TestASymlinkedTrashRootOrParentNeverReceivesABotDir(t *testing.T) {
