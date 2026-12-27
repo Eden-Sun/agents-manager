@@ -1,0 +1,163 @@
+(p => {
+  const denied = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError'));
+  const legacy = (c, ok, bad) => { bad && bad(new DOMException('Permission denied', 'NotAllowedError')) };
+  const media = window.MediaDevices && MediaDevices.prototype;
+  window.open = () => null;
+  for (const n of ['getUserMedia', 'webkitGetUserMedia']) if (n in Navigator.prototype) Navigator.prototype[n] = legacy;
+  if (media) { media.getDisplayMedia = denied; media.getUserMedia = denied }
+  const send = window.amSend;
+  delete window.amSend;
+  if (window.top !== window || !media || !send || window.__am) return;
+
+  const worklets = `class Cap extends AudioWorkletProcessor{constructor(){super();this.b=new Int16Array(480);this.n=0;this.e=0;this.port.onmessage=m=>{if(m.data!==this.e){this.e=m.data;this.n=0}}}
+process(i){if(!this.e)return true;const c=i[0],m=c&&c[0]?c[0].length:128;for(let k=0;k<m;k++){let v=0;if(c&&c.length){for(const x of c)v+=x[k];v/=c.length}
+this.b[this.n++]=Math.max(-1,Math.min(1,v))*32767;if(this.n===480){this.port.postMessage({e:this.e,f:this.b.slice()});this.n=0}}return true}}
+class Play extends AudioWorkletProcessor{constructor(){super();this.clear();this.port.onmessage=m=>{const f=m.data;if(!f){this.clear();return}
+if(this.q.length>4&&f.every(x=>Math.abs(x)<60))return;this.q.push(f);if(this.q.length>15){this.q.shift();this.o=0}}}
+clear(){this.q=[];this.o=0;this.go=false}
+process(i,o){const d=o[0][0];if(!this.go){if(this.q.length<3)return true;this.go=true}
+for(let k=0;k<d.length;k++){if(!this.q.length){this.go=false;break}d[k]=this.q[0][this.o++]/32768;if(this.o===480){this.o=0;this.q.shift()}}return true}}
+registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
+
+  let listen = 0, speak = 0, cap, play, dest, mix, asked = 0, last = performance.now(), expired = false;
+  const mine = [], pcs = [], heard = new WeakSet(), keep = [];
+  const ctx = new AudioContext({ sampleRate: 24000, latencyHint: 'interactive' });
+  const ready = (async () => {
+    await ctx.setSinkId({ type: 'none' });
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([worklets], { type: 'text/javascript' })));
+    await ctx.resume();
+    mix = ctx.createGain();
+    cap = new AudioWorkletNode(ctx, 'am-cap', { numberOfOutputs: 1 });
+    mix.connect(cap); cap.connect(ctx.destination);
+    cap.port.onmessage = ({ data: { e, f } }) => {
+      if (e !== listen) return;
+      let s = '';
+      for (const x of new Uint8Array(f.buffer)) s += String.fromCharCode(x);
+      send(e + ':' + btoa(s));
+    };
+    play = new AudioWorkletNode(ctx, 'am-play', { numberOfInputs: 0, outputChannelCount: [1] });
+    dest = ctx.createMediaStreamDestination(); dest.channelCount = 1; play.connect(dest);
+  })();
+  ready.catch(() => {});
+
+  const hear = async t => {
+    if (heard.has(t)) return;
+    heard.add(t);
+    await ready;
+    const st = new MediaStream([t]), a = new Audio();
+    a.muted = true; a.srcObject = st; a.play().catch(() => {});
+    const src = ctx.createMediaStreamSource(st);
+    src.connect(mix);
+    keep.push(a);
+    t.addEventListener('ended', () => { src.disconnect(); keep.splice(keep.indexOf(a), 1) });
+  };
+  const lost = pc => { if (pc.amUp) send('lost') };
+  const PC = window.RTCPeerConnection;
+  window.RTCPeerConnection = window.webkitRTCPeerConnection = class RTCPeerConnection extends PC {
+    constructor(...a) {
+      super(...a);
+      pcs.push(this);
+      this.addEventListener('track', e => { if (e.track.kind === 'audio') hear(e.track) });
+      this.addEventListener('connectionstatechange', () => {
+        if (this.connectionState === 'connected') this.amUp = true;
+        else if (this.connectionState !== 'connecting') lost(this);
+      });
+    }
+    close() { lost(this); this.amUp = false; super.close() }
+  };
+
+  media.getUserMedia = async c => {
+    if (!c || !c.audio || c.video || expired) return denied();
+    asked++;
+    await ready;
+    const t = dest.stream.getAudioTracks()[0].clone();
+    mine.push(t);
+    return new MediaStream([t]);
+  };
+  const devices = media.enumerateDevices;
+  media.enumerateDevices = async function () {
+    const mic = { deviceId: 'am-claude', groupId: 'am', kind: 'audioinput', label: 'Claude', toJSON() { return this } };
+    return [mic, ...(await devices.call(this)).filter(d => d.kind === 'audiooutput')];
+  };
+  const query = Permissions.prototype.query;
+  Permissions.prototype.query = function (d) {
+    if (d && d.name === 'microphone') return Promise.resolve(Object.assign(new EventTarget(), { name: d.name, state: 'granted', onchange: null }));
+    return query.call(this, d);
+  };
+
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  const shown = e => !e.closest('[aria-hidden="true"]') && e.getClientRects().length > 0;
+  const recording = new RegExp(p.recording, 'i'), count = new RegExp(p.count);
+  const labels = e => [
+    ...[...(e.labels || [])].map(l => l.textContent), e.getAttribute('aria-label'), e.getAttribute('placeholder'),
+    ...(e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(i => document.getElementById(i)?.textContent)
+  ].map(norm);
+  const buttons = () => [...document.querySelectorAll('button,[role="button"]')].filter(shown);
+  const button = text => buttons().filter(e =>
+    (norm(e.textContent) === text || norm(e.getAttribute('aria-label')) === text) &&
+    !recording.test([e.textContent, e.getAttribute('aria-label'), e.title].join(' ')));
+  const only = l => l.length === 1 ? l[0] : null;
+  const find = {
+    name: () => only(fields(p.name)),
+    password: () => only(fields(p.password)),
+    consent: () => only([...document.querySelectorAll('input[type="checkbox"],[role="checkbox"]')]
+      .filter(e => !e.closest('[aria-hidden="true"]') && labels(e).some(l => l.includes(p.consent)))),
+    join: () => only(button(p.join)),
+    leave: () => button(p.leave)[0]
+  };
+  const fields = text => [...document.querySelectorAll('input,textarea')].filter(e =>
+    !['hidden', 'checkbox', 'radio', 'button', 'submit'].includes(e.type) && shown(e) && labels(e).some(l => l.includes(text)));
+  const press = what => {
+    const e = ['consent', 'join', 'leave'].includes(what) && find[what]();
+    if (!e || e.disabled || e.getAttribute('aria-disabled') === 'true') return false;
+    e.click();
+    return true;
+  };
+  const ticked = () => { const e = find.consent(); return !!e && (e.checked === true || e.getAttribute('aria-checked') === 'true') };
+  const people = () => {
+    const n = new Set(buttons().map(e => ((e.getAttribute('aria-label') || '') + ' ' + e.textContent).match(count)).filter(Boolean).map(m => +m[1]));
+    return n.size === 1 ? [...n][0] : -1;
+  };
+  const gates = (l, s) => {
+    if (expired) l = s = 0;
+    if (l !== listen) { listen = l; cap && cap.port.postMessage(l) }
+    if (s !== speak) { speak = s; play && play.port.postMessage(0) }
+    return true;
+  };
+  const linked = () => {
+    const up = pcs.filter(c => c.amUp);
+    return up.length > 0 && up.every(c => c.connectionState === 'connected');
+  };
+  const quit = () => { gates(0, 0); return press('leave') };
+  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()) };
+
+  setInterval(() => {
+    if (expired || performance.now() - last < p.silence) return;
+    quit();
+    expired = true;
+    setTimeout(drop, 500);
+  }, 250);
+
+  Object.defineProperty(window, '__am', { value: Object.freeze({
+    gates, press, ticked, quit, drop,
+    push: (e, b) => {
+      if (!speak || e !== speak || !play) return;
+      const s = atob(b), u = new Uint8Array(s.length);
+      for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+      play.port.postMessage(new Int16Array(u.buffer));
+    },
+    focus: what => {
+      const e = ['name', 'password'].includes(what) && find[what]();
+      if (!e) return false;
+      e.focus(); e.select();
+      return document.activeElement === e;
+    },
+    length: what => { const e = find[what](); return e ? e.value.length : -1 },
+    form: () => Object.fromEntries(['name', 'password', 'consent', 'join'].map(k => [k, !!find[k]()])),
+    beat: () => {
+      last = performance.now();
+      const j = find.join();
+      return { people: people(), linked: linked(), asked, expired, form: !!find.password() && !!j && !j.disabled };
+    }
+  }) });
+})

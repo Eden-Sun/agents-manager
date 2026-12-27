@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-TW"><meta charset="utf-8"><title>meeting</title>
+<main id="form">
+  <a href="/login">登入</a> <a href="/login?sso">以公司帳號登入</a>
+  <button id="rec0" type="button" title="停止錄音" aria-label="加入">●</button>
+  <form>
+    <label for="n">你的名字</label><input id="n">
+    <input id="p" type="password" maxlength="6" placeholder="6 位數密碼">
+    <label><input id="c" type="checkbox"> 我同意本通話錄音並產生逐句稿</label>
+    <button id="j" type="submit" disabled>加入</button>
+  </form>
+  <p id="msg" role="alert"></p>
+</main>
+<main id="room" hidden>
+  <div>Claude（你）</div>
+  <button type="button" id="rec1" aria-label="離開">暫停錄音</button>
+  <button type="button" id="rec2">恢復錄音</button>
+  <button type="button" id="people"></button>
+  <button type="button">靜音</button>
+  <button type="button" id="leave" aria-label="離開"><svg width="10" height="10"></svg></button>
+</main>
+<audio id="a" autoplay></audio>
+<script>
+const $ = i => document.getElementById(i), base = location.pathname.replace(/meet$/, ''), mode = new URLSearchParams(location.search).get('mode') || '';
+const post = (p, b) => fetch(base + p, { method: 'POST', body: JSON.stringify(b || {}), keepalive: true });
+for (const r of ['rec0', 'rec1', 'rec2']) $(r).onclick = () => post('recording');
+if (mode === 'nojoin') $('j').remove();
+const check = () => { if ($('j')) $('j').disabled = !($('n').value && $('p').value.length === 6 && $('c').checked) };
+for (const i of ['n', 'p', 'c']) $(i).addEventListener('input', check);
+let pc;
+const show = n => { $('people').hidden = n < 0; $('people').textContent = n < 0 ? '' : `成員（${n} 人）` };
+document.querySelector('form').onsubmit = async e => {
+  e.preventDefault();
+  $('j').disabled = true;
+  const r = await post('enter', { name: $('n').value, password: $('p').value, consent: $('c').checked });
+  if (!r.ok) { $('msg').textContent = '密碼錯誤'; $('j').disabled = false; return }
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+  $('form').hidden = true; $('room').hidden = false;
+  let chain = Promise.resolve();
+  new EventSource(base + 'events?to=meet').onmessage = e => { chain = chain.then(() => on(JSON.parse(e.data))) };
+  const on = async m => {
+    if ('people' in m) show(m.people);
+    if (m.hang) { const t = performance.now(); while (performance.now() - t < m.hang); }
+    if (m.reload) location.reload();
+    if (m.offer) {
+      pc = new RTCPeerConnection();
+      pc.onicecandidate = e => e.candidate && post('send?to=other', { ice: e.candidate.toJSON() });
+      pc.ontrack = e => { $('a').srcObject = new MediaStream([e.track]) };
+      await pc.setRemoteDescription(m.offer);
+      pc.addTrack(mic.getAudioTracks()[0], mic);
+      const an = await pc.createAnswer(); await pc.setLocalDescription(an);
+      post('send?to=other', { answer: { type: an.type, sdp: an.sdp } });
+    }
+    if (m.ice) await pc.addIceCandidate(m.ice);
+  };
+  post('ready');
+};
+$('leave').onclick = () => { post('left'); pc && pc.close(); $('room').hidden = true };
+</script></html>
