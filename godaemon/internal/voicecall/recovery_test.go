@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -81,24 +82,104 @@ func TestAdmissionWaitsForStartupRecovery(t *testing.T) {
 	}
 }
 
-func TestRestartDoesNotExtendTheHangUpDeadline(t *testing.T) {
+func TestExpiredRecoveryChecksTheSameRunOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, run string
+		seen      bool
+		want      int
+	}{
+		{"same run", "r1", false, 1}, {"later call", "r1", true, 0}, {"other run", "r2", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &ALSA{Dir: t.TempDir()}
+			b := newBots()
+			b.run, b.line, b.noHangUp = tc.run, "✔ Call · listening", true
+			s, _ := newService(b)
+			s.records = a
+			s.unsure = &doubted{Owner: Owner{"b1", "r1"}, Until: time.Now().Add(-time.Minute), SeenWithout: tc.seen}
+			s.savePending()
+			if _, err := os.Stat(a.path(pendingFile)); err != nil {
+				t.Fatal(err)
+			}
+			next, _ := newService(b)
+			next.Timing = DefaultTiming()
+			next.PrepareRecovery(a)(t.Context())
+			if next.isUnsure() || presses(b) != tc.want {
+				t.Fatal("wrong final attempt", b.sent())
+			}
+			if _, err := os.Stat(a.path(pendingFile)); !os.IsNotExist(err) {
+				t.Fatal("expired record left behind", err)
+			}
+		})
+	}
+}
+
+func TestStartupKeepsFiveHangUpAttempts(t *testing.T) {
 	a := &ALSA{Dir: t.TempDir()}
-	b := newBots()
-	b.line = "✔ Call · listening"
-	s, _ := newService(b)
-	s.Timing.RetryFor = -time.Second
-	s.PrepareRecovery(a)(t.Context())
-	s.doubt(Owner{"b1", "r1"})
-	if _, err := os.Stat(a.path(pendingFile)); err != nil {
+	if err := a.record(Owner{"b1", "r1"}); err != nil {
 		t.Fatal(err)
 	}
-	next, _ := newService(b)
-	next.Timing.RetryFor = time.Minute
-	next.PrepareRecovery(a)(t.Context())
-	if next.isUnsure() || presses(b) != 0 {
-		t.Fatal("expired recovery hung up a later call")
+	synctest.Test(t, func(t *testing.T) {
+		b := newBots()
+		b.line, b.noHangUp = "✔ Call · listening", true
+		s, _ := newService(b)
+		s.Timing = DefaultTiming()
+		s.PrepareRecovery(a)(t.Context())
+		for n := 1; n <= 5; n++ {
+			synctest.Wait()
+			if presses(b) != n {
+				t.Fatalf("wanted %d attempts, got %v", n, b.sent())
+			}
+			time.Sleep(2 * time.Second)
+		}
+		s.Shutdown(time.Second)
+		time.Sleep(s.Timing.Retry)
+	})
+}
+
+type pausedRecoveryBots struct {
+	*fakeBots
+	entered, release chan struct{}
+}
+
+func (b pausedRecoveryBots) Bot(ctx context.Context, id string) (Bot, error) {
+	close(b.entered)
+	select {
+	case <-b.release:
+		return b.fakeBots.Bot(ctx, id)
+	case <-ctx.Done():
+		return Bot{}, ctx.Err()
 	}
-	if _, err := os.Stat(a.path(pendingFile)); !os.IsNotExist(err) {
-		t.Fatal("expired record left behind", err)
+}
+
+func TestShutdownDuringStartupRecovery(t *testing.T) {
+	a := &ALSA{Dir: t.TempDir()}
+	if err := a.record(Owner{"b1", "r1"}); err != nil {
+		t.Fatal(err)
+	}
+	b := pausedRecoveryBots{newBots(), make(chan struct{}), make(chan struct{})}
+	b.line = "✔ Call · listening"
+	s, _ := newService(b.fakeBots)
+	s.Bots = b
+	s.Timing = DefaultTiming()
+	recoverCall := s.PrepareRecovery(a)
+	go recoverCall(t.Context())
+	select {
+	case <-b.entered:
+	case <-time.After(time.Second):
+		t.Fatal("recovery never began")
+	}
+	s.Shutdown(time.Second)
+	close(b.release)
+	select {
+	case <-s.recovering:
+	case <-time.After(time.Second):
+		t.Fatal("recovery did not finish")
+	}
+	if presses(b.fakeBots) != 0 || !s.isUnsure() {
+		t.Fatal("shutdown lost or pressed the pending hang-up")
+	}
+	if _, err := os.Stat(a.path(pendingFile)); err != nil {
+		t.Fatal(err)
 	}
 }

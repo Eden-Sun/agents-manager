@@ -261,7 +261,7 @@ func (s *Service) settle(ctx context.Context) bool {
 	allowed := func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.unsure == o && !o.SeenWithout
+		return !s.stopped && s.unsure == o && !o.SeenWithout
 	}
 	if !s.hangUpLeftover(ctx, o.Owner, allowed) {
 		return false
@@ -275,10 +275,12 @@ func (s *Service) settle(ctx context.Context) bool {
 	return true
 }
 
-func (s *Service) settleLater() {
+func (s *Service) settleLater() { s.retryHangUp(0) }
+
+func (s *Service) retryHangUp(fastRetries int) {
 	s.mu.Lock()
 	o := s.unsure
-	if o == nil || o.retrying || s.Timing.Retry <= 0 {
+	if s.stopped || o == nil || o.retrying || s.Timing.Retry <= 0 {
 		s.mu.Unlock()
 		return
 	}
@@ -310,7 +312,12 @@ func (s *Service) settleLater() {
 	spawn("voice call settle", func() {
 		without := 0
 		for {
-			time.Sleep(min(s.Timing.Retry, time.Until(o.Until)))
+			delay := s.Timing.Retry
+			if fastRetries > 0 {
+				delay = min(delay, 2*time.Second)
+				fastRetries--
+			}
+			time.Sleep(min(delay, time.Until(o.Until)))
 			if !stays(time.Now().Before(o.Until)) {
 				return
 			}

@@ -16,6 +16,9 @@ func (s *Service) PrepareRecovery(audio *ALSA) func(context.Context) {
 	s.recovering = make(chan struct{})
 	return func(ctx context.Context) {
 		defer close(s.recovering)
+		if ctx.Err() != nil {
+			return
+		}
 		if err := audio.Prepare(); err != nil {
 			slog.Warn("voice call: the audio files could not be written", "error", err)
 		}
@@ -31,23 +34,40 @@ func (s *Service) PrepareRecovery(audio *ALSA) func(context.Context) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			slog.Warn("voice call: the pending hang-up could not be read", "error", err)
 		}
-		if err == nil && pending.BotID != "" && pending.RunID != "" && (left == nil || *left == pending.Owner) {
-			s.unsure = &pending
-		} else if left != nil {
-			s.doubt(*left)
-		} else {
+		legacy := err != nil || pending.BotID == "" || pending.RunID == "" || left != nil && *left != pending.Owner
+		if legacy {
+			if left == nil {
+				return
+			}
+			pending = doubted{Owner: *left, Until: time.Now().Add(s.Timing.RetryFor)}
+		}
+		s.mu.Lock()
+		if s.stopped {
+			s.mu.Unlock()
 			return
 		}
-		if !time.Now().Before(s.unsure.Until) {
-			s.clearPending()
-			s.unsure = nil
-			return
+		s.unsure = &pending
+		if legacy {
+			s.savePending()
 		}
-		ctx, cancel := context.WithTimeout(ctx, min(s.Timing.HangUp, time.Until(s.unsure.Until)))
+		s.mu.Unlock()
+		attempt, cancel := context.WithTimeout(ctx, s.Timing.HangUp)
 		defer cancel()
-		if !s.settle(ctx) {
-			s.settleLater()
+		if s.settle(attempt) || ctx.Err() != nil {
+			return
 		}
+		if !time.Now().Before(pending.Until) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if !s.stopped && s.unsure == &pending {
+				slog.Warn("voice call: hang-up unconfirmed after the final startup check", "bot", pending.BotID)
+				s.clearPending()
+				s.unsure = nil
+			}
+			return
+		}
+		slog.Warn("voice call: startup could not confirm the previous hang-up, retrying in the background", "bot", pending.BotID)
+		s.retryHangUp(4)
 	}
 }
 
