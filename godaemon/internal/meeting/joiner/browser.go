@@ -141,6 +141,14 @@ func clearBrowser(dir string) error {
 	if err != nil || json.Unmarshal(raw, &r) != nil || !filepath.IsAbs(r.Profile) || !strings.HasPrefix(filepath.Base(r.Profile), profilePrefix) {
 		return clearUnrecorded(dir, path)
 	}
+	owner, err := ownerOf(dir)
+	if err != nil {
+		return err
+	}
+	if !ownedProfile(r.Profile, owner) {
+		slog.Warn("meeting: leaving the browser and profile alone because ownership could not be verified", "pid", r.PID)
+		return os.Remove(path)
+	}
 	if err := r.clear(); err != nil {
 		return err
 	}
@@ -148,6 +156,11 @@ func clearBrowser(dir string) error {
 }
 
 func ownerOf(dir string) (string, error) { return filepath.Abs(dir) }
+
+func ownedProfile(profile, owner string) bool {
+	at, err := os.ReadFile(filepath.Join(profile, ownerName))
+	return err == nil && string(at) == owner
+}
 
 func clearUnrecorded(dir, path string) error {
 	owner, err := ownerOf(dir)
@@ -160,7 +173,7 @@ func clearUnrecorded(dir, path string) error {
 	}
 	found := 0
 	for _, p := range profiles {
-		if at, err := os.ReadFile(filepath.Join(p, ownerName)); err != nil || string(at) != owner {
+		if !ownedProfile(p, owner) {
 			continue
 		}
 		found++
