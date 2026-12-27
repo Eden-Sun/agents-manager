@@ -34,6 +34,7 @@ import { Sidebar } from './components/Sidebar'
 import { TurboGlobal } from './components/TurboMarks'
 import { VoiceCallBarSlot } from './components/VoiceCallBarSlot'
 import { VoiceCallOverlay } from './components/VoiceCallOverlay'
+import { MeetingOverlay } from './meeting/MeetingOverlay'
 import { screenTitle, useDrawerRoute } from './store/routeSync'
 import { useStore } from './store/store'
 import { useBlockedPrefetch } from './hooks/useBlockedPrefetch'
@@ -422,6 +423,7 @@ export default function App() {
       <AgmDeleteConfirm />
       <ResetCreditOffer />
       <VoiceCallOverlay />
+      <MeetingOverlay />
     </div>
   )
 }

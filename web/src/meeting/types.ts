@@ -1,0 +1,122 @@
+export type MeetingState = 'briefing' | 'ready' | 'joining' | 'in_meeting' | 'leaving' | 'ended' | 'failed'
+
+export interface MeetingError {
+  code: string
+  message: string
+}
+
+export interface MeetingWish {
+  id: string
+  text: string
+}
+
+export interface Meeting {
+  id: string
+  bot_id: string
+  state: MeetingState
+  participants: number | null
+  listen: boolean
+  speak: boolean
+  ends_at: string | null
+  briefing?: string
+  wishes?: MeetingWish[]
+  error?: MeetingError | null
+  leave_reason?: string | null
+}
+
+export interface MeetingCaption {
+  seq: number
+  who: 'user' | 'claude'
+  text: string
+  at: string
+}
+
+export interface JoinMeetingInput {
+  link: string
+  password: string
+  minutes: number
+  briefing: string
+}
+
+const VALID_STATES = new Set<MeetingState>(['briefing', 'ready', 'joining', 'in_meeting', 'leaving', 'ended', 'failed'])
+
+function isRec(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null
+}
+
+export function normalizeMeeting(raw: unknown): Meeting | null {
+  if (!isRec(raw)) return null
+  const id = typeof raw.id === 'string' ? raw.id : ''
+  const botId = typeof raw.bot_id === 'string' ? raw.bot_id : ''
+  const state = typeof raw.state === 'string' && VALID_STATES.has(raw.state as MeetingState) ? (raw.state as MeetingState) : null
+  if (!id || !botId || !state) return null
+  const participants = typeof raw.participants === 'number' && Number.isFinite(raw.participants) ? raw.participants : null
+  const listen = raw.listen === true
+  const speak = raw.speak === true
+  const endsAt = typeof raw.ends_at === 'string' && raw.ends_at ? raw.ends_at : null
+  const briefing = typeof raw.briefing === 'string' ? raw.briefing : undefined
+  const leaveReason = typeof raw.leave_reason === 'string' && raw.leave_reason ? raw.leave_reason : null
+  let wishes: MeetingWish[] | undefined
+  if (Array.isArray(raw.wishes)) {
+    wishes = raw.wishes
+      .map((item, idx): MeetingWish | null => {
+        if (typeof item === 'string') {
+          const text = item.trim()
+          return text ? { id: `wish-${idx + 1}`, text } : null
+        }
+        if (isRec(item) && typeof item.text === 'string' && item.text.trim()) {
+          const wid = typeof item.id === 'string' && item.id ? item.id : `wish-${idx + 1}`
+          return { id: wid, text: item.text }
+        }
+        return null
+      })
+      .filter((w): w is MeetingWish => w !== null)
+  }
+  let error: MeetingError | null | undefined
+  if (isRec(raw.error)) {
+    error = {
+      code: typeof raw.error.code === 'string' ? raw.error.code : 'unknown',
+      message: typeof raw.error.message === 'string' ? raw.error.message : '',
+    }
+  } else if (raw.error === null) {
+    error = null
+  }
+  return {
+    id,
+    bot_id: botId,
+    state,
+    participants,
+    listen,
+    speak,
+    ends_at: endsAt,
+    ...(briefing !== undefined ? { briefing } : {}),
+    ...(wishes !== undefined ? { wishes } : {}),
+    ...(error !== undefined ? { error } : {}),
+    ...(leaveReason !== null ? { leave_reason: leaveReason } : {}),
+  }
+}
+
+export function normalizeCaption(raw: unknown): MeetingCaption | null {
+  if (!isRec(raw)) return null
+  const seq = typeof raw.seq === 'number' && Number.isFinite(raw.seq) ? raw.seq : null
+  const who = raw.who === 'user' || raw.who === 'claude' ? raw.who : null
+  const text = typeof raw.text === 'string' ? raw.text : ''
+  const at = typeof raw.at === 'string' ? raw.at : new Date().toISOString()
+  if (seq === null || who === null || !text) return null
+  return { seq, who, text, at }
+}
+
+export function isMeetingLive(state: MeetingState | null | undefined): boolean {
+  return state === 'joining' || state === 'in_meeting' || state === 'leaving'
+}
+
+export function isHttpsLink(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (!trimmed) return false
+  try {
+    const u = new URL(trimmed)
+    return u.protocol === 'https:' && Boolean(u.hostname)
+  } catch {
+    return false
+  }
+}

@@ -44,6 +44,7 @@ import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { useVoiceConversation } from './useVoiceConversation'
 import { VoiceCallButton } from './VoiceCallButton'
+import { MeetingButton, MeetingHeaderMenu } from '../meeting/MeetingAction'
 import { PhoneComposerCard } from './PhoneComposerCard'
 import { BigButtonSlot } from './BigButtonSlot'
 import { usePhoneComposer } from '../hooks/usePhoneComposer'
@@ -1328,6 +1329,7 @@ function Composer({
           {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
           {talk.button}
           {field}
+          <MeetingButton botId={botId} />
           <VoiceCallButton botId={botId} />
           {voice.button}
           {botKind === 'claude-api' ? (
@@ -1777,6 +1779,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             >
               <GearIcon />
             </button>
+            {phone ? <MeetingHeaderMenu botId={botId} /> : null}
             {run?.state === 'running' && !apiBot ? (
               <BotRecheckStatus key={botId} botId={botId} botName={bot.name}
                 statusArea={recheckStatusArea}
