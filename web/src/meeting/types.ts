@@ -21,7 +21,7 @@ export interface Meeting {
   briefing?: string
   wishes?: MeetingWish[]
   error?: MeetingError | null
-  leave_reason?: string | null
+  end_reason?: string | null
 }
 
 export interface MeetingCaption {
@@ -55,7 +55,12 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const speak = raw.speak === true
   const endsAt = typeof raw.ends_at === 'string' && raw.ends_at ? raw.ends_at : null
   const briefing = typeof raw.briefing === 'string' ? raw.briefing : undefined
-  const leaveReason = typeof raw.leave_reason === 'string' && raw.leave_reason ? raw.leave_reason : null
+  const endReason =
+    typeof raw.end_reason === 'string' && raw.end_reason
+      ? raw.end_reason
+      : typeof raw.leave_reason === 'string' && raw.leave_reason
+        ? raw.leave_reason
+        : null
   let wishes: MeetingWish[] | undefined
   if (Array.isArray(raw.wishes)) {
     wishes = raw.wishes
@@ -92,7 +97,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     ...(briefing !== undefined ? { briefing } : {}),
     ...(wishes !== undefined ? { wishes } : {}),
     ...(error !== undefined ? { error } : {}),
-    ...(leaveReason !== null ? { leave_reason: leaveReason } : {}),
+    ...(endReason !== null ? { end_reason: endReason } : {}),
   }
 }
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { MOCK_MODE } from '../api'
+import { ApiError } from '../api/types'
 import { getMeetingApi } from './api'
 import { subscribeMockMeeting } from './mock'
 import { isMeetingLive, normalizeCaption, normalizeMeeting, type JoinMeetingInput, type Meeting, type MeetingCaption } from './types'
@@ -15,7 +16,7 @@ export interface MeetingStoreState {
   busy: boolean
   sentWishIds: Record<string, true>
   sendingWishId: string | null
-  localError: string | null
+  localErrorCode: string | null
 }
 
 const INITIAL: MeetingStoreState = {
@@ -29,7 +30,7 @@ const INITIAL: MeetingStoreState = {
   busy: false,
   sentWishIds: {},
   sendingWishId: null,
-  localError: null,
+  localErrorCode: null,
 }
 
 export const useMeetingStore = create<MeetingStoreState>(() => ({ ...INITIAL }))
@@ -71,7 +72,7 @@ function applyServerMeeting(next: Meeting | null): void {
       pendingGate,
       sentWishIds: sameId ? s.sentWishIds : {},
       sheetOpen: openOnEnd,
-      localError: next.state === 'failed' ? null : s.localError,
+      localErrorCode: next.state === 'failed' ? null : s.localErrorCode,
     }
   })
 }
@@ -118,8 +119,25 @@ export async function syncMeetingFromServer(): Promise<void> {
   }
 }
 
+function errorCodeOf(e: unknown, fallback: string): string {
+  if (e instanceof ApiError) {
+    const body = e.body as { code?: unknown; error?: unknown } | undefined
+    if (typeof body?.code === 'string' && body.code) return body.code
+    if (typeof body?.error === 'string' && body.error) return body.error
+  }
+  if (e && typeof e === 'object' && 'code' in e && typeof (e as { code?: unknown }).code === 'string') {
+    const code = (e as { code: string }).code
+    if (code) return code
+  }
+  return fallback
+}
+
 export function openMeetingSetup(botId: string, botName: string): void {
   const cur = useMeetingStore.getState()
+  if (cur.meeting && cur.meeting.state === 'ended' && (cur.meeting.wishes?.length ?? 0) > 0) {
+    useMeetingStore.setState({ sheetOpen: true, localErrorCode: null })
+    return
+  }
   if (cur.meeting && cur.meeting.bot_id === botId && (isMeetingLive(cur.meeting.state) || cur.meeting.state === 'ended' || cur.meeting.state === 'failed')) {
     useMeetingStore.setState({ sheetOpen: true, setupBotId: botId, setupBotName: botName })
     return
@@ -130,7 +148,12 @@ export function openMeetingSetup(botId: string, botName: string): void {
     setupBotId: botId,
     setupBotName: botName,
   })
-  void getMeetingApi().requestBriefing(botId).catch(() => {
+  void getMeetingApi().requestBriefing(botId).catch((e: unknown) => {
+    const code = errorCodeOf(e, 'briefing_failed')
+    if (code === 'meeting_wishes_open') {
+      useMeetingStore.setState({ localErrorCode: 'meeting_wishes_open' })
+      return
+    }
     useMeetingStore.setState((s) =>
       s.setupBotId === botId && (!s.meeting || s.meeting.state === 'briefing')
         ? {
@@ -143,12 +166,18 @@ export function openMeetingSetup(botId: string, botName: string): void {
               speak: false,
               ends_at: null,
               briefing: '',
-              error: { code: 'briefing_failed', message: '' },
+              error: { code, message: '' },
             },
           }
         : {},
     )
   })
+}
+
+export async function openPendingWishesCard(): Promise<void> {
+  useMeetingStore.setState({ localErrorCode: null, setupBotId: null, setupBotName: null })
+  await syncMeetingFromServer()
+  useMeetingStore.setState({ sheetOpen: true })
 }
 
 export function openMeetingSheet(): void {
@@ -160,20 +189,19 @@ export function minimizeMeetingSheet(): void {
   if (isMeetingLive(cur.meeting?.state)) {
     useMeetingStore.setState({ sheetOpen: false })
   } else {
-    useMeetingStore.setState({ sheetOpen: false, setupBotId: null, setupBotName: null, localError: null })
+    useMeetingStore.setState({ sheetOpen: false, setupBotId: null, setupBotName: null, localErrorCode: null })
   }
 }
 
 export async function joinMeetingAction(botId: string, input: JoinMeetingInput): Promise<boolean> {
-  useMeetingStore.setState({ busy: true, localError: null })
+  useMeetingStore.setState({ busy: true, localErrorCode: null })
   try {
     const m = await getMeetingApi().join(botId, input)
     if (m) applyServerMeeting(m)
     useMeetingStore.setState({ busy: false, sheetOpen: true })
     return true
   } catch (e) {
-    const msg = e instanceof Error ? e.message : ''
-    useMeetingStore.setState({ busy: false, localError: msg || 'join_failed' })
+    useMeetingStore.setState({ busy: false, localErrorCode: errorCodeOf(e, 'join_failed') })
     return false
   }
 }
@@ -184,7 +212,7 @@ export async function toggleMeetingGate(which: 'listen' | 'speak'): Promise<void
   if (!m || m.state !== 'in_meeting') return
   const nextListen = which === 'listen' ? !m.listen : m.listen
   const nextSpeak = which === 'speak' ? !m.speak : m.speak
-  useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localError: null })
+  useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localErrorCode: null })
   try {
     const updated = await getMeetingApi().setGates(nextListen, nextSpeak)
     if (updated) applyServerMeeting(updated)

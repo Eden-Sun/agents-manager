@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { meetingReasonMessage, meetingStateLabel } from './copy'
-import { markMeetingWishesHandled, openMeetingSetup, sendMeetingWishToBot, useMeetingStore } from './store'
+import { markMeetingWishesHandled, openMeetingSetup, openPendingWishesCard, sendMeetingWishToBot, useMeetingStore } from './store'
 import type { Meeting } from './types'
 
 export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botName: string }) {
@@ -95,7 +95,16 @@ export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botN
       </div>
 
       <div className="vc-controls mtg-form-actions">
-        {failed ? (
+        {failed && meeting.error?.code === 'meeting_wishes_open' ? (
+          <button
+            type="button"
+            className="btn primary vc-ended-btn"
+            data-k="meeting-open-wishes"
+            onClick={() => void openPendingWishesCard()}
+          >
+            {t('前往上一場的待辦建議')}
+          </button>
+        ) : failed ? (
           <button
             type="button"
             className="btn primary vc-ended-btn"

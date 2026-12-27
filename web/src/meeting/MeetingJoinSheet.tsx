@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useT } from '../lib/i18n'
-import { joinMeetingAction, minimizeMeetingSheet, useMeetingStore } from './store'
+import { joinMeetingAction, minimizeMeetingSheet, openPendingWishesCard, useMeetingStore } from './store'
 import { isHttpsLink } from './types'
-import { meetingReasonMessage } from './copy'
+import { meetingCodeMessage, meetingReasonMessage } from './copy'
 
 const PRESET_MINUTES = [15, 30, 60] as const
 
@@ -10,7 +10,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const t = useT()
   const meeting = useMeetingStore((s) => s.meeting)
   const busy = useMeetingStore((s) => s.busy)
-  const localError = useMeetingStore((s) => s.localError)
+  const localErrorCode = useMeetingStore((s) => s.localErrorCode)
 
   const [link, setLink] = useState('')
   const [password, setPassword] = useState('')
@@ -148,10 +148,20 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
           </p>
         ) : null}
 
-        {linkError || localError ? (
-          <p className="mtg-inline-error" role="alert">
-            {linkError ?? (localError === 'join_failed' ? t('無法加入會議，請確認連結與密碼後再試。') : localError)}
-          </p>
+        {linkError || localErrorCode ? (
+          <div className="mtg-inline-error" role="alert">
+            <span>{linkError ?? meetingCodeMessage(localErrorCode, t, true)}</span>
+            {localErrorCode === 'meeting_wishes_open' ? (
+              <button
+                type="button"
+                className="btn primary mtg-inline-action"
+                data-k="meeting-open-wishes"
+                onClick={() => void openPendingWishesCard()}
+              >
+                {t('前往上一場的待辦建議')}
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
 

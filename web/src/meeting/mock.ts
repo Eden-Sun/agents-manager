@@ -175,6 +175,7 @@ export const mockMeetingClient: MeetingApiClient = {
         participants: null,
         listen: false,
         speak: false,
+        end_reason: 'left_by_user',
         wishes: MOCK_WISHES.map((w) => ({ ...w })),
       })
     }, 300)

@@ -2,6 +2,7 @@ import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, click, fakeApi, mount, settle, setupDom, teardownDom, typeInto, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
+import { ApiError } from '../api/types'
 import { resetVoiceCallForTest } from '../store/voiceCall'
 import { setMeetingApiForTest, type MeetingApiClient } from './api'
 import { handleMeetingFrame, resetMeetingStoreForTest, syncMeetingFromServer, useMeetingStore } from './store'
@@ -262,11 +263,8 @@ test('wishes card never sends without a tap, sends edited text on tap, and marks
         listen: false,
         speak: false,
         ends_at: null,
-        leave_reason: 'user_left',
-        wishes: [
-          { id: 'w1', text: 'Original wish 1' },
-          { id: 'w2', text: 'Original wish 2' },
-        ],
+        end_reason: 'user_left',
+        wishes: ['Original wish 1', 'Original wish 2'],
       },
     })
     useMeetingStore.setState({ sheetOpen: true })
@@ -278,7 +276,7 @@ test('wishes card never sends without a tap, sends edited text on tap, and marks
 
   const firstArea = document.querySelectorAll<HTMLTextAreaElement>('.mtg-wish-item textarea')[0]!
   await typeInto(firstArea, 'Edited wish 1')
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-send-w1"]')!)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-send-wish-1"]')!)
   await settle()
 
   assert.deepEqual(prompts, [{ botId: 'b1', text: 'Edited wish 1' }])
@@ -292,14 +290,85 @@ test('wishes card never sends without a tap, sends edited text on tap, and marks
   assert.equal(useMeetingStore.getState().meeting, null)
 })
 
+test('meeting_wishes_open leads user to the open wishes card and minimised bar uses round icon buttons', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const pendingWishesMeeting: Meeting = {
+    id: 'm-prev',
+    bot_id: 'b1',
+    state: 'ended',
+    participants: null,
+    listen: false,
+    speak: false,
+    ends_at: null,
+    end_reason: 'other_joined',
+    wishes: [{ id: 'wish-1', text: 'Follow up with docs' }],
+  }
+  setMeetingApiForTest(
+    makeFakeApi({
+      requestBriefing: async () => {
+        throw new ApiError(409, { code: 'meeting_wishes_open', message: 'raw server text' } as never, '409')
+      },
+      get: async () => pendingWishesMeeting,
+    }),
+  )
+
+  await mount(
+    <>
+      <MeetingButton botId="b1" />
+      <MeetingOverlay />
+    </>,
+  )
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
+  await settle()
+
+  const errBox = document.querySelector('.mtg-inline-error')
+  assert.ok(errBox?.textContent?.includes('待辦建議'), 'shows our own text by code, not raw server message')
+  assert.ok(!errBox?.textContent?.includes('raw server text'))
+
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-open-wishes"]')!)
+  await settle()
+  assert.ok(document.querySelector('.mtg-wishes'), 'clicking the action leads directly to the open wishes card')
+
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'm-live',
+        bot_id: 'b1',
+        state: 'in_meeting',
+        participants: 2,
+        listen: true,
+        speak: false,
+        ends_at: new Date(Date.now() + 20 * 60_000).toISOString(),
+      },
+    })
+    useMeetingStore.setState({ sheetOpen: false })
+  })
+  await settle()
+
+  const bar = document.querySelector<HTMLElement>('[data-k="meeting-bar"]')!
+  const leaveBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-leave"]')!
+  const listenBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')!
+  const speakBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')!
+  assert.equal(bar.firstElementChild, leaveBtn, 'leave round icon must be at the left')
+  assert.equal(leaveBtn.getAttribute('aria-label'), '離開會議')
+  assert.equal(listenBtn.getAttribute('aria-pressed'), 'true')
+  assert.equal(listenBtn.getAttribute('aria-label'), '聽取會議：已開啟')
+  assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
+  assert.equal(speakBtn.getAttribute('aria-label'), '允許發言：已關閉')
+})
+
 test('copy covers every auto-leave/failure reason and never mentions daemon or herdr', () => {
   const idT = ((k: string) => k) as TFn
   const codes = [
     'user_left',
+    'other_joined',
     'third_person',
     'connection_lost',
     'time_over',
-    'voice_leave',
+    'left_by_user',
+    'left_by_voice',
+    'meeting_wishes_open',
     'busy',
     'invalid_link',
     'password_required',
@@ -309,7 +378,7 @@ test('copy covers every auto-leave/failure reason and never mentions daemon or h
     'browser_closed',
   ]
   for (const code of codes) {
-    const msg = meetingReasonMessage({ state: 'ended', leave_reason: code }, idT)
+    const msg = meetingReasonMessage({ state: 'ended', end_reason: code }, idT)
     assert.ok(msg.length > 0, code)
     assert.ok(!/daemon|herdr/i.test(msg), `${code}: ${msg}`)
   }

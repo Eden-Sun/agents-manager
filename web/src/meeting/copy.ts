@@ -20,11 +20,11 @@ export function meetingStateLabel(state: MeetingState, participants: number | nu
   }
 }
 
-export function meetingReasonMessage(meeting: Pick<Meeting, 'state' | 'error' | 'leave_reason'>, t: TFn): string {
-  const code = meeting.error?.code || meeting.leave_reason || ''
-  switch (code) {
+export function meetingCodeMessage(code: string | null | undefined, t: TFn, failed = false): string {
+  switch (code ?? '') {
     case 'user_left':
       return t('你已離開會議，Claude 也已自動離開。')
+    case 'other_joined':
     case 'third_person':
     case 'participant_count':
     case 'unexpected_participants':
@@ -37,8 +37,15 @@ export function meetingReasonMessage(meeting: Pick<Meeting, 'state' | 'error' | 
     case 'time_limit':
     case 'timeout':
       return t('已達會議時間上限，Claude 已自動離開。')
+    case 'left_by_voice':
     case 'voice_leave':
       return t('已依語音指示離開會議。')
+    case 'left_by_user':
+    case 'manual_leave':
+    case 'left':
+      return t('已離開會議。')
+    case 'meeting_wishes_open':
+      return t('上一場會議的待辦建議還沒處理完，請先確認或關閉後再加入新會議。')
     case 'busy':
     case 'call_busy':
     case 'meeting_busy':
@@ -58,13 +65,14 @@ export function meetingReasonMessage(meeting: Pick<Meeting, 'state' | 'error' | 
       return t('這顆 Bot 目前無法加入會議，請確認所在電腦已連線。')
     case 'browser_closed':
       return t('會議視窗已關閉，Claude 已離開會議。')
-    case 'manual_leave':
-    case 'left':
-      return t('已離開會議。')
     default:
-      if (meeting.error?.message) return meeting.error.message
-      return meeting.state === 'failed' ? t('無法加入會議，請稍後再試。') : t('已離開會議。')
+      return failed ? t('無法加入會議，請稍後再試。') : t('已離開會議。')
   }
+}
+
+export function meetingReasonMessage(meeting: Pick<Meeting, 'state' | 'error' | 'end_reason'>, t: TFn): string {
+  const code = meeting.error?.code || meeting.end_reason || ''
+  return meetingCodeMessage(code, t, meeting.state === 'failed')
 }
 
 export function formatRemainingTime(endsAt: string | null, nowMs: number, t: TFn): string | null {

@@ -5,6 +5,7 @@ import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { formatRemainingTime, meetingStateLabel } from './copy'
+import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { MeetingActiveView } from './MeetingActiveView'
 import { MeetingJoinSheet } from './MeetingJoinSheet'
 import { MeetingWishesCard } from './MeetingWishesCard'
@@ -14,6 +15,7 @@ import {
   openMeetingSetup,
   openMeetingSheet,
   resetMeetingStoreForTest,
+  toggleMeetingGate,
   useMeetingStore,
 } from './store'
 import { isMeetingLive, type Meeting, type MeetingCaption } from './types'
@@ -35,6 +37,7 @@ export function MeetingOverlay() {
   const sheetOpen = useMeetingStore((s) => s.sheetOpen)
   const setupBotId = useMeetingStore((s) => s.setupBotId)
   const setupBotName = useMeetingStore((s) => s.setupBotName)
+  const pendingGate = useMeetingStore((s) => s.pendingGate)
   const busy = useMeetingStore((s) => s.busy)
   const bots = useStore((s) => s.bots)
 
@@ -96,27 +99,44 @@ export function MeetingOverlay() {
     <>
       {live && meeting ? inVoiceCallBarSlot(barSlot,
         <div className="vc-bar mtg-bar" role="status" aria-live="polite" data-k="meeting-bar">
+          <button
+            type="button"
+            className="mtg-bar-icon-btn leave"
+            data-k="meeting-bar-leave"
+            aria-label={t('離開會議')}
+            disabled={busy || meeting.state === 'leaving'}
+            onClick={() => void leaveMeetingAction()}
+          >
+            {LEAVE_ICON}
+          </button>
           <button type="button" className="vc-bar-main" onClick={openMeetingSheet}>
             <span className="vc-bar-dot" aria-hidden="true">●</span>
             <span className="vc-bar-name">{resolvedBotName}</span>
             <span className="vc-bar-state">{meetingStateLabel(meeting.state, meeting.participants, t)}</span>
-            <span className={`vc-pill mtg-pill${meeting.listen ? ' on' : ' muted'}`}>
-              {meeting.listen ? t('聽取：開') : t('聽取：關')}
-            </span>
-            <span className={`vc-pill mtg-pill${meeting.speak ? ' on' : ' muted'}`}>
-              {meeting.speak ? t('發言：開') : t('發言：關')}
-            </span>
             {remaining ? <span className="vc-bar-clock">{remaining}</span> : null}
           </button>
-          <div className="vc-bar-actions">
+          <div className="vc-bar-actions mtg-bar-icons">
             <button
               type="button"
-              className="mini-btn danger"
-              aria-label={t('離開會議')}
-              disabled={busy || meeting.state === 'leaving'}
-              onClick={() => void leaveMeetingAction()}
+              className={`mtg-bar-icon-btn gate${meeting.listen ? ' on' : ''}`}
+              data-k="meeting-bar-listen"
+              aria-pressed={meeting.listen}
+              aria-label={meeting.listen ? t('聽取會議：已開啟') : t('聽取會議：已關閉')}
+              disabled={meeting.state !== 'in_meeting' || (pendingGate?.listen !== undefined && pendingGate.listen !== meeting.listen)}
+              onClick={() => void toggleMeetingGate('listen')}
             >
-              {t('離開')}
+              {meeting.listen ? LISTEN_ON_ICON : LISTEN_OFF_ICON}
+            </button>
+            <button
+              type="button"
+              className={`mtg-bar-icon-btn gate${meeting.speak ? ' on' : ''}`}
+              data-k="meeting-bar-speak"
+              aria-pressed={meeting.speak}
+              aria-label={meeting.speak ? t('允許發言：已開啟') : t('允許發言：已關閉')}
+              disabled={meeting.state !== 'in_meeting' || (pendingGate?.speak !== undefined && pendingGate.speak !== meeting.speak)}
+              onClick={() => void toggleMeetingGate('speak')}
+            >
+              {meeting.speak ? SPEAK_ON_ICON : SPEAK_OFF_ICON}
             </button>
           </div>
         </div>,
