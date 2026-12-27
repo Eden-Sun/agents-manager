@@ -22,49 +22,108 @@ export function meetingStateLabel(state: MeetingState, participants: number | nu
 
 export function meetingCodeMessage(code: string | null | undefined, t: TFn, failed = false): string {
   switch (code ?? '') {
+    case 'bad_link':
+      return t('請輸入有效的 https:// 會議連結。')
+    case 'bad_password':
+      return t('請輸入有效的會議密碼。')
+    case 'bad_name':
+      return t('無法設定會議顯示名稱，請稍後再試。')
+    case 'busy':
+    case 'meeting_busy':
+    case 'call_busy':
+      return t('目前已有進行中的通話或會議，請先結束後再加入。')
+    case 'no_browser':
+      return t('這台電腦尚未安裝會議所需的瀏覽器元件，請先安裝後再試。')
+    case 'browser_failed':
+      return t('無法開啟會議視窗，請稍後再試。')
+    case 'leftover_browser':
+      return t('上一場會議的視窗尚未完全關閉，請稍候再試。')
+    case 'page_failed':
+      return t('無法載入會議頁面，請確認連結與網路後再試。')
+    case 'form_changed':
+      return t('會議頁面的加入表單與預期不同，目前無法自動填入。')
+    case 'refused':
+      return t('加入遭拒，請確認會議密碼是否正確。')
+    case 'no_audio':
+      return t('會議頁面沒有建立語音連線，請稍後再試。')
+    case 'cancelled':
+      return t('已取消加入會議。')
+    case 'insecure_page':
+      return t('會議頁面導向了不安全的非 https 網址，已中止加入。')
+    case 'count_unreadable':
+      return t('無法確認會議參與人數，已關閉聽取與發言並自動離開。')
+    case 'participant_left':
     case 'user_left':
       return t('你已離開會議，Claude 也已自動離開。')
     case 'other_joined':
-    case 'third_person':
-    case 'participant_count':
-    case 'unexpected_participants':
-      return t('偵測到會議人數不是 2 人，已立即關閉聽取與發言並自動離開會議。')
+      return t('偵測到有其他人加入，已立即關閉聽取與發言並自動離開會議。')
+    case 'page_reloaded':
+      return t('會議頁面已重新載入，Claude 已自動離開會議。')
     case 'connection_lost':
-    case 'watchdog_timeout':
-    case 'heartbeat_timeout':
       return t('會議連線中斷，已關閉聽取與發言並自動離開。')
+    case 'browser_gone':
+      return t('會議視窗已關閉，Claude 已離開會議。')
+    case 'watchdog':
+      return t('會議頁面失去回應，已關閉聽取與發言並自動離開。')
+    case 'left':
+    case 'left_by_user':
+      return t('已離開會議。')
+    case 'left_by_voice':
+      return t('已依語音指示離開會議。')
     case 'time_over':
-    case 'time_limit':
     case 'timeout':
       return t('已達會議時間上限，Claude 已自動離開。')
-    case 'left_by_voice':
-    case 'voice_leave':
-      return t('已依語音指示離開會議。')
-    case 'left_by_user':
-    case 'manual_leave':
-    case 'left':
-      return t('已離開會議。')
-    case 'meeting_wishes_open':
-      return t('上一場會議的待辦建議還沒處理完，請先確認或關閉後再加入新會議。')
-    case 'busy':
-    case 'call_busy':
-    case 'meeting_busy':
-      return t('目前已有進行中的通話或會議，請先結束後再加入。')
-    case 'invalid_link':
-    case 'bad_link':
-      return t('請輸入有效的 https:// 會議連結。')
-    case 'password_required':
-    case 'wrong_password':
-      return t('會議密碼不正確或缺少密碼，請重新輸入後再試。')
+    case 'daemon_stopping':
+      return t('系統正在重新啟動，已自動離開會議。')
+    case 'guest_busy':
+      return t('會議助理忙碌中，請稍候再試。')
+    case 'guest_host_offline':
+      return t('這顆 Bot 所在的電腦目前離線，請確認連線後再試。')
+    case 'guest_cli_unsupported':
+      return t('這台電腦上的 Claude 版本不支援會議模式，請先更新後再試。')
+    case 'guest_not_restricted':
+      return t('無法確認會議唯讀限制已生效，為安全起見未加入會議。')
+    case 'guest_not_logged_in':
+      return t('這台電腦上的 Claude 尚未登入，請先登入後再試。')
+    case 'guest_dialog':
+    case 'bot_screen_prompt':
+      return t('這台電腦上的 Claude 正等待畫面確認，請處理後再試。')
+    case 'guest_start_failed':
+      return t('無法啟動會議助理，請稍後再試。')
+    case 'guest_gone':
+    case 'bot_stopped':
+      return t('會議助理已中斷，Claude 已離開會議。')
+    case 'briefing_empty':
+      return t('整理出的會前簡報為空白，請自行填寫重點後再加入。')
+    case 'briefing_too_long':
+      return t('會前簡報內容過長，請精簡後再試。')
     case 'briefing_failed':
       return t('無法整理會前簡報，你可以直接填寫重點後加入，或稍後再試。')
-    case 'join_failed':
-      return t('無法加入會議，請確認連結與密碼後再試。')
-    case 'host_offline':
-    case 'not_supported':
-      return t('這顆 Bot 目前無法加入會議，請確認所在電腦已連線。')
-    case 'browser_closed':
-      return t('會議視窗已關閉，Claude 已離開會議。')
+    case 'wishes_failed':
+      return t('已離開會議，但無法整理會後待辦建議。')
+    case 'call_lost':
+      return t('與會議助理的語音連線中斷，已自動離開會議。')
+    case 'call_not_connected':
+      return t('無法建立與會議助理的語音連線，請稍後再試。')
+    case 'audio_failed':
+      return t('會議語音連線失敗，請稍後再試。')
+    case 'audio_missing':
+      return t('找不到可用的會議語音裝置，請檢查音訊設定後再試。')
+    case 'meeting_wishes_open':
+      return t('上一場會議的待辦建議還沒處理完，請先確認或關閉後再加入新會議。')
+    case 'invalid_meeting':
+      return t('會議設定不完整或格式不正確，請確認連結、密碼與簡報內容。')
+    case 'meeting_unsupported':
+      return t('這顆 Bot 目前不支援加入會議。')
+    case 'meeting_state':
+      return t('會議狀態已變更，請重新整理後再試。')
+    case 'meeting_cleanup':
+    case 'cleanup_failed':
+      return t('上一場會議仍在清理中，請稍候再試。')
+    case 'meeting_unavailable':
+      return t('會議功能目前無法使用，請稍後再試。')
+    case 'invalid_cursor':
+      return t('字幕同步位置無效，請重新開啟會議畫面。')
     default:
       return failed ? t('無法加入會議，請稍後再試。') : t('已離開會議。')
   }

@@ -13,10 +13,12 @@ export interface MeetingStoreState {
   setupBotId: string | null
   setupBotName: string | null
   pendingGate: { listen?: boolean; speak?: boolean } | null
+  limitMinutes: number | null
   busy: boolean
   sentWishIds: Record<string, true>
   sendingWishId: string | null
   localErrorCode: string | null
+  statusErrorCode: string | null
 }
 
 const INITIAL: MeetingStoreState = {
@@ -27,10 +29,12 @@ const INITIAL: MeetingStoreState = {
   setupBotId: null,
   setupBotName: null,
   pendingGate: null,
+  limitMinutes: null,
   busy: false,
   sentWishIds: {},
   sendingWishId: null,
   localErrorCode: null,
+  statusErrorCode: null,
 }
 
 export const useMeetingStore = create<MeetingStoreState>(() => ({ ...INITIAL }))
@@ -70,9 +74,11 @@ function applyServerMeeting(next: Meeting | null): void {
       captions: sameId ? s.captions : [],
       lastCaptionSeq: sameId ? s.lastCaptionSeq : 0,
       pendingGate,
+      limitMinutes: sameId ? s.limitMinutes : null,
       sentWishIds: sameId ? s.sentWishIds : {},
       sheetOpen: openOnEnd,
       localErrorCode: next.state === 'failed' ? null : s.localErrorCode,
+      statusErrorCode: sameId && next.state === 'in_meeting' ? s.statusErrorCode : null,
     }
   })
 }
@@ -134,11 +140,11 @@ function errorCodeOf(e: unknown, fallback: string): string {
 
 export function openMeetingSetup(botId: string, botName: string): void {
   const cur = useMeetingStore.getState()
-  if (cur.meeting && cur.meeting.state === 'ended' && (cur.meeting.wishes?.length ?? 0) > 0) {
+  if (cur.meeting && (cur.meeting.state === 'ended' || cur.meeting.state === 'failed') && (cur.meeting.wishes?.length ?? 0) > 0) {
     useMeetingStore.setState({ sheetOpen: true, localErrorCode: null })
     return
   }
-  if (cur.meeting && cur.meeting.bot_id === botId && (isMeetingLive(cur.meeting.state) || cur.meeting.state === 'ended' || cur.meeting.state === 'failed')) {
+  if (cur.meeting && cur.meeting.bot_id === botId && isMeetingLive(cur.meeting.state)) {
     useMeetingStore.setState({ sheetOpen: true, setupBotId: botId, setupBotName: botName })
     return
   }
@@ -194,14 +200,15 @@ export function minimizeMeetingSheet(): void {
 }
 
 export async function joinMeetingAction(botId: string, input: JoinMeetingInput): Promise<boolean> {
-  useMeetingStore.setState({ busy: true, localErrorCode: null })
+  const clampedMinutes = Math.min(120, Math.max(5, Math.round(input.minutes || 30)))
+  useMeetingStore.setState({ busy: true, localErrorCode: null, statusErrorCode: null })
   try {
-    const m = await getMeetingApi().join(botId, input)
+    const m = await getMeetingApi().join(botId, { ...input, minutes: clampedMinutes })
     if (m) applyServerMeeting(m)
-    useMeetingStore.setState({ busy: false, sheetOpen: true })
+    useMeetingStore.setState({ busy: false, sheetOpen: true, limitMinutes: clampedMinutes })
     return true
   } catch (e) {
-    useMeetingStore.setState({ busy: false, localErrorCode: errorCodeOf(e, 'join_failed') })
+    useMeetingStore.setState({ busy: false, localErrorCode: errorCodeOf(e, '') })
     return false
   }
 }
@@ -212,12 +219,12 @@ export async function toggleMeetingGate(which: 'listen' | 'speak'): Promise<void
   if (!m || m.state !== 'in_meeting') return
   const nextListen = which === 'listen' ? !m.listen : m.listen
   const nextSpeak = which === 'speak' ? !m.speak : m.speak
-  useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localErrorCode: null })
+  useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localErrorCode: null, statusErrorCode: null })
   try {
     const updated = await getMeetingApi().setGates(nextListen, nextSpeak)
     if (updated) applyServerMeeting(updated)
-  } catch {
-    useMeetingStore.setState({ pendingGate: null })
+  } catch (e) {
+    useMeetingStore.setState({ pendingGate: null, statusErrorCode: errorCodeOf(e, 'meeting_state') })
   }
 }
 
@@ -225,17 +232,20 @@ export async function updateMeetingLimit(minutes: number): Promise<void> {
   const cur = useMeetingStore.getState()
   if (!cur.meeting || !isMeetingLive(cur.meeting.state)) return
   const clamped = Math.min(120, Math.max(5, Math.round(minutes)))
+  useMeetingStore.setState({ statusErrorCode: null })
   try {
     const updated = await getMeetingApi().setLimit(clamped)
     if (updated) applyServerMeeting(updated)
-  } catch {
+    useMeetingStore.setState({ limitMinutes: clamped })
+  } catch (e) {
+    useMeetingStore.setState({ statusErrorCode: errorCodeOf(e, 'meeting_state') })
   }
 }
 
 export async function leaveMeetingAction(): Promise<void> {
   const cur = useMeetingStore.getState()
   if (!cur.meeting || !isMeetingLive(cur.meeting.state)) return
-  useMeetingStore.setState({ busy: true })
+  useMeetingStore.setState({ busy: true, statusErrorCode: null })
   try {
     const updated = await getMeetingApi().leave()
     if (updated) applyServerMeeting(updated)
@@ -247,9 +257,10 @@ export async function leaveMeetingAction(): Promise<void> {
 export async function markMeetingWishesHandled(): Promise<void> {
   const cur = useMeetingStore.getState()
   const id = cur.meeting?.id
+  const hasWishes = (cur.meeting?.wishes?.length ?? 0) > 0
   useMeetingStore.setState({ busy: true })
   try {
-    if (id && cur.meeting?.state === 'ended') {
+    if (id && hasWishes) {
       await getMeetingApi().markWishesHandled(id)
     }
   } finally {

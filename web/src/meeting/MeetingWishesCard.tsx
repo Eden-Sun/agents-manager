@@ -16,7 +16,7 @@ export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botN
   const [edits, setEdits] = useState<Record<string, string>>({})
 
   const failed = meeting.state === 'failed'
-  const hasWishes = !failed && wishes.length > 0
+  const hasWishes = wishes.length > 0
   const reason = meetingReasonMessage(meeting, t)
 
   const sendOne = async (wishId: string, fallbackText: string) => {
@@ -94,10 +94,11 @@ export function MeetingWishesCard({ meeting, botName }: { meeting: Meeting; botN
           >
             {t('前往上一場的待辦建議')}
           </button>
-        ) : failed ? (
+        ) : failed && !hasWishes ? (
           <button
             type="button"
             className="btn primary vc-ended-btn"
+            data-k="meeting-retry"
             onClick={() => openMeetingSetup(meeting.bot_id, botName)}
           >
             {t('再試一次')}

@@ -1,13 +1,24 @@
 import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, click, fakeApi, mount, settle, setupDom, teardownDom, typeInto, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { ApiError } from '../api/types'
 import { resetVoiceCallForTest } from '../store/voiceCall'
+import { resetPostHoldClickSwallowForTest } from '../hooks/useHoldToConfirm'
 import { installManualTimers } from '../testing/manualTimers'
 import { setMeetingApiForTest, type MeetingApiClient } from './api'
-import { handleMeetingFrame, resetMeetingStoreForTest, syncMeetingFromServer, useMeetingStore } from './store'
-import { meetingReasonMessage } from './copy'
+import {
+  handleMeetingFrame,
+  joinMeetingAction,
+  openMeetingSetup,
+  resetMeetingStoreForTest,
+  syncMeetingFromServer,
+  updateMeetingLimit,
+  useMeetingStore,
+} from './store'
+import { meetingCodeMessage } from './copy'
 import enMeeting from '../i18n/en/chat-meeting'
 import type { BotVoiceCall } from '../api/types'
 import type { JoinMeetingInput, Meeting, MeetingCaption } from './types'
@@ -46,6 +57,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await unmountAll()
+  resetPostHoldClickSwallowForTest()
   setMeetingApiForTest(null)
   resetMeetingStoreForTest()
 })
@@ -468,28 +480,234 @@ test('leave requires 1s hold on both sheet and minimised bar, and swallows the l
   }
 })
 
-test('copy covers every auto-leave/failure reason and never mentions daemon or herdr', () => {
-  const idT = ((k: string) => k) as TFn
-  const codes = [
-    'user_left',
-    'other_joined',
-    'third_person',
-    'connection_lost',
-    'time_over',
-    'left_by_user',
-    'left_by_voice',
-    'meeting_wishes_open',
-    'busy',
-    'invalid_link',
-    'password_required',
-    'briefing_failed',
-    'join_failed',
-    'host_offline',
-    'browser_closed',
+test('failed meeting with wishes still shows wishes and calls wishes/handled on dismiss', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const handledIds: string[] = []
+  setMeetingApiForTest(
+    makeFakeApi({
+      markWishesHandled: async (id) => {
+        handledIds.push(id)
+      },
+    }),
+  )
+
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'm-fail-wish',
+        bot_id: 'b1',
+        state: 'failed',
+        participants: null,
+        listen: false,
+        speak: false,
+        ends_at: null,
+        error: { code: 'connection_lost', message: '' },
+        wishes: ['Save notes after reconnect'],
+      },
+    })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  await settle()
+
+  assert.ok(document.querySelector('.mtg-wishes'), 'failed meeting with wishes must render wishes card')
+  assert.equal(document.querySelector('[data-k="meeting-retry"]'), null, 'retry hidden while wishes are open')
+  const dismissBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-dismiss"]')!
+  assert.equal(dismissBtn.textContent, '不用了')
+
+  await click(dismissBtn)
+  await settle()
+  assert.deepEqual(handledIds, ['m-fail-wish'])
+  assert.equal(useMeetingStore.getState().meeting, null)
+})
+
+test('retry after failure and joining again after ended without wishes open the join form', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  let briefingCalls = 0
+  setMeetingApiForTest(
+    makeFakeApi({
+      requestBriefing: async () => {
+        briefingCalls += 1
+      },
+    }),
+  )
+
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'm-failed',
+        bot_id: 'b1',
+        state: 'failed',
+        participants: null,
+        listen: false,
+        speak: false,
+        ends_at: null,
+        error: { code: 'refused', message: '' },
+      },
+    })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  await settle()
+
+  const retryBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-retry"]')!
+  assert.ok(retryBtn)
+  await click(retryBtn)
+  await settle()
+
+  assert.equal(briefingCalls, 1)
+  assert.ok(document.querySelector('input[name="meeting-link"]'), 'retry must open join form')
+
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'm-ended-clean',
+        bot_id: 'b1',
+        state: 'ended',
+        participants: null,
+        listen: false,
+        speak: false,
+        ends_at: null,
+        end_reason: 'left_by_user',
+      },
+    })
+    useMeetingStore.setState({ sheetOpen: false })
+  })
+  await settle()
+
+  await act(async () => {
+    openMeetingSetup('b1', 'Lead')
+  })
+  await settle()
+
+  assert.equal(briefingCalls, 2)
+  assert.ok(document.querySelector('input[name="meeting-link"]'), 're-joining after ended without wishes must open join form')
+})
+
+test('limit select reflects joined/updated minutes, gate and limit errors show at status, and reload restores state and captions without touching gates', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const gateCalls: { listen: boolean; speak: boolean }[] = []
+  let failNextGate = false
+  let failNextLimit = false
+  const serverMeeting: Meeting = {
+    id: 'm-live-reload',
+    bot_id: 'b1',
+    state: 'in_meeting',
+    participants: 2,
+    listen: true,
+    speak: false,
+    ends_at: new Date(Date.now() + 55 * 60_000).toISOString(),
+  }
+  const serverCaps: MeetingCaption[] = [
+    { seq: 1, who: 'user', text: 'First caption before reload', at: new Date().toISOString() },
+    { seq: 2, who: 'claude', text: 'Second caption before reload', at: new Date().toISOString() },
   ]
+  setMeetingApiForTest(
+    makeFakeApi({
+      join: async (_botId, input) => ({
+        ...serverMeeting,
+        ends_at: new Date(Date.now() + input.minutes * 60_000).toISOString(),
+      }),
+      get: async () => serverMeeting,
+      captions: async (after) => serverCaps.filter((c) => c.seq > after),
+      setGates: async (listen, speak) => {
+        gateCalls.push({ listen, speak })
+        if (failNextGate) throw new ApiError(409, { error: 'meeting_state' } as never, '409')
+        return serverMeeting
+      },
+      setLimit: async () => {
+        if (failNextLimit) throw new ApiError(400, { error: 'invalid_meeting' } as never, '400')
+        return serverMeeting
+      },
+    }),
+  )
+
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    await joinMeetingAction('b1', { link: 'https://meet.example/r', password: 'pw', minutes: 60, briefing: 'Brief' })
+  })
+  await settle()
+
+  const select = document.querySelector<HTMLSelectElement>('[data-k="meeting-limit-select"]')!
+  assert.equal(select.value, '60', 'select must start at the joined minutes')
+
+  await act(async () => {
+    await updateMeetingLimit(45)
+  })
+  await settle()
+  assert.equal(select.value, '45', 'select updates when limit changes')
+
+  failNextGate = true
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')!)
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-status-error"]')?.textContent?.includes('會議狀態已變更'))
+
+  failNextGate = false
+  failNextLimit = true
+  await act(async () => {
+    await updateMeetingLimit(90)
+  })
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-status-error"]')?.textContent?.includes('會議設定不完整'))
+
+  const gateCountBeforeReload = gateCalls.length
+  await act(async () => {
+    resetMeetingStoreForTest()
+    await syncMeetingFromServer()
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  await settle()
+
+  assert.equal(gateCalls.length, gateCountBeforeReload, 'reload must not send gate updates')
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')?.getAttribute('aria-pressed'), 'true')
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')?.getAttribute('aria-pressed'), 'false')
+  assert.ok(document.body.textContent?.includes('First caption before reload'))
+  assert.ok(document.body.textContent?.includes('Second caption before reload'))
+  const selectAfterReload = document.querySelector<HTMLSelectElement>('[data-k="meeting-limit-select"]')!
+  assert.equal(selectAfterReload.value, '', 'after reload limit select shows neutral 調整 option')
+  assert.equal(selectAfterReload.options[0]?.textContent, '調整')
+})
+
+test('every error code and end reason in Go meeting sources has its own message and never mentions daemon or herdr', () => {
+  const repoRoot = resolve(import.meta.dirname, '../../..')
+  const readGo = (rel: string) => readFileSync(resolve(repoRoot, rel), 'utf8')
+  const codes = new Set<string>()
+
+  const reasonGo = readGo('godaemon/internal/meeting/reason.go')
+  const mapMatch = reasonGo.match(/var messages = map\[string\]string\{([\s\S]*?)\n\}/)
+  assert.ok(mapMatch, 'messages map must exist in reason.go')
+  for (const m of mapMatch[1].matchAll(/^\s*"([a-z0-9_]+)":/gm)) codes.add(m[1])
+  for (const m of reasonGo.matchAll(/reason,\s*p\s*=\s*"([a-z0-9_]+)"/g)) codes.add(m[1])
+
+  const serviceGo = readGo('godaemon/internal/meeting/service.go')
+  for (const m of serviceGo.matchAll(/errors\.New\("([a-z0-9_]+)"\)/g)) codes.add(m[1])
+  for (const m of serviceGo.matchAll(/s\.leave\([^,]+,\s*"([a-z0-9_]+)"/g)) codes.add(m[1])
+  for (const m of serviceGo.matchAll(/EndReason\s*=\s*"([a-z0-9_]+)"/g)) codes.add(m[1])
+
+  const runGo = readGo('godaemon/internal/meeting/run.go')
+  for (const m of runGo.matchAll(/&Problem\{"([a-z0-9_]+)"/g)) codes.add(m[1])
+  for (const m of runGo.matchAll(/s\.leave\([^,]+,\s*"([a-z0-9_]+)"/g)) codes.add(m[1])
+
+  const httpGo = readGo('godaemon/internal/meeting/http.go')
+  for (const m of httpGo.matchAll(/\{"error":\s*"([a-z0-9_]+)"\}/g)) codes.add(m[1])
+
+  const joinerGo = readGo('godaemon/internal/meeting/joiner/joiner.go')
+  for (const m of joinerGo.matchAll(/Code[A-Za-z0-9]+\s*=\s*"([a-z0-9_]+)"/g)) codes.add(m[1])
+
+  const guestGo = readGo('godaemon/internal/meetingguest/service.go')
+  for (const m of guestGo.matchAll(/Code[A-Za-z0-9]+\s*=\s*"([a-z0-9_]+)"/g)) codes.add(m[1])
+
+  assert.ok(codes.size >= 45, `expected >= 45 Go meeting codes, got ${codes.size}`)
+
+  const idT = ((k: string) => k) as TFn
+  const defaultFailed = meetingCodeMessage('__unknown_sentinel__', idT, true)
   for (const code of codes) {
-    const msg = meetingReasonMessage({ state: 'ended', end_reason: code }, idT)
-    assert.ok(msg.length > 0, code)
+    const msg = meetingCodeMessage(code, idT, true)
+    assert.ok(msg.length > 0, `empty text for ${code}`)
+    assert.notEqual(msg, defaultFailed, `code "${code}" fell back to generic failure text`)
     assert.ok(!/daemon|herdr/i.test(msg), `${code}: ${msg}`)
   }
   for (const [k, v] of Object.entries(enMeeting)) {

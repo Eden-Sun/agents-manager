@@ -3,7 +3,7 @@ import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
 import { useT } from '../lib/i18n'
 import { CallTalkLines } from '../components/CallTalkLines'
 import type { CallTalkLine } from '../lib/callTalk'
-import { formatRemainingTime, meetingStateLabel } from './copy'
+import { formatRemainingTime, meetingCodeMessage, meetingStateLabel } from './copy'
 import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, MINIMIZE_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { leaveMeetingAction, minimizeMeetingSheet, toggleMeetingGate, updateMeetingLimit, useMeetingStore } from './store'
 import type { Meeting, MeetingCaption } from './types'
@@ -54,6 +54,8 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const t = useT()
   const captions = useMeetingStore((s) => s.captions)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
+  const limitMinutes = useMeetingStore((s) => s.limitMinutes)
+  const statusErrorCode = useMeetingStore((s) => s.statusErrorCode)
   const busy = useMeetingStore((s) => s.busy)
   const [now, setNow] = useState(() => Date.now())
 
@@ -78,6 +80,10 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   })
 
   const speakMode: SpeakGateMode = speakOn ? 'on' : 'off'
+  const limitOptions: number[] =
+    limitMinutes !== null && !LIMIT_OPTIONS.includes(limitMinutes as (typeof LIMIT_OPTIONS)[number])
+      ? [...LIMIT_OPTIONS, limitMinutes].sort((a, b) => a - b)
+      : [...LIMIT_OPTIONS]
 
   return (
     <div className="mtg-active">
@@ -115,6 +121,12 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           </div>
         ) : null}
 
+        {statusErrorCode ? (
+          <p className="mtg-status-error" role="alert" data-k="meeting-status-error">
+            {meetingCodeMessage(statusErrorCode, t, true)}
+          </p>
+        ) : null}
+
         <div className="mtg-status-line" role="status" aria-live="polite">
           <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
           <span className="mtg-status-main">{meetingStateLabel(meeting.state, meeting.participants, t)}</span>
@@ -124,11 +136,20 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
               <span className="sr-only">{t('調整時間上限')}</span>
               <select
                 aria-label={t('調整時間上限')}
-                defaultValue="30"
-                onChange={(e) => void updateMeetingLimit(Number(e.target.value))}
+                data-k="meeting-limit-select"
+                value={limitMinutes === null ? '' : String(limitMinutes)}
+                onChange={(e) => {
+                  const n = Number(e.target.value)
+                  if (Number.isFinite(n) && n >= 5) void updateMeetingLimit(n)
+                }}
               >
-                {LIMIT_OPTIONS.map((m) => (
-                  <option key={m} value={m}>
+                {limitMinutes === null ? (
+                  <option value="" disabled>
+                    {t('調整')}
+                  </option>
+                ) : null}
+                {limitOptions.map((m) => (
+                  <option key={m} value={String(m)}>
                     {t('{n} 分', { n: m })}
                   </option>
                 ))}

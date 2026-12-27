@@ -48,6 +48,10 @@ function onSwallowClick(e: MouseEvent): void {
   e.stopPropagation()
 }
 
+export function resetPostHoldClickSwallowForTest(): void {
+  disarmPostHoldClickSwallow()
+}
+
 export function armPostHoldClickSwallow(pointerId: number): void {
   if (typeof window === 'undefined') return
   if (swallowDoc && swallowDoc !== document) disarmPostHoldClickSwallow()

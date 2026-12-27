@@ -29,7 +29,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (!hasPassword) {
-      setFormError(t('會議密碼不正確或缺少密碼，請重新輸入後再試。'))
+      setFormError(t('請輸入有效的會議密碼。'))
       return
     }
     const trimmed = link.trim()

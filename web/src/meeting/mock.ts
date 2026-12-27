@@ -100,7 +100,7 @@ export const mockMeetingClient: MeetingApiClient = {
 
   async join(botId, input: JoinMeetingInput) {
     if (!input.password.trim()) {
-      throw new ApiError(400, { code: 'password_required', message: '' }, '400')
+      throw new ApiError(400, { code: 'bad_password', message: '' }, '400')
     }
     clearTimers()
     const id = current?.bot_id === botId && (current.state === 'briefing' || current.state === 'ready') ? current.id : `mtg-${seqId++}`
