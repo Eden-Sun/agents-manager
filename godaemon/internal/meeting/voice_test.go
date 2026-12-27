@@ -315,7 +315,7 @@ func TestTheHeldSoundStaysSmall(t *testing.T) {
 
 func TestTheNameIsMatchedBySound(t *testing.T) {
 	m := newNameMatcher("弱雞", nil)
-	for _, text := range []string{"弱雞", "弱鸡你好", "請問洛基", "若基？", "诺基，", "若金", "若姬", "弱 雞", "若記得問弱雞", "弱雞昨天說", "若即若离，听得到吗？", "弱鸡是用客户有几个据点？", "这个我不确定。问问看若基。"} {
+	for _, text := range []string{"弱雞", "弱鸡你好", "請問洛基", "若基？", "诺基，", "若金", "若姬", "肉鸡，你好", "弱 雞", "若記得問弱雞", "弱雞昨天說", "若即若离，听得到吗？", "弱鸡是用客户有几个据点？", "这个我不确定。问问看若基。"} {
 		if !m.in(text) {
 			t.Errorf("missed %q", text)
 		}

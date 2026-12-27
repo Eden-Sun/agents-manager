@@ -273,7 +273,7 @@ func TestWholeLeavePhrases(t *testing.T) {
 	m := newNameMatcher(defaultName, nil)
 	for _, text := range []string{
 		"Claude 請離開", "Claude、請離開會議。", "請離開", "Claude可以離開了", "Claude，请离开会议！", "请离开", "可以离开了", "Claude, please leave the meeting!",
-		"弱雞，請離開會議", "弱鸡，请离开会议。", "若鸡，请离开会议。", "洛基，请离开会议。", "诺基请离开会议", "若姬，離開會議吧", "弱鸡，你先离开吧。", "嗨，弱雞，請離開會議，謝謝。", "弱雞，離開", "弱雞，你可以離開了。", "弱鸡，请离开这个会议。",
+		"弱雞，請離開會議", "弱鸡，请离开会议。", "若鸡，请离开会议。", "洛基，请离开会议。", "诺基请离开会议", "若姬，離開會議吧", "肉鸡，请离开会议。", "弱鸡，你先离开吧。", "嗨，弱雞，請離開會議，謝謝。", "弱雞，離開", "弱雞，你可以離開了。", "弱鸡，请离开这个会议。",
 	} {
 		if !spokenLeave(text, m) {
 			t.Errorf("missed %q", text)
