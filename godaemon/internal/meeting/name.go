@@ -8,13 +8,12 @@ import (
 
 const (
 	defaultName   = "弱雞"
-	defaultSounds = "ruo/luo/nuo/rou ji/jin"
+	defaultSounds = "ruo/luo/nuo ji/jin"
 )
 
 var readings = readingTable(map[string]string{
 	"ruo": "若弱偌箬爇",
 	"luo": "洛落羅罗蘿萝邏逻鑼锣籮箩騾骡螺裸駱骆絡络烙珞摞漯囉啰犖荦",
-	"rou": "肉",
 	"nuo": "諾诺挪糯懦儺傩搦喏",
 	"ji": "雞鸡機机基積积擊击跡迹激姬飢饥肌譏讥磯矶畸稽緝缉羈羁箕嘰叽圾屐乩犄笄齎赍" +
 		"及吉即急級级集極极疾籍輯辑棘寂嫉藉脊瘠亟戢楫殛汲岌笈佶幾几己擠挤戟麂" +
@@ -25,8 +24,9 @@ var readings = readingTable(map[string]string{
 var notTheName = strings.NewReplacer(blanked(
 	"若即若離", "若即若离", "若及時", "若及时", "若基於", "若基于", "若記得", "若记得", "若繼續", "若继续",
 	"弱機率", "弱机率", "弱幾率", "弱几率", "弱積分", "弱积分", "減弱機", "减弱机", "薄弱機", "薄弱机", "諾基亞", "诺基亚",
-	"邏輯", "逻辑",
-	"雞肉", "鸡肉", "豬肉", "猪肉", "牛肉", "羊肉", "魚肉", "鱼肉", "肌肉", "骨肉", "皮肉", "血肉",
+	"邏輯", "逻辑", "巡邏記", "巡逻记", "落進", "落进", "若記憶", "若记忆", "若既有", "若記有", "若记有",
+	"若今天", "承諾幾", "承诺几",
+	"洛基律", "洛基率", "若基律", "若基率", "若機率", "若机率",
 )...)
 
 func blanked(words ...string) []string {
@@ -48,9 +48,10 @@ func readingTable(from map[string]string) map[rune]string {
 }
 
 type nameMatcher struct {
-	text   string
-	latin  bool
-	sounds [][]string
+	text     string
+	defaults bool
+	latin    bool
+	sounds   [][]string
 }
 
 func newNameMatcher(name string, sounds []string) nameMatcher {
@@ -60,6 +61,7 @@ func newNameMatcher(name string, sounds []string) nameMatcher {
 	}
 	m.text = m.plain(name)
 	if name == defaultName && len(sounds) == 0 {
+		m.defaults = true
 		sounds = []string{defaultSounds}
 	}
 	known := map[string]bool{}
@@ -92,7 +94,7 @@ func (m nameMatcher) plain(text string) string {
 }
 
 func (m nameMatcher) in(text string) bool {
-	return m.written(m.plain(text)) || m.sounded(text)
+	return m.written(m.plain(text)) || m.sounded(text, false)
 }
 
 func (m nameMatcher) written(text string) bool {
@@ -119,45 +121,54 @@ func (m nameMatcher) written(text string) bool {
 
 var nameAndYou = []string{"若即若離，", "若即若离，", "若即若離,", "若即若离,"}
 
-func (m nameMatcher) sounded(text string) bool {
-	text = strings.Join(strings.Fields(text), "")
+var nameCommas = strings.NewReplacer(",", " ", "，", " ")
+
+func (m nameMatcher) sounded(text string, whole bool) bool {
+	if len(m.sounds) == 0 {
+		return false
+	}
+	joined := strings.Join(strings.Fields(text), "")
 	for _, heard := range nameAndYou {
-		if rest, ok := strings.CutPrefix(text, heard); ok && rest != "" {
-			if m.sounded(string([]rune(heard)[:2])) {
+		if rest, ok := strings.CutPrefix(joined, heard); ok && !whole && rest != "" && m.sounded(string([]rune(heard)[:2]), true) {
+			return true
+		}
+	}
+	if strings.ContainsAny(text, ",，") {
+		parts := strings.Fields(nameCommas.Replace(text))
+		if len(parts) == 2 && len([]rune(parts[0])) == 1 && len([]rune(parts[1])) == 1 {
+			return false
+		}
+		text = strings.Join(parts, " ")
+	}
+	if m.defaults {
+		latin := strings.ToLower(strings.Join(strings.Fields(text), " "))
+		for _, spelling := range []string{"ruo ji", "ruoji"} {
+			if whole && latin == spelling || !whole && (nameMatcher{text: spelling, latin: true}).written(latin) {
 				return true
 			}
 		}
 	}
-	runes := []rune(notTheName.Replace(text))
-	for i := range runes {
-		for _, syllables := range m.sounds {
-			ok := i+len(syllables) <= len(runes)
+	compact := notTheName.Replace(strings.Join(strings.Fields(text), ""))
+	if m.defaults {
+		for _, spelling := range []string{"弱琪", "若琪", "弱琦", "若琦", "弱晶", "若晶", "弱智機", "弱智机"} {
+			if whole && compact == spelling || !whole && strings.Contains(compact, spelling) {
+				return true
+			}
+		}
+	}
+	runes := []rune(compact)
+	for _, syllables := range m.sounds {
+		if whole && len(syllables) != len(runes) {
+			continue
+		}
+		for i := 0; i+len(syllables) <= len(runes); i++ {
+			ok := true
 			for k := 0; ok && k < len(syllables); k++ {
 				ok = strings.Contains("/"+syllables[k]+"/", "/"+readings[runes[i+k]]+"/")
 			}
 			if ok {
 				return true
 			}
-		}
-	}
-	return false
-}
-
-func (m nameMatcher) is(text string) bool {
-	runes := []rune(text)
-	if text == strings.Join(strings.Fields(m.text), "") {
-		return text != ""
-	}
-	if notTheName.Replace(text) != text {
-		return false
-	}
-	for _, syllables := range m.sounds {
-		ok := len(syllables) == len(runes)
-		for i := 0; ok && i < len(syllables); i++ {
-			ok = strings.Contains("/"+syllables[i]+"/", "/"+readings[runes[i]]+"/")
-		}
-		if ok {
-			return true
 		}
 	}
 	return false
