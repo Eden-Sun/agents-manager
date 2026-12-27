@@ -3094,7 +3094,7 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 | Method and path | JSON body or query | Success |
 |---|---|---|
 | POST /api/bots/{id}/meeting/briefing | No body | 202 `{meeting}`. Wait for the ready or failed event |
-| POST /api/bots/{id}/meeting | `{link,password,briefing}`. HTTPS only, no embedded user info. Send the user-reviewed briefing in this request | 202 `{meeting}` in joining state |
+| POST /api/bots/{id}/meeting | `{link,password,briefing}`. HTTPS only, no embedded user info. Send the user-reviewed briefing in this request. Checked before anything starts: 400 `bad_link` (not a complete https address, or over 2048 bytes), `bad_password` (empty, over 64 bytes or with control characters), `briefing_has_password` (with a bilingual `message`) | 202 `{meeting}` in joining state |
 | GET /api/meeting | — | 200 `{meeting}` or `{"meeting":null}` |
 | POST /api/meeting/gates | `{listen:boolean,speak:"off"\|"called"\|"free"}`. Both fields required; any other `speak` returns 400 `invalid_meeting` | 200 `{meeting}`. While Claude is alone every request returns 409 `meeting_state` and both gates stay closed |
 | POST /api/meeting/leave | No body | 200 `{meeting}`. Cleanup continues asynchronously |
@@ -3107,7 +3107,7 @@ Generated briefings are cut at 16,000 Unicode code points. A longer submitted br
 
 A meeting has no time limit to choose. When the user leaves, `state` stays `in_meeting`, `participants` is 1 and `alone_until` is the moment Claude leaves by itself, ten minutes later, with `end_reason` `user_left`. Joining an empty meeting works the same: `state` is `in_meeting`, `met` is false and `alone_until` is ten minutes after joining. If nobody ever comes, `end_reason` is `nobody_came`. When somebody is back, `alone_until` becomes null and both gates stay closed until the user opens them. `participants` stays 1 until the return has held for two seconds. `alone_until` is null in every other state.
 
-End reasons include `user_left`, `other_joined`, `time_over`, `left_by_user`, `left_by_voice`, `daemon_stopping` and `connection_lost`. A failed operation carries a recognized error code such as `refused` (possible wrong password), `form_changed`, `no_browser`, `guest_host_offline` or `guest_not_logged_in` with a fixed bilingual message. Unknown adapter diagnostics are discarded.
+End reasons include `user_left`, `other_joined`, `time_over`, `left_by_user`, `left_by_voice`, `daemon_stopping` and `connection_lost`. A failed operation carries a recognized error code such as `refused` (possible wrong password), `form_changed`, `no_browser`, `guest_host_offline` or `guest_not_logged_in` with a fixed bilingual message. Unknown adapter diagnostics are discarded. The link and the password never appear in captions or wishes: each occurrence is replaced by `•••`, the password only where it stands as a whole word or number. After a daemon stop there are no wishes. When the guest needs longer to close, `state` is already `ended` without an error, and a new meeting returns 409 `meeting_busy` until it is gone.
 
 **GET /api/bots/{id}/voice/call** · 用手機跟 Claude Code 通話（WebSocket）。只有 bot 欄位 `voice_call` 不是 `null` 的 bot 能打（本機或遠端 Mac 上的 claude，見下）；daemon 把 `/voice call` 打進這顆 bot 正在跑的對話，不重啟、不換登入。認證：`?ticket=`，由 `POST /api/ws-tickets` 以 `{purpose:"voice_call", bot_id}` 簽發，綁定該 bot、30 秒、單次；User-only，不收 `?token=`，混帶 Bot／Child／Service 憑證回 401；Host 與 Origin 規則同主 WebSocket。整個 daemon 同時只有一通。音訊只在記憶體，不寫 log、不存檔。
 

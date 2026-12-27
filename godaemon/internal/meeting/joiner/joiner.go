@@ -3,12 +3,11 @@ package joiner
 import (
 	"context"
 	"log/slog"
-	"net/url"
 	"os"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/entry"
 )
 
 const (
@@ -123,26 +122,6 @@ func (j *Joiner) cleanup() error {
 	return nil
 }
 
-func checkLink(link string) bool {
-	if len(link) > 2048 || !plain(link) {
-		return false
-	}
-	u, err := url.Parse(link)
-	return err == nil && u.Hostname() != "" && u.User == nil && u.Scheme == "https"
-}
-
-func plain(s string) bool {
-	if !utf8.ValidString(s) {
-		return false
-	}
-	for _, r := range s {
-		if unicode.IsControl(r) {
-			return false
-		}
-	}
-	return true
-}
-
 func (j *Joiner) chrome() (string, bool) {
 	if j.cfg.Chrome != "" {
 		_, err := os.Stat(j.cfg.Chrome)
@@ -156,10 +135,10 @@ func (j *Joiner) chrome() (string, bool) {
 }
 
 func (j *Joiner) open(ctx context.Context, link, password string) (*session, error) {
-	if !checkLink(link) {
+	if !entry.Link(link) {
 		return nil, failure(CodeBadLink, "")
 	}
-	if password == "" || len(password) > 64 || !plain(password) {
+	if !entry.Password(password) {
 		return nil, failure(CodeBadPassword, "")
 	}
 	chrome, ok := j.chrome()

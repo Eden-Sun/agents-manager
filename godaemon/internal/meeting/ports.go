@@ -2,6 +2,7 @@ package meeting
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -16,6 +17,8 @@ type Caption struct {
 	At      time.Time `json:"at"`
 	Unheard bool      `json:"unheard,omitempty"`
 }
+
+var ErrUnfinished = errors.New("meeting: the guest is still being closed")
 
 type Audio interface {
 	ReadFrame(ctx context.Context, dst *Frame) error

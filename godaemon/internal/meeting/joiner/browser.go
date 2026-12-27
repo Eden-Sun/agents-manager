@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,11 +17,13 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
 
 const (
 	recordName    = "browser.json"
 	profilePrefix = "agm-meet-"
+	ownerName     = "agm-owner"
 	browserStart  = 20 * time.Second
 	browserTerm   = 2 * time.Second
 	browserKill   = 2 * time.Second
@@ -134,19 +137,49 @@ func clearBrowser(dir string) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
+	var r browserRecord
+	if err != nil || json.Unmarshal(raw, &r) != nil || !filepath.IsAbs(r.Profile) || !strings.HasPrefix(filepath.Base(r.Profile), profilePrefix) {
+		return clearUnrecorded(dir, path)
+	}
+	if err := r.clear(); err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
+func ownerOf(dir string) (string, error) { return filepath.Abs(dir) }
+
+func clearUnrecorded(dir, path string) error {
+	owner, err := ownerOf(dir)
 	if err != nil {
 		return err
 	}
-	var r browserRecord
-	if json.Unmarshal(raw, &r) != nil || !filepath.IsAbs(r.Profile) || !strings.HasPrefix(filepath.Base(r.Profile), profilePrefix) {
-		return errors.New("the meeting browser record is not readable")
+	profiles, err := filepath.Glob(filepath.Join(os.TempDir(), profilePrefix+"*"))
+	if err != nil {
+		return err
 	}
+	found := 0
+	for _, p := range profiles {
+		if at, err := os.ReadFile(filepath.Join(p, ownerName)); err != nil || string(at) != owner {
+			continue
+		}
+		found++
+		if err := (browserRecord{Profile: p}).clear(); err != nil {
+			return err
+		}
+	}
+	slog.Warn("meeting: the browser record is unreadable and set aside", "browsers_closed", found)
+	return localfs.SetAside(path)
+}
+
+func (r browserRecord) clear() error {
 	if err := r.stop(); err != nil {
 		return err
 	}
 	for try := 0; ; try++ {
-		if err = os.RemoveAll(r.Profile); err == nil {
-			return os.Remove(path)
+		err := os.RemoveAll(r.Profile)
+		if err == nil {
+			return nil
 		}
 		if try == 10 {
 			return err
@@ -235,8 +268,15 @@ func startBrowser(ctx context.Context, dir, chrome, language string, extra []str
 		return nil, err
 	}
 	rec := browserRecord{Profile: profile}
-	if err := rec.save(dir); err != nil {
-		_ = os.Remove(profile)
+	owner, err := ownerOf(dir)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(profile, ownerName), []byte(owner), 0o600)
+	}
+	if err == nil {
+		err = rec.save(dir)
+	}
+	if err != nil {
+		_ = os.RemoveAll(profile)
 		return nil, err
 	}
 	pipe, err := newBrowserPipe()

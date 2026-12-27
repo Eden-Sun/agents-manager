@@ -105,6 +105,8 @@ export function meetingCodeMessage(
       return t('整理出的會前簡報為空白，請自行填寫重點後再加入。')
     case 'briefing_too_long':
       return t('會前簡報內容過長，請精簡後再試。')
+    case 'briefing_has_password':
+      return t('會前簡報裡有會議密碼，請拿掉後再加入。')
     case 'briefing_failed':
       return t('無法整理會前簡報，你可以直接填寫重點後加入，或稍後再試。')
     case 'wishes_failed':

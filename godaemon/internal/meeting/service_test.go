@@ -51,6 +51,7 @@ type fake struct {
 	alone            time.Time
 	reading          atomic.Pointer[func()]
 	left, stopped    string
+	unfinished       atomic.Bool
 	wishes           []string
 	brief            string
 	wait             chan struct{}
@@ -67,7 +68,13 @@ func (f *fake) Wishes(context.Context) ([]string, error) {
 	}
 	return f.wishes, nil
 }
-func (f *fake) Stop(_ context.Context, id string) error            { f.stopped = id; return f.stopErr }
+func (f *fake) Stop(_ context.Context, id string) error {
+	f.stopped = id
+	if f.unfinished.Load() {
+		return ErrUnfinished
+	}
+	return f.stopErr
+}
 func (f *fake) Join(context.Context, string, string, string) error { return f.joinErr }
 func (f *fake) SetGates(_ context.Context, l, s bool) error        { f.gates = [2]bool{l, s}; return nil }
 func (f *fake) Participants() <-chan PageState                     { return f.changes }

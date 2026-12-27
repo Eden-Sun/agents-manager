@@ -423,13 +423,18 @@ func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 	t.Cleanup(func() { _ = j.Leave(ctx, "m1") })
 	next := func(want State) {
 		t.Helper()
-		select {
-		case got := <-j.Participants():
-			if got != want || j.State() != want {
-				t.Fatalf("%+v and %+v, want %+v", got, j.State(), want)
+		for limit := time.After(2 * time.Second); ; {
+			select {
+			case got := <-j.Participants():
+				if got == want && j.State() == want {
+					return
+				}
+				if want.Participants != 3 || got != (State{Participants: 2}) {
+					t.Fatalf("%+v and %+v, want %+v", got, j.State(), want)
+				}
+			case <-limit:
+				t.Fatalf("no change to %+v", want)
 			}
-		case <-time.After(2 * time.Second):
-			t.Fatalf("no change to %+v", want)
 		}
 	}
 	next(State{Participants: 2})

@@ -25,8 +25,9 @@ type Port struct {
 	Source func(ctx context.Context, botID string) (Source, error)
 	Name   func() (name string, sounds []string)
 
-	mu  sync.Mutex
-	now *attendance
+	mu       sync.Mutex
+	now      *attendance
+	patience time.Duration
 }
 
 var _ meeting.Guest = (*Port)(nil)
@@ -41,6 +42,8 @@ type attendance struct {
 	quiet    context.CancelFunc
 	silent   chan struct{}
 	done     chan error
+	closing  sync.Once
+	closed   chan struct{}
 }
 
 func (p *Port) Briefing(ctx context.Context, botID string) (string, error) {
@@ -66,7 +69,7 @@ func (p *Port) Start(ctx context.Context, meetingID, botID, briefing string) (me
 		g.Close()
 		return nil, fail(no.Reason, nil)
 	}
-	a := &attendance{meeting: meetingID, guest: g, call: call, link: link, captions: make(chan meeting.Caption, captionRoom), redials: make(chan bool, 1), silent: make(chan struct{}), done: make(chan error, 1)}
+	a := &attendance{meeting: meetingID, guest: g, call: call, link: link, captions: make(chan meeting.Caption, captionRoom), redials: make(chan bool, 1), silent: make(chan struct{}), done: make(chan error, 1), closed: make(chan struct{})}
 	reading, quiet := context.WithCancel(context.WithoutCancel(ctx))
 	a.quiet = quiet
 	p.mu.Lock()
@@ -83,7 +86,7 @@ func (p *Port) Start(ctx context.Context, meetingID, botID, briefing string) (me
 	case <-ctx.Done():
 		err = ctx.Err()
 	}
-	p.end(a)
+	<-p.close(a)
 	return nil, err
 }
 
@@ -225,23 +228,33 @@ func (p *Port) end(a *attendance) {
 	p.mu.Unlock()
 }
 
+func (p *Port) close(a *attendance) <-chan struct{} {
+	a.closing.Do(func() {
+		go func() {
+			defer gosafe.Recover("meeting guest stop")
+			defer close(a.closed)
+			p.end(a)
+		}()
+	})
+	return a.closed
+}
+
 func (p *Port) Stop(ctx context.Context, meetingID string) error {
 	a := p.attending(meetingID)
 	if a == nil {
 		return nil
 	}
-	gone := make(chan struct{})
-	go func() {
-		defer gosafe.Recover("meeting guest stop")
-		defer close(gone)
-		p.end(a)
-	}()
-	t := time.NewTimer(stopWait)
+	wait := stopWait
+	if p.patience > 0 {
+		wait = p.patience
+	}
+	t := time.NewTimer(wait)
 	defer t.Stop()
 	select {
-	case <-gone:
+	case <-p.close(a):
+		return nil
 	case <-ctx.Done():
 	case <-t.C:
 	}
-	return nil
+	return meeting.ErrUnfinished
 }

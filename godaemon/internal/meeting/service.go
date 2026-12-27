@@ -3,7 +3,6 @@ package meeting
 import (
 	"context"
 	"errors"
-	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -11,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/entry"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meetingguest/limits"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
@@ -30,6 +30,9 @@ const longest = 4 * time.Hour
 var (
 	ErrWishesOpen   = errors.New("meeting_wishes_open")
 	ErrBriefingLong = errors.New("briefing_too_long")
+	ErrBriefingPass = errors.New("briefing_has_password")
+	ErrBadLink      = errors.New("bad_link")
+	ErrBadPassword  = errors.New("bad_password")
 	ErrBusy         = errors.New("meeting_busy")
 	ErrInvalid      = errors.New("invalid_meeting")
 	ErrUnsupported  = errors.New("meeting_unsupported")
@@ -81,6 +84,7 @@ type Service struct {
 	retryDone   chan struct{}
 	retryCancel context.CancelFunc
 	seq         uint64
+	quit        chan struct{}
 }
 
 type session struct {
@@ -199,19 +203,23 @@ func (s *Service) Prepare(ctx context.Context, bot string) (Meeting, error) {
 
 type credentials struct{ link, password string }
 
-func (c credentials) contains(text string) bool {
-	return strings.Contains(text, c.link) || c.password != "" && strings.Contains(text, c.password)
-}
+func (c credentials) hide(text string) string { return entry.Hide(text, c.link, c.password) }
 
 func (s *Service) Start(ctx context.Context, bot, link, password, brief string) (Meeting, error) {
 	if utf8.RuneCountInString(brief) > limits.MaxBriefingRunes {
 		return Meeting{}, ErrBriefingLong
 	}
-	c := credentials{link, password}
-	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(link, " \r\n\t\\") || strings.TrimSpace(brief) == "" || c.contains(brief) {
+	switch {
+	case !entry.Link(link):
+		return Meeting{}, ErrBadLink
+	case !entry.Password(password):
+		return Meeting{}, ErrBadPassword
+	case strings.TrimSpace(brief) == "" || strings.Contains(brief, link):
 		return Meeting{}, ErrInvalid
+	case entry.HasPassword(brief, password):
+		return Meeting{}, ErrBriefingPass
 	}
+	c := credentials{link, password}
 	if !s.cfg.Eligible(ctx, bot) {
 		return Meeting{}, ErrUnsupported
 	}
@@ -273,7 +281,10 @@ func (s *Service) Leave() (Meeting, error) {
 
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
-	s.closed = true
+	if !s.closed {
+		s.closed = true
+		close(s.quit)
+	}
 	r := s.current
 	if r != nil {
 		s.leave(r, "daemon_stopping", nil)

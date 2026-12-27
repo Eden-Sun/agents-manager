@@ -25,7 +25,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s := &Service{cfg: c}
+	s := &Service{cfg: c, quit: make(chan struct{})}
 	s.loadWishes()
 	id, host, err := s.readRecord()
 	if errors.Is(err, os.ErrNotExist) {
@@ -85,12 +85,10 @@ func (s *Service) retryCleanup(slot *voicecall.MeetingReservation, id, host stri
 					slot.Cleanup(host)
 				}
 			}
-			if id != "" {
-				left := bounded(ctx, 10*time.Second, func(ctx context.Context) error { return s.cfg.Joiner.Leave(ctx, id) })
-				if s.stop(ctx, id, left) {
-					slot.Release()
-					return
-				}
+			left := bounded(ctx, 10*time.Second, func(ctx context.Context) error { return s.cfg.Joiner.Leave(ctx, id) })
+			if s.stop(ctx, id, left) == nil {
+				slot.Release()
+				return
 			}
 			delay = min(30*time.Second, max(time.Second, 2*delay))
 		}
@@ -115,16 +113,31 @@ func bounded(parent context.Context, d time.Duration, fn func(context.Context) e
 	return fn(ctx) == nil
 }
 
-func (s *Service) stop(ctx context.Context, id string, left bool) bool {
-	stopped := bounded(ctx, 15*time.Second, func(ctx context.Context) error { return s.cfg.Guest.Stop(ctx, id) })
-	if !stopped || !left || !bounded(ctx, 15*time.Second, func(ctx context.Context) error {
+func (s *Service) stop(ctx context.Context, id string, left bool) error {
+	err := ErrCleanup
+	bounded(ctx, 15*time.Second, func(ctx context.Context) error {
+		err = s.cfg.Guest.Stop(ctx, id)
+		return err
+	})
+	if err != nil || !left {
+		if left && errors.Is(err, ErrUnfinished) {
+			return ErrUnfinished
+		}
+		return ErrCleanup
+	}
+	if !bounded(ctx, 15*time.Second, func(ctx context.Context) error {
 		if !s.cfg.RecoverGuest(ctx) {
 			return ErrCleanup
 		}
 		return nil
 	}) {
-		return false
+		return ErrCleanup
 	}
-	err := os.Remove(s.path())
-	return err == nil || errors.Is(err, os.ErrNotExist)
+	if id == "" {
+		return localfs.SetAside(s.path())
+	}
+	if err := os.Remove(s.path()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return ErrCleanup
+	}
+	return nil
 }

@@ -3,6 +3,9 @@ package joiner
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -281,4 +284,51 @@ func TestTheCountWhileLoading(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestThePageClosesTheGatesForEveryOtherCount(t *testing.T) {
+	_, s := aloneRoom(t, time.Minute, func(t *timing) { t.poll = 3 * time.Second })
+	time.Sleep(200 * time.Millisecond)
+	for _, shown := range []string{"成員（3 人）", "成員"} {
+		gates(t, s, true, true)
+		if err := s.eval(`new Promise(ok=>{const b=document.getElementById('people');window.was=b.textContent;b.textContent='`+shown+`';setTimeout(()=>ok(true),400)})`, nil); err != nil {
+			t.Fatal(err)
+		}
+		shutWithin(t, s, 200*time.Millisecond)
+		var opened bool
+		if err := s.eval(`__am.gates(98,99)`, &opened); err != nil || opened {
+			t.Errorf("%s: the page opened its gates: %v %v", shown, opened, err)
+		}
+		if err := s.eval(`document.getElementById('people').textContent=was`, nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(300 * time.Millisecond)
+		if st := s.State(); st.Listen || st.Speak {
+			t.Errorf("%s: opened by itself: %+v", shown, st)
+		}
+	}
+}
+
+func TestABrowserWithoutAReadableRecordIsClosedByItsOwnMark(t *testing.T) {
+	_, s := aloneRoom(t, time.Minute)
+	dir := s.j.cfg.Dir
+	profile, pid := record(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, recordName), []byte(`{"pid":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	next := newJoiner(t)
+	next.cfg.Dir = dir
+	if err := next.Leave(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(profile); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("profile: %v", err)
+	}
+	if _, command, err := processOf(pid); err != nil || strings.Contains(command, profile) {
+		t.Errorf("browser still there: %q %v", command, err)
+	}
+	if err := os.Remove(filepath.Join(dir, recordName+".unreadable")); err != nil {
+		t.Error(err)
+	}
+	ended(t, s, 5*time.Second, CodeBrowserGone)
 }

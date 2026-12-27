@@ -93,13 +93,17 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		status = 409
-		if err == ErrInvalid || err == ErrBriefingLong {
+		if err == ErrInvalid || err == ErrBriefingLong || err == ErrBriefingPass || err == ErrBadLink || err == ErrBadPassword {
 			status = 400
 		}
 		if err == ErrUnsupported {
 			status = 422
 		}
-		respond(w, status, map[string]string{"error": err.Error()})
+		body := map[string]string{"error": err.Error()}
+		if message := messages[err.Error()]; message != "" {
+			body["message"] = message
+		}
+		respond(w, status, body)
 		return
 	}
 	respond(w, status, map[string]Meeting{"meeting": v})

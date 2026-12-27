@@ -34,6 +34,7 @@ var messages = map[string]string{
 	"guest_gone":              "訪客已離開 / Guest disconnected",
 	"briefing_empty":          "會議摘要空白 / Empty briefing",
 	"briefing_too_long":       "會議摘要過長 / Briefing too long",
+	"briefing_has_password":   "會前簡報裡有會議密碼，請拿掉後再加入 / The briefing contains the meeting password; remove it and join again",
 	"briefing_failed":         "無法準備會議摘要 / Briefing unavailable",
 	"wishes_failed":           "無法取得會後願望 / Wishes unavailable",
 	"call_busy":               "通話忙碌中 / Call busy",

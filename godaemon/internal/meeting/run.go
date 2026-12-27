@@ -3,7 +3,6 @@ package meeting
 import (
 	"context"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -279,9 +278,10 @@ func (s *Service) listen(r *session, c credentials) {
 			if !ok {
 				return
 			}
-			if (cap.Who != "user" && cap.Who != "claude") || cap.Text == "" || len(cap.Text) > 16384 || c.contains(cap.Text) {
+			if (cap.Who != "user" && cap.Who != "claude") || cap.Text == "" || len(cap.Text) > 16384 {
 				continue
 			}
+			cap.Text = c.hide(cap.Text)
 			s.caption(r, cap)
 		}
 	}
@@ -332,7 +332,7 @@ func (s *Service) tell(r *session, cap Caption) {
 func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReservation, recorded, joined, active bool) {
 	ctx := context.Background()
 	id := r.view.ID
-	clean := true
+	var unclean error
 	var wishes []string
 	var wishError *Problem
 	if recorded {
@@ -342,10 +342,10 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 		}
 		r.gateMu.Unlock()
 		left := bounded(ctx, 10*time.Second, func(ctx context.Context) error { return s.cfg.Joiner.Leave(ctx, id) })
-		if active && left {
+		if active && left && r.view.EndReason != "daemon_stopping" {
 			wishes, wishError = s.collect(c)
 		}
-		clean = s.stop(ctx, id, left)
+		unclean = s.stop(ctx, id, left)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -353,11 +353,11 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 	if r.view.Error == nil {
 		r.view.Error = wishError
 	}
-	if clean {
+	if unclean == nil {
 		slot.Release()
 	} else {
 		s.retryCleanup(slot, id, s.cfg.Host, time.Second)
-		if r.view.Error == nil {
+		if r.view.Error == nil && unclean != ErrUnfinished {
 			r.view.Error = &Problem{"cleanup_failed", "會議清理失敗 / Meeting cleanup failed"}
 		}
 	}
@@ -387,8 +387,8 @@ func (s *Service) collect(c credentials) ([]string, *Problem) {
 		defer close(result)
 		defer func() { recover() }()
 		text, err := s.cfg.Guest.Wishes(ctx)
-		if slices.ContainsFunc(text, c.contains) {
-			text = nil
+		for i := range text {
+			text[i] = c.hide(text[i])
 		}
 		result <- answer{text, err}
 	}()
@@ -398,7 +398,8 @@ func (s *Service) collect(c credentials) ([]string, *Problem) {
 			return nil, problem(v.err, "wishes_failed")
 		}
 		return v.list, nil
+	case <-s.quit:
 	case <-ctx.Done():
-		return nil, problem(nil, "wishes_failed")
 	}
+	return nil, problem(nil, "wishes_failed")
 }

@@ -120,7 +120,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     return n.size === 1 ? [...n][0] : -1;
   };
   const gates = (l, s) => {
-    const ok = !l && !s || !expired && alone === null;
+    const ok = !l && !s || !expired && alone === null && people() === 2;
     if (!ok) l = s = 0;
     if (l !== listen) { listen = l; cap && cap.port.postMessage(l) }
     if (s !== speak) { speak = s; play && play.port.postMessage(0) }
@@ -138,10 +138,10 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const check = () => {
     const n = people(), now = performance.now();
     if (expired) return n;
+    if (n !== 2 && (listen || speak)) { gates(0, 0); send('shut') }
     if (n === 1) {
       if (alone === null) alone = now;
       back = null;
-      if (listen || speak) { gates(0, 0); send('shut') }
       if (now - alone >= p.alone) { send('alone'); goodbye() }
     } else if (alone !== null) {
       if (n < 1) back = null;

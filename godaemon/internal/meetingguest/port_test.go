@@ -258,3 +258,33 @@ func TestASilentEndKeepsTheGuestAndItsSession(t *testing.T) {
 		t.Errorf("left behind: %q", left)
 	}
 }
+
+func TestStopSaysThatTheGuestIsStillBeingClosed(t *testing.T) {
+	h := newFakeHost(t)
+	p := newPort(t, h)
+	if _, err := p.Start(context.Background(), "m1", "bot", "x"); err != nil {
+		t.Fatal(err)
+	}
+	a := p.attending("m1")
+	unlock, err := a.guest.Lock(context.Background(), a.guest.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.patience = 20 * time.Millisecond
+	for range 2 {
+		if err := p.Stop(context.Background(), "m1"); !errors.Is(err, meeting.ErrUnfinished) {
+			t.Fatal(err)
+		}
+	}
+	if p.Guests.Recover(context.Background()) {
+		t.Error("recovered a guest that is still being closed")
+	}
+	unlock()
+	p.patience = 10 * time.Second
+	if err := p.Stop(context.Background(), "m1"); err != nil {
+		t.Error(err)
+	}
+	if left := h.left(); len(left) != 0 || p.attending("") != nil {
+		t.Errorf("left behind: %q", left)
+	}
+}

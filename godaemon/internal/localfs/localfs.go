@@ -2,6 +2,7 @@ package localfs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -132,4 +133,15 @@ func writeFileAtomic(ctx context.Context, path string, data []byte, mode fs.File
 		return err
 	}
 	return writeAtomicPlatform(ctx, path, data, mode, beforeRename)
+}
+
+func SetAside(path string) error {
+	err := os.Rename(path, path+".unreadable")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		err = os.Remove(path)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }

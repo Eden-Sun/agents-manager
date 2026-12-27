@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -169,8 +170,8 @@ func TestOnlyTheRecordedProcessIsKilled(t *testing.T) {
 	if err := (browserRecord{Profile: keep}).save(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := clearBrowser(dir); err == nil {
-		t.Fatal("a directory that is not a browser profile was accepted")
+	if err := clearBrowser(dir); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatal(err)
@@ -192,5 +193,62 @@ func TestEveryCodeHasATextInBothLanguages(t *testing.T) {
 		if !strings.Contains(messages[c[1]], " / ") {
 			t.Errorf("%s: %q", c[1], messages[c[1]])
 		}
+	}
+}
+
+func TestAnUnreadableRecordBlocksNothingAndKillsNothingUnknown(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	dir := t.TempDir()
+	other := exec.Command("sleep", "60")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	gone := make(chan struct{})
+	go func() { _ = other.Wait(); close(gone) }()
+	defer func() { _ = other.Process.Kill(); <-gone }()
+	if _, _, err := processOf(other.Process.Pid); err != nil {
+		t.Skipf("processes cannot be read here: %v", err)
+	}
+	profile := func(owner string) string {
+		p, err := os.MkdirTemp("", profilePrefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if owner != "" {
+			err = os.WriteFile(filepath.Join(p, ownerName), []byte(owner), 0o600)
+		}
+		if err := errors.Join(err, os.Symlink("host-"+strconv.Itoa(other.Process.Pid), filepath.Join(p, "SingletonLock"))); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	ours, foreign, unmarked := profile(dir), profile(dir+"x"), profile("")
+	for _, raw := range []string{"", "{", `{"pid":` + strconv.Itoa(other.Process.Pid) + `,"profile":"/etc"}`} {
+		if err := os.WriteFile(filepath.Join(dir, recordName), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := clearBrowser(dir); err != nil {
+			t.Fatal(raw, err)
+		}
+		kept, err := os.ReadFile(filepath.Join(dir, recordName+".unreadable"))
+		if err != nil || string(kept) != raw {
+			t.Errorf("set aside: %q %v", kept, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, recordName)); !os.IsNotExist(err) {
+			t.Error("the record still blocks", err)
+		}
+	}
+	if _, err := os.Stat(ours); !os.IsNotExist(err) {
+		t.Error("our profile stays", err)
+	}
+	for _, p := range []string{foreign, unmarked} {
+		if _, err := os.Stat(p); err != nil {
+			t.Error("somebody else's profile", err)
+		}
+	}
+	select {
+	case <-gone:
+		t.Error("an unknown process was killed")
+	case <-time.After(100 * time.Millisecond):
 	}
 }

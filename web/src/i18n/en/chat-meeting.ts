@@ -65,6 +65,7 @@ const dict: Dict = {
   '無法啟動會議助理，請稍後再試。': 'Could not start the meeting assistant. Please try again later.',
   '會議助理已中斷，Claude 已離開會議。': 'The meeting assistant disconnected, so Claude left.',
   '整理出的會前簡報為空白，請自行填寫重點後再加入。': 'The prepared briefing was empty. Enter key notes manually before joining.',
+  '會前簡報裡有會議密碼，請拿掉後再加入。': 'The briefing contains the meeting password. Remove it and join again.',
   '會前簡報內容過長，請精簡後再試。': 'The briefing is too long. Shorten it and try again.',
   '無法整理會前簡報，你可以直接填寫重點後加入，或稍後再試。': 'Could not prepare the briefing. You can type key notes directly or try again later.',
   '已離開會議，但無法整理會後待辦建議。': 'Left the meeting, but follow-up suggestions could not be collected.',
