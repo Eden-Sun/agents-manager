@@ -179,7 +179,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             <span>
               {met
                 ? t('你已離開，Claude 會在 {clock} 後離開；你回來後要重新打開聽取與發言', { clock: aloneClock })
-                : t('會議裡還沒有人，Claude 會等到 {clock}；你進來後要打開聽取與發言', { clock: aloneClock })}
+                : t('會議裡還沒有人，Claude 會再等 {clock}；你進來後要打開聽取與發言', { clock: aloneClock })}
             </span>
           </div>
         ) : null}

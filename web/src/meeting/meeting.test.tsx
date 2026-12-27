@@ -936,7 +936,7 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   })
   await settle()
 
-  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('會議裡還沒有人，Claude 會等到'))
+  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('會議裡還沒有人，Claude 會再等'))
   assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你進來後要打開聽取與發言'))
   assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('等你加入 ·'))
 
