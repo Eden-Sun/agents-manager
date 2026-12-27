@@ -47,6 +47,12 @@ const HANGUP_ICON = (
   </svg>
 )
 
+const MINIMIZE_ICON = (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+)
+
 function phaseGlyph(phase: VoiceCallPhase): string {
   switch (phase) {
     case 'connecting':
@@ -109,10 +115,11 @@ export function VoiceCallOverlay() {
   const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
+  const minimizeBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
   const notReadyOpen = Boolean(notReadyBot?.voiceCall && !notReadyBot.voiceCall.ready)
   useDialogFocus(sheetOpen, sheetRef, {
-    initialFocus: () => (phase === 'ended' ? cancelBtnRef.current : null),
+    initialFocus: () => (phase === 'ended' ? cancelBtnRef.current : minimizeBtnRef.current),
   })
   useDialogFocus(notReadyOpen, notReadyRef)
   const [now, setNow] = useState(() => Date.now())
@@ -226,25 +233,10 @@ export function VoiceCallOverlay() {
         <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label={t('{name} 語音通話', { name: botName ?? '' })}>
           <div ref={sheetRef} className={`vc-sheet vc-phase-${phase}${attention ? ' has-attention' : ''}`}>
             <div className="vc-head">
-              {live ? (
-                <button type="button" className="mini-btn" onClick={minimizeVoiceCallSheet}>
-                  {t('縮小')}
-                </button>
-              ) : (
-                <span />
-              )}
               <div className="vc-head-title">
                 <span className="vc-bot-name">{botName ?? botId}</span>
                 {live ? <span className="vc-clock">{elapsed}</span> : null}
               </div>
-              <button
-                type="button"
-                className="mini-btn"
-                aria-label={live ? t('縮小') : t('關閉')}
-                onClick={live ? minimizeVoiceCallSheet : dismissVoiceCallEnded}
-              >
-                ✕
-              </button>
             </div>
 
             {endingSoonSecs !== null && live ? (
@@ -311,6 +303,10 @@ export function VoiceCallOverlay() {
                     {HANGUP_ICON}
                     <span>{t('掛斷')}</span>
                   </button>
+                  <button ref={minimizeBtnRef} type="button" className="vc-ctrl-btn minimize" onClick={minimizeVoiceCallSheet}>
+                    {MINIMIZE_ICON}
+                    <span>{t('縮小')}</span>
+                  </button>
                   <button
                     type="button"
                     className={`vc-ctrl-btn mute${muted ? ' on' : ''}`}
@@ -356,13 +352,9 @@ export function VoiceCallOverlay() {
         <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label={notReadyCopy.title}>
           <div ref={notReadyRef} className="vc-sheet vc-not-ready-sheet" data-k="phone-not-ready-dialog">
             <div className="vc-head">
-              <span />
               <div className="vc-head-title">
                 <span className="vc-bot-name">{notReadyBot?.name ?? ''}</span>
               </div>
-              <button type="button" className="mini-btn" aria-label={t('關閉')} onClick={closePhoneNotReady}>
-                ✕
-              </button>
             </div>
             <div className="vc-body">
               <div className="vc-orb vc-orb-warn" aria-hidden="true">

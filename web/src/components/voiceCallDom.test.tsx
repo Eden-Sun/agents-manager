@@ -191,7 +191,7 @@ test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、at
   assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /Call · connecting/)
 })
 
-test('通話按鈕順序：大頁面與縮小列都是掛斷在左、靜音在右，靜音切換不換位', async () => {
+test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列掛斷在靜音左邊，標題列沒有按鈕', async () => {
   useStore.setState({
     bots: [bot('b1', 'voice-bot', READY_PHONE)],
     selectedBotId: 'b1',
@@ -227,6 +227,14 @@ test('通話按鈕順序：大頁面與縮小列都是掛斷在左、靜音在�
     const barActions = root.querySelector('.vc-bar-actions')!
     assert.equal(orderOf(barActions, 'danger'), true, `縮小列 muted=${muted} 時掛斷在靜音左邊`)
     assert.equal(barActions.children[0]?.className.includes('danger'), true)
+    assert.equal(controls.children.length, 3, '大頁面底部三顆按鈕')
+    assert.equal(controls.children[1]?.textContent.trim(), '縮小', '中間是縮小')
+    assert.equal(root.querySelectorAll('.vc-head button').length, 0, '標題列沒有縮小與關閉按鈕')
+    const minBtn = [...controls.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim() === '縮小')!
+    await click(minBtn)
+    await settle()
+    assert.equal(useVoiceCallStore.getState().sheetOpen, false, '底部縮小收起大頁面')
+    assert.ok(root.querySelector('.vc-bar'), '收起後通話列還在')
   }
 })
 
@@ -604,7 +612,7 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
   })
   await new Promise((r) => requestAnimationFrame(r))
   await settle()
-  const closeIcon = root.querySelector<HTMLButtonElement>('.vc-head button[aria-label="縮小"]')!
+  const closeIcon = [...root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ctrl-btn')].find((b) => b.textContent.trim() === '縮小')!
   assert.ok(closeIcon)
   closeIcon.focus()
   assert.equal(document.activeElement, closeIcon)
