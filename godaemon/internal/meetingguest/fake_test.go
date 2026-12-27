@@ -67,6 +67,7 @@ type fakeHost struct {
 	box     string
 	ghost   string
 	call    bool
+	ended   string
 	typed   []string
 	wishes  string
 	config  string
@@ -246,6 +247,9 @@ func (h *fakeHost) Screen(_ context.Context, _, pane string, styled bool) (strin
 		}
 	}
 	screen := "  hello\n\n" + rule + "\n❯\u00a0" + box + "\n" + rule + "\n  don't ask on\n"
+	if h.ended != "" && !h.call {
+		screen = strings.Replace(screen, "  hello\n", "  hello\n∷ "+h.ended+"\n", 1)
+	}
 	if h.call {
 		screen += "  ✔ Call · listening · ctrl+x m to mute · ctrl+x h to hang up\n"
 	}

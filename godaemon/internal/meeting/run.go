@@ -78,6 +78,7 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 	stream(func() { s.pipe(r, j, a) })
 	stream(func() { s.speak(r, a, j) })
 	stream(func() { s.listen(r, c) })
+	watch(func() { s.redials(r) })
 	for {
 		select {
 		case <-r.ctx.Done():
@@ -214,6 +215,30 @@ func (s *Service) speak(r *session, from, to Audio) {
 		s.mu.Unlock()
 		if to.WriteFrame(r.ctx, &frame) != nil {
 			return
+		}
+	}
+}
+
+func (s *Service) redials(r *session) {
+	redials := s.cfg.Guest.Redials()
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case on, ok := <-redials:
+			if !ok {
+				redials = nil
+				continue
+			}
+			s.mu.Lock()
+			if r.ctx.Err() == nil {
+				r.voice.restart(time.Now())
+				if r.view.Reconnecting != on {
+					r.view.Reconnecting = on
+					s.publish(r)
+				}
+			}
+			s.mu.Unlock()
 		}
 	}
 }

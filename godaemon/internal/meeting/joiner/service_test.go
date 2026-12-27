@@ -28,6 +28,8 @@ func (g *guest) Start(context.Context, string, string, string) (meeting.Audio, e
 	g.tick = time.NewTicker(20 * time.Millisecond)
 	return g, nil
 }
+func (g *guest) Redials() <-chan bool { return nil }
+
 func (g *guest) Captions() <-chan meeting.Caption         { return g.caps }
 func (g *guest) Wishes(context.Context) ([]string, error) { return []string{"a wish"}, nil }
 func (g *guest) Stop(context.Context, string) error       { return nil }

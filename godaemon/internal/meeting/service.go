@@ -54,6 +54,7 @@ type Meeting struct {
 	Met           bool       `json:"met"`
 	JoinedAt      *time.Time `json:"joined_at"`
 	AloneUntil    *time.Time `json:"alone_until"`
+	Reconnecting  bool       `json:"reconnecting"`
 	Briefing      string     `json:"briefing,omitempty"`
 	Wishes        []string   `json:"wishes,omitempty"`
 	WishesHandled []int      `json:"wishes_handled"`
@@ -240,7 +241,7 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 		return
 	}
 	s.tellJudged(r, true)
-	r.view.Listen, r.view.Speak, r.view.AloneUntil = false, SpeakOff, nil
+	r.view.Listen, r.view.Speak, r.view.AloneUntil, r.view.Reconnecting = false, SpeakOff, nil, false
 	r.voice.set(SpeakOff, time.Now())
 	r.view.State = Leaving
 	r.view.Error = problem

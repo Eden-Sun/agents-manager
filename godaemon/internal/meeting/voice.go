@@ -100,6 +100,13 @@ func (v *voice) set(mode string, now time.Time) {
 	}
 }
 
+func (v *voice) restart(now time.Time) {
+	mode := v.mode
+	v.set(SpeakOff, now)
+	v.lastLoud = time.Time{}
+	v.set(mode, now)
+}
+
 func (v *voice) play() {
 	v.state, v.named, v.turnAt = playing, false, v.turn
 }

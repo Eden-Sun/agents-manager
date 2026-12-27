@@ -43,6 +43,7 @@ type fake struct {
 	*fakeAudio
 	guest            *fakeAudio
 	captions         chan Caption
+	redials          chan bool
 	count            atomic.Int32
 	changes          chan PageState
 	joinErr, stopErr error
@@ -59,6 +60,7 @@ type fake struct {
 func (f *fake) Briefing(context.Context, string) (string, error)             { return f.brief, nil }
 func (f *fake) Start(context.Context, string, string, string) (Audio, error) { return f.guest, nil }
 func (f *fake) Captions() <-chan Caption                                     { return f.captions }
+func (f *fake) Redials() <-chan bool                                         { return f.redials }
 func (f *fake) Wishes(context.Context) ([]string, error) {
 	if f.wait != nil {
 		<-f.wait
@@ -90,7 +92,7 @@ func (e codedError) Problem() (string, string) { return e.code, marker }
 func (f *fake) Leave(_ context.Context, id string) error { f.left = id; return nil }
 func setup(t *testing.T) (*Service, *fake) {
 	t.Helper()
-	f := &fake{changes: make(chan PageState, 1), brief: "terms", fakeAudio: audio(), guest: audio(), captions: make(chan Caption)}
+	f := &fake{changes: make(chan PageState, 1), brief: "terms", fakeAudio: audio(), guest: audio(), captions: make(chan Caption), redials: make(chan bool)}
 	f.count.Store(2)
 	s, err := New(t.Context(), Config{Host: "home", RecoverGuest: func(context.Context) bool { return true }, Guest: f, Joiner: f, Calls: &voicecall.Service{}, Dir: t.TempDir(), Eligible: func(_ context.Context, id string) bool { return id == "bot" }, Emit: func(_ context.Context, kind string, v any) error {
 		data, err := json.Marshal(v)

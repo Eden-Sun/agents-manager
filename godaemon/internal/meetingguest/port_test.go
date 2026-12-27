@@ -52,6 +52,8 @@ func (l lateGuest) SendKeys(ctx context.Context, id, run string, keys ...string)
 	return l.of(id).SendKeys(ctx, id, run, keys...)
 }
 
+func (l lateGuest) IsMeetingGuest(id string) bool { return l.s.Get(id) != nil }
+
 func newPort(t *testing.T, h *fakeHost) *Port {
 	t.Helper()
 	s := newService(t, h)
@@ -181,5 +183,78 @@ func TestStopHandsAGuestThatCannotBeClosedToTheBackground(t *testing.T) {
 	h.mu.Unlock()
 	if !p.Guests.Recover(context.Background()) || len(h.left()) != 0 {
 		t.Errorf("left behind: %q", h.left())
+	}
+}
+
+func TestASilentEndKeepsTheGuestAndItsSession(t *testing.T) {
+	h := newFakeHost(t)
+	p := newPort(t, h)
+	p.Engine.Timing.Lasting = 0
+	ctx := context.Background()
+	audio, err := p.Start(ctx, "m1", "bot", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := func() (n int) {
+		for _, line := range h.said() {
+			if line == callCommand {
+				n++
+			}
+		}
+		return n
+	}
+	for n := range 2 {
+		h.mu.Lock()
+		h.call, h.ended = false, "Call ended after a long silence."
+		h.mu.Unlock()
+		select {
+		case on := <-p.Redials():
+			if !on {
+				t.Fatal("up before it was dialled")
+			}
+		case err := <-audio.Done():
+			t.Fatal("the meeting lost its guest", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("not dialled again")
+		}
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			h.mu.Lock()
+			up := h.call
+			h.mu.Unlock()
+			if up && calls() == n+2 {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatal("no new call")
+			}
+		}
+		select {
+		case on := <-p.Redials():
+			if on {
+				t.Fatal("dialled twice")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the new call is not reported")
+		}
+	}
+	h.mu.Lock()
+	h.appendLocked(queued("enqueue", "User (voice): still here"))
+	h.mu.Unlock()
+	select {
+	case c := <-p.Captions():
+		if c.Text != "still here" {
+			t.Errorf("%+v", c)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no captions after the new call")
+	}
+	if len(h.panes) != 1 || len(h.transcripts()) != 1 {
+		t.Error("another session was opened")
+	}
+	if err := p.Stop(ctx, "m1"); err != nil {
+		t.Error(err)
+	}
+	if left := h.left(); len(left) != 0 {
+		t.Errorf("left behind: %q", left)
 	}
 }

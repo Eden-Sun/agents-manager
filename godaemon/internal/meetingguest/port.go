@@ -37,6 +37,7 @@ type attendance struct {
 	call     *voicecall.Call
 	link     *voicecall.Link
 	captions chan meeting.Caption
+	redials  chan bool
 	quiet    context.CancelFunc
 	silent   chan struct{}
 	done     chan error
@@ -65,7 +66,7 @@ func (p *Port) Start(ctx context.Context, meetingID, botID, briefing string) (me
 		g.Close()
 		return nil, fail(no.Reason, nil)
 	}
-	a := &attendance{meeting: meetingID, guest: g, call: call, link: link, captions: make(chan meeting.Caption, captionRoom), silent: make(chan struct{}), done: make(chan error, 1)}
+	a := &attendance{meeting: meetingID, guest: g, call: call, link: link, captions: make(chan meeting.Caption, captionRoom), redials: make(chan bool, 1), silent: make(chan struct{}), done: make(chan error, 1)}
 	reading, quiet := context.WithCancel(context.WithoutCancel(ctx))
 	a.quiet = quiet
 	p.mu.Lock()
@@ -110,6 +111,13 @@ func (a *attendance) watch(up chan struct{}) {
 		case e := <-a.link.Events:
 			if v, ok := e.(voicecall.View); ok && v.State != voicecall.StateConnecting && v.State != voicecall.StateUnknown {
 				ready()
+			}
+			if n, ok := e.(voicecall.Notice); ok && (n.Code == voicecall.NoticeRedial || n.Code == voicecall.NoticeRedialed) {
+				select {
+				case <-a.redials:
+				default:
+				}
+				a.redials <- n.Code == voicecall.NoticeRedial
 			}
 		case <-a.link.Closed:
 			a.done <- fail(a.link.Final().Reason, nil)
@@ -169,6 +177,13 @@ func (p *Port) Captions() <-chan meeting.Caption {
 	none := make(chan meeting.Caption)
 	close(none)
 	return none
+}
+
+func (p *Port) Redials() <-chan bool {
+	if a := p.attending(""); a != nil {
+		return a.redials
+	}
+	return nil
 }
 
 func (a *attendance) hangUp(ctx context.Context) error {
