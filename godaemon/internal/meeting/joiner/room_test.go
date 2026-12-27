@@ -23,10 +23,9 @@ import (
 const (
 	testPassword = "749183"
 	testToken    = "tok-5f1c9e77aa"
-	guestName    = "Claude (AI)"
 )
 
-var loopbackArgs = []string{"--disable-features=WebRtcHideLocalIpsWithMdns", "--allow-loopback-in-peer-connection"}
+var loopbackArgs = []string{"--ignore-certificate-errors", "--disable-features=WebRtcHideLocalIpsWithMdns", "--allow-loopback-in-peer-connection"}
 
 type room struct {
 	t   *testing.T
@@ -45,7 +44,7 @@ type room struct {
 func newRoom(t *testing.T) *room {
 	t.Helper()
 	r := &room{t: t, people: 2, queue: map[string]chan string{"meet": make(chan string, 100), "other": make(chan string, 100)}}
-	r.srv = httptest.NewServer(http.HandlerFunc(r.serve))
+	r.srv = httptest.NewTLSServer(http.HandlerFunc(r.serve))
 	t.Cleanup(func() {
 		r.srv.CloseClientConnections()
 		r.srv.Close()
@@ -247,14 +246,14 @@ func newJoiner(t *testing.T) *Joiner {
 }
 
 func loopback(j *Joiner) {
-	j.allowHTTP, j.extra = true, loopbackArgs
+	j.extra = loopbackArgs
 	j.timing.form, j.timing.refused, j.timing.joined = 3*time.Second, 2*time.Second, 10*time.Second
 }
 
-func joined(t *testing.T, r *room, j *Joiner) *Session {
+func joined(t *testing.T, r *room, j *Joiner) *session {
 	t.Helper()
 	r.join2(t)
-	s, err := j.Join(context.Background(), r.link(""), testPassword, guestName)
+	s, err := j.open(context.Background(), r.link(""), testPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +265,7 @@ func joined(t *testing.T, r *room, j *Joiner) *Session {
 
 var profiles sync.Map
 
-func ended(t *testing.T, s *Session, limit time.Duration, reason string) {
+func ended(t *testing.T, s *session, limit time.Duration, reason string) {
 	t.Helper()
 	select {
 	case <-s.Done():
@@ -287,10 +286,10 @@ func ended(t *testing.T, s *Session, limit time.Duration, reason string) {
 	if d := waitFor(t, 5*time.Second, "no process left", func() bool { return len(processesWith(profile.(string))) == 0 }); d > 0 {
 		t.Log("last browser process gone after", d)
 	}
-	if err := s.WriteFrame(make([]byte, FrameBytes)); err != ErrEnded {
+	if err := s.WriteFrame(new([FrameBytes]byte)); err != ErrEnded {
 		t.Fatalf("WriteFrame after the end: %v", err)
 	}
-	if err := s.ReadFrame(make([]byte, FrameBytes)); err != ErrEnded {
+	if err := s.ReadFrame(context.Background(), new([FrameBytes]byte)); err != ErrEnded {
 		t.Fatalf("ReadFrame after the end: %v", err)
 	}
 }
@@ -313,7 +312,7 @@ type voice struct {
 	stop  chan struct{}
 }
 
-func talk(t *testing.T, s *Session) *voice {
+func talk(t *testing.T, s *session) *voice {
 	v := &voice{stop: make(chan struct{})}
 	go func() {
 		tick := time.NewTicker(20 * time.Millisecond)
@@ -324,7 +323,7 @@ func talk(t *testing.T, s *Session) *voice {
 				return
 			case <-tick.C:
 			}
-			f, b := float64(v.freq.Load()), make([]byte, FrameBytes)
+			f, b := float64(v.freq.Load()), new([FrameBytes]byte)
 			for i := 0; i < FrameBytes; i += 2 {
 				x := int16(16000 * math.Sin(2*math.Pi*f*float64(n)/24000))
 				b[i], b[i+1] = byte(x), byte(uint16(x)>>8)
@@ -336,9 +335,9 @@ func talk(t *testing.T, s *Session) *voice {
 		}
 	}()
 	go func() {
-		for b := make([]byte, FrameBytes); s.ReadFrame(b) == nil; {
+		for b := new([FrameBytes]byte); s.ReadFrame(context.Background(), b) == nil; {
 			v.mu.Lock()
-			v.heard = append(v.heard, append([]byte(nil), b...))
+			v.heard = append(v.heard, append([]byte(nil), b[:]...))
 			v.mu.Unlock()
 		}
 	}()
@@ -393,14 +392,14 @@ func (r *room) say(freq int) {
 	}
 }
 
-func gates(t *testing.T, s *Session, listen, speak bool) {
+func gates(t *testing.T, s *session, listen, speak bool) {
 	t.Helper()
-	if err := s.SetGates(listen, speak); err != nil {
+	if err := s.SetGates(context.Background(), listen, speak); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func shutWithin(t *testing.T, s *Session, limit time.Duration) time.Duration {
+func shutWithin(t *testing.T, s *session, limit time.Duration) time.Duration {
 	t.Helper()
 	return waitFor(t, limit, "both gates closed", func() bool { st := s.State(); return !st.Listen && !st.Speak })
 }
@@ -410,10 +409,10 @@ func helperDaemon(link string) {
 	j, err := New(Config{Dir: os.Getenv("JOINER_HELPER_DIR"), Chrome: os.Getenv("JOINER_HELPER_CHROME")})
 	if err == nil {
 		loopback(j)
-		var s *Session
-		if s, err = j.Join(context.Background(), link, testPassword, guestName); err == nil {
+		var s *session
+		if s, err = j.open(context.Background(), link, testPassword); err == nil {
 			talk(nil, s).freq.Store(660)
-			err = s.SetGates(true, true)
+			err = s.SetGates(context.Background(), true, true)
 		}
 	}
 	if err != nil {

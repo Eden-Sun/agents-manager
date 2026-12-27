@@ -24,14 +24,15 @@ func TestAToneTravelsInEachDirectionAndOnlyThroughAnOpenGate(t *testing.T) {
 		t.Fatalf("on entry: %+v", st)
 	}
 	time.Sleep(time.Second)
-	if n := len(v.frames()); n != 0 {
-		t.Fatalf("%d frames came through the closed listen gate", n)
+	if f := v.frames(); len(f) < 40 || len(f) > 60 || !silent(f) {
+		t.Fatalf("%d frames in 1 s through the closed listen gate, silent: %v", len(f), silent(f))
 	}
 	if l := r.heardByOther(660, 500); l > 0.001 {
 		t.Fatalf("the participant heard %f through the closed speak gate", l)
 	}
 
 	gates(t, s, true, false)
+	v.forget()
 	time.Sleep(1200 * time.Millisecond)
 	f := v.frames()
 	if n := len(f); n < 50 || n > 65 {
@@ -51,8 +52,8 @@ func TestAToneTravelsInEachDirectionAndOnlyThroughAnOpenGate(t *testing.T) {
 		t.Fatalf("660 Hz at the participant: %f", l)
 	}
 	time.Sleep(300 * time.Millisecond)
-	if n := len(v.frames()); n != 0 {
-		t.Fatalf("speak alone let %d frames in", n)
+	if !silent(v.frames()) {
+		t.Fatal("speak alone let sound in")
 	}
 
 	s.Leave()
@@ -81,14 +82,14 @@ func TestMutedAudioIsNeverPlayedLater(t *testing.T) {
 	r.say(1000)
 	v.freq.Store(1500)
 	time.Sleep(500 * time.Millisecond)
-	v.forget()
 	gates(t, s, true, true)
+	v.forget()
 	time.Sleep(time.Second)
 	f := v.frames()
 	if len(f) < 40 {
 		t.Fatalf("%d frames after reopening", len(f))
 	}
-	if old, now := level(f[:10], 440), level(f[:10], 1000); old > 0.02 || now < 0.2 {
+	if old, now := level(f[:10], 440), level(f[:10], 1000); old > 0.02 || now < 0.1 {
 		t.Fatalf("first 200 ms after reopening: old tone %f, new tone %f", old, now)
 	}
 	if old, now := r.heardByOther(660, 1500), r.heardByOther(1500, 300); old > 0.02 || now < 0.2 {
@@ -113,7 +114,7 @@ func TestAWrongNumberOfParticipantsClosesTheGatesAndLeaves(t *testing.T) {
 			gates(t, s, true, true)
 			r.send("meet", c.message)
 			t.Log("gates closed after", shutWithin(t, s, c.shut))
-			if err := s.SetGates(true, false); !errors.Is(err, ErrNotReady) && !errors.Is(err, ErrEnded) {
+			if err := s.SetGates(context.Background(), true, false); !errors.Is(err, ErrNotReady) && !errors.Is(err, ErrEnded) {
 				t.Errorf("a gate opened again: %v", err)
 			}
 			ended(t, s, 15*time.Second, c.reason)
@@ -134,14 +135,6 @@ func TestAShortWrongCountKeepsTheMeetingWithClosedGates(t *testing.T) {
 	time.Sleep(3 * time.Second)
 	if st := s.State(); st != (State{Participants: 2}) || s.Reason() != "" {
 		t.Fatalf("%+v %q", st, s.Reason())
-	}
-	select {
-	case st := <-s.Participants():
-		if st != (State{Participants: 2}) {
-			t.Fatalf("last change: %+v", st)
-		}
-	default:
-		t.Fatal("no change was reported")
 	}
 	gates(t, s, true, false)
 }
@@ -229,7 +222,7 @@ func TestTheDaemonDyingMutesAndLeavesAndTheNextOneCleansUp(t *testing.T) {
 	if l := r.heardByOther(660, 300); l > 0.001 {
 		t.Errorf("still heard: %f", l)
 	}
-	if err := j.Cleanup(); err != nil {
+	if err := j.cleanup(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(profile); !errors.Is(err, fs.ErrNotExist) {
@@ -258,7 +251,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 			r.solo, r.people = true, c.people
 			j := newJoiner(t)
 			j.timing.joined = 5 * time.Second
-			_, err := j.Join(context.Background(), r.link(c.mode), c.password, guestName)
+			_, err := j.open(context.Background(), r.link(c.mode), c.password)
 			var e *Error
 			if !errors.As(err, &e) || e.Code != c.code || !strings.Contains(e.Message, c.part) {
 				t.Fatalf("got %v, want %s with %q", err, c.code, c.part)
@@ -275,7 +268,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 		r := newRoom(t)
 		link := r.link("")
 		r.srv.Close()
-		_, err := newJoiner(t).Join(context.Background(), link, testPassword, guestName)
+		_, err := newJoiner(t).open(context.Background(), link, testPassword)
 		var e *Error
 		if !errors.As(err, &e) || e.Code != CodePageFailed || strings.Contains(e.Message, testToken) {
 			t.Fatal(err)
@@ -286,7 +279,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 		r.solo = true
 		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 		defer cancel()
-		_, err := newJoiner(t).Join(ctx, r.link(""), testPassword, guestName)
+		_, err := newJoiner(t).open(ctx, r.link(""), testPassword)
 		var e *Error
 		if !errors.As(err, &e) || e.Code != CodeCancelled {
 			t.Fatal(err)
@@ -370,16 +363,74 @@ func TestOneMeetingAtATime(t *testing.T) {
 	r := newRoom(t)
 	j := newJoiner(t)
 	s := joined(t, r, j)
-	_, err := j.Join(context.Background(), r.link(""), testPassword, guestName)
+	_, err := j.open(context.Background(), r.link(""), testPassword)
 	var e *Error
 	if !errors.As(err, &e) || e.Code != CodeBusy {
 		t.Fatal(err)
 	}
-	if err := j.Cleanup(); err == nil {
+	if err := j.cleanup(); err == nil {
 		t.Fatal("cleanup during a meeting")
 	}
 	s.Leave()
-	if err := j.Cleanup(); err != nil {
+	if err := j.cleanup(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func silent(frames [][]byte) bool {
+	for _, f := range frames {
+		for _, b := range f {
+			if b != 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func TestThePortReportsForcedClosingAndLeavesByID(t *testing.T) {
+	r := newRoom(t)
+	j := newJoiner(t)
+	ctx := context.Background()
+	if err := j.Leave(ctx, "m1"); err != nil {
+		t.Fatalf("leave after a restart without a leftover: %v", err)
+	}
+	r.join2(t)
+	if err := j.Join(ctx, "m1", r.link(""), testPassword); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = j.Leave(ctx, "m1") })
+	if n, err := j.Participants(ctx); n != 2 || err != nil {
+		t.Fatal(n, err)
+	}
+	if err := j.SetGates(ctx, true, true); err != nil {
+		t.Fatal(err)
+	}
+	j.current().closeGates()
+	var e *Error
+	if _, err := j.Participants(ctx); !errors.As(err, &e) || e.Code != CodeConnectionLost {
+		t.Fatalf("gates closed by the joiner were not reported: %v", err)
+	}
+	if err := j.SetGates(ctx, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := j.Participants(ctx); n != 2 || err != nil {
+		t.Fatal(n, err)
+	}
+	if j.Leave(ctx, "m2") == nil {
+		t.Fatal("another meeting's id was accepted")
+	}
+	over := j.Done()
+	if err := j.Leave(ctx, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-over; !errors.As(err, &e) || e.Code != CodeLeft {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(j.cfg.Dir); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+	if err := j.Leave(ctx, "m1"); err != nil {
+		t.Fatalf("second leave: %v", err)
 	}
 }

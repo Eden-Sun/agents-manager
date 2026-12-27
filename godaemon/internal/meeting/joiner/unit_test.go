@@ -20,21 +20,20 @@ func TestLinksPasswordsAndNamesAreCheckedBeforeAnythingStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ link, password, name, code string }{
-		{"http://meet.example/x", "1", "n", CodeBadLink},
-		{"https://user:pw@meet.example/x", "1", "n", CodeBadLink},
-		{"file:///etc/passwd", "1", "n", CodeBadLink},
-		{"javascript:alert(1)", "1", "n", CodeBadLink},
-		{"https://", "1", "n", CodeBadLink},
-		{"https://meet.example/%zz", "1", "n", CodeBadLink},
-		{"https://meet.example/x\n", "1", "n", CodeBadLink},
-		{"", "1", "n", CodeBadLink},
-		{"https://meet.example/x", "", "n", CodeBadPassword},
-		{"https://meet.example/x", "1\r", "n", CodeBadPassword},
-		{"https://meet.example/x", "1", "", CodeBadName},
-		{"https://meet.example/x", "1", "n", CodeNoBrowser},
+	for _, c := range []struct{ link, password, code string }{
+		{"http://meet.example/x", "1", CodeBadLink},
+		{"https://user:pw@meet.example/x", "1", CodeBadLink},
+		{"file:///etc/passwd", "1", CodeBadLink},
+		{"javascript:alert(1)", "1", CodeBadLink},
+		{"https://", "1", CodeBadLink},
+		{"https://meet.example/%zz", "1", CodeBadLink},
+		{"https://meet.example/x\n", "1", CodeBadLink},
+		{"", "1", CodeBadLink},
+		{"https://meet.example/x", "", CodeBadPassword},
+		{"https://meet.example/x", "1\r", CodeBadPassword},
+		{"https://meet.example/x", "1", CodeNoBrowser},
 	} {
-		_, err := j.Join(context.Background(), c.link, c.password, c.name)
+		_, err := j.open(context.Background(), c.link, c.password)
 		var e *Error
 		if !errors.As(err, &e) || e.Code != c.code || e.Message == "" {
 			t.Errorf("%q: %v, want %s", c.link, err, c.code)
@@ -179,3 +178,19 @@ func TestOnlyTheRecordedProcessIsKilled(t *testing.T) {
 }
 
 func itoa(n int) string { raw, _ := json.Marshal(n); return string(raw) }
+
+func TestEveryCodeHasATextInBothLanguages(t *testing.T) {
+	src, err := os.ReadFile("joiner.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := regexp.MustCompile(`(?m)^\tCode\w+\s+= "(\w+)"$`).FindAllStringSubmatch(string(src), -1)
+	if len(codes) != len(messages) {
+		t.Errorf("%d codes, %d texts", len(codes), len(messages))
+	}
+	for _, c := range codes {
+		if !strings.Contains(messages[c[1]], " / ") {
+			t.Errorf("%s: %q", c[1], messages[c[1]])
+		}
+	}
+}

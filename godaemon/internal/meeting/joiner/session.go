@@ -19,14 +19,14 @@ import (
 
 const (
 	FrameBytes  = 960
+	frameTime   = 20 * time.Millisecond
 	bufferDepth = 10
-	Unreadable  = -1
+	unreadable  = -1
 )
 
 var (
 	ErrEnded    = errors.New("meeting: the session has ended")
 	ErrNotReady = errors.New("meeting: the gates stay closed until exactly two participants are connected")
-	ErrFrame    = errors.New("meeting: a frame has 960 bytes")
 
 	netError = regexp.MustCompile(`^net::[A-Z_]+$`)
 )
@@ -45,84 +45,66 @@ type pageState struct {
 	Form    bool `json:"form"`
 }
 
-type Session struct {
+type session struct {
 	j       *Joiner
-	changes chan State
 	heard   chan struct{}
 	spoken  chan struct{}
 	ending  chan struct{}
 	done    chan struct{}
+	over    chan error
 	sending sync.Mutex
 
-	mu        sync.Mutex
-	page      *cdp
-	tab       string
-	target    string
-	joined    bool
-	reason    string
-	people    int
-	linked    bool
-	epoch     int64
-	listen    int64
-	speak     int64
-	in        [][]byte
-	out       [][]byte
-	published State
+	mu       sync.Mutex
+	page     *cdp
+	tab      string
+	target   string
+	joined   bool
+	reason   string
+	people   int
+	linked   bool
+	epoch    int64
+	listen   int64
+	speak    int64
+	forced   bool
+	silentAt time.Time
+	in       [][]byte
+	out      [][]byte
 }
 
-func newSession(j *Joiner) *Session {
-	return &Session{
-		j: j, people: Unreadable, published: State{Participants: Unreadable},
-		changes: make(chan State, 1), heard: make(chan struct{}, 1), spoken: make(chan struct{}, 1),
-		ending: make(chan struct{}), done: make(chan struct{}),
+func newSession(j *Joiner) *session {
+	return &session{
+		j: j, people: unreadable,
+		heard: make(chan struct{}, 1), spoken: make(chan struct{}, 1),
+		ending: make(chan struct{}), done: make(chan struct{}), over: make(chan error, 1),
 	}
 }
 
-func (s *Session) Participants() <-chan State { return s.changes }
+func (s *session) Done() <-chan struct{} { return s.done }
 
-func (s *Session) Done() <-chan struct{} { return s.done }
-
-func (s *Session) Reason() string {
+func (s *session) Reason() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.reason
 }
 
-func (s *Session) State() State {
+func (s *session) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.state()
-}
-
-func (s *Session) state() State {
 	return State{Participants: s.people, Listen: s.listen != 0, Speak: s.speak != 0}
 }
 
-func (s *Session) publish() {
-	now := s.state()
-	if now == s.published {
-		return
-	}
-	s.published = now
-	select {
-	case <-s.changes:
-	default:
-	}
-	s.changes <- now
-}
-
-func (s *Session) Leave() {
+func (s *session) Leave() {
 	s.end(CodeLeft)
 	<-s.done
 }
 
-func (s *Session) shut() (changed bool) {
+func (s *session) shut() (changed bool) {
 	changed = s.listen != 0 || s.speak != 0
 	s.listen, s.speak, s.in, s.out = 0, 0, nil, nil
 	return changed
 }
 
-func (s *Session) end(reason string) {
+func (s *session) end(reason string) {
 	s.mu.Lock()
 	if s.reason != "" {
 		s.mu.Unlock()
@@ -130,10 +112,11 @@ func (s *Session) end(reason string) {
 	}
 	s.reason = reason
 	s.shut()
-	s.publish()
 	page, target := s.page, s.target
 	s.mu.Unlock()
 	close(s.ending)
+	s.over <- failure(reason, "")
+	close(s.over)
 	go func() {
 		defer gosafe.Recover("meeting browser close")
 		defer s.j.slot.Unlock()
@@ -151,7 +134,7 @@ func (s *Session) end(reason string) {
 	}()
 }
 
-func (s *Session) quit(page *cdp, target string) {
+func (s *session) quit(page *cdp, target string) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.j.timing.answer)
 	defer cancel()
 	var pressed bool
@@ -166,7 +149,7 @@ func (s *Session) quit(page *cdp, target string) {
 	_ = page.eval(ctx, target, "__am.drop()", nil)
 }
 
-func (s *Session) watch(b *browser) {
+func (s *session) watch(b *browser) {
 	go func() {
 		defer gosafe.Recover("meeting browser watch")
 		select {
@@ -177,7 +160,7 @@ func (s *Session) watch(b *browser) {
 	}()
 }
 
-func (s *Session) event(session, method string, raw json.RawMessage) {
+func (s *session) event(session, method string, raw json.RawMessage) {
 	s.mu.Lock()
 	page, target, own := s.page, s.target, s.tab
 	s.mu.Unlock()
@@ -228,20 +211,20 @@ func (s *Session) event(session, method string, raw json.RawMessage) {
 	}
 }
 
-func (s *Session) navigated(url string) {
+func (s *session) navigated(url string) {
 	s.mu.Lock()
 	joined := s.joined
 	s.mu.Unlock()
 	switch {
 	case joined:
 		s.end(CodeReloaded)
-	case strings.HasPrefix(url, "https://"), s.j.allowHTTP && strings.HasPrefix(url, "http://"), url == "about:blank":
+	case strings.HasPrefix(url, "https://"), strings.HasPrefix(url, "chrome-error://"), url == "about:blank":
 	default:
 		s.end(CodeInsecure)
 	}
 }
 
-func (s *Session) fromPage(payload string) {
+func (s *session) fromPage(payload string) {
 	if payload == "lost" {
 		s.mu.Lock()
 		s.linked = false
@@ -282,10 +265,7 @@ func signal(ch chan struct{}) {
 	}
 }
 
-func (s *Session) ReadFrame(frame []byte) error {
-	if len(frame) != FrameBytes {
-		return ErrFrame
-	}
+func (s *session) ReadFrame(ctx context.Context, frame *[FrameBytes]byte) error {
 	for {
 		s.mu.Lock()
 		if s.reason != "" {
@@ -293,36 +273,54 @@ func (s *Session) ReadFrame(frame []byte) error {
 			return ErrEnded
 		}
 		if len(s.in) > 0 {
-			copy(frame, s.in[0])
+			copy(frame[:], s.in[0])
 			s.in = s.in[1:]
 			s.mu.Unlock()
 			return nil
 		}
+		closed, now := s.listen == 0, time.Now()
+		if now.Sub(s.silentAt) > 10*frameTime {
+			s.silentAt = now
+		}
+		next := s.silentAt.Add(frameTime)
+		if closed && !now.Before(next) {
+			s.silentAt = next
+			s.mu.Unlock()
+			clear(frame[:])
+			return nil
+		}
 		s.mu.Unlock()
+		wait := next.Sub(now)
+		if !closed {
+			wait = time.Second
+		}
+		t := time.NewTimer(wait)
 		select {
 		case <-s.heard:
+		case <-t.C:
 		case <-s.ending:
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
 		}
+		t.Stop()
 	}
 }
 
-func (s *Session) WriteFrame(frame []byte) error {
-	if len(frame) != FrameBytes {
-		return ErrFrame
-	}
+func (s *session) WriteFrame(frame *[FrameBytes]byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.reason != "" {
 		return ErrEnded
 	}
 	if s.speak != 0 {
-		s.out = enqueue(s.out, append([]byte(nil), frame...))
+		s.out = enqueue(s.out, append([]byte(nil), frame[:]...))
 		signal(s.spoken)
 	}
 	return nil
 }
 
-func (s *Session) speaker() {
+func (s *session) speaker() {
 	for {
 		select {
 		case <-s.spoken:
@@ -348,7 +346,7 @@ func (s *Session) speaker() {
 	}
 }
 
-func (s *Session) SetGates(listen, speak bool) error {
+func (s *session) SetGates(ctx context.Context, listen, speak bool) error {
 	s.mu.Lock()
 	if s.reason != "" {
 		s.mu.Unlock()
@@ -358,6 +356,7 @@ func (s *Session) SetGates(listen, speak bool) error {
 		s.mu.Unlock()
 		return ErrNotReady
 	}
+	s.forced = false
 	if !listen {
 		s.listen, s.in = 0, nil
 	} else if s.listen == 0 {
@@ -370,30 +369,30 @@ func (s *Session) SetGates(listen, speak bool) error {
 		s.epoch++
 		s.speak = s.epoch
 	}
-	s.publish()
 	s.mu.Unlock()
-	if err := s.tellPage(); err != nil {
+	if err := s.tellPage(ctx); err != nil {
 		s.closeGates()
 		return err
 	}
 	return nil
 }
 
-func (s *Session) closeGates() {
+func (s *session) closeGates() {
 	s.mu.Lock()
 	changed := s.shut()
-	s.publish()
+	s.forced = s.forced || changed
 	s.mu.Unlock()
 	if changed {
+		signal(s.heard)
 		go func() {
 			defer gosafe.Recover("meeting gates")
-			_ = s.tellPage()
+			_ = s.tellPage(context.Background())
 		}()
 	}
 }
 
-func (s *Session) tellPage() error {
-	ctx, cancel := context.WithTimeout(context.Background(), s.j.timing.answer)
+func (s *session) tellPage(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, s.j.timing.answer)
 	defer cancel()
 	s.sending.Lock()
 	s.mu.Lock()
@@ -411,13 +410,13 @@ func (s *Session) tellPage() error {
 	return r.into(nil)
 }
 
-func (s *Session) beat() (pageState, error) {
+func (s *session) beat() (pageState, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), s.j.timing.answer)
 	defer cancel()
 	p := pageState{}
 	err := s.page.eval(ctx, s.target, "__am.beat()", &p)
 	if err != nil || p.People < 0 {
-		p.People = Unreadable
+		p.People = unreadable
 	}
 	return p, err
 }
@@ -433,7 +432,7 @@ func countReason(people int) string {
 	}
 }
 
-func (s *Session) guard() {
+func (s *session) guard() {
 	t := s.j.timing
 	var badSince, lostSince time.Time
 	for {
@@ -448,12 +447,10 @@ func (s *Session) guard() {
 		if err == nil {
 			s.linked = p.Linked
 		}
-		if !good || !s.linked {
-			s.mu.Unlock()
+		bad := !good || !s.linked
+		s.mu.Unlock()
+		if bad {
 			s.closeGates()
-		} else {
-			s.publish()
-			s.mu.Unlock()
 		}
 		now := time.Now()
 		if good {
@@ -482,7 +479,7 @@ func (s *Session) guard() {
 	}
 }
 
-func (s *Session) join(ctx context.Context, b *browser, link, password, name string) *Error {
+func (s *session) join(ctx context.Context, b *browser, link, password, name string) *Error {
 	t := s.j.timing
 	if fail := s.open(ctx, b, link); fail != nil {
 		return fail
@@ -532,7 +529,7 @@ func (s *Session) join(ctx context.Context, b *browser, link, password, name str
 	return s.admitted(ctx)
 }
 
-func (s *Session) admitted(ctx context.Context) *Error {
+func (s *session) admitted(ctx context.Context) *Error {
 	t := s.j.timing
 	var last pageState
 	var formSince time.Time
@@ -540,7 +537,7 @@ func (s *Session) admitted(ctx context.Context) *Error {
 	s.until(ctx, t.joined, func() bool {
 		p, err := s.beat()
 		if err != nil {
-			p.People = Unreadable
+			p.People = unreadable
 		}
 		last = p
 		switch {
@@ -552,12 +549,11 @@ func (s *Session) admitted(ctx context.Context) *Error {
 			s.mu.Lock()
 			if s.reason == "" {
 				s.joined, s.people, s.linked = true, 2, true
-				s.publish()
 			}
 			s.mu.Unlock()
 			return true
 		}
-		if !p.Form || p.People != Unreadable {
+		if !p.Form || p.People != unreadable {
 			formSince = time.Time{}
 		} else if formSince.IsZero() {
 			formSince = time.Now()
@@ -593,7 +589,7 @@ func (s *Session) admitted(ctx context.Context) *Error {
 	}
 }
 
-func (s *Session) open(ctx context.Context, b *browser, link string) *Error {
+func (s *session) open(ctx context.Context, b *browser, link string) *Error {
 	ctx, cancel := context.WithTimeout(ctx, s.j.timing.load)
 	defer cancel()
 	page, err := dialCDP(ctx, b.url, s.event)
@@ -656,13 +652,13 @@ func (s *Session) open(ctx context.Context, b *browser, link string) *Error {
 	return nil
 }
 
-func (s *Session) eval(js string, out any) error {
+func (s *session) eval(js string, out any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), s.j.timing.answer)
 	defer cancel()
 	return s.page.eval(ctx, s.target, js, out)
 }
 
-func (s *Session) until(ctx context.Context, limit time.Duration, ok func() bool) bool {
+func (s *session) until(ctx context.Context, limit time.Duration, ok func() bool) bool {
 	for end := time.Now().Add(limit); ; {
 		if _, err := s.beat(); errors.Is(err, errBrowserGone) {
 			return false
@@ -683,7 +679,7 @@ func (s *Session) until(ctx context.Context, limit time.Duration, ok func() bool
 	}
 }
 
-func (s *Session) fill(ctx context.Context, what, text string) bool {
+func (s *session) fill(ctx context.Context, what, text string) bool {
 	want := len(utf16.Encode([]rune(text)))
 	return s.until(ctx, 3*time.Second, func() bool {
 		var focused bool

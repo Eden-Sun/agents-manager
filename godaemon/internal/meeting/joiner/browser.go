@@ -23,8 +23,8 @@ const (
 	recordName    = "browser.json"
 	profilePrefix = "agm-meet-"
 	browserStart  = 20 * time.Second
-	browserTerm   = 3 * time.Second
-	browserKill   = 3 * time.Second
+	browserTerm   = 2 * time.Second
+	browserKill   = 2 * time.Second
 )
 
 var chromeVersion = regexp.MustCompile(`^chrome-(\d+)\.(\d+)\.(\d+)\.(\d+)$`)
@@ -149,7 +149,7 @@ func clearBrowser(dir string) error {
 		if err = os.RemoveAll(r.Profile); err == nil {
 			return os.Remove(path)
 		}
-		if try == 20 {
+		if try == 10 {
 			return err
 		}
 		time.Sleep(100 * time.Millisecond)

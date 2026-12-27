@@ -14,7 +14,6 @@ import (
 const (
 	CodeBadLink        = "bad_link"
 	CodeBadPassword    = "bad_password"
-	CodeBadName        = "bad_name"
 	CodeBusy           = "busy"
 	CodeNoBrowser      = "no_browser"
 	CodeBrowserFailed  = "browser_failed"
@@ -36,24 +35,26 @@ const (
 )
 
 var messages = map[string]string{
-	CodeBadLink:       "The meeting link must be a complete https address.",
-	CodeBadPassword:   "The meeting password is missing or not usable.",
-	CodeBadName:       "The guest name is missing or not usable.",
-	CodeBusy:          "Another meeting is still open.",
-	CodeNoBrowser:     "Chrome for Testing is not installed on the daemon's host (agent-browser install).",
-	CodeBrowserFailed: "The meeting browser could not be started.",
-	CodeLeftover:      "The browser of an earlier meeting could not be closed.",
-	CodePageFailed:    "The meeting page did not load.",
-	CodeFormChanged:   "The meeting page does not show the expected form.",
-	CodeRefused:       "The meeting page stayed at its form; the password is probably wrong.",
-	CodeNoAudio:       "The meeting page opened no audio connection.",
-	CodeCancelled:     "Joining was cancelled.",
-	CodeInsecure:      "The meeting page led to an address without https.",
-	CodeCountUnread:   "The number of participants cannot be read.",
-	CodeAlone:         "Nobody else is in the meeting.",
-	CodeOthers:        "Somebody else is in the meeting.",
-	CodeBrowserGone:   "The meeting browser ended.",
-	CodeWatchdog:      "The page left because the daemon did not answer.",
+	CodeBadLink:        "會議連結必須是完整的 https 網址 / The meeting link must be a complete https address",
+	CodeBadPassword:    "沒有會議密碼，或密碼無法使用 / The meeting password is missing or not usable",
+	CodeBusy:           "另一場會議還沒結束 / Another meeting is still open",
+	CodeNoBrowser:      "daemon 主機沒有安裝 Chrome for Testing（agent-browser install） / Chrome for Testing is not installed on the daemon's host (agent-browser install)",
+	CodeBrowserFailed:  "會議瀏覽器無法啟動 / The meeting browser could not be started",
+	CodeLeftover:       "上一場會議的瀏覽器關不掉 / The browser of an earlier meeting could not be closed",
+	CodePageFailed:     "會議頁面無法載入 / The meeting page did not load",
+	CodeFormChanged:    "會議頁面沒有預期的表單 / The meeting page does not show the expected form",
+	CodeRefused:        "會議頁面停在表單，密碼可能錯誤 / The meeting page stayed at its form; the password is probably wrong",
+	CodeNoAudio:        "會議頁面沒有建立語音連線 / The meeting page opened no audio connection",
+	CodeCancelled:      "已取消加入 / Joining was cancelled",
+	CodeInsecure:       "會議頁面轉到非 https 的網址 / The meeting page led to an address without https",
+	CodeCountUnread:    "讀不到參與人數 / The number of participants cannot be read",
+	CodeAlone:          "會議裡沒有其他人 / Nobody else is in the meeting",
+	CodeOthers:         "會議裡有其他人 / Somebody else is in the meeting",
+	CodeReloaded:       "會議頁面重新載入 / The meeting page was reloaded",
+	CodeConnectionLost: "會議連線中斷 / Meeting connection lost",
+	CodeBrowserGone:    "會議瀏覽器已結束 / The meeting browser ended",
+	CodeWatchdog:       "daemon 沒有回應，頁面已離開 / The page left because the daemon did not answer",
+	CodeLeft:           "已離開會議 / Left the meeting",
 }
 
 type Error struct {
@@ -63,10 +64,12 @@ type Error struct {
 
 func (e *Error) Error() string { return "meeting: " + e.Message }
 
+func (e *Error) Problem() (code, message string) { return e.Code, e.Message }
+
 func failure(code, detail string) *Error {
 	m := messages[code]
 	if detail != "" {
-		m += " " + detail
+		m += ": " + detail
 	}
 	return &Error{Code: code, Message: m}
 }
@@ -89,12 +92,15 @@ var defaultTiming = timing{
 }
 
 type Joiner struct {
-	cfg       Config
-	profile   pageProfile
-	timing    timing
-	allowHTTP bool
-	extra     []string
-	slot      sync.Mutex
+	cfg     Config
+	profile pageProfile
+	timing  timing
+	extra   []string
+	slot    sync.Mutex
+
+	mu  sync.Mutex
+	id  string
+	now *session
 }
 
 func New(cfg Config) (*Joiner, error) {
@@ -105,7 +111,7 @@ func New(cfg Config) (*Joiner, error) {
 	return &Joiner{cfg: cfg, profile: p, timing: defaultTiming}, nil
 }
 
-func (j *Joiner) Cleanup() error {
+func (j *Joiner) cleanup() error {
 	if !j.slot.TryLock() {
 		return failure(CodeBusy, "")
 	}
@@ -117,12 +123,12 @@ func (j *Joiner) Cleanup() error {
 	return nil
 }
 
-func (j *Joiner) checkLink(link string) bool {
+func checkLink(link string) bool {
 	if len(link) > 2048 || !plain(link) {
 		return false
 	}
 	u, err := url.Parse(link)
-	return err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "https" || j.allowHTTP && u.Scheme == "http")
+	return err == nil && u.Hostname() != "" && u.User == nil && u.Scheme == "https"
 }
 
 func plain(s string) bool {
@@ -149,15 +155,12 @@ func (j *Joiner) chrome() (string, bool) {
 	return findChrome(home)
 }
 
-func (j *Joiner) Join(ctx context.Context, link, password, name string) (*Session, error) {
-	if !j.checkLink(link) {
+func (j *Joiner) open(ctx context.Context, link, password string) (*session, error) {
+	if !checkLink(link) {
 		return nil, failure(CodeBadLink, "")
 	}
 	if password == "" || len(password) > 64 || !plain(password) {
 		return nil, failure(CodeBadPassword, "")
-	}
-	if name == "" || len(name) > 64 || !plain(name) {
-		return nil, failure(CodeBadName, "")
 	}
 	chrome, ok := j.chrome()
 	if !ok {
@@ -184,7 +187,7 @@ func (j *Joiner) Join(ctx context.Context, link, password, name string) (*Sessio
 		return nil, failure(CodeBrowserFailed, "")
 	}
 	s.watch(b)
-	if fail := s.join(ctx, b, link, password, name); fail != nil {
+	if fail := s.join(ctx, b, link, password, guestName); fail != nil {
 		s.end(fail.Code)
 		<-s.done
 		if r := s.Reason(); r != fail.Code {
