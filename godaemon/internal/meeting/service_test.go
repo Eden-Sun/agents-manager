@@ -48,6 +48,7 @@ type fake struct {
 	joinErr, stopErr error
 	gates            [2]bool
 	alone            time.Time
+	reading          atomic.Pointer[func()]
 	left, stopped    string
 	wishes           []string
 	brief            string
@@ -69,6 +70,9 @@ func (f *fake) Join(context.Context, string, string, string) error { return f.jo
 func (f *fake) SetGates(_ context.Context, l, s bool) error        { f.gates = [2]bool{l, s}; return nil }
 func (f *fake) Participants() <-chan PageState                     { return f.changes }
 func (f *fake) State() PageState {
+	if fn := f.reading.Swap(nil); fn != nil {
+		(*fn)()
+	}
 	return PageState{Participants: int(f.count.Load()), Listen: f.gates[0], Speak: f.gates[1], AloneUntil: f.alone}
 }
 func (f *fake) update(n int) {

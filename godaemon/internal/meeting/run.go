@@ -100,10 +100,7 @@ func (s *Service) syncPage(r *session) bool {
 	if r.ctx.Err() != nil {
 		return false
 	}
-	s.mu.Lock()
-	mode := r.view.Speak
-	s.mu.Unlock()
-	s.applyPage(r, s.cfg.Joiner.State(), mode)
+	s.applyPage(r, s.cfg.Joiner.State(), "")
 	return r.ctx.Err() == nil
 }
 
@@ -119,6 +116,9 @@ func (s *Service) applyPage(r *session, p PageState, mode string) Meeting {
 	}
 	if v.Listen != p.Listen {
 		r.epoch++
+	}
+	if mode == "" {
+		mode = v.Speak
 	}
 	if !p.Speak {
 		mode = SpeakOff
