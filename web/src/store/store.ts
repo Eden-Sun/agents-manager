@@ -429,6 +429,7 @@ export interface StoreState {
   messages: Record<string, Message[]>
   loadedBots: Record<string, boolean>
   messageLoadFailed: Record<string, true>
+  messagesStale: Record<string, true>
   moreMessages: Record<string, boolean>
   messageCapFloors: CapFloors
   loadingMore: Record<string, boolean>
@@ -473,6 +474,7 @@ export interface StoreState {
   requestOpenBotSheet: (projectId: string) => void
   clearOpenBotSheet: () => void
   loadMessages: (botId: string) => Promise<void>
+  retryStaleMessages: () => Promise<void>
   loadEarlierMessages: (botId: string) => Promise<void>
   markBotRead: (botId: string) => void
   markCurrentRead: () => void
@@ -777,6 +779,7 @@ let identityPrefsEpoch = 0
 let identityPrefsLoadSeq = 0
 let lastRefreshError: string | null = null
 let lastMsgLoadNoticeId = -1
+const loadingMessagesGen = new Map<string, number>()
 const unsentReads = new Map<string, ReadMark>()
 
 function sendReadMark(botId: string, mark: ReadMark) {
@@ -908,6 +911,7 @@ export const useStore = create<StoreState>((set, get) => {
   messages: {},
   loadedBots: {},
   messageLoadFailed: {},
+  messagesStale: {},
   moreMessages: {},
   messageCapFloors: {},
   loadingMore: {},
@@ -1253,6 +1257,7 @@ export const useStore = create<StoreState>((set, get) => {
     if (get().messageLoadFailed[botId]) set((s) => ({ messageLoadFailed: withoutKey(s.messageLoadFailed, botId) }))
     advanceMessagePageGeneration('bot', botId)
     const generation = messagePageGeneration('bot', botId)
+    loadingMessagesGen.set(botId, generation)
     try {
       const s0 = get()
       const heldMessages = new Set((s0.messages[botId] ?? []).map((m) => m.id))
@@ -1279,7 +1284,7 @@ export const useStore = create<StoreState>((set, get) => {
           turns: { ...s.turns, [botId]: turns },
           loadedBots: { ...s.loadedBots, [botId]: true },
           messageLoadFailed: withoutKey(s.messageLoadFailed, botId),
-          stateStale: false,
+          messagesStale: withoutKey(s.messagesStale, botId),
           moreMessages: { ...s.moreMessages, [botId]: page.has_more },
           messageCapFloors: clearFloor(s.messageCapFloors, botId),
         }
@@ -1287,7 +1292,6 @@ export const useStore = create<StoreState>((set, get) => {
       get().recountBot(botId)
     } catch (e) {
       if (generation !== messagePageGeneration('bot', botId)) return
-      if (isAbortError(e)) return
       console.warn('[loadMessages]', botId, e instanceof Error ? e.message : String(e))
       const hasContent = Boolean(get().loadedBots[botId])
       if (!hasContent) set((s) => ({ messageLoadFailed: { ...s.messageLoadFailed, [botId]: true } }))
@@ -1296,9 +1300,28 @@ export const useStore = create<StoreState>((set, get) => {
           lastMsgLoadNoticeId = get().notify('error', t('載入訊息失敗：{reason}', { reason: errText(e) }))
         }
       } else if (hasContent) {
-        set({ stateStale: true })
+        set((s) => ({ messagesStale: { ...s.messagesStale, [botId]: true } }))
+      }
+    } finally {
+      if (loadingMessagesGen.get(botId) === generation) loadingMessagesGen.delete(botId)
+    }
+  },
+
+  async retryStaleMessages() {
+    const s = get()
+    const ids = Object.keys(s.messagesStale).filter((id) => !loadingMessagesGen.has(id))
+    if (ids.length === 0) return
+    const selected = s.selectedBotId
+    const queue = selected && ids.includes(selected) ? [selected, ...ids.filter((id) => id !== selected)] : ids
+    const worker = async () => {
+      for (;;) {
+        const botId = queue.shift()
+        if (botId === undefined) return
+        if (loadingMessagesGen.has(botId)) continue
+        await get().loadMessages(botId)
       }
     }
+    await Promise.all(Array.from({ length: Math.min(CONVERSATION_RELOAD_WIDTH, queue.length) }, worker))
   },
 
   async loadEarlierMessages(botId) {
@@ -2954,6 +2977,7 @@ export function resetStoreForTest(): void {
   noticesHeld = false
   lastRefreshError = null
   lastMsgLoadNoticeId = -1
+  loadingMessagesGen.clear()
   for (const slot of liveThrottle.values()) clearTimeout(slot.timer)
   liveThrottle.clear()
   knownBotIds = new Set()

@@ -22,15 +22,16 @@ function captureWarns<T>(fn: () => Promise<T>): Promise<{ result: T; warns: stri
     })
 }
 
-test('three loaded bots timing out on background reload produce no red boxes, set stateStale, and clear on first success', async () => {
+test('three loaded bots timing out on background reload produce no red boxes, set messagesStale (not stateStale), and clear per bot on success', async () => {
   reset()
   useStore.setState({
     ready: true,
     loadedBots: { b1: true, b2: true, b3: true },
     messages: { b1: [], b2: [], b3: [] },
-    selectedBotId: 'b1',
+    selectedBotId: 'b2',
     notices: [],
     stateStale: false,
+    messagesStale: {},
   })
   routeDaemon((r) => {
     if (r.path.includes('/messages')) throw new RequestTimeoutError('GET', r.path, 30_000)
@@ -39,12 +40,85 @@ test('three loaded bots timing out on background reload produce no red boxes, se
 
   const { warns } = await captureWarns(() => reloadLoadedConversations(useStore.getState))
   assert.equal(useStore.getState().notices.filter((n) => n.kind === 'error').length, 0)
-  assert.equal(useStore.getState().stateStale, true)
+  assert.equal(useStore.getState().stateStale, false)
+  assert.deepEqual(useStore.getState().messagesStale, { b1: true, b2: true, b3: true })
   assert.equal(warns.length, 3)
 
-  routeDaemon((r) => (r.path.includes('/messages') ? emptyPage() : json({})))
-  await useStore.getState().loadMessages('b1')
+  const order: string[] = []
+  const liveBots = ['b1', 'b2', 'b3'].map((id) => ({ id, name: id, project_id: 'p1', kind: 'claude', identity: null, parent_bot_id: null, managed_by: 'user' }))
+  routeDaemon((r) => {
+    if (r.path.endsWith('/state')) return json({ projects: [{ id: 'p1', label: 'p1', path: '/p1', host: 'local', bots: liveBots }], bots: liveBots, runs: [], turns: [], daemon_seq: 1 })
+    const m = /\/bots\/([^/]+)\/messages/.exec(r.path)
+    if (m) {
+      order.push(m[1])
+      return emptyPage()
+    }
+    return json({})
+  })
+  await useStore.getState().refreshState()
   assert.equal(useStore.getState().stateStale, false)
+  assert.deepEqual(useStore.getState().messagesStale, { b1: true, b2: true, b3: true })
+
+  await useStore.getState().retryStaleMessages()
+  assert.equal(order[0], 'b2')
+  assert.deepEqual(useStore.getState().messagesStale, {})
+})
+
+test('messages succeeding while stateStale is true keeps stateStale true', async () => {
+  reset()
+  useStore.setState({
+    ready: true,
+    loadedBots: { b1: true },
+    messages: { b1: [] },
+    stateStale: true,
+    messagesStale: { b1: true },
+  })
+  routeDaemon((r) => (r.path.includes('/messages') ? emptyPage() : json({})))
+
+  await useStore.getState().loadMessages('b1')
+  assert.deepEqual(useStore.getState().messagesStale, {})
+  assert.equal(useStore.getState().stateStale, true)
+})
+
+test('retryStaleMessages does not start a second loadMessages while a slow load is still under way', async () => {
+  reset()
+  useStore.setState({
+    ready: true,
+    loadedBots: { b1: true },
+    messages: { b1: [] },
+    messagesStale: { b1: true },
+  })
+  let calls = 0
+  let finishSlow: (r: Response) => void = () => {}
+  routeDaemon((r) => {
+    if (r.path.includes('/bots/b1/messages')) {
+      calls += 1
+      return new Promise<Response>((resolve) => {
+        finishSlow = resolve
+      })
+    }
+    return json({})
+  })
+
+  const slow = useStore.getState().loadMessages('b1')
+  await useStore.getState().retryStaleMessages()
+  assert.equal(calls, 1)
+  finishSlow(json({ messages: [{ id: 'm1', bot_id: 'b1', role: 'assistant', content: 'arrived', ts: 1 }], turns: [], has_more: false }))
+  await slow
+  assert.equal(useStore.getState().messages.b1?.length, 1)
+  assert.deepEqual(useStore.getState().messagesStale, {})
+})
+
+test('abort error without content sets messageLoadFailed so retry button is shown', async () => {
+  reset()
+  useStore.setState({ ready: true, loadedBots: {}, messageLoadFailed: {}, notices: [] })
+  routeDaemon(() => {
+    throw new DOMException('aborted', 'AbortError')
+  })
+
+  await captureWarns(() => useStore.getState().loadMessages('b1'))
+  assert.equal(useStore.getState().messageLoadFailed.b1, true)
+  assert.equal(useStore.getState().notices.filter((n) => n.kind === 'error').length, 0)
 })
 
 test('background refreshState network timeout when ready sets stateStale with no red box', async () => {

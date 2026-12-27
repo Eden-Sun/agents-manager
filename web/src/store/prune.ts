@@ -10,6 +10,7 @@ export type PrunableState = Pick<
   | 'messages'
   | 'turns'
   | 'messageLoadFailed'
+  | 'messagesStale'
   | 'shareRev'
   | 'loadedBots'
   | 'moreMessages'
@@ -59,6 +60,7 @@ export function pruneDeadKeys(s: PrunableState): Partial<PrunableState> | null {
   set('liveReply', keepKeys(s.liveReply, liveBot))
   set('turns', keepKeys(s.turns, liveBot))
   set('messageLoadFailed', keepKeys(s.messageLoadFailed, liveBot))
+  set('messagesStale', keepKeys(s.messagesStale, liveBot))
   set('shareRev', keepKeys(s.shareRev, liveBot))
   set('composerDrafts', keepKeys(s.composerDrafts, liveBot))
   set('previews', keepKeys(s.previews, liveBot))
