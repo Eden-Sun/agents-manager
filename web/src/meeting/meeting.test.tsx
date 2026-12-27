@@ -9,7 +9,8 @@ import { resetVoiceCallForTest } from '../store/voiceCall'
 import { resetPostHoldClickSwallowForTest } from '../hooks/useHoldToConfirm'
 import { installManualTimers } from '../testing/manualTimers'
 import { setMeetingApiForTest, type MeetingApiClient } from './api'
-import { resetMockMeetingSettingsForTest, setMeetingSettingsApiForTest } from './settingsApi'
+import { resetMockMeetingSettingsForTest, setMeetingSettingsApiForTest, type MeetingSettingsChange } from './settingsApi'
+import { projectLead, setMeetingEntry, syncMeetingEntry, useMeetingEntry } from './entry'
 import {
   handleMeetingFrame,
   joinMeetingAction,
@@ -20,7 +21,7 @@ import {
 } from './store'
 import { meetingCodeMessage } from './copy'
 import enMeeting from '../i18n/en/chat-meeting'
-import type { BotVoiceCall } from '../api/types'
+import type { Bot, BotVoiceCall } from '../api/types'
 import type { JoinMeetingInput, Meeting, MeetingCaption, MeetingSpeakMode } from './types'
 import type { TFn } from '../lib/i18n'
 
@@ -64,6 +65,7 @@ afterEach(async () => {
   setMeetingApiForTest(null)
   setMeetingSettingsApiForTest(null)
   resetMockMeetingSettingsForTest()
+  setMeetingEntry('')
   resetMeetingStoreForTest()
 })
 
@@ -78,10 +80,15 @@ function seedBot(id: string, name: string, voiceCall: BotVoiceCall | null) {
         project_id: 'p1',
         kind: 'claude',
         identity: null,
+        managed_by: 'user',
+        primary: true,
+        primary_position: 1,
         voiceCall,
       } as never,
     ],
+    projects: [{ id: 'p1', label: 'One', host: 'local', path: '/tmp/one' } as never],
   })
+  setMeetingEntry('p1')
 }
 
 function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClient {
@@ -985,12 +992,12 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')?.disabled, true)
 
   await unmountAll()
-  const savedNames: string[] = []
+  const savedChanges: MeetingSettingsChange[] = []
   setMeetingSettingsApiForTest({
-    get: async () => ({ name: '弱雞' }),
-    save: async (name) => {
-      savedNames.push(name)
-      return { ok: true, settings: { name } }
+    get: async () => ({ name: '弱雞', project: '' }),
+    save: async (change) => {
+      savedChanges.push(change)
+      return { ok: true, settings: { name: '弱雞', project: '', ...change } }
     },
   })
   await mount(<MeetingSettings />)
@@ -1007,7 +1014,7 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   assert.equal(saveBtn.disabled, false)
   await click(saveBtn)
   await settle()
-  assert.deepEqual(savedNames, ['小助手'])
+  assert.deepEqual(savedChanges, [{ name: '小助手' }])
 })
 
 test('send succeeds but mark fails with meeting_cleanup shows 無法儲存 and retry save without resending; reloaded handled wish reads 已處理', async () => {
@@ -1139,6 +1146,113 @@ test('reconnecting audio shows status in sheet and bar, keeps gates usable, and 
   assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你已離開'))
   assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '已加入 · 1 人')
   assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 Claude ·'))
+})
+
+test('the lead of a project is the same bot as on the server', () => {
+  type Case = { name: string; mode: 'expert' | 'parent_child'; lead: string; bots: Record<string, unknown>[] }
+  const file = resolve(import.meta.dirname, '../../../godaemon/internal/meeting/testdata/lead.json')
+  const cases = JSON.parse(readFileSync(file, 'utf8')) as Case[]
+  assert.ok(cases.length > 0)
+  for (const c of cases) {
+    const bots = c.bots.map((b) => ({ project_id: 'p', managed_by: 'user', parent_bot_id: null, primary: false, primary_position: 0, created_at: '', role: null, ...b }) as never as Bot)
+    assert.equal(projectLead({ id: 'p', mode: c.mode }, bots)?.id ?? '', c.lead, c.name)
+    assert.equal(projectLead({ id: 'q', mode: c.mode }, bots), null, c.name)
+  }
+  assert.equal(projectLead(undefined, []), null)
+})
+
+test('only the lead of the chosen project has the entry; a running meeting and open wishes stay reachable at their own bot', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  useStore.setState((s) => ({ bots: [...s.bots, { ...s.bots[0]!, id: 'b2', name: 'Other', primary: false }] }))
+  await mount(
+    <>
+      <div id="lead"><MeetingButton botId="b1" /><MeetingSwitcherItem botId="b1" onDone={() => {}} /></div>
+      <div id="other"><MeetingButton botId="b2" /><MeetingSwitcherItem botId="b2" onDone={() => {}} /></div>
+    </>,
+  )
+  const labels = (id: string) => [...document.querySelectorAll(`#${id} button`)].map((b) => b.getAttribute('aria-label') ?? b.querySelector('.bot-switcher-name')?.textContent)
+  assert.deepEqual(labels('lead'), ['加入會議', '加入會議'])
+  assert.deepEqual(labels('other'), [])
+
+  await act(async () => setMeetingEntry(''))
+  assert.deepEqual([labels('lead'), labels('other')], [[], []])
+
+  const meeting: Meeting = { id: 'm1', bot_id: 'b2', state: 'in_meeting', participants: 2, listen: false, speak: 'off', joined_at: null, alone_until: null }
+  await act(async () => void handleMeetingFrame({ type: 'meeting', data: meeting }))
+  assert.deepEqual([labels('lead'), labels('other')], [[], ['回到會議', '回到會議']])
+  await act(async () => setMeetingEntry('p1'))
+  assert.deepEqual(labels('lead'), ['加入會議（已有進行中的會議）', '加入會議'])
+
+  await act(async () => void handleMeetingFrame({ type: 'meeting', data: { ...meeting, state: 'ended', wishes: ['x'] } }))
+  assert.deepEqual(labels('other'), ['會後待辦（1）', '會後待辦（1）'])
+  await act(async () => setMeetingEntry(''))
+  assert.deepEqual([labels('lead'), labels('other')], [[], ['會後待辦（1）', '會後待辦（1）']])
+  await act(async () => void handleMeetingFrame({ type: 'meeting', data: { ...meeting, state: 'ended', wishes: ['x'], wishes_handled: [0] } }))
+  assert.deepEqual(labels('other'), [])
+})
+
+test('settings offer the projects whose lead can take a call, and saving takes effect at once', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  setMeetingEntry('')
+  useStore.setState((s) => {
+    const b = s.bots[0]!
+    const p = s.projects[0]!
+    return {
+      bots: [b, { ...b, id: 'b2', project_id: 'p2', voiceCall: null }, { ...b, id: 'b3', project_id: 'p3', primary: false, role: 'manager' }, { ...b, id: 'b4', project_id: 'p4', primary: false }],
+      projects: [p, { ...p, id: 'p2', label: 'Two' }, { ...p, id: 'p3', label: 'One', host: 'mac', mode: 'expert' }, { ...p, id: 'p4', label: 'Four' }],
+    }
+  })
+  const saved: MeetingSettingsChange[] = []
+  let refuse = false
+  setMeetingSettingsApiForTest({
+    get: async () => ({ name: '弱雞', project: '' }),
+    save: async (change) => {
+      saved.push(change)
+      return refuse ? { ok: false, message: '找不到這個專案' } : { ok: true, settings: { name: '弱雞', project: '', ...change } }
+    },
+  })
+  await mount(<><MeetingSettings /><MeetingButton botId="b1" /></>)
+  await settle()
+  const select = document.querySelector<HTMLSelectElement>('[data-testid="meeting-project"]')!
+  const save = document.querySelector<HTMLButtonElement>('[data-testid="meeting-name-save"]')!
+  assert.deepEqual([...select.options].map((o) => [o.value, o.textContent]), [['', '都不要'], ['p1', 'One · local'], ['p3', 'One · mac']])
+  assert.ok(document.body.textContent?.includes('只有這個專案的總管會出現「加入會議」'))
+  const choose = async (id: string) => {
+    await act(async () => {
+      select.value = id
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await click(save)
+    await settle()
+  }
+  assert.equal(document.querySelector('[data-k="meeting-join"]'), null)
+  await choose('p1')
+  assert.deepEqual(saved, [{ project: 'p1' }])
+  assert.ok(document.querySelector('[data-k="meeting-join"]'))
+  refuse = true
+  await choose('p3')
+  assert.ok(document.body.textContent?.includes('找不到這個專案'))
+  assert.equal(useMeetingEntry.getState().project, 'p1')
+  refuse = false
+  await choose('')
+  assert.equal(document.querySelector('[data-k="meeting-join"]'), null)
+})
+
+test('the entry follows the server, keeps the last answer when it cannot be read, and an older answer never wins', async () => {
+  let answer: () => Promise<{ name: string; project: string } | null> = async () => ({ name: 'x', project: 'p1' })
+  setMeetingSettingsApiForTest({ get: () => answer(), save: async () => ({ ok: false, message: '' }) })
+  await syncMeetingEntry()
+  assert.equal(useMeetingEntry.getState().project, 'p1')
+  answer = async () => { throw new Error('offline') }
+  await syncMeetingEntry()
+  assert.equal(useMeetingEntry.getState().project, 'p1')
+  let late!: (v: { name: string; project: string }) => void
+  answer = () => new Promise((r) => { late = r })
+  const pending = syncMeetingEntry()
+  setMeetingEntry('p2')
+  late({ name: 'x', project: 'p1' })
+  await pending
+  assert.equal(useMeetingEntry.getState().project, 'p2')
 })
 
 test('every error code and end reason in Go meeting sources has its own message and never mentions daemon or herdr', () => {

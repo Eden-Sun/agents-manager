@@ -110,7 +110,7 @@ func setup(t *testing.T) (*Service, *fake) {
 	t.Helper()
 	f := &fake{changes: make(chan PageState, 1), brief: "terms", fakeAudio: audio(), guest: audio(), captions: make(chan Caption), redials: make(chan bool)}
 	f.count.Store(2)
-	s, err := New(t.Context(), Config{Host: "home", RecoverGuest: func(context.Context) bool { return true }, Guest: f, Joiner: f, Calls: &voicecall.Service{}, Dir: t.TempDir(), Eligible: func(_ context.Context, id string) bool { return id == "bot" }, Emit: func(_ context.Context, kind string, v any) error {
+	s, err := New(t.Context(), Config{Host: "home", RecoverGuest: func(context.Context) bool { return true }, Guest: f, Joiner: f, Calls: &voicecall.Service{}, Dir: t.TempDir(), Entry: func(_ context.Context, id string) bool { return id != "other" }, Eligible: func(_ context.Context, id string) bool { return id == "bot" }, Emit: func(_ context.Context, kind string, v any) error {
 		data, err := json.Marshal(v)
 		f.events = append(f.events, kind+string(data))
 		return err

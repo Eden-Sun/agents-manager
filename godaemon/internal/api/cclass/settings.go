@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -123,7 +124,29 @@ func getMeetingSettings(ctx context.Context, q request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name}}, nil
+	project := cfg.Meeting.Project
+	if live, err := liveProject(ctx, q.rt, project); err != nil {
+		return nil, err
+	} else if !live {
+		project = ""
+	}
+	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project}}, nil
+}
+
+func liveProject(ctx context.Context, rt *Runtime, id string) (bool, error) {
+	if id == "" {
+		return false, nil
+	}
+	var p *db.Project
+	err := rt.Store.Read(func(c db.CoreConn) error {
+		var err error
+		p, err = db.ProjectByID(ctx, c, id)
+		return err
+	})
+	if err != nil {
+		return false, up(err)
+	}
+	return p != nil && p.DeletedAt == nil, nil
 }
 
 func putMeetingSettings(ctx context.Context, q request) (any, error) {
@@ -132,26 +155,46 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 	}
 	var input struct {
 		Meeting *struct {
-			Name *string `json:"name"`
+			Name    *string `json:"name"`
+			Project *string `json:"project"`
 		} `json:"meeting"`
 	}
 	if err := axumjson.Body(q.Request, &input); err != nil {
 		return nil, err
 	}
-	name := ""
-	if input.Meeting != nil && input.Meeting.Name != nil {
-		name = strings.TrimSpace(*input.Meeting.Name)
+	var name, project *string
+	if input.Meeting != nil {
+		name, project = input.Meeting.Name, input.Meeting.Project
 	}
-	if !config.ValidMeetingName(name) {
+	if name != nil {
+		plain := strings.TrimSpace(*name)
+		name = &plain
+	}
+	if (name == nil && project == nil) || (name != nil && !config.ValidMeetingName(*name)) {
 		return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
 	}
+	if project != nil {
+		id := strings.TrimSpace(*project)
+		project = &id
+		if live, err := liveProject(ctx, q.rt, id); err != nil {
+			return nil, err
+		} else if id != "" && !live {
+			return nil, badValue(map[string]any{"error": "unknown_meeting_project", "message": "找不到這個專案，可能已經刪除，請重新選擇"})
+		}
+	}
 	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
-		if cfg.Meeting.Name != name {
-			cfg.Meeting = config.MeetingCfg{Name: name}
+		if name != nil && cfg.Meeting.Name != *name {
+			cfg.Meeting = config.MeetingCfg{Name: *name, Project: cfg.Meeting.Project}
+		}
+		if project != nil {
+			cfg.Meeting.Project = *project
 		}
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	if project != nil {
+		q.rt.emit("project_changed", map[string]any{"reason": "meeting"})
 	}
 	return getMeetingSettings(ctx, q)
 }

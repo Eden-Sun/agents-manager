@@ -145,6 +145,8 @@ export function meetingCodeMessage(
       return t('會議設定不完整或格式不正確，請確認連結、密碼與簡報內容。')
     case 'meeting_unsupported':
       return t('這顆 Bot 目前不支援加入會議。')
+    case 'meeting_other_bot':
+      return t('只有設定裡選定的專案的總管可以加入會議。')
     case 'meeting_state':
       return t('會議狀態已變更，請重新整理後再試。')
     case 'meeting_cleanup':

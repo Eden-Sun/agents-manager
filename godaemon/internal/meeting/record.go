@@ -19,7 +19,7 @@ var recordID = regexp.MustCompile("^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
 func (s *Service) path() string { return filepath.Join(s.cfg.Dir, "meeting.active") }
 
 func New(ctx context.Context, c Config) (*Service, error) {
-	if c.Guest == nil || c.Joiner == nil || c.Calls == nil || c.Dir == "" || c.Host == "" || c.RecoverGuest == nil || c.Eligible == nil || c.Emit == nil {
+	if c.Guest == nil || c.Joiner == nil || c.Calls == nil || c.Dir == "" || c.Host == "" || c.RecoverGuest == nil || c.Entry == nil || c.Eligible == nil || c.Emit == nil {
 		return nil, ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {

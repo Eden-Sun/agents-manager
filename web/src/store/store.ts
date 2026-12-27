@@ -35,6 +35,7 @@ import { isAbortError, RequestTimeoutError } from '../api/transport'
 import { runPreloginUpdate } from '../lib/preloginUpdate'
 import { retireApiSession } from '../api/apiBotSession'
 import { handleMeetingFrame, syncMeetingFromServer } from '../meeting/store'
+import { syncMeetingEntry } from '../meeting/entry'
 import { toClaudeLoginExpiresAt } from '../api/normalize'
 import {
   frameBotId,
@@ -3051,6 +3052,7 @@ function connectSocket(set: SetFn, get: GetFn) {
         void get().loadQuota()
         void draftSync.load().catch(() => {})
         void syncMeetingFromServer()
+        void syncMeetingEntry()
         if (openedBefore) void get().loadIdentityPrefs()
         if (openedBefore) reloadUpstreamUpdates(set, get)
         if (openedBefore) void get().refreshPanes()
@@ -3108,6 +3110,7 @@ const resyncTrigger = (() => {
       reloadUpstreamUpdates(set, get)
       void draftSync.load().catch(() => {})
       void syncMeetingFromServer()
+      void syncMeetingEntry()
       void get().refreshPanes()
       await reloadLoadedConversations(get)
       } catch (e) {
@@ -3616,6 +3619,10 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
     }
     case 'identities_changed':
     case 'project_changed': {
+      if (isRec(data) && data.reason === 'meeting') {
+        void syncMeetingEntry()
+        return
+      }
       void get().refreshState()
       return
     }

@@ -5281,7 +5281,10 @@ The name comes from config `[meeting] name` (default 弱雞, at most 20 characte
 [meeting]
 name = "弱雞"
 name_sounds = ["ruo/luo/nuo ji/jin"]
+project = ""
 ```
+
+**One project only** (user, 2026-12-27). `[meeting] project` holds the ID of the one project whose lead can join a meeting. Empty is the default and hides the feature everywhere; an unknown or deleted project counts as empty. The lead (`internal/meeting/lead.go`) is the manager of an expert project. In a normal project it is the first starred bot (`is_primary`) in the order of the starred row (`primary_position`, never sorted ones last, then the oldest); without a starred bot there is no lead. Children are never the lead. The web applies the same rule to its live bot list (`web/src/meeting/entry.ts`); both sides are tested with `internal/meeting/testdata/lead.json`. The daemon reads the setting and the lead again for every briefing and join and refuses other bots with `meeting_other_bot`, so a change needs no restart. Only these two are checked: a running meeting, its gates, leaving and its wishes do not depend on the setting. Only the user can read or change it over the API. After a change the event `project_changed` with `reason: "meeting"` makes open pages read it again. The entry only calls `openMeetingSetup(bot)`; what the sheet asks for is up to `MeetingJoinSheet`.
 
 The guard’s terminal decision, lost audio, lost page or guest, or the user's leave action closes both gates and starts `leaving`. The 30-minute limit of phone calls does not apply to a meeting guest's call. A silent backstop ends any meeting four hours after joining started, with `time_over`. Claude Code has its own reasons to end a call, among them a conversation that got too long and an expired login; the CLI does not state their limits. Such an end closes the meeting with `call_lost`.
 

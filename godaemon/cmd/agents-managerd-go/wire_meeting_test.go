@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/meetingapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/joiner"
@@ -104,6 +106,24 @@ func TestMeetingsAppearWithTheFirstMacAndKnowTheirBot(t *testing.T) {
 	}
 	if _, busy := l.c.activeTalk(); busy {
 		t.Error("busy without a meeting")
+	}
+	choose := func(project string) {
+		t.Helper()
+		if err := l.c.hosts.cfg.Update(ctx, func(cfg *config.Config) error { cfg.Meeting.Project = project; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l3Exec(t, l.c, "UPDATE bots SET is_primary=1 WHERE id='"+l.bot+"'")
+	brief := "/api/bots/" + l.bot + "/meeting/briefing"
+	for _, project := range []string{"", "gone"} {
+		choose(project)
+		if w := doOutboxReq(l.http, http.MethodPost, brief, callLabToken); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "meeting_other_bot") {
+			t.Errorf("project %q: %d %s", project, w.Code, w.Body.String())
+		}
+	}
+	choose("p-call")
+	if !l.c.meetings.entry(ctx, l.bot) || l.c.meetings.entry(ctx, "nobody") {
+		t.Error("the chosen project does not take effect at once")
 	}
 }
 

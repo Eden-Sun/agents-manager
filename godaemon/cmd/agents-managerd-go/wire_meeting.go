@@ -66,6 +66,7 @@ func (m *meetings) config(host string, j meeting.Joiner) meeting.Config {
 	port := &meetingguest.Port{Guests: m.c.guests, Engine: m.c.calls, Source: m.source, Name: m.name}
 	return meeting.Config{
 		Host: host, Name: m.name, Guest: port, Joiner: j, Calls: m.c.calls, Dir: m.dir, RecoverGuest: m.recoverGuest,
+		Entry: m.entry,
 		Eligible: func(ctx context.Context, bot string) bool {
 			from, err := m.source(ctx, bot)
 			return err == nil && from.Host == host
@@ -84,6 +85,24 @@ func (m *meetings) name() (string, []string) {
 		return config.MeetingNameDefault, nil
 	}
 	return cfg.Meeting.Name, cfg.Meeting.NameSounds
+}
+
+func (m *meetings) entry(ctx context.Context, bot string) bool {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil || cfg.Meeting.Project == "" {
+		return false
+	}
+	lead := ""
+	err = m.c.store.Read(func(q db.CoreConn) error {
+		var err error
+		lead, err = meeting.Lead(ctx, q, cfg.Meeting.Project)
+		return err
+	})
+	if err != nil {
+		slog.Warn("meeting: the lead of the chosen project could not be read", "error", err)
+		return false
+	}
+	return lead != "" && lead == bot
 }
 
 func (m *meetings) host() string {

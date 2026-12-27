@@ -39,6 +39,14 @@ func TestMeetingHTTP(t *testing.T) {
 		}
 		const path = "/api/bots/bot/meeting"
 		do("GET", "/api/meeting", "", 200)
+		for _, other := range []string{"/api/bots/other/meeting/briefing", "/api/bots/other/meeting"} {
+			if got := do("POST", other, `{"link":"x","password":"p","briefing":"terms"}`, 422); !strings.Contains(got, `"error":"meeting_other_bot"`) || !strings.Contains(got, "選定的專案的總管") {
+				t.Errorf("%s: %s", other, got)
+			}
+		}
+		if s.Current() != nil {
+			t.Error("a refused bot started something")
+		}
 		do("POST", path+"/briefing", "", 202)
 		do("POST", path, `{"link":"`+marker+`"}`, 400)
 		do("POST", path, `{"`+marker+`":1}`, 400)

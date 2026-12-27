@@ -7,6 +7,7 @@ import { rawTransport } from '../api/index'
 import type { Transport } from '../api/transport'
 import { resetMicLockForTest } from '../lib/micLock'
 import { focusQuietly } from '../lib/quietFocus'
+import { setMeetingEntry } from '../meeting/entry'
 import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
 import { cancelTranscription, startTranscription } from './voiceJob'
 import { BigButtonSlot, type BigButtonSlotProps } from './BigButtonSlot'
@@ -81,11 +82,11 @@ afterEach(async () => {
 })
 after(teardownDom)
 
-type Seed = { cold?: boolean; kind?: string; working?: boolean; draft?: string; voiceCall?: { ready: boolean; reason: string | null } | null }
+type Seed = { meetings?: boolean; cold?: boolean; kind?: string; working?: boolean; draft?: string; voiceCall?: { ready: boolean; reason: string | null } | null }
 const COLD = () => ({ last_api_at: new Date(Date.now() - 3_900_000).toISOString(), cache_ttl_secs: 3600, prompt_cache: toPromptCache({ source: 'statusline', warm: false, expires_at: Math.floor(Date.now() / 1000) - 3900, recache_tokens_if_cold: 811_000 }) })
 const READY = { ready: true, reason: null }
 const bot = (id: string, o: Seed) => ({
-  id, name: id, project_id: 'p1', kind: o.kind ?? 'claude', identity: null, model: null, effort: null, args: [], env: {}, autostart: false,
+  id, name: id, project_id: 'p1', managed_by: 'user', primary: id === 'b1', primary_position: 0, kind: o.kind ?? 'claude', identity: null, model: null, effort: null, args: [], env: {}, autostart: false,
   voiceCall: o.voiceCall === undefined ? READY : o.voiceCall,
 })
 const run = (id: string, working: boolean) => toRun({ id: `r-${id}`, bot_id: id, state: 'running', agent_status: working ? 'working' : 'idle', pane_id: 'w1:p1' })
@@ -104,6 +105,7 @@ async function open(o: Seed = {}, second: Seed = {}): Promise<FakeRequest[]> {
     drafts: { 'bot:b1': o.draft ?? '', 'bot:b2': second.draft ?? '' },
     messages: { b1: [], b2: [] },
   } as never)
+  setMeetingEntry(o.meetings === false ? '' : 'p1')
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
   return requests
 }
@@ -604,11 +606,27 @@ test('會議鍵：只有附件時收起，移除後回來', async () => {
 })
 
 test('不能開會的 bot 沒有會議鍵', async () => {
-  for (const kind of ['phone', 'landscape'] as const) {
-    screen(kind)
-    await open({ voiceCall: null })
-    assert.equal(q('.phone-card .meeting-trigger'), null)
+  for (const seed of [{ voiceCall: null }, { meetings: false }]) {
+    for (const kind of ['phone', 'landscape'] as const) {
+      screen(kind)
+      await open(seed)
+      assert.equal(q('.phone-card .meeting-trigger'), null)
+      await unmountAll()
+    }
+  }
+})
+
+test('沒選這個專案時，版面和沒有會議鍵以前一樣', async () => {
+  const restore = sizes(340)
+  try {
+    await open({ meetings: false })
+    assert.equal(layout(), 'one')
     await unmountAll()
+    await open()
+    assert.equal(layout(), 'two')
+  } finally {
+    await unmountAll()
+    restore()
   }
 })
 

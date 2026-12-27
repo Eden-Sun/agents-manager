@@ -2,6 +2,7 @@ import { useT } from '../lib/i18n'
 import { phoneNotReadyCopy } from '../components/voiceCallCopy'
 import { useStore } from '../store/store'
 import { isVoiceCallLive, useVoiceCallStore } from '../store/voiceCall'
+import { projectLead, useMeetingEntry } from './entry'
 import { openMeetingSetup, openMeetingSheet, useMeetingStore } from './store'
 import { isMeetingLive, openWishesCount } from './types'
 import './meeting.css'
@@ -26,19 +27,20 @@ export function useMeetingAction(botId: string): MeetingAction | null {
   const platform = useStore((s) => s.platform)
   const callPhase = useVoiceCallStore((s) => s.phase)
   const meeting = useMeetingStore((s) => s.meeting)
-  const call = bot?.voiceCall
-  if (!bot || !call) return null
+  const chosen = useMeetingEntry((s) => s.project)
+  const isEntry = useStore((s) => projectLead(s.projects.find((p) => p.id === chosen), s.bots)?.id === botId)
+  if (!bot) return null
 
   const live = isMeetingLive(meeting?.state)
-  if (live && meeting) {
-    return meeting.bot_id === botId
-      ? { mode: 'return', label: t('回到會議'), run: openMeetingSheet }
-      : { mode: 'busy', label: t('加入會議'), reason: t('已有進行中的會議'), run: () => {} }
-  }
+  const own = meeting?.bot_id === botId
+  if (live && own) return { mode: 'return', label: t('回到會議'), run: openMeetingSheet }
   const openWishes = openWishesCount(meeting)
-  if (openWishes > 0) {
+  if (openWishes > 0 && (own || isEntry)) {
     return { mode: 'wishes', label: t('會後待辦（{n}）', { n: openWishes }), run: openMeetingSheet }
   }
+  const call = bot.voiceCall
+  if (!isEntry || !call) return null
+  if (live) return { mode: 'busy', label: t('加入會議'), reason: t('已有進行中的會議'), run: () => {} }
   if (isVoiceCallLive(callPhase)) {
     return { mode: 'busy', label: t('加入會議'), reason: t('已有進行中的通話'), run: () => {} }
   }
