@@ -1,0 +1,143 @@
+package meetingguest
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+)
+
+const (
+	MinVersion   = "2.1.358"
+	DefaultModel = "claude-haiku-5-5"
+
+	configDirKey = "CLAUDE_CONFIG_DIR"
+)
+
+var restrictions = []string{
+	"--restricted", "--strict-mcp-config", "--no-chrome", "--permission-mode", "dontAsk", "--tools", "",
+}
+
+var oneOff = []string{"-p", "--verbose", "--output-format", "stream-json", "--no-session-persistence"}
+
+var environment = []string{
+	`HOME="$HOME"`, `USER="$USER"`, `LOGNAME="$LOGNAME"`, `SHELL="$SHELL"`, `TERM="${TERM:-xterm-256color}"`,
+	`LANG="${LANG:-en_US.UTF-8}"`, `TMPDIR="$TMPDIR"`, `PATH="$PATH"`,
+}
+
+type launch struct {
+	dir       string
+	cwd       string
+	configDir string
+	model     string
+	resume    string
+	session   string
+	version   string
+}
+
+func (l launch) claude(args ...string) string {
+	out := append([]string{"env", "-i"}, environment...)
+	if l.configDir != "" {
+		out = append(out, configDirKey+"="+hosts.SHQuote(l.configDir))
+	}
+	out = append(out, "claude", "--model", hosts.SHQuote(l.model))
+	for _, a := range slices.Concat(restrictions, args) {
+		out = append(out, hosts.SHQuote(a))
+	}
+	return strings.Join(out, " ")
+}
+
+func (l launch) head() string {
+	return "d=" + hosts.SHQuote(l.dir) + "\n: > \"$d/began\"\ncd " + hosts.SHQuote(l.cwd) + " || { echo folder > \"$d/failed\"; exit 1; }\n"
+}
+
+func (l launch) oneOffScript() string {
+	args := oneOff
+	if l.resume != "" {
+		args = append(slices.Clone(args), "--resume", l.resume, "--fork-session")
+	}
+	return l.head() + "claude --version > \"$d/version\" 2>/dev/null\n" +
+		l.claude(args...) + " < \"$d/input\" > \"$d/out\" 2> \"$d/err\"\n" +
+		"echo $? > \"$d/code.new\"\nmv \"$d/code.new\" \"$d/code\"\n"
+}
+
+func (l launch) guestScript() string {
+	return l.head() + "v=$(claude --version 2>/dev/null)\n" +
+		"[ \"$v\" = " + hosts.SHQuote(l.version) + " ] || { echo version > \"$d/failed\"; exit 1; }\n" +
+		"b=$(cat \"$d/input\") && [ -n \"$b\" ] || { echo input > \"$d/failed\"; exit 1; }\n" +
+		"rm -f \"$d/input\"\n" +
+		"exec " + l.claude("--session-id", l.session) + " -- \"$b\"\n"
+}
+
+type oneOffAnswer struct {
+	version string
+	text    string
+}
+
+func readOneOff(out string) (oneOffAnswer, error) {
+	var got oneOffAnswer
+	started, ended := false, false
+	for _, line := range strings.Split(out, "\n") {
+		var row struct {
+			Type       string            `json:"type"`
+			Subtype    string            `json:"subtype"`
+			Tools      []json.RawMessage `json:"tools"`
+			MCP        []json.RawMessage `json:"mcp_servers"`
+			Permission string            `json:"permissionMode"`
+			Version    string            `json:"claude_code_version"`
+			Failed     bool              `json:"is_error"`
+			Result     string            `json:"result"`
+		}
+		if json.Unmarshal([]byte(line), &row) != nil {
+			continue
+		}
+		switch {
+		case row.Type == "system" && row.Subtype == "init":
+			if row.Tools == nil || row.MCP == nil || len(row.Tools) != 0 || len(row.MCP) != 0 || row.Permission != "dontAsk" {
+				return got, fail(CodeNotRestricted, fmt.Errorf("the session started with %d tools, %d MCP servers, permission mode %q", len(row.Tools), len(row.MCP), row.Permission))
+			}
+			if !atLeast(row.Version, MinVersion) {
+				return got, fail(CodeCLI, fmt.Errorf("the installed Claude Code %q is older than %s", row.Version, MinVersion))
+			}
+			got.version, started = row.Version, true
+		case row.Type == "result":
+			if askedToLogIn(row.Result) {
+				return got, fail(CodeLogin, nil)
+			}
+			if row.Failed {
+				return got, fail(CodeStart, fmt.Errorf("the one-off session failed: %s", row.Subtype))
+			}
+			got.text, ended = strings.TrimSpace(row.Result), true
+		}
+	}
+	if !started || !ended {
+		return got, fail(CodeStart, fmt.Errorf("the one-off session gave no complete answer (started %v, ended %v)", started, ended))
+	}
+	return got, nil
+}
+
+func askedToLogIn(text string) bool {
+	return strings.Contains(text, "Please run /login") || strings.Contains(text, "OAuth session expired")
+}
+
+func atLeast(version, least string) bool {
+	have, ok := numbers(version)
+	want, _ := numbers(least)
+	return ok && slices.Compare(have, want) >= 0
+}
+
+func numbers(version string) ([]int, bool) {
+	parts := strings.Split(version, ".")
+	out := make([]int, 0, len(parts))
+	for _, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, n)
+	}
+	return out, len(out) == 3
+}

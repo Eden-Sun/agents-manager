@@ -59,6 +59,8 @@ func readCall(screen string) screenCall {
 	return screenCall{}
 }
 
+func CallShown(screen string) bool { return readCall(screen).shown }
+
 func composerHoldsStart(screen string) bool {
 	lines := screenLines(screen)
 	for i := len(lines) - 1; i >= 0; i-- {

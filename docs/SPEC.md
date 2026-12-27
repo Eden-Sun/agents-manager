@@ -5227,6 +5227,20 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **畫面擷取的回覆不再混進通話內容**：Claude 的畫面擷取會先拿掉「Started a call with Claude.」、`User (voice):`／`Claude (voice):` 段落與底部的通話狀態列。以前已存下的那幾則不改。
 - 使用者自己在終端機打 `/voice call`（不是從 AG Man 撥的）沒有區塊。
 
+### 16e.3 會議訪客（使用者 2026-12-27，第一階段；路由與畫面另接）
+
+Claude 進網頁會議時，跟會議說話的是**訪客**：一個帶簡報的全新 Claude Code session，永遠不是 bot 本身。實作在 `internal/meetingguest`，接線在 `cmd/agents-managerd-go/wire_meeting_guest.go`；只在遠端 Mac 上跑。
+
+- **限制在模型之外**：`env -i` 只留 `HOME USER LOGNAME SHELL TERM LANG TMPDIR PATH`（bot 有自己的登入時加 `CLAUDE_CONFIG_DIR`），旗標 `--restricted --strict-mcp-config --no-chrome --permission-mode dontAsk --tools ""`，工作目錄是空的。訪客與一次性 session 用同一份常數。
+- **每個 Claude Code 版本先證明一次**：簡報（或沒有簡報時的一次極短 session）讀 `stream-json` 的 init 列，工具、MCP 清單必須存在且為空、權限模式是 `dontAsk`、版本至少 2.1.358，否則不開；不認得旗標也不開。版本換了就重新證明。證明只在記憶體。
+- **簡報**：在 bot 的目錄用 `--resume <session> --fork-session -p --no-session-persistence` 開一次性 session 產生，不碰 bot 的 session，也不留檔。使用者改過的文字在固定開頭之後，從檔案當成啟動參數交給訪客，不打進 pane；控制字元拿掉，`@` 換成全形，免得展開成附件。最多 16000 字。
+- **pane 只收固定文字**：以 `!` 開頭的字就算沒有工具也會執行 shell，所以只放行 `/voice call` 與會後那一句，按鍵只放行掛斷、靜音、清空，Enter 要輸入框裡正好是固定文字才送；空的輸入框或灰色建議都不按。沒有給訪客的聊天框。
+- **通話**：訪客實作 `voicecall.Bots`，撥號、掛斷、時限、復原跟一般通話同一套，也佔同一個名額；id 以 `meeting-guest:` 開頭，已不在的訪客一律當成沒在跑，不會落到真的 bot。通話不寫進任何 bot 的對話。
+- **字幕**：讀 transcript 的 `queue-operation` `enqueue` 列，兩種都要：`User (voice):`／`Claude (voice):`，以及交給 session 的原句（沒有前綴）。同一句兩種都出現時只算一次。訪客在忙時，Claude 的字幕會晚幾秒。
+- **會後的願望**：掛斷後打一句固定的話，回答裡 `- ` 開頭的行就是清單；daemon 不替使用者送出。
+- **收尾**：關隱藏 workspace（標籤 `am-meeting-guest`）、等行程結束、刪掉訪客的目錄與 transcript。`<資料目錄>/voice-call/meeting-guest.json` 記到收完為止，daemon 每 10 秒檢查，留下來的由下一個 daemon 收掉。需要登入或出現選單時不按任何鍵，直接收掉並回報原因。
+- **對真的 Mac 驗證**：`TestAMeetingGuestOnARealMac` 預設略過，要 `AGM_CALL_MAC_SSH` 與 `AGM_GUEST_MAC_PARENT`（拋棄式的上層 session）。
+
 ## 17. claude 的 `--effort`
 
 claude 有 `--effort <low|medium|high|xhigh|max>`：
