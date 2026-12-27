@@ -10,6 +10,7 @@ func TestNamedLeaveCaption(t *testing.T) {
 		s, f := setup(t)
 		start(t, s)
 		defer s.Leave()
+		listening(t, s)
 		f.captions <- Caption{Who: "user", Text: "弱雞，請離開會議"}
 		synctest.Wait()
 		if got := s.Current().EndReason; got != "left_by_voice" {

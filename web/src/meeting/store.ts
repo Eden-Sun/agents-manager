@@ -255,9 +255,11 @@ export async function setMeetingGates(nextListen: boolean, nextSpeak: MeetingSpe
   if (!canToggleGates(m)) return
   useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localError: null, statusError: null })
   try {
-    const updated = await getMeetingApi().setGates(nextListen, nextSpeak)
+    const updated = await getMeetingApi().setGates(nextListen, nextSpeak, m)
     if (updated) applyServerMeeting(updated)
   } catch (e) {
+    const present = e instanceof ApiError ? normalizeMeeting((e.body as { meeting?: unknown } | undefined)?.meeting) : null
+    if (present) applyServerMeeting(present)
     useMeetingStore.setState({ pendingGate: null, statusError: errorOf(e, 'meeting_state') })
   }
 }

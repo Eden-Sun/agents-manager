@@ -35,6 +35,7 @@ var (
 	ErrUnsupported = errors.New("meeting_unsupported")
 	ErrNotEntry    = errors.New("meeting_other_bot")
 	ErrState       = errors.New("meeting_state")
+	ErrChanged     = errors.New("meeting_changed")
 	ErrCleanup     = errors.New("meeting_cleanup")
 )
 
@@ -52,6 +53,7 @@ type Meeting struct {
 	Participants *int       `json:"participants"`
 	Listen       bool       `json:"listen"`
 	Speak        string     `json:"speak"`
+	Gate         uint64     `json:"gate"`
 	Name         string     `json:"name"`
 	Met          bool       `json:"met"`
 	JoinedAt     *time.Time `json:"joined_at"`
@@ -79,6 +81,7 @@ type Service struct {
 	retryDone   chan struct{}
 	retryCancel context.CancelFunc
 	seq         uint64
+	warming     *warming
 }
 
 type session struct {
@@ -89,6 +92,8 @@ type session struct {
 	timer    *time.Timer
 	captions []Caption
 	epoch    uint64
+	call     Call
+	heardTo  time.Time
 	voice    *voice
 	gateMu   sync.Mutex
 	names    nameMatcher
@@ -160,24 +165,48 @@ func (s *Service) Prepare(ctx context.Context, bot string) (bool, error) {
 		return false, ErrUnsupported
 	}
 	s.mu.Lock()
-	err := s.unavailable()
-	s.mu.Unlock()
-	if err != nil {
+	if err := s.unavailable(); err != nil {
+		s.mu.Unlock()
 		return false, err
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareLimit)
+	if s.warming == nil {
+		s.warming = &warming{}
+		s.warming.ctx, s.warming.cancel = context.WithCancel(context.Background())
+	}
+	ctx, cancel := context.WithTimeout(s.warming.ctx, prepareLimit)
+	s.mu.Unlock()
 	defer cancel()
 	if err := s.cfg.Joiner.Prepare(ctx); err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return false, nil
+		}
 		slog.Warn("meeting: the browser could not be started in advance; joining starts it", "error", err)
 		return false, nil
 	}
-	s.mu.Lock()
-	closed := s.closed
-	s.mu.Unlock()
-	if closed {
-		s.cfg.Joiner.Discard()
+	return ctx.Err() == nil, nil
+}
+
+type warming struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (s *Service) Discard(ctx context.Context, bot string) error {
+	if !s.cfg.Entry(ctx, bot) {
+		return ErrNotEntry
 	}
-	return !closed, nil
+	s.discard()
+	return nil
+}
+
+func (s *Service) discard() {
+	s.mu.Lock()
+	if s.warming != nil {
+		s.warming.cancel()
+		s.warming = nil
+	}
+	s.mu.Unlock()
+	s.cfg.Joiner.Discard()
 }
 
 type credentials struct{ link, password string }
@@ -227,6 +256,7 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 	}
 	s.tellJudged(r, true)
 	r.view.Listen, r.view.Speak, r.view.AloneUntil, r.view.Reconnecting, r.view.Ready = false, SpeakOff, nil, false, false
+	r.hear(false)
 	r.voice.set(SpeakOff, time.Now())
 	r.view.State = Leaving
 	r.view.Error = problem
@@ -267,7 +297,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	cancel, done := s.retryCancel, s.retryDone
 	s.mu.Unlock()
-	s.cfg.Joiner.Discard()
+	s.discard()
 	if cancel != nil {
 		cancel()
 		select {

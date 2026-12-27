@@ -67,7 +67,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if *b.Open {
 			ready, err = s.Prepare(r.Context(), r.PathValue("id"))
 		} else {
-			s.cfg.Joiner.Discard()
+			err = s.Discard(r.Context(), r.PathValue("id"))
 		}
 		if err == nil {
 			respond(w, status, map[string]bool{"prepared": ready})
@@ -75,14 +75,16 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "POST /api/meeting/gates":
 		var b struct {
-			Listen *bool
-			Speak  *string
+			MeetingID string `json:"meeting_id"`
+			Gate      uint64
+			Listen    *bool
+			Speak     *string
 		}
 		if !decode(w, r, &b) || b.Listen == nil || b.Speak == nil {
 			err = ErrInvalid
 			break
 		}
-		v, err = s.Gates(*b.Listen, *b.Speak)
+		v, err = s.Gates(Press{b.MeetingID, b.Gate, *b.Listen, *b.Speak})
 	case "POST /api/meeting/leave":
 		v, err = s.Leave()
 	default:
@@ -96,9 +98,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err == ErrUnsupported || err == ErrNotEntry {
 			status = 422
 		}
-		body := map[string]string{"error": err.Error()}
+		body := map[string]any{"error": err.Error()}
 		if message := messages[err.Error()]; message != "" {
 			body["message"] = message
+		}
+		if err == ErrChanged {
+			body["meeting"] = v
 		}
 		respond(w, status, body)
 		return

@@ -55,18 +55,24 @@ func TestACallNotSeenToEndIsClosedInTheBackground(t *testing.T) {
 }
 
 func TestTheBackgroundHangUpKnowsItsLimits(t *testing.T) {
-	t.Run("no call on the screen", func(t *testing.T) {
+	t.Run("a call that is seen again after a check without one", func(t *testing.T) {
 		s, b := stuckCall(t)
 		b.set(func(b *fakeBots) { b.line = "" })
 		n := len(b.sent())
-		time.Sleep(200 * time.Millisecond)
-		if len(b.sent()) != n || !s.isUnsure() {
-			t.Error(b.sent(), s.isUnsure())
-		}
+		time.Sleep(60 * time.Millisecond)
 		b.set(func(b *fakeBots) { b.line, b.noHangUp = "✔ Call · listening", false })
-		time.Sleep(100 * time.Millisecond)
-		if len(b.sent()) != n+1 || b.shown() {
-			t.Error("a call that appears late stays open", b.sent())
+		time.Sleep(200 * time.Millisecond)
+		if len(b.sent()) != n || !b.shown() || !s.isUnsure() {
+			t.Error("another call was hung up", b.sent())
+		}
+	})
+	t.Run("two checks without a call", func(t *testing.T) {
+		s, b := stuckCall(t)
+		b.set(func(b *fakeBots) { b.line = "" })
+		n := len(b.sent())
+		time.Sleep(150 * time.Millisecond)
+		if len(b.sent()) != n || s.isUnsure() {
+			t.Error("not settled", b.sent())
 		}
 	})
 	t.Run("the time is over", func(t *testing.T) {

@@ -695,6 +695,26 @@ test('a voice failure before ready keeps the link for the retry and claims no tr
   assert.equal(document.querySelector<HTMLInputElement>('input[name="meeting-link"]')?.value, 'https://meet.example/keep')
 })
 
+test('a press names the meeting and the gates it saw; a refused old one shows the present state', async () => {
+  const seen: unknown[] = []
+  const now: Meeting = {
+    id: 'm-gate', bot_id: 'b1', state: 'in_meeting', ready: true, participants: 2, listen: true, speak: 'called', gate: 3, joined_at: null, alone_until: null,
+  }
+  setMeetingApiForTest(
+    makeFakeApi({
+      setGates: async (_listen, _speak, m) => {
+        seen.push([m.id, m.gate])
+        throw new ApiError(409, { error: 'meeting_changed', meeting: { ...now, listen: false, speak: 'off', gate: 4 } }, '409')
+      },
+    }),
+  )
+  handleMeetingFrame({ type: 'meeting', data: now })
+  await setMeetingGates(true, 'free')
+  const s = useMeetingStore.getState()
+  assert.deepEqual(seen, [['m-gate', 3]])
+  assert.deepEqual([s.meeting?.listen, s.meeting?.speak, s.meeting?.gate, s.pendingGate, s.statusError?.code], [false, 'off', 4, null, 'meeting_changed'])
+})
+
 test('return notice, listen-off hint while speaking, direct called->free switch, 3-participant lock, and MeetingSettings', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const gateCalls: { listen: boolean; speak: MeetingSpeakMode }[] = []

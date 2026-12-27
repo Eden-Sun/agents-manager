@@ -17,6 +17,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
 )
 
 const (
@@ -47,11 +48,6 @@ say -v "$v" -r 210 --file-format=WAVE --data-format=LEI16@24000 -o "$d/name.wav"
 base64 < "$d/name.wav"
 `
 
-func Sentence(name string) string {
-	name = strings.NewReplacer("[[", "", "]]", "").Replace(name)
-	return "在這場會議裡，你的名字是" + strings.Join(strings.Fields(name), " ") + "。"
-}
-
 type Maker struct {
 	Dir string
 	Say func(ctx context.Context, script string, text []byte) (string, error)
@@ -64,7 +60,7 @@ type Maker struct {
 }
 
 func (m *Maker) path(name string) string {
-	sum := sha256.Sum256([]byte(version + "\n" + Sentence(name)))
+	sum := sha256.Sum256([]byte(version + "\n" + introline.Sentence(name)))
 	return filepath.Join(m.Dir, prefix+hex.EncodeToString(sum[:8])+suffix)
 }
 
@@ -115,7 +111,7 @@ func (m *Maker) Prepare(ctx context.Context, name string) {
 var ErrNoMac = errors.New("no Mac is connected")
 
 func (m *Maker) create(ctx context.Context, name, path string) error {
-	out, err := m.Say(ctx, Script, []byte(Sentence(name)))
+	out, err := m.Say(ctx, Script, []byte(introline.Sentence(name)))
 	if err != nil {
 		return err
 	}

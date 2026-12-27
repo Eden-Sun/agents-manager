@@ -43,9 +43,11 @@ type fakeCall struct {
 	captions chan Caption
 	redials  chan bool
 	hung     atomic.Int32
+	open     atomic.Bool
 	stays    chan struct{}
 }
 
+func (c *fakeCall) Listen(on bool)           { c.open.Store(on) }
 func (c *fakeCall) Captions() <-chan Caption { return c.captions }
 func (c *fakeCall) Redials() <-chan bool     { return c.redials }
 func (c *fakeCall) Steps() []any             { return []any{"listening_ms", 5} }
@@ -73,6 +75,7 @@ type fake struct {
 	prepared         atomic.Int32
 	discarded        atomic.Int32
 	prepareErr       error
+	preparing        time.Duration
 	count            atomic.Int32
 	changes          chan PageState
 	leaves, bad      atomic.Int32
@@ -102,9 +105,15 @@ func (f *fake) Dial(ctx context.Context, _ *voicecall.MeetingReservation, bot, n
 	}
 	return f.call, nil
 }
-func (f *fake) Prepare(context.Context) error { f.prepared.Add(1); return f.prepareErr }
-func (f *fake) Discard()                      { f.discarded.Add(1) }
-func (f *fake) Steps() []any                  { return []any{"page_ms", 7} }
+func (f *fake) Prepare(ctx context.Context) error {
+	f.prepared.Add(1)
+	if err := nap(ctx, f.preparing); err != nil {
+		return err
+	}
+	return f.prepareErr
+}
+func (f *fake) Discard()     { f.discarded.Add(1) }
+func (f *fake) Steps() []any { return []any{"page_ms", 7} }
 func (f *fake) Join(ctx context.Context, _, _, _ string) error {
 	if err := nap(ctx, f.joining); err != nil {
 		return err
@@ -166,6 +175,19 @@ func (s *Service) awake() {
 	defer s.mu.Unlock()
 	s.current.voice.fresh = false
 }
+func (s *Service) press(listen bool, speak string) (Meeting, error) {
+	v := s.Current()
+	if v == nil {
+		v = &Meeting{}
+	}
+	return s.Gates(Press{v.ID, v.Gate, listen, speak})
+}
+func listening(t *testing.T, s *Service) {
+	t.Helper()
+	if _, err := s.press(true, SpeakOff); err != nil {
+		t.Fatal(err)
+	}
+}
 func start(t *testing.T, s *Service) {
 	t.Helper()
 	v, err := s.Start(t.Context(), "bot", testLink, marker)
@@ -181,7 +203,7 @@ func advance(d time.Duration) { <-time.After(d); synctest.Wait() }
 func TestGatesAndLeave(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := setup(t)
-		if _, err := s.Gates(true, SpeakFree); err == nil {
+		if _, err := s.press(true, SpeakFree); err == nil {
 			t.Fatal("opened before join")
 		}
 		start(t, s)
@@ -195,13 +217,13 @@ func TestGatesAndLeave(t *testing.T) {
 		}
 		check(f.fakeAudio, f.call.fakeAudio, 0)
 		check(f.call.fakeAudio, f.fakeAudio, 0)
-		if _, err := s.Gates(true, SpeakOff); err != nil {
+		if _, err := s.press(true, SpeakOff); err != nil {
 			t.Fatal(err)
 		}
 		check(f.fakeAudio, f.call.fakeAudio, 0)
 		check(f.fakeAudio, f.call.fakeAudio, 1)
 		check(f.call.fakeAudio, f.fakeAudio, 0)
-		if _, err := s.Gates(false, SpeakFree); err != nil {
+		if _, err := s.press(false, SpeakFree); err != nil {
 			t.Fatal(err)
 		}
 		check(f.call.fakeAudio, f.fakeAudio, 1)
@@ -226,7 +248,7 @@ func TestSafetyStops(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s, f := setup(t)
 				start(t, s)
-				if _, err := s.Gates(true, SpeakFree); err != nil {
+				if _, err := s.press(true, SpeakFree); err != nil {
 					t.Fatal(err)
 				}
 				switch reason {
@@ -299,7 +321,7 @@ func TestBrowserGuardOwnsGraceAndGateChanges(t *testing.T) {
 		s, f := setup(t)
 		start(t, s)
 		for _, n := range []int{1, -1, 3, 2} {
-			if _, err := s.Gates(true, SpeakFree); err != nil {
+			if _, err := s.press(true, SpeakFree); err != nil {
 				t.Fatal(err)
 			}
 			f.update(n)
@@ -309,7 +331,7 @@ func TestBrowserGuardOwnsGraceAndGateChanges(t *testing.T) {
 				t.Fatal(v)
 			}
 			if n != 2 {
-				if _, err := s.Gates(true, SpeakFree); err != ErrState {
+				if _, err := s.press(true, SpeakFree); err != ErrState {
 					t.Fatal("opened with wrong count")
 				}
 			}
@@ -355,14 +377,14 @@ func TestTheCallAndThePageStartTogether(t *testing.T) {
 			if first := c.join < c.dial; v.Ready == first || (v.State == InMeeting) != first || f.dialled != "bot 弱雞" {
 				t.Fatalf("%+v %q", v, f.dialled)
 			}
-			if _, err := s.Gates(true, SpeakCalled); err != ErrState {
+			if _, err := s.press(true, SpeakCalled); err != ErrState {
 				t.Fatal("opened before the bot was ready", err)
 			}
 			advance(time.Second)
 			if v := s.Current(); v.State != InMeeting || !v.Ready || v.Listen || v.Speak != SpeakOff {
 				t.Fatal(v)
 			}
-			if _, err := s.Gates(true, SpeakCalled); err != nil {
+			if _, err := s.press(true, SpeakCalled); err != nil {
 				t.Fatal(err)
 			}
 			s.Leave()

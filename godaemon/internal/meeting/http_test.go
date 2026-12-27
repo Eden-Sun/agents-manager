@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -47,6 +48,9 @@ func TestMeetingHTTP(t *testing.T) {
 		}
 		do("POST", path+"/briefing", "", 404)
 		do("POST", "/api/bots/other/meeting/prepare", `{"open":true}`, 422)
+		if do("POST", "/api/bots/other/meeting/prepare", `{"open":false}`, 422); f.discarded.Load() != 0 {
+			t.Error("another bot closed the browser")
+		}
 		do("POST", path+"/prepare", `{}`, 400)
 		do("POST", path+"/prepare", `{"open":true,"link":"`+testLink+`"}`, 400)
 		if f.prepared.Load() != 0 {
@@ -84,7 +88,7 @@ func TestMeetingHTTP(t *testing.T) {
 		for _, speak := range []string{"true", "false", `"loud"`, `""`, "null"} {
 			do("POST", "/api/meeting/gates", `{"listen":true,"speak":`+speak+`}`, 400)
 		}
-		if !strings.Contains(do("POST", "/api/meeting/gates", `{"listen":true,"speak":"called"}`, 200), `"speak":"called","name":"弱雞"`) {
+		if !strings.Contains(do("POST", "/api/meeting/gates", fmt.Sprintf(`{"meeting_id":%q,"gate":%d,"listen":true,"speak":"called"}`, s.Current().ID, s.Current().Gate), 200), `"speak":"called","gate":0,"name":"弱雞"`) {
 			t.Fatal("speak and name missing")
 		}
 		do("POST", "/api/meeting/limit", `{"minutes":120}`, 404)

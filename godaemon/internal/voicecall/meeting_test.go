@@ -107,7 +107,7 @@ type introTalk struct {
 	at chan time.Duration
 }
 
-func (i *introTalk) Introduced(_ string, from, to time.Time) { i.at <- to.Sub(from) }
+func (i *introTalk) Introduced(_, _ string, from, to time.Time) { i.at <- to.Sub(from) }
 
 func TestTheNameIsSpokenBeforeTheMeetingIsHeardAndAgainAfterARedial(t *testing.T) {
 	b := newBots()

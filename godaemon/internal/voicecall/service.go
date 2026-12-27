@@ -40,6 +40,8 @@ var (
 	ErrHungUp   = errors.New("voicecall: hung up before the call was started")
 )
 
+const settledAfter = 2
+
 type lastLook struct{}
 
 func HungUp(ctx context.Context) bool {
@@ -158,7 +160,7 @@ func (s *Service) start(ctx context.Context, botID string, slot *MeetingReservat
 	if meeting == nil {
 		c.limit = s.Timing.Limit
 	} else {
-		c.meeting, c.redialling = meeting, true
+		c.meeting, c.redialling, c.deaf, c.asked = meeting, true, true, ctx
 	}
 	c.trace.start = time.Now()
 	c.view.CallID = c.ID
@@ -174,6 +176,9 @@ func (s *Service) start(ctx context.Context, botID string, slot *MeetingReservat
 	}
 	s.mu.Unlock()
 	link := c.attach()
+	if meeting != nil {
+		context.AfterFunc(ctx, func() { c.End(EndHangup, "") })
+	}
 	spawn("voice call", func() { c.run(callCtx) })
 	return c, link, nil
 }
@@ -184,6 +189,9 @@ func (s *Service) Resume(botID, callID string) (*Call, *Link, *Refusal) {
 	s.mu.Unlock()
 	if c == nil || callID == "" || c.ID != callID || c.BotID != botID {
 		return nil, nil, &Refusal{Reason: RefuseGone}
+	}
+	if c.meeting != nil {
+		return nil, nil, &Refusal{Reason: RefuseBusy}
 	}
 	link := c.attach()
 	if link == nil {
@@ -260,7 +268,8 @@ func (s *Service) settleLater() {
 		}
 	}
 	spawn("voice call settle", func() {
-		pressed := false
+		without, seenWithout := 0, false
+		allowed := func() bool { return !seenWithout && waiting() }
 		for until := time.Now().Add(s.Timing.RetryFor); time.Now().Before(until); {
 			time.Sleep(s.Timing.Retry)
 			if !waiting() {
@@ -270,15 +279,18 @@ func (s *Service) settleLater() {
 			bot, err := s.Bots.Bot(ctx, o.BotID)
 			gone, shown := err == nil && (bot.RunID != o.RunID || !bot.Running), false
 			if err == nil && !gone {
-				shown, err = s.pressHangUp(ctx, o.BotID, o.RunID, waiting)
+				shown, err = s.pressHangUp(ctx, o.BotID, o.RunID, allowed)
 			}
 			cancel()
-			if gone || err == nil && !shown && pressed {
+			if without++; err != nil || shown {
+				without = 0
+			}
+			seenWithout = seenWithout || without > 0
+			if gone || without == settledAfter {
 				settled()
 				slog.Info("voice call: a call that was not seen to end is closed now", "bot", o.BotID, "bot_gone", gone)
 				return
 			}
-			pressed = pressed || shown
 		}
 		slog.Warn("voice call: not seen to end within the time; the next call checks again", "bot", o.BotID)
 	})

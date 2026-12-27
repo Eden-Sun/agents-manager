@@ -5,16 +5,14 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
 )
 
 const (
 	keptEntries  = 40
 	neighbours   = 3
 	spinnerSigns = "✻✽✶✳✢·*∗"
-
-	introLeast = 5
-	introExtra = 4
 )
 
 func (c *Call) followScreen(ctx context.Context, heard *heardTalk) {
@@ -41,47 +39,7 @@ func (c *Call) followScreen(ctx context.Context, heard *heardTalk) {
 }
 
 func (c *Call) isIntroLocked(text string) bool {
-	if c.meeting == nil || !time.Now().Before(c.introUntil) {
-		return false
-	}
-	is, whole := introLine(c.meeting.Sentence, text)
-	if whole && len(c.intro) == 0 {
-		c.introUntil = time.Time{}
-	}
-	return is
-}
-
-var introScript = strings.NewReplacer("這", "这", "場", "场", "會", "会", "議", "议", "裡", "里", "裏", "里", "雞", "鸡", "麼", "么", "誰", "谁", "嗎", "吗")
-
-func introLine(sentence, text string) (is, whole bool) {
-	plain := func(s string) []rune {
-		return []rune(strings.Map(func(r rune) rune {
-			if unicode.IsLetter(r) || unicode.IsDigit(r) {
-				return unicode.ToLower(r)
-			}
-			return -1
-		}, introScript.Replace(s)))
-	}
-	want, got := plain(sentence), plain(text)
-	for _, asks := range []string{"什么", "谁", "吗"} {
-		if strings.Contains(string(got), asks) {
-			return false, false
-		}
-	}
-	same := 0
-	for _, k := range align(want, got, func(a, b rune) int {
-		if a == b {
-			return 1
-		}
-		return 0
-	}) {
-		if k >= 0 {
-			same++
-			whole = whole || k >= len(want)/2
-		}
-	}
-	is = same >= introLeast && len(got)-same <= len(want)-same+introExtra
-	return is, is && whole
+	return c.meeting != nil && time.Now().Before(c.introUntil) && introline.Is(c.meeting.Name, text)
 }
 
 type talkRow struct {

@@ -65,6 +65,7 @@ func (f fileReader) Read(ctx context.Context, _ db.Bot, _ db.Run, cur calltalk.C
 }
 
 type rig struct {
+	heard string
 	t     *testing.T
 	store *db.CoreStore
 	root  string
@@ -141,6 +142,9 @@ func (g *rig) append(names ...string) {
 		b, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			g.t.Fatal(err)
+		}
+		if g.heard != "" {
+			b = bytes.ReplaceAll(b, []byte("喂，聽得到嗎？"), []byte(g.heard))
 		}
 		if _, err := f.Write(b); err != nil {
 			g.t.Fatal(err)
@@ -263,6 +267,7 @@ func TestTheTalkOfACallIsOneMarkedBlock(t *testing.T) {
 func TestTheNameSpokenByAGManIsNotTheUsers(t *testing.T) {
 	for _, late := range []bool{false, true} {
 		g := newRig(t, false)
+		g.heard = "在这场会议里，你的名字是若姬。"
 		g.restart(false, 0)
 		if !late {
 			g.append("call-live.jsonl")
@@ -272,8 +277,8 @@ func TestTheNameSpokenByAGManIsNotTheUsers(t *testing.T) {
 			g.until("the live lines", "c1", lines(3))
 		}
 		spoken := at("09:00:03").Add(100 * time.Millisecond)
-		g.rec.Introduced("c1", spoken.Add(-2*time.Second), spoken.Add(500*time.Millisecond))
-		g.rec.Introduced("other", spoken, spoken)
+		g.rec.Introduced("c1", "弱雞", spoken.Add(-2*time.Second), spoken.Add(500*time.Millisecond))
+		g.rec.Introduced("other", "弱雞", spoken, spoken)
 		if late {
 			g.append("call-live.jsonl")
 		}
@@ -291,6 +296,20 @@ func TestTheNameSpokenByAGManIsNotTheUsers(t *testing.T) {
 		}
 		if n != 1 {
 			t.Errorf("%d lines are marked", n)
+		}
+	}
+}
+
+func TestARequestRightAfterTheNameStaysTheUsers(t *testing.T) {
+	g := newRig(t, false)
+	g.restart(false, 0)
+	g.append("call-live.jsonl")
+	g.rec.Started(context.Background(), "b1", "r1", "c1", at("09:00:02"))
+	spoken := at("09:00:03").Add(100 * time.Millisecond)
+	g.rec.Introduced("c1", "弱雞", spoken.Add(-2*time.Second), spoken.Add(500*time.Millisecond))
+	for _, l := range g.until("the live lines", "c1", lines(3)).Lines {
+		if l.Who == calltalk.WhoAGM {
+			t.Errorf("%q is marked as the introduction", l.Text)
 		}
 	}
 }

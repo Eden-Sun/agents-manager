@@ -17,7 +17,7 @@ func TestTheMeetingGoesOnWhileTheBotIsDialledAgain(t *testing.T) {
 			f.captions <- Caption{Who: "user", Text: "hello"}
 			switch gates {
 			case "open":
-				if _, err := s.Gates(true, SpeakCalled); err != nil {
+				if _, err := s.press(true, SpeakCalled); err != nil {
 					t.Fatal(err)
 				}
 			case "alone":

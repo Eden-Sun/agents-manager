@@ -27,7 +27,7 @@ func TestAPageEventDuringAPressKeepsTheChosenMode(t *testing.T) {
 		<-reading
 		pressed := make(chan error, 1)
 		go func() {
-			_, err := s.Gates(true, mode)
+			_, err := s.press(true, mode)
 			pressed <- err
 		}()
 		select {

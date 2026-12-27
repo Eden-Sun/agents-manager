@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
 )
 
 const (
@@ -12,13 +14,12 @@ const (
 	WhoUser   = "user"
 	WhoClaude = "claude"
 
-	introLead  = 400 * time.Millisecond
-	introHeard = 15 * time.Second
+	introLead = 400 * time.Millisecond
 )
 
 type MeetingCall struct {
-	Intro    func() [][]byte
-	Sentence string
+	Name  string
+	Intro func() [][]byte
 }
 
 type Said struct {
@@ -28,7 +29,7 @@ type Said struct {
 }
 
 type Introducer interface {
-	Introduced(callID string, from, to time.Time)
+	Introduced(callID, name string, from, to time.Time)
 }
 
 type MeetingReservation struct {
@@ -59,6 +60,15 @@ func (r *MeetingReservation) Release() {
 	}
 }
 
+func (c *Call) Listen(on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deaf = !on
+	if c.deaf {
+		c.mic.clear()
+	}
+}
+
 func (c *Call) introduce(ctx context.Context, dev Device) (ending, bool) {
 	var frames [][]byte
 	if c.meeting.Intro != nil {
@@ -70,7 +80,7 @@ func (c *Call) introduce(ctx context.Context, dev Device) (ending, bool) {
 		}
 		from := time.Now()
 		c.mu.Lock()
-		c.intro, c.introUntil = slices.Clone(frames), from.Add(time.Duration(len(frames))*frameTime+introHeard)
+		c.intro, c.introUntil = slices.Clone(frames), from.Add(time.Duration(len(frames))*frameTime+introline.Late)
 		c.mu.Unlock()
 		for playing := true; playing; {
 			if end, stop := c.pause(ctx, dev, frameTime); stop {
@@ -82,10 +92,10 @@ func (c *Call) introduce(ctx context.Context, dev Device) (ending, bool) {
 		}
 		now := time.Now()
 		c.mu.Lock()
-		c.introUntil = now.Add(introHeard)
+		c.introUntil = now.Add(introline.Late)
 		c.mu.Unlock()
 		if t, ok := c.s.Talk.(Introducer); ok {
-			t.Introduced(c.ID, from, now)
+			t.Introduced(c.ID, c.meeting.Name, from, now)
 		}
 	}
 	c.trace.mark(stepIntroduced)

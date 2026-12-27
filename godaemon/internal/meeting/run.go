@@ -3,6 +3,7 @@ package meeting
 import (
 	"context"
 	"log/slog"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -10,7 +11,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
-const captionsKept = time.Hour
+const (
+	captionsKept = time.Hour
+	wordsLate    = 5 * time.Second
+)
 
 func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservation) {
 	var workers sync.WaitGroup
@@ -46,7 +50,7 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 			}
 			call, dialled = got, time.Since(began)
 			workers.Go(func() { guarded(func() { s.end(r, got) }) })
-			s.ready(r)
+			s.ready(r, got)
 		})
 		attempts.Go(func() {
 			defer s.failOnPanic(r)
@@ -92,11 +96,12 @@ func (s *Service) failOnPanic(r *session) {
 	}
 }
 
-func (s *Service) ready(r *session) {
+func (s *Service) ready(r *session, call Call) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.ctx.Err() == nil {
-		r.view.Ready = true
+		r.view.Ready, r.call = true, call
+		call.Listen(r.view.Listen)
 		s.publish(r)
 	}
 }
@@ -128,28 +133,37 @@ func (s *Service) syncPage(r *session) bool {
 	if r.ctx.Err() != nil {
 		return false
 	}
-	s.applyPage(r, s.cfg.Joiner.State(), "")
+	s.applyPage(r, s.cfg.Joiner.State(), nil)
 	return r.ctx.Err() == nil
 }
 
-func (s *Service) applyPage(r *session, p PageState, mode string) Meeting {
+func (s *Service) applyPage(r *session, p PageState, want *Press) Meeting {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.ctx.Err() != nil {
 		return r.view
 	}
-	v := &r.view
-	if p.Participants != 2 {
+	v, before := &r.view, r.view
+	if p.Participants != 2 || !p.AloneUntil.IsZero() {
 		p.Listen, p.Speak = false, false
 	}
-	if v.Listen != p.Listen {
-		r.epoch++
+	listen, mode := v.Listen, v.Speak
+	if want != nil {
+		listen, mode = want.Listen, want.Speak
 	}
-	if mode == "" {
-		mode = v.Speak
+	left := p.Participants != 2 && v.Participants != nil && *v.Participants == 2
+	if left || listen && !p.Listen || mode != SpeakOff && !p.Speak {
+		v.Gate++
 	}
 	if !p.Speak {
 		mode = SpeakOff
+	}
+	if v.Listen != p.Listen {
+		r.epoch++
+		r.hear(p.Listen)
+	}
+	if p.Participants != 2 || v.AloneUntil != nil {
+		r.heardTo = time.Time{}
 	}
 	v.Listen, v.Speak = p.Listen, mode
 	r.voice.set(mode, time.Now())
@@ -168,42 +182,93 @@ func (s *Service) applyPage(r *session, p PageState, mode string) Meeting {
 		v.JoinedAt = &now
 	}
 	v.State = InMeeting
-	s.publish(r)
+	if want != nil || !reflect.DeepEqual(before, *v) {
+		s.publish(r)
+	}
 	return *v
 }
 
-func (s *Service) Gates(listen bool, speak string) (Meeting, error) {
-	if speak != SpeakOff && speak != SpeakCalled && speak != SpeakFree {
+type Press struct {
+	Meeting string
+	Gate    uint64
+	Listen  bool
+	Speak   string
+}
+
+func (p Press) closes() bool { return !p.Listen && p.Speak == SpeakOff }
+
+func (p Press) onlyClosing(v Meeting) Press {
+	p.Listen = p.Listen && v.Listen
+	if p.Speak == SpeakFree || v.Speak == SpeakOff {
+		p.Speak = v.Speak
+	}
+	return p
+}
+
+func (s *Service) Gates(asked Press) (Meeting, error) {
+	if asked.Speak != SpeakOff && asked.Speak != SpeakCalled && asked.Speak != SpeakFree {
 		return Meeting{}, ErrInvalid
 	}
 	s.mu.Lock()
 	r := s.current
-	if r == nil || r.view.State != InMeeting || !r.view.Ready {
+	if r == nil || r.ctx.Err() != nil {
 		s.mu.Unlock()
 		return Meeting{}, ErrState
 	}
+	v := r.view
 	s.mu.Unlock()
+	if v.State != InMeeting || !v.Ready {
+		if asked.closes() {
+			return v, nil
+		}
+		return Meeting{}, ErrState
+	}
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
-	if r.ctx.Err() != nil {
-		return Meeting{}, ErrState
-	}
 	j := s.cfg.Joiner
-	if p := j.State(); !p.AloneUntil.IsZero() || (listen || speak != SpeakOff) && p.Participants != 2 {
-		s.applyPage(r, p, SpeakOff)
+	v = s.applyPage(r, j.State(), nil)
+	press := asked
+	if asked.Meeting != v.ID || asked.Gate != v.Gate {
+		press = asked.onlyClosing(v)
+	}
+	if r.ctx.Err() != nil || !press.closes() && (v.AloneUntil != nil || v.Participants == nil || *v.Participants != 2) {
 		return Meeting{}, ErrState
 	}
-	if speak == SpeakOff {
-		s.mu.Lock()
+	s.mu.Lock()
+	if press.Speak == SpeakOff {
 		r.voice.set(SpeakOff, time.Now())
-		s.mu.Unlock()
 	}
-	ok := bounded(r.ctx, time.Second, func(ctx context.Context) error { return j.SetGates(ctx, listen, speak != SpeakOff) })
-	v := s.applyPage(r, j.State(), speak)
-	if !ok || r.ctx.Err() != nil || v.Listen != listen || v.Speak != speak {
+	if !press.Listen {
+		r.hear(false)
+	}
+	s.mu.Unlock()
+	ok := bounded(r.ctx, time.Second, func(ctx context.Context) error { return j.SetGates(ctx, press.Listen, press.Speak != SpeakOff) })
+	v = s.applyPage(r, j.State(), &press)
+	if !ok || r.ctx.Err() != nil || v.Listen != press.Listen || v.Speak != press.Speak {
 		return Meeting{}, ErrState
+	}
+	if press != asked {
+		return v, ErrChanged
 	}
 	return v, nil
+}
+
+func (r *session) hear(on bool) {
+	if r.view.Listen && !on {
+		r.heardTo = time.Now().Add(wordsLate)
+	}
+	if r.call != nil {
+		r.call.Listen(on)
+	}
+}
+
+func (r *session) hears(now time.Time) bool {
+	v := &r.view
+	if v.State != InMeeting || v.Reconnecting || v.AloneUntil != nil || v.Participants != nil && *v.Participants < 2 {
+		r.heardTo = time.Time{}
+		return false
+	}
+	return v.Listen || now.Before(r.heardTo)
 }
 
 func (s *Service) pipe(r *session, from, to Audio) {
@@ -260,6 +325,7 @@ func (s *Service) redials(r *session, call Call) {
 			s.mu.Lock()
 			if r.ctx.Err() == nil {
 				r.voice.restart(time.Now())
+				r.heardTo = time.Time{}
 				if r.view.Reconnecting != on {
 					r.view.Reconnecting = on
 					s.publish(r)
@@ -313,6 +379,9 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 				s.tellJudged(r, false)
 			}
 		})
+		return
+	}
+	if !r.hears(now) {
 		return
 	}
 	r.voice.user(said, now)

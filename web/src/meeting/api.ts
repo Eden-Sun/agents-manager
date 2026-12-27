@@ -6,7 +6,7 @@ export interface MeetingApiClient {
   prepare: (botId: string, open: boolean) => Promise<void>
   join: (botId: string, input: JoinMeetingInput) => Promise<Meeting | null>
   get: () => Promise<Meeting | null>
-  setGates: (listen: boolean, speak: MeetingSpeakMode) => Promise<Meeting | null>
+  setGates: (listen: boolean, speak: MeetingSpeakMode, seen: Pick<Meeting, 'id' | 'gate'>) => Promise<Meeting | null>
   leave: () => Promise<Meeting | null>
   captions: (after: number) => Promise<MeetingCaption[]>
 }
@@ -42,8 +42,8 @@ const httpMeetingClient: MeetingApiClient = {
     const res = await rawTransport.request('GET', '/meeting')
     return extractMeeting(res)
   },
-  async setGates(listen, speak) {
-    const res = await rawTransport.request('POST', '/meeting/gates', { listen, speak })
+  async setGates(listen, speak, seen) {
+    const res = await rawTransport.request('POST', '/meeting/gates', { meeting_id: seen.id, gate: seen.gate ?? 0, listen, speak })
     return extractMeeting(res)
   },
   async leave() {

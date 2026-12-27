@@ -1,6 +1,7 @@
 package meeting
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,7 +12,7 @@ import (
 
 func leftAlone(t *testing.T, s *Service, f *fake) time.Time {
 	t.Helper()
-	if _, err := s.Gates(true, SpeakFree); err != nil {
+	if _, err := s.press(true, SpeakFree); err != nil {
 		t.Fatal(err)
 	}
 	f.alone = time.Now().Add(10 * time.Minute)
@@ -30,10 +31,11 @@ func TestAloneKeepsTheMeetingWithClosedGates(t *testing.T) {
 		until := leftAlone(t, s, f)
 		mux := http.NewServeMux()
 		mux.Handle("POST /api/meeting/gates", s)
-		for _, body := range []string{`{"listen":true,"speak":"off"}`, `{"listen":false,"speak":"called"}`, `{"listen":false,"speak":"off"}`} {
+		v := s.Current()
+		for wants, code := range map[string]int{`"listen":true,"speak":"off"}`: 409, `"listen":false,"speak":"called"}`: 409, `"listen":false,"speak":"off"}`: 200} {
 			w := httptest.NewRecorder()
-			mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/meeting/gates", strings.NewReader(body)))
-			if w.Code != 409 || !strings.Contains(w.Body.String(), `"meeting_state"`) || f.gates != [2]bool{} {
+			mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/meeting/gates", strings.NewReader(fmt.Sprintf(`{"meeting_id":%q,"gate":%d,%s`, v.ID, v.Gate, wants))))
+			if w.Code != code || code == 409 != strings.Contains(w.Body.String(), `"meeting_state"`) || f.gates != [2]bool{} {
 				t.Fatal(w.Code, w.Body)
 			}
 		}
@@ -78,7 +80,7 @@ func TestAnEmptyMeetingIsJoinedAndWaits(t *testing.T) {
 			if v.State != InMeeting || *v.Participants != 1 || v.AloneUntil == nil || !v.AloneUntil.Equal(f.alone) || v.JoinedAt == nil || v.Met || v.Listen || v.Speak != SpeakOff {
 				t.Fatal(v)
 			}
-			if _, err := s.Gates(true, SpeakCalled); err != ErrState {
+			if _, err := s.press(true, SpeakCalled); err != ErrState {
 				t.Fatal(err)
 			}
 			want := "nobody_came"
@@ -105,10 +107,9 @@ func TestAnEmptyMeetingIsJoinedAndWaits(t *testing.T) {
 
 func TestLeavingWhileAlone(t *testing.T) {
 	for want, end := range map[string]func(*Service, *fake){
-		"left_by_user":  func(s *Service, _ *fake) { _, _ = s.Leave() },
-		"left_by_voice": func(_ *Service, f *fake) { f.captions <- Caption{Who: "user", Text: "請離開"} },
-		"other_joined":  func(_ *Service, f *fake) { f.alone = time.Time{}; f.update(3); f.done <- codedError{"other_joined"} },
-		"watchdog":      func(_ *Service, f *fake) { f.done <- codedError{"watchdog"} },
+		"left_by_user": func(s *Service, _ *fake) { _, _ = s.Leave() },
+		"other_joined": func(_ *Service, f *fake) { f.alone = time.Time{}; f.update(3); f.done <- codedError{"other_joined"} },
+		"watchdog":     func(_ *Service, f *fake) { f.done <- codedError{"watchdog"} },
 		"count_unreadable": func(_ *Service, f *fake) {
 			f.alone = time.Time{}
 			f.update(-1)

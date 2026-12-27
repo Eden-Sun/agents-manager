@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/intro"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
@@ -39,12 +38,11 @@ func (p EnginePhone) Dial(ctx context.Context, slot *voicecall.MeetingReservatio
 	if p.Intro != nil {
 		spoken = func() [][]byte { return p.Intro(name) }
 	}
-	call, link, no := slot.Start(ctx, botID, voicecall.MeetingCall{Intro: spoken, Sentence: intro.Sentence(name)})
+	call, link, no := slot.Start(ctx, botID, voicecall.MeetingCall{Name: name, Intro: spoken})
 	if no != nil {
 		return nil, coded{no.Reason}
 	}
 	c := &engineCall{call: call, link: link, captions: make(chan Caption, captionRoom), redials: make(chan bool, 1), done: make(chan error, 1)}
-	context.AfterFunc(ctx, func() { call.End(voicecall.EndHangup, "") })
 	ready := make(chan struct{})
 	go c.watch(ready)
 	select {
@@ -125,6 +123,7 @@ func (c *engineCall) WriteFrame(ctx context.Context, src *Frame) error {
 	return nil
 }
 
+func (c *engineCall) Listen(on bool)           { c.call.Listen(on) }
 func (c *engineCall) Captions() <-chan Caption { return c.captions }
 func (c *engineCall) Redials() <-chan bool     { return c.redials }
 func (c *engineCall) Done() <-chan error       { return c.done }

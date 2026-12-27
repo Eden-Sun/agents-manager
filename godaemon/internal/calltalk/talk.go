@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
 )
 
 const (
@@ -24,7 +25,6 @@ const (
 	maxLineRunes = 4000
 	maxLines     = 3000
 	edge         = time.Second
-	introLate    = 2 * time.Second
 	isoMillis    = "2006-01-02T15:04:05.000Z"
 )
 
@@ -148,13 +148,16 @@ func (r *Record) add(lines []Line, until time.Time, skew time.Duration) bool {
 	return true
 }
 
-type span struct{ from, to time.Time }
+type span struct {
+	name     string
+	from, to time.Time
+}
 
 func (r *Record) markIntros(intros []span) (changed bool) {
 	for _, i := range intros {
 		for n, l := range r.Lines {
 			at, ok := parseTime(l.At)
-			if !ok || l.Who == WhoClaude || at.Before(i.from.Add(-edge)) || at.After(i.to.Add(introLate)) {
+			if !ok || l.Who == WhoClaude || at.Before(i.from.Add(-edge)) || at.After(i.to.Add(introline.Late)) || !introline.Is(i.name, l.Text) {
 				continue
 			}
 			changed = changed || l.Who != WhoAGM

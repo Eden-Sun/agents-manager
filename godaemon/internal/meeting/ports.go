@@ -31,6 +31,7 @@ type Phone interface {
 
 type Call interface {
 	Audio
+	Listen(on bool)
 	Captions() <-chan Caption
 	Redials() <-chan bool
 	Steps() []any

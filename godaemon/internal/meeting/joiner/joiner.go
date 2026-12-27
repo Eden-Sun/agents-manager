@@ -201,6 +201,10 @@ func (j *Joiner) prepare(ctx context.Context, ttl time.Duration) error {
 	if err != nil {
 		return err
 	}
+	if ctx.Err() != nil {
+		s.Leave()
+		return failure(CodeCancelled, "")
+	}
 	j.warm = s
 	j.expiry = time.AfterFunc(ttl, func() { j.discard(s) })
 	return nil

@@ -97,6 +97,7 @@ func (r *redialRig) until(what string, ok func() bool) {
 func TestAMeetingsCallIsDialledAgainAfterEverySilentEnd(t *testing.T) {
 	r := newRedialRig(t)
 	dev := r.a.dev
+	r.c.Listen(true)
 	for n := range 2 {
 		r.silence(func(b *fakeBots) { b.line = "… Call · connecting…" })
 		r.waitNotice()

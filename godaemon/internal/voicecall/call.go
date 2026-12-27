@@ -85,6 +85,8 @@ type Call struct {
 	rate        limiter
 	limit       time.Duration
 	redialling  bool
+	deaf        bool
+	asked       context.Context
 	meeting     *MeetingCall
 	intro       [][]byte
 	introUntil  time.Time
@@ -151,7 +153,7 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 		slog.Warn("voice call: bad audio", "call", c.ID, "bot", c.BotID, "cause", "too_many_frames")
 		return false
 	}
-	if !c.phoneMuted && !c.redialling {
+	if !c.phoneMuted && !c.redialling && !c.deaf {
 		c.mic.push(frame)
 	}
 	return true
@@ -663,6 +665,9 @@ func (c *Call) pause(ctx context.Context, dev Device, wait time.Duration) (endin
 }
 
 func (c *Call) stopped(ctx context.Context, dev Device) (ending, bool) {
+	if c.asked != nil && c.asked.Err() != nil {
+		return ending{reason: EndHangup}, true
+	}
 	select {
 	case <-ctx.Done():
 		return ending{reason: EndDaemon}, true

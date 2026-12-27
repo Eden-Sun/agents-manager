@@ -382,7 +382,7 @@ func TestTheServiceJudgesClaudesSound(t *testing.T) {
 			}
 			return heard
 		}
-		if _, err := s.Gates(true, SpeakCalled); err != nil || f.gates != [2]bool{true, true} {
+		if _, err := s.press(true, SpeakCalled); err != nil || f.gates != [2]bool{true, true} {
 			t.Fatal(err)
 		}
 		f.captions <- Caption{Who: "user", Text: "先看這裡"}
@@ -405,7 +405,7 @@ func TestTheServiceJudgesClaudesSound(t *testing.T) {
 		}
 		f.captions <- Caption{Who: "user", Text: "弱雞"}
 		say(3, 10)
-		if _, err := s.Gates(true, SpeakOff); err != nil || say(3, 10) != 0 {
+		if _, err := s.press(true, SpeakOff); err != nil || say(3, 10) != 0 {
 			t.Fatal("off did not stop the sound", err)
 		}
 		f.captions <- Caption{Who: "claude", Text: "cut"}
@@ -413,7 +413,7 @@ func TestTheServiceJudgesClaudesSound(t *testing.T) {
 		if got := s.Captions(0); got[len(got)-1].Text != "cut" || got[len(got)-1].Unheard {
 			t.Fatal(got)
 		}
-		if _, err := s.Gates(true, SpeakCalled); err != nil {
+		if _, err := s.press(true, SpeakCalled); err != nil {
 			t.Fatal(err)
 		}
 		f.captions <- Caption{Who: "user", Text: "弱雞"}

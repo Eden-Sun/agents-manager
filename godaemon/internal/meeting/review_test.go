@@ -18,6 +18,7 @@ func TestAShortPasswordHidesOnlyItself(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
+		listening(t, s)
 		for _, text := range []string{"room 20261", "密碼是2026喔", testLink} {
 			f.captions <- Caption{Who: "user", Text: text}
 		}
@@ -94,6 +95,7 @@ func TestAPasswordThatIsACommandStillWorksAsOne(t *testing.T) {
 				t.Fatal(err)
 			}
 			synctest.Wait()
+			listening(t, s)
 			f.captions <- Caption{Who: "user", Text: said[0]}
 			synctest.Wait()
 			if v, got := s.Current(), s.Captions(0); v.EndReason != "left_by_voice" || len(got) != 1 || got[0].Text != said[1] {
@@ -105,7 +107,7 @@ func TestAPasswordThatIsACommandStillWorksAsOne(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		if _, err := s.Gates(true, SpeakCalled); err != nil {
+		if _, err := s.press(true, SpeakCalled); err != nil {
 			t.Fatal(err)
 		}
 		f.captions <- Caption{Who: "user", Text: defaultName + "，你好"}

@@ -47,20 +47,18 @@ func TestADaemonThatDiedInAMeetingCleansUpAndOffersMeetingsAgain(t *testing.T) {
 	l := newCallLab(t)
 	t.Cleanup(func() { meetingapi.Configure(nil) })
 	host, dir := l.lab.HostCfg().Name, l.c.meetings.dir
-	id := "meeting-guest:GONE"
-	guestDir, callDir := l.file(".config/agents-manager/meeting-guest/g.AAAAAAAA"), l.file(".config/agents-manager/voice-call/call.AAAAAAAA")
-	leave(t, filepath.Join(guestDir, "mcp.json"), "{}")
+	id := "GONE"
+	callDir := l.file(".config/agents-manager/voice-call/call.AAAAAAAA")
 	leave(t, filepath.Join(callDir, "x"), "")
 	l.put("helper", "#!/bin/sh\necho \"$1\" >> '"+l.file("restored")+"'\n")
 	left := []string{
 		leave(t, filepath.Join(dir, "meeting.host"), host),
 		leave(t, filepath.Join(dir, "meeting.wishes"), "{}"),
 		leave(t, filepath.Join(dir, "meeting.active"), db.NewULID()+"\n"+host),
-		leave(t, filepath.Join(l.mac.Dir, "meeting-guest.json"), map[string]any{"host": host, "dir": guestDir}),
 		leave(t, filepath.Join(l.mac.Dir, "mac-call.json"), map[string]any{
 			"owner": voicecall.Owner{BotID: id, RunID: "r"}, "host": host, "helper": l.file("helper"), "dir": callDir,
 		}),
-		guestDir, callDir,
+		callDir,
 	}
 	began := time.Now()
 	l.begin()

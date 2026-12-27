@@ -59,6 +59,7 @@ const dict: Dict = {
   '有人在這台 Mac 上換了預設麥克風，{name} 已離開會議。': 'Someone changed the default microphone on this Mac, so {name} left the meeting.',
   '與這台 Mac 的聲音連線中斷，{name} 已離開會議。': 'The audio connection to this Mac was lost, so {name} left the meeting.',
   '這顆 Bot 目前不支援加入會議。': 'This bot does not support joining meetings.',
+  '會議的情況剛剛變了，這次沒有打開任何開關。請看現在的狀態再按一次。': 'The meeting has just changed, so nothing was turned on. Check the present state and press again.',
   '會議狀態已變更，請重新整理後再試。': 'The meeting state changed. Refresh and try again.',
   '上一場會議仍在清理中，請稍候再試。': 'The previous meeting is still cleaning up. Please try again shortly.',
   '會議功能目前無法使用，請稍後再試。': 'Meetings are currently unavailable. Please try again later.',

@@ -27,6 +27,7 @@ func (g *phone) Dial(context.Context, *voicecall.MeetingReservation, string, str
 	g.tick = time.NewTicker(20 * time.Millisecond)
 	return g, nil
 }
+func (g *phone) Listen(bool)                      {}
 func (g *phone) Redials() <-chan bool             { return nil }
 func (g *phone) Captions() <-chan meeting.Caption { return g.caps }
 func (g *phone) Steps() []any                     { return nil }
@@ -73,6 +74,11 @@ func run(t *testing.T, r *room, password string) (*meeting.Service, *phone, *Joi
 	return s, g, j
 }
 
+func openAll(s *meeting.Service) (meeting.Meeting, error) {
+	v := s.Current()
+	return s.Gates(meeting.Press{Meeting: v.ID, Gate: v.Gate, Listen: true, Speak: meeting.SpeakFree})
+}
+
 func over(s *meeting.Service) bool {
 	st := s.Current().State
 	return st == meeting.Ended || st == meeting.Failed
@@ -90,7 +96,7 @@ func TestTheServiceDrivesTheRealJoiner(t *testing.T) {
 	if h := g.take(); len(h) < 45 || len(h) > 55 || !silent(h) {
 		t.Errorf("closed: %d frames, silent %v", len(h), silent(h))
 	}
-	if _, err := s.Gates(true, meeting.SpeakFree); err != nil {
+	if _, err := openAll(s); err != nil {
 		t.Fatal(err)
 	}
 	g.caps <- meeting.Caption{Who: "user", Text: "hello"}
@@ -107,7 +113,7 @@ func TestTheServiceDrivesTheRealJoiner(t *testing.T) {
 	if v := s.Current(); v.State != meeting.InMeeting || v.Listen || v.Speak != meeting.SpeakOff || *v.Participants != 2 {
 		t.Errorf("after a short miscount: %+v", v)
 	}
-	if _, err := s.Gates(true, meeting.SpeakFree); err != nil {
+	if _, err := openAll(s); err != nil {
 		t.Fatal(err)
 	}
 	r.send("meet", map[string]any{"people": 3})

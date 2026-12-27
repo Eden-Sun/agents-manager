@@ -19,7 +19,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/leftover"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -144,10 +143,6 @@ func (m *macHosts) session(ctx context.Context, host string) (ports.HostFence, p
 }
 
 func (m *macHosts) OpenPane(ctx context.Context, host string) (workspace, pane string, err error) {
-	return m.openHidden(ctx, host, callMacLabel)
-}
-
-func (m *macHosts) openHidden(ctx context.Context, host, label string) (workspace, pane string, err error) {
 	fence, session, err := m.session(ctx, host)
 	if err != nil {
 		return "", "", err
@@ -163,7 +158,7 @@ func (m *macHosts) openHidden(ctx context.Context, host, label string) (workspac
 	if err != nil {
 		return "", "", err
 	}
-	ws, p, err := m.c.rt.HerdrPort.WorkspaceCreate(ctx, fence, session, home, label, nil)
+	ws, p, err := m.c.rt.HerdrPort.WorkspaceCreate(ctx, fence, session, home, callMacLabel, nil)
 	if err != nil {
 		return "", "", err
 	}
@@ -192,10 +187,6 @@ func (m *macHosts) Type(ctx context.Context, host, pane, line string) error {
 }
 
 func (m *macHosts) ClosePane(ctx context.Context, host, workspace string) error {
-	return m.closeHidden(ctx, host, workspace, callMacLabel)
-}
-
-func (m *macHosts) closeHidden(ctx context.Context, host, workspace, label string) error {
 	fence, session, err := m.session(ctx, host)
 	if err != nil {
 		return err
@@ -204,7 +195,7 @@ func (m *macHosts) closeHidden(ctx context.Context, host, workspace, label strin
 	if err != nil {
 		return err
 	}
-	switch ours, open := hiddenWorkspace(list, workspace, label); {
+	switch ours, open := callWorkspace(list, workspace); {
 	case open && !ours:
 		slog.Warn("voice call: the recorded hidden workspace now belongs to something else and is left alone", "host", host, "workspace", workspace)
 	case open:
@@ -217,19 +208,11 @@ func (m *macHosts) closeHidden(ctx context.Context, host, workspace, label strin
 }
 
 func callWorkspace(list []ports.HerdrWorkspaceInfo, id string) (ours, open bool) {
-	return hiddenWorkspace(list, id, callMacLabel)
-}
-
-func hiddenWorkspace(list []ports.HerdrWorkspaceInfo, id, label string) (ours, open bool) {
 	i := slices.IndexFunc(list, func(w ports.HerdrWorkspaceInfo) bool { return w.ID == id })
-	return i >= 0 && list[i].Label == label, i >= 0
+	return i >= 0 && list[i].Label == callMacLabel, i >= 0
 }
 
 func (m *macHosts) SweepPanes(ctx context.Context, host string) error {
-	return m.sweepHidden(ctx, host, callMacLabel)
-}
-
-func (m *macHosts) sweepHidden(ctx context.Context, host, label string) error {
 	fence, session, err := m.session(ctx, host)
 	if err != nil {
 		return err
@@ -239,10 +222,10 @@ func (m *macHosts) sweepHidden(ctx context.Context, host, label string) error {
 		return err
 	}
 	for _, w := range list {
-		if w.Label != label {
+		if w.Label != callMacLabel {
 			continue
 		}
-		slog.Info("voice call: closing a hidden workspace left on the Mac", "host", host, "label", label, "workspace", w.ID)
+		slog.Info("voice call: closing a hidden workspace left on the Mac", "host", host, "workspace", w.ID)
 		if cerr := m.c.rt.HerdrPort.WorkspaceClose(ctx, fence, session, w.ID); cerr != nil {
 			err = errors.Join(err, cerr)
 			continue
@@ -498,7 +481,6 @@ func (c *core) watchCallMacs(ctx context.Context, hosts *macHosts, mac *voicecal
 	hosts.sweepTunnels()
 	for ctx.Err() == nil {
 		mac.Recover(ctx)
-		c.oldGuest(hosts).Remove(ctx)
 		for _, host := range hosts.learn(ctx) {
 			ids, err := events.Store{S: c.store}.LiveBotsOnHost(ctx, host)
 			if err != nil {
@@ -515,20 +497,6 @@ func (c *core) watchCallMacs(ctx context.Context, hosts *macHosts, mac *voicecal
 		case <-t.C:
 		}
 	}
-}
-
-type oldGuests struct{ *macHosts }
-
-func (h oldGuests) CloseGuestPane(ctx context.Context, host, workspace string) error {
-	return h.closeHidden(ctx, host, workspace, leftover.Label)
-}
-
-func (h oldGuests) SweepGuestPanes(ctx context.Context, host string) error {
-	return h.sweepHidden(ctx, host, leftover.Label)
-}
-
-func (c *core) oldGuest(hosts *macHosts) leftover.Guest {
-	return leftover.Guest{Dir: c.meetings.mac.Dir, Host: oldGuests{hosts}}
 }
 
 func spawnLegacyRestore(ctx context.Context, l *voicecall.Legacy) {
