@@ -588,6 +588,11 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 	if err != nil {
 		return Typing{}, err
 	}
+	if agy {
+		if dialog, open := agyscreen.BlockingDialog(seen); open && dialog == agyscreen.Resume {
+			return done(unproven("screen_changed_after_typing")), nil
+		}
+	}
 	inserting := agy && s.AgyState.IsInserting(run.ID)
 	_, overlay := agyEscOverlay(seen)
 	if inserting && (overlay || agyscreen.FeedbackSurveyOpen(seen)) {

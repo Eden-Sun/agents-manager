@@ -19,6 +19,7 @@ const (
 	Trust
 	Permission
 	SettingsError
+	Resume
 )
 
 func (d Dialog) Reason() string {
@@ -40,6 +41,8 @@ func (d Dialog) Label() string {
 		return "agy 在問「要不要信任這個專案資料夾」：到「終端」分頁回答（AG Man 沒能預先信任）"
 	case Permission:
 		return "agy 等待工具權限確認：到「終端」分頁回答"
+	case Resume:
+		return "agy 的 /resume 選單開著：到「終端」分頁關閉後再送"
 	case SettingsError:
 		return "agy 的 settings.json 有錯誤（設定錯誤頁）：到「終端」分頁自行修正（AG Man 不代按覆寫或略過）"
 	}
@@ -114,10 +117,20 @@ func (r dialogRows) find() (int, Dialog, bool) {
 
 func BlockingDialog(screen string) (Dialog, bool) {
 	var tail []string
+	resume := false
 	for _, l := range composer.Lines(screen) {
 		if strings.TrimSpace(l) != "" {
+			row := feedbackNorm(l)
+			if strings.HasPrefix(row, "type to search conversations...") || strings.HasSuffix(row, "(type title:<query> to filter by title)") || row == "no conversations matched." {
+				resume = true
+			} else if isComposerRow(l) {
+				resume = false
+			}
 			tail = append(tail, l)
 		}
+	}
+	if resume {
+		return Resume, true
 	}
 	tail = tail[max(len(tail)-dialogTailLines, 0):]
 	rows := make(dialogRows, len(tail))
