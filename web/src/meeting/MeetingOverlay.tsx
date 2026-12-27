@@ -41,6 +41,7 @@ export function MeetingOverlay() {
   const inJoinForm = useMeetingStore((s) => s.inJoinForm)
   const setupBotId = useMeetingStore((s) => s.setupBotId)
   const setupBotName = useMeetingStore((s) => s.setupBotName)
+  const hasMet = useMeetingStore((s) => s.hasMet)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
   const busy = useMeetingStore((s) => s.busy)
   const bots = useStore((s) => s.bots)
@@ -48,10 +49,16 @@ export function MeetingOverlay() {
   const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
   useDialogFocus(sheetOpen, sheetRef, {
-    initialFocus: () =>
-      sheetRef.current?.querySelector<HTMLElement>(
-        '[data-k="meeting-minimize"], [data-k="meeting-later"], [data-k="meeting-close-done"], [data-k="meeting-dismiss"], input[name="meeting-link"]',
-      ) ?? null,
+    initialFocus: () => {
+      const linkInput = sheetRef.current?.querySelector<HTMLInputElement>('input[name="meeting-link"]')
+      const pwInput = sheetRef.current?.querySelector<HTMLInputElement>('input[name="meeting-password"]')
+      if (linkInput && pwInput && linkInput.value.trim()) return pwInput
+      return (
+        sheetRef.current?.querySelector<HTMLElement>(
+          '[data-k="meeting-minimize"], [data-k="meeting-later"], [data-k="meeting-close-done"], [data-k="meeting-dismiss"], input[name="meeting-link"]',
+        ) ?? null
+      )
+    },
   })
   const [now, setNow] = useState(() => Date.now())
 
@@ -101,6 +108,8 @@ export function MeetingOverlay() {
 
   const aloneClock = live && meeting ? formatAloneCountdown(meeting.alone_until, now) : null
   const alone = Boolean(aloneClock)
+  const met = meeting?.met === true || hasMet
+  const barGatesLocked = !meeting || meeting.state !== 'in_meeting' || alone || (meeting.participants !== null && meeting.participants !== 2)
   const joinedAtMs = live && meeting?.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const assistantName = meetingAssistantName(meeting)
@@ -149,7 +158,11 @@ export function MeetingOverlay() {
             <span className="vc-bar-dot" aria-hidden="true">●</span>
             <span className="vc-bar-name">{resolvedBotName}</span>
             <span className="vc-bar-state" data-k="meeting-bar-state">
-              {alone && aloneClock ? t('只剩 Claude · {clock}', { clock: aloneClock }) : meetingStateLabel(meeting.state, meeting.participants, t)}
+              {alone && aloneClock
+                ? met
+                  ? t('只剩 Claude · {clock}', { clock: aloneClock })
+                  : t('等你加入 · {clock}', { clock: aloneClock })
+                : meetingStateLabel(meeting.state, meeting.participants, t)}
             </span>
             {!alone && elapsed ? <span className="vc-bar-clock">{elapsed}</span> : null}
           </button>
@@ -160,7 +173,7 @@ export function MeetingOverlay() {
               data-k="meeting-bar-listen"
               aria-pressed={meeting.listen}
               aria-label={meeting.listen ? t('聽取會議：已開啟') : t('聽取會議：已關閉')}
-              disabled={meeting.state !== 'in_meeting' || alone || (pendingGate?.listen !== undefined && pendingGate.listen !== meeting.listen)}
+              disabled={barGatesLocked || (pendingGate?.listen !== undefined && pendingGate.listen !== meeting.listen)}
               onClick={() => void toggleMeetingListen()}
             >
               {meeting.listen ? LISTEN_ON_ICON : LISTEN_OFF_ICON}
@@ -177,7 +190,7 @@ export function MeetingOverlay() {
                     ? t('發言：自由發言')
                     : t('發言：不發言')
               }
-              disabled={meeting.state !== 'in_meeting' || alone || (pendingGate?.speak !== undefined && pendingGate.speak !== meeting.speak)}
+              disabled={barGatesLocked || (pendingGate?.speak !== undefined && pendingGate.speak !== meeting.speak)}
               onClick={() => void toggleMeetingSpeakDefault()}
             >
               {meeting.speak === 'free' ? SPEAK_ON_ICON : meeting.speak === 'called' ? SPEAK_CALLED_ICON : SPEAK_OFF_ICON}

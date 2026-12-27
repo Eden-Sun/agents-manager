@@ -85,11 +85,12 @@ function SpeakGateButton({
 export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botName: string }) {
   const t = useT()
   const captions = useMeetingStore((s) => s.captions)
+  const hasMet = useMeetingStore((s) => s.hasMet)
+  const returnedNotice = useMeetingStore((s) => s.returnedNotice)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
   const statusError = useMeetingStore((s) => s.statusError)
   const busy = useMeetingStore((s) => s.busy)
   const [now, setNow] = useState(() => Date.now())
-  const [speakPickerOpen, setSpeakPickerOpen] = useState(false)
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 500)
@@ -114,29 +115,29 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const speakPending = pendingGate?.speak !== undefined && pendingGate.speak !== speakMode
   const aloneClock = formatAloneCountdown(meeting.alone_until, now)
   const alone = Boolean(aloneClock)
+  const met = meeting.met === true || hasMet
   const joinedAtMs = meeting.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const unexpectedPeople = inMeeting && !alone && meeting.participants !== null && meeting.participants !== 2
+  const gatesLocked = !inMeeting || alone || unexpectedPeople
   const lines = toTalkLines(captions)
   const leaveDisabled = busy || meeting.state === 'leaving'
   const leaveHold = useHoldToConfirm(() => {
     if (!leaveDisabled) void leaveMeetingAction()
   })
 
-  const showSpeakPicker = speakPickerOpen && inMeeting && !alone
+  const showSpeakPicker = !gatesLocked && (speakMode !== 'off' || speakPending)
+  const needListenHint = !gatesLocked && !listenOn && speakMode !== 'off'
 
   const onSpeakButtonPress = () => {
     if (speakMode === 'off') {
-      setSpeakPickerOpen(true)
       void setMeetingSpeakMode('called')
     } else {
-      setSpeakPickerOpen(false)
       void setMeetingSpeakMode('off')
     }
   }
 
   const chooseSpeakMode = (next: MeetingSpeakMode) => {
-    setSpeakPickerOpen(false)
     if (next !== speakMode) {
       void setMeetingSpeakMode(next)
     }
@@ -175,7 +176,23 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
         {alone && aloneClock ? (
           <div className="vc-banner warn" role="status" data-k="meeting-alone-banner">
-            <span>{t('你已離開，Claude 會在 {clock} 後離開；你回來後要重新打開聽取與發言', { clock: aloneClock })}</span>
+            <span>
+              {met
+                ? t('你已離開，Claude 會在 {clock} 後離開；你回來後要重新打開聽取與發言', { clock: aloneClock })
+                : t('會議裡還沒有人，Claude 會再等 {clock}；你進來後要打開聽取與發言', { clock: aloneClock })}
+            </span>
+          </div>
+        ) : null}
+
+        {returnedNotice ? (
+          <div className="vc-banner warn" role="status" data-k="meeting-returned-notice">
+            <span>{t('你回來了，聽取與發言是關的')}</span>
+          </div>
+        ) : null}
+
+        {needListenHint ? (
+          <div className="vc-banner warn" role="status" data-k="meeting-listen-hint">
+            <span>{t('先打開聽取，它才聽得到')}</span>
           </div>
         ) : null}
 
@@ -269,7 +286,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             className={`vc-ctrl-btn mtg-gate-btn${listenOn ? ' on' : ''}`}
             data-k="meeting-listen"
             aria-pressed={listenOn}
-            disabled={!inMeeting || alone || listenPending}
+            disabled={gatesLocked || listenPending}
             onClick={() => void toggleMeetingListen()}
           >
             {listenOn ? LISTEN_ON_ICON : LISTEN_OFF_ICON}
@@ -281,7 +298,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             mode={speakMode}
             assistantName={assistantName}
             pending={speakPending}
-            disabled={!inMeeting || alone}
+            disabled={gatesLocked}
             pickerOpen={showSpeakPicker}
             onPress={onSpeakButtonPress}
           />
