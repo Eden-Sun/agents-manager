@@ -168,6 +168,18 @@
   }
 }
 
+@media (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .stale-bundle-dismiss {
+    position: relative;
+  }
+
+  .stale-bundle-dismiss::before {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .stale-bundle-banner {
     background: #3a2f10;

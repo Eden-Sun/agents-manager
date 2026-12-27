@@ -93,6 +93,12 @@
   color: #fff;
 }
 
+.phone-outbox .phone-outbox-thumb-del::before {
+  content: '';
+  position: absolute;
+  inset: -2px -2px -16px -16px;
+}
+
 .phone-outbox .phone-outbox-thumb-del.confirming,
 .phone-outbox .phone-outbox-thumb-del:hover:not(:disabled) {
   background: var(--danger);
