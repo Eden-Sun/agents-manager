@@ -45,7 +45,13 @@ func enter(t *testing.T, r *room, alone time.Duration, change ...func(*timing)) 
 }
 
 func TestAloneStaysWithClosedGatesAndLeavesAtTheDeadline(t *testing.T) {
-	r, s := aloneRoom(t, 6*time.Second)
+	bothStarts(t, checkAloneDeadline)
+}
+
+func checkAloneDeadline(t *testing.T, j *Joiner) {
+	r := newRoom(t)
+	j.timing.alone = 6 * time.Second
+	s := joined(t, r, j)
 	gates(t, s, true, true)
 	at := time.Now()
 	people(r, 1)
@@ -287,7 +293,12 @@ func TestTheCountWhileLoading(t *testing.T) {
 }
 
 func TestThePageClosesTheGatesForEveryOtherCount(t *testing.T) {
-	_, s := aloneRoom(t, time.Minute, func(t *timing) { t.poll = 3 * time.Second })
+	bothStarts(t, checkPageGates)
+}
+
+func checkPageGates(t *testing.T, j *Joiner) {
+	j.timing.poll = 3 * time.Second
+	s := joined(t, newRoom(t), j)
 	time.Sleep(200 * time.Millisecond)
 	for _, shown := range []string{"成員（3 人）", "成員"} {
 		gates(t, s, true, true)

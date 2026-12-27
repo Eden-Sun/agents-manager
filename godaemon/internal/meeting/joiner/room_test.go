@@ -238,7 +238,7 @@ func waitFor(t *testing.T, limit time.Duration, what string, ok func() bool) tim
 
 func newJoiner(t *testing.T) *Joiner {
 	t.Helper()
-	j, err := New(Config{Dir: filepath.Join(t.TempDir(), "meeting"), Chrome: needChrome(t)})
+	j, err := New(Config{Dir: filepath.Join(t.TempDir(), "meeting"), Chrome: needChrome(t), Name: func() string { return testName }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func loopback(j *Joiner) {
 func joined(t *testing.T, r *room, j *Joiner) *session {
 	t.Helper()
 	r.join2(t)
-	s, err := j.open(context.Background(), r.link(""), testPassword, testName+mark)
+	s, err := j.open(context.Background(), r.link(""), testPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func helperDaemon(link string) {
 			j.timing.alone = d
 		}
 		var s *session
-		if s, err = j.open(context.Background(), link, testPassword, testName+mark); err == nil {
+		if s, err = j.open(context.Background(), link, testPassword); err == nil {
 			talk(nil, s).freq.Store(660)
 			err = s.SetGates(context.Background(), true, true)
 		}

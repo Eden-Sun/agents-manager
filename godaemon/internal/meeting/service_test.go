@@ -69,7 +69,10 @@ type fake struct {
 	dialling         time.Duration
 	joining          time.Duration
 	dialErr, joinErr error
-	dialled, name    string
+	dialled          string
+	prepared         atomic.Int32
+	discarded        atomic.Int32
+	prepareErr       error
 	count            atomic.Int32
 	changes          chan PageState
 	leaves, bad      atomic.Int32
@@ -99,8 +102,10 @@ func (f *fake) Dial(ctx context.Context, _ *voicecall.MeetingReservation, bot, n
 	}
 	return f.call, nil
 }
-func (f *fake) Join(ctx context.Context, _, _, _, name string) error {
-	f.name = name
+func (f *fake) Prepare(context.Context) error { f.prepared.Add(1); return f.prepareErr }
+func (f *fake) Discard()                      { f.discarded.Add(1) }
+func (f *fake) Steps() []any                  { return []any{"page_ms", 7} }
+func (f *fake) Join(ctx context.Context, _, _, _ string) error {
 	if err := nap(ctx, f.joining); err != nil {
 		return err
 	}
@@ -347,8 +352,8 @@ func TestTheCallAndThePageStartTogether(t *testing.T) {
 			}
 			advance(5 * time.Second)
 			v := s.Current()
-			if first := c.join < c.dial; v.Ready == first || (v.State == InMeeting) != first || f.dialled != "bot 弱雞" || f.name != "弱雞" {
-				t.Fatalf("%+v %q %q", v, f.dialled, f.name)
+			if first := c.join < c.dial; v.Ready == first || (v.State == InMeeting) != first || f.dialled != "bot 弱雞" {
+				t.Fatalf("%+v %q", v, f.dialled)
 			}
 			if _, err := s.Gates(true, SpeakCalled); err != ErrState {
 				t.Fatal("opened before the bot was ready", err)

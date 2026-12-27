@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useT } from '../lib/i18n'
 import { useMeetingEntry } from './entry'
-import { joinMeetingAction, minimizeMeetingSheet, useMeetingStore } from './store'
+import { joinMeetingAction, minimizeMeetingSheet, prepareMeetingBrowser, useMeetingStore } from './store'
 import { isHttpsLink } from './types'
 import { meetingCodeMessage } from './copy'
 
@@ -18,6 +18,15 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const [formError, setFormError] = useState<string | null>(null)
   const pwRef = useRef<HTMLInputElement>(null)
   const focusPasswordOnMount = useRef(Boolean(initialDraft))
+
+  const joining = useRef(false)
+
+  useEffect(() => {
+    prepareMeetingBrowser(botId, true)
+    return () => {
+      if (!joining.current) prepareMeetingBrowser(botId, false)
+    }
+  }, [botId])
 
   const hasLink = link.trim().length > 0
   const hasPassword = password.trim().length > 0
@@ -50,12 +59,15 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       return
     }
     setFormError(null)
+    joining.current = true
     const ok = await joinMeetingAction(botId, {
       link: trimmed,
       password,
     })
     if (ok) {
       setPassword('')
+    } else {
+      joining.current = false
     }
   }
 

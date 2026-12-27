@@ -191,6 +191,7 @@ func (r browserRecord) clear() error {
 func chromeArgs(profile, language string) []string {
 	return []string{
 		"--headless=new",
+		"--no-startup-window",
 		"--remote-debugging-pipe",
 		"--user-data-dir=" + profile,
 		"--no-first-run",
@@ -283,7 +284,7 @@ func startBrowser(ctx context.Context, dir, chrome, language string, extra []str
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(chrome, append(append(chromeArgs(profile, language), extra...), "about:blank")...)
+	cmd := exec.Command(chrome, append(chromeArgs(profile, language), extra...)...)
 	cmd.Dir = profile
 	cmd.Env = []string{"HOME=" + profile, "TMPDIR=" + profile, "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "DBUS_SESSION_BUS_ADDRESS=disabled:"}
 	cmd.ExtraFiles = pipe.child

@@ -37,7 +37,7 @@ func TestMeetingRoutesRefuseBots(t *testing.T) {
 			t.Errorf("%s %s = %d", r.Method, r.Pattern, w.Code)
 		}
 	}
-	if n != 5 {
+	if n != 6 {
 		t.Fatalf("got %d routes", n)
 	}
 }

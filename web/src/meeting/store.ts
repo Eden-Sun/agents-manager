@@ -221,6 +221,12 @@ export function minimizeMeetingSheet(): void {
   }
 }
 
+let preparing: Promise<void> = Promise.resolve()
+
+export function prepareMeetingBrowser(botId: string, open: boolean): void {
+  preparing = preparing.then(() => getMeetingApi().prepare(botId, open)).catch(() => undefined)
+}
+
 export async function joinMeetingAction(botId: string, input: JoinMeetingInput): Promise<boolean> {
   const retryDraft: MeetingRetryDraft = {
     botId,

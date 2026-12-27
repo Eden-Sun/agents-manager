@@ -5,6 +5,8 @@ var goOnlyRoutes = map[string]bool{
 	"GET /api/meeting/captions":                     true,
 	"POST /api/bots/{}/meeting":                     true,
 	"POST /api/bots/{id}/meeting":                   true,
+	"POST /api/bots/{}/meeting/prepare":             true,
+	"POST /api/bots/{id}/meeting/prepare":           true,
 	"POST /api/meeting/gates":                       true,
 	"GET /api/settings/meeting":                     true,
 	"PUT /api/settings/meeting":                     true,

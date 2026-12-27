@@ -57,6 +57,22 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		status = http.StatusAccepted
 		v, err = s.Start(r.Context(), r.PathValue("id"), b.Link, b.Password)
+	case "POST /api/bots/{id}/meeting/prepare":
+		var b struct{ Open *bool }
+		if !decode(w, r, &b) || b.Open == nil {
+			err = ErrInvalid
+			break
+		}
+		ready := false
+		if *b.Open {
+			ready, err = s.Prepare(r.Context(), r.PathValue("id"))
+		} else {
+			s.cfg.Joiner.Discard()
+		}
+		if err == nil {
+			respond(w, status, map[string]bool{"prepared": ready})
+			return
+		}
 	case "POST /api/meeting/gates":
 		var b struct {
 			Listen *bool

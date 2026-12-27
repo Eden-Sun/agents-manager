@@ -14,6 +14,7 @@ import { projectLead, setMeetingEntry, syncMeetingEntry, useMeetingEntry } from 
 import {
   handleMeetingFrame,
   joinMeetingAction,
+  minimizeMeetingSheet,
   openMeetingSetup,
   resetMeetingStoreForTest,
   setMeetingGates,
@@ -94,6 +95,7 @@ function seedBot(id: string, name: string, voiceCall: BotVoiceCall | null) {
 
 function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClient {
   return {
+    prepare: async () => {},
     join: async () => null,
     get: async () => null,
     setGates: async () => null,
@@ -798,6 +800,45 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   await click(saveBtn)
   await settle()
   assert.deepEqual(savedChanges, [{ name: '小助手' }])
+})
+
+test('the join form prepares a browser and gives it back only when it closes without joining', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const calls: string[] = []
+  let refuse = true
+  setMeetingApiForTest(
+    makeFakeApi({
+      prepare: async (id, open) => {
+        calls.push(`${id} ${open}`)
+        if (open) throw new Error('no browser')
+      },
+      join: async () => {
+        calls.push('join')
+        if (refuse) throw new Error('refused')
+        return { id: 'm1', bot_id: 'b1', state: 'joining', ready: false, participants: null, listen: false, speak: 'off', joined_at: null, alone_until: null }
+      },
+    }),
+  )
+  const submit = async () => {
+    await typeInto(document.querySelector<HTMLInputElement>('input[name="meeting-link"]')!, 'https://meet.example/r')
+    await typeInto(document.querySelector<HTMLInputElement>('input[name="meeting-password"]')!, 'pw')
+    await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+    await settle()
+  }
+  await mount(<MeetingOverlay />)
+  await act(async () => openMeetingSetup('b1', 'Lead'))
+  await settle()
+  await submit()
+  await act(async () => minimizeMeetingSheet())
+  await settle()
+  assert.deepEqual(calls, ['b1 true', 'join', 'b1 false'])
+  calls.length = 0
+  refuse = false
+  await act(async () => openMeetingSetup('b1', 'Lead'))
+  await settle()
+  await submit()
+  assert.deepEqual(calls, ['b1 true', 'join'])
+  assert.equal(useMeetingStore.getState().meeting?.state, 'joining')
 })
 
 test('an answer to the join request that comes after a newer frame does not undo it', async () => {

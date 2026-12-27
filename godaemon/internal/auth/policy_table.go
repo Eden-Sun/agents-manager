@@ -41,6 +41,7 @@ var botRoutePolicies = []routePolicy{
 	{"GET", "/api/meeting", policyUserOnly},
 	{"GET", "/api/meeting/captions", policyUserOnly},
 	{"POST", "/api/bots/{id}/meeting", policyUserOnly},
+	{"POST", "/api/bots/{id}/meeting/prepare", policyUserOnly},
 	{"POST", "/api/meeting/gates", policyUserOnly},
 	{"POST", "/api/meeting/leave", policyUserOnly},
 	{"GET", "/api/bots/{id}/voice/call", policyUserOnly},

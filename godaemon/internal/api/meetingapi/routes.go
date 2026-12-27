@@ -21,6 +21,7 @@ func init() {
 	deps.RouteGroup("/api/meeting/captions", group, deps.UserOnly, handler)
 	for _, path := range []string{
 		"/api/bots/{id}/meeting",
+		"/api/bots/{id}/meeting/prepare",
 		"/api/meeting/gates",
 		"/api/meeting/leave",
 	} {

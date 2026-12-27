@@ -54,7 +54,10 @@ func (m *meetings) open(ctx context.Context) {
 			slog.Warn("meeting: a file of the previous version could not be removed", "file", name, "error", err)
 		}
 	}
-	j, err := joiner.New(joiner.Config{Dir: filepath.Join(m.dir, "browser")})
+	j, err := joiner.New(joiner.Config{Dir: filepath.Join(m.dir, "browser"), Name: func() string {
+		name, _ := m.name()
+		return name
+	}})
 	if err == nil {
 		m.svc, err = meeting.New(ctx, m.config(loggedJoiner{j}))
 	}
@@ -63,6 +66,12 @@ func (m *meetings) open(ctx context.Context) {
 		return
 	}
 	meetingapi.Configure(m.svc)
+	go func() {
+		defer gosafe.Recover("meeting unused browser")
+		if err := j.Leave(ctx, ""); err != nil {
+			slog.Info("meeting: a browser left by the previous daemon is closed by the next start", "error", err)
+		}
+	}()
 }
 
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
@@ -176,8 +185,8 @@ func logMeetingEnd(step string, err error) {
 	slog.Info("meeting: the page reports", "step", step, "code", code, "detail", strings.TrimPrefix(err.Error(), "meeting: "))
 }
 
-func (j loggedJoiner) Join(ctx context.Context, id, link, password, name string) error {
-	err := j.Joiner.Join(ctx, id, link, password, name)
+func (j loggedJoiner) Join(ctx context.Context, id, link, password string) error {
+	err := j.Joiner.Join(ctx, id, link, password)
 	if err != nil {
 		logMeetingEnd("join", err)
 	}

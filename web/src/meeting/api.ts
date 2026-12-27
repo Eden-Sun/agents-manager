@@ -3,6 +3,7 @@ import { mockMeetingClient } from './mock'
 import { normalizeCaption, normalizeMeeting, type JoinMeetingInput, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
 
 export interface MeetingApiClient {
+  prepare: (botId: string, open: boolean) => Promise<void>
   join: (botId: string, input: JoinMeetingInput) => Promise<Meeting | null>
   get: () => Promise<Meeting | null>
   setGates: (listen: boolean, speak: MeetingSpeakMode) => Promise<Meeting | null>
@@ -27,6 +28,9 @@ function extractCaptions(res: unknown): MeetingCaption[] {
 }
 
 const httpMeetingClient: MeetingApiClient = {
+  async prepare(botId, open) {
+    await rawTransport.request('POST', `/bots/${encodeURIComponent(botId)}/meeting/prepare`, { open })
+  },
   async join(botId, input) {
     const res = await rawTransport.request('POST', `/bots/${encodeURIComponent(botId)}/meeting`, {
       link: input.link,

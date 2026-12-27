@@ -3,6 +3,7 @@ package meeting
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sort"
 	"sync"
 	"time"
@@ -21,7 +22,10 @@ const (
 	Failed    = "failed"
 )
 
-const longest = 4 * time.Hour
+const (
+	longest      = 4 * time.Hour
+	prepareLimit = 10 * time.Second
+)
 
 var (
 	ErrBadLink     = errors.New("bad_link")
@@ -148,6 +152,34 @@ func (s *Service) begin(bot string) *session {
 	return r
 }
 
+func (s *Service) Prepare(ctx context.Context, bot string) (bool, error) {
+	if !s.cfg.Entry(ctx, bot) {
+		return false, ErrNotEntry
+	}
+	if !s.cfg.Eligible(ctx, bot) {
+		return false, ErrUnsupported
+	}
+	s.mu.Lock()
+	err := s.unavailable()
+	s.mu.Unlock()
+	if err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareLimit)
+	defer cancel()
+	if err := s.cfg.Joiner.Prepare(ctx); err != nil {
+		slog.Warn("meeting: the browser could not be started in advance; joining starts it", "error", err)
+		return false, nil
+	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		s.cfg.Joiner.Discard()
+	}
+	return !closed, nil
+}
+
 type credentials struct{ link, password string }
 
 func (c credentials) hide(text string) string { return entry.Hide(text, c.link, c.password) }
@@ -235,6 +267,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	cancel, done := s.retryCancel, s.retryDone
 	s.mu.Unlock()
+	s.cfg.Joiner.Discard()
 	if cancel != nil {
 		cancel()
 		select {

@@ -83,6 +83,8 @@ export function setMockMeetingReconnecting(reconnecting: boolean): void {
 }
 
 export const mockMeetingClient: MeetingApiClient = {
+  async prepare() {},
+
   async join(botId, input: JoinMeetingInput) {
     if (!input.password.trim()) {
       throw new ApiError(400, { code: 'bad_password', message: '' }, '400')

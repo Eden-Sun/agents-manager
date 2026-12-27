@@ -48,6 +48,7 @@ type pageState struct {
 }
 
 type session struct {
+	times   JoinTiming
 	j       *Joiner
 	changes chan State
 	heard   chan struct{}
@@ -185,6 +186,7 @@ func (s *session) watch(b *browser) {
 		select {
 		case <-b.exited:
 			s.end(CodeBrowserGone)
+			s.j.discard(s)
 		case <-s.done:
 		}
 	}()
@@ -550,8 +552,9 @@ func (s *session) join(ctx context.Context, link, password, name string) *Error 
 	if fail := s.open(ctx, link); fail != nil {
 		return fail
 	}
+	start := time.Now()
 	var missing string
-	if !s.until(ctx, t.form, func() bool {
+	if !s.until(ctx, t.form, func(pageState, error) bool {
 		var f struct{ Name, Password, Consent, Join bool }
 		missing = "The page did not answer."
 		if s.eval("__am.form()", &f) != nil {
@@ -576,36 +579,46 @@ func (s *session) join(ctx context.Context, link, password, name string) *Error 
 			return failure(CodeFormChanged, "The "+f.what+" field did not take the text.")
 		}
 	}
+	s.times.Form = time.Since(start)
+	start = time.Now()
 	pressed := false
-	if !s.until(ctx, 3*time.Second, func() bool {
+	if !s.until(ctx, 3*time.Second, func(pageState, error) bool {
 		var ticked bool
 		if s.eval("__am.ticked()", &ticked) == nil && !ticked && !pressed {
-			_ = s.eval(`__am.press("consent")`, &pressed)
+			if s.eval(`__am.press("consent")`, &pressed) == nil && pressed {
+				return s.eval("__am.ticked()", &ticked) == nil && ticked
+			}
 		}
 		return ticked
 	}) {
 		return failure(CodeFormChanged, "The consent tick stays empty.")
 	}
-	if !s.until(ctx, 3*time.Second, func() bool {
+	s.times.Consent = time.Since(start)
+	start = time.Now()
+	if !s.until(ctx, 3*time.Second, func(pageState, error) bool {
 		var ok bool
 		return s.eval(`__am.press("join")`, &ok) == nil && ok
 	}) {
 		return failure(CodeFormChanged, "The join button stays disabled.")
 	}
+	s.times.Join = time.Since(start)
 	return s.admitted(ctx)
 }
 
 func (s *session) admitted(ctx context.Context) *Error {
 	t := s.j.timing
+	start := time.Now()
 	var last pageState
 	var formSince, aloneSince time.Time
 	code := ""
-	s.until(ctx, t.joined, func() bool {
-		p, err := s.beat()
+	s.until(ctx, t.joined, func(p pageState, err error) bool {
 		if err != nil {
 			p.People = unreadable
 		}
 		last = p
+		if p.People >= 0 && s.times.FirstCount == 0 {
+			s.times.FirstCount = time.Since(start)
+		}
 		alone := err == nil && p.People == 1 && p.Alone >= 0 && !p.Form && !p.Dropped
 		if !alone {
 			aloneSince = time.Time{}
@@ -620,6 +633,9 @@ func (s *session) admitted(ctx context.Context) *Error {
 		case p.People == 2 && p.Linked && p.Asked > 0, alone && time.Since(aloneSince) >= t.grace:
 			s.mu.Lock()
 			if s.reason == "" {
+				if alone {
+					s.times.AloneGrace = time.Since(aloneSince)
+				}
 				s.joined, s.people, s.linked = true, p.People, p.Linked
 				s.aloneFor(p.Alone)
 				s.publish()
@@ -664,6 +680,7 @@ func (s *session) admitted(ctx context.Context) *Error {
 }
 
 func (s *session) open(ctx context.Context, link string) *Error {
+	start := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, s.j.timing.load)
 	defer cancel()
 	var err error
@@ -707,10 +724,13 @@ func (s *session) open(ctx context.Context, link string) *Error {
 		slog.Warn("meeting: the browser could not be prepared", "error", err)
 		return failure(CodeBrowserFailed, "")
 	}
+	s.times.Tab = time.Since(start)
+	start = time.Now()
 	var nav struct {
 		Error string `json:"errorText"`
 	}
 	do("Page.navigate", args{"url": link}, &nav)
+	s.times.Load = time.Since(start)
 	if err != nil || nav.Error != "" {
 		if !netError.MatchString(nav.Error) {
 			nav.Error = ""
@@ -726,12 +746,17 @@ func (s *session) eval(js string, out any) error {
 	return s.page.eval(ctx, s.target, js, out)
 }
 
-func (s *session) until(ctx context.Context, limit time.Duration, ok func() bool) bool {
-	for end := time.Now().Add(limit); ; {
-		if _, err := s.beat(); errors.Is(err, errBrowserGone) {
+func (s *session) until(ctx context.Context, limit time.Duration, ok func(pageState, error) bool) bool {
+	delay := 10 * time.Millisecond
+	for end := time.Now().Add(limit); ; delay = min(2*delay, 100*time.Millisecond) {
+		if ctx.Err() != nil {
 			return false
 		}
-		if ok() {
+		p, err := s.beat()
+		if errors.Is(err, errBrowserGone) {
+			return false
+		}
+		if ok(p, err) {
 			return true
 		}
 		if time.Now().After(end) {
@@ -742,14 +767,14 @@ func (s *session) until(ctx context.Context, limit time.Duration, ok func() bool
 			return false
 		case <-s.ending:
 			return false
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(delay):
 		}
 	}
 }
 
 func (s *session) fill(ctx context.Context, what, text string) bool {
 	want := len(utf16.Encode([]rune(text)))
-	return s.until(ctx, 3*time.Second, func() bool {
+	return s.until(ctx, 3*time.Second, func(pageState, error) bool {
 		var focused bool
 		if s.eval(`__am.focus("`+what+`")`, &focused) != nil || !focused {
 			return false

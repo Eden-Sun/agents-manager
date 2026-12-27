@@ -3,6 +3,7 @@ package meeting
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -50,7 +51,7 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 		attempts.Go(func() {
 			defer s.failOnPanic(r)
 			j := s.cfg.Joiner
-			if err := j.Join(r.ctx, r.view.ID, c.link, c.password, r.view.Name); err != nil {
+			if err := j.Join(r.ctx, r.view.ID, c.link, c.password); err != nil {
 				s.fail(r, err)
 				return
 			}
@@ -63,7 +64,7 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 		if call == nil || !inside || r.ctx.Err() != nil {
 			return
 		}
-		slog.Info("meeting: joined", append([]any{"meeting", r.view.ID, "seen_ms", joined.Milliseconds(), "answering_ms", max(dialled, joined).Milliseconds(), "call_ms", dialled.Milliseconds()}, call.Steps()...)...)
+		slog.Info("meeting: joined", append([]any{"meeting", r.view.ID, "seen_ms", joined.Milliseconds(), "answering_ms", max(dialled, joined).Milliseconds(), "call_ms", dialled.Milliseconds()}, slices.Concat(call.Steps(), s.cfg.Joiner.Steps())...)...)
 		stream := func(fn func()) {
 			workers.Go(func() {
 				guarded(func() {
@@ -350,7 +351,10 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 				}
 			})
 		}
-		both.Go(func() { unclean = s.closePage(ctx, id) != nil })
+		both.Go(func() {
+			s.cfg.Joiner.Discard()
+			unclean = s.closePage(ctx, id) != nil
+		})
 		both.Wait()
 	}
 	slot.Release()

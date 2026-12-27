@@ -45,7 +45,10 @@ type PageState = struct {
 
 type Joiner interface {
 	Audio
-	Join(ctx context.Context, meetingID, link, password, name string) error
+	Prepare(ctx context.Context) error
+	Discard()
+	Join(ctx context.Context, meetingID, link, password string) error
+	Steps() []any
 	SetGates(ctx context.Context, listen, speak bool) error
 	Participants() <-chan PageState
 	State() PageState

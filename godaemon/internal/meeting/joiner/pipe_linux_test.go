@@ -87,7 +87,7 @@ func TestTheBrowserListensOnNoPortAndThePipeStaysPrivate(t *testing.T) {
 			}
 		}
 	}()
-	s, err := j.open(context.Background(), r.link(""), testPassword, testName+mark)
+	s, err := j.open(context.Background(), r.link(""), testPassword)
 	late := exec.Command("sleep", "60")
 	lateErr := late.Start()
 	close(joining)

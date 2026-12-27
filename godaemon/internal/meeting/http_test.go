@@ -23,7 +23,7 @@ func TestMeetingHTTP(t *testing.T) {
 		const secret = "other-marker-635"
 		check := func(text string) bool { return strings.Contains(text, marker) || strings.Contains(text, secret) }
 		mux := http.NewServeMux()
-		for _, p := range []string{"POST /api/bots/{id}/meeting", "GET /api/meeting", "GET /api/meeting/captions", "POST /api/meeting/gates", "POST /api/meeting/leave"} {
+		for _, p := range []string{"POST /api/bots/{id}/meeting", "POST /api/bots/{id}/meeting/prepare", "GET /api/meeting", "GET /api/meeting/captions", "POST /api/meeting/gates", "POST /api/meeting/leave"} {
 			mux.Handle(p, s)
 		}
 		do := func(method, path, body string, status int) string {
@@ -46,6 +46,22 @@ func TestMeetingHTTP(t *testing.T) {
 			t.Error("a refused bot started something")
 		}
 		do("POST", path+"/briefing", "", 404)
+		do("POST", "/api/bots/other/meeting/prepare", `{"open":true}`, 422)
+		do("POST", path+"/prepare", `{}`, 400)
+		do("POST", path+"/prepare", `{"open":true,"link":"`+testLink+`"}`, 400)
+		if f.prepared.Load() != 0 {
+			t.Error("a refused request started the browser")
+		}
+		if got := do("POST", path+"/prepare", `{"open":true}`, 200); !strings.Contains(got, `"prepared":true`) || f.prepared.Load() != 1 {
+			t.Error(got)
+		}
+		f.prepareErr = errors.New("no browser")
+		if got := do("POST", path+"/prepare", `{"open":true}`, 200); !strings.Contains(got, `"prepared":false`) {
+			t.Error(got)
+		}
+		if do("POST", path+"/prepare", `{"open":false}`, 200); f.discarded.Load() != 1 || s.Current() != nil {
+			t.Error("not discarded")
+		}
 		do("POST", path, `{"link":"`+marker+`"}`, 400)
 		do("POST", path, `{"`+marker+`":1}`, 400)
 		do("POST", path, `{"link":"`+testLink+`","password":"p","briefing":"terms"}`, 400)
@@ -55,9 +71,15 @@ func TestMeetingHTTP(t *testing.T) {
 		if s.Current().State != Failed {
 			t.Fatal("expected failure")
 		}
+		if f.discarded.Load() != 2 {
+			t.Error("an unused browser blocks the cleanup")
+		}
 		do("GET", "/api/meeting", "", 200)
 		f.joinErr = nil
 		do("POST", path, body, 202)
+		if do("POST", path+"/prepare", `{"open":true}`, 409); f.prepared.Load() != 2 {
+			t.Error("prepared during a meeting")
+		}
 		do("POST", "/api/meeting/gates", `{"listen":true}`, 400)
 		for _, speak := range []string{"true", "false", `"loud"`, `""`, "null"} {
 			do("POST", "/api/meeting/gates", `{"listen":true,"speak":`+speak+`}`, 400)

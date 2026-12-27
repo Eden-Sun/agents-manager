@@ -109,18 +109,20 @@ func TestAWrongNumberOfParticipantsClosesTheGatesAndLeaves(t *testing.T) {
 		{"page hangs", CodeCountUnread, map[string]any{"hang": 20000}, 2500 * time.Millisecond},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := newRoom(t)
-			s := joined(t, r, newJoiner(t))
-			gates(t, s, true, true)
-			r.send("meet", c.message)
-			t.Log("gates closed after", shutWithin(t, s, c.shut))
-			if err := s.SetGates(context.Background(), true, false); !errors.Is(err, ErrNotReady) && !errors.Is(err, ErrEnded) {
-				t.Errorf("a gate opened again: %v", err)
-			}
-			ended(t, s, 15*time.Second, c.reason)
-			if c.name != "page hangs" && r.leftAt().IsZero() {
-				t.Error("the leave button was not pressed")
-			}
+			bothStarts(t, func(t *testing.T, j *Joiner) {
+				r := newRoom(t)
+				s := joined(t, r, j)
+				gates(t, s, true, true)
+				r.send("meet", c.message)
+				t.Log("gates closed after", shutWithin(t, s, c.shut))
+				if err := s.SetGates(context.Background(), true, false); !errors.Is(err, ErrNotReady) && !errors.Is(err, ErrEnded) {
+					t.Errorf("a gate opened again: %v", err)
+				}
+				ended(t, s, 15*time.Second, c.reason)
+				if c.name != "page hangs" && r.leftAt().IsZero() {
+					t.Error("the leave button was not pressed")
+				}
+			})
 		})
 	}
 }
@@ -149,8 +151,11 @@ func TestAReloadEndsTheSession(t *testing.T) {
 }
 
 func TestALostParticipantClosesTheGatesEvenWhileTheCountStaysTwo(t *testing.T) {
+	bothStarts(t, checkLostConnection)
+}
+
+func checkLostConnection(t *testing.T, j *Joiner) {
 	r := newRoom(t)
-	j := newJoiner(t)
 	j.timing.relink = 3 * time.Second
 	s := joined(t, r, j)
 	gates(t, s, true, true)
@@ -266,7 +271,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 			r.solo, r.people = true, c.people
 			j := newJoiner(t)
 			j.timing.joined = 5 * time.Second
-			_, err := j.open(context.Background(), r.link(c.mode), c.password, testName+mark)
+			_, err := j.open(context.Background(), r.link(c.mode), c.password)
 			var e *Error
 			if !errors.As(err, &e) || e.Code != c.code || !strings.Contains(e.Message, c.part) {
 				t.Fatalf("got %v, want %s with %q", err, c.code, c.part)
@@ -283,7 +288,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 		r := newRoom(t)
 		link := r.link("")
 		r.srv.Close()
-		_, err := newJoiner(t).open(context.Background(), link, testPassword, testName+mark)
+		_, err := newJoiner(t).open(context.Background(), link, testPassword)
 		var e *Error
 		if !errors.As(err, &e) || e.Code != CodePageFailed || strings.Contains(e.Message, testToken) {
 			t.Fatal(err)
@@ -296,7 +301,7 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 			j := newJoiner(t)
 			ctx, cancel := context.WithTimeout(context.Background(), after)
 			defer cancel()
-			_, err := j.open(ctx, r.link(""), testPassword, testName+mark)
+			_, err := j.open(ctx, r.link(""), testPassword)
 			var e *Error
 			if !errors.As(err, &e) || e.Code != CodeCancelled {
 				t.Fatal(err)
@@ -309,12 +314,16 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 }
 
 func TestThePageGetsNothingButTheSyntheticMicrophone(t *testing.T) {
+	bothStarts(t, checkBrowserPrivacy)
+}
+
+func checkBrowserPrivacy(t *testing.T, j *Joiner) {
 	var logs bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(old)
 	r := newRoom(t)
-	s := joined(t, r, newJoiner(t))
+	s := joined(t, r, j)
 	for _, c := range [][2]string{
 		{`navigator.mediaDevices.getUserMedia({video:true}).then(()=>'open',e=>e.name)`, "NotAllowedError"},
 		{`navigator.mediaDevices.getUserMedia({audio:true,video:true}).then(()=>'open',e=>e.name)`, "NotAllowedError"},
@@ -375,6 +384,7 @@ func TestThePageGetsNothingButTheSyntheticMicrophone(t *testing.T) {
 		}
 	}
 	s.Leave()
+	slog.Info("meeting: joined", j.Steps()...)
 	if out := logs.String(); !strings.Contains(out, "meeting: joined") || strings.Contains(out, testToken) || strings.Contains(out, testPassword) {
 		t.Errorf("log: %s", out)
 	}
@@ -384,7 +394,7 @@ func TestOneMeetingAtATime(t *testing.T) {
 	r := newRoom(t)
 	j := newJoiner(t)
 	s := joined(t, r, j)
-	_, err := j.open(context.Background(), r.link(""), testPassword, testName+mark)
+	_, err := j.open(context.Background(), r.link(""), testPassword)
 	var e *Error
 	if !errors.As(err, &e) || e.Code != CodeBusy {
 		t.Fatal(err)
@@ -417,7 +427,7 @@ func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 		t.Fatalf("leave after a restart without a leftover: %v", err)
 	}
 	r.join2(t)
-	if err := j.Join(ctx, "m1", r.link(""), testPassword, testName); err != nil {
+	if err := j.Join(ctx, "m1", r.link(""), testPassword); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = j.Leave(ctx, "m1") })
