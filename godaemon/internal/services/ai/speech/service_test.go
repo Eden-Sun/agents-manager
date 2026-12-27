@@ -215,3 +215,48 @@ func TestPrepareStripsMarkdown(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+type spendCapture struct {
+	uncertain []string
+}
+
+func (c *spendCapture) RecordUncertain(_ context.Context, useCase, provider, model string) {
+	c.uncertain = append(c.uncertain, useCase+"|"+provider+"|"+model)
+}
+
+func TestSpeakRecordsUncertainSpendOncePerUpstreamCall(t *testing.T) {
+	f := newFixture(t, 200, "ID3-mp3", true)
+	cap := &spendCapture{}
+	f.svc.Spend = cap
+
+	if out, err := f.svc.Speak(context.Background(), true, "a1"); err != nil || out.Cached {
+		t.Fatalf("first speak: out=%+v err=%v", out, err)
+	}
+	if out, err := f.svc.Speak(context.Background(), true, "a1"); err != nil || !out.Cached {
+		t.Fatalf("cached speak: out=%+v err=%v", out, err)
+	}
+	if len(cap.uncertain) != 1 || cap.uncertain[0] != "voice_output|openai|gpt-4o-mini-tts" {
+		t.Fatalf("uncertain = %v, want single voice_output|openai|gpt-4o-mini-tts", cap.uncertain)
+	}
+
+	errFix := newFixture(t, 500, "oops", true)
+	errCap := &spendCapture{}
+	errFix.svc.Spend = errCap
+	if _, err := errFix.svc.Speak(context.Background(), true, "a1"); !errors.Is(err, ErrUpstream) {
+		t.Fatalf("500 err = %v", err)
+	}
+	if len(errCap.uncertain) != 0 {
+		t.Fatalf("500 must not record spend, got %v", errCap.uncertain)
+	}
+
+	toFix := newFixture(t, 200, "x", true)
+	toCap := &spendCapture{}
+	toFix.svc.Spend = toCap
+	toFix.svc.HTTP = roundTrip(func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded })
+	if _, err := toFix.svc.Speak(context.Background(), true, "a1"); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("timeout err = %v", err)
+	}
+	if len(toCap.uncertain) != 1 || toCap.uncertain[0] != "voice_output|openai|gpt-4o-mini-tts" {
+		t.Fatalf("timeout uncertain = %v, want single voice_output|openai|gpt-4o-mini-tts", toCap.uncertain)
+	}
+}

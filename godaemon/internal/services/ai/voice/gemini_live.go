@@ -275,6 +275,13 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 		if drainTimer != nil {
 			drainTimer.Stop()
 		}
+		if usage != nil && s.Spend != nil {
+			if usage.PromptTokenCount > 0 || usage.CandidatesTokenCount > 0 || usage.ThoughtsTokenCount > 0 {
+				in := usage.PromptTokenCount
+				out := usage.CandidatesTokenCount + usage.ThoughtsTokenCount
+				s.Spend.Record(context.WithoutCancel(ctx), "voice_input", GeminiLiveVoiceModel, &claudeapi.Usage{InputTokens: &in, OutputTokens: &out})
+			}
+		}
 	}()
 	hasText := func() bool {
 		return strings.TrimSpace(text.String()) != "" || strings.TrimSpace(latestInterim) != ""
@@ -357,13 +364,6 @@ readLoop:
 	result := strings.TrimSpace(text.String())
 	if result == "" {
 		result = strings.TrimSpace(latestInterim)
-	}
-	if usage != nil && s.Spend != nil {
-		if usage.PromptTokenCount > 0 || usage.CandidatesTokenCount > 0 || usage.ThoughtsTokenCount > 0 {
-			in := usage.PromptTokenCount
-			out := usage.CandidatesTokenCount + usage.ThoughtsTokenCount
-			s.Spend.Record(ctx, "voice_input", GeminiLiveVoiceModel, &claudeapi.Usage{InputTokens: &in, OutputTokens: &out})
-		}
 	}
 	if result == "" || len(result) > MaxTranscriptBytes {
 		return "", ErrLiveUnavailable
