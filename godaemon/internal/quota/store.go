@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -373,7 +374,7 @@ func (s *Store) inheritLocked(q *Quota, prev Quota, fresh *Quota, now time.Time)
 		if !planChanged {
 			if prev.ResetCredits != nil {
 				rc := *prev.ResetCredits
-				rc.Credits = append([]ResetCredit(nil), rc.Credits...)
+				rc.Credits = slices.Clone(rc.Credits)
 				q.ResetCredits = &rc
 			}
 		}

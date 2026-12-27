@@ -1042,3 +1042,29 @@ func TestStoredQuotaUsesRustFloatRoundoff(t *testing.T) {
 		t.Fatalf("stored quota did not use Rust float roundoff: %+v", got)
 	}
 }
+
+func TestCodexCacheEmptyCredits(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacyNull=%t", legacy), func(t *testing.T) {
+			e := newTestEnv(t)
+			q := Quota{FiveHour: wnd(41, nil), UpdatedAt: NowString(), Source: "test", Host: LocalHost, ResetCredits: &ResetCredits{Available: 1}}
+			if legacy {
+				insertCacheRow(t, e, "codex", q, q.UpdatedAt)
+			} else {
+				q.ResetCredits.Credits = []ResetCredit{}
+				e.s.Set(LocalHost, "codex", q.Clone())
+				var credits string
+				if err := e.db.QueryRow("SELECT json_type(quota_json, '$.reset_credits.credits') FROM quota_cache WHERE key='codex'").Scan(&credits); err != nil {
+					t.Fatal(err)
+				}
+				equal(t, credits, "array", "saved credits")
+			}
+			restarted := e.restart()
+			equal(t, e.loadCache(t, restarted), 1, "loaded quota")
+			got := e.get2(t, restarted, "codex")
+			if got.FiveHour == nil || got.FiveHour.UsedPct != 41 || got.ResetCredits == nil || got.ResetCredits.Available != 1 || got.ResetCredits.Credits == nil || len(got.ResetCredits.Credits) != 0 {
+				t.Fatalf("unexpected restored quota: %+v credits=%+v", got, got.ResetCredits)
+			}
+		})
+	}
+}
