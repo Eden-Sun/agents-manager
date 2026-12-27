@@ -239,3 +239,80 @@ func TestAPhoneCallIsRefusedWhileTheGuestIsDialledAgain(t *testing.T) {
 		t.Errorf("the guest's call was touched: %v", got)
 	}
 }
+
+const goodbye = "∷ " + goodbyeText
+
+func (r *redialRig) goodbye() {
+	r.b.set(func(b *fakeBots) { b.line = goodbye })
+	r.a.dev.set(true)
+}
+
+func TestAGuestIsDialledAgainAfterAGoodbyeButNotInALoop(t *testing.T) {
+	const lasting = 200 * time.Millisecond
+	r := newRedialRig(t, func(at *Timing) { at.Lasting = lasting })
+	r.b.set(func(b *fakeBots) {
+		b.onEnter = func(b *fakeBots) { b.line = "✔ Call · listening"; r.a.dev.set(false) }
+	})
+	for range 2 {
+		time.Sleep(lasting + 50*time.Millisecond)
+		r.goodbye()
+		r.wait(NoticeRedialed)
+	}
+	r.goodbye()
+	if end := waitEnd(t, r.l); end != NewEnded(EndCallLost, goodbyeText) || r.enters() != 3 {
+		t.Errorf("%+v, dialled %d times", end, r.enters())
+	}
+}
+
+func TestOtherEndsAreNoGoodbye(t *testing.T) {
+	for _, text := range []string{"Call ended. Network lost.", "Call ended. The microphone or speaker is gone.", "Claude's safeguards ended the call. Run /voice call to start a new one.", ""} {
+		r := newRedialRig(t)
+		r.b.set(func(b *fakeBots) {
+			if b.line = ""; text != "" {
+				b.line = "∷ " + text
+			}
+		})
+		r.a.dev.set(true)
+		if end := waitEnd(t, r.l); end.Reason != EndCallLost || r.enters() != 1 {
+			t.Errorf("%q: %+v, dialled %d times", text, end, r.enters())
+		}
+	}
+	b := newBots()
+	_, a, _, l := begin(t, b)
+	b.set(func(b *fakeBots) { b.line = goodbye })
+	a.dev.set(true)
+	if end := waitEnd(t, l); end != NewEnded(EndCallLost, goodbyeText) || len(b.sent()) != 1 {
+		t.Errorf("a phone call: %+v %v", end, b.sent())
+	}
+}
+
+func TestAHangUpBesideAGoodbyeIsNotDialledAgain(t *testing.T) {
+	for reason, stop := range map[string]func(*redialRig){
+		EndHangup: func(r *redialRig) { r.s.HangUp("guest-1") },
+		EndDaemon: func(r *redialRig) { go r.s.Shutdown(3 * time.Second) },
+	} {
+		for _, order := range []string{"before", "together", "after"} {
+			t.Run(reason+" "+order, func(t *testing.T) {
+				r := newRedialRig(t, func(at *Timing) { at.Redial = time.Second })
+				switch order {
+				case "before":
+					stop(r)
+					r.goodbye()
+				case "together":
+					r.goodbye()
+					stop(r)
+				case "after":
+					r.goodbye()
+					r.waitNotice()
+					time.Sleep(100 * time.Millisecond)
+					stop(r)
+				}
+				end := waitEnd(t, r.l)
+				<-r.c.done
+				if end.Reason != reason || r.enters() != 1 {
+					t.Errorf("%+v, dialled %d times", end, r.enters())
+				}
+			})
+		}
+	}
+}

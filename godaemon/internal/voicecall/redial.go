@@ -12,9 +12,10 @@ const (
 	NoticeRedialed = "redialled"
 
 	silenceText = "Call ended after a long silence."
+	goodbyeText = "Call ended."
 	redialTries = 3
 
-	endSilence = "long_silence"
+	endRedial = "redial"
 )
 
 func (c *Call) forGuest() bool {
@@ -23,8 +24,8 @@ func (c *Call) forGuest() bool {
 }
 
 func (c *Call) lost(text string, lasted time.Duration) ending {
-	if strings.HasPrefix(text, silenceText) && lasted >= c.s.Timing.Lasting && c.forGuest() {
-		return ending{reason: endSilence, detail: text}
+	if (strings.HasPrefix(text, silenceText) || strings.TrimSpace(text) == goodbyeText) && lasted >= c.s.Timing.Lasting && c.forGuest() {
+		return ending{reason: endRedial, detail: text}
 	}
 	return ending{reason: EndCallLost, detail: text}
 }
@@ -48,9 +49,17 @@ func (c *Call) isRedialling() bool {
 	return c.redialling
 }
 
-func (c *Call) redial(ctx context.Context, dev Device) (ending, bool) {
+func (c *Call) redial(ctx context.Context, dev Device, why string) (ending, bool) {
+	if stop, stopped := c.stopped(ctx, dev); stopped {
+		return stop, false
+	}
 	c.setRedialling(true)
 	wait := c.s.Timing.Redial
+	if strings.TrimSpace(why) == goodbyeText {
+		if stop, stopped := c.pause(ctx, dev, wait); stopped {
+			return stop, false
+		}
+	}
 	for try := 1; ; try++ {
 		end := ending{reason: RefuseEnding}
 		if c.s.settle(ctx) {
@@ -58,7 +67,7 @@ func (c *Call) redial(ctx context.Context, dev Device) (ending, bool) {
 			var ok bool
 			if end, ok = c.dial(ctx, dev); ok {
 				c.setRedialling(false)
-				slog.Info("voice call: dialled again after a long silence", "call", c.ID, "bot", c.BotID, "try", try)
+				slog.Info("voice call: dialled again", "call", c.ID, "bot", c.BotID, "ended", why, "try", try)
 				return end, true
 			}
 			c.undial(end)

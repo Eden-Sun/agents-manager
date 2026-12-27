@@ -186,7 +186,7 @@ func TestStopHandsAGuestThatCannotBeClosedToTheBackground(t *testing.T) {
 	}
 }
 
-func TestASilentEndKeepsTheGuestAndItsSession(t *testing.T) {
+func TestASilentEndAndAGoodbyeKeepTheGuestAndItsSession(t *testing.T) {
 	h := newFakeHost(t)
 	p := newPort(t, h)
 	p.Engine.Timing.Lasting = 0
@@ -203,9 +203,9 @@ func TestASilentEndKeepsTheGuestAndItsSession(t *testing.T) {
 		}
 		return n
 	}
-	for n := range 2 {
+	for n, text := range []string{"Call ended after a long silence.", "Call ended."} {
 		h.mu.Lock()
-		h.call, h.ended = false, "Call ended after a long silence."
+		h.call, h.ended = false, text
 		h.mu.Unlock()
 		select {
 		case on := <-p.Redials():

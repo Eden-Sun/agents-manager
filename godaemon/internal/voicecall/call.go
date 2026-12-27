@@ -308,8 +308,8 @@ func (c *Call) live(ctx context.Context) (end ending) {
 	if c.s.Talk != nil {
 		c.s.Talk.Started(ctx, c.BotID, c.runID, c.ID, time.Now())
 	}
-	for end = c.watch(ctx, dev); end.reason == endSilence; end = c.watch(ctx, dev) {
-		if end, ok = c.redial(ctx, dev); !ok {
+	for end = c.watch(ctx, dev); end.reason == endRedial; end = c.watch(ctx, dev) {
+		if end, ok = c.redial(ctx, dev, end.detail); !ok {
 			return end
 		}
 	}

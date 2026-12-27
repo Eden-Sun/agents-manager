@@ -70,6 +70,7 @@ func (p *Port) Start(ctx context.Context, meetingID, botID, briefing string) (me
 		return nil, fail(no.Reason, nil)
 	}
 	a := &attendance{meeting: meetingID, guest: g, call: call, link: link, captions: make(chan meeting.Caption, captionRoom), redials: make(chan bool, 1), silent: make(chan struct{}), done: make(chan error, 1), closed: make(chan struct{})}
+	context.AfterFunc(ctx, func() { call.End(voicecall.EndHangup, "") })
 	reading, quiet := context.WithCancel(context.WithoutCancel(ctx))
 	a.quiet = quiet
 	p.mu.Lock()
