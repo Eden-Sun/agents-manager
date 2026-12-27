@@ -352,6 +352,9 @@ func TestACallOnAMacCarriesAudioBothWaysAndLeavesNothingBehind(t *testing.T) {
 	}
 	f.nothingLeft(mac)
 	log := f.log()
+	for end := time.Now().Add(5 * time.Second); !strings.Contains(log, "bye stopped") && time.Now().Before(end); log = f.log() {
+		time.Sleep(5 * time.Millisecond)
+	}
 	for _, want := range []string{"claude 4242", "open bot:p1 /run/herdr.sock", "stop\n", "bye stopped"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("the helper did not see %q:\n%s", want, log)
