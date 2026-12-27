@@ -5241,7 +5241,7 @@ Claude 進網頁會議時，跟會議說話的是**訪客**：一個帶簡報的
 - **限制在模型之外**：`env -i` 只留 `HOME USER LOGNAME SHELL TERM LANG TMPDIR PATH`（bot 有自己的登入時加 `CLAUDE_CONFIG_DIR`），旗標 `--restricted --strict-mcp-config --no-chrome --permission-mode dontAsk --tools ""`，工作目錄是空的。訪客與一次性 session 用同一份常數。
 - **每個 Claude Code 版本先證明一次**：簡報（或沒有簡報時的一次極短 session）讀 `stream-json` 的 init 列，工具、MCP 清單必須存在且為空、權限模式是 `dontAsk`、版本至少 2.1.358，否則不開；不認得旗標也不開。版本換了就重新證明。證明只在記憶體。
 - **模型**：`claude-opus-5-6`、強度 `low`；每個登入第一次開訪客前用極短 session 問一次，回 `model_not_found` 就改用 `claude-sonnet-5-6`（不帶強度）。結果只在記憶體。
-- **名字**：config `[meeting] name`，預設「弱雞」（使用者 2026-12-27），最多 20 字、單行；開場文字告訴訪客這是它的名字。會議裡顯示的來賓名稱仍是「Claude (AI)」。
+- **名字**：config `[meeting] name`，預設「弱雞」（使用者 2026-12-27），最多 20 字、單行，可用 `PUT /api/settings/meeting` 改，下一場會議生效；開場文字告訴訪客這是它的名字。會議裡顯示的來賓名稱仍是「Claude (AI)」。
 - **簡報**：在 bot 的目錄用 `--resume <session> --fork-session -p --no-session-persistence` 開一次性 session 產生，不碰 bot 的 session，也不留檔。使用者改過的文字在固定開頭之後，從檔案當成啟動參數交給訪客，不打進 pane；控制字元拿掉，`@` 換成全形，免得展開成附件。最多 16000 字。
 - **pane 只收固定文字**：以 `!` 開頭的字就算沒有工具也會執行 shell，所以只放行 `/voice call` 與會後那一句，按鍵只放行掛斷、靜音、清空，Enter 要輸入框裡正好是固定文字才送；空的輸入框或灰色建議都不按。沒有給訪客的聊天框。
 - **通話**：訪客實作 `voicecall.Bots`，撥號、掛斷、時限、復原跟一般通話同一套，也佔同一個名額；訪客的通話不受 30 分鐘限制（上限 5 小時，會議自己先結束）；id 以 `meeting-guest:` 開頭，已不在的訪客一律當成沒在跑，不會落到真的 bot。通話不寫進任何 bot 的對話。

@@ -192,6 +192,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/push/test` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/spawn-authority` | 僅限 Bot，按目前角色核對 |
 | GET | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| GET | `/api/settings/meeting` | User-only；會議助理的名字，回 `{"name","default_name"}` |
 | GET | `/api/settings/time-zone` | Bot 與 User 皆可讀；回 `{"time_zone","utc_offset"}`（如 `Asia/Taipei`、`+8`） |
 | HEAD | `/api/settings/time-zone` | 同 GET |
 | GET | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"claude":false,"codex":false,"agy":false,"grok":false}` |
@@ -527,6 +528,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/relay/spawn/claim` | Bot per-bot `X-AM-Bot-Token`；body `bot_id` 需和驗證憑證一致 |
 | POST | `/relay/spawn/finish` | Bot per-bot `X-AM-Bot-Token`；body 身份／permit 需和驗證憑證一致 |
 | PUT | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
+| PUT | `/api/settings/meeting` | User-only；body `{"name":"弱雞"}`，寫入 `[meeting] name`，回同 GET；空字串＝回到預設。超過 20 字、含換行／控制字元、`@` 或雙引號 → 400 `bad_meeting_name`。下一場會議生效，進行中的不變 |
 | PUT | `/api/settings/time-zone` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"time_zone":"America/New_York"}`，寫入 `[agents] user_time_zone`；不合法的 IANA 名稱回 400 `{"error":"bad_time_zone"}`；回同 GET 形狀。新啟動的 bot 套用 |
 | PUT | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"codex":true}`（部分欄位可），更新 `[updates] auto`；回同 GET 形狀 |
 | PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；body `{"enabled":true}` 或 `{"enabled":false}`，開啟限本機 |

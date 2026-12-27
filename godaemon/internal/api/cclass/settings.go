@@ -15,6 +15,8 @@ import (
 )
 
 func init() {
+	routeGet("/api/settings/meeting", deps.UserOnly, getMeetingSettings)
+	routeWrite(http.MethodPut, "/api/settings/meeting", deps.UserOnly, putMeetingSettings)
 	routeGet("/api/settings/time-zone", deps.UserAndBot, getTimeZone)
 	routeWrite(http.MethodPut, "/api/settings/time-zone", deps.UserOnly, putTimeZone)
 	routeGet("/api/settings/auto-update", deps.UserOnly, getAutoUpdate)
@@ -111,6 +113,44 @@ func putTimeZone(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	return getTimeZone(ctx, q)
+}
+
+func getMeetingSettings(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	cfg, err := readConfig(ctx, q.rt)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"name": cfg.Meeting.Name, "default_name": config.MeetingNameDefault}, nil
+}
+
+func putMeetingSettings(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	var input struct {
+		Name *string `json:"name"`
+	}
+	if err := axumjson.Body(q.Request, &input); err != nil {
+		return nil, err
+	}
+	if input.Name == nil {
+		return nil, badValue(map[string]any{"error": "bad_meeting_name"})
+	}
+	text := strings.TrimSpace(*input.Name)
+	name := config.MeetingName(text)
+	if text != "" && name != text {
+		return nil, badValue(map[string]any{"error": "bad_meeting_name"})
+	}
+	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
+		cfg.Meeting.Name = name
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return getMeetingSettings(ctx, q)
 }
 
 var autoUpdateKinds = []string{"claude", "codex", "agy", "grok"}

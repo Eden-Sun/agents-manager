@@ -16,18 +16,20 @@ type MeetingCfg struct {
 
 func DefaultMeetingCfg() MeetingCfg { return MeetingCfg{Name: MeetingNameDefault} }
 
-func (m *MeetingCfg) clamp() {
+func MeetingName(text string) string {
 	name := strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || strings.ContainsRune("@\"“”", r) {
 			return -1
 		}
 		return r
-	}, m.Name))
+	}, text))
 	if name == "" {
-		name = MeetingNameDefault
+		return MeetingNameDefault
 	}
 	if r := []rune(name); len(r) > meetingNameMaxRunes {
-		name = strings.TrimSpace(string(r[:meetingNameMaxRunes]))
+		return strings.TrimSpace(string(r[:meetingNameMaxRunes]))
 	}
-	m.Name = name
+	return name
 }
+
+func (m *MeetingCfg) clamp() { m.Name = MeetingName(m.Name) }

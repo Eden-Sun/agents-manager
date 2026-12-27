@@ -7,6 +7,8 @@ var botRoutePolicies = []routePolicy{
 	{"POST", "/api/bots/{id}/base-snapshot/build", policyUserOnly},
 	{"GET", "/api/model-mode", policyUserOnly},
 	{"PUT", "/api/model-mode", policyUserOnly},
+	{"GET", "/api/settings/meeting", policyUserOnly},
+	{"PUT", "/api/settings/meeting", policyUserOnly},
 	{"PUT", "/api/settings/time-zone", policyUserOnly},
 	{"GET", "/api/settings/auto-update", policyUserOnly},
 	{"PUT", "/api/settings/auto-update", policyUserOnly},
