@@ -98,6 +98,7 @@ export const mockMeetingClient: MeetingApiClient = {
       listen: false,
       speak: 'off',
       name: DEFAULT_MEETING_NAME,
+      joined_at: null,
       alone_until: null,
       wishes_handled: [],
     })
@@ -130,6 +131,7 @@ export const mockMeetingClient: MeetingApiClient = {
       listen: false,
       speak: 'off',
       name: DEFAULT_MEETING_NAME,
+      joined_at: null,
       alone_until: null,
       briefing: input.briefing,
       wishes_handled: [],
@@ -143,6 +145,7 @@ export const mockMeetingClient: MeetingApiClient = {
         participants: 2,
         listen: false,
         speak: 'off',
+        joined_at: new Date().toISOString(),
         alone_until: null,
       })
       later(() => {

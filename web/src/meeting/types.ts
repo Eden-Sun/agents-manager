@@ -22,6 +22,7 @@ export interface Meeting {
   listen: boolean
   speak: MeetingSpeakMode
   name?: string
+  joined_at: string | null
   alone_until: string | null
   briefing?: string
   wishes?: MeetingWish[]
@@ -71,6 +72,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const listen = raw.listen === true
   const speak = normalizeSpeakMode(raw.speak)
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : undefined
+  const joinedAt = typeof raw.joined_at === 'string' && raw.joined_at ? raw.joined_at : null
   const aloneUntil = typeof raw.alone_until === 'string' && raw.alone_until ? raw.alone_until : null
   const briefing = typeof raw.briefing === 'string' ? raw.briefing : undefined
   const endReason =
@@ -124,6 +126,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     listen,
     speak,
     ...(name !== undefined ? { name } : {}),
+    joined_at: joinedAt,
     alone_until: aloneUntil,
     ...(briefing !== undefined ? { briefing } : {}),
     ...(wishes !== undefined ? { wishes } : {}),
@@ -160,7 +163,7 @@ export function openWishesCount(meeting: Meeting | null | undefined): number {
 
 export function meetingHadJoined(meeting: Meeting | null | undefined, captionCount = 0, joinedInSession = false): boolean {
   if (!meeting) return false
-  return Boolean(joinedInSession || meeting.alone_until || captionCount > 0 || (meeting.wishes?.length ?? 0) > 0)
+  return Boolean(joinedInSession || meeting.joined_at || meeting.alone_until || captionCount > 0 || (meeting.wishes?.length ?? 0) > 0)
 }
 
 export function isHttpsLink(raw: string): boolean {

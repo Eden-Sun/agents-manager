@@ -30,7 +30,6 @@ export interface MeetingStoreState {
   meeting: Meeting | null
   captions: MeetingCaption[]
   lastCaptionSeq: number
-  startedAt: number | null
   hadJoined: boolean
   sheetOpen: boolean
   inJoinForm: boolean
@@ -52,7 +51,6 @@ const INITIAL: MeetingStoreState = {
   meeting: null,
   captions: [],
   lastCaptionSeq: 0,
-  startedAt: null,
   hadJoined: false,
   sheetOpen: false,
   inJoinForm: false,
@@ -132,12 +130,6 @@ function applyServerMeeting(next: Meeting | null): void {
       sameId && isMeetingLive(s.meeting?.state) && (next.state === 'ended' || next.state === 'failed')
         ? true
         : s.sheetOpen
-    const nextStartedAt =
-      sameId && s.startedAt !== null
-        ? s.startedAt
-        : next.state === 'in_meeting'
-          ? Date.now()
-          : null
     const hadOpenWishes = sameId && openWishesCount(s.meeting) > 0
     const nowOpenWishes = openWishesCount(next) > 0
     const nextWishesDone = sameId ? (s.wishesDone || (hadOpenWishes && !nowOpenWishes && s.sheetOpen)) : false
@@ -146,7 +138,6 @@ function applyServerMeeting(next: Meeting | null): void {
       meeting: next,
       captions: sameId ? s.captions : [],
       lastCaptionSeq: sameId ? s.lastCaptionSeq : 0,
-      startedAt: nextStartedAt,
       hadJoined: nextHadJoined,
       pendingGate,
       retryDraft: clearRetryDraft ? null : s.retryDraft,
@@ -220,6 +211,7 @@ function triggerBriefingRequest(botId: string): void {
               participants: null,
               listen: false,
               speak: 'off',
+              joined_at: null,
               alone_until: null,
               briefing: s.meeting?.briefing ?? '',
               error: { code: err.code, message: err.message },
@@ -264,6 +256,7 @@ export function retryMeetingBriefing(botId: string): void {
       participants: null,
       listen: false,
       speak: 'off',
+      joined_at: null,
       alone_until: null,
       briefing: s.meeting?.briefing ?? '',
       error: null,

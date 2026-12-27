@@ -41,7 +41,6 @@ export function MeetingOverlay() {
   const inJoinForm = useMeetingStore((s) => s.inJoinForm)
   const setupBotId = useMeetingStore((s) => s.setupBotId)
   const setupBotName = useMeetingStore((s) => s.setupBotName)
-  const startedAt = useMeetingStore((s) => s.startedAt)
   const pendingGate = useMeetingStore((s) => s.pendingGate)
   const busy = useMeetingStore((s) => s.busy)
   const bots = useStore((s) => s.bots)
@@ -102,7 +101,8 @@ export function MeetingOverlay() {
 
   const aloneClock = live && meeting ? formatAloneCountdown(meeting.alone_until, now) : null
   const alone = Boolean(aloneClock)
-  const elapsed = live && startedAt !== null ? formatCallClock(Math.max(0, now - startedAt)) : null
+  const joinedAtMs = live && meeting?.joined_at ? Date.parse(meeting.joined_at) : NaN
+  const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const assistantName = meetingAssistantName(meeting)
 
   if (!live && openWishes === 0 && !sheetOpen) return null

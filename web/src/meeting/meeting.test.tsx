@@ -130,6 +130,7 @@ test('join sheet enforces https link, clears password immediately after send, an
           participants: null,
           listen: false,
           speak: 'off',
+          joined_at: null,
           alone_until: null,
           briefing: input.briefing,
         }
@@ -204,6 +205,7 @@ test('gates start off, flip on only after server confirmation, speak supports 3-
     listen: false,
     speak: 'off',
     name: '弱雞',
+    joined_at: new Date(Date.now() - 125_000).toISOString(),
     alone_until: null,
   }
   const serverCaps: MeetingCaption[] = [
@@ -394,6 +396,7 @@ test('meeting_wishes_open leads user to the open wishes card and minimised bar u
     participants: null,
     listen: false,
     speak: 'off',
+    joined_at: null,
     alone_until: null,
     end_reason: 'other_joined',
     wishes: [{ id: 'wish-1', index: 0, text: 'Follow up with docs' }],
@@ -465,6 +468,7 @@ test('leave requires 1s hold on both sheet and minimised bar, and swallows the l
     participants: null,
     listen: false,
     speak: 'off',
+    joined_at: null,
     alone_until: null,
     end_reason: 'left_by_user',
     wishes: [{ id: 'wish-1', index: 0, text: 'Keep this wish' }],
@@ -751,6 +755,7 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
     participants: 2,
     listen: true,
     speak: 'off',
+    joined_at: new Date(Date.now() - 125_000).toISOString(),
     alone_until: null,
   }
   const serverCaps: MeetingCaption[] = [
@@ -776,7 +781,7 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
   })
   await settle()
 
-  assert.ok(document.querySelector('[data-k="meeting-elapsed"]')?.textContent?.match(/^\d{2}:\d{2}$/))
+  assert.ok(document.querySelector('[data-k="meeting-elapsed"]')?.textContent?.startsWith('02:0'))
   assert.equal(document.querySelector('[data-k="meeting-limit-select"]'), null, 'no limit select')
 
   const aloneUntil = new Date(Date.now() + (9 * 60 + 41) * 1000).toISOString()
@@ -838,6 +843,7 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
   assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')?.getAttribute('aria-pressed'), 'false')
   assert.ok(document.body.textContent?.includes('First caption before reload'))
   assert.ok(document.body.textContent?.includes('Second caption before reload'))
+  assert.ok(document.querySelector('[data-k="meeting-elapsed"]')?.textContent?.startsWith('02:0'), 'elapsed time after reload comes from server joined_at')
 })
 
 test('retry after refused join preserves link and edited briefing without new briefing request, and clears password', async () => {
@@ -855,6 +861,7 @@ test('retry after refused join preserves link and edited briefing without new br
         participants: null,
         listen: false,
         speak: 'off',
+        joined_at: null,
         alone_until: null,
         briefing: input.briefing,
       }),
