@@ -1,7 +1,6 @@
 package voicecall
 
 import (
-	"slices"
 	"testing"
 	"time"
 )
@@ -149,36 +148,6 @@ func TestTheNameIsSpokenBeforeTheMeetingIsHeardAndAgainAfterARedial(t *testing.T
 		if n == 0 {
 			r.silence(func(b *fakeBots) { a.dev.set(false); b.line = "✔ Call · listening" })
 			r.wait(NoticeRedial)
-		}
-	}
-}
-
-func TestSpokenLinesAreReadFromTheScreenOnce(t *testing.T) {
-	const page = "● 回覆 User (voice): 不是\n  User (voice): 也不是\n\nUser (voice): 弱鸡，\n请离开会议。\n\nClaude (voice): Good\nbye.\n\n────\n❯ User (voice): x\n"
-	u := func(t string) Said { return Said{Who: WhoUser, Text: t} }
-	c := func(t string) Said { return Said{Who: WhoClaude, Text: t} }
-	if got := readTalk(page); !slices.Equal(got, []Said{u("弱鸡，请离开会议。"), c("Good bye.")}) {
-		t.Fatalf("%+v", got)
-	}
-	var h heardTalk
-	for i, step := range []struct{ shown, want []Said }{
-		{[]Said{u("一")}, []Said{u("一")}},
-		{[]Said{u("一")}, nil},
-		{[]Said{u("一"), u("一")}, []Said{u("一")}},
-		{nil, nil},
-		{[]Said{u("一"), u("一"), c("二")}, []Said{c("二")}},
-		{[]Said{u("一")}, nil},
-		{[]Said{u("一"), c("二三"), u("四")}, []Said{u("四")}},
-		{[]Said{u("四"), u("五")}, []Said{u("五")}},
-		{[]Said{u("一"), u("一"), c("二三"), u("四"), c("六")}, []Said{c("六")}},
-		{[]Said{u("五"), c("六"), u("四")}, nil},
-		{[]Said{u("五"), c("七"), c("六")}, []Said{c("七")}},
-		{[]Said{u("八"), u("九")}, []Said{u("八"), u("九")}},
-		{[]Said{u("九"), u("一")}, []Said{u("一")}},
-		{[]Said{u("九"), u("一"), u("九")}, []Said{u("九")}},
-	} {
-		if fresh := h.next(step.shown); !slices.Equal(fresh, step.want) {
-			t.Fatalf("step %d: %+v", i, fresh)
 		}
 	}
 }

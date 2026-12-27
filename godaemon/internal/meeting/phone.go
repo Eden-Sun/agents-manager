@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/intro"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
@@ -34,11 +35,11 @@ type engineCall struct {
 }
 
 func (p EnginePhone) Dial(ctx context.Context, slot *voicecall.MeetingReservation, botID, name string) (Call, error) {
-	var intro func() [][]byte
+	var spoken func() [][]byte
 	if p.Intro != nil {
-		intro = func() [][]byte { return p.Intro(name) }
+		spoken = func() [][]byte { return p.Intro(name) }
 	}
-	call, link, no := slot.Start(ctx, botID, voicecall.MeetingCall{Intro: intro})
+	call, link, no := slot.Start(ctx, botID, voicecall.MeetingCall{Intro: spoken, Sentence: intro.Sentence(name)})
 	if no != nil {
 		return nil, coded{no.Reason}
 	}

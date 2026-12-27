@@ -36,6 +36,7 @@ const (
 
 var (
 	ErrOtherRun = errors.New("voicecall: the bot is on another run")
+	errNotOurs  = errors.New("voicecall: another call has begun")
 	ErrHungUp   = errors.New("voicecall: hung up before the call was started")
 )
 
@@ -98,6 +99,8 @@ type Timing struct {
 	HangUp     time.Duration
 	Redial     time.Duration
 	Lasting    time.Duration
+	Retry      time.Duration
+	RetryFor   time.Duration
 	LostChecks int
 }
 
@@ -106,7 +109,7 @@ func DefaultTiming() Timing {
 		Poll: 400 * time.Millisecond, Dial: 100 * time.Millisecond, Hidden: 1200 * time.Millisecond,
 		Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 50 * time.Millisecond, Talk: 150 * time.Millisecond, Start: 20 * time.Second,
 		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
-		Redial: 2 * time.Second, Lasting: time.Minute,
+		Redial: 2 * time.Second, Lasting: time.Minute, Retry: 5 * time.Second, RetryFor: 2 * time.Minute,
 	}
 }
 
@@ -237,6 +240,50 @@ func (s *Service) settle(ctx context.Context) bool {
 	return true
 }
 
+func (s *Service) settleLater() {
+	s.mu.Lock()
+	o := s.unsure
+	s.mu.Unlock()
+	if o == nil || s.Timing.Retry <= 0 {
+		return
+	}
+	waiting := func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !s.stopped && s.current == nil && s.unsure == o
+	}
+	settled := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.unsure == o {
+			s.unsure = nil
+		}
+	}
+	spawn("voice call settle", func() {
+		pressed := false
+		for until := time.Now().Add(s.Timing.RetryFor); time.Now().Before(until); {
+			time.Sleep(s.Timing.Retry)
+			if !waiting() {
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), s.Timing.HangUp)
+			bot, err := s.Bots.Bot(ctx, o.BotID)
+			gone, shown := err == nil && (bot.RunID != o.RunID || !bot.Running), false
+			if err == nil && !gone {
+				shown, err = s.pressHangUp(ctx, o.BotID, o.RunID, waiting)
+			}
+			cancel()
+			if gone || err == nil && !shown && pressed {
+				settled()
+				slog.Info("voice call: a call that was not seen to end is closed now", "bot", o.BotID, "bot_gone", gone)
+				return
+			}
+			pressed = pressed || shown
+		}
+		slog.Warn("voice call: not seen to end within the time; the next call checks again", "bot", o.BotID)
+	})
+}
+
 func (s *Service) release(c *Call) {
 	s.mu.Lock()
 	if s.current == c {
@@ -269,11 +316,11 @@ func (s *Service) HangUpLeftover(ctx context.Context, o Owner) (done bool) {
 	if bot.RunID != o.RunID || !bot.Running {
 		return true
 	}
-	shown, err := s.pressHangUp(ctx, o.BotID, o.RunID)
+	shown, err := s.pressHangUp(ctx, o.BotID, o.RunID, nil)
 	return err == nil && !shown
 }
 
-func (s *Service) pressHangUp(ctx context.Context, botID, runID string) (shown bool, err error) {
+func (s *Service) pressHangUp(ctx context.Context, botID, runID string, allowed func() bool) (shown bool, err error) {
 	unlock, err := s.Bots.Lock(ctx, botID)
 	if err != nil {
 		return false, err
@@ -288,6 +335,9 @@ func (s *Service) pressHangUp(ctx context.Context, botID, runID string) (shown b
 	}
 	if !readCall(screen).shown {
 		return false, nil
+	}
+	if allowed != nil && !allowed() {
+		return true, errNotOurs
 	}
 	return true, s.Bots.SendKeys(ctx, botID, runID, "ctrl+x", "h")
 }

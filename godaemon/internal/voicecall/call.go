@@ -231,6 +231,7 @@ func (c *Call) run(ctx context.Context) {
 func (c *Call) finish(end ending) {
 	c.cancel()
 	c.s.release(c)
+	c.s.settleLater()
 	c.mu.Lock()
 	c.over = true
 	if l := c.link; l != nil {
@@ -302,8 +303,11 @@ func (c *Call) live(ctx context.Context) (end ending) {
 	spawn("voice call microphone", func() { c.pumpMic(ctx, dev) })
 	spawn("voice call speaker", func() { c.pumpSpeaker(ctx, dev) })
 	if c.meeting != nil {
-		screen, _ := c.s.Bots.Screen(ctx, c.BotID, c.runID)
-		spawn("voice call screen", func() { c.followScreen(ctx, readTalk(screen)) })
+		heard := &heardTalk{}
+		if screen, err := c.s.Bots.Screen(ctx, c.BotID, c.runID); err == nil {
+			heard.next(readTalk(screen))
+		}
+		spawn("voice call screen", func() { c.followScreen(ctx, heard) })
 	}
 	var ok bool
 	end, ok = c.dial(ctx, dev)
@@ -750,7 +754,7 @@ func (c *Call) awaitCall(ctx context.Context) {
 
 func (s *Service) pressHangUpOnce(ctx context.Context, botID, runID string, pressed bool) (bool, error) {
 	if !pressed {
-		return s.pressHangUp(ctx, botID, runID)
+		return s.pressHangUp(ctx, botID, runID, nil)
 	}
 	screen, err := s.Bots.Screen(ctx, botID, runID)
 	if errors.Is(err, ErrOtherRun) {

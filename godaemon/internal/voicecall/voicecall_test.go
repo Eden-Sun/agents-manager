@@ -88,6 +88,7 @@ type fakeBots struct {
 	blocked  bool
 	composer string
 	line     string
+	page     string
 	typed    string
 	keys     []string
 	locked   bool
@@ -162,7 +163,7 @@ func (b *fakeBots) Screen(_ context.Context, _, run string) (string, error) {
 	if b.mode != "" {
 		mode = b.mode + "\n"
 	}
-	return "❯ " + b.typed + "\n" + mode + "  " + b.line + "\n", nil
+	return b.page + "────\n❯ " + b.typed + "\n" + mode + "  " + b.line + "\n", nil
 }
 
 func (b *fakeBots) SendText(_ context.Context, _, run, text string) error {
