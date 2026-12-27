@@ -297,7 +297,7 @@ func TestTheNameIsMatchedBySound(t *testing.T) {
 			t.Errorf("missed %q", text)
 		}
 	}
-	for _, text := range []string{"", "雞", "若即若離", "若即若离", "若及時處理", "若基於這點", "若记得", "若继续", "弱機率", "弱积分", "減弱機制", "薄弱机", "諾基亞", "诺基亚", "這個邏輯", "弱，雞", "若是", "ruo"} {
+	for _, text := range []string{"", "雞", "若即若離", "若即若离", "若及時處理", "若基於這點", "若记得", "若继续", "弱機率", "弱幾率事件", "弱几率事件", "弱积分", "減弱機制", "薄弱机", "諾基亞", "诺基亚", "這個邏輯", "弱，雞", "若是", "ruo"} {
 		if m.in(text) {
 			t.Errorf("took %q", text)
 		}
