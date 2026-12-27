@@ -42,6 +42,7 @@ const DEFAULT_MAX_MOVE_PX = 14
 const DEFAULT_TWO_FINGER_SYNC_MS = 150
 const DEFAULT_TWO_FINGER_DURATION_MS = 350
 const DEFAULT_TWO_FINGER_MOVE_PX = 12
+const DEFAULT_STALE_POINTER_MS = 2000
 
 export { SCREENSHOT_OVERLAY_ATTR }
 
@@ -54,6 +55,7 @@ export interface TwoFingerTapOptions {
   maxSyncMs?: number
   maxDurationMs?: number
   maxMovePx?: number
+  stalePointerMs?: number
   now?: () => number
   onTrigger: () => void
 }
@@ -90,9 +92,10 @@ export function createTwoFingerTapDetector(options: TwoFingerTapOptions): TwoFin
   const maxSyncMs = options.maxSyncMs ?? DEFAULT_TWO_FINGER_SYNC_MS
   const maxDurationMs = options.maxDurationMs ?? DEFAULT_TWO_FINGER_DURATION_MS
   const maxMovePx = options.maxMovePx ?? DEFAULT_TWO_FINGER_MOVE_PX
+  const stalePointerMs = options.stalePointerMs ?? DEFAULT_STALE_POINTER_MS
   const now = options.now ?? (() => Date.now())
 
-  const active = new Map<number, { x: number; y: number; target: EventTarget | null }>()
+  const active = new Map<number, { x: number; y: number; target: EventTarget | null; downAt: number }>()
   const seenIds = new Set<number>()
   let firstDownAt = 0
   let maxConcurrent = 0
@@ -113,12 +116,17 @@ export function createTwoFingerTapDetector(options: TwoFingerTapOptions): TwoFin
       return { engaged: false }
     }
     const t = now()
+    for (const [id, entry] of active) {
+      if (t - entry.downAt > stalePointerMs) {
+        active.delete(id)
+      }
+    }
     if (active.size === 0) {
       reset()
       firstDownAt = t
     }
     seenIds.add(point.pointerId)
-    active.set(point.pointerId, { x: point.x, y: point.y, target: point.target ?? null })
+    active.set(point.pointerId, { x: point.x, y: point.y, target: point.target ?? null, downAt: t })
     if (active.size > maxConcurrent) maxConcurrent = active.size
 
     if (isTwoFingerExcludedTarget(point.target) || seenIds.size > 2) {

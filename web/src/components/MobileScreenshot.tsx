@@ -99,6 +99,7 @@ export function MobileScreenshot({
 
   const busyRef = useRef(false)
   const openRef = useRef(false)
+  const resetDetectorsRef = useRef<(() => void) | null>(null)
   const draftRef = useRef<DraftDrag | null>(null)
   const cropDragRef = useRef<CropDrag | null>(null)
   const cropRectRef = useRef<CropRect>(FULL_CROP)
@@ -123,6 +124,7 @@ export function MobileScreenshot({
 
   const triggerCapture = useCallback(async () => {
     if (busyRef.current || openRef.current) return
+    resetDetectorsRef.current?.()
     busyRef.current = true
     setCapturing(true)
     try {
@@ -158,6 +160,10 @@ export function MobileScreenshot({
         void triggerCapture()
       },
     })
+    resetDetectorsRef.current = () => {
+      detector.reset()
+      twoFinger.reset()
+    }
     const onDown = (e: PointerEvent) => {
       if (dispatchingSyntheticCancel) return
       swallowUntil = 0
@@ -242,9 +248,10 @@ export function MobileScreenshot({
       twoFinger.onPointerCancel(e.pointerId)
       detector.onPointerCancel()
     }
-    const onTouch = (e: TouchEvent) => {
-      if (openRef.current || busyRef.current) return
-      if (!twoFinger.isEngaged() && Date.now() > swallowUntil) return
+    const onTouchEnd = (e: TouchEvent) => {
+      if (Date.now() > swallowUntil) return
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest(`[${SCREENSHOT_OVERLAY_ATTR}]`)) return
       e.preventDefault()
       e.stopPropagation()
     }
@@ -259,20 +266,19 @@ export function MobileScreenshot({
     window.addEventListener('pointermove', onMove, true)
     window.addEventListener('pointerup', onUp, true)
     window.addEventListener('pointercancel', onCancel, true)
-    window.addEventListener('touchstart', onTouch, { capture: true, passive: false })
-    window.addEventListener('touchend', onTouch, { capture: true, passive: false })
+    window.addEventListener('touchend', onTouchEnd, { capture: true, passive: false })
     window.addEventListener('mousedown', onSwallow, true)
     window.addEventListener('mouseup', onSwallow, true)
     window.addEventListener('click', onSwallow, true)
     return () => {
+      resetDetectorsRef.current = null
       detector.reset()
       twoFinger.reset()
       window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('pointermove', onMove, true)
       window.removeEventListener('pointerup', onUp, true)
       window.removeEventListener('pointercancel', onCancel, true)
-      window.removeEventListener('touchstart', onTouch, true)
-      window.removeEventListener('touchend', onTouch, true)
+      window.removeEventListener('touchend', onTouchEnd, true)
       window.removeEventListener('mousedown', onSwallow, true)
       window.removeEventListener('mouseup', onSwallow, true)
       window.removeEventListener('click', onSwallow, true)

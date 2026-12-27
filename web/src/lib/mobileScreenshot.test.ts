@@ -356,3 +356,24 @@ test('two-finger tap excludes screenshot overlay and image viewer but allows but
   d.onPointerUp({ x: 150, y: 100, pointerId: 6, target: btn })
   assert.equal(triggered, 1)
 })
+
+test('two-finger tap drops stale active pointers older than 2s on the next first finger', () => {
+  let now = 1000
+  let triggered = 0
+  const d = createTwoFingerTapDetector({ now: () => now, onTrigger: () => { triggered += 1 } })
+
+  d.onPointerDown({ x: 100, y: 100, pointerId: 1, pointerType: 'touch' })
+  now += 500
+  d.onPointerDown({ x: 180, y: 100, pointerId: 2, pointerType: 'touch' })
+  d.onPointerUp({ x: 180, y: 100, pointerId: 2, pointerType: 'touch' })
+  assert.equal(triggered, 0)
+
+  now += 2001
+  assert.equal(d.onPointerDown({ x: 100, y: 200, pointerId: 3, pointerType: 'touch' }).engaged, false)
+  now += 40
+  assert.equal(d.onPointerDown({ x: 200, y: 200, pointerId: 4, pointerType: 'touch' }).engaged, true)
+  now += 60
+  d.onPointerUp({ x: 100, y: 200, pointerId: 3, pointerType: 'touch' })
+  d.onPointerUp({ x: 200, y: 200, pointerId: 4, pointerType: 'touch' })
+  assert.equal(triggered, 1)
+})

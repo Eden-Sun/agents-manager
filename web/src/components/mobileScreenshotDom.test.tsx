@@ -486,3 +486,43 @@ test('two-finger tap on hold-to-confirm button cancels press-and-hold and ignore
   assert.equal(holdBtn.dataset.holding, '0')
   assert.equal(holdBtn.dataset.hint, '0')
 })
+
+test('capture starting while a finger is down resets two-finger detector so later two-finger tap works', async () => {
+  mockMedia(true)
+  let captured = 0
+  await mount(
+    <MobileScreenshot
+      capture={async () => {
+        captured += 1
+        return fakeCanvas()
+      }}
+    />,
+  )
+
+  await act(async () => {
+    document.body.dispatchEvent(ptr('pointerdown', 300, 300, 42))
+    const mousePtr = (type: string) =>
+      new PointerEvent(type, { bubbles: true, clientX: 120, clientY: 220, pointerId: 41, isPrimary: true, pointerType: 'mouse' })
+    document.body.dispatchEvent(mousePtr('pointerdown'))
+    document.body.dispatchEvent(mousePtr('pointerup'))
+    document.body.dispatchEvent(mousePtr('pointerdown'))
+    document.body.dispatchEvent(mousePtr('pointerup'))
+  })
+  assert.equal(captured, 1)
+  assert.ok(document.querySelector('.mshot-overlay'))
+
+  await act(async () => {
+    document.body.dispatchEvent(ptr('pointerup', 300, 300, 42))
+    btnByText('取消').click()
+  })
+  assert.equal(document.querySelector('.mshot-overlay'), null)
+
+  await act(async () => {
+    document.body.dispatchEvent(ptr('pointerdown', 100, 150, 43))
+    document.body.dispatchEvent(ptr('pointerdown', 200, 150, 44))
+    document.body.dispatchEvent(ptr('pointerup', 100, 150, 43))
+    document.body.dispatchEvent(ptr('pointerup', 200, 150, 44))
+  })
+  assert.equal(captured, 2)
+  assert.ok(document.querySelector('.mshot-overlay'))
+})
