@@ -600,3 +600,26 @@ func TestARecordCannotPointTheCleanUpElsewhere(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestLeaveBeforeTheHangupCallbackClearsTheDialWithoutEnter(t *testing.T) {
+	h := newFakeHost(t)
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	g, err := newService(t, h).Start(ctx, Params{Host: "mac", Briefing: "Project Tessaro."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	before := len(h.said())
+	h.onRead = leave
+	calls, _ := callEngine(h, g)
+	calls.Timing.Limit = time.Second
+	_, link, no := calls.Start(context.Background(), g.ID())
+	if no != nil {
+		t.Fatal(no)
+	}
+	ended(t, link)
+	if got := h.said()[before:]; !slices.Equal(got, []string{callCommand, "keys ctrl+u"}) {
+		t.Errorf("typed %q", got)
+	}
+}
