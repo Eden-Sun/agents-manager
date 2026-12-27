@@ -39,8 +39,168 @@ const DEFAULT_MAX_INTERVAL_MS = 320
 const DEFAULT_MAX_WINDOW_MS = 380
 const DEFAULT_MAX_DRIFT_PX = 48
 const DEFAULT_MAX_MOVE_PX = 14
+const DEFAULT_TWO_FINGER_SYNC_MS = 150
+const DEFAULT_TWO_FINGER_DURATION_MS = 350
+const DEFAULT_TWO_FINGER_MOVE_PX = 12
+const DEFAULT_STALE_POINTER_MS = 2000
 
 export { SCREENSHOT_OVERLAY_ATTR }
+
+export function isTwoFingerExcludedTarget(target: EventTarget | null | undefined): boolean {
+  if (!target || typeof (target as Element).closest !== 'function') return false
+  return Boolean((target as Element).closest(`[${SCREENSHOT_OVERLAY_ATTR}], .image-viewer`))
+}
+
+export interface TwoFingerTapOptions {
+  maxSyncMs?: number
+  maxDurationMs?: number
+  maxMovePx?: number
+  stalePointerMs?: number
+  now?: () => number
+  onTrigger: () => void
+}
+
+export interface TwoFingerPoint {
+  x: number
+  y: number
+  pointerId: number
+  pointerType?: string
+  target?: EventTarget | null
+}
+
+export interface TwoFingerDownResult {
+  engaged: boolean
+  firstTarget?: EventTarget | null
+  firstPointerId?: number
+}
+
+export interface TwoFingerUpResult {
+  suppress: boolean
+  triggered: boolean
+}
+
+export interface TwoFingerTapDetector {
+  onPointerDown: (point: TwoFingerPoint) => TwoFingerDownResult
+  onPointerMove: (point: TwoFingerPoint) => void
+  onPointerUp: (point: TwoFingerPoint) => TwoFingerUpResult
+  onPointerCancel: (pointerId?: number) => void
+  isEngaged: () => boolean
+  reset: () => void
+}
+
+export function createTwoFingerTapDetector(options: TwoFingerTapOptions): TwoFingerTapDetector {
+  const maxSyncMs = options.maxSyncMs ?? DEFAULT_TWO_FINGER_SYNC_MS
+  const maxDurationMs = options.maxDurationMs ?? DEFAULT_TWO_FINGER_DURATION_MS
+  const maxMovePx = options.maxMovePx ?? DEFAULT_TWO_FINGER_MOVE_PX
+  const stalePointerMs = options.stalePointerMs ?? DEFAULT_STALE_POINTER_MS
+  const now = options.now ?? (() => Date.now())
+
+  const active = new Map<number, { x: number; y: number; target: EventTarget | null; downAt: number }>()
+  const seenIds = new Set<number>()
+  let firstDownAt = 0
+  let maxConcurrent = 0
+  let engaged = false
+  let invalid = false
+
+  const reset = () => {
+    active.clear()
+    seenIds.clear()
+    firstDownAt = 0
+    maxConcurrent = 0
+    engaged = false
+    invalid = false
+  }
+
+  const onPointerDown = (point: TwoFingerPoint): TwoFingerDownResult => {
+    if (point.pointerType !== undefined && point.pointerType !== 'touch') {
+      return { engaged: false }
+    }
+    const t = now()
+    for (const [id, entry] of active) {
+      if (t - entry.downAt > stalePointerMs) {
+        active.delete(id)
+      }
+    }
+    if (active.size === 0) {
+      reset()
+      firstDownAt = t
+    }
+    seenIds.add(point.pointerId)
+    active.set(point.pointerId, { x: point.x, y: point.y, target: point.target ?? null, downAt: t })
+    if (active.size > maxConcurrent) maxConcurrent = active.size
+
+    if (isTwoFingerExcludedTarget(point.target) || seenIds.size > 2) {
+      invalid = true
+      engaged = false
+      return { engaged: false }
+    }
+
+    if (active.size === 2 && !invalid) {
+      if (t - firstDownAt > maxSyncMs) {
+        invalid = true
+        engaged = false
+        return { engaged: false }
+      }
+      engaged = true
+      for (const [id, entry] of active) {
+        if (id !== point.pointerId) {
+          return { engaged: true, firstTarget: entry.target, firstPointerId: id }
+        }
+      }
+      return { engaged: true }
+    }
+
+    return { engaged: false }
+  }
+
+  const onPointerMove = (point: TwoFingerPoint) => {
+    const entry = active.get(point.pointerId)
+    if (!entry) return
+    if (Math.hypot(point.x - entry.x, point.y - entry.y) > maxMovePx) {
+      invalid = true
+      engaged = false
+    }
+  }
+
+  const onPointerUp = (point: TwoFingerPoint): TwoFingerUpResult => {
+    const entry = active.get(point.pointerId)
+    if (!entry) return { suppress: false, triggered: false }
+    const t = now()
+    const moved = Math.hypot(point.x - entry.x, point.y - entry.y) > maxMovePx
+    const tooSlow = t - firstDownAt > maxDurationMs
+    const wasEngaged = engaged
+    if (moved || tooSlow) {
+      invalid = true
+      engaged = false
+    }
+    active.delete(point.pointerId)
+    const suppress = wasEngaged && !invalid
+    let triggered = false
+    if (active.size === 0) {
+      if (!invalid && wasEngaged && seenIds.size === 2 && maxConcurrent === 2 && !tooSlow) {
+        triggered = true
+      }
+      reset()
+      if (triggered) options.onTrigger()
+    }
+    return { suppress, triggered }
+  }
+
+  const onPointerCancel = (pointerId?: number) => {
+    invalid = true
+    engaged = false
+    if (pointerId === undefined) {
+      reset()
+      return
+    }
+    active.delete(pointerId)
+    if (active.size === 0) reset()
+  }
+
+  const isEngaged = () => engaged && !invalid
+
+  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, isEngaged, reset }
+}
 
 export function isIgnoredTapTarget(target: EventTarget | null | undefined): boolean {
   if (!target || typeof (target as Element).closest !== 'function') return false

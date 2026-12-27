@@ -7,8 +7,10 @@ import {
   clampBoxToCrop,
   clampCrop,
   createQuadTapDetector,
+  createTwoFingerTapDetector,
   cropSourceRect,
   isIgnoredTapTarget,
+  isTwoFingerExcludedTarget,
   normalizeRect,
   pickBackgroundColor,
   renderAnnotatedScreenshot,
@@ -221,4 +223,157 @@ test('renderAnnotatedScreenshot crops, shifts boxes and encodes jpeg', async () 
   } finally {
     ;(globalThis as unknown as { document: unknown }).document = realDoc
   }
+})
+
+test('two-finger tap triggers when both fingers down within 150ms, up within 350ms, move <= 12px', () => {
+  let now = 1000
+  let triggered = 0
+  const d = createTwoFingerTapDetector({ now: () => now, onTrigger: () => { triggered += 1 } })
+
+  const r1 = d.onPointerDown({ x: 100, y: 200, pointerId: 1, pointerType: 'touch' })
+  assert.equal(r1.engaged, false)
+  now += 150
+  const r2 = d.onPointerDown({ x: 200, y: 200, pointerId: 2, pointerType: 'touch' })
+  assert.equal(r2.engaged, true)
+  assert.equal(r2.firstPointerId, 1)
+  assert.equal(d.isEngaged(), true)
+
+  d.onPointerMove({ x: 108, y: 208, pointerId: 1, pointerType: 'touch' })
+  now += 100
+  const u1 = d.onPointerUp({ x: 108, y: 208, pointerId: 1, pointerType: 'touch' })
+  assert.equal(u1.suppress, true)
+  assert.equal(u1.triggered, false)
+  now += 100
+  const u2 = d.onPointerUp({ x: 205, y: 205, pointerId: 2, pointerType: 'touch' })
+  assert.equal(u2.suppress, true)
+  assert.equal(u2.triggered, true)
+  assert.equal(triggered, 1)
+})
+
+test('two-finger tap rejects slow second finger, slow release, movement > 12px, third finger, pinch/scroll, cancel, and single/sequential taps', () => {
+  let now = 1000
+  let triggered = 0
+  const d = createTwoFingerTapDetector({ now: () => now, onTrigger: () => { triggered += 1 } })
+
+  d.onPointerDown({ x: 100, y: 200, pointerId: 1, pointerType: 'touch' })
+  now += 151
+  assert.equal(d.onPointerDown({ x: 200, y: 200, pointerId: 2, pointerType: 'touch' }).engaged, false)
+  now += 20
+  d.onPointerUp({ x: 100, y: 200, pointerId: 1, pointerType: 'touch' })
+  d.onPointerUp({ x: 200, y: 200, pointerId: 2, pointerType: 'touch' })
+  assert.equal(triggered, 0)
+
+  now += 500
+  d.onPointerDown({ x: 100, y: 200, pointerId: 3, pointerType: 'touch' })
+  now += 50
+  d.onPointerDown({ x: 200, y: 200, pointerId: 4, pointerType: 'touch' })
+  now += 301
+  d.onPointerUp({ x: 100, y: 200, pointerId: 3, pointerType: 'touch' })
+  d.onPointerUp({ x: 200, y: 200, pointerId: 4, pointerType: 'touch' })
+  assert.equal(triggered, 0)
+
+  now += 500
+  d.onPointerDown({ x: 100, y: 200, pointerId: 5, pointerType: 'touch' })
+  now += 40
+  d.onPointerDown({ x: 200, y: 200, pointerId: 6, pointerType: 'touch' })
+  d.onPointerMove({ x: 113, y: 200, pointerId: 5, pointerType: 'touch' })
+  d.onPointerUp({ x: 113, y: 200, pointerId: 5, pointerType: 'touch' })
+  d.onPointerUp({ x: 200, y: 200, pointerId: 6, pointerType: 'touch' })
+  assert.equal(triggered, 0)
+
+  now += 500
+  d.onPointerDown({ x: 100, y: 200, pointerId: 7, pointerType: 'touch' })
+  now += 30
+  d.onPointerDown({ x: 200, y: 200, pointerId: 8, pointerType: 'touch' })
+  now += 20
+  d.onPointerDown({ x: 250, y: 250, pointerId: 9, pointerType: 'touch' })
+  d.onPointerUp({ x: 100, y: 200, pointerId: 7, pointerType: 'touch' })
+  d.onPointerUp({ x: 200, y: 200, pointerId: 8, pointerType: 'touch' })
+  d.onPointerUp({ x: 250, y: 250, pointerId: 9, pointerType: 'touch' })
+  assert.equal(triggered, 0)
+
+  now += 500
+  d.onPointerDown({ x: 100, y: 200, pointerId: 10, pointerType: 'touch' })
+  now += 30
+  d.onPointerDown({ x: 200, y: 200, pointerId: 11, pointerType: 'touch' })
+  d.onPointerCancel(10)
+  d.onPointerUp({ x: 200, y: 200, pointerId: 11, pointerType: 'touch' })
+  assert.equal(triggered, 0)
+
+  now += 500
+  d.onPointerDown({ x: 100, y: 200, pointerId: 12, pointerType: 'touch' })
+  now += 30
+  d.onPointerUp({ x: 100, y: 200, pointerId: 12, pointerType: 'touch' })
+  now += 20
+  d.onPointerDown({ x: 200, y: 200, pointerId: 13, pointerType: 'touch' })
+  now += 30
+  d.onPointerUp({ x: 200, y: 200, pointerId: 13, pointerType: 'touch' })
+  assert.equal(triggered, 0)
+
+  now += 500
+  d.onPointerDown({ x: 100, y: 200, pointerId: 14, pointerType: 'mouse' })
+  d.onPointerDown({ x: 200, y: 200, pointerId: 15, pointerType: 'mouse' })
+  d.onPointerUp({ x: 100, y: 200, pointerId: 14, pointerType: 'mouse' })
+  d.onPointerUp({ x: 200, y: 200, pointerId: 15, pointerType: 'mouse' })
+  assert.equal(triggered, 0)
+})
+
+test('two-finger tap excludes screenshot overlay and image viewer but allows buttons', () => {
+  let now = 1000
+  let triggered = 0
+  const d = createTwoFingerTapDetector({ now: () => now, onTrigger: () => { triggered += 1 } })
+  const makeTarget = (match: string) =>
+    ({ closest: (sel: string) => (sel.includes(match) ? {} : null) }) as unknown as EventTarget
+
+  const btn = makeTarget('button')
+  const viewer = makeTarget('.image-viewer')
+  const overlay = makeTarget('data-screenshot-overlay')
+
+  assert.equal(isTwoFingerExcludedTarget(btn), false)
+  assert.equal(isTwoFingerExcludedTarget(viewer), true)
+  assert.equal(isTwoFingerExcludedTarget(overlay), true)
+
+  d.onPointerDown({ x: 100, y: 100, pointerId: 1, target: viewer })
+  now += 20
+  d.onPointerDown({ x: 150, y: 100, pointerId: 2, target: viewer })
+  d.onPointerUp({ x: 100, y: 100, pointerId: 1, target: viewer })
+  d.onPointerUp({ x: 150, y: 100, pointerId: 2, target: viewer })
+  assert.equal(triggered, 0)
+
+  now += 500
+  d.onPointerDown({ x: 100, y: 100, pointerId: 3, target: overlay })
+  now += 20
+  d.onPointerDown({ x: 150, y: 100, pointerId: 4, target: overlay })
+  d.onPointerUp({ x: 100, y: 100, pointerId: 3, target: overlay })
+  d.onPointerUp({ x: 150, y: 100, pointerId: 4, target: overlay })
+  assert.equal(triggered, 0)
+
+  now += 500
+  d.onPointerDown({ x: 100, y: 100, pointerId: 5, target: btn })
+  now += 20
+  d.onPointerDown({ x: 150, y: 100, pointerId: 6, target: btn })
+  d.onPointerUp({ x: 100, y: 100, pointerId: 5, target: btn })
+  d.onPointerUp({ x: 150, y: 100, pointerId: 6, target: btn })
+  assert.equal(triggered, 1)
+})
+
+test('two-finger tap drops stale active pointers older than 2s on the next first finger', () => {
+  let now = 1000
+  let triggered = 0
+  const d = createTwoFingerTapDetector({ now: () => now, onTrigger: () => { triggered += 1 } })
+
+  d.onPointerDown({ x: 100, y: 100, pointerId: 1, pointerType: 'touch' })
+  now += 500
+  d.onPointerDown({ x: 180, y: 100, pointerId: 2, pointerType: 'touch' })
+  d.onPointerUp({ x: 180, y: 100, pointerId: 2, pointerType: 'touch' })
+  assert.equal(triggered, 0)
+
+  now += 2001
+  assert.equal(d.onPointerDown({ x: 100, y: 200, pointerId: 3, pointerType: 'touch' }).engaged, false)
+  now += 40
+  assert.equal(d.onPointerDown({ x: 200, y: 200, pointerId: 4, pointerType: 'touch' }).engaged, true)
+  now += 60
+  d.onPointerUp({ x: 100, y: 200, pointerId: 3, pointerType: 'touch' })
+  d.onPointerUp({ x: 200, y: 200, pointerId: 4, pointerType: 'touch' })
+  assert.equal(triggered, 1)
 })
