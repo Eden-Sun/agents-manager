@@ -9,7 +9,6 @@ import { resetMicLockForTest } from '../lib/micLock'
 import { focusQuietly } from '../lib/quietFocus'
 import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
 import { cancelTranscription, startTranscription } from './voiceJob'
-import { useVoiceOutput } from './speechPlayer'
 import { BigButtonSlot, type BigButtonSlotProps } from './BigButtonSlot'
 import { ChatPanel } from './ChatPanel'
 
@@ -19,7 +18,6 @@ let realMatchMedia: typeof window.matchMedia
 let clock = 0
 let armTimers: { at: number; run: () => void }[] = []
 let calls: string[] = []
-let voiceOutput: ReturnType<typeof useVoiceOutput.getState>
 
 const pass = (ms: number) =>
   act(async () => {
@@ -41,7 +39,6 @@ function screen(kind: 'phone' | 'landscape' | 'desktop') {
 before(async () => {
   await setupDom()
   realMatchMedia = window.matchMedia
-  voiceOutput = useVoiceOutput.getState()
 })
 beforeEach(() => {
   clock = 0
@@ -75,7 +72,6 @@ afterEach(async () => {
   resetVoiceCallForTest()
   resetMicLockForTest()
   resetStoreForTest()
-  useVoiceOutput.setState(voiceOutput)
   window.matchMedia = realMatchMedia
   globalThis.fetch = real.fetch
   transport.upload = real.upload
@@ -417,7 +413,7 @@ test('claude-api：兩顆送出都在、沒有電話，各送各的快取時間'
 })
 
 const SIZES: [string, number][] = [
-  ['.voice-talk-btn', 44], ['.composer-tool-stop', 65], ['.attach-pick', 44], ['.voice-btn-wrap', 44], ['.big-slot.dual', 96], ['.big-slot', 76], ['.composer-cost-chip', 60],
+  ['.composer-tool-stop', 65], ['.attach-pick', 44], ['.voice-btn-wrap', 44], ['.big-slot.dual', 96], ['.big-slot', 76], ['.composer-cost-chip', 60],
 ]
 function sizes(screenWidth: number, chipText = 0): () => void {
   const proto = HTMLElement.prototype
@@ -433,27 +429,6 @@ function sizes(screenWidth: number, chipText = 0): () => void {
     }
   }
 }
-const readAloud = () => act(async () => useVoiceOutput.setState({ loaded: true, settings: { available: true, enabled: true } as never }))
-
-test('語音對話鍵：閒置 390、430 放得下就一行、排在附件左邊；360 與執行中兩行', async () => {
-  for (const [width, busy, want] of [[360, false, 'two'], [390, false, 'one'], [430, false, 'one'], [360, true, 'two'], [390, true, 'two'], [430, true, 'two']] as const) {
-    const restore = sizes(width)
-    try {
-      await open({ working: busy })
-      assert.equal(layout(), 'one', `${width} 沒有語音對話鍵`)
-      await readAloud()
-      assert.equal(layout(), want, `${width} ${busy ? '執行中' : '閒置'}`)
-      assert.equal(card().dataset.resting, want === 'two' ? '1' : undefined)
-      const order = [...card().querySelectorAll('button')].map((b) => b.className)
-      const talk = order.findIndex((c) => c.includes('voice-talk-btn'))
-      assert.ok(order[talk + 1]!.includes('attach-pick'))
-    } finally {
-      await unmountAll()
-      useVoiceOutput.setState(voiceOutput)
-      restore()
-    }
-  }
-})
 
 test('冷快取 chip：放得下就一行；被截短的字照完整寬度算，放不下就兩行', async () => {
   for (const [chipText, want] of [[0, 'one'], [60, 'two']] as const) {
@@ -513,7 +488,7 @@ const base: BigButtonSlotProps = {
   botId: 'b1', dual: false, state: { disabled: false, reason: '', queued: false }, text: '', files: { ids: [], count: 0, uploading: false, failed: false },
   sending: false, retrying: false, voiceBusy: false, phoneBlocked: false, note: null, onSend: () => {},
 }
-test('錄音、送出中、上傳中、上傳失敗、語音對話中都不是電話；短字放進大鈕，完整意思在 aria-label', async () => {
+test('錄音、送出中、上傳中、上傳失敗、轉文字中都不是電話；短字放進大鈕，完整意思在 aria-label', async () => {
   useStore.setState({ bots: [bot('b1', {})] } as never)
   const cases: [Partial<BigButtonSlotProps>, string, string][] = [
     [{ voiceBusy: true }, '送出', '送出'],

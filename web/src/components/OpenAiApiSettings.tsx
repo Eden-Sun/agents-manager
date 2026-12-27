@@ -115,7 +115,7 @@ export function OpenAiApiSettings() {
         </span>
         {turnInvalid ? <span className="hint err" data-testid="openai-api-turn-cap-invalid">{t('單回合上限要大於 0；留空＝不設上限。')}</span> : null}
       </label>
-      <p className="hint">{t('語音輸入與朗讀設定已移到「語音與翻譯」分頁。')}</p>
+      <p className="hint">{t('語音輸入設定已移到「語音與翻譯」分頁。')}</p>
       <p className="hint" data-testid="openai-api-spent">
         {t('OpenAI 累計花費 {spent}（bot {bots}、翻譯等一次性用途 {uses}）。', { spent: usd(settings.spent_usd), bots: usd(settings.spent_bots_usd), uses: usd(settings.spent_uses_usd) })}
       </p>

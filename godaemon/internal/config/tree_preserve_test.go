@@ -233,3 +233,41 @@ func optStr(p *string) string {
 	}
 	return *p
 }
+
+func TestLegacyVoiceOutputDoesNotInterfereWithSavingSettings(t *testing.T) {
+	path := scratch(t, treeSeed+`
+[openai_api]
+enabled = true
+key_file = "/example/key"
+[openai_api.voice_output]
+enabled = true
+model = "tts-1"
+voice = "coral"
+speed = 1.2
+[openai_api.voice_input]
+provider = "gemini"
+language = "en"
+[openai_api.api_bot]
+total_cap_usd = 8.5
+`)
+	store := openStore(t, path)
+	_, err := store.Change(t.Context(), func(c *config.Config) error {
+		c.OpenAIAPI.VoiceInput.Language = "auto"
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := cfg.OpenAIAPI
+	if !o.Enabled || o.KeyFile != "/example/key" || o.VoiceInput.Provider != "gemini" || o.VoiceInput.Language != "auto" || o.APIBot.TotalCapUSD == nil || *o.APIBot.TotalCapUSD != 8.5 || len(cfg.Projects) != 2 || !strings.Contains(string(raw), "[openai_api.voice_output]") {
+		t.Fatalf("unexpected config after save: %s", raw)
+	}
+}

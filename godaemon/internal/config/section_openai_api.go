@@ -18,7 +18,6 @@ type OpenAICfg struct {
 	ConsoleOrgID                  *string         `toml:"console_org_id"`
 	APIBot                        OpenAIAPIBotCfg `toml:"api_bot"`
 	VoiceInput                    VoiceInputCfg   `toml:"voice_input"`
-	VoiceOutput                   VoiceOutputCfg  `toml:"voice_output"`
 }
 
 type VoiceInputCfg struct {
@@ -82,7 +81,6 @@ func DefaultOpenAICfg() OpenAICfg {
 		ConsoleStateFile:              "~/.config/agents-manager/openai-console-state.json",
 		APIBot:                        DefaultOpenAIAPIBotCfg(),
 		VoiceInput:                    VoiceInputCfg{Enabled: true},
-		VoiceOutput:                   DefaultVoiceOutputCfg(),
 	}
 }
 

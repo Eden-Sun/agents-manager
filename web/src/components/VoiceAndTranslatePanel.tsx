@@ -5,7 +5,6 @@ import { fetchOpenAiApiSettings, saveOpenAiApiSettings, type OpenAiApiSettings a
 import { useT } from '../lib/i18n'
 import type { EnvTabId } from '../lib/envTabs'
 import { MessageTranslationSettings } from './MessageTranslationSettings'
-import { VoiceOutputSettings } from './VoiceOutputSettings'
 import './claudeApiPanel.css'
 
 interface ProviderStatus {
@@ -192,10 +191,6 @@ export function VoiceAndTranslatePanel({ onJump }: { onJump: (tab: EnvTabId) => 
       <section data-testid="voice-translate-section-voice-input">
         <h3 className="page-title">{t('語音輸入')}</h3>
         <VoiceInputSettings />
-      </section>
-      <section data-testid="voice-translate-section-voice-output">
-        <h3 className="page-title">{t('語音朗讀')}</h3>
-        <VoiceOutputSettings />
       </section>
     </div>
   )

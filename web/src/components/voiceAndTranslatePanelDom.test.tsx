@@ -55,7 +55,7 @@ function stub(puts: unknown[]) {
   }) as unknown as typeof fetch
 }
 
-test('語音與翻譯分頁：供應商狀態列、翻譯、語音輸入、朗讀四區齊全，跳轉按鈕正確', async () => {
+test('語音與翻譯分頁：供應商狀態列、翻譯、語音輸入三區齊全，跳轉按鈕正確', async () => {
   stub([])
   const jumps: EnvTabId[] = []
   const root = await mount(<VoiceAndTranslatePanel onJump={(tab) => jumps.push(tab)} />)
@@ -65,7 +65,6 @@ test('語音與翻譯分頁：供應商狀態列、翻譯、語音輸入、朗�
   assert.ok(root.querySelector('[data-testid=voice-translate-provider-gemini-api]')?.textContent?.includes('未設定'), 'Gemini 狀態未設定')
   assert.ok(root.querySelector('[data-testid=message-translation-settings]'), '翻譯區存在')
   assert.ok(root.querySelector('[data-testid=voice-input-settings]'), '語音輸入區存在')
-  assert.ok(root.querySelector('[data-testid=voice-translate-section-voice-output]'), '朗讀區存在')
   await click(root.querySelector<HTMLButtonElement>('[data-testid=voice-translate-jump-gemini-api]')!)
   await click(root.querySelector<HTMLButtonElement>('[data-testid=voice-translate-jump-claude-api]')!)
   assert.deepEqual(jumps, ['gemini-api', 'claude-api'])
