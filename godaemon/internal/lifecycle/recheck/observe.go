@@ -140,7 +140,7 @@ func (o *Observer) sample(ctx context.Context, c Client, run db.Run, pane string
 	if screen.PaneID != pane || screen.Source != "visible" || screen.Truncated || (screen.Format != "ansi" && screen.Format != "text") {
 		return observation{reason: "incomplete_screen"}, nil
 	}
-	s := Sample{Screen: screen}
+	s := Sample{Screen: screen, AgySpinner: info.TerminalTitle == "⠋ Antigravity CLI"}
 	if info.AgentStatus != nil {
 		st := info.AgentStatus.Normalized()
 		s.Status = &st

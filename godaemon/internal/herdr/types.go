@@ -58,6 +58,7 @@ type PaneScroll struct {
 }
 
 type PaneInfo struct {
+	TerminalTitle string       `json:"terminal_title,omitempty"`
 	PaneID        string       `json:"pane_id"`
 	WorkspaceID   string       `json:"workspace_id"`
 	TabID         string       `json:"tab_id"`

@@ -2,6 +2,7 @@ package recheck
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -442,5 +443,33 @@ func TestObserveConstantsPinned(t *testing.T) {
 	t.Parallel()
 	if SampleGap != 1250*time.Millisecond || ReadDeadline != 20*time.Second {
 		t.Fatal("constants")
+	}
+}
+
+func TestAgyTitleDisambiguatesCancelFooter(t *testing.T) {
+	const busy = "> Reply only OK.\n⣷ Generating...\n" + agyRule + "\n>\n" + agyRule + "\nesc to cancel    auto · Gemini Neon · low\n"
+	const spinner = "⠋ Antigravity CLI"
+	for _, c := range []struct {
+		title, screen string
+		want          Outcome
+	}{
+		{spinner, busy, Working},
+		{spinner, strings.Replace(busy, "esc to cancel", "  esc to cancel", 1), Working},
+		{spinner, "Do you want to proceed?\n" + busy, Blocked},
+		{"", busy, Blocked},
+		{"⠋ My custom title", busy, Blocked},
+		{"⚑ 1 needs you · ⠋ Antigravity CLI", busy, Blocked},
+		{spinner, "Question 1/1: Which color?\n> 1. Red\n2. Blue\n3. Write-in...\n↑/↓ Navigate · enter Select · esc Skip\nesc to cancel", Blocked},
+		{spinner, "Run this command?\n> 1. Yes, run command\n2. No, cancel\nesc to cancel", Blocked},
+		{spinner, agyIdle, Idle},
+	} {
+		e := newEnv(t, "agy", herdr.StatusIdle, c.screen, "")
+		if err := json.Unmarshal([]byte(`{"pane_id":"p1","workspace_id":"w","tab_id":"t","agent_status":"idle","terminal_title":"`+c.title+`"}`), e.client.states[0].info); err != nil {
+			t.Fatal(err)
+		}
+		got, err := e.observe(t, "agy")
+		if err != nil || got.Finding.Outcome != c.want {
+			t.Errorf("%q %q: got %+v, %v, want %s", c.title, c.screen, got, err, c.want)
+		}
 	}
 }

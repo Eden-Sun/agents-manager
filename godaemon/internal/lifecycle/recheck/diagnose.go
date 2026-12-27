@@ -45,9 +45,10 @@ type Observed struct {
 func FromFinding(f Finding) Observed { return Observed{Finding: f} }
 
 type Sample struct {
-	Screen  herdr.PaneRead
-	Status  *herdr.AgentStatus
-	AgyLive *agybusy.LiveState
+	AgySpinner bool
+	Screen     herdr.PaneRead
+	Status     *herdr.AgentStatus
+	AgyLive    *agybusy.LiveState
 }
 
 func (s Sample) SameAs(o Sample) bool {
@@ -84,8 +85,16 @@ type Screens interface {
 func Diagnose(cx Context, first, last Sample, plain string, s Screens) Finding {
 	kind := cx.Kind
 	box := composer.BoxStateFor(kind, last.Screen.Text)
+	promptView := plain
+	if kind == "agy" && first.AgySpinner && last.AgySpinner && agyscreen.ForegroundBusy(plain) && agyscreen.IsBusy(plain) {
+		trimmed := strings.TrimRight(plain, " \t\r\n")
+		start := strings.LastIndexByte(trimmed, '\n') + 1
+		if footer, ok := strings.CutPrefix(strings.TrimSpace(trimmed[start:]), "esc to cancel"); ok {
+			promptView = trimmed[:start] + footer
+		}
+	}
 	if observed.Menu(plain) ||
-		(strings.TrimSpace(plain) != "" && tuiprompts.ScreenHasAnswerablePrompt(plain)) ||
+		(strings.TrimSpace(plain) != "" && tuiprompts.ScreenHasAnswerablePrompt(promptView)) ||
 		tuiprompts.StuckAtLogin(plain) ||
 		(kind == "agy" && (s.AgyBlockingDialog(plain) || s.AgyShortcutsHelpOpen(plain) || s.AgyFeedbackSurveyOpen(plain))) {
 		return found(Blocked, "answerable_prompt")
