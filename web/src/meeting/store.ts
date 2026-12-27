@@ -31,6 +31,7 @@ export interface MeetingStoreState {
   captions: MeetingCaption[]
   lastCaptionSeq: number
   hadJoined: boolean
+  returnedNotice: boolean
   sheetOpen: boolean
   inJoinForm: boolean
   setupBotId: string | null
@@ -52,6 +53,7 @@ const INITIAL: MeetingStoreState = {
   captions: [],
   lastCaptionSeq: 0,
   hadJoined: false,
+  returnedNotice: false,
   sheetOpen: false,
   inJoinForm: false,
   setupBotId: null,
@@ -120,6 +122,19 @@ function applyServerMeeting(next: Meeting | null): void {
           : s.pendingGate
     const prevHadJoined = sameId ? s.hadJoined : false
     const nextHadJoined = prevHadJoined || next.state === 'in_meeting'
+    const cameBack =
+      sameId &&
+      Boolean(s.meeting?.alone_until) &&
+      !next.alone_until &&
+      next.state === 'in_meeting' &&
+      !next.listen &&
+      next.speak === 'off'
+    const nextReturnedNotice =
+      next.state !== 'in_meeting' || next.alone_until || next.listen || next.speak !== 'off'
+        ? false
+        : sameId
+          ? s.returnedNotice || cameBack
+          : false
     const stayInJoinForm =
       s.inJoinForm &&
       s.setupBotId === next.bot_id &&
@@ -139,6 +154,7 @@ function applyServerMeeting(next: Meeting | null): void {
       captions: sameId ? s.captions : [],
       lastCaptionSeq: sameId ? s.lastCaptionSeq : 0,
       hadJoined: nextHadJoined,
+      returnedNotice: nextReturnedNotice,
       pendingGate,
       retryDraft: clearRetryDraft ? null : s.retryDraft,
       sentWishIds: sameId ? s.sentWishIds : {},
@@ -307,10 +323,14 @@ export async function joinMeetingAction(botId: string, input: JoinMeetingInput):
   }
 }
 
+function canToggleGates(m: Meeting | null): m is Meeting {
+  return Boolean(m && m.state === 'in_meeting' && !m.alone_until && (m.participants === null || m.participants === 2))
+}
+
 export async function setMeetingGates(nextListen: boolean, nextSpeak: MeetingSpeakMode): Promise<void> {
   const cur = useMeetingStore.getState()
   const m = cur.meeting
-  if (!m || m.state !== 'in_meeting' || m.alone_until) return
+  if (!canToggleGates(m)) return
   useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localError: null, statusError: null })
   try {
     const updated = await getMeetingApi().setGates(nextListen, nextSpeak)
@@ -322,19 +342,19 @@ export async function setMeetingGates(nextListen: boolean, nextSpeak: MeetingSpe
 
 export async function toggleMeetingListen(): Promise<void> {
   const m = useMeetingStore.getState().meeting
-  if (!m || m.state !== 'in_meeting' || m.alone_until) return
+  if (!canToggleGates(m)) return
   await setMeetingGates(!m.listen, m.speak)
 }
 
 export async function setMeetingSpeakMode(mode: MeetingSpeakMode): Promise<void> {
   const m = useMeetingStore.getState().meeting
-  if (!m || m.state !== 'in_meeting' || m.alone_until) return
+  if (!canToggleGates(m)) return
   await setMeetingGates(m.listen, mode)
 }
 
 export async function toggleMeetingSpeakDefault(): Promise<void> {
   const m = useMeetingStore.getState().meeting
-  if (!m || m.state !== 'in_meeting' || m.alone_until) return
+  if (!canToggleGates(m)) return
   const next: MeetingSpeakMode = m.speak === 'off' ? 'called' : 'off'
   await setMeetingGates(m.listen, next)
 }

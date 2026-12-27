@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useT } from '../lib/i18n'
 import {
   joinMeetingAction,
@@ -22,6 +22,8 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const [password, setPassword] = useState('')
   const [briefingEdit, setBriefingEdit] = useState<string | null>(() => (initialDraft?.briefing ? initialDraft.briefing : null))
   const [formError, setFormError] = useState<string | null>(null)
+  const pwRef = useRef<HTMLInputElement>(null)
+  const focusPasswordOnMount = useRef(Boolean(initialDraft))
 
   const loadingBriefing = meeting?.bot_id === botId && meeting.state === 'briefing'
   const briefingFailed = meeting?.bot_id === botId && (meeting.state === 'failed' || Boolean(meeting.error))
@@ -31,7 +33,10 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const hasPassword = password.trim().length > 0
   const hasBriefing = briefing.trim().length > 0
 
-  useEffect(() => () => setPassword(''), [])
+  useEffect(() => {
+    if (focusPasswordOnMount.current) pwRef.current?.focus()
+    return () => setPassword('')
+  }, [])
 
   const disabledReason = loadingBriefing
     ? t('正在整理會前簡報，完成後即可加入。')
@@ -109,6 +114,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
         <label className="mtg-field">
           <span className="mtg-label">{t('會議密碼（不會儲存）')}</span>
           <input
+            ref={pwRef}
             type="password"
             name="meeting-password"
             autoComplete="off"
