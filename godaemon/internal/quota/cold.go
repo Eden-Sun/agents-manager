@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	coldKeep       = 14 * 24 * time.Hour
+	ColdKeep       = 14 * 24 * time.Hour
 	coldLatest     = 20
 	coldMinSamples = 3
 	coldPoolPrefix = "cold:"
@@ -62,7 +62,7 @@ func (s *Store) AddColdSample(key string, sample ColdSample) {
 }
 
 func (s *Store) rememberCold(key string, sample ColdSample) bool {
-	if sample.Model == "" || sample.Uncached <= 0 || sample.Pct <= 0 || clock().Sub(sample.At) > coldKeep {
+	if sample.Model == "" || sample.Uncached <= 0 || sample.Pct <= 0 || clock().Sub(sample.At) > ColdKeep {
 		return false
 	}
 	id := coldKey{key, sample.Model, sample.Plan}
@@ -81,30 +81,19 @@ func (s *Store) rememberCold(key string, sample ColdSample) bool {
 }
 
 func (s *Store) ColdRate(key, model string) (ColdRate, bool) {
-	now := clock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	q, ok := s.quotas[key]
-	if !ok || q.FiveHour == nil {
+	samples, _ := s.coldSamplesLocked(key, model)
+	s.mu.Unlock()
+	if len(samples) < coldMinSamples {
 		return ColdRate{}, false
-	}
-	plan := ""
-	if q.Plan != nil {
-		plan = *q.Plan
 	}
 	var rates []float64
 	var cached int64
-	for _, x := range s.cold[coldKey{key, model, plan}] {
-		if now.Sub(x.At) > coldKeep {
-			continue
-		}
+	for _, x := range samples {
 		rates = append(rates, x.Pct/float64(x.Uncached))
 		if x.Cached > 0 && x.Cached < x.Uncached {
 			cached = x.Cached
 		}
-	}
-	if len(rates) < coldMinSamples {
-		return ColdRate{}, false
 	}
 	slices.Sort(rates)
 	mid := len(rates) / 2
@@ -115,12 +104,38 @@ func (s *Store) ColdRate(key, model string) (ColdRate, bool) {
 	return ColdRate{PctPerToken: median, Cached: cached}, true
 }
 
+func (s *Store) NeedsColdSamples(key, model string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	samples, hasWindow := s.coldSamplesLocked(key, model)
+	return hasWindow && model != "" && len(samples) < coldMinSamples
+}
+
+func (s *Store) coldSamplesLocked(key, model string) ([]ColdSample, bool) {
+	q, ok := s.quotas[key]
+	if !ok || q.FiveHour == nil {
+		return nil, false
+	}
+	plan := ""
+	if q.Plan != nil {
+		plan = *q.Plan
+	}
+	now := clock()
+	var out []ColdSample
+	for _, x := range s.cold[coldKey{key, model, plan}] {
+		if now.Sub(x.At) <= ColdKeep {
+			out = append(out, x)
+		}
+	}
+	return out, true
+}
+
 func (s *Store) loadCold(ctx context.Context) {
 	cache, ok := s.cache.(coldCache)
 	if !ok {
 		return
 	}
-	rows, err := cache.ColdSamples(ctx, clock().Add(-coldKeep))
+	rows, err := cache.ColdSamples(ctx, clock().Add(-ColdKeep))
 	if err != nil {
 		slog.Warn("cannot load the cold cache samples", "error", err)
 		return

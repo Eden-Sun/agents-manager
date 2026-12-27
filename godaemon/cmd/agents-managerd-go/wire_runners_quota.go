@@ -522,6 +522,7 @@ func wireRunnersQuota(c *core) {
 		loop{name: weekRatioLoopName, restartable: true, run: func(ctx context.Context) {
 			rq.RunWeekRatioTicker(ctx, c.rt.Clock, qm.RatioEvery, store.RefreshRatios)
 		}},
+		loop{name: coldBackfillLoopName, run: rq.ColdBackfill{Clock: c.rt.Clock, Files: c.rt.LocalFS, Homes: q.codexHomeUses, Store: store}.Run},
 		loop{name: creditExpiryLoopName, run: func(ctx context.Context) {
 			rq.RunCreditExpiryTicker(ctx, c.rt.Clock, every, store.Readings, alerts, func(key, id string, err error) {
 				slog.Warn("reset credit expiry: pushing the alert failed", "key", key, "credit", id, "error", err)

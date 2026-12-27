@@ -89,7 +89,7 @@ func TestOldSamplesAnotherPlanAndNoFiveHourWindowGiveNoRate(t *testing.T) {
 	e.s.Set(LocalHost, "codex", q)
 	for i := range 3 {
 		e.s.AddColdSample("codex", e.coldSample(time.Duration(i+1)*time.Hour, "a", 100_000, 5))
-		e.s.AddColdSample("codex", e.coldSample(coldKeep+time.Duration(i+1)*time.Hour, "old", 100_000, 5))
+		e.s.AddColdSample("codex", e.coldSample(ColdKeep+time.Duration(i+1)*time.Hour, "old", 100_000, 5))
 	}
 	wantRate(t, e.s, "codex", "a", 20_000)
 	wantRate(t, e.s, "codex", "old", 0)
@@ -101,7 +101,7 @@ func TestOldSamplesAnotherPlanAndNoFiveHourWindowGiveNoRate(t *testing.T) {
 	wantRate(t, e.s, "codex", "a", 0)
 	q.FiveHour = &Window{UsedPct: 1}
 	e.s.quotas["codex"] = q
-	e.now = e.now.Add(coldKeep)
+	e.now = e.now.Add(ColdKeep)
 	wantRate(t, e.s, "codex", "a", 0)
 }
 
