@@ -26,6 +26,7 @@ func New(ctx context.Context, c Config) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{cfg: c}
+	s.loadWishes()
 	id, host, err := s.readRecord()
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil

@@ -33,6 +33,7 @@ var (
 	ErrUnsupported  = errors.New("meeting_unsupported")
 	ErrState        = errors.New("meeting_state")
 	ErrCleanup      = errors.New("meeting_cleanup")
+	ErrLimitPassed  = errors.New("limit_passed")
 )
 
 type Problem struct {
@@ -41,17 +42,19 @@ type Problem struct {
 }
 
 type Meeting struct {
-	EndReason    string     `json:"end_reason,omitempty"`
-	ID           string     `json:"id"`
-	BotID        string     `json:"bot_id"`
-	State        string     `json:"state"`
-	Participants *int       `json:"participants"`
-	Listen       bool       `json:"listen"`
-	Speak        bool       `json:"speak"`
-	EndsAt       *time.Time `json:"ends_at"`
-	Briefing     string     `json:"briefing,omitempty"`
-	Wishes       []string   `json:"wishes,omitempty"`
-	Error        *Problem   `json:"error,omitempty"`
+	EndReason     string     `json:"end_reason,omitempty"`
+	ID            string     `json:"id"`
+	BotID         string     `json:"bot_id"`
+	State         string     `json:"state"`
+	Participants  *int       `json:"participants"`
+	Listen        bool       `json:"listen"`
+	Speak         bool       `json:"speak"`
+	EndsAt        *time.Time `json:"ends_at"`
+	LimitMinutes  int        `json:"limit_minutes"`
+	Briefing      string     `json:"briefing,omitempty"`
+	Wishes        []string   `json:"wishes,omitempty"`
+	WishesHandled []int      `json:"wishes_handled"`
+	Error         *Problem   `json:"error,omitempty"`
 }
 
 type Config struct {
@@ -85,6 +88,8 @@ type session struct {
 	captions []Caption
 	epoch    uint64
 	gateMu   sync.Mutex
+	expires  time.Time
+	cleared  int
 }
 
 func (s *Service) publish(r *session) {
@@ -135,7 +140,7 @@ func (s *Service) unavailable() error {
 
 func (s *Service) begin(bot, state string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &session{view: Meeting{ID: db.NewULID(), BotID: bot, State: state}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	r := &session{view: Meeting{ID: db.NewULID(), BotID: bot, State: state, WishesHandled: []int{}}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	s.current = r
 	return r
 }
@@ -222,12 +227,9 @@ func (s *Service) Start(ctx context.Context, bot, link, password, brief string, 
 func (s *Service) limit(r *session, minutes int) {
 	end := r.started.Add(time.Duration(minutes) * time.Minute)
 	r.view.EndsAt = &end
+	r.view.LimitMinutes = minutes
 	if r.timer != nil {
 		r.timer.Stop()
-	}
-	if !time.Now().Before(end) {
-		s.leave(r, "time_over", nil)
-		return
 	}
 	r.timer = time.AfterFunc(time.Until(end), func() {
 		s.mu.Lock()
@@ -248,10 +250,11 @@ func (s *Service) Limit(minutes int) (Meeting, error) {
 	if r == nil || (r.view.State != Joining && r.view.State != InMeeting) {
 		return Meeting{}, ErrState
 	}
-	s.limit(r, minutes)
-	if r.view.State != Leaving {
-		s.publish(r)
+	if time.Until(r.started.Add(time.Duration(minutes)*time.Minute)) <= time.Minute {
+		return Meeting{}, ErrLimitPassed
 	}
+	s.limit(r, minutes)
+	s.publish(r)
 	return r.view, nil
 }
 
@@ -285,18 +288,6 @@ func (s *Service) Leave() (Meeting, error) {
 	} else {
 		s.leave(r, "left_by_user", nil)
 	}
-	return r.view, nil
-}
-
-func (s *Service) Handled(id string) (Meeting, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r := s.current
-	if r == nil || r.view.ID != id || len(r.view.Wishes) == 0 {
-		return Meeting{}, ErrState
-	}
-	r.view.Wishes = nil
-	s.publish(r)
 	return r.view, nil
 }
 

@@ -164,10 +164,10 @@ func TestGatesAndLeave(t *testing.T) {
 		if v.State != Ended || !slices.Equal(v.Wishes, f.wishes) || v.Speak || f.left != v.ID || f.stopped != v.ID || f.gates != [2]bool{} {
 			t.Fatal(v)
 		}
-		if _, err := s.Handled("other"); err == nil {
+		if _, err := s.Handled("other", nil); err == nil {
 			t.Fatal("wrong id")
 		}
-		if _, err := s.Handled(v.ID); err != nil || len(s.Current().Wishes) != 0 {
+		if _, err := s.Handled(v.ID, nil); err != nil || len(s.Current().Wishes) != 0 {
 			t.Fatal(err)
 		}
 	})
