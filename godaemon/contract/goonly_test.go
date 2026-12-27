@@ -1,6 +1,16 @@
 package contract
 
 var goOnlyRoutes = map[string]bool{
+	"GET /api/meeting":                              true,
+	"GET /api/meeting/captions":                     true,
+	"POST /api/bots/{}/meeting/briefing":            true,
+	"POST /api/bots/{id}/meeting/briefing":          true,
+	"POST /api/bots/{}/meeting":                     true,
+	"POST /api/bots/{id}/meeting":                   true,
+	"POST /api/meeting/gates":                       true,
+	"POST /api/meeting/limit":                       true,
+	"POST /api/meeting/leave":                       true,
+	"POST /api/meeting/wishes/handled":              true,
 	"GET /api/settings/turbo":                       true,
 	"GET /api/hosts/lost-bots":                      true,
 	"PUT /api/settings/turbo":                       true,
