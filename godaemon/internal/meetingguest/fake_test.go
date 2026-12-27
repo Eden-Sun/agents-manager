@@ -34,10 +34,13 @@ for a in "$@"; do printf '%s\0' "$a" >> "$b/$kind.args"; done
 pwd -P > "$b/$kind.cwd"
 if [ -f "$b/unknown" ]; then echo "error: unknown option '--restricted'" >&2; exit 1; fi
 if [ $kind = oneoff ]; then cat > "$b/oneoff.in"; echo run >> "$b/oneoff.runs"; for a in "$@"; do if [ -f "$b/no-$a" ]; then cat "$b/no-$a"; exit 1; fi; done; cat "$b/answer"; exit 0; fi
+cat briefing.txt > "$b/guest.in"; ls -l briefing.txt | cut -c1-10 > "$b/guest.mode"
 [ -f "$b/quiet" ] && exec sleep 60
+said=$(sed '/^MORE NOTES$/,$d; s/\\/\\\\/g; s/"/\\"/g' briefing.txt | awk '{printf "%s\\n", $0}')
+[ -f "$b/unread" ] && said="I cannot see a file."
 m="$HOME/.claude/projects/-fake"; mkdir -p "$m"
 [ -n "$CLAUDE_CONFIG_DIR" ] && m="$CLAUDE_CONFIG_DIR/projects/-fake" && mkdir -p "$m"
-echo '{"type":"assistant","message":{"content":[{"type":"text","text":"ready"}],"stop_reason":"end_turn"}}' >> "$m/$s.jsonl"
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"'"$said"'"}],"stop_reason":"end_turn"}}' >> "$m/$s.jsonl"
 exec sleep 60
 `
 
@@ -338,7 +341,8 @@ func (h *fakeHost) left() []string {
 		out = append(out, "pane "+ws)
 	}
 	dirs, _ := filepath.Glob(filepath.Join(h.home, ".config", "agents-manager", folderName, "g.*"))
-	return slices.Concat(out, dirs, h.transcripts())
+	files, _ := filepath.Glob(filepath.Join(h.home, ".config", "agents-manager", folderName, "empty", "*"))
+	return slices.Concat(out, dirs, files, h.transcripts())
 }
 
 func fastTiming() Timing {

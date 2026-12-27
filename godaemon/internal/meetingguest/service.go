@@ -207,14 +207,14 @@ func (s *Service) Briefing(ctx context.Context, from Source) (string, error) {
 }
 
 func (s *Service) Start(ctx context.Context, p Params) (*Guest, error) {
-	message, err := firstMessage(p.Name, p.Briefing)
+	with, err := newOpening(p.Name, p.Briefing)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.begin(ctx, p.Host); err != nil {
 		return nil, err
 	}
-	g, err := s.start(ctx, p, message)
+	g, err := s.start(ctx, p, with)
 	if err != nil {
 		s.free()
 		return nil, err
@@ -227,7 +227,7 @@ func (s *Service) Start(ctx context.Context, p Params) (*Guest, error) {
 
 var errVersion = errors.New("the Claude Code version changed")
 
-func (s *Service) start(ctx context.Context, p Params, message string) (*Guest, error) {
+func (s *Service) start(ctx context.Context, p Params, with opening) (*Guest, error) {
 	if p.Model == "" {
 		c, err := s.choose(ctx, p)
 		if err != nil {
@@ -240,7 +240,7 @@ func (s *Service) start(ctx context.Context, p Params, message string) (*Guest, 
 		if err != nil {
 			return nil, err
 		}
-		g, err := s.launch(ctx, p, message, version)
+		g, err := s.launch(ctx, p, with, version)
 		if !errors.Is(err, errVersion) || try > 0 {
 			return g, err
 		}
@@ -402,7 +402,7 @@ func (s *Service) open(ctx context.Context, host string, l *launch, script func(
 	}
 	l.dir, l.session = dir, session
 	if l.cwd == "" {
-		l.cwd = path.Join(path.Dir(dir), "empty")
+		l.cwd = rec.folder()
 	}
 	for name, data := range map[string]string{"input": input, "run.sh": script(*l)} {
 		if _, err := s.exec(ctx, host, "umask 077\ncat > "+hosts.SHQuote(dir+"/"+name), []byte(data)); err != nil {
@@ -437,15 +437,15 @@ func (s *Service) open(ctx context.Context, host string, l *launch, script func(
 	}
 }
 
-func (s *Service) launch(ctx context.Context, p Params, message, version string) (*Guest, error) {
+func (s *Service) launch(ctx context.Context, p Params, with opening, version string) (*Guest, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.Timing.Ready)
 	defer cancel()
 	session, err := newSession()
 	if err != nil {
 		return nil, fail(CodeStart, err)
 	}
-	l := launch{configDir: p.ConfigDir, model: p.Model, effort: p.Effort, version: version}
-	rec, pane, err := s.open(ctx, p.Host, &l, launch.guestScript, message, session)
+	l := launch{configDir: p.ConfigDir, model: p.Model, effort: p.Effort, version: version, prompt: with.prompt}
+	rec, pane, err := s.open(ctx, p.Host, &l, launch.guestScript, with.file, session)
 	if err != nil {
 		if rec != nil {
 			s.finish(rec)
@@ -453,7 +453,10 @@ func (s *Service) launch(ctx context.Context, p Params, message, version string)
 		return nil, err
 	}
 	g := &Guest{s: s, rec: rec, id: IDPrefix + s.NewID(), pane: pane, lock: make(chan struct{}, 1)}
-	if err := g.ready(ctx); err != nil {
+	if err = g.ready(ctx); err == nil {
+		err = g.briefed(ctx, with.first)
+	}
+	if err != nil {
 		s.finish(rec)
 		return nil, err
 	}
@@ -468,6 +471,10 @@ var (
 func (r record) ours() bool {
 	return path.IsAbs(r.Dir) && path.Clean(r.Dir) == r.Dir && folderPart.MatchString(path.Base(r.Dir)) && path.Base(path.Dir(r.Dir)) == folderName
 }
+
+func (r record) folder() string { return path.Join(path.Dir(r.Dir), "empty") }
+
+func (r record) unbrief() string { return "rm -f " + hosts.SHQuote(r.folder()+"/"+briefingFile) + "\n" }
 
 func (r record) config() string {
 	if r.ConfigDir != "" {
@@ -529,7 +536,7 @@ func (s *Service) clear(ctx context.Context, rec *record) error {
 func (r record) clearScript() string {
 	script := "set -u\n"
 	if r.ours() {
-		script += "rm -rf " + hosts.SHQuote(r.Dir) + "\n"
+		script += "rm -rf " + hosts.SHQuote(r.Dir) + "\n" + r.unbrief()
 	}
 	if sessionPart.MatchString(r.Session) {
 		script += r.config() + "s=" + r.Session + "\n" +

@@ -44,6 +44,7 @@ type launch struct {
 	resume    string
 	session   string
 	version   string
+	prompt    string
 }
 
 func (l launch) claude(args ...string) string {
@@ -80,9 +81,8 @@ func (l launch) oneOffScript() string {
 func (l launch) guestScript() string {
 	return l.head() + "v=$(claude --version 2>/dev/null)\n" +
 		"[ \"$v\" = " + hosts.SHQuote(l.version) + " ] || { echo version > \"$d/failed\"; exit 1; }\n" +
-		"b=$(cat \"$d/input\") && [ -n \"$b\" ] || { echo input > \"$d/failed\"; exit 1; }\n" +
-		"rm -f \"$d/input\"\n" +
-		"exec " + l.claude("--session-id", l.session) + " -- \"$b\"\n"
+		"[ -s \"$d/input\" ] && mv \"$d/input\" " + briefingFile + " || { echo input > \"$d/failed\"; exit 1; }\n" +
+		"exec " + l.claude("--session-id", l.session, "--", l.prompt) + "\n"
 }
 
 type oneOffAnswer struct {

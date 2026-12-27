@@ -27,7 +27,7 @@ func TestALoginWithoutTheBestModelGetsTheNextOne(t *testing.T) {
 		if got[0] != "--model" || got[1] != FallbackModel || slices.Contains(got, "--effort") {
 			t.Errorf("flags %q", got[:4])
 		}
-		if !strings.Contains(got[len(got)-1], `you are called "弱雞"`) {
+		if !strings.Contains(h.get("guest.in"), `you are called "弱雞"`) {
 			t.Error("the guest does not know its name")
 		}
 		g.Close()

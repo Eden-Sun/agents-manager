@@ -2,6 +2,7 @@ package meetingguest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
@@ -225,6 +227,24 @@ func (g *Guest) ready(ctx context.Context) error {
 			return fail(CodeDialog, nil)
 		}
 	}
+}
+
+func (g *Guest) briefed(ctx context.Context, first string) error {
+	out, err := g.s.exec(ctx, g.rec.Host, "set -e\n"+g.rec.unbrief()+"grep '\"type\":\"assistant\"' "+hosts.SHQuote(g.transcript)+" | head -c "+strconv.Itoa(outputMax), nil)
+	if err != nil {
+		return err
+	}
+	said := 0
+	for _, row := range strings.Split(out, "\n") {
+		var e entry
+		if json.Unmarshal([]byte(row), &e) == nil {
+			said += utf8.RuneCountInString(squeeze(plain(e.Message.Content)))
+		}
+	}
+	if want := utf8.RuneCountInString(squeeze(first)); said < want*9/10 {
+		return fail(CodeStart, fmt.Errorf("the guest repeated %d of %d characters of its briefing", said, want))
+	}
+	return nil
 }
 
 func (g *Guest) tail(ctx context.Context, from int64) (string, error) {

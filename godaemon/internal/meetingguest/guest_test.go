@@ -57,15 +57,18 @@ func TestTheGuestStartsWithExactlyTheTestedRestrictions(t *testing.T) {
 		}
 		defer g.Close()
 		got := args(h.get("guest.args"))
-		message := got[len(got)-1]
+		message := h.get("guest.in")
 		if want := []string{
 			"--model", "claude-opus-5-6", "--effort", "low", "--restricted", "--strict-mcp-config", "--no-chrome", "--permission-mode", "dontAsk", "--tools", "",
-			"--session-id", g.RunID(), "--",
-		}; !reflect.DeepEqual(got[:len(got)-1], want) {
-			t.Errorf("flags %q", got[:len(got)-1])
+			"--session-id", g.RunID(), "--", repeatAll,
+		}; !reflect.DeepEqual(got, want) {
+			t.Errorf("flags %q", got)
 		}
-		if !strings.HasPrefix(message, "MEETING BRIEFING. ") || strings.ContainsAny(message, "@\x1b\x03") || !strings.Contains(message, "It's \"fine\" $(touch ran) `touch ran`") || !strings.HasSuffix(message, readyPrompt) {
-			t.Errorf("first message %q", message)
+		if mode := strings.TrimSpace(h.get("guest.mode")); mode != "-rw-------" {
+			t.Errorf("the briefing's file has the mode %s", mode)
+		}
+		if !strings.HasPrefix(message, "MEETING BRIEFING. ") || strings.ContainsAny(message, "@\x1b\x03") || !strings.Contains(message, "It's \"fine\" $(touch ran) `touch ran`") || strings.Contains(message, moreNotes) {
+			t.Errorf("briefing %q", message)
 		}
 		if got := envKeys(h.get("guest.env")); !reflect.DeepEqual(got, want) {
 			t.Errorf("environment %q", got)
@@ -552,6 +555,10 @@ func TestTheNextDaemonClosesALeftoverGuest(t *testing.T) {
 	h.offline = true
 	if next.Recover(context.Background()) {
 		t.Error("settled while the host is away")
+	}
+	note := filepath.Join(h.home, ".config/agents-manager/meeting-guest/empty", briefingFile)
+	if err := os.WriteFile(note, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	h.offline, h.stuck = false, true
 	if next.Recover(context.Background()) {
