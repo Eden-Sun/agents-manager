@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"log/slog"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agylive"
@@ -17,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/livesweep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
+	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 )
 
 type livesweepWiring struct {
@@ -239,6 +241,22 @@ func (c *core) refreshCodexCacheNow(ctx context.Context, run db.Run, pane string
 	}
 	if reading, ok := c.lcTurn.ledger.PromptCache().TakeRateLimits(run.ID); ok {
 		codex.StoreRollout(ctx, *fence, run.ID, reading)
+	}
+	c.refreshColdCost(ctx, codex, *fence, run)
+}
+
+func (c *core) refreshColdCost(ctx context.Context, codex *rq.CodexDeps, fence ports.HostFence, run db.Run) {
+	cache := c.lcTurn.ledger.PromptCache()
+	model := cache.CodexModel(run.ID)
+	if run.RuntimeModel != nil && strings.TrimSpace(*run.RuntimeModel) != "" {
+		model = strings.TrimSpace(*run.RuntimeModel)
+	}
+	rate, ok := codex.LearnCold(ctx, fence, run.ID, model, cache.TakeColdCalls(run.ID))
+	if !ok || !cache.SetColdRate(run.ID, rate) {
+		return
+	}
+	if err := c.rt.EventSink.BotStatusChanged(ctx, ports.BotID(run.BotID)); err != nil {
+		slog.Warn("codex cold cache cost: could not send bot_status", "bot", run.BotID, "error", err)
 	}
 }
 

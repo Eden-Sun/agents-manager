@@ -34,3 +34,34 @@ func TestCodexRolloutGoesToTheRunsAccountAndSkipsLinesFromBeforeTheRun(t *testin
 		t.Fatal(read)
 	}
 }
+
+type coldStub map[string][]qm.ColdSample
+
+func (c coldStub) AddColdSample(key string, s qm.ColdSample) { c[key] = append(c[key], s) }
+
+func (c coldStub) ColdRate(key, model string) (qm.ColdRate, bool) {
+	n := len(c[key])
+	return qm.ColdRate{PctPerToken: float64(n), Cached: 5}, n > 0 && model == "m"
+}
+
+func TestColdCallsAreLearnedForTheAccountOfTheRun(t *testing.T) {
+	f := newCodexFixture(t)
+	cold := coldStub{}
+	f.d.Cold = cold
+	started := qm.FormatTime(f.now)
+	f.runs = []CodexPaneRun{{RunID: "a", PaneID: "pa", Started: &started}, {RunID: "b", PaneID: "pb", Identity: strp("co1"), Started: &started}}
+	fence := ports.HostFence{HostID: ports.HostID(qm.LocalHost), Generation: 1}
+	calls := []promptcache.ColdCall{{At: f.now.Add(-time.Hour), Model: "m"}, {At: f.now.Add(time.Minute), Model: "m"}}
+	rate, ok := f.d.LearnCold(t.Context(), fence, "b", "m", calls)
+	if !ok || rate == nil || *rate != (promptcache.ColdRate{PctPerToken: 1, Cached: 5}) || len(cold) != 1 || len(cold["codex:co1"]) != 1 {
+		t.Fatal(ok, rate, cold)
+	}
+	for _, c := range []struct{ run, model string }{{"a", "m"}, {"b", "other"}} {
+		if rate, ok := f.d.LearnCold(t.Context(), fence, c.run, c.model, nil); !ok || rate != nil {
+			t.Fatal(c, ok, rate)
+		}
+	}
+	if _, ok := f.d.LearnCold(t.Context(), fence, "gone", "m", calls); ok || len(cold) != 1 {
+		t.Fatal("a run that is not there was learned from", cold)
+	}
+}

@@ -39,6 +39,9 @@ type entry struct {
 	limitsTaken     time.Time
 	readAt          ports.MonoTime
 	hasReadAt       bool
+	calls           callTracker
+	cold            []ColdCall
+	rate            *ColdRate
 }
 
 type Store struct {
@@ -174,6 +177,7 @@ func (s *Store) RefreshLocal(ctx context.Context, files ports.LocalFS, runID, se
 	e.offset = newOffset
 	e.readAt, e.hasReadAt = s.clock.MonoNow(), true
 	noteRateLimitsLocked(e, text)
+	e.cold = append(e.cold, e.calls.feed(text)...)
 	return applyReadingLocked(e, u, t, found)
 }
 
@@ -218,6 +222,7 @@ func (s *Store) RefreshRemote(ctx context.Context, runID, sessionID string, read
 	e.offset = now.Next
 	e.readAt, e.hasReadAt = s.clock.MonoNow(), true
 	noteRateLimitsLocked(e, now.Text)
+	e.cold = append(e.cold, e.calls.feed(now.Text)...)
 	return applyReadingLocked(e, u, t, found)
 }
 

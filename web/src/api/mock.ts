@@ -176,9 +176,9 @@ function mockClaudeContext(): { context_window: Record<string, unknown>; version
   return { context_window: { used_percentage: over.used_percentage, total_input_tokens: over.total_input_tokens, context_window_size: 1000000 }, version: over.version }
 }
 
-function mockSessionOverride(key: string): { used: number; size: number } | null {
+function mockSessionOverride(key: string): { used: number; size: number; pct?: number; left?: number } | null {
   const raw = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(key)
-  return raw ? (JSON.parse(raw) as { used: number; size: number }) : null
+  return raw ? (JSON.parse(raw) as { used: number; size: number; pct?: number; left?: number }) : null
 }
 
 function claudeStatusJson(cwd: string): Record<string, unknown> {
@@ -3646,7 +3646,12 @@ export class MockTransport implements Transport {
       }
       if (this.bot(botId).kind === 'codex') {
         const cx = mockSessionOverride('mock_codex_ctx')
-        run.prompt_cache = cx ? { source: 'rollout_estimate', warm: Date.parse(run.last_api_at ?? now()) + 3600_000 > Date.now(), expires_at: Math.round(Date.parse(run.last_api_at ?? now()) / 1000) + 3600, ttl_secs: 3600, context_used_tokens: cx.used, context_size: cx.size, context_used_pct: null } : null
+        run.prompt_cache = cx ? { source: 'rollout_estimate', warm: Date.parse(run.last_api_at ?? now()) + 3600_000 > Date.now(), expires_at: Math.round(Date.parse(run.last_api_at ?? now()) / 1000) + 3600, ttl_secs: 3600, context_used_tokens: cx.used, context_size: cx.size, context_used_pct: null, cold_five_hour_pct: cx.pct ?? null } : null
+        const window = this.quota.codex?.five_hour as Rec | undefined
+        if (cx?.left != null && window) {
+          window.used_pct = 100 - cx.left
+          this.emit('quota_updated', { kind: 'codex', host: 'local', quota: withQuotaFlags(this.quota.codex) })
+        }
         const warnings = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem('mock_codex_warnings')
         if (warnings) {
           run.status_json = { codex_warnings: Number(warnings) }

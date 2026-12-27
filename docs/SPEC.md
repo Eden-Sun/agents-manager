@@ -3182,6 +3182,12 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   **claude-api 主力膠囊**（`apiChipCache`）：倒數樣式與 CLI bot 完全一致（綠／黃／紅三級與已涼回到一般底色，回合中滿條）；資料來源為 `GET /api/bots/{id}/api-usage` 的 `cache`（`last_request_at`、`ttl_secs`、`expires_at`、`working`），以 `expires_at` 與 `ttl_secs` 計算剩餘比例。膠囊列多顆 api bot 沿用 `useApiTurnCosts` 共用訂閱（idle 15 秒、in-flight 3 秒輪詢，同 bot 複數訂閱不重複打 API），倒數本身每 15s／5s 只做純前端計算、不每秒發請求。
 - **Codex 快取提示**：狀態列與輸入框的熱冷顯示與 claude 相同（倒數、已冷、重寫警示），數字來自 rollout 推估，字面加「約」。
   Codex 沒有 context 讀數時仍提供手動「壓縮」入口；按鈕只在正在執行且閒置時可用，後端維持既有送出守門。
+- **codex 冷啟動約耗 5h 幾個百分點（使用者 2026-12-27）**：每 token 的百分比不寫死，從 rollout 的紀錄學。
+  - **樣本**（`promptcache/coldcall.go`）：`token_count` 帶這次呼叫的用量與 `rate_limits` 的 5h 已用 %，但那個 % 是這次呼叫計費**之前**的，代價要到下一筆才看得到。所以一筆樣本＝（第 i 次的未快取 token，第 i+1 次的 % 減第 i 次的 %）。條件：未快取 ≥ 50,000、差值 > 0、下一筆 % < 100、`resets_at` 相差 2 分內、兩次呼叫相隔 5 分內、方案相同、模型已知（來自前面的 `turn_context`）。用 `total_token_usage` 的累計值確認兩筆真的相鄰，中間有漏讀或壓縮就不算；同一次呼叫重複寫的 `token_count` 只取第一筆。
+  - **來源**：只用巡邏本來就讀的 rollout 新增行（本機與遠端），不另外掃檔；早於這個 run 開始時間的行不算（可能是別的帳號）。
+  - **存放**：`quota_samples`（不改 schema），`pool` 為 `cold:<模型>`，`five_used`＝差值、`week_used`＝未快取 token、`at` 與 `week_resets_at`＝呼叫時間；`key` 是額度鍵（主機＋身份）。週比例的估算只讀 `main`、`claude_gpt` 兩池。
+  - **估算**（`quota.Store.ColdRate`）：同一額度鍵、模型、方案，最近 20 筆且 14 天內，取「% ÷ token」的中位數；不到 3 筆、模型不明或沒有 5h 視窗就不給數字。預測＝（這顆 bot 的 context token − 最近一次冷呼叫仍命中的 `cached_input_tokens`）× 中位數；命中數只在記憶體，daemon 重啟後還沒有新的冷呼叫時算 0。
+  - **顯示**：run JSON 的 `prompt_cache.cold_five_hour_pct`（一位小數）、輸入框的冷快取提示、`herdr agent list` 裡冷的 codex child（「cache 冷，叫醒約耗 5h 7%（閒置 125 分）」）是同一個數字，都寫整數，不到 1 寫 `<1%`。claude 目前沒有這個數字，文字照舊。
 - **快取狀態的顯示（`godaemon/internal/promptcache`、`StatusCache`、`ComposerCostHint`；使用者 2026-10-04）**：送出之前就讓人看到代價——狀態列常駐「快取 熱（剩 N 分）／已冷」，輸入框只在冷時警示（UI-DECISIONS）。只做 claude 與 codex，grok 完全不顯示。
   run JSON 另帶 `prompt_cache`（API.md）：claude 從 `runs.status_json` 的 statusLine `prompt_cache`（≥ 2.1.289）與 `context_window` 挑精簡欄位（**不外送原文**，
   `source:"statusline"`）；沒有這塊（舊版 claude）為 `null`。codex 沒有 statusLine，巡邏（`update_watch::sweep_runs`，30 秒）對每顆本機 codex run 讀它的

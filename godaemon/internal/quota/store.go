@@ -41,6 +41,7 @@ type Store struct {
 	rules      claudeRules
 	sampled    map[sampleKey][]quotaratio.Sample
 	ratios     map[sampleKey]WeekRatio
+	cold       map[coldKey][]ColdSample
 }
 
 func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emit) *Store {
@@ -59,6 +60,7 @@ func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emi
 		writes:     newKeyedLocks(),
 		sampled:    map[sampleKey][]quotaratio.Sample{},
 		ratios:     map[sampleKey]WeekRatio{},
+		cold:       map[coldKey][]ColdSample{},
 	}
 }
 
@@ -644,6 +646,7 @@ func (s *Store) restoreLocked(key, host string, hit LimitHit, now time.Time) (Qu
 }
 
 func (s *Store) LoadCache(ctx context.Context) (int, error) {
+	s.loadCold(ctx)
 	rows, err := s.cache.LoadAll(ctx)
 	if err != nil {
 		return 0, err

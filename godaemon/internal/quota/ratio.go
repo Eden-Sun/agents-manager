@@ -181,7 +181,7 @@ func (c SQLCache) SaveSample(ctx context.Context, key, pool string, s quotaratio
 
 func (c SQLCache) Samples(ctx context.Context, since time.Time) (map[sampleKey][]quotaratio.Sample, error) {
 	rows, err := c.DB.QueryContext(ctx, `SELECT key, pool, plan, five_used, five_resets_at, week_used, week_resets_at, at
-         FROM quota_samples WHERE at >= ? ORDER BY at`, since.UTC().Format(sampleLayout))
+         FROM quota_samples WHERE at >= ? AND pool IN (?, ?) ORDER BY at`, since.UTC().Format(sampleLayout), poolMain, poolClaudeGPT)
 	if err != nil {
 		return nil, err
 	}

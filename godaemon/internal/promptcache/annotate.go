@@ -37,7 +37,12 @@ func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTT
 	case "codex":
 		if id, ok := run["id"].(string); ok {
 			if u, ok := s.usage(id); ok {
-				pc = FromCodexUsage(u, codexTTL, now.UnixMilli())
+				m := FromCodexUsage(u, codexTTL, now.UnixMilli())
+				m["cold_five_hour_pct"] = nil
+				if pct, ok := s.ColdFiveHourPct(id); ok {
+					m["cold_five_hour_pct"] = pct
+				}
+				pc = m
 			}
 		}
 	}

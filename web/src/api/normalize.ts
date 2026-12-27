@@ -576,6 +576,7 @@ export function toPromptCache(v: unknown): PromptCacheInfo | undefined {
     expires_at: num(v.expires_at),
     ttl_secs: ttlSecsOf(v.ttl_secs ?? v.ttl),
     recache_tokens_if_cold: num(v.recache_tokens_if_cold),
+    cold_five_hour_pct: num(v.cold_five_hour_pct),
     caching_observed: flag(v.caching_observed),
     source: v.source === 'statusline' || v.source === 'rollout_estimate' ? v.source : null,
     hit_ratio: num(v.hit_ratio),

@@ -101,6 +101,10 @@ func Derive(kind string, agentStatus, statusSince *string, last *LastTurn, statu
 	return &s
 }
 
+func (c *Clock) ColdFiveHourPct(runID string) (float64, bool) {
+	return c.pc.ColdFiveHourPct(runID)
+}
+
 func (c *Clock) PromptCache() *promptcache.Store {
 	return c.pc
 }

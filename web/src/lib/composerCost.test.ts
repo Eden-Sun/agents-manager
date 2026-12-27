@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { toPromptCache, toStatusInfo } from '../api/normalize'
-import { apiRewriteUsd, cacheLabel, cacheView, coldWarning, contextFallback, contextTokens, tokensK, type CacheInput } from './composerCost'
+import { apiRewriteUsd, cacheLabel, cacheView, coldChipShort, coldChipText, coldWarning, contextFallback, contextTokens, tokensK, type CacheInput } from './composerCost'
+import { fiveHourLeft } from './fiveHourLeft'
 
 const NOW = Date.parse('2026-10-04T12:00:00Z')
 const nowS = Math.floor(NOW / 1000)
@@ -160,4 +161,36 @@ test('grok（與未知 kind）：沒有快取欄、沒有警示、沒有 context
   assert.equal(cacheView(g), null)
   assert.equal(contextFallback(g), null)
   assert.equal(cacheView({ ...base, kind: undefined }), null)
+})
+
+test('冷快取的 5h 代價：整數百分比、不到 1% 寫 <1%；沒有數字就只有原本的字', () => {
+  const cold = (pct: number | null, left: number | null) => cacheView(codex({ warm: false, recache_tokens_if_cold: 150_000, cold_five_hour_pct: pct }, { fiveHourLeft: left }))
+  assert.equal(coldWarning(cold(6.6, 40)), '快取已過期，送出這則會重寫約 150K，約耗 5h 7%')
+  assert.equal(coldWarning(cold(0.9, 40)), '快取已過期，送出這則會重寫約 150K，約耗 5h <1%')
+  assert.equal(coldWarning(cold(6.6, null)), '快取已過期，送出這則會重寫約 150K，約耗 5h 7%')
+  assert.equal(coldWarning(cold(null, 1)), '快取已過期，送出這則會重寫約 150K')
+  assert.equal(coldChipText(cold(6.6, 40)), '快取冷 · 重寫 150K · 5h 7%')
+  assert.equal(coldChipShort(cold(6.6, 40)), '快取冷 · 150K · 5h 7%')
+  assert.equal(coldChipShort(cold(null, 40)), '快取冷 · 150K')
+})
+
+test('5h 剩的不夠就直說；剛好夠、已用完、不到 1% 的邊界', () => {
+  const text = (pct: number, left: number) => coldWarning(cacheView(codex({ warm: false, recache_tokens_if_cold: 150_000, cold_five_hour_pct: pct }, { fiveHourLeft: left })))
+  assert.equal(text(6.6, 4), '快取已過期，送出這則會重寫約 150K，約耗 5h 7%；5h 只剩 4%，不夠')
+  assert.doesNotMatch(text(6.6, 7) ?? '', /不夠/)
+  assert.match(text(6.6, 6.9) ?? '', /只剩 6%，不夠/)
+  assert.match(text(0.4, 0) ?? '', /只剩 0%，不夠/)
+  assert.doesNotMatch(text(0.4, 1) ?? '', /不夠/)
+  assert.equal(coldChipShort(cacheView(codex({ warm: false, recache_tokens_if_cold: 150_000, cold_five_hour_pct: 6.6 }, { fiveHourLeft: 4 }))), '快取冷 · 5h 只剩 4%，不夠')
+})
+
+test('claude 沒有這個數字：文字照舊', () => {
+  assert.equal(coldWarning(cacheView({ ...viaPc({ warm: false }), fiveHourLeft: 1 })), '快取已過期，送出這則會重寫約 459K')
+})
+
+test('5h 剩餘：重置時間過了就算滿的；沒有 5h 窗是 null', () => {
+  const w = { used_pct: 96, resets_at: new Date(NOW + 60_000).toISOString() } as never
+  assert.equal(fiveHourLeft(w, NOW), 4)
+  assert.equal(fiveHourLeft(w, NOW + 61_000), 100)
+  assert.equal(fiveHourLeft(null, NOW), null)
 })

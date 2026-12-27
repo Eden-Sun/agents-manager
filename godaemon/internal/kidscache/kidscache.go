@@ -3,6 +3,7 @@ package kidscache
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ type Kid struct {
 	Status   string
 	WarmSecs *int64
 	IdleSecs *int64
+	WakePct  *float64
 }
 
 func rank(k Kid) (int, int64) {
@@ -66,12 +68,21 @@ func state(k Kid) string {
 		return "沒在跑"
 	case k.WarmSecs != nil && *k.WarmSecs > 0:
 		return fmt.Sprintf("cache 熱，還剩約 %d 分", mins(*k.WarmSecs))
+	case k.WarmSecs != nil && k.WakePct != nil && k.IdleSecs != nil:
+		return fmt.Sprintf("cache 冷，叫醒約耗 5h %s（閒置 %d 分）", wholePct(*k.WakePct), *k.IdleSecs/60)
 	case k.WarmSecs != nil && k.IdleSecs != nil:
 		return fmt.Sprintf("cache 已冷（閒置 %d 分）", *k.IdleSecs/60)
 	case k.WarmSecs != nil:
 		return "cache 已冷"
 	}
 	return "cache 不明"
+}
+
+func wholePct(pct float64) string {
+	if pct < 1 {
+		return "<1%"
+	}
+	return fmt.Sprintf("%d%%", int64(math.Round(pct)))
 }
 
 type RunView struct {
@@ -82,6 +93,7 @@ type RunView struct {
 
 type StatuslineReader interface {
 	StatuslineAt(runID string) *string
+	ColdFiveHourPct(runID string) (float64, bool)
 }
 
 func NewKid(name, kind string, run *RunView, last *cacheclock.LastTurn, statusline *string, now time.Time) Kid {
@@ -135,6 +147,7 @@ func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID s
 		name := b.Name
 		var view *RunView
 		var line *string
+		var wake *float64
 		if r, ok := runs[b.ID]; ok {
 			delete(runs, b.ID)
 			if r.AgentName != nil {
@@ -143,13 +156,18 @@ func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID s
 			view = &RunView{ID: r.ID, AgentStatus: r.AgentStatus, StatusSince: r.AgentStatusSince}
 			if clock != nil {
 				line = clock.StatuslineAt(r.ID)
+				if pct, ok := clock.ColdFiveHourPct(r.ID); ok && b.Kind == "codex" {
+					wake = &pct
+				}
 			}
 		}
 		var last *cacheclock.LastTurn
 		if lt, ok := lastTurns[b.ID]; ok {
 			last = &lt
 		}
-		kids = append(kids, NewKid(name, b.Kind, view, last, line, now))
+		kid := NewKid(name, b.Kind, view, last, line, now)
+		kid.WakePct = wake
+		kids = append(kids, kid)
 	}
 	return Render(kids), nil
 }

@@ -481,6 +481,7 @@ export interface PromptCacheInfo {
   expires_at: number | null
   ttl_secs: number | null
   recache_tokens_if_cold: number | null
+  cold_five_hour_pct?: number | null
   caching_observed: boolean | null
   source: 'statusline' | 'rollout_estimate' | null
   hit_ratio: number | null

@@ -409,7 +409,7 @@ func wireRunnersQuota(c *core) {
 		Base: func(host, kind string, identity *string) string {
 			return qm.QuotaBaseForHost(c.run.peers.quotaIDs, host, kind, identity)
 		},
-		Store: store,
+		Store: store, Cold: store,
 		Runs: func(ctx context.Context, host string) (runs []rq.CodexPaneRun, err error) {
 			err = c.store.Read(func(conn db.CoreConn) (err error) {
 				runs, err = rq.CodexPaneRuns(ctx, conn, host)

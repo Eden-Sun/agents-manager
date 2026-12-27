@@ -110,6 +110,7 @@ type CodexDeps struct {
 		Get(key string) (qm.Quota, bool)
 		SetErrorReason(host, base, reason string, fence *qm.Fence) bool
 	}
+	Cold         ColdStore
 	Runs         func(ctx context.Context, host string) ([]CodexPaneRun, error)
 	ReadPane     func(ctx context.Context, fence ports.HostFence, paneID string) (string, error)
 	RecordFooter func(ctx context.Context, runID, screen string)

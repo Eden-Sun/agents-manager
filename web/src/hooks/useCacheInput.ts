@@ -4,6 +4,10 @@ import { useCacheTick } from './useCacheTick'
 import type { CacheInput } from '../lib/composerCost'
 import { effectiveModelOf } from '../lib/codexContextWindow'
 import { useApiLastCall } from './useApiTurnCosts'
+import { quotaForIdentity } from '../store/quotaLookup'
+import { quotaIdentity } from '../lib/runtimeDrift'
+import { fiveHourLeft } from '../lib/fiveHourLeft'
+import { LOCAL_HOST } from '../api/types'
 
 export function useCacheInput(botId: string): CacheInput {
   const run = useStore(
@@ -23,8 +27,14 @@ export function useCacheInput(botId: string): CacheInput {
       }
     }),
   )
+  const window = useStore((s) => {
+    const bot = s.bots.find((b) => b.id === botId)
+    if (!bot || bot.kind !== 'codex') return null
+    const host = s.projects.find((p) => p.id === bot.project_id)?.host ?? LOCAL_HOST
+    return quotaForIdentity(s.quota, host, bot.kind, quotaIdentity(bot, s.runs[botId] ?? null), s.identities)?.five_hour ?? null
+  })
   const last = useApiLastCall(run.kind === 'claude-api' ? botId : undefined)
   const apiLastTokens = last ? last.input_tokens + last.cache_read_tokens + last.cache_creation_tokens : null
   const now = useCacheTick(Boolean(run.ttlSecs || run.promptCache))
-  return { ...run, apiLastTokens, nowMs: now }
+  return { ...run, apiLastTokens, fiveHourLeft: fiveHourLeft(window, now), nowMs: now }
 }

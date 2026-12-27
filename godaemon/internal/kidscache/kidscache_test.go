@@ -117,3 +117,20 @@ func TestColdIdleChildrenComeBeforeStoppedOnes(t *testing.T) {
 		t.Fatal("an empty list prints nothing")
 	}
 }
+
+func TestAColdCodexChildShowsWhatWakingItCosts(t *testing.T) {
+	kid := func(name string, warm int64, pct float64) Kid {
+		c := k(name, "idle", i64(warm), i64(7500))
+		c.WakePct = &pct
+		return c
+	}
+	text := Render([]Kid{kid("p-cold", 0, 6.6), kid("p-small", 0, 0.9), kid("p-one", 0, 1), kid("p-warm", 600, 6.6), k("p-unknown", "idle", i64(0), i64(7500))})
+	for _, line := range []string{
+		"p-cold  idle  cache 冷，叫醒約耗 5h 7%（閒置 125 分）\n", "p-small  idle  cache 冷，叫醒約耗 5h <1%（閒置 125 分）\n", "p-one  idle  cache 冷，叫醒約耗 5h 1%（閒置 125 分）\n",
+		"p-warm  idle  cache 熱，還剩約 10 分\n", "p-unknown  idle  cache 已冷（閒置 125 分）\n",
+	} {
+		if !strings.Contains(text, line) {
+			t.Fatal(line, text)
+		}
+	}
+}
