@@ -11,20 +11,12 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
-var lost = &Problem{"connection_lost", "會議連線中斷 / Meeting connection lost"}
-
-func (s *Service) fail(r *session) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.leave(r, lost)
-}
-
 func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservation) {
 	var workers sync.WaitGroup
 	var recorded, joined, active bool
 	defer func() {
 		if recover() != nil || r.ctx.Err() == nil {
-			s.fail(r)
+			s.fail(r, nil)
 		}
 		workers.Wait()
 		s.finish(r, c, slot, recorded, joined, active)
@@ -36,13 +28,14 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 	recorded = true
 	a, err := s.cfg.Guest.Start(r.ctx, id, r.view.BotID, r.view.Briefing)
 	if err != nil || a == nil || r.ctx.Err() != nil {
+		s.fail(r, err)
 		return
 	}
 	watch := func(fn func()) {
 		workers.Go(func() {
 			defer func() {
 				if recover() != nil || r.ctx.Err() == nil {
-					s.fail(r)
+					s.fail(r, nil)
 				}
 			}()
 			fn()
@@ -52,62 +45,86 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 		watch(func() {
 			select {
 			case <-r.ctx.Done():
-			case <-a.Done():
+			case err := <-a.Done():
+				s.fail(r, err)
 			}
 		})
 	}
 	monitor(a)
 	j := s.cfg.Joiner
-	if j.Join(r.ctx, id, c.link, c.password) != nil {
+	if err := j.Join(r.ctx, id, c.link, c.password); err != nil {
+		s.fail(r, err)
 		return
 	}
 	joined = true
 	monitor(j)
-	if !bounded(r.ctx, time.Second, func(ctx context.Context) error { return j.SetGates(ctx, false, false) }) || !s.check(r) {
+	changes := j.Participants()
+	if !s.syncPage(r) {
 		return
 	}
 	active = true
-	watch(func() { s.pipe(r, j, a, true) })
-	watch(func() { s.pipe(r, a, j, false) })
-	watch(func() { s.listen(r, c) })
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
+	stream := func(fn func()) {
+		watch(func() {
+			fn()
+			if r.ctx.Err() == nil {
+				select {
+				case <-r.ctx.Done():
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
+		})
+	}
+	stream(func() { s.pipe(r, j, a, true) })
+	stream(func() { s.pipe(r, a, j, false) })
+	stream(func() { s.listen(r, c) })
 	for {
 		select {
 		case <-r.ctx.Done():
 			return
-		case <-ticker.C:
-			if !s.check(r) {
+		case _, ok := <-changes:
+			if !ok {
+				changes = nil
+				continue
+			}
+			if !s.syncPage(r) {
 				return
 			}
 		}
 	}
 }
 
-func (s *Service) check(r *session) bool {
-	ctx, cancel := context.WithTimeout(r.ctx, 1500*time.Millisecond)
-	defer cancel()
-	n, err := s.cfg.Joiner.Participants(ctx)
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) syncPage(r *session) bool {
+	r.gateMu.Lock()
+	defer r.gateMu.Unlock()
 	if r.ctx.Err() != nil {
 		return false
 	}
-	if err != nil || ctx.Err() != nil || n < 0 {
-		r.view.Participants = nil
-		s.leave(r, lost)
-		return false
+	s.applyPage(r, s.cfg.Joiner.State())
+	return r.ctx.Err() == nil
+}
+
+func (s *Service) applyPage(r *session, p PageState) Meeting {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.ctx.Err() != nil {
+		return r.view
 	}
-	r.view.Participants = &n
-	if n != 2 {
-		s.leave(r, nil)
-		return false
+	v := &r.view
+	if p.Participants != 2 {
+		p.Listen, p.Speak = false, false
 	}
-	if r.view.State == Joining {
-		r.view.State = InMeeting
-		s.publish(r)
+	if v.Listen != p.Listen || v.Speak != p.Speak {
+		r.epoch++
 	}
-	return true
+	v.Listen, v.Speak = p.Listen, p.Speak
+	if p.Participants < 0 {
+		v.Participants = nil
+	} else {
+		v.Participants = &p.Participants
+	}
+	v.State = InMeeting
+	s.publish(r)
+	return *v
 }
 
 func (s *Service) Gates(listen, speak bool) (Meeting, error) {
@@ -123,29 +140,17 @@ func (s *Service) Gates(listen, speak bool) (Meeting, error) {
 	if r.ctx.Err() != nil {
 		return Meeting{}, ErrState
 	}
-	if (listen || speak) && !s.check(r) {
+	j := s.cfg.Joiner
+	if p := j.State(); (listen || speak) && p.Participants != 2 {
+		s.applyPage(r, p)
 		return Meeting{}, ErrState
 	}
-	s.mu.Lock()
-	if r.ctx.Err() != nil {
-		s.mu.Unlock()
+	ok := bounded(r.ctx, time.Second, func(ctx context.Context) error { return j.SetGates(ctx, listen, speak) })
+	v := s.applyPage(r, j.State())
+	if !ok || r.ctx.Err() != nil || v.Listen != listen || v.Speak != speak {
 		return Meeting{}, ErrState
 	}
-	r.epoch++
-	r.view.Listen = r.view.Listen && listen
-	r.view.Speak = r.view.Speak && speak
-	s.mu.Unlock()
-	ok := bounded(r.ctx, time.Second, func(ctx context.Context) error { return s.cfg.Joiner.SetGates(ctx, listen, speak) })
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !ok || r.ctx.Err() != nil {
-		s.leave(r, lost)
-		return Meeting{}, ErrState
-	}
-	r.epoch++
-	r.view.Listen, r.view.Speak = listen, speak
-	s.publish(r)
-	return r.view, nil
+	return v, nil
 }
 
 func (s *Service) pipe(r *session, from, to Audio, listen bool) {
@@ -230,7 +235,7 @@ func (s *Service) caption(r *session, cap Caption) {
 	r.captions = append(r.captions, cap)
 	_ = s.cfg.Emit(r.ctx, "meeting_caption", cap)
 	if cap.Who == "user" && spokenLeave(cap.Text) {
-		s.leave(r, nil)
+		s.leave(r, "left_by_voice", nil)
 	}
 }
 
@@ -239,6 +244,7 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 	id := r.view.ID
 	clean := true
 	var wishes []string
+	var wishError *Problem
 	if recorded {
 		r.gateMu.Lock()
 		if joined {
@@ -247,18 +253,23 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 		r.gateMu.Unlock()
 		left := bounded(ctx, 10*time.Second, func(ctx context.Context) error { return s.cfg.Joiner.Leave(ctx, id) })
 		if active && left {
-			wishes = s.collect(c)
+			wishes, wishError = s.collect(c)
 		}
 		clean = s.stop(ctx, id, left)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer close(r.done)
+	if r.view.Error == nil {
+		r.view.Error = wishError
+	}
 	if clean {
 		slot.Release()
 	} else {
 		s.retryCleanup(slot, id, s.cfg.Host, time.Second)
-		r.view.Error = &Problem{"cleanup_failed", "會議清理失敗 / Meeting cleanup failed"}
+		if r.view.Error == nil {
+			r.view.Error = &Problem{"cleanup_failed", "會議清理失敗 / Meeting cleanup failed"}
+		}
 	}
 	r.view.State = Ended
 	if r.view.Error != nil {
@@ -280,22 +291,30 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 	})
 }
 
-func (s *Service) collect(c credentials) []string {
+func (s *Service) collect(c credentials) ([]string, *Problem) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	result := make(chan []string, 1)
+	type answer struct {
+		list []string
+		err  error
+	}
+	result := make(chan answer, 1)
 	go func() {
 		defer close(result)
 		defer func() { recover() }()
 		text, err := s.cfg.Guest.Wishes(ctx)
-		if err == nil && !slices.ContainsFunc(text, c.contains) {
-			result <- text
+		if slices.ContainsFunc(text, c.contains) {
+			text = nil
 		}
+		result <- answer{text, err}
 	}()
 	select {
-	case text := <-result:
-		return text
+	case v, ok := <-result:
+		if !ok || v.err != nil {
+			return nil, problem(v.err, "wishes_failed")
+		}
+		return v.list, nil
 	case <-ctx.Done():
-		return nil
+		return nil, problem(nil, "wishes_failed")
 	}
 }

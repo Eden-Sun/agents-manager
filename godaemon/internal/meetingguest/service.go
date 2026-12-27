@@ -54,6 +54,8 @@ func (e *Error) Error() string {
 	return "meetingguest: " + e.Code
 }
 
+func (e *Error) Problem() (string, string) { return e.Code, "" }
+
 func (e *Error) Unwrap() error { return e.Cause }
 
 func fail(code string, cause error) *Error { return &Error{Code: code, Cause: cause} }

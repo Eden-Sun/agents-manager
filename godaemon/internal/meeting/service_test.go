@@ -44,6 +44,7 @@ type fake struct {
 	guest            *fakeAudio
 	captions         chan Caption
 	count            atomic.Int32
+	changes          chan PageState
 	joinErr, stopErr error
 	gates            [2]bool
 	left, stopped    string
@@ -65,17 +66,24 @@ func (f *fake) Wishes(context.Context) ([]string, error) {
 func (f *fake) Stop(_ context.Context, id string) error            { f.stopped = id; return f.stopErr }
 func (f *fake) Join(context.Context, string, string, string) error { return f.joinErr }
 func (f *fake) SetGates(_ context.Context, l, s bool) error        { f.gates = [2]bool{l, s}; return nil }
-func (f *fake) Participants(context.Context) (int, error) {
-	n := f.count.Load()
-	if n < 0 {
-		return 0, errors.New(marker)
-	}
-	return int(n), nil
+func (f *fake) Participants() <-chan PageState                     { return f.changes }
+func (f *fake) State() PageState                                   { return PageState{int(f.count.Load()), f.gates[0], f.gates[1]} }
+func (f *fake) update(n int) {
+	f.count.Store(int32(n))
+	f.gates = [2]bool{}
+	f.changes <- f.State()
+	synctest.Wait()
 }
+
+type codedError struct{ code string }
+
+func (e codedError) Error() string             { return marker }
+func (e codedError) Problem() (string, string) { return e.code, marker }
+
 func (f *fake) Leave(_ context.Context, id string) error { f.left = id; return nil }
 func setup(t *testing.T) (*Service, *fake) {
 	t.Helper()
-	f := &fake{brief: "terms", fakeAudio: audio(), guest: audio(), captions: make(chan Caption)}
+	f := &fake{changes: make(chan PageState, 1), brief: "terms", fakeAudio: audio(), guest: audio(), captions: make(chan Caption)}
 	f.count.Store(2)
 	s, err := New(t.Context(), Config{Host: "home", RecoverGuest: func(context.Context) bool { return true }, Guest: f, Joiner: f, Calls: &voicecall.Service{}, Dir: t.TempDir(), Eligible: func(_ context.Context, id string) bool { return id == "bot" }, Emit: func(_ context.Context, kind string, v any) error {
 		data, err := json.Marshal(v)
@@ -175,11 +183,14 @@ func TestSafetyStops(t *testing.T) {
 				}
 				switch reason {
 				case "one":
-					f.count.Store(1)
+					f.update(1)
+					f.done <- codedError{"participant_left"}
 				case "three":
-					f.count.Store(3)
+					f.update(3)
+					f.done <- codedError{"other_joined"}
 				case "unknown":
-					f.count.Store(-1)
+					f.update(-1)
+					f.done <- codedError{"count_unreadable"}
 				case "page":
 					close(f.done)
 				case "guest":
@@ -201,6 +212,10 @@ func TestSafetyStops(t *testing.T) {
 				}
 				advance(time.Second)
 				v := s.Current()
+				want := map[string]string{"one": "user_left", "three": "other_joined", "unknown": "count_unreadable", "page": "connection_lost", "guest": "connection_lost", "limit": "time_over", "voice": "left_by_voice", "button": "left_by_user"}
+				if v.EndReason != want[reason] {
+					t.Fatalf("got end %s", v.EndReason)
+				}
 				if v.Listen || v.Speak || v.State != Ended && v.State != Failed || f.left != v.ID || f.stopped != v.ID || f.gates != [2]bool{} {
 					t.Fatal(v)
 				}
@@ -262,7 +277,7 @@ func TestWishesBoundAndRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		advance(time.Millisecond)
-		if attempts.Load() != 1 || f.stopped != s.Current().ID || f.left != s.Current().ID {
+		if attempts.Load() != 1 {
 			t.Fatal("missing initial attempt")
 		}
 		if _, ok := c.Calls.ReserveMeeting(); ok {
@@ -273,7 +288,7 @@ func TestWishesBoundAndRecovery(t *testing.T) {
 			t.Fatal("missing retry")
 		}
 		advance(2 * time.Second)
-		if attempts.Load() != 3 {
+		if attempts.Load() != 3 || f.stopped != s.Current().ID || f.left != s.Current().ID {
 			t.Fatal("missing second retry")
 		}
 		if _, err := os.Stat(s.path()); !os.IsNotExist(err) {
@@ -360,4 +375,52 @@ func TestWholeLeavePhrases(t *testing.T) {
 			t.Errorf("accepted %q", text)
 		}
 	}
+}
+
+func TestBrowserGuardOwnsGraceAndGateChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := setup(t)
+		start(t, s)
+		for _, n := range []int{1, -1, 3, 2} {
+			if _, err := s.Gates(true, true); err != nil {
+				t.Fatal(err)
+			}
+			f.update(n)
+			advance(time.Second)
+			v := s.Current()
+			if v.State != InMeeting || v.Listen || v.Speak || (v.Participants == nil) != (n < 0) {
+				t.Fatal(v)
+			}
+			if n != 2 {
+				if _, err := s.Gates(true, true); err != ErrState {
+					t.Fatal("opened with wrong count")
+				}
+			}
+			f.update(2)
+			if s.Current().Listen || s.Current().Speak {
+				t.Fatal("reopened after recovery")
+			}
+		}
+		s.Leave()
+		synctest.Wait()
+	})
+}
+func TestOnlyKnownFailureCodesReachUsers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := setup(t)
+		for _, code := range []string{"refused", "bad_password", "form_changed", "no_browser", "guest_host_offline", marker} {
+			f.joinErr = codedError{code}
+			if _, err := s.Start(t.Context(), "bot", testLink, marker, "terms", 5); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			want := code
+			if code == marker {
+				want = "connection_lost"
+			}
+			if v := s.Current(); v.Error == nil || v.Error.Code != want || strings.Contains(strings.Join(f.events, ""), marker) {
+				t.Fatal("unsafe or incorrect failure", v.Error)
+			}
+		}
+	})
 }

@@ -30,10 +30,16 @@ type Guest interface {
 	Stop(ctx context.Context, meetingID string) error
 }
 
+type PageState = struct {
+	Participants  int
+	Listen, Speak bool
+}
+
 type Joiner interface {
 	Audio
 	Join(ctx context.Context, meetingID, link, password string) error
 	SetGates(ctx context.Context, listen, speak bool) error
-	Participants(ctx context.Context) (int, error)
+	Participants() <-chan PageState
+	State() PageState
 	Leave(ctx context.Context, meetingID string) error
 }

@@ -41,6 +41,7 @@ type Problem struct {
 }
 
 type Meeting struct {
+	EndReason    string     `json:"end_reason,omitempty"`
 	ID           string     `json:"id"`
 	BotID        string     `json:"bot_id"`
 	State        string     `json:"state"`
@@ -164,7 +165,7 @@ func (s *Service) Prepare(ctx context.Context, bot string) (Meeting, error) {
 				r.view.State = Ended
 			case p != nil || err != nil || strings.TrimSpace(text) == "":
 				r.view.State = Failed
-				r.view.Error = &Problem{"briefing_failed", "無法準備會議摘要 / Briefing unavailable"}
+				r.view.Error = problem(err, "briefing_failed")
 			default:
 				r.view.State = Ready
 				if chars := []rune(text); len(chars) > limits.MaxBriefingRunes {
@@ -225,14 +226,14 @@ func (s *Service) limit(r *session, minutes int) {
 		r.timer.Stop()
 	}
 	if !time.Now().Before(end) {
-		s.leave(r, nil)
+		s.leave(r, "time_over", nil)
 		return
 	}
 	r.timer = time.AfterFunc(time.Until(end), func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if r.view.EndsAt == &end {
-			s.leave(r, nil)
+			s.leave(r, "time_over", nil)
 		}
 	})
 }
@@ -254,13 +255,14 @@ func (s *Service) Limit(minutes int) (Meeting, error) {
 	return r.view, nil
 }
 
-func (s *Service) leave(r *session, problem *Problem) {
+func (s *Service) leave(r *session, reason string, problem *Problem) {
 	if r.ctx.Err() != nil {
 		return
 	}
 	r.view.Listen, r.view.Speak = false, false
 	r.view.State = Leaving
 	r.view.Error = problem
+	r.view.EndReason = reason
 	if r.timer != nil {
 		r.timer.Stop()
 	}
@@ -276,11 +278,12 @@ func (s *Service) Leave() (Meeting, error) {
 		return Meeting{}, ErrState
 	}
 	if r.view.State == Ready {
+		r.view.EndReason = "left_by_user"
 		r.view.State = Ended
 		r.view.Briefing = ""
 		s.publish(r)
 	} else {
-		s.leave(r, nil)
+		s.leave(r, "left_by_user", nil)
 	}
 	return r.view, nil
 }
@@ -302,7 +305,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	s.closed = true
 	r := s.current
 	if r != nil {
-		s.leave(r, nil)
+		s.leave(r, "daemon_stopping", nil)
 	}
 	s.mu.Unlock()
 	if r != nil {
