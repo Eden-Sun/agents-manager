@@ -289,8 +289,11 @@ func MarkStarted(ctx context.Context, q db.CoreConn, occurrenceID, now string) e
 	if err != nil {
 		return err
 	}
-	_, err = q.ExecContext(ctx, `UPDATE schedule_occurrences SET first_started_at = COALESCE(first_started_at, ?), attempt_started_at = COALESCE(attempt_started_at, ?), runner_json = CASE WHEN attempt_started_at IS NULL THEN ? ELSE runner_json END WHERE id = ? AND status = 'pending'`,
-		now, now, runner, occurrenceID)
+	_, err = q.ExecContext(ctx, `UPDATE schedule_occurrences SET first_started_at = COALESCE(first_started_at, ?), attempt_started_at = COALESCE(attempt_started_at, ?), runner_json = CASE
+        WHEN attempt_started_at IS NOT NULL THEN runner_json
+        WHEN json_type(runner_json, '$.fork_run_id') = 'object' THEN json_patch(?, runner_json)
+        ELSE ? END WHERE id = ? AND status = 'pending'`,
+		now, now, runner, runner, occurrenceID)
 	return err
 }
 

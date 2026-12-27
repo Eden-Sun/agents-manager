@@ -233,9 +233,23 @@ func (s *Service) startSession(ctx context.Context, bot db.Bot, project db.Proje
 	return session, nil
 }
 
+type forkRunKey struct{}
+
+func ReserveForkRun(ctx context.Context) (context.Context, string) {
+	id := db.NewULID()
+	return context.WithValue(ctx, forkRunKey{}, id), id
+}
+
+func ForkRunID(ctx context.Context) string {
+	if id, ok := ctx.Value(forkRunKey{}).(string); ok {
+		return id
+	}
+	return db.NewULID()
+}
+
 func (s *Service) insertRun(ctx context.Context, bot db.Bot, project db.Project, session ports.SessionID, opts ports.StartOpts) (*string, ports.RunID, error) {
 	nudge := s.d.Nudges.PriorRunEndedBusy(ctx, bot, opts.ResumeNative)
-	runID := db.NewULID()
+	runID := ForkRunID(ctx)
 	identity := strings.TrimSpace(str(bot.Identity))
 	var generation any
 	if project.Host != localHost {

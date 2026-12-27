@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -57,7 +58,7 @@ func (l *fakeLife) start(ctx context.Context, restart bool, bot ports.BotID, opt
 	if l.err != nil {
 		return "", l.err
 	}
-	id := db.NewULID()
+	id := start.ForkRunID(ctx)
 	defer func() {
 		if l.afterRun != nil {
 			l.afterRun()
@@ -1020,5 +1021,59 @@ func TestAFailedForkDropsItsRunMarkBeforeTheRetry(t *testing.T) {
 	}
 	if strings.Contains(scalarStr(t, e.store, "SELECT COALESCE(runner_json,'') FROM schedule_occurrences WHERE id = ?", occ), "fork_run_id") {
 		t.Fatal("重試前不得留下舊的 fork 身分")
+	}
+}
+
+func TestMissingBaseWaitsBeforeBuilding(t *testing.T) {
+	for _, reason := range []string{"maintenance_window", "bot_unavailable"} {
+		t.Run(reason, func(t *testing.T) {
+			e := newBaseEnv(t)
+			occ := e.pending(e.fromBaseSchedule("cx", 0))
+			if reason == "maintenance_window" {
+				e.h.maint.SetHeld(&ports.WindowHeld{Resource: "maintenance", Owner: "test", Fence: 1, ExpiresAt: "2099-01-01T00:00:00.000Z"})
+			} else {
+				exec(t, e.store, "UPDATE bots SET managed_by='child' WHERE id='cx'")
+			}
+			e.life.session = "born"
+			if e.dispatch(occ) || len(e.life.Calls()) != 0 {
+				t.Fatal("blocked build started bot")
+			}
+			if o := getOcc(t, e.store, occ); o.WaitingReason == nil || *o.WaitingReason != reason {
+				t.Fatalf("occurrence = %+v", o)
+			}
+		})
+	}
+}
+
+func TestParkedForkUsesReplacementBase(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "old", nil)
+	e.lock("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	parkForkedOccurrence(t, e, occ)
+	exec(t, e.store, "UPDATE bot_base_snapshots SET session_id='new' WHERE bot_id='cx'")
+	if !e.dispatch(occ) {
+		t.Fatal("not queued")
+	}
+	if calls := e.life.Calls(); len(calls) != 2 || !calls[1].restart || *calls[1].opts.ForkSession != "new" {
+		t.Fatalf("calls = %+v", calls)
+	}
+}
+
+func TestInterruptedRestartReusesFork(t *testing.T) {
+	e := newBaseEnv(t)
+	e.endedSession("cx", "base", nil)
+	e.lock("cx")
+	e.activeRun("cx")
+	occ := e.pending(e.fromBaseSchedule("cx", 0))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.life.afterRun = cancel
+	if ok, err := e.b.DispatchOnce(ctx, occ); ok || err == nil {
+		t.Fatalf("dispatch = %v, %v", ok, err)
+	}
+	e.life.afterRun = nil
+	if !e.dispatch(occ) || len(e.life.Calls()) != 1 {
+		t.Fatalf("calls = %+v", e.life.Calls())
 	}
 }
