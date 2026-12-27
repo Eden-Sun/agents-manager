@@ -5245,24 +5245,6 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **畫面擷取的回覆不再混進通話內容**：Claude 的畫面擷取會先拿掉「Started a call with Claude.」、`User (voice):`／`Claude (voice):` 段落與底部的通話狀態列。以前已存下的那幾則不改。
 - 使用者自己在終端機打 `/voice call`（不是從 AG Man 撥的）沒有區塊。
 
-### 16e.3 會議訪客（使用者 2026-12-27，第一階段；路由與畫面另接）
-
-Claude 進網頁會議時，跟會議說話的是**訪客**：一個帶簡報的全新 Claude Code session，永遠不是 bot 本身。實作在 `internal/meetingguest`，接線在 `cmd/agents-managerd-go/wire_meeting_guest.go`；只在遠端 Mac 上跑。
-
-- **限制在模型之外**：`env -i` 只留 `HOME USER LOGNAME SHELL TERM LANG TMPDIR PATH`（bot 有自己的登入時加 `CLAUDE_CONFIG_DIR`），旗標 `--restricted --strict-mcp-config --no-chrome --permission-mode dontAsk --tools ""`，工作目錄是空的。訪客與一次性 session 用同一份常數。
-- **每個 Claude Code 版本先證明一次**：簡報（或沒有簡報時的一次極短 session）讀 `stream-json` 的 init 列，工具、MCP 清單必須存在且為空、權限模式是 `dontAsk`、版本至少 2.1.358，否則不開；不認得旗標也不開。版本換了就重新證明。證明只在記憶體。
-- **模型**：`claude-opus-5-6`、強度 `low`；每個登入第一次開訪客前用極短 session 問一次，回 `model_not_found` 就改用 `claude-sonnet-5-6`（不帶強度）。結果只在記憶體。
-- **名字**：config `[meeting] name`，預設「弱雞」（使用者 2026-12-27），最多 20 字、單行，可用 `PUT /api/settings/meeting` 改，下一場會議生效；開場文字告訴訪客這是它的名字。會議裡顯示的來賓名稱仍是「Claude (AI)」。
-- **簡報**：在 bot 的目錄用 `--resume <session> --fork-session -p --no-session-persistence` 開一次性 session 產生，不碰 bot 的 session，也不留檔。使用者改過的文字接在固定開頭之後，寫進訪客工作目錄裡的 `briefing.txt`（0600），不打進 pane、也不當啟動參數（Claude Code 會把第一句記進 `history.jsonl`）；啟動參數只有一句固定的話：讀附件 `@briefing.txt` 並逐字重複。語音端只知道 session 說過的話，所以要重複一次；重複不到九成就當成啟動失敗。訪客一準備好就刪檔，啟動失敗與下一個 daemon 的復原也會刪。控制字元拿掉，`@` 換成全形，免得展開成附件。最多 16000 字。
-- **第一部分**：重複很花時間（16000 字約 90 秒），所以只重複約 1600 個中文字或 3200 個英文字元，切在段落結尾（前半段內沒有段落就切在換行，再沒有就硬切）。其餘接在一行 `MORE NOTES` 之後，只在 session 裡；語音端被告知找不到時先問 session，答案會晚約 1.5 秒。放得下的簡報沒有這一行。產生簡報的提示要求最重要的在前：專案的名字與用詞、現況、這場會議要談什麼。
-- **開頭文字管不住的兩件事**（2.1.358 實測）：開頭要求不叫任何人的名字、不說出登入的是誰（名字、email、帳號資料），也不自己掛斷。但語音端從通話本身就知道帳號的顯示名稱：這句話只讓它不在打招呼時主動叫，被問到時照樣說出來，道別時也可能（試過五種寫法）。道別後它也照樣掛斷，靠重撥接回（§16f）。
-- **pane 只收固定文字**：以 `!` 開頭的字就算沒有工具也會執行 shell，所以只放行 `/voice call` 與會後那一句，按鍵只放行掛斷、靜音、清空，Enter 要輸入框裡正好是固定文字才送；空的輸入框或灰色建議都不按。沒有給訪客的聊天框。
-- **通話**：訪客實作 `voicecall.Bots`，撥號、掛斷、時限、復原跟一般通話同一套，也佔同一個名額；訪客的通話沒有時限，由會議結束它；id 以 `meeting-guest:` 開頭，已不在的訪客一律當成沒在跑，不會落到真的 bot。通話不寫進任何 bot 的對話。
-- **字幕**：讀 transcript 的 `queue-operation` `enqueue` 列，兩種都要：`User (voice):`／`Claude (voice):`，以及交給 session 的原句（沒有前綴）。同一句兩種都出現時只算一次。訪客在忙時，Claude 的字幕會晚幾秒。
-- **會後的願望**：掛斷後打一句固定的話，回答裡 `- ` 開頭的行就是清單；daemon 不替使用者送出。
-- **收尾**：關隱藏 workspace（標籤 `am-meeting-guest`）、等行程結束、刪掉訪客的目錄、簡報檔與 transcript；刪完還在就算沒收完，從來沒有過的不算。`<資料目錄>/voice-call/meeting-guest.json` 記到收完為止，daemon 每 10 秒檢查，留下來的由下一個 daemon 收掉。需要登入或出現選單時不按任何鍵，直接收掉並回報原因。簡報會被訪客原文複述在畫面上，所以簡報裡提到登入或信任資料夾的句子不算：登入問題只認 transcript 的錯誤列（`isApiErrorMessage` 加 `authentication_failed`），或畫面上送出的第一句話之後、回答開始之前那一列；信任資料夾的問題只認畫面最底下的選單。產生簡報時同理，只認錯誤結果或整份回答就是那一句。
-- **對真的 Mac 驗證**：`TestAMeetingGuestOnARealMac` 預設略過，要 `AGM_CALL_MAC_SSH` 與 `AGM_GUEST_MAC_PARENT`（拋棄式的上層 session）。
-
 ## 16f. One-to-one voice meetings
 
 The bot itself takes part in the meeting (user, 2026-12-27: "directly, no stand-in"). Its own session gets a normal voice call (§16e), and the sound of that call is connected to the meeting page instead of to a phone. So everything a phone call has holds here too: which bots can be called, the checks before dialling, the bot's permission mode and login, a busy bot, the single audio slot, recovery after a crash, and the record in the bot's conversation (§16e.2), which is the text of the meeting. What is said in the meeting is a real request to the bot. The sheet says so in one line before joining. Recording controls are outside the integration.
