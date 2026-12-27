@@ -1,0 +1,39 @@
+package meeting
+
+import (
+	"context"
+	"time"
+)
+
+const FrameBytes = 960
+
+type Frame = [FrameBytes]byte
+
+type Caption struct {
+	Seq  uint64    `json:"seq"`
+	Who  string    `json:"who"`
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+type Audio interface {
+	ReadFrame(ctx context.Context, dst *Frame) error
+	WriteFrame(ctx context.Context, src *Frame) error
+	Done() <-chan error
+}
+
+type Guest interface {
+	Briefing(ctx context.Context, botID string) (string, error)
+	Start(ctx context.Context, meetingID, botID, briefing string) (Audio, error)
+	Captions() <-chan Caption
+	Wishes(ctx context.Context) (string, error)
+	Stop(ctx context.Context, meetingID string) error
+}
+
+type Joiner interface {
+	Audio
+	Join(ctx context.Context, meetingID, link, password string) error
+	SetGates(ctx context.Context, listen, speak bool) error
+	Participants(ctx context.Context) (int, error)
+	Leave(ctx context.Context, meetingID string) error
+}
