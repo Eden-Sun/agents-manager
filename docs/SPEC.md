@@ -4518,7 +4518,7 @@ bot 用 `herdr agent start` 開的 claude 子 agent（本機或遠端）沒有 h
 
 daemon 以識別專案的 User-Agent 讀取 [資料：codex-reset.com](https://codex-reset.com/) 的 `/api/forecast` 與 `/api/feed`，啟動時一次，之後每 30 分鐘一次。這是第三方公告，獨立於帳號 quota，不改 `used_pct`、個人 `resets_at` 或自動解除帳號停用。只由非空 `official_signal` 顯示「Codex 即將重置」並說明尚未確認生效；歷史機率、普通暗示和 banked credits 不表示即將重置。
 
-快照與事件的 `upcoming_window` 只採用 `official_signal.window.target_at`，缺少或為 null 時改用 `end_at`。輸出 `target_at`（UTC 毫秒）與 `kind`（`target_kind` 為 `deadline` 時表示最晚時間，其他為 `estimate` 預估時間），供網頁顯示時間與小時倒數，不轉送來源標籤。無公告或時間窗、時間格式不合法、目標晚於讀取時刻 14 天以上、目標不晚於公告 `at`，或 `last_reset_at` 晚於公告時，該欄為 `null`。已過的目標仍傳給網頁判斷。單獨修訂時間窗會更新快照，不重發通知，也不改變 `upcoming`。
+快照與事件的 `upcoming_window` 只採用 `official_signal.window.target_at`，缺少或為 null 時改用 `end_at`。來源沒有給時間窗（`window` 為 null 或沒有 `target_at`／`end_at`）時，若 `summary` 只有一處 `by <h>[:mm] am|pm PST|PDT|PT` 且同文只有一個日子詞（today／tonight／tomorrow，沒有日子詞時取公告後第一個該時刻），daemon 以 `official_signal.at` 在 America/Los_Angeles 的日期推出目標（`deadline`）；多處時間、日子詞矛盾、沒有時區、目標不晚於公告或晚於公告 48 小時則不推，維持無時間窗。輸出 `target_at`（UTC 毫秒）與 `kind`（`target_kind` 為 `deadline` 時表示最晚時間，其他為 `estimate` 預估時間），供網頁顯示時間與小時倒數，不轉送來源標籤。無公告或時間窗、時間格式不合法、目標晚於讀取時刻 14 天以上、目標不晚於公告 `at`，或 `last_reset_at` 晚於公告時，該欄為 `null`。已過的目標仍傳給網頁判斷。單獨修訂時間窗會更新快照，不重發通知，也不改變 `upcoming`。
 
 第一次成功讀取建立基線，不彈歷史通知；其後新增的正式 signal／reset／boost／limits／credits／banked／codex 公告或 `last_reset_at` 變更，每批只彈最新一則。公告 ledger 與快照原子寫入資料目錄 `codex-reset.json`，重啟沿用；WS `codex_reset_updated` 與 `/api/state.codex_reset` 帶同份快照，瀏覽器依公告 ID 存 localStorage 去重，重連、重整不再彈。同一公告每個瀏覽器一次；離線回來只補最後一則，超過 48 小時不補通知。重置確認和正式預告各用短文案，其他消息以「Codex：」加公告原文，過長時最多顯示兩行。通知右側提供「查看來源」與關閉鈕。
 
