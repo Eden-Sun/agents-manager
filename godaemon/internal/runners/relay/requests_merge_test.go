@@ -295,41 +295,66 @@ func TestMergeVersusClaimRaceNeverLosesOrDoubles(t *testing.T) {
 			t.Fatalf("iter %d: creator missing", i)
 		}
 		rb := f.answeredReply(p.a, "b2", "BETA reply")
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			<-start
-			_ = f.store.Write(f.ctx, func(q db.CoreConn) error {
-				_, err := q.ExecContext(f.ctx, "UPDATE turns SET status='in_flight' WHERE id=? AND status='queued'", creator)
-				return err
-			})
-		}()
-		go func() {
-			defer wg.Done()
-			<-start
+		claim := func() {
+			t.Helper()
+			if err := f.store.Write(f.ctx, func(q db.CoreConn) error {
+				n, err := q.ExecContext(f.ctx, "UPDATE turns SET status='in_flight' WHERE id=? AND status='queued'", creator)
+				if err != nil {
+					return err
+				}
+				if changed, err := n.RowsAffected(); err != nil || changed != 1 {
+					return fmt.Errorf("claim changed %d rows: %v", changed, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mergeFirst := i%2 == 0
+		if mergeFirst {
 			f.deps.Sweep(f.ctx)
-		}()
-		close(start)
-		wg.Wait()
+			claim()
+		} else {
+			claim()
+			f.deps.Sweep(f.ctx)
+		}
+		f.deps.Sweep(f.ctx)
 		texts := f.str("SELECT COALESCE(GROUP_CONCAT(prompt_text),'') FROM turns WHERE conversation_id=?", p.ac)
 		if texts == nil {
 			t.Fatalf("iter %d: no notice text", i)
 		}
-		if n := strings.Count(*texts, "BETA reply"); n > 1 {
-			t.Fatalf("iter %d: BETA doubled:\n%s", i, *texts)
+		if n := strings.Count(*texts, "BETA reply"); n != 1 {
+			t.Fatalf("iter %d: BETA count = %d:\n%s", i, n, *texts)
 		}
 		if n := strings.Count(*texts, "ALPHA reply"); n != 1 {
 			t.Fatalf("iter %d: ALPHA count = %d", i, n)
 		}
-		if l := f.link(rb); l != nil {
+		if mergeFirst {
+			l := f.link(rb)
+			if l == nil || *l != creator {
+				t.Fatalf("iter %d: merged result link = %v, want %s", i, l, creator)
+			}
 			cur := f.str("SELECT status FROM turns WHERE id=?", creator)
-			if cur == nil || *cur != "queued" {
-				t.Fatalf("iter %d: linked but claim won (status %v)", i, cur)
+			if cur == nil || *cur != "in_flight" {
+				t.Fatalf("iter %d: merged notice status = %v, want in_flight", i, cur)
 			}
 			if !strings.Contains(*texts, "2 筆結果") {
 				t.Fatalf("iter %d: linked without merged title:\n%s", i, *texts)
+			}
+			if n := f.notices(p.ac); n != 1 {
+				t.Fatalf("iter %d: merged notice count = %d, want 1", i, n)
+			}
+		} else {
+			l := f.link(rb)
+			if l == nil || *l == creator {
+				t.Fatalf("iter %d: claimed notice merge link = %v, want a separate notice", i, l)
+			}
+			cur := f.str("SELECT status FROM turns WHERE id=?", creator)
+			if cur == nil || *cur != "in_flight" {
+				t.Fatalf("iter %d: original notice status = %v, want in_flight", i, cur)
+			}
+			if n := f.notices(p.ac); n != 2 {
+				t.Fatalf("iter %d: separate notice count = %d, want 2", i, n)
 			}
 		}
 		if l := f.link(ra); l != nil && *l != creator {
