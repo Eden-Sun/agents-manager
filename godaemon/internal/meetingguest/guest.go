@@ -26,6 +26,7 @@ const (
 var ErrNotFixed = errors.New("meetingguest: only the daemon's fixed texts and keys may reach the guest's pane")
 
 type Guest struct {
+	meeting    context.Context
 	s          *Service
 	rec        *record
 	id         string
@@ -170,22 +171,32 @@ func (g *Guest) SendKeys(ctx context.Context, id, runID string, keys ...string) 
 		if err != nil {
 			return err
 		}
-		if !holdsFixed(screen) {
+		text := fixedText(screen)
+		if text == "" {
 			return ErrNotFixed
 		}
-		if voicecall.HungUp(ctx) {
+		if voicecall.HungUp(ctx) || (text == callCommand && g.meeting.Err() != nil) {
 			return voicecall.ErrHungUp
 		}
 	}
 	return g.s.Host.SendKeys(ctx, g.rec.Host, g.pane, keys)
 }
 
-func holdsFixed(screen string) bool {
+func holdsFixed(screen string) bool { return fixedText(screen) != "" }
+
+func fixedText(screen string) string {
 	if composerState(screen) != "draft" {
-		return false
+		return ""
 	}
 	box, ok := composer.ComposerTextWhole(kind, screen)
-	return ok && slices.ContainsFunc(fixedTexts, func(t string) bool { return squeeze(t) == squeeze(box) })
+	if ok {
+		for _, text := range fixedTexts {
+			if squeeze(text) == squeeze(box) {
+				return text
+			}
+		}
+	}
+	return ""
 }
 
 func (g *Guest) ready(ctx context.Context) error {

@@ -220,6 +220,7 @@ func (s *Service) Start(ctx context.Context, p Params) (*Guest, error) {
 		return nil, err
 	}
 	s.mu.Lock()
+	g.meeting = ctx
 	s.guest = g
 	s.mu.Unlock()
 	return g, nil
