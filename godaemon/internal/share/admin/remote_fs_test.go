@@ -677,9 +677,20 @@ func TestRemoteDownloadsLeaveASlotForOtherShareOps(t *testing.T) {
 
 func TestConcurrentRemoteDownloadsBoundedToStreamReserve(t *testing.T) {
 	r := makeTestRemoteSite(t, "host-concurrent-reserve-1")
-	mustWrite(t, filepath.Join(r.site.Outbox, "concurrent.bin"), bytes.Repeat([]byte{9}, 4096))
+	data := bytes.Repeat([]byte{9}, 4096)
+	mustWrite(t, filepath.Join(r.site.Outbox, "concurrent.bin"), data)
+	streamTransport := &scriptedTransport{inner: r.tr}
+	streamTransport.override = func(script string) ([]byte, error, bool) {
+		if !strings.Contains(script, `head -c "$sz" <&3`) {
+			return nil, nil, false
+		}
+		out := append([]byte(fmt.Sprintf("%s\nFILE %d\n", RFSVersionTag, len(data))), data...)
+		return out, nil, true
+	}
+	r.site.Conn.IO = streamTransport
 	var wg sync.WaitGroup
 	start := make(chan struct{})
+	ready := make(chan struct{}, 4)
 	type res struct {
 		f   *RemoteFile
 		err error
@@ -689,10 +700,14 @@ func TestConcurrentRemoteDownloadsBoundedToStreamReserve(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			ready <- struct{}{}
 			<-start
 			f, err := r.site.OutboxStream(bg, "concurrent.bin", 1<<20)
 			results <- res{f, err}
 		}()
+	}
+	for i := 0; i < 4; i++ {
+		<-ready
 	}
 	close(start)
 	wg.Wait()
