@@ -39,6 +39,7 @@ var miscLoops = map[string]string{
 	"agy-login-watcher":       "W2",
 	"agy-identity-poller":     "W2",
 	"agy-kickstart":           "W2",
+	"quota-week-ratio":        "W2",
 	"reset-credit-expiry":     "W2",
 	"memstat":                 "W2",
 	"default-session-poller":  "W2",

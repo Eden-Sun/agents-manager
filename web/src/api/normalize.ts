@@ -1064,6 +1064,13 @@ function toQuotaWindow(v: unknown): KindQuota['five_hour'] {
   }
 }
 
+function toWeekRatio(v: unknown): KindQuota['week_ratio'] {
+  if (!isRec(v)) return null
+  const value = num(pick(v, 'value'), 0)
+  if (!(value > 0)) return null
+  return { value, low: num(pick(v, 'low'), value), high: num(pick(v, 'high'), value), at: str(pick(v, 'at')) }
+}
+
 function toResetCredits(v: unknown): QuotaResetCredits | null {
   if (!isRec(v)) return null
   const available = num(pick(v, 'available'), 0)
@@ -1096,6 +1103,8 @@ export function toKindQuota(v: unknown, key?: string): KindQuota | null {
     argon_weekly: toQuotaWindow(pick(v, 'argon_weekly')),
     claude_gpt_five_hour: toQuotaWindow(pick(v, 'claude_gpt_five_hour')),
     claude_gpt_weekly: toQuotaWindow(pick(v, 'claude_gpt_weekly')),
+    week_ratio: toWeekRatio(pick(v, 'week_ratio')),
+    claude_gpt_week_ratio: toWeekRatio(pick(v, 'claude_gpt_week_ratio')),
     reset_credits: toResetCredits(pick(v, 'reset_credits')),
     limit_hit: toLimitHit(pick(v, 'limit_hit')),
     plan: optStr(pick(v, 'plan')),

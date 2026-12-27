@@ -25,6 +25,7 @@ import (
 
 const (
 	creditExpiryLoopName = "reset-credit-expiry"
+	weekRatioLoopName    = "quota-week-ratio"
 	grokDefaultAccount   = "@default"
 	quotaCodexLoopName   = "quota-codex-poller"
 	quotaClaudeLoopName  = "quota-claude-poller"
@@ -518,6 +519,9 @@ func wireRunnersQuota(c *core) {
 		loop{name: rq.AgyLoginWatcherLoopName, restartable: true, run: rq.NewAgyLoginWatcher(refresh, auth, refresh, rq.NewAgyTokenProbe(c.rt.HostExec, c.rt.LocalFS, q), q, c.rt.Clock).Run},
 		loop{name: rq.AgyIdentityPollerLoopName, restartable: true, run: rq.NewAgyIdentityPoller(q, q, c.rt.Clock).Run},
 		loop{name: rq.AgyKickstartLoopName, restartable: true, run: rq.NewAgyKickstartLoop(kick, q, c.rt.Clock).Run},
+		loop{name: weekRatioLoopName, restartable: true, run: func(ctx context.Context) {
+			rq.RunWeekRatioTicker(ctx, c.rt.Clock, qm.RatioEvery, store.RefreshRatios)
+		}},
 		loop{name: creditExpiryLoopName, run: func(ctx context.Context) {
 			rq.RunCreditExpiryTicker(ctx, c.rt.Clock, every, store.Readings, alerts, func(key, id string, err error) {
 				slog.Warn("reset credit expiry: pushing the alert failed", "key", key, "credit", id, "error", err)

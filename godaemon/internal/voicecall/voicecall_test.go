@@ -101,6 +101,8 @@ type fakeBots struct {
 	foreign  bool
 	proc     Process
 	procErr  error
+	onRead   func()
+	onText   func()
 }
 
 func newBots() *fakeBots {
@@ -136,6 +138,9 @@ func (b *fakeBots) Lock(context.Context, string) (func(), error) {
 func (b *fakeBots) Composer(context.Context, string, string) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.onRead != nil {
+		b.onRead()
+	}
 	return b.composer, nil
 }
 
@@ -167,6 +172,9 @@ func (b *fakeBots) SendText(_ context.Context, _, run, text string) error {
 		return ErrOtherRun
 	}
 	b.typed += text + b.after
+	if b.onText != nil {
+		b.onText()
+	}
 	return nil
 }
 
@@ -952,5 +960,78 @@ func TestEveryEndOfAnAnsweredCallClosesItsTalk(t *testing.T) {
 				t.Fatalf("%q", got)
 			}
 		})
+	}
+}
+
+func TestAHangUpBeforeEnterNeverDialsTheCall(t *testing.T) {
+	for name, hook := range map[string]func(b *fakeBots, hangUp func()){
+		"the audio is ready":    func(b *fakeBots, hangUp func()) { b.onRead = hangUp },
+		"the command was typed": func(b *fakeBots, hangUp func()) { b.onText = hangUp },
+	} {
+		b := newBots()
+		s, a := newService(b)
+		hook(b, func() { s.HangUp("b1") })
+		c, l, no := s.Start(context.Background(), "b1")
+		if no != nil {
+			t.Fatal(no)
+		}
+		if end := waitEnd(t, l); end.Reason != EndHangup {
+			t.Errorf("%s: %+v", name, end)
+		}
+		<-c.done
+		if keys := b.sent(); slices.Contains(keys, "Enter") {
+			t.Errorf("%s: the call was dialled after the hang-up: %v", name, keys)
+		}
+		b.set(func(b *fakeBots) {
+			if b.typed != "" || b.line != "" {
+				t.Errorf("%s: left on the screen: %q %q", name, b.typed, b.line)
+			}
+		})
+		if _, live := s.ActiveCall(); live || !a.dev.closed {
+			t.Errorf("%s: the call is still reserved or its audio open", name)
+		}
+	}
+}
+
+func TestACallEndedBeforeItsFooterShowsIsStillHungUp(t *testing.T) {
+	for name, c := range map[string]struct {
+		end  func(s *Service, a *fakeAudio)
+		want string
+	}{
+		"hang-up":         {func(s *Service, _ *fakeAudio) { s.HangUp("b1") }, EndHangup},
+		"the audio ended": {func(_ *Service, a *fakeAudio) { a.dev.Close() }, EndAudioFailed},
+	} {
+		b := newBots()
+		s, a := newService(b)
+		s.Timing.HangUp = 2 * time.Second
+		shown := make(chan struct{})
+		b.onEnter = func(b *fakeBots) {
+			c.end(s, a)
+			time.AfterFunc(60*time.Millisecond, func() {
+				b.set(func(b *fakeBots) { b.line = "… Call · connecting…" })
+				close(shown)
+			})
+		}
+		early := false
+		b.onHangUp = func() {
+			a.dev.mu.Lock()
+			early = a.dev.closed && c.want == EndHangup
+			a.dev.mu.Unlock()
+		}
+		call, l, no := s.Start(context.Background(), "b1")
+		if no != nil {
+			t.Fatal(no)
+		}
+		if end := waitEnd(t, l); end.Reason != c.want {
+			t.Errorf("%s: %+v", name, end)
+		}
+		<-call.done
+		<-shown
+		if b.shown() || !slices.Equal(b.sent(), []string{"Enter", "ctrl+x h"}) {
+			t.Errorf("%s: Claude's call stays open, keys %v", name, b.sent())
+		}
+		if early {
+			t.Errorf("%s: the audio was given back before Claude's call was hung up", name)
+		}
 	}
 }
