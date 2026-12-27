@@ -62,6 +62,7 @@ type fakeHost struct {
 	idleErr    error
 	outcome    deliv.Delivered
 	deliverErr error
+	onDeliver  func()
 	never      bool
 	typed      []string
 	retries    int
@@ -90,6 +91,9 @@ func (h *fakeHost) PaneAgentIdle(context.Context, db.Run, string) (bool, error) 
 }
 func (h *fakeHost) DeliverQueued(_ context.Context, _ Pane, _ db.Run, _ db.Bot, text string) (deliv.Delivered, error) {
 	h.typed = append(h.typed, text)
+	if h.onDeliver != nil {
+		h.onDeliver()
+	}
 	return h.outcome, h.deliverErr
 }
 func (h *fakeHost) NeverApplied(error) bool                       { return h.never }
@@ -378,6 +382,83 @@ func TestADaemonThatDiedBetweenTypingAndRecordingOnlyRecords(t *testing.T) {
 	noKey.ClientRequestID = nil
 	if ok, _ := f.in.Recover(context.Background(), "b", noKey); ok {
 		t.Fatal("no request id, nothing to recover")
+	}
+}
+
+func TestAFailedPendingDeleteAfterNeverAppliedRetriesDeleteAndResends(t *testing.T) {
+	for name, set := range map[string]func(*fakeHost){
+		"never applied": func(h *fakeHost) { h.deliverErr, h.never = errors.New("refused"), true },
+		"not attempted": func(h *fakeHost) {
+			h.outcome = deliv.Delivered{Kind: deliv.NotAttempted, Reason: "composer_busy", Retry: true}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newIfx(t, "")
+			set(f.host)
+			f.exec("CREATE TRIGGER fail_steer_delete BEFORE DELETE ON codex_steers BEGIN SELECT RAISE(ABORT, 'busy'); END")
+			f.insert()
+			if f.count("SELECT COUNT(*) FROM codex_steers WHERE delivery='pending'") != 1 {
+				t.Fatal("pending row should still exist after failed delete")
+			}
+			ok, err := f.in.Recover(context.Background(), "b", f.queue)
+			if err != nil || !ok {
+				t.Fatalf("recover while delete still fails = %v, %v", ok, err)
+			}
+			if f.count("SELECT COUNT(*) FROM turns WHERE id='q1' AND status='queued'") != 1 ||
+				f.count("SELECT COUNT(*) FROM messages WHERE role='system' AND content=?", UnknownNote) != 0 {
+				t.Fatal("never-applied insert must not be absorbed as unknown")
+			}
+			f.exec("DROP TRIGGER fail_steer_delete")
+			ok, err = f.in.Recover(context.Background(), "b", f.queue)
+			if err != nil || ok {
+				t.Fatalf("recover after db recovers = %v, %v", ok, err)
+			}
+			if f.count("SELECT COUNT(*) FROM codex_steers") != 0 {
+				t.Fatal("pending row must be cleared before resend")
+			}
+			f.host.deliverErr, f.host.never = nil, false
+			f.host.outcome = deliv.Delivered{Kind: deliv.Submitted}
+			f.insert()
+			if f.count("SELECT COUNT(*) FROM codex_steers WHERE delivery='ok'") != 1 ||
+				f.count("SELECT COUNT(*) FROM turns WHERE id='q1'") != 0 ||
+				f.count("SELECT COUNT(*) FROM messages WHERE role='system' AND content=?", UnknownNote) != 0 {
+				t.Fatal("resent message must be absorbed as ok without unknown note")
+			}
+		})
+	}
+}
+
+func TestCancelledContextAfterNeverAppliedStillDropsPendingLedger(t *testing.T) {
+	f := newIfx(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	f.host.deliverErr, f.host.never = errors.New("refused"), true
+	f.host.onDeliver = cancel
+	if err := f.in.Insert(ctx, f.bot, f.run, f.cur, f.queue); err != nil {
+		t.Fatalf("insert = %v", err)
+	}
+	if f.count("SELECT COUNT(*) FROM codex_steers") != 0 {
+		t.Fatal("pending ledger must be dropped even when ctx is cancelled after never-applied")
+	}
+}
+
+func TestCancelledContextAfterSubmittedStillRecordsOkDelivery(t *testing.T) {
+	f := newIfx(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	f.host.outcome = deliv.Delivered{Kind: deliv.Submitted}
+	f.host.onDeliver = cancel
+	_ = f.in.Insert(ctx, f.bot, f.run, f.cur, f.queue)
+	if f.count("SELECT COUNT(*) FROM codex_steers WHERE delivery='ok'") != 1 {
+		t.Fatal("submitted delivery must be recorded as ok even when ctx is cancelled")
+	}
+	ok, err := f.in.Recover(context.Background(), "b", f.queue)
+	if err != nil || !ok {
+		t.Fatalf("recover = %v, %v", ok, err)
+	}
+	if len(f.host.typed) != 1 {
+		t.Fatalf("typed %d times, want 1", len(f.host.typed))
+	}
+	if f.count("SELECT COUNT(*) FROM messages WHERE role='system' AND content=?", UnknownNote) != 0 {
+		t.Fatal("submitted delivery must not gain an unknown note on recovery")
 	}
 }
 
