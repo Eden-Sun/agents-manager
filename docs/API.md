@@ -3086,6 +3086,21 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 
 **GET /api/bots/{id}/voice/live** · WebSocket 串流轉錄（issue #2724）。認證比照主 WebSocket：`?ticket=`（`POST /api/ws-tickets` 以 purpose=voice、bot_id 綁定該 bot 簽發），不收 `?token=`，混帶 Bot／Child／Service 憑證拒絕；Host 與 Origin 走主 WebSocket 同一條規則（沒開外部存取時只收 loopback 名稱，開了才收 LAN／`AM_ALLOWED_HOSTS`；Origin 不必與 Host 同名）；無效回 401、bot 不存在回 404。連線後瀏覽器依序送：文字 `{"type":"start","mime":"<recorder mime>"}`、二進位音訊塊（MediaRecorder 250ms 一塊）、結束文字 `{"type":"end","request_id":"<uuid>","duration_ms":<毫秒>}`。daemon 只回一則最終文字訊息：`{"text":"…"}` 或 `{"error":"<reason>"}`（reason 同下表代碼，如 `transcription_upstream_error`）；同一時間只允許一段串流。串流轉 Gemini Live API，失敗時 daemon 用緩衝音訊走批次路徑（見上）；連線在最終訊息前斷掉時瀏覽器改走 POST 批次端點。最終訊息之前的關閉（busy、超上限、供應商不可用）不帶 error JSON，視為「改走批次」。OpenAI 供應商不串流。
 
+**Meeting controls** (§16f). All eight endpoints require the user. Bot credentials receive 403. Responses use `Cache-Control: no-store`. Until the meeting service is configured they return 503. A malformed request returns 400, a conflicting operation 409, and an ineligible bot 422. Failures use fixed error codes and never include the request body or downstream diagnostics.
+
+| Method and path | JSON body or query | Success |
+|---|---|---|
+| POST /api/bots/{id}/meeting/briefing | No body | 202 `{meeting}`. Wait for the ready or failed event |
+| POST /api/bots/{id}/meeting | `{link,password,briefing,minutes?}`. HTTPS only, no embedded user info. Send the user-reviewed briefing in this request | 202 `{meeting}` in joining state |
+| GET /api/meeting | — | 200 `{meeting}` or `{"meeting":null}` |
+| POST /api/meeting/gates | `{listen:boolean,speak:boolean}`. Both fields required | 200 `{meeting}` |
+| POST /api/meeting/limit | `{minutes}` integer from 5 through 120. Default at join is 30 | 200 `{meeting}` |
+| POST /api/meeting/leave | No body | 200 `{meeting}`. Cleanup continues asynchronously |
+| GET /api/meeting/captions | Optional `after` is an unsigned sequence number, default 0 | 200 `{captions:[...]}` in ascending order, strictly after the cursor |
+| POST /api/meeting/wishes/handled | `{id}` matching the finished meeting | 200 `{meeting}`. Clears wishes without sending a message |
+
+The WebSocket event `meeting` carries the entire object as data. Its fields are `id`, `bot_id`, `state`, `participants` (integer or null), `listen`, `speak`, `ends_at` (RFC 3339 or null), optional `briefing` and `wishes` strings and optional `error` with `code` and `message`. The event `meeting_caption` carries one caption with `seq`, `who` (user or claude), `text` and RFC 3339 `at`. Both events are live only. After reconnect, read current state and fetch missing captions. Reset the cursor when the meeting ID changes. A phone reconnect never changes the gates.
+
 **GET /api/bots/{id}/voice/call** · 用手機跟 Claude Code 通話（WebSocket）。只有 bot 欄位 `voice_call` 不是 `null` 的 bot 能打（本機或遠端 Mac 上的 claude，見下）；daemon 把 `/voice call` 打進這顆 bot 正在跑的對話，不重啟、不換登入。認證：`?ticket=`，由 `POST /api/ws-tickets` 以 `{purpose:"voice_call", bot_id}` 簽發，綁定該 bot、30 秒、單次；User-only，不收 `?token=`，混帶 Bot／Child／Service 憑證回 401；Host 與 Origin 規則同主 WebSocket。整個 daemon 同時只有一通。音訊只在記憶體，不寫 log、不存檔。
 
 - **音訊**：雙向都是二進位訊息，24000 Hz、單聲道、s16le，一則剛好 20 ms＝960 bytes。瀏覽器送出上限：平均 55 則／秒、瞬間 100 則；大小不對或超量就以 `bad_audio` 結束。daemon 每個方向最多留 200 ms，超過丟最舊的；瀏覽器也要這樣做（`ws.bufferedAmount` 超過 9600 就不送、播放佇列超過 200 ms 就丟舊的），否則延遲會一直累積。
