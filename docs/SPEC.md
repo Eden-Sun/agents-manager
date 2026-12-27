@@ -5249,7 +5249,7 @@ Claude 進網頁會議時，跟會議說話的是**訪客**：一個帶簡報的
 - **通話**：訪客實作 `voicecall.Bots`，撥號、掛斷、時限、復原跟一般通話同一套，也佔同一個名額；訪客的通話沒有時限，由會議結束它；id 以 `meeting-guest:` 開頭，已不在的訪客一律當成沒在跑，不會落到真的 bot。通話不寫進任何 bot 的對話。
 - **字幕**：讀 transcript 的 `queue-operation` `enqueue` 列，兩種都要：`User (voice):`／`Claude (voice):`，以及交給 session 的原句（沒有前綴）。同一句兩種都出現時只算一次。訪客在忙時，Claude 的字幕會晚幾秒。
 - **會後的願望**：掛斷後打一句固定的話，回答裡 `- ` 開頭的行就是清單；daemon 不替使用者送出。
-- **收尾**：關隱藏 workspace（標籤 `am-meeting-guest`）、等行程結束、刪掉訪客的目錄與 transcript。`<資料目錄>/voice-call/meeting-guest.json` 記到收完為止，daemon 每 10 秒檢查，留下來的由下一個 daemon 收掉。需要登入或出現選單時不按任何鍵，直接收掉並回報原因。
+- **收尾**：關隱藏 workspace（標籤 `am-meeting-guest`）、等行程結束、刪掉訪客的目錄、簡報檔與 transcript；刪完還在就算沒收完，從來沒有過的不算。`<資料目錄>/voice-call/meeting-guest.json` 記到收完為止，daemon 每 10 秒檢查，留下來的由下一個 daemon 收掉。需要登入或出現選單時不按任何鍵，直接收掉並回報原因。
 - **對真的 Mac 驗證**：`TestAMeetingGuestOnARealMac` 預設略過，要 `AGM_CALL_MAC_SSH` 與 `AGM_GUEST_MAC_PARENT`（拋棄式的上層 session）。
 
 ## 16f. One-to-one voice meetings

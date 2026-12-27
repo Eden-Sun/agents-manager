@@ -474,7 +474,9 @@ func (r record) ours() bool {
 
 func (r record) folder() string { return path.Join(path.Dir(r.Dir), "empty") }
 
-func (r record) unbrief() string { return "rm -f " + hosts.SHQuote(r.folder()+"/"+briefingFile) + "\n" }
+func (r record) note() string { return hosts.SHQuote(r.folder() + "/" + briefingFile) }
+
+func (r record) unbrief() string { return "rm -f " + r.note() + "\n" }
 
 func (r record) config() string {
 	if r.ConfigDir != "" {
@@ -534,16 +536,17 @@ func (s *Service) clear(ctx context.Context, rec *record) error {
 }
 
 func (r record) clearScript() string {
-	script := "set -u\n"
+	script := "set -u\nleft=0\ngone() { if [ -e \"$1\" ] || [ -L \"$1\" ]; then left=1; fi; }\n"
 	if r.ours() {
-		script += "rm -rf " + hosts.SHQuote(r.Dir) + "\n" + r.unbrief()
+		script += "rm -rf " + hosts.SHQuote(r.Dir) + "\n" + r.unbrief() +
+			"gone " + hosts.SHQuote(r.Dir) + "\ngone " + r.note() + "\n"
 	}
 	if sessionPart.MatchString(r.Session) {
 		script += r.config() + "s=" + r.Session + "\n" +
 			"i=0\nwhile ps -axo command= | grep -v grep | grep -q -- \"--session-id $s\"; do [ $i -lt 25 ] || exit 1; sleep 0.2; i=$((i+1)); done\n" +
-			"for f in \"$c\"/projects/*/\"$s\".jsonl; do if [ -f \"$f\" ]; then rm -f \"$f\"; fi; done\n"
+			"for f in \"$c\"/projects/*/\"$s\".jsonl; do if [ -f \"$f\" ]; then rm -f \"$f\"; gone \"$f\"; fi; done\n"
 	}
-	return script + "exit 0\n"
+	return script + "exit $left\n"
 }
 
 func (s *Service) Recover(ctx context.Context) bool {
