@@ -45,10 +45,9 @@ type Observed struct {
 func FromFinding(f Finding) Observed { return Observed{Finding: f} }
 
 type Sample struct {
-	AgySpinner bool
-	Screen     herdr.PaneRead
-	Status     *herdr.AgentStatus
-	AgyLive    *agybusy.LiveState
+	Screen  herdr.PaneRead
+	Status  *herdr.AgentStatus
+	AgyLive *agybusy.LiveState
 }
 
 func (s Sample) SameAs(o Sample) bool {
@@ -82,11 +81,15 @@ type Screens interface {
 	CompactingSince(run ports.RunID) bool
 }
 
+func agyForegroundWork(screen string) bool {
+	return agyscreen.ForegroundBusy(screen) && agyscreen.IsBusy(screen)
+}
+
 func Diagnose(cx Context, first, last Sample, plain string, s Screens) Finding {
 	kind := cx.Kind
 	box := composer.BoxStateFor(kind, last.Screen.Text)
 	promptView := plain
-	if kind == "agy" && first.AgySpinner && last.AgySpinner && agyscreen.ForegroundBusy(plain) && agyscreen.IsBusy(plain) {
+	if kind == "agy" && agyForegroundWork(plain) && agyForegroundWork(composer.StripANSI(first.Screen.Text)) {
 		trimmed := strings.TrimRight(plain, " \t\r\n")
 		start := strings.LastIndexByte(trimmed, '\n') + 1
 		if footer, ok := strings.CutPrefix(strings.TrimSpace(trimmed[start:]), "esc to cancel"); ok {

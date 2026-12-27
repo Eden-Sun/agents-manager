@@ -446,7 +446,7 @@ func TestObserveConstantsPinned(t *testing.T) {
 	}
 }
 
-func TestAgyTitleDisambiguatesCancelFooter(t *testing.T) {
+func TestAgyBusyScreensDisambiguateCancelFooter(t *testing.T) {
 	const busy = "> Reply only OK.\n⣷ Generating...\n" + agyRule + "\n>\n" + agyRule + "\nesc to cancel    auto · Gemini Neon · low\n"
 	const spinner = "⠋ Antigravity CLI"
 	for _, c := range []struct {
@@ -456,9 +456,9 @@ func TestAgyTitleDisambiguatesCancelFooter(t *testing.T) {
 		{spinner, busy, Working},
 		{spinner, strings.Replace(busy, "esc to cancel", "  esc to cancel", 1), Working},
 		{spinner, "Do you want to proceed?\n" + busy, Blocked},
-		{"", busy, Blocked},
-		{"⠋ My custom title", busy, Blocked},
-		{"⚑ 1 needs you · ⠋ Antigravity CLI", busy, Blocked},
+		{"", busy, Working},
+		{"⠋ My custom title", busy, Working},
+		{"⚑ 1 needs you · ⠋ Antigravity CLI", busy, Working},
 		{spinner, "Question 1/1: Which color?\n> 1. Red\n2. Blue\n3. Write-in...\n↑/↓ Navigate · enter Select · esc Skip\nesc to cancel", Blocked},
 		{spinner, "Run this command?\n> 1. Yes, run command\n2. No, cancel\nesc to cancel", Blocked},
 		{spinner, agyIdle, Idle},
@@ -471,5 +471,11 @@ func TestAgyTitleDisambiguatesCancelFooter(t *testing.T) {
 		if err != nil || got.Finding.Outcome != c.want {
 			t.Errorf("%q %q: got %+v, %v, want %s", c.title, c.screen, got, err, c.want)
 		}
+	}
+	for _, pair := range [][2]string{{agyIdle, busy}, {busy, "esc to cancel    auto · Gemini Neon · low"}} {
+		e := newEnv(t, "agy", herdr.StatusWorking, pair[0], "")
+		e.client.states = append(e.client.states, paneOf("agy", herdr.StatusWorking, pair[1]))
+		got, err := e.observe(t, "agy")
+		wantFinding(t, got, err, Blocked, "answerable_prompt")
 	}
 }
