@@ -596,15 +596,14 @@
 }
 
 .vc-hold-icon-wrap {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
 }
 
 .vc-hold-icon-wrap .vc-hold-ring {
-  inset: 0;
+  inset: -12px;
 }
 
 .vc-hold-icon-wrap .vc-hold-ring circle {

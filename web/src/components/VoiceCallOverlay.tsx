@@ -131,19 +131,30 @@ export function VoiceCallOverlay() {
       if (s.pointerId === null || e.pointerId !== s.pointerId) return
       swallowRef.current = { pointerId: null, until: Date.now() + 400 }
     }
+    const disarm = () => {
+      swallowRef.current = { pointerId: null, until: 0 }
+    }
+    const onVis = () => {
+      if (document.hidden) disarm()
+    }
     const swallow = (e: MouseEvent) => {
       const s = swallowRef.current
       if (s.pointerId === null && Date.now() > s.until) return
       e.preventDefault()
       e.stopPropagation()
     }
+    window.addEventListener('pointerdown', disarm, true)
     window.addEventListener('pointerup', onLift, true)
     window.addEventListener('pointercancel', onLift, true)
     window.addEventListener('click', swallow, true)
+    document.addEventListener('visibilitychange', onVis)
     return () => {
+      window.removeEventListener('pointerdown', disarm, true)
       window.removeEventListener('pointerup', onLift, true)
       window.removeEventListener('pointercancel', onLift, true)
       window.removeEventListener('click', swallow, true)
+      document.removeEventListener('visibilitychange', onVis)
+      disarm()
     }
   }, [])
   const notReadyOpen = Boolean(notReadyBot?.voiceCall && !notReadyBot.voiceCall.ready)
