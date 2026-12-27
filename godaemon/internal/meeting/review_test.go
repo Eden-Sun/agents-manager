@@ -88,7 +88,7 @@ func TestADaemonStopAsksForNoWishes(t *testing.T) {
 				t.Fatal(err)
 			}
 			v := s.Current()
-			if v.EndReason != want || !leaving && (v.State != Ended || v.Error != nil) || f.left != v.ID || f.stopped != v.ID {
+			if v.EndReason != want || !leaving && f.asked.Load() != 0 || !leaving && (v.State != Ended || v.Error != nil) || f.left != v.ID || f.stopped != v.ID {
 				t.Error(v)
 			}
 			if _, err := os.Stat(s.path()); !os.IsNotExist(err) {
@@ -154,4 +154,92 @@ func TestAGuestThatNeedsLongerIsNoFailure(t *testing.T) {
 		s.Leave()
 		synctest.Wait()
 	})
+}
+
+func TestADaemonStopWhileThePageIsLeftAsksForNoWishes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := setup(t)
+		start(t, s)
+		f.onLeave = func() { time.Sleep(2 * time.Second) }
+		s.Leave()
+		advance(time.Second)
+		if err := s.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if v := s.Current(); f.asked.Load() != 0 || v.EndReason != "left_by_user" || f.stopped != v.ID {
+			t.Errorf("asked %d times: %+v", f.asked.Load(), v)
+		}
+	})
+}
+
+func TestASplitSecretInTheBriefingIsFound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := setup(t)
+		for brief, want := range map[string]error{
+			"code 20\r26": ErrBriefingPass, "code 20\x0026": ErrBriefingPass, "see " + testLink[:9] + "\x7f" + testLink[9:]: ErrInvalid, " \r\x01\n": ErrInvalid,
+		} {
+			if _, err := s.Start(t.Context(), "bot", testLink, "2026", brief); err != want {
+				t.Errorf("%q: %v", brief, err)
+			}
+		}
+		v, err := s.Start(t.Context(), "bot", testLink, "2026", " one\r\n\ttwo\x1b ")
+		if err != nil || v.Briefing != "one\n\ttwo" {
+			t.Errorf("%q %v", v.Briefing, err)
+		}
+		synctest.Wait()
+		s.Leave()
+		synctest.Wait()
+	})
+}
+
+func TestAPasswordThatIsACommandStillWorksAsOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for password, said := range map[string][2]string{"leave": {"leave the meeting", "••• the meeting"}, "離開會議": {"離開會議", "•••"}} {
+			s, f := setup(t)
+			if _, err := s.Start(t.Context(), "bot", testLink, password, "terms"); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			f.captions <- Caption{Who: "user", Text: said[0]}
+			synctest.Wait()
+			if v, got := s.Current(), s.Captions(0); v.EndReason != "left_by_voice" || len(got) != 1 || got[0].Text != said[1] {
+				t.Errorf("%+v %+v", v, got)
+			}
+		}
+		s, f := setup(t)
+		if _, err := s.Start(t.Context(), "bot", testLink, defaultName, "terms"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if _, err := s.Gates(true, SpeakCalled); err != nil {
+			t.Fatal(err)
+		}
+		f.captions <- Caption{Who: "user", Text: defaultName + "，你好"}
+		synctest.Wait()
+		s.mu.Lock()
+		named := s.current.voice.named
+		s.mu.Unlock()
+		if got := s.Captions(0); !named || len(got) != 1 || got[0].Text != "•••，你好" {
+			t.Errorf("named %v, %+v", named, got)
+		}
+		s.Leave()
+		synctest.Wait()
+	})
+}
+
+func TestANameSaidWhileSpeakingIsOffIsNoCall(t *testing.T) {
+	for _, after := range []string{"", "弱雞"} {
+		s := newScene(t, SpeakOff)
+		s.user("弱雞，你好")
+		s.quiet(second)
+		s.v.set(SpeakCalled, s.now)
+		want := lengths{}
+		if after != "" {
+			s.user(after)
+			want[1] = second
+		}
+		s.sound(1, second)
+		s.heard(want)
+	}
 }

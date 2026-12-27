@@ -54,10 +54,10 @@ func (h *fakeHost) calls() (n int) {
 	return n
 }
 
-func (h *fakeHost) goodbye() {
+func (h *fakeHost) hangs(text string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.call, h.ended = false, "Call ended."
+	h.call, h.ended = false, text
 }
 
 func TestNoWayOfLeavingIsFollowedByANewCall(t *testing.T) {
@@ -72,16 +72,16 @@ func TestNoWayOfLeavingIsFollowedByANewCall(t *testing.T) {
 		"daemon_stopping": func(s *meeting.Service, _ *fakeHost, _ *page) { go func() { _ = s.Shutdown(context.Background()) }() },
 	}
 	for reason, leave := range ways {
-		for _, order := range []string{"while leaving the page", "together", "goodbye first"} {
+		for _, order := range []string{"while leaving the page", "silence while leaving the page", "together", "goodbye first"} {
 			t.Run(reason+" "+order, func(t *testing.T) {
 				t.Parallel()
 				h := newFakeHost(t)
 				p := newPort(t, h)
 				p.Engine.Timing.Lasting, p.Engine.Timing.Redial = 0, time.Second
 				pg := &page{done: make(chan error, 1), leave: func() {}}
-				if order == "while leaving the page" {
+				if text := map[string]string{"while leaving the page": "Call ended.", "silence while leaving the page": "Call ended after a long silence."}[order]; text != "" {
 					p.Engine.Timing.Redial = 10 * time.Millisecond
-					pg.leave = func() { h.goodbye(); time.Sleep(500 * time.Millisecond) }
+					pg.leave = func() { h.hangs(text); time.Sleep(500 * time.Millisecond) }
 				}
 				s, err := meeting.New(context.Background(), meeting.Config{
 					Host: "mac", Guest: p, Joiner: pg, Calls: p.Engine, Dir: t.TempDir(), RecoverGuest: p.Guests.Recover,
@@ -106,9 +106,9 @@ func TestNoWayOfLeavingIsFollowedByANewCall(t *testing.T) {
 				wait("not in the meeting", func(v meeting.Meeting) bool { return v.State == meeting.InMeeting })
 				switch order {
 				case "together":
-					h.goodbye()
+					h.hangs("Call ended.")
 				case "goodbye first":
-					h.goodbye()
+					h.hangs("Call ended.")
 					wait("not reconnecting", func(v meeting.Meeting) bool { return v.Reconnecting })
 				}
 				leave(s, h, pg)

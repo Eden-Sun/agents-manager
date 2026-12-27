@@ -52,6 +52,8 @@ type fake struct {
 	reading          atomic.Pointer[func()]
 	left, stopped    string
 	unfinished       atomic.Bool
+	asked            atomic.Int32
+	onLeave          func()
 	wishes           []string
 	brief            string
 	wait             chan struct{}
@@ -63,6 +65,7 @@ func (f *fake) Start(context.Context, string, string, string) (Audio, error) { r
 func (f *fake) Captions() <-chan Caption                                     { return f.captions }
 func (f *fake) Redials() <-chan bool                                         { return f.redials }
 func (f *fake) Wishes(context.Context) ([]string, error) {
+	f.asked.Add(1)
 	if f.wait != nil {
 		<-f.wait
 	}
@@ -96,7 +99,13 @@ type codedError struct{ code string }
 func (e codedError) Error() string             { return marker }
 func (e codedError) Problem() (string, string) { return e.code, marker }
 
-func (f *fake) Leave(_ context.Context, id string) error { f.left = id; return nil }
+func (f *fake) Leave(_ context.Context, id string) error {
+	f.left = id
+	if f.onLeave != nil {
+		f.onLeave()
+	}
+	return nil
+}
 func setup(t *testing.T) (*Service, *fake) {
 	t.Helper()
 	f := &fake{changes: make(chan PageState, 1), brief: "terms", fakeAudio: audio(), guest: audio(), captions: make(chan Caption), redials: make(chan bool)}

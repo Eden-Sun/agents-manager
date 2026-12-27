@@ -215,7 +215,7 @@ func (v *voice) user(text string, now time.Time) {
 		return
 	}
 	v.turn++
-	v.named = v.named || v.name.in(text)
+	v.named = v.mode != SpeakOff && (v.named || v.name.in(text))
 	if v.state != holding {
 		return
 	}

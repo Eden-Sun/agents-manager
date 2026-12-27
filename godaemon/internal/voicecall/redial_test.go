@@ -2,6 +2,7 @@ package voicecall
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -313,6 +314,31 @@ func TestAHangUpBesideAGoodbyeIsNotDialledAgain(t *testing.T) {
 					t.Errorf("%+v, dialled %d times", end, r.enters())
 				}
 			})
+		}
+	}
+}
+
+func TestAnOldEndOnTheScreenIsNotTheReasonOfALaterOne(t *testing.T) {
+	const again = "\n❯ /voice call\n  ⎿  Started a call with Claude.\n  "
+	for _, old := range []string{silent, goodbye} {
+		for text, dials := range map[string]int{"": 2, "∷ Call ended. Network lost.": 2, silent: 3, goodbye: 3} {
+			r := newRedialRig(t)
+			r.b.set(func(b *fakeBots) {
+				b.onEnter = func(b *fakeBots) { b.line = old + again + "✔ Call · listening"; r.a.dev.set(false) }
+				b.line = old
+			})
+			r.a.dev.set(true)
+			r.wait(NoticeRedialed)
+			r.b.set(func(b *fakeBots) { b.line = old + again + text })
+			r.a.dev.set(true)
+			if dials == 3 {
+				r.wait(NoticeRedialed)
+			} else if end := waitEnd(t, r.l); end != NewEnded(EndCallLost, strings.TrimPrefix(text, "∷ ")) {
+				t.Errorf("%q after %q: %+v", text, old, end)
+			}
+			if r.enters() != dials {
+				t.Errorf("%q after %q: dialled %d times, want %d", text, old, r.enters(), dials)
+			}
 		}
 	}
 }

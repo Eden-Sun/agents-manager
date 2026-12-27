@@ -281,18 +281,19 @@ func (s *Service) listen(r *session, c credentials) {
 			if (cap.Who != "user" && cap.Who != "claude") || cap.Text == "" || len(cap.Text) > 16384 {
 				continue
 			}
-			cap.Text = c.hide(cap.Text)
-			s.caption(r, cap)
+			s.caption(r, c, cap)
 		}
 	}
 }
 
-func (s *Service) caption(r *session, cap Caption) {
+func (s *Service) caption(r *session, c credentials, cap Caption) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.ctx.Err() != nil {
 		return
 	}
+	said := cap.Text
+	cap.Text = c.hide(said)
 	now := time.Now()
 	if cap.At.IsZero() {
 		cap.At = now.UTC()
@@ -309,9 +310,9 @@ func (s *Service) caption(r *session, cap Caption) {
 		})
 		return
 	}
-	r.voice.user(cap.Text, now)
+	r.voice.user(said, now)
 	s.tell(r, cap)
-	if spokenLeave(cap.Text) {
+	if spokenLeave(said) {
 		s.leave(r, "left_by_voice", nil)
 	}
 }
@@ -376,6 +377,11 @@ func (s *Service) finish(r *session, c credentials, slot *voicecall.MeetingReser
 }
 
 func (s *Service) collect(c credentials) ([]string, *Problem) {
+	select {
+	case <-s.quit:
+		return nil, problem(nil, "wishes_failed")
+	default:
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	type answer struct {

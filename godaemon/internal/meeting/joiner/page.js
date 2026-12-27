@@ -88,7 +88,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
 
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
   const shown = e => !e.closest('[aria-hidden="true"]') && e.getClientRects().length > 0;
-  const recording = new RegExp(p.recording, 'i'), count = new RegExp(p.count);
+  const recording = new RegExp(p.recording, 'i'), count = new RegExp(p.count, 'g');
   const labels = e => [
     ...[...(e.labels || [])].map(l => l.textContent), e.getAttribute('aria-label'), e.getAttribute('placeholder'),
     ...(e.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(i => document.getElementById(i)?.textContent)
@@ -116,7 +116,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   };
   const ticked = () => { const e = find.consent(); return !!e && (e.checked === true || e.getAttribute('aria-checked') === 'true') };
   const people = () => {
-    const n = new Set(buttons().map(e => ((e.getAttribute('aria-label') || '') + ' ' + e.textContent).match(count)).filter(Boolean).map(m => +m[1]));
+    const n = new Set(buttons().flatMap(e => [e.getAttribute('aria-label') || '', e.textContent]).flatMap(s => [...s.matchAll(count)]).map(m => +m[1]));
     return n.size === 1 ? [...n][0] : -1;
   };
   const gates = (l, s) => {
@@ -157,6 +157,14 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     if (!expired && performance.now() - last >= p.silence) goodbye();
     check();
   }, 250);
+
+  const frame = 1000 / 60;
+  let looked = -frame, later = 0;
+  const look = () => { later = 0; looked = performance.now(); check() };
+  new MutationObserver(() => {
+    const wait = looked + frame - performance.now();
+    if (wait <= 0) { clearTimeout(later); look() } else if (!later) later = setTimeout(look, wait);
+  }).observe(document, { subtree: true, childList: true, characterData: true, attributeFilter: ['aria-label'] });
 
   Object.defineProperty(window, '__am', { value: Object.freeze({
     gates, press, ticked, quit, drop,

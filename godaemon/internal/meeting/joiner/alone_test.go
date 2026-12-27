@@ -332,3 +332,53 @@ func TestABrowserWithoutAReadableRecordIsClosedByItsOwnMark(t *testing.T) {
 	}
 	ended(t, s, 5*time.Second, CodeBrowserGone)
 }
+
+func TestAWrongCountOfAFewMillisecondsClosesTheGates(t *testing.T) {
+	_, s := aloneRoom(t, time.Minute, func(t *timing) { t.poll = 3 * time.Second })
+	time.Sleep(200 * time.Millisecond)
+	for name, change := range map[string][2]string{
+		"new text node":                     {`b.textContent='成員（3 人）'`, `b.textContent='成員（2 人）'`},
+		"changed text":                      {`b.firstChild.data='成員（3 人）'`, `b.firstChild.data='成員（2 人）'`},
+		"label beside the right text":       {`b.setAttribute('aria-label','成員（3 人）')`, `b.removeAttribute('aria-label')`},
+		"right label beside the wrong text": {`b.setAttribute('aria-label','成員（2 人）');b.textContent='成員（1 人）'`, `b.textContent='成員（2 人）';b.removeAttribute('aria-label')`},
+		"two counts in one text":            {`b.textContent='成員（2 人） 成員（4 人）'`, `b.textContent='成員（2 人）'`},
+	} {
+		for range 3 {
+			gates(t, s, true, true)
+			if err := s.eval(`new Promise(ok=>{const b=document.getElementById('people');`+change[0]+`;setTimeout(()=>{`+change[1]+`;ok(true)},25)})`, nil); err != nil {
+				t.Fatal(err)
+			}
+			waited := time.Now()
+			for st := s.State(); st.Listen || st.Speak; st = s.State() {
+				if time.Since(waited) > 200*time.Millisecond {
+					t.Fatalf("%s: the gates stay open", name)
+				}
+				time.Sleep(time.Millisecond)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	gates(t, s, true, true)
+	if err := s.eval(`(()=>{const b=document.getElementById('people');b.setAttribute('aria-label','成員（2 人）');return true})()`, nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond)
+	if st := s.State(); !st.Listen || !st.Speak {
+		t.Errorf("the same count in label and text closed the gates: %+v", st)
+	}
+}
+
+func TestABusyPageIsCountedAtMostOncePerFrame(t *testing.T) {
+	_, s := aloneRoom(t, time.Minute, func(t *timing) { t.poll = 3 * time.Second })
+	var got struct{ Looks, Changes, Took int }
+	if err := s.eval(`new Promise(ok=>{const b=document.getElementById('people'),was=b.getClientRects,d=document.body.appendChild(document.createElement('div')),at=performance.now();let looks=0,changes=0;
+b.getClientRects=function(){looks++;return was.call(this)};
+const go=()=>{for(let i=0;i<5;i++){changes++;d.textContent=changes}
+if(performance.now()-at<500)setTimeout(go,1);else{delete b.getClientRects;d.remove();ok({looks,changes,took:Math.round(performance.now()-at)})}};go()})`, &got); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%+v", got)
+	if limit := got.Took*60/1000 + 12; got.Changes < 200 || got.Looks < 5 || got.Looks > limit {
+		t.Errorf("%+v, want at most %d looks", got, limit)
+	}
+}

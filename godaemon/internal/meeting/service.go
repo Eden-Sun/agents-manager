@@ -206,6 +206,7 @@ type credentials struct{ link, password string }
 func (c credentials) hide(text string) string { return entry.Hide(text, c.link, c.password) }
 
 func (s *Service) Start(ctx context.Context, bot, link, password, brief string) (Meeting, error) {
+	brief = entry.Clean(brief)
 	if utf8.RuneCountInString(brief) > limits.MaxBriefingRunes {
 		return Meeting{}, ErrBriefingLong
 	}
@@ -214,7 +215,7 @@ func (s *Service) Start(ctx context.Context, bot, link, password, brief string) 
 		return Meeting{}, ErrBadLink
 	case !entry.Password(password):
 		return Meeting{}, ErrBadPassword
-	case strings.TrimSpace(brief) == "" || strings.Contains(brief, link):
+	case brief == "" || strings.Contains(brief, link):
 		return Meeting{}, ErrInvalid
 	case entry.HasPassword(brief, password):
 		return Meeting{}, ErrBriefingPass
