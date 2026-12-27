@@ -143,7 +143,7 @@ func (s *session) end(reason string) {
 			s.quit(page, target)
 		}
 		if page != nil {
-			_ = page.conn.CloseNow()
+			page.close()
 		}
 		if err := clearBrowser(s.j.cfg.Dir); err != nil {
 			slog.Warn("meeting: the browser is not closed yet; the next start tries again", "error", err)
@@ -168,6 +168,9 @@ func (s *session) quit(page *cdp, target string) {
 }
 
 func (s *session) watch(b *browser) {
+	s.mu.Lock()
+	s.page = b.page
+	s.mu.Unlock()
 	go func() {
 		defer gosafe.Recover("meeting browser watch")
 		select {
@@ -503,9 +506,9 @@ func (s *session) guard() {
 	}
 }
 
-func (s *session) join(ctx context.Context, b *browser, link, password, name string) *Error {
+func (s *session) join(ctx context.Context, link, password, name string) *Error {
 	t := s.j.timing
-	if fail := s.open(ctx, b, link); fail != nil {
+	if fail := s.open(ctx, link); fail != nil {
 		return fail
 	}
 	var missing string
@@ -614,16 +617,10 @@ func (s *session) admitted(ctx context.Context) *Error {
 	}
 }
 
-func (s *session) open(ctx context.Context, b *browser, link string) *Error {
+func (s *session) open(ctx context.Context, link string) *Error {
 	ctx, cancel := context.WithTimeout(ctx, s.j.timing.load)
 	defer cancel()
-	page, err := dialCDP(ctx, b.url, s.event)
-	if err != nil {
-		return failure(CodeBrowserFailed, "")
-	}
-	s.mu.Lock()
-	s.page = page
-	s.mu.Unlock()
+	var err error
 	var ids struct {
 		Context string `json:"browserContextId"`
 		Target  string `json:"targetId"`
@@ -633,7 +630,7 @@ func (s *session) open(ctx context.Context, b *browser, link string) *Error {
 	target := ""
 	do := func(method string, params any, out any) {
 		if err == nil {
-			err = page.call(ctx, target, method, params, out)
+			err = s.page.call(ctx, target, method, params, out)
 		}
 	}
 	do("Target.createBrowserContext", nil, &ids)

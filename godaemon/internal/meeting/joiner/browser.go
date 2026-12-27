@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -159,7 +158,7 @@ func clearBrowser(dir string) error {
 func chromeArgs(profile, language string) []string {
 	return []string{
 		"--headless=new",
-		"--remote-debugging-port=0",
+		"--remote-debugging-pipe",
 		"--user-data-dir=" + profile,
 		"--no-first-run",
 		"--no-default-browser-check",
@@ -187,11 +186,50 @@ func chromeArgs(profile, language string) []string {
 
 type browser struct {
 	record browserRecord
-	url    string
+	page   *cdp
 	exited chan struct{}
 }
 
-func startBrowser(ctx context.Context, dir, chrome, language string, extra []string) (*browser, error) {
+type browserPipe struct {
+	in, out *os.File
+	child   []*os.File
+}
+
+func closeAll(files []*os.File) {
+	for _, f := range files {
+		_ = f.Close()
+	}
+}
+
+func newBrowserPipe() (*browserPipe, error) {
+	var all []*os.File
+	fail := func(err error) (*browserPipe, error) {
+		closeAll(all)
+		return nil, err
+	}
+	childIn, in, err := os.Pipe()
+	if err != nil {
+		return fail(err)
+	}
+	all = append(all, childIn, in)
+	out, childOut, err := os.Pipe()
+	if err != nil {
+		return fail(err)
+	}
+	all = append(all, out, childOut)
+	inAgain, err := secondHandle(in)
+	if err != nil {
+		return fail(err)
+	}
+	all = append(all, inAgain)
+	outAgain, err := secondHandle(out)
+	if err != nil {
+		return fail(err)
+	}
+	return &browserPipe{in: in, out: out, child: []*os.File{childIn, childOut, inAgain, outAgain}}, nil
+}
+
+func startBrowser(ctx context.Context, dir, chrome, language string, extra []string, onEvent func(session, method string, params json.RawMessage)) (*browser, error) {
 	profile, err := os.MkdirTemp("", profilePrefix)
 	if err != nil {
 		return nil, err
@@ -201,11 +239,19 @@ func startBrowser(ctx context.Context, dir, chrome, language string, extra []str
 		_ = os.Remove(profile)
 		return nil, err
 	}
+	pipe, err := newBrowserPipe()
+	if err != nil {
+		return nil, err
+	}
 	cmd := exec.Command(chrome, append(append(chromeArgs(profile, language), extra...), "about:blank")...)
 	cmd.Dir = profile
 	cmd.Env = []string{"HOME=" + profile, "TMPDIR=" + profile, "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "DBUS_SESSION_BUS_ADDRESS=disabled:"}
+	cmd.ExtraFiles = pipe.child
 	ownGroup(cmd)
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	closeAll(pipe.child)
+	if err != nil {
+		closeAll([]*os.File{pipe.in, pipe.out})
 		return nil, errors.New("the browser could not be started")
 	}
 	b := &browser{exited: make(chan struct{})}
@@ -215,29 +261,25 @@ func startBrowser(ctx context.Context, dir, chrome, language string, extra []str
 		_ = cmd.Wait()
 	}()
 	rec.PID = cmd.Process.Pid
-	if rec.Start, _, err = processOf(rec.PID); err != nil {
+	rec.Start, _, err = processOf(rec.PID)
+	if err == nil {
+		err = rec.save(dir)
+	}
+	if err == nil {
+		err = errors.Join(keepPollable(pipe.in), keepPollable(pipe.out))
+	}
+	if err != nil {
 		_ = cmd.Process.Kill()
+		closeAll([]*os.File{pipe.in, pipe.out})
 		return nil, err
 	}
 	b.record = rec
-	if err := rec.save(dir); err != nil {
-		_ = cmd.Process.Kill()
-		return nil, err
-	}
+	b.page = newCDP(pipe.in, pipe.out, onEvent)
 	ctx, cancel := context.WithTimeout(ctx, browserStart)
 	defer cancel()
-	for {
-		raw, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
-		if port, path, ok := strings.Cut(strings.TrimSpace(string(raw)), "\n"); err == nil && ok {
-			b.url = fmt.Sprintf("ws://127.0.0.1:%s%s", port, path)
-			return b, nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil, errors.New("the browser did not start in time")
-		case <-b.exited:
-			return nil, errors.New("the browser ended while starting")
-		case <-time.After(50 * time.Millisecond):
-		}
+	if err := b.page.call(ctx, "", "Browser.getVersion", nil, nil); err != nil {
+		b.page.close()
+		return nil, err
 	}
+	return b, nil
 }

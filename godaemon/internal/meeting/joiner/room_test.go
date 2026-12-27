@@ -189,8 +189,8 @@ func (r *room) join2(t *testing.T) {
 			return
 		}
 		var b *browser
-		if b, other.err = startBrowser(context.Background(), other.dir, chrome, "zh-TW", loopbackArgs); other.err == nil {
-			other.page, other.err = dialCDP(context.Background(), b.url, func(string, string, json.RawMessage) {})
+		if b, other.err = startBrowser(context.Background(), other.dir, chrome, "zh-TW", loopbackArgs, func(string, string, json.RawMessage) {}); other.err == nil {
+			other.page = b.page
 		}
 		if other.err == nil {
 			other.err = other.page.call(context.Background(), "", "Browser.setPermission", map[string]any{"permission": map[string]any{"name": "microphone"}, "setting": "granted"}, nil)

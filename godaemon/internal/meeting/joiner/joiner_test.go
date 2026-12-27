@@ -189,6 +189,10 @@ func record(t *testing.T, dir string) (profile string, pid int) {
 }
 
 func TestTheDaemonDyingMutesAndLeavesAndTheNextOneCleansUp(t *testing.T) {
+	daemonGone(t, (*os.Process).Kill)
+}
+
+func daemonGone(t *testing.T, stop func(*os.Process) error) {
 	r := newRoom(t)
 	j := newJoiner(t)
 	r.join2(t)
@@ -209,8 +213,9 @@ func TestTheDaemonDyingMutesAndLeavesAndTheNextOneCleansUp(t *testing.T) {
 	}
 	waitFor(t, 5*time.Second, "speech at the participant", func() bool { return r.heardByOther(660, 300) > 0.2 })
 	profile, pid := record(t, j.cfg.Dir)
-	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
+	if err := stop(cmd.Process); err != nil {
+		t.Fatal(err)
+	}
 	at := time.Now()
 	waitFor(t, 8*time.Second, "the page leaving by itself", func() bool { return !r.leftAt().IsZero() })
 	if d := r.leftAt().Sub(at); d < 4*time.Second || d > 6500*time.Millisecond {

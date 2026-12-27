@@ -1,19 +1,23 @@
 package joiner
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
-
-	"github.com/coder/websocket"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
-const cdpWrite = 5 * time.Second
+const (
+	cdpWrite = 5 * time.Second
+	cdpLimit = 16 << 20
+)
 
 var errBrowserGone = errors.New("the browser connection is closed")
 
@@ -23,37 +27,45 @@ type cdpReply struct {
 }
 
 type cdp struct {
-	conn    *websocket.Conn
+	in, out *os.File
 	onEvent func(session, method string, params json.RawMessage)
 	done    chan struct{}
+	writing sync.Mutex
 
 	mu   sync.Mutex
 	next int64
 	wait map[int64]chan cdpReply
 }
 
-func dialCDP(ctx context.Context, url string, onEvent func(session, method string, params json.RawMessage)) (*cdp, error) {
-	conn, _, err := websocket.Dial(ctx, url, nil)
-	if err != nil {
-		return nil, errBrowserGone
-	}
-	conn.SetReadLimit(16 << 20)
-	c := &cdp{conn: conn, onEvent: onEvent, done: make(chan struct{}), wait: map[int64]chan cdpReply{}}
+func newCDP(in, out *os.File, onEvent func(session, method string, params json.RawMessage)) *cdp {
+	c := &cdp{in: in, out: out, onEvent: onEvent, done: make(chan struct{}), wait: map[int64]chan cdpReply{}}
 	go func() {
 		defer gosafe.Recover("meeting browser reader")
 		defer close(c.done)
-		defer conn.CloseNow()
+		defer c.close()
 		c.read()
 	}()
-	return c, nil
+	return c
+}
+
+func (c *cdp) close() {
+	_ = c.in.Close()
+	_ = c.out.Close()
+}
+
+func untilNUL(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if i := bytes.IndexByte(data, 0); i >= 0 {
+		return i + 1, data[:i], nil
+	}
+	return 0, nil, nil
 }
 
 func (c *cdp) read() {
-	for {
-		_, raw, err := c.conn.Read(context.Background())
-		if err != nil {
-			return
-		}
+	messages := bufio.NewScanner(c.out)
+	messages.Buffer(nil, cdpLimit)
+	messages.Split(untilNUL)
+	for messages.Scan() {
+		raw := messages.Bytes()
 		var m struct {
 			ID        int64           `json:"id"`
 			Method    string          `json:"method"`
@@ -93,15 +105,26 @@ func (c *cdp) post(session, method string, params any) (int64, chan cdpReply, er
 		Params    any    `json:"params,omitempty"`
 	}{id, method, session, params})
 	if err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), cdpWrite)
-		defer cancel()
-		err = c.conn.Write(ctx, websocket.MessageText, raw)
+		err = c.write(append(raw, 0))
 	}
 	if err != nil {
 		c.forget(id)
 		return 0, nil, errBrowserGone
 	}
 	return id, ch, nil
+}
+
+func (c *cdp) write(raw []byte) error {
+	c.writing.Lock()
+	defer c.writing.Unlock()
+	err := c.in.SetWriteDeadline(time.Now().Add(cdpWrite))
+	if err == nil {
+		_, err = c.in.Write(raw)
+	}
+	if err != nil {
+		c.close()
+	}
+	return err
 }
 
 func (c *cdp) forget(id int64) {
