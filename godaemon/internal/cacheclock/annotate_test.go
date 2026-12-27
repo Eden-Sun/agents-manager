@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
@@ -43,15 +44,15 @@ func TestAnnotateNeverCarriesACountdownForGrok(t *testing.T) {
 	c.Annotate(nil, "claude", done(testNow), testNowTime)
 }
 
-func TestAnnotateCodexHasActivityButNoTTL(t *testing.T) {
+func TestAnnotateCodexCountsDownAnHourAndStopsAfterACompaction(t *testing.T) {
 	c := New(fakeWindows{}, testClock())
 	run := annotateRun("r-codex", "idle")
 	c.Annotate(run, "codex", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T11:00:00.000Z"), CompactedAt: sp("2026-10-04T11:30:00.000Z")}, testNowTime)
 	if run["last_api_at"] != "2026-10-04T11:00:00.000Z" {
 		t.Fatalf("codex 仍帶 last_api_at：%v", run["last_api_at"])
 	}
-	if run["cache_ttl_secs"] != nil || run["cache_compacted"] != false {
-		t.Fatalf("codex 沒有倒數、不會 compacted：%v %v", run["cache_ttl_secs"], run["cache_compacted"])
+	if run["cache_ttl_secs"] != int64(3600) || run["cache_compacted"] != true {
+		t.Fatalf("codex 倒數 60 分，壓縮後算冷：%v %v", run["cache_ttl_secs"], run["cache_compacted"])
 	}
 }
 
@@ -65,8 +66,8 @@ func TestManualAndWarmCompactionStopTheCountdown(t *testing.T) {
 	}
 	codex := annotateRun("r-compact-codex", "idle")
 	c.Annotate(codex, "codex", last, testNowTime)
-	if codex["cache_compacted"] != false {
-		t.Fatal("codex 沒有倒數")
+	if codex["cache_compacted"] != true {
+		t.Fatal("codex 壓縮後 cache 也算沒了")
 	}
 	after := &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T11:12:00.000Z")}
 	run = annotateRun("r-compact-after", "idle")
@@ -166,7 +167,12 @@ func TestAnnotateEndsWithThePromptCacheReadingOfACodexRun(t *testing.T) {
 	if !ok || pc["source"] != "rollout_estimate" || pc["context_used_tokens"] != int64(4000) {
 		t.Fatalf("prompt_cache = %v", run["prompt_cache"])
 	}
-	if pc["warm"] != true || run["keep_warm_skip"] != false {
-		t.Fatalf("codex 不因閒置冷掉：%v", pc)
+	at := time.Date(2026, 10, 4, 11, 0, 0, 0, time.UTC)
+	for m, warm := range map[int]bool{1: true, 59: true, 60: false, 90: false} {
+		c.Annotate(run, "codex", nil, at.Add(time.Duration(m)*time.Minute))
+		pc := run["prompt_cache"].(map[string]any)
+		if pc["warm"] != warm || pc["ttl_secs"] != int64(3600) || pc["expires_at"] != at.Add(time.Hour).Unix() {
+			t.Fatalf("%d min: %v", m, pc)
+		}
 	}
 }

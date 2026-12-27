@@ -208,3 +208,15 @@ func TestAFinishedCodexTurnIsStoredWithoutItsCompletionLine(t *testing.T) {
 		t.Fatal(reply)
 	}
 }
+
+func TestACodex0180CompactTurnSettlesFromItsScreen(t *testing.T) {
+	e, _, run, turn := codexTurn(t, fixtureText(t, "codex-0.180.0-compacted.txt"), "/compact")
+	e.exec("UPDATE turns SET origin='external' WHERE id=?", turn)
+	if !e.try(run, turn) {
+		t.Fatal("not closed")
+	}
+	eq(t, e.status(turn), "completed", "status")
+	if got := e.rows("SELECT role||'|'||content FROM messages WHERE turn_id=?", turn); !slices.Equal(got, []string{"system|Codex 已壓縮 · 2s"}) {
+		t.Fatalf("%v", got)
+	}
+}

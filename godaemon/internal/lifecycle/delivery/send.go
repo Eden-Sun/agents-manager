@@ -253,7 +253,7 @@ func CodexCompletionOpen(screen string) bool {
 	return false
 }
 
-func codexDialogOpen(screen string) bool {
+func CodexDialogOpen(screen string) bool {
 	screen = composer.CodexMainConversation(screen)
 	return ReviewOpen(screen) || CwdPromptOpen(screen) || live.PermissionApprovalOpen(screen) ||
 		live.PickerOpen(screen, tuiprompts.IsCodexModelMigrationPrompt) || BannerBlocksTyping(screen)
@@ -279,7 +279,7 @@ func (s Services) DismissCodexCompletion(ctx context.Context, p Typist, pane, ki
 	if kind != "codex" || !CodexCompletionOpen(screen) {
 		return true, nil
 	}
-	if codexDialogOpen(screen) || !ComposerStillHolds(kind, screen, text) {
+	if CodexDialogOpen(screen) || !ComposerStillHolds(kind, screen, text) {
 		return false, nil
 	}
 	if err := p.SendKeys(ctx, pane, []string{"Escape"}); err != nil {
@@ -296,7 +296,7 @@ func (s Services) DismissCodexCompletion(ctx context.Context, p Typist, pane, ki
 }
 
 func CodexDraftReadyAfterEscape(screen, text string) bool {
-	return !CodexCompletionOpen(screen) && !codexDialogOpen(screen) && ComposerStillHolds("codex", screen, text)
+	return !CodexCompletionOpen(screen) && !CodexDialogOpen(screen) && ComposerStillHolds("codex", screen, text)
 }
 
 func (s Services) submittedBoxState(kind, screen, text string) composer.BoxState {

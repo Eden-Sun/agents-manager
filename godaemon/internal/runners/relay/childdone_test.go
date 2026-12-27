@@ -1020,3 +1020,49 @@ func TestChildDoneConstants(t *testing.T) {
 		t.Fatal(WithdrawnWhy)
 	}
 }
+
+func (f *cdFix) compactTurn(status string) string {
+	id, at := db.NewULID(), db.Now()
+	f.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,prompt_text,created_at,completed_at) VALUES(?,?,?,'external',?,'ok','/compact',?,?)", id, f.childConv, f.childRun, status, at, at)
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'system','Codex 已壓縮 · 2s','system',?)", db.NewULID(), f.childConv, id, at)
+	return id
+}
+
+func TestAnIdleCompactionOfAChildDoesNotWakeTheParent(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{"completed", "completed_fallback", "failed"} {
+		f := newCD(t, "hook", "completed")
+		f.busy("parent-busy")
+		f.notify(f.cturn)
+		f.exec("UPDATE turns SET status='completed',completed_at=? WHERE id='parent-busy'", db.Now())
+		f.exec("UPDATE turns SET status='in_flight',delivery='ok',delivery_verified=1,delivered_at=? WHERE conversation_id=? AND queue_class='daemon'", db.Now(), f.parentConv)
+		f.exec("UPDATE turns SET status='completed',completed_at=? WHERE conversation_id=? AND queue_class='daemon'", db.Now(), f.parentConv)
+		f.sweep()
+		if f.all() != 1 {
+			t.Fatalf("%s: notices=%d", status, f.all())
+		}
+		c := f.compactTurn(status)
+		f.exec("UPDATE runs SET agent_status_since=? WHERE id=?", iso(2*time.Second), f.childRun)
+		f.notify(c)
+		f.sweep()
+		f.deps.Locks = NewLocks()
+		f.sweep()
+		if f.all() != 1 {
+			t.Fatalf("%s: the compaction woke the parent, notices=%d", status, f.all())
+		}
+		f.notify(f.addTurn("下一件工作完成"))
+		if f.all() != 2 || !strings.Contains(f.lastNotice(), "下一件工作完成") {
+			t.Fatalf("%s: notices=%d", status, f.all())
+		}
+	}
+}
+
+func TestAnIdleCompactionDoesNotHideAnUnreportedTurn(t *testing.T) {
+	t.Parallel()
+	f := newCD(t, "hook", "completed")
+	f.busy("parent-busy")
+	f.notify(f.compactTurn("completed"))
+	if c := f.lastNotice(); f.all() != 1 || !strings.Contains(c, "工作完成，結果如下。") || strings.Contains(c, "未擷取到回覆") {
+		t.Fatal(f.all(), c)
+	}
+}

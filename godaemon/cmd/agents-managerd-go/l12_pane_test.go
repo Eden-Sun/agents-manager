@@ -35,6 +35,7 @@ type l12Pane struct {
 	tail       string
 	fixed      map[string]string
 	hint       string
+	codex      bool
 	keyed      []string
 	onKeys     func(before bool, keys []string)
 	onAgent    func()
@@ -48,6 +49,13 @@ func (p *l12Pane) screen(pane string, source ports.PaneReadSource) ports.HerdrPa
 	}
 	p.reads++
 	var b strings.Builder
+	if p.codex {
+		for _, l := range p.transcript {
+			b.WriteString("› " + l + "\n\n")
+		}
+		fmt.Fprintf(&b, "› %s\n\n  gpt-6.3-astra high · ~/project\n", p.composer)
+		return ports.HerdrPaneRead{PaneID: pane, Source: string(source), Format: "ansi", Text: b.String()}
+	}
 	for _, l := range p.transcript {
 		b.WriteString("❯ " + l + "\n")
 	}

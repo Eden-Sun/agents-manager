@@ -105,7 +105,7 @@ export function isMuseApiCache(kind: string | null | undefined, model: string | 
 
 export function cacheView(input: CacheInput): CacheView | null {
   const { kind, status, lastApiAt, ttlSecs, nowMs, working } = input
-  if (!isClaudeHarness(kind as BotKind) && kind !== 'claude-api') return null
+  if (!isClaudeHarness(kind as BotKind) && kind !== 'claude-api' && kind !== 'codex') return null
   if (isMuseApiCache(kind, input.model)) return { state: 'api', mins: null, working, approx: false, rewriteTokens: null }
   const pc = input.promptCache ?? status?.prompt_cache ?? null
   const tokens = kind === 'claude-api' ? (input.apiLastTokens ?? null) : contextTokens(status, pc)

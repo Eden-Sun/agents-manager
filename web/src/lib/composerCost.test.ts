@@ -117,11 +117,20 @@ test('沒有 prompt_cache（舊版 claude）才退回 last_api_at＋ttl 推算',
   assert.equal(cacheView({ ...base, status: s, lastApiAt: null }), null)
 })
 
-test('codex 不採用舊 TTL 與冷讀數發出過期警示', () => {
-  for (const input of [codex(), codex({ warm: false, expires_at: nowS - 30 * 60 }), codex({}, { working: true })]) {
-    assert.equal(cacheView(input), null)
-    assert.equal(coldWarning(cacheView(input)), null)
-  }
+test('codex 與 claude 同一套熱冷：rollout 推估，字面加「約」；工作中不警示', () => {
+  assert.equal(cacheLabel(cacheView(codex())!), '熱（約剩 20 分）')
+  assert.equal(coldWarning(cacheView(codex())), null)
+  const cold = cacheView(codex({ warm: false, expires_at: nowS - 30 * 60 }))!
+  assert.equal(cacheLabel(cold), '已冷（約）')
+  assert.match(coldWarning(cold) ?? '', /約 18K/)
+  assert.equal(cacheView(codex({ warm: true, expires_at: nowS - 60 }))!.state, 'cold')
+  assert.equal(coldWarning(cacheView(codex({ warm: false }, { working: true }))), null)
+})
+
+test('codex 剛壓縮完：已冷，不猜重寫幾 token', () => {
+  const v = cacheView(codex({ warm: false, recache_tokens_if_cold: null, context_used_tokens: null, context_used_pct: null }))!
+  assert.equal(v.state, 'cold')
+  assert.equal(v.rewriteTokens, null)
 })
 
 test('codex 的 context 補進狀態列同一段格式；claude 已有 context 就不重複', () => {
@@ -140,8 +149,9 @@ test('gpt-6.1-sol：context 整段由 StatusLineBar 畫，contextFallback 不重
   assert.deepEqual(contextFallback(codex({ context_used_pct: 16, context_used_tokens: 73_000, context_size: 475_000 }, { kind: 'claude', model: 'gpt-6.1-sol' })), { pct: '16%', detail: '73k/475k' })
 })
 
-test('codex 沒有 rollout 或只有舊 TTL 都不推算熱冷', () => {
-  assert.equal(cacheView({ ...codex(), promptCache: null, lastApiAt: ago(125) }), null)
+test('codex 沒有 rollout 時退回 last_api_at＋ttl 推算；兩者都沒有就不猜', () => {
+  assert.equal(cacheView({ ...codex(), promptCache: null, lastApiAt: ago(125) })!.state, 'cold')
+  assert.equal(cacheView({ ...codex(), promptCache: null, lastApiAt: ago(10) })!.mins, 50)
   assert.equal(cacheView({ ...codex(), promptCache: null }), null)
 })
 

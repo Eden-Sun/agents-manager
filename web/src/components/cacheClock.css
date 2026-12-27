@@ -10,19 +10,13 @@
   --cache-hue: var(--lamp-red);
 }
 
-.unread-chip.pinned.cache-codex {
-  --cache-hue: var(--lamp-blue);
-  --cache-strong-pct: 12%;
-  --cache-faint-pct: 6%;
-}
-
 .unread-chip.pinned.cache-api {
   --cache-hue: var(--lamp-violet);
   --cache-strong-pct: 12%;
   --cache-faint-pct: 6%;
 }
 
-.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api) {
+.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-api) {
   --cache-strong: color-mix(in srgb, var(--cache-hue) var(--cache-strong-pct, 20%), transparent);
   --cache-faint: color-mix(in srgb, var(--cache-hue) var(--cache-faint-pct, 10%), transparent);
   background-image: linear-gradient(var(--cache-strong), var(--cache-strong)), linear-gradient(var(--cache-faint), var(--cache-faint));
@@ -37,21 +31,46 @@
   }
 }
 
-.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api):not(.unread, .needs-reply, .current) {
+.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-api):not(.unread, .needs-reply, .current) {
   color: color-mix(in srgb, var(--text) 55%, var(--text-dim));
 }
 
-.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api):not(.unread, .needs-reply, .current):hover {
+.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-api):not(.unread, .needs-reply, .current):hover {
   color: var(--text);
 }
 
-.unread-chip.pinned.needs-reply:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api) {
+.unread-chip.pinned.needs-reply:is(.cache-fresh, .cache-warn, .cache-low, .cache-api) {
   --cache-strong-pct: 9%;
   --cache-faint-pct: 6%;
 }
 
-.unread-chip.pinned.needs-reply:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api):not(:hover) {
+.unread-chip.pinned.needs-reply:is(.cache-fresh, .cache-warn, .cache-low, .cache-api):not(:hover) {
   color: color-mix(in srgb, var(--danger) 75%, var(--text));
+}
+
+.unread-chip.pinned.ctx-use {
+  --ctx-strong: color-mix(in srgb, var(--lamp-blue) var(--ctx-strong-pct, 12%), transparent);
+  background-image: linear-gradient(var(--ctx-strong), var(--ctx-strong));
+  background-size: var(--ctx-fill, 0%) 100%;
+  background-repeat: no-repeat;
+  background-position: left center;
+}
+
+.unread-chip.pinned.ctx-use:is(.cache-fresh, .cache-warn, .cache-low, .cache-api) {
+  background-image: linear-gradient(var(--ctx-strong), var(--ctx-strong)), linear-gradient(var(--cache-strong), var(--cache-strong)), linear-gradient(var(--cache-faint), var(--cache-faint));
+  background-size: var(--ctx-fill, 0%) 100%, var(--cache-fill, 100%) 100%, 100% 100%;
+}
+
+.unread-chip.pinned.ctx-use:not(.unread, .needs-reply, .current) {
+  color: color-mix(in srgb, var(--text) 55%, var(--text-dim));
+}
+
+.unread-chip.pinned.ctx-use:not(.unread, .needs-reply, .current):hover {
+  color: var(--text);
+}
+
+.unread-chip.pinned.ctx-use.needs-reply {
+  --ctx-strong-pct: 6%;
 }
 
 .model-tag.cache-fresh {

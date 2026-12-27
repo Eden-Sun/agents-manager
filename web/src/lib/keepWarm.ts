@@ -9,7 +9,7 @@ export function isKeepWarmRequestId(clientRequestId: string | null | undefined):
 }
 
 export function keepWarmSkippable(bot: Pick<Bot, 'primary' | 'kind'> | undefined): boolean {
-  return Boolean(bot?.primary) && bot != null && isClaudeHarness(bot.kind)
+  return Boolean(bot?.primary) && bot != null && (isClaudeHarness(bot.kind) || bot.kind === 'codex')
 }
 
 export function keepWarmReplied(

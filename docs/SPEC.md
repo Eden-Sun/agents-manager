@@ -3156,9 +3156,9 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 ### 6.5j 主力晶片的 prompt cache 倒數（使用者 2026-10-04）
 
 閒置太久回來，claude／codex 的 prompt cache 已經冷了，下一回合要整份重寫（量過：claude 1 小時 TTL、每次 API 呼叫重設，閒置 < 60 分 0–1% 冷、
-> 1 小時 81–91% 冷、回來時重寫 30–40 萬 token；codex（luna）< 1 小時命中 91–98%、> 2 小時多半冷）。主力（★）晶片的底色就是倒數，提示快取什麼時候到期。
-**codex 不倒數（使用者 2026-10-24：「codex 快取不用冷卻」）**：codex 的 cache 視為不會因閒置冷掉，`cache_ttl_secs` 為 `null`（`last_api_at` 照帶），晶片不畫倒數（主力晶片維持淡藍底，以深藍寬度表示該 session 實測 context 已用比例；讀數未知時只畫淡藍並標未知）、
-狀態列一律「快取 熱」、不保溫也不熱壓（§6.5k），`herdr agent list` 的子 agent 清單把閒置的 codex child 當成 cache 熱、排最前。
+> 1 小時 81–91% 冷、回來時重寫 30–40 萬 token）。主力（★）晶片的底色就是倒數，提示快取什麼時候到期。
+**codex 同樣以 60 分計（使用者 2026-12-27）**：`cacheclock.TTLSecs("codex")` 為 3600，`cache_ttl_secs`、`cache_compacted`、晶片倒數、狀態列熱冷、`herdr agent list` 的子 agent 清單與候選排序（`internal/api/peers`）都與 claude 同一套。
+實測（gpt-6.2／6.3-astra，兩台機器，13,913 次呼叫）：閒置 < 10 分失效 3／13,763，10–60 分 7／100 且不隨時間上升，75–180 分 7／10，> 3 小時 35／35；沒快取的輸入是快取輸入的 20 倍價，5h 視窗也照算（150k 冷讀＝6.5%）。壓縮把約 350k 的 context 縮到約 100k（Astra；平均約 50k），壓縮後第一次呼叫必定沒快取，所以 200k 以下壓縮沒有好處。
 
 - **agy 人設注入（#2295，使用者 2026-12-04）**：agy 沒有 argv 的系統提示管道，所以 AG Man 規則、專家角色、時區、`bot.persona`、`[agents]` 指示檔的整份內容由 hook 注入。
   - **來源**：頂層 bot 讀 pane env `AM_PERSONA_FILE`（`bots/<id>/persona.md`，`start::stage_persona` 寫入，0600，本機與遠端同一路徑）；子 agent 讀 `AM_INSTRUCTIONS_FILE`（`instructions.md`，不含母 bot 的人設）。讀不到或超過 256 KiB：不注入、記 `hook.log`、只給 Co-Authored-By，不擋 agy 啟動。人設改了要重啟 bot 才生效。
@@ -3173,19 +3173,21 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 - **daemon**（`godaemon/internal/cacheclock`）：run JSON 帶 `last_api_at` 與 `cache_ttl_secs`（API.md「run 的附加欄位」）。不加欄位，用現有資料推算、取最晚：
   最近一筆非 queued 回合的 `completed_at`；claude statusLine 的 API 指紋（`cost.total_api_duration_ms`、`context_window` 的用量）真的變了的那一刻
   （閒置重繪不算，記憶體帳，daemon 重啟後退回回合時間）；`blocked` 的 `agent_status_since`。回合進行中＝熱，給投影當下的時間。
-  TTL：claude 3600 秒；codex 不會因閒置冷掉、grok 不知道，都不帶（`cache_clock::ttl_secs` 為 `None`，`never_cools` 標出 codex）。回合收尾時（`emit_turn` 收成終態）多推一次 `bot_status`，倒數從真正的收尾時間開始。
+  TTL：claude、agy、codex 都是 3600 秒；grok 不知道，不帶（`cacheclock.TTLSecs`）。
+  codex 的 `/compact` 是一筆自己的回合（`prompt_text='/compact'`、沒有使用者訊息），完成後以它的 `completed_at` 當壓縮時間，壓縮跑多久都算 cache 已作廢。
+  回合收尾時（`emit_turn` 收成終態）多推一次 `bot_status`，倒數從真正的收尾時間開始。
 - **網頁**（`lib/cacheClock.ts`、`cacheClock.css`）：只畫在主力晶片上（桌機主力組、手機主力格），每 15 秒重算（有主力在紅色時每 5 秒，紅色那段以 5 分為刻度，見 UI-DECISIONS）。整顆晶片一層淡的等級色調，剩餘那段（由左往右）再疊深一層，
   色調：剩 > 15 分綠、5–15 分黃、< 5 分紅；到期＝已涼，回到原本的底色。tooltip 加一行「快取約 N 分後到期（上次活動 HH:MM）」／「快取已涼（上次活動 HH:MM）」；
   回合進行中滿條。grok、沒有紀錄的不畫。狀態不存 localStorage。
   **claude-api 主力膠囊**（`apiChipCache`）：倒數樣式與 CLI bot 完全一致（綠／黃／紅三級與已涼回到一般底色，回合中滿條）；資料來源為 `GET /api/bots/{id}/api-usage` 的 `cache`（`last_request_at`、`ttl_secs`、`expires_at`、`working`），以 `expires_at` 與 `ttl_secs` 計算剩餘比例。膠囊列多顆 api bot 沿用 `useApiTurnCosts` 共用訂閱（idle 15 秒、in-flight 3 秒輪詢，同 bot 複數訂閱不重複打 API），倒數本身每 15s／5s 只做純前端計算、不每秒發請求。
-- **Codex 快取提示（使用者 2026-10-24）**：狀態列固定顯示「codex 必快取」，不再以舊 rollout TTL 顯示倒數、已冷或輸入框重寫警示；沒有讀數與工作中均一致。rollout 的 context token 資料仍使用。以下熱冷顯示規則僅適用 Claude。
+- **Codex 快取提示**：狀態列與輸入框的熱冷顯示與 claude 相同（倒數、已冷、重寫警示），數字來自 rollout 推估，字面加「約」。
   Codex 沒有 context 讀數時仍提供手動「壓縮」入口；按鈕只在正在執行且閒置時可用，後端維持既有送出守門。
 - **快取狀態的顯示（`godaemon/internal/promptcache`、`StatusCache`、`ComposerCostHint`；使用者 2026-10-04）**：送出之前就讓人看到代價——狀態列常駐「快取 熱（剩 N 分）／已冷」，輸入框只在冷時警示（UI-DECISIONS）。只做 claude 與 codex，grok 完全不顯示。
   run JSON 另帶 `prompt_cache`（API.md）：claude 從 `runs.status_json` 的 statusLine `prompt_cache`（≥ 2.1.289）與 `context_window` 挑精簡欄位（**不外送原文**，
   `source:"statusline"`）；沒有這塊（舊版 claude）為 `null`。codex 沒有 statusLine，巡邏（`update_watch::sweep_runs`，30 秒）對每顆本機 codex run 讀它的
   rollout（`$CODEX_HOME/sessions/…/rollout-*-<native_session_id>.jsonl`，沿用 `codex_session_log`）**新增的整行**——記路徑與位移，不整檔重讀；第一次只讀檔尾 256 KB——
   取最後一筆 `event_msg`／`token_count` 的 `info`：`last_token_usage.input_tokens`＝這次請求讀進去的整段 context（也是 `recache_tokens_if_cold` 的近似）、
-  `cached_input_tokens`÷`input_tokens`＝命中率、`input_tokens`÷`model_context_window`＝context %（網頁對 codex 的 gpt-6.1-sol 例外：分母固定 500k，只用實際 token，見 UI-DECISIONS「gpt-6.1-sol 的 context 分母固定 500k」）；codex 沒有 TTL，`warm` 一直是 `true`、`expires_at`／`ttl_secs` 為 `null`（推算，
+  `cached_input_tokens`÷`input_tokens`＝命中率、`input_tokens`÷`model_context_window`＝context %（網頁對 codex 的 gpt-6.1-sol 例外：分母固定 500k，只用實際 token，見 UI-DECISIONS「gpt-6.1-sol 的 context 分母固定 500k」）；`expires_at`＝那筆 `token_count` 的時間＋3600 秒、`ttl_secs` 為 3600；`input_tokens` 為 0（codex 壓縮完寫的那筆）時 `warm` 為 `false`、context 用量留空，直到下一次呼叫（推算，
   `source:"rollout_estimate"`，網頁字面加「約」）。讀數變了才推 `bot_status`；換 session 作廢舊位移與讀數，run 結束由巡邏清掉。
   **遠端 codex**（bot 的 host 不是本機，#1954）：同一份 rollout，經 host 既有的 SSH 讀檔通道增量讀（`codex_async_question_remote::rollout_read`，`codex_async_question_tail.py` 的選用 `offset`、`cap` 參數；不帶 offset 的讀取行為不變）。
   巡邏**不等**遠端讀取：遠端 run 另外 spawn（`prompt_cache::spawn_remote_once`），同一 run 同時最多一個在飛，在飛就不另起；整段讀取（身分、herdr 核對、SSH）共用 5 秒上限，慢或卡住只是這一次讀失敗。
@@ -3202,7 +3204,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 使用者原話：「主力的規則如下：當 cache 至 58 分鐘時，下一個 prompt "any updates"，來讓 cache 延長，且 cache 時間照樣上數，達 110 分鐘時，強制做壓縮」；2026-12-05 #2324 裁示：「那我要 58 分鐘做保溫，之後重置，58 後才對 200K 做壓縮」。
 
-- **對象**：`bots.is_primary = 1`、kind 是 claude 或 agy（#2326，2026-12-05：agy 與 claude 行為一致，cache 同樣 60 分會涼；codex 的 cache 不因閒置冷掉，使用者 2026-10-24 起不保溫也不熱壓；grok 不做）、有 `running` 的 run、`agent_status == "idle"`、沒有在飛或排隊的回合。`blocked`（停在問題／權限提示）、`working`、`unknown` 絕不送——
+- **對象**：`bots.is_primary = 1`、kind 是 claude、agy（#2326，2026-12-05）或 codex（使用者 2026-12-27，規則與 claude 完全相同，見下「codex」；grok 不做）、有 `running` 的 run、`agent_status == "idle"`、沒有在飛或排隊的回合。`blocked`（停在問題／權限提示）、`working`、`unknown` 絕不送——
   送字進去會變成回答那個問題。主力本來就不被 idle_sleep 收起來。
 - **cache 年齡**＝距離 §6.5j `last_api_at` 的推算（最後一次**真的**活動）。**保溫回合本身不算活動**：保溫回合的 `turns.client_request_id` 是 `keep-warm:<錨點>`（舊資料是改名前的 `keepalive:<錨點>`，兩個前綴一律認得；不加欄位，前綴本身就持久、跨 daemon 重啟認得出來），
   `cache_clock` 的最近回合 SQL 排除它；保溫期間 claude statusLine 的 API 指紋變化與 `working` 也不算（`primary_keep_warm::window_open`，送出前開、回合收尾後寬限 20 秒、最長 15 分鐘）。
@@ -3238,7 +3240,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   **讀不到（剛開的 session 是 null、視窗大小不明）保守不熱壓**。context 不到 20 萬（或保溫後的視窗結束前都沒到）就不熱壓，**也不再保溫**（保溫只在 58 分到 TTL 之間送），就讓它涼掉，直到真的活動重新計時。
   **熱壓之後視為涼掉**：熱壓後不再保溫、不再熱壓，直到真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）才重新計時；`cache_kept_warm_at` 不含熱壓，也不含熱壓之前的保溫（見「顯示」），晶片從熱壓那刻起顯示涼。被拒（agent_busy 等）下一輪再試，但仍須符合熱度條件。
   熱壓本身會讓 statusLine 變、hook 報 working：熱壓後 10 分鐘內（`WARM_COMPACT_ECHO_SECS`）冒出的錨點算熱壓的回音，不重新計時；否則閒置的主力每兩小時就保溫＋熱壓一輪、停不下來。之後要有真的活動才重新開始計時。
-- **不用保溫**（使用者按鈕，`POST /api/bots/{id}/keep-warm/skip`，API.md）：只對主力的 claude 與 agy；按下後這顆 bot「這一輪閒置」跳過保溫與熱壓，再按一次取消。冰凍的 agy 不做任何事（沒有冰凍熱壓）。
+- **不用保溫**（使用者按鈕，`POST /api/bots/{id}/keep-warm/skip`，API.md）：只對主力的 claude 與 codex；按下後這顆 bot「這一輪閒置」跳過保溫與熱壓，再按一次取消。冰凍的 agy 不做任何事（沒有冰凍熱壓）。
 - **agy 的保溫回覆不算活動（#2326）**：agy 的「最後活動」來自 transcript 最後一筆 assistant；落在主力保溫回合時間窗內（送出前 30 秒起到完成後 30 秒內，未完成最多 15 分鐘）的回覆不記（`cache_clock::record_agy_transcript`），`last_api_at` 不前進、保溫時間另記在 `cache_kept_warm_at`，熱壓時點仍是保溫後 58 分。
 - **agy 溢出保護（#2326 保留）**：agy 的 context 達 40 萬（`[agy]`／kind 預設 `context_tokens`）且閒置時立即送 `/compact`，錨點 `agy-ctx:{run}:{最近一個非保溫回合}`，同一錨點只送一次、新回合後才可再送，不等 58 分。非主力 agy 只有這一條規則；主力 agy 另外套用上面的保溫後 58 分熱壓（20 萬）。
   狀態存在 `keep_warm_skip` 表（bot_id、按下的時間；daemon 重啟不忘）。**真的活動**＝使用者或 bot 的新回合（錨點晚於按下的時間；保溫／熱壓自己造成的不算）：
@@ -3250,6 +3252,12 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   壓縮自己造成的活動（`is_warm_compact_echo`）不清掉「不用保溫」，所以壓完仍然冰凍，直到真的活動重新計時。
   **網頁**：冰凍的主力在快取晶片名字旁、側欄列的名字旁畫雪花（`FrozenBadge`，inline SVG、不用 emoji），tooltip 寫「不保溫：cache 到期前會自動壓縮（context 夠大時）」；不畫快取倒數底色。
   桌面狀態列與手機狀態卡的切換鈕：未停用且 ♨ 有效時顯示「保溫中・停止保溫」，按下仍設定 `keep_warm_skip=true`；停用時優先顯示「不保溫中・取消」。取消後依目前 ♨ 狀態回復文案；TTL 到期或新 prompt 清除提示後顯示「不用保溫」（#1874）。不改冰凍熱壓規則。
+- **codex（使用者 2026-12-27）**：
+  - **主力**：58 分保溫、再 58 分且 ≥ 20 萬 token 熱壓、不用保溫、冰凍熱壓、收據、回音期與 run／閒置／排隊守門都與 claude 相同。context token 數來自 rollout 最近一筆 `token_count` 的 `last_token_usage.input_tokens`（本機與遠端，`promptcache.CodexContextTokens`）；超過 5 分鐘沒成功讀到 rollout、或讀數為 0（剛壓縮過）＝讀不到，不壓。冰凍熱壓的門檻同樣用 20 萬 token，不用百分比（40 萬視窗的 30% 只有 12 萬，壓了沒有好處）；明確設了 `hot_compact_min_pct` 時照設定。
+  - **非主力（顧問、執行者、child）**：不保溫（`keep_warm` 設定對它們無效）。只做一次閒置壓縮，等同 Claude Code 原生的閒置壓縮：`running`、`idle`、沒有在飛或排隊的回合、context ≥ 20 萬 token、閒置落在 [54, 58) 分時送一次 `/compact`，每個錨點一次，走同一條熱壓路徑與收據（`primary_cache_actions`），系統訊息是「Codex 閒置壓縮：…」。這顆 bot 的 5h 或週額度用完（含未過期的撞限紀錄）時不壓；額度讀數不明視為還有，讀取失敗則這一輪不壓。
+  - **不把自己當活動**：最近一筆回合是 `/compact`（不論完成或失敗）就不保溫、不壓縮，也不清掉「不用保溫」，直到有別的回合；daemon 重啟後同樣成立（看回合紀錄與收據，不靠記憶體）。child 的壓縮回合不算完成一件工作，不會通知 parent。
+  - **送出前看畫面**：codex 的 `/compact`（自動與手動按鈕同一支）先讀畫面，有對話框（審核、更新、換模型、權限、cwd…）回 409 `dialog_open`，輸入框有字或有排隊的補充回 `composer_busy`，讀不出輸入框回 `composer_unreadable`，一個鍵都不打；自動壓縮撤回 claim，在視窗內下一輪再試。
+  - **收尾**：Codex CLI 0.180.0 的 `/compact` 自成一個回合，畫面以 `• Context compacted · <時間>` 結束，rollout 依序寫 `compacted`、`input_tokens` 為 0 的 `token_count`、`task_complete`；daemon 沿用「Codex 已壓縮」把回合收成完成。
 - **保溫回覆與未讀**：保溫回合的訊息（`any updates` 與 bot 的回覆）帶 `messages.keep_warm = 1`（trigger `messages_keep_warm_mark` 在寫入時蓋，舊列開 DB 時回填），訊息 JSON 的 `keep_warm`；
   daemon 算的未讀（`read_marks` 的 `unread`）一律不計這些回合。run JSON 的 `keep_warm_replied_at`＝最近一次保溫回覆完成時間，從回合紀錄推算：保溫回合完成後、還沒有任何非保溫回合才有值，
   使用者送出新的 prompt（新回合出現）就是 `null`（「之後」以寫入順序 `rowid` 判，同一毫秒也分得出先後；保溫在飛時排進來的使用者回合也算在保溫之後；「最近回合」的第二鍵同樣用 `rowid`，#867），隨 `bot_status` 廣播；網頁據此把主力晶片框上色。
