@@ -18,10 +18,10 @@ async function start() {
     n.port.onmessage = e => { const o = new Float32Array(Math.min(last.length + 128, RATE * 2)); o.set(last.slice(last.length + 128 - o.length)); o.set(e.data, o.length - 128); last = o };
   };
   pc.addTrack(dest.stream.getAudioTracks()[0], dest.stream);
-  let chain = Promise.resolve();
+  let chain = Promise.resolve(), early = [];
   new EventSource(base + 'events?to=other').onmessage = e => { const m = JSON.parse(e.data); chain = chain.then(async () => {
-    if (m.answer) await pc.setRemoteDescription(m.answer);
-    if (m.ice) await pc.addIceCandidate(m.ice);
+    if (m.answer) { await pc.setRemoteDescription(m.answer); for (const c of early.splice(0)) await pc.addIceCandidate(c) }
+    if (m.ice) pc.remoteDescription ? await pc.addIceCandidate(m.ice) : early.push(m.ice);
   }) };
   const o = await pc.createOffer(); await pc.setLocalDescription(o);
   await post('send?to=meet', { offer: { type: o.type, sdp: o.sdp } });

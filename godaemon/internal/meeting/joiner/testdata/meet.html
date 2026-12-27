@@ -35,7 +35,7 @@ document.querySelector('form').onsubmit = async e => {
   if (!r.ok) { $('msg').textContent = '密碼錯誤'; $('j').disabled = false; return }
   const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
   $('form').hidden = true; $('room').hidden = false;
-  let chain = Promise.resolve();
+  let chain = Promise.resolve(), early = [];
   new EventSource(base + 'events?to=meet').onmessage = e => { chain = chain.then(() => on(JSON.parse(e.data))) };
   const on = async m => {
     if ('people' in m) show(m.people);
@@ -46,11 +46,12 @@ document.querySelector('form').onsubmit = async e => {
       pc.onicecandidate = e => e.candidate && post('send?to=other', { ice: e.candidate.toJSON() });
       pc.ontrack = e => { $('a').srcObject = new MediaStream([e.track]) };
       await pc.setRemoteDescription(m.offer);
+      for (const c of early.splice(0)) await pc.addIceCandidate(c);
       pc.addTrack(mic.getAudioTracks()[0], mic);
       const an = await pc.createAnswer(); await pc.setLocalDescription(an);
       post('send?to=other', { answer: { type: an.type, sdp: an.sdp } });
     }
-    if (m.ice) await pc.addIceCandidate(m.ice);
+    if (m.ice) pc && pc.remoteDescription ? await pc.addIceCandidate(m.ice) : early.push(m.ice);
   };
   post('ready');
 };
