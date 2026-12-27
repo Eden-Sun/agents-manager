@@ -73,7 +73,7 @@ export function MeetingSettings() {
           setSettings(r.settings)
           setName(r.settings.name)
           setProject(r.settings.project)
-          setMeetingEntry(r.settings.project)
+          setMeetingEntry(r.settings.project, r.settings.name)
           setNote({ ok: true, text: change.project === undefined ? t('已儲存，下一場會議生效。') : t('已儲存。') })
         } else {
           setNote({ ok: false, text: r.message || t('無法儲存，請再試一次') })

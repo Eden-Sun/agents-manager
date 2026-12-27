@@ -16,6 +16,7 @@ import {
   joinMeetingAction,
   openMeetingSetup,
   resetMeetingStoreForTest,
+  setMeetingGates,
   syncMeetingFromServer,
   useMeetingStore,
 } from './store'
@@ -93,13 +94,11 @@ function seedBot(id: string, name: string, voiceCall: BotVoiceCall | null) {
 
 function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClient {
   return {
-    requestBriefing: async () => {},
     join: async () => null,
     get: async () => null,
     setGates: async () => null,
     leave: async () => null,
     captions: async () => [],
-    markWishesHandled: async () => null,
     ...overrides,
   }
 }
@@ -124,28 +123,20 @@ test('entry button and switcher menu item only appear where a call to that bot i
 test('join sheet enforces https link, clears password immediately after send, and never stores password', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const sentJoins: { botId: string; input: JoinMeetingInput }[] = []
-  let briefingRequested = 0
   setMeetingApiForTest(
     makeFakeApi({
-      requestBriefing: async () => {
-        briefingRequested += 1
-        handleMeetingFrame({
-          type: 'meeting',
-          data: { id: 'm1', bot_id: 'b1', state: 'briefing', participants: null, listen: false, speak: 'off', alone_until: null },
-        })
-      },
       join: async (botId, input) => {
         sentJoins.push({ botId, input })
         return {
           id: 'm1',
           bot_id: botId,
           state: 'joining',
+          ready: false,
           participants: null,
           listen: false,
           speak: 'off',
           joined_at: null,
           alone_until: null,
-          briefing: input.briefing,
         }
       },
     }),
@@ -159,7 +150,8 @@ test('join sheet enforces https link, clears password immediately after send, an
   )
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
   await settle()
-  assert.equal(briefingRequested, 1)
+  assert.equal(document.querySelector('.mtg-sheet textarea'), null, 'the sheet asks only for link and password')
+  assert.equal(document.querySelector('[data-k="meeting-self-note"]')?.textContent, '弱雞就是這個 Bot 本人，聽到的要求會真的去做。有第三個人進來會馬上離開。')
 
   const linkInput = document.querySelector<HTMLInputElement>('input[name="meeting-link"]')!
   const pwInput = document.querySelector<HTMLInputElement>('input[name="meeting-password"]')!
@@ -169,16 +161,8 @@ test('join sheet enforces https link, clears password immediately after send, an
   assert.equal(pwInput.required, true)
   assert.ok(pwInput.closest('label')?.textContent?.includes('會議密碼（不會儲存）'))
   assert.equal(document.querySelector('input[name="meeting-minutes"]'), null, 'no minutes field in join form')
-  assert.ok(document.querySelector('.mtg-notice')?.textContent?.includes('你離開 10 分鐘後，Claude 會自動離開。'))
+  assert.ok(document.querySelector('.mtg-notice')?.textContent?.includes('你離開 10 分鐘後，弱雞 會自動離開。'))
   assert.equal(submitBtn.disabled, true, 'join button stays disabled without password')
-
-  handleMeetingFrame({
-    type: 'meeting',
-    data: { id: 'm1', bot_id: 'b1', state: 'ready', participants: null, listen: false, speak: 'off', alone_until: null, briefing: 'Project terms: Alpha' },
-  })
-  await settle()
-  const briefArea = document.querySelector<HTMLTextAreaElement>('textarea[name="meeting-briefing"]')!
-  assert.equal(briefArea.value, 'Project terms: Alpha')
 
   await typeInto(linkInput, 'https://meet.example/room-1')
   assert.equal(submitBtn.disabled, true, 'join button stays disabled when password is empty')
@@ -199,7 +183,7 @@ test('join sheet enforces https link, clears password immediately after send, an
 
   assert.equal(sentJoins.length, 1)
   assert.equal(sentJoins[0].input.password, 'secret-pass-999')
-  assert.equal(sentJoins[0].input.briefing, 'Project terms: Alpha')
+  assert.deepEqual(Object.keys(sentJoins[0].input).sort(), ['link', 'password'])
 
   const storeJson = JSON.stringify(useMeetingStore.getState())
   assert.ok(!storeJson.includes('secret-pass-999'), 'password must never be stored in zustand store')
@@ -214,6 +198,7 @@ test('gates start off, flip on only after server confirmation, speak supports 3-
     id: 'm2',
     bot_id: 'b1',
     state: 'in_meeting',
+    ready: true,
     participants: 2,
     listen: false,
     speak: 'off',
@@ -222,7 +207,7 @@ test('gates start off, flip on only after server confirmation, speak supports 3-
     alone_until: null,
   }
   const serverCaps: MeetingCaption[] = [
-    { seq: 1, who: 'user', text: 'Hello Claude', at: new Date().toISOString() },
+    { seq: 1, who: 'user', text: 'Hello there', at: new Date().toISOString() },
     { seq: 2, who: 'claude', text: 'Muted reply', at: new Date().toISOString(), unheard: true },
   ]
 
@@ -250,8 +235,9 @@ test('gates start off, flip on only after server confirmation, speak supports 3-
   const speakBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')!
   assert.ok(leaveBtn && minBtn && listenBtn && speakBtn, 'all 4 bottom buttons must render')
   assert.equal(document.querySelector('.vc-head button'), null, 'in-meeting header has only the bot name')
-  const noActionNote = document.querySelector('[data-k="meeting-no-action-note"]')
-  assert.ok(noActionNote?.textContent?.includes('會議中 Claude 不會動手做事；交代的事會列在會後清單'))
+  const actsNote = document.querySelector('[data-k="meeting-acts-note"]')
+  assert.ok(actsNote?.textContent?.includes('弱雞 聽到的要求會真的去做'))
+  assert.deepEqual([...document.querySelectorAll('.call-who')].map((e) => e.textContent), ['你', '弱雞'])
   assert.ok(document.querySelector('.call-line.unheard')?.textContent?.includes('沒有說出來'))
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'false')
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
@@ -282,7 +268,7 @@ test('gates start off, flip on only after server confirmation, speak supports 3-
   })
   await settle()
   assert.ok(speakBtn.textContent?.includes('叫「弱雞」才說'))
-  assert.ok(noActionNote?.textContent?.includes('叫「弱雞」它才會說話'))
+  assert.ok(actsNote?.textContent?.includes('叫「弱雞」它才會說話'))
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak-opt-free"]')!)
   await settle()
@@ -304,142 +290,10 @@ test('gates start off, flip on only after server confirmation, speak supports 3-
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'true')
 })
 
-test('wishes card never sends without a tap, hands over with composer options, marks per-wish index, supports 稍後再處理/Escape, 2-tap discard-all, and shows 都處理完了', async () => {
+test('minimised bar uses round icon buttons', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
-  const prompts: { botId: string; text: string; startIfStopped: boolean; queueIfBusy: boolean }[] = []
-  const handledCalls: { id: string; index?: number }[] = []
-  let failSend = false
-  useStore.setState({
-    sendPrompt: (async (botId: string, text: string, _att?: unknown, _now?: boolean, startIfStopped?: boolean, _draft?: unknown, queueIfBusy?: boolean) => {
-      if (failSend) return false
-      prompts.push({ botId, text, startIfStopped: Boolean(startIfStopped), queueIfBusy: Boolean(queueIfBusy) })
-      return true
-    }) as never,
-  })
-  setMeetingApiForTest(
-    makeFakeApi({
-      markWishesHandled: async (id, index) => {
-        handledCalls.push({ id, index })
-        return null
-      },
-    }),
-  )
-
-  await mount(
-    <>
-      <MeetingSwitcherItem botId="b1" onDone={() => {}} />
-      <MeetingOverlay />
-    </>,
-  )
-  await act(async () => {
-    handleMeetingFrame({
-      type: 'meeting',
-      data: {
-        id: 'm3',
-        bot_id: 'b1',
-        state: 'ended',
-        participants: null,
-        listen: false,
-        speak: 'off',
-        alone_until: null,
-        end_reason: 'user_left',
-        wishes: ['Original wish 1', 'Original wish 2'],
-        wishes_handled: [],
-      },
-    })
-    useMeetingStore.setState({ sheetOpen: true })
-  })
-  await settle()
-
-  assert.equal(prompts.length, 0, 'nothing may be sent without a tap')
-  assert.equal(handledCalls.length, 0)
-  assert.ok(document.querySelector('[data-k="meeting-join-menu"]')?.textContent?.includes('會後待辦（2）'))
-
-  const firstArea = document.querySelectorAll<HTMLTextAreaElement>('.mtg-wish-item textarea')[0]!
-  await typeInto(firstArea, 'Edited wish 1')
-  failSend = true
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-send-wish-1"]')!)
-  await settle()
-  assert.equal(firstArea.value, 'Edited wish 1', 'failed handover must keep edited text')
-  assert.ok(document.querySelector('[data-k="meeting-wish-error-wish-1"]'), 'failed handover shows error at that row')
-
-  failSend = false
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-send-wish-1"]')!)
-  await settle()
-
-  assert.deepEqual(prompts, [{ botId: 'b1', text: 'Edited wish 1', startIfStopped: true, queueIfBusy: true }])
-  assert.deepEqual(handledCalls, [{ id: 'm3', index: 0 }])
-  assert.ok(document.querySelector('[data-k="meeting-join-menu"]')?.textContent?.includes('會後待辦（1）'))
-
-  await act(async () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  })
-  await settle()
-  assert.equal(useMeetingStore.getState().sheetOpen, false, 'Escape closes sheet and keeps open wishes')
-  assert.ok(document.querySelector('[data-k="meeting-wishes-bar"]')?.textContent?.includes('會後待辦 1 項'))
-
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-wishes-bar"] button')!)
-  await settle()
-  assert.equal(useMeetingStore.getState().sheetOpen, true)
-
-  const discardAllBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-dismiss-all"]')!
-  assert.equal(discardAllBtn.textContent, '全部不用了')
-  await click(discardAllBtn)
-  await settle()
-  assert.equal(handledCalls.length, 1, 'first tap only asks for confirmation')
-  assert.equal(discardAllBtn.textContent, '確定全部不用了')
-
-  await click(discardAllBtn)
-  await settle()
-  assert.equal(prompts.length, 1, 'discard all must not send remaining wish')
-  assert.deepEqual(handledCalls, [{ id: 'm3', index: 0 }, { id: 'm3', index: undefined }])
-  assert.ok(document.querySelector('[data-k="meeting-wishes-done"]')?.textContent?.includes('都處理完了'))
-
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-close-done"]')!)
-  await settle()
-  assert.equal(useMeetingStore.getState().meeting, null)
-})
-
-test('meeting_wishes_open leads user to the open wishes card and minimised bar uses round icon buttons', async () => {
-  seedBot('b1', 'Lead', READY_PHONE)
-  const pendingWishesMeeting: Meeting = {
-    id: 'm-prev',
-    bot_id: 'b1',
-    state: 'ended',
-    participants: null,
-    listen: false,
-    speak: 'off',
-    joined_at: null,
-    alone_until: null,
-    end_reason: 'other_joined',
-    wishes: [{ id: 'wish-1', index: 0, text: 'Follow up with docs' }],
-  }
-  setMeetingApiForTest(
-    makeFakeApi({
-      requestBriefing: async () => {
-        throw new ApiError(409, { code: 'meeting_wishes_open', message: 'raw server text' } as never, '409')
-      },
-      get: async () => pendingWishesMeeting,
-    }),
-  )
-
-  await mount(
-    <>
-      <MeetingButton botId="b1" />
-      <MeetingOverlay />
-    </>,
-  )
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
-  await settle()
-
-  const errBox = document.querySelector('.mtg-inline-error')
-  assert.ok(errBox?.textContent?.includes('待辦建議'), 'shows our own text by code, not raw server message')
-  assert.ok(!errBox?.textContent?.includes('raw server text'))
-
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-open-wishes"]')!)
-  await settle()
-  assert.ok(document.querySelector('.mtg-wishes'), 'clicking the action leads directly to the open wishes card')
-
+  setMeetingApiForTest(makeFakeApi())
+  await mount(<MeetingOverlay />)
   await act(async () => {
     handleMeetingFrame({
       type: 'meeting',
@@ -447,6 +301,7 @@ test('meeting_wishes_open leads user to the open wishes card and minimised bar u
         id: 'm-live',
         bot_id: 'b1',
         state: 'in_meeting',
+        ready: true,
         participants: 2,
         listen: true,
         speak: 'off',
@@ -473,28 +328,23 @@ test('meeting_wishes_open leads user to the open wishes card and minimised bar u
 test('leave requires 1s hold on both sheet and minimised bar, and swallows the lift click over the ended card', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   let leaveCalls = 0
-  let handledCalls = 0
   const endedMeeting: Meeting = {
     id: 'm-hold',
     bot_id: 'b1',
     state: 'ended',
+    ready: false,
     participants: null,
     listen: false,
     speak: 'off',
     joined_at: null,
     alone_until: null,
     end_reason: 'left_by_user',
-    wishes: [{ id: 'wish-1', index: 0, text: 'Keep this wish' }],
   }
   setMeetingApiForTest(
     makeFakeApi({
       leave: async () => {
         leaveCalls += 1
         return endedMeeting
-      },
-      markWishesHandled: async () => {
-        handledCalls += 1
-        return null
       },
     }),
   )
@@ -507,6 +357,7 @@ test('leave requires 1s hold on both sheet and minimised bar, and swallows the l
         id: 'm-hold',
         bot_id: 'b1',
         state: 'in_meeting',
+        ready: true,
         participants: 2,
         listen: false,
         speak: 'off',
@@ -550,158 +401,25 @@ test('leave requires 1s hold on both sheet and minimised bar, and swallows the l
       await new Promise<void>((r) => setImmediate(r))
     })
     assert.equal(leaveCalls, 1, 'holding 1s leaves the meeting')
-    const laterBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-later"]')!
-    assert.ok(laterBtn, 'ended wishes card appeared under the finger')
+    const closeBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-dismiss"]')!
+    assert.ok(closeBtn, 'ended card appeared under the finger')
+    assert.equal(document.querySelector('[data-k="meeting-transcript-note"]')?.textContent, '對話紀錄在這個 Bot 的對話裡')
 
     await act(async () => {
-      laterBtn.dispatchEvent(ptr('pointerup', 13))
-      laterBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      closeBtn.dispatchEvent(ptr('pointerup', 13))
+      closeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
       await new Promise<void>((r) => setImmediate(r))
     })
-    assert.equal(handledCalls, 0, 'lift click over 稍後再處理 must be swallowed')
     assert.equal(useMeetingStore.getState().sheetOpen, true, 'sheet must remain open after swallowed lift click')
   } finally {
     timers.restore()
   }
 })
 
-test('failed meeting with wishes shows 會議中斷 title, keeps card on handled error, and dismisses per-wish', async () => {
+test('retry after failure and joining again after the end open the join form, and an old meeting never replaces the form', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
-  const handledCalls: { id: string; index?: number }[] = []
-  let failHandled = true
-  setMeetingApiForTest(
-    makeFakeApi({
-      markWishesHandled: async (id, index) => {
-        if (failHandled) throw new ApiError(500, { code: 'unknown_err', message: 'server custom message' } as never, '500')
-        handledCalls.push({ id, index })
-        return null
-      },
-    }),
-  )
-
-  await mount(<MeetingOverlay />)
-  await act(async () => {
-    handleMeetingFrame({
-      type: 'meeting',
-      data: {
-        id: 'm-fail-wish',
-        bot_id: 'b1',
-        state: 'failed',
-        participants: null,
-        listen: false,
-        speak: 'off',
-        alone_until: null,
-        error: { code: 'connection_lost', message: '' },
-        wishes: ['Save notes after reconnect'],
-        wishes_handled: [],
-      },
-    })
-    useMeetingStore.setState({ sheetOpen: true })
-  })
-  await settle()
-
-  assert.equal(document.querySelector('[data-k="meeting-ended-title"]')?.textContent, '會議中斷')
-  assert.ok(document.querySelector('.mtg-wishes'), 'failed meeting with wishes must render wishes card')
-  assert.equal(document.querySelector('[data-k="meeting-retry"]'), null, 'retry hidden while wishes are open')
-
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-dismiss-wish-1"]')!)
-  await settle()
-  assert.ok(document.querySelector('[data-k="meeting-wishes-error"]')?.textContent?.includes('server custom message'))
-  assert.ok(document.querySelector('.mtg-wishes'), 'failed handled keeps card open')
-
-  failHandled = false
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-dismiss-wish-1"]')!)
-  await settle()
-  assert.deepEqual(handledCalls, [{ id: 'm-fail-wish', index: 0 }])
-  assert.ok(document.querySelector('[data-k="meeting-wishes-done"]')?.textContent?.includes('都處理完了'))
-})
-
-test('briefing loading/failed stays on form, keeps typed password/fields, allows retry, and keeps password on refused join', async () => {
-  seedBot('b1', 'Lead', READY_PHONE)
-  let briefingCalls = 0
-  setMeetingApiForTest(
-    makeFakeApi({
-      requestBriefing: async () => {
-        briefingCalls += 1
-        handleMeetingFrame({
-          type: 'meeting',
-          data: { id: 'm-br', bot_id: 'b1', state: 'briefing', participants: null, listen: false, speak: 'off', alone_until: null },
-        })
-      },
-      join: async () => {
-        throw new ApiError(409, { code: 'meeting_busy', message: '' } as never, '409')
-      },
-    }),
-  )
-
-  await mount(
-    <>
-      <MeetingButton botId="b1" />
-      <MeetingOverlay />
-    </>,
-  )
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
-  await settle()
-
-  const linkInput = document.querySelector<HTMLInputElement>('input[name="meeting-link"]')!
-  const pwInput = document.querySelector<HTMLInputElement>('input[name="meeting-password"]')!
-  const submitBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!
-  assert.equal(submitBtn.disabled, true, 'join disabled while briefing is loading')
-  assert.ok(document.querySelector('[data-k="meeting-join-hint"]')?.textContent?.includes('簡報'))
-
-  await typeInto(linkInput, 'https://meet.example/room')
-  await typeInto(pwInput, 'keep-my-pw')
-
-  await act(async () => {
-    handleMeetingFrame({
-      type: 'meeting',
-      data: {
-        id: 'm-br',
-        bot_id: 'b1',
-        state: 'failed',
-        participants: null,
-        listen: false,
-        speak: 'off',
-        alone_until: null,
-        error: { code: 'briefing_failed', message: '' },
-      },
-    })
-  })
-  await settle()
-
-  assert.ok(document.querySelector('[data-k="meeting-briefing-error"]'), 'briefing failed stays on form and shows error')
-  assert.equal(linkInput.value, 'https://meet.example/room', 'typed link preserved')
-  assert.equal(pwInput.value, 'keep-my-pw', 'typed password preserved')
-  assert.equal(submitBtn.disabled, true, 'empty briefing keeps join disabled')
-
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-retry-briefing"]')!)
-  await settle()
-  assert.equal(briefingCalls, 2)
-
-  await act(async () => {
-    handleMeetingFrame({
-      type: 'meeting',
-      data: { id: 'm-br', bot_id: 'b1', state: 'ready', participants: null, listen: false, speak: 'off', alone_until: null, briefing: 'Manual brief' },
-    })
-  })
-  await settle()
-  assert.equal(submitBtn.disabled, false)
-
-  await click(submitBtn)
-  await settle()
-  assert.equal(pwInput.value, 'keep-my-pw', 'password must stay in form after non-password refusal')
-})
-
-test('retry after failure and joining again after ended without wishes open the join form', async () => {
-  seedBot('b1', 'Lead', READY_PHONE)
-  let briefingCalls = 0
-  setMeetingApiForTest(
-    makeFakeApi({
-      requestBriefing: async () => {
-        briefingCalls += 1
-      },
-    }),
-  )
+  const joinedBots: string[] = []
+  setMeetingApiForTest(makeFakeApi({ join: async (botId) => { joinedBots.push(botId); return null } }))
 
   await mount(<MeetingOverlay />)
   await act(async () => {
@@ -727,7 +445,6 @@ test('retry after failure and joining again after ended without wishes open the 
   await click(retryBtn)
   await settle()
 
-  assert.equal(briefingCalls, 1)
   assert.ok(document.querySelector('input[name="meeting-link"]'), 'retry must open join form')
 
   await act(async () => {
@@ -753,8 +470,17 @@ test('retry after failure and joining again after ended without wishes open the 
   })
   await settle()
 
-  assert.equal(briefingCalls, 2)
-  assert.ok(document.querySelector('input[name="meeting-link"]'), 're-joining after ended without wishes must open join form')
+  assert.ok(document.querySelector('input[name="meeting-link"]'), 're-joining after the end must open join form')
+  await typeInto(document.querySelector<HTMLInputElement>('input[name="meeting-link"]')!, 'https://meet.example/typed')
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { id: 'm-old', bot_id: 'b-other', state: 'ended', participants: null, listen: false, speak: 'off', alone_until: null, end_reason: 'left_by_user' } })
+  })
+  await settle()
+  assert.equal(document.querySelector<HTMLInputElement>('input[name="meeting-link"]')?.value, 'https://meet.example/typed')
+  await typeInto(document.querySelector<HTMLInputElement>('input[name="meeting-password"]')!, 'pw')
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  await settle()
+  assert.deepEqual(joinedBots, ['b1'], 'an old meeting of another bot must not redirect the join')
 })
 
 test('elapsed clock, alone countdown with disabled gates and bar text, gate error at status, Escape, and reload sync', async () => {
@@ -765,6 +491,7 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
     id: 'm-live-reload',
     bot_id: 'b1',
     state: 'in_meeting',
+    ready: true,
     participants: 2,
     listen: true,
     speak: 'off',
@@ -790,7 +517,7 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
 
   await mount(<MeetingOverlay />)
   await act(async () => {
-    await joinMeetingAction('b1', { link: 'https://meet.example/r', password: 'pw', briefing: 'Brief' })
+    await joinMeetingAction('b1', { link: 'https://meet.example/r', password: 'pw' })
   })
   await settle()
 
@@ -807,12 +534,12 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
   await settle()
 
   const aloneBanner = document.querySelector('[data-k="meeting-alone-banner"]')
-  assert.ok(aloneBanner?.textContent?.includes('你已離開，Claude 會在'))
+  assert.ok(aloneBanner?.textContent?.includes('你已離開，弱雞 會在'))
   assert.ok(aloneBanner?.textContent?.includes('你回來後要重新打開聽取與發言'))
   assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')?.disabled, true)
   assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')?.disabled, true)
   assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')?.disabled, false)
-  assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 Claude ·'))
+  assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 弱雞 ·'))
   assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')?.disabled, true)
   assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')?.disabled, true)
 
@@ -859,31 +586,27 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
   assert.ok(document.querySelector('[data-k="meeting-elapsed"]')?.textContent?.startsWith('02:0'), 'elapsed time after reload comes from server joined_at')
 })
 
-test('retry after refused join preserves link and edited briefing without new briefing request, and clears password', async () => {
+test('retry after refused join preserves link and clears password', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
-  let briefingCalls = 0
   setMeetingApiForTest(
     makeFakeApi({
-      requestBriefing: async () => {
-        briefingCalls += 1
-      },
-      join: async (botId, input) => ({
+      join: async (botId) => ({
         id: 'm-refused',
         bot_id: botId,
         state: 'joining',
+        ready: false,
         participants: null,
         listen: false,
         speak: 'off',
         joined_at: null,
         alone_until: null,
-        briefing: input.briefing,
       }),
     }),
   )
 
   await mount(<MeetingOverlay />)
   await act(async () => {
-    await joinMeetingAction('b1', { link: 'https://meet.example/keep', password: 'wrong', briefing: 'My edited briefing' })
+    await joinMeetingAction('b1', { link: 'https://meet.example/keep', password: 'wrong' })
     handleMeetingFrame({
       type: 'meeting',
       data: {
@@ -903,12 +626,71 @@ test('retry after refused join preserves link and edited briefing without new br
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-retry"]')!)
   await settle()
 
-  assert.equal(briefingCalls, 0, 'must not request a new briefing when edited briefing is already kept')
   assert.equal(document.querySelector<HTMLInputElement>('input[name="meeting-link"]')?.value, 'https://meet.example/keep')
-  assert.equal(document.querySelector<HTMLTextAreaElement>('textarea[name="meeting-briefing"]')?.value, 'My edited briefing')
   const pwAfterRetry = document.querySelector<HTMLInputElement>('input[name="meeting-password"]')!
   assert.equal(pwAfterRetry.value, '')
   assert.equal(document.activeElement, pwAfterRetry, 'focus moves to the empty password field after retry')
+})
+
+test('after joining, both steps finish on their own and the gates stay locked with a reason until the voice is ready', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const gateCalls: unknown[] = []
+  setMeetingApiForTest(makeFakeApi({ setGates: async (listen, speak) => { gateCalls.push([listen, speak]); return null } }))
+  await mount(<MeetingOverlay />)
+  const base: Meeting = { id: 'm-prep', bot_id: 'b1', state: 'joining', ready: false, participants: null, listen: false, speak: 'off', name: '小助手', joined_at: null, alone_until: null }
+  const show = async (part: Partial<Meeting>) => {
+    await act(async () => {
+      handleMeetingFrame({ type: 'meeting', data: { ...base, ...part } })
+      useMeetingStore.setState({ sheetOpen: true })
+    })
+    await settle()
+  }
+  const done = () => ['page', 'voice'].map((k) => document.querySelector(`[data-k="meeting-step-${k}"]`)?.classList.contains('done'))
+  const gate = (k: string) => document.querySelector<HTMLButtonElement>(`[data-k="${k}"]`)!
+  const gates = ['meeting-listen', 'meeting-speak', 'meeting-bar-listen', 'meeting-bar-speak']
+  const reason = () => document.querySelector('[data-k="meeting-gates-reason"]')
+  const inside = { state: 'in_meeting', participants: 2, met: true, joined_at: new Date().toISOString() } as const
+
+  await show({})
+  assert.deepEqual(done(), [false, false])
+  assert.equal(reason(), null)
+  await show({ ready: true })
+  assert.deepEqual(done(), [false, true])
+  assert.deepEqual(gates.map((k) => gate(k).disabled), [true, true, true, true])
+
+  await show(inside)
+  assert.deepEqual(done(), [true, false])
+  assert.deepEqual(gates.map((k) => gate(k).disabled), [true, true, true, true])
+  assert.equal(document.querySelector('.mtg-status-main')?.textContent, '準備中')
+  assert.equal(document.querySelector('[data-k="meeting-bar-state"]')?.textContent, '準備中')
+  assert.equal(reason()?.textContent, '語音還沒接通，接通後才能打開聽取與發言')
+  assert.equal(gate('meeting-listen').getAttribute('aria-describedby'), reason()?.id)
+  assert.equal(gate('meeting-speak').getAttribute('aria-describedby'), reason()?.id)
+  await act(async () => setMeetingGates(true, 'called'))
+  assert.deepEqual(gateCalls, [])
+
+  await show({ ...inside, ready: true })
+  assert.deepEqual(done(), [undefined, undefined])
+  assert.equal(reason(), null)
+  assert.deepEqual(gates.map((k) => gate(k).disabled), [false, false, false, false])
+  assert.equal(document.querySelector('.mtg-status-main')?.textContent, '已加入 · 2 人')
+})
+
+test('a voice failure before ready keeps the link for the retry and claims no transcript', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const live: Meeting = { id: 'm-voice', bot_id: 'b1', state: 'in_meeting', ready: false, participants: 2, listen: false, speak: 'off', name: '小助手', joined_at: new Date().toISOString(), alone_until: null }
+  setMeetingApiForTest(makeFakeApi({ join: async () => live }))
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    await joinMeetingAction('b1', { link: 'https://meet.example/keep', password: 'pw' })
+    handleMeetingFrame({ type: 'meeting', data: { ...live, state: 'failed', participants: null, error: { code: 'call_not_connected', message: '' } } })
+  })
+  await settle()
+  assert.ok(document.querySelector('.mtg-reason-box')?.textContent?.includes('無法接通 小助手 的語音'))
+  assert.equal(document.querySelector('[data-k="meeting-transcript-note"]'), null)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-retry"]')!)
+  await settle()
+  assert.equal(document.querySelector<HTMLInputElement>('input[name="meeting-link"]')?.value, 'https://meet.example/keep')
 })
 
 test('return notice, listen-off hint while speaking, direct called->free switch, 3-participant lock, and MeetingSettings', async () => {
@@ -929,6 +711,7 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
     id: 'm-polish',
     bot_id: 'b1',
     state: 'in_meeting',
+    ready: true,
     participants: 1,
     listen: false,
     speak: 'off',
@@ -943,7 +726,7 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   })
   await settle()
 
-  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('會議裡還沒有人，Claude 會再等'))
+  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('會議裡還沒有人，弱雞 會再等'))
   assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你進來後要打開聽取與發言'))
   assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('等你加入 ·'))
 
@@ -957,15 +740,15 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
     handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, met: true, participants: 1, alone_until: aloneUntil } })
   })
   await settle()
-  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你已離開，Claude 會在'))
-  assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 Claude ·'))
+  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你已離開，弱雞 會在'))
+  assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 弱雞 ·'))
 
   await act(async () => {
     handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, met: true, participants: 2, alone_until: null } })
   })
   await settle()
   assert.equal(document.querySelector('[data-k="meeting-returned-notice"]')?.textContent, '你回來了，聽取與發言是關的')
-  assert.equal(meetingCodeMessage('nobody_came', ((k: string) => k) as TFn, false), '10 分鐘內沒有人加入，Claude 已離開。')
+  assert.equal(meetingCodeMessage('nobody_came', ((k: string, p?: Record<string, unknown>) => k.replace('{name}', String(p?.name))) as TFn, '小助手'), '10 分鐘內沒有人加入，小助手 已離開。')
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')!)
   await settle()
@@ -1017,66 +800,6 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   assert.deepEqual(savedChanges, [{ name: '小助手' }])
 })
 
-test('send succeeds but mark fails with meeting_cleanup shows 無法儲存 and retry save without resending; reloaded handled wish reads 已處理', async () => {
-  seedBot('b1', 'Lead', READY_PHONE)
-  let promptCalls = 0
-  let markCalls = 0
-  let failMark = true
-  useStore.setState({
-    sendPrompt: (async () => {
-      promptCalls += 1
-      return true
-    }) as never,
-  })
-  setMeetingApiForTest(
-    makeFakeApi({
-      markWishesHandled: async () => {
-        markCalls += 1
-        if (failMark) throw new ApiError(409, { error: 'meeting_cleanup' } as never, '409')
-        return null
-      },
-    }),
-  )
-
-  await mount(<MeetingOverlay />)
-  await act(async () => {
-    handleMeetingFrame({
-      type: 'meeting',
-      data: {
-        id: 'm-mark-fail',
-        bot_id: 'b1',
-        state: 'ended',
-        participants: null,
-        listen: false,
-        speak: 'off',
-        alone_until: null,
-        end_reason: 'left_by_user',
-        wishes: ['Already handled before reload', 'Send now'],
-        wishes_handled: [0],
-      },
-    })
-    useMeetingStore.setState({ sheetOpen: true })
-  })
-  await settle()
-
-  assert.ok(document.querySelector('[data-k="meeting-wish-row-wish-1"]')?.textContent?.includes('已處理'))
-
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-send-wish-2"]')!)
-  await settle()
-  assert.equal(promptCalls, 1)
-  assert.equal(markCalls, 1)
-  assert.equal(document.querySelector('[data-k="meeting-wishes-error"]')?.textContent, '無法儲存，請再試一次')
-
-  const retrySaveBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-wish-retry-mark-wish-2"]')!
-  assert.ok(retrySaveBtn, 'retry save button appears when mark failed after send')
-  failMark = false
-  await click(retrySaveBtn)
-  await settle()
-  assert.equal(promptCalls, 1, 'retrying save must not resend prompt')
-  assert.equal(markCalls, 2)
-  assert.ok(document.querySelector('[data-k="meeting-wishes-done"]')?.textContent?.includes('都處理完了'))
-})
-
 test('reconnecting audio shows status in sheet and bar, keeps gates usable, and yields to alone countdown', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const gateCalls: Array<{ listen: boolean; speak: MeetingSpeakMode }> = []
@@ -1098,6 +821,7 @@ test('reconnecting audio shows status in sheet and bar, keeps gates usable, and 
     id: 'm-reconn',
     bot_id: 'b1',
     state: 'in_meeting',
+    ready: true,
     participants: 2,
     listen: true,
     speak: 'called',
@@ -1145,7 +869,7 @@ test('reconnecting audio shows status in sheet and bar, keeps gates usable, and 
   await settle()
   assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你已離開'))
   assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '已加入 · 1 人')
-  assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 Claude ·'))
+  assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 弱雞 ·'))
 })
 
 test('the lead of a project is the same bot as on the server', () => {
@@ -1161,7 +885,7 @@ test('the lead of a project is the same bot as on the server', () => {
   assert.equal(projectLead(undefined, []), null)
 })
 
-test('only the lead of the chosen project has the entry; a running meeting and open wishes stay reachable at their own bot', async () => {
+test('only the lead of the chosen project has the entry; a running meeting stays reachable at its own bot', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   useStore.setState((s) => ({ bots: [...s.bots, { ...s.bots[0]!, id: 'b2', name: 'Other', primary: false }] }))
   await mount(
@@ -1177,18 +901,14 @@ test('only the lead of the chosen project has the entry; a running meeting and o
   await act(async () => setMeetingEntry(''))
   assert.deepEqual([labels('lead'), labels('other')], [[], []])
 
-  const meeting: Meeting = { id: 'm1', bot_id: 'b2', state: 'in_meeting', participants: 2, listen: false, speak: 'off', joined_at: null, alone_until: null }
+  const meeting: Meeting = { id: 'm1', bot_id: 'b2', state: 'in_meeting', ready: true, participants: 2, listen: false, speak: 'off', joined_at: null, alone_until: null }
   await act(async () => void handleMeetingFrame({ type: 'meeting', data: meeting }))
   assert.deepEqual([labels('lead'), labels('other')], [[], ['回到會議', '回到會議']])
   await act(async () => setMeetingEntry('p1'))
   assert.deepEqual(labels('lead'), ['加入會議（已有進行中的會議）', '加入會議'])
 
-  await act(async () => void handleMeetingFrame({ type: 'meeting', data: { ...meeting, state: 'ended', wishes: ['x'] } }))
-  assert.deepEqual(labels('other'), ['會後待辦（1）', '會後待辦（1）'])
-  await act(async () => setMeetingEntry(''))
-  assert.deepEqual([labels('lead'), labels('other')], [[], ['會後待辦（1）', '會後待辦（1）']])
-  await act(async () => void handleMeetingFrame({ type: 'meeting', data: { ...meeting, state: 'ended', wishes: ['x'], wishes_handled: [0] } }))
-  assert.deepEqual(labels('other'), [])
+  await act(async () => void handleMeetingFrame({ type: 'meeting', data: { ...meeting, state: 'ended' } }))
+  assert.deepEqual([labels('lead'), labels('other')], [['加入會議', '加入會議'], []])
 })
 
 test('settings offer the projects whose lead can take a call, and saving takes effect at once', async () => {
@@ -1284,13 +1004,13 @@ test('every error code and end reason in Go meeting sources has its own message 
   const guestGo = readGo('godaemon/internal/meetingguest/service.go')
   for (const m of guestGo.matchAll(/Code[A-Za-z0-9]+\s*=\s*"([a-z0-9_]+)"/g)) codes.add(m[1])
 
-  codes.delete('limit_passed')
+  for (const gone of ['limit_passed', 'briefing_empty', 'briefing_too_long', 'briefing_has_password', 'briefing_failed', 'wishes_failed', 'meeting_wishes_open']) codes.delete(gone)
   assert.ok(codes.size >= 45, `expected >= 45 Go meeting codes, got ${codes.size}`)
 
   const idT = ((k: string) => k) as TFn
-  const defaultFailed = meetingCodeMessage('__unknown_sentinel__', idT, true)
+  const defaultFailed = meetingCodeMessage('__unknown_sentinel__', idT, '弱雞', true)
   for (const code of codes) {
-    const msg = meetingCodeMessage(code, idT, true)
+    const msg = meetingCodeMessage(code, idT, '弱雞', true)
     assert.ok(msg.length > 0, `empty text for ${code}`)
     assert.notEqual(msg, defaultFailed, `code "${code}" fell back to generic failure text`)
     assert.ok(!/daemon|herdr/i.test(msg), `${code}: ${msg}`)

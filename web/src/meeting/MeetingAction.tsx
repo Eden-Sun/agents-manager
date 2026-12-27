@@ -4,11 +4,11 @@ import { useStore } from '../store/store'
 import { isVoiceCallLive, useVoiceCallStore } from '../store/voiceCall'
 import { projectLead, useMeetingEntry } from './entry'
 import { openMeetingSetup, openMeetingSheet, useMeetingStore } from './store'
-import { isMeetingLive, openWishesCount } from './types'
+import { isMeetingLive } from './types'
 import './meeting.css'
 
 export interface MeetingAction {
-  mode: 'join' | 'return' | 'wishes' | 'busy' | 'not-ready'
+  mode: 'join' | 'return' | 'busy' | 'not-ready'
   label: string
   reason?: string
   run: () => void
@@ -34,10 +34,6 @@ export function useMeetingAction(botId: string): MeetingAction | null {
   const live = isMeetingLive(meeting?.state)
   const own = meeting?.bot_id === botId
   if (live && own) return { mode: 'return', label: t('回到會議'), run: openMeetingSheet }
-  const openWishes = openWishesCount(meeting)
-  if (openWishes > 0 && (own || isEntry)) {
-    return { mode: 'wishes', label: t('會後待辦（{n}）', { n: openWishes }), run: openMeetingSheet }
-  }
   const call = bot.voiceCall
   if (!isEntry || !call) return null
   if (live) return { mode: 'busy', label: t('加入會議'), reason: t('已有進行中的會議'), run: () => {} }
@@ -57,7 +53,7 @@ export function MeetingButton({ botId, phone = false }: { botId: string; phone?:
   if (!action) return null
   const cls = [
     phone ? 'icon-btn meeting-trigger' : 'icon-btn meeting-trigger icon-tip',
-    action.mode === 'return' || action.mode === 'wishes' ? 'on-meeting' : '',
+    action.mode === 'return' ? 'on-meeting' : '',
     action.mode === 'not-ready' ? 'not-ready' : '',
   ]
     .filter(Boolean)
