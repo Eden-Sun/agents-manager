@@ -87,7 +87,7 @@ const dict: Dict = {
   '進入會議時聽取與發言預設關閉，需要時請點按下方按鈕開啟。': 'Listening and speaking start off. Tap below when ready.',
   '偵測到會議人數不是 2 人，已立即關閉聽取與發言，即將自動離開。': 'Participant count is not 2. Listening and speaking are off; leaving shortly.',
   '你已離開，Claude 會在 {clock} 後離開；你回來後要重新打開聽取與發言': 'You left; Claude will leave in {clock}. Turn listening and speaking back on when you return.',
-  '會議裡還沒有人，Claude 會等到 {clock}；你進來後要打開聽取與發言': 'No one is in the meeting yet. Claude will wait {clock}; turn on Listen and Speak when you join.',
+  '會議裡還沒有人，Claude 會再等 {clock}；你進來後要打開聽取與發言': 'No one is in the meeting yet. Claude will wait another {clock}; turn on Listen and Speak when you join.',
   '你回來了，聽取與發言是關的': 'You are back. Listening and speaking are off.',
   '先打開聽取，它才聽得到': 'Turn on Listen first so it can hear you.',
   '會議中的名字': 'Name in meetings',
