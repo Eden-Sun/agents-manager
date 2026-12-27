@@ -104,7 +104,7 @@ func TestTheBrowserListensOnNoPortAndThePipeStaysPrivate(t *testing.T) {
 		t.Fatal(err, lateErr)
 	}
 	t.Cleanup(s.Leave)
-	if err := s.SetGates(context.Background(), true, true); err != nil {
+	if err := s.SetGates(context.Background(), true, true, s.State().Closings); err != nil {
 		t.Fatal(err)
 	}
 	talk(t, s).freq.Store(660)

@@ -14,6 +14,7 @@ import (
 const (
 	captionsKept = time.Hour
 	wordsLate    = 5 * time.Second
+	heardKept    = 20
 )
 
 func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservation) {
@@ -151,19 +152,22 @@ func (s *Service) applyPage(r *session, p PageState, want *Press) Meeting {
 	if want != nil {
 		listen, mode = want.Listen, want.Speak
 	}
-	left := p.Participants != 2 && v.Participants != nil && *v.Participants == 2
-	if left || listen && !p.Listen || mode != SpeakOff && !p.Speak {
-		v.Gate++
-	}
+	closed := listen && !p.Listen || mode != SpeakOff && !p.Speak || p.Closings != r.closings
 	if !p.Speak {
 		mode = SpeakOff
 	}
+	left := p.Participants != 2 && v.Participants != nil && *v.Participants == 2
+	less := v.Listen && !p.Listen || slices.Index(speakModes, mode) < slices.Index(speakModes, v.Speak)
+	if left || closed || less {
+		v.Gate++
+	}
+	r.closings = p.Closings
 	if v.Listen != p.Listen {
 		r.epoch++
 		r.hear(p.Listen)
 	}
-	if p.Participants != 2 || v.AloneUntil != nil {
-		r.heardTo = time.Time{}
+	if p.Participants != 2 {
+		r.cut()
 	}
 	v.Listen, v.Speak = p.Listen, mode
 	r.voice.set(mode, time.Now())
@@ -187,6 +191,8 @@ func (s *Service) applyPage(r *session, p PageState, want *Press) Meeting {
 	}
 	return *v
 }
+
+var speakModes = []string{SpeakOff, SpeakCalled, SpeakFree}
 
 type Press struct {
 	Meeting string
@@ -226,7 +232,9 @@ func (s *Service) Gates(asked Press) (Meeting, error) {
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
 	j := s.cfg.Joiner
-	v = s.applyPage(r, j.State(), nil)
+	seen := j.State()
+	v = s.applyPage(r, seen, nil)
+	gate := v.Gate
 	press := asked
 	if asked.Meeting != v.ID || asked.Gate != v.Gate {
 		press = asked.onlyClosing(v)
@@ -242,8 +250,13 @@ func (s *Service) Gates(asked Press) (Meeting, error) {
 		r.hear(false)
 	}
 	s.mu.Unlock()
-	ok := bounded(r.ctx, time.Second, func(ctx context.Context) error { return j.SetGates(ctx, press.Listen, press.Speak != SpeakOff) })
+	ok := bounded(r.ctx, time.Second, func(ctx context.Context) error {
+		return j.SetGates(ctx, press.Listen, press.Speak != SpeakOff, seen.Closings)
+	})
 	v = s.applyPage(r, j.State(), &press)
+	if !press.closes() && r.ctx.Err() == nil && v.Gate != gate && (v.Listen != press.Listen || v.Speak != press.Speak) {
+		return v, ErrChanged
+	}
 	if !ok || r.ctx.Err() != nil || v.Listen != press.Listen || v.Speak != press.Speak {
 		return Meeting{}, ErrState
 	}
@@ -253,22 +266,35 @@ func (s *Service) Gates(asked Press) (Meeting, error) {
 	return v, nil
 }
 
+type heard struct{ from, to time.Time }
+
 func (r *session) hear(on bool) {
-	if r.view.Listen && !on {
-		r.heardTo = time.Now().Add(wordsLate)
-	}
 	if r.call != nil {
 		r.call.Listen(on)
 	}
+	now, n := time.Now(), len(r.heard)
+	open := n > 0 && r.heard[n-1].to.IsZero()
+	switch {
+	case on && !open && !r.view.Reconnecting:
+		r.heard = append(r.heard[max(0, n-heardKept):], heard{from: now})
+	case !on && open:
+		r.heard[n-1].to = now.Add(wordsLate)
+	}
 }
 
-func (r *session) hears(now time.Time) bool {
-	v := &r.view
-	if v.State != InMeeting || v.Reconnecting || v.AloneUntil != nil || v.Participants != nil && *v.Participants < 2 {
-		r.heardTo = time.Time{}
-		return false
+func (r *session) cut() {
+	now := time.Now()
+	for i := range r.heard {
+		if to := r.heard[i].to; to.IsZero() || to.After(now) {
+			r.heard[i].to = now
+		}
 	}
-	return v.Listen || now.Before(r.heardTo)
+}
+
+func (r *session) hears(at time.Time) bool {
+	return slices.ContainsFunc(r.heard, func(h heard) bool {
+		return !at.Before(h.from) && (h.to.IsZero() || at.Before(h.to))
+	})
 }
 
 func (s *Service) pipe(r *session, from, to Audio) {
@@ -325,9 +351,10 @@ func (s *Service) redials(r *session, call Call) {
 			s.mu.Lock()
 			if r.ctx.Err() == nil {
 				r.voice.restart(time.Now())
-				r.heardTo = time.Time{}
+				r.cut()
 				if r.view.Reconnecting != on {
 					r.view.Reconnecting = on
+					r.hear(r.view.Listen)
 					s.publish(r)
 				}
 			}
@@ -381,7 +408,7 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 		})
 		return
 	}
-	if !r.hears(now) {
+	if !r.hears(cap.At) {
 		return
 	}
 	r.voice.user(said, now)
@@ -410,7 +437,7 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 	unclean := false
 	if recorded {
 		r.gateMu.Lock()
-		bounded(ctx, time.Second, func(ctx context.Context) error { return s.cfg.Joiner.SetGates(ctx, false, false) })
+		bounded(ctx, time.Second, func(ctx context.Context) error { return s.cfg.Joiner.SetGates(ctx, false, false, 0) })
 		r.gateMu.Unlock()
 		var both sync.WaitGroup
 		if call != nil {

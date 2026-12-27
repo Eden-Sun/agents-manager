@@ -393,9 +393,14 @@ func (r *room) say(freq int) {
 	}
 }
 
+func uncounted(s State) State {
+	s.Closings = 0
+	return s
+}
+
 func gates(t *testing.T, s *session, listen, speak bool) {
 	t.Helper()
-	if err := s.SetGates(context.Background(), listen, speak); err != nil {
+	if err := s.SetGates(context.Background(), listen, speak, s.State().Closings); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -416,7 +421,7 @@ func helperDaemon(link string) {
 		var s *session
 		if s, err = j.open(context.Background(), link, testPassword); err == nil {
 			talk(nil, s).freq.Store(660)
-			err = s.SetGates(context.Background(), true, true)
+			err = s.SetGates(context.Background(), true, true, s.State().Closings)
 		}
 	}
 	if err != nil {

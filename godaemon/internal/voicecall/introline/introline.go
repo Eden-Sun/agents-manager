@@ -9,13 +9,10 @@ import (
 const (
 	Late = 15 * time.Second
 
-	opening  = "在這場會議裡，"
-	naming   = "你的名字是"
-	named    = "名字是"
-	leastOf5 = 3
-	leastOf3 = 2
-	extra    = 4
-	stray    = 2
+	opening      = "在這場會議裡，"
+	naming       = "你的名字是"
+	leastOpening = 4
+	stray        = 1
 )
 
 var (
@@ -38,18 +35,16 @@ func plain(s string) []rune {
 }
 
 func Is(name, text string) bool {
-	want, got, called := plain(Sentence(name)), plain(text), plain(name)
+	got, called := plain(text), plain(name)
 	for _, asks := range questions {
 		if strings.Contains(string(got), asks) && !strings.Contains(string(called), asks) {
 			return false
 		}
 	}
-	if same := common(want, got); 5*same >= leastOf5*len(want) && common([]rune(named), got) >= leastOf3 && len(got)-same <= len(want)-same+extra {
-		return true
-	}
 	before, after, found := strings.Cut(string(got), naming)
 	lead, heard := []rune(before), len([]rune(after))
-	return found && len(lead)-common(plain(opening), lead) <= stray && heard > 0 && heard <= len(called)+extra
+	same := common(plain(opening), lead)
+	return found && same >= leastOpening && len(lead)-same <= stray && heard > 0 && heard <= len(called)+stray
 }
 
 func common(a, b []rune) int {

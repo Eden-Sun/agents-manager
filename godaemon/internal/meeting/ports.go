@@ -42,6 +42,7 @@ type PageState = struct {
 	Participants  int
 	Listen, Speak bool
 	AloneUntil    time.Time
+	Closings      uint64
 }
 
 type Joiner interface {
@@ -50,7 +51,7 @@ type Joiner interface {
 	Discard()
 	Join(ctx context.Context, meetingID, link, password string) error
 	Steps() []any
-	SetGates(ctx context.Context, listen, speak bool) error
+	SetGates(ctx context.Context, listen, speak bool, seen uint64) error
 	Participants() <-chan PageState
 	State() PageState
 	Leave(ctx context.Context, meetingID string) error

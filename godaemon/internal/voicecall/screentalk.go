@@ -24,6 +24,7 @@ func (c *Call) followScreen(ctx context.Context, heard *heardTalk) {
 			return
 		case <-t.C:
 		}
+		at := time.Now()
 		screen, err := c.s.Bots.Screen(ctx, c.BotID, c.runID)
 		if err != nil {
 			continue
@@ -31,6 +32,7 @@ func (c *Call) followScreen(ctx context.Context, heard *heardTalk) {
 		fresh := heard.next(readTalk(screen))
 		c.mu.Lock()
 		for _, said := range fresh {
+			said.At = at
 			said.Intro = said.Who == WhoUser && c.isIntroLocked(said.Text)
 			c.sendLocked(said)
 		}

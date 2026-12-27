@@ -26,6 +26,7 @@ type Said struct {
 	Who   string
 	Text  string
 	Intro bool
+	At    time.Time
 }
 
 type Introducer interface {

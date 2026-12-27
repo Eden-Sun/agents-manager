@@ -35,6 +35,7 @@ type State = struct {
 	Participants  int
 	Listen, Speak bool
 	AloneUntil    time.Time
+	Closings      uint64
 }
 
 type pageState struct {
@@ -68,6 +69,8 @@ type session struct {
 	alone    time.Time
 	linked   bool
 	epoch    int64
+	closings uint64
+	shuts    int64
 	listen   int64
 	speak    int64
 	silentAt time.Time
@@ -99,7 +102,7 @@ func (s *session) State() State {
 }
 
 func (s *session) state() State {
-	now := State{Participants: s.people, Listen: s.listen != 0, Speak: s.speak != 0}
+	now := State{Participants: s.people, Listen: s.listen != 0, Speak: s.speak != 0, Closings: s.closings}
 	if s.people == 1 {
 		now.AloneUntil = s.alone
 	}
@@ -127,6 +130,9 @@ func (s *session) Leave() {
 func (s *session) shut() (changed bool) {
 	changed = s.listen != 0 || s.speak != 0
 	s.listen, s.speak, s.in, s.out = 0, 0, nil, nil
+	if changed {
+		s.closings++
+	}
 	return changed
 }
 
@@ -257,10 +263,17 @@ func (s *session) navigated(url string) {
 }
 
 func (s *session) fromPage(payload string) {
-	switch payload {
-	case "shut":
+	if number, ok := strings.CutPrefix(payload, "shut:"); ok {
+		if n, err := strconv.ParseInt(number, 10, 64); err == nil {
+			s.mu.Lock()
+			s.shuts = n
+			s.closings++
+			s.mu.Unlock()
+		}
 		s.closeGates()
 		return
+	}
+	switch payload {
 	case "alone":
 		s.end(CodeAlone)
 		return
@@ -386,13 +399,13 @@ func (s *session) speaker() {
 	}
 }
 
-func (s *session) SetGates(ctx context.Context, listen, speak bool) error {
+func (s *session) SetGates(ctx context.Context, listen, speak bool, seen uint64) error {
 	s.mu.Lock()
 	if s.reason != "" {
 		s.mu.Unlock()
 		return ErrEnded
 	}
-	if (listen || speak) && (!s.joined || s.people != 2 || !s.linked) {
+	if (listen || speak) && (!s.joined || s.people != 2 || !s.linked || seen != s.closings) {
 		s.mu.Unlock()
 		return ErrNotReady
 	}
@@ -440,7 +453,7 @@ func (s *session) tellPage(ctx context.Context) error {
 	defer cancel()
 	s.sending.Lock()
 	s.mu.Lock()
-	js := fmt.Sprintf("__am.gates(%d,%d)", s.listen, s.speak)
+	js := fmt.Sprintf("__am.gates(%d,%d,%d)", s.listen, s.speak, s.shuts)
 	s.mu.Unlock()
 	id, ch, err := s.page.post(s.target, "Runtime.evaluate", evalOf(js))
 	s.sending.Unlock()

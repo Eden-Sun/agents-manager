@@ -3,6 +3,7 @@ package joiner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ func aloneAt(t *testing.T, s *session) time.Time {
 
 func company(t *testing.T, s *session) {
 	t.Helper()
-	waitFor(t, 4*time.Second, "somebody back", func() bool { return s.State() == State{Participants: 2} })
+	waitFor(t, 4*time.Second, "somebody back", func() bool { return uncounted(s.State()) == State{Participants: 2} })
 }
 
 func aloneRoom(t *testing.T, alone time.Duration, change ...func(*timing)) (*room, *session) {
@@ -59,11 +60,11 @@ func checkAloneDeadline(t *testing.T, j *Joiner) {
 	if d := until.Sub(at); d < 5900*time.Millisecond || d > 7*time.Second {
 		t.Errorf("alone until %v from now", d)
 	}
-	if err := s.SetGates(context.Background(), true, false); !errors.Is(err, ErrNotReady) {
+	if err := s.SetGates(context.Background(), true, false, s.State().Closings); !errors.Is(err, ErrNotReady) {
 		t.Error(err)
 	}
 	var open bool
-	if err := s.eval("__am.gates(7,7)", &open); err != nil || open {
+	if err := s.eval(fmt.Sprintf("__am.gates(7,7,%d)", s.shuts), &open); err != nil || open {
 		t.Errorf("the page opened a gate while alone: %v %v", open, err)
 	}
 	time.Sleep(3 * time.Second)
@@ -85,7 +86,7 @@ func TestComingBackKeepsTheMeetingAndTheGatesClosed(t *testing.T) {
 	people(r, 2)
 	company(t, s)
 	time.Sleep(time.Until(first) + 500*time.Millisecond)
-	if st := s.State(); s.Reason() != "" || st != (State{Participants: 2}) {
+	if st := s.State(); s.Reason() != "" || uncounted(st) != (State{Participants: 2}) {
 		t.Fatalf("%q %+v", s.Reason(), st)
 	}
 	gates(t, s, true, true)
@@ -221,7 +222,7 @@ func TestAnEmptyMeetingIsJoinedAndLeftAtTheDeadline(t *testing.T) {
 	if d := until.Sub(at); d < 7*time.Second || d > 11*time.Second {
 		t.Errorf("alone until %v after the start", d)
 	}
-	if err := s.SetGates(context.Background(), true, true); !errors.Is(err, ErrNotReady) {
+	if err := s.SetGates(context.Background(), true, true, s.State().Closings); !errors.Is(err, ErrNotReady) {
 		t.Error(err)
 	}
 	ended(t, s, 9*time.Second, CodeAlone)
@@ -243,7 +244,7 @@ func TestSomebodyComesToAnEmptyMeeting(t *testing.T) {
 	if l := r.heardByOther(660, 300); l > 0.001 {
 		t.Errorf("heard before a gate was opened: %f", l)
 	}
-	waitFor(t, 5*time.Second, "open gates", func() bool { return s.SetGates(context.Background(), true, true) == nil })
+	waitFor(t, 5*time.Second, "open gates", func() bool { return s.SetGates(context.Background(), true, true, s.State().Closings) == nil })
 	waitFor(t, 5*time.Second, "speech at the participant", func() bool { return r.heardByOther(660, 300) > 0.2 })
 	people(r, 3)
 	ended(t, s, 6*time.Second, CodeOthers)
@@ -279,7 +280,7 @@ func TestTheCountWhileLoading(t *testing.T) {
 			s := enter(t, r, time.Minute)
 			at := <-came
 			if c.then == 2 {
-				if st := s.State(); st != (State{Participants: 2}) {
+				if st := s.State(); uncounted(st) != (State{Participants: 2}) {
 					t.Fatalf("%+v", st)
 				}
 				gates(t, s, true, true)
@@ -307,7 +308,7 @@ func checkPageGates(t *testing.T, j *Joiner) {
 		}
 		shutWithin(t, s, 200*time.Millisecond)
 		var opened bool
-		if err := s.eval(`__am.gates(98,99)`, &opened); err != nil || opened {
+		if err := s.eval(fmt.Sprintf("__am.gates(98,99,%d)", s.shuts), &opened); err != nil || opened {
 			t.Errorf("%s: the page opened its gates: %v %v", shown, opened, err)
 		}
 		if err := s.eval(`document.getElementById('people').textContent=was`, nil); err != nil {
@@ -377,6 +378,27 @@ func TestAWrongCountOfAFewMillisecondsClosesTheGates(t *testing.T) {
 	if st := s.State(); !st.Listen || !st.Speak {
 		t.Errorf("the same count in label and text closed the gates: %+v", st)
 	}
+}
+
+func TestAnOpeningFromBeforeAWrongCountIsRefusedByThePage(t *testing.T) {
+	_, s := aloneRoom(t, time.Minute, func(t *timing) { t.poll = 3 * time.Second })
+	time.Sleep(200 * time.Millisecond)
+	seen := s.State().Closings
+	s.mu.Lock()
+	shuts := s.shuts
+	s.mu.Unlock()
+	if err := s.eval(`new Promise(ok=>{const b=document.getElementById('people');b.textContent='成員（3 人）';setTimeout(()=>{b.textContent='成員（2 人）';ok(true)},25)})`, nil); err != nil {
+		t.Fatal(err)
+	}
+	var open bool
+	if err := s.eval(fmt.Sprintf("__am.gates(7,7,%d)", shuts), &open); err != nil || open {
+		t.Error("the page opened", open, err)
+	}
+	waitFor(t, time.Second, "the closing is told", func() bool { return s.State().Closings != seen })
+	if err := s.SetGates(context.Background(), true, true, seen); !errors.Is(err, ErrNotReady) {
+		t.Error(err)
+	}
+	gates(t, s, true, true)
 }
 
 func TestABusyPageIsCountedAtMostOncePerFrame(t *testing.T) {

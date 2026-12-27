@@ -160,7 +160,7 @@ func TestTheIntroductionIsKnownByItsWords(t *testing.T) {
 	t.Run("in two parts", func(t *testing.T) {
 		t.Parallel()
 		r := talkCall(t, "", 0, intro)
-		r.show("intro", first+second, "u:在这场会议里，", "u:你的名字是洛基。 (intro)")
+		r.show("intro", first+second, "u:在这场会议里，", "u:你的名字是洛基。")
 	})
 }
 

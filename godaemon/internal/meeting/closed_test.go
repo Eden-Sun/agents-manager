@@ -5,6 +5,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 func say(f *fake, text string) {
@@ -116,12 +118,6 @@ func TestAnOldPressOpensNothing(t *testing.T) {
 		start(t, s)
 		listening(t, s)
 		before := *s.Current()
-		if _, err := s.press(false, SpeakCalled); err != nil {
-			t.Fatal(err)
-		}
-		if got := s.Current().Gate; got != before.Gate {
-			t.Error("a press of the user counts as closed by the page")
-		}
 		leftAlone(t, s, f)
 		f.alone = time.Time{}
 		f.update(2)
@@ -184,6 +180,123 @@ func TestAPreparationIsStoppedByADiscard(t *testing.T) {
 		go prepare()
 		if !<-done {
 			t.Error("no preparation after a discard")
+		}
+	})
+}
+
+func TestTwoQuickClosingsOpenNothingAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := setup(t)
+		start(t, s)
+		if _, err := s.press(true, SpeakFree); err != nil {
+			t.Fatal(err)
+		}
+		v := s.Current()
+		if _, err := s.Gates(Press{v.ID, v.Gate, false, SpeakFree}); err != nil {
+			t.Fatal(err)
+		}
+		if now, err := s.Gates(Press{v.ID, v.Gate, true, SpeakOff}); err != ErrChanged || now.Listen || now.Speak != SpeakOff || f.gates != [2]bool{} {
+			t.Error(now, err)
+		}
+		_, _ = s.press(false, SpeakFree)
+		v = s.Current()
+		if _, err := s.press(false, SpeakCalled); err != nil || s.Current().Gate == v.Gate {
+			t.Error("speaking less counts as nothing", err)
+		}
+		_, _ = s.Leave()
+		synctest.Wait()
+	})
+}
+
+func TestAPageThatClosesDuringAPressStaysClosed(t *testing.T) {
+	for _, open := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			s, f := setup(t)
+			start(t, s)
+			if open {
+				listening(t, s)
+			}
+			v := s.Current()
+			shut := func() { f.gates = [2]bool{}; f.closings.Add(1) }
+			f.setting.Store(&shut)
+			if now, err := s.press(true, SpeakCalled); err != ErrChanged || now.Listen || now.Speak != SpeakOff || now.Gate == v.Gate || f.gates != [2]bool{} {
+				t.Error(now, err)
+			}
+			_, _ = s.Leave()
+			synctest.Wait()
+		})
+	}
+}
+
+func TestACaptionIsJudgedByTheTimeItWasRead(t *testing.T) {
+	const order = "弱雞，離開會議"
+	for name, c := range map[string]struct {
+		read  func(*Service) time.Time
+		leave bool
+	}{
+		"read while joined and closed": {func(s *Service) time.Time {
+			at := time.Now()
+			advance(time.Second)
+			_, _ = s.press(true, SpeakOff)
+			return at
+		}, false},
+		"read while listening, delivered late": {func(s *Service) time.Time {
+			_, _ = s.press(true, SpeakOff)
+			at := time.Now()
+			advance(time.Second)
+			_, _ = s.press(false, SpeakOff)
+			advance(time.Minute)
+			return at
+		}, true},
+		"read between two times of listening": {func(s *Service) time.Time {
+			_, _ = s.press(true, SpeakOff)
+			_, _ = s.press(false, SpeakOff)
+			advance(6 * time.Second)
+			at := time.Now()
+			advance(time.Second)
+			_, _ = s.press(true, SpeakOff)
+			return at
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, f := setup(t)
+				start(t, s)
+				f.captions <- Caption{Who: "user", Text: order, At: c.read(s)}
+				synctest.Wait()
+				if v := s.Current(); (v.EndReason == "left_by_voice") != c.leave || (len(s.Captions(0)) == 1) != c.leave {
+					t.Error(v)
+				}
+				_, _ = s.Leave()
+				synctest.Wait()
+			})
+		})
+	}
+}
+
+func TestTheCallPassesOnWhenACaptionWasRead(t *testing.T) {
+	at := time.Now().Add(-time.Minute)
+	c := &engineCall{link: &voicecall.Link{Events: make(chan any, 1), Closed: make(chan struct{})}, captions: make(chan Caption, 1), done: make(chan error, 1)}
+	c.link.Events <- voicecall.Said{Who: "user", Text: "x", At: at}
+	go c.watch(make(chan struct{}))
+	if got := <-c.captions; !got.At.Equal(at) {
+		t.Error(got.At)
+	}
+	close(c.link.Closed)
+	<-c.done
+}
+
+func TestADiscardDuringTheChecksStopsThePreparation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := setup(t)
+		check := s.cfg.Eligible
+		s.cfg.Eligible = func(ctx context.Context, bot string) bool { time.Sleep(time.Second); return check(ctx, bot) }
+		done := make(chan bool)
+		go func() { ready, err := s.Prepare(context.Background(), "bot"); done <- ready || err != nil }()
+		advance(500 * time.Millisecond)
+		_ = s.Discard(t.Context(), "bot")
+		if <-done || f.prepared.Load() != 0 {
+			t.Error("the browser was started")
 		}
 	})
 }

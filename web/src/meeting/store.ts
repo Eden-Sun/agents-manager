@@ -221,10 +221,13 @@ export function minimizeMeetingSheet(): void {
   }
 }
 
-let preparing: Promise<void> = Promise.resolve()
+let preparing: Promise<unknown> = Promise.resolve()
+let prepareTurn = 0
 
 export function prepareMeetingBrowser(botId: string, open: boolean): void {
-  preparing = preparing.then(() => getMeetingApi().prepare(botId, open)).catch(() => undefined)
+  const turn = ++prepareTurn
+  const send = () => getMeetingApi().prepare(botId, open).catch(() => undefined)
+  preparing = open ? preparing.then(() => (turn === prepareTurn ? send() : undefined)) : Promise.all([preparing, send()])
 }
 
 export async function joinMeetingAction(botId: string, input: JoinMeetingInput): Promise<boolean> {
@@ -249,6 +252,8 @@ function canToggleGates(m: Meeting | null): m is Meeting {
   return Boolean(m && m.state === 'in_meeting' && m.ready && !m.alone_until && (m.participants === null || m.participants === 2))
 }
 
+const speakModes: MeetingSpeakMode[] = ['off', 'called', 'free']
+
 export async function setMeetingGates(nextListen: boolean, nextSpeak: MeetingSpeakMode): Promise<void> {
   const cur = useMeetingStore.getState()
   const m = cur.meeting
@@ -260,7 +265,9 @@ export async function setMeetingGates(nextListen: boolean, nextSpeak: MeetingSpe
   } catch (e) {
     const present = e instanceof ApiError ? normalizeMeeting((e.body as { meeting?: unknown } | undefined)?.meeting) : null
     if (present) applyServerMeeting(present)
-    useMeetingStore.setState({ pendingGate: null, statusError: errorOf(e, 'meeting_state') })
+    const error = errorOf(e, 'meeting_state')
+    const opens = (nextListen && !m.listen) || speakModes.indexOf(nextSpeak) > speakModes.indexOf(m.speak)
+    useMeetingStore.setState({ pendingGate: null, statusError: present && !opens ? null : error })
   }
 }
 

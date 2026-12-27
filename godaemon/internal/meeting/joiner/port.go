@@ -24,12 +24,12 @@ func (j *Joiner) Join(ctx context.Context, meetingID, link, password string) err
 	return nil
 }
 
-func (j *Joiner) SetGates(ctx context.Context, listen, speak bool) error {
+func (j *Joiner) SetGates(ctx context.Context, listen, speak bool, seen uint64) error {
 	s := j.current()
 	if s == nil {
 		return ErrEnded
 	}
-	return s.SetGates(ctx, listen, speak)
+	return s.SetGates(ctx, listen, speak, seen)
 }
 
 func (j *Joiner) Participants() <-chan State {

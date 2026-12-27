@@ -20,7 +20,7 @@ for(let k=0;k<d.length;k++){if(!this.q.length){this.go=false;break}d[k]=this.q[0
 registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
 
   let listen = 0, speak = 0, cap, play, dest, mix, asked = 0, last = performance.now(), expired = false;
-  let company = false, alone = null, back = null;
+  let company = false, alone = null, back = null, before = 0, closings = 0;
   const mine = [], pcs = [], heard = new WeakSet(), keep = [];
   const ctx = new AudioContext({ sampleRate: 24000, latencyHint: 'interactive' });
   const ready = (async () => {
@@ -119,8 +119,8 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     const n = new Set(buttons().flatMap(e => [e.getAttribute('aria-label') || '', e.textContent]).flatMap(s => [...s.matchAll(count)]).map(m => +m[1]));
     return n.size === 1 ? [...n][0] : -1;
   };
-  const gates = (l, s) => {
-    const ok = !l && !s || !expired && alone === null && people() === 2;
+  const gates = (l, s, seen) => {
+    const ok = !l && !s || !expired && alone === null && seen === closings && people() === 2;
     if (!ok) l = s = 0;
     if (l !== listen) { listen = l; cap && cap.port.postMessage(l) }
     if (s !== speak) { speak = s; play && play.port.postMessage(0) }
@@ -138,7 +138,8 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const check = () => {
     const n = people(), now = performance.now();
     if (expired) return n;
-    if (n !== 2 && (listen || speak)) { gates(0, 0); send('shut') }
+    if (n !== 2 && (before === 2 || listen || speak)) { closings++; gates(0, 0); send('shut:' + closings) }
+    before = n;
     if (n === 1) {
       if (alone === null) alone = now;
       back = null;

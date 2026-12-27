@@ -16,6 +16,7 @@ import {
   joinMeetingAction,
   minimizeMeetingSheet,
   openMeetingSetup,
+  prepareMeetingBrowser,
   resetMeetingStoreForTest,
   setMeetingGates,
   syncMeetingFromServer,
@@ -820,6 +821,44 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   await click(saveBtn)
   await settle()
   assert.deepEqual(savedChanges, [{ name: '小助手' }])
+})
+
+test('closing the form does not wait for the preparation, and a form closed at once prepares nothing', async () => {
+  const calls: boolean[] = []
+  let finish = () => {}
+  setMeetingApiForTest(
+    makeFakeApi({
+      prepare: (_id, open) => {
+        calls.push(open)
+        return open ? new Promise<void>((done) => (finish = done)) : Promise.resolve()
+      },
+    }),
+  )
+  prepareMeetingBrowser('b1', true)
+  await settle()
+  prepareMeetingBrowser('b1', false)
+  await settle()
+  assert.deepEqual(calls, [true, false])
+  prepareMeetingBrowser('b1', true)
+  prepareMeetingBrowser('b1', false)
+  finish()
+  await settle()
+  assert.deepEqual(calls, [true, false, false])
+})
+
+test('two quick closings show no error', async () => {
+  const now: Meeting = { id: 'm-two', bot_id: 'b1', state: 'in_meeting', ready: true, participants: 2, listen: true, speak: 'free', gate: 1, joined_at: null, alone_until: null }
+  setMeetingApiForTest(
+    makeFakeApi({
+      setGates: async () => {
+        throw new ApiError(409, { error: 'meeting_changed', meeting: { ...now, listen: false, speak: 'off', gate: 3 } }, '409')
+      },
+    }),
+  )
+  handleMeetingFrame({ type: 'meeting', data: now })
+  await setMeetingGates(true, 'off')
+  const s = useMeetingStore.getState()
+  assert.deepEqual([s.meeting?.listen, s.meeting?.speak, s.statusError], [false, 'off', null])
 })
 
 test('the join form prepares a browser and gives it back only when it closes without joining', async () => {

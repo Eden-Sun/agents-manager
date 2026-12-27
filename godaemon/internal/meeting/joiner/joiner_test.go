@@ -20,7 +20,7 @@ func TestAToneTravelsInEachDirectionAndOnlyThroughAnOpenGate(t *testing.T) {
 	v := talk(t, s)
 	v.freq.Store(660)
 	r.say(440)
-	if st := s.State(); st != (State{Participants: 2}) {
+	if st := s.State(); uncounted(st) != (State{Participants: 2}) {
 		t.Fatalf("on entry: %+v", st)
 	}
 	time.Sleep(time.Second)
@@ -115,7 +115,7 @@ func TestAWrongNumberOfParticipantsClosesTheGatesAndLeaves(t *testing.T) {
 				gates(t, s, true, true)
 				r.send("meet", c.message)
 				t.Log("gates closed after", shutWithin(t, s, c.shut))
-				if err := s.SetGates(context.Background(), true, false); !errors.Is(err, ErrNotReady) && !errors.Is(err, ErrEnded) {
+				if err := s.SetGates(context.Background(), true, false, s.State().Closings); !errors.Is(err, ErrNotReady) && !errors.Is(err, ErrEnded) {
 					t.Errorf("a gate opened again: %v", err)
 				}
 				ended(t, s, 15*time.Second, c.reason)
@@ -135,7 +135,7 @@ func TestAShortWrongCountKeepsTheMeetingWithClosedGates(t *testing.T) {
 	shutWithin(t, s, time.Second)
 	r.send("meet", map[string]any{"people": 2})
 	time.Sleep(3 * time.Second)
-	if st := s.State(); st != (State{Participants: 2}) || s.Reason() != "" {
+	if st := s.State(); uncounted(st) != (State{Participants: 2}) || s.Reason() != "" {
 		t.Fatalf("%+v %q", st, s.Reason())
 	}
 	gates(t, s, true, false)
@@ -436,10 +436,10 @@ func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 		for limit := time.After(2 * time.Second); ; {
 			select {
 			case got := <-j.Participants():
-				if got == want && j.State() == want {
+				if uncounted(got) == want && uncounted(j.State()) == want {
 					return
 				}
-				if want.Participants != 3 || got != (State{Participants: 2}) {
+				if want.Participants != 3 || uncounted(got) != (State{Participants: 2}) {
 					t.Fatalf("%+v and %+v, want %+v", got, j.State(), want)
 				}
 			case <-limit:
@@ -448,7 +448,7 @@ func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 		}
 	}
 	next(State{Participants: 2})
-	if err := j.SetGates(ctx, true, true); err != nil {
+	if err := j.SetGates(ctx, true, true, j.State().Closings); err != nil {
 		t.Fatal(err)
 	}
 	next(State{Participants: 2, Listen: true, Speak: true})
@@ -457,7 +457,7 @@ func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 	r.send("meet", map[string]any{"people": 2})
 	next(State{Participants: 2})
 	time.Sleep(2500 * time.Millisecond)
-	if s := j.State(); s != (State{Participants: 2}) {
+	if s := j.State(); uncounted(s) != (State{Participants: 2}) {
 		t.Fatalf("after a short miscount: %+v", s)
 	}
 	if j.Leave(ctx, "m2") == nil {

@@ -66,6 +66,30 @@ func TestTheBackgroundHangUpKnowsItsLimits(t *testing.T) {
 			t.Error("another call was hung up", b.sent())
 		}
 	})
+	t.Run("a second refused call does not forget that check", func(t *testing.T) {
+		s, b := stuckCall(t)
+		b.set(func(b *fakeBots) { b.line = "" })
+		n := len(b.sent())
+		time.Sleep(60 * time.Millisecond)
+		b.set(func(b *fakeBots) { b.line, b.noHangUp = "✔ Call · listening", false })
+		s.doubt(Owner{BotID: "b1", RunID: "r1"})
+		s.settleLater()
+		time.Sleep(200 * time.Millisecond)
+		if len(b.sent()) != n || !b.shown() {
+			t.Error("another call was hung up", b.sent())
+		}
+	})
+	t.Run("one retry at a time", func(t *testing.T) {
+		s, b := stuckCall(t)
+		for range 5 {
+			s.settleLater()
+		}
+		n := presses(b)
+		time.Sleep(200 * time.Millisecond)
+		if more := presses(b) - n; more < 2 || more > 6 {
+			t.Error(more, "presses")
+		}
+	})
 	t.Run("two checks without a call", func(t *testing.T) {
 		s, b := stuckCall(t)
 		b.set(func(b *fakeBots) { b.line = "" })

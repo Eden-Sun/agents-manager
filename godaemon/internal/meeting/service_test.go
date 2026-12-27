@@ -81,7 +81,8 @@ type fake struct {
 	leaves, bad      atomic.Int32
 	gates            [2]bool
 	alone            time.Time
-	reading          atomic.Pointer[func()]
+	reading, setting atomic.Pointer[func()]
+	closings         atomic.Uint64
 	left             string
 	onLeave          func()
 	events           []string
@@ -120,13 +121,22 @@ func (f *fake) Join(ctx context.Context, _, _, _ string) error {
 	}
 	return f.joinErr
 }
-func (f *fake) SetGates(_ context.Context, l, s bool) error { f.gates = [2]bool{l, s}; return nil }
-func (f *fake) Participants() <-chan PageState              { return f.changes }
+func (f *fake) SetGates(_ context.Context, l, s bool, seen uint64) error {
+	if fn := f.setting.Swap(nil); fn != nil {
+		(*fn)()
+	}
+	if (l || s) && seen != f.closings.Load() {
+		return ErrState
+	}
+	f.gates = [2]bool{l, s}
+	return nil
+}
+func (f *fake) Participants() <-chan PageState { return f.changes }
 func (f *fake) State() PageState {
 	if fn := f.reading.Swap(nil); fn != nil {
 		(*fn)()
 	}
-	return PageState{Participants: int(f.count.Load()), Listen: f.gates[0], Speak: f.gates[1], AloneUntil: f.alone}
+	return PageState{Participants: int(f.count.Load()), Listen: f.gates[0], Speak: f.gates[1], AloneUntil: f.alone, Closings: f.closings.Load()}
 }
 func (f *fake) update(n int) {
 	f.count.Store(int32(n))

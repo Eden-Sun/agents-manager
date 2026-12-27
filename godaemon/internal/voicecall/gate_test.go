@@ -129,3 +129,19 @@ func TestAMeetingThatIsEndedStopsItsCall(t *testing.T) {
 		t.Error(end)
 	}
 }
+
+func TestACaptionCarriesTheTimeItWasRead(t *testing.T) {
+	r := talkCall(t, "", 0, MeetingCall{})
+	began := time.Now()
+	r.b.set(func(b *fakeBots) { b.page = name })
+	time.Sleep(100 * time.Millisecond)
+	late := time.Now()
+	for e := range r.l.Events {
+		if said, ok := e.(Said); ok {
+			if said.At.Before(began.Add(-50*time.Millisecond)) || said.At.After(late.Add(-20*time.Millisecond)) {
+				t.Error(said.At.Sub(began))
+			}
+			return
+		}
+	}
+}

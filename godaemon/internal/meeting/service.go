@@ -93,7 +93,8 @@ type session struct {
 	captions []Caption
 	epoch    uint64
 	call     Call
-	heardTo  time.Time
+	heard    []heard
+	closings uint64
 	voice    *voice
 	gateMu   sync.Mutex
 	names    nameMatcher
@@ -158,6 +159,13 @@ func (s *Service) begin(bot string) *session {
 }
 
 func (s *Service) Prepare(ctx context.Context, bot string) (bool, error) {
+	s.mu.Lock()
+	if s.warming == nil {
+		s.warming = &warming{}
+		s.warming.ctx, s.warming.cancel = context.WithCancel(context.Background())
+	}
+	warm := s.warming.ctx
+	s.mu.Unlock()
 	if !s.cfg.Entry(ctx, bot) {
 		return false, ErrNotEntry
 	}
@@ -165,16 +173,12 @@ func (s *Service) Prepare(ctx context.Context, bot string) (bool, error) {
 		return false, ErrUnsupported
 	}
 	s.mu.Lock()
-	if err := s.unavailable(); err != nil {
-		s.mu.Unlock()
+	err := s.unavailable()
+	s.mu.Unlock()
+	if err != nil || warm.Err() != nil {
 		return false, err
 	}
-	if s.warming == nil {
-		s.warming = &warming{}
-		s.warming.ctx, s.warming.cancel = context.WithCancel(context.Background())
-	}
-	ctx, cancel := context.WithTimeout(s.warming.ctx, prepareLimit)
-	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(warm, prepareLimit)
 	defer cancel()
 	if err := s.cfg.Joiner.Prepare(ctx); err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
