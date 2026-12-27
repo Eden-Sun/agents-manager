@@ -59,7 +59,6 @@ interface ChipItem {
   working: boolean
   title: string
   cache: CacheState | null
-  codexPrimary?: boolean
   codexUsage: number | null
   codexUsageTitle: string | null
   keepWarmReplied: boolean
@@ -104,8 +103,11 @@ function Chip({ it, dnd, lamp }: { it: ChipItem; dnd?: PinnedDnd; lamp?: boolean
   const shifted = dragging && drag.shifted.includes(it.id)
   const mark = dragging && drag.before !== undefined ? (drag.after === it.id ? ' drop-after' : drag.after == null && drag.before === it.id ? ' drop-before' : '') : ''
   const cache = it.cache && it.cache.level !== 'cold' ? it.cache : null
-  const fill = it.codexPrimary ? ({ '--cache-fill': `${((it.codexUsage ?? 0) * 100).toFixed(1)}%` } as CSSProperties) : cache ? ({ '--cache-fill': `${(cache.frac * 100).toFixed(1)}%` } as CSSProperties) : undefined
-  const cacheCls = it.codexPrimary ? ' cache-codex' : cache ? ` cache-${cache.level}` : ''
+  const pct = (n: number) => `${(n * 100).toFixed(1)}%`
+  const fill = cache || it.codexUsage !== null
+    ? ({ ...(cache ? { '--cache-fill': pct(cache.frac) } : null), ...(it.codexUsage !== null ? { '--ctx-fill': pct(it.codexUsage) } : null) } as CSSProperties)
+    : undefined
+  const cacheCls = `${cache ? ` cache-${cache.level}` : ''}${it.codexUsage !== null ? ' ctx-use' : ''}`
   return (
     <button
       type="button"
@@ -277,7 +279,6 @@ export function UnreadChip() {
             ? apiChipCache(getApiBotCache(b.id), now, working)
             : b.kind === 'openai-api' ? null : chipCache(runs[b.id], now, working, isMuseApiCache(b.kind, b.model))
           : null,
-        codexPrimary: pinned && b.kind === 'codex',
         codexUsage,
         codexUsageTitle,
         noWarm: pinned && runs[b.id]?.keep_warm_skip === true,

@@ -101,3 +101,15 @@
     animation: none;
   }
 }
+
+@media (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .update-all-x {
+    position: relative;
+  }
+
+  .update-all-x::before {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+}

@@ -225,7 +225,7 @@ func TestANewPromptClearsSkipButTheKeepWarmPromptDoesNot(t *testing.T) {
 	}
 }
 
-func TestSkipRouteOnlyAcceptsAPrimaryClaude(t *testing.T) {
+func TestSkipRouteOnlyAcceptsAPrimaryClaudeOrCodex(t *testing.T) {
 	e := newEnv(t)
 	bot, _ := e.bot("b", "claude", "idle")
 	for _, skip := range []bool{true, false} {
@@ -234,9 +234,18 @@ func TestSkipRouteOnlyAcceptsAPrimaryClaude(t *testing.T) {
 			t.Fatal(skip, got, err)
 		}
 	}
+	codex, _ := e.bot("codex", "codex", "idle")
+	if got, err := e.s.SkipRoute(e.ctx, codex.ID, true); err != nil || !got || !e.skipped(codex) {
+		t.Fatal(got, err)
+	}
+	worker, _ := e.bot("worker", "codex", "idle")
+	e.exec("UPDATE bots SET is_primary = 0 WHERE id = ?", worker.ID)
 	agy, _ := e.bot("agy", "agy", "idle")
 	var lc *ports.LcError
 	if _, err := e.s.SkipRoute(e.ctx, agy.ID, true); !errors.As(err, &lc) || lc.Kind != ports.LcBadValue || lc.Body["error"] != "not_primary" {
+		t.Fatal(err)
+	}
+	if _, err := e.s.SkipRoute(e.ctx, worker.ID, true); !errors.As(err, &lc) || lc.Body["error"] != "not_primary" {
 		t.Fatal(err)
 	}
 	if _, err := e.s.SkipRoute(e.ctx, "nope", true); !errors.As(err, &lc) || lc.Kind != ports.LcNotFound {

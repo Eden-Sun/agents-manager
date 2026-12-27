@@ -77,9 +77,9 @@ test('已存的政策：卡片顯示存的值，「還原」回到存的值', as
   assert.equal(pill(card('專家'), '開').getAttribute('aria-checked'), 'true', '還原回存的值')
 })
 
-test('保溫只影響 claude 的說明只在「角色設定」說明講一次，卡片上不重複', async () => {
+test('非主力 codex 不保溫的說明只在「角色設定」說明講一次，卡片上不重複', async () => {
   await setupEditor(expert())
-  assert.match(document.querySelector('.role-policy-editor .hint')?.textContent ?? '', /codex 永快取不需保溫/)
+  assert.match(document.querySelector('.role-policy-editor .hint')?.textContent ?? '', /非主力的 codex 不保溫/)
   assert.doesNotMatch(card('執行者').textContent ?? '', /codex/)
   assert.doesNotMatch(card('管理者').textContent ?? '', /codex/)
 })

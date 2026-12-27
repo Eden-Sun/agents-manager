@@ -311,3 +311,15 @@ func TestALocalCodexRunReadsItsOwnRolloutAndTheTotalsSyncOnce(t *testing.T) {
 		t.Fatalf("沒有新行、不重複同步：%v %v", changed, totals)
 	}
 }
+
+func TestACompactionReadingLeavesNoWarmCacheAndNoContextSize(t *testing.T) {
+	ttl := int64(3600)
+	got := FromCodexUsage(CodexUsage{Input: 0, Window: 400_000, AtMs: 1_000_000}, &ttl, 1_001_000)
+	if got["warm"] != false || got["context_used_tokens"] != nil || got["context_used_pct"] != nil || got["recache_tokens_if_cold"] != nil || got["context_size"] != int64(400_000) {
+		t.Fatal(got)
+	}
+	got = FromCodexUsage(CodexUsage{Input: 30_000, Window: 400_000, AtMs: 1_000_000}, &ttl, 1_001_000)
+	if got["warm"] != true || got["context_used_tokens"] != int64(30_000) || got["recache_tokens_if_cold"] != int64(30_000) {
+		t.Fatal(got)
+	}
+}

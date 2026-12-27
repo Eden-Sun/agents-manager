@@ -31,6 +31,7 @@ import { STEER_UNKNOWN_NOTICE, UNKNOWN_SENT_NOTICE } from './deliveryUnknown'
 import { create } from 'zustand'
 import { markUserNav } from './userNav'
 import * as api from '../api'
+import { isAbortError, RequestTimeoutError } from '../api/transport'
 import { runPreloginUpdate } from '../lib/preloginUpdate'
 import { retireApiSession } from '../api/apiBotSession'
 import { handleMeetingFrame, syncMeetingFromServer } from '../meeting/store'
@@ -429,6 +430,7 @@ export interface StoreState {
   messages: Record<string, Message[]>
   loadedBots: Record<string, boolean>
   messageLoadFailed: Record<string, true>
+  messagesStale: Record<string, true>
   moreMessages: Record<string, boolean>
   messageCapFloors: CapFloors
   loadingMore: Record<string, boolean>
@@ -473,6 +475,7 @@ export interface StoreState {
   requestOpenBotSheet: (projectId: string) => void
   clearOpenBotSheet: () => void
   loadMessages: (botId: string) => Promise<void>
+  retryStaleMessages: () => Promise<void>
   loadEarlierMessages: (botId: string) => Promise<void>
   markBotRead: (botId: string) => void
   markCurrentRead: () => void
@@ -673,6 +676,7 @@ function reasonText(e: ApiError): string {
   if (byCode) return tr(byCode)
   const human = e.body.message
   if (typeof e.body.reason === 'string' && typeof human === 'string' && human.trim()) return human.trim()
+  if (/^(GET|POST|PUT|PATCH|DELETE)\s+\/\S+/.test(e.message)) return t('伺服器錯誤')
   return e.message
 }
 
@@ -713,6 +717,7 @@ function outcomeKnown(e: unknown): boolean {
 }
 
 function errText(e: unknown): string {
+  if (e instanceof RequestTimeoutError) return t('連線逾時，請再試一次')
   const net = networkErrText(e)
   if (net) return net
   if (e instanceof ApiError) {
@@ -774,6 +779,8 @@ let identityPrefsAsked = false
 let identityPrefsEpoch = 0
 let identityPrefsLoadSeq = 0
 let lastRefreshError: string | null = null
+let lastMsgLoadNoticeId = -1
+const loadingMessagesGen = new Map<string, number>()
 const unsentReads = new Map<string, ReadMark>()
 
 function sendReadMark(botId: string, mark: ReadMark) {
@@ -905,6 +912,7 @@ export const useStore = create<StoreState>((set, get) => {
   messages: {},
   loadedBots: {},
   messageLoadFailed: {},
+  messagesStale: {},
   moreMessages: {},
   messageCapFloors: {},
   loadingMore: {},
@@ -1250,6 +1258,7 @@ export const useStore = create<StoreState>((set, get) => {
     if (get().messageLoadFailed[botId]) set((s) => ({ messageLoadFailed: withoutKey(s.messageLoadFailed, botId) }))
     advanceMessagePageGeneration('bot', botId)
     const generation = messagePageGeneration('bot', botId)
+    loadingMessagesGen.set(botId, generation)
     try {
       const s0 = get()
       const heldMessages = new Set((s0.messages[botId] ?? []).map((m) => m.id))
@@ -1276,6 +1285,7 @@ export const useStore = create<StoreState>((set, get) => {
           turns: { ...s.turns, [botId]: turns },
           loadedBots: { ...s.loadedBots, [botId]: true },
           messageLoadFailed: withoutKey(s.messageLoadFailed, botId),
+          messagesStale: withoutKey(s.messagesStale, botId),
           moreMessages: { ...s.moreMessages, [botId]: page.has_more },
           messageCapFloors: clearFloor(s.messageCapFloors, botId),
         }
@@ -1283,9 +1293,36 @@ export const useStore = create<StoreState>((set, get) => {
       get().recountBot(botId)
     } catch (e) {
       if (generation !== messagePageGeneration('bot', botId)) return
-      if (!get().loadedBots[botId]) set((s) => ({ messageLoadFailed: { ...s.messageLoadFailed, [botId]: true } }))
-      get().notify('error', t('載入訊息失敗：{reason}', { reason: errText(e) }))
+      console.warn('[loadMessages]', botId, e instanceof Error ? e.message : String(e))
+      const hasContent = Boolean(get().loadedBots[botId])
+      if (!hasContent) set((s) => ({ messageLoadFailed: { ...s.messageLoadFailed, [botId]: true } }))
+      if (e instanceof ApiError) {
+        if (!get().notices.some((n) => n.id === lastMsgLoadNoticeId)) {
+          lastMsgLoadNoticeId = get().notify('error', t('載入訊息失敗：{reason}', { reason: errText(e) }))
+        }
+      } else if (hasContent) {
+        set((s) => ({ messagesStale: { ...s.messagesStale, [botId]: true } }))
+      }
+    } finally {
+      if (loadingMessagesGen.get(botId) === generation) loadingMessagesGen.delete(botId)
     }
+  },
+
+  async retryStaleMessages() {
+    const s = get()
+    const ids = Object.keys(s.messagesStale).filter((id) => !loadingMessagesGen.has(id))
+    if (ids.length === 0) return
+    const selected = s.selectedBotId
+    const queue = selected && ids.includes(selected) ? [selected, ...ids.filter((id) => id !== selected)] : ids
+    const worker = async () => {
+      for (;;) {
+        const botId = queue.shift()
+        if (botId === undefined) return
+        if (loadingMessagesGen.has(botId)) continue
+        await get().loadMessages(botId)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(CONVERSATION_RELOAD_WIDTH, queue.length) }, worker))
   },
 
   async loadEarlierMessages(botId) {
@@ -1315,7 +1352,13 @@ export const useStore = create<StoreState>((set, get) => {
     }
     if (lost === undefined) return
     const recovered = await recoverLostCursor(`bot:${botId}`, lost, () => get().loadMessages(botId), () => get().loadEarlierMessages(botId))
-    if (!recovered) get().notify('error', t('載入更早的訊息失敗：{reason}', { reason: errText(lost) }))
+    if (!recovered) {
+      console.warn('[loadEarlierMessages]', botId, lost instanceof Error ? lost.message : String(lost))
+      get().notify(
+        'error',
+        lost instanceof RequestTimeoutError ? t('載入訊息逾時，請再試一次') : t('載入更早的訊息失敗：{reason}', { reason: errText(lost) }),
+      )
+    }
   },
 
   markBotRead: (botId) => {
@@ -2809,8 +2852,14 @@ useStore.subscribe((s) => {
 })
 
 function reportStateRefreshError(set: SetFn, get: GetFn, e: unknown) {
-  const text = t('同步狀態失敗：{reason}', { reason: errText(e) })
+  if (isAbortError(e)) return
+  console.warn('[refreshState]', e instanceof Error ? e.message : String(e))
+  const text = e instanceof RequestTimeoutError ? t('同步狀態逾時，請再試一次') : t('同步狀態失敗：{reason}', { reason: errText(e) })
   set({ stateStale: true })
+  if (!(e instanceof ApiError) && get().ready) {
+    lastRefreshError = text
+    return
+  }
   if (lastRefreshError === text) return
   lastRefreshError = text
   get().notify('error', text)
@@ -2927,6 +2976,9 @@ export function resetStoreForTest(): void {
   noticeDeadlines.clear()
   noticeRemaining.clear()
   noticesHeld = false
+  lastRefreshError = null
+  lastMsgLoadNoticeId = -1
+  loadingMessagesGen.clear()
   for (const slot of liveThrottle.values()) clearTimeout(slot.timer)
   liveThrottle.clear()
   knownBotIds = new Set()

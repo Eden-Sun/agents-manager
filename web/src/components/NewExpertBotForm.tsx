@@ -444,7 +444,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
             <span className="expert-runtime-vals">
               context: {rolePolicy.context_tokens ? formatContext(rolePolicy.context_tokens) : t('跟預設')}
               {' · '}
-              {kind === 'codex' ? t('永快取') : (
+              {kind === 'codex' ? t('到期前壓縮一次') : (
                 rolePolicy.keep_warm === true ? t('保溫開') : rolePolicy.keep_warm === false ? t('保溫關') : t('保溫跟預設')
               )}
             </span>

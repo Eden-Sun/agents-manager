@@ -17,18 +17,15 @@ func done(at string) *LastTurn {
 	return &LastTurn{Status: "completed", CompletedAt: sp(at)}
 }
 
-func TestTTLIsAnHourForClaudeAndAgyAndNoneForCodexAndGrok(t *testing.T) {
+func TestTTLIsAnHourForClaudeAgyAndCodexAndNoneForGrok(t *testing.T) {
 	if v, ok := TTLSecs("claude"); !ok || v != 3600 {
 		t.Fatalf("claude ttl = %d,%v", v, ok)
 	}
 	if v, ok := TTLSecs("agy"); !ok || v != 3600 {
 		t.Fatalf("agy ttl = %d,%v", v, ok)
 	}
-	if _, ok := TTLSecs("codex"); ok {
-		t.Fatal("codex 的 cache 不會因閒置冷掉，不該有 TTL")
-	}
-	if !NeverCools("codex") || NeverCools("claude") || NeverCools("grok") {
-		t.Fatal("never_cools 只有 codex")
+	if v, ok := TTLSecs("codex"); !ok || v != 3600 {
+		t.Fatalf("codex ttl = %d,%v", v, ok)
 	}
 	if _, ok := TTLSecs("grok"); ok {
 		t.Fatal("grok 不該有 TTL")
@@ -48,7 +45,7 @@ func TestClaudeAPIHasPerBotTTLAndTracksActivity(t *testing.T) {
 	check("3600", "claude-api", ip(3600), 3600, true)
 	check("不認得的值回預設", "claude-api", ip(999), 300, true)
 	check("其他 kind 不受 bot 設定影響", "claude", ip(300), 3600, true)
-	check("codex 沒有 TTL", "codex", ip(3600), 0, false)
+	check("codex 固定一小時", "codex", ip(300), 3600, true)
 	if _, ok := TTLSecs("claude-api"); ok {
 		t.Fatal("claude-api 的 TTL 要由回合決定，不走 TTLSecs")
 	}

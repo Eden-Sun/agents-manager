@@ -39,14 +39,24 @@ func TestWarmIdleChildrenComeFirstLongestRemainingFirst(t *testing.T) {
 	}
 }
 
-func TestAnIdleCodexChildNeverCoolsAndComesFirst(t *testing.T) {
-	codex := k("p-codex", "idle", nil, i64(9000))
-	codex.NeverCools = true
-	text := Render([]Kid{k("p-warm50", "idle", i64(3000), i64(600)), codex})
-	if got := order(text); !reflect.DeepEqual(got, []string{"p-codex", "p-warm50"}) {
+func TestCodexChildrenCountDownAndSortLikeClaude(t *testing.T) {
+	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	kid := func(name, kind string, idleMin int) Kid {
+		at := now.Add(-time.Duration(idleMin) * time.Minute).Format("2006-01-02T15:04:05.000Z")
+		return NewKid(name, kind, &RunView{ID: name, AgentStatus: "idle"}, &cacheclock.LastTurn{Status: "completed", CompletedAt: &at}, nil, now)
+	}
+	compactedAt := now.Add(-5 * time.Minute).Format("2006-01-02T15:04:05.000Z")
+	compacted := NewKid("p-compacted", "codex", &RunView{ID: "x", AgentStatus: "idle"}, &cacheclock.LastTurn{Status: "completed", CompletedAt: &compactedAt, CompactedAt: &compactedAt}, nil, now)
+	text := Render([]Kid{compacted, kid("p-codex-cold", "codex", 90), kid("p-codex-20", "codex", 40), kid("p-claude-50", "claude", 10), kid("p-codex-55", "codex", 5)})
+	if got := order(text); !reflect.DeepEqual(got, []string{"p-codex-55", "p-claude-50", "p-codex-20", "p-compacted", "p-codex-cold"}) {
 		t.Fatal(got)
 	}
-	if !strings.Contains(text, "p-codex  idle  cache 熱（codex 不會冷）") {
+	for _, line := range []string{"claude、codex 約 60 分", "p-codex-20  idle  cache 熱，還剩約 20 分", "p-codex-cold  idle  cache 已冷（閒置 90 分）", "p-compacted  idle  cache 已冷（閒置 5 分）"} {
+		if !strings.Contains(text, line) {
+			t.Fatal(line, text)
+		}
+	}
+	if strings.Contains(text, "不會冷") {
 		t.Fatal(text)
 	}
 }
@@ -70,7 +80,7 @@ func TestAChildIsWarmForAnHourAfterItsLastTurn(t *testing.T) {
 		t.Fatalf("%+v", g)
 	}
 	x := NewKid("x", "codex", run, turn, nil, now)
-	if x.WarmSecs != nil || x.IdleSecs == nil || *x.IdleSecs != 1200 || !x.NeverCools {
+	if x.WarmSecs == nil || *x.WarmSecs != 2400 || x.IdleSecs == nil || *x.IdleSecs != 1200 {
 		t.Fatalf("%+v", x)
 	}
 }

@@ -268,10 +268,22 @@ button:disabled {
   transition: opacity 0s linear 400ms, transform 0s linear 400ms;
 }
 
-.icon-tip[data-tip]:hover::after,
+@media (hover: hover) and (pointer: fine) {
+  .icon-tip[data-tip]:hover::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
 .icon-tip[data-tip]:focus-visible::after {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+
+@media (pointer: coarse) {
+  .icon-tip[data-tip]:hover::after {
+    opacity: 0;
+  }
 }
 
 .bot-actions .icon-tip[data-tip]::after {
@@ -2284,6 +2296,18 @@ button.pane-toggle:hover:not(:disabled) {
 .notice button:hover {
   color: var(--text);
   background: var(--bg-hover);
+}
+
+@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .notice > button:not(.notice-action) {
+    position: relative;
+  }
+
+  .notice > button:not(.notice-action)::before {
+    content: '';
+    position: absolute;
+    inset: -9px;
+  }
 }
 
 @keyframes notice-in {

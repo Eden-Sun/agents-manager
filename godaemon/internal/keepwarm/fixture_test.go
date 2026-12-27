@@ -71,6 +71,17 @@ func (f *fakeNotes) AppendSystemMessageIdempotent(_ context.Context, _ ports.Bot
 	return nil
 }
 
+type fakeQuota struct {
+	usedUp bool
+	err    error
+	asked  []string
+}
+
+func (f *fakeQuota) QuotaUsedUp(_ context.Context, bot db.Bot, _ db.Run) (bool, error) {
+	f.asked = append(f.asked, bot.ID)
+	return f.usedUp, f.err
+}
+
 type env struct {
 	t       *testing.T
 	ctx     context.Context
@@ -81,6 +92,7 @@ type env struct {
 	turns   *fakeTurns
 	notes   *fakeNotes
 	events  *portstest.FakeEventSink
+	quota   *fakeQuota
 	s       *Service
 }
 
@@ -92,14 +104,14 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	e := &env{t: t, ctx: context.Background(), conn: conn, turns: &fakeTurns{}, notes: &fakeNotes{keys: map[string]bool{}}}
+	e := &env{t: t, ctx: context.Background(), conn: conn, turns: &fakeTurns{}, notes: &fakeNotes{keys: map[string]bool{}}, quota: &fakeQuota{}}
 	e.clock = portstest.NewFakeClock(ports.UnixMillis(epoch.UnixMilli()))
 	e.windows = NewWindows(e.clock)
 	e.ledger = cacheclock.New(e.windows, e.clock)
 	e.events = portstest.NewFakeEventSink(&portstest.CallLog{})
 	e.s = New(Deps{
 		DB: portstest.NewFakeDBContext(conn), Turns: e.turns, Messages: e.notes, Events: e.events, Clock: e.clock,
-		Windows: e.windows, Ledger: e.ledger,
+		Windows: e.windows, Ledger: e.ledger, Quota: e.quota,
 	})
 	return e
 }

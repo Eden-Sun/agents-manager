@@ -157,7 +157,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
       if (!card || !(e.target instanceof Node)) return
       if (card.contains(e.target)) return
       const el = e.target instanceof Element ? e.target : e.target.parentElement
-      if (el?.closest('.confirm-backdrop, .modal-backdrop, .notices')) return
+      if (el?.closest('.confirm-backdrop, .modal-backdrop, .notices, [data-screenshot-overlay]')) return
       escRef.current()
     }
     document.addEventListener('pointerdown', onDown, true)
@@ -455,7 +455,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
               idPrefix={`bot-ov-${botId}`}
               value={overrideValue}
               inheritLabel={t('跟角色')}
-              codexNote={bot.kind === 'codex'}
+              codexNote={bot.kind === 'codex' && !bot.primary}
               disabled={saving}
               onChange={(next) => setOverrideDraft(next)}
             />

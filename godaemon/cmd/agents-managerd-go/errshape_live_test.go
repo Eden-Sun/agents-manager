@@ -74,3 +74,22 @@ func TestLiveMalformedBodiesGetRustRejections(t *testing.T) {
 		}
 	}
 }
+
+func TestOldReadAloudClientsGetNotFound(t *testing.T) {
+	h := liveRejectHandler(t)
+	for method, path := range map[string]string{
+		http.MethodPost: "/api/messages/old-message/speech",
+		http.MethodGet:  "/api/voice-output/settings",
+		http.MethodPut:  "/api/voice-output/settings",
+	} {
+		r := httptest.NewRequest(method, path, nil)
+		r.Host = "127.0.0.1:45678"
+		r.RemoteAddr = "127.0.0.1:43210"
+		r.Header.Set("X-AM-Token", "fake-user")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+	}
+}

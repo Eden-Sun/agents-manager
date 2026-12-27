@@ -42,7 +42,6 @@ import { sendNowButton } from '../store/sendNowCopy'
 import { canSteerSupplement, phoneSteerVisible, supplementSendsNow } from '../lib/supplementSteer'
 import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
-import { useVoiceConversation } from './useVoiceConversation'
 import { VoiceCallButton } from './VoiceCallButton'
 import { MeetingButton } from '../meeting/MeetingAction'
 import { PhoneComposerCard } from './PhoneComposerCard'
@@ -50,7 +49,6 @@ import { BigButtonSlot } from './BigButtonSlot'
 import { usePhoneComposer } from '../hooks/usePhoneComposer'
 import { useCostHint } from '../hooks/useCostHint'
 import { VoiceCallBarSlot } from './VoiceCallBarSlot'
-import { SpeakButton } from './SpeakButton'
 import { SentViaTag } from './SentViaTag'
 import { startingSend, startingSendLabel, startingSends, type StartingSend } from '../store/startingSend'
 import { ATTACHMENT_FAILED_NOTICE, composerPlaceholder, sendButtonLabel, sendButtonTitle } from '../lib/composerLabels'
@@ -371,7 +369,6 @@ const PlainBubble = memo(function PlainBubble({
               {folded ? null : (
                 <>
                   <MessageLedgerBar msg={msg} part="actions" />
-                  {fallback ? null : <SpeakButton messageId={msg.id} />}
                   {translation.button ? (
                     <span className="msg-footer-tr">
                       {translation.button}
@@ -922,7 +919,6 @@ function Composer({
   const ref = inputRef
   const noteSend = useRefocusAfterSend(sending, ref, phone)
   const voice = useVoiceInput({ botId, draftKey, inputRef: ref, disabled: sending, phone })
-  const talk = useVoiceConversation({ botId, disabled: sending || state.disabled })
   const inFlight = Boolean(state.inFlightTurnId)
   const costHint = useCostHint(botId).text !== null
   const card = usePhoneComposer({
@@ -931,7 +927,7 @@ function Composer({
     oneRow: phone && !portrait,
     content: text !== '' || files.items.length > 0,
     busy: sending || voice.phase !== 'idle',
-    signature: `${lang}:${botKind}:${inFlight}:${talk.button !== null}:${costHint}`,
+    signature: `${lang}:${botKind}:${inFlight}:${costHint}`,
   })
   const setSending = (v: boolean) => {
     if (v) {
@@ -1220,7 +1216,6 @@ function Composer({
       <AttachTray items={files.items} onRemove={files.remove} onRetry={files.retry} disabled={sending} />
       <DraftTooLargeNote draftKey={draftKey} />
       {voice.bar}
-      {talk.bar}
       <ReplyQuoteCard botId={botId} />
     </>
   )
@@ -1297,7 +1292,6 @@ function Composer({
             <>
               {interruptButton}
               {phoneSteerVisible(inFlight, Boolean(pending.trim()), files.items.length > 0, isClaude, steerable) ? steerButton : null}
-              {talk.button}
               {portrait ? null : noticeBell}
               {inFlight ? null : <ComposerCostHint botId={botId} chip short />}
             </>
@@ -1318,7 +1312,7 @@ function Composer({
               sending={sending}
               retrying={retrying}
               voiceBusy={voice.phase !== 'idle'}
-              phoneBlocked={voice.transcribingAny || talk.active}
+              phoneBlocked={voice.transcribingAny}
               note={card.sentNote}
               onSend={submit}
             />
@@ -1327,7 +1321,6 @@ function Composer({
       ) : (
         <div className="composer-box">
           {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
-          {talk.button}
           {field}
           <MeetingButton botId={botId} />
           <VoiceCallButton botId={botId} />

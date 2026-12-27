@@ -118,7 +118,7 @@ func refusedAnswerScreen(screen string) *AnswerRefusal {
 			return refuse("trust", "畫面是信任目錄確認，代答不開放，請使用者在終端決定")
 		case agyscreen.Permission:
 			return refuse("permission", "畫面是工具權限確認，代答不開放，請使用者在終端核准")
-		case agyscreen.ColorScheme, agyscreen.Terms, agyscreen.SettingsError:
+		case agyscreen.ColorScheme, agyscreen.Terms, agyscreen.SettingsError, agyscreen.Resume:
 			return refuse("unsupported_dialog", "畫面是 agy 的阻擋對話頁，代答不開放，請使用者在終端處理")
 		default:
 			return refuse("unsupported_dialog", "畫面是 agy 的阻擋對話頁，代答不開放，請使用者在終端處理")

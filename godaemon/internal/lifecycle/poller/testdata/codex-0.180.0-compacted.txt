@@ -1,0 +1,23 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /work
+
+
+› hello
+
+
+• MOCK REPLY summary
+
+  Worked for 2s • 6:31 AM
+
+• Context compacted · 2s
+
+  Worked for 2s • 6:31 AM
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  mock-model default · /work · hello
+  ← for agents · ? for shortcuts                                                               ⚠ 1 warning · f2 to view

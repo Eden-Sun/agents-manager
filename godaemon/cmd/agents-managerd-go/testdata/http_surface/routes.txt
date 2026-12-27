@@ -128,7 +128,6 @@ GET /api/supervisor/responder/persona access=user+bot child=role_required group=
 GET /api/supervisor/state access=user+bot+service child=role_required group=supervisor agm_gated
 GET /api/translate-records access=user child=refused bot=user_only
 GET /api/upstream-updates access=user+bot child=to_rust group=updates-read bot=any_bot
-GET /api/voice-output/settings access=user child=to_rust group=ai-api bot=user_only
 GET /healthz raw
 GET /ws access=self child=to_rust group=ws
 PATCH /api/bots/{id} access=user+bot child=refused group=core bot=user_or_agm
@@ -209,7 +208,6 @@ POST /api/meeting/gates access=user child=refused group=ai-text bot=user_only
 POST /api/meeting/leave access=user child=refused group=ai-text bot=user_only
 POST /api/meeting/wishes/handled access=user child=refused group=ai-text bot=user_only
 POST /api/mem/processes/kill access=user+bot child=refused group=misc-writes bot=user_or_agm
-POST /api/messages/{id}/speech access=user+bot child=refused group=ai-text bot=user_only
 POST /api/messages/{id}/translate access=user+bot child=refused group=ai-text bot=user_only
 POST /api/messages/{id}/translate-report access=user+bot child=refused group=ai-text bot=user_only
 POST /api/meta-proxy/v1/messages access=self child=refused group=ai-api
@@ -313,4 +311,3 @@ PUT /api/settings/turbo access=user child=refused group=cclass bot=user_only
 PUT /api/supervisor/handoff access=user+bot child=refused group=supervisor agm_gated
 PUT /api/supervisor/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
 PUT /api/supervisor/responder/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
-PUT /api/voice-output/settings access=user child=refused group=ai-api bot=user_only

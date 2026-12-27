@@ -239,7 +239,6 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/meta-proxy/v1/messages`（含 `/v1/messages/count_tokens`） | Self-authenticated：只准 `muse-claude` bot。必帶 `X-AM-Meta-Proxy: <bot id>:<bot token>`（daemon 啟動 bot 時經 `ANTHROPIC_CUSTOM_HEADERS` 放進 pane env），缺少／格式錯／token 不符／bot 已刪除 → 401，其他 kind 的 bot → 403 `meta_proxy_muse_claude_only`，皆不連上游；另需 `Authorization` 或 `X-Api-Key`。body 上限 32 MiB（Meta／Anthropic Messages API 的請求上限，超過 → 413，在連上游前拒絕）。只轉發 `Authorization`、`X-Api-Key`、`Anthropic-*`、`Content-Type`、`Accept`、`User-Agent`，其餘（含 `Cookie`、`X-AM-*`）一律不送上游；上游等回應標頭最多 10 分鐘，串流回應不設總時限。含 `tool_addition` 時轉換後送出 |
 | GET | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。回 `enabled`、`key_file`、`key_present`、`key_error`、`auto_stop`、`stop_at`、`auto_stop_due`、`default_stop_at`、`count_since`（RFC3339，未重新計數為 `null`）、`spent_microusd`、`usage_tokens` |
-| GET | `/api/voice-output/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/judge/shadow` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/mem` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -331,7 +330,6 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| HEAD | `/api/voice-output/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | HEAD | `/api/judge/shadow` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | HEAD | `/api/mem` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -422,7 +420,6 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/share/rotate` | User-only；Bot／Service principal（含 AGM role Bot）→ 403 `user_only` |
 | POST | `/api/bots/{id}/send-queued-now` | 集中 User-only policy＋handler `require_user`；Bot 與 AGM role 均 → 403 `user_only`；Service 也 → 403 `user_only`。它按 `ctrl+x ctrl+s` 打斷使用者的回合 |
 | POST | `/api/messages/{id}/translate` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`；Service 也 → 403 `user_only`。英文會打付費 Claude API；簡體中文只做本地 OpenCC 轉換、不打 API，只供使用者在對話裡按「翻譯」 |
-| POST | `/api/messages/{id}/speech` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`。把 assistant 回覆用 OpenAI TTS 念成 mp3（會計費；同一則命中快取不再計費），見「管理頁語音朗讀」 |
 | POST | `/api/messages/{id}/translate-report` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`。品質沒過（rejected）→ 把原因摘要送給本專案 manager bot（`bot_request`），10 分鐘內同一則只送一次；非 rejected → 409 `not_rejected`。 |
 | GET | `/api/translate-records` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`。所有已快取譯文的翻譯紀錄。Query：`project_id`（篩專案）、`filter`（`retried`／`failed`／`rejected`）、`limit`（預設 50，上限 200）、`before`（分頁游標，上一頁的 `next_before`）。回 `{records: [...], next_before}`，新到舊。 |
 | HEAD | `/api/translate-records` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`。所有已快取譯文的翻譯紀錄。 |
@@ -558,7 +555,6 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | PUT | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | PUT | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | PUT | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。body 可帶 `enabled`、`key_file`、`auto_stop`、`stop_at` 與 `reset_count: true`（把 `count_since` 設為 daemon 現在時間並寫入 `[muse_api] count_since`，之後 `spent_microusd` 只計此時間起的用量；不帶 `reset_count` 不動計數起點）。回傳同 GET |
-| PUT | `/api/voice-output/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | PUT | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | PUT | `/api/supervisor/handoff` | User 或 AGM 角色 Bot；一般 Bot 403 `role_required` |
 | PUT | `/api/supervisor/persona` | User 或 AGM 角色 Bot；一般 Bot 403 `role_required` |
@@ -817,7 +813,7 @@ config.toml 裡沒有的 id（child、已刪）忽略。成功推 `project_chang
 | POST | `/api/bots/{id}/login` | — | `200 {"run_id","kind","command":"/login"}`，見 §4.1 |
 | POST | `/api/bots/{id}/compact` | — | 對閒著的 bot 送 `/compact`（claude、codex；grok → 400 `compact_unsupported`）。`200 {"run_id","kind","command":"/compact"}`；沒在跑（`not_running`）、忙著（`agent_busy`）、回合在飛（`turn_in_flight`）、找不到 pane（`no_pane`）→ 409（同 `/login` 的 gate）。不等壓縮完成，新的 context 用量由 statusLine 回報（2026-10-04 使用者：context 旁的「壓縮」鈕） |
 
-| POST | `/api/bots/{id}/keep-warm/skip` | `{"skip":true|false}` | 「不用保溫」鈕（context 旁「壓縮」鈕旁邊，SPEC §6.5k）：`skip:true` 讓這顆主力**這一輪閒置**跳過保溫（58 分）與熱壓（110 分），`false` 取消。`200 {"keep_warm_skip":bool}`（回的是請求後的狀態；再按同值是 no-op）。不是主力、或 kind 不是 claude（codex 的 cache 不會冷，不保溫）→ `400 {"error":"not_primary"}`；bot 不存在 404。狀態存在 DB（daemon 重啟不忘）；之後有真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）daemon 自動清掉並推 `bot_status`。User-only（bot 身份 403 `user_only`） |
+| POST | `/api/bots/{id}/keep-warm/skip` | `{"skip":true|false}` | 「不用保溫」鈕（context 旁「壓縮」鈕旁邊，SPEC §6.5k）：`skip:true` 讓這顆主力**這一輪閒置**跳過保溫（58 分）與熱壓（110 分），`false` 取消。`200 {"keep_warm_skip":bool}`（回的是請求後的狀態；再按同值是 no-op）。不是主力、或 kind 不是 claude／codex → `400 {"error":"not_primary"}`；bot 不存在 404。狀態存在 DB（daemon 重啟不忘）；之後有真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）daemon 自動清掉並推 `bot_status`。User-only（bot 身份 403 `user_only`） |
 
 - `keys` 的鍵名由 herdr 驗證，常用 `enter`、`esc`、`y`、`n`、`up`、`down`、`ctrl+c`。
 - **文字用 `/text` 不用 `/keys`**：`\n` 不是鍵名。`/text` 走 `pane.send_text`（herdr 眼中的貼上，換行保留），`enter`（預設 true）後另送 `enter` 鍵才是送出。
@@ -1535,7 +1531,7 @@ token 不對 401；其他失敗照樣回 200（`recorded:false`），少一個�
 ### `POST /relay/kids`（表單，bot shim 專用）
 `bot_id`，header `X-AM-Bot-Token`。shim 在 `herdr agent list` 之後呼叫（呼叫者本身是子 agent＝有 `AM_CHILD_OF` 時不叫），把回應原樣印到 stderr。
 回 `text/plain`：這顆 bot 底下（`parent_bot_id`）每顆活著的子 agent 一行 `名稱  agent_status  cache 狀態`，閒置且 prompt cache 還熱的排最前（剩最久的先），
-接著跑著的、冷掉的、沒在跑的。cache 剩餘＝`cache_clock` 的 `last_api_at`＋TTL（claude 3600 秒，grok 不明）；codex 不因閒置冷掉，閒置的 codex 寫「cache 熱（codex 不會冷）」並排在最前。沒有子 agent 回空字串。
+接著跑著的、冷掉的、沒在跑的。cache 剩餘＝`cache_clock` 的 `last_api_at`＋TTL（claude、codex、agy 3600 秒，grok 不明），寫「cache 熱，還剩約 N 分」或「cache 已冷」，剩最久的排最前；壓縮過、之後沒有新回合的算已冷。沒有子 agent 回空字串。
 token 不對 401，restricted 分享 bot 403，讀 DB 失敗 503（shim 都只是不印）。
 
 ### `POST /relay/spawn/begin`、`POST /relay/spawn/finish` 與 `POST /relay/spawn/abort`（表單，bot shim 專用）
@@ -2954,12 +2950,12 @@ row（`local_path`／`agent_path`／`host` 都已經定案），再真的寫檔�
 | `prompt_suggestion` | claude 輸入框裡那句灰字「建議下一句」（字串），可以用 `POST /api/bots/{id}/suggestion/accept` 一鍵送出（Tab＋Enter）。**只在 run 現在 `agent_status:"idle"`、輸入框裡只有那句灰字時有值，其餘一律 `null`**（回合開始、使用者在終端打了字、不是 claude、讀不到樣式畫面、超過 500 字、daemon 還沒讀到）；idle 邊之後 1.5／3.5／7／14 秒補讀、之後跟著 30 秒的畫面巡邏，內容變了或消失才推 `bot_status`。記憶體帳、不在 DB；舊前端忽略這個欄位 |
 | `compacting_since` | claude 正在壓縮對話的開始時間（ISO 8601，`db::iso_at` 格式）：`PreCompact` hook 來的（手動 `/compact`、閒置壓縮、自動壓縮都送），或終端畫面上 `Compacting conversation…` spinner 看到的（備援）。壓縮做完的 `PostCompact`、`SessionStart`（source=compact）、`Stop`／`StopFailure` 收掉；hook 來的標記 3 秒後主對話又有工具或輸入事件（`PreToolUse`／`PostToolUse`／`UserPromptSubmit`／`Notification`）也收掉（#2323）；超過 10 分鐘沒收也不帶，超時後的新 hook／spinner 會開始新一輪計時，未超時的重複訊號保留原時間。**沒有在壓縮、舊 daemon 一律 `null`**。網頁在側欄與對話區顯示「壓縮中…」，燈號照舊（`working`／`idle`）。記憶體帳、不在 DB；舊前端忽略這個欄位 |
 | `last_api_at` | 這顆 bot 最後一次 API 活動（ISO 8601，`db::iso_at` 格式），推算 prompt cache 還熱不熱（SPEC §6.5j）：最近一筆送出去的回合 `completed_at`、claude statusLine 的用量欄位（`cost.total_api_duration_ms`／`context_window`）真的變了的那一刻、`blocked` 的 `agent_status_since`，取最晚；回合進行中（`agent_status:"working"` 或有 in-flight 回合）＝投影當下的時間。沒有任何紀錄或 grok 為 `null`。回合收尾會另推一次 `bot_status` 讓它跟上 |
-| `cache_ttl_secs` | 這種 kind 的 prompt cache 存活秒數：claude `3600`；claude-api 是**最後一回合**送出時選的（`300` 預設或 `3600`，見 `POST /api/bots/{id}/prompt` 的 `cache_ttl`；`last_api_at`＝最近回合完成時間、進行中＝現在）；codex `null`（cache 不因閒置冷掉）、grok `null`（不知道），網頁都不畫倒數。舊前端忽略這兩個欄位 |
-| `cache_compacted` | 壓縮過後 cache 已作廢：最後一次壓縮（任何一種，含熱壓；以聊天室的壓縮系統訊息為準）不早於最後一次真的活動（容許 30 秒誤差，壓縮收尾的回合不算新活動）才是 `true`。回合進行中、codex／grok、壓縮後又有新回合都是 `false`。網頁見 `true` 就不畫倒數（同冷掉的樣式），daemon 也不為它保溫 |
+| `cache_ttl_secs` | 這種 kind 的 prompt cache 存活秒數：claude、agy、codex `3600`；claude-api 是**最後一回合**送出時選的（`300` 預設或 `3600`，見 `POST /api/bots/{id}/prompt` 的 `cache_ttl`；`last_api_at`＝最近回合完成時間、進行中＝現在）；grok `null`（不知道），網頁不畫倒數。舊前端忽略這兩個欄位 |
+| `cache_compacted` | 壓縮過後 cache 已作廢：最後一次壓縮（任何一種，含熱壓；以聊天室的壓縮系統訊息為準）不早於最後一次真的活動（容許 30 秒誤差，壓縮收尾的回合不算新活動；codex 的 `/compact` 回合以它的完成時間算）才是 `true`。回合進行中、grok、壓縮後又有新回合都是 `false`。網頁見 `true` 就不畫倒數（同冷掉的樣式），daemon 也不為它保溫 |
 | `cache_kept_warm_at` | 主力 bot 的 prompt cache 保溫（`primary_keep_warm`，SPEC §6.5k）讓 cache 實際變熱的時間（ISO 8601）：最近一次成功的保溫回合（`client_request_id` 以 `keep-warm:` 開頭，舊資料是 `keepalive:`；完成時間，在飛中用建立時間）；沒做過是 `null`。**熱壓不算、比最近一次熱壓早的保溫也不算**（熱壓之後視為涼掉，要等真的活動後的新保溫才又有值）。保溫回合**不算活動**，`last_api_at` 不因它重置（仍是真實年齡）；網頁用 `max(last_api_at, cache_kept_warm_at)` 算顏色。舊名 `cache_kept_alive_at` 已改名（語意不變） |
 | `keep_warm_skip` | boolean。使用者按了「不用保溫」（`POST /api/bots/{id}/keep-warm/skip`）且之後還沒有真的活動：true。持久；有真的活動時 daemon 清掉並推 `bot_status` |
 | `keep_warm_replied_at` | 最近一次**保溫回覆**完成的時間（ISO 8601）；使用者送出新的 prompt（保溫以外的新回合）就變 `null` 並隨 `bot_status` 廣播；沒有保溫過也是 `null`。網頁據此把主力晶片框上色 |
-| `prompt_cache` | 狀態列「快取」欄與輸入框冷時警示用的精簡欄位（SPEC §6.5j），只有 claude 與 codex 有，其餘與沒有資料一律 `null`。物件：`source`（`"statusline"`＝claude statusLine 的 `prompt_cache`（≥ 2.1.289），`status_json` 原文不外送；`"rollout_estimate"`＝codex 由 rollout 最近一筆 `token_count` 推算）、`warm`（投影當下熱不熱；codex 的 cache 不因閒置冷掉，一律 `true`）、`expires_at`（epoch 秒；codex 為 `null`）、`ttl_secs`（codex 為 `null`）、`recache_tokens_if_cold`（冷了送出要重寫幾 token；codex 用最近一次 `input_tokens` 近似）、`hit_ratio`（0–1）、`last_miss_cause`（字串或 `null`，只有 claude）、`caching_observed`、`context_used_pct`／`context_used_tokens`／`context_size`（claude 取自 `context_window`，codex 是 `input_tokens`÷`model_context_window`）。codex 的讀數來自巡邏（30 秒）對 rollout 新增行的解析（遠端 codex 經 SSH 增量讀，每 20 秒一次、另外 spawn 不拖住巡邏，SPEC §6.5j），記憶體帳、不在 DB；變了才推 `bot_status`。舊前端忽略這個欄位 |
+| `prompt_cache` | 狀態列「快取」欄與輸入框冷時警示用的精簡欄位（SPEC §6.5j），只有 claude 與 codex 有，其餘與沒有資料一律 `null`。物件：`source`（`"statusline"`＝claude statusLine 的 `prompt_cache`（≥ 2.1.289），`status_json` 原文不外送；`"rollout_estimate"`＝codex 由 rollout 最近一筆 `token_count` 推算）、`warm`（投影當下熱不熱；codex 剛壓縮完為 `false`）、`expires_at`（epoch 秒；codex＝最近一筆 `token_count` 的時間＋3600）、`ttl_secs`（codex `3600`）、`recache_tokens_if_cold`（冷了送出要重寫幾 token；codex 用最近一次 `input_tokens` 近似）、`hit_ratio`（0–1）、`last_miss_cause`（字串或 `null`，只有 claude）、`caching_observed`、`context_used_pct`／`context_used_tokens`／`context_size`（claude 取自 `context_window`，codex 是 `input_tokens`÷`model_context_window`，剛壓縮完為 `null`）。codex 的讀數來自巡邏（30 秒）對 rollout 新增行的解析（遠端 codex 經 SSH 增量讀，每 20 秒一次、另外 spawn 不拖住巡邏，SPEC §6.5j），記憶體帳、不在 DB；變了才推 `bot_status`。舊前端忽略這個欄位 |
 | `resume_cache` | 只有 claude（其他 kind 不帶這個鍵）：resume／fork 後第一回合前的重讀估價，取自 `SessionStart` 的 `prompt_cache_likely_expired` 等欄位（SPEC §6.5j）。`{"session_id","likely_expired":bool,"estimated_cache_write_usd"?,"context_tokens"?,"seconds_since_last_response"?,"source","at"}`；沒有或第一筆實際用量進來後為 `null`。存在 `status_json._agm_resume_cache`，舊前端忽略 |
 | `background_tasks` | 只有 `background_source:"hook"` 時是陣列，否則 `null`：`[{id, type, status, description, command?}]`（`type`：`shell`／`subagent`／`monitor`／`workflow`…；最多 20 筆，`description`／`command` 各截 200 字）。**空陣列＝hook 報過「沒有」**，不是 `null`。常駐服務（listen port 的背景 shell）仍在清單裡，但不計入 `background_jobs` |
 | `session_crons` | 同一則 Stop 報的 session 排程 `[{id, schedule, recurring, prompt}]`（/loop、ScheduleWakeup、CronCreate），`null` 規則同上。**不計入 `background_jobs`**，只是資訊 |
@@ -3141,30 +3137,6 @@ End reasons include `user_left`, `other_joined`, `time_over`, `left_by_user`, `l
 | 502 | `transcription_upstream_error` |
 | 503 | `voice_disabled`、`voice_key_unavailable`、`voice_storage_unavailable` |
 | 504 | `transcription_timeout` |
-
-## 管理頁語音朗讀
-
-**POST /api/messages/{id}/speech** · 管理頁 User-only（issue #2558）。Bot、Child、Service 與分享憑證回 403。沒有 body。
-
-只念 `role='assistant'` 的訊息：去掉 code block（``` 與 ~~~）、圖片、網址、Markdown 記號與表格分隔列，連結只留文字；整理後超過 2000 字就在最後一個句號（或換行）切掉。成功回 `200`，body 是 `audio/mpeg`，標頭 `X-Speech-Truncated: true|false`（有沒有截斷）、`X-Speech-Cache: hit|miss`。上游是 OpenAI `POST /v1/audio/speech`（`response_format=mp3`；`gpt-4o-mini-tts` 另帶繁中朗讀指示），沿用 `[openai_api]` 的總開關與 `key_file`，模型、聲音、語速取 `[openai_api.voice_output]`。
-
-快取：`<data_dir>/speech-cache/<sha256(訊息 id、模型、聲音、語速、整理後文字)>.mp3`（0600），同一則同設定第二次不再呼叫 OpenAI；同時多個請求同一則只送一次上游。寫入時順手刪掉 14 天沒更新的快取檔。用戶端斷線不中止已送出的上游請求（結果照樣寫快取）。
-
-錯誤 JSON 是 `{"error","reason"}`：
-
-| HTTP | reason |
-| --- | --- |
-| 400 | `not_assistant_message` |
-| 403 | `user_only` |
-| 404 | `message_not_found` |
-| 422 | `nothing_to_speak`（整理後沒有可念的字） |
-| 429 | `speech_rate_limited`、`speech_no_credits` |
-| 502 | `speech_upstream_error` |
-| 503 | `speech_disabled`（`[openai_api]` 或 `voice_output` 沒開）、`speech_key_unavailable`、`speech_storage_unavailable` |
-| 504 | `speech_timeout` |
-
-- `GET /api/voice-output/settings`（User-only）→ `{enabled, available, unavailable_reason, voice, model, speed, voices, models, min_speed, max_speed, max_chars}`。`available`／`unavailable_reason` 同 OpenAI 設定（總開關沒開或讀不到 key）；網頁只在 `available && enabled` 時顯示朗讀鈕與語音對話鈕。設定檔裡不認得的聲音／模型或超出範圍的語速一律回預設值。讀之前先熱重載 config.toml。
-- `PUT /api/voice-output/settings {enabled?, voice?, model?, speed?}`（User-only）→ 同上。沒帶＝不動；`voice` 不在 `voices` → 400 `invalid_voice`；`model` 不在 `models` → 400 `invalid_model`；`speed` 不在 0.25–4 → 400 `invalid_speed`。寫回 `[openai_api.voice_output]`，存檔當下生效。
 
 ## 上游新版分診 `/api/release-triage/*`（SPEC §18.2c，issue #204）
 

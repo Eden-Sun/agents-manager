@@ -106,11 +106,6 @@
     transform: none;
   }
 
-  .phone-card .voice-talk-btn.icon-tip[data-tip]::after {
-    right: auto;
-    left: 0;
-  }
-
   .bot-composer .attach-peek {
     position: fixed;
     inset: calc(var(--vvh, 100dvh) / 2) 8px auto;

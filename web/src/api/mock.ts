@@ -3640,13 +3640,13 @@ export class MockTransport implements Transport {
       setAgentStatus(run, 'idle')
       run.native_session_id = ulid('sess')
       if (this.bot(botId).kind !== 'grok') {
-        run.cache_ttl_secs = isClaudeHarness(this.bot(botId).kind) ? 3600 : this.bot(botId).kind === 'claude-api' ? 300 : null
+        run.cache_ttl_secs = isClaudeHarness(this.bot(botId).kind) || this.bot(botId).kind === 'codex' ? 3600 : this.bot(botId).kind === 'claude-api' ? 300 : null
         const age = MOCK_CACHE_AGE_MIN[this.runs.indexOf(run) % MOCK_CACHE_AGE_MIN.length]
         run.last_api_at = new Date(Date.now() - age * 60_000).toISOString()
       }
       if (this.bot(botId).kind === 'codex') {
         const cx = mockSessionOverride('mock_codex_ctx')
-        run.prompt_cache = cx ? { source: 'rollout_estimate', warm: true, expires_at: null, ttl_secs: null, context_used_tokens: cx.used, context_size: cx.size, context_used_pct: null } : null
+        run.prompt_cache = cx ? { source: 'rollout_estimate', warm: Date.parse(run.last_api_at ?? now()) + 3600_000 > Date.now(), expires_at: Math.round(Date.parse(run.last_api_at ?? now()) / 1000) + 3600, ttl_secs: 3600, context_used_tokens: cx.used, context_size: cx.size, context_used_pct: null } : null
         const warnings = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem('mock_codex_warnings')
         if (warnings) {
           run.status_json = { codex_warnings: Number(warnings) }
@@ -4482,7 +4482,7 @@ export class MockTransport implements Transport {
   private setKeepWarmSkip(botId: string, b: Rec) {
     const bot = this.bots.find((x) => x.id === botId)
     if (!bot) throw new ApiError(404, { error: 'not_found', what: 'bot' }, 'not found')
-    if (bot.is_primary !== 1 || !isClaudeHarness(bot.kind)) {
+    if (bot.is_primary !== 1 || !(isClaudeHarness(bot.kind) || bot.kind === 'codex')) {
       throw new ApiError(400, { error: 'not_primary' }, 'bad request')
     }
     const skip = b.skip === true
@@ -4539,6 +4539,8 @@ export class MockTransport implements Transport {
     run.last_api_at = at
     if (run.cache_kept_warm_at) run.cache_kept_warm_at = at
     run.cache_compacted = compacted
+    const pc = run.prompt_cache
+    if (pc?.source === 'rollout_estimate') run.prompt_cache = { ...pc, warm: !compacted && minutesAgo < 60, expires_at: Math.round(Date.parse(at) / 1000) + 3600 }
     this.emitBotStatus(botId)
   }
 

@@ -213,17 +213,25 @@ test('MobilePreview merges header and devices into one row with all controls, la
   assert.equal(document.querySelector('.mobile-preview'), null)
 })
 
-test('OutboxFiles shortens remaining time only in narrow phone preview', async () => {
+test('OutboxFiles uses short remaining time with full text in tooltip on desktop with preview closed or open', async () => {
   outboxFiles = [{ name: 'shot.png', size: 189_000, modified: 9, remaining_secs: 3500 }]
   useStore.setState({
     selectedBotId: 'a',
     bots: [{ id: 'a', name: 'alpha', parent_bot_id: null, managed_by: 'user', project_id: 'p1', kind: 'claude', identity: null }],
   } as never)
 
+  setMobilePreviewOpen(false)
+  await mount(<OutboxFiles />)
+  await until(() => document.querySelector('.outbox-meta-ttl') !== null, 'closed-preview ttl rendered')
+  const closedTtl = document.querySelector<HTMLElement>('.outbox-meta-ttl')!
+  assert.equal(closedTtl.textContent, '59 分')
+  assert.equal(closedTtl.title, '剩 59 分鐘')
+
+  await unmountAll()
   setMobilePreviewOpen(true)
   setMobilePreviewDevice('phone')
   await mount(<OutboxFiles />)
-  await until(() => document.querySelector('.outbox-meta-ttl') !== null, 'ttl rendered')
+  await until(() => document.querySelector('.outbox-meta-ttl') !== null, 'phone-preview ttl rendered')
   const narrowTtl = document.querySelector<HTMLElement>('.outbox-meta-ttl')!
   assert.equal(narrowTtl.textContent, '59 分')
   assert.equal(narrowTtl.title, '剩 59 分鐘')
@@ -232,7 +240,9 @@ test('OutboxFiles shortens remaining time only in narrow phone preview', async (
   setMobilePreviewDevice('ipad-portrait')
   await mount(<OutboxFiles />)
   await until(() => document.querySelector('.outbox-meta-ttl') !== null, 'ipad ttl rendered')
-  assert.equal(document.querySelector('.outbox-meta-ttl')!.textContent, '剩 59 分鐘')
+  const ipadTtl = document.querySelector<HTMLElement>('.outbox-meta-ttl')!
+  assert.equal(ipadTtl.textContent, '59 分')
+  assert.equal(ipadTtl.title, '剩 59 分鐘')
 })
 
 test('bottom shelf at <=1024px keeps help paragraph with bot files and scopes flex fill to >1024px', async () => {

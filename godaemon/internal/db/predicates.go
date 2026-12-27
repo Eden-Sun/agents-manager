@@ -10,6 +10,7 @@ const (
 	LegacyKeepWarmCridPrefix    = "keepalive:"
 	WarmCompactNotePrefix       = "主力熱壓："
 	LegacyWarmCompactNotePrefix = "主力 cache 到點壓縮："
+	IdleCompactNotePrefix       = "Codex 閒置壓縮："
 	TurnReplyOrderSQL           = "ORDER BY m.source='system', m.created_at DESC, m.rowid DESC LIMIT 1"
 )
 
@@ -34,7 +35,7 @@ func AnyCompactNoteSQL(col string) string {
 }
 
 func WarmCompactNoteSQL(col string) string {
-	return fmt.Sprintf("(%s LIKE '%s%%' OR %s LIKE '%s%%')", col, WarmCompactNotePrefix, col, LegacyWarmCompactNotePrefix)
+	return fmt.Sprintf("(%s LIKE '%s%%' OR %s LIKE '%s%%' OR %s LIKE '%s%%')", col, WarmCompactNotePrefix, col, LegacyWarmCompactNotePrefix, col, IdleCompactNotePrefix)
 }
 
 func ManualOrWarmCompactNoteSQL(col string) string {

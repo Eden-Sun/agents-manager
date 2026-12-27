@@ -64,13 +64,13 @@ func TestCompactNotePredicatesRecognizeNewAndLegacyPrefixes(t *testing.T) {
 	if got := KeepWarmCridSQL("c"); got != "(c LIKE 'keep-warm:%' OR c LIKE 'keepalive:%')" {
 		t.Fatalf("KeepWarmCridSQL = %s", got)
 	}
-	if got := WarmCompactNoteSQL("m"); got != "(m LIKE '主力熱壓：%' OR m LIKE '主力 cache 到點壓縮：%')" {
+	if got := WarmCompactNoteSQL("m"); got != "(m LIKE '主力熱壓：%' OR m LIKE '主力 cache 到點壓縮：%' OR m LIKE 'Codex 閒置壓縮：%')" {
 		t.Fatalf("WarmCompactNoteSQL = %s", got)
 	}
 	if got := SystemCompactNoteSQL("m"); got != "(m LIKE 'Claude 閒置壓縮%' OR m LIKE 'Claude 自動壓縮（context 快滿）%' OR m LIKE 'Claude 壓縮了對話%')" {
 		t.Fatalf("SystemCompactNoteSQL = %s", got)
 	}
-	if got := ManualOrWarmCompactNoteSQL("m"); got != "((m LIKE '主力熱壓：%' OR m LIKE '主力 cache 到點壓縮：%') OR m LIKE '手動 /compact%')" {
+	if got := ManualOrWarmCompactNoteSQL("m"); got != "((m LIKE '主力熱壓：%' OR m LIKE '主力 cache 到點壓縮：%' OR m LIKE 'Codex 閒置壓縮：%') OR m LIKE '手動 /compact%')" {
 		t.Fatalf("ManualOrWarmCompactNoteSQL = %s", got)
 	}
 }

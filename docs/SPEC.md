@@ -554,7 +554,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Go daemon (net/http) �
 
 Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版以 Go `embed` 嵌進 daemon（`godaemon/internal/webui`）。真正的 modal 共用 `useDialogFocus`；對話框根節點設 `tabIndex={-1}`，點擊框內非可聚焦內容時焦點仍留在對話框，Esc 可依事件 target 判斷堆疊歸屬；負 tabindex 不會進 Tab 循環。多分頁問卷的最後一次交卷只有在成功讀取終端並觀測到離開 Submit 頁後才回成功；確認期間的終端讀取失敗會重試，若仍無法確認就顯示結果不明。blocked 選單按鍵失敗會顯示一次通知與面板提示，按鍵佇列丟棄其餘待送鍵。DOM 測試 harness 以 lease 串行化同一 Bun process 的 DOM 測試檔，上一檔 teardown 完成後下一檔才開始；teardown 時於 happy-dom 尚存在期間收束 2 秒內到期的 timeout callback 與其 microtask 後續。未清 interval 或短 timer 2 秒內未收束時，會以來源測試與排程堆疊讓該檔測試失敗；較長 timeout 不阻塞 teardown，會在拆 DOM 前取消所有剩餘 timer。約定見 `FRONTEND.md`，取捨見 `UI-DECISIONS.md`。
 
-手機雙擊截圖先顯示「截圖中…」，再從網頁副本擷取目前可見區域（含彈窗及捲動位置），不變動原頁。輸出最高 3 倍、約 400 萬像素，裁切與標記後以 JPEG 加入檔案暫存區。詳見 `UI-DECISIONS.md`「手機版雙擊快速截圖」。
+手機雙擊（或選單／抽屜開啟時雙指短點）截圖先顯示「截圖中…」，再從網頁副本擷取目前可見區域（含彈窗及捲動位置），不變動原頁。輸出最高 3 倍、約 400 萬像素，裁切與標記後以 JPEG 加入檔案暫存區。詳見 `UI-DECISIONS.md`「手機版雙擊快速截圖」。
 
 ### 3.3 平台支援
 
@@ -3156,9 +3156,9 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 ### 6.5j 主力晶片的 prompt cache 倒數（使用者 2026-10-04）
 
 閒置太久回來，claude／codex 的 prompt cache 已經冷了，下一回合要整份重寫（量過：claude 1 小時 TTL、每次 API 呼叫重設，閒置 < 60 分 0–1% 冷、
-> 1 小時 81–91% 冷、回來時重寫 30–40 萬 token；codex（luna）< 1 小時命中 91–98%、> 2 小時多半冷）。主力（★）晶片的底色就是倒數，提示快取什麼時候到期。
-**codex 不倒數（使用者 2026-10-24：「codex 快取不用冷卻」）**：codex 的 cache 視為不會因閒置冷掉，`cache_ttl_secs` 為 `null`（`last_api_at` 照帶），晶片不畫倒數（主力晶片維持淡藍底，以深藍寬度表示該 session 實測 context 已用比例；讀數未知時只畫淡藍並標未知）、
-狀態列一律「快取 熱」、不保溫也不熱壓（§6.5k），`herdr agent list` 的子 agent 清單把閒置的 codex child 當成 cache 熱、排最前。
+> 1 小時 81–91% 冷、回來時重寫 30–40 萬 token）。主力（★）晶片的底色就是倒數，提示快取什麼時候到期。
+**codex 同樣以 60 分計（使用者 2026-12-27）**：`cacheclock.TTLSecs("codex")` 為 3600，`cache_ttl_secs`、`cache_compacted`、晶片倒數、狀態列熱冷、`herdr agent list` 的子 agent 清單與候選排序（`internal/api/peers`）都與 claude 同一套。
+實測（gpt-6.2／6.3-astra，兩台機器，13,913 次呼叫）：閒置 < 10 分失效 3／13,763，10–60 分 7／100 且不隨時間上升，75–180 分 7／10，> 3 小時 35／35；沒快取的輸入是快取輸入的 20 倍價，5h 視窗也照算（150k 冷讀＝6.5%）。壓縮把約 350k 的 context 縮到約 100k（Astra；平均約 50k），壓縮後第一次呼叫必定沒快取，所以 200k 以下壓縮沒有好處。
 
 - **agy 人設注入（#2295，使用者 2026-12-04）**：agy 沒有 argv 的系統提示管道，所以 AG Man 規則、專家角色、時區、`bot.persona`、`[agents]` 指示檔的整份內容由 hook 注入。
   - **來源**：頂層 bot 讀 pane env `AM_PERSONA_FILE`（`bots/<id>/persona.md`，`start::stage_persona` 寫入，0600，本機與遠端同一路徑）；子 agent 讀 `AM_INSTRUCTIONS_FILE`（`instructions.md`，不含母 bot 的人設）。讀不到或超過 256 KiB：不注入、記 `hook.log`、只給 Co-Authored-By，不擋 agy 啟動。人設改了要重啟 bot 才生效。
@@ -3173,19 +3173,21 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 - **daemon**（`godaemon/internal/cacheclock`）：run JSON 帶 `last_api_at` 與 `cache_ttl_secs`（API.md「run 的附加欄位」）。不加欄位，用現有資料推算、取最晚：
   最近一筆非 queued 回合的 `completed_at`；claude statusLine 的 API 指紋（`cost.total_api_duration_ms`、`context_window` 的用量）真的變了的那一刻
   （閒置重繪不算，記憶體帳，daemon 重啟後退回回合時間）；`blocked` 的 `agent_status_since`。回合進行中＝熱，給投影當下的時間。
-  TTL：claude 3600 秒；codex 不會因閒置冷掉、grok 不知道，都不帶（`cache_clock::ttl_secs` 為 `None`，`never_cools` 標出 codex）。回合收尾時（`emit_turn` 收成終態）多推一次 `bot_status`，倒數從真正的收尾時間開始。
+  TTL：claude、agy、codex 都是 3600 秒；grok 不知道，不帶（`cacheclock.TTLSecs`）。
+  codex 的 `/compact` 是一筆自己的回合（`prompt_text='/compact'`、沒有使用者訊息），完成後以它的 `completed_at` 當壓縮時間，壓縮跑多久都算 cache 已作廢。
+  回合收尾時（`emit_turn` 收成終態）多推一次 `bot_status`，倒數從真正的收尾時間開始。
 - **網頁**（`lib/cacheClock.ts`、`cacheClock.css`）：只畫在主力晶片上（桌機主力組、手機主力格），每 15 秒重算（有主力在紅色時每 5 秒，紅色那段以 5 分為刻度，見 UI-DECISIONS）。整顆晶片一層淡的等級色調，剩餘那段（由左往右）再疊深一層，
   色調：剩 > 15 分綠、5–15 分黃、< 5 分紅；到期＝已涼，回到原本的底色。tooltip 加一行「快取約 N 分後到期（上次活動 HH:MM）」／「快取已涼（上次活動 HH:MM）」；
   回合進行中滿條。grok、沒有紀錄的不畫。狀態不存 localStorage。
   **claude-api 主力膠囊**（`apiChipCache`）：倒數樣式與 CLI bot 完全一致（綠／黃／紅三級與已涼回到一般底色，回合中滿條）；資料來源為 `GET /api/bots/{id}/api-usage` 的 `cache`（`last_request_at`、`ttl_secs`、`expires_at`、`working`），以 `expires_at` 與 `ttl_secs` 計算剩餘比例。膠囊列多顆 api bot 沿用 `useApiTurnCosts` 共用訂閱（idle 15 秒、in-flight 3 秒輪詢，同 bot 複數訂閱不重複打 API），倒數本身每 15s／5s 只做純前端計算、不每秒發請求。
-- **Codex 快取提示（使用者 2026-10-24）**：狀態列固定顯示「codex 必快取」，不再以舊 rollout TTL 顯示倒數、已冷或輸入框重寫警示；沒有讀數與工作中均一致。rollout 的 context token 資料仍使用。以下熱冷顯示規則僅適用 Claude。
+- **Codex 快取提示**：狀態列與輸入框的熱冷顯示與 claude 相同（倒數、已冷、重寫警示），數字來自 rollout 推估，字面加「約」。
   Codex 沒有 context 讀數時仍提供手動「壓縮」入口；按鈕只在正在執行且閒置時可用，後端維持既有送出守門。
 - **快取狀態的顯示（`godaemon/internal/promptcache`、`StatusCache`、`ComposerCostHint`；使用者 2026-10-04）**：送出之前就讓人看到代價——狀態列常駐「快取 熱（剩 N 分）／已冷」，輸入框只在冷時警示（UI-DECISIONS）。只做 claude 與 codex，grok 完全不顯示。
   run JSON 另帶 `prompt_cache`（API.md）：claude 從 `runs.status_json` 的 statusLine `prompt_cache`（≥ 2.1.289）與 `context_window` 挑精簡欄位（**不外送原文**，
   `source:"statusline"`）；沒有這塊（舊版 claude）為 `null`。codex 沒有 statusLine，巡邏（`update_watch::sweep_runs`，30 秒）對每顆本機 codex run 讀它的
   rollout（`$CODEX_HOME/sessions/…/rollout-*-<native_session_id>.jsonl`，沿用 `codex_session_log`）**新增的整行**——記路徑與位移，不整檔重讀；第一次只讀檔尾 256 KB——
   取最後一筆 `event_msg`／`token_count` 的 `info`：`last_token_usage.input_tokens`＝這次請求讀進去的整段 context（也是 `recache_tokens_if_cold` 的近似）、
-  `cached_input_tokens`÷`input_tokens`＝命中率、`input_tokens`÷`model_context_window`＝context %（網頁對 codex 的 gpt-6.1-sol 例外：分母固定 500k，只用實際 token，見 UI-DECISIONS「gpt-6.1-sol 的 context 分母固定 500k」）；codex 沒有 TTL，`warm` 一直是 `true`、`expires_at`／`ttl_secs` 為 `null`（推算，
+  `cached_input_tokens`÷`input_tokens`＝命中率、`input_tokens`÷`model_context_window`＝context %（網頁對 codex 的 gpt-6.1-sol 例外：分母固定 500k，只用實際 token，見 UI-DECISIONS「gpt-6.1-sol 的 context 分母固定 500k」）；`expires_at`＝那筆 `token_count` 的時間＋3600 秒、`ttl_secs` 為 3600；`input_tokens` 為 0（codex 壓縮完寫的那筆）時 `warm` 為 `false`、context 用量留空，直到下一次呼叫（推算，
   `source:"rollout_estimate"`，網頁字面加「約」）。讀數變了才推 `bot_status`；換 session 作廢舊位移與讀數，run 結束由巡邏清掉。
   **遠端 codex**（bot 的 host 不是本機，#1954）：同一份 rollout，經 host 既有的 SSH 讀檔通道增量讀（`codex_async_question_remote::rollout_read`，`codex_async_question_tail.py` 的選用 `offset`、`cap` 參數；不帶 offset 的讀取行為不變）。
   巡邏**不等**遠端讀取：遠端 run 另外 spawn（`prompt_cache::spawn_remote_once`），同一 run 同時最多一個在飛，在飛就不另起；整段讀取（身分、herdr 核對、SSH）共用 5 秒上限，慢或卡住只是這一次讀失敗。
@@ -3202,7 +3204,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 使用者原話：「主力的規則如下：當 cache 至 58 分鐘時，下一個 prompt "any updates"，來讓 cache 延長，且 cache 時間照樣上數，達 110 分鐘時，強制做壓縮」；2026-12-05 #2324 裁示：「那我要 58 分鐘做保溫，之後重置，58 後才對 200K 做壓縮」。
 
-- **對象**：`bots.is_primary = 1`、kind 是 claude 或 agy（#2326，2026-12-05：agy 與 claude 行為一致，cache 同樣 60 分會涼；codex 的 cache 不因閒置冷掉，使用者 2026-10-24 起不保溫也不熱壓；grok 不做）、有 `running` 的 run、`agent_status == "idle"`、沒有在飛或排隊的回合。`blocked`（停在問題／權限提示）、`working`、`unknown` 絕不送——
+- **對象**：`bots.is_primary = 1`、kind 是 claude、agy（#2326，2026-12-05）或 codex（使用者 2026-12-27，規則與 claude 完全相同，見下「codex」；grok 不做）、有 `running` 的 run、`agent_status == "idle"`、沒有在飛或排隊的回合。`blocked`（停在問題／權限提示）、`working`、`unknown` 絕不送——
   送字進去會變成回答那個問題。主力本來就不被 idle_sleep 收起來。
 - **cache 年齡**＝距離 §6.5j `last_api_at` 的推算（最後一次**真的**活動）。**保溫回合本身不算活動**：保溫回合的 `turns.client_request_id` 是 `keep-warm:<錨點>`（舊資料是改名前的 `keepalive:<錨點>`，兩個前綴一律認得；不加欄位，前綴本身就持久、跨 daemon 重啟認得出來），
   `cache_clock` 的最近回合 SQL 排除它；保溫期間 claude statusLine 的 API 指紋變化與 `working` 也不算（`primary_keep_warm::window_open`，送出前開、回合收尾後寬限 20 秒、最長 15 分鐘）。
@@ -3238,7 +3240,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   **讀不到（剛開的 session 是 null、視窗大小不明）保守不熱壓**。context 不到 20 萬（或保溫後的視窗結束前都沒到）就不熱壓，**也不再保溫**（保溫只在 58 分到 TTL 之間送），就讓它涼掉，直到真的活動重新計時。
   **熱壓之後視為涼掉**：熱壓後不再保溫、不再熱壓，直到真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）才重新計時；`cache_kept_warm_at` 不含熱壓，也不含熱壓之前的保溫（見「顯示」），晶片從熱壓那刻起顯示涼。被拒（agent_busy 等）下一輪再試，但仍須符合熱度條件。
   熱壓本身會讓 statusLine 變、hook 報 working：熱壓後 10 分鐘內（`WARM_COMPACT_ECHO_SECS`）冒出的錨點算熱壓的回音，不重新計時；否則閒置的主力每兩小時就保溫＋熱壓一輪、停不下來。之後要有真的活動才重新開始計時。
-- **不用保溫**（使用者按鈕，`POST /api/bots/{id}/keep-warm/skip`，API.md）：只對主力的 claude 與 agy；按下後這顆 bot「這一輪閒置」跳過保溫與熱壓，再按一次取消。冰凍的 agy 不做任何事（沒有冰凍熱壓）。
+- **不用保溫**（使用者按鈕，`POST /api/bots/{id}/keep-warm/skip`，API.md）：只對主力的 claude 與 codex；按下後這顆 bot「這一輪閒置」跳過保溫與熱壓，再按一次取消。冰凍的 agy 不做任何事（沒有冰凍熱壓）。
 - **agy 的保溫回覆不算活動（#2326）**：agy 的「最後活動」來自 transcript 最後一筆 assistant；落在主力保溫回合時間窗內（送出前 30 秒起到完成後 30 秒內，未完成最多 15 分鐘）的回覆不記（`cache_clock::record_agy_transcript`），`last_api_at` 不前進、保溫時間另記在 `cache_kept_warm_at`，熱壓時點仍是保溫後 58 分。
 - **agy 溢出保護（#2326 保留）**：agy 的 context 達 40 萬（`[agy]`／kind 預設 `context_tokens`）且閒置時立即送 `/compact`，錨點 `agy-ctx:{run}:{最近一個非保溫回合}`，同一錨點只送一次、新回合後才可再送，不等 58 分。非主力 agy 只有這一條規則；主力 agy 另外套用上面的保溫後 58 分熱壓（20 萬）。
   狀態存在 `keep_warm_skip` 表（bot_id、按下的時間；daemon 重啟不忘）。**真的活動**＝使用者或 bot 的新回合（錨點晚於按下的時間；保溫／熱壓自己造成的不算）：
@@ -3250,6 +3252,12 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   壓縮自己造成的活動（`is_warm_compact_echo`）不清掉「不用保溫」，所以壓完仍然冰凍，直到真的活動重新計時。
   **網頁**：冰凍的主力在快取晶片名字旁、側欄列的名字旁畫雪花（`FrozenBadge`，inline SVG、不用 emoji），tooltip 寫「不保溫：cache 到期前會自動壓縮（context 夠大時）」；不畫快取倒數底色。
   桌面狀態列與手機狀態卡的切換鈕：未停用且 ♨ 有效時顯示「保溫中・停止保溫」，按下仍設定 `keep_warm_skip=true`；停用時優先顯示「不保溫中・取消」。取消後依目前 ♨ 狀態回復文案；TTL 到期或新 prompt 清除提示後顯示「不用保溫」（#1874）。不改冰凍熱壓規則。
+- **codex（使用者 2026-12-27）**：
+  - **主力**：58 分保溫、再 58 分且 ≥ 20 萬 token 熱壓、不用保溫、冰凍熱壓、收據、回音期與 run／閒置／排隊守門都與 claude 相同。context token 數來自 rollout 最近一筆 `token_count` 的 `last_token_usage.input_tokens`（本機與遠端，`promptcache.CodexContextTokens`）；超過 5 分鐘沒成功讀到 rollout、或讀數為 0（剛壓縮過）＝讀不到，不壓。冰凍熱壓的門檻同樣用 20 萬 token，不用百分比（40 萬視窗的 30% 只有 12 萬，壓了沒有好處）；明確設了 `hot_compact_min_pct` 時照設定。
+  - **非主力（顧問、執行者、child）**：不保溫（`keep_warm` 設定對它們無效）。只做一次閒置壓縮，等同 Claude Code 原生的閒置壓縮：`running`、`idle`、沒有在飛或排隊的回合、context ≥ 20 萬 token、閒置落在 [54, 58) 分時送一次 `/compact`，每個錨點一次，走同一條熱壓路徑與收據（`primary_cache_actions`），系統訊息是「Codex 閒置壓縮：…」。這顆 bot 的 5h 或週額度用完（含未過期的撞限紀錄）時不壓；額度讀數不明視為還有，讀取失敗則這一輪不壓。
+  - **不把自己當活動**：最近一筆回合是 `/compact`（不論完成或失敗）就不保溫、不壓縮，也不清掉「不用保溫」，直到有別的回合；daemon 重啟後同樣成立（看回合紀錄與收據，不靠記憶體）。child 的壓縮回合不算完成一件工作，不會通知 parent。
+  - **送出前看畫面**：codex 的 `/compact`（自動與手動按鈕同一支）先讀畫面，有對話框（審核、更新、換模型、權限、cwd…）回 409 `dialog_open`，輸入框有字或有排隊的補充回 `composer_busy`，讀不出輸入框回 `composer_unreadable`，一個鍵都不打；自動壓縮撤回 claim，在視窗內下一輪再試。
+  - **收尾**：Codex CLI 0.180.0 的 `/compact` 自成一個回合，畫面以 `• Context compacted · <時間>` 結束，rollout 依序寫 `compacted`、`input_tokens` 為 0 的 `token_count`、`task_complete`；daemon 沿用「Codex 已壓縮」把回合收成完成。
 - **保溫回覆與未讀**：保溫回合的訊息（`any updates` 與 bot 的回覆）帶 `messages.keep_warm = 1`（trigger `messages_keep_warm_mark` 在寫入時蓋，舊列開 DB 時回填），訊息 JSON 的 `keep_warm`；
   daemon 算的未讀（`read_marks` 的 `unread`）一律不計這些回合。run JSON 的 `keep_warm_replied_at`＝最近一次保溫回覆完成時間，從回合紀錄推算：保溫回合完成後、還沒有任何非保溫回合才有值，
   使用者送出新的 prompt（新回合出現）就是 `null`（「之後」以寫入順序 `rowid` 判，同一毫秒也分得出先後；保溫在飛時排進來的使用者回合也算在保溫之後；「最近回合」的第二鍵同樣用 `rowid`，#867），隨 `bot_status` 廣播；網頁據此把主力晶片框上色。
@@ -4632,7 +4640,7 @@ agy 沒有每次啟動指定 hook 的旗標，設定又是使用者（和 Gemini
 daemon 重啟後 re-arm 的 poller 走同一條路，不需要記憶體裡的 hook 時間。
 
 ### 12a.4 畫面判讀：會停下來等人的畫面一律 blocked、不送字、不按鍵
-`agy_screen::blocking_dialog`（只看畫面最底 24 行）：登入（`Select login method:`／未登入歡迎頁）、色彩頁（`Choose your color scheme:`）、條款頁（`Terms of Service & Data Use`——**預設已勾選「允許 Google 收集並使用我的 Interactions 資料」，一個 Enter 就切換同意與否**）、信任框（`Do you trust the contents of this project?` ＋選項）、工具權限框（`Requesting permission for:` … `Run this command?` 加 `> 1. Yes, run command` 等四個選項——**真機 1.2.16 實測**；`Allow access to this URL?`／`Allow calling this tool?` 取自 CHANGELOG，未見過）。真機上 herdr 自己也把這個框判成 `blocked`；daemon 的補標只負責 herdr 判 idle 的那些（登入框等）。認法：標題整行吻合（前面最多一個圖示）；而且**輸入列（單獨一個 `>`）在框標題的下面才算框已經關了**——agy 在回覆裡抄這些字時畫面上只剩輸入列；標題上面的單獨 `>` 是回覆的引文，不擋框（#1530）。1.5.27 起 PreToolUse hook 回 `ask`／`deny` 而工具沒有靜態權限資源時，互動 session 會跳單次核准框（#2463）；標題同樣是 `Allow calling this tool?` 時照工具權限框處理（`dialog_open`，不代按，讓人到終端回答），headless／autonomous 則由 agy 直接拒絕。
+`agy_screen::blocking_dialog`（一般只看畫面最底 24 行，/resume 的搜尋提示與無符合結果訊息則檢查整個可見畫面，優先於底下的核准框，等待使用者關閉後重新判讀）：登入（`Select login method:`／未登入歡迎頁）、色彩頁（`Choose your color scheme:`）、條款頁（`Terms of Service & Data Use`——**預設已勾選「允許 Google 收集並使用我的 Interactions 資料」，一個 Enter 就切換同意與否**）、信任框（`Do you trust the contents of this project?` ＋選項）、工具權限框（`Requesting permission for:` … `Run this command?` 加 `> 1. Yes, run command` 等四個選項——**真機 1.2.16 實測**；`Allow access to this URL?`／`Allow calling this tool?` 取自 CHANGELOG，未見過）。真機上 herdr 自己也把這個框判成 `blocked`；daemon 的補標只負責 herdr 判 idle 的那些（登入框等）。認法：標題整行吻合（前面最多一個圖示）；而且**輸入列（單獨一個 `>`）在框標題的下面才算框已經關了**——agy 在回覆裡抄這些字時畫面上只剩輸入列；標題上面的單獨 `>` 是回覆的引文，不擋框（#1530）。1.5.27 起 PreToolUse hook 回 `ask`／`deny` 而工具沒有靜態權限資源時，互動 session 會跳單次核准框（#2463）；標題同樣是 `Allow calling this tool?` 時照工具權限框處理（`dialog_open`，不代按，讓人到終端回答），headless／autonomous 則由 agy 直接拒絕。
 - 送 prompt 前（`prompt::pane_ready_for_prompt`、`agent.prompt` 路徑）：登入→409 `needs_login`，其餘→409 `dialog_open`，各插一則 system 說明；一個字都不送。
 - herdr 判 `idle` 時（`session_paused` 的巡邏，原本只看 claude）：補標 `blocked`、`blocked_reason.code = agy_dialog`（`text` 說明是哪一種），框關掉就還原；一個鍵都不按。
 - 輸入框判讀（`delivery::box_state("agy")`）：頂部橫幅、一條分隔線、`>` 輸入框、分隔線——跟 claude 現行的框同形狀；樣式讀時 dim 的佔位字算空，純文字讀不放寬。1.5.30 起在 `/config` 開了 Usage Indicators 時，分隔線中段會帶 `ctx NN%`（原為 token 數，#2578）；agy 的分隔線判讀（輸入框、忙碌、狀態區塊、倒回、回覆、斜線輸出、底欄模型）一律容許這一段標籤（`composer.IsAgyUsageRule`：標籤兩側要有空白、其餘全是 `─`／`━` 且至少 8 格），其他 kind 不受影響。
@@ -5150,7 +5158,7 @@ daemon 只接受唯一的直接單行 alias 定義。本機 bash（目前 `SHELL
 
 使用者 2026-12-02 決定，管理頁在停錄後才上傳，轉寫結果回到可編輯草稿。沿用 `[openai_api]` 總開關與同一份 `key_file`，`[openai_api.voice_input].enabled` 預設 `true`。使用固定的 OpenAI `gpt-transcribe`，語言提示預設為 `zh-tw` 與 `en`，繁中提示加當前 bot／專案名稱及短詞表。分享頁沒有語音入口。
 
-語音輸入語言（使用者 2026-12-25，#2848）：`[openai_api.voice_input].language` 可選 `zh-tw`（預設）、`zh-cn`、`en`、`ja`、`auto`，設定頁「語音輸入」有下拉選單，每段錄音開始轉寫時讀一次。它決定 OpenAI 的 `languages[]` 與兩家（含 Gemini 即時串流與備援）的提示詞；中文與日文都另帶 `en` 以容許夾雜英文，`auto` 不送語言代碼、中文仍以繁體書寫。只是辨識提示，不翻譯；設定檔裡不認得的值當成 `zh-tw`。語音對話走同一條轉寫路徑，一併適用。
+語音輸入語言（使用者 2026-12-25，#2848）：`[openai_api.voice_input].language` 可選 `zh-tw`（預設）、`zh-cn`、`en`、`ja`、`auto`，設定頁「語音輸入」有下拉選單，每段錄音開始轉寫時讀一次。它決定 OpenAI 的 `languages[]` 與兩家（含 Gemini 即時串流與備援）的提示詞；中文與日文都另帶 `en` 以容許夾雜英文，`auto` 不送語言代碼、中文仍以繁體書寫。只是辨識提示，不翻譯；設定檔裡不認得的值當成 `zh-tw`。
 
 issue #2605 起，`[openai_api.voice_input]` 多 `provider`（`openai` 預設／`gemini`）與 `backup`（沒寫＝`true`）：主要供應商失敗時自動改用另一家一次。備援只在對方已啟用且 key 可讀時才跑（Gemini 備援看 `[gemini_api]`），且只認可歸類的失敗——缺 key（含 401／403 與 Gemini 的 `API_KEY_INVALID`）、沒額度、429、5xx、連線失敗、逾時；壞音檔與其他 4xx 直接回錯誤不備援。兩次嘗試共用一個總逾時預算（80 秒，單次上限仍 45 秒），備援至少留得到時間；瀏覽器端語音 POST 本來就沒有自動逾時，不會先切斷。兩家都失敗回 `transcription_all_providers_failed`，`detail` 帶兩家錯誤碼。Gemini 走官方 `generateContent`（`gemini-4-hydrogen`、`x-goog-api-key` 標頭、音訊放 `inlineData`，≤20MB 的文件上限由既有 4 MiB 錄音上限涵蓋）：ogg 原樣送，瀏覽器 webm（Opus）先轉封裝成 ogg 再送（OpusHead、OpusTags 各自一篇頁面），mp4（AAC，含 iPhone Safari 的 `audio/mp4` 錄音）用既有 mp4 demux 拆出音框、依 AudioSpecificConfig 包上 ADTS 標頭（AAC LC）送 `audio/aac`；取樣率不在 ADTS 表、聲道組態無法表示或單幀超過 ADTS 長度上限才拒絕該格式（歸類為可備援的格式略過）。既有 admission（request ID 指紋綁定、SQLite 完成標記）對兩次嘗試共用同一列，備援不能繞過「同 ID 至多上游一次」；`creditwatch` 記真正跑了的那一家（成功清除該家額度用盡；Gemini 的額度用盡只認共用分類的 402，429 一律是限流不記額度用盡）。Gemini 回覆要 `finishReason: STOP` 且扣掉 `thought` 部份後有文字才算成功，截斷、被擋或空文字都算上游失敗可備援，不把半句當轉錄結果。
 
@@ -5158,17 +5166,9 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 
 每段限 60 秒、4 MiB。同一管理登入同時只處理一段；每日使用量沒有額度上限。長度以音軌樣本／封包與時間軸驗證。錄音與轉寫文字只在記憶體處理，結果可用同 request ID 取回兩分鐘。SQLite 只保存 request ID、目標與音檔的合併指紋、完成標記，讓重啟或斷線後也能拒絕重送。使用者在上傳後取消時，只會停止等待回應。端點只回傳文字，由使用者另行決定是否送出草稿。
 
-## 16d. 管理頁語音朗讀與語音對話（issue #2558）
-
-取代直接裝 VoiceMode plugin：bot 跑在沒有音訊裝置的主機上，錄音與放音都在網頁做。設定在 `[openai_api.voice_output]`（`enabled` 預設 `false`、`voice` 預設 `coral`、`model` 預設 `gpt-4o-mini-tts`（可選 `tts-1`、`tts-1-hd`）、`speed` 預設 `1`，範圍 0.25–4），沿用 `[openai_api]` 總開關與同一份 `key_file`；總開關或 `voice_output` 沒開時，網頁不顯示任何朗讀入口。
-
-- **朗讀**：`POST /api/messages/{id}/speech`（API.md「管理頁語音朗讀」）只念 assistant 訊息，去掉程式碼區塊、網址與 Markdown 記號，超過 2000 字截斷並以標頭告知；依訊息 id＋設定＋文字快取在 `<data_dir>/speech-cache/`，同一則第二次不計費，14 天沒更新的檔寫入時清掉。成功與額度用完一樣記進 `creditwatch` 的 OpenAI 狀態；每次產生記一行 log（字數、模型、是否截斷）。
-- **語音對話（網頁）**：輸入框旁的「語音對話」鍵開啟後循環：錄音 → 前端 VAD（RMS，開頭 0.4 秒估背景噪音，說話累計 0.25 秒後靜音 1.3 秒算說完；30 秒沒聲音暫停；單段 58 秒上限）→ 走既有 `POST /api/bots/{id}/voice/transcriptions` 轉文字 → **直接送出**（同一般送出，bot 忙時排隊）→ 等 bot 閒下來且出現新的 assistant 訊息 → 朗讀最後一則 → 念完再開始錄音。朗讀時麥克風關著，避免把自己念的內容錄進去。朗讀中按一下就打斷、回到錄音。開啟那一下同時解鎖 iOS 的自動播放，並在支援時取 Screen Wake Lock。轉錄失敗、送出失敗、等回覆超過 15 分鐘或錄音被中斷都會暫停並說明原因，按「繼續語音對話」再開。
-- 費用：TTS 按字數計費，跟語音輸入一樣算在 OpenAI 用量；不另設每日上限。
-
 ## 16e. 用手機跟 Claude Code 通話（使用者 2026-12-25）
 
-跟 §16d 不同：這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。支援本機（Linux）與遠端 Mac 主機上的 claude；遠端 Linux 不支援。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`、`wire_voice_bot.go`。
+這是 Claude Code 自己的 `/voice call`，AG Man 只把手機的麥克風與喇叭接到那台主機的 bot 上。支援本機（Linux）與遠端 Mac 主機上的 claude；遠端 Linux 不支援。WebSocket 契約見 API.md「GET /api/bots/{id}/voice/call」。實作在 `internal/voicecall`、`internal/api/aitext/voice_call.go`、`cmd/agents-managerd-go/wire_voice_call.go`、`wire_voice_bot.go`。
 
 **接通時間**：每通電話在撥號結束（接通或失敗）時寫一行 `voice call connect`，只有毫秒數、沒有內容：`start_wait_ms`（socket 打開到收到 `start`）、`checks_ms`、`audio_ms`、`composer_ms`、`lock_ms`、`typed_ms`、`footer_ms`、`opened_ms`（Claude 打開音訊裝置）、`listening_ms`，都從收到 `start` 起算，沒走到的步驟不出現；頁面有回報時另有 `phone_mic_ms`、`phone_ticket_ms`、`phone_socket_ms`（從按下通話鍵起算）。撥號期間每 100 ms 看一次畫面（通話中 400 ms），輸入框已可讀就不等；打字後每 50 ms 確認指令在輸入框裡才按 Enter。
 

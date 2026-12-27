@@ -16,7 +16,7 @@ import (
 
 const (
 	KeepWarmAfterSecs              = int64(58 * 60)
-	HotCompactMinTokensClaude      = float64(200_000)
+	HotCompactMinTokens            = float64(200_000)
 	WarmCompactMinContextPctClaude = float64(30)
 	FrozenCompactLeadSecs          = int64(6 * 60)
 	KeepWarmText                   = "any updates"
@@ -76,17 +76,22 @@ func DecideStep(i PlanInputs, rule CompactRule) Step {
 	return StepWait
 }
 
-func DecideFrozen(cacheAgeSecs, ttlSecs int64, compactedSinceAnchor bool, contextPct *float64, minContextPct float64) Step {
-	if ttlSecs >= 2*FrozenCompactLeadSecs && !compactedSinceAnchor &&
-		cacheAgeSecs >= ttlSecs-FrozenCompactLeadSecs && cacheAgeSecs < ttlSecs-warmCompactTTLMarginSecs &&
-		contextPct != nil && *contextPct > minContextPct {
+func DecideFrozen(cacheAgeSecs, ttlSecs int64, compactedSinceAnchor, contextOver bool) Step {
+	if ttlSecs >= 2*FrozenCompactLeadSecs && !compactedSinceAnchor && contextOver &&
+		cacheAgeSecs >= ttlSecs-FrozenCompactLeadSecs && cacheAgeSecs < ttlSecs-warmCompactTTLMarginSecs {
 		return StepWarmCompact
 	}
 	return StepWait
 }
 
+func keepWarmKind(kind string) bool {
+	return kinds.Harness(kind) == "claude" || kind == "agy" || kind == "codex"
+}
+
+func idleCompactOnly(bot db.Bot) bool { return bot.Kind == "codex" && bot.IsPrimary == 0 }
+
 func Eligible(kind string, isPrimary bool, runState, agentStatus string, inFlight, queued bool) bool {
-	return isPrimary && (kinds.Harness(kind) == "claude" || kind == "agy") && runState == "running" && agentStatus == "idle" && !inFlight && !queued
+	return isPrimary && keepWarmKind(kind) && runState == "running" && agentStatus == "idle" && !inFlight && !queued
 }
 
 func KeepWarmCrid(anchor string) string { return db.KeepWarmCridPrefix + anchor }
@@ -98,6 +103,17 @@ func IsWarmCompactEcho(anchor time.Time, lastCompact *time.Time) bool {
 
 func WarmCompactNote(ageMin int64) string {
 	return fmt.Sprintf("%scache 年齡已 %d 分鐘，自動送出 /compact（熱壓）", db.WarmCompactNotePrefix, ageMin)
+}
+
+func IdleCompactNote(ageMin int64) string {
+	return fmt.Sprintf("%s已閒置 %d 分鐘，cache 過期前自動送出 /compact", db.IdleCompactNotePrefix, ageMin)
+}
+
+func noteFor(bot db.Bot, ageMin int64) string {
+	if idleCompactOnly(bot) {
+		return IdleCompactNote(ageMin)
+	}
+	return WarmCompactNote(ageMin)
 }
 
 func WarmCompactNoteID(botID, anchor string) string {
@@ -214,6 +230,14 @@ func ContextUsedTokensHot(kind string, statusJSON *string) (float64, bool) {
 		return 0, false
 	}
 	return ClaudeContextTokens(status)
+}
+
+func contextTokens(pc *promptcache.Store, kind, runID string, statusJSON *string) (float64, bool) {
+	if kind == "codex" {
+		n, ok := pc.CodexContextTokens(runID)
+		return float64(n), ok
+	}
+	return ContextUsedTokensHot(kind, statusJSON)
 }
 
 func contextUsedPct(pc *promptcache.Store, kind, runID string, statusJSON *string) *float64 {

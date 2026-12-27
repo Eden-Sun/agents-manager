@@ -62,7 +62,7 @@ function useTightRow(ref: RefObject<HTMLElement | null>, enabled: boolean, signa
     const box = ref.current
     if (!enabled || !box) return
     const parts = [...box.querySelectorAll<HTMLElement>('.composer-tool-stop, .attach-pick, .voice-btn-wrap, .big-slot')]
-    const extras = [...box.querySelectorAll<HTMLElement>('.pc-acts > .voice-talk-btn, .composer-cost-chip')]
+    const extras = [...box.querySelectorAll<HTMLElement>('.composer-cost-chip')]
     const measure = () => setTight(rowIsTight(box.clientWidth - CARD_PAD, parts.map((el) => el.offsetWidth), extras.map(naturalWidth)))
     measure()
     if (typeof ResizeObserver === 'undefined') return

@@ -3,7 +3,6 @@ package kidscache
 import (
 	"context"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -14,17 +13,14 @@ import (
 )
 
 type Kid struct {
-	Name       string
-	Status     string
-	WarmSecs   *int64
-	IdleSecs   *int64
-	NeverCools bool
+	Name     string
+	Status   string
+	WarmSecs *int64
+	IdleSecs *int64
 }
 
 func rank(k Kid) (int, int64) {
 	switch {
-	case k.Status == "idle" && k.NeverCools:
-		return 0, math.MinInt64
 	case k.Status == "idle" && k.WarmSecs != nil && *k.WarmSecs > 0:
 		return 0, -*k.WarmSecs
 	case k.Status == "working" || k.Status == "blocked":
@@ -37,7 +33,7 @@ func rank(k Kid) (int, int64) {
 
 func mins(secs int64) int64 { return (secs + 59) / 60 }
 
-const header = "agents-manager: 你底下的子 agent 的 prompt cache（claude 約 60 分；codex 不會冷）——派工先用 cache 還熱的閒置 child：\n"
+const header = "agents-manager: 你底下的子 agent 的 prompt cache（claude、codex 約 60 分）——派工先用 cache 還熱的閒置 child：\n"
 
 func Render(kids []Kid) string {
 	if len(kids) == 0 {
@@ -68,8 +64,6 @@ func state(k Kid) string {
 		return "停在提示上"
 	case k.Status == "stopped":
 		return "沒在跑"
-	case k.NeverCools:
-		return "cache 熱（codex 不會冷）"
 	case k.WarmSecs != nil && *k.WarmSecs > 0:
 		return fmt.Sprintf("cache 熱，還剩約 %d 分", mins(*k.WarmSecs))
 	case k.WarmSecs != nil && k.IdleSecs != nil:
@@ -106,9 +100,12 @@ func NewKid(name, kind string, run *RunView, last *cacheclock.LastTurn, statusli
 	var warm *int64
 	if ttl, ok := cacheclock.TTLSecs(kind); ok && idle != nil {
 		w := ttl - *idle
+		if cacheclock.CompactedSince(at, last) {
+			w = 0
+		}
 		warm = &w
 	}
-	return Kid{Name: name, Status: run.AgentStatus, WarmSecs: warm, IdleSecs: idle, NeverCools: cacheclock.NeverCools(kind)}
+	return Kid{Name: name, Status: run.AgentStatus, WarmSecs: warm, IdleSecs: idle}
 }
 
 func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID string, now time.Time) (string, error) {
