@@ -225,8 +225,16 @@ test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列�
     assert.equal(orderOf(controls, 'hangup'), true, `大頁面 muted=${muted} 時掛斷在靜音左邊`)
     assert.equal(controls.children[0]?.className.includes('hangup'), true)
     const barActions = root.querySelector('.vc-bar-actions')!
-    assert.equal(orderOf(barActions, 'danger'), true, `縮小列 muted=${muted} 時掛斷在靜音左邊`)
-    assert.equal(barActions.children[0]?.className.includes('danger'), true)
+    assert.equal(orderOf(barActions, 'hangup'), true, `縮小列 muted=${muted} 時掛斷在靜音左邊`)
+    assert.equal(barActions.children[0]?.className.includes('hangup'), true)
+    const barHangup = barActions.querySelector<HTMLButtonElement>('.vc-bar-icon-btn.hangup')!
+    const barMute = barActions.querySelector<HTMLButtonElement>('.vc-bar-icon-btn.mute')!
+    assert.equal(barHangup.textContent.trim(), '', '列上掛斷只有圖示沒有文字')
+    assert.equal(barHangup.getAttribute('aria-label'), '掛斷通話')
+    assert.equal(barHangup.title, '掛斷通話')
+    assert.equal(barMute.textContent.trim(), '', '列上靜音只有圖示沒有文字')
+    assert.equal(barMute.getAttribute('aria-pressed'), String(muted))
+    assert.equal(barMute.title, muted ? '取消靜音' : '靜音')
     const sheetRows = [...root.querySelector('.vc-sheet')!.children].map((el) => el.className.split(' ')[0])
     assert.deepEqual(sheetRows, ['vc-head', 'vc-talk-zone', 'vc-notices', 'vc-status-line', 'vc-controls'], '對話在上、通知、狀態列、按鈕在下')
     assert.ok(root.querySelector('.vc-status-line .vc-orb-small'), '狀態列有小 orb')
@@ -755,7 +763,7 @@ test('通話列放進目前畫面的位置：輸入框上方優先，沒有輸�
   await settle()
   assert.ok(document.querySelector('#chat .vc-bar'))
   assert.equal(document.querySelectorAll('.vc-bar').length, 1)
-  await click([...document.querySelectorAll<HTMLButtonElement>('.vc-bar button')].find((b) => b.textContent === '靜音')!)
+  await click([...document.querySelectorAll<HTMLButtonElement>('.vc-bar button')].find((b) => b.hasAttribute('aria-pressed'))!)
   assert.equal(useVoiceCallStore.getState().muted, true)
   await click(document.querySelector('.vc-bar-main')!)
   assert.ok(document.querySelector('.vc-sheet'))

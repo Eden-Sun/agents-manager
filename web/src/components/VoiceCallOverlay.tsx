@@ -213,17 +213,18 @@ export function VoiceCallOverlay() {
                 {t('去看畫面')}
               </button>
             ) : null}
-            <button type="button" className="mini-btn danger" aria-label={t('掛斷通話')} onClick={hangupVoiceCall}>
-              {t('掛斷')}
+            <button type="button" className="vc-bar-icon-btn hangup" aria-label={t('掛斷通話')} title={t('掛斷通話')} onClick={hangupVoiceCall}>
+              {HANGUP_ICON}
             </button>
             <button
               type="button"
-              className={`mini-btn${muted ? ' active' : ''}`}
+              className={`vc-bar-icon-btn mute${muted ? ' on' : ''}`}
               aria-pressed={muted}
               aria-label={muted ? t('取消靜音') : t('靜音')}
+              title={muted ? t('取消靜音') : t('靜音')}
               onClick={toggleVoiceCallMute}
             >
-              {muted ? t('取消靜音') : t('靜音')}
+              {muted ? MIC_OFF_ICON : MIC_ON_ICON}
             </button>
           </div>
         </div>,
