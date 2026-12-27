@@ -134,6 +134,9 @@ func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refus
 		mic: newRing(), speaker: newRing(), endc: make(chan ending, 1), done: make(chan struct{}),
 		view: View{Type: "state", State: StateConnecting},
 	}
+	if guests, ok := s.Bots.(interface{ IsMeetingGuest(string) bool }); !ok || !guests.IsMeetingGuest(botID) {
+		c.limit = s.Timing.Limit
+	}
 	c.trace.start = time.Now()
 	c.view.CallID = c.ID
 	s.mu.Lock()

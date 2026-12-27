@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"time"
 )
 
 //go:embed profile.json
@@ -24,6 +23,8 @@ type pageProfile struct {
 	Recording string `json:"recording"`
 	Language  string `json:"language"`
 	Silence   int64  `json:"silence"`
+	Alone     int64  `json:"alone"`
+	Back      int64  `json:"back"`
 }
 
 func loadProfile(raw []byte) (pageProfile, error) {
@@ -46,8 +47,8 @@ func loadProfile(raw []byte) (pageProfile, error) {
 	return p, nil
 }
 
-func (p pageProfile) script(silence time.Duration) string {
-	p.Silence = silence.Milliseconds()
+func (p pageProfile) script(t timing) string {
+	p.Silence, p.Alone, p.Back = t.silence.Milliseconds(), t.alone.Milliseconds(), t.grace.Milliseconds()
 	raw, _ := json.Marshal(p)
 	return pageJS + "(" + string(raw) + ")"
 }

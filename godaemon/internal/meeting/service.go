@@ -25,6 +25,8 @@ const (
 	Failed    = "failed"
 )
 
+const longest = 4 * time.Hour
+
 var (
 	ErrWishesOpen   = errors.New("meeting_wishes_open")
 	ErrBriefingLong = errors.New("briefing_too_long")
@@ -33,7 +35,6 @@ var (
 	ErrUnsupported  = errors.New("meeting_unsupported")
 	ErrState        = errors.New("meeting_state")
 	ErrCleanup      = errors.New("meeting_cleanup")
-	ErrLimitPassed  = errors.New("limit_passed")
 )
 
 type Problem struct {
@@ -49,8 +50,7 @@ type Meeting struct {
 	Participants  *int       `json:"participants"`
 	Listen        bool       `json:"listen"`
 	Speak         bool       `json:"speak"`
-	EndsAt        *time.Time `json:"ends_at"`
-	LimitMinutes  int        `json:"limit_minutes"`
+	AloneUntil    *time.Time `json:"alone_until"`
 	Briefing      string     `json:"briefing,omitempty"`
 	Wishes        []string   `json:"wishes,omitempty"`
 	WishesHandled []int      `json:"wishes_handled"`
@@ -83,7 +83,6 @@ type session struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	done     chan struct{}
-	started  time.Time
 	timer    *time.Timer
 	captions []Caption
 	epoch    uint64
@@ -191,16 +190,13 @@ func (c credentials) contains(text string) bool {
 	return strings.Contains(text, c.link) || c.password != "" && strings.Contains(text, c.password)
 }
 
-func (s *Service) Start(ctx context.Context, bot, link, password, brief string, minutes int) (Meeting, error) {
-	if minutes == 0 {
-		minutes = 30
-	}
+func (s *Service) Start(ctx context.Context, bot, link, password, brief string) (Meeting, error) {
 	if utf8.RuneCountInString(brief) > limits.MaxBriefingRunes {
 		return Meeting{}, ErrBriefingLong
 	}
 	c := credentials{link, password}
 	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(link, " \r\n\t\\") || strings.TrimSpace(brief) == "" || c.contains(brief) || minutes < 5 || minutes > 120 {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(link, " \r\n\t\\") || strings.TrimSpace(brief) == "" || c.contains(brief) {
 		return Meeting{}, ErrInvalid
 	}
 	if !s.cfg.Eligible(ctx, bot) {
@@ -216,45 +212,14 @@ func (s *Service) Start(ctx context.Context, bot, link, password, brief string, 
 		return Meeting{}, ErrBusy
 	}
 	r := s.begin(bot, Joining)
-	r.started = time.Now().UTC()
 	r.view.Briefing = brief
-	s.limit(r, minutes)
-	s.publish(r)
-	go s.run(r, c, slot)
-	return r.view, nil
-}
-
-func (s *Service) limit(r *session, minutes int) {
-	end := r.started.Add(time.Duration(minutes) * time.Minute)
-	r.view.EndsAt = &end
-	r.view.LimitMinutes = minutes
-	if r.timer != nil {
-		r.timer.Stop()
-	}
-	r.timer = time.AfterFunc(time.Until(end), func() {
+	r.timer = time.AfterFunc(longest, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if r.view.EndsAt == &end {
-			s.leave(r, "time_over", nil)
-		}
+		s.leave(r, "time_over", nil)
 	})
-}
-
-func (s *Service) Limit(minutes int) (Meeting, error) {
-	if minutes < 5 || minutes > 120 {
-		return Meeting{}, ErrInvalid
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r := s.current
-	if r == nil || (r.view.State != Joining && r.view.State != InMeeting) {
-		return Meeting{}, ErrState
-	}
-	if time.Until(r.started.Add(time.Duration(minutes)*time.Minute)) <= time.Minute {
-		return Meeting{}, ErrLimitPassed
-	}
-	s.limit(r, minutes)
 	s.publish(r)
+	go s.run(r, c, slot)
 	return r.view, nil
 }
 
@@ -262,7 +227,7 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 	if r.ctx.Err() != nil {
 		return
 	}
-	r.view.Listen, r.view.Speak = false, false
+	r.view.Listen, r.view.Speak, r.view.AloneUntil = false, false, nil
 	r.view.State = Leaving
 	r.view.Error = problem
 	r.view.EndReason = reason

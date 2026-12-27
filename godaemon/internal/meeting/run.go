@@ -123,6 +123,10 @@ func (s *Service) applyPage(r *session, p PageState) Meeting {
 	} else {
 		v.Participants = &p.Participants
 	}
+	v.AloneUntil = nil
+	if !p.AloneUntil.IsZero() {
+		v.AloneUntil = &p.AloneUntil
+	}
 	v.State = InMeeting
 	s.publish(r)
 	return *v
@@ -142,7 +146,7 @@ func (s *Service) Gates(listen, speak bool) (Meeting, error) {
 		return Meeting{}, ErrState
 	}
 	j := s.cfg.Joiner
-	if p := j.State(); (listen || speak) && p.Participants != 2 {
+	if p := j.State(); !p.AloneUntil.IsZero() || (listen || speak) && p.Participants != 2 {
 		s.applyPage(r, p)
 		return Meeting{}, ErrState
 	}
@@ -168,7 +172,7 @@ func (s *Service) pipe(r *session, from, to Audio, listen bool) {
 		if !listen {
 			open = r.view.Speak
 		}
-		if !open || epoch != r.epoch || !time.Now().Before(*r.view.EndsAt) {
+		if !open || epoch != r.epoch {
 			clear(frame[:])
 		}
 		s.mu.Unlock()

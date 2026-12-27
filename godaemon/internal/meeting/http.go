@@ -54,22 +54,13 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /api/bots/{id}/meeting":
 		var b struct {
 			Link, Password, Briefing string
-			Minutes                  *int
 		}
 		if !decode(w, r, &b) {
 			err = ErrInvalid
 			break
 		}
-		minutes := 30
-		if b.Minutes != nil {
-			minutes = *b.Minutes
-		}
-		if minutes < 5 || minutes > 120 {
-			err = ErrInvalid
-			break
-		}
 		status = http.StatusAccepted
-		v, err = s.Start(r.Context(), r.PathValue("id"), b.Link, b.Password, b.Briefing, minutes)
+		v, err = s.Start(r.Context(), r.PathValue("id"), b.Link, b.Password, b.Briefing)
 	case "POST /api/meeting/gates":
 		var b struct{ Listen, Speak *bool }
 		if !decode(w, r, &b) || b.Listen == nil || b.Speak == nil {
@@ -77,13 +68,6 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		v, err = s.Gates(*b.Listen, *b.Speak)
-	case "POST /api/meeting/limit":
-		var b struct{ Minutes int }
-		if !decode(w, r, &b) {
-			err = ErrInvalid
-			break
-		}
-		v, err = s.Limit(b.Minutes)
 	case "POST /api/meeting/leave":
 		v, err = s.Leave()
 	case "POST /api/meeting/wishes/handled":
@@ -106,7 +90,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		status = 409
-		if err == ErrInvalid || err == ErrBriefingLong || err == ErrLimitPassed {
+		if err == ErrInvalid || err == ErrBriefingLong {
 			status = 400
 		}
 		if err == ErrUnsupported {

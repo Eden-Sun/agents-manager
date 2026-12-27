@@ -67,7 +67,7 @@ func run(t *testing.T, r *room, password string) (*meeting.Service, *guest, *Joi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Start(context.Background(), "bot", r.link(""), password, "terms", 0); err != nil {
+	if _, err := s.Start(context.Background(), "bot", r.link(""), password, "terms"); err != nil {
 		t.Fatal(err)
 	}
 	return s, g, j
