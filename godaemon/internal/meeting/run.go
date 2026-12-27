@@ -134,6 +134,10 @@ func (s *Service) applyPage(r *session, p PageState, mode string) Meeting {
 	if !p.AloneUntil.IsZero() {
 		v.AloneUntil = &p.AloneUntil
 	}
+	if v.JoinedAt == nil {
+		now := time.Now().UTC()
+		v.JoinedAt = &now
+	}
 	v.State = InMeeting
 	s.publish(r)
 	return *v
