@@ -46,7 +46,7 @@ import { VoiceCallButton } from './VoiceCallButton'
 import { MeetingButton } from '../meeting/MeetingAction'
 import { PhoneComposerCard } from './PhoneComposerCard'
 import { BigButtonSlot } from './BigButtonSlot'
-import { usePhoneComposer } from '../hooks/usePhoneComposer'
+import { FIELD_MIN_COLD, usePhoneComposer } from '../hooks/usePhoneComposer'
 import { useCostHint } from '../hooks/useCostHint'
 import { VoiceCallBarSlot } from './VoiceCallBarSlot'
 import { SentViaTag } from './SentViaTag'
@@ -127,7 +127,7 @@ import { ApiBalanceInline } from './ApiBalanceInline'
 import { PreviewPanel } from './PreviewPanel'
 import { isTopLevelBot } from '../store/routeSync'
 import { ToolsHint } from './Tools'
-import { compactTokens } from '../lib/composerCost'
+import { coldPlaceholder, compactTokens } from '../lib/composerCost'
 import { COMPACTING_LABEL } from './lampLabel'
 import { GPT_61_SOL_CONTEXT_WINDOW, effectiveModelOf, sol500kContext, solWindowApplies } from '../lib/codexContextWindow'
 import { ChildNoticeMessages } from './ChildNoticeMessages'
@@ -920,7 +920,9 @@ function Composer({
   const noteSend = useRefocusAfterSend(sending, ref, phone)
   const voice = useVoiceInput({ botId, draftKey, inputRef: ref, disabled: sending, phone })
   const inFlight = Boolean(state.inFlightTurnId)
-  const costHint = useCostHint(botId).text !== null
+  const cost = useCostHint(botId)
+  const costHint = cost.text !== null
+  const cold = voice.phase === 'idle' ? coldPlaceholder(cost.view, phone) : null
   const card = usePhoneComposer({
     botId,
     enabled: phone,
@@ -928,6 +930,7 @@ function Composer({
     content: text !== '' || files.items.length > 0,
     busy: sending || voice.phase !== 'idle',
     signature: `${lang}:${botKind}:${inFlight}:${costHint}`,
+    fieldMin: cold === null ? 0 : FIELD_MIN_COLD,
   })
   const setSending = (v: boolean) => {
     if (v) {
@@ -1224,7 +1227,7 @@ function Composer({
     ? t('錄音中 {elapsed}', { elapsed: voice.elapsed })
     : phone && portrait && inFlight && (!state.disabled || state.queueFull) && card.layout === 'one'
       ? t('訊息…')
-      : composerPlaceholder(state, { phone, starting: startingItems.length > 0 })
+      : composerPlaceholder(state, { phone, starting: startingItems.length > 0, cold })
   const field = (
     <textarea
       ref={ref}

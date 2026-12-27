@@ -14,6 +14,9 @@ import (
 type statuslines map[string]string
 
 func (statuslines) ColdFiveHourPct(string) (float64, bool) { return 0, false }
+func (statuslines) ResumedCall(string, *string, *string) (*time.Time, bool) {
+	return nil, true
+}
 
 func (s statuslines) StatuslineAt(run string) *string {
 	if v, ok := s[run]; ok {

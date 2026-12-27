@@ -173,3 +173,25 @@ func TestAMalformedSessionIsRefusedEvenWhenTheRunIsBoundToIt(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUnconfirmedResumeIsReadOnlyWhileNoOtherSessionIsKnown(t *testing.T) {
+	const resumed = `UPDATE runs SET native_session_id = NULL, resume_session_id = 'abc', resume_outcome = NULL`
+	for _, c := range []struct {
+		name, stmt, live string
+		reach, want      bool
+	}{
+		{"resumed", resumed, "", true, true},
+		{"another resume", `UPDATE runs SET native_session_id = NULL, resume_session_id = 'other'`, "", true, false},
+		{"mismatch", `UPDATE runs SET native_session_id = NULL, resume_session_id = 'abc', resume_outcome = 'mismatch'`, "", true, false},
+		{"other native session", `UPDATE runs SET native_session_id = 'new', resume_session_id = 'abc'`, "", true, false},
+		{"other live session", resumed, "new", true, false},
+		{"herdr unreachable", resumed, "", false, false},
+	} {
+		e := setup(t)
+		e.sqlNow(c.stmt)(t.Context())
+		e.live, e.bound, e.reach = c.live, c.live != "", c.reach
+		if _, ok := e.readOK(); ok != c.want {
+			t.Errorf("%s: read = %v", c.name, ok)
+		}
+	}
+}

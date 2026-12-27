@@ -94,6 +94,7 @@ type RunView struct {
 type StatuslineReader interface {
 	StatuslineAt(runID string) *string
 	ColdFiveHourPct(runID string) (float64, bool)
+	ResumedCall(runID string, native, resume *string) (last *time.Time, current bool)
 }
 
 func NewKid(name, kind string, run *RunView, last *cacheclock.LastTurn, statusline *string, now time.Time) Kid {
@@ -148,6 +149,7 @@ func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID s
 		var view *RunView
 		var line *string
 		var wake *float64
+		var resumed *time.Time
 		if r, ok := runs[b.ID]; ok {
 			delete(runs, b.ID)
 			if r.AgentName != nil {
@@ -156,14 +158,22 @@ func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID s
 			view = &RunView{ID: r.ID, AgentStatus: r.AgentStatus, StatusSince: r.AgentStatusSince}
 			if clock != nil {
 				line = clock.StatuslineAt(r.ID)
-				if pct, ok := clock.ColdFiveHourPct(r.ID); ok && b.Kind == "codex" {
-					wake = &pct
+				if b.Kind == "codex" {
+					at, current := clock.ResumedCall(r.ID, r.NativeSessionID, r.ResumeSessionID)
+					resumed = at
+					if pct, ok := clock.ColdFiveHourPct(r.ID); ok && current {
+						wake = &pct
+					}
 				}
 			}
 		}
 		var last *cacheclock.LastTurn
 		if lt, ok := lastTurns[b.ID]; ok {
 			last = &lt
+		}
+		if resumed != nil && (last == nil || last.Status != "in_flight") {
+			at := rstime.Time{Instant: *resumed}.ISOMillis()
+			last, line = nil, &at
 		}
 		kid := NewKid(name, b.Kind, view, last, line, now)
 		kid.WakePct = wake

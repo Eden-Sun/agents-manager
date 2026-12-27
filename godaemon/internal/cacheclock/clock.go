@@ -105,6 +105,10 @@ func (c *Clock) ColdFiveHourPct(runID string) (float64, bool) {
 	return c.pc.ColdFiveHourPct(runID)
 }
 
+func (c *Clock) ResumedCall(runID string, native, resume *string) (*time.Time, bool) {
+	return c.pc.ResumedCall(runID, native, resume)
+}
+
 func (c *Clock) PromptCache() *promptcache.Store {
 	return c.pc
 }

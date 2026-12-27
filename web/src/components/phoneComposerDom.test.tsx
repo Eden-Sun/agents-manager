@@ -11,6 +11,7 @@ import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } fro
 import { cancelTranscription, startTranscription } from './voiceJob'
 import { BigButtonSlot, type BigButtonSlotProps } from './BigButtonSlot'
 import { ChatPanel } from './ChatPanel'
+import { FIELD_MIN_COLD, rowIsTight } from '../hooks/usePhoneComposer'
 
 const transport = rawTransport as Transport
 const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, fetch: globalThis.fetch, upload: transport.upload }
@@ -518,4 +519,51 @@ test('錄音、送出中、上傳中、上傳失敗、轉文字中都不是電�
     assert.equal(big().disabled, false)
     await unmountAll()
   }
+})
+
+const coldCodex = (pct: number | null, used: number) => act(async () => useStore.setState((s) => ({
+  bots: s.bots.map((b) => (b.id === 'b1' ? { ...b, kind: 'codex' as const } : b)),
+  runs: { ...s.runs, b1: { ...s.runs.b1!, ...COLD(), prompt_cache: toPromptCache({ source: 'rollout_estimate', warm: false, expires_at: Math.floor(Date.now() / 1000) - 7200, recache_tokens_if_cold: 196_000, cold_five_hour_pct: pct }) } },
+  quota: { codex: { five_hour: { used_pct: used, resets_at: new Date(Date.now() + 3_600_000).toISOString() } } },
+}) as never))
+const input = () => q<HTMLTextAreaElement>('.bot-composer textarea')!
+
+test('剛接回的冷 codex：空輸入框的提示字寫 5h 代價，電腦與手機各一種長度', async () => {
+  for (const [kind, enough, short] of [
+    ['desktop', '快取已冷，送出約耗 5h 9%', '快取已冷，約耗 5h 9%，只剩 2%'],
+    ['phone', '快取冷，送出約耗 5h 9%', '快取冷 耗 5h 9% 剩 2%'],
+    ['landscape', '快取冷，送出約耗 5h 9%', '快取冷 耗 5h 9% 剩 2%'],
+  ] as const) {
+    screen(kind)
+    await open({ kind: 'codex' })
+    const plain = input().placeholder
+    await coldCodex(9, 60)
+    assert.equal(input().placeholder, enough)
+    await coldCodex(9, 98)
+    assert.equal(input().placeholder, short)
+    await coldCodex(null, 98)
+    assert.equal(input().placeholder, plain, '不知道百分比時照舊')
+    await unmountAll()
+  }
+})
+
+test('冷快取的提示字讓位給執行中、不能送、補充與啟動中', async () => {
+  for (const kind of ['desktop', 'phone'] as const) {
+    screen(kind)
+    await open({ kind: 'codex', working: true })
+    await coldCodex(9, 98)
+    assert.doesNotMatch(input().placeholder, /快取/)
+    await act(async () => useStore.setState((s) => ({ turns: { b1: {} }, runs: { ...s.runs, b1: { ...s.runs.b1!, state: 'starting', agent_status: 'unknown' } } }) as never))
+    assert.doesNotMatch(input().placeholder, /快取/)
+    await act(async () => useStore.setState((s) => ({ runs: { ...s.runs, b1: { ...s.runs.b1!, state: 'running', agent_status: 'blocked' } } }) as never))
+    assert.doesNotMatch(input().placeholder, /快取/)
+    await unmountAll()
+  }
+})
+
+test('冷快取的提示字放不進一列時，手機卡片換成兩列', () => {
+  const parts = [44, 44, 76]
+  assert.equal(rowIsTight(546, parts, [175]), false)
+  assert.equal(rowIsTight(546, parts, [175], FIELD_MIN_COLD), true)
+  assert.equal(rowIsTight(626, parts, [175], FIELD_MIN_COLD), false)
 })

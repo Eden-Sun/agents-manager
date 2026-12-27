@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 )
 
 func tokenCount(at time.Time, input int) string {
@@ -327,4 +328,47 @@ func TestACodexCompactTurnDoesNotRestoreASkippedKeepWarm(t *testing.T) {
 	if e.skipped(bot) {
 		t.Fatal("a real turn restores keep-warm")
 	}
+}
+
+type resumedRollout struct {
+	ports.TranscriptAccess
+	path string
+}
+
+func (r resumedRollout) LocalCodexRolloutPath(context.Context, ports.BotID, ports.SessionID) (string, bool, error) {
+	return r.path, true, nil
+}
+
+func TestAResumedCodexIsNotCompactedBeforeItsFirstTurn(t *testing.T) {
+	for _, primary := range []bool{false, true} {
+		e := newEnv(t)
+		bot, run := e.codex("b", primary, 55*time.Minute, 0)
+		path := filepath.Join(t.TempDir(), "rollout.jsonl")
+		if err := os.WriteFile(path, []byte(tokenCount(e.clock.Now().Add(-26*time.Hour), 300_000)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if primary {
+			if _, err := e.s.SkipRoute(e.ctx, bot.ID, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		refresh := func(resumed bool) {
+			session := "s-old"
+			promptcache.Refresher{
+				Store: e.ledger.PromptCache(), Files: localfs.New(), Rollouts: resumedRollout{path: path}, Events: e.events, Lineage: noLineage{},
+				BotHost: func(context.Context, string) (string, error) { return "local", nil }, Resumed: resumed,
+			}.RefreshCodex(e.ctx, run.ID, bot.ID, &session)
+		}
+		refresh(true)
+		e.sweeps(2)
+		e.wantSent("resumed, no turn yet", 0, 0)
+		refresh(false)
+		e.wantStep(bot, run, epoch, StepWarmCompact)
+	}
+}
+
+type noLineage struct{}
+
+func (noLineage) RecordRolloutTokens(context.Context, string, string, promptcache.CodexTotalUsage, int64) error {
+	return nil
 }

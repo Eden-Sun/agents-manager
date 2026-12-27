@@ -27,6 +27,7 @@ type SyncTotals struct {
 
 type entry struct {
 	sessionID       string
+	resumed         bool
 	path            string
 	hasPath         bool
 	offset          uint64
@@ -96,7 +97,7 @@ func (s *Store) usage(runID string) (CodexUsage, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entries[runID]
-	if e == nil || e.usage == nil {
+	if e == nil || e.usage == nil || e.resumed {
 		return CodexUsage{}, false
 	}
 	return *e.usage, true
@@ -114,7 +115,7 @@ func (s *Store) CodexContextTokens(runID string) (int64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entries[runID]
-	if e == nil || e.usage == nil || e.usage.Input <= 0 || !e.hasReadAt || s.clock.Since(e.readAt) > contextFreshFor {
+	if e == nil || e.resumed || e.usage == nil || e.usage.Input <= 0 || !e.hasReadAt || s.clock.Since(e.readAt) > contextFreshFor {
 		return 0, false
 	}
 	return e.usage.Input, true

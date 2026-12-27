@@ -11,7 +11,7 @@ export interface ComposerLabelState {
   startingRun?: boolean
 }
 
-export function composerPlaceholder(state: ComposerLabelState, o: { phone: boolean; starting: boolean; noFiles?: boolean }): string {
+export function composerPlaceholder(state: ComposerLabelState, o: { phone: boolean; starting: boolean; noFiles?: boolean; cold?: string | null }): string {
   if (state.disabled) return o.phone
     ? state.reason || t('目前無法送出訊息')
     : t('{reason}——可以先打，恢復後再送', { reason: state.reason || t('目前無法送出訊息') })
@@ -22,6 +22,7 @@ export function composerPlaceholder(state: ComposerLabelState, o: { phone: boole
     if (state.autoStart) return t('輸入訊息…（bot 沒在跑，送出會先啟動它）')
     return t('這回合還在跑，先打下一則…（送出會排隊）')
   }
+  if (o.cold && !o.starting) return o.cold
   return o.phone || o.noFiles ? t('輸入訊息…') : t('輸入訊息…（檔案可直接拖放或貼上）')
 }
 

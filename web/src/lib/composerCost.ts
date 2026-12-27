@@ -169,6 +169,14 @@ export function coldChipShort(v: CacheView | null): string | null {
   return v.rewriteTokens !== null ? chipFiveHour(t('快取冷 · {tokens}', { tokens: tokensK(v.rewriteTokens) }), v) : t('快取冷')
 }
 
+export function coldPlaceholder(v: CacheView | null, phone: boolean): string | null {
+  if (!v || v.working || v.state !== 'cold' || v.fiveHourPct == null) return null
+  const pct = wholePct(v.fiveHourPct)
+  const left = fiveHourShort(v)
+  if (left === null) return phone ? t('快取冷，送出約耗 5h {pct}', { pct }) : t('快取已冷，送出約耗 5h {pct}', { pct })
+  return phone ? t('快取冷 耗 5h {pct} 剩 {left}%', { pct, left }) : t('快取已冷，約耗 5h {pct}，只剩 {left}%', { pct, left })
+}
+
 export function coldWarning(v: CacheView | null): string | null {
   if (!v || v.working) return null
   if (v.state === 'hot' && v.mins !== null && v.mins <= 2) {
