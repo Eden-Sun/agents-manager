@@ -412,9 +412,25 @@ test('both meeting controls require confirmation', async () => {
   await act(async () => { sheet.dispatchEvent(ptr('pointerdown', 20)) })
   assert.equal(leaveCalls, 0)
   await act(async () => { sheet.dispatchEvent(ptr('pointerup', 320)) })
+  await settle()
   assert.equal(leaveCalls, 1)
+  assert.equal(useMeetingStore.getState().sheetOpen, false, 'user leave closes meeting sheet at once')
+  assert.equal(document.querySelector('[data-k="meeting-sheet"]'), null)
+  assert.equal(document.querySelector('[data-k="meeting-bar"]'), null)
+
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: { id: 'm-alone', bot_id: 'b1', state: 'in_meeting', ready: true, participants: 1, listen: false, speak: 'off', alone_until: null },
+    })
+    handleMeetingFrame({
+      type: 'meeting',
+      data: { id: 'm-alone', bot_id: 'b1', state: 'ended', ready: false, participants: null, listen: false, speak: 'off', alone_until: null, end_reason: 'user_left' },
+    })
+  })
+  await settle()
   const dismiss = document.querySelector<HTMLButtonElement>('[data-k="meeting-dismiss"]')!
-  assert.ok(dismiss)
+  assert.ok(dismiss, 'non-user ending still shows ended card')
   assert.equal(document.querySelector('[data-k="meeting-transcript-note"]')?.textContent, '對話紀錄在這個 Bot 的對話裡')
   await act(async () => { dismiss.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
   assert.equal(useMeetingStore.getState().sheetOpen, true)
