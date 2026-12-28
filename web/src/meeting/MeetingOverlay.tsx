@@ -50,16 +50,10 @@ export function MeetingOverlay() {
   const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
   useDialogFocus(sheetOpen, sheetRef, {
-    initialFocus: () => {
-      const linkInput = sheetRef.current?.querySelector<HTMLInputElement>('input[name="meeting-link"]')
-      const pwInput = sheetRef.current?.querySelector<HTMLInputElement>('input[name="meeting-password"]')
-      if (linkInput && pwInput && linkInput.value.trim()) return pwInput
-      return (
-        sheetRef.current?.querySelector<HTMLElement>(
-          '[data-k="meeting-minimize"], [data-k="meeting-dismiss"], input[name="meeting-link"]',
-        ) ?? null
-      )
-    },
+    initialFocus: () =>
+      sheetRef.current?.querySelector<HTMLElement>(
+        '[data-k="meeting-minimize"], [data-k="meeting-dismiss"]',
+      ) ?? null,
   })
   const [now, setNow] = useState(() => Date.now())
 

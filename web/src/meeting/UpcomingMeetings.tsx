@@ -4,7 +4,6 @@ import { fmtTime, useUserTimeZone } from '../lib/userTime'
 import { useStore } from '../store/store'
 import { meetingCodeMessage } from './copy'
 import { projectLead, useMeetingEntry } from './entry'
-import { MeetingManualJoin } from './MeetingAction'
 import type { MeetingRoleId } from './types'
 import { useUpcomingMeetings, type UpcomingItem } from './useUpcomingMeetings'
 import './meeting.css'
@@ -71,11 +70,6 @@ function Card({ botId }: { botId: string }) {
             : t('今天還有 {n} 場會議', { n: later.length })}
         </button>
         {laterOpen && <div className="upcoming-later-list" data-k="upcoming-later-list">{later.map(renderRow)}</div>}
-      </div>
-    )}
-    {(soon.length > 0 || laterOpen) && (
-      <div className="upcoming-manual-row">
-        <MeetingManualJoin botId={botId} />
       </div>
     )}
     {error && <small role="alert">{t('無法更新自動加入設定')}</small>}
