@@ -114,7 +114,7 @@ it('手機 AGY：5h 用盡改寫「用完」，7d 照常顯示', async () => {
     await mountPhone({ g: { five: quotaWindow(0, 4), week: quotaWindow(75, 100) }, limitHit: { message: 'five hour reached', until: new Date(Date.now() + 14_400_000).toISOString(), at: new Date().toISOString(), bucket: 'five_hour' } })
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     const [g5, g7] = gRows(cell)
-    assert.match(g5.querySelector('.q-usedup')?.textContent ?? '', /^用完 /, '5h 用盡改寫「用完」')
+    assert.match(g5.querySelector('.q-usedup')?.textContent ?? '', /^0% ↻/, '5h 用盡改寫 0% ↻')
     assert.equal(g7.querySelector('.q-num')?.textContent, '75%')
   })
 })
@@ -134,7 +134,7 @@ it('手機 AGY：週窗用盡改寫「用完」，不寫 0%', async () => {
     await mountPhone({ g: { five: quotaWindow(100, 4), week: quotaWindow(0, 100) }, limitHit: { message: 'weekly reached', until: new Date(Date.now() + 360_000_000).toISOString(), at: new Date().toISOString(), bucket: 'gemini_weekly' } })
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     const [, g7] = gRows(cell)
-    assert.match(g7.querySelector('.q-usedup')?.textContent ?? '', /^用完 /)
+    assert.match(g7.querySelector('.q-usedup')?.textContent ?? '', /^0% ↻/)
     assert.equal(g7.querySelector('.q-num'), null)
   })
 })
@@ -145,7 +145,7 @@ it('手機 AGY：被擋只改寫被擋的那窗，bucket 不明每窗改寫「�
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.equal(cell.querySelector('.quota-limit-mark'), null, '不再標「限」')
     const [, g7] = gRows(cell)
-    assert.match(g7.querySelector('.q-usedup')?.textContent ?? '', /^用完 /, '被擋的 7d 改寫「用完」')
+    assert.match(g7.querySelector('.q-usedup')?.textContent ?? '', /^0% ↻/, '被擋的 7d 改寫 0% ↻')
   })
   await withPhone(async () => {
     await mountPhone({ limitHit: { message: 'quota reached', until: new Date(Date.now() + 7_200_000).toISOString(), at: new Date().toISOString(), bucket: null } })
@@ -259,8 +259,8 @@ test('方案 A 列欄寬由同組共用 subgrid：標籤與數字依內容收窄
   assert.match(numRule, /margin-left:\s*3px/, '條尾到數字首字距 3px')
   const usedIdx = stripCss.indexOf('.q-usedup {')
   const usedRule = stripCss.slice(usedIdx, stripCss.indexOf('}', usedIdx))
-  assert.match(usedRule, /grid-column:\s*2 \/ 5/, '用完文字跨條與數字欄且不撐寬數字欄')
-  assert.doesNotMatch(usedRule, /max-width:/, '用完文字不截斷倒數')
+  assert.match(usedRule, /grid-column:\s*2 \/ 4/, '用完文字只跨條與數字欄、不撐寬格子（2026-12-26）')
+  assert.doesNotMatch(usedRule, /max-width:/, '用完文字不自訂截斷寬度（格欄寬即上限）')
   const mobileCss = readFileSync(new URL('./mobileQuota.css', import.meta.url), 'utf8')
   assert.match(mobileCss, /\.main-head \.q-rows\s*\{[^}]*grid-template-columns:\s*max-content 24px max-content 1fr/, '手機條維持 24px 並共用欄寬')
   assert.match(mobileCss, /\.main-head \.quota-hp\.agy \.q-rows\s*\{[^}]*grid-template-columns:\s*max-content 22px max-content 1fr/, '手機 agy 條維持 22px 並共用欄寬')

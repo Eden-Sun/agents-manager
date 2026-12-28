@@ -771,6 +771,14 @@ export class MockTransport implements Transport {
       agy.seven_day = { used_pct: 98.78, resets_at: resets }
       agy.limit_hit = { message: 'hit', bucket: 'gemini_weekly', until: new Date(Date.parse(resets) + 500).toISOString(), at: now() }
     }
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('am-mock-out') === '1') {
+      const codex = this.quota.codex as Rec
+      codex.five_hour = { used_pct: 100, resets_at: inHours(0.9) }
+      const cc1 = this.quota['claude:cc1'] as Rec
+      cc1.five_hour = { used_pct: 100, resets_at: inHours(2) }
+      const agy = this.quota.agy as Rec
+      agy.five_hour = { used_pct: 100, resets_at: inHours(3) }
+    }
     const p: MockProject = {
       id: ulid('proj'),
       path: '/Users/me/project/agents-manager',

@@ -75,7 +75,7 @@ test('item1: opus 撞限不讓 7d 列變「用完」，照常顯示條與百分�
   assert.match(aria, /重置/, 'aria-label 帶重置時刻')
   const popRow = await openMenu(cell)
   const line = popLine(popRow, '7d')!
-  assert.match(line.querySelector('.quota-blocked-note')?.textContent ?? '', /^Opus 用完 /, '面板 7d 列標 Opus 用完')
+  assert.match(line.querySelector('.quota-blocked-note')?.textContent ?? '', /^Opus 0% ↻/, '面板 7d 列標 Opus 0% ↻')
   assert.equal(line.querySelector('.quota-bar-pct')?.textContent?.trim(), '40', '面板 7d 數字照常是剩餘百分比')
 })
 
@@ -83,20 +83,20 @@ test('item2: 無 bucket 撞限，兩列「用完」時間都用 limit_hit.until�
   const cell = await mountClaude({ fiveUsed: 63, sevenUsed: 12, hit: { bucket: null, untilInMs: 2 * HOUR_MS } })
   for (const label of ['5h', '7d']) {
     const used = rowByLabel(cell, label)?.querySelector('.q-usedup')
-    assert.match(used?.textContent ?? '', /^用完 2h/, `${label} 列用完時間來自 until`)
+    assert.match(used?.textContent ?? '', /^0% ↻2h/, `${label} 列用完時間來自 until`)
     assert.ok(!(used?.textContent ?? '').includes('天'), `${label} 列沒有窗重置的天數`)
   }
   const popRow = await openMenu(cell)
   for (const win of ['5h', '7d']) {
     const note = popLine(popRow, win)?.querySelector('.quota-blocked-note')?.textContent ?? ''
-    assert.match(note, /^用完 /, `${win} 面板列有被擋標記`)
+    assert.match(note, /^0% ↻/, `${win} 面板列有被擋標記`)
     assert.match(note, /2 小時/, `${win} 面板標記時間來自 until`)
   }
 })
 
 test('item2: 有 bucket 撞限只擋自己那列，時間用 until；另一列照常', async () => {
   const cell = await mountClaude({ fiveUsed: 63, sevenUsed: 12, hit: { bucket: 'seven_day', untilInMs: 5 * HOUR_MS } })
-  assert.match(rowByLabel(cell, '7d')?.querySelector('.q-usedup')?.textContent ?? '', /^用完 5h/, '7d 列用完時間來自 until')
+  assert.match(rowByLabel(cell, '7d')?.querySelector('.q-usedup')?.textContent ?? '', /^0% ↻5h/, '7d 列用完時間來自 until')
   assert.equal(rowByLabel(cell, '5h')?.querySelector('.q-usedup'), null, '5h 列不受影響')
   assert.equal(rowByLabel(cell, '5h')?.querySelector('.q-num')?.textContent, '37%')
   const popRow = await openMenu(cell)
@@ -154,7 +154,7 @@ test('剩 0.3%：面板跟額度列一樣寫 <1、紅色、最小條、紅色底
 
 test('剩 0：額度列寫「用完」，面板寫 0、沒有填色也沒有紅色底軌', async () => {
   const cell = await mountClaude({ fiveUsed: 100, sevenUsed: 30 })
-  assert.match(rowByLabel(cell, '5h')!.querySelector('.q-usedup')?.textContent ?? '', /^用完/)
+  assert.match(rowByLabel(cell, '5h')!.querySelector('.q-usedup')?.textContent ?? '', /^0%/)
   const pop = await openMenu(cell)
   assert.equal(pctOf(pop, '5h'), '0')
   assert.equal(fillIn(pop, '5h'), '0%')
@@ -164,13 +164,13 @@ test('剩 0：額度列寫「用完」，面板寫 0、沒有填色也沒有紅�
 for (const [name, untilInMs] of [['沒有 until', null], ['until 已過', -HOUR_MS]] as const) {
   test(`撞限${name}：列與面板只寫「用完」，不借窗口的重置時間`, async () => {
     const cell = await mountClaude({ fiveUsed: 63, sevenUsed: 100, hit: { bucket: null, untilInMs } })
-    for (const label of ['5h', '7d']) assert.equal(rowByLabel(cell, label)?.querySelector('.q-usedup')?.textContent, '用完')
+    for (const label of ['5h', '7d']) assert.equal(rowByLabel(cell, label)?.querySelector('.q-usedup')?.textContent, '0%')
     const pop = await openMenu(cell)
-    for (const win of ['5h', '7d']) assert.equal(popLine(pop, win)?.querySelector('.quota-blocked-note')?.textContent, '用完')
+    for (const win of ['5h', '7d']) assert.equal(popLine(pop, win)?.querySelector('.quota-blocked-note')?.textContent, '0%')
   })
 }
 
 test('剩 0 且沒有撞限：仍寫窗口自己的重置時間', async () => {
   const cell = await mountClaude({ fiveUsed: 100, sevenUsed: 30 })
-  assert.match(rowByLabel(cell, '5h')!.querySelector('.q-usedup')!.textContent!, /^用完 2h/)
+  assert.match(rowByLabel(cell, '5h')!.querySelector('.q-usedup')!.textContent!, /^0% ↻2h/)
 })

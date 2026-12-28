@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useT } from '../lib/i18n'
 import { fmtTime, useUserTimeZone } from '../lib/userTime'
 import { useMeetingEntry } from './entry'
-import { joinMeetingAction, minimizeMeetingSheet, prepareMeetingBrowser, useMeetingStore } from './store'
-import { isHttpsLink, type MeetingRoleId } from './types'
+import { minimizeMeetingSheet, prepareMeetingBrowser } from './store'
+import type { MeetingRoleId } from './types'
 import { meetingCodeMessage } from './copy'
 import { useUpcomingMeetings } from './useUpcomingMeetings'
 
@@ -21,32 +21,19 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const t = useT()
   useUserTimeZone()
   const roles = useMeetingEntry((s) => s.roles)
-  const retryDraft = useMeetingStore((s) => s.retryDraft)
-  const busy = useMeetingStore((s) => s.busy)
-  const localError = useMeetingStore((s) => s.localError)
   const { items, loaded, now, saving, error: upcomingError, update } = useUpcomingMeetings(botId)
 
-  const initialDraft = retryDraft?.botId === botId ? retryDraft : null
   const [roleId, setRoleId] = useState<MeetingRoleId>(loadSavedRole)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [manualLinkOpen, setManualLinkOpen] = useState<boolean | null>(() => (initialDraft ? true : null))
-  const [link, setLink] = useState(() => initialDraft?.link ?? '')
-  const [password, setPassword] = useState('')
-  const [formError, setFormError] = useState<string | null>(null)
-  const pwRef = useRef<HTMLInputElement>(null)
-  const focusPasswordOnMount = useRef(Boolean(initialDraft))
 
-  const joining = useRef(false)
   const prepared = useRef(false)
   const activeRole = roles.find((r) => r.id === roleId) ?? roles[0]
   const name = activeRole.name
 
-  const hasList = Boolean(items && items.length > 0)
-  const linkOpen = manualLinkOpen ?? (loaded && !hasList)
-  const selectedItem = !linkOpen && items ? items.find((m) => m.id === selectedId && !m.auto) ?? null : null
+  const selectedItem = items ? items.find((m) => m.id === selectedId && !m.auto) ?? null : null
   const selectedIsRunning = selectedItem ? Date.parse(selectedItem.start) <= now : false
   const selectedTime = selectedItem ? fmtTime(new Date(selectedItem.start), { hour: '2-digit', minute: '2-digit', hour12: false }) : ''
-  const needBrowser = linkOpen || Boolean(selectedItem?.guest && selectedIsRunning)
+  const needBrowser = Boolean(selectedItem?.guest && selectedIsRunning)
 
   const pickRole = (id: MeetingRoleId) => {
     setRoleId(id)
@@ -60,7 +47,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
     if (needBrowser && !prepared.current) {
       prepared.current = true
       prepareMeetingBrowser(botId, true)
-    } else if (!needBrowser && prepared.current && !joining.current) {
+    } else if (!needBrowser && prepared.current) {
       prepared.current = false
       prepareMeetingBrowser(botId, false)
     }
@@ -68,70 +55,26 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
 
   useEffect(() => {
     return () => {
-      if (prepared.current && !joining.current) {
+      if (prepared.current) {
         prepared.current = false
         prepareMeetingBrowser(botId, false)
       }
     }
   }, [botId])
 
-  const hasLink = link.trim().length > 0
-  const hasPassword = password.trim().length > 0
-
-  useEffect(() => {
-    if (focusPasswordOnMount.current) pwRef.current?.focus()
-    return () => setPassword('')
-  }, [])
-
-  const disabledReason = linkOpen
-    ? !hasLink && !hasPassword
-      ? t('請先輸入會議連結與密碼。')
-      : !hasLink
-        ? t('請先輸入會議連結。')
-        : !hasPassword
-          ? t('請先輸入會議密碼。')
-          : null
-    : null
-
   const submitLabel = selectedItem
     ? selectedIsRunning
       ? t('加入')
       : t('{time} 自動加入', { time: selectedTime })
-    : busy
-      ? t('加入中…')
-      : t('加入')
+    : t('加入')
 
-  const joinDisabled = selectedItem ? Boolean(saving) : linkOpen ? busy || !hasPassword : true
+  const joinDisabled = selectedItem ? Boolean(saving) : true
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (selectedItem) {
-      const ok = await update(selectedItem, true, roleId)
-      if (ok) setSelectedId(null)
-      return
-    }
-    if (!linkOpen) return
-    if (!hasPassword) {
-      setFormError(t('請輸入有效的會議密碼。'))
-      return
-    }
-    const trimmed = link.trim()
-    if (!isHttpsLink(trimmed)) {
-      setFormError(t('請輸入有效的 https:// 會議連結。'))
-      return
-    }
-    setFormError(null)
-    joining.current = true
-    const ok = await joinMeetingAction(botId, {
-      link: trimmed,
-      password,
-      role: roleId,
-    })
-    if (ok) {
-      setPassword('')
-    } else {
-      joining.current = false
-    }
+    if (!selectedItem) return
+    const ok = await update(selectedItem, true, roleId)
+    if (ok) setSelectedId(null)
   }
 
   return (
@@ -196,10 +139,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
                       className="mtg-pick-main"
                       disabled={!selectable}
                       aria-pressed={isSelected}
-                      onClick={() => {
-                        setSelectedId(isSelected ? null : item.id)
-                        setManualLinkOpen(false)
-                      }}
+                      onClick={() => setSelectedId(isSelected ? null : item.id)}
                     >
                       <time dateTime={item.start}>{time}</time>
                       <span className="mtg-pick-title" title={item.title}>{item.title}</span>
@@ -236,76 +176,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
             </div>
           ) : null}
         </div>
-
-        {hasList ? (
-          <button
-            type="button"
-            className="mtg-link-toggle"
-            data-k="meeting-link-toggle"
-            aria-expanded={linkOpen}
-            onClick={() => {
-              const next = !linkOpen
-              setManualLinkOpen(next)
-              if (next) setSelectedId(null)
-            }}
-          >
-            {t('改用連結加入')}
-          </button>
-        ) : null}
-
-        {linkOpen ? (
-          <>
-            <div className="mtg-cred-row">
-              <label className="mtg-field">
-                <span className="mtg-label">{t('會議連結')}</span>
-                <input
-                  type="url"
-                  name="meeting-link"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="https://…"
-                  value={link}
-                  onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
-                  onChange={(e) => {
-                    setLink(e.target.value)
-                    if (formError) setFormError(null)
-                  }}
-                  required
-                />
-              </label>
-
-              <label className="mtg-field">
-                <span className="mtg-label">{t('會議密碼（不會儲存）')}</span>
-                <input
-                  ref={pwRef}
-                  type="password"
-                  name="meeting-password"
-                  autoComplete="off"
-                  value={password}
-                  onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
-                  onChange={(e) => {
-                    setPassword(e.target.value)
-                    if (formError) setFormError(null)
-                  }}
-                  required
-                />
-              </label>
-            </div>
-
-            {formError || localError ? (
-              <div className="mtg-inline-error" role="alert">
-                <span>{formError ?? meetingCodeMessage(localError?.code, t, name, true, localError?.message)}</span>
-              </div>
-            ) : null}
-          </>
-        ) : null}
       </div>
-
-      {disabledReason ? (
-        <p className="mtg-join-hint" role="status" data-k="meeting-join-hint">
-          {disabledReason}
-        </p>
-      ) : null}
 
       <p className="mtg-note" data-k="meeting-self-note">
         {t('{name}就是這個 Bot 本人，聽到的要求會真的去做。會議中的任何人都能向它提出要求。', { name })}
@@ -315,10 +186,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
         <button
           type="button"
           className="btn vc-ended-btn"
-          onClick={() => {
-            setPassword('')
-            minimizeMeetingSheet()
-          }}
+          onClick={minimizeMeetingSheet}
         >
           {t('取消')}
         </button>
