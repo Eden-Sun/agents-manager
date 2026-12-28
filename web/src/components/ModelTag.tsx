@@ -6,7 +6,7 @@ import { useCacheTick } from '../hooks/useCacheTick'
 import './cacheClock.css'
 import { effortLabel, effortShort } from '../api/types'
 import { agyEffort, shortModel } from '../lib/shortModel'
-import { driftFieldsLabel, driftTitle, isRunActive, runningFast, runtimeDrift, runtimeSettingsKnown } from '../lib/runtimeDrift'
+import { driftFieldsLabel, driftTitle, runningFast, runtimeDrift, runtimeSettingsKnown } from '../lib/runtimeDrift'
 import { useT } from '../lib/i18n'
 import { turboApplies } from '../lib/turbo'
 import './turboMode.css'
@@ -25,7 +25,7 @@ export function ModelTag({
   const t = useT()
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const run = useStore((s) => s.runs[botId] ?? null)
-  const reported = isRunActive(run) ? (run?.status ?? null) : null
+  const reported = run?.state === 'running' ? (run?.status ?? null) : null
   const working = useStore((s) => s.runs[botId]?.agent_status === 'working' || composerState(s, botId).inFlightTurnId !== null)
   const museApi = isMuseApiCache(bot?.kind, bot?.model)
   const ticking = withCache && (Boolean(run?.cache_ttl_secs) || museApi)
@@ -41,7 +41,9 @@ export function ModelTag({
   const waiting = bot.turbo === 'waiting'
   const turboMark = waiting ? (turbo ? t('待極速') : t('待換回')) : turbo ? t('極速') : null
   const waitingLine = turbo ? t('極速模式：閒置時會自動重啟換成 Fable，對話接著用') : t('極速模式已關：閒置時會自動重啟換回原本的模型，對話接著用')
-  const effort = reported?.effort ?? (live ? run!.runtime_effort : bot.effort) ?? agyEffort(bot.kind, runningModel)
+  const effort = live || runningModel == null
+    ? (reported?.effort ?? (live ? run!.runtime_effort : bot.effort) ?? agyEffort(bot.kind, runningModel))
+    : (bot.effort ?? agyEffort(bot.kind, runningModel))
   const chipExtra = effort ? effortLabel(effort) : ''
   const shownExtra = effort ? (short ? effortShort(effort) : chipExtra) : ''
   const fast = runningFast(bot, run)
