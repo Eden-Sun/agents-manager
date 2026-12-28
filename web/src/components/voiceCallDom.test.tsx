@@ -192,7 +192,7 @@ test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、at
   assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /Call · connecting/)
 })
 
-test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列掛斷在靜音左邊，標題列沒有按鈕', async () => {
+test('通話按鈕順序：大頁面底部掛斷／靜音兩顆、縮小在右上角、單一狀態顯示，縮小列掛斷在靜音左邊', async () => {
   useStore.setState({
     bots: [bot('b1', 'voice-bot', READY_PHONE)],
     selectedBotId: 'b1',
@@ -236,18 +236,25 @@ test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列�
     assert.equal(barMute.textContent.trim(), '', '列上靜音只有圖示沒有文字')
     assert.equal(barMute.getAttribute('aria-pressed'), String(muted))
     assert.equal(barMute.title, muted ? '取消靜音' : '靜音')
-    const sheetRows = [...root.querySelector('.vc-sheet')!.children].map((el) => el.className.split(' ')[0])
-    assert.deepEqual(sheetRows, ['vc-head', 'vc-talk-zone', 'vc-notices', 'vc-status-line', 'vc-controls'], '對話在上、通知、狀態列、按鈕在下')
-    assert.ok(root.querySelector('.vc-status-line .vc-orb-small'), '狀態列有小 orb')
-    assert.ok(root.querySelector('.vc-status-line .vc-clock'), '時鐘在狀態列')
-    assert.equal(root.querySelector('.vc-head .vc-clock') === null, true, '標題列不再放時鐘')
-    assert.equal(controls.children.length, 3, '大頁面底部三顆按鈕')
-    assert.equal(controls.children[1]?.textContent.trim(), '縮小', '中間是縮小')
-    assert.equal(root.querySelectorAll('.vc-head button').length, 0, '標題列沒有縮小與關閉按鈕')
-    const minBtn = [...controls.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim() === '縮小')!
+    const sheet = root.querySelector('.vc-sheet')!
+    const sheetRows = [...sheet.children].map((el) => el.className.split(' ')[0])
+    assert.deepEqual(sheetRows, ['vc-minimize-btn', 'vc-talk-zone', 'vc-notices', 'vc-controls'], '右上縮小、置中主區、通知、底部兩鈕')
+    assert.equal(root.querySelector('.vc-orb-small'), null, '不再重複顯示第二個小 orb')
+    assert.equal(root.querySelectorAll('.vc-sheet .vc-orb').length, 1, '全頁只保留一個大狀態圓')
+    const hero = root.querySelector('.vc-hero')!
+    assert.ok(hero, '名稱、大圓、狀態與計時集中在同一個置中區塊')
+    assert.deepEqual([...hero.children].map((el) => el.className.split(' ')[0]), ['vc-bot-name', 'vc-orb', 'vc-status-line'])
+    assert.ok(hero.querySelector('.vc-status-line .vc-state-text'), '狀態文字直接在大圓下')
+    assert.ok(hero.querySelector('.vc-status-line .vc-clock'), '計時器直接在大圓下')
+    assert.equal(controls.children.length, 2, '大頁面底部只留滑動掛斷與靜音兩顆')
+    assert.equal(controls.children[0]?.className.includes('hangup'), true)
+    assert.equal(controls.children[1]?.className.includes('mute'), true)
+    const minBtn = root.querySelector<HTMLButtonElement>('.vc-minimize-btn')!
+    assert.ok(minBtn, '右上角有縮小按鈕')
+    assert.equal(minBtn.getAttribute('aria-label'), '縮小')
     await click(minBtn)
     await settle()
-    assert.equal(useVoiceCallStore.getState().sheetOpen, false, '底部縮小收起大頁面')
+    assert.equal(useVoiceCallStore.getState().sheetOpen, false, '右上縮小收起大頁面')
     assert.ok(root.querySelector('.vc-bar'), '收起後通話列還在')
   }
 })
@@ -603,7 +610,7 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
   })
   await new Promise((r) => requestAnimationFrame(r))
   await settle()
-  assert.equal(document.activeElement?.textContent, '縮小')
+  assert.equal(document.activeElement?.getAttribute('aria-label'), '縮小')
 
   await act(async () => {
     onEnded({ reason: 'hangup' })
@@ -626,7 +633,7 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
   })
   await new Promise((r) => requestAnimationFrame(r))
   await settle()
-  const closeIcon = [...root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ctrl-btn')].find((b) => b.textContent.trim() === '縮小')!
+  const closeIcon = root.querySelector<HTMLButtonElement>('.vc-minimize-btn')!
   assert.ok(closeIcon)
   closeIcon.focus()
   assert.equal(document.activeElement, closeIcon)
@@ -635,7 +642,8 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
     onEnded({ reason: 'hangup' })
   })
   await settle()
-  assert.equal(document.activeElement === closeIcon, true, 'must not move focus when already on an element inside the sheet')
+  const endedBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+  assert.equal(document.activeElement === endedBtns[1], true, 'when minimize unmounts on ended, focus moves to 關閉')
 
   await keydown(document.activeElement!, 'Escape')
   await settle()

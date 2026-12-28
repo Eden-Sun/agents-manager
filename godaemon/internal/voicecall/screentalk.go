@@ -34,6 +34,7 @@ func (c *Call) followScreen(ctx context.Context, heard *heardTalk) {
 		for _, said := range fresh {
 			said.At = at
 			said.Intro = said.Who == WhoUser && c.isIntroLocked(said.Text)
+			said.Echo = said.Who == WhoUser && !said.Intro && c.echoesIntroLocked(said.Text)
 			c.sendLocked(said)
 		}
 		c.mu.Unlock()
@@ -42,6 +43,10 @@ func (c *Call) followScreen(ctx context.Context, heard *heardTalk) {
 
 func (c *Call) isIntroLocked(text string) bool {
 	return c.meeting != nil && time.Now().Before(c.introUntil) && introline.Is(c.meeting.Name, c.meeting.Style, text)
+}
+
+func (c *Call) echoesIntroLocked(text string) bool {
+	return c.meeting != nil && time.Now().Before(c.introUntil) && introline.Glued(text)
 }
 
 type talkRow struct {
