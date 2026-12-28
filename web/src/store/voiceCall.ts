@@ -275,12 +275,7 @@ export function hangupVoiceCall(): void {
   if (conn) {
     conn.hangup()
   }
-  useVoiceCallStore.setState({
-    phase: 'ended',
-    endedReason: 'hangup',
-    endedDetail: null,
-    reconnectUntil: null,
-  })
+  useVoiceCallStore.setState({ ...INITIAL })
 }
 
 export function openVoiceCallSheet(): void {
