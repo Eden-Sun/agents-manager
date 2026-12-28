@@ -7,6 +7,8 @@ import { quotaKey } from '../api/types'
 import { resetClaudeApiBalanceForTest } from '../hooks/useClaudeApiBalance'
 import { reloadOpenAiApiBalance, resetOpenAiApiBalanceForTest } from '../hooks/useOpenAiApiBalance'
 import { resetGeminiApiBalanceForTest } from '../hooks/useGeminiApiBalance'
+import { publishMuseApiSettings, resetMuseApiSettingsForTest } from '../lib/museChip'
+import type { MuseApiSettings } from '../api/museApi'
 import { QuotaStrip } from './QuotaStrip'
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
@@ -39,6 +41,7 @@ afterEach(async () => {
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
   resetGeminiApiBalanceForTest()
+  resetMuseApiSettingsForTest()
 })
 after(async () => {
   resetStoreForTest()
@@ -99,6 +102,26 @@ const group = () => document.querySelector<HTMLElement>('[data-k="quota-api-grou
 const claudeChip = () => document.querySelector<HTMLElement>('[data-k="quota-balance"]')
 const openaiChip = () => document.querySelector<HTMLElement>('[data-k="openai-balance"]')
 const geminiChip = () => document.querySelector<HTMLElement>('[data-k="gemini-balance"]')
+const museCell = () => document.querySelector<HTMLElement>('[data-k="muse-claude-balance"]')
+const cellKeys = () => [...group()!.children].map((c) => c.getAttribute('data-k'))
+const sheetRow = (k: string) => document.querySelector<HTMLElement>(`[data-k="${k}"]`)
+async function openSheet() {
+  await click(group()!)
+  await until(() => document.querySelector('.quota-api-sheet') !== null, '明細 sheet 打開')
+}
+
+const museSettings: MuseApiSettings = {
+  enabled: true,
+  key_file: '~/.config/agents-manager/meta-api-key',
+  key_present: true,
+  key_error: null,
+  auto_stop: false,
+  stop_at: '2026-12-16T07:59:00.000Z',
+  auto_stop_due: false,
+  default_stop_at: '2026-12-16T15:59:00+08:00',
+  count_since: '2026-12-17T00:00:00.000Z',
+  spent_microusd: 0,
+}
 
 function seedClaudeGauge(host: string) {
   useStore.setState({
@@ -181,7 +204,7 @@ it('兩家都不可見：整條額度列不畫（沒有群組）', async () => {
   })
 })
 
-it('只有 Claude 有值：群組只一行（沒有 OpenAI 晶片）', async () => {
+it('只有 Claude 有值：群組一格（沒有 OpenAI 晶片）', async () => {
   resetStoreForTest()
   await withBalances(claudeAnchored, { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }, async () => {
     await mount(<QuotaStrip host="m4p" />)
@@ -189,32 +212,53 @@ it('只有 Claude 有值：群組只一行（沒有 OpenAI 晶片）', async () 
     assert.ok(claudeChip())
     assert.equal(openaiChip(), null, 'OpenAI 未啟用不畫')
     assert.equal(group()!.children.length, 1)
+    assert.equal(group()!.getAttribute('data-count'), '1')
   })
 })
 
-it('兩家都有值：群組兩行（Claude 在上、OpenAI 在下）', async () => {
+it('兩家都有值：群組一欄兩格，順序 Claude、OpenAI', async () => {
   resetStoreForTest()
   await withBalances(claudeAnchored, openaiAnchored, async () => {
     await mount(<QuotaStrip host="m4p" />)
     await until(() => openaiChip() !== null, 'OpenAI 晶片畫出來')
-    const kids = [...group()!.children]
-    assert.equal(kids.length, 2)
-    assert.equal(kids[0]!.getAttribute('data-k'), 'quota-balance')
-    assert.equal(kids[1]!.getAttribute('data-k'), 'openai-balance')
+    assert.deepEqual(cellKeys(), ['quota-balance', 'openai-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '2')
   })
 })
 
-it('點擊任一晶片開同一個統一校正視窗，裡面同時有 Anthropic 與 OpenAI 段落', async () => {
+it('點群組按鈕開明細 sheet，明細列點 OpenAI 開同一個統一校正視窗，裡面同時有 Anthropic 與 OpenAI 段落', async () => {
   resetStoreForTest()
   await withBalances(claudeAnchored, openaiAnchored, async () => {
     await mount(<QuotaStrip host="m4p" />)
-    await until(() => openaiChip() !== null, 'OpenAI 晶片畫出來')
-    await click(openaiChip()!)
+    await until(() => openaiChip() !== null, 'OpenAI 格畫出來')
+    assert.equal(group()!.tagName, 'BUTTON', '整群是一個按鈕')
+    await openSheet()
+    await click(sheetRow('openai-balance-row')!)
     assert.ok(document.querySelector('[data-k="api-balances-dialog"]'), '統一視窗')
     assert.ok(document.querySelector('[data-k="api-balances-openai"]'), 'OpenAI 段落')
     assert.ok(document.querySelector('[data-k="api-balances-anthropic"]'), 'Anthropic 段落也在同一個視窗')
     assert.equal(document.querySelector('[data-k="api-balances-gemini"]'), null, 'Gemini 未啟用就不畫段落')
   })
+})
+
+it('明細 sheet：Claude 列點了開 Anthropic 校正，Gemini 列點了開 Gemini 校正', async () => {
+  resetStoreForTest()
+  await withBalances(claudeAnchored, openaiAnchored, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    await until(() => geminiChip() !== null, '三格畫出來')
+    await openSheet()
+    await click(sheetRow('quota-balance-row')!)
+    assert.ok(document.querySelector('[data-k="api-balances-dialog"]'), '統一視窗')
+    assert.ok(document.querySelector('[data-k="api-balances-anthropic"]'), 'Anthropic 段落')
+    const closeBtns = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label="關閉"]')]
+    const closeBtn = closeBtns[closeBtns.length - 1]
+    assert.ok(closeBtn, '校正視窗有關閉按鈕')
+    await click(closeBtn!)
+    await until(() => document.querySelector('[data-k="api-balances-dialog"]') === null, '校正視窗關掉')
+    await click(sheetRow('gemini-balance-row')!)
+    assert.ok(document.querySelector('[data-k="api-balances-dialog"]'), '統一視窗再開')
+    assert.ok(document.querySelector('[data-k="api-balances-gemini"]'), 'Gemini 段落')
+  }, geminiAnchored)
 })
 
 it('餘額群組在掛載後才出現：額度條不收合，不被群組蓋住', async () => {
@@ -269,6 +313,105 @@ it('三家都已設定：群組裡同時有 Claude、OpenAI、Gemini 三個晶�
     assert.equal(g.querySelector('[data-k="openai-balance"]'), openaiChip(), 'OpenAI 在群組裡')
     assert.equal(g.querySelector('[data-k="gemini-balance"]'), geminiChip(), 'Gemini 在群組裡')
     assert.equal(g.children.length, 3, '群組同時放三個晶片')
+    assert.equal(g.getAttribute('data-count'), '3')
     assert.match(geminiChip()!.textContent ?? '', /\$18\.4/)
   }, geminiAnchored)
+})
+
+it('四個費用都可見：同一個群組一欄四列，整群是一個按鈕、格子是一般文字，aria 與 tooltip 列出全部費用', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings(museSettings)
+  await withBalances(claudeAnchored, openaiAnchored, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    await until(() => museCell() !== null && geminiChip() !== null, '四格都畫出來')
+    assert.equal(group()!.tagName, 'BUTTON', '整群是一個按鈕')
+    assert.equal(group()!.querySelectorAll('button').length, 0, '格子是一般文字，沒有按鈕包按鈕')
+    assert.equal(claudeChip()!.tagName, 'SPAN')
+    assert.deepEqual(cellKeys(), ['quota-balance', 'openai-balance', 'gemini-balance', 'muse-claude-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '4')
+    assert.equal(museCell()!.closest('[data-k="quota-api-group"]'), group(), 'Muse 在同一個群組裡，沒有自己的盒子')
+    assert.equal(museCell()!.querySelector('.quota-balance-v')?.textContent, '$0')
+    assert.doesNotMatch(museCell()!.textContent ?? '', /已用/)
+    const label = group()!.getAttribute('aria-label') ?? ''
+    assert.match(label, /Claude \$16\.8/)
+    assert.match(label, /OpenAI \$83\.0/)
+    assert.match(label, /Gemini \$18\.4/)
+    assert.match(label, /Muse \$0/)
+    assert.equal(group()!.getAttribute('title'), label, 'hover tooltip 同樣列出全部費用')
+    await openSheet()
+    const rowKeys = [...document.querySelectorAll('.quota-api-sheet > *')].map((c) => c.getAttribute('data-k'))
+    assert.deepEqual(rowKeys, ['quota-balance-row', 'openai-balance-row', 'gemini-balance-row', 'muse-claude-row'], '明細 sheet 每個可見費用一列，順序相同')
+  }, geminiAnchored)
+})
+
+it('只見三個費用（Gemini 停用）：群組 2+1，Muse 殿後', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings(museSettings)
+  await withBalances(claudeAnchored, openaiAnchored, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    await until(() => museCell() !== null, 'Muse 格畫出來')
+    assert.deepEqual(cellKeys(), ['quota-balance', 'openai-balance', 'muse-claude-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '3')
+    assert.equal(geminiChip(), null, 'Gemini 未啟用不畫')
+    await openSheet()
+    assert.equal(document.querySelectorAll('[data-k="gemini-balance-row"]').length, 0, '明細 sheet 也沒有停用的 Gemini 列')
+    assert.equal(sheetRow('muse-claude-row')!.tagName, 'SPAN', 'Muse 未停止時明細列是一般文字')
+  })
+})
+
+it('只有 Muse 可見（其他都停用）：群組裡只有一格 Muse', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings(museSettings)
+  await withBalances({ configured: false }, { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    await until(() => museCell() !== null, 'Muse 格畫出來')
+    assert.deepEqual(cellKeys(), ['muse-claude-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '1')
+    await openSheet()
+    const rows = [...document.querySelectorAll('.quota-api-sheet > *')]
+    assert.equal(rows.length, 1, '明細 sheet 只有 Muse 一列')
+    assert.equal(rows[0]!.getAttribute('data-k'), 'muse-claude-row')
+  })
+})
+
+it('Muse 已自動停止：aria 標示已自動停止，明細列點了開改付費確認，取消不送出、確認只送一次', async () => {
+  resetStoreForTest()
+  const stopped = { ...museSettings, auto_stop: true, stop_at: new Date(Date.now() - 60_000).toISOString() }
+  publishMuseApiSettings(stopped)
+  await withBalances(claudeAnchored, openaiAnchored, async () => {
+    const sent: unknown[] = []
+    const origReq = rawTransport.request.bind(rawTransport)
+    rawTransport.request = (async (method: string, path: string, body?: unknown) => {
+      if (path === '/muse-api/settings' && method === 'PUT') {
+        sent.push(body)
+        return { ...stopped, auto_stop: false }
+      }
+      return origReq(method as never, path, body)
+    }) as typeof rawTransport.request
+    try {
+      await mount(<QuotaStrip host="m4p" />)
+      await until(() => museCell() !== null, 'Muse 格畫出來')
+      assert.ok(museCell()!.classList.contains('muse-stopped'), '已自動停止的金額用強調色 class')
+      assert.match(group()!.getAttribute('aria-label') ?? '', /Muse \$0 · 已自動停止/)
+      await openSheet()
+      const row = sheetRow('muse-claude-row')!
+      assert.equal(row.tagName, 'BUTTON', '明細列已自動停止時是可點的改付費按鈕')
+      assert.equal(row.querySelector('.quota-pop-balance-v')?.textContent, '已用 · $0', '金額寫成已用，不是餘額')
+      assert.equal(row.querySelector('.gopaid-tag')?.textContent, '改成付費')
+      const press = async (label: string) => {
+        const b = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button, [role=alertdialog] button')].find((x) => x.textContent?.trim() === label)
+        assert.ok(b, label)
+        await click(b)
+      }
+      await click(row)
+      assert.match(document.body.textContent ?? '', /由 Meta 計費/)
+      await press('取消')
+      assert.deepEqual(sent, [])
+      await click(row)
+      await press('改成付費')
+      assert.deepEqual(sent, [{ auto_stop: false, reset_count: true }])
+    } finally {
+      rawTransport.request = origReq
+    }
+  })
 })

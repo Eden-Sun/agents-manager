@@ -857,11 +857,6 @@ function Gauge({
                 ) : (
                   <span className="q-claude">
                     <span className="quota-head q-subhead">
-                      <span className="quota-kind claude">
-                        <span aria-hidden="true" className="quota-kind-icon">
-                          <KindIcon kind="claude" />
-                        </span>
-                      </span>
                       <span className="quota-identity" aria-hidden="true">Claude</span>
                     </span>
                     <span className="q-rows">
@@ -1637,7 +1632,6 @@ export function QuotaStrip({
         {}
         {shown.map(renderGauge)}
       </div>
-      {museBalanceVisible ? <MuseClaudeChip settings={museSettings} /> : null}
       <ApiBalanceGroup />
       {open ? (
         <div className="quota-pop" role="dialog" aria-label={t('所有{title}', { title: quotaTitle(host, t) })} style={popTop !== null ? { top: popTop } : undefined}>

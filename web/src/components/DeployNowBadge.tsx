@@ -1,19 +1,42 @@
 import { useCallback, useEffect, useState } from 'react'
 import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
-import { fetchDeployStatus, startDeployNow } from '../api/deploy'
+import { AUTO_REASK_DELAY_MS, useWhatsNew, type WhatsNewFetcher } from '../hooks/useWhatsNew'
+import { fetchDeployStatus, startDeployNow, type DeploySnapshot } from '../api/deploy'
+import { fetchDeployWhatsNew } from '../api/whatsNew'
 import { useStore } from '../store/store'
-import { autoDecisionWhy, candidateLabel, candidateStateOf, deployNowNotice, deployVisible, lastAttemptWarning, runningText, type DeployStatus } from '../lib/deployNow'
+import {
+  autoDecisionWhy,
+  candidateLabel,
+  candidateStateOf,
+  deployNowNotice,
+  deployVisible,
+  fallbackCommitsList,
+  lastAttemptWarning,
+  runningText,
+  type DeployStatus,
+} from '../lib/deployNow'
 import { fmtDateTime } from '../lib/userTime'
-import { useT } from '../lib/i18n'
+import { useLang, useT } from '../lib/i18n'
 import { ConfirmDialog } from './ConfirmDialog'
-import { DeployWhy } from './DeployWhy'
+import { WhatsNewList } from './WhatsNewList'
 import { heldByPhone, useDeployWait } from '../store/deployWait'
 import './deployNow.css'
 
 const POLL_MS = 60_000
 
-export function DeployNowBadge() {
+export interface DeployNowBadgeProps {
+  fetchStatus?: () => Promise<DeploySnapshot>
+  fetchWhatsNew?: WhatsNewFetcher
+  autoRetryDelayMs?: number
+}
+
+export function DeployNowBadge({
+  fetchStatus = fetchDeployStatus,
+  fetchWhatsNew = fetchDeployWhatsNew,
+  autoRetryDelayMs = AUTO_REASK_DELAY_MS,
+}: DeployNowBadgeProps = {}) {
   const t = useT()
+  const lang = useLang()
   const [status, setStatus] = useState<DeployStatus | null>(null)
   const [offline, setOffline] = useState(false)
   const [open, setOpen] = useState(false)
@@ -23,16 +46,26 @@ export function DeployNowBadge() {
   const waiting = heldByPhone(wait) ? 'phone' : wait !== null && wait.phase === 'waiting' && !wait.dismissed
 
   const refresh = useCallback(async () => {
-    const snap = await fetchDeployStatus()
+    const snap = await fetchStatus()
     setOffline(snap.offline)
     if (!snap.offline) setStatus(snap.status)
-  }, [])
+  }, [fetchStatus])
 
   const tick = useCallback(() => void refresh().catch(() => {}), [refresh])
   useEffect(() => {
     tick()
   }, [tick])
   usePollWhileVisible(tick, POLL_MS)
+
+  const dialogOpen = Boolean(open && status && !status.running)
+  const wn = useWhatsNew({
+    enabled: dialogOpen,
+    from: status?.live_sha ?? null,
+    to: status?.target_sha ?? null,
+    lang,
+    fetchWhatsNew,
+    autoRetryDelayMs,
+  })
 
   if (!deployVisible(status) || !status) return null
   const running = status.running
@@ -50,6 +83,8 @@ export function DeployNowBadge() {
         }) + (why ? ` ${why.text}` : '')
 
   const lastWarn = lastAttemptWarning(status, fmtWhen)
+  const targetCi = candidateStateOf(status.auto_decision, status.target_sha)
+  const fallback = wn.failed ? fallbackCommitsList(status, 5) : null
 
   const confirm = () => {
     setOpen(false)
@@ -88,7 +123,7 @@ export function DeployNowBadge() {
         <span className="deploy-v">{busy ? t('送出中') : label}</span>
       </button>
       <ConfirmDialog
-        open={open && !running}
+        open={dialogOpen}
         title={t('立即部署')}
         width={420}
         confirmLabel={t('立即部署')}
@@ -97,40 +132,50 @@ export function DeployNowBadge() {
         onConfirm={confirm}
         body={
           <div className="deploy-confirm">
-            <DeployWhy status={status} waiting={waiting} fmtWhen={fmtWhen} />
-            <p>
-              {t.x('線上 {live} → 上線 {target}（origin/main），共 {behind} 個 commit，其中 {code} 個動到程式碼。', {
-                live: <code>{status.live_sha}</code>,
-                target: <code>{status.target_short}</code>,
-                behind: <strong>{status.behind}</strong>,
-                code: <strong>{status.code_commits}</strong>,
-              })}
-            </p>
+            <div className="deploy-whats-new" aria-live="polite">
+              {wn.loading ? (
+                <div className="deploy-whats-new-loading" aria-busy="true">
+                  {t('載入中…')}
+                </div>
+              ) : fallback ? (
+                <WhatsNewList
+                  items={fallback.items}
+                  more={fallback.more}
+                  collapsedLimit={5}
+                  expanded
+                  onToggleExpand={() => {}}
+                  showTranslate={false}
+                  translateBusy={false}
+                  translateDisabled
+                  translateLabel=""
+                  onTranslate={() => {}}
+                  classPrefix="deploy-wn"
+                />
+              ) : (
+                <WhatsNewList
+                  items={wn.data?.items ?? []}
+                  more={wn.data?.more ?? 0}
+                  expanded={wn.expanded}
+                  onToggleExpand={wn.toggleExpanded}
+                  showTranslate={wn.showTranslate}
+                  translateBusy={wn.translateBusy}
+                  translateDisabled={wn.translateDisabled}
+                  translateLabel={wn.translateLabel}
+                  onTranslate={wn.onTranslate}
+                  classPrefix="deploy-wn"
+                />
+              )}
+            </div>
+            {targetCi && targetCi !== 'success' ? (
+              <p className="deploy-ci-line">
+                <span>ubuntu-ci</span> <span className={`deploy-ci deploy-ci-${targetCi}`}>{candidateLabel(targetCi)}</span>
+              </p>
+            ) : null}
             {lastWarn ? (
               <p className="deploy-last" role="alert">
                 {lastWarn.text}
               </p>
             ) : null}
-            <ul className="deploy-commits">
-              {status.commits.map((c) => {
-                const st = candidateStateOf(status.auto_decision, c.sha)
-                return (
-                  <li key={c.sha}>
-                    <a href={`https://github.com/Eden-Sun/agents-manager/commit/${c.sha}`} target="_blank" rel="noreferrer"><code>{c.sha}</code></a> <span title={c.subject}>{c.subject}</span>
-                    {st ? <span className={`deploy-ci deploy-ci-${st}`}>{candidateLabel(st)}</span> : null}
-                  </li>
-                )
-              })}
-              {status.commits_truncated ? <li className="deploy-more">{t('…還有 {n} 個', { n: status.behind - status.commits.length })}</li> : null}
-            </ul>
-            <p className={status.working.length ? 'deploy-working' : undefined}>
-              {status.working.length
-                ? t('正在 working：{names}——不等它們跑完就換版；pane 不會關，正在送訊息時才等。', { names: status.working.map((w) => w.name).join(t('、')) })
-                : t('目前沒有 bot 在 working。')}
-            </p>
-            <p className="deploy-note">
-              {t('不等排程、不等 ubuntu-ci；在專用乾淨 checkout 建置（建置已在推 main 前測過），備份 binary 與 DB，驗證失敗自動回滾。')}
-            </p>
             {lastWarn?.sameTarget ? (
               <p className="deploy-working">{t('這次要上的就是同一顆 {sha}：同一個原因多半會再失敗。', { sha: status.target_short })}</p>
             ) : null}

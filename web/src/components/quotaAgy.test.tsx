@@ -132,8 +132,8 @@ async function openPoolGroup(label: 'G' | 'C') {
 test('agy C 5h < 7d：Claude 區塊寫「Claude」加自己兩列，填色同數字', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(34, 4), claude_gpt_weekly: quotaWindow(82, 100) })
   const c = poolSidebar()
-  assert.equal(c.querySelector('.q-subhead .quota-identity')?.textContent, 'Claude', 'Claude 區塊是第二個小頭（icon 在上、Claude 在下）')
-  assert.ok(c.querySelector('.q-subhead .quota-kind-icon'), '小頭有 Claude icon')
+  assert.equal(c.querySelector('.q-subhead .quota-identity')?.textContent, 'Claude', 'Claude 區塊上方標「Claude」')
+  assert.equal(c.querySelector('.q-subhead .quota-kind-icon'), null, 'Claude 區塊不帶 logo')
   assert.deepEqual(poolNums(c), ['34%', '82%'])
   assert.deepEqual([...c.querySelectorAll<HTMLElement>('.q-track em')].map((f) => f.style.width), ['34%', '82%'])
   assert.equal(c.querySelector('.quota-pool-stem'), null)
