@@ -130,6 +130,9 @@ func TestOnlyTheRecordedProcessIsKilled(t *testing.T) {
 		if err := os.MkdirAll(profile, 0o700); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(profile, ownerName), []byte(dir), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		if err := r.save(dir); err != nil {
 			t.Fatal(err)
 		}
@@ -141,6 +144,26 @@ func TestOnlyTheRecordedProcessIsKilled(t *testing.T) {
 		}
 		if _, err := os.Stat(profile); err == nil {
 			t.Fatal("the profile is still there")
+		}
+	}
+	for _, marker := range []string{"", t.TempDir()} {
+		if err := os.MkdirAll(profile, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if marker != "" {
+			if err := os.WriteFile(filepath.Join(profile, ownerName), []byte(marker), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		other, at := start("--user-data-dir=" + profile)
+		if err := (browserRecord{PID: other.Process.Pid, Start: at, Profile: profile}).save(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := clearBrowser(dir); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(profile); err != nil || !alive(other) {
+			t.Errorf("cleaned a profile or process without matching ownership, marker %q", marker)
 		}
 	}
 	stranger, at := start("--user-data-dir=" + profile + "2")

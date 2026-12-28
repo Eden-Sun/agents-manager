@@ -303,6 +303,20 @@ func TestInlineMimeNeverExecutable(t *testing.T) {
 	if MimeOf("x.html") != "application/octet-stream" {
 		t.Fatal("html not octet-stream")
 	}
+	wantAudio := map[string]string{
+		"a.wav": "audio/wav", "a.WAV": "audio/wav",
+		"a.mp3": "audio/mpeg", "a.m4a": "audio/mp4", "a.aac": "audio/aac",
+		"a.ogg": "audio/ogg", "a.oga": "audio/ogg", "a.opus": "audio/ogg",
+		"a.flac": "audio/flac", "a.weba": "audio/webm",
+	}
+	for name, want := range wantAudio {
+		if got := MimeOf(name); got != want {
+			t.Fatalf("MimeOf(%s) = %q, want %q", name, got, want)
+		}
+		if !IsInlineAllowed(name) {
+			t.Fatalf("IsInlineAllowed(%s) = false, want true", name)
+		}
+	}
 }
 
 func TestResolveImageOnlyInsideProject(t *testing.T) {

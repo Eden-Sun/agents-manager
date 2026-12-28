@@ -154,6 +154,20 @@ func MimeOf(name string) string {
 		return "application/pdf"
 	case "mp4":
 		return "video/mp4"
+	case "wav":
+		return "audio/wav"
+	case "mp3":
+		return "audio/mpeg"
+	case "m4a":
+		return "audio/mp4"
+	case "aac":
+		return "audio/aac"
+	case "ogg", "oga", "opus":
+		return "audio/ogg"
+	case "flac":
+		return "audio/flac"
+	case "weba":
+		return "audio/webm"
 	case "xlsx":
 		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 	case "docx":
@@ -181,7 +195,9 @@ func imageMime(name string) (string, bool) {
 }
 
 var inlinePreview = map[string]bool{
-	"pdf": true, "mp4": true, "png": true, "jpg": true, "jpeg": true, "gif": true, "webp": true,
+	"pdf": true, "mp4": true,
+	"wav": true, "mp3": true, "m4a": true, "aac": true, "ogg": true, "oga": true, "opus": true, "flac": true, "weba": true,
+	"png": true, "jpg": true, "jpeg": true, "gif": true, "webp": true,
 	"txt": true, "log": true, "md": true, "csv": true, "tsv": true, "json": true,
 }
 

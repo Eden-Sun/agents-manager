@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { useDialogFocus } from '../hooks/useDialogFocus'
-import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
+import { SlideToEnd } from './SlideToEnd'
 import { useStore } from '../store/store'
 import {
   closePhoneNotReady,
@@ -118,8 +118,6 @@ export function VoiceCallOverlay() {
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const minimizeBtnRef = useRef<HTMLButtonElement>(null)
   const notReadyRef = useRef<HTMLDivElement>(null)
-  const sheetHangupHold = useHoldToConfirm(hangupVoiceCall)
-  const barHangupHold = useHoldToConfirm(hangupVoiceCall)
   const notReadyOpen = Boolean(notReadyBot?.voiceCall && !notReadyBot.voiceCall.ready)
   useDialogFocus(sheetOpen, sheetRef, {
     initialFocus: () => (phase === 'ended' ? cancelBtnRef.current : minimizeBtnRef.current),
@@ -216,16 +214,7 @@ export function VoiceCallOverlay() {
                 {t('去看畫面')}
               </button>
             ) : null}
-            <button type="button" className={`vc-bar-icon-btn hangup${barHangupHold.holding ? ' holding' : ''}`} aria-label={t('掛斷通話（按住 1 秒）')} title={t('掛斷通話（按住 1 秒）')} {...barHangupHold.bind}>
-              {barHangupHold.holding ? (
-                <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
-                  <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" transform="rotate(-90 22 22)" />
-                </svg>
-              ) : null}
-              {HANGUP_ICON}
-              {barHangupHold.showHint ? <span className="vc-hold-bubble">{t('按住才會掛斷')}</span> : null}
-              <span className="vc-sr-only" aria-live="polite">{barHangupHold.showHint ? t('按住才會掛斷') : ''}</span>
-            </button>
+            <SlideToEnd className="vc-bar-icon-btn hangup" bar onConfirm={hangupVoiceCall} icon={HANGUP_ICON} />
             <button
               type="button"
               className={`vc-bar-icon-btn mute${muted ? ' on' : ''}`}
@@ -320,18 +309,7 @@ export function VoiceCallOverlay() {
             <div className="vc-controls">
               {live ? (
                 <>
-                  <button type="button" className={`vc-ctrl-btn hangup${sheetHangupHold.holding ? ' holding' : ''}`} aria-label={t('掛斷通話（按住 1 秒）')} title={t('掛斷通話（按住 1 秒）')} {...sheetHangupHold.bind}>
-                    <span className="vc-hold-icon-wrap">
-                      {sheetHangupHold.holding ? (
-                        <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
-                          <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" transform="rotate(-90 22 22)" />
-                        </svg>
-                      ) : null}
-                      {HANGUP_ICON}
-                    </span>
-                    <span>{sheetHangupHold.showHint ? t('按住才會掛斷') : t('掛斷')}</span>
-                    <span className="vc-sr-only" aria-live="polite">{sheetHangupHold.showHint ? t('按住才會掛斷') : ''}</span>
-                  </button>
+                  <SlideToEnd className="vc-ctrl-btn hangup" onConfirm={hangupVoiceCall} icon={HANGUP_ICON} />
                   <button ref={minimizeBtnRef} type="button" className="vc-ctrl-btn minimize" onClick={minimizeVoiceCallSheet}>
                     {MINIMIZE_ICON}
                     <span>{t('縮小')}</span>

@@ -7,3 +7,33 @@ export function mockClipBlob(): Blob {
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
   return new Blob([bytes], { type: 'video/mp4' })
 }
+
+export const MOCK_WAV_BYTES = 44 + 8000 * 2
+
+export function mockWavBlob(): Blob {
+  const sampleRate = 8000
+  const samples = sampleRate
+  const dataBytes = samples * 2
+  const buf = new ArrayBuffer(44 + dataBytes)
+  const view = new DataView(buf)
+  const str = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i))
+  }
+  str(0, 'RIFF')
+  view.setUint32(4, 36 + dataBytes, true)
+  str(8, 'WAVE')
+  str(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  str(36, 'data')
+  view.setUint32(40, dataBytes, true)
+  for (let i = 0; i < samples; i++) {
+    view.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 6000), true)
+  }
+  return new Blob([buf], { type: 'audio/wav' })
+}

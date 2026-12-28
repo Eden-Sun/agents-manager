@@ -6,8 +6,6 @@ import { act, click, fakeApi, mount, settle, setupDom, teardownDom, typeInto, un
 import { resetStoreForTest, useStore } from '../store/store'
 import { ApiError } from '../api/types'
 import { resetVoiceCallForTest } from '../store/voiceCall'
-import { resetPostHoldClickSwallowForTest } from '../hooks/useHoldToConfirm'
-import { installManualTimers } from '../testing/manualTimers'
 import { setMeetingApiForTest, type MeetingApiClient } from './api'
 import { resetMockMeetingSettingsForTest, setMeetingSettingsApiForTest, type MeetingSettingsChange } from './settingsApi'
 import { projectLead, setMeetingEntry, syncMeetingEntry, useMeetingEntry } from './entry'
@@ -64,7 +62,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   await unmountAll()
-  resetPostHoldClickSwallowForTest()
   setMeetingApiForTest(null)
   setMeetingSettingsApiForTest(null)
   resetMockMeetingSettingsForTest()
@@ -350,19 +347,19 @@ test('minimised bar uses round icon buttons', async () => {
   const listenBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')!
   const speakBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')!
   assert.equal(bar.firstElementChild, leaveBtn, 'leave round icon must be at the left')
-  assert.equal(leaveBtn.getAttribute('aria-label'), '離開會議（按住 1 秒）')
-  assert.equal(leaveBtn.title, '離開會議（按住 1 秒）')
+  assert.equal(leaveBtn.getAttribute('aria-label'), '滑動離開')
+  assert.equal(leaveBtn.title, '滑動離開')
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'true')
   assert.equal(listenBtn.getAttribute('aria-label'), '聽取會議：已開啟')
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
   assert.equal(speakBtn.getAttribute('aria-label'), '發言：不發言')
 })
 
-test('leave requires 1s hold on both sheet and minimised bar, and swallows the lift click over the ended card', async () => {
+test('both meeting controls require confirmation', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   let leaveCalls = 0
   const endedMeeting: Meeting = {
-    id: 'm-hold',
+    id: 'm-slide',
     bot_id: 'b1',
     state: 'ended',
     ready: false,
@@ -387,7 +384,7 @@ test('leave requires 1s hold on both sheet and minimised bar, and swallows the l
     handleMeetingFrame({
       type: 'meeting',
       data: {
-        id: 'm-hold',
+        id: 'm-slide',
         bot_id: 'b1',
         state: 'in_meeting',
         ready: true,
@@ -401,52 +398,20 @@ test('leave requires 1s hold on both sheet and minimised bar, and swallows the l
   })
   await settle()
 
-  const ptr = (type: string, pointerId = 11) =>
-    new PointerEvent(type, { bubbles: true, clientX: 20, clientY: 20, pointerType: 'touch', button: 0, pointerId })
-
-  const timers = installManualTimers()
-  try {
-    const barLeave = document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-leave"]')!
-    await act(async () => {
-      barLeave.dispatchEvent(ptr('pointerdown', 11))
-      await timers.clock.advance(400)
-      barLeave.dispatchEvent(ptr('pointerup', 11))
-    })
-    assert.equal(leaveCalls, 0, 'short tap on minimised bar must not leave')
-    assert.ok(barLeave.textContent?.includes('按住才會離開'))
-
-    await act(async () => {
-      useMeetingStore.setState({ sheetOpen: true })
-    })
-    const sheetLeave = document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')!
-    assert.equal(sheetLeave.getAttribute('aria-label'), '離開會議（按住 1 秒）')
-    await act(async () => {
-      sheetLeave.dispatchEvent(ptr('pointerdown', 12))
-      await timers.clock.advance(400)
-      sheetLeave.dispatchEvent(ptr('pointerup', 12))
-    })
-    assert.equal(leaveCalls, 0, 'short tap on sheet leave must not leave')
-    assert.ok(sheetLeave.textContent?.includes('按住才會離開'))
-
-    await act(async () => {
-      sheetLeave.dispatchEvent(ptr('pointerdown', 13))
-      await timers.clock.advance(1000)
-      await new Promise<void>((r) => setImmediate(r))
-    })
-    assert.equal(leaveCalls, 1, 'holding 1s leaves the meeting')
-    const closeBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-dismiss"]')!
-    assert.ok(closeBtn, 'ended card appeared under the finger')
-    assert.equal(document.querySelector('[data-k="meeting-transcript-note"]')?.textContent, '對話紀錄在這個 Bot 的對話裡')
-
-    await act(async () => {
-      closeBtn.dispatchEvent(ptr('pointerup', 13))
-      closeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-      await new Promise<void>((r) => setImmediate(r))
-    })
-    assert.equal(useMeetingStore.getState().sheetOpen, true, 'sheet must remain open after swallowed lift click')
-  } finally {
-    timers.restore()
-  }
+  const bar = document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-leave"]')!
+  assert.equal(bar.getAttribute('aria-label'), '滑動離開')
+  await act(async () => { useMeetingStore.setState({ sheetOpen: true }) })
+  const sheet = document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')!
+  const ptr = (type: string, clientX: number) => new PointerEvent(type, { bubbles: true, clientX, pointerType: 'touch', isPrimary: true, pointerId: 13, button: 0 })
+  await act(async () => { sheet.dispatchEvent(ptr('pointerdown', 20)) })
+  assert.equal(leaveCalls, 0)
+  await act(async () => { sheet.dispatchEvent(ptr('pointerup', 320)) })
+  assert.equal(leaveCalls, 1)
+  const dismiss = document.querySelector<HTMLButtonElement>('[data-k="meeting-dismiss"]')!
+  assert.ok(dismiss)
+  assert.equal(document.querySelector('[data-k="meeting-transcript-note"]')?.textContent, '對話紀錄在這個 Bot 的對話裡')
+  await act(async () => { dismiss.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
+  assert.equal(useMeetingStore.getState().sheetOpen, true)
 })
 
 test('retry after failure and joining again after the end open the join form, and an old meeting never replaces the form', async () => {

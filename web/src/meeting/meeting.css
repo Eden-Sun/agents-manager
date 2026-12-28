@@ -414,12 +414,6 @@
   height: 70px;
 }
 
-.mtg-leave-btn .vc-hold-icon-wrap .vc-hold-ring {
-  inset: -7px;
-  width: 34px;
-  height: 34px;
-}
-
 .mtg-leave-btn .mtg-ctrl-label {
   white-space: normal;
   font-size: 11.5px;
@@ -458,21 +452,6 @@
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
-}
-
-.mtg-bar-icon-btn.leave.holding {
-  filter: brightness(1.18);
-}
-
-.mtg-bar-icon-btn.leave .vc-hold-ring {
-  inset: -4px;
-  width: 50px;
-  height: 50px;
-}
-
-.mtg-bar-hold-bubble {
-  left: 0;
-  transform: none;
 }
 
 .mtg-bar-icon-btn.gate {

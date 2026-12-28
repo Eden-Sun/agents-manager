@@ -1,8 +1,8 @@
 import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { isHtmlFile } from '../lib/htmlPreview'
-import { emptyReason, fileSize, isBrowserPreviewable, isPreviewableImage, isPreviewableVideo, LOAD_FAILED, outboxExtTone, remainingLabel, remainingLabelShort, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
-import { openOutboxVideoWindow } from '../lib/outboxShare'
+import { emptyReason, fileSize, isBrowserPreviewable, isPlayableAudio, isPreviewableImage, isPreviewableVideo, LOAD_FAILED, outboxExtTone, remainingLabel, remainingLabelShort, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
+import { openOutboxAudioWindow, openOutboxVideoWindow } from '../lib/outboxShare'
 import { useStore } from '../store/store'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { OutboxImagePreview } from './OutboxImagePreview'
@@ -93,7 +93,8 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
             const itemBusy = busy?.key === f.key ? busy.mode : null
             const isBusy = itemBusy !== null
             const isVideo = isPreviewableVideo(f.name)
-            const canPreview = isBrowserPreviewable(f.name) || isHtmlFile(f.name) || isVideo
+            const isAudio = isPlayableAudio(f.name)
+            const canPreview = isBrowserPreviewable(f.name) || isHtmlFile(f.name) || isVideo || isAudio
             return (
               <li key={f.key} className="outbox-item">
                 <button
@@ -138,11 +139,13 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
                     type="button"
                     className="icon-btn outbox-preview-btn"
                     disabled={isBusy}
-                    aria-label={isVideo ? t('站內播放 {name}', { name: f.name }) : t("開新分頁預覽 {name}", { name: f.name })}
-                    title={isVideo ? t('站內播放（不下載）') : t("開新分頁預覽（不下載）")}
+                    aria-label={isVideo ? t('站內播放 {name}', { name: f.name }) : isAudio ? t('開新分頁播放 {name}', { name: f.name }) : t("開新分頁預覽 {name}", { name: f.name })}
+                    title={isVideo ? t('站內播放（不下載）') : isAudio ? t('開新分頁播放（不下載）') : t("開新分頁預覽（不下載）")}
                     onClick={(e) => {
                       e.stopPropagation()
-                      if (!isVideo) {
+                      if (isAudio) {
+                        if (botId) openOutboxAudioWindow(botId, f, (text) => notify('error', text))
+                      } else if (!isVideo) {
                         void openPreview(f)
                       } else if (botId) {
                         setVideo({ row: f, bot: botId })
