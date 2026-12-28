@@ -13,6 +13,12 @@ func TestThresholds(t *testing.T) {
 		t.Fatal("thresholds")
 	}
 	cw := func(size string) *string { return ptr(`{"context_window":{"context_window_size":` + size + `}}`) }
+	v358 := func(used, pct, size string) *string {
+		return ptr(`{"version":"2.1.358","context_window":{"context_window_size":` + size + `,"total_input_tokens":` + used + `,"used_percentage":` + pct + `}}`)
+	}
+	v335 := func(used, pct, size string) *string {
+		return ptr(`{"version":"2.1.335","context_window":{"context_window_size":` + size + `,"total_input_tokens":` + used + `,"used_percentage":` + pct + `}}`)
+	}
 	u32 := func(v uint32) *uint32 { return &v }
 	for i, c := range []struct {
 		kind   string
@@ -20,15 +26,20 @@ func TestThresholds(t *testing.T) {
 		ctx    *uint32
 		want   float64
 	}{
+		{"claude", v358("324000", "81", "1000000"), nil, 324_000},
+		{"claude", v358("280000", "70", "1000000"), nil, 324_000},
+		{"claude", v358("250000", "50", "1000000"), nil, 412_283},
+		{"claude", v335("280000", "28", "1000000"), nil, 324_000},
+		{"claude", cw("1000000"), nil, 324_000},
 		{"claude", cw("1000000"), u32(400_000), 324_000},
 		{"muse-claude", cw("1000000"), u32(400_000), 324_000},
-		{"claude", cw("200000"), u32(400_000), 147_433},
 		{"claude", cw("1000000"), u32(500_000), 412_283},
+		{"claude", cw("1000000"), u32(200_000), 147_433},
 		{"claude", cw("1000000"), u32(1_000_000), 853_700},
+		{"claude", v358("250000", "50", "1000000"), u32(400_000), 324_000},
 		{"claude", nil, u32(400_000), 324_000},
 		{"claude", nil, nil, 324_000},
-		{"claude", cw("200000"), nil, 147_433},
-		{"claude", ptr(`{"context_window":{"context_window_size":200000},"_agm_resumed_context":true}`), u32(400_000), 324_000},
+		{"claude", ptr(`{"version":"2.1.358","context_window":{"context_window_size":1000000,"total_input_tokens":250000,"used_percentage":50},"_agm_resumed_context":true}`), nil, 324_000},
 		{"codex", cw("1000000"), u32(400_000), 200_000},
 		{"agy", cw("1000000"), u32(400_000), 200_000},
 		{"grok", cw("1000000"), u32(400_000), 200_000},

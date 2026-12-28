@@ -27,38 +27,41 @@ const (
 	claudeDefaultAutoWindow    = float64(400_000)
 )
 
-func ClaudeContextWindowSize(statusJSON *string) (float64, bool) {
+func ClaudeAutoCompactLimit(statusJSON *string) (float64, bool) {
 	status, ok := measuredStatus(statusJSON)
-	if !ok {
+	if !ok || promptcache.ClaudePctIsLegacy(status) {
+		return 0, false
+	}
+	used, ok := ClaudeContextTokens(status)
+	if !ok || used <= 0 {
 		return 0, false
 	}
 	cw, _ := status["context_window"].(map[string]any)
-	size, ok := number(cw["context_window_size"])
-	if !ok || size <= 0 {
+	pct, ok := number(cw["used_percentage"])
+	if !ok || pct <= 0 || pct > 100 {
 		return 0, false
 	}
-	return size, true
+	return math.Round(used / (pct / 100)), true
 }
 
-func ClaudeWarmCompactThreshold(window float64) float64 {
-	if window <= claudeAutoCompactBuffer || window == claudeDefaultAutoWindow {
+func ClaudeWarmCompactThreshold(limit float64) float64 {
+	if limit <= claudeAutoCompactBuffer || limit == claudeDefaultAutoWindow {
 		return ClaudeWarmCompactMinTokens
 	}
-	return math.Round((window - claudeAutoCompactBuffer) * ClaudeWarmCompactMinTokens / (claudeDefaultAutoWindow - claudeAutoCompactBuffer))
+	return math.Round((limit - claudeAutoCompactBuffer) * ClaudeWarmCompactMinTokens / (claudeDefaultAutoWindow - claudeAutoCompactBuffer))
 }
 
 func WarmCompactMinTokens(kind string, statusJSON *string, contextTokens *uint32) float64 {
 	if kinds.Harness(kind) != "claude" {
 		return HotCompactMinTokens
 	}
-	window := 0.0
 	if contextTokens != nil && *contextTokens > 0 {
-		window = float64(*contextTokens)
+		return ClaudeWarmCompactThreshold(float64(*contextTokens))
 	}
-	if size, ok := ClaudeContextWindowSize(statusJSON); ok && (window == 0 || size < window) {
-		window = size
+	if limit, ok := ClaudeAutoCompactLimit(statusJSON); ok && limit > 0 {
+		return ClaudeWarmCompactThreshold(limit)
 	}
-	return ClaudeWarmCompactThreshold(window)
+	return ClaudeWarmCompactMinTokens
 }
 
 type Step int

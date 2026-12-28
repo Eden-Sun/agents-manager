@@ -460,6 +460,9 @@ func TestClaudeWarmCompactThresholds(t *testing.T) {
 	statusFor := func(used, size int) string {
 		return `{"context_window":{"total_input_tokens":` + strconv.Itoa(used) + `,"context_window_size":` + strconv.Itoa(size) + `}}`
 	}
+	v358Status := func(used, pct, size int) string {
+		return `{"version":"2.1.358","context_window":{"total_input_tokens":` + strconv.Itoa(used) + `,"used_percentage":` + strconv.Itoa(pct) + `,"context_window_size":` + strconv.Itoa(size) + `}}`
+	}
 	for _, c := range []struct {
 		name     string
 		kind     string
@@ -471,11 +474,15 @@ func TestClaudeWarmCompactThresholds(t *testing.T) {
 	}{
 		{"hot below 324k", "claude", false, "", "", statusFor(323_999, 1_000_000), StepWait},
 		{"hot at 324k", "claude", false, "", "", statusFor(324_000, 1_000_000), StepWarmCompact},
+		{"real 1m shape pct relative to 400k below 324k", "claude", false, "", "", v358Status(323_999, 81, 1_000_000), StepWait},
+		{"real 1m shape pct relative to 400k at 324k", "claude", false, "", "", v358Status(324_000, 81, 1_000_000), StepWarmCompact},
 		{"frozen below 324k", "claude", true, "", "", statusFor(323_999, 1_000_000), StepWait},
 		{"frozen at 324k", "claude", true, "", "", statusFor(324_000, 1_000_000), StepWarmCompact},
 		{"frozen pct only without tokens waits", "claude", true, "", "", `{"context_window":{"used_percentage":45}}`, StepWait},
-		{"200k window below scaled threshold", "claude", false, "", "", statusFor(147_432, 200_000), StepWait},
-		{"200k window at scaled threshold", "claude", false, "", "", statusFor(147_433, 200_000), StepWarmCompact},
+		{"200k policy below scaled threshold", "claude", false, "", `{"context_tokens":200000}`, statusFor(147_432, 1_000_000), StepWait},
+		{"200k policy at scaled threshold", "claude", false, "", `{"context_tokens":200000}`, statusFor(147_433, 1_000_000), StepWarmCompact},
+		{"500k policy below scaled threshold", "claude", false, "", `{"context_tokens":500000}`, statusFor(412_282, 1_000_000), StepWait},
+		{"500k policy at scaled threshold", "claude", false, "", `{"context_tokens":500000}`, statusFor(412_283, 1_000_000), StepWarmCompact},
 		{"1m context_tokens below scaled threshold", "claude", false, "", `{"context_tokens":1000000}`, statusFor(853_699, 1_000_000), StepWait},
 		{"1m context_tokens at scaled threshold", "claude", false, "", `{"context_tokens":1000000}`, statusFor(853_700, 1_000_000), StepWarmCompact},
 		{"role hot_compact_min_pct wins on hot path", "claude", false, `{"executor":{"hot_compact_min_pct":25}}`, "", statusFor(260_000, 1_000_000), StepWarmCompact},
