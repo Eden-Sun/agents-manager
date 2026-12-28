@@ -396,6 +396,8 @@ it('Muse 已自動停止：aria 標示已自動停止，明細列點了開改付
       await openSheet()
       const row = sheetRow('muse-claude-row')!
       assert.equal(row.tagName, 'BUTTON', '明細列已自動停止時是可點的改付費按鈕')
+      assert.equal(row.querySelector('.quota-pop-balance-v')?.textContent, '已用 · $0', '金額寫成已用，不是餘額')
+      assert.equal(row.querySelector('.gopaid-tag')?.textContent, '改成付費')
       const press = async (label: string) => {
         const b = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button, [role=alertdialog] button')].find((x) => x.textContent?.trim() === label)
         assert.ok(b, label)

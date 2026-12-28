@@ -189,6 +189,11 @@ button.quota-pop-balance:hover {
 .quota-pop-balance.warn .quota-pop-balance-v {
   color: var(--warn, #c77700);
 }
+.quota-pop-balance .gopaid-tag {
+  color: var(--accent-ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
 
 @media (width <= 640px) {
   .quota-pop-api {

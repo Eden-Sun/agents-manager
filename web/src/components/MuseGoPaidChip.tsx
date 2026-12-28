@@ -33,7 +33,8 @@ export function MuseGoPaidChip({ amount, title, variant = 'chip' }: { amount: st
         <button type="button" className="quota-pop-balance" data-k="muse-claude-row" title={title} aria-label={title} disabled={busy} onClick={() => setOpen(true)}>
           <KindGlyph kind="muse-claude" label="Muse (Claude)" />
           <span className="quota-pop-balance-k">Muse</span>
-          <span className="quota-pop-balance-v">{amount}</span>
+          <span className="quota-pop-balance-v">{`${t('已用')} · ${amount}`}</span>
+          <span className="gopaid-tag">{t('改成付費')}</span>
         </button>
       ) : (
         <button type="button" className="quota-balance estimate muse-gopaid" data-k="muse-claude-balance" title={title} aria-label={title} disabled={busy} onClick={() => setOpen(true)}>

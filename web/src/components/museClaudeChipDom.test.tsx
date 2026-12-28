@@ -102,7 +102,8 @@ test('已自動停止時 chip 本身是一般文字（金額加強調色）：�
     const sheetRoot = await mount(<MuseClaudeChip variant="row" stoppedAction settings={stoppedSettings} />)
     const chipRow = sheetRoot.querySelector<HTMLElement>('[data-k=muse-claude-row]')!
     assert.equal(chipRow.tagName, 'BUTTON', '明細列已自動停止時是可點按鈕')
-    assert.equal(chipRow.querySelector('.quota-pop-balance-v')?.textContent, '$2.50')
+    assert.equal(chipRow.querySelector('.quota-pop-balance-v')?.textContent, '已用 · $2.50')
+    assert.equal(chipRow.querySelector('.gopaid-tag')?.textContent, '改成付費')
     const press = async (label: string) => {
       const b = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button, [role=alertdialog] button')].find((x) => x.textContent?.trim() === label)
       assert.ok(b, label)
