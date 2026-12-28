@@ -85,6 +85,10 @@
     padding-bottom: 6px;
   }
 
+  :root:not([data-kb-open='1']) body:not(:has(.sidebar.open)):not(:has(.modal-backdrop)) .app:has(> .shelf.has-items):not(:has(.chat > .blocked)) .chat-dock > .bot-composer {
+    padding-bottom: 6px;
+  }
+
   :root[data-kb-open='1'] .app > .shelf,
   :root[data-kb-open='1'] .chat > :is(.active-workers, .bg-jobs-bar, .compact-hint) {
     display: none;
@@ -219,6 +223,10 @@
 
   .chat-dock > .bot-composer {
     padding: 4px 8px max(4px, env(safe-area-inset-bottom));
+  }
+
+  :root:not([data-kb-open='1']) body:not(:has(.sidebar.open)):not(:has(.modal-backdrop)) .app:has(> .shelf.has-items):not(:has(.chat > .blocked)) .chat-dock > .bot-composer {
+    padding-bottom: 4px;
   }
 
   .bot-composer .composer-extras {
