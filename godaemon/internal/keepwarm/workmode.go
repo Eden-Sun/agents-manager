@@ -2,6 +2,7 @@ package keepwarm
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -9,6 +10,82 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 )
+
+const WorkModeIdleOffSecs = 7200
+
+var sqlLastUserActivity = `SELECT MAX(m.created_at) FROM messages m
+JOIN conversations c ON c.id = m.conversation_id
+JOIN bots b ON b.id = c.bot_id
+WHERE b.project_id = ? AND m.role = 'user' AND m.source = 'web' AND m.relay_from IS NULL AND m.keep_warm = 0
+AND (m.turn_id IS NULL OR NOT EXISTS (SELECT 1 FROM turns t WHERE t.id = m.turn_id AND (t.queue_class <> 'user' OR ` + db.KeepWarmCridSQL("t.client_request_id") + `)))`
+
+func (s *Service) workModeExpired(ctx context.Context, project *db.Project, now time.Time) (bool, time.Time, error) {
+	if project.WorkMode == 0 || project.WorkModeSince == nil {
+		return false, time.Time{}, nil
+	}
+	activity, ok := parseTS(*project.WorkModeSince)
+	if !ok {
+		return false, time.Time{}, nil
+	}
+	var last *string
+	if err := s.db.DB().QueryRowContext(ctx, sqlLastUserActivity, project.ID).Scan(db.StrictDests(&last)...); err != nil {
+		return false, time.Time{}, err
+	}
+	if last != nil {
+		if t, ok := parseTS(*last); ok && t.After(activity) {
+			activity = t
+		}
+	}
+	return now.Sub(activity) >= WorkModeIdleOffSecs*time.Second, activity, nil
+}
+
+func (s *Service) workModeProjects(ctx context.Context) ([]string, error) {
+	rows, err := s.db.DB().QueryContext(ctx, "SELECT id FROM projects WHERE work_mode = 1 AND deleted_at IS NULL AND handed_off_to IS NULL")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (s *Service) sweepWorkModeOff(ctx context.Context, now time.Time) {
+	if s.workModeOff == nil {
+		return
+	}
+	ids, err := s.workModeProjects(ctx)
+	if err != nil {
+		slog.Warn("work mode: could not list projects", "error", err)
+		return
+	}
+	for _, id := range ids {
+		project, err := db.ProjectByID(ctx, s.db.DB(), id)
+		if err != nil || project == nil {
+			slog.Warn("work mode: could not read project", "project", id, "error", err)
+			continue
+		}
+		expired, activity, err := s.workModeExpired(ctx, project, now)
+		if err != nil {
+			slog.Warn("work mode: could not read user activity", "project", id, "error", err)
+			continue
+		}
+		if !expired {
+			continue
+		}
+		if err := s.workModeOff(ctx, id); err != nil {
+			slog.Warn("work mode: could not switch off after idle", "project", id, "error", err)
+			continue
+		}
+		slog.Info("work mode: switched off after 2 hours without user activity", "project", id, "last_activity", activity.Format(time.RFC3339))
+	}
+}
 
 func (s *Service) workModeAdvisor(ctx context.Context, bot db.Bot) (bool, error) {
 	if _, hasTTL := cacheclock.TTLSecs(bot.Kind); !hasTTL || bot.IsPrimary != 0 || bot.Role == nil || *bot.Role != "advisor" ||
@@ -29,6 +106,13 @@ func (s *Service) workModeAdvisor(ctx context.Context, bot db.Bot) (bool, error)
 func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFlight, queued bool, now time.Time) (bool, *Plan, error) {
 	if on, err := s.workModeAdvisor(ctx, bot); err != nil || !on {
 		return false, nil, err
+	}
+	project, err := db.ProjectByID(ctx, s.db.DB(), bot.ProjectID)
+	if err != nil || project == nil {
+		return false, nil, err
+	}
+	if expired, _, err := s.workModeExpired(ctx, project, now); err != nil || expired {
+		return expired, nil, err
 	}
 	skip, err := s.SkipSince(ctx, bot.ID)
 	if err != nil {

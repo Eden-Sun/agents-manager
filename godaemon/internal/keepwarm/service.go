@@ -18,14 +18,15 @@ import (
 )
 
 type Deps struct {
-	DB       ports.DBContext
-	Turns    ports.TurnControl
-	Messages ports.SystemMessageWriter
-	Events   ports.EventSink
-	Clock    ports.Clock
-	Windows  *Windows
-	Ledger   *cacheclock.Clock
-	Quota    QuotaGate
+	DB          ports.DBContext
+	Turns       ports.TurnControl
+	Messages    ports.SystemMessageWriter
+	Events      ports.EventSink
+	Clock       ports.Clock
+	Windows     *Windows
+	Ledger      *cacheclock.Clock
+	Quota       QuotaGate
+	WorkModeOff func(ctx context.Context, projectID string) error
 }
 
 type QuotaGate interface {
@@ -33,20 +34,21 @@ type QuotaGate interface {
 }
 
 type Service struct {
-	db       ports.DBContext
-	turns    ports.TurnControl
-	messages ports.SystemMessageWriter
-	events   ports.EventSink
-	clock    ports.Clock
-	windows  *Windows
-	ledger   *cacheclock.Clock
-	quota    QuotaGate
+	db          ports.DBContext
+	turns       ports.TurnControl
+	messages    ports.SystemMessageWriter
+	events      ports.EventSink
+	clock       ports.Clock
+	windows     *Windows
+	ledger      *cacheclock.Clock
+	quota       QuotaGate
+	workModeOff func(ctx context.Context, projectID string) error
 }
 
 func New(d Deps) *Service {
 	return &Service{
 		db: d.DB, turns: d.Turns, messages: d.Messages, events: d.Events, clock: d.Clock,
-		windows: d.Windows, ledger: d.Ledger, quota: d.Quota,
+		windows: d.Windows, ledger: d.Ledger, quota: d.Quota, workModeOff: d.WorkModeOff,
 	}
 }
 
@@ -458,12 +460,13 @@ func (s *Service) sendWarmCompact(ctx context.Context, bot db.Bot, run db.Run, p
 
 func (s *Service) Sweep(ctx context.Context) {
 	work := context.WithoutCancel(ctx)
+	now := time.UnixMilli(int64(s.clock.NowUnixMS())).UTC()
+	s.sweepWorkModeOff(work, now)
 	runs, err := db.AllActiveRuns(work, s.db.DB())
 	if err != nil {
 		slog.Warn("primary keep-warm: could not list active runs", "error", err)
 		return
 	}
-	now := time.UnixMilli(int64(s.clock.NowUnixMS())).UTC()
 	for _, run := range runs {
 		if run.State != "running" {
 			continue

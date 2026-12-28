@@ -1,6 +1,7 @@
 package keepwarm
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -230,5 +231,102 @@ func TestWorkModeIsPerProjectAndIgnoresAStoppedAdvisor(t *testing.T) {
 	e.s.Sweep(e.ctx)
 	if len(e.turns.prompts) != 0 {
 		t.Fatal(e.turns.prompts)
+	}
+}
+
+func (e *env) workModeSince(at time.Time) {
+	e.exec("UPDATE projects SET work_mode = 1, work_mode_since = ? WHERE id = 'p'", isoAt(at))
+}
+
+func (e *env) userSays(bot db.Bot, id, source string, relayFrom *string, keepWarm int64, at time.Time) {
+	e.t.Helper()
+	m := db.NewMessage(id, "conv-"+bot.ID, "user", "hi", source, isoAt(at))
+	m.RelayFrom, m.KeepWarm = relayFrom, keepWarm
+	if err := db.Insert(e.ctx, e.conn, &m); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) workModeOn() int64 {
+	var on int64
+	if err := e.conn.QueryRow("SELECT work_mode FROM projects WHERE id = 'p'").Scan(&on); err != nil {
+		e.t.Fatal(err)
+	}
+	return on
+}
+
+func (e *env) offSpy() *[]string {
+	var calls []string
+	e.s.workModeOff = func(_ context.Context, id string) error {
+		calls = append(calls, id)
+		e.exec("UPDATE projects SET work_mode = 0, work_mode_since = NULL WHERE id = ?", id)
+		return nil
+	}
+	return &calls
+}
+
+func (e *env) sweepOffAt(at time.Time) {
+	e.s.sweepWorkModeOff(e.ctx, at)
+}
+
+func TestWorkModeSwitchesOffAfterTwoQuietHours(t *testing.T) {
+	e := newEnv(t)
+	a, runA := e.advisor("a", "claude")
+	e.advisor("b", "claude")
+	calls := e.offSpy()
+	e.workModeSince(epoch)
+	e.userSays(a, "u1", "web", nil, 0, plus(30))
+	e.sweepOffAt(plus(149))
+	if len(*calls) != 0 || e.workModeOn() != 1 {
+		t.Fatal("a recent user message must keep work mode on", *calls)
+	}
+	if p := e.plan(a, runA, plus(151)); p != nil {
+		t.Fatal("an expired project is never pinged, even before it is switched off", p)
+	}
+	e.sweepOffAt(plus(151))
+	e.sweepOffAt(plus(152))
+	if len(*calls) != 1 || e.workModeOn() != 0 {
+		t.Fatal("two hours after the last user message it switches off once", *calls)
+	}
+}
+
+func TestWorkModeSwitchesOffWithNoRunningAdvisor(t *testing.T) {
+	e := newEnv(t)
+	calls := e.offSpy()
+	e.workModeSince(epoch)
+	e.sweepOffAt(plus(121))
+	if len(*calls) != 1 || e.workModeOn() != 0 {
+		t.Fatal(*calls)
+	}
+}
+
+func TestWorkModeIgnoresPingsDispatchesAndSchedulesAsActivity(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.advisor("a", "claude")
+	calls := e.offSpy()
+	e.workModeSince(epoch)
+	sender := "other"
+	e.userSays(a, "dispatch", "web", &sender, 0, plus(100))
+	e.userSays(a, "ping", "web", nil, 1, plus(100))
+	e.userSays(a, "hook", "hook", nil, 0, plus(100))
+	e.systemNote(a, `{"type":"scheduled","text":"x"}`, plus(100))
+	e.turn(a, "kw", KeepWarmCrid(isoAt(epoch))+":kw", "completed", isoAt(plus(100)), isoAt(plus(100)))
+	e.userSays(a, "kwmsg", "web", nil, 0, plus(100))
+	e.exec("UPDATE messages SET turn_id = 'kw' WHERE id = 'kwmsg'")
+	e.sweepOffAt(plus(121))
+	if len(*calls) != 1 || e.workModeOn() != 0 {
+		t.Fatal("none of those count as user activity", *calls)
+	}
+}
+
+func TestSwitchingWorkModeOnAfterALongQuietPeriodDoesNotSwitchItOffAtOnce(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.advisor("a", "claude")
+	calls := e.offSpy()
+	e.userSays(a, "old", "web", nil, 0, epoch)
+	e.workModeSince(plus(600))
+	e.sweepOffAt(plus(601))
+	if len(*calls) != 0 || e.workModeOn() != 1 {
+		t.Fatal("work_mode_since counts as activity", *calls)
 	}
 }

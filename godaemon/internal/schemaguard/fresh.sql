@@ -510,7 +510,7 @@ CREATE TABLE projects (
   position INTEGER NOT NULL DEFAULT 0,
   -- #708：已移交給哪一台主機的 daemon（config.toml 的 `handed_off_to` 投影過來）；NULL＝這顆 daemon 管。
   handed_off_to TEXT
-, mode TEXT NOT NULL DEFAULT 'parent_child', executor_pool_json TEXT NOT NULL DEFAULT '{}', role_policy_json TEXT NOT NULL DEFAULT '{}', deputy_bot_id TEXT, deputy_after_sec INTEGER, executor_grants_json TEXT NOT NULL DEFAULT '[]', specialist_dispatch INTEGER NOT NULL DEFAULT 1, work_mode INTEGER NOT NULL DEFAULT 0);
+, mode TEXT NOT NULL DEFAULT 'parent_child', executor_pool_json TEXT NOT NULL DEFAULT '{}', role_policy_json TEXT NOT NULL DEFAULT '{}', deputy_bot_id TEXT, deputy_after_sec INTEGER, executor_grants_json TEXT NOT NULL DEFAULT '[]', specialist_dispatch INTEGER NOT NULL DEFAULT 1, work_mode INTEGER NOT NULL DEFAULT 0, work_mode_since TEXT);
 CREATE TABLE quota_cache (
   key TEXT PRIMARY KEY,
   quota_json TEXT NOT NULL,

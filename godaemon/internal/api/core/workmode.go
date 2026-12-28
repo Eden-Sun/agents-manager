@@ -39,17 +39,24 @@ func putWorkMode(ctx context.Context, rt *Runtime, r *http.Request) (map[string]
 			return nil, forbidden("not_project_manager")
 		}
 	}
-	ctx, done, err := settleContext(ctx)
-	if err != nil {
+	if err := SetWorkMode(ctx, rt, id, b.WorkMode); err != nil {
 		return nil, err
 	}
+	return map[string]any{"project_id": id, "work_mode": b.WorkMode}, nil
+}
+
+func SetWorkMode(ctx context.Context, rt *Runtime, id string, on bool) error {
+	ctx, done, err := settleContext(ctx)
+	if err != nil {
+		return err
+	}
 	defer done()
-	if err := rt.Config.PatchProject(ctx, id, ProjectPatch{WorkMode: &b.WorkMode}); err != nil {
+	if err := rt.Config.PatchProject(ctx, id, ProjectPatch{WorkMode: &on}); err != nil {
 		if errors.Is(err, ErrNoProject) {
-			return nil, notFound("project")
+			return notFound("project")
 		}
-		return nil, projectionErr(err)
+		return projectionErr(err)
 	}
 	rt.Emit("project_changed", map[string]any{"project_id": id})
-	return map[string]any{"project_id": id, "work_mode": b.WorkMode}, nil
+	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -99,7 +100,10 @@ func wireLifecycleTurn(c *core) error {
 		input, _, ok := claudeapi.PricePerMTok(model)
 		return input, claudeapi.CacheReadMultiplier(model), ok
 	})
-	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: rt, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger, Quota: idleCompactQuota{c}})
+	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: rt, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger, Quota: idleCompactQuota{c},
+		WorkModeOff: func(ctx context.Context, projectID string) error {
+			return apicore.SetWorkMode(ctx, &c.api.runtime, projectID, false)
+		}})
 	w.warmTick = keepwarm.NewRunner(c.rt.Clock, c.rt.BgTasks, c.state.Shutdown(), w.keepWarm.Sweep)
 	c.lcObs.peers.bindTurn(w.ledger, w.keepWarm)
 	c.rt.TurnControl = control
