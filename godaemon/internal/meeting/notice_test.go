@@ -27,6 +27,7 @@ type inbox struct {
 	sends   int
 	locked  bool
 	answer  bool
+	looks   int
 	taken   bool
 	slow    time.Duration
 }
@@ -82,9 +83,10 @@ func (b *inbox) Running(context.Context, string) bool {
 	return !b.stopped
 }
 
-func (b *inbox) Answering(context.Context, string) bool {
+func (b *inbox) Answering(context.Context, string, string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.looks++
 	return b.answer
 }
 
@@ -449,52 +451,90 @@ func TestAStartStillQueuedFromTheMeetingBeforeIsNeverLeftWithoutAnEnd(t *testing
 	}
 }
 
-func TestTheReplyToANoticeIsNotSpokenInCalledMode(t *testing.T) {
-	for _, mode := range []string{SpeakCalled, SpeakFree} {
-		t.Run(mode, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				s, f, b := noticed(t, nil)
-				start(t, s)
-				advance(time.Second)
-				say := func(mark byte, d time.Duration) (heard int) {
-					for range d / (20 * time.Millisecond) {
-						time.Sleep(20 * time.Millisecond)
-						in := Frame{}
-						if mark != 0 {
-							in[0], in[1] = mark, 1
-						}
-						f.call.in <- in
-						if out := <-f.out; out[1] != 0 {
-							heard++
-						}
-					}
-					return heard
+func hushed(t *testing.T, mode string, play func(say func(byte, time.Duration) int, f *fake, b *inbox)) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f, b := noticed(t, func(b *inbox) { b.busy = true })
+		start(t, s)
+		if _, err := s.press(true, mode); err != nil {
+			t.Fatal(err)
+		}
+		say := func(mark byte, d time.Duration) (heard int) {
+			for range d / (20 * time.Millisecond) {
+				time.Sleep(20 * time.Millisecond)
+				in := Frame{}
+				if mark != 0 {
+					in[0], in[1] = mark, 1
 				}
-				if _, err := s.press(true, mode); err != nil {
-					t.Fatal(err)
+				f.call.in <- in
+				if out := <-f.out; out[1] != 0 {
+					heard++
 				}
-				f.captions <- Caption{Who: "user", Text: "弱雞"}
-				say(1, time.Second)
-				say(0, 2*time.Second)
-				b.set(func() { b.answer = true })
-				f.captions <- Caption{Who: "user", Text: "弱雞你說"}
-				say(0, time.Second)
-				during := say(2, time.Second) + say(0, time.Second)
-				b.set(func() { b.answer = false })
-				tail := say(3, time.Second) + say(0, 3*time.Second)
-				f.captions <- Caption{Who: "user", Text: "弱雞"}
-				say(0, 500*time.Millisecond)
-				after := say(4, time.Second) + say(0, 2*time.Second)
-				want := 0
-				if mode == SpeakFree {
-					want = 50
-				}
-				if during != want || tail != want || after != 50 {
-					t.Errorf("heard %d during, %d just after, %d later", during, tail, after)
-				}
-				s.Leave()
-				advance(time.Minute)
-			})
-		})
-	}
+			}
+			return heard
+		}
+		f.captions <- Caption{Who: "user", Text: "先看這裡"}
+		say(0, time.Second)
+		play(say, f, b)
+		s.Leave()
+		advance(time.Minute)
+	})
+}
+
+func notice(b *inbox, on bool) {
+	b.set(func() { b.answer = on })
+}
+
+func TestAnAnswerInProgressGoesOnWhenANoticeTurnStarts(t *testing.T) {
+	hushed(t, SpeakCalled, func(say func(byte, time.Duration) int, f *fake, b *inbox) {
+		f.captions <- Caption{Who: "user", Text: "弱雞"}
+		first := say(1, time.Second)
+		notice(b, true)
+		first += say(1, time.Second)
+		rest := say(0, 700*time.Millisecond) + say(2, time.Second) + say(0, 700*time.Millisecond)
+		if first+rest != 150 {
+			t.Errorf("heard %d of the first part and %d after the pause, want 150 in all", first, rest)
+		}
+		notice(b, false)
+	})
+}
+
+func TestACallDuringANoticeTurnIsKeptForTheAnswerAfterIt(t *testing.T) {
+	hushed(t, SpeakCalled, func(say func(byte, time.Duration) int, f *fake, b *inbox) {
+		notice(b, true)
+		say(0, time.Second)
+		f.captions <- Caption{Who: "user", Text: "弱雞你說"}
+		say(0, 500*time.Millisecond)
+		during := say(1, time.Second) + say(0, time.Second)
+		notice(b, false)
+		tail := say(2, time.Second) + say(0, 3*time.Second)
+		if after := say(3, time.Second) + say(0, 2*time.Second); during != 0 || tail != 0 || after != 50 {
+			t.Errorf("heard %d during, %d just after, %d later", during, tail, after)
+		}
+	})
+}
+
+func TestFreeModeSpeaksThroughANoticeTurn(t *testing.T) {
+	hushed(t, SpeakFree, func(say func(byte, time.Duration) int, _ *fake, b *inbox) {
+		notice(b, true)
+		say(0, time.Second)
+		if n := say(1, time.Second) + say(0, time.Second); n != 50 {
+			t.Error(n)
+		}
+		notice(b, false)
+	})
+}
+
+func TestTheNoticeTurnIsNotLookedForAllMeetingLong(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, b := noticed(t, nil)
+		start(t, s)
+		advance(10 * time.Second)
+		b.set(func() { b.looks = 0 })
+		advance(time.Minute)
+		if b.looks != 0 {
+			t.Error(b.looks, "looks")
+		}
+		s.Leave()
+		advance(time.Minute)
+	})
 }

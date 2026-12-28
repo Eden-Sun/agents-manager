@@ -167,8 +167,8 @@ func (v *voice) begin(now time.Time) {
 		v.drop()
 	case v.mode == SpeakFree && !v.fresh:
 		v.play(whyFree)
-	case v.hushed && v.mode == SpeakCalled:
-		v.drop()
+	case v.hushed && v.mode == SpeakCalled && !(rest && pause < restPause):
+		v.state, v.turnAt, v.held = dropping, v.turn, v.held[:v.sure]
 	case v.named:
 		v.play(whyCalled)
 	default:
@@ -292,9 +292,7 @@ func (v *voice) echo() {
 }
 
 func (v *voice) hush(on bool) {
-	if v.hushed = on; on && v.mode == SpeakCalled && v.state == holding {
-		v.drop()
-	}
+	v.hushed = on
 }
 
 func (v *voice) note(now time.Time) {

@@ -23,7 +23,7 @@ func TestAMeetingNoticeIsFollowedThroughTheRealQueue(t *testing.T) {
 		}
 		return st
 	}
-	if n.Answering(ctx, l.bot) || !n.Running(ctx, l.bot) || n.Running(ctx, "nobody") {
+	if n.Answering(ctx, l.bot, "x") || !n.Running(ctx, l.bot) || n.Running(ctx, "nobody") {
 		t.Fatal("a running bot without a notice turn")
 	}
 	if state("meeting-rules-start:x") != meeting.NoticeAbsent || n.Gone(ctx, l.bot) || !n.Gone(ctx, "nobody") {
@@ -34,7 +34,7 @@ func TestAMeetingNoticeIsFollowedThroughTheRealQueue(t *testing.T) {
 	}
 	got := state("meeting-rules-start:x")
 	t.Log("after sending:", got)
-	if n.Answering(ctx, l.bot) {
+	if n.Answering(ctx, l.bot, "x") {
 		t.Log("the notice turn is in flight")
 	}
 	switch got {

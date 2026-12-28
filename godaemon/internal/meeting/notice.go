@@ -43,7 +43,7 @@ type Notices interface {
 	Withdraw(ctx context.Context, bot, clientRequestID string) error
 	Gone(ctx context.Context, bot string) bool
 	Running(ctx context.Context, bot string) bool
-	Answering(ctx context.Context, bot string) bool
+	Answering(ctx context.Context, bot, meeting string) bool
 }
 
 type owed struct {
@@ -336,25 +336,32 @@ func (s *Service) tellStart(r *session) {
 }
 
 func (s *Service) hushForNotices(r *session) {
+	id, bot := r.view.ID, r.view.BotID
 	var since, last time.Time
 	for r.ctx.Err() == nil {
 		now := time.Now()
-		if s.notices.to.Answering(r.ctx, r.view.BotID) {
+		arrived, answering := s.notices.arrived(id, bot), s.notices.to.Answering(r.ctx, bot, id)
+		if !answering {
+			since = time.Time{}
+		} else {
 			if since.IsZero() {
 				since = now
 			}
 			if now.Sub(since) < noticeLongest {
 				last = now
 			}
-		} else {
-			since = time.Time{}
 		}
+		hush := !last.IsZero() && now.Sub(last) < noticeTail
 		s.mu.Lock()
-		r.voice.hush(!last.IsZero() && now.Sub(last) < noticeTail)
+		r.voice.hush(hush)
 		s.mu.Unlock()
+		if arrived && !answering && !hush {
+			break
+		}
 		select {
 		case <-r.ctx.Done():
 		case <-time.After(noticeLook):
 		}
 	}
+	<-r.ctx.Done()
 }
