@@ -4,6 +4,9 @@ import { act, click, mount, settle, setupDom, teardownDom, unmountAll } from '..
 import { DeployNowBadge } from './DeployNowBadge'
 import { setLangOverride, type Lang } from '../lib/i18n'
 import { resetStoreForTest } from '../store/store'
+import { rawTransport } from '../api/index'
+import { toDeployWait } from '../api/deployWait'
+import { setDeployStatus, setDeployWait } from '../store/deployWait'
 import type { DeployWhatsNew } from '../api/whatsNew'
 import type { DeployStatus } from '../lib/deployNow'
 
@@ -26,6 +29,7 @@ afterEach(async () => {
   await unmountAll()
   await settle()
   setLangOverride(null)
+  setDeployStatus(null)
 })
 
 function makeStatus(overrides: Partial<DeployStatus> = {}): DeployStatus {
@@ -293,6 +297,68 @@ test('no fetch while a deploy is running', async () => {
   await settle()
   assert.ok(document.querySelector('.deploy-badge'))
   assert.equal(calls.length, 0)
+})
+
+test('手機擋著更新時，立即部署確認框裡有「先等」可解除手機保留', async () => {
+  const calls: [string, string, unknown][] = []
+  const orig = rawTransport.request
+  rawTransport.request = (async (m: string, p: string, b?: unknown) => {
+    calls.push([m, p, b])
+    return {
+      id: 'w1',
+      commit: 'abcdef1234567',
+      since: new Date().toISOString(),
+      waited_secs: 0,
+      blockers: [],
+      escalates_at: null,
+      user_escalated: false,
+      interrupt_call: false,
+      dismissed: true,
+      notified: true,
+      phase: 'waiting',
+      rev: 2,
+      summary: '',
+    }
+  }) as typeof rawTransport.request
+  try {
+    await act(async () =>
+      setDeployWait(
+        toDeployWait({
+          id: 'w1',
+          commit: 'abcdef1234567',
+          since: new Date().toISOString(),
+          waited_secs: 0,
+          blockers: [{ bot_id: null, name: '手機', why: 'phone' }],
+          escalates_at: null,
+          user_escalated: false,
+          dismissed: false,
+          notified: true,
+          phase: 'waiting',
+          rev: 1,
+          summary: '',
+        }),
+      ),
+    )
+    await mount(
+      <DeployNowBadge
+        fetchStatus={async () => ({ status: makeStatus(), offline: false })}
+        fetchWhatsNew={async (_from, lang) => ({ from: '', to: '', lang, source: 'summary', items: [], total: 0, more: 0 })}
+      />,
+    )
+    await settle()
+    await click(document.querySelector<HTMLButtonElement>('.deploy-badge')!)
+    await settle()
+    const dismissBtn = [...document.querySelectorAll<HTMLButtonElement>('.deploy-confirm button')].find((b) => b.textContent?.trim() === '先等')
+    assert.ok(dismissBtn, '確認框裡有「先等」')
+    await click(dismissBtn!)
+    await settle()
+    assert.deepEqual(calls, [['POST', '/deploy/wait/dismiss', { id: 'w1' }]])
+    assert.equal(document.querySelector('.deploy-confirm'), null, '對話框關掉')
+  } finally {
+    rawTransport.request = orig
+    setDeployWait(null)
+    setDeployStatus(null)
+  }
 })
 
 test('no fetch when the badge is hidden', async () => {

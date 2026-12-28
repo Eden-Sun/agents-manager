@@ -19,7 +19,8 @@ import { fmtDateTime } from '../lib/userTime'
 import { useLang, useT } from '../lib/i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import { WhatsNewList } from './WhatsNewList'
-import { heldByPhone, useDeployWait } from '../store/deployWait'
+import { heldByPhone, setDeployStatus, setDeployWait, useDeployWait } from '../store/deployWait'
+import { dismissDeployWait } from '../api/deployWait'
 import './deployNow.css'
 
 const POLL_MS = 60_000
@@ -48,7 +49,10 @@ export function DeployNowBadge({
   const refresh = useCallback(async () => {
     const snap = await fetchStatus()
     setOffline(snap.offline)
-    if (!snap.offline) setStatus(snap.status)
+    if (!snap.offline) {
+      setStatus(snap.status)
+      setDeployStatus(snap.status)
+    }
   }, [fetchStatus])
 
   const tick = useCallback(() => void refresh().catch(() => {}), [refresh])
@@ -86,6 +90,24 @@ export function DeployNowBadge({
   const lastWarn = lastAttemptWarning(status, fmtWhen)
   const targetCi = candidateStateOf(status.auto_decision, status.target_sha)
   const fallback = wn.failed ? fallbackCommitsList(status, 5) : null
+
+  const held = heldByPhone(wait)
+  const dismissHeld = () => {
+    if (!wait) return
+    setOpen(false)
+    setBusy(true)
+    void (async () => {
+      try {
+        const w = await dismissDeployWait(wait.id)
+        if (w) setDeployWait(w)
+        notify('info', t('好，等到可以更新時會自動更新'))
+      } catch (e) {
+        notify('error', t('沒能送出：{reason}', { reason: e instanceof Error ? e.message : String(e) }))
+      } finally {
+        setBusy(false)
+      }
+    })()
+  }
 
   const confirm = () => {
     setOpen(false)
@@ -182,6 +204,13 @@ export function DeployNowBadge({
             ) : null}
             {!status.kick_ready ? (
               <p className="deploy-working">{t('裝好的 daemon-update-kick.sh 還不認得立即部署，要先照 scripts/ops/README.md install 新版。')}</p>
+            ) : null}
+            {held ? (
+              <p className="deploy-held-row">
+                <button type="button" className="btn" disabled={busy} onClick={dismissHeld}>
+                  {t('先等')}
+                </button>
+              </p>
             ) : null}
           </div>
         }
