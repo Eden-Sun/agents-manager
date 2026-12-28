@@ -8,7 +8,7 @@ import { ApiError } from '../api/types'
 import { resetVoiceCallForTest } from '../store/voiceCall'
 import { setMeetingApiForTest, type MeetingApiClient } from './api'
 import { resetMockMeetingSettingsForTest, setMeetingSettingsApiForTest, type MeetingSettingsChange } from './settingsApi'
-import { resetMockUpcomingForTest, setUpcomingApiForTest, type UpcomingItem } from './useUpcomingMeetings'
+import { isMeetingForToday, resetMockUpcomingForTest, setUpcomingApiForTest, type UpcomingItem } from './useUpcomingMeetings'
 import { projectLead, setMeetingEntry, syncMeetingEntry, useMeetingEntry } from './entry'
 import {
   handleMeetingFrame,
@@ -1263,7 +1263,7 @@ test('join sheet lists upcoming meetings, chooses with role, cancels ticked, blo
   await mount(<><MeetingButton botId="b1" /><MeetingOverlay /></>)
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
   await settle()
-  assert.ok(document.querySelector('[data-k="meeting-pick-empty"]')?.textContent?.includes('接下來 12 小時沒有會議'))
+  assert.ok(document.querySelector('[data-k="meeting-pick-empty"]')?.textContent?.includes('今天沒有其他會議'))
   assert.ok(document.querySelector('input[name="meeting-link"]'), 'link form is open when list is empty')
 
   await unmountAll()
@@ -1273,6 +1273,54 @@ test('join sheet lists upcoming meetings, chooses with role, cancels ticked, blo
   await settle()
   assert.ok(document.querySelector('[data-k="meeting-pick-missing"]')?.textContent?.includes('目前讀不到會議清單'))
   assert.ok(document.querySelector('input[name="meeting-link"]'), 'link form is open when list is null')
+})
+
+test('notice card hides later-today meetings behind a toggle with auto count, excludes tomorrow, and respects user time zone', async () => {
+  const { UpcomingMeetings } = await import('./UpcomingMeetings')
+  seedBot('lead', 'Lead', READY_PHONE)
+  useStore.setState({ userTimeZone: 'UTC' })
+  const now = Date.now()
+  const dayEnd = new Date(now)
+  dayEnd.setUTCHours(23, 55, 0, 0)
+  const soonStart = new Date(now + 10 * 60000).toISOString()
+  const soonEnd = new Date(now + 40 * 60000).toISOString()
+  const laterStart = new Date(Math.max(now + 45 * 60000, dayEnd.getTime() - 60 * 60000)).toISOString()
+  const laterEnd = new Date(Date.parse(laterStart) + 30 * 60000).toISOString()
+  const tomorrowStart = new Date(dayEnd.getTime() + 2 * 3600000).toISOString()
+  const tomorrowEnd = new Date(Date.parse(tomorrowStart) + 30 * 60000).toISOString()
+  const list: UpcomingItem[] = [
+    { id: 'soon', title: 'Soon Standup', start: soonStart, end: soonEnd, guest: true, auto: false, role: 'a' },
+    { id: 'l1', title: 'Later One', start: laterStart, end: laterEnd, guest: true, auto: false, role: 'a' },
+    { id: 'l2', title: 'Later Two', start: laterStart, end: laterEnd, guest: true, auto: true, role: 'b' },
+    { id: 'tmr', title: 'Tomorrow Sync', start: tomorrowStart, end: tomorrowEnd, guest: true, auto: false, role: 'a' },
+  ]
+  setUpcomingApiForTest({ get: async () => ({ meetings: list }), update: async () => {} })
+  await mount(<UpcomingMeetings botId="lead" />)
+  await settle()
+
+  const card = document.querySelector('.upcoming-meetings')!
+  assert.ok(card.textContent?.includes('Soon Standup'))
+  assert.ok(!card.textContent?.includes('Later One'), 'later meetings start collapsed')
+  assert.ok(!card.textContent?.includes('Tomorrow Sync'), 'tomorrow is never shown')
+  const toggle = card.querySelector<HTMLButtonElement>('[data-k="upcoming-later-toggle"]')!
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false')
+  assert.equal(toggle.textContent, '今天還有 2 場會議 · 1 場自動加入')
+
+  await click(toggle)
+  await settle()
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true')
+  const laterList = card.querySelector('[data-k="upcoming-later-list"]')!
+  assert.ok(laterList.textContent?.includes('Later One'))
+  assert.ok(laterList.textContent?.includes('Later Two'))
+  assert.ok(!laterList.textContent?.includes('Tomorrow Sync'))
+  assert.equal(laterList.querySelectorAll('select.upcoming-role').length, 2)
+
+  const refNow = Date.parse('2026-12-28T15:30:00Z')
+  const cross = { start: '2026-12-28T16:30:00Z', end: '2026-12-28T17:00:00Z' }
+  assert.equal(isMeetingForToday(cross, refNow, 'UTC'), true, '16:30 UTC is same day in UTC')
+  assert.equal(isMeetingForToday(cross, refNow, 'Asia/Taipei'), false, '00:30+1 Asia/Taipei is tomorrow in Asia/Taipei')
+  const runningOverMidnight = { start: '2026-12-28T15:00:00Z', end: '2026-12-28T16:30:00Z' }
+  assert.equal(isMeetingForToday(runningOverMidnight, Date.parse('2026-12-28T16:05:00Z'), 'Asia/Taipei'), true, 'already running stays visible')
 })
 
 test('every error code and end reason in Go meeting sources has its own message and never mentions daemon or herdr', () => {

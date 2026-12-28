@@ -174,7 +174,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
           ) : items === null ? (
             <p className="mtg-pick-empty" data-k="meeting-pick-missing">{t('目前讀不到會議清單')}</p>
           ) : items.length === 0 ? (
-            <p className="mtg-pick-empty" data-k="meeting-pick-empty">{t('接下來 12 小時沒有會議')}</p>
+            <p className="mtg-pick-empty" data-k="meeting-pick-empty">{t('今天沒有其他會議')}</p>
           ) : (
             <div className="mtg-pick-list" data-k="meeting-pick-list">
               {items.map((item) => {

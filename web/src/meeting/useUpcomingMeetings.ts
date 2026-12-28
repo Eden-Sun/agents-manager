@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { MOCK_MODE, rawTransport } from '../api'
+import { sameZonedDay, useUserTimeZone } from '../lib/userTime'
 import type { MeetingRoleId } from './types'
 
 export interface UpcomingItem {
@@ -77,7 +78,15 @@ export function resetMockUpcomingForTest(): void {
   mockSchedule = null
 }
 
+export function isMeetingForToday(item: Pick<UpcomingItem, 'start' | 'end'>, now: number, zone: string): boolean {
+  const start = Date.parse(item.start)
+  const end = Date.parse(item.end)
+  if (!(end > now)) return false
+  return start <= now || sameZonedDay(start, now, zone)
+}
+
 export function useUpcomingMeetings(botId: string) {
+  const zone = useUserTimeZone()
   const [schedule, setSchedule] = useState<UpcomingSchedule>(() => (MOCK_MODE && activeUpcomingApi === mockUpcomingApi ? getMockSchedule() : { meetings: null }))
   const [loaded, setLoaded] = useState(() => MOCK_MODE && activeUpcomingApi === mockUpcomingApi)
   const [now, setNow] = useState(Date.now)
@@ -138,7 +147,7 @@ export function useUpcomingMeetings(botId: string) {
   }
 
   const expired = Boolean(schedule?.valid_until && Date.parse(schedule.valid_until) <= now)
-  const items = expired || !Array.isArray(schedule?.meetings) ? null : schedule.meetings.filter((m) => Date.parse(m.end) > now)
+  const items = expired || !Array.isArray(schedule?.meetings) ? null : schedule.meetings.filter((m) => isMeetingForToday(m, now, zone))
 
   return { items, loaded, now, saving, error, update }
 }
