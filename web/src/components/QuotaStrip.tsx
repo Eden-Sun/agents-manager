@@ -857,11 +857,6 @@ function Gauge({
                 ) : (
                   <span className="q-claude">
                     <span className="quota-head q-subhead">
-                      <span className="quota-kind claude">
-                        <span aria-hidden="true" className="quota-kind-icon">
-                          <KindIcon kind="claude" />
-                        </span>
-                      </span>
                       <span className="quota-identity" aria-hidden="true">Claude</span>
                     </span>
                     <span className="q-rows">
