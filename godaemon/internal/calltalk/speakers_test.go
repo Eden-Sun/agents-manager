@@ -99,8 +99,50 @@ func TestSpeakerTimelineAttribution(t *testing.T) {
 				{"start", "Alice", 8.0},
 				{"stop", "Alice", 10.0},
 			},
-			capAt: 16.0,
+			capAt: 41.0,
 			want:  "",
+		},
+		{
+			name: "lost_stop_capped_so_later_speaker_wins",
+			events: []struct {
+				kind, who string
+				sec       float64
+			}{
+				{"start", "A", 0.0},
+				{"start", "B", 60.0},
+				{"stop", "B", 62.0},
+			},
+			capAt: 63.0,
+			want:  "B",
+		},
+		{
+			name: "two_speaker_single_line_unlabelled",
+			events: []struct {
+				kind, who string
+				sec       float64
+			}{
+				{"start", "A", 0.0},
+				{"stop", "A", 11.0},
+				{"start", "B", 11.0},
+				{"stop", "B", 15.0},
+			},
+			capAt: 15.0,
+			want:  "",
+		},
+		{
+			name: "reset_closes_open_span_from_prior_document",
+			events: []struct {
+				kind, who string
+				sec       float64
+			}{
+				{"start", "A", 0.0},
+				{"reset", "", 5.0},
+				{"start", "B", 10.0},
+				{"stop", "B", 12.0},
+			},
+			prevAt: 6.0,
+			capAt:  12.5,
+			want:   "B",
 		},
 		{
 			name: "prev_caption_clamps_window_to_second_speaker",
@@ -154,6 +196,8 @@ func TestSpeakerTimelineAttribution(t *testing.T) {
 					tl.Start(ev.who, at(ev.sec))
 				case "stop":
 					tl.Stop(ev.who, at(ev.sec))
+				case "reset":
+					tl.Reset(at(ev.sec))
 				}
 			}
 			var prev time.Time

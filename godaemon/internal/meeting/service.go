@@ -111,6 +111,7 @@ type session struct {
 	gateMu     sync.Mutex
 	names      nameMatcher
 	speakers   *calltalk.SpeakerTimeline
+	spkMu      sync.Mutex
 	pendingSpk []SpeakerEvent
 	spkSink    speakerSink
 	lastUserAt time.Time

@@ -3,7 +3,8 @@ package calltalk
 import "time"
 
 const (
-	speakerWindow   = 5 * time.Second
+	speakerWindow   = 30 * time.Second
+	speakerMaxOpen  = 30 * time.Second
 	speakerMinGap   = time.Second
 	speakerMaxSpans = 2000
 )
@@ -64,6 +65,8 @@ func (t *SpeakerTimeline) CloseAll(at time.Time) {
 	}
 }
 
+func (t *SpeakerTimeline) Reset(at time.Time) { t.CloseAll(at) }
+
 func (t *SpeakerTimeline) Len() int { return len(t.spans) }
 
 func SpeakerWindow(at, prevAt time.Time) (from, to time.Time) {
@@ -84,6 +87,9 @@ func (t *SpeakerTimeline) Attribute(from, to time.Time) string {
 		end := s.To
 		if end.IsZero() {
 			end = to
+			if capEnd := s.From.Add(speakerMaxOpen); capEnd.Before(end) {
+				end = capEnd
+			}
 		}
 		lo := s.From
 		if from.After(lo) {
@@ -108,7 +114,7 @@ func (t *SpeakerTimeline) Attribute(from, to time.Time) string {
 			secondDur = dur
 		}
 	}
-	if bestDur <= 0 || (secondDur > 0 && secondDur*2 >= bestDur) {
+	if bestDur <= 0 || secondDur >= time.Second || (secondDur > 0 && secondDur*4 >= bestDur) {
 		return ""
 	}
 	return bestName

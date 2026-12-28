@@ -328,6 +328,8 @@ func (s *session) speakerEvent(rest string) {
 	switch {
 	case rest == "none":
 		ev = SpeakerEvent{Kind: "unavailable", At: now}
+	case rest == "reset":
+		ev = SpeakerEvent{Kind: "reset", At: now}
 	case strings.HasPrefix(rest, "+"):
 		name := cleanSpeakerName(rest[1:])
 		if name == "" {
@@ -346,6 +348,17 @@ func (s *session) speakerEvent(rest string) {
 	select {
 	case s.speakers <- ev:
 	default:
+		for {
+			select {
+			case <-s.speakers:
+			default:
+				select {
+				case s.speakers <- SpeakerEvent{Kind: "reset", At: now}:
+				default:
+				}
+				return
+			}
+		}
 	}
 }
 

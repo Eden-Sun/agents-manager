@@ -134,7 +134,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const quit = () => { gates(0, 0); return press('leave') };
   const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()) };
 
-  const goodbye = () => { clearSpeakers(); quit(); expired = true; setTimeout(drop, 500) };
+  const goodbye = () => { quit(); expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
   const spkOn = new Set(), spkPend = new Map();
   let spkSeen = false, spkNoneAt = 0, spkNoneSent = false, spkTick = 0, spkLater = 0;
   const spkDebounce = p.speakerDebounce > 0 ? p.speakerDebounce : 200;
@@ -218,6 +218,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     if (wait <= 0) { clearTimeout(later); look() } else if (!later) later = setTimeout(look, wait);
   }).observe(document, { subtree: true, childList: true, characterData: true, attributeFilter: ['aria-label'] });
   if (p.speakerTile && p.speakerActive) {
+    send('spk:reset');
     new MutationObserver(() => {
       if (!spkLater) spkLater = setTimeout(() => { spkLater = 0; scanSpeakers() }, 50);
     }).observe(document, { subtree: true, childList: true, attributeFilter: ['class'] });

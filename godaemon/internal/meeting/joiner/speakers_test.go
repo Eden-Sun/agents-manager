@@ -1,12 +1,14 @@
 package joiner
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestFromPageParsesSpeakerEvents(t *testing.T) {
 	s := newSession(nil)
+	s.fromPage("spk:reset")
 	s.fromPage("spk:+Alice\n\x00")
 	s.fromPage("spk:-Alice")
 	s.fromPage("spk:none")
@@ -14,6 +16,7 @@ func TestFromPageParsesSpeakerEvents(t *testing.T) {
 	s.fromPage("spk:unknown")
 
 	want := []struct{ kind, name string }{
+		{"reset", ""},
 		{"start", "Alice"},
 		{"stop", "Alice"},
 		{"unavailable", ""},
@@ -35,12 +38,54 @@ func TestFromPageParsesSpeakerEvents(t *testing.T) {
 	}
 }
 
+func TestSpeakerChannelOverflowEmitsReset(t *testing.T) {
+	s := newSession(nil)
+	for i := 0; i < cap(s.speakers)+1; i++ {
+		s.fromPage("spk:+Alice")
+	}
+	select {
+	case ev := <-s.speakers:
+		if ev.Kind != "reset" {
+			t.Fatalf("overflow event = %+v, want reset", ev)
+		}
+	default:
+		t.Fatal("missing reset event after overflow")
+	}
+	select {
+	case ev := <-s.speakers:
+		t.Fatalf("unexpected extra event after overflow reset: %+v", ev)
+	default:
+	}
+}
+
+func TestGoodbyeCallsQuitBeforeClearSpeakers(t *testing.T) {
+	i := strings.Index(pageJS, "const goodbye =")
+	if i < 0 {
+		t.Fatal("goodbye not found")
+	}
+	line, _, _ := strings.Cut(pageJS[i:], "\n")
+	q := strings.Index(line, "quit()")
+	c := strings.Index(line, "clearSpeakers()")
+	if q < 0 || c < 0 || q > c {
+		t.Fatalf("goodbye must call quit() before clearSpeakers(): %s", line)
+	}
+}
+
 func TestSpeakerTilesEmitDebouncedEventsAndExcludeSelf(t *testing.T) {
 	r := newRoom(t)
 	j := newJoiner(t)
 	j.timing.speakerDebounce = 150 * time.Millisecond
 	s := joined(t, r, j)
 	defer s.Leave()
+
+	select {
+	case ev := <-s.speakers:
+		if ev.Kind != "reset" {
+			t.Fatalf("initial event = %+v, want reset", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for initial reset")
+	}
 
 	r.send("meet", map[string]any{"speaking": []string{"tile-self", "tile-alice"}})
 	time.Sleep(50 * time.Millisecond)
@@ -90,14 +135,22 @@ func TestMissingSpeakerTilesReportUnavailableOnce(t *testing.T) {
 	}
 	defer s.Leave()
 
-	select {
-	case ev := <-s.speakers:
-		if ev.Kind != "unavailable" {
-			t.Fatalf("got %+v, want unavailable", ev)
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case ev := <-s.speakers:
+			if ev.Kind == "reset" {
+				continue
+			}
+			if ev.Kind != "unavailable" {
+				t.Fatalf("got %+v, want unavailable", ev)
+			}
+			goto gotUnavailable
+		case <-deadline:
+			t.Fatal("timed out waiting for unavailable")
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for unavailable")
 	}
+gotUnavailable:
 	select {
 	case ev := <-s.speakers:
 		t.Fatalf("unexpected second event: %+v", ev)

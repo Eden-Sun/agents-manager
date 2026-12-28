@@ -144,6 +144,7 @@ func (c *engineCall) Done() <-chan error                     { return c.done }
 func (c *engineCall) Steps() []any                           { return c.call.Steps() }
 func (c *engineCall) SpeakerStart(name string, at time.Time) { c.call.SpeakerStart(name, at) }
 func (c *engineCall) SpeakerStop(name string, at time.Time)  { c.call.SpeakerStop(name, at) }
+func (c *engineCall) SpeakerReset(at time.Time)              { c.call.SpeakerReset(at) }
 
 func (c *engineCall) HangUp(ctx context.Context) error {
 	c.call.End(voicecall.EndHangup, "")

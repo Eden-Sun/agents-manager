@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -158,14 +159,13 @@ func (s *Service) attachSpeakerSink(r *session, call Call) {
 	if !ok {
 		return
 	}
-	s.mu.Lock()
-	r.spkSink = sink
-	pending := r.pendingSpk
-	r.pendingSpk = nil
-	s.mu.Unlock()
-	for _, ev := range pending {
+	r.spkMu.Lock()
+	defer r.spkMu.Unlock()
+	for _, ev := range r.pendingSpk {
 		forwardSpeaker(sink, ev)
 	}
+	r.pendingSpk = nil
+	r.spkSink = sink
 }
 
 func forwardSpeaker(sink speakerSink, ev SpeakerEvent) {
@@ -177,7 +177,22 @@ func forwardSpeaker(sink speakerSink, ev SpeakerEvent) {
 		sink.SpeakerStart(ev.Name, ev.At)
 	case "stop":
 		sink.SpeakerStop(ev.Name, ev.At)
+	case "reset":
+		sink.SpeakerReset(ev.At)
 	}
+}
+
+func isSelfSpeaker(got, botName string) bool {
+	g := strings.TrimSpace(got)
+	if g == "" {
+		return false
+	}
+	for _, self := range []string{botName, botName + " (AI)", "Claude (AI)"} {
+		if self != "" && strings.EqualFold(g, strings.TrimSpace(self)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) followSpeakers(r *session, events <-chan SpeakerEvent) {
@@ -208,6 +223,10 @@ func (s *Service) handleSpeaker(r *session, ev SpeakerEvent) {
 		s.mu.Unlock()
 		return
 	}
+	if (ev.Kind == "start" || ev.Kind == "stop") && isSelfSpeaker(ev.Name, r.view.Name) {
+		s.mu.Unlock()
+		return
+	}
 	if ev.At.IsZero() {
 		ev.At = time.Now().UTC()
 	}
@@ -216,16 +235,20 @@ func (s *Service) handleSpeaker(r *session, ev SpeakerEvent) {
 		r.speakers.Start(ev.Name, ev.At)
 	case "stop":
 		r.speakers.Stop(ev.Name, ev.At)
+	case "reset":
+		r.speakers.Reset(ev.At)
 	default:
 		s.mu.Unlock()
 		return
 	}
-	sink := r.spkSink
-	if sink == nil && len(r.pendingSpk) < 128 {
+	s.mu.Unlock()
+	r.spkMu.Lock()
+	defer r.spkMu.Unlock()
+	if r.spkSink != nil {
+		forwardSpeaker(r.spkSink, ev)
+	} else if len(r.pendingSpk) < 128 {
 		r.pendingSpk = append(r.pendingSpk, ev)
 	}
-	s.mu.Unlock()
-	forwardSpeaker(sink, ev)
 }
 
 func (s *Service) syncPage(r *session) bool {

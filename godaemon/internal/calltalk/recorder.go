@@ -141,7 +141,6 @@ func (r *Recorder) SpeakerStart(callID, name string, at time.Time) {
 		s.speakers = &SpeakerTimeline{}
 	}
 	s.speakers.Start(name, at)
-	s.unsaved = s.rec.markSpeakers(s.speakers) || s.unsaved
 }
 
 func (r *Recorder) SpeakerStop(callID, name string, at time.Time) {
@@ -157,7 +156,20 @@ func (r *Recorder) SpeakerStop(callID, name string, at time.Time) {
 		s.speakers = &SpeakerTimeline{}
 	}
 	s.speakers.Stop(name, at)
-	s.unsaved = s.rec.markSpeakers(s.speakers) || s.unsaved
+}
+
+func (r *Recorder) SpeakerReset(callID string, at time.Time) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.speakers != nil {
+		s.speakers.Reset(at)
+	}
 }
 
 func (r *Recorder) forget(callID string) {

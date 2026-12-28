@@ -33,6 +33,7 @@ type speakerSource interface {
 type speakerSink interface {
 	SpeakerStart(name string, at time.Time)
 	SpeakerStop(name string, at time.Time)
+	SpeakerReset(at time.Time)
 }
 
 type Audio interface {

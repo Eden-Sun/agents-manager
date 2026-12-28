@@ -37,6 +37,7 @@ type Introducer interface {
 type SpeakerTracker interface {
 	SpeakerStart(callID, name string, at time.Time)
 	SpeakerStop(callID, name string, at time.Time)
+	SpeakerReset(callID string, at time.Time)
 }
 
 type MeetingReservation struct {
@@ -94,6 +95,12 @@ func (c *Call) SpeakerStart(name string, at time.Time) {
 func (c *Call) SpeakerStop(name string, at time.Time) {
 	if t, ok := c.s.Talk.(SpeakerTracker); ok {
 		t.SpeakerStop(c.ID, name, at)
+	}
+}
+
+func (c *Call) SpeakerReset(at time.Time) {
+	if t, ok := c.s.Talk.(SpeakerTracker); ok {
+		t.SpeakerReset(c.ID, at)
 	}
 }
 

@@ -158,6 +158,6 @@ export function formatCallClock(ms: number): string {
 }
 
 export function callSpeaker(line: Pick<CallTalkLine, 'who' | 'speaker'>, t: TFn): string {
-  if (line.who === 'user') return line.speaker || t('你')
+  if (line.who === 'user') return line.speaker ? t('{name}（與會者）', { name: line.speaker }) : t('你')
   return line.who === 'agm' ? 'AG Man' : 'Claude'
 }
