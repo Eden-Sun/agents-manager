@@ -117,4 +117,6 @@ export default {
   '還沒有說話內容': 'Nothing said yet',
   '沒有說話內容': 'Nothing was said',
   'Claude 正在做事，這段時間說的話會晚一點才出現。': 'Claude is working, so what is said now shows up a little later.',
+  '另有 {n} 張': '{n} more',
+  '通話中收到的圖片': 'Image received during call',
 } satisfies Dict

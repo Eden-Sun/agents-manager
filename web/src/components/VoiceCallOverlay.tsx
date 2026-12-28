@@ -20,6 +20,7 @@ import { callSpeaker, formatCallClock, phoneNotReadyCopy, voiceCallCanRedial, vo
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { useCallTalkLive } from '../store/callTalkLive'
 import { CallTalkLines } from './CallTalkLines'
+import { useCallOutboxImages } from './useCallOutboxImages'
 import './voiceCall.css'
 
 const MIC_ON_ICON = (
@@ -113,6 +114,7 @@ export function VoiceCallOverlay() {
   const lastSaid = said[said.length - 1]
 
   const live = isVoiceCallLive(phase)
+  const callImages = useCallOutboxImages(botId, callId, startedAt, live, sheetOpen)
   const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
@@ -194,7 +196,9 @@ export function VoiceCallOverlay() {
   return (
     <>
       {live ? inVoiceCallBarSlot(barSlot,
-        <div className={`vc-bar vc-phase-${phase}${attention ? ' has-attention' : ''}${lastSaid ? ' has-caption' : ''}`} role="status" aria-live="polite">
+        <>
+          {!sheetOpen ? callImages.miniCard : null}
+          <div className={`vc-bar vc-phase-${phase}${attention ? ' has-attention' : ''}${lastSaid ? ' has-caption' : ''}`} role="status" aria-live="polite">
           <button type="button" className="vc-bar-main" onClick={openVoiceCallSheet}>
             <span className="vc-bar-dot" aria-hidden="true">{phaseGlyph(phase)}</span>
             <span className="vc-bar-name">{botName ?? botId}</span>
@@ -226,7 +230,8 @@ export function VoiceCallOverlay() {
               {muted ? MIC_OFF_ICON : MIC_ON_ICON}
             </button>
           </div>
-        </div>,
+        </div>
+        </>,
       ) : null}
 
       {sheetOpen ? (
@@ -264,6 +269,7 @@ export function VoiceCallOverlay() {
                   </div>
                 </div>
               )}
+              {callImages.sheetCard}
             </div>
 
             <div className="vc-notices">
@@ -380,6 +386,7 @@ export function VoiceCallOverlay() {
           </div>
         </div>
       ) : null}
+      {callImages.viewer}
     </>
   )
 }

@@ -18,5 +18,10 @@ export function useImageViewer(scope?: string | null) {
     setGallery({ scope, pictures: images.map((img) => ({ src: img.src, name: img.alt })), index: images.indexOf(image) })
     return true
   }
-  return { openImage, viewer: gallery && gallery.scope === scope ? createElement(ImageViewerDeferred, { ...gallery, onClose: () => setGallery(null) }) : null }
+  const openPictures = (pictures: Picture[], index = 0) => {
+    if (pictures.length === 0) return false
+    setGallery({ scope, pictures, index: Math.max(0, Math.min(index, pictures.length - 1)) })
+    return true
+  }
+  return { openImage, openPictures, viewer: gallery && gallery.scope === scope ? createElement(ImageViewerDeferred, { ...gallery, onClose: () => setGallery(null) }) : null }
 }

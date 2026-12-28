@@ -21,7 +21,7 @@ import {
   type OutboxRow,
 } from '../lib/outboxList'
 import { isHtmlFile } from '../lib/htmlPreview'
-import { clearOutboxPreviews, forgetOutboxPreview } from '../lib/outboxPreviewCache'
+import { blobForOutboxRow, clearOutboxPreviews, forgetOutboxPreview } from '../lib/outboxPreviewCache'
 import { forgetOutboxShare, pruneOutboxShares } from '../lib/outboxShare'
 import { forgetAttachmentPreview } from '../lib/attachmentLoad'
 import { useStore } from '../store/store'
@@ -30,9 +30,12 @@ const outboxRemovals = new Set<(keys: ReadonlySet<string>) => void>()
 
 export type OutboxDeleteFailure = { file: OutboxFile; error: unknown }
 
-export function useOutboxFiles() {
+export function useOutboxFiles(options?: { botId?: string | null; pollMs?: number }) {
   const t = useT()
-  const botId = useStore((s) => s.selectedBotId)
+  const selectedBotId = useStore((s) => s.selectedBotId)
+  const explicitBot = Boolean(options && 'botId' in options)
+  const botId = explicitBot ? options?.botId ?? null : selectedBotId
+  const pollMs = options?.pollMs ?? 0
   const botName = useStore((s) => s.bots.find((b) => b.id === botId)?.name ?? botId ?? '')
   const notify = useStore((s) => s.notify)
   const settledTurn = useStore((s) => (botId ? lastSettledTurnKey(s.turns[botId]) : ''))
@@ -63,7 +66,26 @@ export function useOutboxFiles() {
     setLoadedFor(null)
   }
 
-  useEffect(() => () => clearOutboxPreviews(), [botId])
+  useEffect(() => () => {
+    if (!explicitBot) clearOutboxPreviews()
+  }, [botId, explicitBot])
+
+  useEffect(() => {
+    if (!botId || !(pollMs > 0)) return
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      setNonce((n) => n + 1)
+    }
+    const id = window.setInterval(tick, pollMs)
+    const onVis = () => {
+      if (document.visibilityState !== 'hidden') setNonce((n) => n + 1)
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [botId, pollMs])
 
   useEffect(() => {
     pruneOutboxShares(new Set(files.map((row) => row.key)))
@@ -269,6 +291,28 @@ export function useOutboxFiles() {
   }
 
   return { botId, botName, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove }
+}
+
+export function useOutboxImageUrl(botId: string | null, row: OutboxRow | null): { ready: boolean; url: string | null } {
+  const key = botId && row ? `${botId}/${row.key}/${row.modified}` : ''
+  const [src, setSrc] = useState<{ key: string; url: string | null }>({ key: '', url: null })
+
+  useEffect(() => {
+    if (!botId || !row) return
+    let alive = true
+    const lease = blobForOutboxRow(botId, row)
+    lease.url.then(
+      (url) => alive && setSrc({ key, url }),
+      () => alive && setSrc({ key, url: null }),
+    )
+    return () => {
+      alive = false
+      lease.release()
+    }
+  }, [botId, row, key])
+
+  const ready = Boolean(key) && src.key === key
+  return { ready, url: ready ? src.url : null }
 }
 
 async function relayedFiles(selfId: string, refs: Record<string, string[]>) {
