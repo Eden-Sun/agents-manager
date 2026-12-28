@@ -513,6 +513,23 @@ func TestACallDuringANoticeTurnIsKeptForTheAnswerAfterIt(t *testing.T) {
 	})
 }
 
+func TestAMutedReplyStaysMutedPastTheWindowOverShortPauses(t *testing.T) {
+	hushed(t, SpeakCalled, func(say func(byte, time.Duration) int, f *fake, b *inbox) {
+		notice(b, true)
+		say(0, time.Second)
+		f.captions <- Caption{Who: "user", Text: "弱雞你說"}
+		say(0, 500*time.Millisecond)
+		notice(b, false)
+		say(0, 2*time.Second)
+		first := say(1, 2*time.Second)
+		second := say(0, 400*time.Millisecond) + say(2, time.Second)
+		third := say(0, 400*time.Millisecond) + say(3, time.Second)
+		if after := say(0, 1500*time.Millisecond) + say(4, time.Second) + say(0, 2*time.Second); first != 0 || second != 0 || third != 0 || after != 50 {
+			t.Errorf("heard %d, %d and %d of the reply, %d of the answer", first, second, third, after)
+		}
+	})
+}
+
 func TestFreeModeSpeaksThroughANoticeTurn(t *testing.T) {
 	hushed(t, SpeakFree, func(say func(byte, time.Duration) int, _ *fake, b *inbox) {
 		notice(b, true)

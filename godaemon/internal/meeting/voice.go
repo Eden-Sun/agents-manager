@@ -83,6 +83,7 @@ type voice struct {
 	late     bool
 	named    bool
 	hushed   bool
+	muting   bool
 	why      string
 	spoken   spoken
 	turn     int
@@ -162,12 +163,13 @@ func (v *voice) begin(now time.Time) {
 	v.sure = len(v.held)
 	v.held = append(v.held, v.lead...)
 	v.lead = nil
+	v.muting = v.mode == SpeakCalled && (v.hushed && !(rest && pause < restPause) || v.muting && pause < restPause)
 	switch {
 	case v.mode == SpeakOff:
 		v.drop()
 	case v.mode == SpeakFree && !v.fresh:
 		v.play(whyFree)
-	case v.hushed && v.mode == SpeakCalled && !(rest && pause < restPause):
+	case v.muting:
 		v.state, v.turnAt, v.held = dropping, v.turn, v.held[:v.sure]
 	case v.named:
 		v.play(whyCalled)
@@ -250,7 +252,7 @@ func (v *voice) tally(now time.Time) {
 	case v.spoken.why != "":
 	case v.mode == SpeakOff:
 		v.spoken.why = whyOff
-	case v.hushed && v.mode == SpeakCalled:
+	case v.muting:
 		v.spoken.why = whyNotice
 	}
 }
