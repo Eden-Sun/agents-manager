@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-export type MicOwner = 'call' | 'input' | 'conversation'
+export type MicOwner = 'call' | 'input'
 
 interface MicLockState {
   owner: MicOwner | null

@@ -38,3 +38,39 @@ func (d CodexDeps) StoreRollout(ctx context.Context, fence ports.HostFence, runI
 		return
 	}
 }
+
+type ColdStore interface {
+	AddColdSample(key string, s qm.ColdSample)
+	ColdRate(key, model string) (qm.ColdRate, bool)
+}
+
+func (d CodexDeps) LearnCold(ctx context.Context, fence ports.HostFence, runID, model string, calls []promptcache.ColdCall) (*promptcache.ColdRate, bool) {
+	host := string(fence.HostID)
+	rows, err := d.Runs(ctx, host)
+	if err != nil {
+		slog.Debug("codex cold cache cost: query failed", "host", host, "error", err)
+		return nil, false
+	}
+	for _, r := range rows {
+		if r.RunID != runID {
+			continue
+		}
+		key := qm.QuotaKey(host, d.Base(host, "codex", r.Identity))
+		if r.Started != nil {
+			if started, ok := qm.ParseUTC(*r.Started); ok {
+				for _, c := range calls {
+					if !c.At.Before(started) {
+						d.Cold.AddColdSample(key, qm.ColdSample(c))
+					}
+				}
+			}
+		}
+		rate, ok := d.Cold.ColdRate(key, model)
+		if !ok {
+			return nil, true
+		}
+		out := promptcache.ColdRate(rate)
+		return &out, true
+	}
+	return nil, false
+}

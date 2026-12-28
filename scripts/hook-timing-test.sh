@@ -3,7 +3,7 @@ set -uo pipefail
 
 DATA_DIR="${AM_DATA_DIR:-$HOME/.config/agents-manager}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BOT_ID=""; BOT_TOKEN=""; UI_TOKEN=""; PORT=""; BINARY=""; KEEP=0
+BOT_ID=""; BOT_TOKEN="${BOT_TOKEN:-}"; UI_TOKEN="${UI_TOKEN:-}"; PORT=""; BINARY=""; KEEP=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -59,7 +59,7 @@ if [ -z "$BINARY" ]; then
   done
 fi
 
-api() { curl -s --max-time 30 -H "X-AM-Token: $UI_TOKEN" "$@"; }
+api() { curl -s --max-time 30 -H @- <<<"X-AM-Token: $UI_TOKEN" "$@"; }
 
 STATE="$(api "$BASE/api/state")" || die "cannot reach daemon at $BASE"
 echo "$STATE" | python3 -c 'import sys,json;json.load(sys.stdin)' 2>/dev/null \
@@ -126,7 +126,7 @@ post_hook() {
   body="$(python3 -c 'import json,sys;print(json.dumps({"bot_id":sys.argv[1],"provider":sys.argv[2],"payload":json.loads(sys.argv[3]),"received_at":sys.argv[4],"truncated":False}))' \
     "$BOT_ID" "$KIND" "$payload" "$(now_iso)")"
   curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST "$BASE/hook/$KIND" \
-    -H "X-AM-Bot-Token: $BOT_TOKEN" -H 'Content-Type: application/json' -d "$body"
+    -H @- <<<"X-AM-Bot-Token: $BOT_TOKEN" -H 'Content-Type: application/json' -d "$body"
 }
 
 wait_turn_settled() {
@@ -228,7 +228,7 @@ else
   OUT="$(mktemp)"; ERR="$(mktemp)"
   T0="$(epoch)"
   printf '%s' "$(turn_payload "timing-d-$(rand_id)" "PONG-D")" \
-    | "$BINARY" hook "$KIND" --bot "$FAKE_BOT" --token "$BOT_TOKEN" --port "$DEAD_PORT" \
+    | AM_HOOK_TOKEN="$BOT_TOKEN" "$BINARY" hook "$KIND" --bot "$FAKE_BOT" --port "$DEAD_PORT" \
       >"$OUT" 2>"$ERR"
   EC=$?
   T1="$(epoch)"

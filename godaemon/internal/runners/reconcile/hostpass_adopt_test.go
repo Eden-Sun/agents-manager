@@ -892,8 +892,21 @@ func TestNonManagerChildIsReportedOnceToManager(t *testing.T) {
 	manager, worker := pe.bot("manager", "claude", "p-local"), pe.bot("worker", "claude", "p-local")
 	pe.exec("UPDATE projects SET mode='expert' WHERE id='p-local'")
 	pe.exec("UPDATE bots SET role='manager' WHERE id=?", manager)
+	alert := func(par db.Bot, id string) error {
+		ctx := context.Background()
+		var msg string
+		err := pe.pass.write(ctx, func(q db.CoreConn) error {
+			var err error
+			msg, err = expertChildAlert(ctx, q, par, "kid", id)
+			return err
+		})
+		if err != nil || msg == "" {
+			return err
+		}
+		return pe.pass.notifyChildManager(ctx, par.ProjectID, msg)
+	}
 	for range 2 {
-		if err := pe.pass.alertExpertChild(context.Background(), *pe.botRow(worker), "kid", "child-id"); err != nil {
+		if err := alert(*pe.botRow(worker), "child-id"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -904,7 +917,7 @@ func TestNonManagerChildIsReportedOnceToManager(t *testing.T) {
 	if len(conv) != 1 || len(pe.models.messages) != 1 || !strings.HasPrefix(pe.models.messages[0], conv[0]+"|") || !strings.Contains(pe.models.messages[0], "worker") {
 		t.Fatalf("the manager is told once: %v", pe.models.messages)
 	}
-	if err := pe.pass.alertExpertChild(context.Background(), *pe.botRow(manager), "kid", "other-child"); err != nil || len(pe.models.messages) != 1 {
+	if err := alert(*pe.botRow(manager), "other-child"); err != nil || len(pe.models.messages) != 1 {
 		t.Fatal("a manager's own child is not reported")
 	}
 }

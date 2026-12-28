@@ -66,23 +66,46 @@ button.quota-balance {
 
 .quota-api-group {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  align-items: center;
   justify-content: center;
-  gap: 2px;
+  column-gap: 6px;
+  row-gap: 2px;
   margin-left: 6px;
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+}
+
+.quota-api-group[data-count="1"],
+.quota-api-group[data-count="2"] {
+  grid-template-columns: max-content;
 }
 
 .quota-api-group .quota-balance {
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
   gap: 4px;
   margin: 0;
-  padding: 0 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
   font-size: 11px;
   line-height: 1.35;
+}
+
+.quota-api-group .quota-balance.muse-gopaid {
+  padding: 0 3px;
+  border: 1px dashed var(--accent, #888);
+  border-radius: 5px;
+}
+
+.quota-api-group .muse-gopaid:focus-visible {
+  outline: 2px solid var(--accent, #888);
+  outline-offset: 1px;
 }
 
 .api-balances-section {
@@ -178,22 +201,14 @@ button.quota-pop-balance:hover {
 
   .quota-api-group {
     margin-left: 4px;
-    padding: 1px 5px;
-    gap: 0;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg-sunken);
-    justify-content: center;
+    padding: 1px 3px;
+    row-gap: 1px;
   }
 
   .quota-api-group .quota-balance {
-    border: 0;
-    border-radius: 0;
-    padding: 0;
-    gap: 3px;
+    gap: 2px;
     font-size: 10.5px;
     line-height: 1.25;
-    justify-content: space-between;
   }
 
   .quota-api-group .quota-balance.warn .quota-balance-v {
@@ -203,41 +218,4 @@ button.quota-pop-balance:hover {
   }
 }
 
-.quota-balance.muse-chip {
-  flex-direction: row;
-  align-items: center;
-  gap: 5px;
-  min-width: max-content;
-}
 
-@media (width <= 640px) {
-  .quota-balance.muse-chip {
-    box-sizing: border-box;
-    min-height: 44px;
-  }
-}
-
-.quota-balance.muse-chip:focus-visible {
-  outline: 2px solid var(--accent, #888);
-  outline-offset: 1px;
-}
-
-.quota-balance.muse-chip .kind-glyph {
-  flex: none;
-  width: 1em;
-  height: 1em;
-  justify-content: center;
-}
-
-.muse-chip-lines {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.muse-chip-lines > span {
-  display: block;
-  white-space: nowrap;
-}

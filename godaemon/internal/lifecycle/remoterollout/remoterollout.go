@@ -212,6 +212,9 @@ func (r *Reader) current(ctx context.Context, bot db.Bot, run db.Run, host, sess
 			live, ok = v, true
 		}
 	}
+	if !ok {
+		live, ok = now.UnconfirmedResume()
+	}
 	return ok && live == session
 }
 

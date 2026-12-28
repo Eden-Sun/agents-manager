@@ -2023,6 +2023,27 @@ print(json.dumps({{'type': 'turn.completed', 'usage': {{'input_tokens': 145000, 
                 err3 = self.bad("consult", "hello", "--exec-timeout", "0.2", "--repo", str(root), "--lines-file", str(lines_file))
                 self.assertEqual(err3["error"], "consult_timeout")
 
+    def test_meeting_stdin_and_bot_proof(self):
+        route = "/api/bots/bot-a/meeting"
+        answer = {"join": ["m"], "next_seconds": 20}
+        FakeDaemon.routes["PUT " + route + "/upcoming"] = (200, answer)
+        marker = os.urandom(8).hex()
+        data = json.dumps({"upcoming_id": "m", "link": marker, "password": marker})
+        with patch.dict(os.environ, {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}):
+            code, out, err = self.run_cli("meeting", "upcoming", stdin="[]")
+            self.assertEqual((code, json.loads(out), err), (0, answer, ""))
+            for status, expected in [(202, 0), (403, 4)]:
+                FakeDaemon.routes["POST " + route] = (status, {"error": "meeting_not_due", "message": marker})
+                code, out, err = self.run_cli("meeting", "join", stdin=data)
+                self.assertEqual(code, expected)
+                self.assertNotIn(marker, out + err)
+                if code:
+                    self.assertIn("meeting_not_due", err)
+            self.assertNotIn(marker, str(self.bad("meeting", "join", marker)))
+        self.assertEqual(len(FakeDaemon.seen), 3)
+        for req in FakeDaemon.seen:
+            self.assertEqual((req["bot_id"], req["bot_token"], req["token"]), ("bot-a", "bot-secret", None))
+
     def test_peers_and_requests_use_only_bot_proof_without_runtime(self):
         FakeDaemon.routes["GET /api/projects/p1/peers"] = (200, {"peers": []})
         FakeDaemon.routes["GET /api/projects/p1/peers?for=ticket-1"] = (200, {"candidates": []})

@@ -34,6 +34,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 type listenRecorder struct {
@@ -283,7 +284,7 @@ func TestLiveExternalManagementServesGoRoutesWithGuardAndPreviewStaysSeparate(t 
 	}
 
 	wsHeaders := http.Header{"Origin": []string{"http://10.9.8.7:45678"}}
-	conn, resp, err := websocket.Dial(testCtx(t), "ws://"+mgmtAddr+"/ws?since=0&token="+token, &websocket.DialOptions{
+	conn, resp, err := websocket.Dial(testCtx(t), "ws://"+mgmtAddr+"/ws?since=0&ticket="+mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS}), &websocket.DialOptions{
 		Host:       "10.9.8.7:45678",
 		HTTPHeader: wsHeaders,
 	})
@@ -338,10 +339,6 @@ func TestLivePushSocketEnforcesBothOriginLeaseAndSessionChecks(t *testing.T) {
 		c := liveHostCore(t, "[server]\nexternal_access = true", func(c *core) {
 			rec = externalFixture(c)
 		})
-		token, err := deps.Current().UIToken.Current()
-		if err != nil {
-			t.Fatal(err)
-		}
 		if err := recoverStep(t, c, "external-access-start").run(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -353,7 +350,7 @@ func TestLivePushSocketEnforcesBothOriginLeaseAndSessionChecks(t *testing.T) {
 
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
-		if conn, resp, err := websocket.Dial(ctx, "ws://"+mgmtAddr+"/ws?since=0&token="+token, &websocket.DialOptions{
+		if conn, resp, err := websocket.Dial(ctx, "ws://"+mgmtAddr+"/ws?since=0&ticket="+mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS}), &websocket.DialOptions{
 			Host:       "custom.lan.test:45678",
 			HTTPHeader: http.Header{"Origin": []string{"http://custom.lan.test:45678"}},
 		}); err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
@@ -365,7 +362,7 @@ func TestLivePushSocketEnforcesBothOriginLeaseAndSessionChecks(t *testing.T) {
 
 		c.state.Startup.SetReady(true)
 
-		if conn, resp, err := websocket.Dial(ctx, "ws://"+mgmtAddr+"/ws?since=0&token="+token, &websocket.DialOptions{
+		if conn, resp, err := websocket.Dial(ctx, "ws://"+mgmtAddr+"/ws?since=0&ticket="+mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS}), &websocket.DialOptions{
 			Host:       "denied.example.com:45678",
 			HTTPHeader: http.Header{"Origin": []string{"http://denied.example.com:45678"}},
 		}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
@@ -375,7 +372,7 @@ func TestLivePushSocketEnforcesBothOriginLeaseAndSessionChecks(t *testing.T) {
 			t.Fatalf("unlisted host must be rejected with 403, got resp=%v err=%v", resp, err)
 		}
 
-		conn, _, err := websocket.Dial(ctx, "ws://"+mgmtAddr+"/ws?since=0&token="+token, &websocket.DialOptions{
+		conn, _, err := websocket.Dial(ctx, "ws://"+mgmtAddr+"/ws?since=0&ticket="+mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS}), &websocket.DialOptions{
 			Host:       "custom.lan.test:45678",
 			HTTPHeader: http.Header{"Origin": []string{"http://custom.lan.test:45678"}},
 		})
@@ -413,10 +410,6 @@ func TestLivePushSocketEnforcesBothOriginLeaseAndSessionChecks(t *testing.T) {
 		c := liveHostCore(t, "[server]\nexternal_access = false", func(c *core) {
 			externalFixture(c)
 		})
-		token, err := deps.Current().UIToken.Current()
-		if err != nil {
-			t.Fatal(err)
-		}
 		if err := recoverStep(t, c, "external-access-start").run(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -428,7 +421,7 @@ func TestLivePushSocketEnforcesBothOriginLeaseAndSessionChecks(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 		defer cancel()
 
-		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:45678/ws?since=0&token="+token, nil)
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:45678/ws?since=0&ticket="+mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS}), nil)
 		req.Header.Set("Connection", "Upgrade")
 		req.Header.Set("Upgrade", "websocket")
 		req.Header.Set("Sec-WebSocket-Version", "13")
@@ -443,7 +436,7 @@ func TestLivePushSocketEnforcesBothOriginLeaseAndSessionChecks(t *testing.T) {
 			t.Fatal("unexpected OriginOK helper behavior")
 		}
 
-		localConn, _, err := websocket.Dial(ctx, srv.URL+"/ws?since=0&token="+token, nil)
+		localConn, _, err := websocket.Dial(ctx, srv.URL+"/ws?since=0&ticket="+mintTestTicket(t, wsticket.Binding{Purpose: wsticket.PurposeWS}), nil)
 		if err != nil {
 			t.Fatalf("local ws dial failed: %v", err)
 		}

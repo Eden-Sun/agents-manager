@@ -1,0 +1,283 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/meetingapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/intro"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/joiner"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
+)
+
+const meetingFolder = "meeting"
+
+var oldMeetingFiles = []string{"meeting.host", "meeting.wishes"}
+
+type meetings struct {
+	c    *core
+	dir  string
+	macs *macHosts
+	mac  *voicecall.Mac
+	say  *intro.Maker
+
+	mu     sync.Mutex
+	svc    *meeting.Service
+	closed bool
+}
+
+func (c *core) newMeetings(dataDir string, macs *macHosts, mac *voicecall.Mac) *meetings {
+	m := &meetings{c: c, dir: filepath.Join(dataDir, meetingFolder), macs: macs, mac: mac}
+	m.say = &intro.Maker{Dir: m.dir, Say: m.speak}
+	return m
+}
+
+func (m *meetings) open(ctx context.Context) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.svc != nil || m.closed {
+		return
+	}
+	for _, name := range oldMeetingFiles {
+		if err := os.Remove(filepath.Join(m.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("meeting: a file of the previous version could not be removed", "file", name, "error", err)
+		}
+	}
+	j, err := joiner.New(joiner.Config{Dir: filepath.Join(m.dir, "browser"), Name: func() string {
+		name, _ := m.name()
+		return name
+	}})
+	if err == nil {
+		m.svc, err = meeting.New(ctx, m.config(loggedJoiner{j}))
+	}
+	if err != nil {
+		slog.Warn("meeting: not available yet; tried again", "error", err)
+		return
+	}
+	meetingapi.Configure(m.svc)
+	go func() {
+		defer gosafe.Recover("meeting unused browser")
+		if err := j.Leave(ctx, ""); err != nil {
+			slog.Info("meeting: a browser left by the previous daemon is closed by the next start", "error", err)
+		}
+	}()
+}
+
+func (m *meetings) config(j meeting.Joiner) meeting.Config {
+	return meeting.Config{
+		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
+		Entry: m.entry, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming,
+		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
+	}
+}
+
+func (m *meetings) eligible(ctx context.Context, id string) bool {
+	bot, project, run, shared, err := m.c.callHost.load(ctx, id)
+	return err == nil && bot != nil && run != nil && run.State == "running" && m.c.callHost.supported(*bot, project.Host, shared)
+}
+
+func (m *meetings) prepareName(ctx context.Context) {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil || cfg.Meeting.Project == "" {
+		return
+	}
+	targets := make([]intro.Target, 0, len(cfg.Meeting.Roles))
+	for _, r := range cfg.Meeting.Roles {
+		targets = append(targets, intro.Target{Name: r.Name, Style: r.Style})
+	}
+	m.say.Prepare(ctx, targets...)
+}
+
+func (m *meetings) speak(ctx context.Context, script string, text []byte) (string, error) {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return "", err
+	}
+	err = intro.ErrNoMac
+	for _, h := range cfg.Hosts {
+		if up, _ := m.macs.Known(h.Name); !up || !m.macs.isMac(h.Name) {
+			continue
+		}
+		code, out, failed := m.macs.Exec(ctx, h.Name, script, text)
+		if failed == nil && code == 0 {
+			return out, nil
+		}
+		err = errors.Join(fmt.Errorf("the Mac answered %d", code), failed)
+	}
+	return "", err
+}
+
+func (m *meetings) name() (string, []string) {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return config.MeetingNameDefault, nil
+	}
+	return cfg.Meeting.Name, cfg.Meeting.NameSounds
+}
+
+func (m *meetings) style() string {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return config.MeetingStyleDefault
+	}
+	if r, ok := cfg.Meeting.Role(config.MeetingRoleA); ok {
+		return r.Style
+	}
+	return config.MeetingStyleDefault
+}
+
+func (m *meetings) role(id string) (string, string, []string, bool) {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		cfg = config.DefaultConfig()
+	}
+	r, ok := cfg.Meeting.Role(id)
+	if !ok {
+		return "", "", nil, false
+	}
+	var sounds []string
+	if id == config.MeetingRoleA {
+		sounds = cfg.Meeting.NameSounds
+	}
+	return r.Name, r.Style, sounds, true
+}
+
+func (m *meetings) entry(ctx context.Context, bot string) bool {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil || cfg.Meeting.Project == "" {
+		return false
+	}
+	lead := ""
+	err = m.c.store.Read(func(q db.CoreConn) error {
+		var err error
+		lead, err = meeting.Lead(ctx, q, cfg.Meeting.Project)
+		if err == nil && lead == bot {
+			var shared bool
+			shared, err = db.IsShareBot(ctx, q, bot)
+			if shared {
+				lead = ""
+			}
+		}
+		return err
+	})
+	if err != nil {
+		slog.Warn("meeting: the lead of the chosen project could not be read", "error", err)
+		return false
+	}
+	return lead != "" && lead == bot
+}
+
+func (m *meetings) current() *meeting.Service {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.svc
+}
+
+func (m *meetings) shutdown(wait time.Duration) {
+	m.mu.Lock()
+	m.closed = true
+	svc := m.svc
+	m.mu.Unlock()
+	if svc == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	if err := svc.Shutdown(ctx); err != nil {
+		slog.Warn("meeting: not closed before the daemon stopped; the next one finishes it", "error", err)
+	}
+}
+
+func (c *core) activeTalk() (string, bool) {
+	if svc := c.meetings.current(); svc != nil {
+		if v := svc.Current(); v != nil && (v.State == meeting.Joining || v.State == meeting.InMeeting || v.State == meeting.Leaving) {
+			return v.BotID, true
+		}
+	}
+	return c.calls.ActiveCall()
+}
+
+type loggedJoiner struct{ meeting.Joiner }
+
+func logMeetingEnd(step string, err error) {
+	code := ""
+	var coded interface{ Problem() (string, string) }
+	if errors.As(err, &coded) {
+		code, _ = coded.Problem()
+	}
+	slog.Info("meeting: the page reports", "step", step, "code", code, "detail", strings.TrimPrefix(err.Error(), "meeting: "))
+}
+
+func (j loggedJoiner) Join(ctx context.Context, id, link, password string) error {
+	err := j.Joiner.Join(ctx, id, link, password)
+	if err != nil {
+		logMeetingEnd("join", err)
+	}
+	return err
+}
+
+func (j loggedJoiner) JoinAs(ctx context.Context, id, name, link, password string) error {
+	var err error
+	if nj, ok := j.Joiner.(interface {
+		JoinAs(context.Context, string, string, string, string) error
+	}); ok {
+		err = nj.JoinAs(ctx, id, name, link, password)
+	} else {
+		err = j.Joiner.Join(ctx, id, link, password)
+	}
+	if err != nil {
+		logMeetingEnd("join", err)
+	}
+	return err
+}
+
+func (j loggedJoiner) Done() <-chan error {
+	from := j.Joiner.Done()
+	if from == nil {
+		return nil
+	}
+	to := make(chan error, 1)
+	go func() {
+		defer gosafe.Recover("meeting page end")
+		defer close(to)
+		if err := <-from; err != nil {
+			logMeetingEnd("end", err)
+			to <- err
+		}
+	}()
+	return to
+}
+
+func (m *meetings) working(ctx context.Context, id string) bool {
+	busy := false
+	err := m.c.store.Read(func(q db.CoreConn) error {
+		run, err := db.ActiveRun(ctx, q, id)
+		if err != nil || run == nil {
+			return err
+		}
+		turn, err := db.InFlightTurn(ctx, q, run.ID)
+		busy = run.AgentStatus == "working" || turn != nil
+		return err
+	})
+	return err != nil || busy
+}
+
+func (m *meetings) notifyUpcoming(bot, id string) {
+	if push := m.c.misc.push; push != nil {
+		push.SpawnMeetingPush(context.Background(), bot, id)
+	}
+}

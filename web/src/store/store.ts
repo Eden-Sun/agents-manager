@@ -20,7 +20,8 @@ import { useReplyQuotes } from '../lib/replyQuoteStore'
 import { resetAttachmentDraftsForTest } from './composerAttachmentDrafts'
 import { useDraftNotice } from './draftNotice'
 import { bumpLedgerRev, pruneDeadKeys } from './prune'
-import { forgetBlockedExcept } from '../lib/blockedPrefetch'
+import { forgetBlockedExcept, resetBlockedPrefetch } from '../lib/blockedPrefetch'
+import { resetPreloads } from '../lib/draftPreload'
 import { shellDraftKey } from './shellDraft'
 import { createResyncRunner } from './resyncQueue'
 import { quotaLimitChanged } from './quotaLimitChange'
@@ -30,8 +31,11 @@ import { STEER_UNKNOWN_NOTICE, UNKNOWN_SENT_NOTICE } from './deliveryUnknown'
 import { create } from 'zustand'
 import { markUserNav } from './userNav'
 import * as api from '../api'
+import { isAbortError, RequestTimeoutError } from '../api/transport'
 import { runPreloginUpdate } from '../lib/preloginUpdate'
 import { retireApiSession } from '../api/apiBotSession'
+import { handleMeetingFrame, syncMeetingFromServer } from '../meeting/store'
+import { syncMeetingEntry } from '../meeting/entry'
 import { toClaudeLoginExpiresAt } from '../api/normalize'
 import {
   frameBotId,
@@ -105,6 +109,7 @@ export interface ApiModelConflict {
 }
 import { laterMark, serverUnread } from './sharedUnread'
 import { applyBotRead } from './botReadFrame'
+import { noteCallTalk } from './callTalkLive'
 import { isKeepWarmRequestId } from '../lib/keepWarm'
 import { viewingBot } from './viewing'
 import {
@@ -426,6 +431,7 @@ export interface StoreState {
   messages: Record<string, Message[]>
   loadedBots: Record<string, boolean>
   messageLoadFailed: Record<string, true>
+  messagesStale: Record<string, true>
   moreMessages: Record<string, boolean>
   messageCapFloors: CapFloors
   loadingMore: Record<string, boolean>
@@ -470,6 +476,7 @@ export interface StoreState {
   requestOpenBotSheet: (projectId: string) => void
   clearOpenBotSheet: () => void
   loadMessages: (botId: string) => Promise<void>
+  retryStaleMessages: () => Promise<void>
   loadEarlierMessages: (botId: string) => Promise<void>
   markBotRead: (botId: string) => void
   markCurrentRead: () => void
@@ -670,6 +677,7 @@ function reasonText(e: ApiError): string {
   if (byCode) return tr(byCode)
   const human = e.body.message
   if (typeof e.body.reason === 'string' && typeof human === 'string' && human.trim()) return human.trim()
+  if (/^(GET|POST|PUT|PATCH|DELETE)\s+\/\S+/.test(e.message)) return t('伺服器錯誤')
   return e.message
 }
 
@@ -710,6 +718,7 @@ function outcomeKnown(e: unknown): boolean {
 }
 
 function errText(e: unknown): string {
+  if (e instanceof RequestTimeoutError) return t('連線逾時，請再試一次')
   const net = networkErrText(e)
   if (net) return net
   if (e instanceof ApiError) {
@@ -764,12 +773,15 @@ function loginErrText(e: unknown): string {
 }
 
 let appliedStateSeq = 0
-let readRaisedStateSeq = false
+let retryingState = false
+let stateRetryTimer: ReturnType<typeof setTimeout> | null = null
 let supervisorProjectAsked = false
 let identityPrefsAsked = false
 let identityPrefsEpoch = 0
 let identityPrefsLoadSeq = 0
 let lastRefreshError: string | null = null
+let lastMsgLoadNoticeId = -1
+const loadingMessagesGen = new Map<string, number>()
 const unsentReads = new Map<string, ReadMark>()
 
 function sendReadMark(botId: string, mark: ReadMark) {
@@ -812,7 +824,28 @@ function saveOrderTracked(key: string, input: Parameters<typeof api.saveOrder>[0
   orderSaveTail.set(key, done)
 }
 
+function clearStateRetry() {
+  if (stateRetryTimer !== null) clearTimeout(stateRetryTimer)
+  stateRetryTimer = null
+}
+
+function retryAfterFrames() {
+  clearStateRetry()
+  stateRetryTimer = setTimeout(() => {
+    stateRetryTimer = null
+    void useStore.getState().refreshState()
+  }, 250)
+}
+
+function advanceStateSeq(seq: number) {
+  if (seq <= appliedStateSeq) return
+  appliedStateSeq = seq
+  if (stateRetryTimer !== null) retryAfterFrames()
+}
+
 function resetStateSeq() {
+  clearStateRetry()
+  retryingState = false
   appliedStateSeq = 0
 }
 
@@ -880,6 +913,7 @@ export const useStore = create<StoreState>((set, get) => {
   messages: {},
   loadedBots: {},
   messageLoadFailed: {},
+  messagesStale: {},
   moreMessages: {},
   messageCapFloors: {},
   loadingMore: {},
@@ -987,15 +1021,23 @@ export const useStore = create<StoreState>((set, get) => {
 
   refreshState: singleFlight(async () => {
     const durableAtStart = get().lastDurableSeq
-    readRaisedStateSeq = false
+    const appliedAtStart = appliedStateSeq
+    clearStateRetry()
     const st = await api.fetchState()
     const seq = acceptStateSeq(appliedStateSeq, st.daemon_seq)
     if (seq === null) {
       lastRefreshError = null
       set({ stateStale: false })
-      if (readRaisedStateSeq) void get().refreshState()
+      if (appliedStateSeq > appliedAtStart) {
+        if (retryingState) retryAfterFrames()
+        else {
+          retryingState = true
+          void get().refreshState()
+        }
+      } else retryingState = false
       return
     }
+    retryingState = false
     if (st.projects.length === 0 && get().projects.length > 0 && get().socket !== 'open') return
     lastRefreshError = null
     set({ stateStale: false })
@@ -1217,6 +1259,7 @@ export const useStore = create<StoreState>((set, get) => {
     if (get().messageLoadFailed[botId]) set((s) => ({ messageLoadFailed: withoutKey(s.messageLoadFailed, botId) }))
     advanceMessagePageGeneration('bot', botId)
     const generation = messagePageGeneration('bot', botId)
+    loadingMessagesGen.set(botId, generation)
     try {
       const s0 = get()
       const heldMessages = new Set((s0.messages[botId] ?? []).map((m) => m.id))
@@ -1243,6 +1286,7 @@ export const useStore = create<StoreState>((set, get) => {
           turns: { ...s.turns, [botId]: turns },
           loadedBots: { ...s.loadedBots, [botId]: true },
           messageLoadFailed: withoutKey(s.messageLoadFailed, botId),
+          messagesStale: withoutKey(s.messagesStale, botId),
           moreMessages: { ...s.moreMessages, [botId]: page.has_more },
           messageCapFloors: clearFloor(s.messageCapFloors, botId),
         }
@@ -1250,9 +1294,36 @@ export const useStore = create<StoreState>((set, get) => {
       get().recountBot(botId)
     } catch (e) {
       if (generation !== messagePageGeneration('bot', botId)) return
-      if (!get().loadedBots[botId]) set((s) => ({ messageLoadFailed: { ...s.messageLoadFailed, [botId]: true } }))
-      get().notify('error', t('載入訊息失敗：{reason}', { reason: errText(e) }))
+      console.warn('[loadMessages]', botId, e instanceof Error ? e.message : String(e))
+      const hasContent = Boolean(get().loadedBots[botId])
+      if (!hasContent) set((s) => ({ messageLoadFailed: { ...s.messageLoadFailed, [botId]: true } }))
+      if (e instanceof ApiError) {
+        if (!get().notices.some((n) => n.id === lastMsgLoadNoticeId)) {
+          lastMsgLoadNoticeId = get().notify('error', t('載入訊息失敗：{reason}', { reason: errText(e) }))
+        }
+      } else if (hasContent) {
+        set((s) => ({ messagesStale: { ...s.messagesStale, [botId]: true } }))
+      }
+    } finally {
+      if (loadingMessagesGen.get(botId) === generation) loadingMessagesGen.delete(botId)
     }
+  },
+
+  async retryStaleMessages() {
+    const s = get()
+    const ids = Object.keys(s.messagesStale).filter((id) => !loadingMessagesGen.has(id))
+    if (ids.length === 0) return
+    const selected = s.selectedBotId
+    const queue = selected && ids.includes(selected) ? [selected, ...ids.filter((id) => id !== selected)] : ids
+    const worker = async () => {
+      for (;;) {
+        const botId = queue.shift()
+        if (botId === undefined) return
+        if (loadingMessagesGen.has(botId)) continue
+        await get().loadMessages(botId)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(CONVERSATION_RELOAD_WIDTH, queue.length) }, worker))
   },
 
   async loadEarlierMessages(botId) {
@@ -1282,7 +1353,13 @@ export const useStore = create<StoreState>((set, get) => {
     }
     if (lost === undefined) return
     const recovered = await recoverLostCursor(`bot:${botId}`, lost, () => get().loadMessages(botId), () => get().loadEarlierMessages(botId))
-    if (!recovered) get().notify('error', t('載入更早的訊息失敗：{reason}', { reason: errText(lost) }))
+    if (!recovered) {
+      console.warn('[loadEarlierMessages]', botId, lost instanceof Error ? lost.message : String(lost))
+      get().notify(
+        'error',
+        lost instanceof RequestTimeoutError ? t('載入訊息逾時，請再試一次') : t('載入更早的訊息失敗：{reason}', { reason: errText(lost) }),
+      )
+    }
   },
 
   markBotRead: (botId) => {
@@ -2776,8 +2853,14 @@ useStore.subscribe((s) => {
 })
 
 function reportStateRefreshError(set: SetFn, get: GetFn, e: unknown) {
-  const text = t('同步狀態失敗：{reason}', { reason: errText(e) })
+  if (isAbortError(e)) return
+  console.warn('[refreshState]', e instanceof Error ? e.message : String(e))
+  const text = e instanceof RequestTimeoutError ? t('同步狀態逾時，請再試一次') : t('同步狀態失敗：{reason}', { reason: errText(e) })
   set({ stateStale: true })
+  if (!(e instanceof ApiError) && get().ready) {
+    lastRefreshError = text
+    return
+  }
   if (lastRefreshError === text) return
   lastRefreshError = text
   get().notify('error', text)
@@ -2887,11 +2970,16 @@ function scheduleNoticeExpiry(id: number, ms: number): void {
 
 export function resetStoreForTest(): void {
   resetAttachmentDraftsForTest()
+  resetBlockedPrefetch()
+  resetPreloads()
   for (const timer of noticeTimers.values()) clearTimeout(timer)
   noticeTimers.clear()
   noticeDeadlines.clear()
   noticeRemaining.clear()
   noticesHeld = false
+  lastRefreshError = null
+  lastMsgLoadNoticeId = -1
+  loadingMessagesGen.clear()
   for (const slot of liveThrottle.values()) clearTimeout(slot.timer)
   liveThrottle.clear()
   knownBotIds = new Set()
@@ -2904,7 +2992,7 @@ export function resetStoreForTest(): void {
   identityPrefsEpoch = 0
   seenSeq = 0
   ephemeralSeq = 0
-  appliedStateSeq = 0
+  resetStateSeq()
   legacyQueueMigrationAttempted = false
   draftSync.dispose()
   ;(useStore.getState().refreshState as { resetForTest?: () => void }).resetForTest?.()
@@ -2963,6 +3051,8 @@ function connectSocket(set: SetFn, get: GetFn) {
         flushUnsentReads()
         void get().loadQuota()
         void draftSync.load().catch(() => {})
+        void syncMeetingFromServer()
+        void syncMeetingEntry()
         if (openedBefore) void get().loadIdentityPrefs()
         if (openedBefore) reloadUpstreamUpdates(set, get)
         if (openedBefore) void get().refreshPanes()
@@ -3019,6 +3109,8 @@ const resyncTrigger = (() => {
       void get().loadIdentityPrefs()
       reloadUpstreamUpdates(set, get)
       void draftSync.load().catch(() => {})
+      void syncMeetingFromServer()
+      void syncMeetingEntry()
       void get().refreshPanes()
       await reloadLoadedConversations(get)
       } catch (e) {
@@ -3072,6 +3164,15 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
   switch (frame.type) {
     case 'resync': {
       resyncTrigger(set, get)
+      return
+    }
+    case 'meeting_upcoming': {
+      if (isRec(data)) window.dispatchEvent(new CustomEvent('meeting-upcoming', { detail: data.bot_id }))
+      return
+    }
+    case 'meeting':
+    case 'meeting_caption': {
+      handleMeetingFrame(frame)
       return
     }
     case 'daemon_status': {
@@ -3256,6 +3357,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
         if (sel) void get().loadMessages(sel)
         return
       }
+      noteCallTalk(botId, msg)
       if (msg.role === 'assistant' && (!msg.turn_id || liveThrottle.get(botId)?.turnId === msg.turn_id)) {
         clearLiveThrottle(botId, msg.turn_id ?? undefined)
       }
@@ -3513,8 +3615,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
         return
       }
       if (typeof frame.seq === 'number' && Number.isFinite(frame.seq)) {
-        if (frame.seq > appliedStateSeq) readRaisedStateSeq = true
-        appliedStateSeq = Math.max(appliedStateSeq, frame.seq)
+        advanceStateSeq(frame.seq)
       }
       set(applied.botUnread ? { bots: applied.bots, botUnread: applied.botUnread } : { bots: applied.bots })
       if (applied.botUnread) persistUnread(get())
@@ -3522,6 +3623,10 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
     }
     case 'identities_changed':
     case 'project_changed': {
+      if (isRec(data) && data.reason === 'meeting') {
+        void syncMeetingEntry()
+        return
+      }
       void get().refreshState()
       return
     }
@@ -3545,7 +3650,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
             ? { bot_id: str(pick(deputyRaw, 'bot_id')), after_sec: typeof deputyRaw.after_sec === 'number' ? deputyRaw.after_sec : null }
             : null
           if (typeof frame.seq === 'number' && Number.isFinite(frame.seq)) {
-            appliedStateSeq = Math.max(appliedStateSeq, frame.seq)
+            advanceStateSeq(frame.seq)
           }
           set((s) => ({
             bots: s.bots.map((b) => {

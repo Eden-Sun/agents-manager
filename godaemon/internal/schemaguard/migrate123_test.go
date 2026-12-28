@@ -17,6 +17,9 @@ func assertFreshSchemaPin(t *testing.T, db *sql.DB, want Pin) {
 	}
 	t.Logf("schema %d raw DDL fingerprint %s", versionOf(t, db), Fingerprint(have))
 	for i, obj := range have {
+		if obj.Name == "messages" && want.Version >= 120 {
+			have[i].SQL = strings.Replace(obj.SQL, ",relay_auth TEXT,reply_quote_json TEXT)", ",reply_quote_json TEXT,relay_auth TEXT)", 1)
+		}
 		if obj.Name == "bots" && want.Version >= 125 {
 			have[i].SQL = strings.Replace(obj.SQL, `CREATE TABLE "bots"(`, "CREATE TABLE bots(", 1)
 		}
@@ -71,7 +74,7 @@ INSERT INTO runs(id,bot_id,state,started_at,cli_version,runtime_role_policy,daem
 
 func TestMigrationsMatchFreshSchemaPins(t *testing.T) {
 	db, _ := baseDB(t)
-	for _, pin := range History() {
+	for _, pin := range History()[fixtureVersion-BaseVersion:] {
 		if _, err := migrateWith(context.Background(), db, "", BaseVersion, Migrations[:pin.Version-BaseVersion]); err != nil {
 			t.Fatal(err)
 		}
@@ -79,13 +82,13 @@ func TestMigrationsMatchFreshSchemaPins(t *testing.T) {
 	}
 }
 
-func TestMigrateRefuses121(t *testing.T) {
+func TestMigrateRefuses117(t *testing.T) {
 	db, path := baseDB(t)
-	if _, err := db.Exec("PRAGMA user_version = 121"); err != nil {
+	if _, err := db.Exec("PRAGMA user_version = 117"); err != nil {
 		t.Fatal(err)
 	}
 	res, err := Migrate(context.Background(), db, path)
-	if !errors.Is(err, ErrTooOld) || versionOf(t, db) != 121 || res.Backup != "" {
+	if !errors.Is(err, ErrTooOld) || versionOf(t, db) != 117 || res.Backup != "" || !strings.Contains(err.Error(), "從 118 往上升") || !strings.Contains(err.Error(), "v0.3.3 升到 122") {
 		t.Fatalf("expected refusal without migration: %+v %v", res, err)
 	}
 }

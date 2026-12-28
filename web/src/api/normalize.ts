@@ -73,6 +73,7 @@ import {
 import { identityRowKey } from '../store/identityRows'
 import { byTime } from '../store/lists'
 import { claudeContextReading } from '../lib/claudeContext'
+import { resolveBucketlessLimit } from '../lib/limitBucket'
 import { autoCompactLimit } from '../lib/compactHint'
 
 type Rec = Record<string, unknown>
@@ -576,6 +577,7 @@ export function toPromptCache(v: unknown): PromptCacheInfo | undefined {
     expires_at: num(v.expires_at),
     ttl_secs: ttlSecsOf(v.ttl_secs ?? v.ttl),
     recache_tokens_if_cold: num(v.recache_tokens_if_cold),
+    cold_five_hour_pct: num(v.cold_five_hour_pct),
     caching_observed: flag(v.caching_observed),
     source: v.source === 'statusline' || v.source === 'rollout_estimate' ? v.source : null,
     hit_ratio: num(v.hit_ratio),
@@ -1064,6 +1066,13 @@ function toQuotaWindow(v: unknown): KindQuota['five_hour'] {
   }
 }
 
+function toWeekRatio(v: unknown): KindQuota['week_ratio'] {
+  if (!isRec(v)) return null
+  const value = num(pick(v, 'value'), 0)
+  if (!(value > 0)) return null
+  return { value, low: num(pick(v, 'low'), value), high: num(pick(v, 'high'), value), at: str(pick(v, 'at')) }
+}
+
 function toResetCredits(v: unknown): QuotaResetCredits | null {
   if (!isRec(v)) return null
   const available = num(pick(v, 'available'), 0)
@@ -1087,17 +1096,37 @@ function toLimitHit(v: unknown): QuotaLimitHit | null {
   return { message, until: optStr(pick(v, 'until')), at: str(pick(v, 'at')), bucket: optStr(pick(v, 'bucket')) }
 }
 
+function kindOfQuotaKey(key: string | undefined): string | null {
+  if (!key) return null
+  const seg = key.slice(key.indexOf('/') + 1)
+  return seg.split(':')[0] || null
+}
+
 export function toKindQuota(v: unknown, key?: string): KindQuota | null {
   if (!isRec(v)) return null
+  const fiveHour = toQuotaWindow(pick(v, 'five_hour'))
+  const sevenDay = toQuotaWindow(pick(v, 'seven_day'))
+  const hit = toLimitHit(pick(v, 'limit_hit'))
+  if (hit && !hit.bucket) {
+    hit.bucket = resolveBucketlessLimit({
+      bucket: hit.bucket,
+      until: hit.until,
+      fiveHour,
+      sevenDay,
+      kind: kindOfQuotaKey(key),
+    })
+  }
   return {
-    five_hour: toQuotaWindow(pick(v, 'five_hour')),
-    seven_day: toQuotaWindow(pick(v, 'seven_day')),
+    five_hour: fiveHour,
+    seven_day: sevenDay,
     fable: toQuotaWindow(pick(v, 'fable')),
     argon_weekly: toQuotaWindow(pick(v, 'argon_weekly')),
     claude_gpt_five_hour: toQuotaWindow(pick(v, 'claude_gpt_five_hour')),
     claude_gpt_weekly: toQuotaWindow(pick(v, 'claude_gpt_weekly')),
+    week_ratio: toWeekRatio(pick(v, 'week_ratio')),
+    claude_gpt_week_ratio: toWeekRatio(pick(v, 'claude_gpt_week_ratio')),
     reset_credits: toResetCredits(pick(v, 'reset_credits')),
-    limit_hit: toLimitHit(pick(v, 'limit_hit')),
+    limit_hit: hit,
     plan: optStr(pick(v, 'plan')),
     updated_at: str(pick(v, 'updated_at')),
     stale: bool(pick(v, 'stale'), false),

@@ -11,10 +11,13 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 func init() {
+	routeGet("/api/settings/meeting", deps.UserOnly, getMeetingSettings)
+	routeWrite(http.MethodPut, "/api/settings/meeting", deps.UserOnly, putMeetingSettings)
 	routeGet("/api/settings/time-zone", deps.UserAndBot, getTimeZone)
 	routeWrite(http.MethodPut, "/api/settings/time-zone", deps.UserOnly, putTimeZone)
 	routeGet("/api/settings/auto-update", deps.UserOnly, getAutoUpdate)
@@ -111,6 +114,154 @@ func putTimeZone(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	return getTimeZone(ctx, q)
+}
+
+func getMeetingSettings(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	cfg, err := readConfig(ctx, q.rt)
+	if err != nil {
+		return nil, err
+	}
+	project := cfg.Meeting.Project
+	if live, err := liveProject(ctx, q.rt, project); err != nil {
+		return nil, err
+	} else if !live {
+		project = ""
+	}
+	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project, "roles": cfg.Meeting.Roles}}, nil
+}
+
+func liveProject(ctx context.Context, rt *Runtime, id string) (bool, error) {
+	if id == "" {
+		return false, nil
+	}
+	var p *db.Project
+	err := rt.Store.Read(func(c db.CoreConn) error {
+		var err error
+		p, err = db.ProjectByID(ctx, c, id)
+		return err
+	})
+	if err != nil {
+		return false, up(err)
+	}
+	return p != nil && p.DeletedAt == nil, nil
+}
+
+func putMeetingSettings(ctx context.Context, q request) (any, error) {
+	if err := q.userOnly(); err != nil {
+		return nil, err
+	}
+	var input struct {
+		Meeting *struct {
+			Name    *string                  `json:"name"`
+			Project *string                  `json:"project"`
+			Roles   *[]config.MeetingRoleCfg `json:"roles"`
+		} `json:"meeting"`
+	}
+	if err := axumjson.Body(q.Request, &input); err != nil {
+		return nil, err
+	}
+	var name, project *string
+	var roles *[]config.MeetingRoleCfg
+	if input.Meeting != nil {
+		name, project, roles = input.Meeting.Name, input.Meeting.Project, input.Meeting.Roles
+	}
+	if name != nil {
+		plain := strings.TrimSpace(*name)
+		name = &plain
+	}
+	if (name == nil && project == nil && roles == nil) || (name != nil && !config.ValidMeetingName(*name)) {
+		return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
+	}
+	var nextRoles []config.MeetingRoleCfg
+	if roles != nil {
+		if len(*roles) != 2 {
+			return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "需要設定兩個角色"})
+		}
+		var roleA, roleB *config.MeetingRoleCfg
+		for _, r := range *roles {
+			r.Name = strings.TrimSpace(r.Name)
+			r.Style = strings.TrimSpace(r.Style)
+			if !config.ValidMeetingName(r.Name) {
+				return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
+			}
+			if !config.ValidMeetingStyle(r.Style) {
+				return nil, badValue(map[string]any{"error": "bad_meeting_style", "message": "聲音與說法最多 60 個字，不能有換行或引號"})
+			}
+			copyR := r
+			switch r.ID {
+			case config.MeetingRoleA:
+				if roleA != nil {
+					return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "角色代號重複"})
+				}
+				roleA = &copyR
+			case config.MeetingRoleB:
+				if roleB != nil {
+					return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "角色代號重複"})
+				}
+				roleB = &copyR
+			default:
+				return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "不認識的角色代號"})
+			}
+		}
+		if roleA == nil || roleB == nil {
+			return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "需要設定兩個角色"})
+		}
+		if roleA.Name == roleB.Name {
+			return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "兩個角色的名字不能相同"})
+		}
+		nextRoles = []config.MeetingRoleCfg{*roleA, *roleB}
+	}
+	if project != nil {
+		id := strings.TrimSpace(*project)
+		project = &id
+		if live, err := liveProject(ctx, q.rt, id); err != nil {
+			return nil, err
+		} else if id != "" && !live {
+			return nil, badValue(map[string]any{"error": "unknown_meeting_project", "message": "找不到這個專案，可能已經刪除，請重新選擇"})
+		}
+	}
+	var dupErr error
+	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
+		cur := cfg.Meeting.Roles
+		if len(cur) != 2 {
+			cur = config.DefaultMeetingRoles()
+		}
+		if nextRoles != nil {
+			oldA := cur[0].Name
+			cfg.Meeting.Roles = nextRoles
+			cfg.Meeting.Name = nextRoles[0].Name
+			if oldA != nextRoles[0].Name {
+				cfg.Meeting.NameSounds = nil
+			}
+		} else if name != nil {
+			if *name == cur[1].Name {
+				dupErr = badValue(map[string]any{"error": "bad_meeting_name", "message": "兩個角色的名字不能相同"})
+				return nil
+			}
+			if cur[0].Name != *name {
+				cur[0].Name = *name
+				cfg.Meeting.Roles = cur
+				cfg.Meeting.Name = *name
+				cfg.Meeting.NameSounds = nil
+			}
+		}
+		if project != nil {
+			cfg.Meeting.Project = *project
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if dupErr != nil {
+		return nil, dupErr
+	}
+	if project != nil {
+		q.rt.emit("project_changed", map[string]any{"reason": "meeting"})
+	}
+	return getMeetingSettings(ctx, q)
 }
 
 var autoUpdateKinds = []string{"claude", "codex", "agy", "grok"}

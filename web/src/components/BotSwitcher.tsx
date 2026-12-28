@@ -11,6 +11,7 @@ import { StatusLamp } from './StatusLamp'
 import { ExpertDeputyTag, ExpertRolePendingDot, ExpertRoleTag } from './ExpertBadge'
 import { ShareMark } from './ShareLinkButton'
 import { groupExpertSections, shouldShowPendingRoleDot } from '../lib/expertSections'
+import { MeetingSwitcherItem } from '../meeting/MeetingAction'
 import './botSwitcher.css'
 import { t, useT } from '../lib/i18n'
 
@@ -98,6 +99,7 @@ export function BotSwitcher({ botId, name }: { botId?: string; name: string }) {
               groups={groups}
               botId={botId}
               onKeyDown={menuKeys}
+              onClose={() => setOpen(false)}
               onPick={(id) => {
                 setOpen(false)
                 if (id !== botId) selectBot(id)
@@ -121,6 +123,7 @@ export function BotSwitcherMenu({
   groups,
   botId,
   onPick,
+  onClose,
   onKeyDown,
 }: {
   popRef?: RefObject<HTMLDivElement | null>
@@ -128,11 +131,13 @@ export function BotSwitcherMenu({
   groups: { project: Project; bots: Bot[] }[]
   botId?: string
   onPick: (id: string) => void
+  onClose?: () => void
   onKeyDown?: (e: ReactKeyboardEvent<HTMLElement>) => void
 }) {
   useT()
   return (
     <div ref={popRef} className="bot-switcher-pop" role="menu" aria-label={t('切換 bot')} style={style} onKeyDown={onKeyDown}>
+      {botId ? <MeetingSwitcherItem botId={botId} onDone={() => onClose?.()} /> : null}
       {groups.map((g) => {
         const isExpert = g.project.mode === 'expert'
         return (

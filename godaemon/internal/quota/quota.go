@@ -2,6 +2,7 @@ package quota
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -74,6 +75,24 @@ type ResetCredits struct {
 	Credits   []ResetCredit `json:"credits"`
 }
 
+func (rc *ResetCredits) UnmarshalJSON(raw []byte) error {
+	var in struct {
+		Available int64          `json:"available"`
+		Title     *string        `json:"title"`
+		ExpiresAt *string        `json:"expires_at"`
+		Credits   *[]ResetCredit `json:"credits"`
+	}
+	if err := serdejson.Unmarshal(raw, &in); err != nil {
+		return err
+	}
+	credits := []ResetCredit{}
+	if in.Credits != nil {
+		credits = *in.Credits
+	}
+	*rc = ResetCredits{Available: in.Available, Title: in.Title, ExpiresAt: in.ExpiresAt, Credits: credits}
+	return nil
+}
+
 type ResetCredit struct {
 	ID        string  `json:"id"`
 	Title     *string `json:"title"`
@@ -105,6 +124,7 @@ type Quota struct {
 	Host              string
 	ErrorReason       *string
 	fableText         bool
+	fablePending      bool
 }
 
 type quotaJSON struct {
@@ -232,7 +252,7 @@ func (q Quota) Clone() Quota {
 	q.ClaudeGPTWeekly = q.ClaudeGPTWeekly.Clone()
 	if q.ResetCredits != nil {
 		rc := *q.ResetCredits
-		rc.Credits = append([]ResetCredit(nil), rc.Credits...)
+		rc.Credits = slices.Clone(rc.Credits)
 		q.ResetCredits = &rc
 	}
 	if q.LimitHit != nil {

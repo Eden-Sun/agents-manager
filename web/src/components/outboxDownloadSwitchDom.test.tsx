@@ -306,8 +306,9 @@ test('剩餘時間獨立於 .outbox-meta-ttl 且不縮排，來源名過長時�
   const ttlEl = document.querySelector('.outbox-meta-ttl')
   assert.ok(textEl)
   assert.ok(ttlEl)
-  assert.match(ttlEl.textContent ?? '', /剩 \d+ 分鐘|minute/)
-  assert.doesNotMatch(textEl.textContent ?? '', /剩 \d+ 分鐘|minute/)
+  assert.match(ttlEl.textContent ?? '', /\d+ 分|min/)
+  assert.match(ttlEl.getAttribute('title') ?? '', /剩 \d+ 分鐘|minute/)
+  assert.doesNotMatch(textEl.textContent ?? '', /剩 \d+ 分鐘|\d+ 分|min/)
 })
 
 test('outboxFiles.css 的 .outbox-name 允許最多兩行換行而非單行截斷', async () => {

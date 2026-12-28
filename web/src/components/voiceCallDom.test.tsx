@@ -1,5 +1,6 @@
 import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { act, click, fakeApi, keydown, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { resetMicLockForTest, useMicLock } from '../lib/micLock'
@@ -191,6 +192,66 @@ test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、at
   assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /Call · connecting/)
 })
 
+test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列掛斷在靜音左邊，標題列沒有按鈕', async () => {
+  useStore.setState({
+    bots: [bot('b1', 'voice-bot', READY_PHONE)],
+    selectedBotId: 'b1',
+  } as never)
+
+  const root = await mount(<VoiceCallOverlay />)
+
+  const orderOf = (container: Element, hangupCls: string) => {
+    const kids = [...container.children]
+    const hangupAt = kids.findIndex((el) => el.className.includes(hangupCls))
+    const muteAt = kids.findIndex((el) => el.hasAttribute('aria-pressed'))
+    return hangupAt >= 0 && muteAt >= 0 && hangupAt < muteAt
+  }
+
+  for (const muted of [false, true]) {
+    await act(async () => {
+      useVoiceCallStore.setState({
+        botId: 'b1',
+        botName: 'voice-bot',
+        callId: 'c1',
+        phase: 'listening',
+        muted,
+        attention: false,
+        endingSoonSecs: null,
+        startedAt: Date.now() - 5_000,
+        sheetOpen: true,
+      })
+    })
+    await settle()
+    const controls = root.querySelector('.vc-controls')!
+    assert.equal(orderOf(controls, 'hangup'), true, `大頁面 muted=${muted} 時掛斷在靜音左邊`)
+    assert.equal(controls.children[0]?.className.includes('hangup'), true)
+    const barActions = root.querySelector('.vc-bar-actions')!
+    assert.equal(orderOf(barActions, 'hangup'), true, `縮小列 muted=${muted} 時掛斷在靜音左邊`)
+    assert.equal(barActions.children[0]?.className.includes('hangup'), true)
+    const barHangup = barActions.querySelector<HTMLButtonElement>('.vc-bar-icon-btn.hangup')!
+    const barMute = barActions.querySelector<HTMLButtonElement>('.vc-bar-icon-btn.mute')!
+    assert.equal(barHangup.textContent.trim(), '»', '列上掛斷只有圖示沒有文字')
+    assert.equal(barHangup.getAttribute('aria-label'), '滑動掛斷')
+    assert.equal(barHangup.title, '滑動掛斷')
+    assert.equal(barMute.textContent.trim(), '', '列上靜音只有圖示沒有文字')
+    assert.equal(barMute.getAttribute('aria-pressed'), String(muted))
+    assert.equal(barMute.title, muted ? '取消靜音' : '靜音')
+    const sheetRows = [...root.querySelector('.vc-sheet')!.children].map((el) => el.className.split(' ')[0])
+    assert.deepEqual(sheetRows, ['vc-head', 'vc-talk-zone', 'vc-notices', 'vc-status-line', 'vc-controls'], '對話在上、通知、狀態列、按鈕在下')
+    assert.ok(root.querySelector('.vc-status-line .vc-orb-small'), '狀態列有小 orb')
+    assert.ok(root.querySelector('.vc-status-line .vc-clock'), '時鐘在狀態列')
+    assert.equal(root.querySelector('.vc-head .vc-clock') === null, true, '標題列不再放時鐘')
+    assert.equal(controls.children.length, 3, '大頁面底部三顆按鈕')
+    assert.equal(controls.children[1]?.textContent.trim(), '縮小', '中間是縮小')
+    assert.equal(root.querySelectorAll('.vc-head button').length, 0, '標題列沒有縮小與關閉按鈕')
+    const minBtn = [...controls.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim() === '縮小')!
+    await click(minBtn)
+    await settle()
+    assert.equal(useVoiceCallStore.getState().sheetOpen, false, '底部縮小收起大頁面')
+    assert.ok(root.querySelector('.vc-bar'), '收起後通話列還在')
+  }
+})
+
 test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   const t = ((k: string, vars?: Record<string, string | number>) => {
     let out = k
@@ -251,7 +312,14 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   assert.match(voiceCallEndedMessage('bot_needs_restart', t), /重啟一次就能通話（只需要這一次）/)
   assert.match(voiceCallEndedMessage('bot_screen_prompt', t), /到 Bot 畫面處理後再撥/)
   assert.equal(voiceCallEndedMessage('audio_missing', t), '這台主機不支援語音通話的音訊。')
+  assert.equal(voiceCallEndedMessage('audio_missing', t, 'linux'), '這台主機不支援語音通話的音訊。')
+  assert.match(voiceCallEndedMessage('audio_missing', t, 'macos'), /Apple 晶片 Mac/)
+  assert.doesNotMatch(voiceCallEndedMessage('audio_missing', t, 'windows'), /ALSA|Apple/)
   assert.equal(voiceCallEndedMessage('bad_audio', t), '手機送來的聲音資料不正常，通話已結束。可以直接重撥。')
+  const restartingZh = voiceCallEndedMessage('daemon_stopping', t)
+  assert.equal(restartingZh, '系統正在重新啟動，通話已結束。')
+  assert.equal(en[restartingZh as keyof typeof en], 'The system is restarting; call ended.')
+  assert.doesNotMatch(restartingZh + en[restartingZh as keyof typeof en], /daemon/i)
 })
 
 test('Mac 缺 BlackHole：寫出要裝什麼與兩行指令，可以重撥', async () => {
@@ -558,7 +626,7 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
   })
   await new Promise((r) => requestAnimationFrame(r))
   await settle()
-  const closeIcon = root.querySelector<HTMLButtonElement>('.vc-head button[aria-label="縮小"]')!
+  const closeIcon = [...root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ctrl-btn')].find((b) => b.textContent.trim() === '縮小')!
   assert.ok(closeIcon)
   closeIcon.focus()
   assert.equal(document.activeElement, closeIcon)
@@ -696,7 +764,7 @@ test('通話列放進目前畫面的位置：輸入框上方優先，沒有輸�
   await settle()
   assert.ok(document.querySelector('#chat .vc-bar'))
   assert.equal(document.querySelectorAll('.vc-bar').length, 1)
-  await click([...document.querySelectorAll<HTMLButtonElement>('.vc-bar button')].find((b) => b.textContent === '靜音')!)
+  await click([...document.querySelectorAll<HTMLButtonElement>('.vc-bar button')].find((b) => b.hasAttribute('aria-pressed'))!)
   assert.equal(useVoiceCallStore.getState().muted, true)
   await click(document.querySelector('.vc-bar-main')!)
   assert.ok(document.querySelector('.vc-sheet'))
@@ -806,4 +874,50 @@ test('Mac 原本的麥克風換不回去時，結束畫面用一句話告訴使�
     await unmountAll()
     resetVoiceCallForTest()
   }
+})
+
+test('大頁面對話框吃滿 talk zone（CSS）：call-lines 在通話頁不被 420px 上限截斷，30 分鐘通知文字貼著圖示', () => {
+  const css = readFileSync(new URL('./voiceCall.css', import.meta.url), 'utf8')
+  const talkIdx = css.indexOf('.vc-talk-zone > .call-lines {')
+  assert.ok(talkIdx >= 0, 'talk zone 的 call-lines 規則在')
+  const talkRule = css.slice(talkIdx, css.indexOf('}', talkIdx))
+  assert.match(talkRule, /max-height:\s*none/, '對話框不被 max-height 截斷，填滿剩餘高度')
+  const warnIdx = css.indexOf('.vc-banner.warn {')
+  assert.ok(warnIdx >= 0, 'warn 通知規則在')
+  const warnRule = css.slice(warnIdx, css.indexOf('}', warnIdx))
+  assert.match(warnRule, /justify-content:\s*flex-start/, '30 分鐘通知文字在圖示旁，不靠右')
+})
+
+test('the release click cannot redial, but the next press can', async () => {
+  let connects = 0
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb) => {
+      connects++
+      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+  useStore.setState({
+    bots: [bot('b1', 'voice-bot', READY_PHONE)],
+    selectedBotId: 'b1',
+  } as never)
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'listening', startedAt: Date.now(), sheetOpen: true })
+  })
+  await settle()
+  const hangup = root.querySelector<HTMLButtonElement>('.vc-ctrl-btn.hangup')!
+  assert.ok(hangup, '大頁面有掛斷鈕')
+  const ptr = (type: string, clientX: number) => new PointerEvent(type, { bubbles: true, clientX, pointerType: 'touch', isPrimary: true, button: 0, pointerId: 7 })
+  await act(async () => { hangup.dispatchEvent(ptr('pointerdown', 10)) })
+  await act(async () => { hangup.dispatchEvent(ptr('pointerup', 310)) })
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+  const redial = [...document.querySelectorAll<HTMLButtonElement>('.vc-ended-btn')].find(b => b.textContent.includes('重撥'))!
+  await act(async () => { redial.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
+  assert.equal(connects, 0)
+  redial.dispatchEvent(ptr('pointerdown', 310))
+  await click(redial)
+  assert.equal(connects, 1)
 })

@@ -7,11 +7,13 @@ import { rawTransport } from '../api/index'
 import type { Transport } from '../api/transport'
 import { resetMicLockForTest } from '../lib/micLock'
 import { focusQuietly } from '../lib/quietFocus'
+import { setMeetingEntry } from '../meeting/entry'
 import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
 import { cancelTranscription, startTranscription } from './voiceJob'
-import { useVoiceOutput } from './speechPlayer'
 import { BigButtonSlot, type BigButtonSlotProps } from './BigButtonSlot'
 import { ChatPanel } from './ChatPanel'
+import { resetMeetingStoreForTest, useMeetingStore } from '../meeting/store'
+import { FIELD_MIN_COLD, FIELD_MIN_WITH_MEETING, rowIsTight } from '../hooks/usePhoneComposer'
 
 const transport = rawTransport as Transport
 const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, fetch: globalThis.fetch, upload: transport.upload }
@@ -19,7 +21,6 @@ let realMatchMedia: typeof window.matchMedia
 let clock = 0
 let armTimers: { at: number; run: () => void }[] = []
 let calls: string[] = []
-let voiceOutput: ReturnType<typeof useVoiceOutput.getState>
 
 const pass = (ms: number) =>
   act(async () => {
@@ -41,7 +42,6 @@ function screen(kind: 'phone' | 'landscape' | 'desktop') {
 before(async () => {
   await setupDom()
   realMatchMedia = window.matchMedia
-  voiceOutput = useVoiceOutput.getState()
 })
 beforeEach(() => {
   clock = 0
@@ -73,20 +73,20 @@ afterEach(async () => {
   cancelTranscription()
   await unmountAll()
   resetVoiceCallForTest()
+  resetMeetingStoreForTest()
   resetMicLockForTest()
   resetStoreForTest()
-  useVoiceOutput.setState(voiceOutput)
   window.matchMedia = realMatchMedia
   globalThis.fetch = real.fetch
   transport.upload = real.upload
 })
 after(teardownDom)
 
-type Seed = { cold?: boolean; kind?: string; working?: boolean; draft?: string; voiceCall?: { ready: boolean; reason: string | null } | null }
+type Seed = { meetings?: boolean; cold?: boolean; kind?: string; working?: boolean; draft?: string; voiceCall?: { ready: boolean; reason: string | null } | null }
 const COLD = () => ({ last_api_at: new Date(Date.now() - 3_900_000).toISOString(), cache_ttl_secs: 3600, prompt_cache: toPromptCache({ source: 'statusline', warm: false, expires_at: Math.floor(Date.now() / 1000) - 3900, recache_tokens_if_cold: 811_000 }) })
 const READY = { ready: true, reason: null }
 const bot = (id: string, o: Seed) => ({
-  id, name: id, project_id: 'p1', kind: o.kind ?? 'claude', identity: null, model: null, effort: null, args: [], env: {}, autostart: false,
+  id, name: id, project_id: 'p1', managed_by: 'user', primary: id === 'b1', primary_position: 0, kind: o.kind ?? 'claude', identity: null, model: null, effort: null, args: [], env: {}, autostart: false,
   voiceCall: o.voiceCall === undefined ? READY : o.voiceCall,
 })
 const run = (id: string, working: boolean) => toRun({ id: `r-${id}`, bot_id: id, state: 'running', agent_status: working ? 'working' : 'idle', pane_id: 'w1:p1' })
@@ -105,6 +105,7 @@ async function open(o: Seed = {}, second: Seed = {}): Promise<FakeRequest[]> {
     drafts: { 'bot:b1': o.draft ?? '', 'bot:b2': second.draft ?? '' },
     messages: { b1: [], b2: [] },
   } as never)
+  setMeetingEntry(o.meetings === false ? '' : 'p1')
   await mount(<ChatPanel onOpenSidebar={() => {}} />)
   return requests
 }
@@ -149,11 +150,11 @@ const prompts = (r: FakeRequest[]) => r.filter((x) => x.method === 'POST' && /pr
 const working = (on: boolean) => act(async () => useStore.setState({ runs: { b1: run('b1', on), b2: run('b2', false) }, turns: { b1: turns(on) } } as never))
 const snap = { botId: 'b1', key: 'bot:b1' as const, text: '', start: 0, end: 0 }
 
-test('閒置：一行；順序是輸入框、附件、麥克風、大鈕；滿 1 秒的電話才會撥出', async () => {
+test('閒置：一行；順序是輸入框、會議、附件、麥克風、大鈕；滿 1 秒的電話才會撥出', async () => {
   await open()
   assert.equal(layout(), 'one')
-  const order = [...card().querySelectorAll('textarea, button')].map((e) => e.className.split(' ').find((c) => /attach|voice-btn|call-btn/.test(c)) ?? e.tagName)
-  assert.deepEqual(order, ['TEXTAREA', 'attach-pick', 'voice-btn', 'call-btn'])
+  const order = [...card().querySelectorAll('textarea, button')].map((e) => e.className.split(' ').find((c) => /attach|voice-btn|call-btn|meeting/.test(c)) ?? e.tagName)
+  assert.deepEqual(order, ['TEXTAREA', 'meeting-trigger', 'attach-pick', 'voice-btn', 'call-btn'])
   assert.ok(isCall())
   assert.equal(big().getAttribute('aria-label'), '語音通話')
   assert.equal(big().getAttribute('aria-disabled'), 'true')
@@ -417,7 +418,7 @@ test('claude-api：兩顆送出都在、沒有電話，各送各的快取時間'
 })
 
 const SIZES: [string, number][] = [
-  ['.voice-talk-btn', 44], ['.composer-tool-stop', 65], ['.attach-pick', 44], ['.voice-btn-wrap', 44], ['.big-slot.dual', 96], ['.big-slot', 76], ['.composer-cost-chip', 60],
+  ['.composer-tool-stop', 65], ['.attach-pick', 44], ['.voice-btn-wrap', 44], ['.big-slot.dual', 96], ['.big-slot', 76], ['.composer-cost-chip', 60],
 ]
 function sizes(screenWidth: number, chipText = 0): () => void {
   const proto = HTMLElement.prototype
@@ -433,33 +434,12 @@ function sizes(screenWidth: number, chipText = 0): () => void {
     }
   }
 }
-const readAloud = () => act(async () => useVoiceOutput.setState({ loaded: true, settings: { available: true, enabled: true } as never }))
-
-test('語音對話鍵：閒置 390、430 放得下就一行、排在附件左邊；360 與執行中兩行', async () => {
-  for (const [width, busy, want] of [[360, false, 'two'], [390, false, 'one'], [430, false, 'one'], [360, true, 'two'], [390, true, 'two'], [430, true, 'two']] as const) {
-    const restore = sizes(width)
-    try {
-      await open({ working: busy })
-      assert.equal(layout(), 'one', `${width} 沒有語音對話鍵`)
-      await readAloud()
-      assert.equal(layout(), want, `${width} ${busy ? '執行中' : '閒置'}`)
-      assert.equal(card().dataset.resting, want === 'two' ? '1' : undefined)
-      const order = [...card().querySelectorAll('button')].map((b) => b.className)
-      const talk = order.findIndex((c) => c.includes('voice-talk-btn'))
-      assert.ok(order[talk + 1]!.includes('attach-pick'))
-    } finally {
-      await unmountAll()
-      useVoiceOutput.setState(voiceOutput)
-      restore()
-    }
-  }
-})
 
 test('冷快取 chip：放得下就一行；被截短的字照完整寬度算，放不下就兩行', async () => {
   for (const [chipText, want] of [[0, 'one'], [60, 'two']] as const) {
     const restore = sizes(390, chipText)
     try {
-      await open({ cold: true })
+      await open({ cold: true, voiceCall: null })
       assert.ok(q('.composer-cost-chip'))
       assert.equal(layout(), want)
     } finally {
@@ -513,7 +493,7 @@ const base: BigButtonSlotProps = {
   botId: 'b1', dual: false, state: { disabled: false, reason: '', queued: false }, text: '', files: { ids: [], count: 0, uploading: false, failed: false },
   sending: false, retrying: false, voiceBusy: false, phoneBlocked: false, note: null, onSend: () => {},
 }
-test('錄音、送出中、上傳中、上傳失敗、語音對話中都不是電話；短字放進大鈕，完整意思在 aria-label', async () => {
+test('錄音、送出中、上傳中、上傳失敗、轉文字中都不是電話；短字放進大鈕，完整意思在 aria-label', async () => {
   useStore.setState({ bots: [bot('b1', {})] } as never)
   const cases: [Partial<BigButtonSlotProps>, string, string][] = [
     [{ voiceBusy: true }, '送出', '送出'],
@@ -543,4 +523,173 @@ test('錄音、送出中、上傳中、上傳失敗、語音對話中都不是�
     assert.equal(big().disabled, false)
     await unmountAll()
   }
+})
+
+const coldCodex = (pct: number | null, used: number) => act(async () => useStore.setState((s) => ({
+  bots: s.bots.map((b) => (b.id === 'b1' ? { ...b, kind: 'codex' as const } : b)),
+  runs: { ...s.runs, b1: { ...s.runs.b1!, ...COLD(), prompt_cache: toPromptCache({ source: 'rollout_estimate', warm: false, expires_at: Math.floor(Date.now() / 1000) - 7200, recache_tokens_if_cold: 196_000, cold_five_hour_pct: pct }) } },
+  quota: { codex: { five_hour: { used_pct: used, resets_at: new Date(Date.now() + 3_600_000).toISOString() } } },
+}) as never))
+const input = () => q<HTMLTextAreaElement>('.bot-composer textarea')!
+
+test('剛接回的冷 codex：空輸入框的提示字寫 5h 代價，電腦與手機各一種長度', async () => {
+  for (const [kind, enough, short] of [
+    ['desktop', '快取已冷，送出約耗 5h 9%', '快取已冷，約耗 5h 9%，只剩 2%'],
+    ['phone', '快取冷，送出約耗 5h 9%', '快取冷 耗 5h 9% 剩 2%'],
+    ['landscape', '快取冷，送出約耗 5h 9%', '快取冷 耗 5h 9% 剩 2%'],
+  ] as const) {
+    screen(kind)
+    await open({ kind: 'codex' })
+    const plain = input().placeholder
+    await coldCodex(9, 60)
+    assert.equal(input().placeholder, enough)
+    await coldCodex(9, 98)
+    assert.equal(input().placeholder, short)
+    await coldCodex(null, 98)
+    assert.equal(input().placeholder, plain, '不知道百分比時照舊')
+    await unmountAll()
+  }
+})
+
+test('冷快取的提示字讓位給執行中、不能送、補充與啟動中', async () => {
+  for (const kind of ['desktop', 'phone'] as const) {
+    screen(kind)
+    await open({ kind: 'codex', working: true })
+    await coldCodex(9, 98)
+    assert.doesNotMatch(input().placeholder, /快取/)
+    await act(async () => useStore.setState((s) => ({ turns: { b1: {} }, runs: { ...s.runs, b1: { ...s.runs.b1!, state: 'starting', agent_status: 'unknown' } } }) as never))
+    assert.doesNotMatch(input().placeholder, /快取/)
+    await act(async () => useStore.setState((s) => ({ runs: { ...s.runs, b1: { ...s.runs.b1!, state: 'running', agent_status: 'blocked' } } }) as never))
+    assert.doesNotMatch(input().placeholder, /快取/)
+    await unmountAll()
+  }
+})
+
+test('冷快取的提示字放不進一列時，手機卡片換成兩列', () => {
+  const parts = [44, 44, 76]
+  assert.equal(rowIsTight(546, parts, [175]), false)
+  assert.equal(rowIsTight(546, parts, [175], FIELD_MIN_COLD), true)
+  assert.equal(rowIsTight(626, parts, [175], FIELD_MIN_COLD), false)
+})
+
+const cam = () => q<HTMLButtonElement>('.pc-tools > .meeting-trigger')
+const meetingIs = (state: string, bot_id = 'b1') => act(async () => useMeetingStore.setState({
+  meeting: { id: 'm1', bot_id, state, ready: true, participants: 2, listen: true, speak: 'off', joined_at: null, alone_until: null } as never,
+  sheetOpen: false,
+}))
+
+test('會議鍵：空的才在，按了打開加入會議；有字、錄音、轉文字時收起', async () => {
+  await open()
+  await draft('嗨')
+  assert.equal(cam(), null)
+  await draft('')
+  assert.ok(cam())
+  let finish!: (text: string) => void
+  await act(async () => startTranscription(snap, new Blob(['x']), () => new Promise((resolve) => { finish = (text) => resolve({ text }) })))
+  assert.equal(cam(), null)
+  await act(async () => finish(''))
+  await until(() => cam() !== null, '轉完又出現')
+  await tap(cam()!)
+  assert.equal(useMeetingStore.getState().setupBotId, 'b1')
+  assert.equal(useMeetingStore.getState().sheetOpen, true)
+})
+
+test('會議鍵：只有附件時收起，移除後回來', async () => {
+  transport.upload = (async () => ({ id: 'att1', name: 'a.txt', mime: 'text/plain', size: 1 })) as typeof transport.upload
+  await open()
+  const paste = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { files: [new File(['x'], 'a.txt', { type: 'text/plain' })], items: [], types: ['Files'] } })
+  await act(async () => void field().dispatchEvent(paste))
+  assert.equal(cam(), null)
+  await tap(q('.att-x, .attach-tray button[aria-label*="移除"]')!)
+  await until(() => cam() !== null, '移除後回來')
+})
+
+test('不能開會的 bot 沒有會議鍵', async () => {
+  for (const seed of [{ voiceCall: null }, { meetings: false }]) {
+    for (const kind of ['phone', 'landscape'] as const) {
+      screen(kind)
+      await open(seed)
+      assert.equal(q('.phone-card .meeting-trigger'), null)
+      await unmountAll()
+    }
+  }
+})
+
+test('沒選這個專案時，版面和沒有會議鍵以前一樣', async () => {
+  const restore = sizes(340)
+  try {
+    await open({ meetings: false })
+    assert.equal(layout(), 'one')
+    await unmountAll()
+    await open()
+    assert.equal(layout(), 'two')
+  } finally {
+    await unmountAll()
+    restore()
+  }
+})
+
+test('會議不能用時：按會議鍵用通知說原因，不開表單', async () => {
+  const said = () => useStore.getState().notices.map((n) => n.text).join('|')
+  await open({ voiceCall: { ready: false, reason: 'mac_host_offline' } })
+  assert.equal(cam()!.getAttribute('aria-disabled'), 'true')
+  assert.equal(cam()!.disabled, false)
+  await tap(cam()!)
+  assert.match(said(), /Mac 目前沒有連線/)
+  await act(async () => useStore.setState((s) => ({ bots: s.bots.map((b) => ({ ...b, voiceCall: READY })) }) as never))
+  await meetingIs('in_meeting', 'b2')
+  await tap(cam()!)
+  assert.match(said(), /已有進行中的會議/)
+  assert.equal(useMeetingStore.getState().sheetOpen, false)
+})
+
+test('會議進行中：有字、執行中、兩種方向都在，標亮，按了打開', async () => {
+  for (const kind of ['phone', 'landscape'] as const) {
+    screen(kind)
+    await open({ working: true, draft: '補一句' })
+    await meetingIs('in_meeting')
+    assert.ok(cam()!.matches('.on-meeting'))
+    assert.equal(cam()!.getAttribute('aria-label'), '回到會議')
+    await tap(cam()!)
+    assert.equal(useMeetingStore.getState().sheetOpen, true)
+    await unmountAll()
+    resetMeetingStoreForTest()
+  }
+})
+
+test('會議鍵算進一列的寬度：閒置放不下換兩列，執行中放不下就收起、版面不變', async () => {
+  for (const [width, idle, workingShown] of [[340, 'two', false], [360, 'one', false], [390, 'one', false], [430, 'one', true]] as const) {
+    const restore = sizes(width)
+    try {
+      await open()
+      assert.ok(cam(), `${width}`)
+      assert.equal(layout(), idle, `${width}`)
+      await working(true)
+      assert.equal(cam() !== null, workingShown, `${width} 執行中`)
+      if (width > 340) assert.equal(layout(), 'one', `${width} 執行中`)
+      await meetingIs('in_meeting')
+      assert.ok(cam(), `${width} 會議中`)
+      assert.equal(layout(), workingShown ? 'one' : 'two', `${width} 會議中`)
+    } finally {
+      await unmountAll()
+      resetMeetingStoreForTest()
+      restore()
+    }
+  }
+})
+
+test('手機橫向執行中：會議鍵還在', async () => {
+  screen('landscape')
+  await open({ working: true })
+  assert.ok(cam())
+  assert.equal(layout(), 'one')
+})
+
+test('有會議鍵時 360 寬：中文提示字放得下一行，較長的英文換兩列', () => {
+  const inner = 360 - 18 - 14
+  const parts = [44, 44, 44, 76]
+  assert.equal(rowIsTight(inner, parts, [], FIELD_MIN_WITH_MEETING.zh.plain), false)
+  assert.equal(rowIsTight(inner, parts, [], FIELD_MIN_WITH_MEETING.en.plain), true)
+  assert.equal(rowIsTight(inner + 30, parts, [], FIELD_MIN_WITH_MEETING.en.plain), false)
 })

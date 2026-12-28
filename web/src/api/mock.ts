@@ -25,11 +25,12 @@ import { MockIntegrationUpdates } from './mockIntegrationUpdates'
 import type { HttpMethod, SocketHandlers, Transport, UploadOptions } from './transport'
 import { MockComposerDrafts } from './mockComposerDraft'
 import { L } from './mockText'
+import { onMockCallTalk, seedMockCallTalk } from './mockCallTalk'
 import { readmeAsk, readmeChat, readmeDone } from './mockReadmeScene'
 import { DEFAULT_USER_TIME_ZONE, isValidTimeZone, utcOffsetLabel } from '../lib/timeZone'
 import { hasCodeIn } from '../lib/charCodes'
 import { localClock } from '../lib/replyQuote'
-import { mockClipBlob } from './mockClip'
+import { MOCK_WAV_BYTES, mockClipBlob, mockWavBlob } from './mockClip'
 
 const mockTinyAskScreen = () => [
   '',
@@ -175,9 +176,9 @@ function mockClaudeContext(): { context_window: Record<string, unknown>; version
   return { context_window: { used_percentage: over.used_percentage, total_input_tokens: over.total_input_tokens, context_window_size: 1000000 }, version: over.version }
 }
 
-function mockSessionOverride(key: string): { used: number; size: number } | null {
+function mockSessionOverride(key: string): { used: number; size: number; pct?: number; left?: number; idle?: number } | null {
   const raw = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(key)
-  return raw ? (JSON.parse(raw) as { used: number; size: number }) : null
+  return raw ? (JSON.parse(raw) as { used: number; size: number; pct?: number; left?: number; idle?: number }) : null
 }
 
 function claudeStatusJson(cwd: string): Record<string, unknown> {
@@ -649,6 +650,7 @@ export class MockTransport implements Transport {
     codex: {
       five_hour: { used_pct: 63, resets_at: inHours(3.2) },
       seven_day: { used_pct: 88, resets_at: inHours(41) },
+      week_ratio: { value: 6.5, low: 6.2, high: 6.8, at: now() },
       reset_credits: {
         available: 2,
         title: 'Full reset (Weekly + 5 hr)',
@@ -675,6 +677,8 @@ export class MockTransport implements Transport {
       seven_day: { used_pct: 82, resets_at: inHours(44) },
       claude_gpt_five_hour: { used_pct: 12, resets_at: inHours(4) },
       claude_gpt_weekly: { used_pct: 92, resets_at: inHours(12) },
+      week_ratio: { value: 4, low: 3.9, high: 4.1, at: now() },
+      claude_gpt_week_ratio: { value: 5.2, low: 4.9, high: 5.6, at: now() },
       plan: 'Pro',
       updated_at: now(),
       host: 'local',
@@ -761,6 +765,12 @@ export class MockTransport implements Transport {
   private replyIndex = 0
 
   constructor() {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('am-mock-hit') === '1') {
+      const agy = this.quota.agy as Rec
+      const resets = inHours(0.65)
+      agy.seven_day = { used_pct: 98.78, resets_at: resets }
+      agy.limit_hit = { message: 'hit', bucket: 'gemini_weekly', until: new Date(Date.parse(resets) + 500).toISOString(), at: now() }
+    }
     const p: MockProject = {
       id: ulid('proj'),
       path: '/Users/me/project/agents-manager',
@@ -835,6 +845,7 @@ export class MockTransport implements Transport {
       project_id: p.id,
       name: 'am-claude-2',
       kind: 'claude',
+      voice_call: { ready: true, reason: null },
       model: null,
       effort: null,
       fast: 0,
@@ -940,6 +951,9 @@ export class MockTransport implements Transport {
       })
     }
     this.seedLongHistory(p.id)
+    onMockCallTalk((botId, callId, startedAt, content) => this.putCallTalk(botId, callId, startedAt, content))
+    const caller = this.bots.find((b) => b.voice_call?.ready)
+    if (caller) seedMockCallTalk(caller.id)
     this.seedGroupRelay(p.id)
     this.seedSharedBot()
     this.seedExpertDemoProject()
@@ -1277,6 +1291,7 @@ export class MockTransport implements Transport {
         throw new ApiError(404, { error: 'not_found', what: 'file' }, 'File is already gone')
       }
       if (/\.mp4$/i.test(name)) return URL.createObjectURL(mockClipBlob())
+      if (/\.wav$/i.test(name)) return URL.createObjectURL(mockWavBlob())
       if (/\.html?$/i.test(name)) return URL.createObjectURL(new Blob([MOCK_REPORT_HTML], { type: 'application/octet-stream' }))
       return URL.createObjectURL(new Blob([`（mock）${name} 的內容\n`], { type: 'text/plain' }))
     }
@@ -2351,6 +2366,7 @@ export class MockTransport implements Transport {
         ...(this.outboxAdded.get(botId) ?? []).map((name) => file(name, 141, 5)),
         file('sales-report.html', 1_024, 90),
         file('demo-clip.mp4', 3_522, 100),
+        file('voice-note.wav', MOCK_WAV_BYTES, 110),
         file('tracking.tsv', 18_432, 120),
         file(L('出貨追蹤 v2.md', 'shipment-tracking v2.md'), 4_096, 1_500),
         file('run.log', 1_204_233, 3_300),
@@ -2757,6 +2773,18 @@ export class MockTransport implements Transport {
     this.messages.push(msg)
     this.emit('message_added', { bot_id: msg.bot_id, message: msg })
     return msg
+  }
+
+  private putCallTalk(botId: string, callId: string, startedAt: string, content: string) {
+    const id = `call:${callId}`
+    const known = this.messages.find((m) => m.id === id)
+    const msg: MockMessage = known ?? {
+      id, conversation_id: this.conv(botId), turn_id: null, bot_id: botId, role: 'system', source: 'system', incomplete: 0,
+      group_id: null, attachments_json: null, relay_from: null, content, created_at: callId.startsWith('mock-call-') ? startedAt : now(),
+    }
+    msg.content = content
+    if (!known) this.messages.push(msg)
+    this.emit('message_added', { bot_id: botId, message: msg })
   }
 
   private updateTurn(turn: MockTurn, patch: Partial<MockTurn>) {
@@ -3615,13 +3643,18 @@ export class MockTransport implements Transport {
       setAgentStatus(run, 'idle')
       run.native_session_id = ulid('sess')
       if (this.bot(botId).kind !== 'grok') {
-        run.cache_ttl_secs = isClaudeHarness(this.bot(botId).kind) ? 3600 : this.bot(botId).kind === 'claude-api' ? 300 : null
-        const age = MOCK_CACHE_AGE_MIN[this.runs.indexOf(run) % MOCK_CACHE_AGE_MIN.length]
+        run.cache_ttl_secs = isClaudeHarness(this.bot(botId).kind) || this.bot(botId).kind === 'codex' ? 3600 : this.bot(botId).kind === 'claude-api' ? 300 : null
+        const age = (this.bot(botId).kind === 'codex' ? mockSessionOverride('mock_codex_ctx')?.idle : undefined) ?? MOCK_CACHE_AGE_MIN[this.runs.indexOf(run) % MOCK_CACHE_AGE_MIN.length]
         run.last_api_at = new Date(Date.now() - age * 60_000).toISOString()
       }
       if (this.bot(botId).kind === 'codex') {
         const cx = mockSessionOverride('mock_codex_ctx')
-        run.prompt_cache = cx ? { source: 'rollout_estimate', warm: true, expires_at: null, ttl_secs: null, context_used_tokens: cx.used, context_size: cx.size, context_used_pct: null } : null
+        run.prompt_cache = cx ? { source: 'rollout_estimate', warm: Date.parse(run.last_api_at ?? now()) + 3600_000 > Date.now(), expires_at: Math.round(Date.parse(run.last_api_at ?? now()) / 1000) + 3600, ttl_secs: 3600, recache_tokens_if_cold: cx.used, context_used_tokens: cx.used, context_size: cx.size, context_used_pct: null, cold_five_hour_pct: cx.pct ?? null } : null
+        const window = this.quota.codex?.five_hour as Rec | undefined
+        if (cx?.left != null && window) {
+          window.used_pct = 100 - cx.left
+          this.emit('quota_updated', { kind: 'codex', host: 'local', quota: withQuotaFlags(this.quota.codex) })
+        }
         const warnings = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem('mock_codex_warnings')
         if (warnings) {
           run.status_json = { codex_warnings: Number(warnings) }
@@ -4457,7 +4490,7 @@ export class MockTransport implements Transport {
   private setKeepWarmSkip(botId: string, b: Rec) {
     const bot = this.bots.find((x) => x.id === botId)
     if (!bot) throw new ApiError(404, { error: 'not_found', what: 'bot' }, 'not found')
-    if (bot.is_primary !== 1 || !isClaudeHarness(bot.kind)) {
+    if (bot.is_primary !== 1 || !(isClaudeHarness(bot.kind) || bot.kind === 'codex')) {
       throw new ApiError(400, { error: 'not_primary' }, 'bad request')
     }
     const skip = b.skip === true
@@ -4514,6 +4547,8 @@ export class MockTransport implements Transport {
     run.last_api_at = at
     if (run.cache_kept_warm_at) run.cache_kept_warm_at = at
     run.cache_compacted = compacted
+    const pc = run.prompt_cache
+    if (pc?.source === 'rollout_estimate') run.prompt_cache = { ...pc, warm: !compacted && minutesAgo < 60, expires_at: Math.round(Date.parse(at) / 1000) + 3600 }
     this.emitBotStatus(botId)
   }
 

@@ -468,7 +468,7 @@ func (p *Processor) statusline(ctx context.Context, e *event) error {
 		if payload, ok := value.(map[string]any); ok {
 			object := make(map[string]any, len(payload))
 			for k, v := range payload {
-				if k != "status_line" && k != "hook_event_name" {
+				if k != "status_line" && k != "status_line_pending" && k != "hook_event_name" {
 					object[k] = v
 				}
 			}

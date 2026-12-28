@@ -120,6 +120,12 @@ test('「⋯」→「不用做了」：PATCH op=cancel 帶 expected_version，�
   const el = await mount(<TrackingBar botId="b1" onJump={() => true} />)
   await click(el.querySelector('.track-summary')!)
   await click(el.querySelectorAll<HTMLElement>('.ledger-row')[0].querySelector('.ledger-more')!)
+  const pair = el.querySelectorAll<HTMLElement>('.ledger-row')[0].querySelectorAll('.ledger-awaiting-btns button')
+  assert.deepEqual([...pair].map((b) => b.textContent), ['已經好了', '不用做了'], '左 已經好了、右 不用做了，與待驗收的完成／不知道同一組按鈕')
+  assert.equal(pair[0].className, 'ledger-awaiting-done')
+  assert.equal(pair[1].className, 'ledger-awaiting-notsure')
+  assert.equal(el.querySelectorAll('.ledger-row')[0].querySelector('[role="group"]')?.getAttribute('aria-label'), '更多操作')
+  assert.equal(el.querySelector('.ledger-menu'), null, '沒有灰色選單框')
   await click(btn(el, '不用做了'))
   const patch = requests.find((r) => r.method === 'PATCH')!
   assert.match(patch.path, /\/ledger\/li3$/)

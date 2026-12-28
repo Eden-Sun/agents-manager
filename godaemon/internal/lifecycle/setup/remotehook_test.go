@@ -736,7 +736,7 @@ func TestHookStatuslineOverwritesOneSlotAndRunsTheUserCommand(t *testing.T) {
 		t.Fatal(out)
 	}
 	slot := sb.read("hook-status.json")
-	if len(nonEmptyLines(slot)) != 1 || !strings.HasPrefix(slot, `{"hook_event_name":"StatusLine","cost":{"b":2}}`) || len(sb.spool()) != 0 || len(sb.calls()) != 0 {
+	if len(nonEmptyLines(slot)) != 1 || !strings.HasPrefix(slot, `{"hook_event_name":"StatusLine","status_line":"USERLINE","cost":{"b":2}}`) || len(sb.spool()) != 0 || len(sb.calls()) != 0 {
 		t.Fatal(slot, sb.spool(), sb.calls())
 	}
 }

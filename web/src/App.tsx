@@ -1,7 +1,7 @@
 import { AgmDeleteConfirm } from './components/AgmDeleteConfirm'
 import { SidebarMenuButton } from './components/SidebarMenuButton'
 import { ResetCreditOffer } from './components/ResetCreditOffer'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { MOCK_MODE } from './api'
 import { useDialogFocus } from './hooks/useDialogFocus'
 import { useViewportPin } from './hooks/useViewportPin'
@@ -34,6 +34,7 @@ import { Sidebar } from './components/Sidebar'
 import { TurboGlobal } from './components/TurboMarks'
 import { VoiceCallBarSlot } from './components/VoiceCallBarSlot'
 import { VoiceCallOverlay } from './components/VoiceCallOverlay'
+import { MeetingOverlay } from './meeting/MeetingOverlay'
 import { screenTitle, useDrawerRoute } from './store/routeSync'
 import { useStore } from './store/store'
 import { useBlockedPrefetch } from './hooks/useBlockedPrefetch'
@@ -229,35 +230,41 @@ function ConnBanner({ setupShown }: { setupShown: boolean }) {
   if (connected && !everConnected) setEverConnected(true)
   const socket = useStore((s) => s.socket)
   const stateStale = useStore((s) => s.stateStale)
+  const hasMessagesStale = useStore((s) => Object.keys(s.messagesStale).length > 0)
+  const anyStale = stateStale || hasMessagesStale
   const refreshState = useStore((s) => s.refreshState)
+  const retryStaleMessages = useStore((s) => s.retryStaleMessages)
   const herdrDown = socket === 'open' && !connected
-  const shouldRetry = herdrDown || stateStale
+  const shouldRetry = herdrDown || anyStale
+  const retryNow = useCallback(() => {
+    if (herdrDown || stateStale) void refreshState()
+    if (hasMessagesStale) void retryStaleMessages()
+  }, [herdrDown, stateStale, hasMessagesStale, refreshState, retryStaleMessages])
   useEffect(() => {
     if (!shouldRetry) return
-    const tick = () => void refreshState()
-    const id = setInterval(tick, 3_000)
-    window.addEventListener('focus', tick)
+    const id = setInterval(retryNow, 3_000)
+    window.addEventListener('focus', retryNow)
     return () => {
       clearInterval(id)
-      window.removeEventListener('focus', tick)
+      window.removeEventListener('focus', retryNow)
     }
-  }, [refreshState, shouldRetry])
-  if (socket === 'open' && connected && !stateStale) return null
-  if (herdrDown && !stateStale && herdrDropBannerHidden({ platform, state: herdr, everConnected, projectCount })) return null
+  }, [retryNow, shouldRetry])
+  if (socket === 'open' && connected && !anyStale) return null
+  if (herdrDown && !anyStale && herdrDropBannerHidden({ platform, state: herdr, everConnected, projectCount })) return null
   const label =
     socket !== 'open'
       ? socket === 'connecting'
         ? t('正在重新連線 daemon…')
         : t('與 daemon 的連線中斷，正在重試…')
-      : stateStale
+      : anyStale
         ? t('狀態同步失敗，正在重試…')
       : t('daemon 與 herdr 連線中斷，暫時無法送出訊息')
   return (
     <div className="conn-banner" role="status">
       <span className={`conn-dot ${socket === 'open' && !connected ? 'closed' : socket}`} />
       <span>{label}</span>
-      {setupShown && herdrDown && !stateStale ? null : (
-        <button type="button" className="btn conn-retry" onClick={() => void refreshState()}>
+      {setupShown && herdrDown && !anyStale ? null : (
+        <button type="button" className="btn conn-retry" onClick={retryNow}>
           {t('立即重試')}
         </button>
       )}
@@ -422,6 +429,7 @@ export default function App() {
       <AgmDeleteConfirm />
       <ResetCreditOffer />
       <VoiceCallOverlay />
+      <MeetingOverlay />
     </div>
   )
 }

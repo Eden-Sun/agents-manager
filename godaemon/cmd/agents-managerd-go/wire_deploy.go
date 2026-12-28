@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	apideploy "github.com/Eden-Sun/agents-manager/godaemon/internal/api/deploy"
@@ -46,8 +47,9 @@ func wireDeploy(c *core) error {
 	w.now.Safety = func(ctx context.Context) (map[string]any, error) {
 		return c.sup.w.Maint.Safety(ctx, nil, nil, nil)
 	}
-	c.loops = append(c.loops, loop{name: deploywait.LoopName, run: func(ctx context.Context) {
-		c.phone.StartAt(time.Now())
+	var startPhone sync.Once
+	c.loops = append(c.loops, loop{name: deploywait.LoopName, restartable: true, run: func(ctx context.Context) {
+		startPhone.Do(func() { c.phone.StartAt(time.Now()) })
 		w.wait.RunTicker(ctx)
 	}})
 	c.recover = append(c.recover, step{order: orderDeployWait, name: deploywait.StartupStep, run: w.wait.Startup})

@@ -481,6 +481,7 @@ export interface PromptCacheInfo {
   expires_at: number | null
   ttl_secs: number | null
   recache_tokens_if_cold: number | null
+  cold_five_hour_pct?: number | null
   caching_observed: boolean | null
   source: 'statusline' | 'rollout_estimate' | null
   hit_ratio: number | null
@@ -965,6 +966,13 @@ export interface QuotaResetCredit {
   expires_at: string | null
 }
 
+export interface QuotaWeekRatio {
+  value: number
+  low: number
+  high: number
+  at: string
+}
+
 export interface KindQuota {
   five_hour: QuotaWindow | null
   seven_day: QuotaWindow | null
@@ -972,6 +980,8 @@ export interface KindQuota {
   argon_weekly?: QuotaWindow | null
   claude_gpt_five_hour?: QuotaWindow | null
   claude_gpt_weekly?: QuotaWindow | null
+  week_ratio?: QuotaWeekRatio | null
+  claude_gpt_week_ratio?: QuotaWeekRatio | null
   reset_credits: QuotaResetCredits | null
   limit_hit: QuotaLimitHit | null
   plan: string | null

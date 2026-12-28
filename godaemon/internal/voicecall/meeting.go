@@ -1,0 +1,116 @@
+package voicecall
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
+)
+
+const (
+	NoticeReady = "ready"
+
+	WhoUser   = "user"
+	WhoClaude = "claude"
+
+	introLead = 400 * time.Millisecond
+)
+
+type MeetingCall struct {
+	Name  string
+	Style string
+	Intro func() [][]byte
+}
+
+type Said struct {
+	Who   string
+	Text  string
+	Intro bool
+	At    time.Time
+}
+
+type Introducer interface {
+	Introduced(callID, name, style string, from, to time.Time)
+}
+
+type MeetingReservation struct {
+	svc      *Service
+	admitted bool
+}
+
+func (s *Service) ReserveMeeting() (*MeetingReservation, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped || s.current != nil || s.meeting != nil {
+		return nil, false
+	}
+	s.meeting = &MeetingReservation{svc: s}
+	return s.meeting, true
+}
+
+func (r *MeetingReservation) Start(ctx context.Context, botID string, m MeetingCall) (*Call, *Link, *Refusal) {
+	return r.svc.start(ctx, botID, r, &m)
+}
+
+func (r *MeetingReservation) Release() {
+	s := r.svc
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.meeting == r {
+		s.meeting = nil
+	}
+}
+
+func (c *Call) Listen(on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deaf = !on
+	if c.deaf {
+		c.mic.clear()
+	}
+}
+
+func (c *Call) introduce(ctx context.Context, dev Device) (ending, bool) {
+	var frames [][]byte
+	if c.meeting.Intro != nil {
+		frames = c.meeting.Intro()
+	}
+	if len(frames) > 0 {
+		if end, stop := c.pause(ctx, dev, introLead); stop {
+			return end, true
+		}
+		from := time.Now()
+		c.mu.Lock()
+		c.intro, c.introUntil = slices.Clone(frames), from.Add(time.Duration(len(frames))*frameTime+introline.Late)
+		c.mu.Unlock()
+		for playing := true; playing; {
+			if end, stop := c.pause(ctx, dev, frameTime); stop {
+				return end, true
+			}
+			c.mu.Lock()
+			playing = len(c.intro) > 0
+			c.mu.Unlock()
+		}
+		now := time.Now()
+		c.mu.Lock()
+		c.introUntil = now.Add(introline.Late)
+		c.mu.Unlock()
+		if t, ok := c.s.Talk.(Introducer); ok {
+			t.Introduced(c.ID, c.meeting.Name, c.meeting.Style, from, now)
+		}
+	}
+	c.trace.mark(stepIntroduced)
+	return ending{}, false
+}
+
+func (c *Call) introFrame() ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.intro) == 0 {
+		return nil, false
+	}
+	f := c.intro[0]
+	c.intro = c.intro[1:]
+	return f, true
+}

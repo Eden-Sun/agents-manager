@@ -26,6 +26,7 @@ type fullDoc struct {
 	Turbo              *TurboCfg              `toml:"turbo"`
 	CodexHistory       *CodexHistoryCfg       `toml:"codex_history"`
 	Agy                *AgyCfg                `toml:"agy"`
+	Meeting            *MeetingCfg            `toml:"meeting"`
 	Ledger             *LedgerCfg             `toml:"ledger"`
 	Share              *ShareCfg              `toml:"share"`
 	HostBaseline       *hostBaselineDoc       `toml:"host_baseline"`
@@ -79,7 +80,6 @@ type openAIAPIDoc struct {
 	ConsoleOrgID                  *string          `toml:"console_org_id"`
 	APIBot                        *OpenAIAPIBotCfg `toml:"api_bot"`
 	VoiceInput                    *VoiceInputCfg   `toml:"voice_input"`
-	VoiceOutput                   *VoiceOutputCfg  `toml:"voice_output"`
 }
 
 type fullAgentsDoc struct {
@@ -111,7 +111,7 @@ func fullText(c Config, seen []byte) (string, error) {
 		Panes: c.Panes, Build: c.Build, ReleaseTriage: o.Triage, Judge: o.Judge,
 		ChangelogTranslate: o.Changelog, ClaudeAPI: o.ClaudeAPI, OpenAIAPI: o.OpenAIAPI, GeminiAPI: o.GeminiAPI, MuseAPI: o.MuseAPI,
 		Codex: o.Codex, Claude: o.Claude, Turbo: o.Turbo,
-		CodexHistory: unlessDefault(c.CodexHistory, d.CodexHistory), Agy: unlessDefault(c.Agy, d.Agy),
+		CodexHistory: unlessDefault(c.CodexHistory, d.CodexHistory), Agy: unlessDefault(c.Agy, d.Agy), Meeting: unlessDefault(c.Meeting, d.Meeting),
 		Ledger: unlessDefault(c.Ledger, d.Ledger), Share: unlessDefault(c.Share, d.Share),
 		Updates: o.Updates, Preview: unlessDefault(c.Preview, d.Preview),
 	}
@@ -152,7 +152,7 @@ func openAIAPIDocOf(c, d OpenAICfg) *openAIAPIDoc {
 	}
 	return &openAIAPIDoc{a.Enabled, a.KeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt, a.ConsoleBalanceEnabled,
 		a.ConsoleBalanceIntervalMinutes, a.ConsoleStateFile, a.ConsoleOrgID,
-		unlessDefault(a.APIBot, d.APIBot), unlessDefault(a.VoiceInput, d.VoiceInput), unlessDefault(a.VoiceOutput, d.VoiceOutput)}
+		unlessDefault(a.APIBot, d.APIBot), unlessDefault(a.VoiceInput, d.VoiceInput)}
 }
 
 func geminiAPIDocOf(c, d GeminiCfg) *geminiAPIDoc {

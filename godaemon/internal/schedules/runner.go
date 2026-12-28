@@ -558,6 +558,15 @@ func (r *Runner) enqueueNow(ctx context.Context, occID string, wait bool) (bool,
 			res.changed, err = SetWaitingReason(ctx, q, occID, &reason, now)
 			return err
 		}
+		if sched.FromBase == 1 {
+			snap, err := GetSnapshot(ctx, q, occ.BotID)
+			if err != nil {
+				return err
+			}
+			if run == nil || !matchesFork(occ.RunnerJSON, run.ID, snap) {
+				return nil
+			}
+		}
 		if run != nil && run.State == "stopping" {
 			return wait("stopping")
 		}

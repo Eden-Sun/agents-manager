@@ -139,8 +139,8 @@ func wireLifecyclePoll(c *core) error {
 	})
 	c.wireSpoolFoldStuck(w.spool)
 	c.loops = append(c.loops,
-		loop{name: "stuck-turn-sweeper", run: w.stuck.SweepLoop},
-		loop{name: "hook-spool-scanner", run: w.spool.RunScanner},
+		loop{name: "stuck-turn-sweeper", restartable: true, run: w.stuck.SweepLoop},
+		loop{name: "hook-spool-scanner", restartable: true, run: w.spool.RunScanner},
 	)
 	c.assignPollRunPeers()
 	c.assignPollObservePeers()

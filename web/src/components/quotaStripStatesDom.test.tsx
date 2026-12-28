@@ -100,7 +100,8 @@ test('item2: 有 bucket 撞限只擋自己那列，時間用 until；另一列�
   assert.equal(rowByLabel(cell, '5h')?.querySelector('.q-usedup'), null, '5h 列不受影響')
   assert.equal(rowByLabel(cell, '5h')?.querySelector('.q-num')?.textContent, '37%')
   const popRow = await openMenu(cell)
-  assert.match(popLine(popRow, '7d')?.querySelector('.quota-blocked-note')?.textContent ?? '', /5 小時/, '面板 7d 標記時間來自 until')
+  assert.equal(popLine(popRow, '7d')?.querySelector('.quota-bar-pct')?.textContent?.trim(), '0', '面板 7d 被點名撞限顯示 0%（規則：hitZeroWindow）')
+  assert.equal(popLine(popRow, '7d')?.querySelectorAll('.quota-blocked-note').length, 0, '面板 7d 不再多一行用完標記')
   assert.equal(popLine(popRow, '5h')?.querySelector('.quota-blocked-note'), null, '面板 5h 列沒有標記')
 })
 

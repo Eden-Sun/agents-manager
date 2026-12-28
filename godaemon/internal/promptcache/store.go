@@ -11,6 +11,7 @@ import (
 const (
 	RemoteEvery         = 20 * time.Second
 	RemoteBackwardBytes = 8 * 1024 * 1024
+	contextFreshFor     = 5 * time.Minute
 )
 
 type RemoteRead func(ctx context.Context, offset *uint64, capBytes uint64) (ports.RemoteRollout, bool)
@@ -26,6 +27,7 @@ type SyncTotals struct {
 
 type entry struct {
 	sessionID       string
+	resumed         bool
 	path            string
 	hasPath         bool
 	offset          uint64
@@ -36,6 +38,11 @@ type entry struct {
 	remoteWideTried bool
 	limits          *RateLimits
 	limitsTaken     time.Time
+	readAt          ports.MonoTime
+	hasReadAt       bool
+	calls           callTracker
+	cold            []ColdCall
+	rate            *ColdRate
 }
 
 type Store struct {
@@ -90,7 +97,7 @@ func (s *Store) usage(runID string) (CodexUsage, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entries[runID]
-	if e == nil || e.usage == nil {
+	if e == nil || e.usage == nil || e.resumed {
 		return CodexUsage{}, false
 	}
 	return *e.usage, true
@@ -102,6 +109,16 @@ func (s *Store) CodexContextPct(runID string) (float64, bool) {
 		return 0, false
 	}
 	return float64(u.Input) / float64(u.Window) * 100, true
+}
+
+func (s *Store) CodexContextTokens(runID string) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.entries[runID]
+	if e == nil || e.resumed || e.usage == nil || e.usage.Input <= 0 || !e.hasReadAt || s.clock.Since(e.readAt) > contextFreshFor {
+		return 0, false
+	}
+	return e.usage.Input, true
 }
 
 func applyReadingLocked(e *entry, u CodexUsage, t *CodexTotalUsage, found bool) (bool, *SyncTotals) {
@@ -159,7 +176,9 @@ func (s *Store) RefreshLocal(ctx context.Context, files ports.LocalFS, runID, se
 	}
 	e.path, e.hasPath = path, true
 	e.offset = newOffset
+	e.readAt, e.hasReadAt = s.clock.MonoNow(), true
 	noteRateLimitsLocked(e, text)
+	e.cold = append(e.cold, e.calls.feed(text)...)
 	return applyReadingLocked(e, u, t, found)
 }
 
@@ -202,7 +221,9 @@ func (s *Store) RefreshRemote(ctx context.Context, runID, sessionID string, read
 		return false, nil
 	}
 	e.offset = now.Next
+	e.readAt, e.hasReadAt = s.clock.MonoNow(), true
 	noteRateLimitsLocked(e, now.Text)
+	e.cold = append(e.cold, e.calls.feed(now.Text)...)
 	return applyReadingLocked(e, u, t, found)
 }
 

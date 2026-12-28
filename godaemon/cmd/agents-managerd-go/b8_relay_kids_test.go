@@ -10,7 +10,7 @@ import (
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 )
 
-const b8KidsHeader = "agents-manager: 你底下的子 agent 的 prompt cache（claude 約 60 分；codex 不會冷）——派工先用 cache 還熱的閒置 child：\n"
+const b8KidsHeader = "agents-manager: 你底下的子 agent 的 prompt cache（claude、codex 約 60 分）——派工先用 cache 還熱的閒置 child：\n"
 
 func (e *b1Env) kids(botID, token string) *httptest.ResponseRecorder {
 	e.t.Helper()

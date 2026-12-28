@@ -440,17 +440,21 @@ func TestAWarmCacheOutranksACheaperModel(t *testing.T) {
 	w.exec("UPDATE bots SET model='claude-haiku-5-5' WHERE id='cheap'")
 	w.bot("codex", "executor", "kind='codex'")
 	w.run("codex", "idle")
+	w.bot("codex-cold", "executor", "kind='codex'")
+	w.run("codex-cold", "idle")
 	w.bot("grok", "executor", "kind='grok'")
 	w.run("grok", "idle")
 	turn("edge", ago(60*time.Minute+59*time.Second))
 	turn("cold", ago(61*time.Minute))
 	turn("warm", ago(time.Minute))
 	turn("grok", ago(time.Minute))
+	turn("codex", ago(time.Minute))
+	turn("codex-cold", ago(61*time.Minute))
 	out := w.ok("user", "p1/peers?for=x")
-	if got := ids(rowsOf(out, "candidates")); got != "edge warm codex cheap cold grok" {
+	if got := ids(rowsOf(out, "candidates")); got != "edge warm codex cheap cold codex-cold grok" {
 		t.Fatal(got)
 	}
-	for id, want := range map[string]float64{"edge": 110, "warm": 110, "codex": 110, "cold": 100, "cheap": 100, "grok": 100} {
+	for id, want := range map[string]float64{"edge": 110, "warm": 110, "codex": 110, "codex-cold": 100, "cold": 100, "cheap": 100, "grok": 100} {
 		if c := w.pick(out, "candidates", id); c["score"] != want || strings.HasSuffix(reasons(c), "cache 熱") != (want == 110) {
 			t.Errorf("%s: %v", id, c)
 		}

@@ -86,3 +86,34 @@ func TestAStatuslineWithoutFableTextLeavesTheStoredFableAlone(t *testing.T) {
 	e.s.Set(LocalHost, "claude:cc1", *QuotaFromStatusline(jsonValue(t, `{"status_line":"a | 7d left 79%","rate_limits":{"seven_day":{"used_percentage":21}}}`), sp("cc1")))
 	equal(t, e.get(t, QuotaKey(LocalHost, "claude:cc1")).Fable.UsedPct, 66.0, "fable")
 }
+
+func TestAReadingWhoseFableTextIsStillComingDoesNotAgeTheStoredFable(t *testing.T) {
+	now := clock()
+	real := clock
+	t.Cleanup(func() { clock = real })
+	at := func(d time.Duration) { clock = func() time.Time { return now.Add(d) } }
+	e := newTestEnv(t)
+	set := func(d time.Duration, payload string) Quota {
+		at(d)
+		q := QuotaFromStatusline(jsonValue(t, payload), sp("cc1"))
+		q.UpdatedAt = FormatTime(now.Add(d))
+		e.s.Set("box", "claude:cc1", *q)
+		return e.get(t, QuotaKey("box", "claude:cc1"))
+	}
+	aged := func(q Quota) bool { return *q.Fable.ObservedAt < q.UpdatedAt }
+	text := `{"status_line":"F5 left 40%","rate_limits":{"seven_day":{"used_percentage":21}}}`
+	pending := `{"status_line_pending":true,"rate_limits":{"seven_day":{"used_percentage":22}}}`
+	none := `{"rate_limits":{"seven_day":{"used_percentage":23}}}`
+
+	check(t, !aged(set(0, text)), "the text brings both")
+	held := set(10*time.Minute, pending)
+	check(t, !aged(held), "a pending reading is held even after a long idle time")
+	equal(t, held.SevenDay.UsedPct, 22.0, "7d is taken at once")
+	equal(t, *held.SevenDay.ObservedAt, FormatTime(now.Add(10*time.Minute)), "7d carries its own time")
+	check(t, !aged(set(10*time.Minute+30*time.Second, pending)), "a second one within the grace")
+	check(t, aged(set(10*time.Minute+50*time.Second, pending)), "the text never came")
+	check(t, aged(set(10*time.Minute+51*time.Second, pending)), "a Fable already behind is not hidden")
+	check(t, !aged(set(11*time.Minute, text)), "the text clears it")
+	check(t, !aged(set(20*time.Minute, pending)), "and a new grace starts")
+	check(t, aged(set(20*time.Minute+time.Second, none)), "a finished line without Fable is not held")
+}

@@ -22,6 +22,7 @@ INSERT INTO messages (id, conversation_id, role, content, source, created_at) VA
   ('m2', 'cmid', 'user', 'needle', 'web', 't'),
   ('zz-first', 'c', 'user', 'tiehit 先寫的', 'web', '2026-01-02T00:00:00.000Z'),
   ('aa-second', 'c', 'user', 'tiehit 後寫的', 'web', '2026-01-02T00:00:00.000Z'),
+  ('call:c1', 'c', 'system', '{"type":"voice_call","lines":[{"text":"spokenonly"}]}', 'system', 't'),
   ('pct', 'c', 'user', '100% done', 'web', 't'), ('plain100', 'c', 'user', '1000 done', 'web', 't');
 `
 
@@ -128,8 +129,15 @@ func TestAHitAfterACharThatGrowsWhenLowercasedStaysInBounds(t *testing.T) {
 	}
 }
 
-func TestSearchSQLIsRustsWordForWord(t *testing.T) {
-	if searchMessagesSQL != "SELECT c.bot_id, b.deleted_at IS NOT NULL AS bot_deleted, COUNT(*) AS hits,\n                  (SELECT m2.content FROM messages m2\n                     JOIN conversations c2 ON c2.id = m2.conversation_id\n                    WHERE c2.bot_id = c.bot_id AND m2.content LIKE ?1 ESCAPE '\\'\n                    ORDER BY m2.created_at DESC, m2.rowid DESC LIMIT 1) AS newest\n             FROM messages m\n             JOIN conversations c ON c.id = m.conversation_id\n             JOIN bots b ON b.id = c.bot_id\n            WHERE m.content LIKE ?1 ESCAPE '\\'\n            GROUP BY c.bot_id\n            ORDER BY bot_deleted ASC, hits DESC, c.bot_id\n            LIMIT ?2" {
+func TestSearchSQLIsPinned(t *testing.T) {
+	if searchMessagesSQL != "SELECT c.bot_id, b.deleted_at IS NOT NULL AS bot_deleted, COUNT(*) AS hits,\n                  (SELECT m2.content FROM messages m2\n                     JOIN conversations c2 ON c2.id = m2.conversation_id\n                    WHERE c2.bot_id = c.bot_id AND m2.content LIKE ?1 ESCAPE '\\' AND m2.id NOT LIKE 'call:%'\n                    ORDER BY m2.created_at DESC, m2.rowid DESC LIMIT 1) AS newest\n             FROM messages m\n             JOIN conversations c ON c.id = m.conversation_id\n             JOIN bots b ON b.id = c.bot_id\n            WHERE m.content LIKE ?1 ESCAPE '\\' AND m.id NOT LIKE 'call:%'\n            GROUP BY c.bot_id\n            ORDER BY bot_deleted ASC, hits DESC, c.bot_id\n            LIMIT ?2" {
 		t.Fatal("searchMessagesSQL drifted")
+	}
+}
+
+func TestTalkOfAVoiceCallIsNotASearchHit(t *testing.T) {
+	e := newEnvWith(t, searchSeed)
+	if got := e.search(t, "q=spokenonly&limit=10"); len(got.Bots) != 0 {
+		t.Fatalf("%+v", got)
 	}
 }

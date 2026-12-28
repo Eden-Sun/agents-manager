@@ -91,6 +91,7 @@ import { ExpertExecutorSection } from './ExpertExecutorSection'
 import { ExpertBadge, UnsetRoleBadge, ExpertDisabledMark, ExpertDeputyTag, ExpertRolePendingDot, ExpertRoleTag, ExpertSectionHeader } from './ExpertBadge'
 import { canReorderInExpertMode, groupExpertSections, shouldShowPendingRoleDot } from '../lib/expertSections'
 import { quotaIdentity, runningFast, runtimeIdentity, runtimeSettingsKnown } from '../lib/runtimeDrift'
+import { leftText } from '../lib/quotaLeft'
 import { syncKidsScroll, wheelKidsScroll } from '../lib/kidsScroll'
 import { createHitSearch } from '../lib/hitSearch'
 import { useWheelRef } from '../hooks/useWheelRef'
@@ -465,16 +466,16 @@ function BotRowImpl({
           {quotaWarning ? (
             <span
               className="bot-quota-chip crit"
-              title={t('{kind}{who} {window} 額度剩 {pct}%，快用完了', { kind: KIND_LABEL[bot.kind], who: quotaWho ? t(' · {who}', { who: quotaWho }) : '', window: quotaWarning.window, pct: quotaWarning.pct })}
+              title={t('{kind}{who} {window} 額度剩 {pct}%，快用完了', { kind: KIND_LABEL[bot.kind], who: quotaWho ? t(' · {who}', { who: quotaWho }) : '', window: quotaWarning.window, pct: leftText(quotaWarning.pct) })}
             >
-              ⚠ {quotaWarning.pct}%
+              ⚠ {leftText(quotaWarning.pct)}%
             </span>
           ) : quotaLevel ? (
             <span
               className={`bot-quota-chip ${quotaLevel.level}`}
-              title={t('{kind}{who} {window} 額度剩 {pct}%', { kind: KIND_LABEL[bot.kind], who: quotaWho ? t(' · {who}', { who: quotaWho }) : '', window: quotaLevel.window, pct: quotaLevel.pct })}
+              title={t('{kind}{who} {window} 額度剩 {pct}%', { kind: KIND_LABEL[bot.kind], who: quotaWho ? t(' · {who}', { who: quotaWho }) : '', window: quotaLevel.window, pct: leftText(quotaLevel.pct) })}
             >
-              {quotaLevel.window} {quotaLevel.pct}%
+              {quotaLevel.window} {leftText(quotaLevel.pct)}%
             </span>
           ) : null}
         </span>
@@ -1357,10 +1358,14 @@ export function Sidebar() {
               <DeployWaitChip />
             </span>
             <PaneBadge />
-            <BuildSlotsChip />
-            <TabsBadge />
-            <ThemeToggle />
-            <ConnBadge socket={socket} connected={connected} />
+            <span className="head-rest">
+              <BuildSlotsChip />
+              <span className="head-tail">
+                <TabsBadge />
+                <ThemeToggle />
+                <ConnBadge socket={socket} connected={connected} />
+              </span>
+            </span>
           </div>
         </div>
         <HeadMemBadges />

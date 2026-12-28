@@ -168,6 +168,7 @@ check_no "沒起來時不說已回滾" "rolled back pid" "$SWAP_LOG"
 check_eq "回復失敗紀錄 outcome=rollback_failed" "rollback_failed" "$(last_attempt .outcome)"
 check_eq "回復失敗紀錄保留觸發回滾的原因" "supervisor status 不健康或未知（stopped）" "$(last_attempt .reason)"
 check "回復失敗紀錄寫下回復為何失敗" "回滾後 daemon 沒有在服務" <(last_attempt .detail)
+check_file "failed old start arms recovery" yes "$AGM_DIR/daemon-swap.recovery"
 check_eq "舊 binary 確實被起過" "old-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
 teardown
 
@@ -223,6 +224,7 @@ check_eq "另存失敗停手 rc=11" "11" "$rc"
 check_eq "停手時 DB 還在原位（新版寫的內容沒被搬走）" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
 check_eq "停手時 binary 還是新版的（沒換回舊的）" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
 check "log 講明另存失敗停手" "無法把升版後的 DB 另存保留，已停手" "$SWAP_LOG"
+check_file "failed DB preservation never arms recovery" no "$AGM_DIR/daemon-swap.recovery"
 check_eq "last-attempt 是 rollback_failed" "rollback_failed" "$(last_attempt .outcome)"
 teardown
 unset STUB_MUTATE_DB

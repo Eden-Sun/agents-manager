@@ -375,7 +375,7 @@ func evidence(w http.ResponseWriter, r *http.Request) {
                   m.relay_from, m.relay_unverified != 0, m.content, m.source, m.incomplete != 0, m.rewound_at, m.created_at
            FROM messages m JOIN conversations c ON c.id = m.conversation_id
            JOIN bots b ON b.id = c.bot_id JOIN projects p ON p.id = b.project_id
-           WHERE m.content LIKE ? ESCAPE '\'
+           WHERE m.content LIKE ? ESCAPE '\' AND m.id NOT LIKE 'call:%'
              AND (? IS NULL OR b.id = ?) AND (? IS NULL OR p.id = ?)
              AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?))
            ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,

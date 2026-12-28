@@ -70,9 +70,14 @@ if body_file:
     headers["Content-Type"] = "application/json"
 elif method == "POST":
     data = b""
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
 try:
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with opener.open(req, timeout=20) as r:
         code, payload = r.status, r.read()
 except urllib.error.HTTPError as e:
     code, payload = e.code, e.read()

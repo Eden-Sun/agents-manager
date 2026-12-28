@@ -26,9 +26,9 @@ func TestRoleTextsPinned(t *testing.T) {
 
 func TestRemoteScriptsPinned(t *testing.T) {
 	t.Parallel()
-	pinText(t, "stage_plain", remoteStageScript("/o ld/'p", "/n$ew", "-k`ey", "n\"a.jsonl", nil), "ab6de899f788f26f0d0d1677a23f570d72ed5609e502404867810d714a553eb0")
+	pinText(t, "stage_plain", remoteStageScript("/o ld/'p", "/n$ew", "-k`ey", "n\"a.jsonl", nil), "7331802bbee3c56a2fd1d610602c3601b8fb06dde007d2064f017fb11823d731")
 	stem := "a'b $(x)"
-	pinText(t, "stage_quoted", remoteStageScript("/o ld/'p", "/n$ew", "-k`ey", "n\"a.jsonl", &stem), "c7e365638478af9c38c40730e0f7e948e277841ced3d173af5cd9970df452e3d")
+	pinText(t, "stage_quoted", remoteStageScript("/o ld/'p", "/n$ew", "-k`ey", "n\"a.jsonl", &stem), "249ac957fee59269bba3132ec14d71206691ff74532d251480a730afea839b2a")
 	pinText(t, "companion", remoteCompanionScript(stem), "99bc3282e3523d212f52a6252e2f9a05efa6ccda405d91e5f172e43ad23fda96")
 }
 

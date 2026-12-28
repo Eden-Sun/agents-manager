@@ -460,6 +460,7 @@ export default {
   '{bot} 正在忙，現在重啟會打斷這一回合。重啟後換成設定的值：{changes}。': '{bot} is busy; restarting now will interrupt this turn. After the restart the configured values take effect: {changes}.',
   '更新 {commit} 已等 {mins} 分鐘，點開處理': 'Update {commit} has waited {mins} min; click to decide',
   '⏳ 部署等 {mins} 分': '⏳ Deploy waiting {mins} min',
+  '⏳ {mins} 分': '⏳ {mins} min',
   '等著更新': 'Update waiting',
   '開啟側邊欄': 'Open sidebar',
   '開啟側邊欄，有新版本可更新': 'Open sidebar, new version available',

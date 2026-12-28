@@ -209,15 +209,17 @@ func QuotaFromStatusline(payload any, account *string) *Quota {
 			}
 		}
 	}
+	pending, _ := field(payload, "status_line_pending").(bool)
 	return &Quota{
-		FiveHour:  five,
-		SevenDay:  seven,
-		Fable:     fable,
-		fableText: fromText,
-		UpdatedAt: NowString(),
-		Source:    "statusline",
-		Account:   account,
-		Host:      LocalHost,
+		FiveHour:     five,
+		SevenDay:     seven,
+		Fable:        fable,
+		fableText:    fromText,
+		fablePending: pending && fable == nil,
+		UpdatedAt:    NowString(),
+		Source:       "statusline",
+		Account:      account,
+		Host:         LocalHost,
 	}
 }
 

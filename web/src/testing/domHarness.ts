@@ -4,6 +4,8 @@ import { resetClaudeApiBalanceForTest } from '../hooks/useClaudeApiBalance'
 import { resetOpenAiApiBalanceForTest } from '../hooks/useOpenAiApiBalance'
 import { resetGeminiApiBalanceForTest } from '../hooks/useGeminiApiBalance'
 import { resetMuseApiSettingsForTest } from '../lib/museChip'
+import { resetBlockedPrefetch } from '../lib/blockedPrefetch'
+import { resetPreloads } from '../lib/draftPreload'
 import { currentTestScope, endCurrentTest, endedTestScope } from './testScope'
 import type { TestScope } from './testScope'
 import type { ReactElement } from 'react'
@@ -183,6 +185,8 @@ export async function setupDom(): Promise<void> {
     resetOpenAiApiBalanceForTest()
     resetGeminiApiBalanceForTest()
     resetMuseApiSettingsForTest()
+    resetBlockedPrefetch()
+    resetPreloads()
     try {
       registerDom()
     } catch (error) {
@@ -360,6 +364,8 @@ export async function teardownDom(): Promise<void> {
   let hasCleanupError = false
   try {
     await unmountAll()
+    resetBlockedPrefetch()
+    resetPreloads()
     await drainDomTimers()
   } catch (error) {
     cleanupError = error

@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaratio"
 )
 
 type Fence struct {
@@ -29,6 +32,7 @@ type Store struct {
 	clearedAt  map[string]time.Time
 	grokClears map[string]*GrokPctClear
 	flushed    map[string]time.Time
+	fableHeld  map[string]time.Time
 	dataDir    string
 	ids        Identities
 	hosts      Hosts
@@ -36,6 +40,9 @@ type Store struct {
 	emit       Emit
 	writes     *keyedLocks
 	rules      claudeRules
+	sampled    map[sampleKey][]quotaratio.Sample
+	ratios     map[sampleKey]WeekRatio
+	cold       map[coldKey][]ColdSample
 }
 
 func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emit) *Store {
@@ -45,12 +52,16 @@ func NewStore(dataDir string, ids Identities, hosts Hosts, cache Cache, emit Emi
 		clearedAt:  map[string]time.Time{},
 		grokClears: map[string]*GrokPctClear{},
 		flushed:    map[string]time.Time{},
+		fableHeld:  map[string]time.Time{},
 		dataDir:    dataDir,
 		ids:        ids,
 		hosts:      hosts,
 		cache:      cache,
 		emit:       emit,
 		writes:     newKeyedLocks(),
+		sampled:    map[sampleKey][]quotaratio.Sample{},
+		ratios:     map[sampleKey]WeekRatio{},
+		cold:       map[coldKey][]ColdSample{},
 	}
 }
 
@@ -96,6 +107,7 @@ func (s *Store) persist(key string, q Quota) {
 	if err := s.cache.Save(context.Background(), key, string(raw), q.UpdatedAt); err != nil {
 		slog.Warn("cannot persist quota cache", "key", key, "error", err)
 	}
+	s.saveSamples(key, q)
 }
 
 func (s *Store) persistForce(key string, q Quota) {
@@ -127,7 +139,7 @@ func (s *Store) emitQuota(host, key string, q Quota, stale bool) {
 	if s.emit == nil {
 		return
 	}
-	value, _ := QuotaValue(q, stale)
+	value, _ := s.valueWithRatio(key, q, stale)
 	s.emit("quota_updated", map[string]any{"kind": key, "host": host, "quota": value})
 }
 
@@ -222,6 +234,8 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 	}
 	fableText := q.fableText
 	q.fableText = false
+	pending := q.fablePending
+	q.fablePending = false
 	if fableText && hasPrev && keepStoredFable(prev.Fable, q.Fable, now) {
 		q.Fable = nil
 	}
@@ -250,6 +264,9 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 		if *w != nil && (*w).ObservedAt == nil {
 			(*w).ObservedAt = strp(stamp)
 		}
+	}
+	if s.holdFableLocked(key, pending, prev, now) {
+		q.UpdatedAt = prev.UpdatedAt
 	}
 	if hasPrev {
 		s.inheritLocked(&q, prev, &fresh, now)
@@ -318,7 +335,18 @@ func sameReading(a, b Quota) bool {
 	return reflect.DeepEqual(a, b)
 }
 
+func clearsLoginExpired(source string) bool {
+	switch source {
+	case "codex-app-server", claudeUsageSource, grokUsageSource, "agy-usage", "muse-usage":
+		return true
+	}
+	return false
+}
+
 func (s *Store) inheritLocked(q *Quota, prev Quota, fresh *Quota, now time.Time) {
+	if q.ErrorReason == nil && prev.ErrorReason != nil && *prev.ErrorReason == ErrorReasonLoginExpired && !clearsLoginExpired(q.Source) {
+		q.ErrorReason = copyStr(prev.ErrorReason)
+	}
 	if q.Fable == nil && !fableDropped(q.Source, prev.Fable, fresh, now) {
 		q.Fable = prev.Fable.Clone()
 	}
@@ -346,7 +374,7 @@ func (s *Store) inheritLocked(q *Quota, prev Quota, fresh *Quota, now time.Time)
 		if !planChanged {
 			if prev.ResetCredits != nil {
 				rc := *prev.ResetCredits
-				rc.Credits = append([]ResetCredit(nil), rc.Credits...)
+				rc.Credits = slices.Clone(rc.Credits)
 				q.ResetCredits = &rc
 			}
 		}
@@ -619,6 +647,7 @@ func (s *Store) restoreLocked(key, host string, hit LimitHit, now time.Time) (Qu
 }
 
 func (s *Store) LoadCache(ctx context.Context) (int, error) {
+	s.loadCold(ctx)
 	rows, err := s.cache.LoadAll(ctx)
 	if err != nil {
 		return 0, err
@@ -693,7 +722,7 @@ func (s *Store) Snapshot(hosts []string) map[string]any {
 		for _, k := range KINDS {
 			key := QuotaKey(h, k)
 			if v, ok := q[key]; ok {
-				val, _ := QuotaValue(v, flag(key, v))
+				val, _ := s.valueWithRatio(key, v, flag(key, v))
 				m[key] = val
 			} else {
 				m[key] = nil
@@ -707,7 +736,7 @@ func (s *Store) Snapshot(hosts []string) map[string]any {
 			orphan = h == LocalHost
 		}
 		if !orphan {
-			val, _ := QuotaValue(v, flag(k, v))
+			val, _ := s.valueWithRatio(k, v, flag(k, v))
 			m[k] = val
 		}
 	}

@@ -77,6 +77,7 @@ type core struct {
 	calls      *voicecall.Service
 	phone      *phoneuse.Tracker
 	callHost   *callHost
+	meetings   *meetings
 	claudeLive *claudelive.Baselines
 	turbo      *turboapply.Applier
 	bgCounts   *lcaux.BackgroundCounts
@@ -685,7 +686,7 @@ func (c *core) start(ctx context.Context) error {
 	}
 	for _, l := range c.loops {
 		if l.restartable {
-			c.state.Background.SpawnRestartable(l.name, l.run)
+			c.state.Background.SpawnRestartableContext(ctx, l.name, l.run)
 		} else {
 			c.state.Background.Go(ctx, l.name, l.run)
 		}

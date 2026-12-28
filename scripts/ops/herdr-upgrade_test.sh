@@ -24,6 +24,11 @@ class H(http.server.BaseHTTPRequestHandler):
             f.write(json.dumps({"method": method, "path": self.path, "body": body,
                 "service_id": self.headers.get("X-AM-Service-Id"), "service_token": self.headers.get("X-AM-Service-Token"),
                 "ui_token": self.headers.get("X-AM-Token"), "bot_id": self.headers.get("X-AM-Bot-Id")}) + "\n")
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/api/supervisor/health")
+            self.end_headers()
+            return
         code = 200 if self.path in ("/api/supervisor/health", "/api/services/herdr-upgrade/notify") else 404
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers()
         self.wfile.write(b'{"ok":true}')
@@ -73,6 +78,8 @@ fresh_creds() {
 }
 
 fresh_creds 700 600
+check_eq "reject redirect" "302" "$(svc_code GET /redirect)"
+check_eq "ignore proxy" "200" "$(no_proxy= NO_PROXY= http_proxy=http://127.0.0.1:1 svc_code GET /api/supervisor/health)"
 check_eq "health 回 200" "200" "$(svc_code GET /api/supervisor/health)"
 last=$(tail -n 1 "$ROOT/requests.log")
 check_eq "帶 service id" "herdr-upgrade" "$(printf '%s' "$last" | python3 -c 'import json,sys; print(json.load(sys.stdin)["service_id"])')"

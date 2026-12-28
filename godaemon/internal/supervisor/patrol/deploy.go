@@ -152,5 +152,5 @@ func (d *Deploy) write(ctx context.Context, path string, body map[string]any) er
 	if err != nil {
 		return err
 	}
-	return d.FS.WriteFileAtomic(ctx, path, raw, 0o644)
+	return d.FS.WriteFileAtomic(ctx, path, raw, 0o600)
 }

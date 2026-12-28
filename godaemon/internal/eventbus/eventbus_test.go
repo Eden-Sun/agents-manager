@@ -319,3 +319,20 @@ func TestBroadcastSlotsAreFreedOnceEveryReceiverIsDone(t *testing.T) {
 	fast.Close()
 	want(0)
 }
+
+func TestMeetingContentIsLiveOnly(t *testing.T) {
+	b := NewBus()
+	sub := b.Subscribe()
+	defer sub.Close()
+	for _, kind := range []string{KindMeeting, KindMeetingCaption, KindMeetingUpcoming} {
+		if err := b.Emit(t.Context(), kind, map[string]string{"text": "private"}); err != nil {
+			t.Fatal(err)
+		}
+		if ev, _, err := sub.Poll(); err != nil || ev.Kind != kind {
+			t.Fatal("live event missing")
+		}
+	}
+	if events, _ := b.Backlog(0); len(events) != 0 {
+		t.Fatal("meeting content retained in replay")
+	}
+}

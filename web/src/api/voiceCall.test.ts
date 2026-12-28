@@ -232,7 +232,7 @@ test('掛斷後連線多留一下，只為了收到「Mac 上的 Claude 還在�
   }
 })
 
-test('micLock：通話取得麥克風會取消語音輸入，且通話中語音輸入與語音對話不能搶麥克風', () => {
+test('micLock：通話取得麥克風會取消語音輸入，且通話中語音輸入不能搶麥克風', () => {
   resetMicLockForTest()
   let inputReleased = false
   assert.equal(acquireMic('input', () => { inputReleased = true }), true)
@@ -243,7 +243,6 @@ test('micLock：通話取得麥克風會取消語音輸入，且通話中語音�
   assert.equal(useMicLock.getState().owner, 'call')
 
   assert.equal(acquireMic('input', () => {}), false)
-  assert.equal(acquireMic('conversation', () => {}), false)
   assert.equal(useMicLock.getState().owner, 'call')
 
   releaseMic('call')

@@ -1,7 +1,12 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { useRef, useState } from 'react'
 import { act, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { SlideToEnd } from './SlideToEnd'
 import { MobileScreenshot } from './MobileScreenshot'
+import { useDismiss } from '../lib/useDismiss'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import type { CropRect, RectBox } from '../lib/mobileScreenshot'
 import { useShelf } from '../store/shelf'
 
@@ -292,4 +297,218 @@ test('saving without touching anything keeps the full picture', async () => {
   })
   await act(async () => {})
   assert.deepEqual(g.__shotCrop, { x: 0, y: 0, w: 1, h: 1 })
+})
+
+test('dismissing the phone screenshot cannot leave an inactive header tab hovered on touch', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
+  const hover = ".tab:not([aria-selected='true']):hover:not(:disabled)"
+  const desktop = css.match(/@media \(hover: hover\)\s*\{\s*:where\(\.main-head > \.tabs\) > [^}]+\}\s*\}/)?.[0]
+  assert.ok(desktop?.includes(hover))
+  assert.ok(desktop?.includes('background: var(--btn-ghost-bg-hover)'))
+  assert.ok(css.includes(hover + ':not(:where(.main-head > .tabs > .tab))'))
+  assert.ok(!css.includes(hover + ','))
+})
+
+test('two-finger tap on an open menu button captures without clicking or closing menu, and closing editor keeps menu open', async () => {
+  mockMedia(true)
+  let menuClicks = 0
+  let captured = 0
+  let menuOpenDuringCapture = false
+
+  function Harness() {
+    const [open, setOpen] = useState(true)
+    const wrap = useRef<HTMLDivElement>(null)
+    useDismiss(open, wrap, () => setOpen(false))
+    return (
+      <>
+        <div ref={wrap} className="test-menu-wrap">
+          {open ? (
+            <div className="head-menu" role="menu">
+              <button
+                type="button"
+                className="head-menu-item"
+                onClick={() => {
+                  menuClicks += 1
+                }}
+              >
+                Action
+              </button>
+            </div>
+          ) : null}
+        </div>
+        <MobileScreenshot
+          capture={async () => {
+            captured += 1
+            menuOpenDuringCapture = document.querySelector('.head-menu') !== null
+            return fakeCanvas()
+          }}
+        />
+      </>
+    )
+  }
+
+  await mount(<Harness />)
+  const item = document.querySelector<HTMLButtonElement>('.head-menu-item')!
+  assert.ok(item)
+
+  await act(async () => {
+    item.dispatchEvent(ptr('pointerdown', 100, 120, 11))
+    item.dispatchEvent(ptr('pointerdown', 180, 120, 12))
+    item.dispatchEvent(ptr('pointerup', 100, 120, 11))
+    item.dispatchEvent(ptr('pointerup', 180, 120, 12))
+    item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    item.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  })
+
+  assert.equal(captured, 1)
+  assert.equal(menuOpenDuringCapture, true)
+  assert.equal(menuClicks, 0)
+  assert.ok(document.querySelector('.mshot-overlay'))
+  assert.ok(document.querySelector('.head-menu'))
+
+  await act(async () => {
+    btnByText('取消').click()
+  })
+  assert.equal(document.querySelector('.mshot-overlay'), null)
+  assert.ok(document.querySelector('.head-menu'), 'menu stays open after closing editor')
+
+  await act(async () => {
+    item.dispatchEvent(ptr('pointerdown', 100, 120, 13))
+    item.dispatchEvent(ptr('pointerup', 100, 120, 13))
+    item.click()
+  })
+  assert.equal(menuClicks, 1, 'ordinary quick tap afterwards still works')
+})
+
+test('two-finger tap on drawer scrim captures with drawer open and leaves drawer open after closing editor', async () => {
+  mockMedia(true)
+  let captured = 0
+  let drawerOpenDuringCapture = false
+
+  function DrawerHarness() {
+    const [open, setOpen] = useState(true)
+    const drawerRef = useRef<HTMLDivElement>(null)
+    useDialogFocus(open, drawerRef)
+    return (
+      <>
+        {open ? (
+          <>
+            <div ref={drawerRef} className="sidebar" role="dialog" aria-modal="true">
+              <button type="button" className="drawer-item">
+                Bot A
+              </button>
+            </div>
+            <button type="button" className="scrim" onClick={() => setOpen(false)}>
+              close
+            </button>
+          </>
+        ) : null}
+        <MobileScreenshot
+          capture={async () => {
+            captured += 1
+            drawerOpenDuringCapture = document.querySelector('.sidebar') !== null
+            return fakeCanvas()
+          }}
+        />
+      </>
+    )
+  }
+
+  await mount(<DrawerHarness />)
+  const scrim = document.querySelector<HTMLButtonElement>('.scrim')!
+
+  await act(async () => {
+    scrim.dispatchEvent(ptr('pointerdown', 320, 200, 21))
+    scrim.dispatchEvent(ptr('pointerdown', 340, 260, 22))
+    scrim.dispatchEvent(ptr('pointerup', 320, 200, 21))
+    scrim.dispatchEvent(ptr('pointerup', 340, 260, 22))
+    scrim.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  })
+
+  assert.equal(captured, 1)
+  assert.equal(drawerOpenDuringCapture, true)
+  assert.ok(document.querySelector('.mshot-overlay'))
+  assert.ok(document.querySelector('.sidebar'))
+
+  await act(async () => {
+    btnByText('取消').click()
+  })
+  assert.equal(document.querySelector('.mshot-overlay'), null)
+  assert.ok(document.querySelector('.sidebar'), 'drawer stays open after closing editor')
+})
+
+test('two-finger tap on slide control cancels sliding and ignores image viewer', async () => {
+  mockMedia(true)
+  let confirmed = 0
+  let captured = 0
+
+  await mount(
+    <>
+      <SlideToEnd className="slide-btn" icon={null} onConfirm={() => { confirmed++ }} />
+      <div className="image-viewer"><img alt="preview" /></div>
+      <MobileScreenshot capture={async () => { captured++; return fakeCanvas() }} />
+    </>,
+  )
+  const img = document.querySelector('.image-viewer img')!
+  await act(async () => {
+    img.dispatchEvent(ptr('pointerdown', 100, 100, 31))
+    img.dispatchEvent(ptr('pointerdown', 200, 100, 32))
+    img.dispatchEvent(ptr('pointerup', 100, 100, 31))
+    img.dispatchEvent(ptr('pointerup', 200, 100, 32))
+  })
+  assert.equal(captured, 0, 'image viewer must not trigger two-finger screenshot')
+
+  const slideBtn = document.querySelector<HTMLButtonElement>('.slide-btn')!
+  await act(async () => {
+    slideBtn.dispatchEvent(ptr('pointerdown', 100, 300, 33))
+  })
+  assert.ok(document.querySelector('[data-mode=drag]'))
+  await act(async () => {
+    slideBtn.dispatchEvent(ptr('pointerdown', 160, 300, 34))
+    slideBtn.dispatchEvent(ptr('pointerup', 100, 300, 33))
+    slideBtn.dispatchEvent(ptr('pointerup', 160, 300, 34))
+  })
+  assert.equal(captured, 1)
+  assert.equal(confirmed, 0)
+  assert.equal(document.querySelector('[data-mode=drag], [data-mode=hint]'), null)
+})
+
+test('capture starting while a finger is down resets two-finger detector so later two-finger tap works', async () => {
+  mockMedia(true)
+  let captured = 0
+  await mount(
+    <MobileScreenshot
+      capture={async () => {
+        captured += 1
+        return fakeCanvas()
+      }}
+    />,
+  )
+
+  await act(async () => {
+    document.body.dispatchEvent(ptr('pointerdown', 300, 300, 42))
+    const mousePtr = (type: string) =>
+      new PointerEvent(type, { bubbles: true, clientX: 120, clientY: 220, pointerId: 41, isPrimary: true, pointerType: 'mouse' })
+    document.body.dispatchEvent(mousePtr('pointerdown'))
+    document.body.dispatchEvent(mousePtr('pointerup'))
+    document.body.dispatchEvent(mousePtr('pointerdown'))
+    document.body.dispatchEvent(mousePtr('pointerup'))
+  })
+  assert.equal(captured, 1)
+  assert.ok(document.querySelector('.mshot-overlay'))
+
+  await act(async () => {
+    document.body.dispatchEvent(ptr('pointerup', 300, 300, 42))
+    btnByText('取消').click()
+  })
+  assert.equal(document.querySelector('.mshot-overlay'), null)
+
+  await act(async () => {
+    document.body.dispatchEvent(ptr('pointerdown', 100, 150, 43))
+    document.body.dispatchEvent(ptr('pointerdown', 200, 150, 44))
+    document.body.dispatchEvent(ptr('pointerup', 100, 150, 43))
+    document.body.dispatchEvent(ptr('pointerup', 200, 150, 44))
+  })
+  assert.equal(captured, 2)
+  assert.ok(document.querySelector('.mshot-overlay'))
 })

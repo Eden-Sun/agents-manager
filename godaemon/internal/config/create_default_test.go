@@ -19,8 +19,12 @@ func TestCreateDefaultIfMissingCreatesOnce(t *testing.T) {
 	if err != nil || len(raw) == 0 {
 		t.Fatalf("created config: %v len=%d", err, len(raw))
 	}
-	if _, err := config.Parse(raw); err != nil {
+	cfg, err := config.Parse(raw)
+	if err != nil {
 		t.Fatalf("created config does not parse: %v", err)
+	}
+	if cfg.Server.ExternalAccess == nil || *cfg.Server.ExternalAccess {
+		t.Fatalf("a new config must turn external access off explicitly:\n%s", raw)
 	}
 	custom := []byte("[server]\nlisten = '127.0.0.1:45678'\n")
 	if err := os.WriteFile(path, custom, 0o600); err != nil {

@@ -25,6 +25,11 @@ type Deps struct {
 	Clock    ports.Clock
 	Windows  *Windows
 	Ledger   *cacheclock.Clock
+	Quota    QuotaGate
+}
+
+type QuotaGate interface {
+	QuotaUsedUp(ctx context.Context, bot db.Bot, run db.Run) (bool, error)
 }
 
 type Service struct {
@@ -35,12 +40,13 @@ type Service struct {
 	clock    ports.Clock
 	windows  *Windows
 	ledger   *cacheclock.Clock
+	quota    QuotaGate
 }
 
 func New(d Deps) *Service {
 	return &Service{
 		db: d.DB, turns: d.Turns, messages: d.Messages, events: d.Events, clock: d.Clock,
-		windows: d.Windows, ledger: d.Ledger,
+		windows: d.Windows, ledger: d.Ledger, quota: d.Quota,
 	}
 }
 
@@ -138,6 +144,8 @@ func (s *Service) Plan(ctx context.Context, bot db.Bot, run db.Run, now time.Tim
 	if tuning.Enabled != nil {
 		target = *tuning.Enabled
 	}
+	idleOnly := idleCompactOnly(bot)
+	target = target || idleOnly
 	if !Eligible(bot.Kind, target, run.State, run.AgentStatus, inFlight, queued) {
 		return nil, nil
 	}
@@ -151,14 +159,14 @@ func (s *Service) Plan(ctx context.Context, bot db.Bot, run db.Run, now time.Tim
 	}
 	age := int64(now.Sub(anchorT) / time.Second)
 	plan := func(step Step) *Plan { return &Plan{Step: step, Anchor: *anchor, AgeSecs: age} }
-	if cacheclock.CompactedSince(anchor, last) {
+	if cacheclock.CompactedSince(anchor, last) || (bot.Kind == "codex" && last != nil && last.CompactCommand) {
 		return plan(StepWait), nil
 	}
 	skip, err := s.SkipSince(ctx, bot.ID)
 	if err != nil {
 		return nil, err
 	}
-	frozen := skip != nil && !anchorT.After(*skip)
+	frozen := idleOnly || (skip != nil && !anchorT.After(*skip))
 	inferredTTL, hasTTL := cacheclock.TTLSecs(bot.Kind)
 	firstLook := tuning.KeepWarmAfterSecs
 	if frozen {
@@ -201,23 +209,34 @@ WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"
 		return nil, nil
 	}
 	compacted := lastCompact != nil && lastCompact.After(anchorT)
-	pct := contextUsedPct(s.ledger.PromptCache(), bot.Kind, run.ID, run.StatusJSON)
-	if frozen {
-		minPct, ok := WarmCompactMinContextPct(bot.Kind)
-		if tuning.MinContextPct != nil {
-			minPct, ok = *tuning.MinContextPct, true
+	minPct := tuning.MinContextPct
+	if idleOnly {
+		minPct = nil
+	} else if frozen && minPct == nil {
+		if p, ok := WarmCompactMinContextPct(bot.Kind); ok {
+			minPct = &p
 		}
-		if !ok {
-			return plan(StepWait), nil
-		}
-		return plan(DecideFrozen(cacheAge, ttl, compacted, pct, minPct)), nil
 	}
 	var over bool
-	if tuning.MinContextPct != nil {
-		over = pct != nil && *pct > *tuning.MinContextPct
+	if minPct != nil {
+		pct := contextUsedPct(s.ledger.PromptCache(), bot.Kind, run.ID, run.StatusJSON)
+		over = pct != nil && *pct > *minPct
 	} else {
-		tokens, ok := ContextUsedTokensHot(bot.Kind, run.StatusJSON)
-		over = ok && tokens >= HotCompactMinTokensClaude
+		tokens, ok := contextTokens(s.ledger.PromptCache(), bot.Kind, run.ID, run.StatusJSON)
+		over = ok && tokens >= HotCompactMinTokens
+	}
+	if frozen {
+		step := DecideFrozen(cacheAge, ttl, compacted, over)
+		if step == StepWarmCompact && idleOnly {
+			usedUp, err := s.quotaUsedUp(ctx, bot, run)
+			if err != nil {
+				return nil, err
+			}
+			if usedUp {
+				step = StepWait
+			}
+		}
+		return plan(step), nil
 	}
 	var keptAge *int64
 	if keptAt != nil && keptAt.After(anchorT) && last != nil && last.KeptWarmAt != nil {
@@ -232,6 +251,13 @@ WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"
 	}, CompactRule{AnchoredAfterSecs: tuning.CompactAfterSecs})), nil
 }
 
+func (s *Service) quotaUsedUp(ctx context.Context, bot db.Bot, run db.Run) (bool, error) {
+	if s.quota == nil {
+		return false, errors.New("the quota gate is not wired")
+	}
+	return s.quota.QuotaUsedUp(ctx, bot, run)
+}
+
 func (s *Service) hasInFlightTurn(ctx context.Context, runID string) (bool, error) {
 	turn, err := db.InFlightTurn(ctx, s.db.DB(), runID)
 	return turn != nil, err
@@ -242,8 +268,8 @@ func (s *Service) SettleSkip(ctx context.Context, bot db.Bot, run db.Run, now ti
 	if err != nil || since == nil || s.windows.WindowOpen(run.ID) {
 		return
 	}
-	anchor, _, err := s.anchorOf(ctx, bot, run, now)
-	if err != nil || anchor == nil {
+	anchor, last, err := s.anchorOf(ctx, bot, run, now)
+	if err != nil || anchor == nil || (bot.Kind == "codex" && last != nil && last.CompactCommand) {
 		return
 	}
 	anchorT, ok := parseTS(*anchor)
@@ -293,10 +319,10 @@ func (s *Service) SkipRoute(ctx context.Context, botID string, skip bool) (bool,
 	if bot == nil || bot.DeletedAt != nil {
 		return false, &ports.LcError{Kind: ports.LcNotFound, Message: "bot"}
 	}
-	if bot.IsPrimary == 0 || kinds.Harness(bot.Kind) != "claude" {
+	if bot.IsPrimary == 0 || (kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex") {
 		return false, &ports.LcError{Kind: ports.LcBadValue, Body: map[string]any{
 			"error":   "not_primary",
-			"message": "keep-warm only applies to a primary claude bot",
+			"message": "keep-warm only applies to a primary claude or codex bot",
 		}}
 	}
 	changed, err := s.SetSkip(ctx, botID, skip)
@@ -310,13 +336,13 @@ func (s *Service) SkipRoute(ctx context.Context, botID string, skip bool) (bool,
 }
 
 func (s *Service) writeNote(ctx context.Context, bot db.Bot, anchor string, ageMin int64) {
-	exists, err := s.hasWarmCompactNote(ctx, bot.ID, anchor, ageMin)
+	exists, err := s.hasWarmCompactNote(ctx, bot, anchor, ageMin)
 	if err != nil {
 		slog.Warn("primary keep-warm: could not check if compaction note exists; proceeding to write", "bot", bot.Name, "error", err)
 	}
 	if !exists || err != nil {
 		key := WarmCompactNoteID(bot.ID, anchor)
-		if err := s.messages.AppendSystemMessageIdempotent(ctx, ports.BotID(bot.ID), WarmCompactNote(ageMin), &key); err != nil {
+		if err := s.messages.AppendSystemMessageIdempotent(ctx, ports.BotID(bot.ID), noteFor(bot, ageMin), &key); err != nil {
 			slog.Warn("primary keep-warm: compaction note still not written; will retry", "bot", bot.Name, "error", err)
 			return
 		}
@@ -375,7 +401,7 @@ func refusedBeforeTyping(err error) bool {
 
 func (s *Service) sendWarmCompact(ctx context.Context, bot db.Bot, run db.Run, plan Plan) {
 	ageMin := plan.AgeSecs / 60
-	writeNote := kinds.Harness(bot.Kind) == "claude" || (bot.Kind == "agy" && !strings.HasPrefix(plan.Anchor, agyCtxAnchorPrefix))
+	writeNote := !strings.HasPrefix(plan.Anchor, agyCtxAnchorPrefix)
 	claimed, err := s.ClaimWarmCompact(ctx, bot.ID, plan.Anchor, run.ID, ageMin)
 	if err != nil {
 		slog.Warn("primary cache compaction: could not claim the anchor; not sent", "bot", bot.Name, "error", err)
@@ -434,14 +460,14 @@ func (s *Service) Sweep(ctx context.Context) {
 func (s *Service) sweepRun(ctx context.Context, run db.Run, now time.Time) {
 	bot, err := db.Fetch[db.Bot](ctx, s.db.DB(), run.BotID)
 	if err != nil || bot == nil || bot.DeletedAt != nil ||
-		(bot.IsPrimary == 0 && bot.Kind != "agy" && bot.RuntimeOverrideJSON == nil && bot.Role == nil) {
+		(bot.IsPrimary == 0 && bot.Kind != "agy" && bot.Kind != "codex" && bot.RuntimeOverrideJSON == nil && bot.Role == nil) {
 		return
 	}
 	if s.windows.has(run.ID) {
 		inFlight, err := s.hasInFlightTurn(ctx, run.ID)
 		s.windows.Settle(run.ID, run.AgentStatus == "idle" && (err != nil || !inFlight))
 	}
-	if kinds.Harness(bot.Kind) == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" || bot.Kind == "codex" {
 		s.SettleSkip(ctx, *bot, run, now)
 		s.retryPendingNotes(ctx, *bot)
 	}

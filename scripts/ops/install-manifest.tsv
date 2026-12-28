@@ -11,6 +11,7 @@ scripts/ops/build-web-bundle.py    bin/build-web-bundle.py
 scripts/ops/daemon-update-kick.sh   bin/daemon-update-kick.sh
 scripts/ops/daemon-guard.sh   bin/daemon-guard.sh   shared
 scripts/ops/daemon-start.py   bin/daemon-start.py   shared
+scripts/ops/daemon-recovery.py   bin/daemon-recovery.py   shared
 scripts/ops/daemon-health.sh   bin/daemon-health.sh   shared
 scripts/ops/daemon-engine.sh   bin/daemon-engine.sh   shared
 scripts/ops/daemon-swap.sh   bin/daemon-swap.sh   shared

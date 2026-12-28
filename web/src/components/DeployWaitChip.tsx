@@ -84,9 +84,10 @@ export function DeployWaitChip() {
         aria-expanded={open}
         aria-label={label}
         title={label}
+        data-short={ready ? t('↑ 有新版本') : t('⏳ {mins} 分', { mins })}
         onClick={() => setOpen((o) => !o)}
       >
-        {ready ? t('↑ 有新版本') : t('⏳ 部署等 {mins} 分', { mins })}
+        <span className="deploy-wait-text">{ready ? t('↑ 有新版本') : t('⏳ 部署等 {mins} 分', { mins })}</span>
       </button>
       {open ? (
         <div ref={pop} tabIndex={-1} className="deploy-wait-pop" role="dialog" aria-label={t('等著更新')}>

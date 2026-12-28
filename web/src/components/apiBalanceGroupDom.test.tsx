@@ -7,6 +7,8 @@ import { quotaKey } from '../api/types'
 import { resetClaudeApiBalanceForTest } from '../hooks/useClaudeApiBalance'
 import { reloadOpenAiApiBalance, resetOpenAiApiBalanceForTest } from '../hooks/useOpenAiApiBalance'
 import { resetGeminiApiBalanceForTest } from '../hooks/useGeminiApiBalance'
+import { publishMuseApiSettings, resetMuseApiSettingsForTest } from '../lib/museChip'
+import type { MuseApiSettings } from '../api/museApi'
 import { QuotaStrip } from './QuotaStrip'
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
@@ -39,6 +41,7 @@ afterEach(async () => {
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
   resetGeminiApiBalanceForTest()
+  resetMuseApiSettingsForTest()
 })
 after(async () => {
   resetStoreForTest()
@@ -99,6 +102,21 @@ const group = () => document.querySelector<HTMLElement>('[data-k="quota-api-grou
 const claudeChip = () => document.querySelector<HTMLElement>('[data-k="quota-balance"]')
 const openaiChip = () => document.querySelector<HTMLElement>('[data-k="openai-balance"]')
 const geminiChip = () => document.querySelector<HTMLElement>('[data-k="gemini-balance"]')
+const museCell = () => document.querySelector<HTMLElement>('[data-k="muse-claude-balance"]')
+const cellKeys = () => [...group()!.children].map((c) => c.getAttribute('data-k'))
+
+const museSettings: MuseApiSettings = {
+  enabled: true,
+  key_file: '~/.config/agents-manager/meta-api-key',
+  key_present: true,
+  key_error: null,
+  auto_stop: false,
+  stop_at: '2026-12-16T07:59:00.000Z',
+  auto_stop_due: false,
+  default_stop_at: '2026-12-16T15:59:00+08:00',
+  count_since: '2026-12-17T00:00:00.000Z',
+  spent_microusd: 0,
+}
 
 function seedClaudeGauge(host: string) {
   useStore.setState({
@@ -181,7 +199,7 @@ it('兩家都不可見：整條額度列不畫（沒有群組）', async () => {
   })
 })
 
-it('只有 Claude 有值：群組只一行（沒有 OpenAI 晶片）', async () => {
+it('只有 Claude 有值：群組一格（沒有 OpenAI 晶片）', async () => {
   resetStoreForTest()
   await withBalances(claudeAnchored, { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }, async () => {
     await mount(<QuotaStrip host="m4p" />)
@@ -189,18 +207,17 @@ it('只有 Claude 有值：群組只一行（沒有 OpenAI 晶片）', async () 
     assert.ok(claudeChip())
     assert.equal(openaiChip(), null, 'OpenAI 未啟用不畫')
     assert.equal(group()!.children.length, 1)
+    assert.equal(group()!.getAttribute('data-count'), '1')
   })
 })
 
-it('兩家都有值：群組兩行（Claude 在上、OpenAI 在下）', async () => {
+it('兩家都有值：群組一欄兩格，順序 Claude、OpenAI', async () => {
   resetStoreForTest()
   await withBalances(claudeAnchored, openaiAnchored, async () => {
     await mount(<QuotaStrip host="m4p" />)
     await until(() => openaiChip() !== null, 'OpenAI 晶片畫出來')
-    const kids = [...group()!.children]
-    assert.equal(kids.length, 2)
-    assert.equal(kids[0]!.getAttribute('data-k'), 'quota-balance')
-    assert.equal(kids[1]!.getAttribute('data-k'), 'openai-balance')
+    assert.deepEqual(cellKeys(), ['quota-balance', 'openai-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '2')
   })
 })
 
@@ -269,6 +286,66 @@ it('三家都已設定：群組裡同時有 Claude、OpenAI、Gemini 三個晶�
     assert.equal(g.querySelector('[data-k="openai-balance"]'), openaiChip(), 'OpenAI 在群組裡')
     assert.equal(g.querySelector('[data-k="gemini-balance"]'), geminiChip(), 'Gemini 在群組裡')
     assert.equal(g.children.length, 3, '群組同時放三個晶片')
+    assert.equal(g.getAttribute('data-count'), '3')
     assert.match(geminiChip()!.textContent ?? '', /\$18\.4/)
   }, geminiAnchored)
+})
+
+it('四個費用都可見：同一個群組 2x2，順序 Claude、OpenAI、Gemini、Muse，Muse 格只寫金額', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings(museSettings)
+  await withBalances(claudeAnchored, openaiAnchored, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    await until(() => museCell() !== null && geminiChip() !== null, '四格都畫出來')
+    assert.deepEqual(cellKeys(), ['quota-balance', 'openai-balance', 'gemini-balance', 'muse-claude-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '4')
+    assert.equal(museCell()!.closest('[data-k="quota-api-group"]'), group(), 'Muse 在同一個群組裡，沒有自己的盒子')
+    assert.equal(museCell()!.querySelector('.quota-balance-v')?.textContent, '$0')
+    assert.doesNotMatch(museCell()!.textContent ?? '', /已用/)
+    assert.match(museCell()!.getAttribute('title') ?? '', /已用金額/, '已用留在 tooltip')
+  }, geminiAnchored)
+})
+
+it('只見三個費用（Gemini 停用）：群組 2+1，Muse 殿後', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings(museSettings)
+  await withBalances(claudeAnchored, openaiAnchored, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    await until(() => museCell() !== null, 'Muse 格畫出來')
+    assert.deepEqual(cellKeys(), ['quota-balance', 'openai-balance', 'muse-claude-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '3')
+    assert.equal(geminiChip(), null, 'Gemini 未啟用不畫')
+  })
+})
+
+it('只有 Muse 可見（其他都停用）：群組裡只有一格 Muse', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings(museSettings)
+  await withBalances({ configured: false }, { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    await until(() => museCell() !== null, 'Muse 格畫出來')
+    assert.deepEqual(cellKeys(), ['muse-claude-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '1')
+  })
+})
+
+it('設定 hide_quota_chip 時（含已自動停止）：群組只畫其餘三格無空格', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings({ ...museSettings, auto_stop: true, auto_stop_due: true, hide_quota_chip: true })
+  await withBalances(claudeAnchored, openaiAnchored, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    await until(() => geminiChip() !== null, '其餘三格都畫出來')
+    assert.deepEqual(cellKeys(), ['quota-balance', 'openai-balance', 'gemini-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '3')
+    assert.equal(museCell(), null)
+  }, geminiAnchored)
+})
+
+it('只有 Muse 啟用但設定 hide_quota_chip 時：整組不畫', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings({ ...museSettings, hide_quota_chip: true })
+  await withBalances({ configured: false }, { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    assert.equal(group(), null)
+  })
 })

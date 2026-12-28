@@ -92,7 +92,10 @@ func openStore(ctx context.Context, path string, lfs ports.LocalFS, live bool) (
 }
 
 func CreateDefaultIfMissing(ctx context.Context, path string, lfs ports.LocalFS) error {
-	text, err := rewrite(DefaultConfig(), nil)
+	cfg := DefaultConfig()
+	external := false
+	cfg.Server.ExternalAccess = &external
+	text, err := rewrite(cfg, nil)
 	if err != nil {
 		return err
 	}

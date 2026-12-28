@@ -111,62 +111,41 @@ else
 fi
 
 # --- Fable quota (shown as remaining %, same idiom as 5h/7d) ---
-# Shown whenever the usage endpoint returns a Fable row, whatever the plan. The plan only decides
-# how long a "no Fable row" answer is believed: a Max account is asked again soon, any other plan
-# once a day. Plan (Max/Pro/...) is cached in the config dir since it does not change between renders.
-_fable_cache_file="${_cfg_dir}/.statusline-fable-cache"
-_fable_cache_ttl=86400   # 24h
 _now_epoch=$(date +%s 2>/dev/null)
 
-_is_max=""
-if [ -f "$_fable_cache_file" ]; then
-  _cache_ts=$(sed -n '1p' "$_fable_cache_file" 2>/dev/null)
-  _cache_max=$(sed -n '2p' "$_fable_cache_file" 2>/dev/null)
-  if [ -n "$_cache_ts" ] && [ -n "$_now_epoch" ] && [ $(( _now_epoch - _cache_ts )) -lt "$_fable_cache_ttl" ] 2>/dev/null; then
-    _is_max="$_cache_max"
-  fi
-fi
+_live_token() {
+  jq -r --argjson now "$_now_epoch" '.claudeAiOauth | select(.expiresAt == null or .expiresAt / 1000 > $now) | .accessToken // empty' 2>/dev/null
+}
 
-# The token is read only when a network call is about to be made (keychain on macOS, the
-# credentials file elsewhere; the keychain entry of a non-default config dir carries a hash suffix).
-_access_token=""
-_token_read=""
 _read_token() {
-  [ -n "$_token_read" ] && return
-  _token_read=1
+  _access_token=""
   _keychain_service="Claude Code-credentials"
   if [ "$_cfg_dir" != "$HOME/.claude" ]; then
     _cfg_hash=$(printf '%s' "$_cfg_dir" | shasum -a 256 2>/dev/null | cut -c1-8)
     [ -n "$_cfg_hash" ] && _keychain_service="Claude Code-credentials-${_cfg_hash}"
   fi
-  _creds_json=""
   if command -v security >/dev/null 2>&1; then
-    _creds_json=$(security find-generic-password -s "$_keychain_service" -w 2>/dev/null)
+    _creds_json=$(security find-generic-password -a "${USER:-$(id -un)}" -s "$_keychain_service" -w 2>/dev/null)
+    _keychain_rc=$?
+    _access_token=$(printf '%s' "$_creds_json" | _live_token)
+    if [ -z "$_access_token" ] && { [ "$_keychain_rc" = 0 ] || [ "$_keychain_rc" = 44 ]; }; then
+      _access_token=$(security find-generic-password -s "$_keychain_service" -w 2>/dev/null | _live_token)
+    fi
   fi
-  # No keychain, or nothing under that name: the file is where every other platform keeps it.
-  [ -z "$_creds_json" ] && _creds_json=$(cat "$_cfg_dir/.credentials.json" 2>/dev/null)
-  _access_token=$(echo "$_creds_json" | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null)
+  [ -n "$_access_token" ] || _access_token=$(cat "$_cfg_dir/.credentials.json" 2>/dev/null | _live_token)
+}
+
+_read_plan() {
+  curl -s --max-time 2 \
+    -H "Authorization: Bearer ${_access_token}" \
+    -H "anthropic-beta: oauth-2025-04-20" \
+    "https://api.anthropic.com/api/oauth/profile" 2>/dev/null | jq -r '
+      if .account.has_claude_max == true
+        or ([.organization | .organization_type?, .rate_limit_tier?, .plan_display_name? | strings | ascii_downcase | test("max|ultra")] | any)
+      then "top" elif .account.has_claude_max == false then "other" else empty end' 2>/dev/null
 }
 
 if [ -n "$_now_epoch" ]; then
-  [ -z "$_is_max" ] && _read_token
-  if [ -z "$_is_max" ] && [ -n "$_access_token" ]; then
-    _profile_json=$(curl -s --max-time 2 \
-      -H "Authorization: Bearer ${_access_token}" \
-      -H "anthropic-beta: oauth-2025-04-20" \
-      "https://api.anthropic.com/api/oauth/profile" 2>/dev/null)
-    # Not "// empty": jq's // treats false like null, and a false answer must be cached too.
-    _has_max=$(echo "$_profile_json" | jq -r '.account.has_claude_max | if . == null then empty else tostring end' 2>/dev/null)
-    if [ "$_has_max" = "true" ]; then
-      _is_max="1"
-    elif [ "$_has_max" = "false" ]; then
-      _is_max="0"
-    fi
-    if [ "$_is_max" = "1" ] || [ "$_is_max" = "0" ]; then
-      printf "%s\n%s\n" "$_now_epoch" "$_is_max" > "$_fable_cache_file" 2>/dev/null
-    fi
-  fi
-
   # Fable usage: the endpoint rate-limits fast and every open session renders this script, so
   # at most one render per config dir hits it (mkdir lock), the cache is long-lived, and a 429
   # parks everyone until Retry-After. 5h/7d come free from the statusLine input; only Fable needs this.
@@ -176,9 +155,6 @@ if [ -n "$_now_epoch" ]; then
     _fable_usage_lock_dir="${_cfg_dir}/.statusline-fable-usage.lock"
     _fable_usage_fresh_ttl=600    # serve from cache within this window; no network call at all
     _fable_usage_stale_ttl=3600   # on a failed/skipped refresh, keep showing the last good value up to this age
-    # "200 but no Fable row": a plan known not to be Max is not asked again for a day.
-    _fable_norow_ttl="$_fable_usage_fresh_ttl"
-    [ "$_is_max" = "0" ] && _fable_norow_ttl="$_fable_cache_ttl"
 
     _cached_usage_ts=""
     _cached_fable_pct=""
@@ -238,6 +214,8 @@ if [ -n "$_now_epoch" ]; then
         if [ -n "$_has_error" ]; then
           printf "%s\n" "$(( _now_epoch + _fable_usage_fresh_ttl ))" > "$_fable_usage_backoff_file" 2>/dev/null
         elif [ -z "$_fresh_pct" ]; then
+          _fable_norow_ttl="$_fable_usage_fresh_ttl"
+          [ "$(_read_plan)" = "other" ] && _fable_norow_ttl=86400
           printf "%s\n" "$(( _now_epoch + _fable_norow_ttl ))" > "$_fable_usage_backoff_file" 2>/dev/null
         fi
       elif [ "$_usage_http_code" = "429" ]; then

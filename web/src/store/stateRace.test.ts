@@ -164,3 +164,22 @@ test('快照在途時 bot_read 推高 seq：被丟掉的快照會再抓一次，
   assert.equal(calls, 2)
   assert.deepEqual(useStore.getState().projects.map((p) => p.id), ['p1', 'p2'])
 })
+
+test('a patch racing a snapshot refetches once and coalesces further racing reads until quiet', async () => {
+  seed()
+  let calls = 0
+  routeDaemon((req) => {
+    if (!req.path.endsWith('/api/state')) return json({})
+    calls++
+    const daemon_seq = 9 + calls
+    if (calls === 1) dispatchFrameForTest({ seq: 11, type: 'bot_changed', data: { bot_id: 'b1', patch: { role: 'executor' } } })
+    if (calls === 2) dispatchFrameForTest({ seq: 12, type: 'bot_read', data: { bot_id: 'b1', unread: 0, read_mark: { at: '2026-12-23T00:00:00Z', id: 'm1', seq: 4 } } })
+    return json({ daemon_seq, projects: [{ ...project(), label: String(daemon_seq) }], bots: [bot('b1')], runs: [], turns: [] })
+  })
+  await useStore.getState().refreshState()
+  assert.equal(calls, 2)
+  assert.equal(useStore.getState().projects[0].label, 'p')
+  await new Promise((resolve) => setTimeout(resolve, 350))
+  assert.equal(calls, 3)
+  assert.equal(useStore.getState().projects[0].label, '12')
+})

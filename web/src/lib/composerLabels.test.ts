@@ -66,3 +66,12 @@ test('送出中且正在自動重試：送出鍵寫「重試中…」，不再�
   assert.equal(sendButtonLabel(idle, { phone: false, sending: true, uploading: false, retrying: true }), '重試中…')
   assert.equal(sendButtonLabel(idle, { phone: false, sending: true, uploading: false }), '送出中…')
 })
+
+test('冷快取的提示字只取代閒置時的那一句', () => {
+  const cold = '快取已冷，送出約耗 5h 9%'
+  assert.equal(composerPlaceholder(idle, { phone: false, starting: false, cold }), cold)
+  assert.equal(composerPlaceholder(idle, { phone: true, starting: false, cold }), cold)
+  for (const state of [running, stopped, starting, { ...idle, disabled: true, reason: 'x' }, { ...running, supplement: true }])
+    assert.equal(composerPlaceholder(state, { phone: false, starting: false, cold }), composerPlaceholder(state, { phone: false, starting: false }))
+  assert.equal(composerPlaceholder(idle, { phone: true, starting: true, cold }), composerPlaceholder(idle, { phone: true, starting: true }))
+})

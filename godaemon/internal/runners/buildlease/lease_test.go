@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"regexp"
 	"sync"
 	"testing"
@@ -554,5 +555,15 @@ func TestAFailedSecondReapLeavesTheFirstReapCommitted(t *testing.T) {
 	}
 	if hs := holders(t, l); len(hs) != 1 || hs[0] != "dead-waiter" {
 		t.Fatal("each reap commits on its own, like Rust:", hs)
+	}
+}
+
+func TestRenewUsesConstantTimeTokenComparison(t *testing.T) {
+	source, err := os.ReadFile("lease.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`subtle\.ConstantTimeCompare\(\[\]byte\(row\.token\), \[\]byte\(token\)\)`).Match(source) {
+		t.Fatal("renew must use constant-time comparison")
 	}
 }

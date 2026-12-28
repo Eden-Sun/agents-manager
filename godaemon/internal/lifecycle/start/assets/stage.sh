@@ -12,7 +12,7 @@ am_missing() { printf 'AM_MISSING\n'; exit 0; }
 am_mkdir_failed() { printf 'AM_MKDIR_FAILED\n'; exit 0; }
 am_copy_failed() { printf 'AM_COPY_FAILED\n'; exit 0; }
 # 第二個參數是 `/dev/fd/N`（已開啟的檔案）時，BSD（macOS）的 `stat` 回的是 devfs 的裝置編號、不是檔案所在的磁碟，
-# 跟路徑那邊永遠對不上——2026-10-04 mac_builder 十顆 claude bot 更新 Claude 重啟時全部被當成「紀錄檔不見」、開了新對話。
+# 跟路徑那邊永遠對不上——2026-10-04 一台 Mac 上十顆 claude bot 更新 Claude 重啟時全部被當成「紀錄檔不見」、開了新對話。
 # 所以 fd 一律用 `fstat` 讀（python3，跟下面附屬目錄複製同一個相依）；GNU 的 `/dev/fd/N` 是指向真檔的連結，`-ef` 照舊。
 am_fd_is() {
   python3 - "$@" <<'AM_FD_PY'
@@ -43,8 +43,8 @@ am_size() {
 case "$K" in ''|.|..|*/*|*[[:cntrl:]]*) am_missing;; esac
 case "$N" in ''|.|..|*/*|*[[:cntrl:]]*) am_missing;; esac
 case "$N" in *.jsonl) ;; *) am_missing;; esac
-# 兩個身份共用同一個 projects（一邊是指向另一邊的 symlink；mac_builder 的 `~/.claude-cc1/projects` → `~/.claude/projects`）：
-# 檔案本來就在新身份讀得到的位置，不用搬。2026-10-13 ops-web 從 cc1 換回 cc0，來源那邊是 symlink，被下面
+# 兩個身份共用同一個 projects（一邊是指向另一邊的 symlink；例如 `~/.claude-cc1/projects` → `~/.claude/projects`）：
+# 檔案本來就在新身份讀得到的位置，不用搬。2026-10-13 一顆 bot 從 cc1 換回 cc0，來源那邊是 symlink，被下面
 # 「來源不能是 symlink」擋成 AM_MISSING、開了新對話；反方向（目的是 symlink）一直都回 AM_SAME。
 # 只在兩邊解析後是同一個目錄時才放行，而且那個檔本身仍然不能是 symlink——沒有任何東西被複製。
 if [ -d "$OLD" ] && [ -d "$NEW" ]; then

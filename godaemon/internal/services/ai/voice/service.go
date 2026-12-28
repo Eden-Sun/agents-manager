@@ -26,11 +26,19 @@ type Service struct {
 	Endpoint       func(ctx context.Context) (url, key string, err error)
 	GeminiEndpoint func(ctx context.Context) (url, key string, err error)
 	LiveEndpoint   func(ctx context.Context) (url, key string, err error)
-	LiveDial       func(ctx context.Context, url string) (LiveConn, error)
+	LiveDial       func(ctx context.Context, url, key string) (LiveConn, error)
 	Settings       func(ctx context.Context) Settings
 	Spawn          func(ctx context.Context, run func(context.Context))
 	Shutdown       <-chan struct{}
 	Spend          SpendRecorder
+	Hosts          func(context.Context) []string
+}
+
+func (s *Service) Keywords(ctx context.Context, bot, project string) []string {
+	if s.Hosts == nil {
+		return Keywords(bot, project)
+	}
+	return Keywords(bot, project, s.Hosts(ctx)...)
 }
 
 type SpendRecorder interface {
@@ -187,6 +195,7 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 			continue
 		}
 		var send func() sendOutcome
+		geminiRecorded := false
 		if provider == ProviderGemini {
 			geminiData, mime, gerr := geminiAudio(format, audio)
 			if gerr != nil {
@@ -208,7 +217,8 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 			if s.Spend != nil {
 				spend := s.Spend
 				greq.Record = func(model string, usage *claudeapi.Usage) {
-					spend.Record(ctx, "voice_input", model, usage)
+					geminiRecorded = true
+					spend.Record(context.WithoutCancel(ctx), "voice_input", model, usage)
 				}
 			}
 			send = func() sendOutcome { return greq.send(ctx, s.HTTP) }
@@ -231,7 +241,9 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 		}
 		out := send()
 		if provider == ProviderOpenAI {
-			s.recordOpenAI(ctx, out, durationMs)
+			s.recordOpenAI(context.WithoutCancel(ctx), out, durationMs)
+		} else if !geminiRecorded && s.Spend != nil && (errors.Is(out.err, ErrTimeout) || errors.Is(out.err, ErrUnconfirmed)) {
+			s.Spend.RecordUncertain(context.WithoutCancel(ctx), "voice_input", claudeapi.ProviderGemini, GeminiVoiceModel)
 		}
 		if out.err == nil {
 			var outcome Result
@@ -268,18 +280,24 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 }
 
 func (s *Service) recordOpenAI(ctx context.Context, out sendOutcome, durationMs int64) {
-	if s.Spend == nil || !out.billed {
+	if s.Spend == nil {
 		return
 	}
-	seconds := out.seconds
-	if seconds == nil {
-		seconds = clientDurationSeconds(durationMs)
-	}
-	if seconds != nil {
-		s.Spend.RecordProvider(ctx, "voice_input", claudeapi.ProviderOpenAI, Model, &claudeapi.Usage{AudioSeconds: seconds})
+	if out.billed {
+		seconds := out.seconds
+		if seconds == nil {
+			seconds = clientDurationSeconds(durationMs)
+		}
+		if seconds != nil {
+			s.Spend.RecordProvider(ctx, "voice_input", claudeapi.ProviderOpenAI, Model, &claudeapi.Usage{AudioSeconds: seconds})
+			return
+		}
+		s.Spend.RecordUncertain(ctx, "voice_input", claudeapi.ProviderOpenAI, Model)
 		return
 	}
-	s.Spend.RecordUncertain(ctx, "voice_input", claudeapi.ProviderOpenAI, Model)
+	if errors.Is(out.err, ErrTimeout) || errors.Is(out.err, ErrUnconfirmed) {
+		s.Spend.RecordUncertain(ctx, "voice_input", claudeapi.ProviderOpenAI, Model)
+	}
 }
 
 const clientDurationSlackSeconds = 5
@@ -318,5 +336,5 @@ func (s *Service) Admit(ctx context.Context, botID, botName, projectLabel, id st
 	if err != nil {
 		return nil, nil, &Result{Err: err}
 	}
-	return a, Keywords(botName, projectLabel), nil
+	return a, s.Keywords(ctx, botName, projectLabel), nil
 }

@@ -13,12 +13,12 @@ import (
 const searchMessagesSQL = `SELECT c.bot_id, b.deleted_at IS NOT NULL AS bot_deleted, COUNT(*) AS hits,
                   (SELECT m2.content FROM messages m2
                      JOIN conversations c2 ON c2.id = m2.conversation_id
-                    WHERE c2.bot_id = c.bot_id AND m2.content LIKE ?1 ESCAPE '\'
+                    WHERE c2.bot_id = c.bot_id AND m2.content LIKE ?1 ESCAPE '\' AND m2.id NOT LIKE 'call:%'
                     ORDER BY m2.created_at DESC, m2.rowid DESC LIMIT 1) AS newest
              FROM messages m
              JOIN conversations c ON c.id = m.conversation_id
              JOIN bots b ON b.id = c.bot_id
-            WHERE m.content LIKE ?1 ESCAPE '\'
+            WHERE m.content LIKE ?1 ESCAPE '\' AND m.id NOT LIKE 'call:%'
             GROUP BY c.bot_id
             ORDER BY bot_deleted ASC, hits DESC, c.bot_id
             LIMIT ?2`

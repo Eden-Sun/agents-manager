@@ -43,7 +43,7 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
   if (spent === null) lines.push(t('目前尚無用量讀數，金額顯示為 —。'))
   const title = lines.join('\n')
   if (stopped && variant === 'chip') return <MuseGoPaidChip amount={amount} title={title} />
-  const cls = variant === 'row' ? 'quota-pop-balance' : 'quota-balance estimate muse-chip'
+  const cls = variant === 'row' ? 'quota-pop-balance' : 'quota-balance estimate'
   return (
     <span className={cls} data-k={variant === 'row' ? 'muse-claude-row' : 'muse-claude-balance'} title={title} aria-label={title}>
       <KindGlyph kind="muse-claude" label={heading} />
@@ -53,10 +53,7 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
           <span className="quota-pop-balance-v">{`${t('已用')} · ${amount}`}</span>
         </>
       ) : (
-        <span className="quota-balance-v muse-chip-lines">
-          <span>{t('已用')}</span>
-          <span>{amount}</span>
-        </span>
+        <span className="quota-balance-v">{amount}</span>
       )}
     </span>
   )

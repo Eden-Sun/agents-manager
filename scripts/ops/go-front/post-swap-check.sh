@@ -32,11 +32,12 @@ case "$max_errors" in ''|*[!0-9]*) echo "error: --max-errors must be a number" >
 
 base="http://127.0.0.1:$port"
 db="$data_dir/agents-manager.sqlite3"
-auth=()
+auth=""
 creds=0
 if [ -n "${AM_BOT_ID:-}" ] && [ -n "${AM_BOT_TOKEN:-}" ]; then
   creds=1
-  auth=(-H "X-AM-Bot-Id: $AM_BOT_ID" -H "X-AM-Bot-Token: $AM_BOT_TOKEN")
+  auth="X-AM-Bot-Id: $AM_BOT_ID
+X-AM-Bot-Token: $AM_BOT_TOKEN"
 fi
 
 fails=0
@@ -52,9 +53,9 @@ report() {
 
 fetch() {
   local path="$1" line code secs ms
-  line=$(curl -sS --max-time 10 -o "$body" -D "$hdr" \
+  line=$(printf '%s\n' "$auth" | curl -sS --max-time 10 -o "$body" -D "$hdr" \
     -w '%{http_code} %{time_total}' \
-    ${auth[@]+"${auth[@]}"} "$base$path" 2>/dev/null) || line="000 0"
+    -H @- "$base$path" 2>/dev/null) || line="000 0"
   code=${line% *}
   secs=${line#* }
   ms=$(awk -v s="$secs" 'BEGIN { printf "%d", s * 1000 }')

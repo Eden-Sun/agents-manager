@@ -123,3 +123,31 @@ func TestAChainedInstallWithdrawnForAHerdrUpgradeLeavesNoRows(t *testing.T) {
 		t.Fatalf("a withdrawn install keeps neither row: updates=%d members=%d", updates, members)
 	}
 }
+
+func TestSweepRetriesOnlyWithdrawnUpdates(t *testing.T) {
+	e := newCliEnv(t)
+	ctx := context.Background()
+	e.codexBotWithNotice(t, "cx", pendingCodex("0.155.1", "0.157.0"))
+	e.svc.d.HerdrUpgrading = func(string) bool { return true }
+	e.ddl(t, "CREATE TRIGGER refuse_delete BEFORE DELETE ON cli_updates BEGIN SELECT RAISE(ABORT,'busy'); END")
+	fake := newFakeRunner(nil, nil)
+	if _, err := e.svc.StartChained(ctx, nil, "local", strptr("codex"), strptr("0.157.0"), fake, strptr("chain")); err == nil {
+		t.Fatal("expected rejection")
+	}
+	e.seedRunning(t, "active", "other", "claude", "2.1.284", boot())
+	check := func(updates, members int) {
+		var u, m, a int
+		if err := e.conn.QueryRow("SELECT count(*),(SELECT count(*) FROM cli_update_chain_members),count(*) FILTER (WHERE id='active' AND status='running') FROM cli_updates").Scan(&u, &m, &a); err != nil || u != updates || m != members || a != 1 {
+			t.Fatalf("updates=%d members=%d active=%d err=%v", u, m, a, err)
+		}
+	}
+	check(2, 1)
+	if e.svc.sweepRecoveries(ctx, fake) {
+		t.Fatal("failed withdrawal needs another sweep")
+	}
+	e.ddl(t, "DROP TRIGGER refuse_delete")
+	if !e.svc.sweepRecoveries(ctx, fake) {
+		t.Fatal("retry failed")
+	}
+	check(1, 0)
+}

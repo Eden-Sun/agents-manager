@@ -182,13 +182,8 @@ func (s *Service) StartChained(ctx context.Context, h http.Header, host string, 
 		return nil, s.inProgress(ctx, host, kind)
 	}
 	if s.d.HerdrUpgrading(host) {
-		if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
-			if _, err := q.ExecContext(ctx, "DELETE FROM cli_update_chain_members WHERE update_id = ?", updateID); err != nil {
-				return err
-			}
-			_, err := q.ExecContext(ctx, "DELETE FROM cli_updates WHERE id = ?", updateID)
-			return err
-		}); err != nil {
+		if err := s.withdraw(ctx, updateID); err != nil {
+			s.withdrawals.Store(updateID, struct{}{})
 			slog.Warn("could not withdraw the cli-update row while herdr is upgrading", "update_id", updateID, "error", err)
 		}
 		return nil, ports.NewLcConflict("herdr_update_in_progress", map[string]any{
@@ -217,4 +212,14 @@ func (s *Service) runGuarded(ctx context.Context, runner Runner, host, updateID,
 		}
 	}()
 	s.run(ctx, runner, host, updateID, target, kind, fence)
+}
+
+func (s *Service) withdraw(ctx context.Context, updateID string) error {
+	return s.d.Store.Write(ctx, func(q db.CoreConn) error {
+		if _, err := q.ExecContext(ctx, "DELETE FROM cli_update_chain_members WHERE update_id = ?", updateID); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, "DELETE FROM cli_updates WHERE id = ?", updateID)
+		return err
+	})
 }

@@ -1,0 +1,44 @@
+❯ Run exactly: cat talk.txt   and then answer with one word.
+
+  Read 1 file (ctrl+o to expand)
+
+● Done.
+
+✻ Sautéed for 2s · done 4:52 PM
+
+❯ Answer with exactly these three lines as plain text, nothing else, no code block, no bullet, an empty line between them: / plain first /  / User (voice):
+  from the answer /  / Claude (voice): from the answer (the slashes mean line breaks)
+
+● plain first
+
+  User (voice): from the answer
+
+  Claude (voice): from the answer
+
+✻ Churned for 1s · done 4:52 PM
+
+❯ Answer with a code block that contains only this line: User (voice): in a code block
+
+● User (voice): in a code block
+
+✻ Worked for 1s · done 4:52 PM
+
+❯ /voice call
+  ⎿  Started a call with Claude.
+
+User (voice): 在这场会议里，你的名字是洛基。
+
+User (voice): 洛基，现在几点？
+
+Claude (voice): 现在是 UTC 时间下午 4 点 53 分，也就是 16:53。我不确定你在哪个时区，你告诉我所在的城市，我就能帮你换算成当地时间。
+
+User (voice): 洛基，洛基，听得到吗？
+
+Claude (voice): 听得到，我在呢。有什么需要我帮忙的吗？
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+  ✔ Call · listening · ctrl+x m to mute · ctrl+x h to hang up
+

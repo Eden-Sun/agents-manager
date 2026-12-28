@@ -42,14 +42,14 @@ import { sendNowButton } from '../store/sendNowCopy'
 import { canSteerSupplement, phoneSteerVisible, supplementSendsNow } from '../lib/supplementSteer'
 import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
-import { useVoiceConversation } from './useVoiceConversation'
 import { VoiceCallButton } from './VoiceCallButton'
+import { MeetingButton, useMeetingAction } from '../meeting/MeetingAction'
+import { UpcomingMeetings } from '../meeting/UpcomingMeetings'
 import { PhoneComposerCard } from './PhoneComposerCard'
 import { BigButtonSlot } from './BigButtonSlot'
-import { usePhoneComposer } from '../hooks/usePhoneComposer'
+import { FIELD_MIN_COLD, FIELD_MIN_WITH_MEETING, usePhoneComposer } from '../hooks/usePhoneComposer'
 import { useCostHint } from '../hooks/useCostHint'
 import { VoiceCallBarSlot } from './VoiceCallBarSlot'
-import { SpeakButton } from './SpeakButton'
 import { SentViaTag } from './SentViaTag'
 import { startingSend, startingSendLabel, startingSends, type StartingSend } from '../store/startingSend'
 import { ATTACHMENT_FAILED_NOTICE, composerPlaceholder, sendButtonLabel, sendButtonTitle } from '../lib/composerLabels'
@@ -87,6 +87,8 @@ import { DraftTooLargeNote } from './DraftTooLargeNote'
 import { SuggestionBar } from './SuggestionBar'
 import { isAuthFailure } from '../lib/authFailure'
 import { parseAskAnswers } from '../lib/askAnswers'
+import { parseCallTalk } from '../lib/callTalk'
+import { CallTalkCard } from './CallTalkCard'
 import { AskAnswersCard } from './AskAnswersCard'
 import { GearIcon, GitIcon } from './Icons'
 import { useShelfSink } from './useShelfSink'
@@ -126,7 +128,7 @@ import { ApiBalanceInline } from './ApiBalanceInline'
 import { PreviewPanel } from './PreviewPanel'
 import { isTopLevelBot } from '../store/routeSync'
 import { ToolsHint } from './Tools'
-import { compactTokens } from '../lib/composerCost'
+import { coldPlaceholder, compactTokens } from '../lib/composerCost'
 import { COMPACTING_LABEL } from './lampLabel'
 import { GPT_61_SOL_CONTEXT_WINDOW, effectiveModelOf, sol500kContext, solWindowApplies } from '../lib/codexContextWindow'
 import { ChildNoticeMessages } from './ChildNoticeMessages'
@@ -229,6 +231,8 @@ function isSlashCommand(content: string): boolean {
 export const Bubble = memo(function Bubble(props: BubbleProps) {
   useT()
   const ask = parseAskAnswers(props.msg)
+  const talk = parseCallTalk(props.msg)
+  if (talk) return <CallTalkCard msg={props.msg} talk={talk} />
   return ask ? <AskAnswersCard msg={props.msg} ask={ask} /> : <PlainBubble {...props} />
 })
 
@@ -366,7 +370,6 @@ const PlainBubble = memo(function PlainBubble({
               {folded ? null : (
                 <>
                   <MessageLedgerBar msg={msg} part="actions" />
-                  {fallback ? null : <SpeakButton messageId={msg.id} />}
                   {translation.button ? (
                     <span className="msg-footer-tr">
                       {translation.button}
@@ -917,16 +920,25 @@ function Composer({
   const ref = inputRef
   const noteSend = useRefocusAfterSend(sending, ref, phone)
   const voice = useVoiceInput({ botId, draftKey, inputRef: ref, disabled: sending, phone })
-  const talk = useVoiceConversation({ botId, disabled: sending || state.disabled })
   const inFlight = Boolean(state.inFlightTurnId)
-  const costHint = useCostHint(botId).text !== null
+  const cost = useCostHint(botId)
+  const costHint = cost.text !== null
+  const cold = voice.phase === 'idle' ? coldPlaceholder(cost.view, phone) : null
+  const meetingMode = useMeetingAction(botId)?.mode
+  const empty = text === '' && files.items.length === 0 && !sending && voice.phase === 'idle'
+  const meetingField = FIELD_MIN_WITH_MEETING[lang === 'en' ? 'en' : 'zh']
   const card = usePhoneComposer({
     botId,
     enabled: phone,
     oneRow: phone && !portrait,
     content: text !== '' || files.items.length > 0,
     busy: sending || voice.phase !== 'idle',
-    signature: `${lang}:${botKind}:${inFlight}:${talk.button !== null}:${costHint}`,
+    signature: `${lang}:${botKind}:${inFlight}:${costHint}`,
+    fieldMin: cold === null ? 0 : FIELD_MIN_COLD,
+    meeting: {
+      show: meetingMode === 'return' ? 'yes' : !meetingMode || !empty ? 'no' : inFlight || runWorking ? 'if-room' : 'yes',
+      fieldMin: voice.phase === 'recording' ? meetingField.recording : inFlight ? 0 : state.queued ? meetingField.next : meetingField.plain,
+    },
   })
   const setSending = (v: boolean) => {
     if (v) {
@@ -1215,7 +1227,6 @@ function Composer({
       <AttachTray items={files.items} onRemove={files.remove} onRetry={files.retry} disabled={sending} />
       <DraftTooLargeNote draftKey={draftKey} />
       {voice.bar}
-      {talk.bar}
       <ReplyQuoteCard botId={botId} />
     </>
   )
@@ -1224,7 +1235,7 @@ function Composer({
     ? t('錄音中 {elapsed}', { elapsed: voice.elapsed })
     : phone && portrait && inFlight && (!state.disabled || state.queueFull) && card.layout === 'one'
       ? t('訊息…')
-      : composerPlaceholder(state, { phone, starting: startingItems.length > 0 })
+      : composerPlaceholder(state, { phone, starting: startingItems.length > 0, cold })
   const field = (
     <textarea
       ref={ref}
@@ -1281,6 +1292,7 @@ function Composer({
         </div>
       ) : extras}
       <ReplySelectionPopover />
+      <UpcomingMeetings botId={botId} />
       <VoiceCallBarSlot place="composer" />
       {phone ? (
         <PhoneComposerCard
@@ -1292,13 +1304,13 @@ function Composer({
             <>
               {interruptButton}
               {phoneSteerVisible(inFlight, Boolean(pending.trim()), files.items.length > 0, isClaude, steerable) ? steerButton : null}
-              {talk.button}
               {portrait ? null : noticeBell}
               {inFlight ? null : <ComposerCostHint botId={botId} chip short />}
             </>
           }
           tools={
             <>
+              {card.meetingShown ? <MeetingButton botId={botId} phone /> : null}
               {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
               {voice.button}
             </>
@@ -1313,7 +1325,7 @@ function Composer({
               sending={sending}
               retrying={retrying}
               voiceBusy={voice.phase !== 'idle'}
-              phoneBlocked={voice.transcribingAny || talk.active}
+              phoneBlocked={voice.transcribingAny}
               note={card.sentNote}
               onSend={submit}
             />
@@ -1322,8 +1334,8 @@ function Composer({
       ) : (
         <div className="composer-box">
           {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
-          {talk.button}
           {field}
+          <MeetingButton botId={botId} />
           <VoiceCallButton botId={botId} />
           {voice.button}
           {botKind === 'claude-api' ? (

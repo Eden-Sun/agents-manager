@@ -206,7 +206,7 @@ it('popover 單顆開關的列：head 不換行', async () => {
   assert.equal(head.querySelector('.quota-head-break'), null)
 })
 
-it('popover：被擋的窗在條列照常顯示數字，明細留在撞限行', async () => {
+it('popover：被點名撞限的窗顯示 0%、沒有第二行用完也沒有撞限明細行，CLI 原文進列上的重置 tooltip', async () => {
   await mountAgy()
   await act(async () => {
     useStore.setState((s) => ({
@@ -223,8 +223,10 @@ it('popover：被擋的窗在條列照常顯示數字，明細留在撞限行', 
   const row = await openAgyPop()
   const rows = [...row.querySelector<HTMLElement>('.quota-pool-group')!.querySelectorAll<HTMLElement>('.quota-pool-win')]
   assert.equal(rows.length, 2, 'G 拆兩列')
-  assert.equal(rows[0].querySelector('.quota-bar-pct')?.textContent, '12')
+  assert.equal(rows[0].querySelector('.quota-bar-pct')?.textContent, '0')
+  assert.equal(rows[0].querySelectorAll('.quota-blocked-note').length, 0)
   assert.equal(rows[0].querySelector('.quota-limit-mark'), null, '條列不再標「限」')
   assert.equal(rows[1].querySelector('.quota-limit-mark'), null)
-  assert.ok(row.querySelector('.quota-pop-line.limit-hit'), '撞限明細還在彈出層')
+  assert.equal(row.querySelectorAll('.quota-pop-line.limit-hit').length, 0, '被點名窗已有列，撞限明細行不再重複時間')
+  assert.match(rows[0].querySelector('.quota-reset')?.getAttribute('title') ?? '', /Gemini quota reached/, 'CLI 原文併進該列 ↻ 的重置時刻 tooltip')
 })

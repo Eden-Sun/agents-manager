@@ -80,6 +80,7 @@ func TestOutboxTicketAttachmentEveryType(t *testing.T) {
 		"page.html":   "<script>alert(1)</script>",
 		"pic.png":     "\x89PNG\r\n",
 		"clip.mp4":    "mp4",
+		"voice.wav":   "RIFF",
 		"bundle.zip":  "PK\x03\x04 zip",
 		"notes.docx":  "PK\x03\x04 docx",
 	}
@@ -88,6 +89,7 @@ func TestOutboxTicketAttachmentEveryType(t *testing.T) {
 		"page.html":   "application/octet-stream",
 		"pic.png":     "image/png",
 		"clip.mp4":    "video/mp4",
+		"voice.wav":   "audio/wav",
 		"bundle.zip":  "application/zip",
 		"notes.docx":  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	}
@@ -115,7 +117,7 @@ func TestOutboxTicketAttachmentEveryType(t *testing.T) {
 			rec := httptest.NewRecorder()
 			f.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, out.URL, nil))
 			cd := rec.Header().Get("Content-Disposition")
-			wantInline := inline && (name == "pic.png" || name == "clip.mp4")
+			wantInline := inline && (name == "pic.png" || name == "clip.mp4" || name == "voice.wav")
 			if rec.Code != http.StatusOK || strings.HasPrefix(cd, "inline") != wantInline || strings.HasPrefix(cd, "attachment") == wantInline {
 				t.Fatalf("%s inline=%t get code=%d cd=%q", name, inline, rec.Code, cd)
 			}

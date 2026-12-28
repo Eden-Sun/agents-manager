@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { downloadFailure, emptyReason, fileSize, INLINE_PREVIEW_EXTENSIONS, isBrowserPreviewable, isPreviewableImage, isPreviewableVideo, lastSettledTurnKey, mergeOutboxFiles, orderFiles, outboxExtTone, previewPlacement, readOutbox, relayedOutboxRefs, remainingLabel, remainingNow, splitOutboxExt, splitOutboxName, videoMimeType } from './outboxList'
+import { downloadFailure, emptyReason, fileSize, INLINE_PREVIEW_EXTENSIONS, isBrowserPreviewable, isPlayableAudio, isPreviewableImage, isPreviewableVideo, lastSettledTurnKey, mergeOutboxFiles, orderFiles, outboxExtTone, previewPlacement, readOutbox, relayedOutboxRefs, remainingLabel, remainingNow, splitOutboxExt, splitOutboxName, videoMimeType } from './outboxList'
 import { ApiError } from '../api/types'
 
 const file = (name: string, modified: number, remainingSecs: number | null = 3600) => ({ name, size: 1, modified, remainingSecs })
@@ -160,9 +160,20 @@ test('isPreviewableVideo：mp4／mov／webm／m4v 不分大小寫都是影片，
   assert.equal(videoMimeType('clip.mp4'), 'video/mp4')
 })
 
+test('isPlayableAudio：wav／mp3／m4a／aac／ogg／oga／opus／flac／weba 不分大小寫都是音訊，其他不是', () => {
+  for (const n of ['a.wav', 'a.WAV', 'a.mp3', 'a.MP3', 'a/b.m4a', 'x.AAC', 'x.ogg', 'x.OGA', 'x.opus', 'x.FLAC', 'x.weba']) {
+    assert.equal(isPlayableAudio(n), true, n)
+  }
+  for (const n of ['clip.mp4', 'a.png', 'wav.txt', 'wav', 'a.mid']) {
+    assert.equal(isPlayableAudio(n), false, n)
+  }
+})
+
 test('前端 isBrowserPreviewable 白名單與後端 is_inline_allowed 完全相同（issue #1868）', () => {
   const backendExtensions = [
-    'pdf', 'mp4', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'log', 'md', 'csv', 'tsv', 'json',
+    'pdf', 'mp4',
+    'wav', 'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'weba',
+    'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'log', 'md', 'csv', 'tsv', 'json',
   ]
   assert.deepEqual(
     [...INLINE_PREVIEW_EXTENSIONS].sort(),

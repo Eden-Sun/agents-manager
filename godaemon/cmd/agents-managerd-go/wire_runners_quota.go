@@ -25,6 +25,7 @@ import (
 
 const (
 	creditExpiryLoopName = "reset-credit-expiry"
+	weekRatioLoopName    = "quota-week-ratio"
 	grokDefaultAccount   = "@default"
 	quotaCodexLoopName   = "quota-codex-poller"
 	quotaClaudeLoopName  = "quota-claude-poller"
@@ -408,7 +409,7 @@ func wireRunnersQuota(c *core) {
 		Base: func(host, kind string, identity *string) string {
 			return qm.QuotaBaseForHost(c.run.peers.quotaIDs, host, kind, identity)
 		},
-		Store: store,
+		Store: store, Cold: store,
 		Runs: func(ctx context.Context, host string) (runs []rq.CodexPaneRun, err error) {
 			err = c.store.Read(func(conn db.CoreConn) (err error) {
 				runs, err = rq.CodexPaneRuns(ctx, conn, host)
@@ -518,6 +519,10 @@ func wireRunnersQuota(c *core) {
 		loop{name: rq.AgyLoginWatcherLoopName, restartable: true, run: rq.NewAgyLoginWatcher(refresh, auth, refresh, rq.NewAgyTokenProbe(c.rt.HostExec, c.rt.LocalFS, q), q, c.rt.Clock).Run},
 		loop{name: rq.AgyIdentityPollerLoopName, restartable: true, run: rq.NewAgyIdentityPoller(q, q, c.rt.Clock).Run},
 		loop{name: rq.AgyKickstartLoopName, restartable: true, run: rq.NewAgyKickstartLoop(kick, q, c.rt.Clock).Run},
+		loop{name: weekRatioLoopName, restartable: true, run: func(ctx context.Context) {
+			rq.RunWeekRatioTicker(ctx, c.rt.Clock, qm.RatioEvery, store.RefreshRatios)
+		}},
+		loop{name: coldBackfillLoopName, run: rq.ColdBackfill{Clock: c.rt.Clock, Files: c.rt.LocalFS, Homes: q.codexHomeUses, Store: store}.Run},
 		loop{name: creditExpiryLoopName, run: func(ctx context.Context) {
 			rq.RunCreditExpiryTicker(ctx, c.rt.Clock, every, store.Readings, alerts, func(key, id string, err error) {
 				slog.Warn("reset credit expiry: pushing the alert failed", "key", key, "credit", id, "error", err)

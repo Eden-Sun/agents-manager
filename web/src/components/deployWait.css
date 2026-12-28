@@ -84,3 +84,15 @@
     min-height: 36px;
   }
 }
+
+@media (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .deploy-wait-actions .btn {
+    position: relative;
+  }
+
+  .deploy-wait-actions .btn::before {
+    content: '';
+    position: absolute;
+    inset: -8px 0;
+  }
+}

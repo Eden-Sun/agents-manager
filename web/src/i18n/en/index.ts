@@ -3,6 +3,7 @@ import { mergeDicts } from '../../lib/i18n/translate'
 import bots from './bots'
 import chat from './chat'
 import chatVoice from './chat-voice'
+import chatMeeting from './chat-meeting'
 import common from './common'
 import core from './core'
 import hosts from './hosts'
@@ -17,6 +18,7 @@ export const EN_PARTS: Readonly<Record<string, Dict>> = {
   common,
   chat,
   'chat-voice': chatVoice,
+  'chat-meeting': chatMeeting,
   bots,
   hosts,
   updates,

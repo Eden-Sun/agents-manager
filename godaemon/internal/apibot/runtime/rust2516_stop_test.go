@@ -337,11 +337,13 @@ func TestDroppingPendingPortWaiterPreservesTheSameJoinReceipt(t *testing.T) {
 	}
 	await16(t, entered, "runner entry")
 	g.exec("UPDATE runs SET state='stopping' WHERE id='r' AND bot_id='b'")
+	cancelled := g.watchCancel(key16)
 	ctx, drop := context.WithCancel(context.Background())
 	waiter := go16(func() error {
 		_, err := g.rt.CancelAndJoin(ctx, key16)
 		return err
 	})
+	await16(t, cancelled, "the first waiter requests cancellation")
 	pending16(t, waiter, "waiter before the runner joins")
 	drop()
 	if err := result16(t, waiter, "dropped waiter"); err == nil {

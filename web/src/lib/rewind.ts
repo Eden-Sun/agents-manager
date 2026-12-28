@@ -1,4 +1,5 @@
 import { ApiError, isClaudeHarness, type Bot, type Message, type Run } from '../api/types'
+import { parseCallTalk } from './callTalk'
 import { t } from './i18n'
 import { humanMessage, plainErrMsg } from './errText'
 
@@ -22,7 +23,7 @@ export function markRewound(list: Message[], messageId: string, at: string): Mes
   if (i < 0) return null
   let changed = false
   const next = list.map((m, j) => {
-    if (j < i || m.rewound_at) return m
+    if (j < i || m.rewound_at || parseCallTalk(m)?.open) return m
     changed = true
     return { ...m, rewound_at: at }
   })
@@ -35,7 +36,7 @@ export function markRewoundInGroup<T extends Message>(list: T[], messageId: stri
   const conv = list[i].conversation_id
   let changed = false
   const next = list.map((m, j) => {
-    if (j < i || m.rewound_at || m.conversation_id !== conv) return m
+    if (j < i || m.rewound_at || m.conversation_id !== conv || parseCallTalk(m)?.open) return m
     changed = true
     return { ...m, rewound_at: at }
   })

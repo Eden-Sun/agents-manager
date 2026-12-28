@@ -1,9 +1,13 @@
 import { useLayoutEffect, useRef } from 'react'
 import { isVoiceCallLive, useVoiceCallStore } from '../store/voiceCall'
 import { registerVoiceCallBarSlot, type VoiceCallBarPlace } from '../store/voiceCallBarSlot'
+import { useMeetingStore } from '../meeting/store'
+import { isMeetingLive } from '../meeting/types'
 
 export function VoiceCallBarSlot({ place }: { place: VoiceCallBarPlace }) {
-  const live = useVoiceCallStore((s) => isVoiceCallLive(s.phase))
+  const callLive = useVoiceCallStore((s) => isVoiceCallLive(s.phase))
+  const meetingBar = useMeetingStore((s) => isMeetingLive(s.meeting?.state))
+  const live = callLive || meetingBar
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (live && ref.current) return registerVoiceCallBarSlot(ref.current, place)

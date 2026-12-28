@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -43,14 +42,10 @@ func voiceLiveTokenOK(r *http.Request, originOK func(host string, origins []stri
 	if !ok {
 		return false
 	}
-	if r.URL.Query().Get("ticket") != "" {
-		return socketTicketOK(r, want, wsticket.PurposeVoice)
+	if r.URL.Query().Get("ticket") == "" {
+		return false
 	}
-	if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("token")), []byte(want)) == 1 {
-		slog.Warn("voice live: legacy ?token= authentication accepted for one release; clients should migrate to tickets")
-		return true
-	}
-	return false
+	return socketTicketOK(r, want, wsticket.PurposeVoice)
 }
 
 func socketUIToken(r *http.Request, originOK func(host string, origins []string) bool) (string, bool) {
@@ -177,7 +172,7 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 			close(stopCh)
 		}()
 		defer gosafe.Recover("aitext.voiceLive.stream")
-		res.text, res.err = rt.Voice.StreamLive(ctx, strings.TrimSpace(start.Mime), voice.Keywords(name, label), liveCh)
+		res.text, res.err = rt.Voice.StreamLive(ctx, strings.TrimSpace(start.Mime), rt.Voice.Keywords(ctx, name, label), liveCh)
 	}()
 	res := <-resultCh
 	text, liveErr := res.text, res.err

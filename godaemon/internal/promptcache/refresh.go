@@ -21,6 +21,7 @@ type Refresher struct {
 	Files    ports.LocalFS
 	Lineage  LineageTokens
 	Events   ports.EventSink
+	Resumed  bool
 }
 
 func (r Refresher) RefreshCodex(ctx context.Context, runID, botID string, nativeSessionID *string) {
@@ -35,6 +36,7 @@ func (r Refresher) RefreshCodex(ctx context.Context, runID, botID string, native
 	if err != nil {
 		return
 	}
+	dropped := r.Store.follow(runID, session, r.Resumed)
 	var changed bool
 	var totals *SyncTotals
 	if host == localHost {
@@ -51,12 +53,12 @@ func (r Refresher) RefreshCodex(ctx context.Context, runID, botID string, native
 			return *chunk, true
 		})
 	}
-	if totals != nil && totals.Context != nil {
+	if totals != nil && totals.Context != nil && !r.Resumed {
 		if err := r.Lineage.RecordRolloutTokens(ctx, botID, session, totals.Total, *totals.Context); err != nil {
 			slog.Warn("prompt cache：lineage token 回寫失敗", "bot_id", botID, "error", err)
 		}
 	}
-	if changed {
+	if changed || dropped {
 		if err := r.Events.BotStatusChanged(ctx, ports.BotID(botID)); err != nil {
 			slog.Warn("prompt cache：bot_status 發送失敗", "bot_id", botID, "error", err)
 		}

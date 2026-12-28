@@ -43,6 +43,10 @@ type callAudioByHost struct {
 	mac   *voicecall.Mac
 }
 
+func (a callAudioByHost) HostOf(ctx context.Context, id string) (string, error) {
+	return a.host.hostOf(ctx, id)
+}
+
 func (a callAudioByHost) Ready(botID string) bool {
 	host, err := a.host.hostOf(context.Background(), botID)
 	return err != nil || host != tools.LocalHost || a.local.Ready()
@@ -193,7 +197,7 @@ func (m *macHosts) ClosePane(ctx context.Context, host, workspace string) error 
 	}
 	switch ours, open := callWorkspace(list, workspace); {
 	case open && !ours:
-		slog.Warn("voice call: the workspace recorded for the helper now belongs to something else and is left alone", "host", host, "workspace", workspace)
+		slog.Warn("voice call: the recorded hidden workspace now belongs to something else and is left alone", "host", host, "workspace", workspace)
 	case open:
 		if err := m.c.rt.HerdrPort.WorkspaceClose(ctx, fence, session, workspace); err != nil {
 			return err
@@ -221,7 +225,7 @@ func (m *macHosts) SweepPanes(ctx context.Context, host string) error {
 		if w.Label != callMacLabel {
 			continue
 		}
-		slog.Info("voice call: closing a helper workspace left on the Mac", "host", host, "workspace", w.ID)
+		slog.Info("voice call: closing a hidden workspace left on the Mac", "host", host, "workspace", w.ID)
 		if cerr := m.c.rt.HerdrPort.WorkspaceClose(ctx, fence, session, w.ID); cerr != nil {
 			err = errors.Join(err, cerr)
 			continue
@@ -486,6 +490,8 @@ func (c *core) watchCallMacs(ctx context.Context, hosts *macHosts, mac *voicecal
 				botStatusEmitter{c}.EmitBotStatus(ctx, id)
 			}
 		}
+		c.meetings.open(ctx)
+		c.meetings.prepareName(ctx)
 		select {
 		case <-ctx.Done():
 		case <-t.C:

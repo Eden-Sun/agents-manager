@@ -32,6 +32,7 @@ type fakePlan struct {
 	Garbage string            `json:"garbage"`
 	Mute    bool              `json:"mute"`
 	Slow    int               `json:"slow"`
+	Opening int               `json:"opening"`
 	Restore int               `json:"restore"`
 	Refuse  bool              `json:"refuse"`
 	Input   string            `json:"input"`
@@ -141,6 +142,7 @@ func fakeServe(home, dir string, plan fakePlan, note func(string, ...any)) int {
 		return 1
 	}
 	note("open %v %v", open["pane"], open["herdr_socket"])
+	time.Sleep(time.Duration(plan.Opening) * time.Millisecond)
 	if plan.Fail != "" {
 		say(map[string]any{"type": "failed", "code": plan.Fail})
 		return 1

@@ -17,13 +17,15 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
 type rig struct {
-	h   *Handler
-	bus *eventbus.Bus
-	bg  *appstate.Background
-	url string
+	h       *Handler
+	bus     *eventbus.Bus
+	bg      *appstate.Background
+	tickets *wsticket.Store
+	url     string
 }
 
 func newRig(t *testing.T, o Options) *rig {
@@ -32,6 +34,9 @@ func newRig(t *testing.T, o Options) *rig {
 	o.Background = appstate.NewBackground()
 	if o.UIToken == nil {
 		o.UIToken = auth.Fixed("test-token")
+	}
+	if o.Tickets == nil {
+		o.Tickets = wsticket.New()
 	}
 	h, err := New(o)
 	if err != nil {
@@ -45,7 +50,20 @@ func newRig(t *testing.T, o Options) *rig {
 		}
 		srv.Close()
 	})
-	return &rig{h: h, bus: o.Bus, bg: o.Background, url: srv.URL}
+	return &rig{h: h, bus: o.Bus, bg: o.Background, tickets: o.Tickets, url: srv.URL}
+}
+
+func (r *rig) mintWS(t *testing.T) string {
+	t.Helper()
+	tok, err := r.h.o.UIToken.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.tickets.Mint(wsticket.Binding{Purpose: wsticket.PurposeWS}, "user", "", tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func ctxT(t *testing.T) context.Context {
@@ -56,7 +74,7 @@ func ctxT(t *testing.T) context.Context {
 
 func (r *rig) dial(t *testing.T, query string) *websocket.Conn {
 	t.Helper()
-	conn, _, err := websocket.Dial(ctxT(t), r.url+"/ws?token=test-token"+query, nil)
+	conn, _, err := websocket.Dial(ctxT(t), r.url+"/ws?ticket="+r.mintWS(t)+query, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +273,7 @@ func TestConnectionCapReleasesSlots(t *testing.T) {
 	r := newRig(t, Options{MaxConnections: 2})
 	first := r.dial(t, "")
 	r.dial(t, "")
-	_, resp, err := websocket.Dial(ctxT(t), r.url+"/ws?token=test-token", nil)
+	_, resp, err := websocket.Dial(ctxT(t), r.url+"/ws?ticket="+r.mintWS(t), nil)
 	if err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("third connection: %v", err)
 	}
@@ -370,11 +388,12 @@ func TestARotatedUITokenStopsOpeningConnections(t *testing.T) {
 	}
 	r := newRig(t, Options{UIToken: token})
 	r.dial(t, "")
+	oldTicket := r.mintWS(t)
 	if err := os.WriteFile(path, []byte("rotated-token-value\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, resp, err := websocket.Dial(ctxT(t), r.url+"/ws?token=test-token", nil)
+	_, resp, err := websocket.Dial(ctxT(t), r.url+"/ws?ticket="+oldTicket, nil)
 	if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("old token still opens a connection: %v", err)
+		t.Fatalf("old token ticket still opens a connection: %v", err)
 	}
 }

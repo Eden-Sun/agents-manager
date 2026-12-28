@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"log/slog"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agylive"
@@ -17,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/livesweep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
+	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 )
 
 type livesweepWiring struct {
@@ -215,10 +217,14 @@ func (c *core) refreshCodexCacheNow(ctx context.Context, run db.Run, pane string
 	if bound, ok := (pollFallback{c}).BindIdleCodexSession(ctx, run); ok {
 		run = bound
 	}
-	session := run.NativeSessionID
+	session, resumed := run.NativeSessionID, false
 	if session == nil || strings.TrimSpace(*session) == "" {
-		got, ok := codexLive{c}.LiveSession(ctx, run, pane)
-		if !ok {
+		got, bound, reachable := codexLive{c}.session(ctx, run, pane)
+		if !bound && reachable {
+			got, resumed = run.UnconfirmedResume()
+			bound = resumed
+		}
+		if !bound {
 			return
 		}
 		session = &got
@@ -232,13 +238,29 @@ func (c *core) refreshCodexCacheNow(ctx context.Context, run db.Run, pane string
 	}
 	promptcache.Refresher{
 		Store: c.lcTurn.ledger.PromptCache(), BotHost: c.botHost, Rollouts: c.rt.Transcripts, Files: c.rt.LocalFS,
-		Lineage: lineage.TokenWriter{RW: c.conn}, Events: c.rt.EventSink,
+		Lineage: lineage.TokenWriter{RW: c.conn}, Events: c.rt.EventSink, Resumed: resumed,
 	}.RefreshCodex(ctx, run.ID, run.BotID, session)
 	if fence == nil {
 		return
 	}
 	if reading, ok := c.lcTurn.ledger.PromptCache().TakeRateLimits(run.ID); ok {
 		codex.StoreRollout(ctx, *fence, run.ID, reading)
+	}
+	c.refreshColdCost(ctx, codex, *fence, run)
+}
+
+func (c *core) refreshColdCost(ctx context.Context, codex *rq.CodexDeps, fence ports.HostFence, run db.Run) {
+	cache := c.lcTurn.ledger.PromptCache()
+	model := cache.CodexModel(run.ID)
+	if run.RuntimeModel != nil && strings.TrimSpace(*run.RuntimeModel) != "" {
+		model = strings.TrimSpace(*run.RuntimeModel)
+	}
+	rate, ok := codex.LearnCold(ctx, fence, run.ID, model, cache.TakeColdCalls(run.ID))
+	if !ok || !cache.SetColdRate(run.ID, rate) {
+		return
+	}
+	if err := c.rt.EventSink.BotStatusChanged(ctx, ports.BotID(run.BotID)); err != nil {
+		slog.Warn("codex cold cache cost: could not send bot_status", "bot", run.BotID, "error", err)
 	}
 }
 

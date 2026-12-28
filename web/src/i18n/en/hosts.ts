@@ -306,7 +306,7 @@ export default {
   '訊息翻譯': 'Message translation',
   '翻譯設定需要更新 daemon。': 'Translation settings need a newer daemon.',
   '對話訊息與更新框的翻譯：可改用 Claude、OpenAI 或 Gemini 供應商（各家都先在對應 API 分頁啟用並填入金鑰）。': 'Chat message and update-box translation: can use Claude, OpenAI or Gemini (enable each provider and add its key in the corresponding API tab first).',
-  '語音輸入與朗讀設定已移到「語音與翻譯」分頁。': 'Voice input and read-aloud settings have moved to the "Voice & Translation" tab.',
+  '語音輸入設定已移到「語音與翻譯」分頁。': 'Voice input settings have moved to the "Voice & Translation" tab.',
   '翻譯相關設定（供應商、模型、自動翻譯）已移到「語音與翻譯」分頁。': 'Translation settings (provider, model, auto-translate) have moved to the "Voice & Translation" tab.',
   '語音與翻譯設定 →': 'Voice & Translation settings →',
   '單回合成本上限（美元）': 'Per-turn cost cap (USD)',

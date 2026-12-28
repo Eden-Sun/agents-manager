@@ -2,6 +2,7 @@ package voice
 
 import (
 	"crypto/sha256"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -46,9 +47,13 @@ func ParseID(b []byte) (string, error) {
 
 var secretMarkers = []string{"sk-", "api_key", "token=", "bearer ", "password", "secret"}
 
-func Keywords(bot, project string) []string {
+const maxHostKeywords = 8
+
+func Keywords(bot, project string, hosts ...string) []string {
 	var words []string
-	for _, name := range []string{bot, project, "herdr", "AG Man", "SQLite", "m4p"} {
+	hosts = slices.DeleteFunc(slices.Clone(hosts), func(h string) bool { return h == "local" })
+	hosts = hosts[:min(len(hosts), maxHostKeywords)]
+	for _, name := range append([]string{bot, project, "herdr", "AG Man", "SQLite"}, hosts...) {
 		word := strings.TrimFunc(name, unicode.IsSpace)
 		lower := asciiLower(word)
 		if word == "" || utf8.RuneCountInString(word) > 48 || strings.IndexFunc(name, unicode.IsControl) >= 0 || strings.ContainsAny(word, "<>/\\") || containsAny(lower, secretMarkers) || containsFold(words, word) {

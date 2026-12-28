@@ -3,8 +3,10 @@ package runwire
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -43,9 +45,9 @@ func (g GuardRefresher) Spawn(ctx context.Context, host string) {
 			case err == nil:
 				return
 			case i+1 < len(guardRetryWaits):
-				slog.Warn("could not refresh the remote kill guard; will retry", "host", host, "attempt", i+1, "error", err)
+				slog.Warn("could not refresh the remote hook scripts; will retry", "host", host, "attempt", i+1, "error", err)
 			default:
-				slog.Warn("gave up refreshing the remote kill guard until this host reconnects or the daemon restarts", "host", host, "error", err)
+				slog.Warn("gave up refreshing the remote hook scripts until this host reconnects or the daemon restarts", "host", host, "error", err)
 			}
 		}
 	})
@@ -60,6 +62,28 @@ func (g GuardRefresher) Once(ctx context.Context, host string) error {
 	if !ok {
 		return errors.New("host " + host + " has no current fence")
 	}
+	return errors.Join(g.refreshHooks(ctx, h), g.refreshGuards(ctx, h))
+}
+
+func (g GuardRefresher) refreshHooks(ctx context.Context, h setup.Host) error {
+	r, err := g.Run.Setup.RefreshRemoteHooks(ctx, h)
+	if err != nil {
+		return fmt.Errorf("remote hook.sh: %w", err)
+	}
+	if r.Updated > 0 {
+		slog.Info("remote hook.sh updated; running bots pick it up on their next hook", "host", h.Name, "bots", r.Updated)
+	}
+	if len(r.OtherLayout) > 0 {
+		slog.Info("left older remote hook.sh files alone; a start of these bots replaces them", "host", h.Name, "bots", r.OtherLayout)
+	}
+	if len(r.Failed) > 0 {
+		return fmt.Errorf("remote hook.sh: could not replace it for %s", strings.Join(r.Failed, ", "))
+	}
+	return nil
+}
+
+func (g GuardRefresher) refreshGuards(ctx context.Context, h setup.Host) error {
+	host, deps := h.Name, g.Run.Setup
 	bots, err := g.runningBots(ctx, host)
 	if err != nil {
 		return err

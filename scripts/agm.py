@@ -1555,6 +1555,29 @@ def cmd_handoff(client: Client, cfg: dict, args) -> object:
 
 QUOTA_PROBE_TIMEOUT = 300.0
 
+def cmd_meeting(client: Client, cfg: dict, args) -> object:
+    path = "/api/bots/" + path_segment(os.environ["AM_BOT_ID"]) + "/meeting"
+    try:
+        raw = sys.stdin.read(262145)
+        if len(raw) > 262144:
+            raise ValueError
+        data = json.loads(raw)
+        if args.op == "upcoming" and isinstance(data, list):
+            return client.put(path + "/upcoming", {"meetings": data})
+        fields = {"upcoming_id", "link", "password"}
+        if args.op == "join" and isinstance(data, dict) and set(data) == fields and all(isinstance(v, str) and v for v in data.values()):
+            client.post(path, data)
+            return {"accepted": True}
+    except AgmError as e:
+        detail = e.extra.get("detail")
+        code = detail.get("error") if isinstance(detail, dict) else None
+        if not isinstance(code, str) or not re.fullmatch(r"[a-z_]{2,64}", code) or code in raw:
+            code = e.kind
+        raise AgmError(code, "Meeting request failed", e.exit_code, status=e.extra.get("status")) from None
+    except (ValueError, RecursionError):
+        pass
+    raise AgmError("invalid_meeting", "Expected meeting JSON on stdin", 2)
+
 def cmd_peers(client: Client, cfg: dict, args) -> object:
     project_id = _project_id()
     query = {"for": args.for_track} if getattr(args, "for_track", None) else None
@@ -3467,6 +3490,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--summary-file")
     s.set_defaults(func=cmd_handoff)
 
+    s = sub.add_parser("meeting", help="Supply upcoming meetings or join an approved one using JSON from stdin")
+    s.add_argument("op", choices=("upcoming", "join"))
+    s.set_defaults(func=cmd_meeting)
+
     s = sub.add_parser("peers", help="列出同專案 bot 與觀察狀態")
     s.add_argument("--for", dest="for_track", help="專家模式：依 track 評估候選執行者（回傳 candidates）")
     s.set_defaults(func=cmd_peers)
@@ -3703,6 +3730,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         args = build_parser().parse_args(argv)
     except AgmError as e:
+        if "meeting" in raw_argv:
+            e = AgmError("bad_args", "Use agm meeting upcoming or join with JSON on stdin", 2)
         json.dump(e.to_json(), sys.stderr, ensure_ascii=False, indent=None if "--compact" in raw_argv else 2)
         sys.stderr.write("\n")
         return e.exit_code
@@ -3712,7 +3741,9 @@ def main(argv: list[str] | None = None) -> int:
         client = None
         if getattr(args, "needs_client", True):
             timeout = args.timeout if args.timeout is not None else DEFAULT_TIMEOUT
-            if (args.cmd in ("peers", "requests", "schedules", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "restore", "delete", "set", "answer", "question") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
+            if args.cmd == "meeting" and not os.environ.get("AM_BOT_ID"):
+                raise AgmError("no_bot_token", "Meeting commands require bot credentials", 2)
+            if (args.cmd in ("meeting", "peers", "requests", "schedules", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "restore", "delete", "set", "answer", "question") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
                 headers = bot_auth_headers({})
                 if not (headers.get("X-AM-Bot-Token") or (headers.get("X-AM-Child-Spawn-Id") and headers.get("X-AM-Child-Token"))):
                     raise AgmError("no_bot_token", "缺少 bot 憑證", 2)

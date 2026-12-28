@@ -79,7 +79,7 @@ export function RolePolicyEditor({ project }: { project: Project }) {
           {t('全部加入建議')}
         </button>
       </div>
-      <p className="hint">{t('設定角色的 context 上限與保溫。不設＝跟預設（現有行為）；「加入建議」只帶入草稿，要按儲存才會生效（改動後的 Bot 需重啟）。保溫只影響 claude，codex 永快取不需保溫。')}</p>
+      <p className="hint">{t('設定角色的 context 上限與保溫。不設＝跟預設（現有行為）；「加入建議」只帶入草稿，要按儲存才會生效（改動後的 Bot 需重啟）。非主力的 codex 不保溫，只在 cache 到期前自動壓縮一次。')}</p>
       <div className="rp-cards">
         {RUNTIME_ROLES.map((r) => {
           const value = draft[r] ?? {}

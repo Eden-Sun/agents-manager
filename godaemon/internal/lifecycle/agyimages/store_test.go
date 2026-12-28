@@ -341,3 +341,39 @@ func TestSweepRemovesExpiredAndOverCapFilesOnceAndClosesStaleMarks(t *testing.T)
 		t.Fatalf("fresh = %s", st)
 	}
 }
+
+func TestSweepPurgesExpiredClearedRowsAndKeepsFreshClearedRows(t *testing.T) {
+	d := store(t, "")
+	ctx := context.Background()
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	addImage(t, d, "b1", "old-cleared", 10, "2026-11-26T10:00:00.000Z", "")
+	addImage(t, d, "b1", "fresh-cleared", 10, "2026-11-26T11:30:00.000Z", "")
+	if err := ClearLocalPath(ctx, d, "att-old-cleared"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ClearLocalPath(ctx, d, "att-fresh-cleared"); err != nil {
+		t.Fatal(err)
+	}
+	var removed []string
+	Sweep(ctx, d, now, func(_ context.Context, p string) error {
+		removed = append(removed, p)
+		return nil
+	})
+	if len(removed) != 0 {
+		t.Fatalf("removed = %v, want none", removed)
+	}
+	known, err := KnownHashes(ctx, d, "b1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := known["old-cleared"]; ok {
+		t.Fatalf("expired cleared row still known: %v", known)
+	}
+	if _, ok := known["fresh-cleared"]; !ok {
+		t.Fatalf("fresh cleared row dropped early: %v", known)
+	}
+	var attCount int
+	if err := d.QueryRow("SELECT count(*) FROM attachments WHERE id = 'att-old-cleared'").Scan(&attCount); err != nil || attCount != 1 {
+		t.Fatalf("attachment row = %d, %v", attCount, err)
+	}
+}

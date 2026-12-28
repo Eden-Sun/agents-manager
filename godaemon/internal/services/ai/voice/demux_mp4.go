@@ -62,6 +62,7 @@ func mp4Path(b mp4Box, kinds ...string) (mp4Box, bool) {
 }
 
 type mp4Track struct {
+	overLimit    bool
 	id           uint32
 	timescale    uint32
 	audio        bool
@@ -264,6 +265,20 @@ func parseTrak(trak mp4Box) (mp4Track, bool) {
 			}
 		}
 	}
+	for _, table := range children {
+		countAt := 4
+		switch table.kind {
+		case "stsz":
+			countAt = 8
+		case "stts", "stsc", "stco", "co64":
+		default:
+			continue
+		}
+		if len(table.data) >= countAt+4 && binary.BigEndian.Uint32(table.data[countAt:]) > MaxAACPackets {
+			t.overLimit = true
+			return t, true
+		}
+	}
 	if stts, ok := mp4Find(children, "stts"); ok && len(stts.data) >= 8 {
 		rows, ok := u32s(stts.data[8:], int(binary.BigEndian.Uint32(stts.data[4:])), 2)
 		if !ok {
@@ -277,9 +292,6 @@ func parseTrak(trak mp4Box) (mp4Track, bool) {
 		fixed := binary.BigEndian.Uint32(stsz.data[4:])
 		count := binary.BigEndian.Uint32(stsz.data[8:])
 		if fixed != 0 {
-			if count > MaxAACPackets+1 {
-				count = MaxAACPackets + 1
-			}
 			for range count {
 				t.sizes = append(t.sizes, fixed)
 			}
@@ -323,32 +335,32 @@ func parseTrak(trak mp4Box) (mp4Track, bool) {
 }
 
 func mp4Sample(d *demuxed, file []byte, track uint32, pts int64, dur uint32, off, size uint64) bool {
+	if len(d.packets) >= MaxAACPackets {
+		d.tail = AudioDurationUnverified
+		return false
+	}
 	if off > uint64(len(file)) || size > uint64(len(file))-off {
 		d.tail = AudioInvalid
 		return false
 	}
 	d.packets = append(d.packets, demuxPacket{track: uint64(track), pts: pts, dur: uint64(dur), data: file[off : off+size]})
-	return len(d.packets) <= MaxAACPackets
+	return true
 }
 
 func moovSamples(d *demuxed, file []byte, t mp4Track) bool {
 	var durs []uint32
 	for i, n := range t.sttsCounts {
-		for range n {
+		for range min(int(n), len(t.sizes)-len(durs)) {
 			durs = append(durs, t.sttsDeltas[i])
-			if len(durs) > len(t.sizes) {
-				break
-			}
 		}
 	}
-	sample := 0
+	sample, row := 0, 0
 	var pts int64
+	var per uint32
 	for ci, chunkOff := range t.chunks {
-		per := uint32(0)
-		for _, row := range t.stsc {
-			if uint64(row[0]) <= uint64(ci+1) {
-				per = row[1]
-			}
+		for row < len(t.stsc) && uint64(t.stsc[row][0]) <= uint64(ci+1) {
+			per = t.stsc[row][1]
+			row++
 		}
 		off := chunkOff
 		for range per {
@@ -535,6 +547,9 @@ func demuxMp4(file []byte) (demuxed, error) {
 		t, ok := parseTrak(k)
 		if !ok {
 			return demuxed{}, AudioInvalid
+		}
+		if t.overLimit {
+			return demuxed{}, AudioDurationUnverified
 		}
 		tracks = append(tracks, &t)
 		byID[t.id] = &t

@@ -268,10 +268,22 @@ button:disabled {
   transition: opacity 0s linear 400ms, transform 0s linear 400ms;
 }
 
-.icon-tip[data-tip]:hover::after,
+@media (hover: hover) and (pointer: fine) {
+  .icon-tip[data-tip]:hover::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
 .icon-tip[data-tip]:focus-visible::after {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+
+@media (pointer: coarse) {
+  .icon-tip[data-tip]:hover::after {
+    opacity: 0;
+  }
 }
 
 .bot-actions .icon-tip[data-tip]::after {
@@ -1247,7 +1259,14 @@ button:disabled {
   --btn-ghost-border: color-mix(in srgb, var(--text) 50%, transparent);
 }
 
-.tab:not([aria-selected='true']):hover:not(:disabled),
+@media (hover: hover) {
+  :where(.main-head > .tabs) > .tab:not([aria-selected='true']):hover:not(:disabled) {
+    background: var(--btn-ghost-bg-hover);
+    color: var(--btn-ghost-fg-hover);
+  }
+}
+
+.tab:not([aria-selected='true']):hover:not(:disabled):not(:where(.main-head > .tabs > .tab)),
 .mem-open:hover:not(:disabled) .mem-badge,
 .mem-pop-refresh:hover:not(:disabled),
 .mem-pop-act button:hover:not(:disabled),
@@ -2277,6 +2296,18 @@ button.pane-toggle:hover:not(:disabled) {
 .notice button:hover {
   color: var(--text);
   background: var(--bg-hover);
+}
+
+@media (width <= 640px), (height <= 500px) and (width >= 500px) and (width <= 1000px) and (pointer: coarse) {
+  .notice > button:not(.notice-action) {
+    position: relative;
+  }
+
+  .notice > button:not(.notice-action)::before {
+    content: '';
+    position: absolute;
+    inset: -9px;
+  }
 }
 
 @keyframes notice-in {

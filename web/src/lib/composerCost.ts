@@ -23,6 +23,7 @@ export interface CacheInput {
   keptWarmAt?: string | null
   ttlSecs: number | null | undefined
   apiLastTokens?: number | null
+  fiveHourLeft?: number | null
   nowMs: number
   working: boolean
 }
@@ -33,6 +34,8 @@ export interface CacheView {
   working: boolean
   approx: boolean
   rewriteTokens: number | null
+  fiveHourPct?: number | null
+  fiveHourLeft?: number | null
   contextUnknown?: boolean
 }
 
@@ -96,7 +99,7 @@ function fromPromptCache(pc: PromptCacheInfo, input: CacheInput, fallbackTokens:
   if (pc.warm !== false && (remaining === null || remaining > 0)) {
     return { state: 'hot', mins: remaining === null ? null : Math.max(1, Math.ceil(remaining / 60)), working: false, approx, rewriteTokens: null }
   }
-  return { state: 'cold', mins: null, working: false, approx, rewriteTokens: pc.recache_tokens_if_cold ?? fallbackTokens }
+  return { state: 'cold', mins: null, working: false, approx, rewriteTokens: pc.recache_tokens_if_cold ?? fallbackTokens, ...(pc.cold_five_hour_pct != null ? { fiveHourPct: pc.cold_five_hour_pct, fiveHourLeft: input.fiveHourLeft ?? null } : null) }
 }
 
 export function isMuseApiCache(kind: string | null | undefined, model: string | null | undefined): boolean {
@@ -105,7 +108,7 @@ export function isMuseApiCache(kind: string | null | undefined, model: string | 
 
 export function cacheView(input: CacheInput): CacheView | null {
   const { kind, status, lastApiAt, ttlSecs, nowMs, working } = input
-  if (!isClaudeHarness(kind as BotKind) && kind !== 'claude-api') return null
+  if (!isClaudeHarness(kind as BotKind) && kind !== 'claude-api' && kind !== 'codex') return null
   if (isMuseApiCache(kind, input.model)) return { state: 'api', mins: null, working, approx: false, rewriteTokens: null }
   const pc = input.promptCache ?? status?.prompt_cache ?? null
   const tokens = kind === 'claude-api' ? (input.apiLastTokens ?? null) : contextTokens(status, pc)
@@ -131,16 +134,47 @@ export function cacheLabel(v: CacheView): string {
     : t('熱（剩 {n} 分）', { n: v.mins })
 }
 
+export function wholePct(pct: number): string {
+  return pct < 1 ? '<1%' : `${Math.round(pct)}%`
+}
+
+function fiveHourShort(v: CacheView): number | null {
+  if (v.fiveHourPct == null || v.fiveHourLeft == null) return null
+  const left = Math.max(0, Math.floor(v.fiveHourLeft))
+  return Math.max(1, Math.round(v.fiveHourPct)) > left ? left : null
+}
+
+function withFiveHour(text: string, v: CacheView): string {
+  if (v.fiveHourPct == null) return text
+  const cost = t('{text}，約耗 5h {pct}', { text, pct: wholePct(v.fiveHourPct) })
+  const left = fiveHourShort(v)
+  return left === null ? cost : t('{text}；5h 只剩 {left}%，不夠', { text: cost, left })
+}
+
+function chipFiveHour(text: string, v: CacheView): string {
+  if (v.fiveHourPct == null) return text
+  const left = fiveHourShort(v)
+  return left === null ? `${text} · 5h ${wholePct(v.fiveHourPct)}` : t('快取冷 · 5h 只剩 {left}%，不夠', { left })
+}
+
 export function coldChipText(v: CacheView | null): string | null {
   if (!v || v.working || v.state !== 'cold' || v.rewriteTokens === null) return null
-  return t('快取冷 · 重寫 {tokens}', { tokens: tokensK(v.rewriteTokens) })
+  return chipFiveHour(t('快取冷 · 重寫 {tokens}', { tokens: tokensK(v.rewriteTokens) }), v)
 }
 
 export function coldChipShort(v: CacheView | null): string | null {
   if (!v || v.working) return null
   if (v.state === 'hot' && v.mins !== null && v.mins <= 2) return t('快取將過期')
   if (v.state !== 'cold') return null
-  return v.rewriteTokens !== null ? t('快取冷 · {tokens}', { tokens: tokensK(v.rewriteTokens) }) : t('快取冷')
+  return v.rewriteTokens !== null ? chipFiveHour(t('快取冷 · {tokens}', { tokens: tokensK(v.rewriteTokens) }), v) : t('快取冷')
+}
+
+export function coldPlaceholder(v: CacheView | null, phone: boolean): string | null {
+  if (!v || v.working || v.state !== 'cold' || v.fiveHourPct == null) return null
+  const pct = wholePct(v.fiveHourPct)
+  const left = fiveHourShort(v)
+  if (left === null) return phone ? t('快取冷，送出約耗 5h {pct}', { pct }) : t('快取已冷，送出約耗 5h {pct}', { pct })
+  return phone ? t('快取冷 耗 5h {pct} 剩 {left}%', { pct, left }) : t('快取已冷，約耗 5h {pct}，只剩 {left}%', { pct, left })
 }
 
 export function coldWarning(v: CacheView | null): string | null {
@@ -150,7 +184,7 @@ export function coldWarning(v: CacheView | null): string | null {
   }
   if (v.state !== 'cold') return null
   return v.rewriteTokens !== null
-    ? t('快取已過期，送出這則會重寫約 {tokens}', { tokens: tokensK(v.rewriteTokens) })
+    ? withFiveHour(t('快取已過期，送出這則會重寫約 {tokens}', { tokens: tokensK(v.rewriteTokens) }), v)
     : v.contextUnknown
       ? t('快取已過期；剛壓縮或接回過，context 大小下一回合才知道')
       : t('快取已過期，送出這則會重寫整段 context')

@@ -30,7 +30,7 @@ done
 [ -s "$data/ui-token" ] || { echo "test: daemon never wrote ui-token" >&2; cat "$log" >&2; exit 1; }
 
 ui=$(cat "$data/ui-token")
-created=$(curl -sS --max-time 10 -X POST -H "X-AM-Token: $ui" -H 'Content-Type: application/json' \
+created=$(curl -sS --max-time 10 -X POST -H @- <<<"X-AM-Token: $ui" -H 'Content-Type: application/json' \
   -d '{"name":"chk-bot","kind":"claude"}' "http://127.0.0.1:$port/api/projects/p-chk/bots")
 bot=$(printf '%s' "$created" | jq -r '.bot_id // empty')
 [ -n "$bot" ] || { echo "test: create bot failed: $created" >&2; exit 1; }

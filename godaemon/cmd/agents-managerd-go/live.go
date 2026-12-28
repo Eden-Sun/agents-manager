@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
@@ -60,7 +61,7 @@ func newLiveCore(opts options) (*core, error) {
 	if opts.dataDir == "" {
 		return nil, errors.New("empty live config directory")
 	}
-	if err := ensureLiveDataDir(opts.dataDir); err != nil {
+	if err := localfs.EnsureDataDir(opts.dataDir); err != nil {
 		return nil, err
 	}
 	dir, err := filepath.EvalSymlinks(opts.dataDir)
@@ -88,6 +89,11 @@ func newLiveCore(opts options) (*core, error) {
 		return nil, err
 	}
 	opts.existingInstall = !fresh && cfgInfo.Mode().IsRegular() && (isRegularFile(db.Path(root)) || isRegularFile(filepath.Join(root, "ui-token")))
+	if !opts.existingInstall {
+		if err := persistFreshExternalAccess(config.PathIn(opts.dataDir), opts.exe); err != nil {
+			return nil, err
+		}
+	}
 	conn, store, release, err := db.OpenLiveCore(root)
 	if err != nil {
 		return nil, err

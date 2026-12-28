@@ -172,7 +172,11 @@ func (d DirectGlobal) Settle(request core.QuotedRequest, response core.Response)
 	switch cc := usage["cache_creation"].(type) {
 	case nil:
 		if iterItems == nil {
-			write5m = cacheCreation
+			if opts.CacheTTL1h {
+				write1h = cacheCreation
+			} else {
+				write5m = cacheCreation
+			}
 		}
 	case map[string]any:
 		if iterItems == nil {

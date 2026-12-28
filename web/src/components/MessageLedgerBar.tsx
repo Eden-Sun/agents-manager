@@ -174,7 +174,6 @@ export function MessageLedgerBar({ msg, part = 'all' }: { msg: Message; part?: '
                             type="button"
                             className="ledger-more"
                             aria-label={t('更多操作')}
-                            aria-haspopup="menu"
                             aria-expanded={menuFor === it.id}
                             disabled={busy}
                             onClick={() => setMenuFor((cur) => (cur === it.id ? null : it.id))}
@@ -190,14 +189,14 @@ export function MessageLedgerBar({ msg, part = 'all' }: { msg: Message; part?: '
                         <AwaitingActions busy={busy} onDone={() => void markDone(it)} onNotSure={() => void notSure(it)} />
                       ) : null}
                       {menuFor === it.id ? (
-                        <div className="ledger-menu" role="menu">
-                          <button type="button" role="menuitem" disabled={busy} onClick={() => void dismiss(it)}>
-                            {t('不用做了')}
-                          </button>
-                          <button type="button" role="menuitem" disabled={busy} onClick={() => void markDone(it)}>
-                            {t('已經好了')}
-                          </button>
-                        </div>
+                        <AwaitingActions
+                          busy={busy}
+                          groupLabel={t('更多操作')}
+                          doneLabel={t('已經好了')}
+                          notSureLabel={t('不用做了')}
+                          onDone={() => void markDone(it)}
+                          onNotSure={() => void dismiss(it)}
+                        />
                       ) : null}
                     </div>
                   </li>

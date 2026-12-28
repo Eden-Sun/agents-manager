@@ -173,7 +173,12 @@ export function openOutboxTicket(botId: string, row: OutboxRow, inline = false):
   )
 }
 
-export function openOutboxVideoWindow(botId: string, row: OutboxRow, failed: (text: string) => void): void {
+function openOutboxMediaWindow(
+  kind: 'video' | 'audio',
+  botId: string,
+  row: OutboxRow,
+  failed: (text: string) => void,
+): void {
   const report = (e: unknown) =>
     failed(e instanceof PopupBlockedError ? t('瀏覽器擋了彈出視窗') : downloadFailure(row.name, e).text)
   if (isStandalonePwa()) {
@@ -185,17 +190,28 @@ export function openOutboxVideoWindow(botId: string, row: OutboxRow, failed: (te
     report(new PopupBlockedError('popup_blocked'))
     return
   }
-  w.document.title = splitOutboxName(row.name).base
+  const title = splitOutboxName(row.name).base
+  w.document.title = title
   loadOutboxTicketUrl(botId, row, true).then(
     (url) => {
-      const player = w.document.createElement('video')
+      const player = w.document.createElement(kind)
       player.controls = true
       player.autoplay = true
-      player.playsInline = true
+      if (kind === 'video') {
+        ;(player as HTMLVideoElement).playsInline = true
+        player.style.cssText = 'width:100vw;height:100vh;object-fit:contain'
+        w.document.body.style.cssText = 'margin:0;background:#000;overflow:hidden'
+        w.document.body.replaceChildren(player)
+      } else {
+        player.style.cssText = 'width:min(100%,480px)'
+        w.document.body.style.cssText =
+          'margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;box-sizing:border-box;font-family:system-ui,sans-serif;background:#111;color:#f5f5f5'
+        const heading = w.document.createElement('div')
+        heading.textContent = title
+        heading.style.cssText = 'max-width:100%;word-break:break-word;font-size:15px'
+        w.document.body.replaceChildren(heading, player)
+      }
       player.src = new URL(url, window.location.href).href
-      player.style.cssText = 'width:100vw;height:100vh;object-fit:contain'
-      w.document.body.style.cssText = 'margin:0;background:#000;overflow:hidden'
-      w.document.body.replaceChildren(player)
     },
     (e: unknown) => {
       try {
@@ -205,6 +221,14 @@ export function openOutboxVideoWindow(botId: string, row: OutboxRow, failed: (te
       report(e)
     },
   )
+}
+
+export function openOutboxVideoWindow(botId: string, row: OutboxRow, failed: (text: string) => void): void {
+  openOutboxMediaWindow('video', botId, row, failed)
+}
+
+export function openOutboxAudioWindow(botId: string, row: OutboxRow, failed: (text: string) => void): void {
+  openOutboxMediaWindow('audio', botId, row, failed)
 }
 
 export function shareFailureText(name: string, e: unknown): string {

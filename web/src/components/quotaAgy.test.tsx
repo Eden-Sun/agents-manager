@@ -68,7 +68,7 @@ test('agy 顯示 Gemini 的 5h／7d，忽略舊 Claude/GPT key，popover 保留�
   assert.equal(document.querySelectorAll('.quota-hp.agy').length, 1, '舊子 key 不另開一格')
   const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
   const title = cell.getAttribute('title') ?? ''
-  assert.match(title, /5 小時剩餘 12%/)
+  assert.match(title, /5 小時剩餘 0%/)
   assert.match(title, /7 天剩餘 98%/)
   assert.doesNotMatch(title, /Claude\+GPT|C\+G/)
   assert.match(title, /Individual quota reached for Gemini Pro/)
@@ -87,12 +87,14 @@ test('agy 顯示 Gemini 的 5h／7d，忽略舊 Claude/GPT key，popover 保留�
   const poolRows = [...detail.querySelectorAll('.quota-pool-group .quota-pool-win')]
   assert.equal(poolRows.length, 2, 'G 在 popover 拆成 5h 與 7d 兩行')
   assert.deepEqual(poolRows.map((r) => r.querySelector('.quota-pool-tag')?.textContent), ['5h', '7d'])
-  assert.deepEqual(poolRows.map((r) => r.querySelector('.quota-bar-pct')?.textContent), ['12', '98'])
+  assert.deepEqual(poolRows.map((r) => r.querySelector('.quota-bar-pct')?.textContent), ['0', '98'])
   assert.equal(poolRows[0].querySelector('.quota-limit-mark'), null, '條列不再標「限」')
   assert.equal(poolRows[1].querySelector('.quota-limit-mark'), null, '週窗那列沒有「限」')
   assert.ok(poolRows.every((r) => /\d/.test(r.querySelector('.quota-reset')?.textContent ?? '')), '5h 與 7d 各顯示自己的倒數')
   assert.doesNotMatch(text, /Claude\+GPT|C\+G/)
-  assert.match(text, /CLI 回報額度上限/)
+  assert.doesNotMatch(text, /CLI 回報額度上限/, '被點名窗已在列上顯示 0%，撞限明細行不再畫')
+  assert.equal(detail.querySelectorAll('.quota-pop-line.limit-hit').length, 0)
+  assert.match(poolRows[0].querySelector('.quota-reset')?.getAttribute('title') ?? '', /Individual quota reached for Gemini Pro/, 'CLI 原文併進該列 ↻ 的重置時刻 tooltip')
 })
 
 async function mountAgyWith(extra: Record<string, unknown>) {
@@ -130,8 +132,8 @@ async function openPoolGroup(label: 'G' | 'C') {
 test('agy C 5h < 7d：Claude 區塊寫「Claude」加自己兩列，填色同數字', { timeout: 30_000 }, async () => {
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(34, 4), claude_gpt_weekly: quotaWindow(82, 100) })
   const c = poolSidebar()
-  assert.equal(c.querySelector('.q-subhead .quota-identity')?.textContent, 'Claude', 'Claude 區塊是第二個小頭（icon 在上、Claude 在下）')
-  assert.ok(c.querySelector('.q-subhead .quota-kind-icon'), '小頭有 Claude icon')
+  assert.equal(c.querySelector('.q-subhead .quota-identity')?.textContent, 'Claude', 'Claude 區塊上方標「Claude」')
+  assert.equal(c.querySelector('.q-subhead .quota-kind-icon'), null, 'Claude 區塊不帶 logo')
   assert.deepEqual(poolNums(c), ['34%', '82%'])
   assert.deepEqual([...c.querySelectorAll<HTMLElement>('.q-track em')].map((f) => f.style.width), ['34%', '82%'])
   assert.equal(c.querySelector('.quota-pool-stem'), null)

@@ -19,6 +19,7 @@ var (
 	ownedFlatKeys     = map[string]map[string]bool{
 		"agents":  {"model_mode": true, "instructions_file": true, "user_time_zone": true, "fleet_operators": true, "projects": true},
 		"updates": {"auto": true},
+		"meeting": {"name": true, "name_sounds": true, "project": true, "roles": true},
 		"codex":   {"instant_interrupt": true, "stop_hook": true},
 		"claude":  {"exclude_dynamic_system_prompt": true},
 		"turbo":   {"enabled": true, "skip_identities": true},
@@ -34,16 +35,16 @@ var (
 		"gemini_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true},
 		"openai_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true,
 			"console_balance_enabled": true, "console_balance_interval_minutes": true, "console_state_file": true,
-			"console_org_id": true, "api_bot": true, "voice_input": true, "voice_output": true},
+			"console_org_id": true, "api_bot": true, "voice_input": true},
 		"muse_api": {"enabled": true, "key_file": true, "auto_stop": true, "stop_at": true, "count_since": true, "hide_quota_chip": true},
 	}
-	ownedClaudeUseKeys = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
+	ownedMeetingRoleKeys = map[string]bool{"id": true, "name": true, "style": true}
+	ownedClaudeUseKeys   = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
 		"retry_model": true, "provider": true}
 	ownedSubtableKeys = map[[2]string]map[string]bool{
-		{"claude_api", "api_bot"}:      tomlKeys(APIBotCfg{}),
-		{"openai_api", "api_bot"}:      tomlKeys(OpenAIAPIBotCfg{}),
-		{"openai_api", "voice_input"}:  tomlKeys(VoiceInputCfg{}),
-		{"openai_api", "voice_output"}: tomlKeys(VoiceOutputCfg{}),
+		{"claude_api", "api_bot"}:     tomlKeys(APIBotCfg{}),
+		{"openai_api", "api_bot"}:     tomlKeys(OpenAIAPIBotCfg{}),
+		{"openai_api", "voice_input"}: tomlKeys(VoiceInputCfg{}),
 	}
 )
 
@@ -92,6 +93,9 @@ func Owned(parts []string) bool {
 		if parts[0] == "agents" && len(parts) > 1 && parts[1] == "projects" {
 			return true
 		}
+		if parts[0] == "meeting" && len(parts) > 1 && parts[1] == "roles" {
+			return len(parts) == 2 || len(parts) == 3 && ownedMeetingRoleKeys[parts[2]]
+		}
 		if len(parts) > 2 {
 			return ownedAPIPath(parts)
 		}
@@ -118,6 +122,7 @@ type ownedDoc struct {
 	Claude     *ClaudeCfg             `toml:"claude,omitempty"`
 	Updates    *UpdatesCfg            `toml:"updates,omitempty"`
 	Turbo      *TurboCfg              `toml:"turbo,omitempty"`
+	Meeting    *MeetingCfg            `toml:"meeting,omitempty"`
 }
 
 type judgeDoc struct {
@@ -178,7 +183,7 @@ func ownedView(c Config, seen []byte) ownedDoc {
 		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI),
 		GeminiAPI: geminiAPIDocOf(c.GeminiAPI, d.GeminiAPI),
 		MuseAPI:   museAPIDocOf(c.MuseAPI, d.MuseAPI),
-		Turbo:     unlessDefault(c.Turbo, d.Turbo)}
+		Turbo:     unlessDefault(c.Turbo, d.Turbo), Meeting: unlessDefault(c.Meeting, d.Meeting)}
 	if len(c.Updates.Auto) > 0 {
 		doc.Updates = &c.Updates
 	}
@@ -212,7 +217,7 @@ func unowned(c Config) Config {
 	c.Judge, c.ReleaseTriage = JudgeCfg{}, ReleaseTriageCfg{}
 	c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI, c.GeminiAPI = ChangelogTranslateCfg{}, ClaudeAPICfg{}, OpenAICfg{}, GeminiCfg{}
 	c.MuseAPI = MuseAPICfg{}
-	c.Turbo = TurboCfg{}
+	c.Turbo, c.Meeting = TurboCfg{}, MeetingCfg{}
 	return c
 }
 
@@ -223,7 +228,7 @@ func withUnownedOf(from, c Config) Config {
 	from.Judge, from.ReleaseTriage = c.Judge, c.ReleaseTriage
 	from.ChangelogTranslate, from.ClaudeAPI, from.OpenAIAPI, from.GeminiAPI = c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI, c.GeminiAPI
 	from.MuseAPI = c.MuseAPI
-	from.Turbo = c.Turbo
+	from.Turbo, from.Meeting = c.Turbo, c.Meeting
 	return from
 }
 func render(base, undoFrom, seen []byte, next Config) ([]byte, error) {

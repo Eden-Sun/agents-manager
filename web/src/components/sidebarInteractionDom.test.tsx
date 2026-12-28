@@ -130,6 +130,30 @@ test('額度 critical 保留模型標籤，一般列與精簡子列都顯示短�
   assert.ok(row('b1').querySelector('.lamp'), '狀態燈照常保留')
 })
 
+test('側欄額度徽章與 QuotaStrip 共用 leftText（0.3% 顯示 <1%、小數四捨五入）', async () => {
+  useStore.setState({
+    bots: [
+      { ...bot('b1', 'p1'), kind: 'claude', identity: null },
+      { ...bot('b2', 'p1'), kind: 'codex', identity: null },
+    ],
+    quota: {
+      claude: { five_hour: null, seven_day: { used_pct: 99.7, low: true, critical: true, resets_at: null }, fable: null },
+      codex: { five_hour: null, seven_day: { used_pct: 90.4, low: true, critical: false, resets_at: null }, fable: null },
+    },
+  } as never)
+
+  await mount(<Sidebar />)
+  await settle()
+
+  const critChip = row('b1').querySelector<HTMLElement>('.bot-quota-chip.crit')!
+  assert.equal(critChip.textContent?.trim(), '⚠ <1%')
+  assert.match(critChip.title, /7d 額度剩 <1%，快用完了/)
+
+  const warnChip = row('b2').querySelector<HTMLElement>('.bot-quota-chip.warn')!
+  assert.equal(warnChip.textContent?.trim(), '7d 10%')
+  assert.match(warnChip.title, /7d 額度剩 10%/)
+})
+
 test('額度晶片的提示點名實際在跑的身份', async () => {
   const critical = { used_pct: 98, low: true, critical: true, resets_at: null }
   useStore.setState({

@@ -40,19 +40,12 @@ function shadowTokens(part: string): string[] {
 
 const shadowLength = /^-?(?:\d+\.?\d*|\.\d+)(?:[a-z%]+)?$/i
 
-export function webkitShadowFix(value: string, vars: Map<string, string>): { shadow: string; outline?: string } {
+export function webkitShadowFix(value: string, options: { hasOutline?: boolean; rounded?: boolean } = {}): { shadow: string; outline?: string } {
   const trimmed = value.trim()
   if (!trimmed || trimmed === 'none') return { shadow: 'none' }
-  let resolved = trimmed
-  const varMatch = /^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/.exec(trimmed)
-  if (varMatch) {
-    const found = vars.get(varMatch[1])
-    if (!found) return { shadow: 'none' }
-    resolved = found.trim()
-  }
   const kept: string[] = []
   let outline: string | undefined
-  for (const part of splitShadowList(resolved)) {
+  for (const part of splitShadowList(trimmed)) {
     const tokens = shadowTokens(part)
     if (!tokens.length) continue
     const inset = tokens.includes('inset')
@@ -60,57 +53,99 @@ export function webkitShadowFix(value: string, vars: Map<string, string>): { sha
     const color = tokens.filter((t) => !shadowLength.test(t) && t !== 'inset').join(' ')
     const zero = (t: string | undefined) => t !== undefined && parseFloat(t) === 0
     if (!inset && lens.length >= 3 && !zero(lens[2])) continue
-    if (!inset && lens.length >= 4 && zero(lens[0]) && zero(lens[1]) && zero(lens[2]) && !zero(lens[3])) {
-      outline ??= `${lens[3]} solid ${color || 'currentColor'}`
-      continue
+    if (!inset && lens.length >= 4 && zero(lens[0]) && zero(lens[1]) && zero(lens[2]) && Number.parseFloat(lens[3]) > 0) {
+      if (!options.hasOutline && !options.rounded && !outline) {
+        outline = `${lens[3]} solid ${color || 'currentColor'}`
+        continue
+      }
     }
     kept.push(part.trim())
   }
   return { shadow: kept.length ? kept.join(', ') : 'none', ...(outline ? { outline } : {}) }
 }
 
+function readSafeArea() {
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'
+  document.body.append(probe)
+  try {
+    const style = getComputedStyle(probe)
+    return { top: style.paddingTop, right: style.paddingRight, bottom: style.paddingBottom, left: style.paddingLeft }
+  } finally {
+    probe.remove()
+  }
+}
+
+function resolveSafeArea(text: string, insets: ReturnType<typeof readSafeArea>) {
+  const start = /\benv\(\s*safe-area-inset-(top|right|bottom|left)\s*(?=[,)])/gi
+  let result = ''
+  let from = 0
+  for (let match; (match = start.exec(text));) {
+    let depth = 1
+    while (depth && start.lastIndex < text.length) {
+      const ch = text[start.lastIndex++]
+      if (ch === '(') depth++
+      if (ch === ')') depth--
+    }
+    if (depth) break
+    result += text.slice(from, match.index) + insets[match[1].toLowerCase() as keyof typeof insets]
+    from = start.lastIndex
+  }
+  return result + text.slice(from)
+}
+
 function copyStyles(webkit: boolean) {
-  const rules: { selector: string; text: string }[] = []
+  const rules: string[] = []
+  const shadowElements = new Set<Element>()
+  const shadowPseudos = new Map<Element, Set<'before' | 'after'>>()
+  function addShadowTargets(selector: string) {
+    const pseudos = [...selector.matchAll(/::?(before|after)\b/gi)].map(match => match[1].toLowerCase() as 'before' | 'after')
+    const target = selector.replace(/::?(?:before|after)\b/gi, '')
+    if (!target.trim() || (!pseudos.length && target.includes('::'))) return
+    try {
+      for (const element of document.querySelectorAll(target)) {
+        if (!pseudos.length) {
+          shadowElements.add(element)
+          continue
+        }
+        let selected = shadowPseudos.get(element)
+        if (!selected) {
+          selected = new Set()
+          shadowPseudos.set(element, selected)
+        }
+        for (const pseudo of pseudos) selected.add(pseudo)
+      }
+    } catch {
+      return
+    }
+  }
+  function scanShadowRules(source: CSSRuleList) {
+    for (const rule of source) {
+      if (rule instanceof CSSStyleRule && rule.style.getPropertyValue('box-shadow')) addShadowTargets(rule.selectorText)
+      if ('cssRules' in rule) scanShadowRules((rule as CSSGroupingRule).cssRules)
+    }
+  }
   for (const sheet of document.styleSheets) {
     if (sheet.disabled || (sheet.media?.mediaText && !matchMedia(sheet.media.mediaText).matches)) continue
     try {
+      if (webkit) scanShadowRules(sheet.cssRules)
       for (const rule of sheet.cssRules) {
         if (rule instanceof CSSMediaRule) {
           if (matchMedia(rule.conditionText).matches) {
             for (const nested of rule.cssRules) {
-              rules.push({ selector: nested instanceof CSSStyleRule ? nested.selectorText : '', text: nested.cssText })
+              rules.push(nested.cssText)
             }
           }
         } else {
-          rules.push({ selector: rule instanceof CSSStyleRule ? rule.selectorText : '', text: rule.cssText })
+          rules.push(rule.cssText)
         }
       }
     } catch {
       continue
     }
   }
-  const vars = new Map<string, string>()
-  if (webkit) {
-    const theme = document.documentElement.dataset.theme
-    for (const { selector, text } of rules) {
-      if (selector.includes('data-theme') && !(theme && (selector.includes(`"${theme}"`) || selector.includes(`'${theme}'`)))) continue
-      for (const m of text.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) vars.set('--' + m[1], m[2].trim())
-    }
-  }
-  const fixed = webkit
-    ? rules.map(({ text }) =>
-        text.replace(/box-shadow\s*:\s*([^;{}]+?)(\s*)(;|}|$)/gi, (_whole, raw: string, _sp: string, term: string, _offset: number, full: string) => {
-          const important = /!important\s*$/.test(raw)
-          const { shadow, outline } = webkitShadowFix(raw.replace(/!important\s*$/, ''), vars)
-          const bang = important ? '!important' : ''
-          const hasOwnOutline = /(^|[;{])\s*outline(?:-(?:width|style|color))?\s*:/.test(full)
-          const converted = outline && !hasOwnOutline ? `outline: ${outline}${bang};outline-offset: 0;` : ''
-          return `box-shadow: ${shadow}${bang};${converted}${term === '}' ? '}' : ''}`
-        }),
-      )
-    : rules.map(({ text }) => text)
-  fixed.push('*{scrollbar-width:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}')
-  return { css: fixed.join('\n'), vars }
+  rules.push('*{scrollbar-width:none!important}*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}')
+  return { css: rules.join('\n'), shadowElements, shadowPseudos }
 }
 
 function freezeBox(copy: HTMLElement, rect: DOMRect) {
@@ -141,15 +176,36 @@ function usesImage(style: CSSStyleDeclaration) {
 
 export function copyViewport(bounds: DOMRect, nav = navigator) {
   const ios = /iPhone|iPad|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1)
+  const iosVersion = /CPU(?: iPhone)? OS (\d+)[_.](\d+)/i.exec(nav.userAgent)
+  const roundedOutlinesWork = iosVersion && (Number(iosVersion[1]) > 16 || (Number(iosVersion[1]) === 16 && Number(iosVersion[2]) >= 4))
+  const preserveRoundedRings = ios && !roundedOutlinesWork
   const webkit = ios || (/AppleWebKit/.test(nav.userAgent) && !/(Chrome|Chromium)\//.test(nav.userAgent))
-  const { css: styles, vars: shadowVars } = copyStyles(webkit)
+  const { css: styles, shadowElements, shadowPseudos } = copyStyles(webkit)
+  const insets = readSafeArea()
   const checkCSS = webkit && dataUrl.test(styles)
   let redraw = false
+  const pseudoShadowRules: string[] = []
+  let nextPseudoShadowId = 0
+  let pseudoSpecificityId = 'vpc-shadow-specificity'
+  while (document.getElementById(pseudoSpecificityId)) pseudoSpecificityId += '-'
   const doc = document.implementation.createHTMLDocument()
   function clone(source: Element): Element | null {
     if (source.matches(`script,style,link,[${SCREENSHOT_OVERLAY_ATTR}]`)) return null
     const copy = doc.importNode(source, false)
     if (source instanceof HTMLElement && copy instanceof HTMLElement) {
+      const shadowStyle = webkit && (shadowElements.has(source) || source.style.boxShadow) ? getComputedStyle(source) : undefined
+      if (shadowStyle) {
+        copy.style.borderColor = shadowStyle.borderColor
+        const rounded = preserveRoundedRings && [shadowStyle.borderTopLeftRadius, shadowStyle.borderTopRightRadius, shadowStyle.borderBottomRightRadius, shadowStyle.borderBottomLeftRadius]
+          .some(radius => radius !== '' && radius !== '0px')
+        const hasOutline = shadowStyle.outlineStyle !== '' && shadowStyle.outlineStyle !== 'none'
+        const fixed = webkitShadowFix(shadowStyle.boxShadow, { hasOutline, rounded })
+        copy.style.setProperty('box-shadow', fixed.shadow, 'important')
+        if (fixed.outline) {
+          copy.style.setProperty('outline', fixed.outline, 'important')
+          copy.style.setProperty('outline-offset', '0px', 'important')
+        }
+      }
       if (source.matches('.msg,.sidebar,.shelf')) {
         const r = source.getBoundingClientRect()
         if (r.right <= bounds.left || r.bottom <= bounds.top || r.left >= bounds.right || r.top >= bounds.bottom) {
@@ -166,25 +222,34 @@ export function copyViewport(bounds: DOMRect, nav = navigator) {
         copy.removeAttribute('srcdoc')
         return copy
       }
-      if (webkit && source.style.boxShadow) {
-        const fixedInline = webkitShadowFix(source.style.boxShadow, shadowVars)
-        copy.style.boxShadow = fixedInline.shadow
-        if (fixedInline.outline && !source.style.outline) {
-          copy.style.outline = fixedInline.outline
-          copy.style.outlineOffset = '0px'
+      const pseudoTargets = webkit ? shadowPseudos.get(source) : undefined
+      if (pseudoTargets) {
+        let id: string | undefined
+        for (const pseudo of pseudoTargets) {
+          const pseudoStyle = getComputedStyle(source, `::${pseudo}`)
+          if (pseudoStyle.boxShadow === 'none') continue
+          const rounded = preserveRoundedRings && [pseudoStyle.borderTopLeftRadius, pseudoStyle.borderTopRightRadius, pseudoStyle.borderBottomRightRadius, pseudoStyle.borderBottomLeftRadius]
+            .some(radius => radius !== '' && radius !== '0px')
+          const hasOutline = pseudoStyle.outlineStyle !== '' && pseudoStyle.outlineStyle !== 'none'
+          const fixed = webkitShadowFix(pseudoStyle.boxShadow, { hasOutline, rounded })
+          if (fixed.shadow === pseudoStyle.boxShadow && !fixed.outline) continue
+          if (!id) {
+            do {
+              id = `vpc-shadow-${nextPseudoShadowId++}`
+            } while (document.getElementById(id))
+            copy.setAttribute('data-vpc-shadow-copy', id)
+          }
+          const outline = fixed.outline ? `outline:${fixed.outline}!important;outline-offset:0px!important;` : ''
+          pseudoShadowRules.push(`[data-vpc-shadow-copy="${id}"]:not(#${pseudoSpecificityId}):not(#${pseudoSpecificityId}):not(#${pseudoSpecificityId})::${pseudo}{box-shadow:${fixed.shadow}!important;${outline}}`)
         }
       }
       if (source === document.activeElement && source !== document.body) {
-        const style = getComputedStyle(source)
+        const style = shadowStyle ?? getComputedStyle(source)
         copy.style.borderColor = style.borderColor
         if (webkit) {
-          const fixedActive = webkitShadowFix(style.boxShadow, shadowVars)
-          copy.style.boxShadow = fixedActive.shadow
-          if (fixedActive.outline && style.outlineStyle === 'none') {
-            copy.style.outline = fixedActive.outline
-            copy.style.outlineOffset = '0px'
-          } else {
-            copy.style.outline = style.outline
+          if (!shadowStyle) copy.style.setProperty('box-shadow', style.boxShadow, 'important')
+          if (style.outlineStyle !== '' && style.outlineStyle !== 'none') {
+            copy.style.setProperty('outline', style.outline, 'important')
           }
         } else {
           copy.style.boxShadow = style.boxShadow
@@ -253,9 +318,14 @@ export function copyViewport(bounds: DOMRect, nav = navigator) {
     return copy
   }
   const html = doc.importNode(document.documentElement, false)
+  const body = clone(document.body)!
   const style = doc.createElement('style')
-  style.textContent = styles
-  html.append(style, clone(document.body)!)
+  style.textContent = resolveSafeArea(styles, insets) + (pseudoShadowRules.length ? '\n' + pseudoShadowRules.join('\n') : '')
+  html.append(style, body)
+  for (const element of [html, ...html.querySelectorAll('[style]')]) {
+    const value = element.getAttribute('style')
+    if (value && /safe-area-inset-/i.test(value)) element.setAttribute('style', resolveSafeArea(value, insets))
+  }
   return { html, redraw }
 }
 

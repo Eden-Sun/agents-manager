@@ -10,7 +10,7 @@ import (
 
 const bareSchema = `CREATE TABLE conversations (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL);
 CREATE TABLE turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, status TEXT NOT NULL,
-                    created_at TEXT NOT NULL, completed_at TEXT, client_request_id TEXT, delivery TEXT NOT NULL DEFAULT 'pending', cache_ttl_secs INTEGER NOT NULL DEFAULT 300);
+                    created_at TEXT NOT NULL, completed_at TEXT, client_request_id TEXT, prompt_text TEXT, delivery TEXT NOT NULL DEFAULT 'pending', cache_ttl_secs INTEGER NOT NULL DEFAULT 300);
 CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL,
                        content TEXT NOT NULL, created_at TEXT NOT NULL, turn_id TEXT);
 CREATE TABLE keep_warm_skip (bot_id TEXT PRIMARY KEY, since TEXT NOT NULL);
@@ -56,7 +56,7 @@ func TestSQLLastTurnSkipsQueuedAndPicksTheNewest(t *testing.T) {
 	ctx := context.Background()
 	conn := openSQL(t, `CREATE TABLE conversations (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL);
 CREATE TABLE turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, status TEXT NOT NULL,
-                    created_at TEXT NOT NULL, completed_at TEXT, client_request_id TEXT, delivery TEXT NOT NULL DEFAULT 'pending', cache_ttl_secs INTEGER NOT NULL DEFAULT 300);
+                    created_at TEXT NOT NULL, completed_at TEXT, client_request_id TEXT, prompt_text TEXT, delivery TEXT NOT NULL DEFAULT 'pending', cache_ttl_secs INTEGER NOT NULL DEFAULT 300);
 CREATE TABLE messages (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, role TEXT NOT NULL,
                        content TEXT NOT NULL, created_at TEXT NOT NULL, turn_id TEXT);
 CREATE TABLE keep_warm_skip (bot_id TEXT PRIMARY KEY, since TEXT NOT NULL);
@@ -169,8 +169,8 @@ INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m
 	}
 	codex := annotateRun("r-compact-codex", "idle")
 	c.Annotate(codex, "codex", last, testNowTime)
-	if codex["cache_compacted"] != false {
-		t.Fatal("codex 沒有倒數")
+	if codex["cache_compacted"] != true {
+		t.Fatal("codex 壓縮後 cache 也算沒了")
 	}
 
 	execSQL(t, conn, `INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES ('t1','c','completed','2026-10-04T11:10:00.000Z','2026-10-04T11:12:00.000Z',NULL)`)
@@ -314,5 +314,26 @@ INSERT INTO messages (id, conversation_id, role, content, created_at, turn_id) V
   ('u2','c','user','/compactness 是什麼','2026-10-04T11:10:00.000Z','t2');`)
 	if last := lastOf(t, conn, "b"); last.CompactedAt != nil {
 		t.Fatalf("不是 /compact 指令的回合不算壓縮：%v", *last.CompactedAt)
+	}
+}
+
+func TestSQLACodexCompactTurnStopsTheCountdownHoweverLongItTook(t *testing.T) {
+	for status, compacted := range map[string]bool{"completed": true, "completed_fallback": true, "failed": false, "in_flight": false} {
+		conn := bareDB(t)
+		execSQL(t, conn, `INSERT INTO turns (id, conversation_id, status, delivery, created_at, completed_at, prompt_text) VALUES
+  ('t0','c','completed','ok','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z','hi'),
+  ('t1','c','`+status+`','ok','2026-10-04T11:00:00.000Z','2026-10-04T11:03:00.000Z','/compact');
+INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m1','c','system','Codex 閒置壓縮：已閒置 55 分鐘，cache 過期前自動送出 /compact','2026-10-04T11:00:02.000Z');`)
+		last := lastOf(t, conn, "b")
+		if !last.CompactCommand || CompactedSince(sp("2026-10-04T11:03:00.000Z"), last) != compacted {
+			t.Fatalf("%s: %+v", status, last)
+		}
+	}
+	conn := bareDB(t)
+	execSQL(t, conn, `INSERT INTO turns (id, conversation_id, status, created_at, completed_at, prompt_text) VALUES
+  ('t0','c','completed','2026-10-04T11:00:00.000Z','2026-10-04T11:03:00.000Z','/compact'),
+  ('t1','c','completed','2026-10-04T11:10:00.000Z','2026-10-04T11:11:00.000Z','explain /compact');`)
+	if last := lastOf(t, conn, "b"); last.CompactCommand || last.CompactedAt != nil {
+		t.Fatalf("%+v", last)
 	}
 }

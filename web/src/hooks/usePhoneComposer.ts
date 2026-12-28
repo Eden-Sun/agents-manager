@@ -5,8 +5,19 @@ export const CALL_ARM_MS = 1000
 const NO_CLICK_MS = 350
 export const FIELD_MIN = 54
 export const FIELD_MIN_WITH_EXTRAS = 94
+export const FIELD_MIN_COLD = 224
+export const FIELD_MIN_WITH_MEETING = {
+  zh: { plain: 88, next: 104, recording: 108 },
+  en: { plain: 94, next: 138, recording: 140 },
+}
 const CARD_PAD = 14
 const GAP = 8
+const TOOL = 44
+
+export interface PhoneMeetingSlot {
+  show: 'no' | 'if-room' | 'yes'
+  fieldMin: number
+}
 
 function usePointerHeld(enabled: boolean): boolean {
   const [held, setHeld] = useState(false)
@@ -46,8 +57,8 @@ function useExpanded(o: { botId: string; want: boolean; busy: boolean; held: boo
   return open
 }
 
-export function rowIsTight(inner: number, parts: number[], extras: number[] = []): boolean {
-  const field = extras.length > 0 ? FIELD_MIN_WITH_EXTRAS : FIELD_MIN
+export function rowIsTight(inner: number, parts: number[], extras: number[] = [], least = 0): boolean {
+  const field = Math.max(least, extras.length > 0 ? FIELD_MIN_WITH_EXTRAS : FIELD_MIN)
   return inner > 0 && [...parts, ...extras].reduce((sum, w) => sum + w + GAP, field) > inner
 }
 
@@ -56,21 +67,30 @@ function naturalWidth(el: HTMLElement): number {
   return el.offsetWidth + (text ? Math.max(0, text.scrollWidth - text.clientWidth) : 0)
 }
 
-function useTightRow(ref: RefObject<HTMLElement | null>, enabled: boolean, signature: string): boolean {
+function useTightRow(ref: RefObject<HTMLElement | null>, enabled: boolean, signature: string, least: number, meeting: PhoneMeetingSlot): { tight: boolean; meetingShown: boolean } {
   const [tight, setTight] = useState(false)
+  const [room, setRoom] = useState(true)
+  const { show, fieldMin } = meeting
   useLayoutEffect(() => {
     const box = ref.current
     if (!enabled || !box) return
     const parts = [...box.querySelectorAll<HTMLElement>('.composer-tool-stop, .attach-pick, .voice-btn-wrap, .big-slot')]
-    const extras = [...box.querySelectorAll<HTMLElement>('.pc-acts > .voice-talk-btn, .composer-cost-chip')]
-    const measure = () => setTight(rowIsTight(box.clientWidth - CARD_PAD, parts.map((el) => el.offsetWidth), extras.map(naturalWidth)))
+    const extras = [...box.querySelectorAll<HTMLElement>('.composer-cost-chip')]
+    const measure = () => {
+      const inner = box.clientWidth - CARD_PAD
+      const widths = parts.map((el) => el.offsetWidth)
+      const chips = extras.map(naturalWidth)
+      const tightWithMeeting = rowIsTight(inner, [...widths, TOOL], chips, Math.max(least, fieldMin))
+      setRoom(!tightWithMeeting)
+      setTight(show === 'yes' ? tightWithMeeting : rowIsTight(inner, widths, chips, least))
+    }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
     for (const el of [box, ...parts, ...extras]) ro.observe(el)
     return () => ro.disconnect()
-  }, [ref, enabled, signature])
-  return enabled && tight
+  }, [ref, enabled, signature, least, show, fieldMin])
+  return { tight: enabled && tight, meetingShown: show === 'yes' || (show === 'if-room' && (!enabled || room)) }
 }
 
 export function useTapGuard(signature: string) {
@@ -101,17 +121,18 @@ function useSentNote(botId: string): { note: 'sent' | 'queued' | null; show: (no
   return { note: state?.botId === botId ? state.note : null, show }
 }
 
-export function usePhoneComposer(o: { botId: string; enabled: boolean; oneRow: boolean; content: boolean; busy: boolean; signature: string }) {
+export function usePhoneComposer(o: { botId: string; enabled: boolean; oneRow: boolean; content: boolean; busy: boolean; signature: string; fieldMin?: number; meeting: PhoneMeetingSlot }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const [focused, setFocused] = useState(false)
   const held = usePointerHeld(o.enabled)
-  const tight = useTightRow(boxRef, o.enabled && !o.oneRow, o.signature)
+  const { tight, meetingShown } = useTightRow(boxRef, o.enabled && !o.oneRow, o.signature, o.fieldMin ?? 0, o.meeting)
   const open = useExpanded({ botId: o.botId, want: focused || o.content || tight, busy: o.busy, held })
   const sent = useSentNote(o.botId)
   return {
     boxRef,
     layout: open && !o.oneRow ? ('two' as const) : ('one' as const),
     resting: tight && !focused && !o.content,
+    meetingShown,
     sentNote: sent.note,
     showSent: sent.show,
     onFocus: () => {

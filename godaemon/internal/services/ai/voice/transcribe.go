@@ -119,6 +119,6 @@ func GeminiLiveKeyedEndpoint(settings func(context.Context) Settings, keys Keys)
 		if err != nil {
 			return "", "", ErrKey
 		}
-		return GeminiLiveURL(key), key, nil
+		return GeminiLiveEndpointBase, key, nil
 	}
 }

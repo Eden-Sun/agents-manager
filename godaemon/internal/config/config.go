@@ -51,6 +51,7 @@ type Config struct {
 	Preview            PreviewCfg            `toml:"preview"`
 	CodexHistory       CodexHistoryCfg       `toml:"codex_history"`
 	Agy                AgyCfg                `toml:"agy"`
+	Meeting            MeetingCfg            `toml:"meeting"`
 	HostBaseline       HostBaselineCfg       `toml:"host_baseline"`
 	Golden             GoldenCfg             `toml:"golden"`
 }
@@ -245,6 +246,7 @@ func DefaultConfig() Config {
 		OpenAIAPI:          DefaultOpenAICfg(),
 		GeminiAPI:          DefaultGeminiCfg(),
 		Agy:                DefaultAgyCfg(),
+		Meeting:            DefaultMeetingCfg(),
 		Golden:             DefaultGoldenCfg(),
 		ClaudeAPI:          defaultClaudeAPICfg(),
 		MuseAPI:            defaultMuseAPICfg(),
@@ -325,6 +327,7 @@ func decode(original []byte) (Config, error) {
 	}
 	raw := []byte(text)
 	cfg := DefaultConfig()
+	cfg.Meeting.Roles = nil
 	if _, err := toml.Decode(text, &cfg); err != nil {
 		return Config{}, err
 	}
@@ -363,6 +366,7 @@ func decode(original []byte) (Config, error) {
 	}
 	cfg.Supervisor.clamp()
 	cfg.Agy.clamp()
+	cfg.Meeting.clamp()
 	for _, id := range required.Identities {
 		if id.Name == nil {
 			return Config{}, errors.New("missing field `name`")

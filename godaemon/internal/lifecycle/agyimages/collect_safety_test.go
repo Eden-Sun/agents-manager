@@ -3,6 +3,7 @@ package agyimages
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -301,5 +302,45 @@ func TestRemoteAgyImageFetchBoundsFilesBytesAndTime(t *testing.T) {
 	out, err := at.gather(ctx, "img-session", fresh, nil)
 	if err != nil || calls != 1 || out.TooLarge != 1 || out.OverLimit != 1 || len(out.Images) != 0 {
 		t.Fatalf("fetch result = %+v, %v, calls = %d", out, err, calls)
+	}
+}
+
+func TestRemoteAgyImageFetchFiltersImagesBeforeCapping(t *testing.T) {
+	ctx := context.Background()
+	fence := ports.HostFence{HostID: "test-remote", Generation: 3}
+	pngs := []string{
+		collectionPNG + "-0",
+		collectionPNG + "-1",
+		collectionPNG + "-2",
+	}
+	calls := 0
+	exec := imageFetchExec{run: func(_ context.Context, _ ports.HostFence, cmd string, _ []byte) (ports.ExecResult, error) {
+		calls++
+		if strings.Contains(cmd, ".txt") {
+			t.Fatalf("non-image file fetched over remote: %s", cmd)
+		}
+		var b strings.Builder
+		for i, body := range pngs {
+			fmt.Fprintf(&b, "@@%d %d\n%s\n", i, len(body), base64.StdEncoding.EncodeToString([]byte(body)))
+		}
+		return ports.ExecResult{Stdout: b.String()}, nil
+	}}
+	s := &Service{d: Deps{Exec: exec}}
+	at := site{s: s, host: fence.HostID, fence: fence, home: "/remote/home"}
+	fresh := Snapshot{}
+	for i := 0; i < 20; i++ {
+		fresh[fmt.Sprintf("a-%02d.txt", i)] = struct{}{}
+	}
+	for i := 0; i < 3; i++ {
+		fresh[fmt.Sprintf("z-%02d.png", i)] = struct{}{}
+	}
+	out, err := at.gather(ctx, "img-session", fresh, nil)
+	if err != nil || calls != 1 || len(out.Images) != 3 || out.OverLimit != 0 {
+		t.Fatalf("fetch result = %+v, %v, calls = %d", out, err, calls)
+	}
+	onlyText := Snapshot{"a.txt": {}, "b.md": {}}
+	out, err = at.gather(ctx, "img-session", onlyText, nil)
+	if err != nil || calls != 1 || len(out.Images) != 0 || out.OverLimit != 0 {
+		t.Fatalf("non-image-only result = %+v, %v, calls = %d", out, err, calls)
 	}
 }

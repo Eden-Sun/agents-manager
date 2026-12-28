@@ -1,0 +1,34 @@
+package meetingapi
+
+import (
+	"net/http"
+	"sync/atomic"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting"
+)
+
+var current atomic.Pointer[meeting.Service]
+
+func Configure(s *meeting.Service) { current.Store(s) }
+
+func init() {
+	const group = "ai-text"
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		current.Load().ServeHTTP(w, r)
+	})
+	deps.RouteGroup("/api/meeting", group, deps.UserOnly, handler)
+	deps.RouteGroup("/api/meeting/captions", group, deps.UserOnly, handler)
+	const upcoming = "/api/bots/{id}/meeting/upcoming"
+	deps.RouteGroup(upcoming, group, deps.UserOnly, handler)
+	deps.RouteWrite(http.MethodPut, upcoming, group, deps.UserAndBot, handler)
+	deps.RouteWrite(http.MethodPut, upcoming+"/{meeting}", group, deps.UserOnly, handler)
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/meeting", group, deps.UserAndBot, handler)
+	for _, path := range []string{
+		"/api/bots/{id}/meeting/prepare",
+		"/api/meeting/gates",
+		"/api/meeting/leave",
+	} {
+		deps.RouteWrite(http.MethodPost, path, group, deps.UserOnly, handler)
+	}
+}

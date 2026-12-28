@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HttpTransport } from './transport'
+import { HttpTransport, RequestTimeoutError } from './transport'
+import type { VisibilitySource } from './transport'
 import { ApiError } from './types'
 
 type Call = { url: string; token: string | undefined; method: string }
@@ -81,17 +82,6 @@ test('token 換掉之後的第一個寫入：401 時重拿 token 再送一次（
     assert.deepEqual(await t.request(method, '/bots/b1/prompt', { text: 'hi' }), { ok: true })
     assert.deepEqual(calls.map((c) => `${c.method} ${c.url}`), [`${method} /api/bots/b1/prompt`, 'GET /api/session', `${method} /api/bots/b1/prompt`])
   }
-})
-
-test('postBlob 撞 401 也重拿 token 再送一次', async () => {
-  const t = new HttpTransport()
-  const audio = new Blob(['a'])
-  const calls = stubFetch((c) => {
-    if (c.url === '/api/session') return { status: 200, body: { token: 'good' } }
-    return c.token === 'good' ? { status: 200, body: audio } : { status: 401, body: { error: 'missing or bad X-AM-Token' } }
-  })
-  assert.equal((await t.postBlob('/speech')).blob, audio)
-  assert.deepEqual(calls.map((c) => c.url), ['/api/speech', '/api/session', '/api/speech'])
 })
 
 function fakeTimers() {
@@ -352,4 +342,198 @@ test('401 回來時別的請求已經換好 token：用新 token 重送，不把
   assert.deepEqual(await t.request('GET', '/fast'), { ok: true })
   releaseSlow()
   assert.deepEqual(await slow, { ok: true })
+})
+
+function fakeClockTimers(start = 1000) {
+  let now = start
+  let next = 1
+  const live = new Map<number, { due: number; fn: () => void }>()
+  return {
+    now: () => now,
+    setTimeout: (fn: () => void, ms: number) => {
+      const id = next++
+      live.set(id, { due: now + ms, fn })
+      return id
+    },
+    clearTimeout: (id: unknown) => void live.delete(id as number),
+    advance: (ms: number) => {
+      now += ms
+      for (const [id, entry] of [...live]) {
+        if (entry.due <= now) {
+          live.delete(id)
+          entry.fn()
+        }
+      }
+    },
+    pending: () => live.size,
+  }
+}
+
+function fakeVisibility(initialHidden = false): VisibilitySource & { setHidden: (v: boolean) => void } {
+  let hidden = initialHidden
+  const listeners = new Set<() => void>()
+  return {
+    isHidden: () => hidden,
+    onChange: (fn) => {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+    setHidden: (v) => {
+      if (hidden === v) return
+      hidden = v
+      for (const fn of [...listeners]) fn()
+    },
+  }
+}
+
+test('hidden during GET pauses timeout and retries once with fresh 30s on return', async () => {
+  const timers = fakeClockTimers()
+  const vis = fakeVisibility(false)
+  const t = new HttpTransport({ timers, visibility: vis, getTimeoutMs: 30_000 })
+  const aborts: boolean[] = []
+  let resolveSecond: (r: Response) => void = () => {}
+  let calls = 0
+  globalThis.fetch = ((_: string, init?: RequestInit) => {
+    calls += 1
+    const idx = calls - 1
+    aborts.push(false)
+    if (idx === 0) {
+      return new Promise<Response>((_res, rej) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborts[0] = true
+          rej(new DOMException('aborted', 'AbortError'))
+        })
+      })
+    }
+    return new Promise<Response>((res, rej) => {
+      resolveSecond = res
+      init?.signal?.addEventListener('abort', () => {
+        aborts[1] = true
+        rej(new DOMException('aborted', 'AbortError'))
+      })
+    })
+  }) as unknown as typeof fetch
+
+  const pending = t.request('GET', '/state')
+  timers.advance(5_000)
+  vis.setHidden(true)
+  timers.advance(60_000)
+  assert.equal(aborts[0], false)
+  vis.setHidden(false)
+  await settle()
+  assert.equal(aborts[0], true)
+  assert.equal(calls, 2)
+  timers.advance(29_000)
+  assert.equal(aborts[1], false)
+  resolveSecond(jsonRes(200, { ok: true }))
+  assert.deepEqual(await pending, { ok: true })
+  assert.equal(timers.pending(), 0)
+})
+
+test('GET resume retry also timing out rejects with RequestTimeoutError after fresh 30s', async () => {
+  const timers = fakeClockTimers()
+  const vis = fakeVisibility(false)
+  const t = new HttpTransport({ timers, visibility: vis, getTimeoutMs: 30_000 })
+  let calls = 0
+  globalThis.fetch = ((_: string, init?: RequestInit) => {
+    calls += 1
+    return new Promise<Response>((_res, rej) => {
+      init?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))
+    })
+  }) as unknown as typeof fetch
+
+  const pending = t.request('GET', '/bots/b1/messages?limit=200')
+  timers.advance(10_000)
+  vis.setHidden(true)
+  timers.advance(45_000)
+  vis.setHidden(false)
+  await settle()
+  assert.equal(calls, 2)
+  timers.advance(30_000)
+  const out = await outcomeAfterTick(pending)
+  assert.ok(out instanceof RequestTimeoutError)
+  assert.equal(calls, 2)
+  assert.equal(timers.pending(), 0)
+})
+
+test('caller abort during hidden GET stays AbortError and does not retry', async () => {
+  const timers = fakeClockTimers()
+  const vis = fakeVisibility(false)
+  const t = new HttpTransport({ timers, visibility: vis, getTimeoutMs: 30_000 })
+  let calls = 0
+  globalThis.fetch = ((_: string, init?: RequestInit) => {
+    calls += 1
+    return new Promise<Response>((_res, rej) => {
+      init?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))
+    })
+  }) as unknown as typeof fetch
+
+  const ctl = new AbortController()
+  const pending = t.request('GET', '/state', undefined, ctl.signal)
+  vis.setHidden(true)
+  ctl.abort()
+  vis.setHidden(false)
+  const out = await outcomeAfterTick(pending)
+  assert.ok(out instanceof Error && out.name === 'AbortError')
+  assert.equal(calls, 1)
+  assert.equal(timers.pending(), 0)
+})
+
+test('POST/PUT/DELETE are never retried when page goes hidden and returns', async () => {
+  for (const method of ['POST', 'PUT', 'DELETE'] as const) {
+    const timers = fakeClockTimers()
+    const vis = fakeVisibility(false)
+    const t = new HttpTransport({ timers, visibility: vis, getTimeoutMs: 30_000 })
+    let calls = 0
+    let finish: (r: Response) => void = () => {}
+    globalThis.fetch = (() => {
+      calls += 1
+      return new Promise<Response>((res) => {
+        finish = res
+      })
+    }) as unknown as typeof fetch
+
+    const pending = t.request(method, '/bots/b1/prompt', { text: 'hi' })
+    vis.setHidden(true)
+    timers.advance(60_000)
+    vis.setHidden(false)
+    await settle()
+    assert.equal(calls, 1)
+    finish(jsonRes(200, { ok: true }))
+    assert.deepEqual(await pending, { ok: true })
+  }
+})
+
+test('blobUrl hidden during GET retries once on return and succeeds', async () => {
+  const timers = fakeClockTimers()
+  const vis = fakeVisibility(false)
+  const t = new HttpTransport({ timers, visibility: vis, getTimeoutMs: 30_000 })
+  let calls = 0
+  globalThis.fetch = ((_: string, init?: RequestInit) => {
+    calls += 1
+    if (calls === 1) {
+      return new Promise<Response>((_res, rej) => {
+        init?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))
+      })
+    }
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      statusText: '200',
+      blob: async () => new Blob(['ok']),
+    } as unknown as Response)
+  }) as unknown as typeof fetch
+  const realCreate = URL.createObjectURL
+  URL.createObjectURL = () => 'blob:resumed-ok'
+  try {
+    const pending = t.blobUrl('/attachments/a1')
+    vis.setHidden(true)
+    timers.advance(60_000)
+    vis.setHidden(false)
+    assert.equal(await pending, 'blob:resumed-ok')
+    assert.equal(calls, 2)
+    assert.equal(timers.pending(), 0)
+  } finally {
+    URL.createObjectURL = realCreate
+  }
 })

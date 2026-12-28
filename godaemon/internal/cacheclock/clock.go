@@ -12,13 +12,13 @@ const (
 	APITTLDefaultSecs       = int64(300)
 	APITTLLongSecs          = int64(3600)
 	compactSkew             = 30 * time.Second
-	claudeAgyTTLSecs  int64 = 3600
+	cliTTLSecs        int64 = 3600
 )
 
 func TTLSecs(kind string) (int64, bool) {
 	switch kind {
-	case "claude", "agy":
-		return claudeAgyTTLSecs, true
+	case "claude", "agy", "codex":
+		return cliTTLSecs, true
 	default:
 		return 0, false
 	}
@@ -34,13 +34,9 @@ func TTLSecsFor(kind string, apiTTL *int64) (int64, bool) {
 	return TTLSecs(kind)
 }
 
-func NeverCools(kind string) bool {
-	return kind == "codex"
-}
-
 func tracksActivity(kind string) bool {
 	_, ok := TTLSecs(kind)
-	return ok || NeverCools(kind) || kind == kinds.ClaudeAPI
+	return ok || kind == kinds.ClaudeAPI
 }
 
 type LastTurn struct {
@@ -52,6 +48,7 @@ type LastTurn struct {
 	CompactedAt       *string
 	SystemCompactedAt *string
 	CacheTTLSecs      *int64
+	CompactCommand    bool
 }
 
 func CompactedSince(lastAPIAt *string, last *LastTurn) bool {
@@ -102,6 +99,14 @@ func Derive(kind string, agentStatus, statusSince *string, last *LastTurn, statu
 	}
 	s := best.ISOMillis()
 	return &s
+}
+
+func (c *Clock) ColdFiveHourPct(runID string) (float64, bool) {
+	return c.pc.ColdFiveHourPct(runID)
+}
+
+func (c *Clock) ResumedCall(runID string, native, resume *string) (*time.Time, bool) {
+	return c.pc.ResumedCall(runID, native, resume)
 }
 
 func (c *Clock) PromptCache() *promptcache.Store {

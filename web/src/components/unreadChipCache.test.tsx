@@ -81,19 +81,37 @@ test('主力晶片：底色依剩餘時間填色、綠黃紅分級；已涼回�
   assert.ok(![...other.classList].some((c) => c.startsWith('cache-')))
 })
 
-test('codex 主力晶片：未知用量維持淡藍、標明未知，不多加元素', async () => {
-  seed()
+const asCodex = (id: string, pc: unknown = null) => {
   const s = useStore.getState()
-  const codexRun = { ...s.runs.warn, cache_ttl_secs: null }
-  useStore.setState({ bots: s.bots.map((b) => b.id === 'warn' ? { ...b, kind: 'codex' } : b), runs: { ...s.runs, warn: codexRun } } as never)
+  useStore.setState({ bots: s.bots.map((b) => b.id === id ? { ...b, kind: 'codex' } : b), runs: { ...s.runs, [id]: { ...s.runs[id], prompt_cache: pc } } } as never)
+}
+
+test('codex 主力晶片：跟 claude 同一套倒數顏色；用量不明不畫深藍、標明未知，不多加元素', async () => {
+  seed()
+  for (const id of ['fresh', 'warn', 'low', 'cold']) asCodex(id)
   await mount(<UnreadChip />)
-  const el = chip('warn')
-  assert.ok(el.classList.contains('cache-codex'), '帶 .cache-codex class')
-  assert.ok(!el.classList.contains('cache-warn') && !el.classList.contains('cache-fresh'), '不帶倒數等級 class')
-  assert.equal(el.style.getPropertyValue('--cache-fill'), '0.0%', '未知時不假裝滿格')
-  assert.match(el.title, /context.*未知/)
+  for (const id of ['fresh', 'warn', 'low']) assert.ok(chip(id).classList.contains(`cache-${id}`), id)
+  assert.equal(chip('fresh').style.getPropertyValue('--cache-fill'), '75.0%')
+  assert.ok(![...chip('cold').classList].some((c) => c.startsWith('cache-')), '已冷回一般底色')
+  assert.match(await hoverText('cold'), /快取已涼/)
+  assert.match(await hoverText('fresh'), /快取約 45 分後到期/)
+  assert.match(chip('fresh').title, /context.*未知/)
+  assert.ok(!chip('fresh').classList.contains('ctx-use'))
+  assert.equal(chip('fresh').style.getPropertyValue('--ctx-fill'), '')
   const shape = (e: HTMLElement) => [...e.children].map((c) => c.className).join('|')
-  assert.equal(shape(el), shape(chip('cold')), '不多加元素、不改尺寸結構')
+  assert.equal(shape(chip('fresh')), shape(chip('cold')), '不多加元素、不改尺寸結構')
+})
+
+test('codex 主力晶片：不用保溫與壓縮後都不畫倒數，深藍用量照舊', async () => {
+  seed()
+  asCodex('fresh', { context_used_tokens: 128000, context_size: 512000 })
+  await mount(<UnreadChip />)
+  assert.ok(chip('fresh').classList.contains('cache-fresh') && chip('fresh').classList.contains('ctx-use'))
+  for (const patch of [{ keep_warm_skip: true }, { keep_warm_skip: false, cache_compacted: true }]) {
+    await act(() => { const s = useStore.getState(); useStore.setState({ runs: { ...s.runs, fresh: { ...s.runs.fresh, ...patch } } } as never) })
+    assert.ok(![...chip('fresh').classList].some((c) => c.startsWith('cache-')), JSON.stringify(patch))
+    assert.equal(chip('fresh').style.getPropertyValue('--ctx-fill'), '25.0%')
+  }
 })
 
 test('不多加元素：有倒數與已涼的晶片子元素結構一樣', async () => {
@@ -129,15 +147,15 @@ test('codex 主力依實際 session token 比例填色，超界與缺值安全�
   const s = useStore.getState()
   useStore.setState({ bots: s.bots.map((b) => b.id === 'warn' ? { ...b, kind: 'codex' } : b), runs: { ...s.runs, warn: { ...s.runs.warn, cache_ttl_secs: null, prompt_cache: { context_used_tokens: 128000, context_size: 512000 } } } } as never)
   await mount(<UnreadChip />)
-  assert.equal(chip('warn').style.getPropertyValue('--cache-fill'), '25.0%')
+  assert.equal(chip('warn').style.getPropertyValue('--ctx-fill'), '25.0%')
   assert.match(chip('warn').title, /context.*25/)
   await act(() => { const state = useStore.getState(); useStore.setState({ runs: { ...state.runs, warn: { ...state.runs.warn, prompt_cache: { context_used_tokens: 500, context_size: 100 } } } } as never) })
-  assert.equal(chip('warn').style.getPropertyValue('--cache-fill'), '100.0%')
+  assert.equal(chip('warn').style.getPropertyValue('--ctx-fill'), '100.0%')
   await act(() => { const state = useStore.getState(); useStore.setState({ runs: { ...state.runs, warn: { ...state.runs.warn, prompt_cache: { context_used_tokens: 0, context_size: 100 } } } } as never) })
-  assert.equal(chip('warn').style.getPropertyValue('--cache-fill'), '0.0%')
+  assert.equal(chip('warn').style.getPropertyValue('--ctx-fill'), '0.0%')
   assert.doesNotMatch(chip('warn').title, /context.*未知/)
   await act(() => { const state = useStore.getState(); useStore.setState({ runs: { ...state.runs, warn: { ...state.runs.warn, prompt_cache: { context_used_tokens: -1, context_size: 100 } } } } as never) })
-  assert.equal(chip('warn').style.getPropertyValue('--cache-fill'), '0.0%')
+  assert.equal(chip('warn').style.getPropertyValue('--ctx-fill'), '')
   assert.match(chip('warn').title, /context.*未知/)
 })
 

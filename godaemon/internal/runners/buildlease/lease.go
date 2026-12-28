@@ -3,6 +3,7 @@ package buildlease
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -236,7 +237,7 @@ func (l Lease) Renew(ctx context.Context, holder, token string) (string, RenewEr
 		if row.status != "held" || !row.expiresAt.Valid || row.expiresAt.String <= now {
 			return nil
 		}
-		if row.token != token {
+		if subtle.ConstantTimeCompare([]byte(row.token), []byte(token)) != 1 {
 			result = TokenMismatch
 			return nil
 		}

@@ -18,6 +18,11 @@ url=""
 for a in "$@"; do
     url="$a"
 done
+case "$url" in
+    */api/supervisor*)
+        [[ "$*" != *tok-1* && "$*" == *"-H @-"* ]] || exit 1
+        [[ "$(cat)" == "X-AM-Token: tok-1" ]] || exit 1 ;;
+esac
 case "${url}" in
     */api/session)
         printf '{"token":"tok-1","port":7788}\n200' ;;
@@ -60,6 +65,14 @@ rc=0
 CURL_BIN="${TMP}/bin/curl" STUB_HEALTHZ_CODE=503 STUB_HEALTHZ_BODY='{"ok":false}' \
     bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" >/dev/null 2>"${TMP}/err" || rc=$?
 equals "/api/healthz 503 時失敗" "1" "${rc}"
+
+sh -n "$HERE/../remote-loop-test.sh"
+for script in "$HERE/go-front/post-swap-check.sh" "$HERE/../remote-loop-test.sh" "$HERE/../hook-timing-test.sh" "$HERE/../hook-smoke.sh"; do
+    rc=0
+    grep -q -- "-H @-" "$script" || rc=1
+    if grep -Eq -- '-H "X-AM-.*Token:|--token"?(,| )' "$script"; then rc=1; fi
+    equals "stdin headers in ${script##*/}" 0 "$rc"
+done
 
 echo "${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

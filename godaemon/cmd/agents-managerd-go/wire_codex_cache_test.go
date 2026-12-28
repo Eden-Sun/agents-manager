@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -37,6 +38,7 @@ type cacheExec struct {
 	started chan struct{}
 	release chan struct{}
 	fail    bool
+	text    string
 }
 
 func (e *cacheExec) Exec(ctx context.Context, _ ports.HostFence, _ string, _ []byte) (ports.ExecResult, error) {
@@ -52,7 +54,8 @@ func (e *cacheExec) Exec(ctx context.Context, _ ports.HostFence, _ string, _ []b
 	if e.fail {
 		return ports.ExecResult{}, errors.New("fake read failure")
 	}
-	return ports.ExecResult{Stdout: fmt.Sprintf("AM_ROLLOUT %d\n%s", len(cacheLine), cacheLine)}, nil
+	text := cmp.Or(e.text, cacheLine)
+	return ports.ExecResult{Stdout: fmt.Sprintf("AM_ROLLOUT %d\n%s", len(text), text)}, nil
 }
 
 func cacheLiveCore(t *testing.T) (*core, db.Run, *cacheExec) {
@@ -272,5 +275,33 @@ func TestLiveCodexCacheBindsAnIdleRunsNativeSessionBeforeReading(t *testing.T) {
 	}
 	if pct, ok := c.lcTurn.ledger.PromptCache().CodexContextPct("cache-r"); !ok || pct < 11.60 || pct > 11.62 {
 		t.Fatalf("context = %v %v", pct, ok)
+	}
+}
+
+func TestARemoteCodexRunLearnsWhatAColdStartCosts(t *testing.T) {
+	c, run, e := cacheLiveCore(t)
+	close(e.release)
+	at := time.Now().UTC().Add(-time.Hour)
+	reset := at.Add(4 * time.Hour).Unix()
+	e.text = `{"timestamp":"` + at.Format(time.RFC3339) + `","type":"turn_context","payload":{"model":"gpt-6.3-astra"}}` + "\n"
+	total := 0
+	for i := range 4 {
+		total += 150_000
+		e.text += fmt.Sprintf(`{"timestamp":%q,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":%d},"last_token_usage":{"input_tokens":150000,"cached_input_tokens":10000},"model_context_window":400000},"rate_limits":{"limit_id":"codex","plan_type":"plus","primary":{"used_percent":%d,"window_minutes":300,"resets_at":%d}}}}`,
+			at.Add(time.Duration(i)*time.Minute).Format(time.RFC3339), total, 10+7*i, reset) + "\n"
+	}
+	c.refreshCodexCacheNow(t.Context(), run, "pane")
+	if pct, ok := c.lcTurn.ledger.ColdFiveHourPct(run.ID); !ok || pct != 7 {
+		t.Fatal(pct, ok)
+	}
+	var rows int
+	if err := c.conn.QueryRowContext(t.Context(), "SELECT count(*) FROM quota_samples WHERE key='test-host/codex' AND pool='cold:gpt-6.3-astra'").Scan(&rows); err != nil || rows != 3 {
+		t.Fatal(rows, err)
+	}
+	other := "gpt-6.3-sol"
+	run.RuntimeModel = &other
+	c.refreshColdCost(t.Context(), c.run.pollers.codex, ports.HostFence{HostID: "test-host"}, run)
+	if pct, ok := c.lcTurn.ledger.ColdFiveHourPct(run.ID); ok {
+		t.Fatal("a model without samples shows a number", pct)
 	}
 }

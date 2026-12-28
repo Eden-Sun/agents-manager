@@ -22,6 +22,7 @@ function seed() {
     liveReply: { 'b-gone': { turnId: 't', text: 'x', activity: '', alert: '', revision: 1, estCostMicrousd: null } },
     turns: { 'b-live': { t1: { id: 't1', status: 'queued' } }, 'b-gone': { t2: { id: 't2', status: 'queued' } } },
     messageLoadFailed: { 'b-live': true, 'b-gone': true },
+    messagesStale: { 'b-live': true, 'b-gone': true },
     shareRev: { 'b-live': 1, 'b-gone': 3 },
     composerDrafts: {},
     previews: {},

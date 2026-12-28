@@ -62,7 +62,7 @@ let transport: Transport = new HttpTransport()
 
 export let isMock = transport.mock
 
-export let rawTransport: Pick<Transport, 'request' | 'mock' | 'postBlob'> = transport
+export let rawTransport: Pick<Transport, 'request' | 'mock'> = transport
 
 export function installMockTransport(next: Transport): void {
   transport = next

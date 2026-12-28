@@ -19,7 +19,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/review"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/speech"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
@@ -161,12 +160,6 @@ func (a *aiConfig) voiceGemini(ctx context.Context) voice.Settings {
 	}
 }
 
-func (a *aiConfig) speech(ctx context.Context) speech.Settings {
-	cfg, ok := a.fresh(ctx)
-	v := cfg.OpenAIAPI.VoiceOutput.Normalized()
-	return speech.Settings{Enabled: ok && cfg.OpenAIAPI.Enabled && v.Enabled, KeyFile: cfg.OpenAIAPI.KeyFile, Model: v.Model, Voice: v.Voice, Speed: v.Speed}
-}
-
 func wireAIText(c *core) error {
 	if c.hosts.cfg == nil {
 		return errors.New("ai_text needs the config store from the hosts domain")
@@ -202,12 +195,10 @@ func wireAIText(c *core) error {
 			c.state.Background.Go(ctx, voiceTaskName, run)
 		},
 		Shutdown: c.state.Shutdown(),
-	}
-	speaker := &speech.Service{
-		Settings: cfg.speech, Keys: keys, HTTP: c.ai.http, Files: c.rt.LocalFS, Message: c.speechMessage, DataDir: dataDir, Now: c.rt.Clock.Now,
+		Hosts:    c.hostNames,
 	}
 	calls := c.wireVoiceCalls(dataDir)
-	if err := aitext.Configure(aitext.Runtime{Translate: translate, Voice: transcriber, Speech: speaker, Calls: calls, OriginOK: c.socketOriginOK}); err != nil {
+	if err := aitext.Configure(aitext.Runtime{Translate: translate, Voice: transcriber, Calls: calls, OriginOK: c.socketOriginOK}); err != nil {
 		return err
 	}
 	if err := c.wireAIAPI(cfg, api, keys); err != nil {
@@ -239,8 +230,8 @@ func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) 
 	}
 	if c.rt.Mode == ports.ModeLive {
 		c.loops = append(c.loops,
-			loop{name: consolebalance.ClaudeLoopName, run: c.ai.console.RunClaude},
-			loop{name: consolebalance.OpenAILoopName, run: c.ai.console.RunOpenAI},
+			loop{name: consolebalance.ClaudeLoopName, restartable: true, run: c.ai.console.RunClaude},
+			loop{name: consolebalance.OpenAILoopName, restartable: true, run: c.ai.console.RunOpenAI},
 		)
 	}
 	changelogSvc := &changelogtext.Service{

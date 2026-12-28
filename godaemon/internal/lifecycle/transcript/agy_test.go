@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 func agyStep(idx int, ty, status, content string) string {
@@ -179,5 +180,41 @@ func TestAgyTranscriptPathAndRecordedOverride(t *testing.T) {
 	}
 	if got := AgyPathOf("/elsewhere", recorded, id, false); got == recorded {
 		t.Fatal("remote paths never trust the recorded local path")
+	}
+}
+
+type lsofStubExec struct {
+	ports.HostExecPort
+	gotScript   string
+	hasDeadline bool
+	out         string
+}
+
+func (e *lsofStubExec) Exec(ctx context.Context, _ ports.HostFence, script string, _ []byte) (ports.ExecResult, error) {
+	e.gotScript = script
+	_, e.hasDeadline = ctx.Deadline()
+	return ports.ExecResult{Stdout: e.out}, nil
+}
+
+func TestAgyLsofOpenConversationsBoundsTimeAndFiltersPIDs(t *testing.T) {
+	const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	ex := &lsofStubExec{out: "p42\nn/Users/u/.gemini/antigravity-cli/conversations/" + id + ".db\n"}
+	site := Site{Host: "local", Exec: ex}
+	ids, err := agyLsofOpenConversations(context.Background(), site, []int32{0, -1, 42, 99})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != id {
+		t.Fatalf("ids = %v", ids)
+	}
+	if ex.gotScript != "lsof -nP -Fn -p 42,99 2>/dev/null; :" {
+		t.Fatalf("script = %q", ex.gotScript)
+	}
+	if !ex.hasDeadline {
+		t.Fatal("lsof call must be bounded by a deadline")
+	}
+	empty, err := agyLsofOpenConversations(context.Background(), site, []int32{0, -5})
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("non-positive pids: %v %v", empty, err)
 	}
 }

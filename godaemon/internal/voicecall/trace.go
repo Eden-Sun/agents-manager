@@ -16,10 +16,11 @@ const (
 	stepFooter
 	stepOpened
 	stepListening
+	stepIntroduced
 	stepCount
 )
 
-var stepNames = [stepCount]string{"checks_ms", "audio_ms", "composer_ms", "lock_ms", "typed_ms", "footer_ms", "opened_ms", "listening_ms"}
+var stepNames = [stepCount]string{"checks_ms", "audio_ms", "composer_ms", "lock_ms", "typed_ms", "footer_ms", "opened_ms", "listening_ms", "introduced_ms"}
 
 const maxClientMillis = 10 * 60 * 1000
 
@@ -69,3 +70,5 @@ func (t *trace) attrs() []any {
 func (c *Call) Phone(waited time.Duration, mic, ticket, socket *int64) {
 	c.trace.phone(waited, mic, ticket, socket)
 }
+
+func (c *Call) Steps() []any { return c.trace.attrs() }

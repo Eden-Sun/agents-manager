@@ -74,6 +74,17 @@ setup() {
   export AGM_FAIL_ALERT_AFTER=3 AGM_CI_LOOKBACK=30 GO_DAEMON_PREBUILT_DISABLE=1
   export GO_DAEMON_PREBUILT_DIR="$ROOT/prebuilt-disabled"
 
+  export CURL_BIN="$ROOT/bin/curl" SYSTEMD_RUN_BIN="$ROOT/bin/systemd-run" AGM_OPS_PLATFORM=linux
+  cat > "$CURL_BIN" <<'STUB'
+#!/bin/bash
+[ ! -e "$ROOT/offline" ] || exit 7
+printf 200
+STUB
+  cat > "$SYSTEMD_RUN_BIN" <<'STUB'
+#!/bin/bash
+echo "$*" >> "$ROOT/starts"
+[ ! -e "$ROOT/recover" ] || rm -f "$ROOT/offline"
+STUB
   cat > "$ROOT/bin/git" <<'STUB'
 #!/bin/bash
 if [ "${STUB_GIT_CLONE_FAIL:-}" = 1 ]; then
@@ -138,6 +149,7 @@ echo "$*" >> "$AGM_DIR/swap.log"
 echo "swap:$(cat "$AGM_DIR/daemon-update.lock/phase" 2>/dev/null || echo none)" >> "$AGM_DIR/phase.log"
 [ "$STUB_SWAP_RC" != 0 ] || echo "$(echo "$2" | cut -c1-8)" > "$AGM_DIR/daemon-update.built"
 [ -z "$STUB_BUILT_BLOCK" ] || { rm -f "$AGM_DIR/daemon-update.built"; mkdir "$AGM_DIR/daemon-update.built"; }
+case "$STUB_SWAP_RC" in 11|12) mv "$ROOT/pending" "$AGM_DIR/daemon-swap.recovery"; touch "$ROOT/offline" ;; esac
 exit "$STUB_SWAP_RC"
 STUB
   mkdir -p "$ROOT/sysbin"
@@ -610,8 +622,13 @@ setup
 ci "$C3" success
 mkdir -p "$AGM_DIR/daemon-update.lock"
 echo "999999 $(date +%s)" > "$AGM_DIR/daemon-update.lock/owner"
-python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(30)' "$AGM_DIR/daemon-update.lock.guard" & GUARD_HOLDER=$!
-sleep 0.1
+python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(30)' "$AGM_DIR/daemon-update.lock.guard" "$ROOT/guard-holder.ready" & GUARD_HOLDER=$!
+_wait=0
+while [ ! -e "$ROOT/guard-holder.ready" ] && [ "$_wait" -lt 200 ]; do
+  sleep 0.05
+  _wait=$((_wait + 1))
+done
+[ -e "$ROOT/guard-holder.ready" ] || { echo "FAIL - guard 持有人沒有在時限內拿到 OS lock"; FAIL=$((FAIL + 1)); }
 AGM_LOCK_HUNG_SECS=0 run >/dev/null
 check "未驗證但持有 OS lock 的舊 runner 會喊人" "runner_hung" "$AGM_DIR/alerts.log"
 check_eq "guard 持有人未知時不重複部署" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
@@ -1117,6 +1134,81 @@ run >/dev/null
 check_eq "間隔讀不到：next_check_at 省略" "" "$(dec next_check_at)"
 unset AGM_KICK_INTERVAL_SECS
 teardown
+
+recovery_setup() {
+  setup
+  ci "$C3" success
+  touch "$ROOT/daemon.lock"
+  LIVE="$AGM_REPO/target/release/agents-managerd-go"
+  chmod +x "$LIVE"
+  DB="$ROOT/agents-manager.sqlite3"
+  sqlite3 "$DB" "PRAGMA user_version=$1; CREATE TABLE supervisor_leases(resource,owner,fence); INSERT INTO supervisor_leases VALUES('restart','kick',$2);"
+  PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 "$HERE/daemon-recovery.py" arm "$AGM_DIR" "$DB" "$(shasum -a 256 "$LIVE" | cut -c1-16)" 10 kick 9
+}
+
+for code in 11 12; do
+  recovery_setup 10 9
+  touch "$ROOT/recover"
+  mv "$AGM_DIR/daemon-swap.recovery" "$ROOT/pending"
+  STUB_SWAP_RC=$code run >/dev/null
+  check "rc=$code starts via daemon-start" "daemon-start.py --engine go" "$ROOT/starts"
+  check "rc=$code alerts after recovery" "swap_recovered" "$AGM_DIR/alerts.log"
+  check "rc=$code recorded" "rc=$code" "$AGM_DIR/daemon-update.decision.json"
+  teardown
+done
+
+recovery_setup 10 9
+touch "$ROOT/offline"
+run >/dev/null
+check_eq "retries bounded" 3 "$(count daemon-start "$ROOT/starts")"
+run >/dev/null
+check_eq "next round does not reset retry budget" 3 "$(count daemon-start "$ROOT/starts")"
+check_eq "offline blocks deploy" 0 "$(count sha "$AGM_DIR/swap.log")"
+check "offline leaves immediate log alert" "ALERT daemon_unavailable" "$(LOG)"
+teardown
+
+recovery_setup 10 9
+ci "$C3" pending
+run >/dev/null
+check_eq "serving daemon disarms pending recovery" no "$([ -e "$AGM_DIR/daemon-swap.recovery" ] && echo yes || echo no)"
+touch "$ROOT/offline"
+run >/dev/null
+check_eq "subsequent stop stays stopped" no "$([ -e "$ROOT/starts" ] && echo yes || echo no)"
+teardown
+
+for unsafe in schema lease binary stop changed token config guard running expired; do
+  case "$unsafe" in
+    schema) recovery_setup 11 9 ;;
+    lease) recovery_setup 10 10 ;;
+    *) recovery_setup 10 9 ;;
+  esac
+  case "$unsafe" in
+    binary) echo changed >> "$LIVE" ;;
+    stop) rm -f "$AGM_DIR/daemon-swap.recovery" ;;
+    changed) sqlite3 "$DB" "CREATE TABLE later(data)" ;;
+    guard|running)
+      file="$AGM_DIR/daemon-swap.guard"
+      [ "$unsafe" != running ] || file="$ROOT/daemon.lock"
+      exec 7>>"$file"
+      python3 -c 'import fcntl; fcntl.flock(7, fcntl.LOCK_EX | fcntl.LOCK_NB)'
+      ;;
+    expired)
+      jq '.created = 0' "$AGM_DIR/daemon-swap.recovery" > "$ROOT/expired"
+      mv "$ROOT/expired" "$AGM_DIR/daemon-swap.recovery"
+      ;;
+    config) printf '[server]\ndata_dir = "other"\n' > "$ROOT/config.toml" ;;
+    token) touch "$AGM_DIR/daemon-swap.lease-token.other" ;;
+  esac
+  touch "$ROOT/offline"
+  before=$(shasum -a 256 "$DB")
+  run >/dev/null
+  case "$unsafe" in guard|running) exec 7>&- ;; esac
+  check_eq "$unsafe blocks start" no "$([ -e "$ROOT/starts" ] && echo yes || echo no)"
+  check_eq "$unsafe leaves DB alone" "$before" "$(shasum -a 256 "$DB")"
+  check_eq "$unsafe blocks deploy" 0 "$(count sha "$AGM_DIR/swap.log")"
+  check_eq "$unsafe records decision" recovery "$(dec stage)"
+  teardown
+done
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

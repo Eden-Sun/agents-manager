@@ -10,7 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/wsticket"
 )
 
-func TestVoiceLiveAcceptsTicketBoundToTheBotAndLegacyToken(t *testing.T) {
+func TestVoiceLiveAcceptsTicketBoundToTheBotAndRefusesQueryToken(t *testing.T) {
 	store := wsticket.New()
 	deps.Configure(deps.Deps{UIToken: auth.Fixed("tok"), WSTickets: store})
 	defer deps.Reset()
@@ -37,8 +37,8 @@ func TestVoiceLiveAcceptsTicketBoundToTheBotAndLegacyToken(t *testing.T) {
 	if voiceLiveTokenOK(mk("ticket="+id), nil) {
 		t.Fatal("voice ticket for another bot was accepted")
 	}
-	if !voiceLiveTokenOK(mk("token=tok"), nil) {
-		t.Fatal("legacy token rejected")
+	if voiceLiveTokenOK(mk("token=tok"), nil) {
+		t.Fatal("query ?token= was accepted")
 	}
 	if voiceLiveTokenOK(mk("token=nope"), nil) {
 		t.Fatal("wrong token accepted")

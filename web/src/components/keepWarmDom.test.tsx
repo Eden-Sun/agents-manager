@@ -70,15 +70,7 @@ test('「不用保溫」：沒釘成主力就不畫；daemon 對非主力回 400
   await mock.request('PATCH', `/bots/${id}`, { primary: true })
 })
 
-test('「不用保溫」：主力的 codex 不畫（cache 不會冷、不保溫），daemon 回 400 not_primary', async () => {
-  const { id } = await running('am-codex')
-  assert.equal(useStore.getState().bots.find((b) => b.id === id)?.primary, true, 'mock 的 am-codex 是主力')
-  await mount(<KeepWarmSkipButton botId={id} />)
-  assert.equal(btn(), null)
-  await assert.rejects(mock.request('POST', `/bots/${id}/keep-warm/skip`, { skip: true }), (e: { status?: number; body?: { error?: string } }) => e.status === 400 && e.body?.error === 'not_primary')
-})
-
-for (const [name, touch] of [['am-claude', false], ['am-claude', true]] as const) {
+for (const [name, touch] of [['am-claude', false], ['am-claude', true], ['am-codex', false]] as const) {
   test(`保溫按鈕（${name}、touch=${touch}）：跟隨 ♨，停止與取消仍切換 skip`, async () => {
     const { id, requests } = await running(name)
     await mount(<KeepWarmSkipButton botId={id} touch={touch} />)

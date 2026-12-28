@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -92,8 +94,8 @@ func liveChunks(parts ...[]byte) chan []byte {
 func liveService(conn LiveConn, spend *liveSpend) *Service {
 	return &Service{
 		LiveEndpoint: func(context.Context) (string, string, error) { return "wss://fake-live", "k-live", nil },
-		LiveDial: func(_ context.Context, url string) (LiveConn, error) {
-			if url != "wss://fake-live" {
+		LiveDial: func(_ context.Context, url, key string) (LiveConn, error) {
+			if url != "wss://fake-live" || key != "k-live" {
 				return nil, errors.New("bad url")
 			}
 			return conn, nil
@@ -159,7 +161,7 @@ func TestStreamLiveUnavailableCases(t *testing.T) {
 		{"no endpoint", &Service{}},
 		{"dial error", liveService(nil, &liveSpend{})},
 	}
-	cases[1].svc.LiveDial = func(context.Context, string) (LiveConn, error) { return nil, errors.New("dial refused") }
+	cases[1].svc.LiveDial = func(context.Context, string, string) (LiveConn, error) { return nil, errors.New("dial refused") }
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := tc.svc.StreamLive(context.Background(), "audio/webm", nil, liveChunks([]byte("x")))
@@ -348,5 +350,46 @@ func TestStreamLiveReaderPanicEndsTheStreamInsteadOfCrashing(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("StreamLive still waiting after its reader panicked")
+	}
+}
+
+func TestLiveKeyHeaderAndSafeFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" || r.Header.Get("X-Goog-Api-Key") != "private" {
+			t.Error("wrong live credentials")
+		}
+		http.Error(w, "?key=private", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	svc := &Service{LiveEndpoint: func(context.Context) (string, string, error) {
+		return "ws" + strings.TrimPrefix(srv.URL, "http"), "private", nil
+	}}
+	_, err := svc.StreamLive(context.Background(), "", nil, liveChunks())
+	if !errors.Is(err, ErrLiveUnavailable) || err.Error() != "voice live unavailable: dial: http 401" {
+		t.Fatal(err)
+	}
+}
+
+func TestLiveFailureCausesAreSafe(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		want  string
+	}{
+		{context.DeadlineExceeded, "dial: timeout"},
+		{context.Canceled, "dial: canceled"},
+		{errors.New("private"), "dial: network"},
+		{ErrKey, "endpoint: key"},
+	} {
+		svc := liveService(nil, &liveSpend{})
+		failure := errors.Join(errors.New("wss://private/?key=private"), tc.cause)
+		if tc.cause == ErrKey {
+			svc.LiveEndpoint = func(context.Context) (string, string, error) { return "", "", failure }
+		} else {
+			svc.LiveDial = func(context.Context, string, string) (LiveConn, error) { return nil, failure }
+		}
+		_, err := svc.StreamLive(context.Background(), "", nil, liveChunks())
+		if !errors.Is(err, ErrLiveUnavailable) || err.Error() != "voice live unavailable: "+tc.want {
+			t.Errorf("%s: %v", tc.want, err)
+		}
 	}
 }

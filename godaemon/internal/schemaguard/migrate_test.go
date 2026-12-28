@@ -15,6 +15,8 @@ import (
 //go:embed testdata/base_v122.sql
 var baseSQL string
 
+const fixtureVersion int64 = 122
+
 func openMigrateDB(t *testing.T, path string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+path+"?mode=rwc&_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_txlock=immediate")
@@ -33,7 +35,7 @@ func baseDB(t *testing.T) (*sql.DB, string) {
 	if _, err := db.Exec(baseSQL); err != nil {
 		t.Fatalf("load base schema: %v", err)
 	}
-	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", BaseVersion)); err != nil {
+	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", fixtureVersion)); err != nil {
 		t.Fatal(err)
 	}
 	return db, path
@@ -85,30 +87,30 @@ func TestRealMigrationsTakeTheBaseSchemaToFresh(t *testing.T) {
 func TestMigrateAppliesStepsInOrderAndBacksUpFirst(t *testing.T) {
 	db, path := baseDB(t)
 	steps := []Migration{
-		execStep(BaseVersion+1, "CREATE TABLE mig_a(id TEXT PRIMARY KEY)"),
-		execStep(BaseVersion+2, "ALTER TABLE mig_a ADD COLUMN note TEXT"),
+		execStep(fixtureVersion+1, "CREATE TABLE mig_a(id TEXT PRIMARY KEY)"),
+		execStep(fixtureVersion+2, "ALTER TABLE mig_a ADD COLUMN note TEXT"),
 	}
-	res, err := migrateWith(context.Background(), db, path, BaseVersion, steps)
+	res, err := migrateWith(context.Background(), db, path, fixtureVersion, steps)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.From != BaseVersion || res.To != BaseVersion+2 || versionOf(t, db) != BaseVersion+2 {
+	if res.From != fixtureVersion || res.To != fixtureVersion+2 || versionOf(t, db) != fixtureVersion+2 {
 		t.Fatalf("result %+v, user_version %d", res, versionOf(t, db))
 	}
 	if _, err := db.Exec("INSERT INTO mig_a(id, note) VALUES ('x','y')"); err != nil {
 		t.Fatal(err)
 	}
-	if res.Backup != path+fmt.Sprintf(".v%d.bak", BaseVersion) {
+	if res.Backup != path+fmt.Sprintf(".v%d.bak", fixtureVersion) {
 		t.Fatalf("backup path %q", res.Backup)
 	}
 	if info, err := os.Stat(res.Backup); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("backup mode: %v %v", info, err)
 	}
 	backup := openMigrateDB(t, res.Backup)
-	if versionOf(t, backup) != BaseVersion || hasTable(t, backup, "mig_a") {
+	if versionOf(t, backup) != fixtureVersion || hasTable(t, backup, "mig_a") {
 		t.Fatal("backup must hold the database as it was before the first step")
 	}
-	again, err := migrateWith(context.Background(), db, path, BaseVersion, steps)
+	again, err := migrateWith(context.Background(), db, path, fixtureVersion, steps)
 	if err != nil || again.Backup != "" || again.From != again.To {
 		t.Fatalf("second run must be a no-op: %+v %v", again, err)
 	}
@@ -116,15 +118,15 @@ func TestMigrateAppliesStepsInOrderAndBacksUpFirst(t *testing.T) {
 
 func TestMigrateKeepsADatedBackupWhenOneExists(t *testing.T) {
 	db, path := baseDB(t)
-	taken := path + fmt.Sprintf(".v%d.bak", BaseVersion)
+	taken := path + fmt.Sprintf(".v%d.bak", fixtureVersion)
 	if err := os.WriteFile(taken, []byte("earlier"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res, err := migrateWith(context.Background(), db, path, BaseVersion, []Migration{execStep(BaseVersion+1, "CREATE TABLE mig_a(id TEXT)")})
+	res, err := migrateWith(context.Background(), db, path, fixtureVersion, []Migration{execStep(fixtureVersion+1, "CREATE TABLE mig_a(id TEXT)")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Backup == taken || !strings.HasPrefix(res.Backup, path+fmt.Sprintf(".v%d.", BaseVersion)) {
+	if res.Backup == taken || !strings.HasPrefix(res.Backup, path+fmt.Sprintf(".v%d.", fixtureVersion)) {
 		t.Fatalf("backup %q", res.Backup)
 	}
 	if b, _ := os.ReadFile(taken); string(b) != "earlier" {
@@ -136,19 +138,19 @@ func TestMigrateStopsAtTheFailingStepAndKeepsEarlierOnes(t *testing.T) {
 	db, path := baseDB(t)
 	boom := errors.New("boom")
 	steps := []Migration{
-		execStep(BaseVersion+1, "CREATE TABLE mig_a(id TEXT)"),
-		{Version: BaseVersion + 2, Up: func(ctx context.Context, tx *sql.Tx) error {
+		execStep(fixtureVersion+1, "CREATE TABLE mig_a(id TEXT)"),
+		{Version: fixtureVersion + 2, Up: func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, "CREATE TABLE mig_b(id TEXT)"); err != nil {
 				return err
 			}
 			return boom
 		}},
 	}
-	res, err := migrateWith(context.Background(), db, path, BaseVersion, steps)
-	if !errors.Is(err, boom) || res.To != BaseVersion+1 {
+	res, err := migrateWith(context.Background(), db, path, fixtureVersion, steps)
+	if !errors.Is(err, boom) || res.To != fixtureVersion+1 {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	if versionOf(t, db) != BaseVersion+1 || !hasTable(t, db, "mig_a") || hasTable(t, db, "mig_b") {
+	if versionOf(t, db) != fixtureVersion+1 || !hasTable(t, db, "mig_a") || hasTable(t, db, "mig_b") {
 		t.Fatal("failed step must roll back alone")
 	}
 }
@@ -160,13 +162,13 @@ func TestMigrateCanRebuildAReferencedTableWithForeignKeysOff(t *testing.T) {
 		INSERT INTO mig_p VALUES ('p'); INSERT INTO mig_c VALUES ('c','p');`); err != nil {
 		t.Fatal(err)
 	}
-	rebuild := execStep(BaseVersion+1,
+	rebuild := execStep(fixtureVersion+1,
 		"CREATE TABLE mig_p_new(id TEXT PRIMARY KEY, label TEXT NOT NULL DEFAULT '')",
 		"INSERT INTO mig_p_new(id) SELECT id FROM mig_p",
 		"DROP TABLE mig_p",
 		"ALTER TABLE mig_p_new RENAME TO mig_p")
 	rebuild.NoForeignKeys = true
-	if _, err := migrateWith(context.Background(), db, path, BaseVersion, []Migration{rebuild}); err != nil {
+	if _, err := migrateWith(context.Background(), db, path, fixtureVersion, []Migration{rebuild}); err != nil {
 		t.Fatal(err)
 	}
 	var n int
@@ -186,12 +188,12 @@ func TestMigrateRefusesAStepThatBreaksForeignKeys(t *testing.T) {
 		INSERT INTO mig_p VALUES ('p'); INSERT INTO mig_c VALUES ('c','p');`); err != nil {
 		t.Fatal(err)
 	}
-	bad := execStep(BaseVersion+1, "DELETE FROM mig_p")
+	bad := execStep(fixtureVersion+1, "DELETE FROM mig_p")
 	bad.NoForeignKeys = true
-	if _, err := migrateWith(context.Background(), db, path, BaseVersion, []Migration{bad}); err == nil || !strings.Contains(err.Error(), "外鍵") {
+	if _, err := migrateWith(context.Background(), db, path, fixtureVersion, []Migration{bad}); err == nil || !strings.Contains(err.Error(), "外鍵") {
 		t.Fatalf("broken foreign key must fail the step: %v", err)
 	}
-	if versionOf(t, db) != BaseVersion {
+	if versionOf(t, db) != fixtureVersion {
 		t.Fatal("version moved after a failed step")
 	}
 }
@@ -199,18 +201,18 @@ func TestMigrateRefusesAStepThatBreaksForeignKeys(t *testing.T) {
 func TestMigrateRefusesTooOldTooNewAndGappedLists(t *testing.T) {
 	ctx := context.Background()
 	db, path := baseDB(t)
-	steps := []Migration{execStep(BaseVersion + 1)}
-	if _, err := migrateWith(ctx, db, path, BaseVersion, []Migration{execStep(BaseVersion + 2)}); err == nil || !strings.Contains(err.Error(), "逐版") {
+	steps := []Migration{execStep(fixtureVersion + 1)}
+	if _, err := migrateWith(ctx, db, path, fixtureVersion, []Migration{execStep(fixtureVersion + 2)}); err == nil || !strings.Contains(err.Error(), "逐版") {
 		t.Fatalf("gapped list: %v", err)
 	}
 	for _, tc := range []struct {
 		version int64
 		want    error
-	}{{BaseVersion - 1, ErrTooOld}, {BaseVersion + 2, ErrTooNew}} {
+	}{{fixtureVersion - 1, ErrTooOld}, {fixtureVersion + 2, ErrTooNew}} {
 		if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", tc.version)); err != nil {
 			t.Fatal(err)
 		}
-		res, err := migrateWith(ctx, db, path, BaseVersion, steps)
+		res, err := migrateWith(ctx, db, path, fixtureVersion, steps)
 		if !errors.Is(err, tc.want) || res.Backup != "" || versionOf(t, db) != tc.version {
 			t.Fatalf("version %d: res %+v err %v", tc.version, res, err)
 		}
