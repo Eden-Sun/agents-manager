@@ -4610,7 +4610,17 @@ export class MockTransport implements Transport {
     const user = { role: 'user', source: 'web' } as const
     this.addMessage({ ...open, ...user, content: english ? 'Check the release build every 2 minutes and tell me when it is done.' : '每 2 分鐘看一次 release 建置，好了跟我說。' })
     this.addMessage({ ...open, role: 'assistant', source: 'hook', content: english ? 'Timer set. First check: 41% done.' : '已排定計時器。第一次檢查：完成 41%。' })
-    this.addMessage({ ...open, ...user, sent_via: 'supplement', content: english ? 'Also watch the test job.' : '順便也看測試那一個。' })
+    const suppPng = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAUAAAAB4CAIAAAAMrLyJAAABeklEQVR4nO3TQQ0AIBDAsBOFOMQiBg98yJImFbDPZu0DRM33AuCZgSHMwBBmYAgzMIQZGMIMDGEGhjADQ5iBIczAEGZgCDMwhBkYwgwMYQaGMANDmIEhzMAQZmAIMzCEGRjCDAxhBoYwA0OYgSHMwBBmYAgzMIQZGMIMDGEGhjADQ5iBIczAEGZgCDMwhBkYwgwMYQaGMANDmIEhzMAQZmAIMzCEGRjCDAxhF4E8vWwOg442AAAAAElFTkSuQmCC'), (c) => c.charCodeAt(0))
+    this.blobs.set('att_supp_demo', new Blob([suppPng], { type: 'image/png' }))
+    this.addMessage({
+      ...open,
+      ...user,
+      sent_via: 'supplement',
+      content: english ? 'Also watch the test job.' : '順便也看測試那一個。',
+      attachments_json: JSON.stringify([
+        { id: 'att_supp_demo', name: 'supplement-shot.png', mime: 'image/png', size: suppPng.length, path: '/Users/me/project/agents-manager/.agents-manager/attachments/att_supp_demo.png' },
+      ]),
+    })
     this.addMessage({ ...open, role: 'assistant', source: 'hook', content: english ? 'OK, watching both now.' : '好，兩個一起看。' })
     if (queued > 0) this.addMessage({ ...turn(`agy_queue_${this.turns.length}`, 'queued'), ...user, content: english ? 'Cancel the timer, I will check it myself.' : '計時器取消，我自己看。' })
     this.forceResync()
@@ -4655,8 +4665,29 @@ export class MockTransport implements Transport {
     const text = String(b.text ?? '')
     if (b.record !== true) return { ok: true, text, enter: b.enter !== false }
     const turn = text.trim() ? this.turns.find((t) => t.run_id === run.id && t.status === 'in_flight') : undefined
+    const attachIds = Array.isArray(b.attachments) ? b.attachments.filter((x): x is string => typeof x === 'string') : []
     const msg = turn
-      ? this.addMessage({ conversation_id: turn.conversation_id, turn_id: turn.id, bot_id: botId, role: 'user', content: text, source: 'web', incomplete: 0, sent_via: 'supplement' })
+      ? this.addMessage({
+          conversation_id: turn.conversation_id,
+          turn_id: turn.id,
+          bot_id: botId,
+          role: 'user',
+          content: text,
+          source: 'web',
+          incomplete: 0,
+          sent_via: 'supplement',
+          attachments_json: attachIds.length
+            ? JSON.stringify(
+                attachIds.map((id) => ({
+                  id,
+                  name: `image-${id.slice(-4)}.png`,
+                  mime: this.blobs.get(id)?.type ?? 'image/png',
+                  size: this.blobs.get(id)?.size ?? 0,
+                  path: `/Users/me/project/agents-manager/.agents-manager/attachments/${id}.png`,
+                })),
+              )
+            : null,
+        })
       : null
     return { message_id: msg?.id ?? null }
   }
