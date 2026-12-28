@@ -34,6 +34,8 @@ test('工作模式開著時，執行中的 claude、codex 顧問也有「不用�
   assert.equal(keepWarmSkippable(advisor, on, undefined), false)
   assert.equal(keepWarmSkippable({ ...advisor, role: 'executor' }, on, running), false)
   assert.equal(keepWarmSkippable({ ...advisor, kind: 'grok' }, on, running), false)
+  assert.equal(keepWarmSkippable({ ...advisor, runtime_override: { keep_warm: false } }, on, running), false)
+  assert.equal(keepWarmSkippable(advisor, { ...on, role_policy: { advisor: { keep_warm: false } } }, running), false)
 })
 
 test('keepWarmReplied 純函式：保溫後 TTL 內有框、過 TTL 沒框、送 prompt 立即沒框', () => {

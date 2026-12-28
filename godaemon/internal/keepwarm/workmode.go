@@ -7,21 +7,26 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 )
 
 func (s *Service) workModeAdvisor(ctx context.Context, bot db.Bot) (bool, error) {
-	if _, hasTTL := cacheclock.TTLSecs(bot.Kind); !hasTTL || bot.Role == nil || *bot.Role != "advisor" ||
+	if _, hasTTL := cacheclock.TTLSecs(bot.Kind); !hasTTL || bot.IsPrimary != 0 || bot.Role == nil || *bot.Role != "advisor" ||
 		(kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex") {
 		return false, nil
 	}
 	project, err := db.ProjectByID(ctx, s.db.DB(), bot.ProjectID)
-	if err != nil || project == nil {
+	if err != nil || project == nil || project.WorkMode == 0 {
 		return false, err
 	}
-	return project.WorkMode != 0, nil
+	effective, err := runtimepolicy.EffectiveRuntime(ctx, s.db.DB(), &bot)
+	if err != nil {
+		return false, err
+	}
+	return effective.KeepWarm == nil || *effective.KeepWarm, nil
 }
 
-func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFlight, queued bool, afterSecs int64, now time.Time) (bool, *Plan, error) {
+func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFlight, queued bool, now time.Time) (bool, *Plan, error) {
 	if on, err := s.workModeAdvisor(ctx, bot); err != nil || !on {
 		return false, nil, err
 	}
@@ -70,7 +75,7 @@ func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFl
 			cacheAge = lineAge
 		}
 	}
-	if ttl < KeepWarmAfterSecs || cacheAge < afterSecs || cacheAge >= ttl {
+	if ttl < KeepWarmAfterSecs || cacheAge < KeepWarmAfterSecs || cacheAge >= ttl {
 		return true, nil, nil
 	}
 	usedUp, err := s.quotaUsedUp(ctx, bot, run)

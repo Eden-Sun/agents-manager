@@ -168,6 +168,57 @@ func TestSkipRouteRefusesAnAdvisorKindThatIsNeverWarmed(t *testing.T) {
 	}
 }
 
+func TestWorkModeIgnoresAShorterPerBotKeepWarmInterval(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.advisor("a", "claude")
+	e.workMode(1)
+	raw := `{"keep_warm_after_min":5}`
+	bot.RuntimeOverrideJSON = &raw
+	e.exec("UPDATE bots SET runtime_override_json = ? WHERE id = ?", raw, bot.ID)
+	if p := e.plan(bot, run, plus(57)); p != nil && p.Step == StepKeepWarm {
+		t.Fatal(p)
+	}
+	e.wantRound(bot, run, 58, 0)
+}
+
+func TestWorkModeRespectsKeepWarmOffOnTheBotOrTheRole(t *testing.T) {
+	off := map[string]func(e *env, bot *db.Bot){
+		"bot": func(e *env, bot *db.Bot) {
+			raw := `{"keep_warm":false}`
+			bot.RuntimeOverrideJSON = &raw
+			e.exec("UPDATE bots SET runtime_override_json = ? WHERE id = ?", raw, bot.ID)
+		},
+		"role": func(e *env, _ *db.Bot) {
+			e.exec(`UPDATE projects SET role_policy_json = '{"advisor":{"keep_warm":false}}' WHERE id = 'p'`)
+		},
+	}
+	for name, change := range off {
+		e := newEnv(t)
+		bot, run := e.advisor("a", "claude")
+		e.workMode(1)
+		change(e, &bot)
+		if p := e.plan(bot, run, plus(58)); p != nil && p.Step == StepKeepWarm {
+			t.Fatal(name, p)
+		}
+		if _, err := e.s.SkipRoute(e.ctx, bot.ID, true); err == nil {
+			t.Fatal(name, "an advisor that is not kept warm has no skip")
+		}
+	}
+}
+
+func TestAPrimaryAdvisorKeepsThePrimaryRules(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.advisor("a", "claude")
+	e.workMode(1)
+	bot.IsPrimary = 1
+	e.exec("UPDATE bots SET is_primary = 1 WHERE id = ?", bot.ID)
+	e.wantStep(bot, run, plus(58), StepKeepWarm)
+	e.kept(bot, "k1", plus(58), "completed")
+	if p := e.plan(bot, run, plus(116)); p != nil && p.Step == StepKeepWarm {
+		t.Fatal("a primary bot gets one keep-warm per anchor", p)
+	}
+}
+
 func TestWorkModeIsPerProjectAndIgnoresAStoppedAdvisor(t *testing.T) {
 	e := newEnv(t)
 	bot, _ := e.advisor("a", "claude")

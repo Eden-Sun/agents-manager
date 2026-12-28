@@ -141,7 +141,7 @@ func (s *Service) Plan(ctx context.Context, bot db.Bot, run db.Run, now time.Tim
 		return overflow, err
 	}
 	tuning := effective.KeepWarmTuning(KeepWarmAfterSecs)
-	if handled, plan, err := s.planWorkMode(ctx, bot, run, inFlight, queued, tuning.KeepWarmAfterSecs, now); err != nil || handled {
+	if handled, plan, err := s.planWorkMode(ctx, bot, run, inFlight, queued, now); err != nil || handled {
 		return plan, err
 	}
 	target := bot.IsPrimary != 0
