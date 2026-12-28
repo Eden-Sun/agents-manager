@@ -169,7 +169,11 @@ func (rv Resolver) policyAllows(ctx context.Context, pol policy, isRole bool, ca
 		}
 		ok, err = rv.fleetCodexStopHookRoute(ctx, caller, method, segs)
 		return ok, false, err
-	case policyAnyBot, policyAgmRole, policyServiceOnly, policyUIOnly, policyAgmGate:
+	case policyAnyBot:
+		if len(segs) >= 4 && segs[1] == "bots" && segs[3] == "meeting" {
+			return !isRole && segs[2] == caller, false, nil
+		}
+	case policyAgmRole, policyServiceOnly, policyUIOnly, policyAgmGate:
 	}
 	return true, false, nil
 }

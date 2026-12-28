@@ -1186,3 +1186,9 @@ func scanFirst(ctx context.Context, q db.CoreConn, query string, arg, dest any) 
 	}
 	return rows.Err()
 }
+
+func (s *Service) SpawnMeetingPush(ctx context.Context, bot, id string) {
+	if s.SettingEnabled(ctx, "schedules") {
+		s.spawnBroadcast(ctx, PlainPayload("即將開會", "到專案總管的對話中選擇是否自動加入", "meeting-"+bot+"-"+id, "/bots/"+bot))
+	}
+}

@@ -63,6 +63,8 @@ type Meeting struct {
 }
 
 type Config struct {
+	Working  func(context.Context, string) bool
+	Notify   func(string, string)
 	Name     func() (name string, sounds []string)
 	Phone    Phone
 	Joiner   Joiner
@@ -74,6 +76,7 @@ type Config struct {
 }
 
 type Service struct {
+	agenda      agenda
 	cfg         Config
 	mu          sync.Mutex
 	current     *session
@@ -85,6 +88,7 @@ type Service struct {
 }
 
 type session struct {
+	upcoming string
 	view     Meeting
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -218,6 +222,9 @@ type credentials struct{ link, password string }
 func (c credentials) hide(text string) string { return entry.Hide(text, c.link, c.password) }
 
 func (s *Service) Start(ctx context.Context, bot, link, password string) (Meeting, error) {
+	return s.start(ctx, bot, link, password, "")
+}
+func (s *Service) start(ctx context.Context, bot, link, password, upcoming string) (Meeting, error) {
 	if !s.cfg.Entry(ctx, bot) {
 		return Meeting{}, ErrNotEntry
 	}
@@ -233,14 +240,25 @@ func (s *Service) Start(ctx context.Context, bot, link, password string) (Meetin
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.unavailable(); err != nil {
-		return Meeting{}, err
+	if upcoming != "" && !s.agenda.due(bot, upcoming, time.Now()) {
+		return Meeting{}, errNotDue
+	}
+	busy := func() (Meeting, error) {
+		if upcoming != "" && (s.current == nil || s.current.upcoming != upcoming || s.current.view.BotID != bot || s.current.ctx.Err() != nil) {
+			s.agenda.failures[bot+"/"+upcoming] = ErrBusy.Error()
+			s.changedUpcoming(bot)
+		}
+		return Meeting{}, ErrBusy
+	}
+	if s.unavailable() != nil {
+		return busy()
 	}
 	slot, ok := s.cfg.Calls.ReserveMeeting()
 	if !ok {
-		return Meeting{}, ErrBusy
+		return busy()
 	}
 	r := s.begin(bot)
+	r.upcoming = upcoming
 	r.timer = time.AfterFunc(longest, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -265,6 +283,11 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 	r.view.State = Leaving
 	r.view.Error = problem
 	r.view.EndReason = reason
+	if r.upcoming != "" {
+		if err := s.markUpcoming(r, reason == "left_by_user" || reason == "left_by_voice", reason); err != nil {
+			slog.Warn("meeting: could not save departure")
+		}
+	}
 	if r.timer != nil {
 		r.timer.Stop()
 	}
@@ -286,6 +309,9 @@ func (s *Service) Leave() (Meeting, error) {
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.closed = true
+	if s.agenda.expiry != nil {
+		s.agenda.expiry.Stop()
+	}
 	r := s.current
 	if r != nil {
 		s.leave(r, "daemon_stopping", nil)

@@ -324,7 +324,7 @@ func TestMeetingContentIsLiveOnly(t *testing.T) {
 	b := NewBus()
 	sub := b.Subscribe()
 	defer sub.Close()
-	for _, kind := range []string{KindMeeting, KindMeetingCaption} {
+	for _, kind := range []string{KindMeeting, KindMeetingCaption, KindMeetingUpcoming} {
 		if err := b.Emit(t.Context(), kind, map[string]string{"text": "private"}); err != nil {
 			t.Fatal(err)
 		}

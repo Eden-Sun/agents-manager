@@ -1,3 +1,4 @@
+import { useStore } from '../store/store'
 import { MOCK_MODE, rawTransport } from '../api'
 import { ApiError } from '../api/types'
 import { DEFAULT_MEETING_NAME } from './types'
@@ -21,14 +22,15 @@ function parseSettings(raw: unknown): MeetingSettingsValue {
   return { name, project: typeof inner?.project === 'string' ? inner.project : '' }
 }
 
-let mockSettings: MeetingSettingsValue = { name: DEFAULT_MEETING_NAME, project: '' }
+let mockSettings: MeetingSettingsValue | undefined
 
 const mockClient: MeetingSettingsApi = {
   async get() {
+    mockSettings ??= { name: DEFAULT_MEETING_NAME, project: useStore.getState().projects[0]?.id ?? '' }
     return { ...mockSettings }
   },
   async save(change) {
-    mockSettings = { ...mockSettings, ...change }
+    mockSettings = { name: DEFAULT_MEETING_NAME, project: '', ...mockSettings, ...change }
     return { ok: true, settings: { ...mockSettings } }
   },
 }

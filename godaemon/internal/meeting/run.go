@@ -44,6 +44,9 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 		var attempts sync.WaitGroup
 		attempts.Go(func() {
 			defer s.failOnPanic(r)
+			if r.upcoming != "" && !s.waitTurn(r) {
+				return
+			}
 			got, err := s.cfg.Phone.Dial(r.ctx, slot, r.view.BotID, r.view.Name)
 			if err != nil || got == nil {
 				s.fail(r, err)
@@ -51,7 +54,9 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 			}
 			call, dialled = got, time.Since(began)
 			workers.Go(func() { guarded(func() { s.end(r, got) }) })
-			s.ready(r, got)
+			if r.upcoming == "" {
+				s.ready(r, got)
+			}
 		})
 		attempts.Go(func() {
 			defer s.failOnPanic(r)
@@ -68,6 +73,12 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 		attempts.Wait()
 		if call == nil || !inside || r.ctx.Err() != nil {
 			return
+		}
+		if r.upcoming != "" {
+			if err := s.openApproved(r, call); err != nil {
+				s.fail(r, err)
+				return
+			}
 		}
 		slog.Info("meeting: joined", append([]any{"meeting", r.view.ID, "seen_ms", joined.Milliseconds(), "answering_ms", max(dialled, joined).Milliseconds(), "call_ms", dialled.Milliseconds()}, slices.Concat(call.Steps(), s.cfg.Joiner.Steps())...)...)
 		stream := func(fn func()) {

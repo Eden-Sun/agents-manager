@@ -553,3 +553,30 @@
     min-height: 56px;
   }
 }
+
+.upcoming-meetings {
+  min-width: 0;
+  flex: none;
+  margin-block: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--bg-panel);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.upcoming-meetings label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 34px;
+  cursor: pointer;
+}
+.upcoming-meetings label + label { border-top: 1px solid var(--border); }
+.upcoming-meetings time { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.upcoming-meetings span[title] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upcoming-meetings small { grid-column: 1 / -1; color: var(--warn); font-size: 12px; padding-bottom: 4px; }
+.upcoming-choice { display: flex; align-items: center; gap: 5px; min-height: 34px; }
+.upcoming-choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }

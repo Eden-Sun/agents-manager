@@ -19,8 +19,12 @@ func init() {
 	})
 	deps.RouteGroup("/api/meeting", group, deps.UserOnly, handler)
 	deps.RouteGroup("/api/meeting/captions", group, deps.UserOnly, handler)
+	const upcoming = "/api/bots/{id}/meeting/upcoming"
+	deps.RouteGroup(upcoming, group, deps.UserOnly, handler)
+	deps.RouteWrite(http.MethodPut, upcoming, group, deps.UserAndBot, handler)
+	deps.RouteWrite(http.MethodPut, upcoming+"/{meeting}", group, deps.UserOnly, handler)
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/meeting", group, deps.UserAndBot, handler)
 	for _, path := range []string{
-		"/api/bots/{id}/meeting",
 		"/api/bots/{id}/meeting/prepare",
 		"/api/meeting/gates",
 		"/api/meeting/leave",

@@ -77,7 +77,7 @@ func (m *meetings) open(ctx context.Context) {
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
 		Name: m.name, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
-		Entry: m.entry, Eligible: m.eligible,
+		Entry: m.entry, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
 }
@@ -132,6 +132,13 @@ func (m *meetings) entry(ctx context.Context, bot string) bool {
 	err = m.c.store.Read(func(q db.CoreConn) error {
 		var err error
 		lead, err = meeting.Lead(ctx, q, cfg.Meeting.Project)
+		if err == nil && lead == bot {
+			var shared bool
+			shared, err = db.IsShareBot(ctx, q, bot)
+			if shared {
+				lead = ""
+			}
+		}
 		return err
 	})
 	if err != nil {
@@ -208,4 +215,24 @@ func (j loggedJoiner) Done() <-chan error {
 		}
 	}()
 	return to
+}
+
+func (m *meetings) working(ctx context.Context, id string) bool {
+	busy := false
+	err := m.c.store.Read(func(q db.CoreConn) error {
+		run, err := db.ActiveRun(ctx, q, id)
+		if err != nil || run == nil {
+			return err
+		}
+		turn, err := db.InFlightTurn(ctx, q, run.ID)
+		busy = run.AgentStatus == "working" || turn != nil
+		return err
+	})
+	return err != nil || busy
+}
+
+func (m *meetings) notifyUpcoming(bot, id string) {
+	if push := m.c.misc.push; push != nil {
+		push.SpawnMeetingPush(context.Background(), bot, id)
+	}
 }

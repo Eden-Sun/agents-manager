@@ -1,6 +1,14 @@
 import type { Dict } from '../../lib/i18n/types'
 
 const dict: Dict = {
+  '沒有權限執行這項會議操作。': 'You do not have permission for this meeting action.',
+  'Bot 在 90 秒後仍忙碌，無法接通語音。': 'The bot was still working after 90 seconds. Audio could not connect.',
+  '尚未核准或未到加入時間。': 'Not approved or not yet due.',
+  '自動加入': 'Auto-join',
+  '{time} 自動加入': 'Auto-join at {time}',
+  '訪客連結還沒開，請先到會議裡打開': 'Enable the guest link in the meeting first.',
+  '另有 {n} 場會議': '{n} more meetings',
+  '無法更新自動加入設定': 'Could not update auto-join',
   '加入會議': 'Join meeting',
   '回到會議': 'Return to meeting',
   '已有進行中的會議': 'A meeting is already in progress',

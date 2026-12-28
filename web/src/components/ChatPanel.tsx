@@ -44,6 +44,7 @@ import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { VoiceCallButton } from './VoiceCallButton'
 import { MeetingButton, useMeetingAction } from '../meeting/MeetingAction'
+import { UpcomingMeetings } from '../meeting/UpcomingMeetings'
 import { PhoneComposerCard } from './PhoneComposerCard'
 import { BigButtonSlot } from './BigButtonSlot'
 import { FIELD_MIN_COLD, FIELD_MIN_WITH_MEETING, usePhoneComposer } from '../hooks/usePhoneComposer'
@@ -1291,6 +1292,7 @@ function Composer({
         </div>
       ) : extras}
       <ReplySelectionPopover />
+      <UpcomingMeetings botId={botId} />
       <VoiceCallBarSlot place="composer" />
       {phone ? (
         <PhoneComposerCard

@@ -58,6 +58,7 @@ GET /api/bots/{id}/api-usage childRefused
 GET /api/bots/{id}/api_fresh_target childRefused
 GET /api/bots/{id}/base-snapshot childRefused
 GET /api/bots/{id}/local-image childRefused
+GET /api/bots/{id}/meeting/upcoming childRefused
 GET /api/bots/{id}/outbox childRefused
 GET /api/bots/{id}/outbox/file childRefused
 GET /api/bots/{id}/share childRefused

@@ -37,6 +37,7 @@ const (
 	KindLedgerUpdated               = "ledger_updated"
 	KindMeeting                     = "meeting"
 	KindMeetingCaption              = "meeting_caption"
+	KindMeetingUpcoming             = "meeting_upcoming"
 	KindMemUpdated                  = "mem_updated"
 	KindMessageAdded                = "message_added"
 	KindMessagesRewound             = "messages_rewound"
@@ -65,7 +66,7 @@ var Kinds = []string{
 	KindCapabilityProbe, KindCliUpdateDone, KindCliUpdateProgress, KindCodexResetUpdated, KindComposerDraft,
 	KindDaemonStatus, KindDeployWait, KindDraftUpdated, KindHerdrIntegrationAutoInstall, KindHerdrRecoveryDone,
 	KindHerdrUpdateDone, KindHerdrUpdateProgress, KindHookFenced, KindHostChanged, KindIdentitiesChanged,
-	KindIdentityPrefsChanged, KindKindPrefsChanged, KindLedgerUpdated, KindMeeting, KindMeetingCaption, KindMemUpdated, KindMessageAdded,
+	KindIdentityPrefsChanged, KindKindPrefsChanged, KindLedgerUpdated, KindMeeting, KindMeetingCaption, KindMeetingUpcoming, KindMemUpdated, KindMessageAdded,
 	KindMessagesRewound, KindPanesChanged, KindPendingQuestionHint, KindPreviewChanged, KindProjectChanged,
 	KindQuotaUpdated, KindResync, KindScheduleNotice, KindSchedulesChanged, KindSupervisorChanged,
 	KindSupervisorHealth, KindToolInstallDone, KindTurnProgress, KindTurnUpdated, KindUpdateChainDone,
@@ -73,7 +74,7 @@ var Kinds = []string{
 }
 
 func IsEphemeral(kind string) bool {
-	return kind == KindMeeting || kind == KindMeetingCaption || kind == KindTurnProgress || kind == KindBuildSlotsUpdated
+	return kind == KindMeeting || kind == KindMeetingCaption || kind == KindMeetingUpcoming || kind == KindTurnProgress || kind == KindBuildSlotsUpdated
 }
 
 type WsEvent struct {

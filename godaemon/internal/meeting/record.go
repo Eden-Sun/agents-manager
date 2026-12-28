@@ -25,6 +25,9 @@ func New(ctx context.Context, c Config) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{cfg: c}
+	if err := s.loadTicks(); err != nil {
+		return nil, err
+	}
 	if id, err := s.readRecord(); !errors.Is(err, os.ErrNotExist) {
 		s.retryCleanup(id, 0)
 	}

@@ -1133,3 +1133,34 @@ test('every error code and end reason in Go meeting sources has its own message 
     assert.ok(!/daemon|herdr/i.test(k) && !/daemon|herdr/i.test(text), `${k} -> ${text}`)
   }
 })
+
+test('only the lead sees current upcoming meetings and can approve one without guest access', async () => {
+  const { UpcomingMeetings } = await import('./UpcomingMeetings')
+  seedBot('lead', 'Lead', READY_PHONE)
+  let auto = false
+  const clock = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
+  const requests = fakeApi(({ method, body }) => {
+    if (method === 'PUT') auto = (body as { auto: boolean }).auto
+    return {
+      valid_until: clock(15),
+      meetings: [-60, 0, 5, 10, 20, 31].map((n, i) => ({
+        id: String(i), title: 'Item ' + i, start: clock(n), end: clock(n + 45),
+        auto: i === 1 && auto, guest: i !== 1, failure: i === 2 ? 'meeting_turn_timeout' : undefined,
+      })),
+    }
+  })
+  await mount(<UpcomingMeetings botId="other" />)
+  await settle()
+  assert.equal(requests.length, 0)
+  await mount(<UpcomingMeetings botId="lead" />)
+  await settle()
+  const card = document.querySelector('.upcoming-meetings')!
+  assert.equal(card.querySelectorAll('label').length, 3)
+  assert.ok(card.textContent?.includes('另有 1 場會議'))
+  assert.ok(card.textContent?.includes('訪客連結還沒開'))
+  assert.ok(card.textContent?.includes('90 秒'))
+  await click(card.querySelector('input')!)
+  await settle()
+  assert.ok(requests.some(r => r.method === 'PUT' && r.path.endsWith('/bots/lead/meeting/upcoming/1')))
+  assert.equal(card.querySelector('input')!.checked, true)
+})

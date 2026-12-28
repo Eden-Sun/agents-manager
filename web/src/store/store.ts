@@ -3166,6 +3166,10 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       resyncTrigger(set, get)
       return
     }
+    case 'meeting_upcoming': {
+      if (isRec(data)) window.dispatchEvent(new CustomEvent('meeting-upcoming', { detail: data.bot_id }))
+      return
+    }
     case 'meeting':
     case 'meeting_caption': {
       handleMeetingFrame(frame)

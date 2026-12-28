@@ -3,6 +3,8 @@ package meeting
 import "errors"
 
 var messages = map[string]string{
+	"meeting_not_due":         "會議未核准或未到加入時間 / Meeting not approved or not due",
+	"meeting_turn_timeout":    "Bot 的回合在 90 秒內未結束 / The bot was still working after 90 seconds",
 	"bad_link":                "會議連結無效 / Invalid meeting link",
 	"bad_password":            "會議密碼無效 / Invalid meeting password",
 	"bad_name":                "會議裡的名字無效 / Invalid name for the meeting",

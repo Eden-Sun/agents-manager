@@ -19,6 +19,7 @@ GET /api/bots/{id}/api_fresh_target access=user child=refused group=core bot=use
 GET /api/bots/{id}/base-snapshot access=user+bot child=refused group=schedules bot=user_only
 GET /api/bots/{id}/composer-draft access=user child=to_rust group=core
 GET /api/bots/{id}/local-image access=user child=refused group=outbox bot=user_only
+GET /api/bots/{id}/meeting/upcoming access=user child=refused group=ai-text bot=user_only
 GET /api/bots/{id}/messages access=user+bot child=to_rust bot=any_bot
 GET /api/bots/{id}/outbox access=user child=refused group=outbox bot=user_only
 GET /api/bots/{id}/outbox/file access=user child=refused group=outbox bot=user_only
@@ -149,7 +150,7 @@ POST /api/bots/{id}/interrupt access=user+bot child=refused group=core bot=user_
 POST /api/bots/{id}/keep-warm/skip access=user+bot child=refused group=core bot=user_or_agm
 POST /api/bots/{id}/keys access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/login access=user+bot child=refused group=core bot=user_or_agm
-POST /api/bots/{id}/meeting access=user child=refused group=ai-text bot=user_only
+POST /api/bots/{id}/meeting access=user+bot child=refused group=ai-text bot=any_bot
 POST /api/bots/{id}/meeting/prepare access=user child=refused group=ai-text bot=user_only
 POST /api/bots/{id}/member access=user+bot child=refused group=core bot=any_bot
 POST /api/bots/{id}/outbox/file-page access=user child=refused group=preview bot=user_only
@@ -283,6 +284,8 @@ POST /relay/spawn/begin access=self child=served group=core
 POST /relay/spawn/claim access=self child=to_rust group=core
 POST /relay/spawn/finish access=self child=served group=core
 PUT /api/bots/{id}/base-snapshot access=user+bot child=refused group=schedules bot=user_only
+PUT /api/bots/{id}/meeting/upcoming access=user+bot child=refused group=ai-text bot=any_bot
+PUT /api/bots/{id}/meeting/upcoming/{meeting} access=user child=refused group=ai-text bot=user_only
 PUT /api/bots/{id}/role access=user+bot child=refused group=bot-ops bot=any_bot
 PUT /api/claude-api/balance-anchor access=user child=refused group=ai-api bot=user_only
 PUT /api/claude-api/cap access=user child=refused group=ai-api bot=user_only

@@ -25,6 +25,12 @@ export function meetingCodeMessage(
   serverMessage?: string | null,
 ): string {
   switch (code ?? '') {
+    case 'meeting_turn_timeout':
+      return t('Bot 在 90 秒後仍忙碌，無法接通語音。')
+    case 'forbidden':
+      return t('沒有權限執行這項會議操作。')
+    case 'meeting_not_due':
+      return t('尚未核准或未到加入時間。')
     case 'bad_link':
       return t('請輸入有效的 https:// 會議連結。')
     case 'bad_password':

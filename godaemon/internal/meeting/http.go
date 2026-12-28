@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 )
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -21,12 +23,19 @@ func respond(w http.ResponseWriter, status int, v any) {
 }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	pattern := r.Pattern
+	principal, _ := auth.FromContext(r.Context())
+	bot := r.PathValue("id")
+	machine := principal.Kind == auth.Bot
+	if machine && principal.BotID != bot || pattern == "PUT /api/bots/{id}/meeting/upcoming" && !machine {
+		respond(w, 403, map[string]string{"error": "forbidden"})
+		return
+	}
 	if s == nil {
 		respond(w, 503, map[string]string{"error": "meeting_unavailable"})
 		return
 	}
-	pattern := r.Pattern
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && bot == "" {
 		if pattern == "GET /api/meeting/captions" {
 			var after uint64
 			if q := r.URL.Query(); q.Has("after") {
@@ -47,16 +56,31 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var err error
 	status := http.StatusOK
 	switch pattern {
+	case "GET /api/bots/{id}/meeting/upcoming", "PUT /api/bots/{id}/meeting/upcoming", "PUT /api/bots/{id}/meeting/upcoming/{meeting}":
+		var data any
+		data, err = s.upcoming(r, w, bot)
+		if err == nil {
+			respond(w, 200, data)
+			return
+		}
 	case "POST /api/bots/{id}/meeting":
 		var b struct {
 			Link, Password string
+			Upcoming       string `json:"upcoming_id"`
 		}
 		if !decode(w, r, &b) {
 			err = ErrInvalid
 			break
 		}
 		status = http.StatusAccepted
-		v, err = s.Start(r.Context(), r.PathValue("id"), b.Link, b.Password)
+		if machine && b.Upcoming == "" {
+			err = errNotDue
+			break
+		}
+		if !machine {
+			b.Upcoming = ""
+		}
+		v, err = s.start(r.Context(), bot, b.Link, b.Password, b.Upcoming)
 	case "POST /api/bots/{id}/meeting/prepare":
 		var b struct{ Open *bool }
 		if !decode(w, r, &b) || b.Open == nil {
@@ -92,6 +116,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		status = 409
+		if err == errNotDue {
+			status = 403
+		}
 		if err == ErrInvalid || err == ErrBadLink || err == ErrBadPassword {
 			status = 400
 		}
