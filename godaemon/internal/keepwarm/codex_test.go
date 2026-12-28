@@ -89,7 +89,7 @@ func TestAPrimaryCodexIsKeptWarmThenCompactedLikeClaude(t *testing.T) {
 	for _, c := range []struct {
 		input int
 		want  Step
-	}{{199_000, StepWait}, {199_999, StepWait}, {200_000, StepWarmCompact}, {0, StepWait}} {
+	}{{149_000, StepWait}, {149_999, StepWait}, {150_000, StepWarmCompact}, {0, StepWait}} {
 		e := newEnv(t)
 		bot, run := e.codex("b", true, 58*time.Minute, c.input)
 		p := e.wantStep(bot, run, epoch, StepKeepWarm)
@@ -122,7 +122,7 @@ func TestAPrimaryCodexCompactsOnceWithTheReceiptAndTheWarmNote(t *testing.T) {
 }
 
 func TestAFrozenPrimaryCodexCompactsBeforeTheCacheExpires(t *testing.T) {
-	for input, want := range map[int]Step{199_999: StepWait, 200_000: StepWarmCompact} {
+	for input, want := range map[int]Step{149_999: StepWait, 150_000: StepWarmCompact} {
 		e := newEnv(t)
 		bot, run := e.codex("b", true, 55*time.Minute, input)
 		if _, err := e.s.SkipRoute(e.ctx, bot.ID, true); err != nil {
@@ -140,9 +140,9 @@ func TestANonPrimaryCodexGetsOneIdleCompactionAndNoKeepWarm(t *testing.T) {
 	}{
 		{53*60 + 59, 300_000, 0},
 		{54 * 60, 300_000, 1},
-		{55 * 60, 199_000, 0},
-		{55 * 60, 199_999, 0},
-		{55 * 60, 200_000, 1},
+		{55 * 60, 149_000, 0},
+		{55 * 60, 149_999, 0},
+		{55 * 60, 150_000, 1},
 		{55 * 60, 0, 0},
 		{57*60 + 59, 300_000, 1},
 		{58 * 60, 300_000, 0},
@@ -173,10 +173,10 @@ func TestAKeepWarmPolicyDoesNotKeepANonPrimaryCodexWarm(t *testing.T) {
 		e.wantSent(policy, 0, want)
 	}
 	e := newEnv(t)
-	bot, _ := e.codex("small", false, 55*time.Minute, 150_000)
+	bot, _ := e.codex("small", false, 55*time.Minute, 140_000)
 	e.exec(`UPDATE bots SET runtime_override_json = '{"hot_compact_min_pct":10}' WHERE id = ?`, bot.ID)
 	e.sweeps(1)
-	e.wantSent("150k with a 10 % policy", 0, 0)
+	e.wantSent("140k with a 10 % policy", 0, 0)
 }
 
 func TestTheIdleCompactionIsNotNewActivity(t *testing.T) {
