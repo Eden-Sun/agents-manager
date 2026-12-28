@@ -25,6 +25,7 @@ export interface CacheInput {
   apiLastTokens?: number | null
   fiveHourLeft?: number | null
   sevenDayLeft?: number | null
+  fableLeft?: number | null
   nowMs: number
   working: boolean
 }
@@ -38,6 +39,7 @@ export interface CacheView {
   fiveHourPct?: number | null
   fiveHourLeft?: number | null
   costWindow?: '7d'
+  notFablePool?: boolean
   contextUnknown?: boolean
 }
 
@@ -104,10 +106,11 @@ function fromPromptCache(pc: PromptCacheInfo, input: CacheInput, fallbackTokens:
   return { state: 'cold', mins: null, working: false, approx, rewriteTokens: pc.recache_tokens_if_cold ?? fallbackTokens, ...coldCost(pc, input) }
 }
 
-function coldCost(pc: PromptCacheInfo, input: CacheInput): Pick<CacheView, 'fiveHourPct' | 'fiveHourLeft' | 'costWindow'> | null {
+function coldCost(pc: PromptCacheInfo, input: CacheInput): Pick<CacheView, 'fiveHourPct' | 'fiveHourLeft' | 'costWindow' | 'notFablePool'> | null {
   if (pc.cold_five_hour_pct != null) return { fiveHourPct: pc.cold_five_hour_pct, fiveHourLeft: input.fiveHourLeft ?? null }
-  if (pc.cold_seven_day_pct != null) return { fiveHourPct: pc.cold_seven_day_pct, fiveHourLeft: input.sevenDayLeft ?? null, costWindow: '7d' }
-  return null
+  if (pc.cold_seven_day_pct == null) return null
+  const fable = /fable/i.test(input.model ?? '') && input.fableLeft != null && input.sevenDayLeft != null && input.fableLeft <= input.sevenDayLeft
+  return { fiveHourPct: pc.cold_seven_day_pct, fiveHourLeft: fable ? null : (input.sevenDayLeft ?? null), costWindow: '7d', ...(fable ? { notFablePool: true } : null) }
 }
 
 export function isMuseApiCache(kind: string | null | undefined, model: string | null | undefined): boolean {
@@ -156,11 +159,18 @@ function costWindow(v: CacheView): string {
   return v.costWindow ?? '5h'
 }
 
+function costPct(v: CacheView): string {
+  const pct = v.fiveHourPct!
+  if (v.approx || pct >= 1) return wholePct(pct)
+  return pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`
+}
+
 function withFiveHour(text: string, v: CacheView): string {
   if (v.fiveHourPct == null) return text
   const window = costWindow(v)
-  const base = t('{text}，約耗 {window} {pct}', { text, window, pct: wholePct(v.fiveHourPct) })
-  const cost = v.approx ? base : t('{text}（不含壓縮）', { text: base })
+  const base = t('{text}，約耗 {window} {pct}', { text, window, pct: costPct(v) })
+  const full = v.approx ? base : t('{text}（不含壓縮）', { text: base })
+  const cost = v.notFablePool ? t('{text}（非 Fable 池）', { text: full }) : full
   const left = fiveHourShort(v)
   return left === null ? cost : t('{text}；{window} 只剩 {left}%，不夠', { text: cost, window, left })
 }
@@ -169,7 +179,7 @@ function chipFiveHour(text: string, v: CacheView): string {
   if (v.fiveHourPct == null) return text
   const left = fiveHourShort(v)
   const window = costWindow(v)
-  return left === null ? `${text} · ${window} ${wholePct(v.fiveHourPct)}` : t('快取冷 · {window} 只剩 {left}%，不夠', { window, left })
+  return left === null ? `${text} · ${window} ${costPct(v)}` : t('快取冷 · {window} 只剩 {left}%，不夠', { window, left })
 }
 
 export function coldChipText(v: CacheView | null): string | null {
@@ -186,7 +196,7 @@ export function coldChipShort(v: CacheView | null): string | null {
 
 export function coldPlaceholder(v: CacheView | null, phone: boolean): string | null {
   if (!v || v.working || v.state !== 'cold' || v.fiveHourPct == null) return null
-  const pct = wholePct(v.fiveHourPct)
+  const pct = costPct(v)
   const window = costWindow(v)
   const left = fiveHourShort(v)
   if (left === null) return phone ? t('快取冷，送出約耗 {window} {pct}', { window, pct }) : t('快取已冷，送出約耗 {window} {pct}', { window, pct })

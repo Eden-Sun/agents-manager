@@ -200,3 +200,11 @@ test('Claude 沒有 5h 窗時用 7d 的數字，標明窗口，剩餘看 7d', ()
   assert.equal(coldWarning(v), '快取已過期，送出這則會重寫約 150K，約耗 7d 3%（不含壓縮）；7d 只剩 2%，不夠')
   assert.equal(coldChipShort(v), '快取冷 · 7d 只剩 2%，不夠')
 })
+
+test('Claude 不到 1% 寫一位小數；Fable 池是限制時不拿 7d 的剩餘警告', () => {
+  const view = (pct: number, more: object) => cacheView(codex({ source: 'statusline', warm: false, recache_tokens_if_cold: 150_000, cold_seven_day_pct: pct }, { kind: 'claude', sevenDayLeft: 40, ...more }))
+  assert.equal(coldChipShort(view(0.3, {})), '快取冷 · 150K · 7d 0.3%')
+  assert.equal(coldChipShort(view(0, {})), '快取冷 · 150K · 7d <0.1%')
+  const fable = view(3, { model: 'claude-fable-5-2', sevenDayLeft: 2, fableLeft: 1 })
+  assert.equal(coldWarning(fable), '快取已過期，送出這則會重寫約 150K，約耗 7d 3%（不含壓縮）（非 Fable 池）')
+})

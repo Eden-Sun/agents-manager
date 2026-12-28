@@ -62,6 +62,7 @@ export default {
   '快取已過期，送出這則會重寫約 {tokens}': 'The cache has expired. Sending this will rewrite about {tokens}',
   '{text}，約耗 {window} {pct}': '{text}, about {pct} of the {window} window',
   '{text}（不含壓縮）': '{text} (compaction not included)',
+  '{text}（非 Fable 池）': '{text} (not the Fable pool)',
   '{text}；{window} 只剩 {left}%，不夠': '{text}; only {left}% of {window} left, not enough',
   '快取冷 · {window} 只剩 {left}%，不夠': 'Not enough {window}: {left}% left',
   '快取已冷，送出約耗 {window} {pct}': 'Cache cold, sending uses about {pct} of the {window} window',

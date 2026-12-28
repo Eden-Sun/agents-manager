@@ -3194,11 +3194,11 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   - **顯示**：run JSON 的 `prompt_cache.cold_five_hour_pct`（一位小數）、輸入框的冷快取提示、`herdr agent list` 裡冷的 codex child（「cache 冷，叫醒約耗 5h 7%（閒置 125 分）」）是同一個數字，都寫整數，不到 1 寫 `<1%`。輸入框空著、快取已冷又知道百分比時，提示字也寫這個數字（UI-DECISIONS）。claude 見下一條。
   - **接回後還沒送第一則**（使用者 2026-12-27）：`native_session_id` 要到第一回合才有值，herdr 也沒有 `agent_session`；這時巡邏改讀 `resume_session_id` 的 rollout，**只供顯示**（`db.Run.UnconfirmedResume`、`promptcache/resumed.go`）。冷熱與「閒置 N 分」照那份 rollout 最後一筆 `token_count` 加 60 分，不看這個 run 的開始時間，也不看這顆 bot 上一回合（可能是別段對話）。不寫 `native_session_id`、不動接回驗證、不寫 lineage；早於這個 run 的行不學樣本、不存額度。keep-warm 與閒置壓縮看不到這份讀數，所以不會自動壓縮剛接回的 session，第一回合確認同一個 session 後才照常。順序是 `native_session_id`、herdr 的 session、`resume_session_id`；`resume_outcome` 為 `mismatch`、或 herdr 查不到時不用。CLI 回報別的 session 時，讀取端比對 run 的 session，舊讀數立刻不顯示，下一次巡邏換掉。本機與遠端同規則（遠端讀檔的 session 核對也接受尚未確認的 `resume_session_id`）。fork 不寫 `resume_session_id`，第一回合前沒有數字。
 - **claude 冷啟動代價（使用者 2026-12-28）**：同一套樣本、存放與中位數，只有樣本來源與窗口不同。
-  - **樣本**（`promptcache/claudecold.go`）：statusLine 的 `current_usage`（未快取＝`input_tokens`＋`cache_creation_input_tokens`）與 `rate_limits`。`prompt_cache.requests` 剛好加 1 的前後兩份才配對，跳號就不算；其餘條件同 codex。
+  - **樣本**（`promptcache/claudecold.go`）：statusLine 的 `current_usage`（未快取＝`input_tokens`＋`cache_creation_input_tokens`）與 `rate_limits`。`prompt_cache.requests` 剛好加 1 的前後兩份才配對，跳號就不算；兩份相隔上限 60 秒（codex 仍是 5 分：同帳號別的 bot 持續在用，隔越久混進越多）；其餘條件同 codex。
   - **窗口**：statusLine 有 `five_hour` 就學 5h；沒有（預設帳號的方案）學 `seven_day`，`pool` 寫 `cold:<模型>@7d`。估算時帳號確定沒有 5h 窗才取 7d。
-  - **0 差值照收**：claude 的 % 是整數，7d 窗一次冷啟動常看不到一格；丟掉 0 會高估。中位數是 0 就寫 `<1%`。codex 維持原規則。
+  - **0 差值照收**：claude 的 % 是整數，7d 窗一次冷啟動常看不到一格；丟掉 0 會高估。所以 claude 不用中位數，用合併比率（% 變化總和 ÷ token 總和），至少 8 筆樣本；不到 1% 寫一位小數，不到 0.1 寫 `<0.1%`。codex 維持原規則（中位數、3 筆、整數、`<1%`）。
   - **不含**：壓縮本身的代價（提示寫「不含壓縮」）、Fable 池（statusLine 不帶，用量查詢的讀數無法歸到單一呼叫）。依 context 大小按 token 線性換算，依模型分開學。
-  - **限制**：同帳號別的 bot 在兩次呼叫之間用掉的量分不出來，靠中位數壓離群值。沒有回補歷史（statusLine 沒有留存）。
+  - **限制**：同帳號別的 bot 在兩次呼叫之間用掉的量分不出來，是系統性偏高。Fable 模型的 bot 在 Fable 池剩得不比 7d 多時，7d 數字不當限制：不出「剩不夠」，整句註明「非 Fable 池」。statusLine 的 % 是否已含自己那次請求尚未驗證：daemon log 的 `claude cold call readings` 記 `used_before`／`used_at_cold`／`used_next`。沒有回補歷史（statusLine 沒有留存）。
   - **agy、Muse**：沒有「單次呼叫用量＋同一時刻額度 %」的配對讀數，不給數字，維持「快取已冷」。
 - **快取狀態的顯示（`godaemon/internal/promptcache`、`StatusCache`、`ComposerCostHint`；使用者 2026-10-04）**：送出之前就讓人看到代價——狀態列常駐「快取 熱（剩 N 分）／已冷」，輸入框只在冷時警示（UI-DECISIONS）。只做 claude 與 codex，grok 完全不顯示。
   run JSON 另帶 `prompt_cache`（API.md）：claude 從 `runs.status_json` 的 statusLine `prompt_cache`（≥ 2.1.289）與 `context_window` 挑精簡欄位（**不外送原文**，
