@@ -1,6 +1,6 @@
 import { msg } from './i18n'
 
-export type EnvTabId = 'setup' | 'hosts' | 'updates' | 'identities' | 'judge' | 'ai-features' | 'claude-api' | 'openai-api' | 'gemini-api' | 'muse-api' | 'display'
+export type EnvTabId = 'setup' | 'hosts' | 'updates' | 'identities' | 'pick' | 'judge' | 'ai-features' | 'claude-api' | 'openai-api' | 'gemini-api' | 'muse-api' | 'display'
 
 export interface EnvTabMeta {
   id: EnvTabId
@@ -13,6 +13,7 @@ export const ENV_TABS: readonly EnvTabMeta[] = [
   { id: 'hosts', label: msg('主機'), panelTitle: msg('主機') },
   { id: 'updates', label: msg('更新檢查'), panelTitle: msg('更新檢查') },
   { id: 'identities', label: msg('身份'), panelTitle: msg('身份') },
+  { id: 'pick', label: msg('挑人規則'), panelTitle: msg('挑人規則') },
   { id: 'judge', label: msg('Jev 建議'), panelTitle: msg('Jev 建議') },
   { id: 'ai-features', label: msg('語音與翻譯'), panelTitle: msg('語音與翻譯') },
   { id: 'claude-api', label: msg('Claude API'), panelTitle: msg('Claude API') },

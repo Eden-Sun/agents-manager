@@ -136,6 +136,12 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
   hosts: [
     'api/claudeApi.ts',
     'api/judge.ts',
+    'api/executorRules.ts',
+    'components/PickCandidates.tsx',
+    'components/PickRuleCard.tsx',
+    'components/PickRulesPanel.tsx',
+    'components/PickShadow.tsx',
+    'components/pickRulesModel.ts',
     'api/supervisor.ts',
     'components/ApiModelConflictDialog.tsx',
     'components/AuthLoginAction.tsx',
