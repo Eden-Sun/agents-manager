@@ -36,20 +36,21 @@ type UseState struct {
 }
 
 type Deps struct {
-	Config    ConfigStore
-	API       pickrules.Completer
-	Use       func(ctx context.Context) UseState
-	Models    func(ctx context.Context, host, kind string, identity *string) ([]string, error)
-	Executors func(ctx context.Context) ([]pickrules.Candidate, error)
-	Quotas    pickrules.Quotas
-	Now       func() time.Time
-	Log       *pickrules.Log
+	Config           ConfigStore
+	API              pickrules.Completer
+	Use              func(ctx context.Context) UseState
+	Models           func(ctx context.Context, host, kind string, identity *string) ([]string, error)
+	Executors        func(ctx context.Context) ([]pickrules.Candidate, error)
+	ProjectExecutors func(ctx context.Context, projectID string) ([]pickrules.Candidate, error)
+	Quotas           pickrules.Quotas
+	Now              func() time.Time
+	Log              *pickrules.Log
 }
 
 var current atomic.Pointer[Deps]
 
 func Configure(d Deps) error {
-	if d.Config == nil || d.API == nil || d.Use == nil || d.Models == nil || d.Executors == nil || d.Quotas == nil || d.Now == nil || d.Log == nil {
+	if d.Config == nil || d.API == nil || d.Use == nil || d.Models == nil || d.Executors == nil || d.ProjectExecutors == nil || d.Quotas == nil || d.Now == nil || d.Log == nil {
 		return errors.New("pickapi: a dependency is missing")
 	}
 	current.Store(&d)
@@ -370,10 +371,38 @@ func remove(d *Deps, _ http.ResponseWriter, r *http.Request) (any, error) {
 	return map[string]any{"deleted": true}, nil
 }
 
+type rankedEval struct {
+	pickrules.Eval
+	Rank int `json:"rank,omitempty"`
+}
+
+func ranked(evals []pickrules.Eval) []rankedEval {
+	out := make([]rankedEval, len(evals))
+	for i, e := range evals {
+		out[i].Eval = e
+		if e.Drop == "" {
+			out[i].Rank = i + 1
+		}
+	}
+	return out
+}
+
+func (d *Deps) input(c pickrules.Candidate, tie int) pickrules.Input {
+	model := ""
+	if c.Model != nil {
+		model = *c.Model
+	}
+	return pickrules.Input{ID: c.ID, Name: c.Name, Key: c.Key, Pool: pickrules.PoolFor(c.Kind, model), Model: model,
+		State: c.State, Tie: tie, Reading: d.reading(c.Key, c.Kind, model), Excluded: c.Excluded}
+}
+
 func preview(d *Deps, _ http.ResponseWriter, r *http.Request) (any, error) {
 	cfg, err := d.Config.Fresh(r.Context())
 	if err != nil {
 		return nil, err
+	}
+	if project := r.URL.Query().Get("project_id"); project != "" {
+		return d.previewProject(r.Context(), project, cfg.ExecutorRules)
 	}
 	executors, err := d.Executors(r.Context())
 	if err != nil {
@@ -382,21 +411,33 @@ func preview(d *Deps, _ http.ResponseWriter, r *http.Request) (any, error) {
 	seen := map[ruleID]bool{}
 	var inputs []pickrules.Input
 	for _, e := range executors {
-		model := ""
-		if e.Model != nil {
-			model = *e.Model
-		}
-		id := ruleID{e.Key, pickrules.PoolFor(e.Kind, model), model}
+		in := d.input(e, len(inputs))
+		id := ruleID{in.Key, in.Pool, in.Model}
 		if seen[id] {
 			continue
 		}
 		seen[id] = true
-		inputs = append(inputs, pickrules.Input{ID: e.ID, Name: e.Name, Key: e.Key, Pool: id.pool, Model: model,
-			Tie: len(inputs), Reading: d.reading(e.Key, e.Kind, model), Excluded: e.Excluded})
+		inputs = append(inputs, in)
 	}
 	return map[string]any{
 		"small": pickrules.Rank(inputs, cfg.ExecutorRules, ""),
 		"hard":  pickrules.Rank(inputs, cfg.ExecutorRules, pickrules.SizeHard),
+	}, nil
+}
+
+func (d *Deps) previewProject(ctx context.Context, project string, rules []config.ExecutorRuleCfg) (any, error) {
+	executors, err := d.ProjectExecutors(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	inputs := make([]pickrules.Input, len(executors))
+	for i, e := range executors {
+		inputs[i] = d.input(e, e.Tie)
+	}
+	return map[string]any{
+		"small":     ranked(pickrules.Rank(inputs, rules, "")),
+		"hard":      ranked(pickrules.Rank(inputs, rules, pickrules.SizeHard)),
+		"has_rules": len(rules) > 0,
 	}, nil
 }
 

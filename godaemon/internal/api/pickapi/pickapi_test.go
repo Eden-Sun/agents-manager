@@ -3,6 +3,7 @@ package pickapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,6 +66,16 @@ func newRig(t *testing.T) *rig {
 		},
 		Executors: func(context.Context) ([]pickrules.Candidate, error) {
 			return []pickrules.Candidate{{ID: "a", Kind: "claude", Key: "claude", Model: &sonnet}, {ID: "b", Kind: "claude", Key: "claude:cc1", Model: &sonnet}}, nil
+		},
+		ProjectExecutors: func(_ context.Context, project string) ([]pickrules.Candidate, error) {
+			if project != "p1" {
+				return nil, nil
+			}
+			return []pickrules.Candidate{
+				{ID: "a", Name: "one", Kind: "claude", Key: "claude", Model: &sonnet, State: pickrules.StateBusy, Tie: 2},
+				{ID: "c", Name: "off", Kind: "claude", Key: "claude", Model: &sonnet, State: pickrules.StateIdle, Tie: 1, Excluded: pickrules.ExcludedDisabled},
+				{ID: "d", Name: "two", Kind: "claude", Key: "claude", Model: &sonnet, State: pickrules.StateIdle, Tie: 0},
+			}, nil
 		},
 		Quotas: quotas{"claude": {UpdatedAt: stamp, SevenDay: &qm.Window{UsedPct: 10}}},
 		Log:    &pickrules.Log{Path: filepath.Join(t.TempDir(), "picks.jsonl")}}
@@ -196,5 +207,51 @@ func TestPreviewAndShadowMarks(t *testing.T) {
 	if s["total"] != float64(3) || s["agree"] != float64(1) || s["marked"] != float64(1) || s["rule_right"] != float64(1) ||
 		out["rows"].([]any)[1].(map[string]any)["mark"] != "rule" {
 		t.Fatal(out)
+	}
+}
+
+func (r *rig) raw(target string) string {
+	r.t.Helper()
+	w := httptest.NewRecorder()
+	serve(preview).ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+	if w.Code != http.StatusOK {
+		r.t.Fatal(w.Code, w.Body.String())
+	}
+	return w.Body.String()
+}
+
+func TestPreviewWithoutAProjectKeepsItsExactBytes(t *testing.T) {
+	r := newRig(t)
+	const want = `{"hard":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}],"small":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}]}`
+	if got := r.raw("/api/executor-rules/preview"); got != want {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestPreviewOfAProjectRanksEveryBotWithItsStateAndRank(t *testing.T) {
+	r := newRig(t)
+	want := func(out map[string]any, hasRules bool) {
+		t.Helper()
+		if out["has_rules"] != hasRules {
+			t.Fatal(out)
+		}
+		for _, size := range []string{"small", "hard"} {
+			var got []string
+			for _, row := range out[size].([]any) {
+				c := row.(map[string]any)
+				got = append(got, fmt.Sprint(c["bot_id"], c["name"], c["state"], c["rank"], c["drop"], c["left_pct"]))
+			}
+			if strings.Join(got, ";") != "dtwoidle1 <nil> 90;aonebusy2 <nil> 90;coffidle<nil>disabled90" {
+				t.Fatal(size, got)
+			}
+		}
+	}
+	_, out := r.call(preview, http.MethodGet, "/api/executor-rules/preview?project_id=p1", "", "")
+	want(out, false)
+	r.put(`{"key":"claude:cc1","pool":"main","fields":{"use":"sparing"}}`)
+	_, out = r.call(preview, http.MethodGet, "/api/executor-rules/preview?project_id=p1", "", "")
+	want(out, true)
+	if got := r.raw("/api/executor-rules/preview?project_id=none"); got != `{"hard":[],"has_rules":true,"small":[]}` {
+		t.Fatal(got)
 	}
 }
