@@ -70,6 +70,7 @@ type MeetingSlots interface {
 type Config struct {
 	Working  func(context.Context, string) bool
 	Notify   func(string, string)
+	Notices  Notices
 	Name     func() (name string, sounds []string)
 	Style    func() string
 	Role     func(id string) (name, style string, sounds []string, ok bool)
@@ -92,6 +93,8 @@ type Service struct {
 	retryCancel context.CancelFunc
 	seq         uint64
 	warming     *warming
+
+	notices *courier
 }
 
 type session struct {
@@ -384,6 +387,9 @@ func (s *Service) Shutdown(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+	}
+	if s.notices != nil {
+		s.notices.stop()
 	}
 	return nil
 }
