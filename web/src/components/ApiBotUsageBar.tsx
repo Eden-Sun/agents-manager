@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
+import { pollGateOpen, usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { apiCacheChip } from '../lib/composerCost'
 import { apiBotConfirmedUsd, fetchApiBotUsage, formatTokensK, type ApiBotUsage } from '../api/apiBotUsage'
 import { fetchClaudeApiCap, putClaudeApiCap, putClaudeApiTurnLimits, type ClaudeApiCap } from '../api/claudeApiCap'
@@ -53,34 +53,39 @@ export function ApiBotUsageBar({
       aliveRef.current = false
     }
   }, [])
-  const loadUsage = useCallback(
-    () =>
-      fetchApiBotUsage(botId).then(
-        (u) => {
-          if (aliveRef.current) {
-            setUsage(u)
-            setFailed(false)
-          }
-        },
-        () => {
-          if (aliveRef.current) setFailed(true)
-        },
-      ),
-    [botId],
-  )
-  const loadCap = useCallback(
-    () =>
-      fetchClaudeApiCap().then(
-        (c) => {
-          if (aliveRef.current) setCap(c)
-        },
-        () => {
-          if (aliveRef.current) setCap(null)
-        },
-      ),
-    [],
-  )
+  const usageGen = useRef(0)
+  const capGen = useRef(0)
+  const commitCap = (c: ClaudeApiCap | null) => {
+    capGen.current += 1
+    setCap(c)
+  }
+  const loadUsage = useCallback(() => {
+    const gen = ++usageGen.current
+    return fetchApiBotUsage(botId).then(
+      (u) => {
+        if (aliveRef.current && gen === usageGen.current) {
+          setUsage(u)
+          setFailed(false)
+        }
+      },
+      () => {
+        if (aliveRef.current && gen === usageGen.current) setFailed(true)
+      },
+    )
+  }, [botId])
+  const loadCap = useCallback(() => {
+    const gen = ++capGen.current
+    return fetchClaudeApiCap().then(
+      (c) => {
+        if (aliveRef.current && gen === capGen.current) setCap(c)
+      },
+      () => {
+        if (aliveRef.current && gen === capGen.current) setCap(null)
+      },
+    )
+  }, [])
   useEffect(() => {
+    if (!pollGateOpen(true)) return
     void loadUsage()
     void loadCap()
   }, [loadUsage, loadCap, turnSig])
@@ -101,8 +106,7 @@ export function ApiBotUsageBar({
     if (Number.isNaN(val) || val < 0) return
     setSavingCap(true)
     try {
-      const updated = await putClaudeApiCap(val)
-      setCap(updated)
+      commitCap(await putClaudeApiCap(val))
       setEditingCap(false)
     } catch {
     } finally {
@@ -146,7 +150,7 @@ export function ApiBotUsageBar({
     }
     setSavingLimits(true)
     try {
-      setCap(await putClaudeApiTurnLimits(payload))
+      commitCap(await putClaudeApiTurnLimits(payload))
       setEditingLimits(false)
     } catch (err) {
       setLimitsError(err instanceof Error ? err.message : String(err))
@@ -158,8 +162,7 @@ export function ApiBotUsageBar({
   const handleClearCap = async () => {
     setSavingCap(true)
     try {
-      const updated = await putClaudeApiCap(null)
-      setCap(updated)
+      commitCap(await putClaudeApiCap(null))
       setEditingCap(false)
     } catch {
     } finally {

@@ -7,6 +7,8 @@ export const BUILD_SLOTS_POLL_MS = 10_000
 
 let snap: BuildSlots | null = null
 let lastPush = 0
+let pushSeq = 0
+let inflight: Promise<void> | null = null
 let timer: ReturnType<typeof setInterval> | null = null
 let tick: (() => void) | null = null
 const listeners = new Set<() => void>()
@@ -23,16 +25,27 @@ function isSnapshot(v: unknown): v is BuildSlots {
 export function receiveBuildSlots(data: unknown) {
   if (!isSnapshot(data)) return
   lastPush = Date.now()
+  pushSeq += 1
   publish(data)
 }
 
-export async function reloadBuildSlots() {
-  try {
-    const next: unknown = await fetchBuildSlots()
-    publish(isSnapshot(next) ? next : null)
-  } catch {
-    if (snap === null) publish(null)
-  }
+export function reloadBuildSlots(): Promise<void> {
+  if (inflight) return inflight
+  const seqAtStart = pushSeq
+  const run: Promise<void> = fetchBuildSlots()
+    .then(
+      (next: unknown) => {
+        if (pushSeq === seqAtStart) publish(isSnapshot(next) ? next : null)
+      },
+      () => {
+        if (snap === null && pushSeq === seqAtStart) publish(null)
+      },
+    )
+    .finally(() => {
+      if (inflight === run) inflight = null
+    })
+  inflight = run
+  return run
 }
 
 export function useBuildSlots(): BuildSlots | null {
@@ -40,7 +53,7 @@ export function useBuildSlots(): BuildSlots | null {
   useEffect(() => {
     const l = () => setS(snap)
     listeners.add(l)
-    if (!snap) void reloadBuildSlots()
+    if (!snap && pollGateOpen(true)) void reloadBuildSlots()
     if (timer === null) {
       tick = () => {
         if (pollGateOpen(true) && Date.now() - lastPush >= BUILD_SLOTS_POLL_MS) void reloadBuildSlots()
@@ -68,6 +81,8 @@ export function useBuildSlots(): BuildSlots | null {
 export function resetBuildSlotsForTest() {
   snap = null
   lastPush = 0
+  pushSeq = 0
+  inflight = null
   listeners.clear()
   if (timer) clearInterval(timer)
   timer = null

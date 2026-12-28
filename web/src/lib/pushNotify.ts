@@ -124,6 +124,7 @@ export function installPresenceReporter(getBotId: () => string | null, retryDela
   })()
   let lastInput = Date.now()
   let stopped = false
+  const online = () => navigator.onLine !== false
   let retryTimer: number | null = null
   const clearRetry = () => {
     if (retryTimer !== null) {
@@ -145,7 +146,7 @@ export function installPresenceReporter(getBotId: () => string | null, retryDela
       idle_secs: Math.round((Date.now() - lastInput) / 1000),
       mobile: isMobilePresence(),
     }).catch(() => {
-      if (stopped || !allowRetry || !visible || document.visibilityState !== 'visible') return
+      if (stopped || !allowRetry || !visible || document.visibilityState !== 'visible' || !online()) return
       clearRetry()
       retryTimer = window.setTimeout(() => {
         retryTimer = null
@@ -160,12 +161,14 @@ export function installPresenceReporter(getBotId: () => string | null, retryDela
     if (document.visibilityState === 'visible') send(true)
   }
   const onPageHide = () => send(false, false)
+  const onOnline = () => send()
   document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('pageshow', onForegroundWake)
   window.addEventListener('focus', onForegroundWake)
   window.addEventListener('pagehide', onPageHide)
+  window.addEventListener('online', onOnline)
   const timer = window.setInterval(() => {
-    if (document.visibilityState === 'visible') onVisibilityChange()
+    if (document.visibilityState === 'visible' && online()) onVisibilityChange()
   }, 20_000)
   send()
   return () => {
@@ -176,6 +179,7 @@ export function installPresenceReporter(getBotId: () => string | null, retryDela
     window.removeEventListener('pageshow', onForegroundWake)
     window.removeEventListener('focus', onForegroundWake)
     window.removeEventListener('pagehide', onPageHide)
+    window.removeEventListener('online', onOnline)
     window.clearInterval(timer)
   }
 }

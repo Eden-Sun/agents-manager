@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
+import { pollGateOpen, usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { balanceView, fetchClaudeApiBalance, type ClaudeApiBalance } from '../api/claudeApiBalance'
 import { balanceTooltipLines } from './balanceTooltip'
 import { useT } from '../lib/i18n'
@@ -23,7 +23,7 @@ export function ApiBalanceInline() {
       })
       .catch(() => {})
   useEffect(() => {
-    void load()
+    if (pollGateOpen(true)) void load()
   }, [])
   usePollWhileVisible(load, 60_000, { onlineOnly: true, inFlightGuard: true })
   const tz = useUserTimeZone()

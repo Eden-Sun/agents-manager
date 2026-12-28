@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
+import { pollGateOpen, usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { MOCK_MODE, rawTransport } from '../api'
 import { sameZonedDay, useUserTimeZone } from '../lib/userTime'
 import type { MeetingRoleId } from './types'
@@ -115,10 +115,10 @@ export function useUpcomingMeetings(botId: string) {
       }
     }
     const changed = (e: Event) => {
-      if ((e as CustomEvent).detail === botId) void refresh()
+      if ((e as CustomEvent).detail === botId && pollGateOpen(true)) void refresh()
     }
     refreshRef.current = refresh
-    void refresh()
+    if (pollGateOpen(true)) void refresh()
     const clock = window.setInterval(() => setNow(Date.now()), 15000)
     window.addEventListener('meeting-upcoming', changed)
     return () => {

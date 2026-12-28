@@ -37,7 +37,7 @@ export function useClaudeApiBalance(): ClaudeApiBalance | null {
       document.addEventListener('visibilitychange', tick)
       window.addEventListener('online', tick)
     }
-    void load()
+    if (pollGateOpen(true)) void load()
     return () => {
       subs.delete(setB)
       if (subs.size === 0 && timer !== null) {
