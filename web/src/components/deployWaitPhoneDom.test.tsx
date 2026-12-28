@@ -5,7 +5,8 @@ import { rawTransport } from '../api/index'
 import { toDeployWait } from '../api/deployWait'
 import { DRAWER_QUERY, PHONE_QUERY } from '../hooks/useMediaQuery'
 import { resetStoreForTest, useStore } from '../store/store'
-import { onDeployWaitFrame, setDeployWait } from '../store/deployWait'
+import { onDeployWaitFrame, setDeployStatus, setDeployWait } from '../store/deployWait'
+import type { DeployStatus } from '../lib/deployNow'
 import { DeployWaitChip } from './DeployWaitChip'
 import { SidebarMenuButton } from './SidebarMenuButton'
 
@@ -19,7 +20,27 @@ afterEach(async () => {
   await unmountAll()
   resetStoreForTest()
   setDeployWait(null)
+  setDeployStatus(null)
   window.matchMedia = original
+})
+
+const badgeStatus = (over: Partial<DeployStatus> = {}): DeployStatus => ({
+  live_sha: 'aaaa11112',
+  target_sha: '9f3c2a1d0b7e4c5f8a6d2e1f0c9b8a7d6e5f4c3b',
+  target_short: '9f3c2a1d',
+  behind: 2,
+  code_commits: 1,
+  code_changed: true,
+  commits: [],
+  commits_truncated: false,
+  running: null,
+  working: [],
+  log_path: '',
+  kick_ready: true,
+  error: null,
+  last_attempt: null,
+  auto_decision: null,
+  ...over,
 })
 after(teardownDom)
 
@@ -117,4 +138,23 @@ test('選單裡的標籤說有新版本，「現在換版」送出', async () =>
   } finally {
     rawTransport.request = orig
   }
+})
+
+test('立即部署徽章看得見時不顯示 ready 晶片，徽章不顯示時 ready 晶片照常出現', async () => {
+  screen(PHONE_QUERY, DRAWER_QUERY)
+  await show()
+  await mount(<DeployWaitChip />)
+  assert.equal(document.querySelector('.deploy-wait-chip')?.textContent, '↑ 有新版本', '徽章狀態還沒到時 ready 晶片照常顯示')
+  await act(async () => setDeployStatus(badgeStatus()))
+  assert.equal(document.querySelectorAll('.deploy-wait-chip').length, 0, '徽章看得見時不顯示重複的 ready 晶片')
+  await act(async () => setDeployStatus(badgeStatus({ behind: 0, code_changed: false })))
+  assert.equal(document.querySelector('.deploy-wait-chip')?.textContent, '↑ 有新版本', '徽章不顯示時 ready 晶片回來')
+})
+
+test('等待狀態不受徽章影響：徽章看得見時仍顯示「部署等」', async () => {
+  screen(PHONE_QUERY, DRAWER_QUERY)
+  await act(async () => setDeployStatus(badgeStatus()))
+  await show({ blockers: [{ bot_id: 'b1', name: 'alpha', why: 'working' }] })
+  await mount(<DeployWaitChip />)
+  assert.match(document.querySelector('.deploy-wait-chip')?.textContent ?? '', /部署等/)
 })
