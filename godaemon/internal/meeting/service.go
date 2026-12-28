@@ -65,6 +65,7 @@ type Meeting struct {
 type Config struct {
 	Working  func(context.Context, string) bool
 	Notify   func(string, string)
+	Tell     func(ctx context.Context, bot, text, clientRequestID string) error
 	Name     func() (name string, sounds []string)
 	Style    func() string
 	Role     func(id string) (name, style string, sounds []string, ok bool)
@@ -87,6 +88,8 @@ type Service struct {
 	retryCancel context.CancelFunc
 	seq         uint64
 	warming     *warming
+
+	noticeCancel context.CancelFunc
 }
 
 type session struct {
@@ -347,6 +350,9 @@ func (s *Service) Leave() (Meeting, error) {
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.closed = true
+	if s.noticeCancel != nil {
+		s.noticeCancel()
+	}
 	if s.agenda.expiry != nil {
 		s.agenda.expiry.Stop()
 	}

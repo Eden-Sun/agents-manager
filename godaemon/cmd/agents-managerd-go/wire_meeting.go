@@ -11,10 +11,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/meetingapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/intro"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/joiner"
@@ -77,9 +79,19 @@ func (m *meetings) open(ctx context.Context) {
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
 		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
-		Entry: m.entry, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming,
+		Entry: m.entry, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Tell: m.tell,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
+}
+
+func (m *meetings) tell(ctx context.Context, bot, text, crid string) error {
+	send := m.c.lcSend.send
+	if send == nil {
+		return errors.New("the prompt path is not ready")
+	}
+	from := agentrelay.DaemonSender
+	_, err := send.Orchestrator.PromptFromAPIQueueIfBusy(ctx, bot, text, crid, nil, prompt.DaemonNoticeRelay(&from), false, nil)
+	return err
 }
 
 func (m *meetings) eligible(ctx context.Context, id string) bool {
