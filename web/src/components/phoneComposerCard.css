@@ -156,7 +156,8 @@
     color: var(--bg-panel);
   }
 
-  .phone-card .voice-btn-wrap {
+  .phone-card .voice-btn-wrap,
+  .phone-card .attach-pick-wrap {
     align-self: auto;
   }
 
@@ -213,15 +214,6 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .phone-card .composer-cost-chip .compact-btn {
-    flex: none;
-    min-height: 24px;
-    margin-right: -6px;
-    padding: 0 8px;
-    font-size: 12px;
-    white-space: nowrap;
   }
 
   .phone-card .big-slot {

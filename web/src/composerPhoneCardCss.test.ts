@@ -49,7 +49,7 @@ function landscapeRule(selector: string): string {
   return ruleIn(blockFrom(LANDSCAPE_MEDIA), selector)
 }
 
-test('手機費用 chip 可收縮、不換行，文字省略號，壓縮鍵不縮', () => {
+test('手機費用 chip 可收縮、不換行，文字省略號', () => {
   const chip = cardRule('.phone-card .composer-cost-chip')
   assert.match(chip, /flex:\s*0 1 auto/)
   assert.match(chip, /min-width:\s*0/)
@@ -57,7 +57,6 @@ test('手機費用 chip 可收縮、不換行，文字省略號，壓縮鍵不�
   const label = cardRule('.phone-card .composer-cost-chip > span:first-child')
   assert.match(label, /text-overflow:\s*ellipsis/)
   assert.match(label, /min-width:\s*0/)
-  assert.match(cardRule('.phone-card .composer-cost-chip .compact-btn'), /flex:\s*none/)
 })
 
 test('手機大鈕固定 76×44（claude-api 96），補充與中斷不收縮', () => {

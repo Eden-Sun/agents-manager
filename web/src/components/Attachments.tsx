@@ -13,6 +13,7 @@ import { useImageViewer } from './useImageViewer'
 import { formatSize, sizeLabel, type Pending } from './attachmentsHelpers'
 import { progressLabel, uploadPercent } from './attachmentUpload'
 import { useStore } from '../store/store'
+import { AttachShelfPicker } from './AttachShelfPopup'
 
 export function DropVeil({ label }: { label?: string }) {
   const t = useT()
@@ -130,34 +131,8 @@ function PendingState({ item: it, onRetry, disabled }: { item: Pending; onRetry?
   )
 }
 
-export function AttachPicker({
- onFiles, disabled }: { onFiles: (files: File[]) => void; disabled?: boolean }) {
-  const t = useT()
-  const ref = useRef<HTMLInputElement>(null)
-  return (
-    <>
-      <input
-        ref={ref}
-        type="file"
-        multiple
-        hidden
-        onChange={(e) => {
-          onFiles(Array.from(e.target.files ?? []))
-          e.target.value = ''
-        }}
-      />
-      <button
-        type="button"
-        className="icon-btn attach-pick icon-tip"
-        disabled={disabled}
-        aria-label={t("附加檔案")}
-        data-tip={t("附加檔案 · 拖放 / 貼上")}
-        onClick={() => ref.current?.click()}
-      >
-        <FileIcon />
-      </button>
-    </>
-  )
+export function AttachPicker({ onFiles, disabled }: { onFiles: (files: File[]) => void; disabled?: boolean }) {
+  return <AttachShelfPicker onFiles={onFiles} disabled={disabled} icon={<FileIcon />} />
 }
 
 export function FileIcon() {

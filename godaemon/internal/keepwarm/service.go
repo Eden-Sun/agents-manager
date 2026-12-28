@@ -212,10 +212,6 @@ WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"
 	minPct := tuning.MinContextPct
 	if idleOnly {
 		minPct = nil
-	} else if frozen && minPct == nil {
-		if p, ok := WarmCompactMinContextPct(bot.Kind); ok {
-			minPct = &p
-		}
 	}
 	var over bool
 	if minPct != nil {
@@ -223,7 +219,7 @@ WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"
 		over = pct != nil && *pct > *minPct
 	} else {
 		tokens, ok := contextTokens(s.ledger.PromptCache(), bot.Kind, run.ID, run.StatusJSON)
-		over = ok && tokens >= HotCompactMinTokens
+		over = ok && tokens >= WarmCompactMinTokens(bot.Kind, run.StatusJSON, effective.ContextTokens)
 	}
 	if frozen {
 		step := DecideFrozen(cacheAge, ttl, compacted, over)

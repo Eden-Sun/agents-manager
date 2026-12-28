@@ -1,8 +1,13 @@
 import { create } from 'zustand'
 import { BLOCKER_WHY, toDeployWait, type DeployWait } from '../api/deployWait'
 import { t, tr } from '../lib/i18n'
+import type { DeployStatus } from '../lib/deployNow'
 
-export const useDeployWait = create<{ wait: DeployWait | null }>(() => ({ wait: null }))
+export const useDeployWait = create<{ wait: DeployWait | null; deployStatus: DeployStatus | null }>(() => ({ wait: null, deployStatus: null }))
+
+export function setDeployStatus(s: DeployStatus | null) {
+  useDeployWait.setState({ deployStatus: s })
+}
 
 export function applyDeployWaitSnapshot(raw: unknown) {
   if (raw === undefined) return

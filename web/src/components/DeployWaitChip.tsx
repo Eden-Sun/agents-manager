@@ -7,12 +7,14 @@ import { limitHitWhen } from '../lib/limitHitWhen'
 import { useT } from '../lib/i18n'
 import { usePhonePage } from '../hooks/useMediaQuery'
 import { useUserTimeZone } from '../lib/userTime'
+import { deployVisible } from '../lib/deployNow'
 import { ConfirmDialog } from './ConfirmDialog'
 
 export function DeployWaitChip() {
   const t = useT()
   useUserTimeZone()
   const wait = useDeployWait((s) => s.wait)
+  const deployStatus = useDeployWait((s) => s.deployStatus)
   const phonePage = usePhonePage()
   const notify = useStore((s) => s.notify)
   const selectBot = useStore((s) => s.selectBot)
@@ -52,6 +54,7 @@ export function DeployWaitChip() {
 
   if (!wait || wait.phase !== 'waiting' || wait.dismissed || (!wait.notified && !phonePage)) return null
   const ready = phonePage && heldByPhone(wait)
+  if (ready && deployVisible(deployStatus)) return null
   const callBlocker = wait.blockers.find((b) => b.why === 'call') ?? null
   if (confirmCall && !callBlocker) setConfirmCall(false)
   const since = Date.parse(wait.since)

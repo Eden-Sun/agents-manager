@@ -59,11 +59,22 @@ export function compactLimitOf(
   return { limitTokens: AUTO_COMPACT_LIMIT_TOKENS, limitKind: 'auto' }
 }
 
+export function compactHintThreshold(kind: string | null, limitTokens: number | null): number {
+  if (kind === null || !isClaudeHarness(kind as BotKind)) return COMPACT_HINT_TOKENS
+  const limit = limitTokens ?? AUTO_COMPACT_LIMIT_TOKENS
+  const base = limit <= 33_000 || limit === AUTO_COMPACT_LIMIT_TOKENS
+    ? 324_000
+    : Math.round(((limit - 33_000) * 324_000) / 367_000)
+  return base + 8_000
+}
+
 export function compactHintOf(input: CompactHintInput): CompactHint | null {
   if (!input.primary || input.kind === null || !HINT_KINDS.includes(input.kind)) return null
   if (input.agentStatus === 'working' || input.compacting || input.dismissed) return null
-  if (input.usedTokens === null || input.usedTokens < COMPACT_HINT_TOKENS) return null
-  return { usedTokens: input.usedTokens, ...compactLimitOf(input.kind, input.windowTokens, input.derivedLimitTokens) }
+  if (input.usedTokens === null) return null
+  const limit = compactLimitOf(input.kind, input.windowTokens, input.derivedLimitTokens)
+  if (input.usedTokens < compactHintThreshold(input.kind, limit.limitTokens)) return null
+  return { usedTokens: input.usedTokens, ...limit }
 }
 
 export function tokenAmountLabel(tokens: number, _lang?: Lang): string {

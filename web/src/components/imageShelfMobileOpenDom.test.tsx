@@ -53,7 +53,7 @@ after(async () => {
   await teardownDom()
 })
 
-test('phone width: shelf gets has-items with items and opens on am:shelf-open', async () => {
+test('phone width: shelf is always open and gets has-items when items are added', async () => {
   installMatchMedia(390)
   localStorage.setItem('am.shelf.open', '0')
   await mount(<ImageShelf />)
@@ -61,7 +61,8 @@ test('phone width: shelf gets has-items with items and opens on am:shelf-open', 
   let aside = document.querySelector('.shelf')
   assert.ok(aside)
   assert.equal(aside.classList.contains('has-items'), false)
-  assert.equal(aside.classList.contains('open'), false)
+  assert.equal(aside.classList.contains('open'), true)
+  assert.equal(document.querySelector('.shelf-fold'), null)
 
   await act(async () => {
     useShelf.getState().add([new File([new Uint8Array([1])], 'shot.jpg', { type: 'image/jpeg' })])
@@ -69,12 +70,6 @@ test('phone width: shelf gets has-items with items and opens on am:shelf-open', 
   aside = document.querySelector('.shelf')
   assert.ok(aside)
   assert.equal(aside.classList.contains('has-items'), true, 'has-items appears so <=640px CSS keeps shelf visible')
-
-  await act(async () => {
-    window.dispatchEvent(new Event('am:shelf-open'))
-  })
-  aside = document.querySelector('.shelf')
-  assert.ok(aside)
   assert.equal(aside.classList.contains('open'), true)
-  assert.ok(document.querySelector('.shelf-body'), 'shelf body visible after am:shelf-open')
+  assert.ok(document.querySelector('.shelf-body'), 'shelf body visible immediately on phone')
 })
