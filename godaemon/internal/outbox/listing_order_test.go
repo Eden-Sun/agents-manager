@@ -81,3 +81,31 @@ func mustOpen(t *testing.T, dataDir string) *os.File {
 	t.Cleanup(func() { dir.Close() })
 	return dir
 }
+
+func TestFutureMtimeSameMtimeOverwriteChangesVersion(t *testing.T) {
+	dataDir, outboxDir := setup(t)
+	path := filepath.Join(outboxDir, "report.txt")
+	future := time.Now().Add(24 * time.Hour).Truncate(time.Second)
+	write(t, path, "AAAA")
+	if err := os.Chtimes(path, future, future); err != nil {
+		t.Fatal(err)
+	}
+	versionOf := func() string {
+		l, ok := ListLocal(dataDir, "bot1", time.Now().Unix())
+		if !ok || len(l.Files) != 1 {
+			t.Fatalf("ListLocal = %v, %+v", ok, l.Files)
+		}
+		v, _ := l.Files[0]["version"].(string)
+		return v
+	}
+	first := versionOf()
+	time.Sleep(20 * time.Millisecond)
+	write(t, path, "BBBB")
+	if err := os.Chtimes(path, future, future); err != nil {
+		t.Fatal(err)
+	}
+	second := versionOf()
+	if first == "" || second == "" || first == second {
+		t.Fatalf("version first=%q second=%q, want two distinct non-empty values", first, second)
+	}
+}

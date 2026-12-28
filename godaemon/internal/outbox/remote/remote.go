@@ -155,7 +155,7 @@ am_list_entry() {
   ` + admin.FileIdentityHelpers(lsofPath) + `
   if ! am_same; then exec 3<&-; return 0; fi
   if [ -n "$G" ]; then
-    m=$(stat -L -c '%s %Y %Z' /dev/fd/3) || { exec 3<&-; return 0; }
+    m=$(stat -L -c '%s %Y %Z %.9Y %.9Z' /dev/fd/3 2>/dev/null) || m=$(stat -L -c '%s %Y %Z' /dev/fd/3) || { exec 3<&-; return 0; }
   else
     m=$(stat -L -f '%z %m %c' /dev/fd/3) || { exec 3<&-; return 0; }
   fi
@@ -198,6 +198,7 @@ type Entry struct {
 	Size          uint64  `json:"size"`
 	Modified      uint64  `json:"modified"`
 	Landed        uint64  `json:"landed"`
+	Version       string  `json:"version,omitempty"`
 	VersionNs     string  `json:"version_ns,omitempty"`
 	ExpiresAt     *uint64 `json:"expires_at"`
 	RemainingSecs *uint64 `json:"remaining_secs"`
@@ -219,6 +220,26 @@ func rustLines(s string) []string {
 	return lines
 }
 
+func parseSecNs(s string) (uint64, bool) {
+	sec, frac, _ := strings.Cut(s, ".")
+	if len(frac) > 9 {
+		return 0, false
+	}
+	secs, err := strconv.ParseUint(sec, 10, 64)
+	if err != nil || secs > 9_000_000_000 {
+		return 0, false
+	}
+	var nanos uint64
+	if frac != "" {
+		n, err := strconv.ParseUint(frac+strings.Repeat("0", 9-len(frac)), 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		nanos = n
+	}
+	return secs*1_000_000_000 + nanos, true
+}
+
 func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 	payload, ok := strings.CutPrefix(out, "AM_OUTBOX_OK\n")
 	if !ok {
@@ -231,7 +252,7 @@ func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 	type row struct {
 		name                   string
 		size, modified, landed uint64
-		versionNs              string
+		version, versionNs     string
 	}
 	var files []row
 	for _, line := range rustLines(payload) {
@@ -254,17 +275,20 @@ func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 				changed = c
 			}
 		}
-		var versionNs string
-		if len(meta) > 3 {
-			if _, err := strconv.ParseUint(meta[3], 10, 64); err == nil {
-				versionNs = meta[3]
+		var version, versionNs string
+		if len(meta) > 4 {
+			mtimeNs, ok1 := parseSecNs(meta[3])
+			ctimeNs, ok2 := parseSecNs(meta[4])
+			if ok1 && ok2 {
+				version = fmt.Sprintf("%d-%d-%d", size, mtimeNs, ctimeNs)
+				versionNs = strconv.FormatUint(max(mtimeNs, ctimeNs), 10)
 			}
 		}
 		name := parts[2]
 		if _, ok := SafeName("", name); !ok || agyOutboxName(name) || outbox.ContentIsWithheld(HexBytes(parts[1])) {
 			continue
 		}
-		files = append(files, row{name, size, modified, max(modified, changed), versionNs})
+		files = append(files, row{name, size, modified, max(modified, changed), version, versionNs})
 	}
 	sort.SliceStable(files, func(i, j int) bool {
 		a, b := files[i], files[j]
@@ -275,7 +299,7 @@ func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 	}
 	entries := make([]Entry, 0, len(files))
 	for _, f := range files {
-		e := Entry{Name: f.name, Size: f.size, Modified: f.modified, Landed: f.landed, VersionNs: f.versionNs}
+		e := Entry{Name: f.name, Size: f.size, Modified: f.modified, Landed: f.landed, Version: f.version, VersionNs: f.versionNs}
 		if !keep {
 			exp := f.landed + outbox.TTLSecs
 			rem := uint64(0)

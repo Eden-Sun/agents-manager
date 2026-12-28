@@ -81,3 +81,32 @@ test('fetchOutbox keeps version_ns only when it is a digit string', async () => 
     api.installMockTransport(prev as never)
   }
 })
+
+test('share cache: a copy that inherits a row key is not served the previous owner file', async () => {
+  const { primeOutboxShare, outboxShareStatus, clearOutboxShares } = await import('./outboxShare')
+  clearOutboxShares()
+  const own = f('report.pdf', { size: 3, landed: 500, modified: 500, version: 'v1' })
+  const rowA = mergeOutboxFiles([own], 'self')[0]
+  const rowB = { ...mergeOutboxFiles([{ ...own, owner: 'worker-a' }], 'self')[0], key: rowA.key }
+  primeOutboxShare(rowA, new Blob(['AAA']), 'report.pdf')
+  assert.equal(outboxShareStatus(rowA).state, 'ready')
+  assert.equal(outboxShareStatus(rowB).state, 'idle')
+  clearOutboxShares()
+})
+
+test('mixed precision: a copy without versionNs loses to a newer-mtime copy even when the other has ns', () => {
+  const local = f('report.pdf', { landed: 500, modified: 100, version: 'v-local', versionNs: '500000000001' })
+  const remote = { ...f('report.pdf', { landed: 500, modified: 500 }), owner: 'worker-a' }
+  const rows = mergeOutboxFiles([local, remote], 'self')
+  assert.equal(rows[0].copies[0], remote)
+})
+
+test('identity: a same-size overwrite with the same future mtime changes the version', () => {
+  const before = outboxFileVersion({ modified: 9_000, landed: 200, size: 10, version: 'ino-10-9000-200' })
+  const after = outboxFileVersion({ modified: 9_000, landed: 300, size: 10, version: 'ino-10-9000-300' })
+  assert.notEqual(before, after)
+  assert.notEqual(
+    outboxFileVersion({ modified: 9_000, landed: 200, size: 10, version: 'ino-10-9000-200' }),
+    outboxFileVersion({ modified: 9_000, landed: 200, size: 10, version: 'ino-11-9000-200' }),
+  )
+})

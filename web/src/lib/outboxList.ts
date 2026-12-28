@@ -134,8 +134,10 @@ export function outboxLanded(file: Pick<OutboxFile, 'modified' | 'landed'>): num
   return typeof file.landed === 'number' && Number.isFinite(file.landed) ? file.landed : file.modified
 }
 
-export function outboxFileVersion(file: Pick<OutboxFile, 'modified' | 'landed' | 'size' | 'versionNs'>): string {
-  return `${outboxLanded(file)}:${file.modified}:${file.size}:${file.versionNs ?? ''}`
+export function outboxFileVersion(
+  file: Pick<OutboxFile, 'modified' | 'landed' | 'size'> & Partial<Pick<OutboxFile, 'owner' | 'name' | 'version' | 'versionNs'>>,
+): string {
+  return JSON.stringify([file.owner ?? '', file.name ?? '', file.version ?? '', outboxLanded(file), file.modified, file.size, file.versionNs ?? ''])
 }
 
 export function outboxLandedLabel(file: Pick<OutboxFile, 'modified' | 'landed'>, now = Date.now()): string | null {
@@ -157,7 +159,8 @@ function decimalCompare(a: string, b: string): number {
 }
 
 function newerVersionFirst(a: OutboxFile, b: OutboxFile): number {
-  return outboxLanded(b) - outboxLanded(a) || decimalCompare(b.versionNs ?? '', a.versionNs ?? '') || b.modified - a.modified
+  const bothNs = a.versionNs !== undefined && b.versionNs !== undefined
+  return outboxLanded(b) - outboxLanded(a) || (bothNs ? decimalCompare(b.versionNs ?? '', a.versionNs ?? '') : 0) || b.modified - a.modified
 }
 
 export function orderFiles<T extends OutboxFile>(files: readonly T[]): T[] {
