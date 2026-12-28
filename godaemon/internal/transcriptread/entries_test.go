@@ -43,17 +43,19 @@ func TestScheduledRowsAreNotUserTextAndAreFoundByPromptID(t *testing.T) {
 		t.Error("task notification row must not be reclassified by the scheduled predicate")
 	}
 	log := full + "\n" + partial + "\n" + byTask + "\n" + notification + "\n"
-	taskID, text, at, ok := ScheduledByPromptID(log, "p1")
+	r, ok := ScheduledByPromptID(log, "p1")
+	taskID, text, at := r.TaskID, r.Text, r.At
 	if !ok || taskID != "961e3f68" || text != "do the thing" || at != "2026-12-28T01:21:52Z" {
 		t.Fatal(taskID, text, at, ok)
 	}
-	if taskID, text, _, ok = ScheduledByPromptID(log, "p3"); !ok || taskID != "abc" || text != "task thing" {
+	r, ok = ScheduledByPromptID(log, "p3")
+	if taskID, text = r.TaskID, r.Text; !ok || taskID != "abc" || text != "task thing" {
 		t.Fatal(taskID, text, ok)
 	}
-	if _, _, _, ok = ScheduledByPromptID(log, "p4"); ok {
+	if _, ok = ScheduledByPromptID(log, "p4"); ok {
 		t.Fatal("task notification must not resolve as scheduled")
 	}
-	if _, _, _, ok = ScheduledByPromptID(log, "missing"); ok {
+	if _, ok = ScheduledByPromptID(log, "missing"); ok {
 		t.Fatal("unknown prompt id must not resolve")
 	}
 }

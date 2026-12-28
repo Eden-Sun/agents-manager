@@ -200,6 +200,9 @@ func (p *Processor) storeResentPromptTx(ctx context.Context, q db.CoreConn, e *e
 	if err != nil || have > 0 {
 		return nil, err
 	}
+	if scheduled, err := turnclose.HasScheduledNote(ctx, q, turn.ID); err != nil || scheduled {
+		return nil, err
+	}
 	p.race("resent_prompt_after_count_read", turn.ID)
 	content, status, done, err := lastOtherUserMessage(ctx, q, e.conv, turn.ID)
 	if err != nil {
@@ -559,6 +562,7 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 	var path *string
 	if transcript != nil && p.Host.LocalTranscriptAllowed(ctx, e.bot, *transcript) {
 		path = transcript
+		defer p.markScheduledEcho(ctx, e)
 	}
 	if err := p.recordCompletionOnRun(ctx, e, transcript); err != nil {
 		return "", err
@@ -798,7 +802,11 @@ func (p *Processor) completeInFlight(ctx context.Context, c completion, turn db.
 			return nil
 		}
 		if turn.Origin == "external" {
-			if user != nil {
+			scheduled, err := turnclose.HasScheduledNote(ctx, q, turn.ID)
+			if err != nil {
+				return err
+			}
+			if user != nil && !scheduled {
 				have, err := column(ctx, q, "SELECT content FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at", turn.ID)
 				if err != nil {
 					return err

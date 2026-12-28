@@ -11,7 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
 type Env struct {
@@ -394,36 +393,6 @@ func orphanUsers(ctx context.Context, q db.CoreConn, conv, since string) ([]user
 		out = append(out, r)
 	}
 	return out, rows.Err()
-}
-
-func (e Env) importScheduled(ctx context.Context, bot BotRow, ex Exchange) (bool, error) {
-	conv, err := db.EnsureConversationID(ctx, e.Store, bot.ID)
-	if err != nil {
-		return false, err
-	}
-	at := ""
-	if ex.At != nil {
-		at = *ex.At
-	}
-	content := transcriptread.ScheduledContent(ex.Prompt, ex.ScheduledTaskID, at)
-	var inserted *db.Message
-	err = e.Store.Write(ctx, func(q db.CoreConn) error {
-		exists, err := queryOne(ctx, q, `SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'system' AND content = ? LIMIT 1`, []any{conv, content}, new(int))
-		if err != nil || exists {
-			return err
-		}
-		m, err := messages.InsertTx(ctx, q, messages.NewMessage{ConversationID: conv, Role: "system", Content: content, Source: "transcript"})
-		if err != nil {
-			return err
-		}
-		inserted = &m
-		return nil
-	})
-	if err != nil || inserted == nil {
-		return false, err
-	}
-	e.H.MessageAdded(ctx, bot.ID, inserted.ID)
-	return true, nil
 }
 
 func insertAssistant(ctx context.Context, q db.CoreConn, conv, turnID, content string) (string, error) {

@@ -122,7 +122,7 @@ func TestCompactSummaryRowIsNotPromptAndDoesNotStealNextReply(t *testing.T) {
 	}
 }
 
-func TestScheduledWakeupRowsBecomeScheduledEntriesNotPrompts(t *testing.T) {
+func TestScheduledWakeupRowsAreNotHumanExchanges(t *testing.T) {
 	scheduled := cjson(map[string]any{
 		"type": "user", "uuid": "w1", "isMeta": true, "promptSource": "system",
 		"wakeupSource": "schedule_wakeup", "scheduledTaskId": "961e3f68", "scheduledFireId": "fire1",
@@ -153,23 +153,14 @@ func TestScheduledWakeupRowsBecomeScheduledEntriesNotPrompts(t *testing.T) {
 		cUser("u2", "第二問"),
 		cAssistant("第二答", "end_turn", false),
 	))
-	if len(ex) != 5 {
-		t.Fatalf("want 5 entries, got %+v", ex)
+	if len(ex) != 2 {
+		t.Fatalf("a scheduled wakeup opens no exchange, got %+v", ex)
 	}
-	if ex[0].Kind != "" || ex[0].Prompt != "第一問" || ex[0].Reply == nil || *ex[0].Reply != "第一答" || !ex[0].Closed {
-		t.Fatalf("human exchange changed: %+v", ex[0])
+	if ex[0].Prompt != "第一問" || ex[0].Reply == nil || *ex[0].Reply != "第一答" || !ex[0].Closed {
+		t.Fatalf("the reply to a wakeup must not replace the human reply: %+v", ex[0])
 	}
-	if ex[1].Kind != "scheduled" || ex[1].Prompt != "check the build and report back" || ex[1].ScheduledTaskID != "961e3f68" || !ex[1].Closed {
-		t.Fatalf("scheduled entry: %+v", ex[1])
-	}
-	if ex[2].Kind != "scheduled" || ex[2].Prompt != "partial wakeup text" || ex[2].ScheduledTaskID != "" {
-		t.Fatalf("partial scheduled entry: %+v", ex[2])
-	}
-	if ex[3].Kind != "scheduled" || ex[3].Prompt != "task wakeup text" || ex[3].ScheduledTaskID != "abc123" {
-		t.Fatalf("by-task scheduled entry: %+v", ex[3])
-	}
-	if ex[4].Kind != "" || ex[4].Prompt != "第二問" || ex[4].Reply == nil || *ex[4].Reply != "第二答" {
-		t.Fatalf("second human exchange: %+v", ex[4])
+	if ex[1].Prompt != "第二問" || ex[1].Reply == nil || *ex[1].Reply != "第二答" {
+		t.Fatalf("second human exchange: %+v", ex[1])
 	}
 	for _, row := range []string{scheduled, partial, byTask} {
 		if _, ok := IsHumanPromptRow(mustMap(t, row)); ok {

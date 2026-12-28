@@ -264,7 +264,11 @@ func (e Env) syncClaude(ctx context.Context, bot BotRow, run RunRow, site Site) 
 		}
 	}
 	e.H.RecordRuntime(ctx, bot, run, body)
-	return e.syncExchanges(ctx, bot, run, site.Host, sid, ParseClaudeExchanges(body), true)
+	synced, err := e.syncExchanges(ctx, bot, run, site.Host, sid, ParseClaudeExchanges(body), true)
+	if err != nil {
+		return synced, err
+	}
+	return synced, e.markScheduled(ctx, bot, body)
 }
 
 func (e Env) syncExchanges(ctx context.Context, bot BotRow, run RunRow, host, sid string, exchanges []Exchange, claude bool) (Synced, error) {
@@ -312,19 +316,6 @@ func (e Env) syncExchanges(ctx context.Context, bot BotRow, run RunRow, host, si
 			if done[key] {
 				continue
 			}
-		}
-		if ex.Kind == "scheduled" {
-			if first {
-				continue
-			}
-			addedNow, err := e.importScheduled(ctx, bot, ex)
-			if err != nil {
-				return Synced{}, err
-			}
-			if addedNow {
-				imported++
-			}
-			continue
 		}
 		newest := i == lastClosed && !(first && pending != nil)
 		ok, err := e.importExchange(ctx, bot, run, host, sid, ex, key, newest, first)

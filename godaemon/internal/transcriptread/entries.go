@@ -67,30 +67,45 @@ func ScheduledTask(m map[string]any) (string, bool) {
 	return "", false
 }
 
-func ScheduledByPromptID(log, promptID string) (string, string, string, bool) {
-	if promptID == "" {
-		return "", "", "", false
-	}
+type ScheduledRow struct {
+	PromptID string
+	TaskID   string
+	Text     string
+	At       string
+}
+
+func ScheduledRows(log string) []ScheduledRow {
+	var out []ScheduledRow
 	for _, line := range strings.Split(log, "\n") {
 		v, ok := entry(line)
 		if !ok || v["type"] != "user" {
 			continue
 		}
-		if id, _ := v["promptId"].(string); id != promptID {
-			continue
-		}
 		taskID, scheduled := ScheduledTask(v)
 		if !scheduled {
-			return "", "", "", false
+			continue
 		}
 		text, ok := partsText(object(v["message"])["content"])
 		if !ok || strings.TrimSpace(text) == "" {
-			return "", "", "", false
+			continue
 		}
+		id, _ := v["promptId"].(string)
 		at, _ := v["timestamp"].(string)
-		return taskID, text, at, true
+		out = append(out, ScheduledRow{PromptID: id, TaskID: taskID, Text: text, At: at})
 	}
-	return "", "", "", false
+	return out
+}
+
+func ScheduledByPromptID(log, promptID string) (ScheduledRow, bool) {
+	if promptID == "" {
+		return ScheduledRow{}, false
+	}
+	for _, r := range ScheduledRows(log) {
+		if r.PromptID == promptID {
+			return r, true
+		}
+	}
+	return ScheduledRow{}, false
 }
 
 func ScheduledContent(text, taskID, at string) string {

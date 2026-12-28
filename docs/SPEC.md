@@ -50,6 +50,7 @@ origin:   web | external                     （external = 非本系統送出、
   hook 回報回合結束時照舊認領這顆 run 唯一的 in-flight turn 並把 `unknown` 升成 `ok`，**除非** hook 看得到這一回合的使用者訊息（codex 直接帶 `input-messages`；claude 從 `transcript_path` 尾巴讀最後一則），而且跟這筆的 `prompt_text` 比對時（把連續空白折成一個空格並保留詞界；只有原文含字面 Tab 時才另試去 Tab 候選）沒有相同候選，也沒有一方包含另一方且較短部分至少 8 字元（容忍折行與截短）。這是使用者在終端手打的另一句：不認領、記成一筆外部回合，原本那筆維持 `in_flight`／`unknown`（第二輪 review 送達線 #3）。讀不到使用者訊息時不下判斷。
 
 - **prompt id 配對**（#2271）：claude 的 `UserPromptSubmit` 與 `Stop` 帶同一個 `prompt_id`。`turns.native_turn_id` 是已收過的 Stop 的 id；`turns.claude_submit_event_id` 指到開出回合的那則 `hook_events`，它的 `payload.prompt_id` 就是這回合的 prompt id（不另加欄位）。送出帶 prompt id 時，只看「`completed_at` 晚於送出的收件時間」的回合：`native_turn_id` 等於這則 prompt 就是遲到（重播、Stop 先到）；不同就是別的 prompt 的收尾，略過；沒有 `native_turn_id` 的看它的送出 prompt id，查得到且不同也略過，查不到才沿用時間比較。不另外查「這個 prompt 是否已收掉」：排隊訊息會沿用上一則的 prompt id，在它收尾之後才送出的新訊息不是遲到，照常開新回合。Stop 認領 `completed_fallback` 時，備援回合的送出 prompt id 查得到且與 Stop 不同就略過（只限備援，在飛的回合照舊認領）。沒帶 prompt id 的舊版照舊只比時間。
+- **排程喚醒**：claude 自己排的喚醒（transcript 列帶 `turnOrigin: scheduled`／`wakeupSource`）照常開回合、算工作中；那一列回聲改成系統訊息（`{"type":"scheduled",…}`，網頁畫成排程卡），不是使用者泡泡。送出 hook 到的時候列已在就當場改，否則在 Stop 或 transcript 同步時改。這種列在 transcript 同步裡不算使用者提問，它的回覆不會蓋掉前一則人問的回覆。
 
 ### 2.2 Bot 狀態（UI 呈現）
 
