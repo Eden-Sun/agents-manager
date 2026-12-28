@@ -16,7 +16,7 @@ import (
 
 const (
 	KeepWarmAfterSecs        = int64(58 * 60)
-	HotCompactMinTokens      = float64(200_000)
+	HotCompactMinTokens      = float64(150_000)
 	FrozenCompactLeadSecs    = int64(6 * 60)
 	KeepWarmText             = "any updates"
 	WarmCompactEchoSecs      = int64(10 * 60)

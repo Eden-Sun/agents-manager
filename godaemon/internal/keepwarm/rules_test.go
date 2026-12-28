@@ -9,7 +9,7 @@ import (
 )
 
 func TestThresholds(t *testing.T) {
-	if KeepWarmAfterSecs != 3480 || HotCompactMinTokens != 200_000 {
+	if KeepWarmAfterSecs != 3480 || HotCompactMinTokens != 150_000 {
 		t.Fatal("thresholds")
 	}
 }
