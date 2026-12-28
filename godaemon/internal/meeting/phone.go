@@ -81,7 +81,7 @@ func (c *engineCall) watch(ready chan struct{}) {
 					continue
 				}
 				select {
-				case c.captions <- Caption{Who: v.Who, Text: v.Text, At: v.At.UTC()}:
+				case c.captions <- Caption{Who: v.Who, Text: v.Text, At: v.At.UTC(), Echo: v.Echo}:
 				default:
 					slog.Warn("meeting: a caption was lost")
 				}
