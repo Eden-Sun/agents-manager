@@ -47,12 +47,6 @@ export interface MeetingCaption {
   speaker?: string
 }
 
-export interface JoinMeetingInput {
-  link: string
-  password: string
-  role?: MeetingRoleId
-}
-
 const VALID_STATES = new Set<MeetingState>(['joining', 'in_meeting', 'leaving', 'ended', 'failed'])
 
 function isRec(v: unknown): v is Record<string, unknown> {
@@ -142,15 +136,4 @@ export function isMeetingPreparing(meeting: Meeting | null | undefined): boolean
 export function meetingHadJoined(meeting: Meeting | null | undefined, captionCount = 0, joinedInSession = false): boolean {
   if (!meeting) return false
   return Boolean(joinedInSession || meeting.joined_at || meeting.alone_until || captionCount > 0)
-}
-
-export function isHttpsLink(raw: string): boolean {
-  const trimmed = raw.trim()
-  if (!trimmed) return false
-  try {
-    const u = new URL(trimmed)
-    return u.protocol === 'https:' && Boolean(u.hostname)
-  } catch {
-    return false
-  }
 }
