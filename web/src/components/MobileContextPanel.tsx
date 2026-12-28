@@ -34,10 +34,11 @@ export function MobileContextPanel({ botId, projectId, status, reading, issues, 
       root.style.maxHeight = `${Math.max(80, window.innerHeight - rect.bottom - 14)}px`
     }
     const outside = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('.confirm-backdrop')) return
       if (event.target instanceof Node && !root.contains(event.target) && !button.contains(event.target)) closeRef.current()
     }
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing) {
+      if (event.key === 'Escape' && !event.isComposing && !document.querySelector('.confirm-backdrop')) {
         event.preventDefault()
         closeRef.current()
       }

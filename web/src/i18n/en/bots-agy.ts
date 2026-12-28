@@ -319,4 +319,9 @@ export default {
   },
   '{who} 在等子 agent 完成。{tail}': '{who} is waiting for sub-agents to finish. {tail}',
   '{who}。{tail}': '{who}. {tail}',
+  '{name} 目前 context {used}，要順便壓縮嗎？': '{name} is at {used} context — compact now?',
+  '現在快取還是熱的，先壓縮成本低；之後冷掉再重開會重寫整段對話。': 'The cache is still warm so compacting now is cheap; starting cold later rewrites the whole conversation.',
+  '目前低於預先整理門檻，現在壓縮會需要一兩分鐘。': 'Below the pre-summarized threshold; compacting now takes a minute or two.',
+  '不壓縮': 'Don\'t compact',
+  '立即壓縮': 'Compact now',
 } satisfies Dict
