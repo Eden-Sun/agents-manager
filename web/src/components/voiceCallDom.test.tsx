@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { act, click, fakeApi, keydown, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
-import { installManualTimers } from '../testing/manualTimers'
 import { resetMicLockForTest, useMicLock } from '../lib/micLock'
 import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
 import { voiceCallEndedMessage } from './voiceCallCopy'
@@ -231,9 +230,9 @@ test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列�
     assert.equal(barActions.children[0]?.className.includes('hangup'), true)
     const barHangup = barActions.querySelector<HTMLButtonElement>('.vc-bar-icon-btn.hangup')!
     const barMute = barActions.querySelector<HTMLButtonElement>('.vc-bar-icon-btn.mute')!
-    assert.equal(barHangup.textContent.trim(), '', '列上掛斷只有圖示沒有文字')
-    assert.equal(barHangup.getAttribute('aria-label'), '掛斷通話（按住 1 秒）')
-    assert.equal(barHangup.title, '掛斷通話（按住 1 秒）')
+    assert.equal(barHangup.textContent.trim(), '»', '列上掛斷只有圖示沒有文字')
+    assert.equal(barHangup.getAttribute('aria-label'), '滑動掛斷')
+    assert.equal(barHangup.title, '滑動掛斷')
     assert.equal(barMute.textContent.trim(), '', '列上靜音只有圖示沒有文字')
     assert.equal(barMute.getAttribute('aria-pressed'), String(muted))
     assert.equal(barMute.title, muted ? '取消靜音' : '靜音')
@@ -887,124 +886,4 @@ test('大頁面對話框吃滿 talk zone（CSS）：call-lines 在通話頁不�
   assert.ok(warnIdx >= 0, 'warn 通知規則在')
   const warnRule = css.slice(warnIdx, css.indexOf('}', warnIdx))
   assert.match(warnRule, /justify-content:\s*flex-start/, '30 分鐘通知文字在圖示旁，不靠右')
-})
-
-test('長按掛斷後放開手指不會誤觸重撥；1 秒後真的點重撥才重撥', async () => {
-  let connects = 0
-  setVoiceCallDepsForTest({
-    support: () => 'ok',
-    startAudio: async () => ({ play() {}, stop() {} }),
-    connect: (_id, cb) => {
-      connects++
-      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
-      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
-    },
-  })
-  useStore.setState({
-    bots: [bot('b1', 'voice-bot', READY_PHONE)],
-    selectedBotId: 'b1',
-  } as never)
-  const root = await mount(<VoiceCallOverlay />)
-  await act(async () => {
-    useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'listening', startedAt: Date.now(), sheetOpen: true })
-  })
-  await settle()
-  const hangup = root.querySelector<HTMLButtonElement>('.vc-ctrl-btn.hangup')!
-  assert.ok(hangup, '大頁面有掛斷鈕')
-  const timers = installManualTimers()
-  const ptr = (type: string) => new PointerEvent(type, { bubbles: true, clientX: 10, clientY: 10, pointerType: 'touch', button: 0, pointerId: 7 })
-  try {
-    await act(async () => {
-      hangup.dispatchEvent(ptr('pointerdown'))
-      await timers.clock.advance(3000)
-    })
-    assert.equal(useVoiceCallStore.getState().phase, 'ended', '按住滿 1 秒掛斷，手指還按著')
-    const redial = [...document.querySelectorAll<HTMLButtonElement>('.vc-ended-btn')].find((b) => b.textContent.includes('重撥'))!
-    assert.ok(redial, '結束頁有重撥鈕')
-    await act(async () => {
-      redial.dispatchEvent(ptr('pointerup'))
-      redial.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-      await new Promise<void>((r) => setImmediate(r))
-    })
-    assert.equal(connects, 0, '放開手指的 click 被吞掉，不重撥')
-    assert.equal(useVoiceCallStore.getState().phase, 'ended')
-    timers.restore()
-    const t0 = Date.now()
-    while (Date.now() - t0 < 1100) await new Promise<void>((r) => setImmediate(r))
-    await click(redial)
-    assert.equal(connects, 1, '1 秒後真的點重撥才重撥')
-  } finally {
-    timers.restore()
-    resetVoiceCallForTest()
-  }
-})
-
-test('長按掛斷後 pointerup 永遠沒來：下一次按壓第一次點就有效，頁面隱藏也解除吞 click', async () => {
-  let connects = 0
-  setVoiceCallDepsForTest({
-    support: () => 'ok',
-    startAudio: async () => ({ play() {}, stop() {} }),
-    connect: (_id, cb) => {
-      connects++
-      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
-      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
-    },
-  })
-  useStore.setState({
-    bots: [bot('b1', 'voice-bot', READY_PHONE)],
-    selectedBotId: 'b1',
-  } as never)
-  const root = await mount(<VoiceCallOverlay />)
-  await act(async () => {
-    useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'listening', startedAt: Date.now(), sheetOpen: true })
-  })
-  await settle()
-  const timers = installManualTimers()
-  const ptr = (id: number) => (type: string) =>
-    new PointerEvent(type, { bubbles: true, clientX: 10, clientY: 10, pointerType: 'touch', button: 0, pointerId: id })
-  const redialBtn = () => [...document.querySelectorAll<HTMLButtonElement>('.vc-ended-btn')].find((b) => b.textContent.includes('重撥'))!
-  try {
-    const hangup1 = root.querySelector<HTMLButtonElement>('.vc-ctrl-btn.hangup')!
-    await act(async () => {
-      hangup1.dispatchEvent(ptr(7)('pointerdown'))
-      await timers.clock.advance(3000)
-    })
-    assert.equal(useVoiceCallStore.getState().phase, 'ended', '長按掛斷，手指的 pointerup 永遠沒來')
-    await act(async () => {
-      const redial = redialBtn()
-      redial.dispatchEvent(ptr(9)('pointerdown'))
-      redial.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-      await new Promise<void>((r) => setImmediate(r))
-      await new Promise<void>((r) => setImmediate(r))
-    })
-    assert.equal(connects, 1, '沒有 pointerup 時，下一次按壓第一次點就有效（重撥真的打了）')
-    assert.equal(useVoiceCallStore.getState().phase, 'listening')
-
-    const hangup2 = root.querySelector<HTMLButtonElement>('.vc-ctrl-btn.hangup')!
-    await act(async () => {
-      hangup2.dispatchEvent(ptr(7)('pointerdown'))
-      await timers.clock.advance(3000)
-    })
-    assert.equal(useVoiceCallStore.getState().phase, 'ended', '再次長按掛斷，吞 click 再次武裝')
-    const hiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden')
-    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
-    try {
-      await act(async () => {
-        document.dispatchEvent(new Event('visibilitychange'))
-      })
-    } finally {
-      if (hiddenDesc) Object.defineProperty(document, 'hidden', hiddenDesc)
-      else delete (document as { hidden?: boolean }).hidden
-    }
-    const closeBtn = [...document.querySelectorAll<HTMLButtonElement>('.vc-ended-btn')].find((b) => b.textContent.includes('關閉'))!
-    await act(async () => {
-      closeBtn.dispatchEvent(ptr(9)('pointerdown'))
-      closeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
-      await new Promise<void>((r) => setImmediate(r))
-    })
-    assert.equal(useVoiceCallStore.getState().phase, 'idle', '頁面隱藏解除吞 click 後，點關閉真的關了')
-  } finally {
-    timers.restore()
-    resetVoiceCallForTest()
-  }
 })

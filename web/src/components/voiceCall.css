@@ -177,70 +177,6 @@
   touch-action: none;
 }
 
-.vc-ctrl-btn.hangup.holding,
-.vc-bar-icon-btn.hangup.holding {
-  filter: brightness(1.18);
-}
-
-.vc-hold-ring {
-  position: absolute;
-  inset: -4px;
-  width: 44px;
-  height: 44px;
-  pointer-events: none;
-}
-
-.vc-hold-ring circle {
-  stroke: var(--danger);
-  stroke-linecap: round;
-  stroke-dasharray: 119.4;
-  stroke-dashoffset: 119.4;
-}
-
-.holding .vc-hold-ring circle {
-  animation: vc-hold-ring 1s linear forwards;
-}
-
-@keyframes vc-hold-ring {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .holding .vc-hold-ring circle {
-    animation: none;
-  }
-}
-
-.vc-hold-bubble {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--text);
-  color: var(--bg-panel);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  pointer-events: none;
-  z-index: 5;
-}
-
-.vc-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
 .vc-pill {
   flex: none;
   display: inline-flex;
@@ -591,25 +527,6 @@
   color: #fff;
 }
 
-.vc-ctrl-btn.hangup > span:not(.vc-sr-only) {
-  position: relative;
-}
-
-.vc-hold-icon-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.vc-hold-icon-wrap .vc-hold-ring {
-  inset: -12px;
-}
-
-.vc-hold-icon-wrap .vc-hold-ring circle {
-  stroke: #fff;
-}
-
 .vc-ended-btn {
   flex: 1 1 0;
   min-height: 44px;
@@ -884,4 +801,107 @@
   .vc-sheet:has(> .vc-talk-zone.has-talk) {
     min-height: min(620px, 100%);
   }
+}
+
+.vc-bar-actions,
+.mtg-bar,
+.vc-controls,
+.mtg-controls {
+  position: relative;
+}
+
+.slide-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.slide-label {
+  font-size: min(12px, 3.1vw);
+  line-height: calc(13px * 1.55);
+}
+
+.slide-track {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #bc2435;
+  color: white;
+  font-size: 13px;
+  font-weight: 650;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.slide-knob {
+  position: absolute;
+  left: 3px;
+  height: calc(100% - 6px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: white;
+  color: #bc2435;
+  box-shadow: 0 1px 4px #0003;
+}
+
+.slide-track[data-mode="return"] .slide-knob {
+  transition: transform 180ms cubic-bezier(.2, .9, .3, 1.15);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slide-track[data-mode="return"] .slide-knob {
+    transition: none;
+  }
+}
+
+.slide-tip {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 5px);
+  background: inherit;
+  border-radius: 10px;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+
+.slide-confirm {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: inherit;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.slide-confirm:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+}
+
+.slide-instruction {
+  white-space: nowrap;
+}
+
+.vc-bar .slide-instruction {
+  padding-left: 40px;
+  font-size: 11px;
+}
+
+:is(.vc-controls, .mtg-controls):has(> .slide-track) > button,
+.vc-bar-actions:has(> .slide-track) > .vc-bar-icon-btn,
+.mtg-bar:has(> .slide-track) > :is(.leave, .vc-bar-main) {
+  opacity: 0;
+  pointer-events: none;
 }
