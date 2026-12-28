@@ -40,6 +40,7 @@ type Pool struct {
 
 	records    *ALSA
 	recovering chan struct{}
+	admitMu    sync.Mutex
 	mu         sync.Mutex
 	hosts      map[string]*Service
 	stopped    bool
@@ -79,15 +80,16 @@ func (p *Pool) forHost(host string) *Service {
 		return svc
 	}
 	svc := &Service{
-		Bots:    p.Bots,
-		Audio:   p.Audio,
-		Talk:    p.Talk,
-		NewID:   p.NewID,
-		Timing:  p.Timing,
-		records: p.records,
-		host:    host,
-		local:   host == p.localName(),
-		stopped: p.stopped,
+		Bots:       p.Bots,
+		Audio:      p.Audio,
+		Talk:       p.Talk,
+		NewID:      p.NewID,
+		Timing:     p.Timing,
+		records:    p.records,
+		recovering: p.recovering,
+		host:       host,
+		local:      host == p.localName(),
+		stopped:    p.stopped,
 	}
 	p.hosts[host] = svc
 	return svc
@@ -132,6 +134,21 @@ func (p *Pool) waitRecovery(ctx context.Context) *Refusal {
 	}
 }
 
+func (p *Pool) hasBot(botID string) bool {
+	if botID == "" {
+		return false
+	}
+	for _, svc := range p.snapshot() {
+		svc.mu.Lock()
+		busy := (svc.current != nil && svc.current.BotID == botID) || (svc.meeting != nil && svc.meeting.botID == botID)
+		svc.mu.Unlock()
+		if busy {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *Pool) Start(ctx context.Context, botID string) (*Call, *Link, *Refusal) {
 	if no := p.waitRecovery(ctx); no != nil {
 		return nil, nil, no
@@ -141,15 +158,28 @@ func (p *Pool) Start(ctx context.Context, botID string) (*Call, *Link, *Refusal)
 		slog.Warn("voice call: the bot's host could not be read, the call is refused", "bot", botID, "error", err)
 		return nil, nil, &Refusal{Reason: EndRefused}
 	}
+	p.admitMu.Lock()
+	defer p.admitMu.Unlock()
+	if p.hasBot(botID) {
+		return nil, nil, &Refusal{Reason: RefuseBusy}
+	}
 	return p.forHost(host).Start(ctx, botID)
 }
 
 func (p *Pool) ReserveMeetingFor(ctx context.Context, botID string) (*MeetingReservation, bool) {
+	if no := p.waitRecovery(ctx); no != nil {
+		return nil, false
+	}
 	host, err := p.hostOf(ctx, botID)
 	if err != nil {
 		return nil, false
 	}
-	return p.forHost(host).ReserveMeeting()
+	p.admitMu.Lock()
+	defer p.admitMu.Unlock()
+	if p.hasBot(botID) {
+		return nil, false
+	}
+	return p.forHost(host).reserveMeetingFor(botID)
 }
 
 func (p *Pool) Resume(botID, callID string) (*Call, *Link, *Refusal) {
@@ -240,8 +270,14 @@ func (p *Pool) Shutdown(wait time.Duration) {
 }
 
 func (p *Pool) PrepareRecovery(audio *ALSA) func(context.Context) {
+	p.mu.Lock()
 	p.records = audio
 	p.recovering = make(chan struct{})
+	for _, svc := range p.hosts {
+		svc.records = audio
+		svc.recovering = p.recovering
+	}
+	p.mu.Unlock()
 	return func(ctx context.Context) {
 		defer close(p.recovering)
 		if ctx.Err() != nil {

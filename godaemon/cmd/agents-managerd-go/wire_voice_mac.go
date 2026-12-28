@@ -86,9 +86,10 @@ type macHosts struct {
 	c       *core
 	tunnels ports.SSHPort
 
-	mu      sync.Mutex
-	kernels map[string]macKernel
-	hidden  map[string]func()
+	sweepOnce sync.Once
+	mu        sync.Mutex
+	kernels   map[string]macKernel
+	hidden    map[string]func()
 }
 
 var _ voicecall.MacHost = (*macHosts)(nil)
@@ -317,14 +318,16 @@ func (m *macHosts) Tunnel(ctx context.Context, host, socket string) (voicecall.M
 	if !ok {
 		return nil, fmt.Errorf("host %s is not configured", host)
 	}
-	return openCallTunnel(ctx, m.tunnels, entry.Cfg, hosts.ShortDir(m.c.rt.RuntimeMeta.Instance(), m.c.rt.RuntimeMeta.Isolated()), host, socket)
+	return openCallTunnel(ctx, m.tunnels, entry.Cfg, hosts.ShortDir(m.c.rt.RuntimeMeta.Instance(), m.c.rt.RuntimeMeta.Isolated()), host, socket, &m.sweepOnce)
 }
 
-func openCallTunnel(ctx context.Context, ssh ports.SSHPort, cfg hosts.HostCfg, dir, host, socket string) (voicecall.MacTunnel, error) {
+func openCallTunnel(ctx context.Context, ssh ports.SSHPort, cfg hosts.HostCfg, dir, host, socket string, sweepOnce *sync.Once) (voicecall.MacTunnel, error) {
 	if err := hosts.EnsurePrivateDir(dir); err != nil {
 		return nil, err
 	}
-	sweepCallTunnels(dir)
+	if sweepOnce != nil {
+		sweepOnce.Do(func() { sweepCallTunnels(dir) })
+	}
 	id := make([]byte, 8)
 	if _, err := rand.Read(id); err != nil {
 		return nil, err
@@ -341,7 +344,8 @@ func openCallTunnel(ctx context.Context, ssh ports.SSHPort, cfg hosts.HostCfg, d
 }
 
 func (m *macHosts) sweepTunnels() {
-	sweepCallTunnels(hosts.ShortDir(m.c.rt.RuntimeMeta.Instance(), m.c.rt.RuntimeMeta.Isolated()))
+	dir := hosts.ShortDir(m.c.rt.RuntimeMeta.Instance(), m.c.rt.RuntimeMeta.Isolated())
+	m.sweepOnce.Do(func() { sweepCallTunnels(dir) })
 }
 
 func sweepCallTunnels(dir string) {

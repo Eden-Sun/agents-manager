@@ -104,7 +104,7 @@ func TestMeetingsFollowTheRulesOfAPhoneCall(t *testing.T) {
 	if name, _ := l.c.meetings.name(); name != "弱雞" {
 		t.Error(name)
 	}
-	if _, busy := l.c.activeTalk(); busy {
+	if len(l.c.activeTalks()) != 0 {
 		t.Error("busy without a meeting")
 	}
 	choose := func(project string) {

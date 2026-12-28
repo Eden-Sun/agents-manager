@@ -391,3 +391,175 @@ func TestMacPerHostRecoveryTwoHostsOneUnreachableAndLegacyRecord(t *testing.T) {
 		t.Fatalf("records left after full recovery: %v", files)
 	}
 }
+
+type countingAudio struct {
+	mu    sync.Mutex
+	opens int
+}
+
+func (*countingAudio) Ready(string) bool { return true }
+
+func (a *countingAudio) Open(context.Context, Owner, int) (Device, error) {
+	a.mu.Lock()
+	a.opens++
+	a.mu.Unlock()
+	return &fakeDevice{done: make(chan struct{})}, nil
+}
+
+func (a *countingAudio) count() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.opens
+}
+
+func TestPoolMeetingWaitsForStartupRecovery(t *testing.T) {
+	bots := newMultiBots("bot-a", "bot-old")
+	bots.bots["bot-old"].set(func(b *fakeBots) { b.line = "✔ Call · listening" })
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	gateBots := &blockingBots{Bots: bots, onBot: func(id string) {
+		if id == "bot-old" {
+			once.Do(func() { close(entered) })
+			<-release
+		}
+	}}
+	hosts := map[string]string{"bot-a": "host-a", "bot-old": "host-a"}
+	p, _ := fastPool(gateBots, hosts)
+	audioSpy := &countingAudio{}
+	p.Audio = audioSpy
+
+	dataDir := t.TempDir()
+	alsa := NewALSA(dataDir)
+	if err := os.MkdirAll(alsa.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(doubted{Owner: Owner{BotID: "bot-old", RunID: "r1"}, Host: "host-a", Until: time.Now().Add(time.Minute)})
+	if err := os.WriteFile(alsa.path(pendingHostFile("host-a")), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	recoverFn := p.PrepareRecovery(alsa)
+	doneRec := make(chan struct{})
+	go func() {
+		defer close(doneRec)
+		recoverFn(context.Background())
+	}()
+	<-entered
+
+	shortCtx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	if slot, ok := p.ReserveMeetingFor(shortCtx, "bot-a"); ok || slot != nil {
+		t.Fatal("reservation succeeded while startup recovery was still running")
+	}
+	if audioSpy.count() != 0 {
+		t.Fatalf("audio opened %d times before recovery finished", audioSpy.count())
+	}
+
+	gotSlot := make(chan *MeetingReservation, 1)
+	go func() {
+		slot, ok := p.ReserveMeetingFor(context.Background(), "bot-a")
+		if ok {
+			gotSlot <- slot
+		} else {
+			gotSlot <- nil
+		}
+	}()
+	time.Sleep(30 * time.Millisecond)
+	select {
+	case s := <-gotSlot:
+		t.Fatalf("reservation returned before recovery finished: %v", s)
+	default:
+	}
+
+	close(release)
+	<-doneRec
+	slot := <-gotSlot
+	if slot == nil {
+		t.Fatal("reservation failed after recovery finished")
+	}
+	defer slot.Release()
+
+	c, l, no := slot.Start(context.Background(), "bot-a", MeetingCall{Name: "assistant"})
+	if no != nil {
+		t.Fatalf("meeting start after recovery refused: %+v", no)
+	}
+	waitForState(t, l, StateListening)
+	if audioSpy.count() == 0 {
+		t.Fatal("audio was not opened after recovery finished")
+	}
+	c.End(EndHangup, "")
+	<-c.done
+	p.Shutdown(time.Second)
+}
+
+type blockingBots struct {
+	Bots
+	onBot func(id string)
+}
+
+func (b *blockingBots) Bot(ctx context.Context, id string) (Bot, error) {
+	if b.onBot != nil {
+		b.onBot(id)
+	}
+	return b.Bots.Bot(ctx, id)
+}
+
+func TestPoolRefusesDuplicateCallAndMeetingWhenBotMovesHost(t *testing.T) {
+	bots := newMultiBots("bot-a")
+	hosts := map[string]string{"bot-a": "host-a"}
+	p, mu := fastPool(bots, hosts)
+
+	c1, l1, no := p.Start(context.Background(), "bot-a")
+	if no != nil {
+		t.Fatalf("initial start refused: %+v", no)
+	}
+	waitForState(t, l1, StateListening)
+
+	mu.Lock()
+	hosts["bot-a"] = "host-b"
+	mu.Unlock()
+
+	if _, _, busy := p.Start(context.Background(), "bot-a"); busy == nil || busy.Reason != RefuseBusy {
+		t.Fatalf("second Start after host move = %+v, want call_busy", busy)
+	}
+	if slot, ok := p.ReserveMeetingFor(context.Background(), "bot-a"); ok || slot != nil {
+		t.Fatal("ReserveMeetingFor succeeded while bot was on a call on another host")
+	}
+
+	c1.End(EndHangup, "")
+	<-c1.done
+
+	const workers = 8
+	var wg sync.WaitGroup
+	var wonMu sync.Mutex
+	var winners []*Call
+	startGate := make(chan struct{})
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-startGate
+			mu.Lock()
+			if idx%2 == 0 {
+				hosts["bot-a"] = "host-a"
+			} else {
+				hosts["bot-a"] = "host-b"
+			}
+			mu.Unlock()
+			c, _, r := p.Start(context.Background(), "bot-a")
+			if r == nil && c != nil {
+				wonMu.Lock()
+				winners = append(winners, c)
+				wonMu.Unlock()
+			}
+		}(i)
+	}
+	close(startGate)
+	wg.Wait()
+	if len(winners) != 1 {
+		t.Fatalf("concurrent Start for same bot produced %d calls, want 1", len(winners))
+	}
+	p.Shutdown(time.Second)
+	<-winners[0].done
+}

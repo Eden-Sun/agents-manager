@@ -5187,7 +5187,7 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **哪些 bot 能打**：在本機或遠端 Mac 主機上、非子 agent、非分享限制、kind 是 claude，而且身份與 bot 的 env 沒有自己指定 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ALSA_CONFIG_PATH` 等。其他 kind 不變。
 - **音訊設定跟著每次正常啟動**（只有本機 Linux；Mac 不需要，見 §16e.1）：上面那些 bot 每次啟動都帶 `ALSA_CONFIG_PATH=<資料目錄>/voice-call/asound.conf`（身份或 bot 自己設了同名變數就不蓋）。這個變數不進 DB、config 或 `AM_IDENTITIES`；herdr shim 的轉帶清單沒有它，子 pane 與子 agent 拿不到。沒有通話時那個 socket 不存在，bot 裡用到 ALSA 的程式只會看到「沒有裝置」。
 - **功能加入前就在跑的 bot**：撥號時 daemon 讀那個 Claude Code 行程的環境（`/proc/<pid>/environ`），沒有這個變數就回 `bot_needs_restart`，畫面說明「重啟一次就能通話」並提供既有的重啟。daemon 不會為了通話重啟任何 bot。
-- **什麼情況不打**：畫面上有對話框或 bot 在等權限（`bot_dialog`）、輸入框有草稿（`bot_draft`，草稿不動）、同一台主機已有一通通話或會議（`call_busy`）。不同主機各有自己的音訊裝置，彼此獨立，可同時各有一通（會議本身全系統仍同時一場）。bot 正在做事、有背景工作、任何權限模式都可以打，權限模式維持原樣：通話只有使用者能撥，說的話等同使用者打字。
+- **什麼情況不打**：畫面上有對話框或 bot 在等權限（`bot_dialog`）、輸入框有草稿（`bot_draft`，草稿不動）、同一台主機已有一通通話或會議、或這顆 bot 已在另一台主機通話中（`call_busy`）。不同主機各有自己的音訊裝置，彼此獨立，可同時各有一通（會議本身全系統仍同時一場）；部署安全檢查會列出所有主機上進行中的通話與會議，任一通進行中都會擋下部署。bot 正在做事、有背景工作、任何權限模式都可以打，權限模式維持原樣：通話只有使用者能撥，說的話等同使用者打字。
 - **用畫面底部的通話狀態列判斷有沒有打成**：打出 `/voice call`、確認輸入框剛好是這一句才按 Enter；之後只看狀態列（`… Call · connecting…`、`✔ Call · listening`）。回合進行中打的通話不會多一行「Started a call with Claude.」，所以不靠那一行。20 秒內沒有離開 `connecting` 就掛斷、放掉音訊，回 `call_not_connected`，`detail` 是畫面上看到的那一行。Claude Code 回了別的話（例如 `Couldn't add voice calls to your login.`）回 `refused` 並附原文；撥號前就在畫面上的舊回答不算。
 - **Claude Code 改問別的**：按下 Enter 後沒有狀態列，而畫面是對話框、bot 進入等待權限、或連續讀不到輸入框，就當成它在問登入、付款或同意：什麼鍵都不按，結束這一通，回 `bot_screen_prompt`，請使用者到 bot 畫面處理。
 - **接通前就結束**：按 Enter 之前已經掛斷（或音訊已斷）就不撥，已打進去的指令清掉。按了 Enter 但狀態列還沒出現就結束時，先等狀態列出現（最多 3 秒）、按掉 Claude 的通話，才放掉音訊與換回麥克風；等不到就記下來，下一通撥號前再檢查一次。

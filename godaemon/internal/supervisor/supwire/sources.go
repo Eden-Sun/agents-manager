@@ -132,7 +132,7 @@ type Sources struct {
 	DeployBehind             func(ctx context.Context) (ports.DeployBehindInfo, error)
 	DeployUserEscalated      func(approvalID string) bool
 	DeployUserInterruptCall  func(approvalID string) bool
-	ActiveVoiceCall          func() (string, bool)
+	ActiveVoiceCalls         func() []string
 	PhoneInUse               func() bool
 	Typing                   maint.TypingView
 	ReleaseTriageHealthProbe func(ctx context.Context) (json.RawMessage, bool, error)

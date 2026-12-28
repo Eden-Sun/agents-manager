@@ -36,7 +36,7 @@ type Deps struct {
 	Account     ports.LocalAccountView
 	Emit        Emit
 	CodeCommits func(ctx context.Context) uint64
-	ActiveCall  func() (string, bool)
+	ActiveCalls func() []string
 	Typing      TypingView
 	PhoneInUse  func() bool
 }

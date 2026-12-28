@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -202,13 +203,19 @@ func (m *meetings) shutdown(wait time.Duration) {
 	}
 }
 
-func (c *core) activeTalk() (string, bool) {
+func (c *core) activeTalks() []string {
+	var out []string
 	if svc := c.meetings.current(); svc != nil {
-		if v := svc.Current(); v != nil && (v.State == meeting.Joining || v.State == meeting.InMeeting || v.State == meeting.Leaving) {
-			return v.BotID, true
+		if v := svc.Current(); v != nil && (v.State == meeting.Joining || v.State == meeting.InMeeting || v.State == meeting.Leaving) && v.BotID != "" {
+			out = append(out, v.BotID)
 		}
 	}
-	return c.calls.ActiveCall()
+	for _, id := range c.calls.ActiveCalls() {
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 type loggedJoiner struct{ meeting.Joiner }

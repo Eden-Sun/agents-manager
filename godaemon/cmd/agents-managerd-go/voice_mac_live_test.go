@@ -188,7 +188,7 @@ func (l *liveMac) Tunnel(ctx context.Context, host, socket string) (voicecall.Ma
 	if !ok {
 		return nil, errors.New("the Mac is not configured")
 	}
-	tunnel, err := openCallTunnel(ctx, hostexec.SSH{}, entry.Cfg, hosts.ShortDir(l.slug, true), host, socket)
+	tunnel, err := openCallTunnel(ctx, hostexec.SSH{}, entry.Cfg, hosts.ShortDir(l.slug, true), host, socket, nil)
 	l.mu.Lock()
 	l.tunnel = tunnel
 	l.mu.Unlock()

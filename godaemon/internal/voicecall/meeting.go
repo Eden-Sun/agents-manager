@@ -36,21 +36,26 @@ type Introducer interface {
 
 type MeetingReservation struct {
 	svc      *Service
+	botID    string
 	admitted bool
 }
 
 func (s *Service) ReserveMeeting() (*MeetingReservation, bool) {
+	return s.reserveMeetingFor("")
+}
+
+func (s *Service) reserveMeetingFor(botID string) (*MeetingReservation, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stopped || s.current != nil || s.meeting != nil {
 		return nil, false
 	}
-	s.meeting = &MeetingReservation{svc: s}
+	s.meeting = &MeetingReservation{svc: s, botID: botID}
 	return s.meeting, true
 }
 
-func (s *Service) ReserveMeetingFor(_ context.Context, _ string) (*MeetingReservation, bool) {
-	return s.ReserveMeeting()
+func (s *Service) ReserveMeetingFor(_ context.Context, botID string) (*MeetingReservation, bool) {
+	return s.reserveMeetingFor(botID)
 }
 
 func (r *MeetingReservation) Start(ctx context.Context, botID string, m MeetingCall) (*Call, *Link, *Refusal) {

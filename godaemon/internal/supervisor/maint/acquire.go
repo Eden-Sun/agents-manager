@@ -173,10 +173,10 @@ func (d Deps) acquireLocked(ctx context.Context, req AcquireRequest, rid *string
 		requestHash = &h
 	}
 	detail := map[string]any{"require_idle": req.RequireIdle, "safety": safety, "excluded_self": excludeSelf, "request_hash": requestHash}
-	if quiet && safety["call_interrupt_allowed"] != true && d.ActiveCall != nil {
-		if bot, live := d.ActiveCall(); live && len(safety["calls"].([]map[string]any)) == 0 {
+	if quiet && safety["call_interrupt_allowed"] != true && d.ActiveCalls != nil {
+		if live := d.ActiveCalls(); len(live) > 0 && len(safety["calls"].([]map[string]any)) == 0 {
 			return nil, conflict("a voice call started while this window was being taken", map[string]any{
-				"reason": "not_idle", "raced": true, "checked_at": db.Now(), "call_bot_id": bot,
+				"reason": "not_idle", "raced": true, "checked_at": db.Now(), "call_bot_id": live[0], "call_bot_ids": live,
 				"hint": "safety 讀完到拿租約之間開始了語音通話；等掛斷後再試",
 			})
 		}

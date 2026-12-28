@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -320,5 +321,95 @@ func TestACallIsRefusedWhenTheBotsHostCannotBeRead(t *testing.T) {
 	}
 	if !audio.Ready("nobody") {
 		t.Error("the call is turned away as missing audio instead of being refused with its reason")
+	}
+}
+
+type fakeTunnelSSH struct {
+	ports.SSHPort
+	t    *testing.T
+	cmds []*exec.Cmd
+}
+
+func (f *fakeTunnelSSH) StartMaster(_ context.Context, _ string, args []string) (ports.SSHMaster, error) {
+	var sock string
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "-L" {
+			sock, _, _ = strings.Cut(args[i+1], ":")
+			break
+		}
+	}
+	if sock == "" {
+		return nil, errors.New("missing -L")
+	}
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		return nil, err
+	}
+	cmd := leftTunnel(f.t, sock)
+	f.cmds = append(f.cmds, cmd)
+	return fakeMaster(cmd.Process.Pid), nil
+}
+
+func TestOpenCallTunnelSweepsOnceAndKeepsLiveTunnels(t *testing.T) {
+	dir, err := os.MkdirTemp("", "ct-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	staleSock := filepath.Join(dir, "call-stale.sock")
+	if err := os.WriteFile(staleSock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	staleProc := leftTunnel(t, staleSock)
+
+	ssh := &fakeTunnelSSH{t: t}
+	var once sync.Once
+	cfg := hosts.HostCfg{SSH: "u@h"}
+
+	t1, err := openCallTunnel(context.Background(), ssh, cfg, dir, "mac-a", "/r/a.sock", &once)
+	if err != nil {
+		t.Fatalf("first tunnel failed: %v", err)
+	}
+	sock1 := t1.(*macTunnel).path
+	if _, err := os.Lstat(staleSock); !os.IsNotExist(err) {
+		t.Fatalf("stale socket was not swept on first open: %v", err)
+	}
+	waitCond(t, 5*time.Second, "stale tunnel exited", func() bool {
+		_, err := os.Stat("/proc/" + strconv.Itoa(staleProc.Process.Pid))
+		return err != nil
+	})
+	if _, err := os.Lstat(sock1); err != nil {
+		t.Fatalf("first tunnel socket missing: %v", err)
+	}
+
+	t2, err := openCallTunnel(context.Background(), ssh, cfg, dir, "mac-b", "/r/b.sock", &once)
+	if err != nil {
+		t.Fatalf("second tunnel failed: %v", err)
+	}
+	sock2 := t2.(*macTunnel).path
+	if _, err := os.Lstat(sock1); err != nil {
+		t.Fatalf("second open removed first tunnel socket: %v", err)
+	}
+	if _, err := os.Lstat(sock2); err != nil {
+		t.Fatalf("second tunnel socket missing: %v", err)
+	}
+	if _, err := os.Stat("/proc/" + strconv.Itoa(ssh.cmds[0].Process.Pid)); err != nil {
+		t.Fatalf("second open killed first live tunnel: %v", err)
+	}
+
+	once.Do(func() { sweepCallTunnels(dir) })
+	if _, err := os.Lstat(sock1); err != nil {
+		t.Fatalf("late startup sweep removed first socket: %v", err)
+	}
+	if _, err := os.Lstat(sock2); err != nil {
+		t.Fatalf("late startup sweep removed second socket: %v", err)
+	}
+	if _, err := os.Stat("/proc/" + strconv.Itoa(ssh.cmds[0].Process.Pid)); err != nil {
+		t.Fatalf("late startup sweep killed first tunnel: %v", err)
+	}
+	if _, err := os.Stat("/proc/" + strconv.Itoa(ssh.cmds[1].Process.Pid)); err != nil {
+		t.Fatalf("late startup sweep killed second tunnel: %v", err)
 	}
 }

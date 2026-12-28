@@ -92,7 +92,13 @@ func TestLosingTheRaceAgainstTypingOrACallKeepsTheApproval(t *testing.T) {
 	asked := 0
 	raced := map[string]Deps{
 		"typing": {Store: s, Typing: typesWhileTaken{quiet}},
-		"call":   {Store: s, Typing: quiet, ActiveCall: func() (string, bool) { asked++; return "caller", asked > 1 }},
+		"call": {Store: s, Typing: quiet, ActiveCalls: func() []string {
+			asked++
+			if asked > 1 {
+				return []string{"caller"}
+			}
+			return nil
+		}},
 	}
 	for what, d := range raced {
 		if _, err := d.Acquire(ctx, acquireReq("restart", "ops", waited)); conflictReason(t, err) != "not_idle" {
@@ -125,9 +131,9 @@ func TestLiveVoiceCallBlocksUntilUserExplicitlyAllowsInterrupt(t *testing.T) {
 
 	acct := callTestAccount{escalated: false, interruptCall: false}
 	d := Deps{
-		Store:      s,
-		Account:    acct,
-		ActiveCall: func() (string, bool) { return "caller", true },
+		Store:       s,
+		Account:     acct,
+		ActiveCalls: func() []string { return []string{"caller"} },
 	}
 
 	sf, err := d.Safety(ctx, nil, &waited, nil)
@@ -160,5 +166,30 @@ func TestLiveVoiceCallBlocksUntilUserExplicitlyAllowsInterrupt(t *testing.T) {
 	wantBool(t, "call_interrupt_allowed is true", sf["call_interrupt_allowed"], true)
 	if _, err := d.Acquire(ctx, acquireReq("restart", "ops", waited)); err != nil {
 		t.Fatalf("acquire with explicit interrupt_call failed: %v", err)
+	}
+}
+
+func TestSafetyListsAllActiveCallsAndBlocksDeploy(t *testing.T) {
+	s := shadowStore(t, "")
+	seedBotFor(t, s, "bot-a")
+	seedBotFor(t, s, "bot-b")
+	waited := approvedAgo(t, s, "ops", "restart", 5)
+	ctx := context.Background()
+	d := Deps{
+		Store:       s,
+		Account:     callTestAccount{escalated: true, interruptCall: false},
+		ActiveCalls: func() []string { return []string{"bot-a", "bot-b"} },
+	}
+	sf, err := d.Safety(ctx, nil, &waited, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantBool(t, "two active calls block deploy", sf["safe"], false)
+	calls := rowsOf(sf["calls"])
+	if len(calls) != 2 {
+		t.Fatalf("calls = %v, want 2 entries", calls)
+	}
+	if strOf(calls[0]["bot_id"]) != "bot-a" || strOf(calls[1]["bot_id"]) != "bot-b" {
+		t.Fatalf("calls = %v, want bot-a and bot-b", calls)
 	}
 }
