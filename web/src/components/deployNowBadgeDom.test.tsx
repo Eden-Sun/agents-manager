@@ -54,7 +54,7 @@ function makeStatus(overrides: Partial<DeployStatus> = {}): DeployStatus {
   }
 }
 
-test('no fetch before opening dialog; opening fetches with from=live_sha & to=target_sha and renders summary without explanatory text', async () => {
+test('summary is fetched before the dialog opens; opening shows it at once without a second fetch', async () => {
   const status = makeStatus()
   const calls: Array<{ from: string | null; to?: string | null; lang: Lang; retry?: boolean }> = []
   await mount(
@@ -75,15 +75,16 @@ test('no fetch before opening dialog; opening fetches with from=live_sha & to=ta
     />,
   )
   await settle()
-  assert.equal(calls.length, 0, 'must not fetch whats-new before dialog opens')
+  assert.equal(calls.length, 1, 'summary is prefetched while the dialog is still closed')
+  assert.deepEqual(calls[0], { from: status.live_sha, to: status.target_sha, lang: 'zh-TW', retry: undefined })
 
   const badge = document.querySelector<HTMLButtonElement>('.deploy-badge')!
   assert.ok(badge)
   await click(badge)
   await settle()
 
-  assert.equal(calls.length, 1)
-  assert.deepEqual(calls[0], { from: status.live_sha, to: status.target_sha, lang: 'zh-TW', retry: undefined })
+  assert.equal(calls.length, 1, 'opening the dialog does not fetch again')
+  assert.equal(document.querySelector('.deploy-whats-new-loading'), null)
 
   const dialog = document.querySelector('.deploy-confirm')!
   assert.ok(dialog)
@@ -244,4 +245,68 @@ test('warnings and non-passed CI tag appear only when they apply; English mode r
   assert.ok(warns.some((w) => w.includes('daemon-update-kick.sh')))
   const confirmBtn = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Deploy now')
   assert.equal(confirmBtn?.disabled, true, 'confirm stays disabled when kick_ready=false')
+})
+
+test('a new target_sha triggers exactly one new fetch', async () => {
+  let cur = makeStatus()
+  const calls: Array<{ from: string | null; to?: string | null }> = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status: cur, offline: false })}
+      fetchWhatsNew={async (from, lang, opts) => {
+        calls.push({ from, to: opts?.to })
+        return {
+          from: 'aaaa11112',
+          to: opts?.to ?? '',
+          lang,
+          source: 'summary',
+          items: [`summary for ${opts?.to}`],
+          total: 1,
+          more: 0,
+        }
+      }}
+    />,
+  )
+  await settle()
+  assert.equal(calls.length, 1)
+
+  cur = makeStatus({ target_sha: 'bbbb22223d6e5f8a6d2e1f0c9b8a7d6e5f4c3b2', target_short: 'bbbb2222' })
+  await click(document.querySelector<HTMLButtonElement>('.deploy-badge')!)
+  await settle()
+
+  assert.equal(calls.length, 2, 'one new fetch for the new target')
+  assert.equal(calls[1].to, 'bbbb22223d6e5f8a6d2e1f0c9b8a7d6e5f4c3b2')
+  assert.match(document.querySelector('.deploy-confirm')?.textContent ?? '', /summary for bbbb2222/)
+})
+
+test('no fetch while a deploy is running', async () => {
+  const calls: unknown[] = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status: makeStatus({ running: { kind: 'requested', sha: '9f3c2a1d' } }), offline: false })}
+      fetchWhatsNew={async (...args: unknown[]) => {
+        calls.push(args)
+        return null
+      }}
+    />,
+  )
+  await settle()
+  assert.ok(document.querySelector('.deploy-badge'))
+  assert.equal(calls.length, 0)
+})
+
+test('no fetch when the badge is hidden', async () => {
+  const calls: unknown[] = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status: makeStatus({ behind: 0, code_commits: 0, code_changed: false }), offline: false })}
+      fetchWhatsNew={async (...args: unknown[]) => {
+        calls.push(args)
+        return null
+      }}
+    />,
+  )
+  await settle()
+  assert.equal(document.querySelector('.deploy-badge'), null)
+  assert.equal(calls.length, 0)
 })

@@ -58,8 +58,9 @@ export function DeployNowBadge({
   usePollWhileVisible(tick, POLL_MS)
 
   const dialogOpen = Boolean(open && status && !status.running)
+  const prefetchWhatsNew = Boolean(status && !status.running && !offline && deployVisible(status) && status.live_sha && status.target_sha)
   const wn = useWhatsNew({
-    enabled: dialogOpen,
+    enabled: prefetchWhatsNew,
     from: status?.live_sha ?? null,
     to: status?.target_sha ?? null,
     lang,
