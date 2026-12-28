@@ -14,7 +14,11 @@ func (j *Joiner) current() *session {
 }
 
 func (j *Joiner) Join(ctx context.Context, meetingID, link, password string) error {
-	s, err := j.open(ctx, link, password)
+	return j.JoinAs(ctx, meetingID, "", link, password)
+}
+
+func (j *Joiner) JoinAs(ctx context.Context, meetingID, name, link, password string) error {
+	s, err := j.openAs(ctx, name, link, password)
 	if err != nil {
 		return err
 	}

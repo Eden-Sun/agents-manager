@@ -11,12 +11,14 @@ import (
 
 func TestTheMeetingNameIsReadAndSet(t *testing.T) {
 	const path = "/api/settings/meeting"
+	const defRoles = `[{"id":"a","name":"弱雞","style":"請用台灣的說法"},{"id":"b","name":"若姬","style":"請用柔和的女聲，用台灣的說法"}]`
+	const xiaoRoles = `[{"id":"a","name":"小克","style":"請用台灣的說法"},{"id":"b","name":"若姬","style":"請用柔和的女聲，用台灣的說法"}]`
 	e := newEnv(t)
 	name := func() string { return e.call(getMeetingSettings, auth.User, http.MethodGet, path, "").raw }
-	if name() != `{"meeting":{"name":"弱雞","project":""}}` {
+	if name() != `{"meeting":{"name":"弱雞","project":"","roles":`+defRoles+`}}` {
 		t.Fatal(name())
 	}
-	if got := e.call(putMeetingSettings, auth.User, http.MethodPut, path, `{"meeting":{"name":" 小克 "}}`); got.status != http.StatusOK || got.raw != `{"meeting":{"name":"小克","project":""}}` {
+	if got := e.call(putMeetingSettings, auth.User, http.MethodPut, path, `{"meeting":{"name":" 小克 "}}`); got.status != http.StatusOK || got.raw != `{"meeting":{"name":"小克","project":"","roles":`+xiaoRoles+`}}` {
 		t.Fatalf("%d %s", got.status, got.raw)
 	}
 	for _, body := range []string{`{}`, `{"name":"x"}`, `{"meeting":{"name":"  "}}`, `{"meeting":{"name":"a\nb"}}`, `{"meeting":{"name":"@file"}}`, `{"meeting":{"name":"` + strings.Repeat("字", 21) + `"}}`} {
@@ -27,7 +29,7 @@ func TestTheMeetingNameIsReadAndSet(t *testing.T) {
 	if got := e.call(putMeetingSettings, auth.Bot, http.MethodPut, path, `{"meeting":{"name":"x"}}`); got.status != http.StatusForbidden {
 		t.Errorf("a bot changed it: %d", got.status)
 	}
-	if name() != `{"meeting":{"name":"小克","project":""}}` {
+	if name() != `{"meeting":{"name":"小克","project":"","roles":`+xiaoRoles+`}}` {
 		t.Error(name())
 	}
 	if !config.ValidMeetingName(strings.Repeat("字", 20)) {
@@ -35,8 +37,33 @@ func TestTheMeetingNameIsReadAndSet(t *testing.T) {
 	}
 }
 
+func TestTheMeetingRolesAreReadAndSet(t *testing.T) {
+	const path = "/api/settings/meeting"
+	e := newEnv(t)
+	if got := e.call(putMeetingSettings, auth.User, http.MethodPut, path, `{"meeting":{"roles":[{"id":"a","name":"小克","style":""},{"id":"b","name":"小美","style":" 輕聲細語 "}]}}`); got.status != http.StatusOK || got.raw != `{"meeting":{"name":"小克","project":"","roles":[{"id":"a","name":"小克","style":""},{"id":"b","name":"小美","style":"輕聲細語"}]}}` {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	for _, body := range []string{
+		`{"meeting":{"roles":[{"id":"a","name":"同","style":""},{"id":"b","name":"同","style":""}]}}`,
+		`{"meeting":{"roles":[{"id":"a","name":"x","style":"a\nb"},{"id":"b","name":"y","style":""}]}}`,
+		`{"meeting":{"roles":[{"id":"a","name":"x","style":"a\"b"},{"id":"b","name":"y","style":""}]}}`,
+		`{"meeting":{"roles":[{"id":"a","name":"x","style":"` + strings.Repeat("字", 61) + `"},{"id":"b","name":"y","style":""}]}}`,
+		`{"meeting":{"roles":[{"id":"a","name":"x","style":""}]}}`,
+		`{"meeting":{"roles":[{"id":"a","name":"x","style":""},{"id":"c","name":"y","style":""}]}}`,
+	} {
+		if got := e.call(putMeetingSettings, auth.User, http.MethodPut, path, body); got.status != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", body, got.status, got.raw)
+		}
+	}
+	if got := e.call(putMeetingSettings, auth.Bot, http.MethodPut, path, `{"meeting":{"roles":[{"id":"a","name":"x","style":""},{"id":"b","name":"y","style":""}]}}`); got.status != http.StatusForbidden {
+		t.Errorf("a bot changed roles: %d", got.status)
+	}
+}
+
 func TestTheMeetingProjectIsReadAndSet(t *testing.T) {
 	const path = "/api/settings/meeting"
+	const defRoles = `[{"id":"a","name":"弱雞","style":"請用台灣的說法"},{"id":"b","name":"若姬","style":"請用柔和的女聲，用台灣的說法"}]`
+	const xiaoRoles = `[{"id":"a","name":"小克","style":"請用台灣的說法"},{"id":"b","name":"若姬","style":"請用柔和的女聲，用台灣的說法"}]`
 	e := newEnv(t)
 	put := func(body string) (int, string) {
 		got := e.call(putMeetingSettings, auth.User, http.MethodPut, path, body)
@@ -49,7 +76,7 @@ func TestTheMeetingProjectIsReadAndSet(t *testing.T) {
 		}
 	}
 	e.cfg.cfg.Meeting.NameSounds = []string{"ruo ji"}
-	if status, raw := put(`{"meeting":{"project":" p1 "}}`); status != http.StatusOK || raw != `{"meeting":{"name":"弱雞","project":"p1"}}` {
+	if status, raw := put(`{"meeting":{"project":" p1 "}}`); status != http.StatusOK || raw != `{"meeting":{"name":"弱雞","project":"p1","roles":`+defRoles+`}}` {
 		t.Fatalf("%d %s", status, raw)
 	}
 	if len(e.cfg.cfg.Meeting.NameSounds) != 1 {
@@ -58,7 +85,7 @@ func TestTheMeetingProjectIsReadAndSet(t *testing.T) {
 	if len(e.emits.evts) != 1 || e.emits.evts[0].kind != "project_changed" || e.emits.evts[0].payload["reason"] != "meeting" {
 		t.Errorf("other pages are not told: %+v", e.emits.evts)
 	}
-	if status, raw := put(`{"meeting":{"name":"小克"}}`); status != http.StatusOK || raw != `{"meeting":{"name":"小克","project":"p1"}}` {
+	if status, raw := put(`{"meeting":{"name":"小克"}}`); status != http.StatusOK || raw != `{"meeting":{"name":"小克","project":"p1","roles":`+xiaoRoles+`}}` {
 		t.Errorf("an old client: %d %s", status, raw)
 	}
 	if status, raw := put(`{"meeting":{"name":"x","project":"nope"}}`); status != http.StatusBadRequest || !strings.Contains(raw, `"unknown_meeting_project"`) || !strings.Contains(raw, "找不到這個專案") {
@@ -72,9 +99,9 @@ func TestTheMeetingProjectIsReadAndSet(t *testing.T) {
 			t.Errorf("a bot got %d", call.status)
 		}
 	}
-	is("nothing refused was kept", `{"meeting":{"name":"小克","project":"p1"}}`)
+	is("nothing refused was kept", `{"meeting":{"name":"小克","project":"p1","roles":`+xiaoRoles+`}}`)
 	e.exec("UPDATE projects SET deleted_at='x' WHERE id='p1'")
-	is("deleted", `{"meeting":{"name":"小克","project":""}}`)
+	is("deleted", `{"meeting":{"name":"小克","project":"","roles":`+xiaoRoles+`}}`)
 	if status, _ := put(`{"meeting":{"project":"p1"}}`); status != http.StatusBadRequest {
 		t.Errorf("a deleted project: %d", status)
 	}

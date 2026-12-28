@@ -183,12 +183,42 @@ test('join sheet enforces https link, clears password immediately after send, an
 
   assert.equal(sentJoins.length, 1)
   assert.equal(sentJoins[0].input.password, 'secret-pass-999')
-  assert.deepEqual(Object.keys(sentJoins[0].input).sort(), ['link', 'password'])
+  assert.equal(sentJoins[0].input.role, 'a')
+  assert.deepEqual(Object.keys(sentJoins[0].input).sort(), ['link', 'password', 'role'])
 
   const storeJson = JSON.stringify(useMeetingStore.getState())
   assert.ok(!storeJson.includes('secret-pass-999'), 'password must never be stored in zustand store')
   assert.equal(localStorage.length, 0)
   assert.equal(sessionStorage.length, 0)
+})
+
+test('join sheet role picker defaults to a, switches to b, remembers choice on device, and sends role', async () => {
+  localStorage.clear()
+  seedBot('b1', 'Lead', READY_PHONE)
+  const sentJoins: JoinMeetingInput[] = []
+  setMeetingApiForTest(
+    makeFakeApi({
+      join: async (botId, input) => {
+        sentJoins.push(input)
+        return { id: 'm-role', bot_id: botId, state: 'joining', ready: false, participants: null, listen: false, speak: 'off', name: input.role === 'b' ? '若姬' : '弱雞', joined_at: null, alone_until: null }
+      },
+    }),
+  )
+  await mount(<><MeetingButton botId="b1" /><MeetingOverlay /></>)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
+  await settle()
+  assert.ok(document.body.textContent?.includes('用哪個角色'))
+  const btnB = document.querySelector<HTMLButtonElement>('[data-k="meeting-role-b"]')!
+  await click(btnB)
+  await settle()
+  assert.equal(localStorage.getItem('agm.meeting.role'), 'b')
+  assert.ok(document.querySelector('.mtg-notice')?.textContent?.includes('獨處 3 分鐘後，若姬 會自動離開。'))
+  await typeInto(document.querySelector<HTMLInputElement>('input[name="meeting-link"]')!, 'https://meet.example/room-b')
+  await typeInto(document.querySelector<HTMLInputElement>('input[name="meeting-password"]')!, 'pw-b')
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  await settle()
+  assert.equal(sentJoins[0]?.role, 'b')
+  localStorage.clear()
 })
 
 test('gates start off, flip on only after server confirmation, speak supports 3-way off/called/free with name and unheard captions, and reload/reconnect changes no gate', async () => {
@@ -764,10 +794,21 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   await unmountAll()
   const savedChanges: MeetingSettingsChange[] = []
   setMeetingSettingsApiForTest({
-    get: async () => ({ name: '弱雞', project: '' }),
+    get: async () => ({
+      name: '弱雞',
+      project: '',
+      roles: [
+        { id: 'a', name: '弱雞', style: '請用台灣的說法' },
+        { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+      ],
+    }),
     save: async (change) => {
       savedChanges.push(change)
-      return { ok: true, settings: { name: '弱雞', project: '', ...change } }
+      const roles = change.roles ?? [
+        { id: 'a', name: change.name ?? '弱雞', style: '請用台灣的說法' },
+        { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+      ]
+      return { ok: true, settings: { name: roles[0].name, project: change.project ?? '', roles } }
     },
   })
   await mount(<MeetingSettings />)
@@ -784,7 +825,12 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   assert.equal(saveBtn.disabled, false)
   await click(saveBtn)
   await settle()
-  assert.deepEqual(savedChanges, [{ name: '小助手' }])
+  assert.deepEqual(savedChanges, [{
+    roles: [
+      { id: 'a', name: '小助手', style: '請用台灣的說法' },
+      { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+    ],
+  }])
 })
 
 test('closing the form does not wait for the preparation, and a form closed at once prepares nothing', async () => {
@@ -1007,10 +1053,29 @@ test('settings offer the projects whose lead can take a call, and saving takes e
   const saved: MeetingSettingsChange[] = []
   let refuse = false
   setMeetingSettingsApiForTest({
-    get: async () => ({ name: '弱雞', project: '' }),
+    get: async () => ({
+      name: '弱雞',
+      project: '',
+      roles: [
+        { id: 'a', name: '弱雞', style: '請用台灣的說法' },
+        { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+      ],
+    }),
     save: async (change) => {
       saved.push(change)
-      return refuse ? { ok: false, message: '找不到這個專案' } : { ok: true, settings: { name: '弱雞', project: '', ...change } }
+      return refuse
+        ? { ok: false, message: '找不到這個專案' }
+        : {
+            ok: true,
+            settings: {
+              name: '弱雞',
+              project: change.project ?? '',
+              roles: change.roles ?? [
+                { id: 'a', name: '弱雞', style: '請用台灣的說法' },
+                { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+              ],
+            },
+          }
     },
   })
   await mount(<><MeetingSettings /><MeetingButton botId="b1" /></>)
@@ -1041,20 +1106,94 @@ test('settings offer the projects whose lead can take a call, and saving takes e
 })
 
 test('the entry follows the server, keeps the last answer when it cannot be read, and an older answer never wins', async () => {
-  let answer: () => Promise<{ name: string; project: string } | null> = async () => ({ name: 'x', project: 'p1' })
+  const defRoles: [{ id: 'a'; name: string; style: string }, { id: 'b'; name: string; style: string }] = [
+    { id: 'a', name: 'x', style: '' },
+    { id: 'b', name: 'y', style: '' },
+  ]
+  let answer: () => Promise<{ name: string; project: string; roles: typeof defRoles } | null> = async () => ({ name: 'x', project: 'p1', roles: defRoles })
   setMeetingSettingsApiForTest({ get: () => answer(), save: async () => ({ ok: false, message: '' }) })
   await syncMeetingEntry()
   assert.equal(useMeetingEntry.getState().project, 'p1')
   answer = async () => { throw new Error('offline') }
   await syncMeetingEntry()
   assert.equal(useMeetingEntry.getState().project, 'p1')
-  let late!: (v: { name: string; project: string }) => void
+  let late!: (v: { name: string; project: string; roles: typeof defRoles }) => void
   answer = () => new Promise((r) => { late = r })
   const pending = syncMeetingEntry()
   setMeetingEntry('p2')
-  late({ name: 'x', project: 'p1' })
+  late({ name: 'x', project: 'p1', roles: defRoles })
   await pending
   assert.equal(useMeetingEntry.getState().project, 'p2')
+})
+
+test('meeting settings render two role blocks, reject duplicate names and quotes, and save roles', async () => {
+  const saved: MeetingSettingsChange[] = []
+  let current: { name: string; project: string; roles: [{ id: 'a' | 'b'; name: string; style: string }, { id: 'a' | 'b'; name: string; style: string }] } = {
+    name: '弱雞',
+    project: '',
+    roles: [
+      { id: 'a', name: '弱雞', style: '請用台灣的說法' },
+      { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+    ],
+  }
+  setMeetingSettingsApiForTest({
+    get: async () => ({ name: current.name, project: current.project, roles: [{ ...current.roles[0] }, { ...current.roles[1] }] }),
+    save: async (change) => {
+      saved.push(change)
+      if (change.roles) current = { ...current, name: change.roles[0].name, roles: [{ ...change.roles[0] }, { ...change.roles[1] }] }
+      return { ok: true, settings: { name: current.name, project: current.project, roles: [{ ...current.roles[0] }, { ...current.roles[1] }] } }
+    },
+  })
+  await mount(<MeetingSettings />)
+  await settle()
+  assert.ok(document.body.textContent?.includes('角色 1'))
+  assert.ok(document.body.textContent?.includes('角色 2'))
+  const nameBInput = document.querySelector<HTMLInputElement>('[data-testid="meeting-name-b-input"]')!
+  const styleInput = document.querySelector<HTMLInputElement>('[data-testid="meeting-style-input"]')!
+  const save = document.querySelector<HTMLButtonElement>('[data-testid="meeting-name-save"]')!
+  assert.equal(nameBInput.value, '若姬')
+  assert.equal(styleInput.value, '請用台灣的說法')
+  const setVal = async (el: HTMLInputElement, v: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  await setVal(nameBInput, '弱雞')
+  assert.equal(save.disabled, true)
+  for (const bad of ['bad@name', 'bad"name', 'bad“name', 'bad\tname']) {
+    await setVal(nameBInput, bad)
+    assert.equal(save.disabled, true, `must reject invalid name ${JSON.stringify(bad)}`)
+    assert.ok(document.querySelector('[data-testid="meeting-role-b"] [role="alert"]')?.textContent?.includes('不能有換行、@ 或雙引號'))
+  }
+  await setVal(nameBInput, '小美')
+  await setVal(styleInput, 'bad "quote"')
+  assert.equal(save.disabled, true)
+  await setVal(styleInput, '')
+  assert.equal(save.disabled, false)
+  await click(save)
+  await settle()
+  assert.deepEqual(saved, [{
+    roles: [
+      { id: 'a', name: '弱雞', style: '' },
+      { id: 'b', name: '小美', style: '請用柔和的女聲，用台灣的說法' },
+    ],
+  }])
+})
+
+test('join sheet uses compact side-by-side credentials and hides role wish in low viewports', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  await mount(<><MeetingButton botId="b1" /><MeetingOverlay /></>)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
+  await settle()
+  const credRow = document.querySelector('.mtg-cred-row')
+  assert.ok(credRow, 'link and password must be grouped in .mtg-cred-row')
+  assert.ok(credRow.querySelector('input[name="meeting-link"]'))
+  assert.ok(credRow.querySelector('input[name="meeting-password"]'))
+  const css = readFileSync(resolve(import.meta.dirname, './meeting.css'), 'utf8')
+  const lowMedia = css.match(/@media\s*\(height\s*<=\s*500px\)\s*\{[\s\S]*\.mtg-cred-row[\s\S]*grid-template-columns:\s*repeat\(2/)
+  assert.ok(lowMedia, 'low viewport media query must place .mtg-cred-row side by side')
+  assert.ok(/@media\s*\(height\s*<=\s*500px\)\s*\{[\s\S]*\.mtg-role-style\s*\{\s*display:\s*none;/.test(css), 'low viewport media query must hide .mtg-role-style')
 })
 
 test('every error code and end reason in Go meeting sources has its own message and never mentions daemon or herdr', () => {

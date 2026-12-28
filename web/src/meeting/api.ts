@@ -35,6 +35,7 @@ const httpMeetingClient: MeetingApiClient = {
     const res = await rawTransport.request('POST', `/bots/${encodeURIComponent(botId)}/meeting`, {
       link: input.link,
       password: input.password,
+      ...(input.role ? { role: input.role } : {}),
     })
     return extractMeeting(res)
   },

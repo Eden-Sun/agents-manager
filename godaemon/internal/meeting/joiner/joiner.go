@@ -164,7 +164,15 @@ func (j *Joiner) chrome() (string, bool) {
 }
 
 func (j *Joiner) participant() string {
-	if j.cfg.Name == nil {
+	return j.participantFor("")
+}
+
+func (j *Joiner) participantFor(override string) string {
+	raw := override
+	if raw == "" && j.cfg.Name != nil {
+		raw = j.cfg.Name()
+	}
+	if raw == "" {
 		return guestName
 	}
 	name := strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -172,7 +180,7 @@ func (j *Joiner) participant() string {
 			return -1
 		}
 		return r
-	}, j.cfg.Name()))
+	}, raw))
 	if name == "" {
 		return guestName
 	}
@@ -261,6 +269,10 @@ func (j *Joiner) start(ctx context.Context) (*session, error) {
 }
 
 func (j *Joiner) open(ctx context.Context, link, password string) (*session, error) {
+	return j.openAs(ctx, "", link, password)
+}
+
+func (j *Joiner) openAs(ctx context.Context, name, link, password string) (*session, error) {
 	start := time.Now()
 	if !entry.Link(link) {
 		return nil, failure(CodeBadLink, "")
@@ -283,7 +295,7 @@ func (j *Joiner) open(ctx context.Context, link, password string) (*session, err
 	if err != nil {
 		return nil, err
 	}
-	if fail := s.join(ctx, link, password, j.participant()); fail != nil {
+	if fail := s.join(ctx, link, password, j.participantFor(name)); fail != nil {
 		if ctx.Err() != nil {
 			fail = failure(CodeCancelled, "")
 		}

@@ -130,7 +130,7 @@ func getMeetingSettings(ctx context.Context, q request) (any, error) {
 	} else if !live {
 		project = ""
 	}
-	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project}}, nil
+	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project, "roles": cfg.Meeting.Roles}}, nil
 }
 
 func liveProject(ctx context.Context, rt *Runtime, id string) (bool, error) {
@@ -155,23 +155,64 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 	}
 	var input struct {
 		Meeting *struct {
-			Name    *string `json:"name"`
-			Project *string `json:"project"`
+			Name    *string                  `json:"name"`
+			Project *string                  `json:"project"`
+			Roles   *[]config.MeetingRoleCfg `json:"roles"`
 		} `json:"meeting"`
 	}
 	if err := axumjson.Body(q.Request, &input); err != nil {
 		return nil, err
 	}
 	var name, project *string
+	var roles *[]config.MeetingRoleCfg
 	if input.Meeting != nil {
-		name, project = input.Meeting.Name, input.Meeting.Project
+		name, project, roles = input.Meeting.Name, input.Meeting.Project, input.Meeting.Roles
 	}
 	if name != nil {
 		plain := strings.TrimSpace(*name)
 		name = &plain
 	}
-	if (name == nil && project == nil) || (name != nil && !config.ValidMeetingName(*name)) {
+	if (name == nil && project == nil && roles == nil) || (name != nil && !config.ValidMeetingName(*name)) {
 		return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
+	}
+	var nextRoles []config.MeetingRoleCfg
+	if roles != nil {
+		if len(*roles) != 2 {
+			return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "需要設定兩個角色"})
+		}
+		var roleA, roleB *config.MeetingRoleCfg
+		for _, r := range *roles {
+			r.Name = strings.TrimSpace(r.Name)
+			r.Style = strings.TrimSpace(r.Style)
+			if !config.ValidMeetingName(r.Name) {
+				return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
+			}
+			if !config.ValidMeetingStyle(r.Style) {
+				return nil, badValue(map[string]any{"error": "bad_meeting_style", "message": "聲音與說法最多 60 個字，不能有換行或引號"})
+			}
+			copyR := r
+			switch r.ID {
+			case config.MeetingRoleA:
+				if roleA != nil {
+					return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "角色代號重複"})
+				}
+				roleA = &copyR
+			case config.MeetingRoleB:
+				if roleB != nil {
+					return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "角色代號重複"})
+				}
+				roleB = &copyR
+			default:
+				return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "不認識的角色代號"})
+			}
+		}
+		if roleA == nil || roleB == nil {
+			return nil, badValue(map[string]any{"error": "bad_meeting_roles", "message": "需要設定兩個角色"})
+		}
+		if roleA.Name == roleB.Name {
+			return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "兩個角色的名字不能相同"})
+		}
+		nextRoles = []config.MeetingRoleCfg{*roleA, *roleB}
 	}
 	if project != nil {
 		id := strings.TrimSpace(*project)
@@ -182,9 +223,30 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 			return nil, badValue(map[string]any{"error": "unknown_meeting_project", "message": "找不到這個專案，可能已經刪除，請重新選擇"})
 		}
 	}
+	var dupErr error
 	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
-		if name != nil && cfg.Meeting.Name != *name {
-			cfg.Meeting = config.MeetingCfg{Name: *name, Project: cfg.Meeting.Project}
+		cur := cfg.Meeting.Roles
+		if len(cur) != 2 {
+			cur = config.DefaultMeetingRoles()
+		}
+		if nextRoles != nil {
+			oldA := cur[0].Name
+			cfg.Meeting.Roles = nextRoles
+			cfg.Meeting.Name = nextRoles[0].Name
+			if oldA != nextRoles[0].Name {
+				cfg.Meeting.NameSounds = nil
+			}
+		} else if name != nil {
+			if *name == cur[1].Name {
+				dupErr = badValue(map[string]any{"error": "bad_meeting_name", "message": "兩個角色的名字不能相同"})
+				return nil
+			}
+			if cur[0].Name != *name {
+				cur[0].Name = *name
+				cfg.Meeting.Roles = cur
+				cfg.Meeting.Name = *name
+				cfg.Meeting.NameSounds = nil
+			}
 		}
 		if project != nil {
 			cfg.Meeting.Project = *project
@@ -192,6 +254,9 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	if dupErr != nil {
+		return nil, dupErr
 	}
 	if project != nil {
 		q.rt.emit("project_changed", map[string]any{"reason": "meeting"})

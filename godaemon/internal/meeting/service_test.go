@@ -96,7 +96,7 @@ func nap(ctx context.Context, d time.Duration) error {
 		return ctx.Err()
 	}
 }
-func (f *fake) Dial(ctx context.Context, _ *voicecall.MeetingReservation, bot, name string) (Call, error) {
+func (f *fake) Dial(ctx context.Context, _ *voicecall.MeetingReservation, bot, name, _ string) (Call, error) {
 	f.dialled = bot + " " + name
 	if err := nap(ctx, f.dialling); err != nil {
 		return nil, err

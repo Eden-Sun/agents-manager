@@ -74,7 +74,7 @@ func TestWordsCountOnlyWhileListening(t *testing.T) {
 func TestWordsWhileThePageIsStillJoiningDoNotCount(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _ := setup(t)
-		r := s.begin("bot")
+		r := s.begin("bot", defaultName, "", nil)
 		s.caption(r, credentials{}, Caption{Who: "user", Text: "請離開會議"})
 		if r.ctx.Err() != nil || len(s.Captions(0)) != 0 || !r.voice.fresh {
 			t.Error(s.Current())

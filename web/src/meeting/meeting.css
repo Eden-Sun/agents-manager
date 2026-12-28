@@ -533,6 +533,74 @@
   }
 }
 
+.meeting-role-block {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.meeting-role-block legend {
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.mtg-role-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mtg-role-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mtg-role-btn.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+}
+
+.mtg-role-name {
+  font-size: 14px;
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mtg-role-style {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mtg-cred-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .upcoming-meetings {
   min-width: 0;
   flex: none;
@@ -545,17 +613,117 @@
   font-size: 13px;
   line-height: 1.4;
 }
-.upcoming-meetings label {
+.upcoming-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 8px;
-  min-height: 34px;
-  cursor: pointer;
+  min-height: 40px;
 }
-.upcoming-meetings label + label { border-top: 1px solid var(--border); }
+.upcoming-row + .upcoming-row { border-top: 1px solid var(--border); }
 .upcoming-meetings time { color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.upcoming-meetings span[title] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upcoming-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .upcoming-meetings small { grid-column: 1 / -1; color: var(--warn); font-size: 12px; padding-bottom: 4px; }
-.upcoming-choice { display: flex; align-items: center; gap: 5px; min-height: 34px; }
+.upcoming-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.upcoming-role-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.upcoming-role {
+  max-width: 180px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.upcoming-choice { display: flex; align-items: center; gap: 5px; min-height: 40px; white-space: nowrap; cursor: pointer; flex: none; }
 .upcoming-choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+@media (width <= 520px) {
+  .upcoming-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding-block: 4px;
+  }
+  .upcoming-actions {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .upcoming-role {
+    height: 40px;
+    max-width: 100%;
+  }
+}
+
+@media (height <= 500px) {
+  .mtg-sheet {
+    min-height: 0;
+    max-height: calc(100dvh - 12px);
+    padding-block: 8px;
+  }
+
+  .mtg-form {
+    gap: 6px;
+  }
+
+  .mtg-form-body {
+    gap: 6px;
+  }
+
+  .mtg-notice {
+    padding: 4px 10px;
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+
+  .mtg-role-btn {
+    padding: 5px 10px;
+  }
+
+  .mtg-role-style {
+    display: none;
+  }
+
+  .mtg-cred-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .mtg-field {
+    gap: 3px;
+  }
+
+  .mtg-field input {
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+
+  .mtg-join-hint {
+    display: none;
+  }
+
+  .mtg-note {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .mtg-form-actions .vc-ended-btn {
+    min-height: 36px;
+    padding-block: 6px;
+  }
+}

@@ -2,17 +2,28 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useT } from '../lib/i18n'
 import { useMeetingEntry } from './entry'
 import { joinMeetingAction, minimizeMeetingSheet, prepareMeetingBrowser, useMeetingStore } from './store'
-import { isHttpsLink } from './types'
+import { isHttpsLink, type MeetingRoleId } from './types'
 import { meetingCodeMessage } from './copy'
+
+const ROLE_STORAGE_KEY = 'agm.meeting.role'
+
+function loadSavedRole(): MeetingRoleId {
+  try {
+    return window.localStorage.getItem(ROLE_STORAGE_KEY) === 'b' ? 'b' : 'a'
+  } catch {
+    return 'a'
+  }
+}
 
 export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: string }) {
   const t = useT()
-  const name = useMeetingEntry((s) => s.name)
+  const roles = useMeetingEntry((s) => s.roles)
   const retryDraft = useMeetingStore((s) => s.retryDraft)
   const busy = useMeetingStore((s) => s.busy)
   const localError = useMeetingStore((s) => s.localError)
 
   const initialDraft = retryDraft?.botId === botId ? retryDraft : null
+  const [roleId, setRoleId] = useState<MeetingRoleId>(loadSavedRole)
   const [link, setLink] = useState(() => initialDraft?.link ?? '')
   const [password, setPassword] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
@@ -20,6 +31,16 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const focusPasswordOnMount = useRef(Boolean(initialDraft))
 
   const joining = useRef(false)
+  const activeRole = roles.find((r) => r.id === roleId) ?? roles[0]
+  const name = activeRole.name
+
+  const pickRole = (id: MeetingRoleId) => {
+    setRoleId(id)
+    try {
+      window.localStorage.setItem(ROLE_STORAGE_KEY, id)
+    } catch {
+    }
+  }
 
   useEffect(() => {
     prepareMeetingBrowser(botId, true)
@@ -63,6 +84,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
     const ok = await joinMeetingAction(botId, {
       link: trimmed,
       password,
+      role: roleId,
     })
     if (ok) {
       setPassword('')
@@ -85,38 +107,61 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       </div>
 
       <div className="mtg-form-body">
-        <label className="mtg-field">
-          <span className="mtg-label">{t('會議連結')}</span>
-          <input
-            type="url"
-            name="meeting-link"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="https://…"
-            value={link}
-            onChange={(e) => {
-              setLink(e.target.value)
-              if (formError) setFormError(null)
-            }}
-            required
-          />
-        </label>
+        <div className="mtg-field" role="group" aria-label={t('用哪個角色')}>
+          <span className="mtg-label">{t('用哪個角色')}</span>
+          <div className="mtg-role-picker">
+            {roles.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className={r.id === roleId ? 'mtg-role-btn active' : 'mtg-role-btn'}
+                data-k={`meeting-role-${r.id}`}
+                aria-pressed={r.id === roleId}
+                onClick={() => pickRole(r.id)}
+              >
+                <span className="mtg-role-name">{r.name}</span>
+                <span className="mtg-role-style">{r.style || t('原本的聲音')}</span>
+              </button>
+            ))}
+          </div>
+        </div>
 
-        <label className="mtg-field">
-          <span className="mtg-label">{t('會議密碼（不會儲存）')}</span>
-          <input
-            ref={pwRef}
-            type="password"
-            name="meeting-password"
-            autoComplete="off"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value)
-              if (formError) setFormError(null)
-            }}
-            required
-          />
-        </label>
+        <div className="mtg-cred-row">
+          <label className="mtg-field">
+            <span className="mtg-label">{t('會議連結')}</span>
+            <input
+              type="url"
+              name="meeting-link"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://…"
+              value={link}
+              onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
+              onChange={(e) => {
+                setLink(e.target.value)
+                if (formError) setFormError(null)
+              }}
+              required
+            />
+          </label>
+
+          <label className="mtg-field">
+            <span className="mtg-label">{t('會議密碼（不會儲存）')}</span>
+            <input
+              ref={pwRef}
+              type="password"
+              name="meeting-password"
+              autoComplete="off"
+              value={password}
+              onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
+              onChange={(e) => {
+                setPassword(e.target.value)
+                if (formError) setFormError(null)
+              }}
+              required
+            />
+          </label>
+        </div>
 
         {formError || localError ? (
           <div className="mtg-inline-error" role="alert">

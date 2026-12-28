@@ -27,7 +27,7 @@ const (
 	loud     = 200
 	calm     = voicecall.SampleRate / 20
 	shortest = voicecall.SampleRate
-	longest  = 10 * voicecall.SampleRate
+	longest  = 25 * voicecall.SampleRate
 	makeWait = 20 * time.Second
 	firstTry = 30 * time.Second
 	lastTry  = 10 * time.Minute
@@ -59,13 +59,13 @@ type Maker struct {
 	next  time.Time
 }
 
-func (m *Maker) path(name string) string {
-	sum := sha256.Sum256([]byte(version + "\n" + introline.Sentence(name)))
+func (m *Maker) path(sentence string) string {
+	sum := sha256.Sum256([]byte(version + "\n" + sentence))
 	return filepath.Join(m.Dir, prefix+hex.EncodeToString(sum[:8])+suffix)
 }
 
-func (m *Maker) Frames(name string) [][]byte {
-	pcm, err := os.ReadFile(m.path(name))
+func (m *Maker) Frames(name, style string) [][]byte {
+	pcm, err := os.ReadFile(m.path(introline.Sentence(name, style)))
 	if err != nil || len(pcm) < 2*shortest || len(pcm) > 2*longest {
 		slog.Warn("meeting: no spoken sentence with the name yet; the call goes on without it")
 		return nil
@@ -79,15 +79,40 @@ func (m *Maker) Frames(name string) [][]byte {
 	return out
 }
 
-func (m *Maker) Prepare(ctx context.Context, name string) {
-	path := m.path(name)
-	if _, err := os.Stat(path); err == nil {
+type Target struct {
+	Name  string
+	Style string
+}
+
+func (m *Maker) Prepare(ctx context.Context, targets ...Target) {
+	if len(targets) == 0 {
 		return
 	}
+	want := make(map[string]bool, len(targets))
+	var missing []struct{ sentence, path string }
+	var key strings.Builder
+	for _, t := range targets {
+		sentence := introline.Sentence(t.Name, t.Style)
+		path := m.path(sentence)
+		key.WriteString(sentence)
+		key.WriteByte(0)
+		if want[path] {
+			continue
+		}
+		want[path] = true
+		if _, err := os.Stat(path); err != nil {
+			missing = append(missing, struct{ sentence, path string }{sentence, path})
+		}
+	}
+	if len(missing) == 0 {
+		m.prune(want)
+		return
+	}
+	sig := key.String()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.tried != name {
-		m.tried, m.wait, m.next = name, firstTry, time.Time{}
+	if m.tried != sig {
+		m.tried, m.wait, m.next = sig, firstTry, time.Time{}
 	}
 	if m.busy || time.Now().Before(m.next) {
 		return
@@ -100,18 +125,38 @@ func (m *Maker) Prepare(ctx context.Context, name string) {
 			m.busy, m.next, m.wait = false, time.Now().Add(m.wait), min(lastTry, 2*m.wait)
 			m.mu.Unlock()
 		}()
-		ctx, cancel := context.WithTimeout(ctx, makeWait)
-		defer cancel()
-		if err := m.create(ctx, name, path); err != nil && !errors.Is(err, ErrNoMac) {
-			slog.Warn("meeting: the spoken sentence with the name could not be made", "error", err)
+		allOK := true
+		for _, item := range missing {
+			sub, cancel := context.WithTimeout(ctx, makeWait)
+			err := m.create(sub, item.sentence, item.path)
+			cancel()
+			if err != nil {
+				allOK = false
+				if !errors.Is(err, ErrNoMac) {
+					slog.Warn("meeting: the spoken sentence with the name could not be made", "error", err)
+				}
+				break
+			}
+		}
+		if allOK {
+			m.prune(want)
 		}
 	}()
 }
 
 var ErrNoMac = errors.New("no Mac is connected")
 
-func (m *Maker) create(ctx context.Context, name, path string) error {
-	out, err := m.Say(ctx, Script, []byte(introline.Sentence(name)))
+func (m *Maker) prune(keep map[string]bool) {
+	old, _ := filepath.Glob(filepath.Join(m.Dir, prefix+"*"))
+	for _, p := range old {
+		if !keep[p] {
+			_ = os.Remove(p)
+		}
+	}
+}
+
+func (m *Maker) create(ctx context.Context, sentence, path string) error {
+	out, err := m.Say(ctx, Script, []byte(sentence))
 	if err != nil {
 		return err
 	}
@@ -131,12 +176,6 @@ func (m *Maker) create(ctx context.Context, name, path string) error {
 	}
 	if err := os.Rename(path+".new", path); err != nil {
 		return err
-	}
-	old, _ := filepath.Glob(filepath.Join(m.Dir, prefix+"*"))
-	for _, p := range old {
-		if p != path {
-			_ = os.Remove(p)
-		}
 	}
 	slog.Info("meeting: the spoken sentence with the name is ready", "ms", len(pcm)/2*1000/voicecall.SampleRate)
 	return nil

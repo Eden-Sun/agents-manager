@@ -26,7 +26,7 @@ type Audio interface {
 }
 
 type Phone interface {
-	Dial(ctx context.Context, slot *voicecall.MeetingReservation, botID, name string) (Call, error)
+	Dial(ctx context.Context, slot *voicecall.MeetingReservation, botID, name, style string) (Call, error)
 }
 
 type Call interface {

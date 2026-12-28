@@ -41,7 +41,7 @@ func (c *Call) followScreen(ctx context.Context, heard *heardTalk) {
 }
 
 func (c *Call) isIntroLocked(text string) bool {
-	return c.meeting != nil && time.Now().Before(c.introUntil) && introline.Is(c.meeting.Name, text)
+	return c.meeting != nil && time.Now().Before(c.introUntil) && introline.Is(c.meeting.Name, c.meeting.Style, text)
 }
 
 type talkRow struct {

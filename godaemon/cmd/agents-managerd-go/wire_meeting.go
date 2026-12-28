@@ -76,7 +76,7 @@ func (m *meetings) open(ctx context.Context) {
 
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
-		Name: m.name, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
+		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
 		Entry: m.entry, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
@@ -92,8 +92,11 @@ func (m *meetings) prepareName(ctx context.Context) {
 	if err != nil || cfg.Meeting.Project == "" {
 		return
 	}
-	name, _ := m.name()
-	m.say.Prepare(ctx, name)
+	targets := make([]intro.Target, 0, len(cfg.Meeting.Roles))
+	for _, r := range cfg.Meeting.Roles {
+		targets = append(targets, intro.Target{Name: r.Name, Style: r.Style})
+	}
+	m.say.Prepare(ctx, targets...)
 }
 
 func (m *meetings) speak(ctx context.Context, script string, text []byte) (string, error) {
@@ -121,6 +124,33 @@ func (m *meetings) name() (string, []string) {
 		return config.MeetingNameDefault, nil
 	}
 	return cfg.Meeting.Name, cfg.Meeting.NameSounds
+}
+
+func (m *meetings) style() string {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return config.MeetingStyleDefault
+	}
+	if r, ok := cfg.Meeting.Role(config.MeetingRoleA); ok {
+		return r.Style
+	}
+	return config.MeetingStyleDefault
+}
+
+func (m *meetings) role(id string) (string, string, []string, bool) {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		cfg = config.DefaultConfig()
+	}
+	r, ok := cfg.Meeting.Role(id)
+	if !ok {
+		return "", "", nil, false
+	}
+	var sounds []string
+	if id == config.MeetingRoleA {
+		sounds = cfg.Meeting.NameSounds
+	}
+	return r.Name, r.Style, sounds, true
 }
 
 func (m *meetings) entry(ctx context.Context, bot string) bool {
@@ -194,6 +224,21 @@ func logMeetingEnd(step string, err error) {
 
 func (j loggedJoiner) Join(ctx context.Context, id, link, password string) error {
 	err := j.Joiner.Join(ctx, id, link, password)
+	if err != nil {
+		logMeetingEnd("join", err)
+	}
+	return err
+}
+
+func (j loggedJoiner) JoinAs(ctx context.Context, id, name, link, password string) error {
+	var err error
+	if nj, ok := j.Joiner.(interface {
+		JoinAs(context.Context, string, string, string, string) error
+	}); ok {
+		err = nj.JoinAs(ctx, id, name, link, password)
+	} else {
+		err = j.Joiner.Join(ctx, id, link, password)
+	}
 	if err != nil {
 		logMeetingEnd("join", err)
 	}

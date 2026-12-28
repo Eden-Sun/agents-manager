@@ -40,7 +40,7 @@ func TestUpcomingApproval(t *testing.T) {
 			}
 		}
 		syncList(300, false)
-		if _, err := s.start(t.Context(), "bot", testLink, marker, "m"); err != errNotDue {
+		if _, err := s.start(t.Context(), "bot", testLink, marker, "m", ""); err != errNotDue {
 			t.Fatal(err)
 		}
 		toggleApproval(t, s)
@@ -79,7 +79,7 @@ func TestUpcomingApproval(t *testing.T) {
 			t.Fatal("duplicate push")
 		}
 		slot, _ := s.cfg.Calls.ReserveMeeting()
-		if _, err := s.start(t.Context(), "bot", testLink, marker, "m"); err != ErrBusy {
+		if _, err := s.start(t.Context(), "bot", testLink, marker, "m", ""); err != ErrBusy {
 			t.Fatal(err)
 		}
 		syncList(20, true)
@@ -93,7 +93,7 @@ func TestUpcomingApproval(t *testing.T) {
 				return true
 			}
 		}
-		if _, err := s.start(t.Context(), "bot", testLink, marker, "m"); err != nil {
+		if _, err := s.start(t.Context(), "bot", testLink, marker, "m", ""); err != nil {
 			t.Fatal(err)
 		}
 		advance(time.Second)
@@ -126,7 +126,7 @@ func TestUpcomingTurnTimeoutAndCancel(t *testing.T) {
 				t.Fatal(err)
 			}
 			toggleApproval(t, s)
-			if _, err := s.start(t.Context(), "bot", testLink, marker, "m"); err != nil {
+			if _, err := s.start(t.Context(), "bot", testLink, marker, "m", ""); err != nil {
 				t.Fatal(err)
 			}
 			advance(time.Second)
@@ -164,8 +164,11 @@ func TestUpcomingPrincipals(t *testing.T) {
 		{"GET", "bot", "bot", "/upcoming", "", 403},
 		{"GET", "user", "bot", "/upcoming", "", 200},
 		{"PUT", "bot", "bot", "/upcoming/m", `{"auto":true}`, 403},
+		{"PUT", "bot", "bot", "/upcoming/m", `{"auto":true,"role":"b"}`, 403},
 		{"PUT", "bot", "bot", "/upcoming", `{"meetings":[{"link":"x"}]}`, 400},
 		{"POST", "bot", "bot", "", "{}", 403},
+		{"POST", "bot", "bot", "", `{"link":"` + testLink + `","password":"` + marker + `","upcoming_id":"m","role":"b"}`, 403},
+		{"POST", "user", "bot", "", `{"link":"` + testLink + `","password":"` + marker + `","role":"c"}`, 400},
 	} {
 		req := httptest.NewRequest(c.method, "/api/bots/"+c.bot+"/meeting"+c.path, strings.NewReader(c.body))
 		if c.who == "user" {
@@ -180,4 +183,53 @@ func TestUpcomingPrincipals(t *testing.T) {
 			t.Errorf("%+v: %d %s", c, w.Code, w.Body)
 		}
 	}
+}
+
+func TestUpcomingRolePersistsAndDrivesAutoJoin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := setup(t)
+		s.cfg.Role = func(id string) (string, string, []string, bool) {
+			if id == "b" {
+				return "若姬", "請用柔和的女聲，用台灣的說法", nil, true
+			}
+			if id == "a" {
+				return "弱雞", "請用台灣的說法", nil, true
+			}
+			return "", "", nil, false
+		}
+		guest := true
+		v := appointment{ID: "m", Title: "standup", Start: time.Now(), End: time.Now().Add(time.Hour), Guest: &guest}
+		if _, err := s.replaceUpcoming("bot", []appointment{v}); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("PUT", "/", strings.NewReader(`{"auto":true,"role":"b"}`))
+		req.SetPathValue("meeting", "m")
+		if _, err := s.upcoming(req, httptest.NewRecorder(), "bot"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		s, err = New(t.Context(), s.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.replaceUpcoming("bot", []appointment{v}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.start(t.Context(), "bot", testLink, marker, "m", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Name != "若姬" {
+			t.Fatalf("auto-join used %q, want 若姬", got.Name)
+		}
+		advance(5 * time.Second)
+		if f.dialled != "bot 若姬" {
+			t.Fatalf("dialled %q", f.dialled)
+		}
+		s.Leave()
+		synctest.Wait()
+	})
 }
