@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { act, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import type { FakeRequest } from '../testing/domHarness'
 import { sharedMock, virtualMockTime } from '../testing/sharedMock'
-import { resetStoreForTest, useStore } from '../store/store'
-import { toRun } from '../api/normalize'
+import { dispatchFrameForTest, resetStoreForTest, useStore } from '../store/store'
+import { toMessage, toRun } from '../api/normalize'
 import { ChatPanel } from './ChatPanel'
 
 virtualMockTime()
@@ -88,6 +88,66 @@ test('不能插進去的 claude（版本 2.1.280 或未知）：有附件時 補
     await unmountAll()
     resetStoreForTest()
   }
+})
+
+test('補充訊息的附件畫在泡泡裡：同一回合第二則使用者訊息帶圖，圖示與檔名都在', { timeout: 30_000 }, async () => {
+  seed('2.1.281', true)
+  const base = { conversation_id: 'c1', turn_id: 'ts', bot_id: 'bs', role: 'user', source: 'web', incomplete: false }
+  const rawPrompt = { ...base, id: 'm-prompt', content: '看這張圖', created_at: '2026-12-28T10:00:00Z' }
+  const rawSupp = {
+    ...base,
+    id: 'm-supp',
+    content: '補充說明',
+    sent_via: 'supplement',
+    created_at: '2026-12-28T10:01:00Z',
+    attachments_json: JSON.stringify([{ id: 'att1', name: 'shot.png', mime: 'image/png', size: 123, path: '/tmp/shot.png' }]),
+  }
+  mockApi({
+    request: async (method, path) =>
+      method === 'GET' && path.includes('/messages')
+        ? { bot_id: 'bs', conversation_id: 'c1', messages: [rawPrompt, rawSupp], turns: [], has_more: false }
+        : {},
+    upload: (path, file, opts) => sharedMock.upload(path, file, opts),
+  })
+  const msgs = [toMessage(rawPrompt), toMessage(rawSupp)]
+  assert.equal(msgs[1]?.attachments.length, 1, 'normalize 帶進補充的附件')
+  await act(async () => useStore.setState({ messages: { bs: msgs.filter((m) => m !== null) }, loadedBots: { bs: true } } as never))
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await until(() => document.querySelector('.msg-attachment')?.getAttribute('title')?.startsWith('shot.png') === true, '補充泡泡顯示附件')
+  assert.ok(document.body.textContent?.includes('補充說明'))
+})
+
+test('即時幀：無附件的補充泡泡收到同 id 帶附件幀要補上附件，再收相同幀不重複', { timeout: 30_000 }, async () => {
+  seed('2.1.281', true)
+  const base = { conversation_id: 'c1', turn_id: 'ts', bot_id: 'bs', role: 'user', source: 'web', incomplete: false }
+  const rawPrompt = { ...base, id: 'm-prompt', content: '看這張圖', created_at: '2026-12-28T10:00:00Z' }
+  const rawSuppBare = { ...base, id: 'm-supp', content: '補充說明', sent_via: 'supplement', created_at: '2026-12-28T10:01:00Z', attachments_json: null }
+  const rawSuppFull = {
+    ...rawSuppBare,
+    attachments_json: JSON.stringify([{ id: 'att1', name: 'shot.png', mime: 'image/png', size: 123, path: '/tmp/shot.png' }]),
+  }
+  mockApi({
+    request: async (method, path) =>
+      method === 'GET' && path.includes('/messages')
+        ? { bot_id: 'bs', conversation_id: 'c1', messages: [rawPrompt, rawSuppBare], turns: [], has_more: false }
+        : {},
+    upload: (path, file, opts) => sharedMock.upload(path, file, opts),
+  })
+  const msgs = [toMessage(rawPrompt), toMessage(rawSuppBare)]
+  await act(async () => useStore.setState({ messages: { bs: msgs.filter((m) => m !== null) }, loadedBots: { bs: true } } as never))
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  await until(() => document.body.textContent?.includes('補充說明') === true, '無附件的補充泡泡先出現')
+  assert.equal(document.querySelectorAll('.msg-attachment').length, 0, '起初沒有附件')
+
+  await act(async () => dispatchFrameForTest({ type: 'message_added', data: { bot_id: 'bs', message: rawSuppFull } }))
+  await until(() => document.querySelector('.msg-attachment')?.getAttribute('title')?.startsWith('shot.png') === true, '同 id 帶附件幀補上附件')
+  const article = document.querySelector('[data-msg-id="m-supp"]')
+  assert.ok(article)
+
+  await act(async () => dispatchFrameForTest({ type: 'message_added', data: { bot_id: 'bs', message: rawSuppFull } }))
+  await until(() => document.querySelectorAll('[data-msg-id="m-supp"]').length === 1, '仍只有一則')
+  assert.equal(document.querySelector('[data-msg-id="m-supp"]') === article, true, '相同幀不重複渲染')
+  assert.equal(document.querySelectorAll('.msg-attachment').length, 1, '附件不重複')
 })
 
 test('不能插進去的 claude 只送文字：補充照舊走 /text，record:true、enter:true', { timeout: 30_000 }, async () => {

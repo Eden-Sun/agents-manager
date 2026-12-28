@@ -243,6 +243,7 @@ func (b Builder) StateJSON(ctx context.Context) (map[string]any, error) {
 			"role_policy":         rolePolicy,
 			"deputy":              deputy,
 			"specialist_dispatch": p.SpecialistDispatch != 0,
+			"work_mode":           p.WorkMode != 0,
 			"github":              src.GitHub(ctx, p.ID),
 			"bots":                bl,
 		})

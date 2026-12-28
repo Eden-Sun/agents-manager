@@ -68,12 +68,13 @@ type session struct {
 	botID string
 	ended chan struct{}
 
-	mu      sync.Mutex
-	rec     Record
-	until   time.Time
-	unsaved bool
-	gone    bool
-	intros  []span
+	mu       sync.Mutex
+	rec      Record
+	until    time.Time
+	unsaved  bool
+	gone     bool
+	intros   []span
+	speakers *SpeakerTimeline
 }
 
 func (r *Recorder) Started(ctx context.Context, botID, runID, callID string, at time.Time) {
@@ -105,6 +106,10 @@ func (r *Recorder) Ended(callID string, at time.Time) {
 	s.mu.Lock()
 	end := stamp(at)
 	s.rec.EndedAt, s.until, s.unsaved = &end, at, true
+	if s.speakers != nil {
+		s.speakers.CloseAll(at)
+		s.rec.markSpeakers(s.speakers)
+	}
 	s.mu.Unlock()
 	s.save(context.Background())
 	close(s.ended)
@@ -121,6 +126,50 @@ func (r *Recorder) Introduced(callID, name, style string, from, to time.Time) {
 	defer s.mu.Unlock()
 	s.intros = append(s.intros, span{name, style, from, to})
 	s.unsaved = s.rec.markIntros(s.intros) || s.unsaved
+}
+
+func (r *Recorder) SpeakerStart(callID, name string, at time.Time) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.speakers == nil {
+		s.speakers = &SpeakerTimeline{}
+	}
+	s.speakers.Start(name, at)
+}
+
+func (r *Recorder) SpeakerStop(callID, name string, at time.Time) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.speakers == nil {
+		s.speakers = &SpeakerTimeline{}
+	}
+	s.speakers.Stop(name, at)
+}
+
+func (r *Recorder) SpeakerReset(callID string, at time.Time) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.speakers != nil {
+		s.speakers.Reset(at)
+	}
 }
 
 func (r *Recorder) forget(callID string) {
@@ -152,7 +201,7 @@ func (r *Recorder) Recover(ctx context.Context) error {
 	}
 	for _, x := range open {
 		s := &session{r: r, id: x.id, botID: x.bot, ended: make(chan struct{}), until: r.Now()}
-		if err := serdejson.UnmarshalString(x.content, &s.rec); err != nil {
+		if err := serdejson.UnmarshalStringWithOptions(x.content, &s.rec, serdejson.UnmarshalOptions{DefaultMissingFields: true}); err != nil {
 			slog.Warn("voice call: the block of an earlier call is unreadable", "message", x.id)
 			continue
 		}
@@ -241,7 +290,9 @@ func (s *session) read(ctx context.Context, cur *Cursor) (*db.Run, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	added := s.rec.add(lines, s.until, got.Skew)
-	if s.rec.markIntros(s.intros) || added {
+	introsChanged := s.rec.markIntros(s.intros)
+	speakersChanged := s.rec.markSpeakers(s.speakers)
+	if introsChanged || speakersChanged || added {
 		s.unsaved = true
 		if s.rec.Interrupted {
 			s.rec.endCut()

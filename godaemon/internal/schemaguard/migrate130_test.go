@@ -31,6 +31,9 @@ func TestMigrate130OnlyAddsTheQuotaSamples(t *testing.T) {
 	if err != nil || again.Backup != "" || again.From != 130 || again.To != 130 {
 		t.Fatalf("second run must be a no-op: %+v %v", again, err)
 	}
+	if _, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations); err != nil {
+		t.Fatal(err)
+	}
 	if err := Check(context.Background(), db); err != nil {
 		t.Fatal(err)
 	}

@@ -44,12 +44,7 @@ export interface MeetingCaption {
   text: string
   at: string
   unheard?: boolean
-}
-
-export interface JoinMeetingInput {
-  link: string
-  password: string
-  role?: MeetingRoleId
+  speaker?: string
 }
 
 const VALID_STATES = new Set<MeetingState>(['joining', 'in_meeting', 'leaving', 'ended', 'failed'])
@@ -125,8 +120,9 @@ export function normalizeCaption(raw: unknown): MeetingCaption | null {
   const text = typeof raw.text === 'string' ? raw.text : ''
   const at = typeof raw.at === 'string' ? raw.at : new Date().toISOString()
   const unheard = raw.unheard === true
+  const speaker = who === 'user' && typeof raw.speaker === 'string' && raw.speaker.trim() ? raw.speaker.trim() : undefined
   if (seq === null || who === null || !text) return null
-  return unheard ? { seq, who, text, at, unheard: true } : { seq, who, text, at }
+  return { seq, who, text, at, ...(unheard ? { unheard: true } : {}), ...(speaker ? { speaker } : {}) }
 }
 
 export function isMeetingLive(state: MeetingState | null | undefined): boolean {
@@ -140,15 +136,4 @@ export function isMeetingPreparing(meeting: Meeting | null | undefined): boolean
 export function meetingHadJoined(meeting: Meeting | null | undefined, captionCount = 0, joinedInSession = false): boolean {
   if (!meeting) return false
   return Boolean(joinedInSession || meeting.joined_at || meeting.alone_until || captionCount > 0)
-}
-
-export function isHttpsLink(raw: string): boolean {
-  const trimmed = raw.trim()
-  if (!trimmed) return false
-  try {
-    const u = new URL(trimmed)
-    return u.protocol === 'https:' && Boolean(u.hostname)
-  } catch {
-    return false
-  }
 }

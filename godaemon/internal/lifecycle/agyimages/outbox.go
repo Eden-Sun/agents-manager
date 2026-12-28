@@ -55,6 +55,7 @@ func OutboxEntries(ctx context.Context, q db.CoreConn, botID string, now int64) 
 			"name":           outbox.AgyOutboxPrefix + sha + "." + ExtOfMime(mime),
 			"size":           size,
 			"modified":       modified,
+			"landed":         modified,
 			"expires_at":     expires,
 			"remaining_secs": remaining,
 			"source":         "agy",

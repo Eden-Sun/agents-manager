@@ -201,6 +201,9 @@ func wireAIText(c *core) error {
 	if err := aitext.Configure(aitext.Runtime{Translate: translate, Voice: transcriber, Calls: calls, OriginOK: c.socketOriginOK}); err != nil {
 		return err
 	}
+	if err := c.wirePickAPI(cfg, api); err != nil {
+		return err
+	}
 	if err := c.wireAIAPI(cfg, api, keys); err != nil {
 		return err
 	}

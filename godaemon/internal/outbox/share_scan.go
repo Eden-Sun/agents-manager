@@ -18,8 +18,8 @@ type ShareEntry struct {
 	Name     string
 	Size     uint64
 	Modified int64
+	Landed   int64
 	Version  string
-	landed   int64
 }
 
 func ScanChecked(dir *os.File) ([]ShareEntry, bool) {
@@ -34,7 +34,7 @@ func ScanChecked(dir *os.File) ([]ShareEntry, bool) {
 		if withheldName(asciiLower(e.Name)) || !e.IsFile || !utf8.ValidString(e.Name) {
 			return true
 		}
-		version, withheld, ok := shareHead(dir, e.Name)
+		ident, withheld, ok := headIdentity(dir, e.Name)
 		if !ok {
 			failed = true
 			return false
@@ -47,17 +47,15 @@ func ScanChecked(dir *os.File) ([]ShareEntry, bool) {
 		if c := e.Changed.Unix(); c > landed {
 			landed = c
 		}
-		files = append(files, ShareEntry{Name: e.Name, Size: uint64(e.Size), Modified: modified, Version: version, landed: landed})
+		files = append(files, ShareEntry{Name: e.Name, Size: uint64(e.Size), Modified: modified, Landed: landed, Version: ident.version})
 		return true
 	})
 	if err != nil || failed {
 		return nil, false
 	}
 	sort.Slice(files, func(i, j int) bool {
-		if files[i].landed != files[j].landed {
-			return files[i].landed > files[j].landed
-		}
-		return files[i].Name < files[j].Name
+		a, b := files[i], files[j]
+		return ListOrderLess(a.Landed, a.Modified, b.Landed, b.Modified, a.Name, b.Name)
 	})
 	if len(files) > MaxEntries {
 		files = files[:MaxEntries]
@@ -65,24 +63,33 @@ func ScanChecked(dir *os.File) ([]ShareEntry, bool) {
 	return files, true
 }
 
-func shareHead(dir *os.File, name string) (string, bool, bool) {
+type fileIdentity struct {
+	version   string
+	versionNs int64
+}
+
+func headIdentity(dir *os.File, name string) (fileIdentity, bool, bool) {
 	f, err := fsbound.OpenEntry(dir, name)
 	if err != nil {
-		return "", false, false
+		return fileIdentity{}, false, false
 	}
 	defer f.Close()
 	head := make([]byte, 64)
 	n, err := f.Read(head)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return "", false, false
+		return fileIdentity{}, false, false
 	}
 	var st unix.Stat_t
 	if err := unix.Fstat(fsbound.FdOf(f), &st); err != nil {
-		return "", false, false
+		return fileIdentity{}, false, false
 	}
-	version := fmt.Sprintf("%x-%x-%x-%x", uint64(st.Ino), uint64(st.Size),
-		st.Mtim.Sec*1_000_000_000+st.Mtim.Nsec, st.Ctim.Sec*1_000_000_000+st.Ctim.Nsec)
-	return version, contentIsWithheld(head[:n]), true
+	mtimeNs := st.Mtim.Sec*1_000_000_000 + st.Mtim.Nsec
+	ctimeNs := st.Ctim.Sec*1_000_000_000 + st.Ctim.Nsec
+	ident := fileIdentity{
+		version:   fmt.Sprintf("%x-%x-%x-%x", uint64(st.Ino), uint64(st.Size), mtimeNs, ctimeNs),
+		versionNs: max(mtimeNs, ctimeNs),
+	}
+	return ident, contentIsWithheld(head[:n]), true
 }
 
 func OpenShareDir(dataDir, botID string) (*os.File, bool, error) {

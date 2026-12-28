@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AUTO_COMPACT_LIMIT_TOKENS, autoCompactLimit, COMPACT_HINT_TOKENS, compactHintOf, type CompactHintInput, tokenAmountLabel, usedTokensOf } from './compactHint'
+import { AUTO_COMPACT_LIMIT_TOKENS, autoCompactLimit, COMPACT_HINT_TOKENS, compactHintOf, compactHintThreshold, type CompactHintInput, tokenAmountLabel, usedTokensOf } from './compactHint'
 
 const on: CompactHintInput = {
   primary: true,
@@ -13,18 +13,33 @@ const on: CompactHintInput = {
   dismissed: false,
 }
 
-test('the hint appears at 300k tokens for an idle primary bot of each supported kind', () => {
+test('claude hint waits for the ready summary: 400k limit at 331k no hint, 332k hint', () => {
   assert.equal(COMPACT_HINT_TOKENS, 300_000)
   assert.equal(AUTO_COMPACT_LIMIT_TOKENS, 400_000)
-  assert.deepEqual(compactHintOf(on), { usedTokens: 300_000, limitTokens: 400_000, limitKind: 'auto' })
+  assert.equal(compactHintThreshold('claude', 400_000), 332_000)
+  assert.equal(compactHintOf({ ...on, usedTokens: 331_999 }), null)
+  assert.deepEqual(compactHintOf({ ...on, usedTokens: 332_000 }), { usedTokens: 332_000, limitTokens: 400_000, limitKind: 'auto' })
+})
+
+test('claude threshold scales with the auto-compact limit (500k limit)', () => {
+  assert.equal(compactHintThreshold('claude', 500_000), 420_283)
+  assert.equal(compactHintOf({ ...on, usedTokens: 420_282, derivedLimitTokens: 500_000 }), null)
+  assert.deepEqual(compactHintOf({ ...on, usedTokens: 420_283, derivedLimitTokens: 500_000 }), { usedTokens: 420_283, limitTokens: 500_000, limitKind: 'auto' })
+})
+
+test('codex and agy keep the flat 300k threshold', () => {
+  assert.equal(compactHintThreshold('codex', 1_000_000), 300_000)
+  assert.equal(compactHintThreshold('agy', 400_000), 300_000)
   assert.deepEqual(compactHintOf({ ...on, kind: 'agy' }), { usedTokens: 300_000, limitTokens: 400_000, limitKind: 'auto' })
   assert.deepEqual(compactHintOf({ ...on, kind: 'codex', windowTokens: 1_000_000 }), { usedTokens: 300_000, limitTokens: 1_000_000, limitKind: 'window' })
-  assert.equal(compactHintOf({ ...on, usedTokens: 299_999 }), null)
+  assert.equal(compactHintOf({ ...on, kind: 'agy', usedTokens: 299_999 }), null)
+  assert.equal(compactHintOf({ ...on, kind: 'codex', windowTokens: 1_000_000, usedTokens: 299_999 }), null)
 })
 
 test('claude uses the statusLine-derived auto-compact point when there is one, and 400K otherwise', () => {
-  assert.deepEqual(compactHintOf({ ...on, derivedLimitTokens: 512_000 }), { usedTokens: 300_000, limitTokens: 512_000, limitKind: 'auto' })
-  assert.deepEqual(compactHintOf({ ...on, derivedLimitTokens: null }), { usedTokens: 300_000, limitTokens: 400_000, limitKind: 'auto' })
+  assert.deepEqual(compactHintOf({ ...on, usedTokens: 430_877, derivedLimitTokens: 512_000 }), { usedTokens: 430_877, limitTokens: 512_000, limitKind: 'auto' })
+  assert.equal(compactHintOf({ ...on, usedTokens: 430_876, derivedLimitTokens: 512_000 }), null)
+  assert.deepEqual(compactHintOf({ ...on, usedTokens: 332_000, derivedLimitTokens: null }), { usedTokens: 332_000, limitTokens: 400_000, limitKind: 'auto' })
   assert.deepEqual(compactHintOf({ ...on, kind: 'agy', derivedLimitTokens: 512_000 }), { usedTokens: 300_000, limitTokens: 400_000, limitKind: 'auto' })
 })
 
@@ -41,7 +56,7 @@ test('the hint stays hidden for non-primary, unsupported kinds, working, compact
   assert.equal(compactHintOf({ ...on, compacting: true }), null)
   assert.equal(compactHintOf({ ...on, dismissed: true }), null)
   assert.equal(compactHintOf({ ...on, usedTokens: null }), null)
-  assert.equal(compactHintOf({ ...on, agentStatus: 'blocked' })?.usedTokens, 300_000)
+  assert.equal(compactHintOf({ ...on, usedTokens: 332_000, agentStatus: 'blocked' })?.usedTokens, 332_000)
 })
 
 test('the derived auto-compact limit is total_input_tokens over used_percentage, only on versions where that percentage uses it', () => {

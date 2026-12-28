@@ -1,4 +1,4 @@
-import { apiColdWarning, cacheView, coldWarning } from '../lib/composerCost'
+import { apiColdWarning, apiRewriteUsd, cacheView, coldWarning } from '../lib/composerCost'
 import { resumeCacheWarning } from '../lib/resumeCache'
 import { useStore } from '../store/store'
 import { useCacheInput } from './useCacheInput'
@@ -9,5 +9,6 @@ export function useCostHint(botId: string) {
   const view = cacheView(input)
   const resumed = resumeCacheWarning(input.resumeCache, input.working)
   const text = resumed ?? (input.kind === 'openai-api' ? null : input.kind === 'claude-api' ? apiColdWarning(view, input.model, input.ttlSecs, fast, input.apiLastTokens) : coldWarning(view))
-  return { input, view, resumed, text }
+  const billed = input.kind === 'claude-api' && view?.state === 'cold' && view.rewriteTokens !== null ? apiRewriteUsd(view.rewriteTokens, input.model, input.ttlSecs, fast) : null
+  return { input, view: billed === null ? view : { ...view!, coldUsd: billed, billed: true }, resumed, text }
 }

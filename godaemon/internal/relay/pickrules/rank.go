@@ -1,0 +1,296 @@
+package pickrules
+
+import (
+	"cmp"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+)
+
+const (
+	ClassFirst   = "first"
+	ClassNormal  = "normal"
+	ClassSparing = "sparing"
+
+	DropNever        = "never"
+	DropModelDenied  = "model_denied"
+	DropUnderReserve = "under_reserve"
+	DropSmallOnly    = "small_tasks_only"
+	DropFiveHour     = "five_hour_exhausted"
+	DropLimitHit     = "limit_hit"
+
+	ExcludedDisabled    = "disabled"
+	ExcludedQuota       = "quota_blocked"
+	ExcludedNotAllowed  = "not_allowed"
+	ExcludedNotEligible = "not_eligible"
+
+	SizeHard = "hard"
+
+	minScoreHours = 0.5
+)
+
+type Reading struct {
+	Known        bool
+	LeftPct      float64
+	HoursToReset *float64
+	Blocked      string
+}
+
+type Input struct {
+	ID       string
+	Name     string
+	Key      string
+	Pool     string
+	Model    string
+	State    string
+	Tie      int
+	Reading  Reading
+	Excluded string
+}
+
+type Eval struct {
+	ID        string   `json:"bot_id"`
+	Name      string   `json:"name,omitempty"`
+	Key       string   `json:"key"`
+	Pool      string   `json:"pool"`
+	Model     string   `json:"model,omitempty"`
+	State     string   `json:"state,omitempty"`
+	Class     string   `json:"class,omitempty"`
+	LeftPct   *float64 `json:"left_pct,omitempty"`
+	Hours     *float64 `json:"hours_to_reset,omitempty"`
+	Score     *float64 `json:"score,omitempty"`
+	NearReset bool     `json:"near_reset,omitempty"`
+	Drop      string   `json:"drop,omitempty"`
+
+	preferred bool
+	tie       int
+}
+
+func PoolFor(kind, model string) string {
+	if kind == "agy" && model != "" && qm.IsClaudeGPTModel(model) {
+		return config.PoolClaudeGPT
+	}
+	return config.PoolMain
+}
+
+func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now time.Time) Reading {
+	if q == nil {
+		return Reading{}
+	}
+	var m *string
+	if model != "" {
+		m = &model
+	}
+	view := qm.PoolView(kind, m, q)
+	var blocked string
+	switch {
+	case q.LimitHit != nil && !qm.LimitHitExpired(q.LimitHit, now) && qm.LimitHitBlocksModel(q.LimitHit, m):
+		blocked = DropLimitHit
+	case !noFiveHour && view.Exhausted(qm.FiveHour, now):
+		blocked = DropFiveHour
+	}
+	out := Reading{Blocked: blocked}
+	if qm.ReadingIsStale(q, stale, now) {
+		return out
+	}
+	windows := []*qm.Window{view.SevenDay}
+	lower := strings.ToLower(model)
+	if kind == "claude" && strings.Contains(lower, "fable") {
+		windows = append(windows, view.Fable)
+	}
+	if strings.Contains(lower, "argon") {
+		windows = append(windows, view.ArgonWeekly)
+	}
+	if view.SevenDay == nil && !noFiveHour {
+		windows = append(windows, view.FiveHour)
+	}
+	var tight *qm.Window
+	for _, w := range windows {
+		if w == nil {
+			continue
+		}
+		if w.ResetPassed(now) {
+			return out
+		}
+		if tight == nil || w.UsedPct > tight.UsedPct {
+			tight = w
+		}
+	}
+	if tight == nil || math.IsNaN(tight.UsedPct) {
+		return out
+	}
+	out.Known, out.LeftPct = true, min(max(100-tight.UsedPct, 0), 100)
+	if tight.ResetsAt != nil {
+		if at, ok := qm.ParseUTC(*tight.ResetsAt); ok {
+			h := max(at.Sub(now).Hours(), 0)
+			out.HoursToReset = &h
+		}
+	}
+	return out
+}
+
+func ruleFor(rules []config.ExecutorRuleCfg, key, pool, model string) config.ExecutorRuleFields {
+	best, rank := config.ExecutorRuleFields{}, 0
+	for _, r := range rules {
+		if r.Key != key || r.Validate() != nil {
+			continue
+		}
+		n := 0
+		switch {
+		case r.Pool == pool && r.Model != "":
+			if !sameModel(model, r.Model) {
+				continue
+			}
+			n = 3
+		case model != "" && r.Pool == config.PoolColdPre+model:
+			n = 2
+		case r.Pool == pool:
+			n = 1
+		}
+		if n > rank {
+			best, rank = r.Fields, n
+		}
+	}
+	return best
+}
+
+func sameModel(model, want string) bool {
+	if model == "" || want == "" {
+		return false
+	}
+	if strings.EqualFold(model, want) {
+		return true
+	}
+	if family, ok := qm.ModelFamily(model); ok && strings.EqualFold(family, want) {
+		return true
+	}
+	return slices.Contains(strings.Split(strings.ToLower(model), "-"), strings.ToLower(want))
+}
+
+func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string) []Eval {
+	out := make([]Eval, len(inputs))
+	fields := make([]config.ExecutorRuleFields, len(inputs))
+	for i, in := range inputs {
+		f := ruleFor(rules, in.Key, in.Pool, in.Model)
+		fields[i] = f
+		e := Eval{ID: in.ID, Name: in.Name, Key: in.Key, Pool: in.Pool, Model: in.Model, State: in.State, Drop: in.Excluded, tie: in.Tie}
+		r := in.Reading
+		if r.Known {
+			left := r.LeftPct
+			e.LeftPct = &left
+			if r.HoursToReset != nil {
+				hours := *r.HoursToReset
+				score := left / max(hours, minScoreHours)
+				e.Hours, e.Score = &hours, &score
+			}
+		}
+		denied := slices.ContainsFunc(f.DenyModels, func(m string) bool { return sameModel(in.Model, m) })
+		switch {
+		case r.Blocked != "" && (e.Drop == "" || e.Drop == ExcludedQuota || e.Drop == ExcludedNotEligible):
+			e.Drop = r.Blocked
+		case e.Drop != "":
+		case f.Use == config.RuleUseNever:
+			e.Drop = DropNever
+		case denied:
+			e.Drop = DropModelDenied
+		case size == SizeHard && f.SmallTasksOnly:
+			e.Drop = DropSmallOnly
+		case r.Known && f.ReservePct > 0 && r.LeftPct <= float64(f.ReservePct):
+			e.Drop = DropUnderReserve
+		}
+		e.Class = ClassNormal
+		switch {
+		case f.Use == config.RuleUseSparing:
+			e.Class = ClassSparing
+		case f.Use == config.RuleUseFirst && r.Known:
+			e.Class = ClassFirst
+		}
+		e.preferred = sameModel(in.Model, f.PreferModel)
+		out[i] = e
+	}
+	for i := range out {
+		n, r := fields[i].NearReset, inputs[i].Reading
+		if n == nil || out[i].Drop != "" || !r.Known || r.HoursToReset == nil ||
+			*r.HoursToReset > float64(n.Hours) || r.LeftPct < float64(n.MinLeftPct) {
+			continue
+		}
+		sibling := slices.ContainsFunc(out, func(o Eval) bool {
+			return o.Drop == "" && o.Key == out[i].Key && o.Pool == out[i].Pool && sameModel(o.Model, n.Model)
+		})
+		if !sibling || sameModel(out[i].Model, n.Model) {
+			out[i].Class, out[i].NearReset = ClassFirst, true
+		}
+	}
+	slices.SortStableFunc(out, compareEval)
+	return out
+}
+
+func classOrder(c string) int {
+	switch c {
+	case ClassFirst:
+		return 0
+	case ClassSparing:
+		return 2
+	}
+	return 1
+}
+
+func stateOrder(s string) int {
+	switch s {
+	case StateStopped:
+		return 1
+	case StateBusy:
+		return 2
+	}
+	return 0
+}
+
+func boolOrder(first bool) int {
+	if first {
+		return 0
+	}
+	return 1
+}
+
+func deref(f *float64) float64 {
+	if f == nil {
+		return 0
+	}
+	return *f
+}
+
+func compareEval(a, b Eval) int {
+	return cmp.Or(
+		cmp.Compare(boolOrder(a.Drop == ""), boolOrder(b.Drop == "")),
+		cmp.Compare(classOrder(a.Class), classOrder(b.Class)),
+		cmp.Compare(stateOrder(a.State), stateOrder(b.State)),
+		cmp.Compare(boolOrder(a.Score != nil), boolOrder(b.Score != nil)),
+		cmp.Compare(deref(b.Score), deref(a.Score)),
+		cmp.Compare(boolOrder(a.preferred), boolOrder(b.preferred)),
+		cmp.Compare(a.tie, b.tie),
+		cmp.Compare(a.ID, b.ID),
+	)
+}
+
+func IdleAlternative(ranked []Eval) (Eval, bool) {
+	best, ok := Choice(ranked)
+	if !ok || best.State != StateBusy {
+		return Eval{}, false
+	}
+	i := slices.IndexFunc(ranked, func(e Eval) bool { return e.Drop == "" && e.State == StateIdle })
+	if i < 0 {
+		return Eval{}, false
+	}
+	return ranked[i], true
+}
+
+func Choice(ranked []Eval) (Eval, bool) {
+	if len(ranked) == 0 || ranked[0].Drop != "" {
+		return Eval{}, false
+	}
+	return ranked[0], true
+}

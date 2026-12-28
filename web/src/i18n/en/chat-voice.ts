@@ -119,4 +119,5 @@ export default {
   'Claude 正在做事，這段時間說的話會晚一點才出現。': 'Claude is working, so what is said now shows up a little later.',
   '另有 {n} 張': '{n} more',
   '通話中收到的圖片': 'Image received during call',
+  '{name}（與會者）': '{name} (participant)',
 } satisfies Dict

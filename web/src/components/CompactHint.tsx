@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as api from '../api'
 import { ApiError } from '../api/types'
-import { compactHintOf, COMPACT_HINT_TOKENS, readCompactHintDismissed, tokenAmountLabel, usedTokensOf, writeCompactHintDismissed } from '../lib/compactHint'
+import { compactHintOf, compactHintThreshold, compactLimitOf, readCompactHintDismissed, tokenAmountLabel, usedTokensOf, writeCompactHintDismissed } from '../lib/compactHint'
 import { compactRefusal } from '../lib/compactRefusal'
 import { useLang, useT } from '../lib/i18n'
 import { useStore } from '../store/store'
@@ -21,12 +21,17 @@ export function CompactHint({ botId }: { botId: string }) {
   const usedTokens = usedTokensOf(run?.prompt_cache, run?.status)
   const compacting = Boolean(run?.compacting_since)
 
+  const threshold = compactHintThreshold(
+    bot?.kind ?? null,
+    compactLimitOf(bot?.kind ?? '', run?.prompt_cache?.context_size ?? null, run?.status?.context_limit_tokens ?? null).limitTokens,
+  )
+
   useEffect(() => {
-    if (dismissed && usedTokens !== null && usedTokens < COMPACT_HINT_TOKENS) {
+    if (dismissed && usedTokens !== null && usedTokens < threshold) {
       writeCompactHintDismissed(botId, false)
       setDismissed(false)
     }
-  }, [botId, dismissed, usedTokens])
+  }, [botId, dismissed, threshold, usedTokens])
 
   useEffect(() => {
     if (compacting) setSentAt(null)

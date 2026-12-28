@@ -448,7 +448,15 @@ func resolveAutoTarget(ctx context.Context, rt *Runtime, sender, selector string
 	if target.Track != nil {
 		cluster += ":" + *target.Track
 	}
-	if m := expertcluster.PickBestMember(members, target.Track); m != nil {
+	out, err := chooseAutoMember(ctx, rt, sender, cluster, members, target.Track)
+	if err == nil {
+		recordAutoPick(ctx, rt, sender, from.ProjectID, "bot:auto:"+selector, out, members, target.Track)
+	}
+	return out, err
+}
+
+func chooseAutoMember(ctx context.Context, rt *Runtime, sender, cluster string, members []expertcluster.Member, track *string) (map[string]any, error) {
+	if m := expertcluster.PickBestMember(members, track); m != nil {
 		return clusterReply(ctx, rt, sender, m.ID, cluster, true)
 	}
 	chosen := ""

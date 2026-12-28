@@ -29,10 +29,11 @@ const (
 )
 
 type Line struct {
-	ID   string `json:"id"`
-	At   string `json:"at"`
-	Who  string `json:"who"`
-	Text string `json:"text"`
+	ID      string `json:"id"`
+	At      string `json:"at"`
+	Who     string `json:"who"`
+	Text    string `json:"text"`
+	Speaker string `json:"speaker,omitempty"`
 }
 
 type Record struct {
@@ -160,9 +161,38 @@ func (r *Record) markIntros(intros []span) (changed bool) {
 			if !ok || l.Who == WhoClaude || at.Before(i.from.Add(-edge)) || at.After(i.to.Add(introline.Late)) || !introline.Is(i.name, i.style, l.Text) {
 				continue
 			}
-			changed = changed || l.Who != WhoAGM
+			changed = changed || l.Who != WhoAGM || l.Speaker != ""
 			r.Lines[n].Who = WhoAGM
+			r.Lines[n].Speaker = ""
 		}
+	}
+	return changed
+}
+
+func (r *Record) markSpeakers(tl *SpeakerTimeline) (changed bool) {
+	if tl == nil || tl.Len() == 0 {
+		return false
+	}
+	var prevUserAt time.Time
+	for n, l := range r.Lines {
+		if l.Who != WhoUser {
+			if l.Speaker != "" {
+				r.Lines[n].Speaker = ""
+				changed = true
+			}
+			continue
+		}
+		at, ok := parseTime(l.At)
+		if !ok {
+			continue
+		}
+		if l.Speaker == "" {
+			if who := tl.AttributeAt(at, prevUserAt); who != "" {
+				r.Lines[n].Speaker = who
+				changed = true
+			}
+		}
+		prevUserAt = at
 	}
 	return changed
 }

@@ -291,7 +291,7 @@ func TestARemoteCodexRunLearnsWhatAColdStartCosts(t *testing.T) {
 			at.Add(time.Duration(i)*time.Minute).Format(time.RFC3339), total, 10+7*i, reset) + "\n"
 	}
 	c.refreshCodexCacheNow(t.Context(), run, "pane")
-	if pct, ok := c.lcTurn.ledger.ColdFiveHourPct(run.ID); !ok || pct != 7 {
+	if pct, _, ok := c.lcTurn.ledger.ColdCost(run.ID); !ok || pct != 7 {
 		t.Fatal(pct, ok)
 	}
 	var rows int
@@ -301,7 +301,7 @@ func TestARemoteCodexRunLearnsWhatAColdStartCosts(t *testing.T) {
 	other := "gpt-6.3-sol"
 	run.RuntimeModel = &other
 	c.refreshColdCost(t.Context(), c.run.pollers.codex, ports.HostFence{HostID: "test-host"}, run)
-	if pct, ok := c.lcTurn.ledger.ColdFiveHourPct(run.ID); ok {
+	if pct, _, ok := c.lcTurn.ledger.ColdCost(run.ID); ok {
 		t.Fatal("a model without samples shows a number", pct)
 	}
 }

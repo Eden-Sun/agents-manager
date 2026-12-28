@@ -1,3 +1,4 @@
+import { pollGateOpen } from '../hooks/usePollWhileVisible'
 import { turboPatch } from '../lib/turbo'
 import { activeWorkersTick } from '../lib/activeWorkersTick'
 import { receiveCodexReset } from './codexReset'
@@ -1016,7 +1017,7 @@ export const useStore = create<StoreState>((set, get) => {
     void get().loadMem()
     void get().loadUserTimeZone()
     void draftSync.load().catch(() => {})
-    if (!quotaSweep) quotaSweep = setInterval(() => void get().loadQuota(), QUOTA_SWEEP_MS)
+    startQuotaSweep(() => void get().loadQuota())
   },
 
   refreshState: singleFlight(async () => {
@@ -2921,6 +2922,25 @@ let openedOnce = false
 let seenSeq = 0
 let quotaSweep: ReturnType<typeof setInterval> | null = null
 const QUOTA_SWEEP_MS = 5 * 60_000
+let quotaSweepTick: (() => void) | null = null
+function startQuotaSweep(load: () => void) {
+  if (quotaSweep) return
+  quotaSweepTick = () => {
+    if (pollGateOpen(true)) load()
+  }
+  quotaSweep = setInterval(quotaSweepTick, QUOTA_SWEEP_MS)
+  document.addEventListener('visibilitychange', quotaSweepTick)
+  window.addEventListener('online', quotaSweepTick)
+}
+function stopQuotaSweep() {
+  if (quotaSweep) clearInterval(quotaSweep)
+  quotaSweep = null
+  if (quotaSweepTick) {
+    document.removeEventListener('visibilitychange', quotaSweepTick)
+    window.removeEventListener('online', quotaSweepTick)
+    quotaSweepTick = null
+  }
+}
 let quotaEpoch = 0
 const quotaDirty = new Map<string, number>()
 const modelsReq = new Map<string, number>()
@@ -2986,8 +3006,7 @@ export function resetStoreForTest(): void {
   goneBotIds.clear()
   disconnect?.()
   disconnect = null
-  if (quotaSweep) clearInterval(quotaSweep)
-  quotaSweep = null
+  stopQuotaSweep()
   openedOnce = false
   identityPrefsEpoch = 0
   seenSeq = 0
@@ -3365,7 +3384,7 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
         const patch: Partial<StoreState> = {}
         const more: Record<string, boolean> = {}
         const sameShown = (a: Message, b: Message) =>
-          a.content === b.content && a.source === b.source && a.incomplete === b.incomplete && a.relay_from === b.relay_from && a.created_at === b.created_at && a.turn_id === b.turn_id
+          a.content === b.content && a.source === b.source && a.incomplete === b.incomplete && a.relay_from === b.relay_from && a.created_at === b.created_at && a.turn_id === b.turn_id && JSON.stringify(a.attachments) === JSON.stringify(b.attachments)
         const grown = upsertSorted(s.messages[botId] ?? [], msg, byTime, sameShown)
         if (grown) {
           const cut = capList(grown, capFor(s.messageCapFloors, botId))
@@ -3802,17 +3821,14 @@ if (import.meta.hot) {
     if (boundSet && boundGet) {
       connectSocket(boundSet, boundGet)
     }
-    if (!quotaSweep) quotaSweep = setInterval(() => void useStore.getState().loadQuota(), QUOTA_SWEEP_MS)
+    startQuotaSweep(() => void useStore.getState().loadQuota())
   }
 
   import.meta.hot.dispose((data: Record<string, unknown>) => {
     data.storeState = useStore.getState()
     disconnect?.()
     disconnect = null
-    if (quotaSweep) {
-      clearInterval(quotaSweep)
-      quotaSweep = null
-    }
+    stopQuotaSweep()
     draftSync.dispose()
   })
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 	"log/slog"
 	"os"
 
@@ -20,11 +21,13 @@ type apiWiring struct {
 	relay     apiRelayWiring
 	suggest   apiSuggestWiring
 	recheck   apiRecheckWiring
+	picks     *pickrules.Recorder
 }
 
 func wireAPI(c *core) error {
 	c.api = apiWiring{hookInbox: hookinbox.Inbox{DB: c.store, Clock: c.rt.Clock}, state: c.api.state}
 	wireAPIRelay(c)
+	c.api.picks = c.pickRecorder()
 	if err := wireAPISuggest(c); err != nil {
 		return err
 	}
@@ -47,7 +50,7 @@ func wireAPI(c *core) error {
 		Agents: apiAgents{c: c}, Recheck: apiRechecks{c}, Suggest: apiSuggestions{c}, APISessions: apiSessions{c},
 		PendingLocal: c.pending.local, PendingRemote: c.pending.remote, CodexAsync: c.pending.codexAsync, Jev: c.pending.jev,
 		AnswerNotes: apiAnswerNotes{c}, OnCall: c.onCall,
-		Policy: c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
+		Policy: c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Picks: c.api.picks, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
 		Followups: c.api.relay.deps, Relay: c.api.relay.deps, Statuslines: c.lcTurn.ledger, Patching: apiPatching{c},
 		APIUsage: apicore.APIUsagePorts{Config: apiUsageConfig{c}, Stuck: c.apibot.sweeper},
 	}

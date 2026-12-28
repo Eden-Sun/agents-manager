@@ -20,6 +20,7 @@ import (
 	resetMiscWrites "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscwrites"
 	resetPanes "github.com/Eden-Sun/agents-manager/godaemon/internal/api/panes"
 	resetPeers "github.com/Eden-Sun/agents-manager/godaemon/internal/api/peers"
+	resetPickAPI "github.com/Eden-Sun/agents-manager/godaemon/internal/api/pickapi"
 	resetPreview "github.com/Eden-Sun/agents-manager/godaemon/internal/api/preview"
 	resetProjGit "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projgit"
 	resetQuota "github.com/Eden-Sun/agents-manager/godaemon/internal/api/quotaapi"
@@ -50,6 +51,7 @@ func releaseRouteRuntimes() {
 	resetMiscWrites.Reset()
 	resetPanes.Reset()
 	resetPeers.Reset()
+	resetPickAPI.Reset()
 	resetPreview.Reset(resetPreview.Current())
 	resetProjGit.Reset()
 	resetQuota.Reset()

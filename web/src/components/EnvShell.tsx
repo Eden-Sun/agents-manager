@@ -21,6 +21,7 @@ import { UpdateCheckPanel } from './UpdateCheckPanel'
 import { IdentitiesPanel } from './IdentitiesPanel'
 import { JudgePanel } from './JudgePanel'
 import { ClaudeApiPanel } from './ClaudeApiPanel'
+import { PickRulesPanel } from './PickRulesPanel'
 import { VoiceAndTranslatePanel } from './VoiceAndTranslatePanel'
 import { OpenAiApiPanel } from './OpenAiApiPanel'
 import { GeminiApiSettings } from './GeminiApiSettings'
@@ -233,6 +234,17 @@ export function EnvShell() {
           {activeTab === 'identities' && <TurboModeSettings />}
           {activeTab === 'identities' && <DangerousRmSettings />}
           <IdentitiesPanel />
+        </section>
+
+        <section
+          role="tabpanel"
+          id="env-panel-pick"
+          aria-labelledby="env-tab-pick"
+          className="env-tabpanel"
+          hidden={activeTab !== 'pick'}
+        >
+          <h2 className="page-title">{t('挑人規則')}</h2>
+          {activeTab === 'pick' && <PickRulesPanel />}
         </section>
 
         <section

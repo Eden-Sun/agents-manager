@@ -6,6 +6,8 @@ import {
   isPlayableAudio,
   isPreviewableImage,
   isPreviewableVideo,
+  outboxFileVersion,
+  outboxLandedLabel,
   remainingLabel,
   remainingNow,
   splitOutboxName,
@@ -13,6 +15,7 @@ import {
 } from '../lib/outboxList'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
 import { MAX_SHARE_BYTES, openOutboxAudioWindow, openOutboxTicket, openOutboxVideoWindow, outboxShareStatus, prefetchableOutboxShare, prepareOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
+import { useUserTimeZone } from '../lib/userTime'
 import { useStore } from '../store/store'
 import type { Picture } from './ImageViewer'
 import { ImageViewerDeferred } from './deferred'
@@ -47,6 +50,7 @@ export function PhoneOutboxTray({ short = false }: { short?: boolean }) {
 
 function PhoneOutboxTrayInner({ short }: { short: boolean }) {
   const t = useT()
+  useUserTimeZone()
   const { botId, botName, files, fetchedAt, now, loadedFor, busy, openPreview, remove } = useOutboxFiles()
   const notify = useStore((s) => s.notify)
   const [open, setOpen] = useState(readOpen)
@@ -279,6 +283,7 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
           <ul className="phone-outbox-list" role="list">
             {others.map((f) => {
               const left = remainingNow(f, fetchedAt, now)
+              const at = outboxLandedLabel(f, now)
               const { dir: folder, base } = splitOutboxName(f.name)
               const isBusy = busy?.key === f.key
               return (
@@ -306,6 +311,7 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
                         {f.ownerName ? t(' · 來自 {name}', { name: f.ownerName }) : ''}
                         {isBusy && busy?.mode !== 'delete' ? t(' · 開啟中…') : ''}
                       </span>
+                      {at ? <time className="outbox-meta-time">{at}</time> : null}
                       {left === null ? null : <span className="outbox-meta-ttl">{remainingLabel(left)}</span>}
                     </span>
                   </button>
@@ -411,7 +417,7 @@ function OutboxShareButton({ botId, file, disabled }: { botId: string; file: Out
 
 function OutboxThumb({ botId, file, full = false }: { botId: string; file: OutboxRow; full?: boolean }) {
   const t = useT()
-  const key = `${botId}/${file.key}/${file.modified}`
+  const key = `${botId}/${file.key}/${outboxFileVersion(file)}`
   const [src, setSrc] = useState<{ key: string; url: string | null }>({ key: '', url: null })
   const holder = useRef<HTMLSpanElement>(null)
   const [visible, setVisible] = useState(full || typeof IntersectionObserver === 'undefined')
