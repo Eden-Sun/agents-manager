@@ -262,7 +262,7 @@ test('手機：小 popup 只留 context、快取、Git 與 Issues，焦點在面
     assert.equal(panel.querySelector('.mobile-context-reading')?.textContent, '67k / 400k · 17%')
     assert.equal(panel.querySelector('progress')?.getAttribute('value'), '16.75')
     assert.match(panel.querySelector('.mobile-context-cache')?.textContent ?? '', /熱.*分/)
-    assert.equal(panel.querySelectorAll('.compact-btn:not(.keep-warm-skip-btn)').length, 1)
+    assert.equal(panel.querySelectorAll('.compact-btn:not(.keep-warm-skip-btn)').length, 0)
     assert.doesNotMatch(panel.textContent ?? '', /long-account@example.com|剩餘|\$1.23|Opus/)
     assert.equal(panel.querySelector('.issues-pop'), null)
     assert.equal(document.activeElement, panel, '不把焦點給 Issues')
