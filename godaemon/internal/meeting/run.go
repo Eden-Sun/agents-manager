@@ -472,9 +472,6 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 		both.Wait()
 	}
 	slot.Release()
-	if told && s.cfg.Tell != nil {
-		s.tellEnd(id, r.view.BotID)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer close(r.done)
@@ -489,6 +486,9 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 		r.view.State = Failed
 	}
 	s.publish(r)
+	if told && s.notices != nil {
+		s.notices.end(id, r.view.BotID)
+	}
 	time.AfterFunc(captionsKept, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()

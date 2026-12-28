@@ -4,205 +4,378 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
-type outbox struct {
-	mu   sync.Mutex
-	sent []string
-	err  error
+type inbox struct {
+	mu      sync.Mutex
+	turns   map[string]NoticeState
+	got     []string
+	queued  []string
+	busy    bool
+	stopped bool
+	deleted bool
+	taken   bool
+	slow    time.Duration
 }
 
-func (o *outbox) tell(_ context.Context, bot, text, crid string) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	kind, _, _ := strings.Cut(crid, ":")
-	o.sent = append(o.sent, bot+" "+kind+" "+text)
-	return o.err
+func (b *inbox) Send(ctx context.Context, bot, text, id string) error {
+	b.mu.Lock()
+	slow := b.slow
+	b.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(slow):
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch {
+	case b.stopped:
+		return errors.New("bot has no active run")
+	case b.busy && (b.taken || len(b.queued) > 0):
+		return errors.New("queue_slot_taken")
+	case b.busy:
+		b.turns[id] = NoticeWaiting
+		b.queued = append(b.queued, text)
+		return nil
+	}
+	b.turns[id] = NoticeArrived
+	b.got = append(b.got, text)
+	return nil
 }
 
-func (o *outbox) list() []string {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return slices.Clone(o.sent)
+func (b *inbox) State(_ context.Context, _, id string) (NoticeState, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.turns[id], nil
 }
 
-func noticed(t *testing.T) (*Service, *fake, *outbox) {
+func (b *inbox) Withdraw(_ context.Context, _, id string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.turns[id] != NoticeWaiting {
+		return errors.New("not waiting")
+	}
+	b.turns[id], b.queued = NoticeLost, nil
+	return nil
+}
+
+func (b *inbox) Gone(context.Context, string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.deleted
+}
+
+func (b *inbox) set(edit func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	edit()
+}
+
+func (b *inbox) idle() {
+	b.set(func() {
+		for id, st := range b.turns {
+			if st == NoticeWaiting {
+				b.turns[id] = NoticeArrived
+			}
+		}
+		b.got = append(b.got, b.queued...)
+		b.busy, b.taken, b.queued = false, false, nil
+	})
+}
+
+func (b *inbox) read() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []string
+	for _, text := range b.got {
+		switch {
+		case text == endNotice:
+			out = append(out, "end")
+		case strings.HasPrefix(text, "[Meeting notice"):
+			out = append(out, "start")
+		}
+	}
+	return out
+}
+
+func noticed(t *testing.T, edit func(*inbox)) (*Service, *fake, *inbox) {
 	t.Helper()
 	s, f := setup(t)
-	o := &outbox{}
-	s.cfg.Tell = o.tell
-	return s, f, o
+	b := &inbox{turns: map[string]NoticeState{}}
+	if edit != nil {
+		edit(b)
+	}
+	s.cfg.Notices = b
+	s.notices = newCourier(b, s.noticePath())
+	t.Cleanup(s.notices.stop)
+	s.cfg.Working = func(context.Context, string) bool { b.mu.Lock(); defer b.mu.Unlock(); return b.busy }
+	return s, f, b
 }
 
-func wantStart(name string) string {
-	return "bot meeting-rules-start " + fmt.Sprintf(startNotice, name)
+func want(t *testing.T, b *inbox, notices ...string) {
+	t.Helper()
+	synctest.Wait()
+	if got := b.read(); !slices.Equal(got, notices) {
+		t.Errorf("the bot got %q, want %q", got, notices)
+	}
 }
 
-const wantEnd = "bot meeting-rules-end " + endNotice
-
-func TestStartNoticeGoesOnceBeforeTheDialWithTheRoleName(t *testing.T) {
+func TestTheStartNoticeArrivesBeforeTheDialWithTheRoleName(t *testing.T) {
 	for _, role := range []struct{ id, name string }{{"a", defaultName}, {"b", defaultNameB}} {
 		synctest.Test(t, func(t *testing.T) {
-			s, f, o := noticed(t)
-			told := false
-			s.cfg.Tell = func(ctx context.Context, bot, text, crid string) error {
-				if !told {
-					told = true
-					if f.dialled != "" {
-						t.Error("the call was dialled before the notice")
-					}
-				}
-				return o.tell(ctx, bot, text, crid)
-			}
+			s, f, b := noticed(t, nil)
 			if _, err := s.start(t.Context(), "bot", testLink, marker, "", role.id); err != nil {
 				t.Fatal(err)
 			}
-			synctest.Wait()
-			if got := o.list(); !slices.Equal(got, []string{wantStart(role.name)}) || f.dialled != "bot "+role.name {
-				t.Fatal(got, f.dialled)
+			advance(time.Second)
+			want(t, b, "start")
+			if b.got[0] != fmt.Sprintf(startNotice, role.name) || f.dialled != "bot "+role.name {
+				t.Error(b.got, f.dialled)
 			}
 			s.Leave()
-			synctest.Wait()
+			advance(time.Minute)
+			want(t, b, "start", "end")
 		})
 	}
 }
 
-func TestTheDialWaitsForTheNoticeTurn(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s, f, o := noticed(t)
-		var mu sync.Mutex
-		answering := false
-		s.cfg.Working = func(context.Context, string) bool { mu.Lock(); defer mu.Unlock(); return answering }
-		s.cfg.Tell = func(ctx context.Context, bot, text, crid string) error {
-			mu.Lock()
-			answering = true
-			mu.Unlock()
-			return o.tell(ctx, bot, text, crid)
-		}
-		if _, err := s.Start(t.Context(), "bot", testLink, marker); err != nil {
-			t.Fatal(err)
-		}
-		advance(3 * time.Second)
-		if f.dialled != "" {
-			t.Fatal("dialled during the notice turn")
-		}
-		mu.Lock()
-		answering = false
-		mu.Unlock()
-		advance(time.Second)
-		if f.dialled == "" {
-			t.Fatal("not dialled")
-		}
-		s.Leave()
-		synctest.Wait()
-	})
+type watched struct {
+	*inbox
+	seen func(text string)
 }
 
-func TestAnUndeliveredNoticeDoesNotBlockTheJoin(t *testing.T) {
+func (w watched) Send(ctx context.Context, bot, text, id string) error {
+	w.seen(text)
+	return w.inbox.Send(ctx, bot, text, id)
+}
+
+func TestTheEndNoticeGoesAfterTheMeetingHasEnded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s, _, o := noticed(t)
-		o.err = errors.New("no pane")
+		s, _, b := noticed(t, nil)
+		var at []string
+		s.notices.to = watched{b, func(text string) {
+			if text == endNotice {
+				at = append(at, s.Current().State)
+			}
+		}}
 		start(t, s)
+		advance(time.Second)
 		s.Leave()
-		synctest.Wait()
-		if s.Current().State != Ended {
-			t.Fatal(s.Current())
+		advance(time.Minute)
+		if !slices.Equal(at, []string{Ended}) {
+			t.Error(at)
 		}
 	})
 }
 
-func TestEveryEndingSendsTheEndNoticeOnce(t *testing.T) {
-	for name, end := range map[string]func(*Service, *fake){
-		"left by user": func(s *Service, _ *fake) { s.Leave(); s.Leave() },
-		"page ended":   func(_ *Service, f *fake) { f.done <- coded{"alone"}; f.call.done <- errors.New("too") },
-		"call lost":    func(_ *Service, f *fake) { f.call.done <- errors.New("lost") },
-		"time over":    func(*Service, *fake) { advance(longest) },
-		"shutdown":     func(s *Service, _ *fake) { _ = s.Shutdown(context.Background()) },
+func TestTheDialWaitsAtMostFiveSecondsForTheNotice(t *testing.T) {
+	for name, edit := range map[string]func(*inbox){
+		"a slow delivery": func(b *inbox) { b.slow = time.Hour },
+		"a stopped bot":   func(b *inbox) { b.stopped = true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				s, f, o := noticed(t)
-				start(t, s)
-				end(s, f)
-				synctest.Wait()
-				if got := o.list(); !slices.Equal(got, []string{wantStart(defaultName), wantEnd}) {
-					t.Fatal(got)
+				s, f, _ := noticed(t, edit)
+				dialled := make(chan time.Time, 1)
+				s.cfg.Phone = timed{f, dialled}
+				began := time.Now()
+				if _, err := s.Start(t.Context(), "bot", testLink, marker); err != nil {
+					t.Fatal(err)
 				}
-				if _, err := os.Stat(s.noticePath()); !errors.Is(err, os.ErrNotExist) {
-					t.Fatal("still owed", err)
+				if waited := (<-dialled).Sub(began); waited != noticeWait {
+					t.Error("dialled after", waited)
 				}
+				advance(time.Second)
+				s.Leave()
+				advance(time.Minute)
 			})
 		})
 	}
+}
+
+type timed struct {
+	Phone
+	at chan time.Time
+}
+
+func (p timed) Dial(ctx context.Context, slot *voicecall.MeetingReservation, bot, name, style string) (Call, error) {
+	p.at <- time.Now()
+	return p.Phone.Dial(ctx, slot, bot, name, style)
+}
+
+func TestABusyBotIsDialledAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s, f, o := noticed(t)
-		f.joinErr = errors.New("refused")
-		f.joining = time.Second
+		s, f, b := noticed(t, func(b *inbox) { b.busy = true })
+		start(t, s)
+		if f.dialled == "" {
+			t.Error("not dialled")
+		}
+		s.Leave()
+		advance(time.Hour)
+		want(t, b)
+		if len(b.queued) != 0 {
+			t.Error("the start notice stayed queued after the meeting")
+		}
+	})
+}
+
+func TestLeavingDuringTheNoticeDoesNotWaitForIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f, _ := noticed(t, func(b *inbox) { b.slow = time.Hour })
 		if _, err := s.Start(t.Context(), "bot", testLink, marker); err != nil {
 			t.Fatal(err)
 		}
-		advance(2 * time.Second)
-		if got := o.list(); !slices.Equal(got, []string{wantStart(defaultName), wantEnd}) {
-			t.Fatal(got)
+		synctest.Wait()
+		s.Leave()
+		synctest.Wait()
+		if s.Current().State != Ended || f.dialled != "" {
+			t.Error(s.Current(), f.dialled)
 		}
+		advance(time.Hour)
+	})
+}
+
+func TestTheStartNoticeWaitsForATakenSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, b := noticed(t, func(b *inbox) { b.busy, b.taken = true, true })
+		start(t, s)
+		advance(time.Minute)
+		want(t, b)
+		b.set(func() { b.taken = false })
+		advance(time.Minute)
+		b.idle()
+		want(t, b, "start")
+		s.Leave()
+		advance(time.Minute)
+		want(t, b, "start", "end")
+	})
+}
+
+func TestAnOwedEndNoticeIsRetriedUntilDelivered(t *testing.T) {
+	for name, block := range map[string]func(*inbox){
+		"a taken slot":  func(b *inbox) { b.busy, b.taken = true, true },
+		"a stopped bot": func(b *inbox) { b.stopped = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, _, b := noticed(t, nil)
+				start(t, s)
+				advance(time.Second)
+				b.set(func() { block(b) })
+				s.Leave()
+				advance(6 * time.Hour)
+				want(t, b, "start")
+				b.set(func() { b.stopped, b.taken, b.busy = false, false, false })
+				advance(time.Minute)
+				want(t, b, "start", "end")
+				advance(time.Hour)
+				want(t, b, "start", "end")
+			})
+		})
+	}
+}
+
+func TestAQueuedNoticeThatIsDroppedIsSentAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, b := noticed(t, nil)
+		start(t, s)
+		advance(time.Second)
+		b.set(func() { b.busy = true })
+		s.Leave()
+		advance(time.Second)
+		b.set(func() {
+			for id, st := range b.turns {
+				if st == NoticeWaiting {
+					b.turns[id] = NoticeLost
+				}
+			}
+			b.queued, b.busy = nil, false
+		})
+		advance(time.Hour)
+		want(t, b, "start", "end")
+	})
+}
+
+func TestADeletedBotIsOwedNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, b := noticed(t, nil)
+		start(t, s)
+		advance(time.Second)
+		b.set(func() { b.stopped = true })
+		s.Leave()
+		advance(time.Minute)
+		b.set(func() { b.deleted = true })
+		advance(time.Hour)
+		if len(s.notices.owed) != 0 {
+			t.Error(s.notices.owed)
+		}
+		want(t, b, "start")
+	})
+}
+
+func TestARestartSendsTheOwedEndNotice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, b := noticed(t, nil)
+		start(t, s)
+		advance(time.Second)
+		b.set(func() { b.stopped = true })
+		if err := s.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		next, err := New(t.Context(), s.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		advance(time.Hour)
+		b.set(func() { b.stopped = false })
+		advance(time.Minute)
+		want(t, b, "start", "end")
+		next.notices.stop()
+	})
+}
+
+func TestANewMeetingWithdrawsTheEndNoticeStillQueued(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, b := noticed(t, nil)
+		start(t, s)
+		advance(time.Second)
+		b.set(func() { b.busy = true })
+		s.Leave()
+		advance(time.Second)
+		start(t, s)
+		advance(time.Second)
+		b.idle()
+		want(t, b, "start", "start")
+		s.Leave()
+		advance(time.Minute)
+		want(t, b, "start", "start", "end")
 	})
 }
 
 func TestARedialAndAnotherBotGetNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s, f, o := noticed(t)
+		s, f, b := noticed(t, nil)
 		if _, err := s.Start(t.Context(), "other", testLink, marker); err == nil {
 			t.Fatal("started")
 		}
-		synctest.Wait()
-		if got := o.list(); len(got) != 0 {
-			t.Fatal(got)
-		}
+		want(t, b)
 		start(t, s)
 		f.redials <- true
 		f.redials <- false
-		synctest.Wait()
-		if got := o.list(); len(got) != 1 {
-			t.Fatal(got)
-		}
+		advance(time.Second)
+		want(t, b, "start")
 		s.Leave()
-		synctest.Wait()
-	})
-}
-
-func TestARestartSendsTheOwedEndNoticeOnce(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		before, _, _ := noticed(t)
-		o := &outbox{err: errors.New("no run yet")}
-		cfg := before.cfg
-		cfg.Tell = o.tell
-		if err := os.WriteFile(before.noticePath(), []byte("01ARZ3NDEKTSV4RRFFQ69G5FAV\nbot"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := New(t.Context(), cfg); err != nil {
-			t.Fatal(err)
-		}
-		synctest.Wait()
-		o.mu.Lock()
-		o.err = nil
-		o.mu.Unlock()
-		advance(time.Hour)
-		if got := o.list(); !slices.Equal(got, []string{wantEnd, wantEnd}) {
-			t.Fatal(got)
-		}
-		if _, err := New(t.Context(), cfg); err != nil {
-			t.Fatal(err)
-		}
-		advance(time.Hour)
-		if got := o.list(); len(got) != 2 {
-			t.Fatal(got)
-		}
+		advance(time.Minute)
 	})
 }

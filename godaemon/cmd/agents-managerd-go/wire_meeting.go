@@ -21,6 +21,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/intro"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/joiner"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
@@ -80,19 +81,77 @@ func (m *meetings) open(ctx context.Context) {
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
 		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
-		Entry: m.entry, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Tell: m.tell,
+		Entry: m.entry, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m},
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
 }
 
-func (m *meetings) tell(ctx context.Context, bot, text, crid string) error {
-	send := m.c.lcSend.send
+type meetingNotices struct{ m *meetings }
+
+func (n meetingNotices) Send(ctx context.Context, bot, text, crid string) error {
+	send := n.m.c.lcSend.send
 	if send == nil {
 		return errors.New("the prompt path is not ready")
 	}
 	from := agentrelay.DaemonSender
 	_, err := send.Orchestrator.PromptFromAPIQueueIfBusy(ctx, bot, text, crid, nil, prompt.DaemonNoticeRelay(&from), false, nil)
 	return err
+}
+
+func (n meetingNotices) turn(ctx context.Context, bot, crid string) (id, status, delivery string, err error) {
+	err = n.m.c.store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT t.id, t.status, t.delivery FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE c.bot_id=? AND t.client_request_id=?", bot, crid)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if rows.Next() {
+			return rows.Scan(&id, &status, &delivery)
+		}
+		return rows.Err()
+	})
+	return id, status, delivery, err
+}
+
+func (n meetingNotices) State(ctx context.Context, bot, crid string) (meeting.NoticeState, error) {
+	id, status, delivery, err := n.turn(ctx, bot, crid)
+	switch {
+	case err != nil || id == "":
+		return meeting.NoticeAbsent, err
+	case status == "queued":
+		return meeting.NoticeWaiting, nil
+	case status == "failed" && (delivery == "pending" || delivery == "failed"):
+		return meeting.NoticeLost, nil
+	}
+	return meeting.NoticeArrived, nil
+}
+
+func (n meetingNotices) Withdraw(ctx context.Context, bot, crid string) error {
+	id, _, _, err := n.turn(ctx, bot, crid)
+	if err != nil || id == "" {
+		return err
+	}
+	if n.m.c.lcRun.start == nil {
+		return errors.New("the prompt path is not ready")
+	}
+	_, err = n.m.c.lcRun.start.WithdrawTurn(ctx, ports.TurnID(id))
+	return err
+}
+
+func (n meetingNotices) Gone(ctx context.Context, bot string) bool {
+	live := 0
+	err := n.m.c.store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT 1 FROM bots WHERE id=? AND deleted_at IS NULL", bot)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			live++
+		}
+		return rows.Err()
+	})
+	return err == nil && live == 0
 }
 
 func (m *meetings) eligible(ctx context.Context, id string) bool {

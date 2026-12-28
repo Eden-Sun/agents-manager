@@ -17,6 +17,8 @@ var recordID = regexp.MustCompile("^[0-7][0-9A-HJKMNP-TV-Z]{25}$")
 
 func (s *Service) path() string { return filepath.Join(s.cfg.Dir, "meeting.active") }
 
+func (s *Service) noticePath() string { return filepath.Join(s.cfg.Dir, "meeting.notice") }
+
 func New(ctx context.Context, c Config) (*Service, error) {
 	if c.Phone == nil || c.Joiner == nil || c.Calls == nil || c.Dir == "" || c.Entry == nil || c.Eligible == nil || c.Emit == nil {
 		return nil, ErrInvalid
@@ -31,7 +33,9 @@ func New(ctx context.Context, c Config) (*Service, error) {
 	if id, err := s.readRecord(); !errors.Is(err, os.ErrNotExist) {
 		s.retryCleanup(id, 0)
 	}
-	s.retryEndNotice()
+	if c.Notices != nil {
+		s.notices = newCourier(c.Notices, s.noticePath())
+	}
 	return s, nil
 }
 
