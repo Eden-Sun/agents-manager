@@ -622,8 +622,13 @@ setup
 ci "$C3" success
 mkdir -p "$AGM_DIR/daemon-update.lock"
 echo "999999 $(date +%s)" > "$AGM_DIR/daemon-update.lock/owner"
-python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); time.sleep(30)' "$AGM_DIR/daemon-update.lock.guard" & GUARD_HOLDER=$!
-sleep 0.1
+python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"w"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(30)' "$AGM_DIR/daemon-update.lock.guard" "$ROOT/guard-holder.ready" & GUARD_HOLDER=$!
+_wait=0
+while [ ! -e "$ROOT/guard-holder.ready" ] && [ "$_wait" -lt 200 ]; do
+  sleep 0.05
+  _wait=$((_wait + 1))
+done
+[ -e "$ROOT/guard-holder.ready" ] || { echo "FAIL - guard 持有人沒有在時限內拿到 OS lock"; FAIL=$((FAIL + 1)); }
 AGM_LOCK_HUNG_SECS=0 run >/dev/null
 check "未驗證但持有 OS lock 的舊 runner 會喊人" "runner_hung" "$AGM_DIR/alerts.log"
 check_eq "guard 持有人未知時不重複部署" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
