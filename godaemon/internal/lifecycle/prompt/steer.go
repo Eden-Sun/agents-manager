@@ -51,10 +51,12 @@ type SteerDeps struct {
 }
 
 type steered struct {
-	text      string
-	turnID    string
-	delivery  string
-	messageID *string
+	text        string
+	turnID      string
+	delivery    string
+	messageID   *string
+	published   bool
+	bindPending bool
 }
 
 type steerKey struct{ bot, crid string }
@@ -310,9 +312,20 @@ func (s *Steerer) finish(ctx context.Context, bot db.Bot, k steerKey, st steered
 		s.remember(k, st)
 	}
 	if err := s.d.Attach.Bind(ctx, *st.messageID, files); err != nil {
+		st.bindPending = len(files) > 0
+		if !st.published {
+			s.d.Prompts.PublishPromptMessage(ctx, bot.ID, *st.messageID)
+			st.published = true
+		}
+		s.remember(k, st)
 		return ports.PromptOut{}, steerUncommitted(st.turnID, err, steerUnboundMsg)
 	}
-	s.d.Prompts.PublishPromptMessage(ctx, bot.ID, *st.messageID)
+	if st.bindPending || !st.published {
+		s.d.Prompts.PublishPromptMessage(ctx, bot.ID, *st.messageID)
+		st.published = true
+		st.bindPending = false
+		s.remember(k, st)
+	}
 	label := steeredLabel
 	return ports.PromptOut{TurnID: st.turnID, MessageID: *st.messageID, Delivery: st.delivery, SendNow: &label}, nil
 }
