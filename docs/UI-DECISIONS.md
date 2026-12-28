@@ -2443,3 +2443,7 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 
 - 環境設定「Meta API」新增「隱藏頂部額度列的 Muse API 額度」（`[muse_api] hide_quota_chip`，預設關閉），透過 `PUT /api/muse-api/settings` 存進 `config.toml`，桌機與手機同步生效、不影響 Muse bot 與花費上限守衛運作。
 - 勾選後頂部額度列的 `.quota-api-group` 不顯示 Muse 格（含已自動停止狀態，其餘三格緊密排列不留空格）；點開額度選單的「API 餘額」仍保留 Muse 一列可供查看。
+
+## 移除手動「壓縮」按鈕（2026-12-28，使用者語音決定）
+
+- 移除所有 Bot 類型在桌機狀態列、手機 Context 面板與快取快過期提示上的手動「壓縮」按鈕（`CompactButton`），保留「不用保溫」（`KeepWarmSkipButton`）與 `CompactHint` 建議列：CLI 會自動壓縮且保溫機制會在快取到期前壓縮，提前手動壓縮反而得等約一分鐘。

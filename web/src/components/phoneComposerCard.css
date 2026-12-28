@@ -215,15 +215,6 @@
     text-overflow: ellipsis;
   }
 
-  .phone-card .composer-cost-chip .compact-btn {
-    flex: none;
-    min-height: 24px;
-    margin-right: -6px;
-    padding: 0 8px;
-    font-size: 12px;
-    white-space: nowrap;
-  }
-
   .phone-card .big-slot {
     order: 4;
     flex: none;
