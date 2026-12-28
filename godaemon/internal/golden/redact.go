@@ -94,7 +94,7 @@ func IsEpochKey(key string) bool {
 		return true
 	}
 	switch lower {
-	case "timestamp", "modified", "created", "updated", "expires_at", "resets_at":
+	case "timestamp", "modified", "landed", "created", "updated", "expires_at", "resets_at":
 		return true
 	default:
 		return false

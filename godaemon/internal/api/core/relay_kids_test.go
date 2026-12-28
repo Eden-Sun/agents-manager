@@ -13,7 +13,7 @@ import (
 
 type statuslines map[string]string
 
-func (statuslines) ColdFiveHourPct(string) (float64, bool) { return 0, false }
+func (statuslines) ColdCost(string) (float64, string, bool) { return 0, "", false }
 func (statuslines) ResumedCall(string, *string, *string) (*time.Time, bool) {
 	return nil, true
 }

@@ -3,20 +3,21 @@
 package outbox
 
 import (
-	"errors"
-	"io"
 	"os"
 	"sort"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/fsbound"
 )
 
 type scanned struct {
-	name     string
-	size     int64
-	modified int64
-	landed   int64
+	name      string
+	size      int64
+	modified  int64
+	landed    int64
+	version   string
+	versionNs int64
 }
 
 type walker struct {
@@ -39,7 +40,11 @@ func (w *walker) walk(dir *os.File, prefix string, depth int) {
 			return true
 		}
 		if e.IsFile {
-			if !utf8.ValidString(e.Name) || fileWithheld(dir, e.Name) {
+			if !utf8.ValidString(e.Name) {
+				return true
+			}
+			ident, withheld, ok := headIdentity(dir, e.Name)
+			if !ok || withheld {
 				return true
 			}
 			modified := e.Modified.Unix()
@@ -48,7 +53,7 @@ func (w *walker) walk(dir *os.File, prefix string, depth int) {
 				landed = c
 			}
 			if _, _, agy := AgyOutboxName(prefix + e.Name); !agy {
-				w.files = append(w.files, scanned{name: prefix + e.Name, size: e.Size, modified: modified, landed: landed})
+				w.files = append(w.files, scanned{name: prefix + e.Name, size: e.Size, modified: modified, landed: landed, version: ident.version, versionNs: ident.versionNs})
 			}
 		} else if e.IsDir && depth < walkMaxDepth && utf8.ValidString(e.Name) {
 			subs = append(subs, sub{name: e.Name, prefix: prefix + e.Name + "/"})
@@ -71,29 +76,13 @@ func (w *walker) walk(dir *os.File, prefix string, depth int) {
 	}
 }
 
-func fileWithheld(dir *os.File, name string) bool {
-	f, err := fsbound.OpenEntry(dir, name)
-	if err != nil {
-		return true
-	}
-	defer f.Close()
-	head := make([]byte, 64)
-	n, err := f.Read(head)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return true
-	}
-	return contentIsWithheld(head[:n])
-}
-
 func scan(dir *os.File, now int64) []map[string]any {
 	w := &walker{}
 	w.walk(dir, "", 0)
 	files := w.files
 	sort.Slice(files, func(i, j int) bool {
-		if files[i].landed != files[j].landed {
-			return files[i].landed > files[j].landed
-		}
-		return files[i].name < files[j].name
+		a, b := files[i], files[j]
+		return ListOrderLess(a.landed, a.modified, b.landed, b.modified, a.name, b.name)
 	})
 	if len(files) > MaxEntries {
 		files = files[:MaxEntries]
@@ -105,6 +94,9 @@ func scan(dir *os.File, now int64) []map[string]any {
 			"name":           f.name,
 			"size":           f.size,
 			"modified":       f.modified,
+			"landed":         f.landed,
+			"version":        f.version,
+			"version_ns":     strconv.FormatInt(f.versionNs, 10),
 			"expires_at":     expires,
 			"remaining_secs": saturating(expires - now),
 		})
