@@ -20,7 +20,6 @@ import { parseCodexModelLine, splitCodexTerminalFooter } from '../lib/codexTermi
 import { projectNoFiveHour } from '../lib/quotaNoFiveHour'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useId, useMemo } from 'react'
 import { useAgyWaiting } from '../hooks/useAgyWaiting'
-import { CompactButton } from './CompactButton'
 import { KeepWarmSkipButton } from './KeepWarmSkipButton'
 import type { ReactNode, RefObject } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -1526,7 +1525,7 @@ export function StatusLineBar({ botId, status, text }: { botId: string; status: 
       <div className="statusline-bar" title={line || undefined}>
         {}
         {line ? <span className="statusline-text mono">{trimClippedTail(line)}</span> : null}
-        {kind === 'codex' ? <StatusCache botId={botId} status={null} contextAction /> : null}
+        {kind === 'codex' ? <StatusCache botId={botId} status={null} /> : null}
       </div>
     )
   }
@@ -1551,14 +1550,12 @@ export function StatusLineBar({ botId, status, text }: { botId: string; status: 
       {ctxPct !== null ? (
         <SlItem k="context" title={ctxTitle}>
           {pct(ctxPct)}{ctxDetail ? <span className="sl-dim"> · {ctxDetail}</span> : null}
-          <CompactButton botId={botId} />
-          {}
           {phone ? null : <KeepWarmSkipButton botId={botId} />}
         </SlItem>
       ) : status?.context_unknown ? (
         <SlItem k="context" title={t('剛 resume／壓縮，等下一回合更新')}>—</SlItem>
       ) : null}
-      {status || (ctxPct === null && kind === 'codex') ? <StatusCache botId={botId} status={status} contextAction={ctxPct === null && kind === 'codex'} /> : null}
+      {status ? <StatusCache botId={botId} status={status} /> : null}
       {}
       {status?.version ? (
         <SlItem k={t('版本')} className="sl-version">

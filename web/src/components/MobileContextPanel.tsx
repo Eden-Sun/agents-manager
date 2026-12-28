@@ -5,7 +5,6 @@ import type { StatusInfo } from '../api/types'
 import { useCacheInput } from '../hooks/useCacheInput'
 import { cacheView } from '../lib/composerCost'
 import { useT } from '../lib/i18n'
-import { CompactButton } from './CompactButton'
 import { GitBar } from './GitBar'
 import { KeepWarmSkipButton } from './KeepWarmSkipButton'
 import './mobileContextPanel.css'
@@ -71,7 +70,6 @@ export function MobileContextPanel({ botId, projectId, status, reading, issues, 
       <div className={`mobile-context-cache${cache?.state === 'api' ? ' cache-api' : ''}`}>{cache ? cache.state === 'api' ? t('永快取') : cache.state === 'cold' ? t('已冷') : cacheMinutes != null ? t('熱 · 剩 {n} 分', { n: cacheMinutes }) : t('熱') : '—'}</div>
       {}
       <div className="mobile-context-actions">
-        <CompactButton botId={botId} />
         <KeepWarmSkipButton botId={botId} />
       </div>
       {status?.account_warning ? <div className="mobile-context-warning sl-warn" title={status.account_warning}>{t('⚠ 未登入，用的是預設帳號')}</div> : null}

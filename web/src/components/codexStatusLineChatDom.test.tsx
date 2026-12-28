@@ -7,7 +7,6 @@ import context from '../testing/fixtures/codex-1755-terminal-context.json'
 import shortcuts from '../testing/fixtures/codex-1755-terminal-shortcuts.json'
 import { TerminalTab } from './TerminalTab'
 import { StatusLineBar } from './ChatPanel'
-import { rawTransport } from '../api'
 
 before(setupDom)
 afterEach(async () => { await unmountAll(); resetStoreForTest() })
@@ -79,42 +78,14 @@ test('對話分頁沒有 status 物件時，codex 的 footer 一樣拆成目錄�
   assert.ok(items()[1].v.startsWith('18%'))
 })
 
-test('footer 沒有 Context 段時不畫 context 欄位；主題不畫', async () => {
+test('footer 沒有 Context 段時不畫 context 欄位；主題與手動壓縮鈕不畫', async () => {
   useStore.setState({ bots: [{ id: 'b1', kind: 'codex' } as Bot] })
   await mount(<StatusLineBar botId="b1" status={null} text={SHORTCUTS_LINE} />)
   assert.equal(items()[0].v, '~/project/agm-lx1685')
-  assert.ok(document.querySelector('.compact-btn'))
+  assert.equal(document.querySelector('.compact-btn'), null)
 })
 
-test('Codex 沒有 context 讀數也能看到手動壓縮；忙碌時仍禁止送出', async () => {
-  useStore.setState({
-    bots: [{ id: 'b1', kind: 'codex' } as Bot],
-    runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle' } as Run },
-  })
-  await mount(<StatusLineBar botId="b1" status={null} text={null} />)
-  const button = document.querySelector<HTMLButtonElement>('.compact-btn')
-  assert.ok(button, '沒有 context 讀數時仍應顯示壓縮')
-  assert.equal(button.disabled, false)
-  assert.doesNotMatch(document.querySelector('.statusline-bar')?.textContent ?? '', /必快取/)
-  await act(() => useStore.setState({ runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'working' } as Run } }))
-  assert.equal(button.disabled, true)
-})
-
-test('Codex 的手動壓縮會呼叫既有 API 一次', async () => {
-  const requests: Array<[string, string]> = []
-  const original = rawTransport.request
-  rawTransport.request = async (method, path) => { requests.push([method, path]); return { command: '/compact', kind: 'codex' } }
-  try {
-    useStore.setState({ bots: [{ id: 'b1', kind: 'codex' } as Bot], runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle' } as Run } })
-    await mount(<StatusLineBar botId="b1" status={null} text={null} />)
-    await act(async () => { document.querySelector<HTMLButtonElement>('.compact-btn')!.click() })
-    assert.deepEqual(requests, [['POST', '/bots/b1/compact']])
-  } finally {
-    rawTransport.request = original
-  }
-})
-
-test('Codex 的 rollout context 在快取欄補顯時仍有壓縮按鈕', async () => {
+test('Codex 的 rollout context 在快取欄補顯，不再顯示手動壓縮按鈕', async () => {
   useStore.setState({
     bots: [{ id: 'b1', kind: 'codex', model: 'gpt-6.1-terra' } as Bot],
     runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle', prompt_cache: { source: 'rollout_estimate', warm: true, expires_at: Math.round(Date.now() / 1000) + 1800, context_used_pct: 38.1, context_used_tokens: 181000, context_size: 475000 } } as Run },
@@ -123,8 +94,7 @@ test('Codex 的 rollout context 在快取欄補顯時仍有壓縮按鈕', async 
   const bar = document.querySelector('.statusline-bar')!
   assert.match(bar.textContent ?? '', /38\.1%/)
   assert.match(bar.textContent ?? '', /快取熱（約剩 \d+ 分）/)
-  assert.equal(document.querySelectorAll('.compact-btn').length, 1)
-  assert.equal(document.querySelector<HTMLButtonElement>('.compact-btn')!.disabled, false)
+  assert.equal(document.querySelectorAll('.compact-btn').length, 0)
 })
 
 test('終端分頁開著時，狀態列以終端解析的 footer 為準（含 warning），不再多畫一份 status_line', async () => {
@@ -149,31 +119,14 @@ test('非 codex 的 status_line 不當成 codex footer 解析', async () => {
 })
 
 for (const kind of ['claude', 'codex'] as const) {
-  test(`${kind} context 用量只顯示一次，壓縮直接可見而非下拉`, async () => {
+  test(`${kind} context 用量只顯示一次，不再顯示手動壓縮鈕`, async () => {
     useStore.setState({ bots: [{ id: 'b1', kind } as Bot], runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'idle' } as Run } })
     await mount(<StatusLineBar botId="b1" status={{ ...status, context_used_pct: 13, context_used_tokens: 132000, context_size: 1000000 }} text={null} />)
     const context = document.querySelector('[data-k="context"]')!
     const denom = kind === 'claude' ? '400k' : '1M'
     assert.equal((context.textContent ?? '').match(new RegExp(`132k/${denom}`, 'g'))?.length, 1)
-    assert.equal(context.querySelectorAll('.compact-btn').length, 1)
-    assert.equal(context.querySelector<HTMLButtonElement>('.compact-btn')!.disabled, false)
+    assert.equal(context.querySelectorAll('.compact-btn:not(.keep-warm-skip-btn)').length, 0)
     assert.equal(document.querySelector('.context-card-trigger'), null)
     assert.equal(document.querySelector('[role="dialog"]'), null)
   })
 }
-
-test('忙碌時用量仍可讀、壓縮禁用，不會開卡片或送出 API', async () => {
-  const requests: string[] = []
-  const original = rawTransport.request
-  rawTransport.request = async (_method, path) => { requests.push(path); return {} }
-  try {
-    useStore.setState({ bots: [{ id: 'b1', kind: 'claude' } as Bot], runs: { b1: { id: 'r1', bot_id: 'b1', state: 'running', agent_status: 'working' } as Run } })
-    await mount(<StatusLineBar botId="b1" status={status} text={null} />)
-    assert.match(document.querySelector('[data-k="context"]')?.textContent ?? '', /18%/)
-    const button = document.querySelector<HTMLButtonElement>('.compact-btn')!
-    assert.equal(button.disabled, true)
-    await act(() => button.click())
-    assert.deepEqual(requests, [])
-    assert.equal(document.querySelector('[role="dialog"]'), null)
-  } finally { rawTransport.request = original }
-})
