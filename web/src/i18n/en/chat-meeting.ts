@@ -10,6 +10,7 @@ const dict: Dict = {
   '另有 {n} 場會議': '{n} more meetings',
   '無法更新自動加入設定': 'Could not update auto-join',
   '加入會議': 'Join meeting',
+  '手動加入': 'Join by link',
   '回到會議': 'Return to meeting',
   '已有進行中的會議': 'A meeting is already in progress',
   '{name} 會議': '{name} meeting',

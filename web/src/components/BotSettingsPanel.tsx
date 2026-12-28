@@ -15,6 +15,7 @@ import { IdentityOptions, PersonaField } from './PersonaParts'
 import { UnsavedGuard } from './UnsavedGuard'
 import { ConfirmDialog } from './ConfirmDialog'
 import { BotShareSection } from './BotShareSection'
+import { MeetingSwitcherItem } from '../meeting/MeetingAction'
 import { ApiBotControls } from './ApiBotControls'
 import { ClaudeApiBotLimits } from './ClaudeApiBotLimits'
 import { BaseSnapshotControls } from './BaseSnapshotControls'
@@ -569,6 +570,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
           </>
         ) : null}
         {bot.kind === 'codex' ? <BaseSnapshotControls botId={botId} name={bot.name} /> : null}
+        <MeetingSwitcherItem botId={botId} onDone={closeSettings} />
         <BotShareSection botId={botId} />
 
         {}

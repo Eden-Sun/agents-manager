@@ -1438,3 +1438,34 @@ test('only the lead sees current upcoming meetings and can approve one without g
   assert.ok(requests.some(r => r.method === 'PUT' && r.path.endsWith('/bots/lead/meeting/upcoming/1')))
   assert.equal(card.querySelector('input')!.checked, true)
 })
+
+test('manual join button appears inside expanded today meetings card and opens join sheet, hidden when collapsed later-only', async () => {
+  const { UpcomingMeetings } = await import('./UpcomingMeetings')
+  seedBot('lead', 'Lead', READY_PHONE)
+  useStore.setState({ userTimeZone: 'UTC' })
+  const now = Date.now()
+  const dayEnd = new Date(now)
+  dayEnd.setUTCHours(23, 55, 0, 0)
+  const laterStart = new Date(Math.max(now + 45 * 60000, dayEnd.getTime() - 60 * 60000)).toISOString()
+  const laterEnd = new Date(Date.parse(laterStart) + 30 * 60000).toISOString()
+  setUpcomingApiForTest({
+    get: async () => ({
+      meetings: [{ id: 'l1', title: 'Later Sync', start: laterStart, end: laterEnd, guest: true, auto: false, role: 'a' }],
+    }),
+    update: async () => {},
+  })
+
+  await mount(<><UpcomingMeetings botId="lead" /><MeetingOverlay /></>)
+  await settle()
+  assert.equal(document.querySelector('[data-k="meeting-join"]'), null, 'hidden while later-only card is collapsed')
+
+  await click(document.querySelector<HTMLButtonElement>('[data-k="upcoming-later-toggle"]')!)
+  await settle()
+  const manualBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!
+  assert.ok(manualBtn, 'manual join button appears when card is expanded')
+  assert.equal(manualBtn.textContent, '手動加入')
+
+  await click(manualBtn)
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-sheet"]'), 'clicking manual join opens meeting join sheet')
+})

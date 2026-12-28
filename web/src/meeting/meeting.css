@@ -779,6 +779,36 @@
   border-top: 1px solid var(--border);
 }
 
+.upcoming-manual-row {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 0 4px;
+  border-top: 1px solid var(--border);
+}
+
+.upcoming-manual-row:empty {
+  display: none;
+}
+
+.upcoming-manual-btn {
+  padding: 2px 6px;
+  min-height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink, var(--accent));
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.upcoming-manual-btn.not-ready {
+  color: var(--warn, #d97706);
+}
+
+.upcoming-manual-btn[aria-disabled='true'] {
+  color: var(--text-dim);
+}
+
 @media (width <= 520px) {
   .upcoming-row {
     grid-template-columns: auto minmax(0, 1fr);

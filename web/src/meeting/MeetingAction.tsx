@@ -77,6 +77,29 @@ export function MeetingButton({ botId, phone = false }: { botId: string; phone?:
   )
 }
 
+export function MeetingManualJoin({ botId }: { botId: string }) {
+  const t = useT()
+  const action = useMeetingAction(botId)
+  const notify = useStore((s) => s.notify)
+  if (!action) return null
+  const label = action.mode === 'return' ? action.label : t('手動加入')
+  const tip = action.reason ? `${label}（${action.reason}）` : label
+  const blocked = action.mode === 'busy' || action.mode === 'not-ready'
+  return (
+    <button
+      type="button"
+      className={`upcoming-manual-btn${action.mode === 'return' ? ' on-meeting' : ''}${action.mode === 'not-ready' ? ' not-ready' : ''}`}
+      data-k="meeting-join"
+      title={tip}
+      aria-label={tip}
+      aria-disabled={blocked ? true : undefined}
+      onClick={blocked ? () => notify('info', tip) : action.run}
+    >
+      {label}
+    </button>
+  )
+}
+
 export function MeetingSwitcherItem({ botId, onDone }: { botId: string; onDone: () => void }) {
   const action = useMeetingAction(botId)
   if (!action) return null

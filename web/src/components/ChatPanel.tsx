@@ -43,11 +43,10 @@ import { canSteerSupplement, phoneSteerVisible, supplementSendsNow } from '../li
 import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { VoiceCallButton } from './VoiceCallButton'
-import { MeetingButton, useMeetingAction } from '../meeting/MeetingAction'
 import { UpcomingMeetings } from '../meeting/UpcomingMeetings'
 import { PhoneComposerCard } from './PhoneComposerCard'
 import { BigButtonSlot } from './BigButtonSlot'
-import { FIELD_MIN_COLD, FIELD_MIN_WITH_MEETING, usePhoneComposer } from '../hooks/usePhoneComposer'
+import { FIELD_MIN_COLD, usePhoneComposer } from '../hooks/usePhoneComposer'
 import { useCostHint } from '../hooks/useCostHint'
 import { VoiceCallBarSlot } from './VoiceCallBarSlot'
 import { SentViaTag } from './SentViaTag'
@@ -924,9 +923,6 @@ function Composer({
   const cost = useCostHint(botId)
   const costHint = cost.text !== null
   const cold = voice.phase === 'idle' ? coldPlaceholder(cost.view, phone) : null
-  const meetingMode = useMeetingAction(botId)?.mode
-  const empty = text === '' && files.items.length === 0 && !sending && voice.phase === 'idle'
-  const meetingField = FIELD_MIN_WITH_MEETING[lang === 'en' ? 'en' : 'zh']
   const card = usePhoneComposer({
     botId,
     enabled: phone,
@@ -936,8 +932,8 @@ function Composer({
     signature: `${lang}:${botKind}:${inFlight}:${costHint}`,
     fieldMin: cold === null ? 0 : FIELD_MIN_COLD,
     meeting: {
-      show: meetingMode === 'return' ? 'yes' : !meetingMode || !empty ? 'no' : inFlight || runWorking ? 'if-room' : 'yes',
-      fieldMin: voice.phase === 'recording' ? meetingField.recording : inFlight ? 0 : state.queued ? meetingField.next : meetingField.plain,
+      show: 'no',
+      fieldMin: 0,
     },
   })
   const setSending = (v: boolean) => {
@@ -1310,7 +1306,6 @@ function Composer({
           }
           tools={
             <>
-              {card.meetingShown ? <MeetingButton botId={botId} phone /> : null}
               {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
               {voice.button}
             </>
@@ -1335,7 +1330,6 @@ function Composer({
         <div className="composer-box">
           {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
           {field}
-          <MeetingButton botId={botId} />
           <VoiceCallButton botId={botId} />
           {voice.button}
           {botKind === 'claude-api' ? (
