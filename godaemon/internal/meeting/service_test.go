@@ -415,7 +415,7 @@ func TestOneFailingSideClosesTheOther(t *testing.T) {
 			if up := f.dialErr == nil && f.dialling == 0; up != (f.call.hung.Load() == 1) {
 				t.Errorf("%s: hung up %d times", c.want, f.call.hung.Load())
 			}
-			slot, ok := s.cfg.Calls.ReserveMeeting()
+			slot, ok := s.cfg.Calls.ReserveMeetingFor(t.Context(), "bot")
 			if !ok {
 				t.Fatal("the audio stays taken")
 			}
@@ -431,7 +431,7 @@ func TestOnlyThePageIsClosedAgain(t *testing.T) {
 		f.bad.Store(2)
 		s.Leave()
 		synctest.Wait()
-		slot, ok := s.cfg.Calls.ReserveMeeting()
+		slot, ok := s.cfg.Calls.ReserveMeetingFor(t.Context(), "bot")
 		if !ok {
 			t.Fatal("phone calls wait for the browser")
 		}

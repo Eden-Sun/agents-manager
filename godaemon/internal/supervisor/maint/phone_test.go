@@ -18,7 +18,12 @@ func TestThePhoneRuleOnlyTouchesAutomaticDeploys(t *testing.T) {
 	manual := approvedAgo(t, s, "ops", "restart", 0)
 	inUse, call := false, false
 	typing := delivery.NewTypingTracker(time.Now)
-	d := Deps{Store: s, Typing: typing, PhoneInUse: func() bool { return inUse }, ActiveCall: func() (string, bool) { return "busy", call }}
+	d := Deps{Store: s, Typing: typing, PhoneInUse: func() bool { return inUse }, ActiveCalls: func() []string {
+		if call {
+			return []string{"busy"}
+		}
+		return nil
+	}}
 	check := func(what, id string, d Deps, safe, phone bool) {
 		t.Helper()
 		sf, err := d.Safety(context.Background(), nil, &id, nil)

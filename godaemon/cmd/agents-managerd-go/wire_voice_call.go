@@ -8,6 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
@@ -21,13 +22,16 @@ type voiceCallBots struct{ c *core }
 
 var _ voicecall.Bots = voiceCallBots{}
 
-func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
+func (c *core) wireVoiceCalls(dataDir string) *voicecall.Pool {
 	audio := voicecall.NewALSA(dataDir)
 	macs := &macHosts{c: c, tunnels: c.outbound.ssh}
 	mac := &voicecall.Mac{Dir: voicecall.Dir(dataDir), Host: macs, Helper: voicecall.MacHelper(), Timing: voicecall.DefaultMacTiming()}
 	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready, macs: macs}
 	c.callHost = host
-	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	svc := &voicecall.Pool{
+		Bots: voiceCallBots{c}, Audio: callAudioByHost{host: host, local: audio, mac: mac},
+		NewID: db.NewULID, Timing: voicecall.DefaultTiming(), HostOf: host.hostOf, Local: tools.LocalHost,
+	}
 	var recoverCall func(context.Context)
 	if c.opts.live {
 		recoverCall = svc.PrepareRecovery(audio)

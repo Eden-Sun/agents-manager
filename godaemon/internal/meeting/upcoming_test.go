@@ -78,7 +78,7 @@ func TestUpcomingApproval(t *testing.T) {
 		if notices != 1 {
 			t.Fatal("duplicate push")
 		}
-		slot, _ := s.cfg.Calls.ReserveMeeting()
+		slot, _ := s.cfg.Calls.ReserveMeetingFor(t.Context(), "bot")
 		if _, err := s.start(t.Context(), "bot", testLink, marker, "m", ""); err != ErrBusy {
 			t.Fatal(err)
 		}

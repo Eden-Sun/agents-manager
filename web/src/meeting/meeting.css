@@ -718,6 +718,12 @@
   font-size: 13px;
   line-height: 1.4;
 }
+@media (max-height: 720px) {
+  .upcoming-meetings {
+    max-height: 112px;
+    overflow-y: auto;
+  }
+}
 .upcoming-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

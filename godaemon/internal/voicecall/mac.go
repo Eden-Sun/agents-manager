@@ -38,12 +38,14 @@ const (
 	InputOther = "other"
 	InputNone  = "none"
 
-	macRecordFile = "mac-call.json"
-	macTokenBytes = 32
-	macCleanup    = 10 * time.Second
-	macLockPoll   = 10 * time.Millisecond
-	macKillAfter  = 3
-	macGiveUp     = 6
+	macRecordFile   = "mac-call.json"
+	macRecordPrefix = "mac-call-"
+	macRecordSuffix = ".json"
+	macTokenBytes   = 32
+	macCleanup      = 10 * time.Second
+	macLockPoll     = 10 * time.Millisecond
+	macKillAfter    = 3
+	macGiveUp       = 6
 
 	restoreRecording = 3
 	restoreRunning   = 4
@@ -87,6 +89,12 @@ func DefaultMacTiming() MacTiming {
 	return MacTiming{Settle: 500 * time.Millisecond, Socket: 5 * time.Second, Reply: 10 * time.Second, Open: 15 * time.Second, Silence: 5 * time.Second, Bye: 5 * time.Second}
 }
 
+type macSlot struct {
+	mu     sync.Mutex
+	active bool
+	tries  int
+}
+
 type Mac struct {
 	Dir    string
 	Host   MacHost
@@ -94,9 +102,22 @@ type Mac struct {
 	HangUp func(ctx context.Context, o Owner) bool
 	Timing MacTiming
 
-	mu     sync.Mutex
-	active bool
-	tries  int
+	mu    sync.Mutex
+	slots map[string]*macSlot
+}
+
+func (m *Mac) slot(host string) *macSlot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.slots == nil {
+		m.slots = make(map[string]*macSlot)
+	}
+	s := m.slots[host]
+	if s == nil {
+		s = &macSlot{}
+		m.slots[host] = s
+	}
+	return s
 }
 
 type macRecord struct {
@@ -239,13 +260,14 @@ func (m *Mac) Open(ctx context.Context, host string, owner Owner, pid int) (Devi
 	if up, _ := m.Host.Known(host); !up {
 		return nil, &Refusal{Reason: RefuseMacOffline}
 	}
-	for !m.mu.TryLock() {
+	slot := m.slot(host)
+	for !slot.mu.TryLock() {
 		if sleep(ctx, macLockPoll); ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 	}
-	defer m.mu.Unlock()
-	if m.active || !m.recover(ctx) {
+	defer slot.mu.Unlock()
+	if slot.active || !m.recoverHost(ctx, host, slot) {
 		return nil, &Refusal{Reason: RefuseEnding}
 	}
 	m.sweep(ctx, host)
@@ -270,10 +292,10 @@ func (m *Mac) Open(ctx context.Context, host string, owner Owner, pid int) (Devi
 	}
 	d, sure, err := m.start(ctx, rec, token, pid)
 	if err != nil {
-		m.settle(rec, sure)
+		m.settle(rec, sure, slot)
 		return nil, err
 	}
-	m.active = true
+	slot.active = true
 	spawn("voice call Mac helper", d.read)
 	return d, nil
 }
@@ -379,7 +401,11 @@ func (m *Mac) answer(w *macWire, host, want string, wait time.Duration) (macMess
 	}
 }
 
-func (m *Mac) path() string { return filepath.Join(m.Dir, macRecordFile) }
+func (m *Mac) legacyPath() string { return filepath.Join(m.Dir, macRecordFile) }
+
+func (m *Mac) recordPath(host string) string {
+	return filepath.Join(m.Dir, macRecordPrefix+hostKey(host)+macRecordSuffix)
+}
 
 func (m *Mac) record(rec *macRecord) error {
 	raw, err := json.Marshal(rec)
@@ -389,16 +415,19 @@ func (m *Mac) record(rec *macRecord) error {
 	if err := os.MkdirAll(m.Dir, 0o700); err != nil {
 		return err
 	}
-	tmp := m.path() + ".new"
+	dst := m.recordPath(rec.Host)
+	tmp := dst + ".new"
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, m.path())
+	return os.Rename(tmp, dst)
 }
 
-func (m *Mac) forget() bool {
-	m.tries = 0
-	if err := os.Remove(m.path()); err != nil && !errors.Is(err, os.ErrNotExist) {
+func (m *Mac) forgetFile(path string, slot *macSlot) bool {
+	if slot != nil {
+		slot.tries = 0
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		slog.Warn("voice call: the record of the call on the Mac could not be removed", "error", err)
 		return false
 	}
@@ -406,13 +435,14 @@ func (m *Mac) forget() bool {
 }
 
 func (m *Mac) finish(rec *macRecord, clean bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.active = false
-	m.settle(rec, clean)
+	slot := m.slot(rec.Host)
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	slot.active = false
+	m.settle(rec, clean, slot)
 }
 
-func (m *Mac) settle(rec *macRecord, clean bool) {
+func (m *Mac) settle(rec *macRecord, clean bool, slot *macSlot) {
 	if !clean {
 		return
 	}
@@ -422,7 +452,7 @@ func (m *Mac) settle(rec *macRecord, clean bool) {
 		slog.Warn("voice call: the call's files on the Mac are still there; removed later", "host", rec.Host, "error", err)
 		return
 	}
-	m.forget()
+	m.forgetFile(m.recordPath(rec.Host), slot)
 }
 
 func (m *Mac) sweep(ctx context.Context, host string) {
@@ -451,16 +481,65 @@ func (m *Mac) clear(ctx context.Context, rec *macRecord) error {
 	return err
 }
 
-func (m *Mac) Recover(ctx context.Context) (settled bool) {
-	if !m.mu.TryLock() {
-		return false
+func (m *Mac) recordFiles() []string {
+	var paths []string
+	if _, err := os.Stat(m.legacyPath()); err == nil {
+		paths = append(paths, m.legacyPath())
 	}
-	defer m.mu.Unlock()
-	return m.active || m.recover(ctx)
+	entries, err := os.ReadDir(m.Dir)
+	if err != nil {
+		return paths
+	}
+	for _, ent := range entries {
+		name := ent.Name()
+		if !ent.IsDir() && strings.HasPrefix(name, macRecordPrefix) && strings.HasSuffix(name, macRecordSuffix) {
+			paths = append(paths, filepath.Join(m.Dir, name))
+		}
+	}
+	return paths
 }
 
-func (m *Mac) recover(ctx context.Context) bool {
-	raw, err := os.ReadFile(m.path())
+func (m *Mac) Recover(ctx context.Context) (settled bool) {
+	paths := m.recordFiles()
+	if len(paths) == 0 {
+		return true
+	}
+	all := true
+	for _, path := range paths {
+		raw, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		var rec macRecord
+		if err == nil {
+			err = json.Unmarshal(raw, &rec)
+		}
+		if err != nil || rec.Host == "" {
+			slog.Warn("voice call: the record of the call on the Mac is unreadable", "error", err)
+			if !m.forgetFile(path, nil) {
+				all = false
+			}
+			continue
+		}
+		slot := m.slot(rec.Host)
+		if !slot.mu.TryLock() {
+			all = false
+			continue
+		}
+		ok := slot.active || m.recoverRecord(ctx, path, rec, slot)
+		slot.mu.Unlock()
+		if !ok {
+			all = false
+		}
+	}
+	return all
+}
+
+func (m *Mac) recoverHost(ctx context.Context, host string, slot *macSlot) bool {
+	if !m.recoverFile(ctx, m.recordPath(host), slot) {
+		return false
+	}
+	raw, err := os.ReadFile(m.legacyPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return true
 	}
@@ -470,14 +549,37 @@ func (m *Mac) recover(ctx context.Context) bool {
 	}
 	if err != nil || rec.Host == "" {
 		slog.Warn("voice call: the record of the call on the Mac is unreadable", "error", err)
-		return m.forget()
+		return m.forgetFile(m.legacyPath(), slot)
 	}
+	if rec.Host != host {
+		return true
+	}
+	return m.recoverRecord(ctx, m.legacyPath(), rec, slot)
+}
+
+func (m *Mac) recoverFile(ctx context.Context, path string, slot *macSlot) bool {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	var rec macRecord
+	if err == nil {
+		err = json.Unmarshal(raw, &rec)
+	}
+	if err != nil || rec.Host == "" {
+		slog.Warn("voice call: the record of the call on the Mac is unreadable", "error", err)
+		return m.forgetFile(path, slot)
+	}
+	return m.recoverRecord(ctx, path, rec, slot)
+}
+
+func (m *Mac) recoverRecord(ctx context.Context, path string, rec macRecord, slot *macSlot) bool {
 	if rec.Tunnel != "" {
 		m.Host.EndTunnel(rec.Tunnel)
 	}
 	up, configured := m.Host.Known(rec.Host)
 	if !configured {
-		return m.forget()
+		return m.forgetFile(path, slot)
 	}
 	if !up || !m.HangUp(ctx, rec.Owner) {
 		return false
@@ -488,14 +590,14 @@ func (m *Mac) recover(ctx context.Context) bool {
 		return false
 	}
 	if code != 0 {
-		m.tries++
-		slog.Warn("voice call: the Mac's microphone setting is not back yet", "host", rec.Host, "exit", code, "try", m.tries)
-		if code == restoreRunning && m.tries >= macKillAfter && rec.Workspace != "" {
+		slot.tries++
+		slog.Warn("voice call: the Mac's microphone setting is not back yet", "host", rec.Host, "exit", code, "try", slot.tries)
+		if code == restoreRunning && slot.tries >= macKillAfter && rec.Workspace != "" {
 			if err := m.Host.ClosePane(ctx, rec.Host, rec.Workspace); err != nil {
 				slog.Warn("voice call: the helper's pane could not be closed", "host", rec.Host, "error", err)
 			}
 		}
-		if code == restoreRecording || code == restoreRunning || m.tries < macGiveUp {
+		if code == restoreRecording || code == restoreRunning || slot.tries < macGiveUp {
 			return false
 		}
 	}
@@ -503,5 +605,5 @@ func (m *Mac) recover(ctx context.Context) bool {
 		slog.Warn("voice call: the call's files on the Mac are still there; removed later", "host", rec.Host, "error", err)
 		return false
 	}
-	return m.forget()
+	return m.forgetFile(path, slot)
 }

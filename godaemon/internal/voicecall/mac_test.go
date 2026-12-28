@@ -268,8 +268,8 @@ func (f *fakeMac) nothingLeft(m *Mac) {
 	if len(dirs) != 0 {
 		f.t.Errorf("call directories left on the Mac: %v", dirs)
 	}
-	if _, err := os.Stat(m.path()); !errors.Is(err, os.ErrNotExist) {
-		f.t.Errorf("the record is still there: %v", err)
+	if files := m.recordFiles(); len(files) != 0 {
+		f.t.Errorf("the record is still there: %v", files)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -668,7 +668,7 @@ func TestACallLeftByAnotherDaemonIsSettledWhenTheMacIsBack(t *testing.T) {
 	s, b, mac, f := newMac(t, fakePlan{})
 	c, l := startMac(t, s)
 	onTheMac(t, l)
-	raw, err := os.ReadFile(mac.path())
+	raw, err := os.ReadFile(mac.recordPath("mac"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -678,7 +678,7 @@ func TestACallLeftByAnotherDaemonIsSettledWhenTheMacIsBack(t *testing.T) {
 	if err := json.Unmarshal(raw, &rec); err != nil || rec.Workspace == "" || rec.Owner != (Owner{BotID: "b1", RunID: "r1"}) {
 		t.Fatalf("%+v %v", rec, err)
 	}
-	if err := errors.Join(os.WriteFile(mac.path(), raw, 0o600), os.MkdirAll(rec.Dir, 0o700)); err != nil {
+	if err := errors.Join(os.WriteFile(mac.recordPath("mac"), raw, 0o600), os.MkdirAll(rec.Dir, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	b.set(func(b *fakeBots) { b.line, b.keys = "✔ Call · listening", nil })
@@ -740,7 +740,7 @@ func TestTheTunnelOfACallIsRecordedAndEndedWhenTheCallWasLeft(t *testing.T) {
 	s, _, mac, f := newMac(t, fakePlan{})
 	c, l := startMac(t, s)
 	onTheMac(t, l)
-	raw, err := os.ReadFile(mac.path())
+	raw, err := os.ReadFile(mac.recordPath("mac"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -754,7 +754,7 @@ func TestTheTunnelOfACallIsRecordedAndEndedWhenTheCallWasLeft(t *testing.T) {
 	f.mu.Lock()
 	f.ended = nil
 	f.mu.Unlock()
-	if err := os.WriteFile(mac.path(), raw, 0o600); err != nil {
+	if err := os.WriteFile(mac.recordPath("mac"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f.setUp(false)

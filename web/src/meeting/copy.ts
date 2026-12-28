@@ -39,8 +39,9 @@ export function meetingCodeMessage(
       return t('無法設定會議顯示名稱，請稍後再試。')
     case 'busy':
     case 'meeting_busy':
+      return t('目前已有進行中的會議，請先結束後再加入。')
     case 'call_busy':
-      return t('目前已有進行中的通話或會議，請先結束後再加入。')
+      return t('這台主機已有進行中的通話，請先結束後再加入。')
     case 'no_browser':
       return t('這台電腦尚未安裝會議所需的瀏覽器元件，請先安裝後再試。')
     case 'browser_failed':

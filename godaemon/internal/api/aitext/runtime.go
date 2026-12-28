@@ -1,6 +1,7 @@
 package aitext
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"sync/atomic"
@@ -16,10 +17,15 @@ import (
 
 const group = "ai-text"
 
+type VoiceCalls interface {
+	Start(ctx context.Context, botID string) (*voicecall.Call, *voicecall.Link, *voicecall.Refusal)
+	Resume(botID, callID string) (*voicecall.Call, *voicecall.Link, *voicecall.Refusal)
+}
+
 type Runtime struct {
 	Translate *msgtranslate.Service
 	Voice     *voice.Service
-	Calls     *voicecall.Service
+	Calls     VoiceCalls
 	OriginOK  func(host string, origins []string) bool
 }
 

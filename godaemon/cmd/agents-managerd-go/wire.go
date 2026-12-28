@@ -74,7 +74,7 @@ type core struct {
 	bus        *eventbus.Bus
 	turns      *eventbus.TurnBus
 	holds      *intents.Holds
-	calls      *voicecall.Service
+	calls      *voicecall.Pool
 	phone      *phoneuse.Tracker
 	callHost   *callHost
 	meetings   *meetings

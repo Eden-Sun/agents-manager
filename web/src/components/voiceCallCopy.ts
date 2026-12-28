@@ -60,7 +60,7 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, platform = 
     case 'refused':
       return t('Claude Code 沒有接受語音通話，Bot 照常運作。')
     case 'call_busy':
-      return t('已有另一通通話進行中，請先結束後再打。')
+      return t('這台主機已有進行中的通話或會議，請先結束後再打。')
     case 'bot_not_running':
       return t('Bot 尚未啟動，請先啟動後再通話。')
     case 'bot_dialog':

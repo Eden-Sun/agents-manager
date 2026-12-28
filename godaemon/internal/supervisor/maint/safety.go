@@ -247,8 +247,11 @@ func (d Deps) Safety(ctx context.Context, exclude []string, approvalID *string, 
 			heldByOthers++
 		}
 	}
-	if d.ActiveCall != nil {
-		if callBotID, ok := d.ActiveCall(); ok {
+	if d.ActiveCalls != nil {
+		for _, callBotID := range d.ActiveCalls() {
+			if callBotID == "" {
+				continue
+			}
 			name, known := botNames[callBotID]
 			if !known {
 				name = callBotID

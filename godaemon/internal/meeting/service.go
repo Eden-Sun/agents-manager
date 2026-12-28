@@ -62,6 +62,10 @@ type Meeting struct {
 	Error        *Problem   `json:"error,omitempty"`
 }
 
+type MeetingSlots interface {
+	ReserveMeetingFor(ctx context.Context, botID string) (*voicecall.MeetingReservation, bool)
+}
+
 type Config struct {
 	Working  func(context.Context, string) bool
 	Notify   func(string, string)
@@ -71,7 +75,7 @@ type Config struct {
 	Role     func(id string) (name, style string, sounds []string, ok bool)
 	Phone    Phone
 	Joiner   Joiner
-	Calls    *voicecall.Service
+	Calls    MeetingSlots
 	Dir      string
 	Entry    func(context.Context, string) bool
 	Eligible func(context.Context, string) bool
@@ -294,7 +298,7 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 	if s.unavailable() != nil {
 		return busy()
 	}
-	slot, ok := s.cfg.Calls.ReserveMeeting()
+	slot, ok := s.cfg.Calls.ReserveMeetingFor(ctx, bot)
 	if !ok {
 		return busy()
 	}
