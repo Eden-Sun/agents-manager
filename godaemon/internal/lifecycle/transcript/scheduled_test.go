@@ -12,11 +12,16 @@ import (
 
 func (f grokFixture) submitted(t *testing.T, turn, promptID, text string) {
 	t.Helper()
+	f.submittedAs(t, "completed", turn, promptID, text)
+}
+
+func (f grokFixture) submittedAs(t *testing.T, status, turn, promptID, text string) {
+	t.Helper()
 	body, err := json.Marshal(map[string]any{"payload": map[string]any{"prompt_id": promptID, "prompt": text}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.turn(t, turn, "completed", text, "hook")
+	f.turn(t, turn, status, text, "hook")
 	f.exec(t, "INSERT INTO hook_events (id, bot_id, provider, source, body_json, received_at) VALUES (?,?,'claude','http',?,?)", "ev-"+turn, f.botID, string(body), db.Now())
 	f.exec(t, "UPDATE turns SET origin = 'external', claude_submit_event_id = ? WHERE id = ?", "ev-"+turn, turn)
 }
@@ -89,6 +94,27 @@ func TestWithoutTheHookEventOrItsIdNothingIsRewritten(t *testing.T) {
 	f.exec(t, "UPDATE messages SET content = 'what I typed' WHERE turn_id = 'pane'")
 	body := wakeRow("p-wake", "check the build") + "\n" + wakeRow("", "check the build") + "\n" + wakeRow("p-other", "check the build")
 	if got := f.labelled(t, body); got != "nohook:user,pruned:user,noid:user,pane:user" {
+		t.Fatal(got)
+	}
+}
+
+func TestALostStopStillRecoversTheWakeupsReplyOntoItsTurn(t *testing.T) {
+	f := newGrokFixture(t, nil)
+	f.submitted(t, "typed", "p-typed", "check the build")
+	f.submittedAs(t, "in_flight", "woken", "p-wake", "check the build")
+	body := cLog(cAssistant("unrelated", "end_turn", false), wakeRow("p-wake", "check the build"), cAssistant("green", "end_turn", false))
+	f.labelled(t, body)
+	run, bot, ok, err := f.env.loadRun(context.Background(), f.runID)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	for range 2 {
+		if _, err := f.env.syncExchanges(context.Background(), bot, run, "local", "sid", ParseClaudeExchanges(body), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := f.text(t, "SELECT status || ':' || (SELECT group_concat(content, '|') FROM messages WHERE turn_id = t.id AND role = 'assistant') FROM turns t WHERE id = 'woken'")
+	if got != "completed:green" || f.count(t, "SELECT COUNT(*) FROM turns") != 2 || f.count(t, "SELECT COUNT(*) FROM messages WHERE turn_id = 'typed' AND role = 'assistant'") != 0 {
 		t.Fatal(got)
 	}
 }

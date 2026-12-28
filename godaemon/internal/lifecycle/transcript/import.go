@@ -26,8 +26,7 @@ func (e Env) hookAt(point, turnID string) {
 	}
 }
 
-const runUserPromptsSQL = `SELECT t.id, m.content FROM turns t JOIN messages m ON m.turn_id = t.id
-		WHERE t.run_id = ? AND m.role = 'user' ORDER BY m.created_at, m.rowid`
+var runUserPromptsSQL = "SELECT t.id, " + db.UserTextSQL("m.") + " FROM turns t JOIN messages m ON m.turn_id = t.id WHERE t.run_id = ? AND " + db.UserSideSQL("m.") + " ORDER BY m.created_at, m.rowid"
 
 var errSkip = errors.New("transcript import skipped")
 
@@ -360,8 +359,7 @@ func unboundTurns(ctx context.Context, q db.CoreConn, runID string) ([]unboundTu
 }
 
 func userMessages(ctx context.Context, q db.CoreConn, turnID string) ([]userRow, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, content, source FROM messages WHERE turn_id = ? AND role = 'user'
-		ORDER BY created_at, rowid`, turnID)
+	rows, err := q.QueryContext(ctx, "SELECT id, "+db.UserTextSQL("")+", source FROM messages WHERE turn_id = ? AND "+db.UserSideSQL("")+" ORDER BY created_at, rowid", turnID)
 	if err != nil {
 		return nil, err
 	}

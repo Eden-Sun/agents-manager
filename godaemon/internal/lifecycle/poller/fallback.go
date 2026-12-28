@@ -24,7 +24,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
-const sqlTurnUserContents = "SELECT content FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at"
+var sqlTurnUserContents = "SELECT " + db.UserTextSQL("") + " FROM messages WHERE turn_id = ? AND " + db.UserSideSQL("") + " ORDER BY created_at"
 
 const (
 	sqlFallbackEmptyNative = "UPDATE turns SET native_session_id=COALESCE(native_session_id, ?), native_turn_id=COALESCE(native_turn_id, ?), delivery_verified=1 WHERE id=? AND run_id=?"

@@ -264,11 +264,10 @@ func (e Env) syncClaude(ctx context.Context, bot BotRow, run RunRow, site Site) 
 		}
 	}
 	e.H.RecordRuntime(ctx, bot, run, body)
-	synced, err := e.syncExchanges(ctx, bot, run, site.Host, sid, ParseClaudeExchanges(body), true)
-	if err != nil {
-		return synced, err
+	if err := e.markScheduled(ctx, bot, body); err != nil {
+		return Synced{}, err
 	}
-	return synced, e.markScheduled(ctx, bot, body)
+	return e.syncExchanges(ctx, bot, run, site.Host, sid, ParseClaudeExchanges(body), true)
 }
 
 func (e Env) syncExchanges(ctx context.Context, bot BotRow, run RunRow, host, sid string, exchanges []Exchange, claude bool) (Synced, error) {
@@ -291,7 +290,7 @@ func (e Env) syncExchanges(ctx context.Context, bot BotRow, run RunRow, host, si
 	}
 	lastClosed := -1
 	for i, ex := range exchanges {
-		if ex.Closed {
+		if ex.Closed && ex.ScheduledPromptID == "" {
 			lastClosed = i
 		}
 	}
@@ -304,6 +303,16 @@ func (e Env) syncExchanges(ctx context.Context, bot BotRow, run RunRow, host, si
 			continue
 		}
 		key := ex.Key()
+		if ex.ScheduledPromptID != "" {
+			recovered, err := e.recoverScheduled(ctx, bot, sid, ex, key)
+			if err != nil {
+				return Synced{}, err
+			}
+			if recovered {
+				imported++
+			}
+			continue
+		}
 		if done[key] {
 			same, err := e.recordedPromptMatches(ctx, sid, key, ex.Prompt)
 			if err != nil {

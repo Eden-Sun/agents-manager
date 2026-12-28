@@ -22,6 +22,16 @@ func IsKeepWarmCrid(crid string) bool {
 	return strings.HasPrefix(crid, KeepWarmCridPrefix) || strings.HasPrefix(crid, LegacyKeepWarmCridPrefix)
 }
 
+const scheduledNoteLike = `'{"type":"scheduled"%'`
+
+func UserSideSQL(alias string) string {
+	return fmt.Sprintf("(%srole = 'user' OR (%srole = 'system' AND %scontent LIKE %s))", alias, alias, alias, scheduledNoteLike)
+}
+
+func UserTextSQL(alias string) string {
+	return fmt.Sprintf("CASE WHEN %srole = 'system' THEN json_extract(%scontent, '$.text') ELSE %scontent END", alias, alias, alias)
+}
+
 func KeepWarmCridSQL(col string) string {
 	return fmt.Sprintf("(%s LIKE '%s%%' OR %s LIKE '%s%%')", col, KeepWarmCridPrefix, col, LegacyKeepWarmCridPrefix)
 }

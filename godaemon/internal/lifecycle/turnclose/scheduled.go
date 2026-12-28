@@ -12,17 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
-const scheduledNoteSQL = `role = 'system' AND content LIKE '{"type":"scheduled"%'`
-
-func HasScheduledNote(ctx context.Context, q db.CoreConn, turnID string) (bool, error) {
-	rows, err := q.QueryContext(ctx, "SELECT 1 FROM messages WHERE turn_id = ? AND "+scheduledNoteSQL+" LIMIT 1", turnID)
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	return rows.Next(), rows.Err()
-}
-
 type scheduledEcho struct {
 	messageID string
 	row       transcriptread.ScheduledRow

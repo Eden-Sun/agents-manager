@@ -239,7 +239,7 @@ func (s *Service) userTriggered(ctx context.Context, turnID string) bool {
 	}
 	var ok bool
 	_ = s.d.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, "SELECT EXISTS(SELECT 1 FROM turns t WHERE t.id = ? AND t.queue_class = 'user' AND EXISTS(SELECT 1 FROM messages m WHERE m.turn_id = t.id AND m.role = 'user' AND m.relay_from IS NULL))", turnID)
+		rows, err := q.QueryContext(ctx, "SELECT EXISTS(SELECT 1 FROM turns t WHERE t.id = ? AND t.queue_class = 'user' AND EXISTS(SELECT 1 FROM messages m WHERE m.turn_id = t.id AND "+db.UserSideSQL("m.")+" AND m.relay_from IS NULL))", turnID)
 		if err != nil {
 			return err
 		}
@@ -258,7 +258,7 @@ func (s *Service) builtinCommandTurn(ctx context.Context, turnID string) bool {
 	}
 	var isBuiltin bool
 	_ = s.d.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, "SELECT content FROM messages WHERE turn_id = ? AND role = 'user' AND relay_from IS NULL", turnID)
+		rows, err := q.QueryContext(ctx, "SELECT "+db.UserTextSQL("")+" FROM messages WHERE turn_id = ? AND "+db.UserSideSQL("")+" AND relay_from IS NULL", turnID)
 		if err != nil {
 			return err
 		}
@@ -349,7 +349,7 @@ func (s *Service) onTurnDone(ctx context.Context, n *MainNotifier, botID, turnID
 	if strings.TrimSpace(replyText) != "" && s.SettingEnabled(ctx, "jev_filter") {
 		var userPrompt string
 		_ = s.d.Store.Read(func(q db.CoreConn) error {
-			rows, err := q.QueryContext(ctx, "SELECT content FROM messages WHERE turn_id = ? AND role = 'user' AND relay_from IS NULL ORDER BY rowid DESC LIMIT 1", turnID)
+			rows, err := q.QueryContext(ctx, "SELECT "+db.UserTextSQL("")+" FROM messages WHERE turn_id = ? AND "+db.UserSideSQL("")+" AND relay_from IS NULL ORDER BY rowid DESC LIMIT 1", turnID)
 			if err != nil {
 				return err
 			}

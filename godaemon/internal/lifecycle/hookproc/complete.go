@@ -170,8 +170,8 @@ func (p *Processor) humanStartedPrompt(ctx context.Context, payload any, path *s
 }
 
 func lastOtherUserMessage(ctx context.Context, q db.CoreConn, conv, turn string) (content string, status, done *string, err error) {
-	rows, err := q.QueryContext(ctx, "SELECT m.content, t.status, t.completed_at FROM messages m LEFT JOIN turns t ON t.id = m.turn_id\n"+
-		"          WHERE m.conversation_id = ? AND m.role = 'user' AND (m.turn_id IS NULL OR m.turn_id <> ?)\n"+
+	rows, err := q.QueryContext(ctx, "SELECT "+db.UserTextSQL("m.")+", t.status, t.completed_at FROM messages m LEFT JOIN turns t ON t.id = m.turn_id\n"+
+		"          WHERE m.conversation_id = ? AND "+db.UserSideSQL("m.")+" AND (m.turn_id IS NULL OR m.turn_id <> ?)\n"+
 		"          ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1", conv, turn)
 	if err != nil {
 		return "", nil, nil, err
@@ -196,11 +196,8 @@ func (p *Processor) storeResentPromptTx(ctx context.Context, q db.CoreConn, e *e
 	if turn.Origin != "external" || strings.TrimSpace(prompt.text) == "" {
 		return nil, nil
 	}
-	have, _, err := scalar[int64](ctx, q, "SELECT COUNT(*) FROM messages WHERE turn_id = ? AND role = 'user'", turn.ID)
+	have, _, err := scalar[int64](ctx, q, "SELECT COUNT(*) FROM messages WHERE turn_id = ? AND "+db.UserSideSQL(""), turn.ID)
 	if err != nil || have > 0 {
-		return nil, err
-	}
-	if scheduled, err := turnclose.HasScheduledNote(ctx, q, turn.ID); err != nil || scheduled {
 		return nil, err
 	}
 	p.race("resent_prompt_after_count_read", turn.ID)
@@ -802,12 +799,8 @@ func (p *Processor) completeInFlight(ctx context.Context, c completion, turn db.
 			return nil
 		}
 		if turn.Origin == "external" {
-			scheduled, err := turnclose.HasScheduledNote(ctx, q, turn.ID)
-			if err != nil {
-				return err
-			}
-			if user != nil && !scheduled {
-				have, err := column(ctx, q, "SELECT content FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at", turn.ID)
+			if user != nil {
+				have, err := column(ctx, q, "SELECT "+db.UserTextSQL("")+" FROM messages WHERE turn_id = ? AND "+db.UserSideSQL("")+" ORDER BY created_at", turn.ID)
 				if err != nil {
 					return err
 				}

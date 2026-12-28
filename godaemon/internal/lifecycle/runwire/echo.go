@@ -10,9 +10,9 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-const (
+var (
 	sqlTurnPromptText   = "SELECT prompt_text FROM turns WHERE id = ?"
-	sqlTurnUserMessages = "SELECT content, attachments_json, reply_quote_json FROM messages WHERE turn_id = ? AND role = 'user' ORDER BY created_at"
+	sqlTurnUserMessages = "SELECT " + db.UserTextSQL("") + ", attachments_json, reply_quote_json FROM messages WHERE turn_id = ? AND " + db.UserSideSQL("") + " ORDER BY created_at"
 )
 
 func (b *Base) TurnEchoTexts(ctx context.Context, turn ports.TurnID) ([]string, error) {

@@ -15,8 +15,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-const sqlLastOtherUserMessage = "SELECT m.content, t.status FROM messages m LEFT JOIN turns t ON t.id = m.turn_id\n" +
-	"          WHERE m.conversation_id = ? AND m.role = 'user' AND (m.turn_id IS NULL OR m.turn_id <> ?)\n" +
+var sqlLastOtherUserMessage = "SELECT " + db.UserTextSQL("m.") + ", t.status FROM messages m LEFT JOIN turns t ON t.id = m.turn_id\n" +
+	"          WHERE m.conversation_id = ? AND " + db.UserSideSQL("m.") + " AND (m.turn_id IS NULL OR m.turn_id <> ?)\n" +
 	"          ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1"
 
 type LiveApplyKind int

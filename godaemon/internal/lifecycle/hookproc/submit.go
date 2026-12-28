@@ -140,10 +140,7 @@ func (p *Processor) openTerminalSubmit(ctx context.Context, run db.Run, e *event
 				}
 			}
 		}
-		hasPrompt, _, err := scalar[bool](ctx, q, "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id=? AND role='user')", turn)
-		if err == nil && !hasPrompt {
-			hasPrompt, err = turnclose.HasScheduledNote(ctx, q, turn)
-		}
+		hasPrompt, _, err := scalar[bool](ctx, q, "SELECT EXISTS(SELECT 1 FROM messages WHERE turn_id=? AND "+db.UserSideSQL("")+")", turn)
 		if err != nil {
 			return err
 		}

@@ -12,7 +12,7 @@ const (
 	sqlSweepProcessed    = "UPDATE relay_requests SET processed_at=(SELECT COALESCE(t.completed_at,?) FROM turns t WHERE t.id=relay_requests.notice_turn_id AND t.status IN ('completed','completed_fallback')) WHERE notified_at IS NOT NULL AND processed_at IS NULL AND notice_turn_id IS NOT NULL"
 	sqlSweepIDs          = "SELECT id FROM relay_requests WHERE state IN ('pending','delivered','answered') OR (state='failed' AND notified_at IS NULL AND alerted_at IS NULL) ORDER BY created_at"
 	sqlTurnCreated       = "SELECT created_at FROM turns WHERE id=?"
-	sqlFollowRowsTmpl    = "SELECT t.id,t.status,t.created_at,t.origin,t.client_request_id,t.queue_class,(SELECT COUNT(*) FROM messages m WHERE m.turn_id=t.id AND m.role='user') FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE c.bot_id=? AND t.id<>? AND {}>=? ORDER BY {},t.rowid"
+	sqlFollowRowsTmpl    = "SELECT t.id,t.status,t.created_at,t.origin,t.client_request_id,t.queue_class,(SELECT COUNT(*) FROM messages m WHERE m.turn_id=t.id AND (m.role='user' OR (m.role='system' AND m.content LIKE '{\"type\":\"scheduled\"%'))) FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE c.bot_id=? AND t.id<>? AND {}>=? ORDER BY {},t.rowid"
 	sqlFollowNoticesTmpl = "SELECT client_request_id,created_at FROM turns WHERE conversation_id=? AND client_request_id LIKE ? ORDER BY {}"
 	sqlChildRequestAt    = "SELECT created_at FROM relay_requests WHERE id=? AND from_bot_id=?"
 	sqlFollowupIDsTmpl   = "SELECT id FROM relay_requests WHERE state='notified' AND to_turn_id IS NOT NULL AND {}>? ORDER BY created_at"

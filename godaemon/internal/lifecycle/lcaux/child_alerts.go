@@ -367,7 +367,7 @@ func LastInboundIsOurAlert(ctx context.Context, store *db.CoreStore, botID strin
 		}
 		rows, err := q.QueryContext(
 			ctx,
-			`SELECT (SELECT m.content FROM messages m WHERE m.turn_id = t.id AND m.role = 'user' ORDER BY m.created_at, m.rowid LIMIT 1)
+			`SELECT (SELECT `+db.UserTextSQL("m.")+` FROM messages m WHERE m.turn_id = t.id AND `+db.UserSideSQL("m.")+` ORDER BY m.created_at, m.rowid LIMIT 1)
 			   FROM turns t
 			  WHERE t.conversation_id = ? AND t.status <> 'queued'
 			  ORDER BY (t.status = 'in_flight') DESC, t.created_at DESC, t.rowid DESC

@@ -11,11 +11,12 @@ import (
 )
 
 type Exchange struct {
-	Prompt      string
-	PromptIndex *uint64
-	Reply       *string
-	Closed      bool
-	At          *string
+	Prompt            string
+	PromptIndex       *uint64
+	Reply             *string
+	Closed            bool
+	At                *string
+	ScheduledPromptID string
 }
 
 func (e Exchange) Key() string {

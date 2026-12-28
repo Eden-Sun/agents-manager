@@ -138,7 +138,21 @@ func ParseClaudeExchanges(text string) []Exchange {
 		case "user":
 			if _, scheduled := transcriptread.ScheduledTask(m); scheduled {
 				closeLast()
-				gap = true
+				promptID, _ := m["promptId"].(string)
+				ex := Exchange{ScheduledPromptID: promptID}
+				msg, _ := m["message"].(map[string]any)
+				ex.Prompt = strings.TrimSpace(partsTextLossy(msg["content"]))
+				if uuid, ok := m["uuid"].(string); ok && uuid != "" {
+					idx := lcaux.Fingerprint(uuid)
+					ex.PromptIndex = &idx
+				}
+				if at, ok := m["timestamp"].(string); ok {
+					ex.At = &at
+				}
+				gap = promptID == ""
+				if !gap {
+					out = append(out, ex)
+				}
 				continue
 			}
 			if flagTrue(m, "isMeta") {
