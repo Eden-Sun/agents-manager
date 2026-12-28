@@ -66,46 +66,54 @@ button.quota-balance {
 
 .quota-api-group {
   flex: none;
-  display: grid;
-  grid-template-columns: max-content max-content;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: center;
-  column-gap: 6px;
-  row-gap: 2px;
   margin-left: 6px;
-  padding: 2px 4px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-sunken);
+  padding: 0 1px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
-.quota-api-group[data-count="1"],
-.quota-api-group[data-count="2"] {
-  grid-template-columns: max-content;
+.quota-api-group:focus-visible {
+  outline: 2px solid var(--accent, #888);
+  outline-offset: 1px;
 }
 
 .quota-api-group .quota-balance {
+  display: flex;
   flex-direction: row;
   align-items: center;
+  justify-content: space-between;
   gap: 4px;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: none;
-  font-size: 11px;
-  line-height: 1.35;
+  height: 11px;
+  font-size: 10px;
+  line-height: 11px;
 }
 
-.quota-api-group .quota-balance.muse-gopaid {
-  padding: 0 3px;
-  border: 1px dashed var(--accent, #888);
-  border-radius: 5px;
+.quota-api-group .quota-balance .kind-glyph {
+  font-size: 10px;
 }
 
-.quota-api-group .muse-gopaid:focus-visible {
-  outline: 2px solid var(--accent, #888);
-  outline-offset: 1px;
+.quota-api-group .quota-balance.warn .quota-balance-v {
+  color: var(--warn, #c98a00);
+}
+
+.quota-api-group .quota-balance.muse-stopped .quota-balance-v {
+  color: var(--accent-ink);
+}
+
+.quota-api-sheet .quota-pop-balance {
+  min-height: 44px;
 }
 
 .api-balances-section {
@@ -201,20 +209,10 @@ button.quota-pop-balance:hover {
 
   .quota-api-group {
     margin-left: 4px;
-    padding: 1px 3px;
-    row-gap: 1px;
   }
 
   .quota-api-group .quota-balance {
-    gap: 2px;
-    font-size: 10.5px;
-    line-height: 1.25;
-  }
-
-  .quota-api-group .quota-balance.warn .quota-balance-v {
-    color: var(--warn, #c98a00);
-    font-weight: 400;
-    opacity: 0.85;
+    gap: 4px;
   }
 }
 

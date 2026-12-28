@@ -79,7 +79,7 @@ test('Muse chip：圖示在左、金額在右，單行不疊字', async () => {
   assert.equal(chipAmount(chip), '$2.50')
 })
 
-test('已自動停止時 chip 是按鈕但外觀只顯示金額：取消不送出，確認只送一次', async () => {
+test('已自動停止時 chip 本身是一般文字（金額加強調色）：整群按鈕點開明細，明細列才可點改付費', async () => {
   const sent: unknown[] = []
   const realFetch = globalThis.fetch
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -88,25 +88,31 @@ test('已自動停止時 chip 是按鈕但外觀只顯示金額：取消不送�
   }) as typeof fetch
   try {
     const past = new Date(Date.now() - 60_000).toISOString()
-    const root = await mount(<MuseClaudeChip settings={{ ...base, auto_stop: true, stop_at: past }} />)
+    const stoppedSettings = { ...base, auto_stop: true, stop_at: past }
+    const root = await mount(<MuseClaudeChip settings={stoppedSettings} />)
     const chip = chipOf(root)!
-    assert.equal(chip.tagName, 'BUTTON')
-    assert.ok(chip.classList.contains('muse-gopaid'), '可點的狀態在格子裡仍看得出來')
+    assert.equal(chip.tagName, 'SPAN', '格子本身不再是按鈕，避免按鈕包按鈕')
+    assert.ok(chip.classList.contains('muse-stopped'), '已自動停止的金額加強調色 class')
     assert.equal(chipAmount(chip), '$2.50')
     const title = chip.getAttribute('title') ?? ''
     assert.match(title, /Muse API bot 已自動停止，點一下可改成付費/)
     assert.doesNotMatch(title, /到期/)
     assert.equal(chip.getAttribute('aria-label'), title)
+    await unmountAll()
+    const sheetRoot = await mount(<MuseClaudeChip variant="row" stoppedAction settings={stoppedSettings} />)
+    const chipRow = sheetRoot.querySelector<HTMLElement>('[data-k=muse-claude-row]')!
+    assert.equal(chipRow.tagName, 'BUTTON', '明細列已自動停止時是可點按鈕')
+    assert.equal(chipRow.querySelector('.quota-pop-balance-v')?.textContent, '$2.50')
     const press = async (label: string) => {
       const b = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button, [role=alertdialog] button')].find((x) => x.textContent?.trim() === label)
       assert.ok(b, label)
       await click(b)
     }
-    await click(chip)
+    await click(chipRow)
     assert.match(document.body.textContent ?? '', /由 Meta 計費/)
     await press('取消')
     assert.deepEqual(sent, [])
-    await click(chip)
+    await click(chipRow)
     await press('改成付費')
     assert.deepEqual(sent, [{ auto_stop: false, reset_count: true }])
   } finally {

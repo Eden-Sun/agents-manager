@@ -8,7 +8,7 @@ import { openAiConsoleTooltipLines } from './balanceTooltip'
 import { useUserTimeZone } from '../lib/userTime'
 import './balanceQuotaChip.css'
 
-export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'row' } = {}) {
+export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'row' | 'cell' } = {}) {
   const t = useT()
   const balance = useOpenAiApiBalance()
   const [open, setOpen] = useState(false)
@@ -43,6 +43,14 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
   const warn = exhausted || view.loggedOut || view.expiringSoon || (configured && (usd < 0 || uncertain > 0 || uncertainCalls > 0))
   const cls = variant === 'row' ? `quota-pop-balance${warn ? ' warn' : ''}` : `quota-balance${exact ? ' exact' : ' estimate'}${warn ? ' warn' : ''}`
 
+  if (variant === 'cell') {
+    return (
+      <span className={cls} data-k="openai-balance">
+        <KindGlyph kind="codex" label={t('OpenAI API 餘額')} />
+        <span className="quota-balance-v">{exhausted ? '$0.0' : configured ? `$${usd.toFixed(1)}` : t('設定')}</span>
+      </span>
+    )
+  }
   return (
     <>
       <button

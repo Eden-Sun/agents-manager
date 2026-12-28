@@ -331,6 +331,8 @@ export default {
   'Muse API bot 會在 {time} 自動停止': 'Muse API bots stop automatically at {time}',
   'Muse API bot 已自動停止': 'Muse API bots have stopped automatically.',
   'Muse API bot 已自動停止，點一下可改成付費': 'Muse API bots have stopped automatically. Click to switch to paid.',
+  '已自動停止': 'auto-stopped',
+  'API 餘額：{list}，點一下看明細': 'API balances: {list}. Tap for details',
   '已用金額依本機 Muse (Claude) bot 的 token 用量與定價估算（未快取輸入 $0.07 / 快取讀取 $0.002 / 輸出 $0.35，每百萬 tokens）': 'Spent amount estimated from local Muse (Claude) bot token usage at uncached input $0.07 / cache read $0.002 / output $0.35 per million tokens',
   '免費期內實際帳單 $0；估算以 Meta 官方帳單為準': 'Actual billing is $0 during the free period; the official Meta bill prevails over this estimate',
   '目前尚無用量讀數，金額顯示為 —。': 'No usage reading yet; the amount is shown as —.',
