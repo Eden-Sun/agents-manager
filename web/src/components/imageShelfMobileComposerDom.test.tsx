@@ -74,7 +74,7 @@ after(async () => {
   await teardownDom()
 })
 
-test('phone width: open shelf omits OutboxFiles, caps height, and collapses to handle bar on composer focus', async () => {
+test('phone width: open shelf omits OutboxFiles, caps height, has no fold button, and stays open on composer focus', async () => {
   installMatchMedia(390)
   useStore.setState({
     selectedBotId: 'a',
@@ -85,6 +85,7 @@ test('phone width: open shelf omits OutboxFiles, caps height, and collapses to h
 
   assert.ok(document.querySelector('.shelf.open.has-items'))
   assert.ok(document.querySelector('.shelf-head'))
+  assert.equal(document.querySelector('.shelf-fold'), null, 'phone shelf must not render fold button')
   assert.ok(document.querySelector('.shelf-list .shelf-card'))
   assert.equal(document.querySelector('.outbox-files'), null, 'phone shelf must not render OutboxFiles')
 
@@ -98,10 +99,8 @@ test('phone width: open shelf omits OutboxFiles, caps height, and collapses to h
     textarea.focus()
   })
 
-  await until(() => document.querySelector('.shelf.open') === null, 'shelf collapses when composer textarea is focused')
-  assert.equal(document.querySelector('.shelf-body'), null)
-  assert.ok(document.querySelector('.shelf.has-items'))
-  assert.ok(document.querySelector('.shelf-handle'), 'collapsed shelf leaves handle bar reachable')
+  assert.ok(document.querySelector('.shelf.open.has-items'), 'phone shelf stays open on composer focus')
+  assert.equal(document.querySelector('.shelf-handle'), null, 'phone shelf never renders collapsed handle')
 })
 
 for (const width of [1280, 1920]) {

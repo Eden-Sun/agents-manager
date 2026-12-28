@@ -56,7 +56,7 @@ after(async () => {
   await teardownDom()
 })
 
-for (const width of [1440, 1180, 820, 390]) {
+for (const width of [1440, 1180, 820]) {
   test(`${width}px：展開時標題列有收合鈕，點了收合、重新載入後維持收合`, async () => {
     installMatchMedia(width)
     localStorage.setItem('am.shelf.open', '1')
@@ -80,3 +80,14 @@ for (const width of [1440, 1180, 820, 390]) {
     assert.equal(localStorage.getItem('am.shelf.open'), '1')
   })
 }
+
+test('390px：手機沒有收合狀態與 » 鈕，即使曾存 0 仍維持展開', async () => {
+  installMatchMedia(390)
+  localStorage.setItem('am.shelf.open', '0')
+  useShelf.getState().add([new File([new Uint8Array([1])], 'shot.jpg', { type: 'image/jpeg' })])
+  await mount(<ImageShelf />)
+  assert.ok(document.querySelector('.shelf.open.has-items'))
+  assert.equal(document.querySelector('.shelf-head .shelf-fold'), null)
+  assert.equal(document.querySelector('.shelf-handle'), null)
+  assert.ok(document.querySelector('.shelf-list .shelf-card'))
+})
