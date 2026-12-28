@@ -324,4 +324,7 @@ export default {
   '目前低於預先整理門檻，現在壓縮會需要一兩分鐘。': 'Below the pre-summarized threshold; compacting now takes a minute or two.',
   '不壓縮': 'Don\'t compact',
   '立即壓縮': 'Compact now',
+  '要順便壓縮這些顧問嗎？': 'Compact these advisors too?',
+  '全部立即壓縮': 'Compact all now',
+  '部分顧問沒有送出壓縮：{list}': 'Some advisors were not compacted: {list}',
 } satisfies Dict

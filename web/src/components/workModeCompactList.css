@@ -1,0 +1,29 @@
+.work-mode-compact-list {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.work-mode-compact-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.work-mode-compact-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-mode-compact-tokens {
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
