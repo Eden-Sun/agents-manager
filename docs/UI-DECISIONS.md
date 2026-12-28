@@ -2468,3 +2468,4 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 - 使用者裁示：閒置保溫後的熱壓（與冰凍熱壓）門檻改為 **15 萬 token**，claude、codex、agy 都用同一個常數（`HotCompactMinTokens`）。12/5 起的「一個數給所有 kind」不變。
 - 同日早先把 claude 從 32.4 萬還原為 20 萬，之後改為 15 萬；32.4 萬是按鈕與提示（`compactHint.ts`）的門檻，不受影響。
 - agy 的 40 萬溢出保護（閒置立即壓）不變，它是另一條規則。
+- 冰凍（不用保溫）路徑照 f97d00c63 以前：claude 仍用 context 占用超過 30%，不改用 15 萬 token；codex 用 15 萬 token。

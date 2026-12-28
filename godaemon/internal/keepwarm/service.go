@@ -212,6 +212,10 @@ WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"
 	minPct := tuning.MinContextPct
 	if idleOnly {
 		minPct = nil
+	} else if frozen && minPct == nil {
+		if p, ok := WarmCompactMinContextPct(bot.Kind); ok {
+			minPct = &p
+		}
 	}
 	var over bool
 	if minPct != nil {

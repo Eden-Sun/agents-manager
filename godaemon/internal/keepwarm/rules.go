@@ -15,14 +15,22 @@ import (
 )
 
 const (
-	KeepWarmAfterSecs        = int64(58 * 60)
-	HotCompactMinTokens      = float64(150_000)
-	FrozenCompactLeadSecs    = int64(6 * 60)
-	KeepWarmText             = "any updates"
-	WarmCompactEchoSecs      = int64(10 * 60)
-	warmCompactTTLMarginSecs = int64(2 * 60)
-	agyCtxAnchorPrefix       = "agy-ctx:"
+	KeepWarmAfterSecs              = int64(58 * 60)
+	HotCompactMinTokens            = float64(150_000)
+	WarmCompactMinContextPctClaude = float64(30)
+	FrozenCompactLeadSecs          = int64(6 * 60)
+	KeepWarmText                   = "any updates"
+	WarmCompactEchoSecs            = int64(10 * 60)
+	warmCompactTTLMarginSecs       = int64(2 * 60)
+	agyCtxAnchorPrefix             = "agy-ctx:"
 )
+
+func WarmCompactMinContextPct(kind string) (float64, bool) {
+	if kinds.Harness(kind) == "claude" {
+		return WarmCompactMinContextPctClaude, true
+	}
+	return 0, false
+}
 
 type Step int
 

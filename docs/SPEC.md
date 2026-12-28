@@ -3257,14 +3257,14 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   狀態存在 `keep_warm_skip` 表（bot_id、按下的時間；daemon 重啟不忘）。**真的活動**＝使用者或 bot 的新回合（錨點晚於按下的時間；保溫／熱壓自己造成的不算）：
   送 prompt 的入口（`primary_keep_warm::note_prompt`，非保溫的 `client_request_id`）立刻清掉，巡邏（`settle_skip`）再補抓 bot 自己的新回合與 statusLine 活動，清掉時推 `bot_status`。
   `plan` 另外判斷「錨點不晚於按下的時間就不動」，所以即使清除晚一拍也不會在活動前誤送。
-  **冰凍熱壓（使用者 2026-10-14）**：按了「不用保溫」的主力（冰凍）不保溫、不送 `any updates`，但 context 達 15 萬 token（與熱壓相同；明確設了 `hot_compact_min_pct` 時改用百分比）時，
+  **冰凍熱壓（使用者 2026-10-14）**：按了「不用保溫」的主力（冰凍）不保溫、不送 `any updates`，但 context 達門檻時（claude 為 context 占用超過 30%，`WarmCompactMinContextPctClaude`；codex 為 15 萬 token，與熱壓相同；明確設了 `hot_compact_min_pct` 時兩者都改用它）時，
   在 cache 到期前 6 分鐘（`FROZEN_COMPACT_LEAD_SECS`）內壓一次 `/compact`（`primary_keep_warm::decide_frozen`）：cache 年齡落在 [TTL − 6 分，TTL − 2 分）、這個錨點之後還沒熱壓過、用量超過門檻才壓，
   走同一條熱壓路徑（綁 run、收據 `primary_cache_actions`、系統訊息）。過了 TTL − 2 分就不壓（讓它涼掉），用量不夠同樣讓它涼；TTL 短於 12 分的 kind 不做。
   壓縮自己造成的活動（`is_warm_compact_echo`）不清掉「不用保溫」，所以壓完仍然冰凍，直到真的活動重新計時。
   **網頁**：冰凍的主力在快取晶片名字旁、側欄列的名字旁畫雪花（`FrozenBadge`，inline SVG、不用 emoji），tooltip 寫「不保溫：cache 到期前會自動壓縮（context 夠大時）」；不畫快取倒數底色。
   桌面狀態列與手機狀態卡的切換鈕：未停用且 ♨ 有效時顯示「保溫中・停止保溫」，按下仍設定 `keep_warm_skip=true`；停用時優先顯示「不保溫中・取消」。取消後依目前 ♨ 狀態回復文案；TTL 到期或新 prompt 清除提示後顯示「不用保溫」（#1874）。不改冰凍熱壓規則。
 - **codex（使用者 2026-12-27）**：
-  - **主力**：58 分保溫、再 58 分且 ≥ 15 萬 token 熱壓、不用保溫、冰凍熱壓、收據、回音期與 run／閒置／排隊守門都與 claude 相同。context token 數來自 rollout 最近一筆 `token_count` 的 `last_token_usage.input_tokens`（本機與遠端，`promptcache.CodexContextTokens`）；超過 5 分鐘沒成功讀到 rollout、或讀數為 0（剛壓縮過）＝讀不到，不壓。冰凍熱壓的門檻同樣用 15 萬 token，不用百分比（40 萬視窗的 30% 只有 12 萬，壓了沒有好處）；明確設了 `hot_compact_min_pct` 時照設定。
+  - **主力**：58 分保溫、再 58 分且 ≥ 15 萬 token 熱壓、不用保溫、冰凍熱壓、收據、回音期與 run／閒置／排隊守門都與 claude 相同。context token 數來自 rollout 最近一筆 `token_count` 的 `last_token_usage.input_tokens`（本機與遠端，`promptcache.CodexContextTokens`）；超過 5 分鐘沒成功讀到 rollout、或讀數為 0（剛壓縮過）＝讀不到，不壓。codex 的冰凍熱壓門檻同樣用 15 萬 token，不用百分比（40 萬視窗的 30% 只有 12 萬，壓了沒有好處）；明確設了 `hot_compact_min_pct` 時照設定。
   - **非主力（顧問、執行者、child）**：不保溫（`keep_warm` 設定對它們無效）。只做一次閒置壓縮，等同 Claude Code 原生的閒置壓縮：`running`、`idle`、沒有在飛或排隊的回合、context ≥ 15 萬 token、閒置落在 [54, 58) 分時送一次 `/compact`，每個錨點一次，走同一條熱壓路徑與收據（`primary_cache_actions`），系統訊息是「Codex 閒置壓縮：…」。這顆 bot 的 5h 或週額度用完（含未過期的撞限紀錄）時不壓；額度讀數不明視為還有，讀取失敗則這一輪不壓。
   - **不把自己當活動**：最近一筆回合是 `/compact`（不論完成或失敗）就不保溫、不壓縮，也不清掉「不用保溫」，直到有別的回合；daemon 重啟後同樣成立（看回合紀錄與收據，不靠記憶體）。child 的壓縮回合不算完成一件工作，不會通知 parent。
   - **送出前看畫面**：codex 的 `/compact`（自動與手動按鈕同一支）先讀畫面，有對話框（審核、更新、換模型、權限、cwd…）回 409 `dialog_open`，輸入框有字或有排隊的補充回 `composer_busy`，讀不出輸入框回 `composer_unreadable`，一個鍵都不打；自動壓縮撤回 claim，在視窗內下一輪再試。
