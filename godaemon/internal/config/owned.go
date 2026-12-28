@@ -35,7 +35,7 @@ var (
 		"openai_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true,
 			"console_balance_enabled": true, "console_balance_interval_minutes": true, "console_state_file": true,
 			"console_org_id": true, "api_bot": true, "voice_input": true, "voice_output": true},
-		"muse_api": {"enabled": true, "key_file": true},
+		"muse_api": {"enabled": true, "key_file": true, "auto_stop": true, "stop_at": true, "count_since": true, "hide_quota_chip": true},
 	}
 	ownedClaudeUseKeys = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
 		"retry_model": true, "provider": true}
@@ -147,11 +147,12 @@ type agentsDoc struct {
 }
 
 type museAPIDoc struct {
-	Enabled    bool   `toml:"enabled"`
-	KeyFile    string `toml:"key_file"`
-	AutoStop   bool   `toml:"auto_stop"`
-	StopAt     string `toml:"stop_at"`
-	CountSince string `toml:"count_since,omitempty"`
+	Enabled       bool   `toml:"enabled"`
+	KeyFile       string `toml:"key_file"`
+	AutoStop      bool   `toml:"auto_stop"`
+	StopAt        string `toml:"stop_at"`
+	CountSince    string `toml:"count_since,omitempty"`
+	HideQuotaChip bool   `toml:"hide_quota_chip,omitempty"`
 }
 
 func museAPIDocOf(c, d MuseAPICfg) *museAPIDoc {
@@ -159,7 +160,7 @@ func museAPIDocOf(c, d MuseAPICfg) *museAPIDoc {
 	if a == nil {
 		return nil
 	}
-	return &museAPIDoc{Enabled: a.Enabled, KeyFile: a.KeyFile, AutoStop: a.AutoStop, StopAt: a.StopAt, CountSince: a.CountSince}
+	return &museAPIDoc{Enabled: a.Enabled, KeyFile: a.KeyFile, AutoStop: a.AutoStop, StopAt: a.StopAt, CountSince: a.CountSince, HideQuotaChip: a.HideQuotaChip}
 }
 
 func unlessDefault[T any](v, def T) *T {

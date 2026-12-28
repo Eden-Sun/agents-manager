@@ -341,6 +341,8 @@ export default {
   '尚未重新計數，計入全部用量。': 'Not recounted yet; counts all usage.',
   '重新計數': 'Recount',
   '啟用 Meta API（總開關）': 'Enable Meta API (master switch)',
+  '隱藏頂部額度列的 Muse API 額度': 'Hide Muse API quota chip in the top strip',
+  '勾選後不在頂部額度列顯示「已用 $…」小卡，點開額度選單的「API 餘額」仍可查看，不影響 Muse bot 運作。': 'Hides the "Used $…" chip in the top quota strip while keeping it under API balances in the quota menu. Muse bots keep working as usual.',
   'Meta API key 檔案': 'Meta API key file',
   '免費期結束自動停止': 'Stop automatically when the free period ends',
   '自動停止時間': 'Auto-stop time',

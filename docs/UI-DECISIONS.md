@@ -2390,3 +2390,8 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 ![執行中有字](screenshots/phone-card-h/390-work-text-light.png)
 ![執行中有字，360px 英文深色](screenshots/phone-card-h/360-work-text-dark-en.png)
 ![手機橫向](screenshots/phone-card-h/844-landscape-dark.png)
+
+## 頂部額度列的 Muse API 額度可設定隱藏（2026-12-26，使用者要求）
+
+- 環境設定「Meta API」新增「隱藏頂部額度列的 Muse API 額度」（`[muse_api] hide_quota_chip`，預設關閉），透過 `PUT /api/muse-api/settings` 存進 `config.toml`，桌機與手機同步生效、不影響 Muse bot 運作。
+- 勾選後頂部額度列不顯示「已用 $…」小卡，點開額度選單的「API 餘額」仍保留 Muse 一列可供偶爾查看。

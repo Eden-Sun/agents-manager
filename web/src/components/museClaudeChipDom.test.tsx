@@ -70,6 +70,16 @@ test('Meta API 未啟用時不顯示 chip', async () => {
   assert.equal(chipOf(root), null)
 })
 
+test('設定隱藏頂部額度列小卡時，chip 隱藏但選單內的 row 仍顯示', async () => {
+  const hidden = { ...base, hide_quota_chip: true }
+  assert.equal(museChipVisible(hidden, 'chip'), false)
+  assert.equal(museChipVisible(hidden, 'row'), true)
+  const chipRoot = await mount(<MuseClaudeChip settings={hidden} />)
+  assert.equal(chipOf(chipRoot), null)
+  const rowRoot = await mount(<MuseClaudeChip variant="row" settings={hidden} />)
+  assert.ok(rowRoot.querySelector('[data-k="muse-claude-row"]'))
+})
+
 test('Muse chip：圖示在左、兩行文字在右，三段各自獨立（不疊在一起）', async () => {
   const root = await mount(<MuseClaudeChip settings={base} />)
   const chip = chipOf(root)!

@@ -48,8 +48,9 @@ export function useMuseApiSettings(): MuseApiSettings | null {
   return settings
 }
 
-export function museChipVisible(settings: MuseApiSettings | null): boolean {
+export function museChipVisible(settings: MuseApiSettings | null, variant: 'chip' | 'row' = 'chip'): boolean {
   if (!settings?.enabled) return false
+  if (variant === 'chip' && settings.hide_quota_chip) return false
   if (!settings.auto_stop) return true
   const at = Date.parse(settings.stop_at)
   return !Number.isNaN(at)
