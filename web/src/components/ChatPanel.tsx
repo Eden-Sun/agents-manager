@@ -1683,7 +1683,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       ? (run?.runtime_model ?? statusInfo?.model_name ?? null)
       : (bot?.model ?? statusInfo?.model_name ?? null)
   const genericEffort = livePair
-    ? (statusInfo?.effort ?? run?.runtime_effort ?? slugEffort)
+    ? (statusInfo?.effort || run?.runtime_effort || slugEffort)
     : bot?.model != null
       ? (bot?.effort ?? slugEffort)
       : (statusInfo?.effort ?? slugEffort)

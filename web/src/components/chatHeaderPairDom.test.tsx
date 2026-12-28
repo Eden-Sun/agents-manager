@@ -99,6 +99,42 @@ test('重啟後 runtime 已是設定值：標題顯示 fab＋L，沒有待重啟
   assert.equal(staleLen(), 0, '沒有落差就不畫 stale')
 })
 
+test('剛重啟 status 還沒有 effort：runtime_effort 已知時標題立刻 fab＋L', async () => {
+  await openClaude(false, {
+    state: 'starting',
+    runtime_model: 'fable',
+    runtime_effort: 'low',
+    status_json: JSON.stringify({ model_name: 'fable', effort: null }),
+  })
+  const tag = desktopTag()!
+  assert.match(tag.textContent ?? '', /fab/)
+  assert.equal(desktopExtra(), 'L', 'status 還沒 effort 時用 run 的 runtime_effort')
+})
+
+test('剛重啟還沒有 status：runtime_effort 已知時標題立刻 fab＋L', async () => {
+  await openClaude(false, {
+    state: 'starting',
+    runtime_model: 'fable',
+    runtime_effort: 'low',
+    status_json: undefined,
+  })
+  const tag = desktopTag()!
+  assert.match(tag.textContent ?? '', /fab/)
+  assert.equal(desktopExtra(), 'L', 'status 還沒到時用 run 的 runtime_effort')
+})
+
+test('運行中還沒有 status：runtime_effort 已知時標題立刻 fab＋L', async () => {
+  await openClaude(false, {
+    state: 'running',
+    runtime_model: 'fable',
+    runtime_effort: 'low',
+    status_json: undefined,
+  })
+  const tag = desktopTag()!
+  assert.match(tag.textContent ?? '', /fab/)
+  assert.equal(desktopExtra(), 'L')
+})
+
 test('啟動中帶上一輪殘留 status：標題顯示設定配對 fab＋L，不混舊強度', async () => {
   await openClaude(false, {
     state: 'starting',
