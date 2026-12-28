@@ -490,6 +490,7 @@
 - **確認框**：線上 → 上線的 sha、共幾個 commit／幾個動到程式碼、commit 清單（最多 30 筆，可捲）、此刻 working 的 bot（換 binary 會等它們，不是按了就砍）、一句話說明「不等 ubuntu-ci、專用 checkout 建置、沒人 working 才換、失敗回滾」（建置與整樹測試已在推 main 前後跑過，這裡不再重跑，2026-09-29）與 log 路徑。開框前當場重讀一次狀態；部署的是**框上那顆**（`sha` 送給 daemon），不是按下去那一刻的 origin/main。焦點預設在「取消」（ConfirmDialog 既有規則）。
 - **kick 還沒裝新版**：確認鍵反灰，框裡寫要先照 `scripts/ops/README.md` install。daemon 也會 503 `kick_outdated`，但不該讓人按了才知道。
 - **結果**：成功寫「已開始立即部署 <sha>…進度看 <log>」；409 分清楚「已經有部署在跑」與「不用部署」；其他錯照 daemon 的 `message` 寫。
+- **確認框精簡（2026-12-28，使用者）**：立即部署確認框不放說明文字（移除「為什麼還沒自動部署」、線上→上線 commit 數、英文 commit 清單、working bot 與排程說明，原因仍留在按鈕 tooltip），內容與更新通知橫幅一致（共用 `useWhatsNew` 與 `WhatsNewList` 顯示 AI 摘要、翻譯與「還有 N 項」展開；只在打開確認框時查詢）；正常情況最多附一行尚未通過的目標 CI 狀態，僅在發生回滾／同 commit 重試／kick 未就緒時各保留一行警示。
 - **問不到 daemon**（#531）：daemon 回錯＝它說了算，按鈕收掉；連不上（多半正在重啟）只代表這一次問不到，留著上一次的狀態、虛線淡化、不給按。
 - **資料**：每 60 秒讀一次 `GET /api/deploy/status`（origin/main 約 5 分鐘一個 push）。mock 模式有一組固定假資料，按下去變成「部署中」。
 
