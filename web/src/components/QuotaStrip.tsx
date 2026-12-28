@@ -43,6 +43,9 @@ import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shou
 import './quotaLimitHit.css'
 import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
 import { noFiveHourCap, projectNoFiveHour } from '../lib/quotaNoFiveHour'
+import { useQuotaDailyHistory } from '../api/quotaHistory'
+import { computeDailyMarks, formatDailySummary, type QuotaHistorySample } from '../lib/quotaDailyMarks'
+import { QuotaDailyMarks } from './QuotaDailyMarks'
 import { limitHitMessage, limitHitWhen } from '../lib/limitHitWhen'
 import './quotaStrip.css'
 import { useUserTimeZone } from '../lib/userTime'
@@ -439,16 +442,43 @@ function scaleDesc(name: string, pct: number, left: number, unit: QuotaScaleUnit
   })
 }
 
-function Bar({ pct, hit = false, mark = null, factor = 1 }: { pct: number | null; hit?: boolean; mark?: number | null; factor?: number }) {
+function Bar({
+  pct,
+  hit = false,
+  mark = null,
+  factor = 1,
+  dailySamples,
+  resetsAt,
+  now,
+}: {
+  pct: number | null
+  hit?: boolean
+  mark?: number | null
+  factor?: number
+  dailySamples?: QuotaHistorySample[]
+  resetsAt?: string | null
+  now?: number
+}) {
+  const wrapRef = useRef<HTMLSpanElement>(null)
   const rounded = pct === null ? null : Math.round(pct)
   const lv = rounded === null ? 'nodata' : rounded <= 5 ? 'crit' : rounded <= 30 ? 'warn' : 'ok'
+  const effectivePct = pct === null ? null : hit ? 0 : pct
   const fillPct = pct === null ? 0 : leftFill(hit || pct === 0 ? pct : scaledFillPct(pct, factor))
+  const hasDaily = Boolean(
+    dailySamples?.length &&
+      effectivePct !== null &&
+      now !== undefined &&
+      computeDailyMarks({ samples: dailySamples, currentLeftPct: effectivePct, resetsAt, now, factor }).ticks.length > 0,
+  )
   return (
     <span className="quota-bar-row">
-      <span className="quota-bar-wrap">
+      <span ref={wrapRef} className={`quota-bar-wrap${hasDaily ? ' has-daily' : ''}`}>
         <span className={`quota-bar ${lv}${lv === 'crit' && !hit && pct !== 0 ? ' tint' : ''}`}>
           <span className="quota-bar-fill" style={{ width: `${fillPct}%` }} />
         </span>
+        {hasDaily && dailySamples && effectivePct !== null && now !== undefined ? (
+          <QuotaDailyMarks wrapRef={wrapRef} samples={dailySamples} currentLeftPct={effectivePct} resetsAt={resetsAt} now={now} factor={factor} />
+        ) : null}
         <TimeMark at={pct === null || hit || pct === 0 ? null : mark} />
       </span>
       <span className={`quota-bar-pct ${lv}${pct === null ? ' nodata' : ''}`} aria-hidden="true">
@@ -1193,6 +1223,7 @@ function PopWindow({
   updatedAt,
   parentAgeText,
   extra,
+  dailySamples,
 }: {
   icon: string
   name: string
@@ -1203,6 +1234,7 @@ function PopWindow({
   limitHit: KindQuota['limit_hit'] | undefined
   updatedAt?: string | null
   parentAgeText?: string
+  dailySamples?: QuotaHistorySample[]
 }) {
   const qLike = { limit_hit: limitHit } as KindQuota
   const t = useT()
@@ -1219,8 +1251,12 @@ function PopWindow({
   const scale = pct === 0 || hit ? null : windowScale(win, w?.resets_at, now)
   const shownName = scaledWindowName(name, scale?.unit ?? null)
   const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(name, pct, left, scale.unit, t) : undefined
+  const dailySummary = dailySamples?.length
+    ? formatDailySummary(computeDailyMarks({ samples: dailySamples, currentLeftPct: hz ? 0 : pct, resetsAt: effReset, now, factor: scale?.factor ?? 1 }).gaps)
+    : ''
+  const rowTitle = [scaleTitle, dailySummary].filter(Boolean).join(' · ') || undefined
   return (
-    <div className="quota-pop-line" title={scaleTitle} aria-label={scaleTitle}>
+    <div className="quota-pop-line" title={rowTitle} aria-label={rowTitle}>
       <span className="quota-win">
         <span className="quota-ico" aria-hidden="true">
           {icon}
@@ -1228,7 +1264,15 @@ function PopWindow({
         {shownName}
         {extra}
       </span>
-      <Bar pct={hz ? 0 : pct} hit={hit} mark={scale?.mark ?? null} factor={scale?.factor ?? 1} />
+      <Bar
+        pct={hz ? 0 : pct}
+        hit={hit}
+        mark={scale?.mark ?? null}
+        factor={scale?.factor ?? 1}
+        dailySamples={dailySamples}
+        resetsAt={effReset}
+        now={now}
+      />
       {}
       <span className="quota-reset" title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
         <span className="quota-ico" aria-hidden="true">
@@ -1277,6 +1321,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
     !agyMissing &&
     known &&
     (five !== null || seven !== null || fable !== null || (entry.kind === 'agy' && (remaining(q?.argon_weekly) !== null || pool !== null)))
+  const dailyHistory = useQuotaDailyHistory(host, entry.kind, entry.identity, hasReadings)
   const hitZeroDrawn =
     entry.kind === 'agy'
       ? (pairPool
@@ -1406,8 +1451,8 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
           ) : (
             <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
           )}
-          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
-          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
+          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.sevenDay} />
+          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.fable} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
           <PopLimitHit hit={hitZeroDrawn ? null : q?.limit_hit} />
           <PopResetCredits credits={q?.reset_credits} now={now} />
         </>
