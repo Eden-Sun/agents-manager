@@ -50,7 +50,7 @@ test('手機與桌機同格：5h 用完 40 分鐘後重置，該列改寫「用�
     const rows = [...cell.querySelectorAll<HTMLElement>('.q-row')]
     assert.equal(rows.length, 2, '手機同格畫 5h、7d 兩列')
     assert.equal(rows[0].querySelector('.q-win')?.firstChild?.textContent, '5h', '窗口名不換成剩幾分')
-    assert.match(rows[0].querySelector('.q-usedup')?.textContent ?? '', /^用完 40m$/, '用完帶重置倒數')
+    assert.match(rows[0].querySelector('.q-usedup')?.textContent ?? '', /^0% ↻40m$/, '用完帶重置倒數')
     assert.equal(rows[1].querySelector('.q-num')?.textContent, '90%', '7d 照常寫數字')
     assert.equal(cell.querySelector('.quota-reset-line'), null, '不再有倒數行')
   } finally {
