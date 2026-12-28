@@ -20,7 +20,7 @@ import { useLang, useT } from '../lib/i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import { WhatsNewList } from './WhatsNewList'
 import { heldByPhone, setDeployStatus, setDeployWait, useDeployWait } from '../store/deployWait'
-import { dismissDeployWait } from '../api/deployWait'
+import { dismissDeployWait, escalateDeployWait } from '../api/deployWait'
 import './deployNow.css'
 
 const POLL_MS = 60_000
@@ -42,6 +42,7 @@ export function DeployNowBadge({
   const [offline, setOffline] = useState(false)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [confirmCall, setConfirmCall] = useState(false)
   const notify = useStore((s) => s.notify)
   const wait = useDeployWait((s) => s.wait)
   const waiting = heldByPhone(wait) ? 'phone' : wait !== null && wait.phase === 'waiting' && !wait.dismissed
@@ -92,6 +93,24 @@ export function DeployNowBadge({
   const fallback = wn.failed ? fallbackCommitsList(status, 5) : null
 
   const held = heldByPhone(wait)
+  const callBlocker = wait?.blockers.find((b) => b.why === 'call') ?? null
+  if (confirmCall && !callBlocker) setConfirmCall(false)
+  const escalateHeld = (interruptCall: boolean, done: string) => {
+    if (!wait) return
+    setOpen(false)
+    setBusy(true)
+    void (async () => {
+      try {
+        const w = await escalateDeployWait(wait.id, interruptCall || undefined)
+        if (w) setDeployWait(w)
+        notify('info', done)
+      } catch (e) {
+        notify('error', t('沒能送出：{reason}', { reason: e instanceof Error ? e.message : String(e) }))
+      } finally {
+        setBusy(false)
+      }
+    })()
+  }
   const dismissHeld = () => {
     if (!wait) return
     setOpen(false)
@@ -210,10 +229,41 @@ export function DeployNowBadge({
                 <button type="button" className="btn" disabled={busy} onClick={dismissHeld}>
                   {t('先等')}
                 </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={busy}
+                  onClick={() => {
+                    if (callBlocker && !wait?.interrupt_call) {
+                      setConfirmCall(true)
+                      return
+                    }
+                    escalateHeld(false, t('好，會盡快更新'))
+                  }}
+                >
+                  {t('現在換版')}
+                </button>
               </p>
             ) : null}
           </div>
         }
+      />
+      <ConfirmDialog
+        open={confirmCall}
+        danger
+        title={t('確認現在換版')}
+        body={<p>{t('「{bot}」正在通話，現在換版會中斷通話。', { bot: callBlocker?.name ?? '' })}</p>}
+        confirmLabel={t('仍要換版')}
+        cancelLabel={t('等掛斷再換')}
+        onDismiss={() => setConfirmCall(false)}
+        onCancel={() => {
+          setConfirmCall(false)
+          if (wait && !wait.user_escalated) escalateHeld(false, t('通話結束後就更新'))
+        }}
+        onConfirm={() => {
+          setConfirmCall(false)
+          escalateHeld(true, t('會中斷通話並盡快更新'))
+        }}
       />
     </>
   )

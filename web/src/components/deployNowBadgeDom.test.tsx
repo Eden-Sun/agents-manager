@@ -361,6 +361,140 @@ test('手機擋著更新時，立即部署確認框裡有「先等」可解除�
   }
 })
 
+const heldWait = (blockers: Array<{ bot_id: string | null; name: string; why: string }>) =>
+  toDeployWait({
+    id: 'w1',
+    commit: 'abcdef1234567',
+    since: new Date().toISOString(),
+    waited_secs: 0,
+    blockers,
+    escalates_at: null,
+    user_escalated: false,
+    dismissed: false,
+    notified: true,
+    phase: 'waiting',
+    rev: 1,
+    summary: '',
+  })
+
+const escalateReply = (b?: { interrupt_call?: boolean }) => ({
+  id: 'w1',
+  commit: 'abcdef1234567',
+  since: new Date().toISOString(),
+  waited_secs: 0,
+  blockers: [],
+  escalates_at: null,
+  user_escalated: true,
+  interrupt_call: b?.interrupt_call === true,
+  dismissed: false,
+  notified: true,
+  phase: 'waiting',
+  rev: 2,
+  summary: '',
+})
+
+const findBtn = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label)
+
+const mountBadge = async () => {
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status: makeStatus(), offline: false })}
+      fetchWhatsNew={async (_from, lang) => ({ from: '', to: '', lang, source: 'summary', items: [], total: 0, more: 0 })}
+    />,
+  )
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('.deploy-badge')!)
+  await settle()
+}
+
+test('手機保留時，確認框裡的「現在換版」在通話中先問，答「仍要換版」才帶中斷旗標', async () => {
+  const calls: [string, string, unknown][] = []
+  const orig = rawTransport.request
+  rawTransport.request = (async (m: string, p: string, b?: { interrupt_call?: boolean }) => {
+    calls.push([m, p, b])
+    return escalateReply(b)
+  }) as typeof rawTransport.request
+  try {
+    await act(async () =>
+      setDeployWait(
+        heldWait([
+          { bot_id: null, name: '手機', why: 'phone' },
+          { bot_id: 'b1', name: 'alpha', why: 'call' },
+        ]),
+      ),
+    )
+    await mountBadge()
+    const swapBtn = [...document.querySelectorAll<HTMLButtonElement>('.deploy-confirm button')].find((b) => b.textContent?.trim() === '現在換版')
+    assert.ok(swapBtn, '確認框裡有「現在換版」')
+    await click(swapBtn!)
+    await settle()
+    assert.ok(document.body.textContent!.includes('「alpha」正在通話，現在換版會中斷通話。'), '先問會不會中斷通話')
+    assert.deepEqual(calls, [], '還沒回答就什麼都不送')
+    await click(findBtn('仍要換版')!)
+    await settle()
+    assert.deepEqual(calls, [['POST', '/deploy/wait/escalate', { id: 'w1', interrupt_call: true }]])
+    assert.equal(document.querySelector('.deploy-confirm'), null, '對話框關掉')
+  } finally {
+    rawTransport.request = orig
+    setDeployWait(null)
+    setDeployStatus(null)
+  }
+})
+
+test('手機保留時，確認框裡的「現在換版」答「等掛斷再換」只送不帶旗標的放寬', async () => {
+  const calls: [string, string, unknown][] = []
+  const orig = rawTransport.request
+  rawTransport.request = (async (m: string, p: string, b?: { interrupt_call?: boolean }) => {
+    calls.push([m, p, b])
+    return escalateReply(b)
+  }) as typeof rawTransport.request
+  try {
+    await act(async () =>
+      setDeployWait(
+        heldWait([
+          { bot_id: null, name: '手機', why: 'phone' },
+          { bot_id: 'b1', name: 'alpha', why: 'call' },
+        ]),
+      ),
+    )
+    await mountBadge()
+    const swapBtn = [...document.querySelectorAll<HTMLButtonElement>('.deploy-confirm button')].find((b) => b.textContent?.trim() === '現在換版')
+    assert.ok(swapBtn, '確認框裡有「現在換版」')
+    await click(swapBtn!)
+    await settle()
+    await click(findBtn('等掛斷再換')!)
+    await settle()
+    assert.deepEqual(calls, [['POST', '/deploy/wait/escalate', { id: 'w1' }]])
+  } finally {
+    rawTransport.request = orig
+    setDeployWait(null)
+    setDeployStatus(null)
+  }
+})
+
+test('只有手機在擋時，確認框裡的「現在換版」直接送出放寬', async () => {
+  const calls: [string, string, unknown][] = []
+  const orig = rawTransport.request
+  rawTransport.request = (async (m: string, p: string, b?: { interrupt_call?: boolean }) => {
+    calls.push([m, p, b])
+    return escalateReply(b)
+  }) as typeof rawTransport.request
+  try {
+    await act(async () => setDeployWait(heldWait([{ bot_id: null, name: '手機', why: 'phone' }])))
+    await mountBadge()
+    const swapBtn = [...document.querySelectorAll<HTMLButtonElement>('.deploy-confirm button')].find((b) => b.textContent?.trim() === '現在換版')
+    assert.ok(swapBtn, '確認框裡有「現在換版」')
+    await click(swapBtn!)
+    await settle()
+    assert.ok(!document.body.textContent!.includes('正在通話'), '沒有通話就不問')
+    assert.deepEqual(calls, [['POST', '/deploy/wait/escalate', { id: 'w1' }]])
+  } finally {
+    rawTransport.request = orig
+    setDeployWait(null)
+    setDeployStatus(null)
+  }
+})
+
 test('no fetch when the badge is hidden', async () => {
   const calls: unknown[] = []
   await mount(
