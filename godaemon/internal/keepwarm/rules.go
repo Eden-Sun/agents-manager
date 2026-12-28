@@ -15,21 +15,50 @@ import (
 )
 
 const (
-	KeepWarmAfterSecs              = int64(58 * 60)
-	HotCompactMinTokens            = float64(200_000)
-	WarmCompactMinContextPctClaude = float64(30)
-	FrozenCompactLeadSecs          = int64(6 * 60)
-	KeepWarmText                   = "any updates"
-	WarmCompactEchoSecs            = int64(10 * 60)
-	warmCompactTTLMarginSecs       = int64(2 * 60)
-	agyCtxAnchorPrefix             = "agy-ctx:"
+	KeepWarmAfterSecs          = int64(58 * 60)
+	HotCompactMinTokens        = float64(200_000)
+	ClaudeWarmCompactMinTokens = float64(324_000)
+	FrozenCompactLeadSecs      = int64(6 * 60)
+	KeepWarmText               = "any updates"
+	WarmCompactEchoSecs        = int64(10 * 60)
+	warmCompactTTLMarginSecs   = int64(2 * 60)
+	agyCtxAnchorPrefix         = "agy-ctx:"
+	claudeAutoCompactBuffer    = float64(33_000)
+	claudeDefaultAutoWindow    = float64(400_000)
 )
 
-func WarmCompactMinContextPct(kind string) (float64, bool) {
-	if kinds.Harness(kind) == "claude" {
-		return WarmCompactMinContextPctClaude, true
+func ClaudeContextWindowSize(statusJSON *string) (float64, bool) {
+	status, ok := measuredStatus(statusJSON)
+	if !ok {
+		return 0, false
 	}
-	return 0, false
+	cw, _ := status["context_window"].(map[string]any)
+	size, ok := number(cw["context_window_size"])
+	if !ok || size <= 0 {
+		return 0, false
+	}
+	return size, true
+}
+
+func ClaudeWarmCompactThreshold(window float64) float64 {
+	if window <= claudeAutoCompactBuffer || window == claudeDefaultAutoWindow {
+		return ClaudeWarmCompactMinTokens
+	}
+	return math.Round((window - claudeAutoCompactBuffer) * ClaudeWarmCompactMinTokens / (claudeDefaultAutoWindow - claudeAutoCompactBuffer))
+}
+
+func WarmCompactMinTokens(kind string, statusJSON *string, contextTokens *uint32) float64 {
+	if kinds.Harness(kind) != "claude" {
+		return HotCompactMinTokens
+	}
+	window := 0.0
+	if contextTokens != nil && *contextTokens > 0 {
+		window = float64(*contextTokens)
+	}
+	if size, ok := ClaudeContextWindowSize(statusJSON); ok && (window == 0 || size < window) {
+		window = size
+	}
+	return ClaudeWarmCompactThreshold(window)
 }
 
 type Step int

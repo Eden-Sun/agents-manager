@@ -9,15 +9,32 @@ import (
 )
 
 func TestThresholds(t *testing.T) {
-	if KeepWarmAfterSecs != 3480 || HotCompactMinTokens != 200_000 || WarmCompactMinContextPctClaude != 30 {
+	if KeepWarmAfterSecs != 3480 || HotCompactMinTokens != 200_000 || ClaudeWarmCompactMinTokens != 324_000 {
 		t.Fatal("thresholds")
 	}
-	if p, ok := WarmCompactMinContextPct("claude"); !ok || p != 30 {
-		t.Fatal("claude pct")
-	}
-	for _, k := range []string{"codex", "grok", "agy"} {
-		if _, ok := WarmCompactMinContextPct(k); ok {
-			t.Fatal(k)
+	cw := func(size string) *string { return ptr(`{"context_window":{"context_window_size":` + size + `}}`) }
+	u32 := func(v uint32) *uint32 { return &v }
+	for i, c := range []struct {
+		kind   string
+		status *string
+		ctx    *uint32
+		want   float64
+	}{
+		{"claude", cw("1000000"), u32(400_000), 324_000},
+		{"muse-claude", cw("1000000"), u32(400_000), 324_000},
+		{"claude", cw("200000"), u32(400_000), 147_433},
+		{"claude", cw("1000000"), u32(500_000), 412_283},
+		{"claude", cw("1000000"), u32(1_000_000), 853_700},
+		{"claude", nil, u32(400_000), 324_000},
+		{"claude", nil, nil, 324_000},
+		{"claude", cw("200000"), nil, 147_433},
+		{"claude", ptr(`{"context_window":{"context_window_size":200000},"_agm_resumed_context":true}`), u32(400_000), 324_000},
+		{"codex", cw("1000000"), u32(400_000), 200_000},
+		{"agy", cw("1000000"), u32(400_000), 200_000},
+		{"grok", cw("1000000"), u32(400_000), 200_000},
+	} {
+		if got := WarmCompactMinTokens(c.kind, c.status, c.ctx); got != c.want {
+			t.Errorf("case %d (%s): got %v want %v", i, c.kind, got, c.want)
 		}
 	}
 }
