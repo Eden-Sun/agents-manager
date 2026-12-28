@@ -50,12 +50,15 @@ export function PickShadow() {
           <header>
             <h3>{new Date(row.at).toLocaleString()}</h3>
             <span className="pick-pool">{row.target}</span>
-            <span className={`pick-badge${row.actual_bot_id === row.rule_bot_id ? '' : ' warn'}`}>{row.actual_bot_id === row.rule_bot_id ? t('相同') : t('不同')}</span>
+            <span className={`pick-badge${row.actual_bot_id && row.actual_bot_id === row.rule_bot_id ? '' : ' warn'}`}>
+              {!row.actual_bot_id && !row.rule_bot_id ? t('沒有人可派') : row.actual_bot_id === row.rule_bot_id ? t('相同') : t('不同')}
+            </span>
           </header>
           <p className="pick-choice">
-            <span>{t('實際：{name}', { name: candidateName(row.candidates, row.actual_bot_id) })}</span>
+            <span>{row.target.startsWith('for:') ? t('今天清單第一位：{name}', { name: candidateName(row.candidates, row.actual_bot_id) }) : t('實際：{name}', { name: candidateName(row.candidates, row.actual_bot_id) })}</span>
             <span>{t('規則：{name}', { name: candidateName(row.candidates, row.rule_bot_id) })}</span>
             {row.idle_alternative_bot_id && <span data-testid="pick-idle-alt">{t('規則選的正在忙，閒置的是：{name}', { name: candidateName(row.candidates, row.idle_alternative_bot_id) })}</span>}
+            {row.hard_rule_bot_id !== undefined && <span>{t('如果是難任務：{name}', { name: candidateName(row.candidates, row.hard_rule_bot_id) })}</span>}
           </p>
           <details>
             <summary>{t('候選與剔除原因')}</summary>

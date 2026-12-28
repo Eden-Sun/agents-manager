@@ -17,6 +17,7 @@ import (
 )
 
 type candidate struct {
+	denials         []string
 	bot             db.Bot
 	eligible        bool
 	reasons         []string
@@ -29,9 +30,12 @@ type candidate struct {
 	status          string
 }
 
+const quotaDenial = "額度用盡"
+
 func (c *candidate) deny(reason string) {
 	c.eligible = false
 	c.reasons = append(c.reasons, reason)
+	c.denials = append(c.denials, reason)
 }
 
 func asciiLower(s string) string {
@@ -172,7 +176,7 @@ func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, run *db.Run, s
 		if q.FiveHour == nil {
 			c.reasons = append(c.reasons, "額度未知")
 		} else if q.FiveHour.UsedPct >= 85.0 {
-			c.deny("額度用盡")
+			c.deny(quotaDenial)
 		}
 	}
 

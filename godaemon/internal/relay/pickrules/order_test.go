@@ -1,6 +1,7 @@
 package pickrules
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -58,10 +59,68 @@ func TestAnExhaustedFiveHourWindowOrALimitHitDropsTheCandidate(t *testing.T) {
 	if ranked[0].Drop != DropLimitHit {
 		t.Fatal(ranked[0].Drop)
 	}
-	if ranked = Rank([]Input{{ID: "x", Key: "a", Pool: "main", Reading: r, Excluded: "quota_blocked"}}, nil, ""); ranked[0].Drop != "quota_blocked" {
+	if ranked = Rank([]Input{{ID: "x", Key: "a", Pool: "main", Reading: r, Excluded: ExcludedDisabled}}, nil, ""); ranked[0].Drop != ExcludedDisabled {
 		t.Fatal(ranked[0].Drop)
 	}
 	if r = ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now.Add(2*time.Hour)); r.Blocked != "" {
 		t.Fatalf("expired: %+v", r)
 	}
 }
+
+func TestIdleComesFirstWhateverTheBusyOnesReading(t *testing.T) {
+	ten, fifty := 10.0, 50.0
+	busy := Input{ID: "busy", Key: "a", Pool: "main", State: StateBusy, Reading: Reading{Known: true, LeftPct: 50, HoursToReset: &ten}}
+	for name, reading := range map[string]Reading{
+		"worse score":   {Known: true, LeftPct: 50, HoursToReset: &fifty},
+		"unknown":       {},
+		"no reset time": {Known: true, LeftPct: 50},
+	} {
+		ranked := Rank([]Input{busy, {ID: "idle", Key: "a", Pool: "main", State: StateIdle, Tie: 1, Reading: reading}}, nil, "")
+		if ranked[0].ID != "idle" {
+			t.Error(name, ranked[0].ID)
+		}
+	}
+}
+
+func TestAUsedUpWindowNamesItselfOverAQuotaOrEligibilityExclusion(t *testing.T) {
+	for excluded, want := range map[string]string{
+		ExcludedQuota: DropLimitHit, ExcludedNotEligible: DropLimitHit, "": DropLimitHit,
+		ExcludedDisabled: ExcludedDisabled, ExcludedNotAllowed: ExcludedNotAllowed,
+	} {
+		ranked := Rank([]Input{{ID: "x", Key: "a", Pool: "main", Excluded: excluded, Reading: Reading{Blocked: DropLimitHit}}}, nil, "")
+		if ranked[0].Drop != want {
+			t.Error(excluded, ranked[0].Drop)
+		}
+	}
+}
+
+func TestTheRowRecordsTheIdleAlternativeAndTheHardTaskChoiceWithItsOwnID(t *testing.T) {
+	rules := []config.ExecutorRuleCfg{
+		{Key: "spare", Pool: "main", Fields: config.ExecutorRuleFields{Use: config.RuleUseSparing}},
+		{Key: "small", Pool: "main", Fields: config.ExecutorRuleFields{SmallTasksOnly: true}},
+	}
+	log := &Log{Path: t.TempDir() + "/picks.jsonl"}
+	r := &Recorder{
+		Rules:  func(context.Context) ([]config.ExecutorRuleCfg, error) { return rules, nil },
+		Quotas: noQuotas{}, Now: time.Now, Log: log,
+	}
+	before := time.Now().UnixMilli()
+	r.Record(context.Background(), Request{Candidates: []Candidate{
+		{ID: "busy-small", Key: "small", State: StateBusy},
+		{ID: "idle-spare", Key: "spare", State: StateIdle, Tie: 1},
+	}})
+	rows, err := log.Rows()
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	row := rows[0]
+	if row.Choice != "busy-small" || row.IdleAlt != "idle-spare" || row.HardChoice == nil || *row.HardChoice != "idle-spare" || row.ID < before {
+		t.Fatalf("%+v", row)
+	}
+}
+
+type noQuotas struct{}
+
+func (noQuotas) Get(string) (qm.Quota, bool) { return qm.Quota{}, false }
+func (noQuotas) IsStale(string) bool         { return false }
+func (noQuotas) NoFiveHour(string) bool      { return false }

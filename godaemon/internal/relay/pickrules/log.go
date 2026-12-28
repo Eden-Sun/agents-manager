@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 )
 
 const (
@@ -17,15 +18,16 @@ const (
 )
 
 type Row struct {
-	ID         int64  `json:"id"`
-	At         string `json:"at"`
-	ProjectID  string `json:"project_id"`
-	Target     string `json:"target"`
-	Actual     string `json:"actual_bot_id,omitempty"`
-	Choice     string `json:"rule_bot_id,omitempty"`
-	IdleAlt    string `json:"idle_alternative_bot_id,omitempty"`
-	Candidates []Eval `json:"candidates"`
-	Mark       string `json:"mark,omitempty"`
+	ID         int64   `json:"id"`
+	At         string  `json:"at"`
+	ProjectID  string  `json:"project_id"`
+	Target     string  `json:"target"`
+	Actual     string  `json:"actual_bot_id,omitempty"`
+	Choice     string  `json:"rule_bot_id,omitempty"`
+	IdleAlt    string  `json:"idle_alternative_bot_id,omitempty"`
+	HardChoice *string `json:"hard_rule_bot_id,omitempty"`
+	Candidates []Eval  `json:"candidates"`
+	Mark       string  `json:"mark,omitempty"`
 }
 
 type Log struct {
@@ -79,7 +81,7 @@ func (l *Log) Append(r Row) error {
 	if err := l.loadLocked(); err != nil {
 		return err
 	}
-	l.nextID++
+	l.nextID = max(l.nextID+1, time.Now().UnixMilli())
 	r.ID = l.nextID
 	l.rows = append(l.rows, r)
 	l.trimLocked()

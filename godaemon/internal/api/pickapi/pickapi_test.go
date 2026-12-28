@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -171,15 +172,20 @@ func TestPreviewAndShadowMarks(t *testing.T) {
 	if first("small") != "a" || first("hard") != "b" {
 		t.Fatal(out)
 	}
-	for _, row := range []pickrules.Row{{Actual: "a", Choice: "a"}, {Actual: "a", Choice: "b"}} {
+	for _, row := range []pickrules.Row{{Actual: "a", Choice: "a"}, {Actual: "a", Choice: "b"}, {}} {
 		if err := r.d.Log.Append(row); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if code, o := r.call(mark, http.MethodPut, "/x", `{"mark":"rule"}`, "2"); code != 200 {
+	stored, err := r.d.Log.Rows()
+	if err != nil || len(stored) != 3 {
+		t.Fatal(stored, err)
+	}
+	second := strconv.FormatInt(stored[1].ID, 10)
+	if code, o := r.call(mark, http.MethodPut, "/x", `{"mark":"rule"}`, second); code != 200 {
 		t.Fatal(code, o)
 	}
-	if code, _ := r.call(mark, http.MethodPut, "/x", `{"mark":"both"}`, "2"); code != 400 {
+	if code, _ := r.call(mark, http.MethodPut, "/x", `{"mark":"both"}`, second); code != 400 {
 		t.Fatal(code)
 	}
 	if code, _ := r.call(mark, http.MethodPut, "/x", `{"mark":"rule"}`, "9"); code != 404 {
@@ -187,8 +193,8 @@ func TestPreviewAndShadowMarks(t *testing.T) {
 	}
 	_, out = r.call(shadow, http.MethodGet, "/x", "", "")
 	s := out["summary"].(map[string]any)
-	if s["total"] != float64(2) || s["agree"] != float64(1) || s["marked"] != float64(1) || s["rule_right"] != float64(1) ||
-		out["rows"].([]any)[0].(map[string]any)["mark"] != "rule" {
+	if s["total"] != float64(3) || s["agree"] != float64(1) || s["marked"] != float64(1) || s["rule_right"] != float64(1) ||
+		out["rows"].([]any)[1].(map[string]any)["mark"] != "rule" {
 		t.Fatal(out)
 	}
 }

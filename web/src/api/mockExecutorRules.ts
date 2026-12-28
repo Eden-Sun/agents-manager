@@ -21,7 +21,7 @@ const candidates = (): Candidate[] => [
 ]
 
 const shadowRows = (): ShadowRow[] => [
-  { id: 2, at: '2026-12-28T02:12:00Z', project_id: 'p1', target: 'bot:cluster:claude', actual_bot_id: 'opu-clau-1', rule_bot_id: 'son-clau-1', idle_alternative_bot_id: 'opu-clau-1', candidates: candidates() },
+  { id: 2, at: '2026-12-28T02:12:00Z', project_id: 'p1', target: 'for:x', actual_bot_id: 'opu-clau-1', rule_bot_id: 'son-clau-1', idle_alternative_bot_id: 'opu-clau-1', candidates: candidates() },
   { id: 1, at: '2026-12-28T01:40:00Z', project_id: 'p1', target: 'bot:auto', actual_bot_id: 'son-clau-1', rule_bot_id: 'son-clau-1', candidates: candidates() },
 ]
 

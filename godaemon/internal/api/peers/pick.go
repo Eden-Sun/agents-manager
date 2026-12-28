@@ -7,7 +7,7 @@ import (
 )
 
 func (d *Deps) recordPick(ctx context.Context, v view, forTrack string, found []*candidate) {
-	if d.Picks == nil || v.caller == nil || !d.Picks.Active(ctx) {
+	if d.Picks == nil || v.caller == nil {
 		return
 	}
 	req := pickrules.Request{ProjectID: v.project.ID, Target: "for:" + forTrack}
@@ -24,9 +24,17 @@ func (d *Deps) recordPick(ctx context.Context, v view, forTrack string, found []
 		}
 		in := pickrules.Candidate{ID: c.bot.ID, Name: c.bot.Name, Kind: c.bot.Kind, Model: c.bot.Model, Key: c.quotaKey, State: state, Tie: i}
 		if !c.eligible {
-			in.Excluded = "not_eligible"
+			in.Excluded = pickrules.ExcludedNotEligible
+			if len(c.denials) == 1 && c.denials[0] == quotaDenial {
+				in.Excluded = pickrules.ExcludedQuota
+			}
 		}
 		req.Candidates = append(req.Candidates, in)
 	}
-	d.Picks.Record(ctx, req)
+	picks := d.Picks
+	pickrules.Detach(ctx, func(ctx context.Context) {
+		if picks.Active(ctx) {
+			picks.Record(ctx, req)
+		}
+	})
 }

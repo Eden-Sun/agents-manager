@@ -6,6 +6,7 @@ import { resetStoreForTest } from '../store/store'
 import { rawTransport, installMockTransport } from '../api/index'
 import { resetMockExecutorRules } from '../api/mockExecutorRules'
 import { PickRulesPanel } from './PickRulesPanel'
+import { dropText } from './pickRulesModel'
 
 const original = rawTransport
 
@@ -58,4 +59,19 @@ test('預覽順序與試跑紀錄標記會更新統計', async () => {
   assert.match(root.querySelector('[data-testid="pick-summary"]')?.textContent ?? '', /共 2 次，規則和實際相同 1 次。已標記 0 次/)
   await click(button(root.querySelector('[data-testid="pick-row"]') as Element, '規則對'))
   assert.match(root.querySelector('[data-testid="pick-summary"]')?.textContent ?? '', /已標記 1 次：規則對 1/)
+})
+
+test('後端會送的每一種剔除代碼都有中文', () => {
+  for (const code of ['never', 'model_denied', 'under_reserve', 'small_tasks_only', 'five_hour_exhausted', 'limit_hit', 'disabled', 'quota_blocked', 'not_allowed', 'not_eligible']) {
+    assert.notEqual(dropText(code), code, code)
+  }
+})
+
+test('清單型的紀錄不寫成實際派工', async () => {
+  const root = await mount(<PickRulesPanel />)
+  await settle()
+  await click(button(root, '試跑紀錄'))
+  const [listed, sent] = [...root.querySelectorAll('[data-testid="pick-row"]')]
+  assert.match(listed.textContent ?? '', /今天清單第一位：opu-clau-1/)
+  assert.match(sent.textContent ?? '', /實際：son-clau-1/)
 })

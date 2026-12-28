@@ -42,7 +42,7 @@ func TestRecorderStoresTheRuleChoiceOnlyWhenRulesExist(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 	got := rows[0]
-	if got.ID != 1 || got.Actual != "a" || got.Choice != "b" || got.At != stamp || len(got.Candidates) != 2 ||
+	if got.ID == 0 || got.Actual != "a" || got.Choice != "b" || got.At != stamp || len(got.Candidates) != 2 ||
 		got.Candidates[0].ID != "b" || *got.Candidates[0].LeftPct != 80 || got.Candidates[1].Drop != DropNever {
 		t.Fatalf("%+v", got)
 	}
@@ -52,10 +52,19 @@ func TestLogKeepsTheNewestRowsAcrossReloads(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "picks.jsonl")
 	l := &Log{Path: path}
 	total := KeepRows + slackRows + 7
+	var ids []int64
+	last := func(log *Log) int64 {
+		rows, err := log.Rows()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows[len(rows)-1].ID
+	}
 	for i := range total {
 		if err := l.Append(Row{Target: strconv.Itoa(i)}); err != nil {
 			t.Fatal(err)
 		}
+		ids = append(ids, last(l))
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
@@ -66,15 +75,16 @@ func TestLogKeepsTheNewestRowsAcrossReloads(t *testing.T) {
 	again := &Log{Path: path}
 	for range 2 {
 		rows, err := again.Rows()
-		if err != nil || len(rows) != KeepRows || rows[len(rows)-1].ID != int64(total) || rows[0].ID != int64(total-KeepRows+1) {
+		if err != nil || len(rows) != KeepRows || rows[len(rows)-1].ID != ids[len(ids)-1] || rows[0].ID != ids[len(ids)-KeepRows] {
 			t.Fatal(len(rows), err)
 		}
 		if err := again.Append(Row{}); err != nil {
 			t.Fatal(err)
 		}
-		total++
-		if rows, err := (&Log{Path: path}).Rows(); err != nil || rows[len(rows)-1].ID != int64(total) {
-			t.Fatal("the row after a torn line is lost", err)
+		added := last(again)
+		if added <= ids[len(ids)-1] || last(&Log{Path: path}) != added {
+			t.Fatal("the row after a torn line is lost")
 		}
+		ids = append(ids, added)
 	}
 }

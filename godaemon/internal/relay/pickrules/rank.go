@@ -23,6 +23,11 @@ const (
 	DropFiveHour     = "five_hour_exhausted"
 	DropLimitHit     = "limit_hit"
 
+	ExcludedDisabled    = "disabled"
+	ExcludedQuota       = "quota_blocked"
+	ExcludedNotAllowed  = "not_allowed"
+	ExcludedNotEligible = "not_eligible"
+
 	SizeHard = "hard"
 
 	minScoreHours = 0.5
@@ -185,9 +190,9 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string) []Eval {
 		}
 		denied := slices.ContainsFunc(f.DenyModels, func(m string) bool { return sameModel(in.Model, m) })
 		switch {
-		case e.Drop != "":
-		case r.Blocked != "":
+		case r.Blocked != "" && (e.Drop == "" || e.Drop == ExcludedQuota || e.Drop == ExcludedNotEligible):
 			e.Drop = r.Blocked
+		case e.Drop != "":
 		case f.Use == config.RuleUseNever:
 			e.Drop = DropNever
 		case denied:

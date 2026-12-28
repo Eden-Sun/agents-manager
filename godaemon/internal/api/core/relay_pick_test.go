@@ -32,6 +32,7 @@ func TestAutoDispatchIsRecordedForShadowRulesWithoutChangingTheChoice(t *testing
 	if code, body := e.resolve("bot:auto:cheap", asPlain); code != 200 || body != want {
 		t.Fatalf("%d %s", code, body)
 	}
+	pickrules.Wait()
 	if len(spy.seen) != 0 {
 		t.Fatalf("recorded with the switch off: %+v", spy.seen)
 	}
@@ -39,6 +40,7 @@ func TestAutoDispatchIsRecordedForShadowRulesWithoutChangingTheChoice(t *testing
 	if code, body := e.resolve("bot:auto:cheap", asPlain); code != 200 || body != want {
 		t.Fatalf("%d %s", code, body)
 	}
+	pickrules.Wait()
 	if len(spy.seen) != 1 {
 		t.Fatalf("%+v", spy.seen)
 	}
@@ -50,5 +52,29 @@ func TestAutoDispatchIsRecordedForShadowRulesWithoutChangingTheChoice(t *testing
 	if req.Actual != "b" || req.Target != "bot:auto:cheap" || got["b"].Tie >= got["api"].Tie ||
 		got["api"].Key != "claude:cc1" || got["api"].State != pickrules.StateBusy || got["cx"].Excluded != "disabled" || got["b"].Excluded != "" {
 		t.Fatalf("%+v", req)
+	}
+}
+
+type stuckPicks struct{ release chan struct{} }
+
+func (s stuckPicks) Active(context.Context) bool {
+	<-s.release
+	return false
+}
+
+func (stuckPicks) Record(context.Context, pickrules.Request) {}
+
+func TestAStuckShadowRecordDoesNotDelayTheDispatch(t *testing.T) {
+	e := resolveEnv(t)
+	all := expertcluster.ScopeAll()
+	e.f.scope = &all
+	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{member("b", true, true)}}}
+	stuck := stuckPicks{release: make(chan struct{})}
+	runtime.Load().Picks = stuck
+	code, body := e.resolve("bot:auto:cheap", asPlain)
+	close(stuck.release)
+	pickrules.Wait()
+	if code != 200 {
+		t.Fatalf("%d %s", code, body)
 	}
 }

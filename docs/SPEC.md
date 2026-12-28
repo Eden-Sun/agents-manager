@@ -3326,7 +3326,9 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 3. 同類別先閒置、再未啟動、最後忙碌（派給忙碌的只會排隊，分數再高也不越過同類別的閒置者；類別仍優先於閒置）；狀態相同再依「剩餘百分比 ÷ 距重置小時（下限 0.5）」由大到小；算不出的排在後面。
 4. 同分時 `prefer_model` 優先，再依今天的順序（同 `pickBestCmp`）。
 
-規則選到忙碌的、而較低類別有閒置者時，影子記錄同時寫 `rule_bot_id`（照上面的順序）與 `idle_alternative_bot_id`，讓使用者用資料判斷這種情況。
+規則選到忙碌的、而較低類別有閒置者時，影子記錄同時寫 `rule_bot_id`（照上面的順序）與 `idle_alternative_bot_id`，讓使用者用資料判斷這種情況。難任務的挑法不同時另記 `hard_rule_bot_id`。額度造成的剔除一律用自己的代碼（`five_hour_exhausted`、`limit_hit`，或只有額度這一項不合格時的 `quota_blocked`），不併在 `not_eligible`。
+
+影子記錄在派工回覆之外的 goroutine 進行（上限 5 秒），不拖慢派工。`bot:auto` 列的 `actual` 是真的派到的成員；`peers?for=` 列只知道今天清單第一位，畫面照實這樣寫。
 
 額度讀數取週窗（claude fable 模型與 agy argon 模型取它與專屬週窗中較緊的；沒有週窗才用 5 小時窗）。讀數過期（超過 30 分鐘或標記 stale）、缺少或該窗已過重置點時視為未知：算 `normal`，`reserve_pct` 與 `near_reset` 不作用，`never`、`sparing`、拒絕模型照舊。
 

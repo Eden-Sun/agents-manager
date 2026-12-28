@@ -20,10 +20,20 @@ func memberState(m expertcluster.Member) (string, int) {
 }
 
 func recordAutoPick(ctx context.Context, rt *Runtime, sender, project, target string, reply map[string]any, members []expertcluster.Member, track *string) {
-	if rt.Picks == nil || !rt.Picks.Active(ctx) {
+	if rt.Picks == nil {
 		return
 	}
+	actual, _ := reply["to_bot_id"].(string)
 	ordered := slices.Clone(members)
+	pickrules.Detach(ctx, func(ctx context.Context) {
+		recordPickRow(ctx, rt, sender, project, target, actual, ordered, track)
+	})
+}
+
+func recordPickRow(ctx context.Context, rt *Runtime, sender, project, target, actual string, ordered []expertcluster.Member, track *string) {
+	if !rt.Picks.Active(ctx) {
+		return
+	}
 	slices.SortStableFunc(ordered, func(a, b expertcluster.Member) int {
 		_, ra := memberState(a)
 		_, rb := memberState(b)
@@ -32,8 +42,7 @@ func recordAutoPick(ctx context.Context, rt *Runtime, sender, project, target st
 		}
 		return expertcluster.CompareMembers(a, b, track)
 	})
-	req := pickrules.Request{ProjectID: project, Target: target}
-	req.Actual, _ = reply["to_bot_id"].(string)
+	req := pickrules.Request{ProjectID: project, Target: target, Actual: actual}
 	for i, m := range ordered {
 		if m.ID == sender {
 			continue
@@ -42,11 +51,11 @@ func recordAutoPick(ctx context.Context, rt *Runtime, sender, project, target st
 		c := pickrules.Candidate{ID: m.ID, Name: m.Name, Kind: m.Kind, Model: m.Model, Key: m.QuotaKey, State: state, Tie: i}
 		switch {
 		case !m.ManagerUse:
-			c.Excluded = "disabled"
+			c.Excluded = pickrules.ExcludedDisabled
 		case m.QuotaBlocked:
-			c.Excluded = "quota_blocked"
+			c.Excluded = pickrules.ExcludedQuota
 		case rt.Policy.PromptAllowed(ctx, sender, m.ID, relay.AdmitNewRequest) != nil:
-			c.Excluded = "not_allowed"
+			c.Excluded = pickrules.ExcludedNotAllowed
 		}
 		req.Candidates = append(req.Candidates, c)
 	}

@@ -423,7 +423,7 @@ func shadow(d *Deps, _ http.ResponseWriter, _ *http.Request) (any, error) {
 	var s summary
 	s.Total = len(rows)
 	for _, row := range rows {
-		agree := row.Actual == row.Choice
+		agree := row.Actual != "" && row.Actual == row.Choice
 		if agree {
 			s.Agree++
 		}
