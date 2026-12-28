@@ -51,6 +51,7 @@ type Store struct {
 	clock    ports.Clock
 	mu       sync.Mutex
 	entries  map[string]*entry
+	pricer   Pricer
 	inflight map[string]struct{}
 }
 
