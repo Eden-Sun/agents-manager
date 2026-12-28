@@ -185,3 +185,39 @@ test('installPresenceReporter：離線時心跳與失敗重試都停打，連線
     restore()
   }
 })
+
+test('installPresenceReporter：排好的失敗重試觸發時若已離線，不再送', async () => {
+  const { clock, restore } = installManualClockTimers()
+  const origRequest = rawTransport.request
+  const reports: Array<Record<string, unknown>> = []
+  let fail = false
+  rawTransport.request = (async (_method: string, path: string, body?: unknown) => {
+    if (path === '/push/presence' && body && typeof body === 'object') {
+      reports.push(body as Record<string, unknown>)
+      if (fail) throw new Error('offline')
+    }
+    return { ok: true }
+  }) as typeof rawTransport.request
+  try {
+    setVisibility('visible')
+    setOnline(true)
+    const stop = installPresenceReporter(() => 'bot-1', 2_000)
+    assert.equal(reports.length, 1)
+
+    fail = true
+    window.dispatchEvent(new Event('focus'))
+    assert.equal(reports.length, 2)
+    await flushMicrotasks()
+
+    setOnline(false)
+    await clock.advance(2_000)
+    assert.equal(reports.length, 2, '排好的重試觸發時已離線，不該再送')
+
+    stop()
+  } finally {
+    setOnline(true)
+    setVisibility('visible')
+    rawTransport.request = origRequest
+    restore()
+  }
+})

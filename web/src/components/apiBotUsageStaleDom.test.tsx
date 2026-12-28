@@ -123,3 +123,39 @@ test('ApiBotUsageBar：背景分頁掛載與 turn 變動都不打；回前景補
     restore()
   }
 })
+
+test('ApiBotUsageBar：週期請求未完成時回前景，結束後補刷一次', async () => {
+  const { clock, restore } = installManualClockTimers()
+  const origRequest = rawTransport.request
+  const waiting: Array<(recorded: number) => void> = []
+  rawTransport.request = ((method: string, path: string, body?: unknown) => {
+    if (path.includes('/api-usage')) {
+      return new Promise((resolve) => waiting.push((recorded) => resolve(usageFor(recorded))))
+    }
+    if (path === '/claude-api/cap') return { cap_usd: null, since: null, spent_usd: 0 }
+    return origRequest(method as never, path, body)
+  }) as typeof rawTransport.request
+  useStore.setState({ turns: { 'bot-1': {} } })
+  try {
+    setVisibility('visible')
+    setOnline(true)
+    await mount(<ApiBotUsageBar botId="bot-1" onToggleOverview={() => {}} />)
+    await flush()
+    assert.equal(waiting.length, 1)
+
+    await clock.advance(10_000)
+    assert.equal(waiting.length, 2, '週期拍子發一次')
+
+    setVisibility('hidden')
+    setVisibility('visible')
+    await flush()
+    assert.equal(waiting.length, 2, '週期請求未完成時回前景先不重打')
+
+    waiting[1](1_000_000)
+    await flush()
+    assert.equal(waiting.length, 3, '未完成的週期請求結束後補刷一次')
+  } finally {
+    restore()
+    rawTransport.request = origRequest
+  }
+})

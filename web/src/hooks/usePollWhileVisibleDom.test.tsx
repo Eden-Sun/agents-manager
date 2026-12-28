@@ -117,3 +117,36 @@ test('inFlightGuard：前一拍還在飛時後面的拍子跳過；飛完才繼�
     restore()
   }
 })
+
+test('inFlightGuard：未完成時的回前景排一次補跑，多次喚醒也只補一次', async () => {
+  const { clock, restore } = installManualClockTimers()
+  let ticks = 0
+  const releases: Array<() => void> = []
+  try {
+    setVisibility('visible')
+    setOnline(true)
+    await mount(
+      <Probe
+        onTick={() => {
+          ticks += 1
+          return new Promise<void>((r) => releases.push(r))
+        }}
+        opts={{ inFlightGuard: true }}
+      />,
+    )
+    await clock.advance(30_000)
+    assert.equal(ticks, 1)
+
+    setVisibility('hidden')
+    setVisibility('visible')
+    setVisibility('visible')
+    await flushMicrotasks()
+    assert.equal(ticks, 1, '未完成時回前景不立即重打')
+
+    releases[0]()
+    await flushMicrotasks()
+    assert.equal(ticks, 2, '未完成的請求結束後補跑一次')
+  } finally {
+    restore()
+  }
+})

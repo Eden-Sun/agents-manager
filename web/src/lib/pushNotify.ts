@@ -150,6 +150,7 @@ export function installPresenceReporter(getBotId: () => string | null, retryDela
       clearRetry()
       retryTimer = window.setTimeout(() => {
         retryTimer = null
+        if (!online()) return
         send(undefined, false)
       }, retryDelayMs)
     })

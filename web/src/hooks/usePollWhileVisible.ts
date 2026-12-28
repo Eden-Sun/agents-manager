@@ -21,36 +21,44 @@ export function usePollWhileVisible(
     latest.current = tick
   })
   const pending = useRef(false)
+  const queued = useRef(false)
   const onlineOnly = opts?.onlineOnly ?? false
   const inFlightGuard = opts?.inFlightGuard ?? false
   useEffect(() => {
     if (ms === null) return
-    const run = () => {
+    const start = () => {
+      const r = latest.current()
+      if (r !== undefined && r !== null && typeof (r as Promise<unknown>).then === 'function') {
+        pending.current = true
+        const settle = () => {
+          pending.current = false
+          if (queued.current) {
+            queued.current = false
+            if (pollGateOpen(onlineOnly)) start()
+          }
+        }
+        void (r as Promise<unknown>).then(settle, settle)
+      }
+    }
+    const run = (wake: boolean) => {
       if (!pollGateOpen(onlineOnly)) return
       if (!inFlightGuard) {
         void latest.current()
         return
       }
-      if (pending.current) return
-      const r = latest.current()
-      if (r !== undefined && r !== null && typeof (r as Promise<unknown>).then === 'function') {
-        pending.current = true
-        void (r as Promise<unknown>).then(
-          () => {
-            pending.current = false
-          },
-          () => {
-            pending.current = false
-          },
-        )
+      if (pending.current) {
+        if (wake) queued.current = true
+        return
       }
+      start()
     }
-    const onVisible = () => run()
-    const id = setInterval(run, ms)
+    const onVisible = () => run(true)
+    const id = setInterval(() => run(false), ms)
     document.addEventListener('visibilitychange', onVisible)
     if (onlineOnly) window.addEventListener('online', onVisible)
     return () => {
       clearInterval(id)
+      queued.current = false
       document.removeEventListener('visibilitychange', onVisible)
       if (onlineOnly) window.removeEventListener('online', onVisible)
     }

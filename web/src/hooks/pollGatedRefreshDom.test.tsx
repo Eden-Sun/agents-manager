@@ -166,3 +166,41 @@ test('useUpcomingMeetings：背景分頁掛載與 meeting-upcoming 事件都不�
     restore()
   }
 })
+
+test('useUpcomingMeetings：輪詢未完成時回前景，結束後補刷一次，不被丟掉', async () => {
+  const { clock, restore } = installManualClockTimers()
+  let gets = 0
+  const releases: Array<() => void> = []
+  setUpcomingApiForTest({
+    async get() {
+      gets += 1
+      if (gets === 1) return { meetings: [] }
+      return new Promise((resolve) => releases.push(() => resolve({ meetings: [] })))
+    },
+    async update() {},
+  })
+  try {
+    setVisibility('visible')
+    setOnline(true)
+    await mount(<UpcomingProbe />)
+    await flush()
+    assert.equal(gets, 1)
+
+    await clock.advance(60_000)
+    assert.equal(gets, 2, '輪詢發出第二次請求')
+
+    setVisibility('hidden')
+    window.dispatchEvent(new CustomEvent('meeting-upcoming', { detail: 'bot-1' }))
+    setVisibility('visible')
+    await flush()
+    assert.equal(gets, 2, '未完成時回前景先排著')
+
+    releases[0]()
+    await flush()
+    assert.equal(gets, 3, '未完成的請求結束後補刷一次')
+  } finally {
+    setVisibility('visible')
+    setUpcomingApiForTest(null)
+    restore()
+  }
+})
