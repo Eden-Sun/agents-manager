@@ -104,15 +104,15 @@ func fiveHourWindow(r RateLimits) (RateWindow, bool) {
 }
 
 func costOf(call, next codexCall) (ColdCall, bool) {
-	c, ok := pairedCost(call, next)
+	c, ok := pairedCost(call, next, coldNextWithin)
 	return c, ok && c.Pct > 0
 }
 
-func pairedCost(call, next codexCall) (ColdCall, bool) {
+func pairedCost(call, next codexCall, within time.Duration) (ColdCall, bool) {
 	pct := next.usedPct - call.usedPct
 	wait := next.at.Sub(call.at)
 	if call.model == "" || call.plan != next.plan || call.uncached < coldMinUncached || pct < 0 || next.usedPct >= fullWindowPct ||
-		wait < 0 || wait > coldNextWithin || next.resetsAt.Sub(call.resetsAt).Abs() > coldResetSkew {
+		wait < 0 || wait > within || next.resetsAt.Sub(call.resetsAt).Abs() > coldResetSkew {
 		return ColdCall{}, false
 	}
 	return ColdCall{At: call.at, Model: call.model, Plan: call.plan, Uncached: call.uncached, Cached: call.cached, Pct: pct, ResetsAt: call.resetsAt}, true

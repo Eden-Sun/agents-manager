@@ -15,6 +15,7 @@ const (
 	ColdKeep       = 14 * 24 * time.Hour
 	coldLatest     = 20
 	coldMinSamples = 3
+	claudeMinCold  = 8
 	coldPoolPrefix = "cold:"
 	sevenDayCold   = "7d"
 	coldWindowMark = "@"
@@ -95,13 +96,21 @@ func (s *Store) ColdRate(key, model string) (ColdRate, bool) {
 	s.mu.Lock()
 	samples, _ := s.coldSamplesLocked(key, model, window)
 	s.mu.Unlock()
-	if len(samples) < coldMinSamples {
+	pooled := claudeKey(key)
+	need := coldMinSamples
+	if pooled {
+		need = claudeMinCold
+	}
+	if len(samples) < need {
 		return ColdRate{}, false
 	}
 	var rates []float64
 	var cached int64
+	var pctSum, tokenSum float64
 	for _, x := range samples {
 		rates = append(rates, x.Pct/float64(x.Uncached))
+		pctSum += x.Pct
+		tokenSum += float64(x.Uncached)
 		if x.Cached > 0 && x.Cached < x.Uncached {
 			cached = x.Cached
 		}
@@ -111,6 +120,9 @@ func (s *Store) ColdRate(key, model string) (ColdRate, bool) {
 	median := rates[mid]
 	if len(rates)%2 == 0 {
 		median = (rates[mid-1] + rates[mid]) / 2
+	}
+	if pooled {
+		median = pctSum / tokenSum
 	}
 	return ColdRate{PctPerToken: median, Cached: cached, Window: window}, true
 }

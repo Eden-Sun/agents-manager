@@ -20,12 +20,13 @@ func TestFeedStatuslinePairsConsecutiveRequests(t *testing.T) {
 	}{
 		{"five hour", "five_hour", "", 8, 61, 1, 21},
 		{"seven day", "seven_day", SevenDayWindow, 8, 40, 1, 0},
+		{"gap over a minute", "five_hour", "", 8, 61, 0, 0},
 		{"skipped request", "five_hour", "", 9, 61, 0, 0},
 	} {
 		s := &Store{entries: map[string]*entry{}}
 		s.FeedStatusline("r", claudeLine(7, c.window, 40, 150000, 20000), at)
 		s.FeedStatusline("r", claudeLine(7, c.window, 40, 150000, 20000), at.Add(time.Second))
-		s.FeedStatusline("r", claudeLine(c.requests, c.window, c.used, 100, 170000), at.Add(time.Minute))
+		s.FeedStatusline("r", claudeLine(c.requests, c.window, c.used, 100, 170000), at.Add(map[bool]time.Duration{true: 61 * time.Second, false: time.Minute}[c.name == "gap over a minute"]))
 		got := s.TakeColdCalls("r")
 		if len(got) != c.calls {
 			t.Fatalf("%s: %+v", c.name, got)

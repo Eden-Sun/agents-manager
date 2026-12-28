@@ -1,11 +1,18 @@
 package promptcache
 
-import "time"
+import (
+	"cmp"
+	"log/slog"
+	"time"
+)
+
+const claudeNextWithin = time.Minute
 
 type statusCall struct {
 	codexCall
 	requests int64
 	window   string
+	before   *float64
 }
 
 func (s *Store) FeedStatusline(runID, statusJSON string, at time.Time) {
@@ -24,7 +31,17 @@ func (s *Store) FeedStatusline(runID, statusJSON string, at time.Time) {
 	if prev == nil || prev.requests+1 != next.requests || prev.window != next.window {
 		return
 	}
-	if c, ok := pairedCost(prev.codexCall, next.codexCall); ok {
+	used := prev.usedPct
+	e.status.before = &used
+	if prev.uncached >= coldMinUncached {
+		var before any
+		if prev.before != nil {
+			before = *prev.before
+		}
+		slog.Info("claude cold call readings", "run", runID, "window", cmp.Or(prev.window, "5h"), "model", prev.model, "uncached", prev.uncached,
+			"used_before", before, "used_at_cold", prev.usedPct, "used_next", next.usedPct, "gap_secs", int(next.at.Sub(prev.at).Seconds()))
+	}
+	if c, ok := pairedCost(prev.codexCall, next.codexCall, claudeNextWithin); ok {
 		c.Window = prev.window
 		e.cold = append(e.cold, c)
 	}

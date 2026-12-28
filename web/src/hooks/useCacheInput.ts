@@ -36,5 +36,5 @@ export function useCacheInput(botId: string): CacheInput {
   const last = useApiLastCall(run.kind === 'claude-api' ? botId : undefined)
   const apiLastTokens = last ? last.input_tokens + last.cache_read_tokens + last.cache_creation_tokens : null
   const now = useCacheTick(Boolean(run.ttlSecs || run.promptCache))
-  return { ...run, apiLastTokens, fiveHourLeft: fiveHourLeft(quota?.five_hour, now), sevenDayLeft: fiveHourLeft(quota?.seven_day, now), nowMs: now }
+  return { ...run, apiLastTokens, fiveHourLeft: fiveHourLeft(quota?.five_hour, now), sevenDayLeft: fiveHourLeft(quota?.seven_day, now), fableLeft: fiveHourLeft(quota?.fable, now), nowMs: now }
 }
