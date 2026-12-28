@@ -133,8 +133,8 @@
 .vc-img-mini-close {
   flex: none;
   align-self: flex-start;
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 40px;
+  min-height: 40px;
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
@@ -145,10 +145,8 @@
   cursor: pointer;
 }
 
-:root[data-kb-open='1'] .vc-img-mini-thumb,
-:root[data-kb-open='1'] .vc-img-mini-thumb img {
-  height: 56px;
-  max-height: 56px;
+:root[data-kb-open='1'] .vc-img-mini {
+  display: none;
 }
 
 @media (width <= 640px) {

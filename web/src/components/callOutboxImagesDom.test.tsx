@@ -1,5 +1,7 @@
 import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, click, keydown, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { clearOutboxPreviews } from '../lib/outboxPreviewCache'
 import { resetStoreForTest, useStore } from '../store/store'
@@ -11,6 +13,7 @@ const realCreate = URL.createObjectURL
 const realRevoke = URL.revokeObjectURL
 let fetchedUrls: { method: string; url: string }[] = []
 let served: Record<string, Array<{ name: string; size: number; modified: number; remaining_secs: number }>> = {}
+let failImageFetch = false
 
 async function waitFor<T>(fn: () => T | null | undefined, label: string): Promise<T> {
   for (let i = 0; i < 40; i++) {
@@ -41,11 +44,13 @@ after(async () => {
 beforeEach(() => {
   fetchedUrls = []
   served = {}
+  failImageFetch = false
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = (init?.method ?? 'GET').toUpperCase()
     fetchedUrls.push({ method, url })
     if (url.includes('/outbox/file?')) {
+      if (failImageFetch) return Promise.resolve(new Response('{}', { status: 404 }))
       return Promise.resolve(new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }))
     }
     const listMatch = /\/bots\/([^/]+)\/outbox$/.exec(url)
@@ -219,4 +224,39 @@ test('audio and non-image files alone produce no card on call page or minimised'
   })
   await settle()
   assert.equal(document.querySelector('[data-k="vc-img-mini"]'), null)
+})
+
+test('failed openGallery keeps mini card with unavailable note without marking seen; CSS hides mini card on kb-open and keeps close button >= 40px', async () => {
+  seedBots()
+  const startedAt = 1_750_000_300_000
+  const startSec = Math.floor(startedAt / 1000)
+  failImageFetch = true
+  served.b1 = [
+    { name: 'broken-shot.png', size: 1400, modified: startSec + 5, remaining_secs: 3590 },
+  ]
+
+  await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    useVoiceCallStore.setState({
+      botId: 'b1',
+      botName: 'CallBot',
+      callId: 'c4',
+      phase: 'listening',
+      startedAt,
+      sheetOpen: false,
+    })
+  })
+
+  const mini = await waitFor(() => document.querySelector('[data-k="vc-img-mini"]'), 'mini card appears even when image fetch fails')
+  await click(mini.querySelector<HTMLButtonElement>('[data-k="vc-img-mini-open"]')!)
+  await settle()
+
+  assert.equal(document.querySelector('.image-viewer'), null, 'viewer does not open when image load fails')
+  const stillMini = document.querySelector('[data-k="vc-img-mini"]')
+  assert.ok(stillMini, 'mini card stays visible when openGallery fails')
+  assert.ok(stillMini.textContent?.includes('預覽載不出來'), 'card shows unavailable preview note')
+
+  const css = readFileSync(resolve(import.meta.dirname, './callOutboxImages.css'), 'utf8')
+  assert.match(css, /:root\[data-kb-open='1'\]\s*\.vc-img-mini\s*\{\s*display:\s*none;\s*\}/, 'CSS hides .vc-img-mini while keyboard is open')
+  assert.match(css, /\.vc-img-mini-close\s*\{[^}]*min-width:\s*40px;[^}]*min-height:\s*40px;/, '.vc-img-mini-close is at least 40x40')
 })

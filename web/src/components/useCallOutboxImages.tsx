@@ -63,6 +63,7 @@ export function useCallOutboxImages(
     if (live && sheetOpen && newestVersion) markSeen(newestVersion)
   }, [live, sheetOpen, newestVersion, markSeen])
 
+  const [openFailedKey, setOpenFailedKey] = useState<string | null>(null)
   const { openPictures, viewer } = useImageViewer(callScope)
   const galleryLeasesRef = useRef<(() => void)[]>([])
   const openGenRef = useRef(0)
@@ -89,10 +90,13 @@ export function useCallOutboxImages(
 
   const openGallery = (startIndex = 0) => {
     if (!botId || images.length === 0) return
-    if (newestVersion) markSeen(newestVersion)
+    const versionAtOpen = newestVersion
     const snapshot = [...images]
     if (snapshot.length === 1 && preview.url) {
-      openPictures([{ src: preview.url, name: splitOutboxName(snapshot[0].name).base }], 0)
+      if (openPictures([{ src: preview.url, name: splitOutboxName(snapshot[0].name).base }], 0)) {
+        setOpenFailedKey(null)
+        if (versionAtOpen) markSeen(versionAtOpen)
+      }
       return
     }
     const gen = ++openGenRef.current
@@ -114,10 +118,16 @@ export function useCallOutboxImages(
           leases[i].lease.release()
         }
       })
-      if (pictures.length === 0) return
+      if (pictures.length === 0) {
+        setOpenFailedKey(versionAtOpen)
+        return
+      }
       releaseGalleryLeases()
       galleryLeasesRef.current = keptLeases
-      openPictures(pictures, mappedIndex)
+      if (openPictures(pictures, mappedIndex)) {
+        setOpenFailedKey(null)
+        if (versionAtOpen) markSeen(versionAtOpen)
+      }
     })
   }
 
@@ -127,6 +137,7 @@ export function useCallOutboxImages(
 
   const baseName = splitOutboxName(newest.name).base
   const isSeen = seenState.scope === callScope && seenState.keys.includes(newestVersion)
+  const loadFailed = (preview.ready && !preview.url) || openFailedKey === newestVersion
 
   const sheetCard = (
     <div className="vc-img-card" data-k="vc-img-card">
@@ -137,7 +148,9 @@ export function useCallOutboxImages(
         aria-label={t('預覽 {name}', { name: baseName })}
         onClick={() => openGallery(0)}
       >
-        {!preview.ready ? (
+        {loadFailed ? (
+          <span className="vc-img-note">{t('預覽載不出來')}</span>
+        ) : !preview.ready ? (
           <span className="vc-img-note">{t('載入預覽…')}</span>
         ) : preview.url ? (
           <img src={preview.url} alt={baseName} className="vc-img-pic" />
@@ -174,7 +187,9 @@ export function useCallOutboxImages(
           onClick={() => openGallery(0)}
         >
           <span className="vc-img-mini-thumb">
-            {!preview.ready ? (
+            {loadFailed ? (
+              <span className="vc-img-note">{t('預覽載不出來')}</span>
+            ) : !preview.ready ? (
               <span className="vc-img-note">{t('載入預覽…')}</span>
             ) : preview.url ? (
               <img src={preview.url} alt={baseName} />
