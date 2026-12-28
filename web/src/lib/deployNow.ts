@@ -149,9 +149,25 @@ export function autoDecisionWhy(s: DeployStatus, waiting: boolean | 'phone', fmt
   return { text: text + again, stale }
 }
 
+const COMMIT_PREFIX_RE = /^[a-z][a-z0-9_-]*(\([^)]*\))?!?:\s*/i
+
+export function cleanCommitSubject(subject: string): string {
+  const plain = subject.replace(/[\r\n\t]+/g, ' ').trim()
+  const stripped = plain.replace(COMMIT_PREFIX_RE, '').trim()
+  return stripped || plain
+}
+
+export function fallbackCommitsList(status: Pick<DeployStatus, 'commits' | 'commits_truncated' | 'behind'>, max = 5): { items: string[]; more: number } {
+  const cleaned = status.commits.map((c) => cleanCommitSubject(c.subject)).filter(Boolean)
+  const items = cleaned.slice(0, max)
+  const extraListed = Math.max(0, cleaned.length - max)
+  const truncated = status.commits_truncated ? Math.max(0, status.behind - status.commits.length) : 0
+  return { items, more: extraListed + truncated }
+}
+
 export function candidateStateOf(d: DeployAutoDecision | null, commitSha: string): string | null {
   if (!d || !commitSha) return null
-  return d.candidates.find((c) => c.sha.startsWith(commitSha))?.state ?? null
+  return d.candidates.find((c) => c.sha.startsWith(commitSha) || commitSha.startsWith(c.sha))?.state ?? null
 }
 
 export function candidateLabel(state: string): string {

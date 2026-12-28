@@ -6,7 +6,7 @@ import { useStore } from '../store/store'
 import { ConfirmDialog } from './ConfirmDialog'
 import { KindGlyph } from './KindTag'
 
-export function MuseGoPaidChip({ amount, title }: { amount: string; title: string }) {
+export function MuseGoPaidChip({ amount, title, variant = 'chip' }: { amount: string; title: string; variant?: 'chip' | 'row' }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -29,10 +29,19 @@ export function MuseGoPaidChip({ amount, title }: { amount: string; title: strin
 
   return (
     <>
-      <button type="button" className="quota-balance estimate muse-gopaid" data-k="muse-claude-balance" title={title} aria-label={title} disabled={busy} onClick={() => setOpen(true)}>
-        <KindGlyph kind="muse-claude" label="Muse (Claude)" />
-        <span className="quota-balance-v">{amount}</span>
-      </button>
+      {variant === 'row' ? (
+        <button type="button" className="quota-pop-balance" data-k="muse-claude-row" title={title} aria-label={title} disabled={busy} onClick={() => setOpen(true)}>
+          <KindGlyph kind="muse-claude" label="Muse (Claude)" />
+          <span className="quota-pop-balance-k">Muse</span>
+          <span className="quota-pop-balance-v">{`${t('已用')} · ${amount}`}</span>
+          <span className="gopaid-tag">{t('改成付費')}</span>
+        </button>
+      ) : (
+        <button type="button" className="quota-balance estimate muse-gopaid" data-k="muse-claude-balance" title={title} aria-label={title} disabled={busy} onClick={() => setOpen(true)}>
+          <KindGlyph kind="muse-claude" label="Muse (Claude)" />
+          <span className="quota-balance-v">{amount}</span>
+        </button>
+      )}
       <ConfirmDialog
         open={open}
         title={t('Muse (Claude) 改成付費')}

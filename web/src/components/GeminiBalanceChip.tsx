@@ -5,7 +5,7 @@ import { ApiBalancesModal } from './ApiBalancesModal'
 import { KindGlyph } from './KindTag'
 import './balanceQuotaChip.css'
 
-export function GeminiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'row' } = {}) {
+export function GeminiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'row' | 'cell' } = {}) {
   const t = useT()
   const balance = useGeminiApiBalance()
   const [open, setOpen] = useState(false)
@@ -31,6 +31,14 @@ export function GeminiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
   const warn = exhausted || uncertainCalls > 0 || (configured && usd < 0)
   const cls = variant === 'row' ? `quota-pop-balance${warn ? ' warn' : ''}` : `quota-balance estimate${warn ? ' warn' : ''}`
 
+  if (variant === 'cell') {
+    return (
+      <span className={cls} data-k="gemini-balance">
+        <KindGlyph kind="agy" label={t('Gemini API 餘額')} />
+        <span className="quota-balance-v">{exhausted ? '$0.0' : configured ? `$${usd.toFixed(1)}` : t('設定')}</span>
+      </span>
+    )
+  }
   return (
     <>
       <button

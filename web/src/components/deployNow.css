@@ -54,47 +54,75 @@
   margin: 0 0 8px;
 }
 
-.deploy-confirm code {
-  font-size: 12px;
-  color: var(--text);
+.deploy-whats-new {
+  margin: 0 0 10px;
 }
 
-.deploy-commits {
-  max-height: 180px;
-  margin: 0 0 8px;
-  padding: 6px 8px;
-  overflow-y: auto;
+.deploy-whats-new-loading {
+  height: 76px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-sunken);
-  list-style: none;
-  font-size: 12px;
+  color: var(--text-faint);
+  font-size: 12.5px;
+  box-sizing: border-box;
 }
 
-.deploy-commits li {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
+.deploy-wn-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
 }
 
-.deploy-commits a {
-  color: inherit;
-  flex: none;
-}
-
-.deploy-commits li > span:not(.deploy-ci) {
-  flex: 1;
-  min-width: 0;
+.deploy-wn-list li {
+  margin: 2px 0;
   overflow-wrap: anywhere;
 }
 
-.deploy-commits li > code {
-  flex: none;
+.deploy-wn-more {
+  list-style: none;
+  margin-left: -18px;
+  color: var(--text-faint);
+  font-size: 12px;
 }
 
-.deploy-more {
+.deploy-wn-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.deploy-wn-expand,
+.deploy-wn-translate {
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.deploy-wn-translate:disabled {
+  opacity: 0.75;
+  cursor: default;
+  text-decoration: none;
+}
+
+.deploy-ci-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--text-faint);
+  font-size: 12px;
 }
 
 .deploy-last {
@@ -108,11 +136,7 @@
 
 .deploy-working {
   color: var(--lamp-yellow);
-}
-
-.deploy-note {
-  color: var(--text-faint);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .head-deploy {
@@ -125,45 +149,6 @@
 
 .head-deploy:empty {
   display: none;
-}
-
-.deploy-why {
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 6px;
-  background: var(--bg-sunken);
-  font-size: 12.5px;
-}
-
-.deploy-why p {
-  margin: 0;
-}
-
-.deploy-why-head {
-  color: var(--text-faint);
-  font-size: 11.5px;
-}
-
-.deploy-why-text {
-  margin-top: 2px !important;
-  color: var(--text);
-}
-
-.deploy-why.stale {
-  border-left-color: var(--lamp-yellow);
-}
-
-.deploy-why-stale {
-  margin-top: 4px !important;
-  color: var(--lamp-yellow);
-}
-
-.deploy-why-none {
-  margin: 0 0 10px !important;
-  color: var(--text-faint);
-  font-size: 12px;
 }
 
 .deploy-ci {

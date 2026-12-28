@@ -14,7 +14,7 @@ const hhmm = (iso: string | null | undefined): string => {
   return `${String(z.hour).padStart(2, '0')}:${String(z.minute).padStart(2, '0')}`
 }
 
-export function BalanceQuotaChip({ variant = 'chip' }: { variant?: 'chip' | 'row' } = {}) {
+export function BalanceQuotaChip({ variant = 'chip' }: { variant?: 'chip' | 'row' | 'cell' } = {}) {
   const t = useT()
   const { balance, view } = useClaudeBalanceView()
   const [open, setOpen] = useState(false)
@@ -52,6 +52,13 @@ export function BalanceQuotaChip({ variant = 'chip' }: { variant?: 'chip' | 'row
         <span className="quota-balance-v">{text}</span>
       </>
     )
+  if (variant === 'cell') {
+    return (
+      <span className={cls} data-k="quota-balance">
+        {body}
+      </span>
+    )
+  }
   return (
     <>
       <button type="button" className={cls} data-k={variant === 'row' ? 'quota-balance-row' : 'quota-balance'} title={title} onClick={() => setOpen(true)}>
