@@ -52,6 +52,9 @@ func wireMiscState(c *core) error {
 			c.rt.BgTasks.Go(c.lifetime(), name, fn)
 		},
 	}
+	if c.run.quotaStore != nil {
+		rt.History = c.run.quotaStore.History
+	}
 	if c.rt.Mode != ports.ModeLive {
 		c.sealQuotaActions(&rt)
 	} else {
