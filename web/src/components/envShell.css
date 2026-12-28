@@ -384,3 +384,10 @@ h2.page-title {
       min-height: 44px;
     }
 }
+
+@media (width <= 640px) {
+  :root[data-kb-open='1'] .env-shell .env-nav,
+  :root[data-kb-open='1'] .env-shell .env-guide-banner {
+    display: none;
+  }
+}

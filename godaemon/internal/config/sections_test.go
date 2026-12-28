@@ -502,8 +502,11 @@ func TestSectionDefaultsMatchRust(t *testing.T) {
 		OpenAIUseDefaultEffort != "low" {
 		t.Error("model lists drifted")
 	}
-	if len(ClaudeAPIUses) != 5 || len(ClaudeAPIGroups) != 3 {
+	if len(ClaudeAPIUses) != 6 || len(ClaudeAPIGroups) != 4 {
 		t.Error("use/group tables drifted")
+	}
+	if u := ClaudeAPIUses[5]; u.ID != "executor_rules" || u.Group != "executor_rules" || u.MaxPerHour != 20 || u.DefaultOn {
+		t.Errorf("use %d drifted: %+v", 5, u)
 	}
 	if u := ClaudeAPIUses[0]; u.ID != "schedule_outcome" || u.Group != "schedule_outcome" || u.Label != "排程結果分類" || u.Model != "claude-haiku-5-5" || u.Effort != "low" || u.MaxPerHour != 120 || u.DefaultOn != true {
 		t.Errorf("use %d drifted: %+v", 0, u)

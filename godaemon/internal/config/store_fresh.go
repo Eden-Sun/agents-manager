@@ -51,6 +51,7 @@ func logHotChanges(path string, old, next Config) {
 		{"[agents]", !sameValue(old.Agents, next.Agents)},
 		{"[updates]", !sameValue(old.Updates, next.Updates)},
 		{"[quota]", !sameValue(old.Quota, next.Quota)},
+		{"[[executor_rules]]", !sameValue(old.ExecutorRules, next.ExecutorRules)},
 		{"[openai_api]", !sameValue(old.OpenAIAPI, next.OpenAIAPI)},
 		{"[gemini_api]", !sameValue(old.GeminiAPI, next.GeminiAPI)},
 		{"[claude_api] uses/groups or [changelog_translate]", !sameValue(hotClaude(old), hotClaude(next))},
@@ -76,6 +77,7 @@ func hotClaude(c Config) hotClaudeCfg {
 
 func copyHotSections(dst *Config, src Config) {
 	dst.Build, dst.Agents, dst.Updates, dst.Quota, dst.OpenAIAPI = src.Build, src.Agents, src.Updates, src.Quota, src.OpenAIAPI
+	dst.ExecutorRules = src.ExecutorRules
 	dst.ClaudeAPI.Enabled, dst.ClaudeAPI.Uses, dst.ClaudeAPI.Groups = src.ClaudeAPI.Enabled, src.ClaudeAPI.Uses, src.ClaudeAPI.Groups
 	t := &dst.ChangelogTranslate
 	t.Enabled, t.Model, t.Effort, t.MaxPerHour = src.ChangelogTranslate.Enabled, src.ChangelogTranslate.Model, src.ChangelogTranslate.Effort, src.ChangelogTranslate.MaxPerHour

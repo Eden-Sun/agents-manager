@@ -51,7 +51,7 @@ func wireProjectPeers(c *core) error {
 	clusters := c.api.relay.cluster.deps
 	if !peers.Configure(peers.Deps{
 		Store: c.store, Clusters: clusters, Deputy: c.api.relay.deps, Agents: c.rt.HerdrPort, Hosts: c.hosts.auth,
-		Quotas: c.run.quotaStore, Identities: clusters.Identities, Clock: c.rt.Clock,
+		Quotas: c.run.quotaStore, Picks: c.api.picks, Identities: clusters.Identities, Clock: c.rt.Clock,
 	}) {
 		if err := liveRequires(c, "peers", "依賴不齊"); err != nil {
 			return err

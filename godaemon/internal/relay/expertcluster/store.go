@@ -230,7 +230,7 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 				p := pos
 				m.MenuPos = &p
 			}
-			_, m.QuotaBlocked = d.blocked(project.Host, b, run)
+			m.QuotaKey, m.QuotaBlocked = d.blocked(project.Host, b, run)
 			if m.Idle {
 				var busy int64
 				if _, err := scanRow(ctx, q, sqlMemberBusy, []any{m.ID}, &busy); err != nil {
