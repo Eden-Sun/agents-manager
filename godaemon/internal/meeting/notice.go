@@ -23,6 +23,9 @@ const (
 	noticeWait    = 5 * time.Second
 	noticeCall    = 20 * time.Second
 	noticeBackoff = time.Minute
+	noticeTail    = 3 * time.Second
+	noticeLongest = time.Minute
+	noticeLook    = 200 * time.Millisecond
 )
 
 type NoticeState int
@@ -40,6 +43,7 @@ type Notices interface {
 	Withdraw(ctx context.Context, bot, clientRequestID string) error
 	Gone(ctx context.Context, bot string) bool
 	Running(ctx context.Context, bot string) bool
+	Answering(ctx context.Context, bot string) bool
 }
 
 type owed struct {
@@ -327,6 +331,30 @@ func (s *Service) tellStart(r *session) {
 		case <-ctx.Done():
 			return
 		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func (s *Service) hushForNotices(r *session) {
+	var since, last time.Time
+	for r.ctx.Err() == nil {
+		now := time.Now()
+		if s.notices.to.Answering(r.ctx, r.view.BotID) {
+			if since.IsZero() {
+				since = now
+			}
+			if now.Sub(since) < noticeLongest {
+				last = now
+			}
+		} else {
+			since = time.Time{}
+		}
+		s.mu.Lock()
+		r.voice.hush(!last.IsZero() && now.Sub(last) < noticeTail)
+		s.mu.Unlock()
+		select {
+		case <-r.ctx.Done():
+		case <-time.After(noticeLook):
 		}
 	}
 }

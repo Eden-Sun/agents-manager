@@ -111,6 +111,9 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 		j := s.cfg.Joiner
 		stream(func() { s.pipe(r, j, call) })
 		stream(func() { s.speak(r, call, j) })
+		if s.notices != nil {
+			stream(func() { s.hushForNotices(r) })
+		}
 		stream(func() { s.listen(r, call, c) })
 		s.redials(r, call)
 	})
@@ -429,7 +432,11 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 	if !r.hears(cap.At) {
 		return
 	}
-	r.voice.user(said, now)
+	if cap.Echo && !calledBesideIntro(r.voice.name, r.view.Name, said) {
+		r.voice.echo()
+	} else {
+		r.voice.user(said, now)
+	}
 	s.tell(r, cap)
 	if spokenLeave(said, r.names) {
 		s.leave(r, "left_by_voice", nil)
@@ -457,6 +464,9 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 		r.gateMu.Lock()
 		bounded(ctx, time.Second, func(ctx context.Context) error { return s.cfg.Joiner.SetGates(ctx, false, false, 0) })
 		r.gateMu.Unlock()
+		s.mu.Lock()
+		r.voice.flush()
+		s.mu.Unlock()
 		var both sync.WaitGroup
 		if call != nil {
 			both.Go(func() {

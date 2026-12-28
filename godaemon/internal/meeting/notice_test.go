@@ -26,6 +26,7 @@ type inbox struct {
 	deleted bool
 	sends   int
 	locked  bool
+	answer  bool
 	taken   bool
 	slow    time.Duration
 }
@@ -79,6 +80,12 @@ func (b *inbox) Running(context.Context, string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return !b.stopped
+}
+
+func (b *inbox) Answering(context.Context, string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.answer
 }
 
 func (b *inbox) Gone(context.Context, string) bool {
@@ -437,6 +444,56 @@ func TestAStartStillQueuedFromTheMeetingBeforeIsNeverLeftWithoutAnEnd(t *testing
 				if len(s.notices.owed) != 0 {
 					t.Error(s.notices.owed)
 				}
+			})
+		})
+	}
+}
+
+func TestTheReplyToANoticeIsNotSpokenInCalledMode(t *testing.T) {
+	for _, mode := range []string{SpeakCalled, SpeakFree} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, f, b := noticed(t, nil)
+				start(t, s)
+				advance(time.Second)
+				say := func(mark byte, d time.Duration) (heard int) {
+					for range d / (20 * time.Millisecond) {
+						time.Sleep(20 * time.Millisecond)
+						in := Frame{}
+						if mark != 0 {
+							in[0], in[1] = mark, 1
+						}
+						f.call.in <- in
+						if out := <-f.out; out[1] != 0 {
+							heard++
+						}
+					}
+					return heard
+				}
+				if _, err := s.press(true, mode); err != nil {
+					t.Fatal(err)
+				}
+				f.captions <- Caption{Who: "user", Text: "弱雞"}
+				say(1, time.Second)
+				say(0, 2*time.Second)
+				b.set(func() { b.answer = true })
+				f.captions <- Caption{Who: "user", Text: "弱雞你說"}
+				say(0, time.Second)
+				during := say(2, time.Second) + say(0, time.Second)
+				b.set(func() { b.answer = false })
+				tail := say(3, time.Second) + say(0, 3*time.Second)
+				f.captions <- Caption{Who: "user", Text: "弱雞"}
+				say(0, 500*time.Millisecond)
+				after := say(4, time.Second) + say(0, 2*time.Second)
+				want := 0
+				if mode == SpeakFree {
+					want = 50
+				}
+				if during != want || tail != want || after != 50 {
+					t.Errorf("heard %d during, %d just after, %d later", during, tail, after)
+				}
+				s.Leave()
+				advance(time.Minute)
 			})
 		})
 	}

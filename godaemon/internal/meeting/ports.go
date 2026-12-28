@@ -17,6 +17,7 @@ type Caption struct {
 	Text    string    `json:"text"`
 	At      time.Time `json:"at"`
 	Unheard bool      `json:"unheard,omitempty"`
+	Echo    bool      `json:"-"`
 }
 
 type Audio interface {

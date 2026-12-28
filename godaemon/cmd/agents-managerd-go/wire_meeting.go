@@ -150,6 +150,20 @@ func (n meetingNotices) Running(ctx context.Context, bot string) bool {
 	return running
 }
 
+func (n meetingNotices) Answering(ctx context.Context, bot string) bool {
+	busy := false
+	_ = n.m.c.store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id WHERE c.bot_id=? AND t.status='in_flight' AND t.client_request_id LIKE 'meeting-rules-%' LIMIT 1", bot)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		busy = rows.Next()
+		return rows.Err()
+	})
+	return busy
+}
+
 func (n meetingNotices) Gone(ctx context.Context, bot string) bool {
 	live := 0
 	err := n.m.c.store.Read(func(q db.CoreConn) error {
