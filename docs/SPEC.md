@@ -3241,7 +3241,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   走一般送 prompt 的路徑（`lifecycle::prompt`，聊天室看得到）送 `any updates`，`client_request_id = keep-warm:<錨點>`（同一錨點冪等）。以 §6.5j 的
   `last_api_at` 與 `cache_kept_warm_at` 判斷 cache 是否仍熱；若 60 分內沒保溫到，cache 涼掉了就不補送。
 - **熱壓（`CompactRule`，#2324，2026-12-05）**：預設（`AfterKeep`）是**保溫之後再 58 分**：這個錨點之後已保溫成功（有 `kept_age`），且 cache 年齡落在 **56–58 分**的視窗內（＝保溫後 58 分減 2 分餘裕；巡邏每 30 秒一次，視窗寬 2 分才接得上，所以不是精確的第 58 分，實際約錨點後第 114–116 分），
-  cache 仍熱（剩餘 ≥ 2 分；有 statusLine `prompt_cache` 時用真實剩餘，否則用推算）、**context token 數達門檻**（Claude 家族走預先摘要起點：`ClaudeWarmCompactMinTokens`＝40 萬自動壓縮上限對應 **32.4 萬** token，有效上限依序取 `effective.ContextTokens` → statusLine 非舊版 `used / (used_percentage / 100)` → 預設 40 萬，絕不單獨用 `context_window_size`，再按 `(limit − 33,000) × 324,000 / 367,000` 縮放，用量來源同 `ClaudeContextTokens`；codex／agy 維持 `HotCompactMinTokens`＝**20 萬**；讀不到不壓）、這個錨點之後還沒壓縮過，才呼叫 `lifecycle::compact`（`/compact`，與 context 旁的壓縮鈕同一支）。
+  cache 仍熱（剩餘 ≥ 2 分；有 statusLine `prompt_cache` 時用真實剩餘，否則用推算）、**context token 數 ≥ 20 萬**（`HotCompactMinTokens`，所有 kind 相同；來源同 `contextTokens`；讀不到不壓）、這個錨點之後還沒壓縮過，才呼叫 `lifecycle::compact`（`/compact`，與 context 旁的壓縮鈕同一支）。
   沒有保溫成功（略過、cache 已涼）就不熱壓，等真的活動重新計時。角色 policy 或 bot 覆寫明確設了 `hot_compact_after_min` 時照舊「從錨點算的 N 分」（`CompactRule::Anchored`）；明確設了 `hot_compact_min_pct` 時門檻照舊用百分比且優先（熱壓與冰凍路徑都適用）。
   **保溫與熱壓都綁計畫當時的 run**（#872）：送出時帶 `expected_run_id`，在 bot 鎖內比對 active run id 與 `idle` 狀態（保溫另看有無排隊回合），不同就不送（409 `superseded_run`，一個鍵都不打），下一輪依新 run 重判。
   **「這個錨點熱壓過了」以 `primary_cache_actions` 的收據為準**（#864，bot_id＋錨點＋kind 為主鍵）：先 claim（`claimed`）再送，送出後定案（`done`）；鎖內前置檢查擋下、確定沒打字（Busy／BotNotFound／InvalidRequest／QuotaBlocked，含 `superseded_run`）就撤回 claim，結果不明（Unavailable／Failed，可能已打出 `/compact`）保留 claim、不重壓這個錨點。
@@ -3257,7 +3257,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   狀態存在 `keep_warm_skip` 表（bot_id、按下的時間；daemon 重啟不忘）。**真的活動**＝使用者或 bot 的新回合（錨點晚於按下的時間；保溫／熱壓自己造成的不算）：
   送 prompt 的入口（`primary_keep_warm::note_prompt`，非保溫的 `client_request_id`）立刻清掉，巡邏（`settle_skip`）再補抓 bot 自己的新回合與 statusLine 活動，清掉時推 `bot_status`。
   `plan` 另外判斷「錨點不晚於按下的時間就不動」，所以即使清除晚一拍也不會在活動前誤送。
-  **冰凍熱壓（使用者 2026-10-14）**：按了「不用保溫」的主力（冰凍）不保溫、不送 `any updates`，但 context 達熱壓門檻（與熱壓相同：Claude 家族為縮放後的預先摘要門檻，預設 40 萬視窗 32.4 萬 token；codex 為 20 萬 token；明確設了 `hot_compact_min_pct` 時改用百分比）時，
+  **冰凍熱壓（使用者 2026-10-14）**：按了「不用保溫」的主力（冰凍）不保溫、不送 `any updates`，但 context 達 20 萬 token（與熱壓相同；明確設了 `hot_compact_min_pct` 時改用百分比）時，
   在 cache 到期前 6 分鐘（`FROZEN_COMPACT_LEAD_SECS`）內壓一次 `/compact`（`primary_keep_warm::decide_frozen`）：cache 年齡落在 [TTL − 6 分，TTL − 2 分）、這個錨點之後還沒熱壓過、用量超過門檻才壓，
   走同一條熱壓路徑（綁 run、收據 `primary_cache_actions`、系統訊息）。過了 TTL − 2 分就不壓（讓它涼掉），用量不夠同樣讓它涼；TTL 短於 12 分的 kind 不做。
   壓縮自己造成的活動（`is_warm_compact_echo`）不清掉「不用保溫」，所以壓完仍然冰凍，直到真的活動重新計時。

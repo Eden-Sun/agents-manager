@@ -39,8 +39,8 @@ func TestPlanReadsTheAnchorFromRealTurnsAndRemembersWhatItDid(t *testing.T) {
 		t.Fatal(got.AgeSecs)
 	}
 	e.wantStep(bot, e.status(run, tokens(150_000)), later, StepWait)
-	e.wantStep(bot, e.status(run, tokens(250_000)), later, StepWait)
-	run = e.status(run, tokens(324_000))
+	e.wantStep(bot, e.status(run, tokens(190_000)), later, StepWait)
+	run = e.status(run, tokens(200_000))
 	e.wantStep(bot, run, later, StepWarmCompact)
 	e.systemNote(bot, db.WarmCompactNotePrefix+"x", later)
 	for _, m := range []int{0, 10, 30, 60, 300} {
@@ -451,9 +451,24 @@ func TestRuntimeSettingsFromTheBotAndTheRoleDriveThePlan(t *testing.T) {
 	bot, run = e.bot("role", "claude", "idle")
 	bot.IsPrimary, bot.Role = 0, ptr("executor")
 	e.turn(bot, "t-role", "", "completed", minAgo(36), minAgo(31))
-	e.wantStep(bot, e.status(run, tokens(250_000)), epoch, StepKeepWarm)
-	e.wantStep(bot, e.status(run, tokens(250_000)), plus(10), StepWait)
-	e.wantStep(bot, e.status(run, tokens(324_000)), plus(10), StepWarmCompact)
+	e.wantStep(bot, e.status(run, tokens(190_000)), epoch, StepKeepWarm)
+	e.wantStep(bot, e.status(run, tokens(190_000)), plus(10), StepWait)
+	e.wantStep(bot, e.status(run, tokens(200_000)), plus(10), StepWarmCompact)
+}
+
+func TestClaudeWarmCompactsAt200kOnlyInTheWindowAfterAKeepWarm(t *testing.T) {
+	for _, c := range []struct {
+		tokens int
+		want   Step
+	}{{250_000, StepWarmCompact}, {190_000, StepWait}} {
+		e := newEnv(t)
+		bot, run := e.bot("b", "claude", "idle")
+		e.turn(bot, "t-real", "", "completed", minAgo(116), minAgo(111))
+		e.turn(bot, "kw-b", KeepWarmCrid(minAgo(111)), "completed", minAgo(59), minAgo(58))
+		run = e.status(run, tokens(c.tokens))
+		e.wantStep(bot, run, plus(-5), StepWait)
+		e.wantStep(bot, run, epoch, c.want)
+	}
 }
 
 func TestClaudeWarmCompactThresholds(t *testing.T) {
@@ -472,23 +487,20 @@ func TestClaudeWarmCompactThresholds(t *testing.T) {
 		status   string
 		want     Step
 	}{
-		{"hot below 324k", "claude", false, "", "", statusFor(323_999, 1_000_000), StepWait},
-		{"hot at 324k", "claude", false, "", "", statusFor(324_000, 1_000_000), StepWarmCompact},
-		{"real 1m shape pct relative to 400k below 324k", "claude", false, "", "", v358Status(323_999, 81, 1_000_000), StepWait},
-		{"real 1m shape pct relative to 400k at 324k", "claude", false, "", "", v358Status(324_000, 81, 1_000_000), StepWarmCompact},
-		{"frozen below 324k", "claude", true, "", "", statusFor(323_999, 1_000_000), StepWait},
-		{"frozen at 324k", "claude", true, "", "", statusFor(324_000, 1_000_000), StepWarmCompact},
+		{"hot below 200k", "claude", false, "", "", statusFor(199_999, 1_000_000), StepWait},
+		{"hot at 200k", "claude", false, "", "", statusFor(200_000, 1_000_000), StepWarmCompact},
+		{"real 1m shape below 200k", "claude", false, "", "", v358Status(199_999, 81, 1_000_000), StepWait},
+		{"real 1m shape at 200k", "claude", false, "", "", v358Status(200_000, 81, 1_000_000), StepWarmCompact},
+		{"agy below 200k", "agy", false, "", "", statusFor(199_999, 1_000_000), StepWait},
+		{"agy at 200k", "agy", false, "", "", statusFor(200_000, 1_000_000), StepWarmCompact},
+		{"frozen below 200k", "claude", true, "", "", statusFor(199_999, 1_000_000), StepWait},
+		{"frozen at 200k", "claude", true, "", "", statusFor(200_000, 1_000_000), StepWarmCompact},
 		{"frozen pct only without tokens waits", "claude", true, "", "", `{"context_window":{"used_percentage":45}}`, StepWait},
-		{"200k policy below scaled threshold", "claude", false, "", `{"context_tokens":200000}`, statusFor(147_432, 1_000_000), StepWait},
-		{"200k policy at scaled threshold", "claude", false, "", `{"context_tokens":200000}`, statusFor(147_433, 1_000_000), StepWarmCompact},
-		{"500k policy below scaled threshold", "claude", false, "", `{"context_tokens":500000}`, statusFor(412_282, 1_000_000), StepWait},
-		{"500k policy at scaled threshold", "claude", false, "", `{"context_tokens":500000}`, statusFor(412_283, 1_000_000), StepWarmCompact},
-		{"1m context_tokens below scaled threshold", "claude", false, "", `{"context_tokens":1000000}`, statusFor(853_699, 1_000_000), StepWait},
-		{"1m context_tokens at scaled threshold", "claude", false, "", `{"context_tokens":1000000}`, statusFor(853_700, 1_000_000), StepWarmCompact},
+		{"bot context_tokens does not move the token threshold", "claude", false, "", `{"context_tokens":400000}`, statusFor(199_999, 1_000_000), StepWait},
+		{"role context_tokens does not move the token threshold", "claude", false, `{"executor":{"context_tokens":1000000}}`, "", statusFor(200_000, 1_000_000), StepWarmCompact},
 		{"role hot_compact_min_pct wins on hot path", "claude", false, `{"executor":{"hot_compact_min_pct":25}}`, "", statusFor(260_000, 1_000_000), StepWarmCompact},
 		{"role hot_compact_min_pct wins on frozen path", "claude", true, `{"executor":{"hot_compact_min_pct":25}}`, "", statusFor(260_000, 1_000_000), StepWarmCompact},
 		{"bot hot_compact_min_pct wins over role", "claude", false, `{"executor":{"hot_compact_min_pct":25}}`, `{"hot_compact_min_pct":30}`, statusFor(260_000, 1_000_000), StepWait},
-		{"bot context_tokens wins over role", "claude", false, `{"executor":{"context_tokens":1000000}}`, `{"context_tokens":400000}`, statusFor(324_000, 1_000_000), StepWarmCompact},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)

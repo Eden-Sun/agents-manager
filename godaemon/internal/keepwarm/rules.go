@@ -15,54 +15,14 @@ import (
 )
 
 const (
-	KeepWarmAfterSecs          = int64(58 * 60)
-	HotCompactMinTokens        = float64(200_000)
-	ClaudeWarmCompactMinTokens = float64(324_000)
-	FrozenCompactLeadSecs      = int64(6 * 60)
-	KeepWarmText               = "any updates"
-	WarmCompactEchoSecs        = int64(10 * 60)
-	warmCompactTTLMarginSecs   = int64(2 * 60)
-	agyCtxAnchorPrefix         = "agy-ctx:"
-	claudeAutoCompactBuffer    = float64(33_000)
-	claudeDefaultAutoWindow    = float64(400_000)
+	KeepWarmAfterSecs        = int64(58 * 60)
+	HotCompactMinTokens      = float64(200_000)
+	FrozenCompactLeadSecs    = int64(6 * 60)
+	KeepWarmText             = "any updates"
+	WarmCompactEchoSecs      = int64(10 * 60)
+	warmCompactTTLMarginSecs = int64(2 * 60)
+	agyCtxAnchorPrefix       = "agy-ctx:"
 )
-
-func ClaudeAutoCompactLimit(statusJSON *string) (float64, bool) {
-	status, ok := measuredStatus(statusJSON)
-	if !ok || promptcache.ClaudePctIsLegacy(status) {
-		return 0, false
-	}
-	used, ok := ClaudeContextTokens(status)
-	if !ok || used <= 0 {
-		return 0, false
-	}
-	cw, _ := status["context_window"].(map[string]any)
-	pct, ok := number(cw["used_percentage"])
-	if !ok || pct <= 0 || pct > 100 {
-		return 0, false
-	}
-	return math.Round(used / (pct / 100)), true
-}
-
-func ClaudeWarmCompactThreshold(limit float64) float64 {
-	if limit <= claudeAutoCompactBuffer || limit == claudeDefaultAutoWindow {
-		return ClaudeWarmCompactMinTokens
-	}
-	return math.Round((limit - claudeAutoCompactBuffer) * ClaudeWarmCompactMinTokens / (claudeDefaultAutoWindow - claudeAutoCompactBuffer))
-}
-
-func WarmCompactMinTokens(kind string, statusJSON *string, contextTokens *uint32) float64 {
-	if kinds.Harness(kind) != "claude" {
-		return HotCompactMinTokens
-	}
-	if contextTokens != nil && *contextTokens > 0 {
-		return ClaudeWarmCompactThreshold(float64(*contextTokens))
-	}
-	if limit, ok := ClaudeAutoCompactLimit(statusJSON); ok && limit > 0 {
-		return ClaudeWarmCompactThreshold(limit)
-	}
-	return ClaudeWarmCompactMinTokens
-}
 
 type Step int
 
