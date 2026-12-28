@@ -33,6 +33,9 @@ func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTT
 			if m := FromStatusline(raw); m != nil {
 				id, _ := run["id"].(string)
 				s.annotateCold(m, id)
+				if cold, warm, ok := s.coldUSD(raw); ok {
+					m["cold_usd"], m["warm_usd"] = cold, warm
+				}
 				pc = m
 			}
 		}

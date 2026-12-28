@@ -483,6 +483,8 @@ export interface PromptCacheInfo {
   recache_tokens_if_cold: number | null
   cold_five_hour_pct?: number | null
   cold_seven_day_pct?: number | null
+  cold_usd?: number | null
+  warm_usd?: number | null
   caching_observed: boolean | null
   source: 'statusline' | 'rollout_estimate' | null
   hit_ratio: number | null

@@ -40,6 +40,9 @@ export interface CacheView {
   fiveHourLeft?: number | null
   costWindow?: '7d'
   notFablePool?: boolean
+  coldUsd?: number
+  warmUsd?: number
+  billed?: boolean
   contextUnknown?: boolean
 }
 
@@ -103,7 +106,7 @@ function fromPromptCache(pc: PromptCacheInfo, input: CacheInput, fallbackTokens:
   if (pc.warm !== false && (remaining === null || remaining > 0)) {
     return { state: 'hot', mins: remaining === null ? null : Math.max(1, Math.ceil(remaining / 60)), working: false, approx, rewriteTokens: null }
   }
-  return { state: 'cold', mins: null, working: false, approx, rewriteTokens: pc.recache_tokens_if_cold ?? fallbackTokens, ...coldCost(pc, input) }
+  return { state: 'cold', mins: null, working: false, approx, rewriteTokens: pc.recache_tokens_if_cold ?? fallbackTokens, ...coldCost(pc, input), ...(pc.cold_usd != null ? { coldUsd: pc.cold_usd, warmUsd: pc.warm_usd ?? undefined } : null) }
 }
 
 function coldCost(pc: PromptCacheInfo, input: CacheInput): Pick<CacheView, 'fiveHourPct' | 'fiveHourLeft' | 'costWindow' | 'notFablePool'> | null {
@@ -165,6 +168,20 @@ function costPct(v: CacheView): string {
   return pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`
 }
 
+export function usdText(n: number): string {
+  return n < 0.01 ? '<$0.01' : `$${n.toFixed(2)}`
+}
+
+function withUsd(text: string, v: CacheView): string {
+  if (v.coldUsd == null) return text
+  const full = t('{text}，冷啟動約 {cost} 等值', { text, cost: usdText(v.coldUsd) })
+  return v.warmUsd == null ? full : t('{text}（熱的時候約 {cost}）', { text: full, cost: usdText(v.warmUsd) })
+}
+
+function chipUsd(text: string, v: CacheView): string {
+  return v.coldUsd == null ? text : t('{text} · 等值 {cost}', { text, cost: usdText(v.coldUsd) })
+}
+
 function withFiveHour(text: string, v: CacheView): string {
   if (v.fiveHourPct == null) return text
   const window = costWindow(v)
@@ -184,18 +201,34 @@ function chipFiveHour(text: string, v: CacheView): string {
 
 export function coldChipText(v: CacheView | null): string | null {
   if (!v || v.working || v.state !== 'cold' || v.rewriteTokens === null) return null
-  return chipFiveHour(t('快取冷 · 重寫 {tokens}', { tokens: tokensK(v.rewriteTokens) }), v)
+  return chipUsd(chipFiveHour(t('快取冷 · 重寫 {tokens}', { tokens: tokensK(v.rewriteTokens) }), v), v)
 }
 
 export function coldChipShort(v: CacheView | null): string | null {
   if (!v || v.working) return null
   if (v.state === 'hot' && v.mins !== null && v.mins <= 2) return t('快取將過期')
   if (v.state !== 'cold') return null
-  return v.rewriteTokens !== null ? chipFiveHour(t('快取冷 · {tokens}', { tokens: tokensK(v.rewriteTokens) }), v) : t('快取冷')
+  if (v.rewriteTokens === null) return t('快取冷')
+  if (v.coldUsd == null || fiveHourShort(v) !== null) return chipFiveHour(t('快取冷 · {tokens}', { tokens: tokensK(v.rewriteTokens) }), v)
+  const size = v.fiveHourPct == null ? tokensK(v.rewriteTokens) : `${costWindow(v)} ${costPct(v)}`
+  return chipUsd(t('冷快取 · {size}', { size }), v)
 }
 
 export function coldPlaceholder(v: CacheView | null, phone: boolean): string | null {
-  if (!v || v.working || v.state !== 'cold' || v.fiveHourPct == null) return null
+  if (!v || v.working || v.state !== 'cold') return null
+  const cost = v.coldUsd == null ? null : usdText(v.coldUsd)
+  if (v.fiveHourPct == null) {
+    if (cost === null) return null
+    if (v.billed) return phone ? t('快取冷，送出約 {cost}', { cost }) : t('快取已冷，送出約 {cost}', { cost })
+    return phone ? t('快取冷，送出約 {cost} 等值', { cost }) : t('快取已冷，送出約 {cost} 等值', { cost })
+  }
+  const base = pctPlaceholder(v, phone)
+  if (cost === null) return base
+  if (!phone) return t('{text}（等值 {cost}）', { text: base, cost })
+  return fiveHourShort(v) !== null ? base : t('冷 {window} {pct} 等值{cost}', { window: costWindow(v), pct: costPct(v), cost })
+}
+
+function pctPlaceholder(v: CacheView, phone: boolean): string {
   const pct = costPct(v)
   const window = costWindow(v)
   const left = fiveHourShort(v)
@@ -210,7 +243,7 @@ export function coldWarning(v: CacheView | null): string | null {
   }
   if (v.state !== 'cold') return null
   return v.rewriteTokens !== null
-    ? withFiveHour(t('快取已過期，送出這則會重寫約 {tokens}', { tokens: tokensK(v.rewriteTokens) }), v)
+    ? withUsd(withFiveHour(t('快取已過期，送出這則會重寫約 {tokens}', { tokens: tokensK(v.rewriteTokens) }), v), v)
     : v.contextUnknown
       ? t('快取已過期；剛壓縮或接回過，context 大小下一回合才知道')
       : t('快取已過期，送出這則會重寫整段 context')
