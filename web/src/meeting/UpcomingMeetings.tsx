@@ -4,7 +4,8 @@ import { fmtTime, useUserTimeZone } from '../lib/userTime'
 import { useStore } from '../store/store'
 import { meetingCodeMessage } from './copy'
 import { projectLead, useMeetingEntry } from './entry'
-import type { MeetingRoleId } from './types'
+import { openMeetingSheet, useMeetingStore } from './store'
+import { isMeetingLive, type MeetingRoleId } from './types'
 import { useUpcomingMeetings, type UpcomingItem } from './useUpcomingMeetings'
 import './meeting.css'
 
@@ -18,9 +19,11 @@ function Card({ botId }: { botId: string }) {
   const t = useT()
   useUserTimeZone()
   const roles = useMeetingEntry(s => s.roles)
+  const meeting = useMeetingStore(s => s.meeting)
   const { items, now, saving, error, update } = useUpcomingMeetings(botId)
   const [laterOpen, setLaterOpen] = useState(false)
   if (!items?.length) return null
+  const liveOwn = Boolean(meeting && meeting.bot_id === botId && isMeetingLive(meeting.state))
   const soon = items.filter(m => Date.parse(m.start) <= now + 1800000)
   const later = items.filter(m => Date.parse(m.start) > now + 1800000)
   const laterAuto = later.filter(m => m.auto).length
@@ -70,6 +73,18 @@ function Card({ botId }: { botId: string }) {
             : t('今天還有 {n} 場會議', { n: later.length })}
         </button>
         {laterOpen && <div className="upcoming-later-list" data-k="upcoming-later-list">{later.map(renderRow)}</div>}
+      </div>
+    )}
+    {liveOwn && (
+      <div className="upcoming-return-row">
+        <button
+          type="button"
+          className="upcoming-return-btn"
+          data-k="meeting-return"
+          onClick={openMeetingSheet}
+        >
+          {t('回到會議')}
+        </button>
       </div>
     )}
     {error && <small role="alert">{t('無法更新自動加入設定')}</small>}

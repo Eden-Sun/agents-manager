@@ -795,23 +795,28 @@ test('two quick closings show no error', async () => {
   assert.deepEqual([s.meeting?.listen, s.meeting?.speak, s.statusError], [false, 'off', null])
 })
 
-test('the join sheet prepares a browser when a running meeting is selected and gives it back when closed', async () => {
+test('the join sheet prepares a browser when a running meeting is selected, gives it back after pressing 加入 or closing, and swallows prepare errors', async () => {
   pinNow('2026-12-25T04:00:00Z')
   seedBot('b1', 'Lead', READY_PHONE)
   const at = (m: number) => new Date(Date.now() + m * 60000).toISOString()
   const calls: string[] = []
+  let failOpen = false
   setMeetingApiForTest(
     makeFakeApi({
       prepare: async (id, open) => {
         calls.push(`${id} ${open}`)
+        if (open && failOpen) throw new Error('no browser')
       },
     }),
   )
+  let ticked = false
   setUpcomingApiForTest({
     get: async () => ({
-      meetings: [{ id: 'run', title: 'Running Sync', start: at(-5), end: at(40), guest: true, auto: false, role: 'a' }],
+      meetings: [{ id: 'run', title: 'Running Sync', start: at(-5), end: at(40), guest: true, auto: ticked, role: 'a' }],
     }),
-    update: async () => {},
+    update: async (_botId, _id, body) => {
+      ticked = body.auto
+    },
   })
   await mount(<MeetingOverlay />)
   await act(async () => openMeetingSetup('b1', 'Lead'))
@@ -820,6 +825,21 @@ test('the join sheet prepares a browser when a running meeting is selected and g
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-run"] button')!)
   await settle()
   assert.deepEqual(calls, ['b1 true'])
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  await settle()
+  assert.deepEqual(calls, ['b1 true', 'b1 false'])
+  await act(async () => minimizeMeetingSheet())
+  await settle()
+
+  calls.length = 0
+  ticked = false
+  failOpen = true
+  await act(async () => openMeetingSetup('b1', 'Lead'))
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-run"] button')!)
+  await settle()
+  assert.deepEqual(calls, ['b1 true'])
+  assert.equal(useMeetingStore.getState().statusError, null)
   await act(async () => minimizeMeetingSheet())
   await settle()
   assert.deepEqual(calls, ['b1 true', 'b1 false'])
@@ -1335,4 +1355,51 @@ test('meeting join button stays enabled when a voice call is active on another h
   const localBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!
   assert.equal(localBtn.disabled, true)
   assert.ok(localBtn.getAttribute('aria-label')?.includes('這台主機已有進行中的通話'))
+})
+
+test('upcoming meetings card shows return-to-meeting button only while this bot has a live meeting and reopens overlay', async () => {
+  const { UpcomingMeetings } = await import('./UpcomingMeetings')
+  pinNow('2026-12-25T04:00:00Z')
+  seedBot('lead', 'Lead', READY_PHONE)
+  useStore.setState({ userTimeZone: 'UTC' })
+  const at = (m: number) => new Date(Date.now() + m * 60000).toISOString()
+  setUpcomingApiForTest({
+    get: async () => ({
+      meetings: [{ id: 'm1', title: 'Standup', start: at(-5), end: at(25), guest: true, auto: true, role: 'a' }],
+    }),
+    update: async () => {},
+  })
+
+  await mount(<><UpcomingMeetings botId="lead" /><MeetingOverlay /></>)
+  await settle()
+  assert.equal(document.querySelector('[data-k="meeting-return"]'), null)
+  assert.equal(document.querySelector('[data-k="meeting-join"]'), null)
+
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'live-1',
+        bot_id: 'lead',
+        state: 'in_meeting',
+        ready: true,
+        participants: 2,
+        listen: true,
+        speak: 'called',
+        joined_at: at(-4),
+        alone_until: null,
+      },
+    })
+    useMeetingStore.setState({ sheetOpen: false })
+  })
+  await settle()
+  const btn = document.querySelector<HTMLButtonElement>('[data-k="meeting-return"]')!
+  assert.ok(btn)
+  assert.equal(btn.textContent, '回到會議')
+  assert.equal(document.querySelector('[data-k="meeting-sheet"]'), null)
+
+  await click(btn)
+  await settle()
+  assert.equal(useMeetingStore.getState().sheetOpen, true)
+  assert.ok(document.querySelector('[data-k="meeting-sheet"]'))
 })
