@@ -107,19 +107,23 @@ function Card({ botId }: { botId: string }) {
       return <div key={item.id} className="upcoming-row">
         <time dateTime={item.start}>{time}</time>
         <span className="upcoming-title" title={item.title}>{item.title}</span>
-        <select
-          className="upcoming-role"
-          aria-label={t('用哪個角色')}
-          value={roleId}
-          disabled={!!saving}
-          onChange={e => void update(item, item.auto, e.target.value === 'b' ? 'b' : 'a')}
-        >
-          {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </select>
-        <label className="upcoming-choice">
-          <input type="checkbox" checked={item.auto} disabled={!!saving} onChange={() => void update(item, !item.auto, roleId)} />
-          <span>{item.auto ? t('{time} 自動加入', { time }) : t('自動加入')}</span>
-        </label>
+        <div className="upcoming-actions">
+          <span className="upcoming-role-wrap">
+            <select
+              className="upcoming-role"
+              aria-label={t('用哪個角色')}
+              value={roleId}
+              disabled={!!saving}
+              onChange={e => void update(item, item.auto, e.target.value === 'b' ? 'b' : 'a')}
+            >
+              {roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </span>
+          <label className="upcoming-choice">
+            <input type="checkbox" checked={item.auto} disabled={!!saving} onChange={() => void update(item, !item.auto, roleId)} />
+            <span>{item.auto ? t('{time} 自動加入', { time }) : t('自動加入')}</span>
+          </label>
+        </div>
         {!item.guest && <small>{t('訪客連結還沒開，請先到會議裡打開')}</small>}
         {reason && <small>{reason}</small>}
       </div>

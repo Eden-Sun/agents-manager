@@ -97,7 +97,7 @@ const dict: Dict = {
   '原本的聲音': 'Default voice',
   '會議名字設定需要更新系統後使用。': 'Meeting name settings require a newer system version.',
   '已儲存，下一場會議生效。': 'Saved. Applies to the next meeting.',
-  '請輸入 1 到 20 個字。': 'Enter 1 to 20 characters.',
+  '名字要 1 到 20 個字，不能有換行、@ 或雙引號。': 'Enter 1 to 20 characters; no line breaks, @, or double quotes.',
   '只剩 {name} · {clock}': '{name} alone · {clock}',
   '等你加入 · {clock}': 'Waiting for you · {clock}',
   '無法儲存，請再試一次': 'Could not save. Please try again.',

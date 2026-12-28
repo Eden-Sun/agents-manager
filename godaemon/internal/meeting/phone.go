@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
@@ -33,10 +34,23 @@ type engineCall struct {
 	done     chan error
 }
 
+func introCache(load func(name, style string) [][]byte, name, style string) func() [][]byte {
+	var mu sync.Mutex
+	cached := load(name, style)
+	return func() [][]byte {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(cached) == 0 {
+			cached = load(name, style)
+		}
+		return cached
+	}
+}
+
 func (p EnginePhone) Dial(ctx context.Context, slot *voicecall.MeetingReservation, botID, name, style string) (Call, error) {
 	var spoken func() [][]byte
 	if p.Intro != nil {
-		spoken = func() [][]byte { return p.Intro(name, style) }
+		spoken = introCache(p.Intro, name, style)
 	}
 	call, link, no := slot.Start(ctx, botID, voicecall.MeetingCall{Name: name, Style: style, Intro: spoken})
 	if no != nil {

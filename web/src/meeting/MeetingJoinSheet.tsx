@@ -126,38 +126,42 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
           </div>
         </div>
 
-        <label className="mtg-field">
-          <span className="mtg-label">{t('會議連結')}</span>
-          <input
-            type="url"
-            name="meeting-link"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="https://…"
-            value={link}
-            onChange={(e) => {
-              setLink(e.target.value)
-              if (formError) setFormError(null)
-            }}
-            required
-          />
-        </label>
+        <div className="mtg-cred-row">
+          <label className="mtg-field">
+            <span className="mtg-label">{t('會議連結')}</span>
+            <input
+              type="url"
+              name="meeting-link"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://…"
+              value={link}
+              onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
+              onChange={(e) => {
+                setLink(e.target.value)
+                if (formError) setFormError(null)
+              }}
+              required
+            />
+          </label>
 
-        <label className="mtg-field">
-          <span className="mtg-label">{t('會議密碼（不會儲存）')}</span>
-          <input
-            ref={pwRef}
-            type="password"
-            name="meeting-password"
-            autoComplete="off"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value)
-              if (formError) setFormError(null)
-            }}
-            required
-          />
-        </label>
+          <label className="mtg-field">
+            <span className="mtg-label">{t('會議密碼（不會儲存）')}</span>
+            <input
+              ref={pwRef}
+              type="password"
+              name="meeting-password"
+              autoComplete="off"
+              value={password}
+              onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'nearest' })}
+              onChange={(e) => {
+                setPassword(e.target.value)
+                if (formError) setFormError(null)
+              }}
+              required
+            />
+          </label>
+        </div>
 
         {formError || localError ? (
           <div className="mtg-inline-error" role="alert">

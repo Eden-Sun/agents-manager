@@ -7,6 +7,7 @@ import { DEFAULT_MEETING_ROLES, type MeetingRole } from './types'
 
 const MAX_NAME_LEN = 20
 const MAX_STYLE_LEN = 60
+const BAD_NAME_RE = /[\x00-\x1f\x7f@"“”]/
 const BAD_STYLE_RE = /[\x00-\x1f\x7f"'“”‘’]/
 
 function cloneRoles(roles: [MeetingRole, MeetingRole]): [MeetingRole, MeetingRole] {
@@ -58,7 +59,7 @@ export function MeetingSettings() {
   ]
   const nameValid = trimmed.map((r) => {
     const len = Array.from(r.name).length
-    return len >= 1 && len <= MAX_NAME_LEN
+    return len >= 1 && len <= MAX_NAME_LEN && !BAD_NAME_RE.test(r.name)
   })
   const styleValid = trimmed.map((r) => Array.from(r.style).length <= MAX_STYLE_LEN && !BAD_STYLE_RE.test(r.style))
   const duplicateNames = trimmed[0].name !== '' && trimmed[0].name === trimmed[1].name
@@ -152,7 +153,7 @@ export function MeetingSettings() {
               onChange={(e) => updateRole(idx, { name: e.target.value })}
             />
             <span className="hint">{t('改了從下一場會議開始生效')}</span>
-            {!nameValid[idx] ? <span className="hint" role="alert">{t('請輸入 1 到 20 個字。')}</span> : null}
+            {!nameValid[idx] ? <span className="hint" role="alert">{t('名字要 1 到 20 個字，不能有換行、@ 或雙引號。')}</span> : null}
           </label>
           <label className="field">
             <span>{t('聲音與說法')}</span>

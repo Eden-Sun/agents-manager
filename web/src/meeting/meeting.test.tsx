@@ -1161,6 +1161,11 @@ test('meeting settings render two role blocks, reject duplicate names and quotes
   }
   await setVal(nameBInput, '弱雞')
   assert.equal(save.disabled, true)
+  for (const bad of ['bad@name', 'bad"name', 'bad“name', 'bad\tname']) {
+    await setVal(nameBInput, bad)
+    assert.equal(save.disabled, true, `must reject invalid name ${JSON.stringify(bad)}`)
+    assert.ok(document.querySelector('[data-testid="meeting-role-b"] [role="alert"]')?.textContent?.includes('不能有換行、@ 或雙引號'))
+  }
   await setVal(nameBInput, '小美')
   await setVal(styleInput, 'bad "quote"')
   assert.equal(save.disabled, true)
@@ -1174,6 +1179,21 @@ test('meeting settings render two role blocks, reject duplicate names and quotes
       { id: 'b', name: '小美', style: '請用柔和的女聲，用台灣的說法' },
     ],
   }])
+})
+
+test('join sheet uses compact side-by-side credentials and hides role wish in low viewports', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  await mount(<><MeetingButton botId="b1" /><MeetingOverlay /></>)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
+  await settle()
+  const credRow = document.querySelector('.mtg-cred-row')
+  assert.ok(credRow, 'link and password must be grouped in .mtg-cred-row')
+  assert.ok(credRow.querySelector('input[name="meeting-link"]'))
+  assert.ok(credRow.querySelector('input[name="meeting-password"]'))
+  const css = readFileSync(resolve(import.meta.dirname, './meeting.css'), 'utf8')
+  const lowMedia = css.match(/@media\s*\(height\s*<=\s*500px\)\s*\{[\s\S]*\.mtg-cred-row[\s\S]*grid-template-columns:\s*repeat\(2/)
+  assert.ok(lowMedia, 'low viewport media query must place .mtg-cred-row side by side')
+  assert.ok(/@media\s*\(height\s*<=\s*500px\)\s*\{[\s\S]*\.mtg-role-style\s*\{\s*display:\s*none;/.test(css), 'low viewport media query must hide .mtg-role-style')
 })
 
 test('every error code and end reason in Go meeting sources has its own message and never mentions daemon or herdr', () => {
