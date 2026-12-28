@@ -33,7 +33,7 @@ type unavailableCallAudio struct{ voicecall.Audio }
 
 func (unavailableCallAudio) Ready(string) bool { return false }
 
-func startVoiceRecovery(t *testing.T, release chan struct{}) (*voicecall.Service, string) {
+func startVoiceRecovery(t *testing.T, release chan struct{}) (*voicecall.Pool, string) {
 	t.Helper()
 	c := shadowCore(t, nil)
 	c.opts.live, c.opts.shadowRun = true, true
@@ -48,7 +48,7 @@ func startVoiceRecovery(t *testing.T, release chan struct{}) (*voicecall.Service
 	}
 	svc := c.wireVoiceCalls(dir)
 	b := recoveryBots{entered: make(chan struct{}), release: release}
-	svc.Bots, svc.Audio = b, unavailableCallAudio{}
+	svc.Bots, svc.Audio, svc.HostOf = b, unavailableCallAudio{}, nil
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() { cancel(); c.state.Stop(); c.state.Wait() })
 	if err := c.start(ctx); err != nil {
@@ -90,9 +90,9 @@ func TestVoiceCallRecoveryWaitsOnlyAtAdmission(t *testing.T) {
 
 func TestVoiceCallRecoveryGateDoesNotStrandCalls(t *testing.T) {
 	c := shadowCore(t, nil)
-	check := func(s *voicecall.Service) {
+	check := func(s *voicecall.Pool) {
 		t.Helper()
-		s.Audio = unavailableCallAudio{}
+		s.Audio, s.HostOf = unavailableCallAudio{}, nil
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
 		if _, _, no := s.Start(ctx, "new"); no == nil || no.Reason != voicecall.RefuseNoAudio {

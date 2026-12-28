@@ -78,7 +78,7 @@ export default {
     'Claude Code asks you to confirm something on the Bot screen first (a login or a consent, for example), so the call did not connect. Handle it on the Bot screen, then call again.',
   '上一通通話還沒在 Bot 畫面上結束，請等幾秒再撥。': 'The previous call has not ended on the Bot screen yet; wait a few seconds and call again.',
   'Claude Code 沒有接受語音通話，Bot 照常運作。': 'Claude Code did not accept the voice call; the Bot keeps working as before.',
-  '已有另一通通話進行中，請先結束後再打。': 'Another call is already active; end it before calling.',
+  '這台主機已有進行中的通話或會議，請先結束後再打。': 'This machine already has an active call or meeting; end it before calling.',
   '重啟 Bot': 'Restart Bot',
   '這台 Mac 是舊款 Intel 機型，語音通話只支援 Apple 晶片（M 系列）的 Mac，請改用文字對話。':
     'This is an older Intel Mac. Voice calls work only on Macs with Apple silicon (M series); please use text chat instead.',

@@ -73,7 +73,7 @@ func voiceCall(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func openVoiceCall(ctx context.Context, calls *voicecall.Service, conn *websocket.Conn, botID string) (*voicecall.Call, *voicecall.Link, *voicecall.Ended) {
+func openVoiceCall(ctx context.Context, calls VoiceCalls, conn *websocket.Conn, botID string) (*voicecall.Call, *voicecall.Link, *voicecall.Ended) {
 	startCtx, cancel := context.WithTimeout(ctx, voiceCallStartTimeout)
 	defer cancel()
 	bad := voicecall.NewEnded(voicecall.EndBadMessage, "")

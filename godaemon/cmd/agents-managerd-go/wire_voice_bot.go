@@ -250,6 +250,5 @@ func (c *core) voiceCallTools(bot db.Bot, host string) voicecall.ToolState {
 }
 
 func (c *core) onCall(botID string) bool {
-	id, ok := c.calls.ActiveCall()
-	return ok && id == botID
+	return c.calls.IsActive(botID)
 }

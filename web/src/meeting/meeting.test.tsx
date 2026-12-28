@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { act, click, fakeApi, mount, settle, setupDom, teardownDom, typeInto, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { ApiError } from '../api/types'
-import { resetVoiceCallForTest } from '../store/voiceCall'
+import { resetVoiceCallForTest, useVoiceCallStore } from '../store/voiceCall'
 import { setMeetingApiForTest, type MeetingApiClient } from './api'
 import { resetMockMeetingSettingsForTest, setMeetingSettingsApiForTest, type MeetingSettingsChange } from './settingsApi'
 import { projectLead, setMeetingEntry, syncMeetingEntry, useMeetingEntry } from './entry'
@@ -1268,4 +1268,32 @@ test('only the lead sees current upcoming meetings and can approve one without g
   await settle()
   assert.ok(requests.some(r => r.method === 'PUT' && r.path.endsWith('/bots/lead/meeting/upcoming/1')))
   assert.equal(card.querySelector('input')!.checked, true)
+})
+
+test('meeting join button stays enabled when a voice call is active on another host, and blocks on the same host', async () => {
+  useStore.setState({
+    projects: [
+      { id: 'p-local', label: 'Local', host: 'local', path: '/tmp/a' },
+      { id: 'p-remote', label: 'Remote', host: 'host-b', path: '/tmp/b' },
+    ],
+    bots: [
+      { id: 'b-local', name: 'LocalLead', kind: 'claude', project_id: 'p-local', managed_by: 'user', primary: true, primary_position: 1, voiceCall: READY_PHONE },
+      { id: 'b-remote', name: 'RemoteLead', kind: 'claude', project_id: 'p-remote', managed_by: 'user', primary: true, primary_position: 1, voiceCall: READY_PHONE },
+    ],
+  } as never)
+  useMeetingEntry.setState({ project: 'p-remote' })
+  useVoiceCallStore.setState({ botId: 'b-local', botName: 'LocalLead', phase: 'listening', callId: 'c1', sheetOpen: false })
+
+  await mount(<MeetingButton botId="b-remote" />)
+  await settle()
+  const remoteBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!
+  assert.equal(remoteBtn.disabled, false)
+
+  await unmountAll()
+  useMeetingEntry.setState({ project: 'p-local' })
+  await mount(<MeetingButton botId="b-local" />)
+  await settle()
+  const localBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!
+  assert.equal(localBtn.disabled, true)
+  assert.ok(localBtn.getAttribute('aria-label')?.includes('這台主機已有進行中的通話'))
 })

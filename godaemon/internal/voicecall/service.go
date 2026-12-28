@@ -123,6 +123,8 @@ type Service struct {
 	Timing Timing
 
 	records    *ALSA
+	host       string
+	local      bool
 	recovering chan struct{}
 	mu         sync.Mutex
 	current    *Call
@@ -235,6 +237,7 @@ func (s *Service) ActiveCall() (string, bool) {
 
 type doubted struct {
 	Owner
+	Host        string `json:"host,omitempty"`
 	retrying    bool
 	Until       time.Time `json:"until"`
 	SeenWithout bool      `json:"seen_without,omitempty"`
@@ -243,7 +246,7 @@ type doubted struct {
 func (s *Service) doubt(o Owner) {
 	s.mu.Lock()
 	if s.unsure == nil || s.unsure.Owner != o {
-		s.unsure = &doubted{Owner: o, Until: time.Now().Add(s.Timing.RetryFor)}
+		s.unsure = &doubted{Owner: o, Host: s.host, Until: time.Now().Add(s.Timing.RetryFor)}
 		s.savePending()
 	}
 	s.mu.Unlock()

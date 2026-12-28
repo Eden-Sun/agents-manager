@@ -75,7 +75,7 @@ func TestADaemonThatDiedInAMeetingCleansUpAndOffersMeetingsAgain(t *testing.T) {
 		t.Errorf("input restored: %q %v", raw, err)
 	}
 	waitCond(t, 10*time.Second, "a meeting is possible", func() bool {
-		slot, ok := l.c.calls.ReserveMeeting()
+		slot, ok := l.c.calls.ReserveMeetingFor(context.Background(), l.bot)
 		if ok {
 			slot.Release()
 		}

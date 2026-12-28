@@ -71,6 +71,13 @@ func (s *Service) PrepareRecovery(audio *ALSA) func(context.Context) {
 	}
 }
 
+func (s *Service) pendingPath() string {
+	if s.host != "" {
+		return pendingHostFile(s.host)
+	}
+	return pendingFile
+}
+
 func (s *Service) savePending() {
 	if s.records == nil {
 		return
@@ -80,7 +87,7 @@ func (s *Service) savePending() {
 		err = os.MkdirAll(s.records.Dir, 0o700)
 	}
 	if err == nil {
-		err = s.records.install(pendingFile, raw)
+		err = s.records.install(s.pendingPath(), raw)
 	}
 	if err != nil {
 		slog.Warn("voice call: the pending hang-up could not be saved", "error", err)
@@ -88,9 +95,14 @@ func (s *Service) savePending() {
 }
 
 func (s *Service) clearPending() {
-	if s.records != nil {
-		if err := errors.Join(s.records.Settled(), s.records.remove(pendingFile)); err != nil {
-			slog.Warn("voice call: the pending hang-up could not be removed", "error", err)
-		}
+	if s.records == nil {
+		return
+	}
+	var err error
+	if s.host == "" || s.local {
+		err = s.records.Settled()
+	}
+	if err = errors.Join(err, s.records.remove(s.pendingPath())); err != nil {
+		slog.Warn("voice call: the pending hang-up could not be removed", "error", err)
 	}
 }

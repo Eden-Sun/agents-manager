@@ -26,6 +26,14 @@ export function useMeetingAction(botId: string): MeetingAction | null {
   const bot = useStore((s) => s.bots.find((b) => b.id === botId) ?? null)
   const platform = useStore((s) => s.platform)
   const callPhase = useVoiceCallStore((s) => s.phase)
+  const callBotId = useVoiceCallStore((s) => s.botId)
+  const sameHostAsCall = useStore((s) => {
+    if (!callBotId || !bot) return false
+    const callBot = s.bots.find((b) => b.id === callBotId)
+    if (!callBot) return false
+    const hostOf = (pid: string | null) => s.projects.find((p) => p.id === pid)?.host || 'local'
+    return hostOf(callBot.project_id) === hostOf(bot.project_id)
+  })
   const meeting = useMeetingStore((s) => s.meeting)
   const chosen = useMeetingEntry((s) => s.project)
   const isEntry = useStore((s) => projectLead(s.projects.find((p) => p.id === chosen), s.bots)?.id === botId)
@@ -37,8 +45,8 @@ export function useMeetingAction(botId: string): MeetingAction | null {
   const call = bot.voiceCall
   if (!isEntry || !call) return null
   if (live) return { mode: 'busy', label: t('加入會議'), reason: t('已有進行中的會議'), run: () => {} }
-  if (isVoiceCallLive(callPhase)) {
-    return { mode: 'busy', label: t('加入會議'), reason: t('已有進行中的通話'), run: () => {} }
+  if (isVoiceCallLive(callPhase) && sameHostAsCall) {
+    return { mode: 'busy', label: t('加入會議'), reason: t('這台主機已有進行中的通話'), run: () => {} }
   }
   if (!call.ready) {
     const info = phoneNotReadyCopy(call.reason, t, platform)

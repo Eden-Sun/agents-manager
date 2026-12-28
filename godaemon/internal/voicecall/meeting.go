@@ -49,6 +49,10 @@ func (s *Service) ReserveMeeting() (*MeetingReservation, bool) {
 	return s.meeting, true
 }
 
+func (s *Service) ReserveMeetingFor(_ context.Context, _ string) (*MeetingReservation, bool) {
+	return s.ReserveMeeting()
+}
+
 func (r *MeetingReservation) Start(ctx context.Context, botID string, m MeetingCall) (*Call, *Link, *Refusal) {
 	return r.svc.start(ctx, botID, r, &m)
 }
