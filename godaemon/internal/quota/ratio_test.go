@@ -73,12 +73,12 @@ func TestSamplesAreStoredOnlyWhenAUsedValueChanges(t *testing.T) {
 	step(e.read("codex", "codex-app-server", 12, 20), 2)
 	onlyWeek := e.read("codex", "codex-statusline", 0, 25)
 	onlyWeek.FiveHour = nil
-	step(onlyWeek, 2)
+	step(onlyWeek, 3)
 	noReset := e.read("codex", "codex-app-server", 0, 26)
 	noReset.FiveHour, noReset.SevenDay.ResetsAt = nil, nil
-	step(noReset, 2)
+	step(noReset, 4)
 	e.s.Set(LocalHost, "agy", e.read("agy", "agy-usage", 10.5, 20.5))
-	if got := e.rows(t); got != 4 {
+	if got := e.rows(t); got != 6 {
 		t.Fatalf("agy must add one sample per pool, got %d rows", got)
 	}
 }
@@ -172,13 +172,17 @@ func TestReadingsThatFlipBetweenLaggingServersAreStoredOnce(t *testing.T) {
 	}
 }
 
-func TestAPlanWithoutAFiveHourLimitStoresAndShowsNothing(t *testing.T) {
+func TestAPlanWithoutAFiveHourLimitShowsNoRatioButKeepsWeeklySamples(t *testing.T) {
 	e := newRatioEnv(t)
 	e.s.SetClaudeQuotaRules([]string{"cc0"}, nil)
 	e.s.ratios[sampleKey{"claude", poolMain}] = WeekRatio{Value: 13, Low: 12, High: 14}
 	e.s.Set(LocalHost, "claude", e.read("claude", "statusline", 10, 20))
-	if r := e.shown(t, "claude", "week_ratio"); r != nil || e.rows(t) != 0 {
-		t.Fatalf("%+v, %d rows", r, e.rows(t))
+	if r := e.shown(t, "claude", "week_ratio"); r != nil {
+		t.Fatalf("%+v shown for a plan without a five-hour limit", r)
+	}
+	pools := poolsOf(t, e, "claude")
+	if len(pools[poolSevenDay]) != 1 || len(pools) != 1 {
+		t.Fatalf("the weekly reading must still be sampled, pools %v", pools)
 	}
 }
 

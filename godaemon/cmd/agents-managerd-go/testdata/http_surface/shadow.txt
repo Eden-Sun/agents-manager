@@ -959,3 +959,5 @@ body fa26380a application/json "{\"error\":\"not_found\",\"what\":\"rule\"}"
 body fb8040c9 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"PUT\",\"route\":\"/api/panes/{id}/alias\",\"registered\":true}"
 body fc9aaac2 application/json "{\"error\":\"not_found\",\"what\":\"pane\"}"
 body fd057361 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `skip` at line 1 column 2\"}"
+GET /api/quota/history user=400:fc15f328 self=400:fc15f328 other=400:fc15f328 child=403:89bd0d86 executor=400:fc15f328 manager=400:fc15f328 deputy=400:fc15f328 specialist=400:fc15f328 advisor=400:fc15f328 agm=400:fc15f328 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=400:fc15f328 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
+body fc15f328 application/json "{\"error\":\"bad_request\",\"message\":\"identity is required\"}"

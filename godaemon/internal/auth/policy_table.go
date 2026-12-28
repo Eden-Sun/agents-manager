@@ -250,6 +250,7 @@ var botRoutePolicies = []routePolicy{
 	{"GET", "/api/projects/{id}/peers", policyAnyBot},
 	{"GET", "/api/projects/{id}/submodules", policyAnyBot},
 	{"GET", "/api/quota", policyAnyBot},
+	{"GET", "/api/quota/history", policyAnyBot},
 	{"GET", "/api/relay-requests", policyAnyBot},
 	{"GET", "/api/relay-requests/{id}/reply", policyAnyBot},
 	{"GET", "/api/relay/resolve", policyAnyBot},
