@@ -34,6 +34,7 @@ export default {
   '取消靜音': 'Unmute',
   '靜音': 'Mute',
   '滑動掛斷': 'Slide to end',
+  '向左滑到底掛斷': '← Slide to end',
   '滑到底掛斷': 'Slide to end →',
   '確定掛斷': 'End call',
   '{name} 語音通話': '{name} voice call',

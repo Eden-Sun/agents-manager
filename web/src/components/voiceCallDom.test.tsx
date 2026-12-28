@@ -887,3 +887,37 @@ test('大頁面對話框吃滿 talk zone（CSS）：call-lines 在通話頁不�
   const warnRule = css.slice(warnIdx, css.indexOf('}', warnIdx))
   assert.match(warnRule, /justify-content:\s*flex-start/, '30 分鐘通知文字在圖示旁，不靠右')
 })
+
+test('the release click cannot redial, but the next press can', async () => {
+  let connects = 0
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb) => {
+      connects++
+      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+  useStore.setState({
+    bots: [bot('b1', 'voice-bot', READY_PHONE)],
+    selectedBotId: 'b1',
+  } as never)
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'listening', startedAt: Date.now(), sheetOpen: true })
+  })
+  await settle()
+  const hangup = root.querySelector<HTMLButtonElement>('.vc-ctrl-btn.hangup')!
+  assert.ok(hangup, '大頁面有掛斷鈕')
+  const ptr = (type: string, clientX: number) => new PointerEvent(type, { bubbles: true, clientX, pointerType: 'touch', isPrimary: true, button: 0, pointerId: 7 })
+  await act(async () => { hangup.dispatchEvent(ptr('pointerdown', 10)) })
+  await act(async () => { hangup.dispatchEvent(ptr('pointerup', 310)) })
+  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+  const redial = [...document.querySelectorAll<HTMLButtonElement>('.vc-ended-btn')].find(b => b.textContent.includes('重撥'))!
+  await act(async () => { redial.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
+  assert.equal(connects, 0)
+  redial.dispatchEvent(ptr('pointerdown', 310))
+  await click(redial)
+  assert.equal(connects, 1)
+})

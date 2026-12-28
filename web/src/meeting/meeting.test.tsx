@@ -372,10 +372,16 @@ test('both meeting controls require confirmation', async () => {
   assert.equal(bar.getAttribute('aria-label'), '滑動離開')
   await act(async () => { useMeetingStore.setState({ sheetOpen: true }) })
   const sheet = document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')!
-  await act(async () => { sheet.click() })
+  const ptr = (type: string, clientX: number) => new PointerEvent(type, { bubbles: true, clientX, pointerType: 'touch', isPrimary: true, pointerId: 13, button: 0 })
+  await act(async () => { sheet.dispatchEvent(ptr('pointerdown', 20)) })
   assert.equal(leaveCalls, 0)
-  await act(async () => { document.querySelector<HTMLButtonElement>('.slide-confirm')!.click() })
+  await act(async () => { sheet.dispatchEvent(ptr('pointerup', 320)) })
   assert.equal(leaveCalls, 1)
+  const dismiss = document.querySelector<HTMLButtonElement>('[data-k="meeting-dismiss"]')!
+  assert.ok(dismiss)
+  assert.equal(document.querySelector('[data-k="meeting-transcript-note"]')?.textContent, '對話紀錄在這個 Bot 的對話裡')
+  await act(async () => { dismiss.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
+  assert.equal(useMeetingStore.getState().sheetOpen, true)
 })
 
 test('retry after failure and joining again after the end open the join form, and an old meeting never replaces the form', async () => {

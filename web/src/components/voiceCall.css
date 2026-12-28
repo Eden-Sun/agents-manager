@@ -864,14 +864,13 @@
   }
 }
 
-.slide-tip {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 5px);
-  background: inherit;
-  border-radius: 10px;
-  padding: 5px 9px;
-  white-space: nowrap;
+.vc-bar-icon-btn .slide-icon {
+  gap: 1px;
+  font-size: 12px;
+}
+
+.vc-bar .slide-track[data-leftward="true"] .slide-instruction {
+  padding: 0 40px 0 0;
 }
 
 .slide-confirm {

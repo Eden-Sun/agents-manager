@@ -8,15 +8,15 @@ before(setupDom)
 afterEach(unmountAll)
 after(teardownDom)
 
-async function setup(disabled = false) {
+async function setup(disabled = false, bar = false) {
   let calls = 0
-  const root = await mount(<div><SlideToEnd className="hangup" icon={null} disabled={disabled} onConfirm={() => { calls++ }} /><button>Mute</button></div>)
+  const root = await mount(<div><SlideToEnd bar={bar} className="hangup" icon={null} disabled={disabled} onConfirm={() => { calls++ }} /><button>Mute</button></div>)
   const button = root.querySelector('button')!
   button.getBoundingClientRect = () => ({ left: 10, top: 0, height: 40 } as DOMRect)
   button.parentElement!.getBoundingClientRect = () => ({ left: 10, top: 0, right: 250 } as DOMRect)
-  const pointer = (type: string, delta = 0, id = 1) => act(async () => {
+  const pointer = (type: string, delta = 0, id = 1, y = 20) => act(async () => {
     const target = id === 1 ? button : button.parentElement!.lastElementChild!
-    target.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: 30 + delta, pointerType: 'touch', isPrimary: id === 1, bubbles: true, button: 0 }))
+    target.dispatchEvent(new PointerEvent(type, { pointerId: id, clientY: y, clientX: 30 + delta, pointerType: 'touch', isPrimary: id === 1, bubbles: true, button: 0 }))
   })
   return { button, pointer, calls: () => calls, track: () => root.querySelector('.slide-track') }
 }
@@ -82,4 +82,59 @@ test('disabled cannot start', async () => {
   button.click()
   assert.equal(track(), null)
   assert.equal(calls(), 0)
+})
+
+for (const y of [-49, 89]) {
+  test(`crossing the vertical boundary at ${y} cancels even after returning`, async () => {
+    const { pointer, calls } = await setup()
+    await pointer('pointerdown')
+    await pointer('pointermove', 120, 1, y)
+    await pointer('pointerup', 200)
+    assert.equal(calls(), 0)
+  })
+}
+
+test('vertical drag is not a tap or a horizontal confirmation', async () => {
+  const { pointer, button, track, calls } = await setup()
+  await pointer('pointerdown')
+  await pointer('pointerup', 0, 1, -10)
+  assert.notEqual(track()?.getAttribute('data-mode'), 'hint')
+  button.parentElement!.getBoundingClientRect = () => ({ left: 10, top: 0, right: 100 } as DOMRect)
+  await pointer('pointerdown')
+  await pointer('pointerup', 42, 1, 65)
+  assert.equal(calls(), 0)
+})
+
+test('a second touch reaches document gesture listeners and cancels the slide', async () => {
+  const { pointer, calls } = await setup()
+  await pointer('pointerdown')
+  let reached = false
+  const observe = () => { reached = true }
+  document.addEventListener('pointerdown', observe, true)
+  try {
+    await pointer('pointerdown', 20, 2)
+    await pointer('pointerup', 200)
+    assert.equal(calls(), 0)
+    assert.ok(reached)
+  } finally {
+    document.removeEventListener('pointerdown', observe, true)
+  }
+})
+
+test('narrow call bar opens left with a full track and requires 80% leftward travel', async () => {
+  const { pointer, button, track, calls } = await setup(false, true)
+  button.getBoundingClientRect = () => ({ left: window.innerWidth - 90, right: window.innerWidth - 54, top: 0, height: 36 } as DOMRect)
+  await act(async () => { window.dispatchEvent(new Event('resize')) })
+  assert.equal(button.textContent, '«')
+  await pointer('pointerdown')
+  assert.equal((track() as HTMLElement).style.width, '160px')
+  await pointer('pointermove', -50)
+  assert.equal(track()?.querySelector<HTMLElement>('.slide-instruction')?.style.opacity, '0')
+  await pointer('pointerup', 100)
+  await pointer('pointerdown')
+  await pointer('pointerup', -99)
+  assert.equal(calls(), 0)
+  await pointer('pointerdown')
+  await pointer('pointerup', -100)
+  assert.equal(calls(), 1)
 })
