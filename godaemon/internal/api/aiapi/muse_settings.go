@@ -40,6 +40,7 @@ func (rt *Runtime) museSettings(ctx context.Context) (map[string]any, error) {
 		"auto_stop_due":   due,
 		"default_stop_at": ports.MuseAPIStopAtDefault,
 		"count_since":     countSince,
+		"hide_quota_chip": m.HideQuotaChip,
 		"spent_microusd":  spentMicrousd,
 		"usage_tokens": map[string]any{
 			"input":        usage.Input,
@@ -51,12 +52,13 @@ func (rt *Runtime) museSettings(ctx context.Context) (map[string]any, error) {
 }
 
 type museBody struct {
-	_          struct{} `serde:"PutMuseSettings"`
-	Enabled    *bool    `json:"enabled" serde:"default"`
-	KeyFile    *string  `json:"key_file" serde:"default"`
-	AutoStop   *bool    `json:"auto_stop" serde:"default"`
-	StopAt     *string  `json:"stop_at" serde:"default"`
-	ResetCount *bool    `json:"reset_count" serde:"default"`
+	_             struct{} `serde:"PutMuseSettings"`
+	Enabled       *bool    `json:"enabled" serde:"default"`
+	KeyFile       *string  `json:"key_file" serde:"default"`
+	AutoStop      *bool    `json:"auto_stop" serde:"default"`
+	StopAt        *string  `json:"stop_at" serde:"default"`
+	ResetCount    *bool    `json:"reset_count" serde:"default"`
+	HideQuotaChip *bool    `json:"hide_quota_chip" serde:"default"`
 }
 
 func (b museBody) problem() string {
@@ -97,6 +99,9 @@ func (b museBody) apply(m *config.MuseAPICfg, now time.Time) {
 	}
 	if b.ResetCount != nil && *b.ResetCount {
 		m.CountSince = now.UTC().Format(time.RFC3339Nano)
+	}
+	if b.HideQuotaChip != nil {
+		m.HideQuotaChip = *b.HideQuotaChip
 	}
 }
 

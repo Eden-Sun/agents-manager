@@ -1476,7 +1476,8 @@ export function QuotaStrip({
   const [pinned, setPinned] = useState<string | null>(null)
   const claudeBalanceVisible = useClaudeBalanceVisible()
   const museSettings = useMuseApiSettings()
-  const museBalanceVisible = museChipVisible(museSettings)
+  const museBalanceVisible = museChipVisible(museSettings, 'chip')
+  const museRowVisible = museChipVisible(museSettings, 'row')
   const openaiBalanceVisible = useOpenAiBalanceVisible()
   const geminiBalanceVisible = useGeminiBalanceVisible()
   const phone = useMediaQuery(PHONE_QUERY)
@@ -1656,7 +1657,7 @@ export function QuotaStrip({
             </button>
           ) : null}
           {}
-          {claudeBalanceVisible || openaiBalanceVisible || geminiBalanceVisible || museBalanceVisible ? (
+          {claudeBalanceVisible || openaiBalanceVisible || geminiBalanceVisible || museRowVisible ? (
             <div className="quota-pop-api" data-k="quota-pop-api">
               <div className="quota-pop-api-title">{t('API 餘額')}</div>
               <BalanceQuotaChip variant="row" />

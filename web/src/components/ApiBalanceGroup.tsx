@@ -21,7 +21,7 @@ export function ApiBalanceGroup() {
   const openai = useOpenAiBalanceVisible()
   const gemini = useGeminiBalanceVisible()
   const museSettings = useMuseApiSettings()
-  const muse = museChipVisible(museSettings)
+  const muse = museChipVisible(museSettings, 'cell')
   const { view: claudeView } = useClaudeBalanceView()
   const openaiBalance = useOpenAiApiBalance()
   const geminiBalance = useGeminiApiBalance()

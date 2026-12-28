@@ -415,3 +415,27 @@ it('Muse 已自動停止：aria 標示已自動停止，明細列點了開改付
     }
   })
 })
+
+it('設定 hide_quota_chip 時（含已自動停止）：群組與明細視窗都沒有 Muse，額度選單仍保留 Muse 列', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings({ ...museSettings, auto_stop: true, auto_stop_due: true, hide_quota_chip: true })
+  await withBalances(claudeAnchored, openaiAnchored, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    await until(() => geminiChip() !== null, '其餘三格都畫出來')
+    assert.deepEqual(cellKeys(), ['quota-balance', 'openai-balance', 'gemini-balance'])
+    assert.equal(group()!.getAttribute('data-count'), '3')
+    assert.equal(museCell(), null)
+    await click(group()!)
+    await until(() => document.querySelector('.quota-api-sheet') !== null, 'API 明細視窗開啟')
+    assert.equal(document.querySelector('.quota-api-sheet [data-k="muse-claude-row"]'), null, '明細視窗不顯示 Muse 列')
+  }, geminiAnchored)
+})
+
+it('只有 Muse 啟用但設定 hide_quota_chip 時：整組不畫', async () => {
+  resetStoreForTest()
+  publishMuseApiSettings({ ...museSettings, hide_quota_chip: true })
+  await withBalances({ configured: false }, { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }, async () => {
+    await mount(<QuotaStrip host="m4p" />)
+    assert.equal(group(), null)
+  })
+})

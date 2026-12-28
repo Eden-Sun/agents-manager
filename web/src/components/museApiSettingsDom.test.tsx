@@ -80,3 +80,17 @@ test('重新計數送出 reset_count，並改顯示起算時間', async () => {
   await until(() => /起計/.test(root.querySelector('[data-testid=muse-api-count-since]')?.textContent ?? ''), '起計 text')
   assert.match(root.querySelector('[data-testid=muse-api-count-since]')?.textContent ?? '', /從 .+ 起計/)
 })
+
+test('勾選隱藏頂部額度列的 Muse API 額度只送 hide_quota_chip', async () => {
+  const puts: unknown[] = []
+  stub(base, puts, { ...base, hide_quota_chip: true })
+  const root = await mount(<MuseApiSettings />)
+  await settle()
+  const sw = root.querySelector<HTMLInputElement>('[data-testid=muse-api-hide-quota-chip]')!
+  assert.equal(sw.checked, false)
+  await click(sw)
+  assert.equal(sw.checked, true)
+  submit(root)
+  await until(() => puts.length === 1, 'hide PUT')
+  assert.deepEqual(puts, [{ hide_quota_chip: true }])
+})

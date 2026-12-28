@@ -15,7 +15,7 @@ export function MuseClaudeChip({ variant = 'chip', settings, stoppedAction = fal
     const id = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(id)
   }, [])
-  if (!museChipVisible(settings)) return null
+  if (!museChipVisible(settings, variant)) return null
   const s = settings!
   const spent = s.spent_microusd
   const amount = spent === null ? '—' : formatSpent(spent)
