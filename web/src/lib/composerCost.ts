@@ -24,6 +24,7 @@ export interface CacheInput {
   ttlSecs: number | null | undefined
   apiLastTokens?: number | null
   fiveHourLeft?: number | null
+  sevenDayLeft?: number | null
   nowMs: number
   working: boolean
 }
@@ -36,6 +37,7 @@ export interface CacheView {
   rewriteTokens: number | null
   fiveHourPct?: number | null
   fiveHourLeft?: number | null
+  costWindow?: '7d'
   contextUnknown?: boolean
 }
 
@@ -99,7 +101,13 @@ function fromPromptCache(pc: PromptCacheInfo, input: CacheInput, fallbackTokens:
   if (pc.warm !== false && (remaining === null || remaining > 0)) {
     return { state: 'hot', mins: remaining === null ? null : Math.max(1, Math.ceil(remaining / 60)), working: false, approx, rewriteTokens: null }
   }
-  return { state: 'cold', mins: null, working: false, approx, rewriteTokens: pc.recache_tokens_if_cold ?? fallbackTokens, ...(pc.cold_five_hour_pct != null ? { fiveHourPct: pc.cold_five_hour_pct, fiveHourLeft: input.fiveHourLeft ?? null } : null) }
+  return { state: 'cold', mins: null, working: false, approx, rewriteTokens: pc.recache_tokens_if_cold ?? fallbackTokens, ...coldCost(pc, input) }
+}
+
+function coldCost(pc: PromptCacheInfo, input: CacheInput): Pick<CacheView, 'fiveHourPct' | 'fiveHourLeft' | 'costWindow'> | null {
+  if (pc.cold_five_hour_pct != null) return { fiveHourPct: pc.cold_five_hour_pct, fiveHourLeft: input.fiveHourLeft ?? null }
+  if (pc.cold_seven_day_pct != null) return { fiveHourPct: pc.cold_seven_day_pct, fiveHourLeft: input.sevenDayLeft ?? null, costWindow: '7d' }
+  return null
 }
 
 export function isMuseApiCache(kind: string | null | undefined, model: string | null | undefined): boolean {
@@ -144,17 +152,24 @@ function fiveHourShort(v: CacheView): number | null {
   return Math.max(1, Math.round(v.fiveHourPct)) > left ? left : null
 }
 
+function costWindow(v: CacheView): string {
+  return v.costWindow ?? '5h'
+}
+
 function withFiveHour(text: string, v: CacheView): string {
   if (v.fiveHourPct == null) return text
-  const cost = t('{text}，約耗 5h {pct}', { text, pct: wholePct(v.fiveHourPct) })
+  const window = costWindow(v)
+  const base = t('{text}，約耗 {window} {pct}', { text, window, pct: wholePct(v.fiveHourPct) })
+  const cost = v.approx ? base : t('{text}（不含壓縮）', { text: base })
   const left = fiveHourShort(v)
-  return left === null ? cost : t('{text}；5h 只剩 {left}%，不夠', { text: cost, left })
+  return left === null ? cost : t('{text}；{window} 只剩 {left}%，不夠', { text: cost, window, left })
 }
 
 function chipFiveHour(text: string, v: CacheView): string {
   if (v.fiveHourPct == null) return text
   const left = fiveHourShort(v)
-  return left === null ? `${text} · 5h ${wholePct(v.fiveHourPct)}` : t('快取冷 · 5h 只剩 {left}%，不夠', { left })
+  const window = costWindow(v)
+  return left === null ? `${text} · ${window} ${wholePct(v.fiveHourPct)}` : t('快取冷 · {window} 只剩 {left}%，不夠', { window, left })
 }
 
 export function coldChipText(v: CacheView | null): string | null {
@@ -172,9 +187,10 @@ export function coldChipShort(v: CacheView | null): string | null {
 export function coldPlaceholder(v: CacheView | null, phone: boolean): string | null {
   if (!v || v.working || v.state !== 'cold' || v.fiveHourPct == null) return null
   const pct = wholePct(v.fiveHourPct)
+  const window = costWindow(v)
   const left = fiveHourShort(v)
-  if (left === null) return phone ? t('快取冷，送出約耗 5h {pct}', { pct }) : t('快取已冷，送出約耗 5h {pct}', { pct })
-  return phone ? t('快取冷 耗 5h {pct} 剩 {left}%', { pct, left }) : t('快取已冷，約耗 5h {pct}，只剩 {left}%', { pct, left })
+  if (left === null) return phone ? t('快取冷，送出約耗 {window} {pct}', { window, pct }) : t('快取已冷，送出約耗 {window} {pct}', { window, pct })
+  return phone ? t('快取冷 耗 {window} {pct} 剩 {left}%', { window, pct, left }) : t('快取已冷，約耗 {window} {pct}，只剩 {left}%', { window, pct, left })
 }
 
 export function coldWarning(v: CacheView | null): string | null {

@@ -194,3 +194,9 @@ test('5h 剩餘：重置時間過了就算滿的；沒有 5h 窗是 null', () =>
   assert.equal(fiveHourLeft(w, NOW + 61_000), 100)
   assert.equal(fiveHourLeft(null, NOW), null)
 })
+
+test('Claude 沒有 5h 窗時用 7d 的數字，標明窗口，剩餘看 7d', () => {
+  const v = cacheView(codex({ source: 'statusline', warm: false, recache_tokens_if_cold: 150_000, cold_seven_day_pct: 3 }, { kind: 'claude', fiveHourLeft: 90, sevenDayLeft: 2 }))
+  assert.equal(coldWarning(v), '快取已過期，送出這則會重寫約 150K，約耗 7d 3%（不含壓縮）；7d 只剩 2%，不夠')
+  assert.equal(coldChipShort(v), '快取冷 · 7d 只剩 2%，不夠')
+})
