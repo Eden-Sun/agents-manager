@@ -27,7 +27,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	principal, _ := auth.FromContext(r.Context())
 	bot := r.PathValue("id")
 	machine := principal.Kind == auth.Bot
-	if machine && principal.BotID != bot || pattern == "PUT /api/bots/{id}/meeting/upcoming" && !machine {
+	if machine && principal.BotID != bot || pattern == "PUT /api/bots/{id}/meeting/upcoming" && !machine || pattern == "PUT /api/bots/{id}/meeting/upcoming/{meeting}" && machine {
 		respond(w, 403, map[string]string{"error": "forbidden"})
 		return
 	}
@@ -67,10 +67,15 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var b struct {
 			Link, Password string
 			Upcoming       string `json:"upcoming_id"`
+			Role           string `json:"role"`
 		}
 		if !decode(w, r, &b) {
 			err = ErrInvalid
 			break
+		}
+		if machine && b.Role != "" {
+			respond(w, 403, map[string]string{"error": "forbidden"})
+			return
 		}
 		status = http.StatusAccepted
 		if machine && b.Upcoming == "" {
@@ -80,7 +85,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !machine {
 			b.Upcoming = ""
 		}
-		v, err = s.start(r.Context(), bot, b.Link, b.Password, b.Upcoming)
+		v, err = s.start(r.Context(), bot, b.Link, b.Password, b.Upcoming, b.Role)
 	case "POST /api/bots/{id}/meeting/prepare":
 		var b struct{ Open *bool }
 		if !decode(w, r, &b) || b.Open == nil {

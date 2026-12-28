@@ -8,6 +8,7 @@ import (
 
 const (
 	defaultName   = "弱雞"
+	defaultNameB  = "若姬"
 	defaultSounds = "ruo/luo/nuo/rou ji/jin"
 )
 
@@ -62,7 +63,7 @@ func newNameMatcher(name string, sounds []string) nameMatcher {
 		m.latin = m.latin && r <= unicode.MaxLatin1
 	}
 	m.text = m.plain(name)
-	if name == defaultName && len(sounds) == 0 {
+	if (name == defaultName || name == defaultNameB) && len(sounds) == 0 {
 		m.defaults = true
 		sounds = []string{defaultSounds}
 	}

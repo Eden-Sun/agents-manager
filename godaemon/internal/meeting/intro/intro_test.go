@@ -59,7 +59,7 @@ func TestTheSentenceIsMadeOnceAndReplacedWithTheName(t *testing.T) {
 		t.Fatal("frames out of nothing")
 	}
 	for range 3 {
-		m.Prepare(t.Context(), "弱雞", "")
+		m.Prepare(t.Context(), Target{Name: "弱雞", Style: ""})
 		wait(t, m.idle)
 	}
 	if asked.Load() != 1 || text.Load() != "在這場會議裡，你的名字是弱雞。" {
@@ -68,16 +68,19 @@ func TestTheSentenceIsMadeOnceAndReplacedWithTheName(t *testing.T) {
 	if n := len(m.Frames("弱雞", "")); n != 105 {
 		t.Fatalf("%d frames of two seconds", n)
 	}
-	m.Prepare(t.Context(), "弱雞", "請用柔和的女聲，用台灣的說法")
+	m.Prepare(t.Context(),
+		Target{Name: "弱雞", Style: "請用台灣的說法"},
+		Target{Name: "若姬", Style: "請用柔和的女聲，用台灣的說法"},
+	)
 	wait(t, m.idle)
 	files, _ := os.ReadDir(m.Dir)
-	if asked.Load() != 2 || text.Load() != "在這場會議裡，你的名字是弱雞。請用柔和的女聲，用台灣的說法。" || len(files) != 1 || m.Frames("弱雞", "") != nil || m.Frames("弱雞", "請用柔和的女聲，用台灣的說法") == nil {
+	if asked.Load() != 3 || len(files) != 2 || m.Frames("弱雞", "") != nil || m.Frames("弱雞", "請用台灣的說法") == nil || m.Frames("若姬", "請用柔和的女聲，用台灣的說法") == nil {
 		t.Fatal(asked.Load(), text.Load(), files)
 	}
-	m.Prepare(t.Context(), "[[slnc 9000]] Old  Joe", "")
+	m.Prepare(t.Context(), Target{Name: "[[slnc 9000]] Old  Joe", Style: ""})
 	wait(t, m.idle)
 	files, _ = os.ReadDir(m.Dir)
-	if text.Load() != "在這場會議裡，你的名字是slnc 9000 Old Joe。" || len(files) != 1 || m.Frames("弱雞", "請用柔和的女聲，用台灣的說法") != nil {
+	if text.Load() != "在這場會議裡，你的名字是slnc 9000 Old Joe。" || len(files) != 1 || m.Frames("弱雞", "請用台灣的說法") != nil {
 		t.Fatal(text.Load(), files)
 	}
 }
@@ -89,7 +92,7 @@ func TestWhatCannotBeUsedIsNotKept(t *testing.T) {
 		"too short": wav(rate, [2]int{3000, 100}), "too long": wav(rate, [2]int{3000, 26 * rate}),
 	} {
 		m := &Maker{Dir: t.TempDir(), Say: func(context.Context, string, []byte) (string, error) { return out, nil }}
-		m.Prepare(t.Context(), "a", "")
+		m.Prepare(t.Context(), Target{Name: "a"})
 		wait(t, m.idle)
 		if files, _ := os.ReadDir(m.Dir); len(files) != 0 || m.Frames("a", "") != nil {
 			t.Errorf("%s: %v", name, files)
@@ -98,7 +101,7 @@ func TestWhatCannotBeUsedIsNotKept(t *testing.T) {
 	var asked atomic.Int32
 	m := &Maker{Dir: t.TempDir(), Say: func(context.Context, string, []byte) (string, error) { asked.Add(1); return "", errors.New("no") }}
 	for _, name := range []string{"a", "a", "b"} {
-		m.Prepare(t.Context(), name, "")
+		m.Prepare(t.Context(), Target{Name: name})
 		wait(t, m.idle)
 	}
 	if asked.Load() != 2 {

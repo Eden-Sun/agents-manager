@@ -554,6 +554,68 @@
   }
 }
 
+.meeting-role-block {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.meeting-role-block legend {
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.mtg-role-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mtg-role-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mtg-role-btn.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+}
+
+.mtg-role-name {
+  font-size: 14px;
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mtg-role-style {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .upcoming-meetings {
   min-width: 0;
   flex: none;
@@ -566,17 +628,27 @@
   font-size: 13px;
   line-height: 1.4;
 }
-.upcoming-meetings label {
+.upcoming-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  column-gap: 8px;
+  column-gap: 6px;
   min-height: 34px;
-  cursor: pointer;
 }
-.upcoming-meetings label + label { border-top: 1px solid var(--border); }
+.upcoming-row + .upcoming-row { border-top: 1px solid var(--border); }
 .upcoming-meetings time { color: var(--text-dim); font-variant-numeric: tabular-nums; }
-.upcoming-meetings span[title] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upcoming-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .upcoming-meetings small { grid-column: 1 / -1; color: var(--warn); font-size: 12px; padding-bottom: 4px; }
-.upcoming-choice { display: flex; align-items: center; gap: 5px; min-height: 34px; }
+.upcoming-role {
+  max-width: 72px;
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.upcoming-choice { display: flex; align-items: center; gap: 4px; min-height: 34px; white-space: nowrap; cursor: pointer; }
 .upcoming-choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }

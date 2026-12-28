@@ -19,7 +19,7 @@ var (
 	ownedFlatKeys     = map[string]map[string]bool{
 		"agents":  {"model_mode": true, "instructions_file": true, "user_time_zone": true, "fleet_operators": true, "projects": true},
 		"updates": {"auto": true},
-		"meeting": {"name": true, "name_sounds": true, "project": true, "style": true},
+		"meeting": {"name": true, "name_sounds": true, "project": true, "roles": true},
 		"codex":   {"instant_interrupt": true, "stop_hook": true},
 		"claude":  {"exclude_dynamic_system_prompt": true},
 		"turbo":   {"enabled": true, "skip_identities": true},
@@ -38,7 +38,8 @@ var (
 			"console_org_id": true, "api_bot": true, "voice_input": true},
 		"muse_api": {"enabled": true, "key_file": true},
 	}
-	ownedClaudeUseKeys = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
+	ownedMeetingRoleKeys = map[string]bool{"id": true, "name": true, "style": true}
+	ownedClaudeUseKeys   = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
 		"retry_model": true, "provider": true}
 	ownedSubtableKeys = map[[2]string]map[string]bool{
 		{"claude_api", "api_bot"}:     tomlKeys(APIBotCfg{}),
@@ -91,6 +92,9 @@ func Owned(parts []string) bool {
 	if keys, ok := ownedFlatKeys[parts[0]]; ok {
 		if parts[0] == "agents" && len(parts) > 1 && parts[1] == "projects" {
 			return true
+		}
+		if parts[0] == "meeting" && len(parts) > 1 && parts[1] == "roles" {
+			return len(parts) == 2 || len(parts) == 3 && ownedMeetingRoleKeys[parts[2]]
 		}
 		if len(parts) > 2 {
 			return ownedAPIPath(parts)

@@ -53,3 +53,21 @@ func TestCaptionsOfRealCalls(t *testing.T) {
 		}
 	}
 }
+
+func TestRoleBNameMatchesSameSoundsAndExceptions(t *testing.T) {
+	mb := newNameMatcher(defaultNameB, nil)
+	for _, text := range []string{"若姬", "弱雞", "洛基，你覺得呢？", "肉雞", "RUO ji", "若即若離，聽得到嗎？"} {
+		if !mb.in(text) {
+			t.Errorf("role b missed %q", text)
+		}
+	}
+	for _, text := range []string{"他們兩個的關係若即若離。", "這是洛基律事件。", "肌肉", "邏輯", "諾基亞"} {
+		if mb.in(text) {
+			t.Errorf("role b accepted exception %q", text)
+		}
+	}
+	other := newNameMatcher("小美", nil)
+	if other.in("弱雞") || other.in("若姬") || !other.in("小美，回答一下") {
+		t.Error("custom role name matched wrong sounds")
+	}
+}

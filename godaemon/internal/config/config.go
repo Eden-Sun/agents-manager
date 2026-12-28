@@ -327,6 +327,7 @@ func decode(original []byte) (Config, error) {
 	}
 	raw := []byte(text)
 	cfg := DefaultConfig()
+	cfg.Meeting.Roles = nil
 	if _, err := toml.Decode(text, &cfg); err != nil {
 		return Config{}, err
 	}

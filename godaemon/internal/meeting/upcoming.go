@@ -34,8 +34,16 @@ type tick struct {
 	Start    time.Time `json:"start"`
 	End      time.Time `json:"end"`
 	Auto     bool      `json:"auto"`
+	Role     string    `json:"role,omitempty"`
 	Joined   bool      `json:"joined"`
 	Notified bool      `json:"notified"`
+}
+
+func (t tick) roleID() string {
+	if t.Role == "b" {
+		return "b"
+	}
+	return "a"
 }
 
 type agenda struct {
@@ -168,7 +176,7 @@ func (s *Service) replaceUpcoming(bot string, list []appointment) (any, error) {
 			notices = append(notices, v.ID)
 			t.Notified = true
 		}
-		if t.Auto || t.Notified || t.Joined {
+		if t.Auto || t.Notified || t.Joined || t.Role == "b" {
 			next[k] = t
 		}
 		if t.Auto && !t.Joined && v.Start.Sub(now) <= 2*time.Minute {
@@ -207,15 +215,21 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		}
 		return s.replaceUpcoming(bot, b.Meetings)
 	}
-	var body struct{ Auto *bool }
-	if r.Method == http.MethodPut && (!decode(w, r, &body) || body.Auto == nil) {
+	var body struct {
+		Auto *bool   `json:"auto"`
+		Role *string `json:"role"`
+	}
+	if r.Method == http.MethodPut && (!decode(w, r, &body) || (body.Auto == nil && body.Role == nil)) {
+		return nil, ErrInvalid
+	}
+	if body.Role != nil && *body.Role != "a" && *body.Role != "b" {
 		return nil, ErrInvalid
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	a := &s.agenda
-	if body.Auto != nil {
+	if body.Auto != nil || body.Role != nil {
 		id := r.PathValue("meeting")
 		v := a.find(bot, id, now)
 		k := bot + "/" + id
@@ -223,10 +237,20 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		if v == nil || t.Joined {
 			return nil, ErrState
 		}
-		t.Start, t.End, t.Auto = v.Start, v.End, *body.Auto
+		t.Start, t.End = v.Start, v.End
+		if body.Auto != nil {
+			t.Auto = *body.Auto
+		}
+		if body.Role != nil {
+			if *body.Role == "b" {
+				t.Role = "b"
+			} else {
+				t.Role = ""
+			}
+		}
 		next := maps.Clone(a.ticks)
 
-		if !t.Auto && !t.Notified {
+		if !t.Auto && !t.Notified && t.Role == "" {
 			delete(next, k)
 		} else {
 			next[k] = t
@@ -253,8 +277,9 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		items = append(items, struct {
 			appointment
 			Auto    bool   `json:"auto"`
+			Role    string `json:"role"`
 			Failure string `json:"failure,omitempty"`
-		}{v, t.Auto, a.failures[k]})
+		}{v, t.Auto, t.roleID(), a.failures[k]})
 	}
 	return map[string]any{"meetings": items, "valid_until": a.until}, nil
 }

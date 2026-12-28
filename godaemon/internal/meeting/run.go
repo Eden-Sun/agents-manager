@@ -61,7 +61,15 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 		attempts.Go(func() {
 			defer s.failOnPanic(r)
 			j := s.cfg.Joiner
-			if err := j.Join(r.ctx, r.view.ID, c.link, c.password); err != nil {
+			var err error
+			if nj, ok := j.(interface {
+				JoinAs(context.Context, string, string, string, string) error
+			}); ok {
+				err = nj.JoinAs(r.ctx, r.view.ID, r.view.Name, c.link, c.password)
+			} else {
+				err = j.Join(r.ctx, r.view.ID, c.link, c.password)
+			}
+			if err != nil {
 				s.fail(r, err)
 				return
 			}

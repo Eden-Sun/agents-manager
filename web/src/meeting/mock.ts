@@ -90,7 +90,10 @@ export const mockMeetingClient: MeetingApiClient = {
       throw new ApiError(400, { code: 'bad_password', message: '' }, '400')
     }
     clearTimers()
-    const { name } = await getMeetingSettingsApi().get().catch(() => null) ?? { name: DEFAULT_MEETING_NAME }
+    const settings = await getMeetingSettingsApi().get().catch(() => null)
+    const roleId = input.role === 'b' ? 'b' : 'a'
+    const role = settings?.roles?.find((r) => r.id === roleId)
+    const name = role?.name || settings?.name || DEFAULT_MEETING_NAME
     const id = `mtg-${seqId++}`
     captions = []
     seq = 0

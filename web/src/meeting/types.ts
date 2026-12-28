@@ -1,8 +1,19 @@
 export type MeetingState = 'joining' | 'in_meeting' | 'leaving' | 'ended' | 'failed'
 export type MeetingSpeakMode = 'off' | 'called' | 'free'
+export type MeetingRoleId = 'a' | 'b'
+
+export interface MeetingRole {
+  id: MeetingRoleId
+  name: string
+  style: string
+}
 
 export const DEFAULT_MEETING_NAME = '弱雞'
-export const DEFAULT_MEETING_STYLE = '請用柔和的女聲，用台灣的說法'
+export const DEFAULT_MEETING_STYLE = '請用台灣的說法'
+export const DEFAULT_MEETING_ROLES: [MeetingRole, MeetingRole] = [
+  { id: 'a', name: '弱雞', style: '請用台灣的說法' },
+  { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+]
 
 export interface MeetingError {
   code: string
@@ -38,6 +49,7 @@ export interface MeetingCaption {
 export interface JoinMeetingInput {
   link: string
   password: string
+  role?: MeetingRoleId
 }
 
 const VALID_STATES = new Set<MeetingState>(['joining', 'in_meeting', 'leaving', 'ended', 'failed'])

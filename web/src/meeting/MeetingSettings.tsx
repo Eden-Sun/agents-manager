@@ -3,17 +3,20 @@ import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { projectLead, setMeetingEntry } from './entry'
 import { getMeetingSettingsApi, type MeetingSettingsChange, type MeetingSettingsValue } from './settingsApi'
-import { DEFAULT_MEETING_NAME, DEFAULT_MEETING_STYLE } from './types'
+import { DEFAULT_MEETING_ROLES, type MeetingRole } from './types'
 
 const MAX_NAME_LEN = 20
 const MAX_STYLE_LEN = 60
 const BAD_STYLE_RE = /[\x00-\x1f\x7f"'“”‘’]/
 
+function cloneRoles(roles: [MeetingRole, MeetingRole]): [MeetingRole, MeetingRole] {
+  return [{ ...roles[0] }, { ...roles[1] }]
+}
+
 export function MeetingSettings() {
   const t = useT()
   const [settings, setSettings] = useState<MeetingSettingsValue | null | undefined>(undefined)
-  const [name, setName] = useState(DEFAULT_MEETING_NAME)
-  const [style, setStyle] = useState(DEFAULT_MEETING_STYLE)
+  const [roles, setRoles] = useState<[MeetingRole, MeetingRole]>(() => cloneRoles(DEFAULT_MEETING_ROLES))
   const [project, setProject] = useState('')
   const projects = useStore((s) => s.projects)
   const bots = useStore((s) => s.bots)
@@ -28,8 +31,7 @@ export function MeetingSettings() {
         if (!alive) return
         setSettings(s)
         if (s) {
-          setName(s.name)
-          setStyle(s.style)
+          setRoles(cloneRoles(s.roles))
           setProject(s.project)
         }
       })
@@ -50,15 +52,24 @@ export function MeetingSettings() {
     )
   }
 
-  const trimmed = name.trim()
-  const runeLen = Array.from(trimmed).length
-  const nameValid = runeLen >= 1 && runeLen <= MAX_NAME_LEN
-  const trimmedStyle = style.trim()
-  const styleValid = Array.from(trimmedStyle).length <= MAX_STYLE_LEN && !BAD_STYLE_RE.test(trimmedStyle)
-  const valid = nameValid && styleValid
+  const trimmed: [MeetingRole, MeetingRole] = [
+    { id: 'a', name: roles[0].name.trim(), style: roles[0].style.trim() },
+    { id: 'b', name: roles[1].name.trim(), style: roles[1].style.trim() },
+  ]
+  const nameValid = trimmed.map((r) => {
+    const len = Array.from(r.name).length
+    return len >= 1 && len <= MAX_NAME_LEN
+  })
+  const styleValid = trimmed.map((r) => Array.from(r.style).length <= MAX_STYLE_LEN && !BAD_STYLE_RE.test(r.style))
+  const duplicateNames = trimmed[0].name !== '' && trimmed[0].name === trimmed[1].name
+  const valid = nameValid[0] && nameValid[1] && styleValid[0] && styleValid[1] && !duplicateNames
+  const rolesChanged =
+    trimmed[0].name !== settings.roles[0].name ||
+    trimmed[0].style !== settings.roles[0].style ||
+    trimmed[1].name !== settings.roles[1].name ||
+    trimmed[1].style !== settings.roles[1].style
   const change: MeetingSettingsChange = {
-    ...(trimmed !== settings.name ? { name: trimmed } : {}),
-    ...(trimmedStyle !== settings.style ? { style: trimmedStyle } : {}),
+    ...(rolesChanged ? { roles: trimmed } : {}),
     ...(project !== settings.project ? { project } : {}),
   }
   const dirty = Object.keys(change).length > 0
@@ -70,6 +81,15 @@ export function MeetingSettings() {
       return { id: p.id, label: p.canCall ? label : t('{name}（總管目前不能通話）', { name: label }) }
     })
 
+  const updateRole = (idx: 0 | 1, patch: Partial<Pick<MeetingRole, 'name' | 'style'>>) => {
+    setRoles((prev) => {
+      const next: [MeetingRole, MeetingRole] = [{ ...prev[0] }, { ...prev[1] }]
+      next[idx] = { ...next[idx], ...patch }
+      return next
+    })
+    if (note) setNote(null)
+  }
+
   const save = () => {
     if (!valid || !dirty || busy) return
     setBusy(true)
@@ -79,10 +99,9 @@ export function MeetingSettings() {
       .then((r) => {
         if (r.ok) {
           setSettings(r.settings)
-          setName(r.settings.name)
-          setStyle(r.settings.style)
+          setRoles(cloneRoles(r.settings.roles))
           setProject(r.settings.project)
-          setMeetingEntry(r.settings.project, r.settings.name)
+          setMeetingEntry(r.settings.project, r.settings.name, r.settings.roles)
           setNote({ ok: true, text: change.project === undefined ? t('已儲存，下一場會議生效。') : t('已儲存。') })
         } else {
           setNote({ ok: false, text: r.message || t('無法儲存，請再試一次') })
@@ -90,6 +109,8 @@ export function MeetingSettings() {
       })
       .finally(() => setBusy(false))
   }
+
+  const roleLabels = [t('角色 1'), t('角色 2')] as const
 
   return (
     <form
@@ -117,38 +138,38 @@ export function MeetingSettings() {
         </select>
         <span className="hint">{t('只有這個專案的總管會出現「加入會議」')}</span>
       </label>
-      <label className="field">
-        <span>{t('會議中的名字')}</span>
-        <input
-          type="text"
-          data-testid="meeting-name-input"
-          value={name}
-          maxLength={MAX_NAME_LEN}
-          placeholder={DEFAULT_MEETING_NAME}
-          onChange={(e) => {
-            setName(e.target.value)
-            if (note) setNote(null)
-          }}
-        />
-        <span className="hint">{t('改了從下一場會議開始生效')}</span>
-        {!nameValid ? <span className="hint" role="alert">{t('請輸入 1 到 20 個字。')}</span> : null}
-      </label>
-      <label className="field">
-        <span>{t('聲音與說法')}</span>
-        <input
-          type="text"
-          data-testid="meeting-style-input"
-          value={style}
-          maxLength={MAX_STYLE_LEN}
-          placeholder={DEFAULT_MEETING_STYLE}
-          onChange={(e) => {
-            setStyle(e.target.value)
-            if (note) setNote(null)
-          }}
-        />
-        <span className="hint">{t('進會議時會先跟它說這句話；留空就用原本的聲音')}</span>
-        {!styleValid ? <span className="hint" role="alert">{t('最多 60 個字，不能有換行或引號。')}</span> : null}
-      </label>
+      {([0, 1] as const).map((idx) => (
+        <fieldset key={roles[idx].id} className="meeting-role-block" data-testid={`meeting-role-${roles[idx].id}`}>
+          <legend>{roleLabels[idx]}</legend>
+          <label className="field">
+            <span>{t('會議中的名字')}</span>
+            <input
+              type="text"
+              data-testid={idx === 0 ? 'meeting-name-input' : 'meeting-name-b-input'}
+              value={roles[idx].name}
+              maxLength={MAX_NAME_LEN}
+              placeholder={DEFAULT_MEETING_ROLES[idx].name}
+              onChange={(e) => updateRole(idx, { name: e.target.value })}
+            />
+            <span className="hint">{t('改了從下一場會議開始生效')}</span>
+            {!nameValid[idx] ? <span className="hint" role="alert">{t('請輸入 1 到 20 個字。')}</span> : null}
+          </label>
+          <label className="field">
+            <span>{t('聲音與說法')}</span>
+            <input
+              type="text"
+              data-testid={idx === 0 ? 'meeting-style-input' : 'meeting-style-b-input'}
+              value={roles[idx].style}
+              maxLength={MAX_STYLE_LEN}
+              placeholder={DEFAULT_MEETING_ROLES[idx].style}
+              onChange={(e) => updateRole(idx, { style: e.target.value })}
+            />
+            <span className="hint">{t('進會議時會先跟它說這句話；留空就用原本的聲音')}</span>
+            {!styleValid[idx] ? <span className="hint" role="alert">{t('最多 60 個字，不能有換行或引號。')}</span> : null}
+          </label>
+        </fieldset>
+      ))}
+      {duplicateNames ? <span className="hint" role="alert">{t('兩個角色的名字不能相同。')}</span> : null}
       <div className="form-actions">
         {note ? <span className={note.ok ? 'claude-api-note ok' : 'claude-api-note err'} role="status">{note.text}</span> : null}
         <button type="submit" className="btn primary" data-testid="meeting-name-save" disabled={busy || !dirty || !valid}>

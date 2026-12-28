@@ -67,6 +67,7 @@ type Config struct {
 	Notify   func(string, string)
 	Name     func() (name string, sounds []string)
 	Style    func() string
+	Role     func(id string) (name, style string, sounds []string, ok bool)
 	Phone    Phone
 	Joiner   Joiner
 	Calls    *voicecall.Service
@@ -149,19 +150,43 @@ func (s *Service) unavailable() error {
 	return ErrBusy
 }
 
-func (s *Service) begin(bot string) *session {
-	ctx, cancel := context.WithCancel(context.Background())
+func (s *Service) resolveRole(roleID string) (string, string, []string, bool) {
+	if roleID == "" {
+		roleID = "a"
+	}
+	if roleID != "a" && roleID != "b" {
+		return "", "", nil, false
+	}
+	if s.cfg.Role != nil {
+		name, style, sounds, ok := s.cfg.Role(roleID)
+		if !ok {
+			return "", "", nil, false
+		}
+		if name == "" {
+			name = defaultName
+		}
+		return name, style, sounds, true
+	}
 	name, sounds := "", []string(nil)
 	if s.cfg.Name != nil {
 		name, sounds = s.cfg.Name()
 	}
 	if name == "" {
-		name = defaultName
+		if roleID == "b" {
+			name = defaultNameB
+		} else {
+			name = defaultName
+		}
 	}
 	style := ""
 	if s.cfg.Style != nil {
 		style = s.cfg.Style()
 	}
+	return name, style, sounds, true
+}
+
+func (s *Service) begin(bot, name, style string, sounds []string) *session {
+	ctx, cancel := context.WithCancel(context.Background())
 	names := newNameMatcher(name, sounds)
 	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	s.current = r
@@ -228,9 +253,9 @@ type credentials struct{ link, password string }
 func (c credentials) hide(text string) string { return entry.Hide(text, c.link, c.password) }
 
 func (s *Service) Start(ctx context.Context, bot, link, password string) (Meeting, error) {
-	return s.start(ctx, bot, link, password, "")
+	return s.start(ctx, bot, link, password, "", "")
 }
-func (s *Service) start(ctx context.Context, bot, link, password, upcoming string) (Meeting, error) {
+func (s *Service) start(ctx context.Context, bot, link, password, upcoming, roleID string) (Meeting, error) {
 	if !s.cfg.Entry(ctx, bot) {
 		return Meeting{}, ErrNotEntry
 	}
@@ -246,8 +271,15 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming strin
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if upcoming != "" && !s.agenda.due(bot, upcoming, time.Now()) {
-		return Meeting{}, errNotDue
+	if upcoming != "" {
+		if !s.agenda.due(bot, upcoming, time.Now()) {
+			return Meeting{}, errNotDue
+		}
+		roleID = s.agenda.ticks[bot+"/"+upcoming].roleID()
+	}
+	name, style, sounds, ok := s.resolveRole(roleID)
+	if !ok {
+		return Meeting{}, ErrInvalid
 	}
 	busy := func() (Meeting, error) {
 		if upcoming != "" && (s.current == nil || s.current.upcoming != upcoming || s.current.view.BotID != bot || s.current.ctx.Err() != nil) {
@@ -263,7 +295,7 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming strin
 	if !ok {
 		return busy()
 	}
-	r := s.begin(bot)
+	r := s.begin(bot, name, style, sounds)
 	r.upcoming = upcoming
 	r.timer = time.AfterFunc(longest, func() {
 		s.mu.Lock()

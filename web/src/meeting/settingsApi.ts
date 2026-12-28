@@ -1,39 +1,72 @@
 import { useStore } from '../store/store'
 import { MOCK_MODE, rawTransport } from '../api'
 import { ApiError } from '../api/types'
-import { DEFAULT_MEETING_NAME, DEFAULT_MEETING_STYLE } from './types'
+import { DEFAULT_MEETING_NAME, DEFAULT_MEETING_ROLES, type MeetingRole } from './types'
 
 export interface MeetingSettingsValue {
   name: string
   project: string
-  style: string
+  roles: [MeetingRole, MeetingRole]
 }
 
-export type MeetingSettingsChange = Partial<MeetingSettingsValue>
+export type MeetingSettingsChange = {
+  name?: string
+  project?: string
+  roles?: [MeetingRole, MeetingRole]
+}
 
 export interface MeetingSettingsApi {
   get: () => Promise<MeetingSettingsValue | null>
   save: (change: MeetingSettingsChange) => Promise<{ ok: true; settings: MeetingSettingsValue } | { ok: false; message: string }>
 }
 
+function defaultRoles(): [MeetingRole, MeetingRole] {
+  return [{ ...DEFAULT_MEETING_ROLES[0] }, { ...DEFAULT_MEETING_ROLES[1] }]
+}
+
+function cloneSettings(s: MeetingSettingsValue): MeetingSettingsValue {
+  return { name: s.name, project: s.project, roles: [{ ...s.roles[0] }, { ...s.roles[1] }] }
+}
+
 function parseSettings(raw: unknown): MeetingSettingsValue {
   const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   const inner = rec?.meeting && typeof rec.meeting === 'object' ? (rec.meeting as Record<string, unknown>) : rec
-  const name = typeof inner?.name === 'string' && inner.name.trim() ? inner.name.trim() : DEFAULT_MEETING_NAME
-  const style = typeof inner?.style === 'string' ? inner.style.trim() : DEFAULT_MEETING_STYLE
-  return { name, project: typeof inner?.project === 'string' ? inner.project : '', style }
+  const roles = defaultRoles()
+  if (Array.isArray(inner?.roles)) {
+    for (const item of inner.roles) {
+      if (!item || typeof item !== 'object') continue
+      const r = item as Record<string, unknown>
+      if (r.id !== 'a' && r.id !== 'b') continue
+      const idx: 0 | 1 = r.id === 'a' ? 0 : 1
+      const n = typeof r.name === 'string' && r.name.trim() ? r.name.trim() : roles[idx].name
+      const st = typeof r.style === 'string' ? r.style.trim() : roles[idx].style
+      roles[idx] = { id: r.id, name: n, style: st }
+    }
+  } else if (typeof inner?.name === 'string' && inner.name.trim()) {
+    roles[0].name = inner.name.trim()
+  }
+  const name = roles[0].name || DEFAULT_MEETING_NAME
+  return { name, project: typeof inner?.project === 'string' ? inner.project : '', roles }
 }
 
 let mockSettings: MeetingSettingsValue | undefined
 
 const mockClient: MeetingSettingsApi = {
   async get() {
-    mockSettings ??= { name: DEFAULT_MEETING_NAME, project: useStore.getState().projects[0]?.id ?? '', style: DEFAULT_MEETING_STYLE }
-    return { ...mockSettings }
+    mockSettings ??= { name: DEFAULT_MEETING_NAME, project: useStore.getState().projects[0]?.id ?? '', roles: defaultRoles() }
+    return cloneSettings(mockSettings)
   },
   async save(change) {
-    mockSettings = { name: DEFAULT_MEETING_NAME, project: '', style: DEFAULT_MEETING_STYLE, ...mockSettings, ...change }
-    return { ok: true, settings: { ...mockSettings } }
+    const cur = mockSettings ?? { name: DEFAULT_MEETING_NAME, project: '', roles: defaultRoles() }
+    const roles: [MeetingRole, MeetingRole] = change.roles
+      ? [{ ...change.roles[0] }, { ...change.roles[1] }]
+      : [{ ...cur.roles[0], ...(change.name ? { name: change.name } : {}) }, { ...cur.roles[1] }]
+    mockSettings = {
+      name: roles[0].name,
+      project: change.project !== undefined ? change.project : cur.project,
+      roles,
+    }
+    return { ok: true, settings: cloneSettings(mockSettings) }
   },
 }
 
@@ -73,5 +106,5 @@ export function setMeetingSettingsApiForTest(client: MeetingSettingsApi | null):
 }
 
 export function resetMockMeetingSettingsForTest(): void {
-  mockSettings = { name: DEFAULT_MEETING_NAME, project: '', style: DEFAULT_MEETING_STYLE }
+  mockSettings = { name: DEFAULT_MEETING_NAME, project: '', roles: defaultRoles() }
 }
