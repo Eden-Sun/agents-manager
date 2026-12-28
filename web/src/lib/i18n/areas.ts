@@ -193,6 +193,8 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/CodexUpdateHint.tsx',
     'components/DeployNowBadge.tsx',
     'components/DeployWaitChip.tsx',
+    'components/WhatsNewList.tsx',
+    'hooks/useWhatsNew.ts',
     'components/EnvShell.tsx',
     'components/GrokUpdateChip.tsx',
     'components/HerdrUpdateChip.tsx',
