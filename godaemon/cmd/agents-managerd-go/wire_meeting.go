@@ -269,6 +269,15 @@ func (j loggedJoiner) Done() <-chan error {
 	return to
 }
 
+func (j loggedJoiner) Speakers() <-chan meeting.SpeakerEvent {
+	if s, ok := j.Joiner.(interface {
+		Speakers() <-chan meeting.SpeakerEvent
+	}); ok {
+		return s.Speakers()
+	}
+	return nil
+}
+
 func (m *meetings) working(ctx context.Context, id string) bool {
 	busy := false
 	err := m.c.store.Read(func(q db.CoreConn) error {

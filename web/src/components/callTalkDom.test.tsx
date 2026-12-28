@@ -198,3 +198,31 @@ test('通話列顯示最新一句，全頁顯示對話；別通電話的話不�
   await act(async () => noteCallTalk('b1', talk(3)))
   assert.equal(root.querySelector('.vc-bar-caption')?.textContent, '你: 第2句')
 })
+
+test('meeting transcript shows speaker name for labelled user lines and keeps 你/You for unlabelled lines', async () => {
+  const { setLangPref, prepareLang, resetLangForTest } = await import('../lib/i18n')
+  const msg: Message = talk(0, {
+    lines: [
+      { id: 'l1', at: '2026-01-05T09:00:01.000Z', who: 'user', speaker: 'Alice', text: '大家好' },
+      { id: 'l2', at: '2026-01-05T09:00:02.000Z', who: 'user', text: '未標記的句子' },
+      { id: 'l3', at: '2026-01-05T09:00:03.000Z', who: 'claude', speaker: 'Ignored', text: '收到' },
+    ],
+  })
+  const parsed = parseCallTalk(msg)!
+  assert.equal(parsed.lines[0]?.speaker, 'Alice')
+  assert.equal(parsed.lines[1]?.speaker, undefined)
+  assert.equal(parsed.lines[2]?.speaker, undefined)
+
+  const root = await mount(<Bubble msg={msg} />)
+  assert.deepEqual(texts(root, '.call-who'), ['Alice', '你', 'Claude'])
+
+  await act(async () => {
+    setLangPref('en')
+    await prepareLang()
+  })
+  try {
+    assert.deepEqual(texts(root, '.call-who'), ['Alice', 'you', 'Claude'])
+  } finally {
+    await act(async () => { resetLangForTest() })
+  }
+})

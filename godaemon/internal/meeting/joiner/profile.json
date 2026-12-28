@@ -6,5 +6,9 @@
   "leave": "離開",
   "count": "成員（(\\d+) ?人）",
   "recording": "錄音|錄影|录音|录像|record",
-  "language": "zh-TW"
+  "language": "zh-TW",
+  "speakerTile": "figure.gc-tile",
+  "speakerActive": "is-speaking",
+  "speakerName": "figcaption .gc-name, .gc-face-name",
+  "speakerSelf": "（你）"
 }

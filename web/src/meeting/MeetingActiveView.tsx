@@ -31,6 +31,7 @@ function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
     text: c.text,
     at: c.at,
     ...(c.unheard ? { unheard: true } : {}),
+    ...(c.speaker ? { speaker: c.speaker } : {}),
   }))
 }
 

@@ -34,6 +34,11 @@ type Introducer interface {
 	Introduced(callID, name, style string, from, to time.Time)
 }
 
+type SpeakerTracker interface {
+	SpeakerStart(callID, name string, at time.Time)
+	SpeakerStop(callID, name string, at time.Time)
+}
+
 type MeetingReservation struct {
 	svc      *Service
 	botID    string
@@ -77,6 +82,18 @@ func (c *Call) Listen(on bool) {
 	c.deaf = !on
 	if c.deaf {
 		c.mic.clear()
+	}
+}
+
+func (c *Call) SpeakerStart(name string, at time.Time) {
+	if t, ok := c.s.Talk.(SpeakerTracker); ok {
+		t.SpeakerStart(c.ID, name, at)
+	}
+}
+
+func (c *Call) SpeakerStop(name string, at time.Time) {
+	if t, ok := c.s.Talk.(SpeakerTracker); ok {
+		t.SpeakerStop(c.ID, name, at)
 	}
 }
 

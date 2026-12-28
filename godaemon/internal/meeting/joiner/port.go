@@ -44,6 +44,14 @@ func (j *Joiner) Participants() <-chan State {
 	return s.changes
 }
 
+func (j *Joiner) Speakers() <-chan SpeakerEvent {
+	s := j.current()
+	if s == nil {
+		return nil
+	}
+	return s.speakers
+}
+
 func (j *Joiner) State() State {
 	s := j.current()
 	if s == nil {

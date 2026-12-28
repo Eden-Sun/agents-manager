@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf16"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
@@ -39,6 +40,12 @@ type State = struct {
 	Closings      uint64
 }
 
+type SpeakerEvent = struct {
+	Kind string
+	Name string
+	At   time.Time
+}
+
 type pageState struct {
 	People  int   `json:"people"`
 	Met     bool  `json:"met"`
@@ -51,15 +58,16 @@ type pageState struct {
 }
 
 type session struct {
-	times   JoinTiming
-	j       *Joiner
-	changes chan State
-	heard   chan struct{}
-	spoken  chan struct{}
-	ending  chan struct{}
-	done    chan struct{}
-	over    chan error
-	sending sync.Mutex
+	times    JoinTiming
+	j        *Joiner
+	changes  chan State
+	speakers chan SpeakerEvent
+	heard    chan struct{}
+	spoken   chan struct{}
+	ending   chan struct{}
+	done     chan struct{}
+	over     chan error
+	sending  sync.Mutex
 
 	mu       sync.Mutex
 	page     *cdp
@@ -84,7 +92,8 @@ type session struct {
 func newSession(j *Joiner) *session {
 	return &session{
 		j: j, people: unreadable, told: State{Participants: unreadable}, changes: make(chan State, 1),
-		heard: make(chan struct{}, 1), spoken: make(chan struct{}, 1),
+		speakers: make(chan SpeakerEvent, 64),
+		heard:    make(chan struct{}, 1), spoken: make(chan struct{}, 1),
 		ending: make(chan struct{}), done: make(chan struct{}), over: make(chan error, 1),
 	}
 }
@@ -277,6 +286,10 @@ func (s *session) fromPage(payload string) {
 		s.closeGates()
 		return
 	}
+	if rest, ok := strings.CutPrefix(payload, "spk:"); ok {
+		s.speakerEvent(rest)
+		return
+	}
 	tag, audio, ok := strings.Cut(payload, ":")
 	epoch, err := strconv.ParseInt(tag, 10, 64)
 	if !ok || err != nil || len(audio) != base64.StdEncoding.EncodedLen(FrameBytes) {
@@ -294,6 +307,46 @@ func (s *session) fromPage(payload string) {
 	s.in = enqueue(s.in, frame)
 	s.mu.Unlock()
 	signal(s.heard)
+}
+
+func cleanSpeakerName(raw string) string {
+	s := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, raw))
+	if r := []rune(s); len(r) > 80 {
+		return strings.TrimSpace(string(r[:80]))
+	}
+	return s
+}
+
+func (s *session) speakerEvent(rest string) {
+	now := time.Now().UTC()
+	var ev SpeakerEvent
+	switch {
+	case rest == "none":
+		ev = SpeakerEvent{Kind: "unavailable", At: now}
+	case strings.HasPrefix(rest, "+"):
+		name := cleanSpeakerName(rest[1:])
+		if name == "" {
+			return
+		}
+		ev = SpeakerEvent{Kind: "start", Name: name, At: now}
+	case strings.HasPrefix(rest, "-"):
+		name := cleanSpeakerName(rest[1:])
+		if name == "" {
+			return
+		}
+		ev = SpeakerEvent{Kind: "stop", Name: name, At: now}
+	default:
+		return
+	}
+	select {
+	case s.speakers <- ev:
+	default:
+	}
 }
 
 func enqueue(q [][]byte, frame []byte) [][]byte {
