@@ -145,9 +145,6 @@ func (s *Service) applyPage(r *session, p PageState, want *Press) Meeting {
 		return r.view
 	}
 	v, before := &r.view, r.view
-	if p.Participants != 2 || !p.AloneUntil.IsZero() {
-		p.Listen, p.Speak = false, false
-	}
 	listen, mode := v.Listen, v.Speak
 	if want != nil {
 		listen, mode = want.Listen, want.Speak
@@ -156,18 +153,14 @@ func (s *Service) applyPage(r *session, p PageState, want *Press) Meeting {
 	if !p.Speak {
 		mode = SpeakOff
 	}
-	left := p.Participants != 2 && v.Participants != nil && *v.Participants == 2
 	less := v.Listen && !p.Listen || slices.Index(speakModes, mode) < slices.Index(speakModes, v.Speak)
-	if left || closed || less {
+	if closed || less {
 		v.Gate++
 	}
 	r.closings = p.Closings
 	if v.Listen != p.Listen {
 		r.epoch++
 		r.hear(p.Listen)
-	}
-	if p.Participants != 2 {
-		r.cut()
 	}
 	v.Listen, v.Speak = p.Listen, mode
 	r.voice.set(mode, time.Now())
@@ -239,7 +232,7 @@ func (s *Service) Gates(asked Press) (Meeting, error) {
 	if asked.Meeting != v.ID || asked.Gate != v.Gate {
 		press = asked.onlyClosing(v)
 	}
-	if r.ctx.Err() != nil || !press.closes() && (v.AloneUntil != nil || v.Participants == nil || *v.Participants != 2) {
+	if r.ctx.Err() != nil {
 		return Meeting{}, ErrState
 	}
 	s.mu.Lock()

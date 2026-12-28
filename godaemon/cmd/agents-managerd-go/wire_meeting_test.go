@@ -145,11 +145,11 @@ func (e endedPage) Done() <-chan error { return e.over }
 
 func TestTheReasonOfThePageReachesTheService(t *testing.T) {
 	over := make(chan error, 1)
-	over <- &joiner.Error{Code: joiner.CodeOthers, Message: "x"}
+	over <- &joiner.Error{Code: joiner.CodeAlone, Message: "x"}
 	var coded interface{ Problem() (string, string) }
 	if err := <-(loggedJoiner{endedPage{over: over}}).Done(); !errors.As(err, &coded) {
 		t.Fatal(err)
-	} else if code, _ := coded.Problem(); code != joiner.CodeOthers {
+	} else if code, _ := coded.Problem(); code != joiner.CodeAlone {
 		t.Error(code)
 	}
 }

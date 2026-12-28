@@ -81,7 +81,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       </div>
 
       <div className="mtg-notice" role="note">
-        {t('你離開 10 分鐘後，{name} 會自動離開。', { name })}
+        {t('獨處 10 分鐘後，{name} 會自動離開。', { name })}
       </div>
 
       <div className="mtg-form-body">
@@ -132,7 +132,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       ) : null}
 
       <p className="mtg-note" data-k="meeting-self-note">
-        {t('{name}就是這個 Bot 本人，聽到的要求會真的去做。有第三個人進來會馬上離開。', { name })}
+        {t('{name}就是這個 Bot 本人，聽到的要求會真的去做。會議中的任何人都能向它提出要求。', { name })}
       </p>
 
       <div className="vc-controls mtg-form-actions">

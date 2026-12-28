@@ -154,7 +154,7 @@ test('join sheet enforces https link, clears password immediately after send, an
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
   await settle()
   assert.equal(document.querySelector('.mtg-sheet textarea'), null, 'the sheet asks only for link and password')
-  assert.equal(document.querySelector('[data-k="meeting-self-note"]')?.textContent, '弱雞就是這個 Bot 本人，聽到的要求會真的去做。有第三個人進來會馬上離開。')
+  assert.equal(document.querySelector('[data-k="meeting-self-note"]')?.textContent, '弱雞就是這個 Bot 本人，聽到的要求會真的去做。會議中的任何人都能向它提出要求。')
 
   const linkInput = document.querySelector<HTMLInputElement>('input[name="meeting-link"]')!
   const pwInput = document.querySelector<HTMLInputElement>('input[name="meeting-password"]')!
@@ -164,7 +164,7 @@ test('join sheet enforces https link, clears password immediately after send, an
   assert.equal(pwInput.required, true)
   assert.ok(pwInput.closest('label')?.textContent?.includes('會議密碼（不會儲存）'))
   assert.equal(document.querySelector('input[name="meeting-minutes"]'), null, 'no minutes field in join form')
-  assert.ok(document.querySelector('.mtg-notice')?.textContent?.includes('你離開 10 分鐘後，弱雞 會自動離開。'))
+  assert.ok(document.querySelector('.mtg-notice')?.textContent?.includes('獨處 10 分鐘後，弱雞 會自動離開。'))
   assert.equal(submitBtn.disabled, true, 'join button stays disabled without password')
 
   await typeInto(linkInput, 'https://meet.example/room-1')
@@ -486,7 +486,7 @@ test('retry after failure and joining again after the end open the join form, an
   assert.deepEqual(joinedBots, ['b1'], 'an old meeting of another bot must not redirect the join')
 })
 
-test('elapsed clock, alone countdown with disabled gates and bar text, gate error at status, Escape, and reload sync', async () => {
+test('elapsed clock, alone countdown with enabled gates and bar text, gate error at status, Escape, and reload sync', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const gateCalls: { listen: boolean; speak: MeetingSpeakMode }[] = []
   let failNextGate = false
@@ -537,14 +537,13 @@ test('elapsed clock, alone countdown with disabled gates and bar text, gate erro
   await settle()
 
   const aloneBanner = document.querySelector('[data-k="meeting-alone-banner"]')
-  assert.ok(aloneBanner?.textContent?.includes('你已離開，弱雞 會在'))
-  assert.ok(aloneBanner?.textContent?.includes('你回來後要重新打開聽取與發言'))
-  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')?.disabled, true)
-  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')?.disabled, true)
+  assert.ok(aloneBanner?.textContent?.includes('只剩 弱雞，會在'))
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')?.disabled, false)
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')?.disabled, false)
   assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')?.disabled, false)
   assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 弱雞 ·'))
-  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')?.disabled, true)
-  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')?.disabled, true)
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')?.disabled, false)
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')?.disabled, false)
 
   await act(async () => {
     handleMeetingFrame({
@@ -716,7 +715,7 @@ test('a press names the meeting and the gates it saw; a refused old one shows th
   assert.deepEqual([s.meeting?.listen, s.meeting?.speak, s.meeting?.gate, s.pendingGate, s.statusError?.code], [false, 'off', 4, null, 'meeting_changed'])
 })
 
-test('return notice, listen-off hint while speaking, direct called->free switch, 3-participant lock, and MeetingSettings', async () => {
+test('return notice, listen-off hint while speaking, direct called->free switch, 3-participant controls, and MeetingSettings', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const gateCalls: { listen: boolean; speak: MeetingSpeakMode }[] = []
   setMeetingApiForTest(
@@ -750,7 +749,6 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   await settle()
 
   assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('會議裡還沒有人，弱雞 會再等'))
-  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你進來後要打開聽取與發言'))
   assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('等你加入 ·'))
 
   await act(async () => {
@@ -763,14 +761,14 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
     handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, met: true, participants: 1, alone_until: aloneUntil } })
   })
   await settle()
-  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你已離開，弱雞 會在'))
+  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('只剩 弱雞，會在'))
   assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 弱雞 ·'))
 
   await act(async () => {
     handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, met: true, participants: 2, alone_until: null } })
   })
   await settle()
-  assert.equal(document.querySelector('[data-k="meeting-returned-notice"]')?.textContent, '你回來了，聽取與發言是關的')
+  assert.equal(document.querySelector('[data-k="meeting-returned-notice"]')?.textContent, '有人加入，聽取與發言是關的')
   assert.equal(meetingCodeMessage('nobody_came', ((k: string, p?: Record<string, unknown>) => k.replace('{name}', String(p?.name))) as TFn, '小助手'), '10 分鐘內沒有人加入，小助手 已離開。')
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')!)
@@ -789,13 +787,13 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   assert.deepEqual(gateCalls[1], { listen: false, speak: 'free' }, 'can switch called -> free directly without going through off')
 
   await act(async () => {
-    handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, participants: 3, alone_until: null, listen: false, speak: 'off' } })
+    handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, participants: 3, alone_until: null, listen: false, speak: 'free' } })
   })
   await settle()
-  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')?.disabled, true, '3 participants locks listen')
-  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')?.disabled, true, '3 participants locks speak')
-  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')?.disabled, true)
-  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')?.disabled, true)
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-listen"]')?.disabled, false, '3 participants allow listen')
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')?.disabled, false, '3 participants allow speak')
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')?.disabled, false)
+  assert.equal(document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')?.disabled, false)
 
   await unmountAll()
   const savedChanges: MeetingSettingsChange[] = []
@@ -985,7 +983,7 @@ test('reconnecting audio shows status in sheet and bar, keeps gates usable, and 
     handleMeetingFrame({ type: 'meeting', data: { ...base, participants: 1, listen: false, speak: 'off', reconnecting: true, alone_until: aloneUntil } })
   })
   await settle()
-  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('你已離開'))
+  assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('只剩'))
   assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '已加入 · 1 人')
   assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 弱雞 ·'))
 })

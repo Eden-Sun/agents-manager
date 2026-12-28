@@ -53,15 +53,11 @@ export function meetingCodeMessage(
       return t('已取消加入會議。')
     case 'insecure_page':
       return t('會議頁面導向了不安全的非 https 網址，已中止加入。')
-    case 'count_unreadable':
-      return t('無法確認會議參與人數，已關閉聽取與發言並自動離開。')
     case 'participant_left':
     case 'user_left':
-      return t('你已離開會議，{name} 也已自動離開。', { name })
+      return t('{name} 獨處 10 分鐘後已自動離開。', { name })
     case 'nobody_came':
       return t('10 分鐘內沒有人加入，{name} 已離開。', { name })
-    case 'other_joined':
-      return t('偵測到有其他人加入，已立即關閉聽取與發言並自動離開會議。')
     case 'page_reloaded':
       return t('會議頁面已重新載入，{name} 已自動離開會議。', { name })
     case 'connection_lost':

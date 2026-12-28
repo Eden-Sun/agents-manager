@@ -26,7 +26,7 @@ const (
 
 var (
 	ErrEnded    = errors.New("meeting: the session has ended")
-	ErrNotReady = errors.New("meeting: the gates stay closed until exactly two participants are connected")
+	ErrNotReady = errors.New("meeting: the gates stay closed until the meeting is ready")
 
 	netError = regexp.MustCompile(`^net::[A-Z_]+$`)
 )
@@ -67,10 +67,9 @@ type session struct {
 	reason   string
 	people   int
 	alone    time.Time
-	linked   bool
+	blocked  bool
 	epoch    int64
 	closings uint64
-	shuts    int64
 	listen   int64
 	speak    int64
 	silentAt time.Time
@@ -263,16 +262,6 @@ func (s *session) navigated(url string) {
 }
 
 func (s *session) fromPage(payload string) {
-	if number, ok := strings.CutPrefix(payload, "shut:"); ok {
-		if n, err := strconv.ParseInt(number, 10, 64); err == nil {
-			s.mu.Lock()
-			s.shuts = n
-			s.closings++
-			s.mu.Unlock()
-		}
-		s.closeGates()
-		return
-	}
 	switch payload {
 	case "alone":
 		s.end(CodeAlone)
@@ -280,7 +269,7 @@ func (s *session) fromPage(payload string) {
 	}
 	if payload == "lost" {
 		s.mu.Lock()
-		s.linked = false
+		s.blocked = true
 		s.mu.Unlock()
 		s.closeGates()
 		return
@@ -405,7 +394,7 @@ func (s *session) SetGates(ctx context.Context, listen, speak bool, seen uint64)
 		s.mu.Unlock()
 		return ErrEnded
 	}
-	if (listen || speak) && (!s.joined || s.people != 2 || !s.linked || seen != s.closings) {
+	if (listen || speak) && (!s.joined || s.blocked || seen != s.closings) {
 		s.mu.Unlock()
 		return ErrNotReady
 	}
@@ -453,7 +442,7 @@ func (s *session) tellPage(ctx context.Context) error {
 	defer cancel()
 	s.sending.Lock()
 	s.mu.Lock()
-	js := fmt.Sprintf("__am.gates(%d,%d,%d)", s.listen, s.speak, s.shuts)
+	js := fmt.Sprintf("__am.gates(%d,%d)", s.listen, s.speak)
 	s.mu.Unlock()
 	id, ch, err := s.page.post(s.target, "Runtime.evaluate", evalOf(js))
 	s.sending.Unlock()
@@ -485,17 +474,6 @@ func (s *session) beat() (pageState, error) {
 	return p, err
 }
 
-func countReason(people int) string {
-	switch {
-	case people < 0:
-		return CodeCountUnread
-	case people < 2:
-		return CodeAlone
-	default:
-		return CodeOthers
-	}
-}
-
 func (s *session) aloneFor(left int64) {
 	until := time.Now().UTC().Round(0).Add(time.Duration(left) * time.Millisecond)
 	switch {
@@ -508,7 +486,7 @@ func (s *session) aloneFor(left int64) {
 
 func (s *session) guard() {
 	t := s.j.timing
-	var badSince, lostSince time.Time
+	var errorSince, lostSince time.Time
 	for {
 		p, err := s.beat()
 		if err == nil && p.Expired {
@@ -519,14 +497,14 @@ func (s *session) guard() {
 			}
 			return
 		}
-		alone := err == nil && p.People == 1 && p.Alone >= 0
+		waiting := p.People <= 1 && !p.Dropped
 		s.mu.Lock()
 		s.people = p.People
 		if err == nil {
-			s.linked = p.Linked
+			s.blocked = p.Dropped
 			s.aloneFor(p.Alone)
 		}
-		bad := p.People != 2 || !s.linked
+		bad := err != nil || s.blocked
 		changed := bad && s.shut()
 		s.publish()
 		s.mu.Unlock()
@@ -534,18 +512,18 @@ func (s *session) guard() {
 			s.tellSoon()
 		}
 		now := time.Now()
-		if p.People == 2 || alone {
-			badSince = time.Time{}
-		} else if badSince.IsZero() {
-			badSince = now
+		if err == nil {
+			errorSince = time.Time{}
+		} else if errorSince.IsZero() {
+			errorSince = now
 		}
-		if err != nil || p.Linked || alone && !p.Dropped {
+		if err != nil || p.Linked || waiting {
 			lostSince = time.Time{}
 		} else if lostSince.IsZero() {
 			lostSince = now
 		}
-		if !badSince.IsZero() && now.Sub(badSince) >= t.grace {
-			s.end(countReason(p.People))
+		if !errorSince.IsZero() && now.Sub(errorSince) >= t.grace {
+			s.end(CodeWatchdog)
 			return
 		}
 		if !lostSince.IsZero() && now.Sub(lostSince) >= t.relink {
@@ -621,14 +599,12 @@ func (s *session) join(ctx context.Context, link, password, name string) *Error 
 func (s *session) admitted(ctx context.Context) *Error {
 	t := s.j.timing
 	start := time.Now()
-	var last pageState
 	var formSince, aloneSince time.Time
 	code := ""
 	s.until(ctx, t.joined, func(p pageState, err error) bool {
 		if err != nil {
 			p.People = unreadable
 		}
-		last = p
 		if p.People >= 0 && s.times.FirstCount == 0 {
 			s.times.FirstCount = time.Since(start)
 		}
@@ -641,15 +617,13 @@ func (s *session) admitted(ctx context.Context) *Error {
 		switch {
 		case p.Expired:
 			code = CodeWatchdog
-		case p.People > 2:
-			code = CodeOthers
-		case p.People == 2 && p.Linked && p.Asked > 0, alone && time.Since(aloneSince) >= t.grace:
+		case p.People != 1 && !p.Form && p.Linked && p.Asked > 0, alone && time.Since(aloneSince) >= t.grace:
 			s.mu.Lock()
 			if s.reason == "" {
 				if alone {
 					s.times.AloneGrace = time.Since(aloneSince)
 				}
-				s.joined, s.people, s.linked = true, p.People, p.Linked
+				s.joined, s.people = true, p.People
 				s.aloneFor(p.Alone)
 				s.publish()
 			}
@@ -685,10 +659,8 @@ func (s *session) admitted(ctx context.Context) *Error {
 		return failure(code, "")
 	case ctx.Err() != nil:
 		return failure(CodeCancelled, "")
-	case last.People == 2:
-		return failure(CodeNoAudio, "")
 	default:
-		return failure(countReason(last.People), "")
+		return failure(CodeNoAudio, "")
 	}
 }
 

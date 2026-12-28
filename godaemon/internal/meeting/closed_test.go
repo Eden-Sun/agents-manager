@@ -32,13 +32,13 @@ func TestWordsCountOnlyWhileListening(t *testing.T) {
 			_, _ = s.press(false, SpeakOff)
 			advance(5 * time.Second)
 		}, false},
-		"alone": {func(t *testing.T, s *Service, f *fake) { leftAlone(t, s, f) }, false},
+		"alone": {func(t *testing.T, s *Service, f *fake) { leftAlone(t, s, f) }, true},
 		"back within five seconds": {func(t *testing.T, s *Service, f *fake) {
 			leftAlone(t, s, f)
 			advance(2 * time.Second)
 			f.alone = time.Time{}
 			f.update(2)
-		}, false},
+		}, true},
 		"reconnecting": {func(t *testing.T, s *Service, f *fake) {
 			listening(t, s)
 			f.redials <- true
@@ -85,10 +85,9 @@ func TestWordsWhileThePageIsStillJoiningDoNotCount(t *testing.T) {
 
 func TestEveryWayOfClosingClosesTheCallsMicrophone(t *testing.T) {
 	for name, closing := range map[string]func(*testing.T, *Service, *fake){
-		"by the user":  func(_ *testing.T, s *Service, _ *fake) { _, _ = s.press(false, SpeakOff) },
-		"by the page":  func(_ *testing.T, _ *Service, f *fake) { f.update(3) },
-		"by departure": func(t *testing.T, s *Service, f *fake) { leftAlone(t, s, f) },
-		"by leaving":   func(_ *testing.T, s *Service, _ *fake) { _, _ = s.Leave(); synctest.Wait() },
+		"by the user": func(_ *testing.T, s *Service, _ *fake) { _, _ = s.press(false, SpeakOff) },
+		"by the page": func(_ *testing.T, _ *Service, f *fake) { f.update(2) },
+		"by leaving":  func(_ *testing.T, s *Service, _ *fake) { _, _ = s.Leave(); synctest.Wait() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

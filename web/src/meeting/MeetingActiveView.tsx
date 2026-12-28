@@ -139,8 +139,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const met = meeting.met === true || hasMet
   const joinedAtMs = meeting.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
-  const unexpectedPeople = inMeeting && !alone && meeting.participants !== null && meeting.participants !== 2
-  const gatesLocked = !inMeeting || !meeting.ready || alone || unexpectedPeople
+  const gatesLocked = !inMeeting || !meeting.ready
   const lines = toTalkLines(captions)
   const leaveDisabled = busy || meeting.state === 'leaving'
   const leaveHold = useHoldToConfirm(() => {
@@ -200,18 +199,12 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
       </p>
 
       <div className="mtg-bottom">
-        {unexpectedPeople ? (
-          <div className="vc-banner attention" role="alert">
-            <span>{t('偵測到會議人數不是 2 人，已立即關閉聽取與發言，即將自動離開。')}</span>
-          </div>
-        ) : null}
-
         {alone && aloneClock ? (
           <div className="vc-banner warn" role="status" data-k="meeting-alone-banner">
             <span>
               {met
-                ? t('你已離開，{name} 會在 {clock} 後離開；你回來後要重新打開聽取與發言', { name: assistantName, clock: aloneClock })
-                : t('會議裡還沒有人，{name} 會再等 {clock}；你進來後要打開聽取與發言', { name: assistantName, clock: aloneClock })}
+                ? t('只剩 {name}，會在 {clock} 後離開', { name: assistantName, clock: aloneClock })
+                : t('會議裡還沒有人，{name} 會再等 {clock}', { name: assistantName, clock: aloneClock })}
             </span>
           </div>
         ) : null}
@@ -224,7 +217,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
         {returnedNotice && !waitingForVoice ? (
           <div className="vc-banner warn" role="status" data-k="meeting-returned-notice">
-            <span>{t('你回來了，聽取與發言是關的')}</span>
+            <span>{t('有人加入，聽取與發言是關的')}</span>
           </div>
         ) : null}
 

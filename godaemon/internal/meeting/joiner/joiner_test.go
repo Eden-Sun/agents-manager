@@ -97,48 +97,28 @@ func TestMutedAudioIsNeverPlayedLater(t *testing.T) {
 	}
 }
 
-func TestAWrongNumberOfParticipantsClosesTheGatesAndLeaves(t *testing.T) {
-	for _, c := range []struct {
-		name, reason string
-		message      map[string]any
-		shut         time.Duration
-	}{
-		{"third participant", CodeOthers, map[string]any{"people": 3}, time.Second},
-		{"nobody counted", CodeAlone, map[string]any{"people": 0}, time.Second},
-		{"count gone", CodeCountUnread, map[string]any{"people": -1}, time.Second},
-		{"page hangs", CodeCountUnread, map[string]any{"hang": 20000}, 2500 * time.Millisecond},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			bothStarts(t, func(t *testing.T, j *Joiner) {
-				r := newRoom(t)
-				s := joined(t, r, j)
-				gates(t, s, true, true)
-				r.send("meet", c.message)
-				t.Log("gates closed after", shutWithin(t, s, c.shut))
-				if err := s.SetGates(context.Background(), true, false, s.State().Closings); !errors.Is(err, ErrNotReady) && !errors.Is(err, ErrEnded) {
-					t.Errorf("a gate opened again: %v", err)
-				}
-				ended(t, s, 15*time.Second, c.reason)
-				if c.name != "page hangs" && r.leftAt().IsZero() {
-					t.Error("the leave button was not pressed")
-				}
-			})
-		})
-	}
+func TestGroupAndUnknownCountsPreserveGates(t *testing.T) {
+	bothStarts(t, func(t *testing.T, j *Joiner) {
+		r := newRoom(t)
+		r.people = 3
+		s := joined(t, r, j)
+		gates(t, s, true, true)
+		for _, n := range []int{3, -1, 0, 4} {
+			people(r, n)
+			time.Sleep(2500 * time.Millisecond)
+			if st := s.State(); !st.Listen || !st.Speak || s.Reason() != "" {
+				t.Fatal(st, s.Reason())
+			}
+		}
+	})
 }
-
-func TestAShortWrongCountKeepsTheMeetingWithClosedGates(t *testing.T) {
+func TestHungPageEndsMeeting(t *testing.T) {
 	r := newRoom(t)
 	s := joined(t, r, newJoiner(t))
 	gates(t, s, true, true)
-	r.send("meet", map[string]any{"people": 3})
-	shutWithin(t, s, time.Second)
-	r.send("meet", map[string]any{"people": 2})
-	time.Sleep(3 * time.Second)
-	if st := s.State(); uncounted(st) != (State{Participants: 2}) || s.Reason() != "" {
-		t.Fatalf("%+v %q", st, s.Reason())
-	}
-	gates(t, s, true, false)
+	r.send("meet", map[string]any{"hang": 20000})
+	shutWithin(t, s, 2500*time.Millisecond)
+	ended(t, s, 15*time.Second, CodeWatchdog)
 }
 
 func TestAReloadEndsTheSession(t *testing.T) {
@@ -261,9 +241,9 @@ func TestJoiningFailsWithAClearReason(t *testing.T) {
 	}{
 		{"wrong password", "", "000000", CodeRefused, "password", 2},
 		{"missing button", "nojoin", testPassword, CodeFormChanged, "join button", 2},
-		{"three already", "", testPassword, CodeOthers, "", 3},
-		{"nobody counted", "", testPassword, CodeAlone, "", 0},
-		{"no count", "", testPassword, CodeCountUnread, "", -1},
+		{"three already", "", testPassword, CodeNoAudio, "", 3},
+		{"nobody counted", "", testPassword, CodeNoAudio, "", 0},
+		{"no count", "", testPassword, CodeNoAudio, "", -1},
 		{"no media", "", testPassword, CodeNoAudio, "", 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -453,11 +433,11 @@ func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 	}
 	next(State{Participants: 2, Listen: true, Speak: true})
 	r.send("meet", map[string]any{"people": 3})
-	next(State{Participants: 3})
+	next(State{Participants: 3, Listen: true, Speak: true})
 	r.send("meet", map[string]any{"people": 2})
-	next(State{Participants: 2})
+	next(State{Participants: 2, Listen: true, Speak: true})
 	time.Sleep(2500 * time.Millisecond)
-	if s := j.State(); uncounted(s) != (State{Participants: 2}) {
+	if s := j.State(); uncounted(s) != (State{Participants: 2, Listen: true, Speak: true}) {
 		t.Fatalf("after a short miscount: %+v", s)
 	}
 	if j.Leave(ctx, "m2") == nil {

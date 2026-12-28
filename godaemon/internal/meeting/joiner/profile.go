@@ -24,7 +24,6 @@ type pageProfile struct {
 	Language  string `json:"language"`
 	Silence   int64  `json:"silence"`
 	Alone     int64  `json:"alone"`
-	Back      int64  `json:"back"`
 }
 
 func loadProfile(raw []byte) (pageProfile, error) {
@@ -48,7 +47,7 @@ func loadProfile(raw []byte) (pageProfile, error) {
 }
 
 func (p pageProfile) script(t timing) string {
-	p.Silence, p.Alone, p.Back = t.silence.Milliseconds(), t.alone.Milliseconds(), t.grace.Milliseconds()
+	p.Silence, p.Alone = t.silence.Milliseconds(), t.alone.Milliseconds()
 	raw, _ := json.Marshal(p)
 	return pageJS + "(" + string(raw) + ")"
 }

@@ -111,7 +111,7 @@ export function MeetingOverlay() {
   const alone = Boolean(aloneClock)
   const waitingForVoice = meeting?.state === 'in_meeting' && isMeetingPreparing(meeting)
   const met = meeting?.met === true || hasMet
-  const barGatesLocked = !meeting || meeting.state !== 'in_meeting' || !meeting.ready || alone || (meeting.participants !== null && meeting.participants !== 2)
+  const barGatesLocked = !meeting || meeting.state !== 'in_meeting' || !meeting.ready
   const joinedAtMs = live && meeting?.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const assistantName = meetingAssistantName(meeting)

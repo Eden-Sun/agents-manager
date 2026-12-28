@@ -107,23 +107,9 @@ func TestTheServiceDrivesTheRealJoiner(t *testing.T) {
 		t.Error("no sound")
 	}
 	r.send("meet", map[string]any{"people": 3})
-	t.Log("gates closed after", waitFor(t, 2*time.Second, "gates closed", func() bool { v := s.Current(); return v.Speak == meeting.SpeakOff && !v.Listen }))
-	r.send("meet", map[string]any{"people": 2})
-	time.Sleep(2500 * time.Millisecond)
-	if v := s.Current(); v.State != meeting.InMeeting || v.Listen || v.Speak != meeting.SpeakOff || *v.Participants != 2 {
-		t.Errorf("after a short miscount: %+v", v)
-	}
-	if _, err := openAll(s); err != nil {
-		t.Fatal(err)
-	}
-	r.send("meet", map[string]any{"people": 3})
-	t.Log("gates closed after", waitFor(t, 2*time.Second, "gates closed", func() bool { v := s.Current(); return v.Speak == meeting.SpeakOff && !v.Listen }))
-	t.Log("ended after", waitFor(t, 15*time.Second, "end", func() bool { return over(s) }))
-	v := s.Current()
-	t.Logf("%+v", v)
-	if v.State != meeting.Ended || v.EndReason != "other_joined" {
-		t.Error("wrong end")
-	}
+	waitFor(t, 2*time.Second, "group", func() bool { v := s.Current(); return *v.Participants == 3 && v.Listen && v.Speak == meeting.SpeakFree })
+	s.Leave()
+	waitFor(t, 15*time.Second, "end", func() bool { return over(s) })
 	if left, _ := filepath.Glob(filepath.Join(j.cfg.Dir, "*")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}

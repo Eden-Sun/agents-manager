@@ -111,12 +111,13 @@ function applyServerMeeting(next: Meeting | null): void {
     const prevHadJoined = sameId ? s.hadJoined : false
     const nextHadJoined = prevHadJoined || next.state === 'in_meeting'
     const prevHasMet = sameId ? s.hasMet : false
-    const nextHasMet = prevHasMet || next.met === true || next.participants === 2
+    const nextHasMet = prevHasMet || next.met === true || (next.participants ?? 0) >= 2
     const cameBack =
       sameId &&
       prevHasMet &&
       Boolean(s.meeting?.alone_until) &&
       !next.alone_until &&
+      (next.participants ?? 0) >= 2 &&
       next.state === 'in_meeting' &&
       !next.listen &&
       next.speak === 'off'
@@ -249,7 +250,7 @@ export async function joinMeetingAction(botId: string, input: JoinMeetingInput):
 }
 
 function canToggleGates(m: Meeting | null): m is Meeting {
-  return Boolean(m && m.state === 'in_meeting' && m.ready && !m.alone_until && (m.participants === null || m.participants === 2))
+  return Boolean(m && m.state === 'in_meeting' && m.ready)
 }
 
 const speakModes: MeetingSpeakMode[] = ['off', 'called', 'free']

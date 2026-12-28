@@ -16,9 +16,7 @@ var messages = map[string]string{
 	"no_audio":                "會議沒有語音連線 / No meeting audio connection",
 	"cancelled":               "已取消加入 / Join cancelled",
 	"insecure_page":           "會議頁面不安全 / Insecure meeting page",
-	"count_unreadable":        "無法讀取人數 / Participant count unavailable",
 	"participant_left":        "另一位參與者已離開 / Participant left",
-	"other_joined":            "有其他人加入 / Another participant joined",
 	"page_reloaded":           "會議頁面已重載 / Meeting page reloaded",
 	"connection_lost":         "會議連線中斷 / Meeting connection lost",
 	"browser_gone":            "瀏覽器已關閉 / Meeting browser closed",
@@ -80,8 +78,6 @@ func (s *Service) fail(r *session, err error) {
 			if !r.view.Met {
 				reason = "nobody_came"
 			}
-		case "other_joined":
-			p = nil
 		case "left":
 			reason, p = "left_by_user", nil
 		case "timeout":

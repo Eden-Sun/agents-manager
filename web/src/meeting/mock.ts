@@ -135,12 +135,12 @@ export const mockMeetingClient: MeetingApiClient = {
 
   async setGates(listen, speak) {
     if (!current || current.state !== 'in_meeting') return current
-    if (current.alone_until || !current.ready) {
+    if (!current.ready) {
       throw new ApiError(409, { error: 'meeting_state' }, '409')
     }
     const id = current.id
     later(() => {
-      if (!current || current.id !== id || current.state !== 'in_meeting' || current.alone_until) return
+      if (!current || current.id !== id || current.state !== 'in_meeting') return
       emitMeeting({ ...current, listen, speak })
     }, 120)
     return current

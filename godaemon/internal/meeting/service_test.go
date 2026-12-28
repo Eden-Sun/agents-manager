@@ -253,7 +253,7 @@ func TestGatesAndLeave(t *testing.T) {
 	})
 }
 func TestSafetyStops(t *testing.T) {
-	for _, reason := range []string{"one", "three", "unknown", "page", "call", "limit", "voice", "button"} {
+	for _, reason := range []string{"one", "page", "call", "limit", "voice", "button"} {
 		t.Run(reason, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s, f := setup(t)
@@ -265,12 +265,6 @@ func TestSafetyStops(t *testing.T) {
 				case "one":
 					f.update(1)
 					f.done <- codedError{"participant_left"}
-				case "three":
-					f.update(3)
-					f.done <- codedError{"other_joined"}
-				case "unknown":
-					f.update(-1)
-					f.done <- codedError{"count_unreadable"}
 				case "page":
 					close(f.done)
 				case "call":
@@ -287,7 +281,7 @@ func TestSafetyStops(t *testing.T) {
 				}
 				advance(time.Second)
 				v := s.Current()
-				want := map[string]string{"one": "user_left", "three": "other_joined", "unknown": "count_unreadable", "page": "connection_lost", "call": "connection_lost", "limit": "time_over", "voice": "left_by_voice", "button": "left_by_user"}
+				want := map[string]string{"one": "user_left", "page": "connection_lost", "call": "connection_lost", "limit": "time_over", "voice": "left_by_voice", "button": "left_by_user"}
 				if v.EndReason != want[reason] {
 					t.Fatalf("got end %s", v.EndReason)
 				}
@@ -325,29 +319,23 @@ func TestWholeLeavePhrases(t *testing.T) {
 		}
 	}
 }
-
-func TestBrowserGuardOwnsGraceAndGateChanges(t *testing.T) {
+func TestCountChangesPreservePressAndGates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := setup(t)
 		start(t, s)
-		for _, n := range []int{1, -1, 3, 2} {
-			if _, err := s.press(true, SpeakFree); err != nil {
-				t.Fatal(err)
+		v := *s.Current()
+		press := Press{v.ID, v.Gate, true, SpeakCalled}
+		for _, n := range []int{3, 1, -1, 4, 2} {
+			f.count.Store(int32(n))
+			f.changes <- f.State()
+			synctest.Wait()
+			if got := s.Current(); got.Gate != press.Gate || got.Listen != v.Listen || got.Speak != v.Speak {
+				t.Fatal(got)
 			}
-			f.update(n)
-			advance(time.Second)
-			v := s.Current()
-			if v.State != InMeeting || v.Listen || v.Speak != SpeakOff || (v.Participants == nil) != (n < 0) {
-				t.Fatal(v)
-			}
-			if n != 2 {
-				if _, err := s.press(true, SpeakFree); err != ErrState {
-					t.Fatal("opened with wrong count")
-				}
-			}
-			f.update(2)
-			if s.Current().Listen || s.Current().Speak != SpeakOff {
-				t.Fatal("reopened after recovery")
+			var err error
+			v, err = s.Gates(press)
+			if err != nil || !v.Listen || v.Speak != SpeakCalled {
+				t.Fatal(v, err)
 			}
 		}
 		s.Leave()
@@ -434,23 +422,6 @@ func TestOneFailingSideClosesTheOther(t *testing.T) {
 			slot.Release()
 		})
 	}
-}
-
-func TestAThirdPersonWhilePreparingEndsBoth(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s, f := setup(t)
-		f.dialling = time.Hour
-		f.count.Store(3)
-		if _, err := s.Start(t.Context(), "bot", testLink, marker); err != nil {
-			t.Fatal(err)
-		}
-		synctest.Wait()
-		f.done <- codedError{"other_joined"}
-		synctest.Wait()
-		if v := s.Current(); v.State != Ended || v.EndReason != "other_joined" || f.left != v.ID {
-			t.Fatal(v)
-		}
-	})
 }
 
 func TestOnlyThePageIsClosedAgain(t *testing.T) {

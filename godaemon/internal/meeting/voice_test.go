@@ -417,15 +417,17 @@ func TestTheServiceJudgesClaudesSound(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.captions <- Caption{Who: "user", Text: "弱雞"}
-		leftAlone(t, s, f)
-		if say(4, 60) != 0 {
-			t.Fatal("heard while alone")
+		f.count.Store(3)
+		f.changes <- f.State()
+		synctest.Wait()
+		if say(4, 60) == 0 {
+			t.Fatal("called answer cut when someone joined")
 		}
 		f.captions <- Caption{Who: "claude", Text: "last"}
 		synctest.Wait()
 		s.Leave()
 		synctest.Wait()
-		if got := s.Captions(0); got[len(got)-1].Text != "last" || !got[len(got)-1].Unheard {
+		if got := s.Captions(0); got[len(got)-1].Text != "last" || got[len(got)-1].Unheard {
 			t.Fatal(got)
 		}
 	})

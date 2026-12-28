@@ -25,9 +25,7 @@ const (
 	CodeNoAudio        = "no_audio"
 	CodeCancelled      = "cancelled"
 	CodeInsecure       = "insecure_page"
-	CodeCountUnread    = "count_unreadable"
 	CodeAlone          = "participant_left"
-	CodeOthers         = "other_joined"
 	CodeReloaded       = "page_reloaded"
 	CodeConnectionLost = "connection_lost"
 	CodeBrowserGone    = "browser_gone"
@@ -48,9 +46,7 @@ var messages = map[string]string{
 	CodeNoAudio:        "會議頁面沒有建立語音連線 / The meeting page opened no audio connection",
 	CodeCancelled:      "已取消加入 / Joining was cancelled",
 	CodeInsecure:       "會議頁面轉到非 https 的網址 / The meeting page led to an address without https",
-	CodeCountUnread:    "讀不到參與人數 / The number of participants cannot be read",
 	CodeAlone:          "會議裡沒有其他人 / Nobody else is in the meeting",
-	CodeOthers:         "會議裡有其他人 / Somebody else is in the meeting",
 	CodeReloaded:       "會議頁面重新載入 / The meeting page was reloaded",
 	CodeConnectionLost: "會議連線中斷 / Meeting connection lost",
 	CodeBrowserGone:    "會議瀏覽器已結束 / The meeting browser ended",

@@ -1,9 +1,6 @@
 package meeting
 
 import (
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -16,43 +13,37 @@ func leftAlone(t *testing.T, s *Service, f *fake) time.Time {
 		t.Fatal(err)
 	}
 	f.alone = time.Now().Add(10 * time.Minute)
-	f.update(1)
+	f.count.Store(1)
+	f.changes <- f.State()
+	synctest.Wait()
 	v := s.Current()
-	if v.State != InMeeting || v.Listen || v.Speak != SpeakOff || *v.Participants != 1 || v.AloneUntil == nil || !v.AloneUntil.Equal(f.alone) {
+	if v.State != InMeeting || !v.Listen || v.Speak != SpeakFree || *v.Participants != 1 || v.AloneUntil == nil || !v.AloneUntil.Equal(f.alone) {
 		t.Fatal(v)
 	}
 	return f.alone
 }
 
-func TestAloneKeepsTheMeetingWithClosedGates(t *testing.T) {
+func TestAloneKeepsTheMeetingWithOpenGates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, f := setup(t)
 		start(t, s)
 		until := leftAlone(t, s, f)
-		mux := http.NewServeMux()
-		mux.Handle("POST /api/meeting/gates", s)
-		v := s.Current()
-		for wants, code := range map[string]int{`"listen":true,"speak":"off"}`: 409, `"listen":false,"speak":"called"}`: 409, `"listen":false,"speak":"off"}`: 200} {
-			w := httptest.NewRecorder()
-			mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/meeting/gates", strings.NewReader(fmt.Sprintf(`{"meeting_id":%q,"gate":%d,%s`, v.ID, v.Gate, wants))))
-			if w.Code != code || code == 409 != strings.Contains(w.Body.String(), `"meeting_state"`) || f.gates != [2]bool{} {
-				t.Fatal(w.Code, w.Body)
-			}
-		}
 		if last := f.events[len(f.events)-1]; !strings.Contains(last, `"alone_until":"`+until.Format(time.RFC3339)) {
 			t.Fatal(last)
 		}
 		advance(9 * time.Minute)
 		f.alone = time.Time{}
-		f.update(2)
-		if v := s.Current(); v.State != InMeeting || v.AloneUntil != nil || v.Listen || v.Speak != SpeakOff || *v.Participants != 2 {
+		f.count.Store(3)
+		f.changes <- f.State()
+		synctest.Wait()
+		if v := s.Current(); v.State != InMeeting || v.AloneUntil != nil || !v.Listen || v.Speak != SpeakFree || *v.Participants != 3 {
 			t.Fatal(v)
 		}
 		if last := f.events[len(f.events)-1]; !strings.Contains(last, `"alone_until":null`) {
 			t.Fatal(last)
 		}
 		advance(time.Hour)
-		if v := s.Current(); v.State != InMeeting || v.Listen || v.Speak != SpeakOff {
+		if v := s.Current(); v.State != InMeeting || !v.Listen || v.Speak != SpeakFree {
 			t.Fatal("opened or ended by itself", v)
 		}
 		if again := leftAlone(t, s, f); again.Sub(until) < time.Hour {
@@ -80,9 +71,6 @@ func TestAnEmptyMeetingIsJoinedAndWaits(t *testing.T) {
 			if v.State != InMeeting || *v.Participants != 1 || v.AloneUntil == nil || !v.AloneUntil.Equal(f.alone) || v.JoinedAt == nil || v.Met || v.Listen || v.Speak != SpeakOff {
 				t.Fatal(v)
 			}
-			if _, err := s.press(true, SpeakCalled); err != ErrState {
-				t.Fatal(err)
-			}
 			want := "nobody_came"
 			if came {
 				want = "user_left"
@@ -108,13 +96,7 @@ func TestAnEmptyMeetingIsJoinedAndWaits(t *testing.T) {
 func TestLeavingWhileAlone(t *testing.T) {
 	for want, end := range map[string]func(*Service, *fake){
 		"left_by_user": func(s *Service, _ *fake) { _, _ = s.Leave() },
-		"other_joined": func(_ *Service, f *fake) { f.alone = time.Time{}; f.update(3); f.done <- codedError{"other_joined"} },
 		"watchdog":     func(_ *Service, f *fake) { f.done <- codedError{"watchdog"} },
-		"count_unreadable": func(_ *Service, f *fake) {
-			f.alone = time.Time{}
-			f.update(-1)
-			f.done <- codedError{"count_unreadable"}
-		},
 	} {
 		t.Run(want, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
