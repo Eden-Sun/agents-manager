@@ -351,6 +351,7 @@ export type OutboxFile = {
   size: number
   modified: number
   landed?: number
+  versionNs?: string
   remainingSecs: number | null
   owner?: string
   ownerName?: string
@@ -366,11 +367,13 @@ export async function fetchOutbox(
   const files = Array.isArray(rows)
     ? rows.filter(isRec).map((r) => {
         const landedRaw = pick(r, 'landed')
+        const versionRaw = pick(r, 'version_ns')
         return {
           name: str(pick(r, 'name')),
           size: num(pick(r, 'size')),
           modified: num(pick(r, 'modified')),
           ...(typeof landedRaw === 'number' ? { landed: num(landedRaw) } : {}),
+          ...(typeof versionRaw === 'string' && /^[0-9]+$/.test(versionRaw) ? { versionNs: versionRaw } : {}),
           remainingSecs: typeof pick(r, 'remaining_secs') === 'number' ? num(pick(r, 'remaining_secs')) : null,
           ...(pick(o, 'kept') === true ? { kept: true } : {}),
         }

@@ -237,15 +237,15 @@ test('splitOutboxExt 與 outboxExtTone：拆出乾淨副檔名、保留無副檔
   assert.equal(outboxExtTone('html'), 'other')
 })
 
-test('outbox 合併選自己的副本，沒有自己的就選剩最久的，大小不同維持分列', () => {
+test('outbox 合併選最新版本的副本，大小不同維持分列', () => {
   const mine = file('result/movie.mp4', 1, 60)
   const older = { ...file('movie.mp4', 2, 120), owner: 'worker-a' }
   const longer = { ...file('render/movie.mp4', 3, 240), owner: 'worker-b' }
   const bigger = { ...older, size: 2 }
   const kept = { ...file('keep/movie.mp4', 4, null), owner: 'worker-c' }
-  const mineRow = mergeOutboxFiles([mine, older, longer, bigger], 'self').find((row) => row.size === 1)!
-  assert.equal(mineRow.owner, undefined)
-  assert.deepEqual(mineRow.copies, [mine, longer, older])
+  const newestRow = mergeOutboxFiles([mine, older, longer, bigger], 'self').find((row) => row.size === 1)!
+  assert.equal(newestRow.owner, 'worker-b')
+  assert.deepEqual(newestRow.copies, [longer, older, mine])
   assert.deepEqual(mergeOutboxFiles([older, longer, bigger, kept], 'self').map((row) => row.copies), [[kept, longer, older], [bigger]])
 })
 
@@ -255,9 +255,9 @@ test('同一個 bot 的不同路徑維持分列，每個副本只屬於一列', 
   const c = { ...file('a/movie.mp4', 3), owner: 'worker' }
   const d = { ...file('b/movie.mp4', 4), owner: 'worker' }
   const rows = mergeOutboxFiles([d, b, c, a], 'self')
-  assert.deepEqual(rows.map((row) => row.copies), [[b, d], [a, c]])
+  assert.deepEqual(rows.map((row) => row.copies), [[d, b], [c, a]])
   assert.equal(new Set(rows.map((row) => row.key)).size, 2)
-  assert.deepEqual(mergeOutboxFiles([a, b, d], 'self').map((row) => row.copies), [[b, d], [a]])
+  assert.deepEqual(mergeOutboxFiles([a, b, d], 'self').map((row) => row.copies), [[d, b], [a]])
 })
 
 test('orderFiles orders by landed (falling back to modified) so old-mtime moved files surface first', () => {

@@ -134,8 +134,8 @@ export function outboxLanded(file: Pick<OutboxFile, 'modified' | 'landed'>): num
   return typeof file.landed === 'number' && Number.isFinite(file.landed) ? file.landed : file.modified
 }
 
-export function outboxFileVersion(file: Pick<OutboxFile, 'modified' | 'landed' | 'size'>): string {
-  return `${outboxLanded(file)}:${file.modified}:${file.size}`
+export function outboxFileVersion(file: Pick<OutboxFile, 'modified' | 'landed' | 'size' | 'versionNs'>): string {
+  return `${outboxLanded(file)}:${file.modified}:${file.size}:${file.versionNs ?? ''}`
 }
 
 export function outboxLandedLabel(file: Pick<OutboxFile, 'modified' | 'landed'>, now = Date.now()): string | null {
@@ -148,8 +148,20 @@ export function outboxLandedLabel(file: Pick<OutboxFile, 'modified' | 'landed'>,
   return `${date} ${time}`
 }
 
+export function codeUnitCompare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function decimalCompare(a: string, b: string): number {
+  return a.length !== b.length ? a.length - b.length : codeUnitCompare(a, b)
+}
+
+function newerVersionFirst(a: OutboxFile, b: OutboxFile): number {
+  return outboxLanded(b) - outboxLanded(a) || decimalCompare(b.versionNs ?? '', a.versionNs ?? '') || b.modified - a.modified
+}
+
 export function orderFiles<T extends OutboxFile>(files: readonly T[]): T[] {
-  return [...files].sort((a, b) => outboxLanded(b) - outboxLanded(a) || b.modified - a.modified || a.name.localeCompare(b.name))
+  return [...files].sort((a, b) => outboxLanded(b) - outboxLanded(a) || b.modified - a.modified || codeUnitCompare(a.name, b.name))
 }
 
 export type OutboxRow = OutboxFile & { key: string; copies: readonly OutboxFile[] }
@@ -161,7 +173,7 @@ export function outboxFileKey(owner: string, name: string): string {
 export function mergeOutboxFiles(files: readonly OutboxFile[], selfId: string): OutboxRow[] {
   const groups = new Map<string, Map<string, OutboxFile[]>>()
   const ownerOf = (file: OutboxFile) => file.owner ?? selfId
-  for (const file of [...files].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const file of [...files].sort((a, b) => codeUnitCompare(a.name, b.name))) {
     const key = JSON.stringify([splitOutboxName(file.name).base, file.size])
     const paths = groups.get(key) ?? new Map<string, OutboxFile[]>()
     const copies = paths.get(file.name) ?? []
@@ -181,14 +193,14 @@ export function mergeOutboxFiles(files: readonly OutboxFile[], selfId: string): 
     }
     for (const copies of combined) {
       copies.sort((a, b) =>
+        newerVersionFirst(a, b) ||
         Number(ownerOf(b) === selfId) - Number(ownerOf(a) === selfId) ||
         (b.remainingSecs ?? Infinity) - (a.remainingSecs ?? Infinity) ||
-        outboxLanded(b) - outboxLanded(a) ||
-        a.name.localeCompare(b.name) ||
-        ownerOf(a).localeCompare(ownerOf(b)),
+        codeUnitCompare(a.name, b.name) ||
+        codeUnitCompare(ownerOf(a), ownerOf(b)),
       )
       const primary = copies[0]
-      const landed = copies.reduce((best, copy) => Math.max(best, outboxLanded(copy)), outboxLanded(primary))
+      const landed = outboxLanded(primary)
       const remainingSecs = copies.some((copy) => copy.remainingSecs === null)
         ? null
         : Math.max(...copies.map((copy) => copy.remainingSecs ?? 0))

@@ -7,16 +7,18 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/fsbound"
 )
 
 type scanned struct {
-	name     string
-	size     int64
-	modified int64
-	landed   int64
+	name      string
+	size      int64
+	modified  int64
+	landed    int64
+	versionNs int64
 }
 
 type walker struct {
@@ -47,8 +49,9 @@ func (w *walker) walk(dir *os.File, prefix string, depth int) {
 			if c := e.Changed.Unix(); c > landed {
 				landed = c
 			}
+			versionNs := max(e.Modified.UnixNano(), e.Changed.UnixNano())
 			if _, _, agy := AgyOutboxName(prefix + e.Name); !agy {
-				w.files = append(w.files, scanned{name: prefix + e.Name, size: e.Size, modified: modified, landed: landed})
+				w.files = append(w.files, scanned{name: prefix + e.Name, size: e.Size, modified: modified, landed: landed, versionNs: versionNs})
 			}
 		} else if e.IsDir && depth < walkMaxDepth && utf8.ValidString(e.Name) {
 			subs = append(subs, sub{name: e.Name, prefix: prefix + e.Name + "/"})
@@ -90,10 +93,8 @@ func scan(dir *os.File, now int64) []map[string]any {
 	w.walk(dir, "", 0)
 	files := w.files
 	sort.Slice(files, func(i, j int) bool {
-		if files[i].landed != files[j].landed {
-			return files[i].landed > files[j].landed
-		}
-		return files[i].name < files[j].name
+		a, b := files[i], files[j]
+		return ListOrderLess(a.landed, a.modified, b.landed, b.modified, a.name, b.name)
 	})
 	if len(files) > MaxEntries {
 		files = files[:MaxEntries]
@@ -106,6 +107,7 @@ func scan(dir *os.File, now int64) []map[string]any {
 			"size":           f.size,
 			"modified":       f.modified,
 			"landed":         f.landed,
+			"version_ns":     strconv.FormatInt(f.versionNs, 10),
 			"expires_at":     expires,
 			"remaining_secs": saturating(expires - now),
 		})

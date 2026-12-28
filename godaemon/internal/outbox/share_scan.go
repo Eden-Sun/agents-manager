@@ -54,10 +54,8 @@ func ScanChecked(dir *os.File) ([]ShareEntry, bool) {
 		return nil, false
 	}
 	sort.Slice(files, func(i, j int) bool {
-		if files[i].Landed != files[j].Landed {
-			return files[i].Landed > files[j].Landed
-		}
-		return files[i].Name < files[j].Name
+		a, b := files[i], files[j]
+		return ListOrderLess(a.Landed, a.Modified, b.Landed, b.Modified, a.Name, b.Name)
 	})
 	if len(files) > MaxEntries {
 		files = files[:MaxEntries]

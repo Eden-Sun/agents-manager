@@ -198,6 +198,7 @@ type Entry struct {
 	Size          uint64  `json:"size"`
 	Modified      uint64  `json:"modified"`
 	Landed        uint64  `json:"landed"`
+	VersionNs     string  `json:"version_ns,omitempty"`
 	ExpiresAt     *uint64 `json:"expires_at"`
 	RemainingSecs *uint64 `json:"remaining_secs"`
 }
@@ -230,6 +231,7 @@ func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 	type row struct {
 		name                   string
 		size, modified, landed uint64
+		versionNs              string
 	}
 	var files []row
 	for _, line := range rustLines(payload) {
@@ -252,24 +254,28 @@ func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 				changed = c
 			}
 		}
+		var versionNs string
+		if len(meta) > 3 {
+			if _, err := strconv.ParseUint(meta[3], 10, 64); err == nil {
+				versionNs = meta[3]
+			}
+		}
 		name := parts[2]
 		if _, ok := SafeName("", name); !ok || agyOutboxName(name) || outbox.ContentIsWithheld(HexBytes(parts[1])) {
 			continue
 		}
-		files = append(files, row{name, size, modified, max(modified, changed)})
+		files = append(files, row{name, size, modified, max(modified, changed), versionNs})
 	}
 	sort.SliceStable(files, func(i, j int) bool {
-		if files[i].landed != files[j].landed {
-			return files[i].landed > files[j].landed
-		}
-		return files[i].name < files[j].name
+		a, b := files[i], files[j]
+		return outbox.ListOrderLess(int64(a.landed), int64(a.modified), int64(b.landed), int64(b.modified), a.name, b.name)
 	})
 	if len(files) > outbox.MaxEntries {
 		files = files[:outbox.MaxEntries]
 	}
 	entries := make([]Entry, 0, len(files))
 	for _, f := range files {
-		e := Entry{Name: f.name, Size: f.size, Modified: f.modified, Landed: f.landed}
+		e := Entry{Name: f.name, Size: f.size, Modified: f.modified, Landed: f.landed, VersionNs: f.versionNs}
 		if !keep {
 			exp := f.landed + outbox.TTLSecs
 			rem := uint64(0)

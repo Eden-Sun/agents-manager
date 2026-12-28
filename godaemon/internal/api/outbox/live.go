@@ -117,7 +117,10 @@ func withAgyImages(body map[string]any, extra []map[string]any) (map[string]any,
 	for _, e := range extra {
 		files = append(files, e)
 	}
-	sort.SliceStable(files, func(i, j int) bool { return landedOf(files[i]) > landedOf(files[j]) })
+	sort.SliceStable(files, func(i, j int) bool {
+		a, b := files[i], files[j]
+		return outbox.ListOrderLess(int64(landedOf(a)), int64(modifiedOf(a)), int64(landedOf(b)), int64(modifiedOf(b)), nameOf(a), nameOf(b))
+	})
 	v["files"] = files
 	return v, nil
 }
@@ -151,6 +154,24 @@ func landedOf(entry any) uint64 {
 	}
 	u, _ := uintField(m, "modified")
 	return u
+}
+
+func modifiedOf(entry any) uint64 {
+	m, ok := entry.(map[string]any)
+	if !ok {
+		return 0
+	}
+	u, _ := uintField(m, "modified")
+	return u
+}
+
+func nameOf(entry any) string {
+	m, ok := entry.(map[string]any)
+	if !ok {
+		return ""
+	}
+	s, _ := m["name"].(string)
+	return s
 }
 
 func fileLive(w http.ResponseWriter, r *http.Request, d deps.Deps, env outboxremote.Env, id string) {
