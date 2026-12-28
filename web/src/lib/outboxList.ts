@@ -2,6 +2,7 @@ import type { OutboxFile } from '../api'
 import { ApiError } from '../api/types'
 import type { Turn } from '../api/types'
 import { t } from './i18n'
+import { fmtDate, fmtTime, sameZonedDay } from './userTime'
 
 export function fileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
@@ -129,8 +130,26 @@ export function relayedOutboxRefs(messages: ReadonlyArray<{ content: string }> |
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, [...v].sort()]))
 }
 
+export function outboxLanded(file: Pick<OutboxFile, 'modified' | 'landed'>): number {
+  return typeof file.landed === 'number' && Number.isFinite(file.landed) ? file.landed : file.modified
+}
+
+export function outboxFileVersion(file: Pick<OutboxFile, 'modified' | 'landed' | 'size'>): string {
+  return `${outboxLanded(file)}:${file.modified}:${file.size}`
+}
+
+export function outboxLandedLabel(file: Pick<OutboxFile, 'modified' | 'landed'>, now = Date.now()): string | null {
+  const secs = outboxLanded(file)
+  if (!Number.isFinite(secs) || secs <= 0) return null
+  const ms = secs > 1e12 ? secs : secs * 1000
+  const time = fmtTime(ms, { hour: '2-digit', minute: '2-digit', hour12: false })
+  if (sameZonedDay(ms, now)) return time
+  const date = fmtDate(ms, { month: '2-digit', day: '2-digit' })
+  return `${date} ${time}`
+}
+
 export function orderFiles<T extends OutboxFile>(files: readonly T[]): T[] {
-  return [...files].sort((a, b) => b.modified - a.modified || a.name.localeCompare(b.name))
+  return [...files].sort((a, b) => outboxLanded(b) - outboxLanded(a) || b.modified - a.modified || a.name.localeCompare(b.name))
 }
 
 export type OutboxRow = OutboxFile & { key: string; copies: readonly OutboxFile[] }
@@ -164,11 +183,16 @@ export function mergeOutboxFiles(files: readonly OutboxFile[], selfId: string): 
       copies.sort((a, b) =>
         Number(ownerOf(b) === selfId) - Number(ownerOf(a) === selfId) ||
         (b.remainingSecs ?? Infinity) - (a.remainingSecs ?? Infinity) ||
+        outboxLanded(b) - outboxLanded(a) ||
         a.name.localeCompare(b.name) ||
         ownerOf(a).localeCompare(ownerOf(b)),
       )
       const primary = copies[0]
-      rows.push({ ...primary, copies, key: outboxFileKey(primary.owner ?? selfId, primary.name) })
+      const landed = copies.reduce((best, copy) => Math.max(best, outboxLanded(copy)), outboxLanded(primary))
+      const remainingSecs = copies.some((copy) => copy.remainingSecs === null)
+        ? null
+        : Math.max(...copies.map((copy) => copy.remainingSecs ?? 0))
+      rows.push({ ...primary, landed, remainingSecs, copies, key: outboxFileKey(primary.owner ?? selfId, primary.name) })
     }
   }
   return orderFiles(rows)

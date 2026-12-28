@@ -18,8 +18,8 @@ type ShareEntry struct {
 	Name     string
 	Size     uint64
 	Modified int64
+	Landed   int64
 	Version  string
-	landed   int64
 }
 
 func ScanChecked(dir *os.File) ([]ShareEntry, bool) {
@@ -47,15 +47,15 @@ func ScanChecked(dir *os.File) ([]ShareEntry, bool) {
 		if c := e.Changed.Unix(); c > landed {
 			landed = c
 		}
-		files = append(files, ShareEntry{Name: e.Name, Size: uint64(e.Size), Modified: modified, Version: version, landed: landed})
+		files = append(files, ShareEntry{Name: e.Name, Size: uint64(e.Size), Modified: modified, Landed: landed, Version: version})
 		return true
 	})
 	if err != nil || failed {
 		return nil, false
 	}
 	sort.Slice(files, func(i, j int) bool {
-		if files[i].landed != files[j].landed {
-			return files[i].landed > files[j].landed
+		if files[i].Landed != files[j].Landed {
+			return files[i].Landed > files[j].Landed
 		}
 		return files[i].Name < files[j].Name
 	})

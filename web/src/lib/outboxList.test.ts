@@ -259,3 +259,23 @@ test('同一個 bot 的不同路徑維持分列，每個副本只屬於一列', 
   assert.equal(new Set(rows.map((row) => row.key)).size, 2)
   assert.deepEqual(mergeOutboxFiles([a, b, d], 'self').map((row) => row.copies), [[b, d], [a]])
 })
+
+test('orderFiles orders by landed (falling back to modified) so old-mtime moved files surface first', () => {
+  const olderArrival = { ...file('older.pdf', 500), landed: 500 }
+  const movedWithOldMtime = { ...file('moved.pdf', 100), landed: 900 }
+  const legacyNoLanded = file('legacy.pdf', 700)
+  assert.deepEqual(
+    orderFiles([olderArrival, movedWithOldMtime, legacyNoLanded]).map((f) => f.name),
+    ['moved.pdf', 'legacy.pdf', 'older.pdf'],
+  )
+})
+
+test('mergeOutboxFiles surfaces a grouped row to the top with the newest copy landed time', () => {
+  const selfOld = { ...file('report.pdf', 100, 600), landed: 100 }
+  const workerUpdated = { ...file('report.pdf', 100, 3500), landed: 900, owner: 'worker-a' }
+  const otherFile = { ...file('other.pdf', 500, 2000), landed: 500 }
+  const rows = mergeOutboxFiles([selfOld, workerUpdated, otherFile], 'self')
+  assert.deepEqual(rows.map((r) => r.name), ['report.pdf', 'other.pdf'])
+  assert.equal(rows[0].landed, 900)
+  assert.equal(rows[0].remainingSecs, 3500)
+})

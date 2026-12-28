@@ -197,6 +197,7 @@ type Entry struct {
 	Name          string  `json:"name"`
 	Size          uint64  `json:"size"`
 	Modified      uint64  `json:"modified"`
+	Landed        uint64  `json:"landed"`
 	ExpiresAt     *uint64 `json:"expires_at"`
 	RemainingSecs *uint64 `json:"remaining_secs"`
 }
@@ -268,7 +269,7 @@ func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
 	}
 	entries := make([]Entry, 0, len(files))
 	for _, f := range files {
-		e := Entry{Name: f.name, Size: f.size, Modified: f.modified}
+		e := Entry{Name: f.name, Size: f.size, Modified: f.modified, Landed: f.landed}
 		if !keep {
 			exp := f.landed + outbox.TTLSecs
 			rem := uint64(0)

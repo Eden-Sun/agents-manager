@@ -117,27 +117,40 @@ func withAgyImages(body map[string]any, extra []map[string]any) (map[string]any,
 	for _, e := range extra {
 		files = append(files, e)
 	}
-	sort.SliceStable(files, func(i, j int) bool { return modifiedOf(files[i]) > modifiedOf(files[j]) })
+	sort.SliceStable(files, func(i, j int) bool { return landedOf(files[i]) > landedOf(files[j]) })
 	v["files"] = files
 	return v, nil
 }
 
-func modifiedOf(entry any) uint64 {
+func uintField(m map[string]any, key string) (uint64, bool) {
+	switch n := m[key].(type) {
+	case json.Number:
+		u, err := strconv.ParseUint(n.String(), 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		return u, true
+	case uint64:
+		return n, true
+	case int64:
+		if n < 0 {
+			return 0, false
+		}
+		return uint64(n), true
+	}
+	return 0, false
+}
+
+func landedOf(entry any) uint64 {
 	m, ok := entry.(map[string]any)
 	if !ok {
 		return 0
 	}
-	switch n := m["modified"].(type) {
-	case json.Number:
-		u, err := strconv.ParseUint(n.String(), 10, 64)
-		if err != nil {
-			return 0
-		}
+	if u, ok := uintField(m, "landed"); ok {
 		return u
-	case uint64:
-		return n
 	}
-	return 0
+	u, _ := uintField(m, "modified")
+	return u
 }
 
 func fileLive(w http.ResponseWriter, r *http.Request, d deps.Deps, env outboxremote.Env, id string) {

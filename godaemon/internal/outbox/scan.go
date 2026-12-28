@@ -105,6 +105,7 @@ func scan(dir *os.File, now int64) []map[string]any {
 			"name":           f.name,
 			"size":           f.size,
 			"modified":       f.modified,
+			"landed":         f.landed,
 			"expires_at":     expires,
 			"remaining_secs": saturating(expires - now),
 		})
