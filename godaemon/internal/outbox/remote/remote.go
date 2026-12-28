@@ -137,7 +137,7 @@ case "$enter_status" in
   *) printf 'AM_OUTBOX_UNTRUSTED\n'; exit 0 ;;
 esac
 ` + gc + `
-if stat -c %Y . >/dev/null 2>&1; then G=1; else G=; fi
+if stat -c %Y . >/dev/null 2>&1; then G=1; elif [ -n "$(stat -L -f '%z %m %c' . 2>/dev/null)" ]; then G=; else printf 'AM_OUTBOX_UNTRUSTED\n'; exit 0; fi
 if [ -n "$G" ] && stat -L -c '%.9Y' . >/dev/null 2>&1; then MF=ns; elif [ -n "$G" ]; then MF=gnu; else MF=bsd; fi
 printf 'AM_OUTBOX_OK\n'
 am_list_entry() {

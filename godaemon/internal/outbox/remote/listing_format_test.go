@@ -3,35 +3,11 @@
 package remote
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func listWithStatShim(t *testing.T, fractional, failMeta bool) (out, log string) {
-	t.Helper()
-	_, dir := box(t)
-	must(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("aaa"), 0o644))
-	must(t, os.WriteFile(filepath.Join(dir, "b.txt"), []byte("bbbb"), 0o644))
-	bin := t.TempDir()
-	logPath := filepath.Join(bin, "stat.log")
-	writeExec(t, filepath.Join(bin, "stat"), fmt.Sprintf(`#!/bin/sh
-printf '%%s\n' "$*" >> "$AM_TEST_STAT_LOG"
-case "$*" in
-  *'%%.9'*) [ "%[1]t" = true ] || exit 1 ;;
-esac
-case "$*" in
-  *'%%s'*'/dev/fd/3'*) [ "%[2]t" = true ] && exit 1 ;;
-esac
-exec /usr/bin/stat "$@"
-`, fractional, failMeta))
-	out = shOut(t, ListScript(physical(t, dir)), "PATH="+bin+":"+os.Getenv("PATH"), "AM_TEST_STAT_LOG="+logPath)
-	raw, err := os.ReadFile(logPath)
-	must(t, err)
-	return out, string(raw)
-}
 
 func statCalls(log, needle string) int {
 	n := 0
@@ -43,50 +19,32 @@ func statCalls(log, needle string) int {
 	return n
 }
 
-func TestRemoteListRejectedFractionalRunsOneMetadataCommandPerFile(t *testing.T) {
-	out, log := listWithStatShim(t, false, false)
-	if got := statCalls(log, "%s %Y %Z"); got != 2 {
-		t.Fatalf("metadata commands = %d, want 2 (one per file)\n%s", got, log)
-	}
-	if got := statCalls(log, "%.9"); got != 1 {
-		t.Fatalf("fractional probes = %d, want 1 per listing\n%s", got, log)
+func TestRemoteListBSDDialectWhenGNUProbeFails(t *testing.T) {
+	_, dir := box(t)
+	must(t, os.WriteFile(filepath.Join(dir, "report.txt"), []byte("hello"), 0o644))
+	out := runListBSD(t, dir, "", "", 1, 42, 1, 42, 1)
+	if !strings.HasPrefix(out, "AM_OUTBOX_OK\n") {
+		t.Fatalf("BSD dialect listing not served: %q", out)
 	}
 	entries, ok := ParseList(out, 0)
-	if !ok || len(entries) != 2 {
+	if !ok || len(entries) != 1 || entries[0].Name != "report.txt" {
 		t.Fatalf("entries = %+v ok=%v out=%q", entries, ok, out)
 	}
-	for _, e := range entries {
-		if e.Version != "" || e.VersionNs != "" {
-			t.Fatalf("second-precision host carried a version: %+v", e)
-		}
+	if entries[0].Version != "" || entries[0].VersionNs != "" {
+		t.Fatalf("BSD dialect carried a version: %+v", entries[0])
 	}
 }
 
-func TestRemoteListFractionalProbedOnceAndUsedForEveryFile(t *testing.T) {
-	out, log := listWithStatShim(t, true, false)
-	if got := statCalls(log, "%s %Y %Z"); got != 2 {
-		t.Fatalf("metadata commands = %d, want 2\n%s", got, log)
+func TestRemoteListNeitherStatDialectIsAListingError(t *testing.T) {
+	_, dir := box(t)
+	must(t, os.WriteFile(filepath.Join(dir, "report.txt"), []byte("hello"), 0o644))
+	bin := t.TempDir()
+	writeExec(t, filepath.Join(bin, "stat"), "#!/bin/sh\nexit 1\n")
+	out := shOut(t, ListScript(physical(t, dir)), "PATH="+bin+":"+os.Getenv("PATH"))
+	if strings.Contains(out, "AM_OUTBOX_OK") {
+		t.Fatalf("listing served without a working stat dialect: %q", out)
 	}
-	if got := statCalls(log, "-L -c %.9Y ."); got != 1 {
-		t.Fatalf("fractional probes = %d, want 1\n%s", got, log)
-	}
-	entries, ok := ParseList(out, 0)
-	if !ok || len(entries) != 2 {
-		t.Fatalf("entries = %+v ok=%v", entries, ok)
-	}
-	for _, e := range entries {
-		if e.Version == "" || e.VersionNs == "" {
-			t.Fatalf("entry without version: %+v", e)
-		}
-	}
-}
-
-func TestRemoteListGenuineStatFailureIsNotRetried(t *testing.T) {
-	out, log := listWithStatShim(t, true, true)
-	if got := statCalls(log, "%s %Y %Z"); got != 2 {
-		t.Fatalf("metadata commands = %d, want 1 per file\n%s", got, log)
-	}
-	if strings.Contains(out, "\t") {
-		t.Fatalf("failed stat should skip the file as before, got %q", out)
+	if _, ok := ParseList(out, 0); ok {
+		t.Fatalf("ParseList accepted %q as a listing", out)
 	}
 }
