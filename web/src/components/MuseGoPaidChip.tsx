@@ -29,12 +29,9 @@ export function MuseGoPaidChip({ amount, title }: { amount: string; title: strin
 
   return (
     <>
-      <button type="button" className="quota-balance estimate muse-chip" data-k="muse-claude-balance" title={title} aria-label={title} disabled={busy} onClick={() => setOpen(true)}>
+      <button type="button" className="quota-balance estimate muse-gopaid" data-k="muse-claude-balance" title={title} aria-label={title} disabled={busy} onClick={() => setOpen(true)}>
         <KindGlyph kind="muse-claude" label="Muse (Claude)" />
-        <span className="quota-balance-v muse-chip-lines">
-          <span>{t('已用')}</span>
-          <span>{amount}</span>
-        </span>
+        <span className="quota-balance-v">{amount}</span>
       </button>
       <ConfirmDialog
         open={open}
