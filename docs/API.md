@@ -820,7 +820,7 @@ config.toml 裡沒有的 id（child、已刪）忽略。成功推 `project_chang
 | POST | `/api/bots/{id}/login` | — | `200 {"run_id","kind","command":"/login"}`，見 §4.1 |
 | POST | `/api/bots/{id}/compact` | — | 對閒著的 bot 送 `/compact`（claude、codex；grok → 400 `compact_unsupported`）。`200 {"run_id","kind","command":"/compact"}`；沒在跑（`not_running`）、忙著（`agent_busy`）、回合在飛（`turn_in_flight`）、找不到 pane（`no_pane`）→ 409（同 `/login` 的 gate）。不等壓縮完成，新的 context 用量由 statusLine 回報（2026-10-04 使用者：context 旁的「壓縮」鈕） |
 
-| POST | `/api/bots/{id}/keep-warm/skip` | `{"skip":true|false}` | 「不用保溫」鈕（context 旁「壓縮」鈕旁邊，SPEC §6.5k）：`skip:true` 讓這顆主力**這一輪閒置**跳過保溫（58 分）與熱壓（110 分），`false` 取消。`200 {"keep_warm_skip":bool}`（回的是請求後的狀態；再按同值是 no-op）。不是主力、或 kind 不是 claude／codex → `400 {"error":"not_primary"}`；bot 不存在 404。狀態存在 DB（daemon 重啟不忘）；之後有真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）daemon 自動清掉並推 `bot_status`。User-only（bot 身份 403 `user_only`） |
+| POST | `/api/bots/{id}/keep-warm/skip` | `{"skip":true|false}` | 「不用保溫」鈕（context 旁「壓縮」鈕旁邊，SPEC §6.5k）：`skip:true` 讓這顆主力（或工作模式開著的專案裡執行中的 claude／codex 顧問）**這一輪閒置**跳過保溫（58 分）與熱壓（110 分），`false` 取消。`200 {"keep_warm_skip":bool}`（回的是請求後的狀態；再按同值是 no-op）。既不是 claude／codex 主力、也不是工作模式中執行中的 claude／codex 顧問 → `400 {"error":"not_primary"}`；bot 不存在 404。狀態存在 DB（daemon 重啟不忘）；之後有真的活動（使用者或 bot 新回合，不含保溫／熱壓本身）daemon 自動清掉並推 `bot_status`。User-only（bot 身份 403 `user_only`） |
 
 - `keys` 的鍵名由 herdr 驗證，常用 `enter`、`esc`、`y`、`n`、`up`、`down`、`ctrl+c`。
 - **文字用 `/text` 不用 `/keys`**：`\n` 不是鍵名。`/text` 走 `pane.send_text`（herdr 眼中的貼上，換行保留），`enter`（預設 true）後另送 `enter` 鍵才是送出。

@@ -9,12 +9,20 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
-func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFlight, queued bool, afterSecs int64, now time.Time) (bool, *Plan, error) {
-	if bot.Role == nil || *bot.Role != "advisor" || (kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex") {
-		return false, nil, nil
+func (s *Service) workModeAdvisor(ctx context.Context, bot db.Bot) (bool, error) {
+	if _, hasTTL := cacheclock.TTLSecs(bot.Kind); !hasTTL || bot.Role == nil || *bot.Role != "advisor" ||
+		(kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex") {
+		return false, nil
 	}
 	project, err := db.ProjectByID(ctx, s.db.DB(), bot.ProjectID)
-	if err != nil || project == nil || project.WorkMode == 0 {
+	if err != nil || project == nil {
+		return false, err
+	}
+	return project.WorkMode != 0, nil
+}
+
+func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFlight, queued bool, afterSecs int64, now time.Time) (bool, *Plan, error) {
+	if on, err := s.workModeAdvisor(ctx, bot); err != nil || !on {
 		return false, nil, err
 	}
 	skip, err := s.SkipSince(ctx, bot.ID)
@@ -46,10 +54,7 @@ func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFl
 	if IsWarmCompactEcho(anchorT, compactedAt) || (compactedAt != nil && compactedAt.After(anchorT)) {
 		return true, nil, nil
 	}
-	ttl, hasTTL := cacheclock.TTLSecs(bot.Kind)
-	if !hasTTL {
-		return true, nil, nil
-	}
+	ttl, _ := cacheclock.TTLSecs(bot.Kind)
 	warmAt := anchorT
 	if last != nil && last.KeptWarmAt != nil {
 		if kept, ok := parseTS(*last.KeptWarmAt); ok && kept.After(warmAt) {

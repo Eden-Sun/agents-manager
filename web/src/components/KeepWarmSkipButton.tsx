@@ -9,7 +9,10 @@ import './compactButton.css'
 
 export function KeepWarmSkipButton({ botId, touch = false }: { botId: string; touch?: boolean }) {
   const t = useT()
-  const eligible = useStore((s) => keepWarmSkippable(s.bots.find((b) => b.id === botId)))
+  const eligible = useStore((s) => {
+    const bot = s.bots.find((b) => b.id === botId)
+    return keepWarmSkippable(bot, s.projects.find((p) => p.id === bot?.project_id), s.runs[botId])
+  })
   const run = useStore((s) => s.runs[botId])
   const skipping = run?.keep_warm_skip === true
   const now = useCacheTick(eligible && !skipping && Boolean(run?.keep_warm_replied_at))
@@ -27,7 +30,7 @@ export function KeepWarmSkipButton({ botId, touch = false }: { botId: string; to
       })
     } catch (e) {
       const reason = e instanceof ApiError ? String(e.body.error ?? e.message) : String(e)
-      notify('error', reason === 'not_primary' ? t('只有主力的 claude、codex 能設定不用保溫') : t('沒有切換：{reason}', { reason }))
+      notify('error', reason === 'not_primary' ? t('只有主力，或工作模式中執行中的顧問（claude、codex）能設定不用保溫') : t('沒有切換：{reason}', { reason }))
     } finally {
       setBusy(false)
     }

@@ -1,10 +1,12 @@
 package keepwarm
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 func (e *env) advisor(name, kind string) (db.Bot, db.Run) {
@@ -115,6 +117,54 @@ func TestWorkModeNeverWarmsAColdCacheAndRealActivityRestartsTheClock(t *testing.
 	e.wantNone(bot, run, plus(557))
 	if p := e.wantStep(bot, run, plus(558), StepKeepWarm); p.Anchor != isoAt(plus(500)) || p.Round != 0 {
 		t.Fatal(p)
+	}
+}
+
+func TestSkipRouteAcceptsAnAdvisorOnlyWhileWorkModeKeepsItWarm(t *testing.T) {
+	for _, kind := range []string{"claude", "codex"} {
+		e := newEnv(t)
+		bot, run := e.advisor("a", kind)
+		refused := func() {
+			t.Helper()
+			var lc *ports.LcError
+			if _, err := e.s.SkipRoute(e.ctx, bot.ID, true); !errors.As(err, &lc) || lc.Body["error"] != "not_primary" {
+				t.Fatal(kind, err)
+			}
+		}
+		refused()
+		e.workMode(1)
+		if got, err := e.s.SkipRoute(e.ctx, bot.ID, true); err != nil || !got || !e.skipped(bot) {
+			t.Fatal(kind, got, err)
+		}
+		e.exec("UPDATE runs SET state = 'stopped' WHERE id = ?", run.ID)
+		refused()
+		e.exec("UPDATE runs SET state = 'running' WHERE id = ?", run.ID)
+		e.s.NotePrompt(e.ctx, bot.ID, KeepWarmCrid("a")+":2")
+		if !e.skipped(bot) {
+			t.Fatal("cleared by keep-warm")
+		}
+		e.s.NotePrompt(e.ctx, bot.ID, "web-1")
+		if e.skipped(bot) {
+			t.Fatal("a new prompt must clear it")
+		}
+		e.exec("INSERT INTO keep_warm_skip (bot_id, since) VALUES (?, ?)", bot.ID, isoAt(plus(10)))
+		e.turn(bot, "external", "", "completed", isoAt(plus(20)), isoAt(plus(20)))
+		e.clock.Advance(30 * time.Minute)
+		e.s.Sweep(e.ctx)
+		if e.skipped(bot) {
+			t.Fatal("activity seen by the sweep must clear it")
+		}
+	}
+}
+
+func TestSkipRouteRefusesAnAdvisorKindThatIsNeverWarmed(t *testing.T) {
+	for _, kind := range []string{"muse-claude", "agy", "grok"} {
+		e := newEnv(t)
+		bot, _ := e.advisor("a", kind)
+		e.workMode(1)
+		if _, err := e.s.SkipRoute(e.ctx, bot.ID, true); err == nil {
+			t.Fatal(kind)
+		}
 	}
 }
 

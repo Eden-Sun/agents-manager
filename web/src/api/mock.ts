@@ -4521,7 +4521,9 @@ export class MockTransport implements Transport {
   private setKeepWarmSkip(botId: string, b: Rec) {
     const bot = this.bots.find((x) => x.id === botId)
     if (!bot) throw new ApiError(404, { error: 'not_found', what: 'bot' }, 'not found')
-    if (bot.is_primary !== 1 || !(isClaudeHarness(bot.kind) || bot.kind === 'codex')) {
+    const warmedAdvisor = bot.role === 'advisor' && (bot.kind === 'claude' || bot.kind === 'codex') &&
+      this.projects.find((p) => p.id === bot.project_id)?.work_mode === true && this.activeRun(botId)?.state === 'running'
+    if (!warmedAdvisor && (bot.is_primary !== 1 || !(isClaudeHarness(bot.kind) || bot.kind === 'codex'))) {
       throw new ApiError(400, { error: 'not_primary' }, 'bad request')
     }
     const skip = b.skip === true

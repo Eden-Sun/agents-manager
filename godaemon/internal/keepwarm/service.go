@@ -319,10 +319,21 @@ func (s *Service) SkipRoute(ctx context.Context, botID string, skip bool) (bool,
 	if bot == nil || bot.DeletedAt != nil {
 		return false, &ports.LcError{Kind: ports.LcNotFound, Message: "bot"}
 	}
-	if bot.IsPrimary == 0 || (kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex") {
+	warmedAdvisor, err := s.workModeAdvisor(ctx, *bot)
+	if err != nil {
+		return false, upstream(err)
+	}
+	if warmedAdvisor {
+		run, err := db.ActiveRun(ctx, s.db.DB(), bot.ID)
+		if err != nil {
+			return false, upstream(err)
+		}
+		warmedAdvisor = run != nil && run.State == "running"
+	}
+	if !warmedAdvisor && (bot.IsPrimary == 0 || (kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex")) {
 		return false, &ports.LcError{Kind: ports.LcBadValue, Body: map[string]any{
 			"error":   "not_primary",
-			"message": "keep-warm only applies to a primary claude or codex bot",
+			"message": "keep-warm only applies to a primary claude or codex bot, or a running claude or codex advisor of a project in work mode",
 		}}
 	}
 	changed, err := s.SetSkip(ctx, botID, skip)

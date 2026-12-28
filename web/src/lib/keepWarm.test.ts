@@ -23,6 +23,19 @@ test('「不用保溫」只給主力的 claude、codex', () => {
   assert.equal(keepWarmSkippable(undefined), false)
 })
 
+test('工作模式開著時，執行中的 claude、codex 顧問也有「不用保溫」', () => {
+  const advisor = { primary: false, kind: 'claude', role: 'advisor' } as const
+  const on = { work_mode: true }
+  const running = { state: 'running' } as const
+  assert.equal(keepWarmSkippable(advisor, on, running), true)
+  assert.equal(keepWarmSkippable({ ...advisor, kind: 'codex' }, on, running), true)
+  assert.equal(keepWarmSkippable(advisor, { work_mode: false }, running), false)
+  assert.equal(keepWarmSkippable(advisor, on, { state: 'stopped' }), false)
+  assert.equal(keepWarmSkippable(advisor, on, undefined), false)
+  assert.equal(keepWarmSkippable({ ...advisor, role: 'executor' }, on, running), false)
+  assert.equal(keepWarmSkippable({ ...advisor, kind: 'grok' }, on, running), false)
+})
+
 test('keepWarmReplied 純函式：保溫後 TTL 內有框、過 TTL 沒框、送 prompt 立即沒框', () => {
   const t0 = Date.parse('2026-10-05T10:00:00.000Z')
   const at = (minAgo: number) => new Date(t0 - minAgo * 60_000).toISOString()

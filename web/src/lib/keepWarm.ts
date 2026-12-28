@@ -1,4 +1,4 @@
-import type { Bot, Run } from '../api/types'
+import type { Bot, Project, Run } from '../api/types'
 import { isClaudeHarness } from '../api/types'
 import { cacheState } from './cacheClock'
 
@@ -8,8 +8,14 @@ export function isKeepWarmRequestId(clientRequestId: string | null | undefined):
   return Boolean(clientRequestId) && KEEP_WARM_REQUEST_PREFIXES.some((p) => clientRequestId!.startsWith(p))
 }
 
-export function keepWarmSkippable(bot: Pick<Bot, 'primary' | 'kind'> | undefined): boolean {
-  return Boolean(bot?.primary) && bot != null && (isClaudeHarness(bot.kind) || bot.kind === 'codex')
+export function keepWarmSkippable(
+  bot: Pick<Bot, 'primary' | 'kind' | 'role'> | undefined,
+  project?: Pick<Project, 'work_mode'>,
+  run?: Partial<Pick<Run, 'state'>> | null,
+): boolean {
+  if (!bot) return false
+  if (bot.primary && (isClaudeHarness(bot.kind) || bot.kind === 'codex')) return true
+  return bot.role === 'advisor' && (bot.kind === 'claude' || bot.kind === 'codex') && project?.work_mode === true && run?.state === 'running'
 }
 
 export function keepWarmReplied(
