@@ -8,6 +8,7 @@ export const USE_LABELS: Record<string, string> = {
   upstream_triage: msg('上游新版分診'),
   chat_translate: msg('對話訊息翻譯'),
   changelog_translate: msg('更新框翻譯'),
+  executor_rules: msg('挑人規則轉換'),
 }
 
 export function isUseDirty(draft: ClaudeApiUsePatch, saved: ClaudeApiGroup): boolean {

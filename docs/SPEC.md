@@ -1019,6 +1019,7 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
 - **自動影響分析**：`[changelog_translate] enabled` 與 `auto` 都開、且 API 就緒（四種 CLI 用 release_triage；herdr 用 changelog_review；皆須總開關、用途開關與 key）成立時，upstream update 的 `notify:update` 事件會在翻譯的同一觸發點背景分析 claude／codex／herdr／agy／grok；from 為各主機最舊已裝版本、to 為 target_version（缺省 latest_version）。開框 GET 只讀狀態及 `auto` 資格，前端另以 `POST /api/claude-update/review {auto:true,...}` 補送。關閉自動翻譯或 API 未就緒時保留手動行為。
   claude／codex／agy／grok 的自動與按鈕共用 §18.2c 的分診鎖、SQLite 帳本與 publish；同一 kind＋版本只判斷一次，跨主機、範圍及設定變更不再扣費。已有 bot 派工等待原交件；自動不重試 failed，明確手動可重試。已有判斷的開票重試只跑 publisher。herdr 維持 changelog-review 指紋帳本與 changelog_review 用途。
 - **用途分組（2026-11）**：設定以組為單位（`am_config::CLAUDE_API_GROUPS`，設定頁一組一列）：分析組 `changelog_analysis`＝`changelog_review`＋`release_triage`（預設 `claude-opus-5-6`／`low`／30 次）；翻譯組 `translate`＝`message_translate`＋`changelog_translate`（預設 `claude-haiku-5-5`／`low`／不限（0）、自動翻譯預設開）；`schedule_outcome` 單獨。同組共用開關、模型、effort 與每小時上限（一個值、每個用途各自計數，不互相佔額度）；呼叫端仍用原用途 id，`claude_use_state(id)` 解析到所屬組，帳本與每小時計數仍按用途分。組設定存在 `[claude_api.groups.<組>]`；**沒寫某組時照舊讀 `[claude_api.uses.*]` 與 `[changelog_translate]`**（設定頁顯示時投影：開關＝任一成員開著，其餘取成員順序第一個有寫的），所以舊設定檔不失效；第一次從設定頁存某組就把投影後的整組寫入，之後整組以它為準。翻譯組存檔同步開關／模型／effort 到 `[changelog_translate]`（該段的功能旁路讀它），其 `max_per_hour` 不動。`CLAUDE_API_MODELS` 是 `claude-haiku-5-5`、`claude-sonnet-5-5`、`claude-sonnet-5-6`、`claude-opus-5-5`、`claude-opus-5-6`。
+- **挑人規則用途 `executor_rules`**（自成一組）：§6.5l。
 - **已知用途**（`am_config::CLAUDE_API_USES`，要加用途就加一行；下列預設為分組前，現以組預設為準）：`changelog_review`（影響分析 changelog，預設 `claude-sonnet-5-5`／effort `medium`／30 次每小時）、`release_triage`（上游新版逐條分診，§18.2c，預設 `claude-sonnet-5-5`／`medium`／20 次）、`changelog_translate`（更新框翻譯 §6.9d，預設 `claude-haiku-5-5`／`low`；次數以 `[changelog_translate]` 的 `max_per_hour` 為準，預設不上限，不走這裡的每小時名額）。預設模型：純摘要／翻譯用 Haiku，需要判斷的用 Sonnet，不預設 Opus／Fable；模型欄可填任何 `claude-` 開頭的安全 id，設定頁下拉給最新的 Haiku／Sonnet。**`changelog_translate` 的設定仍存在 `[changelog_translate]`**（舊設定檔照舊有效；設定頁讀寫那一段），不受總開關管；它與 `[claude_api]` 讀同一個 key 檔，只有 `[changelog_translate] key_file` 被明確改成非預設路徑時才用舊路徑。逾時已改用 `[claude_api] timeout_ms`，`[changelog_translate] timeout_ms` 廢棄（見 §6.9d）。
 - **key**：`[claude_api] key_file`（預設 `~/.config/agents-manager/anthropic-api-key`，與翻譯共用）只是路徑；key 由 daemon 寫成 600 的檔（`key_file` 模組，Jev 共用同一套讀寫），不進 `config.toml`、DB、log、帳本，任何 API 都不回 key，只回 `key_present`／`key_error`。檔案對 group／other 可讀就拒用。`[claude_api] admin_key_file`（預設 None，選填）為 Anthropic 組織查詢 cost_report 用的 admin key 檔路徑，金鑰本身不進設定檔。
 - **帳本**：記憶體（daemon 重啟歸零），最近 200 筆＋累計與每個用途的累計：用途、模型、input／output tokens、耗時、成功或錯誤分類、`stop_reason`；**不存 prompt 與回覆**。設定頁顯示累計 tokens 與最近幾筆，讓人看得到這些工作沒走訂閱額度。空狀態須說明重啟清空、CLI 聊天不列入，以及 `disabled`／`no_key`／`budget` 未送出便不記帳；依已儲存設定列出啟用用途與共用 key 未就緒提示，翻譯仍按獨立開關計算，不受總開關影響。啟用不代表立即呼叫或遠端權限已驗證；快取、沒有待處理版本或 changelog 抓取失敗也可能沒有新呼叫，不能將零筆宣稱為一切正常。
@@ -3306,6 +3307,34 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 - **claude 分岔一律帶 `--system-prompt-snapshot off`**（bot 自己的 args 已指定就不加）：claude 預設把系統提示錄在對話裡，接續時照錄的送，`--append-system-prompt-file` 帶的新內容不會生效，分岔出來的 bot 會拿到來源的名字與角色。之後每次啟動也要帶，否則又回到來源那份。代價是分岔後第一個請求要重算 prompt cache；需要 claude 2.1.267 以上。
 
 **角色 policy 與 bot 覆寫（B 期，2026-11）**：保溫與熱壓的門檻不再只有常數。生效順序 bot 覆寫（`bots.runtime_override_json`）> 角色 policy（`projects.role_policy_json`，依 bot 的角色）> 預設（`58` 分保溫、熱壓＝保溫後 58 分且 20 萬 token；`hot_compact_after_min`／`hot_compact_min_pct` 明確設了才改從錨點算／百分比，預設 policy 為空＝行為完全不變，不偷偷幫管理者開保溫）。kind 預設 `context_tokens`＝400000（`am-config::runtime_params::default_context_tokens_for`，只在 bot 覆寫與角色 policy 都沒設時生效，`am-base::runtime_policy::effective_for_bot`）：agy 只在分享 bot 或明確設定時套用：以 `AGY_CLI_AUTO_COMPACT_OVERRIDE=<tokens>`（pane env，夾在 agy 視窗 1048576 內；agy 1.5.24 真機在 40K 確認會自動壓縮，1.6.0 binary 與 changelog 仍認這個變數）讓 agy 自己在上限自動壓縮，不進 `policy_rev`；沒設時不帶，照舊由下面的 40 萬閒置 `/compact` 兜底；**claude 預設 40 萬（#2324）**：非分享 claude 沒設時只補 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`，不改模型、不加 `[1m]`（`runtime_overlay::Apply::ClaudeDefault`），因為 40 萬 > 200k 的既有規則只套用在明確設定上；它會讓既有 claude bot 的 `policy_rev` 變，顯示「待套用（需重啟）」，不會自動重啟。agy 自動壓縮的錨點是 `agy-ctx:{run}:{最近一個完成、非保溫的回合 id}`，同一錨點只送一次，新回合後才可再送。`keep_warm` 讓非主力的 claude 也保溫（管理者預設建議開，顧問關），`keep_warm: false` 可關掉主力的保溫；codex 永不保溫（現有規則不變）。保溫對象＝`keep_warm` 有值就以它為準，否則是主力。換算與合併在 `am-base::runtime_policy`（[`effective`]／[`KeepWarmTuning`]），保溫判斷 `decide_with`；驗證在 daemon `godaemon/internal/runtimepolicy`（依 bot kind 的 context 視窗，保溫分鐘 < TTL）。context 的啟動參數重用 `am-config::runtime_params::launch_params`（claude `CLAUDE_CODE_AUTO_COMPACT_WINDOW`＋超過 200k 用 `[1m]`；codex `-c model_auto_compact_token_limit=N`），context 只來自 bot 覆寫或角色 policy；policy 變了 run 標「待套用（需重啟）」，以 `runs.policy_rev`（v79）比對。codex 注入的指示除名稱段外逐字相同（測試鎖住），prompt cache 前綴才共用得到。
+
+### 6.5l 挑人規則：影子模式（issue #2857）
+
+使用者按帳號與額度池寫下派工偏好；每次派工由程式照固定欄位排序，**模型不參與單次挑選**。目前只做影子模式：實際派給誰完全不變，只另外記下「規則會挑誰」。
+
+設定：`[[executor_rules]]`，以 `(key, pool, model)` 識別。
+- `key`：額度 key（`claude`、`claude:cc1`、`<host>/agy:ag0`）。
+- `pool`：`main`、`claude_gpt`（agy 的 Claude／GPT 池），或 `cold:<model>`（只套在該模型的成員）。`model` 選填，只套在該模型或家族。多條相符時取最具體的一條。
+- `text`、`text_hash`、`edited`：原文、已轉換原文的雜湊、手動改過的欄位名。
+- `fields`：`use`（`first`／`normal`／`sparing`／`never`）、`reserve_pct`、`near_reset {hours, min_left_pct, model}`、`deny_models`、`prefer_model`、`small_tasks_only`、`not_understood`。不合法的規則整條忽略。
+
+轉換（`[claude_api]` 用途 `executor_rules`，§4.3d，預設關，每小時 20 次，預設 `claude-sonnet-5-6`／`low`）：只在原文改變時呼叫一次，原文只進這次呼叫，不進任何 bot 的 prompt。回覆必須是固定欄位的 JSON；模型名稱要出現在該主機、CLI、身份的模型清單（完整 id 或名稱片段如 `opus`、`luna`），不在清單的拿掉並列進 `not_understood`（`near_reset.model` 不認得時整個 `near_reset` 拿掉）。失敗、超過上限或回覆不合法時保留舊欄位、標「未轉換」；派工不等 API。手動改過的欄位重新轉換不覆蓋。
+
+排序（`internal/relay/pickrules`，純函式）。欄位只能刪掉或重排今天就可派的候選，不能新增：
+1. 剔除今天就不可派的（停用、額度封鎖、relay policy 拒絕），再剔除 `never`、被拒模型、剩餘百分比小於等於 `reserve_pct` 的；5 小時視窗用完（`five_hour_exhausted`）或撞到上限且未到期（`limit_hit`）的也剔除，讀數過期照樣適用。
+2. 類別：`first`（或 `near_reset` 生效）→ `normal` → `sparing`。`near_reset` 在距重置不超過 `hours` 且剩餘不少於 `min_left_pct` 時生效；指定 `model` 且同帳號同池有該模型的候選時，只提升那些成員，否則提升整個帳號。
+3. 同類別先閒置、再未啟動、最後忙碌（派給忙碌的只會排隊，分數再高也不越過同類別的閒置者；類別仍優先於閒置）；狀態相同再依「剩餘百分比 ÷ 距重置小時（下限 0.5）」由大到小；算不出的排在後面。
+4. 同分時 `prefer_model` 優先，再依今天的順序（同 `pickBestCmp`）。
+
+規則選到忙碌的、而較低類別有閒置者時，影子記錄同時寫 `rule_bot_id`（照上面的順序）與 `idle_alternative_bot_id`，讓使用者用資料判斷這種情況。難任務的挑法不同時另記 `hard_rule_bot_id`。額度造成的剔除一律用自己的代碼（`five_hour_exhausted`、`limit_hit`，或只有額度這一項不合格時的 `quota_blocked`），不併在 `not_eligible`。
+
+影子記錄在派工回覆之外的 goroutine 進行（上限 5 秒），不拖慢派工。`bot:auto` 列的 `actual` 是真的派到的成員；`peers?for=` 列只知道今天清單第一位，畫面照實這樣寫。
+
+額度讀數取週窗（claude fable 模型與 agy argon 模型取它與專屬週窗中較緊的；沒有週窗才用 5 小時窗）。讀數過期（超過 30 分鐘或標記 stale）、缺少或該窗已過重置點時視為未知：算 `normal`，`reserve_pct` 與 `near_reset` 不作用，`never`、`sparing`、拒絕模型照舊。
+
+v1 不判斷任務難度（resolve 拿不到任務文字），所以 `small_tasks_only` 在影子記錄裡不剔除任何人。
+
+記錄點：`bot:auto:<tier>` 解析成功時，以及 bot 呼叫 `GET /api/projects/{id}/peers?for=<track>` 挑人時（使用者自己查看不記）。只有存在至少一條規則時才記。資料檔是 data dir 的 `executor-picks.jsonl`（0600，保留最新 500 筆）；每筆含時間、目標、實際 bot、規則選擇，以及每個候選的類別、剩餘百分比、距重置小時、分數、狀態與剔除原因。寫入失敗只記 log，不影響派工。
 
 ### 6.5.1 採用使用者的 Herdr `default` session
 

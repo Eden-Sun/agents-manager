@@ -2,6 +2,7 @@ package core
 
 import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kidscache"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
 
@@ -40,6 +41,7 @@ type BotsRuntime struct {
 
 	Policy      relay.Policy
 	Cluster     ClusterSource
+	Picks       pickrules.Shadow
 	Sessions    HostSessions
 	Reconcile   HostReconciler
 	Followups   FollowupViewer

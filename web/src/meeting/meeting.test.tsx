@@ -62,6 +62,8 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  restoreNow?.()
+  restoreNow = null
   await unmountAll()
   setMeetingApiForTest(null)
   setMeetingSettingsApiForTest(null)
@@ -71,6 +73,17 @@ afterEach(async () => {
   setMeetingEntry('')
   resetMeetingStoreForTest()
 })
+
+let restoreNow: (() => void) | null = null
+
+function pinNow(iso: string) {
+  const realNow = Date.now
+  const fixed = Date.parse(iso)
+  Date.now = () => fixed
+  restoreNow = () => {
+    Date.now = realNow
+  }
+}
 
 const READY_PHONE: BotVoiceCall = { ready: true, reason: null }
 
@@ -1219,6 +1232,7 @@ test('join sheet uses compact side-by-side credentials and hides role wish in lo
 })
 
 test('join sheet lists upcoming meetings, chooses with role including guest=false, cancels ticked, folds link form, and handles empty/null', async () => {
+  pinNow('2026-12-25T04:00:00Z')
   seedBot('b1', 'Lead', READY_PHONE)
   const at = (m: number) => new Date(Date.now() + m * 60000).toISOString()
   let list: UpcomingItem[] | null = [
@@ -1317,6 +1331,7 @@ test('join sheet lists upcoming meetings, chooses with role including guest=fals
 })
 
 test('notice card hides later-today meetings behind a toggle with auto count, excludes tomorrow, and respects user time zone', async () => {
+  pinNow('2026-12-25T04:00:00Z')
   const { UpcomingMeetings } = await import('./UpcomingMeetings')
   seedBot('lead', 'Lead', READY_PHONE)
   useStore.setState({ userTimeZone: 'UTC' })
@@ -1408,6 +1423,7 @@ test('every error code and end reason in Go meeting sources has its own message 
 })
 
 test('only the lead sees current upcoming meetings and can approve one without guest access', async () => {
+  pinNow('2026-12-25T04:00:00Z')
   setUpcomingApiForTest(null)
   const { UpcomingMeetings } = await import('./UpcomingMeetings')
   seedBot('lead', 'Lead', READY_PHONE)
@@ -1468,6 +1484,7 @@ test('meeting join button stays enabled when a voice call is active on another h
 })
 
 test('manual join button appears inside expanded today meetings card and opens join sheet, hidden when collapsed later-only', async () => {
+  pinNow('2026-12-25T04:00:00Z')
   const { UpcomingMeetings } = await import('./UpcomingMeetings')
   seedBot('lead', 'Lead', READY_PHONE)
   useStore.setState({ userTimeZone: 'UTC' })

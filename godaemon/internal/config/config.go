@@ -25,23 +25,24 @@ const (
 )
 
 type Config struct {
-	Server        ServerCfg        `toml:"server"`
-	Identities    []IdentityCfg    `toml:"identities,omitempty"`
-	Hosts         []HostCfg        `toml:"hosts,omitempty"`
-	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
-	Judge         JudgeCfg         `toml:"judge"`
-	ClaudeAPI     ClaudeAPICfg     `toml:"claude_api"`
-	MuseAPI       MuseAPICfg       `toml:"muse_api"`
-	OpenAIAPI     OpenAICfg        `toml:"openai_api"`
-	GeminiAPI     GeminiCfg        `toml:"gemini_api"`
-	Agents        AgentsConfig     `toml:"agents"`
-	Codex         CodexCfg         `toml:"codex"`
-	Claude        ClaudeCfg        `toml:"claude"`
-	Turbo         TurboCfg         `toml:"turbo"`
-	Updates       UpdatesCfg       `toml:"updates"`
-	Quota         QuotaCfg         `toml:"quota"`
-	Build         BuildCfg         `toml:"build"`
-	Projects      []ProjectCfg     `toml:"projects,omitempty"`
+	Server        ServerCfg         `toml:"server"`
+	Identities    []IdentityCfg     `toml:"identities,omitempty"`
+	Hosts         []HostCfg         `toml:"hosts,omitempty"`
+	ReleaseTriage ReleaseTriageCfg  `toml:"release_triage"`
+	Judge         JudgeCfg          `toml:"judge"`
+	ClaudeAPI     ClaudeAPICfg      `toml:"claude_api"`
+	MuseAPI       MuseAPICfg        `toml:"muse_api"`
+	OpenAIAPI     OpenAICfg         `toml:"openai_api"`
+	GeminiAPI     GeminiCfg         `toml:"gemini_api"`
+	ExecutorRules []ExecutorRuleCfg `toml:"executor_rules,omitempty"`
+	Agents        AgentsConfig      `toml:"agents"`
+	Codex         CodexCfg          `toml:"codex"`
+	Claude        ClaudeCfg         `toml:"claude"`
+	Turbo         TurboCfg          `toml:"turbo"`
+	Updates       UpdatesCfg        `toml:"updates"`
+	Quota         QuotaCfg          `toml:"quota"`
+	Build         BuildCfg          `toml:"build"`
+	Projects      []ProjectCfg      `toml:"projects,omitempty"`
 
 	Supervisor         SupervisorCfg         `toml:"supervisor"`
 	Panes              PanesCfg              `toml:"panes"`
