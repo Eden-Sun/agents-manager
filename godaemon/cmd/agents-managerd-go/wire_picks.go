@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"time"
 
+	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/pickapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -58,6 +59,14 @@ func (c *core) pickExecutors(ctx context.Context) ([]pickrules.Candidate, error)
 	return out, nil
 }
 
+func (c *core) pickProjectExecutors(ctx context.Context, projectID string) ([]pickrules.Candidate, error) {
+	members, err := c.api.relay.cluster.deps.ProjectExecutors(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	return apicore.PickCandidates(members, nil), nil
+}
+
 func (c *core) pickModels(ctx context.Context, host, kind string, identity *string) ([]string, error) {
 	list, err := sendModels{c}.ModelsList(ctx, host, kind, identity, false)
 	if err != nil {
@@ -76,7 +85,7 @@ func (c *core) pickModels(ctx context.Context, host, kind string, identity *stri
 
 func (c *core) wirePickAPI(cfg *aiConfig, api *claudeapi.API) error {
 	if err := pickapi.Configure(pickapi.Deps{
-		Config: c.hosts.cfg, API: api, Models: c.pickModels, Executors: c.pickExecutors,
+		Config: c.hosts.cfg, API: api, Models: c.pickModels, Executors: c.pickExecutors, ProjectExecutors: c.pickProjectExecutors,
 		Use: func(ctx context.Context) pickapi.UseState {
 			plan, ok := cfg.Use(ctx, pickrules.UseCase)
 			return pickapi.UseState{Enabled: ok && plan.Enabled && plan.MasterEnabled, Model: plan.Model}
