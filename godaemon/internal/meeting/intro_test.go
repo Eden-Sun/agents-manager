@@ -62,30 +62,6 @@ func TestTheGluedIntroductionNeverCallsTheName(t *testing.T) {
 	}
 }
 
-func TestAFollowUpDoesNotOpenAnother(t *testing.T) {
-	s := newScene(t, SpeakCalled)
-	s.user("弱雞")
-	s.sound(1, second)
-	s.quiet(5 * second)
-	s.sound(2, second)
-	s.quiet(600 * time.Millisecond)
-	s.sound(3, second)
-	s.quiet(5 * second)
-	s.sound(4, second)
-	s.quiet(2 * second)
-	s.sound(5, second)
-	s.heard(lengths{1: second, 2: second, 3: second})
-}
-
-func TestOnlyACalledAnswerHasAFollowUp(t *testing.T) {
-	s := newScene(t, SpeakFree)
-	s.sound(1, second)
-	s.v.set(SpeakCalled, s.now)
-	s.quiet(5 * second)
-	s.sound(2, second)
-	s.heard(lengths{1: second})
-}
-
 func TestEachAnswerIsLoggedWithWhy(t *testing.T) {
 	var out bytes.Buffer
 	before := slog.Default()
@@ -97,6 +73,8 @@ func TestEachAnswerIsLoggedWithWhy(t *testing.T) {
 	s.quiet(5 * second)
 	s.sound(2, second)
 	s.quiet(5 * second)
+	s.user("好")
+	s.quiet(2 * second)
 	s.sound(3, second)
 	s.quiet(3 * second)
 	s.v.set(SpeakOff, s.now)

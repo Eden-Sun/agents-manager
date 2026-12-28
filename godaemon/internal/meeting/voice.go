@@ -152,8 +152,7 @@ func (v *voice) begin(now time.Time) {
 		}
 		return
 	}
-	rest := v.state == playing && v.turn == v.turnAt && v.why != whyFree &&
-		(pause < restPause || v.why == whyCalled && pause < restLongest)
+	rest := v.state == playing && v.turn == v.turnAt && pause < restLongest
 	v.flush()
 	v.onset, v.loud, v.noted = now, 0, false
 	v.sure = len(v.held)
