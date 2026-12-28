@@ -71,15 +71,19 @@ test('Meta API 未啟用時不顯示 chip', async () => {
   assert.equal(chipOf(root), null)
 })
 
-test('設定隱藏頂部額度列小卡時，chip（含已自動停止狀態）隱藏但選單內的 row 仍顯示', async () => {
+test('設定隱藏頂部額度列小卡時，chip 與 cell（含已自動停止狀態）隱藏但選單內的 row 仍顯示', async () => {
   const hidden = { ...base, hide_quota_chip: true }
   const hiddenDue = { ...base, auto_stop: true, auto_stop_due: true, hide_quota_chip: true }
   assert.equal(museChipVisible(hidden, 'chip'), false)
+  assert.equal(museChipVisible(hidden, 'cell'), false)
   assert.equal(museChipVisible(hiddenDue, 'chip'), false)
+  assert.equal(museChipVisible(hiddenDue, 'cell'), false)
   assert.equal(museChipVisible(hidden, 'row'), true)
   assert.equal(museChipVisible(hiddenDue, 'row'), true)
   const chipRoot = await mount(<MuseClaudeChip settings={hiddenDue} />)
   assert.equal(chipOf(chipRoot), null)
+  const cellRoot = await mount(<MuseClaudeChip variant="cell" settings={hiddenDue} />)
+  assert.equal(chipOf(cellRoot), null)
   const rowRoot = await mount(<MuseClaudeChip variant="row" settings={hiddenDue} />)
   assert.ok(rowRoot.querySelector('[data-k="muse-claude-row"]'))
 })

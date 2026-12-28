@@ -416,7 +416,7 @@ it('Muse 已自動停止：aria 標示已自動停止，明細列點了開改付
   })
 })
 
-it('設定 hide_quota_chip 時（含已自動停止）：群組只畫其餘三格無空格', async () => {
+it('設定 hide_quota_chip 時（含已自動停止）：群組與明細視窗都沒有 Muse，額度選單仍保留 Muse 列', async () => {
   resetStoreForTest()
   publishMuseApiSettings({ ...museSettings, auto_stop: true, auto_stop_due: true, hide_quota_chip: true })
   await withBalances(claudeAnchored, openaiAnchored, async () => {
@@ -425,6 +425,9 @@ it('設定 hide_quota_chip 時（含已自動停止）：群組只畫其餘三�
     assert.deepEqual(cellKeys(), ['quota-balance', 'openai-balance', 'gemini-balance'])
     assert.equal(group()!.getAttribute('data-count'), '3')
     assert.equal(museCell(), null)
+    await click(group()!)
+    await until(() => document.querySelector('.quota-api-sheet') !== null, 'API 明細視窗開啟')
+    assert.equal(document.querySelector('.quota-api-sheet [data-k="muse-claude-row"]'), null, '明細視窗不顯示 Muse 列')
   }, geminiAnchored)
 })
 
