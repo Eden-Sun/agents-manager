@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 const (
@@ -262,6 +264,7 @@ func (p *Pool) Shutdown(wait time.Duration) {
 	for _, svc := range svcs {
 		wg.Add(1)
 		go func(s *Service) {
+			defer gosafe.Recover("pool shutdown")
 			defer wg.Done()
 			s.Shutdown(wait)
 		}(svc)
