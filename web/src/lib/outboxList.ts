@@ -154,15 +154,6 @@ export function codeUnitCompare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-function decimalCompare(a: string, b: string): number {
-  return a.length !== b.length ? a.length - b.length : codeUnitCompare(a, b)
-}
-
-function newerVersionFirst(a: OutboxFile, b: OutboxFile): number {
-  const bothNs = a.versionNs !== undefined && b.versionNs !== undefined
-  return outboxLanded(b) - outboxLanded(a) || (bothNs ? decimalCompare(b.versionNs ?? '', a.versionNs ?? '') : 0) || b.modified - a.modified
-}
-
 export function orderFiles<T extends OutboxFile>(files: readonly T[]): T[] {
   return [...files].sort((a, b) => outboxLanded(b) - outboxLanded(a) || b.modified - a.modified || codeUnitCompare(a.name, b.name))
 }
@@ -196,10 +187,9 @@ export function mergeOutboxFiles(files: readonly OutboxFile[], selfId: string): 
     }
     for (const copies of combined) {
       copies.sort((a, b) =>
-        newerVersionFirst(a, b) ||
+        outboxLanded(b) - outboxLanded(a) ||
+        b.modified - a.modified ||
         Number(ownerOf(b) === selfId) - Number(ownerOf(a) === selfId) ||
-        (b.remainingSecs ?? Infinity) - (a.remainingSecs ?? Infinity) ||
-        codeUnitCompare(a.name, b.name) ||
         codeUnitCompare(ownerOf(a), ownerOf(b)),
       )
       const primary = copies[0]

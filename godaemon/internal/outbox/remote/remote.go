@@ -138,6 +138,7 @@ case "$enter_status" in
 esac
 ` + gc + `
 if stat -c %Y . >/dev/null 2>&1; then G=1; else G=; fi
+if [ -n "$G" ] && stat -L -c '%.9Y' . >/dev/null 2>&1; then MF=ns; elif [ -n "$G" ]; then MF=gnu; else MF=bsd; fi
 printf 'AM_OUTBOX_OK\n'
 am_list_entry() {
   exec 3<&-
@@ -154,11 +155,11 @@ am_list_entry() {
   done
   ` + admin.FileIdentityHelpers(lsofPath) + `
   if ! am_same; then exec 3<&-; return 0; fi
-  if [ -n "$G" ]; then
-    m=$(stat -L -c '%s %Y %Z %.9Y %.9Z' /dev/fd/3 2>/dev/null) || m=$(stat -L -c '%s %Y %Z' /dev/fd/3) || { exec 3<&-; return 0; }
-  else
-    m=$(stat -L -f '%z %m %c' /dev/fd/3) || { exec 3<&-; return 0; }
-  fi
+  case "$MF" in
+    ns) m=$(stat -L -c '%s %Y %Z %.9Y %.9Z' /dev/fd/3) || { exec 3<&-; return 0; } ;;
+    gnu) m=$(stat -L -c '%s %Y %Z' /dev/fd/3) || { exec 3<&-; return 0; } ;;
+    *) m=$(stat -L -f '%z %m %c' /dev/fd/3) || { exec 3<&-; return 0; } ;;
+  esac
   if ! am_singlelink; then exec 3<&-; return 0; fi
   h=$(head -c 64 <&3 | od -An -tx1 | tr -d ' \n')
   printf '%s\t%s\t%s\n' "$m" "$h" "$N"

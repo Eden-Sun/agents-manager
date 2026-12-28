@@ -110,3 +110,64 @@ test('identity: a same-size overwrite with the same future mtime changes the ver
     outboxFileVersion({ modified: 9_000, landed: 200, size: 10, version: 'ino-11-9000-200' }),
   )
 })
+
+function permutations<T>(items: readonly T[]): T[][] {
+  if (items.length <= 1) return [[...items]]
+  return items.flatMap((item, i) =>
+    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
+  )
+}
+
+const threeCopies = (): OutboxFile[] => [
+  f('report.pdf', { landed: 500, modified: 100, version: 'va', versionNs: '500900000000' }),
+  f('report.pdf', { owner: 'worker-b', landed: 500, modified: 300, version: 'vb', versionNs: '500100000000' }),
+  f('report.pdf', { owner: 'worker-c', landed: 500, modified: 200 }),
+]
+
+test('three copies, mixed precision: all six input orders pick the same primary (newest modified)', () => {
+  const base = threeCopies()
+  const picks = permutations(base).map((order) => {
+    const row = mergeOutboxFiles(order, 'self')[0]
+    return `${row.owner ?? 'self'}|${row.copies.map((c) => c.owner ?? 'self').join(',')}`
+  })
+  assert.equal(new Set(picks).size, 1, picks.join(' / '))
+  assert.equal(picks[0], 'worker-b|worker-b,worker-c,self')
+})
+
+test('any permutation of N copies picks the same primary and copy order (seeded property check)', () => {
+  let seed = 20261228
+  const rand = (n: number) => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff
+    return seed % n
+  }
+  for (let n = 2; n <= 6; n++) {
+    for (let trial = 0; trial < 20; trial++) {
+      const copies = Array.from({ length: n }, (_, i) => {
+        const hasNs = rand(2) === 0
+        return f('same.pdf', {
+          ...(i === 0 ? {} : { owner: `worker-${String.fromCharCode(97 + i)}` }),
+          landed: 500 + rand(2),
+          modified: 100 + rand(3) * 100,
+          remainingSecs: rand(5000),
+          version: `v${i}-${rand(1000)}`,
+          ...(hasNs ? { versionNs: `${500_000_000_000 + rand(1_000_000)}` } : {}),
+        })
+      })
+      const reference = mergeOutboxFiles(copies, 'self')[0]
+      const expected = JSON.stringify(reference.copies.map((c) => [c.owner ?? 'self', c.modified, c.landed]))
+      for (let k = 0; k < 30; k++) {
+        const shuffled = [...copies]
+        for (let i = shuffled.length - 1; i > 0; i--) {
+          const j = rand(i + 1)
+          ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
+        }
+        const row = mergeOutboxFiles(shuffled, 'self')[0]
+        assert.equal(
+          JSON.stringify(row.copies.map((c) => [c.owner ?? 'self', c.modified, c.landed])),
+          expected,
+          `n=${n} trial=${trial}`,
+        )
+      }
+    }
+  }
+})
