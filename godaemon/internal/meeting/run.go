@@ -22,6 +22,7 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 	var workers sync.WaitGroup
 	var call Call
 	recorded := false
+	told := false
 	guarded := func(fn func()) {
 		defer func() {
 			if recover() != nil || r.ctx.Err() == nil {
@@ -32,7 +33,7 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 	}
 	defer func() {
 		workers.Wait()
-		s.finish(r, call, slot, recorded)
+		s.finish(r, call, slot, recorded, told)
 	}()
 	guarded(func() {
 		if s.record(r.ctx, r.view.ID) != nil {
@@ -46,6 +47,11 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 		attempts.Go(func() {
 			defer s.failOnPanic(r)
 			if r.upcoming != "" && !s.waitTurn(r) {
+				return
+			}
+			told = true
+			s.tellStart(r)
+			if r.ctx.Err() != nil {
 				return
 			}
 			got, err := s.cfg.Phone.Dial(r.ctx, slot, r.view.BotID, r.view.Name, r.style)
@@ -112,6 +118,9 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 		j := s.cfg.Joiner
 		stream(func() { s.pipe(r, j, call) })
 		stream(func() { s.speak(r, call, j) })
+		if s.notices != nil {
+			stream(func() { s.hushForNotices(r) })
+		}
 		stream(func() { s.listen(r, call, c) })
 		s.redials(r, call)
 	})
@@ -555,7 +564,7 @@ func (s *Service) tell(r *session, cap Caption) {
 	_ = s.cfg.Emit(r.ctx, "meeting_caption", cap)
 }
 
-func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservation, recorded bool) {
+func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservation, recorded, told bool) {
 	ctx := context.Background()
 	id := r.view.ID
 	unclean := false
@@ -598,6 +607,9 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 		r.view.State = Failed
 	}
 	s.publish(r)
+	if told && s.notices != nil {
+		s.notices.end(id, r.view.BotID)
+	}
 	time.AfterFunc(captionsKept, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()

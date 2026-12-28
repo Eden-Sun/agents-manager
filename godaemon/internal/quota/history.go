@@ -53,12 +53,19 @@ type historyCache interface {
 	HistorySamples(ctx context.Context, keys []string, since, until time.Time) ([]HistorySample, error)
 }
 
+var defaultAccountKinds = map[string]string{"cc0": "claude", "co0": "codex", "gk0": "grok", "ag0": "agy"}
+
 func historyKeyMatches(key, identity string) bool {
 	if key == identity || strings.HasSuffix(key, "/"+identity) {
 		return true
 	}
-	base := "claude:" + identity
-	return key == base || strings.HasSuffix(key, "/"+base)
+	base := key[strings.LastIndexByte(key, '/')+1:]
+	_, id, named := strings.Cut(base, ":")
+	if named {
+		return id == identity
+	}
+	kind, isDefault := defaultAccountKinds[identity]
+	return isDefault && base == kind
 }
 
 func poolValue(pool string, s HistorySample) float64 {
@@ -130,7 +137,7 @@ func (s *Store) History(ctx context.Context, identity string, since, until time.
 }
 
 func (c SQLCache) HistoryKeys(ctx context.Context) ([]string, error) {
-	rows, err := c.DB.QueryContext(ctx, "SELECT DISTINCT key FROM quota_samples ORDER BY key")
+	rows, err := c.DB.QueryContext(ctx, "SELECT DISTINCT key FROM quota_samples WHERE pool NOT LIKE ? ORDER BY key", coldPoolPrefix+"%")
 	if err != nil {
 		return nil, err
 	}
@@ -151,14 +158,14 @@ func (c SQLCache) HistorySamples(ctx context.Context, keys []string, since, unti
 		return []HistorySample{}, nil
 	}
 	placeholders := make([]string, len(keys))
-	args := make([]any, 0, len(keys)+2)
+	args := make([]any, 0, len(keys)+3)
 	for i, key := range keys {
 		placeholders[i] = "?"
 		args = append(args, key)
 	}
-	args = append(args, since.UTC().Format(sampleLayout), until.UTC().Format(sampleLayout))
+	args = append(args, since.UTC().Format(sampleLayout), until.UTC().Format(sampleLayout), coldPoolPrefix+"%")
 	rows, err := c.DB.QueryContext(ctx, `SELECT key, pool, plan, five_used, five_resets_at, week_used, week_resets_at, at
-		FROM quota_samples WHERE key IN (`+strings.Join(placeholders, ", ")+`) AND at >= ? AND at < ? ORDER BY key, pool, at`, args...)
+		FROM quota_samples WHERE key IN (`+strings.Join(placeholders, ", ")+`) AND at >= ? AND at < ? AND pool NOT LIKE ? ORDER BY key, pool, at`, args...)
 	if err != nil {
 		return nil, err
 	}

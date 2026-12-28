@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { pollGateOpen, usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { balanceView, fetchClaudeApiBalance, type ClaudeApiBalance } from '../api/claudeApiBalance'
 import { balanceTooltipLines } from './balanceTooltip'
 import { useT } from '../lib/i18n'
@@ -8,18 +9,23 @@ import { useUserTimeZone } from '../lib/userTime'
 export function ApiBalanceInline() {
   const t = useT()
   const [balance, setBalance] = useState<ClaudeApiBalance | null>(null)
+  const aliveRef = useRef(true)
   useEffect(() => {
-    let alive = true
-    const load = () => {
-      fetchClaudeApiBalance().then((b) => { if (alive) setBalance(b) }).catch(() => {})
-    }
-    load()
-    const id = setInterval(load, 60_000)
+    aliveRef.current = true
     return () => {
-      alive = false
-      clearInterval(id)
+      aliveRef.current = false
     }
   }, [])
+  const load = () =>
+    fetchClaudeApiBalance()
+      .then((b) => {
+        if (aliveRef.current) setBalance(b)
+      })
+      .catch(() => {})
+  useEffect(() => {
+    if (pollGateOpen(true)) void load()
+  }, [])
+  usePollWhileVisible(load, 60_000, { onlineOnly: true, inFlightGuard: true })
   const tz = useUserTimeZone()
   const bal = balanceView(balance, new Date(), tz)
   if (bal.usd === undefined && !bal.loggedOut) return null

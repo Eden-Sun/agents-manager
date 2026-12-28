@@ -164,6 +164,7 @@ var botRoutePolicies = []routePolicy{
 	{"POST", "/api/turns/{id}/send-now", policyUserOnly},
 	{"POST", "/api/projects", policyUserOrAgm},
 	{"PATCH", "/api/projects/{id}", policyUserOrAgm},
+	{"PUT", "/api/projects/{id}/work-mode", policyAnyBot},
 	{"DELETE", "/api/projects/{id}", policyUserOrAgm},
 	{"POST", "/api/projects/{id}/bots", policyUserOrAgm},
 	{"POST", "/api/projects/{id}/github/refresh", policyUserOrAgm},

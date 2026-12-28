@@ -1,6 +1,7 @@
 package contract
 
 var goOnlyRoutes = map[string]bool{
+	"PUT /api/projects/{id}/work-mode":              true,
 	"GET /api/executor-rules":                       true,
 	"PUT /api/executor-rules":                       true,
 	"DELETE /api/executor-rules":                    true,

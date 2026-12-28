@@ -7,7 +7,6 @@ import {
   isMeetingLive,
   normalizeCaption,
   normalizeMeeting,
-  type JoinMeetingInput,
   type Meeting,
   type MeetingCaption,
   type MeetingSpeakMode,
@@ -16,11 +15,6 @@ import {
 export interface MeetingStoreError {
   code: string
   message: string
-}
-
-export interface MeetingRetryDraft {
-  botId: string
-  link: string
 }
 
 export interface MeetingStoreState {
@@ -34,10 +28,8 @@ export interface MeetingStoreState {
   inJoinForm: boolean
   setupBotId: string | null
   setupBotName: string | null
-  retryDraft: MeetingRetryDraft | null
   pendingGate: { listen?: boolean; speak?: MeetingSpeakMode } | null
   busy: boolean
-  localError: MeetingStoreError | null
   statusError: MeetingStoreError | null
 }
 
@@ -52,10 +44,8 @@ const INITIAL: MeetingStoreState = {
   inJoinForm: false,
   setupBotId: null,
   setupBotName: null,
-  retryDraft: null,
   pendingGate: null,
   busy: false,
-  localError: null,
   statusError: null,
 }
 
@@ -132,7 +122,6 @@ function applyServerMeeting(next: Meeting | null): void {
       sameId && isMeetingLive(s.meeting?.state) && (next.state === 'ended' || next.state === 'failed')
         ? true
         : s.sheetOpen
-    const clearRetryDraft = (next.state === 'in_meeting' && next.ready) || next.state === 'ended'
     return {
       meeting: next,
       captions: sameId ? s.captions : [],
@@ -141,10 +130,8 @@ function applyServerMeeting(next: Meeting | null): void {
       hasMet: nextHasMet,
       returnedNotice: nextReturnedNotice,
       pendingGate,
-      retryDraft: clearRetryDraft ? null : s.retryDraft,
       sheetOpen: openOnEnd,
       inJoinForm: stayInJoinForm,
-      localError: next.state === 'failed' && !stayInJoinForm ? null : s.localError,
       statusError: sameId && next.state === 'in_meeting' ? s.statusError : null,
     }
   })
@@ -198,14 +185,12 @@ export function openMeetingSetup(botId: string, botName: string): void {
     useMeetingStore.setState({ sheetOpen: true, inJoinForm: false, setupBotId: botId, setupBotName: botName })
     return
   }
-  const preservedDraft = cur.retryDraft?.botId === botId ? cur.retryDraft : null
   useMeetingStore.setState({
     ...INITIAL,
     sheetOpen: true,
     inJoinForm: true,
     setupBotId: botId,
     setupBotName: botName,
-    retryDraft: preservedDraft,
   })
 }
 
@@ -231,24 +216,6 @@ export function prepareMeetingBrowser(botId: string, open: boolean): void {
   preparing = open ? preparing.then(() => (turn === prepareTurn ? send() : undefined)) : Promise.all([preparing, send()])
 }
 
-export async function joinMeetingAction(botId: string, input: JoinMeetingInput): Promise<boolean> {
-  const retryDraft: MeetingRetryDraft = {
-    botId,
-    link: input.link,
-  }
-  useMeetingStore.setState({ busy: true, localError: null, statusError: null, retryDraft })
-  try {
-    const m = await getMeetingApi().join(botId, input)
-    useMeetingStore.setState({ inJoinForm: false })
-    if (m && useMeetingStore.getState().meeting?.id !== m.id) applyServerMeeting(m)
-    useMeetingStore.setState({ busy: false, sheetOpen: true, inJoinForm: false })
-    return true
-  } catch (e) {
-    useMeetingStore.setState({ busy: false, localError: errorOf(e, '') })
-    return false
-  }
-}
-
 function canToggleGates(m: Meeting | null): m is Meeting {
   return Boolean(m && m.state === 'in_meeting' && m.ready)
 }
@@ -259,7 +226,7 @@ export async function setMeetingGates(nextListen: boolean, nextSpeak: MeetingSpe
   const cur = useMeetingStore.getState()
   const m = cur.meeting
   if (!canToggleGates(m)) return
-  useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, localError: null, statusError: null })
+  useMeetingStore.setState({ pendingGate: { listen: nextListen, speak: nextSpeak }, statusError: null })
   try {
     const updated = await getMeetingApi().setGates(nextListen, nextSpeak, m)
     if (updated) applyServerMeeting(updated)

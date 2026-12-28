@@ -21,6 +21,14 @@
   color: var(--text-dim);
 }
 
+.confirm-body p {
+  margin: 0;
+}
+
+.confirm-body p + p {
+  margin-top: 6px;
+}
+
 .confirm-body strong {
   color: var(--text);
   font-weight: 650;
@@ -94,6 +102,11 @@
 }
 
 @media (width <= 640px) {
+  .confirm-actions .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
   .confirm-dialog {
     max-height: calc(100vh - 24px);
     max-height: calc(100dvh - 24px);

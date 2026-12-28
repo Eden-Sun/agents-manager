@@ -16,8 +16,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/groklive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/livesweep"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
+	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 )
 
@@ -158,6 +160,9 @@ func (c *core) observeRunScreen(ctx context.Context, run db.Run, kind, screen st
 	switch kinds.Harness(kind) {
 	case "claude":
 		c.api.suggest.observer.ObserveSweep(ctx, run, screen, sweepStyled{c, run}, *run.PaneID)
+		if kind == "claude" {
+			c.refreshClaudeColdCost(ctx, run)
+		}
 	case "codex":
 		c.syncCodexRuntime(ctx, run, *run.PaneID, screen)
 		c.refreshCodexCache(ctx, run, *run.PaneID)
@@ -261,6 +266,42 @@ func (c *core) refreshColdCost(ctx context.Context, codex *rq.CodexDeps, fence p
 	}
 	if err := c.rt.EventSink.BotStatusChanged(ctx, ports.BotID(run.BotID)); err != nil {
 		slog.Warn("codex cold cache cost: could not send bot_status", "bot", run.BotID, "error", err)
+	}
+}
+
+func (c *core) refreshClaudeColdCost(ctx context.Context, run db.Run) {
+	store, ids := c.run.quotaStore, c.run.peers.quotaIDs
+	if store == nil || ids == nil || run.StatusJSON == nil {
+		return
+	}
+	var bot *db.Bot
+	err := c.store.Read(func(q db.CoreConn) (err error) {
+		bot, err = db.Fetch[db.Bot](ctx, q, run.BotID)
+		return err
+	})
+	if err != nil || bot == nil || bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
+		return
+	}
+	host, err := c.botHost(ctx, run.BotID)
+	if err != nil {
+		return
+	}
+	key := qm.QuotaKey(host, qm.QuotaBaseForHost(ids, host, "claude", rq.IdentityForRun(*bot, &run)))
+	cache := c.lcTurn.ledger.PromptCache()
+	for _, call := range cache.TakeColdCalls(run.ID) {
+		store.AddColdSample(key, qm.ColdSample(call))
+	}
+	model, recache := promptcache.ColdSubject(*run.StatusJSON)
+	var rate *promptcache.ColdRate
+	if learned, ok := store.ColdRate(key, model); ok {
+		converted := promptcache.ColdRate(learned)
+		rate = &converted
+	}
+	if !cache.SetStatuslineColdRate(run.ID, rate, recache) {
+		return
+	}
+	if err := c.rt.EventSink.BotStatusChanged(ctx, ports.BotID(run.BotID)); err != nil {
+		slog.Warn("claude cold cache cost: could not send bot_status", "bot", run.BotID, "error", err)
 	}
 }
 

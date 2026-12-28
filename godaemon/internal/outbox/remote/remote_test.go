@@ -21,14 +21,17 @@ func TestParseListNeedsBothMarkersAndSortsNewestFirst(t *testing.T) {
 	if _, ok := ParseList("AM_OUTBOX_OK\n", 0); ok {
 		t.Fatal("missing DONE accepted")
 	}
-	out := "AM_OUTBOX_OK\n3 100 100\t68690a\ta.txt\n5 200 50\t68690a\tb.txt\n1 1 1\t\t.hidden\nAM_OUTBOX_DONE\n"
+	out := "AM_OUTBOX_OK\n3 100 100\t68690a\ta.txt\n5 200 50\t68690a\tb.txt\n4 50 300\t68690a\tc.txt\n1 1 1\t\t.hidden\nAM_OUTBOX_DONE\n"
 	files, ok := ParseList(out, 150)
-	if !ok || len(files) != 2 || files[0].Name != "b.txt" || *files[0].ExpiresAt != 3800 || *files[0].RemainingSecs != 3650 {
+	if !ok || len(files) != 3 || files[0].Name != "c.txt" || files[0].Modified != 50 || files[0].Landed != 300 || *files[0].ExpiresAt != 3900 || *files[0].RemainingSecs != 3750 {
+		t.Fatalf("%+v", files)
+	}
+	if files[1].Name != "b.txt" || files[1].Landed != 200 || *files[1].ExpiresAt != 3800 || *files[1].RemainingSecs != 3650 {
 		t.Fatalf("%+v", files)
 	}
 	keep, _ := ParseListKeep(out, 150)
-	if keep[0].ExpiresAt != nil {
-		t.Fatal("keep list has expiry")
+	if keep[0].ExpiresAt != nil || keep[0].Landed != 300 {
+		t.Fatal("keep list expiry/landed mismatch")
 	}
 }
 

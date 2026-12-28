@@ -146,7 +146,7 @@ it('until 已過：百分比與用完標記照舊', async () => {
   const pop = await openPop('.quota-hp.claude')
   const line = popWindowLine(pop, '7d')!
   assert.equal(line.querySelector('.quota-bar-pct')?.textContent?.trim(), '40')
-  assert.equal(line.querySelector('.quota-blocked-note')?.textContent, '用完')
+  assert.equal(line.querySelector('.quota-blocked-note')?.textContent, '0%')
 })
 
 it('沒有 resets_at 時：倒數與重置時刻 tooltip 用 until，單一倒數', async () => {
@@ -208,7 +208,7 @@ it('整帳號撞限（無 bucket）：百分比、用完行與撞限明細行照
   const pop = await openPop('.quota-hp.claude')
   const line = popWindowLine(pop, '7d')!
   assert.equal(line.querySelector('.quota-bar-pct')?.textContent?.trim(), '40', '無 bucket 不歸零')
-  assert.match(line.querySelector('.quota-blocked-note')?.textContent ?? '', /^用完 /, '用完行照舊')
+  assert.match(line.querySelector('.quota-blocked-note')?.textContent ?? '', /^0% ↻/, '0% ↻ 行照舊')
   assert.equal(pop.querySelectorAll('.quota-pop-line.limit-hit').length, 1, '整帳號撞限仍畫明細行')
 })
 
@@ -253,7 +253,7 @@ it('codex 無 bucket 撞限經 normalize 分到五小時窗：列只五小時用
   await until(() => cell.querySelector('.quota-bars-open') !== null, 'codex 格')
   const rows = [...cell.querySelectorAll('.q-row')]
   assert.equal(rows[0].querySelector('.q-win')?.textContent?.trim(), '5h')
-  assert.match(rows[0].querySelector('.q-usedup')?.textContent ?? '', /用完/, '列：五小時用完')
+  assert.match(rows[0].querySelector('.q-usedup')?.textContent ?? '', /^0% ↻/, '列：五小時 0% ↻')
   assert.equal(rows[1].querySelectorAll('.q-usedup').length, 0, '列：七天窗沒有用完字樣')
   assert.equal(rows[1].querySelector('.q-num')?.textContent?.trim(), '84%', '列：七天窗照常 84%')
   const pop = await openPop('.quota-hp.codex')

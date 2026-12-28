@@ -308,6 +308,7 @@ PUT /api/muse-api/settings access=user child=refused group=ai-api bot=user_only
 PUT /api/openai-api/balance-anchor access=user child=refused group=ai-api bot=user_only
 PUT /api/openai-api/settings access=user child=refused group=ai-api bot=user_only
 PUT /api/panes/{id}/alias access=user child=refused group=panes bot=user_only
+PUT /api/projects/{id}/work-mode access=user+bot child=refused group=core bot=any_bot
 PUT /api/push/settings access=user child=refused group=misc-writes bot=user_only
 PUT /api/quota/reset-credit/snooze access=user child=refused group=quota bot=user_only
 PUT /api/settings/auto-update access=user child=refused group=cclass bot=user_only

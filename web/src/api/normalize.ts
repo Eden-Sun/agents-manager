@@ -330,6 +330,7 @@ export function toProject(v: unknown): Project | null {
     created_at: str(v.created_at),
     role_policy: isRec(v.role_policy) ? (v.role_policy as Record<string, RuntimeSettings>) : {},
     specialist_dispatch: typeof pick(v, 'specialist_dispatch') === 'boolean' ? (pick(v, 'specialist_dispatch') as boolean) : undefined,
+    work_mode: typeof pick(v, 'work_mode') === 'boolean' ? (pick(v, 'work_mode') as boolean) : undefined,
     deputy: isRec(v.deputy) && str(v.deputy.bot_id) ? { bot_id: str(v.deputy.bot_id), after_sec: numOrNull(v.deputy.after_sec) } : null,
   }
 }
@@ -578,6 +579,9 @@ export function toPromptCache(v: unknown): PromptCacheInfo | undefined {
     ttl_secs: ttlSecsOf(v.ttl_secs ?? v.ttl),
     recache_tokens_if_cold: num(v.recache_tokens_if_cold),
     cold_five_hour_pct: num(v.cold_five_hour_pct),
+    cold_seven_day_pct: num(v.cold_seven_day_pct),
+    cold_usd: num(v.cold_usd),
+    warm_usd: num(v.warm_usd),
     caching_observed: flag(v.caching_observed),
     source: v.source === 'statusline' || v.source === 'rollout_estimate' ? v.source : null,
     hit_ratio: num(v.hit_ratio),

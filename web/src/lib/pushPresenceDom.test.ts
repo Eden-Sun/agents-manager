@@ -1,6 +1,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { setupDom, teardownDom } from '../testing/domHarness'
+import { installManualClockTimers } from '../testing/manualClockTimers'
 import { installPresenceReporter, isMobilePresence } from './pushNotify'
 import { rawTransport } from '../api'
 
@@ -83,4 +84,140 @@ test('installPresenceReporter：回報帶 mobile、pageshow/focus/visibilitychan
 
   rawTransport.request = origRequest
   window.matchMedia = origMatchMedia
+})
+
+function setVisibility(v: 'visible' | 'hidden') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+test('installPresenceReporter：隱藏時二十分鐘心跳停打，回前景立刻補一發', async () => {
+  const { clock, restore } = installManualClockTimers()
+  const origRequest = rawTransport.request
+  const reports: Array<Record<string, unknown>> = []
+  rawTransport.request = (async (_method: string, path: string, body?: unknown) => {
+    if (path === '/push/presence' && body && typeof body === 'object') {
+      reports.push(body as Record<string, unknown>)
+    }
+    return { ok: true }
+  }) as typeof rawTransport.request
+  try {
+    setVisibility('hidden')
+    const stop = installPresenceReporter(() => 'bot-1', 20)
+    assert.equal(reports.length, 1, '安裝時送一發目前狀態')
+    assert.equal(reports[0].visible, false)
+
+    clock.advance(20_000 * 3)
+    assert.equal(reports.length, 1, '隱藏時心跳不該再送')
+
+    setVisibility('visible')
+    assert.equal(reports.length, 2, '回前景立刻送一發')
+    assert.equal(reports[1].visible, true)
+
+    clock.advance(20_000)
+    assert.equal(reports.length, 3, '前景之後照二十秒心跳')
+
+    setVisibility('hidden')
+    assert.equal(reports.length, 4, '轉隱藏時送一發 visible=false')
+    assert.equal(reports[3].visible, false)
+    clock.advance(20_000 * 3)
+    assert.equal(reports.length, 4, '再次隱藏後心跳停打')
+
+    stop()
+  } finally {
+    setVisibility('visible')
+    rawTransport.request = origRequest
+    restore()
+  }
+})
+
+function setOnline(v: boolean) {
+  Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => v })
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+}
+
+test('installPresenceReporter：離線時心跳與失敗重試都停打，連線回來立刻補一發', async () => {
+  const { clock, restore } = installManualClockTimers()
+  const origRequest = rawTransport.request
+  const reports: Array<Record<string, unknown>> = []
+  let fail = false
+  rawTransport.request = (async (_method: string, path: string, body?: unknown) => {
+    if (path === '/push/presence' && body && typeof body === 'object') {
+      reports.push(body as Record<string, unknown>)
+      if (fail) throw new Error('offline')
+    }
+    return { ok: true }
+  }) as typeof rawTransport.request
+  try {
+    setVisibility('visible')
+    setOnline(true)
+    const stop = installPresenceReporter(() => 'bot-1', 2_000)
+    assert.equal(reports.length, 1)
+
+    setOnline(false)
+    clock.advance(20_000 * 3)
+    assert.equal(reports.length, 1, '離線時二十秒心跳不該再送')
+
+    fail = true
+    window.dispatchEvent(new Event('focus'))
+    assert.equal(reports.length, 2)
+    await flushMicrotasks()
+    clock.advance(2_000 * 3)
+    assert.equal(reports.length, 2, '離線時的失敗不排短重試')
+
+    fail = false
+    setOnline(true)
+    window.dispatchEvent(new Event('online'))
+    assert.equal(reports.length, 3, '連線回來立刻補一發')
+    assert.equal(reports[2].visible, true)
+
+    clock.advance(20_000)
+    assert.equal(reports.length, 4, '連線後照二十秒心跳')
+
+    stop()
+  } finally {
+    setOnline(true)
+    setVisibility('visible')
+    rawTransport.request = origRequest
+    restore()
+  }
+})
+
+test('installPresenceReporter：排好的失敗重試觸發時若已離線，不再送', async () => {
+  const { clock, restore } = installManualClockTimers()
+  const origRequest = rawTransport.request
+  const reports: Array<Record<string, unknown>> = []
+  let fail = false
+  rawTransport.request = (async (_method: string, path: string, body?: unknown) => {
+    if (path === '/push/presence' && body && typeof body === 'object') {
+      reports.push(body as Record<string, unknown>)
+      if (fail) throw new Error('offline')
+    }
+    return { ok: true }
+  }) as typeof rawTransport.request
+  try {
+    setVisibility('visible')
+    setOnline(true)
+    const stop = installPresenceReporter(() => 'bot-1', 2_000)
+    assert.equal(reports.length, 1)
+
+    fail = true
+    window.dispatchEvent(new Event('focus'))
+    assert.equal(reports.length, 2)
+    await flushMicrotasks()
+
+    setOnline(false)
+    await clock.advance(2_000)
+    assert.equal(reports.length, 2, '排好的重試觸發時已離線，不該再送')
+
+    stop()
+  } finally {
+    setOnline(true)
+    setVisibility('visible')
+    rawTransport.request = origRequest
+    restore()
+  }
 })

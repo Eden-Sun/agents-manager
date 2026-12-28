@@ -74,7 +74,7 @@ test('agy 顯示 Gemini 的 5h／7d，忽略舊 Claude/GPT key，popover 保留�
   assert.match(title, /Individual quota reached for Gemini Pro/)
   assert.doesNotMatch(title, /Resets in/, '畫面抄來的倒數會過時，不照抄')
   assert.equal(cell.classList.contains('quota-blocked'), false, '方案 A 不畫紅框')
-  assert.match(cell.querySelector('.q-usedup')?.textContent ?? '', /^用完 /, '被擋的 5h 列改寫「用完」')
+  assert.match(cell.querySelector('.q-usedup')?.textContent ?? '', /^0% ↻/, '被擋的 5h 列改寫 0% ↻')
   const names = [...cell.querySelectorAll('.q-win')].map((n) => n.childNodes[0]?.textContent)
   assert.deepEqual(names, ['5h', '7d'], cell.innerHTML)
   assert.equal(cell.querySelectorAll('.q-row').length, 2, 'G 是 5h／7d 兩列（5h 被擋改寫「用完」不畫條）')
@@ -188,7 +188,7 @@ test('agy C 只有一窗且剩 0：Claude 區塊改寫兩行淡字「用完」',
   await mountAgyWith({ claude_gpt_five_hour: quotaWindow(0, 4), claude_gpt_weekly: null })
   const c = poolSidebar()
   assert.match(c.textContent ?? '', /Claude/)
-  assert.match(c.querySelector('.q-claude-out')?.textContent ?? c.textContent ?? '', /用完/)
+  assert.match(c.querySelector('.q-claude-out')?.textContent ?? c.textContent ?? '', /0%/)
   assert.equal(c.querySelector('.q-num'), null, '不寫數字')
 })
 
@@ -301,7 +301,7 @@ test('agy 5h 很低顯示紅字 3%，7d 用盡改寫「用完」', { timeout: 30
   const rows = cell.querySelectorAll('.q-row')
   assert.equal(rows[0].querySelector('.q-num')?.textContent, '3%')
   assert.ok(rows[0].classList.contains('bad'), '3% 是 bad')
-  assert.match(rows[1].querySelector('.q-usedup')?.textContent ?? '', /^用完 /, '用盡改寫「用完」')
+  assert.match(rows[1].querySelector('.q-usedup')?.textContent ?? '', /^0% ↻/, '用盡改寫 0% ↻')
   assert.equal(rows[1].querySelector('.q-num'), null, '不寫數字')
 })
 
@@ -326,8 +326,8 @@ test('agy 剩 0（趨近零）與被擋的窗都改寫「用完」，不寫 0% �
   })
   const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
   const rows = cell.querySelectorAll('.q-row')
-  assert.match(rows[0].querySelector('.q-usedup')?.textContent ?? '', /^用完 /, '5h 顯示為 0 時改寫「用完」')
-  assert.match(rows[1].querySelector('.q-usedup')?.textContent ?? '', /^用完 /, '被擋的週窗改寫「用完」')
+  assert.match(rows[0].querySelector('.q-usedup')?.textContent ?? '', /^0% ↻/, '5h 顯示為 0 時改寫 0% ↻')
+  assert.match(rows[1].querySelector('.q-usedup')?.textContent ?? '', /^0% ↻/, '被擋的週窗改寫 0% ↻')
   assert.equal(cell.querySelector('.q-num'), null)
 })
 

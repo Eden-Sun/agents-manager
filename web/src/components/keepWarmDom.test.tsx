@@ -38,10 +38,22 @@ async function running(name: string): Promise<{ id: string; requests: FakeReques
   return { id: bot.id, requests }
 }
 
+const smallContext = (id: string) =>
+  act(() =>
+    useStore.setState((s) => {
+      const run = s.runs[id]!
+      return { runs: { ...s.runs, [id]: { ...run, prompt_cache: { ...(run.prompt_cache ?? {}), context_used_tokens: 100_000 } as never, status: null as never } } }
+    }),
+  )
+
 const skipBodies = (requests: FakeRequest[]) => requests.filter((r) => r.method === 'POST' && r.path.endsWith('/keep-warm/skip')).map((r) => r.body)
 
 test('「不用保溫」：主力 claude 顯示目前狀態、按一下開、再按一下取消', async () => {
   const { id, requests } = await running('am-claude')
+  await smallContext(id)
+  const realNotify = useStore.getState().notify
+  const notices: string[] = []
+  useStore.setState({ notify: ((kind: string, ...rest: unknown[]) => (notices.push(kind), (realNotify as (...a: unknown[]) => unknown)(kind, ...rest))) as typeof realNotify })
   await mount(<KeepWarmSkipButton botId={id} />)
   assert.equal(btn()!.textContent, '不用保溫')
   assert.equal(btn()!.getAttribute('aria-pressed'), 'false')
@@ -58,6 +70,8 @@ test('「不用保溫」：主力 claude 顯示目前狀態、按一下開、再
   assert.equal(btn()!.textContent, '不用保溫')
   assert.deepEqual(skipBodies(requests), [{ skip: true }, { skip: false }])
   assert.equal(useStore.getState().runs[id]?.keep_warm_skip, false)
+  useStore.setState({ notify: realNotify })
+  assert.deepEqual(notices, [], '切換成功不跳 toast')
 })
 
 test('「不用保溫」：沒釘成主力就不畫；daemon 對非主力回 400 not_primary', async () => {
@@ -73,6 +87,7 @@ test('「不用保溫」：沒釘成主力就不畫；daemon 對非主力回 400
 for (const [name, touch] of [['am-claude', false], ['am-claude', true], ['am-codex', false]] as const) {
   test(`保溫按鈕（${name}、touch=${touch}）：跟隨 ♨，停止與取消仍切換 skip`, async () => {
     const { id, requests } = await running(name)
+    await smallContext(id)
     await mount(<KeepWarmSkipButton botId={id} touch={touch} />)
     await mount(<UnreadChip />)
     assert.equal(btn()!.textContent, '不用保溫')
@@ -84,6 +99,7 @@ for (const [name, touch] of [['am-claude', false], ['am-claude', true], ['am-cod
     assert.match(btn()!.title, /保溫回覆已到、快取仍熱/)
     assert.equal(btn()!.getAttribute('aria-pressed'), 'false', 'aria-pressed 仍代表停用保溫')
 
+    await smallContext(id)
     await click(btn()!)
     await until(() => btn()?.getAttribute('aria-pressed') === 'true', '停止保溫')
     assert.equal(btn()!.textContent, '不保溫中・取消', '停用文案優先於仍在的保溫回覆')

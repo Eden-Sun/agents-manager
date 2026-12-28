@@ -99,31 +99,10 @@
   font-size: 13px;
 }
 
-.mtg-field input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 9px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-}
-
 .mtg-label {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-dim);
-}
-
-.mtg-join-hint {
-  flex: none;
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--text-dim);
-  text-align: center;
 }
 
 .mtg-inline-error {
@@ -595,12 +574,6 @@
   white-space: nowrap;
 }
 
-.mtg-cred-row {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 .mtg-pick-empty {
   margin: 0;
   font-size: 12.5px;
@@ -694,18 +667,6 @@
   font-size: 12px;
 }
 
-.mtg-link-toggle {
-  align-self: flex-start;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent-ink, var(--accent));
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
 .upcoming-meetings {
   min-width: 0;
   flex: none;
@@ -785,18 +746,14 @@
   border-top: 1px solid var(--border);
 }
 
-.upcoming-manual-row {
+.upcoming-return-row {
   display: flex;
   justify-content: flex-end;
   padding: 2px 0 4px;
   border-top: 1px solid var(--border);
 }
 
-.upcoming-manual-row:empty {
-  display: none;
-}
-
-.upcoming-manual-btn {
+.upcoming-return-btn {
   padding: 2px 6px;
   min-height: 28px;
   border: 0;
@@ -805,14 +762,6 @@
   font: inherit;
   font-size: 12px;
   cursor: pointer;
-}
-
-.upcoming-manual-btn.not-ready {
-  color: var(--warn, #d97706);
-}
-
-.upcoming-manual-btn[aria-disabled='true'] {
-  color: var(--text-dim);
 }
 
 @media (width <= 520px) {
@@ -862,23 +811,8 @@
     display: none;
   }
 
-  .mtg-cred-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
   .mtg-field {
     gap: 3px;
-  }
-
-  .mtg-field input {
-    padding: 6px 8px;
-    font-size: 13px;
-  }
-
-  .mtg-join-hint {
-    display: none;
   }
 
   .mtg-note {

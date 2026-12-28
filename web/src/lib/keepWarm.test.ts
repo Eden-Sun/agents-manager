@@ -7,6 +7,7 @@ import { toMessage, toRun } from '../api/normalize.ts'
 
 test('保溫回合的 client_request_id：新前綴與 DB 舊前綴都認', () => {
   assert.equal(isKeepWarmRequestId('keep-warm:01ABC'), true)
+  assert.equal(isKeepWarmRequestId('keep-warm:2026-12-28T00:00:00.000Z:3'), true)
   assert.equal(isKeepWarmRequestId('keepalive:01ABC'), true)
   assert.equal(isKeepWarmRequestId('web-1'), false)
   assert.equal(isKeepWarmRequestId(null), false)
@@ -20,6 +21,21 @@ test('「不用保溫」只給主力的 claude、codex', () => {
   assert.equal(keepWarmSkippable({ primary: true, kind: 'grok' }), false)
   assert.equal(keepWarmSkippable({ primary: false, kind: 'claude' }), false)
   assert.equal(keepWarmSkippable(undefined), false)
+})
+
+test('工作模式開著時，執行中的 claude、codex 顧問也有「不用保溫」', () => {
+  const advisor = { primary: false, kind: 'claude', role: 'advisor' } as const
+  const on = { work_mode: true }
+  const running = { state: 'running' } as const
+  assert.equal(keepWarmSkippable(advisor, on, running), true)
+  assert.equal(keepWarmSkippable({ ...advisor, kind: 'codex' }, on, running), true)
+  assert.equal(keepWarmSkippable(advisor, { work_mode: false }, running), false)
+  assert.equal(keepWarmSkippable(advisor, on, { state: 'stopped' }), false)
+  assert.equal(keepWarmSkippable(advisor, on, undefined), false)
+  assert.equal(keepWarmSkippable({ ...advisor, role: 'executor' }, on, running), false)
+  assert.equal(keepWarmSkippable({ ...advisor, kind: 'grok' }, on, running), false)
+  assert.equal(keepWarmSkippable({ ...advisor, runtime_override: { keep_warm: false } }, on, running), false)
+  assert.equal(keepWarmSkippable(advisor, { ...on, role_policy: { advisor: { keep_warm: false } } }, running), false)
 })
 
 test('keepWarmReplied 純函式：保溫後 TTL 內有框、過 TTL 沒框、送 prompt 立即沒框', () => {

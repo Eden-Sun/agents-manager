@@ -1,6 +1,7 @@
 package kidscache
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -14,11 +15,13 @@ import (
 )
 
 type Kid struct {
-	Name     string
-	Status   string
-	WarmSecs *int64
-	IdleSecs *int64
-	WakePct  *float64
+	Name       string
+	Status     string
+	WarmSecs   *int64
+	IdleSecs   *int64
+	WakePct    *float64
+	WakeWindow string
+	WakeFine   bool
 }
 
 func rank(k Kid) (int, int64) {
@@ -69,7 +72,7 @@ func state(k Kid) string {
 	case k.WarmSecs != nil && *k.WarmSecs > 0:
 		return fmt.Sprintf("cache 熱，還剩約 %d 分", mins(*k.WarmSecs))
 	case k.WarmSecs != nil && k.WakePct != nil && k.IdleSecs != nil:
-		return fmt.Sprintf("cache 冷，叫醒約耗 5h %s（閒置 %d 分）", wholePct(*k.WakePct), *k.IdleSecs/60)
+		return fmt.Sprintf("cache 冷，叫醒約耗 %s %s（閒置 %d 分）", cmp.Or(k.WakeWindow, "5h"), wakeText(k), *k.IdleSecs/60)
 	case k.WarmSecs != nil && k.IdleSecs != nil:
 		return fmt.Sprintf("cache 已冷（閒置 %d 分）", *k.IdleSecs/60)
 	case k.WarmSecs != nil:
@@ -93,7 +96,7 @@ type RunView struct {
 
 type StatuslineReader interface {
 	StatuslineAt(runID string) *string
-	ColdFiveHourPct(runID string) (float64, bool)
+	ColdCost(runID string) (float64, string, bool)
 	ResumedCall(runID string, native, resume *string) (last *time.Time, current bool)
 }
 
@@ -149,6 +152,7 @@ func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID s
 		var view *RunView
 		var line *string
 		var wake *float64
+		var wakeWindow string
 		var resumed *time.Time
 		if r, ok := runs[b.ID]; ok {
 			delete(runs, b.ID)
@@ -158,11 +162,16 @@ func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID s
 			view = &RunView{ID: r.ID, AgentStatus: r.AgentStatus, StatusSince: r.AgentStatusSince}
 			if clock != nil {
 				line = clock.StatuslineAt(r.ID)
+				if b.Kind == "claude" {
+					if pct, window, ok := clock.ColdCost(r.ID); ok {
+						wake, wakeWindow = &pct, window
+					}
+				}
 				if b.Kind == "codex" {
 					at, current := clock.ResumedCall(r.ID, r.NativeSessionID, r.ResumeSessionID)
 					resumed = at
-					if pct, ok := clock.ColdFiveHourPct(r.ID); ok && current {
-						wake = &pct
+					if pct, window, ok := clock.ColdCost(r.ID); ok && current {
+						wake, wakeWindow = &pct, window
 					}
 				}
 			}
@@ -176,8 +185,19 @@ func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID s
 			last, line = nil, &at
 		}
 		kid := NewKid(name, b.Kind, view, last, line, now)
-		kid.WakePct = wake
+		kid.WakePct, kid.WakeWindow, kid.WakeFine = wake, wakeWindow, b.Kind == "claude"
 		kids = append(kids, kid)
 	}
 	return Render(kids), nil
+}
+
+func wakeText(k Kid) string {
+	switch pct := *k.WakePct; {
+	case !k.WakeFine || pct >= 1:
+		return wholePct(pct)
+	case pct < 0.1:
+		return "<0.1%"
+	default:
+		return fmt.Sprintf("%.1f%%", pct)
+	}
 }

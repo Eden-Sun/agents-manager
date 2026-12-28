@@ -41,6 +41,7 @@ var Migrations = []Migration{
 	{Version: 128, Fingerprint: "7fae996fd8ed87a7", Up: migrate128SchedulesDayDone},
 	{Version: threeQueuedVersion, Fingerprint: "973d237fb89c068e", Up: migrateThreeQueuedUserTurns},
 	{Version: 130, Fingerprint: "a42bc553dc8a01cb", Up: migrate130QuotaSamples},
+	{Version: 131, Fingerprint: "37c60c68dac73305", Up: migrate131ProjectsWorkMode},
 }
 
 var ErrTooOld = errors.New("資料庫 schema 比 Go 能升級的最低版本還舊")
