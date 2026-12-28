@@ -2,6 +2,7 @@ package transcriptread
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"unicode"
@@ -52,6 +53,59 @@ func IsCLIEcho(text string) bool {
 		func(p string) bool { return strings.HasPrefix(head, p) })
 }
 
+func ScheduledTask(m map[string]any) (string, bool) {
+	taskID, _ := m["scheduledTaskId"].(string)
+	if v, _ := m["turnOrigin"].(string); v == "scheduled" {
+		return taskID, true
+	}
+	if v, _ := m["wakeupSource"].(string); v != "" {
+		return taskID, true
+	}
+	if ps, _ := m["promptSource"].(string); ps == "system" && taskID != "" {
+		return taskID, true
+	}
+	return "", false
+}
+
+func ScheduledByPromptID(log, promptID string) (string, string, string, bool) {
+	if promptID == "" {
+		return "", "", "", false
+	}
+	for _, line := range strings.Split(log, "\n") {
+		v, ok := entry(line)
+		if !ok || v["type"] != "user" {
+			continue
+		}
+		if id, _ := v["promptId"].(string); id != promptID {
+			continue
+		}
+		taskID, scheduled := ScheduledTask(v)
+		if !scheduled {
+			return "", "", "", false
+		}
+		text, ok := partsText(object(v["message"])["content"])
+		if !ok || strings.TrimSpace(text) == "" {
+			return "", "", "", false
+		}
+		at, _ := v["timestamp"].(string)
+		return taskID, text, at, true
+	}
+	return "", "", "", false
+}
+
+func ScheduledContent(text, taskID, at string) string {
+	body, err := json.Marshal(struct {
+		Type            string `json:"type"`
+		Text            string `json:"text"`
+		ScheduledTaskID string `json:"scheduled_task_id,omitempty"`
+		At              string `json:"at,omitempty"`
+	}{Type: "scheduled", Text: text, ScheduledTaskID: taskID, At: at})
+	if err != nil {
+		return ""
+	}
+	return string(body)
+}
+
 func UserText(line string) (string, bool) {
 	v, ok := entry(line)
 	if !ok || v["type"] != "user" {
@@ -61,6 +115,9 @@ func UserText(line string) (string, bool) {
 		if v[flag] == true {
 			return "", false
 		}
+	}
+	if _, scheduled := ScheduledTask(v); scheduled {
+		return "", false
 	}
 	raw, ok := partsText(object(v["message"])["content"])
 	if !ok || IsCLIEcho(raw) {

@@ -86,7 +86,9 @@ import { SuggestionBar } from './SuggestionBar'
 import { isAuthFailure } from '../lib/authFailure'
 import { parseAskAnswers } from '../lib/askAnswers'
 import { parseCallTalk } from '../lib/callTalk'
+import { parseScheduledNote } from '../lib/scheduledNote'
 import { CallTalkCard } from './CallTalkCard'
+import { ScheduledNoteCard } from './ScheduledNoteCard'
 import { AskAnswersCard } from './AskAnswersCard'
 import { GearIcon, GitIcon } from './Icons'
 import { useShelfSink } from './useShelfSink'
@@ -231,6 +233,8 @@ export const Bubble = memo(function Bubble(props: BubbleProps) {
   const ask = parseAskAnswers(props.msg)
   const talk = parseCallTalk(props.msg)
   if (talk) return <CallTalkCard msg={props.msg} talk={talk} />
+  const scheduled = parseScheduledNote(props.msg)
+  if (scheduled) return <ScheduledNoteCard msg={props.msg} note={scheduled} />
   return ask ? <AskAnswersCard msg={props.msg} ask={ask} /> : <PlainBubble {...props} />
 })
 

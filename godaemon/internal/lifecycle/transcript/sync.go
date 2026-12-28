@@ -313,6 +313,19 @@ func (e Env) syncExchanges(ctx context.Context, bot BotRow, run RunRow, host, si
 				continue
 			}
 		}
+		if ex.Kind == "scheduled" {
+			if first {
+				continue
+			}
+			addedNow, err := e.importScheduled(ctx, bot, ex)
+			if err != nil {
+				return Synced{}, err
+			}
+			if addedNow {
+				imported++
+			}
+			continue
+		}
 		newest := i == lastClosed && !(first && pending != nil)
 		ok, err := e.importExchange(ctx, bot, run, host, sid, ex, key, newest, first)
 		if err != nil {

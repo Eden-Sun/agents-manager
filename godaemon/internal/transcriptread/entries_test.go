@@ -29,6 +29,35 @@ func TestUserTextKeepsOnlyWhatAPersonSent(t *testing.T) {
 	}
 }
 
+func TestScheduledRowsAreNotUserTextAndAreFoundByPromptID(t *testing.T) {
+	full := `{"type":"user","promptId":"p1","turnOrigin":"scheduled","wakeupSource":"schedule_wakeup","scheduledTaskId":"961e3f68","promptSource":"system","isMeta":true,"timestamp":"2026-12-28T01:21:52Z","message":{"role":"user","content":"do the thing"}}`
+	partial := `{"type":"user","promptId":"p2","turnOrigin":"scheduled","message":{"role":"user","content":"later"}}`
+	byTask := `{"type":"user","promptId":"p3","promptSource":"system","scheduledTaskId":"abc","message":{"role":"user","content":"task thing"}}`
+	notification := `{"type":"user","promptId":"p4","promptSource":"system","turnOrigin":"task_notification","message":{"role":"user","content":"bg done"}}`
+	for _, line := range []string{full, partial, byTask} {
+		if _, ok := UserText(line); ok {
+			t.Error("scheduled row counted as user text:", line)
+		}
+	}
+	if _, ok := UserText(notification); !ok {
+		t.Error("task notification row must not be reclassified by the scheduled predicate")
+	}
+	log := full + "\n" + partial + "\n" + byTask + "\n" + notification + "\n"
+	taskID, text, at, ok := ScheduledByPromptID(log, "p1")
+	if !ok || taskID != "961e3f68" || text != "do the thing" || at != "2026-12-28T01:21:52Z" {
+		t.Fatal(taskID, text, at, ok)
+	}
+	if taskID, text, _, ok = ScheduledByPromptID(log, "p3"); !ok || taskID != "abc" || text != "task thing" {
+		t.Fatal(taskID, text, ok)
+	}
+	if _, _, _, ok = ScheduledByPromptID(log, "p4"); ok {
+		t.Fatal("task notification must not resolve as scheduled")
+	}
+	if _, _, _, ok = ScheduledByPromptID(log, "missing"); ok {
+		t.Fatal("unknown prompt id must not resolve")
+	}
+}
+
 func TestTheStarterCarriesTheTimestampOfTheEntryThatGaveItsKind(t *testing.T) {
 	o, ok := StarterOrigin(`{"type":"user","origin":{"kind":"human"},"timestamp":"2026-11-22T01:21:00.000Z","message":{"content":"A"}}
 {"type":"assistant","message":{"content":[]}}

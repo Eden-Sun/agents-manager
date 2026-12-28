@@ -1,6 +1,7 @@
 import type { Dict } from '../../lib/i18n/types'
 
 export default {
+  '定時提醒（這顆 Bot 自己設的）': 'Scheduled reminder (set by this bot itself)',
   '{n} 次請求 · 輸入 {i} · 輸出 {o} · 快取讀 {r} · 快取寫 {w}': '{n} requests · input {i} · output {o} · cache read {r} · cache write {w}',
   '第 {n} 次請求 · ≈ ${x} 目前為止': 'Request #{n} · ≈ ${x} so far',
   '第 {n} 次請求 · 已花 ${x}': 'Request #{n} · spent ${x}',

@@ -86,6 +86,9 @@ func userPromptRaw(m map[string]any) (string, bool) {
 	if ty, _ := m["type"].(string); ty != "user" || flagTrue(m, "isMeta") || flagTrue(m, "isSidechain") || isCLIWrittenRow(m) {
 		return "", false
 	}
+	if _, scheduled := transcriptread.ScheduledTask(m); scheduled {
+		return "", false
+	}
 	msg, _ := m["message"].(map[string]any)
 	raw, ok := partsText(msg["content"])
 	if !ok || IsCLIEcho(raw) {
@@ -113,8 +116,11 @@ func ParseClaudeExchanges(text string) []Exchange {
 	var blocks []string
 	seenRows := map[string]bool{}
 	closeLast := func() {
-		if n := len(out); n > 0 {
-			out[n-1].Closed = true
+		for i := len(out) - 1; i >= 0; i-- {
+			if out[i].Kind == "" {
+				out[i].Closed = true
+				return
+			}
 		}
 	}
 	for _, line := range lines(text) {
@@ -133,6 +139,23 @@ func ParseClaudeExchanges(text string) []Exchange {
 		ty, _ := m["type"].(string)
 		switch ty {
 		case "user":
+			if taskID, scheduled := transcriptread.ScheduledTask(m); scheduled {
+				msg, _ := m["message"].(map[string]any)
+				text := strings.TrimSpace(pastedcontent.Original(strings.TrimSpace(partsTextLossy(msg["content"]))))
+				if text != "" && !IsCLIEcho(text) {
+					ex := Exchange{Prompt: text, Closed: true, Kind: "scheduled", ScheduledTaskID: taskID}
+					if uuid, ok := m["uuid"].(string); ok && uuid != "" {
+						idx := lcaux.Fingerprint(uuid)
+						ex.PromptIndex = &idx
+					}
+					if at, ok := m["timestamp"].(string); ok {
+						ex.At = &at
+					}
+					out = append(out, ex)
+				}
+				gap = true
+				continue
+			}
 			if flagTrue(m, "isMeta") {
 				continue
 			}
@@ -174,10 +197,17 @@ func ParseClaudeExchanges(text string) []Exchange {
 			}
 			out = append(out, ex)
 		case "assistant":
-			if gap || len(out) == 0 {
+			curIdx := -1
+			for i := len(out) - 1; i >= 0; i-- {
+				if out[i].Kind == "" {
+					curIdx = i
+					break
+				}
+			}
+			if gap || curIdx < 0 {
 				continue
 			}
-			cur := &out[len(out)-1]
+			cur := &out[curIdx]
 			msg, ok := m["message"].(map[string]any)
 			if !ok {
 				continue

@@ -122,6 +122,65 @@ func TestCompactSummaryRowIsNotPromptAndDoesNotStealNextReply(t *testing.T) {
 	}
 }
 
+func TestScheduledWakeupRowsBecomeScheduledEntriesNotPrompts(t *testing.T) {
+	scheduled := cjson(map[string]any{
+		"type": "user", "uuid": "w1", "isMeta": true, "promptSource": "system",
+		"wakeupSource": "schedule_wakeup", "scheduledTaskId": "961e3f68", "scheduledFireId": "fire1",
+		"wakeupText": "as_scheduled", "turnOrigin": "scheduled", "queuePriority": "later",
+		"timestamp": "2026-12-28T01:21:52Z",
+		"message":   map[string]any{"role": "user", "content": "check the build and report back"},
+	})
+	partial := cjson(map[string]any{
+		"type": "user", "uuid": "w2", "turnOrigin": "scheduled",
+		"message": map[string]any{"role": "user", "content": "partial wakeup text"},
+	})
+	byTask := cjson(map[string]any{
+		"type": "user", "uuid": "w3", "promptSource": "system", "scheduledTaskId": "abc123",
+		"message": map[string]any{"role": "user", "content": "task wakeup text"},
+	})
+	notification := cjson(map[string]any{
+		"type": "user", "uuid": "n1", "promptSource": "system", "turnOrigin": "task_notification",
+		"message": map[string]any{"role": "user", "content": "<task-notification><task-id>x</task-id></task-notification>"},
+	})
+	ex := ParseClaudeExchanges(cLog(
+		cUser("u1", "第一問"),
+		cAssistant("第一答", "end_turn", false),
+		scheduled,
+		cAssistant("wakeup 的回覆", "end_turn", false),
+		partial,
+		byTask,
+		notification,
+		cUser("u2", "第二問"),
+		cAssistant("第二答", "end_turn", false),
+	))
+	if len(ex) != 5 {
+		t.Fatalf("want 5 entries, got %+v", ex)
+	}
+	if ex[0].Kind != "" || ex[0].Prompt != "第一問" || ex[0].Reply == nil || *ex[0].Reply != "第一答" || !ex[0].Closed {
+		t.Fatalf("human exchange changed: %+v", ex[0])
+	}
+	if ex[1].Kind != "scheduled" || ex[1].Prompt != "check the build and report back" || ex[1].ScheduledTaskID != "961e3f68" || !ex[1].Closed {
+		t.Fatalf("scheduled entry: %+v", ex[1])
+	}
+	if ex[2].Kind != "scheduled" || ex[2].Prompt != "partial wakeup text" || ex[2].ScheduledTaskID != "" {
+		t.Fatalf("partial scheduled entry: %+v", ex[2])
+	}
+	if ex[3].Kind != "scheduled" || ex[3].Prompt != "task wakeup text" || ex[3].ScheduledTaskID != "abc123" {
+		t.Fatalf("by-task scheduled entry: %+v", ex[3])
+	}
+	if ex[4].Kind != "" || ex[4].Prompt != "第二問" || ex[4].Reply == nil || *ex[4].Reply != "第二答" {
+		t.Fatalf("second human exchange: %+v", ex[4])
+	}
+	for _, row := range []string{scheduled, partial, byTask} {
+		if _, ok := IsHumanPromptRow(mustMap(t, row)); ok {
+			t.Fatalf("scheduled row counted as human prompt: %s", row)
+		}
+	}
+	if _, ok := IsHumanPromptRow(mustMap(t, cUser("u9", "一般使用者文字"))); !ok {
+		t.Fatal("normal user row must stay a human prompt")
+	}
+}
+
 func mustMap(t *testing.T, s string) map[string]any {
 	t.Helper()
 	var m map[string]any

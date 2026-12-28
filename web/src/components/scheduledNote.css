@@ -1,0 +1,45 @@
+.msg.scheduled-note {
+  align-self: flex-start;
+  width: min(640px, 100%);
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-sunken, rgb(0 0 0 / 0.03));
+  color: var(--text-dim);
+}
+
+.scheduled-note-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.scheduled-note-title {
+  font-weight: 600;
+}
+
+.scheduled-note-head time {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.scheduled-note-text {
+  margin: 6px 0 2px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}

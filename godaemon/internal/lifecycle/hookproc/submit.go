@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -77,6 +78,11 @@ func (p *Processor) openTerminalSubmit(ctx context.Context, run db.Run, e *event
 	if run.State != "running" || run.AgentStatus != "working" && run.AgentStatus != "idle" ||
 		e.body.Truncated || !blankOrAbsent(e.body.Payload, "agent_id") || !blankOrAbsent(e.body.Payload, "agent_type") {
 		return nil, nil
+	}
+	if note, err := p.scheduledSubmitNote(ctx, e); err != nil {
+		return nil, err
+	} else if note != nil {
+		return &terminalSubmit{message: note}, nil
 	}
 	err = p.write(ctx, func(q db.CoreConn) error {
 		if eventID != nil {
@@ -160,6 +166,37 @@ func (p *Processor) openTerminalSubmit(ctx context.Context, run db.Run, e *event
 		return nil, err
 	}
 	return out, nil
+}
+
+func (p *Processor) scheduledSubmitNote(ctx context.Context, e *event) (*db.Message, error) {
+	promptID := nonEmpty(e.body.Payload, "prompt_id")
+	path, _ := str(e.body.Payload, "transcript_path")
+	if promptID == nil || path == "" || e.conv == "" {
+		return nil, nil
+	}
+	tail, ok := transcriptread.ReadTail(ctx, p.Files, path, transcriptTail)
+	if !ok {
+		return nil, nil
+	}
+	taskID, text, at, scheduled := transcriptread.ScheduledByPromptID(tail, *promptID)
+	if !scheduled {
+		return nil, nil
+	}
+	content := transcriptread.ScheduledContent(strings.TrimSpace(text), taskID, at)
+	var msg *db.Message
+	err := p.write(ctx, func(q db.CoreConn) error {
+		seen, _, err := scalar[bool](ctx, q, "SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=? AND role='system' AND content=?)", e.conv, content)
+		if err != nil || seen {
+			return err
+		}
+		m, err := messages.InsertTx(ctx, q, messages.NewMessage{ConversationID: e.conv, Role: "system", Content: content, Source: "transcript"})
+		if err != nil {
+			return err
+		}
+		msg = &m
+		return nil
+	})
+	return msg, err
 }
 
 func steeredSupplement(ctx context.Context, q db.CoreConn, run db.Run, prompt string, received *string) (id string, err error) {
