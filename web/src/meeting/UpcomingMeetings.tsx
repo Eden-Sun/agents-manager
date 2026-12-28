@@ -1,39 +1,11 @@
-import { useEffect, useState } from 'react'
-import { MOCK_MODE, rawTransport } from '../api'
 import { useT } from '../lib/i18n'
 import { fmtTime, useUserTimeZone } from '../lib/userTime'
 import { useStore } from '../store/store'
 import { meetingCodeMessage } from './copy'
 import { projectLead, useMeetingEntry } from './entry'
 import type { MeetingRoleId } from './types'
+import { useUpcomingMeetings } from './useUpcomingMeetings'
 import './meeting.css'
-
-interface Item {
-  id: string
-  title: string
-  start: string
-  end: string
-  guest: boolean
-  auto: boolean
-  role?: MeetingRoleId
-  failure?: string
-}
-
-interface Schedule {
-  meetings: Item[] | null
-  valid_until?: string
-}
-
-function demo(): Schedule {
-  const at = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
-  return {
-    meetings: [
-      { id: '0', title: 'Q4 Cross-Team Architecture & Release Readiness Review', start: at(0), end: at(45), guest: true, auto: true, role: 'a', failure: 'call_busy' },
-      { id: '1', title: 'Planning', start: at(10), end: at(45), guest: false, auto: false, role: 'b' },
-      { id: '2', title: 'Design Sync', start: at(20), end: at(45), guest: true, auto: true, role: 'b' },
-    ],
-  }
-}
 
 export function UpcomingMeetings({ botId }: { botId: string }) {
   const project = useMeetingEntry(s => s.project)
@@ -45,58 +17,8 @@ function Card({ botId }: { botId: string }) {
   const t = useT()
   useUserTimeZone()
   const roles = useMeetingEntry(s => s.roles)
-  const path = `/bots/${encodeURIComponent(botId)}/meeting/upcoming`
-  const [schedule, setSchedule] = useState<Schedule>(() => MOCK_MODE ? demo() : { meetings: null })
-  const [now, setNow] = useState(Date.now)
-  const [saving, setSaving] = useState('')
-  const [error, setError] = useState(false)
-  useEffect(() => {
-    let generation = 0
-    const refresh = async () => {
-      if (MOCK_MODE) return
-      const token = ++generation
-      try {
-        const res = await rawTransport.request('GET', path) as Schedule
-        if (token === generation) {
-          setSchedule(res)
-          setNow(Date.now())
-        }
-      } catch {
-        if (token === generation) setSchedule({ meetings: null })
-      }
-    }
-    const changed = (e: Event) => {
-      if ((e as CustomEvent).detail === botId) void refresh()
-    }
-    void refresh()
-    const clock = window.setInterval(() => setNow(Date.now()), 15000)
-    const poll = window.setInterval(refresh, 60000)
-    window.addEventListener('meeting-upcoming', changed)
-    return () => {
-      generation++
-      window.clearInterval(clock)
-      window.clearInterval(poll)
-      window.removeEventListener('meeting-upcoming', changed)
-    }
-  }, [botId, path])
-  const update = async (item: Item, nextAuto: boolean, nextRole: MeetingRoleId) => {
-    setSaving(item.id)
-    setError(false)
-    try {
-      if (MOCK_MODE) {
-        setSchedule({ meetings: schedule.meetings!.map(m => m === item ? { ...m, auto: nextAuto, role: nextRole, failure: undefined } : m) })
-      } else {
-        await rawTransport.request('PUT', path + '/' + encodeURIComponent(item.id), { auto: nextAuto, role: nextRole })
-        window.dispatchEvent(new CustomEvent('meeting-upcoming', { detail: botId }))
-      }
-    } catch {
-      setError(true)
-    } finally {
-      setSaving('')
-    }
-  }
-  if (schedule.valid_until && Date.parse(schedule.valid_until) <= now) return null
-  const rows = schedule.meetings?.filter(m => Date.parse(m.start) <= now + 1800000 && Date.parse(m.end) > now)
+  const { items, now, saving, error, update } = useUpcomingMeetings(botId)
+  const rows = items?.filter(m => Date.parse(m.start) <= now + 1800000)
   if (!rows?.length) return null
   return <div className="upcoming-meetings">
     {rows.slice(0, 3).map(item => {

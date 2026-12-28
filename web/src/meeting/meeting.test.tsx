@@ -8,6 +8,7 @@ import { ApiError } from '../api/types'
 import { resetVoiceCallForTest } from '../store/voiceCall'
 import { setMeetingApiForTest, type MeetingApiClient } from './api'
 import { resetMockMeetingSettingsForTest, setMeetingSettingsApiForTest, type MeetingSettingsChange } from './settingsApi'
+import { resetMockUpcomingForTest, setUpcomingApiForTest, type UpcomingItem } from './useUpcomingMeetings'
 import { projectLead, setMeetingEntry, syncMeetingEntry, useMeetingEntry } from './entry'
 import {
   handleMeetingFrame,
@@ -65,6 +66,8 @@ afterEach(async () => {
   setMeetingApiForTest(null)
   setMeetingSettingsApiForTest(null)
   resetMockMeetingSettingsForTest()
+  setUpcomingApiForTest({ get: async () => ({ meetings: null }), update: async () => {} })
+  resetMockUpcomingForTest()
   setMeetingEntry('')
   resetMeetingStoreForTest()
 })
@@ -88,7 +91,10 @@ function seedBot(id: string, name: string, voiceCall: BotVoiceCall | null) {
     ],
     projects: [{ id: 'p1', label: 'One', host: 'local', path: '/tmp/one' } as never],
   })
-  setMeetingEntry('p1')
+  setMeetingEntry('p1', '弱雞', [
+    { id: 'a', name: '弱雞', style: '請用台灣的說法' },
+    { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+  ])
 }
 
 function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClient {
@@ -1196,6 +1202,79 @@ test('join sheet uses compact side-by-side credentials and hides role wish in lo
   assert.ok(/@media\s*\(height\s*<=\s*500px\)\s*\{[\s\S]*\.mtg-role-style\s*\{\s*display:\s*none;/.test(css), 'low viewport media query must hide .mtg-role-style')
 })
 
+test('join sheet lists upcoming meetings, chooses with role, cancels ticked, blocks guest=false, folds link form, and handles empty/null', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const at = (m: number) => new Date(Date.now() + m * 60000).toISOString()
+  let list: UpcomingItem[] | null = [
+    { id: 'run', title: 'Running Sync', start: at(-5), end: at(40), guest: true, auto: false, role: 'a' },
+    { id: 'noguest', title: 'No Guest', start: at(20), end: at(65), guest: false, auto: false, role: 'a' },
+    { id: 'later', title: 'Later Review', start: at(180), end: at(225), guest: true, auto: false, role: 'a' },
+    { id: 'ticked', title: 'Ticked Design', start: at(240), end: at(285), guest: true, auto: true, role: 'b' },
+  ]
+  const updates: { id: string; auto: boolean; role: string }[] = []
+  const prepares: boolean[] = []
+  setMeetingApiForTest(makeFakeApi({ prepare: async (_id, open) => { prepares.push(open) } }))
+  setUpcomingApiForTest({
+    get: async () => ({ meetings: list ? list.map((x) => ({ ...x })) : null }),
+    update: async (_bot, id, body) => {
+      updates.push({ id, ...body })
+      if (list) list = list.map((x) => (x.id === id ? { ...x, auto: body.auto, role: body.role } : x))
+    },
+  })
+
+  await mount(<><MeetingButton botId="b1" /><MeetingOverlay /></>)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
+  await settle()
+
+  assert.equal(document.querySelector('input[name="meeting-link"]'), null, 'link form starts folded when list has meetings')
+  assert.equal(prepares.length, 0, 'opening sheet with upcoming list does not warm browser')
+  assert.ok(document.querySelector('[data-k="meeting-pick-row-noguest"] button')?.hasAttribute('disabled'))
+  assert.ok(document.querySelector('[data-k="meeting-pick-row-noguest"]')?.textContent?.includes('訪客連結還沒開'))
+
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-role-b"]')!)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-later"] button')!)
+  await settle()
+  assert.equal(prepares.length, 0, 'choosing a later meeting does not warm browser')
+  assert.ok(document.querySelector('[data-k="meeting-submit"]')?.textContent?.includes('自動加入'))
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  await settle()
+  assert.deepEqual(updates[0], { id: 'later', auto: true, role: 'b' })
+  assert.ok(document.querySelector('[data-k="meeting-pick-status-later"]')?.textContent?.includes('若姬'))
+
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-run"] button')!)
+  await settle()
+  assert.deepEqual(prepares, [true], 'choosing a running meeting warms browser')
+  assert.equal(document.querySelector('[data-k="meeting-submit"]')?.textContent, '加入')
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  await settle()
+  assert.deepEqual(updates[1], { id: 'run', auto: true, role: 'b' })
+  assert.ok(document.querySelector('[data-k="meeting-pick-status-run"]')?.textContent?.includes('等它加入，最多約 1 分鐘'))
+
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-cancel-ticked"]')!)
+  await settle()
+  assert.deepEqual(updates[2], { id: 'ticked', auto: false, role: 'b' })
+
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-link-toggle"]')!)
+  await settle()
+  assert.ok(document.querySelector('input[name="meeting-link"]'), 'clicking toggle unfolds link form')
+
+  await unmountAll()
+  list = []
+  await mount(<><MeetingButton botId="b1" /><MeetingOverlay /></>)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-pick-empty"]')?.textContent?.includes('接下來 12 小時沒有會議'))
+  assert.ok(document.querySelector('input[name="meeting-link"]'), 'link form is open when list is empty')
+
+  await unmountAll()
+  list = null
+  await mount(<><MeetingButton botId="b1" /><MeetingOverlay /></>)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-pick-missing"]')?.textContent?.includes('目前讀不到會議清單'))
+  assert.ok(document.querySelector('input[name="meeting-link"]'), 'link form is open when list is null')
+})
+
 test('every error code and end reason in Go meeting sources has its own message and never mentions daemon or herdr', () => {
   const repoRoot = resolve(import.meta.dirname, '../../..')
   const readGo = (rel: string) => readFileSync(resolve(repoRoot, rel), 'utf8')
@@ -1240,6 +1319,7 @@ test('every error code and end reason in Go meeting sources has its own message 
 })
 
 test('only the lead sees current upcoming meetings and can approve one without guest access', async () => {
+  setUpcomingApiForTest(null)
   const { UpcomingMeetings } = await import('./UpcomingMeetings')
   seedBot('lead', 'Lead', READY_PHONE)
   let auto = false

@@ -179,6 +179,9 @@ func (s *Service) replaceUpcoming(bot string, list []appointment) (any, error) {
 		if t.Auto || t.Notified || t.Joined || t.Role == "b" {
 			next[k] = t
 		}
+		if !t.Joined && *v.Guest && v.Start.Sub(now) <= 10*time.Minute {
+			delay = min(delay, 60)
+		}
 		if t.Auto && !t.Joined && v.Start.Sub(now) <= 2*time.Minute {
 			delay = 20
 		}

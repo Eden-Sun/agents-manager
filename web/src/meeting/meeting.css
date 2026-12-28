@@ -601,6 +601,115 @@
   gap: 12px;
 }
 
+.mtg-pick-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.mtg-pick-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.mtg-pick-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+}
+
+.mtg-pick-row + .mtg-pick-row {
+  border-top: 1px solid var(--border);
+}
+
+.mtg-pick-row.selected {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+}
+
+.mtg-pick-row.disabled {
+  opacity: 0.72;
+}
+
+.mtg-pick-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mtg-pick-main:disabled {
+  cursor: default;
+}
+
+.mtg-pick-main time {
+  flex: none;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.mtg-pick-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mtg-pick-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--accent-ink, var(--accent));
+}
+
+.mtg-pick-role-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.mtg-pick-cancel {
+  margin-left: auto;
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.mtg-pick-warn {
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.mtg-link-toggle {
+  align-self: flex-start;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink, var(--accent));
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
 .upcoming-meetings {
   min-width: 0;
   flex: none;
