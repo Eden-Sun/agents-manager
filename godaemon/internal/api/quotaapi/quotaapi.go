@@ -57,6 +57,7 @@ type Redeem struct {
 type Runtime struct {
 	Known      func(ctx context.Context, host string) bool
 	Snapshot   func(ctx context.Context) map[string]any
+	History    func(ctx context.Context, identity string, since, until time.Time) (qm.History, error)
 	Snooze     Snooze
 	Now        func() time.Time
 	Hosts      func(ctx context.Context) []string
@@ -91,6 +92,8 @@ func Reset() { current.Store(nil) }
 
 func init() {
 	deps.RouteGroup("/api/quota", readGroup, deps.UserAndBot, serve(always, getQuota))
+	deps.RouteGroup("/api/quota/history", readGroup, deps.UserAndBot, serve(
+		func(rt *Runtime) bool { return rt.History != nil }, getQuotaHistory))
 	deps.RouteWrite(http.MethodPost, "/api/quota/probe", writeGroup, deps.UserAndBot, serve(
 		func(rt *Runtime) bool { return rt.Probe != nil }, probeQuota))
 	deps.RouteWrite(http.MethodPost, "/api/quota/reset-credit/use", writeGroup, deps.UserOnly, serve(
@@ -185,6 +188,34 @@ func (rt *Runtime) mayRefresh(ctx context.Context) error {
 	case auth.Unauthenticated, auth.Service, auth.Child:
 	}
 	return denied
+}
+
+func getQuotaHistory(rt *Runtime, r *http.Request) (response, error) {
+	q := plainQuery(r)
+	identity := strings.TrimSpace(q["identity"])
+	if identity == "" {
+		return response{}, badValue(map[string]any{"error": "bad_request", "message": "identity is required"})
+	}
+	parse := func(name string, fallback time.Time) (time.Time, error) {
+		raw := strings.TrimSpace(q[name])
+		if raw == "" {
+			return fallback, nil
+		}
+		return time.Parse(time.RFC3339, raw)
+	}
+	until, err := parse("until", rt.Now())
+	if err != nil {
+		return response{}, badValue(map[string]any{"error": "bad_request", "message": "until must be RFC3339"})
+	}
+	since, err := parse("since", until.Add(-24*time.Hour))
+	if err != nil {
+		return response{}, badValue(map[string]any{"error": "bad_request", "message": "since must be RFC3339"})
+	}
+	body, err := rt.History(r.Context(), identity, since, until)
+	if err != nil {
+		return response{}, err
+	}
+	return response{body: body}, nil
 }
 
 func getQuota(rt *Runtime, r *http.Request) (response, error) {
