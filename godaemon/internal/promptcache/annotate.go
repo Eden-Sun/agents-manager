@@ -31,6 +31,11 @@ func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTT
 	case "claude":
 		if raw, ok := run["status_json"].(string); ok {
 			if m := FromStatusline(raw); m != nil {
+				id, _ := run["id"].(string)
+				s.annotateCold(m, id)
+				if cold, warm, ok := s.coldUSD(raw); ok {
+					m["cold_usd"], m["warm_usd"] = cold, warm
+				}
 				pc = m
 			}
 		}
@@ -38,13 +43,22 @@ func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTT
 		if id, ok := run["id"].(string); ok {
 			if u, ok := s.shownUsage(id, textOf(run["native_session_id"]), textOf(run["resume_session_id"])); ok {
 				m := FromCodexUsage(u, codexTTL, now.UnixMilli())
-				m["cold_five_hour_pct"] = nil
-				if pct, ok := s.ColdFiveHourPct(id); ok {
-					m["cold_five_hour_pct"] = pct
-				}
+				s.annotateCold(m, id)
 				pc = m
 			}
 		}
 	}
 	run["prompt_cache"] = pc
+}
+
+func (s *Store) annotateCold(m map[string]any, runID string) {
+	m["cold_five_hour_pct"], m["cold_seven_day_pct"] = nil, nil
+	pct, window, ok := s.ColdCost(runID)
+	switch {
+	case !ok:
+	case window == SevenDayWindow:
+		m["cold_seven_day_pct"] = pct
+	default:
+		m["cold_five_hour_pct"] = pct
+	}
 }

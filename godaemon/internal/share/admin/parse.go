@@ -370,11 +370,7 @@ func ParseOutboxList(out []byte, _ uint64) ([]OutboxEntry, error) {
 	}
 	sort.SliceStable(files, func(i, j int) bool {
 		a, b := files[i], files[j]
-		am, bm := max(a.Modified, a.Changed), max(b.Modified, b.Changed)
-		if am != bm {
-			return am > bm
-		}
-		return a.Name < b.Name
+		return outbox.ListOrderLess(int64(max(a.Modified, a.Changed)), int64(a.Modified), int64(max(b.Modified, b.Changed)), int64(b.Modified), a.Name, b.Name)
 	})
 	if len(files) > outbox.MaxEntries {
 		files = files[:outbox.MaxEntries]

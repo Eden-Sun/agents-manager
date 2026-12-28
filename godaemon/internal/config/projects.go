@@ -25,6 +25,7 @@ type ProjectCfg struct {
 	RolePolicy         map[string]any `toml:"role_policy,omitempty"`
 	Deputy             *DeputyCfg     `toml:"deputy,omitempty"`
 	SpecialistDispatch bool           `toml:"specialist_dispatch,omitdefault=true"`
+	WorkMode           bool           `toml:"work_mode,omitempty"`
 	Host               *string        `toml:"host,omitempty"`
 	Bots               []BotCfg       `toml:"bots"`
 	HandedOffTo        *string        `toml:"handed_off_to,omitempty"`
@@ -279,7 +280,7 @@ func datetimeText(t time.Time) string {
 }
 
 var (
-	ownedProjectKeys = map[string]bool{"id": true, "path": true, "label": true, "mode": true, "role_policy": true, "deputy": true, "specialist_dispatch": true, "host": true, "bots": true, "handed_off_to": true}
+	ownedProjectKeys = map[string]bool{"id": true, "path": true, "label": true, "mode": true, "role_policy": true, "deputy": true, "specialist_dispatch": true, "work_mode": true, "host": true, "bots": true, "handed_off_to": true}
 	ownedDeputyKeys  = map[string]bool{"bot_id": true, "after_sec": true}
 	ownedBotKeys     = map[string]bool{"id": true, "name": true, "kind": true, "role": true, "track": true, "runtime_override": true, "manager_use": true, "model": true, "effort": true, "fast": true, "persona": true, "args": true, "autostart": true, "inject_hooks": true, "auto_approve": true, "identity": true, "env": true, "herdr_session": true, "create_request_id": true, "create_fingerprint": true, "fork_from": true, "web_search": true, "web_fetch": true}
 )

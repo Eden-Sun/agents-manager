@@ -154,3 +154,46 @@ test('立即壓縮: compact failure notifies the refusal', async () => {
     useStore.setState({ notify: realNotify })
   }
 })
+
+test('advisor in work mode >150k warm: opens dialog and skips + compacts', async () => {
+  const requests = mockApi(mock)
+  await useStore.getState().refreshState()
+  const adv = useStore.getState().bots.find((b) => b.name === 'expert-adv')!
+  await mock.request('PUT', `/projects/${adv.project_id}/work-mode`, { work_mode: true })
+  try {
+    if (useStore.getState().runs[adv.id]?.state !== 'running') {
+      await mock.request('POST', `/bots/${adv.id}/start`)
+      await advanceMockTime(3000)
+      await until(async () => {
+        await useStore.getState().refreshState()
+        return useStore.getState().runs[adv.id]?.state === 'running'
+      }, 'expert-adv running')
+    }
+    await mock.request('POST', `/bots/${adv.id}/keep-warm/skip`, { skip: false })
+    mock.setCacheAge(adv.id, 1)
+    await act(() => useStore.getState().refreshState())
+    await act(() =>
+      useStore.setState((s) => {
+        const run = s.runs[adv.id]!
+        const pc = { ...(run.prompt_cache ?? {}), context_used_tokens: 220_000, context_size: 400_000 } as never
+        return { runs: { ...s.runs, [adv.id]: { ...run, prompt_cache: pc, status: null as never } } }
+      }),
+    )
+    requests.length = 0
+    await mount(<KeepWarmSkipButton botId={adv.id} />)
+    await click(btn()!)
+    await until(() => dialog() !== null, 'advisor dialog')
+    const text = dialog()!.textContent ?? ''
+    assert.match(text, /expert-adv/)
+    assert.match(text, /220k/)
+    await click(dlgBtn('立即壓縮'))
+    await until(() => calls(requests, '/compact').length === 1, 'advisor compact sent')
+    await until(() => dialog() === null, 'advisor dialog closed')
+    assert.deepEqual(calls(requests, '/keep-warm/skip').map((r) => r.body), [{ skip: true }])
+    assert.equal(useStore.getState().runs[adv.id]?.keep_warm_skip, true)
+  } finally {
+    await mock.request('POST', `/bots/${adv.id}/keep-warm/skip`, { skip: false }).catch(() => {})
+    await mock.request('PUT', `/projects/${adv.project_id}/work-mode`, { work_mode: false })
+    await useStore.getState().refreshState()
+  }
+})

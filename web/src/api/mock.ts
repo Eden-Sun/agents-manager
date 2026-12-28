@@ -293,6 +293,7 @@ interface MockProject {
   handed_off_to?: string | null
   deputy?: { bot_id: string; after_sec: number } | null
   specialist_dispatch?: boolean
+  work_mode?: boolean
   created_at: string
 }
 
@@ -1566,6 +1567,7 @@ export class MockTransport implements Transport {
     if (method === 'POST' && rawPath === '/projects') return this.addProject(b)
     if (method === 'DELETE' && seg[0] === 'projects' && seg.length === 2) return this.deleteProject(seg[1])
     if (method === 'PATCH' && seg[0] === 'projects' && seg.length === 2) return this.patchProject(seg[1], b)
+    if (method === 'PUT' && seg[0] === 'projects' && seg[2] === 'work-mode') return this.setWorkMode(seg[1], b)
     if (method === 'POST' && seg[0] === 'projects' && seg[2] === 'bots') return this.addBot(seg[1], b)
     if (method === 'GET' && seg[0] === 'projects' && seg[2] === 'submodules') return { project_id: seg[1], submodules: [] }
     if (method === 'GET' && seg[0] === 'projects' && seg[2] === 'issues') return this.issues(seg[1], seg[3], q)
@@ -2381,6 +2383,7 @@ export class MockTransport implements Transport {
         ...(this.outboxAdded.get(botId) ?? []).map((entry) => ({
           ...file(entry.name, 141, Math.max(0, now - entry.modified)),
           modified: entry.modified,
+          landed: entry.modified,
         })),
         file('sales-report.html', 1_024, 90),
         file('demo-clip.mp4', 3_522, 100),
@@ -2945,6 +2948,7 @@ export class MockTransport implements Transport {
         role_policy: p.role_policy ?? {},
         deputy: p.deputy ?? null,
         specialist_dispatch: p.specialist_dispatch ?? true,
+        work_mode: p.work_mode ?? false,
         bots: this.bots
           .filter((b) => b.project_id === p.id)
           .map((b) => {
@@ -3032,6 +3036,13 @@ export class MockTransport implements Transport {
     this.projects.push(p)
     this.emit('project_changed', { project_id: p.id })
     return { project_id: p.id }
+  }
+
+  private setWorkMode(id: string, b: Rec) {
+    const p = this.projects.find((x) => x.id === id)
+    if (p) p.work_mode = b.work_mode === true
+    this.emit('project_changed', { project_id: id })
+    return { project_id: id, work_mode: b.work_mode === true }
   }
 
   private patchProject(id: string, b: Rec) {
@@ -3689,6 +3700,8 @@ export class MockTransport implements Transport {
         const resumed = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem('mock_resume_cache')
         run.resume_cache = resumed ? (JSON.parse(resumed) as Record<string, unknown>) : null
         run.status_line = 'tony… | OP5 | 26% | 5h 85% | 7d 27% | $18.67'
+        const cl = mockSessionOverride('mock_claude_cold')
+        run.prompt_cache = cl ? { source: 'statusline', warm: false, expires_at: Math.round(Date.now() / 1000) - 60, ttl_secs: 3600, recache_tokens_if_cold: cl.used, context_used_tokens: cl.used, context_size: cl.size, context_used_pct: null, cold_seven_day_pct: cl.pct ?? null, cold_usd: (cl.used / 1e6) * 16, warm_usd: (cl.used / 1e6) * 0.2 } : null
         if (this.bot(botId).name === 'am-claude') run.update_notice = 'Update installed · Restart to update'
         if (this.bot(botId).name === 'am-claude') run.prompt_suggestion = L('跑一次完整測試，確認都綠再收尾', 'Run the full test suite and wrap up once it is green')
         if (this.bot(botId).name === 'am-claude-2') {
@@ -4511,7 +4524,10 @@ export class MockTransport implements Transport {
   private setKeepWarmSkip(botId: string, b: Rec) {
     const bot = this.bots.find((x) => x.id === botId)
     if (!bot) throw new ApiError(404, { error: 'not_found', what: 'bot' }, 'not found')
-    if (bot.is_primary !== 1 || !(isClaudeHarness(bot.kind) || bot.kind === 'codex')) {
+    const project = this.projects.find((p) => p.id === bot.project_id)
+    const warmedAdvisor = bot.is_primary !== 1 && bot.role === 'advisor' && (bot.kind === 'claude' || bot.kind === 'codex') &&
+      (bot.runtime_override?.keep_warm ?? project?.role_policy?.advisor?.keep_warm) !== false && project?.work_mode === true && this.activeRun(botId)?.state === 'running'
+    if (!warmedAdvisor && (bot.is_primary !== 1 || !(isClaudeHarness(bot.kind) || bot.kind === 'codex'))) {
       throw new ApiError(400, { error: 'not_primary' }, 'bad request')
     }
     const skip = b.skip === true
@@ -4594,7 +4610,17 @@ export class MockTransport implements Transport {
     const user = { role: 'user', source: 'web' } as const
     this.addMessage({ ...open, ...user, content: english ? 'Check the release build every 2 minutes and tell me when it is done.' : '每 2 分鐘看一次 release 建置，好了跟我說。' })
     this.addMessage({ ...open, role: 'assistant', source: 'hook', content: english ? 'Timer set. First check: 41% done.' : '已排定計時器。第一次檢查：完成 41%。' })
-    this.addMessage({ ...open, ...user, sent_via: 'supplement', content: english ? 'Also watch the test job.' : '順便也看測試那一個。' })
+    const suppPng = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAUAAAAB4CAIAAAAMrLyJAAABeklEQVR4nO3TQQ0AIBDAsBOFOMQiBg98yJImFbDPZu0DRM33AuCZgSHMwBBmYAgzMIQZGMIMDGEGhjADQ5iBIczAEGZgCDMwhBkYwgwMYQaGMANDmIEhzMAQZmAIMzCEGRjCDAxhBoYwA0OYgSHMwBBmYAgzMIQZGMIMDGEGhjADQ5iBIczAEGZgCDMwhBkYwgwMYQaGMANDmIEhzMAQZmAIMzCEGRjCDAxhF4E8vWwOg442AAAAAElFTkSuQmCC'), (c) => c.charCodeAt(0))
+    this.blobs.set('att_supp_demo', new Blob([suppPng], { type: 'image/png' }))
+    this.addMessage({
+      ...open,
+      ...user,
+      sent_via: 'supplement',
+      content: english ? 'Also watch the test job.' : '順便也看測試那一個。',
+      attachments_json: JSON.stringify([
+        { id: 'att_supp_demo', name: 'supplement-shot.png', mime: 'image/png', size: suppPng.length, path: '/Users/me/project/agents-manager/.agents-manager/attachments/att_supp_demo.png' },
+      ]),
+    })
     this.addMessage({ ...open, role: 'assistant', source: 'hook', content: english ? 'OK, watching both now.' : '好，兩個一起看。' })
     if (queued > 0) this.addMessage({ ...turn(`agy_queue_${this.turns.length}`, 'queued'), ...user, content: english ? 'Cancel the timer, I will check it myself.' : '計時器取消，我自己看。' })
     this.forceResync()
@@ -4639,8 +4665,29 @@ export class MockTransport implements Transport {
     const text = String(b.text ?? '')
     if (b.record !== true) return { ok: true, text, enter: b.enter !== false }
     const turn = text.trim() ? this.turns.find((t) => t.run_id === run.id && t.status === 'in_flight') : undefined
+    const attachIds = Array.isArray(b.attachments) ? b.attachments.filter((x): x is string => typeof x === 'string') : []
     const msg = turn
-      ? this.addMessage({ conversation_id: turn.conversation_id, turn_id: turn.id, bot_id: botId, role: 'user', content: text, source: 'web', incomplete: 0, sent_via: 'supplement' })
+      ? this.addMessage({
+          conversation_id: turn.conversation_id,
+          turn_id: turn.id,
+          bot_id: botId,
+          role: 'user',
+          content: text,
+          source: 'web',
+          incomplete: 0,
+          sent_via: 'supplement',
+          attachments_json: attachIds.length
+            ? JSON.stringify(
+                attachIds.map((id) => ({
+                  id,
+                  name: `image-${id.slice(-4)}.png`,
+                  mime: this.blobs.get(id)?.type ?? 'image/png',
+                  size: this.blobs.get(id)?.size ?? 0,
+                  path: `/Users/me/project/agents-manager/.agents-manager/attachments/${id}.png`,
+                })),
+              )
+            : null,
+        })
       : null
     return { message_id: msg?.id ?? null }
   }

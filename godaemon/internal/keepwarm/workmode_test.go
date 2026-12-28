@@ -1,0 +1,234 @@
+package keepwarm
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+)
+
+func (e *env) advisor(name, kind string) (db.Bot, db.Run) {
+	e.t.Helper()
+	bot, run := e.bot(name, kind, "idle")
+	role := "advisor"
+	bot.Role, bot.IsPrimary = &role, 0
+	e.exec("UPDATE bots SET role = 'advisor', is_primary = 0 WHERE id = ?", name)
+	e.turn(bot, "t-"+name, "", "completed", isoAt(epoch), isoAt(epoch))
+	return bot, run
+}
+
+func (e *env) workMode(on int) { e.exec("UPDATE projects SET work_mode = ? WHERE id = 'p'", on) }
+
+func (e *env) kept(bot db.Bot, id string, at time.Time, status string) {
+	e.turn(bot, id, KeepWarmCrid(isoAt(epoch))+":"+id, status, isoAt(at), isoAt(at))
+}
+
+func (e *env) wantRound(bot db.Bot, run db.Run, minute int, round int64) {
+	e.t.Helper()
+	if p := e.wantStep(bot, run, plus(minute), StepKeepWarm); p.Round != round || p.Anchor != isoAt(epoch) {
+		e.t.Fatalf("plan at %d = %+v, want round %d", minute, p, round)
+	}
+}
+
+func TestWorkModeKeepsAnAdvisorWarmEveryFiftyEightMinutesWithoutCompacting(t *testing.T) {
+	for _, kind := range []string{"claude", "codex"} {
+		e := newEnv(t)
+		bot, run := e.advisor("a", kind)
+		run = e.status(run, tokens(500_000))
+		if p := e.plan(bot, run, plus(58)); p != nil && p.Step != StepWait {
+			t.Fatal(kind, p)
+		}
+		e.workMode(1)
+		e.wantNone(bot, run, plus(57))
+		e.wantRound(bot, run, 58, 0)
+		e.kept(bot, "k1", plus(58), "completed")
+		e.wantNone(bot, run, plus(115))
+		e.wantRound(bot, run, 116, 1)
+		e.restart()
+		e.wantRound(bot, run, 116, 1)
+		e.kept(bot, "k2", plus(116), "completed")
+		e.wantNone(bot, run, plus(117))
+		e.wantRound(bot, run, 174, 2)
+		e.workMode(0)
+		if p := e.plan(bot, run, plus(174)); p != nil && p.Step == StepKeepWarm {
+			t.Fatal(kind, "off must stop the next one")
+		}
+	}
+}
+
+func TestEachWorkModeRoundHasItsOwnIdWithTheKeepWarmPrefix(t *testing.T) {
+	e := newEnv(t)
+	bot, _ := e.advisor("a", "claude")
+	e.workMode(1)
+	e.clock.Advance(58 * time.Minute)
+	e.s.Sweep(e.ctx)
+	e.kept(bot, "k1", plus(58), "completed")
+	e.clock.Advance(58 * time.Minute)
+	e.s.Sweep(e.ctx)
+	if len(e.turns.prompts) != 2 || len(e.turns.compacts) != 0 {
+		t.Fatal(e.turns.prompts, e.turns.compacts)
+	}
+	first, second := *e.turns.prompts[0].ClientRequestID, *e.turns.prompts[1].ClientRequestID
+	if first != "keep-warm:"+isoAt(epoch) || second != first+":1" || !db.IsKeepWarmCrid(second) {
+		t.Fatal(first, second)
+	}
+}
+
+func TestWorkModeStopsWhenItShould(t *testing.T) {
+	cases := map[string]func(e *env, bot db.Bot){
+		"skip": func(e *env, bot db.Bot) {
+			e.exec("INSERT INTO keep_warm_skip (bot_id, since) VALUES (?, ?)", bot.ID, isoAt(plus(10)))
+		},
+		"not an advisor": func(e *env, bot db.Bot) { e.exec("UPDATE bots SET role = 'executor' WHERE id = ?", bot.ID) },
+		"quota used up":  func(e *env, _ db.Bot) { e.quota.usedUp = true },
+		"busy":           func(e *env, bot db.Bot) { e.turn(bot, "busy", "", "in_flight", isoAt(plus(57)), "") },
+		"queued":         func(e *env, bot db.Bot) { e.turn(bot, "queued", "", "queued", isoAt(plus(57)), "") },
+		"failed round is not retried as a new id": func(e *env, bot db.Bot) {},
+	}
+	for name, change := range cases {
+		e := newEnv(t)
+		bot, run := e.advisor("a", "claude")
+		e.workMode(1)
+		change(e, bot)
+		if name == "not an advisor" {
+			role := "executor"
+			bot.Role = &role
+		}
+		if name == "failed round is not retried as a new id" {
+			e.kept(bot, "f", plus(58), "failed")
+			e.wantRound(bot, run, 59, 0)
+			continue
+		}
+		if p := e.plan(bot, run, plus(58)); p != nil && p.Step == StepKeepWarm {
+			t.Fatal(name, p)
+		}
+	}
+}
+
+func TestWorkModeNeverWarmsAColdCacheAndRealActivityRestartsTheClock(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.advisor("a", "claude")
+	e.workMode(1)
+	e.wantNone(bot, run, plus(60))
+	e.wantNone(bot, run, plus(500))
+	e.turn(bot, "again", "", "completed", isoAt(plus(500)), isoAt(plus(500)))
+	e.wantNone(bot, run, plus(557))
+	if p := e.wantStep(bot, run, plus(558), StepKeepWarm); p.Anchor != isoAt(plus(500)) || p.Round != 0 {
+		t.Fatal(p)
+	}
+}
+
+func TestSkipRouteAcceptsAnAdvisorOnlyWhileWorkModeKeepsItWarm(t *testing.T) {
+	for _, kind := range []string{"claude", "codex"} {
+		e := newEnv(t)
+		bot, run := e.advisor("a", kind)
+		refused := func() {
+			t.Helper()
+			var lc *ports.LcError
+			if _, err := e.s.SkipRoute(e.ctx, bot.ID, true); !errors.As(err, &lc) || lc.Body["error"] != "not_primary" {
+				t.Fatal(kind, err)
+			}
+		}
+		refused()
+		e.workMode(1)
+		if got, err := e.s.SkipRoute(e.ctx, bot.ID, true); err != nil || !got || !e.skipped(bot) {
+			t.Fatal(kind, got, err)
+		}
+		e.exec("UPDATE runs SET state = 'stopped' WHERE id = ?", run.ID)
+		refused()
+		e.exec("UPDATE runs SET state = 'running' WHERE id = ?", run.ID)
+		e.s.NotePrompt(e.ctx, bot.ID, KeepWarmCrid("a")+":2")
+		if !e.skipped(bot) {
+			t.Fatal("cleared by keep-warm")
+		}
+		e.s.NotePrompt(e.ctx, bot.ID, "web-1")
+		if e.skipped(bot) {
+			t.Fatal("a new prompt must clear it")
+		}
+		e.exec("INSERT INTO keep_warm_skip (bot_id, since) VALUES (?, ?)", bot.ID, isoAt(plus(10)))
+		e.turn(bot, "external", "", "completed", isoAt(plus(20)), isoAt(plus(20)))
+		e.clock.Advance(30 * time.Minute)
+		e.s.Sweep(e.ctx)
+		if e.skipped(bot) {
+			t.Fatal("activity seen by the sweep must clear it")
+		}
+	}
+}
+
+func TestSkipRouteRefusesAnAdvisorKindThatIsNeverWarmed(t *testing.T) {
+	for _, kind := range []string{"muse-claude", "agy", "grok"} {
+		e := newEnv(t)
+		bot, _ := e.advisor("a", kind)
+		e.workMode(1)
+		if _, err := e.s.SkipRoute(e.ctx, bot.ID, true); err == nil {
+			t.Fatal(kind)
+		}
+	}
+}
+
+func TestWorkModeIgnoresAShorterPerBotKeepWarmInterval(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.advisor("a", "claude")
+	e.workMode(1)
+	raw := `{"keep_warm_after_min":5}`
+	bot.RuntimeOverrideJSON = &raw
+	e.exec("UPDATE bots SET runtime_override_json = ? WHERE id = ?", raw, bot.ID)
+	if p := e.plan(bot, run, plus(57)); p != nil && p.Step == StepKeepWarm {
+		t.Fatal(p)
+	}
+	e.wantRound(bot, run, 58, 0)
+}
+
+func TestWorkModeRespectsKeepWarmOffOnTheBotOrTheRole(t *testing.T) {
+	off := map[string]func(e *env, bot *db.Bot){
+		"bot": func(e *env, bot *db.Bot) {
+			raw := `{"keep_warm":false}`
+			bot.RuntimeOverrideJSON = &raw
+			e.exec("UPDATE bots SET runtime_override_json = ? WHERE id = ?", raw, bot.ID)
+		},
+		"role": func(e *env, _ *db.Bot) {
+			e.exec(`UPDATE projects SET role_policy_json = '{"advisor":{"keep_warm":false}}' WHERE id = 'p'`)
+		},
+	}
+	for name, change := range off {
+		e := newEnv(t)
+		bot, run := e.advisor("a", "claude")
+		e.workMode(1)
+		change(e, &bot)
+		if p := e.plan(bot, run, plus(58)); p != nil && p.Step == StepKeepWarm {
+			t.Fatal(name, p)
+		}
+		if _, err := e.s.SkipRoute(e.ctx, bot.ID, true); err == nil {
+			t.Fatal(name, "an advisor that is not kept warm has no skip")
+		}
+	}
+}
+
+func TestAPrimaryAdvisorKeepsThePrimaryRules(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.advisor("a", "claude")
+	e.workMode(1)
+	bot.IsPrimary = 1
+	e.exec("UPDATE bots SET is_primary = 1 WHERE id = ?", bot.ID)
+	e.wantStep(bot, run, plus(58), StepKeepWarm)
+	e.kept(bot, "k1", plus(58), "completed")
+	if p := e.plan(bot, run, plus(116)); p != nil && p.Step == StepKeepWarm {
+		t.Fatal("a primary bot gets one keep-warm per anchor", p)
+	}
+}
+
+func TestWorkModeIsPerProjectAndIgnoresAStoppedAdvisor(t *testing.T) {
+	e := newEnv(t)
+	bot, _ := e.advisor("a", "claude")
+	e.exec("INSERT INTO projects (id, path, label, created_at, work_mode) VALUES ('q','/tmp/q','q','2026-01-01T00:00:00.000Z', 1)")
+	e.clock.Advance(58 * time.Minute)
+	e.s.Sweep(e.ctx)
+	e.workMode(1)
+	e.exec("UPDATE runs SET state = 'stopped' WHERE bot_id = ?", bot.ID)
+	e.s.Sweep(e.ctx)
+	if len(e.turns.prompts) != 0 {
+		t.Fatal(e.turns.prompts)
+	}
+}

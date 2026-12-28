@@ -115,3 +115,25 @@ test('限流：同時在飛的取檔數不超過上限，完成一個才放下�
   assert.equal(peak, 3)
   assert.equal(gates.length, 40, '40 個全部都跑過（失敗的不卡住後面）')
 })
+
+test('same-name overwrite with updated landed or size busts preview cache', async () => {
+  const { outboxFileVersion } = await import('./outboxList.ts')
+  clearOutboxPreviews()
+  let loads = 0
+  const loader = async (_b: string, name: string) => `blob:${name}:${++loads}`
+  const v1 = outboxFileVersion({ modified: 100, landed: 100, size: 10 })
+  const v2 = outboxFileVersion({ modified: 100, landed: 200, size: 10 })
+  const v3 = outboxFileVersion({ modified: 100, landed: 200, size: 12 })
+
+  const l1 = blobFor('bot', 'shot.png', v1, loader)
+  assert.equal(await l1.url, 'blob:shot.png:1')
+  const l2 = blobFor('bot', 'shot.png', v2, loader)
+  assert.equal(await l2.url, 'blob:shot.png:2')
+  const l3 = blobFor('bot', 'shot.png', v3, loader)
+  assert.equal(await l3.url, 'blob:shot.png:3')
+  assert.equal(loads, 3)
+  l1.release()
+  l2.release()
+  l3.release()
+  clearOutboxPreviews()
+})

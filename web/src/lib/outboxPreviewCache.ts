@@ -1,5 +1,5 @@
 import * as api from '../api'
-import { tryOutboxCopies, type OutboxRow } from './outboxList'
+import { outboxFileVersion, tryOutboxCopies, type OutboxRow } from './outboxList'
 import { createBlobUrlCache, type BlobLease } from './blobUrlCache'
 
 const MAX_IDLE = 12
@@ -33,10 +33,10 @@ const defaultLoad = (botId: string, name: string) => limited(() => api.outboxFil
 export function blobFor(
   botId: string,
   name: string,
-  modified: number,
+  version: number | string,
   load: (botId: string, name: string) => Promise<string> = defaultLoad,
 ): BlobLease {
-  return cache.acquire(`${botId}\0${name}\0${modified}`, () => load(botId, name))
+  return cache.acquire(`${botId}\0${name}\0${version}`, () => load(botId, name))
 }
 
 export function blobForOutboxRow(botId: string, row: OutboxRow): BlobLease {
@@ -44,7 +44,7 @@ export function blobForOutboxRow(botId: string, row: OutboxRow): BlobLease {
   let released = false
   const url = tryOutboxCopies(row, (copy) => {
     lease?.release()
-    lease = blobFor(copy.owner ?? botId, copy.name, copy.modified)
+    lease = blobFor(copy.owner ?? botId, copy.name, outboxFileVersion(copy))
     if (released) lease.release()
     return lease.url
   })

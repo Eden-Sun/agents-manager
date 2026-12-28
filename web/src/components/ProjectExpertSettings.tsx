@@ -3,6 +3,7 @@ import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { ProjectDeputyEditor } from './ProjectDeputyEditor'
 import { ProjectSpecialistDispatchEditor } from './ProjectSpecialistDispatchEditor'
+import { ProjectWorkModeSwitch } from './ProjectWorkModeSwitch'
 import { RolePolicyEditor } from './RolePolicyEditor'
 import { SaveGroupProvider, useProjectSaveGroup } from './projectSaveGroup'
 
@@ -63,6 +64,8 @@ export function ProjectExpertSettings({ projectId }: { projectId: string }) {
           ) : null}
         </div>
         {mode === 'expert' ? <p className="hint">{t('建議：管理者用 Opus、執行者用 Haiku、顧問用 Astra。')}</p> : null}
+
+        <ProjectWorkModeSwitch project={project} />
 
         {isExpert ? (
           <SaveGroupProvider value={group.value}>

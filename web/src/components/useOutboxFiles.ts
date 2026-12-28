@@ -12,6 +12,7 @@ import {
   mergeOutboxFiles,
   openExternalInSafari,
   outboxFileKey,
+  outboxFileVersion,
   readOutbox,
   relayedOutboxRefs,
   remainingNow,
@@ -294,7 +295,7 @@ export function useOutboxFiles(options?: { botId?: string | null; pollMs?: numbe
 }
 
 export function useOutboxImageUrl(botId: string | null, row: OutboxRow | null): { ready: boolean; url: string | null } {
-  const key = botId && row ? `${botId}/${row.key}/${row.modified}` : ''
+  const key = botId && row ? `${botId}/${row.key}/${outboxFileVersion(row)}` : ''
   const [src, setSrc] = useState<{ key: string; url: string | null }>({ key: '', url: null })
 
   useEffect(() => {

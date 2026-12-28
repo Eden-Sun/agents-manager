@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 )
 
 type turnInputs struct {
@@ -94,6 +95,10 @@ func wireLifecycleTurn(c *core) error {
 	w.lateProof = lateproof.New(lateproof.Deps{Store: c.store, Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Host: turnLateHost{AppHost: lateHost, c: c}})
 	w.windows = keepwarm.NewWindows(c.rt.Clock)
 	w.ledger = cacheclock.New(w.windows, c.rt.Clock)
+	w.ledger.PromptCache().SetPricer(func(model string) (float64, float64, bool) {
+		input, _, ok := claudeapi.PricePerMTok(model)
+		return input, claudeapi.CacheReadMultiplier(model), ok
+	})
 	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: rt, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger, Quota: idleCompactQuota{c}})
 	w.warmTick = keepwarm.NewRunner(c.rt.Clock, c.rt.BgTasks, c.state.Shutdown(), w.keepWarm.Sweep)
 	c.lcObs.peers.bindTurn(w.ledger, w.keepWarm)

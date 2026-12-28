@@ -206,7 +206,7 @@ func LiveProjects(ctx context.Context, q db.CoreConn) ([]db.Project, error) {
 
 func projectOf(m map[string]any) (db.Project, error) {
 	var p db.Project
-	var errs [16]error
+	var errs [17]error
 	p.ID, errs[0] = colStr(m, "id")
 	p.Path, errs[1] = colStr(m, "path")
 	p.Label, errs[2] = colStr(m, "label")
@@ -223,6 +223,7 @@ func projectOf(m map[string]any) (db.Project, error) {
 	p.DeputyAfterSec, errs[13] = colOptInt(m, "deputy_after_sec")
 	p.ExecutorGrantsJSON, errs[14] = colStr(m, "executor_grants_json")
 	p.SpecialistDispatch, errs[15] = colInt(m, "specialist_dispatch")
+	p.WorkMode, errs[16] = colInt(m, "work_mode")
 	for _, e := range errs {
 		if e != nil {
 			return p, e

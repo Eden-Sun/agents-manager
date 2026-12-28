@@ -48,6 +48,20 @@ func TestTheSweepKeepsAnExpertAdvisorAwakeAndStillCollectsAnIdleExecutor(t *test
 	}
 }
 
+func TestAWorkModeAdvisorIsNotCollected(t *testing.T) {
+	e := newEnv(t)
+	advisor, _ := e.idleBot("fb-scan")
+	execSQL(t, e.s, "UPDATE bots SET role='advisor' WHERE id=?", advisor)
+	e.provablyNoBackgroundWork(advisor)
+	if e.candidate(advisor).IsExpertAdvisor {
+		t.Fatal("parent_child advisor is collectable without work mode")
+	}
+	execSQL(t, e.s, "UPDATE projects SET work_mode=1 WHERE id='p'")
+	if a := e.candidate(advisor); !a.IsExpertAdvisor {
+		t.Fatalf("%+v", a)
+	}
+}
+
 func TestTheIdleClockOnTheCandidateList(t *testing.T) {
 	e := newEnv(t)
 	bot, _ := e.idleBot("alfa")

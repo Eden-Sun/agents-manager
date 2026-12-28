@@ -2445,6 +2445,9 @@
           "specialist_dispatch": {
             "type": "boolean"
           },
+          "work_mode": {
+            "type": "boolean"
+          },
           "github": {
             "description": "null, or the project's GitHub remote (open object with owner, repo, url)."
           },
@@ -2467,6 +2470,7 @@
           "path",
           "role_policy",
           "specialist_dispatch",
+          "work_mode",
           "workspace_id"
         ],
         "additionalProperties": false
@@ -2536,6 +2540,9 @@
           "specialist_dispatch": {
             "type": "boolean"
           },
+          "work_mode": {
+            "type": "boolean"
+          },
           "github": {
             "description": "null, or the project's GitHub remote (open object with owner, repo, url)."
           },
@@ -2558,6 +2565,7 @@
           "path",
           "role_policy",
           "specialist_dispatch",
+          "work_mode",
           "workspace_id"
         ],
         "additionalProperties": false

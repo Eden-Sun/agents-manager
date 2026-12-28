@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -44,19 +45,38 @@ func (f *steerFakes) InsertSupplement(ctx context.Context, botID string, turn db
 type steerAttach struct {
 	*orchFakes
 	bound map[string]string
+	store *db.CoreStore
+	fail  bool
 }
 
-func (a steerAttach) Bind(_ context.Context, msgID string, files []Attachment) error {
+func (a *steerAttach) Bind(ctx context.Context, msgID string, files []Attachment) error {
+	if a.fail {
+		return errors.New("attachment binding failed")
+	}
 	for _, f := range files {
 		a.bound[f.ID] = msgID
 	}
-	return nil
+	if len(files) == 0 {
+		return nil
+	}
+	items := make([]map[string]any, len(files))
+	for i, f := range files {
+		items[i] = map[string]any{"id": f.ID, "name": f.Name, "mime": f.Mime, "size": f.Size, "path": f.Path}
+	}
+	payload, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	return a.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "UPDATE messages SET attachments_json = ? WHERE id = ?", string(payload), msgID)
+		return err
+	})
 }
 
 type steerEnv struct {
 	*orchEnv
 	sf *steerFakes
-	at steerAttach
+	at *steerAttach
 	s  *Steerer
 }
 
@@ -64,7 +84,7 @@ func newSteerEnv(t *testing.T, kind string, seed ...string) *steerEnv {
 	t.Helper()
 	e := newOrchEnv(t, kind, seed...)
 	sf := &steerFakes{store: e.store, result: delivery.Delivered{Kind: delivery.Submitted}}
-	at := steerAttach{orchFakes: e.f, bound: map[string]string{}}
+	at := &steerAttach{orchFakes: e.f, bound: map[string]string{}, store: e.store}
 	s, err := NewSteerer(SteerDeps{Store: e.store, Delivery: e.f, ClaudeSteer: sf, Draft: e.f, Supplements: sf, Attach: at, Prompts: e.o.d.Prompts})
 	if err != nil {
 		t.Fatal(err)
@@ -170,6 +190,74 @@ func TestAClaudeSteerTypesTheAttachmentPathAndKeepsItsAttachmentAndRelay(t *test
 	eq(t, strings.Contains(e.sf.typed[0], "/tmp/img.png"), true, e.sf.typed)
 	eq(t, e.at.bound["img"], out.MessageID)
 	eq(t, scalarString(t, e.store, "SELECT relay_from || '|' || sent_via FROM messages WHERE id=?", out.MessageID), "peer-bot|supplement")
+	frames := supplementFrames(e, out.MessageID)
+	eq(t, len(frames), 1, "exactly one supplement frame")
+	eq(t, frames[0].AttachmentsJSON != nil && strings.Contains(*frames[0].AttachmentsJSON, `"img"`), true, "emitted supplement carries its attachment")
+}
+
+func supplementFrames(e *steerEnv, messageID string) []*db.Message {
+	var out []*db.Message
+	for _, ev := range e.orchEnv.sf.events {
+		if ev.kind != "message_added" {
+			continue
+		}
+		m, ok := ev.payload["message"].(*db.Message)
+		if ok && m.ID == messageID {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func TestSteerBindFailurePublishesRowThenRepairPublishesAttachmentsOnce(t *testing.T) {
+	t.Parallel()
+	e := newClaudeSteer(t)
+	peer := "peer-bot"
+	e.at.fail = true
+	if _, err := e.sendNow("看這張圖", "cl-steer-bindfail", []string{"img"}, &peer); err == nil {
+		t.Fatal("bind failure must be uncommitted")
+	}
+	msgID := scalarString(t, e.store, "SELECT id FROM messages WHERE role='user' AND sent_via='supplement'")
+	frames := supplementFrames(e, msgID)
+	eq(t, len(frames), 1, "bind failure still announces the committed row")
+	eq(t, frames[0].AttachmentsJSON == nil || !strings.Contains(*frames[0].AttachmentsJSON, `"img"`), true, "first frame has no attachment yet")
+
+	e.at.fail = false
+	out, err := e.sendNow("看這張圖", "cl-steer-bindfail", []string{"other"}, &peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, out.MessageID, msgID)
+	frames = supplementFrames(e, msgID)
+	eq(t, len(frames), 2, "repair publishes the attachments")
+	eq(t, frames[1].AttachmentsJSON != nil && strings.Contains(*frames[1].AttachmentsJSON, `"img"`), true, "repair binds the original attachment, not the retry's")
+	eq(t, strings.Contains(*frames[1].AttachmentsJSON, `"other"`), false, "retry ids do not replace the originals")
+
+	if _, err := e.sendNow("看這張圖", "cl-steer-bindfail", []string{"img"}, &peer); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, len(supplementFrames(e, msgID)), 2, "completed replay emits no further frame")
+}
+
+func TestSteerCompletedReplayDoesNotRebindOrRepublish(t *testing.T) {
+	t.Parallel()
+	e := newClaudeSteer(t)
+	out, err := e.sendNow("看這張圖", "cl-steer-done", []string{"img"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, len(supplementFrames(e, out.MessageID)), 1)
+
+	again, err := e.sendNow("看這張圖", "cl-steer-done", []string{"other"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, again.MessageID, out.MessageID)
+	eq(t, len(supplementFrames(e, out.MessageID)), 1, "completed replay publishes nothing")
+	eq(t, e.at.bound["other"], "", "completed replay binds nothing")
+	stored := scalarString(t, e.store, "SELECT attachments_json FROM messages WHERE id=?", out.MessageID)
+	eq(t, strings.Contains(stored, `"img"`), true, "original attachment stays")
+	eq(t, strings.Contains(stored, `"other"`), false, "retry attachment does not replace it")
 }
 
 func TestAClaudeSteerWhoseBoxEmptiedWithoutProofIsUnverified(t *testing.T) {
