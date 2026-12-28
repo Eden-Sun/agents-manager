@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { useRef, useState } from 'react'
 import { act, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { SlideToEnd } from './SlideToEnd'
 import { MobileScreenshot } from './MobileScreenshot'
 import { useDismiss } from '../lib/useDismiss'
 import { useDialogFocus } from '../hooks/useDialogFocus'
-import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
 import type { CropRect, RectBox } from '../lib/mobileScreenshot'
 import { useShelf } from '../store/shelf'
 
@@ -437,34 +437,18 @@ test('two-finger tap on drawer scrim captures with drawer open and leaves drawer
   assert.ok(document.querySelector('.sidebar'), 'drawer stays open after closing editor')
 })
 
-test('two-finger tap on hold-to-confirm button cancels press-and-hold and ignores image viewer', async () => {
+test('two-finger tap on slide control cancels sliding and ignores image viewer', async () => {
   mockMedia(true)
   let confirmed = 0
   let captured = 0
 
-  function HoldHarness() {
-    const hold = useHoldToConfirm(() => {
-      confirmed += 1
-    })
-    return (
-      <>
-        <button type="button" className="hold-btn" data-holding={hold.holding ? '1' : '0'} data-hint={hold.showHint ? '1' : '0'} {...hold.bind}>
-          Hang up
-        </button>
-        <div className="image-viewer">
-          <img alt="preview" />
-        </div>
-        <MobileScreenshot
-          capture={async () => {
-            captured += 1
-            return fakeCanvas()
-          }}
-        />
-      </>
-    )
-  }
-
-  await mount(<HoldHarness />)
+  await mount(
+    <>
+      <SlideToEnd className="slide-btn" icon={null} onConfirm={() => { confirmed++ }} />
+      <div className="image-viewer"><img alt="preview" /></div>
+      <MobileScreenshot capture={async () => { captured++; return fakeCanvas() }} />
+    </>,
+  )
   const img = document.querySelector('.image-viewer img')!
   await act(async () => {
     img.dispatchEvent(ptr('pointerdown', 100, 100, 31))
@@ -474,17 +458,19 @@ test('two-finger tap on hold-to-confirm button cancels press-and-hold and ignore
   })
   assert.equal(captured, 0, 'image viewer must not trigger two-finger screenshot')
 
-  const holdBtn = document.querySelector<HTMLButtonElement>('.hold-btn')!
+  const slideBtn = document.querySelector<HTMLButtonElement>('.slide-btn')!
   await act(async () => {
-    holdBtn.dispatchEvent(ptr('pointerdown', 100, 300, 33))
-    holdBtn.dispatchEvent(ptr('pointerdown', 160, 300, 34))
-    holdBtn.dispatchEvent(ptr('pointerup', 100, 300, 33))
-    holdBtn.dispatchEvent(ptr('pointerup', 160, 300, 34))
+    slideBtn.dispatchEvent(ptr('pointerdown', 100, 300, 33))
+  })
+  assert.ok(document.querySelector('[data-mode=drag]'))
+  await act(async () => {
+    slideBtn.dispatchEvent(ptr('pointerdown', 160, 300, 34))
+    slideBtn.dispatchEvent(ptr('pointerup', 100, 300, 33))
+    slideBtn.dispatchEvent(ptr('pointerup', 160, 300, 34))
   })
   assert.equal(captured, 1)
   assert.equal(confirmed, 0)
-  assert.equal(holdBtn.dataset.holding, '0')
-  assert.equal(holdBtn.dataset.hint, '0')
+  assert.equal(document.querySelector('[data-mode=drag], [data-mode=hint]'), null)
 })
 
 test('capture starting while a finger is down resets two-finger detector so later two-finger tap works', async () => {

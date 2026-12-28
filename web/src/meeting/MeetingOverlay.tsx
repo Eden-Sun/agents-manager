@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { MOCK_MODE } from '../api'
 import { useDialogFocus } from '../hooks/useDialogFocus'
-import { useHoldToConfirm } from '../hooks/useHoldToConfirm'
+import { SlideToEnd } from '../components/SlideToEnd'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
@@ -65,9 +65,6 @@ export function MeetingOverlay() {
 
   const live = isMeetingLive(meeting?.state)
   const leaveDisabled = busy || meeting?.state === 'leaving'
-  const barLeaveHold = useHoldToConfirm(() => {
-    if (!leaveDisabled) void leaveMeetingAction()
-  })
 
   useEffect(() => {
     if (!live) return
@@ -138,24 +135,7 @@ export function MeetingOverlay() {
     <>
       {live && meeting ? inVoiceCallBarSlot(barSlot,
         <div className="vc-bar mtg-bar" role="status" aria-live="polite" data-k="meeting-bar">
-          <button
-            type="button"
-            className={`mtg-bar-icon-btn leave${barLeaveHold.holding ? ' holding' : ''}`}
-            data-k="meeting-bar-leave"
-            aria-label={t('離開會議（按住 1 秒）')}
-            title={t('離開會議（按住 1 秒）')}
-            disabled={leaveDisabled}
-            {...barLeaveHold.bind}
-          >
-            {barLeaveHold.holding ? (
-              <svg className="vc-hold-ring" viewBox="0 0 44 44" aria-hidden="true">
-                <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" transform="rotate(-90 22 22)" />
-              </svg>
-            ) : null}
-            {LEAVE_ICON}
-            {barLeaveHold.showHint ? <span className="vc-hold-bubble mtg-bar-hold-bubble">{t('按住才會離開')}</span> : null}
-            <span className="vc-sr-only" aria-live="polite">{barLeaveHold.showHint ? t('按住才會離開') : ''}</span>
-          </button>
+          <SlideToEnd className="mtg-bar-icon-btn leave" bar meeting data-k="meeting-bar-leave" disabled={leaveDisabled} onConfirm={leaveMeetingAction} icon={LEAVE_ICON} />
           <button type="button" className="vc-bar-main" onClick={openMeetingSheet}>
             <span className="vc-bar-dot" aria-hidden="true">●</span>
             <span className="vc-bar-name">{resolvedBotName}</span>
