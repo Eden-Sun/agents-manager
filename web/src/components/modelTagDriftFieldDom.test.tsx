@@ -75,3 +75,22 @@ test('已停止的 bot 不套用上一輪殘留的 status model_name／effort，
   assert.doesNotMatch(tagOf('stopped')?.getAttribute('title') ?? '', /5\.5|thinking/)
   assert.equal(tagOf('live')?.querySelector('.model-tag-main')?.textContent, 'opu-5.6Medium')
 })
+
+test('啟動中帶上一輪殘留 status：不把舊 effort 配新模型，顯示設定配對', async () => {
+  await render(
+    [bot('s', { kind: 'claude', model: 'fable', effort: 'low' })],
+    {
+      s: run('s', {
+        state: 'starting',
+        runtime_model: null,
+        runtime_effort: null,
+        runtime_fast: null,
+        status: { model_name: 'claude-opus-4-8', effort: 'medium', thinking: true },
+      }),
+    },
+  )
+  const tag = document.querySelector<HTMLElement>('.bot-row[data-bot-id="s"] .model-tag')!
+  assert.equal(tag.querySelector('.model-tag-main')?.textContent, 'fabLow', '模型與強度都來自設定那一邊')
+  assert.doesNotMatch(tag.getAttribute('title') ?? '', /thinking|opus/i, '殘留 status 的模型與 thinking 都不混進來')
+  assert.equal(document.querySelectorAll('.bot-row[data-bot-id="s"] .model-tag-stale').length, 0, 'runtime 還沒回報就不畫待重啟標示')
+})

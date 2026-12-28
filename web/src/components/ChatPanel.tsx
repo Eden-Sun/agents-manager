@@ -105,7 +105,7 @@ import { relayPreview } from '../lib/relayPreview'
 import { relayFromName } from '../lib/relayFromName'
 import { isBotReport, reportPreview, reportTurnIds } from '../lib/botReport'
 import { pastedFiles } from '../lib/pasteFiles'
-import { runningFast, runtimeIdentity, runtimeSettingsKnown } from '../lib/runtimeDrift'
+import { driftFieldsLabel, driftTitle, runningFast, runtimeDrift, runtimeIdentity, runtimeSettingsKnown } from '../lib/runtimeDrift'
 import { agyEffort, shortModel } from '../lib/shortModel'
 import { QuotaStrip } from './QuotaStrip'
 import { PrimaryStar } from './PrimaryStar'
@@ -1675,6 +1675,18 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
     : null
   const codexRunning = bot?.kind === 'codex' && run?.state === 'running'
   const runEffort = codexRunning ? (runtimeSettingsKnown(run) ? run!.runtime_effort : bot?.effort ?? null) : null
+  const livePair = runtimeSettingsKnown(run)
+  const headerDrift = runtimeDrift(bot, run)
+  const headerModelRaw = bot?.kind === 'codex'
+    ? (bot?.model ?? statusInfo?.model_name ?? null)
+    : livePair
+      ? (run?.runtime_model ?? statusInfo?.model_name ?? null)
+      : (bot?.model ?? statusInfo?.model_name ?? null)
+  const genericEffort = livePair
+    ? (statusInfo?.effort || run?.runtime_effort || slugEffort)
+    : bot?.model != null
+      ? (bot?.effort ?? slugEffort)
+      : (statusInfo?.effort ?? slugEffort)
   const headerEffort = codexRunning
     ? codexHeaderEffort({
         terminalModelLine: terminalFooter?.modelLine ?? null,
@@ -1684,7 +1696,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         slugEffort,
         parse: parseCodexModelLine,
       })
-    : (statusInfo?.effort ?? slugEffort)
+    : genericEffort
   const fast = bot ? runningFast(bot, run) : false
   const turboShown = turboApplies(bot) && bot?.turbo !== 'waiting'
   const modelExtra = modelExtraOf(headerEffort, fast)
@@ -1751,13 +1763,25 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const blocked = blockedNow
   const settingsOpen = settingsBotId === botId
   const shellOpen = shellView !== null && !settingsOpen
+  const restartLabel = headerDrift.length ? t('需重啟才生效：{fields}', { fields: driftFieldsLabel(headerDrift) }) : ''
   const mobileModel = phone && (bot.model || statusInfo?.model_name) ? (
     <>
-      {shortModel(bot.kind, turboShown ? (bot.effective_model ?? null) : (bot.model ?? statusInfo?.model_name ?? null))}
+      {shortModel(bot.kind, turboShown ? (bot.effective_model ?? null) : headerModelRaw)}
       {headerEffort ? ` · ${headerEffortLabel(headerEffort)}` : ''}
+      {headerDrift.length ? (
+        <span className="model-tag-stale" aria-label={restartLabel}>
+          ⟳{driftFieldsLabel(headerDrift, true)}
+        </span>
+      ) : null}
       {turboShown ? <span className="model-tag-turbo">{t('極速')}</span> : null}
     </>
   ) : null
+  const pickerTitleBase = turboShown
+    ? t('極速模式：原本的模型是 {model}，關閉後換回', { model: bot.model ?? t('CLI 預設') })
+    : bot.model
+      ? t('點一下改模型（{model}）', { model: bot.model })
+      : t('CLI 預設，實際載入 {model}。點一下改模型', { model: statusInfo?.model_name ?? '' })
+  const pickerTitle = headerDrift.length ? `${restartLabel}\n${pickerTitleBase}\n\n${driftTitle(headerDrift)}` : pickerTitleBase
   const closeBlockedFull = () => setBlockedUi((u) => ({ ...u, armed: false, open: false, dismissed: true }))
   const openBlockedFull = () => setBlockedUi((u) => ({ ...u, armed: false, open: true }))
 
@@ -1835,17 +1859,16 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
                 botId={botId}
                 kind={bot.kind}
                 host={hostName}
-                className={`model-tag${bot.model ? '' : ' reported'}`}
-                title={
-                  turboShown
-                    ? t('極速模式：原本的模型是 {model}，關閉後換回', { model: bot.model ?? t('CLI 預設') })
-                    : bot.model
-                    ? t('點一下改模型（{model}）', { model: bot.model })
-                    : t('CLI 預設，實際載入 {model}。點一下改模型', { model: statusInfo?.model_name ?? '' })
-                }
+                className={`model-tag${bot.model ? '' : ' reported'}${headerDrift.length ? ' stale' : ''}`}
+                title={pickerTitle}
               >
-                {shortModel(bot.kind, turboShown ? (bot.effective_model ?? null) : (bot.model ?? statusInfo?.model_name ?? null))}
+                {shortModel(bot.kind, turboShown ? (bot.effective_model ?? null) : headerModelRaw)}
                 {modelExtra ? <span className="model-tag-extra">{modelExtra}</span> : null}
+                {headerDrift.length ? (
+                  <span className="model-tag-stale" aria-label={restartLabel}>
+                    ⟳{driftFieldsLabel(headerDrift, headerDrift.length > 1)}
+                  </span>
+                ) : null}
                 {turboShown ? <span className="model-tag-turbo">{t('極速')}</span> : null}
               </ModelQuickPicker>
             ) : null}
