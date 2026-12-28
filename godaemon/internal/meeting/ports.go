@@ -18,6 +18,7 @@ type Caption struct {
 	At      time.Time `json:"at"`
 	Unheard bool      `json:"unheard,omitempty"`
 	Speaker string    `json:"speaker,omitempty"`
+	Echo    bool      `json:"-"`
 }
 
 type SpeakerEvent = struct {
