@@ -81,7 +81,7 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
       </div>
 
       <div className="mtg-notice" role="note">
-        {t('獨處 10 分鐘後，{name} 會自動離開。', { name })}
+        {t('獨處 3 分鐘後，{name} 會自動離開。', { name })}
       </div>
 
       <div className="mtg-form-body">

@@ -12,7 +12,7 @@ func leftAlone(t *testing.T, s *Service, f *fake) time.Time {
 	if _, err := s.press(true, SpeakFree); err != nil {
 		t.Fatal(err)
 	}
-	f.alone = time.Now().Add(10 * time.Minute)
+	f.alone = time.Now().Add(3 * time.Minute)
 	f.count.Store(1)
 	f.changes <- f.State()
 	synctest.Wait()
@@ -31,7 +31,7 @@ func TestAloneKeepsTheMeetingWithOpenGates(t *testing.T) {
 		if last := f.events[len(f.events)-1]; !strings.Contains(last, `"alone_until":"`+until.Format(time.RFC3339)) {
 			t.Fatal(last)
 		}
-		advance(9 * time.Minute)
+		advance(2 * time.Minute)
 		f.alone = time.Time{}
 		f.count.Store(3)
 		f.changes <- f.State()

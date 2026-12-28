@@ -20,7 +20,7 @@ func TestAToneTravelsInEachDirectionAndOnlyThroughAnOpenGate(t *testing.T) {
 	v := talk(t, s)
 	v.freq.Store(660)
 	r.say(440)
-	if st := s.State(); uncounted(st) != (State{Participants: 2}) {
+	if st := s.State(); uncounted(st) != (State{Met: true, Participants: 2}) {
 		t.Fatalf("on entry: %+v", st)
 	}
 	time.Sleep(time.Second)
@@ -419,7 +419,7 @@ func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 				if uncounted(got) == want && uncounted(j.State()) == want {
 					return
 				}
-				if want.Participants != 3 || uncounted(got) != (State{Participants: 2}) {
+				if want.Participants != 3 || uncounted(got) != (State{Met: true, Participants: 2}) {
 					t.Fatalf("%+v and %+v, want %+v", got, j.State(), want)
 				}
 			case <-limit:
@@ -427,17 +427,17 @@ func TestThePortReportsEveryChangeAndLeavesByID(t *testing.T) {
 			}
 		}
 	}
-	next(State{Participants: 2})
+	next(State{Met: true, Participants: 2})
 	if err := j.SetGates(ctx, true, true, j.State().Closings); err != nil {
 		t.Fatal(err)
 	}
-	next(State{Participants: 2, Listen: true, Speak: true})
+	next(State{Met: true, Participants: 2, Listen: true, Speak: true})
 	r.send("meet", map[string]any{"people": 3})
-	next(State{Participants: 3, Listen: true, Speak: true})
+	next(State{Met: true, Participants: 3, Listen: true, Speak: true})
 	r.send("meet", map[string]any{"people": 2})
-	next(State{Participants: 2, Listen: true, Speak: true})
+	next(State{Met: true, Participants: 2, Listen: true, Speak: true})
 	time.Sleep(2500 * time.Millisecond)
-	if s := j.State(); uncounted(s) != (State{Participants: 2, Listen: true, Speak: true}) {
+	if s := j.State(); uncounted(s) != (State{Met: true, Participants: 2, Listen: true, Speak: true}) {
 		t.Fatalf("after a short miscount: %+v", s)
 	}
 	if j.Leave(ctx, "m2") == nil {

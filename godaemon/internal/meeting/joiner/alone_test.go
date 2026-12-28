@@ -37,7 +37,7 @@ func aloneRoom(t *testing.T, alone time.Duration, change ...func(*timing)) (*roo
 func enter(t *testing.T, r *room, alone time.Duration, change ...func(*timing)) *session {
 	t.Helper()
 	j := newJoiner(t)
-	j.timing.alone = alone
+	j.timing.alone, j.timing.initialWait = alone, alone
 	for _, f := range change {
 		f(&j.timing)
 	}
@@ -81,7 +81,7 @@ func TestComingBackKeepsTheMeetingAndTheGatesOpen(t *testing.T) {
 	people(r, 2)
 	company(t, s)
 	time.Sleep(time.Until(first) + 500*time.Millisecond)
-	if st := s.State(); s.Reason() != "" || uncounted(st) != (State{Participants: 2, Listen: true, Speak: true}) {
+	if st := s.State(); s.Reason() != "" || uncounted(st) != (State{Met: true, Participants: 2, Listen: true, Speak: true}) {
 		t.Fatalf("%q %+v", s.Reason(), st)
 	}
 	gates(t, s, true, true)
@@ -171,12 +171,12 @@ func TestAConnectionThePageClosedWhileAloneIsNeededOnlyOnceSomebodyIsBack(t *tes
 	ended(t, s, 8*time.Second, CodeConnectionLost)
 }
 
-func TestTheShippedDeadlineIsTenMinutesInThePage(t *testing.T) {
+func TestShippedAloneAndInitialWaitDeadlines(t *testing.T) {
 	j, err := New(Config{Dir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if script := j.profile.script(j.timing); !strings.Contains(script, `"silence":5000,"alone":600000}`) {
+	if script := j.profile.script(j.timing); !strings.Contains(script, `"silence":5000,"alone":180000,"initialWait":600000}`) {
 		t.Error(script[len(script)-200:])
 	}
 }
@@ -188,6 +188,23 @@ func empty(t *testing.T, alone time.Duration) (*room, *session, time.Time) {
 	at := time.Now()
 	s := enter(t, r, alone)
 	return r, s, at
+}
+
+func TestInitialWaitBecomesShorterAfterCompany(t *testing.T) {
+	r := newRoom(t)
+	r.solo, r.people = true, 1
+	s := joined(t, r, newJoiner(t))
+	if d := time.Until(aloneAt(t, s)); d < 9*time.Minute || d > 10*time.Minute {
+		t.Fatal(d)
+	}
+	people(r, 3)
+	waitFor(t, 2*time.Second, "others present", func() bool { return s.State().Participants == 3 })
+	people(r, -1)
+	waitFor(t, 2*time.Second, "unknown count", func() bool { return s.State().Participants < 0 })
+	people(r, 1)
+	if d := time.Until(aloneAt(t, s)); d < 178*time.Second || d > 3*time.Minute || !s.State().Met {
+		t.Fatal(d, s.State())
+	}
 }
 
 func TestAnEmptyMeetingIsJoinedAndLeftAtTheDeadline(t *testing.T) {
@@ -255,7 +272,7 @@ func TestTheCountWhileLoading(t *testing.T) {
 			at := <-came
 			if c.then == 2 {
 				company(t, s)
-				if st := s.State(); uncounted(st) != (State{Participants: 2}) {
+				if st := s.State(); uncounted(st) != (State{Met: true, Participants: 2}) {
 					t.Fatalf("%+v", st)
 				}
 				gates(t, s, true, true)

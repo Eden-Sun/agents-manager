@@ -33,6 +33,7 @@ var (
 
 type State = struct {
 	Participants  int
+	Met           bool
 	Listen, Speak bool
 	AloneUntil    time.Time
 	Closings      uint64
@@ -40,6 +41,7 @@ type State = struct {
 
 type pageState struct {
 	People  int   `json:"people"`
+	Met     bool  `json:"met"`
 	Alone   int64 `json:"alone"`
 	Dropped bool  `json:"dropped"`
 	Linked  bool  `json:"linked"`
@@ -66,6 +68,7 @@ type session struct {
 	joined   bool
 	reason   string
 	people   int
+	met      bool
 	alone    time.Time
 	blocked  bool
 	epoch    int64
@@ -101,7 +104,7 @@ func (s *session) State() State {
 }
 
 func (s *session) state() State {
-	now := State{Participants: s.people, Listen: s.listen != 0, Speak: s.speak != 0, Closings: s.closings}
+	now := State{Participants: s.people, Met: s.met, Listen: s.listen != 0, Speak: s.speak != 0, Closings: s.closings}
 	if s.people == 1 {
 		now.AloneUntil = s.alone
 	}
@@ -502,6 +505,7 @@ func (s *session) guard() {
 		s.people = p.People
 		if err == nil {
 			s.blocked = p.Dropped
+			s.met = p.Met
 			s.aloneFor(p.Alone)
 		}
 		bad := err != nil || s.blocked
@@ -624,6 +628,7 @@ func (s *session) admitted(ctx context.Context) *Error {
 					s.times.AloneGrace = time.Since(aloneSince)
 				}
 				s.joined, s.people = true, p.People
+				s.met = p.Met
 				s.aloneFor(p.Alone)
 				s.publish()
 			}

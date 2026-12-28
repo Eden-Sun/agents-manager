@@ -42,3 +42,19 @@ func TestLeaveAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestExitNeedsDirectAddress(t *testing.T) {
+	name := newNameMatcher(defaultName, nil)
+	for _, words := range []string{"退出", "你可以退出了", "可以退出了", "請退出", "你先退出", "請你退出", "请退出", "请你退出"} {
+		for _, line := range []string{"弱雞，" + words, "嗨，弱鸡，" + words + "吧", "Claude，" + words + "，谢谢"} {
+			if !spokenLeave(line, name) {
+				t.Errorf("missed %q", line)
+			}
+		}
+		for _, line := range []string{words, "他說「弱雞，" + words + "」", "弱雞，" + words + "之後再回來", "「弱雞，" + words + "」", "弱雞，不要" + words} {
+			if spokenLeave(line, name) {
+				t.Errorf("accepted %q", line)
+			}
+		}
+	}
+}
