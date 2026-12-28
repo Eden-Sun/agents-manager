@@ -106,6 +106,7 @@ export function VoiceCallOverlay() {
   const selectBot = useStore((s) => s.selectBot)
   const closeShellView = useStore((s) => s.closeShellView)
   const setRightTab = useStore((s) => s.setRightTab)
+  const notify = useStore((s) => s.notify)
 
   const callId = useVoiceCallStore((s) => s.callId)
   const talk = useCallTalkLive(botId, callId)
@@ -114,6 +115,7 @@ export function VoiceCallOverlay() {
   const lastSaid = said[said.length - 1]
 
   const live = isVoiceCallLive(phase)
+  const autoCloseEnded = phase === 'ended' && endedReason !== 'hangup' && !stillRecording && !macInput
   const callImages = useCallOutboxImages(botId, callId, startedAt, live, sheetOpen)
   const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
@@ -164,6 +166,13 @@ export function VoiceCallOverlay() {
     const id = setInterval(() => setNow(Date.now()), 500)
     return () => clearInterval(id)
   }, [live])
+
+  useEffect(() => {
+    if (!autoCloseEnded) return
+    const reason = voiceCallEndedMessage(endedReason, t, platform)
+    notify('error', [reason, endedDetail, voiceCallFixCommands(endedReason)].filter(Boolean).join('\n'))
+    dismissVoiceCallEnded()
+  }, [autoCloseEnded, endedReason, endedDetail, platform, t, notify])
 
   if (phase === 'idle' && !notReadyOpen) return null
 
@@ -234,7 +243,7 @@ export function VoiceCallOverlay() {
         </>,
       ) : null}
 
-      {sheetOpen ? (
+      {sheetOpen && !autoCloseEnded ? (
         <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label={t('{name} 語音通話', { name: botName ?? '' })}>
           <div ref={sheetRef} className={`vc-sheet vc-phase-${phase}${attention ? ' has-attention' : ''}`}>
             {live ? (
