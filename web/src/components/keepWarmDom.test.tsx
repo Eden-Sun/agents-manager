@@ -42,6 +42,9 @@ const skipBodies = (requests: FakeRequest[]) => requests.filter((r) => r.method 
 
 test('「不用保溫」：主力 claude 顯示目前狀態、按一下開、再按一下取消', async () => {
   const { id, requests } = await running('am-claude')
+  const realNotify = useStore.getState().notify
+  const notices: string[] = []
+  useStore.setState({ notify: ((kind: string, ...rest: unknown[]) => (notices.push(kind), (realNotify as (...a: unknown[]) => unknown)(kind, ...rest))) as typeof realNotify })
   await mount(<KeepWarmSkipButton botId={id} />)
   assert.equal(btn()!.textContent, '不用保溫')
   assert.equal(btn()!.getAttribute('aria-pressed'), 'false')
@@ -58,6 +61,8 @@ test('「不用保溫」：主力 claude 顯示目前狀態、按一下開、再
   assert.equal(btn()!.textContent, '不用保溫')
   assert.deepEqual(skipBodies(requests), [{ skip: true }, { skip: false }])
   assert.equal(useStore.getState().runs[id]?.keep_warm_skip, false)
+  useStore.setState({ notify: realNotify })
+  assert.deepEqual(notices, [], '切換成功不跳 toast')
 })
 
 test('「不用保溫」：沒釘成主力就不畫；daemon 對非主力回 400 not_primary', async () => {
