@@ -4,6 +4,7 @@ import { act, click, mockApi, mount, setupDom, teardownDom, unmountAll, until } 
 import { sharedMock, virtualMockTime } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
 import { QuotaStrip } from './QuotaStrip'
+import { toKindQuota } from '../api/normalize'
 
 const HOUR = 3600 * 1000
 const at = (ms: number) => new Date(Date.now() + ms).toISOString()
@@ -230,4 +231,38 @@ it('被點名的窗缺讀數（沒有列）：撞限明細行照舊', async () =
   const sevenLines = [...row.querySelectorAll('.quota-pop-line:not(.quota-pool-win)')].filter((l) => l.querySelector('.quota-win')?.textContent?.includes('7d'))
   assert.equal(sevenLines.length, 0, '缺讀數的窗在這列沒有列')
   assert.equal(row.querySelectorAll('.quota-pop-line.limit-hit').length, 1, '被點名的窗沒有列時，明細行留下來告知撞限')
+})
+
+it('codex 無 bucket 撞限經 normalize 分到五小時窗：列只五小時用完、七天照常，彈出層一致', async () => {
+  const untilIso = at(3 * HOUR + 20 * 60_000)
+  const raw = {
+    five_hour: { used_pct: 100, resets_at: new Date(Date.parse(untilIso) + 59_000).toISOString(), observed_at: null, low: false, critical: false },
+    seven_day: { used_pct: 16, resets_at: at(7 * 24 * HOUR), observed_at: null, low: false, critical: false },
+    fable: null,
+    reset_credits: null,
+    limit_hit: { message: 'codex limit reached', bucket: null, until: untilIso, at: at(0) },
+    plan: 'plus',
+    updated_at: at(0),
+    stale: false,
+    host: 'local',
+  }
+  const quota = toKindQuota(raw, 'codex')
+  assert.equal(quota?.limit_hit?.bucket, 'five_hour', 'normalize 已把無 bucket 撞限分到五小時窗')
+  await mountWith({ codex: quota })
+  const cell = document.querySelector<HTMLElement>('.quota-hp.codex')!
+  await until(() => cell.querySelector('.quota-bars-open') !== null, 'codex 格')
+  const rows = [...cell.querySelectorAll('.q-row')]
+  assert.equal(rows[0].querySelector('.q-win')?.textContent?.trim(), '5h')
+  assert.match(rows[0].querySelector('.q-usedup')?.textContent ?? '', /用完/, '列：五小時用完')
+  assert.equal(rows[1].querySelectorAll('.q-usedup').length, 0, '列：七天窗沒有用完字樣')
+  assert.equal(rows[1].querySelector('.q-num')?.textContent?.trim(), '84%', '列：七天窗照常 84%')
+  const pop = await openPop('.quota-hp.codex')
+  const five = popWindowLine(pop, '5h')!
+  const seven = popWindowLine(pop, '7d')!
+  assert.equal(five.querySelector('.quota-bar-pct')?.textContent?.trim(), '0', '彈出層：五小時 0%')
+  assert.equal(five.querySelectorAll('.quota-blocked-note').length, 0, '彈出層：五小時沒有第二行用完')
+  assert.equal(seven.querySelector('.quota-bar-pct')?.textContent?.trim(), '84', '彈出層：七天窗 84%')
+  assert.equal(seven.querySelectorAll('.quota-blocked-note').length, 0, '彈出層：七天窗沒有用完行')
+  assert.match(seven.querySelector('.quota-reset')?.textContent ?? '', /天/, '彈出層：七天窗倒數是自己的重置時刻')
+  assert.equal(pop.querySelectorAll('.quota-pop-line.limit-hit').length, 0, '彈出層：撞限明細行不再出現')
 })
