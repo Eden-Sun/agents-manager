@@ -135,10 +135,11 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()) };
 
   const goodbye = () => { quit(); expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
-  const spkOn = new Set(), spkPend = new Map();
+  const spkOn = new Set(), spkPend = new Map(), spkAt = new Map();
   let spkSeen = false, spkNoneAt = 0, spkNoneSent = false, spkTick = 0, spkLater = 0;
   const spkDebounce = p.speakerDebounce > 0 ? p.speakerDebounce : 200;
   const spkGrace = p.speakerGrace > 0 ? p.speakerGrace : 2000;
+  const spkKeep = 10000;
   const tileName = el => {
     const aria = norm(el.getAttribute('aria-label'));
     if (p.speakerSelf && aria.includes(p.speakerSelf)) return '';
@@ -154,6 +155,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const clearSpeakers = () => {
     for (const tid of spkPend.values()) clearTimeout(tid);
     spkPend.clear();
+    spkAt.clear();
     for (const nm of [...spkOn]) { spkOn.delete(nm); send('spk:-' + nm) }
   };
   const scanSpeakers = () => {
@@ -177,11 +179,17 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const nm = tileName(el);
       if (nm) cur.add(nm);
     }
+    const now = performance.now();
     for (const nm of cur) {
-      if (!spkOn.has(nm) && !spkPend.has(nm)) {
+      if (spkOn.has(nm)) {
+        if (now - (spkAt.get(nm) || 0) >= spkKeep) {
+          spkAt.set(nm, now);
+          send('spk:+' + nm);
+        }
+      } else if (!spkPend.has(nm)) {
         spkPend.set(nm, setTimeout(() => {
           spkPend.delete(nm);
-          if (!expired && !spkOn.has(nm)) { spkOn.add(nm); send('spk:+' + nm) }
+          if (!expired && !spkOn.has(nm)) { spkOn.add(nm); spkAt.set(nm, performance.now()); send('spk:+' + nm) }
         }, spkDebounce));
       }
     }
@@ -189,7 +197,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       if (!cur.has(nm)) { clearTimeout(tid); spkPend.delete(nm) }
     }
     for (const nm of [...spkOn]) {
-      if (!cur.has(nm)) { spkOn.delete(nm); send('spk:-' + nm) }
+      if (!cur.has(nm)) { spkOn.delete(nm); spkAt.delete(nm); send('spk:-' + nm) }
     }
   };
   const check = () => {

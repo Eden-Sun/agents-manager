@@ -145,6 +145,40 @@ func TestSpeakerTimelineAttribution(t *testing.T) {
 			want:   "B",
 		},
 		{
+			name: "monologue_with_keepalive_and_short_interjection_stays_A",
+			events: []struct {
+				kind, who string
+				sec       float64
+			}{
+				{"start", "A", 0.0},
+				{"start", "A", 10.0},
+				{"start", "A", 20.0},
+				{"start", "A", 30.0},
+				{"start", "A", 40.0},
+				{"start", "A", 50.0},
+				{"start", "A", 60.0},
+				{"start", "A", 70.0},
+				{"start", "B", 70.0},
+				{"stop", "B", 70.8},
+			},
+			prevAt: 60.0,
+			capAt:  80.0,
+			want:   "A",
+		},
+		{
+			name: "quick_line_within_1s_does_not_inherit_prior_speaker",
+			events: []struct {
+				kind, who string
+				sec       float64
+			}{
+				{"start", "A", 0.0},
+				{"stop", "A", 20.0},
+			},
+			prevAt: 20.0,
+			capAt:  20.8,
+			want:   "",
+		},
+		{
 			name: "prev_caption_clamps_window_to_second_speaker",
 			events: []struct {
 				kind, who string

@@ -5,13 +5,13 @@ import "time"
 const (
 	speakerWindow   = 30 * time.Second
 	speakerMaxOpen  = 30 * time.Second
-	speakerMinGap   = time.Second
 	speakerMaxSpans = 2000
 )
 
 type SpeakerSpan struct {
 	Name string
 	From time.Time
+	Seen time.Time
 	To   time.Time
 }
 
@@ -25,10 +25,13 @@ func (t *SpeakerTimeline) Start(name string, at time.Time) {
 	}
 	for i := len(t.spans) - 1; i >= 0; i-- {
 		if t.spans[i].Name == name && t.spans[i].To.IsZero() {
+			if at.After(t.spans[i].Seen) {
+				t.spans[i].Seen = at
+			}
 			return
 		}
 	}
-	t.spans = append(t.spans, SpeakerSpan{Name: name, From: at})
+	t.spans = append(t.spans, SpeakerSpan{Name: name, From: at, Seen: at})
 	if len(t.spans) > speakerMaxSpans {
 		t.spans = t.spans[len(t.spans)-speakerMaxSpans:]
 	}
@@ -72,7 +75,7 @@ func (t *SpeakerTimeline) Len() int { return len(t.spans) }
 func SpeakerWindow(at, prevAt time.Time) (from, to time.Time) {
 	to = at
 	from = at.Add(-speakerWindow)
-	if !prevAt.IsZero() && prevAt.Before(at) && at.Sub(prevAt) >= speakerMinGap && prevAt.After(from) {
+	if !prevAt.IsZero() && prevAt.Before(at) && prevAt.After(from) {
 		from = prevAt
 	}
 	return from, to
@@ -87,7 +90,11 @@ func (t *SpeakerTimeline) Attribute(from, to time.Time) string {
 		end := s.To
 		if end.IsZero() {
 			end = to
-			if capEnd := s.From.Add(speakerMaxOpen); capEnd.Before(end) {
+			seen := s.Seen
+			if seen.IsZero() {
+				seen = s.From
+			}
+			if capEnd := seen.Add(speakerMaxOpen); capEnd.Before(end) {
 				end = capEnd
 			}
 		}
