@@ -30,7 +30,7 @@ func (p *Processor) markScheduledEcho(ctx context.Context, e *event) {
 	}
 	var marked []db.Message
 	if err := p.write(ctx, func(q db.CoreConn) (err error) {
-		marked, err = turnclose.MarkScheduled(ctx, q, e.conv, row)
+		marked, err = turnclose.MarkScheduled(ctx, q, e.conv, []transcriptread.ScheduledRow{row})
 		return err
 	}); err != nil {
 		slog.Warn("could not mark the echo of a scheduled prompt", "bot", e.bot.ID, "error", err)

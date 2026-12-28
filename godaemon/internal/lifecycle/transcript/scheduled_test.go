@@ -2,39 +2,93 @@ package transcript
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
-func TestSyncTurnsTheEchoOfAScheduledPromptIntoANoteOnce(t *testing.T) {
-	f := newGrokFixture(t, nil)
-	f.turn(t, "typed", "completed", "check the build", "web")
-	f.turn(t, "woken", "completed", "check the build", "hook")
-	at := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	if err := f.store.Write(context.Background(), func(q db.CoreConn) error {
-		if _, err := q.ExecContext(context.Background(), "UPDATE turns SET origin = 'external' WHERE id = 'woken'"); err != nil {
-			return err
-		}
-		_, err := q.ExecContext(context.Background(), "UPDATE messages SET created_at = ?", at)
-		return err
-	}); err != nil {
+func (f grokFixture) submitted(t *testing.T, turn, promptID, text string) {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"payload": map[string]any{"prompt_id": promptID, "prompt": text}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	body := cjson(map[string]any{
-		"type": "user", "uuid": "w1", "promptId": "p", "isMeta": true, "turnOrigin": "scheduled", "timestamp": at,
-		"message": map[string]any{"role": "user", "content": "check the build"},
+	f.turn(t, turn, "completed", text, "hook")
+	f.exec(t, "INSERT INTO hook_events (id, bot_id, provider, source, body_json, received_at) VALUES (?,?,'claude','http',?,?)", "ev-"+turn, f.botID, string(body), db.Now())
+	f.exec(t, "UPDATE turns SET origin = 'external', claude_submit_event_id = ? WHERE id = ?", "ev-"+turn, turn)
+}
+
+func wakeRow(promptID, text string) string {
+	return cjson(map[string]any{
+		"type": "user", "uuid": "u-" + promptID, "promptId": promptID, "isMeta": true, "turnOrigin": "scheduled",
+		"timestamp": time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+		"message":   map[string]any{"role": "user", "content": text},
 	})
+}
+
+func (f grokFixture) labelled(t *testing.T, body string) string {
+	t.Helper()
 	for range 2 {
 		if err := f.env.markScheduled(context.Background(), BotRow{ID: f.botID}, body); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := f.text(t, "SELECT group_concat(turn_id || ':' || role, ',') FROM (SELECT turn_id, role FROM messages ORDER BY rowid)"); got != "typed:user,woken:system" {
+	return f.text(t, "SELECT group_concat(turn_id || ':' || role, ',') FROM (SELECT turn_id, role FROM messages ORDER BY rowid)")
+}
+
+func TestOnlyTheEchoOfTheScheduledSubmitBecomesANote(t *testing.T) {
+	for name, typed := range map[string]string{
+		"shorter": "check", "identical": "check the build", "longer": "check the builds", "around": "please check the build",
+	} {
+		for _, order := range []string{"typed before the wake", "typed after the wake"} {
+			f := newGrokFixture(t, nil)
+			want := "typed:user,woken:system"
+			if order == "typed before the wake" {
+				f.submitted(t, "typed", "p-typed", typed)
+				f.submitted(t, "woken", "p-wake", "check the build")
+			} else {
+				f.submitted(t, "woken", "p-wake", "check the build")
+				f.submitted(t, "typed", "p-typed", typed)
+				want = "woken:system,typed:user"
+			}
+			if got := f.labelled(t, wakeRow("p-wake", "check the build")); got != want {
+				t.Fatal(name, order, got)
+			}
+			if len(f.sink.msgs) != 1 || f.text(t, "SELECT content FROM messages WHERE turn_id = 'typed'") != typed {
+				t.Fatal(name, order, f.sink.msgs)
+			}
+		}
+	}
+}
+
+func TestAWakeupRepeatingEveryMinuteLabelsEachOneAndNothingElse(t *testing.T) {
+	f := newGrokFixture(t, nil)
+	var body []string
+	for _, id := range []string{"p1", "p2", "p3"} {
+		f.submitted(t, "wake-"+id, id, "check the build")
+		f.submitted(t, "typed-"+id, "typed-"+id, "check the build")
+		body = append(body, wakeRow(id, "check the build"))
+	}
+	want := "wake-p1:system,typed-p1:user,wake-p2:system,typed-p2:user,wake-p3:system,typed-p3:user"
+	if got := f.labelled(t, strings.Join(body, "\n")); got != want {
 		t.Fatal(got)
 	}
-	if len(f.sink.msgs) != 1 {
-		t.Fatal(f.sink.msgs)
+}
+
+func TestWithoutTheHookEventOrItsIdNothingIsRewritten(t *testing.T) {
+	f := newGrokFixture(t, nil)
+	f.turn(t, "nohook", "completed", "check the build", "hook")
+	f.exec(t, "UPDATE turns SET origin = 'external'")
+	f.submitted(t, "pruned", "p-wake", "check the build")
+	f.exec(t, "DELETE FROM hook_events")
+	f.submitted(t, "noid", "", "check the build")
+	f.submitted(t, "pane", "p-other", "check the build")
+	f.exec(t, "UPDATE messages SET content = 'what I typed' WHERE turn_id = 'pane'")
+	body := wakeRow("p-wake", "check the build") + "\n" + wakeRow("", "check the build") + "\n" + wakeRow("p-other", "check the build")
+	if got := f.labelled(t, body); got != "nohook:user,pruned:user,noid:user,pane:user" {
+		t.Fatal(got)
 	}
 }

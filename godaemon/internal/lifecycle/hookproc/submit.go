@@ -158,7 +158,7 @@ func (p *Processor) openTerminalSubmit(ctx context.Context, run db.Run, e *event
 			}
 		}
 		if isScheduled {
-			marked, err := turnclose.MarkScheduled(ctx, q, e.conv, scheduled)
+			marked, err := turnclose.MarkScheduled(ctx, q, e.conv, []transcriptread.ScheduledRow{scheduled})
 			if err != nil {
 				return err
 			}

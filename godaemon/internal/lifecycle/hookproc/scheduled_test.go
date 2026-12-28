@@ -37,7 +37,10 @@ func (w wake) row() {
 
 func (w wake) hook(event, id string, fields map[string]any) {
 	w.t.Helper()
-	fields["hook_event_name"], fields["session_id"], fields["prompt_id"], fields["transcript_path"] = event, "sess-1", "p-wake", w.path
+	if fields["prompt_id"] == nil {
+		fields["prompt_id"] = "p-wake"
+	}
+	fields["hook_event_name"], fields["session_id"], fields["transcript_path"] = event, "sess-1", w.path
 	payload, err := json.Marshal(fields)
 	if err != nil {
 		w.t.Fatal(err)
@@ -99,5 +102,40 @@ func TestAWakeupRowWrittenAfterTheSubmitIsMarkedAtTheStop(t *testing.T) {
 	w.hook("Stop", "ev-2", map[string]any{"stop_hook_active": false, "last_assistant_message": "green"})
 	if w.shown() != "system,assistant" || w.turnsInRun("rc") != "1" {
 		t.Fatal(w.shown(), w.turnsInRun("rc"))
+	}
+}
+
+func TestWhatTheUserTypedInThePaneIsNeverRewritten(t *testing.T) {
+	t.Parallel()
+	for _, typed := range []string{"check", "check the build", "check the builds", "please check the build"} {
+		for _, before := range []bool{true, false} {
+			w := newWake(t)
+			w.row()
+			say := func() {
+				now := w.real(0)
+				payload, err := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": "sess-1", "prompt_id": "p-typed", "transcript_path": w.path, "prompt": typed})
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.deliver("ev-typed", string(payload), now)
+				w.hook("Stop", "ev-typed-stop", map[string]any{"prompt_id": "p-typed", "stop_hook_active": false, "last_assistant_message": "typed reply"})
+			}
+			wake := func() {
+				w.submit("ev-wake")
+				w.hook("Stop", "ev-wake-stop", map[string]any{"stop_hook_active": false, "last_assistant_message": "wake reply"})
+			}
+			if before {
+				say()
+				wake()
+			} else {
+				wake()
+				say()
+			}
+			got := w.one("SELECT COALESCE(group_concat(content, '|'), '') FROM (SELECT content FROM messages WHERE role='user' ORDER BY rowid)")
+			notes := w.one("SELECT COUNT(*) FROM messages WHERE role='system' AND content LIKE '{\"type\":\"scheduled\"%'")
+			if got != typed || notes != "1" {
+				t.Fatal(typed, before, got, notes, w.shown())
+			}
+		}
 	}
 }

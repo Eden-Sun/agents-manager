@@ -19,15 +19,8 @@ func (e Env) markScheduled(ctx context.Context, bot BotRow, body string) error {
 	}
 	var marked []db.Message
 	if err := e.Store.Write(ctx, func(q db.CoreConn) error {
-		marked = nil
-		for _, row := range rows {
-			m, err := turnclose.MarkScheduled(ctx, q, conv, row)
-			if err != nil {
-				return err
-			}
-			marked = append(marked, m...)
-		}
-		return nil
+		marked, err = turnclose.MarkScheduled(ctx, q, conv, rows)
+		return err
 	}); err != nil {
 		return err
 	}
