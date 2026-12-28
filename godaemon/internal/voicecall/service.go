@@ -122,11 +122,13 @@ type Service struct {
 	NewID  func() string
 	Timing Timing
 
-	mu      sync.Mutex
-	current *Call
-	meeting *MeetingReservation
-	unsure  *doubted
-	stopped bool
+	records    *ALSA
+	recovering chan struct{}
+	mu         sync.Mutex
+	current    *Call
+	meeting    *MeetingReservation
+	unsure     *doubted
+	stopped    bool
 }
 
 type Refusal struct {
@@ -148,6 +150,15 @@ func (s *Service) Start(ctx context.Context, botID string) (*Call, *Link, *Refus
 }
 
 func (s *Service) start(ctx context.Context, botID string, slot *MeetingReservation, meeting *MeetingCall) (*Call, *Link, *Refusal) {
+	if s.recovering != nil {
+		select {
+		case <-s.recovering:
+		case <-ctx.Done():
+			return nil, nil, &Refusal{Reason: RefuseEnding}
+		case <-time.After(s.Timing.Start):
+			return nil, nil, &Refusal{Reason: RefuseEnding}
+		}
+	}
 	if !s.Audio.Ready(botID) {
 		return nil, nil, &Refusal{Reason: RefuseNoAudio}
 	}
@@ -225,13 +236,15 @@ func (s *Service) ActiveCall() (string, bool) {
 type doubted struct {
 	Owner
 	retrying    bool
-	seenWithout bool
+	Until       time.Time `json:"until"`
+	SeenWithout bool      `json:"seen_without,omitempty"`
 }
 
 func (s *Service) doubt(o Owner) {
 	s.mu.Lock()
 	if s.unsure == nil || s.unsure.Owner != o {
-		s.unsure = &doubted{Owner: o}
+		s.unsure = &doubted{Owner: o, Until: time.Now().Add(s.Timing.RetryFor)}
+		s.savePending()
 	}
 	s.mu.Unlock()
 }
@@ -245,21 +258,29 @@ func (s *Service) settle(ctx context.Context) bool {
 	if o == nil {
 		return true
 	}
-	if !s.HangUpLeftover(ctx, o.Owner) {
+	allowed := func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !s.stopped && s.unsure == o && !o.SeenWithout
+	}
+	if !s.hangUpLeftover(ctx, o.Owner, allowed) {
 		return false
 	}
 	s.mu.Lock()
 	if s.unsure == o {
+		s.clearPending()
 		s.unsure = nil
 	}
 	s.mu.Unlock()
 	return true
 }
 
-func (s *Service) settleLater() {
+func (s *Service) settleLater() { s.retryHangUp(0) }
+
+func (s *Service) retryHangUp(fastRetries int) {
 	s.mu.Lock()
 	o := s.unsure
-	if o == nil || o.retrying || s.Timing.Retry <= 0 {
+	if s.stopped || o == nil || o.retrying || s.Timing.Retry <= 0 {
 		s.mu.Unlock()
 		return
 	}
@@ -268,13 +289,14 @@ func (s *Service) settleLater() {
 	waiting := func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return !s.stopped && s.current == nil && s.unsure == o
+		return !s.stopped && s.current == nil && s.unsure == o && !o.SeenWithout
 	}
 	stays := func(inTime bool) bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		o.retrying = inTime && !s.stopped && s.current == nil && s.unsure == o
-		if !inTime && s.unsure == o {
+		if !inTime && !s.stopped && s.unsure == o {
+			s.clearPending()
 			slog.Warn("voice call: not seen to end within the time; the next call checks again", "bot", o.BotID)
 		}
 		return o.retrying
@@ -283,28 +305,40 @@ func (s *Service) settleLater() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.unsure == o {
+			s.clearPending()
 			s.unsure = nil
 		}
 	}
 	spawn("voice call settle", func() {
 		without := 0
-		allowed := func() bool { return !o.seenWithout && waiting() }
-		for until := time.Now().Add(s.Timing.RetryFor); ; {
-			time.Sleep(s.Timing.Retry)
-			if !stays(time.Now().Before(until)) {
+		for {
+			delay := s.Timing.Retry
+			if fastRetries > 0 {
+				delay = min(delay, 2*time.Second)
+				fastRetries--
+			}
+			time.Sleep(min(delay, time.Until(o.Until)))
+			if !stays(time.Now().Before(o.Until)) {
 				return
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), s.Timing.HangUp)
+			ctx, cancel := context.WithTimeout(context.Background(), min(s.Timing.HangUp, time.Until(o.Until)))
 			bot, err := s.Bots.Bot(ctx, o.BotID)
 			gone, shown := err == nil && (bot.RunID != o.RunID || !bot.Running), false
 			if err == nil && !gone {
-				shown, err = s.pressHangUp(ctx, o.BotID, o.RunID, allowed)
+				shown, err = s.pressHangUp(ctx, o.BotID, o.RunID, waiting)
 			}
 			cancel()
 			if without++; err != nil || shown {
 				without = 0
 			}
-			o.seenWithout = o.seenWithout || without > 0
+			if without > 0 && !o.SeenWithout {
+				s.mu.Lock()
+				o.SeenWithout = true
+				if !s.stopped && s.unsure == o {
+					s.savePending()
+				}
+				s.mu.Unlock()
+			}
 			if gone || without == settledAfter {
 				settled()
 				slog.Info("voice call: a call that was not seen to end is closed now", "bot", o.BotID, "bot_gone", gone)
@@ -339,6 +373,10 @@ func (s *Service) Shutdown(wait time.Duration) {
 }
 
 func (s *Service) HangUpLeftover(ctx context.Context, o Owner) (done bool) {
+	return s.hangUpLeftover(ctx, o, nil)
+}
+
+func (s *Service) hangUpLeftover(ctx context.Context, o Owner, allowed func() bool) bool {
 	bot, err := s.Bots.Bot(ctx, o.BotID)
 	if err != nil {
 		return false
@@ -346,7 +384,7 @@ func (s *Service) HangUpLeftover(ctx context.Context, o Owner) (done bool) {
 	if bot.RunID != o.RunID || !bot.Running {
 		return true
 	}
-	shown, err := s.pressHangUp(ctx, o.BotID, o.RunID, nil)
+	shown, err := s.pressHangUp(ctx, o.BotID, o.RunID, allowed)
 	return err == nil && !shown
 }
 

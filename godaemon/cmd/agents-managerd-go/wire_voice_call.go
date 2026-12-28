@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
@@ -13,8 +14,6 @@ import (
 const (
 	voiceCallLoopName     = "voice-call"
 	voiceCallShutdownWait = 8 * time.Second
-	voiceCallLeftoverTry  = 2 * time.Second
-	voiceCallLeftoverMax  = 5
 	voiceCallScreenLines  = 60
 )
 
@@ -29,18 +28,30 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 	host := &callHost{c: c, conf: voicecall.ConfPath(dataDir), ready: audio.Ready, macs: macs}
 	c.callHost = host
 	svc := &voicecall.Service{Bots: voiceCallBots{c}, Audio: callAudioByHost{host: host, local: audio, mac: mac}, NewID: db.NewULID, Timing: voicecall.DefaultTiming()}
+	var recoverCall func(context.Context)
+	if c.opts.live {
+		recoverCall = svc.PrepareRecovery(audio)
+	}
 	mac.HangUp = svc.HangUpLeftover
 	talk := c.callTalk()
 	svc.Talk = talk
 	c.calls = svc
 	c.meetings = c.newMeetings(dataDir, macs, mac)
 	c.loops = append(c.loops, loop{name: voiceCallLoopName, run: func(ctx context.Context) {
-		if c.opts.live {
+		func() {
+			defer gosafe.Recover("voice call startup recovery")
+			if recoverCall != nil {
+				defer recoverCall(ctx)
+			}
+			if !c.opts.live || ctx.Err() != nil {
+				return
+			}
 			c.meetings.open(ctx)
 			if err := talk.Recover(ctx); err != nil {
 				slog.Warn("voice call: blocks of earlier calls could not be closed", "error", err)
 			}
-			c.recoverVoiceCall(ctx, svc, audio)
+		}()
+		if c.opts.live && ctx.Err() == nil {
 			spawnLegacyRestore(ctx, voicecall.NewLegacy(dataDir, host))
 			c.watchCallMacs(ctx, macs, mac)
 		}
@@ -49,34 +60,6 @@ func (c *core) wireVoiceCalls(dataDir string) *voicecall.Service {
 		svc.Shutdown(voiceCallShutdownWait)
 	}})
 	return svc
-}
-
-func (c *core) recoverVoiceCall(ctx context.Context, svc *voicecall.Service, audio *voicecall.ALSA) {
-	if err := audio.Prepare(); err != nil {
-		slog.Warn("voice call: the audio files could not be written", "error", err)
-	}
-	left, err := audio.Leftover()
-	if err != nil {
-		slog.Warn("voice call: the record of the previous call could not be read", "error", err)
-	}
-	if left != nil {
-		slog.Info("voice call: hanging up a call left by the previous daemon", "bot", left.BotID)
-		for range voiceCallLeftoverMax {
-			if ctx.Err() != nil {
-				return
-			}
-			if svc.HangUpLeftover(ctx, *left) {
-				if err := audio.Settled(); err != nil {
-					slog.Warn("voice call: the record of the previous call could not be removed", "error", err)
-				}
-				return
-			}
-			select {
-			case <-ctx.Done():
-			case <-time.After(voiceCallLeftoverTry):
-			}
-		}
-	}
 }
 
 func (b voiceCallBots) Bot(ctx context.Context, id string) (voicecall.Bot, error) {
