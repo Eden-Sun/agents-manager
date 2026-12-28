@@ -76,7 +76,7 @@ test('手機 idle：冷快取只出一顆 chip 在卡片左下，不出整行警
   assert.ok(chip, 'chip 在卡片內')
   assert.equal(chip.textContent, '快取冷 · 811K')
   assert.equal(chip.getAttribute('title'), '快取已過期，送出這則會重寫約 811K')
-  assert.ok(box().querySelector('.pc-tools > .attach-pick'), '附件鍵在右邊')
+  assert.ok(box().querySelector('.pc-tools > .attach-pick-wrap, .pc-tools > .attach-pick'), '附件鍵在右邊')
   assert.ok(box().querySelector('.pc-tools > .voice-btn-wrap, .pc-tools > .voice-btn'), '語音鍵在右邊')
   const send = box().querySelector<HTMLButtonElement>('.big-slot > .send-btn')!
   assert.equal(send.textContent?.trim(), '送出')

@@ -156,7 +156,8 @@
     color: var(--bg-panel);
   }
 
-  .phone-card .voice-btn-wrap {
+  .phone-card .voice-btn-wrap,
+  .phone-card .attach-pick-wrap {
     align-self: auto;
   }
 
