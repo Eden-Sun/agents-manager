@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/calltalk"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/entry"
@@ -97,21 +98,27 @@ type Service struct {
 }
 
 type session struct {
-	upcoming string
-	style    string
-	view     Meeting
-	ctx      context.Context
-	cancel   context.CancelFunc
-	done     chan struct{}
-	timer    *time.Timer
-	captions []Caption
-	epoch    uint64
-	call     Call
-	heard    []heard
-	closings uint64
-	voice    *voice
-	gateMu   sync.Mutex
-	names    nameMatcher
+	upcoming   string
+	style      string
+	view       Meeting
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan struct{}
+	timer      *time.Timer
+	captions   []Caption
+	epoch      uint64
+	call       Call
+	heard      []heard
+	closings   uint64
+	voice      *voice
+	gateMu     sync.Mutex
+	names      nameMatcher
+	speakers   *calltalk.SpeakerTimeline
+	spkMu      sync.Mutex
+	pendingSpk []SpeakerEvent
+	spkSink    speakerSink
+	lastUserAt time.Time
+	spkNoTiles bool
 }
 
 func (s *Service) publish(r *session) {
@@ -195,7 +202,7 @@ func (s *Service) resolveRole(roleID string) (string, string, []string, bool) {
 func (s *Service) begin(bot, name, style string, sounds []string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
 	names := newNameMatcher(name, sounds)
-	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	s.current = r
 	return r
 }

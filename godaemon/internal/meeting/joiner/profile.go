@@ -14,17 +14,23 @@ var profileJSON []byte
 var pageJS string
 
 type pageProfile struct {
-	Name        string `json:"name"`
-	Password    string `json:"password"`
-	Consent     string `json:"consent"`
-	Join        string `json:"join"`
-	Leave       string `json:"leave"`
-	Count       string `json:"count"`
-	Recording   string `json:"recording"`
-	Language    string `json:"language"`
-	Silence     int64  `json:"silence"`
-	Alone       int64  `json:"alone"`
-	InitialWait int64  `json:"initialWait"`
+	Name            string `json:"name"`
+	Password        string `json:"password"`
+	Consent         string `json:"consent"`
+	Join            string `json:"join"`
+	Leave           string `json:"leave"`
+	Count           string `json:"count"`
+	Recording       string `json:"recording"`
+	Language        string `json:"language"`
+	SpeakerTile     string `json:"speakerTile"`
+	SpeakerActive   string `json:"speakerActive"`
+	SpeakerName     string `json:"speakerName"`
+	SpeakerSelf     string `json:"speakerSelf"`
+	SpeakerDebounce int64  `json:"speakerDebounce"`
+	SpeakerGrace    int64  `json:"speakerGrace"`
+	Silence         int64  `json:"silence"`
+	Alone           int64  `json:"alone"`
+	InitialWait     int64  `json:"initialWait"`
 }
 
 func loadProfile(raw []byte) (pageProfile, error) {
@@ -49,6 +55,7 @@ func loadProfile(raw []byte) (pageProfile, error) {
 
 func (p pageProfile) script(t timing) string {
 	p.Silence, p.Alone, p.InitialWait = t.silence.Milliseconds(), t.alone.Milliseconds(), t.initialWait.Milliseconds()
+	p.SpeakerDebounce, p.SpeakerGrace = t.speakerDebounce.Milliseconds(), t.speakerGrace.Milliseconds()
 	raw, _ := json.Marshal(p)
 	return pageJS + "(" + string(raw) + ")"
 }

@@ -44,6 +44,7 @@ export interface MeetingCaption {
   text: string
   at: string
   unheard?: boolean
+  speaker?: string
 }
 
 export interface JoinMeetingInput {
@@ -125,8 +126,9 @@ export function normalizeCaption(raw: unknown): MeetingCaption | null {
   const text = typeof raw.text === 'string' ? raw.text : ''
   const at = typeof raw.at === 'string' ? raw.at : new Date().toISOString()
   const unheard = raw.unheard === true
+  const speaker = who === 'user' && typeof raw.speaker === 'string' && raw.speaker.trim() ? raw.speaker.trim() : undefined
   if (seq === null || who === null || !text) return null
-  return unheard ? { seq, who, text, at, unheard: true } : { seq, who, text, at }
+  return { seq, who, text, at, ...(unheard ? { unheard: true } : {}), ...(speaker ? { speaker } : {}) }
 }
 
 export function isMeetingLive(state: MeetingState | null | undefined): boolean {

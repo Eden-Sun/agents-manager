@@ -6,6 +6,7 @@ export interface CallTalkLine {
   who: 'user' | 'claude' | 'agm'
   text: string
   unheard?: boolean
+  speaker?: string
 }
 
 export interface CallTalk {
@@ -41,7 +42,8 @@ function read(content: string): CallTalk | null {
     const id = text(l.id)
     const said = text(l.text)
     if (!id || !said || (l.who !== 'user' && l.who !== 'claude' && l.who !== 'agm')) continue
-    lines.push({ id, at: text(l.at) ?? '', who: l.who, text: said })
+    const speaker = l.who === 'user' ? text(l.speaker) : null
+    lines.push({ id, at: text(l.at) ?? '', who: l.who, text: said, ...(speaker ? { speaker } : {}) })
   }
   return { callId, startedAt, endedAt: text(raw.ended_at), interrupted: raw.interrupted === true, open: raw.open === true, lines }
 }

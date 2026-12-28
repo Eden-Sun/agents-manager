@@ -105,15 +105,17 @@ type Config struct {
 }
 
 type timing struct {
-	load, form, refused, joined time.Duration
-	poll, answer, grace, relink time.Duration
-	silence, alone, initialWait time.Duration
+	load, form, refused, joined   time.Duration
+	poll, answer, grace, relink   time.Duration
+	silence, alone, initialWait   time.Duration
+	speakerDebounce, speakerGrace time.Duration
 }
 
 var defaultTiming = timing{
 	load: 20 * time.Second, form: 15 * time.Second, refused: 8 * time.Second, joined: 25 * time.Second,
 	poll: 500 * time.Millisecond, answer: 1500 * time.Millisecond, grace: 2 * time.Second, relink: 10 * time.Second,
 	silence: 5 * time.Second, alone: 3 * time.Minute, initialWait: 10 * time.Minute,
+	speakerDebounce: 200 * time.Millisecond, speakerGrace: 2 * time.Second,
 }
 
 type Joiner struct {

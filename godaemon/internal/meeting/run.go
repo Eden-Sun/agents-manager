@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,11 +84,17 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 			changes := j.Participants()
 			workers.Go(func() { guarded(func() { s.end(r, j) }) })
 			workers.Go(func() { guarded(func() { s.follow(r, changes) }) })
+			if src, ok := j.(speakerSource); ok {
+				if spk := src.Speakers(); spk != nil {
+					workers.Go(func() { guarded(func() { s.followSpeakers(r, spk) }) })
+				}
+			}
 		})
 		attempts.Wait()
 		if call == nil || !inside || r.ctx.Err() != nil {
 			return
 		}
+		s.attachSpeakerSink(r, call)
 		if r.upcoming != "" {
 			if err := s.openApproved(r, call); err != nil {
 				s.fail(r, err)
@@ -153,6 +160,103 @@ func (s *Service) follow(r *session, changes <-chan PageState) {
 				changes = nil
 			}
 		}
+	}
+}
+
+func (s *Service) attachSpeakerSink(r *session, call Call) {
+	sink, ok := call.(speakerSink)
+	if !ok {
+		return
+	}
+	r.spkMu.Lock()
+	defer r.spkMu.Unlock()
+	for _, ev := range r.pendingSpk {
+		forwardSpeaker(sink, ev)
+	}
+	r.pendingSpk = nil
+	r.spkSink = sink
+}
+
+func forwardSpeaker(sink speakerSink, ev SpeakerEvent) {
+	if sink == nil {
+		return
+	}
+	switch ev.Kind {
+	case "start":
+		sink.SpeakerStart(ev.Name, ev.At)
+	case "stop":
+		sink.SpeakerStop(ev.Name, ev.At)
+	case "reset":
+		sink.SpeakerReset(ev.At)
+	}
+}
+
+func isSelfSpeaker(got, botName string) bool {
+	g := strings.TrimSpace(got)
+	if g == "" {
+		return false
+	}
+	for _, self := range []string{botName, botName + " (AI)", "Claude (AI)"} {
+		if self != "" && strings.EqualFold(g, strings.TrimSpace(self)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) followSpeakers(r *session, events <-chan SpeakerEvent) {
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case ev, ok := <-events:
+			if !ok {
+				return
+			}
+			s.handleSpeaker(r, ev)
+		}
+	}
+}
+
+func (s *Service) handleSpeaker(r *session, ev SpeakerEvent) {
+	s.mu.Lock()
+	if r.ctx.Err() != nil {
+		s.mu.Unlock()
+		return
+	}
+	if ev.Kind == "unavailable" {
+		if !r.spkNoTiles {
+			r.spkNoTiles = true
+			slog.Info("meeting: speaker labels unavailable", "meeting", r.view.ID)
+		}
+		s.mu.Unlock()
+		return
+	}
+	if (ev.Kind == "start" || ev.Kind == "stop") && isSelfSpeaker(ev.Name, r.view.Name) {
+		s.mu.Unlock()
+		return
+	}
+	if ev.At.IsZero() {
+		ev.At = time.Now().UTC()
+	}
+	switch ev.Kind {
+	case "start":
+		r.speakers.Start(ev.Name, ev.At)
+	case "stop":
+		r.speakers.Stop(ev.Name, ev.At)
+	case "reset":
+		r.speakers.Reset(ev.At)
+	default:
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	r.spkMu.Lock()
+	defer r.spkMu.Unlock()
+	if r.spkSink != nil {
+		forwardSpeaker(r.spkSink, ev)
+	} else if len(r.pendingSpk) < 128 {
+		r.pendingSpk = append(r.pendingSpk, ev)
 	}
 }
 
@@ -436,6 +540,10 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 		r.voice.echo()
 	} else {
 		r.voice.user(said, now)
+		if r.speakers != nil {
+			cap.Speaker = r.speakers.AttributeAt(cap.At, r.lastUserAt)
+		}
+		r.lastUserAt = cap.At
 	}
 	s.tell(r, cap)
 	if spokenLeave(said, r.names) {
@@ -485,6 +593,9 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer close(r.done)
+	if r.speakers != nil {
+		r.speakers.CloseAll(time.Now().UTC())
+	}
 	if unclean {
 		s.retryCleanup(id, time.Second)
 		if r.view.Error == nil {
