@@ -226,6 +226,9 @@ func (a apiConfigWriter) PatchProject(ctx context.Context, projectID string, pat
 		if patch.SpecialistDispatch != nil {
 			p.SpecialistDispatch = *patch.SpecialistDispatch
 		}
+		if patch.WorkMode != nil {
+			p.WorkMode = *patch.WorkMode
+		}
 		if r := patch.Relocate; r != nil {
 			p.Path = r.New
 		}

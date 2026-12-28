@@ -27,6 +27,14 @@ var botsGroupRoutes = map[string][]string{
 		"POST /relay/spawn/claim",
 		"POST /relay/spawn/finish",
 	},
+	"executorrules": {
+		"GET /api/executor-rules",
+		"PUT /api/executor-rules",
+		"DELETE /api/executor-rules",
+		"GET /api/executor-rules/preview",
+		"GET /api/executor-rules/shadow",
+		"PUT /api/executor-rules/shadow/{id}",
+	},
 	"drafts": {
 		"PUT /api/drafts/{key}",
 	},

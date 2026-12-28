@@ -88,6 +88,8 @@ func Owned(parts []string) bool {
 		return ownedProjectPath(parts[1:])
 	case "build":
 		return ownedBuildPath(parts[1:])
+	case "executor_rules":
+		return ownedRulePath(parts[1:])
 	}
 	if keys, ok := ownedFlatKeys[parts[0]]; ok {
 		if parts[0] == "agents" && len(parts) > 1 && parts[1] == "projects" {
@@ -100,6 +102,20 @@ func Owned(parts []string) bool {
 			return ownedAPIPath(parts)
 		}
 		return len(parts) == 1 || len(parts) == 2 && keys[parts[1]]
+	}
+	return false
+}
+
+func ownedRulePath(parts []string) bool {
+	switch len(parts) {
+	case 0:
+		return true
+	case 1:
+		return tomlKeys(ExecutorRuleCfg{})[parts[0]]
+	case 2:
+		return parts[0] == "fields" && tomlKeys(ExecutorRuleFields{})[parts[1]]
+	case 3:
+		return parts[0] == "fields" && parts[1] == "near_reset" && tomlKeys(ExecutorNearReset{})[parts[2]]
 	}
 	return false
 }
@@ -123,6 +139,7 @@ type ownedDoc struct {
 	Updates    *UpdatesCfg            `toml:"updates,omitempty"`
 	Turbo      *TurboCfg              `toml:"turbo,omitempty"`
 	Meeting    *MeetingCfg            `toml:"meeting,omitempty"`
+	Rules      []ExecutorRuleCfg      `toml:"executor_rules,omitempty"`
 }
 
 type judgeDoc struct {
@@ -177,7 +194,7 @@ func unlessDefault[T any](v, def T) *T {
 
 func ownedView(c Config, seen []byte) ownedDoc {
 	d := DefaultConfig()
-	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects, Build: c.Build,
+	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects, Build: c.Build, Rules: c.ExecutorRules,
 		Codex: unlessDefault(c.Codex, d.Codex), Claude: unlessDefault(c.Claude, d.Claude),
 		Changelog: unlessDefault(c.ChangelogTranslate, d.ChangelogTranslate),
 		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI),
@@ -217,6 +234,7 @@ func unowned(c Config) Config {
 	c.Judge, c.ReleaseTriage = JudgeCfg{}, ReleaseTriageCfg{}
 	c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI, c.GeminiAPI = ChangelogTranslateCfg{}, ClaudeAPICfg{}, OpenAICfg{}, GeminiCfg{}
 	c.MuseAPI = MuseAPICfg{}
+	c.ExecutorRules = nil
 	c.Turbo, c.Meeting = TurboCfg{}, MeetingCfg{}
 	return c
 }
@@ -228,6 +246,7 @@ func withUnownedOf(from, c Config) Config {
 	from.Judge, from.ReleaseTriage = c.Judge, c.ReleaseTriage
 	from.ChangelogTranslate, from.ClaudeAPI, from.OpenAIAPI, from.GeminiAPI = c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI, c.GeminiAPI
 	from.MuseAPI = c.MuseAPI
+	from.ExecutorRules = c.ExecutorRules
 	from.Turbo, from.Meeting = c.Turbo, c.Meeting
 	return from
 }

@@ -11,6 +11,7 @@ type ShareEntry struct {
 	Name     string
 	Size     uint64
 	Modified int64
+	Landed   int64
 	Version  string
 }
 

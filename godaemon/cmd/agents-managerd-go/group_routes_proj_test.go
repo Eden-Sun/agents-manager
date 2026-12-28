@@ -4,6 +4,7 @@ var projGroupRoutes = map[string][]string{
 	"core": {
 		"DELETE /api/projects/{id}",
 		"PATCH /api/projects/{id}",
+		"PUT /api/projects/{id}/work-mode",
 		"POST /api/projects",
 		"POST /api/projects/{id}/bots",
 		"POST /api/projects/{id}/members",

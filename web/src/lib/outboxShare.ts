@@ -1,7 +1,7 @@
 import { normalizeShareMime, saveBlob } from '../share/shareImage'
 import { loadOutboxBlob, loadOutboxTicketUrl } from './outboxFileBlob'
 import { createLimiter } from './outboxPreviewCache'
-import { downloadFailure, isStandalonePwa, openExternalInSafari, outboxFileKey, splitOutboxName, type OutboxRow } from './outboxList'
+import { downloadFailure, isStandalonePwa, openExternalInSafari, outboxFileKey, outboxFileVersion, splitOutboxName, type OutboxRow } from './outboxList'
 import { t } from './i18n'
 
 export const MAX_SHARE_BYTES = 100 * 1024 * 1024
@@ -29,7 +29,7 @@ const entries = new Map<string, Entry>()
 export class PopupBlockedError extends Error {}
 
 function stampOf(row: OutboxRow): string {
-  return `${row.modified}:${row.size}`
+  return outboxFileVersion(row)
 }
 
 function touch(key: string, entry: Entry) {

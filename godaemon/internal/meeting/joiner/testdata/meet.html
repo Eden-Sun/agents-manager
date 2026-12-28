@@ -12,6 +12,18 @@
 </main>
 <main id="room" hidden>
   <div>Claude（你）</div>
+  <section id="tiles">
+    <figure class="gc-tile" id="tile-self" aria-label="小雞 (AI)（你）">
+      <figcaption><span class="gc-name">小雞 (AI)</span></figcaption>
+    </figure>
+    <figure class="gc-tile" id="tile-alice" aria-label="Alice">
+      <figcaption><span class="gc-name">Alice</span><span class="gc-guest">訪客</span></figcaption>
+    </figure>
+    <figure class="gc-tile" id="tile-bob" aria-label="Bob">
+      <span class="gc-badge is-muted" role="img" aria-label="已靜音"></span>
+      <figcaption><span class="gc-face-name">Bob</span></figcaption>
+    </figure>
+  </section>
   <button type="button" id="rec1" aria-label="離開">暫停錄音</button>
   <button type="button" id="rec2">恢復錄音</button>
   <button type="button" id="people"></button>
@@ -24,6 +36,7 @@ const $ = i => document.getElementById(i), base = location.pathname.replace(/mee
 const post = (p, b) => fetch(base + p, { method: 'POST', body: JSON.stringify(b || {}), keepalive: true });
 for (const r of ['rec0', 'rec1', 'rec2']) $(r).onclick = () => post('recording');
 if (mode === 'nojoin') $('j').remove();
+if (mode === 'notiles') $('tiles').remove();
 const check = () => { if ($('j')) $('j').disabled = !($('n').value && $('p').value.length === 6 && $('c').checked) };
 for (const i of ['n', 'p', 'c']) $(i).addEventListener('input', check);
 let pc;
@@ -39,6 +52,22 @@ document.querySelector('form').onsubmit = async e => {
   new EventSource(base + 'events?to=meet').onmessage = e => { chain = chain.then(() => on(JSON.parse(e.data))) };
   const on = async m => {
     if ('people' in m) show(m.people);
+    if ('speaking' in m) {
+      const want = new Set(m.speaking || []);
+      for (const el of document.querySelectorAll('figure.gc-tile')) {
+        const on = want.has(el.id);
+        el.classList.toggle('is-speaking', on);
+        const old = el.querySelector('.gc-badge.is-speaking');
+        if (on && !old) {
+          const b = document.createElement('span');
+          b.className = 'gc-badge is-speaking';
+          b.setAttribute('role', 'img');
+          b.setAttribute('aria-label', '正在說話');
+          el.appendChild(b);
+        } else if (!on && old) old.remove();
+      }
+    }
+    if (m.notiles && $('tiles')) $('tiles').remove();
     if (m.hang) { const t = performance.now(); while (performance.now() - t < m.hang); }
     if (m.reload) location.reload();
     if (m.offer) {

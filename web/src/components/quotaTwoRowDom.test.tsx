@@ -138,7 +138,7 @@ it('Claude 手機版：Fable 用完時該列寫「用完」；有 5h 時三列�
   await withPhone(async () => {
     const ultra = await mountKind('claude', { five_hour: null, seven_day: win(11, 14), fable: win(0, 14), plan: 'Ultra' })
     assert.deepEqual(qLabels(ultra), ['1d', 'F'])
-    assert.match(ultra.querySelector('.q-usedup')?.textContent ?? '', /^用完 /)
+    assert.match(ultra.querySelector('.q-usedup')?.textContent ?? '', /^0% ↻/)
     assert.deepEqual(qNums(ultra), ['11%'])
   })
   await unmountAll()

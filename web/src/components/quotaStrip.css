@@ -91,6 +91,10 @@
   border-left-color: var(--border);
 }
 
+.quota-open > .quota-hp:last-child {
+  margin-right: 6px;
+}
+
 .quota-hp.focused {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -427,14 +431,22 @@
 }
 
 .q-usedup {
-  grid-column: 2 / 5;
-  min-width: 0;
-  font-size: 10px;
+  position: relative;
+  grid-column: 2 / 4;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 11px;
   line-height: 1.1;
+  letter-spacing: -0.2px;
   color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.q-usedup-zero {
+  color: var(--q-bad);
+  font-weight: 700;
 }
 
 .q-claude {
@@ -482,6 +494,11 @@
   border-radius: 7px;
   background: color-mix(in srgb, var(--kind-claude) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--kind-claude) 30%, transparent);
+}
+
+.q-claude-out-time {
+  font-size: 11px;
+  color: var(--text);
 }
 
 .q-claude-head {
@@ -673,7 +690,43 @@
 
 .quota-hp.exhausted-mini {
   flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
   opacity: 0.55;
+}
+
+.quota-hp.exhausted-mini:has(> .q-mini-rows) {
+  opacity: 1;
+}
+
+.quota-hp.exhausted-mini:has(> .q-mini-rows) > .quota-mini-open {
+  opacity: 0.55;
+}
+
+.q-mini-rows {
+  display: grid;
+  grid-template-columns: minmax(16px, max-content) minmax(48px, 1fr);
+  align-items: center;
+  row-gap: 3px;
+}
+
+.q-mini-rows .q-win {
+  margin-right: 0;
+}
+
+.q-mini-rows .q-usedup {
+  grid-column: 2;
+}
+
+.q-mini-badge {
+  display: flex;
+  grid-column: 1 / -1;
+}
+
+.q-mini-badge .codex-reset-badge {
+  font-size: 11px;
+  letter-spacing: -0.3px;
 }
 
 .quota-mini-open {
@@ -885,7 +938,7 @@
 
   .quota-pop {
     position: fixed;
-    top: 100px;
+    top: 86px;
     left: env(safe-area-inset-left, 0px);
     right: env(safe-area-inset-right, 0px);
     bottom: auto;
@@ -1042,7 +1095,7 @@
     overflow-y: clip;
     flex-wrap: nowrap;
     gap: 0;
-    padding: 2px;
+    padding: 0 2px;
     scrollbar-width: none;
   }
 

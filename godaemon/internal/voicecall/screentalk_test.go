@@ -54,6 +54,9 @@ func (r *talkRig) said() (out []string) {
 				if v.Intro {
 					mark = " (intro)"
 				}
+				if v.Echo {
+					mark += " (echo)"
+				}
 				out = append(out, v.Who[:1]+":"+v.Text+mark)
 			}
 		case <-r.l.Closed:
@@ -157,10 +160,16 @@ func TestTheIntroductionIsKnownByItsWords(t *testing.T) {
 		time.Sleep(3200 * time.Millisecond)
 		r.show("intro", whole, "u:在这场会议里，你的名字是若姬。 (intro)")
 	})
+	t.Run("with other talk glued on", func(t *testing.T) {
+		t.Parallel()
+		r := talkCall(t, "", 0, intro)
+		r.show("intro", "User (voice): 好在这场会议里，你的名字是若姬。我们开始吧\n\n", "u:好在这场会议里，你的名字是若姬。我们开始吧 (echo)")
+		r.show("a question about it", "User (voice): 好在这场会议里，你的名字是若姬。我们开始吧\n\nUser (voice): 弱鸡你的名字是什么\n\n", "u:弱鸡你的名字是什么")
+	})
 	t.Run("in two parts", func(t *testing.T) {
 		t.Parallel()
 		r := talkCall(t, "", 0, intro)
-		r.show("intro", first+second, "u:在这场会议里，", "u:你的名字是洛基。")
+		r.show("intro", first+second, "u:在这场会议里，", "u:你的名字是洛基。 (echo)")
 	})
 }
 

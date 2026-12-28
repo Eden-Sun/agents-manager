@@ -54,6 +54,7 @@ type Plan struct {
 	Step    Step
 	Anchor  string
 	AgeSecs int64
+	Round   int64
 }
 
 func (s *Service) anchorOf(ctx context.Context, bot db.Bot, run db.Run, now time.Time) (*string, *cacheclock.LastTurn, error) {
@@ -140,6 +141,9 @@ func (s *Service) Plan(ctx context.Context, bot db.Bot, run db.Run, now time.Tim
 		return overflow, err
 	}
 	tuning := effective.KeepWarmTuning(KeepWarmAfterSecs)
+	if handled, plan, err := s.planWorkMode(ctx, bot, run, inFlight, queued, now); err != nil || handled {
+		return plan, err
+	}
 	target := bot.IsPrimary != 0
 	if tuning.Enabled != nil {
 		target = *tuning.Enabled
@@ -212,6 +216,10 @@ WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"
 	minPct := tuning.MinContextPct
 	if idleOnly {
 		minPct = nil
+	} else if frozen && minPct == nil {
+		if p, ok := WarmCompactMinContextPct(bot.Kind); ok {
+			minPct = &p
+		}
 	}
 	var over bool
 	if minPct != nil {
@@ -219,7 +227,7 @@ WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"
 		over = pct != nil && *pct > *minPct
 	} else {
 		tokens, ok := contextTokens(s.ledger.PromptCache(), bot.Kind, run.ID, run.StatusJSON)
-		over = ok && tokens >= WarmCompactMinTokens(bot.Kind, run.StatusJSON, effective.ContextTokens)
+		over = ok && tokens >= HotCompactMinTokens
 	}
 	if frozen {
 		step := DecideFrozen(cacheAge, ttl, compacted, over)
@@ -315,10 +323,21 @@ func (s *Service) SkipRoute(ctx context.Context, botID string, skip bool) (bool,
 	if bot == nil || bot.DeletedAt != nil {
 		return false, &ports.LcError{Kind: ports.LcNotFound, Message: "bot"}
 	}
-	if bot.IsPrimary == 0 || (kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex") {
+	warmedAdvisor, err := s.workModeAdvisor(ctx, *bot)
+	if err != nil {
+		return false, upstream(err)
+	}
+	if warmedAdvisor {
+		run, err := db.ActiveRun(ctx, s.db.DB(), bot.ID)
+		if err != nil {
+			return false, upstream(err)
+		}
+		warmedAdvisor = run != nil && run.State == "running"
+	}
+	if !warmedAdvisor && (bot.IsPrimary == 0 || (kinds.Harness(bot.Kind) != "claude" && bot.Kind != "codex")) {
 		return false, &ports.LcError{Kind: ports.LcBadValue, Body: map[string]any{
 			"error":   "not_primary",
-			"message": "keep-warm only applies to a primary claude or codex bot",
+			"message": "keep-warm only applies to a primary claude or codex bot, or a running claude or codex advisor of a project in work mode",
 		}}
 	}
 	changed, err := s.SetSkip(ctx, botID, skip)
@@ -372,6 +391,9 @@ func (s *Service) act(ctx context.Context, bot db.Bot, run db.Run, plan Plan) {
 func (s *Service) sendKeepWarm(ctx context.Context, bot db.Bot, run db.Run, plan Plan) {
 	s.windows.Open(run.ID)
 	crid, runID := KeepWarmCrid(plan.Anchor), ports.RunID(run.ID)
+	if plan.Round > 0 {
+		crid = fmt.Sprintf("%s:%d", crid, plan.Round)
+	}
 	turn, err := s.turns.SendPrompt(ctx, ports.PromptRequest{BotID: ports.BotID(bot.ID), Text: KeepWarmText, ClientRequestID: &crid, ExpectedRunID: &runID})
 	if err != nil {
 		s.windows.Drop(run.ID)

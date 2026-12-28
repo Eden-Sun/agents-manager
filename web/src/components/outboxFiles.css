@@ -166,6 +166,7 @@
   min-width: 0;
 }
 
+.outbox-meta-time,
 .outbox-meta-ttl {
   flex: none;
   white-space: nowrap;

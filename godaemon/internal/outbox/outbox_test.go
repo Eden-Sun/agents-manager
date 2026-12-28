@@ -577,3 +577,56 @@ func TestDeleteFailedRestoreDoesNotLeaveHiddenQuarantineCopy(t *testing.T) {
 		t.Fatalf("quarantine left behind: %v", leftovers)
 	}
 }
+
+func TestOldMtimeNewCtimeOrdersFirstAndCarriesLanded(t *testing.T) {
+	dataDir, outboxDir := setup(t)
+	olderPath := filepath.Join(outboxDir, "older.txt")
+	write(t, olderPath, "older")
+	olderMtime := time.Now().Add(-60 * time.Second).Truncate(time.Second)
+	if err := os.Chtimes(olderPath, olderMtime, olderMtime); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	movedPath := filepath.Join(outboxDir, "moved.txt")
+	write(t, movedPath, "moved")
+	movedMtime := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(movedPath, movedMtime, movedMtime); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().Unix()
+	l, ok := ListLocal(dataDir, "bot1", now)
+	if !ok || len(l.Files) != 2 {
+		t.Fatalf("ListLocal = %v, %+v", ok, l.Files)
+	}
+	if l.Files[0]["name"] != "moved.txt" {
+		t.Fatalf("first file = %v, want moved.txt", l.Files[0]["name"])
+	}
+	movedLanded, ok := l.Files[0]["landed"].(int64)
+	if !ok {
+		t.Fatalf("landed missing or wrong type: %T %v", l.Files[0]["landed"], l.Files[0]["landed"])
+	}
+	olderLanded, ok := l.Files[1]["landed"].(int64)
+	if !ok {
+		t.Fatalf("second landed missing: %T %v", l.Files[1]["landed"], l.Files[1]["landed"])
+	}
+	if movedLanded <= olderLanded {
+		t.Fatalf("moved landed %d <= older landed %d", movedLanded, olderLanded)
+	}
+	if movedMod := l.Files[0]["modified"].(int64); movedLanded <= movedMod {
+		t.Fatalf("moved landed %d should exceed old mtime %d", movedLanded, movedMod)
+	}
+
+	dir, exists, err := OpenShareDir(dataDir, "bot1")
+	if err != nil || !exists {
+		t.Fatalf("OpenShareDir = %v, %v", exists, err)
+	}
+	defer dir.Close()
+	shared, ok := ScanChecked(dir)
+	if !ok || len(shared) != 2 {
+		t.Fatalf("ScanChecked = %v, %+v", ok, shared)
+	}
+	if shared[0].Name != "moved.txt" || shared[0].Landed <= shared[1].Landed {
+		t.Fatalf("ScanChecked order/landed = %+v", shared)
+	}
+}

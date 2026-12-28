@@ -368,6 +368,7 @@ func (s *Slash) recordSupplement(ctx context.Context, botID, runID, text string)
 	if err != nil {
 		return nil, err
 	}
+	s.d.Messages.EmitMessageAdded(ctx, ports.BotID(botID), m)
 	return &m, nil
 }
 
@@ -391,7 +392,6 @@ func (s *Slash) InsertSupplement(ctx context.Context, botID string, turn db.Turn
 	if err != nil {
 		return db.Message{}, err
 	}
-	s.d.Messages.EmitMessageAdded(ctx, ports.BotID(botID), out)
 	return out, nil
 }
 

@@ -49,6 +49,7 @@ type ProjectPatch struct {
 	RolePolicy         *map[string]runtimepolicy.RuntimeSettings
 	Deputy             **relay.DeputyCfg
 	SpecialistDispatch *bool
+	WorkMode           *bool
 	Relocate           *Relocation
 }
 

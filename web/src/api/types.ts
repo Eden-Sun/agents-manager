@@ -35,6 +35,7 @@ export interface Project {
   role_policy?: Record<string, RuntimeSettings> | null
   deputy?: ProjectDeputy | null
   specialist_dispatch?: boolean
+  work_mode?: boolean
   created_at: string
 }
 
@@ -482,6 +483,9 @@ export interface PromptCacheInfo {
   ttl_secs: number | null
   recache_tokens_if_cold: number | null
   cold_five_hour_pct?: number | null
+  cold_seven_day_pct?: number | null
+  cold_usd?: number | null
+  warm_usd?: number | null
   caching_observed: boolean | null
   source: 'statusline' | 'rollout_estimate' | null
   hit_ratio: number | null

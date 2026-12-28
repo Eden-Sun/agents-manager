@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { act, click, fakeApi, keydown, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { resetMicLockForTest, useMicLock } from '../lib/micLock'
-import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore } from '../store/voiceCall'
+import { resetVoiceCallForTest, setVoiceCallDepsForTest, useVoiceCallStore, type VoiceCallRuntimeDeps } from '../store/voiceCall'
 import { voiceCallEndedMessage } from './voiceCallCopy'
 import en from '../i18n/en/chat-voice'
 import type { BotVoiceCall } from '../api/types'
@@ -184,15 +184,19 @@ test('VoiceCallOverlay：speaking + muted 同時顯示、ending_soon 警告、at
   await settle()
   assert.match(root.querySelector('.vc-state-text')?.textContent ?? '', /重新連線中（剩 \d+ 秒）/)
 
+  await act(async () => useStore.setState({ notices: [] } as never))
   await act(async () => {
     useVoiceCallStore.setState({ phase: 'ended', endedReason: 'call_not_connected', endedDetail: '… Call · connecting…', sheetOpen: true })
   })
   await settle()
-  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /通話沒有接通/)
-  assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /Call · connecting/)
+  assert.equal(root.querySelector('.vc-sheet'), null, 'ended by server closes the sheet by itself')
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  const notice = useStore.getState().notices.at(-1)
+  assert.match(notice?.text ?? '', /通話沒有接通/)
+  assert.match(notice?.text ?? '', /Call · connecting/)
 })
 
-test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列掛斷在靜音左邊，標題列沒有按鈕', async () => {
+test('通話按鈕順序：大頁面底部掛斷／靜音兩顆、縮小在右上角、單一狀態顯示，縮小列掛斷在靜音左邊', async () => {
   useStore.setState({
     bots: [bot('b1', 'voice-bot', READY_PHONE)],
     selectedBotId: 'b1',
@@ -236,18 +240,25 @@ test('通話按鈕順序：大頁面掛斷／縮小／靜音三顆，縮小列�
     assert.equal(barMute.textContent.trim(), '', '列上靜音只有圖示沒有文字')
     assert.equal(barMute.getAttribute('aria-pressed'), String(muted))
     assert.equal(barMute.title, muted ? '取消靜音' : '靜音')
-    const sheetRows = [...root.querySelector('.vc-sheet')!.children].map((el) => el.className.split(' ')[0])
-    assert.deepEqual(sheetRows, ['vc-head', 'vc-talk-zone', 'vc-notices', 'vc-status-line', 'vc-controls'], '對話在上、通知、狀態列、按鈕在下')
-    assert.ok(root.querySelector('.vc-status-line .vc-orb-small'), '狀態列有小 orb')
-    assert.ok(root.querySelector('.vc-status-line .vc-clock'), '時鐘在狀態列')
-    assert.equal(root.querySelector('.vc-head .vc-clock') === null, true, '標題列不再放時鐘')
-    assert.equal(controls.children.length, 3, '大頁面底部三顆按鈕')
-    assert.equal(controls.children[1]?.textContent.trim(), '縮小', '中間是縮小')
-    assert.equal(root.querySelectorAll('.vc-head button').length, 0, '標題列沒有縮小與關閉按鈕')
-    const minBtn = [...controls.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent.trim() === '縮小')!
+    const sheet = root.querySelector('.vc-sheet')!
+    const sheetRows = [...sheet.children].map((el) => el.className.split(' ')[0])
+    assert.deepEqual(sheetRows, ['vc-minimize-btn', 'vc-talk-zone', 'vc-notices', 'vc-controls'], '右上縮小、置中主區、通知、底部兩鈕')
+    assert.equal(root.querySelector('.vc-orb-small'), null, '不再重複顯示第二個小 orb')
+    assert.equal(root.querySelectorAll('.vc-sheet .vc-orb').length, 1, '全頁只保留一個大狀態圓')
+    const hero = root.querySelector('.vc-hero')!
+    assert.ok(hero, '名稱、大圓、狀態與計時集中在同一個置中區塊')
+    assert.deepEqual([...hero.children].map((el) => el.className.split(' ')[0]), ['vc-bot-name', 'vc-orb', 'vc-status-line'])
+    assert.ok(hero.querySelector('.vc-status-line .vc-state-text'), '狀態文字直接在大圓下')
+    assert.ok(hero.querySelector('.vc-status-line .vc-clock'), '計時器直接在大圓下')
+    assert.equal(controls.children.length, 2, '大頁面底部只留滑動掛斷與靜音兩顆')
+    assert.equal(controls.children[0]?.className.includes('hangup'), true)
+    assert.equal(controls.children[1]?.className.includes('mute'), true)
+    const minBtn = root.querySelector<HTMLButtonElement>('.vc-minimize-btn')!
+    assert.ok(minBtn, '右上角有縮小按鈕')
+    assert.equal(minBtn.getAttribute('aria-label'), '縮小')
     await click(minBtn)
     await settle()
-    assert.equal(useVoiceCallStore.getState().sheetOpen, false, '底部縮小收起大頁面')
+    assert.equal(useVoiceCallStore.getState().sheetOpen, false, '右上縮小收起大頁面')
     assert.ok(root.querySelector('.vc-bar'), '收起後通話列還在')
   }
 })
@@ -322,30 +333,30 @@ test('每個合約 ended reason 都有對應的白話中文訊息', () => {
   assert.doesNotMatch(restartingZh + en[restartingZh as keyof typeof en], /daemon/i)
 })
 
-test('Mac 缺 BlackHole：寫出要裝什麼與兩行指令，可以重撥', async () => {
+test('Mac 缺 BlackHole：結束即關閉，通知寫出要裝什麼與兩行指令', async () => {
   useStore.setState({ bots: [bot('b1', 'mac-bot', READY_PHONE)] } as never)
   const root = await mount(<VoiceCallOverlay />)
   await act(async () => {
     useVoiceCallStore.setState({ botId: 'b1', botName: 'mac-bot', phase: 'ended', endedReason: 'mac_blackhole_missing', sheetOpen: true })
   })
   await settle()
-  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /聲音元件（BlackHole 2ch）.*需輸入 Mac 密碼/)
-  assert.equal(root.querySelector('.vc-fix-commands')?.textContent, 'brew install --cask blackhole-2ch\nsudo killall coreaudiod')
-  assert.match(root.querySelector('.vc-ended-btn')?.textContent ?? '', /重撥/)
+  assert.equal(root.querySelector('.vc-sheet'), null, 'sheet closes by itself')
+  const notice = useStore.getState().notices.at(-1)
+  assert.match(notice?.text ?? '', /聲音元件（BlackHole 2ch）.*需輸入 Mac 密碼/s)
+  assert.match(notice?.text ?? '', /brew install --cask blackhole-2ch\nsudo killall coreaudiod/)
 })
 
-test('Intel 或 macOS 太舊的 Mac 重撥也不會通：只留關閉；其他 Mac 原因可以重撥', async () => {
+test('Intel 或 macOS 太舊的 Mac：結束即關閉並跳通知，不留重撥鈕', async () => {
   useStore.setState({ bots: [bot('b1', 'mac-bot', READY_PHONE)] } as never)
   const root = await mount(<VoiceCallOverlay />)
-  for (const [endedReason, want] of [
-    ['mac_not_apple_silicon', ['關閉']],
-    ['mac_macos_too_old', ['關閉']],
-    ['mac_link_lost', ['重撥', '關閉']],
-  ] as const) {
+  for (const endedReason of ['mac_not_apple_silicon', 'mac_macos_too_old', 'mac_link_lost'] as const) {
+    await act(async () => useStore.setState({ notices: [] } as never))
     await act(async () => {
       useVoiceCallStore.setState({ botId: 'b1', botName: 'mac-bot', phase: 'ended', endedReason, sheetOpen: true })
     })
-    assert.deepEqual(Array.from(root.querySelectorAll('.vc-controls button')).map((b) => b.textContent), want, endedReason)
+    await settle()
+    assert.equal(root.querySelector('.vc-sheet'), null, endedReason)
+    assert.ok(useStore.getState().notices.at(-1)?.text, endedReason)
   }
 })
 
@@ -376,7 +387,7 @@ test('掛斷後 Mac 上的 Claude 還在用麥克風：跳出說明並帶去 Bot
   assert.equal(useVoiceCallStore.getState().stillRecording, false)
 })
 
-test('還沒有音訊設定的 Bot：說明要重啟一次並提供重啟，不自己重啟也不重撥', async () => {
+test('還沒有音訊設定的 Bot：結束即關閉並跳通知，不自己重啟也不重撥', async () => {
   const { startVoiceCall } = await import('../store/voiceCall')
   let dials = 0
   let ended!: (m: { reason: string; detail?: string }) => void
@@ -392,27 +403,27 @@ test('還沒有音訊設定的 Bot：說明要重啟一次並提供重啟，不�
   const reqs = fakeApi(() => undefined)
   const restarts = () => reqs.filter((r) => r.method === 'POST' && /\/bots\/b1\/restart/.test(r.path)).length
   const root = await mount(<VoiceCallOverlay />)
-  const labels = () => Array.from(root.querySelectorAll('.vc-controls .vc-ended-btn')).map((b) => b.textContent)
   await act(async () => startVoiceCall('b1', 'voice-bot'))
   await act(async () => ended({ reason: 'bot_needs_restart' }))
   await settle()
-  assert.match(root.querySelector('.vc-ended-reason')?.textContent ?? '', /重啟一次就能通話/)
-  assert.deepEqual(labels(), ['重啟 Bot', '關閉'])
-  assert.equal(restarts(), 0, 'nothing restarts until the user asks')
-  await click(root.querySelector<HTMLButtonElement>('[data-k="voice-call-restart"]')!)
-  await settle()
-  assert.equal(restarts(), 1)
-  assert.equal(dials, 1, 'the restart does not dial by itself')
+  assert.equal(root.querySelector('.vc-sheet'), null, 'sheet closes by itself')
   assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.match(useStore.getState().notices.at(-1)?.text ?? '', /重啟一次就能通話/)
+  assert.equal(restarts(), 0, 'nothing restarts by itself')
+  assert.equal(dials, 1, 'nothing redials by itself')
 
   await act(async () => startVoiceCall('b1', 'voice-bot'))
   await act(async () => ended({ reason: 'bot_screen_prompt' }))
   await settle()
-  assert.deepEqual(labels(), ['前往 Bot 畫面', '關閉'])
-  await act(async () => useVoiceCallStore.setState({ endedReason: 'refused', endedDetail: "Couldn't add voice calls to your login. Run /voice call to retry." }))
+  assert.equal(root.querySelector('.vc-sheet'), null)
+  assert.match(useStore.getState().notices.at(-1)?.text ?? '', /要你先確認/)
+
+  await act(async () => startVoiceCall('b1', 'voice-bot'))
+  await act(async () => ended({ reason: 'refused', detail: "Couldn't add voice calls to your login. Run /voice call to retry." }))
   await settle()
-  assert.deepEqual(labels(), ['重撥', '關閉'])
-  assert.match(root.querySelector('.vc-ended-detail')?.textContent ?? '', /Couldn't add voice calls to your login/)
+  assert.equal(root.querySelector('.vc-sheet'), null, 'refused before connect also closes')
+  assert.match(useStore.getState().notices.at(-1)?.text ?? '', /沒有接受語音通話/)
+  assert.match(useStore.getState().notices.at(-1)?.text ?? '', /Couldn't add voice calls to your login/)
   assert.equal(root.textContent?.includes('停掉並撥號'), false)
 })
 
@@ -603,7 +614,7 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
   })
   await new Promise((r) => requestAnimationFrame(r))
   await settle()
-  assert.equal(document.activeElement?.textContent, '縮小')
+  assert.equal(document.activeElement?.getAttribute('aria-label'), '縮小')
 
   await act(async () => {
     onEnded({ reason: 'hangup' })
@@ -626,7 +637,7 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
   })
   await new Promise((r) => requestAnimationFrame(r))
   await settle()
-  const closeIcon = [...root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ctrl-btn')].find((b) => b.textContent.trim() === '縮小')!
+  const closeIcon = root.querySelector<HTMLButtonElement>('.vc-minimize-btn')!
   assert.ok(closeIcon)
   closeIcon.focus()
   assert.equal(document.activeElement, closeIcon)
@@ -635,7 +646,8 @@ test('real call path: connecting -> normal ended focuses 關閉, Enter and Escap
     onEnded({ reason: 'hangup' })
   })
   await settle()
-  assert.equal(document.activeElement === closeIcon, true, 'must not move focus when already on an element inside the sheet')
+  const endedBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-controls .vc-ended-btn'))
+  assert.equal(document.activeElement === endedBtns[1], true, 'when minimize unmounts on ended, focus moves to 關閉')
 
   await keydown(document.activeElement!, 'Escape')
   await settle()
@@ -848,10 +860,10 @@ test('連線先結束後麥克風才回來：晚到的音訊立刻停掉、晚�
   assert.equal(useVoiceCallStore.getState().phase, 'idle')
 })
 
-test('user hang-up closes call sheet and bar at once (open and minimised); error and limit endings still show ended page', async () => {
+test('user hang-up closes call sheet and bar at once without a toast (open and minimised); server endings close and toast the reason', async () => {
   const { startVoiceCall, hangupVoiceCall, minimizeVoiceCallSheet } = await import('../store/voiceCall')
   let onEndedCb!: (m: { reason: string; detail?: string }) => void
-  setVoiceCallDepsForTest({
+  const deps: VoiceCallRuntimeDeps = {
     support: () => 'ok',
     startAudio: async () => ({ play() {}, stop() {} }),
     connect: (_id, cb) => {
@@ -859,7 +871,9 @@ test('user hang-up closes call sheet and bar at once (open and minimised); error
       cb.onState({ call_id: 'c-close', state: 'listening', muted: false, attention: false })
       return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
     },
-  })
+    now: () => Date.now(),
+  }
+  setVoiceCallDepsForTest(deps)
   useStore.setState({ bots: [bot('b1', 'voice-bot', READY_PHONE)] } as never)
   const root = await mount(<VoiceCallOverlay />)
 
@@ -868,12 +882,14 @@ test('user hang-up closes call sheet and bar at once (open and minimised); error
   assert.ok(root.querySelector('.vc-sheet'))
   assert.ok(root.querySelector('.vc-bar'))
 
+  await act(async () => useStore.setState({ notices: [] } as never))
   await act(async () => { hangupVoiceCall() })
   await settle()
   assert.equal(useVoiceCallStore.getState().phase, 'idle')
   assert.equal(useVoiceCallStore.getState().sheetOpen, false)
   assert.equal(root.querySelector('.vc-sheet'), null, 'sheet closes at once on user hang-up')
   assert.equal(root.querySelector('.vc-bar'), null, 'bar closes at once on user hang-up')
+  assert.deepEqual(useStore.getState().notices, [], 'user hang-up shows no toast')
 
   await act(async () => {
     await startVoiceCall('b1', 'voice-bot')
@@ -889,15 +905,21 @@ test('user hang-up closes call sheet and bar at once (open and minimised); error
   assert.equal(root.querySelector('.vc-sheet'), null, 'minimised user hang-up does not open ended sheet')
   assert.equal(root.querySelector('.vc-bar'), null, 'minimised bar closes at once')
 
-  for (const reason of ['max_duration', 'call_not_connected']) {
+  for (const [reason, want] of [
+    ['max_duration', /通話已結束/],
+    ['call_not_connected', /通話沒有接通/],
+    ['phone_lost', /連線中斷超過 10 秒/],
+  ] as const) {
+    await act(async () => useStore.setState({ notices: [] } as never))
     await act(async () => { await startVoiceCall('b1', 'voice-bot') })
     await act(async () => { onEndedCb({ reason }) })
     await settle()
-    assert.equal(useVoiceCallStore.getState().phase, 'ended')
-    assert.ok(root.querySelector('.vc-ended-box'), `${reason} still shows ended page`)
-    const labels = [...root.querySelectorAll('.vc-controls button')].map((b) => b.textContent)
-    assert.ok(labels.includes('重撥') && labels.includes('關閉'), `${reason} keeps redial and close buttons`)
+    assert.equal(useVoiceCallStore.getState().phase, 'idle', `${reason} closes by itself`)
+    assert.equal(root.querySelector('.vc-sheet'), null, `${reason} sheet gone`)
+    assert.equal(root.querySelector('.vc-bar'), null, `${reason} bar gone`)
+    assert.match(useStore.getState().notices.at(-1)?.text ?? '', want, `${reason} toasts its reason`)
     resetVoiceCallForTest()
+    setVoiceCallDepsForTest(deps)
   }
 })
 

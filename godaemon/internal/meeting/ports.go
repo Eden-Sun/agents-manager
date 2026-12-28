@@ -17,6 +17,24 @@ type Caption struct {
 	Text    string    `json:"text"`
 	At      time.Time `json:"at"`
 	Unheard bool      `json:"unheard,omitempty"`
+	Speaker string    `json:"speaker,omitempty"`
+	Echo    bool      `json:"-"`
+}
+
+type SpeakerEvent = struct {
+	Kind string
+	Name string
+	At   time.Time
+}
+
+type speakerSource interface {
+	Speakers() <-chan SpeakerEvent
+}
+
+type speakerSink interface {
+	SpeakerStart(name string, at time.Time)
+	SpeakerStop(name string, at time.Time)
+	SpeakerReset(at time.Time)
 }
 
 type Audio interface {

@@ -1,8 +1,9 @@
 import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { isHtmlFile } from '../lib/htmlPreview'
-import { emptyReason, fileSize, isBrowserPreviewable, isPlayableAudio, isPreviewableImage, isPreviewableVideo, LOAD_FAILED, outboxExtTone, remainingLabel, remainingLabelShort, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
+import { emptyReason, fileSize, isBrowserPreviewable, isPlayableAudio, isPreviewableImage, isPreviewableVideo, LOAD_FAILED, outboxExtTone, outboxFileVersion, outboxLandedLabel, remainingLabel, remainingLabelShort, remainingNow, type OutboxRow, splitOutboxExt, splitOutboxName } from '../lib/outboxList'
 import { openOutboxAudioWindow, openOutboxVideoWindow } from '../lib/outboxShare'
+import { useUserTimeZone } from '../lib/userTime'
 import { useStore } from '../store/store'
 import { OutboxDeleteAction } from './OutboxDeleteAction'
 import { OutboxImagePreview } from './OutboxImagePreview'
@@ -14,6 +15,7 @@ const isHoverPointer = (pointerType: string) => pointerType === 'mouse' || point
 
 export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {}) {
   const t = useT()
+  useUserTimeZone()
   const { botId, botName, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove } = useOutboxFiles()
   const notify = useStore((s) => s.notify)
   const settled = !botId || loadedFor === botId
@@ -24,7 +26,7 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
   const [video, setVideo] = useState<{ row: OutboxRow; bot: string } | null>(null)
   const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const peekKey = useRef<string | null>(null)
-  const keyFor = (f: OutboxRow) => `${f.owner ?? ''}/${f.name}/${f.modified}`
+  const keyFor = (f: OutboxRow) => `${f.owner ?? ''}/${f.name}/${outboxFileVersion(f)}`
   const showPeek = (f: OutboxRow, el: HTMLElement) => {
     if (!isPreviewableImage(f.name)) return
     peekKey.current = keyFor(f)
@@ -88,6 +90,7 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
         <ul className="outbox-list" role="list">
           {files.map((f) => {
             const left = remainingNow(f, fetchedAt, now)
+            const at = outboxLandedLabel(f, now)
             const { dir: folder, base } = splitOutboxName(f.name)
             const { stem, ext } = splitOutboxExt(base)
             const itemBusy = busy?.key === f.key ? busy.mode : null
@@ -127,6 +130,7 @@ export function OutboxFiles({ onCount }: { onCount?: (n: number) => void } = {})
                       {f.ownerName ? t(' · 來自 {name}', { name: f.ownerName }) : ''}
                       {itemBusy === 'preview' ? t(' · 開啟中…') : itemBusy === 'download' ? t(' · 下載中…') : ''}
                     </span>
+                    {at ? <time className="outbox-meta-time">{at}</time> : null}
                     {left === null ? null : (
                       <span className="outbox-meta-ttl" title={remainingLabel(left)}>
                         {remainingLabelShort(left)}

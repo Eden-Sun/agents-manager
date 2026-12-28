@@ -177,7 +177,7 @@ func TestAnotherSessionThanTheResumedOneLeavesNothingBehind(t *testing.T) {
 			}
 			w.e.fail = true
 			w.refresh()
-			if pc, ok := w.c.lcTurn.ledger.ColdFiveHourPct("cache-r"); ok || w.shown() != nil {
+			if pc, _, ok := w.c.lcTurn.ledger.ColdCost("cache-r"); ok || w.shown() != nil {
 				t.Fatal("the patrol kept the old session", pc)
 			}
 		})
@@ -190,7 +190,7 @@ func TestAMismatchedResumeIsNeverRead(t *testing.T) {
 			w := coldResumedWorld(t, host)
 			wireExec(t, w.c, `UPDATE runs SET resume_outcome='mismatch' WHERE id='cache-r'`)
 			w.refresh()
-			if _, ok := w.c.lcTurn.ledger.ColdFiveHourPct("cache-r"); ok {
+			if _, _, ok := w.c.lcTurn.ledger.ColdCost("cache-r"); ok {
 				t.Fatal("the resumed session was read after a mismatch")
 			}
 		})

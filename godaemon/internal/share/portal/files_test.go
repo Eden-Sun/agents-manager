@@ -92,6 +92,9 @@ func TestShareFilesListOnlyTheTopLevelOfTheOutboxWithVersionsAndNoCountdown(t *t
 	if f["name"] != "report.pdf" || f["size"] != float64(8) || f["version"] == "" || !strings.HasSuffix(f["modified_at"].(string), "Z") {
 		t.Fatal(f)
 	}
+	if at, ok := f["landed_at"].(string); !ok || !strings.HasSuffix(at, "Z") {
+		t.Fatalf("landed_at missing or not RFC 3339: %v", f["landed_at"])
+	}
 	if _, ok := f["remaining_secs"]; ok {
 		t.Fatal("分享頁不給倒數", f)
 	}
@@ -100,7 +103,7 @@ func TestShareFilesListOnlyTheTopLevelOfTheOutboxWithVersionsAndNoCountdown(t *t
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if strings.Join(keys, ",") != "modified_at,name,size,version" {
+	if strings.Join(keys, ",") != "landed_at,modified_at,name,size,version" {
 		t.Fatal(keys)
 	}
 }

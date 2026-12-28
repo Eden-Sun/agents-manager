@@ -134,7 +134,72 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const quit = () => { gates(0, 0); return press('leave') };
   const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()) };
 
-  const goodbye = () => { quit(); expired = true; setTimeout(drop, 500) };
+  const goodbye = () => { quit(); expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
+  const spkOn = new Set(), spkPend = new Map(), spkAt = new Map();
+  let spkSeen = false, spkNoneAt = 0, spkNoneSent = false, spkTick = 0, spkLater = 0;
+  const spkDebounce = p.speakerDebounce > 0 ? p.speakerDebounce : 200;
+  const spkGrace = p.speakerGrace > 0 ? p.speakerGrace : 2000;
+  const spkKeep = 10000;
+  const tileName = el => {
+    const aria = norm(el.getAttribute('aria-label'));
+    if (p.speakerSelf && aria.includes(p.speakerSelf)) return '';
+    let name = '';
+    if (p.speakerName) {
+      const n = el.querySelector(p.speakerName);
+      if (n) name = norm(n.textContent);
+    }
+    if (!name) name = aria;
+    if (!name || (p.speakerSelf && name.includes(p.speakerSelf))) return '';
+    return name.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 80).trim();
+  };
+  const clearSpeakers = () => {
+    for (const tid of spkPend.values()) clearTimeout(tid);
+    spkPend.clear();
+    spkAt.clear();
+    for (const nm of [...spkOn]) { spkOn.delete(nm); send('spk:-' + nm) }
+  };
+  const scanSpeakers = () => {
+    if (!p.speakerTile || !p.speakerActive || expired) return;
+    let tiles;
+    try { tiles = [...document.querySelectorAll(p.speakerTile)] } catch { return }
+    if (!tiles.length) {
+      clearSpeakers();
+      if (!spkSeen && !spkNoneSent && (people() >= 1 || linked())) {
+        const now = performance.now();
+        if (!spkNoneAt) spkNoneAt = now;
+        else if (now - spkNoneAt >= spkGrace) { spkNoneSent = true; send('spk:none') }
+      }
+      return;
+    }
+    spkSeen = true;
+    spkNoneAt = 0;
+    const cur = new Set();
+    for (const el of tiles) {
+      if (!el.classList.contains(p.speakerActive)) continue;
+      const nm = tileName(el);
+      if (nm) cur.add(nm);
+    }
+    const now = performance.now();
+    for (const nm of cur) {
+      if (spkOn.has(nm)) {
+        if (now - (spkAt.get(nm) || 0) >= spkKeep) {
+          spkAt.set(nm, now);
+          send('spk:+' + nm);
+        }
+      } else if (!spkPend.has(nm)) {
+        spkPend.set(nm, setTimeout(() => {
+          spkPend.delete(nm);
+          if (!expired && !spkOn.has(nm)) { spkOn.add(nm); spkAt.set(nm, performance.now()); send('spk:+' + nm) }
+        }, spkDebounce));
+      }
+    }
+    for (const [nm, tid] of [...spkPend]) {
+      if (!cur.has(nm)) { clearTimeout(tid); spkPend.delete(nm) }
+    }
+    for (const nm of [...spkOn]) {
+      if (!cur.has(nm)) { spkOn.delete(nm); spkAt.delete(nm); send('spk:-' + nm) }
+    }
+  };
   const check = () => {
     const n = people(), now = performance.now();
     if (expired) return n;
@@ -149,6 +214,8 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   setInterval(() => {
     if (!expired && performance.now() - last >= p.silence) goodbye();
     check();
+    spkTick = (spkTick + 1) % 4;
+    if (spkTick === 0 || (!spkSeen && !spkNoneSent)) scanSpeakers();
   }, 250);
 
   const frame = 1000 / 60;
@@ -158,6 +225,12 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     const wait = looked + frame - performance.now();
     if (wait <= 0) { clearTimeout(later); look() } else if (!later) later = setTimeout(look, wait);
   }).observe(document, { subtree: true, childList: true, characterData: true, attributeFilter: ['aria-label'] });
+  if (p.speakerTile && p.speakerActive) {
+    send('spk:reset');
+    new MutationObserver(() => {
+      if (!spkLater) spkLater = setTimeout(() => { spkLater = 0; scanSpeakers() }, 50);
+    }).observe(document, { subtree: true, childList: true, attributeFilter: ['class'] });
+  }
 
   Object.defineProperty(window, '__am', { value: Object.freeze({
     gates, press, ticked, quit, drop,
