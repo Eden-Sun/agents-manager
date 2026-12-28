@@ -68,7 +68,7 @@ func TestThePageDecidesAtTheTenMinutes(t *testing.T) {
 						}
 						synctest.Wait()
 					}
-					advance(10*time.Minute + at)
+					advance(time.Until(f.alone) + at)
 					f.redials <- true
 					advance(-at)
 					f.done <- codedError{"participant_left"}

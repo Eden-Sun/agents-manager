@@ -61,7 +61,7 @@ export function meetingCodeMessage(
       return t('會議頁面導向了不安全的非 https 網址，已中止加入。')
     case 'participant_left':
     case 'user_left':
-      return t('{name} 獨處 10 分鐘後已自動離開。', { name })
+      return t('{name} 獨處 3 分鐘後已自動離開。', { name })
     case 'nobody_came':
       return t('10 分鐘內沒有人加入，{name} 已離開。', { name })
     case 'page_reloaded':

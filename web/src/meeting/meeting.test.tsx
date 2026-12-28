@@ -164,7 +164,7 @@ test('join sheet enforces https link, clears password immediately after send, an
   assert.equal(pwInput.required, true)
   assert.ok(pwInput.closest('label')?.textContent?.includes('會議密碼（不會儲存）'))
   assert.equal(document.querySelector('input[name="meeting-minutes"]'), null, 'no minutes field in join form')
-  assert.ok(document.querySelector('.mtg-notice')?.textContent?.includes('獨處 10 分鐘後，弱雞 會自動離開。'))
+  assert.ok(document.querySelector('.mtg-notice')?.textContent?.includes('獨處 3 分鐘後，弱雞 會自動離開。'))
   assert.equal(submitBtn.disabled, true, 'join button stays disabled without password')
 
   await typeInto(linkInput, 'https://meet.example/room-1')
@@ -527,7 +527,7 @@ test('elapsed clock, alone countdown with enabled gates and bar text, gate error
   assert.ok(document.querySelector('[data-k="meeting-elapsed"]')?.textContent?.startsWith('02:0'))
   assert.equal(document.querySelector('[data-k="meeting-limit-select"]'), null, 'no limit select')
 
-  const aloneUntil = new Date(Date.now() + (9 * 60 + 41) * 1000).toISOString()
+  const aloneUntil = new Date(Date.now() + (2 * 60 + 41) * 1000).toISOString()
   await act(async () => {
     handleMeetingFrame({
       type: 'meeting',
@@ -758,7 +758,7 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   assert.equal(document.querySelector('[data-k="meeting-returned-notice"]'), null, 'first join must not show returned notice')
 
   await act(async () => {
-    handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, met: true, participants: 1, alone_until: aloneUntil } })
+    handleMeetingFrame({ type: 'meeting', data: { ...baseMeeting, met: true, participants: 1, alone_until: new Date(Date.now() + 2 * 60_000).toISOString() } })
   })
   await settle()
   assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('只剩 弱雞，會在'))
@@ -769,6 +769,7 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   })
   await settle()
   assert.equal(document.querySelector('[data-k="meeting-returned-notice"]')?.textContent, '有人加入，聽取與發言是關的')
+  assert.equal(meetingCodeMessage('user_left', ((k: string, p?: Record<string, unknown>) => k.replace('{name}', String(p?.name))) as TFn, '小助手'), '小助手 獨處 3 分鐘後已自動離開。')
   assert.equal(meetingCodeMessage('nobody_came', ((k: string, p?: Record<string, unknown>) => k.replace('{name}', String(p?.name))) as TFn, '小助手'), '10 分鐘內沒有人加入，小助手 已離開。')
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak"]')!)
@@ -978,7 +979,7 @@ test('reconnecting audio shows status in sheet and bar, keeps gates usable, and 
   assert.deepEqual(gateCalls, [{ listen: false, speak: 'called' }])
   assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '重新接上聲音…')
 
-  const aloneUntil = new Date(Date.now() + 9 * 60_000).toISOString()
+  const aloneUntil = new Date(Date.now() + 2 * 60_000).toISOString()
   await act(async () => {
     handleMeetingFrame({ type: 'meeting', data: { ...base, participants: 1, listen: false, speak: 'off', reconnecting: true, alone_until: aloneUntil } })
   })

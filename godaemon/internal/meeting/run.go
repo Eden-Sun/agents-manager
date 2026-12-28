@@ -184,7 +184,7 @@ func (s *Service) applyPage(r *session, p PageState, want *Press) Meeting {
 	if !p.AloneUntil.IsZero() {
 		v.AloneUntil = &p.AloneUntil
 	}
-	v.Met = v.Met || p.Participants >= 2
+	v.Met = v.Met || p.Met || p.Participants >= 2
 	if v.JoinedAt == nil {
 		now := time.Now().UTC()
 		v.JoinedAt = &now

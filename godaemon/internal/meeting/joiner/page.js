@@ -20,7 +20,7 @@ for(let k=0;k<d.length;k++){if(!this.q.length){this.go=false;break}d[k]=this.q[0
 registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
 
   let listen = 0, speak = 0, cap, play, dest, mix, asked = 0, last = performance.now(), expired = false;
-  let alone = null;
+  let alone = null, met = false;
   const mine = [], pcs = [], heard = new WeakSet(), keep = [];
   const ctx = new AudioContext({ sampleRate: 24000, latencyHint: 'interactive' });
   const ready = (async () => {
@@ -138,9 +138,10 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const check = () => {
     const n = people(), now = performance.now();
     if (expired) return n;
+    if (n >= 2) met = true;
     if (n === 1) {
-      if (alone === null) alone = now;
-      if (now - alone >= p.alone) { send('alone'); goodbye() }
+      if (alone === null) alone = now + (met ? p.alone : p.initialWait);
+      if (now >= alone) { send('alone'); goodbye() }
     } else alone = null;
     return n;
   };
@@ -177,7 +178,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     beat: () => {
       last = performance.now();
       const j = find.join(), n = check();
-      return { people: n, alone: alone === null ? -1 : Math.max(0, Math.ceil(alone + p.alone - performance.now())), linked: linked(), dropped: dropped(), asked, expired, form: !!find.password() && !!j && !j.disabled };
+      return { people: n, met, alone: alone === null ? -1 : Math.max(0, Math.ceil(alone - performance.now())), linked: linked(), dropped: dropped(), asked, expired, form: !!find.password() && !!j && !j.disabled };
     }
   }) });
 })

@@ -40,6 +40,7 @@ type Call interface {
 
 type PageState = struct {
 	Participants  int
+	Met           bool
 	Listen, Speak bool
 	AloneUntil    time.Time
 	Closings      uint64

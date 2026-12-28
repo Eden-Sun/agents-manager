@@ -8,7 +8,7 @@ import (
 
 var (
 	bareLeave = []string{"離開會議", "請離開會議", "請離開", "可以離開了", "你可以離開了", "你先離開吧", "離開這場會議", "請離開這場會議", "leavethemeeting", "pleaseleavethemeeting"}
-	namedOnly = []string{"離開", "請你離開", "你離開", "你先離開", "請你離開會議", "你離開會議", "可以離開會議了", "你可以離開會議了", "離開這個會議", "請離開這個會議", "退出會議", "請退出會議", "leave", "pleaseleave"}
+	namedOnly = []string{"離開", "請你離開", "你離開", "你先離開", "請你離開會議", "你離開會議", "可以離開會議了", "你可以離開會議了", "離開這個會議", "請離開這個會議", "退出", "你可以退出了", "可以退出了", "請退出", "你先退出", "請你退出", "退出會議", "請退出會議", "leave", "pleaseleave"}
 	callsOut  = []string{"嗨", "欸", "誒", "喂", "嘿", "哎", "好", "那", "hey", "hi", "ok", "okay"}
 	softEnds  = []string{"吧", "啊", "喔", "哦", "囉", "啰", "謝謝", "thanks", "thankyou"}
 
@@ -28,6 +28,9 @@ func leaveText(text string) string {
 }
 
 func spokenLeave(text string, name nameMatcher) bool {
+	if strings.ContainsAny(text, `「」『』“”‘’"`) || strings.Count(text, "'") >= 2 {
+		return false
+	}
 	written := leaveText(name.text)
 	addressed := func(who string) bool {
 		return who != "" && (who == "claude" || who == written || name.sounded(who, true))
