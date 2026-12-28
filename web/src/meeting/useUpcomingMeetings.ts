@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { MOCK_MODE, rawTransport } from '../api'
 import { sameZonedDay, useUserTimeZone } from '../lib/userTime'
 import type { MeetingRoleId } from './types'
@@ -92,6 +93,8 @@ export function useUpcomingMeetings(botId: string) {
   const [now, setNow] = useState(Date.now)
   const [saving, setSaving] = useState('')
   const [error, setError] = useState(false)
+  const refreshRef = useRef<() => Promise<void>>(async () => {})
+  usePollWhileVisible(() => refreshRef.current(), 60000, { onlineOnly: true, inFlightGuard: true })
 
   useEffect(() => {
     let generation = 0
@@ -114,14 +117,13 @@ export function useUpcomingMeetings(botId: string) {
     const changed = (e: Event) => {
       if ((e as CustomEvent).detail === botId) void refresh()
     }
+    refreshRef.current = refresh
     void refresh()
     const clock = window.setInterval(() => setNow(Date.now()), 15000)
-    const poll = window.setInterval(refresh, 60000)
     window.addEventListener('meeting-upcoming', changed)
     return () => {
       generation++
       window.clearInterval(clock)
-      window.clearInterval(poll)
       window.removeEventListener('meeting-upcoming', changed)
     }
   }, [botId])

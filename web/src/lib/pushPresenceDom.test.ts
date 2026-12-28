@@ -1,6 +1,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { setupDom, teardownDom } from '../testing/domHarness'
+import { installManualClockTimers } from '../testing/manualClockTimers'
 import { installPresenceReporter, isMobilePresence } from './pushNotify'
 import { rawTransport } from '../api'
 
@@ -83,4 +84,49 @@ test('installPresenceReporter：回報帶 mobile、pageshow/focus/visibilitychan
 
   rawTransport.request = origRequest
   window.matchMedia = origMatchMedia
+})
+
+function setVisibility(v: 'visible' | 'hidden') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
+test('installPresenceReporter：隱藏時二十分鐘心跳停打，回前景立刻補一發', async () => {
+  const { clock, restore } = installManualClockTimers()
+  const origRequest = rawTransport.request
+  const reports: Array<Record<string, unknown>> = []
+  rawTransport.request = (async (_method: string, path: string, body?: unknown) => {
+    if (path === '/push/presence' && body && typeof body === 'object') {
+      reports.push(body as Record<string, unknown>)
+    }
+    return { ok: true }
+  }) as typeof rawTransport.request
+  try {
+    setVisibility('hidden')
+    const stop = installPresenceReporter(() => 'bot-1', 20)
+    assert.equal(reports.length, 1, '安裝時送一發目前狀態')
+    assert.equal(reports[0].visible, false)
+
+    clock.advance(20_000 * 3)
+    assert.equal(reports.length, 1, '隱藏時心跳不該再送')
+
+    setVisibility('visible')
+    assert.equal(reports.length, 2, '回前景立刻送一發')
+    assert.equal(reports[1].visible, true)
+
+    clock.advance(20_000)
+    assert.equal(reports.length, 3, '前景之後照二十秒心跳')
+
+    setVisibility('hidden')
+    assert.equal(reports.length, 4, '轉隱藏時送一發 visible=false')
+    assert.equal(reports[3].visible, false)
+    clock.advance(20_000 * 3)
+    assert.equal(reports.length, 4, '再次隱藏後心跳停打')
+
+    stop()
+  } finally {
+    setVisibility('visible')
+    rawTransport.request = origRequest
+    restore()
+  }
 })

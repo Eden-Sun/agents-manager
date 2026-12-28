@@ -164,7 +164,9 @@ export function installPresenceReporter(getBotId: () => string | null, retryDela
   window.addEventListener('pageshow', onForegroundWake)
   window.addEventListener('focus', onForegroundWake)
   window.addEventListener('pagehide', onPageHide)
-  const timer = window.setInterval(onVisibilityChange, 20_000)
+  const timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') onVisibilityChange()
+  }, 20_000)
   send()
   return () => {
     stopped = true

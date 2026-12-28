@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { apiCacheChip } from '../lib/composerCost'
 import { apiBotConfirmedUsd, fetchApiBotUsage, formatTokensK, type ApiBotUsage } from '../api/apiBotUsage'
 import { fetchClaudeApiCap, putClaudeApiCap, putClaudeApiTurnLimits, type ClaudeApiCap } from '../api/claudeApiCap'
@@ -45,31 +46,49 @@ export function ApiBotUsageBar({
     return `${turns.length}:${turns.filter((x) => x.status === 'in_flight').length}`
   })
 
+  const aliveRef = useRef(true)
   useEffect(() => {
-    let alive = true
-    const loadUsage = () =>
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
+  const loadUsage = useCallback(
+    () =>
       fetchApiBotUsage(botId).then(
-        (u) => alive && (setUsage(u), setFailed(false)),
-        () => alive && setFailed(true),
-      )
-    const loadCap = () =>
+        (u) => {
+          if (aliveRef.current) {
+            setUsage(u)
+            setFailed(false)
+          }
+        },
+        () => {
+          if (aliveRef.current) setFailed(true)
+        },
+      ),
+    [botId],
+  )
+  const loadCap = useCallback(
+    () =>
       fetchClaudeApiCap().then(
-        (c) => alive && setCap(c),
-        () => alive && setCap(null),
-      )
-
+        (c) => {
+          if (aliveRef.current) setCap(c)
+        },
+        () => {
+          if (aliveRef.current) setCap(null)
+        },
+      ),
+    [],
+  )
+  useEffect(() => {
     void loadUsage()
     void loadCap()
-
-    const id = setInterval(() => {
-      void loadUsage()
-      void loadCap()
-    }, POLL_MS)
-    return () => {
-      alive = false
-      clearInterval(id)
-    }
-  }, [botId, turnSig])
+  }, [loadUsage, loadCap, turnSig])
+  usePollWhileVisible(
+    () => Promise.allSettled([loadUsage(), loadCap()]),
+    POLL_MS,
+    { onlineOnly: true, inFlightGuard: true },
+  )
 
   const handleStartEditCap = () => {
     setNewCapVal(cap?.cap_usd !== null && cap?.cap_usd !== undefined ? cap.cap_usd.toString() : '')

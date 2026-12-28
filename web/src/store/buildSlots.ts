@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { BuildSlots } from '../api/buildSlots'
 import { fetchBuildSlots } from '../api/buildSlots'
+import { pollGateOpen } from '../hooks/usePollWhileVisible'
 
 export const BUILD_SLOTS_POLL_MS = 10_000
 
 let snap: BuildSlots | null = null
 let lastPush = 0
 let timer: ReturnType<typeof setInterval> | null = null
+let tick: (() => void) | null = null
 const listeners = new Set<() => void>()
 
 function publish(next: BuildSlots | null) {
@@ -39,14 +41,24 @@ export function useBuildSlots(): BuildSlots | null {
     const l = () => setS(snap)
     listeners.add(l)
     if (!snap) void reloadBuildSlots()
-    timer ??= setInterval(() => {
-      if (Date.now() - lastPush >= BUILD_SLOTS_POLL_MS) void reloadBuildSlots()
-    }, BUILD_SLOTS_POLL_MS)
+    if (timer === null) {
+      tick = () => {
+        if (pollGateOpen(true) && Date.now() - lastPush >= BUILD_SLOTS_POLL_MS) void reloadBuildSlots()
+      }
+      timer = setInterval(tick, BUILD_SLOTS_POLL_MS)
+      document.addEventListener('visibilitychange', tick)
+      window.addEventListener('online', tick)
+    }
     return () => {
       listeners.delete(l)
       if (listeners.size === 0 && timer) {
         clearInterval(timer)
         timer = null
+        if (tick) {
+          document.removeEventListener('visibilitychange', tick)
+          window.removeEventListener('online', tick)
+          tick = null
+        }
       }
     }
   }, [])
@@ -59,4 +71,9 @@ export function resetBuildSlotsForTest() {
   listeners.clear()
   if (timer) clearInterval(timer)
   timer = null
+  if (tick) {
+    document.removeEventListener('visibilitychange', tick)
+    window.removeEventListener('online', tick)
+    tick = null
+  }
 }

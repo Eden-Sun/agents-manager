@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import * as api from '../api'
 import { fetchChangelog } from '../api/changelog'
 import type { UpdateReview } from '../api/types'
@@ -43,21 +44,24 @@ export function AgmReviewBox({
     }
   }, [kind, host, from, to, key, usesTriage])
 
+  const triageAliveRef = useRef(true)
   useEffect(() => {
-    if (!usesTriage) return
-    let alive = true
-    let running = false
-    const timer = setInterval(async () => {
-      if (running) return
-      running = true
+    triageAliveRef.current = true
+    return () => {
+      triageAliveRef.current = false
+    }
+  }, [])
+  usePollWhileVisible(
+    async () => {
+      if (!usesTriage) return
       try {
         const data = await api.fetchReleaseTriage(kind)
-        if (alive) setLoaded((cur) => cur?.key === key ? { ...cur, triage: triageForRange(data.rows, data.repo, from, cur.version) } : cur)
+        if (triageAliveRef.current) setLoaded((cur) => cur?.key === key ? { ...cur, triage: triageForRange(data.rows, data.repo, from, cur.version) } : cur)
       } catch {  }
-      finally { running = false }
-    }, 5000)
-    return () => { alive = false; clearInterval(timer) }
-  }, [usesTriage, kind, from, key])
+    },
+    usesTriage ? 5000 : null,
+    { onlineOnly: true, inFlightGuard: true },
+  )
 
   const rev = useStore((s) => s.supervisorRev)
   useEffect(() => {
