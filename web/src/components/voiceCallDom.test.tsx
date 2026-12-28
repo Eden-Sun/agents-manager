@@ -492,7 +492,7 @@ test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得�
 
   assert.equal(firstStopped, 1, 'pending mic tracks must be stopped after hangup')
   assert.equal(connectCount, 0, 'must not start the call after hangup during permission prompt')
-  assert.equal(useVoiceCallStore.getState().phase, 'ended')
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
 
   let resolveA!: (a: { play: () => void; stop: () => void }) => void
   let resolveB!: (a: { play: () => void; stop: () => void }) => void
@@ -838,14 +838,67 @@ test('連線先結束後麥克風才回來：晚到的音訊立刻停掉、晚�
   const c = await run(() => undefined)
   assert.equal(useVoiceCallStore.getState().phase, 'connecting')
   hangupVoiceCall()
-  assert.equal(useVoiceCallStore.getState().endedReason, 'hangup')
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
   let late = 0
   c.resolveMic({ play() {}, stop: () => void late++ })
   await c.p
   await new Promise((r) => setTimeout(r, 0))
   assert.equal(late, 1)
   assert.equal(c.started(), 0, 'start must not be sent after a hang-up during the permission dialog')
-  assert.equal(useVoiceCallStore.getState().endedReason, 'hangup')
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+})
+
+test('user hang-up closes call sheet and bar at once (open and minimised); error and limit endings still show ended page', async () => {
+  const { startVoiceCall, hangupVoiceCall, minimizeVoiceCallSheet } = await import('../store/voiceCall')
+  let onEndedCb!: (m: { reason: string; detail?: string }) => void
+  setVoiceCallDepsForTest({
+    support: () => 'ok',
+    startAudio: async () => ({ play() {}, stop() {} }),
+    connect: (_id, cb) => {
+      onEndedCb = cb.onEnded
+      cb.onState({ call_id: 'c-close', state: 'listening', muted: false, attention: false })
+      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+    },
+  })
+  useStore.setState({ bots: [bot('b1', 'voice-bot', READY_PHONE)] } as never)
+  const root = await mount(<VoiceCallOverlay />)
+
+  await act(async () => { await startVoiceCall('b1', 'voice-bot') })
+  await settle()
+  assert.ok(root.querySelector('.vc-sheet'))
+  assert.ok(root.querySelector('.vc-bar'))
+
+  await act(async () => { hangupVoiceCall() })
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.equal(useVoiceCallStore.getState().sheetOpen, false)
+  assert.equal(root.querySelector('.vc-sheet'), null, 'sheet closes at once on user hang-up')
+  assert.equal(root.querySelector('.vc-bar'), null, 'bar closes at once on user hang-up')
+
+  await act(async () => {
+    await startVoiceCall('b1', 'voice-bot')
+    minimizeVoiceCallSheet()
+  })
+  await settle()
+  assert.equal(root.querySelector('.vc-sheet'), null)
+  assert.ok(root.querySelector('.vc-bar'))
+
+  await act(async () => { hangupVoiceCall() })
+  await settle()
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.equal(root.querySelector('.vc-sheet'), null, 'minimised user hang-up does not open ended sheet')
+  assert.equal(root.querySelector('.vc-bar'), null, 'minimised bar closes at once')
+
+  for (const reason of ['max_duration', 'call_not_connected']) {
+    await act(async () => { await startVoiceCall('b1', 'voice-bot') })
+    await act(async () => { onEndedCb({ reason }) })
+    await settle()
+    assert.equal(useVoiceCallStore.getState().phase, 'ended')
+    assert.ok(root.querySelector('.vc-ended-box'), `${reason} still shows ended page`)
+    const labels = [...root.querySelectorAll('.vc-controls button')].map((b) => b.textContent)
+    assert.ok(labels.includes('重撥') && labels.includes('關閉'), `${reason} keeps redial and close buttons`)
+    resetVoiceCallForTest()
+  }
 })
 
 test('Mac 原本的麥克風換不回去時，結束畫面用一句話告訴使用者；其他情況不顯示', async () => {
@@ -888,22 +941,18 @@ test('大頁面對話框吃滿 talk zone（CSS）：call-lines 在通話頁不�
   assert.match(warnRule, /justify-content:\s*flex-start/, '30 分鐘通知文字在圖示旁，不靠右')
 })
 
-test('the release click cannot redial, but the next press can', async () => {
-  let connects = 0
-  setVoiceCallDepsForTest({
-    support: () => 'ok',
-    startAudio: async () => ({ play() {}, stop() {} }),
-    connect: (_id, cb) => {
-      connects++
-      cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
-      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
-    },
-  })
+test('slide hang-up closes at once and the release click cannot press a button underneath, while the next press can', async () => {
+  let clicks = 0
   useStore.setState({
     bots: [bot('b1', 'voice-bot', READY_PHONE)],
     selectedBotId: 'b1',
   } as never)
-  const root = await mount(<VoiceCallOverlay />)
+  const root = await mount(
+    <>
+      <button type="button" className="under-btn" onClick={() => { clicks++ }}>Under</button>
+      <VoiceCallOverlay />
+    </>,
+  )
   await act(async () => {
     useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'listening', startedAt: Date.now(), sheetOpen: true })
   })
@@ -913,11 +962,12 @@ test('the release click cannot redial, but the next press can', async () => {
   const ptr = (type: string, clientX: number) => new PointerEvent(type, { bubbles: true, clientX, pointerType: 'touch', isPrimary: true, button: 0, pointerId: 7 })
   await act(async () => { hangup.dispatchEvent(ptr('pointerdown', 10)) })
   await act(async () => { hangup.dispatchEvent(ptr('pointerup', 310)) })
-  assert.equal(useVoiceCallStore.getState().phase, 'ended')
-  const redial = [...document.querySelectorAll<HTMLButtonElement>('.vc-ended-btn')].find(b => b.textContent.includes('重撥'))!
-  await act(async () => { redial.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
-  assert.equal(connects, 0)
-  redial.dispatchEvent(ptr('pointerdown', 310))
-  await click(redial)
-  assert.equal(connects, 1)
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+  assert.equal(root.querySelector('.vc-sheet'), null)
+  const under = root.querySelector<HTMLButtonElement>('.under-btn')!
+  await act(async () => { under.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
+  assert.equal(clicks, 0)
+  under.dispatchEvent(ptr('pointerdown', 310))
+  await click(under)
+  assert.equal(clicks, 1)
 })

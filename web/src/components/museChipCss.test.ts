@@ -10,25 +10,41 @@ function rule(selector: string): string {
   return css.slice(i, css.indexOf('}', i))
 }
 
-test('Muse 圖示與兩行文字並排（row），不會疊在文字上方或中間', () => {
-  const chip = rule('.quota-balance.muse-chip')
-  assert.match(chip, /flex-direction:\s*row/)
-  assert.match(chip, /min-width:\s*max-content/)
+test('費用群組無框一欄：沒有邊框與底色，整群可點', () => {
+  const group = rule('.quota-api-group')
+  assert.match(group, /flex-direction:\s*column/)
+  assert.match(group, /border:\s*0;/)
+  assert.match(group, /background:\s*none/)
+  assert.match(group, /cursor:\s*pointer/)
+  assert.doesNotMatch(group, /position:\s*(absolute|fixed)/)
 })
 
-test('Muse 圖示是固定 1em 方塊、不絕對定位、不收縮', () => {
-  const glyph = rule('.quota-balance.muse-chip .kind-glyph')
-  assert.match(glyph, /flex:\s*none/)
-  assert.match(glyph, /width:\s*1em/)
-  assert.match(glyph, /height:\s*1em/)
-  assert.doesNotMatch(css, /\.muse-chip[^{]*\{[^}]*position:\s*absolute/)
+test('格子每列 11px、字 10px、圖示 10px，金額靠右', () => {
+  const cell = rule('.quota-api-group .quota-balance')
+  assert.match(cell, /height:\s*11px/)
+  assert.match(cell, /line-height:\s*11px/)
+  assert.match(cell, /font-size:\s*10px/)
+  assert.match(cell, /justify-content:\s*space-between/)
+  assert.match(cell, /border:\s*0;/)
+  const glyph = rule('.quota-api-group .quota-balance .kind-glyph')
+  assert.match(glyph, /font-size:\s*10px/)
 })
 
-test('狀態行與金額各自一行、不換行、不被裁切', () => {
-  const lines = rule('.muse-chip-lines')
-  assert.match(lines, /white-space:\s*nowrap/)
-  assert.match(lines, /align-items:\s*flex-start/)
-  const line = rule('.muse-chip-lines > span')
-  assert.match(line, /display:\s*block/)
-  assert.match(line, /white-space:\s*nowrap/)
+test('沒有 2x2 格線與 Muse 虛線框樣式', () => {
+  assert.doesNotMatch(css, /grid-template-columns/)
+  assert.doesNotMatch(css, /data-count/)
+  assert.doesNotMatch(css, /\.muse-gopaid/)
+  assert.doesNotMatch(css, /dashed/)
+})
+
+test('警告色落在金額上；已自動停止的 Muse 金額用強調色', () => {
+  const warn = rule('.quota-api-group .quota-balance.warn .quota-balance-v')
+  assert.match(warn, /color:\s*var\(--warn/)
+  const stopped = rule('.quota-api-group .quota-balance.muse-stopped .quota-balance-v')
+  assert.match(stopped, /color:\s*var\(--accent-ink\)/)
+})
+
+test('明細 sheet 的列至少 44px 高', () => {
+  const row = rule('.quota-api-sheet .quota-pop-balance')
+  assert.match(row, /min-height:\s*44px/)
 })

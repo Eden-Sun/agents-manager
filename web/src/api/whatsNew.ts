@@ -125,7 +125,7 @@ function toWhatsNew(raw: unknown): DeployWhatsNew | null {
   }
 }
 
-export async function fetchDeployWhatsNew(from: string | null, lang: Lang, opts?: { retry?: boolean }): Promise<DeployWhatsNew | null> {
+export async function fetchDeployWhatsNew(from: string | null, lang: Lang, opts?: { to?: string | null; retry?: boolean }): Promise<DeployWhatsNew | null> {
   if (rawTransport.mock) {
     const mode = mockWhatsNewMode() ?? 'summary'
     if (opts?.retry) {
@@ -137,6 +137,7 @@ export async function fetchDeployWhatsNew(from: string | null, lang: Lang, opts?
   }
   const params = new URLSearchParams()
   if (from) params.set('from', from)
+  if (opts?.to) params.set('to', opts.to)
   params.set('lang', lang)
   if (opts?.retry) params.set('retry', '1')
   try {

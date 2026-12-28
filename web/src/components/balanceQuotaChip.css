@@ -70,19 +70,50 @@ button.quota-balance {
   flex-direction: column;
   align-items: stretch;
   justify-content: center;
-  gap: 2px;
   margin-left: 6px;
+  padding: 0 1px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.quota-api-group:focus-visible {
+  outline: 2px solid var(--accent, #888);
+  outline-offset: 1px;
 }
 
 .quota-api-group .quota-balance {
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
   margin: 0;
-  padding: 0 5px;
-  font-size: 11px;
-  line-height: 1.35;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  height: 11px;
+  font-size: 10px;
+  line-height: 11px;
+}
+
+.quota-api-group .quota-balance .kind-glyph {
+  font-size: 10px;
+}
+
+.quota-api-group .quota-balance.warn .quota-balance-v {
+  color: var(--warn, #c98a00);
+}
+
+.quota-api-group .quota-balance.muse-stopped .quota-balance-v {
+  color: var(--accent-ink);
+}
+
+.quota-api-sheet .quota-pop-balance {
+  min-height: 44px;
 }
 
 .api-balances-section {
@@ -158,6 +189,11 @@ button.quota-pop-balance:hover {
 .quota-pop-balance.warn .quota-pop-balance-v {
   color: var(--warn, #c77700);
 }
+.quota-pop-balance .gopaid-tag {
+  color: var(--accent-ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
 
 @media (width <= 640px) {
   .quota-pop-api {
@@ -178,66 +214,11 @@ button.quota-pop-balance:hover {
 
   .quota-api-group {
     margin-left: 4px;
-    padding: 1px 5px;
-    gap: 0;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg-sunken);
-    justify-content: center;
   }
 
   .quota-api-group .quota-balance {
-    border: 0;
-    border-radius: 0;
-    padding: 0;
-    gap: 3px;
-    font-size: 10.5px;
-    line-height: 1.25;
-    justify-content: space-between;
-  }
-
-  .quota-api-group .quota-balance.warn .quota-balance-v {
-    color: var(--warn, #c98a00);
-    font-weight: 400;
-    opacity: 0.85;
+    gap: 4px;
   }
 }
 
-.quota-balance.muse-chip {
-  flex-direction: row;
-  align-items: center;
-  gap: 5px;
-  min-width: max-content;
-}
 
-@media (width <= 640px) {
-  .quota-balance.muse-chip {
-    box-sizing: border-box;
-    min-height: 44px;
-  }
-}
-
-.quota-balance.muse-chip:focus-visible {
-  outline: 2px solid var(--accent, #888);
-  outline-offset: 1px;
-}
-
-.quota-balance.muse-chip .kind-glyph {
-  flex: none;
-  width: 1em;
-  height: 1em;
-  justify-content: center;
-}
-
-.muse-chip-lines {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.muse-chip-lines > span {
-  display: block;
-  white-space: nowrap;
-}

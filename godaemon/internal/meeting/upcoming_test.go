@@ -233,3 +233,33 @@ func TestUpcomingRolePersistsAndDrivesAutoJoin(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+func TestUpcomingDelay60sWhenGuestMeetingRunningOrSoon(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := setup(t)
+		guestTrue := true
+		guestFalse := false
+		check := func(name string, items []appointment, wantDelay int) {
+			t.Helper()
+			got, err := s.replaceUpcoming("bot", items)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if d := got.(map[string]any)["next_seconds"]; d != wantDelay {
+				t.Fatalf("%s: next_seconds=%v, want %d", name, d, wantDelay)
+			}
+		}
+		now := time.Now()
+		check("guest off soon stays 300", []appointment{{ID: "m1", Title: "a", Start: now.Add(5 * time.Minute), End: now.Add(time.Hour), Guest: &guestFalse}}, 300)
+		check("guest on >10m stays 300", []appointment{{ID: "m2", Title: "a", Start: now.Add(15 * time.Minute), End: now.Add(time.Hour), Guest: &guestTrue}}, 300)
+		check("guest on within 10m is 60", []appointment{{ID: "m3", Title: "a", Start: now.Add(10 * time.Minute), End: now.Add(time.Hour), Guest: &guestTrue}}, 60)
+		check("guest on running now is 60", []appointment{{ID: "m4", Title: "a", Start: now.Add(-5 * time.Minute), End: now.Add(time.Hour), Guest: &guestTrue}}, 60)
+		req := httptest.NewRequest("PUT", "/", strings.NewReader(`{"auto":true}`))
+		req.SetPathValue("meeting", "m5")
+		check("before auto tick", []appointment{{ID: "m5", Title: "a", Start: now.Add(time.Minute), End: now.Add(time.Hour), Guest: &guestTrue}}, 60)
+		if _, err := s.upcoming(req, httptest.NewRecorder(), "bot"); err != nil {
+			t.Fatal(err)
+		}
+		check("ticked within 2m is 20", []appointment{{ID: "m5", Title: "a", Start: now.Add(time.Minute), End: now.Add(time.Hour), Guest: &guestTrue}}, 20)
+	})
+}

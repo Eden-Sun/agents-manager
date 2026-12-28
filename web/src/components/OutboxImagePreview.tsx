@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { blobForOutboxRow } from "../lib/outboxPreviewCache"
 import { previewPlacement, type OutboxRow } from "../lib/outboxList"
 import { useT } from "../lib/i18n"
+import { useOutboxImageUrl } from "./useOutboxFiles"
 
 function maxBox() {
   return { width: Math.min(520, window.innerWidth - 16), height: Math.min(640, window.innerHeight - 16) }
@@ -18,25 +18,12 @@ export function OutboxImagePreview({
   anchor: DOMRect
 }) {
   const t = useT()
-  const [src, setSrc] = useState<{ key: string; url: string | null }>({ key: "", url: null })
-  const key = `${botId}/${row.key}/${row.modified}`
+  const { ready, url } = useOutboxImageUrl(botId, row)
+  const [, setLoadedTick] = useState(0)
   const boxRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState(() =>
     previewPlacement(anchor, maxBox(), { width: window.innerWidth, height: window.innerHeight }),
   )
-
-  useEffect(() => {
-    let alive = true
-    const lease = blobForOutboxRow(botId, row)
-    lease.url.then(
-      (url) => alive && setSrc({ key, url }),
-      () => alive && setSrc({ key, url: null }),
-    )
-    return () => {
-      alive = false
-      lease.release()
-    }
-  }, [botId, row, key])
 
   useLayoutEffect(() => {
     const el = boxRef.current
@@ -49,9 +36,8 @@ export function OutboxImagePreview({
         { width: window.innerWidth, height: window.innerHeight },
       ),
     )
-  }, [anchor, src])
+  }, [anchor, ready, url])
 
-  const ready = src.key === key
   const box = maxBox()
   return createPortal(
     <div
@@ -62,8 +48,8 @@ export function OutboxImagePreview({
     >
       {!ready ? (
         <span className="outbox-preview-note">{t("載入預覽…")}</span>
-      ) : src.url ? (
-        <img src={src.url} alt={row.name} style={{ maxWidth: box.width - 12, maxHeight: box.height - 12 }} onLoad={() => setSrc((s) => ({ ...s }))} />
+      ) : url ? (
+        <img src={url} alt={row.name} style={{ maxWidth: box.width - 12, maxHeight: box.height - 12 }} onLoad={() => setLoadedTick((n) => n + 1)} />
       ) : (
         <span className="outbox-preview-note">{t("預覽載不出來")}</span>
       )}

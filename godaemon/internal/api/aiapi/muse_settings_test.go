@@ -44,3 +44,27 @@ func TestMuseResetCountPersistsAndOnlyTheUserMayResetIt(t *testing.T) {
 		t.Fatalf("GET count_since = %v, want %q", got.body["count_since"], since)
 	}
 }
+
+func TestMuseHideQuotaChipPersists(t *testing.T) {
+	g := newPutRig(t, "[muse_api]\nenabled = true\nkey_file = \"~/keys/muse\"\n")
+	ui := map[string]string{"X-AM-Token": uiSecret}
+
+	if got := g.call(http.MethodGet, museSettingsPath, "", ui); got.code != http.StatusOK || got.body["hide_quota_chip"] != false {
+		t.Fatalf("fresh GET = %d %s, want hide_quota_chip false", got.code, got.raw)
+	}
+	if got := g.call(http.MethodPut, museSettingsPath, `{"hide_quota_chip":true}`, ui); got.code != http.StatusOK || got.body["hide_quota_chip"] != true {
+		t.Fatalf("PUT hide_quota_chip=true = %d %s", got.code, got.raw)
+	}
+	if !g.saved().MuseAPI.HideQuotaChip {
+		t.Fatal("saved hide_quota_chip = false, want true")
+	}
+	if got := g.call(http.MethodPut, museSettingsPath, `{"auto_stop":false}`, ui); got.code != http.StatusOK || got.body["hide_quota_chip"] != true {
+		t.Fatalf("PUT without hide_quota_chip changed it: %s", got.raw)
+	}
+	if got := g.call(http.MethodPut, museSettingsPath, `{"hide_quota_chip":false}`, ui); got.code != http.StatusOK || got.body["hide_quota_chip"] != false {
+		t.Fatalf("PUT hide_quota_chip=false = %d %s", got.code, got.raw)
+	}
+	if g.saved().MuseAPI.HideQuotaChip {
+		t.Fatal("saved hide_quota_chip = true, want false")
+	}
+}

@@ -857,11 +857,6 @@ function Gauge({
                 ) : (
                   <span className="q-claude">
                     <span className="quota-head q-subhead">
-                      <span className="quota-kind claude">
-                        <span aria-hidden="true" className="quota-kind-icon">
-                          <KindIcon kind="claude" />
-                        </span>
-                      </span>
                       <span className="quota-identity" aria-hidden="true">Claude</span>
                     </span>
                     <span className="q-rows">
@@ -1481,7 +1476,8 @@ export function QuotaStrip({
   const [pinned, setPinned] = useState<string | null>(null)
   const claudeBalanceVisible = useClaudeBalanceVisible()
   const museSettings = useMuseApiSettings()
-  const museBalanceVisible = museChipVisible(museSettings)
+  const museBalanceVisible = museChipVisible(museSettings, 'chip')
+  const museRowVisible = museChipVisible(museSettings, 'row')
   const openaiBalanceVisible = useOpenAiBalanceVisible()
   const geminiBalanceVisible = useGeminiBalanceVisible()
   const phone = useMediaQuery(PHONE_QUERY)
@@ -1637,7 +1633,6 @@ export function QuotaStrip({
         {}
         {shown.map(renderGauge)}
       </div>
-      {museBalanceVisible ? <MuseClaudeChip settings={museSettings} /> : null}
       <ApiBalanceGroup />
       {open ? (
         <div className="quota-pop" role="dialog" aria-label={t('所有{title}', { title: quotaTitle(host, t) })} style={popTop !== null ? { top: popTop } : undefined}>
@@ -1662,7 +1657,7 @@ export function QuotaStrip({
             </button>
           ) : null}
           {}
-          {claudeBalanceVisible || openaiBalanceVisible || geminiBalanceVisible || museBalanceVisible ? (
+          {claudeBalanceVisible || openaiBalanceVisible || geminiBalanceVisible || museRowVisible ? (
             <div className="quota-pop-api" data-k="quota-pop-api">
               <div className="quota-pop-api-title">{t('API 餘額')}</div>
               <BalanceQuotaChip variant="row" />

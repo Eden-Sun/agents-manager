@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { canonicalIdentity, defaultIdentityName, isBuiltinDefaultIdentity } from './defaultIdentity.ts'
+import { canonicalIdentity, defaultIdentityName, isBuiltinDefaultIdentity, quotaIdentityLabel } from './defaultIdentity.ts'
 import { runtimeDrift } from './runtimeDrift.ts'
 import { quotaBaseKey } from '../store/quotaLookup.ts'
 import type { Bot, Identity, Run } from '../api/types.ts'
@@ -9,6 +9,18 @@ test('預設帳號的名字：claude＝cc0、agy＝ag0，其他 kind 沒有固�
   assert.equal(defaultIdentityName('claude'), 'cc0')
   assert.equal(defaultIdentityName('agy'), 'ag0')
   assert.equal(defaultIdentityName('codex'), null)
+})
+
+test('quotaIdentityLabel：手機寬的預設 codex 顯示 co，有身份名與其他 kind 照舊', () => {
+  assert.equal(quotaIdentityLabel('codex', null, true), 'co')
+  assert.equal(quotaIdentityLabel('codex', null, false), 'codex')
+  assert.equal(quotaIdentityLabel('codex', null), 'codex')
+  assert.equal(quotaIdentityLabel('codex', 'co1', true), 'co1')
+  assert.equal(quotaIdentityLabel('claude', null, true), 'claude')
+  assert.equal(quotaIdentityLabel('grok', null, true), 'grok')
+  assert.equal(quotaIdentityLabel('agy', null, true), 'ag0')
+  assert.equal(quotaIdentityLabel('muse', null, true), 'mu')
+  assert.equal(quotaIdentityLabel('muse', null, false), 'muse')
 })
 
 test('agy 的 ag0／舊資料 agy／空值是同一個預設帳號；ag1 與別的 kind 不受影響', () => {

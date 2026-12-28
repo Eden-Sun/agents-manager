@@ -13,6 +13,7 @@ export interface MuseApiSettings {
   default_stop_at: string
   count_since: string | null
   spent_microusd: number | null
+  hide_quota_chip?: boolean
 }
 
 export interface MuseApiPatch {
@@ -21,6 +22,7 @@ export interface MuseApiPatch {
   auto_stop?: boolean
   stop_at?: string
   reset_count?: boolean
+  hide_quota_chip?: boolean
 }
 
 const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {})
@@ -39,12 +41,13 @@ export function parseMuseApiSettings(raw: unknown): MuseApiSettings | null {
     default_stop_at: typeof o.default_stop_at === 'string' ? o.default_stop_at : '',
     count_since: typeof o.count_since === 'string' && o.count_since !== '' ? o.count_since : null,
     spent_microusd: typeof o.spent_microusd === 'number' ? o.spent_microusd : null,
+    hide_quota_chip: o.hide_quota_chip === true,
   }
 }
 
 let mockState: MuseApiSettings | null = null
 const mockStateOf = (): MuseApiSettings =>
-  (mockState ??= { enabled: true, key_file: '~/.config/agents-manager/meta-api-key', key_present: true, key_error: null, auto_stop: true, stop_at: '2026-12-16T15:59:00+08:00', auto_stop_due: false, default_stop_at: '2026-12-16T15:59:00+08:00', count_since: null, spent_microusd: 0 })
+  (mockState ??= { enabled: true, key_file: '~/.config/agents-manager/meta-api-key', key_present: true, key_error: null, auto_stop: true, stop_at: '2026-12-16T15:59:00+08:00', auto_stop_due: false, default_stop_at: '2026-12-16T15:59:00+08:00', count_since: null, spent_microusd: 0, hide_quota_chip: false })
 
 export async function fetchMuseApiSettings(): Promise<MuseApiSettings | null> {
   if (rawTransport.mock) return mockStateOf()
@@ -68,6 +71,7 @@ export async function saveMuseApiSettings(patch: MuseApiPatch): Promise<MuseApiS
       auto_stop: patch.auto_stop ?? cur.auto_stop,
       stop_at: patch.stop_at ?? cur.stop_at,
       count_since: patch.reset_count ? new Date().toISOString() : cur.count_since,
+      hide_quota_chip: patch.hide_quota_chip ?? cur.hide_quota_chip,
     }
     return { ok: true, settings: mockState }
   }

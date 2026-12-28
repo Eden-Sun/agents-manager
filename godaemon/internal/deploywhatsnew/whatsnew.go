@@ -277,24 +277,53 @@ func fallbackItems(subjects []string) ([]string, int, int) {
 	return cleaned[:maxFallbackItems], total, total - maxFallbackItems
 }
 
-func (s *Service) WhatsNew(ctx context.Context, fromParam, langParam string, retry bool) (Reply, error) {
+func (s *Service) WhatsNew(ctx context.Context, fromParam, toParam, langParam string, retry bool) (Reply, error) {
 	lang := NormalizeLang(langParam)
 	from := strings.TrimSpace(fromParam)
 	explicit := from != "" && !strings.EqualFold(from, deploynow.UnknownSHA)
 	if explicit && !ValidSHA(from) {
 		return Reply{}, &ports.LcError{Kind: ports.LcBad, Message: "from must be 7 to 40 hex characters"}
 	}
-	running := strings.TrimSpace(s.RunningSHAFull)
-	if running == "" || running == deploynow.UnknownSHA {
-		return Reply{From: "", To: deploynow.UnknownSHA, Lang: lang, Source: SourceEmpty, Items: []string{}}, nil
+	to := strings.TrimSpace(toParam)
+	explicitTo := to != ""
+	if explicitTo && !ValidSHA(to) {
+		return Reply{}, &ports.LcError{Kind: ports.LcBad, Message: "to must be 7 to 40 hex characters"}
 	}
 	repo := s.repo()
-	if repo == "" || s.Git == nil {
-		return Reply{From: "", To: shortSHA(running), Lang: lang, Source: SourceEmpty, Items: []string{}}, nil
-	}
-	toFull, ok := s.resolveCommit(ctx, repo, running)
-	if !ok {
-		return Reply{From: "", To: shortSHA(running), Lang: lang, Source: SourceEmpty, Items: []string{}}, nil
+	var toFull string
+	if explicitTo {
+		if repo == "" || s.Git == nil {
+			return Reply{From: "", To: shortSHA(to), Lang: lang, Source: SourceEmpty, Items: []string{}}, nil
+		}
+		var ok bool
+		toFull, ok = s.resolveCommit(ctx, repo, to)
+		if !ok {
+			return Reply{}, &ports.LcError{Kind: ports.LcBad, Message: "to commit is not in repository"}
+		}
+		originMain, ok := s.resolveCommit(ctx, repo, "origin/main")
+		if !ok {
+			return Reply{}, &ports.LcError{Kind: ports.LcBad, Message: "origin/main is not in repository"}
+		}
+		onMain, err := s.isAncestor(ctx, repo, toFull, originMain)
+		if err != nil {
+			return Reply{}, err
+		}
+		if !onMain {
+			return Reply{}, &ports.LcError{Kind: ports.LcBad, Message: "to commit is not on origin/main"}
+		}
+	} else {
+		running := strings.TrimSpace(s.RunningSHAFull)
+		if running == "" || running == deploynow.UnknownSHA {
+			return Reply{From: "", To: deploynow.UnknownSHA, Lang: lang, Source: SourceEmpty, Items: []string{}}, nil
+		}
+		if repo == "" || s.Git == nil {
+			return Reply{From: "", To: shortSHA(running), Lang: lang, Source: SourceEmpty, Items: []string{}}, nil
+		}
+		var ok bool
+		toFull, ok = s.resolveCommit(ctx, repo, running)
+		if !ok {
+			return Reply{From: "", To: shortSHA(running), Lang: lang, Source: SourceEmpty, Items: []string{}}, nil
+		}
 	}
 	if !explicit {
 		from = s.previousDeploySHA(ctx)
@@ -315,7 +344,7 @@ func (s *Service) WhatsNew(ctx context.Context, fromParam, langParam string, ret
 	}
 	if !anc {
 		if explicit {
-			return Reply{}, &ports.LcError{Kind: ports.LcBad, Message: "from commit is not an ancestor of running version"}
+			return Reply{}, &ports.LcError{Kind: ports.LcBad, Message: "from commit is not an ancestor of target version"}
 		}
 		return Reply{From: "", To: shortSHA(toFull), Lang: lang, Source: SourceEmpty, Items: []string{}}, nil
 	}

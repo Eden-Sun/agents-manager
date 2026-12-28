@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CallTalkLine } from '../lib/callTalk'
 import { msgTimeTitle } from '../lib/msgTime'
 import { useT } from '../lib/i18n'
@@ -39,6 +39,16 @@ export function CallTalkLines({ lines, className, speaker }: { lines: CallTalkLi
     }
     if (!stick.current) reading.current = readingLine(el)
   }, [lines, hidden])
+
+  useEffect(() => {
+    const el = box.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   const follow = (on: boolean) => {
     if (stick.current === on) return

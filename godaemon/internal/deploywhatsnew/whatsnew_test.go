@@ -101,7 +101,7 @@ func TestRangeTwoDeploysBackAndFiltering(t *testing.T) {
 		RunningSHAFull: deploy3,
 	}
 
-	reply, err := svc.WhatsNew(context.Background(), deploy1[:9], "zh-TW", false)
+	reply, err := svc.WhatsNew(context.Background(), deploy1[:9], "", "zh-TW", false)
 	if err != nil {
 		t.Fatalf("WhatsNew(deploy1) err = %v", err)
 	}
@@ -126,7 +126,7 @@ func TestRangeTwoDeploysBackAndFiltering(t *testing.T) {
 		t.Errorf("total=%d more=%d, want 4/0", reply.Total, reply.More)
 	}
 
-	fallbackReply, err := svc.WhatsNew(context.Background(), "", "zh-TW", false)
+	fallbackReply, err := svc.WhatsNew(context.Background(), "", "", "zh-TW", false)
 	if err != nil {
 		t.Fatalf("WhatsNew(empty) err = %v", err)
 	}
@@ -134,14 +134,14 @@ func TestRangeTwoDeploysBackAndFiltering(t *testing.T) {
 		t.Fatalf("unknown from items = %#v, want 2 items from deploy2..deploy3", fallbackReply.Items)
 	}
 
-	_, err = svc.WhatsNew(context.Background(), sideCommit[:9], "zh-TW", false)
+	_, err = svc.WhatsNew(context.Background(), sideCommit[:9], "", "zh-TW", false)
 	var lc *ports.LcError
 	if !errors.As(err, &lc) || lc.Kind != ports.LcBad {
 		t.Fatalf("non-ancestor err = %v, want LcBad", err)
 	}
 
 	for _, bad := range []string{"abc", "not-a-hex-sha", "--option=1", strings.Repeat("a", 41), "123456g"} {
-		_, err = svc.WhatsNew(context.Background(), bad, "zh-TW", false)
+		_, err = svc.WhatsNew(context.Background(), bad, "", "zh-TW", false)
 		if !errors.As(err, &lc) || lc.Kind != ports.LcBad {
 			t.Errorf("bad sha %q err = %v, want LcBad", bad, err)
 		}
@@ -164,7 +164,7 @@ func TestFallbackCapAndHostileSubject(t *testing.T) {
 		RepoDir:        repo,
 		RunningSHAFull: head,
 	}
-	reply, err := svc.WhatsNew(context.Background(), base, "en", false)
+	reply, err := svc.WhatsNew(context.Background(), base, "", "en", false)
 	if err != nil {
 		t.Fatalf("WhatsNew err = %v", err)
 	}
@@ -188,7 +188,7 @@ func TestFallbackCapAndHostileSubject(t *testing.T) {
 		},
 	}
 	svc.SetSummarizer(sum)
-	reply2, err := svc.WhatsNew(context.Background(), base, "en", false)
+	reply2, err := svc.WhatsNew(context.Background(), base, "", "en", false)
 	if err != nil {
 		t.Fatalf("WhatsNew with summarizer err = %v", err)
 	}
@@ -199,11 +199,69 @@ func TestFallbackCapAndHostileSubject(t *testing.T) {
 		t.Fatalf("summarizer received %d subjects retry=%v, want 7/false", len(gotSubjects), gotRetry)
 	}
 
-	reply3, err := svc.WhatsNew(context.Background(), base, "zh-TW", true)
+	reply3, err := svc.WhatsNew(context.Background(), base, "", "zh-TW", true)
 	if err != nil {
 		t.Fatalf("WhatsNew retry err = %v", err)
 	}
 	if reply3.Source != SourceFallback || reply3.RetryRefused != "attempts_cap" || !gotRetry {
 		t.Fatalf("retry refused reply = %#v, gotRetry=%v", reply3, gotRetry)
+	}
+}
+
+func TestToParameterValidationAndRange(t *testing.T) {
+	repo := t.TempDir()
+	gitCmd(t, repo, "init", "-b", "main")
+	live := commitFile(t, repo, "web/src/a.ts", "1", "feat(web): live release")
+	mid := commitFile(t, repo, "web/src/b.ts", "2", "fix(web): tighten dialog spacing")
+	head := commitFile(t, repo, "web/src/c.ts", "3", "feat(daemon): support target range")
+	gitCmd(t, repo, "update-ref", "refs/remotes/origin/main", head)
+
+	gitCmd(t, repo, "checkout", "-b", "offmain", live)
+	offMain := commitFile(t, repo, "web/src/x.ts", "x", "feat(web): off main commit")
+	gitCmd(t, repo, "checkout", "main")
+
+	svc := &Service{
+		Git:            deploynow.ExecGit{},
+		RepoDir:        repo,
+		RunningSHAFull: live,
+	}
+
+	reply, err := svc.WhatsNew(context.Background(), live[:9], head[:9], "zh-TW", false)
+	if err != nil {
+		t.Fatalf("WhatsNew(live..head) err = %v", err)
+	}
+	if reply.To != head[:9] || reply.From != live[:9] || len(reply.Items) != 2 {
+		t.Fatalf("reply = %#v, want 2 items live..head", reply)
+	}
+
+	replyMid, err := svc.WhatsNew(context.Background(), live[:9], mid[:9], "en", false)
+	if err != nil {
+		t.Fatalf("WhatsNew(live..mid) err = %v", err)
+	}
+	if replyMid.To != mid[:9] || len(replyMid.Items) != 1 || replyMid.Items[0] != "tighten dialog spacing" {
+		t.Fatalf("replyMid = %#v", replyMid)
+	}
+
+	replyAbsent, err := svc.WhatsNew(context.Background(), live[:9], "", "en", false)
+	if err != nil {
+		t.Fatalf("WhatsNew(to absent) err = %v", err)
+	}
+	if replyAbsent.Source != SourceEmpty || replyAbsent.To != live[:9] {
+		t.Fatalf("replyAbsent = %#v, want empty at live", replyAbsent)
+	}
+
+	var lc *ports.LcError
+	if _, err := svc.WhatsNew(context.Background(), live[:9], offMain[:9], "en", false); !errors.As(err, &lc) || lc.Kind != ports.LcBad {
+		t.Fatalf("off-main to err = %v, want LcBad", err)
+	}
+
+	if _, err := svc.WhatsNew(context.Background(), head[:9], mid[:9], "en", false); !errors.As(err, &lc) || lc.Kind != ports.LcBad {
+		t.Fatalf("from not ancestor of to err = %v, want LcBad", err)
+	}
+
+	for _, bad := range []string{"abc", "not-hex", "--all", strings.Repeat("a", 41), "123456g", "origin/main"} {
+		if _, err := svc.WhatsNew(context.Background(), live[:9], bad, "en", false); !errors.As(err, &lc) || lc.Kind != ports.LcBad {
+			t.Errorf("bad to %q err = %v, want LcBad", bad, err)
+		}
 	}
 }

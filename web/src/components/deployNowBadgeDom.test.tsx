@@ -1,0 +1,312 @@
+import test, { after, afterEach, before, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { act, click, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { DeployNowBadge } from './DeployNowBadge'
+import { setLangOverride, type Lang } from '../lib/i18n'
+import { resetStoreForTest } from '../store/store'
+import type { DeployWhatsNew } from '../api/whatsNew'
+import type { DeployStatus } from '../lib/deployNow'
+
+before(async () => {
+  await setupDom()
+})
+
+after(async () => {
+  setLangOverride(null)
+  resetStoreForTest()
+  await teardownDom()
+})
+
+beforeEach(() => {
+  setLangOverride(null)
+  resetStoreForTest()
+})
+
+afterEach(async () => {
+  await unmountAll()
+  await settle()
+  setLangOverride(null)
+})
+
+function makeStatus(overrides: Partial<DeployStatus> = {}): DeployStatus {
+  return {
+    live_sha: 'aaaa11112',
+    target_sha: '9f3c2a1d0b7e4c5f8a6d2e1f0c9b8a7d6e5f4c3b',
+    target_short: '9f3c2a1d',
+    behind: 4,
+    code_commits: 2,
+    code_changed: true,
+    commits: [
+      { sha: '9f3c2a1', subject: 'feat(web): simplify deploy dialog' },
+      { sha: '5e8d7c6', subject: 'fix(daemon): keep queued prompts' },
+      { sha: '2b4a6c8', subject: 'perf(web): faster scrollback' },
+      { sha: '1a3b5c7', subject: 'refactor(web): share whats-new hook' },
+    ],
+    commits_truncated: false,
+    running: null,
+    working: [{ bot_id: 'b1', name: 'worker-1' }],
+    log_path: '/tmp/daemon-update.log',
+    kick_ready: true,
+    error: null,
+    last_attempt: null,
+    auto_decision: null,
+    ...overrides,
+  }
+}
+
+test('summary is fetched before the dialog opens; opening shows it at once without a second fetch', async () => {
+  const status = makeStatus()
+  const calls: Array<{ from: string | null; to?: string | null; lang: Lang; retry?: boolean }> = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status, offline: false })}
+      fetchWhatsNew={async (from, lang, opts) => {
+        calls.push({ from, to: opts?.to, lang, retry: opts?.retry })
+        return {
+          from: 'aaaa11112',
+          to: '9f3c2a1d0',
+          lang,
+          source: 'summary',
+          items: ['簡化立即部署確認框', '修正重新連線提示', '改善清單捲動效能', '調整窄螢幕版面'],
+          total: 4,
+          more: 0,
+        }
+      }}
+    />,
+  )
+  await settle()
+  assert.equal(calls.length, 1, 'summary is prefetched while the dialog is still closed')
+  assert.deepEqual(calls[0], { from: status.live_sha, to: status.target_sha, lang: 'zh-TW', retry: undefined })
+
+  const badge = document.querySelector<HTMLButtonElement>('.deploy-badge')!
+  assert.ok(badge)
+  await click(badge)
+  await settle()
+
+  assert.equal(calls.length, 1, 'opening the dialog does not fetch again')
+  assert.equal(document.querySelector('.deploy-whats-new-loading'), null)
+
+  const dialog = document.querySelector('.deploy-confirm')!
+  assert.ok(dialog)
+  assert.match(dialog.textContent ?? '', /簡化立即部署確認框/)
+  assert.ok(!dialog.textContent?.includes('為什麼還沒自動部署'))
+  assert.ok(!dialog.textContent?.includes('不等排程'))
+  assert.ok(!dialog.textContent?.includes('working'))
+  assert.ok(!dialog.textContent?.includes('線上'))
+  assert.equal(dialog.querySelector('.deploy-ci-line'), null)
+  assert.equal(dialog.querySelector('.deploy-last'), null)
+  assert.equal(dialog.querySelector('.deploy-working'), null)
+
+  const expand = dialog.querySelector<HTMLButtonElement>('.deploy-wn-expand')!
+  assert.ok(expand)
+  assert.equal(expand.textContent, '還有 1 項')
+  await click(expand)
+  await settle()
+  assert.match(dialog.textContent ?? '', /調整窄螢幕版面/)
+})
+
+test('fallback shows translate button with retry=1 and transitions to summary', async () => {
+  const status = makeStatus()
+  let reply: DeployWhatsNew = {
+    from: 'aaaa11112',
+    to: '9f3c2a1d0',
+    lang: 'zh-TW',
+    source: 'fallback',
+    items: ['simplify deploy dialog', 'keep queued prompts'],
+    total: 2,
+    more: 0,
+  }
+  const retries: boolean[] = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status, offline: false })}
+      autoRetryDelayMs={60_000}
+      fetchWhatsNew={async (_from, lang, opts) => {
+        if (opts?.retry) {
+          retries.push(true)
+          reply = {
+            from: 'aaaa11112',
+            to: '9f3c2a1d0',
+            lang,
+            source: 'summary',
+            items: ['簡化部署視窗', '保留排隊訊息'],
+            total: 2,
+            more: 0,
+          }
+        }
+        return reply
+      }}
+    />,
+  )
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('.deploy-badge')!)
+  await settle()
+
+  const translateBtn = document.querySelector<HTMLButtonElement>('.deploy-wn-translate')!
+  assert.equal(translateBtn.textContent, '翻譯')
+  await click(translateBtn)
+  await settle()
+  assert.deepEqual(retries, [true])
+  assert.match(document.querySelector('.deploy-confirm')?.textContent ?? '', /簡化部署視窗/)
+  assert.equal(document.querySelector('.deploy-wn-translate'), null)
+})
+
+test('request failure falls back to cleaned status.commits (max 5 + more)', async () => {
+  const status = makeStatus({
+    behind: 7,
+    commits_truncated: false,
+    commits: [
+      { sha: '1', subject: 'feat(web): first item' },
+      { sha: '2', subject: 'fix(daemon): second item' },
+      { sha: '3', subject: 'perf: third item' },
+      { sha: '4', subject: 'fix(web)!: fourth item' },
+      { sha: '5', subject: 'feat(api): fifth item' },
+      { sha: '6', subject: 'fix(web): sixth item' },
+      { sha: '7', subject: 'feat(web): seventh item' },
+    ],
+  })
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status, offline: false })}
+      fetchWhatsNew={async () => null}
+    />,
+  )
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('.deploy-badge')!)
+  await settle()
+
+  const items = [...document.querySelectorAll('.deploy-wn-list li')]
+  assert.equal(items.length, 6, '5 cleaned items + 1 more line')
+  assert.equal(items[0].textContent, 'first item')
+  assert.equal(items[3].textContent, 'fourth item')
+  assert.equal(items[5].textContent, '還有 2 項')
+})
+
+test('warnings and non-passed CI tag appear only when they apply; English mode requests en without translate button', async () => {
+  const status = makeStatus({
+    kick_ready: false,
+    last_attempt: {
+      sha: '9f3c2a1d0b7e4c5f8a6d2e1f0c9b8a7d6e5f4c3b',
+      started_at: '2026-12-28T02:00:00.000Z',
+      finished_at: '2026-12-28T02:02:00.000Z',
+      outcome: 'rolled_back',
+      stage: 'verify',
+      reason: 'health check failed',
+      detail: null,
+    },
+    auto_decision: {
+      checked_at: '2026-12-28T02:05:00.000Z',
+      next_check_at: null,
+      outcome: 'waiting_ci',
+      stage: null,
+      detail: null,
+      message: null,
+      head_sha: '9f3c2a1d0b7e4c5f8a6d2e1f0c9b8a7d6e5f4c3b',
+      live_sha: 'aaaa11112',
+      target_sha: null,
+      candidates: [{ sha: '9f3c2a1d0b7e4c5f8a6d2e1f0c9b8a7d6e5f4c3b', state: 'pending' }],
+      stale: false,
+    },
+  })
+  await act(async () => {
+    setLangOverride('en')
+  })
+  const langs: Lang[] = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status, offline: false })}
+      autoRetryDelayMs={60_000}
+      fetchWhatsNew={async (_from, lang) => {
+        langs.push(lang)
+        return {
+          from: 'aaaa11112',
+          to: '9f3c2a1d0',
+          lang,
+          source: 'fallback',
+          items: ['simplify deploy dialog'],
+          total: 1,
+          more: 0,
+        }
+      }}
+    />,
+  )
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('.deploy-badge')!)
+  await settle()
+
+  assert.deepEqual(langs, ['en'])
+  const dialog = document.querySelector('.deploy-confirm')!
+  assert.equal(dialog.querySelector('.deploy-wn-translate'), null, 'no translate button in English mode')
+  assert.match(dialog.querySelector('.deploy-ci-line')?.textContent ?? '', /Running/)
+  assert.match(dialog.querySelector('.deploy-last')?.textContent ?? '', /rolled back/)
+  const warns = [...dialog.querySelectorAll('.deploy-working')].map((el) => el.textContent ?? '')
+  assert.equal(warns.length, 2, 'sameTarget + kick_ready warnings both shown')
+  assert.ok(warns.some((w) => w.includes('same commit')))
+  assert.ok(warns.some((w) => w.includes('daemon-update-kick.sh')))
+  const confirmBtn = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Deploy now')
+  assert.equal(confirmBtn?.disabled, true, 'confirm stays disabled when kick_ready=false')
+})
+
+test('a new target_sha triggers exactly one new fetch', async () => {
+  let cur = makeStatus()
+  const calls: Array<{ from: string | null; to?: string | null }> = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status: cur, offline: false })}
+      fetchWhatsNew={async (from, lang, opts) => {
+        calls.push({ from, to: opts?.to })
+        return {
+          from: 'aaaa11112',
+          to: opts?.to ?? '',
+          lang,
+          source: 'summary',
+          items: [`summary for ${opts?.to}`],
+          total: 1,
+          more: 0,
+        }
+      }}
+    />,
+  )
+  await settle()
+  assert.equal(calls.length, 1)
+
+  cur = makeStatus({ target_sha: 'bbbb22223d6e5f8a6d2e1f0c9b8a7d6e5f4c3b2', target_short: 'bbbb2222' })
+  await click(document.querySelector<HTMLButtonElement>('.deploy-badge')!)
+  await settle()
+
+  assert.equal(calls.length, 2, 'one new fetch for the new target')
+  assert.equal(calls[1].to, 'bbbb22223d6e5f8a6d2e1f0c9b8a7d6e5f4c3b2')
+  assert.match(document.querySelector('.deploy-confirm')?.textContent ?? '', /summary for bbbb2222/)
+})
+
+test('no fetch while a deploy is running', async () => {
+  const calls: unknown[] = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status: makeStatus({ running: { kind: 'requested', sha: '9f3c2a1d' } }), offline: false })}
+      fetchWhatsNew={async (...args: unknown[]) => {
+        calls.push(args)
+        return null
+      }}
+    />,
+  )
+  await settle()
+  assert.ok(document.querySelector('.deploy-badge'))
+  assert.equal(calls.length, 0)
+})
+
+test('no fetch when the badge is hidden', async () => {
+  const calls: unknown[] = []
+  await mount(
+    <DeployNowBadge
+      fetchStatus={async () => ({ status: makeStatus({ behind: 0, code_commits: 0, code_changed: false }), offline: false })}
+      fetchWhatsNew={async (...args: unknown[]) => {
+        calls.push(args)
+        return null
+      }}
+    />,
+  )
+  await settle()
+  assert.equal(document.querySelector('.deploy-badge'), null)
+  assert.equal(calls.length, 0)
+})

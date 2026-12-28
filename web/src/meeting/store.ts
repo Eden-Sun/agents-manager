@@ -95,7 +95,7 @@ function errorOf(e: unknown, fallbackCode: string): MeetingStoreError {
 
 function applyServerMeeting(next: Meeting | null): void {
   useMeetingStore.setState((s) => {
-    if (!next) {
+    if (!next || (next.state === 'ended' && next.end_reason === 'left_by_user')) {
       if (s.inJoinForm && s.setupBotId) return { meeting: null, pendingGate: null }
       return { ...INITIAL }
     }
@@ -296,9 +296,8 @@ export async function leaveMeetingAction(): Promise<boolean> {
   if (!cur.meeting || !isMeetingLive(cur.meeting.state)) return false
   useMeetingStore.setState({ busy: true, statusError: null })
   try {
-    const updated = await getMeetingApi().leave()
-    if (updated) applyServerMeeting(updated)
-    useMeetingStore.setState({ busy: false })
+    await getMeetingApi().leave()
+    useMeetingStore.setState({ ...INITIAL })
     return true
   } catch (e) {
     useMeetingStore.setState({ busy: false, statusError: errorOf(e, 'meeting_state') })

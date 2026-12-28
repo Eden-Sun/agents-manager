@@ -28,6 +28,7 @@ export function MuseApiSettings() {
   const [keyFile, setKeyFile] = useState('')
   const [autoStop, setAutoStop] = useState(true)
   const [stopAtLocal, setStopAtLocal] = useState('')
+  const [hideQuotaChip, setHideQuotaChip] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -38,6 +39,7 @@ export function MuseApiSettings() {
       setKeyFile(s.key_file)
       setAutoStop(s.auto_stop)
       setStopAtLocal(toZonedInput(s.stop_at, zone))
+      setHideQuotaChip(Boolean(s.hide_quota_chip))
     },
     [zone],
   )
@@ -73,6 +75,7 @@ export function MuseApiSettings() {
   if (keyFile.trim() !== settings.key_file) patch.key_file = keyFile.trim()
   if (autoStop !== settings.auto_stop) patch.auto_stop = autoStop
   if (stopAtIso !== settings.stop_at) patch.stop_at = stopAtIso
+  if (hideQuotaChip !== Boolean(settings.hide_quota_chip)) patch.hide_quota_chip = hideQuotaChip
   const dirty = Object.keys(patch).length > 0
 
   const resetCount = () => {
@@ -121,6 +124,11 @@ export function MuseApiSettings() {
         <input type="checkbox" data-testid="muse-api-enabled" checked={enabled} disabled={!settings.key_present && !enabled} onChange={(e) => setEnabled(e.target.checked)} />
         <span>{t('啟用 Meta API（總開關）')}</span>
       </label>
+      <label className="claude-api-switch">
+        <input type="checkbox" data-testid="muse-api-hide-quota-chip" checked={hideQuotaChip} onChange={(e) => setHideQuotaChip(e.target.checked)} />
+        <span>{t('隱藏頂部額度列的 Muse API 額度')}</span>
+      </label>
+      <p className="hint">{t('勾選後不在頂部額度列顯示「已用 $…」小卡，點開額度選單的「API 餘額」仍可查看，不影響 Muse bot 運作。')}</p>
       <label className="field">
         <span>
           {t('Meta API key 檔案')}{' '}

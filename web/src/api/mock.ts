@@ -1292,6 +1292,13 @@ export class MockTransport implements Transport {
       }
       if (/\.mp4$/i.test(name)) return URL.createObjectURL(mockClipBlob())
       if (/\.wav$/i.test(name)) return URL.createObjectURL(mockWavBlob())
+      if (/\.(png|jpe?g|gif|webp)$/i.test(name)) {
+        const tall = /tall/i.test(name)
+        const w = tall ? 240 : 640
+        const h = tall ? 640 : 280
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#1e293b"/><rect x="12" y="12" width="${w - 24}" height="${h - 24}" rx="12" fill="#3b82f6" fill-opacity="0.28" stroke="#60a5fa" stroke-width="3"/><text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="22" font-family="sans-serif" fill="#e2e8f0">${name.replace(/[<&]/g, '')}</text></svg>`
+        return URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+      }
       if (/\.html?$/i.test(name)) return URL.createObjectURL(new Blob([MOCK_REPORT_HTML], { type: 'application/octet-stream' }))
       return URL.createObjectURL(new Blob([`（mock）${name} 的內容\n`], { type: 'text/plain' }))
     }
@@ -2343,7 +2350,7 @@ export class MockTransport implements Transport {
   }
 
   private outboxDeleted = new Map<string, Set<string>>()
-  private outboxAdded = new Map<string, string[]>()
+  private outboxAdded = new Map<string, Array<{ name: string; modified: number }>>()
 
   private outbox(botId: string) {
     const bot = this.bot(botId)
@@ -2363,7 +2370,10 @@ export class MockTransport implements Transport {
       ttl_secs: kept ? null : ttl,
       ...(kept ? { kept: true } : {}),
       files: [
-        ...(this.outboxAdded.get(botId) ?? []).map((name) => file(name, 141, 5)),
+        ...(this.outboxAdded.get(botId) ?? []).map((entry) => ({
+          ...file(entry.name, 141, Math.max(0, now - entry.modified)),
+          modified: entry.modified,
+        })),
         file('sales-report.html', 1_024, 90),
         file('demo-clip.mp4', 3_522, 100),
         file('voice-note.wav', MOCK_WAV_BYTES, 110),
@@ -4153,7 +4163,10 @@ export class MockTransport implements Transport {
       const slow = lowered.includes('slow')
       if (lowered.includes('outbox')) {
         const list = this.outboxAdded.get(botId) ?? []
-        list.push(`download-test-${list.length + 1}.txt`)
+        const ts = Math.floor(Date.now() / 1000) + list.length
+        if (lowered.includes('tallshot')) list.push({ name: `mobile-tall-${list.length + 1}.png`, modified: ts })
+        else if (lowered.includes('shot')) list.push({ name: `dashboard-wide-${list.length + 1}.png`, modified: ts })
+        else list.push({ name: `download-test-${list.length + 1}.txt`, modified: ts })
         this.outboxAdded.set(botId, list)
       }
       const frames = slow ? 4 : 3
