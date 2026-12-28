@@ -108,7 +108,7 @@ type Timing struct {
 
 func DefaultTiming() Timing {
 	return Timing{
-		Poll: 400 * time.Millisecond, Dial: 100 * time.Millisecond, Hidden: 1200 * time.Millisecond,
+		Poll: 400 * time.Millisecond, Dial: 50 * time.Millisecond, Hidden: 1200 * time.Millisecond,
 		Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 50 * time.Millisecond, Talk: 150 * time.Millisecond, Start: 20 * time.Second,
 		Rejoin: 10 * time.Second, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
 		Redial: 2 * time.Second, Lasting: time.Minute, Retry: 5 * time.Second, RetryFor: 2 * time.Minute,
