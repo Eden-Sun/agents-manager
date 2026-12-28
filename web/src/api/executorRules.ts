@@ -75,6 +75,7 @@ export interface Candidate {
 }
 
 export interface RulePreview {
+  has_rules?: boolean
   small: Candidate[]
   hard: Candidate[]
 }
@@ -124,7 +125,8 @@ export const saveRule = (patch: RulePut) => request<RuleSaved>('PUT', '/executor
 export const deleteRule = (r: RuleTarget) =>
   request<unknown>('DELETE', `/executor-rules?${new URLSearchParams({ key: r.key, pool: r.pool, model: r.model ?? '' })}`)
 
-export const fetchPreview = () => request<RulePreview>('GET', '/executor-rules/preview')
+export const fetchPreview = (projectId?: string) =>
+  request<RulePreview>('GET', projectId ? `/executor-rules/preview?${new URLSearchParams({ project_id: projectId })}` : '/executor-rules/preview')
 
 export const fetchShadow = () => request<RuleShadow>('GET', '/executor-rules/shadow')
 

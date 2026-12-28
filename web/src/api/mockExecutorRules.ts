@@ -20,6 +20,14 @@ const candidates = (): Candidate[] => [
   candidate('fla-L-agy-1', { key: 'agy:ag0', model: 'gemini-3.8-flash-low', class: undefined, drop: 'model_denied' }),
 ]
 
+const previewCandidates = (): Candidate[] => [
+  candidate('son-M-clau-2', { key: 'claude:cc0', model: 'claude-sonnet-5-6', state: 'idle', class: 'first', left_pct: 57, hours_to_reset: 89 }),
+  candidate('neo-M-agy-5', { key: 'agy:ag0', model: 'gemini-4-neon-medium', state: 'idle', class: 'normal', left_pct: 82, hours_to_reset: 4.5 }),
+  candidate('son-M-clau-1', { key: 'claude:cc0', model: 'claude-sonnet-5-6', state: 'busy', class: 'first', left_pct: 57, hours_to_reset: 89 }),
+  candidate('opu-clau-1', { key: 'claude:cc1', model: 'claude-opus-5-6', state: 'idle', class: undefined, drop: 'under_reserve' }),
+  candidate('sol-M-code-1', { key: 'codex:co0', model: 'codex-sol-1', state: 'stopped', class: undefined, drop: 'disabled' }),
+]
+
 const shadowRows = (): ShadowRow[] => [
   { id: 2, at: '2026-12-28T02:12:00Z', project_id: 'p1', target: 'for:x', actual_bot_id: 'opu-clau-1', rule_bot_id: 'son-clau-1', idle_alternative_bot_id: 'opu-clau-1', candidates: candidates() },
   { id: 1, at: '2026-12-28T01:40:00Z', project_id: 'p1', target: 'bot:auto', actual_bot_id: 'son-clau-1', rule_bot_id: 'son-clau-1', candidates: candidates() },
@@ -63,7 +71,7 @@ export async function mockExecutorRules(method: string, path: string, body?: unk
     rules = rules.filter((r) => !same(r, q.get('key') ?? '', q.get('pool') ?? '', q.get('model') ?? ''))
     return { deleted: true }
   }
-  if (route === '/executor-rules/preview') return { small: candidates(), hard: candidates().slice(1) }
+  if (route === '/executor-rules/preview') return { has_rules: true, small: previewCandidates(), hard: previewCandidates().slice(1) }
   if (route === '/executor-rules/shadow') return { rows, summary: summary() } satisfies RuleShadow
   const id = Number(route.split('/').pop())
   rows = rows.map((r) => (r.id === id ? { ...r, mark: (body as { mark: ShadowRow['mark'] }).mark } : r))

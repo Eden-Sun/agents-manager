@@ -164,6 +164,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/QuotaLoginShell.tsx',
     'components/QuotaLoginSlash.tsx',
     'components/QuotaStrip.tsx',
+    'components/RecommendChip.tsx',
     'components/SupervisorPanel.tsx',
     'components/Tools.tsx',
     'components/ghAuthError.ts',

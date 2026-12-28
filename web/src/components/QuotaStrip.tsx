@@ -44,6 +44,7 @@ import './quotaLimitHit.css'
 import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
 import { noFiveHourCap, projectNoFiveHour } from '../lib/quotaNoFiveHour'
 import { limitHitMessage, limitHitWhen } from '../lib/limitHitWhen'
+import { RecommendChip } from './RecommendChip'
 import './quotaStrip.css'
 import { useUserTimeZone } from '../lib/userTime'
 
@@ -1634,6 +1635,7 @@ export function QuotaStrip({
         {shown.map(renderGauge)}
       </div>
       <ApiBalanceGroup />
+      <RecommendChip />
       {open ? (
         <div className="quota-pop" role="dialog" aria-label={t('所有{title}', { title: quotaTitle(host, t) })} style={popTop !== null ? { top: popTop } : undefined}>
           <div className="quota-pop-title">{quotaTitle(host, t)}</div>
