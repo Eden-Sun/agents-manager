@@ -2153,11 +2153,11 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - 無障礙屬性（`aria-label`、`title`）與 `ReplySelectionPopover` 不變。
 
 ## 主力 claude／codex／agy 達 30 萬建議壓縮（#2325，2026-12-05，使用者裁示）
-- **只提示，不自動壓縮**：主力 claude、codex、agy 一致適用；達 30 萬、不在 working、不在壓縮中才出現，一行淡色字在輸入框上方、ActiveWorkers 與背景列之後。
+- **只提示，不自動壓縮**：主力 claude、codex、agy 一致適用；達門檻（codex／agy 30 萬；claude-harness 依自動壓縮上限換算 `round((limit−33000)×324000÷367000)＋8000`，400k 上限為 332,000（2026-12-28），讓 Claude Code 背景摘要算完再提示，按壓縮是瞬間的）、不在 working、不在壓縮中才出現，一行淡色字在輸入框上方、ActiveWorkers 與背景列之後。
 - **用量來源**：`prompt_cache.context_used_tokens`（codex 的 rollout 讀數也在這裡），沒有才退回 `status.context_used_tokens`；agy 讀不到就整個不顯示。
 - **上限括號**：claude 能從 statusLine 推出實際自動壓縮點（2.1.336+：`total_input_tokens ÷ used_percentage`）就用推算值，有單獨覆寫的 bot 會顯示真實的點（例如 51.2 萬）；推不出與 agy 寫 40 萬。codex 的括號是它自己的視窗，文字為「context 上限」，不寫「自動壓縮在」。
 - **按「壓縮」**：三種都送既有的 `/compact`（`POST /bots/{id}/compact`）。agy 的 `/compact` 已由 agy 1.5.25 的說明文字確認（「`/compact` on its own summarizes the conversation and ends the turn」）。按下後顯示「壓縮中…」直到 `compacting_since` 出現或 30 秒。
-- **✕**：這顆 bot 在本分頁不再出現，直到用量降回 30 萬以下才重新允許（sessionStorage）。
+- **✕**：這顆 bot 在本分頁不再出現，直到用量降回該 kind 的門檻以下才重新允許（sessionStorage）。
 - 沒做：保溫規則（另票 #2324）、自動壓縮。
 
 ## 主力保溫 58＋58、熱壓 20 萬、claude 預設 40 萬（2026-12-05，#2324）

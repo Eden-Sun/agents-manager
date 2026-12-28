@@ -21,7 +21,7 @@ const run = (over: Record<string, unknown> = {}) => ({
   state: 'running',
   agent_status: 'idle',
   compacting_since: null,
-  status: { context_used_tokens: 310_000 },
+  status: { context_used_tokens: 340_000 },
   prompt_cache: null,
   ...over,
 })
@@ -31,16 +31,16 @@ const hint = (root: HTMLElement) => root.querySelector('.compact-hint')
 const text = (root: HTMLElement) => hint(root)?.querySelector('.compact-hint-text')?.textContent ?? ''
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)
 
-test('a primary claude bot at 300k shows the hint with the used amount and the 400k auto-compact limit', async () => {
+test('a primary claude bot past the 332k threshold shows the hint with the used amount and the 400k auto-compact limit', async () => {
   setBot(bot(), run())
   const el = await mount(<CompactHint botId="bot-1" />)
-  assert.match(text(el), /310k/)
+  assert.match(text(el), /340k/)
   assert.match(text(el), /自動壓縮在 400k/)
   assert.ok(button(el, '壓縮'))
 })
 
 test('a claude bot with a statusLine-derived auto-compact point shows that point, not 400k', async () => {
-  setBot(bot(), run({ status: { context_used_tokens: 310_000, context_limit_tokens: 512_000 } }))
+  setBot(bot(), run({ status: { context_used_tokens: 440_000, context_limit_tokens: 512_000 } }))
   const el = await mount(<CompactHint botId="bot-1" />)
   assert.match(text(el), /自動壓縮在 512k/)
   assert.doesNotMatch(text(el), /400k/)
@@ -75,9 +75,9 @@ test('English shows the same amounts in K with the context limit wording', async
     const el = await mount(<CompactHint botId="bot-1" />)
     assert.equal(text(el), 'Context at 350k (context limit 1000k), consider compacting')
     await unmountAll()
-    setBot(bot(), run({ status: { context_used_tokens: 310_000, context_limit_tokens: 512_000 } }))
+    setBot(bot(), run({ status: { context_used_tokens: 440_000, context_limit_tokens: 512_000 } }))
     const claude = await mount(<CompactHint botId="bot-1" />)
-    assert.equal(text(claude), 'Context at 310k (auto-compact at 512k), consider compacting')
+    assert.equal(text(claude), 'Context at 440k (auto-compact at 512k), consider compacting')
   } finally {
     setLangOverride(null)
   }
@@ -89,13 +89,13 @@ test('an agy bot with no token reading shows no hint at all', async () => {
   assert.equal(hint(el), null)
 })
 
-test('the hint is hidden when the bot is not primary, unsupported, working, compacting, or under 300k', async () => {
+test('the hint is hidden when the bot is not primary, unsupported, working, compacting, or under the threshold', async () => {
   const cases: [Record<string, unknown>, Record<string, unknown> | null][] = [
     [bot({ primary: false }), run()],
     [bot({ kind: 'claude-api' }), run()],
     [bot(), run({ agent_status: 'working' })],
     [bot(), run({ compacting_since: '2026-12-05T01:00:00Z' })],
-    [bot(), run({ status: { context_used_tokens: 299_000 } })],
+    [bot(), run({ status: { context_used_tokens: 331_000 } })],
     [bot(), null],
   ]
   for (const [b, r] of cases) {
@@ -123,7 +123,7 @@ test('the compact button sends /compact and shows 壓縮中… until it is click
   assert.equal((sending as HTMLButtonElement).disabled, true)
 })
 
-test('✕ hides the hint for this bot until usage drops below 300k, then it can show again', async () => {
+test('✕ hides the hint for this bot until usage drops below the threshold, then it can show again', async () => {
   setBot(bot(), run())
   const el = await mount(<CompactHint botId="bot-1" />)
   await act(() => click(el.querySelector('.compact-hint-close')!))
