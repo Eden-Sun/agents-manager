@@ -31,6 +31,9 @@ func New(kw KeepWarmWindows, clock ports.Clock) *Clock {
 }
 
 func (c *Clock) OnStatusline(runID string, old, next *string, at string) bool {
+	if t, ok := rstime.ParseRFC3339(at); ok && next != nil {
+		c.pc.FeedStatusline(runID, *next, t.Instant)
+	}
 	if c.kw.WindowOpen(runID) || c.kw.EchoOpen(runID) {
 		return false
 	}

@@ -27,14 +27,14 @@ export function useCacheInput(botId: string): CacheInput {
       }
     }),
   )
-  const window = useStore((s) => {
+  const quota = useStore((s) => {
     const bot = s.bots.find((b) => b.id === botId)
-    if (!bot || bot.kind !== 'codex') return null
+    if (!bot || (bot.kind !== 'codex' && bot.kind !== 'claude')) return null
     const host = s.projects.find((p) => p.id === bot.project_id)?.host ?? LOCAL_HOST
-    return quotaForIdentity(s.quota, host, bot.kind, quotaIdentity(bot, s.runs[botId] ?? null), s.identities)?.five_hour ?? null
+    return quotaForIdentity(s.quota, host, bot.kind, quotaIdentity(bot, s.runs[botId] ?? null), s.identities)?? null
   })
   const last = useApiLastCall(run.kind === 'claude-api' ? botId : undefined)
   const apiLastTokens = last ? last.input_tokens + last.cache_read_tokens + last.cache_creation_tokens : null
   const now = useCacheTick(Boolean(run.ttlSecs || run.promptCache))
-  return { ...run, apiLastTokens, fiveHourLeft: fiveHourLeft(window, now), nowMs: now }
+  return { ...run, apiLastTokens, fiveHourLeft: fiveHourLeft(quota?.five_hour, now), sevenDayLeft: fiveHourLeft(quota?.seven_day, now), nowMs: now }
 }

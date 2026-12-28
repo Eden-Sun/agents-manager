@@ -14,6 +14,7 @@ const (
 	fullWindowPct    = 100
 	turnContextMark  = `"turn_context"`
 	coldPctPrecision = 10
+	SevenDayWindow   = "7d"
 )
 
 type ColdCall struct {
@@ -24,11 +25,13 @@ type ColdCall struct {
 	Cached   int64
 	Pct      float64
 	ResetsAt time.Time
+	Window   string
 }
 
 type ColdRate struct {
 	PctPerToken float64
 	Cached      int64
+	Window      string
 }
 
 type codexCall struct {
@@ -101,9 +104,14 @@ func fiveHourWindow(r RateLimits) (RateWindow, bool) {
 }
 
 func costOf(call, next codexCall) (ColdCall, bool) {
+	c, ok := pairedCost(call, next)
+	return c, ok && c.Pct > 0
+}
+
+func pairedCost(call, next codexCall) (ColdCall, bool) {
 	pct := next.usedPct - call.usedPct
 	wait := next.at.Sub(call.at)
-	if call.model == "" || call.plan != next.plan || call.uncached < coldMinUncached || pct <= 0 || next.usedPct >= fullWindowPct ||
+	if call.model == "" || call.plan != next.plan || call.uncached < coldMinUncached || pct < 0 || next.usedPct >= fullWindowPct ||
 		wait < 0 || wait > coldNextWithin || next.resetsAt.Sub(call.resetsAt).Abs() > coldResetSkew {
 		return ColdCall{}, false
 	}
@@ -138,26 +146,51 @@ func (s *Store) SetColdRate(runID string, rate *ColdRate) bool {
 	if e == nil {
 		return false
 	}
-	before, had := e.coldPct()
-	e.rate = rate
-	after, has := e.coldPct()
-	return had != has || before != after
+	return e.setRate(rate, e.recache)
 }
 
-func (s *Store) ColdFiveHourPct(runID string) (float64, bool) {
+func (s *Store) ColdCost(runID string) (float64, string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entries[runID]
 	if e == nil {
-		return 0, false
+		return 0, "", false
 	}
-	return e.coldPct()
+	pct, ok := e.coldPct()
+	if !ok {
+		return 0, "", false
+	}
+	return pct, e.rate.Window, true
 }
 
 func (e *entry) coldPct() (float64, bool) {
-	if e.rate == nil || e.usage == nil || e.usage.Input <= 0 {
+	if e.rate == nil {
 		return 0, false
 	}
-	pct := float64(max(e.usage.Input-e.rate.Cached, 0)) * e.rate.PctPerToken
+	tokens := e.recache
+	if e.usage != nil {
+		tokens = e.usage.Input
+	}
+	if tokens <= 0 {
+		return 0, false
+	}
+	pct := float64(max(tokens-e.rate.Cached, 0)) * e.rate.PctPerToken
 	return math.Round(pct*coldPctPrecision) / coldPctPrecision, true
+}
+
+func (e *entry) setRate(rate *ColdRate, recache int64) bool {
+	before, had := e.coldPct()
+	var window string
+	if e.rate != nil {
+		window = e.rate.Window
+	}
+	e.rate, e.recache = rate, recache
+	after, has := e.coldPct()
+	return had != has || before != after || has && window != rate.Window
+}
+
+func (s *Store) SetStatuslineColdRate(runID string, rate *ColdRate, recache int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.entryLocked(runID).setRate(rate, recache)
 }

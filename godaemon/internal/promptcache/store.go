@@ -43,6 +43,8 @@ type entry struct {
 	calls           callTracker
 	cold            []ColdCall
 	rate            *ColdRate
+	recache         int64
+	status          *statusCall
 }
 
 type Store struct {
