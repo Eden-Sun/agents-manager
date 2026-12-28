@@ -42,7 +42,7 @@
   --q-low: #c98a00;
   --q-lowt: #8a6400;
   --q-bad: #c23a28;
-  --q-track: #e3e8ee;
+  --q-track: #c2cad5;
   --status-warn: #8a6400;
 
   --danger: #c23a28;
@@ -110,7 +110,7 @@
     --q-low: #e3bd72;
     --q-lowt: #e3bd72;
     --q-bad: #ff8b78;
-    --q-track: #333c48;
+    --q-track: #4b5668;
     --status-warn: #e3bd72;
 
     --danger: #ff8b78;
@@ -171,7 +171,7 @@
   --q-low: #e3bd72;
   --q-lowt: #e3bd72;
   --q-bad: #ff8b78;
-  --q-track: #333c48;
+  --q-track: #4b5668;
   --status-warn: #e3bd72;
 
   --danger: #ff8b78;
