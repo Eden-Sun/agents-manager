@@ -35,6 +35,7 @@ export interface Project {
   role_policy?: Record<string, RuntimeSettings> | null
   deputy?: ProjectDeputy | null
   specialist_dispatch?: boolean
+  work_mode?: boolean
   created_at: string
 }
 

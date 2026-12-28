@@ -23,6 +23,7 @@ type Project struct {
 	DeputyAfterSec     *int64  `db:"deputy_after_sec"`
 	ExecutorGrantsJSON string  `db:"executor_grants_json,loose"`
 	SpecialistDispatch int64   `db:"specialist_dispatch"`
+	WorkMode           int64   `db:"work_mode"`
 }
 
 func (Project) Table() string { return "projects" }

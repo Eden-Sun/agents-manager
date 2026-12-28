@@ -7,6 +7,7 @@ import { toMessage, toRun } from '../api/normalize.ts'
 
 test('保溫回合的 client_request_id：新前綴與 DB 舊前綴都認', () => {
   assert.equal(isKeepWarmRequestId('keep-warm:01ABC'), true)
+  assert.equal(isKeepWarmRequestId('keep-warm:2026-12-28T00:00:00.000Z:3'), true)
   assert.equal(isKeepWarmRequestId('keepalive:01ABC'), true)
   assert.equal(isKeepWarmRequestId('web-1'), false)
   assert.equal(isKeepWarmRequestId(null), false)

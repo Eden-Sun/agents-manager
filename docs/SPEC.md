@@ -3237,6 +3237,10 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   **備援**（沿用上面的推算）：沒有 `prompt_cache`（舊版、剛開的 session、壓縮後欄位為 null）、解析不出 TTL 或 `expires_at`、run 有還原／失效標記，或 statusLine 最後送進 daemon 的時間（`cache_clock::on_statusline_received`，不論指紋變不變）比錨點還早（遠端晚到）時，不採信。
   錨點**不因此改變**：保溫回合會刷新 `expires_at`，但錨點仍只看真的活動；保溫後不再續，110 分後照常判熱壓或涼掉（`a_keep_warm_refreshing_the_statusline_does_not_move_the_anchor`）。
   TTL 短於 58 分（例如 5 分的 cache）時整顆不保溫、不熱壓，即使 statusLine 還說熱（`a_five_minute_cache_never_gets_keep_warm_or_warm_compact`）。
+- **工作模式（issue #2859，2026-12-28）**：專案開關 `work_mode`（預設關；`PUT /api/projects/{id}/work-mode`，API.md）。開著時，該專案 `running`、`idle`、沒有在飛或排隊回合的顧問（`role=advisor`，claude 與 codex）改走這條規則：cache 年齡（距最後一次真的活動或最後一次成功保溫，取較晚者；statusLine 可用時照下面的優先序）≥ 58 分（`keep_warm_after_min` 有設就用它）且 < TTL 就送一次 `any updates`，之後每 58 分再一次，沒有次數上限。
+  不做熱壓，codex 非主力原本的閒置壓縮在工作模式下也不做（壓了就不再保溫）。cache 已涼、TTL 短於 58 分、最後一次活動之後壓縮過、按了「不用保溫」、或該帳號 5h／週額度用完（或撞限）時不送；錯過到期就停到下一次真的活動。
+  每輪的 `client_request_id`：第一輪 `keep-warm:<錨點>`，之後 `keep-warm:<錨點>:<n>`（n＝錨點之後成功的保溫回合數，從回合紀錄算，重啟不重送）；失敗的回合不換 id。
+  不含 claude-api、openai-api、agy、grok、muse-claude（沒有 cache 時鐘）。主力與工作模式關著的專案不變。開著工作模式的專案，顧問不會被閒置睡眠收起。
 - **58 分（`KEEP_WARM_AFTER_SECS`）**：年齡 ≥ 58 分且未滿該 kind 的 cache TTL（claude 為 60 分）、這個錨點之後還沒保溫過（有沒有比錨點晚的保溫回合）：
   走一般送 prompt 的路徑（`lifecycle::prompt`，聊天室看得到）送 `any updates`，`client_request_id = keep-warm:<錨點>`（同一錨點冪等）。以 §6.5j 的
   `last_api_at` 與 `cache_kept_warm_at` 判斷 cache 是否仍熱；若 60 分內沒保溫到，cache 涼掉了就不補送。

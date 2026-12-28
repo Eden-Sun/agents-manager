@@ -293,6 +293,7 @@ interface MockProject {
   handed_off_to?: string | null
   deputy?: { bot_id: string; after_sec: number } | null
   specialist_dispatch?: boolean
+  work_mode?: boolean
   created_at: string
 }
 
@@ -1566,6 +1567,7 @@ export class MockTransport implements Transport {
     if (method === 'POST' && rawPath === '/projects') return this.addProject(b)
     if (method === 'DELETE' && seg[0] === 'projects' && seg.length === 2) return this.deleteProject(seg[1])
     if (method === 'PATCH' && seg[0] === 'projects' && seg.length === 2) return this.patchProject(seg[1], b)
+    if (method === 'PUT' && seg[0] === 'projects' && seg[2] === 'work-mode') return this.setWorkMode(seg[1], b)
     if (method === 'POST' && seg[0] === 'projects' && seg[2] === 'bots') return this.addBot(seg[1], b)
     if (method === 'GET' && seg[0] === 'projects' && seg[2] === 'submodules') return { project_id: seg[1], submodules: [] }
     if (method === 'GET' && seg[0] === 'projects' && seg[2] === 'issues') return this.issues(seg[1], seg[3], q)
@@ -2945,6 +2947,7 @@ export class MockTransport implements Transport {
         role_policy: p.role_policy ?? {},
         deputy: p.deputy ?? null,
         specialist_dispatch: p.specialist_dispatch ?? true,
+        work_mode: p.work_mode ?? false,
         bots: this.bots
           .filter((b) => b.project_id === p.id)
           .map((b) => {
@@ -3032,6 +3035,13 @@ export class MockTransport implements Transport {
     this.projects.push(p)
     this.emit('project_changed', { project_id: p.id })
     return { project_id: p.id }
+  }
+
+  private setWorkMode(id: string, b: Rec) {
+    const p = this.projects.find((x) => x.id === id)
+    if (p) p.work_mode = b.work_mode === true
+    this.emit('project_changed', { project_id: id })
+    return { project_id: id, work_mode: b.work_mode === true }
   }
 
   private patchProject(id: string, b: Rec) {

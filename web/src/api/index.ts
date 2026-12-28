@@ -298,6 +298,10 @@ export async function patchProject(projectId: string, input: PatchProjectInput):
   await transport.request('PATCH', `/projects/${encodeURIComponent(projectId)}`, input)
 }
 
+export async function setWorkMode(projectId: string, on: boolean): Promise<void> {
+  await transport.request('PUT', `/projects/${encodeURIComponent(projectId)}/work-mode`, { work_mode: on })
+}
+
 export function identityPrefKey(host: string, kind: string, name: string): string {
   return `${host || 'local'}|${kind}|${name}`
 }

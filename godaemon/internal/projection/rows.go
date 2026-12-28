@@ -13,11 +13,11 @@ import (
 
 const (
 	sqlRecentlyRemovedBots = "SELECT COUNT(*) FROM bots WHERE managed_by = 'user' AND deleted_at IS NOT NULL AND deleted_at >= ?"
-	sqlUpsertProject       = `INSERT INTO projects (id, path, label, host, position, handed_off_to, mode, role_policy_json, deputy_bot_id, deputy_after_sec, specialist_dispatch, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+	sqlUpsertProject       = `INSERT INTO projects (id, path, label, host, position, handed_off_to, mode, role_policy_json, deputy_bot_id, deputy_after_sec, specialist_dispatch, work_mode, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
              ON CONFLICT(id) DO UPDATE SET path=excluded.path, label=excluded.label,
                host=excluded.host, position=excluded.position, handed_off_to=excluded.handed_off_to, mode=excluded.mode,
                role_policy_json=excluded.role_policy_json,
-               deputy_bot_id=excluded.deputy_bot_id, deputy_after_sec=excluded.deputy_after_sec, specialist_dispatch=excluded.specialist_dispatch, deleted_at=NULL`
+               deputy_bot_id=excluded.deputy_bot_id, deputy_after_sec=excluded.deputy_after_sec, specialist_dispatch=excluded.specialist_dispatch, work_mode=excluded.work_mode, deleted_at=NULL`
 	sqlUpsertBot = `INSERT INTO bots (id, project_id, name, kind, model, role, effort, fast, persona, args_json, autostart, inject_hooks, auto_approve, identity, env_json, herdr_session, position, manager_use, track, runtime_override_json, hook_token, created_at)
                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, name=excluded.name, kind=excluded.kind,
@@ -112,7 +112,7 @@ func upsertProject(ctx context.Context, q db.CoreConn, p config.ProjectCfg, at i
 	if p.Deputy != nil {
 		deputyBot, deputyAfter = p.Deputy.BotID, int64(p.Deputy.AfterSec)
 	}
-	_, err = q.ExecContext(ctx, sqlUpsertProject, *p.ID, p.Path, p.Label, p.HostOrDefault(), int64(at), handedOffTo, p.ModeOrDefault(), policyJSON, deputyBot, deputyAfter, p.SpecialistDispatch, now)
+	_, err = q.ExecContext(ctx, sqlUpsertProject, *p.ID, p.Path, p.Label, p.HostOrDefault(), int64(at), handedOffTo, p.ModeOrDefault(), policyJSON, deputyBot, deputyAfter, p.SpecialistDispatch, p.WorkMode, now)
 	return err
 }
 

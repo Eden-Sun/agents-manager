@@ -54,6 +54,7 @@ type Plan struct {
 	Step    Step
 	Anchor  string
 	AgeSecs int64
+	Round   int64
 }
 
 func (s *Service) anchorOf(ctx context.Context, bot db.Bot, run db.Run, now time.Time) (*string, *cacheclock.LastTurn, error) {
@@ -140,6 +141,9 @@ func (s *Service) Plan(ctx context.Context, bot db.Bot, run db.Run, now time.Tim
 		return overflow, err
 	}
 	tuning := effective.KeepWarmTuning(KeepWarmAfterSecs)
+	if handled, plan, err := s.planWorkMode(ctx, bot, run, inFlight, queued, tuning.KeepWarmAfterSecs, now); err != nil || handled {
+		return plan, err
+	}
 	target := bot.IsPrimary != 0
 	if tuning.Enabled != nil {
 		target = *tuning.Enabled
@@ -372,6 +376,9 @@ func (s *Service) act(ctx context.Context, bot db.Bot, run db.Run, plan Plan) {
 func (s *Service) sendKeepWarm(ctx context.Context, bot db.Bot, run db.Run, plan Plan) {
 	s.windows.Open(run.ID)
 	crid, runID := KeepWarmCrid(plan.Anchor), ports.RunID(run.ID)
+	if plan.Round > 0 {
+		crid = fmt.Sprintf("%s:%d", crid, plan.Round)
+	}
 	turn, err := s.turns.SendPrompt(ctx, ports.PromptRequest{BotID: ports.BotID(bot.ID), Text: KeepWarmText, ClientRequestID: &crid, ExpectedRunID: &runID})
 	if err != nil {
 		s.windows.Drop(run.ID)
