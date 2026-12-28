@@ -1,0 +1,168 @@
+import test, { after, afterEach, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { useRef } from 'react'
+import { mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { computeDailyMarks, type QuotaHistorySample } from '../lib/quotaDailyMarks'
+import { parseQuotaHistoryResponse } from '../api/quotaHistory'
+import { QuotaDailyMarks } from './QuotaDailyMarks'
+
+afterEach(unmountAll)
+before(setupDom)
+after(teardownDom)
+
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+
+function Host({
+  samples,
+  currentLeftPct,
+  resetsAt,
+  now,
+  factor = 1,
+  width = 160,
+}: {
+  samples: QuotaHistorySample[]
+  currentLeftPct: number
+  resetsAt: string
+  now: number
+  factor?: number
+  width?: number
+}) {
+  const ref = useRef<HTMLSpanElement>(null)
+  return (
+    <span
+      ref={(el) => {
+        ref.current = el
+        if (el) {
+          el.getBoundingClientRect = () => ({ width, height: 6, top: 0, left: 0, right: width, bottom: 6, x: 0, y: 0, toJSON: () => ({}) })
+        }
+      }}
+      className="quota-bar-wrap"
+    >
+      <QuotaDailyMarks wrapRef={ref} samples={samples} currentLeftPct={currentLeftPct} resetsAt={resetsAt} now={now} factor={factor} />
+    </span>
+  )
+}
+
+test('computeDailyMarks places ticks and gaps from fixed samples', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z')
+  const resetsAt = new Date(now + (3 * DAY + 17 * HOUR)).toISOString()
+  const samples: QuotaHistorySample[] = [
+    { at: now - 72 * HOUR, leftPct: 95 },
+    { at: now - 48 * HOUR, leftPct: 81 },
+    { at: now - 24 * HOUR, leftPct: 68 },
+    { at: now - HOUR, leftPct: 58 },
+  ]
+  const layout = computeDailyMarks({ samples, currentLeftPct: 57, resetsAt, now, barWidthPx: 220 })
+  assert.deepEqual(
+    layout.ticks.map((t) => [t.day, Math.round(t.posPct)]),
+    [[1, 68], [2, 81], [3, 95]],
+  )
+  assert.deepEqual(
+    layout.gaps.map((g) => [g.label, g.deltaText]),
+    [['d0', '−11'], ['d1', '−13'], ['d2', '−14'], ['d3', '−5']],
+  )
+})
+
+test('computeDailyMarks skips missing boundary when samples have a gap', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z')
+  const resetsAt = new Date(now + (3 * DAY + 17 * HOUR)).toISOString()
+  const samples: QuotaHistorySample[] = [
+    { at: now - 72 * HOUR, leftPct: 95 },
+    { at: now - 24 * HOUR, leftPct: 68 },
+  ]
+  const layout = computeDailyMarks({ samples, currentLeftPct: 57, resetsAt, now, barWidthPx: 220 })
+  assert.deepEqual(
+    layout.ticks.map((t) => t.day),
+    [1, 3],
+  )
+  assert.deepEqual(
+    layout.gaps.map((g) => g.label),
+    ['d0', 'd3'],
+  )
+})
+
+test('computeDailyMarks emits nothing without history or within 24h of reset', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z')
+  const resetsSoon = new Date(now + (6 * DAY + 12 * HOUR)).toISOString()
+  const samples: QuotaHistorySample[] = [{ at: now - 24 * HOUR, leftPct: 90 }]
+  assert.deepEqual(computeDailyMarks({ samples: [], currentLeftPct: 60, resetsAt: resetsSoon, now }).ticks, [])
+  assert.deepEqual(computeDailyMarks({ samples, currentLeftPct: 85, resetsAt: resetsSoon, now }).ticks, [])
+})
+
+test('tight bar keeps ticks and drops numbers before d-labels', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z')
+  const resetsAt = new Date(now + (3 * DAY + 17 * HOUR)).toISOString()
+  const samples: QuotaHistorySample[] = [
+    { at: now - 72 * HOUR, leftPct: 94 },
+    { at: now - 48 * HOUR, leftPct: 80 },
+    { at: now - 24 * HOUR, leftPct: 66 },
+  ]
+  const layout = computeDailyMarks({ samples, currentLeftPct: 52, resetsAt, now, barWidthPx: 118 })
+  assert.equal(layout.ticks.length, 3)
+  const shownLabels = layout.gaps.filter((g) => g.showLabel).length
+  const shownDeltas = layout.gaps.filter((g) => g.showDelta).length
+  assert.ok(shownLabels >= shownDeltas, 'd-labels kept at least as often as delta numbers')
+  assert.ok(shownLabels >= 2, 'at least two d-labels fit at 118px')
+})
+
+test('QuotaDailyMarks renders tick positions and labels in DOM', async () => {
+  const now = Date.parse('2026-12-28T12:00:00Z')
+  const resetsAt = new Date(now + (3 * DAY + 17 * HOUR)).toISOString()
+  const samples: QuotaHistorySample[] = [
+    { at: now - 72 * HOUR, leftPct: 95 },
+    { at: now - 48 * HOUR, leftPct: 81 },
+    { at: now - 24 * HOUR, leftPct: 68 },
+  ]
+  await mount(<Host samples={samples} currentLeftPct={57} resetsAt={resetsAt} now={now} width={220} />)
+  const ticks = [...document.querySelectorAll<HTMLElement>('[data-daily-tick]')].map((el) => ({
+    day: Number(el.dataset.dailyTick),
+    left: Math.round(parseFloat(el.style.left)),
+  }))
+  assert.deepEqual(ticks, [
+    { day: 1, left: 68 },
+    { day: 2, left: 81 },
+    { day: 3, left: 95 },
+  ])
+  const labels = [...document.querySelectorAll<HTMLElement>('[data-daily-label]')].map((el) => el.dataset.dailyLabel)
+  const deltas = [...document.querySelectorAll<HTMLElement>('[data-daily-delta]')].map((el) => el.dataset.dailyDelta)
+  assert.deepEqual(labels, ['d0', 'd1', 'd2', 'd3'])
+  assert.deepEqual(deltas, ['−11', '−13', '−14', '−5'])
+})
+
+test('compact phone drops all delta numbers when more than three gaps show', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z')
+  const resetsAt = new Date(now + (3 * DAY + 17 * HOUR)).toISOString()
+  const samples: QuotaHistorySample[] = [
+    { at: now - 72 * HOUR, leftPct: 95 },
+    { at: now - 48 * HOUR, leftPct: 81 },
+    { at: now - 24 * HOUR, leftPct: 68 },
+  ]
+  const layout = computeDailyMarks({ samples, currentLeftPct: 57, resetsAt, now, barWidthPx: 148, compact: true })
+  assert.equal(layout.ticks.length, 3)
+  assert.ok(layout.gaps.length === 4)
+  assert.ok(layout.gaps.some((g) => g.showLabel))
+  assert.equal(layout.gaps.filter((g) => g.showDelta).length, 0)
+})
+
+test('parseQuotaHistoryResponse maps main/seven_day week_used and fable five_used for exact key', () => {
+  const parsed = parseQuotaHistoryResponse(
+    {
+      samples: [
+        { key: 'claude', pool: 'main', five_used: 10, week_used: 32, at: '2026-12-27T12:00:00.000Z' },
+        { key: 'claude', pool: 'seven_day', five_used: 0, week_used: 43, at: '2026-12-28T12:00:00.000Z' },
+        { key: 'claude', pool: 'fable', five_used: 82, week_used: 0, at: '2026-12-27T12:00:00.000Z' },
+        { key: 'mac/claude', pool: 'main', five_used: 5, week_used: 90, at: '2026-12-27T12:00:00.000Z' },
+      ],
+    },
+    'claude',
+  )
+  assert.deepEqual(
+    parsed.sevenDay.map((s) => s.leftPct),
+    [68, 57],
+  )
+  assert.deepEqual(
+    parsed.fable.map((s) => s.leftPct),
+    [18],
+  )
+})
