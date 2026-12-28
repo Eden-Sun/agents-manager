@@ -137,7 +137,11 @@ func (s *Store) saveSamples(key string, q Quota) {
 		s.mu.Lock()
 		last := s.sampled[id]
 		s.mu.Unlock()
-		if len(last) > 0 {
+		if id.pool == poolMain || id.pool == poolClaudeGPT {
+			if slices.ContainsFunc(last, sample.Repeats) {
+				continue
+			}
+		} else if len(last) > 0 {
 			prev := last[len(last)-1]
 			if sample.At.Sub(prev.At) < sampleMinGap {
 				continue
