@@ -3,6 +3,7 @@ import { usePhoneChat } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
 import {
   fileSize,
+  isPlayableAudio,
   isPreviewableImage,
   isPreviewableVideo,
   remainingLabel,
@@ -11,7 +12,7 @@ import {
   type OutboxRow,
 } from '../lib/outboxList'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
-import { MAX_SHARE_BYTES, openOutboxTicket, openOutboxVideoWindow, outboxShareStatus, prefetchableOutboxShare, prepareOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
+import { MAX_SHARE_BYTES, openOutboxAudioWindow, openOutboxTicket, openOutboxVideoWindow, outboxShareStatus, prefetchableOutboxShare, prepareOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
 import { useStore } from '../store/store'
 import type { Picture } from './ImageViewer'
 import { ImageViewerDeferred } from './deferred'
@@ -286,8 +287,14 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
                     type="button"
                     className="outbox-file"
                     disabled={isBusy}
-                    title={t('預覽 {name}', { name: f.name })}
-                    onClick={() => (isPreviewableVideo(f.name) ? setVideo({ row: f, bot: botId }) : void openPreview(f))}
+                    title={isPlayableAudio(f.name) ? t('開新分頁播放 {name}', { name: f.name }) : t('預覽 {name}', { name: f.name })}
+                    onClick={() => (
+                      isPreviewableVideo(f.name)
+                        ? setVideo({ row: f, bot: botId })
+                        : isPlayableAudio(f.name)
+                          ? openOutboxAudioWindow(botId, f, (text) => notify('error', text))
+                          : void openPreview(f)
+                    )}
                   >
                     <span className="outbox-name">
                       {folder ? <span className="outbox-dir">{folder}</span> : null}

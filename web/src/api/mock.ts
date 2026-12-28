@@ -30,7 +30,7 @@ import { readmeAsk, readmeChat, readmeDone } from './mockReadmeScene'
 import { DEFAULT_USER_TIME_ZONE, isValidTimeZone, utcOffsetLabel } from '../lib/timeZone'
 import { hasCodeIn } from '../lib/charCodes'
 import { localClock } from '../lib/replyQuote'
-import { mockClipBlob } from './mockClip'
+import { MOCK_WAV_BYTES, mockClipBlob, mockWavBlob } from './mockClip'
 
 const mockTinyAskScreen = () => [
   '',
@@ -1291,6 +1291,7 @@ export class MockTransport implements Transport {
         throw new ApiError(404, { error: 'not_found', what: 'file' }, 'File is already gone')
       }
       if (/\.mp4$/i.test(name)) return URL.createObjectURL(mockClipBlob())
+      if (/\.wav$/i.test(name)) return URL.createObjectURL(mockWavBlob())
       if (/\.html?$/i.test(name)) return URL.createObjectURL(new Blob([MOCK_REPORT_HTML], { type: 'application/octet-stream' }))
       return URL.createObjectURL(new Blob([`（mock）${name} 的內容\n`], { type: 'text/plain' }))
     }
@@ -2365,6 +2366,7 @@ export class MockTransport implements Transport {
         ...(this.outboxAdded.get(botId) ?? []).map((name) => file(name, 141, 5)),
         file('sales-report.html', 1_024, 90),
         file('demo-clip.mp4', 3_522, 100),
+        file('voice-note.wav', MOCK_WAV_BYTES, 110),
         file('tracking.tsv', 18_432, 120),
         file(L('出貨追蹤 v2.md', 'shipment-tracking v2.md'), 4_096, 1_500),
         file('run.log', 1_204_233, 3_300),

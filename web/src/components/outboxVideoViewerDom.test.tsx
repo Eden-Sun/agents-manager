@@ -6,6 +6,7 @@ import { resetStoreForTest, useStore } from '../store/store'
 import { clearOutboxPreviews } from '../lib/outboxPreviewCache'
 import { mergeOutboxFiles, type OutboxRow } from '../lib/outboxList'
 import type { OutboxFile } from '../api'
+import { OutboxFiles } from './OutboxFiles'
 import { PhoneOutboxTray } from './PhoneOutboxTray'
 import { VideoViewer } from './VideoViewer'
 
@@ -62,8 +63,9 @@ before(async () => {
       return Promise.resolve(new Response(new Blob(['vid'], { type: 'video/mp4' }), { status: 200 }))
     }
     if (url.includes('/outbox/ticket')) {
-      tickets.push(JSON.parse(String(init?.body)))
-      return Promise.resolve(json({ url: '/api/outbox-ticket/tok/clip.mp4' }))
+      const body = JSON.parse(String(init?.body)) as { name: string; inline?: boolean }
+      tickets.push(body)
+      return Promise.resolve(json({ url: `/api/outbox-ticket/tok/${encodeURIComponent(body.name)}` }))
     }
     const bot = /\/bots\/(\w+)\/outbox/.exec(url)?.[1] ?? ''
     return Promise.resolve(json({ dir: '/x', reason: null, ttl_secs: 3600, kept: false, files: served[bot] ?? [] }))
@@ -268,4 +270,55 @@ test('ticket 過期後播放出錯：換一張新 ticket 接著原位置播，�
   } finally {
     Date.now = realNow
   }
+})
+
+test('桌機音訊列：同一個 ↗ 鈕開新分頁放 <audio controls>、無第二鈕、點檔名仍下載', async () => {
+  phone = false
+  served.a = [{ name: 'voice-note.wav', size: 16044, modified: 1, remaining_secs: 1800 }]
+  useStore.setState({ selectedProjectId: null, selectedBotId: 'a', bots, notices: [] } as never)
+  await mount(<OutboxFiles />)
+  await until(() => document.querySelector('.outbox-item') !== null, '音訊列出現')
+  const previewBtn = document.querySelector<HTMLButtonElement>('.outbox-preview-btn')!
+  assert.ok(previewBtn, '有 ↗ 播放鈕')
+  assert.equal(previewBtn.getAttribute('aria-label'), '開新分頁播放 voice-note.wav')
+  assert.equal(previewBtn.title, '開新分頁播放（不下載）')
+  assert.equal(document.querySelector('.outbox-window-btn'), null, '不另加第二顆按鈕')
+  popup = { doc: null, closed: 0 }
+  await click(previewBtn)
+  await until(() => popup?.doc?.querySelector('audio') !== null, '新分頁出現 audio')
+  const audio = popup.doc!.querySelector('audio')!
+  assert.equal(popup.doc!.title, 'voice-note.wav')
+  assert.ok(popup.doc!.body.textContent?.includes('voice-note.wav'))
+  assert.equal(audio.controls, true)
+  assert.equal(audio.autoplay, true)
+  assert.ok(audio.src.endsWith('/api/outbox-ticket/tok/voice-note.wav'))
+  assert.deepEqual(tickets, [{ name: 'voice-note.wav', inline: true }])
+  assert.equal(document.querySelector('.video-viewer'), null)
+  let downloaded = ''
+  HTMLAnchorElement.prototype.click = function clickDownload(this: HTMLAnchorElement) {
+    downloaded = this.download
+  }
+  await click(document.querySelector<HTMLButtonElement>('.outbox-file')!)
+  await until(() => downloaded === 'voice-note.wav', '點檔名仍下載')
+})
+
+test('手機音訊列：點整列直接開新分頁播放，不開站內播放器；被擋時提示', async () => {
+  served.a = [{ name: 'clip.MP3', size: 4096, modified: 1, remaining_secs: 1800 }]
+  useStore.setState({ selectedProjectId: null, selectedBotId: 'a', bots, notices: [] } as never)
+  await mount(<PhoneOutboxTray />)
+  await until(() => document.querySelector('.phone-outbox-bar') !== null, '收合列出現')
+  await click(document.querySelector('.phone-outbox-bar')!)
+  await until(() => document.querySelector('.phone-outbox-list .outbox-file') !== null, '音訊列出現')
+  assert.equal(document.querySelector('.outbox-window-btn'), null, '音訊列不顯示影片的新視窗鈕')
+  popup = { doc: null, closed: 0 }
+  await click(document.querySelector<HTMLButtonElement>('.phone-outbox-list .outbox-file')!)
+  await until(() => popup?.doc?.querySelector('audio') !== null, '新分頁出現 audio')
+  const audio = popup.doc!.querySelector('audio')!
+  assert.equal(popup.doc!.title, 'clip.MP3')
+  assert.equal(audio.controls, true)
+  assert.ok(audio.src.endsWith('/api/outbox-ticket/tok/clip.MP3'))
+  assert.equal(document.querySelector('.video-viewer'), null)
+  popup = null
+  await click(document.querySelector<HTMLButtonElement>('.phone-outbox-list .outbox-file')!)
+  await until(() => useStore.getState().notices.some((x) => x.text === '瀏覽器擋了彈出視窗'), '彈出視窗被擋的提示')
 })

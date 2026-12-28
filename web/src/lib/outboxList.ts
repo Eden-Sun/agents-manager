@@ -249,6 +249,10 @@ export function isPreviewableVideo(name: string): boolean {
   return /\.(mp4|mov|webm|m4v)$/i.test(name)
 }
 
+export function isPlayableAudio(name: string): boolean {
+  return /\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|weba)$/i.test(name)
+}
+
 export function videoMimeType(name: string): string {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase()
   if (ext === 'mov') return 'video/quicktime'
@@ -259,6 +263,15 @@ export function videoMimeType(name: string): string {
 export const INLINE_PREVIEW_EXTENSIONS: readonly string[] = [
   'pdf',
   'mp4',
+  'wav',
+  'mp3',
+  'm4a',
+  'aac',
+  'ogg',
+  'oga',
+  'opus',
+  'flac',
+  'weba',
   'png',
   'jpg',
   'jpeg',
