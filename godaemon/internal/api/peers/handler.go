@@ -2,6 +2,7 @@ package peers
 
 import (
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -58,6 +59,7 @@ type Deps struct {
 	Agents     Agents
 	Hosts      Hosts
 	Quotas     Quotas
+	Picks      pickrules.Shadow
 	Identities quota.Identities
 	Clock      Clock
 }

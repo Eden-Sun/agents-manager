@@ -25,6 +25,8 @@ type candidate struct {
 	specialistMatch bool
 	direct          *bool
 	forkHint        bool
+	quotaKey        string
+	status          string
 }
 
 func (c *candidate) deny(reason string) {
@@ -110,6 +112,7 @@ func (d *Deps) candidates(ctx context.Context, v view, forTrack string) (any, *a
 		}
 		return a.bot.ID < b.bot.ID
 	})
+	d.recordPick(ctx, v, forTrack, found)
 	var fork any
 	for _, c := range found {
 		if !c.forkHint {
@@ -162,6 +165,7 @@ func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, run *db.Run, s
 
 	base := quota.QuotaBaseForHost(d.Identities, v.project.Host, bot.Kind, rq.IdentityForRun(bot, run))
 	key := quota.QuotaKey(v.project.Host, base)
+	c.quotaKey, c.status = key, status
 	if q, ok := d.Quotas.Get(key); !ok {
 		c.reasons = append(c.reasons, "額度未知")
 	} else if !d.Quotas.NoFiveHour(key) {

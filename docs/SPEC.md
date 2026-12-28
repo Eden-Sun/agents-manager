@@ -3307,6 +3307,28 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 **角色 policy 與 bot 覆寫（B 期，2026-11）**：保溫與熱壓的門檻不再只有常數。生效順序 bot 覆寫（`bots.runtime_override_json`）> 角色 policy（`projects.role_policy_json`，依 bot 的角色）> 預設（`58` 分保溫、熱壓＝保溫後 58 分且 20 萬 token；`hot_compact_after_min`／`hot_compact_min_pct` 明確設了才改從錨點算／百分比，預設 policy 為空＝行為完全不變，不偷偷幫管理者開保溫）。kind 預設 `context_tokens`＝400000（`am-config::runtime_params::default_context_tokens_for`，只在 bot 覆寫與角色 policy 都沒設時生效，`am-base::runtime_policy::effective_for_bot`）：agy 只在分享 bot 或明確設定時套用：以 `AGY_CLI_AUTO_COMPACT_OVERRIDE=<tokens>`（pane env，夾在 agy 視窗 1048576 內；agy 1.5.24 真機在 40K 確認會自動壓縮，1.6.0 binary 與 changelog 仍認這個變數）讓 agy 自己在上限自動壓縮，不進 `policy_rev`；沒設時不帶，照舊由下面的 40 萬閒置 `/compact` 兜底；**claude 預設 40 萬（#2324）**：非分享 claude 沒設時只補 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000`，不改模型、不加 `[1m]`（`runtime_overlay::Apply::ClaudeDefault`），因為 40 萬 > 200k 的既有規則只套用在明確設定上；它會讓既有 claude bot 的 `policy_rev` 變，顯示「待套用（需重啟）」，不會自動重啟。agy 自動壓縮的錨點是 `agy-ctx:{run}:{最近一個完成、非保溫的回合 id}`，同一錨點只送一次，新回合後才可再送。`keep_warm` 讓非主力的 claude 也保溫（管理者預設建議開，顧問關），`keep_warm: false` 可關掉主力的保溫；codex 永不保溫（現有規則不變）。保溫對象＝`keep_warm` 有值就以它為準，否則是主力。換算與合併在 `am-base::runtime_policy`（[`effective`]／[`KeepWarmTuning`]），保溫判斷 `decide_with`；驗證在 daemon `godaemon/internal/runtimepolicy`（依 bot kind 的 context 視窗，保溫分鐘 < TTL）。context 的啟動參數重用 `am-config::runtime_params::launch_params`（claude `CLAUDE_CODE_AUTO_COMPACT_WINDOW`＋超過 200k 用 `[1m]`；codex `-c model_auto_compact_token_limit=N`），context 只來自 bot 覆寫或角色 policy；policy 變了 run 標「待套用（需重啟）」，以 `runs.policy_rev`（v79）比對。codex 注入的指示除名稱段外逐字相同（測試鎖住），prompt cache 前綴才共用得到。
 
+### 6.5l 挑人規則：影子模式（issue #2857）
+
+使用者按帳號與額度池寫下派工偏好；每次派工由程式照固定欄位排序，**模型不參與單次挑選**。目前只做影子模式：實際派給誰完全不變，只另外記下「規則會挑誰」。還沒有設定頁與文字轉欄位（規則直接寫在 config.toml）。
+
+設定：`[[executor_rules]]`，以 `(key, pool, model)` 識別。
+- `key`：額度 key（`claude`、`claude:cc1`、`<host>/agy:ag0`）。
+- `pool`：`main`、`claude_gpt`（agy 的 Claude／GPT 池），或 `cold:<model>`（只套在該模型的成員）。`model` 選填，只套在該模型或家族。多條相符時取最具體的一條。
+- `text`、`text_hash`、`edited`：原文與轉換狀態。
+- `fields`：`use`（`first`／`normal`／`sparing`／`never`）、`reserve_pct`、`near_reset {hours, min_left_pct, model}`、`deny_models`、`prefer_model`、`small_tasks_only`、`not_understood`。不合法的規則整條忽略。
+
+排序（`internal/relay/pickrules`，純函式）。欄位只能刪掉或重排今天就可派的候選，不能新增：
+1. 剔除今天就不可派的（停用、額度封鎖、relay policy 拒絕），再剔除 `never`、被拒模型、剩餘百分比小於等於 `reserve_pct` 的。
+2. 類別：`first`（或 `near_reset` 生效）→ `normal` → `sparing`。`near_reset` 在距重置不超過 `hours` 且剩餘不少於 `min_left_pct` 時生效；指定 `model` 且同帳號同池有該模型的候選時，只提升那些成員，否則提升整個帳號。
+3. 同類別依「剩餘百分比 ÷ 距重置小時（下限 0.5）」由大到小；算不出的排在後面。
+4. 同分時 `prefer_model` 優先，再依今天的順序（閒置 → 未啟動 → 忙碌，之後同 `pickBestCmp`）。
+
+額度讀數取週窗（claude fable 模型與 agy argon 模型取它與專屬週窗中較緊的；沒有週窗才用 5 小時窗）。讀數過期（超過 30 分鐘或標記 stale）、缺少或該窗已過重置點時視為未知：算 `normal`，`reserve_pct` 與 `near_reset` 不作用，`never`、`sparing`、拒絕模型照舊。
+
+v1 不判斷任務難度（resolve 拿不到任務文字），所以 `small_tasks_only` 在影子記錄裡不剔除任何人。
+
+記錄點：`bot:auto:<tier>` 解析成功時，以及 bot 呼叫 `GET /api/projects/{id}/peers?for=<track>` 挑人時（使用者自己查看不記）。只有存在至少一條規則時才記。資料檔是 data dir 的 `executor-picks.jsonl`（0600，保留最新 500 筆）；每筆含時間、目標、實際 bot、規則選擇，以及每個候選的類別、剩餘百分比、距重置小時、分數、狀態與剔除原因。寫入失敗只記 log，不影響派工。
+
 ### 6.5.1 採用使用者的 Herdr `default` session
 
 daemon 另外唯讀觀察本機 Herdr `default` session（`~/.config/herdr/herdr.sock`），不替它啟動 server。啟動、事件重連與定期輪詢時：

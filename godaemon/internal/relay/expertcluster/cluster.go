@@ -15,6 +15,8 @@ import (
 
 type Member struct {
 	ID           string
+	Name         string
+	QuotaKey     string
 	Kind         string
 	Model        *string
 	Effort       *string
@@ -205,6 +207,8 @@ func pickBestCmp(a, b Member, wantTrack *string) int {
 	return strings.Compare(a.ID, b.ID)
 }
 
+func CompareMembers(a, b Member, wantTrack *string) int { return pickBestCmp(a, b, wantTrack) }
+
 func minBy(members []Member, keep func(Member) bool, cmp func(a, b Member) int) *Member {
 	var best *Member
 	for i := range members {
@@ -301,7 +305,7 @@ func contextPctOf(statusJSON *string) *float64 {
 
 func memberOf(bot db.Bot, run *db.Run) Member {
 	running := run != nil && run.State == "running"
-	m := Member{ID: bot.ID, Kind: bot.Kind, Model: bot.Model, Effort: bot.Effort, Identity: bot.Identity, Track: bot.Track,
+	m := Member{ID: bot.ID, Name: bot.Name, Kind: bot.Kind, Model: bot.Model, Effort: bot.Effort, Identity: bot.Identity, Track: bot.Track,
 		ManagerUse: bot.ManagerUse == 1, Running: running, Active: run != nil, Starting: run != nil && run.State == "starting",
 		Idle: running && run.AgentStatus == "idle", Working: running && run.AgentStatus == "working"}
 	if run != nil {
