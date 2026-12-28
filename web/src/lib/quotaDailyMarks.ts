@@ -80,6 +80,7 @@ export function computeDailyMarks({
   factor = 1,
   barWidthPx = 148,
   windowMs = WEEK_MS,
+  compact = false,
 }: {
   samples: QuotaHistorySample[]
   currentLeftPct: number
@@ -88,6 +89,7 @@ export function computeDailyMarks({
   factor?: number
   barWidthPx?: number
   windowMs?: number
+  compact?: boolean
 }): DailyMarksLayout {
   if (!samples.length || !Number.isFinite(currentLeftPct)) return { ticks: [], gaps: [] }
   const endMs = resetsAt ? Date.parse(resetsAt) : Number.NaN
@@ -175,16 +177,19 @@ export function computeDailyMarks({
     }
   }
 
+  const dropAllDeltas = compact && rawGaps.length > 3
   const placedBot: [number, number][] = []
-  for (const g of rawGaps) {
-    if (!g.showLabel) continue
-    const cx = (g.centerPct / 100) * barWidthPx
-    const w = g.deltaText.length * DELTA_CHAR_PX + LABEL_PAD_PX
-    const x0 = cx - w / 2
-    const x1 = cx + w / 2
-    if (fitsInterval(placedBot, x0, x1, barWidthPx)) {
-      g.showDelta = true
-      placedBot.push([x0, x1])
+  if (!dropAllDeltas) {
+    for (const g of rawGaps) {
+      if (!g.showLabel) continue
+      const cx = (g.centerPct / 100) * barWidthPx
+      const w = g.deltaText.length * DELTA_CHAR_PX + LABEL_PAD_PX
+      const x0 = cx - w / 2
+      const x1 = cx + w / 2
+      if (fitsInterval(placedBot, x0, x1, barWidthPx)) {
+        g.showDelta = true
+        placedBot.push([x0, x1])
+      }
     }
   }
 

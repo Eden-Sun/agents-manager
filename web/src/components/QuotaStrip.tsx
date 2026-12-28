@@ -450,6 +450,7 @@ function Bar({
   dailySamples,
   resetsAt,
   now,
+  compact = false,
 }: {
   pct: number | null
   hit?: boolean
@@ -458,6 +459,7 @@ function Bar({
   dailySamples?: QuotaHistorySample[]
   resetsAt?: string | null
   now?: number
+  compact?: boolean
 }) {
   const wrapRef = useRef<HTMLSpanElement>(null)
   const rounded = pct === null ? null : Math.round(pct)
@@ -468,7 +470,7 @@ function Bar({
     dailySamples?.length &&
       effectivePct !== null &&
       now !== undefined &&
-      computeDailyMarks({ samples: dailySamples, currentLeftPct: effectivePct, resetsAt, now, factor }).ticks.length > 0,
+      computeDailyMarks({ samples: dailySamples, currentLeftPct: effectivePct, resetsAt, now, factor, compact }).ticks.length > 0,
   )
   return (
     <span className="quota-bar-row">
@@ -477,7 +479,7 @@ function Bar({
           <span className="quota-bar-fill" style={{ width: `${fillPct}%` }} />
         </span>
         {hasDaily && dailySamples && effectivePct !== null && now !== undefined ? (
-          <QuotaDailyMarks wrapRef={wrapRef} samples={dailySamples} currentLeftPct={effectivePct} resetsAt={resetsAt} now={now} factor={factor} />
+          <QuotaDailyMarks wrapRef={wrapRef} samples={dailySamples} currentLeftPct={effectivePct} resetsAt={resetsAt} now={now} factor={factor} compact={compact} />
         ) : null}
         <TimeMark at={pct === null || hit || pct === 0 ? null : mark} />
       </span>
@@ -1224,6 +1226,7 @@ function PopWindow({
   parentAgeText,
   extra,
   dailySamples,
+  compact = false,
 }: {
   icon: string
   name: string
@@ -1235,6 +1238,7 @@ function PopWindow({
   updatedAt?: string | null
   parentAgeText?: string
   dailySamples?: QuotaHistorySample[]
+  compact?: boolean
 }) {
   const qLike = { limit_hit: limitHit } as KindQuota
   const t = useT()
@@ -1272,6 +1276,7 @@ function PopWindow({
         dailySamples={dailySamples}
         resetsAt={effReset}
         now={now}
+        compact={compact}
       />
       {}
       <span className="quota-reset" title={zeroHitTitle(hz, effReset, limitHit?.message, t)}>
@@ -1286,7 +1291,7 @@ function PopWindow({
   )
 }
 
-function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned }: { entry: QuotaEntry; host: string; onMove: (dir: 1 | -1) => void; moveUpDisabled: boolean; moveDownDisabled: boolean; pinned: boolean }) {
+function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned, compact = false }: { entry: QuotaEntry; host: string; onMove: (dir: 1 | -1) => void; moveUpDisabled: boolean; moveDownDisabled: boolean; pinned: boolean; compact?: boolean }) {
   const t = useT()
   const q = useEntryQuota(entry)
   const now = useMinuteNow()
@@ -1321,7 +1326,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
     !agyMissing &&
     known &&
     (five !== null || seven !== null || fable !== null || (entry.kind === 'agy' && (remaining(q?.argon_weekly) !== null || pool !== null)))
-  const dailyHistory = useQuotaDailyHistory(host, entry.kind, entry.identity, hasReadings)
+  const dailyHistory = useQuotaDailyHistory(host, entry.kind, entry.identity, entry.fullKey, hasReadings)
   const hitZeroDrawn =
     entry.kind === 'agy'
       ? (pairPool
@@ -1451,8 +1456,8 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
           ) : (
             <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} />
           )}
-          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.sevenDay} />
-          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.fable} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
+          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.sevenDay} compact={compact} />
+          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} limitHit={q?.limit_hit} updatedAt={q?.updated_at} parentAgeText={rowAgeText} dailySamples={dailyHistory.fable} compact={compact} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
           <PopLimitHit hit={hitZeroDrawn ? null : q?.limit_hit} />
           <PopResetCredits credits={q?.reset_credits} now={now} />
         </>
@@ -1690,6 +1695,7 @@ export function QuotaStrip({
                 entry={entry}
                 host={host}
                 pinned={isPinned(entry)}
+                compact={compactPhone}
                 moveUpDisabled={idx <= 0}
                 moveDownDisabled={idx < 0 || idx >= ordered.length - 1}
                 onMove={(dir) => setQuotaOrder(movedQuotaOrder(ordered, quotaOrder, (e) => quotaEntryKey(host, e.kind, e.identity), quotaEntryKey(host, entry.kind, entry.identity), dir))}

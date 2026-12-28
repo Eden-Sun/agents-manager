@@ -8,6 +8,7 @@ export function QuotaDailyMarks({
   resetsAt,
   now,
   factor = 1,
+  compact = false,
 }: {
   wrapRef: RefObject<HTMLSpanElement | null>
   samples: QuotaHistorySample[]
@@ -15,6 +16,7 @@ export function QuotaDailyMarks({
   resetsAt: string | null | undefined
   now: number
   factor?: number
+  compact?: boolean
 }) {
   const [barWidth, setBarWidth] = useState(148)
 
@@ -41,8 +43,9 @@ export function QuotaDailyMarks({
         now,
         factor,
         barWidthPx: barWidth,
+        compact,
       }),
-    [samples, currentLeftPct, resetsAt, now, factor, barWidth],
+    [samples, currentLeftPct, resetsAt, now, factor, barWidth, compact],
   )
 
   if (layout.ticks.length === 0 && layout.gaps.length === 0) return null

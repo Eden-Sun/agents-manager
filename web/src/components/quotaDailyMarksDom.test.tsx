@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { useRef } from 'react'
 import { mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { computeDailyMarks, type QuotaHistorySample } from '../lib/quotaDailyMarks'
+import { parseQuotaHistoryResponse } from '../api/quotaHistory'
 import { QuotaDailyMarks } from './QuotaDailyMarks'
 
 afterEach(unmountAll)
@@ -127,4 +128,41 @@ test('QuotaDailyMarks renders tick positions and labels in DOM', async () => {
   const deltas = [...document.querySelectorAll<HTMLElement>('[data-daily-delta]')].map((el) => el.dataset.dailyDelta)
   assert.deepEqual(labels, ['d0', 'd1', 'd2', 'd3'])
   assert.deepEqual(deltas, ['−11', '−13', '−14', '−5'])
+})
+
+test('compact phone drops all delta numbers when more than three gaps show', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z')
+  const resetsAt = new Date(now + (3 * DAY + 17 * HOUR)).toISOString()
+  const samples: QuotaHistorySample[] = [
+    { at: now - 72 * HOUR, leftPct: 95 },
+    { at: now - 48 * HOUR, leftPct: 81 },
+    { at: now - 24 * HOUR, leftPct: 68 },
+  ]
+  const layout = computeDailyMarks({ samples, currentLeftPct: 57, resetsAt, now, barWidthPx: 148, compact: true })
+  assert.equal(layout.ticks.length, 3)
+  assert.ok(layout.gaps.length === 4)
+  assert.ok(layout.gaps.some((g) => g.showLabel))
+  assert.equal(layout.gaps.filter((g) => g.showDelta).length, 0)
+})
+
+test('parseQuotaHistoryResponse maps main/seven_day week_used and fable five_used for exact key', () => {
+  const parsed = parseQuotaHistoryResponse(
+    {
+      samples: [
+        { key: 'claude', pool: 'main', five_used: 10, week_used: 32, at: '2026-12-27T12:00:00.000Z' },
+        { key: 'claude', pool: 'seven_day', five_used: 0, week_used: 43, at: '2026-12-28T12:00:00.000Z' },
+        { key: 'claude', pool: 'fable', five_used: 82, week_used: 0, at: '2026-12-27T12:00:00.000Z' },
+        { key: 'mac/claude', pool: 'main', five_used: 5, week_used: 90, at: '2026-12-27T12:00:00.000Z' },
+      ],
+    },
+    'claude',
+  )
+  assert.deepEqual(
+    parsed.sevenDay.map((s) => s.leftPct),
+    [68, 57],
+  )
+  assert.deepEqual(
+    parsed.fable.map((s) => s.leftPct),
+    [18],
+  )
 })
