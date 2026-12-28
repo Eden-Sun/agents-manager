@@ -18,7 +18,7 @@ func TestExecutorRulesSurviveAStoreWriteAndEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := []config.ExecutorRuleCfg{
-		{Key: "claude:cc1", Pool: "main", Text: "快重置時優先用 \"Haiku\"\n平常不要動", TextHash: "h1", Edited: true, Fields: config.ExecutorRuleFields{
+		{Key: "claude:cc1", Pool: "main", Text: "快重置時優先用 \"Haiku\"\n平常不要動", TextHash: "h1", Edited: []string{"use", "near_reset"}, Fields: config.ExecutorRuleFields{
 			Use: "sparing", ReservePct: 20, NearReset: &config.ExecutorNearReset{Hours: 24, MinLeftPct: 5, Model: "haiku"},
 			DenyModels: []string{"opus"}, PreferModel: "sonnet", SmallTasksOnly: true, NotUnderstood: []string{"看心情"}}},
 		{Key: "agy:ag0", Pool: "claude_gpt", Fields: config.ExecutorRuleFields{Use: "first"}},

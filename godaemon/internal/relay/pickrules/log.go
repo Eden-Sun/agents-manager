@@ -24,6 +24,7 @@ type Row struct {
 	Actual     string `json:"actual_bot_id,omitempty"`
 	Choice     string `json:"rule_bot_id,omitempty"`
 	Candidates []Eval `json:"candidates"`
+	Mark       string `json:"mark,omitempty"`
 }
 
 type Log struct {
@@ -123,4 +124,20 @@ func (l *Log) Rows() ([]Row, error) {
 		return nil, err
 	}
 	return slices.Clone(l.rows), nil
+}
+
+var ErrNoRow = errors.New("pickrules: no such row")
+
+func (l *Log) SetMark(id int64, mark string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.loadLocked(); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(l.rows, func(r Row) bool { return r.ID == id })
+	if i < 0 {
+		return ErrNoRow
+	}
+	l.rows[i].Mark = mark
+	return l.rewriteLocked()
 }

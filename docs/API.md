@@ -233,6 +233,12 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/hosts/{name}/shells/{pane_id}/stream` | User-only（User 票經 query `ticket` 驗證，purpose=shell 且 host+pane 須相符；bot／service／child 憑證 401）；見「畫面推送」 |
 | GET | `/api/identity-prefs` | User 或 Bot principal；只回 disabled host/kind/identity 名稱（另有 `agy_kickstart_disabled: [{host,identity}]`，#2332），不含 credential；Service 僅可走其明列 method/path scope |
 | GET | `/api/intents` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| GET | `/api/executor-rules` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| PUT | `/api/executor-rules` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| DELETE | `/api/executor-rules` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| GET | `/api/executor-rules/preview` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| GET | `/api/executor-rules/shadow` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| PUT | `/api/executor-rules/shadow/{id}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
 | GET | `/api/judge/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/claude-api/ledger` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -3634,3 +3640,21 @@ WS 事件（耐久、只帶 id，網頁自己重抓）：
 ### Codex Stop hook 信任（#1989 phase 3）
 
 `GET /api/codex/stop-hook` 逐主機（含 local）× codex 帳號目錄（預設目錄與該機 `kind = codex` 的身份，`CODEX_HOME` 照身份 env 展開）回信任狀態。`POST /api/codex/stop-hook/trust` 由使用者在 web 確認後呼叫，寫入與 daemon 啟動 bot 時判斷用的同一個雜湊（見 SPEC §4.1）。兩者皆 User-only。
+
+## 挑人規則 `/api/executor-rules`（SPEC §6.5l，issue #2857）
+
+全部 User-only。影子模式：這些路由不改變任何派工。
+
+- `GET /api/executor-rules` → `{rules, accounts, compiler}`。
+  - `rules[]`：`{key, pool, model?, text, fields, text_hash?, edited:[欄位名], compiled}`；`compiled=false` 表示目前的原文還沒轉成欄位（模型關閉、達上限或失敗）。
+  - `accounts[]`：`{key, host, kind, identity?, pool, models[], left_pct|null, hours_to_reset|null}`，來自執行者與既有規則；讀數過期或缺少時兩個數字是 null。
+  - `compiler`：`{enabled, model}`（`[claude_api]` 的 `executor_rules` 用途，預設關）。
+- `PUT /api/executor-rules` body `{key, pool, model?, text?, fields?, reset_edits?}`（至少給後三者之一）→ `{rule, compile:{called, error?}}`。
+  - `text` 與已轉換過的相同時不呼叫模型。改了才呼叫一次；失敗時保留原欄位、`compiled=false`，`error` 是 Claude API 的錯誤類別（`disabled`、`budget`、`no_key`…）或 `bad_reply`、`models_unavailable`。同一段文字再送一次會重試。
+  - `fields` 是手動改晶片，不呼叫模型；改過的欄位名記在 `edited`，之後重新轉換不覆蓋。`not_understood` 只由轉換寫入。
+  - `reset_edits:true` 清掉 `edited` 並重新轉換。
+  - 不合法的欄位、pool 或過長的原文 → 400 `{error:"bad_request", message}`。
+- `DELETE /api/executor-rules?key=&pool=&model=` → `{deleted:true}`；沒有 → 404 `{what:"rule"}`。
+- `GET /api/executor-rules/preview` → `{small:[候選], hard:[候選]}`：所有執行者（每個帳號×池×模型取一個）照目前額度與規則排出的順序；`hard` 會剔除 `small_tasks_only`。候選欄位同影子記錄。
+- `GET /api/executor-rules/shadow` → `{rows, summary}`，新的在前。`rows[]`：`{id, at, project_id, target, actual_bot_id?, rule_bot_id?, mark?, candidates:[{bot_id, name, key, pool, model, state, class, left_pct?, hours_to_reset?, score?, near_reset?, drop?}]}`。`summary`：`{total, agree, marked, rule_right, actual_right, neither_right}`。
+- `PUT /api/executor-rules/shadow/{id}` body `{mark}`（`actual`、`rule`、`neither`，空字串清掉）→ `{id, mark}`；沒有這筆 → 404 `{what:"row"}`。

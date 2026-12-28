@@ -87,12 +87,14 @@ var ClaudeAPIUses = []ClaudeAPIUseDef{
 	{ID: "release_triage", Group: "changelog_analysis", Label: "上游新版分診", Model: "claude-opus-5-6", Effort: "low", MaxPerHour: 30},
 	{ID: "message_translate", Group: "translate", Label: "對話訊息翻譯", Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: 0, DefaultOn: true, AutoDefault: autoOn},
 	{ID: "changelog_translate", Group: "translate", Label: "更新框翻譯", Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: 0, LegacySection: "changelog_translate"},
+	{ID: "executor_rules", Group: "executor_rules", Label: "挑人規則轉換", Model: "claude-sonnet-5-6", Effort: "low", MaxPerHour: 20},
 }
 
 var ClaudeAPIGroups = []ClaudeAPIGroupDef{
 	{ID: "schedule_outcome", Label: "排程結果分類", Members: []string{"schedule_outcome"}, Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: 120, DefaultOn: true},
 	{ID: "changelog_analysis", Label: "changelog 影響分析", Members: []string{"changelog_review", "release_triage"}, Model: "claude-opus-5-6", Effort: "low", MaxPerHour: 30},
 	{ID: "translate", Label: "翻譯", Members: []string{"message_translate", "changelog_translate"}, Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: 0, DefaultOn: true, AutoDefault: autoOn, RetryModel: "claude-sonnet-5-5"},
+	{ID: "executor_rules", Label: "挑人規則轉換", Members: []string{"executor_rules"}, Model: "claude-sonnet-5-6", Effort: "low", MaxPerHour: 20},
 }
 
 var (

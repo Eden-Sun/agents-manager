@@ -1,0 +1,194 @@
+package pickapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
+)
+
+type fakeModel struct {
+	calls int
+	reply string
+	err   *claudeapi.Error
+}
+
+func (f *fakeModel) Complete(context.Context, claudeapi.UseRequest, claudeapi.Options) (claudeapi.Reply, *claudeapi.Error) {
+	f.calls++
+	return claudeapi.Reply{Text: f.reply, StopReason: "end_turn"}, f.err
+}
+
+type quotas map[string]qm.Quota
+
+func (q quotas) Get(k string) (qm.Quota, bool) { v, ok := q[k]; return v, ok }
+func (quotas) IsStale(string) bool             { return false }
+func (quotas) NoFiveHour(string) bool          { return false }
+
+type rig struct {
+	t     *testing.T
+	d     *Deps
+	model *fakeModel
+}
+
+const sparing = `{"use":"sparing","reserve_pct":20,"near_reset":null,"deny_models":[],"prefer_model":"","small_tasks_only":false,"not_understood":["看心情"]}`
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[claude_api]\nenabled = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := config.OpenShadowStore(context.Background(), path, localfs.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC)
+	stamp := now.Format(time.RFC3339)
+	model := &fakeModel{reply: sparing}
+	sonnet := "claude-sonnet-5"
+	d := &Deps{Config: store, API: model, Now: func() time.Time { return now },
+		Use: func(context.Context) UseState { return UseState{Enabled: true} },
+		Models: func(context.Context, string, string, *string) ([]string, error) {
+			return []string{"sonnet", "opus"}, nil
+		},
+		Executors: func(context.Context) ([]pickrules.Candidate, error) {
+			return []pickrules.Candidate{{ID: "a", Kind: "claude", Key: "claude", Model: &sonnet}, {ID: "b", Kind: "claude", Key: "claude:cc1", Model: &sonnet}}, nil
+		},
+		Quotas: quotas{"claude": {UpdatedAt: stamp, SevenDay: &qm.Window{UsedPct: 10}}},
+		Log:    &pickrules.Log{Path: filepath.Join(t.TempDir(), "picks.jsonl")}}
+	if err := Configure(*d); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(Reset)
+	return &rig{t, d, model}
+}
+
+func (r *rig) call(h handler, method, target, body string, pathID string) (int, map[string]any) {
+	r.t.Helper()
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", pathID)
+	w := httptest.NewRecorder()
+	serve(h).ServeHTTP(w, req)
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		r.t.Fatal(w.Body.String())
+	}
+	return w.Code, out
+}
+
+func (r *rig) put(body string) (map[string]any, map[string]any) {
+	r.t.Helper()
+	code, out := r.call(put, http.MethodPut, "/api/executor-rules", body, "")
+	if code != http.StatusOK {
+		r.t.Fatal(code, out)
+	}
+	return out["rule"].(map[string]any), out["compile"].(map[string]any)
+}
+
+func TestATextIsCompiledOnceAndHandEditedChipsSurvive(t *testing.T) {
+	r := newRig(t)
+	rule, compile := r.put(`{"key":"claude:cc1","pool":"main","text":"少用"}`)
+	fields := rule["fields"].(map[string]any)
+	if r.model.calls != 1 || compile["called"] != true || rule["compiled"] != true || fields["use"] != "sparing" || fields["not_understood"].([]any)[0] != "看心情" {
+		t.Fatal(rule, compile)
+	}
+	if _, compile = r.put(`{"key":"claude:cc1","pool":"main","text":"少用"}`); r.model.calls != 1 || compile["called"] != false {
+		t.Fatal("an unchanged text must not call the model", r.model.calls)
+	}
+	rule, _ = r.put(`{"key":"claude:cc1","pool":"main","fields":{"use":"never","reserve_pct":20}}`)
+	if r.model.calls != 1 || rule["fields"].(map[string]any)["use"] != "never" || rule["edited"].([]any)[0] != "use" || len(rule["edited"].([]any)) != 1 ||
+		rule["fields"].(map[string]any)["not_understood"] == nil {
+		t.Fatal(rule)
+	}
+	r.model.reply = strings.Replace(sparing, `"reserve_pct":20`, `"reserve_pct":5`, 1)
+	rule, _ = r.put(`{"key":"claude:cc1","pool":"main","text":"更少用"}`)
+	fields = rule["fields"].(map[string]any)
+	if r.model.calls != 2 || fields["use"] != "never" || fields["reserve_pct"] != float64(5) {
+		t.Fatal(rule)
+	}
+	rule, _ = r.put(`{"key":"claude:cc1","pool":"main","reset_edits":true}`)
+	if r.model.calls != 3 || rule["fields"].(map[string]any)["use"] != "sparing" || len(rule["edited"].([]any)) != 0 {
+		t.Fatal(rule)
+	}
+}
+
+func TestAFailedCompileKeepsTheOldFieldsAndShowsNotCompiled(t *testing.T) {
+	r := newRig(t)
+	r.put(`{"key":"claude","pool":"main","text":"少用"}`)
+	r.model.err = &claudeapi.Error{Kind: claudeapi.KindBudget}
+	rule, compile := r.put(`{"key":"claude","pool":"main","text":"不要用"}`)
+	if compile["error"] != string(claudeapi.KindBudget) || rule["compiled"] != false || rule["text"] != "不要用" || rule["fields"].(map[string]any)["use"] != "sparing" {
+		t.Fatal(rule, compile)
+	}
+	code, out := r.call(list, http.MethodGet, "/api/executor-rules", "", "")
+	accounts := out["accounts"].([]any)
+	if code != 200 || len(out["rules"].([]any)) != 1 || len(accounts) != 2 || accounts[0].(map[string]any)["left_pct"] != float64(90) || accounts[1].(map[string]any)["left_pct"] != nil {
+		t.Fatal(code, out)
+	}
+	r.model.err = nil
+	if rule, _ = r.put(`{"key":"claude","pool":"main","text":"不要用"}`); rule["compiled"] != true {
+		t.Fatal("the same text is retried after a failure", rule)
+	}
+}
+
+func TestBadInputAndDelete(t *testing.T) {
+	r := newRig(t)
+	for _, body := range []string{`{"key":"claude","pool":"nope","text":"x"}`, `{"key":"claude","pool":"main"}`,
+		`{"key":"claude","pool":"main","fields":{"use":"shred"}}`} {
+		if code, out := r.call(put, http.MethodPut, "/api/executor-rules", body, ""); code != http.StatusBadRequest {
+			t.Fatal(body, code, out)
+		}
+	}
+	if r.model.calls != 0 {
+		t.Fatal(r.model.calls)
+	}
+	r.put(`{"key":"claude","pool":"main","text":"少用"}`)
+	if code, _ := r.call(remove, http.MethodDelete, "/api/executor-rules?key=claude&pool=main", "", ""); code != 200 {
+		t.Fatal(code)
+	}
+	if code, _ := r.call(remove, http.MethodDelete, "/api/executor-rules?key=claude&pool=main", "", ""); code != 404 {
+		t.Fatal(code)
+	}
+}
+
+func TestPreviewAndShadowMarks(t *testing.T) {
+	r := newRig(t)
+	r.put(`{"key":"claude","pool":"main","fields":{"small_tasks_only":true}}`)
+	_, out := r.call(preview, http.MethodGet, "/api/executor-rules/preview", "", "")
+	first := func(k string) any { return out[k].([]any)[0].(map[string]any)["bot_id"] }
+	if first("small") != "a" || first("hard") != "b" {
+		t.Fatal(out)
+	}
+	for _, row := range []pickrules.Row{{Actual: "a", Choice: "a"}, {Actual: "a", Choice: "b"}} {
+		if err := r.d.Log.Append(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, o := r.call(mark, http.MethodPut, "/x", `{"mark":"rule"}`, "2"); code != 200 {
+		t.Fatal(code, o)
+	}
+	if code, _ := r.call(mark, http.MethodPut, "/x", `{"mark":"both"}`, "2"); code != 400 {
+		t.Fatal(code)
+	}
+	if code, _ := r.call(mark, http.MethodPut, "/x", `{"mark":"rule"}`, "9"); code != 404 {
+		t.Fatal(code)
+	}
+	_, out = r.call(shadow, http.MethodGet, "/x", "", "")
+	s := out["summary"].(map[string]any)
+	if s["total"] != float64(2) || s["agree"] != float64(1) || s["marked"] != float64(1) || s["rule_right"] != float64(1) ||
+		out["rows"].([]any)[0].(map[string]any)["mark"] != "rule" {
+		t.Fatal(out)
+	}
+}

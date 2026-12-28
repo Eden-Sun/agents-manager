@@ -5,9 +5,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/pickapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 )
 
 const pickLogFile = "executor-picks.jsonl"
@@ -20,6 +23,70 @@ func (p pickQuotas) NoFiveHour(key string) bool { return apiRelayQuota(p).NoFive
 
 func (p pickQuotas) IsStale(key string) bool {
 	return p.c.run.quotaStore != nil && p.c.run.quotaStore.IsStale(key)
+}
+
+func (c *core) pickExecutors(ctx context.Context) ([]pickrules.Candidate, error) {
+	var bots []db.Bot
+	if err := c.store.Read(func(q db.CoreConn) (err error) {
+		bots, err = db.LiveBots(ctx, q)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []pickrules.Candidate
+	for _, b := range bots {
+		if seen[b.ProjectID] {
+			continue
+		}
+		seen[b.ProjectID] = true
+		members, err := c.api.relay.cluster.deps.ProjectExecutors(ctx, b.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range members {
+			candidate := pickrules.Candidate{ID: m.ID, Name: m.Name, Kind: m.Kind, Model: m.Model, Key: m.QuotaKey}
+			switch {
+			case !m.ManagerUse:
+				candidate.Excluded = "disabled"
+			case m.QuotaBlocked:
+				candidate.Excluded = "quota_blocked"
+			}
+			out = append(out, candidate)
+		}
+	}
+	return out, nil
+}
+
+func (c *core) pickModels(ctx context.Context, host, kind string, identity *string) ([]string, error) {
+	list, err := sendModels{c}.ModelsList(ctx, host, kind, identity, false)
+	if err != nil {
+		return nil, err
+	}
+	rows, _ := list["models"].([]any)
+	var ids []string
+	for _, row := range rows {
+		model, _ := row.(map[string]any)
+		if id, _ := model["id"].(string); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+func (c *core) wirePickAPI(cfg *aiConfig, api *claudeapi.API) error {
+	if err := pickapi.Configure(pickapi.Deps{
+		Config: c.hosts.cfg, API: api, Models: c.pickModels, Executors: c.pickExecutors,
+		Use: func(ctx context.Context) pickapi.UseState {
+			plan, ok := cfg.Use(ctx, pickrules.UseCase)
+			return pickapi.UseState{Enabled: ok && plan.Enabled && plan.MasterEnabled, Model: plan.Model}
+		},
+		Quotas: pickQuotas{c}, Now: c.rt.Clock.Now, Log: c.api.picks.Log,
+	}); err != nil {
+		return err
+	}
+	c.onShutdown = append(c.onShutdown, pickapi.Reset)
+	return nil
 }
 
 func (c *core) pickRecorder() *pickrules.Recorder {

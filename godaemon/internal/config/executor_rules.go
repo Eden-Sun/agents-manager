@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -33,24 +34,26 @@ type ExecutorRuleCfg struct {
 	Text     string             `toml:"text,omitempty" json:"text"`
 	Fields   ExecutorRuleFields `toml:"fields" json:"fields"`
 	TextHash string             `toml:"text_hash,omitempty" json:"text_hash,omitempty"`
-	Edited   bool               `toml:"edited,omitempty" json:"edited"`
+	Edited   []string           `toml:"edited,omitempty" json:"edited"`
 }
 
 type ExecutorRuleFields struct {
-	Use            string             `toml:"use,omitempty" json:"use,omitempty"`
-	ReservePct     uint32             `toml:"reserve_pct,omitempty" json:"reserve_pct,omitempty"`
-	NearReset      *ExecutorNearReset `toml:"near_reset,omitempty" json:"near_reset,omitempty"`
-	DenyModels     []string           `toml:"deny_models,omitempty" json:"deny_models,omitempty"`
-	PreferModel    string             `toml:"prefer_model,omitempty" json:"prefer_model,omitempty"`
-	SmallTasksOnly bool               `toml:"small_tasks_only,omitempty" json:"small_tasks_only,omitempty"`
-	NotUnderstood  []string           `toml:"not_understood,omitempty" json:"not_understood,omitempty"`
+	Use            string             `toml:"use,omitempty" json:"use,omitempty" serde:"default"`
+	ReservePct     uint32             `toml:"reserve_pct,omitempty" json:"reserve_pct,omitempty" serde:"default"`
+	NearReset      *ExecutorNearReset `toml:"near_reset,omitempty" json:"near_reset,omitempty" serde:"default"`
+	DenyModels     []string           `toml:"deny_models,omitempty" json:"deny_models,omitempty" serde:"default"`
+	PreferModel    string             `toml:"prefer_model,omitempty" json:"prefer_model,omitempty" serde:"default"`
+	SmallTasksOnly bool               `toml:"small_tasks_only,omitempty" json:"small_tasks_only,omitempty" serde:"default"`
+	NotUnderstood  []string           `toml:"not_understood,omitempty" json:"not_understood,omitempty" serde:"default"`
 }
 
 type ExecutorNearReset struct {
-	Hours      uint32 `toml:"hours" json:"hours"`
-	MinLeftPct uint32 `toml:"min_left_pct,omitempty" json:"min_left_pct,omitempty"`
-	Model      string `toml:"model,omitempty" json:"model,omitempty"`
+	Hours      uint32 `toml:"hours" json:"hours" serde:"default"`
+	MinLeftPct uint32 `toml:"min_left_pct,omitempty" json:"min_left_pct,omitempty" serde:"default"`
+	Model      string `toml:"model,omitempty" json:"model,omitempty" serde:"default"`
 }
+
+var RuleFieldNames = []string{"use", "reserve_pct", "near_reset", "deny_models", "prefer_model", "small_tasks_only"}
 
 var ruleModelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}$`)
 
@@ -76,6 +79,11 @@ func (r ExecutorRuleCfg) Validate() error {
 	}
 	if utf8.RuneCountInString(r.Text) > maxRuleText {
 		return fmt.Errorf("executor rule %s: text is over %d characters", r.Key, maxRuleText)
+	}
+	for _, name := range r.Edited {
+		if !slices.Contains(RuleFieldNames, name) {
+			return fmt.Errorf("executor rule %s: unknown edited field %q", r.Key, name)
+		}
 	}
 	if err := r.Fields.Validate(); err != nil {
 		return fmt.Errorf("executor rule %s: %w", r.Key, err)

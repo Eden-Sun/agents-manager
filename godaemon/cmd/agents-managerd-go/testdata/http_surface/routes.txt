@@ -3,6 +3,7 @@ DELETE /api/bots/{id} access=user+bot child=refused group=core bot=user_or_agm
 DELETE /api/bots/{id}/base-snapshot access=user+bot child=refused group=schedules bot=user_only
 DELETE /api/bots/{id}/outbox/file access=user child=refused group=outbox bot=user_only
 DELETE /api/bots/{id}/preview access=user+bot child=refused group=preview bot=user_or_agm
+DELETE /api/executor-rules access=user child=refused group=executorrules bot=user_only
 DELETE /api/hosts/{name} access=user child=refused group=hostcrud bot=user_only
 DELETE /api/hosts/{name}/shell-identities/{identity} access=user child=refused group=cclass bot=user_only
 DELETE /api/hosts/{name}/shells/{pane_id} access=user child=refused group=cclass bot=user_only
@@ -45,6 +46,9 @@ GET /api/codex/stop-hook access=user+bot child=refused group=misc-writes bot=use
 GET /api/deploy/status access=user+bot child=refused group=deploy bot=user_only
 GET /api/deploy/whats-new access=user+bot child=refused group=deploy bot=user_only
 GET /api/drafts access=user child=refused bot=user_only
+GET /api/executor-rules access=user child=to_rust group=executorrules bot=user_only
+GET /api/executor-rules/preview access=user child=to_rust group=executorrules bot=user_only
+GET /api/executor-rules/shadow access=user child=to_rust group=executorrules bot=user_only
 GET /api/fs/dirs access=user+bot child=refused group=misc bot=user_only
 GET /api/gemini-api/balance access=user child=to_rust group=ai-api bot=user_only
 GET /api/gemini-api/settings access=user child=to_rust group=ai-api bot=user_only
@@ -291,6 +295,8 @@ PUT /api/claude-api/balance-anchor access=user child=refused group=ai-api bot=us
 PUT /api/claude-api/cap access=user child=refused group=ai-api bot=user_only
 PUT /api/claude-api/settings access=user+bot child=refused group=ai-api bot=user_or_agm
 PUT /api/drafts/{key} access=user+bot child=refused group=drafts bot=user_only
+PUT /api/executor-rules access=user child=refused group=executorrules bot=user_only
+PUT /api/executor-rules/shadow/{id} access=user child=refused group=executorrules bot=user_only
 PUT /api/gemini-api/balance-anchor access=user child=refused group=ai-api bot=user_only
 PUT /api/gemini-api/settings access=user child=refused group=ai-api bot=user_only
 PUT /api/identities/{name}/agy-kickstart access=user+bot child=refused group=prefs bot=user_only

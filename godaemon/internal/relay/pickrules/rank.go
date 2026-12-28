@@ -146,8 +146,10 @@ func sameModel(model, want string) bool {
 	if strings.EqualFold(model, want) {
 		return true
 	}
-	family, ok := qm.ModelFamily(model)
-	return ok && strings.EqualFold(family, want)
+	if family, ok := qm.ModelFamily(model); ok && strings.EqualFold(family, want) {
+		return true
+	}
+	return slices.Contains(strings.Split(strings.ToLower(model), "-"), strings.ToLower(want))
 }
 
 func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string) []Eval {
