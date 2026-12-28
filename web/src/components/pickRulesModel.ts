@@ -5,10 +5,15 @@ export const USE_LABELS = { first: msg('優先用'), normal: msg('正常用'), s
 
 const DROP_LABELS: Record<string, string> = {
   never: msg('設為不使用'),
-  denied_model: msg('模型被排除'),
-  reserve: msg('低於保留量'),
+  model_denied: msg('模型被排除'),
+  under_reserve: msg('低於保留量'),
   small_tasks_only: msg('只接小任務'),
+  five_hour_exhausted: msg('5 小時額度用完'),
+  limit_hit: msg('已撞到用量上限'),
+  disabled: msg('已停用派工'),
+  quota_blocked: msg('額度用盡'),
   not_allowed: msg('目前不能派'),
+  not_eligible: msg('目前不能派'),
 }
 
 const COMPILE_ERRORS: Record<string, string> = {

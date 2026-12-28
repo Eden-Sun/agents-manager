@@ -90,6 +90,9 @@ func (r *Recorder) Record(ctx context.Context, req Request) {
 	if best, ok := Choice(ranked); ok {
 		row.Choice = best.ID
 	}
+	if other, ok := IdleAlternative(ranked); ok {
+		row.IdleAlt = other.ID
+	}
 	if err := r.Log.Append(row); err != nil {
 		slog.Warn("executor pick shadow row was not stored", "error", err)
 	}

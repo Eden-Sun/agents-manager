@@ -3656,5 +3656,5 @@ WS 事件（耐久、只帶 id，網頁自己重抓）：
   - 不合法的欄位、pool 或過長的原文 → 400 `{error:"bad_request", message}`。
 - `DELETE /api/executor-rules?key=&pool=&model=` → `{deleted:true}`；沒有 → 404 `{what:"rule"}`。
 - `GET /api/executor-rules/preview` → `{small:[候選], hard:[候選]}`：所有執行者（每個帳號×池×模型取一個）照目前額度與規則排出的順序；`hard` 會剔除 `small_tasks_only`。候選欄位同影子記錄。
-- `GET /api/executor-rules/shadow` → `{rows, summary}`，新的在前。`rows[]`：`{id, at, project_id, target, actual_bot_id?, rule_bot_id?, mark?, candidates:[{bot_id, name, key, pool, model, state, class, left_pct?, hours_to_reset?, score?, near_reset?, drop?}]}`。`summary`：`{total, agree, marked, rule_right, actual_right, neither_right}`。
+- `GET /api/executor-rules/shadow` → `{rows, summary}`，新的在前。`rows[]`：`{id, at, project_id, target, actual_bot_id?, rule_bot_id?, idle_alternative_bot_id?, mark?, candidates:[{bot_id, name, key, pool, model, state, class, left_pct?, hours_to_reset?, score?, near_reset?, drop?}]}`。`summary`：`{total, agree, marked, rule_right, actual_right, neither_right}`。
 - `PUT /api/executor-rules/shadow/{id}` body `{mark}`（`actual`、`rule`、`neither`，空字串清掉）→ `{id, mark}`；沒有這筆 → 404 `{what:"row"}`。

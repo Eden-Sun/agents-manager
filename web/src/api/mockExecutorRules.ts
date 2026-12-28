@@ -17,11 +17,11 @@ const candidate = (name: string, over: Partial<Candidate>): Candidate => ({ bot_
 const candidates = (): Candidate[] => [
   candidate('son-clau-1', { key: 'claude:cc1', class: 'first', near_reset: true, left_pct: 18, hours_to_reset: 7.2 }),
   candidate('opu-clau-1', { model: 'claude-opus-5-6', state: 'busy', left_pct: 62, hours_to_reset: 51.5 }),
-  candidate('fla-L-agy-1', { key: 'agy:ag0', model: 'gemini-3.8-flash-low', class: undefined, drop: 'denied_model' }),
+  candidate('fla-L-agy-1', { key: 'agy:ag0', model: 'gemini-3.8-flash-low', class: undefined, drop: 'model_denied' }),
 ]
 
 const shadowRows = (): ShadowRow[] => [
-  { id: 2, at: '2026-12-28T02:12:00Z', project_id: 'p1', target: 'bot:cluster:claude', actual_bot_id: 'opu-clau-1', rule_bot_id: 'son-clau-1', candidates: candidates() },
+  { id: 2, at: '2026-12-28T02:12:00Z', project_id: 'p1', target: 'bot:cluster:claude', actual_bot_id: 'opu-clau-1', rule_bot_id: 'son-clau-1', idle_alternative_bot_id: 'opu-clau-1', candidates: candidates() },
   { id: 1, at: '2026-12-28T01:40:00Z', project_id: 'p1', target: 'bot:auto', actual_bot_id: 'son-clau-1', rule_bot_id: 'son-clau-1', candidates: candidates() },
 ]
 

@@ -86,6 +86,7 @@ export interface ShadowRow {
   target: string
   actual_bot_id?: string
   rule_bot_id?: string
+  idle_alternative_bot_id?: string
   mark?: RuleMark
   candidates: Candidate[]
 }

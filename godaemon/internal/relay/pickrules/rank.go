@@ -20,6 +20,8 @@ const (
 	DropModelDenied  = "model_denied"
 	DropUnderReserve = "under_reserve"
 	DropSmallOnly    = "small_tasks_only"
+	DropFiveHour     = "five_hour_exhausted"
+	DropLimitHit     = "limit_hit"
 
 	SizeHard = "hard"
 
@@ -30,6 +32,7 @@ type Reading struct {
 	Known        bool
 	LeftPct      float64
 	HoursToReset *float64
+	Blocked      string
 }
 
 type Input struct {
@@ -70,7 +73,7 @@ func PoolFor(kind, model string) string {
 }
 
 func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now time.Time) Reading {
-	if q == nil || qm.ReadingIsStale(q, stale, now) {
+	if q == nil {
 		return Reading{}
 	}
 	var m *string
@@ -78,6 +81,17 @@ func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now tim
 		m = &model
 	}
 	view := qm.PoolView(kind, m, q)
+	var blocked string
+	switch {
+	case q.LimitHit != nil && !qm.LimitHitExpired(q.LimitHit, now) && qm.LimitHitBlocksModel(q.LimitHit, m):
+		blocked = DropLimitHit
+	case !noFiveHour && view.Exhausted(qm.FiveHour, now):
+		blocked = DropFiveHour
+	}
+	out := Reading{Blocked: blocked}
+	if qm.ReadingIsStale(q, stale, now) {
+		return out
+	}
 	windows := []*qm.Window{view.SevenDay}
 	lower := strings.ToLower(model)
 	if kind == "claude" && strings.Contains(lower, "fable") {
@@ -95,16 +109,16 @@ func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now tim
 			continue
 		}
 		if w.ResetPassed(now) {
-			return Reading{}
+			return out
 		}
 		if tight == nil || w.UsedPct > tight.UsedPct {
 			tight = w
 		}
 	}
 	if tight == nil || math.IsNaN(tight.UsedPct) {
-		return Reading{}
+		return out
 	}
-	out := Reading{Known: true, LeftPct: min(max(100-tight.UsedPct, 0), 100)}
+	out.Known, out.LeftPct = true, min(max(100-tight.UsedPct, 0), 100)
 	if tight.ResetsAt != nil {
 		if at, ok := qm.ParseUTC(*tight.ResetsAt); ok {
 			h := max(at.Sub(now).Hours(), 0)
@@ -172,6 +186,8 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string) []Eval {
 		denied := slices.ContainsFunc(f.DenyModels, func(m string) bool { return sameModel(in.Model, m) })
 		switch {
 		case e.Drop != "":
+		case r.Blocked != "":
+			e.Drop = r.Blocked
 		case f.Use == config.RuleUseNever:
 			e.Drop = DropNever
 		case denied:
@@ -218,6 +234,16 @@ func classOrder(c string) int {
 	return 1
 }
 
+func stateOrder(s string) int {
+	switch s {
+	case StateStopped:
+		return 1
+	case StateBusy:
+		return 2
+	}
+	return 0
+}
+
 func boolOrder(first bool) int {
 	if first {
 		return 0
@@ -236,12 +262,25 @@ func compareEval(a, b Eval) int {
 	return cmp.Or(
 		cmp.Compare(boolOrder(a.Drop == ""), boolOrder(b.Drop == "")),
 		cmp.Compare(classOrder(a.Class), classOrder(b.Class)),
+		cmp.Compare(stateOrder(a.State), stateOrder(b.State)),
 		cmp.Compare(boolOrder(a.Score != nil), boolOrder(b.Score != nil)),
 		cmp.Compare(deref(b.Score), deref(a.Score)),
 		cmp.Compare(boolOrder(a.preferred), boolOrder(b.preferred)),
 		cmp.Compare(a.tie, b.tie),
 		cmp.Compare(a.ID, b.ID),
 	)
+}
+
+func IdleAlternative(ranked []Eval) (Eval, bool) {
+	best, ok := Choice(ranked)
+	if !ok || best.State != StateBusy {
+		return Eval{}, false
+	}
+	i := slices.IndexFunc(ranked, func(e Eval) bool { return e.Drop == "" && e.State == StateIdle })
+	if i < 0 {
+		return Eval{}, false
+	}
+	return ranked[i], true
 }
 
 func Choice(ranked []Eval) (Eval, bool) {

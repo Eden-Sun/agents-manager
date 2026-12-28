@@ -55,6 +55,7 @@ export function PickShadow() {
           <p className="pick-choice">
             <span>{t('實際：{name}', { name: candidateName(row.candidates, row.actual_bot_id) })}</span>
             <span>{t('規則：{name}', { name: candidateName(row.candidates, row.rule_bot_id) })}</span>
+            {row.idle_alternative_bot_id && <span data-testid="pick-idle-alt">{t('規則選的正在忙，閒置的是：{name}', { name: candidateName(row.candidates, row.idle_alternative_bot_id) })}</span>}
           </p>
           <details>
             <summary>{t('候選與剔除原因')}</summary>

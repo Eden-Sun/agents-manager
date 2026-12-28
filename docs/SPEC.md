@@ -3321,10 +3321,12 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 轉換（`[claude_api]` 用途 `executor_rules`，§4.3d，預設關，每小時 20 次，預設 `claude-sonnet-5-6`／`low`）：只在原文改變時呼叫一次，原文只進這次呼叫，不進任何 bot 的 prompt。回覆必須是固定欄位的 JSON；模型名稱要出現在該主機、CLI、身份的模型清單（完整 id 或名稱片段如 `opus`、`luna`），不在清單的拿掉並列進 `not_understood`（`near_reset.model` 不認得時整個 `near_reset` 拿掉）。失敗、超過上限或回覆不合法時保留舊欄位、標「未轉換」；派工不等 API。手動改過的欄位重新轉換不覆蓋。
 
 排序（`internal/relay/pickrules`，純函式）。欄位只能刪掉或重排今天就可派的候選，不能新增：
-1. 剔除今天就不可派的（停用、額度封鎖、relay policy 拒絕），再剔除 `never`、被拒模型、剩餘百分比小於等於 `reserve_pct` 的。
+1. 剔除今天就不可派的（停用、額度封鎖、relay policy 拒絕），再剔除 `never`、被拒模型、剩餘百分比小於等於 `reserve_pct` 的；5 小時視窗用完（`five_hour_exhausted`）或撞到上限且未到期（`limit_hit`）的也剔除，讀數過期照樣適用。
 2. 類別：`first`（或 `near_reset` 生效）→ `normal` → `sparing`。`near_reset` 在距重置不超過 `hours` 且剩餘不少於 `min_left_pct` 時生效；指定 `model` 且同帳號同池有該模型的候選時，只提升那些成員，否則提升整個帳號。
-3. 同類別依「剩餘百分比 ÷ 距重置小時（下限 0.5）」由大到小；算不出的排在後面。
-4. 同分時 `prefer_model` 優先，再依今天的順序（閒置 → 未啟動 → 忙碌，之後同 `pickBestCmp`）。
+3. 同類別先閒置、再未啟動、最後忙碌（派給忙碌的只會排隊，分數再高也不越過同類別的閒置者；類別仍優先於閒置）；狀態相同再依「剩餘百分比 ÷ 距重置小時（下限 0.5）」由大到小；算不出的排在後面。
+4. 同分時 `prefer_model` 優先，再依今天的順序（同 `pickBestCmp`）。
+
+規則選到忙碌的、而較低類別有閒置者時，影子記錄同時寫 `rule_bot_id`（照上面的順序）與 `idle_alternative_bot_id`，讓使用者用資料判斷這種情況。
 
 額度讀數取週窗（claude fable 模型與 agy argon 模型取它與專屬週窗中較緊的；沒有週窗才用 5 小時窗）。讀數過期（超過 30 分鐘或標記 stale）、缺少或該窗已過重置點時視為未知：算 `normal`，`reserve_pct` 與 `near_reset` 不作用，`never`、`sparing`、拒絕模型照舊。
 

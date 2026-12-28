@@ -23,6 +23,7 @@ type Row struct {
 	Target     string `json:"target"`
 	Actual     string `json:"actual_bot_id,omitempty"`
 	Choice     string `json:"rule_bot_id,omitempty"`
+	IdleAlt    string `json:"idle_alternative_bot_id,omitempty"`
 	Candidates []Eval `json:"candidates"`
 	Mark       string `json:"mark,omitempty"`
 }

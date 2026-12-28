@@ -861,4 +861,9 @@ export default {
   '試跑中：實際派給誰不受影響，只記下規則會挑誰。規則不判斷任務難易。': 'Trial run: real assignment is unchanged; only the choice of the rules is recorded. The rules do not judge task difficulty.',
   '規則': 'Rules',
   '試跑紀錄': 'Trial log',
+  '5 小時額度用完': '5-hour quota used up',
+  '已撞到用量上限': 'Usage limit hit',
+  '已停用派工': 'Assignment disabled',
+  '額度用盡': 'Quota exhausted',
+  '規則選的正在忙，閒置的是：{name}': 'The rule choice is busy; idle instead: {name}',
 } satisfies Dict
