@@ -1637,7 +1637,6 @@ export function QuotaStrip({
         {}
         {shown.map(renderGauge)}
       </div>
-      {museBalanceVisible ? <MuseClaudeChip settings={museSettings} /> : null}
       <ApiBalanceGroup />
       {open ? (
         <div className="quota-pop" role="dialog" aria-label={t('所有{title}', { title: quotaTitle(host, t) })} style={popTop !== null ? { top: popTop } : undefined}>

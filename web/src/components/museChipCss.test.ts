@@ -10,25 +10,32 @@ function rule(selector: string): string {
   return css.slice(i, css.indexOf('}', i))
 }
 
-test('Muse 圖示與兩行文字並排（row），不會疊在文字上方或中間', () => {
-  const chip = rule('.quota-balance.muse-chip')
-  assert.match(chip, /flex-direction:\s*row/)
-  assert.match(chip, /min-width:\s*max-content/)
+test('費用群組是 2x2 格線：兩欄 max-content、欄距 6px', () => {
+  const group = rule('.quota-api-group')
+  assert.match(group, /display:\s*grid/)
+  assert.match(group, /grid-template-columns:\s*max-content max-content/)
+  assert.match(group, /column-gap:\s*6px/)
 })
 
-test('Muse 圖示是固定 1em 方塊、不絕對定位、不收縮', () => {
-  const glyph = rule('.quota-balance.muse-chip .kind-glyph')
-  assert.match(glyph, /flex:\s*none/)
-  assert.match(glyph, /width:\s*1em/)
-  assert.match(glyph, /height:\s*1em/)
-  assert.doesNotMatch(css, /\.muse-chip[^{]*\{[^}]*position:\s*absolute/)
+test('只見 1 或 2 個費用時群組收成一欄', () => {
+  const block = css.slice(css.indexOf('.quota-api-group[data-count="1"]'))
+  const body = block.slice(0, block.indexOf('}'))
+  assert.match(body, /grid-template-columns:\s*max-content;/)
+  assert.doesNotMatch(body, /max-content max-content/)
 })
 
-test('狀態行與金額各自一行、不換行、不被裁切', () => {
-  const lines = rule('.muse-chip-lines')
-  assert.match(lines, /white-space:\s*nowrap/)
-  assert.match(lines, /align-items:\s*flex-start/)
-  const line = rule('.muse-chip-lines > span')
-  assert.match(line, /display:\s*block/)
-  assert.match(line, /white-space:\s*nowrap/)
+test('格子是單行（圖示＋金額）、無邊框', () => {
+  const cell = rule('.quota-api-group .quota-balance')
+  assert.match(cell, /flex-direction:\s*row/)
+  assert.match(cell, /border:\s*0;/)
+})
+
+test('已自動停止的 Muse 格子用虛線框標出可點', () => {
+  const gopaid = rule('.quota-api-group .quota-balance.muse-gopaid')
+  assert.match(gopaid, /border:\s*1px dashed/)
+})
+
+test('舊的 Muse 兩行 chip 樣式已移除', () => {
+  assert.doesNotMatch(css, /\.quota-balance\.muse-chip/)
+  assert.doesNotMatch(css, /\.muse-chip-lines/)
 })
