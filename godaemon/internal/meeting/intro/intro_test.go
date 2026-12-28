@@ -55,23 +55,29 @@ func TestTheSentenceIsMadeOnceAndReplacedWithTheName(t *testing.T) {
 		text.Store(string(in))
 		return wav(rate, [2]int{0, rate}, [2]int{3000, 2 * rate}, [2]int{1, rate}), nil
 	}}
-	if m.Frames("弱雞") != nil {
+	if m.Frames("弱雞", "") != nil {
 		t.Fatal("frames out of nothing")
 	}
 	for range 3 {
-		m.Prepare(t.Context(), "弱雞")
+		m.Prepare(t.Context(), "弱雞", "")
 		wait(t, m.idle)
 	}
 	if asked.Load() != 1 || text.Load() != "在這場會議裡，你的名字是弱雞。" {
 		t.Fatal(asked.Load(), text.Load())
 	}
-	if n := len(m.Frames("弱雞")); n != 105 {
+	if n := len(m.Frames("弱雞", "")); n != 105 {
 		t.Fatalf("%d frames of two seconds", n)
 	}
-	m.Prepare(t.Context(), "[[slnc 9000]] Old  Joe")
+	m.Prepare(t.Context(), "弱雞", "請用柔和的女聲，用台灣的說法")
 	wait(t, m.idle)
 	files, _ := os.ReadDir(m.Dir)
-	if text.Load() != "在這場會議裡，你的名字是slnc 9000 Old Joe。" || len(files) != 1 || m.Frames("弱雞") != nil {
+	if asked.Load() != 2 || text.Load() != "在這場會議裡，你的名字是弱雞。請用柔和的女聲，用台灣的說法。" || len(files) != 1 || m.Frames("弱雞", "") != nil || m.Frames("弱雞", "請用柔和的女聲，用台灣的說法") == nil {
+		t.Fatal(asked.Load(), text.Load(), files)
+	}
+	m.Prepare(t.Context(), "[[slnc 9000]] Old  Joe", "")
+	wait(t, m.idle)
+	files, _ = os.ReadDir(m.Dir)
+	if text.Load() != "在這場會議裡，你的名字是slnc 9000 Old Joe。" || len(files) != 1 || m.Frames("弱雞", "請用柔和的女聲，用台灣的說法") != nil {
 		t.Fatal(text.Load(), files)
 	}
 }
@@ -80,19 +86,19 @@ func TestWhatCannotBeUsedIsNotKept(t *testing.T) {
 	const rate = voicecall.SampleRate
 	for name, out := range map[string]string{
 		"nothing": "", "no base64": "!!", "another rate": wav(16000, [2]int{3000, 2 * rate}), "silent": wav(rate, [2]int{5, 2 * rate}),
-		"too short": wav(rate, [2]int{3000, 100}), "too long": wav(rate, [2]int{3000, 11 * rate}),
+		"too short": wav(rate, [2]int{3000, 100}), "too long": wav(rate, [2]int{3000, 26 * rate}),
 	} {
 		m := &Maker{Dir: t.TempDir(), Say: func(context.Context, string, []byte) (string, error) { return out, nil }}
-		m.Prepare(t.Context(), "a")
+		m.Prepare(t.Context(), "a", "")
 		wait(t, m.idle)
-		if files, _ := os.ReadDir(m.Dir); len(files) != 0 || m.Frames("a") != nil {
+		if files, _ := os.ReadDir(m.Dir); len(files) != 0 || m.Frames("a", "") != nil {
 			t.Errorf("%s: %v", name, files)
 		}
 	}
 	var asked atomic.Int32
 	m := &Maker{Dir: t.TempDir(), Say: func(context.Context, string, []byte) (string, error) { asked.Add(1); return "", errors.New("no") }}
 	for _, name := range []string{"a", "a", "b"} {
-		m.Prepare(t.Context(), name)
+		m.Prepare(t.Context(), name, "")
 		wait(t, m.idle)
 	}
 	if asked.Load() != 2 {

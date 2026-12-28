@@ -277,8 +277,8 @@ func TestTheNameSpokenByAGManIsNotTheUsers(t *testing.T) {
 			g.until("the live lines", "c1", lines(3))
 		}
 		spoken := at("09:00:03").Add(100 * time.Millisecond)
-		g.rec.Introduced("c1", "弱雞", spoken.Add(-2*time.Second), spoken.Add(500*time.Millisecond))
-		g.rec.Introduced("other", "弱雞", spoken, spoken)
+		g.rec.Introduced("c1", "弱雞", "", spoken.Add(-2*time.Second), spoken.Add(500*time.Millisecond))
+		g.rec.Introduced("other", "弱雞", "", spoken, spoken)
 		if late {
 			g.append("call-live.jsonl")
 		}
@@ -306,10 +306,46 @@ func TestARequestRightAfterTheNameStaysTheUsers(t *testing.T) {
 	g.append("call-live.jsonl")
 	g.rec.Started(context.Background(), "b1", "r1", "c1", at("09:00:02"))
 	spoken := at("09:00:03").Add(100 * time.Millisecond)
-	g.rec.Introduced("c1", "弱雞", spoken.Add(-2*time.Second), spoken.Add(500*time.Millisecond))
+	g.rec.Introduced("c1", "弱雞", "", spoken.Add(-2*time.Second), spoken.Add(500*time.Millisecond))
 	for _, l := range g.until("the live lines", "c1", lines(3)).Lines {
 		if l.Who == calltalk.WhoAGM {
 			t.Errorf("%q is marked as the introduction", l.Text)
+		}
+	}
+}
+
+func TestStyleSpokenByAGManIsMarkedAndLaterUserLineStaysTheUsers(t *testing.T) {
+	const style = "請用柔和的女聲，用台灣的說法"
+	g := newRig(t, false)
+	g.heard = "请用柔和的女声，用台湾的说法，"
+	g.restart(false, 0)
+	g.append("call-live.jsonl")
+	g.rec.Started(context.Background(), "b1", "r1", "c1", at("09:00:02"))
+	g.until("the live lines", "c1", lines(3))
+	spoken := at("09:00:03").Add(100 * time.Millisecond)
+	g.rec.Introduced("c1", "弱雞", style, spoken.Add(-2*time.Second), spoken.Add(500*time.Millisecond))
+	got := g.until("the style mark", "c1", func(r calltalk.Record) bool {
+		return len(r.Lines) >= 3 && slices.ContainsFunc(r.Lines, func(l calltalk.Line) bool { return l.Who == calltalk.WhoAGM })
+	})
+	marked := 0
+	for _, l := range got.Lines {
+		if l.Who == calltalk.WhoAGM {
+			marked++
+		}
+	}
+	if marked != 1 {
+		t.Errorf("marked %d lines, want 1", marked)
+	}
+	g2 := newRig(t, false)
+	g2.heard = "请用柔和的女声，用台湾的说法，"
+	g2.restart(false, 0)
+	g2.append("call-live.jsonl")
+	g2.rec.Started(context.Background(), "b1", "r1", "c1", at("09:00:02"))
+	g2.until("the live lines", "c1", lines(3))
+	g2.rec.Introduced("c1", "弱雞", style, spoken.Add(-40*time.Second), spoken.Add(-30*time.Second))
+	for _, l := range g2.until("later user line", "c1", lines(3)).Lines {
+		if l.Who == calltalk.WhoAGM {
+			t.Errorf("later user line %q was marked as AG Man", l.Text)
 		}
 	}
 }

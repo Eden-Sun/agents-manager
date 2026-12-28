@@ -23,7 +23,7 @@ type phone struct {
 	tick  *time.Ticker
 }
 
-func (g *phone) Dial(context.Context, *voicecall.MeetingReservation, string, string) (meeting.Call, error) {
+func (g *phone) Dial(context.Context, *voicecall.MeetingReservation, string, string, string) (meeting.Call, error) {
 	g.tick = time.NewTicker(20 * time.Millisecond)
 	return g, nil
 }

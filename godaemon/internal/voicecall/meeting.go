@@ -19,6 +19,7 @@ const (
 
 type MeetingCall struct {
 	Name  string
+	Style string
 	Intro func() [][]byte
 }
 
@@ -30,7 +31,7 @@ type Said struct {
 }
 
 type Introducer interface {
-	Introduced(callID, name string, from, to time.Time)
+	Introduced(callID, name, style string, from, to time.Time)
 }
 
 type MeetingReservation struct {
@@ -96,7 +97,7 @@ func (c *Call) introduce(ctx context.Context, dev Device) (ending, bool) {
 		c.introUntil = now.Add(introline.Late)
 		c.mu.Unlock()
 		if t, ok := c.s.Talk.(Introducer); ok {
-			t.Introduced(c.ID, c.meeting.Name, from, now)
+			t.Introduced(c.ID, c.meeting.Name, c.meeting.Style, from, now)
 		}
 	}
 	c.trace.mark(stepIntroduced)

@@ -149,20 +149,19 @@ func (r *Record) add(lines []Line, until time.Time, skew time.Duration) bool {
 }
 
 type span struct {
-	name     string
-	from, to time.Time
+	name, style string
+	from, to    time.Time
 }
 
 func (r *Record) markIntros(intros []span) (changed bool) {
 	for _, i := range intros {
 		for n, l := range r.Lines {
 			at, ok := parseTime(l.At)
-			if !ok || l.Who == WhoClaude || at.Before(i.from.Add(-edge)) || at.After(i.to.Add(introline.Late)) || !introline.Is(i.name, l.Text) {
+			if !ok || l.Who == WhoClaude || at.Before(i.from.Add(-edge)) || at.After(i.to.Add(introline.Late)) || !introline.Is(i.name, i.style, l.Text) {
 				continue
 			}
 			changed = changed || l.Who != WhoAGM
 			r.Lines[n].Who = WhoAGM
-			break
 		}
 	}
 	return changed

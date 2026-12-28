@@ -27,7 +27,7 @@ const (
 	loud     = 200
 	calm     = voicecall.SampleRate / 20
 	shortest = voicecall.SampleRate
-	longest  = 10 * voicecall.SampleRate
+	longest  = 25 * voicecall.SampleRate
 	makeWait = 20 * time.Second
 	firstTry = 30 * time.Second
 	lastTry  = 10 * time.Minute
@@ -59,13 +59,13 @@ type Maker struct {
 	next  time.Time
 }
 
-func (m *Maker) path(name string) string {
-	sum := sha256.Sum256([]byte(version + "\n" + introline.Sentence(name)))
+func (m *Maker) path(sentence string) string {
+	sum := sha256.Sum256([]byte(version + "\n" + sentence))
 	return filepath.Join(m.Dir, prefix+hex.EncodeToString(sum[:8])+suffix)
 }
 
-func (m *Maker) Frames(name string) [][]byte {
-	pcm, err := os.ReadFile(m.path(name))
+func (m *Maker) Frames(name, style string) [][]byte {
+	pcm, err := os.ReadFile(m.path(introline.Sentence(name, style)))
 	if err != nil || len(pcm) < 2*shortest || len(pcm) > 2*longest {
 		slog.Warn("meeting: no spoken sentence with the name yet; the call goes on without it")
 		return nil
@@ -79,15 +79,16 @@ func (m *Maker) Frames(name string) [][]byte {
 	return out
 }
 
-func (m *Maker) Prepare(ctx context.Context, name string) {
-	path := m.path(name)
+func (m *Maker) Prepare(ctx context.Context, name, style string) {
+	sentence := introline.Sentence(name, style)
+	path := m.path(sentence)
 	if _, err := os.Stat(path); err == nil {
 		return
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.tried != name {
-		m.tried, m.wait, m.next = name, firstTry, time.Time{}
+	if m.tried != sentence {
+		m.tried, m.wait, m.next = sentence, firstTry, time.Time{}
 	}
 	if m.busy || time.Now().Before(m.next) {
 		return
@@ -102,7 +103,7 @@ func (m *Maker) Prepare(ctx context.Context, name string) {
 		}()
 		ctx, cancel := context.WithTimeout(ctx, makeWait)
 		defer cancel()
-		if err := m.create(ctx, name, path); err != nil && !errors.Is(err, ErrNoMac) {
+		if err := m.create(ctx, sentence, path); err != nil && !errors.Is(err, ErrNoMac) {
 			slog.Warn("meeting: the spoken sentence with the name could not be made", "error", err)
 		}
 	}()
@@ -110,8 +111,8 @@ func (m *Maker) Prepare(ctx context.Context, name string) {
 
 var ErrNoMac = errors.New("no Mac is connected")
 
-func (m *Maker) create(ctx context.Context, name, path string) error {
-	out, err := m.Say(ctx, Script, []byte(introline.Sentence(name)))
+func (m *Maker) create(ctx context.Context, sentence, path string) error {
+	out, err := m.Say(ctx, Script, []byte(sentence))
 	if err != nil {
 		return err
 	}

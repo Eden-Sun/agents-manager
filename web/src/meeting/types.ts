@@ -2,6 +2,7 @@ export type MeetingState = 'joining' | 'in_meeting' | 'leaving' | 'ended' | 'fai
 export type MeetingSpeakMode = 'off' | 'called' | 'free'
 
 export const DEFAULT_MEETING_NAME = '弱雞'
+export const DEFAULT_MEETING_STYLE = '請用柔和的女聲，用台灣的說法'
 
 export interface MeetingError {
   code: string

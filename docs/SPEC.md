@@ -5284,7 +5284,10 @@ The name comes from config `[meeting] name` (default 弱雞, at most 20 characte
 name = "弱雞"
 name_sounds = ["ruo/luo/nuo/rou ji/jin"]
 project = ""
+style = "請用柔和的女聲，用台灣的說法"
 ```
+
+**Voice and wording style** (user, 2026-12-28). `[meeting] style` (default `請用柔和的女聲，用台灣的說法`, at most 60 characters, no line breaks or quotes; empty disables the wish; existing configs without the key get the default) is appended as a second sentence after the spoken name introduction (`在這場會議裡，你的名字是<name>。<style>。`) at meeting call start and after every redial. The cached PCM file (`internal/meeting/intro`) is keyed by the full sentence (name + style) and regenerated whenever either changes. `introline.Is` recognises AG Man's own intro both as a whole and when split into name and style parts within the intro window, so neither is treated as user speech while similar user speech later stays the user's. Applies only to meetings, not phone calls.
 
 **One project only** (user, 2026-12-27). `[meeting] project` holds the ID of the one project whose lead can join a meeting. Empty is the default and hides the feature everywhere; an unknown or deleted project counts as empty. The lead (`internal/meeting/lead.go`) is the manager of an expert project. In a normal project it is the first starred bot (`is_primary`) in the order of the starred row (`primary_position`, never sorted ones last, then the oldest); without a starred bot there is no lead. Children are never the lead. The web applies the same rule to its live bot list (`web/src/meeting/entry.ts`); both sides are tested with `internal/meeting/testdata/lead.json`. The daemon reads the setting and the lead again for every join and refuses other bots with `meeting_other_bot`, so a change needs no restart. The upcoming list and approval checks use the same lead. A running meeting, its gates and leaving do not depend on the setting. Only the user can read or change it over the API. After a change the event `project_changed` with `reason: "meeting"` makes open pages read it again. The entry only calls `openMeetingSetup(bot)`; what the sheet asks for is up to `MeetingJoinSheet`.
 

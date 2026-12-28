@@ -130,7 +130,7 @@ func getMeetingSettings(ctx context.Context, q request) (any, error) {
 	} else if !live {
 		project = ""
 	}
-	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project}}, nil
+	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project, "style": cfg.Meeting.Style}}, nil
 }
 
 func liveProject(ctx context.Context, rt *Runtime, id string) (bool, error) {
@@ -157,21 +157,29 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 		Meeting *struct {
 			Name    *string `json:"name"`
 			Project *string `json:"project"`
+			Style   *string `json:"style"`
 		} `json:"meeting"`
 	}
 	if err := axumjson.Body(q.Request, &input); err != nil {
 		return nil, err
 	}
-	var name, project *string
+	var name, project, style *string
 	if input.Meeting != nil {
-		name, project = input.Meeting.Name, input.Meeting.Project
+		name, project, style = input.Meeting.Name, input.Meeting.Project, input.Meeting.Style
 	}
 	if name != nil {
 		plain := strings.TrimSpace(*name)
 		name = &plain
 	}
-	if (name == nil && project == nil) || (name != nil && !config.ValidMeetingName(*name)) {
+	if style != nil {
+		plain := strings.TrimSpace(*style)
+		style = &plain
+	}
+	if (name == nil && project == nil && style == nil) || (name != nil && !config.ValidMeetingName(*name)) {
 		return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
+	}
+	if style != nil && !config.ValidMeetingStyle(*style) {
+		return nil, badValue(map[string]any{"error": "bad_meeting_style", "message": "聲音與說法最多 60 個字，不能有換行或引號"})
 	}
 	if project != nil {
 		id := strings.TrimSpace(*project)
@@ -184,10 +192,13 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 	}
 	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
 		if name != nil && cfg.Meeting.Name != *name {
-			cfg.Meeting = config.MeetingCfg{Name: *name, Project: cfg.Meeting.Project}
+			cfg.Meeting = config.MeetingCfg{Name: *name, Project: cfg.Meeting.Project, Style: cfg.Meeting.Style}
 		}
 		if project != nil {
 			cfg.Meeting.Project = *project
+		}
+		if style != nil {
+			cfg.Meeting.Style = *style
 		}
 		return nil
 	}); err != nil {

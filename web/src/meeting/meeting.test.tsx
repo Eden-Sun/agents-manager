@@ -799,10 +799,10 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
   await unmountAll()
   const savedChanges: MeetingSettingsChange[] = []
   setMeetingSettingsApiForTest({
-    get: async () => ({ name: '弱雞', project: '' }),
+    get: async () => ({ name: '弱雞', project: '', style: '請用柔和的女聲，用台灣的說法' }),
     save: async (change) => {
       savedChanges.push(change)
-      return { ok: true, settings: { name: '弱雞', project: '', ...change } }
+      return { ok: true, settings: { name: '弱雞', project: '', style: '請用柔和的女聲，用台灣的說法', ...change } }
     },
   })
   await mount(<MeetingSettings />)
@@ -1042,10 +1042,10 @@ test('settings offer the projects whose lead can take a call, and saving takes e
   const saved: MeetingSettingsChange[] = []
   let refuse = false
   setMeetingSettingsApiForTest({
-    get: async () => ({ name: '弱雞', project: '' }),
+    get: async () => ({ name: '弱雞', project: '', style: '請用柔和的女聲，用台灣的說法' }),
     save: async (change) => {
       saved.push(change)
-      return refuse ? { ok: false, message: '找不到這個專案' } : { ok: true, settings: { name: '弱雞', project: '', ...change } }
+      return refuse ? { ok: false, message: '找不到這個專案' } : { ok: true, settings: { name: '弱雞', project: '', style: '請用柔和的女聲，用台灣的說法', ...change } }
     },
   })
   await mount(<><MeetingSettings /><MeetingButton botId="b1" /></>)
@@ -1076,20 +1076,60 @@ test('settings offer the projects whose lead can take a call, and saving takes e
 })
 
 test('the entry follows the server, keeps the last answer when it cannot be read, and an older answer never wins', async () => {
-  let answer: () => Promise<{ name: string; project: string } | null> = async () => ({ name: 'x', project: 'p1' })
+  let answer: () => Promise<{ name: string; project: string; style: string } | null> = async () => ({ name: 'x', project: 'p1', style: '' })
   setMeetingSettingsApiForTest({ get: () => answer(), save: async () => ({ ok: false, message: '' }) })
   await syncMeetingEntry()
   assert.equal(useMeetingEntry.getState().project, 'p1')
   answer = async () => { throw new Error('offline') }
   await syncMeetingEntry()
   assert.equal(useMeetingEntry.getState().project, 'p1')
-  let late!: (v: { name: string; project: string }) => void
+  let late!: (v: { name: string; project: string; style: string }) => void
   answer = () => new Promise((r) => { late = r })
   const pending = syncMeetingEntry()
   setMeetingEntry('p2')
-  late({ name: 'x', project: 'p1' })
+  late({ name: 'x', project: 'p1', style: '' })
   await pending
   assert.equal(useMeetingEntry.getState().project, 'p2')
+})
+
+test('meeting style field sits below the name, saves changes including empty, and rejects quotes', async () => {
+  const saved: MeetingSettingsChange[] = []
+  let current = { name: '弱雞', project: '', style: '請用柔和的女聲，用台灣的說法' }
+  setMeetingSettingsApiForTest({
+    get: async () => ({ ...current }),
+    save: async (change) => {
+      saved.push(change)
+      current = { ...current, ...change }
+      return { ok: true, settings: { ...current } }
+    },
+  })
+  await mount(<MeetingSettings />)
+  await settle()
+  const nameInput = document.querySelector<HTMLInputElement>('[data-testid="meeting-name-input"]')!
+  const styleInput = document.querySelector<HTMLInputElement>('[data-testid="meeting-style-input"]')!
+  const save = document.querySelector<HTMLButtonElement>('[data-testid="meeting-name-save"]')!
+  assert.ok(nameInput.compareDocumentPosition(styleInput) & Node.DOCUMENT_POSITION_FOLLOWING)
+  assert.ok(document.body.textContent?.includes('聲音與說法'))
+  assert.ok(document.body.textContent?.includes('進會議時會先跟它說這句話；留空就用原本的聲音'))
+  assert.equal(styleInput.value, '請用柔和的女聲，用台灣的說法')
+  const setStyle = async (v: string) => {
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      setter.call(styleInput, v)
+      styleInput.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  await setStyle('bad "quote"')
+  assert.equal(save.disabled, true)
+  await setStyle('輕聲細語')
+  assert.equal(save.disabled, false)
+  await click(save)
+  await settle()
+  assert.deepEqual(saved, [{ style: '輕聲細語' }])
+  await setStyle('')
+  await click(save)
+  await settle()
+  assert.deepEqual(saved, [{ style: '輕聲細語' }, { style: '' }])
 })
 
 test('every error code and end reason in Go meeting sources has its own message and never mentions daemon or herdr', () => {

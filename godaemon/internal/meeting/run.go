@@ -47,7 +47,7 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 			if r.upcoming != "" && !s.waitTurn(r) {
 				return
 			}
-			got, err := s.cfg.Phone.Dial(r.ctx, slot, r.view.BotID, r.view.Name)
+			got, err := s.cfg.Phone.Dial(r.ctx, slot, r.view.BotID, r.view.Name, r.style)
 			if err != nil || got == nil {
 				s.fail(r, err)
 				return

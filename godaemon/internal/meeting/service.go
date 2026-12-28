@@ -66,6 +66,7 @@ type Config struct {
 	Working  func(context.Context, string) bool
 	Notify   func(string, string)
 	Name     func() (name string, sounds []string)
+	Style    func() string
 	Phone    Phone
 	Joiner   Joiner
 	Calls    *voicecall.Service
@@ -89,6 +90,7 @@ type Service struct {
 
 type session struct {
 	upcoming string
+	style    string
 	view     Meeting
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -156,8 +158,12 @@ func (s *Service) begin(bot string) *session {
 	if name == "" {
 		name = defaultName
 	}
+	style := ""
+	if s.cfg.Style != nil {
+		style = s.cfg.Style()
+	}
 	names := newNameMatcher(name, sounds)
-	r := &session{view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	s.current = r
 	return r
 }

@@ -110,7 +110,7 @@ func (r *Recorder) Ended(callID string, at time.Time) {
 	close(s.ended)
 }
 
-func (r *Recorder) Introduced(callID, name string, from, to time.Time) {
+func (r *Recorder) Introduced(callID, name, style string, from, to time.Time) {
 	r.mu.Lock()
 	s := r.calls[callID]
 	r.mu.Unlock()
@@ -119,7 +119,7 @@ func (r *Recorder) Introduced(callID, name string, from, to time.Time) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.intros = append(s.intros, span{name, from, to})
+	s.intros = append(s.intros, span{name, style, from, to})
 	s.unsaved = s.rec.markIntros(s.intros) || s.unsaved
 }
 

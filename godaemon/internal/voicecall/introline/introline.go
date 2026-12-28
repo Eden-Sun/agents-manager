@@ -16,13 +16,31 @@ const (
 )
 
 var (
-	script    = strings.NewReplacer("這", "这", "場", "场", "會", "会", "議", "议", "裡", "里", "裏", "里", "雞", "鸡", "麼", "么", "誰", "谁", "嗎", "吗")
+	script = strings.NewReplacer(
+		"這", "这", "場", "场", "會", "会", "議", "议", "裡", "里", "裏", "里", "雞", "鸡", "麼", "么", "誰", "谁", "嗎", "吗",
+		"請", "请", "聲", "声", "臺", "台", "灣", "湾", "說", "说", "話", "话", "語", "语", "氣", "气", "講", "讲",
+		"溫", "温", "輕", "轻", "軟", "软", "調", "调", "線", "线", "點", "点", "簡", "简", "體", "体", "風", "风",
+		"國", "国", "華", "华", "別", "别", "讓", "让", "給", "给", "樣", "样", "個", "个", "們", "们", "時", "时",
+		"間", "间", "來", "来", "沒", "没", "對", "对", "與", "与", "為", "为", "從", "从", "還", "还", "過", "过", "進", "进",
+	)
 	questions = []string{"什么", "谁", "吗"}
 )
 
-func Sentence(name string) string {
-	name = strings.NewReplacer("[[", "", "]]", "").Replace(name)
-	return opening + naming + strings.Join(strings.Fields(name), " ") + "。"
+func clean(s string) string {
+	s = strings.NewReplacer("[[", "", "]]", "").Replace(s)
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func Sentence(name, style string) string {
+	base := opening + naming + clean(name) + "。"
+	style = clean(style)
+	if style == "" {
+		return base
+	}
+	if !strings.HasSuffix(style, "。") && !strings.HasSuffix(style, ".") && !strings.HasSuffix(style, "！") && !strings.HasSuffix(style, "!") {
+		style += "。"
+	}
+	return base + style
 }
 
 func plain(s string) []rune {
@@ -34,17 +52,43 @@ func plain(s string) []rune {
 	}, script.Replace(s)))
 }
 
-func Is(name, text string) bool {
-	got, called := plain(text), plain(name)
+func Is(name, style, text string) bool {
+	got, called, wantStyle := plain(text), plain(name), plain(style)
 	for _, asks := range questions {
-		if strings.Contains(string(got), asks) && !strings.Contains(string(called), asks) {
+		if strings.Contains(string(got), asks) && !strings.Contains(string(called), asks) && !strings.Contains(string(wantStyle), asks) {
 			return false
 		}
 	}
-	before, after, found := strings.Cut(string(got), naming)
-	lead, heard := []rune(before), len([]rune(after))
-	same := common(plain(opening), lead)
-	return found && same >= leastOpening && len(lead)-same <= stray && heard > 0 && heard <= len(called)+stray
+	if before, after, found := strings.Cut(string(got), naming); found {
+		lead, tail := []rune(before), []rune(after)
+		same := common(plain(opening), lead)
+		if same >= leastOpening && len(lead)-same <= stray && len(tail) > 0 {
+			if len(tail) <= len(called)+stray {
+				return true
+			}
+			if len(wantStyle) > 0 {
+				limit := min(len(tail)-1, len(called)+stray)
+				for k := 1; k <= limit; k++ {
+					if isStylePart(tail[k:], wantStyle) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return isStylePart(got, wantStyle)
+}
+
+func isStylePart(got, want []rune) bool {
+	if len(want) == 0 || len(got) == 0 {
+		return false
+	}
+	same := common(want, got)
+	tol := len(want) / 4
+	if len(want) >= 4 && tol < 1 {
+		tol = 1
+	}
+	return len(want)-same <= tol && len(got)-same <= tol
 }
 
 func common(a, b []rune) int {

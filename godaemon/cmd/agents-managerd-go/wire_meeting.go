@@ -76,7 +76,7 @@ func (m *meetings) open(ctx context.Context) {
 
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
-		Name: m.name, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
+		Name: m.name, Style: m.style, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
 		Entry: m.entry, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
@@ -93,7 +93,7 @@ func (m *meetings) prepareName(ctx context.Context) {
 		return
 	}
 	name, _ := m.name()
-	m.say.Prepare(ctx, name)
+	m.say.Prepare(ctx, name, m.style())
 }
 
 func (m *meetings) speak(ctx context.Context, script string, text []byte) (string, error) {
@@ -121,6 +121,14 @@ func (m *meetings) name() (string, []string) {
 		return config.MeetingNameDefault, nil
 	}
 	return cfg.Meeting.Name, cfg.Meeting.NameSounds
+}
+
+func (m *meetings) style() string {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return config.MeetingStyleDefault
+	}
+	return cfg.Meeting.Style
 }
 
 func (m *meetings) entry(ctx context.Context, bot string) bool {

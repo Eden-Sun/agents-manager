@@ -1,11 +1,12 @@
 import { useStore } from '../store/store'
 import { MOCK_MODE, rawTransport } from '../api'
 import { ApiError } from '../api/types'
-import { DEFAULT_MEETING_NAME } from './types'
+import { DEFAULT_MEETING_NAME, DEFAULT_MEETING_STYLE } from './types'
 
 export interface MeetingSettingsValue {
   name: string
   project: string
+  style: string
 }
 
 export type MeetingSettingsChange = Partial<MeetingSettingsValue>
@@ -19,18 +20,19 @@ function parseSettings(raw: unknown): MeetingSettingsValue {
   const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
   const inner = rec?.meeting && typeof rec.meeting === 'object' ? (rec.meeting as Record<string, unknown>) : rec
   const name = typeof inner?.name === 'string' && inner.name.trim() ? inner.name.trim() : DEFAULT_MEETING_NAME
-  return { name, project: typeof inner?.project === 'string' ? inner.project : '' }
+  const style = typeof inner?.style === 'string' ? inner.style.trim() : DEFAULT_MEETING_STYLE
+  return { name, project: typeof inner?.project === 'string' ? inner.project : '', style }
 }
 
 let mockSettings: MeetingSettingsValue | undefined
 
 const mockClient: MeetingSettingsApi = {
   async get() {
-    mockSettings ??= { name: DEFAULT_MEETING_NAME, project: useStore.getState().projects[0]?.id ?? '' }
+    mockSettings ??= { name: DEFAULT_MEETING_NAME, project: useStore.getState().projects[0]?.id ?? '', style: DEFAULT_MEETING_STYLE }
     return { ...mockSettings }
   },
   async save(change) {
-    mockSettings = { name: DEFAULT_MEETING_NAME, project: '', ...mockSettings, ...change }
+    mockSettings = { name: DEFAULT_MEETING_NAME, project: '', style: DEFAULT_MEETING_STYLE, ...mockSettings, ...change }
     return { ok: true, settings: { ...mockSettings } }
   },
 }
@@ -71,5 +73,5 @@ export function setMeetingSettingsApiForTest(client: MeetingSettingsApi | null):
 }
 
 export function resetMockMeetingSettingsForTest(): void {
-  mockSettings = { name: DEFAULT_MEETING_NAME, project: '' }
+  mockSettings = { name: DEFAULT_MEETING_NAME, project: '', style: DEFAULT_MEETING_STYLE }
 }
