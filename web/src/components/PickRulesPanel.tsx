@@ -36,15 +36,15 @@ export function PickRulesPanel() {
   }
 
   const rules = () => {
-    if (view === undefined) return <p className="hint">{t('讀取中…')}</p>
+    if (view === undefined) return error ? null : <p className="hint">{t('讀取中…')}</p>
     if (view === null) return <p className="hint">{t('伺服器還沒有這個功能（需要更新）。')}</p>
     const cards = ruleCards(view.accounts, view.rules)
     return (
       <>
         {!view.compiler.enabled && <p className="pick-warn">{t('文字轉欄位目前沒有開（Claude API 的「挑人規則轉換」用途）。文字仍會儲存，欄位可以直接改。')}</p>}
-        {cards.length === 0 && <p className="hint">{t('還沒有可設定的帳號。專案裡有執行者之後會列在這裡。')}</p>}
+        {cards.length === 0 && <p className="hint">{t('還沒有可設定的帳號。專案裡有成員之後會列在這裡。')}</p>}
         <div className="pick-cards">
-          {cards.map((card) => <PickRuleCard key={targetId(card.target)} card={card} onSaved={load} />)}
+          {cards.map((card) => <PickRuleCard key={targetId(card.target)} card={card} canConvert={view.compiler.enabled} onSaved={load} />)}
         </div>
         <button type="button" className="btn" data-testid="pick-preview" onClick={() => void order()}>{t('看看目前會怎麼排')}</button>
         {preview && (
@@ -59,7 +59,7 @@ export function PickRulesPanel() {
 
   return (
     <div className="pick-panel">
-      <p className="hint">{t('試跑中：實際派給誰不受影響，只記下規則會挑誰。規則不判斷任務難易。')}</p>
+      <p className="pick-trial">{t('試跑中：實際派給誰不受影響，只記下規則會挑誰。規則不判斷任務難易。')}</p>
       {error && <p className="pick-error" role="alert">{error} <button type="button" className="btn btn-sm" onClick={() => void load()}>{t('重試')}</button></p>}
       <EnvSubTabs
         ariaLabel={t('挑人規則')}

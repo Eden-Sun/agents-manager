@@ -75,3 +75,33 @@ test('清單型的紀錄不寫成實際派工', async () => {
   assert.match(listed.textContent ?? '', /今天清單第一位：opu-clau-1/)
   assert.match(sent.textContent ?? '', /實際：son-clau-1/)
 })
+
+test('轉換沒開時儲存不跳紅字；重置前模型可以直接取消', async () => {
+  const root = await mount(<PickRulesPanel />)
+  await settle()
+  await click(button(card(root, 'claude:cc1'), '重置前只用 opus ✕'))
+  assert.equal(button(card(root, 'claude:cc1'), '重置前只用 opus ✕'), undefined)
+  assert.equal(root.querySelector('[role="alert"]'), null)
+})
+
+test('紀錄標題用白話，不露內部代碼', async () => {
+  const root = await mount(<PickRulesPanel />)
+  await settle()
+  await click(button(root, '試跑紀錄'))
+  const text = root.querySelector('.pick-shadow')?.textContent ?? ''
+  assert.match(text, /管理者查人選/)
+  assert.match(text, /自動派工/)
+  assert.doesNotMatch(text, /for:x|bot:auto/)
+})
+
+test('讀取失敗時只顯示錯誤，不同時顯示讀取中', async () => {
+  installMockTransport({ mock: false, request: async () => { throw new Error('boom') } } as unknown as Parameters<typeof installMockTransport>[0])
+  try {
+    const root = await mount(<PickRulesPanel />)
+    await settle()
+    assert.match(root.querySelector('[role="alert"]')?.textContent ?? '', /boom/)
+    assert.doesNotMatch(root.textContent ?? '', /讀取中/)
+  } finally {
+    installMockTransport({ mock: true } as Parameters<typeof installMockTransport>[0])
+  }
+})

@@ -49,7 +49,7 @@ export function PickShadow() {
         <article className="pick-card" key={row.id} data-testid="pick-row">
           <header>
             <h3>{new Date(row.at).toLocaleString()}</h3>
-            <span className="pick-pool">{row.target}</span>
+            <span className="pick-pool">{row.target.startsWith('for:') ? t('管理者查人選') : t('自動派工')}</span>
             <span className={`pick-badge${row.actual_bot_id && row.actual_bot_id === row.rule_bot_id ? '' : ' warn'}`}>
               {!row.actual_bot_id && !row.rule_bot_id ? t('沒有人可派') : row.actual_bot_id === row.rule_bot_id ? t('相同') : t('不同')}
             </span>

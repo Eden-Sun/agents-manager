@@ -5,7 +5,7 @@ import { USE_LABELS, compileErrorText, missingModels, poolText, type RuleCardDat
 
 const toNumber = (v: string, max: number) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)))
 
-export function PickRuleCard({ card, onSaved }: { card: RuleCardData; onSaved: () => Promise<void> }) {
+export function PickRuleCard({ card, canConvert, onSaved }: { card: RuleCardData; canConvert: boolean; onSaved: () => Promise<void> }) {
   const t = useT()
   const { target, account, rule } = card
   const fields: RuleFields = rule?.fields ?? {}
@@ -31,10 +31,12 @@ export function PickRuleCard({ card, onSaved }: { card: RuleCardData; onSaved: (
   const put = (patch: { text?: string; fields?: RuleFields; reset_edits?: boolean }) =>
     run(async () => {
       const { compile } = await saveRule({ ...target, ...patch })
-      return compile.error ? t('沒有轉換成功：{reason}。原本的欄位保留不變。', { reason: compileErrorText(compile.error) }) : null
+      return compile.error && compile.error !== 'disabled' ? t('沒有轉換成功：{reason}。原本的欄位保留不變。', { reason: compileErrorText(compile.error) }) : null
     })
   const setField = (patch: Partial<RuleFields>) => void put({ fields: { ...fields, ...patch } })
   const near = fields.near_reset
+  const unchanged = text.trim() === saved
+  const retry = !!rule && !rule.compiled && unchanged && canConvert
   const models = account?.models ?? []
   const preferOptions = [...new Set([...models, ...(fields.prefer_model ? [fields.prefer_model] : [])])]
   const denyOptions = [...new Set([...models, ...(fields.deny_models ?? [])])]
@@ -67,8 +69,8 @@ export function PickRuleCard({ card, onSaved }: { card: RuleCardData; onSaved: (
             {t('清除規則')}
           </button>
         )}
-        <button type="button" className="btn btn-sm primary" disabled={busy || (text.trim() === saved && (rule?.compiled ?? true))} onClick={() => void put({ text })}>
-          {busy ? t('儲存中…') : t('儲存')}
+        <button type="button" className="btn btn-sm primary" disabled={busy || (unchanged && !retry)} onClick={() => void put({ text })}>
+          {busy ? t('儲存中…') : retry ? t('重試轉換') : t('儲存')}
         </button>
       </div>
       {error && <p className="pick-error" role="alert">{error}</p>}
@@ -118,7 +120,11 @@ export function PickRuleCard({ card, onSaved }: { card: RuleCardData; onSaved: (
             </select>
           </label>
         )}
-        {near?.model && <span className="pick-badge">{t('重置前只用 {model}', { model: near.model })}</span>}
+        {near?.model && (
+          <button type="button" className="pick-chip" aria-label={t('取消「重置前只用 {model}」', { model: near.model })} onClick={() => setField({ near_reset: { ...near, model: undefined } })}>
+            {t('重置前只用 {model}', { model: near.model })} ✕
+          </button>
+        )}
         {denyOptions.length > 0 && (
           <div className="pick-row" role="group" aria-label={t('不使用的模型')}>
             <span className="pick-label">{t('不使用的模型')}</span>

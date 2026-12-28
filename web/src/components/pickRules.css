@@ -143,3 +143,44 @@
 .pick-panel textarea {
   padding: 6px 8px;
 }
+.pick-panel .pick-card header > *, .pick-panel .pick-choice > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.pick-panel .pick-card, .pick-panel .pick-preview section, .pick-panel .pick-candidates {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pick-panel .pick-preview {
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+}
+.pick-panel label.pick-chip {
+  padding-right: 4px;
+  border-radius: 8px;
+}
+.pick-panel .pick-trial {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  font-size: 12px;
+}
+.pick-panel summary {
+  cursor: pointer;
+}
+@media (width <= 640px), (pointer: coarse) {
+  .pick-panel .pick-chip, .pick-panel .btn, .pick-panel .env-subtabs.subtabs button {
+    min-height: 44px;
+    height: auto;
+  }
+  .pick-panel .pick-chip input, .pick-panel .pick-chip select {
+    min-height: 44px;
+  }
+  .pick-panel summary {
+    min-height: 44px;
+    line-height: 44px;
+  }
+}
