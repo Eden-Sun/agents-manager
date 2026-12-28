@@ -320,3 +320,4 @@ PUT /api/settings/turbo access=user child=refused group=cclass bot=user_only
 PUT /api/supervisor/handoff access=user+bot child=refused group=supervisor agm_gated
 PUT /api/supervisor/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
 PUT /api/supervisor/responder/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
+GET /api/quota/history access=user+bot child=to_rust group=misc-reads bot=any_bot
