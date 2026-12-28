@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -44,13 +45,28 @@ func (f *steerFakes) InsertSupplement(ctx context.Context, botID string, turn db
 type steerAttach struct {
 	*orchFakes
 	bound map[string]string
+	store *db.CoreStore
 }
 
-func (a steerAttach) Bind(_ context.Context, msgID string, files []Attachment) error {
+func (a steerAttach) Bind(ctx context.Context, msgID string, files []Attachment) error {
 	for _, f := range files {
 		a.bound[f.ID] = msgID
 	}
-	return nil
+	if len(files) == 0 {
+		return nil
+	}
+	items := make([]map[string]any, len(files))
+	for i, f := range files {
+		items[i] = map[string]any{"id": f.ID, "name": f.Name, "mime": f.Mime, "size": f.Size, "path": f.Path}
+	}
+	payload, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	return a.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "UPDATE messages SET attachments_json = ? WHERE id = ?", string(payload), msgID)
+		return err
+	})
 }
 
 type steerEnv struct {
@@ -64,7 +80,7 @@ func newSteerEnv(t *testing.T, kind string, seed ...string) *steerEnv {
 	t.Helper()
 	e := newOrchEnv(t, kind, seed...)
 	sf := &steerFakes{store: e.store, result: delivery.Delivered{Kind: delivery.Submitted}}
-	at := steerAttach{orchFakes: e.f, bound: map[string]string{}}
+	at := steerAttach{orchFakes: e.f, bound: map[string]string{}, store: e.store}
 	s, err := NewSteerer(SteerDeps{Store: e.store, Delivery: e.f, ClaudeSteer: sf, Draft: e.f, Supplements: sf, Attach: at, Prompts: e.o.d.Prompts})
 	if err != nil {
 		t.Fatal(err)
@@ -170,6 +186,19 @@ func TestAClaudeSteerTypesTheAttachmentPathAndKeepsItsAttachmentAndRelay(t *test
 	eq(t, strings.Contains(e.sf.typed[0], "/tmp/img.png"), true, e.sf.typed)
 	eq(t, e.at.bound["img"], out.MessageID)
 	eq(t, scalarString(t, e.store, "SELECT relay_from || '|' || sent_via FROM messages WHERE id=?", out.MessageID), "peer-bot|supplement")
+	found := false
+	for _, ev := range e.orchEnv.sf.events {
+		if ev.kind != "message_added" {
+			continue
+		}
+		m, ok := ev.payload["message"].(*db.Message)
+		if !ok || m.ID != out.MessageID {
+			continue
+		}
+		found = true
+		eq(t, m.AttachmentsJSON != nil && strings.Contains(*m.AttachmentsJSON, `"img"`), true, "emitted supplement carries its attachment")
+	}
+	eq(t, found, true, "supplement frame emitted")
 }
 
 func TestAClaudeSteerWhoseBoxEmptiedWithoutProofIsUnverified(t *testing.T) {

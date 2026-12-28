@@ -312,6 +312,7 @@ func (s *Steerer) finish(ctx context.Context, bot db.Bot, k steerKey, st steered
 	if err := s.d.Attach.Bind(ctx, *st.messageID, files); err != nil {
 		return ports.PromptOut{}, steerUncommitted(st.turnID, err, steerUnboundMsg)
 	}
+	s.d.Prompts.PublishPromptMessage(ctx, bot.ID, *st.messageID)
 	label := steeredLabel
 	return ports.PromptOut{TurnID: st.turnID, MessageID: *st.messageID, Delivery: st.delivery, SendNow: &label}, nil
 }
