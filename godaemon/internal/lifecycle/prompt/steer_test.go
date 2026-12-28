@@ -223,19 +223,41 @@ func TestSteerBindFailurePublishesRowThenRepairPublishesAttachmentsOnce(t *testi
 	eq(t, frames[0].AttachmentsJSON == nil || !strings.Contains(*frames[0].AttachmentsJSON, `"img"`), true, "first frame has no attachment yet")
 
 	e.at.fail = false
-	out, err := e.sendNow("看這張圖", "cl-steer-bindfail", []string{"img"}, &peer)
+	out, err := e.sendNow("看這張圖", "cl-steer-bindfail", []string{"other"}, &peer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	eq(t, out.MessageID, msgID)
 	frames = supplementFrames(e, msgID)
 	eq(t, len(frames), 2, "repair publishes the attachments")
-	eq(t, frames[1].AttachmentsJSON != nil && strings.Contains(*frames[1].AttachmentsJSON, `"img"`), true, "repair frame carries its attachment")
+	eq(t, frames[1].AttachmentsJSON != nil && strings.Contains(*frames[1].AttachmentsJSON, `"img"`), true, "repair binds the original attachment, not the retry's")
+	eq(t, strings.Contains(*frames[1].AttachmentsJSON, `"other"`), false, "retry ids do not replace the originals")
 
 	if _, err := e.sendNow("看這張圖", "cl-steer-bindfail", []string{"img"}, &peer); err != nil {
 		t.Fatal(err)
 	}
 	eq(t, len(supplementFrames(e, msgID)), 2, "completed replay emits no further frame")
+}
+
+func TestSteerCompletedReplayDoesNotRebindOrRepublish(t *testing.T) {
+	t.Parallel()
+	e := newClaudeSteer(t)
+	out, err := e.sendNow("看這張圖", "cl-steer-done", []string{"img"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, len(supplementFrames(e, out.MessageID)), 1)
+
+	again, err := e.sendNow("看這張圖", "cl-steer-done", []string{"other"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, again.MessageID, out.MessageID)
+	eq(t, len(supplementFrames(e, out.MessageID)), 1, "completed replay publishes nothing")
+	eq(t, e.at.bound["other"], "", "completed replay binds nothing")
+	stored := scalarString(t, e.store, "SELECT attachments_json FROM messages WHERE id=?", out.MessageID)
+	eq(t, strings.Contains(stored, `"img"`), true, "original attachment stays")
+	eq(t, strings.Contains(stored, `"other"`), false, "retry attachment does not replace it")
 }
 
 func TestAClaudeSteerWhoseBoxEmptiedWithoutProofIsUnverified(t *testing.T) {
