@@ -117,9 +117,43 @@ func withAgyImages(body map[string]any, extra []map[string]any) (map[string]any,
 	for _, e := range extra {
 		files = append(files, e)
 	}
-	sort.SliceStable(files, func(i, j int) bool { return modifiedOf(files[i]) > modifiedOf(files[j]) })
+	sort.SliceStable(files, func(i, j int) bool {
+		a, b := files[i], files[j]
+		return outbox.ListOrderLess(int64(landedOf(a)), int64(modifiedOf(a)), int64(landedOf(b)), int64(modifiedOf(b)), nameOf(a), nameOf(b))
+	})
 	v["files"] = files
 	return v, nil
+}
+
+func uintField(m map[string]any, key string) (uint64, bool) {
+	switch n := m[key].(type) {
+	case json.Number:
+		u, err := strconv.ParseUint(n.String(), 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		return u, true
+	case uint64:
+		return n, true
+	case int64:
+		if n < 0 {
+			return 0, false
+		}
+		return uint64(n), true
+	}
+	return 0, false
+}
+
+func landedOf(entry any) uint64 {
+	m, ok := entry.(map[string]any)
+	if !ok {
+		return 0
+	}
+	if u, ok := uintField(m, "landed"); ok {
+		return u
+	}
+	u, _ := uintField(m, "modified")
+	return u
 }
 
 func modifiedOf(entry any) uint64 {
@@ -127,17 +161,17 @@ func modifiedOf(entry any) uint64 {
 	if !ok {
 		return 0
 	}
-	switch n := m["modified"].(type) {
-	case json.Number:
-		u, err := strconv.ParseUint(n.String(), 10, 64)
-		if err != nil {
-			return 0
-		}
-		return u
-	case uint64:
-		return n
+	u, _ := uintField(m, "modified")
+	return u
+}
+
+func nameOf(entry any) string {
+	m, ok := entry.(map[string]any)
+	if !ok {
+		return ""
 	}
-	return 0
+	s, _ := m["name"].(string)
+	return s
 }
 
 func fileLive(w http.ResponseWriter, r *http.Request, d deps.Deps, env outboxremote.Env, id string) {

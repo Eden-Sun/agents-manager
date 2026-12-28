@@ -15,7 +15,10 @@ const (
 	ColdKeep       = 14 * 24 * time.Hour
 	coldLatest     = 20
 	coldMinSamples = 3
+	claudeMinCold  = 8
 	coldPoolPrefix = "cold:"
+	sevenDayCold   = "7d"
+	coldWindowMark = "@"
 )
 
 type ColdSample struct {
@@ -26,14 +29,16 @@ type ColdSample struct {
 	Cached   int64
 	Pct      float64
 	ResetsAt time.Time
+	Window   string
 }
 
 type ColdRate struct {
 	PctPerToken float64
 	Cached      int64
+	Window      string
 }
 
-type coldKey struct{ key, model, plan string }
+type coldKey struct{ key, model, plan, window string }
 
 type coldRow struct {
 	key    string
@@ -47,6 +52,9 @@ type coldCache interface {
 
 func (s *Store) AddColdSample(key string, sample ColdSample) {
 	sample.At = sample.At.UTC().Truncate(time.Millisecond)
+	if sample.Plan == "" {
+		sample.Plan = s.planOf(key)
+	}
 	if !s.rememberCold(key, sample) {
 		return
 	}
@@ -62,10 +70,10 @@ func (s *Store) AddColdSample(key string, sample ColdSample) {
 }
 
 func (s *Store) rememberCold(key string, sample ColdSample) bool {
-	if sample.Model == "" || sample.Uncached <= 0 || sample.Pct <= 0 || clock().Sub(sample.At) > ColdKeep {
+	if sample.Model == "" || sample.Uncached <= 0 || sample.Pct < 0 || sample.Pct == 0 && !claudeKey(key) || clock().Sub(sample.At) > ColdKeep {
 		return false
 	}
-	id := coldKey{key, sample.Model, sample.Plan}
+	id := coldKey{key, sample.Model, sample.Plan, sample.Window}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := slices.Clone(s.cold[id])
@@ -81,16 +89,28 @@ func (s *Store) rememberCold(key string, sample ColdSample) bool {
 }
 
 func (s *Store) ColdRate(key, model string) (ColdRate, bool) {
+	window := ""
+	if s.NoFiveHour(key) {
+		window = sevenDayCold
+	}
 	s.mu.Lock()
-	samples, _ := s.coldSamplesLocked(key, model)
+	samples, _ := s.coldSamplesLocked(key, model, window)
 	s.mu.Unlock()
-	if len(samples) < coldMinSamples {
+	pooled := claudeKey(key)
+	need := coldMinSamples
+	if pooled {
+		need = claudeMinCold
+	}
+	if len(samples) < need {
 		return ColdRate{}, false
 	}
 	var rates []float64
 	var cached int64
+	var pctSum, tokenSum float64
 	for _, x := range samples {
 		rates = append(rates, x.Pct/float64(x.Uncached))
+		pctSum += x.Pct
+		tokenSum += float64(x.Uncached)
 		if x.Cached > 0 && x.Cached < x.Uncached {
 			cached = x.Cached
 		}
@@ -101,19 +121,31 @@ func (s *Store) ColdRate(key, model string) (ColdRate, bool) {
 	if len(rates)%2 == 0 {
 		median = (rates[mid-1] + rates[mid]) / 2
 	}
-	return ColdRate{PctPerToken: median, Cached: cached}, true
+	if pooled {
+		median = pctSum / tokenSum
+	}
+	return ColdRate{PctPerToken: median, Cached: cached, Window: window}, true
 }
 
 func (s *Store) NeedsColdSamples(key, model string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	samples, hasWindow := s.coldSamplesLocked(key, model)
+	samples, hasWindow := s.coldSamplesLocked(key, model, "")
 	return hasWindow && model != "" && len(samples) < coldMinSamples
 }
 
-func (s *Store) coldSamplesLocked(key, model string) ([]ColdSample, bool) {
+func (s *Store) planOf(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if q, ok := s.quotas[key]; ok && q.Plan != nil {
+		return *q.Plan
+	}
+	return ""
+}
+
+func (s *Store) coldSamplesLocked(key, model, window string) ([]ColdSample, bool) {
 	q, ok := s.quotas[key]
-	if !ok || q.FiveHour == nil {
+	if !ok || window == "" && q.FiveHour == nil || window == sevenDayCold && q.SevenDay == nil {
 		return nil, false
 	}
 	plan := ""
@@ -122,7 +154,7 @@ func (s *Store) coldSamplesLocked(key, model string) ([]ColdSample, bool) {
 	}
 	now := clock()
 	var out []ColdSample
-	for _, x := range s.cold[coldKey{key, model, plan}] {
+	for _, x := range s.cold[coldKey{key, model, plan, window}] {
 		if now.Sub(x.At) <= ColdKeep {
 			out = append(out, x)
 		}
@@ -150,7 +182,7 @@ func (c SQLCache) SaveColdSample(ctx context.Context, key string, s ColdSample) 
 		at := s.At.UTC().Format(sampleLayout)
 		_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO quota_samples
          (key, pool, plan, five_used, five_resets_at, week_used, week_resets_at, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			key, coldPoolPrefix+s.Model, s.Plan, s.Pct, s.ResetsAt.UTC().Format(sampleLayout), float64(s.Uncached), at, at)
+			key, coldPool(s), s.Plan, s.Pct, s.ResetsAt.UTC().Format(sampleLayout), float64(s.Uncached), at, at)
 		return err
 	})
 }
@@ -170,7 +202,7 @@ func (c SQLCache) ColdSamples(ctx context.Context, since time.Time) ([]coldRow, 
 		if err := rows.Scan(db.StrictDests(&r.key, &pool, &r.sample.Plan, &r.sample.Pct, &reset, &uncached, &at)...); err != nil {
 			return nil, err
 		}
-		r.sample.Model = strings.TrimPrefix(pool, coldPoolPrefix)
+		r.sample.Model, r.sample.Window, _ = strings.Cut(strings.TrimPrefix(pool, coldPoolPrefix), coldWindowMark)
 		r.sample.Uncached = int64(uncached)
 		if r.sample.ResetsAt, err = time.Parse(sampleLayout, reset); err != nil {
 			return nil, err
@@ -181,4 +213,16 @@ func (c SQLCache) ColdSamples(ctx context.Context, since time.Time) ([]coldRow, 
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func coldPool(s ColdSample) string {
+	if s.Window == "" {
+		return coldPoolPrefix + s.Model
+	}
+	return coldPoolPrefix + s.Model + coldWindowMark + s.Window
+}
+
+func claudeKey(key string) bool {
+	_, ok := ClaudeIdentityOfKey(key)
+	return ok
 }

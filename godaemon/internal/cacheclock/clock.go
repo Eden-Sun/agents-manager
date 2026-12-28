@@ -101,8 +101,8 @@ func Derive(kind string, agentStatus, statusSince *string, last *LastTurn, statu
 	return &s
 }
 
-func (c *Clock) ColdFiveHourPct(runID string) (float64, bool) {
-	return c.pc.ColdFiveHourPct(runID)
+func (c *Clock) ColdCost(runID string) (float64, string, bool) {
+	return c.pc.ColdCost(runID)
 }
 
 func (c *Clock) ResumedCall(runID string, native, resume *string) (*time.Time, bool) {

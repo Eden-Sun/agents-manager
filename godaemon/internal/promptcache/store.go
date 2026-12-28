@@ -43,12 +43,15 @@ type entry struct {
 	calls           callTracker
 	cold            []ColdCall
 	rate            *ColdRate
+	recache         int64
+	status          *statusCall
 }
 
 type Store struct {
 	clock    ports.Clock
 	mu       sync.Mutex
 	entries  map[string]*entry
+	pricer   Pricer
 	inflight map[string]struct{}
 }
 

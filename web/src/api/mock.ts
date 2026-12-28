@@ -2383,6 +2383,7 @@ export class MockTransport implements Transport {
         ...(this.outboxAdded.get(botId) ?? []).map((entry) => ({
           ...file(entry.name, 141, Math.max(0, now - entry.modified)),
           modified: entry.modified,
+          landed: entry.modified,
         })),
         file('sales-report.html', 1_024, 90),
         file('demo-clip.mp4', 3_522, 100),
@@ -3699,6 +3700,8 @@ export class MockTransport implements Transport {
         const resumed = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem('mock_resume_cache')
         run.resume_cache = resumed ? (JSON.parse(resumed) as Record<string, unknown>) : null
         run.status_line = 'tony… | OP5 | 26% | 5h 85% | 7d 27% | $18.67'
+        const cl = mockSessionOverride('mock_claude_cold')
+        run.prompt_cache = cl ? { source: 'statusline', warm: false, expires_at: Math.round(Date.now() / 1000) - 60, ttl_secs: 3600, recache_tokens_if_cold: cl.used, context_used_tokens: cl.used, context_size: cl.size, context_used_pct: null, cold_seven_day_pct: cl.pct ?? null, cold_usd: (cl.used / 1e6) * 16, warm_usd: (cl.used / 1e6) * 0.2 } : null
         if (this.bot(botId).name === 'am-claude') run.update_notice = 'Update installed · Restart to update'
         if (this.bot(botId).name === 'am-claude') run.prompt_suggestion = L('跑一次完整測試，確認都綠再收尾', 'Run the full test suite and wrap up once it is green')
         if (this.bot(botId).name === 'am-claude-2') {
