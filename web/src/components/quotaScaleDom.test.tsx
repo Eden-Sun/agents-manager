@@ -261,6 +261,34 @@ test('muse weekly window scales to 3d in strip and popup, and shows mu on phone 
   }
 })
 
+test('codex shows co on phone while keeping codex in title and aria-label', async () => {
+  const now = Date.now()
+  const at = (ms: number) => new Date(now + ms).toISOString()
+  const codexQuota = {
+    codex: {
+      ...base(),
+      five_hour: win(40, at(2 * HOUR)),
+      seven_day: win(50, at(2 * DAY)),
+    },
+  }
+  await mountQuotaMap(codexQuota)
+  const desktopCell = document.querySelector<HTMLElement>('.quota-hp.codex')!
+  assert.equal(desktopCell.querySelector('.quota-identity')?.textContent, 'codex')
+
+  const original = window.matchMedia
+  try {
+    await unmountAll()
+    window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+    await mountQuotaMap(codexQuota)
+    const phoneCell = document.querySelector<HTMLElement>('.quota-hp.codex')!
+    assert.equal(phoneCell.querySelector('.quota-identity')?.textContent, 'co')
+    assert.match(phoneCell.getAttribute('title') ?? '', /\bcodex\b/i)
+    assert.match(phoneCell.querySelector('.quota-bars-open')!.getAttribute('aria-label') ?? '', /\bcodex\b/i)
+  } finally {
+    window.matchMedia = original
+  }
+})
+
 test('5h under 60m shows minutes in accent colour on strip for all kinds and agy pools, keeps 5h in popup and used-up rows, and tracks live clock', async () => {
   const realNow = Date.now
   const realSetInterval = globalThis.setInterval
