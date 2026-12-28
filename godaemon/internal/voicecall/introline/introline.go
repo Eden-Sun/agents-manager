@@ -79,6 +79,15 @@ func Is(name, style, text string) bool {
 	return isStylePart(got, wantStyle)
 }
 
+func Glued(text string) bool {
+	before, _, found := strings.Cut(string(plain(text)), naming)
+	if !found {
+		return false
+	}
+	lead, open := []rune(before), plain(opening)
+	return len(lead) == 0 || common(open, lead[max(0, len(lead)-len(open)-stray):]) >= leastOpening
+}
+
 func isStylePart(got, want []rune) bool {
 	if len(want) == 0 || len(got) == 0 {
 		return false

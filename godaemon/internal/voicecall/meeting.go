@@ -27,6 +27,7 @@ type Said struct {
 	Who   string
 	Text  string
 	Intro bool
+	Echo  bool
 	At    time.Time
 }
 
