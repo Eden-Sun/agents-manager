@@ -237,36 +237,80 @@ export function VoiceCallOverlay() {
       {sheetOpen ? (
         <div className="vc-backdrop" role="dialog" aria-modal="true" aria-label={t('{name} 語音通話', { name: botName ?? '' })}>
           <div ref={sheetRef} className={`vc-sheet vc-phase-${phase}${attention ? ' has-attention' : ''}`}>
-            <div className="vc-head">
-              <div className="vc-head-title">
-                <span className="vc-bot-name">{botName ?? botId}</span>
+            {live ? (
+              <button
+                ref={minimizeBtnRef}
+                type="button"
+                className="vc-minimize-btn"
+                aria-label={t('縮小')}
+                title={t('縮小')}
+                onClick={minimizeVoiceCallSheet}
+              >
+                {MINIMIZE_ICON}
+              </button>
+            ) : null}
+
+            {said.length > 0 ? (
+              <div className="vc-head">
+                <div className="vc-head-title">
+                  <span className="vc-bot-name">{botName ?? botId}</span>
+                  <div className="vc-status-line" role="status" aria-live="polite">
+                    <span className="vc-state-text">{stateLabel}</span>
+                    {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
+                    {startedAt ? <span className="vc-clock">{elapsed}</span> : null}
+                  </div>
+                </div>
               </div>
-            </div>
+            ) : null}
 
             <div className={`vc-talk-zone${said.length > 0 ? ' has-talk' : ''}`}>
-              {phase === 'ended' ? (
-                <div className="vc-ended-box">
-                  <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t, platform)}</p>
-                  {fixCommands ? <pre className="vc-ended-detail vc-fix-commands">{fixCommands}</pre> : null}
-                  {stillRecording ? (
-                    <p className="vc-ended-reason" role="alert">{t('Mac 上的 Claude 還佔著麥克風。請點「前往 Bot 畫面」停止這顆 Bot（或在終端機按 ctrl+x 再按 h），停下後麥克風會自動換回原本的。')}</p>
-                  ) : null}
-                  {macInput === 'other' ? (
-                    <p className="vc-ended-reason" role="alert">{t('Mac 原本的麥克風已經不在，輸入裝置改成另一個麥克風了；要用別的請到 Mac 的「聲音」設定裡選。')}</p>
-                  ) : null}
-                  {macInput === 'none' ? (
-                    <p className="vc-ended-reason" role="alert">{t('Mac 原本的麥克風已不在，也找不到其他麥克風，目前暫時停在通話用音訊（BlackHole）；接上麥克風後會自動切回。')}</p>
-                  ) : null}
-                  {showEndedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
-                </div>
-              ) : null}
               {said.length > 0 ? (
-                <CallTalkLines key={callId} lines={said} />
+                <>
+                  {phase === 'ended' ? (
+                    <div className="vc-ended-box">
+                      <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t, platform)}</p>
+                      {fixCommands ? <pre className="vc-ended-detail vc-fix-commands">{fixCommands}</pre> : null}
+                      {stillRecording ? (
+                        <p className="vc-ended-reason" role="alert">{t('Mac 上的 Claude 還佔著麥克風。請點「前往 Bot 畫面」停止這顆 Bot（或在終端機按 ctrl+x 再按 h），停下後麥克風會自動換回原本的。')}</p>
+                      ) : null}
+                      {macInput === 'other' ? (
+                        <p className="vc-ended-reason" role="alert">{t('Mac 原本的麥克風已經不在，輸入裝置改成另一個麥克風了；要用別的請到 Mac 的「聲音」設定裡選。')}</p>
+                      ) : null}
+                      {macInput === 'none' ? (
+                        <p className="vc-ended-reason" role="alert">{t('Mac 原本的麥克風已不在，也找不到其他麥克風，目前暫時停在通話用音訊（BlackHole）；接上麥克風後會自動切回。')}</p>
+                      ) : null}
+                      {showEndedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
+                    </div>
+                  ) : null}
+                  <CallTalkLines key={callId} lines={said} />
+                </>
               ) : (
-                <div className="vc-talk-orb-wrap">
+                <div className="vc-hero">
+                  <span className="vc-bot-name">{botName ?? botId}</span>
                   <div className={`vc-orb vc-orb-large vc-phase-${phase}${muted ? ' muted' : ''}`} aria-hidden="true">
                     <span className="vc-orb-glyph">{phaseGlyph(phase)}</span>
                   </div>
+                  <div className="vc-status-line" role="status" aria-live="polite">
+                    <span className="vc-state-text">{stateLabel}</span>
+                    {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
+                    {startedAt ? <span className="vc-clock">{elapsed}</span> : null}
+                  </div>
+                  {phase === 'ended' ? (
+                    <div className="vc-ended-box">
+                      <p className="vc-ended-reason">{voiceCallEndedMessage(endedReason, t, platform)}</p>
+                      {fixCommands ? <pre className="vc-ended-detail vc-fix-commands">{fixCommands}</pre> : null}
+                      {stillRecording ? (
+                        <p className="vc-ended-reason" role="alert">{t('Mac 上的 Claude 還佔著麥克風。請點「前往 Bot 畫面」停止這顆 Bot（或在終端機按 ctrl+x 再按 h），停下後麥克風會自動換回原本的。')}</p>
+                      ) : null}
+                      {macInput === 'other' ? (
+                        <p className="vc-ended-reason" role="alert">{t('Mac 原本的麥克風已經不在，輸入裝置改成另一個麥克風了；要用別的請到 Mac 的「聲音」設定裡選。')}</p>
+                      ) : null}
+                      {macInput === 'none' ? (
+                        <p className="vc-ended-reason" role="alert">{t('Mac 原本的麥克風已不在，也找不到其他麥克風，目前暫時停在通話用音訊（BlackHole）；接上麥克風後會自動切回。')}</p>
+                      ) : null}
+                      {showEndedDetail ? <pre className="vc-ended-detail">{endedDetail}</pre> : null}
+                    </div>
+                  ) : null}
                 </div>
               )}
               {callImages.sheetCard}
@@ -303,23 +347,10 @@ export function VoiceCallOverlay() {
               ) : null}
             </div>
 
-            <div className="vc-status-line" role="status" aria-live="polite">
-              <span className={`vc-orb vc-orb-small vc-phase-${phase}${muted ? ' muted' : ''}`} aria-hidden="true">
-                <span className="vc-orb-glyph">{phaseGlyph(phase)}</span>
-              </span>
-              <span className="vc-state-text">{stateLabel}</span>
-              {muted && live ? <span className="vc-pill muted">{t('已靜音')}</span> : null}
-              {startedAt ? <span className="vc-clock">{elapsed}</span> : null}
-            </div>
-
             <div className="vc-controls">
               {live ? (
                 <>
                   <SlideToEnd className="vc-ctrl-btn hangup" onConfirm={hangupVoiceCall} icon={HANGUP_ICON} />
-                  <button ref={minimizeBtnRef} type="button" className="vc-ctrl-btn minimize" onClick={minimizeVoiceCallSheet}>
-                    {MINIMIZE_ICON}
-                    <span>{t('縮小')}</span>
-                  </button>
                   <button
                     type="button"
                     className={`vc-ctrl-btn mute${muted ? ' on' : ''}`}
