@@ -2511,6 +2511,10 @@ def cmd_quota(client: Client, cfg: dict, args) -> object:
         client.timeout = QUOTA_PROBE_TIMEOUT
     return client.post(f"/api/quota/probe?{urllib.parse.urlencode(query)}")
 
+
+def cmd_quota_history(client: Client, cfg: dict, args) -> object:
+    return client.get("/api/quota/history", {"identity": args.identity, "since": args.since, "until": args.until})
+
 def gh(argv: list[str], *, allow_fail: bool = False) -> str:
     """跑一次 `gh`，回 stdout。這條路不碰 daemon、不碰 token。"""
     try:
@@ -3660,6 +3664,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--account", help="身份名（cc0、cc1…）；省略＝預設帳號")
     s.add_argument("--host", help="主機名；省略＝本機")
     s.set_defaults(func=cmd_quota)
+    qsub = s.add_subparsers(dest="quota_cmd")
+    h = qsub.add_parser("history", help="讀某身份的額度歷史樣本與每段已用百分比差值")
+    h.add_argument("--identity", required=True, help="身份名（cc1、cc0…）或完整 quota key")
+    h.add_argument("--since", help="起始時間（RFC3339）；省略為 now-24h")
+    h.add_argument("--until", help="結束時間（RFC3339）；省略為現在")
+    h.set_defaults(func=cmd_quota_history)
 
     s = sub.add_parser(
         "issue",

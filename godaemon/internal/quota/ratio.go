@@ -13,11 +13,13 @@ import (
 )
 
 const (
-	RatioEvery   = 10 * time.Minute
-	SampleKeep   = 30 * 24 * time.Hour
-	lastSamples  = 4
-	sampleWait   = 5 * time.Second
-	sampleLayout = "2006-01-02T15:04:05.000Z"
+	RatioEvery      = 10 * time.Minute
+	SampleKeep      = 30 * 24 * time.Hour
+	sampleMinGap    = 5 * time.Minute
+	sampleHeartbeat = 30 * time.Minute
+	lastSamples     = 4
+	sampleWait      = 5 * time.Second
+	sampleLayout    = "2006-01-02T15:04:05.000Z"
 
 	poolMain      = "main"
 	poolClaudeGPT = "claude_gpt"
@@ -68,28 +70,87 @@ func sampleOf(p windowPair, plan *string) (quotaratio.Sample, bool) {
 	return s, true
 }
 
+func singleSample(w *Window, plan *string, freshAt string, week bool) (quotaratio.Sample, bool) {
+	if w == nil || w.ObservedAt == nil || *w.ObservedAt != freshAt {
+		return quotaratio.Sample{}, false
+	}
+	at, ok := ParseUTC(*w.ObservedAt)
+	if !ok {
+		return quotaratio.Sample{}, false
+	}
+	reset := at
+	if w.ResetsAt != nil {
+		if t, ok := optTime(w.ResetsAt); ok {
+			reset = t
+		}
+	}
+	sample := quotaratio.Sample{FiveReset: reset, WeekReset: reset, At: at}
+	if plan != nil {
+		sample.Plan = *plan
+	}
+	if week {
+		sample.Week = w.UsedPct
+	} else {
+		sample.Five = w.UsedPct
+	}
+	return sample, true
+}
+
+type sampleCandidate struct {
+	id     sampleKey
+	sample quotaratio.Sample
+}
+
+func sampleCandidates(q *Quota) []sampleCandidate {
+	var out []sampleCandidate
+	for _, p := range windowPairs(q) {
+		if sample, ok := sampleOf(p, q.Plan); ok {
+			out = append(out, sampleCandidate{sampleKey{pool: p.pool}, sample})
+			continue
+		}
+		fivePool, weekPool := poolFiveHour, poolSevenDay
+		if p.pool == poolClaudeGPT {
+			fivePool, weekPool = poolGPTFive, poolGPTWeek
+		}
+		if sample, ok := singleSample(p.five, q.Plan, q.UpdatedAt, false); ok {
+			out = append(out, sampleCandidate{sampleKey{pool: fivePool}, sample})
+		}
+		if sample, ok := singleSample(p.week, q.Plan, q.UpdatedAt, true); ok {
+			out = append(out, sampleCandidate{sampleKey{pool: weekPool}, sample})
+		}
+	}
+	if sample, ok := singleSample(q.Fable, q.Plan, q.UpdatedAt, false); ok {
+		out = append(out, sampleCandidate{sampleKey{pool: poolFable}, sample})
+	}
+	return out
+}
+
 func (s *Store) saveSamples(key string, q Quota) {
 	cache, ok := s.cache.(sampleCache)
 	if !ok {
 		return
 	}
-	for _, p := range windowPairs(&q) {
-		sample, ok := sampleOf(p, q.Plan)
-		if !ok {
-			continue
-		}
-		id := sampleKey{key, p.pool}
+	for _, c := range sampleCandidates(&q) {
+		id := c.id
+		id.key = key
+		sample := c.sample
 		s.mu.Lock()
 		last := s.sampled[id]
 		s.mu.Unlock()
-		if slices.ContainsFunc(last, sample.Repeats) {
-			continue
+		if len(last) > 0 {
+			prev := last[len(last)-1]
+			if sample.At.Sub(prev.At) < sampleMinGap {
+				continue
+			}
+			if sample.Repeats(prev) && sample.At.Sub(prev.At) < sampleHeartbeat {
+				continue
+			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), sampleWait)
-		err := cache.SaveSample(ctx, key, p.pool, sample)
+		err := cache.SaveSample(ctx, key, id.pool, sample)
 		cancel()
 		if err != nil {
-			slog.Warn("cannot store a quota sample", "key", key, "pool", p.pool, "error", err)
+			slog.Warn("cannot store a quota sample", "key", key, "pool", id.pool, "error", err)
 			continue
 		}
 		s.mu.Lock()
