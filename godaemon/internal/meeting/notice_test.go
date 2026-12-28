@@ -1,9 +1,11 @@
 package meeting
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +24,8 @@ type inbox struct {
 	busy    bool
 	stopped bool
 	deleted bool
+	sends   int
+	locked  bool
 	taken   bool
 	slow    time.Duration
 }
@@ -39,6 +43,7 @@ func (b *inbox) Send(ctx context.Context, bot, text, id string) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.sends++
 	switch {
 	case b.stopped:
 		return errors.New("bot has no active run")
@@ -63,11 +68,17 @@ func (b *inbox) State(_ context.Context, _, id string) (NoticeState, error) {
 func (b *inbox) Withdraw(_ context.Context, _, id string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.turns[id] != NoticeWaiting {
+	if b.locked || b.turns[id] != NoticeWaiting {
 		return errors.New("not waiting")
 	}
 	b.turns[id], b.queued = NoticeLost, nil
 	return nil
+}
+
+func (b *inbox) Running(context.Context, string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !b.stopped
 }
 
 func (b *inbox) Gone(context.Context, string) bool {
@@ -378,4 +389,55 @@ func TestARedialAndAnotherBotGetNothing(t *testing.T) {
 		s.Leave()
 		advance(time.Minute)
 	})
+}
+
+func TestABotThatStaysStoppedIsNotSentToAndWarnedAboutOnce(t *testing.T) {
+	var out bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	defer slog.SetDefault(before)
+	synctest.Test(t, func(t *testing.T) {
+		s, _, b := noticed(t, nil)
+		start(t, s)
+		advance(time.Second)
+		b.set(func() { b.stopped, b.sends = true, 0 })
+		s.Leave()
+		advance(24 * time.Hour)
+		if n := strings.Count(out.String(), "was not delivered"); b.sends != 0 || n != 1 {
+			t.Errorf("%d sends, %d warnings in a day", b.sends, n)
+		}
+		b.set(func() { b.stopped = false })
+		advance(time.Minute)
+		want(t, b, "start", "end")
+	})
+}
+
+func TestAStartStillQueuedFromTheMeetingBeforeIsNeverLeftWithoutAnEnd(t *testing.T) {
+	for name, arrives := range map[string]bool{"it arrives": true, "it is withdrawn": false} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, _, b := noticed(t, func(b *inbox) { b.busy, b.locked = true, true })
+				for range 2 {
+					start(t, s)
+					advance(time.Second)
+					s.Leave()
+					advance(time.Second)
+				}
+				if arrives {
+					b.idle()
+					advance(2 * time.Minute)
+					want(t, b, "start", "end")
+					return
+				}
+				b.set(func() { b.locked = false })
+				advance(2 * time.Minute)
+				b.idle()
+				advance(2 * time.Minute)
+				want(t, b)
+				if len(s.notices.owed) != 0 {
+					t.Error(s.notices.owed)
+				}
+			})
+		})
+	}
 }

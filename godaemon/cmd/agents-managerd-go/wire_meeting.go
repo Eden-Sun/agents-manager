@@ -138,6 +138,18 @@ func (n meetingNotices) Withdraw(ctx context.Context, bot, crid string) error {
 	return err
 }
 
+func (n meetingNotices) Running(ctx context.Context, bot string) bool {
+	running := true
+	_ = n.m.c.store.Read(func(q db.CoreConn) error {
+		run, err := db.ActiveRun(ctx, q, bot)
+		if err == nil {
+			running = run != nil
+		}
+		return err
+	})
+	return running
+}
+
 func (n meetingNotices) Gone(ctx context.Context, bot string) bool {
 	live := 0
 	err := n.m.c.store.Read(func(q db.CoreConn) error {

@@ -39,20 +39,27 @@ type Notices interface {
 	State(ctx context.Context, bot, clientRequestID string) (NoticeState, error)
 	Withdraw(ctx context.Context, bot, clientRequestID string) error
 	Gone(ctx context.Context, bot string) bool
+	Running(ctx context.Context, bot string) bool
 }
 
 type owed struct {
-	Meeting string `json:"meeting"`
-	Name    string `json:"name"`
-	Ended   bool   `json:"ended,omitempty"`
-	Under   bool   `json:"under,omitempty"`
-	Arrived bool   `json:"arrived,omitempty"`
-	Stale   string `json:"stale,omitempty"`
-	Start   int    `json:"start_try,omitempty"`
-	End     int    `json:"end_try,omitempty"`
+	Meeting string  `json:"meeting"`
+	Name    string  `json:"name"`
+	Ended   bool    `json:"ended,omitempty"`
+	Under   bool    `json:"under,omitempty"`
+	Arrived bool    `json:"arrived,omitempty"`
+	Stale   []stale `json:"stale,omitempty"`
+	Start   int     `json:"start_try,omitempty"`
+	End     int     `json:"end_try,omitempty"`
 
-	due   time.Time
-	delay time.Duration
+	due    time.Time
+	delay  time.Duration
+	failed string
+}
+
+type stale struct {
+	ID    string `json:"id"`
+	Start bool   `json:"start,omitempty"`
 }
 
 func crid(kind, meeting string, try int) string {
@@ -63,7 +70,7 @@ func crid(kind, meeting string, try int) string {
 	return id
 }
 
-func (o owed) idle() bool { return !o.Ended && o.Arrived }
+func (o owed) idle() bool { return !o.Ended && o.Arrived && len(o.Stale) == 0 }
 
 type courier struct {
 	to   Notices
@@ -134,8 +141,12 @@ func (c *courier) begin(meeting, bot, name string) {
 	next := &owed{Meeting: meeting, Name: name}
 	if old := c.owed[bot]; old != nil {
 		next.Under = old.Under
+		next.Stale = slices.Clone(old.Stale)
+		if !old.Arrived {
+			next.Stale = append(next.Stale, stale{ID: crid("start", old.Meeting, old.Start), Start: true})
+		}
 		if old.Ended {
-			next.Stale = crid("end", old.Meeting, old.End)
+			next.Stale = append(next.Stale, stale{ID: crid("end", old.Meeting, old.End)})
 		}
 	}
 	c.owed[bot] = next
@@ -228,21 +239,32 @@ func (c *courier) step(bot string, o *owed) (keep bool) {
 		return st, err == nil
 	}
 	send := func(id, text string) {
-		if err := c.to.Send(ctx, bot, text, id); err != nil {
-			slog.Warn("meeting: a notice was not delivered to the bot; it is sent again", "notice", id, "error", err)
+		why := "the bot is not running"
+		if c.to.Running(ctx, bot) {
+			err := c.to.Send(ctx, bot, text, id)
+			if err == nil {
+				o.failed = ""
+				return
+			}
+			why = err.Error()
+		}
+		if why != o.failed {
+			slog.Warn("meeting: a notice was not delivered to the bot; it is sent when it can be", "notice", id, "error", why)
+			o.failed = why
 		}
 	}
-	if o.Stale != "" {
-		st, ok := state(o.Stale)
+	for len(o.Stale) > 0 {
+		old := o.Stale[0]
+		st, ok := state(old.ID)
 		switch {
 		case !ok:
 			return true
 		case st == NoticeArrived:
-			o.Under = false
-		case st == NoticeWaiting && c.to.Withdraw(ctx, bot, o.Stale) != nil:
+			o.Under = old.Start
+		case st == NoticeWaiting && c.to.Withdraw(ctx, bot, old.ID) != nil:
 			return true
 		}
-		o.Stale = ""
+		o.Stale = o.Stale[1:]
 	}
 	start := crid("start", o.Meeting, o.Start)
 	if !o.Ended {
