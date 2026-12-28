@@ -632,10 +632,6 @@
   background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
 }
 
-.mtg-pick-row.disabled {
-  opacity: 0.72;
-}
-
 .mtg-pick-main {
   display: flex;
   align-items: center;

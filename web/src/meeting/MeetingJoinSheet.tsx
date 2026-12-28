@@ -43,10 +43,10 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
 
   const hasList = Boolean(items && items.length > 0)
   const linkOpen = manualLinkOpen ?? (loaded && !hasList)
-  const selectedItem = !linkOpen && items ? items.find((m) => m.id === selectedId && m.guest && !m.auto) ?? null : null
+  const selectedItem = !linkOpen && items ? items.find((m) => m.id === selectedId && !m.auto) ?? null : null
   const selectedIsRunning = selectedItem ? Date.parse(selectedItem.start) <= now : false
   const selectedTime = selectedItem ? fmtTime(new Date(selectedItem.start), { hour: '2-digit', minute: '2-digit', hour12: false }) : ''
-  const needBrowser = linkOpen || selectedIsRunning
+  const needBrowser = linkOpen || Boolean(selectedItem?.guest && selectedIsRunning)
 
   const pickRole = (id: MeetingRoleId) => {
     setRoleId(id)
@@ -182,13 +182,13 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
                 const isRunning = Date.parse(item.start) <= now
                 const itemRoleId: MeetingRoleId = item.role === 'b' ? 'b' : 'a'
                 const itemRoleName = (roles.find((r) => r.id === itemRoleId) ?? roles[0]).name
-                const selectable = item.guest && !item.auto
+                const selectable = !item.auto
                 const isSelected = selectedItem?.id === item.id
                 const reason = item.failure && meetingCodeMessage(item.failure, t, itemRoleName, true)
                 return (
                   <div
                     key={item.id}
-                    className={`mtg-pick-row${isSelected ? ' selected' : ''}${!item.guest ? ' disabled' : ''}`}
+                    className={`mtg-pick-row${isSelected ? ' selected' : ''}`}
                     data-k={`meeting-pick-row-${item.id}`}
                   >
                     <button
@@ -206,7 +206,11 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
                     </button>
                     {item.auto ? (
                       <div className="mtg-pick-status" data-k={`meeting-pick-status-${item.id}`}>
-                        <span>{isRunning ? t('等它加入，最多約 1 分鐘') : t('{time} 自動加入', { time })}</span>
+                        {!isRunning ? (
+                          <span>{t('{time} 自動加入', { time })}</span>
+                        ) : item.guest ? (
+                          <span>{t('等它加入，最多約 1 分鐘')}</span>
+                        ) : null}
                         <span className="mtg-pick-role-tag">{itemRoleName}</span>
                         <button
                           type="button"

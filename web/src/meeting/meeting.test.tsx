@@ -1202,12 +1202,13 @@ test('join sheet uses compact side-by-side credentials and hides role wish in lo
   assert.ok(/@media\s*\(height\s*<=\s*500px\)\s*\{[\s\S]*\.mtg-role-style\s*\{\s*display:\s*none;/.test(css), 'low viewport media query must hide .mtg-role-style')
 })
 
-test('join sheet lists upcoming meetings, chooses with role, cancels ticked, blocks guest=false, folds link form, and handles empty/null', async () => {
+test('join sheet lists upcoming meetings, chooses with role including guest=false, cancels ticked, folds link form, and handles empty/null', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const at = (m: number) => new Date(Date.now() + m * 60000).toISOString()
   let list: UpcomingItem[] | null = [
     { id: 'run', title: 'Running Sync', start: at(-5), end: at(40), guest: true, auto: false, role: 'a' },
-    { id: 'noguest', title: 'No Guest', start: at(20), end: at(65), guest: false, auto: false, role: 'a' },
+    { id: 'runNoGuest', title: 'Running No Guest', start: at(-3), end: at(40), guest: false, auto: false, role: 'a' },
+    { id: 'noguest', title: 'Later No Guest', start: at(20), end: at(65), guest: false, auto: false, role: 'a' },
     { id: 'later', title: 'Later Review', start: at(180), end: at(225), guest: true, auto: false, role: 'a' },
     { id: 'ticked', title: 'Ticked Design', start: at(240), end: at(285), guest: true, auto: true, role: 'b' },
   ]
@@ -1228,31 +1229,55 @@ test('join sheet lists upcoming meetings, chooses with role, cancels ticked, blo
 
   assert.equal(document.querySelector('input[name="meeting-link"]'), null, 'link form starts folded when list has meetings')
   assert.equal(prepares.length, 0, 'opening sheet with upcoming list does not warm browser')
-  assert.ok(document.querySelector('[data-k="meeting-pick-row-noguest"] button')?.hasAttribute('disabled'))
-  assert.ok(document.querySelector('[data-k="meeting-pick-row-noguest"]')?.textContent?.includes('訪客連結還沒開'))
+
+  const noGuestRow = document.querySelector('[data-k="meeting-pick-row-noguest"]')!
+  assert.equal(noGuestRow.classList.contains('disabled'), false, 'guest=false row is not greyed out')
+  assert.equal(noGuestRow.querySelector('button')?.hasAttribute('disabled'), false, 'guest=false row is selectable')
+  assert.ok(noGuestRow.textContent?.includes('訪客連結還沒開'))
+
+  await click(noGuestRow.querySelector<HTMLButtonElement>('button')!)
+  await settle()
+  assert.equal(prepares.length, 0, 'choosing a later guest=false meeting does not warm browser')
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  await settle()
+  assert.deepEqual(updates[0], { id: 'noguest', auto: true, role: 'a' })
+  assert.ok(document.querySelector('[data-k="meeting-pick-row-noguest"]')?.textContent?.includes('訪客連結還沒開'), 'warning stays after ticking')
+  assert.ok(document.querySelector('[data-k="meeting-pick-status-noguest"]')?.textContent?.includes('自動加入'))
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-role-b"]')!)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-runNoGuest"] button')!)
+  await settle()
+  assert.equal(prepares.length, 0, 'choosing a running guest=false meeting does not warm browser')
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  await settle()
+  assert.deepEqual(updates[1], { id: 'runNoGuest', auto: true, role: 'b' })
+  const runNoGuestRow = document.querySelector('[data-k="meeting-pick-row-runNoGuest"]')!
+  assert.ok(runNoGuestRow.textContent?.includes('訪客連結還沒開'))
+  assert.ok(runNoGuestRow.textContent?.includes('若姬'))
+  assert.ok(runNoGuestRow.querySelector('[data-k="meeting-pick-cancel-runNoGuest"]'))
+  assert.equal(runNoGuestRow.textContent?.includes('等它加入'), false, 'running guest=false does not show waiting-to-join text')
+
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-later"] button')!)
   await settle()
   assert.equal(prepares.length, 0, 'choosing a later meeting does not warm browser')
   assert.ok(document.querySelector('[data-k="meeting-submit"]')?.textContent?.includes('自動加入'))
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
   await settle()
-  assert.deepEqual(updates[0], { id: 'later', auto: true, role: 'b' })
+  assert.deepEqual(updates[2], { id: 'later', auto: true, role: 'b' })
   assert.ok(document.querySelector('[data-k="meeting-pick-status-later"]')?.textContent?.includes('若姬'))
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-run"] button')!)
   await settle()
-  assert.deepEqual(prepares, [true], 'choosing a running meeting warms browser')
+  assert.deepEqual(prepares, [true], 'choosing a running guest=true meeting warms browser')
   assert.equal(document.querySelector('[data-k="meeting-submit"]')?.textContent, '加入')
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
   await settle()
-  assert.deepEqual(updates[1], { id: 'run', auto: true, role: 'b' })
+  assert.deepEqual(updates[3], { id: 'run', auto: true, role: 'b' })
   assert.ok(document.querySelector('[data-k="meeting-pick-status-run"]')?.textContent?.includes('等它加入，最多約 1 分鐘'))
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-cancel-ticked"]')!)
   await settle()
-  assert.deepEqual(updates[2], { id: 'ticked', auto: false, role: 'b' })
+  assert.deepEqual(updates[4], { id: 'ticked', auto: false, role: 'b' })
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-link-toggle"]')!)
   await settle()
