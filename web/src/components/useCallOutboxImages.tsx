@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
-import { isPreviewableImage, splitOutboxName } from '../lib/outboxList'
+import { isPreviewableImage, outboxFileVersion, outboxLanded, splitOutboxName } from '../lib/outboxList'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
 import type { Picture } from './ImageViewer'
 import { useImageViewer } from './useImageViewer'
@@ -35,11 +35,11 @@ export function useCallOutboxImages(
 
   const images =
     live && botId
-      ? files.filter((row) => isPreviewableImage(row.name) && modifiedSeconds(row.modified) >= sinceSec)
+      ? files.filter((row) => isPreviewableImage(row.name) && modifiedSeconds(outboxLanded(row)) >= sinceSec)
       : []
 
   const newest = images[0] ?? null
-  const newestVersion = newest ? `${newest.key}\0${newest.modified}` : null
+  const newestVersion = newest ? `${newest.key}\0${outboxFileVersion(newest)}` : null
   const extraCount = Math.max(0, images.length - 1)
   const preview = useOutboxImageUrl(live ? botId : null, newest)
 

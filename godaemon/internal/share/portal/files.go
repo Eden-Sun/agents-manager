@@ -25,6 +25,7 @@ type ShareFile struct {
 	Name     string
 	Size     uint64
 	Modified int64
+	Landed   int64
 	Version  string
 }
 
@@ -146,7 +147,11 @@ func (p *Portal) files(w http.ResponseWriter, r *http.Request) {
 			at = time.Unix(f.Modified, 0).UTC().Format(isoLayout)
 			modifiedAt = at
 		}
-		out = append(out, map[string]any{"name": f.Name, "size": f.Size, "modified_at": modifiedAt, "version": f.Version})
+		var landedAt any
+		if f.Landed >= chronoMinSecs && f.Landed <= chronoMaxSecs {
+			landedAt = time.Unix(f.Landed, 0).UTC().Format(isoLayout)
+		}
+		out = append(out, map[string]any{"name": f.Name, "size": f.Size, "modified_at": modifiedAt, "landed_at": landedAt, "version": f.Version})
 		size := int64(-1)
 		if f.Size <= 1<<63-1 {
 			size = int64(f.Size)
@@ -178,7 +183,7 @@ func (a SiteAttachments) ListShareFiles(ctx context.Context, botID string, now u
 		}
 		out := make([]ShareFile, 0, len(entries))
 		for _, e := range entries {
-			out = append(out, ShareFile{Name: e.Name, Size: e.Size, Modified: int64(e.Modified), Version: e.Version})
+			out = append(out, ShareFile{Name: e.Name, Size: e.Size, Modified: int64(e.Modified), Landed: int64(max(e.Modified, e.Changed)), Version: e.Version})
 		}
 		return out, ListOK
 	}
@@ -199,7 +204,7 @@ func (a SiteAttachments) ListShareFiles(ctx context.Context, botID string, now u
 	}
 	out := make([]ShareFile, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, ShareFile{Name: e.Name, Size: e.Size, Modified: e.Modified, Version: e.Version})
+		out = append(out, ShareFile{Name: e.Name, Size: e.Size, Modified: e.Modified, Landed: e.Landed, Version: e.Version})
 	}
 	return out, ListOK
 }

@@ -2381,6 +2381,7 @@ export class MockTransport implements Transport {
         ...(this.outboxAdded.get(botId) ?? []).map((entry) => ({
           ...file(entry.name, 141, Math.max(0, now - entry.modified)),
           modified: entry.modified,
+          landed: entry.modified,
         })),
         file('sales-report.html', 1_024, 90),
         file('demo-clip.mp4', 3_522, 100),
