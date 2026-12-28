@@ -3,7 +3,9 @@ package meeting
 import (
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -258,6 +260,24 @@ func (v *voice) flush() {
 		said.why = whyUncalled
 	}
 	slog.Info("meeting: answer", "played", played, "reason", said.why, "duration_ms", (said.end.Sub(said.onset) + frameTime).Milliseconds())
+}
+
+func calledBesideIntro(m nameMatcher, name, text string) bool {
+	before, after, found := strings.Cut(text, "名字是")
+	if !found {
+		return false
+	}
+	if at := strings.LastIndex(before, "在"); at >= 0 {
+		before = before[:at]
+	} else {
+		before = ""
+	}
+	said := []rune(after)
+	skip := min(len(said), len([]rune(name)))
+	if end := slices.IndexFunc(said, unicode.IsPunct); end >= 0 && end <= skip+1 {
+		skip = end + 1
+	}
+	return m.in(before) || m.in(string(said[skip:]))
 }
 
 func (v *voice) echo() {

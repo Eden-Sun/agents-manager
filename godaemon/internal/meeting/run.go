@@ -423,7 +423,7 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 	if !r.hears(cap.At) {
 		return
 	}
-	if cap.Echo {
+	if cap.Echo && !calledBesideIntro(r.voice.name, r.view.Name, said) {
 		r.voice.echo()
 	} else {
 		r.voice.user(said, now)

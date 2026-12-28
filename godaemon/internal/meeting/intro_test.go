@@ -62,6 +62,27 @@ func TestTheGluedIntroductionNeverCallsTheName(t *testing.T) {
 	}
 }
 
+func TestACallGluedToTheIntroductionStillCounts(t *testing.T) {
+	const intro = "在这场会议里，你的名字是弱鸡"
+	m := newNameMatcher(defaultName, nil)
+	for text, want := range map[string]bool{
+		intro + "。弱鸡，进度如何":       true,
+		intro + "弱鸡进度如何":         true,
+		"弱鸡听得到吗？" + intro + "。":  true,
+		"在這場會議裡，你的名字是弱雞。弱雞，進度如何": true,
+		"在这场会议里，你的名字是洛基。若鸡你说":    true,
+		intro + "。":    false,
+		intro:          false,
+		"你的名字是洛基。":     false,
+		"在这场会议里，你的名字是": false,
+		gluedIntro:     false,
+	} {
+		if got := calledBesideIntro(m, defaultName, text); got != want {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+}
+
 func TestEachAnswerIsLoggedWithWhy(t *testing.T) {
 	var out bytes.Buffer
 	before := slog.Default()
