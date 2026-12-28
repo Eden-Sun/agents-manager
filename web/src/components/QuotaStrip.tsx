@@ -3,6 +3,7 @@ import { AGY_DEFAULT_IDENTITY, quotaIdentityLabel } from '../lib/defaultIdentity
 import { fmtDateTime } from '../lib/userTime'
 import { CodexResetHint } from './CodexResetHint'
 import { QuotaRowFoot } from './QuotaWeekRatio'
+import { useCodexReset } from '../store/codexReset'
 import { leftFill, leftPct, leftText } from '../lib/quotaLeft'
 import { claudeGptPool, type ClaudeGptPool, type PoolTag, type PoolWindow } from '../lib/claudeGptPool'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -10,7 +11,7 @@ import type { BotKind, Identity, KindQuota, QuotaLimitHit, QuotaMap, QuotaResetC
 import { BOT_KINDS, LOCAL_HOST, quotaKey } from '../api/types'
 import { identityPrefKey, kindPrefKey } from '../api'
 import { identitiesOfHost, identityStatusOfHost, quotaClaimantsOf, toolsOfHost, useStore } from '../store/store'
-import { useLang, useT } from '../lib/i18n'
+import { useT } from '../lib/i18n'
 import { TurboFableMark } from './TurboMarks'
 import { PHONE_LANDSCAPE_QUERY, PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import './mobileQuota.css'
@@ -182,16 +183,16 @@ function zeroHitTitle(hz: { until: string | null } | null, effReset: string | nu
   return [base, msg].filter(Boolean).join('\n') || undefined
 }
 
-function blockedNote(hit: QuotaLimitHit | null | undefined, buckets: string[], perModel: boolean, until: string | null, now: number, t: ReturnType<typeof useT>): string | null {
+function blockedNote(hit: QuotaLimitHit | null | undefined, buckets: string[], perModel: boolean, until: string | null, now: number): string | null {
   if (!hit) return null
   const left = msUntil(until, now)
   const when = left !== null && left > 0 ? fmtLeftLong(left) : null
   if (perModel && (hit.bucket === 'opus' || hit.bucket === 'sonnet')) {
     const model = hit.bucket === 'opus' ? 'Opus' : 'Sonnet'
-    return when ? t('{model} 用完 {time}', { model, time: when }) : t('{model} 用完', { model })
+    return when ? `${model} 0% ↻${when}` : `${model} 0%`
   }
   if (!limitHitFor({ limit_hit: hit } as KindQuota, buckets)) return null
-  return when ? t('用完 {time}', { time: when }) : t('用完')
+  return when ? `0% ↻${when}` : '0%'
 }
 
 function limitAccountLevel(q: KindQuota | null | undefined): boolean {
@@ -485,23 +486,46 @@ function usedLeftText(left: number, t: ReturnType<typeof useT>): string {
   return fmtLeft(left)
 }
 
-function usedUpText(resetsAt: string | null, now: number, t: ReturnType<typeof useT>, shortEn = false): string {
+function usedLeftShort(left: number, phone: boolean, t: ReturnType<typeof useT>): string {
+  const h = Math.floor(Math.ceil(left / 60_000) / 60)
+  if (!phone || h < 10) return usedLeftText(left, t)
+  return h < 24 ? `${h}h` : t('{d}天', { d: Math.floor(h / 24) })
+}
+
+function UsedUp({ resetsAt, now }: { resetsAt: string | null; now: number }) {
+  const t = useT()
+  const phone = useMediaQuery(PHONE_QUERY)
   const left = msUntil(resetsAt, now)
-  if (shortEn) return left === null || left <= 0 ? 'Out' : `Out ${usedLeftText(left, t)}`
-  if (left === null || left <= 0) return t('用完')
-  return t('用完 {time}', { time: usedLeftText(left, t) })
+  if (left === null || left <= 0) {
+    return (
+      <span className="q-usedup">
+        <strong className="q-usedup-zero">0%</strong>
+      </span>
+    )
+  }
+  return (
+    <span className="q-usedup timed">
+      <strong className="q-usedup-zero">0%</strong>
+      {' '}
+      <span className="q-usedup-time">{`↻${usedLeftShort(left, phone, t)}`}</span>
+    </span>
+  )
+}
+
+function usedUpText(resetsAt: string | null, now: number, t: ReturnType<typeof useT>): string {
+  const left = msUntil(resetsAt, now)
+  if (left === null || left <= 0) return '0%'
+  return `0% ↻${usedLeftText(left, t)}`
 }
 
 function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
   const t = useT()
-  const lang = useLang()
   const lv = stripLevel(spec.pct)
   const usedUp = spec.text === undefined && spec.pct !== null && (spec.pct === 0 || spec.blocked)
   const scale = !usedUp && spec.text === undefined && spec.pct !== null ? windowScale(spec.name, spec.resetsAt, now) : null
   const soonMin = !usedUp && spec.text === undefined && spec.pct !== null ? fiveHourSoonMinutes(spec.name, spec.resetsAt, now) : null
   const shownLabel = soonMin !== null ? `${soonMin}m` : scale?.unit && (spec.name === '7d' || spec.name === '週') ? scale.unit : spec.label
-  const shortEn = lang === 'en'
-  const longUsedUp = usedUp && shortEn ? usedUpText(spec.resetsAt, now, t) : null
+  const longUsedUp = usedUp ? usedUpText(spec.resetsAt, now, t) : null
   const rowTitle = longUsedUp ? (spec.title ? `${longUsedUp} · ${spec.title}` : longUsedUp) : spec.title
   return (
     <span className={`q-row ${lv}`} title={rowTitle}>
@@ -510,9 +534,9 @@ function StripRow({ spec, now }: { spec: StripRowSpec; now: number }) {
         {spec.staleAt ? <StaleWindowMark at={spec.staleAt} name={spec.name} now={now} /> : null}
       </span>
       {spec.text !== undefined ? (
-        <span className="q-usedup">{spec.text}</span>
+        <span className="q-usedup"><span>{spec.text}</span></span>
       ) : usedUp ? (
-        <span className="q-usedup">{usedUpText(spec.resetsAt, now, t, shortEn)}</span>
+        <UsedUp resetsAt={spec.resetsAt} now={now} />
       ) : spec.pct === null ? (
         <>
           <u className="q-track" />
@@ -599,7 +623,7 @@ function Gauge({
   compact?: boolean
 }) {
   const t = useT()
-  const lang = useLang()
+  const phone = useMediaQuery(PHONE_QUERY)
   const q = useEntryQuota(entry)
   const now = useMinuteNow()
   const claudeExpiry = useClaudeExpiry(entry, host, now)
@@ -765,11 +789,43 @@ function Gauge({
   const accessibleTitle = `${focused ? t('目前選取的 {title}', { title: withOff }) : withOff}${timeLeft}${poolAccessible}`
 
   const resetHint = entry.kind === 'codex' ? <CodexResetHint now={now} /> : null
+  const ownCountdown = (() => {
+    const allRows = [...primaryRows, ...claudeSpecs]
+    const usedUpRows = allRows.filter((r) => (r.pct !== null && r.pct === 0) || r.blocked)
+    const hasFuture = (r: StripRowSpec) => Boolean(r.resetsAt && (msUntil(r.resetsAt, now) ?? 0) > 0)
+    let pickRow: StripRowSpec | null = null
+    let usedUpPick = false
+    if (usedUpRows.length) {
+      if (!usedUpRows.some((r) => r.blocked && !r.resetsAt)) {
+        const fut = usedUpRows.filter(hasFuture)
+        if (fut.length) {
+          pickRow = fut.reduce((best, r) => (!best || r.resetsAt! > best.resetsAt! ? r : best), null as StripRowSpec | null)
+          usedUpPick = true
+        }
+      }
+    } else {
+      const fut = allRows.filter(hasFuture)
+      if (fut.length) pickRow = fut.reduce((best, r) => (!best || r.resetsAt! < best.resetsAt! ? r : best), null as StripRowSpec | null)
+    }
+    if (!pickRow?.resetsAt) return null
+    const left = msUntil(pickRow.resetsAt, now) ?? 0
+    const label = windowText(pickRow.name as WindowName, t)
+    return {
+      text: usedLeftShort(left, phone, t),
+      label,
+      usedUp: usedUpPick,
+      full: usedUpPick ? `${label} ${usedUpText(pickRow.resetsAt, now, t)}` : `${label} ↻${usedLeftText(left, t)}`,
+    }
+  })()
+  const resetInfo = useCodexReset((s) => s.info)
+  const showMiniBadge = Boolean(resetInfo?.upcoming && now - Date.parse(resetInfo.checked_at) <= 70 * 60_000)
+  const miniResetHint = entry.kind === 'codex' && showMiniBadge ? <CodexResetHint now={now} short /> : null
   if (exhausted) {
     const wk = weeklyRemainingOf(q)
-    const miniTitle = wk !== null
+    const miniTitleBase = wk !== null
       ? t('{name} 已用盡 · 每週剩餘 {pct}% · 7d 額度增加後自動展開', { name: title, pct: leftText(wk) })
       : t('{name} 已用盡 · 7d 額度增加後自動展開', { name: title })
+    const miniTitle = ownCountdown ? `${miniTitleBase} · ${ownCountdown.full}` : miniTitleBase
     return (
       <span className={`quota-hp exhausted-mini ${entry.kind}`} title={miniTitle}>
         <button type="button" className="quota-mini-open" aria-expanded={open} aria-label={miniTitle} onClick={onOpen}>
@@ -784,7 +840,20 @@ function Gauge({
             </span>
           </span>
         </button>
-        {resetHint}
+        {ownCountdown || miniResetHint ? (
+          <span className="q-mini-rows">
+            {ownCountdown ? (
+              <>
+                <span className="q-win">{ownCountdown.label}</span>
+                <span className="q-usedup timed">
+                  {ownCountdown.usedUp ? <><strong className="q-usedup-zero">0%</strong>{' '}</> : null}
+                  <span className="q-usedup-time">{`↻${ownCountdown.text}`}</span>
+                </span>
+              </>
+            ) : null}
+            {miniResetHint ? <span className="q-mini-badge">{miniResetHint}</span> : null}
+          </span>
+        ) : null}
       </span>
     )
   }
@@ -848,11 +917,13 @@ function Gauge({
               ))}
               {claudePool ? (
                 claudeUsedUp ? (
-                  <span className="q-claude-out" title={lang === 'en' ? usedUpText(claudeLaterReset, now, t) : undefined}>
+                  <span className="q-claude-out" title={usedUpText(claudeLaterReset, now, t)}>
                     <span className="q-claude-head">
                       <span>Claude</span>
                     </span>
-                    <span>{usedUpText(claudeLaterReset, now, t, lang === 'en')}</span>
+                    <span className="q-claude-out-time">
+                      <UsedUp resetsAt={claudeLaterReset} now={now} />
+                    </span>
                   </span>
                 ) : (
                   <span className="q-claude">
@@ -1152,7 +1223,7 @@ function PopPool({
         const left = msUntil(effReset, now)
         const notStarted = w.used_pct === 0 && !w.resets_at && !hz?.until
         const hit = limitHitFor(qLike, buckets)
-        const note = hz ? null : blockedNote(limitHit, buckets, false, hitUntilFuture(qLike, now), now, t)
+        const note = hz ? null : blockedNote(limitHit, buckets, false, hitUntilFuture(qLike, now), now)
         const scale = p.pct === 0 || hit ? null : windowScale(tag, w.resets_at, now)
         const shownTag = scaledWindowName(tag, scale?.unit ?? null)
         const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(tag, p.pct, left, scale.unit, t) : undefined
@@ -1215,7 +1286,7 @@ function PopWindow({
   const effReset = hz ? hz.until ?? w?.resets_at : w?.resets_at
   const left = msUntil(effReset, now)
   const hit = limitHitFor(qLike, buckets)
-  const note = hz ? null : blockedNote(limitHit, buckets, win === '7d' || win === '週', hitUntilFuture(qLike, now), now, t)
+  const note = hz ? null : blockedNote(limitHit, buckets, win === '7d' || win === '週', hitUntilFuture(qLike, now), now)
   const scale = pct === 0 || hit ? null : windowScale(win, w?.resets_at, now)
   const shownName = scaledWindowName(name, scale?.unit ?? null)
   const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(name, pct, left, scale.unit, t) : undefined

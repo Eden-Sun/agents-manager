@@ -79,7 +79,7 @@ test('讀數 0：該列改寫「用完 <時間>」，不畫條、不寫數字', 
   const cell = await mountWeek(0, 1.8)
   const used = cell.querySelector('.q-usedup')
   assert.ok(used, '有「用完」文字')
-  assert.match(used.textContent ?? '', /^用完 \d+h\d+m$/)
+  assert.match(used.textContent ?? '', /^0% ↻\d+h\d+m$/)
   assert.equal(cell.querySelector('.q-num'), null)
   assert.equal(cell.querySelector('.q-track em'), null)
 })
@@ -88,7 +88,7 @@ test('撞限：被擋的那窗改寫「用完 <時間>」，旁邊數字不留',
   const cell = await mountQuota({ remaining: 50, inMs: WEEK_MS / 2 }, null, null, true)
   const used = cell.querySelector('.q-usedup')
   assert.ok(used, '被擋的 7d 改寫「用完」')
-  assert.equal(used.textContent, '用完', '撞限沒有 until：不借窗口重置時間')
+  assert.equal(used.textContent, '0%', '撞限沒有 until：不借窗口重置時間')
   assert.equal(cell.querySelector('.q-num'), null)
 })
 
