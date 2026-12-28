@@ -25,16 +25,17 @@ after(async () => {
 const samplePreview = {
   has_rules: true,
   small: [
-    { bot_id: 'b1', name: 'son-M-clau-2', key: 'claude:cc0', pool: 'main', model: 'claude-sonnet-5-6', state: 'idle', class: 'first', left_pct: 57, hours_to_reset: 89 },
-    { bot_id: 'b2', name: 'neo-M-agy-5', key: 'agy:ag0', pool: 'main', model: 'gemini-4-neon-medium', state: 'idle', class: 'normal', left_pct: 82, hours_to_reset: 4.5 },
-    { bot_id: 'b3', name: 'son-M-clau-1', key: 'claude:cc0', pool: 'main', model: 'claude-sonnet-5-6', state: 'busy', class: 'first', left_pct: 57, hours_to_reset: 89 },
+    { bot_id: 'b1', name: 'son-M-clau-2', key: 'claude:cc0', pool: 'main', model: 'claude-sonnet-5-6', state: 'idle', class: 'first', left_pct: 57, hours_to_reset: 89, score: 0.64, rank: 1 },
+    { bot_id: 'b2', name: 'neo-M-agy-5', key: 'agy:ag0', pool: 'main', model: 'gemini-4-neon-medium', state: 'idle', class: 'normal', left_pct: 82, hours_to_reset: 4.5, score: 18.22, rank: 2 },
+    { bot_id: 'b3', name: 'son-M-clau-1', key: 'claude:cc0', pool: 'main', model: 'claude-sonnet-5-6', state: 'busy', class: 'first', left_pct: 57, hours_to_reset: 89, score: 0.64, rank: 3 },
     { bot_id: 'b4', name: 'opu-clau-1', key: 'claude:cc1', pool: 'main', model: 'claude-opus-5-6', state: 'idle', drop: 'under_reserve' },
     { bot_id: 'b5', name: 'sol-M-code-1', key: 'codex:co0', pool: 'main', model: 'codex-sol-1', state: 'stopped', drop: 'disabled' },
   ],
   hard: [],
 }
 
-test('hidden when has_rules is false, no eligible candidates, or API errors', async () => {
+test('hidden when has_rules is false/omitted, no rank 1 winner, all dropped, or API errors', async () => {
+  useStore.setState({ selectedProjectId: 'proj-1' } as never)
   fakeApi(() => ({ has_rules: false, small: samplePreview.small, hard: [] }))
   await mount(<RecommendChip />)
   await settle()
@@ -42,12 +43,28 @@ test('hidden when has_rules is false, no eligible candidates, or API errors', as
   assert.equal(document.body.textContent, '')
 
   await unmountAll()
+  useStore.setState({ selectedProjectId: 'proj-1' } as never)
+  fakeApi(() => ({ small: samplePreview.small, hard: [] }))
+  await mount(<RecommendChip />)
+  await settle()
+  assert.equal(document.querySelector('[data-k="recommend-chip"]'), null)
+
+  await unmountAll()
+  useStore.setState({ selectedProjectId: 'proj-1' } as never)
   fakeApi(() => ({ has_rules: true, small: [{ bot_id: 'b4', name: 'opu-clau-1', key: 'claude:cc1', pool: 'main', drop: 'never' }], hard: [] }))
   await mount(<RecommendChip />)
   await settle()
   assert.equal(document.querySelector('[data-k="recommend-chip"]'), null)
 
   await unmountAll()
+  useStore.setState({ selectedProjectId: 'proj-1' } as never)
+  fakeApi(() => ({ has_rules: true, small: [{ bot_id: 'b1', name: 'son-M-clau-2', key: 'claude:cc0', pool: 'main', state: 'idle', rank: 2 }], hard: [] }))
+  await mount(<RecommendChip />)
+  await settle()
+  assert.equal(document.querySelector('[data-k="recommend-chip"]'), null)
+
+  await unmountAll()
+  useStore.setState({ selectedProjectId: 'proj-1' } as never)
   fakeApi(() => {
     throw new Error('404')
   })
@@ -117,11 +134,12 @@ test('collapsed chip text, 44px phone hit target CSS, and expand/collapse intera
 
 test('renders near_reset bullet and English locale copy', async () => {
   setLangOverride('en')
+  useStore.setState({ selectedProjectId: 'proj-1' } as never)
   fakeApi(() => ({
     has_rules: true,
     small: [
-      { bot_id: 'b1', name: 'son-M-clau-2', key: 'claude:cc1', pool: 'main', model: 'claude-sonnet-5-6', state: 'idle', class: 'first', near_reset: true, left_pct: 18, hours_to_reset: 7.5 },
-      { bot_id: 'b2', name: 'neo-M-agy-5', key: 'agy:ag0', pool: 'main', model: 'gemini-4-neon-medium', state: 'idle', class: 'normal' },
+      { bot_id: 'b1', name: 'son-M-clau-2', key: 'claude:cc1', pool: 'main', model: 'claude-sonnet-5-6', state: 'idle', class: 'first', near_reset: true, left_pct: 18, hours_to_reset: 7.5, score: 2.4, rank: 1 },
+      { bot_id: 'b2', name: 'neo-M-agy-5', key: 'agy:ag0', pool: 'main', model: 'gemini-4-neon-medium', state: 'idle', class: 'normal', rank: 2 },
       { bot_id: 'b3', name: 'opu-clau-1', key: 'claude:cc0', pool: 'main', drop: 'model_denied' },
     ],
     hard: [],

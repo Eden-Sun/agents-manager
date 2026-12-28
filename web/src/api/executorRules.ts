@@ -70,7 +70,9 @@ export interface Candidate {
   class?: string
   left_pct?: number
   hours_to_reset?: number
+  score?: number
   near_reset?: boolean
+  rank?: number
   drop?: string
 }
 

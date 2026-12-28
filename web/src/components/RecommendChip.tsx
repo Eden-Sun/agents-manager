@@ -112,11 +112,16 @@ export function RecommendChip() {
   useDismiss(open, wrapRef, () => setOpen(false))
 
   useEffect(() => {
+    if (!projectId) {
+      setPreview(null)
+      setOpen(false)
+      return
+    }
     let cancelled = false
     fetchPreview(projectId)
       .then((res) => {
         if (cancelled) return
-        if (!res || typeof res !== 'object' || res.has_rules === false || !Array.isArray(res.small)) {
+        if (!res || typeof res !== 'object' || res.has_rules !== true || !Array.isArray(res.small)) {
           setPreview(null)
           setOpen(false)
           return
@@ -134,14 +139,13 @@ export function RecommendChip() {
     }
   }, [projectId, quota])
 
-  if (!preview || preview.has_rules === false) return null
+  if (!preview || preview.has_rules !== true) return null
   const small = Array.isArray(preview.small) ? preview.small : []
-  const eligible = small.filter((c) => !c.drop)
-  const dropped = small.filter((c) => Boolean(c.drop))
-  const winner = eligible[0] ?? null
+  const winner = small.find((c) => !c.drop && c.rank === 1) ?? null
   if (!winner) return null
+  const others = small.filter((c) => !c.drop && c !== winner)
+  const dropped = small.filter((c) => Boolean(c.drop))
 
-  const others = eligible.slice(1)
   const winnerName = winner.name || winner.bot_id
   const winnerState = stateLabel(winner.state, t)
   const bullets = winnerBullets(winner, t)
@@ -200,7 +204,7 @@ export function RecommendChip() {
               <ol className="recommend-others" start={2}>
                 {others.map((c, idx) => (
                   <li key={c.bot_id} className="recommend-other-row">
-                    <span className="recommend-other-num">{idx + 2}</span>
+                    <span className="recommend-other-num">{c.rank ?? idx + 2}</span>
                     <div className="recommend-other-body">
                       <div className="recommend-other-name">
                         {c.name || c.bot_id}

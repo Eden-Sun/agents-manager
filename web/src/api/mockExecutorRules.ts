@@ -21,9 +21,9 @@ const candidates = (): Candidate[] => [
 ]
 
 const previewCandidates = (): Candidate[] => [
-  candidate('son-M-clau-2', { key: 'claude:cc0', model: 'claude-sonnet-5-6', state: 'idle', class: 'first', left_pct: 57, hours_to_reset: 89 }),
-  candidate('neo-M-agy-5', { key: 'agy:ag0', model: 'gemini-4-neon-medium', state: 'idle', class: 'normal', left_pct: 82, hours_to_reset: 4.5 }),
-  candidate('son-M-clau-1', { key: 'claude:cc0', model: 'claude-sonnet-5-6', state: 'busy', class: 'first', left_pct: 57, hours_to_reset: 89 }),
+  candidate('son-M-clau-2', { key: 'claude:cc0', model: 'claude-sonnet-5-6', state: 'idle', class: 'first', left_pct: 57, hours_to_reset: 89, score: 0.64, rank: 1 }),
+  candidate('neo-M-agy-5', { key: 'agy:ag0', model: 'gemini-4-neon-medium', state: 'idle', class: 'normal', left_pct: 82, hours_to_reset: 4.5, score: 18.22, rank: 2 }),
+  candidate('son-M-clau-1', { key: 'claude:cc0', model: 'claude-sonnet-5-6', state: 'busy', class: 'first', left_pct: 57, hours_to_reset: 89, score: 0.64, rank: 3 }),
   candidate('opu-clau-1', { key: 'claude:cc1', model: 'claude-opus-5-6', state: 'idle', class: undefined, drop: 'under_reserve' }),
   candidate('sol-M-code-1', { key: 'codex:co0', model: 'codex-sol-1', state: 'stopped', class: undefined, drop: 'disabled' }),
 ]
@@ -71,7 +71,13 @@ export async function mockExecutorRules(method: string, path: string, body?: unk
     rules = rules.filter((r) => !same(r, q.get('key') ?? '', q.get('pool') ?? '', q.get('model') ?? ''))
     return { deleted: true }
   }
-  if (route === '/executor-rules/preview') return { has_rules: true, small: previewCandidates(), hard: previewCandidates().slice(1) }
+  if (route === '/executor-rules/preview') {
+    const q = new URLSearchParams(query)
+    if (q.get('project_id')) {
+      return { has_rules: true, small: previewCandidates(), hard: previewCandidates().slice(1) }
+    }
+    return { small: candidates(), hard: candidates().slice(1) }
+  }
   if (route === '/executor-rules/shadow') return { rows, summary: summary() } satisfies RuleShadow
   const id = Number(route.split('/').pop())
   rows = rows.map((r) => (r.id === id ? { ...r, mark: (body as { mark: ShadowRow['mark'] }).mark } : r))
