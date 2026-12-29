@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type { FakeRequest } from '../testing/domHarness'
 import { act, click, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
+import { setLangPref } from '../lib/i18n'
 import { ManagerWorkModeSwitch } from './ManagerWorkModeSwitch'
 
 afterEach(unmountAll)
@@ -52,7 +53,7 @@ test('phone variant on manager of expert project shows ON state', async () => {
   const btn = toggleBtn()
   assert.equal(btn.getAttribute('role'), 'switch')
   assert.equal(btn.getAttribute('aria-checked'), 'true')
-  assert.match(btn.textContent ?? '', /開啟/)
+  assert.equal(btn.querySelector('.mgr-work-mode-state')?.textContent, '開')
   assert.match(document.body.textContent ?? '', /顧問保溫中/)
 })
 
@@ -132,4 +133,18 @@ test('tap OFF without qualifying advisor toggles silently', async () => {
   assert.deepEqual(workModeCalls(requests)[0]!.body, { work_mode: false })
   assert.equal(dialog(), null)
   assert.deepEqual(calls(requests, '/compact'), [])
+})
+
+test('English phone toggle shows Off and On, not Close', async () => {
+  setLangPref('en')
+  try {
+    await seed([bot('mgr')], {}, proj({ work_mode: false }))
+    stubFetch()
+    await mount(<ManagerWorkModeSwitch botId="mgr" variant="phone" />)
+    assert.equal(toggleBtn().querySelector('.mgr-work-mode-state')?.textContent, 'Off')
+    await act(() => useStore.setState({ projects: [proj({ work_mode: true })] as never }))
+    assert.equal(toggleBtn().querySelector('.mgr-work-mode-state')?.textContent, 'On')
+  } finally {
+    setLangPref('zh-TW')
+  }
 })

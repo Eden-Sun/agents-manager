@@ -457,7 +457,6 @@ export default {
   '顧問保溫中': 'Advisors kept warm',
   '工作模式：開啟': 'Work mode: on',
   '工作模式：關閉': 'Work mode: off',
-  '開啟': 'On',
   '開啟時，這個專案的顧問會持續保溫，直到關閉': "While on, this project's advisors are kept warm until you turn it off",
   '儲存失敗，請再試一次': 'Save failed, please try again',
   '專家可直接派工給執行者': 'Specialists can dispatch to workers directly',
