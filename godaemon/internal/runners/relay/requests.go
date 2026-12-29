@@ -499,6 +499,14 @@ type FollowCfg struct {
 	MergeSec  int64
 }
 
+func LongRunningThresholdFromEnv() time.Duration {
+	v, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("AM_RELAY_LONG_RUNNING_SEC")), 10, 64)
+	if err != nil || v <= 0 {
+		return time.Hour
+	}
+	return time.Duration(v) * time.Second
+}
+
 func FollowCfgFromEnv() FollowCfg {
 	get := func(k string, def int64) int64 {
 		v, err := strconv.ParseInt(strings.TrimSpace(os.Getenv(k)), 10, 64)
@@ -652,7 +660,7 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 }
 
 func isHousekeepingCrid(crid string) bool {
-	return db.IsKeepWarmCrid(crid) || strings.HasPrefix(crid, "bg-stuck:") || strings.HasPrefix(crid, "ledger-reminder:") || strings.HasPrefix(crid, "daemon-swap-probe-") || strings.HasPrefix(crid, "relay-request-stuck:")
+	return db.IsKeepWarmCrid(crid) || strings.HasPrefix(crid, "bg-stuck:") || strings.HasPrefix(crid, "ledger-reminder:") || strings.HasPrefix(crid, "daemon-swap-probe-") || strings.HasPrefix(crid, "relay-request-stuck:") || strings.HasPrefix(crid, "relay-request-long:")
 }
 
 func (d *Deps) relayResultOfOwnChild(ctx context.Context, to string, crid *string, created string, turnID string) (bool, error) {
@@ -1074,6 +1082,109 @@ func (d *Deps) stuckNotice(ctx context.Context, id, from, to, reason string, wai
 	return nil
 }
 
+func (d *Deps) checkLongRunning(ctx context.Context, id, from, to, turn string) error {
+	threshold := LongRunningThresholdFromEnv()
+	var created *string
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		created, err = optString(ctx, q, sqlTurnCreated, turn)
+		return err
+	}); err != nil {
+		return err
+	}
+	if created == nil {
+		return nil
+	}
+	t0, ok := parseTS(*created)
+	if !ok {
+		return nil
+	}
+	elapsed := time.Since(t0)
+	tier := 0
+	switch {
+	case elapsed >= 2*threshold:
+		tier = 2
+	case elapsed >= threshold:
+		tier = 1
+	default:
+		return nil
+	}
+	conv, err := db.EnsureConversationID(ctx, d.Store, from)
+	if err != nil {
+		return err
+	}
+	for n := 1; n <= tier; n++ {
+		key := fmt.Sprintf("relay-request-long:%s:%d", id, n)
+		var sent bool
+		if err := d.read(func(q db.CoreConn) error {
+			var err error
+			sent, err = exists(ctx, q, sqlNoticeExists, conv, key)
+			return err
+		}); err != nil {
+			return err
+		}
+		if sent {
+			continue
+		}
+		if err := d.alert(ctx, "relay_request_long_running", fmt.Sprintf("relay_request_long_running:%d:", n), id, from, to); err != nil {
+			return err
+		}
+		if err := d.longRunningNotice(ctx, id, from, to, n, elapsed); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *Deps) longRunningNotice(ctx context.Context, id, from, to string, tier int, elapsed time.Duration) error {
+	if d.Prompter == nil {
+		return errPrompterMissing
+	}
+	name := to
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		var n *string
+		n, err = optString(ctx, q, sqlBotName, to)
+		if err == nil && n != nil {
+			name = *n
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	text := fmt.Sprintf("[daemon 派工執行過久通知，不是新請求] request_id=%s\n目標=%s 已執行 %s，仍在執行中\n請求仍為 delivered，目標尚未回覆。\n查看它的最新回覆與狀態：herdr agent read %s --lines 200\n\n%s", id, name, stuckWaitText(elapsed), name, lcaux.NoticeEnd)
+	key := fmt.Sprintf("relay-request-long:%s:%d", id, tier)
+	tt := to
+	_, perr := d.Prompter.PromptQueueIfBusy(ctx, from, text, key, nil, RelaySrc{From: &tt, DaemonNotice: true})
+	if perr == nil {
+		return nil
+	}
+	if errors.Is(perr, ErrNotWired) {
+		return perr
+	}
+	conv, err := db.EnsureConversationID(ctx, d.Store, from)
+	if err != nil {
+		return err
+	}
+	var hasTurn bool
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		hasTurn, err = exists(ctx, q, sqlNoticeExists, conv, key)
+		return err
+	}); err != nil {
+		return err
+	}
+	if hasTurn {
+		return nil
+	}
+	var lc *ports.LcError
+	if errors.As(perr, &lc) && (lc.Kind == ports.LcConflict || lc.Kind == ports.LcUnavailable) {
+		return errStuckNoticeRetry
+	}
+	slog.Warn("relay long-running notice not accepted", "request", id, "tier", tier, "error", perr)
+	return nil
+}
+
 func stuckWaitText(d time.Duration) string {
 	if d < time.Hour {
 		return fmt.Sprintf("%d 分鐘", int64(d.Minutes()))
@@ -1176,6 +1287,11 @@ func (d *Deps) reconcile(ctx context.Context, id string) error {
 		}
 		if err := d.exec(ctx, sqlAdvance, *turn, ns(runID), next, answered, answered, ns(completed), db.Now(), id); err != nil {
 			return err
+		}
+		if !answered && next == "delivered" {
+			if err := d.checkLongRunning(ctx, id, from, to, *turn); err != nil {
+				return err
+			}
 		}
 		if !answered {
 			return nil

@@ -277,3 +277,131 @@ func TestSameSenderAmendmentContinuesFollowup(t *testing.T) {
 		t.Fatal("another sender's amendment still ends the window")
 	}
 }
+
+func longNoticeCalls(f *reqFx, id string, tier int) []promptCall {
+	f.prompter.mu.Lock()
+	defer f.prompter.mu.Unlock()
+	var out []promptCall
+	key := "relay-request-long:" + id + ":" + string(rune('0'+tier))
+	for _, c := range f.prompter.calls {
+		if c.Key == key {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func longRunningFx(t *testing.T, turnAge time.Duration, turnStatus string) (*reqFx, pair, string) {
+	t.Helper()
+	t.Setenv("AM_RELAY_LONG_RUNNING_SEC", "60")
+	f := newReqFx(t)
+	p := f.pair(false)
+	turn := f.turn(p.bc, p.brun, turnStatus, at(-turnAge), "")
+	f.exec("UPDATE turns SET delivery_verified=1 WHERE id=?", turn)
+	id := f.request(p.a, p.b, turn, "delivered")
+	return f, p, id
+}
+
+func TestLongRunningTier1FiresOnceAtThreshold(t *testing.T) {
+	f, p, id := longRunningFx(t, 61*time.Second, "in_flight")
+	f.deps.Sweep(f.ctx)
+	calls := longNoticeCalls(f, id, 1)
+	if len(calls) != 1 {
+		t.Fatalf("tier1 notice queued once, got %d", len(calls))
+	}
+	if calls[0].Bot != p.a || !calls[0].Src.DaemonNotice {
+		t.Fatal("long-running notice goes to the dispatcher as a daemon notice")
+	}
+	if !strings.Contains(calls[0].Text, id) || !strings.Contains(calls[0].Text, "1 分鐘") {
+		t.Fatalf("long-running notice text: %q", calls[0].Text)
+	}
+	if !strings.HasPrefix(calls[0].Text, "[daemon ") || !strings.Contains(calls[0].Text, "不用回覆 daemon") {
+		t.Fatalf("long-running notice needs the daemon prefix and standard ending: %q", calls[0].Text)
+	}
+	if f.inbox.count("relay_request_long_running:1:"+id) != 1 {
+		t.Fatal("tier1 ops alert fired once")
+	}
+	if st := f.str("SELECT state FROM relay_requests WHERE id=?", id); *st != "delivered" {
+		t.Fatal("long-running notice does not change the request state")
+	}
+	f.deps.Sweep(f.ctx)
+	if len(longNoticeCalls(f, id, 1)) != 1 || f.inbox.count("relay_request_long_running:1:"+id) != 1 {
+		t.Fatal("second sweep does not resend tier1")
+	}
+}
+
+func TestLongRunningBeforeThresholdSendsNothing(t *testing.T) {
+	f, _, id := longRunningFx(t, 30*time.Second, "in_flight")
+	f.deps.Sweep(f.ctx)
+	if len(longNoticeCalls(f, id, 1)) != 0 || len(longNoticeCalls(f, id, 2)) != 0 {
+		t.Fatal("below threshold sends nothing")
+	}
+	if f.inbox.count("relay_request_long_running:1:"+id) != 0 {
+		t.Fatal("below threshold does not alert")
+	}
+}
+
+func TestLongRunningTier2AtDoubleThresholdNoTier3(t *testing.T) {
+	f, p, id := longRunningFx(t, 121*time.Second, "in_flight")
+	f.deps.Sweep(f.ctx)
+	if len(longNoticeCalls(f, id, 1)) != 1 {
+		t.Fatal("tier1 notice queued past the threshold")
+	}
+	if f.inbox.count("relay_request_long_running:2:"+id) != 1 {
+		t.Fatal("tier2 ops alert fired once")
+	}
+	f.exec("UPDATE turns SET status='in_flight' WHERE conversation_id=? AND client_request_id=?", p.ac, "relay-request-long:"+id+":1")
+	f.deps.Sweep(f.ctx)
+	if len(longNoticeCalls(f, id, 2)) != 2 {
+		t.Fatalf("tier2 queued after tier1 left the daemon queue, got %d attempts", len(longNoticeCalls(f, id, 2)))
+	}
+	f.exec("UPDATE turns SET status='in_flight' WHERE conversation_id=? AND client_request_id=?", p.ac, "relay-request-long:"+id+":2")
+	f.exec("UPDATE turns SET created_at=? WHERE id IN (SELECT to_turn_id FROM relay_requests WHERE id=?)", at(-10*time.Minute), id)
+	f.deps.Sweep(f.ctx)
+	if len(longNoticeCalls(f, id, 1)) != 1 || len(longNoticeCalls(f, id, 2)) != 2 {
+		t.Fatal("no resend and no tier3")
+	}
+}
+
+func TestLongRunningCompletedTurnSendsNothing(t *testing.T) {
+	f, p, id := longRunningFx(t, 121*time.Second, "completed")
+	f.exec("UPDATE turns SET completed_at=? WHERE conversation_id=?", at(-1*time.Second), p.bc)
+	f.deps.Sweep(f.ctx)
+	if len(longNoticeCalls(f, id, 1)) != 0 || len(longNoticeCalls(f, id, 2)) != 0 {
+		t.Fatal("completed turn sends nothing")
+	}
+}
+
+func TestLongRunningPendingStateSendsNothing(t *testing.T) {
+	t.Setenv("AM_RELAY_LONG_RUNNING_SEC", "60")
+	f := newReqFx(t)
+	p := f.pair(false)
+	turn := f.turn(p.bc, p.brun, "in_flight", at(-121*time.Second), "")
+	f.exec("UPDATE turns SET delivery_verified=0 WHERE id=?", turn)
+	id := f.request(p.a, p.b, turn, "pending")
+	f.deps.Sweep(f.ctx)
+	if len(longNoticeCalls(f, id, 1)) != 0 || len(longNoticeCalls(f, id, 2)) != 0 {
+		t.Fatal("pending (not delivered) sends nothing")
+	}
+}
+
+func TestLongRunningNoticeRetriesWhenDispatcherBusy(t *testing.T) {
+	f, _, id := longRunningFx(t, 61*time.Second, "in_flight")
+	f.prompter.hasNoticeErr = true
+	f.prompter.noticeErr = ports.NewLcConflict("queue_slot_taken", nil)
+	f.deps.Sweep(f.ctx)
+	if len(longNoticeCalls(f, id, 1)) != 1 {
+		t.Fatal("one refused attempt")
+	}
+	if f.inbox.count("relay_request_long_running:1:"+id) != 1 {
+		t.Fatal("ops alert fired once before the refusal")
+	}
+	f.prompter.noticeErr = nil
+	f.deps.Sweep(f.ctx)
+	if len(longNoticeCalls(f, id, 1)) != 2 {
+		t.Fatalf("retry queued the notice, got %d calls", len(longNoticeCalls(f, id, 1)))
+	}
+	if f.inbox.count("relay_request_long_running:1:"+id) != 1 {
+		t.Fatal("ops alert still fired only once")
+	}
+}
