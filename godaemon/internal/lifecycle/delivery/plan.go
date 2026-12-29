@@ -4,7 +4,9 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
@@ -19,6 +21,13 @@ func ReadComposer(ctx context.Context, p Pane, pane string) (string, error) {
 
 func notAttempted(reason string) *Delivered {
 	return &Delivered{Kind: NotAttempted, Reason: reason, Retry: true}
+}
+
+func readyBudget(kind, screen string, youngClaude bool) time.Duration {
+	if youngClaude || kind == "agy" && agyscreen.IsSigningIn(screen) {
+		return youngRunReadyWait
+	}
+	return unreadableRetryWait
 }
 
 func unreadable() *Delivered { return notAttempted("composer_unreadable") }
@@ -192,10 +201,7 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 	}
 	ready := s.ComposerReady(ctx, run, bot.Kind, screen)
 	if isUnreadable(ready) {
-		budget := unreadableRetryWait
-		if claude && s.youngRun(run) {
-			budget = youngRunReadyWait
-		}
+		budget := readyBudget(bot.Kind, screen, claude && s.youngRun(run))
 		start := s.Clock.MonoNow()
 		for s.Clock.Since(start) < budget && !(claude && claudeDialogShown(screen)) {
 			if s.Clock.Sleep(ctx, unreadablePoll) != nil {

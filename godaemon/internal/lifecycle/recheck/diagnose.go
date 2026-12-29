@@ -102,6 +102,9 @@ func Diagnose(cx Context, first, last Sample, plain string, s Screens) Finding {
 		(kind == "agy" && (s.AgyBlockingDialog(plain) || s.AgyShortcutsHelpOpen(plain) || s.AgyFeedbackSurveyOpen(plain))) {
 		return found(Blocked, "answerable_prompt")
 	}
+	if kind == "agy" && cx.Turn == nil && agyscreen.IsSigningIn(plain) {
+		return found(Unreadable, "signing_in")
+	}
 	if !first.SameAs(last) {
 		return found(Working, "activity_changed")
 	}

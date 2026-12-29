@@ -224,3 +224,20 @@ func TestCompactionsRetainRunsAndUnapply(t *testing.T) {
 		t.Fatal("RetainRuns must keep applied for active run")
 	}
 }
+
+func TestAgyStatuslineKeepsModelQuotaBucketOnlyWhenPresent(t *testing.T) {
+	with := value(t, `{"model":{"id":"gemini-4-argon","display_name":"Gemini 4 Argon","quota_bucket":" gemini_weekly "},"quota":{"gemini_weekly":{"remaining_fraction":0.5}}}`)
+	raw, ok := StatusJSONFromStatusline(with, nil, nil, 0)
+	if !ok {
+		t.Fatal("no status")
+	}
+	want(t, raw, `"gemini_weekly"`, "model", "quota_bucket")
+	without := value(t, `{"model":{"id":"gemini-4-argon","display_name":"Gemini 4 Argon"}}`)
+	raw, ok = StatusJSONFromStatusline(without, nil, nil, 0)
+	if !ok {
+		t.Fatal("no status")
+	}
+	if strings.Contains(raw, "quota_bucket") {
+		t.Fatalf("a missing bucket must stay missing: %s", raw)
+	}
+}

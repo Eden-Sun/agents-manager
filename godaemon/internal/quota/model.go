@@ -59,6 +59,10 @@ func PoolView(kind string, model *string, q *Quota) Quota {
 	if kind != "agy" || model == nil || !IsClaudeGPTModel(*model) {
 		return *q
 	}
+	return claudeGPTView(q)
+}
+
+func claudeGPTView(q *Quota) Quota {
 	view := q.Clone()
 	view.FiveHour = q.ClaudeGPTFiveHour.Clone()
 	view.SevenDay = q.ClaudeGPTWeekly.Clone()

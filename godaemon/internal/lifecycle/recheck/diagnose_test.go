@@ -273,3 +273,16 @@ func TestAMissingClaudeParserReadsEveryPaneAsBusy(t *testing.T) {
 	got, err = e.observe(t, "claude")
 	wantFinding(t, got, err, Working, "foreground_activity")
 }
+
+func TestAgySigningInIsUnreadableNotWorking(t *testing.T) {
+	signing := "Antigravity CLI\n⠋ Signing in...\n"
+	first := sampleOf(signing, herdr.StatusWorking)
+	last := sampleOf(signing+" ", herdr.StatusWorking)
+	s := &stubScreens{}
+	if got := Diagnose(Context{RunID: "r", Kind: "agy"}, first, last, signing, s); got != (Finding{Unreadable, "signing_in"}) {
+		t.Fatalf("%+v", got)
+	}
+	if got := Diagnose(Context{RunID: "r", Kind: "claude"}, first, last, signing, s); got == (Finding{Unreadable, "signing_in"}) {
+		t.Fatal("the rule is agy-only")
+	}
+}

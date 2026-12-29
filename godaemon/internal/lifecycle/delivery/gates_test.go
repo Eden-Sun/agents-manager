@@ -490,3 +490,19 @@ func TestACompletionMenuThatWillNotCloseStopsTheRetryEnter(t *testing.T) {
 	eq(t, d.Kind, Unproven, "unproven")
 	eq(t, strings.Join(r.lp.keys, ","), "enter,escape", "one Escape, no retry Enter")
 }
+
+func TestAStartingAgyWaitsLongerOnlyWhileItSignsIn(t *testing.T) {
+	signing := "Antigravity CLI\n⠋ Signing in...\n"
+	if got := readyBudget("agy", signing, false); got != youngRunReadyWait {
+		t.Fatalf("signing in: %v", got)
+	}
+	if got := readyBudget("agy", "Antigravity CLI\nhello\n", false); got != unreadableRetryWait {
+		t.Fatalf("settled agy: %v", got)
+	}
+	if got := readyBudget("claude", "", true); got != youngRunReadyWait {
+		t.Fatalf("young claude: %v", got)
+	}
+	if got := readyBudget("claude", "", false); got != unreadableRetryWait {
+		t.Fatalf("old claude: %v", got)
+	}
+}
