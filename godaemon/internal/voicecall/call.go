@@ -92,6 +92,8 @@ type Call struct {
 	deaf        bool
 	asked       context.Context
 	meeting     *MeetingCall
+	replacing   bool
+	endedAs     string
 	intro       [][]byte
 	introUntil  time.Time
 	trace       trace
@@ -249,6 +251,7 @@ func (c *Call) finish(end ending) {
 	c.s.settleLater()
 	c.mu.Lock()
 	c.over = true
+	c.endedAs = end.reason
 	if l := c.link; l != nil {
 		l.final = NewEnded(end.reason, end.detail)
 		l.final.Stuck, l.final.Input = end.stuck, end.input

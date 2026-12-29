@@ -871,3 +871,56 @@ test('held 中按靜音後重新整理：daemon 還回報沒靜音，接回仍�
   await flush()
   assert.equal(h2.conns.at(-1)!.resume?.muted, true)
 })
+
+test('被新通話取代的舊頁面醒來：結束為 call_gone，不再開麥克風、不重試、清掉保存的意圖', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  h.now += 5_000
+  const opened = h.mic.streams()
+  h.status = 'gone'
+  h.visible(true)
+  await flush()
+  const calls = h.statusCalls
+  await new Promise((r) => setTimeout(r, 60))
+  const s = await phase()
+  assert.equal(s.phase, 'ended')
+  assert.equal(s.endedReason, 'call_gone')
+  assert.equal(h.mic.streams(), opened)
+  assert.equal(h.statusCalls, calls)
+  assert.equal(readCallResume(), null)
+})
+
+test('被新通話取代的舊頁面以 resume 接回：本機麥克風開一次，收到 call_gone 後全部停掉、不送出音訊，結束為 call_gone 並清掉意圖', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  assert.equal(h.mic.live(), 0)
+  const beforeResume = h.mic.streams()
+  h.status = HELD_30
+  h.visible(true)
+  await flush()
+  assert.equal(h.conns.length, 2)
+  assert.equal(h.mic.streams(), beforeResume + 1, 'the resume opened the microphone once')
+  assert.equal(h.mic.live(), 1, 'the resumed microphone is live while the call is connecting')
+  h.conns[1]!.cb.onEnded({ reason: 'call_gone' })
+  await flush()
+  const s = await phase()
+  assert.equal(s.phase, 'ended')
+  assert.equal(s.endedReason, 'call_gone')
+  assert.equal(h.mic.live(), 0, 'no live microphone track is left after call_gone')
+  assert.equal(h.mic.streams(), beforeResume + 1, 'call_gone did not open the microphone again')
+  assert.equal(h.conns[1]!.frames, 0, 'no audio frame was sent on the resumed connection')
+  assert.equal(readCallResume(), null)
+})
+
+test('新通話開始時覆蓋保存的舊通話意圖：重新整理不會再接回舊的 call_id', async () => {
+  const h = await setup()
+  rememberCallResume('b1', 'c-old', false)
+  await h.mod.startVoiceCall('b1', 'Bot')
+  await flush()
+  assert.equal(readCallResume(), null)
+  h.conns[0]!.cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+  await flush()
+  assert.equal(readCallResume()?.call_id, 'c1')
+})

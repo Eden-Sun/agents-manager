@@ -16,9 +16,13 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kidscache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -47,6 +51,12 @@ type world struct {
 	quotas   map[string]quota.Quota
 	exempt   map[string]bool
 }
+
+type noKeepWarmWindows struct{}
+
+func (noKeepWarmWindows) WindowOpen(string) bool { return false }
+func (noKeepWarmWindows) EchoOpen(string) bool   { return false }
+func (noKeepWarmWindows) RetainRuns([]string)    {}
 
 func (w *world) Fence(_ context.Context, host ports.HostID) (*ports.HostFence, error) {
 	w.mu.Lock()
@@ -94,7 +104,8 @@ func newWorld(t *testing.T) *world {
 	w := &world{t: t, raw: raw, quotas: map[string]quota.Quota{}, exempt: map[string]bool{}}
 	deputy := &relay.Deps{Store: store, Locks: relay.NewLocks()}
 	w.deps = Deps{Store: store, Deputy: deputy, Agents: w, Hosts: w, Quotas: w, Identities: w, Clock: w,
-		Clusters: &expertcluster.Deps{Store: store, Quotas: w, Identities: w, FiveHour: w, Deputy: deputy}}
+		CacheClock: cacheclock.New(noKeepWarmWindows{}, portstest.NewFakeClock(noon.UnixMilli())),
+		Clusters:   &expertcluster.Deps{Store: store, Quotas: w, Identities: w, FiveHour: w, Deputy: deputy}}
 	if !Configure(w.deps) {
 		t.Fatal("every part is there")
 	}
@@ -451,12 +462,83 @@ func TestAWarmCacheOutranksACheaperModel(t *testing.T) {
 	turn("codex", ago(time.Minute))
 	turn("codex-cold", ago(61*time.Minute))
 	out := w.ok("user", "p1/peers?for=x")
-	if got := ids(rowsOf(out, "candidates")); got != "edge warm codex cheap cold codex-cold grok" {
+	if got := ids(rowsOf(out, "candidates")); got != "warm codex cheap cold edge codex-cold grok" {
 		t.Fatal(got)
 	}
-	for id, want := range map[string]float64{"edge": 110, "warm": 110, "codex": 110, "codex-cold": 100, "cold": 100, "cheap": 100, "grok": 100} {
+	for id, want := range map[string]float64{"edge": 100, "warm": 110, "codex": 110, "codex-cold": 100, "cold": 100, "cheap": 100, "grok": 100} {
 		if c := w.pick(out, "candidates", id); c["score"] != want || strings.HasSuffix(reasons(c), "cache 熱") != (want == 110) {
 			t.Errorf("%s: %v", id, c)
+		}
+	}
+}
+
+func TestCacheWarmRankingFollowsTheSharedClockVerdict(t *testing.T) {
+	w := newWorld(t)
+	at := func(hhmm string) string { return "2026-09-02T" + hhmm + ":00.000Z" }
+	conv := func(bot, created string) {
+		w.bot(bot, "executor", "model='claude-opus-5-5'")
+		w.exec("INSERT INTO conversations(id,bot_id,created_at) VALUES(?,?,?)", "cv-"+bot, bot, created)
+	}
+	turn := func(bot, id, created, completed, crid string) {
+		w.exec("INSERT INTO turns(id,conversation_id,origin,status,delivery,client_request_id,created_at,completed_at) VALUES(?,?,'web','completed','ok',?, ?,?)", id, "cv-"+bot, crid, created, completed)
+	}
+	conv("kw20", at("10:00"))
+	w.run("kw20", "idle")
+	turn("kw20", "t-kw20", at("10:00"), at("10:30"), "")
+	turn("kw20", "t-kw20-kw", at("11:38"), at("11:40"), "keep-warm:kw20")
+
+	conv("old90", at("10:00"))
+	w.run("old90", "idle")
+	turn("old90", "t-old90", at("10:00"), at("10:30"), "")
+
+	conv("kw90", at("09:50"))
+	w.run("kw90", "idle")
+	turn("kw90", "t-kw90", at("09:50"), at("10:10"), "")
+	turn("kw90", "t-kw90-kw", at("10:28"), at("10:30"), "keep-warm:kw90")
+
+	conv("halted", at("11:40"))
+	turn("halted", "t-halted", at("11:40"), at("11:50"), "")
+
+	out := w.ok("user", "p1/peers?for=x")
+	want := map[string]float64{"kw20": 110, "old90": 100, "kw90": 100}
+	for id, score := range want {
+		c := w.pick(out, "candidates", id)
+		if c["score"] != score || strings.HasSuffix(reasons(c), "cache 熱") != (score == 110) {
+			t.Errorf("%s: %v", id, c)
+		}
+	}
+	if c := w.pick(out, "candidates", "halted"); strings.Contains(reasons(c), "cache 熱") {
+		t.Errorf("a bot with no run must not be warm: %v", c)
+	}
+
+	runs, err := db.AllActiveRuns(t.Context(), w.raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byBot := map[string]db.Run{}
+	for _, r := range runs {
+		byBot[r.BotID] = r
+	}
+	lasts, err := cacheclock.LastTurnsByBot(t.Context(), w.raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"kw20", "old90", "kw90"} {
+		r := byBot[id]
+		var last *cacheclock.LastTurn
+		if lt, ok := lasts[id]; ok {
+			last = &lt
+		}
+		annotated := map[string]any{"id": r.ID, "agent_status": r.AgentStatus}
+		if r.AgentStatusSince != nil {
+			annotated["agent_status_since"] = *r.AgentStatusSince
+		}
+		w.deps.CacheClock.Annotate(annotated, "claude", last, noon)
+		kid := kidscache.NewKid(id, &kidscache.RunView{ID: r.ID, AgentStatus: r.AgentStatus, StatusSince: r.AgentStatusSince}, annotated, last, noon)
+		kidsWarm := kid.Status == "working" || (kid.WarmSecs != nil && *kid.WarmSecs > 0)
+		rankingWarm := strings.HasSuffix(reasons(w.pick(out, "candidates", id)), "cache 熱")
+		if kidsWarm != rankingWarm {
+			t.Errorf("%s: kids warm %v (warm secs %v), ranking warm %v", id, kidsWarm, kid.WarmSecs, rankingWarm)
 		}
 	}
 }
@@ -606,7 +688,7 @@ func TestTheTracksOwnSpecialistLeadsAndOtherSpecialistsDropOut(t *testing.T) {
 	if ids(cands) != "mine a-exec" || !strings.Contains(reasons(cands[0]), "專家（同 track）") {
 		t.Fatal(cands)
 	}
-	if _, has := cands[0]["tier"]; has || cands[0]["score"] != 0.0 {
+	if _, has := cands[0]["tier"]; has || cands[0]["score"] != 10.0 {
 		t.Errorf("a specialist leads for its track, not its score: %v", cands[0])
 	}
 	w.exec("UPDATE runs SET state='stopped' WHERE bot_id='mine'")

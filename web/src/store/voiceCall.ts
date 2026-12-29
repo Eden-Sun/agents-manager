@@ -518,6 +518,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
   established = false
   pendingBackgroundHold = false
   endingThen = null
+  clearCallIntent()
   unmuteUnconfirmed = false
   storageUntrusted = false
   acquireMic('call', () => {

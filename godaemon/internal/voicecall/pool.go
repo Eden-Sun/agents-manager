@@ -162,10 +162,11 @@ func (p *Pool) Start(ctx context.Context, botID string) (*Call, *Link, *Refusal)
 	}
 	p.admitMu.Lock()
 	defer p.admitMu.Unlock()
-	if p.hasBot(botID) {
+	target := p.forHost(host)
+	if p.busyFor(botID, target) {
 		return nil, nil, &Refusal{Reason: RefuseBusy}
 	}
-	return p.forHost(host).Start(ctx, botID)
+	return target.Start(ctx, botID)
 }
 
 func (p *Pool) ReserveMeetingFor(ctx context.Context, botID string) (*MeetingReservation, bool) {

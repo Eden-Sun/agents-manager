@@ -183,17 +183,28 @@ func (s *Service) start(ctx context.Context, botID string, slot *MeetingReservat
 	}
 	c.trace.start = time.Now()
 	c.view.CallID = c.ID
-	s.mu.Lock()
-	if s.stopped || s.current != nil || s.meeting != slot || slot != nil && slot.admitted {
+	for {
+		s.mu.Lock()
+		prev := s.current
+		if s.stopped || s.meeting != slot || slot != nil && slot.admitted || prev != nil && (meeting != nil || slot != nil || prev.BotID != botID) {
+			s.mu.Unlock()
+			cancel()
+			return nil, nil, &Refusal{Reason: RefuseBusy}
+		}
+		if prev == nil {
+			s.current = c
+			if slot != nil {
+				slot.admitted = true
+			}
+			s.mu.Unlock()
+			break
+		}
 		s.mu.Unlock()
-		cancel()
-		return nil, nil, &Refusal{Reason: RefuseBusy}
+		if no := s.awaitReplaced(ctx, prev); no != nil {
+			cancel()
+			return nil, nil, no
+		}
 	}
-	s.current = c
-	if slot != nil {
-		slot.admitted = true
-	}
-	s.mu.Unlock()
 	link := c.attach()
 	if meeting != nil {
 		context.AfterFunc(ctx, func() { c.End(EndHangup, "") })

@@ -65,7 +65,6 @@ func TestAHoldMessageLeavesTheCallHeldWithItsDeadline(t *testing.T) {
 	if m["call_id"] != "call-1" || m["bot_id"] != "b1" || m["remaining_seconds"] == nil || m["held_seconds"] == nil || m["confirmation_required"] != false || m["muted"] != false {
 		t.Fatalf("status fields: %v", m)
 	}
-	r.ended(r.open(`{"type":"start"}`), voicecall.RefuseBusy)
 	code, _ := r.status("/api/bots/b1/voice/call/other")
 	if code != http.StatusNotFound {
 		t.Fatalf("another call id: %d", code)
@@ -86,6 +85,17 @@ func TestAHoldMessageLeavesTheCallHeldWithItsDeadline(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func TestAStartForAHeldBotReplacesTheHeldCall(t *testing.T) {
+	r := newCallRig(t)
+	conn := r.open(`{"type":"start"}`)
+	r.until(conn, isListening)
+	r.send(conn, websocket.MessageText, []byte(`{"type":"hold"}`))
+	waitClosed(t, conn)
+	r.waitHeld(true)
+	next := r.open(`{"type":"start"}`)
+	r.until(next, isListening)
 }
 
 func TestADroppedSocketIsHeldAndResumeReattaches(t *testing.T) {
