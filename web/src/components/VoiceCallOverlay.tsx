@@ -99,6 +99,7 @@ export function VoiceCallOverlay() {
   const macInput = useVoiceCallStore((s) => s.macInput)
   const startedAt = useVoiceCallStore((s) => s.startedAt)
   const holdUntil = useVoiceCallStore((s) => s.holdUntil)
+  const attachedElsewhere = useVoiceCallStore((s) => s.attachedElsewhere)
   const sheetOpen = useVoiceCallStore((s) => s.sheetOpen)
   const notReadyBotId = useVoiceCallStore((s) => s.notReadyBotId)
   const notReadyBot = useStore((s) => (notReadyBotId ? s.bots.find((b) => b.id === notReadyBotId) ?? null : null))
@@ -180,7 +181,7 @@ export function VoiceCallOverlay() {
 
   const elapsed = startedAt ? formatCallClock(Math.max(0, now - startedAt)) : '00:00'
   const stateLabel =
-    phase === 'held'
+    phase === 'held' && !attachedElsewhere
       ? t('通話保留中 · {clock}', { clock: formatCallClock(Math.max(0, (holdUntil ?? now) - now)) })
       : voiceCallStateLabel(phase, t)
 

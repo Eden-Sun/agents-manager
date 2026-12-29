@@ -1156,3 +1156,32 @@ test('結束保留中的通話失敗：顯示結束中並可重試，成功後�
   assert.equal(attempts, 2)
   assert.equal(useVoiceCallStore.getState().phase, 'idle')
 })
+
+test('保留中的通話已在另一個分頁開啟：顯示提示，只提供結束通話', async () => {
+  const { setVoiceCallDepsForTest: setDeps } = await import('../store/voiceCall')
+  let hangups = 0
+  setDeps({
+    support: () => 'ok',
+    hangupById: async () => {
+      hangups += 1
+      return 'ok'
+    },
+    holdStatus: async () => 'gone',
+    foreground: () => true,
+    now: () => Date.now(),
+  })
+  useStore.setState({ bots: [bot('b1', 'voice-bot', READY_PHONE)] } as never)
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'held', holdUntil: Date.now() + 500_000, attachedElsewhere: true, sheetOpen: true })
+  })
+  await settle()
+  assert.match(root.textContent ?? '', /這通通話已在另一個分頁開啟/)
+  assert.equal(Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-held-box button')).some((b) => b.textContent === '繼續通話'), false)
+  const end = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-held-box button')).find((b) => b.textContent === '結束通話')
+  assert.ok(end)
+  await click(end)
+  await settle()
+  assert.equal(hangups, 1)
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
+})

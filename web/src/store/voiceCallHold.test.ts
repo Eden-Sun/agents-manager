@@ -53,6 +53,7 @@ async function setup() {
     foreground: true,
     status: HELD_30 as VoiceCallHoldStatus | 'gone',
     statusQueue: [] as (VoiceCallHoldStatus | 'gone')[],
+    statusCalls: 0,
     hangupFail: false,
     open: true,
     audioGate: null as Promise<void> | null,
@@ -73,7 +74,10 @@ async function setup() {
     support: () => 'ok',
     now: () => h.now,
     foreground: () => h.foreground,
-    holdStatus: async () => h.statusQueue.shift() ?? h.status,
+    holdStatus: async () => {
+      h.statusCalls += 1
+      return h.statusQueue.shift() ?? h.status
+    },
     hangupById: async (b: string, c: string) => {
       h.hangups.push(`${b}/${c}`)
       if (h.hangupFail) throw new Error('offline')
@@ -523,4 +527,78 @@ test('保留中被縮小時，需要確認的提示會把面板打開', async ()
   const s = await phase()
   assert.equal(s.holdPrompt, true)
   assert.equal(s.sheetOpen, true)
+})
+
+test('重新接回被另一個分頁接走（call_attached）：不掉線、不結束、不自動重連，保留資料，可以結束通話', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  h.status = HELD_30
+  h.visible(true)
+  await flush()
+  assert.equal(h.conns.length, 2)
+  h.conns[1]!.cb.onEnded({ reason: 'call_attached' })
+  await flush()
+  let s = await phase()
+  assert.equal(s.phase, 'held')
+  assert.equal(s.attachedElsewhere, true)
+  assert.equal(s.endedReason, null)
+  assert.equal(s.holdPrompt, false)
+  assert.notEqual(readCallResume(), null)
+  const calls = h.statusCalls
+  h.visible(false)
+  h.visible(true)
+  await new Promise((r) => setTimeout(r, 2100))
+  s = await phase()
+  assert.equal(s.phase, 'held')
+  assert.equal(h.conns.length, 2, 'no automatic reconnect while attached elsewhere')
+  assert.equal(h.statusCalls, calls, 'no status polling while attached elsewhere')
+  assert.equal(h.hangups.length, 0, 'the refusal does not hang up')
+  h.mod.resumeHeldVoiceCall(false)
+  await flush()
+  assert.equal(h.conns.length, 2, 'resume is not offered while attached elsewhere')
+  h.mod.hangupVoiceCall()
+  await flush()
+  s = await phase()
+  assert.equal(s.phase, 'idle')
+  assert.deepEqual(h.hangups, ['b1/c1'])
+  assert.equal(readCallResume(), null)
+})
+
+test('重新整理後 status 仍是 200 但一直不是保留中（另一個分頁接著）：進入已在另一個分頁，不視為過期或結束', { timeout: 20_000 }, async () => {
+  const h = await setup()
+  rememberCallResume('b1', 'c1', false)
+  h.statusQueue = Array.from({ length: 12 }, () => ({ held: false, heldSeconds: 0, remainingSeconds: 0, confirmationRequired: false }) as VoiceCallHoldStatus)
+  h.mod.restoreHeldVoiceCall()
+  await flush()
+  await new Promise((r) => setTimeout(r, 11_000))
+  const s = await phase()
+  assert.equal(s.phase, 'held')
+  assert.equal(s.attachedElsewhere, true)
+  assert.equal(s.endedReason, null)
+  assert.notEqual(readCallResume(), null)
+})
+
+test('狀態路由的 muted 優先於 sessionStorage：保存的是靜音但 daemon 說沒靜音，就以 daemon 為準', async () => {
+  const h = await setup()
+  rememberCallResume('b1', 'c1', true)
+  h.status = { ...HELD_30, muted: false }
+  h.mod.restoreHeldVoiceCall()
+  await flush()
+  assert.equal(h.conns.at(-1)!.resume?.muted, false)
+  assert.equal((await phase()).muted, false)
+})
+
+test('確認接回時送出的靜音狀態取自狀態路由（先 refresh 才顯示確認）', async () => {
+  const h = await setup()
+  rememberCallResume('b1', 'c1', false)
+  h.status = { ...HELD_120, muted: true }
+  h.mod.restoreHeldVoiceCall()
+  await flush()
+  assert.equal((await phase()).holdPrompt, true)
+  assert.equal(h.conns.length, 0)
+  await h.mod.resumeHeldVoiceCall(true)
+  await flush()
+  assert.equal(h.conns.at(-1)!.resume?.muted, true)
+  assert.equal(h.conns.at(-1)!.resume?.confirm, true)
 })

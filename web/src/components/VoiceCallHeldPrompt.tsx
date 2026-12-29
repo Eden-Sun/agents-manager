@@ -8,6 +8,7 @@ export function VoiceCallHeldPrompt() {
   const holdPrompt = useVoiceCallStore((s) => s.holdPrompt)
   const audioGesture = useVoiceCallStore((s) => s.audioGesture)
   const endingFailed = useVoiceCallStore((s) => s.endingFailed)
+  const attachedElsewhere = useVoiceCallStore((s) => s.attachedElsewhere)
 
   if (phase === 'ending') {
     return (
@@ -31,6 +32,18 @@ export function VoiceCallHeldPrompt() {
         <button type="button" className="btn primary vc-held-btn" onClick={() => void restoreVoiceCallAudio()}>
           {t('點一下恢復通話')}
         </button>
+      </div>
+    )
+  }
+  if (phase === 'held' && attachedElsewhere) {
+    return (
+      <div className="vc-held-box" role="alert">
+        <strong>{t('這通通話已在另一個分頁開啟')}</strong>
+        <div className="vc-held-actions">
+          <button type="button" className="btn" onClick={() => hangupVoiceCall()}>
+            {t('結束通話')}
+          </button>
+        </div>
       </div>
     )
   }

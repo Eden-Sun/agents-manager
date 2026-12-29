@@ -758,3 +758,43 @@ test('音訊上下文恢復有時限：一直卡住的 resume 不會讓「點一
   const rejected = { state: 'suspended', resume: async () => Promise.reject(new Error('gesture')) }
   assert.equal(await waitForRunningContext(rejected, 1_000), false)
 })
+
+test('daemon 的 hold 事件（held:true 含 held_at 與 deadline）不改變頁面狀態', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  const seen: string[] = []
+  try {
+    connectVoiceCall(
+      'b1',
+      {
+        onState: () => seen.push('state'),
+        onNotice: () => seen.push('notice'),
+        onEnded: () => seen.push('ended'),
+        onDetached: () => seen.push('detached'),
+        onAudio: () => seen.push('audio'),
+      },
+      {
+        mintTicket: async () => 'tk',
+        createSocket: (url) => {
+          const s = new FakeSocket(url)
+          sockets.push(s)
+          return s as unknown as WebSocket
+        },
+        now: () => 1_000,
+        foreground: () => true,
+        heartbeatMs: 10_000,
+      },
+      undefined,
+      { callId: 'c1', confirm: false, muted: false },
+    )
+    await new Promise((r) => setTimeout(r, 10))
+    sockets[0]!.emitOpen()
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'hold', call_id: 'c1', held: true, held_at: '2026-12-29T10:00:00.000Z', deadline: '2026-12-29T10:10:00.000Z' }))
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'hold', call_id: 'c1', held: false }))
+    assert.deepEqual(seen, [])
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})
