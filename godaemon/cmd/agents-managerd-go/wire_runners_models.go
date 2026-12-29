@@ -41,5 +41,6 @@ func wireRunnersModels(c *core) {
 	})
 	ledger := runaux.NewLedger(c.lifetime(), c.rt.Clock, c.rt.BgTasks)
 	c.run.models = models
+	c.run.modelsLedger = ledger
 	c.run.modelsRefresh = runaux.NewRefresher(ledger, models, c.run.kindPrefs, c.runnerTools())
 }
