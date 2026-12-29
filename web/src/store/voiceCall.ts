@@ -26,6 +26,7 @@ export interface VoiceCallStoreState {
   startedAt: number | null
   holdUntil: number | null
   holdPrompt: boolean
+  holdRetry: 'network' | 'mic' | null
   audioGesture: boolean
   endingFailed: boolean
   attachedElsewhere: boolean
@@ -49,6 +50,7 @@ const INITIAL: VoiceCallStoreState = {
   startedAt: null,
   holdUntil: null,
   holdPrompt: false,
+  holdRetry: null,
   audioGesture: false,
   endingFailed: false,
   attachedElsewhere: false,
@@ -112,6 +114,22 @@ let endingThen: string | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let deadlineTimer: ReturnType<typeof setTimeout> | null = null
 let endingTimer: ReturnType<typeof setTimeout> | null = null
+let pendingStart: { gen: number; pressedAt: number; resolve: (ms: number) => void; reject: () => void } | null = null
+
+function settleStart(gen: number, ok: boolean): void {
+  if (pendingStart?.gen !== gen) return
+  const p = pendingStart
+  pendingStart = null
+  if (ok) p.resolve(runtimeDeps.now() - p.pressedAt)
+  else p.reject()
+}
+
+function failPendingStart(gen?: number): void {
+  if (gen !== undefined && pendingStart?.gen !== gen) return
+  const p = pendingStart
+  pendingStart = null
+  p?.reject()
+}
 
 export function setVoiceCallDepsForTest(deps: Partial<VoiceCallRuntimeDeps> | null): void {
   runtimeDeps = deps ? { ...DEFAULT_RUNTIME, ...deps } : DEFAULT_RUNTIME
@@ -158,6 +176,10 @@ function persistIntent(ending = false): void {
   writeCallIntent({ bot_id: cur.botId, call_id: cur.callId, muted: cur.muted, ending })
 }
 
+function isMicOpenTimeout(e: unknown): boolean {
+  return e instanceof Error && e.message === 'mic_timeout'
+}
+
 function micEndReason(e: unknown): string {
   const fail = micFailure(e)
   return fail === 'denied'
@@ -172,6 +194,7 @@ function micEndReason(e: unknown): string {
 }
 
 function endCall(reason: string, detail: string | null, extra: Partial<VoiceCallStoreState> = {}): void {
+  failPendingStart()
   clearRetry()
   clearDeadline()
   clearEndingTimer()
@@ -184,6 +207,7 @@ function endCall(reason: string, detail: string | null, extra: Partial<VoiceCall
     endedDetail: detail,
     holdUntil: null,
     holdPrompt: false,
+    holdRetry: null,
     audioGesture: false,
     endingFailed: false,
     attachedElsewhere: false,
@@ -192,7 +216,7 @@ function endCall(reason: string, detail: string | null, extra: Partial<VoiceCall
   })
 }
 
-function enterHeld(): void {
+function enterHeld(retryReason: 'network' | 'mic' = 'network'): void {
   const cur = useVoiceCallStore.getState()
   if (!cur.botId || !cur.callId) {
     endCall('phone_lost', null)
@@ -202,16 +226,18 @@ function enterHeld(): void {
   activeConn = null
   pendingBackgroundHold = false
   dropMedia()
+  const exhausted = runtimeDeps.foreground() && resumeFails >= MAX_RESUME_FAILS
   useVoiceCallStore.setState({
     phase: 'held',
     holdUntil: runtimeDeps.now() + VOICE_CALL_HOLD_LIMIT_MS,
     holdPrompt: false,
+    holdRetry: exhausted ? retryReason : null,
     audioGesture: false,
     attachedElsewhere: false,
   })
   persistIntent()
   scheduleDeadline()
-  if (!runtimeDeps.foreground() || resumeFails >= MAX_RESUME_FAILS) return
+  if (!runtimeDeps.foreground() || exhausted) return
   resumeFails += 1
   void refreshHold()
 }
@@ -323,6 +349,7 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
         attention: msg.attention,
         holdUntil: null,
         holdPrompt: false,
+        holdRetry: null,
         attachedElsewhere: false,
       }))
       persistIntent()
@@ -419,10 +446,30 @@ function restartMedia(): void {
   })
   openMedia(gen).then(
     (audio) => {
-      if (activeGen === gen) activeAudio = audio
+      if (activeGen !== gen) {
+        audio.stop()
+        return
+      }
+      if (!runtimeDeps.foreground()) {
+        dropMedia()
+        pendingBackgroundHold = true
+        settleStart(gen, true)
+        return
+      }
+      activeAudio = audio
+      settleStart(gen, true)
     },
     (e: unknown) => {
       if (e instanceof MicSuperseded || activeGen !== gen) return
+      if (isMicOpenTimeout(e) && useVoiceCallStore.getState().callId) {
+        failPendingStart()
+        const conn = activeConn
+        activeConn = null
+        conn?.hold()
+        resumeFails = MAX_RESUME_FAILS
+        enterHeld('mic')
+        return
+      }
       const conn = activeConn
       activeGen++
       activeConn = null
@@ -472,12 +519,10 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
     sheetOpen: true,
   })
 
+  failPendingStart()
   const pressedAt = runtimeDeps.now()
-  let micStarted: (ms: number) => void = () => {}
-  let micFailed: () => void = () => {}
   const micReady = new Promise<number>((resolve, reject) => {
-    micStarted = resolve
-    micFailed = () => reject(new Error('microphone'))
+    pendingStart = { gen, pressedAt, resolve, reject: () => reject(new Error('microphone')) }
   })
   micReady.catch(() => undefined)
 
@@ -487,7 +532,8 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
   try {
     audio = await openMedia(gen)
   } catch (e) {
-    micFailed()
+    if (activeGen === gen && e instanceof MicSuperseded) return
+    failPendingStart(gen)
     if (activeGen !== gen || e instanceof MicSuperseded) return
     activeConn?.close()
     activeConn = null
@@ -497,17 +543,18 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
   }
 
   if (activeGen !== gen) {
-    micFailed()
+    audio.stop()
+    failPendingStart(gen)
     return
   }
   if (!runtimeDeps.foreground()) {
     dropMedia()
     pendingBackgroundHold = true
-    micStarted(runtimeDeps.now() - pressedAt)
+    settleStart(gen, true)
     return
   }
   activeAudio = audio
-  micStarted(runtimeDeps.now() - pressedAt)
+  settleStart(gen, true)
 }
 
 export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
@@ -523,7 +570,7 @@ export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
     acquireMic('call', () => {
       if (activeGen === gen) hangupVoiceCall()
     })
-    useVoiceCallStore.setState({ phase: 'connecting', holdPrompt: false, audioGesture: false })
+    useVoiceCallStore.setState({ phase: 'connecting', holdPrompt: false, holdRetry: null, audioGesture: false })
     persistIntent()
     activeConn = runtimeDeps.connect(botId, callbacksFor(gen, botId, botName), undefined, undefined, { callId, confirm, muted })
 
@@ -533,6 +580,13 @@ export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
     } catch (e) {
       if (activeGen !== gen || e instanceof MicSuperseded) return
       const conn = activeConn
+      if (isMicOpenTimeout(e)) {
+        activeConn = null
+        conn?.hold()
+        resumeFails = MAX_RESUME_FAILS
+        enterHeld('mic')
+        return
+      }
       activeGen++
       activeConn = null
       conn?.close()
@@ -572,6 +626,7 @@ export function recheckVoiceCall(): void {
   if (cur.phase === 'held') {
     resumeFails = 0
     statusTries = 0
+    useVoiceCallStore.setState({ holdRetry: null })
     void refreshHold()
     return
   }
@@ -708,6 +763,7 @@ function beginEnding(reason: string | null): void {
     phase: 'ending',
     holdUntil: null,
     holdPrompt: false,
+    holdRetry: null,
     audioGesture: false,
     endingFailed: false,
     attachedElsewhere: false,

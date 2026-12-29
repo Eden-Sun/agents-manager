@@ -285,19 +285,6 @@ func TestHangUpCallEndsAHeldCallOnlyForItsOwnID(t *testing.T) {
 	}
 }
 
-func sawHold(l *Link, held bool) bool {
-	for {
-		select {
-		case e := <-l.Events:
-			if h, ok := e.(Hold); ok && h.Held == held {
-				return true
-			}
-		default:
-			return false
-		}
-	}
-}
-
 func TestAHeartbeatAfterTheDeadlineEndsTheCallInsteadOfReturningIt(t *testing.T) {
 	s, _, _ := holdService(t, 150*time.Millisecond)
 	s.Timing.Poll = time.Hour
@@ -313,9 +300,6 @@ func TestAHeartbeatAfterTheDeadlineEndsTheCallInsteadOfReturningIt(t *testing.T)
 	if end := waitEnd(t, l2); end.Reason != EndHoldExpired {
 		t.Fatalf("%+v", end)
 	}
-	if sawHold(l2, false) {
-		t.Fatal("an expired hold was released by a late heartbeat")
-	}
 }
 
 func TestAMicFrameAfterTheDeadlineEndsTheCallToo(t *testing.T) {
@@ -329,9 +313,6 @@ func TestAMicFrameAfterTheDeadlineEndsTheCallToo(t *testing.T) {
 	c.Mic(l2, make([]byte, FrameBytes), time.Now())
 	if end := waitEnd(t, l2); end.Reason != EndHoldExpired {
 		t.Fatalf("%+v", end)
-	}
-	if sawHold(l2, false) {
-		t.Fatal("an expired hold was released by a late microphone frame")
 	}
 }
 
@@ -379,5 +360,58 @@ func TestTheStatusReportsTheMuteStateWhileHeldToo(t *testing.T) {
 	c.Mute(context.Background(), l2, false)
 	if st, _ := s.HoldStatus("b1", "call-1"); st.Muted {
 		t.Fatalf("%+v", st)
+	}
+}
+
+func TestAMutedLegacyPageThatResumesIsNotLeftHeld(t *testing.T) {
+	s, _, _ := holdService(t, 400*time.Millisecond)
+	c, l, no := s.Start(context.Background(), "b1")
+	if no != nil {
+		t.Fatal(no)
+	}
+	waitState(t, l, listening)
+	c.Mute(context.Background(), l, true)
+	c.Detach(l)
+	_, l2, no := s.Resume("b1", "call-1", false)
+	if no != nil {
+		t.Fatalf("%+v", no)
+	}
+	if c.isHeld() {
+		t.Fatal("a legacy page that resumed while muted was left held")
+	}
+	if h := waitHoldEvent(t, l2, false); h.CallID != "call-1" {
+		t.Fatalf("%+v", h)
+	}
+	frame := make([]byte, FrameBytes)
+	frame[0] = 1
+	c.speaker.push(frame)
+	if got, ok := c.Speaker(); !ok || got[0] != 1 {
+		t.Fatal("bot audio did not reach the resumed link")
+	}
+	time.Sleep(600 * time.Millisecond)
+	select {
+	case <-c.done:
+		t.Fatal("the resumed call ended at the hold deadline")
+	default:
+	}
+	if st, ok := s.HoldStatus("b1", "call-1"); !ok || st.Held {
+		t.Fatalf("status after resume: %+v %v", st, ok)
+	}
+}
+
+func TestADetachAfterAResumeKeepsTheFirstAwayStart(t *testing.T) {
+	s, _, _ := holdService(t, 5*time.Second)
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Detach(l)
+	first := heldAtOf(c)
+	time.Sleep(20 * time.Millisecond)
+	_, l2, no := s.Resume("b1", "call-1", false)
+	if no != nil {
+		t.Fatalf("%+v", no)
+	}
+	c.Detach(l2)
+	if got := heldAtOf(c); !got.Equal(first) {
+		t.Fatalf("held_at moved from %v to %v", first, got)
 	}
 }

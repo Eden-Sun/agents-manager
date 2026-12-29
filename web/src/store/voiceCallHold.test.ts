@@ -43,6 +43,8 @@ interface FakeConn {
   closes: number
   frames: number
   muted: boolean[]
+  started: boolean
+  gateRejected: boolean
 }
 
 interface FakeAudio {
@@ -129,9 +131,17 @@ async function setup() {
         },
       }
     },
-    connect: (_id: string, cb: VoiceCallCallbacks, _deps?: unknown, _ready?: unknown, resume?: VoiceCallResume) => {
-      const conn: FakeConn = { cb, resume, holds: 0, hangups: 0, closes: 0, frames: 0, muted: [] }
+    connect: (_id: string, cb: VoiceCallCallbacks, _deps?: unknown, ready?: Promise<number>, resume?: VoiceCallResume) => {
+      const conn: FakeConn = { cb, resume, holds: 0, hangups: 0, closes: 0, frames: 0, muted: [], started: false, gateRejected: false }
       h.conns.push(conn)
+      ready?.then(
+        () => {
+          conn.started = true
+        },
+        () => {
+          conn.gateRejected = true
+        },
+      )
       return {
         sendAudio() {
           conn.frames += 1
@@ -601,7 +611,7 @@ test('重新接回被另一個分頁接走（call_attached）：不掉線、不�
   h.status = { held: false, heldSeconds: 0, remainingSeconds: 0, confirmationRequired: false }
   h.visible(false)
   h.visible(true)
-  await new Promise((r) => setTimeout(r, 60))
+  await settle(async () => (await phase()).attachedElsewhere === true, 'attached elsewhere on foreground')
   s = await phase()
   assert.equal(s.phase, 'held')
   assert.equal(s.attachedElsewhere, true)
@@ -625,12 +635,32 @@ test('重新整理後 status 仍是 200 但一直不是保留中（另一個分�
   h.statusQueue = Array.from({ length: 12 }, () => ({ held: false, heldSeconds: 0, remainingSeconds: 0, confirmationRequired: false }) as VoiceCallHoldStatus)
   h.mod.restoreHeldVoiceCall()
   await flush()
-  await new Promise((r) => setTimeout(r, 60))
+  await settle(async () => (await phase()).attachedElsewhere === true, 'attached elsewhere after the budget')
   const s = await phase()
   assert.equal(s.phase, 'held')
   assert.equal(s.attachedElsewhere, true)
   assert.equal(s.endedReason, null)
   assert.notEqual(readCallResume(), null)
+})
+
+test('回來時麥克風 15 秒內沒開：保持保留並顯示重試，不結束通話，也不自動再搶麥克風', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  h.audioError = new Error('mic_timeout')
+  h.visible(true)
+  await settle(async () => (await phase()).holdRetry === 'mic', 'held with mic retry')
+  const s = await phase()
+  assert.equal(s.phase, 'held')
+  assert.equal(s.endedReason, null)
+  assert.equal(h.conns.at(-1)!.holds, 1)
+  const calls = h.conns.length
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(h.conns.length, calls, 'no automatic retry while waiting for the user')
+  h.audioError = null
+  h.mod.recheckVoiceCall()
+  await settle(async () => h.conns.length === calls + 1, 'user retry reconnects')
+  assert.equal((await phase()).holdRetry, null)
 })
 
 test('狀態路由的 muted 為真時，即使本機記的是沒靜音，接回仍是靜音', async () => {
@@ -682,6 +712,46 @@ test('取得麥克風還沒完成就切到背景：完成時立即停止，不�
   h.visible(false)
   h.audioGate = null
   h.release()
+  await flush()
+  assert.equal(h.mic.live(), 0)
+})
+
+test('取得麥克風前切到背景又回來：不卡在連線中，麥克風就緒後送出 start，只留一路麥克風', async () => {
+  const h = await setup()
+  h.gate()
+  void h.mod.startVoiceCall('b1', 'Bot')
+  await flush()
+  h.visible(false)
+  h.visible(true)
+  h.audioGate = null
+  h.release()
+  await settle(() => h.conns[0]!.started, 'start sent after the superseded gate')
+  const s = await phase()
+  assert.equal(s.phase, 'connecting')
+  assert.equal(s.endedReason, null)
+  assert.equal(h.conns[0]!.gateRejected, false)
+  assert.equal(h.mic.live(), 1)
+  h.mod.hangupVoiceCall()
+  await flush()
+  assert.equal(h.mic.live(), 0)
+})
+
+test('取得麥克風前切到背景，麥克風在背景時完成，回來後才送出 start，不留麥克風', async () => {
+  const h = await setup()
+  h.gate()
+  void h.mod.startVoiceCall('b1', 'Bot')
+  await flush()
+  h.visible(false)
+  h.audioGate = null
+  h.release()
+  await flush()
+  assert.equal(h.mic.live(), 0)
+  assert.equal(h.conns[0]!.started, false)
+  h.visible(true)
+  await settle(() => h.conns[0]!.started, 'start sent after returning')
+  assert.equal((await phase()).phase, 'connecting')
+  assert.equal(h.mic.live(), 1)
+  h.mod.hangupVoiceCall()
   await flush()
   assert.equal(h.mic.live(), 0)
 })

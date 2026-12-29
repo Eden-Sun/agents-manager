@@ -1221,3 +1221,34 @@ test('已在另一個分頁開啟：可以再試一次檢查，會再問 daemon 
   assert.equal(checks, before + 1)
   assert.equal(useVoiceCallStore.getState().attachedElsewhere, true)
 })
+
+test('保留中重試用盡：顯示重試，按下會重新問 daemon，確認提示可以出現', async () => {
+  const { setVoiceCallDepsForTest: setDeps } = await import('../store/voiceCall')
+  let checks = 0
+  setDeps({
+    support: () => 'ok',
+    hangupById: async () => 'ok',
+    holdStatus: async () => {
+      checks += 1
+      return { held: true, heldSeconds: 120, remainingSeconds: 480, confirmationRequired: true, muted: false }
+    },
+    foreground: () => true,
+    now: () => Date.now(),
+    holdRetryMs: 5,
+    endingRetryMs: 5,
+  })
+  useStore.setState({ bots: [bot('b1', 'voice-bot', READY_PHONE)] } as never)
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'held', holdUntil: Date.now() + 500_000, holdRetry: 'network', sheetOpen: true })
+  })
+  await settle()
+  const retry = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-held-box button')).find((b) => b.textContent === '重試')
+  assert.ok(retry)
+  const before = checks
+  await click(retry)
+  await settle()
+  assert.equal(checks, before + 1)
+  assert.equal(useVoiceCallStore.getState().holdPrompt, true)
+  assert.equal(useVoiceCallStore.getState().holdRetry, null)
+})

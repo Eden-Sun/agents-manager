@@ -25,7 +25,11 @@ const holdTimeFormat = "2006-01-02T15:04:05.000Z"
 func holdStamp(t time.Time) string { return t.UTC().Format(holdTimeFormat) }
 
 func (c *Call) holdEndLocked() (time.Time, string) {
-	end, reason := c.heldAt.Add(c.s.Timing.Hold), EndHoldExpired
+	return c.holdEndFrom(c.heldAt)
+}
+
+func (c *Call) holdEndFrom(start time.Time) (time.Time, string) {
+	end, reason := start.Add(c.s.Timing.Hold), EndHoldExpired
 	if !c.limitEnd.IsZero() && !c.limitEnd.After(end) {
 		end, reason = c.limitEnd, EndTimeout
 	}
@@ -93,7 +97,18 @@ func (c *Call) detachedLocked(now time.Time) {
 		c.lostAt = now
 		return
 	}
+	if !c.awayAt.IsZero() {
+		now, c.awayAt = c.awayAt, time.Time{}
+	}
 	c.startHoldLocked(now)
+}
+
+func (c *Call) reopenLocked() {
+	if !c.held {
+		return
+	}
+	c.awayAt, c.held, c.heldAt = c.heldAt, false, time.Time{}
+	c.sendLocked(Hold{Type: "hold", CallID: c.ID, Held: false})
 }
 
 func (c *Call) Hold(l *Link) {
@@ -108,6 +123,7 @@ func (c *Call) Hold(l *Link) {
 	}
 	c.link = nil
 	c.mic.clear()
+	c.awayAt = time.Time{}
 	c.startHoldLocked(time.Now())
 	select {
 	case l.Events <- c.holdEventLocked():
@@ -125,6 +141,14 @@ func (c *Call) Alive(l *Link) {
 
 func (c *Call) confirmReturnLocked(now time.Time) bool {
 	if !c.held {
+		if c.awayAt.IsZero() {
+			return true
+		}
+		if end, reason := c.holdEndFrom(c.awayAt); !now.Before(end) {
+			c.End(reason, "")
+			return false
+		}
+		c.awayAt = time.Time{}
 		return true
 	}
 	if end, over := c.overdueLocked(now); over {
@@ -154,5 +178,6 @@ func (c *Call) reattach(now time.Time, confirm bool) (*Link, *Refusal) {
 	if l == nil {
 		return nil, &Refusal{Reason: RefuseGone}
 	}
+	c.reopenLocked()
 	return l, nil
 }

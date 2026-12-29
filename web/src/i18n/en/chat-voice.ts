@@ -132,4 +132,9 @@ export default {
   '另有 {n} 張': '{n} more',
   '通話中收到的圖片': 'Image received during call',
   '{name}（與會者）': '{name} (participant)',
+  '麥克風還沒開啟': 'The microphone has not opened yet',
+  '請允許麥克風權限，然後按重試。': 'Allow microphone access, then press Retry.',
+  '還沒接回保留中的通話': 'The held call has not reconnected yet',
+  '連線暫時接不上，按重試再接一次。': 'The connection is unreachable for now. Press Retry to reconnect.',
+  '重試': 'Retry',
 } satisfies Dict

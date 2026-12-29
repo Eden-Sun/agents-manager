@@ -9,6 +9,7 @@ export function VoiceCallHeldPrompt() {
   const audioGesture = useVoiceCallStore((s) => s.audioGesture)
   const endingFailed = useVoiceCallStore((s) => s.endingFailed)
   const attachedElsewhere = useVoiceCallStore((s) => s.attachedElsewhere)
+  const holdRetry = useVoiceCallStore((s) => s.holdRetry)
 
   if (phase === 'ending') {
     return (
@@ -42,6 +43,22 @@ export function VoiceCallHeldPrompt() {
         <div className="vc-held-actions">
           <button type="button" className="btn primary" onClick={() => recheckVoiceCall()}>
             {t('再試一次')}
+          </button>
+          <button type="button" className="btn" onClick={() => hangupVoiceCall()}>
+            {t('結束通話')}
+          </button>
+        </div>
+      </div>
+    )
+  }
+  if (phase === 'held' && holdRetry) {
+    return (
+      <div className="vc-held-box" role="alert">
+        <strong>{holdRetry === 'mic' ? t('麥克風還沒開啟') : t('還沒接回保留中的通話')}</strong>
+        <p className="vc-subtext">{holdRetry === 'mic' ? t('請允許麥克風權限，然後按重試。') : t('連線暫時接不上，按重試再接一次。')}</p>
+        <div className="vc-held-actions">
+          <button type="button" className="btn primary" onClick={() => recheckVoiceCall()}>
+            {t('重試')}
           </button>
           <button type="button" className="btn" onClick={() => hangupVoiceCall()}>
             {t('結束通話')}

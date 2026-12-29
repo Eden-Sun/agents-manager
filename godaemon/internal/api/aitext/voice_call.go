@@ -28,17 +28,14 @@ var voiceCallIdle = 15 * time.Second
 var errVoiceCallText = errors.New("voice call: text message too long")
 
 type voiceCallMessage struct {
-	Type    string `json:"type"`
-	CallID  string `json:"call_id"`
-	On      *bool  `json:"on"`
-	Mic     *int64 `json:"mic"`
-	Ticket  *int64 `json:"ticket"`
-	Socket  *int64 `json:"socket"`
-	Confirm bool   `json:"confirm"`
-	// Heartbeat declares that the page sends a heartbeat every 5 s, so the
-	// 15 s idle watchdog applies to this link. Pages without it are never
-	// held for silence.
-	Heartbeat bool `json:"heartbeat"`
+	Type      string `json:"type"`
+	CallID    string `json:"call_id"`
+	On        *bool  `json:"on"`
+	Mic       *int64 `json:"mic"`
+	Ticket    *int64 `json:"ticket"`
+	Socket    *int64 `json:"socket"`
+	Confirm   bool   `json:"confirm"`
+	Heartbeat bool   `json:"heartbeat"`
 }
 
 func voiceCall(w http.ResponseWriter, r *http.Request) {

@@ -80,6 +80,7 @@ type Call struct {
 	lostAt      time.Time
 	held        bool
 	heldAt      time.Time
+	awayAt      time.Time
 	limitEnd    time.Time
 	view        View
 	phoneMuted  bool
@@ -153,7 +154,7 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 	if c.link != l {
 		return true
 	}
-	if c.held && !c.confirmReturnLocked(now) {
+	if (c.held || !c.awayAt.IsZero()) && !c.confirmReturnLocked(now) {
 		return true
 	}
 	if len(frame) != FrameBytes {
