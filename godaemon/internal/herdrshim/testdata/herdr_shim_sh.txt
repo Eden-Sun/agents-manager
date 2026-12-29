@@ -1322,6 +1322,7 @@ try:
  routed=isinstance(d.get("routed"),str) and bool(d["routed"]) and d.get("queued") is True and isinstance(d.get("inbox_event_id"),str) and bool(d["inbox_event_id"])
  assert turn or routed
 except Exception: sys.exit(1)' || am_announce_refuse 75 "$_requested" "daemon 回應無法確認；用 --request-id $_request_id 原樣重試"
+            printf '%s' "$_reply" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("delivery")=="queued" else 1)' 2>/dev/null && printf '%s\n' "提示：訊息已排隊（delivery=queued）；沒加 --expect-result 就不會有結果通知，需要結果請加 --expect-result。" >&2
             printf '%s\n' "$_reply"; return 0
         fi
         _rid=$(printf '%s' "$_reply" | python3 -c 'import json,sys; print(json.load(sys.stdin)["request_id"])') || am_announce_refuse 75 "$_requested" "回應缺少 request_id；用 --request-id $_request_id 原樣重試"

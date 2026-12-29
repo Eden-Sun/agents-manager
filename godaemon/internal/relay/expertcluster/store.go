@@ -423,5 +423,28 @@ func (d *Deps) ClaimTarget(ctx context.Context, requestID, projectBot, cluster s
 	if moved == 1 {
 		return &id, nil
 	}
-	return nil, nil
+	var curTo, curState string
+	var stillThere bool
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		stillThere, err = scanRow(ctx, q, sqlRequestTargetRow, []any{requestID}, &curTo, &curState)
+		return err
+	}); err != nil || !stillThere {
+		return nil, err
+	}
+	if curTo != projectBot {
+		return &curTo, nil
+	}
+	var turnExists int64
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		_, err = scanRow(ctx, q, sqlRequestTurnExists, []any{projectBot, requestID}, &turnExists)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if turnExists == 1 {
+		return &projectBot, nil
+	}
+	return nil, ports.ErrClaimCollision
 }

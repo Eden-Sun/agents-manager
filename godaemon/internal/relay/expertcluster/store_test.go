@@ -1,12 +1,14 @@
 package expertcluster
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
@@ -597,6 +599,18 @@ func TestAutoSelectorPersistsItsClusterForPendingClaims(t *testing.T) {
 	f.status(f.e1, "idle")
 	if got := f.claim("auto-r", f.e2, "auto:cheap"); got == nil || *got != f.e1 {
 		t.Fatal(got)
+	}
+}
+
+func TestClaimTargetCollisionIsDistinguishedFromNoMember(t *testing.T) {
+	t.Parallel()
+	f := newRescopeFx(t)
+	f.status(f.e1, "idle")
+	f.insertRequest("coll-a", f.mgr, f.e1, "same-key", "haiku")
+	f.insertRequest("coll-b", f.mgr, f.e2, "same-key", "haiku")
+	got, err := f.deps.ClaimTarget(f.ctx, "coll-b", f.e2, "haiku")
+	if got != nil || !errors.Is(err, ports.ErrClaimCollision) {
+		t.Fatalf("collision must be its own error, got %v %v", got, err)
 	}
 }
 

@@ -554,6 +554,7 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 		id, status, at, origin, class string
 		crid                          *string
 		users                         int64
+		relayFrom                     *string
 	}
 	var rows []row
 	if err := d.read(func(q db.CoreConn) error {
@@ -564,11 +565,12 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 		defer rs.Close()
 		for rs.Next() {
 			var r row
-			var crid sql.NullString
-			if err := rs.Scan(db.StrictDests(&r.id, &r.status, &r.at, &r.origin, &crid, &r.class, &r.users)...); err != nil {
+			var crid, relayFrom sql.NullString
+			if err := rs.Scan(db.StrictDests(&r.id, &r.status, &r.at, &r.origin, &crid, &r.class, &r.users, &relayFrom)...); err != nil {
 				return err
 			}
 			r.crid = ns(crid)
+			r.relayFrom = ns(relayFrom)
 			rows = append(rows, r)
 		}
 		return rs.Err()
@@ -587,16 +589,22 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 				}
 			}
 		}
+		if r.crid != nil && isHousekeepingCrid(*r.crid) {
+			continue
+		}
 		if scan.Ended || cmpTS(r.at, *created) == 0 {
 			continue
 		}
 		self := r.origin == "external" && r.crid == nil && r.class == "user" && r.users == 0
 		if !self {
-			own, err := d.relayResultOfOwnChild(ctx, to, r.crid, *created)
+			own, err := d.relayResultOfOwnChild(ctx, to, r.crid, *created, r.id)
 			if err != nil {
 				return followScan{}, err
 			}
 			self = own
+		}
+		if !self && r.class == "relay" && r.relayFrom != nil && *r.relayFrom == from {
+			self = true
 		}
 		if !self {
 			scan.Ended = true
@@ -637,24 +645,41 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 	return scan, nil
 }
 
-func (d *Deps) relayResultOfOwnChild(ctx context.Context, to string, crid *string, created string) (bool, error) {
-	if crid == nil {
-		return false, nil
+func isHousekeepingCrid(crid string) bool {
+	return db.IsKeepWarmCrid(crid) || strings.HasPrefix(crid, "bg-stuck:") || strings.HasPrefix(crid, "ledger-reminder:") || strings.HasPrefix(crid, "daemon-swap-probe-")
+}
+
+func (d *Deps) relayResultOfOwnChild(ctx context.Context, to string, crid *string, created string, turnID string) (bool, error) {
+	if crid != nil {
+		if rest, ok := strings.CutPrefix(*crid, "relay-result:"); ok {
+			child, _, _ := strings.Cut(rest, ":")
+			var at *string
+			if err := d.read(func(q db.CoreConn) error {
+				var err error
+				at, err = optString(ctx, q, sqlChildRequestAt, child, to)
+				return err
+			}); err != nil {
+				return false, err
+			}
+			if at != nil && cmpTS(*at, created) >= 0 {
+				return true, nil
+			}
+		}
 	}
-	rest, ok := strings.CutPrefix(*crid, "relay-result:")
-	if !ok {
-		return false, nil
-	}
-	child, _, _ := strings.Cut(rest, ":")
-	var at *string
+	var merged []string
 	if err := d.read(func(q db.CoreConn) error {
 		var err error
-		at, err = optString(ctx, q, sqlChildRequestAt, child, to)
+		merged, err = strings1(ctx, q, sqlMergedChildAt, turnID, to)
 		return err
 	}); err != nil {
 		return false, err
 	}
-	return at != nil && cmpTS(*at, created) >= 0, nil
+	for _, at := range merged {
+		if cmpTS(at, created) >= 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (d *Deps) FollowupView(ctx context.Context, id, from, to string, turn, notifiedAt *string, cfg FollowCfg) map[string]any {
@@ -961,6 +986,34 @@ func IsRepeat(reply string, prev []*string) bool {
 	return false
 }
 
+const stuckPendingAfter = 15 * time.Minute
+
+func (d *Deps) waitStuck(ctx context.Context, id, from, to, reason string) error {
+	if err := d.exec(ctx, sqlWaitReason, reason, id, reason); err != nil {
+		return err
+	}
+	var created, alerted sql.NullString
+	var found bool
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		found, err = scanOne(ctx, q, sqlStuckRow, []any{id}, &created, &alerted)
+		return err
+	}); err != nil {
+		return err
+	}
+	if !found || alerted.Valid || !created.Valid {
+		return nil
+	}
+	t, ok := parseTS(created.String)
+	if !ok || time.Since(t) < stuckPendingAfter {
+		return nil
+	}
+	if err := d.alert(ctx, "relay_request_stuck", "relay_request_stuck:", id, from, to); err != nil {
+		return err
+	}
+	return d.exec(ctx, sqlMarkStuckAlerted, db.Now(), id)
+}
+
 func (d *Deps) alert(ctx context.Context, reason, keyPrefix, id, from, to string) error {
 	if d.Inbox == nil {
 		return errInboxMissing
@@ -1094,10 +1147,19 @@ func (d *Deps) deliver(ctx context.Context, id, from string, to *string, text, a
 			return nil, true, errClusterMissing
 		}
 		target, err := d.Clusters.ClaimTarget(ctx, id, *to, *cluster)
+		if errors.Is(err, ports.ErrClaimCollision) {
+			if werr := d.waitStuck(ctx, id, from, *to, "cluster target claim collision"); werr != nil {
+				return nil, true, werr
+			}
+			return nil, true, nil
+		}
 		if err != nil {
 			return nil, true, err
 		}
 		if target == nil {
+			if werr := d.waitStuck(ctx, id, from, *to, "cluster: no member available"); werr != nil {
+				return nil, true, werr
+			}
 			return nil, true, nil
 		}
 		*to = *target
@@ -1162,8 +1224,14 @@ func (d *Deps) deliver(ctx context.Context, id, from string, to *string, text, a
 		return existing, false, nil
 	}
 	running, err := d.runningRun(ctx, *to)
-	if err != nil || !running {
-		return nil, err != nil, err
+	if err != nil {
+		return nil, true, err
+	}
+	if !running {
+		if werr := d.waitStuck(ctx, id, from, *to, "target bot not running"); werr != nil {
+			return nil, false, werr
+		}
+		return nil, false, nil
 	}
 	if isAPI {
 		var inflight bool
@@ -1201,6 +1269,13 @@ func (d *Deps) deliver(ctx context.Context, id, from string, to *string, text, a
 	}
 	var lc *ports.LcError
 	if errors.As(perr, &lc) && lc.Kind == ports.LcConflict {
+		reason := "delivery conflict"
+		if lc.Message != "" {
+			reason = "delivery conflict: " + lc.Message
+		}
+		if werr := d.waitStuck(ctx, id, from, *to, reason); werr != nil {
+			return nil, false, werr
+		}
 		return nil, false, nil
 	}
 	created, err := d.existingTurn(ctx, *to, key)

@@ -508,6 +508,9 @@ func expectResult(ctx context.Context, rt *Runtime, p auth.Principal, rel *relay
 	}
 	if req.ClusterKey != nil {
 		got, err := rt.Claims.ClaimTarget(ctx, rid, id, *cluster)
+		if errors.Is(err, ports.ErrClaimCollision) {
+			return pending(rid, map[string]any{"cluster": *cluster}), nil
+		}
 		if err != nil {
 			return nil, upstreamErr(err)
 		}

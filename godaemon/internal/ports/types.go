@@ -411,6 +411,8 @@ const (
 	LcUpstream      LcErrorKind = "upstream"
 )
 
+var ErrClaimCollision = errors.New("expertcluster: claim target collides with another request for the same member")
+
 type LcError struct {
 	Kind    LcErrorKind
 	Message string

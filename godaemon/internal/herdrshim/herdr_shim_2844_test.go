@@ -116,6 +116,46 @@ func TestHerdrShimDaemonBaseStripsTrailingSlash(t *testing.T) {
 	}
 }
 
+func TestHerdrShimPlainPromptQueuedPrintsHint(t *testing.T) {
+	s := setupShim2844(t)
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(r.URL.Path, "/api/relay/resolve"):
+			target := r.URL.Query().Get("target")
+			id := strings.TrimPrefix(target, "bot:")
+			_, _ = w.Write([]byte(`{"to_bot_id":"` + id + `","cluster":""}`))
+		case strings.Contains(r.URL.Path, "/api/bots/q1/prompt"):
+			_, _ = w.Write([]byte(`{"turn_id":"t1","message_id":"m1","delivery":"queued"}`))
+		case strings.Contains(r.URL.Path, "/api/bots/"):
+			_, _ = w.Write([]byte(`{"turn_id":"t1","message_id":"m1","delivery":"ok"}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer stub.Close()
+	env := append(s.baseEnv(),
+		"AM_BOT_ID=fakebot",
+		"AM_BOT_TOKEN=faketoken",
+		"AM_AGENT_NAME=parent",
+		"AM_DAEMON_URL="+stub.URL,
+	)
+	out, _, err := s.run(t, env, "agent", "prompt", "bot:q1", "hello")
+	if err != nil {
+		t.Fatalf("queued plain prompt failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "--expect-result") {
+		t.Fatalf("queued plain prompt must hint about --expect-result:\n%s", out)
+	}
+	out, _, err = s.run(t, env, "agent", "prompt", "bot:ok1", "hello")
+	if err != nil {
+		t.Fatalf("delivered plain prompt failed: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "--expect-result") {
+		t.Fatalf("delivered plain prompt must not hint:\n%s", out)
+	}
+}
+
 func TestHerdrShimAgentStartNameSkipsUnknownFlagValue(t *testing.T) {
 	s := setupShim2844(t)
 	env := append(s.baseEnv(),
