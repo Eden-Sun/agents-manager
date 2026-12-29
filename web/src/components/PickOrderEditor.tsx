@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { saveOrder, type PickOrderName } from '../api/executorRules'
 import { useT } from '../lib/i18n'
 
-export function PickOrderEditor({ order, names, onSaved }: { order: string[]; names: string[]; onSaved: () => void }) {
+export function PickOrderEditor({ order, names, onSaved }: { order: string[]; names: string[]; onSaved: () => Promise<void> }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const inFlight = useRef(false)
   const meaning: Record<PickOrderName, string> = {
     use: t('先用標成優先的帳號，再一般，最後省著用'),
     state: t('先挑閒置的，再未啟動，最後忙碌的'),
@@ -15,14 +16,17 @@ export function PickOrderEditor({ order, names, onSaved }: { order: string[]; na
     queue: t('排隊較少的優先'),
   }
   const save = async (next: string[]) => {
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     try {
       await saveOrder(next)
+      await onSaved()
       setError(null)
-      onSaved()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
@@ -37,20 +41,22 @@ export function PickOrderEditor({ order, names, onSaved }: { order: string[]; na
   return (
     <section className="pick-order" aria-label={t('規則的排序')}>
       <h3>{t('規則的排序')}</h3>
-      <p className="hint">{t('由上到下比較，前面的條件先算；不列的前四項照預設順序接在後面，near_reset 與 queue 只有在這裡加入才會生效。')}</p>
+      <p className="hint">{t('由上到下比較，前面的條件先算。沒有加入 near_reset 時，快重置的帳號會直接當成「優先」；加入後只在它的位置比較。queue 加入後才會比較。')}</p>
       {error && <p className="pick-error" role="alert">{error}</p>}
       <ol className="pick-order-list">
         {order.map((name, i) => (
-          <li key={name} data-testid={`pick-order-${name}`} className="pick-order-row">
-            <code>{name}</code>
-            <span className="pick-order-meaning">{(meaning as Record<string, string>)[name]}</span>
-            <span className="pick-order-actions">
-              <button type="button" className="btn btn-sm" data-testid={`pick-order-up-${name}`} aria-label={`${t('上移')} ${name}`} disabled={busy || i === 0} onClick={() => move(i, -1)}>{t('上移')}</button>
-              <button type="button" className="btn btn-sm" data-testid={`pick-order-down-${name}`} aria-label={`${t('下移')} ${name}`} disabled={busy || i === order.length - 1} onClick={() => move(i, 1)}>{t('下移')}</button>
-              {(name === 'near_reset' || name === 'queue') && (
-                <button type="button" className="btn btn-sm" data-testid={`pick-order-remove-${name}`} aria-label={`${t('移除')} ${name}`} disabled={busy} onClick={() => void save(order.filter((n) => n !== name))}>{t('移除')}</button>
-              )}
-            </span>
+          <li key={name} data-testid={`pick-order-${name}`}>
+            <div className="pick-order-row">
+              <code>{name}</code>
+              <span className="pick-order-meaning">{meaning[name as PickOrderName]}</span>
+              <span className="pick-order-actions">
+                <button type="button" className="btn btn-sm" data-testid={`pick-order-up-${name}`} aria-label={`${t('上移')} ${name}`} disabled={busy || i === 0} onClick={() => move(i, -1)}>{t('上移')}</button>
+                <button type="button" className="btn btn-sm" data-testid={`pick-order-down-${name}`} aria-label={`${t('下移')} ${name}`} disabled={busy || i === order.length - 1} onClick={() => move(i, 1)}>{t('下移')}</button>
+                {(name === 'near_reset' || name === 'queue') && (
+                  <button type="button" className="btn btn-sm" data-testid={`pick-order-remove-${name}`} aria-label={`${t('移除')} ${name}`} disabled={busy} onClick={() => void save(order.filter((n) => n !== name))}>{t('移除')}</button>
+                )}
+              </span>
+            </div>
           </li>
         ))}
       </ol>
@@ -59,7 +65,7 @@ export function PickOrderEditor({ order, names, onSaved }: { order: string[]; na
           <span className="sr-only">{t('加入排序項目')}</span>
           <select data-testid="pick-order-add" aria-label={t('加入排序項目')} value="" disabled={busy} onChange={(e) => e.target.value && void save([...order, e.target.value])}>
             <option value="">{t('選一項加入…')}</option>
-            {addable.map((n) => <option key={n} value={n}>{n}</option>)}
+            {addable.map((n) => <option key={n} value={n}>{`${n}：${meaning[n as PickOrderName]}`}</option>)}
           </select>
         </label>
       )}

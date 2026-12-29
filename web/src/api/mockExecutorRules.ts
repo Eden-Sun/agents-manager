@@ -29,11 +29,28 @@ let rules = seed()
 let rows = shadowRows()
 let savedOrder: string[] = []
 let orderSaveFails = false
+let orderReadsHeld: Promise<void> | null = null
+let legacyRules = false
 const ORDER_NAMES: PickOrderName[] = ['use', 'state', 'quota_pace', 'prefer_model', 'near_reset', 'queue']
 const DEFAULT_ORDER: PickOrderName[] = ['use', 'state', 'quota_pace', 'prefer_model']
 
 export function setOrderSaveFails(fails: boolean): void {
   orderSaveFails = fails
+}
+
+export function holdOrderReads(): () => void {
+  let release: () => void = () => undefined
+  orderReadsHeld = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return () => {
+    orderReadsHeld = null
+    release()
+  }
+}
+
+export function setLegacyRules(on: boolean): void {
+  legacyRules = on
 }
 
 function orderView(): OrderFields {
@@ -57,7 +74,10 @@ function summary(): ShadowSummary {
 export async function mockExecutorRules(method: string, path: string, body?: unknown): Promise<unknown> {
   const [route, query] = path.split('?')
   const same = (r: ExecutorRule, key: string, pool: string, model: string) => r.key === key && r.pool === pool && (r.model ?? '') === model
-  if (route === '/executor-rules' && method === 'GET') return { rules, accounts, compiler: { enabled: false, model: 'claude-sonnet-5-6' }, ...orderView() } satisfies RulesView
+  if (route === '/executor-rules' && method === 'GET') {
+    if (orderReadsHeld) await orderReadsHeld
+    return { rules, accounts, compiler: { enabled: false, model: 'claude-sonnet-5-6' }, ...(legacyRules ? {} : orderView()) } satisfies RulesView
+  }
   if (route === '/executor-rules' && method === 'PUT' && (body as { order?: unknown } | undefined)?.order !== undefined) {
     if (orderSaveFails) throw new Error('儲存失敗（模擬）')
     savedOrder = (body as { order: PickOrderName[] }).order
@@ -94,4 +114,6 @@ export function resetMockExecutorRules(): void {
   rows = shadowRows()
   savedOrder = []
   orderSaveFails = false
+  orderReadsHeld = null
+  legacyRules = false
 }

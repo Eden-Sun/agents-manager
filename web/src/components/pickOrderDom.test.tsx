@@ -4,7 +4,7 @@ import { act } from 'react'
 import { click, mount, setupDom, settle, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest } from '../store/store'
 import { rawTransport, installMockTransport } from '../api/index'
-import { resetMockExecutorRules, setOrderSaveFails } from '../api/mockExecutorRules'
+import { holdOrderReads, resetMockExecutorRules, setLegacyRules, setOrderSaveFails } from '../api/mockExecutorRules'
 import { PickRulesPanel } from './PickRulesPanel'
 
 const original = rawTransport
@@ -24,7 +24,7 @@ after(() => {
   teardownDom()
 })
 
-const listed = () => [...document.querySelectorAll<HTMLElement>('.pick-order-row')].map((li) => li.dataset.testid?.replace('pick-order-', '') ?? '')
+const listed = () => [...document.querySelectorAll<HTMLElement>('.pick-order-list > li')].map((li) => li.dataset.testid?.replace('pick-order-', '') ?? '')
 const testid = (id: string) => document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)
 
 async function openPanel() {
@@ -63,4 +63,27 @@ test('remove is offered only for near_reset and queue, and a failed save keeps t
   const alert = document.querySelector<HTMLElement>('.pick-order [role="alert"]')
   assert.match(alert?.textContent ?? '', /儲存失敗/)
   assert.deepEqual(listed(), ['use', 'state', 'quota_pace', 'prefer_model'])
+})
+
+test('a second press waits for the re-read, so it builds on the first', async () => {
+  await openPanel()
+  const release = holdOrderReads()
+  await click(testid('pick-order-down-use')!)
+  await settle(0)
+  assert.equal(testid('pick-order-up-state')!.disabled, true)
+  assert.equal(testid('pick-order-down-prefer_model')!.disabled, true)
+  release()
+  await settle(0)
+  assert.deepEqual(listed(), ['state', 'use', 'quota_pace', 'prefer_model'])
+  await click(testid('pick-order-down-use')!)
+  await settle(0)
+  assert.deepEqual(listed(), ['state', 'quota_pace', 'use', 'prefer_model'])
+})
+
+test('a daemon without the order fields shows the cards and no order section', async () => {
+  setLegacyRules(true)
+  await mount(<PickRulesPanel />)
+  await settle(0)
+  assert.notEqual(document.querySelector('.pick-cards'), null)
+  assert.equal(document.querySelector('.pick-order'), null)
 })

@@ -2,7 +2,7 @@ import type { Dict } from '../../lib/i18n/types'
 
 const dict: Dict = {
   '規則的排序': 'Order of the pick rules',
-  '由上到下比較，前面的條件先算；不列的前四項照預設順序接在後面，near_reset 與 queue 只有在這裡加入才會生效。': 'Compared top to bottom: earlier rules count first. Any of the first four not listed follow in default order; near_reset and queue only count when they are listed here.',
+  '由上到下比較，前面的條件先算。沒有加入 near_reset 時，快重置的帳號會直接當成「優先」；加入後只在它的位置比較。queue 加入後才會比較。': 'Compared top to bottom: earlier rules count first. Without near_reset listed, an account about to reset counts as first; once listed, it counts only at its own place. queue counts only when listed.',
   '先用標成優先的帳號，再一般，最後省著用': 'Accounts marked first, then normal, then sparing',
   '先挑閒置的，再未啟動，最後忙碌的': 'Idle first, then stopped, then busy',
   '距離重置每小時剩最多額度的優先': 'Most quota left per hour until reset first',

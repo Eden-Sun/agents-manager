@@ -51,7 +51,7 @@ export interface OrderFields {
   order_names: PickOrderName[]
 }
 
-export interface RulesView extends OrderFields {
+export interface RulesView extends Partial<OrderFields> {
   rules: ExecutorRule[]
   accounts: RuleAccount[]
   compiler: { enabled: boolean; model: string }

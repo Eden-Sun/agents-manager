@@ -46,11 +46,12 @@ export function PickRulesPanel() {
     if (view === undefined) return error ? null : <p className="hint">{t('讀取中…')}</p>
     if (view === null) return <p className="hint">{t('伺服器還沒有這個功能（需要更新）。')}</p>
     const cards = ruleCards(view.accounts, view.rules)
-    const onOrderSaved = () => void orderSaved()
+    const effective = view.order_effective
+    const names = view.order_names
     return (
       <>
         {!view.compiler.enabled && <p className="pick-warn">{t('文字轉欄位目前沒有開（Claude API 的「挑人規則轉換」用途）。文字仍會儲存，欄位可以直接改。')}</p>}
-        <PickOrderEditor order={view.order_effective} names={view.order_names} onSaved={onOrderSaved} />
+        {Array.isArray(effective) && Array.isArray(names) && <PickOrderEditor order={effective} names={names} onSaved={orderSaved} />}
         {cards.length === 0 && <p className="hint">{t('還沒有可設定的帳號。專案裡有成員之後會列在這裡。')}</p>}
         <div className="pick-cards">
           {cards.map((card) => <PickRuleCard key={targetId(card.target)} card={card} canConvert={view.compiler.enabled} onSaved={load} />)}

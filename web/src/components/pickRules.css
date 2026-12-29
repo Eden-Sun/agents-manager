@@ -189,8 +189,9 @@
 }
 
 .pick-order { margin: 12px 0; }
-.pick-order-list { padding-left: 1.4em; }
-.pick-order-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0; }
+.pick-order-list { padding-left: 1.6em; }
+.pick-order-list > li + li { margin-top: 14px; }
+.pick-order-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pick-order-meaning { flex: 1 1 220px; }
 .pick-order-actions { display: inline-flex; gap: 6px; }
 .pick-order-add { display: inline-block; margin: 6px 8px 6px 0; }
