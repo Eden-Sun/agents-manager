@@ -38,6 +38,7 @@ var childRules = map[string]childRule{
 	"GET /api/projects/{id}/submodules":      childServed,
 	"GET /api/relay-requests":                childServed,
 	"GET /api/relay-requests/{id}/reply":     childServed,
+	"POST /api/relay-requests/{id}/withdraw": childRefused,
 	"GET /api/relay/resolve":                 childServed,
 	"GET /api/release-triage":                childServed,
 	"GET /api/schedules/{id}":                childServed,

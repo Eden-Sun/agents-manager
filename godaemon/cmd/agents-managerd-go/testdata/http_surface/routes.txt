@@ -245,6 +245,7 @@ POST /api/push/subscriptions access=user child=refused group=misc-writes bot=use
 POST /api/push/test access=user child=refused group=misc-writes bot=user_only
 POST /api/quota/probe access=user+bot child=refused group=quota bot=user_or_agm
 POST /api/quota/reset-credit/use access=user child=refused group=quota bot=user_only
+POST /api/relay-requests/{id}/withdraw access=user+bot child=refused group=core bot=any_bot
 POST /api/release-triage/auto access=user+bot child=refused group=release-triage bot=user_or_agm
 POST /api/release-triage/dispatched access=user+bot child=refused group=release-triage bot=user_or_agm
 POST /api/release-triage/publish access=user+bot child=refused group=release-triage bot=user_or_agm

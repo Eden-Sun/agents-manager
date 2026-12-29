@@ -56,6 +56,8 @@ var goOnlyRoutes = map[string]bool{
 	"POST /api/bots/{id}/outbox/file-page":            true,
 	"GET /api/outbox-ticket/{ticket}/{name}":          true,
 	"GET /api/relay-requests/{id}/reply":              true,
+	"POST /api/relay-requests/{}/withdraw":            true,
+	"POST /api/relay-requests/{id}/withdraw":          true,
 	"GET /api/schedules/holidays":                     true,
 	"GET /api/deploy/whats-new":                       true,
 	"GET /api/quota/history":                          true,

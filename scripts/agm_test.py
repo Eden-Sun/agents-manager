@@ -643,6 +643,21 @@ class RequestReplyCommandTest(CliCase):
         FakeDaemon.routes["GET /api/relay-requests/r1/reply"] = (200, {"request_id": "r1", "turn_id": "t1", "chars": 2, "reply": "ok"})
         self.assertEqual(self.ok("requests", "--reply", "r1")["reply"], "ok")
 
+    def test_withdraws_a_request(self):
+        FakeDaemon.routes["POST /api/relay-requests/r9/withdraw"] = (200, {"withdrawn": True, "request_id": "r9", "error": "withdrawn by sender"})
+        out = self.ok("requests", "--withdraw", "r9")
+        self.assertTrue(out["withdrawn"])
+        self.assertEqual(out["error"], "withdrawn by sender")
+        seen = [r for r in FakeDaemon.seen if r["path"] == "/api/relay-requests/r9/withdraw"]
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]["method"], "POST")
+
+    def test_withdraw_rejects_other_modes(self):
+        FakeDaemon.routes["POST /api/relay-requests/r9/withdraw"] = (200, {"withdrawn": True})
+        code, _out, err = self.run_cli("requests", "--withdraw", "r9", "--open")
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(err)["error"], "bad_args")
+
 class AssignCommandTest(CliCase):
     def test_posts_the_given_request_id(self):
         FakeDaemon.routes["POST /api/supervisor/assignments"] = (200, {"id": "a1", "status": "pending"})

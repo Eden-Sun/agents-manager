@@ -94,6 +94,7 @@ GET /api/spawn-authority childRefused
 GET /api/translate-records childRefused
 POST /api/bots/{id}/outbox/ticket childRefused
 POST /api/bots/{id}/outbox/file-page childRefused
+POST /api/relay-requests/{id}/withdraw childRefused
 GET /api/bots/{id}/composer-draft childToRust
 GET /api/bots/{id}/messages childToRust
 GET /api/bots/{id}/pending-question childToRust

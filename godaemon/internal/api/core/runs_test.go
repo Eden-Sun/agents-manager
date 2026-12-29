@@ -322,7 +322,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	up := depstest.Live(t, deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(testUIToken)})
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Tasks: &portstest.FakeBgTasks{}, Stop: f, Queued: f, Withdraw: f, Abandon: f, TurnNow: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
+	if err := Configure(Runtime{Store: store, Tasks: &portstest.FakeBgTasks{}, Stop: f, Queued: f, Withdraw: f, Abandon: f, TurnNow: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Relay: &relay.Deps{Store: store, Locks: relay.NewLocks()}, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
 		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f,
 		BotPromptPorts: BotPromptPorts{Starter: f, Claims: f, Intercept: f, Requests: &expectreq.Store{DB: store, Locks: relay.NewLocks()}, APICap: f, APIStart: f, APIPrompt: f}}); err != nil {
 		t.Fatal(err)
