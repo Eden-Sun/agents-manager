@@ -1256,7 +1256,7 @@ function PopPool({
         const notStarted = w.used_pct === 0 && !w.resets_at && !hz?.until
         const hit = limitHitFor(qLike, buckets)
         const note = hz ? null : blockedNote(limitHit, buckets, false, hitUntilFuture(qLike, now), now)
-        const scale = p.pct === 0 || hit ? null : windowScale(tag, w.resets_at, now)
+        const scale = p.pct === 0 || hit ? null : windowScale(tag, w.resets_at, now, false)
         const shownTag = scaledWindowName(tag, scale?.unit ?? null)
         const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(tag, p.pct, left, scale.unit, t) : undefined
         return (
@@ -1323,7 +1323,7 @@ function PopWindow({
   const left = msUntil(effReset, now)
   const hit = limitHitFor(qLike, buckets)
   const note = hz ? null : blockedNote(limitHit, buckets, win === '7d' || win === '週', hitUntilFuture(qLike, now), now)
-  const scale = pct === 0 || hit ? null : windowScale(win, w?.resets_at, now)
+  const scale = pct === 0 || hit ? null : windowScale(win, w?.resets_at, now, false)
   const shownName = scaledWindowName(name, scale?.unit ?? null)
   const scaleTitle = scale?.unit && left !== null && left > 0 ? scaleDesc(name, pct, left, scale.unit, t) : undefined
   const dailySummary = dailySamples?.length

@@ -113,12 +113,13 @@ test('方案 A：額度列沒有勾選框，標記已用盡只在點開的面板
   assert.ok(document.querySelector('.quota-pop input[type=checkbox]'), '面板裡有標記已用盡開關')
 })
 
-test('popover 的條同步 1d 縮放：無 ×10 縮放標記', async () => {
+test('popover 的條不縮放：真實 3%、7d 刻度，無 ×10 縮放標記', async () => {
   const cell = await mountWeek(3, 1.8)
   await click(cell.querySelector('.quota-bars-open')!)
   await until(() => document.querySelector('.quota-pop') !== null, 'popover 開')
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
   assert.equal(pop.querySelector('.quota-bar-wrap.zoomed'), null)
   const fill = pop.querySelector<HTMLElement>('.quota-bar-fill')!
-  assert.equal(parseFloat(fill.style.width), 21)
+  assert.equal(parseFloat(fill.style.width), 3)
+  assert.match(pop.querySelector('.quota-pop-line .quota-win')?.textContent ?? '', /7d/)
 })

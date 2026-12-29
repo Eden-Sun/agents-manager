@@ -76,13 +76,13 @@ test('agy both pools scale to 3d and 1d in strip and popup, keeping real pct and
   await click(cell.querySelector('.quota-bars-open')!)
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
   const tags = [...pop.querySelectorAll('.quota-pool-tag')].map((n) => n.textContent)
-  assert.deepEqual(tags, ['5h', '3d', '5h', '1d'])
+  assert.deepEqual(tags, ['5h', '7d', '5h', '7d'])
   const popFills = [...pop.querySelectorAll<HTMLElement>('.quota-bar-fill')].map((n) => parseFloat(n.style.width))
-  assert.deepEqual(popFills, [60, 42, 80, 70])
-  assert.deepEqual(stripMarks(pop), [50, 50, 80, 50])
+  assert.deepEqual(popFills, [60, 18, 80, 10])
+  assert.deepEqual(stripMarks(pop), [50, 21, 80, 7])
   const popLines = [...pop.querySelectorAll('.quota-pool-win')]
-  assert.match(popLines[1].getAttribute('title') ?? '', /7d 額度，刻度 3 天，剩餘 18%/)
-  assert.match(popLines[3].getAttribute('aria-label') ?? '', /7d 額度，刻度 1 天，剩餘 10%/)
+  assert.equal(popLines[1].getAttribute('title'), null)
+  assert.equal(popLines[3].getAttribute('aria-label'), null)
 })
 
 test('codex, grok, F, cap at 100%, and missing or passed reset time', async () => {
@@ -234,10 +234,10 @@ test('muse weekly window scales to 3d in strip and popup, and shows mu on phone 
   await click(desktopCell.querySelector('.quota-bars-open')!)
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
   const popWins = [...pop.querySelectorAll('.quota-pop-line > .quota-win')].map((n) => n.textContent?.replace(/[⏱📅]/gu, '').trim())
-  assert.deepEqual(popWins, ['5h', '3d'])
+  assert.deepEqual(popWins, ['5h', '7d'])
   const popFills = [...pop.querySelectorAll<HTMLElement>('.quota-bar-fill')].map((n) => parseFloat(n.style.width))
-  assert.deepEqual(popFills, [99, 37])
-  assert.deepEqual(stripMarks(pop), [90, 60])
+  assert.deepEqual(popFills, [99, 16])
+  assert.deepEqual(stripMarks(pop), [90, 26])
 
   const original = window.matchMedia
   try {

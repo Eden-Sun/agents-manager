@@ -14,18 +14,18 @@ export interface WindowScale {
   mark: number | null
 }
 
-export function windowScale(windowName: string, resetsAt: string | null | undefined, now: number): WindowScale {
+export function windowScale(windowName: string, resetsAt: string | null | undefined, now: number, rescale = true): WindowScale {
   const left = msUntil(resetsAt, now)
   if (left === null || left <= 0) return { unit: null, factor: 1, mark: null }
   if (windowName === '5h') return { unit: null, factor: 1, mark: Math.min(100, (left / FIVE_HOUR_MS) * 100) }
-  if (left < DAY_MS) {
+  if (rescale && left < DAY_MS) {
     return {
       unit: '1d',
       factor: 7,
       mark: Math.min(100, (left / DAY_MS) * 100),
     }
   }
-  if (left < THREE_DAYS_MS) {
+  if (rescale && left < THREE_DAYS_MS) {
     return {
       unit: '3d',
       factor: 7 / 3,

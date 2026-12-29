@@ -116,3 +116,22 @@ test('fiveHourSoonMinutes: under 60m returns 1..59, at or above 60m or <=0 or no
   assert.equal(fiveHourSoonMinutes('5h', 'bad', NOW), null)
   assert.equal(fiveHourSoonMinutes('7d', at(12 * MIN), NOW), null)
 })
+
+test('windowScale panel mode: weekly windows never rescale, mark sits on the 7-day axis', () => {
+  const left = 2 * DAY_MS + 20 * HOUR_MS
+  for (const name of ['7d', '週', 'F', 'Ar']) {
+    const s = windowScale(name, at(left), NOW, false)
+    assert.equal(s.unit, null, name)
+    assert.equal(s.factor, 1, name)
+    assert.ok(Math.abs((s.mark ?? 0) - (left / WEEK_MS) * 100) < 0.01, name)
+    const soon = windowScale(name, at(12 * HOUR_MS), NOW, false)
+    assert.equal(soon.unit, null, name)
+    assert.equal(soon.factor, 1, name)
+    assert.ok(Math.abs((soon.mark ?? 0) - (12 * HOUR_MS / WEEK_MS) * 100) < 0.01, name)
+  }
+})
+
+test('windowScale panel mode: 5h and missing reset behave as before', () => {
+  assert.deepEqual(windowScale('5h', at(FIVE_HOUR_MS / 2), NOW, false), windowScale('5h', at(FIVE_HOUR_MS / 2), NOW))
+  assert.deepEqual(windowScale('7d', null, NOW, false), { unit: null, factor: 1, mark: null })
+})

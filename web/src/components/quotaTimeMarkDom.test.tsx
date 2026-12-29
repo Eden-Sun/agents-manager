@@ -53,7 +53,7 @@ test('額度列與點開的面板都畫標記，且在被裁切的條外面', as
   assert.match(cell.querySelector('.q-row')!.getAttribute('title')!, /5h 還有 2h30m 重置/)
   await click(cell.querySelector('.quota-bars-open')!)
   const pop = document.querySelector<HTMLElement>('.quota-pop')!
-  assert.deepEqual(lefts(pop), [50, 58])
+  assert.deepEqual(lefts(pop), [50, 25])
   assert.equal(pop.querySelector('.quota-bar .quota-bar-mark'), null)
 })
 
