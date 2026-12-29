@@ -250,6 +250,7 @@ export function connectVoiceCall(
   let unmute = resume?.unmute === true
   let awaitingState = resume !== undefined
   let adoptDaemonMute = false
+  let followDaemonMute = false
   const sentTimestamps: number[] = []
 
   const stopHeartbeat = () => {
@@ -391,8 +392,9 @@ export function connectVoiceCall(
           awaitingState = false
           if (adoptDaemonMute) {
             adoptDaemonMute = false
-            muted = parsed.data.muted
+            followDaemonMute = true
           }
+          if (followDaemonMute && !muteSyncPending) muted = parsed.data.muted
           if (muteSyncPending) {
             if (parsed.data.muted === muted) {
               muteSyncPending = false
@@ -472,6 +474,7 @@ export function connectVoiceCall(
       muted = on
       unmute = !on
       adoptDaemonMute = false
+      followDaemonMute = false
       muteSyncPending = true
       if (closed || endedSent) return
       if (socket && socket.readyState === WebSocket.OPEN) {
