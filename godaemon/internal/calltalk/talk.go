@@ -169,6 +169,22 @@ func (r *Record) markIntros(intros []span) (changed bool) {
 	return changed
 }
 
+func (r *Record) markCues(cues []span) (changed bool) {
+	for _, c := range cues {
+		for n, l := range r.Lines {
+			at, ok := parseTime(l.At)
+			if !ok || l.Who == WhoClaude || at.Before(c.from.Add(-edge)) || at.After(c.to.Add(introline.CueLate)) || !introline.IsCue(l.Text) {
+				continue
+			}
+			changed = changed || l.Who != WhoAGM || l.Speaker != ""
+			r.Lines[n].Who = WhoAGM
+			r.Lines[n].Speaker = ""
+			break
+		}
+	}
+	return changed
+}
+
 func (r *Record) markSpeakers(tl *SpeakerTimeline) (changed bool) {
 	if tl == nil || tl.Len() == 0 {
 		return false

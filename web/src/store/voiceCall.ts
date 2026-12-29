@@ -6,6 +6,7 @@ import { startBrowserCallAudio, type StartCallAudio, type VoiceCallAudio } from 
 import { clearCallIntent, readCallIntent, writeCallIntent } from '../lib/voiceCallIntent'
 import { currentVoiceSupport } from '../lib/voiceRecorder'
 import { micFailure, type VoiceSupport } from '../lib/voiceInput'
+import { createCallGreeting } from './voiceCallGreet'
 import { MOCK_MODE } from '../api'
 
 export type VoiceCallPhase = 'idle' | VoiceCallServerState | 'held' | 'ending' | 'ended'
@@ -18,6 +19,7 @@ export interface VoiceCallStoreState {
   muted: boolean
   attention: boolean
   toolsBlocked: boolean
+  greetHint: boolean
   endingSoonSecs: number | null
   endedReason: string | null
   endedDetail: string | null
@@ -43,6 +45,7 @@ const INITIAL: VoiceCallStoreState = {
   muted: false,
   attention: false,
   toolsBlocked: false,
+  greetHint: false,
   endingSoonSecs: null,
   endedReason: null,
   endedDetail: null,
@@ -103,6 +106,12 @@ let activeConn: VoiceCallConnection | null = null
 let activeAudio: VoiceCallAudio | null = null
 let activeGen = 0
 let established = false
+const greeting = createCallGreeting(
+  () => activeAudio?.connected?.(),
+  (greetHint) => {
+    if (useVoiceCallStore.getState().greetHint !== greetHint) useVoiceCallStore.setState({ greetHint })
+  },
+)
 let pendingBackgroundHold = false
 let resumeBusy = false
 let statusBusy = false
@@ -143,6 +152,7 @@ export function isVoiceCallLive(phase: VoiceCallPhase): boolean {
 }
 
 function dropMedia(): void {
+  greeting.reset()
   activeAudio = null
   releaseCallMic()
   releaseMic('call')
@@ -372,7 +382,9 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
           holdVoiceCallForBackground()
           return
         }
-        if (msg.state === 'listening') activeAudio?.connected?.()
+        greeting.established(msg)
+      } else if (established) {
+        greeting.state(msg)
       }
     },
     onNotice(msg) {
@@ -397,6 +409,7 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
     onAudio(frame) {
       if (activeGen !== gen) return
       activeAudio?.play(frame)
+      greeting.audio(frame)
     },
     onEnded(msg) {
       if (activeGen !== gen) return

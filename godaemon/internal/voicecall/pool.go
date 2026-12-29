@@ -32,13 +32,14 @@ func pendingHostFile(host string) string {
 }
 
 type Pool struct {
-	Bots   Bots
-	Audio  Audio
-	Talk   Talk
-	NewID  func() string
-	Timing Timing
-	HostOf func(ctx context.Context, botID string) (string, error)
-	Local  string
+	Bots     Bots
+	Audio    Audio
+	Talk     Talk
+	Greeting func() [][]byte
+	NewID    func() string
+	Timing   Timing
+	HostOf   func(ctx context.Context, botID string) (string, error)
+	Local    string
 
 	records    *ALSA
 	recovering chan struct{}
@@ -85,6 +86,7 @@ func (p *Pool) forHost(host string) *Service {
 		Bots:       p.Bots,
 		Audio:      p.Audio,
 		Talk:       p.Talk,
+		Greeting:   p.Greeting,
 		NewID:      p.NewID,
 		Timing:     p.Timing,
 		records:    p.records,

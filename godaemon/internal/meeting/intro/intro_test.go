@@ -141,3 +141,22 @@ func TestTheVoiceIsChosenOnTheMac(t *testing.T) {
 		}
 	}
 }
+
+func TestTheCueIsItsOwnShortFile(t *testing.T) {
+	const rate = voicecall.SampleRate
+	dir := t.TempDir()
+	out := wav(rate, [2]int{3000, rate * 7 / 10})
+	say := func(context.Context, string, []byte) (string, error) { return out, nil }
+	cue := &Maker{Dir: dir, Say: say, Prefix: "cue-", Min: rate / 2}
+	if cue.Text("請只說嗨。") != nil {
+		t.Fatal("a cue before it was made")
+	}
+	cue.PrepareText(t.Context(), "請只說嗨。")
+	wait(t, cue.idle)
+	names := &Maker{Dir: dir, Say: func(context.Context, string, []byte) (string, error) { return wav(rate, [2]int{3000, 2 * rate}), nil }}
+	names.Prepare(t.Context(), Target{Name: "a"})
+	wait(t, names.idle)
+	if len(cue.Text("請只說嗨。")) == 0 || names.Frames("a", "") == nil {
+		t.Fatal("one removed the other")
+	}
+}

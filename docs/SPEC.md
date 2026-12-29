@@ -5306,6 +5306,18 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **畫面擷取的回覆不再混進通話內容**：Claude 的畫面擷取會先拿掉「Started a call with Claude.」、`User (voice):`／`Claude (voice):` 段落與底部的通話狀態列。以前已存下的那幾則不改。
 - 使用者自己在終端機打 `/voice call`（不是從 AG Man 撥的）沒有區塊。
 
+### 16e.3 The greeting when a call connects (user, 2026-12-29)
+
+The bot says hi itself. On a normal call (never a meeting), 200 ms after the first confirmed `listening`, the daemon feeds one spoken cue, 「請只說嗨。」, into Claude's microphone side. Claude's answer is played as usual.
+
+- **Once per call id.** Resume, reload, reconnect and redial never send it again.
+- **Skipped** when at that moment the call is muted (phone or screen), held or without a page, Claude is not at `listening` or has already made a sound, or the user's audio has started (a peak of at least 1200, from 500 ms before `listening`). User speech, muting or holding during the cue stops it at once. No user audio that loud is dropped or delayed; quieter frames are replaced by the cue while it plays.
+- **The cue sound** is made like the meeting name sentence (`say` on the first connected Mac, trimmed) and cached as `meeting/cue-*.pcm` in the data directory; one for all bots. The daemon tries to make it when it is missing. Without the file nothing is injected and the page plays the connect tone.
+- **Page:** the `greeting` field of the `state` message (API.md). With `sent` there is no tone, and if no bot speech arrives within 3 s of `listening` the call screen says 「已接通，可以開始說話」. The cue is never retried and the tone is never played late.
+- **Transcript:** a `User (voice)` line in the cue's time window whose words are the cue (or the two mishearings seen in trials, 請指出嗨 and 請直說嗨) is stored as `who: "agm"`, at most one per call. Anything else stays the user's. Claude's own transcript keeps the line.
+- **Timing:** `voice call connect` also has `cue_start_ms`, `cue_end_ms` and `first_bot_sound_ms`. For a call with a cue file the line is written when the cue is skipped, at Claude's first sound after a sent cue, when the call ends, or after 8 s.
+- **Switch:** `[voice_call] greet = false` turns it off (default `true`), read at every call.
+
 ## 16f. Voice meetings
 
 The bot itself takes part in the meeting (user, 2026-12-27: "directly, no stand-in"). Its own session gets a normal voice call (§16e), and the sound of that call is connected to the meeting page instead of to a phone. So everything a phone call has holds here too: which bots can be called, the checks before dialling, the bot's permission mode and login, a busy bot, the single audio slot, recovery after a crash, and the record in the bot's conversation (§16e.2), which is the text of the meeting. What is said in the meeting is a real request to the bot. The sheet says so in one line before joining. Recording controls are outside the integration.

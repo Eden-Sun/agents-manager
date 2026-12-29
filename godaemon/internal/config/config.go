@@ -53,6 +53,7 @@ type Config struct {
 	CodexHistory       CodexHistoryCfg       `toml:"codex_history"`
 	Agy                AgyCfg                `toml:"agy"`
 	Meeting            MeetingCfg            `toml:"meeting"`
+	VoiceCall          VoiceCallCfg          `toml:"voice_call"`
 	HostBaseline       HostBaselineCfg       `toml:"host_baseline"`
 	Golden             GoldenCfg             `toml:"golden"`
 }
@@ -248,6 +249,7 @@ func DefaultConfig() Config {
 		GeminiAPI:          DefaultGeminiCfg(),
 		Agy:                DefaultAgyCfg(),
 		Meeting:            DefaultMeetingCfg(),
+		VoiceCall:          DefaultVoiceCallCfg(),
 		Golden:             DefaultGoldenCfg(),
 		ClaudeAPI:          defaultClaudeAPICfg(),
 		MuseAPI:            defaultMuseAPICfg(),

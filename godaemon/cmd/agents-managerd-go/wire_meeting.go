@@ -23,6 +23,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/joiner"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
 )
 
 const meetingFolder = "meeting"
@@ -35,6 +36,7 @@ type meetings struct {
 	macs *macHosts
 	mac  *voicecall.Mac
 	say  *intro.Maker
+	cue  *intro.Maker
 
 	mu     sync.Mutex
 	svc    *meeting.Service
@@ -44,6 +46,7 @@ type meetings struct {
 func (c *core) newMeetings(dataDir string, macs *macHosts, mac *voicecall.Mac) *meetings {
 	m := &meetings{c: c, dir: filepath.Join(dataDir, meetingFolder), macs: macs, mac: mac}
 	m.say = &intro.Maker{Dir: m.dir, Say: m.speak}
+	m.cue = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "cue-", Min: voicecall.SampleRate / 2}
 	return m
 }
 
@@ -195,6 +198,24 @@ func (m *meetings) prepareName(ctx context.Context) {
 		targets = append(targets, intro.Target{Name: r.Name, Style: r.Style})
 	}
 	m.say.Prepare(ctx, targets...)
+}
+
+func (m *meetings) greets() bool {
+	cfg, err := m.c.hosts.cfg.Get()
+	return err == nil && cfg.VoiceCall.Greet
+}
+
+func (m *meetings) greeting() [][]byte {
+	if m == nil || !m.greets() {
+		return nil
+	}
+	return m.cue.Text(introline.Cue)
+}
+
+func (m *meetings) prepareCue(ctx context.Context) {
+	if m.greets() {
+		m.cue.PrepareText(ctx, introline.Cue)
+	}
 }
 
 func (m *meetings) speak(ctx context.Context, script string, text []byte) (string, error) {

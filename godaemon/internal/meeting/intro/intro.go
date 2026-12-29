@@ -49,8 +49,10 @@ base64 < "$d/name.wav"
 `
 
 type Maker struct {
-	Dir string
-	Say func(ctx context.Context, script string, text []byte) (string, error)
+	Dir    string
+	Prefix string
+	Min    int
+	Say    func(ctx context.Context, script string, text []byte) (string, error)
 
 	mu    sync.Mutex
 	busy  bool
@@ -61,13 +63,34 @@ type Maker struct {
 
 func (m *Maker) path(sentence string) string {
 	sum := sha256.Sum256([]byte(version + "\n" + sentence))
-	return filepath.Join(m.Dir, prefix+hex.EncodeToString(sum[:8])+suffix)
+	return filepath.Join(m.Dir, m.prefix()+hex.EncodeToString(sum[:8])+suffix)
+}
+
+func (m *Maker) prefix() string {
+	if m.Prefix != "" {
+		return m.Prefix
+	}
+	return prefix
+}
+
+func (m *Maker) min() int {
+	if m.Min != 0 {
+		return m.Min
+	}
+	return shortest
 }
 
 func (m *Maker) Frames(name, style string) [][]byte {
-	pcm, err := os.ReadFile(m.path(introline.Sentence(name, style)))
-	if err != nil || len(pcm) < 2*shortest || len(pcm) > 2*longest {
+	out := m.Text(introline.Sentence(name, style))
+	if out == nil {
 		slog.Warn("meeting: no spoken sentence with the name yet; the call goes on without it")
+	}
+	return out
+}
+
+func (m *Maker) Text(sentence string) [][]byte {
+	pcm, err := os.ReadFile(m.path(sentence))
+	if err != nil || len(pcm) < 2*m.min() || len(pcm) > 2*longest {
 		return nil
 	}
 	var out [][]byte
@@ -85,14 +108,21 @@ type Target struct {
 }
 
 func (m *Maker) Prepare(ctx context.Context, targets ...Target) {
-	if len(targets) == 0 {
+	sentences := make([]string, 0, len(targets))
+	for _, t := range targets {
+		sentences = append(sentences, introline.Sentence(t.Name, t.Style))
+	}
+	m.PrepareText(ctx, sentences...)
+}
+
+func (m *Maker) PrepareText(ctx context.Context, sentences ...string) {
+	if len(sentences) == 0 {
 		return
 	}
-	want := make(map[string]bool, len(targets))
+	want := make(map[string]bool, len(sentences))
 	var missing []struct{ sentence, path string }
 	var key strings.Builder
-	for _, t := range targets {
-		sentence := introline.Sentence(t.Name, t.Style)
+	for _, sentence := range sentences {
 		path := m.path(sentence)
 		key.WriteString(sentence)
 		key.WriteByte(0)
@@ -147,7 +177,7 @@ func (m *Maker) Prepare(ctx context.Context, targets ...Target) {
 var ErrNoMac = errors.New("no Mac is connected")
 
 func (m *Maker) prune(keep map[string]bool) {
-	old, _ := filepath.Glob(filepath.Join(m.Dir, prefix+"*"))
+	old, _ := filepath.Glob(filepath.Join(m.Dir, m.prefix()+"*"))
 	for _, p := range old {
 		if !keep[p] {
 			_ = os.Remove(p)
@@ -164,7 +194,7 @@ func (m *Maker) create(ctx context.Context, sentence, path string) error {
 	if err != nil {
 		return err
 	}
-	pcm, err := speech(wav)
+	pcm, err := speech(wav, m.min())
 	if err != nil {
 		return err
 	}
@@ -181,7 +211,7 @@ func (m *Maker) create(ctx context.Context, sentence, path string) error {
 	return nil
 }
 
-func speech(wav []byte) ([]byte, error) {
+func speech(wav []byte, least int) ([]byte, error) {
 	if len(wav) < 12 || string(wav[:4]) != "RIFF" || string(wav[8:12]) != "WAVE" {
 		return nil, errors.New("not a WAVE file")
 	}
@@ -193,7 +223,7 @@ func speech(wav []byte) ([]byte, error) {
 			if !known {
 				return nil, errors.New("sound of an unknown format")
 			}
-			return trim(body[:min(size, len(body))&^1])
+			return trim(body[:min(size, len(body))&^1], least)
 		}
 		if size > len(body) {
 			break
@@ -206,7 +236,7 @@ func speech(wav []byte) ([]byte, error) {
 	return nil, errors.New("a WAVE file without sound")
 }
 
-func trim(pcm []byte) ([]byte, error) {
+func trim(pcm []byte, least int) ([]byte, error) {
 	first, last := -1, -1
 	for i := 0; i < len(pcm); i += 2 {
 		if x := int16(binary.LittleEndian.Uint16(pcm[i:])); x > loud || x < -loud {
@@ -220,7 +250,7 @@ func trim(pcm []byte) ([]byte, error) {
 		return nil, errors.New("the sound is silent")
 	}
 	pcm = pcm[max(0, first-2*calm):min(len(pcm), last+2+2*calm)]
-	if n := len(pcm) / 2; n < shortest || n > longest {
+	if n := len(pcm) / 2; n < least || n > longest {
 		return nil, fmt.Errorf("the sound has %d samples", n)
 	}
 	return pcm, nil

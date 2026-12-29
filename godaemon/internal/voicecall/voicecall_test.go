@@ -213,6 +213,7 @@ type fakeDevice struct {
 	seqs   []uint16
 	unused bool
 	closed bool
+	voice  bool
 	done   chan struct{}
 }
 
@@ -243,6 +244,11 @@ func (d *fakeDevice) ReadSpeaker(f []byte) error {
 		return errors.New("closed")
 	case <-time.After(frameTime):
 		f[0] = 7
+		d.mu.Lock()
+		if d.voice {
+			f[1] = 16
+		}
+		d.mu.Unlock()
 		return nil
 	}
 }

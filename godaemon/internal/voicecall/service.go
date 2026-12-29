@@ -122,11 +122,12 @@ func DefaultTiming() Timing {
 }
 
 type Service struct {
-	Bots   Bots
-	Audio  Audio
-	Talk   Talk
-	NewID  func() string
-	Timing Timing
+	Bots     Bots
+	Audio    Audio
+	Talk     Talk
+	Greeting func() [][]byte
+	NewID    func() string
+	Timing   Timing
 
 	records    *ALSA
 	host       string

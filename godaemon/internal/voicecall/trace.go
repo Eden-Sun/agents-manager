@@ -17,10 +17,13 @@ const (
 	stepOpened
 	stepListening
 	stepIntroduced
+	stepCueStart
+	stepCueEnd
+	stepBotSound
 	stepCount
 )
 
-var stepNames = [stepCount]string{"checks_ms", "audio_ms", "composer_ms", "lock_ms", "typed_ms", "footer_ms", "opened_ms", "listening_ms", "introduced_ms"}
+var stepNames = [stepCount]string{"checks_ms", "audio_ms", "composer_ms", "lock_ms", "typed_ms", "footer_ms", "opened_ms", "listening_ms", "introduced_ms", "cue_start_ms", "cue_end_ms", "first_bot_sound_ms"}
 
 const maxClientMillis = 10 * 60 * 1000
 

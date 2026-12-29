@@ -11,6 +11,7 @@ export interface VoiceCallStateMsg {
   muted: boolean
   attention: boolean
   mutePending?: boolean
+  greeting?: 'pending' | 'sent' | 'skipped'
 }
 
 export interface VoiceCallNoticeMsg {
@@ -149,6 +150,7 @@ function parseServerMessage(raw: string):
           state,
           muted: msg.muted === true,
           attention: msg.attention === true,
+          ...(msg.greeting === 'pending' || msg.greeting === 'sent' || msg.greeting === 'skipped' ? { greeting: msg.greeting } : {}),
         },
       }
     }

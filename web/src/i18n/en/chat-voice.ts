@@ -39,6 +39,7 @@ export default {
   '語音通話目前無法使用': 'Voice call currently unavailable',
   '這顆 Bot 目前無法啟動語音通話，請稍後再試。': 'This Bot cannot start a voice call right now; try again later.',
   '聆聽中': 'Listening',
+  '已接通，可以開始說話': 'Connected — you can start talking',
   '思考中…': 'Thinking...',
   '回覆中': 'Speaking',
   '通話中（狀態不明）': 'On call (status unknown)',

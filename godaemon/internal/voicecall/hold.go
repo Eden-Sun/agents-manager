@@ -80,6 +80,7 @@ func (c *Call) startHoldLocked(now time.Time) {
 		return
 	}
 	c.held, c.heldAt = true, now
+	c.greeting.playing = nil
 	c.mic.clear()
 	c.speaker.clear()
 }
