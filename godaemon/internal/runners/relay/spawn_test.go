@@ -989,3 +989,51 @@ func TestGateRotationDrainsExistingPermitsWithDeadline(t *testing.T) {
 		t.Fatalf("failed rotation must reopen reserves: %v", err)
 	}
 }
+
+type fakeSpawnPlansByIdentity struct{ plans map[string]string }
+
+func (f fakeSpawnPlansByIdentity) PlanForAccount(_ quota.Identities, _, _ string, identity *string) (string, bool) {
+	k := ""
+	if identity != nil {
+		k = *identity
+	}
+	p := f.plans[k]
+	return p, p != ""
+}
+
+func TestSpawnBeginUsesInheritedIdentityForPlanCheck(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1', identity='mu-restricted' WHERE id=?", f.parent)
+	f.deps.Quotas = fakeSpawnPlansByIdentity{plans: map[string]string{"mu-restricted": "Muse Code Everyday Usage"}}
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-wonder-1.0"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("child without identity must be checked against the parent restricted identity: %v", r)
+	}
+	f.exec("UPDATE bots SET identity='mu-free' WHERE id=?", f.parent)
+	f.deps.Quotas = fakeSpawnPlansByIdentity{plans: map[string]string{"": "Muse Code Everyday Usage"}}
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-wonder-1.0"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("parent on an unrestricted identity must be allowed even when the default account is restricted: %v", r)
+	}
+}
+
+func TestSpawnBeginNoModelUsesInheritedIdentityModelList(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1', identity='mu-restricted' WHERE id=?", f.parent)
+	f.deps.Quotas = fakeSpawnPlansByIdentity{plans: map[string]string{"mu-restricted": "Muse Code Everyday Usage"}}
+	f.support.models = map[string]any{
+		"local/muse": map[string]any{"models": []map[string]any{
+			{"id": "muse-ember-1.1", "is_default": true},
+		}},
+		"local/muse/mu-restricted": map[string]any{"models": []map[string]any{
+			{"id": "muse-ember-1.1"},
+			{"id": "muse-wonder-1.0", "is_default": true},
+		}},
+	}
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("no-model child must be checked against the inherited identity cached default: %v", r)
+	}
+}

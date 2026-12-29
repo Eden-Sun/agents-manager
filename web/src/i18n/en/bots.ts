@@ -261,6 +261,7 @@ export default {
   '本機': 'This machine',
   '不在清單': 'not in list',
   '目前方案（{plan}）不能用': 'not available on plan {plan}',
+  '目前方案（{plan}）不能用預設模型 {model}，請先選一個可用的模型': 'plan {plan} cannot use the default model {model}; pick an available one',
   '舊版': 'old version',
   '模型預設': 'Model default',
   '每百萬 token 輸入／輸出，公開定價（{date}）': 'Input / output per 1M tokens, public list price ({date})',

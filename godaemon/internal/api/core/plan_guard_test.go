@@ -69,3 +69,38 @@ func TestPatchRefusesPlanBlockedMuseModelOnlyWhenModelOrIdentityChanges(t *testi
 		t.Fatalf("changing to a blocked model must be refused: %q", lc.Message)
 	}
 }
+
+type fakePlanReaderByIdentity struct{ plans map[string]string }
+
+func (f fakePlanReaderByIdentity) PlanForAccount(_ quota.Identities, _, _ string, identity *string) (string, bool) {
+	k := ""
+	if identity != nil {
+		k = *identity
+	}
+	p := f.plans[k]
+	return p, p != ""
+}
+
+func TestPatchToDefaultIdentityChecksPlanForBlockedModel(t *testing.T) {
+	e := newCoreEnv(t)
+	e.create.identities["mu-free"] = "muse"
+	e.create.identities["mu-restricted"] = "muse"
+	e.exec("INSERT INTO bots (id,project_id,name,kind,model,identity,hook_token,created_at) VALUES ('bfree','p1','m1','muse','muse-wonder-1.0','mu-free','tok',?)", db.Now())
+	e.exec("INSERT INTO bots (id,project_id,name,kind,model,identity,hook_token,created_at) VALUES ('brestr','p1','m2','muse','muse-wonder-1.0','mu-restricted','tok',?)", db.Now())
+
+	e.rt.Quotas = fakePlanReaderByIdentity{plans: map[string]string{"": restrictedMusePlan}}
+	for _, body := range []string{`{"identity":null}`, `{"identity":""}`} {
+		lc := wantLc(t, func() error {
+			_, err := e.call(user, patchBotRoute, "PATCH", "/api/bots/bfree", body)
+			return err
+		}(), ports.LcBad, "")
+		if !strings.Contains(lc.Message, "不能用 muse-wonder-1.0") {
+			t.Fatalf("going back to the restricted default account must be refused for %s: %q", body, lc.Message)
+		}
+	}
+
+	e.rt.Quotas = fakePlanReaderByIdentity{plans: map[string]string{"mu-restricted": restrictedMusePlan}}
+	if _, err := e.call(user, patchBotRoute, "PATCH", "/api/bots/brestr", `{"identity":null}`); err != nil {
+		t.Fatalf("going back to the unrestricted default account must pass: %v", err)
+	}
+}

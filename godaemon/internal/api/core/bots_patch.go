@@ -461,7 +461,7 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 	}
 	identityNow := cur.Identity
 	identityChanging := false
-	if b.identity != nil && *b.identity != nil {
+	if b.identity != nil {
 		identityNow = *b.identity
 		identityChanging = strings.TrimSpace(strOr(identityNow)) != strings.TrimSpace(strOr(cur.Identity))
 	}

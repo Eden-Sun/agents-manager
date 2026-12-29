@@ -11,7 +11,7 @@ import { agyEffortOf, agyGroupMembers, agyGroupOf, groupAgyModels, pickAgyVarian
 import { useMenuKeys } from '../hooks/useMenuKeys'
 import { modelMatches } from '../lib/modelMatches'
 import { modelSwitchPatch } from '../lib/modelSwitch'
-import { ensureCurrentModel, latestModels } from '../lib/modelSeries'
+import { blockedDefaultModel, ensureCurrentModel, latestModels, usableDefaultModel } from '../lib/modelSeries'
 import { PRICES_AS_OF, formatModelPrice, modelPrice, sortByPrice } from '../lib/modelPrices'
 import { runningFast } from '../lib/runtimeDrift'
 import { t, useT } from '../lib/i18n'
@@ -138,6 +138,7 @@ export function ApiModelFields({
   onFast,
   suggestedEffort,
   fieldLabel,
+  existingBot,
 }: {
   kind: BotKind
   host: string
@@ -150,6 +151,7 @@ export function ApiModelFields({
   onFast: (v: boolean) => void
   suggestedEffort?: string | null
   fieldLabel?: string
+  existingBot?: boolean
 }) {
   const t = useT()
   const key = `${kind}@${host || 'local'}@${identity || ''}`
@@ -169,9 +171,10 @@ export function ApiModelFields({
   const { models, missingIds } = ensureCurrentModel(rawModels, model, kind)
   const latest = latestModels(kind, visibleModels(models, model), model)
   const shownModels = sortModels(kind, latest.models)
-  const defaultModel = models.find((m) => m.is_default && !m.plan_blocked) ?? models.find((m) => !m.plan_blocked) ?? models.find((m) => m.is_default) ?? models[0]
+  const defaultModel = usableDefaultModel(models)
+  const blockedDefault = blockedDefaultModel(models)
   const current = (model && (models.find((m) => m.id === model) ?? models.find((m) => modelMatches(m.id, model)))) || defaultModel
-  const selectedModel = model ?? defaultModel?.id ?? null
+  const selectedModel = model ?? (existingBot && blockedDefault ? null : defaultModel?.id ?? null)
   const agy = kind === 'agy'
   const agyGroups = agy ? groupAgyModels(shownModels) : []
   const selGroup = agy ? (agyGroupOf(agyGroups, selectedModel) ?? agyGroups.find((g) => g.isDefault) ?? agyGroups[0] ?? null) : null
@@ -252,6 +255,9 @@ export function ApiModelFields({
             </button>
           ))}
         </div>
+        {existingBot && !model && blockedDefault ? (
+          <span className="field-note warn">{t('目前方案（{plan}）不能用預設模型 {model}，請先選一個可用的模型', { plan: blockedDefault.plan_blocked ?? '', model: blockedDefault.id })}</span>
+        ) : null}
       </div>
 
       {efforts.length > 0 ? (
@@ -466,8 +472,9 @@ export function ModelQuickPicker({
   const latest = latestModels(kind, visibleModels(models, model), model)
   const shownModels = sortModels(kind, latest.models)
   const effort = bot?.effort ?? null
-  const current = (model && (models.find((m) => m.id === model) ?? models.find((m) => modelMatches(m.id, model)))) || models.find((m) => m.is_default && !m.plan_blocked) || models.find((m) => !m.plan_blocked) || models.find((m) => m.is_default) || models[0]
-  const selectedModel = model ?? current?.id ?? null
+  const current = (model && (models.find((m) => m.id === model) ?? models.find((m) => modelMatches(m.id, model)))) || usableDefaultModel(models)
+  const blockedDefault = blockedDefaultModel(models)
+  const selectedModel = model ?? (blockedDefault ? null : current?.id ?? null)
   const agy = kind === 'agy'
   const agyGroups = agy ? groupAgyModels(shownModels) : []
   const selGroup = agy ? (agyGroupOf(agyGroups, selectedModel) ?? agyGroups.find((g) => g.isDefault) ?? agyGroups[0] ?? null) : null
@@ -540,6 +547,9 @@ export function ModelQuickPicker({
           </span>
         ) : null}
         {turboApplies(bot) ? <span className="hint">{t('極速模式開著：這裡選的是原本的模型，關閉後才用')}</span> : null}
+        {!model && blockedDefault ? (
+          <span className="hint field-note warn">{t('目前方案（{plan}）不能用預設模型 {model}，請先選一個可用的模型', { plan: blockedDefault.plan_blocked ?? '', model: blockedDefault.id })}</span>
+        ) : null}
         <div className="opt-group models" role="group" aria-label={t('模型')}>
           {agy ? agyGroups.map((g) => {
             const on = selGroup === g

@@ -229,9 +229,10 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 		return fail(http.StatusBadRequest, "meta_model_forbidden", muse.ForbiddenMetaMessage(body.Kind, body.Model))
 	}
 	if body.Purpose == "agent" && body.Kind == muse.Kind && d.Quotas != nil {
-		var ident *string
-		if strings.TrimSpace(body.Identity) != "" {
-			ident = &body.Identity
+		ci := d.childPretrustIdentity(ctx, bot, host, body.Kind, body.Identity)
+		ident := ci
+		if ident != nil && tools.IsBuiltinDefaultIdentity(body.Kind, *ident) {
+			ident = nil
 		}
 		if plan, ok := d.Quotas.PlanForAccount(d.Identities, host, body.Kind, ident); ok {
 			if strings.TrimSpace(body.Model) != "" {

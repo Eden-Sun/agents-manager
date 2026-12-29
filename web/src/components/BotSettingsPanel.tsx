@@ -429,6 +429,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
             </label>
           ) : null}
           <ApiModelFields
+            existingBot
             fieldLabel={turboApplies(bot) ? t('原本的模型（關閉極速模式後使用）') : undefined}
             kind={bot.kind}
             host={host}

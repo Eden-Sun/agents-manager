@@ -13,6 +13,22 @@ type Parsed = { series: string; version: number[] }
 
 const toVersion = (s: string) => s.split(/[.-]/).map((x) => Number(x))
 
+export function usableDefaultModel(models: ModelInfo[]): ModelInfo | undefined {
+  return models.find((m) => m.is_default && !m.plan_blocked) ?? models.find((m) => !m.plan_blocked) ?? models.find((m) => m.is_default) ?? models[0]
+}
+
+export function blockedDefaultModel(models: ModelInfo[]): ModelInfo | undefined {
+  const d = models.find((m) => m.is_default)
+  return d?.plan_blocked ? d : undefined
+}
+
+export function createModelSubmitValue(models: ModelInfo[], picked: string | null): string | null {
+  if (picked) return picked
+  if (!blockedDefaultModel(models)) return null
+  const usable = usableDefaultModel(models)
+  return usable && !usable.plan_blocked ? usable.id : null
+}
+
 export function parseModelSeries(kind: BotKind, id: string): Parsed | null {
   const norm = stripModelContext(id)
   if (kind === 'codex') {
