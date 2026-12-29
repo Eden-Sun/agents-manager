@@ -29,6 +29,7 @@ type fullDoc struct {
 	Meeting            *MeetingCfg            `toml:"meeting"`
 	VoiceCall          *VoiceCallCfg          `toml:"voice_call"`
 	ExecutorRules      []ExecutorRuleCfg      `toml:"executor_rules,omitempty"`
+	PickOrder          []string               `toml:"executor_rule_order,omitempty"`
 	Ledger             *LedgerCfg             `toml:"ledger"`
 	Share              *ShareCfg              `toml:"share"`
 	HostBaseline       *hostBaselineDoc       `toml:"host_baseline"`
@@ -110,7 +111,7 @@ func fullText(c Config, seen []byte) (string, error) {
 	d, o := DefaultConfig(), ownedView(c, seen)
 	doc := fullDoc{
 		Server: c.Server, Supervisor: c.Supervisor, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects,
-		Panes: c.Panes, Build: c.Build, ExecutorRules: c.ExecutorRules, ReleaseTriage: o.Triage, Judge: o.Judge,
+		Panes: c.Panes, Build: c.Build, ExecutorRules: c.ExecutorRules, PickOrder: c.PickRuleOrder, ReleaseTriage: o.Triage, Judge: o.Judge,
 		ChangelogTranslate: o.Changelog, ClaudeAPI: o.ClaudeAPI, OpenAIAPI: o.OpenAIAPI, GeminiAPI: o.GeminiAPI, MuseAPI: o.MuseAPI,
 		Codex: o.Codex, Claude: o.Claude, Turbo: o.Turbo,
 		CodexHistory: unlessDefault(c.CodexHistory, d.CodexHistory), Agy: unlessDefault(c.Agy, d.Agy), Meeting: unlessDefault(c.Meeting, d.Meeting), VoiceCall: unlessDefault(c.VoiceCall, d.VoiceCall),

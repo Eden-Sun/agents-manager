@@ -531,3 +531,39 @@ func TestWhatHappensBeforeTheCueExistsStillCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestAReplacingCallHasItsOwnGreetingAndTheHeldOneNeverGreetsAgain(t *testing.T) {
+	for name, midCue := range map[string]bool{"held before the cue": false, "held during the cue": true} {
+		for _, bot := range []string{"b1", "b2"} {
+			t.Run(name+", replaced by "+bot, func(t *testing.T) {
+				s, a, talk := greeter(newBots(), 40)
+				s.Timing.Hold = time.Minute
+				sequentialIDs(s, "call-1", "call-2")
+				old, l := dial(t, s)
+				waitState(t, l, func(v View) bool { return v.State == StateListening })
+				oldDev := a.dev
+				if midCue {
+					waitCue(t, oldDev)
+				}
+				old.Detach(l)
+				_, l2, no := s.Start(t.Context(), bot)
+				if no != nil {
+					t.Fatal(no)
+				}
+				<-old.done
+				played := cues(oldDev)
+				if got := decided(t, l2); got != GreetSent {
+					t.Fatal(got)
+				}
+				select {
+				case <-talk.cued:
+				case <-time.After(3 * time.Second):
+					t.Fatal("the new call's cue was not reported")
+				}
+				if cues(a.dev) != 40 || cues(oldDev) != played || played >= 40 || (!midCue && played != 0) || len(talk.cued) != 0 {
+					t.Fatal(cues(a.dev), played, cues(oldDev), len(talk.cued))
+				}
+			})
+		}
+	}
+}

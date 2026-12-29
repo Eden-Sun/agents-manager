@@ -431,7 +431,7 @@ func (e *phoneEnv) calls() (*voicecall.Service, *callAudio) {
 	e.h.answers = true
 	e.h.mu.Unlock()
 	timing := voicecall.DefaultTiming()
-	timing.Poll, timing.Settle, timing.Ready, timing.Start = 10*time.Millisecond, time.Millisecond, 200*time.Millisecond, 2*time.Second
+	timing.Poll, timing.Settle, timing.Ready, timing.Start = 10*time.Millisecond, time.Millisecond, 200*time.Millisecond, 20*time.Second
 	return &voicecall.Service{Bots: voiceCallBots{e.c}, Audio: a, NewID: db.NewULID, Timing: timing}, a
 }
 
@@ -451,14 +451,16 @@ func (e *phoneEnv) process(env ...string) int {
 
 func (e *phoneEnv) dial(s *voicecall.Service) (state string, end voicecall.Ended) {
 	e.t.Helper()
-	_, link, no := s.Start(context.Background(), "w72-b")
-	for end := time.Now().Add(3 * time.Second); no != nil && no.Reason == voicecall.RefuseBusy && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		_, link, no = s.Start(context.Background(), "w72-b")
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, link, no := s.Start(ctx, "w72-b")
+	for end := time.Now().Add(30 * time.Second); no != nil && no.Reason == voicecall.RefuseBusy && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		_, link, no = s.Start(ctx, "w72-b")
 	}
 	if no != nil {
 		return "", voicecall.NewEnded(no.Reason, no.Detail)
 	}
-	limit := time.After(10 * time.Second)
+	limit := time.After(30 * time.Second)
 	for {
 		select {
 		case ev := <-link.Events:

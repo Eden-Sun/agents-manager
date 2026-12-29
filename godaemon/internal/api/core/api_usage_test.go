@@ -182,7 +182,7 @@ func TestAPITimelineAnswersTheTurnsBreakdown(t *testing.T) {
 
 func TestUnconfiguredAPIUsageAnswersNotWired(t *testing.T) {
 	e, _ := usageEnv(t)
-	reset()
+	Reset()
 	for _, path := range []string{"/api/bots/api/api-usage", "/api/bots/api/turns/t1/api-timeline"} {
 		if w := e.do(http.MethodGet, path, "", asUser); w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(e.up.Seen()) != 0 {
 			t.Fatalf("%s: %d %s unhandled %v", path, w.Code, w.Body, e.up.Seen())

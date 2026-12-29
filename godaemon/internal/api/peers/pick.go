@@ -10,7 +10,7 @@ func (d *Deps) recordPick(ctx context.Context, v view, forTrack string, found []
 	if d.Picks == nil || v.caller == nil {
 		return
 	}
-	req := pickrules.Request{ProjectID: v.project.ID, Target: "for:" + forTrack}
+	req := pickrules.Request{ProjectID: v.project.ID, FromBotID: v.caller.ID, Target: "for:" + forTrack}
 	if len(found) > 0 && found[0].eligible {
 		req.Actual = found[0].bot.ID
 	}

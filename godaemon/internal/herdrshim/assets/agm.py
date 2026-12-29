@@ -2489,6 +2489,10 @@ def cmd_schedules_history(client: Client, cfg: dict, args) -> object:
     return client.get(_schedule_path(args.key, "/history"), {"limit": args.limit, "offset": args.offset})
 
 def cmd_requests(client: Client, cfg: dict, args) -> object:
+    if args.withdraw:
+        if args.reply or args.turn or args.from_bot or args.to_bot or args.open:
+            raise AgmError("bad_args", "--withdraw 不能與 --reply/--turn/--from/--to/--open 一起用", 2)
+        return client.post(f"/api/relay-requests/{path_segment(args.withdraw)}/withdraw")
     if args.reply:
         return client.get(f"/api/relay-requests/{path_segment(args.reply)}/reply", {"turn": args.turn})
     if args.turn:
@@ -3648,6 +3652,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--from", dest="from_bot")
     s.add_argument("--open", action="store_true")
     s.add_argument("--reply", metavar="REQUEST_ID", help="讀該請求目標回合的完整回覆")
+    s.add_argument("--withdraw", metavar="REQUEST_ID", help="撤回自己尚未送達的請求（寄件者才能撤自己的；使用者可撤任何一筆）")
     s.add_argument("--turn", metavar="TURN_ID", help="搭配 --reply：已通知過的後續回合")
     s.set_defaults(func=cmd_requests)
 

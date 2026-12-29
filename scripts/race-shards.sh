@@ -25,6 +25,20 @@ go_retry_refused() {
     return 1
 }
 
+preserve_failed_shard_logs() {
+    local keepdir="${AM_FAILED_SHARD_DIR:-${TMPDIR:-/tmp}/am-failed-shards}"
+    local stamp log base dest
+    stamp="$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$keepdir" 2>/dev/null || return 0
+    for log in "$@"; do
+        [ -f "$log" ] || continue
+        base="$(basename "$log" .log)"
+        dest="$keepdir/${stamp}-${base}.log"
+        cp "$log" "$dest" 2>/dev/null || continue
+        printf '\n!! 失敗分片的 log 已保留：%s\n' "$dest"
+    done
+}
+
 go_retry_failed() {
     local log found plan="" hit total pkg names name pattern out
     declare -F flake_note >/dev/null 2>&1 || return 1
@@ -206,6 +220,7 @@ run_go_race_tests() {
             echo "!! ${labels[$i]} 逾時：go test -timeout 20m（每套件／每片上限 20m）" >&2
         fi
     done
+    if [ "$rc" != 0 ]; then preserve_failed_shard_logs "${failed_logs[@]}"; fi
     if [ "$rc" != 0 ] && go_retry_failed "${failed_logs[@]}"; then rc=0; fi
     /bin/rm -rf "$tmpdir"
     if [ "$rc" != 0 ]; then

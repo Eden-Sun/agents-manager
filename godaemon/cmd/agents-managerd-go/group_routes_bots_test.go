@@ -20,6 +20,7 @@ var botsGroupRoutes = map[string][]string{
 		"POST /api/turns/{id}/abandon",
 		"POST /api/turns/{id}/send-now",
 		"POST /api/turns/{id}/withdraw",
+		"POST /api/relay-requests/{id}/withdraw",
 		"POST /relay/announce",
 		"POST /relay/pane",
 		"POST /relay/spawn/abort",

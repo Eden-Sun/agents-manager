@@ -162,6 +162,9 @@ func TestAHeldCallNeverMakesRoomForAMeeting(t *testing.T) {
 	if _, ok := s.ReserveMeetingFor(t.Context(), "b1"); ok {
 		t.Fatal("a meeting reserved for the bot with a held call")
 	}
+	if _, ok := s.ReserveMeetingFor(t.Context(), "b2"); ok {
+		t.Fatal("a meeting reserved for another bot over a held call")
+	}
 	if c.endReason() != "" {
 		t.Fatal("the held call was ended")
 	}
@@ -188,18 +191,110 @@ func TestAMeetingIsNeverReplacedByAStart(t *testing.T) {
 	waitEnd(t, ml)
 }
 
-func TestAHeldCallOfAnotherBotIsStillRefused(t *testing.T) {
+func TestAHeldCallOfAnotherBotIsReplacedAndEndedAsReplaced(t *testing.T) {
 	s, _ := newService(newBots())
+	sequentialIDs(s, "call-1", "call-2")
+	old, l, _ := s.Start(t.Context(), "b1")
+	waitState(t, l, listening)
+	old.Detach(l)
+	fresh, l2, no := s.Start(t.Context(), "b2")
+	if no != nil {
+		t.Fatalf("start for another bot after a held call refused: %+v", no)
+	}
+	if fresh.ID != "call-2" {
+		t.Fatalf("new call id %q", fresh.ID)
+	}
+	<-old.done
+	if got := old.endReason(); got != EndReplaced {
+		t.Fatalf("old call ended as %q, want %q", got, EndReplaced)
+	}
+	waitState(t, l2, listening)
+	if _, _, no := s.Resume("b1", "call-1", false); no == nil || no.Reason != RefuseGone {
+		t.Fatalf("resume of the other bot's replaced call = %+v, want call_gone", no)
+	}
+	fresh.EndFrom(l2, EndHangup)
+	waitEnd(t, l2)
+}
+
+func TestAnAttachedCallOfAnotherBotIsNotReplacedAndGoesOn(t *testing.T) {
+	b := newBots()
+	s, _ := newService(b)
 	sequentialIDs(s, "call-1", "call-2")
 	c, l, _ := s.Start(t.Context(), "b1")
 	waitState(t, l, listening)
-	c.Detach(l)
 	if _, _, no := s.Start(t.Context(), "b2"); no == nil || no.Reason != RefuseBusy {
-		t.Fatalf("start for another bot = %+v, want call_busy", no)
+		t.Fatalf("start for another bot while attached = %+v, want call_busy", no)
 	}
-	if c.endReason() != "" {
-		t.Fatal("the other bot's held call was ended")
+	if linkClosed(l) || c.endReason() != "" {
+		t.Fatal("the running call was touched")
 	}
+	if n := countKey(b, "ctrl+x h"); n != 0 {
+		t.Fatalf("hang-up keys sent %d times, want 0", n)
+	}
+	c.EndFrom(l, EndHangup)
+	waitEnd(t, l)
+}
+
+func TestAHeldCallOfAnotherBotThatIsTooSlowRefusesWithCallEnding(t *testing.T) {
+	s, _ := newService(newBots())
+	s.Timing.Hold = time.Hour
+	prev := parkedHeldCall(s, "call-1")
+	s.current = prev
+	if _, _, no := s.Start(t.Context(), "b2"); no == nil || no.Reason != RefuseEnding {
+		t.Fatalf("start for another bot over a call that never ends = %+v, want call_ending", no)
+	}
+	if s.current != prev {
+		t.Fatal("a call was started on top of a call that never ended")
+	}
+	prev.mu.Lock()
+	marked := prev.replacing
+	prev.mu.Unlock()
+	if !marked {
+		t.Fatal("the old call was never asked to end")
+	}
+}
+
+func TestTwoStartsOfDifferentBotsOverOneHeldCallMakeOneCall(t *testing.T) {
+	s, _ := newService(newBots())
+	sequentialIDs(s, "call-1", "call-2", "call-3")
+	c, l, _ := s.Start(t.Context(), "b1")
+	waitState(t, l, listening)
+	c.Detach(l)
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var winners []*Link
+	var refusals []string
+	gate := make(chan struct{})
+	for _, bot := range []string{"b2", "b3"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-gate
+			_, l, no := s.Start(context.Background(), bot)
+			mu.Lock()
+			defer mu.Unlock()
+			if no == nil {
+				winners = append(winners, l)
+				return
+			}
+			refusals = append(refusals, no.Reason)
+		}()
+	}
+	close(gate)
+	wg.Wait()
+	if len(winners) != 1 {
+		t.Fatalf("%d starts won the held call, want 1 (refusals %v)", len(winners), refusals)
+	}
+	for _, r := range refusals {
+		if r != RefuseBusy && r != RefuseEnding {
+			t.Fatalf("loser refused with %q, want call_busy or call_ending", r)
+		}
+	}
+	waitState(t, winners[0], listening)
+	s.HangUp("b2")
+	s.HangUp("b3")
+	waitEnd(t, winners[0])
 }
 
 func TestResumeWinsTheLockAndTheStartIsRefused(t *testing.T) {
@@ -245,6 +340,43 @@ func TestACancelledReplacementRefusesWithCallEnding(t *testing.T) {
 	if _, _, no := s.Start(ctx, "b1"); no == nil || no.Reason != RefuseEnding {
 		t.Fatalf("cancelled replacement = %+v, want call_ending", no)
 	}
+}
+
+func TestTheHangUpOfAReplacedHeldCallGoesOnlyToItsOwnBot(t *testing.T) {
+	bots := newMultiBots("bot-a", "bot-b")
+	hosts := map[string]string{"bot-a": "host-a", "bot-b": "host-a"}
+	p, _ := fastPool(bots, hosts)
+	c1, l1, no := p.Start(context.Background(), "bot-a")
+	if no != nil {
+		t.Fatalf("initial start refused: %+v", no)
+	}
+	waitForState(t, l1, StateListening)
+	c1.Detach(l1)
+	c2, l2, no := p.Start(context.Background(), "bot-b")
+	if no != nil {
+		t.Fatalf("start for another bot refused: %+v", no)
+	}
+	waitForState(t, l2, StateListening)
+	<-c1.done
+	if got := c1.endReason(); got != EndReplaced {
+		t.Fatalf("old call ended as %q, want %q", got, EndReplaced)
+	}
+	a, err := bots.get("bot-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := bots.get("bot-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countKey(a, "ctrl+x h"); n != 1 {
+		t.Fatalf("the replaced bot got %d hang-up sequences, want 1", n)
+	}
+	if n := countKey(b, "ctrl+x h"); n != 0 {
+		t.Fatalf("the new bot got %d hang-up sequences, want 0", n)
+	}
+	c2.EndFrom(l2, EndHangup)
+	waitEnd(t, l2)
 }
 
 func TestTwoParallelStartsOfAHeldBotMakeOneCall(t *testing.T) {

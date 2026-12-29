@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -67,6 +68,8 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 		w.WriteHeader(http.StatusTeapot)
 	})})
 	t.Cleanup(deps.Reset)
+	apicore.Reset()
+	t.Cleanup(apicore.Reset)
 	handler := routes.Handler(http.NotFoundHandler())
 	do := func(route, token string) (int, []string) {
 		seen = nil

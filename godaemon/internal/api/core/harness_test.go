@@ -374,7 +374,7 @@ func routedEnv(t *testing.T) (*coreEnv, *depstest.Unhandled) {
 	e := newCoreEnv(t)
 	up := depstest.Live(t, deps.Deps{DB: e.conn, LiveStore: e.store, DataDir: e.live, UIToken: auth.Fixed(coreUIToken)})
 	runtime.Store(e.rt)
-	t.Cleanup(reset)
+	t.Cleanup(Reset)
 	return e, up
 }
 

@@ -90,7 +90,7 @@ func (c *core) wirePickAPI(cfg *aiConfig, api *claudeapi.API) error {
 			plan, ok := cfg.Use(ctx, pickrules.UseCase)
 			return pickapi.UseState{Enabled: ok && plan.Enabled && plan.MasterEnabled, Model: plan.Model}
 		},
-		Quotas: pickQuotas{c}, Now: c.rt.Clock.Now, Log: c.api.picks.Log,
+		Quotas: pickQuotas{c}, Now: c.rt.Clock.Now, Log: c.api.picks.Log, Store: c.store,
 	}); err != nil {
 		return err
 	}
@@ -106,6 +106,16 @@ func (c *core) pickRecorder() *pickrules.Recorder {
 			}
 			cfg, err := c.hosts.cfg.Fresh(ctx)
 			return cfg.ExecutorRules, err
+		},
+		Order: func(ctx context.Context) []string {
+			if c.hosts.cfg == nil {
+				return nil
+			}
+			cfg, err := c.hosts.cfg.Fresh(ctx)
+			if err != nil {
+				return nil
+			}
+			return cfg.PickRuleOrder
 		},
 		Quotas: pickQuotas{c},
 		Now:    func() time.Time { return c.rt.Clock.Now() },

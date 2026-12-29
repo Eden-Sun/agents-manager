@@ -351,7 +351,7 @@ func TestUploadAttachmentWithoutItsPortIsNotWiredAndUnconfiguredAnswersNotWired(
 	}
 	g.e.rt.Mode = ports.ModeReplay
 	rows := g.count()
-	reset()
+	Reset()
 	if w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders()); w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(g.up.Seen()) != 0 {
 		t.Fatalf("an unconfigured runtime answers live_not_wired: %d %s unhandled %v", w.Code, w.Body, g.up.Seen())
 	}

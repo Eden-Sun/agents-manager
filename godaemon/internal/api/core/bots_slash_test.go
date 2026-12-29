@@ -93,7 +93,7 @@ func TestUnwiredLoginIsNotWiredAndNeverReachesRust(t *testing.T) {
 
 func TestAnUnconfiguredRuntimeAnswersNotWiredForLogin(t *testing.T) {
 	e := newEnv(t)
-	reset()
+	Reset()
 	if w := e.do(http.MethodPost, "/api/bots/b/login", "", asUser); w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}

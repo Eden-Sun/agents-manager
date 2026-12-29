@@ -2,9 +2,11 @@ package pickrules
 
 import (
 	"cmp"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -50,6 +52,8 @@ type Input struct {
 	Tie      int
 	Reading  Reading
 	Excluded string
+	Queue    *int
+	ReadAge  *int64
 }
 
 type Eval struct {
@@ -65,6 +69,8 @@ type Eval struct {
 	Score     *float64 `json:"score,omitempty"`
 	NearReset bool     `json:"near_reset,omitempty"`
 	Drop      string   `json:"drop,omitempty"`
+	Queue     *int     `json:"queue,omitempty"`
+	ReadAge   *int64   `json:"reading_age_secs,omitempty"`
 
 	preferred bool
 	tie       int
@@ -171,13 +177,15 @@ func sameModel(model, want string) bool {
 	return slices.Contains(strings.Split(strings.ToLower(model), "-"), strings.ToLower(want))
 }
 
-func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string) []Eval {
+func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string, saved []string) []Eval {
+	order := EffectiveOrder(saved)
+	lift := !slices.Contains(order, config.PickRuleNearReset)
 	out := make([]Eval, len(inputs))
 	fields := make([]config.ExecutorRuleFields, len(inputs))
 	for i, in := range inputs {
 		f := ruleFor(rules, in.Key, in.Pool, in.Model)
 		fields[i] = f
-		e := Eval{ID: in.ID, Name: in.Name, Key: in.Key, Pool: in.Pool, Model: in.Model, State: in.State, Drop: in.Excluded, tie: in.Tie}
+		e := Eval{ID: in.ID, Name: in.Name, Key: in.Key, Pool: in.Pool, Model: in.Model, State: in.State, Drop: in.Excluded, Queue: in.Queue, ReadAge: in.ReadAge, tie: in.Tie}
 		r := in.Reading
 		if r.Known {
 			left := r.LeftPct
@@ -222,10 +230,13 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string) []Eval {
 			return o.Drop == "" && o.Key == out[i].Key && o.Pool == out[i].Pool && sameModel(o.Model, n.Model)
 		})
 		if !sibling || sameModel(out[i].Model, n.Model) {
-			out[i].Class, out[i].NearReset = ClassFirst, true
+			if lift {
+				out[i].Class = ClassFirst
+			}
+			out[i].NearReset = true
 		}
 	}
-	slices.SortStableFunc(out, compareEval)
+	slices.SortStableFunc(out, comparator(order, queueKnown(out)))
 	return out
 }
 
@@ -263,22 +274,80 @@ func deref(f *float64) float64 {
 	return *f
 }
 
-func compareEval(a, b Eval) int {
-	return cmp.Or(
-		cmp.Compare(boolOrder(a.Drop == ""), boolOrder(b.Drop == "")),
-		cmp.Compare(classOrder(a.Class), classOrder(b.Class)),
-		cmp.Compare(stateOrder(a.State), stateOrder(b.State)),
-		cmp.Compare(boolOrder(a.Score != nil), boolOrder(b.Score != nil)),
-		cmp.Compare(deref(b.Score), deref(a.Score)),
-		cmp.Compare(boolOrder(a.preferred), boolOrder(b.preferred)),
-		cmp.Compare(a.tie, b.tie),
-		cmp.Compare(a.ID, b.ID),
+var defaultPickOrder = []string{config.PickRuleUse, config.PickRuleState, config.PickRuleQuotaPace, config.PickRulePreferModel}
+
+var badOrderLogged sync.Map
+
+func EffectiveOrder(saved []string) []string {
+	order := slices.Clone(saved)
+	if err := config.ValidatePickRuleOrder(order); err != nil {
+		if _, logged := badOrderLogged.LoadOrStore(err.Error(), true); !logged {
+			slog.Warn("executor pick rule order is ignored; the default order is used", "error", err)
+		}
+		order = nil
+	}
+	for _, name := range defaultPickOrder {
+		if !slices.Contains(order, name) {
+			order = append(order, name)
+		}
+	}
+	return order
+}
+
+var criteria = map[string]func(a, b Eval) int{
+	config.PickRuleUse:   func(a, b Eval) int { return cmp.Compare(classOrder(a.Class), classOrder(b.Class)) },
+	config.PickRuleState: func(a, b Eval) int { return cmp.Compare(stateOrder(a.State), stateOrder(b.State)) },
+	config.PickRuleQuotaPace: func(a, b Eval) int {
+		return cmp.Or(cmp.Compare(boolOrder(a.Score != nil), boolOrder(b.Score != nil)), cmp.Compare(deref(b.Score), deref(a.Score)))
+	},
+	config.PickRulePreferModel: func(a, b Eval) int { return cmp.Compare(boolOrder(a.preferred), boolOrder(b.preferred)) },
+	config.PickRuleNearReset:   func(a, b Eval) int { return cmp.Compare(boolOrder(a.NearReset), boolOrder(b.NearReset)) },
+	config.PickRuleQueue:       func(a, b Eval) int { return cmp.Compare(queueOf(a), queueOf(b)) },
+}
+
+func queueOf(e Eval) int {
+	if e.Queue == nil {
+		return 0
+	}
+	return *e.Queue
+}
+
+func queueKnown(out []Eval) bool {
+	for _, e := range out {
+		if e.Drop == "" && e.Queue == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func comparator(order []string, queue bool) func(a, b Eval) int {
+	steps := []func(a, b Eval) int{
+		func(a, b Eval) int { return cmp.Compare(boolOrder(a.Drop == ""), boolOrder(b.Drop == "")) },
+	}
+	for _, name := range order {
+		if name == config.PickRuleQueue && !queue {
+			continue
+		}
+		steps = append(steps, criteria[name])
+	}
+	steps = append(steps,
+		func(a, b Eval) int { return cmp.Compare(a.tie, b.tie) },
+		func(a, b Eval) int { return cmp.Compare(a.ID, b.ID) },
 	)
+	return func(a, b Eval) int {
+		for _, step := range steps {
+			if c := step(a, b); c != 0 {
+				return c
+			}
+		}
+		return 0
+	}
 }
 
 func IdleAlternative(ranked []Eval) (Eval, bool) {
 	best, ok := Choice(ranked)
-	if !ok || best.State != StateBusy {
+	if !ok || (best.State != StateBusy && best.State != StateStopped) {
 		return Eval{}, false
 	}
 	i := slices.IndexFunc(ranked, func(e Eval) bool { return e.Drop == "" && e.State == StateIdle })

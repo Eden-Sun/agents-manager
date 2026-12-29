@@ -35,6 +35,7 @@ type Config struct {
 	OpenAIAPI     OpenAICfg         `toml:"openai_api"`
 	GeminiAPI     GeminiCfg         `toml:"gemini_api"`
 	ExecutorRules []ExecutorRuleCfg `toml:"executor_rules,omitempty"`
+	PickRuleOrder []string          `toml:"executor_rule_order,omitempty"`
 	Agents        AgentsConfig      `toml:"agents"`
 	Codex         CodexCfg          `toml:"codex"`
 	Claude        ClaudeCfg         `toml:"claude"`

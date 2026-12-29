@@ -18,6 +18,7 @@ import (
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
 type fakeModel struct {
@@ -59,7 +60,8 @@ func newRig(t *testing.T) *rig {
 	stamp := now.Format(time.RFC3339)
 	model := &fakeModel{reply: sparing}
 	sonnet := "claude-sonnet-5"
-	d := &Deps{Config: store, API: model, Now: func() time.Time { return now },
+	core, _ := testdb.ShadowStore(t, "")
+	d := &Deps{Config: store, API: model, Store: core, Now: func() time.Time { return now },
 		Use: func(context.Context) UseState { return UseState{Enabled: true} },
 		Models: func(context.Context, string, string, *string) ([]string, error) {
 			return []string{"sonnet", "opus"}, nil
@@ -222,7 +224,7 @@ func (r *rig) raw(target string) string {
 
 func TestPreviewWithoutAProjectKeepsItsExactBytes(t *testing.T) {
 	r := newRig(t)
-	const want = `{"hard":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}],"small":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}]}`
+	const want = `{"hard":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}],"order":["use","state","quota_pace","prefer_model"],"small":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}]}`
 	if got := r.raw("/api/executor-rules/preview"); got != want {
 		t.Fatalf("%q", got)
 	}
@@ -251,7 +253,7 @@ func TestPreviewOfAProjectRanksEveryBotWithItsStateAndRank(t *testing.T) {
 	r.put(`{"key":"claude:cc1","pool":"main","fields":{"use":"sparing"}}`)
 	_, out = r.call(preview, http.MethodGet, "/api/executor-rules/preview?project_id=p1", "", "")
 	want(out, true)
-	if got := r.raw("/api/executor-rules/preview?project_id=none"); got != `{"hard":[],"has_rules":true,"small":[]}` {
+	if got := r.raw("/api/executor-rules/preview?project_id=none"); got != `{"hard":[],"has_rules":true,"order":["use","state","quota_pace","prefer_model"],"small":[]}` {
 		t.Fatal(got)
 	}
 }
