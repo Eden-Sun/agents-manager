@@ -85,6 +85,7 @@ type fakeSlotModels struct {
 	prev      map[string]IDSet
 	requested map[string]int
 	gate      chan struct{}
+	ignoreCtx bool
 }
 
 func (f *fakeSlotModels) set(key string, r slotResult) {
@@ -113,10 +114,14 @@ func (f *fakeSlotModels) List(ctx context.Context, host, kind string, identity *
 	gate := f.gate
 	f.mu.Unlock()
 	if gate != nil {
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		if f.ignoreCtx {
+			<-gate
+		} else {
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
 		}
 	}
 	if !ok {
@@ -549,4 +554,32 @@ func TestSlotsQueueTwoTargetsAtATime(t *testing.T) {
 func hasID(s IDSet, id string) bool {
 	_, ok := s[id]
 	return ok
+}
+
+func TestAHungFetchFreesItsSlotAtTheLedgerTimeout(t *testing.T) {
+	r := newSlotRig(t, t.TempDir(), []string{"agy"})
+	r.slots.Ledger.fetchTimeout = 50 * time.Millisecond
+	gate := make(chan struct{})
+	r.models.setGate(gate)
+	r.models.mu.Lock()
+	r.models.ignoreCtx = true
+	r.models.mu.Unlock()
+	start := time.Now()
+	r.slot()
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("hung fetches held the slot for %s", elapsed)
+	}
+	close(gate)
+	for _, k := range []string{
+		CacheKey("host-a", "agy", nil),
+		CacheKey("host-a", "agy", strp("ident-a")),
+		CacheKey("host-b", "agy", nil),
+		CacheKey("host-b", "agy", strp("ident-b")),
+	} {
+		if r.models.count(k) != 1 {
+			t.Fatalf("%s fetched %d times, want 1", k, r.models.count(k))
+		}
+	}
+	r.settle()
+	r.expectNotices()
 }

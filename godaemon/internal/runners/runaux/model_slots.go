@@ -194,19 +194,27 @@ func slotSite(host string, identity *string) string {
 
 func (s *ModelSlots) fetch(ctx context.Context, targets []slotTarget) []slotOutcome {
 	results := make(chan slotOutcome, len(targets))
+	expired := make(chan string, len(targets))
 	deadline := time.NewTimer(s.Budget)
 	defer deadline.Stop()
+	pending := map[string]*time.Timer{}
+	defer func() {
+		for _, t := range pending {
+			t.Stop()
+		}
+	}()
 	var out []slotOutcome
-	inflight, next := 0, 0
-	for next < len(targets) || inflight > 0 {
-		for inflight < modelSlotConcurrency && next < len(targets) {
+	next := 0
+	for next < len(targets) || len(pending) > 0 {
+		for len(pending) < modelSlotConcurrency && next < len(targets) {
 			t := targets[next]
 			next++
 			if _, queued := s.Ledger.schedule(t.key, s.fetchFn(t, results)); queued {
-				inflight++
+				key := t.key
+				pending[key] = time.AfterFunc(s.Ledger.fetchTimeout, func() { expired <- key })
 			}
 		}
-		if inflight == 0 {
+		if len(pending) == 0 {
 			continue
 		}
 		select {
@@ -216,11 +224,26 @@ func (s *ModelSlots) fetch(ctx context.Context, targets []slotTarget) []slotOutc
 			slog.Warn("model slot: budget exhausted; announcing the lists that finished", "budget_m", int64(s.Budget.Minutes()))
 			return out
 		case o := <-results:
-			inflight--
-			out = append(out, o)
+			if releasePending(pending, o.target.key) {
+				out = append(out, o)
+			}
+		case key := <-expired:
+			if releasePending(pending, key) {
+				slog.Warn("model slot: fetch exceeded the ledger timeout; moving on", "key", key)
+			}
 		}
 	}
 	return out
+}
+
+func releasePending(pending map[string]*time.Timer, key string) bool {
+	t, ok := pending[key]
+	if !ok {
+		return false
+	}
+	t.Stop()
+	delete(pending, key)
+	return true
 }
 
 func (s *ModelSlots) fetchFn(t slotTarget, results chan<- slotOutcome) func(context.Context) error {
