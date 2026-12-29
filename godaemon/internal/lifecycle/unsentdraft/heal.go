@@ -3,6 +3,7 @@ package unsentdraft
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
@@ -25,7 +26,7 @@ func healKeys(kind string) []string {
 const (
 	healedMax     = 256
 	healSettleMS  = 700
-	sqlHealOrigin = "SELECT EXISTS(SELECT 1 FROM turns t WHERE t.id = ? AND (t.origin <> 'web' OR t.queue_class = 'relay' OR EXISTS(SELECT 1 FROM messages m WHERE m.turn_id = t.id AND m.role = 'user' AND m.relay_from IS NOT NULL)))"
+	sqlHealOrigin = "SELECT EXISTS(SELECT 1 FROM turns t WHERE t.id = ? AND (t.queue_class = 'relay' OR EXISTS(SELECT 1 FROM messages m WHERE m.turn_id = t.id AND m.role = 'user' AND m.relay_from IS NOT NULL)))"
 	sqlLatestTurn = "SELECT id FROM turns WHERE run_id = ? ORDER BY rowid DESC LIMIT 1"
 	sqlInFlight   = "SELECT EXISTS(SELECT 1 FROM turns WHERE run_id = ? AND status = 'in_flight')"
 )
@@ -48,27 +49,53 @@ func scanDest(ctx context.Context, q db.CoreConn, query string, dest any, args .
 func (c *Checker) healedTurn(turn string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.healed[turn]
+	_, ok := c.healed[turn]
+	return ok
 }
 
 func (c *Checker) markHealed(turn string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.healed) >= healedMax {
-		clear(c.healed)
+	if _, ok := c.healed[turn]; !ok && len(c.healed) >= healedMax {
+		oldest, first := "", true
+		for id, seq := range c.healed {
+			if first || seq < c.healed[oldest] {
+				oldest, first = id, false
+			}
+		}
+		delete(c.healed, oldest)
 	}
-	c.healed[turn] = true
+	c.healSeq++
+	c.healed[turn] = c.healSeq
 }
 
 func ownPaste(kind, screen string, sent []string) bool {
 	for _, p := range sent {
-		if composer.HoldsPrompt(kind, screen, p) {
+		if box, ok := composer.ComposerTextWholeWithin(kind, screen, composer.TypedTail(p)); ok {
+			if composer.IsOurFoldedPaste(kind, box, p) || composer.RowsSpellText(box, p) || strings.TrimSpace(box) == strings.TrimSpace(p) {
+				return true
+			}
+		}
+		if composer.TallBoxHoldsTail(kind, screen, p) {
 			return true
 		}
 		if kind == "muse" {
 			if matched, applies := composer.MuseVisibleTailMatches(screen, p); applies && matched {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func screenBusy(kind, screen string) bool {
+	if kind == "muse" && composer.MuseStillBusy(screen) {
+		return true
+	}
+	for _, l := range composer.Lines(composer.StripANSI(screen)) {
+		t := strings.TrimSpace(l)
+		if strings.Contains(t, "esc to interrupt") || strings.Contains(t, "ctrl+c to interrupt") {
+			return true
 		}
 	}
 	return false
@@ -144,7 +171,7 @@ func (c *Checker) HealFailedPaste(ctx context.Context, run db.Run, turn db.Turn)
 		slog.Debug("cannot read the composer in the failed-paste heal; waiting for the next sweep", "bot_id", bot.ID, "turn_id", turn.ID, "error", err)
 		return nil
 	}
-	if composer.BoxStateFor(bot.Kind, screen) != composer.BoxNonEmpty || !ownPaste(bot.Kind, screen, sent) {
+	if composer.BoxStateFor(bot.Kind, screen) != composer.BoxNonEmpty || screenBusy(bot.Kind, screen) || !ownPaste(bot.Kind, screen, sent) {
 		return nil
 	}
 	client, err := c.d.Host.ClientFor(ctx, run)
@@ -165,7 +192,7 @@ func (c *Checker) HealFailedPaste(ctx context.Context, run db.Run, turn db.Turn)
 		if rerr != nil {
 			return nil
 		}
-		if composer.BoxStateFor(bot.Kind, screen) != composer.BoxNonEmpty || !ownPaste(bot.Kind, screen, sent) {
+		if composer.BoxStateFor(bot.Kind, screen) != composer.BoxNonEmpty || screenBusy(bot.Kind, screen) || !ownPaste(bot.Kind, screen, sent) {
 			return nil
 		}
 		c.markHealed(turn.ID)

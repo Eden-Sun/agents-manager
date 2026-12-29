@@ -172,6 +172,11 @@ func (h *museHost) Emit(context.Context, string, map[string]any)              {}
 
 func museFixture(t *testing.T, screen string) (*fixture, *musePane) {
 	t.Helper()
+	return screenFixture(t, "muse", screen)
+}
+
+func screenFixture(t *testing.T, kind, screen string) (*fixture, *musePane) {
+	t.Helper()
 	f := newFixture(t, nil, false)
 	mp := &musePane{screen: screen}
 	f.c = New(Deps{DB: f.store, Host: &museHost{pane: mp}, Echo: func(ctx context.Context, turn ports.TurnID) ([]string, error) {
@@ -193,7 +198,7 @@ func museFixture(t *testing.T, screen string) (*fixture, *musePane) {
 		})
 		return out, err
 	}})
-	f.exec("UPDATE bots SET kind='muse' WHERE id='b'")
+	f.exec("UPDATE bots SET kind=? WHERE id='b'", kind)
 	failedRelayTurn(f)
 	return f, mp
 }
@@ -243,4 +248,87 @@ func TestHealLeavesAMuseUsersOwnDraftAlone(t *testing.T) {
 	f.heal()
 	want(t, mp.clears(), 0, "no key pressed")
 	want(t, mp.screen, screen, "draft untouched")
+}
+
+func TestHealLeavesSliceDraftsAloneOnEveryKind(t *testing.T) {
+	const slice = "CI 的快取"
+	claudeScreen := museRule + "\n❯ " + slice + "\n" + museRule + "\n  host | cwd | HAI4.5 | 5h:99%\n"
+	grokInner := " ❯ " + slice + " "
+	grokPad := 60 - len([]rune(grokInner))
+	grokScreen := "╭" + museRule + "╮\n│" + grokInner + strings.Repeat(" ", grokPad) + "│\n╰" + museRule + "╯\n  Enter:send\n"
+	cases := []struct {
+		kind   string
+		screen string
+	}{
+		{"claude", claudeScreen},
+		{"muse-claude", claudeScreen},
+		{"grok", grokScreen},
+	}
+	for _, c := range cases {
+		t.Run(c.kind, func(t *testing.T) {
+			if got := composer.BoxStateFor(c.kind, c.screen); got != composer.BoxNonEmpty {
+				t.Fatalf("fixture box state=%v want NonEmpty", got)
+			}
+			f, mp := screenFixture(t, c.kind, c.screen)
+			f.heal()
+			want(t, mp.clears(), 0, "slice draft must not be cleared")
+			want(t, mp.screen, c.screen, "box untouched")
+		})
+	}
+	t.Run("codex", func(t *testing.T) {
+		f := newFixture(t, []string{slice}, false)
+		failedRelayTurn(f)
+		f.heal()
+		want(t, f.clearKeys(), 0, "slice draft must not be cleared")
+		want(t, len(f.pane.composer), 1, "box untouched")
+	})
+	t.Run("muse", func(t *testing.T) {
+		screen := museRule + "\n❯ please check\n" + museRule + "\n  muse-ember-1.1 · low\n"
+		f, mp := museFixture(t, screen)
+		f.exec("UPDATE messages SET content='please check the cache key and run the tests' WHERE id='m'")
+		f.heal()
+		want(t, mp.clears(), 0, "slice draft must not be cleared")
+		want(t, mp.screen, screen, "box untouched")
+	})
+}
+
+func TestHealSkipsAPaneTypedExternalTurn(t *testing.T) {
+	f := newFixture(t, []string{prompt}, false)
+	f.exec("UPDATE turns SET status='failed', origin='external', queue_class='user' WHERE id='t'")
+	f.heal()
+	want(t, f.clearKeys(), 0, "pane-typed turn is not a daemon paste")
+	want(t, len(f.pane.composer), 1, "box untouched")
+}
+
+func TestHealDeclinesWhenTheScreenShowsWork(t *testing.T) {
+	t.Run("muse", func(t *testing.T) {
+		screen := "◈ Thinking (5s · ctrl+c to interrupt)\n" + museRule + "\n❯ " + prompt + "\n" + museRule + "\n  muse-ember-1.1 · low\n"
+		f, mp := museFixture(t, screen)
+		f.heal()
+		want(t, mp.clears(), 0, "no press while the screen shows work")
+		want(t, mp.screen, screen, "box untouched")
+	})
+	t.Run("claude", func(t *testing.T) {
+		screen := "✻ Thinking… (12s · esc to interrupt)\n" + museRule + "\n❯ " + prompt + "\n" + museRule + "\n  host | cwd\n"
+		f, mp := screenFixture(t, "claude", screen)
+		f.heal()
+		want(t, mp.clears(), 0, "no press while the screen shows work")
+		want(t, mp.screen, screen, "box untouched")
+	})
+}
+
+func TestHealMemoryEvictsOnlyTheOldestTurn(t *testing.T) {
+	c := New(Deps{})
+	for i := 0; i < 300; i++ {
+		c.markHealed(fmt.Sprintf("t%03d", i))
+	}
+	if c.healedTurn("t000") || c.healedTurn("t043") {
+		t.Fatal("oldest attempts evicted one by one")
+	}
+	if !c.healedTurn("t044") || !c.healedTurn("t299") {
+		t.Fatal("recent attempts retained")
+	}
+	if len(c.healed) != healedMax {
+		t.Fatalf("healed size=%d want %d", len(c.healed), healedMax)
+	}
 }
