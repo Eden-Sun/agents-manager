@@ -105,8 +105,8 @@ func wireLifecycleTurn(c *core) error {
 		return input, claudeapi.CacheReadMultiplier(model), ok
 	})
 	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: rt, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger, Quota: idleCompactQuota{c},
-		WorkModeOff: func(ctx context.Context, projectID string) error {
-			return apicore.SetWorkMode(ctx, &c.api.runtime, projectID, false)
+		WorkModeOff: func(ctx context.Context, projectID string, stillDue func(context.Context) error) error {
+			return apicore.SetWorkModeIf(ctx, &c.api.runtime, projectID, false, stillDue)
 		}})
 	w.warmTick = keepwarm.NewRunner(c.rt.Clock, c.rt.BgTasks, c.state.Shutdown(), w.keepWarm.Sweep)
 	c.lcObs.peers.bindTurn(w.ledger, w.keepWarm)

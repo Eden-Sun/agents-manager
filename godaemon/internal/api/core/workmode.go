@@ -46,12 +46,27 @@ func putWorkMode(ctx context.Context, rt *Runtime, r *http.Request) (map[string]
 }
 
 func SetWorkMode(ctx context.Context, rt *Runtime, id string, on bool) error {
+	return SetWorkModeIf(ctx, rt, id, on, nil)
+}
+
+func SetWorkModeIf(ctx context.Context, rt *Runtime, id string, on bool, precondition func(context.Context) error) error {
 	ctx, done, err := settleContext(ctx)
 	if err != nil {
 		return err
 	}
 	defer done()
-	if err := rt.Config.PatchProject(ctx, id, ProjectPatch{WorkMode: &on}); err != nil {
+	patch := ProjectPatch{WorkMode: &on}
+	var refused error
+	if precondition != nil {
+		patch.Precondition = func(ctx context.Context) error {
+			refused = precondition(ctx)
+			return refused
+		}
+	}
+	if err := rt.Config.PatchProject(ctx, id, patch); err != nil {
+		if refused != nil {
+			return refused
+		}
 		if errors.Is(err, ErrNoProject) {
 			return notFound("project")
 		}

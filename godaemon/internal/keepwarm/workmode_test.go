@@ -1,8 +1,11 @@
 package keepwarm
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -257,7 +260,10 @@ func (e *env) workModeOn() int64 {
 
 func (e *env) offSpy() *[]string {
 	var calls []string
-	e.s.workModeOff = func(_ context.Context, id string) error {
+	e.s.workModeOff = func(ctx context.Context, id string, stillDue func(context.Context) error) error {
+		if err := stillDue(ctx); err != nil {
+			return err
+		}
 		calls = append(calls, id)
 		e.exec("UPDATE projects SET work_mode = 0, work_mode_since = NULL WHERE id = ?", id)
 		return nil
@@ -328,5 +334,72 @@ func TestSwitchingWorkModeOnAfterALongQuietPeriodDoesNotSwitchItOffAtOnce(t *tes
 	e.sweepOffAt(plus(601))
 	if len(*calls) != 0 || e.workModeOn() != 1 {
 		t.Fatal("work_mode_since counts as activity", *calls)
+	}
+}
+
+func TestWorkModeReEnabledBetweenTheDecisionAndTheSwitchStaysOn(t *testing.T) {
+	changes := map[string]func(e *env, a db.Bot){
+		"re-enabled":    func(e *env, _ db.Bot) { e.workModeSince(plus(121)) },
+		"user returned": func(e *env, a db.Bot) { e.userSays(a, "back", "web", nil, 0, plus(120)) },
+		"already off":   func(e *env, _ db.Bot) { e.exec("UPDATE projects SET work_mode = 0, work_mode_since = NULL") },
+	}
+	for name, change := range changes {
+		e := newEnv(t)
+		a, _ := e.advisor("a", "claude")
+		switched := false
+		e.s.workModeOff = func(ctx context.Context, _ string, stillDue func(context.Context) error) error {
+			change(e, a)
+			if err := stillDue(ctx); err != nil {
+				return err
+			}
+			switched = true
+			return nil
+		}
+		e.workModeSince(epoch)
+		logs := captureWarnings(t)
+		e.sweepOffAt(plus(121))
+		if switched || logs.Len() != 0 {
+			t.Fatal(name, switched, logs.String())
+		}
+	}
+}
+
+func captureWarnings(t *testing.T) *bytes.Buffer {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return &buf
+}
+
+func TestAFailingWorkModeSwitchOffWarnsOncePerHour(t *testing.T) {
+	e := newEnv(t)
+	calls, fail := 0, true
+	e.s.workModeOff = func(context.Context, string, func(context.Context) error) error {
+		calls++
+		if fail {
+			return errors.New("disk full")
+		}
+		return nil
+	}
+	e.workModeSince(epoch)
+	logs := captureWarnings(t)
+	warned := func() int { return strings.Count(logs.String(), "could not switch off") }
+	for minute := 121; minute < 181; minute++ {
+		e.sweepOffAt(plus(minute))
+	}
+	if calls != 60 || warned() != 1 {
+		t.Fatal(calls, logs.String())
+	}
+	e.sweepOffAt(plus(181))
+	if warned() != 2 {
+		t.Fatal("an hour later it warns again", logs.String())
+	}
+	fail = false
+	e.sweepOffAt(plus(182))
+	fail = true
+	e.sweepOffAt(plus(183))
+	if warned() != 3 {
+		t.Fatal("a success clears the memory", logs.String())
 	}
 }
