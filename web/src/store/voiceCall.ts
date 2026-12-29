@@ -529,6 +529,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
 
   const gen = ++activeGen
   established = false
+  greeting.reset()
   pendingBackgroundHold = false
   endingThen = null
   clearCallIntent()

@@ -72,3 +72,17 @@ test('no tone once the bot has been heard, whatever is decided later', async () 
   })
   assert.equal(got.tones, 0)
 })
+
+test('audio that beats the first state still silences the tone and the hint', async () => {
+  for (const first of [msg('listening'), msg('listening', 'skipped'), msg('listening', 'sent'), msg('listening', 'pending'), msg('speaking', 'skipped')]) {
+    assert.deepEqual(await run((g) => {
+      g.audio(frame(3000))
+      g.established(first)
+      g.state(msg('listening', first.greeting === 'pending' ? 'skipped' : first.greeting))
+    }), { tones: 0, hint: false })
+  }
+})
+
+test('after a reset the next call is heard afresh', async () => {
+  assert.equal((await run((g) => { g.audio(frame(3000)); g.reset(); g.established(msg('listening')) })).tones, 1)
+})

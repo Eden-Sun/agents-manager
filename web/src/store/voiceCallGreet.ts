@@ -40,8 +40,8 @@ export function createCallGreeting(playTone: () => void, showHint: (on: boolean)
   return {
     established(msg: VoiceCallStateMsg) {
       greeting = msg.greeting
-      toneOwed = msg.state === 'listening'
-      botSpoke = msg.state === 'speaking'
+      botSpoke ||= msg.state === 'speaking'
+      toneOwed = msg.state === 'listening' && !botSpoke
       overdue = false
       if (!botSpoke && (greeting === 'pending' || greeting === 'sent')) {
         timer = setTimeout(() => {
