@@ -76,11 +76,11 @@ func (c *Call) holdState(now time.Time) HoldState {
 }
 
 func (c *Call) startHoldLocked(now time.Time) {
+	c.cancelGreetingLocked()
 	if c.held {
 		return
 	}
 	c.held, c.heldAt = true, now
-	c.greeting.playing = nil
 	c.mic.clear()
 	c.speaker.clear()
 }

@@ -55,3 +55,11 @@ test('greeting skipped: the tone plays once, unless the bot is already talking',
 test('a dropped call owes neither tone nor hint', async () => {
   assert.deepEqual(await run((g) => { g.established(msg('listening', 'pending')); g.reset(); g.state(msg('listening', 'skipped'));  }), { tones: 0, hint: false })
 })
+
+test('a greeting decided after the three seconds still gets the hint', async () => {
+  assert.deepEqual(await run(async (g) => {
+    g.established(msg('listening', 'pending'))
+    await wait()
+    g.state(msg('listening', 'sent'))
+  }), { tones: 0, hint: true })
+})

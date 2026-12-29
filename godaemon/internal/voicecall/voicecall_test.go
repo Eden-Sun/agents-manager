@@ -207,20 +207,22 @@ func (b *fakeBots) SendKeys(_ context.Context, _, run string, keys ...string) er
 }
 
 type fakeDevice struct {
-	mu     sync.Mutex
-	heard  int
-	loud   int
-	seqs   []uint16
-	unused bool
-	closed bool
-	voice  bool
-	done   chan struct{}
+	written [][]byte
+	mu      sync.Mutex
+	heard   int
+	loud    int
+	seqs    []uint16
+	unused  bool
+	closed  bool
+	voice   bool
+	done    chan struct{}
 }
 
 func (d *fakeDevice) WriteMic(f []byte) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.heard++
+	d.written = append(d.written, slices.Clone(f))
 	if f[0] != 0 || f[1] != 0 {
 		d.loud++
 		d.seqs = append(d.seqs, binary.BigEndian.Uint16(f[:2]))

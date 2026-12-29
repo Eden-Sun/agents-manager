@@ -173,7 +173,7 @@ func (r *Record) markCues(cues []span) (changed bool) {
 	for _, c := range cues {
 		for n, l := range r.Lines {
 			at, ok := parseTime(l.At)
-			if !ok || l.Who == WhoClaude || at.Before(c.from.Add(-edge)) || at.After(c.to.Add(introline.CueLate)) || !introline.IsCue(l.Text) {
+			if !ok || l.Who == WhoClaude || at.Before(c.from) || at.After(c.to.Add(introline.CueLate)) || !introline.IsCue(l.Text) {
 				continue
 			}
 			changed = changed || l.Who != WhoAGM || l.Speaker != ""

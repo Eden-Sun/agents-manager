@@ -19,6 +19,7 @@ func TestOnlyTheCueLineInItsWindowIsAGMs(t *testing.T) {
 		"a mishearing":           {[]Line{line(time.Second, WhoUser, "请指出“嗨”，")}, []string{WhoAGM}},
 		"another mishearing":     {[]Line{line(time.Second, WhoUser, "请直说嗨。")}, []string{WhoAGM}},
 		"a real sentence":        {[]Line{line(time.Second, WhoUser, "幫我看一下部署狀態")}, []string{WhoUser}},
+		"said before the cue":    {[]Line{line(-500*time.Millisecond, WhoUser, "請只說嗨")}, []string{WhoUser}},
 		"said much later":        {[]Line{line(time.Minute, WhoUser, "請只說嗨")}, []string{WhoUser}},
 		"said again":             {[]Line{line(time.Second, WhoUser, "請只說嗨"), line(3*time.Second, WhoUser, "請只說嗨")}, []string{WhoAGM, WhoUser}},
 	} {

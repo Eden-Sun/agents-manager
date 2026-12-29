@@ -15,6 +15,7 @@ export function createCallGreeting(playTone: () => void, showHint: (on: boolean)
   let greeting: VoiceCallStateMsg['greeting']
   let toneOwed = false
   let botSpoke = false
+  let overdue = false
   let timer: ReturnType<typeof setTimeout> | null = null
 
   const stopWaiting = () => {
@@ -25,6 +26,9 @@ export function createCallGreeting(playTone: () => void, showHint: (on: boolean)
     botSpoke = true
     stopWaiting()
     showHint(false)
+  }
+  const settleHint = () => {
+    if (overdue && greeting === 'sent' && !botSpoke) showHint(true)
   }
   const settleTone = (state: VoiceCallStateMsg['state']) => {
     if (!toneOwed || greeting === 'pending') return
@@ -37,10 +41,12 @@ export function createCallGreeting(playTone: () => void, showHint: (on: boolean)
       greeting = msg.greeting
       toneOwed = msg.state === 'listening'
       botSpoke = msg.state === 'speaking'
+      overdue = false
       if (!botSpoke && (greeting === 'pending' || greeting === 'sent')) {
         timer = setTimeout(() => {
           timer = null
-          if (greeting === 'sent' && !botSpoke) showHint(true)
+          overdue = true
+          settleHint()
         }, waitMs)
       }
       settleTone(msg.state)
@@ -49,6 +55,7 @@ export function createCallGreeting(playTone: () => void, showHint: (on: boolean)
       greeting = msg.greeting
       settleTone(msg.state)
       if (msg.state === 'speaking') heard()
+      settleHint()
     },
     audio(frame: ArrayBuffer) {
       if (!botSpoke && audible(frame)) heard()
@@ -58,6 +65,7 @@ export function createCallGreeting(playTone: () => void, showHint: (on: boolean)
       greeting = undefined
       toneOwed = false
       botSpoke = false
+      overdue = false
       showHint(false)
     },
   }

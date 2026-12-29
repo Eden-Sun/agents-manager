@@ -191,7 +191,7 @@ func (c *Call) Mute(ctx context.Context, l *Link, on bool) {
 	release := !on && c.screenMuted
 	if on {
 		c.mic.clear()
-		c.greeting.playing = nil
+		c.cancelGreetingLocked()
 	}
 	c.changeLocked(func(v *View) {})
 	c.mu.Unlock()
@@ -252,6 +252,10 @@ func (c *Call) run(ctx context.Context) {
 
 func (c *Call) finish(end ending) {
 	c.cancel()
+	c.mu.Lock()
+	c.greeting.playing = nil
+	c.mu.Unlock()
+	c.reportCue()
 	c.logConnect()
 	c.s.release(c)
 	c.s.settleLater()
@@ -431,13 +435,16 @@ func (c *Call) connected(end ending, ok bool) {
 	}
 	c.mu.Lock()
 	c.result = result
-	c.greeting.listened = ok
-	c.mu.Unlock()
-	if later {
-		time.AfterFunc(greetLogWait, c.logConnect)
-		return
+	if ok {
+		c.greeting.listenedAt = time.Now()
 	}
-	c.logConnect()
+	if later {
+		c.greeting.logTimer = time.AfterFunc(greetLogWait, c.logConnect)
+	}
+	c.mu.Unlock()
+	if !later {
+		c.logConnect()
+	}
 }
 
 func (c *Call) leave() {
@@ -460,18 +467,20 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 		}
 		frame, ok := c.introFrame()
 		if !ok {
-			frame, ok = c.cueFrame()
-		}
-		if !ok {
 			frame, ok = c.mic.pop()
 		}
 		if !ok {
 			frame = silence
 		}
+		frame, cued := c.addCue(frame)
 		if err := dev.WriteMic(frame); err != nil {
 			c.End(deviceEnd(dev), "")
 			return
 		}
+		if cued {
+			c.cueWritten()
+		}
+		c.reportCue()
 	}
 }
 
@@ -695,6 +704,9 @@ func (c *Call) show(call screenCall) {
 	defer c.mu.Unlock()
 	if call.shown {
 		c.screenMuted = call.muted
+		if c.greeting.playing != nil && (call.muted || call.state == StateSpeaking) {
+			c.cancelGreetingLocked()
+		}
 	} else {
 		call.state = StateUnknown
 	}

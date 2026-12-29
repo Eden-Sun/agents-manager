@@ -9,7 +9,15 @@ import (
 	"time"
 )
 
-const cueTag = 0xC0C0
+const (
+	cueAt    = 5
+	cueLevel = 1000
+	cueMixed = cueLevel * cueGain / cueFull
+)
+
+func sample(f []byte, i int) int { return int(int16(binary.LittleEndian.Uint16(f[2*i:]))) }
+
+func put(f []byte, i, v int) { binary.LittleEndian.PutUint16(f[2*i:], uint16(int16(v))) }
 
 type cuedTalk struct {
 	fakeTalk
@@ -23,16 +31,16 @@ func cueFrames(n int) func() [][]byte {
 		out := make([][]byte, n)
 		for i := range out {
 			out[i] = make([]byte, FrameBytes)
-			binary.BigEndian.PutUint16(out[i], cueTag)
+			put(out[i], cueAt, cueLevel)
 		}
 		return out
 	}
 }
 
-func userFrame(seq uint16, level int16) []byte {
+func userFrame(seq, level int) []byte {
 	f := make([]byte, FrameBytes)
-	binary.BigEndian.PutUint16(f, seq)
-	binary.LittleEndian.PutUint16(f[2:], uint16(level))
+	put(f, 0, seq)
+	put(f, 1, level)
 	return f
 }
 
@@ -53,15 +61,35 @@ func decided(t *testing.T, l *Link) string {
 	return got
 }
 
-func cues(d *fakeDevice) (n int) {
+func written(d *fakeDevice) [][]byte {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, s := range d.seqs {
-		if s == cueTag {
+	return slices.Clone(d.written)
+}
+
+func cues(d *fakeDevice) (n int) {
+	for _, f := range written(d) {
+		if sample(f, cueAt) == cueMixed {
 			n++
 		}
 	}
 	return n
+}
+
+func say(c *Call, l *Link, levels ...int) {
+	for i, level := range levels {
+		c.Mic(l, userFrame(i+1, level), time.Now())
+		time.Sleep(frameTime)
+	}
+}
+
+func delivered(d *fakeDevice) (seqs []int, levels []int) {
+	for _, f := range written(d) {
+		if seq := sample(f, 0); seq != 0 {
+			seqs, levels = append(seqs, seq), append(levels, sample(f, 1))
+		}
+	}
+	return seqs, levels
 }
 
 func dial(t *testing.T, s *Service) (*Call, *Link) {
@@ -82,7 +110,7 @@ func TestAConnectedCallIsGreetedOnceAndNotAgainOnResume(t *testing.T) {
 	if got := decided(t, l); got != GreetSent {
 		t.Fatal(got)
 	}
-	if d := <-talk.cued; d != 5*frameTime {
+	if d := <-talk.cued; d < 4*frameTime || d > time.Second {
 		t.Fatal(d)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -122,7 +150,7 @@ func TestTheGreetingIsSkipped(t *testing.T) {
 			d.voice = true
 			d.mu.Unlock()
 		}},
-		"the user already talks": {before: func(_ *testing.T, c *Call, l *Link, _ *fakeDevice) { c.Mic(l, userFrame(1, 8000), time.Now()) }},
+		"the user already talked": {before: func(_ *testing.T, c *Call, l *Link, _ *fakeDevice) { say(c, l, 8000, 8000, 8000) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBots()
@@ -195,38 +223,121 @@ func TestWithoutACueOrInAMeetingNothingChanges(t *testing.T) {
 	}
 }
 
-func TestTalkingStopsTheCueAndLosesNoWord(t *testing.T) {
-	s, a, _ := greeter(newBots(), 200)
+func TestUserAudioArrivesWholeWhateverItSoundsLike(t *testing.T) {
+	for name, c := range map[string]struct {
+		levels []int
+		stops  bool
+	}{
+		"quiet speech":                  {levels: []int{300, 800, 1100, 1199, 800, 300, 1100, 1199}},
+		"a single click":                {levels: []int{100, 30000, 100, 100, 100, 100}},
+		"two clicks apart":              {levels: []int{9000, 100, 100, 100, 100, 100, 100, 9000, 100, 100, 100, 100, 100, 100, 9000}},
+		"a gradual onset":               {levels: []int{200, 500, 800, 1100, 1400, 2000, 4000, 8000}, stops: true},
+		"a quiet consonant, then vowel": {levels: []int{700, 700, 700, 700, 700, 9000, 9000, 9000, 9000}, stops: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, a, talk := greeter(newBots(), 100)
+			call, l := dial(t, s)
+			waitState(t, l, func(v View) bool { return v.State == StateListening })
+			for end := time.Now().Add(3 * time.Second); cues(a.dev) == 0; time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("no cue")
+				}
+			}
+			say(call, l, c.levels...)
+			time.Sleep(100 * time.Millisecond)
+			seqs, levels := delivered(a.dev)
+			var want []int
+			for i := range c.levels {
+				want = append(want, i+1)
+			}
+			if !slices.Equal(seqs, want) || !slices.Equal(levels, c.levels) {
+				t.Fatal(seqs, levels)
+			}
+			frames := written(a.dev)
+			for _, f := range frames {
+				if sample(f, 0) == 1 && sample(f, cueAt) != cueMixed {
+					t.Fatal("the first frame was sent outside the cue")
+				}
+			}
+			stopped := cues(a.dev)
+			time.Sleep(100 * time.Millisecond)
+			if went := cues(a.dev) > stopped; went == c.stops {
+				t.Fatalf("cue still playing: %v", went)
+			}
+			if c.stops && len(talk.cued) != 0 {
+				t.Fatal("a cue the user talked over was reported")
+			}
+		})
+	}
+}
+
+func TestACueThatNeverPlayedIsNobodysLine(t *testing.T) {
+	s, a, talk := greeter(newBots(), 50)
 	c, l := dial(t, s)
-	if got := decided(t, l); got != GreetSent {
+	waitState(t, l, func(v View) bool { return v.State == StateListening })
+	say(c, l, 8000, 8000, 8000)
+	if got := decided(t, l); got != GreetSkipped {
 		t.Fatal(got)
 	}
-	time.Sleep(60 * time.Millisecond)
-	c.Mic(l, userFrame(0, 100), time.Now())
-	time.Sleep(60 * time.Millisecond)
-	before := cues(a.dev)
-	time.Sleep(60 * time.Millisecond)
-	if cues(a.dev) <= before {
-		t.Fatal("quiet sound stopped the cue")
+	time.Sleep(greetLead + 100*time.Millisecond)
+	c.End(EndHangup, "")
+	<-c.done
+	if cues(a.dev) != 0 || len(talk.cued) != 0 {
+		t.Fatal("the cue was sent or reported")
 	}
-	want := []uint16{1, 2, 3, 4, 5}
-	for _, seq := range want {
-		c.Mic(l, userFrame(seq, 8000), time.Now())
-		time.Sleep(frameTime)
+}
+
+func TestAHoldDuringTheLeadEndsTheGreetingForGood(t *testing.T) {
+	s, a, talk := greeter(newBots(), 5)
+	s.Timing.Hold = time.Minute
+	c, l := dial(t, s)
+	waitState(t, l, func(v View) bool { return v.State == StateListening })
+	c.Hold(l)
+	_, again, no := s.Resume("b1", c.ID, false)
+	if no != nil {
+		t.Fatal(no)
 	}
-	stopped := cues(a.dev)
-	time.Sleep(200 * time.Millisecond)
-	if cues(a.dev) > stopped || stopped >= 200 {
-		t.Fatalf("the cue went on: %d then %d", stopped, cues(a.dev))
+	c.Alive(again)
+	time.Sleep(greetLead + 200*time.Millisecond)
+	if cues(a.dev) != 0 || len(talk.cued) != 0 {
+		t.Fatal("the cue was sent")
 	}
-	var got []uint16
-	for _, seq := range a.dev.takeSeqs() {
-		if seq != cueTag && seq != 0 {
-			got = append(got, seq)
-		}
-	}
-	if !slices.Equal(got, want) {
-		t.Fatal(got)
+}
+
+func TestSomethingElseStopsACueAlreadyPlaying(t *testing.T) {
+	for name, stop := range map[string]func(b *fakeBots, c *Call, l *Link, d *fakeDevice){
+		"redial":     func(_ *fakeBots, c *Call, _ *Link, _ *fakeDevice) { c.setRedialling(true, NoticeRedial) },
+		"phone mute": func(_ *fakeBots, c *Call, l *Link, _ *fakeDevice) { c.Mute(context.Background(), l, true) },
+		"terminal mute": func(b *fakeBots, _ *Call, _ *Link, _ *fakeDevice) {
+			b.set(func(b *fakeBots) { b.line = "◯ Call muted · listening" })
+		},
+		"claude speaking": func(b *fakeBots, _ *Call, _ *Link, _ *fakeDevice) {
+			b.set(func(b *fakeBots) { b.line = "✔ Call · speaking" })
+		},
+		"claude heard": func(_ *fakeBots, _ *Call, _ *Link, d *fakeDevice) {
+			d.mu.Lock()
+			d.voice = true
+			d.mu.Unlock()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBots()
+			s, a, _ := greeter(b, 200)
+			c, l := dial(t, s)
+			waitState(t, l, func(v View) bool { return v.State == StateListening })
+			for end := time.Now().Add(3 * time.Second); cues(a.dev) == 0; time.Sleep(time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatal("no cue")
+				}
+			}
+			stop(b, c, l, a.dev)
+			time.Sleep(100 * time.Millisecond)
+			stopped := cues(a.dev)
+			time.Sleep(100 * time.Millisecond)
+			if cues(a.dev) != stopped || stopped >= 100 {
+				t.Fatal("the cue went on", stopped, cues(a.dev))
+			}
+		})
 	}
 }
 
@@ -250,5 +361,13 @@ func TestTheConnectLineCarriesTheFirstBotSound(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatal(names)
 		}
+	}
+}
+
+func TestMixingKeepsTheUserAndDoesNotWrap(t *testing.T) {
+	user, cue := userFrame(100, 32000), userFrame(0, 32000)
+	got := mixCue(user, cue)
+	if sample(got, 0) != 100 || sample(got, 1) != 32767 || sample(user, 1) != 32000 {
+		t.Fatal(sample(got, 0), sample(got, 1), sample(user, 1))
 	}
 }
