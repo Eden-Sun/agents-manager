@@ -317,6 +317,52 @@ func TestHealDeclinesWhenTheScreenShowsWork(t *testing.T) {
 	})
 }
 
+func TestHealDeclinesANoteAboveAPastedPromptInView(t *testing.T) {
+	sent := "alpha line of the request here\nbravo line of the request here\ncharlie line of the request here\ndelta line of the request here"
+	box := func(rows string) string { return museRule + "\n" + rows + "\n" + museRule + "\n  host | cwd\n" }
+	whole := box("❯ my own note\n  alpha line of the request here\n  bravo line of the request here\n  charlie line of the request here\n  delta line of the request here")
+	tailOnly := box("❯ my own note\n  charlie line of the request here\n  delta line of the request here")
+	for _, c := range []struct {
+		name   string
+		kind   string
+		screen string
+	}{
+		{"claude whole prompt below note", "claude", whole},
+		{"muse-claude whole prompt below note", "muse-claude", whole},
+		{"claude last two lines below note", "claude", tailOnly},
+		{"muse-claude last two lines below note", "muse-claude", tailOnly},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := composer.BoxStateFor(c.kind, c.screen); got != composer.BoxNonEmpty {
+				t.Fatalf("fixture box state=%v want NonEmpty", got)
+			}
+			f, mp := screenFixture(t, c.kind, c.screen)
+			f.exec("UPDATE messages SET content=? WHERE id='m'", sent)
+			f.heal()
+			want(t, mp.clears(), 0, "note above a pasted prompt must not be cleared")
+			want(t, mp.screen, c.screen, "box untouched")
+		})
+	}
+	t.Run("muse whole prompt below note", func(t *testing.T) {
+		screen := museRule + "\n❯ my own note\n  alpha line of the request here\n  bravo line of the request here\n  charlie line of the request here\n  delta line of the request here\n" + museRule + "\n  muse-ember-1.1 · low\n"
+		f, mp := museFixture(t, screen)
+		f.exec("UPDATE messages SET content=? WHERE id='m'", sent)
+		f.heal()
+		want(t, mp.clears(), 0, "note above a pasted prompt must not be cleared")
+		want(t, mp.screen, screen, "box untouched")
+	})
+}
+
+func TestHealClearsATallClaudeBoxByItsTailWhenTheStartIsOutOfView(t *testing.T) {
+	sent := "alpha line of the request here\nbravo line of the request here\ncharlie line of the request here\ndelta line of the request here"
+	screen := "transcript filler row\n  charlie line of the request here\n  delta line of the request here\n" + museRule + "\n  host | cwd\n"
+	f, mp := screenFixture(t, "claude", screen)
+	f.exec("UPDATE messages SET content=? WHERE id='m'", sent)
+	f.heal()
+	want(t, mp.clears(), 1, "tall box tail healed when the start is out of view")
+	want(t, mp.screen, museIdleScreen(), "box cleared")
+}
+
 func TestHealMemoryEvictsOnlyTheOldestTurn(t *testing.T) {
 	c := New(Deps{})
 	for i := 0; i < 300; i++ {

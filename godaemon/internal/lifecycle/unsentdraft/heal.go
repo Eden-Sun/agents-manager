@@ -71,10 +71,12 @@ func (c *Checker) markHealed(turn string) {
 
 func ownPaste(kind, screen string, sent []string) bool {
 	for _, p := range sent {
-		if box, ok := composer.ComposerTextWholeWithin(kind, screen, composer.TypedTail(p)); ok {
+		box, ok := composer.ComposerTextWholeWithin(kind, screen, composer.TypedTail(p))
+		if ok {
 			if composer.IsOurFoldedPaste(kind, box, p) || composer.RowsSpellText(box, p) || strings.TrimSpace(box) == strings.TrimSpace(p) {
 				return true
 			}
+			continue
 		}
 		if composer.TallBoxHoldsTail(kind, screen, p) {
 			return true
@@ -86,6 +88,10 @@ func ownPaste(kind, screen string, sent []string) bool {
 		}
 	}
 	return false
+}
+
+func proofOK(kind, screen string, sent []string) bool {
+	return composer.BoxStateFor(kind, screen) != composer.BoxEmpty && !screenBusy(kind, screen) && ownPaste(kind, screen, sent)
 }
 
 func screenBusy(kind, screen string) bool {
@@ -171,7 +177,7 @@ func (c *Checker) HealFailedPaste(ctx context.Context, run db.Run, turn db.Turn)
 		slog.Debug("cannot read the composer in the failed-paste heal; waiting for the next sweep", "bot_id", bot.ID, "turn_id", turn.ID, "error", err)
 		return nil
 	}
-	if composer.BoxStateFor(bot.Kind, screen) != composer.BoxNonEmpty || screenBusy(bot.Kind, screen) || !ownPaste(bot.Kind, screen, sent) {
+	if !proofOK(bot.Kind, screen, sent) {
 		return nil
 	}
 	client, err := c.d.Host.ClientFor(ctx, run)
@@ -192,7 +198,7 @@ func (c *Checker) HealFailedPaste(ctx context.Context, run db.Run, turn db.Turn)
 		if rerr != nil {
 			return nil
 		}
-		if composer.BoxStateFor(bot.Kind, screen) != composer.BoxNonEmpty || screenBusy(bot.Kind, screen) || !ownPaste(bot.Kind, screen, sent) {
+		if !proofOK(bot.Kind, screen, sent) {
 			return nil
 		}
 		c.markHealed(turn.ID)
