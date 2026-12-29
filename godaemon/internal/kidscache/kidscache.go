@@ -130,7 +130,7 @@ func warmth(run *RunView, annotated map[string]any, last *cacheclock.LastTurn, n
 		}
 		left = max(ttl-elapsed(hot.Instant, now), 0)
 	}
-	if run.AgentStatus != "working" && (annotated["cache_compacted"] == true || cacheclock.AutoCompactedWithoutLaterCall(last)) {
+	if annotated["cache_compacted"] == true {
 		left = 0
 	}
 	return &left, idle

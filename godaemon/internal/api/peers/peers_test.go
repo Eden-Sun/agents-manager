@@ -461,6 +461,63 @@ func TestAWarmCacheOutranksACheaperModel(t *testing.T) {
 	}
 }
 
+func TestASystemCompactedBotWithNoLaterCallIsNotWarm(t *testing.T) {
+	w := newWorld(t)
+	at := func(hhmm string) string { return "2026-09-02T" + hhmm + ":00.000Z" }
+	turn := func(bot, id, created, completed, crid string) {
+		w.exec("INSERT INTO conversations(id,bot_id,created_at) VALUES(?,?,?)", "cv-"+bot, bot, created)
+		w.exec("INSERT INTO turns(id,conversation_id,origin,status,delivery,client_request_id,created_at,completed_at) VALUES(?,?,'web','completed','ok',?, ?,?)", id, "cv-"+bot, crid, created, completed)
+	}
+	note := func(bot, id, when, content string) {
+		w.exec("INSERT INTO messages(id,conversation_id,role,content,source,created_at) VALUES(?,?,'system',?,'system',?)", id, "cv-"+bot, content, when)
+	}
+	idle := func(bot, kind string) {
+		w.bot(bot, "executor", "model='claude-opus-5-5'")
+		if kind != "" {
+			w.exec("UPDATE bots SET kind=? WHERE id=?", kind, bot)
+		}
+		w.run(bot, "idle")
+	}
+	idle("auto", "")
+	turn("auto", "t-auto", at("11:00"), at("11:50"), "")
+	note("auto", "m-auto", at("11:55"), "Claude 閒置壓縮：200K tokens")
+
+	idle("codexkeepwarm", "codex")
+	turn("codexkeepwarm", "t-ckw", at("11:00"), at("11:50"), "")
+	note("codexkeepwarm", "m-ckw", at("11:55"), "Codex 閒置壓縮：200K tokens")
+
+	idle("laterturn", "")
+	turn("laterturn", "t-later", at("11:00"), at("11:50"), "")
+	note("laterturn", "m-later", at("11:40"), "Claude 閒置壓縮：200K tokens")
+
+	idle("warmcall", "")
+	turn("warmcall", "t-warm", at("11:00"), at("11:30"), "")
+	note("warmcall", "m-warm-note", at("11:40"), "Claude 閒置壓縮：200K tokens")
+	w.exec("INSERT INTO turns(id,conversation_id,origin,status,delivery,client_request_id,created_at,completed_at) VALUES('t-warm-kw',?,'web','completed','ok','keep-warm:test',?,?)", "cv-warmcall", at("11:48"), at("11:50"))
+
+	idle("midturn", "")
+	turn("midturn", "t-mid", at("11:00"), at("11:50"), "")
+	note("midturn", "m-mid", at("11:30"), "Claude 閒置壓縮：200K tokens")
+
+	idle("kwflight", "")
+	turn("kwflight", "t-kwf", at("11:00"), at("11:30"), "")
+	note("kwflight", "m-kwf", at("11:40"), "Claude 閒置壓縮：200K tokens")
+	w.exec("INSERT INTO turns(id,conversation_id,origin,status,delivery,client_request_id,created_at,completed_at) VALUES('t-kwf-kw',?,'web','in_flight','ok','keep-warm:test2',?,NULL)", "cv-kwflight", at("11:45"))
+
+	idle("manual", "")
+	turn("manual", "t-manual", at("11:00"), at("11:50"), "")
+	note("manual", "m-manual", at("11:55"), "手動 /compact：200K tokens")
+
+	out := w.ok("user", "p1/peers?for=x")
+	want := map[string]float64{"auto": 100, "codexkeepwarm": 100, "manual": 100, "laterturn": 110, "warmcall": 110, "midturn": 110, "kwflight": 110}
+	for id, score := range want {
+		c := w.pick(out, "candidates", id)
+		if c["score"] != score || strings.HasSuffix(reasons(c), "cache 熱") != (score == 110) {
+			t.Errorf("%s: %v", id, c)
+		}
+	}
+}
+
 func TestAnExhaustedFiveHourWindowOfTheRunsAccountRulesOut(t *testing.T) {
 	w := newWorld(t)
 	w.bot("e", "executor", "")

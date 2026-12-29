@@ -180,6 +180,11 @@ func (a apiConfigWriter) PatchProject(ctx context.Context, projectID string, pat
 		if p == nil {
 			return apicore.ErrNoProject
 		}
+		if patch.Precondition != nil {
+			if err := patch.Precondition(ctx); err != nil {
+				return err
+			}
+		}
 		if r := patch.Relocate; r != nil && strings.TrimRight(p.Path, "/") != r.New {
 			rewriteAgents(cfg, []string{projectID, r.Label}, r.Old, r.New, r.Home)
 		}

@@ -225,7 +225,7 @@ func cacheWarm(bot db.Bot, lastTurns map[string]cacheclock.LastTurn, now time.Ti
 	switch bot.Kind {
 	case "claude", "codex":
 		last, ok := lastTurns[bot.ID]
-		if !ok || last.CompletedAt == nil || cacheclock.CompactedSince(last.CompletedAt, &last) {
+		if !ok || last.CompletedAt == nil || cacheclock.CompactedWithoutLaterCall(last.CompletedAt, &last) {
 			return false
 		}
 		completed, ok := quota.ParseUTC(*last.CompletedAt)

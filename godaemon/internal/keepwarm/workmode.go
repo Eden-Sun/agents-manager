@@ -2,6 +2,7 @@ package keepwarm
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -79,12 +80,58 @@ func (s *Service) sweepWorkModeOff(ctx context.Context, now time.Time) {
 		if !expired {
 			continue
 		}
-		if err := s.workModeOff(ctx, id); err != nil {
-			slog.Warn("work mode: could not switch off after idle", "project", id, "error", err)
+		if err := s.workModeOff(ctx, id, s.workModeStillDue(id, *project.WorkModeSince, now)); err != nil {
+			if !errors.Is(err, errWorkModeNotDue) && s.shouldWarnOffFailure(id, now) {
+				slog.Warn("work mode: could not switch off after idle", "project", id, "error", err)
+			}
 			continue
 		}
+		s.forgetOffFailure(id)
 		slog.Info("work mode: switched off after 2 hours without user activity", "project", id, "last_activity", activity.Format(time.RFC3339))
 	}
+}
+
+var errWorkModeNotDue = errors.New("work mode is no longer due to switch off")
+
+const workModeOffWarnEvery = time.Hour
+
+func (s *Service) workModeStillDue(id, since string, now time.Time) func(context.Context) error {
+	return func(ctx context.Context) error {
+		project, err := db.ProjectByID(ctx, s.db.DB(), id)
+		if err != nil {
+			return err
+		}
+		if project == nil || project.WorkModeSince == nil || *project.WorkModeSince != since {
+			return errWorkModeNotDue
+		}
+		expired, _, err := s.workModeExpired(ctx, project, now)
+		if err != nil {
+			return err
+		}
+		if !expired {
+			return errWorkModeNotDue
+		}
+		return nil
+	}
+}
+
+func (s *Service) shouldWarnOffFailure(id string, now time.Time) bool {
+	s.offWarnMu.Lock()
+	defer s.offWarnMu.Unlock()
+	if at, ok := s.offWarned[id]; ok && now.Sub(at) < workModeOffWarnEvery {
+		return false
+	}
+	if s.offWarned == nil {
+		s.offWarned = map[string]time.Time{}
+	}
+	s.offWarned[id] = now
+	return true
+}
+
+func (s *Service) forgetOffFailure(id string) {
+	s.offWarnMu.Lock()
+	defer s.offWarnMu.Unlock()
+	delete(s.offWarned, id)
 }
 
 func (s *Service) workModeAdvisor(ctx context.Context, bot db.Bot) (bool, error) {

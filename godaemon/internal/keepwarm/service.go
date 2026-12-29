@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -26,7 +27,7 @@ type Deps struct {
 	Windows     *Windows
 	Ledger      *cacheclock.Clock
 	Quota       QuotaGate
-	WorkModeOff func(ctx context.Context, projectID string) error
+	WorkModeOff func(ctx context.Context, projectID string, stillDue func(context.Context) error) error
 }
 
 type QuotaGate interface {
@@ -42,7 +43,9 @@ type Service struct {
 	windows     *Windows
 	ledger      *cacheclock.Clock
 	quota       QuotaGate
-	workModeOff func(ctx context.Context, projectID string) error
+	workModeOff func(ctx context.Context, projectID string, stillDue func(context.Context) error) error
+	offWarnMu   sync.Mutex
+	offWarned   map[string]time.Time
 }
 
 func New(d Deps) *Service {
