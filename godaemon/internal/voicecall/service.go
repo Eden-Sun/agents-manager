@@ -186,7 +186,7 @@ func (s *Service) start(ctx context.Context, botID string, slot *MeetingReservat
 	for {
 		s.mu.Lock()
 		prev := s.current
-		if s.stopped || s.meeting != slot || slot != nil && slot.admitted || prev != nil && (meeting != nil || slot != nil || prev.BotID != botID) {
+		if s.stopped || s.meeting != slot || slot != nil && slot.admitted || prev != nil && (meeting != nil || slot != nil) {
 			s.mu.Unlock()
 			cancel()
 			return nil, nil, &Refusal{Reason: RefuseBusy}
