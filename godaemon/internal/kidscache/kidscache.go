@@ -95,33 +95,114 @@ type RunView struct {
 }
 
 type StatuslineReader interface {
-	StatuslineAt(runID string) *string
+	Annotate(run map[string]any, kind string, last *cacheclock.LastTurn, now time.Time)
 	ColdCost(runID string) (float64, string, bool)
 	ResumedCall(runID string, native, resume *string) (last *time.Time, current bool)
 }
 
-func NewKid(name, kind string, run *RunView, last *cacheclock.LastTurn, statusline *string, now time.Time) Kid {
+func NewKid(name string, run *RunView, annotated map[string]any, last *cacheclock.LastTurn, now time.Time) Kid {
 	if run == nil {
 		return Kid{Name: name, Status: "stopped"}
 	}
-	status := run.AgentStatus
-	at := cacheclock.Derive(kind, &status, run.StatusSince, last, statusline, rstime.Time{Instant: now}.ISOMillis())
-	var idle *int64
-	if at != nil {
-		if t, ok := rstime.ParseRFC3339(*at); ok {
-			i := max(int64(now.Sub(t.Instant)/time.Second), 0)
-			idle = &i
-		}
-	}
-	var warm *int64
-	if ttl, ok := cacheclock.TTLSecs(kind); ok && idle != nil {
-		w := ttl - *idle
-		if cacheclock.CompactedSince(at, last) {
-			w = 0
-		}
-		warm = &w
-	}
+	warm, idle := warmth(run, annotated, last, now)
 	return Kid{Name: name, Status: run.AgentStatus, WarmSecs: warm, IdleSecs: idle}
+}
+
+func warmth(run *RunView, annotated map[string]any, last *cacheclock.LastTurn, now time.Time) (warm, idle *int64) {
+	at, ok := rstime.ParseRFC3339(text(annotated["last_api_at"]))
+	if act, found := promptCacheActivity(annotated); found && !cacheclock.AutoCompactedWithoutLaterCall(last) {
+		at, ok = act, true
+	}
+	if !ok {
+		return nil, nil
+	}
+	i := elapsed(at.Instant, now)
+	idle = &i
+	ttl, ok := annotated["cache_ttl_secs"].(int64)
+	if !ok {
+		return nil, idle
+	}
+	left, known := promptCacheLeft(annotated, now)
+	if !known {
+		hot := at
+		if kept, ok := rstime.ParseRFC3339(text(annotated["cache_kept_warm_at"])); ok && kept.Compare(at) > 0 {
+			hot = kept
+		}
+		left = max(ttl-elapsed(hot.Instant, now), 0)
+	}
+	if run.AgentStatus != "working" && (annotated["cache_compacted"] == true || cacheclock.AutoCompactedWithoutLaterCall(last)) {
+		left = 0
+	}
+	return &left, idle
+}
+
+func promptCacheLeft(annotated map[string]any, now time.Time) (int64, bool) {
+	pc, ok := annotated["prompt_cache"].(map[string]any)
+	if !ok {
+		return 0, false
+	}
+	if warm, ok := pc["warm"].(bool); ok && !warm {
+		return 0, true
+	}
+	exp, ok := expirySecs(pc)
+	if !ok {
+		return 0, false
+	}
+	return max(exp-now.Unix(), 0), true
+}
+
+func promptCacheActivity(annotated map[string]any) (rstime.Time, bool) {
+	pc, ok := annotated["prompt_cache"].(map[string]any)
+	if !ok {
+		return rstime.Time{}, false
+	}
+	ttl, ok := pc["ttl_secs"].(int64)
+	if !ok || ttl <= 0 {
+		return rstime.Time{}, false
+	}
+	exp, ok := expirySecs(pc)
+	if !ok {
+		return rstime.Time{}, false
+	}
+	return rstime.Time{Instant: time.Unix(exp-ttl, 0).UTC()}, true
+}
+
+func expirySecs(pc map[string]any) (int64, bool) {
+	exp, ok := pc["expires_at"].(int64)
+	if !ok {
+		return 0, false
+	}
+	if exp > 1e12 {
+		exp /= 1000
+	}
+	return exp, true
+}
+
+func elapsed(from, now time.Time) int64 {
+	return max(int64(now.Sub(from)/time.Second), 0)
+}
+
+func text(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func anyText(p *string) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func runFields(r db.Run) map[string]any {
+	return map[string]any{
+		"id":                 r.ID,
+		"agent_status":       r.AgentStatus,
+		"agent_status_since": anyText(r.AgentStatusSince),
+		"status_json":        anyText(r.StatusJSON),
+		"native_session_id":  anyText(r.NativeSessionID),
+		"resume_session_id":  anyText(r.ResumeSessionID),
+	}
 }
 
 func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID string, now time.Time) (string, error) {
@@ -149,11 +230,14 @@ func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID s
 			continue
 		}
 		name := b.Name
+		var last *cacheclock.LastTurn
+		if lt, ok := lastTurns[b.ID]; ok {
+			last = &lt
+		}
 		var view *RunView
-		var line *string
+		var annotated map[string]any
 		var wake *float64
 		var wakeWindow string
-		var resumed *time.Time
 		if r, ok := runs[b.ID]; ok {
 			delete(runs, b.ID)
 			if r.AgentName != nil {
@@ -161,30 +245,23 @@ func TextFor(ctx context.Context, q db.CoreConn, clock StatuslineReader, botID s
 			}
 			view = &RunView{ID: r.ID, AgentStatus: r.AgentStatus, StatusSince: r.AgentStatusSince}
 			if clock != nil {
-				line = clock.StatuslineAt(r.ID)
+				annotated = runFields(r)
+				clock.Annotate(annotated, b.Kind, last, now)
 				if b.Kind == "claude" {
 					if pct, window, ok := clock.ColdCost(r.ID); ok {
 						wake, wakeWindow = &pct, window
 					}
 				}
 				if b.Kind == "codex" {
-					at, current := clock.ResumedCall(r.ID, r.NativeSessionID, r.ResumeSessionID)
-					resumed = at
-					if pct, window, ok := clock.ColdCost(r.ID); ok && current {
-						wake, wakeWindow = &pct, window
+					if _, current := clock.ResumedCall(r.ID, r.NativeSessionID, r.ResumeSessionID); current {
+						if pct, window, ok := clock.ColdCost(r.ID); ok {
+							wake, wakeWindow = &pct, window
+						}
 					}
 				}
 			}
 		}
-		var last *cacheclock.LastTurn
-		if lt, ok := lastTurns[b.ID]; ok {
-			last = &lt
-		}
-		if resumed != nil && (last == nil || last.Status != "in_flight") {
-			at := rstime.Time{Instant: *resumed}.ISOMillis()
-			last, line = nil, &at
-		}
-		kid := NewKid(name, b.Kind, view, last, line, now)
+		kid := NewKid(name, view, annotated, last, now)
 		kid.WakePct, kid.WakeWindow, kid.WakeFine = wake, wakeWindow, b.Kind == "claude"
 		kids = append(kids, kid)
 	}

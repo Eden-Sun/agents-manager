@@ -82,13 +82,13 @@ func TestManualAndWarmCompactionStopTheCountdown(t *testing.T) {
 	}
 }
 
-func TestSystemCompactionMovesTheClockWithoutStoppingTheCountdown(t *testing.T) {
+func TestSystemCompactionMovesTheClock(t *testing.T) {
 	c := New(fakeWindows{}, testClock())
 	last := &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}
 	idle := annotateRun("r-sys-idle", "idle")
 	c.Annotate(idle, "claude", last, testNowTime)
 	if idle["cache_compacted"] != false {
-		t.Fatal("閒置系統壓縮：倒數照常")
+		t.Fatal("閒置系統壓縮不設 cache_compacted（冷熱由 prompt_cache 判）")
 	}
 	if idle["last_api_at"] != "2026-10-04T11:00:00.000Z" {
 		t.Fatalf("計時應從壓縮完成起算：%v", idle["last_api_at"])
@@ -173,6 +173,44 @@ func TestAnnotateEndsWithThePromptCacheReadingOfACodexRun(t *testing.T) {
 		pc := run["prompt_cache"].(map[string]any)
 		if pc["warm"] != warm || pc["ttl_secs"] != int64(3600) || pc["expires_at"] != at.Add(time.Hour).Unix() {
 			t.Fatalf("%d min: %v", m, pc)
+		}
+	}
+}
+
+func TestIdleAutoCompactionMakesAStatuslineCacheCold(t *testing.T) {
+	c := New(fakeWindows{}, testClock())
+	last := &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}
+	run := annotateRun("r-sys-statusline", "idle")
+	run["status_json"] = `{"prompt_cache":{"warm":true,"expires_at":1790000000,"ttl":"1h"}}`
+	c.Annotate(run, "claude", last, testNowTime)
+	pc, ok := run["prompt_cache"].(map[string]any)
+	if !ok || pc["warm"] != false {
+		t.Fatalf("閒置自動壓縮、沒有後續呼叫：statusLine 熱也算冷：%v", run["prompt_cache"])
+	}
+	working := annotateRun("r-sys-working", "working")
+	working["status_json"] = `{"prompt_cache":{"warm":true,"expires_at":1790000000,"ttl":"1h"}}`
+	c.Annotate(working, "claude", last, testNowTime)
+	if pc, _ := working["prompt_cache"].(map[string]any); pc["warm"] != true {
+		t.Fatalf("回合進行中不算冷：%v", working["prompt_cache"])
+	}
+}
+
+func TestAutoCompactedWithoutLaterCall(t *testing.T) {
+	cases := []struct {
+		name string
+		last *LastTurn
+		want bool
+	}{
+		{"nil", nil, false},
+		{"never compacted", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z")}, false},
+		{"compaction after the last turn", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}, true},
+		{"turn finished after the compaction", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T11:00:10.022Z"), SystemCompactedAt: sp("2026-10-04T11:00:10.000Z")}, false},
+		{"keep-warm call after the compaction", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z"), KeptWarmAt: sp("2026-10-04T11:10:00.000Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}, false},
+		{"turn still in flight", &LastTurn{Status: "in_flight", SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}, false},
+	}
+	for _, c := range cases {
+		if got := AutoCompactedWithoutLaterCall(c.last); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

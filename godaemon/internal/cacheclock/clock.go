@@ -66,6 +66,25 @@ func CompactedSince(lastAPIAt *string, last *LastTurn) bool {
 	return c.Add(compactSkew).Compare(at) >= 0
 }
 
+func AutoCompactedWithoutLaterCall(last *LastTurn) bool {
+	if last == nil || last.SystemCompactedAt == nil || last.Status == "in_flight" {
+		return false
+	}
+	s, ok := rstime.ParseRFC3339(*last.SystemCompactedAt)
+	if !ok {
+		return false
+	}
+	for _, at := range []*string{last.CompletedAt, last.KeptWarmAt} {
+		if at == nil {
+			continue
+		}
+		if t, ok := rstime.ParseRFC3339(*at); ok && t.Compare(s) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func Derive(kind string, agentStatus, statusSince *string, last *LastTurn, statusline *string, now string) *string {
 	if !tracksActivity(kind) {
 		return nil

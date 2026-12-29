@@ -40,6 +40,11 @@ func (c *Clock) Annotate(run map[string]any, kind string, last *LastTurn, now ti
 		run["keep_warm_replied_at"] = anyString(last.KeepWarmRepliedAt)
 	}
 	c.pc.Annotate(run, kind, now, codexTTL())
+	if hasTTL && (status == nil || *status != "working") && AutoCompactedWithoutLaterCall(last) {
+		if pc, ok := run["prompt_cache"].(map[string]any); ok {
+			pc["warm"] = false
+		}
+	}
 }
 
 func codexTTL() *int64 {
