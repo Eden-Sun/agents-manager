@@ -35,6 +35,10 @@ type voiceCallMessage struct {
 	Ticket  *int64 `json:"ticket"`
 	Socket  *int64 `json:"socket"`
 	Confirm bool   `json:"confirm"`
+	// Heartbeat declares that the page sends a heartbeat every 5 s, so the
+	// 15 s idle watchdog applies to this link. Pages without it are never
+	// held for silence.
+	Heartbeat bool `json:"heartbeat"`
 }
 
 func voiceCall(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +60,7 @@ func voiceCall(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(voiceCallMaxMessage)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	call, link, final := openVoiceCall(ctx, rt.Calls, conn, r.PathValue("id"))
+	call, link, beats, final := openVoiceCall(ctx, rt.Calls, conn, r.PathValue("id"))
 	if final != nil {
 		endVoiceCall(ctx, conn, *final)
 		return
@@ -65,7 +69,7 @@ func voiceCall(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer gosafe.Recover("voice call input")
 		defer cancel()
-		readVoiceCall(ctx, conn, call, link)
+		readVoiceCall(ctx, conn, call, link, beats)
 	}()
 	stillOK := func() bool {
 		now, ok := socketUIToken(r, rt.OriginOK)
@@ -76,18 +80,18 @@ func voiceCall(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func openVoiceCall(ctx context.Context, calls VoiceCalls, conn *websocket.Conn, botID string) (*voicecall.Call, *voicecall.Link, *voicecall.Ended) {
+func openVoiceCall(ctx context.Context, calls VoiceCalls, conn *websocket.Conn, botID string) (*voicecall.Call, *voicecall.Link, bool, *voicecall.Ended) {
 	startCtx, cancel := context.WithTimeout(ctx, voiceCallStartTimeout)
 	defer cancel()
 	bad := voicecall.NewEnded(voicecall.EndBadMessage, "")
 	opened := time.Now()
 	typ, data, err := conn.Read(startCtx)
 	if err != nil {
-		return nil, nil, &bad
+		return nil, nil, false, &bad
 	}
 	var first voiceCallMessage
 	if typ != websocket.MessageText || json.Unmarshal(data, &first) != nil {
-		return nil, nil, &bad
+		return nil, nil, false, &bad
 	}
 	var call *voicecall.Call
 	var link *voicecall.Link
@@ -100,18 +104,24 @@ func openVoiceCall(ctx context.Context, calls VoiceCalls, conn *websocket.Conn, 
 	case "resume":
 		call, link, no = calls.Resume(botID, first.CallID, first.Confirm)
 	default:
-		return nil, nil, &bad
+		return nil, nil, false, &bad
 	}
 	if no != nil {
 		end := voicecall.NewEnded(no.Reason, no.Detail)
-		return nil, nil, &end
+		return nil, nil, false, &end
 	}
-	return call, link, nil
+	return call, link, first.Heartbeat, nil
 }
 
-func readVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Call, link *voicecall.Link) {
+func readVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Call, link *voicecall.Link, beats bool) {
 	for {
-		rctx, stop := context.WithTimeout(ctx, voiceCallIdle)
+		var rctx context.Context
+		var stop context.CancelFunc
+		if beats {
+			rctx, stop = context.WithTimeout(ctx, voiceCallIdle)
+		} else {
+			rctx, stop = context.WithCancel(ctx)
+		}
 		typ, data, err := conn.Read(rctx)
 		stop()
 		if err != nil {

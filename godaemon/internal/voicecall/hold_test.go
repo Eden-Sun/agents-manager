@@ -27,7 +27,10 @@ func waitHoldEvent(t *testing.T, l *Link, held bool) Hold {
 	for {
 		select {
 		case e := <-l.Events:
-			if h, ok := e.(Hold); ok && h.Held == held {
+			if h, ok := e.(Hold); ok {
+				if h.Held != held {
+					t.Fatalf("hold event held=%v, want %v: %+v", h.Held, held, h)
+				}
 				return h
 			}
 		case <-deadline:

@@ -107,7 +107,7 @@ func TestHeartbeatsKeepAnAttachedSocketAndSilenceHoldsIt(t *testing.T) {
 	voiceCallIdle = 150 * time.Millisecond
 	t.Cleanup(func() { voiceCallIdle = old })
 	r := newCallRig(t)
-	conn := r.open(`{"type":"start"}`)
+	conn := r.open(`{"type":"start","heartbeat":true}`)
 	r.until(conn, isListening)
 	for range 8 {
 		r.send(conn, websocket.MessageText, []byte(`{"type":"heartbeat"}`))
@@ -165,4 +165,36 @@ func TestASecondTabIsRefusedWhileTheCallIsAttached(t *testing.T) {
 		t.Fatalf("hangup by id from another tab: %d", code)
 	}
 	waitClosed(t, first)
+}
+
+func TestAnOldPageWithoutHeartbeatStaysLiveWhileMuted(t *testing.T) {
+	old := voiceCallIdle
+	voiceCallIdle = 150 * time.Millisecond
+	t.Cleanup(func() { voiceCallIdle = old })
+	r := newCallRig(t)
+	conn := r.open(`{"type":"start"}`)
+	r.until(conn, isListening)
+	r.send(conn, websocket.MessageText, []byte(`{"type":"mute","on":true}`))
+	time.Sleep(20 * voiceCallIdle)
+	if code, m := r.status("/api/bots/b1/voice/call/call-1"); code != http.StatusOK || m["held"] != false || m["muted"] != true {
+		t.Fatalf("a muted live call from a page without heartbeats was held: %d %v", code, m)
+	}
+	r.send(conn, websocket.MessageText, []byte(`{"type":"hangup"}`))
+	waitClosed(t, conn)
+}
+
+func TestAHeartbeatCapableLinkIsHeldAfterTheIdleWindow(t *testing.T) {
+	old := voiceCallIdle
+	voiceCallIdle = 150 * time.Millisecond
+	t.Cleanup(func() { voiceCallIdle = old })
+	r := newCallRig(t)
+	conn := r.open(`{"type":"start","heartbeat":true}`)
+	r.until(conn, isListening)
+	r.send(conn, websocket.MessageText, []byte(`{"type":"mute","on":true}`))
+	waitClosed(t, conn)
+	r.waitHeld(true)
+	conn = r.open(`{"type":"resume","call_id":"call-1","heartbeat":true}`)
+	r.until(conn, isListening)
+	waitClosed(t, conn)
+	r.waitHeld(true)
 }

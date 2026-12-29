@@ -106,10 +106,6 @@ func (c *Call) Hold(l *Link) {
 		c.sendLocked(Notice{Type: "notice", Code: NoticeHoldUnsupported})
 		return
 	}
-	select {
-	case l.Events <- c.holdEventLocked():
-	default:
-	}
 	c.link = nil
 	c.mic.clear()
 	c.startHoldLocked(time.Now())
