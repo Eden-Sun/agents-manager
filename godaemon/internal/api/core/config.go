@@ -51,6 +51,7 @@ type ProjectPatch struct {
 	SpecialistDispatch *bool
 	WorkMode           *bool
 	Relocate           *Relocation
+	Precondition       func(context.Context) error
 }
 
 type ConfigWriter interface {
