@@ -55,9 +55,9 @@
   cursor: pointer;
 }
 .mgr-work-mode-strip[data-on='1'] .mgr-work-mode-toggle {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink, #fff);
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-border);
+  color: var(--btn-primary-fg);
 }
 .mgr-work-mode-toggle:disabled {
   opacity: 0.6;
@@ -72,7 +72,7 @@
   background: var(--border-strong, var(--border));
 }
 .mgr-work-mode-strip[data-on='1'] .mgr-work-mode-track {
-  background: color-mix(in srgb, var(--accent-ink, #fff) 45%, transparent);
+  background: color-mix(in srgb, var(--btn-primary-fg) 35%, transparent);
 }
 .mgr-work-mode-knob {
   position: absolute;
@@ -86,6 +86,7 @@
 }
 .mgr-work-mode-strip[data-on='1'] .mgr-work-mode-knob {
   left: 14px;
+  background: var(--btn-primary-fg);
 }
 .mgr-work-mode-bar-extra {
   display: inline-flex;
