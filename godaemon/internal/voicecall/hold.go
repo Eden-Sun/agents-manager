@@ -17,6 +17,7 @@ type HoldState struct {
 	HeldSeconds          int    `json:"held_seconds"`
 	RemainingSeconds     int    `json:"remaining_seconds"`
 	ConfirmationRequired bool   `json:"confirmation_required"`
+	Muted                bool   `json:"muted"`
 }
 
 const holdTimeFormat = "2006-01-02T15:04:05.000Z"
@@ -58,7 +59,7 @@ func (c *Call) holdEventLocked() Hold {
 func (c *Call) holdState(now time.Time) HoldState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := HoldState{CallID: c.ID, BotID: c.BotID}
+	st := HoldState{CallID: c.ID, BotID: c.BotID, Muted: c.phoneMuted || c.screenMuted}
 	if !c.held {
 		return st
 	}
@@ -112,14 +113,30 @@ func (c *Call) Hold(l *Link) {
 	c.link = nil
 	c.mic.clear()
 	c.startHoldLocked(time.Now())
+	select {
+	case l.Events <- c.holdEventLocked():
+	default:
+	}
 }
 
 func (c *Call) Alive(l *Link) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.link == l {
-		c.releaseHoldLocked()
+		c.confirmReturnLocked(time.Now())
 	}
+}
+
+func (c *Call) confirmReturnLocked(now time.Time) bool {
+	if !c.held {
+		return true
+	}
+	if end, over := c.overdueLocked(now); over {
+		c.End(end.reason, "")
+		return false
+	}
+	c.releaseHoldLocked()
+	return true
 }
 
 func (c *Call) reattach(now time.Time, confirm bool) (*Link, *Refusal) {
@@ -127,6 +144,9 @@ func (c *Call) reattach(now time.Time, confirm bool) (*Link, *Refusal) {
 	defer c.mu.Unlock()
 	if c.over {
 		return nil, &Refusal{Reason: RefuseGone}
+	}
+	if c.link != nil {
+		return nil, &Refusal{Reason: RefuseAttached}
 	}
 	if end, over := c.overdueLocked(now); over {
 		return nil, &Refusal{Reason: end.reason}

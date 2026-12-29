@@ -153,8 +153,8 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 	if c.link != l {
 		return true
 	}
-	if c.held {
-		c.releaseHoldLocked()
+	if c.held && !c.confirmReturnLocked(now) {
+		return true
 	}
 	if len(frame) != FrameBytes {
 		slog.Warn("voice call: bad audio", "call", c.ID, "bot", c.BotID, "cause", "wrong_frame_size", "bytes", len(frame), "expected", FrameBytes)

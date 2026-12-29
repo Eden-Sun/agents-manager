@@ -62,7 +62,7 @@ func TestAHoldMessageLeavesTheCallHeldWithItsDeadline(t *testing.T) {
 	r.send(conn, websocket.MessageText, []byte(`{"type":"hold"}`))
 	waitClosed(t, conn)
 	m := r.waitHeld(true)
-	if m["call_id"] != "call-1" || m["bot_id"] != "b1" || m["remaining_seconds"] == nil || m["held_seconds"] == nil || m["confirmation_required"] != false {
+	if m["call_id"] != "call-1" || m["bot_id"] != "b1" || m["remaining_seconds"] == nil || m["held_seconds"] == nil || m["confirmation_required"] != false || m["muted"] != false {
 		t.Fatalf("status fields: %v", m)
 	}
 	r.ended(r.open(`{"type":"start"}`), voicecall.RefuseBusy)
@@ -152,4 +152,17 @@ func TestAReturnAfterTheWindowNeedsConfirmation(t *testing.T) {
 	r.waitHeld(false)
 	r.send(conn, websocket.MessageText, []byte(`{"type":"hangup"}`))
 	r.ended(conn, voicecall.EndHangup)
+}
+
+func TestASecondTabIsRefusedWhileTheCallIsAttached(t *testing.T) {
+	r := newCallRig(t)
+	first := r.open(`{"type":"start"}`)
+	r.until(first, isListening)
+	second := r.open(`{"type":"resume","call_id":"call-1"}`)
+	r.ended(second, voicecall.RefuseAttached)
+	code, _ := r.post("/api/bots/b1/voice/call/call-1/hangup")
+	if code != http.StatusAccepted {
+		t.Fatalf("hangup by id from another tab: %d", code)
+	}
+	waitClosed(t, first)
 }

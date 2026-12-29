@@ -444,12 +444,10 @@ func TestRejoinKeepsTheCallAndSilencesTheMicrophone(t *testing.T) {
 	waitState(t, l2, listening)
 	c.Alive(l2)
 	time.Sleep(200 * time.Millisecond)
-	_, l3, _ := s.Resume("b1", "call-1", false)
-	if end := waitEnd(t, l2); end.Reason != EndReplaced {
-		t.Fatalf("%+v", end)
+	if _, _, no := s.Resume("b1", "call-1", false); no == nil || no.Reason != RefuseAttached {
+		t.Fatalf("a second tab must not take over an attached call: %+v", no)
 	}
 	c.EndFrom(l2, EndHangup)
-	c.Detach(l3)
 	select {
 	case <-c.done:
 	case <-time.After(3 * time.Second):

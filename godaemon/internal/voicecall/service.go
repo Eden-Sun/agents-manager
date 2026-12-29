@@ -25,6 +25,7 @@ const (
 	EndHoldExpired = "hold_expired"
 
 	RefuseBusy            = "call_busy"
+	RefuseAttached        = "call_attached"
 	RefuseNotRunning      = "bot_not_running"
 	RefuseDialog          = "bot_dialog"
 	RefuseDraft           = "bot_draft"

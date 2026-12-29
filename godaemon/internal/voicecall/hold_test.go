@@ -281,3 +281,100 @@ func TestHangUpCallEndsAHeldCallOnlyForItsOwnID(t *testing.T) {
 		t.Fatal("hangup did not end the held call")
 	}
 }
+
+func sawHold(l *Link, held bool) bool {
+	for {
+		select {
+		case e := <-l.Events:
+			if h, ok := e.(Hold); ok && h.Held == held {
+				return true
+			}
+		default:
+			return false
+		}
+	}
+}
+
+func TestAHeartbeatAfterTheDeadlineEndsTheCallInsteadOfReturningIt(t *testing.T) {
+	s, _, _ := holdService(t, 150*time.Millisecond)
+	s.Timing.Poll = time.Hour
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Detach(l)
+	_, l2, no := s.Resume("b1", "call-1", false)
+	if no != nil {
+		t.Fatalf("%+v", no)
+	}
+	time.Sleep(300 * time.Millisecond)
+	c.Alive(l2)
+	if end := waitEnd(t, l2); end.Reason != EndHoldExpired {
+		t.Fatalf("%+v", end)
+	}
+	if sawHold(l2, false) {
+		t.Fatal("an expired hold was released by a late heartbeat")
+	}
+}
+
+func TestAMicFrameAfterTheDeadlineEndsTheCallToo(t *testing.T) {
+	s, _, _ := holdService(t, 150*time.Millisecond)
+	s.Timing.Poll = time.Hour
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Detach(l)
+	_, l2, _ := s.Resume("b1", "call-1", false)
+	time.Sleep(300 * time.Millisecond)
+	c.Mic(l2, make([]byte, FrameBytes), time.Now())
+	if end := waitEnd(t, l2); end.Reason != EndHoldExpired {
+		t.Fatalf("%+v", end)
+	}
+	if sawHold(l2, false) {
+		t.Fatal("an expired hold was released by a late microphone frame")
+	}
+}
+
+func TestTheHoldEventReportsHeldWithItsDeadline(t *testing.T) {
+	s, _, _ := holdService(t, 2*time.Second)
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Hold(l)
+	if h := waitHoldEvent(t, l, true); h.HeldAt == "" || h.Deadline == "" {
+		t.Fatalf("%+v", h)
+	}
+}
+
+func TestASecondTabCannotTakeOverAnAttachedCall(t *testing.T) {
+	s, _, _ := holdService(t, 5*time.Second)
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	if _, _, no := s.Resume("b1", "call-1", false); no == nil || no.Reason != RefuseAttached {
+		t.Fatalf("%+v", no)
+	}
+	select {
+	case <-l.Closed:
+		t.Fatal("the attached tab was ended by a second resume")
+	default:
+	}
+	if !s.HangUpCall("b1", "call-1") {
+		t.Fatal("hangup by id must stay allowed from another tab")
+	}
+	if end := waitEnd(t, l); end.Reason != EndHangup {
+		t.Fatalf("%+v", end)
+	}
+	_ = c
+}
+
+func TestTheStatusReportsTheMuteStateWhileHeldToo(t *testing.T) {
+	s, _, _ := holdService(t, 5*time.Second)
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Mute(context.Background(), l, true)
+	c.Hold(l)
+	if st, _ := s.HoldStatus("b1", "call-1"); !st.Muted || !st.Held {
+		t.Fatalf("%+v", st)
+	}
+	_, l2, _ := s.Resume("b1", "call-1", false)
+	c.Mute(context.Background(), l2, false)
+	if st, _ := s.HoldStatus("b1", "call-1"); st.Muted {
+		t.Fatalf("%+v", st)
+	}
+}
