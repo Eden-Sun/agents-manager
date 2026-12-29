@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CallTalkLine } from '../lib/callTalk'
+import { callTalkParagraphs } from '../lib/callTalkParagraphs'
 import { msgTimeTitle } from '../lib/msgTime'
 import { useT } from '../lib/i18n'
 import { callSpeaker } from './voiceCallCopy'
@@ -7,6 +8,16 @@ import './callTalk.css'
 
 const FIRST = 60
 const MORE = 200
+
+export function CallTalkParas({ text }: { text: string }) {
+  return (
+    <>
+      {callTalkParagraphs(text).map((p, i) => (
+        <span key={i} className="call-para">{p}</span>
+      ))}
+    </>
+  )
+}
 
 function readingLine(el: HTMLElement): { node: HTMLElement; top: number } | null {
   const top = el.getBoundingClientRect().top
@@ -26,6 +37,7 @@ export function CallTalkLines({ lines, className, speaker }: { lines: CallTalkLi
   const [firstId, setFirstId] = useState<string | null>(null)
   const held = firstId === null ? -1 : lines.findIndex((l) => l.id === firstId)
   const hidden = held >= 0 ? held : Math.max(0, lines.length - shown)
+  const who = (l: CallTalkLine) => (l.who === 'claude' && speaker ? speaker : callSpeaker(l, t))
 
   useLayoutEffect(() => {
     const el = box.current
@@ -84,15 +96,24 @@ export function CallTalkLines({ lines, className, speaker }: { lines: CallTalkLi
           {t('更早的 {n} 句', { n: hidden })}
         </button>
       ) : null}
-      {lines.slice(hidden).map((l) => (
-        <p key={l.id} className={`call-line ${l.who}${l.unheard ? ' unheard' : ''}`} title={l.at ? msgTimeTitle(l.at) : undefined}>
-          <span className="call-who">{l.who === 'claude' && speaker ? speaker : callSpeaker(l, t)}</span>
-          <span className="call-text">
-            {l.text}
-            {l.unheard ? <span className="call-unheard-tag">{t('沒有說出來')}</span> : null}
-          </span>
-        </p>
-      ))}
+      {lines.slice(hidden).map((l, i) => {
+        const at = hidden + i
+        const label = who(l)
+        const sameAsPrev = at > hidden && who(lines[at - 1]!) === label
+        return (
+          <p
+            key={l.id}
+            className={`call-line ${l.who}${l.unheard ? ' unheard' : ''}${at < lines.length - 1 ? ' old' : ''}`}
+            title={l.at ? msgTimeTitle(l.at) : undefined}
+          >
+            {sameAsPrev ? null : <span className="call-who">{label}</span>}
+            <span className="call-text">
+              <CallTalkParas text={l.text} />
+              {l.unheard ? <span className="call-unheard-tag">{t('沒有說出來')}</span> : null}
+            </span>
+          </p>
+        )
+      })}
     </div>
   )
 }
