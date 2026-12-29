@@ -3327,6 +3327,8 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 使用者按帳號與額度池寫下派工偏好；每次派工由程式照固定欄位排序，**模型不參與單次挑選**。目前只做影子模式：實際派給誰完全不變，只另外記下「規則會挑誰」。
 
+讀寫權限：使用者、AGM role、fleet operator（讓 bot 代填規則、讀影子記錄）；刪除只限使用者；其他 bot 拒絕。
+
 設定：`[[executor_rules]]`，以 `(key, pool, model)` 識別。
 - `key`：額度 key（`claude`、`claude:cc1`、`<host>/agy:ag0`）。
 - `pool`：`main`、`claude_gpt`（agy 的 Claude／GPT 池），或 `cold:<model>`（只套在該模型的成員）。`model` 選填，只套在該模型或家族。多條相符時取最具體的一條。

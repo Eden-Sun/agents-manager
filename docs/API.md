@@ -129,6 +129,8 @@ AGM 角色閘涵蓋的 `/api/supervisor…` 與搜尋路由在同一張表記為
 
 另外可代使用者查看與確認 Codex Stop hook 信任：`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust`（body `{"host":"<主機名>","identity":null}`；這兩支沒有目標 bot，只看 caller 是不是 fleet operator）；信任時記一行 log `fleet operator trusts the Codex Stop hook on behalf of the user`（`op="codex_stop_hook_trust"`、`host`、`identity`、`codex_home`）。
 
+**挑人規則（使用者 2026-12-29 授權由 bot 填寫）**：fleet operator 可 `GET`／`PUT /api/executor-rules`、`GET …/preview`、`GET …/shadow`、`PUT …/shadow/{id}`；`DELETE` 仍只限使用者。分享用 bot、child 不放行。
+
 不放行：`DELETE` 專案、`PUT …/role`、`credential/rotate`、`identity`／`args`／`persona` 等欄位、fork／promote／rewind／login／abort／compact、訊息與附件、分享用 bot 的 start／restart 與上述 `PATCH` 以外操作（stop、interrupt、DELETE、terminal、分享設定）、別人的 child、host／shell／設定類的 User-only 路由。清單只有使用者能改（沒有 API 寫入它）；`[agents]` 熱重載，加入或移除在下一個請求就生效。預設空清單＝行為與沒有這個功能時相同。每次放行在 daemon log 記一行 `fleet operator cross-project bot operation`（`fleet_operator`、`target_bot`、`target_project`、`op`、`share`；刪身份記 `target_identity`、`target_host`、`op="delete_identity"`）。
 
 跨資源測試逐一打上述動態路徑家族的每個方法，並覆蓋 Bot A 對 Bot B、編碼 ID、同 bot、child、AGM 專用任務／交辦例外與 User principal。
@@ -233,12 +235,12 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/hosts/{name}/shells/{pane_id}/stream` | User-only（User 票經 query `ticket` 驗證，purpose=shell 且 host+pane 須相符；bot／service／child 憑證 401）；見「畫面推送」 |
 | GET | `/api/identity-prefs` | User 或 Bot principal；只回 disabled host/kind/identity 名稱（另有 `agy_kickstart_disabled: [{host,identity}]`，#2332），不含 credential；Service 僅可走其明列 method/path scope |
 | GET | `/api/intents` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| GET | `/api/executor-rules` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
-| PUT | `/api/executor-rules` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| GET | `/api/executor-rules` | User、AGM role 與 fleet operator；一般 Bot → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| PUT | `/api/executor-rules` | User、AGM role 與 fleet operator；一般 Bot → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
 | DELETE | `/api/executor-rules` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
-| GET | `/api/executor-rules/preview` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
-| GET | `/api/executor-rules/shadow` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
-| PUT | `/api/executor-rules/shadow/{id}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| GET | `/api/executor-rules/preview` | User、AGM role 與 fleet operator；一般 Bot → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| GET | `/api/executor-rules/shadow` | User、AGM role 與 fleet operator；一般 Bot → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
+| PUT | `/api/executor-rules/shadow/{id}` | User、AGM role 與 fleet operator；一般 Bot → 403 `user_only`；Service 無權限。挑人規則，見「挑人規則」 |
 | GET | `/api/judge/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/claude-api/ledger` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -3649,7 +3651,7 @@ WS 事件（耐久、只帶 id，網頁自己重抓）：
 
 ## 挑人規則 `/api/executor-rules`（SPEC §6.5l，issue #2857）
 
-全部 User-only。影子模式：這些路由不改變任何派工。
+使用者、AGM role 與 `[agents] fleet_operators` 列名的頂層 bot（分享用 bot、child 除外）可讀寫；`DELETE` 仍只限使用者；其他 bot → 403 `user_only`。規則是全域的，`preview?project_id=` 可帶任何專案。影子模式：這些路由不改變任何派工。
 
 - `GET /api/executor-rules` → `{rules, accounts, compiler}`。
   - `rules[]`：`{key, pool, model?, text, fields, text_hash?, edited:[欄位名], compiled}`；`compiled=false` 表示目前的原文還沒轉成欄位（模型關閉、達上限或失敗）。

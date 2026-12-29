@@ -323,7 +323,14 @@ func (rv Resolver) isFleetOperator(ctx context.Context, caller string) (bool, er
 	return !me.deleted.Valid && !me.parent.Valid && me.managedBy != "child", nil
 }
 
-func (rv Resolver) fleetSchedulePatch(ctx context.Context, caller string) (bool, error) {
+func executorRulesOp(method string, segs []string) bool {
+	if len(segs) < 2 || segs[0] != "api" || segs[1] != "executor-rules" {
+		return false
+	}
+	return isGetOrHead(method) || method == http.MethodPut
+}
+
+func (rv Resolver) fleetListedBot(ctx context.Context, caller string) (bool, error) {
 	shared, err := rv.isShareBot(caller)
 	if err != nil || shared {
 		return false, err
