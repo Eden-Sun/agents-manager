@@ -108,6 +108,21 @@ func NewKid(name string, run *RunView, annotated map[string]any, last *cachecloc
 	return Kid{Name: name, Status: run.AgentStatus, WarmSecs: warm, IdleSecs: idle}
 }
 
+func Warm(clock StatuslineReader, run *db.Run, kind, status string, last *cacheclock.LastTurn, now time.Time) bool {
+	if clock == nil || run == nil {
+		return false
+	}
+	if status == "working" {
+		return true
+	}
+	view := &RunView{ID: run.ID, AgentStatus: status, StatusSince: run.AgentStatusSince}
+	annotated := runFields(*run)
+	annotated["agent_status"] = status
+	clock.Annotate(annotated, kind, last, now)
+	kid := NewKid("", view, annotated, last, now)
+	return kid.WarmSecs != nil && *kid.WarmSecs > 0
+}
+
 func warmth(run *RunView, annotated map[string]any, last *cacheclock.LastTurn, now time.Time) (warm, idle *int64) {
 	at, ok := rstime.ParseRFC3339(text(annotated["last_api_at"]))
 	if act, found := promptCacheActivity(annotated); found && !cacheclock.AutoCompactedWithoutLaterCall(last) {
