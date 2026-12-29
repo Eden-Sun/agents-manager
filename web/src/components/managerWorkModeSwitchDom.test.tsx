@@ -46,21 +46,20 @@ const dialog = () => document.querySelector<HTMLElement>('.confirm-dialog')
 const dlgBtn = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.confirm-actions .btn')].find((b) => b.textContent === text)!
 const toggleBtn = () => document.querySelector<HTMLButtonElement>('[data-k="manager-work-mode"]')!
 
-test('phone variant on manager of expert project shows ON state', async () => {
+test('desktop pill on manager of expert project shows ON state', async () => {
   await seed([bot('mgr')], {}, proj({ work_mode: true }))
   stubFetch()
-  await mount(<ManagerWorkModeSwitch botId="mgr" variant="phone" />)
+  await mount(<ManagerWorkModeSwitch botId="mgr" />)
   const btn = toggleBtn()
   assert.equal(btn.getAttribute('role'), 'switch')
   assert.equal(btn.getAttribute('aria-checked'), 'true')
-  assert.equal(btn.querySelector('.mgr-work-mode-state')?.textContent, '開')
-  assert.match(document.body.textContent ?? '', /顧問保溫中/)
+  assert.match(btn.textContent ?? '', /工作模式：開啟/)
 })
 
-test('desktop variant on manager of expert project shows OFF state', async () => {
+test('desktop pill on manager of expert project shows OFF state', async () => {
   await seed([bot('mgr')], {}, proj({ work_mode: false }))
   stubFetch()
-  await mount(<ManagerWorkModeSwitch botId="mgr" variant="desktop" />)
+  await mount(<ManagerWorkModeSwitch botId="mgr" />)
   const btn = toggleBtn()
   assert.equal(btn.getAttribute('aria-checked'), 'false')
   assert.match(btn.textContent ?? '', /工作模式：關閉/)
@@ -70,26 +69,26 @@ test('desktop variant on manager of expert project shows OFF state', async () =>
 test('hidden on advisor, executor, parent_child project, and undefined work_mode', async () => {
   stubFetch()
   await seed([bot('adv', { role: 'advisor' })], {}, proj({ work_mode: true }))
-  await mount(<ManagerWorkModeSwitch botId="adv" variant="phone" />)
+  await mount(<ManagerWorkModeSwitch botId="adv" />)
   assert.equal(document.querySelector('[data-k="manager-work-mode"]'), null)
   await unmountAll()
   await seed([bot('exe', { role: 'executor' })], {}, proj({ work_mode: true }))
-  await mount(<ManagerWorkModeSwitch botId="exe" variant="phone" />)
+  await mount(<ManagerWorkModeSwitch botId="exe" />)
   assert.equal(document.querySelector('[data-k="manager-work-mode"]'), null)
   await unmountAll()
   await seed([bot('mgr')], {}, proj({ mode: 'parent_child', work_mode: true }))
-  await mount(<ManagerWorkModeSwitch botId="mgr" variant="phone" />)
+  await mount(<ManagerWorkModeSwitch botId="mgr" />)
   assert.equal(document.querySelector('[data-k="manager-work-mode"]'), null)
   await unmountAll()
   await seed([bot('mgr')], {}, proj({ work_mode: undefined }))
-  await mount(<ManagerWorkModeSwitch botId="mgr" variant="phone" />)
+  await mount(<ManagerWorkModeSwitch botId="mgr" />)
   assert.equal(document.querySelector('[data-k="manager-work-mode"]'), null)
 })
 
 test('tap ON puts work_mode true and flips aria-checked after the store updates', async () => {
   await seed([bot('mgr')], {}, proj({ work_mode: false }))
   const requests = stubFetch()
-  await mount(<ManagerWorkModeSwitch botId="mgr" variant="phone" />)
+  await mount(<ManagerWorkModeSwitch botId="mgr" />)
   await click(toggleBtn())
   await until(() => workModeCalls(requests).length === 1, 'work mode on')
   assert.deepEqual(workModeCalls(requests)[0]!.body, { work_mode: true })
@@ -101,7 +100,7 @@ test('tap ON puts work_mode true and flips aria-checked after the store updates'
 test('tap OFF with warm advisor saves first, asks to compact, skip sends nothing', async () => {
   await seed([bot('mgr'), bot('adv', { role: 'advisor' })], { adv: run(212_000) }, proj({ work_mode: true }))
   const requests = stubFetch()
-  await mount(<ManagerWorkModeSwitch botId="mgr" variant="phone" />)
+  await mount(<ManagerWorkModeSwitch botId="mgr" />)
   await click(toggleBtn())
   await until(() => dialog() !== null, 'dialog')
   assert.equal(workModeCalls(requests).length, 1)
@@ -116,7 +115,7 @@ test('tap OFF with warm advisor saves first, asks to compact, skip sends nothing
 test('tap OFF confirm compacts the warm advisor', async () => {
   await seed([bot('mgr'), bot('adv', { role: 'advisor' })], { adv: run(212_000) }, proj({ work_mode: true }))
   const requests = stubFetch()
-  await mount(<ManagerWorkModeSwitch botId="mgr" variant="desktop" />)
+  await mount(<ManagerWorkModeSwitch botId="mgr" />)
   await click(toggleBtn())
   await until(() => dialog() !== null, 'dialog')
   await click(dlgBtn('全部立即壓縮'))
@@ -127,7 +126,7 @@ test('tap OFF confirm compacts the warm advisor', async () => {
 test('tap OFF without qualifying advisor toggles silently', async () => {
   await seed([bot('mgr'), bot('adv', { role: 'advisor' })], { adv: run(100_000) }, proj({ work_mode: true }))
   const requests = stubFetch()
-  await mount(<ManagerWorkModeSwitch botId="mgr" variant="phone" />)
+  await mount(<ManagerWorkModeSwitch botId="mgr" />)
   await click(toggleBtn())
   await until(() => workModeCalls(requests).length === 1, 'work mode off')
   assert.deepEqual(workModeCalls(requests)[0]!.body, { work_mode: false })
@@ -135,15 +134,15 @@ test('tap OFF without qualifying advisor toggles silently', async () => {
   assert.deepEqual(calls(requests, '/compact'), [])
 })
 
-test('English phone toggle shows Off and On, not Close', async () => {
+test('English desktop pill shows Off and On', async () => {
   setLangPref('en')
   try {
     await seed([bot('mgr')], {}, proj({ work_mode: false }))
     stubFetch()
-    await mount(<ManagerWorkModeSwitch botId="mgr" variant="phone" />)
-    assert.equal(toggleBtn().querySelector('.mgr-work-mode-state')?.textContent, 'Off')
+    await mount(<ManagerWorkModeSwitch botId="mgr" />)
+    assert.match(toggleBtn().textContent ?? '', /Work mode: off/)
     await act(() => useStore.setState({ projects: [proj({ work_mode: true })] as never }))
-    assert.equal(toggleBtn().querySelector('.mgr-work-mode-state')?.textContent, 'On')
+    assert.match(toggleBtn().textContent ?? '', /Work mode: on/)
   } finally {
     setLangPref('zh-TW')
   }

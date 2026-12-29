@@ -31,11 +31,12 @@ import './cacheClock.css'
 import './keepWarmChip.css'
 import { FrozenBadge } from './FrozenBadge'
 import { useUserTimeZone } from '../lib/userTime'
+import { WorkModeChipController, WorkModeCornerBadge, type WorkModePopoverTarget } from './WorkModeChipPopover'
 
 const NARROW_QUERY = '(max-width: 720px)'
 
 const PIN_HINT_ID = 'unread-pin-hint'
-const PIN_HINT = msg('主力順序是固定的：可以拖曳晶片重排，鍵盤按 Ctrl 加左右方向鍵移動一格，觸控請長按後拖。')
+const PIN_HINT = msg('主力順序是固定的：可以拖曳晶片重排，鍵盤按 Ctrl 加左右方向鍵移動一格，觸控請長按後拖；長按專家專案管理者晶片不動可開關工作模式。')
 
 type GroupName = 'pinned' | 'others'
 const GROUPS: { name: GroupName; pinned: boolean }[] = [
@@ -64,6 +65,9 @@ interface ChipItem {
   keepWarmReplied: boolean
   noWarm: boolean
   limitTitle: string | null
+  workModeOn: boolean
+  workModeProjectId: string | null
+  workModeLabel: string | null
 }
 
 function limitTitleOf(kind: Bot['kind'], hit: BotLimitHit | null | undefined, now: number, t: TFn): string | null {
@@ -98,6 +102,7 @@ function ChipLamp({ id }: { id: string }) {
 }
 
 function Chip({ it, dnd, lamp }: { it: ChipItem; dnd?: PinnedDnd; lamp?: boolean }) {
+  const t = useT()
   const drag = it.pinned ? dnd : undefined
   const dragging = drag?.dragId != null && drag.dragId !== it.id
   const shifted = dragging && drag.shifted.includes(it.id)
@@ -111,8 +116,8 @@ function Chip({ it, dnd, lamp }: { it: ChipItem; dnd?: PinnedDnd; lamp?: boolean
   return (
     <button
       type="button"
-      className={`${chipClass(it)}${cacheCls}${it.keepWarmReplied ? ' keep-warm-replied' : ''}${drag?.dragId === it.id ? ' dragging' : ''}${shifted ? ' shifted' : ''}${mark}`}
-      title={[it.title, it.limitTitle, it.codexUsageTitle, it.cache?.title ?? (it.noWarm ? NO_WARM_TEXT : null), it.keepWarmReplied ? KEEP_WARM_REPLIED_TEXT : null].filter(Boolean).join('\n')}
+      className={`${chipClass(it)}${cacheCls}${it.keepWarmReplied ? ' keep-warm-replied' : ''}${it.workModeOn ? ' work-mode-on' : ''}${drag?.dragId === it.id ? ' dragging' : ''}${shifted ? ' shifted' : ''}${mark}`}
+      title={[it.title, it.workModeOn ? t('工作模式開啟') : null, it.limitTitle, it.codexUsageTitle, it.cache?.title ?? (it.noWarm ? NO_WARM_TEXT : null), it.keepWarmReplied ? KEEP_WARM_REPLIED_TEXT : null].filter(Boolean).join('\n')}
       data-bot-id={it.pinned ? it.id : undefined}
       style={
         drag?.dragId === it.id
@@ -131,6 +136,7 @@ function Chip({ it, dnd, lamp }: { it: ChipItem; dnd?: PinnedDnd; lamp?: boolean
       onKeyDown={drag ? (e) => drag.onKeyDown(e, it.id) : undefined}
     >
       {it.working || it.waitsKids ? <span className="unread-chip-working-ring" aria-hidden="true" /> : null}
+      {it.workModeOn ? <WorkModeCornerBadge /> : null}
       {lamp ? <ChipLamp id={it.id} /> : null}
       <span className="unread-chip-name">{it.name}</span>
       {it.noWarm ? <FrozenBadge /> : null}
@@ -146,7 +152,7 @@ function Chip({ it, dnd, lamp }: { it: ChipItem; dnd?: PinnedDnd; lamp?: boolean
       {it.limitTitle ? <span className="unread-chip-limit" aria-hidden="true" /> : null}
       {it.kidsRunning > 0 ? <KidsBadge n={it.kidsRunning} /> : null}
       {}
-      <span className="sr-only">{[chipStateText({ ...it, kids: it.kidsRunning }), it.limitTitle, it.codexUsageTitle].filter(Boolean).join(' · ')}</span>
+      <span className="sr-only">{[chipStateText({ ...it, kids: it.kidsRunning }), it.workModeOn ? t('工作模式開啟') : null, it.limitTitle, it.codexUsageTitle].filter(Boolean).join(' · ')}</span>
     </button>
   )
 }
@@ -235,6 +241,7 @@ export function UnreadChip() {
       bots.filter((b) => b.parent_bot_id === id && (lamps[b.id] === 'working' || lamps[b.id] === 'blocked')).length
     const hidden = new Set(hiddenBotIds)
     const out: ChipItem[] = []
+    const projectMap = new Map(projects.map((p) => [p.id, p]))
     const projectLabels = new Map(projects.map((p) => [p.id, p.label]))
     for (const b of bots) {
       if (b.pending || hidden.has(b.id)) continue
@@ -254,9 +261,12 @@ export function UnreadChip() {
       const size = pc?.context_size
       const codexUsage = pinned && b.kind === 'codex' && used != null && size != null && Number.isFinite(used) && Number.isFinite(size) && used >= 0 && size > 0 ? Math.max(0, Math.min(1, used / size)) : null
       const codexUsageTitle = pinned && b.kind === 'codex' ? `context · ${codexUsage === null ? t('未知') : `${(codexUsage * 100).toFixed(1)}%`}` : null
+      const proj = projectMap.get(b.project_id)
+      const canWorkMode = narrow && pinned && !b.parent_bot_id && b.role === 'manager' && proj?.mode === 'expert' && proj.work_mode !== undefined
+      const chipName = pinned ? withProjectInitial(b.name, projectLabels.get(b.project_id)) : b.name
       out.push({
         id: b.id,
-        name: pinned ? withProjectInitial(b.name, projectLabels.get(b.project_id)) : b.name,
+        name: chipName,
         go: () => {
           if (settingsBlocksLeave()) return
           selectBot(b.id)
@@ -283,10 +293,13 @@ export function UnreadChip() {
         codexUsageTitle,
         noWarm: pinned && runs[b.id]?.keep_warm_skip === true,
         limitTitle: pinned ? limitTitleOf(b.kind, b.limit_hit, now, t) : null,
+        workModeOn: canWorkMode && proj.work_mode === true,
+        workModeProjectId: canWorkMode ? proj.id : null,
+        workModeLabel: canWorkMode ? (proj.label || chipName) : null,
       })
     }
     return out
-  }, [supervisorProjectId, botUnread, bots, projects, hiddenBotIds, keptId, lamps, runs, selectBot, selectedBotId, now, t, apiCacheVer])
+  }, [supervisorProjectId, botUnread, bots, projects, hiddenBotIds, keptId, lamps, runs, selectBot, selectedBotId, now, t, apiCacheVer, narrow])
 
   const pinnedItems = useMemo(() => sortPinned(items.filter((it) => it.pinned)), [items])
   const sidebarRank = useStore((s) => s.botOrder)
@@ -312,7 +325,42 @@ export function UnreadChip() {
   const visiblePinned = useMemo(() => shownPinned.map((it) => it.id), [shownPinned])
   const names = useMemo(() => Object.fromEntries(pinnedItems.map((it) => [it.id, it.name])), [pinnedItems])
   const [legend, setLegend] = useState(false)
-  const dnd = usePinnedDrag(fullPinned, visiblePinned, names, movePrimary)
+  const [wmPopover, setWmPopover] = useState<WorkModePopoverTarget | null>(null)
+  const closeWmPopover = useCallback(() => setWmPopover(null), [])
+  const wmTargets = useMemo(() => {
+    const map = new Map<string, { projectId: string; label: string }>()
+    for (const it of pinnedItems) {
+      if (it.workModeProjectId && it.workModeLabel) {
+        map.set(it.id, { projectId: it.workModeProjectId, label: it.workModeLabel })
+      }
+    }
+    return map
+  }, [pinnedItems])
+  useEffect(() => {
+    if (wmPopover && !wmTargets.has(wmPopover.botId)) setWmPopover(null)
+  }, [wmPopover, wmTargets])
+  const dndHooks = useMemo(
+    () =>
+      narrow
+        ? {
+            onTouchHold: (id: string, el: HTMLElement) => {
+              const info = wmTargets.get(id)
+              if (!info) return
+              const rect = el.getBoundingClientRect()
+              setWmPopover({
+                botId: id,
+                projectId: info.projectId,
+                label: info.label,
+                anchorRect: { left: rect.left, bottom: rect.bottom, width: rect.width },
+              })
+            },
+            onTouchDragMove: closeWmPopover,
+            onTouchCancel: closeWmPopover,
+          }
+        : undefined,
+    [narrow, wmTargets, closeWmPopover],
+  )
+  const dnd = usePinnedDrag(fullPinned, visiblePinned, names, movePrimary, dndHooks)
   const ordered = useMemo(() => [...pinnedItems, ...otherItems], [pinnedItems, otherItems])
   const barRef = useRef<HTMLDivElement | null>(null)
   const [expanded, setExpanded] = useState(false)
@@ -340,6 +388,7 @@ export function UnreadChip() {
           resizable={!pinExpanded}
         />
         <ScrollRow items={otherItems} label={t("在跑或剛完成的 bot")} selectedBotId={selectedBotId} />
+        <WorkModeChipController target={wmPopover} onClose={closeWmPopover} />
         {legend ? <ChipLegend onClose={() => setLegend(false)} /> : null}
       </>
     )

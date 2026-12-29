@@ -22,20 +22,27 @@ export interface PinnedDnd {
   consumeClick: () => boolean
 }
 
+export interface PinnedDragHooks {
+  onTouchHold?: (id: string, el: HTMLElement) => void
+  onTouchDragMove?: () => void
+  onTouchCancel?: () => void
+}
+
 export function usePinnedDrag(
   fullOrder: string[],
   visibleOrder: string[],
   names: Record<string, string>,
   commit: (order: string[]) => void,
+  hooks?: PinnedDragHooks,
 ): PinnedDnd {
   useT()
   const [drag, setDrag] = useState<{ id: string; before: string | null; ready: boolean; dx: number; dy: number; shift: string[]; after: string | null; gap: number } | null>(null)
   const held = useRef<{ before: string | null | undefined }>({ before: undefined })
   const [announce, setAnnounce] = useState('')
   const suppress = useRef(false)
-  const latest = useRef({ fullOrder, visibleOrder, commit })
+  const latest = useRef({ fullOrder, visibleOrder, commit, hooks })
   useEffect(() => {
-    latest.current = { fullOrder, visibleOrder, commit }
+    latest.current = { fullOrder, visibleOrder, commit, hooks }
   })
   const cleanup = useRef<(() => void) | null>(null)
   useEffect(() => () => cleanup.current?.(), [])
@@ -67,7 +74,10 @@ export function usePinnedDrag(
       held.current = { before: undefined }
       setDrag({ id, before: null, ready: false, dx: 0, dy: 0, shift: [], after: null, gap: 0 })
       window.addEventListener('touchmove', stopTouchScroll, { passive: false })
-      if (touch) navigator.vibrate?.(10)
+      if (touch) {
+        navigator.vibrate?.(10)
+        latest.current.hooks?.onTouchHold?.(id, chip)
+      }
     }
     const end = () => {
       if (timer) clearTimeout(timer)
@@ -91,6 +101,7 @@ export function usePinnedDrag(
         begin()
       }
       if (touch && !moved && Math.hypot(dx, dy) <= TOUCH_SLOP) return
+      if (touch && !moved) latest.current.hooks?.onTouchDragMove?.()
       moved = true
       const slot = pickSlot(boxesOf(chip), ev.clientX, ev.clientY, id, held.current.before)
       const gap = Math.round(chip.getBoundingClientRect().width) + 8
@@ -126,6 +137,7 @@ export function usePinnedDrag(
       const was = dragging
       end()
       if (was) {
+        if (touch && !moved) latest.current.hooks?.onTouchCancel?.()
         setDrag(null)
         suppress.current = false
       }

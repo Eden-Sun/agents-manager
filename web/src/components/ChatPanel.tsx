@@ -1980,7 +1980,6 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       </div>
       <div ref={setRecheckStatusArea} />
       <UnreadChip />
-      {tab === 'chat' && !settingsOpen ? <ManagerWorkModeSwitch botId={botId} variant="phone" /> : null}
       <ToolsHint focusHost={hostName} focusKinds={[bot.kind]} />
       {}
       <ContextBar
@@ -2017,7 +2016,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           )
         }
         hasStatus={apiBot || bot.kind === 'codex' || Boolean(statusInfo) || Boolean(run?.status_line?.trim()) || Boolean(terminalFooter)}
-        barExtra={tab === 'chat' && !settingsOpen ? <ManagerWorkModeSwitch botId={botId} variant="desktop" /> : undefined}
+        barExtra={tab === 'chat' && !settingsOpen ? <ManagerWorkModeSwitch botId={botId} /> : undefined}
       />
 
       {blocked && blockedFull ? <BlockedModal key={botId} botId={botId} onClose={closeBlockedFull} /> : null}

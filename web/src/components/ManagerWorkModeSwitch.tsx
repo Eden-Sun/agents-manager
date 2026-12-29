@@ -4,7 +4,7 @@ import { useT } from '../lib/i18n'
 import { useProjectWorkMode, WorkModeCompactAskDialog } from './useWorkModeSwitch'
 import './managerWorkModeSwitch.css'
 
-export function ManagerWorkModeSwitch({ botId, variant }: { botId: string; variant: 'phone' | 'desktop' }) {
+export function ManagerWorkModeSwitch({ botId }: { botId: string }) {
   const t = useT()
   const notify = useStore((s) => s.notify)
   const bot = useStore((s) => s.bots.find((b) => b.id === botId))
@@ -22,35 +22,6 @@ export function ManagerWorkModeSwitch({ botId, variant }: { botId: string; varia
   const dialog = pendingTargets ? (
     <WorkModeCompactAskDialog targets={pendingTargets} compacting={compacting} onCancel={cancelCompact} onConfirm={(targets) => void compactAll(targets)} />
   ) : null
-
-  if (variant === 'phone') {
-    return (
-      <>
-        <div className="mgr-work-mode-strip" data-on={on ? '1' : '0'}>
-          <span className="mgr-work-mode-dot" aria-hidden="true" />
-          <span className="mgr-work-mode-labels">
-            <span className="mgr-work-mode-title">{t('工作模式')}</span>
-            <span className="mgr-work-mode-sub">{on ? t('顧問保溫中') : t('已關閉')}</span>
-          </span>
-          <button
-            type="button"
-            className="mgr-work-mode-toggle"
-            role="switch"
-            aria-checked={on}
-            data-k="manager-work-mode"
-            disabled={saving}
-            onClick={() => flip(!on)}
-          >
-            <span className="mgr-work-mode-state">{on ? t('開') : t('關')}</span>
-            <span className="mgr-work-mode-track" aria-hidden="true">
-              <span className="mgr-work-mode-knob" />
-            </span>
-          </button>
-        </div>
-        {dialog}
-      </>
-    )
-  }
 
   return (
     <>
