@@ -67,7 +67,7 @@ func (s *Store) ResumedCall(runID string, native, resume *string) (last *time.Ti
 	if !e.belongsTo(native, resume) {
 		return nil, false
 	}
-	if !e.resumed || e.usage == nil || e.usage.Input <= 0 {
+	if !e.resumed || e.usage == nil || e.usage.Input <= 0 || e.usage.Compacted {
 		return nil, true
 	}
 	at := time.UnixMilli(e.usage.AtMs).UTC()

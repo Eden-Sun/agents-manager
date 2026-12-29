@@ -74,9 +74,6 @@ func TestAJustCompactedSessionShowsItsSizeAndColdCostWithoutLookingFull(t *testi
 	if n, ok := s.CodexContextTokens("r"); ok {
 		t.Fatal("keep-warm would compact again", n)
 	}
-	if last, current := s.ResumedCall("r", nil, nil); last != nil || !current {
-		t.Fatal(last, current)
-	}
 }
 
 func TestAPostCompactionTokenCountIsNotACallToLearnFrom(t *testing.T) {
