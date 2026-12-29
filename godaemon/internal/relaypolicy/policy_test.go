@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -303,4 +305,88 @@ func TestTheConfiguredDeputySpeaksAcrossProjectsLikeTheFrontManager(t *testing.T
 	e.deny("spec", "loose", relay.AdmitNewRequest, "expert_cross_project")
 	e.exec("UPDATE bots SET parent_bot_id='boss', managed_by='child' WHERE id='dep'")
 	e.deny("dep", "hub", relay.AdmitNewRequest, "expert_cross_project")
+}
+
+func (e *env) request(id, from, to, state, answered, notified string) {
+	e.exec("INSERT INTO relay_requests (id, from_bot_id, to_bot_id, client_request_id, prompt_text, attachments_json, state, created_at, answered_at, notified_at) VALUES (?,?,?,?,'x','[]',?,'t',NULLIF(?,''),NULLIF(?,''))",
+		id, from, to, id, state, answered, notified)
+}
+
+func ago(d time.Duration) string {
+	return rstime.Time{Instant: time.Now().Add(-d)}.ISOMillis()
+}
+
+func TestTheDeputyMayDispatchToTopLevelSpecialistsAndExecutorsWithoutActing(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert', deputy_bot_id='dep' WHERE id='p'")
+	e.bot("dep", "p", "")
+	e.bot("spec", "p", "specialist")
+	e.bot("exec", "p", "executor")
+	e.bot("spec2", "p", "specialist")
+	e.run("dep", "p:local:expert:")
+	e.run("spec2", "p:local:expert:specialist")
+	e.exec("INSERT INTO projects(id,path,label,host,created_at,mode) VALUES ('q','/tmp/q','q','local','t','expert')")
+	e.bot("qspec", "q", "specialist")
+	e.ok("dep", "spec", relay.AdmitNewRequest)
+	e.ok("dep", "exec", relay.AdmitNewRequest)
+	if got, err := e.p.PromptBasis(bg, "dep", "spec", relay.AdmitNewRequest); err != nil || got == nil || *got != "deputy:p" {
+		t.Fatalf("%v %v", got, err)
+	}
+	e.deny("dep", "qspec", relay.AdmitNewRequest, "expert_cross_project")
+	e.deny("spec2", "spec", relay.AdmitNewRequest, "")
+	e.exec("UPDATE bots SET role='scheduler' WHERE id='spec'")
+	e.deny("dep", "spec", relay.AdmitNewRequest, "schedule_bot_not_dispatchable")
+	e.exec("UPDATE bots SET role='specialist', parent_bot_id='dep', managed_by='child' WHERE id='exec'")
+	e.deny("dep", "exec", relay.AdmitNewRequest, "")
+}
+
+func TestAMemberMayReplyToTheSpecialistThatDispatchedToIt(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert' WHERE id='p'")
+	e.bot("boss", "p", "manager")
+	e.bot("spec", "p", "specialist")
+	e.bot("spec2", "p", "specialist")
+	e.bot("exec", "p", "executor")
+	e.bot("adv", "p", "advisor")
+	e.run("exec", "p:local:expert:executor")
+	e.run("adv", "p:local:expert:advisor")
+	e.run("spec", "p:local:expert:specialist")
+	e.exec("INSERT INTO projects(id,path,label,host,created_at,mode) VALUES ('q','/tmp/q','q','local','t','expert')")
+	e.bot("qexec", "q", "executor")
+	const hint = "specialist 只接受 manager 派工，請改送給管理者 boss"
+
+	e.deny("exec", "spec", relay.AdmitNewRequest, hint)
+	e.deny("adv", "spec", relay.AdmitNewRequest, hint)
+
+	e.request("r-open", "spec", "exec", "pending", "", "")
+	e.ok("exec", "spec", relay.AdmitNewRequest)
+	if got, err := e.p.PromptBasis(bg, "exec", "spec", relay.AdmitNewRequest); err != nil || got == nil || *got != "reply:p" {
+		t.Fatalf("%v %v", got, err)
+	}
+	e.deny("adv", "spec", relay.AdmitNewRequest, hint)
+
+	e.exec("UPDATE relay_requests SET state='answered', answered_at=? WHERE id='r-open'", ago(time.Hour))
+	e.ok("exec", "spec", relay.AdmitNewRequest)
+
+	e.request("r-notified", "spec", "adv", "notified", "", ago(time.Hour))
+	e.ok("adv", "spec", relay.AdmitNewRequest)
+
+	e.request("r-old", "spec2", "exec", "answered", ago(25*time.Hour), "")
+	e.deny("exec", "spec2", relay.AdmitNewRequest, "specialist 只接受 manager 派工，請改送給管理者 boss")
+	e.exec("UPDATE relay_requests SET state='answered', answered_at=? WHERE id='r-open'", ago(25*time.Hour))
+	e.deny("exec", "spec", relay.AdmitNewRequest, "")
+
+	e.request("r-cross", "spec", "qexec", "pending", "", "")
+	e.deny("qexec", "spec", relay.AdmitNewRequest, "expert_cross_project")
+}
+
+func TestSpecialistDispatchOffStillDeniesSpecialistToExecutor(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE projects SET mode='expert', specialist_dispatch=0 WHERE id='p'")
+	e.bot("boss", "p", "manager")
+	e.bot("spec", "p", "specialist")
+	e.bot("exec", "p", "executor")
+	e.run("spec", "p:local:expert:specialist")
+	e.request("r-open", "exec", "spec", "pending", "", "")
+	e.deny("spec", "exec", relay.AdmitNewRequest, "executor 只接受 manager 派工，本專案的「專家可直接派工給執行者」開關已關閉，請改送給管理者 boss")
 }
