@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 )
@@ -45,6 +46,7 @@ type Deps struct {
 	Quotas           pickrules.Quotas
 	Now              func() time.Time
 	Log              *pickrules.Log
+	Store            *db.CoreStore
 }
 
 var current atomic.Pointer[Deps]
@@ -456,10 +458,15 @@ type summary struct {
 	Neither int `json:"neither_right"`
 }
 
-func shadow(d *Deps, _ http.ResponseWriter, _ *http.Request) (any, error) {
+func shadow(d *Deps, _ http.ResponseWriter, r *http.Request) (any, error) {
 	rows, err := d.Log.Rows()
 	if err != nil {
 		return nil, err
+	}
+	outcomes, err := joinOutcomes(r.Context(), d.Store, rows)
+	if err != nil {
+		slog.Warn("executor pick shadow outcomes were not joined", "error", err)
+		outcomes = make([]*Outcome, len(rows))
 	}
 	var s summary
 	s.Total = len(rows)
@@ -480,11 +487,12 @@ func shadow(d *Deps, _ http.ResponseWriter, _ *http.Request) (any, error) {
 		}
 		s.Marked++
 	}
-	slices.Reverse(rows)
-	if rows == nil {
-		rows = []pickrules.Row{}
+	out := make([]shadowRow, len(rows))
+	for i := range rows {
+		out[i] = shadowRow{Row: rows[i], Outcome: outcomes[i]}
 	}
-	return map[string]any{"rows": rows, "summary": s}, nil
+	slices.Reverse(out)
+	return map[string]any{"rows": out, "summary": s}, nil
 }
 
 type markBody struct {

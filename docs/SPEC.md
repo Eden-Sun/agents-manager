@@ -3357,7 +3357,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 3. 同類別先閒置、再未啟動、最後忙碌（派給忙碌的只會排隊，分數再高也不越過同類別的閒置者；類別仍優先於閒置）；狀態相同再依「剩餘百分比 ÷ 距重置小時（下限 0.5）」由大到小；算不出的排在後面。
 4. 同分時 `prefer_model` 優先，再依今天的順序（同 `pickBestCmp`）。
 
-規則選到忙碌的、而較低類別有閒置者時，影子記錄同時寫 `rule_bot_id`（照上面的順序）與 `idle_alternative_bot_id`，讓使用者用資料判斷這種情況。難任務的挑法不同時另記 `hard_rule_bot_id`。額度造成的剔除一律用自己的代碼（`five_hour_exhausted`、`limit_hit`，或只有額度這一項不合格時的 `quota_blocked`），不併在 `not_eligible`。
+規則選到忙碌或未啟動的、而較低類別有閒置者時，影子記錄同時寫 `rule_bot_id`（照上面的順序）與 `idle_alternative_bot_id`，讓使用者用資料判斷這種情況。難任務的挑法不同時另記 `hard_rule_bot_id`。額度造成的剔除一律用自己的代碼（`five_hour_exhausted`、`limit_hit`，或只有額度這一項不合格時的 `quota_blocked`），不併在 `not_eligible`。
 
 影子記錄在派工回覆之外的 goroutine 進行（上限 5 秒），不拖慢派工。`bot:auto` 列的 `actual` 是真的派到的成員；`peers?for=` 列只知道今天清單第一位，畫面照實這樣寫。
 
@@ -3366,6 +3366,10 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 v1 不判斷任務難度（resolve 拿不到任務文字），所以 `small_tasks_only` 在影子記錄裡不剔除任何人。
 
 記錄點：`bot:auto:<tier>` 解析成功時，以及 bot 呼叫 `GET /api/projects/{id}/peers?for=<track>` 挑人時（使用者自己查看不記）。只有存在至少一條規則時才記。資料檔是 data dir 的 `executor-picks.jsonl`（0600，保留最新 500 筆）；每筆含時間、目標、實際 bot、規則選擇，以及每個候選的類別、剩餘百分比、距重置小時、分數、狀態與剔除原因。寫入失敗只記 log，不影響派工。
+
+`bot:auto` 列另記 `from_bot_id`（送件者），每個候選另記 `queue`（與 `Member.Queue` 同義，排隊與執行中的回合數加上待辦中轉）與 `reading_age_secs`（額度讀數距 `UpdatedAt` 的秒數，算不出時不寫）；`peers?for=` 列也寫 `from_bot_id` 與讀數年齡，但沒有 `queue`。舊列沒有這些欄位，照常讀。
+
+派工結果不寫進檔案。`GET /api/executor-rules/shadow` 讀取時，對有 `from_bot_id` 的 `bot:auto` 列配對：送件者相同、`cluster` 相同（target 去掉 `bot:`，例如 `auto:cheap`）、`created_at` 落在列時間起 120 秒內的最早一筆中轉請求，每筆請求只配給一列，由舊到新依序配。配到的列帶 `request_id`、`final_bot_id`（請求的 `to_bot_id`，可能與實際派到的 `actual_bot_id` 不同）、`request_state`，以及配到的回合的 `turn_status` 與 `turn_delivery`。`start_delay_secs` 只在 `turn_delivery` 為 `ok` 且有 `delivered_at` 時給，是請求建立到 `delivered_at` 的秒數；`turn_delivery` 為 `unknown` 時不給延遲，但照實顯示，讓使用者看見派工結果不確定。沒配到或舊列時這些欄位都不出現。這個查詢只讀，不改任何資料表。
 
 ### 6.5.1 採用使用者的 Herdr `default` session
 

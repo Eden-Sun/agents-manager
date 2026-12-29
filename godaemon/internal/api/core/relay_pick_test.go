@@ -22,6 +22,7 @@ func TestAutoDispatchIsRecordedForShadowRulesWithoutChangingTheChoice(t *testing
 	e.f.scope = &all
 	busy := member("api", false, true)
 	busy.QuotaKey = "claude:cc1"
+	busy.Queue = 3
 	off := member("cx", true, true)
 	off.ManagerUse = false
 	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{busy, off, member("b", true, true)}}}
@@ -49,8 +50,9 @@ func TestAutoDispatchIsRecordedForShadowRulesWithoutChangingTheChoice(t *testing
 	for _, c := range req.Candidates {
 		got[c.ID] = c
 	}
-	if req.Actual != "b" || req.Target != "bot:auto:cheap" || got["b"].Tie >= got["api"].Tie ||
-		got["api"].Key != "claude:cc1" || got["api"].State != pickrules.StateBusy || got["cx"].Excluded != "disabled" || got["b"].Excluded != "" {
+	if req.Actual != "b" || req.Target != "bot:auto:cheap" || req.FromBotID != "plain" || got["b"].Tie >= got["api"].Tie ||
+		got["api"].Key != "claude:cc1" || got["api"].State != pickrules.StateBusy || got["cx"].Excluded != "disabled" || got["b"].Excluded != "" ||
+		got["api"].Queue == nil || *got["api"].Queue != 3 || got["b"].Queue == nil || *got["b"].Queue != 0 {
 		t.Fatalf("%+v", req)
 	}
 }

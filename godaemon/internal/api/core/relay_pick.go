@@ -43,7 +43,8 @@ func PickCandidates(members []expertcluster.Member, track *string) []pickrules.C
 	out := make([]pickrules.Candidate, len(ordered))
 	for i, m := range ordered {
 		state, _ := memberState(m)
-		c := pickrules.Candidate{ID: m.ID, Name: m.Name, Kind: m.Kind, Model: m.Model, Key: m.QuotaKey, State: state, Tie: i}
+		queue := m.Queue
+		c := pickrules.Candidate{ID: m.ID, Name: m.Name, Kind: m.Kind, Model: m.Model, Key: m.QuotaKey, State: state, Tie: i, Queue: &queue}
 		switch {
 		case !m.ManagerUse:
 			c.Excluded = pickrules.ExcludedDisabled
@@ -59,7 +60,7 @@ func recordPickRow(ctx context.Context, rt *Runtime, sender, project, target, ac
 	if !rt.Picks.Active(ctx) {
 		return
 	}
-	req := pickrules.Request{ProjectID: project, Target: target, Actual: actual}
+	req := pickrules.Request{ProjectID: project, FromBotID: sender, Target: target, Actual: actual}
 	for _, c := range PickCandidates(members, track) {
 		if c.ID == sender {
 			continue

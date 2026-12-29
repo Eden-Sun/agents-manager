@@ -90,7 +90,7 @@ func (c *core) wirePickAPI(cfg *aiConfig, api *claudeapi.API) error {
 			plan, ok := cfg.Use(ctx, pickrules.UseCase)
 			return pickapi.UseState{Enabled: ok && plan.Enabled && plan.MasterEnabled, Model: plan.Model}
 		},
-		Quotas: pickQuotas{c}, Now: c.rt.Clock.Now, Log: c.api.picks.Log,
+		Quotas: pickQuotas{c}, Now: c.rt.Clock.Now, Log: c.api.picks.Log, Store: c.store,
 	}); err != nil {
 		return err
 	}
