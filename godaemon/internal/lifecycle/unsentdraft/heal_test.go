@@ -1,12 +1,17 @@
 package unsentdraft
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 func (f *fixture) heal() {
@@ -113,4 +118,129 @@ func TestHealSkipsAnEmptyBox(t *testing.T) {
 	failedRelayTurn(f)
 	f.heal()
 	want(t, f.clearKeys(), 0, "nothing to clear")
+}
+
+var museRule = strings.Repeat("─", 80)
+
+func museIdleScreen() string {
+	return "◆ Muse Code\n\n" + museRule + "\n❯ Type @ to search and insert workspace file paths\n" + museRule + "\n  muse-ember-1.1 · low\n"
+}
+
+type musePane struct {
+	screen string
+	keys   [][]string
+}
+
+func (p *musePane) ReadComposer(context.Context, string) (string, error) { return p.screen, nil }
+
+func (p *musePane) SendKeys(_ context.Context, _ string, keys []string) error {
+	p.keys = append(p.keys, keys)
+	if slices.Equal(keys, []string{"ctrl+c"}) {
+		p.screen = museIdleScreen()
+	}
+	return nil
+}
+
+func (p *musePane) Fence() ports.HostFence { return ports.HostFence{HostID: "local", Generation: 1} }
+
+func (p *musePane) clears() int {
+	n := 0
+	for _, k := range p.keys {
+		if slices.Equal(k, []string{"ctrl+c"}) {
+			n++
+		}
+	}
+	return n
+}
+
+type museHost struct{ pane *musePane }
+
+func (h *museHost) ClientFor(context.Context, db.Run) (Client, error) { return h.pane, nil }
+
+func (h *museHost) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
+	return true, fn(ctx)
+}
+
+func (h *museHost) DismissCodexCompletion(context.Context, Client, string, string, string, string) (bool, error) {
+	return true, nil
+}
+
+func (h *museHost) ObserveWorking(ports.RunID)                                {}
+func (h *museHost) EmitMessageAdded(context.Context, ports.BotID, db.Message) {}
+func (h *museHost) EmitTurn(context.Context, ports.TurnID)                    {}
+func (h *museHost) Emit(context.Context, string, map[string]any)              {}
+
+func museFixture(t *testing.T, screen string) (*fixture, *musePane) {
+	t.Helper()
+	f := newFixture(t, nil, false)
+	mp := &musePane{screen: screen}
+	f.c = New(Deps{DB: f.store, Host: &museHost{pane: mp}, Echo: func(ctx context.Context, turn ports.TurnID) ([]string, error) {
+		var out []string
+		err := f.store.Read(func(q db.CoreConn) error {
+			rows, err := q.QueryContext(ctx, "SELECT content FROM messages WHERE turn_id=? AND role='user'", turn)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var s string
+				if err := rows.Scan(&s); err != nil {
+					return err
+				}
+				out = append(out, s)
+			}
+			return rows.Err()
+		})
+		return out, err
+	}})
+	f.exec("UPDATE bots SET kind='muse' WHERE id='b'")
+	failedRelayTurn(f)
+	return f, mp
+}
+
+func TestHealClearsAMuseDraftMatchingTheFailedTurn(t *testing.T) {
+	screen := "◆ Muse Code\n\n" + museRule + "\n❯ " + prompt + "\n" + museRule + "\n  muse-ember-1.1 · low\n"
+	f, mp := museFixture(t, screen)
+	f.heal()
+	want(t, mp.clears(), 1, "ctrl+c pressed once")
+	want(t, mp.screen, museIdleScreen(), "box cleared")
+	f.heal()
+	want(t, mp.clears(), 1, "second sweep does not clear again")
+}
+
+func TestHealClearsATallMusePasteByItsVisibleTail(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 65; i++ {
+		lines = append(lines, fmt.Sprintf("dispatch line %d of the long repro paste", i))
+	}
+	sent := strings.Join(lines, "\n")
+	screen := museRule + "\n  " + strings.Join(lines[62:], "\n  ") + "\n" + museRule + "\n  muse-ember-1.1 · low\n"
+	f, mp := museFixture(t, screen)
+	f.exec("UPDATE messages SET content=? WHERE id='m'", sent)
+	f.heal()
+	want(t, mp.clears(), 1, "tall muse paste cleared by visible tail match")
+	want(t, mp.screen, museIdleScreen(), "box cleared")
+}
+
+func TestHealLeavesAMuseBoxWhoseVisibleTailDiffers(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 65; i++ {
+		lines = append(lines, fmt.Sprintf("dispatch line %d of the long repro paste", i))
+	}
+	sent := strings.Join(lines, "\n")
+	lines[64] = "dispatch line sixty-five of the long repro paste"
+	screen := museRule + "\n  " + strings.Join(lines[62:], "\n  ") + "\n" + museRule + "\n  muse-ember-1.1 · low\n"
+	f, mp := museFixture(t, screen)
+	f.exec("UPDATE messages SET content=? WHERE id='m'", sent)
+	f.heal()
+	want(t, mp.clears(), 0, "no key pressed on tail mismatch")
+	want(t, mp.screen, screen, "box untouched")
+}
+
+func TestHealLeavesAMuseUsersOwnDraftAlone(t *testing.T) {
+	screen := "◆ Muse Code\n\n" + museRule + "\n❯ 使用者自己打的草稿\n" + museRule + "\n  muse-ember-1.1 · low\n"
+	f, mp := museFixture(t, screen)
+	f.heal()
+	want(t, mp.clears(), 0, "no key pressed")
+	want(t, mp.screen, screen, "draft untouched")
 }

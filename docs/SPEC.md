@@ -892,7 +892,10 @@ R-部署console-fork `01M2MG74HFY3PYD8FMBJKEJX8J` 是 AskUserQuestion 被中斷�
     不是使用者在網頁打的字，也不是終端裡自己打的），綁定的送達內容非空；框裡只有摺疊佔位符 `[Pasted Content N chars]` 且 N 等於該則字數，
     或框裡文字逐列對得上該則。對不上、讀不到框就什麼都不碰。按前在 host fence 內再核對同一 run 與最新 turn。按後停 700ms 重讀：框空了之後的送達不再被擋；
     還非空只記一行 WARN（bot id、turn id、結果，不含訊息內容）、不再試，`ops_alert` 照舊。嘗試以 turn 為鍵記在記憶體（最多 256 筆），daemon 重啟後重算；
-    重啟本身也會讓 TUI 重新開始、框是空的。只適用清除鍵可用的 kind（claude、codex、grok，含 muse-claude）；agy 等清不掉的 kind 不參與。
+    重啟本身也會讓 TUI 重新開始、框是空的。只適用清除鍵可用的 kind（claude、codex、grok、muse，含 muse-claude；muse 的高框用既有的可見尾端比對
+    `MuseVisibleTailMatches`）；agy 等清不掉的 kind（`ctrl+c` 在 agy 會要求退出）不參與。按下前已在 fence 內重讀證明框非空且仍是這一則；
+    萬一按的瞬間框已空，一次 `ctrl+c` 在這些 kind 的閒置畫面只是「再按一次離開」的備妥、不會自己退出（claude／codex／grok 2026-09-26 隔離 session 實測、
+    muse 2026-12-29 隔離 tmux 實測：空框按一次跳出 Press Ctrl-C again to quit、程序仍在，非空按一次 Draft cleared），仍有最後重讀到按鍵送達的窄競態（同清框既有規則）。
   - 框是空的：照原本收尾。
   - 讀不到畫面：最多等 3 輪掃描、期間不收；第 3 輪還讀不到就記一次 WARN（`reason=screen_unreadable`）、照原本收尾。
     讀不到的輪數在記憶體（以 turn 為鍵，最多 256 筆），daemon 重啟後重算。

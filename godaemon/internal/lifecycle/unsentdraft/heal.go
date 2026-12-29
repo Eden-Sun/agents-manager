@@ -3,17 +3,24 @@ package unsentdraft
 import (
 	"context"
 	"log/slog"
-	"strconv"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
+
+func healKeys(kind string) []string {
+	switch kinds.Harness(kind) {
+	case "claude", "codex", "grok":
+		return []string{"ctrl+c"}
+	}
+	if kind == "muse" {
+		return []string{"ctrl+c"}
+	}
+	return nil
+}
 
 const (
 	healedMax     = 256
@@ -58,19 +65,10 @@ func ownPaste(kind, screen string, sent []string) bool {
 		if composer.HoldsPrompt(kind, screen, p) {
 			return true
 		}
-	}
-	text, ok := composer.ComposerTextWhole(kind, screen)
-	if !ok {
-		return false
-	}
-	trimmed := strings.TrimSpace(text)
-	n, folded := foldedChars(trimmed)
-	if !folded || trimmed != "[Pasted Content "+strconv.Itoa(n)+" chars]" {
-		return false
-	}
-	for _, p := range sent {
-		if utf8.RuneCountInString(p) == n {
-			return true
+		if kind == "muse" {
+			if matched, applies := composer.MuseVisibleTailMatches(screen, p); applies && matched {
+				return true
+			}
 		}
 	}
 	return false
@@ -121,7 +119,7 @@ func (c *Checker) HealFailedPaste(ctx context.Context, run db.Run, turn db.Turn)
 	if bot == nil || kinds.IsAPI(bot.Kind) {
 		return nil
 	}
-	keys := composerdraft.ClearKeysFor(bot.Kind)
+	keys := healKeys(bot.Kind)
 	if keys == nil {
 		return nil
 	}
