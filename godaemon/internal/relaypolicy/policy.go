@@ -6,17 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
 const (
-	sqlRequesterLive  = "SELECT EXISTS(SELECT 1 FROM bots WHERE id=? AND deleted_at IS NULL)"
-	sqlParticipants   = "SELECT EXISTS(SELECT 1 FROM bots WHERE id=? AND deleted_at IS NULL) AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id WHERE b.id=? AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL)"
-	sqlSharedBot      = "SELECT EXISTS(SELECT 1 FROM shared_bots WHERE bot_id=?)"
-	sqlProjectManager = "SELECT name FROM bots WHERE project_id=? AND role='manager' AND managed_by='user' AND deleted_at IS NULL LIMIT 1"
+	sqlRequesterLive   = "SELECT EXISTS(SELECT 1 FROM bots WHERE id=? AND deleted_at IS NULL)"
+	sqlParticipants    = "SELECT EXISTS(SELECT 1 FROM bots WHERE id=? AND deleted_at IS NULL) AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id WHERE b.id=? AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL)"
+	sqlSharedBot       = "SELECT EXISTS(SELECT 1 FROM shared_bots WHERE bot_id=?)"
+	sqlProjectManager  = "SELECT name FROM bots WHERE project_id=? AND role='manager' AND managed_by='user' AND deleted_at IS NULL LIMIT 1"
+	sqlSpecialistReply = "SELECT EXISTS(SELECT 1 FROM relay_requests WHERE from_bot_id=? AND to_bot_id=? AND (state IN ('pending','delivered') OR answered_at >= ? OR notified_at >= ?))"
 
 	SharedBotNotDispatchable = "shared_bot_not_dispatchable"
 )
@@ -225,8 +228,17 @@ func (p Policy) PromptBasis(ctx context.Context, fromID, toID string, a relay.Ad
 	if SpecialistDispatchAllows(project, from, to) {
 		bases = append(bases, "specialist:"+project.ID)
 	}
-	if p.Deputy.Acting(ctx, from.ID) {
+	if DeputyDispatchAllows(project, from, to) || p.Deputy.Acting(ctx, from.ID) {
 		bases = append(bases, "deputy:"+project.ID)
+	}
+	if SpecialistReplyAllows(project, from, to) {
+		open, err := p.specialistReplyOpen(ctx, to.ID, from.ID, time.Now())
+		if err != nil {
+			return nil, unavailable(err)
+		}
+		if open {
+			bases = append(bases, "reply:"+project.ID)
+		}
 	}
 	if len(bases) > 0 {
 		joined := strings.Join(bases, ",")
@@ -257,6 +269,28 @@ func APIBotConsultable(project *db.Project, to *db.Bot, from *db.Bot) bool {
 	}
 	return project.Mode == "parent_child" && project.ID == to.ProjectID && to.Role == nil && to.ParentBotID == nil &&
 		from != nil && from.ProjectID == to.ProjectID && from.ParentBotID == nil && from.DeletedAt == nil
+}
+
+func (p Policy) specialistReplyOpen(ctx context.Context, specialist, member string, now time.Time) (bool, error) {
+	cutoff := rstime.Time{Instant: now.Add(-24 * time.Hour)}.ISOMillis()
+	return p.scalarBool(ctx, sqlSpecialistReply, specialist, member, cutoff, cutoff)
+}
+
+func DeputyDispatchAllows(project *db.Project, from, to *db.Bot) bool {
+	return project.Mode == "expert" && project.DeputyBotID != nil && *project.DeputyBotID == from.ID &&
+		project.DeletedAt == nil && project.HandedOffTo == nil &&
+		from.ProjectID == project.ID && to.ProjectID == project.ID &&
+		from.ParentBotID == nil && to.ParentBotID == nil &&
+		from.DeletedAt == nil && to.DeletedAt == nil &&
+		(role(to) == "specialist" || role(to) == "executor")
+}
+
+func SpecialistReplyAllows(project *db.Project, from, to *db.Bot) bool {
+	return project.Mode == "expert" && project.DeletedAt == nil && project.HandedOffTo == nil &&
+		from.ProjectID == project.ID && to.ProjectID == project.ID &&
+		from.ParentBotID == nil && to.ParentBotID == nil &&
+		from.DeletedAt == nil && to.DeletedAt == nil &&
+		(role(from) == "executor" || role(from) == "advisor") && role(to) == "specialist"
 }
 
 func SpecialistDispatchAllows(project *db.Project, from, to *db.Bot) bool {

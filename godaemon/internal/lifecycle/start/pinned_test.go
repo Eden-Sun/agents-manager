@@ -16,7 +16,7 @@ func pinText(t *testing.T, name, got, wantHash string) {
 func TestRoleTextsPinned(t *testing.T) {
 	t.Parallel()
 	pinText(t, "NoBgEndRule", NoBgEndRule, "45db23743b56eeef599b2b9501dad79d23c0b3fa4e00bc88a3bbf00698a61929")
-	pinText(t, "managerRoleText", managerRoleText, "a5a1bf1128984fcfa60e66eda9502826d3cef2f027b8de1a84cc7c6c216e485a")
+	pinText(t, "managerRoleText", managerRoleText, "d0075a06247ba1f52b498b9756c8ee5991c826da69299275ecdd7b76cd2ecff9")
 	pinText(t, "advisorRoleText", advisorRoleText, "756457c221015f84571ad4f00df99b85cd2628abb65c53aa12006820e12c6799")
 	pinText(t, "deputyManagerText", deputyManagerText, "6f1af4ee37e059a01d02fd5e89eecbdec3c9e5baa00b2a30815ec9474f66d048")
 	pinText(t, "deputySelfText", deputySelfText, "edf42d2bc5429327f5bc5a3ded931127a032c5c5f68fc8427cc95598cfde00b1")

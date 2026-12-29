@@ -29,7 +29,8 @@ const (
 	insertAbsorbWaitSecs    = 600
 	msgPlainWithdrawn       = "同一筆排隊 turn 裡另一則派工的依據已失效，整筆撤回：你的派工沒有送出，請重送"
 	msgBasisMissing         = "這則派工沒有記下派工依據（升級前排隊的專家派工）：沒有送出，請重送或改送管理者"
-	msgDeputyGone           = "副管理者已不在代班中（或依據已失效）：這則派工沒有送出，請改送管理者"
+	msgDeputyGone           = "副管理者的派工依據已失效（已不是本專案的副管理者，或角色、所屬專案已變更）：這則派工沒有送出，請改送管理者"
+	msgReplyGone            = "回覆的依據已失效（對方專家的請求已不在 24 小時內、或已不存在）：這則回覆沒有送出，請改送管理者"
 	msgSpecialistGone       = "專家派工的依據已失效（「專家可直接派工給執行者」開關已關、角色或所屬專案已變更）：這則派工沒有送出；請改送管理者"
 	msgAlreadyTerminal      = "relay request is already terminal"
 	errUndeliverable        = "request could not be delivered"
@@ -301,6 +302,8 @@ func (d *Deps) basisFailures(ctx context.Context, senders []sender) ([]notice, e
 			switch {
 			case s.Auth == nil:
 				why = msgBasisMissing
+			case !strings.Contains(*s.Auth, "specialist:") && !strings.Contains(*s.Auth, "deputy:") && strings.Contains(*s.Auth, "reply:"):
+				why = msgReplyGone
 			case !strings.Contains(*s.Auth, "specialist:"):
 				why = msgDeputyGone
 			default:
