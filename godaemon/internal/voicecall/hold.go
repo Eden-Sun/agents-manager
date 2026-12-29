@@ -160,7 +160,7 @@ func (c *Call) confirmReturnLocked(now time.Time) bool {
 func (c *Call) reattach(now time.Time, confirm bool) (*Link, *Refusal) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.over {
+	if c.over || c.replacing {
 		return nil, &Refusal{Reason: RefuseGone}
 	}
 	if c.link != nil {
