@@ -1252,3 +1252,17 @@ test('保留中重試用盡：顯示重試，按下會重新問 daemon，確認�
   assert.equal(useVoiceCallStore.getState().holdPrompt, true)
   assert.equal(useVoiceCallStore.getState().holdRetry, null)
 })
+
+test('保留確認的問句：daemon 要求確認才講離開超過 1 分鐘，只因儲存不可信時只問要不要繼續', async () => {
+  const { VoiceCallHeldPrompt } = await import('./VoiceCallHeldPrompt')
+  const question = async (holdAway: boolean) => {
+    useVoiceCallStore.setState({ phase: 'held', holdPrompt: true, holdAway })
+    const root = await mount(<VoiceCallHeldPrompt />)
+    const text = root.querySelector('.vc-subtext')?.textContent
+    await unmountAll()
+    return text
+  }
+  assert.equal(await question(true), '離開超過 1 分鐘了，要繼續這通通話嗎？')
+  assert.equal(await question(false), '要繼續這通通話嗎？')
+  assert.equal(en['要繼續這通通話嗎？'], 'Continue this call?')
+})

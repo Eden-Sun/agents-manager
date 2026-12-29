@@ -26,6 +26,7 @@ export interface VoiceCallStoreState {
   startedAt: number | null
   holdUntil: number | null
   holdPrompt: boolean
+  holdAway: boolean
   holdRetry: 'network' | 'mic' | null
   audioGesture: boolean
   endingFailed: boolean
@@ -50,6 +51,7 @@ const INITIAL: VoiceCallStoreState = {
   startedAt: null,
   holdUntil: null,
   holdPrompt: false,
+  holdAway: false,
   holdRetry: null,
   audioGesture: false,
   endingFailed: false,
@@ -105,7 +107,8 @@ let pendingBackgroundHold = false
 let resumeBusy = false
 let statusBusy = false
 let refreshQueued = false
-let adoptDaemonMute = false
+let unmuteUnconfirmed = false
+let storageUntrusted = false
 let statusTries = 0
 let resumeFails = 0
 let endingBusy = false
@@ -200,6 +203,8 @@ function endCall(reason: string, detail: string | null, extra: Partial<VoiceCall
   clearEndingTimer()
   pendingBackgroundHold = false
   endingThen = null
+  unmuteUnconfirmed = false
+  storageUntrusted = false
   clearCallIntent()
   useVoiceCallStore.setState({
     phase: 'ended',
@@ -207,6 +212,7 @@ function endCall(reason: string, detail: string | null, extra: Partial<VoiceCall
     endedDetail: detail,
     holdUntil: null,
     holdPrompt: false,
+    holdAway: false,
     holdRetry: null,
     audioGesture: false,
     endingFailed: false,
@@ -231,6 +237,7 @@ function enterHeld(retryReason: 'network' | 'mic' = 'network'): void {
     phase: 'held',
     holdUntil: runtimeDeps.now() + VOICE_CALL_HOLD_LIMIT_MS,
     holdPrompt: false,
+    holdAway: false,
     holdRetry: exhausted ? retryReason : null,
     audioGesture: false,
     attachedElsewhere: false,
@@ -252,6 +259,7 @@ function enterAttachedElsewhere(): void {
   useVoiceCallStore.setState({
     phase: 'held',
     holdPrompt: false,
+    holdAway: false,
     audioGesture: false,
     attachedElsewhere: true,
     sheetOpen: true,
@@ -290,6 +298,7 @@ async function refreshHold(): Promise<void> {
       endCall(past ? 'hold_expired' : 'call_gone', null)
       return
     }
+    if (st.muted === false) unmuteUnconfirmed = false
     if (!st.held) {
       if (cur.attachedElsewhere) return
       if (past) {
@@ -306,18 +315,19 @@ async function refreshHold(): Promise<void> {
       return
     }
     statusTries = 0
-    const muted = adoptDaemonMute ? cur.muted || st.muted === true : cur.muted
-    adoptDaemonMute = false
+    const muted = unmuteUnconfirmed ? cur.muted : cur.muted || st.muted === true
+    const ask = st.confirmationRequired || storageUntrusted
     useVoiceCallStore.setState({
       muted,
       attachedElsewhere: false,
       holdUntil: runtimeDeps.now() + st.remainingSeconds * 1000,
-      holdPrompt: st.confirmationRequired,
-      sheetOpen: st.confirmationRequired && !cur.holdPrompt ? true : cur.sheetOpen,
+      holdPrompt: ask,
+      holdAway: st.confirmationRequired,
+      sheetOpen: ask && !cur.holdPrompt ? true : cur.sheetOpen,
     })
     persistIntent()
     scheduleDeadline()
-    auto = !st.confirmationRequired && runtimeDeps.foreground()
+    auto = !ask && runtimeDeps.foreground()
   } catch {
     const cur = useVoiceCallStore.getState()
     if (cur.phase !== 'held' || cur.callId !== callId) return
@@ -341,6 +351,7 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
       if (activeGen !== gen) return
       statusTries = 0
       resumeFails = 0
+      if (!msg.muted && !msg.mutePending) unmuteUnconfirmed = false
       clearDeadline()
       useVoiceCallStore.setState((s) => ({
         callId: msg.call_id || s.callId,
@@ -349,6 +360,7 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
         attention: msg.attention,
         holdUntil: null,
         holdPrompt: false,
+        holdAway: false,
         holdRetry: null,
         attachedElsewhere: false,
       }))
@@ -507,6 +519,8 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
   pendingBackgroundHold = false
   endingThen = null
   clearCallIntent()
+  unmuteUnconfirmed = false
+  storageUntrusted = false
   acquireMic('call', () => {
     if (activeGen === gen) hangupVoiceCall()
   })
@@ -564,6 +578,7 @@ export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
   if (cur.phase !== 'held' || !botId || !callId || cur.attachedElsewhere || resumeBusy) return
   const botName = cur.botName ?? botId
   resumeBusy = true
+  storageUntrusted = false
   clearRetry()
   clearDeadline()
   try {
@@ -571,9 +586,9 @@ export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
     acquireMic('call', () => {
       if (activeGen === gen) hangupVoiceCall()
     })
-    useVoiceCallStore.setState({ phase: 'connecting', holdPrompt: false, holdRetry: null, audioGesture: false })
+    useVoiceCallStore.setState({ phase: 'connecting', holdPrompt: false, holdAway: false, holdRetry: null, audioGesture: false })
     persistIntent()
-    activeConn = runtimeDeps.connect(botId, callbacksFor(gen, botId, botName), undefined, undefined, { callId, confirm, muted })
+    activeConn = runtimeDeps.connect(botId, callbacksFor(gen, botId, botName), undefined, undefined, { callId, confirm, muted, ...(unmuteUnconfirmed ? { unmute: true } : {}) })
 
     let audio: VoiceCallAudio
     try {
@@ -672,7 +687,7 @@ export function restoreHeldVoiceCall(): void {
     void attemptEnding()
     return
   }
-  adoptDaemonMute = true
+  storageUntrusted = !writeCallIntent(saved)
   useVoiceCallStore.setState({ ...INITIAL, botId: saved.bot_id, callId: saved.call_id, muted: saved.muted, phase: 'held', sheetOpen: true })
   void refreshHold()
 }
@@ -700,6 +715,7 @@ export function toggleVoiceCallMute(): void {
   const cur = useVoiceCallStore.getState()
   if (!isVoiceCallLive(cur.phase) || cur.phase === 'ending') return
   const next = !cur.muted
+  unmuteUnconfirmed = !next
   if (cur.botId && cur.callId) writeCallIntent({ bot_id: cur.botId, call_id: cur.callId, muted: next, ending: false })
   useVoiceCallStore.setState({ muted: next })
   activeConn?.setMuted(next)
@@ -741,6 +757,7 @@ async function attemptEnding(): Promise<void> {
     const now = useVoiceCallStore.getState()
     if (now.phase === 'ending' && now.callId === callId) {
       useVoiceCallStore.setState({ endingFailed: true })
+      persistIntent(true)
       scheduleEndingRetry()
     }
   } finally {
@@ -756,6 +773,8 @@ function beginEnding(reason: string | null): void {
     return
   }
   persistIntent(true)
+  unmuteUnconfirmed = false
+  storageUntrusted = false
   endingThen = reason
   clearRetry()
   clearDeadline()
@@ -764,6 +783,7 @@ function beginEnding(reason: string | null): void {
     phase: 'ending',
     holdUntil: null,
     holdPrompt: false,
+    holdAway: false,
     holdRetry: null,
     audioGesture: false,
     endingFailed: false,
@@ -834,7 +854,8 @@ export function resetVoiceCallForTest(): void {
   resumeBusy = false
   statusBusy = false
   refreshQueued = false
-  adoptDaemonMute = false
+  unmuteUnconfirmed = false
+  storageUntrusted = false
   statusTries = 0
   resumeFails = 0
   endingBusy = false
