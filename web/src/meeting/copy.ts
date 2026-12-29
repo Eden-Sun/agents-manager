@@ -7,7 +7,7 @@ export function meetingStateLabel(state: MeetingState, participants: number | nu
     case 'joining':
       return t('正在加入會議…')
     case 'in_meeting':
-      return participants !== null ? t('已加入 · {n} 人', { n: participants }) : t('已加入')
+      return participants !== null ? t('會議中 · {n} 人', { n: participants }) : t('會議中')
     case 'leaving':
       return t('正在離開會議…')
     case 'ended':

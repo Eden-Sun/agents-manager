@@ -72,15 +72,15 @@ function SpeakGateButton({
   const stateText = pending
     ? t('切換中…')
     : mode === 'called'
-      ? t('叫「{name}」才說', { name: assistantName })
+      ? t('叫到「{name}」才發言', { name: assistantName })
       : mode === 'free'
-        ? t('自由發言')
+        ? t('可主動發言')
         : t('不發言')
   const ariaLabel =
     mode === 'called'
-      ? t('發言：叫「{name}」才說', { name: assistantName })
+      ? t('發言：叫到「{name}」才發言', { name: assistantName })
       : mode === 'free'
-        ? t('發言：自由發言')
+        ? t('發言：可主動發言')
         : t('發言：不發言')
   return (
     <button
@@ -273,7 +273,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
               disabled={speakPending}
               onClick={() => chooseSpeakMode('free')}
             >
-              {t('自由發言')}
+              {t('可主動發言')}
             </button>
           </div>
         ) : null}

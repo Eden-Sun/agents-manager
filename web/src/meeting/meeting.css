@@ -376,13 +376,15 @@
 }
 
 .mtg-gate-state {
-  display: block;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   max-width: 100%;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   opacity: 0.92;
   line-height: 1.15;
-  white-space: nowrap;
+  white-space: normal;
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: center;
@@ -420,6 +422,14 @@
 
 .mtg-bar .vc-bar-main {
   min-height: 44px;
+}
+
+.mtg-bar .vc-bar-name {
+  min-width: 0;
+}
+
+.mtg-bar .vc-bar-state {
+  flex-shrink: 0;
 }
 
 .mtg-bar-icon-btn.leave {

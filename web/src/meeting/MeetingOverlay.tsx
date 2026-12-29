@@ -3,6 +3,7 @@ import { MOCK_MODE } from '../api'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { SlideToEnd } from '../components/SlideToEnd'
 import { useT } from '../lib/i18n'
+import { withProjectInitial } from '../lib/projectLabel'
 import { useStore } from '../store/store'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { formatCallClock } from '../components/voiceCallCopy'
@@ -46,6 +47,7 @@ export function MeetingOverlay() {
   const pendingGate = useMeetingStore((s) => s.pendingGate)
   const busy = useMeetingStore((s) => s.busy)
   const bots = useStore((s) => s.bots)
+  const projects = useStore((s) => s.projects)
 
   const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
@@ -95,8 +97,9 @@ export function MeetingOverlay() {
   }, [])
 
   const targetBotId = (inJoinForm ? setupBotId : null) ?? meeting?.bot_id ?? setupBotId
-  const resolvedBotName =
-    bots.find((b) => b.id === targetBotId)?.name ?? setupBotName ?? targetBotId ?? ''
+  const targetBot = bots.find((b) => b.id === targetBotId)
+  const targetProjectLabel = targetBot ? projects.find((p) => p.id === targetBot.project_id)?.label : undefined
+  const resolvedBotName = withProjectInitial(targetBot?.name ?? setupBotName ?? targetBotId ?? '', targetProjectLabel)
 
   const aloneClock = live && meeting ? formatAloneCountdown(meeting.alone_until, now) : null
   const alone = Boolean(aloneClock)
@@ -167,9 +170,9 @@ export function MeetingOverlay() {
               aria-pressed={meeting.speak !== 'off'}
               aria-label={
                 meeting.speak === 'called'
-                  ? t('發言：叫「{name}」才說', { name: assistantName })
+                  ? t('發言：叫到「{name}」才發言', { name: assistantName })
                   : meeting.speak === 'free'
-                    ? t('發言：自由發言')
+                    ? t('發言：可主動發言')
                     : t('發言：不發言')
               }
               disabled={barGatesLocked || (pendingGate?.speak !== undefined && pendingGate.speak !== meeting.speak)}
