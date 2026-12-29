@@ -241,3 +241,25 @@ func TestAgyStatuslineKeepsModelQuotaBucketOnlyWhenPresent(t *testing.T) {
 		t.Fatalf("a missing bucket must stay missing: %s", raw)
 	}
 }
+
+const realShapeQuotaPayload = `{"hookEventName":"state","conversation_id":"conv-anon","version":"1.6.4",
+"model":{"id":"gemini-helium-medium","display_name":"Gemini Helium (Medium)","effort":"medium"},
+"context_window":{"context_window_size":1048576,"used_percentage":2.5,"remaining_percentage":97.5,"total_input_tokens":26000,"total_output_tokens":900},
+"agent_state":"idle","task_count":0,"pending_input_count":0,
+"quota":{"3p-5h":{"disabled":true,"remaining_fraction":1,"reset_in_seconds":0,"reset_time":"2026-01-01T00:00:00Z"},
+"3p-weekly":{"remaining_fraction":0.9,"reset_in_seconds":1000,"reset_time":"2026-01-02T00:00:00Z"},
+"gemini-5h":{"remaining_fraction":0.6,"reset_in_seconds":2000,"reset_time":"2026-01-01T02:00:00Z"},
+"gemini-weekly":{"remaining_fraction":0.8,"reset_in_seconds":3000,"reset_time":"2026-01-03T00:00:00Z"}}}`
+
+func TestRealStatuslineQuotaKeysPassThroughUnchanged(t *testing.T) {
+	raw, ok := StatusJSONFromStatusline(value(t, realShapeQuotaPayload), nil, nil, 0)
+	if !ok {
+		t.Fatal("no status")
+	}
+	want(t, raw, `0.6`, "quota", "gemini-5h", "remaining_fraction")
+	want(t, raw, `true`, "quota", "3p-5h", "disabled")
+	want(t, raw, `"gemini-helium-medium"`, "model", "id")
+	if strings.Contains(raw, "quota_bucket") {
+		t.Fatalf("no quota_bucket in the real shape: %s", raw)
+	}
+}
