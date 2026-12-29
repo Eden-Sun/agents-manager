@@ -130,7 +130,7 @@ test('QuotaDailyMarks renders tick positions and labels in DOM', async () => {
   assert.deepEqual(deltas, ['−11', '−13', '−14', '−5'])
 })
 
-test('compact phone drops all delta numbers when more than three gaps show', () => {
+test('phone-width bar shows the delta numbers that fit, with no two overlapping', () => {
   const now = Date.parse('2026-12-28T12:00:00Z')
   const resetsAt = new Date(now + (3 * DAY + 17 * HOUR)).toISOString()
   const samples: QuotaHistorySample[] = [
@@ -138,11 +138,19 @@ test('compact phone drops all delta numbers when more than three gaps show', () 
     { at: now - 48 * HOUR, leftPct: 81 },
     { at: now - 24 * HOUR, leftPct: 68 },
   ]
-  const layout = computeDailyMarks({ samples, currentLeftPct: 57, resetsAt, now, barWidthPx: 148, compact: true })
-  assert.equal(layout.ticks.length, 3)
-  assert.ok(layout.gaps.length === 4)
-  assert.ok(layout.gaps.some((g) => g.showLabel))
-  assert.equal(layout.gaps.filter((g) => g.showDelta).length, 0)
+  const layout = computeDailyMarks({ samples, currentLeftPct: 57, resetsAt, now, barWidthPx: 148 })
+  assert.equal(layout.gaps.length, 4)
+  assert.equal(layout.gaps.filter((g) => g.showLabel).length, 3)
+  assert.ok(layout.gaps.filter((g) => g.showDelta).every((g) => g.showLabel))
+  const shown = layout.gaps
+    .filter((g) => g.showDelta)
+    .map((g) => {
+      const cx = (g.centerPct / 100) * 148
+      const w = g.deltaText.length * 4.9 + 2
+      return [cx - w / 2, cx + w / 2]
+    })
+  assert.equal(shown.length, 2, 'numbers are no longer dropped wholesale on a phone; each one that fits under its label shows')
+  for (let i = 1; i < shown.length; i++) assert.ok(shown[i]![0] >= shown[i - 1]![1] + 2, 'no overlap')
 })
 
 test('parseQuotaHistoryResponse maps main/seven_day week_used and fable five_used for exact key', () => {

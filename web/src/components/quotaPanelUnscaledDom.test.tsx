@@ -62,4 +62,5 @@ test('面板的週列不縮放：2 天 20 小時內重置仍標 7d、畫出每�
   await until(() => line.querySelector('[data-daily-tick]') !== null, '每日紅標畫出來')
   const ticks = [...line.querySelectorAll<HTMLElement>('[data-daily-tick]')].map((el) => Number(el.dataset.dailyTick))
   assert.deepEqual(ticks, [1, 2, 3, 4])
+  assert.ok(line.querySelectorAll('[data-daily-delta]').length >= 1, 'per-day usage numbers show under the marks when they fit')
 })
