@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from '../store/store'
 import { useT } from '../lib/i18n'
@@ -42,6 +42,12 @@ export function WorkModeChipController({
   const t = useT()
   const notify = useStore((s) => s.notify)
   const [lastProjectId, setLastProjectId] = useState('')
+  const armed = useRef(false)
+  const prevTarget = useRef<WorkModePopoverTarget | null>(null)
+  if (prevTarget.current !== target) {
+    prevTarget.current = target
+    armed.current = false
+  }
   const projectId = target?.projectId ?? lastProjectId
   const project = useStore((s) => s.projects.find((p) => p.id === projectId))
   const { saving, failed, pendingTargets, compacting, flip, compactAll, cancelCompact, clearFailed } = useProjectWorkMode(projectId)
@@ -88,7 +94,17 @@ export function WorkModeChipController({
   return (
     <>
       {createPortal(
-        <div className="wm-chip-pop-backdrop" data-k="wm-chip-popover-backdrop" onClick={onClose}>
+        <div
+          className="wm-chip-pop-backdrop"
+          data-k="wm-chip-popover-backdrop"
+          onPointerDownCapture={() => {
+            armed.current = true
+          }}
+          onClickCapture={(e) => {
+            if (!armed.current && e.detail !== 0) e.stopPropagation()
+          }}
+          onClick={onClose}
+        >
           <div
             className="wm-chip-pop"
             role="dialog"

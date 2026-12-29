@@ -272,3 +272,60 @@ test('normal tap on manager chip still selects the bot without opening popover',
   assert.deepEqual(selected, ['mgr'])
   assert.equal(popover(), null)
 })
+
+test('stray click after long-press release does not close popover or trigger toggle; real pointer tap closes it', async () => {
+  const requests = stubFetch()
+  await seed([mkBot('mgr', { primary_position: 1 })], [mkProj({ id: 'p1', work_mode: false })])
+  await mount(<UnreadChip />)
+  placeChips(['mgr'])
+
+  await act(async () => {
+    chip('mgr').dispatchEvent(ptr('pointerdown', 20, 50))
+    await timers.clock.advance(400)
+    window.dispatchEvent(ptr('pointerup', 20, 50))
+  })
+  assert.ok(popover())
+
+  await act(async () => {
+    popBackdrop().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+  })
+  assert.ok(popover(), 'stray click on backdrop must not close popover')
+  assert.equal(workModeCalls(requests).length, 0)
+
+  await act(async () => {
+    popBtn().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+  })
+  assert.ok(popover(), 'stray click on row button must not close popover')
+  assert.equal(workModeCalls(requests).length, 0, 'stray click on row button must not PUT')
+
+  await act(async () => {
+    popBackdrop().dispatchEvent(ptr('pointerdown', 200, 200, 2))
+    popBackdrop().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+  })
+  assert.equal(popover(), null, 'pointerdown + click on backdrop closes popover')
+  assert.equal(workModeCalls(requests).length, 0)
+})
+
+test('popover closes if the chip is unpinned or loses eligibility while open', async () => {
+  stubFetch()
+  await seed(
+    [mkBot('mgr', { primary_position: 1 }), mkBot('other', { role: 'executor', primary_position: 2 })],
+    [mkProj({ id: 'p1', work_mode: false })],
+  )
+  await mount(<UnreadChip />)
+  placeChips(['mgr', 'other'])
+
+  await act(async () => {
+    chip('mgr').dispatchEvent(ptr('pointerdown', 20, 50))
+    await timers.clock.advance(400)
+    window.dispatchEvent(ptr('pointerup', 20, 50))
+  })
+  assert.ok(popover())
+
+  await act(() =>
+    useStore.setState({
+      bots: [mkBot('mgr', { primary: false }), mkBot('other', { role: 'executor', primary_position: 2 })] as never,
+    }),
+  )
+  assert.equal(popover(), null, 'unpinning chip closes open popover')
+})

@@ -336,6 +336,9 @@ export function UnreadChip() {
     }
     return map
   }, [pinnedItems])
+  useEffect(() => {
+    if (wmPopover && !wmTargets.has(wmPopover.botId)) setWmPopover(null)
+  }, [wmPopover, wmTargets])
   const dndHooks = useMemo(
     () =>
       narrow
