@@ -23,7 +23,7 @@ func (c *Clock) Annotate(run map[string]any, kind string, last *LastTurn, now ti
 	}
 	at := Derive(kind, status, since, last, line, isoAt(now))
 	ttl, hasTTL := TTLSecsFor(kind, apiTTL)
-	compacted := hasTTL && (status == nil || *status != "working") && (CompactedSince(at, last) || AutoCompactedWithoutLaterCall(last))
+	compacted := hasTTL && (status == nil || *status != "working") && CompactedWithoutLaterCall(at, last)
 	run["last_api_at"] = anyString(at)
 	if hasTTL {
 		run["cache_ttl_secs"] = ttl
