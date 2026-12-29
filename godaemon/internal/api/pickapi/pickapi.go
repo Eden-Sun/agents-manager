@@ -112,13 +112,13 @@ func readBody(w http.ResponseWriter, r *http.Request, dst any) error {
 }
 
 func init() {
-	get := func(pattern string, h handler) { deps.RouteGroup(pattern, group, deps.UserOnly, serve(h)) }
+	get := func(pattern string, h handler) { deps.RouteGroup(pattern, group, deps.UserAndBot, serve(h)) }
 	write := func(method, pattern string, h handler) {
-		deps.RouteWrite(method, pattern, group, deps.UserOnly, serve(h))
+		deps.RouteWrite(method, pattern, group, deps.UserAndBot, serve(h))
 	}
 	get("/api/executor-rules", list)
 	write(http.MethodPut, "/api/executor-rules", put)
-	write(http.MethodDelete, "/api/executor-rules", remove)
+	deps.RouteWrite(http.MethodDelete, "/api/executor-rules", group, deps.UserOnly, serve(remove))
 	get("/api/executor-rules/preview", preview)
 	get("/api/executor-rules/shadow", shadow)
 	write(http.MethodPut, "/api/executor-rules/shadow/{id}", mark)
