@@ -18,6 +18,7 @@ import (
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
 type fakeModel struct {
@@ -59,7 +60,8 @@ func newRig(t *testing.T) *rig {
 	stamp := now.Format(time.RFC3339)
 	model := &fakeModel{reply: sparing}
 	sonnet := "claude-sonnet-5"
-	d := &Deps{Config: store, API: model, Now: func() time.Time { return now },
+	core, _ := testdb.ShadowStore(t, "")
+	d := &Deps{Config: store, API: model, Store: core, Now: func() time.Time { return now },
 		Use: func(context.Context) UseState { return UseState{Enabled: true} },
 		Models: func(context.Context, string, string, *string) ([]string, error) {
 			return []string{"sonnet", "opus"}, nil

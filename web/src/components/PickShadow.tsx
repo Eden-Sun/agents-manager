@@ -57,7 +57,7 @@ export function PickShadow() {
           <p className="pick-choice">
             <span>{row.target.startsWith('for:') ? t('今天清單第一位：{name}', { name: candidateName(row.candidates, row.actual_bot_id) }) : t('實際：{name}', { name: candidateName(row.candidates, row.actual_bot_id) })}</span>
             <span>{t('規則：{name}', { name: candidateName(row.candidates, row.rule_bot_id) })}</span>
-            {row.idle_alternative_bot_id && <span data-testid="pick-idle-alt">{t('規則選的正在忙，閒置的是：{name}', { name: candidateName(row.candidates, row.idle_alternative_bot_id) })}</span>}
+            {row.idle_alternative_bot_id && <span data-testid="pick-idle-alt">{t('規則選的不閒置，閒置的是：{name}', { name: candidateName(row.candidates, row.idle_alternative_bot_id) })}</span>}
             {row.hard_rule_bot_id !== undefined && <span>{t('如果是難任務：{name}', { name: candidateName(row.candidates, row.hard_rule_bot_id) })}</span>}
           </p>
           <details>

@@ -865,7 +865,7 @@ export default {
   '已撞到用量上限': 'Usage limit hit',
   '已停用派工': 'Assignment disabled',
   '額度用盡': 'Quota exhausted',
-  '規則選的正在忙，閒置的是：{name}': 'The rule choice is busy; idle instead: {name}',
+  '規則選的不閒置，閒置的是：{name}': 'The rule choice is not idle; idle instead: {name}',
   '今天清單第一位：{name}': 'Top of the current list: {name}',
   '如果是難任務：{name}': 'If it were a hard task: {name}',
   '沒有人可派': 'Nobody available',

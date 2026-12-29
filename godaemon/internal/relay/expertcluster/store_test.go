@@ -637,3 +637,46 @@ func TestDispatchableSQLSuffixes(t *testing.T) {
 		t.Error("live_bots changed")
 	}
 }
+
+func TestMemberQueueCountsQueuedTurnsAndPendingRelaysOnce(t *testing.T) {
+	e := newEnv(t)
+	e.expert()
+	mgr := e.expertMember("mgr-queue", "manager", "idle")
+	a := e.expertMember("queue-a", "executor", "working")
+	b := e.expertMember("queue-b", "executor", "working")
+	queueOf := func(id string) int {
+		t.Helper()
+		m := memberByID(e.executors(), id)
+		if m == nil {
+			t.Fatalf("%s is not a project executor", id)
+		}
+		return m.Queue
+	}
+	var runA string
+	e.row("SELECT id FROM runs WHERE bot_id=?", []any{a}, &runA)
+	convA := db.NewULID()
+	e.exec("INSERT INTO conversations(id,bot_id,created_at) VALUES(?,?,?)", convA, a, db.Now())
+	e.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,created_at) VALUES(?,?,?,'web','queued','pending',?)", db.NewULID(), convA, runA, db.Now())
+	if got := queueOf(a); got != 1 {
+		t.Fatalf("a queued turn: queue %d, want 1", got)
+	}
+	e.insertRequest("rq-queue-1", mgr, b, "crid-queue-1", "")
+	if got := queueOf(b); got != 1 {
+		t.Fatalf("a pending relay with no turn: queue %d, want 1", got)
+	}
+	var runB string
+	e.row("SELECT id FROM runs WHERE bot_id=?", []any{b}, &runB)
+	convB := db.NewULID()
+	turnB := db.NewULID()
+	e.exec("INSERT INTO conversations(id,bot_id,created_at) VALUES(?,?,?)", convB, b, db.Now())
+	e.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at) VALUES(?,?,?,'external','queued','pending','relay-request:rq-queue-1',?)", turnB, convB, runB, db.Now())
+	if got := queueOf(b); got != 1 {
+		t.Fatalf("a relay whose turn already exists: queue %d, want 1 (no double count)", got)
+	}
+	e.exec("UPDATE relay_requests SET to_turn_id=? WHERE id=?", turnB, "rq-queue-1")
+	e.exec("UPDATE turns SET status='in_flight' WHERE id=?", turnB)
+	e.exec("UPDATE turns SET status='completed' WHERE id=?", turnB)
+	if got := queueOf(b); got != 0 {
+		t.Fatalf("a delivered and finished relay: queue %d, want 0", got)
+	}
+}

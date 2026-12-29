@@ -25,10 +25,12 @@ type Candidate struct {
 	State    string
 	Tie      int
 	Excluded string
+	Queue    *int
 }
 
 type Request struct {
 	ProjectID  string
+	FromBotID  string
 	Target     string
 	Actual     string
 	Candidates []Candidate
@@ -79,14 +81,16 @@ func (r *Recorder) Record(ctx context.Context, req Request) {
 			model = *c.Model
 		}
 		var reading Reading
+		var age *int64
 		if q, ok := r.Quotas.Get(c.Key); ok {
 			reading = ReadingFor(c.Kind, model, &q, r.Quotas.IsStale(c.Key), r.Quotas.NoFiveHour(c.Key), now)
+			age = readingAge(q.UpdatedAt, now)
 		}
 		inputs[i] = Input{ID: c.ID, Name: c.Name, Key: c.Key, Pool: PoolFor(c.Kind, model), Model: model,
-			State: c.State, Tie: c.Tie, Reading: reading, Excluded: c.Excluded}
+			State: c.State, Tie: c.Tie, Reading: reading, Excluded: c.Excluded, Queue: c.Queue, ReadAge: age}
 	}
 	ranked := Rank(inputs, rules, "")
-	row := Row{At: now.Format(time.RFC3339), ProjectID: req.ProjectID, Target: req.Target, Actual: req.Actual, Candidates: ranked}
+	row := Row{At: now.Format(time.RFC3339), ProjectID: req.ProjectID, FromBot: req.FromBotID, Target: req.Target, Actual: req.Actual, Candidates: ranked}
 	if best, ok := Choice(ranked); ok {
 		row.Choice = best.ID
 	}
@@ -99,4 +103,13 @@ func (r *Recorder) Record(ctx context.Context, req Request) {
 	if err := r.Log.Append(row); err != nil {
 		slog.Warn("executor pick shadow row was not stored", "error", err)
 	}
+}
+
+func readingAge(updated string, now time.Time) *int64 {
+	t, ok := qm.ParseUTC(updated)
+	if !ok {
+		return nil
+	}
+	secs := max(int64(now.Sub(t)/time.Second), 0)
+	return &secs
 }

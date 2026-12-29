@@ -21,6 +21,7 @@ type Row struct {
 	ID         int64   `json:"id"`
 	At         string  `json:"at"`
 	ProjectID  string  `json:"project_id"`
+	FromBot    string  `json:"from_bot_id,omitempty"`
 	Target     string  `json:"target"`
 	Actual     string  `json:"actual_bot_id,omitempty"`
 	Choice     string  `json:"rule_bot_id,omitempty"`

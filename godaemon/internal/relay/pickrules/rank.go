@@ -50,6 +50,8 @@ type Input struct {
 	Tie      int
 	Reading  Reading
 	Excluded string
+	Queue    *int
+	ReadAge  *int64
 }
 
 type Eval struct {
@@ -65,6 +67,8 @@ type Eval struct {
 	Score     *float64 `json:"score,omitempty"`
 	NearReset bool     `json:"near_reset,omitempty"`
 	Drop      string   `json:"drop,omitempty"`
+	Queue     *int     `json:"queue,omitempty"`
+	ReadAge   *int64   `json:"reading_age_secs,omitempty"`
 
 	preferred bool
 	tie       int
@@ -177,7 +181,7 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string) []Eval {
 	for i, in := range inputs {
 		f := ruleFor(rules, in.Key, in.Pool, in.Model)
 		fields[i] = f
-		e := Eval{ID: in.ID, Name: in.Name, Key: in.Key, Pool: in.Pool, Model: in.Model, State: in.State, Drop: in.Excluded, tie: in.Tie}
+		e := Eval{ID: in.ID, Name: in.Name, Key: in.Key, Pool: in.Pool, Model: in.Model, State: in.State, Drop: in.Excluded, Queue: in.Queue, ReadAge: in.ReadAge, tie: in.Tie}
 		r := in.Reading
 		if r.Known {
 			left := r.LeftPct
@@ -278,7 +282,7 @@ func compareEval(a, b Eval) int {
 
 func IdleAlternative(ranked []Eval) (Eval, bool) {
 	best, ok := Choice(ranked)
-	if !ok || best.State != StateBusy {
+	if !ok || (best.State != StateBusy && best.State != StateStopped) {
 		return Eval{}, false
 	}
 	i := slices.IndexFunc(ranked, func(e Eval) bool { return e.Drop == "" && e.State == StateIdle })

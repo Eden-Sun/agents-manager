@@ -28,6 +28,7 @@ type Member struct {
 	Starting     bool
 	Idle         bool
 	Working      bool
+	Queue        int
 	Since        *string
 	QuotaBlocked bool
 	ContextPct   *float64

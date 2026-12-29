@@ -3357,7 +3357,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 3. 同類別先閒置、再未啟動、最後忙碌（派給忙碌的只會排隊，分數再高也不越過同類別的閒置者；類別仍優先於閒置）；狀態相同再依「剩餘百分比 ÷ 距重置小時（下限 0.5）」由大到小；算不出的排在後面。
 4. 同分時 `prefer_model` 優先，再依今天的順序（同 `pickBestCmp`）。
 
-規則選到忙碌的、而較低類別有閒置者時，影子記錄同時寫 `rule_bot_id`（照上面的順序）與 `idle_alternative_bot_id`，讓使用者用資料判斷這種情況。難任務的挑法不同時另記 `hard_rule_bot_id`。額度造成的剔除一律用自己的代碼（`five_hour_exhausted`、`limit_hit`，或只有額度這一項不合格時的 `quota_blocked`），不併在 `not_eligible`。
+規則選到忙碌或未啟動的、而較低類別有閒置者時，影子記錄同時寫 `rule_bot_id`（照上面的順序）與 `idle_alternative_bot_id`，讓使用者用資料判斷這種情況。難任務的挑法不同時另記 `hard_rule_bot_id`。額度造成的剔除一律用自己的代碼（`five_hour_exhausted`、`limit_hit`，或只有額度這一項不合格時的 `quota_blocked`），不併在 `not_eligible`。
 
 影子記錄在派工回覆之外的 goroutine 進行（上限 5 秒），不拖慢派工。`bot:auto` 列的 `actual` 是真的派到的成員；`peers?for=` 列只知道今天清單第一位，畫面照實這樣寫。
 
@@ -3366,6 +3366,10 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 v1 不判斷任務難度（resolve 拿不到任務文字），所以 `small_tasks_only` 在影子記錄裡不剔除任何人。
 
 記錄點：`bot:auto:<tier>` 解析成功時，以及 bot 呼叫 `GET /api/projects/{id}/peers?for=<track>` 挑人時（使用者自己查看不記）。只有存在至少一條規則時才記。資料檔是 data dir 的 `executor-picks.jsonl`（0600，保留最新 500 筆）；每筆含時間、目標、實際 bot、規則選擇，以及每個候選的類別、剩餘百分比、距重置小時、分數、狀態與剔除原因。寫入失敗只記 log，不影響派工。
+
+`bot:auto` 列另記 `from_bot_id`（送件者），每個候選另記 `queue`（與 `Member.Queue` 同義，排隊與執行中的回合數加上待辦中轉）與 `reading_age_secs`（額度讀數距 `UpdatedAt` 的秒數，算不出時不寫）；`peers?for=` 列也寫 `from_bot_id` 與讀數年齡，但沒有 `queue`。舊列沒有這些欄位，照常讀。
+
+派工結果不寫進檔案。`GET /api/executor-rules/shadow` 讀取時，對有 `from_bot_id` 的 `bot:auto` 列配對：送件者相同、`cluster` 相同（target 去掉 `bot:`，例如 `auto:cheap`）、`created_at` 落在列時間起 120 秒內的最早一筆中轉請求，每筆請求只配給一列，由舊到新依序配。配到的列帶 `request_id`、`final_bot_id`（請求的 `to_bot_id`，可能與實際派到的 `actual_bot_id` 不同）、`request_state`，以及配到的回合的 `turn_status` 與 `turn_delivery`。`start_delay_secs` 只在 `turn_delivery` 為 `ok` 且有 `delivered_at` 時給，是請求建立到 `delivered_at` 的秒數；`turn_delivery` 為 `unknown` 時不給延遲，但照實顯示，讓使用者看見派工結果不確定。沒配到或舊列時這些欄位都不出現。這個查詢只讀，不改任何資料表。
 
 ### 6.5.1 採用使用者的 Herdr `default` session
 
@@ -6838,7 +6842,7 @@ claude／codex／grok 的憑證都要是檔案（`~/.claude*/.credentials.json`�
 
 具名群集請求建立時固定專案與 kind／model／effort／identity；等待重選只在該固定群組的現有合格成員中進行，原目標變更或刪除不改變群組。升級前缺少固定識別的待處理舊請求以明確錯誤停止，請派工者重送。
 
-管理者或代班副管理者對同專案啟用中的頂層成員派工時，停止的成員由 daemon 使用一般 bot start 啟動並等待就緒，再走既有持久佇列；失敗或逾時在 prompt API 同步回傳明確錯誤，錯誤碼見 API.md。群集與自動選人優先在跑且閒置的成員，沒有才選可啟動的停止成員；專家派工權限不包含啟動。
+管理者或代班副管理者對同專案啟用中的頂層成員派工時，停止的成員由 daemon 使用一般 bot start 啟動並等待就緒，再走既有持久佇列；失敗或逾時在 prompt API 同步回傳明確錯誤，錯誤碼見 API.md。群集與自動選人優先在跑且閒置的成員，沒有才選可啟動的停止成員；都忙碌時選排隊較短的（queue＝該 bot 排隊中或執行中的回合數，加上指向它、尚未有回合的待辦中轉請求；同數時依 ID），專家派工權限不包含啟動。
 
 群集派工（專家模式，使用者 2026-11-02 選定「合併列＋群集派工」；實作 `godaemon/internal/relay/expertcluster`）：同專案 role=executor、存活頂層成員（不論有沒有在跑）中 `(kind, model, effort, identity)` 相同的 ≥2 顆成一個群集，名稱規則與 API 見 API.md。管理者用 `herdr agent prompt bot:cluster:<名稱> --expect-result …` 派工，shim 先 `relay/resolve` 解析出一顆成員（閒置優先、cache 最熱優先；`manager_use=0` 不挑）並在 prompt 帶 `cluster`；沒有閒置成員時解析選一顆 `manager_use=1` 停著的成員，送 prompt 時由 daemon 以 `lifecycle::start_bot` 啟動並等待就緒（群集已有 starting 的成員就不再啟動，一次一顆）；全忙或等啟動時請求以 `relay_requests.cluster` 記著、留在 pending（不排進任何忙成員的佇列），`runners::relay_requests::reconcile` 每輪呼叫 `claim_target`，第一個閒下來的成員接手（`to_bot_id` 改成它）。權限同一般派工：只有 manager／代班副管理者能對群集派工。管理者的專屬段（`manager_role_section`）提到這個用法。
 副管理者（專家模式 B 方案，使用者核准）：管理者回合要短（A 方案）之外，專案可指定一位**副管理者**，管理者回合中太久時，排隊給管理者的請求改送他處理。**設定在專案層**（`[projects.deputy] bot_id, after_sec`，投影到 `projects.deputy_bot_id`／`deputy_after_sec`；不新增角色）：副管理者必須是同專案存活的頂層 advisor／specialist，唯一；`after_sec` 預設 180、下限 60。被刪、被設成 manager／executor／無角色、專案離開專家模式，一律在 config 變更時清掉（`ProjectCfg::clear_invalid_deputy`，由 `update_and_project` 在每次變更後、`delete_from_config` 在刪 bot 時呼叫）。Bot principal（含 fleet operator）刪 expert 專案唯一的 manager → 409 `last_manager`。**觸發**（`godaemon/internal/runners/relay/deputy.go`，掛在 relay request sweep 後）：只改派 `relay_requests` 裡 `state='pending'`、還沒有 turn、`to_bot_id`＝前台管理者、建立已超過 `after_sec` 的請求；條件是管理者 run 為 `working`、副管理者 run 為 `idle` 且 `manager_use` 開著；副管理者手上已有未結的改派請求就不再加（一次一則）。以 CAS 更新 `to_bot_id`＋`redirected_from`／`redirected_at`（`prompt_text` 不改，`client_request_id` 去重仍認得；送出時才在文字前加一段說明）。**不改派**：已送出／排進管理者佇列的、shim 直送 pane 的、結果通知、使用者網頁輸入、AGM 訊息。送達授權：改派來的請求原本送管理者時已過 NewRequest，Deliver 不重驗副管理者（跨專案送件者本來進不了副管理者）。**權限**：副管理者只有在名下有未結（pending／delivered）改派請求時才「代班」：可對成員派工（relay policy 的 manager-only 規則放行）、可 start／restart 同專案成員（管理者與自己除外）；不可增聘（hire 仍限 manager）、不可 stop／刪除／設角色。**回交**：管理者 run 變 `idle` 後，把 `redirected_from`＝它、已 answered／notified／failed 且 `digest_at` 為空的請求（最多 10 筆）整理成一則 daemon 通知排進它的佇列（誰問、原文前 80 字、回覆前 240 字或失敗原因），成功才寫 `digest_at`（不重送；佇列格被占或有草稿就下一輪再試；摘要不看專案現在有沒有副管理者）。啟動時管理者與副管理者各多一段專屬 prompt（`deputy_role_section`；沒設副管理者的專案完全不變）。
