@@ -68,7 +68,7 @@
   min-height: 40px;
 }
 
-.vc-bar.vc-phase-reconnecting {
+.vc-bar.vc-phase-held {
   border-top-color: var(--warn, #d97706);
 }
 
@@ -98,7 +98,7 @@
   font-weight: 700;
 }
 
-.vc-bar.vc-phase-reconnecting .vc-bar-dot {
+.vc-bar.vc-phase-held .vc-bar-dot {
   color: var(--warn, #d97706);
 }
 
@@ -479,7 +479,7 @@
 
 .vc-orb.vc-phase-switching,
 .vc-orb.vc-phase-thinking,
-.vc-orb.vc-phase-reconnecting,
+.vc-orb.vc-phase-held,
 .vc-orb.vc-orb-warn {
   border-color: var(--warn, #d97706);
   color: var(--warn, #d97706);

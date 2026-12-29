@@ -6,6 +6,28 @@ export const VOICE_CALL_FRAME_BYTES = VOICE_CALL_FRAME_SAMPLES * 2
 export const VOICE_CALL_MAX_BUFFERED_BYTES = VOICE_CALL_FRAME_BYTES * 10
 export const VOICE_CALL_START_BUFFER_SECS = 0.07
 export const VOICE_CALL_MAX_PLAYBACK_SECS = 0.2
+export const VOICE_CALL_RESUME_WAIT_MS = 1_500
+
+export function waitForRunningContext(
+  ctx: { readonly state: string; resume(): Promise<void> },
+  waitMs = VOICE_CALL_RESUME_WAIT_MS,
+): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => resolve(ctx.state === 'running'), waitMs)
+    Promise.resolve()
+      .then(() => ctx.resume())
+      .then(
+        () => {
+          clearTimeout(timer)
+          resolve(ctx.state === 'running')
+        },
+        () => {
+          clearTimeout(timer)
+          resolve(false)
+        },
+      )
+  })
+}
 
 export function int16ToS16leBuffer(samples: Int16Array): ArrayBuffer {
   const buf = new ArrayBuffer(samples.length * 2)
@@ -50,6 +72,7 @@ export class FrameChunker {
 export interface VoiceCallAudio {
   play: (frame: ArrayBuffer) => void
   connected?: () => void
+  ready?: () => Promise<boolean>
   stop: () => void
 }
 
@@ -231,7 +254,8 @@ export async function createBrowserCallAudio(
     source.connect(processor)
     processor.connect(sink)
     sink.connect(ctx.destination)
-    void ctx.resume().catch(() => undefined)
+    const audioCtx = ctx
+    void audioCtx.resume().catch(() => undefined)
 
     const stop = () => {
       if (closed) return
@@ -267,6 +291,7 @@ export async function createBrowserCallAudio(
       connected: () => {
         if (!closed && ctx) playConnectedSound(ctx)
       },
+      ready: () => waitForRunningContext(audioCtx),
       stop,
     }
   } catch (e) {

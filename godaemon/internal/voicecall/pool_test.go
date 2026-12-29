@@ -116,6 +116,7 @@ func fastPool(bots Bots, hosts map[string]string) (*Pool, *sync.Mutex) {
 	t.Talk = 10 * time.Millisecond
 	t.Start = time.Second
 	t.Rejoin = 200 * time.Millisecond
+	t.Hold = 200 * time.Millisecond
 	t.HangUp = 200 * time.Millisecond
 	t.Retry = 20 * time.Millisecond
 	t.RetryFor = time.Second
@@ -253,11 +254,11 @@ func TestPoolBotMovesHostDuringCallResumeAndHangUp(t *testing.T) {
 	hosts["bot-a"] = "host-b"
 	mu.Unlock()
 
-	c2, l2, no := p.Resume("bot-a", c.ID)
+	c.Detach(l)
+	c2, l2, no := p.Resume("bot-a", c.ID, false)
 	if no != nil || c2 != c || l2 == nil {
 		t.Fatalf("resume after host move failed: c=%v l=%v no=%+v", c2, l2, no)
 	}
-	c.Detach(l)
 	c.Detach(l2)
 
 	p.HangUp("bot-a")

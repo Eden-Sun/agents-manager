@@ -8,6 +8,7 @@ import { startResetCreditExpiryNotice, startResetCreditsNotice } from './store/r
 import { startResetCreditOfferNotice } from './store/resetCreditOffer'
 import { reloadLosesWork } from './store/reloadLosesWork'
 import { useStore } from './store/store'
+import { restoreHeldVoiceCall, startVoiceCallLifecycle, stopVoiceCallMedia, useVoiceCallStore } from './store/voiceCall'
 
 let stopRouteSync: (() => void) | undefined
 let stopShelf: (() => void) | undefined
@@ -16,6 +17,8 @@ let stopCredits: (() => void) | undefined
 let stopExpiry: (() => void) | undefined
 let stopOffer: (() => void) | undefined
 let onStorage: ((e: StorageEvent) => void) | undefined
+let stopVoiceCall: (() => void) | undefined
+let unsubVoiceCallReady: (() => void) | undefined
 
 function stopAppServices(): void {
   if (onStorage) {
@@ -28,6 +31,10 @@ function stopAppServices(): void {
   stopCredits?.()
   stopExpiry?.()
   stopOffer?.()
+  stopVoiceCall?.()
+  stopVoiceCallMedia()
+  unsubVoiceCallReady?.()
+  unsubVoiceCallReady = undefined
 }
 
 export function startAppServices(): void {
@@ -43,6 +50,19 @@ export function startAppServices(): void {
   stopCredits = startResetCreditsNotice()
   stopExpiry = startResetCreditExpiryNotice()
   stopOffer = startResetCreditOfferNotice()
+  stopVoiceCall = startVoiceCallLifecycle()
+  unsubVoiceCallReady?.()
+  unsubVoiceCallReady = useStore.subscribe((s) => {
+    if (!s.ready) return
+    unsubVoiceCallReady?.()
+    unsubVoiceCallReady = undefined
+    restoreHeldVoiceCall()
+  })
+  if (useStore.getState().ready) {
+    unsubVoiceCallReady()
+    unsubVoiceCallReady = undefined
+    restoreHeldVoiceCall()
+  }
 
   applyTheme(loadTheme())
   onStorage = (e: StorageEvent) => {
@@ -53,6 +73,9 @@ export function startAppServices(): void {
 
   if (MOCK_MODE || import.meta.env.DEV) {
     ;(window as unknown as { __amI18n: unknown }).__amI18n = { lang: getLang, missing: missingKeys }
+  }
+  if (MOCK_MODE) {
+    ;(window as unknown as { __amVoiceCall: unknown }).__amVoiceCall = useVoiceCallStore
   }
 }
 

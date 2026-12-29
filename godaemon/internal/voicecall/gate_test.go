@@ -42,7 +42,7 @@ func TestAMeetingsMicrophoneOnlyTakesSoundWhileListening(t *testing.T) {
 
 func TestAPhoneCannotTakeOverAMeetingsCall(t *testing.T) {
 	r := talkCall(t, "", 0, MeetingCall{})
-	if _, _, no := r.s.Resume("b1", r.c.ID); no == nil || no.Reason != RefuseBusy {
+	if _, _, no := r.s.Resume("b1", r.c.ID, false); no == nil || no.Reason != RefuseBusy {
 		t.Error(no)
 	}
 	select {

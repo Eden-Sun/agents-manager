@@ -1,6 +1,7 @@
 import { MOCK_MODE, rawTransport } from './index'
 import { nextMockCallId, startMockCallTalk } from './mockCallTalk'
 import { VOICE_CALL_FRAME_BYTES, VOICE_CALL_MAX_BUFFERED_BYTES } from '../lib/voiceCallAudio'
+import { ApiError } from './types'
 
 export type VoiceCallServerState = 'connecting' | 'listening' | 'thinking' | 'speaking' | 'unknown'
 
@@ -28,7 +29,7 @@ export interface VoiceCallCallbacks {
   onNotice: (msg: VoiceCallNoticeMsg) => void
   onEnded: (msg: VoiceCallEndedMsg) => void
   onStillRecording?: () => void
-  onReconnecting: (untilMs: number) => void
+  onDetached: () => void
   onAudio: (frame: ArrayBuffer) => void
 }
 
@@ -36,22 +37,39 @@ export interface VoiceCallConnection {
   sendAudio: (frame: ArrayBuffer) => void
   setMuted: (on: boolean) => void
   hangup: () => void
+  hold: () => void
   close: () => void
+  isOpen?: () => boolean
+}
+
+export interface VoiceCallResume {
+  callId: string
+  confirm: boolean
+  muted: boolean
 }
 
 export interface VoiceCallTransportDeps {
   mintTicket: (botId: string) => Promise<string>
   createSocket: (url: string) => WebSocket
   now: () => number
-  reconnectWindowMs: number
-  reconnectDelaysMs: readonly number[]
+  foreground?: () => boolean
+  heartbeatMs?: number
+  heartbeat?: boolean
 }
 
-export const VOICE_CALL_RECONNECT_WINDOW_MS = 10_000
+export interface VoiceCallHoldStatus {
+  held: boolean
+  heldSeconds: number
+  remainingSeconds: number
+  confirmationRequired: boolean
+  muted?: boolean
+}
+
 export const VOICE_CALL_TICKET_TIMEOUT_MS = 5_000
+export const VOICE_CALL_HEARTBEAT_MS = 5_000
+export const VOICE_CALL_HEARTBEAT = true
 const HANGUP_LINGER_MS = 15_000
 const MAX_FRAMES_PER_SEC = 55
-const RECONNECT_DELAYS_MS = [400, 1200, 2400, 3000] as const
 
 export function voiceCallUrl(botId: string, ticket: string): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
@@ -64,6 +82,40 @@ export async function mintVoiceCallTicket(botId: string): Promise<string> {
   return body.ticket
 }
 
+export async function fetchVoiceCallHold(botId: string, callId: string): Promise<VoiceCallHoldStatus | 'gone'> {
+  try {
+    const body = (await rawTransport.request('GET', voiceCallPath(botId, callId))) as Record<string, unknown> | null
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0)
+    const status: VoiceCallHoldStatus = {
+      held: body?.held === true,
+      heldSeconds: num(body?.held_seconds),
+      remainingSeconds: num(body?.remaining_seconds),
+      confirmationRequired: body?.confirmation_required === true,
+    }
+    if (typeof body?.muted === 'boolean') status.muted = body.muted
+    return status
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return 'gone'
+    throw e
+  }
+}
+
+export async function hangupVoiceCallById(botId: string, callId: string): Promise<'ok' | 'gone'> {
+  try {
+    await rawTransport.request('POST', `${voiceCallPath(botId, callId)}/hangup`)
+    return 'ok'
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return 'gone'
+    throw e
+  }
+}
+
+function voiceCallPath(botId: string, callId: string): string {
+  return `/bots/${encodeURIComponent(botId)}/voice/call/${encodeURIComponent(callId)}`
+}
+
+const defaultForeground = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+
 const DEFAULT_DEPS: VoiceCallTransportDeps = {
   mintTicket: mintVoiceCallTicket,
   createSocket: (url) => {
@@ -72,8 +124,8 @@ const DEFAULT_DEPS: VoiceCallTransportDeps = {
     return ws
   },
   now: () => Date.now(),
-  reconnectWindowMs: VOICE_CALL_RECONNECT_WINDOW_MS,
-  reconnectDelaysMs: RECONNECT_DELAYS_MS,
+  foreground: defaultForeground,
+  heartbeatMs: VOICE_CALL_HEARTBEAT_MS,
 }
 
 const VALID_STATES = new Set<VoiceCallServerState>(['connecting', 'listening', 'thinking', 'speaking', 'unknown'])
@@ -117,11 +169,11 @@ function parseServerMessage(raw: string):
   return null
 }
 
-function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks): VoiceCallConnection {
+function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks, resume?: VoiceCallResume): VoiceCallConnection {
   let closed = false
-  let muted = false
+  let muted = resume?.muted ?? false
   let state: VoiceCallServerState = 'connecting'
-  const callId = nextMockCallId(botId)
+  const callId = resume?.callId ?? nextMockCallId(botId)
   let stopTalk = () => {}
   const t1 = setTimeout(() => {
     if (closed) return
@@ -137,6 +189,9 @@ function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks): VoiceCallC
   }, 450)
   return {
     sendAudio() {},
+    isOpen() {
+      return !closed
+    },
     setMuted(on) {
       if (closed) return
       muted = on
@@ -149,6 +204,13 @@ function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks): VoiceCallC
       clearTimeout(t2)
       stopTalk()
       cb.onEnded({ reason: 'hangup' })
+    },
+    hold() {
+      if (closed) return
+      closed = true
+      clearTimeout(t1)
+      clearTimeout(t2)
+      stopTalk()
     },
     close() {
       if (closed) return
@@ -165,38 +227,44 @@ export function connectVoiceCall(
   cb: VoiceCallCallbacks,
   deps: VoiceCallTransportDeps = DEFAULT_DEPS,
   ready?: Promise<number>,
+  resume?: VoiceCallResume,
 ): VoiceCallConnection {
-  if (MOCK_MODE && deps === DEFAULT_DEPS) return connectMockVoiceCall(botId, cb)
+  if (MOCK_MODE && deps === DEFAULT_DEPS) return connectMockVoiceCall(botId, cb, resume)
 
   const pressedAt = deps.now()
-  let started = false
+  const foreground = deps.foreground ?? defaultForeground
+  const heartbeatMs = deps.heartbeatMs ?? VOICE_CALL_HEARTBEAT_MS
+  let started = resume !== undefined
 
   let socket: WebSocket | null = null
-  let callId: string | null = null
+  let callId: string | null = resume?.callId ?? null
   let closed = false
   let endedSent = false
   let hangupSent = false
-  let reconnecting = false
-  let reconnectDeadline = 0
-  let reconnectAttempt = 0
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  let deadlineTimer: ReturnType<typeof setTimeout> | null = null
-  let muted = false
+  let heartbeat: ReturnType<typeof setInterval> | null = null
+  const capFields = (deps.heartbeat ?? VOICE_CALL_HEARTBEAT) ? { heartbeat: true } : {}
+  let muted = resume?.muted ?? false
   let muteSyncPending = false
   const sentTimestamps: number[] = []
 
-  const clearTimers = () => {
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer)
-      reconnectTimer = null
-    }
-    if (deadlineTimer) {
-      clearTimeout(deadlineTimer)
-      deadlineTimer = null
-    }
+  const stopHeartbeat = () => {
+    if (heartbeat) clearInterval(heartbeat)
+    heartbeat = null
+  }
+
+  const startHeartbeat = (ws: WebSocket) => {
+    stopHeartbeat()
+    heartbeat = setInterval(() => {
+      if (socket !== ws || ws.readyState !== WebSocket.OPEN || !foreground()) return
+      try {
+        ws.send(JSON.stringify({ type: 'heartbeat' }))
+      } catch {
+      }
+    }, heartbeatMs)
   }
 
   const closeSocket = () => {
+    stopHeartbeat()
     const ws = socket
     socket = null
     if (!ws) return
@@ -235,42 +303,15 @@ export function connectVoiceCall(
     if (endedSent) return
     endedSent = true
     closed = true
-    reconnecting = false
-    clearTimers()
     closeSocket()
     cb.onEnded(msg)
   }
 
-  const scheduleReconnect = () => {
-    if (closed || endedSent || hangupSent) return
-    if (!callId) {
-      finish({ reason: 'phone_lost' })
-      return
-    }
-    const now = deps.now()
-    if (!reconnecting) {
-      reconnecting = true
-      reconnectAttempt = 0
-      reconnectDeadline = now + deps.reconnectWindowMs
-      cb.onReconnecting(reconnectDeadline)
-      deadlineTimer = setTimeout(() => {
-        if (!closed && reconnecting) finish({ reason: 'phone_lost' })
-      }, deps.reconnectWindowMs)
-    }
-    const remaining = reconnectDeadline - now
-    if (remaining <= 0) {
-      finish({ reason: 'phone_lost' })
-      return
-    }
-    const delay = Math.min(
-      deps.reconnectDelaysMs[Math.min(reconnectAttempt, deps.reconnectDelaysMs.length - 1)] ?? 1000,
-      remaining,
-    )
-    reconnectAttempt += 1
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null
-      if (!closed) void openAttempt(true)
-    }, delay)
+  const detach = () => {
+    if (closed || endedSent) return
+    closed = true
+    closeSocket()
+    cb.onDetached()
   }
 
   const openAttempt = async (isResume: boolean) => {
@@ -282,7 +323,7 @@ export function connectVoiceCall(
         new Promise<string>((_, reject) => setTimeout(() => reject(new Error('ticket_timeout')), VOICE_CALL_TICKET_TIMEOUT_MS)),
       ])
     } catch {
-      if (isResume && callId) scheduleReconnect()
+      if (isResume && callId) detach()
       else finish({ reason: 'ticket_failed' })
       return
     }
@@ -294,7 +335,7 @@ export function connectVoiceCall(
       ws = deps.createSocket(voiceCallUrl(botId, ticket))
       ws.binaryType = 'arraybuffer'
     } catch {
-      if (isResume && callId) scheduleReconnect()
+      if (isResume && callId) detach()
       else finish({ reason: 'phone_lost' })
       return
     }
@@ -309,15 +350,18 @@ export function connectVoiceCall(
         return
       }
       if (isResume && callId) {
-        ws.send(JSON.stringify({ type: 'resume', call_id: callId }))
+        ws.send(JSON.stringify({ type: 'resume', call_id: callId, ...(resume?.confirm ? { confirm: true } : {}), ...capFields }))
         muteSyncPending = true
         ws.send(JSON.stringify({ type: 'mute', on: muted }))
+        ws.send(JSON.stringify({ type: 'heartbeat' }))
+        startHeartbeat(ws)
       } else {
         const socketMs = deps.now() - pressedAt
         const begin = (mic?: number) => {
           if (closed || socket !== ws || ws.readyState !== WebSocket.OPEN) return
           started = true
-          ws.send(JSON.stringify(mic === undefined ? { type: 'start' } : { type: 'start', mic, ticket: ticketMs, socket: socketMs }))
+          ws.send(JSON.stringify({ type: 'start', ...(mic === undefined ? {} : { mic, ticket: ticketMs, socket: socketMs }), ...capFields }))
+          startHeartbeat(ws)
           if (muted) {
             muteSyncPending = true
             ws.send(JSON.stringify({ type: 'mute', on: true }))
@@ -335,10 +379,6 @@ export function connectVoiceCall(
         if (!parsed) return
         if (parsed.type === 'state') {
           if (parsed.data.call_id) callId = parsed.data.call_id
-          if (reconnecting) {
-            reconnecting = false
-            clearTimers()
-          }
           if (muteSyncPending) {
             if (parsed.data.muted === muted) {
               muteSyncPending = false
@@ -374,6 +414,7 @@ export function connectVoiceCall(
     ws.onclose = () => {
       if (socket !== ws) return
       socket = null
+      stopHeartbeat()
       if (closed || endedSent) return
       if (hangupSent) {
         finish({ reason: 'hangup' })
@@ -388,15 +429,19 @@ export function connectVoiceCall(
         )
         return
       }
-      scheduleReconnect()
+      if (!callId) {
+        finish({ reason: 'phone_lost' })
+        return
+      }
+      detach()
     }
   }
 
-  void openAttempt(false)
+  void openAttempt(resume !== undefined)
 
   return {
     sendAudio(frame) {
-      if (closed || endedSent || reconnecting || muted) return
+      if (closed || endedSent || muted) return
       if (frame.byteLength !== VOICE_CALL_FRAME_BYTES) return
       if (!socket || socket.readyState !== WebSocket.OPEN) return
       if (socket.bufferedAmount > VOICE_CALL_MAX_BUFFERED_BYTES) return
@@ -412,7 +457,7 @@ export function connectVoiceCall(
     setMuted(on) {
       muted = on
       muteSyncPending = true
-      if (closed || endedSent || reconnecting) return
+      if (closed || endedSent) return
       if (socket && socket.readyState === WebSocket.OPEN) {
         try {
           socket.send(JSON.stringify({ type: 'mute', on }))
@@ -420,26 +465,38 @@ export function connectVoiceCall(
         }
       }
     },
+    isOpen() {
+      return !closed && !endedSent && socket !== null && socket.readyState === WebSocket.OPEN
+    },
     hangup() {
       if (closed || endedSent) return
       hangupSent = true
-      reconnecting = false
-      clearTimers()
+      stopHeartbeat()
       if (socket && socket.readyState === WebSocket.OPEN) {
         try {
           socket.send(JSON.stringify({ type: 'hangup' }))
-          lingerForEnd(socket)
+          const ws = socket
           socket = null
+          lingerForEnd(ws)
         } catch {
         }
       }
       finish({ reason: 'hangup' })
     },
+    hold() {
+      if (closed || endedSent) return
+      closed = true
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        try {
+          socket.send(JSON.stringify({ type: 'hold' }))
+        } catch {
+        }
+      }
+      closeSocket()
+    },
     close() {
       closed = true
       endedSent = true
-      reconnecting = false
-      clearTimers()
       closeSocket()
     },
   }

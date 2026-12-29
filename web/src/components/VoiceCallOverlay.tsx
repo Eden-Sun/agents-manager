@@ -20,6 +20,7 @@ import { callSpeaker, formatCallClock, phoneNotReadyCopy, voiceCallCanRedial, vo
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { useCallTalkLive } from '../store/callTalkLive'
 import { CallTalkLines } from './CallTalkLines'
+import { VoiceCallHeldPrompt } from './VoiceCallHeldPrompt'
 import { useCallOutboxImages } from './useCallOutboxImages'
 import './voiceCall.css'
 
@@ -58,8 +59,9 @@ const MINIMIZE_ICON = (
 function phaseGlyph(phase: VoiceCallPhase): string {
   switch (phase) {
     case 'connecting':
-    case 'reconnecting':
       return '◌'
+    case 'held':
+      return '‖'
     case 'listening':
       return '●'
     case 'thinking':
@@ -96,7 +98,8 @@ export function VoiceCallOverlay() {
   const stillRecording = useVoiceCallStore((s) => s.stillRecording)
   const macInput = useVoiceCallStore((s) => s.macInput)
   const startedAt = useVoiceCallStore((s) => s.startedAt)
-  const reconnectUntil = useVoiceCallStore((s) => s.reconnectUntil)
+  const holdUntil = useVoiceCallStore((s) => s.holdUntil)
+  const attachedElsewhere = useVoiceCallStore((s) => s.attachedElsewhere)
   const sheetOpen = useVoiceCallStore((s) => s.sheetOpen)
   const notReadyBotId = useVoiceCallStore((s) => s.notReadyBotId)
   const notReadyBot = useStore((s) => (notReadyBotId ? s.bots.find((b) => b.id === notReadyBotId) ?? null : null))
@@ -177,10 +180,9 @@ export function VoiceCallOverlay() {
   if (phase === 'idle' && !notReadyOpen) return null
 
   const elapsed = startedAt ? formatCallClock(Math.max(0, now - startedAt)) : '00:00'
-  const reconnectLeft = reconnectUntil ? Math.max(0, Math.ceil((reconnectUntil - now) / 1000)) : 10
   const stateLabel =
-    phase === 'reconnecting'
-      ? t('重新連線中（剩 {secs} 秒）', { secs: reconnectLeft })
+    phase === 'held' && !attachedElsewhere
+      ? t('通話保留中 · {clock}', { clock: formatCallClock(Math.max(0, (holdUntil ?? now) - now)) })
       : voiceCallStateLabel(phase, t)
 
   const jumpToBot = () => {
@@ -346,9 +348,7 @@ export function VoiceCallOverlay() {
               {toolsBlocked && live ? (
                 <p className="vc-subtext vc-tools-note" role="status">{t('可以正常對話，但需要操作工具的要求目前會被拒絕。')}</p>
               ) : null}
-              {phase === 'reconnecting' ? (
-                <p className="vc-subtext">{t('重連期間麥克風暫停送出音訊，10 秒內會自動恢復。')}</p>
-              ) : null}
+              <VoiceCallHeldPrompt />
               {live && working ? (
                 <p className="vc-subtext vc-late-note">{t('Claude 正在做事，這段時間說的話會晚一點才出現。')}</p>
               ) : said.length > 0 ? (
