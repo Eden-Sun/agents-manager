@@ -425,11 +425,29 @@
 }
 
 .mtg-bar .vc-bar-name {
+  flex: 0 0 auto;
   min-width: 0;
 }
 
 .mtg-bar .vc-bar-state {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.mtg-state-part {
+  flex: none;
+  white-space: nowrap;
+}
+
+.mtg-state-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mtg-bar-icon-btn.leave {
@@ -502,6 +520,14 @@
 
   .mtg-bar .vc-bar-main {
     gap: 2px 4px;
+  }
+
+  .mtg-bar .vc-bar-name {
+    flex: 1 1 calc(100% - 80px);
+  }
+
+  .mtg-bar .vc-bar-state {
+    flex: 1 1 100%;
   }
 
   .mtg-sheet {

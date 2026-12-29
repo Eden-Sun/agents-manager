@@ -7,7 +7,7 @@ import { withProjectInitial } from '../lib/projectLabel'
 import { useStore } from '../store/store'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { formatCallClock } from '../components/voiceCallCopy'
-import { formatAloneCountdown, meetingStateLabel } from './copy'
+import { formatAloneCountdown, meetingStateParts } from './copy'
 import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_CALLED_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { MeetingActiveView } from './MeetingActiveView'
 import { MeetingEndedCard } from './MeetingEndedCard'
@@ -109,6 +109,10 @@ export function MeetingOverlay() {
   const joinedAtMs = live && meeting?.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const assistantName = meetingAssistantName(meeting)
+  const barStateParts =
+    !waitingForVoice && !(alone && aloneClock) && !(meeting?.state === 'in_meeting' && meeting.reconnecting === true) && meeting
+      ? meetingStateParts(meeting.state, meeting.participants, t, meeting.title)
+      : null
 
   if (!live && !sheetOpen) return null
 
@@ -145,7 +149,15 @@ export function MeetingOverlay() {
                     : t('等你加入 · {clock}', { clock: aloneClock })
                   : meeting.state === 'in_meeting' && meeting.reconnecting === true
                     ? t('重新接上聲音…')
-                    : meetingStateLabel(meeting.state, meeting.participants, t)}
+                    : barStateParts?.title
+                      ? (
+                        <>
+                          <span className="mtg-state-part">{barStateParts.prefix}</span>
+                          <span className="mtg-state-title">{barStateParts.title}</span>
+                          {barStateParts.suffix ? <span className="mtg-state-part">{barStateParts.suffix}</span> : null}
+                        </>
+                      )
+                      : barStateParts?.prefix ?? ''}
             </span>
             {!alone && elapsed ? <span className="vc-bar-clock">{elapsed}</span> : null}
           </button>

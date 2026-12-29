@@ -183,7 +183,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
               />
             ) : (
               <>
-                <p>{inMeeting ? t('會議字幕會顯示在這裡') : meetingStateLabel(meeting.state, meeting.participants, t)}</p>
+                <p>{inMeeting ? t('會議字幕會顯示在這裡') : meetingStateLabel(meeting.state, meeting.participants, t, meeting.title)}</p>
                 <p className="mtg-captions-hint">{t('進入會議時聽取與發言預設關閉，需要時請點按下方按鈕開啟。')}</p>
               </>
             )}
@@ -234,7 +234,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
         <div className="mtg-status-line" role="status" aria-live="polite" data-k="meeting-status-line">
           <div className="mtg-status-info">
             <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
-            <span className="mtg-status-main">{waitingForVoice ? t('準備中') : reconnecting ? t('重新接上聲音…') : meetingStateLabel(meeting.state, meeting.participants, t)}</span>
+            <span className="mtg-status-main">{waitingForVoice ? t('準備中') : reconnecting ? t('重新接上聲音…') : meetingStateLabel(meeting.state, meeting.participants, t, meeting.title)}</span>
           </div>
           {elapsed ? (
             <span className="mtg-status-time" data-k="meeting-elapsed">

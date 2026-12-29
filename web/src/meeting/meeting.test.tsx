@@ -597,7 +597,7 @@ test('after joining, both steps finish on their own and the gates stay locked wi
   assert.deepEqual(done(), [undefined, undefined])
   assert.equal(reason(), null)
   assert.deepEqual(gates.map((k) => gate(k).disabled), [false, false, false, false])
-  assert.equal(document.querySelector('.mtg-status-main')?.textContent, '會議中 · 2 人')
+  assert.equal(document.querySelector('.mtg-status-main')?.textContent, '已加入會議 · 2 人')
 })
 
 test('a voice failure before ready claims no transcript and retry opens the join sheet', async () => {
@@ -882,10 +882,35 @@ test('reconnecting audio shows status in sheet and bar, keeps gates usable, and 
     useMeetingStore.setState({ sheetOpen: true })
   })
   await settle()
-  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '會議中 · 2 人')
-  assert.equal(document.querySelector('[data-k="meeting-bar-state"]')?.textContent, '會議中 · 2 人')
+  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '已加入會議 · 2 人')
+  assert.equal(document.querySelector('[data-k="meeting-bar-state"]')?.textContent, '已加入會議 · 2 人')
   assert.equal(document.querySelector('.mtg-bar .vc-bar-name')?.textContent, 'O.Lead')
   assert.equal(document.querySelector('[data-k="meeting-bar-speak"]')?.getAttribute('aria-label'), '發言：叫到「弱雞」才發言')
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { ...base, title: '週會' } })
+  })
+  await settle()
+  assert.equal(document.querySelector('[data-k="meeting-bar-state"]')?.textContent, '已加入「週會」 · 2 人')
+  assert.equal(document.querySelector('[data-k="meeting-bar-state"] .mtg-state-title')?.textContent, '週會')
+  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '已加入「週會」 · 2 人')
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { ...base, state: 'joining', ready: false, participants: null, title: '週會' } })
+  })
+  await settle()
+  assert.equal(document.querySelector('[data-k="meeting-bar-state"]')?.textContent, '正在加入「週會」…')
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: { ...base, state: 'leaving', ready: false, participants: null, title: '週會' } })
+  })
+  await settle()
+  assert.equal(document.querySelector('[data-k="meeting-bar-state"]')?.textContent, '正在離開會議…')
+
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: base })
+  })
+  await settle()
 
   await act(async () => {
     handleMeetingFrame({ type: 'meeting', data: { ...base, reconnecting: true } })
@@ -917,7 +942,7 @@ test('reconnecting audio shows status in sheet and bar, keeps gates usable, and 
   })
   await settle()
   assert.ok(document.querySelector('[data-k="meeting-alone-banner"]')?.textContent?.includes('只剩'))
-  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '會議中 · 1 人')
+  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '已加入會議 · 1 人')
   assert.ok(document.querySelector('[data-k="meeting-bar-state"]')?.textContent?.includes('只剩 弱雞 ·'))
 })
 

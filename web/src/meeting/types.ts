@@ -30,6 +30,7 @@ export interface Meeting {
   speak: MeetingSpeakMode
   gate?: number
   name?: string
+  title?: string
   met?: boolean
   reconnecting?: boolean
   joined_at: string | null
@@ -75,6 +76,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const speak = normalizeSpeakMode(raw.speak)
   const gate = typeof raw.gate === 'number' ? raw.gate : 0
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : undefined
+  const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : undefined
   const met = typeof raw.met === 'boolean' ? raw.met : undefined
   const reconnecting = raw.reconnecting === true
   const joinedAt = typeof raw.joined_at === 'string' && raw.joined_at ? raw.joined_at : null
@@ -104,6 +106,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     speak,
     ...(gate ? { gate } : {}),
     ...(name !== undefined ? { name } : {}),
+    ...(title !== undefined ? { title } : {}),
     ...(met !== undefined ? { met } : {}),
     ...(reconnecting ? { reconnecting: true } : {}),
     joined_at: joinedAt,
