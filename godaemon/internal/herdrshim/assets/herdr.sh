@@ -993,9 +993,10 @@ am_agent_start() {
             if [ "$_after_dd" = 0 ] && [ "$_a" = "--" ]; then
                 _after_dd=1
                 set -- "$@" "$_a"
-            elif [ "$_after_dd" = 0 ] && [ "$_a" = "--kind" ] && [ $# -gt 0 ] && [ "$1" = "muse-claude" ]; then
+            elif [ "$_after_dd" = 0 ] && [ "$_a" = "--kind" ] && [ "$_i" -lt $((_nargs - 1)) ] && [ "$1" = "muse-claude" ]; then
                 shift
                 set -- "$@" --kind claude
+                _i=$((_i + 1))
             elif [ "$_after_dd" = 0 ] && [ "$_a" = "--kind=muse-claude" ]; then
                 set -- "$@" --kind=claude
             else
