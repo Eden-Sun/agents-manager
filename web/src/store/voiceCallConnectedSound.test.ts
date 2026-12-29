@@ -20,7 +20,8 @@ for (const [name, states, want] of [
     let rang = 0
     setVoiceCallDepsForTest({
       support: () => 'ok',
-      foreground: () => false,
+      foreground: () => true,
+      holdStatus: async () => 'gone',
       startAudio: async () => ({ play() {}, stop() {}, connected() { rang++ } }),
       connect: (_id, cb, _deps, ready) => {
         void ready?.then(() => {

@@ -607,7 +607,7 @@ test('onInterrupt 在接通後發生：不掛斷，保留通話並停止麥克�
       }
     },
     holdStatus: async () => ({ held: true, heldSeconds: 0, remainingSeconds: 600, confirmationRequired: false }),
-    hangupById: async () => undefined,
+    hangupById: async () => 'ok',
     foreground: () => false,
     now: () => Date.now(),
   })
@@ -906,7 +906,7 @@ test('user hang-up closes call sheet and bar at once without a toast (open and m
     support: () => 'ok',
     foreground: () => true,
     holdStatus: async () => 'gone',
-    hangupById: async () => undefined,
+    hangupById: async () => 'ok',
     startAudio: async () => ({ play() {}, stop() {} }),
     connect: (_id, cb) => {
       onEndedCb = cb.onEnded
@@ -1049,6 +1049,7 @@ test('保留中：狀態列顯示倒數，超過 60 秒問繼續或結束，繼�
     holdStatus: async () => ({ held: true, heldSeconds: 120, remainingSeconds: 9 * 60 + 42, confirmationRequired: true }),
     hangupById: async () => {
       hangupsById += 1
+      return 'ok'
     },
     foreground: () => true,
     now: () => Date.now(),
@@ -1088,11 +1089,11 @@ test('iOS 需要點一下恢復通話：顯示提示，點了才恢復播放', a
   let resumed = 0
   setVoiceCallDepsForTest({
     support: () => 'ok',
-    startAudio: async () => ({ play() {}, stop() {}, ready: async () => (resumed += 1) > 0 }),
+    startAudio: async () => ({ play() {}, stop() {}, ready: async () => { resumed += 1; return true } }),
     connect: () => ({ sendAudio() {}, setMuted() {}, hangup() {}, hold() {}, close() {} }),
     holdStatus: async () => ({ held: true, heldSeconds: 5, remainingSeconds: 500, confirmationRequired: false }),
-    hangupById: async () => undefined,
-    foreground: () => false,
+    hangupById: async () => 'ok',
+    foreground: () => true,
     now: () => Date.now(),
   })
   useStore.setState({ bots: [bot('b1', 'voice-bot', READY_PHONE)] } as never)
@@ -1108,6 +1109,7 @@ test('iOS 需要點一下恢復通話：顯示提示，點了才恢復播放', a
   assert.ok(btn)
   await click(btn)
   await settle()
+  assert.equal(resumed, 1)
   assert.equal(useVoiceCallStore.getState().audioGesture, false)
 })
 
@@ -1121,4 +1123,36 @@ test('保留期限到的結束畫面：關閉並跳出一行通知，不留在�
   assert.equal(root.querySelector('.vc-sheet'), null)
   assert.equal(useVoiceCallStore.getState().phase, 'idle')
   assert.match(useStore.getState().notices.at(-1)?.text ?? '', /通話已因離開超過 10 分鐘而結束/)
+})
+
+test('結束保留中的通話失敗：顯示結束中並可重試，成功後關閉畫面', async () => {
+  const { setVoiceCallDepsForTest: setDeps, hangupVoiceCall } = await import('../store/voiceCall')
+  let attempts = 0
+  setDeps({
+    support: () => 'ok',
+    hangupById: async () => {
+      attempts += 1
+      if (attempts === 1) throw new Error('offline')
+      return 'ok'
+    },
+    holdStatus: async () => 'gone',
+    foreground: () => true,
+    now: () => Date.now(),
+  })
+  useStore.setState({ bots: [bot('b1', 'voice-bot', READY_PHONE)] } as never)
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'held', holdUntil: Date.now() + 500_000, sheetOpen: true })
+  })
+  await act(async () => {
+    hangupVoiceCall()
+  })
+  await settle()
+  assert.match(root.textContent ?? '', /無法結束通話，請再試一次/)
+  const retry = Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '重試結束')
+  assert.ok(retry)
+  await click(retry)
+  await settle()
+  assert.equal(attempts, 2)
+  assert.equal(useVoiceCallStore.getState().phase, 'idle')
 })

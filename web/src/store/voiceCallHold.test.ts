@@ -2,8 +2,25 @@ import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { setupDom, teardownDom } from '../testing/domHarness'
 import type { VoiceCallCallbacks, VoiceCallHoldStatus, VoiceCallResume } from '../api/voiceCall'
+import { readCallResume, rememberCallResume } from '../lib/voiceCallResume'
 
-before(setupDom)
+function ensureSessionStorage() {
+  const store = new Map<string, string>()
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      clear: () => store.clear(),
+    },
+  })
+}
+
+before(async () => {
+  await setupDom()
+  ensureSessionStorage()
+})
 after(teardownDom)
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -35,6 +52,10 @@ async function setup() {
     now: 1_000_000,
     foreground: true,
     status: HELD_30 as VoiceCallHoldStatus | 'gone',
+    statusQueue: [] as (VoiceCallHoldStatus | 'gone')[],
+    hangupFail: false,
+    open: true,
+    audioGate: null as Promise<void> | null,
     audioReady: true,
     audioError: null as Error | null,
     async establish() {
@@ -52,11 +73,14 @@ async function setup() {
     support: () => 'ok',
     now: () => h.now,
     foreground: () => h.foreground,
-    holdStatus: async () => h.status,
+    holdStatus: async () => h.statusQueue.shift() ?? h.status,
     hangupById: async (b: string, c: string) => {
       h.hangups.push(`${b}/${c}`)
+      if (h.hangupFail) throw new Error('offline')
+      return 'ok'
     },
     startAudio: async () => {
+      if (h.audioGate) await h.audioGate
       if (h.audioError) throw h.audioError
       const audio: FakeAudio = { stops: 0, ready: h.audioReady }
       h.audios.push(audio)
@@ -87,6 +111,9 @@ async function setup() {
         },
         close() {
           conn.closes += 1
+        },
+        isOpen() {
+          return h.open
         },
       }
     },
@@ -286,12 +313,7 @@ test('iOS 需要手勢：恢復後顯示點一下恢復，點了才開始播放�
 
 test('重新整理後還原：只用 sessionStorage 裡的 bot id 與 call id 問 daemon', async () => {
   const h = await setup()
-  const store = new Map<string, string>()
-  Object.defineProperty(globalThis, 'sessionStorage', {
-    configurable: true,
-    value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k), clear: () => store.clear() },
-  })
-  store.set('am.voiceCall.resume', JSON.stringify({ bot_id: 'b1', call_id: 'c7' }))
+  globalThis.sessionStorage.setItem('am.voiceCall.resume', JSON.stringify({ bot_id: 'b1', call_id: 'c7' }))
   let asked: string[] = []
   h.mod.setVoiceCallDepsForTest({
     holdStatus: async (b: string, c: string) => {
@@ -304,9 +326,8 @@ test('重新整理後還原：只用 sessionStorage 裡的 bot id 與 call id �
   assert.deepEqual(asked, ['b1/c7'])
   const s = await phase()
   assert.equal(s.endedReason, 'call_gone')
-  assert.equal(store.has('am.voiceCall.resume'), false)
+  assert.equal(globalThis.sessionStorage.getItem('am.voiceCall.resume'), null)
   assert.equal(h.conns.length, 0)
-  Reflect.deleteProperty(globalThis, 'sessionStorage')
 })
 
 test('保留中不能另撥：startVoiceCall 只把通話畫面打開', async () => {
@@ -335,4 +356,171 @@ test('接回後連線一直斷：自動重試有上限，之後等使用者回�
   h.visible(true)
   await flush()
   assert.equal(h.conns.length, attempts + 1, 'coming back to the foreground tries again')
+})
+
+test('重新整理後保留麥克風靜音狀態：沒有 daemon 的 muted 時沿用 sessionStorage，不會自動解除靜音', async () => {
+  const h = await setup()
+  rememberCallResume('b1', 'c1', true)
+  const mod = h.mod
+  mod.restoreHeldVoiceCall()
+  await flush()
+  assert.equal(h.conns.at(-1)!.resume?.muted, true)
+  h.visible(true)
+  await flush()
+  assert.equal((await phase()).muted, true)
+})
+
+test('重新整理後以 daemon 回報的 muted 為準', async () => {
+  const h = await setup()
+  rememberCallResume('b1', 'c1', true)
+  h.status = { ...HELD_30, muted: false }
+  h.mod.restoreHeldVoiceCall()
+  await flush()
+  assert.equal(h.conns.at(-1)!.resume?.muted, false)
+  assert.equal((await phase()).muted, false)
+})
+
+test('重新整理後舊版資料沒有 muted：視為靜音，絕不隱性解除', async () => {
+  const h = await setup()
+  globalThis.sessionStorage.setItem('am.voiceCall.resume', JSON.stringify({ bot_id: 'b1', call_id: 'c1' }))
+  h.mod.restoreHeldVoiceCall()
+  await flush()
+  assert.equal(h.conns.at(-1)!.resume?.muted, true)
+  assert.equal(readCallResume()?.muted, true)
+})
+
+test('連線中被切到背景：接通時直接保留，不接受麥克風音訊', async () => {
+  const h = await setup()
+  await h.mod.startVoiceCall('b1', 'Bot')
+  await flush()
+  h.visible(false)
+  h.conns[0]!.cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+  await flush()
+  assert.equal(h.conns[0]!.holds, 1)
+  assert.equal((await phase()).phase, 'held')
+  assert.equal(h.audios[0]!.stops, 1)
+})
+
+test('麥克風還在準備時切到背景：不開麥克風，接通後直接保留', async () => {
+  const h = await setup()
+  h.foreground = false
+  await h.mod.startVoiceCall('b1', 'Bot')
+  await flush()
+  assert.equal(h.audios[0]!.stops, 1, 'audio opened while hidden is stopped at once')
+  h.conns[0]!.cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+  await flush()
+  assert.equal(h.conns[0]!.holds, 1)
+  assert.equal(h.conns[0]!.frames, 0)
+  assert.equal((await phase()).phase, 'held')
+})
+
+test('連線中切到背景又回到前景：麥克風重新打開，接通後照常聆聽', async () => {
+  const h = await setup()
+  await h.mod.startVoiceCall('b1', 'Bot')
+  await flush()
+  h.visible(false)
+  h.visible(true)
+  await flush()
+  assert.equal(h.audios.length, 2)
+  h.conns[0]!.cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+  await flush()
+  assert.equal(h.conns[0]!.holds, 0)
+  assert.equal((await phase()).phase, 'listening')
+})
+
+test('回來時 daemon 還沒處理上一個 socket 的保留（held:false）：不視為過期，稍後重試並自動接回', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  h.statusQueue = [{ held: false, heldSeconds: 0, remainingSeconds: 0, confirmationRequired: false }]
+  h.status = HELD_30
+  h.visible(true)
+  await flush()
+  assert.equal((await phase()).phase, 'held')
+  assert.equal(readCallResume()?.call_id, 'c1')
+  await new Promise((r) => setTimeout(r, 2100))
+  assert.equal((await phase()).phase, 'connecting')
+  assert.equal(h.conns.length, 2)
+})
+
+test('自動接回等麥克風時被確認要求打斷：排隊的檢查在放開後仍會顯示確認', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  let release!: () => void
+  h.audioGate = new Promise<void>((r) => (release = r))
+  h.status = { ...HELD_30, remainingSeconds: 59 }
+  h.visible(true)
+  await flush()
+  assert.equal(h.conns.length, 2)
+  h.conns[1]!.cb.onEnded({ reason: 'confirmation_required' })
+  await flush()
+  h.status = HELD_120
+  h.audioGate = null
+  release()
+  await new Promise((r) => setTimeout(r, 20))
+  const s = await phase()
+  assert.equal(s.phase, 'held')
+  assert.equal(s.holdPrompt, true)
+})
+
+test('保留期限到時自動清掉保留狀態並結束，不會一直佔著下一通電話', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  h.status = { held: true, heldSeconds: 600, remainingSeconds: 1, confirmationRequired: true }
+  h.visible(true)
+  await flush()
+  assert.equal((await phase()).holdPrompt, true)
+  h.status = { held: true, heldSeconds: 600, remainingSeconds: 0, confirmationRequired: true }
+  await new Promise((r) => setTimeout(r, 1150))
+  const s = await phase()
+  assert.equal(s.phase, 'ended')
+  assert.equal(s.endedReason, 'hold_expired')
+  assert.equal(s.holdPrompt, false)
+})
+
+test('結束保留中的通話失敗：保持結束中並可重試，直到 daemon 確認前不清除回復資料', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  h.hangupFail = true
+  h.mod.hangupVoiceCall()
+  await flush()
+  let s = await phase()
+  assert.equal(s.phase, 'ending')
+  assert.equal(s.endingFailed, true)
+  assert.notEqual(readCallResume(), null)
+  h.hangupFail = false
+  h.mod.hangupVoiceCall()
+  await flush()
+  s = await phase()
+  assert.equal(s.phase, 'idle')
+  assert.equal(readCallResume(), null)
+  assert.deepEqual(h.hangups, ['b1/c1', 'b1/c1'])
+})
+
+test('通話中socket已斷開時按結束：改用 call id 送出結束，失敗也保留結束中狀態', async () => {
+  const h = await setup()
+  await h.establish()
+  h.open = false
+  h.hangupFail = true
+  h.mod.hangupVoiceCall()
+  await flush()
+  assert.deepEqual(h.hangups, ['b1/c1'])
+  assert.equal((await phase()).phase, 'ending')
+})
+
+test('保留中被縮小時，需要確認的提示會把面板打開', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  h.mod.minimizeVoiceCallSheet()
+  assert.equal((await phase()).sheetOpen, false)
+  h.status = HELD_120
+  h.visible(true)
+  await flush()
+  const s = await phase()
+  assert.equal(s.holdPrompt, true)
+  assert.equal(s.sheetOpen, true)
 })

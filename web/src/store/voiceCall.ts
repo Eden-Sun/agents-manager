@@ -7,7 +7,7 @@ import { currentVoiceSupport } from '../lib/voiceRecorder'
 import { micFailure, type VoiceSupport } from '../lib/voiceInput'
 import { MOCK_MODE } from '../api'
 
-export type VoiceCallPhase = 'idle' | VoiceCallServerState | 'held' | 'ended'
+export type VoiceCallPhase = 'idle' | VoiceCallServerState | 'held' | 'ending' | 'ended'
 
 export interface VoiceCallStoreState {
   botId: string | null
@@ -26,6 +26,7 @@ export interface VoiceCallStoreState {
   holdUntil: number | null
   holdPrompt: boolean
   audioGesture: boolean
+  endingFailed: boolean
   sheetOpen: boolean
   notReadyBotId: string | null
 }
@@ -47,6 +48,7 @@ const INITIAL: VoiceCallStoreState = {
   holdUntil: null,
   holdPrompt: false,
   audioGesture: false,
+  endingFailed: false,
   sheetOpen: false,
   notReadyBotId: null,
 }
@@ -56,6 +58,7 @@ export const useVoiceCallStore = create<VoiceCallStoreState>(() => ({ ...INITIAL
 export const VOICE_CALL_HOLD_LIMIT_MS = 10 * 60_000
 const HOLD_RETRY_MS = 2_000
 const MAX_HOLD_RETRIES = 5
+const DEADLINE_SLACK_MS = 50
 
 export interface VoiceCallRuntimeDeps {
   support: () => VoiceSupport
@@ -64,7 +67,7 @@ export interface VoiceCallRuntimeDeps {
   now: () => number
   foreground: () => boolean
   holdStatus: (botId: string, callId: string) => Promise<VoiceCallHoldStatus | 'gone'>
-  hangupById: (botId: string, callId: string) => Promise<void>
+  hangupById: (botId: string, callId: string) => Promise<'ok' | 'gone'>
 }
 
 const startMockAudio: StartCallAudio = async () => ({
@@ -87,11 +90,15 @@ let activeConn: VoiceCallConnection | null = null
 let activeAudio: VoiceCallAudio | null = null
 let activeGen = 0
 let established = false
+let pendingBackgroundHold = false
 let resumeBusy = false
 let statusBusy = false
+let refreshQueued = false
+let adoptDaemonMute = false
 let statusTries = 0
 let resumeFails = 0
 let retryTimer: ReturnType<typeof setTimeout> | null = null
+let deadlineTimer: ReturnType<typeof setTimeout> | null = null
 
 export function setVoiceCallDepsForTest(deps: Partial<VoiceCallRuntimeDeps> | null): void {
   runtimeDeps = deps ? { ...DEFAULT_RUNTIME, ...deps } : DEFAULT_RUNTIME
@@ -112,6 +119,21 @@ function clearRetry(): void {
   retryTimer = null
 }
 
+function clearDeadline(): void {
+  if (deadlineTimer) clearTimeout(deadlineTimer)
+  deadlineTimer = null
+}
+
+function scheduleDeadline(): void {
+  clearDeadline()
+  const until = useVoiceCallStore.getState().holdUntil
+  if (until === null) return
+  deadlineTimer = setTimeout(() => {
+    deadlineTimer = null
+    if (useVoiceCallStore.getState().phase === 'held') void refreshHold()
+  }, Math.max(0, until - runtimeDeps.now()) + DEADLINE_SLACK_MS)
+}
+
 function micEndReason(e: unknown): string {
   const fail = micFailure(e)
   return fail === 'denied'
@@ -126,6 +148,8 @@ function micEndReason(e: unknown): string {
 }
 
 function endCall(reason: string, detail: string | null, extra: Partial<VoiceCallStoreState> = {}): void {
+  clearDeadline()
+  pendingBackgroundHold = false
   forgetCallResume()
   useVoiceCallStore.setState({
     phase: 'ended',
@@ -134,6 +158,7 @@ function endCall(reason: string, detail: string | null, extra: Partial<VoiceCall
     holdUntil: null,
     holdPrompt: false,
     audioGesture: false,
+    endingFailed: false,
     sheetOpen: true,
     ...extra,
   })
@@ -147,6 +172,7 @@ function enterHeld(): void {
   }
   activeGen++
   activeConn = null
+  pendingBackgroundHold = false
   dropMedia()
   useVoiceCallStore.setState({
     phase: 'held',
@@ -154,6 +180,7 @@ function enterHeld(): void {
     holdPrompt: false,
     audioGesture: false,
   })
+  scheduleDeadline()
   if (!runtimeDeps.foreground() || resumeFails >= MAX_HOLD_RETRIES) return
   resumeFails += 1
   void refreshHold()
@@ -164,9 +191,19 @@ function scheduleHoldRetry(): void {
   retryTimer = setTimeout(() => void refreshHold(), HOLD_RETRY_MS)
 }
 
+function flushRefresh(): void {
+  if (!refreshQueued) return
+  refreshQueued = false
+  if (useVoiceCallStore.getState().phase === 'held') void refreshHold()
+}
+
 async function refreshHold(): Promise<void> {
   const cur0 = useVoiceCallStore.getState()
-  if (cur0.phase !== 'held' || !cur0.botId || !cur0.callId || statusBusy || resumeBusy) return
+  if (cur0.phase !== 'held' || !cur0.botId || !cur0.callId) return
+  if (statusBusy || resumeBusy) {
+    refreshQueued = true
+    return
+  }
   const { botId, callId } = cur0
   clearRetry()
   statusBusy = true
@@ -175,19 +212,36 @@ async function refreshHold(): Promise<void> {
     const st = await runtimeDeps.holdStatus(botId, callId)
     const cur = useVoiceCallStore.getState()
     if (cur.phase !== 'held' || cur.callId !== callId) return
+    const past = cur.holdUntil !== null && runtimeDeps.now() >= cur.holdUntil
     if (st === 'gone') {
-      const expired = cur.holdUntil !== null && runtimeDeps.now() >= cur.holdUntil
-      endCall(expired ? 'hold_expired' : 'call_gone', null)
+      endCall(past ? 'hold_expired' : 'call_gone', null)
+      return
+    }
+    if (!st.held) {
+      if (past) {
+        endCall('hold_expired', null)
+        return
+      }
+      statusTries += 1
+      if (statusTries <= MAX_HOLD_RETRIES) scheduleHoldRetry()
+      else endCall('call_gone', null)
       return
     }
     if (st.remainingSeconds <= 0) {
       endCall('hold_expired', null)
       return
     }
+    statusTries = 0
+    const muted = adoptDaemonMute && typeof st.muted === 'boolean' ? st.muted : cur.muted
+    adoptDaemonMute = false
     useVoiceCallStore.setState({
+      muted,
       holdUntil: runtimeDeps.now() + st.remainingSeconds * 1000,
       holdPrompt: st.confirmationRequired,
+      sheetOpen: st.confirmationRequired && !cur.holdPrompt ? true : cur.sheetOpen,
     })
+    rememberCallResume(botId, callId, muted)
+    scheduleDeadline()
     auto = !st.confirmationRequired && runtimeDeps.foreground()
   } catch {
     const cur = useVoiceCallStore.getState()
@@ -195,20 +249,22 @@ async function refreshHold(): Promise<void> {
     statusTries += 1
     if (cur.holdUntil !== null && runtimeDeps.now() >= cur.holdUntil) endCall('hold_expired', null)
     else if (statusTries <= MAX_HOLD_RETRIES) scheduleHoldRetry()
-    return
+    else scheduleDeadline()
   } finally {
     statusBusy = false
+    if (auto) void resumeHeldVoiceCall(false)
+    else flushRefresh()
   }
-  if (auto) void resumeHeldVoiceCall(false)
 }
 
 function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCallbacks {
   return {
     onState(msg) {
       if (activeGen !== gen) return
-      if (msg.call_id) rememberCallResume(botId, msg.call_id)
+      if (msg.call_id) rememberCallResume(botId, msg.call_id, msg.muted)
       statusTries = 0
       resumeFails = 0
+      clearDeadline()
       useVoiceCallStore.setState((s) => ({
         callId: msg.call_id || s.callId,
         phase: msg.state,
@@ -219,6 +275,11 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
       }))
       if (!established && (msg.state === 'listening' || msg.state === 'speaking')) {
         established = true
+        if (pendingBackgroundHold || !runtimeDeps.foreground()) {
+          pendingBackgroundHold = false
+          holdVoiceCallForBackground()
+          return
+        }
         if (msg.state === 'listening') activeAudio?.connected?.()
       }
     },
@@ -282,6 +343,40 @@ function onAudioInterrupt(gen: number): void {
   endCall('audio_failed', null)
 }
 
+function openMedia(gen: number): Promise<VoiceCallAudio> {
+  return runtimeDeps.startAudio({
+    onFrame: (frame) => {
+      if (activeGen === gen && runtimeDeps.foreground()) activeConn?.sendAudio(frame)
+    },
+    onInterrupt: () => onAudioInterrupt(gen),
+  })
+}
+
+function restartMedia(): void {
+  const gen = activeGen
+  acquireMic('call', () => {
+    if (activeGen === gen) hangupVoiceCall()
+  })
+  openMedia(gen).then(
+    (audio) => {
+      if (activeGen !== gen) {
+        audio.stop()
+        return
+      }
+      activeAudio = audio
+    },
+    (e) => {
+      if (activeGen !== gen) return
+      const conn = activeConn
+      activeGen++
+      activeConn = null
+      conn?.close()
+      releaseMic('call')
+      endCall(micEndReason(e), null)
+    },
+  )
+}
+
 export async function startVoiceCall(botId: string, botName: string): Promise<void> {
   const cur = useVoiceCallStore.getState()
   if (isVoiceCallLive(cur.phase)) {
@@ -306,6 +401,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
 
   const gen = ++activeGen
   established = false
+  pendingBackgroundHold = false
   acquireMic('call', () => {
     if (activeGen === gen) hangupVoiceCall()
   })
@@ -332,13 +428,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
 
   let audio: VoiceCallAudio
   try {
-    audio = await runtimeDeps.startAudio({
-      onFrame: (frame) => {
-        if (activeGen !== gen) return
-        activeConn?.sendAudio(frame)
-      },
-      onInterrupt: () => onAudioInterrupt(gen),
-    })
+    audio = await openMedia(gen)
   } catch (e) {
     micFailed()
     if (activeGen !== gen) return
@@ -354,6 +444,13 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
     audio.stop()
     return
   }
+  if (!runtimeDeps.foreground()) {
+    audio.stop()
+    releaseMic('call')
+    pendingBackgroundHold = true
+    micStarted(runtimeDeps.now() - pressedAt)
+    return
+  }
   activeAudio = audio
   micStarted(runtimeDeps.now() - pressedAt)
 }
@@ -365,24 +462,19 @@ export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
   const botName = cur.botName ?? botId
   resumeBusy = true
   clearRetry()
+  clearDeadline()
   try {
     const gen = ++activeGen
     acquireMic('call', () => {
       if (activeGen === gen) hangupVoiceCall()
     })
     useVoiceCallStore.setState({ phase: 'connecting', holdUntil: null, holdPrompt: false, audioGesture: false })
-    rememberCallResume(botId, callId)
+    rememberCallResume(botId, callId, muted)
     activeConn = runtimeDeps.connect(botId, callbacksFor(gen, botId, botName), undefined, undefined, { callId, confirm, muted })
 
     let audio: VoiceCallAudio
     try {
-      audio = await runtimeDeps.startAudio({
-        onFrame: (frame) => {
-          if (activeGen !== gen) return
-          activeConn?.sendAudio(frame)
-        },
-        onInterrupt: () => onAudioInterrupt(gen),
-      })
+      audio = await openMedia(gen)
     } catch (e) {
       if (activeGen !== gen) return
       const conn = activeConn
@@ -402,9 +494,10 @@ export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
     activeAudio = audio
     const running = audio.ready ? await audio.ready() : true
     if (activeGen !== gen) return
-    if (!running) useVoiceCallStore.setState({ audioGesture: true })
+    if (!running) useVoiceCallStore.setState({ audioGesture: true, sheetOpen: true })
   } finally {
     resumeBusy = false
+    flushRefresh()
   }
 }
 
@@ -416,7 +509,7 @@ export async function restoreVoiceCallAudio(): Promise<void> {
 
 export function holdVoiceCallForBackground(): void {
   const cur = useVoiceCallStore.getState()
-  if (!isVoiceCallLive(cur.phase) || cur.phase === 'held' || !established || !activeConn) return
+  if (!isVoiceCallLive(cur.phase) || cur.phase === 'held' || cur.phase === 'ending' || !established || !activeConn) return
   const conn = activeConn
   activeConn = null
   conn.hold()
@@ -424,29 +517,51 @@ export function holdVoiceCallForBackground(): void {
 }
 
 export function handleVoiceCallVisibility(visible: boolean): void {
+  const cur = useVoiceCallStore.getState()
   if (!visible) {
-    holdVoiceCallForBackground()
+    if (!isVoiceCallLive(cur.phase) || cur.phase === 'held' || cur.phase === 'ending') return
+    if (established) {
+      holdVoiceCallForBackground()
+      return
+    }
+    pendingBackgroundHold = true
+    dropMedia()
     return
   }
-  if (useVoiceCallStore.getState().phase !== 'held') return
-  resumeFails = 0
-  void refreshHold()
+  if (cur.phase === 'held') {
+    resumeFails = 0
+    void refreshHold()
+    return
+  }
+  if (pendingBackgroundHold && activeConn && isVoiceCallLive(cur.phase) && cur.phase !== 'ending') {
+    pendingBackgroundHold = false
+    restartMedia()
+  }
 }
 
 export function restoreHeldVoiceCall(): void {
   const saved = readCallResume()
   if (!saved || isVoiceCallLive(useVoiceCallStore.getState().phase)) return
   established = true
+  pendingBackgroundHold = false
   activeGen++
   statusTries = 0
   resumeFails = 0
-  useVoiceCallStore.setState({ ...INITIAL, botId: saved.bot_id, callId: saved.call_id, phase: 'held', sheetOpen: true })
+  adoptDaemonMute = true
+  useVoiceCallStore.setState({
+    ...INITIAL,
+    botId: saved.bot_id,
+    callId: saved.call_id,
+    muted: saved.muted ?? true,
+    phase: 'held',
+    sheetOpen: true,
+  })
   void refreshHold()
 }
 
 export function startVoiceCallLifecycle(): () => void {
   const onVisibility = () => handleVoiceCallVisibility(runtimeDeps.foreground())
-  const onPageHide = () => holdVoiceCallForBackground()
+  const onPageHide = () => handleVoiceCallVisibility(false)
   const onPageShow = (e: PageTransitionEvent) => {
     if (e.persisted) handleVoiceCallVisibility(true)
   }
@@ -462,27 +577,56 @@ export function startVoiceCallLifecycle(): () => void {
 
 export function toggleVoiceCallMute(): void {
   const cur = useVoiceCallStore.getState()
-  if (!isVoiceCallLive(cur.phase)) return
+  if (!isVoiceCallLive(cur.phase) || cur.phase === 'ending') return
   const next = !cur.muted
   useVoiceCallStore.setState({ muted: next })
   activeConn?.setMuted(next)
+  if (cur.botId && cur.callId) rememberCallResume(cur.botId, cur.callId, next)
+}
+
+function endRemote(botId: string, callId: string): Promise<void> {
+  return runtimeDeps.hangupById(botId, callId).then(
+    () => {
+      const cur = useVoiceCallStore.getState()
+      if (cur.phase !== 'ending' || cur.callId !== callId) return
+      forgetCallResume()
+      useVoiceCallStore.setState({ ...INITIAL })
+    },
+    () => {
+      const cur = useVoiceCallStore.getState()
+      if (cur.phase !== 'ending' || cur.callId !== callId) return
+      useVoiceCallStore.setState({ endingFailed: true })
+    },
+  )
 }
 
 export function hangupVoiceCall(): void {
   const cur = useVoiceCallStore.getState()
+  if (cur.phase === 'ending') {
+    if (cur.botId && cur.callId) {
+      useVoiceCallStore.setState({ endingFailed: false })
+      void endRemote(cur.botId, cur.callId)
+    }
+    return
+  }
   if (!isVoiceCallLive(cur.phase)) return
   const conn = activeConn
-  const endRemote = (cur.phase === 'held' || resumeBusy) && cur.botId && cur.callId ? { botId: cur.botId, callId: cur.callId } : null
+  const reachable = conn ? (conn.isOpen ? conn.isOpen() : true) : false
+  const remote = cur.botId && cur.callId && (cur.phase === 'held' || resumeBusy || !reachable) ? { botId: cur.botId, callId: cur.callId } : null
   activeGen++
   dropMedia()
   activeConn = null
   clearRetry()
-  forgetCallResume()
-  if (conn) {
-    conn.hangup()
+  clearDeadline()
+  pendingBackgroundHold = false
+  conn?.hangup()
+  if (!remote) {
+    forgetCallResume()
+    useVoiceCallStore.setState({ ...INITIAL })
+    return
   }
-  if (endRemote) void runtimeDeps.hangupById(endRemote.botId, endRemote.callId).catch(() => undefined)
-  useVoiceCallStore.setState({ ...INITIAL })
+  useVoiceCallStore.setState({ phase: 'ending', holdUntil: null, holdPrompt: false, audioGesture: false, endingFailed: false, sheetOpen: true })
+  void endRemote(remote.botId, remote.callId)
 }
 
 export function openVoiceCallSheet(): void {
@@ -513,9 +657,13 @@ export function resetVoiceCallForTest(): void {
   activeConn?.close()
   activeConn = null
   clearRetry()
+  clearDeadline()
   established = false
+  pendingBackgroundHold = false
   resumeBusy = false
   statusBusy = false
+  refreshQueued = false
+  adoptDaemonMute = false
   statusTries = 0
   resumeFails = 0
   forgetCallResume()

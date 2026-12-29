@@ -39,6 +39,7 @@ export interface VoiceCallConnection {
   hangup: () => void
   hold: () => void
   close: () => void
+  isOpen?: () => boolean
 }
 
 export interface VoiceCallResume {
@@ -60,10 +61,12 @@ export interface VoiceCallHoldStatus {
   heldSeconds: number
   remainingSeconds: number
   confirmationRequired: boolean
+  muted?: boolean
 }
 
 export const VOICE_CALL_TICKET_TIMEOUT_MS = 5_000
 export const VOICE_CALL_HEARTBEAT_MS = 5_000
+export const VOICE_CALL_STALL_MS = 10_000
 const HANGUP_LINGER_MS = 15_000
 const MAX_FRAMES_PER_SEC = 55
 
@@ -82,20 +85,28 @@ export async function fetchVoiceCallHold(botId: string, callId: string): Promise
   try {
     const body = (await rawTransport.request('GET', voiceCallPath(botId, callId))) as Record<string, unknown> | null
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0)
-    return {
+    const status: VoiceCallHoldStatus = {
       held: body?.held === true,
       heldSeconds: num(body?.held_seconds),
       remainingSeconds: num(body?.remaining_seconds),
       confirmationRequired: body?.confirmation_required === true,
     }
+    if (typeof body?.muted === 'boolean') status.muted = body.muted
+    return status
   } catch (e) {
     if (e instanceof ApiError && e.status === 404) return 'gone'
     throw e
   }
 }
 
-export async function hangupVoiceCallById(botId: string, callId: string): Promise<void> {
-  await rawTransport.request('POST', `${voiceCallPath(botId, callId)}/hangup`)
+export async function hangupVoiceCallById(botId: string, callId: string): Promise<'ok' | 'gone'> {
+  try {
+    await rawTransport.request('POST', `${voiceCallPath(botId, callId)}/hangup`)
+    return 'ok'
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return 'gone'
+    throw e
+  }
 }
 
 function voiceCallPath(botId: string, callId: string): string {
@@ -177,6 +188,9 @@ function connectMockVoiceCall(botId: string, cb: VoiceCallCallbacks, resume?: Vo
   }, 450)
   return {
     sendAudio() {},
+    isOpen() {
+      return !closed
+    },
     setMuted(on) {
       if (closed) return
       muted = on
@@ -238,8 +252,18 @@ export function connectVoiceCall(
 
   const startHeartbeat = (ws: WebSocket) => {
     stopHeartbeat()
+    let stalledSince: number | null = null
     heartbeat = setInterval(() => {
       if (socket !== ws || ws.readyState !== WebSocket.OPEN || !foreground()) return
+      if (ws.bufferedAmount > 0) {
+        stalledSince ??= deps.now()
+        if (deps.now() - stalledSince >= VOICE_CALL_STALL_MS) {
+          detach()
+          return
+        }
+      } else {
+        stalledSince = null
+      }
       try {
         ws.send(JSON.stringify({ type: 'heartbeat' }))
       } catch {
@@ -448,6 +472,9 @@ export function connectVoiceCall(
         } catch {
         }
       }
+    },
+    isOpen() {
+      return !closed && !endedSent && socket !== null && socket.readyState === WebSocket.OPEN
     },
     hangup() {
       if (closed || endedSent) return

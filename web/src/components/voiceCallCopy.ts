@@ -16,6 +16,8 @@ export function voiceCallStateLabel(phase: VoiceCallPhase, t: TFn): string {
       return t('通話中（狀態不明）')
     case 'held':
       return t('通話保留中')
+    case 'ending':
+      return t('結束中…')
     case 'ended':
       return t('通話已結束')
     default:

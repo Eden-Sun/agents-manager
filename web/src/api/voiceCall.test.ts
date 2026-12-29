@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { connectVoiceCall, fetchVoiceCallHold, hangupVoiceCallById, voiceCallUrl, type VoiceCallEndedMsg, type VoiceCallNoticeMsg, type VoiceCallStateMsg } from './voiceCall'
+import { VOICE_CALL_STALL_MS, connectVoiceCall, fetchVoiceCallHold, hangupVoiceCallById, voiceCallUrl, type VoiceCallEndedMsg, type VoiceCallNoticeMsg, type VoiceCallStateMsg } from './voiceCall'
 import { installMockTransport, rawTransport } from './index'
 import { ApiError } from './types'
-import { FrameChunker, VOICE_CALL_FRAME_BYTES, VOICE_CALL_FRAME_SAMPLES, int16ToS16leBuffer, s16leBufferToFloat32 } from '../lib/voiceCallAudio'
+import { FrameChunker, VOICE_CALL_FRAME_BYTES, VOICE_CALL_FRAME_SAMPLES, int16ToS16leBuffer, s16leBufferToFloat32, waitForRunningContext } from '../lib/voiceCallAudio'
 import { acquireMic, releaseMic, resetMicLockForTest, useMicLock } from '../lib/micLock'
 
 class FakeSocket {
@@ -633,4 +633,128 @@ test('保留狀態與結束保留中的通話走 call id 路由，404 回 gone',
   } finally {
     installMockTransport(original as never)
   }
+})
+
+test('卡住的連線（送出緩衝長時間不排空）：心跳偵測到後主動斷開並交給保留流程，不等 TCP 逾時', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  let clock = 1_000
+  let detached = 0
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  try {
+    connectVoiceCall(
+      'b1',
+      { onState() {}, onNotice() {}, onEnded() {}, onDetached: () => detached++, onAudio() {} },
+      {
+        mintTicket: async () => 'tk',
+        createSocket: (url) => {
+          const s = new FakeSocket(url)
+          sockets.push(s)
+          return s as unknown as WebSocket
+        },
+        now: () => clock,
+        foreground: () => true,
+        heartbeatMs: 20,
+      },
+    )
+    await sleep(10)
+    sockets[0]!.emitOpen()
+    sockets[0]!.bufferedAmount = 500
+    await sleep(30)
+    clock += VOICE_CALL_STALL_MS - 1_000
+    await sleep(30)
+    assert.equal(detached, 0, 'not yet stalled long enough')
+    clock += 2_000
+    await sleep(30)
+    assert.equal(detached, 1)
+    assert.equal(sockets[0]!.readyState, FakeSocket.CLOSED)
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})
+
+test('isOpen 反映 socket 是否仍可送出；hangupVoiceCallById 404 回 gone，其他錯誤照拋', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  try {
+    const conn = connectVoiceCall(
+      'b1',
+      { onState() {}, onNotice() {}, onEnded() {}, onDetached() {}, onAudio() {} },
+      {
+        mintTicket: async () => 'tk',
+        createSocket: (url) => {
+          const s = new FakeSocket(url)
+          sockets.push(s)
+          return s as unknown as WebSocket
+        },
+        now: () => 1_000,
+        foreground: () => true,
+        heartbeatMs: 10_000,
+      },
+    )
+    await new Promise((r) => setTimeout(r, 10))
+    sockets[0]!.readyState = 0
+    assert.equal(conn.isOpen?.(), false)
+    sockets[0]!.readyState = FakeSocket.OPEN
+    sockets[0]!.emitOpen()
+    assert.equal(conn.isOpen?.(), true)
+    sockets[0]!.emitClose()
+    assert.equal(conn.isOpen?.(), false)
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+
+  const original = rawTransport
+  let reply: () => unknown = () => {
+    throw new ApiError(404, { error: 'call_gone' }, 'call_gone')
+  }
+  installMockTransport({
+    mock: true,
+    request: async () => reply(),
+  } as never)
+  try {
+    assert.equal(await hangupVoiceCallById('b1', 'c1'), 'gone')
+    reply = () => ({})
+    assert.equal(await hangupVoiceCallById('b1', 'c1'), 'ok')
+    reply = () => {
+      throw new ApiError(500, {}, 'boom')
+    }
+    await assert.rejects(hangupVoiceCallById('b1', 'c1'))
+  } finally {
+    installMockTransport(original as never)
+  }
+})
+
+test('狀態路由回報 muted 時帶上；沒有 muted 欄位時不猜', async () => {
+  const original = rawTransport
+  let reply: unknown = { held: true, held_seconds: 1, remaining_seconds: 599, confirmation_required: false, muted: true }
+  installMockTransport({ mock: true, request: async () => reply } as never)
+  try {
+    assert.equal((await fetchVoiceCallHold('b1', 'c1') as { muted?: boolean }).muted, true)
+    reply = { held: true, held_seconds: 1, remaining_seconds: 599, confirmation_required: false, muted: false }
+    assert.equal((await fetchVoiceCallHold('b1', 'c1') as { muted?: boolean }).muted, false)
+    reply = { held: true, held_seconds: 1, remaining_seconds: 599, confirmation_required: false }
+    assert.equal('muted' in ((await fetchVoiceCallHold('b1', 'c1')) as object), false)
+  } finally {
+    installMockTransport(original as never)
+  }
+})
+
+test('音訊上下文恢復有時限：一直卡住的 resume 不會讓「點一下恢復通話」出不來', async () => {
+  const stuck = { state: 'suspended', resume: () => new Promise<void>(() => {}) }
+  const started = Date.now()
+  assert.equal(await waitForRunningContext(stuck, 20), false)
+  assert.ok(Date.now() - started < 1_000)
+
+  const ok = { state: 'suspended', resume: async () => {
+    ok.state = 'running'
+  } }
+  assert.equal(await waitForRunningContext(ok, 1_000), true)
+
+  const rejected = { state: 'suspended', resume: async () => Promise.reject(new Error('gesture')) }
+  assert.equal(await waitForRunningContext(rejected, 1_000), false)
 })

@@ -7,6 +7,23 @@ export function VoiceCallHeldPrompt() {
   const phase = useVoiceCallStore((s) => s.phase)
   const holdPrompt = useVoiceCallStore((s) => s.holdPrompt)
   const audioGesture = useVoiceCallStore((s) => s.audioGesture)
+  const endingFailed = useVoiceCallStore((s) => s.endingFailed)
+
+  if (phase === 'ending') {
+    return (
+      <div className="vc-held-box" role={endingFailed ? 'alert' : 'status'}>
+        <strong>{endingFailed ? t('無法結束通話，請再試一次') : t('正在結束通話…')}</strong>
+        <p className="vc-subtext">{t('在 Bot 端結束前，這通通話仍佔用這台電腦的麥克風。')}</p>
+        {endingFailed ? (
+          <div className="vc-held-actions">
+            <button type="button" className="btn primary" onClick={() => hangupVoiceCall()}>
+              {t('重試結束')}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    )
+  }
 
   if (audioGesture) {
     return (
