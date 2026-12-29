@@ -94,6 +94,7 @@ import { GearIcon, GitIcon } from './Icons'
 import { useShelfSink } from './useShelfSink'
 import { IssuesBar } from './IssuesBar'
 import { GitBar } from './GitBar'
+import { ManagerWorkModeSwitch } from './ManagerWorkModeSwitch'
 import { FastBolt, KindIcon, KindTag } from './KindTag'
 import { Modal } from './Modal'
 import { ModelQuickPicker } from './ModelPicker'
@@ -1443,7 +1444,7 @@ function modelExtraOf(effort: string | null, fast: boolean): string {
     .join(' · ')
 }
 
-function ContextBar({ issues, status, hasStatus, mobileContent, mobileOpen, onOpen, onClose, mobileStatus }: {
+function ContextBar({ issues, status, hasStatus, mobileContent, mobileOpen, onOpen, onClose, mobileStatus, barExtra }: {
   issues: ReactNode
   status: ReactNode
   hasStatus: boolean
@@ -1452,6 +1453,7 @@ function ContextBar({ issues, status, hasStatus, mobileContent, mobileOpen, onOp
   onOpen: () => void
   onClose: () => void
   mobileStatus?: boolean
+  barExtra?: ReactNode
 }) {
   const t = useT()
   const phone = useMediaQuery(PHONE_QUERY)
@@ -1469,6 +1471,7 @@ function ContextBar({ issues, status, hasStatus, mobileContent, mobileOpen, onOp
       <div className="context-bar">
         {issues ? <button type="button" className="mini-btn desktop-git-info" aria-label={t('Git / 專案資訊')} aria-haspopup="dialog" aria-expanded={mobileOpen} onClick={onOpen}><GitIcon /> GitHub</button> : null}
         {hasStatus ? status : null}
+        {barExtra ? <span className="mgr-work-mode-bar-extra">{barExtra}</span> : null}
       </div>
       {issues && mobileOpen ? <Modal open title={t('Git / 專案資訊')} onClose={onClose}><div className="context-bar">{issues}</div></Modal> : null}
     </>
@@ -1977,6 +1980,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       </div>
       <div ref={setRecheckStatusArea} />
       <UnreadChip />
+      {tab === 'chat' && !settingsOpen ? <ManagerWorkModeSwitch botId={botId} variant="phone" /> : null}
       <ToolsHint focusHost={hostName} focusKinds={[bot.kind]} />
       {}
       <ContextBar
@@ -2013,6 +2017,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           )
         }
         hasStatus={apiBot || bot.kind === 'codex' || Boolean(statusInfo) || Boolean(run?.status_line?.trim()) || Boolean(terminalFooter)}
+        barExtra={tab === 'chat' && !settingsOpen ? <ManagerWorkModeSwitch botId={botId} variant="desktop" /> : undefined}
       />
 
       {blocked && blockedFull ? <BlockedModal key={botId} botId={botId} onClose={closeBlockedFull} /> : null}
