@@ -25,6 +25,13 @@ before(async () => {
 after(teardownDom)
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
+async function settle(done: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  const end = Date.now() + 3000
+  while (!(await done())) {
+    if (Date.now() > end) throw new Error(`timed out waiting for: ${what}`)
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
 const HELD_30: VoiceCallHoldStatus = { held: true, heldSeconds: 30, remainingSeconds: 570, confirmationRequired: false }
 const HELD_120: VoiceCallHoldStatus = { held: true, heldSeconds: 120, remainingSeconds: 480, confirmationRequired: true }
 
@@ -722,14 +729,14 @@ test('結束失敗：自動重試有上限，網路恢復（online）或回到�
   h.visible(false)
   h.hangupFail = true
   h.mod.hangupVoiceCall()
-  await new Promise((r) => setTimeout(r, 80))
+  await settle(() => h.hangups.length >= 6, 'six hang-up attempts')
   assert.equal(h.hangups.length, 6, 'one attempt plus five bounded automatic retries')
   await new Promise((r) => setTimeout(r, 60))
   assert.equal(h.hangups.length, 6)
   const stop = h.mod.startVoiceCallLifecycle()
   h.hangupFail = false
   window.dispatchEvent(new Event('online'))
-  await flush()
+  await settle(async () => (await phase()).phase === 'idle', 'idle after online')
   assert.equal((await phase()).phase, 'idle')
   stop()
 })
@@ -742,7 +749,7 @@ test('重新接回時麥克風被拒，且結束也失敗：保持結束中，da
   h.audioError = Object.assign(new Error('denied'), { name: 'NotAllowedError' })
   h.hangupFail = true
   h.visible(true)
-  await new Promise((r) => setTimeout(r, 40))
+  await settle(async () => (await phase()).endingFailed === true, 'ending failure shown')
   let s = await phase()
   assert.equal(s.phase, 'ending')
   assert.equal(s.endingFailed, true)
@@ -762,7 +769,7 @@ test('崩潰分頁留下的連線仍占用：預算用完後標為另一個分�
   h.visible(false)
   h.statusQueue = Array.from({ length: 11 }, () => ({ held: false, heldSeconds: 0, remainingSeconds: 0, confirmationRequired: false }))
   h.visible(true)
-  await new Promise((r) => setTimeout(r, 80))
+  await settle(async () => (await phase()).attachedElsewhere === true, 'attached elsewhere after budget')
   let s = await phase()
   assert.equal(s.phase, 'held')
   assert.equal(s.attachedElsewhere, true)

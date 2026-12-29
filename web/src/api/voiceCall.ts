@@ -54,7 +54,7 @@ export interface VoiceCallTransportDeps {
   now: () => number
   foreground?: () => boolean
   heartbeatMs?: number
-  capabilities?: readonly string[]
+  heartbeat?: boolean
 }
 
 export interface VoiceCallHoldStatus {
@@ -67,7 +67,7 @@ export interface VoiceCallHoldStatus {
 
 export const VOICE_CALL_TICKET_TIMEOUT_MS = 5_000
 export const VOICE_CALL_HEARTBEAT_MS = 5_000
-export const VOICE_CALL_CAPABILITIES: readonly string[] = []
+export const VOICE_CALL_HEARTBEAT = true
 const HANGUP_LINGER_MS = 15_000
 const MAX_FRAMES_PER_SEC = 55
 
@@ -242,8 +242,7 @@ export function connectVoiceCall(
   let endedSent = false
   let hangupSent = false
   let heartbeat: ReturnType<typeof setInterval> | null = null
-  const capabilities = deps.capabilities ?? VOICE_CALL_CAPABILITIES
-  const capFields = capabilities.length > 0 ? { capabilities: [...capabilities] } : {}
+  const capFields = (deps.heartbeat ?? VOICE_CALL_HEARTBEAT) ? { heartbeat: true } : {}
   let muted = resume?.muted ?? false
   let muteSyncPending = false
   const sentTimestamps: number[] = []

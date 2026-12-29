@@ -125,7 +125,7 @@ test('connectVoiceCall：送 start、960B 音訊與背壓丟棄；socket 斷線�
     assert.equal(sockets.length, 1)
     assert.match(sockets[0]!.url, /ticket=tk-1/)
     sockets[0]!.emitOpen()
-    assert.equal(sockets[0]!.sent[0], '{"type":"start"}')
+    assert.equal(sockets[0]!.sent[0], '{"type":"start","heartbeat":true}')
 
     sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'listening', muted: false, attention: false }))
     assert.equal(states.length, 1)
@@ -309,7 +309,7 @@ test('resume 接回：先送 resume 再送靜音狀態與心跳，舊的 in-flig
     await new Promise((r) => setTimeout(r, 10))
     assert.equal(sockets.length, 1)
     sockets[0]!.emitOpen()
-    assert.equal(sockets[0]!.sent[0], '{"type":"resume","call_id":"c1"}')
+    assert.equal(sockets[0]!.sent[0], '{"type":"resume","call_id":"c1","heartbeat":true}')
     assert.equal(sockets[0]!.sent[1], '{"type":"mute","on":true}')
     assert.equal(sockets[0]!.sent[2], '{"type":"heartbeat"}')
 
@@ -504,7 +504,7 @@ test('心跳：前景定時送，靜音也照送，背景不送，hold 後停止
     )
     await sleep(10)
     sockets[0]!.emitOpen()
-    assert.equal(sockets[0]!.sent[0], '{"type":"start"}')
+    assert.equal(sockets[0]!.sent[0], '{"type":"start","heartbeat":true}')
     conn.setMuted(true)
     const beats = () => sockets[0]!.sent.filter((m) => m === '{"type":"heartbeat"}').length
 
@@ -597,7 +597,7 @@ test('resume 帶 confirm 時送 confirm:true；恢復的 socket 第一則心跳�
     await new Promise((r) => setTimeout(r, 10))
     sockets[0]!.emitOpen()
     assert.deepEqual(sockets[0]!.sent.slice(0, 3), [
-      '{"type":"resume","call_id":"c9","confirm":true}',
+      '{"type":"resume","call_id":"c9","confirm":true,"heartbeat":true}',
       '{"type":"mute","on":false}',
       '{"type":"heartbeat"}',
     ])
@@ -676,12 +676,12 @@ test('健康的前景通話：每次心跳採樣時都有一則音訊在排隊�
   }
 })
 
-test('能力旗標只在有宣告時放進 start 與 resume', async () => {
+test('heartbeat:true 放進 start 與 resume；關掉時兩者都不帶', async () => {
   const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
   const restoreWS = patchGlobal('WebSocket', FakeSocket)
   const sockets: FakeSocket[] = []
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-  const deps = (capabilities?: readonly string[]) => ({
+  const deps = (heartbeat?: boolean) => ({
     mintTicket: async () => 'tk',
     createSocket: (url: string) => {
       const s = new FakeSocket(url)
@@ -691,22 +691,22 @@ test('能力旗標只在有宣告時放進 start 與 resume', async () => {
     now: () => 1_000,
     foreground: () => true,
     heartbeatMs: 10_000,
-    capabilities,
+    heartbeat,
   })
   const cb = { onState() {}, onNotice() {}, onEnded() {}, onDetached() {}, onAudio() {} }
   try {
-    connectVoiceCall('b1', cb, deps(['heartbeat']))
+    connectVoiceCall('b1', cb, deps())
     await sleep(10)
     sockets[0]!.emitOpen()
-    assert.equal(sockets[0]!.sent[0], '{"type":"start","capabilities":["heartbeat"]}')
-    connectVoiceCall('b1', cb, deps(undefined))
+    assert.equal(sockets[0]!.sent[0], '{"type":"start","heartbeat":true}')
+    connectVoiceCall('b1', cb, deps(), undefined, { callId: 'c9', confirm: true, muted: false })
     await sleep(10)
     sockets[1]!.emitOpen()
-    assert.equal(sockets[1]!.sent[0], '{"type":"start"}')
-    connectVoiceCall('b1', cb, deps(['heartbeat']), undefined, { callId: 'c9', confirm: true, muted: false })
+    assert.equal(sockets[1]!.sent[0], '{"type":"resume","call_id":"c9","confirm":true,"heartbeat":true}')
+    connectVoiceCall('b1', cb, deps(false))
     await sleep(10)
     sockets[2]!.emitOpen()
-    assert.equal(sockets[2]!.sent[0], '{"type":"resume","call_id":"c9","confirm":true,"capabilities":["heartbeat"]}')
+    assert.equal(sockets[2]!.sent[0], '{"type":"start"}')
   } finally {
     restoreLoc()
     restoreWS()
