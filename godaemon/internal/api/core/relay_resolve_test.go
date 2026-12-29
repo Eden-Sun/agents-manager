@@ -344,3 +344,53 @@ func TestAgentNameBehindTheBotPrefixOnTwoHostsIsAmbiguous(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 }
+
+func queuedMember(id string, queue int) expertcluster.Member {
+	m := member(id, false, true)
+	m.Queue = queue
+	return m
+}
+
+func TestBusyClusterMembersPreferTheShorterQueue(t *testing.T) {
+	e := resolveEnv(t)
+	all := expertcluster.ScopeAll()
+	e.f.scope = &all
+	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{queuedMember("api", 1), queuedMember("b", 0)}}}
+	if code, body := e.resolve("bot:cluster:haiku", asPlain); code != http.StatusOK || body != `{"cluster":"haiku","cluster_idle":false,"to_agent":null,"to_bot_id":"b","to_run_id":null}` {
+		t.Fatalf("cluster: %d %s", code, body)
+	}
+	if code, body := e.resolve("bot:auto:cheap", asPlain); code != http.StatusOK || body != `{"cluster":"auto:cheap","cluster_idle":false,"to_agent":null,"to_bot_id":"b","to_run_id":null}` {
+		t.Fatalf("auto: %d %s", code, body)
+	}
+}
+
+func TestEqualBusyQueuesKeepTheIDOrder(t *testing.T) {
+	e := resolveEnv(t)
+	all := expertcluster.ScopeAll()
+	e.f.scope = &all
+	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{queuedMember("api", 2), queuedMember("b", 2)}}}
+	if code, body := e.resolve("bot:cluster:haiku", asPlain); code != http.StatusOK || body != `{"cluster":"haiku","cluster_idle":false,"to_agent":null,"to_bot_id":"api","to_run_id":null}` {
+		t.Fatalf("cluster: %d %s", code, body)
+	}
+	if code, body := e.resolve("bot:auto:cheap", asPlain); code != http.StatusOK || body != `{"cluster":"auto:cheap","cluster_idle":false,"to_agent":null,"to_bot_id":"api","to_run_id":null}` {
+		t.Fatalf("auto: %d %s", code, body)
+	}
+}
+
+func TestIdleAndStartableMembersStillWinOverTheQueue(t *testing.T) {
+	e := resolveEnv(t)
+	all := expertcluster.ScopeAll()
+	e.f.scope = &all
+	idle := member("cx", true, true)
+	idle.Queue = 5
+	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{queuedMember("api", 0), idle}}}
+	if code, body := e.resolve("bot:cluster:haiku", asPlain); code != http.StatusOK || body != `{"cluster":"haiku","cluster_idle":true,"to_agent":null,"to_bot_id":"cx","to_run_id":null}` {
+		t.Fatalf("idle: %d %s", code, body)
+	}
+	stopped := member("api", false, false)
+	stopped.Queue = 5
+	e.f.clusters = []expertcluster.Cluster{{Name: "haiku", Members: []expertcluster.Member{queuedMember("b", 0), stopped}}}
+	if code, body := e.resolve("bot:cluster:haiku", asPlain); code != http.StatusOK || body != `{"cluster":"haiku","cluster_idle":false,"to_agent":null,"to_bot_id":"api","to_run_id":null}` {
+		t.Fatalf("startable: %d %s", code, body)
+	}
+}

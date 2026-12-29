@@ -393,15 +393,11 @@ func resolveClusterTarget(ctx context.Context, rt *Runtime, sender, name string)
 	if m := cluster.PickToStart(); m != nil {
 		chosen = m.ID
 	}
-	for _, m := range cluster.Members {
-		if chosen == "" && dispatchable(m) && (m.Running || m.Starting) {
-			chosen = m.ID
-		}
+	if chosen == "" {
+		chosen = leastQueued(cluster.Members, func(m expertcluster.Member) bool { return dispatchable(m) && (m.Running || m.Starting) })
 	}
-	for _, m := range cluster.Members {
-		if chosen == "" && dispatchable(m) {
-			chosen = m.ID
-		}
+	if chosen == "" {
+		chosen = leastQueued(cluster.Members, dispatchable)
 	}
 	if chosen == "" {
 		if out, ok := agyFallbackMember(ctx, rt, sender, cluster.Members); ok {
@@ -412,11 +408,14 @@ func resolveClusterTarget(ctx context.Context, rt *Runtime, sender, name string)
 	return clusterReply(ctx, rt, sender, chosen, name, false)
 }
 
-func minID(members []expertcluster.Member, keep func(expertcluster.Member) bool) string {
-	best := ""
+func leastQueued(members []expertcluster.Member, keep func(expertcluster.Member) bool) string {
+	best, bestQueue := "", 0
 	for _, m := range members {
-		if keep(m) && (best == "" || m.ID < best) {
-			best = m.ID
+		if !keep(m) {
+			continue
+		}
+		if best == "" || m.Queue < bestQueue || (m.Queue == bestQueue && m.ID < best) {
+			best, bestQueue = m.ID, m.Queue
 		}
 	}
 	return best
@@ -464,10 +463,10 @@ func chooseAutoMember(ctx context.Context, rt *Runtime, sender, cluster string, 
 		chosen = m.ID
 	}
 	if chosen == "" {
-		chosen = minID(members, func(m expertcluster.Member) bool { return dispatchable(m) && (m.Running || m.Starting) })
+		chosen = leastQueued(members, func(m expertcluster.Member) bool { return dispatchable(m) && (m.Running || m.Starting) })
 	}
 	if chosen == "" {
-		chosen = minID(members, dispatchable)
+		chosen = leastQueued(members, dispatchable)
 	}
 	if chosen == "" {
 		if out, ok := agyFallbackMember(ctx, rt, sender, members); ok {

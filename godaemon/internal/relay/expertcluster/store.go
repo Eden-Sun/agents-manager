@@ -64,6 +64,24 @@ func (d *Deps) now() time.Time {
 
 func (d *Deps) read(fn func(q db.CoreConn) error) error { return d.Store.Read(fn) }
 
+func countByBot(ctx context.Context, q db.CoreConn, stmt string, projectID string) (map[string]int, error) {
+	rows, err := q.QueryContext(ctx, stmt, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int64
+		if err := rows.Scan(db.StrictDests(&id, &n)...); err != nil {
+			return nil, err
+		}
+		out[id] = int(n)
+	}
+	return out, rows.Err()
+}
+
 func scanStrings(ctx context.Context, q db.CoreConn, stmt string, args ...any) ([]string, error) {
 	rows, err := q.QueryContext(ctx, stmt, args...)
 	if err != nil {
@@ -213,6 +231,14 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 		if err != nil {
 			return err
 		}
+		queued, err := countByBot(ctx, q, sqlQueuedTurnsByBot, projectID)
+		if err != nil {
+			return err
+		}
+		pending, err := countByBot(ctx, q, sqlPendingRelayByBot, projectID)
+		if err != nil {
+			return err
+		}
 		var menu map[string]int
 		if d.Menu != nil {
 			menu = d.Menu.MenuPositions(projectID)
@@ -226,6 +252,7 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 				run = &r
 			}
 			m := memberOf(b, run)
+			m.Queue = queued[m.ID] + pending[m.ID]
 			if pos, ok := menu[m.ID]; ok {
 				p := pos
 				m.MenuPos = &p
