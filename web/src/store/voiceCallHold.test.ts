@@ -891,20 +891,26 @@ test('被新通話取代的舊頁面醒來：結束為 call_gone，不再開麥�
   assert.equal(readCallResume(), null)
 })
 
-test('被新通話取代的舊頁面以 resume 接回：daemon 回 call_gone，直接結束，不開音訊', async () => {
+test('被新通話取代的舊頁面以 resume 接回：本機麥克風開一次，收到 call_gone 後全部停掉、不送出音訊，結束為 call_gone 並清掉意圖', async () => {
   const h = await setup()
   await h.establish()
   h.visible(false)
+  assert.equal(h.mic.live(), 0)
+  const beforeResume = h.mic.streams()
   h.status = HELD_30
   h.visible(true)
   await flush()
-  const opened = h.mic.streams()
+  assert.equal(h.conns.length, 2)
+  assert.equal(h.mic.streams(), beforeResume + 1, 'the resume opened the microphone once')
+  assert.equal(h.mic.live(), 1, 'the resumed microphone is live while the call is connecting')
   h.conns[1]!.cb.onEnded({ reason: 'call_gone' })
   await flush()
   const s = await phase()
   assert.equal(s.phase, 'ended')
   assert.equal(s.endedReason, 'call_gone')
-  assert.equal(h.mic.streams(), opened)
+  assert.equal(h.mic.live(), 0, 'no live microphone track is left after call_gone')
+  assert.equal(h.mic.streams(), beforeResume + 1, 'call_gone did not open the microphone again')
+  assert.equal(h.conns[1]!.frames, 0, 'no audio frame was sent on the resumed connection')
   assert.equal(readCallResume(), null)
 })
 
