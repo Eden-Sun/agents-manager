@@ -63,6 +63,10 @@ func (s Service) race(point, botID string) {
 	}
 }
 
+func ClearKeysFor(kind string) []string {
+	return clearKeys(kind)
+}
+
 func clearKeys(kind string) []string {
 	switch kinds.Harness(kind) {
 	case "claude", "codex", "grok":

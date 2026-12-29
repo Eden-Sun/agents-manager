@@ -61,6 +61,7 @@ func (s *Service) SweepAt(ctx context.Context, host *string, now ports.MonoTime,
 			closed = append(closed, id)
 		}
 	}
+	s.healSweep(ctx, host)
 	return closed
 }
 

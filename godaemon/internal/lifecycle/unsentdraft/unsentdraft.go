@@ -63,13 +63,14 @@ type Checker struct {
 	mu         sync.Mutex
 	unreadable unreadable
 	diagnosed  map[string]bool
+	healed     map[string]bool
 }
 
 func New(d Deps) *Checker {
 	if d.Now == nil {
 		d.Now = db.Now
 	}
-	return &Checker{d: d, unreadable: unreadable{rounds: map[string]roundEntry{}}, diagnosed: map[string]bool{}}
+	return &Checker{d: d, unreadable: unreadable{rounds: map[string]roundEntry{}}, diagnosed: map[string]bool{}, healed: map[string]bool{}}
 }
 
 type roundEntry struct {
