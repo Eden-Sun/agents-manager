@@ -1,5 +1,5 @@
 import { useT } from '../lib/i18n'
-import { hangupVoiceCall, resumeHeldVoiceCall, restoreVoiceCallAudio, useVoiceCallStore } from '../store/voiceCall'
+import { hangupVoiceCall, recheckVoiceCall, resumeHeldVoiceCall, restoreVoiceCallAudio, useVoiceCallStore } from '../store/voiceCall'
 import './voiceCallHeld.css'
 
 export function VoiceCallHeldPrompt() {
@@ -40,6 +40,9 @@ export function VoiceCallHeldPrompt() {
       <div className="vc-held-box" role="alert">
         <strong>{t('這通通話已在另一個分頁開啟')}</strong>
         <div className="vc-held-actions">
+          <button type="button" className="btn primary" onClick={() => recheckVoiceCall()}>
+            {t('再試一次')}
+          </button>
           <button type="button" className="btn" onClick={() => hangupVoiceCall()}>
             {t('結束通話')}
           </button>

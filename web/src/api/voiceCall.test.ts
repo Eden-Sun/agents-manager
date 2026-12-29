@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { VOICE_CALL_STALL_MS, connectVoiceCall, fetchVoiceCallHold, hangupVoiceCallById, voiceCallUrl, type VoiceCallEndedMsg, type VoiceCallNoticeMsg, type VoiceCallStateMsg } from './voiceCall'
+import { connectVoiceCall, fetchVoiceCallHold, hangupVoiceCallById, voiceCallUrl, type VoiceCallEndedMsg, type VoiceCallNoticeMsg, type VoiceCallStateMsg } from './voiceCall'
 import { installMockTransport, rawTransport } from './index'
 import { ApiError } from './types'
 import { FrameChunker, VOICE_CALL_FRAME_BYTES, VOICE_CALL_FRAME_SAMPLES, int16ToS16leBuffer, s16leBufferToFloat32, waitForRunningContext } from '../lib/voiceCallAudio'
@@ -635,7 +635,7 @@ test('保留狀態與結束保留中的通話走 call id 路由，404 回 gone',
   }
 })
 
-test('卡住的連線（送出緩衝長時間不排空）：心跳偵測到後主動斷開並交給保留流程，不等 TCP 逾時', async () => {
+test('健康的前景通話：每次心跳採樣時都有一則音訊在排隊、之間排空，長時間也不會被斷開', async () => {
   const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
   const restoreWS = patchGlobal('WebSocket', FakeSocket)
   const sockets: FakeSocket[] = []
@@ -660,15 +660,53 @@ test('卡住的連線（送出緩衝長時間不排空）：心跳偵測到後�
     )
     await sleep(10)
     sockets[0]!.emitOpen()
-    sockets[0]!.bufferedAmount = 500
-    await sleep(30)
-    clock += VOICE_CALL_STALL_MS - 1_000
-    await sleep(30)
-    assert.equal(detached, 0, 'not yet stalled long enough')
-    clock += 2_000
-    await sleep(30)
-    assert.equal(detached, 1)
-    assert.equal(sockets[0]!.readyState, FakeSocket.CLOSED)
+    for (let i = 0; i < 12; i++) {
+      clock += 1_000
+      sockets[0]!.bufferedAmount = 960
+      await sleep(5)
+      sockets[0]!.bufferedAmount = 0
+      await sleep(25)
+    }
+    assert.equal(detached, 0)
+    assert.equal(sockets[0]!.readyState, FakeSocket.OPEN)
+    assert.ok(sockets[0]!.sent.filter((m) => m === '{"type":"heartbeat"}').length >= 10)
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})
+
+test('能力旗標只在有宣告時放進 start 與 resume', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const deps = (capabilities?: readonly string[]) => ({
+    mintTicket: async () => 'tk',
+    createSocket: (url: string) => {
+      const s = new FakeSocket(url)
+      sockets.push(s)
+      return s as unknown as WebSocket
+    },
+    now: () => 1_000,
+    foreground: () => true,
+    heartbeatMs: 10_000,
+    capabilities,
+  })
+  const cb = { onState() {}, onNotice() {}, onEnded() {}, onDetached() {}, onAudio() {} }
+  try {
+    connectVoiceCall('b1', cb, deps(['heartbeat']))
+    await sleep(10)
+    sockets[0]!.emitOpen()
+    assert.equal(sockets[0]!.sent[0], '{"type":"start","capabilities":["heartbeat"]}')
+    connectVoiceCall('b1', cb, deps(undefined))
+    await sleep(10)
+    sockets[1]!.emitOpen()
+    assert.equal(sockets[1]!.sent[0], '{"type":"start"}')
+    connectVoiceCall('b1', cb, deps(['heartbeat']), undefined, { callId: 'c9', confirm: true, muted: false })
+    await sleep(10)
+    sockets[2]!.emitOpen()
+    assert.equal(sockets[2]!.sent[0], '{"type":"resume","call_id":"c9","confirm":true,"capabilities":["heartbeat"]}')
   } finally {
     restoreLoc()
     restoreWS()

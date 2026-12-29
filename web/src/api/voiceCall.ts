@@ -54,6 +54,7 @@ export interface VoiceCallTransportDeps {
   now: () => number
   foreground?: () => boolean
   heartbeatMs?: number
+  capabilities?: readonly string[]
 }
 
 export interface VoiceCallHoldStatus {
@@ -66,7 +67,7 @@ export interface VoiceCallHoldStatus {
 
 export const VOICE_CALL_TICKET_TIMEOUT_MS = 5_000
 export const VOICE_CALL_HEARTBEAT_MS = 5_000
-export const VOICE_CALL_STALL_MS = 10_000
+export const VOICE_CALL_CAPABILITIES: readonly string[] = []
 const HANGUP_LINGER_MS = 15_000
 const MAX_FRAMES_PER_SEC = 55
 
@@ -241,6 +242,8 @@ export function connectVoiceCall(
   let endedSent = false
   let hangupSent = false
   let heartbeat: ReturnType<typeof setInterval> | null = null
+  const capabilities = deps.capabilities ?? VOICE_CALL_CAPABILITIES
+  const capFields = capabilities.length > 0 ? { capabilities: [...capabilities] } : {}
   let muted = resume?.muted ?? false
   let muteSyncPending = false
   const sentTimestamps: number[] = []
@@ -252,18 +255,8 @@ export function connectVoiceCall(
 
   const startHeartbeat = (ws: WebSocket) => {
     stopHeartbeat()
-    let stalledSince: number | null = null
     heartbeat = setInterval(() => {
       if (socket !== ws || ws.readyState !== WebSocket.OPEN || !foreground()) return
-      if (ws.bufferedAmount > 0) {
-        stalledSince ??= deps.now()
-        if (deps.now() - stalledSince >= VOICE_CALL_STALL_MS) {
-          detach()
-          return
-        }
-      } else {
-        stalledSince = null
-      }
       try {
         ws.send(JSON.stringify({ type: 'heartbeat' }))
       } catch {
@@ -358,7 +351,7 @@ export function connectVoiceCall(
         return
       }
       if (isResume && callId) {
-        ws.send(JSON.stringify(resume?.confirm ? { type: 'resume', call_id: callId, confirm: true } : { type: 'resume', call_id: callId }))
+        ws.send(JSON.stringify({ type: 'resume', call_id: callId, ...(resume?.confirm ? { confirm: true } : {}), ...capFields }))
         muteSyncPending = true
         ws.send(JSON.stringify({ type: 'mute', on: muted }))
         ws.send(JSON.stringify({ type: 'heartbeat' }))
@@ -368,7 +361,7 @@ export function connectVoiceCall(
         const begin = (mic?: number) => {
           if (closed || socket !== ws || ws.readyState !== WebSocket.OPEN) return
           started = true
-          ws.send(JSON.stringify(mic === undefined ? { type: 'start' } : { type: 'start', mic, ticket: ticketMs, socket: socketMs }))
+          ws.send(JSON.stringify({ type: 'start', ...(mic === undefined ? {} : { mic, ticket: ticketMs, socket: socketMs }), ...capFields }))
           startHeartbeat(ws)
           if (muted) {
             muteSyncPending = true

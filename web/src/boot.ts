@@ -8,7 +8,7 @@ import { startResetCreditExpiryNotice, startResetCreditsNotice } from './store/r
 import { startResetCreditOfferNotice } from './store/resetCreditOffer'
 import { reloadLosesWork } from './store/reloadLosesWork'
 import { useStore } from './store/store'
-import { restoreHeldVoiceCall, startVoiceCallLifecycle, useVoiceCallStore } from './store/voiceCall'
+import { restoreHeldVoiceCall, startVoiceCallLifecycle, stopVoiceCallMedia, useVoiceCallStore } from './store/voiceCall'
 
 let stopRouteSync: (() => void) | undefined
 let stopShelf: (() => void) | undefined
@@ -32,6 +32,7 @@ function stopAppServices(): void {
   stopExpiry?.()
   stopOffer?.()
   stopVoiceCall?.()
+  stopVoiceCallMedia()
   unsubVoiceCallReady?.()
   unsubVoiceCallReady = undefined
 }

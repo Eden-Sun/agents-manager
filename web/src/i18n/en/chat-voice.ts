@@ -8,6 +8,7 @@ export default {
   '（Live 失敗：{reason}）': '(Live failed: {reason})',
   '通話保留中': 'Call on hold',
   '這通通話已在另一個分頁開啟': 'This call is already open in another tab.',
+  '再試一次': 'Try again',
   '結束中…': 'Ending…',
   '正在結束通話…': 'Ending call…',
   '無法結束通話，請再試一次': 'Could not end the call. Try again.',

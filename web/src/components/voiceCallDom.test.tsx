@@ -492,7 +492,9 @@ test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得�
   })
 
   const p1 = startVoiceCall('b1', 'voice-bot')
+  await new Promise((r) => setTimeout(r, 0))
   hangupVoiceCall()
+  await new Promise((r) => setTimeout(r, 0))
   resolveFirst({
     play() {},
     stop() {
@@ -531,12 +533,14 @@ test('review #1：麥克風權限等待中掛斷（或掛斷後重撥）不得�
   })
 
   const pA = startVoiceCall('b1', 'voice-bot')
+  await new Promise((r) => setTimeout(r, 0))
   hangupVoiceCall()
   const pB = startVoiceCall('b1', 'voice-bot')
   resolveA({ play() {}, stop() { stoppedA++ } })
   await pA
   assert.equal(stoppedA, 1)
   assert.equal(connectCount, 0)
+  await new Promise((r) => setTimeout(r, 0))
   resolveB({ play() {}, stop() { stoppedB++ } })
   await pB
   assert.equal(stoppedB, 0)
@@ -849,7 +853,7 @@ test('連線先結束後麥克風才回來：晚到的音訊立刻停掉、晚�
           },
           () => undefined,
         )
-        queueMicrotask(() => end(cb))
+        setTimeout(() => end(cb), 5)
         return {
           sendAudio() {},
           setMuted() {},
@@ -862,7 +866,7 @@ test('連線先結束後麥克風才回來：晚到的音訊立刻停掉、晚�
       },
     })
     const p = startVoiceCall('b1', 'voice-bot')
-    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 20))
     return { p, resolveMic: (a: Audio) => resolveMic(a), rejectMic: (e: Error) => rejectMic(e), started: () => started, closed: () => closed }
   }
 
@@ -907,6 +911,8 @@ test('user hang-up closes call sheet and bar at once without a toast (open and m
     foreground: () => true,
     holdStatus: async () => 'gone',
     hangupById: async () => 'ok',
+    holdRetryMs: 5,
+    endingRetryMs: 5,
     startAudio: async () => ({ play() {}, stop() {} }),
     connect: (_id, cb) => {
       onEndedCb = cb.onEnded
@@ -1184,4 +1190,34 @@ test('保留中的通話已在另一個分頁開啟：顯示提示，只提供�
   await settle()
   assert.equal(hangups, 1)
   assert.equal(useVoiceCallStore.getState().phase, 'idle')
+})
+
+test('已在另一個分頁開啟：可以再試一次檢查，會再問 daemon 一次', async () => {
+  const { setVoiceCallDepsForTest: setDeps } = await import('../store/voiceCall')
+  let checks = 0
+  setDeps({
+    support: () => 'ok',
+    hangupById: async () => 'ok',
+    holdStatus: async () => {
+      checks += 1
+      return { held: false, heldSeconds: 0, remainingSeconds: 0, confirmationRequired: false }
+    },
+    foreground: () => true,
+    now: () => Date.now(),
+    holdRetryMs: 5,
+    endingRetryMs: 5,
+  })
+  useStore.setState({ bots: [bot('b1', 'voice-bot', READY_PHONE)] } as never)
+  const root = await mount(<VoiceCallOverlay />)
+  await act(async () => {
+    useVoiceCallStore.setState({ botId: 'b1', botName: 'voice-bot', callId: 'c1', phase: 'held', holdUntil: Date.now() + 500_000, attachedElsewhere: true, sheetOpen: true })
+  })
+  await settle()
+  const retry = Array.from(root.querySelectorAll<HTMLButtonElement>('.vc-held-box button')).find((b) => b.textContent === '再試一次')
+  assert.ok(retry)
+  const before = checks
+  await click(retry)
+  await settle()
+  assert.equal(checks, before + 1)
+  assert.equal(useVoiceCallStore.getState().attachedElsewhere, true)
 })
