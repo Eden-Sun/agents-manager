@@ -2,6 +2,7 @@ package kidscache
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +217,26 @@ func TestPromptCacheCountsIdleFromItsOwnCall(t *testing.T) {
 	k := NewKid("c", run, m, last, now)
 	if k.IdleSecs == nil || *k.IdleSecs != 3*3600 || k.WarmSecs == nil || *k.WarmSecs != 0 {
 		t.Fatalf("%+v", k)
+	}
+}
+
+func TestKidsListAndAnnotatedRunAgreeAfterEachKindOfCompaction(t *testing.T) {
+	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	done := "2026-10-04T11:50:00.000Z"
+	compacted := "2026-10-04T11:55:00.000Z"
+	status := `{"prompt_cache":{"warm":true,"ttl":"1h","expires_at":` + strconv.FormatInt(now.Unix()+600, 10) + `}}`
+	for name, last := range map[string]*cacheclock.LastTurn{
+		"manual": {Status: "completed", CompletedAt: &done, CompactedAt: &compacted, CompactCommand: true},
+		"warm":   {Status: "completed", CompletedAt: &done, CompactedAt: &compacted},
+		"system": {Status: "completed", CompletedAt: &done, SystemCompactedAt: &compacted},
+	} {
+		run := &RunView{ID: "r-" + name, AgentStatus: "idle"}
+		m := map[string]any{"id": run.ID, "agent_status": run.AgentStatus, "status_json": status}
+		cacheclock.New(noWindows{}, portstest.NewFakeClock(now.UnixMilli())).Annotate(m, "claude", last, now)
+		pc, _ := m["prompt_cache"].(map[string]any)
+		c := NewKid("c", run, m, last, now)
+		if m["cache_compacted"] != true || pc == nil || pc["warm"] != false || c.WarmSecs == nil || *c.WarmSecs != 0 {
+			t.Fatalf("%s: run=%v pc=%v kid=%+v", name, m["cache_compacted"], pc, c)
+		}
 	}
 }
