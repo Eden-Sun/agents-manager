@@ -30,7 +30,7 @@ func countKey(b *fakeBots, key string) int {
 
 func parkedHeldCall(s *Service, id string) *Call {
 	return &Call{
-		ID: id, BotID: "b1", s: s, endc: make(chan ending, 1), done: make(chan struct{}),
+		ID: id, BotID: "b1", s: s, cancel: func() {}, endc: make(chan ending, 1), done: make(chan struct{}),
 		mic: newRing(), speaker: newRing(), held: true, heldAt: time.Now(),
 	}
 }
@@ -279,5 +279,45 @@ func TestTwoParallelStartsOfAHeldBotMakeOneCall(t *testing.T) {
 	wg.Wait()
 	if won != 1 {
 		t.Fatalf("%d starts succeeded, want exactly 1", won)
+	}
+}
+
+func TestAfterATimedOutReplacementTheNextStartWaitsAgainAndStarts(t *testing.T) {
+	s, _ := newService(newBots())
+	sequentialIDs(s, "call-2", "call-3")
+	prev := parkedHeldCall(s, "call-1")
+	s.current = prev
+	if _, _, no := s.Start(t.Context(), "b1"); no == nil || no.Reason != RefuseEnding {
+		t.Fatalf("first start = %+v, want call_ending", no)
+	}
+	prev.finish(ending{reason: EndReplaced})
+	fresh, l, no := s.Start(t.Context(), "b1")
+	if no != nil {
+		t.Fatalf("start after the old call finished = %+v", no)
+	}
+	if fresh.ID != "call-3" {
+		t.Fatalf("new call id %q", fresh.ID)
+	}
+	waitState(t, l, listening)
+	fresh.EndFrom(l, EndHangup)
+	waitEnd(t, l)
+}
+
+func TestWhileTheOldCallStillHangsTheNextStartAnswersCallEndingNotBusy(t *testing.T) {
+	s, _ := newService(newBots())
+	sequentialIDs(s, "call-2", "call-3")
+	prev := parkedHeldCall(s, "call-1")
+	s.current = prev
+	if _, _, no := s.Start(t.Context(), "b1"); no == nil || no.Reason != RefuseEnding {
+		t.Fatalf("first start = %+v, want call_ending", no)
+	}
+	if _, _, no := s.Start(t.Context(), "b1"); no == nil || no.Reason != RefuseEnding {
+		t.Fatalf("second start while the old call still hangs = %+v, want call_ending", no)
+	}
+	s.mu.Lock()
+	cur := s.current
+	s.mu.Unlock()
+	if cur != prev {
+		t.Fatal("a new call was started on top of the old one")
 	}
 }

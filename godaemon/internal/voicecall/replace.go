@@ -11,7 +11,7 @@ func (c *Call) markReplaced() bool {
 	if c.over {
 		return true
 	}
-	if c.replacing || c.link != nil || c.meeting != nil || !c.held {
+	if !c.replacing && (c.link != nil || c.meeting != nil || !c.held) {
 		return false
 	}
 	c.replacing = true
