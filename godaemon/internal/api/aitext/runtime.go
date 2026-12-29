@@ -19,9 +19,9 @@ const group = "ai-text"
 
 type VoiceCalls interface {
 	Start(ctx context.Context, botID string) (*voicecall.Call, *voicecall.Link, *voicecall.Refusal)
-	Resume(botID, callID string) (*voicecall.Call, *voicecall.Link, *voicecall.Refusal)
+	Resume(botID, callID string, confirm bool) (*voicecall.Call, *voicecall.Link, *voicecall.Refusal)
 	HangUpCall(botID, callID string) bool
-	HoldStatus(botID, callID string) (voicecall.Hold, bool)
+	HoldStatus(botID, callID string) (voicecall.HoldState, bool)
 }
 
 type Runtime struct {

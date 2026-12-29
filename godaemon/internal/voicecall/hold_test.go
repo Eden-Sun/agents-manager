@@ -15,6 +15,27 @@ func holdService(t *testing.T, hold time.Duration) (*Service, *fakeAudio, *fakeB
 	return s, a, b
 }
 
+func heldAtOf(c *Call) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.heldAt
+}
+
+func waitHoldEvent(t *testing.T, l *Link, held bool) Hold {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case e := <-l.Events:
+			if h, ok := e.(Hold); ok && h.Held == held {
+				return h
+			}
+		case <-deadline:
+			t.Fatalf("no hold event with held=%v", held)
+		}
+	}
+}
+
 func TestAHeldCallKeepsItsBotAndItsHostUntilItEnds(t *testing.T) {
 	s, _, _ := holdService(t, 2*time.Second)
 	c, l, no := s.Start(context.Background(), "b1")
@@ -23,8 +44,8 @@ func TestAHeldCallKeepsItsBotAndItsHostUntilItEnds(t *testing.T) {
 	}
 	waitState(t, l, listening)
 	c.Hold(l)
-	if h := c.holdView(); !h.Held || h.Deadline == "" {
-		t.Fatalf("not held: %+v", h)
+	if h, ok := s.HoldStatus("b1", "call-1"); !ok || !h.Held {
+		t.Fatalf("not held: %+v %v", h, ok)
 	}
 	if _, _, no := s.Start(context.Background(), "b1"); no == nil || no.Reason != RefuseBusy {
 		t.Fatalf("a held call must still hold the bot: %+v", no)
@@ -42,35 +63,147 @@ func TestRepeatedHoldSignalsNeverExtendTheDeadline(t *testing.T) {
 	c, l, _ := s.Start(context.Background(), "b1")
 	waitState(t, l, listening)
 	c.Hold(l)
-	first := c.holdView().Deadline
+	first := heldAtOf(c)
 	time.Sleep(100 * time.Millisecond)
 	c.Hold(l)
 	c.Detach(l)
-	if got := c.holdView().Deadline; got != first {
-		t.Fatalf("deadline moved from %s to %s", first, got)
+	s.HoldStatus("b1", "call-1")
+	if got := heldAtOf(c); !got.Equal(first) {
+		t.Fatalf("held_at moved from %v to %v", first, got)
 	}
 }
 
-func TestTheHoldEndsTheCallAtItsDeadline(t *testing.T) {
-	s, _, _ := holdService(t, 300*time.Millisecond)
+func TestRepeatedDisconnectsDuringTheReturnNeverResetHeldAt(t *testing.T) {
+	s, _, _ := holdService(t, 5*time.Second)
 	c, l, _ := s.Start(context.Background(), "b1")
 	waitState(t, l, listening)
-	started := time.Now()
 	c.Detach(l)
+	first := heldAtOf(c)
+	time.Sleep(50 * time.Millisecond)
+	_, l2, no := s.Resume("b1", "call-1", false)
+	if no != nil {
+		t.Fatalf("%+v", no)
+	}
+	c.Detach(l2)
+	_, l3, no := s.Resume("b1", "call-1", false)
+	if no != nil {
+		t.Fatalf("%+v", no)
+	}
+	c.Detach(l3)
+	if got := heldAtOf(c); !got.Equal(first) {
+		t.Fatalf("held_at moved from %v to %v", first, got)
+	}
+	if h, _ := s.HoldStatus("b1", "call-1"); !h.Held {
+		t.Fatal("a return without a live link released the hold")
+	}
+}
+
+func TestAReturnIsConfirmedOnlyByALiveLink(t *testing.T) {
+	s, _, _ := holdService(t, 5*time.Second)
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Detach(l)
+	_, l2, no := s.Resume("b1", "call-1", false)
+	if no != nil {
+		t.Fatalf("%+v", no)
+	}
+	c.Alive(l2)
+	if h := waitHoldEvent(t, l2, false); h.CallID != "call-1" {
+		t.Fatalf("%+v", h)
+	}
+	if st, _ := s.HoldStatus("b1", "call-1"); st.Held {
+		t.Fatal("still held after the live link")
+	}
+}
+
+func TestAMicFrameConfirmsTheReturnToo(t *testing.T) {
+	s, _, _ := holdService(t, 5*time.Second)
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Detach(l)
+	_, l2, _ := s.Resume("b1", "call-1", false)
+	c.Mic(l2, make([]byte, FrameBytes), time.Now())
+	waitHoldEvent(t, l2, false)
+}
+
+func TestAResumeAfterTheReconnectWindowNeedsConfirmation(t *testing.T) {
+	s, _, _ := holdService(t, 5*time.Second)
+	s.Timing.Reconnect = 100 * time.Millisecond
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Detach(l)
+	time.Sleep(150 * time.Millisecond)
+	if _, _, no := s.Resume("b1", "call-1", false); no == nil || no.Reason != RefuseConfirm {
+		t.Fatalf("resume without confirmation: %+v", no)
+	}
 	select {
 	case <-c.done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("the held call never ended")
+		t.Fatal("a refused resume ended the call")
+	default:
 	}
-	if waited := time.Since(started); waited < 250*time.Millisecond {
-		t.Fatalf("ended after %v, before the 300ms hold", waited)
+	if _, l2, no := s.Resume("b1", "call-1", true); no != nil || l2 == nil {
+		t.Fatalf("confirmed resume refused: %+v", no)
+	}
+}
+
+func TestTheReturnWindowsAtTheBoundaries(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		away    time.Duration
+		confirm bool
+		want    string
+	}{
+		{59 * time.Second, false, ""},
+		{60 * time.Second, false, RefuseConfirm},
+		{60 * time.Second, true, ""},
+		{599 * time.Second, false, RefuseConfirm},
+		{599 * time.Second, true, ""},
+		{600 * time.Second, false, EndHoldExpired},
+		{600 * time.Second, true, EndHoldExpired},
+	} {
+		call := &Call{ID: "c1", BotID: "b1", s: &Service{Timing: Timing{Hold: 10 * time.Minute, Reconnect: time.Minute}}, mic: newRing(), speaker: newRing()}
+		call.held, call.heldAt = true, now.Add(-c.away)
+		link, no := call.reattach(now, c.confirm)
+		switch {
+		case c.want == "" && (link == nil || no != nil):
+			t.Fatalf("away %v confirm %v: %+v", c.away, c.confirm, no)
+		case c.want != "" && (link != nil || no == nil || no.Reason != c.want):
+			t.Fatalf("away %v confirm %v: link %v refusal %+v, want %s", c.away, c.confirm, link, no, c.want)
+		}
+	}
+}
+
+func TestHoldStatusIsReadOnlyAndReportsTheFields(t *testing.T) {
+	s, _, _ := holdService(t, 2*time.Second)
+	s.Timing.Reconnect = 100 * time.Millisecond
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	if st, ok := s.HoldStatus("b1", "call-1"); !ok || st.Held || st.HeldSeconds != 0 || st.RemainingSeconds != 0 || st.ConfirmationRequired || st.BotID != "b1" || st.CallID != "call-1" {
+		t.Fatalf("live call: %+v %v", st, ok)
+	}
+	c.Detach(l)
+	at := heldAtOf(c)
+	st, ok := s.HoldStatus("b1", "call-1")
+	if !ok || !st.Held || st.RemainingSeconds < 1 || st.RemainingSeconds > 2 || st.ConfirmationRequired {
+		t.Fatalf("held: %+v %v", st, ok)
+	}
+	time.Sleep(150 * time.Millisecond)
+	st, _ = s.HoldStatus("b1", "call-1")
+	if !st.ConfirmationRequired || st.HeldSeconds != 0 {
+		t.Fatalf("after the window: %+v", st)
+	}
+	if got := heldAtOf(c); !got.Equal(at) {
+		t.Fatalf("a status query moved held_at from %v to %v", at, got)
+	}
+	if _, ok := s.HoldStatus("b1", "other"); ok {
+		t.Fatal("status for another call")
 	}
 }
 
 func TestAResumeAfterTheDeadlineIsRefused(t *testing.T) {
-	c := &Call{ID: "c1", BotID: "b1", s: &Service{Timing: Timing{Hold: time.Second}}}
+	c := &Call{ID: "c1", BotID: "b1", s: &Service{Timing: Timing{Hold: time.Second, Reconnect: time.Minute}}, mic: newRing(), speaker: newRing()}
 	c.held, c.heldAt = true, time.Now().Add(-2*time.Second)
-	link, no := c.reattach(time.Now())
+	link, no := c.reattach(time.Now(), true)
 	if link != nil || no == nil || no.Reason != EndHoldExpired {
 		t.Fatalf("link %v, refusal %+v", link, no)
 	}
@@ -146,27 +279,5 @@ func TestHangUpCallEndsAHeldCallOnlyForItsOwnID(t *testing.T) {
 	case <-c.done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("hangup did not end the held call")
-	}
-}
-
-func TestHoldStatusReportsTheStartAndTheDeadline(t *testing.T) {
-	s, _, _ := holdService(t, 2*time.Second)
-	c, l, _ := s.Start(context.Background(), "b1")
-	waitState(t, l, listening)
-	if h, ok := s.HoldStatus("b1", "call-1"); !ok || h.Held {
-		t.Fatalf("live call reported %+v %v", h, ok)
-	}
-	c.Detach(l)
-	h, ok := s.HoldStatus("b1", "call-1")
-	if !ok || !h.Held || h.HeldAt == "" || h.Deadline == "" {
-		t.Fatalf("%+v %v", h, ok)
-	}
-	at, err1 := time.Parse(holdTimeFormat, h.HeldAt)
-	end, err2 := time.Parse(holdTimeFormat, h.Deadline)
-	if err1 != nil || err2 != nil || end.Sub(at) != 2*time.Second {
-		t.Fatalf("held %s until %s (%v %v)", h.HeldAt, h.Deadline, err1, err2)
-	}
-	if _, ok := s.HoldStatus("b1", "other"); ok {
-		t.Fatal("status for another call")
 	}
 }

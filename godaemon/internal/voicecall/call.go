@@ -111,17 +111,12 @@ func (c *Call) attachLocked(now time.Time) *Link {
 		old.final = NewEnded(EndReplaced, "")
 		close(old.Closed)
 	}
-	wasHeld := c.held
 	c.link, c.lostAt = l, time.Time{}
-	c.held, c.heldAt = false, time.Time{}
 	c.mic.clear()
 	c.speaker.clear()
 	l.Events <- c.view
 	if c.toolsBlocked {
 		l.Events <- Notice{Type: "notice", Code: "tools_blocked"}
-	}
-	if wasHeld {
-		l.Events <- c.holdViewLocked()
 	}
 	return l
 }
@@ -157,6 +152,9 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 	defer c.mu.Unlock()
 	if c.link != l {
 		return true
+	}
+	if c.held {
+		c.releaseHoldLocked()
 	}
 	if len(frame) != FrameBytes {
 		slog.Warn("voice call: bad audio", "call", c.ID, "bot", c.BotID, "cause", "wrong_frame_size", "bytes", len(frame), "expected", FrameBytes)

@@ -33,6 +33,7 @@ const (
 	RefuseGone            = "call_gone"
 	RefuseRestart         = "bot_needs_restart"
 	RefuseEnding          = "call_ending"
+	RefuseConfirm         = "confirmation_required"
 	NoticeHoldUnsupported = "hold_unsupported"
 )
 
@@ -99,6 +100,7 @@ type Timing struct {
 	Start      time.Duration
 	Rejoin     time.Duration
 	Hold       time.Duration
+	Reconnect  time.Duration
 	Limit      time.Duration
 	Warn       time.Duration
 	HangUp     time.Duration
@@ -113,7 +115,7 @@ func DefaultTiming() Timing {
 	return Timing{
 		Poll: 400 * time.Millisecond, Dial: 100 * time.Millisecond, Hidden: 1200 * time.Millisecond,
 		Echo: 2 * time.Second, Ready: 3 * time.Second, Settle: 50 * time.Millisecond, Talk: 150 * time.Millisecond, Start: 20 * time.Second,
-		Rejoin: 10 * time.Second, Hold: 10 * time.Minute, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
+		Rejoin: 10 * time.Second, Hold: 10 * time.Minute, Reconnect: time.Minute, Limit: 30 * time.Minute, Warn: time.Minute, HangUp: 3 * time.Second, LostChecks: 3,
 		Redial: 2 * time.Second, Lasting: time.Minute, Retry: 5 * time.Second, RetryFor: 2 * time.Minute,
 	}
 }
@@ -199,7 +201,7 @@ func (s *Service) start(ctx context.Context, botID string, slot *MeetingReservat
 	return c, link, nil
 }
 
-func (s *Service) Resume(botID, callID string) (*Call, *Link, *Refusal) {
+func (s *Service) Resume(botID, callID string, confirm bool) (*Call, *Link, *Refusal) {
 	s.mu.Lock()
 	c := s.current
 	s.mu.Unlock()
@@ -209,7 +211,7 @@ func (s *Service) Resume(botID, callID string) (*Call, *Link, *Refusal) {
 	if c.meeting != nil {
 		return nil, nil, &Refusal{Reason: RefuseBusy}
 	}
-	link, no := c.reattach(time.Now())
+	link, no := c.reattach(time.Now(), confirm)
 	if no != nil {
 		if no.Reason == EndHoldExpired {
 			c.End(EndHoldExpired, "")
@@ -230,14 +232,14 @@ func (s *Service) HangUpCall(botID, callID string) bool {
 	return true
 }
 
-func (s *Service) HoldStatus(botID, callID string) (Hold, bool) {
+func (s *Service) HoldStatus(botID, callID string) (HoldState, bool) {
 	s.mu.Lock()
 	c := s.current
 	s.mu.Unlock()
 	if c == nil || callID == "" || c.ID != callID || c.BotID != botID || c.meeting != nil {
-		return Hold{}, false
+		return HoldState{}, false
 	}
-	return c.holdView(), true
+	return c.holdState(time.Now()), true
 }
 
 func (s *Service) HangUp(botID string) {

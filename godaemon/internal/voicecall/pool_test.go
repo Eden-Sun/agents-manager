@@ -254,7 +254,7 @@ func TestPoolBotMovesHostDuringCallResumeAndHangUp(t *testing.T) {
 	hosts["bot-a"] = "host-b"
 	mu.Unlock()
 
-	c2, l2, no := p.Resume("bot-a", c.ID)
+	c2, l2, no := p.Resume("bot-a", c.ID, false)
 	if no != nil || c2 != c || l2 == nil {
 		t.Fatalf("resume after host move failed: c=%v l=%v no=%+v", c2, l2, no)
 	}

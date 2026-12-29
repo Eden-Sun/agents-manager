@@ -62,8 +62,8 @@ func TestAHoldMessageLeavesTheCallHeldWithItsDeadline(t *testing.T) {
 	r.send(conn, websocket.MessageText, []byte(`{"type":"hold"}`))
 	waitClosed(t, conn)
 	m := r.waitHeld(true)
-	if m["deadline"] == nil || m["held_at"] == nil {
-		t.Fatalf("no deadline reported: %v", m)
+	if m["call_id"] != "call-1" || m["bot_id"] != "b1" || m["remaining_seconds"] == nil || m["held_seconds"] == nil || m["confirmation_required"] != false {
+		t.Fatalf("status fields: %v", m)
 	}
 	r.ended(r.open(`{"type":"start"}`), voicecall.RefuseBusy)
 	code, _ := r.status("/api/bots/b1/voice/call/other")
@@ -95,6 +95,7 @@ func TestADroppedSocketIsHeldAndResumeReattaches(t *testing.T) {
 	_ = conn.CloseNow()
 	r.waitHeld(true)
 	conn = r.open(`{"type":"resume","call_id":"call-1"}`)
+	r.send(conn, websocket.MessageText, []byte(`{"type":"heartbeat"}`))
 	r.until(conn, func(m map[string]any, _ []byte) bool { return m["type"] == "hold" && m["held"] == false })
 	r.waitHeld(false)
 	r.send(conn, websocket.MessageText, []byte(`{"type":"hangup"}`))
@@ -128,4 +129,27 @@ func (r *callRig) post(path string) (int, string) {
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(raw)
+}
+
+func TestAReturnAfterTheWindowNeedsConfirmation(t *testing.T) {
+	r := newCallRig(t)
+	conn := r.open(`{"type":"start"}`)
+	r.until(conn, isListening)
+	_ = conn.CloseNow()
+	r.waitHeld(true)
+	time.Sleep(400 * time.Millisecond)
+	m := r.waitHeld(true)
+	if m["confirmation_required"] != true {
+		t.Fatalf("no confirmation required after the window: %v", m)
+	}
+	r.ended(r.open(`{"type":"resume","call_id":"call-1"}`), "confirmation_required")
+	if m := r.waitHeld(true); m["confirmation_required"] != true {
+		t.Fatalf("a refused return changed the hold: %v", m)
+	}
+	conn = r.open(`{"type":"resume","call_id":"call-1","confirm":true}`)
+	r.send(conn, websocket.MessageText, []byte(`{"type":"heartbeat"}`))
+	r.until(conn, isListening)
+	r.waitHeld(false)
+	r.send(conn, websocket.MessageText, []byte(`{"type":"hangup"}`))
+	r.ended(conn, voicecall.EndHangup)
 }

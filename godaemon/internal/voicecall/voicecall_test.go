@@ -285,7 +285,7 @@ func newService(b *fakeBots) (*Service, *fakeAudio) {
 	a := &fakeAudio{}
 	return &Service{Bots: b, Audio: a, NewID: func() string { return "call-1" }, Timing: Timing{
 		Poll: 5 * time.Millisecond, Dial: 5 * time.Millisecond, Hidden: 10 * time.Millisecond, Echo: 100 * time.Millisecond, Ready: 50 * time.Millisecond, Settle: time.Millisecond, Talk: 5 * time.Millisecond, Start: 300 * time.Millisecond,
-		Rejoin: 150 * time.Millisecond, Hold: 150 * time.Millisecond, Limit: time.Minute, Warn: time.Second, HangUp: 100 * time.Millisecond, LostChecks: 2,
+		Rejoin: 150 * time.Millisecond, Hold: 150 * time.Millisecond, Reconnect: time.Minute, Limit: time.Minute, Warn: time.Second, HangUp: 100 * time.Millisecond, LostChecks: 2,
 	}}, a
 }
 
@@ -355,7 +355,7 @@ func TestHangUpEndsTheCallAndFreesTheSlot(t *testing.T) {
 	if bot, live := s.ActiveCall(); live {
 		t.Fatalf("still live after the hangup: %q", bot)
 	}
-	if _, _, no := s.Resume("b1", "call-1"); no == nil || no.Reason != RefuseGone {
+	if _, _, no := s.Resume("b1", "call-1", false); no == nil || no.Reason != RefuseGone {
 		t.Fatalf("resume after the end: %+v", no)
 	}
 	<-c.done
@@ -434,16 +434,17 @@ func TestRejoinKeepsTheCallAndSilencesTheMicrophone(t *testing.T) {
 	if n := a.dev.loudCount(); n > 2 {
 		t.Fatalf("phone audio reached the microphone after the phone left: %d", n)
 	}
-	if _, _, no := s.Resume("b2", "call-1"); no == nil {
+	if _, _, no := s.Resume("b2", "call-1", false); no == nil {
 		t.Fatal("another bot's ticket joined the call")
 	}
-	_, l2, no := s.Resume("b1", "call-1")
+	_, l2, no := s.Resume("b1", "call-1", false)
 	if no != nil {
 		t.Fatalf("%+v", no)
 	}
 	waitState(t, l2, listening)
+	c.Alive(l2)
 	time.Sleep(200 * time.Millisecond)
-	_, l3, _ := s.Resume("b1", "call-1")
+	_, l3, _ := s.Resume("b1", "call-1", false)
 	if end := waitEnd(t, l2); end.Reason != EndReplaced {
 		t.Fatalf("%+v", end)
 	}
@@ -700,7 +701,7 @@ func TestTheCallSaysWhenToolsAreBlocked(t *testing.T) {
 		}
 		waitState(t, l, listening)
 		c.Detach(l)
-		if _, l, no = s.Resume("b1", c.ID); no != nil {
+		if _, l, no = s.Resume("b1", c.ID, false); no != nil {
 			t.Fatal(no)
 		}
 		told := false

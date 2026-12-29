@@ -1,8 +1,6 @@
 package voicecall
 
-import (
-	"time"
-)
+import "time"
 
 type Hold struct {
 	Type     string `json:"type"`
@@ -10,6 +8,15 @@ type Hold struct {
 	Held     bool   `json:"held"`
 	HeldAt   string `json:"held_at,omitempty"`
 	Deadline string `json:"deadline,omitempty"`
+}
+
+type HoldState struct {
+	CallID               string `json:"call_id"`
+	BotID                string `json:"bot_id"`
+	Held                 bool   `json:"held"`
+	HeldSeconds          int    `json:"held_seconds"`
+	RemainingSeconds     int    `json:"remaining_seconds"`
+	ConfirmationRequired bool   `json:"confirmation_required"`
 }
 
 const holdTimeFormat = "2006-01-02T15:04:05.000Z"
@@ -35,7 +42,11 @@ func (c *Call) overdueLocked(now time.Time) (ending, bool) {
 	return ending{reason: reason}, true
 }
 
-func (c *Call) holdViewLocked() Hold {
+func (c *Call) confirmNeededLocked(now time.Time) bool {
+	return c.held && now.Sub(c.heldAt) >= c.s.Timing.Reconnect
+}
+
+func (c *Call) holdEventLocked() Hold {
 	h := Hold{Type: "hold", CallID: c.ID, Held: c.held}
 	if c.held {
 		end, _ := c.holdEndLocked()
@@ -44,10 +55,19 @@ func (c *Call) holdViewLocked() Hold {
 	return h
 }
 
-func (c *Call) holdView() Hold {
+func (c *Call) holdState(now time.Time) HoldState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.holdViewLocked()
+	st := HoldState{CallID: c.ID, BotID: c.BotID}
+	if !c.held {
+		return st
+	}
+	end, _ := c.holdEndLocked()
+	st.Held = true
+	st.HeldSeconds = max(int(now.Sub(c.heldAt)/time.Second), 0)
+	st.RemainingSeconds = max(int(end.Sub(now)/time.Second), 0)
+	st.ConfirmationRequired = c.confirmNeededLocked(now)
+	return st
 }
 
 func (c *Call) startHoldLocked(now time.Time) {
@@ -57,6 +77,14 @@ func (c *Call) startHoldLocked(now time.Time) {
 	c.held, c.heldAt = true, now
 	c.mic.clear()
 	c.speaker.clear()
+}
+
+func (c *Call) releaseHoldLocked() {
+	if !c.held {
+		return
+	}
+	c.held, c.heldAt = false, time.Time{}
+	c.sendLocked(Hold{Type: "hold", CallID: c.ID, Held: false})
 }
 
 func (c *Call) detachedLocked(now time.Time) {
@@ -77,18 +105,24 @@ func (c *Call) Hold(l *Link) {
 		c.sendLocked(Notice{Type: "notice", Code: NoticeHoldUnsupported})
 		return
 	}
-	if c.held {
-		return
-	}
 	select {
-	case l.Events <- c.holdViewLocked():
+	case l.Events <- c.holdEventLocked():
 	default:
 	}
 	c.link = nil
+	c.mic.clear()
 	c.startHoldLocked(time.Now())
 }
 
-func (c *Call) reattach(now time.Time) (*Link, *Refusal) {
+func (c *Call) Alive(l *Link) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.link == l {
+		c.releaseHoldLocked()
+	}
+}
+
+func (c *Call) reattach(now time.Time, confirm bool) (*Link, *Refusal) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.over {
@@ -96,6 +130,9 @@ func (c *Call) reattach(now time.Time) (*Link, *Refusal) {
 	}
 	if end, over := c.overdueLocked(now); over {
 		return nil, &Refusal{Reason: end.reason}
+	}
+	if c.confirmNeededLocked(now) && !confirm {
+		return nil, &Refusal{Reason: RefuseConfirm}
 	}
 	l := c.attachLocked(now)
 	if l == nil {

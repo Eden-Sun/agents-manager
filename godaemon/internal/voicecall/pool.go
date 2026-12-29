@@ -184,10 +184,10 @@ func (p *Pool) ReserveMeetingFor(ctx context.Context, botID string) (*MeetingRes
 	return p.forHost(host).reserveMeetingFor(botID)
 }
 
-func (p *Pool) Resume(botID, callID string) (*Call, *Link, *Refusal) {
+func (p *Pool) Resume(botID, callID string, confirm bool) (*Call, *Link, *Refusal) {
 	var refusal *Refusal
 	for _, svc := range p.snapshot() {
-		call, link, no := svc.Resume(botID, callID)
+		call, link, no := svc.Resume(botID, callID, confirm)
 		if call != nil {
 			return call, link, nil
 		}
@@ -210,13 +210,13 @@ func (p *Pool) HangUpCall(botID, callID string) bool {
 	return false
 }
 
-func (p *Pool) HoldStatus(botID, callID string) (Hold, bool) {
+func (p *Pool) HoldStatus(botID, callID string) (HoldState, bool) {
 	for _, svc := range p.snapshot() {
 		if h, ok := svc.HoldStatus(botID, callID); ok {
 			return h, true
 		}
 	}
-	return Hold{}, false
+	return HoldState{}, false
 }
 
 func (p *Pool) HangUp(botID string) {

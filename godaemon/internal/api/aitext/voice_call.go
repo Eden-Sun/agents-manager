@@ -28,12 +28,13 @@ var voiceCallIdle = 15 * time.Second
 var errVoiceCallText = errors.New("voice call: text message too long")
 
 type voiceCallMessage struct {
-	Type   string `json:"type"`
-	CallID string `json:"call_id"`
-	On     *bool  `json:"on"`
-	Mic    *int64 `json:"mic"`
-	Ticket *int64 `json:"ticket"`
-	Socket *int64 `json:"socket"`
+	Type    string `json:"type"`
+	CallID  string `json:"call_id"`
+	On      *bool  `json:"on"`
+	Mic     *int64 `json:"mic"`
+	Ticket  *int64 `json:"ticket"`
+	Socket  *int64 `json:"socket"`
+	Confirm bool   `json:"confirm"`
 }
 
 func voiceCall(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +98,7 @@ func openVoiceCall(ctx context.Context, calls VoiceCalls, conn *websocket.Conn, 
 			call.Phone(time.Since(opened), first.Mic, first.Ticket, first.Socket)
 		}
 	case "resume":
-		call, link, no = calls.Resume(botID, first.CallID)
+		call, link, no = calls.Resume(botID, first.CallID, first.Confirm)
 	default:
 		return nil, nil, &bad
 	}
@@ -139,6 +140,7 @@ func readVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Ca
 		case err == nil && m.Type == "mute" && m.On != nil:
 			call.Mute(ctx, link, *m.On)
 		case err == nil && m.Type == "heartbeat":
+			call.Alive(link)
 		case err == nil && m.Type == "hold":
 			call.Hold(link)
 			return
