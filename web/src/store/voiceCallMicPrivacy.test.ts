@@ -8,6 +8,7 @@ import { trackedMicrophone } from '../testing/liveTracks'
 
 const store = new Map<string, string>()
 const fail = { set: false, remove: false }
+let location: PropertyDescriptor | undefined
 
 before(async () => {
   await setupDom()
@@ -25,9 +26,13 @@ before(async () => {
       },
     },
   })
+  location = Object.getOwnPropertyDescriptor(globalThis, 'location')
   Object.defineProperty(globalThis, 'location', { configurable: true, writable: true, value: { protocol: 'https:', host: 'agm.example' } })
 })
-after(teardownDom)
+after(async () => {
+  if (location) Object.defineProperty(globalThis, 'location', location)
+  await teardownDom()
+})
 
 class Socket {
   static OPEN = 1
@@ -325,4 +330,36 @@ test('a mute that cannot be stored does not reload with an open microphone', asy
   await h.reload()
   assert.equal(h.sockets.length, 0)
   assert.equal(h.audioStarts, 0)
+})
+
+test('a status answer of muted:false confirms the unmute, so a later daemon mute is not undone', async () => {
+  const h = await setup()
+  await h.establish()
+  h.mod.toggleVoiceCallMute()
+  h.socket().state(true)
+  h.mod.toggleVoiceCallMute()
+  h.status = { ...HELD, muted: false }
+  await h.drop()
+  h.socket().open()
+  h.socket().state(true)
+  h.frame()
+  assert.deepEqual(h.socket().mutes(), [])
+  assert.equal(h.socket().frames, 0)
+  assert.equal(h.state().muted, true)
+})
+
+test('a failed hang-up stores the ending record again once storage works', async () => {
+  const h = await setup()
+  await h.establish()
+  h.hangupFail = true
+  fail.set = true
+  fail.remove = true
+  h.mod.hangupVoiceCall()
+  await flush()
+  assert.equal(readCallIntent()?.ending, false)
+  fail.set = false
+  fail.remove = false
+  h.mod.hangupVoiceCall()
+  await flush()
+  assert.equal(readCallIntent()?.ending, true)
 })

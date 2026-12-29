@@ -293,6 +293,7 @@ async function refreshHold(): Promise<void> {
       endCall(past ? 'hold_expired' : 'call_gone', null)
       return
     }
+    if (st.muted === false) unmuteUnconfirmed = false
     if (!st.held) {
       if (cur.attachedElsewhere) return
       if (past) {
@@ -748,6 +749,7 @@ async function attemptEnding(): Promise<void> {
     const now = useVoiceCallStore.getState()
     if (now.phase === 'ending' && now.callId === callId) {
       useVoiceCallStore.setState({ endingFailed: true })
+      persistIntent(true)
       scheduleEndingRetry()
     }
   } finally {
