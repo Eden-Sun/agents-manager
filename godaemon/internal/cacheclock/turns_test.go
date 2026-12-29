@@ -209,7 +209,7 @@ INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m
 	}
 }
 
-func TestSQLSystemCompactionMovesTheClockWithoutStoppingTheCountdown(t *testing.T) {
+func TestSQLSystemCompactionMovesTheClock(t *testing.T) {
 	conn := bareDB(t)
 	execSQL(t, conn, `INSERT INTO turns (id, conversation_id, status, created_at, completed_at, client_request_id) VALUES
   ('t0','c','completed','2026-10-04T10:00:00.000Z','2026-10-04T10:05:00.000Z',NULL);

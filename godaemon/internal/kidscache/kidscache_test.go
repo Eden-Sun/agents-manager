@@ -7,9 +7,25 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
 
 func i64(v int64) *int64 { return &v }
+
+type noWindows struct{}
+
+func (noWindows) WindowOpen(string) bool { return false }
+func (noWindows) EchoOpen(string) bool   { return false }
+func (noWindows) RetainRuns([]string)    {}
+
+func annotated(kind string, run *RunView, last *cacheclock.LastTurn, now time.Time) map[string]any {
+	m := map[string]any{"id": run.ID, "agent_status": run.AgentStatus}
+	if run.StatusSince != nil {
+		m["agent_status_since"] = *run.StatusSince
+	}
+	cacheclock.New(noWindows{}, portstest.NewFakeClock(now.UnixMilli())).Annotate(m, kind, last, now)
+	return m
+}
 
 func k(name, status string, warm, idle *int64) Kid {
 	return Kid{Name: name, Status: status, WarmSecs: warm, IdleSecs: idle}
@@ -43,10 +59,14 @@ func TestCodexChildrenCountDownAndSortLikeClaude(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	kid := func(name, kind string, idleMin int) Kid {
 		at := now.Add(-time.Duration(idleMin) * time.Minute).Format("2006-01-02T15:04:05.000Z")
-		return NewKid(name, kind, &RunView{ID: name, AgentStatus: "idle"}, &cacheclock.LastTurn{Status: "completed", CompletedAt: &at}, nil, now)
+		run := &RunView{ID: name, AgentStatus: "idle"}
+		last := &cacheclock.LastTurn{Status: "completed", CompletedAt: &at}
+		return NewKid(name, run, annotated(kind, run, last, now), last, now)
 	}
 	compactedAt := now.Add(-5 * time.Minute).Format("2006-01-02T15:04:05.000Z")
-	compacted := NewKid("p-compacted", "codex", &RunView{ID: "x", AgentStatus: "idle"}, &cacheclock.LastTurn{Status: "completed", CompletedAt: &compactedAt, CompactedAt: &compactedAt}, nil, now)
+	compactedRun := &RunView{ID: "x", AgentStatus: "idle"}
+	compactedLast := &cacheclock.LastTurn{Status: "completed", CompletedAt: &compactedAt, CompactedAt: &compactedAt}
+	compacted := NewKid("p-compacted", compactedRun, annotated("codex", compactedRun, compactedLast, now), compactedLast, now)
 	text := Render([]Kid{compacted, kid("p-codex-cold", "codex", 90), kid("p-codex-20", "codex", 40), kid("p-claude-50", "claude", 10), kid("p-codex-55", "codex", 5)})
 	if got := order(text); !reflect.DeepEqual(got, []string{"p-codex-55", "p-claude-50", "p-codex-20", "p-compacted", "p-codex-cold"}) {
 		t.Fatal(got)
@@ -72,14 +92,14 @@ func TestAChildIsWarmForAnHourAfterItsLastTurn(t *testing.T) {
 	run := &RunView{ID: "r-kids-cache-test", AgentStatus: "idle"}
 	done := "2026-10-04T11:40:00.000Z"
 	turn := &cacheclock.LastTurn{Status: "done", CompletedAt: &done}
-	c := NewKid("c", "claude", run, turn, nil, now)
+	c := NewKid("c", run, annotated("claude", run, turn, now), turn, now)
 	if c.WarmSecs == nil || *c.WarmSecs != 2400 || c.IdleSecs == nil || *c.IdleSecs != 1200 {
 		t.Fatalf("%+v", c)
 	}
-	if g := NewKid("g", "grok", run, turn, nil, now); g.WarmSecs != nil {
+	if g := NewKid("g", run, annotated("grok", run, turn, now), turn, now); g.WarmSecs != nil {
 		t.Fatalf("%+v", g)
 	}
-	x := NewKid("x", "codex", run, turn, nil, now)
+	x := NewKid("x", run, annotated("codex", run, turn, now), turn, now)
 	if x.WarmSecs == nil || *x.WarmSecs != 2400 || x.IdleSecs == nil || *x.IdleSecs != 1200 {
 		t.Fatalf("%+v", x)
 	}
@@ -100,11 +120,13 @@ func TestWarmMinutesRoundUpAndZeroIsCold(t *testing.T) {
 func TestAFutureActivityCountsAsZeroIdle(t *testing.T) {
 	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
 	done := "2026-10-04T12:05:00.000Z"
-	c := NewKid("c", "claude", &RunView{ID: "r", AgentStatus: "idle"}, &cacheclock.LastTurn{Status: "done", CompletedAt: &done}, nil, now)
+	run := &RunView{ID: "r", AgentStatus: "idle"}
+	last := &cacheclock.LastTurn{Status: "done", CompletedAt: &done}
+	c := NewKid("c", run, annotated("claude", run, last, now), last, now)
 	if c.IdleSecs == nil || *c.IdleSecs != 0 || c.WarmSecs == nil || *c.WarmSecs != 3600 {
 		t.Fatalf("%+v", c)
 	}
-	if s := NewKid("s", "claude", nil, nil, nil, now); s.Status != "stopped" || s.WarmSecs != nil || s.IdleSecs != nil {
+	if s := NewKid("s", nil, nil, nil, now); s.Status != "stopped" || s.WarmSecs != nil || s.IdleSecs != nil {
 		t.Fatalf("%+v", s)
 	}
 }
@@ -132,5 +154,67 @@ func TestAColdCodexChildShowsWhatWakingItCosts(t *testing.T) {
 		if !strings.Contains(text, line) {
 			t.Fatal(line, text)
 		}
+	}
+}
+
+func TestAutoCompactionWithNoLaterCallIsCold(t *testing.T) {
+	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	done := "2026-10-04T11:50:00.000Z"
+	compacted := "2026-10-04T11:55:00.000Z"
+	for _, kind := range []string{"claude", "codex"} {
+		run := &RunView{ID: "r-" + kind, AgentStatus: "idle"}
+		last := &cacheclock.LastTurn{Status: "completed", CompletedAt: &done, SystemCompactedAt: &compacted}
+		c := NewKid("c", run, annotated(kind, run, last, now), last, now)
+		if c.WarmSecs == nil || *c.WarmSecs != 0 || c.IdleSecs == nil || *c.IdleSecs != 300 {
+			t.Fatalf("%s: %+v", kind, c)
+		}
+	}
+	turnDone := "2026-10-04T11:56:00.000Z"
+	run := &RunView{ID: "r-in-turn", AgentStatus: "idle"}
+	last := &cacheclock.LastTurn{Status: "completed", CompletedAt: &turnDone, SystemCompactedAt: &compacted}
+	if c := NewKid("c", run, annotated("claude", run, last, now), last, now); c.WarmSecs == nil || *c.WarmSecs != 3360 {
+		t.Fatalf("a call after the compaction keeps the countdown: %+v", c)
+	}
+}
+
+func TestPromptCacheExpiryDecidesWarmthWhenItIsThere(t *testing.T) {
+	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	done := "2026-10-04T11:50:00.000Z"
+	last := &cacheclock.LastTurn{Status: "completed", CompletedAt: &done}
+	run := &RunView{ID: "r-pc", AgentStatus: "idle"}
+	base := func(pc map[string]any) map[string]any {
+		m := annotated("claude", run, last, now)
+		m["prompt_cache"] = pc
+		return m
+	}
+	exp := now.Add(7 * time.Minute).Unix()
+	cases := []struct {
+		name string
+		pc   map[string]any
+		want int64
+	}{
+		{"five-minute ttl still hot", map[string]any{"warm": true, "expires_at": exp}, 420},
+		{"milliseconds accepted", map[string]any{"warm": true, "expires_at": exp * 1000}, 420},
+		{"claude says cold", map[string]any{"warm": false, "expires_at": exp}, 0},
+		{"expired before now", map[string]any{"warm": true, "expires_at": now.Add(-time.Minute).Unix()}, 0},
+	}
+	for _, c := range cases {
+		k := NewKid("c", run, base(c.pc), last, now)
+		if k.WarmSecs == nil || *k.WarmSecs != c.want {
+			t.Fatalf("%s: %+v", c.name, k)
+		}
+	}
+}
+
+func TestPromptCacheCountsIdleFromItsOwnCall(t *testing.T) {
+	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	recent := "2026-10-04T11:55:00.000Z"
+	last := &cacheclock.LastTurn{Status: "completed", CompletedAt: &recent}
+	run := &RunView{ID: "r-codex-pc", AgentStatus: "idle"}
+	m := annotated("codex", run, last, now)
+	m["prompt_cache"] = map[string]any{"warm": true, "expires_at": now.Add(-2 * time.Hour).Unix(), "ttl_secs": int64(3600)}
+	k := NewKid("c", run, m, last, now)
+	if k.IdleSecs == nil || *k.IdleSecs != 3*3600 || k.WarmSecs == nil || *k.WarmSecs != 0 {
+		t.Fatalf("%+v", k)
 	}
 }
