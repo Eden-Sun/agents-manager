@@ -506,6 +506,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
   established = false
   pendingBackgroundHold = false
   endingThen = null
+  clearCallIntent()
   acquireMic('call', () => {
     if (activeGen === gen) hangupVoiceCall()
   })

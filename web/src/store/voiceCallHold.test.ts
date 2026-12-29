@@ -871,3 +871,50 @@ test('held 中按靜音後重新整理：daemon 還回報沒靜音，接回仍�
   await flush()
   assert.equal(h2.conns.at(-1)!.resume?.muted, true)
 })
+
+test('被新通話取代的舊頁面醒來：結束為 call_gone，不再開麥克風、不重試、清掉保存的意圖', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  h.now += 5_000
+  const opened = h.mic.streams()
+  h.status = 'gone'
+  h.visible(true)
+  await flush()
+  const calls = h.statusCalls
+  await new Promise((r) => setTimeout(r, 60))
+  const s = await phase()
+  assert.equal(s.phase, 'ended')
+  assert.equal(s.endedReason, 'call_gone')
+  assert.equal(h.mic.streams(), opened)
+  assert.equal(h.statusCalls, calls)
+  assert.equal(readCallResume(), null)
+})
+
+test('被新通話取代的舊頁面以 resume 接回：daemon 回 call_gone，直接結束，不開音訊', async () => {
+  const h = await setup()
+  await h.establish()
+  h.visible(false)
+  h.status = HELD_30
+  h.visible(true)
+  await flush()
+  const opened = h.mic.streams()
+  h.conns[1]!.cb.onEnded({ reason: 'call_gone' })
+  await flush()
+  const s = await phase()
+  assert.equal(s.phase, 'ended')
+  assert.equal(s.endedReason, 'call_gone')
+  assert.equal(h.mic.streams(), opened)
+  assert.equal(readCallResume(), null)
+})
+
+test('新通話開始時覆蓋保存的舊通話意圖：重新整理不會再接回舊的 call_id', async () => {
+  const h = await setup()
+  rememberCallResume('b1', 'c-old', false)
+  await h.mod.startVoiceCall('b1', 'Bot')
+  await flush()
+  assert.equal(readCallResume(), null)
+  h.conns[0]!.cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
+  await flush()
+  assert.equal(readCallResume()?.call_id, 'c1')
+})
