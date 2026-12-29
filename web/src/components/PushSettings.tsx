@@ -97,7 +97,7 @@ export function PushSettings() {
         ['hosts', t('遠端主機斷線與 bot 停止推播')],
         ['schedules', t('排程等不到 bot 超時推播')],
         ['ops', t('系統異常時推播：換版失敗／回滾、磁碟不足、herdr 非預期重啟、多顆 agent 同時消失、巡檢停止')],
-        ['new_models', t('claude 或 codex 上新模型時推播')],
+        ['new_models', t('出現新模型時推播（claude、codex、agy、grok、muse）')],
         ['suppress_when_desktop_active', t('桌面網頁使用中時不推播到手機（最近 3 分鐘內在電腦上操作過網頁就不推）')],
       ] as const).map(([key, label]) => (
         <label key={key} className="push-settings-note" style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
