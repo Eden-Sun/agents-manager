@@ -1087,7 +1087,7 @@ func (d *Deps) checkLongRunning(ctx context.Context, id, from, to, turn string) 
 	var created *string
 	if err := d.read(func(q db.CoreConn) error {
 		var err error
-		created, err = optString(ctx, q, sqlTurnCreated, turn)
+		created, err = optString(ctx, q, sqlTurnDeliveredAt, turn)
 		return err
 	}); err != nil {
 		return err
@@ -1113,30 +1113,38 @@ func (d *Deps) checkLongRunning(ctx context.Context, id, from, to, turn string) 
 	if err != nil {
 		return err
 	}
-	for n := 1; n <= tier; n++ {
-		key := fmt.Sprintf("relay-request-long:%s:%d", id, n)
-		var sent bool
+	key := fmt.Sprintf("relay-request-long:%s:%d", id, tier)
+	var sent bool
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		sent, err = exists(ctx, q, sqlNoticeExists, conv, key)
+		return err
+	}); err != nil {
+		return err
+	}
+	if sent {
+		return nil
+	}
+	if tier == 1 {
+		var tier2Sent bool
 		if err := d.read(func(q db.CoreConn) error {
 			var err error
-			sent, err = exists(ctx, q, sqlNoticeExists, conv, key)
+			tier2Sent, err = exists(ctx, q, sqlNoticeExists, conv, fmt.Sprintf("relay-request-long:%s:2", id))
 			return err
 		}); err != nil {
 			return err
 		}
-		if sent {
-			continue
-		}
-		if err := d.alert(ctx, "relay_request_long_running", fmt.Sprintf("relay_request_long_running:%d:", n), id, from, to); err != nil {
-			return err
-		}
-		if err := d.longRunningNotice(ctx, id, from, to, n, elapsed); err != nil {
-			return err
+		if tier2Sent {
+			return nil
 		}
 	}
-	return nil
+	if err := d.alert(ctx, "relay_request_long_running", fmt.Sprintf("relay_request_long_running:%d:", tier), id, from, to); err != nil {
+		return err
+	}
+	return d.longRunningNotice(ctx, id, from, to, turn, tier, elapsed)
 }
 
-func (d *Deps) longRunningNotice(ctx context.Context, id, from, to string, tier int, elapsed time.Duration) error {
+func (d *Deps) longRunningNotice(ctx context.Context, id, from, to, turn string, tier int, elapsed time.Duration) error {
 	if d.Prompter == nil {
 		return errPrompterMissing
 	}
@@ -1152,7 +1160,19 @@ func (d *Deps) longRunningNotice(ctx context.Context, id, from, to string, tier 
 	}); err != nil {
 		return err
 	}
-	text := fmt.Sprintf("[daemon 派工執行過久通知，不是新請求] request_id=%s\n目標=%s 已執行 %s，仍在執行中\n請求仍為 delivered，目標尚未回覆。\n查看它的最新回覆與狀態：herdr agent read %s --lines 200\n\n%s", id, name, stuckWaitText(elapsed), name, lcaux.NoticeEnd)
+	checkLine := "查看狀態：agm requests --open"
+	var agentName *string
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		agentName, err = optString(ctx, q, sqlTurnAgentName, turn)
+		return err
+	}); err != nil {
+		return err
+	}
+	if agentName != nil && strings.TrimSpace(*agentName) != "" {
+		checkLine = fmt.Sprintf("查看它的最新回覆與狀態：herdr agent read %s --lines 200", strings.TrimSpace(*agentName))
+	}
+	text := fmt.Sprintf("[daemon 派工執行過久通知，不是新請求] request_id=%s\n目標=%s 已執行 %s，仍在執行中\n請求仍為 delivered，目標尚未回覆。\n%s\n\n%s", id, name, stuckWaitText(elapsed), checkLine, lcaux.NoticeEnd)
 	key := fmt.Sprintf("relay-request-long:%s:%d", id, tier)
 	tt := to
 	_, perr := d.Prompter.PromptQueueIfBusy(ctx, from, text, key, nil, RelaySrc{From: &tt, DaemonNotice: true})
