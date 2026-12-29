@@ -236,6 +236,7 @@ CREATE TABLE codex_steers (
            delivery TEXT NOT NULL,
            message_id TEXT,
            created_at TEXT NOT NULL,
+           attachments_bound INTEGER NOT NULL DEFAULT 1,
            PRIMARY KEY (bot_id, client_request_id)
          );
 CREATE TABLE composer_drafts (

@@ -239,6 +239,44 @@ func TestSteerBindFailurePublishesRowThenRepairPublishesAttachmentsOnce(t *testi
 	eq(t, len(supplementFrames(e, msgID)), 2, "completed replay emits no further frame")
 }
 
+func TestAgySteerBindFailureAfterRestartRepairsWithoutSecondBareMessage(t *testing.T) {
+	t.Parallel()
+	e := newClaudeSteer(t)
+	peer := "peer-bot"
+	e.at.fail = true
+	if _, err := e.sendNow("看這張圖", "agy-restart", []string{"img"}, &peer); err == nil {
+		t.Fatal("bind failure must be uncommitted")
+	}
+	msgID := scalarString(t, e.store, "SELECT id FROM messages WHERE role='user' AND sent_via='supplement'")
+	eq(t, len(supplementFrames(e, msgID)), 1, "bind failure publishes the bare row once")
+	eq(t, scalarInt(t, e.store, "SELECT attachments_bound FROM codex_steers WHERE client_request_id='agy-restart'"), int64(0), "row stays unbound until repaired")
+
+	e.s.forgetMemo(steerKey{"b", "agy-restart"})
+	agy := db.Bot{ID: "b", Name: "b", Kind: "agy"}
+	retry := func() (*ports.PromptOut, error) {
+		return e.s.Replay(bg(), agy, "看這張圖", "agy-restart", []Attachment{{ID: "img"}}, TrustedRelay(&peer))
+	}
+	if _, err := retry(); err == nil {
+		t.Fatal("second bind failure after restart must stay uncommitted")
+	}
+	eq(t, len(supplementFrames(e, msgID)), 1, "a retry whose bind fails again publishes no second bare message")
+
+	e.at.fail = false
+	out, err := retry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, out.MessageID, msgID)
+	eq(t, len(supplementFrames(e, msgID)), 2, "repair publishes the attachments")
+	eq(t, e.at.bound["img"], msgID, "repair binds the retry's attachment after restart")
+	eq(t, scalarInt(t, e.store, "SELECT attachments_bound FROM codex_steers WHERE client_request_id='agy-restart'"), int64(1), "repaired row is marked bound")
+
+	if _, err := retry(); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, len(supplementFrames(e, msgID)), 2, "completed repair emits no further frame")
+}
+
 func TestSteerCompletedReplayDoesNotRebindOrRepublish(t *testing.T) {
 	t.Parallel()
 	e := newClaudeSteer(t)

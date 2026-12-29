@@ -417,19 +417,20 @@ func DeliveryOf(stored string) string {
 type steerRecord struct {
 	turnID, hash, delivery string
 	messageID              *string
+	attachmentsBound       bool
 }
 
 func (in *Inserter) loadSteer(ctx context.Context, bot, requestID string) (*steerRecord, error) {
 	var out *steerRecord
 	err := in.d.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, "SELECT turn_id, text_hash, delivery, message_id FROM codex_steers WHERE bot_id = ? AND client_request_id = ?", bot, requestID)
+		rows, err := q.QueryContext(ctx, "SELECT turn_id, text_hash, delivery, message_id, attachments_bound FROM codex_steers WHERE bot_id = ? AND client_request_id = ?", bot, requestID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		if rows.Next() {
 			var r steerRecord
-			if err := rows.Scan(db.StrictDests(&r.turnID, &r.hash, &r.delivery, &r.messageID)...); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.turnID, &r.hash, &r.delivery, &r.messageID, &r.attachmentsBound)...); err != nil {
 				return err
 			}
 			out = &r
@@ -504,7 +505,7 @@ func (in *Inserter) Insert(ctx context.Context, bot db.Bot, run db.Run, current,
 	}); err != nil {
 		return err
 	}
-	if err := in.exec(ctx, "INSERT INTO codex_steers (bot_id, client_request_id, turn_id, text_hash, delivery, message_id, created_at) VALUES (?,?,?,?,'pending',NULL,?)",
+	if err := in.exec(ctx, "INSERT INTO codex_steers (bot_id, client_request_id, turn_id, text_hash, delivery, message_id, created_at, attachments_bound) VALUES (?,?,?,?,'pending',NULL,?,0)",
 		bot.ID, requestID, current.ID, TextHash(shown, shownReply), db.Now()); err != nil {
 		return err
 	}
@@ -624,7 +625,7 @@ func (in *Inserter) absorb(ctx context.Context, bot, requestID string, queued db
 			}
 			return fmt.Errorf("queued turn %s is no longer queued", queued.ID)
 		}
-		if _, err := q.ExecContext(ctx, "UPDATE codex_steers SET message_id = ? WHERE bot_id = ? AND client_request_id = ?", messageID, bot, requestID); err != nil {
+		if _, err := q.ExecContext(ctx, "UPDATE codex_steers SET message_id = ?, attachments_bound = 1 WHERE bot_id = ? AND client_request_id = ?", messageID, bot, requestID); err != nil {
 			return err
 		}
 		message, err = db.Fetch[db.Message](ctx, q, messageID)
@@ -660,6 +661,9 @@ func (in *Inserter) AlreadyInserted(ctx context.Context, bot db.Bot, clientReque
 	}
 	if row.hash != TextHash(text, replyJSON) {
 		return nil, ports.NewLcConflict("client_request_id already used with different text", map[string]any{"reason": "text_mismatch", "turn_id": row.turnID})
+	}
+	if !row.attachmentsBound {
+		return nil, nil
 	}
 	steered := "steered"
 	return &ports.PromptOut{TurnID: ports.TurnID(row.turnID), MessageID: *row.messageID, Delivery: DeliveryOf(row.delivery), SendNow: &steered}, nil

@@ -20,11 +20,12 @@ const (
 	steerMemoCap       = 1024
 	keepSteersSecs     = 7 * 24 * 3600
 	pruneSteersSQL     = "DELETE FROM codex_steers WHERE created_at < ?"
-	loadSteerSQL       = "SELECT turn_id, text_hash, delivery, message_id FROM codex_steers WHERE bot_id = ? AND client_request_id = ?"
-	openSteerSQL       = "INSERT INTO codex_steers (bot_id, client_request_id, turn_id, text_hash, delivery, message_id, created_at) VALUES (?,?,?,?,'pending',NULL,?)"
+	loadSteerSQL       = "SELECT turn_id, text_hash, delivery, message_id, attachments_bound FROM codex_steers WHERE bot_id = ? AND client_request_id = ?"
+	openSteerSQL       = "INSERT INTO codex_steers (bot_id, client_request_id, turn_id, text_hash, delivery, message_id, created_at, attachments_bound) VALUES (?,?,?,?,'pending',NULL,?,0)"
 	recordSteerSQL     = "UPDATE codex_steers SET delivery = ? WHERE bot_id = ? AND client_request_id = ?"
 	forgetSteerSQL     = "DELETE FROM codex_steers WHERE bot_id = ? AND client_request_id = ? AND delivery = 'pending'"
 	steerMessageSQL    = "UPDATE codex_steers SET message_id = ? WHERE bot_id = ? AND client_request_id = ?"
+	steerBoundSQL      = "UPDATE codex_steers SET attachments_bound = 1 WHERE bot_id = ? AND client_request_id = ?"
 	steerReusedMsg     = "client_request_id was already used for a different prompt"
 	steerUnsavedMsg    = "字已經送進 codex 了，但這一句還沒記成訊息；用同一個 client_request_id 重送只會補記、不會再打一次。"
 	steerUnboundMsg    = "字已經送進 pane 了，但附件還沒綁到這一則；用同一個 client_request_id 重送只會補綁、不會再打一次。"
@@ -51,13 +52,14 @@ type SteerDeps struct {
 }
 
 type steered struct {
-	text         string
-	turnID       string
-	delivery     string
-	messageID    *string
-	published    bool
-	bindPending  bool
-	pendingFiles []Attachment
+	text             string
+	turnID           string
+	delivery         string
+	messageID        *string
+	published        bool
+	bindPending      bool
+	pendingFiles     []Attachment
+	attachmentsBound bool
 }
 
 type steerKey struct{ bot, crid string }
@@ -122,6 +124,7 @@ func (s *Steerer) forgetMemo(k steerKey) {
 func (s *Steerer) load(ctx context.Context, k steerKey) (*steered, string, error) {
 	var turnID, hash, stored string
 	var msg sql.NullString
+	var bound bool
 	found := false
 	err := s.d.Store.Read(func(q db.CoreConn) error {
 		rows, err := q.QueryContext(ctx, loadSteerSQL, k.bot, k.crid)
@@ -133,12 +136,12 @@ func (s *Steerer) load(ctx context.Context, k steerKey) (*steered, string, error
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(db.StrictDests(&turnID, &hash, &stored, &msg)...)
+		return rows.Scan(db.StrictDests(&turnID, &hash, &stored, &msg, &bound)...)
 	})
 	if err != nil || !found {
 		return nil, "", err
 	}
-	st := &steered{turnID: turnID, delivery: steerDeliveryOf(stored)}
+	st := &steered{turnID: turnID, delivery: steerDeliveryOf(stored), attachmentsBound: bound}
 	if msg.Valid {
 		v := msg.String
 		st.messageID = &v
@@ -191,7 +194,7 @@ func (s *Steerer) forgetPending(ctx context.Context, k steerKey, original *repla
 	}
 }
 
-func (s *Steerer) prior(ctx context.Context, k steerKey, text string, relay RelaySrc) (*steered, error) {
+func (s *Steerer) prior(ctx context.Context, bot db.Bot, k steerKey, text string, relay RelaySrc) (*steered, error) {
 	st, ok := s.recalled(k)
 	if !ok {
 		loaded, hash, err := s.load(ctx, k)
@@ -205,6 +208,10 @@ func (s *Steerer) prior(ctx context.Context, k steerKey, text string, relay Rela
 			return nil, lcConflict(steerReusedMsg, map[string]any{"turn_id": loaded.turnID})
 		}
 		loaded.text = text
+		if bot.Kind == "agy" && loaded.messageID != nil && !loaded.attachmentsBound {
+			loaded.published = true
+			loaded.bindPending = true
+		}
 		st = *loaded
 	}
 	if st.text != text {
@@ -215,7 +222,7 @@ func (s *Steerer) prior(ctx context.Context, k steerKey, text string, relay Rela
 
 func (s *Steerer) Replay(ctx context.Context, bot db.Bot, text, crid string, files []Attachment, relay RelaySrc) (*ports.PromptOut, error) {
 	k := steerKey{bot.ID, crid}
-	st, err := s.prior(ctx, k, text, relay)
+	st, err := s.prior(ctx, bot, k, text, relay)
 	if err != nil || st == nil {
 		return nil, err
 	}
@@ -227,7 +234,7 @@ func (s *Steerer) Steer(ctx context.Context, guard ports.BotLockGuard, c Client,
 	if err := s.write(ctx, pruneSteersSQL, db.IsoIn(-keepSteersSecs)); err != nil {
 		slog.Debug("codex_steers prune failed", "error", err)
 	}
-	prior, err := s.prior(ctx, k, text, relay)
+	prior, err := s.prior(ctx, bot, k, text, relay)
 	if err != nil {
 		return ports.PromptOut{}, err
 	}
@@ -317,7 +324,7 @@ func (s *Steerer) finish(ctx context.Context, bot db.Bot, k steerKey, st steered
 		return ports.PromptOut{TurnID: st.turnID, MessageID: *st.messageID, Delivery: st.delivery, SendNow: &label}, nil
 	}
 	bindFiles := files
-	if st.bindPending {
+	if st.bindPending && len(st.pendingFiles) > 0 {
 		bindFiles = st.pendingFiles
 	}
 	if err := s.d.Attach.Bind(ctx, *st.messageID, bindFiles); err != nil {
@@ -329,6 +336,9 @@ func (s *Steerer) finish(ctx context.Context, bot db.Bot, k steerKey, st steered
 		}
 		s.remember(k, st)
 		return ports.PromptOut{}, steerUncommitted(st.turnID, err, steerUnboundMsg)
+	}
+	if err := s.write(ctx, steerBoundSQL, k.bot, k.crid); err != nil {
+		slog.Warn("codex steer 的附件綁定沒記進帳，重送時會再綁一次", "bot", bot.Name, "error", err)
 	}
 	if st.bindPending || !st.published {
 		s.d.Prompts.PublishPromptMessage(ctx, bot.ID, *st.messageID)
