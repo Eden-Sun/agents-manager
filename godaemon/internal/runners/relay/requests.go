@@ -555,10 +555,12 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 		crid                          *string
 		users                         int64
 		relayFrom                     *string
+		bound                         int64
+		mixed                         int64
 	}
 	var rows []row
 	if err := d.read(func(q db.CoreConn) error {
-		rs, err := q.QueryContext(ctx, fill(sqlFollowRowsTmpl, tsSQL("t.created_at"), tsSQL("t.created_at")), to, turn, bound)
+		rs, err := q.QueryContext(ctx, fill(sqlFollowRowsTmpl, tsSQL("t.created_at"), tsSQL("t.created_at")), from, to, turn, bound)
 		if err != nil {
 			return err
 		}
@@ -566,7 +568,7 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 		for rs.Next() {
 			var r row
 			var crid, relayFrom sql.NullString
-			if err := rs.Scan(db.StrictDests(&r.id, &r.status, &r.at, &r.origin, &crid, &r.class, &r.users, &relayFrom)...); err != nil {
+			if err := rs.Scan(db.StrictDests(&r.id, &r.status, &r.at, &r.origin, &crid, &r.class, &r.users, &relayFrom, &r.bound, &r.mixed)...); err != nil {
 				return err
 			}
 			r.crid = ns(crid)
@@ -603,7 +605,8 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 			}
 			self = own
 		}
-		if !self && r.class == "relay" && r.relayFrom != nil && *r.relayFrom == from {
+		boundToRequest := r.bound > 0 || (r.crid != nil && strings.HasPrefix(*r.crid, "relay-request:"))
+		if !self && !boundToRequest && r.mixed == 0 && r.class == "relay" && r.relayFrom != nil && *r.relayFrom == from {
 			self = true
 		}
 		if !self {
@@ -1011,7 +1014,70 @@ func (d *Deps) waitStuck(ctx context.Context, id, from, to, reason string) error
 	if err := d.alert(ctx, "relay_request_stuck", "relay_request_stuck:", id, from, to); err != nil {
 		return err
 	}
+	if err := d.stuckNotice(ctx, id, from, to, reason, time.Since(t)); err != nil {
+		return err
+	}
 	return d.exec(ctx, sqlMarkStuckAlerted, db.Now(), id)
+}
+
+var errStuckNoticeRetry = errors.New("relay request stuck notice not accepted yet")
+
+func (d *Deps) stuckNotice(ctx context.Context, id, from, to, reason string, waited time.Duration) error {
+	if d.Prompter == nil {
+		return errPrompterMissing
+	}
+	name := to
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		var n *string
+		n, err = optString(ctx, q, sqlBotName, to)
+		if err == nil && n != nil {
+			name = *n
+		}
+		return err
+	}); err != nil {
+		return err
+	}
+	text := fmt.Sprintf("派工請求卡住了：request_id=%s\n目標=%s 已等待 %s\n原因：%s\n請求仍為 pending，目標恢復後會繼續嘗試送出。", id, name, stuckWaitText(waited), reason)
+	key := "relay-request-stuck:" + id
+	tt := to
+	_, perr := d.Prompter.PromptQueueIfBusy(ctx, from, text, key, nil, RelaySrc{From: &tt, DaemonNotice: true})
+	if perr == nil {
+		return nil
+	}
+	if errors.Is(perr, ErrNotWired) {
+		return perr
+	}
+	conv, err := db.EnsureConversationID(ctx, d.Store, from)
+	if err != nil {
+		return err
+	}
+	var hasTurn bool
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		hasTurn, err = exists(ctx, q, sqlNoticeExists, conv, key)
+		return err
+	}); err != nil {
+		return err
+	}
+	if hasTurn {
+		return nil
+	}
+	var lc *ports.LcError
+	if errors.As(perr, &lc) && lc.Kind == ports.LcConflict {
+		if sent, ok := lc.Body["sent"].(bool); ok && !sent {
+			return errStuckNoticeRetry
+		}
+	}
+	slog.Warn("relay stuck notice not accepted", "request", id, "error", perr)
+	return nil
+}
+
+func stuckWaitText(d time.Duration) string {
+	if d < time.Hour {
+		return fmt.Sprintf("%d 分鐘", int64(d.Minutes()))
+	}
+	return fmt.Sprintf("%d 小時 %d 分鐘", int64(d.Hours()), int64(d.Minutes())%60)
 }
 
 func (d *Deps) alert(ctx context.Context, reason, keyPrefix, id, from, to string) error {

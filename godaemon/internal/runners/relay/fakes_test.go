@@ -48,17 +48,23 @@ type promptCall struct {
 }
 
 type fakePrompter struct {
-	mu    sync.Mutex
-	store *db.CoreStore
-	err   error
-	calls []promptCall
+	mu           sync.Mutex
+	store        *db.CoreStore
+	err          error
+	noticeErr    error
+	hasNoticeErr bool
+	calls        []promptCall
 }
 
 func (f *fakePrompter) PromptQueueIfBusy(ctx context.Context, bot, text, key string, files []string, src RelaySrc) (ports.PromptOut, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, promptCall{Bot: bot, Text: text, Key: key, Files: files, Src: src})
-	if f.err != nil {
+	if src.DaemonNotice && f.hasNoticeErr {
+		if f.noticeErr != nil {
+			return ports.PromptOut{}, f.noticeErr
+		}
+	} else if f.err != nil {
 		return ports.PromptOut{}, f.err
 	}
 	conv, err := db.EnsureConversationID(ctx, f.store, bot)

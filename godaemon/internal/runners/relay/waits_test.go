@@ -48,6 +48,18 @@ func TestNotRunningWaitRecordsReason(t *testing.T) {
 	}
 }
 
+func stuckNoticeCalls(f *reqFx, id string) []promptCall {
+	f.prompter.mu.Lock()
+	defer f.prompter.mu.Unlock()
+	var out []promptCall
+	for _, c := range f.prompter.calls {
+		if c.Key == "relay-request-stuck:"+id {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func TestStuckPendingAlertsOnceAfterFifteenMinutes(t *testing.T) {
 	t.Parallel()
 	f := newReqFx(t)
@@ -55,9 +67,20 @@ func TestStuckPendingAlertsOnceAfterFifteenMinutes(t *testing.T) {
 	id := f.request(p.a, p.b, "", "pending")
 	f.exec("UPDATE relay_requests SET created_at=? WHERE id=?", at(-16*time.Minute), id)
 	f.prompter.err = ports.NewLcConflict("busy", nil)
+	f.prompter.hasNoticeErr = true
 	f.deps.Sweep(f.ctx)
 	if f.inbox.count("relay_request_stuck:"+id) != 1 {
 		t.Fatal("stuck pending alerts once")
+	}
+	calls := stuckNoticeCalls(f, id)
+	if len(calls) != 1 {
+		t.Fatalf("dispatcher stuck notice queued once, got %d", len(calls))
+	}
+	if calls[0].Bot != p.a || !calls[0].Src.DaemonNotice {
+		t.Fatal("stuck notice goes to the dispatcher as a daemon notice")
+	}
+	if !strings.Contains(calls[0].Text, id) || !strings.Contains(calls[0].Text, "delivery conflict") || !strings.Contains(calls[0].Text, "16 分鐘") {
+		t.Fatalf("stuck notice text: %q", calls[0].Text)
 	}
 	if a := f.str("SELECT alerted_at FROM relay_requests WHERE id=?", id); a == nil || *a == "" {
 		t.Fatal("alerted_at marked")
@@ -66,8 +89,39 @@ func TestStuckPendingAlertsOnceAfterFifteenMinutes(t *testing.T) {
 		t.Fatal("stuck pending is not auto-failed")
 	}
 	f.deps.Sweep(f.ctx)
-	if f.inbox.count("relay_request_stuck:"+id) != 1 {
+	if f.inbox.count("relay_request_stuck:"+id) != 1 || len(stuckNoticeCalls(f, id)) != 1 {
 		t.Fatal("second sweep does not alert again")
+	}
+}
+
+func TestStuckAlertedRequestLaterFailureStillNotifies(t *testing.T) {
+	t.Parallel()
+	f := newReqFx(t)
+	p := f.pair(false)
+	id := f.request(p.a, p.b, "", "pending")
+	f.exec("UPDATE relay_requests SET created_at=? WHERE id=?", at(-16*time.Minute), id)
+	f.prompter.err = ports.NewLcConflict("busy", nil)
+	f.prompter.hasNoticeErr = true
+	f.deps.Sweep(f.ctx)
+	if a := f.str("SELECT alerted_at FROM relay_requests WHERE id=?", id); a == nil || *a == "" {
+		t.Fatal("stuck alert fired first")
+	}
+	f.prompter.err = &ports.LcError{Kind: ports.LcForbidden, Message: "denied"}
+	f.prompter.hasNoticeErr = false
+	f.deps.Sweep(f.ctx)
+	if st := f.str("SELECT state FROM relay_requests WHERE id=?", id); *st != "failed" {
+		t.Fatal("permanent error fails the request")
+	}
+	if a := f.str("SELECT alerted_at FROM relay_requests WHERE id=?", id); a != nil && *a != "" {
+		t.Fatalf("failure clears the stuck marker, got %q", *a)
+	}
+	f.prompter.err = nil
+	for _, st := range []string{"in_flight", "completed"} {
+		f.exec("UPDATE turns SET status=?,delivery='ok',delivery_verified=1 WHERE conversation_id=? AND client_request_id=?", st, p.ac, "relay-request-stuck:"+id)
+	}
+	f.deps.Sweep(f.ctx)
+	if f.notices(p.ac) < 1 {
+		t.Fatal("failure notice still reaches the dispatcher")
 	}
 }
 
@@ -82,6 +136,40 @@ func TestKeepWarmTurnDoesNotEndFollowup(t *testing.T) {
 	}
 	if len(f.list()) != 1 {
 		t.Fatal("keep-warm turn must not end the followup window")
+	}
+}
+
+func TestSecondRequestTurnIsNotFirstRequestsFollowup(t *testing.T) {
+	t.Parallel()
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	secondReq := db.NewULID()
+	turn2 := db.NewULID()
+	f.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,queue_class,created_at,completed_at) VALUES(?,?,?,'web','completed','ok',?,'relay',?,?)", turn2, f.p.bc, f.p.brun, "relay-request:"+secondReq, at(-2*time.Second), at(-2*time.Second))
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,relay_from,relay_unverified,created_at) VALUES(?,?,?,'user','第二個請求','web',?,0,?)", db.NewULID(), f.p.bc, turn2, f.p.a, at(-2*time.Second))
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'assistant','second answer','hook',?)", db.NewULID(), f.p.bc, turn2, at(-1*time.Second))
+	f.own("completed", -1*time.Second, ptrS("ALPHA reply"))
+	if err := f.deps.followup(f.ctx, f.id, FollowCfg{WindowSec: 7200, MergeSec: 0}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.list()) != 0 {
+		t.Fatalf("second request must not become a follow-up of the first: %v", f.list())
+	}
+}
+
+func TestMixedSenderAmendmentIsNotForwarded(t *testing.T) {
+	t.Parallel()
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	other := f.bot("y", "claude")
+	amend := db.NewULID()
+	f.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,queue_class,created_at,completed_at) VALUES(?,?,?,'web','completed','ok','plain-amend','relay',?,?)", amend, f.p.bc, f.p.brun, at(-2*time.Second), at(-2*time.Second))
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,relay_from,relay_unverified,created_at) VALUES(?,?,?,'user','我的補充','web',?,0,?)", db.NewULID(), f.p.bc, amend, f.p.a, at(-2*time.Second))
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,relay_from,relay_unverified,created_at) VALUES(?,?,?,'user','別人的話','web',?,0,?)", db.NewULID(), f.p.bc, amend, other, at(-2*time.Second))
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at) VALUES(?,?,?,'assistant','mixed reply','hook',?)", db.NewULID(), f.p.bc, amend, at(-1*time.Second))
+	if err := f.deps.followup(f.ctx, f.id, FollowCfg{WindowSec: 7200, MergeSec: 0}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.list()) != 0 {
+		t.Fatal("mixed-sender turn must not be forwarded as a follow-up")
 	}
 }
 
