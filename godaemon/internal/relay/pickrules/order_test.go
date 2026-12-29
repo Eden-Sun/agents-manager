@@ -17,7 +17,7 @@ func TestIdleBeatsABetterScoreOnlyInsideAClass(t *testing.T) {
 		{ID: "busy-good", Key: "a", Pool: "main", State: StateBusy, Reading: good},
 		{ID: "idle-poor", Key: "a", Pool: "main", State: StateIdle, Reading: poor},
 		{ID: "idle-unknown", Key: "a", Pool: "main", State: StateIdle},
-	}, nil, "")
+	}, nil, "", nil)
 	if got := ranked[0].ID + "," + ranked[1].ID + "," + ranked[2].ID; got != "idle-poor,idle-unknown,busy-good" {
 		t.Fatal(got)
 	}
@@ -28,7 +28,7 @@ func TestIdleBeatsABetterScoreOnlyInsideAClass(t *testing.T) {
 	ranked = Rank([]Input{
 		{ID: "idle-sparing", Key: "spare", Pool: "main", State: StateIdle, Reading: good},
 		{ID: "busy-normal", Key: "a", Pool: "main", State: StateBusy, Reading: poor},
-	}, rules, "")
+	}, rules, "", nil)
 	best, _ := Choice(ranked)
 	other, ok := IdleAlternative(ranked)
 	if best.ID != "busy-normal" || !ok || other.ID != "idle-sparing" {
@@ -55,11 +55,11 @@ func TestAnExhaustedFiveHourWindowOrALimitHitDropsTheCandidate(t *testing.T) {
 	q.FiveHour.UsedPct = 0
 	q.LimitHit = &qm.LimitHit{Until: &later, At: now.Format(time.RFC3339)}
 	r := ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now)
-	ranked := Rank([]Input{{ID: "x", Key: "a", Pool: "main", Reading: r}}, nil, "")
+	ranked := Rank([]Input{{ID: "x", Key: "a", Pool: "main", Reading: r}}, nil, "", nil)
 	if ranked[0].Drop != DropLimitHit {
 		t.Fatal(ranked[0].Drop)
 	}
-	if ranked = Rank([]Input{{ID: "x", Key: "a", Pool: "main", Reading: r, Excluded: ExcludedDisabled}}, nil, ""); ranked[0].Drop != ExcludedDisabled {
+	if ranked = Rank([]Input{{ID: "x", Key: "a", Pool: "main", Reading: r, Excluded: ExcludedDisabled}}, nil, "", nil); ranked[0].Drop != ExcludedDisabled {
 		t.Fatal(ranked[0].Drop)
 	}
 	if r = ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now.Add(2*time.Hour)); r.Blocked != "" {
@@ -75,7 +75,7 @@ func TestIdleComesFirstWhateverTheBusyOnesReading(t *testing.T) {
 		"unknown":       {},
 		"no reset time": {Known: true, LeftPct: 50},
 	} {
-		ranked := Rank([]Input{busy, {ID: "idle", Key: "a", Pool: "main", State: StateIdle, Tie: 1, Reading: reading}}, nil, "")
+		ranked := Rank([]Input{busy, {ID: "idle", Key: "a", Pool: "main", State: StateIdle, Tie: 1, Reading: reading}}, nil, "", nil)
 		if ranked[0].ID != "idle" {
 			t.Error(name, ranked[0].ID)
 		}
@@ -87,7 +87,7 @@ func TestAUsedUpWindowNamesItselfOverAQuotaOrEligibilityExclusion(t *testing.T) 
 		ExcludedQuota: DropLimitHit, ExcludedNotEligible: DropLimitHit, "": DropLimitHit,
 		ExcludedDisabled: ExcludedDisabled, ExcludedNotAllowed: ExcludedNotAllowed,
 	} {
-		ranked := Rank([]Input{{ID: "x", Key: "a", Pool: "main", Excluded: excluded, Reading: Reading{Blocked: DropLimitHit}}}, nil, "")
+		ranked := Rank([]Input{{ID: "x", Key: "a", Pool: "main", Excluded: excluded, Reading: Reading{Blocked: DropLimitHit}}}, nil, "", nil)
 		if ranked[0].Drop != want {
 			t.Error(excluded, ranked[0].Drop)
 		}

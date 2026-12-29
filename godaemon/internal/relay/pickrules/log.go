@@ -18,17 +18,18 @@ const (
 )
 
 type Row struct {
-	ID         int64   `json:"id"`
-	At         string  `json:"at"`
-	ProjectID  string  `json:"project_id"`
-	FromBot    string  `json:"from_bot_id,omitempty"`
-	Target     string  `json:"target"`
-	Actual     string  `json:"actual_bot_id,omitempty"`
-	Choice     string  `json:"rule_bot_id,omitempty"`
-	IdleAlt    string  `json:"idle_alternative_bot_id,omitempty"`
-	HardChoice *string `json:"hard_rule_bot_id,omitempty"`
-	Candidates []Eval  `json:"candidates"`
-	Mark       string  `json:"mark,omitempty"`
+	ID         int64    `json:"id"`
+	At         string   `json:"at"`
+	ProjectID  string   `json:"project_id"`
+	FromBot    string   `json:"from_bot_id,omitempty"`
+	Target     string   `json:"target"`
+	Actual     string   `json:"actual_bot_id,omitempty"`
+	Choice     string   `json:"rule_bot_id,omitempty"`
+	IdleAlt    string   `json:"idle_alternative_bot_id,omitempty"`
+	HardChoice *string  `json:"hard_rule_bot_id,omitempty"`
+	Order      []string `json:"order,omitempty"`
+	Candidates []Eval   `json:"candidates"`
+	Mark       string   `json:"mark,omitempty"`
 }
 
 type Log struct {

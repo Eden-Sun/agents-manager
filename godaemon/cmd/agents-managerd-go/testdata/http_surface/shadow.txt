@@ -175,8 +175,8 @@ GET /api/codex/stop-hook user=200:7391b9ee self=403:1cca58b7 other=403:1cca58b7 
 GET /api/deploy/status user=200:6af34fea self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/deploy/whats-new user=200:a450cd19 self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/drafts user=200:6ad00796 self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
-GET /api/executor-rules user=200:de5a1092 self=403:1cca58b7 other=403:1cca58b7 child=403:89bd0d86 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=200:de5a1092 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
-GET /api/executor-rules/preview user=200:f0ca0dbe self=403:1cca58b7 other=403:1cca58b7 child=403:89bd0d86 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=200:f0ca0dbe caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
+GET /api/executor-rules user=200:64aa69cb self=403:1cca58b7 other=403:1cca58b7 child=403:89bd0d86 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=200:64aa69cb caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
+GET /api/executor-rules/preview user=200:a26de6b0 self=403:1cca58b7 other=403:1cca58b7 child=403:89bd0d86 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=200:a26de6b0 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/executor-rules/shadow user=200:393faaca self=403:1cca58b7 other=403:1cca58b7 child=403:89bd0d86 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=200:393faaca caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/fs/dirs user=200:80a05f12 self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/gemini-api/balance user=200:36930824 self=403:1cca58b7 other=403:1cca58b7 child=403:89bd0d86 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
@@ -935,7 +935,7 @@ body d93a173f application/json object{by_use,provider,rows,since,totals}
 body d9dcc14e - ""
 body d9e77c95 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/build-slots/acquire\",\"registered\":true}"
 body dc583809 application/json object{capabilities}
-body de5a1092 application/json object{accounts,compiler,rules}
+body 64aa69cb application/json object{accounts,compiler,order,order_effective,order_names,rules}
 body e033f198 application/json "{\"error\":\"forbidden\",\"reason\":\"relay participant or project unavailable\"}"
 body e0ea289f application/json object{deprecated,effective,message}
 body e14a601d application/json object{}
@@ -951,7 +951,7 @@ body eacab414 application/json "{\"error\":\"not_found\",\"what\":\"run\"}"
 body eb368106 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/api/projects/{id}/git/pull\",\"registered\":true}"
 body ed3bdbff application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `plan_rev` at line 1 column 2\"}"
 body ede9cde5 application/json "{\"error\":\"bad_request\",\"message\":\"kind 目前只收 claude、codex 或 muse，收到 ``\"}"
-body f0ca0dbe application/json object{hard,small}
+body a26de6b0 application/json object{hard,order,small}
 body f0ffece0 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2\"}"
 body f2e0d25e application/json object{as_of,configured,console}
 body f36723b1 application/json object{enabled,model,projects,rows,source_label,suggested_by,suggestion_only}

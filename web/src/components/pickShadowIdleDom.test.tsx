@@ -38,3 +38,19 @@ test('the idle alternative names the idle member whether the rule choice was bus
     await unmountAll()
   }
 })
+
+test('a shadow row shows the order it was ranked with, and an old row shows none', async () => {
+  const withOrder = shadowWithRuleState('busy')
+  withOrder.rows[0] = { ...withOrder.rows[0], order: ['queue', 'use'] } as never
+  fakeApi((req: FakeRequest) => (req.path.endsWith('/executor-rules/shadow') ? withOrder : undefined))
+  await mount(<PickShadow />)
+  await settle(0)
+  const used = document.querySelector<HTMLElement>('.pick-order-used')
+  assert.ok(used, 'the order used is shown')
+  assert.match(used.textContent ?? '', /queue › use/)
+  await unmountAll()
+  fakeApi((req: FakeRequest) => (req.path.endsWith('/executor-rules/shadow') ? shadowWithRuleState('busy') : undefined))
+  await mount(<PickShadow />)
+  await settle(0)
+  assert.equal(document.querySelector('.pick-order-used'), null)
+})

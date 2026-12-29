@@ -107,6 +107,16 @@ func (c *core) pickRecorder() *pickrules.Recorder {
 			cfg, err := c.hosts.cfg.Fresh(ctx)
 			return cfg.ExecutorRules, err
 		},
+		Order: func(ctx context.Context) []string {
+			if c.hosts.cfg == nil {
+				return nil
+			}
+			cfg, err := c.hosts.cfg.Fresh(ctx)
+			if err != nil {
+				return nil
+			}
+			return cfg.PickRuleOrder
+		},
 		Quotas: pickQuotas{c},
 		Now:    func() time.Time { return c.rt.Clock.Now() },
 		Log:    &pickrules.Log{Path: filepath.Join(c.dataRoot(), pickLogFile)},

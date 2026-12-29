@@ -69,14 +69,14 @@ func TestRank(t *testing.T) {
 		{"an invalid rule is ignored", []Input{a, b}, []config.ExecutorRuleCfg{{Key: "claude:cc1", Pool: "bogus", Fields: config.ExecutorRuleFields{Use: "never"}}, rule("claude:cc1", config.ExecutorRuleFields{Use: "shred"})}, "", "b a"},
 		{"excluded stays dropped", []Input{a, {ID: "x", Key: "claude:cc1", Pool: "main", Excluded: "disabled"}}, nil, "", "a x!disabled"},
 	} {
-		if got := describe(Rank(slices.Clone(tc.in), tc.rules, tc.size)); got != tc.want {
+		if got := describe(Rank(slices.Clone(tc.in), tc.rules, tc.size, nil)); got != tc.want {
 			t.Errorf("%s: got %q want %q", tc.name, got, tc.want)
 		}
 	}
 }
 
 func TestChoiceIsEmptyWhenEverythingIsDropped(t *testing.T) {
-	out := Rank([]Input{in("a", "claude", 0, Reading{})}, []config.ExecutorRuleCfg{rule("claude", config.ExecutorRuleFields{Use: "never"})}, "")
+	out := Rank([]Input{in("a", "claude", 0, Reading{})}, []config.ExecutorRuleCfg{rule("claude", config.ExecutorRuleFields{Use: "never"})}, "", nil)
 	if _, ok := Choice(out); ok {
 		t.Fatal(out)
 	}

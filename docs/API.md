@@ -3666,13 +3666,27 @@ expert 專案的派工拒絕沿用 relay 403，`reason` 為政策原文（例如
   - `rules[]`：`{key, pool, model?, text, fields, text_hash?, edited:[欄位名], compiled}`；`compiled=false` 表示目前的原文還沒轉成欄位（模型關閉、達上限或失敗）。
   - `accounts[]`：`{key, host, kind, identity?, pool, models[], left_pct|null, hours_to_reset|null}`，來自執行者與既有規則；讀數過期或缺少時兩個數字是 null。
   - `compiler`：`{enabled, model}`（`[claude_api]` 的 `executor_rules` 用途，預設關）。
+  - `order`（已存的排序，未設定時 `[]`）、`order_effective`（含補上的預設項）、`order_names`（六個名稱，預設四項在前）。
+
+排序名稱（`order`，SPEC §6.5l）：
+
+| 名稱 | 意思 | 預設 |
+| --- | --- | --- |
+| `use` | 先用標成優先的帳號，再一般，最後省著用 | 第 1 項 |
+| `state` | 先挑閒置的，再未啟動，最後忙碌的 | 第 2 項 |
+| `quota_pace` | 距離重置每小時剩最多額度的優先 | 第 3 項 |
+| `prefer_model` | 這個帳號偏好的模型優先 | 第 4 項 |
+| `near_reset` | 快重置而且還有額度的帳號優先（列出時不提升類別，只在此位置計分） | 不列 |
+| `queue` | 排隊較少的優先（只在所有未剔除候選都有 queue 時比；全域預覽沒有） | 不列 |
 - `PUT /api/executor-rules` body `{key, pool, model?, text?, fields?, reset_edits?}`（至少給後三者之一）→ `{rule, compile:{called, error?}}`。
+- `PUT /api/executor-rules` body `{order:[名稱…]}`（只能單獨送；與 `key`、`pool`、`model`、`text`、`fields`、`reset_edits` 同送 → 400）→ `{order, order_effective, order_names}`。未知或重複的名稱 → 400，訊息指出該名稱並列出允許的名稱；`[]` 回到預設（存成未設定）。權限同規則 PUT。
   - `text` 與已轉換過的相同時不呼叫模型。改了才呼叫一次；失敗時保留原欄位、`compiled=false`，`error` 是 Claude API 的錯誤類別（`disabled`、`budget`、`no_key`…）或 `bad_reply`、`models_unavailable`。同一段文字再送一次會重試。
   - `fields` 是手動改晶片，不呼叫模型；改過的欄位名記在 `edited`，之後重新轉換不覆蓋。`not_understood` 只由轉換寫入。
   - `reset_edits:true` 清掉 `edited` 並重新轉換。
   - 不合法的欄位、pool 或過長的原文 → 400 `{error:"bad_request", message}`。
 - `DELETE /api/executor-rules?key=&pool=&model=` → `{deleted:true}`；沒有 → 404 `{what:"rule"}`。
-- `GET /api/executor-rules/preview` → `{small:[候選], hard:[候選]}`：所有執行者（每個帳號×池×模型取一個）照目前額度與規則排出的順序；`hard` 會剔除 `small_tasks_only`。候選欄位同影子記錄。
-  - `?project_id=<id>`（選填，空字串等同沒給）：改排該專案的實際執行者，一顆 bot 一個候選，同帳號的兄弟都列；回 `{small, hard, has_rules}`。`has_rules`＝有沒有任何挑人規則。候選另有 `state`（`idle`／`busy`／`stopped`，同影子記錄派工時的判定；同一類內 idle 先於 stopped、busy）與 `rank`（`small`、`hard` 各自的名次，從 1 起；有 `drop` 的沒有 `rank`）。`bot_id`、`name`、`model`、`key`（帳號）、`class`、`left_pct`、`hours_to_reset`（算分用；沒有讀數就沒有這兩欄）、`score`、`near_reset`、`drop` 同影子記錄。不認得的專案回空清單。只讀記憶體內的額度快取、DB 與 config.toml，不打網路、不跑 CLI；只是影子排序，不影響實際派工。
-- `GET /api/executor-rules/shadow` → `{rows, summary}`，新的在前。`rows[]`：`{id, at, project_id, target, from_bot_id?, actual_bot_id?, rule_bot_id?, idle_alternative_bot_id?, hard_rule_bot_id?, mark?, request_id?, final_bot_id?, start_delay_secs?, request_state?, turn_status?, turn_delivery?, candidates:[{bot_id, name, key, pool, model, state, class, left_pct?, hours_to_reset?, score?, near_reset?, drop?, queue?, reading_age_secs?}]}`。`from_bot_id` 是送件者；`idle_alternative_bot_id` 在規則選到忙碌或未啟動的成員、而有閒置者時出現。`request_id`、`final_bot_id`、`start_delay_secs`、`request_state`、`turn_status`、`turn_delivery` 是讀取時配對到的派工結果（只對有 `from_bot_id` 的 `bot:auto` 列，見 SPEC「影子記錄」）；`start_delay_secs` 只在 `turn_delivery` 為 `ok` 時出現。`queue` 與 `reading_age_secs` 不確定時不出現。`summary`：`{total, agree, marked, rule_right, actual_right, neither_right}`；`agree` 只算有 `actual_bot_id` 且相同的。`target` 是 `for:` 的列，`actual_bot_id` 是今天清單的第一位，不是管理者實際派給誰。`hard_rule_bot_id` 只在難任務的挑法不同時出現（空字串＝沒有人）。`id` 是遞增的毫秒級數字。
+- `GET /api/executor-rules/preview` → `{small:[候選], hard:[候選], order:[實際用的排序]}`：所有執行者（每個帳號×池×模型取一個）照目前額度與規則排出的順序；`hard` 會剔除 `small_tasks_only`。候選欄位同影子記錄。
+  - `?project_id=<id>`（選填，空字串等同沒給）：改排該專案的實際執行者，一顆 bot 一個候選，同帳號的兄弟都列；回 `{small, hard, has_rules, order}`。`has_rules`＝有沒有任何挑人規則。候選另有 `state`（`idle`／`busy`／`stopped`，同影子記錄派工時的判定；同一類內 idle 先於 stopped、busy）與 `rank`（`small`、`hard` 各自的名次，從 1 起；有 `drop` 的沒有 `rank`）。`bot_id`、`name`、`model`、`key`（帳號）、`class`、`left_pct`、`hours_to_reset`（算分用；沒有讀數就沒有這兩欄）、`score`、`near_reset`、`drop` 同影子記錄。不認得的專案回空清單。只讀記憶體內的額度快取、DB 與 config.toml，不打網路、不跑 CLI；只是影子排序，不影響實際派工。
+- `GET /api/executor-rules/shadow` → `{rows, summary}`，新的在前。`rows[]`：`{id, at, project_id, target, from_bot_id?, actual_bot_id?, rule_bot_id?, idle_alternative_bot_id?, hard_rule_bot_id?, order?, mark?, request_id?, final_bot_id?, start_delay_secs?, request_state?, turn_status?, turn_delivery?, candidates:[{bot_id, name, key, pool, model, state, class, left_pct?, hours_to_reset?, score?, near_reset?, drop?, queue?, reading_age_secs?}]}`。`from_bot_id` 是送件者；`idle_alternative_bot_id` 在規則選到忙碌或未啟動的成員、而有閒置者時出現。`request_id`、`final_bot_id`、`start_delay_secs`、`request_state`、`turn_status`、`turn_delivery` 是讀取時配對到的派工結果（只對有 `from_bot_id` 的 `bot:auto` 列，見 SPEC「影子記錄」）；`start_delay_secs` 只在 `turn_delivery` 為 `ok` 時出現。`queue` 與 `reading_age_secs` 不確定時不出現。`summary`：`{total, agree, marked, rule_right, actual_right, neither_right}`；`agree` 只算有 `actual_bot_id` 且相同的。`target` 是 `for:` 的列，`actual_bot_id` 是今天清單的第一位，不是管理者實際派給誰。`hard_rule_bot_id` 只在難任務的挑法不同時出現（空字串＝沒有人）。`id` 是遞增的毫秒級數字。
+- 影子列的 `order` 是記錄當時用的排序（舊列沒有此欄位，畫面不顯示）。
 - `PUT /api/executor-rules/shadow/{id}` body `{mark}`（`actual`、`rule`、`neither`，空字串清掉）→ `{id, mark}`；沒有這筆 → 404 `{what:"row"}`。

@@ -90,6 +90,8 @@ func Owned(parts []string) bool {
 		return ownedBuildPath(parts[1:])
 	case "executor_rules":
 		return ownedRulePath(parts[1:])
+	case "executor_rule_order":
+		return len(parts) == 1
 	}
 	if keys, ok := ownedFlatKeys[parts[0]]; ok {
 		if parts[0] == "agents" && len(parts) > 1 && parts[1] == "projects" {
@@ -140,6 +142,7 @@ type ownedDoc struct {
 	Turbo      *TurboCfg              `toml:"turbo,omitempty"`
 	Meeting    *MeetingCfg            `toml:"meeting,omitempty"`
 	Rules      []ExecutorRuleCfg      `toml:"executor_rules,omitempty"`
+	PickOrder  []string               `toml:"executor_rule_order,omitempty"`
 }
 
 type judgeDoc struct {
@@ -194,7 +197,7 @@ func unlessDefault[T any](v, def T) *T {
 
 func ownedView(c Config, seen []byte) ownedDoc {
 	d := DefaultConfig()
-	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects, Build: c.Build, Rules: c.ExecutorRules,
+	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects, Build: c.Build, Rules: c.ExecutorRules, PickOrder: c.PickRuleOrder,
 		Codex: unlessDefault(c.Codex, d.Codex), Claude: unlessDefault(c.Claude, d.Claude),
 		Changelog: unlessDefault(c.ChangelogTranslate, d.ChangelogTranslate),
 		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI),
@@ -235,6 +238,7 @@ func unowned(c Config) Config {
 	c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI, c.GeminiAPI = ChangelogTranslateCfg{}, ClaudeAPICfg{}, OpenAICfg{}, GeminiCfg{}
 	c.MuseAPI = MuseAPICfg{}
 	c.ExecutorRules = nil
+	c.PickRuleOrder = nil
 	c.Turbo, c.Meeting = TurboCfg{}, MeetingCfg{}
 	return c
 }
@@ -247,6 +251,7 @@ func withUnownedOf(from, c Config) Config {
 	from.ChangelogTranslate, from.ClaudeAPI, from.OpenAIAPI, from.GeminiAPI = c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI, c.GeminiAPI
 	from.MuseAPI = c.MuseAPI
 	from.ExecutorRules = c.ExecutorRules
+	from.PickRuleOrder = c.PickRuleOrder
 	from.Turbo, from.Meeting = c.Turbo, c.Meeting
 	return from
 }

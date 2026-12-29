@@ -18,13 +18,13 @@ func TestAStoppedChoiceHasAnIdleAlternative(t *testing.T) {
 	ranked := Rank([]Input{
 		{ID: "stopped", Key: "a", Pool: "main", State: StateStopped},
 		{ID: "idle-spare", Key: "spare", Pool: "main", State: StateIdle},
-	}, rules, "")
+	}, rules, "", nil)
 	best, _ := Choice(ranked)
 	other, ok := IdleAlternative(ranked)
 	if best.ID != "stopped" || !ok || other.ID != "idle-spare" {
 		t.Fatal(best.ID, other.ID, ok)
 	}
-	ranked = Rank([]Input{{ID: "stopped", Key: "a", Pool: "main", State: StateStopped}}, nil, "")
+	ranked = Rank([]Input{{ID: "stopped", Key: "a", Pool: "main", State: StateStopped}}, nil, "", nil)
 	if _, ok := IdleAlternative(ranked); ok {
 		t.Fatal("a stopped choice with no idle member has no alternative")
 	}
@@ -35,7 +35,7 @@ func TestEvalCarriesTheQueueAndTheReadingAgeOnlyWhenKnown(t *testing.T) {
 	ranked := Rank([]Input{
 		{ID: "a", Key: "k", Pool: "main", Queue: ptrInt(2), ReadAge: &age},
 		{ID: "b", Key: "k", Pool: "main"},
-	}, nil, "")
+	}, nil, "", nil)
 	var a, b Eval
 	for _, e := range ranked {
 		if e.ID == "a" {

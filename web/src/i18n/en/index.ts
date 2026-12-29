@@ -13,6 +13,7 @@ import botsAgy from './bots-agy'
 import hostsAgy from './hosts-agy'
 import updatesAgy from './updates-agy'
 import coreAgy from './core-agy'
+import pickOrder from './pickOrder'
 
 export const EN_PARTS: Readonly<Record<string, Dict>> = {
   common,
@@ -28,5 +29,6 @@ export const EN_PARTS: Readonly<Record<string, Dict>> = {
   'hosts-agy': hostsAgy,
   'updates-agy': updatesAgy,
   'core-agy': coreAgy,
+  'pick-order': pickOrder,
 }
 export const { dict: EN, conflicts: EN_CONFLICTS } = mergeDicts(EN_PARTS)

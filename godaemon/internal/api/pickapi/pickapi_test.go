@@ -224,7 +224,7 @@ func (r *rig) raw(target string) string {
 
 func TestPreviewWithoutAProjectKeepsItsExactBytes(t *testing.T) {
 	r := newRig(t)
-	const want = `{"hard":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}],"small":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}]}`
+	const want = `{"hard":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}],"order":["use","state","quota_pace","prefer_model"],"small":[{"bot_id":"a","key":"claude","pool":"main","model":"claude-sonnet-5","class":"normal","left_pct":90},{"bot_id":"b","key":"claude:cc1","pool":"main","model":"claude-sonnet-5","class":"normal"}]}`
 	if got := r.raw("/api/executor-rules/preview"); got != want {
 		t.Fatalf("%q", got)
 	}
@@ -253,7 +253,7 @@ func TestPreviewOfAProjectRanksEveryBotWithItsStateAndRank(t *testing.T) {
 	r.put(`{"key":"claude:cc1","pool":"main","fields":{"use":"sparing"}}`)
 	_, out = r.call(preview, http.MethodGet, "/api/executor-rules/preview?project_id=p1", "", "")
 	want(out, true)
-	if got := r.raw("/api/executor-rules/preview?project_id=none"); got != `{"hard":[],"has_rules":true,"small":[]}` {
+	if got := r.raw("/api/executor-rules/preview?project_id=none"); got != `{"hard":[],"has_rules":true,"order":["use","state","quota_pace","prefer_model"],"small":[]}` {
 		t.Fatal(got)
 	}
 }

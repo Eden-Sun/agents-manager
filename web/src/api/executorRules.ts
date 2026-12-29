@@ -43,7 +43,15 @@ export interface RuleAccount extends RuleTarget {
   hours_to_reset: number | null
 }
 
-export interface RulesView {
+export type PickOrderName = 'use' | 'state' | 'quota_pace' | 'prefer_model' | 'near_reset' | 'queue'
+
+export interface OrderFields {
+  order: string[]
+  order_effective: string[]
+  order_names: PickOrderName[]
+}
+
+export interface RulesView extends Partial<OrderFields> {
   rules: ExecutorRule[]
   accounts: RuleAccount[]
   compiler: { enabled: boolean; model: string }
@@ -77,6 +85,7 @@ export interface Candidate {
 export interface RulePreview {
   small: Candidate[]
   hard: Candidate[]
+  order: string[]
 }
 
 export interface ShadowRow {
@@ -88,6 +97,7 @@ export interface ShadowRow {
   rule_bot_id?: string
   idle_alternative_bot_id?: string
   hard_rule_bot_id?: string
+  order?: string[]
   mark?: RuleMark
   candidates: Candidate[]
 }
@@ -120,6 +130,8 @@ export async function fetchRules(): Promise<RulesView | null> {
 }
 
 export const saveRule = (patch: RulePut) => request<RuleSaved>('PUT', '/executor-rules', patch)
+
+export const saveOrder = (order: string[]) => request<OrderFields>('PUT', '/executor-rules', { order })
 
 export const deleteRule = (r: RuleTarget) =>
   request<unknown>('DELETE', `/executor-rules?${new URLSearchParams({ key: r.key, pool: r.pool, model: r.model ?? '' })}`)
