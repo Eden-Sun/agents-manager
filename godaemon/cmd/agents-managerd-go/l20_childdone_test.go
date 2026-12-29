@@ -145,7 +145,12 @@ func TestACompletionIsReportedRightAwayWhenTheChildsBackgroundWorkCannotBeCounte
 	c, pane := l20Core(t)
 	pane.broken = "%2"
 	l20Finish(t, c, "k1", "the work is done")
-	c.sweepChildDone(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	c.sweepChildDone(ctx)
+	if ctx.Err() != nil {
+		t.Fatalf("the sweep did not finish within its deadline: %v", ctx.Err())
+	}
 	if n, known := c.bgCounts.Known("rk"); known {
 		t.Fatalf("the child's pane cannot be read, yet %d jobs were counted", n)
 	}

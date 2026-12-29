@@ -412,6 +412,7 @@ go_plan_cmd() {
         echo "go-plan: ${RACE_CMD_SHARDS} 片合起來不等於計畫的測試，拒絕放行" >&2
         return 1
     fi
+    [ "${#failed[@]}" -eq 0 ] || preserve_failed_shard_logs "${failed[@]}"
     [ "${#failed[@]}" -eq 0 ] || go_retry_failed "${failed[@]}" || rc=1
     return "$rc"
 }
