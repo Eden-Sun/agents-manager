@@ -195,8 +195,10 @@ func FromCodexUsage(u CodexUsage, ttlSecs *int64, nowMs int64) map[string]any {
 	var used *int64
 	if u.Input > 0 {
 		used = &u.Input
-		h := math.Round(float64(u.Cached)/float64(u.Input)*1000) / 1000
-		hit = &h
+		if !u.Compacted {
+			h := math.Round(float64(u.Cached)/float64(u.Input)*1000) / 1000
+			hit = &h
+		}
 	}
 	var pct *float64
 	var window *int64
@@ -210,7 +212,7 @@ func FromCodexUsage(u CodexUsage, ttlSecs *int64, nowMs int64) map[string]any {
 	}
 	return map[string]any{
 		"source":                 "rollout_estimate",
-		"warm":                   used != nil && (expiresMs == nil || nowMs < *expiresMs),
+		"warm":                   used != nil && !u.Compacted && (expiresMs == nil || nowMs < *expiresMs),
 		"expires_at":             ptrAny(expiresAt),
 		"ttl_secs":               ptrAny(ttlSecs),
 		"recache_tokens_if_cold": ptrAny(used),

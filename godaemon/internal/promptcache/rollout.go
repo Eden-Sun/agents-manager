@@ -21,10 +21,11 @@ const (
 )
 
 type CodexUsage struct {
-	AtMs   int64
-	Input  int64
-	Cached int64
-	Window int64
+	AtMs      int64
+	Input     int64
+	Cached    int64
+	Window    int64
+	Compacted bool
 }
 
 type CodexTotalUsage struct {
@@ -212,6 +213,9 @@ func ParseTokenCountWithTotal(line string) (CodexUsage, *CodexTotalUsage, bool) 
 		return CodexUsage{}, nil, false
 	}
 	usage := CodexUsage{AtMs: t.Instant.UnixMilli(), Input: input, Cached: cached, Window: window}
+	if size := i64Or0(last, "total_tokens"); input == 0 && size > 0 {
+		usage.Input, usage.Compacted = size, true
+	}
 	var total *CodexTotalUsage
 	if tu, ok := at(info, "total_token_usage"); ok {
 		if ti, ok := i64Of(tu, "input_tokens"); ok {

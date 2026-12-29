@@ -66,7 +66,7 @@ func (t *callTracker) feed(text string) []ColdCall {
 		if !ok {
 			continue
 		}
-		if total == nil || usage.Input <= 0 {
+		if total == nil || usage.Input <= 0 || usage.Compacted {
 			t.prev = nil
 			continue
 		}

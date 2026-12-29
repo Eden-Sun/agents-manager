@@ -111,6 +111,9 @@ func (s *Store) CodexContextPct(runID string) (float64, bool) {
 	if !ok || u.Window <= 0 {
 		return 0, false
 	}
+	if u.Compacted {
+		return 0, true
+	}
 	return float64(u.Input) / float64(u.Window) * 100, true
 }
 
@@ -118,7 +121,7 @@ func (s *Store) CodexContextTokens(runID string) (int64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entries[runID]
-	if e == nil || e.resumed || e.usage == nil || e.usage.Input <= 0 || !e.hasReadAt || s.clock.Since(e.readAt) > contextFreshFor {
+	if e == nil || e.resumed || e.usage == nil || e.usage.Input <= 0 || e.usage.Compacted || !e.hasReadAt || s.clock.Since(e.readAt) > contextFreshFor {
 		return 0, false
 	}
 	return e.usage.Input, true

@@ -3207,7 +3207,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   `source:"statusline"`）；沒有這塊（舊版 claude）為 `null`。codex 沒有 statusLine，巡邏（`update_watch::sweep_runs`，30 秒）對每顆本機 codex run 讀它的
   rollout（`$CODEX_HOME/sessions/…/rollout-*-<native_session_id>.jsonl`，沿用 `codex_session_log`）**新增的整行**——記路徑與位移，不整檔重讀；第一次只讀檔尾 256 KB——
   取最後一筆 `event_msg`／`token_count` 的 `info`：`last_token_usage.input_tokens`＝這次請求讀進去的整段 context（也是 `recache_tokens_if_cold` 的近似）、
-  `cached_input_tokens`÷`input_tokens`＝命中率、`input_tokens`÷`model_context_window`＝context %（網頁對 codex 的 gpt-6.1-sol 例外：分母固定 500k，只用實際 token，見 UI-DECISIONS「gpt-6.1-sol 的 context 分母固定 500k」）；`expires_at`＝那筆 `token_count` 的時間＋3600 秒、`ttl_secs` 為 3600；`input_tokens` 為 0（codex 壓縮完寫的那筆）時 `warm` 為 `false`、context 用量留空，直到下一次呼叫（推算，
+  `cached_input_tokens`÷`input_tokens`＝命中率、`input_tokens`÷`model_context_window`＝context %（網頁對 codex 的 gpt-6.1-sol 例外：分母固定 500k，只用實際 token，見 UI-DECISIONS「gpt-6.1-sol 的 context 分母固定 500k」）；`expires_at`＝那筆 `token_count` 的時間＋3600 秒、`ttl_secs` 為 3600；`input_tokens` 為 0（codex 壓縮完寫的那筆）時，context 大小取同筆 `last_token_usage.total_tokens`（不是整個 session 累計的 `total_token_usage`），`warm` 為 `false`、命中率留空，直到下一次呼叫；這筆不學冷啟動樣本，保溫與熱壓仍視為 context 0%／沒有 token 數，不會因此再壓一次（推算，
   `source:"rollout_estimate"`，網頁字面加「約」）。讀數變了才推 `bot_status`；換 session 作廢舊位移與讀數，run 結束由巡邏清掉。
   **遠端 codex**（bot 的 host 不是本機，#1954）：同一份 rollout，經 host 既有的 SSH 讀檔通道增量讀（`codex_async_question_remote::rollout_read`，`codex_async_question_tail.py` 的選用 `offset`、`cap` 參數；不帶 offset 的讀取行為不變）。
   巡邏**不等**遠端讀取：遠端 run 另外 spawn（`prompt_cache::spawn_remote_once`），同一 run 同時最多一個在飛，在飛就不另起；整段讀取（身分、herdr 核對、SSH）共用 5 秒上限，慢或卡住只是這一次讀失敗。
