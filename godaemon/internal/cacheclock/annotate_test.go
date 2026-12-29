@@ -205,6 +205,8 @@ func TestAutoCompactedWithoutLaterCall(t *testing.T) {
 		{"never compacted", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z")}, false},
 		{"compaction after the last turn", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}, true},
 		{"turn finished after the compaction", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T11:00:10.022Z"), SystemCompactedAt: sp("2026-10-04T11:00:10.000Z")}, false},
+		{"turn closed in the same millisecond as the compaction note", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T11:00:00.000Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}, true},
+		{"turn finished 1 ms after the compaction note", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T11:00:00.001Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}, false},
 		{"keep-warm call after the compaction", &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z"), KeptWarmAt: sp("2026-10-04T11:10:00.000Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}, false},
 		{"turn still in flight", &LastTurn{Status: "in_flight", SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}, false},
 	}

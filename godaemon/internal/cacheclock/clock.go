@@ -78,7 +78,7 @@ func AutoCompactedWithoutLaterCall(last *LastTurn) bool {
 		if at == nil {
 			continue
 		}
-		if t, ok := rstime.ParseRFC3339(*at); ok && t.Compare(s) >= 0 {
+		if t, ok := rstime.ParseRFC3339(*at); ok && t.Compare(s) > 0 {
 			return false
 		}
 	}
