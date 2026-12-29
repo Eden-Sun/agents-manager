@@ -124,7 +124,19 @@ func wireRunnersPush(c *core) {
 		webpush.WireExtraNotifiers(c.lifetime(), push.service(), buildRevision(), supervisorinbox.SetInboxObserver)
 		return nil
 	}})
+	slots := runaux.NewModelSlots(runaux.ModelSlotDeps{
+		Ledger:  c.run.modelsLedger,
+		Models:  c.run.models,
+		Hosts:   scan.Hosts,
+		Idents:  slotIdentities{c},
+		Prefs:   c.run.kindPrefs,
+		Files:   c.rt.LocalFS,
+		DataDir: c.dataRoot(),
+		Push:    push,
+		Zone:    slotZone{c}.timeZone,
+	})
 	c.loops = append(c.loops,
+		loop{name: "models-slots", restartable: true, run: func(ctx context.Context) { slots.Run(ctx) }},
 		loop{name: webpush.IncidentLoopName, run: func(ctx context.Context) { webpush.NewIncidentLoop(push.service(), c.bus).Run(ctx) }},
 		loop{name: webpush.MainLoopName, run: func(ctx context.Context) { webpush.NewMainLoop(push.service(), c.bus).Run(ctx) }},
 		loop{name: webpush.NewModelsLoopName, restartable: true, run: func(ctx context.Context) {

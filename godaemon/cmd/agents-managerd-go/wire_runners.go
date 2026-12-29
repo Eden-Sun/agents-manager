@@ -47,6 +47,7 @@ type runnersWiring struct {
 	translate     *msgtranslate.Service
 	models        *runaux.Models
 	modelsRefresh *runaux.Refresher
+	modelsLedger  *runaux.Ledger
 	agyProbes     *rq.AgyProbes
 	agy           *rq.AgyDeps
 	pollers       quotaPollers
