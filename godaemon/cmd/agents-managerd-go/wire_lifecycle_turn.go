@@ -8,6 +8,7 @@ import (
 	"time"
 
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -97,6 +98,9 @@ func wireLifecycleTurn(c *core) error {
 	w.windows = keepwarm.NewWindows(c.rt.Clock)
 	w.ledger = cacheclock.New(w.windows, c.rt.Clock)
 	w.ledger.PromptCache().SetPricer(func(model string) (float64, float64, bool) {
+		if t, ok := openai.FindPriceTable(model); ok {
+			return float64(t.Input) / 1e6, float64(t.CacheRead) / float64(t.Input), true
+		}
 		input, _, ok := claudeapi.PricePerMTok(model)
 		return input, claudeapi.CacheReadMultiplier(model), ok
 	})

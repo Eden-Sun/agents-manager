@@ -3201,7 +3201,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   - **不含**：壓縮本身的代價（提示寫「不含壓縮」）、Fable 池（statusLine 不帶，用量查詢的讀數無法歸到單一呼叫）。依 context 大小按 token 線性換算，依模型分開學。
   - **限制**：同帳號別的 bot 在兩次呼叫之間用掉的量分不出來，是系統性偏高。Fable 模型的 bot 在 Fable 池剩得不比 7d 多時，7d 數字不當限制：不出「剩不夠」，整句註明「非 Fable 池」。statusLine 的 % 是否已含自己那次請求尚未驗證：daemon log 的 `claude cold call readings` 記 `used_before`／`used_at_cold`／`used_next`。沒有回補歷史（statusLine 沒有留存）。
   - **agy、Muse**：沒有「單次呼叫用量＋同一時刻額度 %」的配對讀數，不給數字，維持「快取已冷」。
-- **claude 冷啟動美金（使用者 2026-12-28）**：不用樣本，直接算：`recache_tokens_if_cold` × 模型的 input 價（`claudeapi.PricePerMTok`，daemon 既有的表）× 快取寫入倍率（statusLine `ttl` 1h＝2、5m＝1.25）。熱讀對照用同表的 `CacheReadMultiplier`。模型不在表、ttl 不明就沒有金額。訂閱帳號寫「等值」，不是帳單；不含壓縮。claude-api 沿用網頁既有的 API 價目（只有 opus、fable），不寫「等值」。codex 不寫：價目表沒有現用的 gpt-6.3。
+- **claude 冷啟動美金（使用者 2026-12-28）**：不用樣本，直接算：`recache_tokens_if_cold` × 模型的 input 價（`claudeapi.PricePerMTok`，daemon 既有的表）× 快取寫入倍率（statusLine `ttl` 1h＝2、5m＝1.25）。熱讀對照用同表的 `CacheReadMultiplier`。模型不在表、ttl 不明就沒有金額。訂閱帳號寫「等值」，不是帳單；不含壓縮。claude-api 沿用網頁既有的 API 價目（只有 opus、fable），不寫「等值」。codex 也寫（使用者 2026-12-29：gpt-6.3 價同 6.2）：最近一次 `input_tokens` × `apibot/openai` 價目表的 input 價（沒有快取寫入加價），熱讀用同表的 cached input 價；模型取自 rollout 的 `turn_context`，讀不到或不在表就沒有金額；不套長 context（>272K）加價。
 - **快取狀態的顯示（`godaemon/internal/promptcache`、`StatusCache`、`ComposerCostHint`；使用者 2026-10-04）**：送出之前就讓人看到代價——狀態列常駐「快取 熱（剩 N 分）／已冷」，輸入框只在冷時警示（UI-DECISIONS）。只做 claude 與 codex，grok 完全不顯示。
   run JSON 另帶 `prompt_cache`（API.md）：claude 從 `runs.status_json` 的 statusLine `prompt_cache`（≥ 2.1.289）與 `context_window` 挑精簡欄位（**不外送原文**，
   `source:"statusline"`）；沒有這塊（舊版 claude）為 `null`。codex 沒有 statusLine，巡邏（`update_watch::sweep_runs`，30 秒）對每顆本機 codex run 讀它的

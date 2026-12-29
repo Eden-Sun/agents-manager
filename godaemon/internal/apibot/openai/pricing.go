@@ -59,12 +59,36 @@ var (
 		LongContextOver: 272_000,
 		ContextWindow:   1_050_000,
 	}
+	GPT63Astra20261229 = PriceTable{
+		Model:           "gpt-6.3-astra",
+		EffectiveDate:   "2026-12-29",
+		Input:           8_000_000,
+		CacheRead:       400_000,
+		CacheWrite:      10_000_000,
+		CacheWrite12h:   20_000_000,
+		Output:          40_000_000,
+		LongContextOver: 272_000,
+		ContextWindow:   1_050_000,
+	}
+	GPT63Sol20261229 = PriceTable{
+		Model:           "gpt-6.3-sol",
+		EffectiveDate:   "2026-12-29",
+		Input:           2_000_000,
+		CacheRead:       100_000,
+		CacheWrite:      2_500_000,
+		CacheWrite12h:   5_000_000,
+		Output:          10_000_000,
+		LongContextOver: 272_000,
+		ContextWindow:   1_050_000,
+	}
 )
 
 var priceTables = []PriceTable{
 	GPT6Luna20261118,
 	GPT62Astra20261119,
 	GPT62Sol20261119,
+	GPT63Astra20261229,
+	GPT63Sol20261229,
 }
 
 func FindPriceTable(model string) (*PriceTable, bool) {

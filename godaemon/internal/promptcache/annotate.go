@@ -44,6 +44,9 @@ func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTT
 			if u, ok := s.shownUsage(id, textOf(run["native_session_id"]), textOf(run["resume_session_id"])); ok {
 				m := FromCodexUsage(u, codexTTL, now.UnixMilli())
 				s.annotateCold(m, id)
+				if cold, warm, ok := s.codexColdUSD(id, u.Input); ok {
+					m["cold_usd"], m["warm_usd"] = cold, warm
+				}
 				pc = m
 			}
 		}
