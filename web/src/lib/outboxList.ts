@@ -329,7 +329,10 @@ export function previewPlacement(
 ): { left: number; top: number } {
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)))
   if (anchor.left - gap - box.width >= gap) {
-    return { left: anchor.left - gap - box.width, top: clamp(anchor.top, gap, viewport.height - gap - box.height) }
+    return {
+      left: clamp(anchor.left - gap - box.width, gap, viewport.width - gap - box.width),
+      top: clamp(anchor.top, gap, viewport.height - gap - box.height),
+    }
   }
   return {
     left: clamp(anchor.left, gap, viewport.width - gap - box.width),

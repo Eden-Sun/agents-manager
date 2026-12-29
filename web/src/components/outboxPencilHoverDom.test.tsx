@@ -92,3 +92,35 @@ test('滑鼠（mouse）懸停顯示預覽，手指觸控（touch）不觸發 hov
   btn.dispatchEvent(ptr('pointerout', 'mouse'))
   await until(() => document.querySelector('.outbox-preview') === null, 'mouse leave 關閉預覽', 500)
 })
+
+test('圖片載入後尺寸變大時重新計算位置，不超出視窗右緣與底緣', async () => {
+  const realW = window.innerWidth
+  const realH = window.innerHeight
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 })
+  try {
+    const btn = await mountAndGetImageBtn()
+    btn.getBoundingClientRect = () => ({ left: 1180, top: 620, right: 1420, bottom: 660, width: 240, height: 40, x: 1180, y: 620, toJSON() {} })
+    let loaded = false
+    btn.dispatchEvent(ptr('pointerover', 'mouse'))
+    await until(() => document.querySelector('.outbox-preview img') !== null, 'hover 顯示預覽', 1000)
+    const box = document.querySelector<HTMLDivElement>('.outbox-preview')!
+    const img = box.querySelector<HTMLImageElement>('img')!
+    box.getBoundingClientRect = () => {
+      const w = loaded ? 480 : 14
+      const h = loaded ? 360 : 14
+      const left = Number.parseFloat(box.style.left) || 0
+      const top = Number.parseFloat(box.style.top) || 0
+      return { left, top, right: left + w, bottom: top + h, width: w, height: h, x: left, y: top, toJSON() {} }
+    }
+    loaded = true
+    img.dispatchEvent(new Event('load'))
+    await until(() => Number.parseFloat(box.style.left) === 692, '圖片 load 後重算到左邊不超界', 500)
+    assert.equal(Number.parseFloat(box.style.top), 532)
+    assert.ok(Number.parseFloat(box.style.left) + 480 <= 1440 - 8)
+    assert.ok(Number.parseFloat(box.style.top) + 360 <= 900 - 8)
+  } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: realW })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: realH })
+  }
+})

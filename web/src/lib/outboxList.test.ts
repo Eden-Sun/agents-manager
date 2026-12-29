@@ -106,6 +106,8 @@ test('預覽框放在那一列左邊、夾在視窗內；左邊放不下改放�
   assert.deepEqual(previewPlacement({ left: 1250, top: 600, bottom: 660 }, box, vp), { left: 882, top: 600 })
   assert.deepEqual(previewPlacement({ left: 1250, top: 900, bottom: 960 }, box, vp), { left: 882, top: 692 })
   assert.deepEqual(previewPlacement({ left: 100, top: 100, bottom: 150 }, box, { width: 390, height: 800 }), { left: 22, top: 158 })
+  assert.deepEqual(previewPlacement({ left: 1700, top: 100, bottom: 140 }, box, vp), { left: 1232, top: 100 })
+  assert.deepEqual(previewPlacement({ left: 280, top: 500, bottom: 540 }, { width: 420, height: 320 }, { width: 640, height: 700 }), { left: 212, top: 372 })
 })
 
 test('下載失敗講人話：404 是「被清掉了」並要求呼叫端移除那一列（issue #547）', () => {

@@ -19,7 +19,7 @@ export function OutboxImagePreview({
 }) {
   const t = useT()
   const { ready, url } = useOutboxImageUrl(botId, row)
-  const [, setLoadedTick] = useState(0)
+  const [loadedTick, setLoadedTick] = useState(0)
   const boxRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState(() =>
     previewPlacement(anchor, maxBox(), { width: window.innerWidth, height: window.innerHeight }),
@@ -28,15 +28,22 @@ export function OutboxImagePreview({
   useLayoutEffect(() => {
     const el = boxRef.current
     if (!el) return
-    const r = el.getBoundingClientRect()
-    setPos(
-      previewPlacement(
-        anchor,
-        { width: r.width || maxBox().width, height: r.height || maxBox().height },
-        { width: window.innerWidth, height: window.innerHeight },
-      ),
-    )
-  }, [anchor, ready, url])
+    const update = () => {
+      const r = el.getBoundingClientRect()
+      setPos(
+        previewPlacement(
+          anchor,
+          { width: r.width || maxBox().width, height: r.height || maxBox().height },
+          { width: window.innerWidth, height: window.innerHeight },
+        ),
+      )
+    }
+    update()
+    if (typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [anchor, ready, url, loadedTick])
 
   const box = maxBox()
   return createPortal(
