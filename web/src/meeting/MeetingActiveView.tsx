@@ -5,7 +5,7 @@ import { isImeEnter } from '../lib/ime'
 import { CallTalkLines } from '../components/CallTalkLines'
 import { formatCallClock } from '../components/voiceCallCopy'
 import type { CallTalkLine } from '../lib/callTalk'
-import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel } from './copy'
+import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel, meetingStateParts } from './copy'
 import {
   LEAVE_ICON,
   LISTEN_OFF_ICON,
@@ -161,6 +161,8 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
     }
   }
 
+  const statusParts = !waitingForVoice && !reconnecting ? meetingStateParts(meeting.state, meeting.participants, t, meeting.title) : null
+
   return (
     <div className="mtg-active">
       <div className="vc-head mtg-head-center">
@@ -234,7 +236,21 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
         <div className="mtg-status-line" role="status" aria-live="polite" data-k="meeting-status-line">
           <div className="mtg-status-info">
             <span className={`mtg-status-dot${inMeeting ? ' live' : ''}`} aria-hidden="true">●</span>
-            <span className="mtg-status-main">{waitingForVoice ? t('準備中') : reconnecting ? t('重新接上聲音…') : meetingStateLabel(meeting.state, meeting.participants, t, meeting.title)}</span>
+            <span className="mtg-status-main">
+              {waitingForVoice
+                ? t('準備中')
+                : reconnecting
+                  ? t('重新接上聲音…')
+                  : statusParts?.title
+                    ? (
+                      <>
+                        <span className="mtg-state-part">{statusParts.prefix}</span>
+                        <span className="mtg-state-title">{statusParts.title}</span>
+                        {statusParts.suffix ? <span className="mtg-state-part">{statusParts.suffix}</span> : null}
+                      </>
+                    )
+                    : statusParts?.prefix ?? ''}
+            </span>
           </div>
           {elapsed ? (
             <span className="mtg-status-time" data-k="meeting-elapsed">
@@ -263,7 +279,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
               disabled={speakPending}
               onClick={() => chooseSpeakMode('called')}
             >
-              {t('叫名字才說')}
+              {t('叫名字才發言')}
             </button>
             <button
               type="button"

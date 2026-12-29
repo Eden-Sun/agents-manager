@@ -247,6 +247,7 @@ test('gates start off, flip on only after server confirmation, speak supports 3-
   await settle()
   assert.ok(speakBtn.textContent?.includes('叫到「弱雞」才發言'))
   assert.equal(speakBtn.getAttribute('aria-label'), '發言：叫到「弱雞」才發言')
+  assert.equal(document.querySelector('[data-k="meeting-speak-opt-called"]')?.textContent, '叫名字才發言')
   assert.ok(actsNote?.textContent?.includes('叫「弱雞」它才會說話'))
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-speak-opt-free"]')!)
@@ -894,6 +895,7 @@ test('reconnecting audio shows status in sheet and bar, keeps gates usable, and 
   assert.equal(document.querySelector('[data-k="meeting-bar-state"]')?.textContent, '已加入「週會」 · 2 人')
   assert.equal(document.querySelector('[data-k="meeting-bar-state"] .mtg-state-title')?.textContent, '週會')
   assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-status-main')?.textContent, '已加入「週會」 · 2 人')
+  assert.equal(document.querySelector('[data-k="meeting-status-line"] .mtg-state-title')?.textContent, '週會')
 
   await act(async () => {
     handleMeetingFrame({ type: 'meeting', data: { ...base, state: 'joining', ready: false, participants: null, title: '週會' } })
