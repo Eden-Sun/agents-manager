@@ -50,6 +50,7 @@ type fakeHost struct {
 	agyHold   bool
 	recovery  Recovery
 	recErr    error
+	healed    []string
 }
 
 func (h *fakeHost) EmitTurn(_ context.Context, turn ports.TurnID) {
@@ -112,6 +113,13 @@ func (h *fakeHost) AgyHolds(context.Context, db.Run, ports.TurnID) (bool, error)
 
 func (h *fakeHost) BeforeIdleClose(context.Context, db.Run, db.Turn) (Recovery, error) {
 	return h.recovery, h.recErr
+}
+
+func (h *fakeHost) HealFailedPaste(_ context.Context, _ db.Run, turn db.Turn) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.healed = append(h.healed, turn.ID)
+	return nil
 }
 
 type fakeHouse struct{ retained [][]string }

@@ -59,6 +59,10 @@ func (h pollStuckHost) BeforeIdleClose(ctx context.Context, run db.Run, turn db.
 	return h.c.lcPoll.unsent.BeforeIdleClose(ctx, run, turn)
 }
 
+func (h pollStuckHost) HealFailedPaste(ctx context.Context, run db.Run, turn db.Turn) error {
+	return h.c.lcPoll.unsent.HealFailedPaste(ctx, run, turn)
+}
+
 type pollDraftClient interface {
 	unsentdraft.Client
 	delivery.Typist

@@ -20,14 +20,15 @@ import (
 const prompt = "請照 #1872 的裁示把 CI 的快取鍵改掉"
 
 type fakePane struct {
-	mu         sync.Mutex
-	transcript []string
-	composer   []string
-	overlay    string
-	swallow    bool
-	failReads  int
-	reads      int
-	keys       [][]string
+	mu           sync.Mutex
+	transcript   []string
+	composer     []string
+	overlay      string
+	swallow      bool
+	swallowClear bool
+	failReads    int
+	reads        int
+	keys         [][]string
 }
 
 func (p *fakePane) render() string {
@@ -68,6 +69,9 @@ func (p *fakePane) SendKeys(_ context.Context, _ string, keys []string) error {
 	p.keys = append(p.keys, keys)
 	if slices.Equal(keys, []string{"Enter"}) && !p.swallow && len(p.composer) > 0 {
 		p.transcript = append(p.transcript, "❯ "+strings.Join(p.composer, "\n"))
+		p.composer = nil
+	}
+	if slices.Equal(keys, []string{"ctrl+c"}) && !p.swallowClear {
 		p.composer = nil
 	}
 	return nil
