@@ -1,6 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { act } from 'react'
+import { StrictMode, act } from 'react'
 import { click, mount, setupDom, settle, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest } from '../store/store'
 import { rawTransport, installMockTransport } from '../api/index'
@@ -82,6 +82,51 @@ test('a sentence that matches nothing says so and offers no apply', async () => 
   assert.match(text(), /這句話對不上任何已知的順序條件|does not match any known order criterion/)
   assert.equal(testid('pick-order-apply'), null)
   assert.match(text(), /看不懂的部分|Parts I can't read/)
+})
+
+test('the conversion still answers under StrictMode, which mounts, cleans up and mounts again', async () => {
+  await mount(<StrictMode><PickRulesPanel /></StrictMode>)
+  await settle(0)
+  assert.deepEqual(listed(), defaultRows)
+  await typeInto('快重置的先用，再挑閒置的')
+  await click(testid('pick-order-convert')!)
+  await settle(0)
+  assert.ok(document.querySelector('[data-testid="pick-order-proposal"]'))
+})
+
+test('the proposal shows the whole effective order, marks added names, and says what applying removes', async () => {
+  await openPanel()
+  await typeInto('快重置的先用，再挑閒置的')
+  await click(testid('pick-order-convert')!)
+  await settle(0)
+  const proposal = document.querySelector<HTMLElement>('[data-testid="pick-order-proposal"]')!
+  assert.equal(proposal.querySelectorAll('li').length, 5)
+  const added = [...proposal.querySelectorAll('li')].filter((li) => /沒提到|Not mentioned/.test(li.textContent ?? ''))
+  assert.equal(added.length, 3)
+  assert.ok(proposal.querySelector('.pick-order-added'))
+  assert.doesNotMatch(proposal.textContent ?? '', /套用後會移除|Applying removes/)
+  await click(testid('pick-order-apply')!)
+  await settle(0)
+
+  await typeInto('排隊少的先')
+  await click(testid('pick-order-convert')!)
+  await settle(0)
+  const next = document.querySelector<HTMLElement>('[data-testid="pick-order-proposal"]')!
+  assert.match(next.textContent ?? '', /套用後會移除：near_reset|Applying removes: near_reset/)
+})
+
+test('a disabled answer keeps the message, leaves the input open, and a retry after switching on works', async () => {
+  await openPanel()
+  await typeInto('快重置的先用')
+  setCompilerEnabled(false)
+  await click(testid('pick-order-convert')!)
+  await settle(0)
+  assert.match(text(), /文字轉順序目前沒有開|Text-to-order conversion is off/)
+  assert.equal(input()!.disabled, false)
+  setCompilerEnabled(true)
+  await click(testid('pick-order-convert')!)
+  await settle(0)
+  assert.ok(document.querySelector('[data-testid="pick-order-proposal"]'))
 })
 
 test('an answer that arrives after the text changed is ignored', async () => {

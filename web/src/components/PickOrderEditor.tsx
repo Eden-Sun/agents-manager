@@ -13,7 +13,10 @@ export function PickOrderEditor({ order, names, sentenceOn, onSaved }: { order: 
   const [error, setError] = useState<string | null>(null)
   const inFlight = useRef(false)
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
 
   const [sentence, setSentence] = useState('')
   const [converting, setConverting] = useState(false)
@@ -93,7 +96,9 @@ export function PickOrderEditor({ order, names, sentenceOn, onSaved }: { order: 
   const addable = names.filter((n) => !order.includes(n))
   const answerError = answer?.result.error ?? ''
   const notMapped = answerError === 'not_mapped'
-  const sentenceOff = !sentenceOn || answerError === 'disabled'
+  const proposal = answer?.result
+  const proposed = new Set(proposal?.order ?? [])
+  const dropped = order.filter((n) => (n === 'near_reset' || n === 'queue') && !proposed.has(n))
   return (
     <section className="pick-order" aria-label={t('規則的排序')}>
       <h3>{t('規則的排序')}</h3>
@@ -135,9 +140,9 @@ export function PickOrderEditor({ order, names, sentenceOn, onSaved }: { order: 
           <>
             <label className="pick-order-sentence-input">
               <span>{t('用一句話描述順序')}</span>
-              <input type="text" maxLength={500} value={sentence} placeholder={t('快重置的先用，再挑閒置的')} disabled={sentenceOff} onChange={(e) => changeSentence(e.target.value)} />
+              <input type="text" maxLength={500} value={sentence} placeholder={t('快重置的先用，再挑閒置的')} disabled={!sentenceOn} onChange={(e) => changeSentence(e.target.value)} />
             </label>
-            <button type="button" className="btn" data-testid="pick-order-convert" disabled={sentenceOff || converting || sentence.trim() === ''} onClick={() => void convert()}>
+            <button type="button" className="btn" data-testid="pick-order-convert" disabled={!sentenceOn || converting || sentence.trim() === ''} onClick={() => void convert()}>
               {converting ? t('轉換中…') : t('轉成順序')}
             </button>
             {!sentenceOn && <p className="pick-warn">{t('文字轉順序目前沒有開（Claude API 的「挑人規則轉換」用途）。清單仍可直接調整。')}</p>}
@@ -153,14 +158,18 @@ export function PickOrderEditor({ order, names, sentenceOn, onSaved }: { order: 
                 <ul>{answer.result.not_understood.map((part) => <li key={part}>{part}</li>)}</ul>
               </div>
             )}
-            {answer && answerError === '' && (
+            {proposal && answerError === '' && (
               <div className="pick-order-proposal" data-testid="pick-order-proposal">
                 <h4>{t('建議的順序')}</h4>
                 <ol>
-                  {answer.result.order.map((name) => (
-                    <li key={name}><code>{name}</code> <span>{meaning[name as PickOrderName]}</span></li>
+                  {proposal.order_effective.map((name) => (
+                    <li key={name}>
+                      <code>{name}</code> <span>{meaning[name as PickOrderName]}</span>
+                      {!proposed.has(name) && <span className="pick-order-added"> {t('沒提到，照預設接在後面')}</span>}
+                    </li>
                   ))}
                 </ol>
+                {dropped.length > 0 && <p className="pick-warn">{t('套用後會移除：{names}', { names: dropped.join('、') })}</p>}
                 <div className="pick-order-decide">
                   <button type="button" className="btn" data-testid="pick-order-apply" disabled={busy} onClick={() => void apply()}>{t('套用')}</button>
                   <button type="button" className="btn" data-testid="pick-order-cancel" disabled={busy} onClick={cancel}>{t('取消')}</button>

@@ -27,6 +27,8 @@ const dict: Dict = {
   '轉換失敗（{error}），清單沒有變。': 'Conversion failed ({error}); the list is unchanged.',
   '看不懂的部分': "Parts I can't read",
   '建議的順序': 'Proposed order',
+  '沒提到，照預設接在後面': 'Not mentioned; added after the list by default',
+  '套用後會移除：{names}': 'Applying removes: {names}',
   '套用': 'Apply',
   '取消': 'Cancel',
 }
