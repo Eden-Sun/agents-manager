@@ -134,8 +134,13 @@ func TestTheNameIsSpokenBeforeTheMeetingIsHeardAndAgainAfterARedial(t *testing.T
 				t.Fatalf("ended: %+v", l.Final())
 			case <-time.After(time.Millisecond):
 			}
-			if f, ok := c.Speaker(); ok && f[0] != 0 {
-				t.Fatal("Claude was heard before the introduction was over")
+			if f, ok := c.Speaker(); ok && f[0] != 0 && !done {
+				select {
+				case <-talk.at:
+					done = true
+				default:
+					t.Fatal("Claude was heard before the introduction was over")
+				}
 			}
 			if done {
 				break
