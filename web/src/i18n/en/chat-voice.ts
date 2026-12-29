@@ -17,6 +17,7 @@ export default {
   '通話保留中 · {clock}': 'Call on hold · {clock}',
   '你有一通保留中的通話': 'You have a call on hold',
   '離開超過 1 分鐘了，要繼續這通通話嗎？': 'You have been away for over a minute. Continue this call?',
+  '要繼續這通通話嗎？': 'Continue this call?',
   '繼續通話': 'Continue call',
   '結束通話': 'End call',
   '點一下恢復通話': 'Tap to restore the call',

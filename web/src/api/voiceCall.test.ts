@@ -592,7 +592,7 @@ test('resume 帶 confirm 時送 confirm:true；恢復的 socket 第一則心跳�
         heartbeatMs: 60_000,
       },
       undefined,
-      { callId: 'c9', confirm: true, muted: false },
+      { callId: 'c9', confirm: true, muted: false, unmute: true },
     )
     await new Promise((r) => setTimeout(r, 10))
     sockets[0]!.emitOpen()
