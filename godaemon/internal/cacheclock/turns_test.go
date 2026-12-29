@@ -224,8 +224,8 @@ INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('m
 	c := New(fakeWindows{}, testClock())
 	idle := annotateRun("r-sys-idle", "idle")
 	c.Annotate(idle, "claude", last, testNowTime)
-	if idle["cache_compacted"] != false {
-		t.Fatal("閒置系統壓縮：倒數照常")
+	if idle["cache_compacted"] != true {
+		t.Fatal("閒置系統壓縮之後沒有呼叫就算冷")
 	}
 	if idle["last_api_at"] != "2026-10-04T11:00:00.000Z" {
 		t.Fatalf("計時從壓縮完成起算：%v", idle["last_api_at"])

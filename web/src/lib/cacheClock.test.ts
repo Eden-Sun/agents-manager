@@ -2,6 +2,8 @@ import { useStore } from '../store/store'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { CACHE_RED_TICK_MS, CACHE_TICK_MS, apiChipCache, cacheLevel, cacheState, chipCache } from './cacheClock.ts'
+import { cacheView } from './composerCost.ts'
+import type { PromptCacheInfo } from '../api/types'
 
 const T0 = Date.parse('2026-10-04T12:00:00.000Z')
 const at = (minAgo: number) => new Date(T0 - minAgo * 60_000).toISOString()
@@ -103,6 +105,13 @@ test('chipCache：壓縮後（cache_compacted）不畫倒數，新回合後恢�
   assert.equal(chipCache({ ...run, cache_compacted: false }, T0)!.level, 'fresh', '壓縮後有新回合：daemon 帶 false，倒數恢復')
   assert.equal(chipCache({ ...run, last_api_at: at(1), cache_compacted: false }, T0)!.level, 'fresh')
   assert.equal(chipCache({ ...run, cache_compacted: undefined }, T0)!.level, 'fresh')
+})
+
+test('壓縮後的 run（cache_compacted、prompt_cache 冷、expires_at 在未來）：晶片不倒數、狀態列判冷', () => {
+  const pc = { source: 'statusline' as const, warm: false, expires_at: T0 / 1000 + 600 } as PromptCacheInfo
+  const run = { last_api_at: at(5), cache_ttl_secs: 3600, cache_compacted: true, prompt_cache: pc }
+  assert.equal(chipCache(run, T0), null)
+  assert.equal(cacheView({ kind: 'claude', status: null, promptCache: pc, lastApiAt: run.last_api_at, ttlSecs: 3600, nowMs: T0, working: false })!.state, 'cold')
 })
 
 test('跨年：上次活動在去年，tooltip 的時間要帶年份', () => {

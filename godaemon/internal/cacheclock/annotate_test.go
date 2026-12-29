@@ -3,6 +3,7 @@ package cacheclock
 import (
 	"context"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -87,8 +88,8 @@ func TestSystemCompactionMovesTheClock(t *testing.T) {
 	last := &LastTurn{Status: "completed", CompletedAt: sp("2026-10-04T10:05:00.000Z"), SystemCompactedAt: sp("2026-10-04T11:00:00.000Z")}
 	idle := annotateRun("r-sys-idle", "idle")
 	c.Annotate(idle, "claude", last, testNowTime)
-	if idle["cache_compacted"] != false {
-		t.Fatal("閒置系統壓縮不設 cache_compacted（冷熱由 prompt_cache 判）")
+	if idle["cache_compacted"] != true {
+		t.Fatal("閒置系統壓縮之後沒有呼叫就算冷")
 	}
 	if idle["last_api_at"] != "2026-10-04T11:00:00.000Z" {
 		t.Fatalf("計時應從壓縮完成起算：%v", idle["last_api_at"])
@@ -213,6 +214,42 @@ func TestAutoCompactedWithoutLaterCall(t *testing.T) {
 	for _, c := range cases {
 		if got := AutoCompactedWithoutLaterCall(c.last); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestCompactionGivesOneColdVerdict(t *testing.T) {
+	compacted := "2026-10-04T11:00:00.000Z"
+	before, after := "2026-10-04T10:05:00.000Z", "2026-10-04T11:10:00.000Z"
+	status := `{"prompt_cache":{"warm":true,"ttl":"1h","expires_at":` + strconv.FormatInt(testNowTime.Unix()+600, 10) + `}}`
+	kinds := map[string]func(l *LastTurn){
+		"manual": func(l *LastTurn) { l.CompactedAt, l.CompactCommand = &compacted, true },
+		"warm":   func(l *LastTurn) { l.CompactedAt = &compacted },
+		"system": func(l *LastTurn) { l.SystemCompactedAt = &compacted },
+	}
+	cases := []struct {
+		name, agent, completed string
+		cold                   bool
+	}{
+		{"no later call", "idle", before, true},
+		{"later call", "idle", after, false},
+		{"working", "working", before, false},
+		{"working after a later call", "working", after, false},
+	}
+	for kind, compact := range kinds {
+		for _, tc := range cases {
+			last := &LastTurn{Status: "completed", CompletedAt: sp(tc.completed)}
+			compact(last)
+			run := annotateRun("r-"+kind, tc.agent)
+			run["status_json"] = status
+			New(fakeWindows{}, testClock()).Annotate(run, "claude", last, testNowTime)
+			pc, ok := run["prompt_cache"].(map[string]any)
+			if !ok {
+				t.Fatal(kind, tc.name, "no prompt_cache")
+			}
+			if run["cache_compacted"] != tc.cold || pc["warm"] != !tc.cold {
+				t.Errorf("%s, %s: cache_compacted=%v warm=%v", kind, tc.name, run["cache_compacted"], pc["warm"])
+			}
 		}
 	}
 }
