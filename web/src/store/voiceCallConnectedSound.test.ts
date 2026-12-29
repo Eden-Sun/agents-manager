@@ -11,7 +11,7 @@ afterEach(async () => (await import('./voiceCall')).resetVoiceCallForTest())
 for (const [name, states, want] of [
   ['接通後第一次聆聽中響一次', ['switching', 'connecting', 'listening'], 1],
   ['之後每輪回到聆聽中不再響', ['connecting', 'listening', 'thinking', 'speaking', 'listening'], 1],
-  ['斷線重連回來不再響', ['connecting', 'listening', 'reconnect', 'listening'], 1],
+  ['保留中掉線後不再響', ['connecting', 'listening', 'detach'], 1],
   ['還沒接通不響', ['switching', 'connecting', 'unknown'], 0],
   ['Claude 先開口就不用提示音', ['connecting', 'speaking', 'listening'], 0],
 ] as const) {
@@ -20,15 +20,16 @@ for (const [name, states, want] of [
     let rang = 0
     setVoiceCallDepsForTest({
       support: () => 'ok',
+      foreground: () => false,
       startAudio: async () => ({ play() {}, stop() {}, connected() { rang++ } }),
       connect: (_id, cb, _deps, ready) => {
         void ready?.then(() => {
           for (const state of states) {
-            if (state === 'reconnect') cb.onReconnecting(1)
+            if (state === 'detach') cb.onDetached()
             else cb.onState({ call_id: 'c1', state: state as VoiceCallServerState, muted: false, attention: false })
           }
         })
-        return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+        return { sendAudio() {}, setMuted() {}, hangup() {}, hold() {}, close() {} }
       },
     })
     await startVoiceCall('b1', 'bot')

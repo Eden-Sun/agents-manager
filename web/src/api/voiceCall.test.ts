@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { connectVoiceCall, voiceCallUrl, type VoiceCallEndedMsg, type VoiceCallNoticeMsg, type VoiceCallStateMsg } from './voiceCall'
+import { connectVoiceCall, fetchVoiceCallHold, hangupVoiceCallById, voiceCallUrl, type VoiceCallEndedMsg, type VoiceCallNoticeMsg, type VoiceCallStateMsg } from './voiceCall'
+import { installMockTransport, rawTransport } from './index'
+import { ApiError } from './types'
 import { FrameChunker, VOICE_CALL_FRAME_BYTES, VOICE_CALL_FRAME_SAMPLES, int16ToS16leBuffer, s16leBufferToFloat32 } from '../lib/voiceCallAudio'
 import { acquireMic, releaseMic, resetMicLockForTest, useMicLock } from '../lib/micLock'
 
@@ -83,7 +85,7 @@ test('FrameChunker 與 s16le 轉換每則精準輸出 960 bytes', () => {
   assert.ok(Math.abs(roundtrip[2]! + 0.5) < 0.001)
 })
 
-test('connectVoiceCall：送 start、960B 音訊與背壓丟棄、斷線重簽 ticket 送 resume', async () => {
+test('connectVoiceCall：送 start、960B 音訊與背壓丟棄；socket 斷線不重連，交給保留流程', async () => {
   const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
   const restoreWS = patchGlobal('WebSocket', FakeSocket)
 
@@ -93,7 +95,7 @@ test('connectVoiceCall：送 start、960B 音訊與背壓丟棄、斷線重簽 t
   const states: VoiceCallStateMsg[] = []
   const notices: VoiceCallNoticeMsg[] = []
   const ended: VoiceCallEndedMsg[] = []
-  const reconnecting: number[] = []
+  let detached = 0
   const audioIn: ArrayBuffer[] = []
 
   try {
@@ -103,7 +105,7 @@ test('connectVoiceCall：送 start、960B 音訊與背壓丟棄、斷線重簽 t
         onState: (m) => states.push(m),
         onNotice: (m) => notices.push(m),
         onEnded: (m) => ended.push(m),
-        onReconnecting: (u) => reconnecting.push(u),
+        onDetached: () => detached++,
         onAudio: (f) => audioIn.push(f),
       },
       {
@@ -114,8 +116,8 @@ test('connectVoiceCall：送 start、960B 音訊與背壓丟棄、斷線重簽 t
           return s as unknown as WebSocket
         },
         now: () => now,
-        reconnectWindowMs: 10_000,
-        reconnectDelaysMs: [10],
+        foreground: () => true,
+        heartbeatMs: 60_000,
       },
     )
 
@@ -160,25 +162,11 @@ test('connectVoiceCall：送 start、960B 音訊與背壓丟棄、斷線重簽 t
     assert.equal(audioIn.length, 1)
 
     sockets[0]!.emitClose()
-    assert.equal(reconnecting.length, 1)
-    assert.equal(reconnecting[0], 11_000)
-
+    assert.equal(detached, 1)
     await new Promise((r) => setTimeout(r, 40))
-    assert.equal(sockets.length, 2)
-    assert.match(sockets[1]!.url, /ticket=tk-2/)
-    sockets[1]!.emitOpen()
-    assert.equal(sockets[1]!.sent[0], '{"type":"resume","call_id":"c1"}')
-    assert.equal(sockets[1]!.sent[1], '{"type":"mute","on":true}')
-
-    sockets[1]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'speaking', muted: true, attention: false }))
-    assert.equal(states.length, 2)
-    assert.equal(states[1]!.state, 'speaking')
-    assert.equal(states[1]!.muted, true)
-
-    sockets[1]!.emitMessage(JSON.stringify({ type: 'ended', reason: 'timeout' }))
-    assert.equal(ended.length, 1)
-    assert.equal(ended[0]!.reason, 'timeout')
-    conn.close()
+    assert.equal(sockets.length, 1, 'no socket is reopened by the transport')
+    assert.equal(ended.length, 0, 'a dropped link does not end the call')
+    now += 1
   } finally {
     restoreLoc()
     restoreWS()
@@ -198,16 +186,14 @@ test('掛斷後連線多留一下，只為了收到「Mac 上的 Claude 還在�
           onState() {},
           onNotice() {},
           onAudio: () => seen.push('audio'),
-          onReconnecting() {},
+          onDetached() {},
           onEnded: (m) => seen.push(m.reason),
           onStillRecording: () => seen.push('still'),
         },
         {
           mintTicket: async () => 't',
           now: Date.now,
-          reconnectWindowMs: 10_000,
-          reconnectDelaysMs: [10],
-          createSocket: (u) => {
+                    createSocket: (u) => {
             const s = new FakeSocket(u)
             sockets.push(s)
             return s as unknown as WebSocket
@@ -293,57 +279,47 @@ test('review #2 & #3：30 幀突發播放不重疊，且 underrun 後起始緩�
   assert.ok(live[live.length - 1]!.end <= 0.2 + 1e-6, `exceeded 200ms: ${live[live.length - 1]!.end}`)
 })
 
-test('review #4：重連期間取消靜音後 resume 必送 mute:false，且舊的 in-flight state 不得把靜音翻回舊值', async () => {
+test('resume 接回：先送 resume 再送靜音狀態與心跳，舊的 in-flight state 不得把靜音翻回舊值', async () => {
   const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
   const restoreWS = patchGlobal('WebSocket', FakeSocket)
   const sockets: FakeSocket[] = []
   const states: VoiceCallStateMsg[] = []
   let seq = 0
+  const deps = {
+    mintTicket: async () => `tk-${++seq}`,
+    createSocket: (url: string) => {
+      const s = new FakeSocket(url)
+      sockets.push(s)
+      return s as unknown as WebSocket
+    },
+    now: () => 1_000,
+    foreground: () => true,
+    heartbeatMs: 60_000,
+  }
+  const cbs = {
+    onState: (m: VoiceCallStateMsg) => states.push(m),
+    onNotice: () => {},
+    onEnded: () => {},
+    onDetached: () => {},
+    onAudio: () => {},
+  }
 
   try {
-    const conn = connectVoiceCall(
-      'b1',
-      {
-        onState: (m) => states.push(m),
-        onNotice: () => {},
-        onEnded: () => {},
-        onReconnecting: () => {},
-        onAudio: () => {},
-      },
-      {
-        mintTicket: async () => `tk-${++seq}`,
-        createSocket: (url) => {
-          const s = new FakeSocket(url)
-          sockets.push(s)
-          return s as unknown as WebSocket
-        },
-        now: () => 1_000,
-        reconnectWindowMs: 10_000,
-        reconnectDelaysMs: [10],
-      },
-    )
-
+    const conn = connectVoiceCall('b1', cbs, deps, undefined, { callId: 'c1', confirm: false, muted: true })
     await new Promise((r) => setTimeout(r, 10))
+    assert.equal(sockets.length, 1)
     sockets[0]!.emitOpen()
+    assert.equal(sockets[0]!.sent[0], '{"type":"resume","call_id":"c1"}')
+    assert.equal(sockets[0]!.sent[1], '{"type":"mute","on":true}')
+    assert.equal(sockets[0]!.sent[2], '{"type":"heartbeat"}')
+
     sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'listening', muted: false, attention: false }))
+    assert.equal(states[states.length - 1]!.muted, true, 'stale state must not revert muted to false')
 
-    conn.setMuted(true)
-    sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'speaking', muted: false, attention: false }))
-    assert.equal(states[states.length - 1]!.muted, true, 'in-flight state must not revert muted to false')
-
-    sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'speaking', muted: true, attention: false }))
-    assert.equal(states[states.length - 1]!.muted, true)
-
-    sockets[0]!.emitClose()
     conn.setMuted(false)
-    await new Promise((r) => setTimeout(r, 35))
-    assert.equal(sockets.length, 2)
-    sockets[1]!.emitOpen()
-    assert.equal(sockets[1]!.sent[0], '{"type":"resume","call_id":"c1"}')
-    assert.equal(sockets[1]!.sent[1], '{"type":"mute","on":false}')
-
-    sockets[1]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'listening', muted: true, attention: false }))
-    assert.equal(states[states.length - 1]!.muted, false, 'stale resume state must not revert unmute')
+    assert.equal(sockets[0]!.sent[3], '{"type":"mute","on":false}')
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'listening', muted: true, attention: false }))
+    assert.equal(states[states.length - 1]!.muted, false)
     conn.close()
   } finally {
     restoreLoc()
@@ -444,7 +420,7 @@ test('connectVoiceCall：麥克風啟動期間先簽 ticket 開 socket，麥克�
     let now = 100
     const conn = connectVoiceCall(
       'b1',
-      { onState() {}, onNotice() {}, onEnded: (m) => ended.push(m), onReconnecting() {}, onAudio() {} },
+      { onState() {}, onNotice() {}, onEnded: (m) => ended.push(m), onDetached() {}, onAudio() {} },
       {
         mintTicket: async () => {
           now += 30
@@ -456,9 +432,7 @@ test('connectVoiceCall：麥克風啟動期間先簽 ticket 開 socket，麥克�
           return s as unknown as WebSocket
         },
         now: () => now,
-        reconnectWindowMs: 1000,
-        reconnectDelaysMs: [0],
-      },
+              },
       ready,
     )
     return { sockets, ended, conn, advance: (ms: number) => (now += ms) }
@@ -502,5 +476,161 @@ test('connectVoiceCall：麥克風啟動期間先簽 ticket 開 socket，麥克�
   } finally {
     restoreLoc()
     restoreWS()
+  }
+})
+
+test('心跳：前景定時送，靜音也照送，背景不送，hold 後停止；第一則一定是 start', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  let foreground = true
+  let ended = 0
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  try {
+    const conn = connectVoiceCall(
+      'b1',
+      { onState() {}, onNotice() {}, onEnded: () => ended++, onDetached() {}, onAudio() {} },
+      {
+        mintTicket: async () => 'tk',
+        createSocket: (url) => {
+          const s = new FakeSocket(url)
+          sockets.push(s)
+          return s as unknown as WebSocket
+        },
+        now: () => 1_000,
+        foreground: () => foreground,
+        heartbeatMs: 20,
+      },
+    )
+    await sleep(10)
+    sockets[0]!.emitOpen()
+    assert.equal(sockets[0]!.sent[0], '{"type":"start"}')
+    conn.setMuted(true)
+    const beats = () => sockets[0]!.sent.filter((m) => m === '{"type":"heartbeat"}').length
+
+    await sleep(130)
+    assert.ok(beats() >= 4, `muted call keeps sending heartbeats, got ${beats()}`)
+
+    foreground = false
+    const hidden = beats()
+    await sleep(100)
+    assert.equal(beats(), hidden, 'no heartbeat while the page is in the background')
+
+    foreground = true
+    await sleep(60)
+    assert.ok(beats() > hidden, 'heartbeats resume in the foreground')
+    assert.equal(ended, 0)
+
+    conn.hold()
+    const held = beats()
+    await sleep(80)
+    assert.equal(beats(), held, 'heartbeats stop once the call is held')
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})
+
+test('hold：送 hold、關掉 socket、不送 hangup、不結束通話，之後不再送音訊', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  const ended: string[] = []
+  let detached = 0
+  try {
+    const conn = connectVoiceCall(
+      'b1',
+      { onState() {}, onNotice() {}, onEnded: (m) => ended.push(m.reason), onDetached: () => detached++, onAudio() {} },
+      {
+        mintTicket: async () => 'tk',
+        createSocket: (url) => {
+          const s = new FakeSocket(url)
+          sockets.push(s)
+          return s as unknown as WebSocket
+        },
+        now: () => 1_000,
+        foreground: () => true,
+        heartbeatMs: 60_000,
+      },
+    )
+    await new Promise((r) => setTimeout(r, 10))
+    sockets[0]!.emitOpen()
+    sockets[0]!.emitMessage(JSON.stringify({ type: 'state', call_id: 'c1', state: 'listening', muted: false, attention: false }))
+    conn.hold()
+    assert.equal(sockets[0]!.sent.at(-1), '{"type":"hold"}')
+    assert.equal(sockets[0]!.readyState, FakeSocket.CLOSED)
+    assert.ok(!sockets[0]!.sent.includes('{"type":"hangup"}'))
+    conn.sendAudio(new ArrayBuffer(VOICE_CALL_FRAME_BYTES))
+    assert.equal(sockets[0]!.sent.filter((m) => m instanceof ArrayBuffer).length, 0)
+    await new Promise((r) => setTimeout(r, 30))
+    assert.deepEqual(ended, [])
+    assert.equal(detached, 0)
+    assert.equal(sockets.length, 1)
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})
+
+test('resume 帶 confirm 時送 confirm:true；恢復的 socket 第一則心跳前就送出 resume 與靜音', async () => {
+  const restoreLoc = patchGlobal('location', { protocol: 'https:', host: 'agm.example' })
+  const restoreWS = patchGlobal('WebSocket', FakeSocket)
+  const sockets: FakeSocket[] = []
+  try {
+    connectVoiceCall(
+      'b1',
+      { onState() {}, onNotice() {}, onEnded() {}, onDetached() {}, onAudio() {} },
+      {
+        mintTicket: async () => 'tk',
+        createSocket: (url) => {
+          const s = new FakeSocket(url)
+          sockets.push(s)
+          return s as unknown as WebSocket
+        },
+        now: () => 1_000,
+        foreground: () => true,
+        heartbeatMs: 60_000,
+      },
+      undefined,
+      { callId: 'c9', confirm: true, muted: false },
+    )
+    await new Promise((r) => setTimeout(r, 10))
+    sockets[0]!.emitOpen()
+    assert.deepEqual(sockets[0]!.sent.slice(0, 3), [
+      '{"type":"resume","call_id":"c9","confirm":true}',
+      '{"type":"mute","on":false}',
+      '{"type":"heartbeat"}',
+    ])
+  } finally {
+    restoreLoc()
+    restoreWS()
+  }
+})
+
+test('保留狀態與結束保留中的通話走 call id 路由，404 回 gone', async () => {
+  const original = rawTransport
+  const calls: Array<{ method: string; path: string }> = []
+  let reply: () => unknown = () => ({ call_id: 'c1', bot_id: 'b1', held: true, held_seconds: 90, remaining_seconds: 510, confirmation_required: true })
+  installMockTransport({
+    mock: true,
+    request: async (method: string, path: string) => {
+      calls.push({ method, path })
+      return reply()
+    },
+  } as never)
+  try {
+    const st = await fetchVoiceCallHold('b1', 'c1')
+    assert.deepEqual(st, { held: true, heldSeconds: 90, remainingSeconds: 510, confirmationRequired: true })
+    assert.deepEqual(calls[0], { method: 'GET', path: '/bots/b1/voice/call/c1' })
+
+    await hangupVoiceCallById('b1', 'c1')
+    assert.deepEqual(calls[1], { method: 'POST', path: '/bots/b1/voice/call/c1/hangup' })
+
+    reply = () => {
+      throw new ApiError(404, { error: 'call_gone' }, 'call_gone')
+    }
+    assert.equal(await fetchVoiceCallHold('b1', 'c1'), 'gone')
+  } finally {
+    installMockTransport(original as never)
   }
 })

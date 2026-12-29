@@ -1,0 +1,31 @@
+.vc-held-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+.vc-held-box strong {
+  font-size: 15px;
+}
+
+.vc-held-box p {
+  margin: 0;
+}
+
+.vc-held-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.vc-held-actions > .btn {
+  flex: 1 1 0;
+}
+
+.vc-held-btn {
+  width: 100%;
+}

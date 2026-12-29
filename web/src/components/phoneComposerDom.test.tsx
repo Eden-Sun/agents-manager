@@ -62,7 +62,7 @@ beforeEach(() => {
     startAudio: async () => ({ play() {}, stop() {} }),
     connect: (id) => {
       calls.push(id)
-      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+      return { sendAudio() {}, setMuted() {}, hangup() {}, hold() {}, close() {} }
     },
   })
   screen('phone')

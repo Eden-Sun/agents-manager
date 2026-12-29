@@ -14,8 +14,8 @@ export function voiceCallStateLabel(phase: VoiceCallPhase, t: TFn): string {
       return t('回覆中')
     case 'unknown':
       return t('通話中（狀態不明）')
-    case 'reconnecting':
-      return t('重新連線中…')
+    case 'held':
+      return t('通話保留中')
     case 'ended':
       return t('通話已結束')
     default:
@@ -40,7 +40,9 @@ export function voiceCallEndedMessage(reason: string | null, t: TFn, platform = 
     case 'hangup':
       return t('已掛斷通話。')
     case 'phone_lost':
-      return t('與手機的連線中斷超過 10 秒，通話已結束。')
+      return t('與手機的連線中斷，通話已結束。')
+    case 'hold_expired':
+      return t('通話已因離開超過 10 分鐘而結束')
     case 'timeout':
       return t('已達 30 分鐘通話上限，通話已結束。')
     case 'bot_stopped':

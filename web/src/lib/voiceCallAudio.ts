@@ -50,6 +50,7 @@ export class FrameChunker {
 export interface VoiceCallAudio {
   play: (frame: ArrayBuffer) => void
   connected?: () => void
+  ready?: () => Promise<boolean>
   stop: () => void
 }
 
@@ -231,7 +232,8 @@ export async function createBrowserCallAudio(
     source.connect(processor)
     processor.connect(sink)
     sink.connect(ctx.destination)
-    void ctx.resume().catch(() => undefined)
+    const audioCtx = ctx
+    void audioCtx.resume().catch(() => undefined)
 
     const stop = () => {
       if (closed) return
@@ -267,6 +269,7 @@ export async function createBrowserCallAudio(
       connected: () => {
         if (!closed && ctx) playConnectedSound(ctx)
       },
+      ready: () => audioCtx.resume().then(() => audioCtx.state === 'running', () => false),
       stop,
     }
   } catch (e) {

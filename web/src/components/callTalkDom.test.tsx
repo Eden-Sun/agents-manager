@@ -159,7 +159,7 @@ test('還沒有任何一句、Bot 又在做事時，全頁也說明會晚一點�
     startAudio: async () => ({ play() {}, stop() {} }),
     connect: (_id, cb) => {
       cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
-      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+      return { sendAudio() {}, setMuted() {}, hangup() {}, hold() {}, close() {} }
     },
   })
   const root = await mount(<VoiceCallOverlay />)
@@ -179,7 +179,7 @@ test('通話列顯示最新一句，全頁顯示對話；別通電話的話不�
     startAudio: async () => ({ play() {}, stop() {} }),
     connect: (_id, cb) => {
       cb.onState({ call_id: 'c1', state: 'listening', muted: false, attention: false })
-      return { sendAudio() {}, setMuted() {}, hangup() {}, close() {} }
+      return { sendAudio() {}, setMuted() {}, hangup() {}, hold() {}, close() {} }
     },
   })
   const root = await mount(<VoiceCallOverlay />)
