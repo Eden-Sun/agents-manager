@@ -787,6 +787,16 @@ am_agent_start() {
             *) [ "$_api_child" = 1 ] || set -- "$@" --contributor-mode on ;;
         esac
         set -- "$@" -c context.foreign_personal_rules=false -c context.foreign_personal_skills=false
+        if [ -n "${AM_BOT_ID:-}" ]; then
+            case " $* " in
+                *" --trust-workspace "* | *" --yolo "*) ;;
+                *) set -- "$@" --trust-workspace ;;
+            esac
+            case " $* " in
+                *" --approval-mode"* | *" --yolo "* | *" --disable-approval "* | *" --permission-profile"*) ;;
+                *) set -- "$@" --approval-mode never ;;
+            esac
+        fi
     fi
     if [ "$_kind" = "muse-claude" ]; then
         case "$_child_model" in

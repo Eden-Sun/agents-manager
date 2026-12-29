@@ -84,6 +84,22 @@ func TestHerdrShimMuseChildContributorModeFollowsAPIMode(t *testing.T) {
 	if !strings.Contains(planCalls, "--contributor-mode on") {
 		t.Fatalf("plan child must keep contributor mode:\n%s", planCalls)
 	}
+	for _, c := range []struct {
+		args            []string
+		trust, approval int
+	}{
+		{nil, 1, 1},
+		{[]string{"--", "--approval-mode", "on-request"}, 1, 0},
+		{[]string{"--", "--approval-mode=untrusted"}, 1, 0},
+		{[]string{"--", "--permission-profile", "x"}, 1, 0},
+		{[]string{"--", "--trust-workspace"}, 1, 1},
+		{[]string{"--", "--yolo"}, 0, 0},
+	} {
+		got := run("muse-ember-1.1", c.args...)
+		if strings.Count(got, "--trust-workspace") != c.trust || strings.Count(got, "--approval-mode never") != c.approval {
+			t.Errorf("%q: a bot's child must not stop at questions unless its caller chose so:\n%s", c.args, got)
+		}
+	}
 }
 
 func TestHerdrShimMuseClaudeKindTranslatesForRealHerdrAndRespectsExplicitEffort(t *testing.T) {
