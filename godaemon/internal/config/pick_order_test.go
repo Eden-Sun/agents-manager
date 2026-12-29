@@ -58,3 +58,14 @@ func TestAHandEditedOrderWithAnUnknownNameStillLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEveryCriterionHasAMeaning(t *testing.T) {
+	if len(config.PickRuleMeanings) != len(config.PickRuleNames) {
+		t.Fatalf("%d meanings for %d names", len(config.PickRuleMeanings), len(config.PickRuleNames))
+	}
+	for _, name := range config.PickRuleNames {
+		if config.PickRuleMeanings[name] == "" {
+			t.Fatal("no meaning for", name)
+		}
+	}
+}

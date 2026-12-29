@@ -182,6 +182,9 @@
   .pick-panel .pick-order select {
     min-height: 44px;
   }
+  .pick-panel .pick-order-sentence input {
+    min-height: 44px;
+  }
   .pick-panel summary {
     min-height: 44px;
     line-height: 44px;
@@ -196,3 +199,11 @@
 .pick-order-actions { display: inline-flex; gap: 6px; }
 .pick-order-add { display: inline-block; margin: 6px 8px 6px 0; }
 .pick-order-used { margin: 2px 0; font-size: 0.9em; opacity: 0.8; }
+.pick-order-added { display: block; font-size: 0.9em; opacity: 0.8; }
+.pick-order-sentence { display: grid; gap: 8px; margin-top: 12px; justify-items: start; }
+.pick-order-sentence-input { display: grid; gap: 4px; width: 100%; }
+.pick-order-sentence input { width: 100%; padding: 6px 8px; font: inherit; box-sizing: border-box; }
+.pick-order-unread ul, .pick-order-proposal ol { padding-left: 1.6em; margin: 4px 0; }
+.pick-order-proposal { display: grid; gap: 8px; justify-items: start; }
+.pick-order-proposal h4, .pick-order-proposal ol { margin: 0; }
+.pick-order-decide { display: flex; flex-wrap: wrap; gap: 8px; }

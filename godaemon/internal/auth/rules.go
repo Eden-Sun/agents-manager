@@ -327,6 +327,9 @@ func executorRulesOp(method string, segs []string) bool {
 	if len(segs) < 2 || segs[0] != "api" || segs[1] != "executor-rules" {
 		return false
 	}
+	if method == http.MethodPost {
+		return len(segs) == 4 && segs[2] == "order" && segs[3] == "propose"
+	}
 	return isGetOrHead(method) || method == http.MethodPut
 }
 

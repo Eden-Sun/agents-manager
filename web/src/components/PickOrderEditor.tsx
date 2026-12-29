@@ -1,30 +1,43 @@
-import { useRef, useState } from 'react'
-import { saveOrder, type PickOrderName } from '../api/executorRules'
+import { useEffect, useRef, useState } from 'react'
+import { proposeOrder, saveOrder, type OrderProposal, type PickOrderName } from '../api/executorRules'
 import { useT } from '../lib/i18n'
+import { ApiError } from '../api/types'
+import { useOrderMeanings } from './pickOrderNames'
 
-export function PickOrderEditor({ order, names, onSaved }: { order: string[]; names: string[]; onSaved: () => Promise<void> }) {
+type Answer = { result: OrderProposal }
+
+export function PickOrderEditor({ order, names, sentenceOn, onSaved }: { order: string[]; names: string[]; sentenceOn: boolean; onSaved: () => Promise<void> }) {
   const t = useT()
+  const meaning = useOrderMeanings()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const inFlight = useRef(false)
-  const meaning: Record<PickOrderName, string> = {
-    use: t('先用標成優先的帳號，再一般，最後省著用'),
-    state: t('先挑閒置的，再未啟動，最後忙碌的'),
-    quota_pace: t('距離重置每小時剩最多額度的優先'),
-    prefer_model: t('這個帳號偏好的模型優先'),
-    near_reset: t('快重置而且還有額度的帳號優先'),
-    queue: t('排隊較少的優先'),
-  }
-  const save = async (next: string[]) => {
-    if (inFlight.current) return
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+
+  const [sentence, setSentence] = useState('')
+  const [converting, setConverting] = useState(false)
+  const [answer, setAnswer] = useState<Answer | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [noRoute, setNoRoute] = useState(false)
+  const seq = useRef(0)
+  const converter = useRef(false)
+
+  const save = async (next: string[]): Promise<boolean> => {
+    if (inFlight.current) return false
     inFlight.current = true
     setBusy(true)
     try {
       await saveOrder(next)
       await onSaved()
       setError(null)
+      return true
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+      return false
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -37,7 +50,55 @@ export function PickOrderEditor({ order, names, onSaved }: { order: string[]; na
     ;[next[i], next[j]] = [next[j], next[i]]
     void save(next)
   }
+
+  const invalidate = () => {
+    seq.current++
+    setAnswer(null)
+    setFailure(null)
+  }
+  const changeSentence = (value: string) => {
+    setSentence(value)
+    invalidate()
+  }
+  const convert = async () => {
+    const text = sentence.trim()
+    if (!text || converter.current) return
+    converter.current = true
+    setConverting(true)
+    invalidate()
+    const mine = seq.current
+    try {
+      const result = await proposeOrder(text)
+      if (alive.current && mine === seq.current) setAnswer({ result })
+    } catch (e) {
+      if (!alive.current || mine !== seq.current) return
+      if (e instanceof ApiError && (e.status === 404 || e.status === 405)) setNoRoute(true)
+      else setFailure(e instanceof Error ? e.message : String(e))
+    } finally {
+      converter.current = false
+      if (alive.current) setConverting(false)
+    }
+  }
+  const apply = async () => {
+    if (!answer || answer.result.error) return
+    const ok = await save(answer.result.order)
+    if (ok && alive.current) {
+      setAnswer(null)
+      setSentence('')
+    }
+  }
+  const cancel = () => {
+    seq.current++
+    setAnswer(null)
+    setFailure(null)
+  }
+
   const addable = names.filter((n) => !order.includes(n))
+  const answerError = answer?.result.error ?? ''
+  const notMapped = answerError === 'not_mapped'
+  const proposal = answer?.result
+  const proposed = new Set(proposal?.order ?? [])
+  const dropped = order.filter((n) => (n === 'near_reset' || n === 'queue') && !proposed.has(n))
   return (
     <section className="pick-order" aria-label={t('規則的排序')}>
       <h3>{t('規則的排序')}</h3>
@@ -71,6 +132,53 @@ export function PickOrderEditor({ order, names, onSaved }: { order: string[]; na
       )}
       <button type="button" className="btn btn-sm" data-testid="pick-order-reset" disabled={busy} onClick={() => void save([])}>{t('回到預設')}</button>
       {busy && <span className="hint" role="status"> {t('儲存中…')}</span>}
+
+      <div className="pick-order-sentence">
+        {noRoute ? (
+          <p className="hint" data-testid="pick-order-no-route">{t('伺服器還不能用一句話轉換順序（需要更新）。')}</p>
+        ) : (
+          <>
+            <label className="pick-order-sentence-input">
+              <span>{t('用一句話描述順序')}</span>
+              <input type="text" maxLength={500} value={sentence} placeholder={t('快重置的先用，再挑閒置的')} disabled={!sentenceOn} onChange={(e) => changeSentence(e.target.value)} />
+            </label>
+            <button type="button" className="btn" data-testid="pick-order-convert" disabled={!sentenceOn || converting || sentence.trim() === ''} onClick={() => void convert()}>
+              {converting ? t('轉換中…') : t('轉成順序')}
+            </button>
+            {!sentenceOn && <p className="pick-warn">{t('文字轉順序目前沒有開（Claude API 的「挑人規則轉換」用途）。清單仍可直接調整。')}</p>}
+            {failure && <p className="pick-error" role="alert">{t('轉換失敗（{error}），清單沒有變。', { error: failure })}</p>}
+            {answer && notMapped && <p className="pick-error" role="alert">{t('這句話對不上任何已知的順序條件，請換個說法或直接調整清單')}</p>}
+            {answer && answerError === 'disabled' && <p className="pick-warn">{t('文字轉順序目前沒有開（Claude API 的「挑人規則轉換」用途）。清單仍可直接調整。')}</p>}
+            {answer && answerError !== '' && answerError !== 'not_mapped' && answerError !== 'disabled' && (
+              <p className="pick-error" role="alert">{t('轉換失敗（{error}），清單沒有變。', { error: answerError })}</p>
+            )}
+            {answer && answer.result.not_understood.length > 0 && (
+              <div className="pick-order-unread">
+                <h4>{t('看不懂的部分')}</h4>
+                <ul>{answer.result.not_understood.map((part) => <li key={part}>{part}</li>)}</ul>
+              </div>
+            )}
+            {proposal && answerError === '' && (
+              <div className="pick-order-proposal" data-testid="pick-order-proposal">
+                <h4>{t('建議的順序')}</h4>
+                <ol>
+                  {proposal.order_effective.map((name) => (
+                    <li key={name}>
+                      <code>{name}</code> <span>{meaning[name as PickOrderName]}</span>
+                      {!proposed.has(name) && <span className="pick-order-added"> {t('沒提到，照預設接在後面')}</span>}
+                    </li>
+                  ))}
+                </ol>
+                {dropped.length > 0 && <p className="pick-warn">{t('套用後會移除：{names}', { names: dropped.join('、') })}</p>}
+                <div className="pick-order-decide">
+                  <button type="button" className="btn" data-testid="pick-order-apply" disabled={busy} onClick={() => void apply()}>{t('套用')}</button>
+                  <button type="button" className="btn" data-testid="pick-order-cancel" disabled={busy} onClick={cancel}>{t('取消')}</button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </section>
   )
 }

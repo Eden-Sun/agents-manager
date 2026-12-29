@@ -117,6 +117,7 @@ var botRoutePolicies = []routePolicy{
 	{"GET", "/api/executor-rules/preview", policyUserOrAgm},
 	{"GET", "/api/executor-rules/shadow", policyUserOrAgm},
 	{"PUT", "/api/executor-rules/shadow/{id}", policyUserOrAgm},
+	{"POST", "/api/executor-rules/order/propose", policyUserOrAgm},
 	{"GET", "/api/judge/settings", policyUserOrAgm},
 	{"PUT", "/api/judge/settings", policyUserOrAgm},
 	{"GET", "/api/judge/shadow", policyUserOrAgm},

@@ -1,4 +1,5 @@
-import type { Candidate, ExecutorRule, OrderFields, PickOrderName, RuleAccount, RulePut, RuleShadow, RulesView, ShadowRow, ShadowSummary } from './executorRules'
+import type { Candidate, ExecutorRule, OrderFields, OrderProposal, PickOrderName, RuleAccount, RulePut, RuleShadow, RulesView, ShadowRow, ShadowSummary } from './executorRules'
+import { ApiError } from './types'
 
 const accounts: RuleAccount[] = [
   { key: 'claude:cc0', host: 'local', kind: 'claude', identity: 'cc0', pool: 'main', models: ['claude-opus-5-6', 'claude-sonnet-5-6'], left_pct: 62, hours_to_reset: 51.5 },
@@ -31,6 +32,9 @@ let savedOrder: string[] = []
 let orderSaveFails = false
 let orderReadsHeld: Promise<void> | null = null
 let legacyRules = false
+let compilerOn = true
+let proposeRoute = true
+let proposalHeld: Promise<void> | null = null
 const ORDER_NAMES: PickOrderName[] = ['use', 'state', 'quota_pace', 'prefer_model', 'near_reset', 'queue']
 const DEFAULT_ORDER: PickOrderName[] = ['use', 'state', 'quota_pace', 'prefer_model']
 
@@ -53,10 +57,43 @@ export function setLegacyRules(on: boolean): void {
   legacyRules = on
 }
 
-function orderView(): OrderFields {
-  const effective = [...savedOrder]
+function withDefaults(order: string[]): string[] {
+  const effective = [...order]
   for (const name of DEFAULT_ORDER) if (!effective.includes(name)) effective.push(name)
-  return { order: savedOrder, order_effective: effective, order_names: ORDER_NAMES }
+  return effective
+}
+
+function orderView(): OrderFields {
+  return { order: savedOrder, order_effective: withDefaults(savedOrder), order_names: ORDER_NAMES }
+}
+
+export function setCompilerEnabled(on: boolean): void {
+  compilerOn = on
+}
+
+export function setProposeRoute(on: boolean): void {
+  proposeRoute = on
+}
+
+export function holdProposals(): () => void {
+  let release: () => void = () => undefined
+  proposalHeld = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return () => {
+    proposalHeld = null
+    release()
+  }
+}
+
+function proposeAnswer(text: string): OrderProposal {
+  if (!compilerOn) return { order: [], order_effective: [], not_understood: [], error: 'disabled' }
+  const order: PickOrderName[] = []
+  if (text.includes('快重置')) order.push('near_reset', 'state')
+  if (text.includes('排隊')) order.push('queue')
+  const not_understood = text.includes('看心情') ? ['看心情'] : []
+  if (order.length === 0) return { order: [], order_effective: [], not_understood, error: 'not_mapped' }
+  return { order, order_effective: withDefaults(order), not_understood, error: '' }
 }
 
 function summary(): ShadowSummary {
@@ -76,7 +113,7 @@ export async function mockExecutorRules(method: string, path: string, body?: unk
   const same = (r: ExecutorRule, key: string, pool: string, model: string) => r.key === key && r.pool === pool && (r.model ?? '') === model
   if (route === '/executor-rules' && method === 'GET') {
     if (orderReadsHeld) await orderReadsHeld
-    return { rules, accounts, compiler: { enabled: false, model: 'claude-sonnet-5-6' }, ...(legacyRules ? {} : orderView()) } satisfies RulesView
+    return { rules, accounts, compiler: { enabled: compilerOn, model: 'claude-sonnet-5-6' }, ...(legacyRules ? {} : orderView()) } satisfies RulesView
   }
   if (route === '/executor-rules' && method === 'PUT' && (body as { order?: unknown } | undefined)?.order !== undefined) {
     if (orderSaveFails) throw new Error('儲存失敗（模擬）')
@@ -92,15 +129,20 @@ export async function mockExecutorRules(method: string, path: string, body?: unk
       text: put.text ?? old.text,
       fields: put.fields ? { ...put.fields, not_understood: old.fields.not_understood } : old.fields,
       edited: put.reset_edits ? [] : put.fields ? [...new Set([...old.edited, ...Object.keys(put.fields).filter((k) => k !== 'not_understood')])] : old.edited,
-      compiled: changed ? false : old.compiled,
+      compiled: changed ? compilerOn : old.compiled,
     }
     rules = [...rules.filter((r) => !same(r, put.key, put.pool, put.model ?? '')), rule]
-    return { rule, compile: changed ? { called: true, error: 'disabled' } : { called: false } }
+    return { rule, compile: changed ? { called: true, error: compilerOn ? '' : 'disabled' } : { called: false } }
   }
   if (route === '/executor-rules' && method === 'DELETE') {
     const q = new URLSearchParams(query)
     rules = rules.filter((r) => !same(r, q.get('key') ?? '', q.get('pool') ?? '', q.get('model') ?? ''))
     return { deleted: true }
+  }
+  if (route === '/executor-rules/order/propose' && method === 'POST') {
+    if (!proposeRoute) throw new ApiError(404, {}, 'not found')
+    if (proposalHeld) await proposalHeld
+    return proposeAnswer((body as { text: string }).text)
   }
   if (route === '/executor-rules/preview') return { small: candidates(), hard: candidates().slice(1), order: orderView().order_effective }
   if (route === '/executor-rules/shadow') return { rows, summary: summary() } satisfies RuleShadow
@@ -116,4 +158,7 @@ export function resetMockExecutorRules(): void {
   orderSaveFails = false
   orderReadsHeld = null
   legacyRules = false
+  compilerOn = true
+  proposeRoute = true
+  proposalHeld = null
 }

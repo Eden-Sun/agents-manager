@@ -133,6 +133,15 @@ export const saveRule = (patch: RulePut) => request<RuleSaved>('PUT', '/executor
 
 export const saveOrder = (order: string[]) => request<OrderFields>('PUT', '/executor-rules', { order })
 
+export interface OrderProposal {
+  order: string[]
+  order_effective: string[]
+  not_understood: string[]
+  error: string
+}
+
+export const proposeOrder = (text: string) => request<OrderProposal>('POST', '/executor-rules/order/propose', { text })
+
 export const deleteRule = (r: RuleTarget) =>
   request<unknown>('DELETE', `/executor-rules?${new URLSearchParams({ key: r.key, pool: r.pool, model: r.model ?? '' })}`)
 

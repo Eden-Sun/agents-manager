@@ -51,7 +51,7 @@ export function PickRulesPanel() {
     return (
       <>
         {!view.compiler.enabled && <p className="pick-warn">{t('文字轉欄位目前沒有開（Claude API 的「挑人規則轉換」用途）。文字仍會儲存，欄位可以直接改。')}</p>}
-        {Array.isArray(effective) && Array.isArray(names) && <PickOrderEditor order={effective} names={names} onSaved={orderSaved} />}
+        {Array.isArray(effective) && Array.isArray(names) && <PickOrderEditor order={effective} names={names} sentenceOn={view.compiler.enabled} onSaved={orderSaved} />}
         {cards.length === 0 && <p className="hint">{t('還沒有可設定的帳號。專案裡有成員之後會列在這裡。')}</p>}
         <div className="pick-cards">
           {cards.map((card) => <PickRuleCard key={targetId(card.target)} card={card} canConvert={view.compiler.enabled} onSaved={load} />)}

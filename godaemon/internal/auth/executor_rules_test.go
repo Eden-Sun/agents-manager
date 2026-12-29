@@ -10,7 +10,7 @@ func TestExecutorRulesAreOpenToTheUserAgmAndFleetOperatorsButDeleteIsNot(t *test
 	open := [][2]string{
 		{http.MethodGet, "/api/executor-rules"}, {http.MethodHead, "/api/executor-rules"}, {http.MethodPut, "/api/executor-rules"},
 		{http.MethodGet, "/api/executor-rules/preview?project_id=pa"}, {http.MethodGet, "/api/executor-rules/shadow"},
-		{http.MethodPut, "/api/executor-rules/shadow/1"},
+		{http.MethodPut, "/api/executor-rules/shadow/1"}, {http.MethodPost, "/api/executor-rules/order/propose"},
 	}
 	for _, c := range open {
 		for _, id := range []string{"agm", "responder", "operator"} {
