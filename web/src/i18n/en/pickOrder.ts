@@ -17,6 +17,18 @@ const dict: Dict = {
   '回到預設': 'Back to default',
   '儲存中…': 'Saving…',
   '排序：{order}': 'Order: {order}',
+  '用一句話描述順序': 'Describe the order in one sentence',
+  '快重置的先用，再挑閒置的': 'Use accounts about to reset first, then idle ones',
+  '轉成順序': 'Turn into an order',
+  '轉換中…': 'Converting…',
+  '文字轉順序目前沒有開（Claude API 的「挑人規則轉換」用途）。清單仍可直接調整。': 'Text-to-order conversion is off (the "Rule text conversion" use under Claude API). The list can still be adjusted directly.',
+  '伺服器還不能用一句話轉換順序（需要更新）。': 'This server cannot turn a sentence into an order yet (it needs an update).',
+  '這句話對不上任何已知的順序條件，請換個說法或直接調整清單': 'This sentence does not match any known order criterion. Try other words or adjust the list directly.',
+  '轉換失敗（{error}），清單沒有變。': 'Conversion failed ({error}); the list is unchanged.',
+  '看不懂的部分': "Parts I can't read",
+  '建議的順序': 'Proposed order',
+  '套用': 'Apply',
+  '取消': 'Cancel',
 }
 
 export default dict

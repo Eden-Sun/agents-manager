@@ -35,6 +35,7 @@ var botsGroupRoutes = map[string][]string{
 		"GET /api/executor-rules/preview",
 		"GET /api/executor-rules/shadow",
 		"PUT /api/executor-rules/shadow/{id}",
+		"POST /api/executor-rules/order/propose",
 	},
 	"drafts": {
 		"PUT /api/drafts/{key}",

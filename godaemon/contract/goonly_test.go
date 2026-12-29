@@ -9,6 +9,7 @@ var goOnlyRoutes = map[string]bool{
 	"GET /api/executor-rules/shadow":                  true,
 	"PUT /api/executor-rules/shadow/{id}":             true,
 	"PUT /api/executor-rules/shadow/{}":               true,
+	"POST /api/executor-rules/order/propose":          true,
 	"GET /api/meeting":                                true,
 	"GET /api/meeting/captions":                       true,
 	"POST /api/bots/{}/meeting":                       true,

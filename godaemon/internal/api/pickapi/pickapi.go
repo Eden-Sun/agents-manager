@@ -125,6 +125,7 @@ func init() {
 	get("/api/executor-rules/preview", preview)
 	get("/api/executor-rules/shadow", shadow)
 	write(http.MethodPut, "/api/executor-rules/shadow/{id}", mark)
+	write(http.MethodPost, "/api/executor-rules/order/propose", propose)
 }
 
 type ruleID struct{ key, pool, model string }

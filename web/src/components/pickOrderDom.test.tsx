@@ -9,8 +9,8 @@ import { PickRulesPanel } from './PickRulesPanel'
 
 const original = rawTransport
 
-before(() => {
-  setupDom()
+before(async () => {
+  await setupDom()
   installMockTransport({ mock: true } as Parameters<typeof installMockTransport>[0])
 })
 afterEach(async () => {
@@ -18,10 +18,10 @@ afterEach(async () => {
   setOrderSaveFails(false)
   resetMockExecutorRules()
 })
-after(() => {
+after(async () => {
   installMockTransport(original as Parameters<typeof installMockTransport>[0])
   resetStoreForTest()
-  teardownDom()
+  await teardownDom()
 })
 
 const listed = () => [...document.querySelectorAll<HTMLElement>('.pick-order-list > li')].map((li) => li.dataset.testid?.replace('pick-order-', '') ?? '')

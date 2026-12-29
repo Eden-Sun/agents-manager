@@ -186,6 +186,7 @@ POST /api/codex/stop-hook/trust access=user+bot child=refused group=misc-writes 
 POST /api/deploy/now access=user+bot child=refused group=deploy bot=ui_only
 POST /api/deploy/wait/dismiss access=user+bot child=refused group=deploy bot=user_only
 POST /api/deploy/wait/escalate access=user+bot child=refused group=deploy bot=user_only
+POST /api/executor-rules/order/propose access=user+bot child=refused group=executorrules bot=user_or_agm
 POST /api/fs/dirs access=user+bot child=refused group=misc bot=user_only
 POST /api/hosts access=user+bot child=refused group=hostcrud bot=user_or_agm
 POST /api/hosts/{name}/agy/install access=user child=refused group=hostchain bot=user_only

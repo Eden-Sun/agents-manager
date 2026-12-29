@@ -3359,6 +3359,8 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 排序清單（`executor_rule_order`，全域，與 `[[executor_rules]]` 同層，使用者 2026-12-29）：上面 2–4 的比較可由使用者重排。名稱固定六個：`use`（類別）、`state`（閒置／未啟動／忙碌）、`quota_pace`（距重置每小時剩餘額度，已知分數先於未知、再高者先）、`prefer_model`、`near_reset`、`queue`（排隊少者先，只在所有未剔除候選都有 `queue` 時比；有一個沒有就整段跳過）。未設定＝上面的順序（`use`、`state`、`quota_pace`、`prefer_model`），結果與今天完全相同。設定後照清單由上到下比；未列的前四項依預設順序接在後面，`near_reset` 與 `queue` 不會自己加入；`queue` 只在列出時比較。`near_reset` 未列時照舊把類別提到 `first`；列出時不提升類別，只在自己的位置計分（候選的 `near_reset` 欄位兩種都照寫）。剔除的候選永遠排最後，`tie`、`id` 永遠在最後。IdleAlternative 與難任務的挑法用同一個排序。全域預覽（不帶 `project_id`）沒有 `queue` 資料，`queue` 在那裡整段跳過。設定檔裡的壞排序（未知或重複名稱）載入時整段忽略、只記一次 log；PUT 拒絕（400）。
 
+一句話轉順序（`POST /api/executor-rules/order/propose`，使用者 2026-12-29）：用同一個 `[claude_api]` 用途 `executor_rules`（同一個開關、模型、每小時上限與花費上限，不另加設定）把一句話轉成順序建議。系統提示列出六個名稱與白話意思（與清單同一張表 `config.PickRuleMeanings`），句子以 JSON 字串當資料傳入，不當指令；回覆須符合固定 schema（`order` 為六個名稱的 enum，`not_understood` 為看不懂的原句片段）。回來後丟掉表外的名稱、保留第一次出現的重複名稱；沒有剩下名稱＝`not_mapped`。回覆不合格＝`bad_reply`。只回傳建議，從不儲存；句子不寫進 log、ledger 或錯誤細節。權限同挑人規則的 PUT。
+
 規則選到忙碌或未啟動的、而較低類別有閒置者時，影子記錄同時寫 `rule_bot_id`（照上面的順序）與 `idle_alternative_bot_id`，讓使用者用資料判斷這種情況。難任務的挑法不同時另記 `hard_rule_bot_id`。額度造成的剔除一律用自己的代碼（`five_hour_exhausted`、`limit_hit`，或只有額度這一項不合格時的 `quota_blocked`），不併在 `not_eligible`。
 
 影子記錄在派工回覆之外的 goroutine 進行（上限 5 秒），不拖慢派工。`bot:auto` 列的 `actual` 是真的派到的成員；`peers?for=` 列只知道今天清單第一位，畫面照實這樣寫。

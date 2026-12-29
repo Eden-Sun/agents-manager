@@ -144,6 +144,15 @@ const (
 
 var PickRuleNames = []string{PickRuleUse, PickRuleState, PickRuleQuotaPace, PickRulePreferModel, PickRuleNearReset, PickRuleQueue}
 
+var PickRuleMeanings = map[string]string{
+	PickRuleUse:         "accounts marked first, then normal, then sparing (sparing last)",
+	PickRuleState:       "idle bots first, then stopped, then busy",
+	PickRuleQuotaPace:   "most quota left per hour until reset first",
+	PickRulePreferModel: "the account's preferred model first",
+	PickRuleNearReset:   "accounts about to reset that still have quota first; when this name is not listed, such accounts are lifted to first as before, and when it is listed they count only at their own place",
+	PickRuleQueue:       "shorter queue first; compared only when listed",
+}
+
 func ValidatePickRuleOrder(order []string) error {
 	seen := map[string]bool{}
 	for _, name := range order {
