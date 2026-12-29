@@ -56,6 +56,7 @@ type Meeting struct {
 	Speak        string     `json:"speak"`
 	Gate         uint64     `json:"gate"`
 	Name         string     `json:"name"`
+	Title        string     `json:"title,omitempty"`
 	Met          bool       `json:"met"`
 	JoinedAt     *time.Time `json:"joined_at"`
 	AloneUntil   *time.Time `json:"alone_until"`
@@ -285,10 +286,13 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	title := ""
 	if upcoming != "" {
-		if !s.agenda.due(bot, upcoming, time.Now()) {
+		now := time.Now()
+		if !s.agenda.due(bot, upcoming, now) {
 			return Meeting{}, errNotDue
 		}
+		title = s.agenda.find(bot, upcoming, now).Title
 		roleID = s.agenda.ticks[bot+"/"+upcoming].roleID()
 	}
 	name, style, sounds, ok := s.resolveRole(roleID)
@@ -310,7 +314,7 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 		return busy()
 	}
 	r := s.begin(bot, name, style, sounds)
-	r.upcoming = upcoming
+	r.upcoming, r.view.Title = upcoming, title
 	r.timer = time.AfterFunc(longest, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
