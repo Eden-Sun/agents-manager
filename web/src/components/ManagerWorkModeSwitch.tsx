@@ -41,7 +41,7 @@ export function ManagerWorkModeSwitch({ botId, variant }: { botId: string; varia
             disabled={saving}
             onClick={() => flip(!on)}
           >
-            <span className="mgr-work-mode-state">{on ? t('開啟') : t('關閉')}</span>
+            <span className="mgr-work-mode-state">{on ? t('開') : t('關')}</span>
             <span className="mgr-work-mode-track" aria-hidden="true">
               <span className="mgr-work-mode-knob" />
             </span>
