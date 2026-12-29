@@ -9,6 +9,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -90,8 +92,27 @@ func ownPaste(kind, screen string, sent []string) bool {
 	return false
 }
 
+func claudeDialogOpen(screen string) bool {
+	if tuiprompts.StuckAtLogin(screen) {
+		return true
+	}
+	if _, ok := tuiprompts.ColdResumeChoice(screen); ok {
+		return true
+	}
+	if _, ok := tuiprompts.DangerousRmPrompt(screen); ok {
+		return true
+	}
+	return tuiprompts.IsAutoModeOffer(screen) || tuiprompts.IsSwitchModelDialog(screen) || delivery.ClaudeOpenChoiceMenu(screen) || tuiprompts.IsClaudeStartupDialog(screen)
+}
+
 func proofOK(kind, screen string, sent []string) bool {
-	return composer.BoxStateFor(kind, screen) != composer.BoxEmpty && !screenBusy(kind, screen) && ownPaste(kind, screen, sent)
+	if composer.BoxStateFor(kind, screen) == composer.BoxEmpty || screenBusy(kind, screen) {
+		return false
+	}
+	if kinds.Harness(kind) == "claude" && claudeDialogOpen(screen) {
+		return false
+	}
+	return ownPaste(kind, screen, sent)
 }
 
 func screenBusy(kind, screen string) bool {

@@ -3,6 +3,7 @@ package unsentdraft
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -361,6 +362,26 @@ func TestHealClearsATallClaudeBoxByItsTailWhenTheStartIsOutOfView(t *testing.T) 
 	f.heal()
 	want(t, mp.clears(), 1, "tall box tail healed when the start is out of view")
 	want(t, mp.screen, museIdleScreen(), "box cleared")
+}
+
+func TestHealDeclinesWhenAClaudeDialogIsOpen(t *testing.T) {
+	sent := "alpha line of the request here\nbravo line of the request here\ncharlie line of the request here\ndelta line of the request here"
+	fixtureBytes, err := os.ReadFile("../tuiprompts/testdata/claude-2.1.281-dangerous-rm.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := strings.TrimRight(string(fixtureBytes), "\n") + "\n  charlie line of the request here\n  delta line of the request here\n" + museRule + "\n  host | cwd\n"
+	if !composer.TallBoxHoldsTail("claude", screen, sent) {
+		t.Fatal("precondition: the prompt tail above the bottom rule must match")
+	}
+	if !claudeDialogOpen(screen) {
+		t.Fatal("precondition: the dangerous-rm dialog must be recognized")
+	}
+	f, mp := screenFixture(t, "claude", screen)
+	f.exec("UPDATE messages SET content=? WHERE id='m'", sent)
+	f.heal()
+	want(t, mp.clears(), 0, "no press while a dialog is open")
+	want(t, mp.screen, screen, "screen untouched")
 }
 
 func TestHealMemoryEvictsOnlyTheOldestTurn(t *testing.T) {

@@ -892,7 +892,9 @@ R-部署console-fork `01M2MG74HFY3PYD8FMBJKEJX8J` 是 AskUserQuestion 被中斷�
     不是使用者在網頁打的字，也不是終端裡自己打的——`origin` 只有 `web`／`external` 兩值，`external` 正是終端裡打的，不列入），綁定的送達內容非空；
     框裡的字必須覆蓋該則從第一個字到最後一個字（`RowsSpellText` 或全等），或只剩摺疊佔位符且數量對得上該則，或是高框只看得到的尾端
     （claude 的 `TallBoxHoldsTail`／muse 的 `MuseVisibleTailMatches`，尾巴夠長才算）。只對上該則的任何片段（使用者半打的一句話可能剛好是原文裡的一段）
-    不算，畫面上另有工作指示（esc／ctrl+c to interrupt、muse 工作行）也不按。對不上、讀不到框就什麼都不碰。按前在 host fence 內再核對同一 run 與最新 turn。按後停 700ms 重讀：框空了之後的送達不再被擋；
+    不算，畫面上另有工作指示（esc／ctrl+c to interrupt、muse 工作行）也不按；claude harness 在畫面認得出對話框／選單／blocked 提示
+    （`tuiprompts` 既有辨識：登入、resume 選擇、dangerous rm、auto-mode、switch-model、choice menu、startup dialog）時一律不按，
+    不只限讀不到框的狀態。對不上、讀不到框就什麼都不碰。按前在 host fence 內再核對同一 run 與最新 turn。按後停 700ms 重讀：框空了之後的送達不再被擋；
     還非空只記一行 WARN（bot id、turn id、結果，不含訊息內容）、不再試，`ops_alert` 照舊。嘗試以 turn 為鍵記在記憶體（最多 256 筆），daemon 重啟後重算；
     重啟本身也會讓 TUI 重新開始、框是空的。只適用清除鍵可用的 kind（claude、codex、grok、muse，含 muse-claude；muse 的高框用既有的可見尾端比對
     `MuseVisibleTailMatches`）；agy 等清不掉的 kind（`ctrl+c` 在 agy 會要求退出）不參與。按下前已在 fence 內重讀證明框非空且仍是這一則；
