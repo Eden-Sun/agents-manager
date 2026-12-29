@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kidscache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
@@ -53,6 +54,7 @@ type Clock interface {
 }
 
 type Deps struct {
+	CacheClock kidscache.StatuslineReader
 	Store      *db.CoreStore
 	Clusters   Clusters
 	Deputy     Deputy

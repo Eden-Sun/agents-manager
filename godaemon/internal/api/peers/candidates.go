@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kidscache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
@@ -212,7 +213,7 @@ func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, run *db.Run, s
 		c.score += 100
 		c.reasons = append(c.reasons, "閒著")
 	}
-	if cacheWarm(bot, lastTurns, now) {
+	if d.cacheWarm(bot, run, status, lastTurns, now) {
 		c.score += 10
 		c.reasons = append(c.reasons, "cache 熱")
 	}
@@ -221,15 +222,18 @@ func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, run *db.Run, s
 	return c
 }
 
-func cacheWarm(bot db.Bot, lastTurns map[string]cacheclock.LastTurn, now time.Time) bool {
+func (d *Deps) cacheWarm(bot db.Bot, run *db.Run, status string, lastTurns map[string]cacheclock.LastTurn, now time.Time) bool {
 	switch bot.Kind {
 	case "claude", "codex":
-		last, ok := lastTurns[bot.ID]
-		if !ok || last.CompletedAt == nil || cacheclock.CompactedWithoutLaterCall(last.CompletedAt, &last) {
+		if d.CacheClock == nil || run == nil {
 			return false
 		}
-		completed, ok := quota.ParseUTC(*last.CompletedAt)
-		return ok && withinAnHour(now, completed)
+		last, ok := lastTurns[bot.ID]
+		var lp *cacheclock.LastTurn
+		if ok {
+			lp = &last
+		}
+		return kidscache.Warm(d.CacheClock, run, bot.Kind, status, lp, now)
 	}
 	return false
 }

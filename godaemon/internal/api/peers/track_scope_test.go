@@ -14,7 +14,7 @@ func TestCandidateAndForkRankingIgnoreAnotherProjectsBusyCodex(t *testing.T) {
 	w.exec("UPDATE runs SET native_session_id=id")
 	out := w.ok("z-here", "p1/peers?for=infra")
 	rows := rowsOf(out, "candidates")
-	if ids(rows) != "z-here b-disabled" || reasons(rows[1]) != "使用者已停用|額度未知|同 track" {
+	if ids(rows) != "z-here b-disabled" || reasons(rows[1]) != "使用者已停用|額度未知|同 track|cache 熱" {
 		t.Fatal(rows)
 	}
 	fork, ok := out["fork_suggestion"].(map[string]any)

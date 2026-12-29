@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"sort"
 	"sync"
-	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -225,8 +224,4 @@ func (d *Deps) agentGet(ctx context.Context, fence ports.HostFence, session, pan
 	case <-ctx.Done():
 		return nil
 	}
-}
-
-func withinAnHour(now, completed time.Time) bool {
-	return int64(now.Sub(completed)/time.Minute) <= 60
 }
