@@ -82,6 +82,9 @@ func TestStuckPendingAlertsOnceAfterFifteenMinutes(t *testing.T) {
 	if !strings.Contains(calls[0].Text, id) || !strings.Contains(calls[0].Text, "delivery conflict") || !strings.Contains(calls[0].Text, "16 分鐘") {
 		t.Fatalf("stuck notice text: %q", calls[0].Text)
 	}
+	if !strings.HasPrefix(calls[0].Text, "[daemon ") || !strings.Contains(calls[0].Text, "不用回覆 daemon") {
+		t.Fatalf("stuck notice needs the daemon prefix and standard ending: %q", calls[0].Text)
+	}
 	if a := f.str("SELECT alerted_at FROM relay_requests WHERE id=?", id); a == nil || *a == "" {
 		t.Fatal("alerted_at marked")
 	}
@@ -91,6 +94,79 @@ func TestStuckPendingAlertsOnceAfterFifteenMinutes(t *testing.T) {
 	f.deps.Sweep(f.ctx)
 	if f.inbox.count("relay_request_stuck:"+id) != 1 || len(stuckNoticeCalls(f, id)) != 1 {
 		t.Fatal("second sweep does not alert again")
+	}
+}
+
+func TestStuckNoticeRetriesNextSweepWhenDispatcherBusy(t *testing.T) {
+	t.Parallel()
+	f := newReqFx(t)
+	p := f.pair(false)
+	id := f.request(p.a, p.b, "", "pending")
+	f.exec("UPDATE relay_requests SET created_at=? WHERE id=?", at(-16*time.Minute), id)
+	f.prompter.err = ports.NewLcConflict("busy", nil)
+	f.prompter.hasNoticeErr = true
+	f.prompter.noticeErr = ports.NewLcConflict("queue_slot_taken", nil)
+	f.deps.Sweep(f.ctx)
+	if a := f.str("SELECT alerted_at FROM relay_requests WHERE id=?", id); a != nil && *a != "" {
+		t.Fatal("refused stuck notice must not mark the request alerted")
+	}
+	if len(stuckNoticeCalls(f, id)) != 1 {
+		t.Fatalf("one refused attempt, got %d", len(stuckNoticeCalls(f, id)))
+	}
+	if f.inbox.count("relay_request_stuck:"+id) != 1 {
+		t.Fatal("ops alert fired once")
+	}
+	f.prompter.noticeErr = nil
+	f.deps.Sweep(f.ctx)
+	if len(stuckNoticeCalls(f, id)) != 2 {
+		t.Fatalf("retry queued the notice, got %d calls", len(stuckNoticeCalls(f, id)))
+	}
+	if a := f.str("SELECT alerted_at FROM relay_requests WHERE id=?", id); a == nil || *a == "" {
+		t.Fatal("alerted marked after the retry lands")
+	}
+	if f.inbox.count("relay_request_stuck:"+id) != 1 {
+		t.Fatal("ops alert still fired only once")
+	}
+}
+
+func TestAttachClearsAlertedAtAndWaitReason(t *testing.T) {
+	t.Parallel()
+	f := newReqFx(t)
+	p := f.pair(false)
+	id := f.request(p.a, p.b, "", "pending")
+	f.exec("UPDATE relay_requests SET created_at=? WHERE id=?", at(-16*time.Minute), id)
+	f.prompter.err = ports.NewLcConflict("busy", nil)
+	f.prompter.hasNoticeErr = true
+	f.deps.Sweep(f.ctx)
+	if a := f.str("SELECT alerted_at FROM relay_requests WHERE id=?", id); a == nil || *a == "" {
+		t.Fatal("stuck alert fired first")
+	}
+	f.prompter.err = nil
+	f.prompter.hasNoticeErr = false
+	f.deps.Sweep(f.ctx)
+	if turn := f.str("SELECT to_turn_id FROM relay_requests WHERE id=?", id); turn == nil || *turn == "" {
+		t.Fatal("turn attached on the next sweep")
+	}
+	if a := f.str("SELECT alerted_at FROM relay_requests WHERE id=?", id); a != nil && *a != "" {
+		t.Fatalf("attach clears alerted_at, got %q", *a)
+	}
+	if e := f.str("SELECT error FROM relay_requests WHERE id=?", id); e != nil && *e != "" {
+		t.Fatalf("attach clears the wait reason, got %q", *e)
+	}
+}
+
+func TestStuckNoticeTurnDoesNotEndUpstreamFollowup(t *testing.T) {
+	t.Parallel()
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	stuck := db.NewULID()
+	f.exec("INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,queue_class,created_at,completed_at) VALUES(?,?,?,'web','completed','ok','relay-request-stuck:other-req','daemon',?,?)", stuck, f.p.bc, f.p.brun, at(-2*time.Second), at(-2*time.Second))
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,relay_from,created_at) VALUES(?,?,?,'user','[daemon 派工卡住通知，不是新請求] request_id=other','web',?,?)", db.NewULID(), f.p.bc, stuck, f.p.b, at(-2*time.Second))
+	f.own("completed", -1*time.Second, ptrS("ALPHA reply"))
+	if err := f.deps.followup(f.ctx, f.id, FollowCfg{WindowSec: 7200, MergeSec: 0}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.list()) != 1 {
+		t.Fatal("stuck notice turn in the target conversation must not end the upstream follow-up chain")
 	}
 }
 

@@ -32,7 +32,7 @@ const (
 	sqlFailUndeliverable = "UPDATE relay_requests SET state='failed',attempts=0,error=?,alerted_at=NULL WHERE id=? AND state='pending' AND to_turn_id IS NULL"
 	sqlAttemptPlus       = "UPDATE relay_requests SET attempts=attempts+1,error=? WHERE id=? AND state='pending' AND to_turn_id IS NULL"
 	sqlTargetTurn        = "SELECT status,delivery,delivery_verified,run_id,completed_at FROM turns WHERE id=?"
-	sqlAdvance           = "UPDATE relay_requests SET to_turn_id=?,to_run_id=?,state=?,error=NULL,attempts=CASE WHEN ? THEN 0 ELSE attempts END,answered_at=CASE WHEN ? THEN COALESCE(answered_at,?,?) ELSE answered_at END WHERE id=? AND state IN ('pending','delivered')"
+	sqlAdvance           = "UPDATE relay_requests SET to_turn_id=?,to_run_id=?,state=?,error=NULL,alerted_at=NULL,attempts=CASE WHEN ? THEN 0 ELSE attempts END,answered_at=CASE WHEN ? THEN COALESCE(answered_at,?,?) ELSE answered_at END WHERE id=? AND state IN ('pending','delivered')"
 	sqlInsertUnabsorbed  = "SELECT EXISTS(SELECT 1 FROM turns t JOIN codex_steers s ON s.bot_id=? AND s.client_request_id=t.client_request_id WHERE t.conversation_id=? AND t.status='queued' AND s.turn_id=? AND s.created_at>?)"
 	sqlResultTmpl        = "SELECT CASE WHEN t.status='failed' AND t.delivery='unknown' THEN 'unconfirmed' ELSE t.status END,{} FROM turns t WHERE t.id=?"
 	sqlPreviousNotice    = "SELECT id,status,delivery,delivery_verified FROM turns WHERE conversation_id=? AND client_request_id=?"

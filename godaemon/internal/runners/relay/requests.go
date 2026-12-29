@@ -649,7 +649,7 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 }
 
 func isHousekeepingCrid(crid string) bool {
-	return db.IsKeepWarmCrid(crid) || strings.HasPrefix(crid, "bg-stuck:") || strings.HasPrefix(crid, "ledger-reminder:") || strings.HasPrefix(crid, "daemon-swap-probe-")
+	return db.IsKeepWarmCrid(crid) || strings.HasPrefix(crid, "bg-stuck:") || strings.HasPrefix(crid, "ledger-reminder:") || strings.HasPrefix(crid, "daemon-swap-probe-") || strings.HasPrefix(crid, "relay-request-stuck:")
 }
 
 func (d *Deps) relayResultOfOwnChild(ctx context.Context, to string, crid *string, created string, turnID string) (bool, error) {
@@ -1038,7 +1038,7 @@ func (d *Deps) stuckNotice(ctx context.Context, id, from, to, reason string, wai
 	}); err != nil {
 		return err
 	}
-	text := fmt.Sprintf("派工請求卡住了：request_id=%s\n目標=%s 已等待 %s\n原因：%s\n請求仍為 pending，目標恢復後會繼續嘗試送出。", id, name, stuckWaitText(waited), reason)
+	text := fmt.Sprintf("[daemon 派工卡住通知，不是新請求] request_id=%s\n目標=%s 已等待 %s\n原因：%s\n請求仍為 pending，目標恢復後會繼續嘗試送出。\n\n%s", id, name, stuckWaitText(waited), reason, lcaux.NoticeEnd)
 	key := "relay-request-stuck:" + id
 	tt := to
 	_, perr := d.Prompter.PromptQueueIfBusy(ctx, from, text, key, nil, RelaySrc{From: &tt, DaemonNotice: true})
@@ -1064,10 +1064,8 @@ func (d *Deps) stuckNotice(ctx context.Context, id, from, to, reason string, wai
 		return nil
 	}
 	var lc *ports.LcError
-	if errors.As(perr, &lc) && lc.Kind == ports.LcConflict {
-		if sent, ok := lc.Body["sent"].(bool); ok && !sent {
-			return errStuckNoticeRetry
-		}
+	if errors.As(perr, &lc) && (lc.Kind == ports.LcConflict || lc.Kind == ports.LcUnavailable) {
+		return errStuckNoticeRetry
 	}
 	slog.Warn("relay stuck notice not accepted", "request", id, "error", perr)
 	return nil
