@@ -98,6 +98,13 @@ func wireLifecycleRun(c *core) error {
 			}
 			return list
 		},
+		MusePlan: func(host, kind string, identity *string) (string, bool) {
+			return apiRelayQuota{c}.PlanForAccount(apiRelayQuota{c}, host, kind, identity)
+		},
+		CachedModels: func(host, kind string, identity *string) (any, bool) {
+			v, ok := c.run.modelsCache.Get(runaux.CacheKey(host, kind, identity))
+			return v, ok
+		},
 		InstallLocalShim: func(ctx context.Context, botDir string, names []string) (string, error) {
 			return herdrshim.InstallLocal(ctx, c.rt.LocalFS, botDir, names)
 		},

@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/spawnhints"
 )
@@ -399,6 +400,62 @@ func TestSpawnBeginResolvesClaudeMetaAPIAliasOnlyForMetaParents(t *testing.T) {
 		t.Fatalf("plan parent must not resolve the meta alias: %v", r.Body)
 	}
 	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+}
+
+type fakeSpawnPlans struct{ plan string }
+
+func (f fakeSpawnPlans) PlanForAccount(quota.Identities, string, string, *string) (string, bool) {
+	return f.plan, f.plan != ""
+}
+
+func TestSpawnBeginRefusesPlanBlockedMuseModel(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1' WHERE id=?", f.parent)
+	f.deps.Quotas = fakeSpawnPlans{plan: "Muse Code Everyday Usage"}
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-wonder-1.0"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("a plan-blocked muse model must be refused at spawn: %v", r)
+	}
+	if msg, _ := r.Body["error"].(string); !strings.Contains(msg, "目前方案（Muse Code Everyday Usage）不能用 muse-wonder-1.0") {
+		t.Fatalf("the refusal must name the plan and model: %v", r.Body)
+	}
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("the allowed muse model must spawn: %v", r)
+	}
+}
+
+func TestSpawnBeginRefusesNoModelWhenCachedDefaultBlocked(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1' WHERE id=?", f.parent)
+	f.deps.Quotas = fakeSpawnPlans{plan: "Muse Code Everyday Usage"}
+	f.support.models = map[string]any{
+		"local/muse": map[string]any{"models": []map[string]any{
+			{"id": "muse-ember-1.1"},
+			{"id": "muse-wonder-1.0", "is_default": true},
+		}},
+	}
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("no model with a blocked cached default must be refused at spawn: %v", r)
+	}
+	if msg, _ := r.Body["error"].(string); !strings.Contains(msg, "不能用預設模型 muse-wonder-1.0") {
+		t.Fatalf("the refusal must name the blocked default: %v", r.Body)
+	}
+	f.support.models["local/muse"] = map[string]any{"models": []map[string]any{
+		{"id": "muse-ember-1.1", "is_default": true},
+	}}
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("an allowed cached default must spawn: %v", r)
+	}
+	f.support.models = nil
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("no cached list must spawn as today: %v", r)
+	}
 }
 
 func TestSpawnBeginRefusesMuseKindMetaAPI(t *testing.T) {
@@ -930,5 +987,53 @@ func TestGateRotationDrainsExistingPermitsWithDeadline(t *testing.T) {
 	g.EndRotation("abort-bot")
 	if err := g.Reserve("abort-bot", "p2", PermitTTL, nil); err != nil {
 		t.Fatalf("failed rotation must reopen reserves: %v", err)
+	}
+}
+
+type fakeSpawnPlansByIdentity struct{ plans map[string]string }
+
+func (f fakeSpawnPlansByIdentity) PlanForAccount(_ quota.Identities, _, _ string, identity *string) (string, bool) {
+	k := ""
+	if identity != nil {
+		k = *identity
+	}
+	p := f.plans[k]
+	return p, p != ""
+}
+
+func TestSpawnBeginUsesInheritedIdentityForPlanCheck(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1', identity='mu-restricted' WHERE id=?", f.parent)
+	f.deps.Quotas = fakeSpawnPlansByIdentity{plans: map[string]string{"mu-restricted": "Muse Code Everyday Usage"}}
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-wonder-1.0"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("child without identity must be checked against the parent restricted identity: %v", r)
+	}
+	f.exec("UPDATE bots SET identity='mu-free' WHERE id=?", f.parent)
+	f.deps.Quotas = fakeSpawnPlansByIdentity{plans: map[string]string{"": "Muse Code Everyday Usage"}}
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-wonder-1.0"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("parent on an unrestricted identity must be allowed even when the default account is restricted: %v", r)
+	}
+}
+
+func TestSpawnBeginNoModelUsesInheritedIdentityModelList(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1', identity='mu-restricted' WHERE id=?", f.parent)
+	f.deps.Quotas = fakeSpawnPlansByIdentity{plans: map[string]string{"mu-restricted": "Muse Code Everyday Usage"}}
+	f.support.models = map[string]any{
+		"local/muse": map[string]any{"models": []map[string]any{
+			{"id": "muse-ember-1.1", "is_default": true},
+		}},
+		"local/muse/mu-restricted": map[string]any{"models": []map[string]any{
+			{"id": "muse-ember-1.1"},
+			{"id": "muse-wonder-1.0", "is_default": true},
+		}},
+	}
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("no-model child must be checked against the inherited identity cached default: %v", r)
 	}
 }

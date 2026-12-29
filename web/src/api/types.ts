@@ -874,6 +874,7 @@ export interface ModelInfo {
   efforts: string[]
   context_window?: number | null
   service_tiers: { id: string; name: string; description: string }[]
+  plan_blocked?: string | null
 }
 
 export const FAST_TIER = 'priority'

@@ -82,6 +82,8 @@ type Deps struct {
 	DaemonPATH       *string
 	Identities       func(ctx context.Context, host string) []tools.Identity
 	InstallLocalShim func(ctx context.Context, botDir string, names []string) (string, error)
+	PlanFor          func(host, kind string, identity *string) (string, bool)
+	CachedModels     func(host, kind string, identity *string) (any, bool)
 	RoleOverlayEnv   func(ctx context.Context, bot db.Bot) (map[string]string, error)
 	InterruptHook    func(ctx context.Context, host string) bool
 	Codex            CodexHooks

@@ -16,6 +16,7 @@ import { BOT_NAME_HINT, isValidBotName } from '../lib/botName'
 import { modelMatches } from '../lib/modelMatches'
 import { projectHostName, toolsOfHost, useStore } from '../store/store'
 import { ApiModelFields } from './ModelPicker'
+import { createModelSubmitValue, usableDefaultModel } from '../lib/modelSeries'
 import { IdentityOptions, PersonaField } from './PersonaParts'
 import { RuntimeSettingsFields } from './RuntimeSettingsFields'
 import type { ShareProfile } from '../api/types'
@@ -237,7 +238,8 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
 
     const kindKey = `${kind}@${host || 'local'}@${identity || ''}`
     const modelsList = modelsCache[kindKey] ?? []
-    const defaultM = modelsList.find((m) => m.is_default) ?? modelsList[0]
+    const defaultM = usableDefaultModel(modelsList)
+    const submitModel = createModelSubmitValue(modelsList, model)
     const curM = (model && (modelsList.find((m) => m.id === model) ?? modelsList.find((m) => modelMatches(m.id, model)))) || defaultM
     const curEfforts = curM?.efforts ?? []
     const fallbackEffort = (suggestedEffort && curEfforts.includes(suggestedEffort))
@@ -248,7 +250,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
     const createdBotId = await addBot(pid, {
       name: name.trim(),
       kind,
-      model,
+      model: submitModel,
       effort: effectiveEffort,
       fast: kind === 'codex' || apiKind ? fast : undefined,
       persona: persona.trim() || null,

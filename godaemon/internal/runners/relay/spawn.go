@@ -228,6 +228,26 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 	if body.Purpose == "agent" && muse.ForbiddenMetaModel(body.Kind, body.Model) {
 		return fail(http.StatusBadRequest, "meta_model_forbidden", muse.ForbiddenMetaMessage(body.Kind, body.Model))
 	}
+	if body.Purpose == "agent" && body.Kind == muse.Kind && d.Quotas != nil {
+		ci := d.childPretrustIdentity(ctx, bot, host, body.Kind, body.Identity)
+		ident := ci
+		if ident != nil && tools.IsBuiltinDefaultIdentity(body.Kind, *ident) {
+			ident = nil
+		}
+		if plan, ok := d.Quotas.PlanForAccount(d.Identities, host, body.Kind, ident); ok {
+			if strings.TrimSpace(body.Model) != "" {
+				if !muse.PlanAllowsModel(plan, body.Model) {
+					return fail(http.StatusBadRequest, "meta_model_forbidden", muse.PlanBlockedMessage(plan, body.Model))
+				}
+			} else if muse.RestrictedPlan(plan) && d.Support != nil {
+				if snap, found := d.Support.CachedModels(ctx, host, body.Kind, ident); found {
+					if def := muse.DefaultModelOf(snap); def != "" && !muse.PlanAllowsModel(plan, def) {
+						return fail(http.StatusBadRequest, "meta_model_forbidden", muse.PlanBlockedDefaultMessage(plan, def))
+					}
+				}
+			}
+		}
+	}
 	if body.Purpose == "agent" && body.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model) && muse.IsAPIModel(body.Model) {
 		real := muse.APIModelRealID
 		resolved = &real

@@ -206,6 +206,17 @@ func checkIdentity(ctx context.Context, rt *Runtime, host string, identity *stri
 	return &name, nil
 }
 
+func musePlanBlockedMessage(rt *Runtime, host, kind string, identity *string, model string) string {
+	if kind != muse.Kind || rt.Quotas == nil || strings.TrimSpace(model) == "" {
+		return ""
+	}
+	plan, ok := rt.Quotas.PlanForAccount(rt.Identities, host, kind, identity)
+	if !ok || muse.PlanAllowsModel(plan, model) {
+		return ""
+	}
+	return muse.PlanBlockedMessage(plan, model)
+}
+
 func postBot(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
 	if rt.Store == nil || rt.Emit == nil || rt.Config == nil || rt.Creation == nil {
 		return nil, notWired("bots")
@@ -294,6 +305,9 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 	identity, err := checkIdentity(ctx, rt, host, b.Identity, b.Kind)
 	if err != nil {
 		return nil, err
+	}
+	if msg := musePlanBlockedMessage(rt, host, b.Kind, identity, strOr(b.Model)); msg != "" {
+		return nil, bad(msg)
 	}
 	hostKnown := host == localHost || rt.Creation.HostKnown(ctx, host)
 	var shareProfile *string

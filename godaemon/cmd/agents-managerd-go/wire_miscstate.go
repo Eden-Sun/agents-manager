@@ -30,6 +30,7 @@ func wireMiscState(c *core) error {
 		Judge: &miscreads.Judge{Config: c.hosts.cfg, Keys: judgeKeys{c}, Store: c.store},
 		Mem:   c.misc.mem,
 		Models: &miscreads.Models{
+			Quotas: apiRelayQuota{c}, Identities: apiRelayQuota{c},
 			Cache: c.run.modelsCache, Lister: c.run.models, Refresher: c.run.modelsRefresh, Prefs: c.run.kindPrefs,
 			BotHost: c.botHost,
 			HasRole: hasRole,

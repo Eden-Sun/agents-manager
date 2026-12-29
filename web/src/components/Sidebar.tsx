@@ -85,6 +85,7 @@ import { TurboEnvMark, TurboPill } from './TurboMarks'
 import { useOnboarding } from '../lib/useOnboarding'
 import { UpdateAllBanner } from './UpdateAllBanner'
 import { ApiModelFields } from './ModelPicker'
+import { createModelSubmitValue } from '../lib/modelSeries'
 import { InstallToolButton } from './Tools'
 import { UpdateBadge } from './UpdateBadge'
 import { ExpertExecutorSection } from './ExpertExecutorSection'
@@ -633,6 +634,7 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
   const bots = useStore((s) => s.bots)
   const addBot = useStore((s) => s.addBot)
   const startBot = useStore((s) => s.startBot)
+  const modelsCache = useStore((s) => s.models)
   const [projectId, setProjectId] = useState(initialProjectId ?? projects[0]?.id ?? '')
   const [projectFilter, setProjectFilter] = useState('')
   const pid = projectId || projects[0]?.id || ''
@@ -770,7 +772,7 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
         void addBot(pid, {
           name: name.trim(),
           kind,
-          model,
+          model: createModelSubmitValue(modelsCache[`${kind}@${host || 'local'}@${identity || ''}`] ?? [], model),
           effort,
           fast: kind === 'codex' || apiKind ? fast : undefined,
           persona: apiKind ? null : persona.trim() || null,

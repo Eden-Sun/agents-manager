@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -448,6 +449,33 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 		}
 	}
 	defer func() { release() }()
+	modelNow := strOr(cur.Model)
+	modelChanging := false
+	if b.model != nil {
+		if *b.model != nil {
+			modelNow = **b.model
+		} else {
+			modelNow = ""
+		}
+		modelChanging = strings.TrimSpace(modelNow) != strings.TrimSpace(strOr(cur.Model))
+	}
+	identityNow := cur.Identity
+	identityChanging := false
+	if b.identity != nil {
+		identityNow = *b.identity
+		identityChanging = strings.TrimSpace(strOr(identityNow)) != strings.TrimSpace(strOr(cur.Identity))
+	}
+	if cur.Kind == muse.Kind && (modelChanging || identityChanging) {
+		host, err := botHost(ctx, rt.Store, id)
+		if err != nil {
+			release()
+			return nil, up(err)
+		}
+		if msg := musePlanBlockedMessage(rt, host, cur.Kind, identityNow, modelNow); msg != "" {
+			release()
+			return nil, bad(msg)
+		}
+	}
 	managedBy := cur.ManagedBy
 	touchesConfig := restartRelevant || in.Name != nil || in.Autostart != nil || in.ManagerUse != nil
 	if in.Primary != nil && touchesConfig && managedBy == "user" {

@@ -36,6 +36,8 @@ type Options struct {
 	DaemonPATH       *string
 	Identities       func(ctx context.Context, host string) []tools.Identity
 	InstallLocalShim func(ctx context.Context, botDir string, names []string) (string, error)
+	MusePlan         func(host, kind string, identity *string) (string, bool)
+	CachedModels     func(host, kind string, identity *string) (any, bool)
 	RoleOverlayEnv   func(ctx context.Context, bot db.Bot) (map[string]string, error)
 	InterruptHook    func(ctx context.Context, host string) bool
 	DefaultFlag      *atomic.Bool
@@ -198,6 +200,8 @@ func Build(b *Base, opts Options) (*Run, error) {
 		DaemonPATH:       opts.DaemonPATH,
 		Identities:       orIdentities(opts.Identities),
 		InstallLocalShim: orShim(opts.InstallLocalShim),
+		PlanFor:          orMusePlan(opts.MusePlan),
+		CachedModels:     orCachedModels(opts.CachedModels),
 		RoleOverlayEnv:   orOverlay(opts.RoleOverlayEnv),
 		InterruptHook:    orInterrupt(opts.InterruptHook),
 		Codex:            SetupCodexHooks{B: b},
@@ -207,6 +211,20 @@ func Build(b *Base, opts Options) (*Run, error) {
 		Inbox:            SetupInbox{B: b},
 	}
 	return r, nil
+}
+
+func orCachedModels(f func(host, kind string, identity *string) (any, bool)) func(host, kind string, identity *string) (any, bool) {
+	if f != nil {
+		return f
+	}
+	return func(string, string, *string) (any, bool) { return nil, false }
+}
+
+func orMusePlan(f func(host, kind string, identity *string) (string, bool)) func(host, kind string, identity *string) (string, bool) {
+	if f != nil {
+		return f
+	}
+	return func(string, string, *string) (string, bool) { return "", false }
 }
 
 func orIdentities(f func(context.Context, string) []tools.Identity) func(context.Context, string) []tools.Identity {

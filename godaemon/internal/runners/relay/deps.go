@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
 type Admission int
@@ -100,17 +101,23 @@ type Queueable interface {
 	PromptRelayedQueueable(ctx context.Context, botID ports.BotID, text, clientRequestID string, relayFrom *string, queueClass ports.QueueClass) (ports.PromptOut, error)
 }
 
+type PlanReader interface {
+	PlanForAccount(quota.Identities, string, string, *string) (string, bool)
+}
+
 type Deps struct {
-	Store    *db.CoreStore
-	Locks    *Locks
-	Policy   Policy
-	Prompter Prompter
-	Turns    Queueable
-	Ledger   Ledger
-	Inbox    lcaux.InboxPusher
-	Announce Announcer
-	Clusters ClusterClaimer
-	APIBots  APIBots
+	Quotas     PlanReader
+	Identities quota.Identities
+	Store      *db.CoreStore
+	Locks      *Locks
+	Policy     Policy
+	Prompter   Prompter
+	Turns      Queueable
+	Ledger     Ledger
+	Inbox      lcaux.InboxPusher
+	Announce   Announcer
+	Clusters   ClusterClaimer
+	APIBots    APIBots
 
 	Activity   ActivityProbe
 	Background BackgroundJobs
