@@ -10,6 +10,7 @@ export interface VoiceCallStateMsg {
   state: VoiceCallServerState
   muted: boolean
   attention: boolean
+  mutePending?: boolean
 }
 
 export interface VoiceCallNoticeMsg {
@@ -46,6 +47,7 @@ export interface VoiceCallResume {
   callId: string
   confirm: boolean
   muted: boolean
+  unmute?: boolean
 }
 
 export interface VoiceCallTransportDeps {
@@ -245,6 +247,9 @@ export function connectVoiceCall(
   const capFields = (deps.heartbeat ?? VOICE_CALL_HEARTBEAT) ? { heartbeat: true } : {}
   let muted = resume?.muted ?? false
   let muteSyncPending = false
+  let unmute = resume?.unmute === true
+  let awaitingState = resume !== undefined
+  let adoptDaemonMute = false
   const sentTimestamps: number[] = []
 
   const stopHeartbeat = () => {
@@ -351,8 +356,12 @@ export function connectVoiceCall(
       }
       if (isResume && callId) {
         ws.send(JSON.stringify({ type: 'resume', call_id: callId, ...(resume?.confirm ? { confirm: true } : {}), ...capFields }))
-        muteSyncPending = true
-        ws.send(JSON.stringify({ type: 'mute', on: muted }))
+        if (muted || unmute) {
+          muteSyncPending = true
+          ws.send(JSON.stringify({ type: 'mute', on: muted }))
+        } else {
+          adoptDaemonMute = true
+        }
         ws.send(JSON.stringify({ type: 'heartbeat' }))
         startHeartbeat(ws)
       } else {
@@ -379,11 +388,16 @@ export function connectVoiceCall(
         if (!parsed) return
         if (parsed.type === 'state') {
           if (parsed.data.call_id) callId = parsed.data.call_id
+          awaitingState = false
+          if (adoptDaemonMute) {
+            adoptDaemonMute = false
+            muted = parsed.data.muted
+          }
           if (muteSyncPending) {
             if (parsed.data.muted === muted) {
               muteSyncPending = false
             } else {
-              cb.onState({ ...parsed.data, muted })
+              cb.onState({ ...parsed.data, muted, mutePending: true })
               return
             }
           }
@@ -441,7 +455,7 @@ export function connectVoiceCall(
 
   return {
     sendAudio(frame) {
-      if (closed || endedSent || muted) return
+      if (closed || endedSent || muted || awaitingState) return
       if (frame.byteLength !== VOICE_CALL_FRAME_BYTES) return
       if (!socket || socket.readyState !== WebSocket.OPEN) return
       if (socket.bufferedAmount > VOICE_CALL_MAX_BUFFERED_BYTES) return
@@ -456,6 +470,8 @@ export function connectVoiceCall(
     },
     setMuted(on) {
       muted = on
+      unmute = !on
+      adoptDaemonMute = false
       muteSyncPending = true
       if (closed || endedSent) return
       if (socket && socket.readyState === WebSocket.OPEN) {

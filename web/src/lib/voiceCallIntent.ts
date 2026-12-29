@@ -24,10 +24,15 @@ export function readCallIntent(): CallIntent | null {
   }
 }
 
-export function writeCallIntent(intent: CallIntent): void {
+export function writeCallIntent(intent: CallIntent): boolean {
   try {
-    globalThis.sessionStorage?.setItem(KEY, JSON.stringify(intent))
+    const storage = globalThis.sessionStorage
+    if (!storage) return false
+    storage.setItem(KEY, JSON.stringify(intent))
+    return true
   } catch {
+    clearCallIntent()
+    return false
   }
 }
 

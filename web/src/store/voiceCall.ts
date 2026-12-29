@@ -105,7 +105,8 @@ let pendingBackgroundHold = false
 let resumeBusy = false
 let statusBusy = false
 let refreshQueued = false
-let adoptDaemonMute = false
+let unmuteUnconfirmed = false
+let storageUntrusted = false
 let statusTries = 0
 let resumeFails = 0
 let endingBusy = false
@@ -200,6 +201,8 @@ function endCall(reason: string, detail: string | null, extra: Partial<VoiceCall
   clearEndingTimer()
   pendingBackgroundHold = false
   endingThen = null
+  unmuteUnconfirmed = false
+  storageUntrusted = false
   clearCallIntent()
   useVoiceCallStore.setState({
     phase: 'ended',
@@ -306,18 +309,18 @@ async function refreshHold(): Promise<void> {
       return
     }
     statusTries = 0
-    const muted = adoptDaemonMute ? cur.muted || st.muted === true : cur.muted
-    adoptDaemonMute = false
+    const muted = unmuteUnconfirmed ? cur.muted : cur.muted || st.muted === true
+    const ask = st.confirmationRequired || storageUntrusted
     useVoiceCallStore.setState({
       muted,
       attachedElsewhere: false,
       holdUntil: runtimeDeps.now() + st.remainingSeconds * 1000,
-      holdPrompt: st.confirmationRequired,
-      sheetOpen: st.confirmationRequired && !cur.holdPrompt ? true : cur.sheetOpen,
+      holdPrompt: ask,
+      sheetOpen: ask && !cur.holdPrompt ? true : cur.sheetOpen,
     })
     persistIntent()
     scheduleDeadline()
-    auto = !st.confirmationRequired && runtimeDeps.foreground()
+    auto = !ask && runtimeDeps.foreground()
   } catch {
     const cur = useVoiceCallStore.getState()
     if (cur.phase !== 'held' || cur.callId !== callId) return
@@ -341,6 +344,7 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
       if (activeGen !== gen) return
       statusTries = 0
       resumeFails = 0
+      if (!msg.muted && !msg.mutePending) unmuteUnconfirmed = false
       clearDeadline()
       useVoiceCallStore.setState((s) => ({
         callId: msg.call_id || s.callId,
@@ -506,6 +510,8 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
   established = false
   pendingBackgroundHold = false
   endingThen = null
+  unmuteUnconfirmed = false
+  storageUntrusted = false
   acquireMic('call', () => {
     if (activeGen === gen) hangupVoiceCall()
   })
@@ -563,6 +569,7 @@ export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
   if (cur.phase !== 'held' || !botId || !callId || cur.attachedElsewhere || resumeBusy) return
   const botName = cur.botName ?? botId
   resumeBusy = true
+  storageUntrusted = false
   clearRetry()
   clearDeadline()
   try {
@@ -572,7 +579,7 @@ export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
     })
     useVoiceCallStore.setState({ phase: 'connecting', holdPrompt: false, holdRetry: null, audioGesture: false })
     persistIntent()
-    activeConn = runtimeDeps.connect(botId, callbacksFor(gen, botId, botName), undefined, undefined, { callId, confirm, muted })
+    activeConn = runtimeDeps.connect(botId, callbacksFor(gen, botId, botName), undefined, undefined, { callId, confirm, muted, ...(unmuteUnconfirmed ? { unmute: true } : {}) })
 
     let audio: VoiceCallAudio
     try {
@@ -671,7 +678,7 @@ export function restoreHeldVoiceCall(): void {
     void attemptEnding()
     return
   }
-  adoptDaemonMute = true
+  storageUntrusted = !writeCallIntent(saved)
   useVoiceCallStore.setState({ ...INITIAL, botId: saved.bot_id, callId: saved.call_id, muted: saved.muted, phase: 'held', sheetOpen: true })
   void refreshHold()
 }
@@ -699,6 +706,7 @@ export function toggleVoiceCallMute(): void {
   const cur = useVoiceCallStore.getState()
   if (!isVoiceCallLive(cur.phase) || cur.phase === 'ending') return
   const next = !cur.muted
+  unmuteUnconfirmed = !next
   if (cur.botId && cur.callId) writeCallIntent({ bot_id: cur.botId, call_id: cur.callId, muted: next, ending: false })
   useVoiceCallStore.setState({ muted: next })
   activeConn?.setMuted(next)
@@ -755,6 +763,8 @@ function beginEnding(reason: string | null): void {
     return
   }
   persistIntent(true)
+  unmuteUnconfirmed = false
+  storageUntrusted = false
   endingThen = reason
   clearRetry()
   clearDeadline()
@@ -833,7 +843,8 @@ export function resetVoiceCallForTest(): void {
   resumeBusy = false
   statusBusy = false
   refreshQueued = false
-  adoptDaemonMute = false
+  unmuteUnconfirmed = false
+  storageUntrusted = false
   statusTries = 0
   resumeFails = 0
   endingBusy = false
