@@ -26,6 +26,7 @@ export interface VoiceCallStoreState {
   startedAt: number | null
   holdUntil: number | null
   holdPrompt: boolean
+  holdAway: boolean
   holdRetry: 'network' | 'mic' | null
   audioGesture: boolean
   endingFailed: boolean
@@ -50,6 +51,7 @@ const INITIAL: VoiceCallStoreState = {
   startedAt: null,
   holdUntil: null,
   holdPrompt: false,
+  holdAway: false,
   holdRetry: null,
   audioGesture: false,
   endingFailed: false,
@@ -210,6 +212,7 @@ function endCall(reason: string, detail: string | null, extra: Partial<VoiceCall
     endedDetail: detail,
     holdUntil: null,
     holdPrompt: false,
+    holdAway: false,
     holdRetry: null,
     audioGesture: false,
     endingFailed: false,
@@ -234,6 +237,7 @@ function enterHeld(retryReason: 'network' | 'mic' = 'network'): void {
     phase: 'held',
     holdUntil: runtimeDeps.now() + VOICE_CALL_HOLD_LIMIT_MS,
     holdPrompt: false,
+    holdAway: false,
     holdRetry: exhausted ? retryReason : null,
     audioGesture: false,
     attachedElsewhere: false,
@@ -255,6 +259,7 @@ function enterAttachedElsewhere(): void {
   useVoiceCallStore.setState({
     phase: 'held',
     holdPrompt: false,
+    holdAway: false,
     audioGesture: false,
     attachedElsewhere: true,
     sheetOpen: true,
@@ -317,6 +322,7 @@ async function refreshHold(): Promise<void> {
       attachedElsewhere: false,
       holdUntil: runtimeDeps.now() + st.remainingSeconds * 1000,
       holdPrompt: ask,
+      holdAway: st.confirmationRequired,
       sheetOpen: ask && !cur.holdPrompt ? true : cur.sheetOpen,
     })
     persistIntent()
@@ -354,6 +360,7 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
         attention: msg.attention,
         holdUntil: null,
         holdPrompt: false,
+        holdAway: false,
         holdRetry: null,
         attachedElsewhere: false,
       }))
@@ -578,7 +585,7 @@ export async function resumeHeldVoiceCall(confirm: boolean): Promise<void> {
     acquireMic('call', () => {
       if (activeGen === gen) hangupVoiceCall()
     })
-    useVoiceCallStore.setState({ phase: 'connecting', holdPrompt: false, holdRetry: null, audioGesture: false })
+    useVoiceCallStore.setState({ phase: 'connecting', holdPrompt: false, holdAway: false, holdRetry: null, audioGesture: false })
     persistIntent()
     activeConn = runtimeDeps.connect(botId, callbacksFor(gen, botId, botName), undefined, undefined, { callId, confirm, muted, ...(unmuteUnconfirmed ? { unmute: true } : {}) })
 
@@ -775,6 +782,7 @@ function beginEnding(reason: string | null): void {
     phase: 'ending',
     holdUntil: null,
     holdPrompt: false,
+    holdAway: false,
     holdRetry: null,
     audioGesture: false,
     endingFailed: false,

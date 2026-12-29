@@ -363,3 +363,19 @@ test('a failed hang-up stores the ending record again once storage works', async
   await flush()
   assert.equal(readCallIntent()?.ending, true)
 })
+
+test('the prompt records whether the daemon or only the storage asked for it', async () => {
+  writeCallIntent({ bot_id: 'b1', call_id: 'c1', muted: false, ending: false })
+  const h = await setup()
+  fail.set = true
+  await h.reload()
+  assert.equal(h.state().holdPrompt, true)
+  assert.equal(h.state().holdAway, false)
+  h.status = { ...HELD, heldSeconds: 61, confirmationRequired: true }
+  h.mod.recheckVoiceCall()
+  await flush()
+  assert.equal(h.state().holdAway, true)
+  h.mod.hangupVoiceCall()
+  await flush()
+  assert.equal(h.state().holdAway, false)
+})

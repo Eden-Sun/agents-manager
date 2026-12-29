@@ -6,6 +6,7 @@ export function VoiceCallHeldPrompt() {
   const t = useT()
   const phase = useVoiceCallStore((s) => s.phase)
   const holdPrompt = useVoiceCallStore((s) => s.holdPrompt)
+  const holdAway = useVoiceCallStore((s) => s.holdAway)
   const audioGesture = useVoiceCallStore((s) => s.audioGesture)
   const endingFailed = useVoiceCallStore((s) => s.endingFailed)
   const attachedElsewhere = useVoiceCallStore((s) => s.attachedElsewhere)
@@ -71,7 +72,7 @@ export function VoiceCallHeldPrompt() {
   return (
     <div className="vc-held-box" role="alert">
       <strong>{t('你有一通保留中的通話')}</strong>
-      <p className="vc-subtext">{t('離開超過 1 分鐘了，要繼續這通通話嗎？')}</p>
+      <p className="vc-subtext">{holdAway ? t('離開超過 1 分鐘了，要繼續這通通話嗎？') : t('要繼續這通通話嗎？')}</p>
       <div className="vc-held-actions">
         <button type="button" className="btn primary" onClick={() => void resumeHeldVoiceCall(true)}>
           {t('繼續通話')}
