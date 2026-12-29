@@ -85,6 +85,10 @@ func AutoCompactedWithoutLaterCall(last *LastTurn) bool {
 	return true
 }
 
+func CompactedWithoutLaterCall(lastAPIAt *string, last *LastTurn) bool {
+	return CompactedSince(lastAPIAt, last) || AutoCompactedWithoutLaterCall(last)
+}
+
 func Derive(kind string, agentStatus, statusSince *string, last *LastTurn, statusline *string, now string) *string {
 	if !tracksActivity(kind) {
 		return nil
