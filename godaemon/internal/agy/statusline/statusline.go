@@ -277,6 +277,9 @@ func statuslineModel(out, obj object, prev any, fallbackModel *string) {
 		if haveEffort {
 			m["effort"] = effort
 		}
+		if bucket, haveBucket := trimmed(rawModel["quota_bucket"]); haveBucket {
+			m["quota_bucket"] = bucket
+		}
 		out["model"] = m
 	}
 	if haveEffort {

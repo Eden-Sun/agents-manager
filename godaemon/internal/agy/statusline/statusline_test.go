@@ -1,6 +1,7 @@
 package statusline
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -223,4 +224,63 @@ func TestCompactionsRetainRunsAndUnapply(t *testing.T) {
 	if _, ok := c.Update("keep", &seed, screen, 1_048_576); ok {
 		t.Fatal("RetainRuns must keep applied for active run")
 	}
+}
+
+const agy165Quota = `"quota":{"3p-5h":{"disabled":true,"remaining_fraction":1},"3p-weekly":{"remaining_fraction":0,"reset_in_seconds":507386,"reset_time":"2027-01-04T03:36:56Z"},"gemini-5h":{"remaining_fraction":1,"reset_in_seconds":17998,"reset_time":"2026-12-29T11:40:28Z"},"gemini-weekly":{"remaining_fraction":0.97024786,"reset_in_seconds":410637,"reset_time":"2027-01-03T00:44:27Z"}}`
+
+const agy165QuotaEntries = `{"3p-5h":{"disabled":true,"remaining_fraction":1},"3p-weekly":{"remaining_fraction":0,"reset_in_seconds":507386,"reset_time":"2027-01-04T03:36:56Z"},"gemini-5h":{"remaining_fraction":1,"reset_in_seconds":17998,"reset_time":"2026-12-29T11:40:28Z"},"gemini-weekly":{"remaining_fraction":0.97024786,"reset_in_seconds":410637,"reset_time":"2027-01-03T00:44:27Z"}}`
+
+func TestQuotaBucketPreservedWithQuotaPassthrough(t *testing.T) {
+	fixture := value(t, agy165QuotaEntries)
+	for _, tc := range []struct{ bucket, key string }{
+		{"3p-weekly", "3p-weekly"},
+		{" 3p-weekly ", "3p-weekly"},
+		{"gemini-weekly", "gemini-weekly"},
+	} {
+		payload := `{"model":{"id":"claude-sonnet-5-5-medium","display_name":"Claude Sonnet 5.5 (Medium)","effort":"medium","quota_bucket":"` + tc.bucket + `"},` + agy165Quota + `}`
+		raw, ok := StatusJSONFromStatusline(value(t, payload), nil, nil, 0)
+		if !ok {
+			t.Fatalf("bucket %q: no status", tc.bucket)
+		}
+		want(t, raw, `"`+tc.key+`"`, "model", "quota_bucket")
+		gotEntry := at(value(t, raw), "quota", tc.key)
+		wantEntry := at(fixture, tc.key)
+		if !reflect.DeepEqual(gotEntry, wantEntry) {
+			t.Fatalf("bucket %q: quota entry = %#v, want %#v", tc.bucket, gotEntry, wantEntry)
+		}
+	}
+}
+
+func TestQuotaBucketOmittedIsNotCarriedFromPrevButQuotaIs(t *testing.T) {
+	prev := `{"model":{"id":"claude-sonnet-5-5-medium","display_name":"Claude Sonnet 5.5 (Medium)","quota_bucket":"3p-weekly"},"quota":{"3p-weekly":{"remaining_fraction":0}}}`
+	payload := `{"model":{"id":"claude-sonnet-5-5-medium","display_name":"Claude Sonnet 5.5 (Medium)","effort":"medium"},` + agy165Quota + `}`
+	raw, ok := StatusJSONFromStatusline(value(t, payload), &prev, nil, 0)
+	if !ok {
+		t.Fatal("no status")
+	}
+	if got := at(value(t, raw), "model", "quota_bucket"); got != nil {
+		t.Fatalf("quota_bucket must be omitted, got %v", got)
+	}
+	redraw := `{"model":{"id":"claude-sonnet-5-5-medium","display_name":"Claude Sonnet 5.5 (Medium)","effort":"medium"}}`
+	raw, ok = StatusJSONFromStatusline(value(t, redraw), &prev, nil, 0)
+	if !ok {
+		t.Fatal("no status on redraw")
+	}
+	if got := at(value(t, raw), "model", "quota_bucket"); got != nil {
+		t.Fatalf("quota_bucket must stay omitted on redraw, got %v", got)
+	}
+	gotEntry := at(value(t, raw), "quota", "3p-weekly")
+	wantEntry := at(value(t, prev), "quota", "3p-weekly")
+	if !reflect.DeepEqual(gotEntry, wantEntry) {
+		t.Fatalf("quota must carry forward on redraw: got %#v, want %#v", gotEntry, wantEntry)
+	}
+}
+
+func TestQuotaBucketUnknownKeyPreservedAsMetadata(t *testing.T) {
+	payload := `{"model":{"id":"claude-sonnet-5-5-medium","display_name":"Claude Sonnet 5.5 (Medium)","quota_bucket":"unknown-bucket"},` + agy165Quota + `}`
+	raw, ok := StatusJSONFromStatusline(value(t, payload), nil, nil, 0)
+	if !ok {
+		t.Fatal("no status")
+	}
+	want(t, raw, `"unknown-bucket"`, "model", "quota_bucket")
 }
