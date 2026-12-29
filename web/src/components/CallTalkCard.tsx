@@ -5,7 +5,7 @@ import { callTalkMs, type CallTalk } from '../lib/callTalk'
 import { useT } from '../lib/i18n'
 import { msgTimeLabel, msgTimeTitle } from '../lib/msgTime'
 import { useStore } from '../store/store'
-import { CallTalkLines } from './CallTalkLines'
+import { CallTalkLines, CallTalkParas } from './CallTalkLines'
 import { RewoundTag } from './RewindButton'
 import { callSpeaker, formatCallClock } from './voiceCallCopy'
 import './callTalk.css'
@@ -43,7 +43,7 @@ export function CallTalkCard({ msg, talk }: { msg: Message; talk: CallTalk }) {
         ) : (
           <p className={`call-line call-last ${last.who}`}>
             <span className="call-who">{callSpeaker(last, t)}</span>
-            <span className="call-text">{last.text}</span>
+            <span className="call-text"><CallTalkParas text={last.text} /></span>
           </p>
         )}
         {late ? <p className="call-empty">{t('Claude 正在做事，這段時間說的話會晚一點才出現。')}</p> : null}

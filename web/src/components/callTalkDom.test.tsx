@@ -55,6 +55,21 @@ test('通話中的區塊攤開，兩邊的話分清楚，並標明是語音辨�
   assert.doesNotMatch(root.textContent ?? '', /NOT USER INPUT|voice_call/)
 })
 
+test('同一人連續說的話只標一次名字，較早的話變淡，長的回話分段', async () => {
+  const at = '2026-01-05T09:00:01.000Z'
+  const long = '我先看測試紀錄。你記得是在手機版還是電腦版失敗嗎？好，我先看一下原因。等待時間太短，頁面還沒載入完就按了按鈕！我把它改成等按鈕出現再按。'
+  const root = await mount(<Bubble msg={talk(0, { lines: [
+    { id: 'a', at, who: 'user', text: '嗨' },
+    { id: 'b', at, who: 'user', text: '在嗎' },
+    { id: 'c', at, who: 'claude', text: long },
+    { id: 'd', at, who: 'user', text: '好' },
+  ] })} />)
+  const rows = Array.from(root.querySelectorAll<HTMLElement>('.call-line'))
+  assert.deepEqual(texts(root, '.call-who'), ['你', 'Claude', '你'])
+  assert.deepEqual(rows.map((r) => r.classList.contains('old')), [true, true, true, false])
+  assert.equal(rows[2]?.querySelectorAll('.call-para').length, 3)
+})
+
 test('AG Man 自己念的那一句標成 AG Man，不是使用者', async () => {
   const at = '2026-01-05T09:00:01.000Z'
   const root = await mount(<Bubble msg={talk(0, { lines: [{ id: 'a', at, who: 'agm', text: '你的名字是弱雞。' }, { id: 'b', at, who: 'user', text: '嗨' }] })} />)
