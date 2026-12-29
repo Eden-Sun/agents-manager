@@ -16,6 +16,7 @@ type View struct {
 	State     string `json:"state"`
 	Muted     bool   `json:"muted"`
 	Attention bool   `json:"attention"`
+	Greeting  string `json:"greeting,omitempty"`
 }
 
 type Notice struct {
@@ -96,6 +97,9 @@ type Call struct {
 	endedAs     string
 	intro       [][]byte
 	introUntil  time.Time
+	gate        greetGate
+	timing      greetTiming
+	result      string
 	trace       trace
 }
 
@@ -168,6 +172,7 @@ func (c *Call) Mic(l *Link, frame []byte, now time.Time) bool {
 		return false
 	}
 	if !c.phoneMuted && !c.redialling && !c.deaf {
+		c.userVoiceLocked(frame, now)
 		c.mic.push(frame)
 	}
 	return true
@@ -187,6 +192,7 @@ func (c *Call) Mute(ctx context.Context, l *Link, on bool) {
 	release := !on && c.screenMuted
 	if on {
 		c.mic.clear()
+		c.cancelGreetingLocked()
 	}
 	c.changeLocked(func(v *View) {})
 	c.mu.Unlock()
@@ -247,6 +253,10 @@ func (c *Call) run(ctx context.Context) {
 
 func (c *Call) finish(end ending) {
 	c.cancel()
+	c.mu.Lock()
+	c.cancelGreetingLocked()
+	c.mu.Unlock()
+	c.logConnect()
 	c.s.release(c)
 	c.s.settleLater()
 	c.mu.Lock()
@@ -327,6 +337,7 @@ func (c *Call) live(ctx context.Context) (end ending) {
 		}
 		spawn("voice call screen", func() { c.followScreen(ctx, heard) })
 	}
+	c.prepareGreeting()
 	var ok bool
 	end, ok = c.dial(ctx, dev)
 	c.connected(end, ok)
@@ -344,6 +355,11 @@ func (c *Call) live(ctx context.Context) (end ending) {
 			return end
 		}
 		c.setRedialling(false, NoticeReady)
+	} else if end, stop := c.greet(ctx, dev); stop {
+		if end.reason != EndBotStopped && end.reason != EndCallLost {
+			c.leave()
+		}
+		return end
 	}
 	for end = c.watch(ctx, dev); end.reason == endRedial; end = c.watch(ctx, dev) {
 		if end, ok = c.redial(ctx, dev, end.detail); !ok {
@@ -412,12 +428,23 @@ func (c *Call) gone(now time.Time) (ending, bool) {
 }
 
 func (c *Call) connected(end ending, ok bool) {
-	result := end.reason
+	result, later := end.reason, false
 	if ok {
-		result = "connected"
+		result, later = "connected", c.gate.frames != nil
 		c.trace.mark(stepListening)
 	}
-	slog.Info("voice call connect", append([]any{"call", c.ID, "bot", c.BotID, "result", result}, c.trace.attrs()...)...)
+	c.mu.Lock()
+	c.result = result
+	if ok {
+		c.timing.listenedAt = time.Now()
+	}
+	if later {
+		c.timing.logTimer = time.AfterFunc(greetLogWait, c.logConnect)
+	}
+	c.mu.Unlock()
+	if !later {
+		c.logConnect()
+	}
 }
 
 func (c *Call) leave() {
@@ -445,7 +472,7 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 		if !ok {
 			frame = silence
 		}
-		if err := dev.WriteMic(frame); err != nil {
+		if err := c.writeMic(dev, frame); err != nil {
 			c.End(deviceEnd(dev), "")
 			return
 		}
@@ -465,6 +492,7 @@ func (c *Call) pumpSpeaker(ctx context.Context, dev Device) {
 		if c.isRedialling() {
 			clear(frame)
 		}
+		c.botSound(frame)
 		c.speaker.push(frame)
 	}
 }
@@ -671,6 +699,9 @@ func (c *Call) show(call screenCall) {
 	defer c.mu.Unlock()
 	if call.shown {
 		c.screenMuted = call.muted
+		if call.muted || call.state == StateSpeaking {
+			c.cancelGreetingLocked()
+		}
 	} else {
 		call.state = StateUnknown
 	}

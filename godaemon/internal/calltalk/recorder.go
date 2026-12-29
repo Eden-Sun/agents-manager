@@ -74,6 +74,7 @@ type session struct {
 	unsaved  bool
 	gone     bool
 	intros   []span
+	cues     []span
 	speakers *SpeakerTimeline
 }
 
@@ -126,6 +127,19 @@ func (r *Recorder) Introduced(callID, name, style string, from, to time.Time) {
 	defer s.mu.Unlock()
 	s.intros = append(s.intros, span{name, style, from, to})
 	s.unsaved = s.rec.markIntros(s.intros) || s.unsaved
+}
+
+func (r *Recorder) Cued(callID string, from, to time.Time) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cues = append(s.cues, span{from: from, to: to})
+	s.unsaved = s.rec.markCues(s.cues) || s.unsaved
 }
 
 func (r *Recorder) SpeakerStart(callID, name string, at time.Time) {
@@ -291,6 +305,7 @@ func (s *session) read(ctx context.Context, cur *Cursor) (*db.Run, error) {
 	defer s.mu.Unlock()
 	added := s.rec.add(lines, s.until, got.Skew)
 	introsChanged := s.rec.markIntros(s.intros)
+	introsChanged = s.rec.markCues(s.cues) || introsChanged
 	speakersChanged := s.rec.markSpeakers(s.speakers)
 	if introsChanged || speakersChanged || added {
 		s.unsaved = true

@@ -17,12 +17,13 @@ var (
 	ownedHostKeys     = map[string]bool{"daemon_url": true, "name": true, "ssh": true, "ssh_port": true, "ssh_opts": true, "herdr_session": true, "remote_path": true, "shared_session": true}
 	ownedIdentityKeys = map[string]bool{"name": true, "kind": true, "host": true, "env": true, "args": true}
 	ownedFlatKeys     = map[string]map[string]bool{
-		"agents":  {"model_mode": true, "instructions_file": true, "user_time_zone": true, "fleet_operators": true, "projects": true},
-		"updates": {"auto": true},
-		"meeting": {"name": true, "name_sounds": true, "project": true, "roles": true},
-		"codex":   {"instant_interrupt": true, "stop_hook": true},
-		"claude":  {"exclude_dynamic_system_prompt": true},
-		"turbo":   {"enabled": true, "skip_identities": true},
+		"agents":     {"model_mode": true, "instructions_file": true, "user_time_zone": true, "fleet_operators": true, "projects": true},
+		"updates":    {"auto": true},
+		"meeting":    {"name": true, "name_sounds": true, "project": true, "roles": true},
+		"codex":      {"instant_interrupt": true, "stop_hook": true},
+		"claude":     {"exclude_dynamic_system_prompt": true},
+		"turbo":      {"enabled": true, "skip_identities": true},
+		"voice_call": {"greet": true},
 		"judge": {"enabled": true, "projects": true, "key_file": true, "endpoint": true, "model": true,
 			"timeout_ms": true, "max_per_hour": true, "translate_min_probability": true},
 		"release_triage": {"publish": true, "gh_bin": true, "repo": true, "project_ids": true},
@@ -141,6 +142,7 @@ type ownedDoc struct {
 	Updates    *UpdatesCfg            `toml:"updates,omitempty"`
 	Turbo      *TurboCfg              `toml:"turbo,omitempty"`
 	Meeting    *MeetingCfg            `toml:"meeting,omitempty"`
+	VoiceCall  *VoiceCallCfg          `toml:"voice_call,omitempty"`
 	Rules      []ExecutorRuleCfg      `toml:"executor_rules,omitempty"`
 	PickOrder  []string               `toml:"executor_rule_order,omitempty"`
 }
@@ -203,7 +205,7 @@ func ownedView(c Config, seen []byte) ownedDoc {
 		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI),
 		GeminiAPI: geminiAPIDocOf(c.GeminiAPI, d.GeminiAPI),
 		MuseAPI:   museAPIDocOf(c.MuseAPI, d.MuseAPI),
-		Turbo:     unlessDefault(c.Turbo, d.Turbo), Meeting: unlessDefault(c.Meeting, d.Meeting)}
+		Turbo:     unlessDefault(c.Turbo, d.Turbo), Meeting: unlessDefault(c.Meeting, d.Meeting), VoiceCall: unlessDefault(c.VoiceCall, d.VoiceCall)}
 	if len(c.Updates.Auto) > 0 {
 		doc.Updates = &c.Updates
 	}
@@ -239,7 +241,7 @@ func unowned(c Config) Config {
 	c.MuseAPI = MuseAPICfg{}
 	c.ExecutorRules = nil
 	c.PickRuleOrder = nil
-	c.Turbo, c.Meeting = TurboCfg{}, MeetingCfg{}
+	c.Turbo, c.Meeting, c.VoiceCall = TurboCfg{}, MeetingCfg{}, VoiceCallCfg{}
 	return c
 }
 
@@ -252,7 +254,7 @@ func withUnownedOf(from, c Config) Config {
 	from.MuseAPI = c.MuseAPI
 	from.ExecutorRules = c.ExecutorRules
 	from.PickRuleOrder = c.PickRuleOrder
-	from.Turbo, from.Meeting = c.Turbo, c.Meeting
+	from.Turbo, from.Meeting, from.VoiceCall = c.Turbo, c.Meeting, c.VoiceCall
 	return from
 }
 func render(base, undoFrom, seen []byte, next Config) ([]byte, error) {

@@ -286,10 +286,15 @@ func (p *plug) send(b []byte) (n int, err error) {
 }
 
 func (d *alsaDevice) WriteMic(frame []byte) error {
+	_, err := d.WriteMicProven(frame)
+	return err
+}
+
+func (d *alsaDevice) WriteMicProven(frame []byte) (taken bool, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
-		return errClosed
+		return false, errClosed
 	}
 	for _, p := range d.plugs {
 		if p.speaker || !p.on {
@@ -297,9 +302,11 @@ func (d *alsaDevice) WriteMic(frame []byte) error {
 		}
 		if n, err := p.send(frame); err != nil || n != 0 && n != len(frame) {
 			_ = p.conn.Close()
+		} else if n == len(frame) {
+			taken = true
 		}
 	}
-	return nil
+	return taken, nil
 }
 
 func (d *alsaDevice) ReadSpeaker(frame []byte) error {

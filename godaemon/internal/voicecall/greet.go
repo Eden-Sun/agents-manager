@@ -1,0 +1,168 @@
+package voicecall
+
+import (
+	"context"
+	"log/slog"
+	"time"
+)
+
+const (
+	GreetPending = "pending"
+	GreetSent    = "sent"
+	GreetSkipped = "skipped"
+
+	greetLead    = 200 * time.Millisecond
+	greetLogWait = 8 * time.Second
+
+	botSoundPeak = 200
+)
+
+type Cuer interface {
+	Cued(callID string, from, to time.Time)
+}
+
+type micProver interface {
+	WriteMicProven(frame []byte) (bool, error)
+}
+
+type greetTiming struct {
+	listenedAt time.Time
+	botHeard   bool
+	botLogged  bool
+	first      time.Time
+	logTimer   *time.Timer
+}
+
+func (c *Call) syncGreetingLocked() {
+	if label := c.gate.label(); label != c.view.Greeting {
+		c.changeLocked(func(v *View) { v.Greeting = label })
+	}
+}
+
+func (c *Call) cancelGreetingLocked() {
+	c.gate.cancel()
+	c.syncGreetingLocked()
+}
+
+func (c *Call) prepareGreeting() {
+	if c.meeting != nil || c.s.Greeting == nil {
+		return
+	}
+	frames := c.s.Greeting()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gate.load(frames)
+	c.syncGreetingLocked()
+}
+
+func (c *Call) greet(ctx context.Context, dev Device) (ending, bool) {
+	if c.gate.frames == nil {
+		return ending{}, false
+	}
+	if wait := greetLead - time.Since(c.timing.listenedAt); wait > 0 {
+		if end, stop := c.pause(ctx, dev, wait); stop {
+			return end, true
+		}
+	}
+	screen, _, end, ok := c.look(ctx)
+	if !ok {
+		return end, true
+	}
+	call := readCall(screen)
+	c.mu.Lock()
+	clear := call.shown && call.state == StateListening && !call.muted &&
+		!c.phoneMuted && !c.screenMuted && !c.held && c.awayAt.IsZero() && c.link != nil
+	send := clear && c.gate.start()
+	if !send {
+		c.cancelGreetingLocked()
+	}
+	c.mu.Unlock()
+	if !send {
+		c.logConnect()
+	}
+	return ending{}, false
+}
+
+func (c *Call) writeMic(dev Device, frame []byte) error {
+	c.mu.Lock()
+	mixed, cued := c.gate.mix(frame, time.Now())
+	c.mu.Unlock()
+	if !cued {
+		return dev.WriteMic(mixed)
+	}
+	proven := false
+	var err error
+	if p, ok := dev.(micProver); ok {
+		proven, err = p.WriteMicProven(mixed)
+	} else {
+		err = dev.WriteMic(mixed)
+	}
+	if err != nil {
+		return err
+	}
+	c.cueWritten(proven)
+	return nil
+}
+
+func (c *Call) cueWritten(proven bool) {
+	c.mu.Lock()
+	now := time.Now()
+	if proven && c.gate.proven == 0 {
+		c.timing.first = now
+		c.trace.mark(stepCueStart)
+	}
+	complete := c.gate.wrote(proven)
+	if complete {
+		c.trace.mark(stepCueEnd)
+	}
+	from, over := c.timing.first, c.gate.phase == greetFinished
+	c.syncGreetingLocked()
+	nothing := over && c.gate.proven == 0
+	c.mu.Unlock()
+	if t, ok := c.s.Talk.(Cuer); ok && complete {
+		t.Cued(c.ID, from, now.Add(frameTime))
+	}
+	if nothing {
+		c.logConnect()
+	}
+}
+
+func (c *Call) userVoiceLocked(frame []byte, now time.Time) {
+	c.gate.heard(frame, now)
+	c.syncGreetingLocked()
+}
+
+func (c *Call) botSound(frame []byte) {
+	if framePeak(frame) < botSoundPeak {
+		return
+	}
+	c.mu.Lock()
+	if !c.timing.botHeard {
+		c.timing.botHeard = true
+		c.cancelGreetingLocked()
+	}
+	first := !c.timing.botLogged && !c.timing.listenedAt.IsZero()
+	if first {
+		c.timing.botLogged = true
+		c.trace.mark(stepBotSound)
+	}
+	started := c.gate.proven > 0
+	c.mu.Unlock()
+	if first && started {
+		c.logConnect()
+	}
+}
+
+func (c *Call) logConnect() {
+	c.mu.Lock()
+	result := c.result
+	c.result = ""
+	if c.timing.logTimer != nil {
+		c.timing.logTimer.Stop()
+		c.timing.logTimer = nil
+	}
+	c.mu.Unlock()
+	if result != "" {
+		slog.Info("voice call connect", append([]any{"call", c.ID, "bot", c.BotID, "result", result}, c.trace.attrs()...)...)
+	}
+}

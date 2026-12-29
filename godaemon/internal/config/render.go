@@ -27,6 +27,7 @@ type fullDoc struct {
 	CodexHistory       *CodexHistoryCfg       `toml:"codex_history"`
 	Agy                *AgyCfg                `toml:"agy"`
 	Meeting            *MeetingCfg            `toml:"meeting"`
+	VoiceCall          *VoiceCallCfg          `toml:"voice_call"`
 	ExecutorRules      []ExecutorRuleCfg      `toml:"executor_rules,omitempty"`
 	PickOrder          []string               `toml:"executor_rule_order,omitempty"`
 	Ledger             *LedgerCfg             `toml:"ledger"`
@@ -113,7 +114,7 @@ func fullText(c Config, seen []byte) (string, error) {
 		Panes: c.Panes, Build: c.Build, ExecutorRules: c.ExecutorRules, PickOrder: c.PickRuleOrder, ReleaseTriage: o.Triage, Judge: o.Judge,
 		ChangelogTranslate: o.Changelog, ClaudeAPI: o.ClaudeAPI, OpenAIAPI: o.OpenAIAPI, GeminiAPI: o.GeminiAPI, MuseAPI: o.MuseAPI,
 		Codex: o.Codex, Claude: o.Claude, Turbo: o.Turbo,
-		CodexHistory: unlessDefault(c.CodexHistory, d.CodexHistory), Agy: unlessDefault(c.Agy, d.Agy), Meeting: unlessDefault(c.Meeting, d.Meeting),
+		CodexHistory: unlessDefault(c.CodexHistory, d.CodexHistory), Agy: unlessDefault(c.Agy, d.Agy), Meeting: unlessDefault(c.Meeting, d.Meeting), VoiceCall: unlessDefault(c.VoiceCall, d.VoiceCall),
 		Ledger: unlessDefault(c.Ledger, d.Ledger), Share: unlessDefault(c.Share, d.Share),
 		Updates: o.Updates, Preview: unlessDefault(c.Preview, d.Preview),
 	}

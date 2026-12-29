@@ -92,6 +92,7 @@ export function VoiceCallOverlay() {
   const muted = useVoiceCallStore((s) => s.muted)
   const attention = useVoiceCallStore((s) => s.attention)
   const toolsBlocked = useVoiceCallStore((s) => s.toolsBlocked)
+  const greetHint = useVoiceCallStore((s) => s.greetHint)
   const endingSoonSecs = useVoiceCallStore((s) => s.endingSoonSecs)
   const endedReason = useVoiceCallStore((s) => s.endedReason)
   const endedDetail = useVoiceCallStore((s) => s.endedDetail)
@@ -183,7 +184,9 @@ export function VoiceCallOverlay() {
   const stateLabel =
     phase === 'held' && !attachedElsewhere
       ? t('通話保留中 · {clock}', { clock: formatCallClock(Math.max(0, (holdUntil ?? now) - now)) })
-      : voiceCallStateLabel(phase, t)
+      : greetHint && phase === 'listening'
+        ? t('已接通，可以開始說話')
+        : voiceCallStateLabel(phase, t)
 
   const jumpToBot = () => {
     if (botId) {

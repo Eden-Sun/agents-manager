@@ -14,6 +14,8 @@ for (const [name, states, want] of [
   ['保留中掉線後不再響', ['connecting', 'listening', 'detach'], 1],
   ['還沒接通不響', ['switching', 'connecting', 'unknown'], 0],
   ['Claude 先開口就不用提示音', ['connecting', 'speaking', 'listening'], 0],
+  ['the daemon greets, so there is no tone', ['connecting', 'listening/pending', 'listening/sent'], 0],
+  ['the greeting is skipped, so the tone plays', ['connecting', 'listening/pending', 'listening/skipped'], 1],
 ] as const) {
   test(name, async () => {
     const { setVoiceCallDepsForTest, startVoiceCall } = await import('./voiceCall')
@@ -27,7 +29,10 @@ for (const [name, states, want] of [
         void ready?.then(() => {
           for (const state of states) {
             if (state === 'detach') cb.onDetached()
-            else cb.onState({ call_id: 'c1', state: state as VoiceCallServerState, muted: false, attention: false })
+            else {
+              const [name, greeting] = state.split('/') as [VoiceCallServerState, 'pending' | 'sent' | 'skipped' | undefined]
+              cb.onState({ call_id: 'c1', state: name, muted: false, attention: false, greeting })
+            }
           }
         })
         return { sendAudio() {}, setMuted() {}, hangup() {}, hold() {}, close() {} }
