@@ -2,12 +2,53 @@ import { voiceCallEndedMessage } from '../components/voiceCallCopy'
 import type { TFn } from '../lib/i18n'
 import { meetingAssistantName, type Meeting, type MeetingState } from './types'
 
-export function meetingStateLabel(state: MeetingState, participants: number | null, t: TFn): string {
+export interface MeetingStateParts {
+  prefix: string
+  title?: string
+  suffix?: string
+}
+
+const TITLE_MARK = '\u0000'
+
+export function meetingStateParts(
+  state: MeetingState,
+  participants: number | null,
+  t: TFn,
+  title?: string | null,
+): MeetingStateParts {
+  const cleanTitle = title?.trim() || ''
+  if (cleanTitle && state === 'joining') {
+    const [prefix = '', suffix = ''] = t('正在加入「{title}」…', { title: TITLE_MARK }).split(TITLE_MARK)
+    return { prefix, title: cleanTitle, suffix }
+  }
+  if (cleanTitle && state === 'in_meeting') {
+    const raw =
+      participants !== null
+        ? t('已加入「{title}」 · {n} 人', { title: TITLE_MARK, n: participants })
+        : t('已加入「{title}」', { title: TITLE_MARK })
+    const [prefix = '', suffix = ''] = raw.split(TITLE_MARK)
+    return { prefix, title: cleanTitle, suffix }
+  }
+  return { prefix: meetingStateLabel(state, participants, t) }
+}
+
+export function meetingStateLabel(
+  state: MeetingState,
+  participants: number | null,
+  t: TFn,
+  title?: string | null,
+): string {
+  const cleanTitle = title?.trim() || ''
   switch (state) {
     case 'joining':
-      return t('正在加入會議…')
+      return cleanTitle ? t('正在加入「{title}」…', { title: cleanTitle }) : t('正在加入會議…')
     case 'in_meeting':
-      return participants !== null ? t('已加入 · {n} 人', { n: participants }) : t('已加入')
+      if (cleanTitle) {
+        return participants !== null
+          ? t('已加入「{title}」 · {n} 人', { title: cleanTitle, n: participants })
+          : t('已加入「{title}」', { title: cleanTitle })
+      }
+      return participants !== null ? t('已加入會議 · {n} 人', { n: participants }) : t('已加入會議')
     case 'leaving':
       return t('正在離開會議…')
     case 'ended':

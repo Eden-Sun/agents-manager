@@ -3,10 +3,11 @@ import { MOCK_MODE } from '../api'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { SlideToEnd } from '../components/SlideToEnd'
 import { useT } from '../lib/i18n'
+import { withProjectInitial } from '../lib/projectLabel'
 import { useStore } from '../store/store'
 import { inVoiceCallBarSlot, useVoiceCallBarSlot } from '../store/voiceCallBarSlot'
 import { formatCallClock } from '../components/voiceCallCopy'
-import { formatAloneCountdown, meetingStateLabel } from './copy'
+import { formatAloneCountdown, meetingStateParts } from './copy'
 import { LEAVE_ICON, LISTEN_OFF_ICON, LISTEN_ON_ICON, SPEAK_CALLED_ICON, SPEAK_OFF_ICON, SPEAK_ON_ICON } from './icons'
 import { MeetingActiveView } from './MeetingActiveView'
 import { MeetingEndedCard } from './MeetingEndedCard'
@@ -46,6 +47,7 @@ export function MeetingOverlay() {
   const pendingGate = useMeetingStore((s) => s.pendingGate)
   const busy = useMeetingStore((s) => s.busy)
   const bots = useStore((s) => s.bots)
+  const projects = useStore((s) => s.projects)
 
   const barSlot = useVoiceCallBarSlot()
   const sheetRef = useRef<HTMLDivElement>(null)
@@ -95,8 +97,9 @@ export function MeetingOverlay() {
   }, [])
 
   const targetBotId = (inJoinForm ? setupBotId : null) ?? meeting?.bot_id ?? setupBotId
-  const resolvedBotName =
-    bots.find((b) => b.id === targetBotId)?.name ?? setupBotName ?? targetBotId ?? ''
+  const targetBot = bots.find((b) => b.id === targetBotId)
+  const targetProjectLabel = targetBot ? projects.find((p) => p.id === targetBot.project_id)?.label : undefined
+  const resolvedBotName = withProjectInitial(targetBot?.name ?? setupBotName ?? targetBotId ?? '', targetProjectLabel)
 
   const aloneClock = live && meeting ? formatAloneCountdown(meeting.alone_until, now) : null
   const alone = Boolean(aloneClock)
@@ -106,6 +109,10 @@ export function MeetingOverlay() {
   const joinedAtMs = live && meeting?.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const assistantName = meetingAssistantName(meeting)
+  const barStateParts =
+    !waitingForVoice && !(alone && aloneClock) && !(meeting?.state === 'in_meeting' && meeting.reconnecting === true) && meeting
+      ? meetingStateParts(meeting.state, meeting.participants, t, meeting.title)
+      : null
 
   if (!live && !sheetOpen) return null
 
@@ -142,7 +149,15 @@ export function MeetingOverlay() {
                     : t('等你加入 · {clock}', { clock: aloneClock })
                   : meeting.state === 'in_meeting' && meeting.reconnecting === true
                     ? t('重新接上聲音…')
-                    : meetingStateLabel(meeting.state, meeting.participants, t)}
+                    : barStateParts?.title
+                      ? (
+                        <>
+                          <span className="mtg-state-part">{barStateParts.prefix}</span>
+                          <span className="mtg-state-title">{barStateParts.title}</span>
+                          {barStateParts.suffix ? <span className="mtg-state-part">{barStateParts.suffix}</span> : null}
+                        </>
+                      )
+                      : barStateParts?.prefix ?? ''}
             </span>
             {!alone && elapsed ? <span className="vc-bar-clock">{elapsed}</span> : null}
           </button>
@@ -167,9 +182,9 @@ export function MeetingOverlay() {
               aria-pressed={meeting.speak !== 'off'}
               aria-label={
                 meeting.speak === 'called'
-                  ? t('發言：叫「{name}」才說', { name: assistantName })
+                  ? t('發言：叫到「{name}」才發言', { name: assistantName })
                   : meeting.speak === 'free'
-                    ? t('發言：自由發言')
+                    ? t('發言：可主動發言')
                     : t('發言：不發言')
               }
               disabled={barGatesLocked || (pendingGate?.speak !== undefined && pendingGate.speak !== meeting.speak)}

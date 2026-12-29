@@ -254,7 +254,7 @@
   justify-content: space-between;
   gap: 6px 8px;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   padding: 6px 8px;
   border-radius: 10px;
   background: var(--bg-sunken);
@@ -266,9 +266,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 180px;
+  flex: 1 1 auto;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .mtg-status-dot {
@@ -284,10 +284,16 @@
 .mtg-status-main {
   font-weight: 650;
   color: var(--text);
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   white-space: nowrap;
 }
 
 .mtg-status-time {
+  flex: none;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
@@ -306,9 +312,7 @@
 .mtg-gate-btn {
   flex: 1 1 0;
   min-width: 0;
-  height: 70px;
   min-height: 70px;
-  max-height: 70px;
   box-sizing: border-box;
   padding: 6px 4px;
   gap: 2px;
@@ -376,13 +380,15 @@
 }
 
 .mtg-gate-state {
-  display: block;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   max-width: 100%;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   opacity: 0.92;
   line-height: 1.15;
-  white-space: nowrap;
+  white-space: normal;
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: center;
@@ -390,7 +396,7 @@
 
 .mtg-leave-btn {
   gap: 8px;
-  height: 70px;
+  min-height: 70px;
 }
 
 .mtg-leave-btn .mtg-ctrl-label {
@@ -420,6 +426,33 @@
 
 .mtg-bar .vc-bar-main {
   min-height: 44px;
+}
+
+.mtg-bar .vc-bar-name {
+  flex: 0 1 auto;
+  max-width: min(40%, 160px);
+  min-width: 0;
+}
+
+.mtg-bar .vc-bar-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.mtg-state-part {
+  flex: none;
+  white-space: nowrap;
+}
+
+.mtg-state-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mtg-bar-icon-btn.leave {
@@ -484,6 +517,17 @@
   gap: 10px;
 }
 
+@container (width <= 640px) {
+  .mtg-bar .vc-bar-name {
+    flex: 1 1 calc(100% - 80px);
+    max-width: none;
+  }
+
+  .mtg-bar .vc-bar-state {
+    flex: 1 1 100%;
+  }
+}
+
 @media (width <= 640px) {
   body:has(.mtg-sheet) .notices {
     top: calc(env(safe-area-inset-top) + 12px);
@@ -501,6 +545,21 @@
 
   .mtg-controls {
     gap: 6px;
+  }
+}
+
+@media (width <= 360px) {
+  .mtg-bar {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .mtg-bar-icons {
+    gap: 4px;
+  }
+
+  .mtg-bar .vc-bar-state {
+    font-size: 11.5px;
   }
 }
 
