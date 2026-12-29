@@ -97,10 +97,16 @@ func (c *Call) detachedLocked(now time.Time) {
 		c.lostAt = now
 		return
 	}
-	if !c.awayAt.IsZero() {
-		now, c.awayAt = c.awayAt, time.Time{}
+	c.startHoldLocked(c.awayStartLocked(now))
+}
+
+func (c *Call) awayStartLocked(now time.Time) time.Time {
+	if c.awayAt.IsZero() {
+		return now
 	}
-	c.startHoldLocked(now)
+	start := c.awayAt
+	c.awayAt = time.Time{}
+	return start
 }
 
 func (c *Call) reopenLocked() {
@@ -123,8 +129,7 @@ func (c *Call) Hold(l *Link) {
 	}
 	c.link = nil
 	c.mic.clear()
-	c.awayAt = time.Time{}
-	c.startHoldLocked(time.Now())
+	c.startHoldLocked(c.awayStartLocked(time.Now()))
 	select {
 	case l.Events <- c.holdEventLocked():
 	default:
@@ -141,13 +146,6 @@ func (c *Call) Alive(l *Link) {
 
 func (c *Call) confirmReturnLocked(now time.Time) bool {
 	if !c.held {
-		if c.awayAt.IsZero() {
-			return true
-		}
-		if end, reason := c.holdEndFrom(c.awayAt); !now.Before(end) {
-			c.End(reason, "")
-			return false
-		}
 		c.awayAt = time.Time{}
 		return true
 	}

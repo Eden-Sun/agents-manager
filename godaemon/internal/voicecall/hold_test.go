@@ -285,7 +285,7 @@ func TestHangUpCallEndsAHeldCallOnlyForItsOwnID(t *testing.T) {
 	}
 }
 
-func TestAHeartbeatAfterTheDeadlineEndsTheCallInsteadOfReturningIt(t *testing.T) {
+func TestAHeartbeatAfterAnAdmittedReturnPastTheDeadlineKeepsTheCall(t *testing.T) {
 	s, _, _ := holdService(t, 150*time.Millisecond)
 	s.Timing.Poll = time.Hour
 	c, l, _ := s.Start(context.Background(), "b1")
@@ -297,22 +297,82 @@ func TestAHeartbeatAfterTheDeadlineEndsTheCallInsteadOfReturningIt(t *testing.T)
 	}
 	time.Sleep(300 * time.Millisecond)
 	c.Alive(l2)
-	if end := waitEnd(t, l2); end.Reason != EndHoldExpired {
-		t.Fatalf("%+v", end)
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-c.done:
+		t.Fatal("an admitted return was ended by a late heartbeat")
+	default:
+	}
+	if c.isHeld() {
+		t.Fatal("still held after the return was confirmed")
 	}
 }
 
-func TestAMicFrameAfterTheDeadlineEndsTheCallToo(t *testing.T) {
-	s, _, _ := holdService(t, 150*time.Millisecond)
-	s.Timing.Poll = time.Hour
+func TestAMutedLegacyReturnIsNotEndedAndAProvenDropStartsAFreshWindow(t *testing.T) {
+	s, _, _ := holdService(t, 400*time.Millisecond)
 	c, l, _ := s.Start(context.Background(), "b1")
 	waitState(t, l, listening)
 	c.Detach(l)
-	_, l2, _ := s.Resume("b1", "call-1", false)
-	time.Sleep(300 * time.Millisecond)
+	first := heldAtOf(c)
+	_, l2, no := s.Resume("b1", "call-1", false)
+	if no != nil {
+		t.Fatalf("%+v", no)
+	}
+	c.Mute(context.Background(), l2, true)
+	time.Sleep(600 * time.Millisecond)
+	c.Mute(context.Background(), l2, false)
 	c.Mic(l2, make([]byte, FrameBytes), time.Now())
-	if end := waitEnd(t, l2); end.Reason != EndHoldExpired {
-		t.Fatalf("%+v", end)
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-c.done:
+		t.Fatal("an admitted legacy return was ended by its first microphone frame")
+	default:
+	}
+	if c.isHeld() {
+		t.Fatal("still held after the first microphone frame")
+	}
+	time.Sleep(20 * time.Millisecond)
+	before := time.Now()
+	c.Detach(l2)
+	if got := heldAtOf(c); !c.isHeld() || got.Before(before) || got.Equal(first) {
+		t.Fatalf("held_at %v after a proven return dropped again, first was %v", got, first)
+	}
+}
+
+func TestAnExplicitHoldAfterAnUnprovenReturnKeepsTheAwayStart(t *testing.T) {
+	s, _, _ := holdService(t, 5*time.Second)
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Detach(l)
+	first := heldAtOf(c)
+	time.Sleep(20 * time.Millisecond)
+	_, l2, no := s.Resume("b1", "call-1", false)
+	if no != nil {
+		t.Fatalf("%+v", no)
+	}
+	c.Hold(l2)
+	if got := heldAtOf(c); !got.Equal(first) {
+		t.Fatalf("held_at moved from %v to %v", first, got)
+	}
+}
+
+func TestAnExplicitHoldAfterAConfirmedReturnStartsANewWindow(t *testing.T) {
+	s, _, _ := holdService(t, 5*time.Second)
+	c, l, _ := s.Start(context.Background(), "b1")
+	waitState(t, l, listening)
+	c.Detach(l)
+	first := heldAtOf(c)
+	time.Sleep(20 * time.Millisecond)
+	_, l2, no := s.Resume("b1", "call-1", false)
+	if no != nil {
+		t.Fatalf("%+v", no)
+	}
+	c.Alive(l2)
+	time.Sleep(20 * time.Millisecond)
+	before := time.Now()
+	c.Hold(l2)
+	if got := heldAtOf(c); got.Before(before) || got.Equal(first) {
+		t.Fatalf("held_at %v after a confirmed return, first was %v", got, first)
 	}
 }
 
