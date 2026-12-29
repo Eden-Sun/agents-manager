@@ -292,7 +292,7 @@ func TestTheUserReachesTheGoHandlersAndAnUnconfiguredRuntimeIsUnhandled(t *testi
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("bad JSON = %d %s", w.Code, w.Body)
 	}
-	reset()
+	Reset()
 	w = send(http.MethodGet, "/api/state", "", userHeaders())
 	if w.Code != http.StatusBadGateway || w.Body.String() != `{"error":"not_handled_in_go","method":"GET","path":"/api/state"}` || len(up.Seen()) != 1 {
 		t.Fatalf("an unconfigured runtime leaves the request unhandled: %d %s %v", w.Code, w.Body, up.Seen())

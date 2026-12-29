@@ -742,7 +742,7 @@ func TestMemberRoutesLetTheManagerInAndKeepTheOthersOut(t *testing.T) {
 	}
 	unhandled := depstest.Live(t, deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(coreUIToken)})
 	runtime.Store(e.rt)
-	t.Cleanup(reset)
+	t.Cleanup(Reset)
 	hire, adopt := `{"name":"w1","kind":"claude"}`, `{"role":"executor"}`
 	for _, c := range []struct {
 		name, path, body string

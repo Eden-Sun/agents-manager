@@ -327,7 +327,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 		BotPromptPorts: BotPromptPorts{Starter: f, Claims: f, Intercept: f, Requests: &expectreq.Store{DB: store, Locks: relay.NewLocks()}, APICap: f, APIStart: f, APIPrompt: f}}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(reset)
+	t.Cleanup(Reset)
 	return &env{h: routes.Handler(http.NotFoundHandler()), up: up, f: f, store: store}
 }
 
@@ -509,7 +509,7 @@ func TestLifecycleErrorsKeepTheRustResponseShape(t *testing.T) {
 
 func TestAnUnconfiguredRuntimeAnswersNotWired(t *testing.T) {
 	e := newEnv(t)
-	reset()
+	Reset()
 	w := e.do(http.MethodPost, "/api/bots/b/stop", "", asUser)
 	if w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(e.up.Seen()) != 0 || len(e.f.calls) != 0 {
 		t.Fatalf("got %d %s unhandled %v calls %v", w.Code, w.Body, e.up.Seen(), e.f.calls)

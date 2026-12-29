@@ -43,7 +43,7 @@ func Configure(rt Runtime) error {
 	return nil
 }
 
-func reset() { runtime.Store(nil) }
+func Reset() { runtime.Store(nil) }
 
 func ready(h func(http.ResponseWriter, *http.Request, *Runtime)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

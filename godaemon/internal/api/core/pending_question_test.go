@@ -580,7 +580,7 @@ func TestPendingQuestionWithoutItsDependenciesIsNotWired(t *testing.T) {
 
 func TestPendingQuestionAnswersNotWiredUntilCoreIsConfigured(t *testing.T) {
 	g := newPQ(t)
-	reset()
+	Reset()
 	if w := g.do(http.MethodGet, "/api/bots/b/pending-question", "", asUser); w.Code != http.StatusServiceUnavailable || w.Body.String() != `{"error":"unavailable","reason":"live_not_wired"}` || len(g.up.Seen()) != 0 {
 		t.Fatalf("%d %s %v", w.Code, w.Body, g.up.Seen())
 	}
