@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -19,8 +19,8 @@ import (
 
 const (
 	modelSlotsAnnouncedFile = "models-announced.json"
-	modelSlotBudget         = 30 * time.Minute
-	modelSlotPoll           = 500 * time.Millisecond
+	modelSlotBudget         = 60 * time.Minute
+	modelSlotConcurrency    = 2
 	modelSlotDefaultLabel   = "預設"
 )
 
@@ -28,16 +28,19 @@ var ModelSlotHours = []int{0, 6, 12, 18}
 
 var modelSlotSilentKinds = map[string]bool{"codex": true, "claude": true}
 
-var errKeptLastList = errors.New("no fresh model list; kept the last list")
-
 func NextModelSlot(now time.Time, loc *time.Location) time.Time {
-	y, m, d := now.In(loc).Date()
-	for _, h := range ModelSlotHours {
-		if t := time.Date(y, m, d, h, 0, 0, 0, loc); t.After(now) {
-			return t
+	local := now.In(loc)
+	var best time.Time
+	for offset := -1; offset <= 2; offset++ {
+		y, m, d := local.AddDate(0, 0, offset).Date()
+		for _, h := range ModelSlotHours {
+			t := time.Date(y, m, d, h, 0, 0, 0, loc)
+			if t.After(now) && (best.IsZero() || t.Before(best)) {
+				best = t
+			}
 		}
 	}
-	return time.Date(y, m, d+1, 0, 0, 0, 0, loc)
+	return best
 }
 
 type NamedIdentity struct {
@@ -71,7 +74,6 @@ type ModelSlots struct {
 	Kinds  []string
 	Now    func() time.Time
 	Budget time.Duration
-	Poll   time.Duration
 }
 
 func NewModelSlots(d ModelSlotDeps) *ModelSlots {
@@ -80,7 +82,6 @@ func NewModelSlots(d ModelSlotDeps) *ModelSlots {
 		Kinds:         config.CLIKinds,
 		Now:           time.Now,
 		Budget:        modelSlotBudget,
-		Poll:          modelSlotPoll,
 	}
 }
 
@@ -103,8 +104,9 @@ func (s *ModelSlots) location(ctx context.Context) *time.Location {
 
 func (s *ModelSlots) Run(ctx context.Context) {
 	for {
-		next := NextModelSlot(s.Now(), s.location(ctx))
-		timer := time.NewTimer(next.Sub(s.Now()))
+		now := s.Now()
+		next := NextModelSlot(now, s.location(ctx))
+		timer := time.NewTimer(next.Sub(now))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -115,59 +117,34 @@ func (s *ModelSlots) Run(ctx context.Context) {
 	}
 }
 
-type slotAcc struct {
-	mu       sync.Mutex
-	fresh    map[string]map[string]map[string]struct{}
-	baseline map[string]IDSet
+type slotTarget struct {
+	key      string
+	host     string
+	kind     string
+	identity *string
+	site     string
+	prev     IDSet
+	hasPrev  bool
 }
 
-func newSlotAcc() *slotAcc {
-	return &slotAcc{fresh: map[string]map[string]map[string]struct{}{}, baseline: map[string]IDSet{}}
-}
-
-func (a *slotAcc) addBaseline(kind string, ids IDSet) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.baseline[kind] == nil {
-		a.baseline[kind] = IDSet{}
-	}
-	for id := range ids {
-		a.baseline[kind][id] = struct{}{}
-	}
-}
-
-func (a *slotAcc) addFresh(kind, site string, ids IDSet) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	byID := a.fresh[kind]
-	if byID == nil {
-		byID = map[string]map[string]struct{}{}
-		a.fresh[kind] = byID
-	}
-	for id := range ids {
-		if byID[id] == nil {
-			byID[id] = map[string]struct{}{}
-		}
-		byID[id][site] = struct{}{}
-	}
-}
-
-func slotSite(host string, identity *string) string {
-	if identity == nil {
-		return host + " " + modelSlotDefaultLabel
-	}
-	return host + " " + *identity
+type slotOutcome struct {
+	target slotTarget
+	ok     bool
+	fresh  IDSet
 }
 
 func (s *ModelSlots) RunSlot(ctx context.Context, slot time.Time) {
-	acc := newSlotAcc()
-	keys := s.schedule(ctx, acc)
-	s.await(ctx, keys)
-	s.announce(ctx, slot, acc)
+	targets := s.targets(ctx)
+	known, memErr := loadAnnounced(ctx, s.Files, s.DataDir)
+	outcomes := s.fetch(ctx, targets)
+	if ctx.Err() != nil {
+		return
+	}
+	s.announce(ctx, slot, targets, outcomes, known, memErr)
 }
 
-func (s *ModelSlots) schedule(ctx context.Context, acc *slotAcc) []string {
-	var keys []string
+func (s *ModelSlots) targets(ctx context.Context) []slotTarget {
+	var out []slotTarget
 	for _, host := range s.Hosts.Names(ctx) {
 		idents, err := s.Idents.Identities(ctx, host)
 		if err != nil {
@@ -177,103 +154,159 @@ func (s *ModelSlots) schedule(ctx context.Context, acc *slotAcc) []string {
 			if s.Prefs.KindDisabled(ctx, host, kind) {
 				continue
 			}
-			targets := []*string{nil}
+			var identities []*string
+			if !s.Prefs.IdentityDisabled(ctx, host, kind, defaultAccount) {
+				identities = append(identities, nil)
+			}
 			for _, id := range idents {
 				if id.Kind != kind || tools.IsBuiltinDefaultIdentity(kind, id.Name) || s.Prefs.IdentityDisabled(ctx, host, kind, id.Name) {
 					continue
 				}
 				name := id.Name
-				targets = append(targets, &name)
+				identities = append(identities, &name)
 			}
-			for _, identity := range targets {
-				if key, ok := s.schedule1(acc, host, kind, identity); ok {
-					keys = append(keys, key)
-				}
+			for _, identity := range identities {
+				out = append(out, s.target(ctx, host, kind, identity))
 			}
 		}
 	}
-	return keys
+	return out
 }
 
-func (s *ModelSlots) schedule1(acc *slotAcc, host, kind string, identity *string) (string, bool) {
-	key := CacheKey(host, kind, identity)
-	site := slotSite(host, identity)
-	status := s.Ledger.Schedule(key, func(fctx context.Context) error {
-		if prev, ok := s.Models.lastKnownIDs(fctx, host, kind, identity); ok {
-			acc.addBaseline(kind, prev)
+func (s *ModelSlots) target(ctx context.Context, host, kind string, identity *string) slotTarget {
+	t := slotTarget{
+		key:      CacheKey(host, kind, identity),
+		host:     host,
+		kind:     kind,
+		identity: identity,
+		site:     slotSite(host, identity),
+	}
+	t.prev, t.hasPrev = s.Models.lastKnownIDs(ctx, host, kind, identity)
+	return t
+}
+
+func slotSite(host string, identity *string) string {
+	if identity == nil {
+		return host + " " + modelSlotDefaultLabel
+	}
+	return host + " " + *identity
+}
+
+func (s *ModelSlots) fetch(ctx context.Context, targets []slotTarget) []slotOutcome {
+	results := make(chan slotOutcome, len(targets))
+	deadline := time.NewTimer(s.Budget)
+	defer deadline.Stop()
+	var out []slotOutcome
+	inflight, next := 0, 0
+	for next < len(targets) || inflight > 0 {
+		for inflight < modelSlotConcurrency && next < len(targets) {
+			t := targets[next]
+			next++
+			if _, queued := s.Ledger.schedule(t.key, s.fetchFn(t, results)); queued {
+				inflight++
+			}
 		}
-		v, err := s.Models.List(fctx, host, kind, identity, true)
+		if inflight == 0 {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return out
+		case <-deadline.C:
+			slog.Warn("model slot: budget exhausted; announcing the lists that finished", "budget_m", int64(s.Budget.Minutes()))
+			return out
+		case o := <-results:
+			inflight--
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (s *ModelSlots) fetchFn(t slotTarget, results chan<- slotOutcome) func(context.Context) error {
+	return func(fctx context.Context) (err error) {
+		o := slotOutcome{target: t}
+		defer func() { results <- o }()
+		v, err := s.Models.List(fctx, t.host, t.kind, t.identity, true)
 		if err != nil {
 			return err
 		}
 		if stale, _ := v["stale"].(bool); stale || v["source"] == "static" {
-			return errKeptLastList
+			return nil
 		}
-		acc.addFresh(kind, site, modelIDs(v))
+		o.ok = true
+		o.fresh = modelIDs(v)
 		return nil
-	})
-	return key, status.State == RefreshQueued
-}
-
-func (s *ModelSlots) await(ctx context.Context, keys []string) {
-	deadline := s.Now().Add(s.Budget)
-	ticker := time.NewTicker(s.Poll)
-	defer ticker.Stop()
-	for {
-		pending := false
-		for _, k := range keys {
-			if st := s.Ledger.Status(k).State; st == RefreshQueued || st == RefreshRunning {
-				pending = true
-				break
-			}
-		}
-		if !pending {
-			return
-		}
-		if s.Now().After(deadline) {
-			slog.Warn("model slot: budget exhausted; announcing the lists that finished", "budget_s", int64(s.Budget.Seconds()))
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
 	}
 }
 
-func (s *ModelSlots) announce(ctx context.Context, slot time.Time, acc *slotAcc) {
-	known := loadAnnounced(ctx, s.Files, s.DataDir)
+func (s *ModelSlots) announce(ctx context.Context, slot time.Time, targets []slotTarget, outcomes []slotOutcome, known map[string]IDSet, memErr error) {
+	if memErr != nil {
+		slog.Warn("model slot: announced memory unreadable; no notices or saves this slot", "error", memErr.Error())
+		return
+	}
+	byKind := map[string][]slotOutcome{}
+	for _, o := range outcomes {
+		if o.ok && !modelSlotSilentKinds[o.target.kind] {
+			byKind[o.target.kind] = append(byKind[o.target.kind], o)
+		}
+	}
+	kinds := map[string]bool{}
+	for _, t := range targets {
+		if !modelSlotSilentKinds[t.kind] {
+			kinds[t.kind] = true
+		}
+	}
 	changed := false
 	var lines []string
-	for _, kind := range slotKinds(acc) {
-		if modelSlotSilentKinds[kind] {
+	for _, kind := range sortedKeys(kinds) {
+		seen := byKind[kind]
+		if _, ok := known[kind]; !ok {
+			seed := IDSet{}
+			hasSource := false
+			for _, t := range targets {
+				if t.kind == kind && t.hasPrev {
+					hasSource = true
+					for id := range t.prev {
+						seed[id] = struct{}{}
+					}
+				}
+			}
+			for _, o := range seen {
+				hasSource = true
+				for id := range o.fresh {
+					seed[id] = struct{}{}
+				}
+			}
+			if hasSource {
+				known[kind] = seed
+				changed = true
+			}
 			continue
 		}
-		fresh := acc.fresh[kind]
-		if _, ok := known[kind]; !ok {
-			if len(fresh) == 0 {
-				continue
+		sites := map[string]map[string]struct{}{}
+		decided := IDSet{}
+		for _, o := range seen {
+			for id := range o.fresh {
+				if _, ok := known[kind][id]; ok {
+					continue
+				}
+				if sites[id] == nil {
+					sites[id] = map[string]struct{}{}
+				}
+				sites[id][o.target.site] = struct{}{}
+				if o.target.hasPrev {
+					decided[id] = struct{}{}
+				}
 			}
-			seed := IDSet{}
-			for id := range fresh {
-				seed[id] = struct{}{}
-			}
-			for id := range acc.baseline[kind] {
-				seed[id] = struct{}{}
-			}
-			known[kind] = seed
-			changed = true
-			continue
 		}
 		var items []string
-		for id := range fresh {
-			if _, ok := known[kind][id]; ok {
-				continue
-			}
+		for id := range sites {
 			known[kind][id] = struct{}{}
 			changed = true
-			items = append(items, id+"（"+strings.Join(sortedSites(fresh[id]), "、")+"）")
+			if _, ok := decided[id]; ok {
+				items = append(items, id+"（"+strings.Join(sortedKeys(sites[id]), "、")+"）")
+			}
 		}
 		if len(items) > 0 {
 			sort.Strings(items)
@@ -289,26 +322,10 @@ func (s *ModelSlots) announce(ctx context.Context, slot time.Time, acc *slotAcc)
 	s.Push.SendPlain(ctx, modelSlotNotice(slot, lines))
 }
 
-func slotKinds(acc *slotAcc) []string {
-	seen := map[string]struct{}{}
-	for k := range acc.fresh {
-		seen[k] = struct{}{}
-	}
-	for k := range acc.baseline {
-		seen[k] = struct{}{}
-	}
-	out := make([]string, 0, len(seen))
-	for k := range seen {
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
 		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func sortedSites(sites map[string]struct{}) []string {
-	out := make([]string, 0, len(sites))
-	for s := range sites {
-		out = append(out, s)
 	}
 	sort.Strings(out)
 	return out
@@ -323,20 +340,23 @@ func modelSlotNotice(slot time.Time, lines []string) map[string]any {
 	}
 }
 
-func loadAnnounced(ctx context.Context, files ports.LocalFS, dir string) map[string]IDSet {
+func loadAnnounced(ctx context.Context, files ports.LocalFS, dir string) (map[string]IDSet, error) {
 	out := map[string]IDSet{}
 	data, err := files.ReadFile(ctx, filepath.Join(dir, modelSlotsAnnouncedFile), maxLastKnownBytes)
+	if errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
 	if err != nil {
-		return out
+		return nil, err
 	}
 	var raw map[string][]string
 	if err := serdejson.UnmarshalString(string(data), &raw); err != nil {
-		return out
+		return nil, fmt.Errorf("parse %s: %w", modelSlotsAnnouncedFile, err)
 	}
 	for kind, ids := range raw {
 		out[kind] = idSetOf(ids...)
 	}
-	return out
+	return out, nil
 }
 
 func saveAnnounced(ctx context.Context, files ports.LocalFS, dir string, known map[string]IDSet) {
@@ -346,9 +366,12 @@ func saveAnnounced(ctx context.Context, files ports.LocalFS, dir string, known m
 	}
 	text, err := encodeJSON(raw)
 	if err != nil {
+		slog.Warn("model slot: encode announced memory failed", "error", err.Error())
 		return
 	}
-	_ = files.WriteFileAtomic(ctx, filepath.Join(dir, modelSlotsAnnouncedFile), []byte(text), 0o600)
+	if err := files.WriteFileAtomic(ctx, filepath.Join(dir, modelSlotsAnnouncedFile), []byte(text), 0o600); err != nil {
+		slog.Warn("model slot: save announced memory failed", "error", err.Error())
+	}
 }
 
 func (m *Models) lastKnownIDs(ctx context.Context, host, kind string, identity *string) (IDSet, bool) {

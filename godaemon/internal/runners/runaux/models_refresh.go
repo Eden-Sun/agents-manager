@@ -190,6 +190,11 @@ func (l *Ledger) statusOf(s *refreshSlot, now ports.MonoTime) RefreshStatus {
 }
 
 func (l *Ledger) Schedule(key string, fetch func(context.Context) error) RefreshStatus {
+	st, _ := l.schedule(key, fetch)
+	return st
+}
+
+func (l *Ledger) schedule(key string, fetch func(context.Context) error) (RefreshStatus, bool) {
 	now := l.clock.MonoNow()
 	l.mu.Lock()
 	s, ok := l.slots[key]
@@ -200,7 +205,7 @@ func (l *Ledger) Schedule(key string, fetch func(context.Context) error) Refresh
 	if _, _, held := l.gate(s, now); held {
 		st := l.statusOf(s, now)
 		l.mu.Unlock()
-		return st
+		return st, false
 	}
 	s.phase = phaseQueued
 	s.since = now
@@ -210,7 +215,7 @@ func (l *Ledger) Schedule(key string, fetch func(context.Context) error) Refresh
 	l.bg.Go(l.base, "models-refresh", func(ctx context.Context) {
 		l.run(ctx, key, fetch)
 	})
-	return RefreshStatus{State: RefreshQueued, RetryAfter: refreshPollHint, HasRetry: true}
+	return RefreshStatus{State: RefreshQueued, RetryAfter: refreshPollHint, HasRetry: true}, true
 }
 
 func (l *Ledger) Status(key string) RefreshStatus {
