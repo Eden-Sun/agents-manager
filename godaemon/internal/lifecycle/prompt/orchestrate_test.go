@@ -109,6 +109,9 @@ func (f *orchFakes) Resolve(_ context.Context, _ ports.BotID, ids []string) ([]A
 	return out, nil
 }
 func (f *orchFakes) Bind(context.Context, string, []Attachment) error { return f.bindErr }
+func (f *orchFakes) BindTx(context.Context, db.CoreConn, string, []Attachment) error {
+	return f.bindErr
+}
 func (f *orchFakes) DeliverText(text string, files []Attachment) string {
 	for _, a := range files {
 		text += " " + a.Path

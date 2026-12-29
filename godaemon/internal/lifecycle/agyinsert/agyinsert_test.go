@@ -18,7 +18,7 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b
 INSERT INTO conversations (id, bot_id, created_at) VALUES ('c','b','t');
 INSERT INTO runs (id, bot_id, host, state, started_at) VALUES ('r','b','local','running','t');
 INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t1','c','r','web','in_flight','ok','t');
-CREATE TABLE IF NOT EXISTS codex_steers (bot_id TEXT NOT NULL, client_request_id TEXT NOT NULL, turn_id TEXT NOT NULL, text_hash TEXT NOT NULL, delivery TEXT NOT NULL, message_id TEXT, created_at TEXT NOT NULL, attachments_bound INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (bot_id, client_request_id));
+CREATE TABLE IF NOT EXISTS codex_steers (bot_id TEXT NOT NULL, client_request_id TEXT NOT NULL, turn_id TEXT NOT NULL, text_hash TEXT NOT NULL, delivery TEXT NOT NULL, message_id TEXT, created_at TEXT NOT NULL, attachments_bound INTEGER NOT NULL DEFAULT 1, pending_attachments_json TEXT, PRIMARY KEY (bot_id, client_request_id));
 `+steers)
 	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS codex_steers (bot_id TEXT NOT NULL, client_request_id
 
 func steerRow(id, content, delivery string) string {
 	return "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('m" + id + "','c','t1','user','" + content + "','web','t');\n" +
-		"INSERT INTO codex_steers VALUES ('b','" + id + "','t1','h','" + delivery + "','m" + id + "','t',1);\n"
+		"INSERT INTO codex_steers VALUES ('b','" + id + "','t1','h','" + delivery + "','m" + id + "','t',1,NULL);\n"
 }
 
 func delivery(t *testing.T, raw *sql.DB, id string) string {

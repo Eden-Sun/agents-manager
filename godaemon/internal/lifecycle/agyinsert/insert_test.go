@@ -122,7 +122,7 @@ INSERT INTO runs (id, bot_id, host, state, agent_status, pane_id, native_session
 INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t1','c','r','web','in_flight','ok','t');
 INSERT INTO turns (id, conversation_id, origin, status, delivery, client_request_id, prompt_text, created_at) VALUES ('q1','c','web','queued','pending','crid','cancel the timer','t2');
 INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('mq','c','q1','user','cancel the timer','web','t2');
-CREATE TABLE IF NOT EXISTS codex_steers (bot_id TEXT NOT NULL, client_request_id TEXT NOT NULL, turn_id TEXT NOT NULL, text_hash TEXT NOT NULL, delivery TEXT NOT NULL, message_id TEXT, created_at TEXT NOT NULL, attachments_bound INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (bot_id, client_request_id));
+CREATE TABLE IF NOT EXISTS codex_steers (bot_id TEXT NOT NULL, client_request_id TEXT NOT NULL, turn_id TEXT NOT NULL, text_hash TEXT NOT NULL, delivery TEXT NOT NULL, message_id TEXT, created_at TEXT NOT NULL, attachments_bound INTEGER NOT NULL DEFAULT 1, pending_attachments_json TEXT, PRIMARY KEY (bot_id, client_request_id));
 `
 
 type ifx struct {
@@ -366,7 +366,7 @@ func TestAnUnprovenInsertIsRecordedUnknownWithANoteAndNeverRetyped(t *testing.T)
 }
 
 func TestADaemonThatDiedBetweenTypingAndRecordingOnlyRecords(t *testing.T) {
-	f := newIfx(t, "INSERT INTO codex_steers VALUES ('b','crid','t1','h','pending',NULL,'t',0);")
+	f := newIfx(t, "INSERT INTO codex_steers VALUES ('b','crid','t1','h','pending',NULL,'t',0,NULL);")
 	ok, err := f.in.Recover(context.Background(), "b", f.queue)
 	if err != nil || !ok {
 		t.Fatalf("recover = %v, %v", ok, err)

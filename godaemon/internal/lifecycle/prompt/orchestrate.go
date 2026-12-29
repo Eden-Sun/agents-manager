@@ -51,6 +51,7 @@ type Attachment struct {
 type Attachments interface {
 	Resolve(ctx context.Context, bot ports.BotID, ids []string) ([]Attachment, error)
 	Bind(ctx context.Context, msgID string, files []Attachment) error
+	BindTx(ctx context.Context, q db.CoreConn, msgID string, files []Attachment) error
 	DeliverText(text string, files []Attachment) string
 }
 

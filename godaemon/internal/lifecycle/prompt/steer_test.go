@@ -50,6 +50,10 @@ type steerAttach struct {
 }
 
 func (a *steerAttach) Bind(ctx context.Context, msgID string, files []Attachment) error {
+	return a.store.Write(ctx, func(q db.CoreConn) error { return a.BindTx(ctx, q, msgID, files) })
+}
+
+func (a *steerAttach) BindTx(ctx context.Context, q db.CoreConn, msgID string, files []Attachment) error {
 	if a.fail {
 		return errors.New("attachment binding failed")
 	}
@@ -67,10 +71,8 @@ func (a *steerAttach) Bind(ctx context.Context, msgID string, files []Attachment
 	if err != nil {
 		return err
 	}
-	return a.store.Write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, "UPDATE messages SET attachments_json = ? WHERE id = ?", string(payload), msgID)
-		return err
-	})
+	_, err = q.ExecContext(ctx, "UPDATE messages SET attachments_json = ? WHERE id = ?", string(payload), msgID)
+	return err
 }
 
 type steerEnv struct {
@@ -275,6 +277,75 @@ func TestAgySteerBindFailureAfterRestartRepairsWithoutSecondBareMessage(t *testi
 		t.Fatal(err)
 	}
 	eq(t, len(supplementFrames(e, msgID)), 2, "completed repair emits no further frame")
+}
+
+const boundRefusedSeed = "CREATE TABLE steer_test_switch (refuse INTEGER); INSERT INTO steer_test_switch VALUES (0);" +
+	"CREATE TRIGGER steer_bound_refused BEFORE UPDATE OF attachments_bound ON codex_steers WHEN NEW.attachments_bound = 1 AND EXISTS(SELECT 1 FROM steer_test_switch WHERE refuse = 1) BEGIN SELECT RAISE(ABORT,'bound flag refused'); END;"
+
+func agyFailedBindAfterRestart(t *testing.T, crid string, seed ...string) (*steerEnv, string, string) {
+	t.Helper()
+	e := newSteerEnv(t, "claude", append([]string{claudeSteerStatus}, seed...)...)
+	e.client.setScreen("❯ \n")
+	peer := "peer-bot"
+	e.at.fail = true
+	if _, err := e.sendNow("看這張圖", crid, []string{"img"}, &peer); err == nil {
+		t.Fatal("bind failure must be uncommitted")
+	}
+	msgID := scalarString(t, e.store, "SELECT id FROM messages WHERE role='user' AND sent_via='supplement'")
+	e.at.fail = false
+	e.s.forgetMemo(steerKey{"b", crid})
+	return e, msgID, peer
+}
+
+func agyRetry(e *steerEnv, crid, peer string, files []Attachment) (*ports.PromptOut, error) {
+	return e.s.Replay(bg(), db.Bot{ID: "b", Name: "b", Kind: "agy"}, "看這張圖", crid, files, TrustedRelay(&peer))
+}
+
+func TestAgySteerRetryAfterRestartWithoutAttachmentsBindsTheStoredOriginals(t *testing.T) {
+	t.Parallel()
+	e, msgID, peer := agyFailedBindAfterRestart(t, "agy-lost")
+	out, err := agyRetry(e, "agy-lost", peer, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, out.MessageID, msgID)
+	eq(t, len(supplementFrames(e, msgID)), 2, "repair publishes the stored attachment")
+	stored := scalarString(t, e.store, "SELECT attachments_json FROM messages WHERE id=?", msgID)
+	eq(t, strings.Contains(stored, `"id":"img"`), true, "the stored original is bound although the retry carries none")
+	eq(t, scalarInt(t, e.store, "SELECT attachments_bound FROM codex_steers WHERE client_request_id='agy-lost'"), int64(1), "row is marked bound")
+	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM codex_steers WHERE client_request_id='agy-lost' AND pending_attachments_json IS NULL"), int64(1), "stored ids are cleared once bound")
+}
+
+func TestAgySteerRetryAfterRestartWithAnotherAttachmentBindsOnlyTheStoredOriginal(t *testing.T) {
+	t.Parallel()
+	e, msgID, peer := agyFailedBindAfterRestart(t, "agy-swap")
+	if _, err := agyRetry(e, "agy-swap", peer, []Attachment{{ID: "other", Name: "other.png"}}); err != nil {
+		t.Fatal(err)
+	}
+	stored := scalarString(t, e.store, "SELECT attachments_json FROM messages WHERE id=?", msgID)
+	eq(t, strings.Contains(stored, `"id":"img"`), true, "the original attachment is bound")
+	eq(t, strings.Contains(stored, `"other"`), false, "the retry's attachment never reaches the message")
+	eq(t, e.at.bound["other"], "", "the retry's attachment is not bound at all")
+}
+
+func TestAgySteerBoundFlagAndAttachmentBindCommitTogether(t *testing.T) {
+	t.Parallel()
+	e, msgID, peer := agyFailedBindAfterRestart(t, "agy-atomic", boundRefusedSeed)
+	exec(t, e.store, "UPDATE steer_test_switch SET refuse = 1")
+	if _, err := agyRetry(e, "agy-atomic", peer, nil); err == nil {
+		t.Fatal("a refused bound flag must leave the retry uncommitted")
+	}
+	eq(t, len(supplementFrames(e, msgID)), 1, "no repair frame for an uncommitted bind")
+	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM messages WHERE id='"+msgID+"' AND attachments_json IS NULL"), int64(1), "the attachment bind rolled back with the flag")
+	eq(t, scalarInt(t, e.store, "SELECT attachments_bound FROM codex_steers WHERE client_request_id='agy-atomic'"), int64(0), "row stays unbound")
+
+	exec(t, e.store, "UPDATE steer_test_switch SET refuse = 0")
+	if _, err := agyRetry(e, "agy-atomic", peer, nil); err != nil {
+		t.Fatal(err)
+	}
+	stored := scalarString(t, e.store, "SELECT attachments_json FROM messages WHERE id=?", msgID)
+	eq(t, strings.Contains(stored, `"id":"img"`), true, "the next retry binds the stored original")
+	eq(t, len(supplementFrames(e, msgID)), 2)
 }
 
 func TestSteerCompletedReplayDoesNotRebindOrRepublish(t *testing.T) {
