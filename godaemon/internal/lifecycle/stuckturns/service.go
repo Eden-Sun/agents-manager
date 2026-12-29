@@ -30,6 +30,7 @@ type Host interface {
 	TurnEchoTexts(ctx context.Context, turn ports.TurnID) ([]string, error)
 	AgyHolds(ctx context.Context, run db.Run, turn ports.TurnID) (bool, error)
 	BeforeIdleClose(ctx context.Context, run db.Run, turn db.Turn) (Recovery, error)
+	HealFailedPaste(ctx context.Context, run db.Run, turn db.Turn) error
 }
 
 type Housekeeping interface {

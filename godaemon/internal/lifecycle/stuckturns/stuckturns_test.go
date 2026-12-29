@@ -558,3 +558,35 @@ func TestAnAgyHoldOrADraftRecoveryLeavesTheTurnInFlight(t *testing.T) {
 	ids(t, e.sweep(nil, 6*minute), "t1")
 	eq(t, e.status("t1"), "completed_fallback", "finally closed")
 }
+
+func TestSweepOffersAnIdleBotsFailedUnknownTurnToTheHeal(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE turns SET status='failed', delivery_verified=0 WHERE id='t1'")
+	for i := 0; i < 50; i++ {
+		e.sweep(nil, 0)
+		e.h.mu.Lock()
+		n := len(e.h.healed)
+		e.h.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.h.mu.Lock()
+	defer e.h.mu.Unlock()
+	if len(e.h.healed) != 1 || e.h.healed[0] != "t1" {
+		t.Fatalf("healed=%v want [t1]", e.h.healed)
+	}
+}
+
+func TestSweepDoesNotOfferAWorkingBotsFailedTurnToTheHeal(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE turns SET status='failed', delivery_verified=0 WHERE id='t1'")
+	e.exec("UPDATE runs SET agent_status='working' WHERE id='r'")
+	e.sweep(nil, 0)
+	e.h.mu.Lock()
+	defer e.h.mu.Unlock()
+	if len(e.h.healed) != 0 {
+		t.Fatalf("healed=%v want none while working", e.h.healed)
+	}
+}
