@@ -90,7 +90,7 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
   text-align: left;
 }
 
@@ -106,17 +106,25 @@
 .call-line {
   margin: 0;
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 10px;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.6;
+}
+
+.call-line.user {
+  background: var(--accent-soft);
+}
+
+.call-line.old {
+  opacity: 0.72;
 }
 
 .call-who {
-  flex: none;
-  width: 4.4em;
-  white-space: nowrap;
   font-size: 12px;
-  line-height: 21px;
+  line-height: 1.2;
   font-weight: 650;
   color: var(--text-dim);
   text-transform: capitalize;
@@ -124,6 +132,14 @@
 
 .call-line.user .call-who {
   color: var(--accent-ink);
+}
+
+.call-para {
+  display: block;
+}
+
+.call-para + .call-para {
+  margin-top: 0.6em;
 }
 
 .call-text {
