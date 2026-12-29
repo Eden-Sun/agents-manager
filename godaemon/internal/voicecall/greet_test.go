@@ -3,6 +3,7 @@ package voicecall
 import (
 	"context"
 	"encoding/binary"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +13,8 @@ import (
 const (
 	cueAt    = 5
 	cueLevel = 1000
-	cueMixed = cueLevel * cueGain / cueFull
+	cueMixed = 750
+	cueLow   = 250
 )
 
 func sample(f []byte, i int) int { return int(int16(binary.LittleEndian.Uint16(f[2*i:]))) }
@@ -69,7 +71,7 @@ func written(d *fakeDevice) [][]byte {
 
 func cues(d *fakeDevice) (n int) {
 	for _, f := range written(d) {
-		if sample(f, cueAt) == cueMixed {
+		if v := sample(f, cueAt); v == cueMixed || v == cueLow {
 			n++
 		}
 	}
@@ -90,6 +92,15 @@ func delivered(d *fakeDevice) (seqs []int, levels []int) {
 		}
 	}
 	return seqs, levels
+}
+
+func waitCue(t *testing.T, d *fakeDevice) {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Second); cues(d) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no cue")
+		}
+	}
 }
 
 func dial(t *testing.T, s *Service) (*Call, *Link) {
@@ -255,7 +266,7 @@ func TestUserAudioArrivesWholeWhateverItSoundsLike(t *testing.T) {
 			}
 			frames := written(a.dev)
 			for _, f := range frames {
-				if sample(f, 0) == 1 && sample(f, cueAt) != cueMixed {
+				if sample(f, 0) == 1 && sample(f, cueAt) == 0 {
 					t.Fatal("the first frame was sent outside the cue")
 				}
 			}
@@ -364,10 +375,159 @@ func TestTheConnectLineCarriesTheFirstBotSound(t *testing.T) {
 	}
 }
 
-func TestMixingKeepsTheUserAndDoesNotWrap(t *testing.T) {
-	user, cue := userFrame(100, 32000), userFrame(0, 32000)
-	got := mixCue(user, cue)
-	if sample(got, 0) != 100 || sample(got, 1) != 32767 || sample(user, 1) != 32000 {
-		t.Fatal(sample(got, 0), sample(got, 1), sample(user, 1))
+func wave(level int, period int) []byte {
+	f := make([]byte, FrameBytes)
+	for i := range FrameBytes / 2 {
+		envelope := 0.3 + 0.7*math.Abs(math.Sin(float64(i)/97))
+		put(f, i, int(float64(level)*envelope*math.Sin(2*math.Pi*float64(i)/float64(period))))
+	}
+	return f
+}
+
+func TestMixingNeverClipsOrAltersTheUsersPartOfTheWave(t *testing.T) {
+	for _, level := range []int{0, 300, 13000, 31000, 32767} {
+		for _, gain := range []float64{cueGain, cueDuck} {
+			user, cue := wave(level, 160), wave(30000, 109)
+			got := mixCue(user, cue, gain)
+			room := min(gain, float64(fullPeak-framePeak(user))/float64(framePeak(cue)))
+			for i := range FrameBytes / 2 {
+				if added := sample(got, i) - sample(user, i); added != int(float64(sample(cue, i))*room) {
+					t.Fatalf("level %d gain %v sample %d: user %d cue %d out %d", level, gain, i, sample(user, i), sample(cue, i), sample(got, i))
+				}
+			}
+		}
+	}
+	opposed := mixCue(userFrame(300, -400), userFrame(-400, 300), cueDuck)
+	if sample(opposed, 0) != 200 || sample(opposed, 1) != -325 {
+		t.Fatal(sample(opposed, 0), sample(opposed, 1))
+	}
+}
+
+func TestTheCueDucksAtTheFirstPlausibleSpeech(t *testing.T) {
+	s, a, talk := greeter(newBots(), 30)
+	c, l := dial(t, s)
+	waitState(t, l, func(v View) bool { return v.State == StateListening })
+	waitCue(t, a.dev)
+	say(c, l, 700)
+	if got := decided(t, l); got != GreetSent {
+		t.Fatal(got)
+	}
+	time.Sleep(700 * time.Millisecond)
+	low := 0
+	for _, f := range written(a.dev) {
+		if sample(f, cueAt) == cueLow {
+			low++
+		}
+	}
+	if low == 0 || cues(a.dev) != 30 || len(talk.cued) != 0 {
+		t.Fatal(low, cues(a.dev), len(talk.cued))
+	}
+}
+
+func TestOnlyACueSomeoneWasReadingCounts(t *testing.T) {
+	s, a, talk := greeter(newBots(), 5)
+	c, l := dial(t, s)
+	waitState(t, l, func(v View) bool { return v.State == StateListening })
+	a.dev.mu.Lock()
+	a.dev.deafMic = true
+	a.dev.mu.Unlock()
+	if got := decided(t, l); got != GreetSkipped {
+		t.Fatal(got)
+	}
+	c.End(EndHangup, "")
+	<-c.done
+	if len(talk.cued) != 0 {
+		t.Fatal("reported")
+	}
+}
+
+func TestACueCutShortIsNobodysLine(t *testing.T) {
+	for name, stop := range map[string]func(c *Call, l *Link){
+		"mute":   func(c *Call, l *Link) { c.Mute(context.Background(), l, true) },
+		"hold":   func(c *Call, l *Link) { c.Hold(l) },
+		"redial": func(c *Call, _ *Link) { c.setRedialling(true, NoticeRedial) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, a, talk := greeter(newBots(), 100)
+			s.Timing.Hold = time.Minute
+			c, l := dial(t, s)
+			waitState(t, l, func(v View) bool { return v.State == StateListening })
+			waitCue(t, a.dev)
+			stop(c, l)
+			c.End(EndHangup, "")
+			<-c.done
+			if len(talk.cued) != 0 {
+				t.Fatal("reported")
+			}
+		})
+	}
+}
+
+type slowAudio struct {
+	*fakeAudio
+	open chan struct{}
+}
+
+func (a slowAudio) Open(ctx context.Context, o Owner, pid int) (Device, error) {
+	<-a.open
+	return a.fakeAudio.Open(ctx, o, pid)
+}
+
+func TestWhatHappensBeforeTheCueExistsStillCounts(t *testing.T) {
+	events := map[string]func(t *testing.T, s *Service, c *Call, l *Link) *Link{
+		"nothing": func(_ *testing.T, _ *Service, _ *Call, l *Link) *Link { return l },
+		"hold": func(t *testing.T, s *Service, c *Call, l *Link) *Link {
+			c.Hold(l)
+			_, again, no := s.Resume("b1", c.ID, false)
+			if no != nil {
+				t.Fatal(no)
+			}
+			c.Alive(again)
+			return again
+		},
+		"disconnect and reconnect": func(t *testing.T, s *Service, c *Call, l *Link) *Link {
+			c.Detach(l)
+			_, again, no := s.Resume("b1", c.ID, false)
+			if no != nil {
+				t.Fatal(no)
+			}
+			return again
+		},
+		"speech": func(_ *testing.T, _ *Service, c *Call, l *Link) *Link { say(c, l, 8000, 8000, 8000); return l },
+		"mute and unmute": func(_ *testing.T, _ *Service, c *Call, l *Link) *Link {
+			c.Mute(context.Background(), l, true)
+			c.Mute(context.Background(), l, false)
+			return l
+		},
+	}
+	for _, slow := range []string{"device", "cue"} {
+		for name, happen := range events {
+			t.Run(slow+" "+name, func(t *testing.T) {
+				s, a, talk := greeter(newBots(), 5)
+				s.Timing.Hold = time.Minute
+				gate, reached := make(chan struct{}), make(chan struct{})
+				if slow == "device" {
+					s.Audio = slowAudio{a, gate}
+					close(reached)
+				} else {
+					s.Greeting = func() [][]byte { close(reached); <-gate; return cueFrames(5)() }
+				}
+				c, l := dial(t, s)
+				<-reached
+				l = happen(t, s, c, l)
+				close(gate)
+				want := GreetSkipped
+				if name == "nothing" {
+					want = GreetSent
+				}
+				if got := decided(t, l); got != want {
+					t.Fatal(got)
+				}
+				time.Sleep(greetLead + 100*time.Millisecond)
+				if (cues(a.dev) != 0) != (name == "nothing") || (len(talk.cued) != 0) != (name == "nothing") {
+					t.Fatal(cues(a.dev), len(talk.cued))
+				}
+			})
+		}
 	}
 }

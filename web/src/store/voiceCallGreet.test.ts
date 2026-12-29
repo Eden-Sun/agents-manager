@@ -63,3 +63,12 @@ test('a greeting decided after the three seconds still gets the hint', async () 
     g.state(msg('listening', 'sent'))
   }), { tones: 0, hint: true })
 })
+
+test('no tone once the bot has been heard, whatever is decided later', async () => {
+  const got = await run((g) => {
+    g.established(msg('listening', 'pending'))
+    g.audio(frame(3000))
+    g.state(msg('listening', 'skipped'))
+  })
+  assert.equal(got.tones, 0)
+})

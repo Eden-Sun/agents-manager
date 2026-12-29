@@ -97,7 +97,8 @@ type Call struct {
 	endedAs     string
 	intro       [][]byte
 	introUntil  time.Time
-	greeting    greeting
+	gate        greetGate
+	timing      greetTiming
 	result      string
 	trace       trace
 }
@@ -253,9 +254,8 @@ func (c *Call) run(ctx context.Context) {
 func (c *Call) finish(end ending) {
 	c.cancel()
 	c.mu.Lock()
-	c.greeting.playing = nil
+	c.cancelGreetingLocked()
 	c.mu.Unlock()
-	c.reportCue()
 	c.logConnect()
 	c.s.release(c)
 	c.s.settleLater()
@@ -430,16 +430,16 @@ func (c *Call) gone(now time.Time) (ending, bool) {
 func (c *Call) connected(end ending, ok bool) {
 	result, later := end.reason, false
 	if ok {
-		result, later = "connected", c.greeting.frames != nil
+		result, later = "connected", c.gate.frames != nil
 		c.trace.mark(stepListening)
 	}
 	c.mu.Lock()
 	c.result = result
 	if ok {
-		c.greeting.listenedAt = time.Now()
+		c.timing.listenedAt = time.Now()
 	}
 	if later {
-		c.greeting.logTimer = time.AfterFunc(greetLogWait, c.logConnect)
+		c.timing.logTimer = time.AfterFunc(greetLogWait, c.logConnect)
 	}
 	c.mu.Unlock()
 	if !later {
@@ -472,15 +472,10 @@ func (c *Call) pumpMic(ctx context.Context, dev Device) {
 		if !ok {
 			frame = silence
 		}
-		frame, cued := c.addCue(frame)
-		if err := dev.WriteMic(frame); err != nil {
+		if err := c.writeMic(dev, frame); err != nil {
 			c.End(deviceEnd(dev), "")
 			return
 		}
-		if cued {
-			c.cueWritten()
-		}
-		c.reportCue()
 	}
 }
 
@@ -704,7 +699,7 @@ func (c *Call) show(call screenCall) {
 	defer c.mu.Unlock()
 	if call.shown {
 		c.screenMuted = call.muted
-		if c.greeting.playing != nil && (call.muted || call.state == StateSpeaking) {
+		if call.muted || call.state == StateSpeaking {
 			c.cancelGreetingLocked()
 		}
 	} else {

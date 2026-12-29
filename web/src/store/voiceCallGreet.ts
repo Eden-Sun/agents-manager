@@ -24,6 +24,7 @@ export function createCallGreeting(playTone: () => void, showHint: (on: boolean)
   }
   const heard = () => {
     botSpoke = true
+    toneOwed = false
     stopWaiting()
     showHint(false)
   }

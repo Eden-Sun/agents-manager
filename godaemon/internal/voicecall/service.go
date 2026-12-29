@@ -181,6 +181,7 @@ func (s *Service) start(ctx context.Context, botID string, slot *MeetingReservat
 		c.limit = s.Timing.Limit
 	} else {
 		c.meeting, c.redialling, c.deaf, c.asked = meeting, true, true, ctx
+		c.gate.cancel()
 	}
 	c.trace.start = time.Now()
 	c.view.CallID = c.ID

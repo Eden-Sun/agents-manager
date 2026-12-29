@@ -2,10 +2,7 @@ package voicecall
 
 import (
 	"context"
-	"encoding/binary"
 	"log/slog"
-	"math"
-	"slices"
 	"time"
 )
 
@@ -17,40 +14,34 @@ const (
 	greetLead    = 200 * time.Millisecond
 	greetLogWait = 8 * time.Second
 
-	userVoicePeak   = 1200
-	userVoiceWithin = 100 * time.Millisecond
-	botSoundPeak    = 200
-
-	cueGain = 3
-	cueFull = 4
+	botSoundPeak = 200
 )
 
 type Cuer interface {
 	Cued(callID string, from, to time.Time)
 }
 
-type greeting struct {
-	frames     [][]byte
-	playing    [][]byte
-	off        bool
-	spoke      bool
-	botHeard   bool
-	reported   bool
-	loud       [2]time.Time
+type micProver interface {
+	WriteMicProven(frame []byte) (bool, error)
+}
+
+type greetTiming struct {
 	listenedAt time.Time
-	delivered  int
+	botHeard   bool
+	botLogged  bool
 	first      time.Time
-	last       time.Time
 	logTimer   *time.Timer
 }
 
-func peakAtLeast(frame []byte, level int) bool {
-	for i := 0; i+1 < len(frame); i += 2 {
-		if v := int(int16(binary.LittleEndian.Uint16(frame[i:]))); v >= level || -v >= level {
-			return true
-		}
+func (c *Call) syncGreetingLocked() {
+	if label := c.gate.label(); label != c.view.Greeting {
+		c.changeLocked(func(v *View) { v.Greeting = label })
 	}
-	return false
+}
+
+func (c *Call) cancelGreetingLocked() {
+	c.gate.cancel()
+	c.syncGreetingLocked()
 }
 
 func (c *Call) prepareGreeting() {
@@ -58,20 +49,17 @@ func (c *Call) prepareGreeting() {
 		return
 	}
 	frames := c.s.Greeting()
-	if len(frames) == 0 {
-		return
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.greeting.frames = frames
-	c.changeLocked(func(v *View) { v.Greeting = GreetPending })
+	c.gate.load(frames)
+	c.syncGreetingLocked()
 }
 
 func (c *Call) greet(ctx context.Context, dev Device) (ending, bool) {
-	if c.greeting.frames == nil {
+	if c.gate.frames == nil {
 		return ending{}, false
 	}
-	if wait := greetLead - time.Since(c.greeting.listenedAt); wait > 0 {
+	if wait := greetLead - time.Since(c.timing.listenedAt); wait > 0 {
 		if end, stop := c.pause(ctx, dev, wait); stop {
 			return end, true
 		}
@@ -82,12 +70,10 @@ func (c *Call) greet(ctx context.Context, dev Device) (ending, bool) {
 	}
 	call := readCall(screen)
 	c.mu.Lock()
-	send := !c.greeting.off && !c.greeting.spoke && !c.greeting.botHeard &&
-		call.shown && call.state == StateListening && !call.muted &&
+	clear := call.shown && call.state == StateListening && !call.muted &&
 		!c.phoneMuted && !c.screenMuted && !c.held && c.awayAt.IsZero() && c.link != nil
-	if send {
-		c.greeting.playing = slices.Clone(c.greeting.frames)
-	} else {
+	send := clear && c.gate.start()
+	if !send {
 		c.cancelGreetingLocked()
 	}
 	c.mu.Unlock()
@@ -97,95 +83,70 @@ func (c *Call) greet(ctx context.Context, dev Device) (ending, bool) {
 	return ending{}, false
 }
 
-func (c *Call) cancelGreetingLocked() {
-	if c.greeting.frames == nil {
-		return
-	}
-	c.greeting.off = true
-	c.greeting.playing = nil
-	if c.view.Greeting == GreetPending {
-		c.changeLocked(func(v *View) { v.Greeting = GreetSkipped })
-	}
-}
-
-func mixCue(user, cue []byte) []byte {
-	out := slices.Clone(user)
-	for i := 0; i+1 < len(out) && i+1 < len(cue); i += 2 {
-		v := int(int16(binary.LittleEndian.Uint16(user[i:]))) + int(int16(binary.LittleEndian.Uint16(cue[i:])))*cueGain/cueFull
-		binary.LittleEndian.PutUint16(out[i:], uint16(int16(min(max(v, math.MinInt16), math.MaxInt16))))
-	}
-	return out
-}
-
-func (c *Call) addCue(frame []byte) ([]byte, bool) {
+func (c *Call) writeMic(dev Device, frame []byte) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.greeting.playing) == 0 {
-		return frame, false
+	mixed, cued := c.gate.mix(frame, time.Now())
+	c.mu.Unlock()
+	if !cued {
+		return dev.WriteMic(mixed)
 	}
-	cue := c.greeting.playing[0]
-	c.greeting.playing = c.greeting.playing[1:]
-	return mixCue(frame, cue), true
+	proven := false
+	var err error
+	if p, ok := dev.(micProver); ok {
+		proven, err = p.WriteMicProven(mixed)
+	} else {
+		err = dev.WriteMic(mixed)
+	}
+	if err != nil {
+		return err
+	}
+	c.cueWritten(proven)
+	return nil
 }
 
-func (c *Call) cueWritten() {
+func (c *Call) cueWritten(proven bool) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	now := time.Now()
-	c.greeting.delivered++
-	if c.greeting.delivered == 1 {
-		c.greeting.first = now
+	if proven && c.gate.proven == 0 {
+		c.timing.first = now
 		c.trace.mark(stepCueStart)
 	}
-	c.greeting.last = now
-	if c.greeting.delivered == len(c.greeting.frames) {
+	complete := c.gate.wrote(proven)
+	if complete {
 		c.trace.mark(stepCueEnd)
 	}
-	if 2*c.greeting.delivered >= len(c.greeting.frames) && c.view.Greeting == GreetPending {
-		c.changeLocked(func(v *View) { v.Greeting = GreetSent })
-	}
-}
-
-func (c *Call) reportCue() {
-	c.mu.Lock()
-	done := len(c.greeting.playing) == 0 && c.greeting.delivered > 0 && !c.greeting.reported &&
-		(!c.greeting.spoke || c.greeting.delivered == len(c.greeting.frames))
-	from, to := c.greeting.first, c.greeting.last.Add(frameTime)
-	if done {
-		c.greeting.reported = true
-	}
+	from, over := c.timing.first, c.gate.phase == greetFinished
+	c.syncGreetingLocked()
+	nothing := over && c.gate.proven == 0
 	c.mu.Unlock()
-	if t, ok := c.s.Talk.(Cuer); ok && done {
-		t.Cued(c.ID, from, to)
+	if t, ok := c.s.Talk.(Cuer); ok && complete {
+		t.Cued(c.ID, from, now.Add(frameTime))
+	}
+	if nothing {
+		c.logConnect()
 	}
 }
 
 func (c *Call) userVoiceLocked(frame []byte, now time.Time) {
-	if c.greeting.frames == nil || c.greeting.spoke || !peakAtLeast(frame, userVoicePeak) {
-		return
-	}
-	third := !c.greeting.loud[0].IsZero() && now.Sub(c.greeting.loud[0]) <= userVoiceWithin
-	c.greeting.loud[0], c.greeting.loud[1] = c.greeting.loud[1], now
-	if third && c.greeting.delivered < len(c.greeting.frames) {
-		c.greeting.spoke = true
-		c.cancelGreetingLocked()
-	}
+	c.gate.heard(frame, now)
+	c.syncGreetingLocked()
 }
 
 func (c *Call) botSound(frame []byte) {
-	if !peakAtLeast(frame, botSoundPeak) {
+	if framePeak(frame) < botSoundPeak {
 		return
 	}
 	c.mu.Lock()
-	first := !c.greeting.listenedAt.IsZero() && !c.greeting.botHeard
-	if first {
-		c.greeting.botHeard = true
-		c.trace.mark(stepBotSound)
-		if c.greeting.playing != nil {
-			c.cancelGreetingLocked()
-		}
+	if !c.timing.botHeard {
+		c.timing.botHeard = true
+		c.cancelGreetingLocked()
 	}
-	started := c.greeting.delivered > 0
+	first := !c.timing.botLogged && !c.timing.listenedAt.IsZero()
+	if first {
+		c.timing.botLogged = true
+		c.trace.mark(stepBotSound)
+	}
+	started := c.gate.proven > 0
 	c.mu.Unlock()
 	if first && started {
 		c.logConnect()
@@ -196,9 +157,9 @@ func (c *Call) logConnect() {
 	c.mu.Lock()
 	result := c.result
 	c.result = ""
-	if c.greeting.logTimer != nil {
-		c.greeting.logTimer.Stop()
-		c.greeting.logTimer = nil
+	if c.timing.logTimer != nil {
+		c.timing.logTimer.Stop()
+		c.timing.logTimer = nil
 	}
 	c.mu.Unlock()
 	if result != "" {

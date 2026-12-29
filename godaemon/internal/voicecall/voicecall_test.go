@@ -207,6 +207,7 @@ func (b *fakeBots) SendKeys(_ context.Context, _, run string, keys ...string) er
 }
 
 type fakeDevice struct {
+	deafMic bool
 	written [][]byte
 	mu      sync.Mutex
 	heard   int
@@ -216,6 +217,13 @@ type fakeDevice struct {
 	closed  bool
 	voice   bool
 	done    chan struct{}
+}
+
+func (d *fakeDevice) WriteMicProven(f []byte) (bool, error) {
+	err := d.WriteMic(f)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return !d.deafMic, err
 }
 
 func (d *fakeDevice) WriteMic(f []byte) error {
