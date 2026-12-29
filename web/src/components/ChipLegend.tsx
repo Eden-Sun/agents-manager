@@ -5,6 +5,7 @@ import { StatusLamp } from './StatusLamp'
 import './chipLegend.css'
 import './keepWarmChip.css'
 import { FrozenBadge } from './FrozenBadge'
+import { WorkModeCornerBadge } from './WorkModeChipPopover'
 import './modelCapacity.css'
 import { useT } from '../lib/i18n'
 
@@ -85,6 +86,13 @@ export function ChipLegend({ onClose }: { onClose: () => void }) {
             <span>{t('上下 ▼▲ 夾住＋藍外框：你正在看的這顆（其他記號照它的狀態，例如藍色數字就是做完了還沒看）')}</span>
           </li>
           <li>
+            <span className="unread-chip pinned work-mode-on" aria-hidden="true">
+              <WorkModeCornerBadge />
+              <span className="unread-chip-name">bot</span>
+            </span>
+            <span>{t('左上角火焰標記：工作模式開著（顧問持續保溫）；手機長按專家專案管理者晶片可開關')}</span>
+          </li>
+          <li>
             <span className="unread-chip pin-more needs-reply" aria-hidden="true">
               <span className="unread-chip-name">+3</span>
             </span>
@@ -110,7 +118,7 @@ export function ChipLegend({ onClose }: { onClose: () => void }) {
             <span>{t('灰：主機斷線、讀不到')}</span>
           </li>
         </ul>
-        <p className="chip-legend-tip">{t('手機：長按晶片後直接拖，就能排順序。')}</p>
+        <p className="chip-legend-tip">{t('手機：長按晶片後直接拖可排順序；長按專家專案管理者晶片不動可開關工作模式。')}</p>
       </div>
     </div>,
     document.body,
