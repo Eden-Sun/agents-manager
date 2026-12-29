@@ -133,6 +133,31 @@ func (f ExecutorRuleFields) Validate() error {
 	return nil
 }
 
+const (
+	PickRuleUse         = "use"
+	PickRuleState       = "state"
+	PickRuleQuotaPace   = "quota_pace"
+	PickRulePreferModel = "prefer_model"
+	PickRuleNearReset   = "near_reset"
+	PickRuleQueue       = "queue"
+)
+
+var PickRuleNames = []string{PickRuleUse, PickRuleState, PickRuleQuotaPace, PickRulePreferModel, PickRuleNearReset, PickRuleQueue}
+
+func ValidatePickRuleOrder(order []string) error {
+	seen := map[string]bool{}
+	for _, name := range order {
+		if !slices.Contains(PickRuleNames, name) {
+			return fmt.Errorf("unknown pick rule %q; allowed: %s", name, strings.Join(PickRuleNames, ", "))
+		}
+		if seen[name] {
+			return fmt.Errorf("pick rule %q is listed twice", name)
+		}
+		seen[name] = true
+	}
+	return nil
+}
+
 func ValidateExecutorRules(rules []ExecutorRuleCfg) error {
 	if len(rules) > MaxExecutorRules {
 		return fmt.Errorf("over %d executor rules", MaxExecutorRules)

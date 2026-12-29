@@ -3,6 +3,7 @@ import { fetchPreview, fetchRules, type RulePreview, type RulesView } from '../a
 import { useT } from '../lib/i18n'
 import { EnvSubTabs } from './EnvSubTabs'
 import { PickCandidates } from './PickCandidates'
+import { PickOrderEditor } from './PickOrderEditor'
 import { PickRuleCard } from './PickRuleCard'
 import { PickShadow } from './PickShadow'
 import { dropText, ruleCards, targetId } from './pickRulesModel'
@@ -35,13 +36,21 @@ export function PickRulesPanel() {
     }
   }
 
+  const orderSaved = async () => {
+    const showing = preview !== null
+    await load()
+    if (showing) await order()
+  }
+
   const rules = () => {
     if (view === undefined) return error ? null : <p className="hint">{t('讀取中…')}</p>
     if (view === null) return <p className="hint">{t('伺服器還沒有這個功能（需要更新）。')}</p>
     const cards = ruleCards(view.accounts, view.rules)
+    const onOrderSaved = () => void orderSaved()
     return (
       <>
         {!view.compiler.enabled && <p className="pick-warn">{t('文字轉欄位目前沒有開（Claude API 的「挑人規則轉換」用途）。文字仍會儲存，欄位可以直接改。')}</p>}
+        <PickOrderEditor order={view.order_effective} names={view.order_names} onSaved={onOrderSaved} />
         {cards.length === 0 && <p className="hint">{t('還沒有可設定的帳號。專案裡有成員之後會列在這裡。')}</p>}
         <div className="pick-cards">
           {cards.map((card) => <PickRuleCard key={targetId(card.target)} card={card} canConvert={view.compiler.enabled} onSaved={load} />)}

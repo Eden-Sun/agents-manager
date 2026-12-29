@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -237,13 +238,23 @@ func list(d *Deps, _ http.ResponseWriter, r *http.Request) (any, error) {
 	for _, rule := range cfg.ExecutorRules {
 		rules = append(rules, viewOf(rule))
 	}
-	return map[string]any{"rules": rules, "accounts": d.accounts(executors, cfg.ExecutorRules), "compiler": d.Use(r.Context())}, nil
+	body := map[string]any{"rules": rules, "accounts": d.accounts(executors, cfg.ExecutorRules), "compiler": d.Use(r.Context())}
+	maps.Copy(body, orderFields(cfg.PickRuleOrder))
+	return body, nil
+}
+
+func orderFields(saved []string) map[string]any {
+	if saved == nil {
+		saved = []string{}
+	}
+	return map[string]any{"order": saved, "order_effective": pickrules.EffectiveOrder(saved), "order_names": config.PickRuleNames}
 }
 
 type putBody struct {
 	_          struct{}                   `serde:"PutBody"`
-	Key        string                     `json:"key"`
-	Pool       string                     `json:"pool"`
+	Order      *[]string                  `json:"order" serde:"default"`
+	Key        string                     `json:"key" serde:"default"`
+	Pool       string                     `json:"pool" serde:"default"`
 	Model      *string                    `json:"model"`
 	Text       *string                    `json:"text"`
 	Fields     *config.ExecutorRuleFields `json:"fields"`
@@ -275,6 +286,9 @@ func put(d *Deps, w http.ResponseWriter, r *http.Request) (any, error) {
 	var body putBody
 	if err := readBody(w, r, &body); err != nil {
 		return nil, err
+	}
+	if body.Order != nil {
+		return putOrder(d, r, body)
 	}
 	id := ruleID{key: body.Key, pool: body.Pool}
 	if body.Model != nil {
@@ -323,6 +337,26 @@ func put(d *Deps, w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 	}
 	return map[string]any{"rule": viewOf(saved), "compile": result}, nil
+}
+
+func putOrder(d *Deps, r *http.Request, body putBody) (any, error) {
+	if body.Key != "" || body.Pool != "" || body.Model != nil || body.Text != nil || body.Fields != nil || body.ResetEdits != nil {
+		return nil, invalid("order cannot be sent with a rule's key, pool, model, text, fields or reset_edits")
+	}
+	order := *body.Order
+	if err := config.ValidatePickRuleOrder(order); err != nil {
+		return nil, invalid(err.Error())
+	}
+	if len(order) == 0 {
+		order = nil
+	}
+	if err := d.Config.Update(r.Context(), func(cfg *config.Config) error {
+		cfg.PickRuleOrder = order
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return orderFields(order), nil
 }
 
 func (d *Deps) compile(ctx context.Context, rule config.ExecutorRuleCfg) (config.ExecutorRuleCfg, compileResult, error) {
@@ -395,7 +429,7 @@ func (d *Deps) input(c pickrules.Candidate, tie int) pickrules.Input {
 		model = *c.Model
 	}
 	return pickrules.Input{ID: c.ID, Name: c.Name, Key: c.Key, Pool: pickrules.PoolFor(c.Kind, model), Model: model,
-		State: c.State, Tie: tie, Reading: d.reading(c.Key, c.Kind, model), Excluded: c.Excluded}
+		State: c.State, Tie: tie, Reading: d.reading(c.Key, c.Kind, model), Excluded: c.Excluded, Queue: c.Queue}
 }
 
 func preview(d *Deps, _ http.ResponseWriter, r *http.Request) (any, error) {
@@ -404,7 +438,7 @@ func preview(d *Deps, _ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	if project := r.URL.Query().Get("project_id"); project != "" {
-		return d.previewProject(r.Context(), project, cfg.ExecutorRules)
+		return d.previewProject(r.Context(), project, cfg.ExecutorRules, cfg.PickRuleOrder)
 	}
 	executors, err := d.Executors(r.Context())
 	if err != nil {
@@ -422,12 +456,13 @@ func preview(d *Deps, _ http.ResponseWriter, r *http.Request) (any, error) {
 		inputs = append(inputs, in)
 	}
 	return map[string]any{
-		"small": pickrules.Rank(inputs, cfg.ExecutorRules, ""),
-		"hard":  pickrules.Rank(inputs, cfg.ExecutorRules, pickrules.SizeHard),
+		"small": pickrules.Rank(inputs, cfg.ExecutorRules, "", cfg.PickRuleOrder),
+		"hard":  pickrules.Rank(inputs, cfg.ExecutorRules, pickrules.SizeHard, cfg.PickRuleOrder),
+		"order": pickrules.EffectiveOrder(cfg.PickRuleOrder),
 	}, nil
 }
 
-func (d *Deps) previewProject(ctx context.Context, project string, rules []config.ExecutorRuleCfg) (any, error) {
+func (d *Deps) previewProject(ctx context.Context, project string, rules []config.ExecutorRuleCfg, saved []string) (any, error) {
 	executors, err := d.ProjectExecutors(ctx, project)
 	if err != nil {
 		return nil, err
@@ -437,9 +472,10 @@ func (d *Deps) previewProject(ctx context.Context, project string, rules []confi
 		inputs[i] = d.input(e, e.Tie)
 	}
 	return map[string]any{
-		"small":     ranked(pickrules.Rank(inputs, rules, "")),
-		"hard":      ranked(pickrules.Rank(inputs, rules, pickrules.SizeHard)),
+		"small":     ranked(pickrules.Rank(inputs, rules, "", saved)),
+		"hard":      ranked(pickrules.Rank(inputs, rules, pickrules.SizeHard, saved)),
 		"has_rules": len(rules) > 0,
+		"order":     pickrules.EffectiveOrder(saved),
 	}, nil
 }
 
