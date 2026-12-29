@@ -260,6 +260,7 @@ export default {
   '此主機的模型清單暫時讀不到，沿用 {source_host} 的清單': 'Model list for this host cannot be loaded right now; using the list from {source_host}',
   '本機': 'This machine',
   '不在清單': 'not in list',
+  '目前方案（{plan}）不能用': 'not available on plan {plan}',
   '舊版': 'old version',
   '模型預設': 'Model default',
   '每百萬 token 輸入／輸出，公開定價（{date}）': 'Input / output per 1M tokens, public list price ({date})',

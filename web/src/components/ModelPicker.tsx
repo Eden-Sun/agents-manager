@@ -169,7 +169,7 @@ export function ApiModelFields({
   const { models, missingIds } = ensureCurrentModel(rawModels, model, kind)
   const latest = latestModels(kind, visibleModels(models, model), model)
   const shownModels = sortModels(kind, latest.models)
-  const defaultModel = models.find((m) => m.is_default) ?? models[0]
+  const defaultModel = models.find((m) => m.is_default && !m.plan_blocked) ?? models.find((m) => !m.plan_blocked) ?? models.find((m) => m.is_default) ?? models[0]
   const current = (model && (models.find((m) => m.id === model) ?? models.find((m) => modelMatches(m.id, model)))) || defaultModel
   const selectedModel = model ?? defaultModel?.id ?? null
   const agy = kind === 'agy'
@@ -190,6 +190,7 @@ export function ApiModelFields({
   const retiredModel = retiredTo !== null && retiredTo !== model ? { from: model as string, to: retiredTo } : null
 
   const pickModel = (id: string | null) => {
+    if (id && models.find((m) => m.id === id)?.plan_blocked) return
     onModel(id)
     const next = (id && models.find((m) => m.id === id)) || defaultModel
     if (fromApi && fast && next && !next.service_tiers.some((t) => isFastTier(t.id))) onFast(false)
@@ -241,12 +242,13 @@ export function ApiModelFields({
               role="radio"
               aria-checked={modelMatches(m.id, selectedModel)}
               className={`opt${modelMatches(m.id, selectedModel) ? ' on' : ''}`}
-              title={optTitle([m.id, m.description, m.is_default ? t('模型預設') : ''], m.id)}
+              title={optTitle([m.id, m.description, m.is_default ? t('模型預設') : '', m.plan_blocked ? t('目前方案（{plan}）不能用', { plan: m.plan_blocked }) : ''], m.id)}
               data-price={priceHint(m.id)?.price}
+              disabled={!!m.plan_blocked}
               onClick={() => pickModel(m.id)}
             >
               {modelLabel(m, kind)}
-              {missingIds.has(m.id) ? <span className="field-note"> {t('不在清單')}</span> : latest.oldIds.has(m.id) ? <span className="field-note"> {t('舊版')}</span> : null}
+              {m.plan_blocked ? <span className="field-note"> {t('目前方案（{plan}）不能用', { plan: m.plan_blocked })}</span> : missingIds.has(m.id) ? <span className="field-note"> {t('不在清單')}</span> : latest.oldIds.has(m.id) ? <span className="field-note"> {t('舊版')}</span> : null}
             </button>
           ))}
         </div>
@@ -464,7 +466,7 @@ export function ModelQuickPicker({
   const latest = latestModels(kind, visibleModels(models, model), model)
   const shownModels = sortModels(kind, latest.models)
   const effort = bot?.effort ?? null
-  const current = (model && (models.find((m) => m.id === model) ?? models.find((m) => modelMatches(m.id, model)))) || models.find((m) => m.is_default) || models[0]
+  const current = (model && (models.find((m) => m.id === model) ?? models.find((m) => modelMatches(m.id, model)))) || models.find((m) => m.is_default && !m.plan_blocked) || models.find((m) => !m.plan_blocked) || models.find((m) => m.is_default) || models[0]
   const selectedModel = model ?? current?.id ?? null
   const agy = kind === 'agy'
   const agyGroups = agy ? groupAgyModels(shownModels) : []
@@ -483,6 +485,7 @@ export function ModelQuickPicker({
   }
 
   const pickModel = (id: string) => {
+    if (models.find((m) => m.id === id)?.plan_blocked) return
     if (!bot || patching || id === bot.model || modelMatches(id, bot.model)) {
       setOpen(false)
       return
@@ -569,13 +572,13 @@ export function ModelQuickPicker({
               aria-checked={selectedModel === m.id || modelMatches(m.id, selectedModel)}
               tabIndex={-1}
               className={`opt${selectedModel === m.id || modelMatches(m.id, selectedModel) ? ' on' : ''}`}
-              title={optTitle([m.id, m.description, m.is_default ? t('模型預設') : ''], m.id)}
+              title={optTitle([m.id, m.description, m.is_default ? t('模型預設') : '', m.plan_blocked ? t('目前方案（{plan}）不能用', { plan: m.plan_blocked }) : ''], m.id)}
               data-price={priceHint(m.id)?.price}
-              disabled={patching}
+              disabled={patching || !!m.plan_blocked}
               onClick={() => pickModel(m.id)}
             >
               {modelLabel(m, kind)}
-              {missingIds.has(m.id) ? <span className="field-note"> {t('不在清單')}</span> : latest.oldIds.has(m.id) ? <span className="field-note"> {t('舊版')}</span> : null}
+              {m.plan_blocked ? <span className="field-note"> {t('目前方案（{plan}）不能用', { plan: m.plan_blocked })}</span> : missingIds.has(m.id) ? <span className="field-note"> {t('不在清單')}</span> : latest.oldIds.has(m.id) ? <span className="field-note"> {t('舊版')}</span> : null}
             </button>
           ))}
         </div>

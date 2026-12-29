@@ -252,7 +252,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/mem` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/mem/processes` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/mem/processes/pane` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| GET | `/api/models` | User 或 Bot principal；一般 Bot 只讀 10 分鐘內快取，未命中／過期 → 503 `model_cache_miss`；`refresh=1|true|yes` → 403 `user_only`（重複的 `refresh` 只要有一個為真就算）；已登記 AGM 角色沿用原有權限 |
+| GET | `/api/models` | User 或 Bot principal；一般 Bot 只讀 10 分鐘內快取，未命中／過期 → 503 `model_cache_miss`；`refresh=1|true|yes` → 403 `user_only`（重複的 `refresh` 只要有一個為真就算）；已登記 AGM 角色沿用原有權限；`kind=muse` 且帳號方案不允許某模型時，該列帶 `plan_blocked`（方案名）|
 | GET | `/api/panes` | User 或 Service（Herdr upgrade 明列授權）；Bot 與 AGM role Bot → 403 `user_only` |
 | GET | `/api/projects/{id}/git` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/projects/{id}/issues` | User 或 Bot principal；Service 僅可走其明列 method/path scope |

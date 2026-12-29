@@ -147,3 +147,34 @@ test('沒有帳號記住的值：只有廠推薦，亮的是廠推薦那一級',
   const checked = [...document.querySelectorAll('[aria-label="強度"] button[aria-checked="true"]')].map((b) => b.textContent)
   assert.deepEqual(checked, ['High廠推薦'])
 })
+
+test('方案擋下的 muse 模型：列出但停用並寫方案名，點了不送 patch', async () => {
+  const bot = { id: 'b1', name: 'b1', project_id: 'p1', kind: 'muse', model: 'muse-ember-1.1', effort: null, fast: false, identity: null, needs_restart: false } as unknown as Bot
+  const patches: PatchBotInput[] = []
+  useStore.setState({
+    bots: [bot],
+    models: {
+      'muse@local@': [
+        model('muse-ember-1.1'),
+        model('muse-wonder-1.0', { plan_blocked: 'Muse Code Everyday Usage' }),
+      ],
+    },
+    busy: {},
+    patchBot: (async (_id: string, input: PatchBotInput) => {
+      patches.push(input)
+      return { needsRestart: false }
+    }) as never,
+  })
+  await mount(<ModelQuickPicker botId="b1" kind="muse" host="local">模型</ModelQuickPicker>)
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="改模型"]')
+  assert.ok(trigger)
+  await click(trigger)
+  const items = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="模型"] button[role="menuitemradio"]')]
+  const wonder = items.find((b) => b.textContent?.includes('muse-wonder-1.0'))
+  assert.ok(wonder)
+  assert.equal(wonder.disabled, true, '被方案擋下的列必須停用')
+  assert.ok(wonder.textContent?.includes('Muse Code Everyday Usage'), wonder.textContent)
+  await click(wonder)
+  assert.deepEqual(patches, [], '被擋下的模型不能送出')
+  assert.ok(document.querySelector('.model-quick-pop'), '選單保持開著，理由還看得到')
+})

@@ -237,7 +237,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
 
     const kindKey = `${kind}@${host || 'local'}@${identity || ''}`
     const modelsList = modelsCache[kindKey] ?? []
-    const defaultM = modelsList.find((m) => m.is_default) ?? modelsList[0]
+    const defaultM = modelsList.find((m) => m.is_default && !m.plan_blocked) ?? modelsList.find((m) => !m.plan_blocked) ?? modelsList.find((m) => m.is_default) ?? modelsList[0]
     const curM = (model && (modelsList.find((m) => m.id === model) ?? modelsList.find((m) => modelMatches(m.id, model)))) || defaultM
     const curEfforts = curM?.efforts ?? []
     const fallbackEffort = (suggestedEffort && curEfforts.includes(suggestedEffort))

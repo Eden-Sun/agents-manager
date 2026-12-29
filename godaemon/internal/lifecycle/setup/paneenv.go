@@ -250,6 +250,21 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	if muse.ForbiddenMetaModel(bot.Kind, trimmedOpt(bot.Model)) {
 		return nil, errors.New(muse.ForbiddenMetaMessage(bot.Kind, trimmedOpt(bot.Model)))
 	}
+	if bot.Kind == muse.Kind && d.PlanFor != nil {
+		if plan, ok := d.PlanFor(host, bot.Kind, bot.Identity); ok {
+			if strings.TrimSpace(trimmedOpt(bot.Model)) != "" {
+				if !muse.PlanAllowsModel(plan, trimmedOpt(bot.Model)) {
+					return nil, errors.New(muse.PlanBlockedMessage(plan, trimmedOpt(bot.Model)))
+				}
+			} else if muse.RestrictedPlan(plan) && d.CachedModels != nil {
+				if list, found := d.CachedModels(host, bot.Kind, bot.Identity); found {
+					if def := muse.DefaultModelOf(list); def != "" && !muse.PlanAllowsModel(plan, def) {
+						return nil, errors.New(muse.PlanBlockedDefaultMessage(plan, def))
+					}
+				}
+			}
+		}
+	}
 	if bot.Kind == muse.Kind {
 		muse.IsolatePaneEnv(env)
 	}

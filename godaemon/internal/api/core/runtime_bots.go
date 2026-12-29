@@ -2,9 +2,14 @@ package core
 
 import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kidscache"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/pickrules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
+
+type PlanReader interface {
+	PlanForAccount(quota.Identities, string, string, *string) (string, bool)
+}
 
 type BotsRuntime struct {
 	Prompt   Prompter
@@ -46,6 +51,8 @@ type BotsRuntime struct {
 	Reconcile   HostReconciler
 	Followups   FollowupViewer
 	Statuslines kidscache.StatuslineReader
+	Quotas      PlanReader
+	Identities  quota.Identities
 }
 
 func (rt BotsRuntime) ready() bool {

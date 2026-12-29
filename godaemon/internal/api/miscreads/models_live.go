@@ -10,15 +10,23 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
 const missRetrySecs = 30
 
+type PlanReader interface {
+	PlanForAccount(quota.Identities, string, string, *string) (string, bool)
+}
+
 type Models struct {
-	Cache interface {
+	Quotas     PlanReader
+	Identities quota.Identities
+	Cache      interface {
 		Get(key string) (map[string]any, bool)
 	}
 	Lister interface {
@@ -119,7 +127,7 @@ func listModels(rt *Runtime, r *http.Request) (any, error) {
 	}
 	if cacheOnly {
 		if cached, ok := m.Cache.Get(runaux.CacheKey(host, kind, identity)); ok {
-			return cached, nil
+			return m.decoratePlanBlocked(cached, host, kind, identity), nil
 		}
 		return nil, &ports.LcError{Kind: ports.LcUnavailable, Body: map[string]any{
 			"error":            "model_cache_miss",
@@ -135,5 +143,50 @@ func listModels(rt *Runtime, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, upstream(err)
 	}
-	return list, nil
+	return m.decoratePlanBlocked(list, host, kind, identity), nil
+}
+
+func (m *Models) decoratePlanBlocked(list map[string]any, host, kind string, identity *string) map[string]any {
+	if kind != muse.Kind || m.Quotas == nil {
+		return list
+	}
+	plan, ok := m.Quotas.PlanForAccount(m.Identities, host, kind, identity)
+	if !ok || !muse.RestrictedPlan(plan) {
+		return list
+	}
+	annotate := func(row map[string]any) map[string]any {
+		id, _ := row["id"].(string)
+		if muse.PlanAllowsModel(plan, id) {
+			return row
+		}
+		cp := make(map[string]any, len(row)+1)
+		for k, v := range row {
+			cp[k] = v
+		}
+		cp["plan_blocked"] = plan
+		return cp
+	}
+	out := make(map[string]any, len(list))
+	for k, v := range list {
+		out[k] = v
+	}
+	switch rows := list["models"].(type) {
+	case []map[string]any:
+		cp := make([]map[string]any, len(rows))
+		for i, row := range rows {
+			cp[i] = annotate(row)
+		}
+		out["models"] = cp
+	case []any:
+		cp := make([]any, len(rows))
+		for i, row := range rows {
+			if rm, ok := row.(map[string]any); ok {
+				cp[i] = annotate(rm)
+			} else {
+				cp[i] = row
+			}
+		}
+		out["models"] = cp
+	}
+	return out
 }

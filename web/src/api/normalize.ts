@@ -1054,6 +1054,7 @@ export function toModels(raw: unknown): ModelInfo[] {
         service_tiers: arr(pick(m, 'service_tiers'))
           .filter(isRec)
           .map((t) => ({ id: str(pick(t, 'id')), name: str(pick(t, 'name'), str(pick(t, 'id'))), description: str(pick(t, 'description')) })),
+        plan_blocked: optStr(pick(m, 'plan_blocked')),
       }
     })
     .filter((m) => m.id)
