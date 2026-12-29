@@ -378,7 +378,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/integration-updates` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/upstream-updates` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/ws` | query token；TCP loopback、Host 與 Origin 守衛 |
-| PATCH | `/api/bots/{id}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制；fleet operator 見上（自己與分享用 bot 只限 `model`／`effort`／`fast`） ；`kind=muse` 且 `model` 或 `identity` 有變更（`identity: null` 回到預設帳號也算變更）時，以變更後 identity 的帳號方案檢查變更後的 model，不被方案允許 → 400 `meta_model_forbidden`（含方案名與模型名）；方案未知或無讀值不擋 |
+| PATCH | `/api/bots/{id}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制；fleet operator 見上（自己與分享用 bot 只限 `model`／`effort`／`fast`）；`kind=muse` 且 `model` 或 `identity` 有變更（`identity: null` 回到預設帳號也算變更）時，以變更後 identity 的帳號方案檢查變更後的 model，不被方案允許 → 400 `bad_request`（訊息含方案名與模型名）；方案未知或無讀值不擋 |
 | PATCH | `/api/projects/{id}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | PUT | `/api/projects/{id}/work-mode` | User 或該專案的管理者 bot；其他 bot → 403 `not_project_manager` |
 | GET | `/api/bots/update-restart` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"bot_ids":[…]}`＝排著「閒下來自動重啟套用更新」的 bot（§10.3b） |
@@ -482,7 +482,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/panes/{id}/close` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/panes/{id}/focus` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | POST | `/api/projects` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
-| POST | `/api/projects/{id}/bots` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 ；`kind=muse` 且指定 `model` 不被該帳號方案允許 → 400 `meta_model_forbidden`（含方案名與模型名），方案未知或無讀值不擋 |
+| POST | `/api/projects/{id}/bots` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制；`kind=muse` 且指定 `model` 不被該帳號方案允許 → 400 `bad_request`（訊息含方案名與模型名），方案未知或無讀值不擋 |
 | POST | `/api/projects/{id}/git/commit` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/projects/{id}/git/pull` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/projects/{id}/git/push` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
