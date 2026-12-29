@@ -32,6 +32,7 @@ GET /api/bots/{id}/share access=user child=refused group=share
 GET /api/bots/{id}/terminal access=user+bot child=served group=core bot=any_bot
 GET /api/bots/{id}/turns/{turn_id}/api-timeline access=user child=refused group=core bot=user_only
 GET /api/bots/{id}/voice/call access=self child=to_rust group=ai-text bot=user_only
+GET /api/bots/{id}/voice/call/{call_id} access=user+bot child=to_rust group=ai-text bot=user_only
 GET /api/bots/{id}/voice/live access=self child=to_rust group=ai-text bot=user_only
 GET /api/build-slots access=user child=refused group=build bot=user_only
 GET /api/capabilities access=user+bot+live_service child=served bot=any_bot
@@ -96,6 +97,7 @@ GET /api/push/settings access=user child=to_rust group=misc-reads bot=user_only
 GET /api/push/subscriptions access=user child=to_rust group=misc-reads bot=user_only
 GET /api/push/vapid-key access=user child=to_rust group=misc-reads bot=user_only
 GET /api/quota access=user+bot child=to_rust group=misc-reads bot=any_bot
+GET /api/quota/history access=user+bot child=to_rust group=misc-reads bot=any_bot
 GET /api/relay-requests access=user+bot child=served group=core bot=any_bot
 GET /api/relay-requests/{id}/reply access=user+bot child=served group=core bot=any_bot
 GET /api/relay/resolve access=user+bot child=served group=core bot=any_bot
@@ -176,6 +178,7 @@ POST /api/bots/{id}/start access=user+bot child=refused group=core bot=user_or_a
 POST /api/bots/{id}/stop access=user+bot child=refused group=core bot=user_or_agm
 POST /api/bots/{id}/suggestion/accept access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/text access=user child=refused group=core bot=user_only
+POST /api/bots/{id}/voice/call/{call_id}/hangup access=user+bot child=refused group=ai-text bot=user_only
 POST /api/bots/{id}/voice/transcriptions access=user+bot child=refused group=ai-text bot=user_only
 POST /api/changelog/translation access=user child=refused group=ai-api bot=user_only
 POST /api/claude-update/review access=user+bot child=refused group=ai-api bot=user_or_agm
@@ -320,4 +323,3 @@ PUT /api/settings/turbo access=user child=refused group=cclass bot=user_only
 PUT /api/supervisor/handoff access=user+bot child=refused group=supervisor agm_gated
 PUT /api/supervisor/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
 PUT /api/supervisor/responder/persona access=user+bot child=refused group=supervisor bot=any_bot agm_gated
-GET /api/quota/history access=user+bot child=to_rust group=misc-reads bot=any_bot

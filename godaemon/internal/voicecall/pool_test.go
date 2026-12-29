@@ -116,6 +116,7 @@ func fastPool(bots Bots, hosts map[string]string) (*Pool, *sync.Mutex) {
 	t.Talk = 10 * time.Millisecond
 	t.Start = time.Second
 	t.Rejoin = 200 * time.Millisecond
+	t.Hold = 200 * time.Millisecond
 	t.HangUp = 200 * time.Millisecond
 	t.Retry = 20 * time.Millisecond
 	t.RetryFor = time.Second

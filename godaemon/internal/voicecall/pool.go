@@ -201,6 +201,24 @@ func (p *Pool) Resume(botID, callID string) (*Call, *Link, *Refusal) {
 	return nil, nil, &Refusal{Reason: RefuseGone}
 }
 
+func (p *Pool) HangUpCall(botID, callID string) bool {
+	for _, svc := range p.snapshot() {
+		if svc.HangUpCall(botID, callID) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Pool) HoldStatus(botID, callID string) (Hold, bool) {
+	for _, svc := range p.snapshot() {
+		if h, ok := svc.HoldStatus(botID, callID); ok {
+			return h, true
+		}
+	}
+	return Hold{}, false
+}
+
 func (p *Pool) HangUp(botID string) {
 	for _, svc := range p.snapshot() {
 		svc.HangUp(botID)

@@ -91,13 +91,17 @@ func newCallRig(t *testing.T) *callRig {
 	store := wsticket.New()
 	depstest.Live(t, deps.Deps{UIToken: auth.Fixed("tok"), WSTickets: store})
 	timing := voicecall.DefaultTiming()
-	timing.Poll, timing.Settle, timing.Rejoin = 10*time.Millisecond, time.Millisecond, 2*time.Second
+	timing.Poll, timing.Settle, timing.Rejoin, timing.Hold = 10*time.Millisecond, time.Millisecond, 2*time.Second, 2*time.Second
 	calls := &voicecall.Service{Bots: &callBots{}, Audio: &callDevice{}, NewID: func() string { return "call-1" }, Timing: timing}
 	if err := Configure(Runtime{Translate: &msgtranslate.Service{}, Voice: &voice.Service{}, Calls: calls}); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/bots/{id}/voice/call", voiceCall)
+	mux.HandleFunc("GET /api/bots/{id}/voice/call/{call_id}", getVoiceCallHold)
+	mux.HandleFunc("POST /api/bots/{id}/voice/call/{call_id}/hangup", func(w http.ResponseWriter, r *http.Request) {
+		postVoiceCallHangup(current.Load(), true, w, r)
+	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(func() { calls.Shutdown(3 * time.Second); srv.Close(); Reset() })
 	return &callRig{t, srv, store}

@@ -23,6 +23,8 @@ const (
 	voiceCallMaxMessage   = 4096
 )
 
+var voiceCallIdle = 15 * time.Second
+
 var errVoiceCallText = errors.New("voice call: text message too long")
 
 type voiceCallMessage struct {
@@ -108,7 +110,9 @@ func openVoiceCall(ctx context.Context, calls VoiceCalls, conn *websocket.Conn, 
 
 func readVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Call, link *voicecall.Link) {
 	for {
-		typ, data, err := conn.Read(ctx)
+		rctx, stop := context.WithTimeout(ctx, voiceCallIdle)
+		typ, data, err := conn.Read(rctx)
+		stop()
 		if err != nil {
 			if errors.Is(err, websocket.ErrMessageTooBig) {
 				call.EndFrom(link, voicecall.EndBadMessage)
@@ -134,6 +138,10 @@ func readVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Ca
 			return
 		case err == nil && m.Type == "mute" && m.On != nil:
 			call.Mute(ctx, link, *m.On)
+		case err == nil && m.Type == "heartbeat":
+		case err == nil && m.Type == "hold":
+			call.Hold(link)
+			return
 		default:
 			call.EndFrom(link, voicecall.EndBadMessage)
 			<-ctx.Done()
@@ -188,4 +196,27 @@ func sendVoiceCall(ctx context.Context, conn *websocket.Conn, typ websocket.Mess
 	ctx, cancel := context.WithTimeout(ctx, voiceCallWriteTimeout)
 	defer cancel()
 	return conn.Write(ctx, typ, data) == nil
+}
+
+func postVoiceCallHangup(rt *Runtime, _ bool, w http.ResponseWriter, r *http.Request) {
+	if !rt.Calls.HangUpCall(r.PathValue("id"), r.PathValue("call_id")) {
+		http.Error(w, `{"error":"call_gone"}`, http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func getVoiceCallHold(w http.ResponseWriter, r *http.Request) {
+	rt := current.Load()
+	if rt == nil || rt.Calls == nil {
+		deps.NotReady(w, r)
+		return
+	}
+	h, ok := rt.Calls.HoldStatus(r.PathValue("id"), r.PathValue("call_id"))
+	if !ok {
+		http.Error(w, `{"error":"call_gone"}`, http.StatusNotFound)
+		return
+	}
+	raw, err := json.Marshal(h)
+	writeRaw(w, http.StatusOK, raw, err)
 }

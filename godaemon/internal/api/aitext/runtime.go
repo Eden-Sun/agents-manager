@@ -20,6 +20,8 @@ const group = "ai-text"
 type VoiceCalls interface {
 	Start(ctx context.Context, botID string) (*voicecall.Call, *voicecall.Link, *voicecall.Refusal)
 	Resume(botID, callID string) (*voicecall.Call, *voicecall.Link, *voicecall.Refusal)
+	HangUpCall(botID, callID string) bool
+	HoldStatus(botID, callID string) (voicecall.Hold, bool)
 }
 
 type Runtime struct {
@@ -48,6 +50,8 @@ func init() {
 	route("/api/bots/{id}/voice/transcriptions", postTranscription)
 	deps.RouteStream("/api/bots/{id}/voice/live", group, http.HandlerFunc(voiceLive))
 	deps.RouteStream("/api/bots/{id}/voice/call", group, http.HandlerFunc(voiceCall))
+	route("/api/bots/{id}/voice/call/{call_id}/hangup", postVoiceCallHangup)
+	deps.RouteGroup("/api/bots/{id}/voice/call/{call_id}", group, deps.UserAndBot, http.HandlerFunc(getVoiceCallHold))
 }
 
 type handlerFunc func(rt *Runtime, user bool, w http.ResponseWriter, r *http.Request)

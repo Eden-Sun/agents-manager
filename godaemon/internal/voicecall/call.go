@@ -78,6 +78,9 @@ type Call struct {
 	mu          sync.Mutex
 	link        *Link
 	lostAt      time.Time
+	held        bool
+	heldAt      time.Time
+	limitEnd    time.Time
 	view        View
 	phoneMuted  bool
 	screenMuted bool
@@ -96,6 +99,10 @@ type Call struct {
 func (c *Call) attach() *Link {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.attachLocked(time.Now())
+}
+
+func (c *Call) attachLocked(now time.Time) *Link {
 	if c.over {
 		return nil
 	}
@@ -104,12 +111,17 @@ func (c *Call) attach() *Link {
 		old.final = NewEnded(EndReplaced, "")
 		close(old.Closed)
 	}
+	wasHeld := c.held
 	c.link, c.lostAt = l, time.Time{}
+	c.held, c.heldAt = false, time.Time{}
 	c.mic.clear()
 	c.speaker.clear()
 	l.Events <- c.view
 	if c.toolsBlocked {
 		l.Events <- Notice{Type: "notice", Code: "tools_blocked"}
+	}
+	if wasHeld {
+		l.Events <- c.holdViewLocked()
 	}
 	return l
 }
@@ -118,8 +130,9 @@ func (c *Call) Detach(l *Link) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.link == l {
-		c.link, c.lostAt = nil, time.Now()
+		c.link = nil
 		c.mic.clear()
+		c.detachedLocked(time.Now())
 	}
 }
 
@@ -216,8 +229,9 @@ func (c *Call) sendLocked(event any) {
 	default:
 		c.link.final = NewEnded(EndPhoneLost, "")
 		close(c.link.Closed)
-		c.link, c.lostAt = nil, time.Now()
+		c.link = nil
 		c.mic.clear()
+		c.detachedLocked(time.Now())
 	}
 }
 
@@ -369,18 +383,30 @@ func (c *Call) open(ctx context.Context, pid int) (Device, *ending, error) {
 			}
 			cancel()
 		case <-t.C:
-			if early == nil && c.phoneGone() {
-				early = &ending{reason: EndPhoneLost}
+			if end, over := c.gone(time.Now()); over && early == nil {
+				early = &end
 				cancel()
 			}
 		}
 	}
 }
 
-func (c *Call) phoneGone() bool {
+func (c *Call) isHeld() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return !c.lostAt.IsZero() && time.Since(c.lostAt) >= c.s.Timing.Rejoin
+	return c.held
+}
+
+func (c *Call) gone(now time.Time) (ending, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if end, over := c.overdueLocked(now); over {
+		return end, true
+	}
+	if c.meeting != nil && !c.lostAt.IsZero() && now.Sub(c.lostAt) >= c.s.Timing.Rejoin {
+		return ending{reason: EndPhoneLost}, true
+	}
+	return ending{}, false
 }
 
 func (c *Call) connected(end ending, ok bool) {
@@ -430,6 +456,9 @@ func (c *Call) pumpSpeaker(ctx context.Context, dev Device) {
 		if err := dev.ReadSpeaker(frame); err != nil {
 			c.End(deviceEnd(dev), "")
 			return
+		}
+		if c.isHeld() {
+			continue
 		}
 		if c.isRedialling() {
 			clear(frame)
@@ -658,8 +687,8 @@ func (c *Call) pause(ctx context.Context, dev Device, wait time.Duration) (endin
 		return end, true
 	case <-t.C:
 	}
-	if c.phoneGone() {
-		return ending{reason: EndPhoneLost}, true
+	if end, over := c.gone(time.Now()); over {
+		return end, true
 	}
 	return ending{}, false
 }
@@ -683,6 +712,11 @@ func (c *Call) stopped(ctx context.Context, dev Device) (ending, bool) {
 func (c *Call) watch(ctx context.Context, dev Device) ending {
 	started := time.Now()
 	deadline := started.Add(c.limit)
+	if c.limit > 0 {
+		c.mu.Lock()
+		c.limitEnd = deadline
+		c.mu.Unlock()
+	}
 	warned, missing := false, 0
 	for {
 		if end, stop := c.pause(ctx, dev, c.s.Timing.Poll); stop {
