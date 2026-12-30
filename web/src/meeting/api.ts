@@ -1,6 +1,6 @@
 import { fetchOutbox, MOCK_MODE, outboxFileUrl, rawTransport } from '../api'
 import { mockMeetingClient } from './mock'
-import { normalizeCaption, normalizeMeeting, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
+import { normalizeCaption, normalizeMeeting, type Meeting, type MeetingCaption, type MeetingSpeakMode, type StagedSlides } from './types'
 import type { SlidesCancel, SlidesProgress } from './slides'
 
 export type MeetingPresentationAction = 'start' | 'qa' | 'end'
@@ -19,6 +19,9 @@ export interface MeetingApiClient {
   convertSlides: (files: File[], onProgress: SlidesProgress, cancel: SlidesCancel) => Promise<Blob[]>
   outboxFiles: (botId: string) => Promise<{ name: string; size: number }[]>
   outboxFileBlob: (botId: string, name: string) => Promise<Blob>
+  stagedSlides: () => Promise<StagedSlides | null>
+  stagedSlidesFile: () => Promise<Blob>
+  deleteStagedSlides: () => Promise<void>
   repeat: (seen: Pick<Meeting, 'id'>, seq: number) => Promise<Meeting | null>
 }
 
@@ -84,6 +87,22 @@ const httpMeetingClient: MeetingApiClient = {
   async convertSlides(files, onProgress, cancel) {
     const { convertFilesToSlides } = await import('./slides')
     return convertFilesToSlides(files, onProgress, cancel)
+  },
+  async stagedSlides() {
+    const res = await rawTransport.request('GET', '/meeting/staged-slides')
+    const staged = res && typeof res === 'object' ? (res as { staged?: unknown }).staged : null
+    return staged && typeof staged === 'object' ? (staged as StagedSlides) : null
+  },
+  async stagedSlidesFile() {
+    const url = await rawTransport.blobUrl('/meeting/staged-slides/file')
+    try {
+      return await (await fetch(url)).blob()
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  },
+  async deleteStagedSlides() {
+    await rawTransport.request('DELETE', '/meeting/staged-slides')
   },
   async outboxFiles(botId) {
     const { files } = await fetchOutbox(botId)

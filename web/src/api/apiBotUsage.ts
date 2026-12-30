@@ -94,10 +94,6 @@ export async function fetchApiBotUsage(botId: string): Promise<ApiBotUsage> {
   return toApiBotUsage(await rawTransport.request('GET', `/bots/${encodeURIComponent(botId)}/api-usage`))
 }
 
-export function formatTokensK(n: number): string {
-  return n >= 10_000 ? `${Math.round(n / 1000)}k` : String(n)
-}
-
 export function apiBotConfirmedUsd(u: ApiBotUsage): number {
   return u.cost_microusd.recorded / 1e6
 }

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchLineageStats, type LineageLineStat } from '../api/lineage'
-import { compactTokens } from '../lib/composerCost'
 import { useT } from '../lib/i18n'
 import { msgTimeLabel, msgTimeTitle } from '../lib/msgTime'
 import './projectLineageSection.css'
+import { tokenCountLabel } from '../lib/contextSize'
 
 export function ProjectLineageSection({ projectId }: { projectId: string }) {
   const t = useT()
@@ -88,7 +88,7 @@ export function ProjectLineageSection({ projectId }: { projectId: string }) {
             const updated = cp?.updated_at ?? item.recent_claims[0]?.updated_at ?? null
             const hasTokens = item.tokens.input_tokens > 0
             const ratioPct = hasTokens ? `${(item.tokens.hit_ratio * 100).toFixed(1)}%` : '—'
-            const savedStr = hasTokens ? compactTokens(item.tokens.saved_input_tokens) : '—'
+            const savedStr = hasTokens ? tokenCountLabel(item.tokens.saved_input_tokens) : '—'
 
             return (
               <div key={item.line} className="project-lineage-row" role="row" data-line={item.line}>

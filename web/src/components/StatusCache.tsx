@@ -3,18 +3,18 @@ import { useCacheInput } from '../hooks/useCacheInput'
 import { cacheLabel, cacheView, contextFallback, type CostStatus } from '../lib/composerCost'
 import { t, useT } from '../lib/i18n'
 
-export function StatusCache({ botId, status }: { botId: string; status: CostStatus | null }) {
+export function StatusCache({ botId, status, context = true }: { botId: string; status: CostStatus | null; context?: boolean }) {
   useT()
   const input = useCacheInput(botId)
-  const ctx = contextFallback({ ...input, status })
+  const ctx = context ? contextFallback({ ...input, status }) : null
   const view = cacheView(input)
   if (!ctx && !view) return null
   return (
     <>
       {ctx ? (
-        <span className="sl-item" data-k="context">
+        <span className="sl-item" data-k="context" title={ctx.title ?? undefined}>
           <span className="sl-k">context</span>
-          <span className="sl-v">{ctx.pct}{ctx.detail ? <span className="sl-dim"> · {ctx.detail}</span> : null}</span>
+          <span className="sl-v">{ctx.text}</span>
         </span>
       ) : null}
       {view ? (

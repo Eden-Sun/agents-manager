@@ -128,7 +128,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'lib/botName.ts',
     'lib/chipOverflow.ts',
     'lib/chipStateText.ts',
-    'lib/contextLabel.ts',
+    'lib/contextSize.ts',
     'lib/modelCapacity.ts',
     'lib/newDirName.ts',
     'lib/shareProfile.ts',

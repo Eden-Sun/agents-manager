@@ -30,6 +30,7 @@ import './unreadChip.css'
 import './cacheClock.css'
 import './keepWarmChip.css'
 import { FrozenBadge } from './FrozenBadge'
+import { contextFigures, contextText } from '../lib/contextSize'
 import { useUserTimeZone } from '../lib/userTime'
 import { WorkModeChipController, WorkModeCornerBadge, type WorkModePopoverTarget } from './WorkModeChipPopover'
 
@@ -260,7 +261,8 @@ export function UnreadChip() {
       const used = pc?.context_used_tokens
       const size = pc?.context_size
       const codexUsage = pinned && b.kind === 'codex' && used != null && size != null && Number.isFinite(used) && Number.isFinite(size) && used >= 0 && size > 0 ? Math.max(0, Math.min(1, used / size)) : null
-      const codexUsageTitle = pinned && b.kind === 'codex' ? `context · ${codexUsage === null ? t('未知') : `${(codexUsage * 100).toFixed(1)}%`}` : null
+      const codexFigures = pinned && b.kind === 'codex' ? contextFigures({ tokens: codexUsage !== null ? used ?? null : null, pct: codexUsage !== null ? codexUsage * 100 : null, size: size ?? null }) : null
+      const codexUsageTitle = codexFigures ? `context ${contextText(codexFigures) ?? t('未知')}` : null
       const proj = projectMap.get(b.project_id)
       const canWorkMode = narrow && pinned && !b.parent_bot_id && b.role === 'manager' && proj?.mode === 'expert' && proj.work_mode !== undefined
       const chipName = pinned ? withProjectInitial(b.name, projectLabels.get(b.project_id)) : b.name

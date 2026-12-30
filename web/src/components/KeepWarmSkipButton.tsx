@@ -2,18 +2,18 @@ import { useState } from 'react'
 import * as api from '../api'
 import { ApiError } from '../api/types'
 import { useStore } from '../store/store'
-import { compactHintThreshold, compactLimitOf, tokenAmountLabel } from '../lib/compactHint'
+import { compactHintThreshold, compactLimitOf } from '../lib/compactHint'
 import { compactRefusal } from '../lib/compactRefusal'
 import { keepWarmCompactAskTokens } from '../lib/keepWarmCompactAsk'
 import { ConfirmDialog } from './ConfirmDialog'
 import { keepWarmReplied, keepWarmSkippable } from '../lib/keepWarm'
 import { useCacheTick } from '../hooks/useCacheTick'
-import { useLang, useT } from '../lib/i18n'
+import { useT } from '../lib/i18n'
 import './compactButton.css'
+import { tokenCountLabel } from '../lib/contextSize'
 
 export function KeepWarmSkipButton({ botId, touch = false }: { botId: string; touch?: boolean }) {
   const t = useT()
-  const lang = useLang()
   const eligible = useStore((s) => {
     const bot = s.bots.find((b) => b.id === botId)
     return keepWarmSkippable(bot, s.projects.find((p) => p.id === bot?.project_id), s.runs[botId])
@@ -106,7 +106,7 @@ export function KeepWarmSkipButton({ botId, touch = false }: { botId: string; to
     {askOpen && askTokens !== null ? (
       <ConfirmDialog
         open
-        title={t('{name} 目前 context {used}，要順便壓縮嗎？', { name: bot?.name ?? '', used: tokenAmountLabel(askTokens, lang) })}
+        title={t('{name} 目前 context {used}，要順便壓縮嗎？', { name: bot?.name ?? '', used: tokenCountLabel(askTokens) })}
         body={
           <>
             <p>{t('現在快取還是熱的，先壓縮成本低；之後冷掉再重開會重寫整段對話。')}</p>

@@ -206,14 +206,15 @@ func (f pollFallback) AgyTranscript(ctx context.Context, run db.Run) (string, bo
 	return site.Tail(ctx, transcript.AgyPathOf(home, recorded, *run.NativeSessionID, site.IsLocal()), transcript.MaxReadBytes)
 }
 
-func (f pollFallback) CodexScreenNote(ctx context.Context, bot ports.BotID, conversation, duration string) (string, bool, error) {
+func (f pollFallback) CodexScreenNote(ctx context.Context, bot ports.BotID, conversation, runID, duration string) (string, bool, error) {
 	hooks := f.c.lcObs.hooks
 	rt, err := hooks.runtime()
 	if err != nil {
 		return "", false, err
 	}
 	rec := compaction.Recorder{DB: f.c.store, Clock: f.c.rt.Clock, Files: f.c.rt.LocalFS, Host: observewire.NewHookHost(hooks.hookDeps(hooks.resolve(), rt.tracker, rt.asks))}
-	return rec.CodexScreenNote(ctx, bot, conversation, duration)
+	before, _ := f.c.lcTurn.ledger.PromptCache().CompactBefore(runID)
+	return rec.CodexScreenNote(ctx, bot, conversation, duration, before)
 }
 
 func (f pollFallback) MarkCodexLimitHit(ctx context.Context, bot db.Bot, line string) error {

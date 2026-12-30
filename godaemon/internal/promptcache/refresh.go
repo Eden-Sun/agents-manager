@@ -14,12 +14,17 @@ type LineageTokens interface {
 	RecordRolloutTokens(ctx context.Context, botID, sessionID string, total CodexTotalUsage, contextTokens int64) error
 }
 
+type CompactSizes interface {
+	SettleAfter(ctx context.Context, botID string, after int64) error
+}
+
 type Refresher struct {
 	Store    *Store
 	BotHost  func(ctx context.Context, botID string) (string, error)
 	Rollouts ports.TranscriptAccess
 	Files    ports.LocalFS
 	Lineage  LineageTokens
+	Sizes    CompactSizes
 	Events   ports.EventSink
 	Resumed  bool
 }
@@ -52,6 +57,11 @@ func (r Refresher) RefreshCodex(ctx context.Context, runID, botID string, native
 			}
 			return *chunk, true
 		})
+	}
+	if after, ok := r.Store.TakeCompactAfter(runID); ok && r.Sizes != nil {
+		if err := r.Sizes.SettleAfter(ctx, botID, after); err != nil {
+			slog.Warn("prompt cache：壓縮後 context 回寫失敗", "bot_id", botID, "error", err)
+		}
 	}
 	if totals != nil && totals.Context != nil && !r.Resumed {
 		if err := r.Lineage.RecordRolloutTokens(ctx, botID, session, totals.Total, *totals.Context); err != nil {

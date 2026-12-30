@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { pollGateOpen, usePollWhileVisible } from '../hooks/usePollWhileVisible'
 import { apiCacheChip } from '../lib/composerCost'
-import { apiBotConfirmedUsd, fetchApiBotUsage, formatTokensK, type ApiBotUsage } from '../api/apiBotUsage'
+import { apiBotConfirmedUsd, fetchApiBotUsage, type ApiBotUsage } from '../api/apiBotUsage'
 import { fetchClaudeApiCap, putClaudeApiCap, putClaudeApiTurnLimits, type ClaudeApiCap } from '../api/claudeApiCap'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
 import { CapEditor } from './CapEditor'
 import './apiBotUsageBar.css'
+import { tokenCountLabel } from '../lib/contextSize'
 
 const POLL_MS = 10_000
 
@@ -299,8 +300,8 @@ export function ApiBotUsageBar({
         >
           <span className="sl-k">context</span>
           <span className="sl-v">
-            {formatTokensK(usage.context.tokens)}
-            {usage.context.compact_at !== null ? ` / ${t('壓縮門檻 {n}', { n: formatTokensK(usage.context.compact_at) })}` : ''}
+            {tokenCountLabel(usage.context.tokens)}
+            {usage.context.compact_at !== null ? ` / ${t('壓縮門檻 {n}', { n: tokenCountLabel(usage.context.compact_at) })}` : ''}
           </span>
         </span>
       ) : null}

@@ -243,7 +243,7 @@ func (c *core) refreshCodexCacheNow(ctx context.Context, run db.Run, pane string
 	}
 	promptcache.Refresher{
 		Store: c.lcTurn.ledger.PromptCache(), BotHost: c.botHost, Rollouts: c.rt.Transcripts, Files: c.rt.LocalFS,
-		Lineage: lineage.TokenWriter{RW: c.conn}, Events: c.rt.EventSink, Resumed: resumed,
+		Lineage: lineage.TokenWriter{RW: c.conn}, Sizes: compactSizes{c: c}, Events: c.rt.EventSink, Resumed: resumed,
 	}.RefreshCodex(ctx, run.ID, run.BotID, session)
 	if fence == nil {
 		return
