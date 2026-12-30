@@ -94,6 +94,7 @@ const httpMeetingClient: MeetingApiClient = {
   async outboxFileBlob(botId, name) {
     const url = await outboxFileUrl(botId, name)
     const res = await fetch(url)
+    if (!res.ok) throw Object.assign(new Error('outbox file'), { status: res.status })
     return res.blob()
   },
 }

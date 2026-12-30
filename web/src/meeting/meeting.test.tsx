@@ -2007,7 +2007,7 @@ test('slides row polls state every 2s without overlapping requests', async () =>
 })
 
 
-test('a share press that never starts sharing is reported after 10 seconds', async () => {
+test('a share press that opens a menu shows the choices, fails after 10 seconds, and clears once sharing', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const ticks = new Map<number, () => void>()
   let nextId = 1
@@ -2022,10 +2022,12 @@ test('a share press that never starts sharing is reported after 10 seconds', asy
     ticks.delete(id)
   }) as typeof window.clearInterval
   try {
+    let sharingNow = false
     setMeetingApiForTest(makeFakeApi({
       slides: async (cmd) => {
-        if (cmd === 'state') return { sharing: false, page: 1, pages: 2, error: false }
+        if (cmd === 'state') return { sharing: sharingNow, page: 1, pages: 2, error: false }
         if (cmd === 'share') return { ok: true }
+        if (cmd === 'buttons') return ['分享畫面', '其他分享']
         return true
       },
     }))
@@ -2051,12 +2053,19 @@ test('a share press that never starts sharing is reported after 10 seconds', asy
     assert.ok(document.querySelector('[data-k="meeting-share-start"]'))
     await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-share-start"]')!)
     await settle()
+    assert.ok(document.body.textContent?.includes('選單已打開時請點要按的那一個'))
+    assert.ok(document.querySelectorAll('[data-k="meeting-slide-label"]').length >= 2, 'choices must show with the panel closed')
     const tick: () => void = [...ticks.values()][0] ?? (() => {})
     for (let i = 0; i < 5; i++) {
       tick()
       await settle()
     }
     assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('會議沒有開始分享'))
+    sharingNow = true
+    tick()
+    await settle()
+    assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('第 1 / 2 頁'))
+    assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
     await unmountAll()
   } finally {
     window.setInterval = realSetInterval

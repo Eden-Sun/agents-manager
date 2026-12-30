@@ -26,6 +26,7 @@ const ERROR_CODES = new Set([
   'not_found',
   'not_unique',
   'disabled',
+  'gone',
 ])
 
 function errorCode(e: unknown): string {
@@ -48,10 +49,23 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   const [localPages, setLocalPages] = useState(0)
   const [outbox, setOutbox] = useState<{ name: string; size: number }[]>([])
   const [candidates, setCandidates] = useState<string[] | null>(null)
+  const [downloading, setDownloading] = useState(false)
+  const [menuHint, setMenuHint] = useState(false)
   const polling = useRef(false)
   const cancelRef = useRef<SlidesCancel>({ cancelled: false })
   const pendingShare = useRef(false)
   const pendingPolls = useRef(0)
+  const pendingMenuFetched = useRef(false)
+  const busyRef = useRef(false)
+  const failedRef = useRef<string | null>(null)
+
+  const setBusyBoth = (value: boolean) => {
+    busyRef.current = value
+    setBusy(value)
+  }
+  useEffect(() => {
+    failedRef.current = failed
+  }, [failed])
 
   const api = () => getMeetingApi()
 
@@ -71,6 +85,19 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
         setState(next)
         if (pendingShare.current && !next.sharing) {
           pendingPolls.current++
+          if (pendingPolls.current >= 1 && !pendingMenuFetched.current) {
+            pendingMenuFetched.current = true
+            try {
+              const offered = await api().slides('buttons')
+              if (Array.isArray(offered)) {
+                const list = offered.filter((x): x is string => typeof x === 'string')
+                if (list.length > 0) {
+                  setCandidates(list)
+                  setMenuHint(true)
+                }
+              }
+            } catch {}
+          }
           if (pendingPolls.current >= 5) {
             pendingShare.current = false
             pendingPolls.current = 0
@@ -79,6 +106,10 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
         } else if (next.sharing) {
           pendingShare.current = false
           pendingPolls.current = 0
+          pendingMenuFetched.current = false
+          setCandidates(null)
+          setMenuHint(false)
+          if (failedRef.current === 'no_share') setFailed(null)
         }
       }
     } catch {
@@ -97,20 +128,17 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     return () => clearInterval(id)
   }, [])
 
+  const loadOutbox = async () => {
+    try {
+      setOutbox(await api().outboxFiles(meeting.bot_id))
+    } catch {
+      setOutbox([])
+    }
+  }
+
   useEffect(() => {
     if (!panelOpen) return
-    let alive = true
-    void api()
-      .outboxFiles(meeting.bot_id)
-      .then((list) => {
-        if (alive) setOutbox(list)
-      })
-      .catch(() => {
-        if (alive) setOutbox([])
-      })
-    return () => {
-      alive = false
-    }
+    void loadOutbox()
   }, [panelOpen, meeting.bot_id])
 
   const sharing = state?.sharing === true
@@ -127,11 +155,11 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     }
   }, [thumbUrl])
 
-  const uploadFiles = async (files: File[]) => {
-    if (!files.length || busy) return
+  const uploadFiles = async (files: File[], internal = false) => {
+    if (!files.length || (!internal && busyRef.current)) return
     const cancel: SlidesCancel = { cancelled: false }
     cancelRef.current = cancel
-    setBusy(true)
+    setBusyBoth(true)
     setFailed(null)
     setProgress({ done: 0, total: 0 })
     try {
@@ -157,23 +185,37 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     } catch (e) {
       if (!cancel.cancelled) setFailed(errorCode(e))
     } finally {
-      setBusy(false)
+      setBusyBoth(false)
       setProgress(null)
     }
   }
 
   const pickOutbox = async (name: string) => {
-    if (busy) return
+    if (busyRef.current) return
+    setBusyBoth(true)
+    setDownloading(true)
+    setFailed(null)
+    let file: File
     try {
       const blob = await api().outboxFileBlob(meeting.bot_id, name)
-      await uploadFiles([new File([blob], name, { type: blob.type || 'application/octet-stream' })])
+      file = new File([blob], name, { type: blob.type || 'application/octet-stream' })
     } catch (e) {
-      setFailed(errorCode(e))
+      setDownloading(false)
+      setBusyBoth(false)
+      if ((e as { status?: unknown })?.status === 404) {
+        setFailed('gone')
+        void loadOutbox()
+      } else {
+        setFailed(errorCode(e))
+      }
+      return
     }
+    setDownloading(false)
+    await uploadFiles([file], true)
   }
 
   const startShare = async (label?: string) => {
-    setBusy(true)
+    setBusyBoth(true)
     setFailed(null)
     try {
       const r = await api().slides('share', label)
@@ -182,7 +224,9 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       if (m?.ok === true) {
         pendingShare.current = true
         pendingPolls.current = 0
+        pendingMenuFetched.current = false
         setCandidates(null)
+        setMenuHint(false)
       } else {
         const reason = typeof m?.reason === 'string' ? m.reason : 'failed'
         if (offered.length > 0) setCandidates(offered)
@@ -192,7 +236,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     } catch (e) {
       setFailed(errorCode(e))
     } finally {
-      setBusy(false)
+      setBusyBoth(false)
     }
   }
 
@@ -209,7 +253,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   }
 
   const run = async (cmd: string) => {
-    setBusy(true)
+    setBusyBoth(true)
     setFailed(null)
     try {
       const r = await api().slides(cmd)
@@ -219,7 +263,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     } catch (e) {
       setFailed(errorCode(e))
     } finally {
-      setBusy(false)
+      setBusyBoth(false)
     }
   }
 
@@ -252,7 +296,9 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
                               ? t('不支援這種檔案')
                               : code === 'decode_failed'
                                 ? t('檔案無法轉成圖片')
-                                : t('操作失敗')
+                                : code === 'gone'
+                                  ? t('檔案已過期或不存在')
+                                  : t('操作失敗')
 
   const statusText = failed
     ? failText(failed)
@@ -342,6 +388,11 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
             />
           </label>
           <div className="mtg-slide-state">{t('暫存檔案')}</div>
+          {downloading ? (
+            <span className="mtg-slide-state" role="status">
+              {t('下載檔案中')}
+            </span>
+          ) : null}
           {outbox.map((f) => (
             <button
               key={f.name}
@@ -371,32 +422,34 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
               </button>
             </div>
           ) : null}
-          {candidates && candidates.length > 0 && !sharing ? (
-            <div className="mtg-slides-panel">
-              <span className="mtg-slide-state">{t('畫面有多個分享按鈕，請點一個')}</span>
-              {candidates.map((label, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  className="btn mtg-speak-opt"
-                  data-k="meeting-slide-label"
-                  disabled={busy}
-                  onClick={() => void startShare(label)}
-                >
-                  {label}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="btn mtg-speak-opt"
-                data-k="meeting-slide-refresh"
-                disabled={busy}
-                onClick={() => void refreshCandidates()}
-              >
-                {t('重新整理')}
-              </button>
-            </div>
-          ) : null}
+        </div>
+      ) : null}
+      {candidates && candidates.length > 0 && !sharing ? (
+        <div className="mtg-slides-panel">
+          <span className="mtg-slide-state">
+            {menuHint ? t('選單已打開時請點要按的那一個') : t('畫面有多個分享按鈕，請點一個')}
+          </span>
+          {candidates.map((label, i) => (
+            <button
+              key={i}
+              type="button"
+              className="btn mtg-speak-opt"
+              data-k="meeting-slide-label"
+              disabled={busy}
+              onClick={() => void startShare(label)}
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="btn mtg-speak-opt"
+            data-k="meeting-slide-refresh"
+            disabled={busy}
+            onClick={() => void refreshCandidates()}
+          >
+            {t('重新整理')}
+          </button>
         </div>
       ) : null}
     </div>

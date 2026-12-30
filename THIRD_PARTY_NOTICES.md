@@ -7417,7 +7417,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
    END OF TERMS AND CONDITIONS
 ~~~~
 
-Header of build/pdf.mjs:
+Header of legacy/build/pdf.mjs:
 
 ~~~~
 /**
@@ -7445,9 +7445,10 @@ Header of build/pdf.mjs:
  * pdfjsVersion = 6.5.438
  * pdfjsBuild = 0a4153349
  */
+/******/
 ~~~~
 
-Header of build/pdf.worker.min.mjs:
+Header of legacy/build/pdf.worker.min.mjs:
 
 ~~~~
 /**
