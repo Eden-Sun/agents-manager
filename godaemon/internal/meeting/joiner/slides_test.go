@@ -1090,6 +1090,71 @@ func TestSlidesStreamCloneStopEndsFrames(t *testing.T) {
 	}
 }
 
+func TestSlidesNewStreamCloneStopEndsFrames(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	var foreign bool
+	if err := s.eval("__foreignClone()", &foreign); err != nil || !foreign {
+		t.Fatalf("foreign clone: %v %v", foreign, err)
+	}
+	var cloned bool
+	if err := s.eval("__shareNewStreamClone()", &cloned); err != nil || !cloned {
+		t.Fatalf("new stream clone replace: %v %v", cloned, err)
+	}
+	awaitSharing(t, s, true)
+	out := slideCmd(t, s, "stop")
+	if out != true {
+		t.Fatalf("stop cmd: %v", out)
+	}
+	waitFor(t, 10*time.Second, "new stream clone ended", func() bool {
+		var st string
+		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st == "ended"
+	})
+	var fst string
+	if err := s.eval("__foreignCloneTrack.readyState", &fst); err != nil || fst != "live" {
+		t.Fatalf("foreign stream clone must stay live: %q %v", fst, err)
+	}
+	awaitSharing(t, s, false)
+	before := framesDecoded(t, r)
+	time.Sleep(1500 * time.Millisecond)
+	after := framesDecoded(t, r)
+	if after-before > 15 {
+		t.Fatalf("frames must stop after stop ends the new-stream clone: before=%d after=%d", before, after)
+	}
+}
+
+func TestSlidesSwapStopCloneWithinTickKeepsSharing(t *testing.T) {
+	_, s, events := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	var swapped bool
+	if err := s.eval("__swapStopClone()", &swapped); err != nil || !swapped {
+		t.Fatalf("swap stop clone: %v %v", swapped, err)
+	}
+	awaitSharing(t, s, true)
+	time.Sleep(700 * time.Millisecond)
+	if ended := slideEnded(t, s); ended != "" {
+		t.Fatalf("swap within one tick must not leave an ended reason, got %q", ended)
+	}
+	got := drainSlideEvents(events, 100*time.Millisecond)
+	if hasSlideEvent(got, "lost") {
+		t.Fatalf("swap within one tick must not log lost: %v", got)
+	}
+	out := slideCmd(t, s, "stop")
+	if out != true {
+		t.Fatalf("stop cmd: %v", out)
+	}
+	waitFor(t, 10*time.Second, "swap clone ended by stop", func() bool {
+		var st string
+		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st == "ended"
+	})
+}
+
 func TestSlidesSameLabelTwiceBeforeGrantOneClick(t *testing.T) {
 	r, s, _ := joinedSlides(t, true)
 	var res string

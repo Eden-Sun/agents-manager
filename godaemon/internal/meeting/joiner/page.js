@@ -416,6 +416,17 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         st.clone = () => { const c = origClone(); wrapStreamClone(c); c.getVideoTracks().forEach(registerTrack); return c };
         return st;
       };
+      try {
+        if (N.Stream && N.Stream.prototype && !N.Stream.prototype.__amCloneWrapped) {
+          N.Stream.prototype.__amCloneWrapped = true;
+          const origStreamClone = N.Stream.prototype.clone;
+          N.Stream.prototype.clone = function () {
+            const c = origStreamClone.call(this);
+            if (this.getTracks().some(t => slideTracks.has(t))) { wrapStreamClone(c); c.getVideoTracks().forEach(registerTrack) }
+            return c;
+          };
+        }
+      } catch {}
       media.getDisplayMedia = async () => {
         if (expired) { slideEvent('asked', { result: 'refused', why: 'expired' }); return denied() }
         if (!armedUntil || N.now() > armedUntil) { slideEvent('asked', { result: 'refused', why: 'not_armed' }); return denied() }
@@ -437,7 +448,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           void pumpFrame();
           slideTimer = N.setInterval(() => {
             const cur = attachedNow();
-            if (cur) { seenAttached = true; lastAttachedAt = N.now() }
+            if (cur) { seenAttached = true; lastAttachedAt = N.now(); lastEnd = null; endedSinceGrant = false }
             const aNow = senderOf();
             if (aNow && aNow.pc.connectionState !== lastConnState) { lastConnState = aNow.pc.connectionState; slideEvent('conn', { state: lastConnState, connections: connCount() }) }
             if (!cur && (wasAttached || seenAttached) && grantedAt && !endedSinceGrant) {

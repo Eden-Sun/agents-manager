@@ -100,6 +100,28 @@ if (mode === 'slides') {
     await window.__shareSender.replaceTrack(t);
     return true;
   };
+  window.__shareNewStreamClone = async () => {
+    const st2 = new MediaStream(window.__shareStream).clone();
+    const t = st2.getVideoTracks()[0];
+    window.__cloneTrack = t;
+    await window.__shareSender.replaceTrack(t);
+    return true;
+  };
+  window.__foreignClone = () => {
+    const cv = document.createElement('canvas');
+    const c = cv.captureStream().clone();
+    window.__foreignCloneTrack = c.getVideoTracks()[0];
+    return true;
+  };
+  window.__swapStopClone = async () => {
+    const c = window.__shareTrack.clone();
+    window.__cloneTrack = c;
+    const sender = window.__shareSender;
+    window.__shareSender = null;
+    window.__shareTrack.stop();
+    await sender.replaceTrack(c);
+    return true;
+  };
   window.__shareClone = async () => {
     const c = window.__shareTrack.clone();
     window.__cloneTrack = c;
