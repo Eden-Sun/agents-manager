@@ -18,6 +18,7 @@ import (
 const group = "ai-text"
 
 type VoiceCalls interface {
+	Prepare(ctx context.Context, botID string)
 	Start(ctx context.Context, botID string) (*voicecall.Call, *voicecall.Link, *voicecall.Refusal)
 	Resume(botID, callID string, confirm bool) (*voicecall.Call, *voicecall.Link, *voicecall.Refusal)
 	HangUpCall(botID, callID string) bool
