@@ -443,7 +443,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       };
       const registerOurClones = (before, c) => {
         const after = c.getTracks();
-        before.forEach((t, i) => { if (slideTracks.has(t) && after[i]) registerTrack(after[i]) });
+        before.forEach((t, i) => { if (slideTracks.has(t) && t.kind === 'video' && after[i] && after[i].kind === t.kind) registerTrack(after[i]) });
       };
       const wrapStreamClone = st => {
         if (!st || st.__amWrapped) return st;
