@@ -280,12 +280,7 @@ func (s *Service) musePlanPreflight(ctx context.Context, botID ports.BotID) erro
 	if msg := muse.ArgsOverrideRefusal(plan, configured, extraArgs); msg != "" {
 		return &ports.LcError{Kind: ports.LcBad, Message: msg}
 	}
-	effective := configured
-	if effective == "" {
-		if overrides := muse.ModelArgsValues(extraArgs); len(overrides) > 0 {
-			effective = overrides[0]
-		}
-	}
+	effective := muse.EffectiveModel(configured, extraArgs)
 	cachedDefault := ""
 	if effective == "" && s.d.CachedModels != nil {
 		if list, found := s.d.CachedModels(host, bot.Kind, bot.Identity); found {

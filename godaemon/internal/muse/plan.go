@@ -93,6 +93,16 @@ func ModelArgsValues(args []string) []string {
 	return out
 }
 
+func EffectiveModel(configured string, args []string) string {
+	if m := strings.TrimSpace(configured); m != "" {
+		return m
+	}
+	if overrides := ModelArgsValues(args); len(overrides) > 0 {
+		return strings.TrimSpace(overrides[0])
+	}
+	return ""
+}
+
 func ArgsOverrideRefusal(plan, configured string, args []string) string {
 	cfg := normalizePlanModelID(configured)
 	for _, v := range ModelArgsValues(args) {

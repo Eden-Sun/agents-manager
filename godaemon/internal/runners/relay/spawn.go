@@ -231,7 +231,7 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 	if body.Purpose == "agent" && body.Kind == muse.Kind && d.Quotas != nil {
 		ci := d.childPretrustIdentity(ctx, bot, host, body.Kind, body.Identity)
 		ident := ci
-		if strings.TrimSpace(body.Identity) == "" {
+		if bot.Kind == body.Kind && strings.TrimSpace(body.Identity) == "" {
 			if run, rerr := d.activeRun(ctx, bot.ID); rerr == nil && run != nil && run.RuntimeIdentity != nil {
 				if v := strings.TrimSpace(*run.RuntimeIdentity); v != "" {
 					ident = &v

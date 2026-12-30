@@ -114,3 +114,15 @@ func TestPlanStartRefusal(t *testing.T) {
 		t.Fatalf("missing cached default stays permitted: %q", msg)
 	}
 }
+
+func TestEffectiveModel(t *testing.T) {
+	if got := EffectiveModel("muse-ember-1.1", []string{"--model", "other"}); got != "muse-ember-1.1" {
+		t.Fatalf("configured model wins: %q", got)
+	}
+	if got := EffectiveModel("", []string{"--reasoning-effort", "high", "--model=muse-ember-1.1"}); got != "muse-ember-1.1" {
+		t.Fatalf("first override when nothing configured: %q", got)
+	}
+	if got := EffectiveModel("  ", nil); got != "" {
+		t.Fatalf("nothing anywhere stays empty: %q", got)
+	}
+}

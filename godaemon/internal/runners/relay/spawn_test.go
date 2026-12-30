@@ -1060,3 +1060,23 @@ func TestSpawnBeginUsesRunningIdentityForPlanCheck(t *testing.T) {
 		t.Fatalf("an unrecorded running identity falls back to the configured identity: %v", r)
 	}
 }
+
+func TestSpawnBeginCrossKindParentRunningIdentityIgnored(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE runs SET runtime_identity='cc-special' WHERE id=?", f.run)
+	f.deps.Quotas = fakeSpawnPlansByIdentity{plans: map[string]string{"": "Muse Code Everyday Usage"}}
+	f.support.models = map[string]any{
+		"local/muse": map[string]any{"models": []map[string]any{
+			{"id": "muse-wonder-1.0", "is_default": true},
+		}},
+	}
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("a claude parent's running identity must not leak into the muse default account check: %v", r)
+	}
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-wonder-1.0"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("cross-kind child must be checked against the default muse account plan: %v", r)
+	}
+}

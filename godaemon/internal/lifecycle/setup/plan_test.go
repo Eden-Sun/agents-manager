@@ -1,8 +1,11 @@
 package setup
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
 func TestMusePlanBlockedModelRefusedAtPaneBuild(t *testing.T) {
@@ -76,5 +79,31 @@ func TestMuseArgsModelOverrideCheckedAtPaneBuild(t *testing.T) {
 	bot.ArgsJSON = `["-m","muse-wonder-1.0"]`
 	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run-1", "proj-alfa", nil); err == nil || !strings.Contains(err.Error(), "不能用 muse-wonder-1.0") {
 		t.Fatalf("a blocked --model in args must be refused even with an allowed configured model: %v", err)
+	}
+}
+
+func TestMuseIdentityArgsModelOverrideCheckedAtPaneBuild(t *testing.T) {
+	h := newHarness(t, "")
+	h.PlanFor = func(host, kind string, identity *string) (string, bool) {
+		return "Muse Code Everyday Usage", true
+	}
+	h.CachedModels = func(string, string, *string) (any, bool) {
+		return map[string]any{"models": []map[string]any{{"id": "muse-wonder-1.0", "is_default": true}}}, true
+	}
+	bot := testBot("muse")
+	bot.Model = nil
+	bot.ArgsJSON = `[]`
+	bot.Identity = ptr("mu1")
+	h.Identities = func(_ context.Context, _ string) []tools.Identity {
+		return []tools.Identity{{Name: "mu1", Kind: "muse", Args: []string{"--model", "muse-ember-1.1"}}}
+	}
+	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run-1", "proj-alfa", nil); err != nil {
+		t.Fatalf("an allowed --model in identity args must win over the blocked cached default, matching restart preflight: %v", err)
+	}
+	h.Identities = func(_ context.Context, _ string) []tools.Identity {
+		return []tools.Identity{{Name: "mu1", Kind: "muse", Args: []string{"--model", "muse-wonder-1.0"}}}
+	}
+	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run-1", "proj-alfa", nil); err == nil || !strings.Contains(err.Error(), "不能用 muse-wonder-1.0") {
+		t.Fatalf("a blocked --model in identity args must be refused at pane build: %v", err)
 	}
 }

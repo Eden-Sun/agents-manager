@@ -152,6 +152,18 @@ func reserveInstanceEnv(env map[string]string, instance string, localDataDir *st
 	}
 }
 
+func (d Deps) identityArgs(ctx context.Context, bot db.Bot, host string) []string {
+	if bot.Identity == nil || strings.TrimSpace(*bot.Identity) == "" || d.Identities == nil {
+		return nil
+	}
+	for _, id := range d.Identities(ctx, host) {
+		if id.Kind == bot.Kind && id.Name == *bot.Identity {
+			return id.Args
+		}
+	}
+	return nil
+}
+
 func (d Deps) PaneEnv(ctx context.Context, bot db.Bot, host, runID, agentName string, shimDir *string) (map[string]string, error) {
 	h, err := d.lookup(ctx, host)
 	if err != nil {
@@ -253,14 +265,11 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	if bot.Kind == muse.Kind && d.PlanFor != nil {
 		if plan, ok := d.PlanFor(host, bot.Kind, bot.Identity); ok {
 			configured := trimmedOpt(bot.Model)
-			overrides := muse.ModelArgsValues(botArgs(bot))
-			if msg := muse.ArgsOverrideRefusal(plan, configured, botArgs(bot)); msg != "" {
+			extraArgs := append(append([]string{}, d.identityArgs(ctx, bot, host)...), botArgs(bot)...)
+			if msg := muse.ArgsOverrideRefusal(plan, configured, extraArgs); msg != "" {
 				return nil, errors.New(msg)
 			}
-			effective := configured
-			if effective == "" && len(overrides) > 0 {
-				effective = overrides[0]
-			}
+			effective := muse.EffectiveModel(configured, extraArgs)
 			cachedDefault := ""
 			if effective == "" && d.CachedModels != nil {
 				if list, found := d.CachedModels(host, bot.Kind, bot.Identity); found {
