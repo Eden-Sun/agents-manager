@@ -110,6 +110,31 @@ func TestOnlyWordsForTheManagementEntryAreTakenIn(t *testing.T) {
 	}
 }
 
+func TestAKeepWarmTurnIsNotTakenInButTheSameWordsInANormalTurnAre(t *testing.T) {
+	s, ctx := managed(t), context.Background()
+	const ping = "keep-warm ping: reply with only \"ok\". Do not run tools or check anything."
+	if err := s.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "INSERT INTO turns (id,conversation_id,origin,status,client_request_id,created_at) VALUES ('kw1','c1','web','completed','keep-warm:2026-12-30T00:00:00.000Z:1','t'),('kw2','c1','web','completed','keepalive:old','t'),('n1','c1','web','completed',NULL,'t')")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kw1, kw2, normal := "kw1", "kw2", "n1"
+	if got, err := IngestIfManagementMessage(ctx, s, "b1", "m1", &kw1, ping); got != nil || err != nil {
+		t.Fatal("a keep-warm turn is not taken in", got, err)
+	}
+	if got, err := IngestIfManagementMessage(ctx, s, "b3", "m2", &kw2, ping); got != nil || err != nil {
+		t.Fatal("a legacy keep-warm turn is not taken in", got, err)
+	}
+	if got := items(t, s, "1=1"); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	got, err := IngestIfManagementMessage(ctx, s, "b1", "m3", &normal, ping)
+	if err != nil || got == nil || *got.OwnerBotID != "b1" || *got.SourceMessageID != "m3" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
 func TestTheOwnerIsJudgedByWhatTheTransactionSees(t *testing.T) {
 	ctx := context.Background()
 	b2, b1 := "b2", "b1"

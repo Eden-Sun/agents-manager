@@ -60,6 +60,7 @@ type Plan struct {
 	Anchor  string
 	AgeSecs int64
 	Round   int64
+	Text    string
 }
 
 func (s *Service) anchorOf(ctx context.Context, bot db.Bot, run db.Run, now time.Time) (*string, *cacheclock.LastTurn, error) {
@@ -167,7 +168,7 @@ func (s *Service) Plan(ctx context.Context, bot db.Bot, run db.Run, now time.Tim
 		return nil, nil
 	}
 	age := int64(now.Sub(anchorT) / time.Second)
-	plan := func(step Step) *Plan { return &Plan{Step: step, Anchor: *anchor, AgeSecs: age} }
+	plan := func(step Step) *Plan { return &Plan{Step: step, Anchor: *anchor, AgeSecs: age, Text: KeepWarmText} }
 	if cacheclock.CompactedSince(anchor, last) || (bot.Kind == "codex" && last != nil && last.CompactCommand) {
 		return plan(StepWait), nil
 	}
@@ -399,7 +400,7 @@ func (s *Service) sendKeepWarm(ctx context.Context, bot db.Bot, run db.Run, plan
 	if plan.Round > 0 {
 		crid = fmt.Sprintf("%s:%d", crid, plan.Round)
 	}
-	turn, err := s.turns.SendPrompt(ctx, ports.PromptRequest{BotID: ports.BotID(bot.ID), Text: KeepWarmText, ClientRequestID: &crid, ExpectedRunID: &runID})
+	turn, err := s.turns.SendPrompt(ctx, ports.PromptRequest{BotID: ports.BotID(bot.ID), Text: plan.Text, ClientRequestID: &crid, ExpectedRunID: &runID})
 	if err != nil {
 		s.windows.Drop(run.ID)
 		slog.Info("primary keep-warm not sent this round; will retry", "bot", bot.Name, "error", err)
