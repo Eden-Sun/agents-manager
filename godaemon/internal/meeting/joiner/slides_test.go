@@ -1008,3 +1008,56 @@ func TestSlidesLabelTurnsToStopShareAlready(t *testing.T) {
 		t.Fatal("share must still be live")
 	}
 }
+
+func TestSlidesOldShareSenderGapKeepsGuard(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; document.getElementById('sharetoggle').hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "")); !ok {
+		t.Fatalf("toggle share: reason=%q", reason)
+	}
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+	time.Sleep(16 * time.Second)
+	var ignored any
+	if err := s.eval("__shareSender.replaceTrack(null); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	out := slideShare(t, s, "")
+	m, _ := out.(map[string]any)
+	if m["already"] != true {
+		t.Fatalf("press during a sender gap of an old share must be already: %v", out)
+	}
+	var clicks int
+	if err := s.eval("window.__clicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 1 {
+		t.Fatalf("press during sender gap must not click: clicks=%d", clicks)
+	}
+	buttons := slideCmd(t, s, "buttons")
+	if list, _ := buttons.([]any); len(list) != 0 {
+		t.Fatalf("buttons must be empty while the share runs: %v", buttons)
+	}
+	var reshared bool
+	if err := s.eval("__reshare()", &reshared); err != nil || !reshared {
+		t.Fatalf("re-add track: %v %v", reshared, err)
+	}
+	waitFor(t, 15*time.Second, "same share after re-add", func() bool {
+		sharing, _ := slideState(t, s)
+		return sharing && slideEnded(t, s) == ""
+	})
+	if err := s.eval("__shareSender.replaceTrack(null); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 25*time.Second, "lost after grace", func() bool { return slideEnded(t, s) == "detached" })
+	slideShare(t, s, "")
+	if err := s.eval("window.__clicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 2 {
+		t.Fatalf("press after confirmed loss must click exactly once more: clicks=%d", clicks)
+	}
+}

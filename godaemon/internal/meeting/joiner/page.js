@@ -274,6 +274,10 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const attachedNow = () => { const a = senderOf(); return !!a && a.sender.track.readyState !== 'ended' };
       const anyVideoSender = () => pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && x.track.kind === 'video') } catch { return false } });
       const connCount = () => pcs.filter(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && slideTracks.has(x.track)) } catch { return false } }).length;
+      const runningShare = () => {
+        const nowMs = N.now();
+        return attachedNow() || (grantedAt > 0 && !endedSinceGrant && (nowMs - grantedAt < 15000 || (lastAttachedAt >= grantedAt && nowMs - lastAttachedAt <= 10000)));
+      };
       const registerTrack = t => {
         if (slideTracks.has(t)) return t;
         slideTracks.add(t);
@@ -454,7 +458,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       };
       const pressEl = e => {
         const nowMs = N.now();
-        if (attachedNow() || (grantedAt && !endedSinceGrant && nowMs - grantedAt < 15000)) return { ok: true, already: true, candidates: shareCandidates().length };
+        if (runningShare()) return { ok: true, already: true, candidates: shareCandidates().length };
         armedUntil = nowMs + 30000;
         lastPressAt = nowMs;
         grantedSincePress = false;
@@ -462,7 +466,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         return { ok: true, candidates: shareCandidates().length };
       };
       const sharePress = label => {
-        if (attachedNow() || (grantedAt && !endedSinceGrant && N.now() - grantedAt < 15000)) return { ok: true, already: true, candidates: 0 };
+        if (runningShare()) return { ok: true, already: true, candidates: 0 };
         const want = norm(label || '');
         const all = shareCandidates();
         if (!want) {
@@ -486,7 +490,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (cmd === 'stop') { armedUntil = 0; stopCause = 'user'; slideEvent('stopped_by_user', termExtra()); markEnded('stopped_by_user'); stopSlides(); stopCause = ''; return true }
         if (cmd === 'share') return sharePress(label);
         if (cmd === 'buttons') {
-          if (attachedNow() || (grantedAt && !endedSinceGrant && N.now() - grantedAt < 15000)) return [];
+          if (runningShare()) return [];
           if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 3000) return [];
           return shareCandidates().map(labelOf);
         }
