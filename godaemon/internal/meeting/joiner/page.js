@@ -384,7 +384,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (seenAttached && !attached && lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) return 'lost';
         if (endedSinceGrant) return 'idle';
         const startRef = grantedAt || lastPressAt;
-        if (startRef && lastRiseAt === 0 && N.now() - startRef <= 30000) return 'starting';
+        if (startRef && lastRiseAt === 0 && N.now() - startRef <= (grantedAt ? 30000 : 10000)) return 'starting';
         if (seenAttached || grantedAt) return 'unknown';
         return 'idle';
       };
@@ -512,12 +512,12 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           const e = pinnedControl;
           const lab = e.getAttribute('aria-label') || '';
           const group = toolbarEl();
-          if (e.isConnected && shown(e) && group && group.contains(e) && !isRec(e) && (lab === p.share || (lab.includes('分享') && lab !== p.leave))) return [e];
+          if (e.isConnected && shown(e) && group && group.contains(e) && !isRec(e) && (lab.trim() === p.share.trim() || (lab.trim().includes('分享') && lab.trim() !== p.leave.trim()))) return [e];
           pinnedControl = null;
         }
         const group = toolbarEl();
         if (!group) return [];
-        return [...group.querySelectorAll('button')].filter(e => shown(e) && e.getAttribute('aria-label') === p.share && !isRec(e));
+        return [...group.querySelectorAll('button')].filter(e => shown(e) && (e.getAttribute('aria-label') || '').trim() === p.share.trim() && !isRec(e));
       };
       const termExtra = () => {
         const c = shareControls();
@@ -536,7 +536,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (!lastWasPageReset && lastPressAt && !grantedSincePress && nowMs - lastPressAt < 5000) return { ok: false, reason: 'wait', buttons: [], candidates: 1 };
         const pressedBefore = e.getAttribute('aria-pressed') === 'true';
         pinnedControl = e;
-        armedUntil = nowMs + 30000;
+        armedUntil = nowMs + 10000;
         lastPressAt = nowMs;
         grantedSincePress = false;
         e.click();
@@ -551,7 +551,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
             toolbar_exists: !!toolbarEl(),
           });
         }, 1000);
-        if (pressedBefore) { lastWasPageReset = true; return { ok: false, reason: 'page_reset', buttons: [], candidates: 1 } }
+        if (pressedBefore) { lastWasPageReset = true; lastPressAt = 0; armedUntil = 0; return { ok: false, reason: 'page_reset', buttons: [], candidates: 1 } }
         lastWasPageReset = false;
         return { ok: true, candidates: 1 };
       };

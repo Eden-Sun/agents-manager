@@ -86,6 +86,7 @@ type fake struct {
 	joinerMeeting    string
 	slideMeetingID   string
 	slideSharing     bool
+	slideShareReply  any
 	slidePhase       string
 	slideEnded       string
 	slideShowFail    bool
@@ -161,6 +162,9 @@ func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (a
 		return m, nil
 	}
 	if cmd == "share" {
+		if f.slideShareReply != nil {
+			return f.slideShareReply, nil
+		}
 		return map[string]any{"ok": true}, nil
 	}
 	return true, nil

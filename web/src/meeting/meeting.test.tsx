@@ -2240,7 +2240,15 @@ test('a press that never starts ends with the no-start text and no choices', asy
     await press('meeting-slide-share')
     assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
     assert.ok(status().includes('正在分享簡報…'), status())
-    await clock.tick(5)
+    state.phase = 'starting'
+    const realNow = Date.now
+    const pressedAt = realNow()
+    Date.now = () => pressedAt + 11000
+    try {
+      await clock.tick(2)
+    } finally {
+      Date.now = realNow
+    }
     assert.ok(status().includes('會議頁面沒有開始分享，請再試一次'), status())
     assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
     assert.equal(starts().length, 1)
@@ -2253,6 +2261,17 @@ test('a press that never starts ends with the no-start text and no choices', asy
   }
 })
 
+for (const [phase, ended, message] of [['lost', 'replaced', '分享已中斷（畫面被其他分享取代）· 第 2 頁'], ['idle', 'ended_other', '分享已中斷 · 第 2 頁']] as const) {
+  test(`phase ${phase} with ${ended} shows lost with resume and a way to change the deck`, async () => {
+    const { q, press, status, primaries } = await slidesRig({ state: { pages: 3, page: 2, phase, ended } })
+    assert.equal(status(), message)
+    assert.deepEqual(primaries(), ['恢復分享'])
+    assert.equal(q('meeting-slide-file'), null)
+    await press('meeting-slides-change')
+    assert.ok(q('meeting-slide-file'))
+  })
+}
+
 test('wait keeps the panel in starting with no choices', async () => {
   const { press, status, starts } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null }, share: () => ({ ok: false, reason: 'wait' }) })
   await press('meeting-slide-share')
@@ -2261,11 +2280,19 @@ test('wait keeps the panel in starting with no choices', async () => {
   assert.equal(starts()[0]!.disabled, true)
 })
 
-test('page_reset ends starting with the reset text', async () => {
-  const { press, status } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null }, share: () => ({ ok: false, reason: 'page_reset' }) })
-  await press('meeting-slide-share')
-  assert.ok(status().includes('會議頁面已重設，請再按一次開始分享'), status())
-  assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
+test('page_reset ends starting with the reset text and an enabled start button', async () => {
+  const clock = fakeTicks()
+  try {
+    const { state, press, status, starts } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null }, share: () => ({ ok: false, reason: 'page_reset' }) })
+    await press('meeting-slide-share')
+    assert.ok(status().includes('會議頁面已重設，請再按一次開始分享'), status())
+    state.phase = 'starting'
+    await clock.tick()
+    assert.ok(status().includes('會議頁面已重設，請再按一次開始分享'), status())
+    assert.equal(starts()[0]!.disabled, false)
+  } finally {
+    clock.restore()
+  }
 })
 
 test('uncertain keeps the controls with a disabled retry and no start', async () => {

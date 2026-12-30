@@ -191,7 +191,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
           ? 'uncertain'
           : sharing
             ? 'sharing'
-            : pending || phase === 'starting'
+            : (pending || phase === 'starting') && !failed
               ? 'starting'
               : (phase === 'lost' || state?.ended === 'stopped_by_page' || state?.ended === 'detached' || state?.ended === 'replaced' || state?.ended === 'ended_other') && state?.ended !== 'stopped_by_user' && loadedPages > 0
                 ? 'lost'
@@ -364,7 +364,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     code === 'page_reset'
       ? t('會議頁面已重設，請再按一次開始分享')
       : code === 'not_found'
-        ? t('找不到會議的分享按鈕，請確認會議畫面沒有縮小')
+        ? t('找不到會議的分享按鈕，請讓 Bot 離開會議後重新加入')
       : code === 'not_unique'
         ? t('分享按鈕不只一個')
         : code === 'disabled'

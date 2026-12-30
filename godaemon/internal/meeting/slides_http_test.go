@@ -346,6 +346,46 @@ func TestSlidesJoinerMeetingMismatch(t *testing.T) {
 	}
 }
 
+func TestSlidesWaitOrAlreadyDoesNotResetPage(t *testing.T) {
+	s, f := liveSlides(t)
+	if _, err := s.BeginSlidesPages(""); err != nil {
+		t.Fatal(err)
+	}
+	good := slideJPEGBytes(t, 320, 180)
+	if err := s.PutSlidesPage(1, good, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSlidesPage(2, good, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinishSlidesPages(t.Context(), "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Slides(t.Context(), "share", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, reply := range []any{
+		map[string]any{"ok": false, "reason": "wait"},
+		map[string]any{"ok": true, "already": true},
+	} {
+		f.slideShareReply = reply
+		if _, err := s.Slides(t.Context(), "share", "", ""); err != nil {
+			t.Fatal(err)
+		}
+		out, err := s.Slides(t.Context(), "state", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := out.(map[string]any)
+		if m["page"] != 2 {
+			t.Fatalf("a wait/already answer must not reset to page 1: %v", out)
+		}
+	}
+}
+
 func TestSlidesMeetingAndDeckGuards(t *testing.T) {
 	s, _ := liveSlides(t)
 	s.mu.Lock()

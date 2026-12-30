@@ -1310,6 +1310,11 @@ func TestSlidesStuckPressedPageReset(t *testing.T) {
 	if m["ok"] != false || m["reason"] != "page_reset" {
 		t.Fatalf("a stuck aria-pressed must answer page_reset: %v", out)
 	}
+	st := slideCmd(t, s, "state")
+	sm, _ := st.(map[string]any)
+	if phase, _ := sm["phase"].(string); phase == "starting" {
+		t.Fatalf("phase must not be starting after page_reset: %v", st)
+	}
 	if n := evalCount(t, s, "window.__clicks || 0"); n != 1 {
 		t.Fatalf("page_reset press must click exactly once, got %d", n)
 	}
@@ -1318,6 +1323,31 @@ func TestSlidesStuckPressedPageReset(t *testing.T) {
 		t.Fatalf("next tap after page_reset must share: reason=%q", reason)
 	}
 	awaitSharing(t, s, true)
+}
+
+func TestSlidesUngrantedPressPhaseAndArmEndAt10s(t *testing.T) {
+	_, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("$('share').onclick = () => { window.__clicks = (window.__clicks || 0) + 1 }; 'countonly'", &res); err != nil {
+		t.Fatal(err)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
+		t.Fatalf("first tap: reason=%q", reason)
+	}
+	st := slideCmd(t, s, "state")
+	sm, _ := st.(map[string]any)
+	if phase, _ := sm["phase"].(string); phase != "starting" {
+		t.Fatalf("an ungranted press must count as starting right after: %v", st)
+	}
+	time.Sleep(10200 * time.Millisecond)
+	st = slideCmd(t, s, "state")
+	sm, _ = st.(map[string]any)
+	if phase, _ := sm["phase"].(string); phase == "starting" {
+		t.Fatalf("an ungranted press must stop counting as starting after 10 s: %v", st)
+	}
+	if err := s.eval("__tryShare()", &res); err != nil || res != "err:NotAllowedError" {
+		t.Fatalf("the screen-request arm must end with the 10 s window: %q %v", res, err)
+	}
 }
 
 func TestSlidesPinnedNodeReusedAsRecordingOrLeave(t *testing.T) {
