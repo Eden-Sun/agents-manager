@@ -47,8 +47,9 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - A call is held for up to 10 minutes while the page is in the background, and the bot greets you when it connects (the greeting sound needs a connected Mac; without one you hear a tone).
 
 **Let a bot join a voice meeting**
-- Give a bot a meeting link and password and it joins as a participant. A manual join starts silent; you choose whether it speaks when called by name or freely. Answers that were not played are marked, and you can ask for the latest one again.
-- Needs a bot that can take calls, Chrome for Testing on the AG Man machine (`agent-browser install`), a meeting that admits guests, and a connected Mac to make the spoken name and repeat request. One meeting at a time. Everyone in the meeting is heard by the bot.
+- At present it works with ONE web meeting service only, the one AG Man was adapted to; Google Meet, Zoom and Microsoft Teams do not work. Joining accepts the meeting page's recording and transcript terms for the bot, so ask the others in the meeting first.
+- You pick a meeting from the list your own calendar script supplies. By default the bot listens and speaks when called by name; you can have it join muted instead. Answers that were not played are marked, and you can ask for the latest one again.
+- Also needs a bot that can take calls, Chrome for Testing on the AG Man machine (`agent-browser install`), a meeting that admits guests, and a connected Mac to make the spoken name and repeat request. One meeting at a time. Everyone in the meeting is heard by the bot.
 
 **Chat with agents like a messaging app**
 - Every CLI session becomes a chat grouped by project, with clear status (working, done, or waiting on you).
@@ -153,7 +154,7 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 2. Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
 3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
 
-Previews, SSH remote hosts, remote builds, one-click updates, shared folders and managed child agents, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
+Previews, SSH remote hosts, remote builds, one-click updates, shared folders, managed child agents, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
 ## Data and security
 
