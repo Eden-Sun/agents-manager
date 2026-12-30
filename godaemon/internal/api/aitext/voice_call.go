@@ -82,13 +82,7 @@ func openVoiceCall(ctx context.Context, calls VoiceCalls, conn *websocket.Conn, 
 	defer cancel()
 	bad := voicecall.NewEnded(voicecall.EndBadMessage, "")
 	opened := time.Now()
-	preparing, prepared := context.WithCancel(startCtx)
-	go func() {
-		defer gosafe.Recover("voice call preparation")
-		calls.Prepare(preparing, botID)
-	}()
 	typ, data, err := conn.Read(startCtx)
-	prepared()
 	if err != nil {
 		return nil, nil, false, &bad
 	}
