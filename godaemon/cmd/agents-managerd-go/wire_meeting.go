@@ -84,7 +84,7 @@ func (m *meetings) open(ctx context.Context) {
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
 		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
-		Entry: m.entry, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m},
+		Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m},
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
 }
@@ -277,16 +277,39 @@ func (m *meetings) entry(ctx context.Context, bot string) bool {
 	if err != nil || cfg.Meeting.Project == "" {
 		return false
 	}
-	lead := ""
+	ok := false
 	err = m.c.store.Read(func(q db.CoreConn) error {
 		var err error
-		lead, err = meeting.Lead(ctx, q, cfg.Meeting.Project)
-		if err == nil && lead == bot {
+		ok, err = meeting.IsEntry(ctx, q, cfg.Meeting.Project, bot)
+		if err == nil && ok {
 			var shared bool
 			shared, err = db.IsShareBot(ctx, q, bot)
-			if shared {
-				lead = ""
-			}
+			ok = !shared
+		}
+		return err
+	})
+	if err != nil {
+		slog.Warn("meeting: the entry of the chosen project could not be read", "error", err)
+		return false
+	}
+	return ok
+}
+
+func (m *meetings) lead(ctx context.Context, bot string) bool {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil || cfg.Meeting.Project == "" {
+		return false
+	}
+	ok := false
+	err = m.c.store.Read(func(q db.CoreConn) error {
+		var err error
+		var lead string
+		lead, err = meeting.Lead(ctx, q, cfg.Meeting.Project)
+		ok = err == nil && lead != "" && lead == bot
+		if err == nil && ok {
+			var shared bool
+			shared, err = db.IsShareBot(ctx, q, bot)
+			ok = !shared
 		}
 		return err
 	})
@@ -294,7 +317,7 @@ func (m *meetings) entry(ctx context.Context, bot string) bool {
 		slog.Warn("meeting: the lead of the chosen project could not be read", "error", err)
 		return false
 	}
-	return lead != "" && lead == bot
+	return ok
 }
 
 func (m *meetings) current() *meeting.Service {

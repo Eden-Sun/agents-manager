@@ -9,7 +9,7 @@ import { resetVoiceCallForTest, useVoiceCallStore } from '../store/voiceCall'
 import { setMeetingApiForTest, type MeetingApiClient } from './api'
 import { resetMockMeetingSettingsForTest, setMeetingSettingsApiForTest, type MeetingSettingsChange } from './settingsApi'
 import { isMeetingForToday, resetMockUpcomingForTest, setUpcomingApiForTest, type UpcomingItem } from './useUpcomingMeetings'
-import { projectLead, setMeetingEntry, syncMeetingEntry, useMeetingEntry } from './entry'
+import { isMeetingEntryBot, projectCanCallForMeeting, projectLead, setMeetingEntry, syncMeetingEntry, useMeetingEntry } from './entry'
 import {
   handleMeetingFrame,
   minimizeMeetingSheet,
@@ -949,7 +949,7 @@ test('reconnecting audio shows status in sheet and bar, keeps gates usable, and 
 })
 
 test('the lead of a project is the same bot as on the server', () => {
-  type Case = { name: string; mode: 'expert' | 'parent_child'; lead: string; bots: Record<string, unknown>[] }
+  type Case = { name: string; mode: 'expert' | 'parent_child'; lead: string; entry?: string[]; bots: Record<string, unknown>[] }
   const file = resolve(import.meta.dirname, '../../../godaemon/internal/meeting/testdata/lead.json')
   const cases = JSON.parse(readFileSync(file, 'utf8')) as Case[]
   assert.ok(cases.length > 0)
@@ -957,8 +957,36 @@ test('the lead of a project is the same bot as on the server', () => {
     const bots = c.bots.map((b) => ({ project_id: 'p', managed_by: 'user', parent_bot_id: null, primary: false, primary_position: 0, created_at: '', role: null, ...b }) as never as Bot)
     assert.equal(projectLead({ id: 'p', mode: c.mode }, bots)?.id ?? '', c.lead, c.name)
     assert.equal(projectLead({ id: 'q', mode: c.mode }, bots), null, c.name)
+    const entries = c.entry ?? (c.lead ? [c.lead] : [])
+    for (const b of bots) {
+      assert.equal(isMeetingEntryBot({ id: 'p', mode: c.mode }, bots, b.id), entries.includes(b.id), `${c.name}: ${b.id}`)
+    }
+    assert.equal(isMeetingEntryBot({ id: 'p', mode: c.mode }, bots, 'nothing'), false, c.name)
+    assert.equal(isMeetingEntryBot({ id: 'p', mode: c.mode }, bots, ''), false, c.name)
   }
   assert.equal(projectLead(undefined, []), null)
+  assert.equal(isMeetingEntryBot(undefined, [], 'm'), false)
+})
+
+test('meeting entry excludes pending bots and a project can call only through a callable entry', () => {
+  const base = { project_id: 'p', managed_by: 'user', parent_bot_id: null, primary: false, primary_position: 0, created_at: '', pending: false }
+  const bots = [
+    { ...base, id: 'm', role: 'manager', voiceCall: null },
+    { ...base, id: 's', role: 'specialist', pending: true, voiceCall: READY_PHONE },
+    { ...base, id: 's2', role: 'specialist', voiceCall: null },
+    { ...base, id: 'x', role: 'executor', voiceCall: READY_PHONE },
+  ] as never as Bot[]
+  assert.equal(isMeetingEntryBot({ id: 'p', mode: 'expert' }, bots, 's'), false, 'a pending specialist has no entry')
+  assert.equal(isMeetingEntryBot({ id: 'p', mode: 'expert' }, bots, 's2'), true)
+  assert.equal(projectCanCallForMeeting({ id: 'p', mode: 'expert' }, bots), false, 'no callable entry yet')
+  const callable = bots.map((b) => (b.id === 's2' ? { ...b, voiceCall: READY_PHONE } : b))
+  assert.equal(projectCanCallForMeeting({ id: 'p', mode: 'expert' }, callable), true, 'a callable specialist makes the project callable')
+  const normal = [
+    { ...base, id: 'c', role: 'specialist', primary: true, primary_position: 1, voiceCall: null },
+    { ...base, id: 's3', role: 'specialist', primary: true, primary_position: 2, voiceCall: READY_PHONE },
+  ] as never as Bot[]
+  assert.equal(isMeetingEntryBot({ id: 'p', mode: 'parent_child' }, normal, 's3'), false, 'a specialist role is no entry outside expert mode')
+  assert.equal(projectCanCallForMeeting({ id: 'p', mode: 'parent_child' }, normal), false)
 })
 
 test('only the lead of the chosen project has the entry; a running meeting stays reachable at its own bot', async () => {
@@ -994,8 +1022,15 @@ test('settings offer the projects whose lead can take a call, and saving takes e
     const b = s.bots[0]!
     const p = s.projects[0]!
     return {
-      bots: [b, { ...b, id: 'b2', project_id: 'p2', voiceCall: null }, { ...b, id: 'b3', project_id: 'p3', primary: false, role: 'manager' }, { ...b, id: 'b4', project_id: 'p4', primary: false }],
-      projects: [p, { ...p, id: 'p2', label: 'Two' }, { ...p, id: 'p3', label: 'One', host: 'mac', mode: 'expert' }, { ...p, id: 'p4', label: 'Four' }],
+      bots: [
+        b,
+        { ...b, id: 'b2', project_id: 'p2', voiceCall: null },
+        { ...b, id: 'b3', project_id: 'p3', primary: false, role: 'manager' },
+        { ...b, id: 'b4', project_id: 'p4', primary: false },
+        { ...b, id: 'b5', project_id: 'p5', primary: false, role: 'manager', voiceCall: null },
+        { ...b, id: 'b6', project_id: 'p5', primary: false, role: 'specialist' },
+      ],
+      projects: [p, { ...p, id: 'p2', label: 'Two' }, { ...p, id: 'p3', label: 'One', host: 'mac', mode: 'expert' }, { ...p, id: 'p4', label: 'Four' }, { ...p, id: 'p5', label: 'Five', mode: 'expert' }],
     }
   })
   const saved: MeetingSettingsChange[] = []
@@ -1030,8 +1065,8 @@ test('settings offer the projects whose lead can take a call, and saving takes e
   await settle()
   const select = document.querySelector<HTMLSelectElement>('[data-testid="meeting-project"]')!
   const save = document.querySelector<HTMLButtonElement>('[data-testid="meeting-name-save"]')!
-  assert.deepEqual([...select.options].map((o) => [o.value, o.textContent]), [['', '都不要'], ['p1', 'One · local'], ['p3', 'One · mac']])
-  assert.ok(document.body.textContent?.includes('只有這個專案的總管會出現「加入會議」'))
+  assert.deepEqual([...select.options].map((o) => [o.value, o.textContent]), [['', '都不要'], ['p1', 'One · local'], ['p3', 'One · mac'], ['p5', 'Five']])
+  assert.ok(document.body.textContent?.includes('只有這個專案的總管或專家會出現「加入會議」'))
   const choose = async (id: string) => {
     await act(async () => {
       select.value = id
@@ -1433,4 +1468,109 @@ test('upcoming meetings card shows return-to-meeting button only while this bot 
   await settle()
   assert.equal(useMeetingStore.getState().sheetOpen, true)
   assert.ok(document.querySelector('[data-k="meeting-sheet"]'))
+})
+
+function seedExpertBots() {
+  seedBot('mgr', 'Lead', READY_PHONE)
+  const base = useStore.getState().bots[0]!
+  useStore.setState({
+    bots: [
+      { ...base, id: 'mgr', name: 'Lead', role: 'manager', primary: false },
+      { ...base, id: 'spec', name: 'Spec', role: 'specialist', primary: false },
+      { ...base, id: 'spec0', name: 'SpecNoCall', role: 'specialist', primary: false, voiceCall: null },
+      { ...base, id: 'exec', name: 'Exec', role: 'executor', primary: false },
+      { ...base, id: 'adv', name: 'Adv', role: 'advisor', primary: false },
+      { ...base, id: 'kid', name: 'Kid', role: 'specialist', primary: false, managed_by: 'child', parent_bot_id: 'mgr' },
+    ] as never,
+    projects: [{ id: 'p1', label: 'One', host: 'local', path: '/tmp/one', mode: 'expert' } as never],
+  })
+}
+
+test('in an expert project the manager and specialists have the entry, executors advisors children and call-less specialists do not', async () => {
+  seedExpertBots()
+  await mount(
+    <>
+      <MeetingButton botId="mgr" />
+      <MeetingButton botId="spec" />
+      <MeetingButton botId="spec0" />
+      <MeetingButton botId="exec" />
+      <MeetingButton botId="adv" />
+      <MeetingButton botId="kid" />
+    </>,
+  )
+  await settle()
+  const joins = [...document.querySelectorAll('[data-k="meeting-join"]')].map((b) => b.getAttribute('aria-label'))
+  assert.deepEqual(joins, ['加入會議', '加入會議'])
+})
+
+test('the upcoming card shows for a callable specialist, with the conflict hint and the replacement notice', async () => {
+  pinNow('2026-12-25T04:00:00Z')
+  const { UpcomingMeetings } = await import('./UpcomingMeetings')
+  seedExpertBots()
+  useStore.setState({ userTimeZone: 'UTC' })
+  const at = (m: number) => new Date(Date.now() + m * 60000).toISOString()
+  let specAuto = false
+  setUpcomingApiForTest({
+    get: async (botId) => ({
+      meetings: [
+        {
+          id: 'm1',
+          title: 'Standup',
+          start: at(10),
+          end: at(55),
+          guest: true,
+          auto: botId === 'spec' ? specAuto : false,
+          auto_bot_id: botId === 'spec' ? (specAuto ? undefined : 'mgr') : undefined,
+          role: 'a',
+        },
+      ],
+    }),
+    update: async (botId, _id, body) => {
+      if (botId === 'spec' && body.auto) specAuto = true
+      return {
+        meetings: [
+          { id: 'm1', title: 'Standup', start: at(10), end: at(55), guest: true, auto: botId === 'spec' ? specAuto : false, role: 'a' },
+        ],
+        replaced_bot_id: botId === 'spec' && body.auto ? 'mgr' : undefined,
+      }
+    },
+  })
+  await mount(<UpcomingMeetings botId="spec" />)
+  await settle()
+  const card = document.querySelector('.upcoming-meetings')!
+  assert.ok(card, 'a callable specialist sees the upcoming card')
+  assert.ok(document.querySelector('[data-k="upcoming-conflict-m1"]')?.textContent?.includes('目前由 Lead 自動加入，勾選會改由此 Bot'))
+  await click(card.querySelector('input[type="checkbox"]')!)
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-replaced-notice"]')?.textContent?.includes('已改由此 Bot 自動加入，並取消 Lead 的設定'))
+  assert.equal(specAuto, true)
+
+  await unmountAll()
+  useStore.setState((s) => ({ bots: s.bots.map((b) => (b.id === 'spec' ? { ...b, voiceCall: null } : b)) }))
+  await mount(<UpcomingMeetings botId="spec" />)
+  await settle()
+  assert.equal(document.querySelector('.upcoming-meetings'), null, 'a specialist who cannot call sees no card')
+})
+
+test('the join sheet shows the conflict hint and the replacement notice', async () => {
+  pinNow('2026-12-25T04:00:00Z')
+  seedExpertBots()
+  const at = (m: number) => new Date(Date.now() + m * 60000).toISOString()
+  setUpcomingApiForTest({
+    get: async () => ({
+      meetings: [{ id: 'm1', title: 'Standup', start: at(-5), end: at(40), guest: true, auto: false, auto_bot_id: 'mgr', role: 'a' }],
+    }),
+    update: async () => ({
+      meetings: [{ id: 'm1', title: 'Standup', start: at(-5), end: at(40), guest: true, auto: true, role: 'a' }],
+      replaced_bot_id: 'mgr',
+    }),
+  })
+  await mount(<><MeetingButton botId="spec" /><MeetingOverlay /></>)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-pick-conflict-m1"]')?.textContent?.includes('目前由 Lead 自動加入，勾選會改由此 Bot'))
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-m1"] button')!)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-replaced-notice"]')?.textContent?.includes('已改由此 Bot 自動加入，並取消 Lead 的設定'))
 })

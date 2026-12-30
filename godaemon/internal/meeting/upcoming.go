@@ -125,8 +125,8 @@ func (s *Service) changedUpcoming(bot string) {
 	_ = s.cfg.Emit(context.Background(), "meeting_upcoming", map[string]string{"bot_id": bot})
 }
 
-func (a *agenda) find(bot, id string, now time.Time) *appointment {
-	if a.bot == bot && now.Before(a.until) {
+func (a *agenda) find(id string, now time.Time) *appointment {
+	if a.bot != "" && now.Before(a.until) {
 		for i := range a.items {
 			v := &a.items[i]
 			if v.ID == id && now.Before(v.End) {
@@ -137,13 +137,43 @@ func (a *agenda) find(bot, id string, now time.Time) *appointment {
 	return nil
 }
 
-func (a *agenda) due(bot, id string, now time.Time) bool {
-	v := a.find(bot, id, now)
-	t := a.ticks[bot+"/"+id]
-	return v != nil && *v.Guest && t.Auto && !t.Joined && !now.Before(v.Start.Add(-time.Minute))
+func joinedIn(ticks map[string]tick, id string) bool {
+	suffix := "/" + id
+	for k, t := range ticks {
+		if t.Joined && strings.HasSuffix(k, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
-func (s *Service) replaceUpcoming(bot string, list []appointment) (any, error) {
+func (a *agenda) anyJoined(id string) bool { return joinedIn(a.ticks, id) }
+
+func (a *agenda) due(bot, id string, now time.Time) bool {
+	v := a.find(id, now)
+	t := a.ticks[bot+"/"+id]
+	return v != nil && !a.anyJoined(id) && *v.Guest && t.Auto && !t.Joined && !now.Before(v.Start.Add(-time.Minute))
+}
+
+func tickBots(ticks map[string]tick, id string) []string {
+	suffix := "/" + id
+	seen := map[string]bool{}
+	bots := []string{}
+	for k := range ticks {
+		if !strings.HasSuffix(k, suffix) {
+			continue
+		}
+		b := strings.TrimSuffix(k, suffix)
+		if b != "" && !seen[b] {
+			seen[b] = true
+			bots = append(bots, b)
+		}
+	}
+	slices.Sort(bots)
+	return bots
+}
+
+func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appointment) (any, error) {
 	if list == nil || len(list) > 128 {
 		return nil, ErrInvalid
 	}
@@ -156,8 +186,20 @@ func (s *Service) replaceUpcoming(bot string, list []appointment) (any, error) {
 	}
 	slices.SortStableFunc(list, func(x, y appointment) int { return x.Start.Compare(y.Start) })
 	s.mu.Lock()
-	now := time.Now()
 	a := &s.agenda
+	candidates := map[string]bool{}
+	for k := range a.ticks {
+		if b, _, ok := strings.Cut(k, "/"); ok && b != "" {
+			candidates[b] = true
+		}
+	}
+	s.mu.Unlock()
+	allowed := map[string]bool{bot: true}
+	for b := range candidates {
+		allowed[b] = s.cfg.Entry(ctx, b)
+	}
+	s.mu.Lock()
+	now := time.Now()
 	next := maps.Clone(a.ticks)
 
 	join := []string{}
@@ -165,13 +207,23 @@ func (s *Service) replaceUpcoming(bot string, list []appointment) (any, error) {
 	failures := map[string]string{}
 	var notices []string
 	for _, v := range list {
-		k := bot + "/" + v.ID
+		suffix := "/" + v.ID
 		if !now.Before(v.End) {
-			delete(next, k)
+			for k := range next {
+				if strings.HasSuffix(k, suffix) {
+					delete(next, k)
+				}
+			}
 			continue
 		}
+		for _, b := range tickBots(next, v.ID) {
+			k := b + suffix
+			t := next[k]
+			t.Start, t.End = v.Start, v.End
+			next[k] = t
+		}
+		k := bot + suffix
 		t := next[k]
-		t.Start, t.End = v.Start, v.End
 		if !t.Joined && !t.Notified && v.Start.Sub(now) <= 30*time.Minute && s.cfg.Notify != nil {
 			notices = append(notices, v.ID)
 			t.Notified = true
@@ -179,14 +231,31 @@ func (s *Service) replaceUpcoming(bot string, list []appointment) (any, error) {
 		if t.Auto || t.Notified || t.Joined || t.Role == "b" {
 			next[k] = t
 		}
-		if !t.Joined && *v.Guest && v.Start.Sub(now) <= 10*time.Minute {
-			delay = min(delay, 60)
+		if !joinedIn(next, v.ID) {
+			if *v.Guest && v.Start.Sub(now) <= 10*time.Minute {
+				delay = min(delay, 60)
+			}
+			for _, b := range tickBots(next, v.ID) {
+				if !allowed[b] {
+					continue
+				}
+				bt := next[b+suffix]
+				if bt.Auto && !bt.Joined {
+					if v.Start.Sub(now) <= 2*time.Minute {
+						delay = 20
+					}
+					if *v.Guest && !now.Before(v.Start.Add(-time.Minute)) && !slices.Contains(join, v.ID) {
+						join = append(join, v.ID)
+					}
+				}
+			}
 		}
-		if t.Auto && !t.Joined && v.Start.Sub(now) <= 2*time.Minute {
-			delay = 20
-		}
-		if why := a.failures[k]; why != "" {
-			failures[k] = why
+	}
+	for key, why := range a.failures {
+		for _, v := range list {
+			if now.Before(v.End) && strings.HasSuffix(key, "/"+v.ID) {
+				failures[key] = why
+			}
 		}
 	}
 	if err := s.saveTicks(next); err != nil {
@@ -194,11 +263,6 @@ func (s *Service) replaceUpcoming(bot string, list []appointment) (any, error) {
 		return nil, err
 	}
 	a.bot, a.items, a.until, a.failures = bot, list, now.Add(freshFor), failures
-	for _, v := range list {
-		if a.due(bot, v.ID, now) {
-			join = append(join, v.ID)
-		}
-	}
 	s.changedUpcoming(bot)
 	s.mu.Unlock()
 	for _, id := range notices {
@@ -216,30 +280,56 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		if !decode(w, r, &b) {
 			return nil, ErrInvalid
 		}
-		return s.replaceUpcoming(bot, b.Meetings)
+		if !s.isLead(r.Context(), bot) {
+			return nil, ErrNotEntry
+		}
+		return s.replaceUpcoming(r.Context(), bot, b.Meetings)
 	}
 	var body struct {
 		Auto *bool   `json:"auto"`
 		Role *string `json:"role"`
 	}
-	if r.Method == http.MethodPut && (!decode(w, r, &body) || (body.Auto == nil && body.Role == nil)) {
+	isPut := r.Method == http.MethodPut
+	if isPut && (!decode(w, r, &body) || (body.Auto == nil && body.Role == nil)) {
 		return nil, ErrInvalid
 	}
 	if body.Role != nil && *body.Role != "a" && *body.Role != "b" {
 		return nil, ErrInvalid
 	}
 	s.mu.Lock()
+	uploader := s.agenda.bot
+	candidates := map[string]bool{}
+	for k := range s.agenda.ticks {
+		if b, _, ok := strings.Cut(k, "/"); ok && b != "" {
+			candidates[b] = true
+		}
+	}
+	s.mu.Unlock()
+	uploaderOK := uploader != "" && s.isLead(r.Context(), uploader)
+	allowed := map[string]bool{}
+	for b := range candidates {
+		allowed[b] = s.cfg.Entry(r.Context(), b)
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	a := &s.agenda
-	if body.Auto != nil || body.Role != nil {
-		id := r.PathValue("meeting")
-		v := a.find(bot, id, now)
-		k := bot + "/" + id
-		t := a.ticks[k]
-		if v == nil || t.Joined {
+	if uploader == "" || !uploaderOK || !now.Before(a.until) {
+		if isPut {
 			return nil, ErrState
 		}
+		return map[string]any{"meetings": nil}, nil
+	}
+	replacedBot := ""
+	if isPut {
+		id := r.PathValue("meeting")
+		v := a.find(id, now)
+		if v == nil || a.anyJoined(id) {
+			return nil, ErrState
+		}
+		k := bot + "/" + id
+		next := maps.Clone(a.ticks)
+		t := next[k]
 		t.Start, t.End = v.Start, v.End
 		if body.Auto != nil {
 			t.Auto = *body.Auto
@@ -251,8 +341,30 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 				t.Role = ""
 			}
 		}
-		next := maps.Clone(a.ticks)
-
+		if body.Auto != nil && *body.Auto {
+			for _, b := range tickBots(next, id) {
+				if b == bot {
+					continue
+				}
+				otherKey := b + "/" + id
+				ot := next[otherKey]
+				if !ot.Auto {
+					continue
+				}
+				ot.Auto = false
+				if !ot.Notified && ot.Role == "" {
+					delete(next, otherKey)
+				} else {
+					next[otherKey] = ot
+				}
+				delete(a.failures, otherKey)
+				replacedBot = b
+				if cur := s.current; cur != nil && cur.view.BotID == b && cur.upcoming == id && !cur.view.Ready {
+					s.leave(cur, "cancelled", nil)
+				}
+				break
+			}
+		}
 		if !t.Auto && !t.Notified && t.Role == "" {
 			delete(next, k)
 		} else {
@@ -262,29 +374,48 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 			return nil, err
 		}
 		delete(a.failures, k)
-		if r := s.current; !t.Auto && r != nil && r.view.BotID == bot && r.upcoming == id && !r.view.Ready {
-			s.leave(r, "cancelled", nil)
+		if !t.Auto {
+			if cur := s.current; cur != nil && cur.view.BotID == bot && cur.upcoming == id && !cur.view.Ready {
+				s.leave(cur, "cancelled", nil)
+			}
 		}
 		s.changedUpcoming(bot)
-	}
-	if a.bot != bot || !now.Before(a.until) {
-		return map[string]any{"meetings": nil}, nil
+		if replacedBot != "" {
+			s.changedUpcoming(replacedBot)
+		}
 	}
 	items := []any{}
 	for _, v := range a.items {
 		k := bot + "/" + v.ID
 		t := a.ticks[k]
-		if !now.Before(v.End) || t.Joined {
+		if !now.Before(v.End) || a.anyJoined(v.ID) {
 			continue
+		}
+		autoBot := ""
+		if !t.Auto {
+			for _, b := range tickBots(a.ticks, v.ID) {
+				if b == bot || !allowed[b] {
+					continue
+				}
+				if bt := a.ticks[b+"/"+v.ID]; bt.Auto && !bt.Joined {
+					autoBot = b
+					break
+				}
+			}
 		}
 		items = append(items, struct {
 			appointment
-			Auto    bool   `json:"auto"`
-			Role    string `json:"role"`
-			Failure string `json:"failure,omitempty"`
-		}{v, t.Auto, t.roleID(), a.failures[k]})
+			Auto      bool   `json:"auto"`
+			Role      string `json:"role"`
+			AutoBotID string `json:"auto_bot_id,omitempty"`
+			Failure   string `json:"failure,omitempty"`
+		}{v, t.Auto, t.roleID(), autoBot, a.failures[k]})
 	}
-	return map[string]any{"meetings": items, "valid_until": a.until}, nil
+	out := map[string]any{"meetings": items, "valid_until": a.until}
+	if replacedBot != "" {
+		out["replaced_bot_id"] = replacedBot
+	}
+	return out, nil
 }
 
 func (s *Service) markUpcoming(r *session, joined bool, why string) error {

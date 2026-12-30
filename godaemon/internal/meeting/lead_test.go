@@ -17,6 +17,7 @@ func TestTheLeadOfAProject(t *testing.T) {
 	}
 	var cases []struct {
 		Name, Mode, Lead string
+		Entry            *[]string `json:"entry"`
 		Bots             []struct {
 			ID        string
 			Role      *string
@@ -65,9 +66,40 @@ func TestTheLeadOfAProject(t *testing.T) {
 			if got := lead("nothing"); got != "" {
 				t.Errorf("an unknown project has the lead %q", got)
 			}
+			entry := func(project, id string) bool {
+				t.Helper()
+				ok := false
+				if err := s.Read(func(q db.CoreConn) (err error) { ok, err = IsEntry(ctx, q, project, id); return err }); err != nil {
+					t.Fatal(err)
+				}
+				return ok
+			}
+			entries := []string{}
+			if c.Entry != nil {
+				entries = *c.Entry
+			} else if c.Lead != "" {
+				entries = []string{c.Lead}
+			}
+			for _, b := range c.Bots {
+				want := false
+				for _, e := range entries {
+					want = want || e == b.ID
+				}
+				if got := entry("p", b.ID); got != want {
+					t.Errorf("entry(%q) = %v, want %v", b.ID, got, want)
+				}
+			}
+			if entry("p", "nothing") || entry("p", "") || entry("", "m") || entry("nothing", "m") {
+				t.Error("an unknown bot or project is an entry")
+			}
 			exec("UPDATE projects SET deleted_at='x' WHERE id='p'")
 			if got := lead("p"); got != "" {
 				t.Errorf("a deleted project has the lead %q", got)
+			}
+			for _, e := range entries {
+				if entry("p", e) {
+					t.Errorf("a bot of a deleted project is an entry: %q", e)
+				}
 			}
 		})
 	}

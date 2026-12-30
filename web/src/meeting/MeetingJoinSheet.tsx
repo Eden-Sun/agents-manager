@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useT } from '../lib/i18n'
 import { fmtTime, useUserTimeZone } from '../lib/userTime'
+import { useStore } from '../store/store'
 import { useMeetingEntry } from './entry'
 import { minimizeMeetingSheet, prepareMeetingBrowser } from './store'
 import type { MeetingRoleId } from './types'
@@ -21,7 +22,9 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const t = useT()
   useUserTimeZone()
   const roles = useMeetingEntry((s) => s.roles)
-  const { items, loaded, now, saving, error: upcomingError, update } = useUpcomingMeetings(botId)
+  const { items, loaded, now, saving, error: upcomingError, update, replacedBotId } = useUpcomingMeetings(botId)
+  const bots = useStore((s) => s.bots)
+  const otherBotName = (id: string) => bots.find((b) => b.id === id)?.name ?? id
 
   const [roleId, setRoleId] = useState<MeetingRoleId>(loadSavedRole)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -73,8 +76,8 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (!selectedItem) return
-    const ok = await update(selectedItem, true, roleId)
-    if (ok) setSelectedId(null)
+    const res = await update(selectedItem, true, roleId)
+    if (res.ok) setSelectedId(null)
   }
 
   return (
@@ -163,6 +166,11 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
                         </button>
                       </div>
                     ) : null}
+                    {!item.auto && item.auto_bot_id ? (
+                      <small className="mtg-pick-warn upcoming-conflict" data-k={`meeting-pick-conflict-${item.id}`}>
+                        {t('目前由 {name} 自動加入，勾選會改由此 Bot', { name: otherBotName(item.auto_bot_id) })}
+                      </small>
+                    ) : null}
                     {!item.guest ? <small className="mtg-pick-warn">{t('訪客連結還沒開，請先到會議裡打開')}</small> : null}
                     {reason ? <small className="mtg-pick-warn">{reason}</small> : null}
                   </div>
@@ -170,6 +178,11 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
               })}
             </div>
           )}
+          {replacedBotId ? (
+            <div className="mtg-inline-note" role="status" data-k="meeting-replaced-notice">
+              {t('已改由此 Bot 自動加入，並取消 {name} 的設定', { name: otherBotName(replacedBotId) })}
+            </div>
+          ) : null}
           {upcomingError ? (
             <div className="mtg-inline-error" role="alert">
               <span>{t('無法更新自動加入設定')}</span>

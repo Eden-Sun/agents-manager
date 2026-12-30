@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -80,6 +81,7 @@ type Config struct {
 	Calls    MeetingSlots
 	Dir      string
 	Entry    func(context.Context, string) bool
+	Lead     func(context.Context, string) bool
 	Eligible func(context.Context, string) bool
 	Emit     func(context.Context, string, any) error
 }
@@ -120,6 +122,16 @@ type session struct {
 	spkSink    speakerSink
 	lastUserAt time.Time
 	spkNoTiles bool
+}
+
+func (s *Service) isLead(ctx context.Context, bot string) bool {
+	if s.cfg.Lead != nil {
+		return s.cfg.Lead(ctx, bot)
+	}
+	if s.cfg.Entry != nil {
+		return s.cfg.Entry(ctx, bot)
+	}
+	return false
 }
 
 func (s *Service) publish(r *session) {
@@ -281,39 +293,93 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 		return Meeting{}, ErrBadPassword
 	}
 	c := credentials{link, password}
-	if !s.cfg.Eligible(ctx, bot) {
-		return Meeting{}, ErrUnsupported
+	targetBot := bot
+	if upcoming == "" {
+		if !s.cfg.Eligible(ctx, bot) {
+			return Meeting{}, ErrUnsupported
+		}
+	} else {
+		callerIsLead := s.isLead(ctx, bot)
+		s.mu.Lock()
+		uploader := s.agenda.bot
+		s.mu.Unlock()
+		if uploader == "" || !s.isLead(ctx, uploader) {
+			return Meeting{}, errNotDue
+		}
+		now := time.Now()
+		s.mu.Lock()
+		if s.agenda.due(bot, upcoming, now) {
+			targetBot = bot
+		} else if callerIsLead {
+			keys := make([]string, 0, len(s.agenda.ticks))
+			for k := range s.agenda.ticks {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			suffix := "/" + upcoming
+			for _, k := range keys {
+				other := strings.TrimSuffix(k, suffix)
+				if other != k && other != "" && other != bot && s.agenda.due(other, upcoming, now) {
+					targetBot = other
+					break
+				}
+			}
+			if targetBot == bot && !s.agenda.due(bot, upcoming, now) {
+				s.mu.Unlock()
+				return Meeting{}, errNotDue
+			}
+		} else {
+			s.mu.Unlock()
+			return Meeting{}, errNotDue
+		}
+		s.mu.Unlock()
+		if !s.cfg.Entry(ctx, targetBot) {
+			return Meeting{}, errNotDue
+		}
+		if !s.cfg.Eligible(ctx, targetBot) {
+			if targetBot != bot {
+				s.mu.Lock()
+				s.agenda.failures[targetBot+"/"+upcoming] = ErrUnsupported.Error()
+				s.mu.Unlock()
+				s.changedUpcoming(targetBot)
+			}
+			return Meeting{}, ErrUnsupported
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	title := ""
 	if upcoming != "" {
 		now := time.Now()
-		if !s.agenda.due(bot, upcoming, now) {
+		if !s.agenda.due(targetBot, upcoming, now) {
 			return Meeting{}, errNotDue
 		}
-		title = s.agenda.find(bot, upcoming, now).Title
-		roleID = s.agenda.ticks[bot+"/"+upcoming].roleID()
+		v := s.agenda.find(upcoming, now)
+		if v == nil {
+			return Meeting{}, errNotDue
+		}
+		title = v.Title
+		roleID = s.agenda.ticks[targetBot+"/"+upcoming].roleID()
 	}
 	name, style, sounds, ok := s.resolveRole(roleID)
 	if !ok {
 		return Meeting{}, ErrInvalid
 	}
 	busy := func() (Meeting, error) {
-		if upcoming != "" && (s.current == nil || s.current.upcoming != upcoming || s.current.view.BotID != bot || s.current.ctx.Err() != nil) {
-			s.agenda.failures[bot+"/"+upcoming] = ErrBusy.Error()
-			s.changedUpcoming(bot)
+		if upcoming != "" && (s.current == nil || s.current.upcoming != upcoming || s.current.view.BotID != targetBot || s.current.ctx.Err() != nil) {
+			s.agenda.failures[targetBot+"/"+upcoming] = ErrBusy.Error()
+			s.changedUpcoming(targetBot)
 		}
 		return Meeting{}, ErrBusy
 	}
 	if s.unavailable() != nil {
 		return busy()
 	}
-	slot, ok := s.cfg.Calls.ReserveMeetingFor(ctx, bot)
+	slot, ok := s.cfg.Calls.ReserveMeetingFor(ctx, targetBot)
 	if !ok {
 		return busy()
 	}
-	r := s.begin(bot, name, style, sounds)
+	r := s.begin(targetBot, name, style, sounds)
 	r.upcoming, r.view.Title = upcoming, title
 	r.timer = time.AfterFunc(longest, func() {
 		s.mu.Lock()

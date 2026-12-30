@@ -105,6 +105,17 @@
   color: var(--text-dim);
 }
 
+.mtg-inline-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid var(--accent);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
 .mtg-inline-error {
   margin: 0;
   padding: 8px 10px;
@@ -755,6 +766,8 @@
 .upcoming-meetings time { color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .upcoming-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .upcoming-meetings small { grid-column: 1 / -1; color: var(--warn); font-size: 12px; padding-bottom: 4px; }
+.upcoming-meetings small.upcoming-conflict { color: var(--warn); }
+.upcoming-meetings small.upcoming-replaced { color: var(--accent-ink, var(--accent)); }
 .upcoming-actions {
   display: flex;
   align-items: center;

@@ -34,9 +34,29 @@ export async function syncMeetingEntry(): Promise<void> {
 }
 
 type LeadProject = Pick<Project, 'id' | 'mode'>
-type LeadBot = Pick<Bot, 'id' | 'project_id' | 'managed_by' | 'parent_bot_id' | 'primary' | 'primary_position' | 'created_at' | 'role' | 'pending'>
+type LeadBot = Pick<Bot, 'id' | 'project_id' | 'managed_by' | 'parent_bot_id' | 'primary' | 'primary_position' | 'created_at' | 'role' | 'pending' | 'voiceCall'>
 
 const text = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+export function isMeetingEntryBot<B extends LeadBot>(project: LeadProject | undefined, bots: B[], botId: string): boolean {
+  if (!project) return false
+  if (project.mode === 'expert') {
+    return bots.some(
+      (b) =>
+        b.id === botId &&
+        b.project_id === project.id &&
+        b.managed_by === 'user' &&
+        !b.parent_bot_id &&
+        !b.pending &&
+        (b.role === 'manager' || b.role === 'specialist'),
+    )
+  }
+  return projectLead(project, bots)?.id === botId
+}
+
+export function projectCanCallForMeeting<B extends LeadBot>(project: LeadProject | undefined, bots: B[]): boolean {
+  return bots.some((b) => Boolean(b.voiceCall) && isMeetingEntryBot(project, bots, b.id))
+}
 
 export function projectLead<B extends LeadBot>(project: LeadProject | undefined, bots: B[]): B | null {
   if (!project) return null

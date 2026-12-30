@@ -9,5 +9,11 @@
    "bots": [{"id": "b", "primary": true, "created_at": "2026-01-02T00:00:00.000Z"}, {"id": "z", "primary": true, "created_at": "2026-01-01T00:00:00.000Z"}]},
   {"name": "normal without a starred bot", "mode": "parent_child", "lead": "", "bots": [{"id": "a"}, {"id": "b", "role": "manager"}]},
   {"name": "a child is never the lead", "mode": "parent_child", "lead": "b",
-   "bots": [{"id": "a", "primary": true, "primary_position": 1, "managed_by": "child", "parent_bot_id": "b"}, {"id": "b", "primary": true, "primary_position": 2}]}
+   "bots": [{"id": "a", "primary": true, "primary_position": 1, "managed_by": "child", "parent_bot_id": "b"}, {"id": "b", "primary": true, "primary_position": 2}]},
+  {"name": "expert: the manager and a specialist are entries, executor advisor and child are not", "mode": "expert", "lead": "m", "entry": ["m", "s"],
+   "bots": [{"id": "a", "role": "executor", "primary": true, "primary_position": 1}, {"id": "m", "role": "manager"}, {"id": "s", "role": "specialist"}, {"id": "v", "role": "advisor"}, {"id": "c", "role": "specialist", "managed_by": "child", "parent_bot_id": "m"}]},
+  {"name": "expert: a specialist is an entry without a manager", "mode": "expert", "lead": "", "entry": ["s"],
+   "bots": [{"id": "s", "role": "specialist"}, {"id": "x", "role": "executor"}]},
+  {"name": "normal: the specialist role alone does not make an entry", "mode": "parent_child", "lead": "c", "entry": ["c"],
+   "bots": [{"id": "s", "role": "specialist", "primary": true, "primary_position": 2}, {"id": "c", "primary": true, "primary_position": 1}]}
 ]

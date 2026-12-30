@@ -12,17 +12,19 @@ export interface UpcomingItem {
   guest: boolean
   auto: boolean
   role?: MeetingRoleId
+  auto_bot_id?: string
   failure?: string
 }
 
 export interface UpcomingSchedule {
   meetings: UpcomingItem[] | null
   valid_until?: string
+  replaced_bot_id?: string
 }
 
 export interface UpcomingApi {
   get: (botId: string) => Promise<UpcomingSchedule>
-  update: (botId: string, itemId: string, body: { auto: boolean; role: MeetingRoleId }) => Promise<void>
+  update: (botId: string, itemId: string, body: { auto: boolean; role: MeetingRoleId }) => Promise<UpcomingSchedule | void>
 }
 
 function makeDemo(): UpcomingSchedule {
@@ -37,26 +39,50 @@ function makeDemo(): UpcomingSchedule {
 }
 
 let mockSchedule: UpcomingSchedule | null = null
+let mockTicks = new Map<string, { auto: boolean; role: MeetingRoleId }>()
+let mockOwners = new Map<string, string>()
 
-function getMockSchedule(): UpcomingSchedule {
+function seedMockOwners(): void {
+  mockOwners = new Map([['2', '*']])
+}
+
+function getMockSchedule(botId: string): UpcomingSchedule {
   mockSchedule ??= makeDemo()
+  if (mockOwners.size === 0) seedMockOwners()
+  const base = mockSchedule.meetings ?? []
   return {
-    ...mockSchedule,
-    meetings: mockSchedule.meetings ? mockSchedule.meetings.map((m) => ({ ...m })) : null,
+    meetings: base.map((m) => {
+      const tick = mockTicks.get(`${botId}/${m.id}`)
+      const owner = mockOwners.get(m.id)
+      const auto = tick ? tick.auto : owner === '*' || owner === botId
+      const autoBotId =
+        !auto && owner && owner !== '*' && owner !== botId && mockTicks.get(`${owner}/${m.id}`)?.auto ? owner : undefined
+      return { ...m, auto, role: tick?.role ?? m.role, auto_bot_id: autoBotId, failure: undefined }
+    }),
   }
 }
 
 const mockUpcomingApi: UpcomingApi = {
-  async get() {
-    return getMockSchedule()
+  async get(botId) {
+    return getMockSchedule(botId)
   },
-  async update(_botId, itemId, body) {
-    const cur = getMockSchedule()
-    if (!cur.meetings) return
-    mockSchedule = {
-      ...cur,
-      meetings: cur.meetings.map((m) => (m.id === itemId ? { ...m, auto: body.auto, role: body.role, failure: undefined } : m)),
+  async update(botId, itemId, body) {
+    getMockSchedule(botId)
+    let replacedBotId: string | undefined
+    if (body.auto) {
+      const prev = mockOwners.get(itemId)
+      if (prev && prev !== '*' && prev !== botId && mockTicks.get(`${prev}/${itemId}`)?.auto) {
+        const prevTick = mockTicks.get(`${prev}/${itemId}`)!
+        mockTicks.set(`${prev}/${itemId}`, { ...prevTick, auto: false })
+        replacedBotId = prev
+      }
+      mockOwners.set(itemId, botId)
+    } else if (mockOwners.get(itemId) === botId) {
+      mockOwners.delete(itemId)
     }
+    mockTicks.set(`${botId}/${itemId}`, { auto: body.auto, role: body.role })
+    const schedule = getMockSchedule(botId)
+    return replacedBotId ? { ...schedule, replaced_bot_id: replacedBotId } : schedule
   },
 }
 
@@ -65,7 +91,7 @@ const httpUpcomingApi: UpcomingApi = {
     return (await rawTransport.request('GET', `/bots/${encodeURIComponent(botId)}/meeting/upcoming`)) as UpcomingSchedule
   },
   async update(botId, itemId, body) {
-    await rawTransport.request('PUT', `/bots/${encodeURIComponent(botId)}/meeting/upcoming/${encodeURIComponent(itemId)}`, body)
+    return (await rawTransport.request('PUT', `/bots/${encodeURIComponent(botId)}/meeting/upcoming/${encodeURIComponent(itemId)}`, body)) as UpcomingSchedule
   },
 }
 
@@ -77,6 +103,8 @@ export function setUpcomingApiForTest(api: UpcomingApi | null): void {
 
 export function resetMockUpcomingForTest(): void {
   mockSchedule = null
+  mockTicks = new Map()
+  mockOwners = new Map()
 }
 
 export function isMeetingForToday(item: Pick<UpcomingItem, 'start' | 'end'>, now: number, zone: string): boolean {
@@ -88,11 +116,12 @@ export function isMeetingForToday(item: Pick<UpcomingItem, 'start' | 'end'>, now
 
 export function useUpcomingMeetings(botId: string) {
   const zone = useUserTimeZone()
-  const [schedule, setSchedule] = useState<UpcomingSchedule>(() => (MOCK_MODE && activeUpcomingApi === mockUpcomingApi ? getMockSchedule() : { meetings: null }))
+  const [schedule, setSchedule] = useState<UpcomingSchedule>(() => (MOCK_MODE && activeUpcomingApi === mockUpcomingApi ? getMockSchedule(botId) : { meetings: null }))
   const [loaded, setLoaded] = useState(() => MOCK_MODE && activeUpcomingApi === mockUpcomingApi)
   const [now, setNow] = useState(Date.now)
   const [saving, setSaving] = useState('')
   const [error, setError] = useState(false)
+  const [replacedBotId, setReplacedBotId] = useState<string | undefined>(undefined)
   const refreshRef = useRef<() => Promise<void>>(async () => {})
   usePollWhileVisible(() => refreshRef.current(), 60000, { onlineOnly: true, inFlightGuard: true })
 
@@ -114,8 +143,8 @@ export function useUpcomingMeetings(botId: string) {
         }
       }
     }
-    const changed = (e: Event) => {
-      if ((e as CustomEvent).detail === botId && pollGateOpen(true)) void refresh()
+    const changed = () => {
+      if (pollGateOpen(true)) void refresh()
     }
     refreshRef.current = refresh
     if (pollGateOpen(true)) void refresh()
@@ -128,21 +157,30 @@ export function useUpcomingMeetings(botId: string) {
     }
   }, [botId])
 
-  const update = async (item: UpcomingItem, nextAuto: boolean, nextRole: MeetingRoleId): Promise<boolean> => {
+  const update = async (item: UpcomingItem, nextAuto: boolean, nextRole: MeetingRoleId): Promise<{ ok: boolean; replacedBotId?: string }> => {
     setSaving(item.id)
     setError(false)
+    setReplacedBotId(undefined)
     try {
-      await activeUpcomingApi.update(botId, item.id, { auto: nextAuto, role: nextRole })
-      setSchedule((prev) =>
-        prev.meetings
-          ? { ...prev, meetings: prev.meetings.map((m) => (m.id === item.id ? { ...m, auto: nextAuto, role: nextRole, failure: undefined } : m)) }
-          : prev,
-      )
+      const res = await activeUpcomingApi.update(botId, item.id, { auto: nextAuto, role: nextRole })
+      let replaced: string | undefined
+      if (res && Array.isArray(res.meetings)) {
+        setSchedule(res)
+        replaced = res.replaced_bot_id
+      } else {
+        setSchedule((prev) =>
+          prev.meetings
+            ? { ...prev, meetings: prev.meetings.map((m) => (m.id === item.id ? { ...m, auto: nextAuto, role: nextRole, failure: undefined } : m)) }
+            : prev,
+        )
+        replaced = res?.replaced_bot_id ?? (nextAuto ? item.auto_bot_id : undefined)
+      }
+      if (replaced) setReplacedBotId(replaced)
       window.dispatchEvent(new CustomEvent('meeting-upcoming', { detail: botId }))
-      return true
+      return { ok: true, replacedBotId: replaced }
     } catch {
       setError(true)
-      return false
+      return { ok: false }
     } finally {
       setSaving('')
     }
@@ -151,5 +189,5 @@ export function useUpcomingMeetings(botId: string) {
   const expired = Boolean(schedule?.valid_until && Date.parse(schedule.valid_until) <= now)
   const items = expired || !Array.isArray(schedule?.meetings) ? null : schedule.meetings.filter((m) => isMeetingForToday(m, now, zone))
 
-  return { items, loaded, now, saving, error, update }
+  return { items, loaded, now, saving, error, update, replacedBotId }
 }

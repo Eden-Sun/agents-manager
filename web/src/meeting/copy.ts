@@ -172,7 +172,7 @@ export function meetingCodeMessage(
     case 'meeting_unsupported':
       return t('這顆 Bot 目前不支援加入會議。')
     case 'meeting_other_bot':
-      return t('只有設定裡選定的專案的總管可以加入會議。')
+      return t('只有這個專案的總管或專家可以加入會議。')
     case 'meeting_changed':
       return t('會議的情況剛剛變了，這次沒有打開任何開關。請看現在的狀態再按一次。')
     case 'meeting_state':

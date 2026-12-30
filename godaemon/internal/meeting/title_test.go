@@ -37,7 +37,7 @@ func TestLiveTitleStaysInMemory(t *testing.T) {
 			}
 		}
 		guest := true
-		if _, err := s.replaceUpcoming("bot", []appointment{{ID: "m", Title: title, Start: time.Now(), End: time.Now().Add(time.Hour), Guest: &guest}}); err != nil {
+		if _, err := s.replaceUpcoming(t.Context(), "bot", []appointment{{ID: "m", Title: title, Start: time.Now(), End: time.Now().Add(time.Hour), Guest: &guest}}); err != nil {
 			t.Fatal(err)
 		}
 		toggleApproval(t, s)

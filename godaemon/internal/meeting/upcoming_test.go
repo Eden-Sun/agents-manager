@@ -33,7 +33,7 @@ func TestUpcomingApproval(t *testing.T) {
 		v := appointment{ID: "m", Title: "private title", Start: time.Now().Add(3 * time.Minute), End: time.Now().Add(time.Hour), Guest: &guest}
 		syncList := func(delay int, due bool) {
 			t.Helper()
-			got, err := s.replaceUpcoming("bot", []appointment{v})
+			got, err := s.replaceUpcoming(t.Context(), "bot", []appointment{v})
 			data, _ := json.Marshal(got)
 			if err != nil || got.(map[string]any)["next_seconds"] != delay || strings.Contains(string(data), `"join":["m"]`) != due {
 				t.Fatal(string(data), err)
@@ -121,7 +121,7 @@ func TestUpcomingTurnTimeoutAndCancel(t *testing.T) {
 			s, f := setup(t)
 			s.cfg.Working = func(context.Context, string) bool { return true }
 			guest := true
-			_, err := s.replaceUpcoming("bot", []appointment{{ID: "m", Title: "test", Start: time.Now(), End: time.Now().Add(time.Hour), Guest: &guest}})
+			_, err := s.replaceUpcoming(t.Context(), "bot", []appointment{{ID: "m", Title: "test", Start: time.Now(), End: time.Now().Add(time.Hour), Guest: &guest}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -199,7 +199,7 @@ func TestUpcomingRolePersistsAndDrivesAutoJoin(t *testing.T) {
 		}
 		guest := true
 		v := appointment{ID: "m", Title: "standup", Start: time.Now(), End: time.Now().Add(time.Hour), Guest: &guest}
-		if _, err := s.replaceUpcoming("bot", []appointment{v}); err != nil {
+		if _, err := s.replaceUpcoming(t.Context(), "bot", []appointment{v}); err != nil {
 			t.Fatal(err)
 		}
 		req := httptest.NewRequest("PUT", "/", strings.NewReader(`{"auto":true,"role":"b"}`))
@@ -215,7 +215,7 @@ func TestUpcomingRolePersistsAndDrivesAutoJoin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.replaceUpcoming("bot", []appointment{v}); err != nil {
+		if _, err := s.replaceUpcoming(t.Context(), "bot", []appointment{v}); err != nil {
 			t.Fatal(err)
 		}
 		got, err := s.start(t.Context(), "bot", testLink, marker, "m", "")
@@ -241,7 +241,7 @@ func TestUpcomingDelay60sWhenGuestMeetingRunningOrSoon(t *testing.T) {
 		guestFalse := false
 		check := func(name string, items []appointment, wantDelay int) {
 			t.Helper()
-			got, err := s.replaceUpcoming("bot", items)
+			got, err := s.replaceUpcoming(t.Context(), "bot", items)
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
@@ -261,5 +261,215 @@ func TestUpcomingDelay60sWhenGuestMeetingRunningOrSoon(t *testing.T) {
 			t.Fatal(err)
 		}
 		check("ticked within 2m is 20", []appointment{{ID: "m5", Title: "a", Start: now.Add(time.Minute), End: now.Add(time.Hour), Guest: &guestTrue}}, 20)
+	})
+}
+
+func setupEntryRoles(t *testing.T, lead string, entries, eligible []string) *Service {
+	t.Helper()
+	s, _ := setup(t)
+	in := func(list []string) map[string]bool {
+		m := map[string]bool{}
+		for _, id := range list {
+			m[id] = true
+		}
+		return m
+	}
+	entrySet, eligSet := in(entries), in(eligible)
+	s.cfg.Entry = func(_ context.Context, id string) bool { return entrySet[id] }
+	s.cfg.Lead = func(_ context.Context, id string) bool { return id == lead }
+	s.cfg.Eligible = func(_ context.Context, id string) bool { return eligSet[id] }
+	return s
+}
+
+func tickUpcoming(t *testing.T, s *Service, bot, body string) (any, error) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
+	req.SetPathValue("meeting", "m")
+	return s.upcoming(req, httptest.NewRecorder(), bot)
+}
+
+func readUpcoming(t *testing.T, s *Service, bot string) any {
+	t.Helper()
+	v, err := s.upcoming(httptest.NewRequest(http.MethodGet, "/", nil), httptest.NewRecorder(), bot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func upcomingList(t *testing.T, v any) map[string]any {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func upcomingItem(t *testing.T, v any, id string) map[string]any {
+	t.Helper()
+	items, _ := upcomingList(t, v)["meetings"].([]any)
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		if item["id"] == id {
+			return item
+		}
+	}
+	t.Fatalf("meeting %q not in list %v", id, v)
+	return nil
+}
+
+func TestSpecialistCalendarTickAndLeadJoinsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := setupEntryRoles(t, "lead", []string{"lead", "spec"}, []string{"lead", "spec"})
+		f := s.cfg.Joiner.(*fake)
+		s.cfg.Role = func(id string) (string, string, []string, bool) {
+			if id == "b" {
+				return "若姬", "style-b", nil, true
+			}
+			return "弱雞", "style-a", nil, true
+		}
+		guest := true
+		v := appointment{ID: "m", Title: "standup", Start: time.Now().Add(30 * time.Second), End: time.Now().Add(time.Hour), Guest: &guest}
+		got, err := s.replaceUpcoming(t.Context(), "lead", []appointment{v})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.(map[string]any)["next_seconds"] != 60 || len(got.(map[string]any)["join"].([]string)) != 0 {
+			t.Fatal(got)
+		}
+		if item := upcomingItem(t, readUpcoming(t, s, "spec"), "m"); item["auto"] != false {
+			t.Fatal("specialist cannot read the lead calendar:", item)
+		}
+		if _, err := tickUpcoming(t, s, "lead", `{"auto":true,"role":"a"}`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.start(t.Context(), "spec", testLink, marker, "m", ""); err != errNotDue {
+			t.Fatalf("specialist joined on the lead tick: %v", err)
+		}
+		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"meetings":[]}`))
+		req.Pattern = "PUT /api/bots/{id}/meeting/upcoming"
+		if _, err := s.upcoming(req, httptest.NewRecorder(), "spec"); err != ErrNotEntry {
+			t.Fatalf("specialist replaced the calendar: %v", err)
+		}
+		out, err := tickUpcoming(t, s, "spec", `{"auto":true,"role":"b"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if upcomingList(t, out)["replaced_bot_id"] != "lead" {
+			t.Fatal("replacement not reported:", out)
+		}
+		if item := upcomingItem(t, readUpcoming(t, s, "lead"), "m"); item["auto"] != false || item["auto_bot_id"] != "spec" {
+			t.Fatal("lead does not see the specialist tick:", item)
+		}
+		got, err = s.replaceUpcoming(t.Context(), "lead", []appointment{v})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.(map[string]any)["next_seconds"] != 20 {
+			t.Fatal("specialist tick did not shorten the delay:", got)
+		}
+		if join, _ := got.(map[string]any)["join"].([]string); len(join) != 1 || join[0] != "m" {
+			t.Fatal("specialist tick not due:", got)
+		}
+		joined, err := s.start(t.Context(), "lead", testLink, marker, "m", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if joined.BotID != "spec" || joined.Name != "若姬" || joined.Title != "standup" {
+			t.Fatal("lead joined the wrong bot or role:", joined)
+		}
+		advance(5 * time.Second)
+		if f.dialled != "spec 若姬" || !s.Current().Ready {
+			t.Fatalf("dialled %q ready %v", f.dialled, s.Current())
+		}
+		for _, bot := range []string{"lead", "spec"} {
+			if items := upcomingItemsOf(t, readUpcoming(t, s, bot)); len(items) != 0 {
+				t.Fatalf("joined meeting still listed for %s: %v", bot, items)
+			}
+		}
+		if s.agenda.due("spec", "m", time.Now()) || s.agenda.due("lead", "m", time.Now()) {
+			t.Fatal("joined meeting is due again")
+		}
+		if _, err := tickUpcoming(t, s, "spec", `{"auto":true}`); err != ErrState {
+			t.Fatalf("tick on a joined meeting: %v", err)
+		}
+		s.Leave()
+		synctest.Wait()
+	})
+}
+
+func upcomingItemsOf(t *testing.T, v any) []any {
+	t.Helper()
+	items, _ := upcomingList(t, v)["meetings"].([]any)
+	return items
+}
+
+func TestConflictReplacementCancelsJoiningSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := setupEntryRoles(t, "lead", []string{"lead", "spec"}, []string{"lead", "spec"})
+		s.cfg.Working = func(context.Context, string) bool { return true }
+		guest := true
+		v := appointment{ID: "m", Title: "standup", Start: time.Now(), End: time.Now().Add(time.Hour), Guest: &guest}
+		if _, err := s.replaceUpcoming(t.Context(), "lead", []appointment{v}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tickUpcoming(t, s, "spec", `{"auto":true,"role":"a"}`); err != nil {
+			t.Fatal(err)
+		}
+		joined, err := s.start(t.Context(), "lead", testLink, marker, "m", "")
+		if err != nil || joined.BotID != "spec" {
+			t.Fatal(joined, err)
+		}
+		advance(time.Second)
+		if s.Current().Ready {
+			t.Fatal("session ready before the conflict")
+		}
+		out, err := tickUpcoming(t, s, "lead", `{"auto":true,"role":"a"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if upcomingList(t, out)["replaced_bot_id"] != "spec" {
+			t.Fatal("replacement not reported:", out)
+		}
+		if cur := s.Current(); cur == nil || cur.BotID != "spec" || cur.EndReason != "cancelled" {
+			t.Fatalf("joining session not cancelled: %+v", cur)
+		}
+		advance(2 * time.Second)
+		synctest.Wait()
+		if item := upcomingItem(t, readUpcoming(t, s, "spec"), "m"); item["auto"] != false || item["auto_bot_id"] != "lead" {
+			t.Fatal("specialist does not see the lead tick:", item)
+		}
+	})
+}
+
+func TestLeadChangeInvalidatesUploadedCalendar(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := setupEntryRoles(t, "lead", []string{"lead", "spec"}, []string{"lead", "spec"})
+		guest := true
+		v := appointment{ID: "m", Title: "standup", Start: time.Now().Add(30 * time.Second), End: time.Now().Add(time.Hour), Guest: &guest}
+		if _, err := s.replaceUpcoming(t.Context(), "lead", []appointment{v}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tickUpcoming(t, s, "spec", `{"auto":true}`); err != nil {
+			t.Fatal(err)
+		}
+		s.cfg.Lead = func(context.Context, string) bool { return false }
+		if list := upcomingList(t, readUpcoming(t, s, "spec")); list["meetings"] != nil {
+			t.Fatal("stale calendar still readable:", list)
+		}
+		if _, err := tickUpcoming(t, s, "spec", `{"auto":true}`); err != ErrState {
+			t.Fatalf("tick after the lead change: %v", err)
+		}
+		if _, err := s.start(t.Context(), "lead", testLink, marker, "m", ""); err != errNotDue {
+			t.Fatalf("join after the lead change: %v", err)
+		}
+		if err := s.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	})
 }

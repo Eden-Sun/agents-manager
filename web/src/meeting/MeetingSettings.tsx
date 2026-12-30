@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
-import { projectLead, setMeetingEntry } from './entry'
+import { projectCanCallForMeeting, setMeetingEntry } from './entry'
 import { getMeetingSettingsApi, type MeetingSettingsChange, type MeetingSettingsValue } from './settingsApi'
 import { DEFAULT_MEETING_ROLES, type MeetingRole } from './types'
 
@@ -75,11 +75,11 @@ export function MeetingSettings() {
   }
   const dirty = Object.keys(change).length > 0
   const choices = projects
-    .map((p) => ({ ...p, canCall: Boolean(projectLead(p, bots)?.voiceCall) }))
+    .map((p) => ({ ...p, canCall: projectCanCallForMeeting(p, bots) }))
     .filter((p) => p.canCall || p.id === project)
     .map((p) => {
       const label = projects.some((o) => o.id !== p.id && o.label === p.label) ? `${p.label} · ${p.host}` : p.label
-      return { id: p.id, label: p.canCall ? label : t('{name}（總管目前不能通話）', { name: label }) }
+      return { id: p.id, label: p.canCall ? label : t('{name}（目前沒有可通話的成員）', { name: label }) }
     })
 
   const updateRole = (idx: 0 | 1, patch: Partial<Pick<MeetingRole, 'name' | 'style'>>) => {
@@ -137,7 +137,7 @@ export function MeetingSettings() {
             <option key={p.id} value={p.id}>{p.label}</option>
           ))}
         </select>
-        <span className="hint">{t('只有這個專案的總管會出現「加入會議」')}</span>
+        <span className="hint">{t('只有這個專案的總管或專家會出現「加入會議」')}</span>
       </label>
       {([0, 1] as const).map((idx) => (
         <fieldset key={roles[idx].id} className="meeting-role-block" data-testid={`meeting-role-${roles[idx].id}`}>

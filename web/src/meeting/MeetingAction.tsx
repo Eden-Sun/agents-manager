@@ -2,7 +2,7 @@ import { useT } from '../lib/i18n'
 import { phoneNotReadyCopy } from '../components/voiceCallCopy'
 import { useStore } from '../store/store'
 import { isVoiceCallLive, useVoiceCallStore } from '../store/voiceCall'
-import { projectLead, useMeetingEntry } from './entry'
+import { isMeetingEntryBot, useMeetingEntry } from './entry'
 import { openMeetingSetup, openMeetingSheet, useMeetingStore } from './store'
 import { isMeetingLive } from './types'
 import './meeting.css'
@@ -36,7 +36,7 @@ export function useMeetingAction(botId: string): MeetingAction | null {
   })
   const meeting = useMeetingStore((s) => s.meeting)
   const chosen = useMeetingEntry((s) => s.project)
-  const isEntry = useStore((s) => projectLead(s.projects.find((p) => p.id === chosen), s.bots)?.id === botId)
+  const isEntry = useStore((s) => isMeetingEntryBot(s.projects.find((p) => p.id === chosen), s.bots, botId))
   if (!bot) return null
 
   const live = isMeetingLive(meeting?.state)

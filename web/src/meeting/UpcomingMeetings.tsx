@@ -3,7 +3,7 @@ import { useT } from '../lib/i18n'
 import { fmtTime, useUserTimeZone } from '../lib/userTime'
 import { useStore } from '../store/store'
 import { meetingCodeMessage } from './copy'
-import { projectLead, useMeetingEntry } from './entry'
+import { isMeetingEntryBot, useMeetingEntry } from './entry'
 import { openMeetingSheet, useMeetingStore } from './store'
 import { isMeetingLive, type MeetingRoleId } from './types'
 import { useUpcomingMeetings, type UpcomingItem } from './useUpcomingMeetings'
@@ -11,8 +11,11 @@ import './meeting.css'
 
 export function UpcomingMeetings({ botId }: { botId: string }) {
   const project = useMeetingEntry(s => s.project)
-  const lead = useStore(s => projectLead(s.projects.find(p => p.id === project), s.bots)?.id)
-  return lead === botId ? <Card key={botId} botId={botId} /> : null
+  const show = useStore(s => {
+    const bot = s.bots.find(b => b.id === botId)
+    return Boolean(bot?.voiceCall) && isMeetingEntryBot(s.projects.find(p => p.id === project), s.bots, botId)
+  })
+  return show ? <Card key={botId} botId={botId} /> : null
 }
 
 function Card({ botId }: { botId: string }) {
@@ -20,7 +23,9 @@ function Card({ botId }: { botId: string }) {
   useUserTimeZone()
   const roles = useMeetingEntry(s => s.roles)
   const meeting = useMeetingStore(s => s.meeting)
-  const { items, now, saving, error, update } = useUpcomingMeetings(botId)
+  const { items, now, saving, error, update, replacedBotId } = useUpcomingMeetings(botId)
+  const bots = useStore(s => s.bots)
+  const botName = (id: string) => bots.find(b => b.id === id)?.name ?? id
   const [laterOpen, setLaterOpen] = useState(false)
   if (!items?.length) return null
   const liveOwn = Boolean(meeting && meeting.bot_id === botId && isMeetingLive(meeting.state))
@@ -53,6 +58,11 @@ function Card({ botId }: { botId: string }) {
         </label>
       </div>
       {!item.guest && <small>{t('訪客連結還沒開，請先到會議裡打開')}</small>}
+      {!item.auto && item.auto_bot_id && (
+        <small className="upcoming-conflict" data-k={`upcoming-conflict-${item.id}`}>
+          {t('目前由 {name} 自動加入，勾選會改由此 Bot', { name: botName(item.auto_bot_id) })}
+        </small>
+      )}
       {reason && <small>{reason}</small>}
     </div>
   }
@@ -86,6 +96,11 @@ function Card({ botId }: { botId: string }) {
           {t('回到會議')}
         </button>
       </div>
+    )}
+    {replacedBotId && (
+      <small className="upcoming-replaced" role="status" data-k="meeting-replaced-notice">
+        {t('已改由此 Bot 自動加入，並取消 {name} 的設定', { name: botName(replacedBotId) })}
+      </small>
     )}
     {error && <small role="alert">{t('無法更新自動加入設定')}</small>}
   </div>
