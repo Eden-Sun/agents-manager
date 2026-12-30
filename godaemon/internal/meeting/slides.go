@@ -9,7 +9,6 @@ import (
 	"image"
 	_ "image/jpeg"
 	"log/slog"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -258,23 +257,6 @@ func (s *Service) lockSlides(stop bool) func() {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-}
-
-var slideLabelCodes = map[string]bool{
-	"分享螢幕": true, "分享畫面": true, "分享簡報": true, "螢幕分享": true,
-	"share screen": true, "share your screen": true, "present": true,
-	"present now": true, "start sharing": true,
-}
-
-func slideLabelCode(label string) string {
-	if slideLabelCodes[label] {
-		return label
-	}
-	lower := strings.ToLower(label)
-	if slideLabelCodes[lower] {
-		return lower
-	}
-	return "other"
 }
 
 func slideErrResult(err error) string {
