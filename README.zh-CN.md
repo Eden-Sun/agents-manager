@@ -42,8 +42,13 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；�
 - 点一下电话按钮就能开口说话。AG Man 会在 bot 正在运行的对话里启动 Claude Code 自带的 `/voice call`，并接通你的麦克风和扬声器。bot 的上下文、权限模式和手头的工作都保持不变。
 - 支持运行 AG Man 的那台 Linux 主机上的 Claude bot，以及已连接的 Mac 主机（Apple 芯片、macOS 14.2 或更高版本）。不支持远程 Linux 主机、Mac 上的 AG Man 呼叫本机的 bot、子 agent、已分享的 bot，以及使用 API key 或自定义 API 地址的 bot。
 - 在 Linux 上通话需要 glibc 2.17 或更高版本，以及系统的 ALSA 库和配置文件（`/usr/share/alsa`）。Mac 主机需要安装 BlackHole 2ch（先运行 `brew install --cask blackhole-2ch`，再运行 `sudo killall coreaudiod`），并授予麦克风和系统音频录制权限；通话期间，那台 Mac 的默认输入会切换为 BlackHole。
-- 浏览器须通过 HTTPS（或 `localhost`）打开才能使用麦克风。通话使用 bot 自己的 Claude 登录，账号能否通话由 Claude Code 决定。同一时间只能有一通，最长 30 分钟；权限确认仍需在屏幕上操作。
+- 浏览器须通过 HTTPS（或 `localhost`）打开才能使用麦克风。通话使用 bot 自己的 Claude 登录，账号能否通话由 Claude Code 决定。每台主机同一时间一通，最长 30 分钟；权限确认仍需在屏幕上操作。
 - 你和 Claude 说的话会以文字显示在对话和通话栏中。bot 正在工作时，文字可能会晚几分钟才出现。
+- 页面切到后台时通话保留最多 10 分钟；接通后 bot 会先打招呼（招呼声需要已连接的 Mac，没有时改播提示音）。
+
+**让 bot 参加语音会议**
+- 给 bot 会议链接和密码，它就以参与者身份加入。手动加入时不说话；由你决定叫名字才说或自由发言。没播出的回答会标出来，最新一句可以请它再说一次。
+- 需要能接电话的 bot、AG Man 主机上的 Chrome for Testing（`agent-browser install`）、允许访客的会议，以及一台已连接的 Mac 生成报名字和请它重说的声音。一次一场；会议里所有人说的话 bot 都听得到。
 
 **像即时通讯应用一样跟 agent 聊天**
 - 每个 CLI 会话都变成按项目分组的聊天室，状态一目了然（执行中、完成、等你回应）。
@@ -64,6 +69,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；�
 - **团队角色（专家模式）**：为项目指派管理者 bot，由它派工给执行者并咨询顾问。
 - 管理者可代项目执行者回答选择题，让工作没有你介入也能继续；还可以从 Codex 或 Claude 成员分叉（fork）出新成员，沿用原有上下文。
 - **群集派工**：将同规格执行者组成群集，自动分配给闲置成员。
+- **工作模式**：在项目开启后，你工作时闲置的顾问会保温；两小时没有你的消息就自动关闭。
 - **子 agent 与总管**：子 agent 会缩进挂在父 bot 下，完成或卡住时自动回报；另可选配总管 bot 巡检并收起闲置 bot。
 - 管理者可在输入框上方看到自己派出、进行中的工作；专家也能看到自己派给执行者的工作。
 
@@ -76,7 +82,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；�
 - 项目排程（单次、间隔、每日、每周、多时段）并保留执行记录；每日和每周排程可跳过台湾的法定节假日。
 - 单键更新 herdr 与各 agent CLI。
 - 闲置 bot 自动休眠并保留恢复上下文；侧栏实时显示各主机内存与 CPU 使用率。
-- 主力 Claude 与 Antigravity bot 闲置时会保温，context 变大时自动压缩；达到 30 万 token 会提示建议压缩。
+- 主力 Claude、Codex 与 Antigravity bot 闲置时会保温，context 变大时自动压缩；达到 30 万 token 会提示建议压缩。
 - 内置防护拦截广域 `pkill`/`killall`，避免误杀其他 agent。
 
 **工作区增值工具**
@@ -103,7 +109,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见；�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**从 v0.4.0、v0.3.3 或 v0.3.2 升级？** 用同一个数据目录启动 v0.5.0 即可。它会先备份数据库，再从 schema 126（v0.4.0）、122（v0.3.3）或 118（v0.3.2）升到 129。旧版无法打开升级后的数据库，回退时要用这份备份还原。详见 [v0.5.0 升级注意事项](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md)。
+**从 v0.5.0、v0.4.0、v0.3.3 或 v0.3.2 升级？** 用同一个数据目录启动 v0.6.0 即可。它会先备份数据库，再从 schema 129（v0.5.0）、126（v0.4.0）、122（v0.3.3）或 118（v0.3.2）升到 133。旧版无法打开升级后的数据库，回退时要用这份备份。详见 [v0.6.0 升级说明](https://github.com/Eden-Sun/agents-manager/blob/v0.6.0/docs/releases/v0.6.0.md)。
 
 **方式一：Homebrew**（macOS 与 Linux，会自动安装 `herdr`）
 
@@ -117,7 +123,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方式二：预编译可执行文件**（已内嵌网页界面；release 归档包含 `agents-managerd`、README、`LICENSE` 和 `THIRD_PARTY_NOTICES.md`，不含 `herdr`，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr` 并确认在 `PATH` 中）。Linux 可执行文件需要 glibc 2.34 或更高版本。从 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下载最新版：
 
 ```bash
-VERSION=v0.5.0          # 请改为 Releases 页最新版本号
+VERSION=v0.6.0          # 请改为 Releases 页最新版本号
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -141,13 +147,13 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 构建网页并内嵌至 Go d
 
 ## Windows
 
-**Go daemon 可直接在 Windows 11 x64 上原生运行并提供网页 UI。** v0.5.0 的 zip 包含未签名的可执行文件。CI 会在打包前运行冒烟测试，真机验证有限。
+**Go daemon 可直接在 Windows 11 x64 上原生运行并提供网页 UI。** v0.6.0 的 zip 包含未签名的可执行文件。CI 会在打包前运行冒烟测试，真机验证有限。
 
 1. 用 `winget install --id Herdr.Herdr -e` 安装 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 或更高版本，并至少安装一种 agent CLI。
-2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下载 `agents-managerd-v0.5.0-windows-x64.zip` 并解压。
+2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下载 `agents-managerd-v0.6.0-windows-x64.zip` 并解压。
 3. 双击 `agents-managerd.exe`（SmartScreen 拦截时点击“更多信息 → 仍要运行”），浏览器会打开 **http://127.0.0.1:7788**；关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`，只有你的 Windows 账号能读取。
 
-Windows 尚不支持：预览、SSH 远程主机、远程构建、一键更新、共享文件夹、受管的子 agent。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
+Windows 尚不支持：预览、SSH 远程主机、远程构建、一键更新、共享文件夹、受管的子 agent、给 bot 打电话、语音会议。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
 
 ## 数据与安全
 

@@ -42,8 +42,13 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見；�
 - 按下電話鈕就能開口說。AG Man 會在 bot 正在跑的對話裡啟動 Claude Code 自己的 `/voice call`，再接上你的麥克風與喇叭。bot 的對話脈絡、權限模式和手上的工作都不變。
 - 支援跑 AG Man 的那台 Linux 主機上的 Claude bot，以及已連線的 Mac 主機（Apple 晶片、macOS 14.2 以上）。不支援遠端 Linux 主機、Mac 上的 AG Man 打給同一台的 bot、子 agent、分享出去的 bot，以及使用 API key 或自訂 API 位址的 bot。
 - 在 Linux 上通話需要 glibc 2.17 以上，以及系統的 ALSA 函式庫與設定檔（`/usr/share/alsa`）。Mac 主機要安裝 BlackHole 2ch（先執行 `brew install --cask blackhole-2ch`，再執行 `sudo killall coreaudiod`），並允許麥克風與系統音訊錄製；通話期間，那台 Mac 的預設輸入會換成 BlackHole。
-- 瀏覽器要用 HTTPS（或 `localhost`）開啟才能使用麥克風。通話用的是 bot 自己的 Claude 登入，帳號能不能通話由 Claude Code 決定。一次只能有一通，最長 30 分鐘；權限確認仍要在畫面上按。
+- 瀏覽器要用 HTTPS（或 `localhost`）開啟才能使用麥克風。通話用的是 bot 自己的 Claude 登入，帳號能不能通話由 Claude Code 決定。每台主機同時一通，最長 30 分鐘；權限確認仍要在畫面上按。
 - 你和 Claude 說的話會以文字顯示在對話和通話列。bot 正在做事時，文字可能晚幾分鐘才出現。
+- 頁面切到背景時通話保留最多 10 分鐘；接通後 bot 會先打招呼（招呼聲需要已連線的 Mac，沒有時改播提示音）。
+
+**讓 bot 進語音會議**
+- 給 bot 會議連結和密碼，它就以參與者身分加入。手動加入時不說話；由你決定叫名字才說或自由發言。沒播出的回答會標出來，最新一句可以請它再說一次。
+- 需要能接電話的 bot、AG Man 主機上的 Chrome for Testing（`agent-browser install`）、開放訪客的會議，以及一台已連線的 Mac 產生報名字和請它重說的聲音。一次一場；會議裡所有人說的話 bot 都聽得到。
 
 **像通訊軟體一樣跟 agent 聊天**
 - 每個 CLI 工作階段都變成按專案分組的聊天室，狀態一目瞭然（執行中、完成、等你回應）。
@@ -64,6 +69,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見；�
 - **團隊角色（專家模式）**：為專案指派管理者 bot，由它派工給執行者並諮詢顧問。
 - 管理者可代專案執行者回答選擇題，讓工作沒有你介入也能繼續；也可以從 Codex 或 Claude 成員分岔（fork）出新成員，沿用原本的脈絡。
 - **群集派工**：將同規格執行者組成群集，自動分配給閒置成員。
+- **工作模式**：在專案開啟後，你工作時閒置的顧問會保溫；兩小時沒有你的訊息就自動關閉。
 - **子 agent 與總管**：子 agent 會縮排掛在父 bot 下，完成或卡住時自動回報；另可選配總管 bot 巡檢並收起閒置 bot。
 - 管理者可在輸入框上方看到自己派出、進行中的工作；專家也看得到自己派給執行者的工作。
 
@@ -76,7 +82,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見；�
 - 專案排程（單次、間隔、每日、每週、多時段）並保留執行紀錄；每日與每週排程可略過台灣國定假日。
 - 單鍵更新 herdr 與各 agent CLI。
 - 閒置 bot 自動休眠並保留恢復脈絡；側欄即時顯示各主機記憶體與 CPU 使用率。
-- 主力 Claude 與 Antigravity bot 閒置時會保溫，context 變大時自動壓縮；達 30 萬 token 會提示建議壓縮。
+- 主力 Claude、Codex 與 Antigravity bot 閒置時會保溫，context 變大時自動壓縮；達 30 萬 token 會提示建議壓縮。
 - 內建防護攔截廣域 `pkill`/`killall`，避免誤殺其他 agent。
 
 **工作區加值工具**
@@ -103,7 +109,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見；�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**從 v0.4.0、v0.3.3 或 v0.3.2 升級？** 用同一個資料目錄啟動 v0.5.0 即可。它會先備份資料庫，再從 schema 126（v0.4.0）、122（v0.3.3）或 118（v0.3.2）升到 129。舊版打不開升級後的資料庫，退版時要用這份備份還原。詳見 [v0.5.0 升級注意事項](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md)。
+**從 v0.5.0、v0.4.0、v0.3.3 或 v0.3.2 升級？** 用同一個資料目錄啟動 v0.6.0 即可。它會先備份資料庫，再從 schema 129（v0.5.0）、126（v0.4.0）、122（v0.3.3）或 118（v0.3.2）升到 133。舊版打不開升級後的資料庫，退版時要用這份備份。詳見 [v0.6.0 升級注意事項](https://github.com/Eden-Sun/agents-manager/blob/v0.6.0/docs/releases/v0.6.0.md)。
 
 **方式一：Homebrew**（macOS 與 Linux，會自動安裝 `herdr`）
 
@@ -117,7 +123,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方式二：預編譯執行檔**（已內嵌網頁介面；release 封存檔內含 `agents-managerd`、README、`LICENSE` 與 `THIRD_PARTY_NOTICES.md`，不含 `herdr`，請先從 [herdr.dev](https://herdr.dev) 安裝 `herdr` 並確認在 `PATH` 中）。Linux 執行檔需要 glibc 2.34 以上。從 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下載最新版：
 
 ```bash
-VERSION=v0.5.0          # 請改為 Releases 頁最新版號
+VERSION=v0.6.0          # 請改為 Releases 頁最新版號
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -141,13 +147,13 @@ bash scripts/ops/go-daemon-build.sh --build-web  # 建置網頁並內嵌至 Go d
 
 ## Windows
 
-**Go daemon 可直接在 Windows 11 x64 原生執行並提供網頁 UI。** v0.5.0 的 zip 內含未簽章的執行檔。CI 會在打包前跑冒煙測試，真機驗證有限。
+**Go daemon 可直接在 Windows 11 x64 原生執行並提供網頁 UI。** v0.6.0 的 zip 內含未簽章的執行檔。CI 會在打包前跑冒煙測試，真機驗證有限。
 
 1. 用 `winget install --id Herdr.Herdr -e` 安裝 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以上版本，並至少安裝一種 agent CLI。
-2. 從 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下載 `agents-managerd-v0.5.0-windows-x64.zip` 並解壓縮。
+2. 從 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下載 `agents-managerd-v0.6.0-windows-x64.zip` 並解壓縮。
 3. 雙擊 `agents-managerd.exe`（SmartScreen 擋下時按「其他資訊 → 仍要執行」），瀏覽器會開啟 **http://127.0.0.1:7788**；關閉主控台視窗就會停止 daemon。啟動時會列出缺少的 herdr／CLI 與安裝指令，缺少時仍會啟動。資料放在 `%APPDATA%\agents-manager`，只有你的 Windows 帳號能讀取。
 
-Windows 尚不支援：預覽、SSH 遠端主機、遠端建置、一鍵更新、分享資料夾、受管的子 agent。需要完整功能請在 WSL2 內照 Linux 快速開始安裝。全部限制與回報方式見 [Windows 說明](docs/README-windows.md)。
+Windows 尚不支援：預覽、SSH 遠端主機、遠端建置、一鍵更新、分享資料夾、受管的子 agent、打電話給 bot、語音會議。需要完整功能請在 WSL2 內照 Linux 快速開始安裝。全部限制與回報方式見 [Windows 說明](docs/README-windows.md)。
 
 ## 資料與安全
 

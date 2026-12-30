@@ -42,8 +42,13 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 - 電話ボタンをタップして話すだけです。AG Man が bot の実行中のチャットで Claude Code 自身の `/voice call` を開始し、お使いのマイクとスピーカーをつなぎます。文脈、権限モード、進行中の作業はそのままです。
 - 対象は、AG Man を動かしている Linux マシン上の Claude bot と、接続済みの Mac ホスト（Apple シリコン、macOS 14.2 以降）上の Claude bot です。リモートの Linux ホスト、Mac 上の AG Man から同じ Mac の bot への通話、子 agent、共有中の bot、API キーや独自の API アドレスを使う bot には対応していません。
 - Linux での通話には、glibc 2.17 以降と、システムの ALSA ライブラリおよび設定ファイル（`/usr/share/alsa`）が必要です。Mac ホストには BlackHole 2ch（`brew install --cask blackhole-2ch` の後に `sudo killall coreaudiod` を実行）と、マイクおよびシステム音声録音の許可が必要です。通話中は、その Mac の既定の入力が BlackHole に切り替わります。
-- マイクを使うには HTTPS（または `localhost`）で開く必要があります。通話には bot 自身の Claude ログインを使い、そのアカウントで通話できるかは Claude Code が判断します。通話は同時に 1 件、最長 30 分です。権限の確認には画面上で答える必要があります。
+- マイクを使うには HTTPS（または `localhost`）で開く必要があります。通話には bot 自身の Claude ログインを使い、そのアカウントで通話できるかは Claude Code が判断します。通話はホストごとに同時に 1 件、最長 30 分です。権限の確認には画面上で答える必要があります。
 - あなたと Claude の発言は、チャットと通話バーに文字で表示されます。bot の作業中は、表示が数分遅れることがあります。
+- ページがバックグラウンドの間、通話は最長 10 分保留されます。接続すると bot が先に挨拶します（挨拶の音声には接続済みの Mac が必要で、ない場合は通知音が鳴ります）。
+
+**bot を音声会議に参加させる**
+- 会議のリンクとパスワードを渡すと、bot が参加者として入ります。手動で参加した場合は発言せずに始まり、名前を呼ばれたら話すか自由に話すかを選べます。再生されなかった回答には印が付き、最新のものはもう一度言ってもらえます。
+- 通話できる bot、AG Man のマシン上の Chrome for Testing（`agent-browser install`）、ゲスト参加を許可した会議、名前と再発言の依頼の音声を作る接続済みの Mac が必要です。会議は同時に 1 件です。会議の参加者全員の発言が bot に聞こえます。
 
 **メッセージアプリのように agent とチャット**
 - 各 CLI セッションをプロジェクト別のチャットとして一覧表示（実行中／完了／入力待ちが一目で分かります）。
@@ -64,6 +69,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 - **チーム役割（エキスパートモード）**：プロジェクトに管理者 bot を置き、ワーカーへの作業割り当てやアドバイザーへの相談を任せられます。
 - マネージャーはプロジェクトの実行者の選択式質問に代わって回答でき、ユーザーの介入なしに作業を進められます。Codex や Claude のメンバーを fork し、文脈を引き継いだメンバーを増やすこともできます。
 - **クラスタ**：同一構成のワーカーをまとめ、空いているメンバーに自動で振り分けます。
+- **ワークモード**：プロジェクトでオンにすると、作業中は待機中のアドバイザーを保温します。2 時間あなたのメッセージがなければ自動でオフになります。
 - **子 agent とスーパーバイザー**：子 agent は親の下に表示され、完了やスタックを親へ通知。任意のスーパーバイザー bot が全体を巡回しアイドル bot をスリープさせます。
 - マネージャーは入力欄の上に、自分が割り振って進行中の作業を表示できます。エキスパートは実行者に割り振った作業を確認できます。
 
@@ -76,7 +82,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 - プロジェクトスケジュール（単発、一定間隔、毎日、毎週、複数時間帯）と実行履歴。毎日・毎週のスケジュールは台湾の祝日を除外できます。
 - herdr と各 agent CLI をワンクリック更新。
 - アイドル bot の自動スリープ＆文脈保持復帰、サイドバーでのメモリ・CPU 使用率表示。
-- 主力の Claude と Antigravity bot は、アイドル時に文脈を保温し、文脈が大きくなると自動で圧縮します。30 万トークンで圧縮を提案します。
+- 主力の Claude、Codex、Antigravity bot は、アイドル時に文脈を保温し、文脈が大きくなると自動で圧縮します。30 万トークンで圧縮を提案します。
 - 他の agent を巻き込む広範囲な `pkill`/`killall` を内蔵ガードで遮断。
 
 **ワークスペース補助機能**
@@ -103,7 +109,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**v0.4.0、v0.3.3、v0.3.2 からのアップグレード**では、同じデータディレクトリで v0.5.0 を起動してください。最初にデータベースをバックアップし、スキーマ 126（v0.4.0）、122（v0.3.3）、118（v0.3.2）のいずれかから 129 に更新します。更新後のデータベースは旧版では開けないため、戻すにはこのバックアップが必要です。[v0.5.0 のアップグレード手順](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md)をご覧ください。
+**v0.5.0、v0.4.0、v0.3.3、v0.3.2 からのアップグレード**では、同じデータディレクトリで v0.6.0 を起動してください。最初にデータベースをバックアップし、スキーマ 129（v0.5.0）、126（v0.4.0）、122（v0.3.3）、118（v0.3.2）から 133 に更新します。古い版は更新後のデータベースを開けないため、戻すにはそのバックアップが必要です。[v0.6.0 のアップグレード手順](https://github.com/Eden-Sun/agents-manager/blob/v0.6.0/docs/releases/v0.6.0.md)を参照してください。
 
 **方法 1：Homebrew**（macOS / Linux・`herdr` も同時インストール）
 
@@ -117,7 +123,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方法 2：事前ビルドバイナリ**（Web UI 内蔵。リリースアーカイブには `agents-managerd`、README、`LICENSE`、`THIRD_PARTY_NOTICES.md` が含まれます。`herdr` は同梱されないため、先に [herdr.dev](https://herdr.dev) から `herdr` を導入し `PATH` に通してください）。Linux 用バイナリには glibc 2.34 以降が必要です。[Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から最新版を取得：
 
 ```bash
-VERSION=v0.5.0          # Releases ページの最新タグに置き換えてください
+VERSION=v0.6.0          # Releases ページの最新タグに置き換えてください
 ASSET=linux-x86_64      # または linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -141,13 +147,13 @@ bash scripts/ops/go-daemon-build.sh --build-web  # Web UI をビルドして Go 
 
 ## Windows
 
-**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** v0.5.0 の zip に含まれる実行ファイルは未署名です。パッケージ化の前に CI でスモークテストを実行します。実機での検証は限られています。
+**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** v0.6.0 の zip に含まれる実行ファイルは未署名です。パッケージ化の前に CI でスモークテストを実行します。実機での検証は限られています。
 
 1. `winget install --id Herdr.Herdr -e` で [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以降をインストールし、agent CLI も 1 つ以上インストールします。
-2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.5.0-windows-x64.zip` をダウンロードして展開します。
+2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.6.0-windows-x64.zip` をダウンロードして展開します。
 3. `agents-managerd.exe` をダブルクリックします（SmartScreen にブロックされたら「詳細情報 → 実行」）。ブラウザで **http://127.0.0.1:7788** が開きます。コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存し、あなたの Windows アカウントだけが読み取れます。
 
-プレビュー、SSH リモートホスト、リモートビルド、ワンクリック更新、共有フォルダー、管理対象の子 agent は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
+プレビュー、SSH リモートホスト、リモートビルド、ワンクリック更新、共有フォルダー、管理対象の子 agent、bot への通話、音声会議は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
 
 ## データとセキュリティ
 
