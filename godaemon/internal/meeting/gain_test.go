@@ -1,8 +1,13 @@
 package meeting
 
 import (
+	"bytes"
+	"log/slog"
 	"math"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func speechLike(peak float64, samples int) []int16 {
@@ -38,7 +43,7 @@ func gainRun(db int, in []int16) ([]int16, int) {
 			u := uint16(frame[2*i]) | uint16(frame[2*i+1])<<8
 			out[off+i] = int16(u)
 			s := int16(uint16(before[2*i]) | uint16(before[2*i+1])<<8)
-			if math.Abs(float64(s)*gainLinear(db)) > 32767 {
+			if math.Abs(float64(s)*gainLinear(db)) > gainCeiling {
 				limited++
 			}
 		}
@@ -80,8 +85,8 @@ func TestGainStage(t *testing.T) {
 			}
 			rms, pk := levelDBFS(out[len(out)/2:])
 			t.Logf("peak %.0f +%d dB: in RMS %.2f dBFS peak %.2f dBFS, out RMS %.2f dBFS peak %.2f dBFS, limited %d", peak, db, baseRMS, basePeak, rms, pk, limited)
-			if pk > 0 {
-				t.Fatalf("peak %v +%d dB: output peak %.2f dBFS clips", peak, db, pk)
+			if pk > -0.9 {
+				t.Fatalf("peak %v +%d dB: output peak %.2f dBFS over the -1 dBFS ceiling", peak, db, pk)
 			}
 			if limited == 0 {
 				if got := rms - baseRMS; math.Abs(got-float64(db)) > 0.25 {
@@ -110,5 +115,103 @@ func TestGainStage(t *testing.T) {
 		if b != 0 {
 			t.Fatal("silence came out non-silent")
 		}
+	}
+}
+
+func TestGainLookaheadKeepsLoudToneShape(t *testing.T) {
+	in := make([]int16, 480*10)
+	for n := range in {
+		in[n] = int16(30000 * math.Sin(2*math.Pi*200*float64(n)/24000))
+	}
+	out, _ := gainRun(6, in)
+	seg := out[960:]
+	dft := func(freq float64) float64 {
+		var re, im float64
+		for n, s := range seg {
+			a := 2 * math.Pi * freq * float64(n) / 24000
+			re += float64(s) * math.Cos(a)
+			im -= float64(s) * math.Sin(a)
+		}
+		return math.Hypot(re, im)
+	}
+	ratio := 20 * math.Log10(dft(600)/dft(200))
+	t.Logf("third harmonic %.1f dB below the fundamental", ratio)
+	if ratio > -30 {
+		t.Fatalf("loud tone flattened: third harmonic only %.1f dB down", ratio)
+	}
+}
+
+func TestSpeakGateDecisionsAndAnswerLogDoNotChangeWithGain(t *testing.T) {
+	run := func(db int) (answers []string, passed, peak int, err error) {
+		synctest.Test(t, func(t *testing.T) {
+			var out bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+			defer slog.SetDefault(old)
+			s, f := setup(t)
+			s.cfg.GainDB = func() int { return db }
+			start(t, s)
+			if _, err = s.press(true, SpeakCalled); err != nil {
+				t.Fatal(err)
+			}
+			loud := Frame{}
+			for i := 0; i < len(loud); i += 2 {
+				u := uint16(20000)
+				loud[i], loud[i+1] = byte(u), byte(u>>8)
+			}
+			say := func(src Frame, n int) {
+				for range n {
+					time.Sleep(20 * time.Millisecond)
+					f.call.in <- src
+					o := <-f.out
+					if o[1] != 0 {
+						passed++
+					}
+					for i := 0; i < len(o); i += 2 {
+						v := int(int16(uint16(o[i]) | uint16(o[i+1])<<8))
+						if v < 0 {
+							v = -v
+						}
+						peak = max(peak, v)
+					}
+				}
+			}
+			f.captions <- Caption{Who: "user", Text: "先看這裡"}
+			say(loud, 50)
+			say(Frame{}, 50)
+			f.captions <- Caption{Who: "user", Text: "弱雞你說"}
+			say(Frame{}, 10)
+			say(loud, 50)
+			say(Frame{}, 60)
+			for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+				if _, rest, ok := strings.Cut(l, `msg="meeting: answer" `); ok {
+					answers = append(answers, rest)
+				}
+			}
+			s.Leave()
+			synctest.Wait()
+		})
+		return answers, passed, peak, err
+	}
+	a0, p0, pk0, err := run(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a6, p6, pk6, err := run(6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"played=false reason=not_called duration_ms=1000",
+		"played=true reason=called duration_ms=1000",
+	}
+	if strings.Join(a0, "\n") != strings.Join(want, "\n") || strings.Join(a6, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("answers differ by gain: 0=%q +6=%q", a0, a6)
+	}
+	if p0 != p6 || p0 != 50 {
+		t.Fatalf("gate passed %d frames at 0, %d at +6, want 50", p0, p6)
+	}
+	if pk0 != 20000 || pk6 != 29204 {
+		t.Fatalf("peaks %d at 0, %d at +6, want 20000 and the 29204 ceiling", pk0, pk6)
 	}
 }

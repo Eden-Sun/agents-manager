@@ -224,7 +224,7 @@ func (s *Service) resolveRole(roleID string) (string, string, []string, bool) {
 func (s *Service) begin(bot, name, style string, sounds []string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
 	names := newNameMatcher(name, sounds)
-	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), outGain: newGainStage(s.gainDB())}
 	s.current = r
 	return r
 }

@@ -4,10 +4,14 @@ import "math"
 
 const gainRampSamples = 4800
 
+const gainCeiling = 29204.0
+
 type gainStage struct {
 	target float64
 	cur    float64
 	up     float64
+	down   float64
+	env    [FrameBytes / 2]float64
 }
 
 func gainLinear(db int) float64 {
@@ -23,7 +27,7 @@ func gainLinear(db int) float64 {
 
 func newGainStage(db int) *gainStage {
 	target := gainLinear(db)
-	return &gainStage{target: target, cur: 1, up: (target - 1) / gainRampSamples}
+	return &gainStage{target: target, cur: 1, up: (target - 1) / gainRampSamples, down: target / 48}
 }
 
 func (g *gainStage) reset() {
@@ -34,19 +38,36 @@ func (g *gainStage) process(frame []byte) {
 	if g.target == 1 {
 		return
 	}
-	for i := 0; i+1 < len(frame); i += 2 {
-		s := int16(uint16(frame[i]) | uint16(frame[i+1])<<8)
-		if g.cur < g.target {
-			g.cur = min(g.target, g.cur+g.up)
+	n := min(len(frame)/2, len(g.env))
+	for i := 0; i < n; i++ {
+		s := int16(uint16(frame[2*i]) | uint16(frame[2*i+1])<<8)
+		if s == 0 {
+			g.env[i] = g.target
+		} else {
+			g.env[i] = gainCeiling / math.Abs(float64(s))
+		}
+	}
+	for i := n - 2; i >= 0; i-- {
+		if v := g.env[i+1] + g.down; v < g.env[i] {
+			g.env[i] = v
+		}
+	}
+	for i := 0; i < n; i++ {
+		s := int16(uint16(frame[2*i]) | uint16(frame[2*i+1])<<8)
+		desired := min(g.target, g.env[i])
+		if g.cur < desired {
+			g.cur = min(desired, g.cur+g.up)
+		} else if g.cur > desired {
+			g.cur = max(desired, g.cur-g.down)
 		}
 		if s != 0 {
-			if lim := 32767.0 / math.Abs(float64(s)); g.cur > lim {
+			if lim := gainCeiling / math.Abs(float64(s)); g.cur > lim {
 				g.cur = lim
 			}
 		}
 		y := int(math.Round(float64(s) * g.cur))
 		y = max(-32768, min(32767, y))
 		u := uint16(int16(y))
-		frame[i], frame[i+1] = byte(u), byte(u>>8)
+		frame[2*i], frame[2*i+1] = byte(u), byte(u>>8)
 	}
 }

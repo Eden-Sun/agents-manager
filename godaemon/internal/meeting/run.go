@@ -454,10 +454,9 @@ func (s *Service) speak(r *session, from, to Audio) {
 			return
 		}
 		frame = r.voice.next(&frame, time.Now())
-		if r.outGain == nil {
-			r.outGain = newGainStage(s.gainDB())
+		if r.outGain != nil {
+			r.outGain.process(frame[:])
 		}
-		r.outGain.process(frame[:])
 		s.tellJudged(r, false)
 		s.mu.Unlock()
 		if to.WriteFrame(r.ctx, &frame) != nil {
