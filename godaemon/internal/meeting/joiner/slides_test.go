@@ -206,17 +206,14 @@ func TestSlidesShareFlow(t *testing.T) {
 		return r.heardByOther(660, 300) > 0.15
 	})
 
-	var row1, row2 []float64
-	if err := r.other.eval("__sampleRow(672)", &row1); err != nil {
+	var before int
+	if err := r.other.eval("__frames()", &before); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(700 * time.Millisecond)
-	if err := r.other.eval("__sampleRow(672)", &row2); err != nil {
-		t.Fatal(err)
-	}
-	if fmt.Sprint(row1) == fmt.Sprint(row2) {
-		t.Fatal("the shared canvas looks frozen: frame row unchanged over 700ms")
-	}
+	waitFor(t, 5*time.Second, "new frames of the same page", func() bool {
+		var now int
+		return r.other.eval("__frames()", &now) == nil && now >= before+3
+	})
 
 	showSlide(t, s, 2, slideJPEG(t, slideOrange))
 	waitFor(t, 10*time.Second, "slide 2 visible", func() bool { return near(sampleAt(t, r, 20, 20), 180, 83, 9) })
