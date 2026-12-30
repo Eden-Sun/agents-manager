@@ -26,7 +26,7 @@ const dict: Dict = {
   '會議沒有開始分享': 'The meeting did not start sharing',
   '會議頁面沒有開始分享，請再試一次': 'The meeting page did not start sharing; please try again',
   '會議頁面已重設，請再按一次開始分享': 'The meeting page was reset; tap Start sharing again',
-  '找不到會議的分享按鈕，請確認會議畫面沒有縮小': "The meeting's share button was not found; check the meeting view is not shrunk",
+  '找不到會議的分享按鈕，請讓 Bot 離開會議後重新加入': "The meeting's share button was not found; have the bot leave and rejoin the meeting",
   '畫面更新失敗，仍顯示上一頁': 'Could not update the slide; the previous page stays',
   '請先選擇簡報檔案': 'Choose slides first',
   '畫面有多個分享按鈕，請點一個': 'Several share buttons are on screen. Tap one.',
