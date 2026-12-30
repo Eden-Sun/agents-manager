@@ -1,9 +1,12 @@
 package joiner
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"math"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -119,6 +122,85 @@ func TestTheServiceDrivesTheRealJoiner(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(j.cfg.Dir, "*")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}
+}
+
+type slideLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *slideLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *slideLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestTheServiceLogsRealSlidesEvents(t *testing.T) {
+	out := &slideLogBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(out, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+
+	r := newRoom(t)
+	r.join2(t)
+	var svc *meeting.Service
+	j, err := New(Config{Dir: filepath.Join(t.TempDir(), "meeting"), Chrome: needChrome(t), Name: func() string { return testName }, Slides: true, SlidesEvent: func(payload string) {
+		if svc != nil {
+			svc.SlidesEvent(payload)
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loopback(j)
+	g := &phone{done: make(chan error), caps: make(chan meeting.Caption)}
+	svc, err = meeting.New(context.Background(), meeting.Config{Phone: g, Joiner: j, Calls: &voicecall.Service{}, Dir: filepath.Dir(j.cfg.Dir), Slides: true,
+		Entry: func(context.Context, string) bool { return true }, Eligible: func(context.Context, string) bool { return true }, Emit: func(context.Context, string, any) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Start(context.Background(), "bot", r.link("slides"), testPassword); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, "in the meeting and ready", func() bool {
+		v := svc.Current()
+		return v != nil && v.State == meeting.InMeeting && v.Ready
+	})
+	if _, err := openAll(svc); err != nil {
+		t.Fatal(err)
+	}
+	id := svc.Current().ID
+	deck, err := svc.BeginSlidesPages(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.PutSlidesPage(1, slideJPEG(t, slideBlue), id, deck); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.FinishSlidesPages(context.Background(), id, deck); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := svc.Slides(context.Background(), "share", slideShareLabel, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := shared.(map[string]any); m == nil || m["ok"] != true {
+		t.Fatalf("share through the service: %v", shared)
+	}
+	for _, want := range []string{"event=asked", "event=attached", "event=after_press"} {
+		waitFor(t, 20*time.Second, "slides log "+want, func() bool { return strings.Contains(out.String(), want) })
+	}
+	if _, err := svc.Slides(context.Background(), "stop", "", id); err != nil {
+		t.Fatal(err)
+	}
+	svc.Leave()
+	waitFor(t, 15*time.Second, "end", func() bool { return over(svc) })
 }
 
 func TestTheServiceShowsWhyJoiningFailed(t *testing.T) {

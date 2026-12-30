@@ -279,6 +279,11 @@ func (s *Service) begin(bot, name, style string, sounds []string) *session {
 	names := newNameMatcher(name, sounds)
 	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name, Slides: s.cfg.Slides}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), outGain: newGainStage(s.gainDB()), slides: newSlidePages()}
 	s.current = r
+	if s.cfg.Slides {
+		s.startSlidesQueue(r)
+	} else {
+		s.slideQueue.Store(nil)
+	}
 	return r
 }
 
