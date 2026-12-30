@@ -40,7 +40,7 @@ func TestMeetingHTTP(t *testing.T) {
 		}
 		const path = "/api/bots/bot/meeting"
 		do("GET", "/api/meeting", "", 200)
-		if got := do("POST", "/api/bots/other/meeting", `{"link":"x","password":"p"}`, 422); !strings.Contains(got, `"error":"meeting_other_bot"`) || !strings.Contains(got, "選定的專案的總管") {
+		if got := do("POST", "/api/bots/other/meeting", `{"link":"x","password":"p"}`, 422); !strings.Contains(got, `"error":"meeting_other_bot"`) || !strings.Contains(got, "總管或專家可以加入會議") {
 			t.Error(got)
 		}
 		if s.Current() != nil {
