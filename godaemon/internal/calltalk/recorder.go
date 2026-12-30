@@ -3,6 +3,7 @@ package calltalk
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -77,7 +78,10 @@ type session struct {
 	intros   []span
 	cues     []span
 	speakers *SpeakerTimeline
-	marks    map[uint64]delivery
+
+	marksMu sync.Mutex
+	marks   map[uint64]delivery
+	dirty   bool
 }
 
 func (r *Recorder) Started(ctx context.Context, botID, runID, callID string, at time.Time) {
@@ -152,31 +156,32 @@ func (r *Recorder) Cued(callID string, from, to time.Time, userAt func() time.Ti
 }
 
 func (r *Recorder) Delivered(callID string, key uint64, text string, at time.Time, state, reason string) {
+	mark := delivery{text: squeeze(text), at: at, state: state, reason: reason}
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	s := r.calls[callID]
 	if s == nil {
 		s = r.over[callID]
 	}
-	r.mu.Unlock()
 	if s == nil {
 		return
 	}
-	s.mu.Lock()
+	s.marksMu.Lock()
+	defer s.marksMu.Unlock()
 	if s.marks == nil {
 		s.marks = map[uint64]delivery{}
 	}
-	mark := delivery{text: squeeze(text), at: at, state: state, reason: reason}
-	if s.marks[key] == mark {
-		s.mu.Unlock()
-		return
+	if s.marks[key] != mark {
+		s.marks[key], s.dirty = mark, true
 	}
-	s.marks[key] = mark
-	s.unsaved = s.rec.markDeliveries(s.marks) || s.unsaved
-	ended := !s.until.IsZero()
-	s.mu.Unlock()
-	if ended {
-		s.save(context.Background())
-	}
+}
+
+func (s *session) join(linesChanged bool) bool {
+	s.marksMu.Lock()
+	marks, dirty := maps.Clone(s.marks), s.dirty
+	s.dirty = false
+	s.marksMu.Unlock()
+	return (linesChanged || dirty) && s.rec.markDeliveries(marks)
 }
 
 func (r *Recorder) SpeakerStart(callID, name string, at time.Time) {
@@ -270,6 +275,7 @@ func (r *Recorder) Recover(ctx context.Context) error {
 }
 
 func (s *session) follow(ctx context.Context) {
+	defer s.r.release(s)
 	var cur Cursor
 	var failed bool
 	var giveUp time.Time
@@ -291,9 +297,9 @@ func (s *session) follow(ctx context.Context) {
 				idle = 0
 			}
 			if idle >= idleReads || !s.r.Now().Before(giveUp) {
+				s.r.release(s)
 				s.markCues()
 				s.settle(ctx)
-				s.r.drop(s)
 				return
 			}
 		}
@@ -318,10 +324,14 @@ func (s *session) follow(ctx context.Context) {
 	}
 }
 
-func (r *Recorder) drop(s *session) {
+func (r *Recorder) release(s *session) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.over, s.rec.CallID)
+	for _, held := range []map[string]*session{r.calls, r.over} {
+		if held[s.rec.CallID] == s {
+			delete(held, s.rec.CallID)
+		}
+	}
 }
 
 func (s *session) markCues() {
@@ -367,10 +377,8 @@ func (s *session) apply(lines []Line, skew time.Duration) {
 	added := s.rec.add(lines, s.until, skew)
 	introsChanged := s.rec.markIntros(s.intros)
 	speakersChanged := s.rec.markSpeakers(s.speakers)
-	if added || introsChanged || speakersChanged {
-		s.rec.markDeliveries(s.marks)
-	}
-	if introsChanged || speakersChanged || added {
+	marksChanged := s.join(added || introsChanged || speakersChanged)
+	if introsChanged || speakersChanged || marksChanged || added {
 		s.unsaved = true
 		if s.rec.Interrupted {
 			s.rec.endCut()
@@ -380,6 +388,7 @@ func (s *session) apply(lines []Line, skew time.Duration) {
 
 func (s *session) settle(ctx context.Context) {
 	s.mu.Lock()
+	s.join(false)
 	s.rec.Open, s.unsaved = false, true
 	s.mu.Unlock()
 	s.save(ctx)
