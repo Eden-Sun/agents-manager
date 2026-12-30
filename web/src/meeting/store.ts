@@ -166,8 +166,7 @@ export async function syncMeetingFromServer(): Promise<void> {
     const serverMeeting = await getMeetingApi().get()
     applyServerMeeting(serverMeeting)
     if (serverMeeting && isMeetingLive(serverMeeting.state)) {
-      const after = useMeetingStore.getState().lastCaptionSeq
-      const extra = await getMeetingApi().captions(after)
+      const extra = await getMeetingApi().captions(0)
       if (extra.length > 0) {
         useMeetingStore.setState((s) => {
           const merged = mergeCaptions(s.captions, extra)

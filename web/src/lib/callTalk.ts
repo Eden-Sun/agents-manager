@@ -7,6 +7,14 @@ export interface CallTalkLine {
   text: string
   unheard?: boolean
   speaker?: string
+  delivery?: CallDelivery
+  deliveryReason?: string
+}
+
+export type CallDelivery = 'played' | 'partly' | 'dropped'
+
+export function callDelivery(v: unknown): CallDelivery | undefined {
+  return v === 'played' || v === 'partly' || v === 'dropped' ? v : undefined
 }
 
 export interface CallTalk {
@@ -43,7 +51,17 @@ function read(content: string): CallTalk | null {
     const said = text(l.text)
     if (!id || !said || (l.who !== 'user' && l.who !== 'claude' && l.who !== 'agm')) continue
     const speaker = l.who === 'user' ? text(l.speaker) : null
-    lines.push({ id, at: text(l.at) ?? '', who: l.who, text: said, ...(speaker ? { speaker } : {}) })
+    const delivery = l.who === 'claude' ? callDelivery(l.delivery) : undefined
+    const reason = delivery ? text(l.delivery_reason) : null
+    lines.push({
+      id,
+      at: text(l.at) ?? '',
+      who: l.who,
+      text: said,
+      ...(speaker ? { speaker } : {}),
+      ...(delivery ? { delivery } : {}),
+      ...(reason ? { deliveryReason: reason } : {}),
+    })
   }
   return { callId, startedAt, endedAt: text(raw.ended_at), interrupted: raw.interrupted === true, open: raw.open === true, lines }
 }

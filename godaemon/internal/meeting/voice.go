@@ -26,15 +26,16 @@ const (
 	followUpWindow = 15 * time.Second
 	followUpCap    = 60 * time.Second
 
-	frameTime   = 20 * time.Millisecond
-	heldFrames  = 100
-	leadFrames  = 2
-	calmFrames  = 5
-	keptAnswers = 5
-	heldLongest = 2 * time.Second
-	loudFrames  = 5
-	loudLevel   = 60
-	notCounted  = -1 << 30
+	frameTime    = 20 * time.Millisecond
+	heldFrames   = 100
+	leadFrames   = 2
+	calmFrames   = 5
+	keptAnswers  = 5
+	partlyFrames = 25
+	heldLongest  = 2 * time.Second
+	loudFrames   = 5
+	loudLevel    = 60
+	notCounted   = -1 << 30
 )
 
 type voiceState int
@@ -113,6 +114,11 @@ type waitingCaption struct {
 	until time.Time
 }
 
+type judged struct {
+	Caption
+	answer *answer
+}
+
 type voice struct {
 	name     nameMatcher
 	mode     string
@@ -147,6 +153,7 @@ type voice struct {
 	followCap    time.Time
 	admitted     time.Time
 	gen          int
+	filled       bool
 }
 
 func newVoice(name nameMatcher) *voice { return &voice{name: name, mode: SpeakOff, fresh: true} }
@@ -463,6 +470,32 @@ func (v *voice) finish() {
 	v.draining = nil
 }
 
+func (a *answer) delivery() (string, string) {
+	if a == nil || a.disposition == "" || a.inFrames < loudFrames {
+		return "", ""
+	}
+	reason := a.reason
+	if reason == "" {
+		reason = whyUncalled
+	}
+	switch {
+	case a.outFrames == 0:
+		return answerDropped, reason
+	case a.inFrames-a.outFrames >= partlyFrames:
+		return answerPartly, reason
+	}
+	return answerPlayed, reason
+}
+
+func (c *Caption) mark(a *answer) bool {
+	delivery, reason := a.delivery()
+	if delivery == "" || c.Delivery == delivery && c.DeliveryReason == reason {
+		return false
+	}
+	c.Delivery, c.DeliveryReason, c.Unheard = delivery, reason, delivery == answerDropped
+	return true
+}
+
 func disposition(in, out int) string {
 	switch {
 	case out == 0:
@@ -482,6 +515,7 @@ func (v *voice) report(t *take) {
 		a.outFrames += t.out
 		a.reason = t.why
 		a.disposition = disposition(a.inFrames, a.outFrames)
+		v.filled = true
 	}
 	if t.in < loudFrames {
 		return
@@ -618,8 +652,8 @@ func (v *voice) claude(c Caption, now time.Time) {
 	v.waiting = append(v.waiting, waitingCaption{c, now.Add(matchWait)})
 }
 
-func (v *voice) judged(now time.Time, all bool) []Caption {
-	var out []Caption
+func (v *voice) judged(now time.Time, all bool) []judged {
+	var out []judged
 	for len(v.waiting) > 0 {
 		c := v.waiting[0]
 		if !all && (v.state == holding || len(v.answers) == 0 && now.Before(c.until)) {
@@ -629,14 +663,20 @@ func (v *voice) judged(now time.Time, all bool) []Caption {
 			v.answers = v.answers[1:]
 		}
 		heard := v.mode != SpeakOff
+		var record *answer
 		if len(v.answers) > 0 {
-			heard = v.answers[0].heard
+			record = v.answers[0]
+			heard = record.heard
 			v.answers = v.answers[1:]
 		} else if v.last != nil {
 			heard = v.last.heard
+			if c.until.Add(-matchWait).Sub(v.last.end) < restPause {
+				record = v.last
+			}
 		}
 		c.Unheard = !heard
-		out = append(out, c.Caption)
+		c.mark(record)
+		out = append(out, judged{c.Caption, record})
 		v.waiting = v.waiting[1:]
 	}
 	return out

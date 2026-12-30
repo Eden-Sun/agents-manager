@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { CallTalkLine } from '../lib/callTalk'
 import { callTalkParagraphs } from '../lib/callTalkParagraphs'
 import { msgTimeTitle } from '../lib/msgTime'
-import { useT } from '../lib/i18n'
+import { useT, type TFn } from '../lib/i18n'
 import { callSpeaker } from './voiceCallCopy'
 import './callTalk.css'
 
@@ -28,7 +28,16 @@ function readingLine(el: HTMLElement): { node: HTMLElement; top: number } | null
   return null
 }
 
-export function CallTalkLines({ lines, className, speaker }: { lines: CallTalkLine[]; className?: string; speaker?: string }) {
+function deliveryTag(l: CallTalkLine, t: TFn): string | null {
+  const state = l.delivery ?? (l.unheard ? 'dropped' : null)
+  if (state !== 'dropped' && state !== 'partly') return null
+  const tag = state === 'dropped' ? t('未播出') : t('只播出一部分')
+  const why =
+    l.deliveryReason === 'not_called' ? t('沒有點名') : l.deliveryReason === 'off' ? t('發言已關閉') : l.deliveryReason === 'notice' ? t('正在回覆系統通知') : null
+  return why ? `${tag} · ${why}` : tag
+}
+
+export function CallTalkLines({ lines, className, speaker, action }: { lines: CallTalkLine[]; className?: string; speaker?: string; action?: (line: CallTalkLine) => ReactNode }) {
   const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
@@ -100,16 +109,18 @@ export function CallTalkLines({ lines, className, speaker }: { lines: CallTalkLi
         const at = hidden + i
         const label = who(l)
         const sameAsPrev = at > hidden && who(lines[at - 1]!) === label
+        const tag = deliveryTag(l, t)
         return (
           <p
             key={l.id}
-            className={`call-line ${l.who}${l.unheard ? ' unheard' : ''}${at < lines.length - 1 ? ' old' : ''}`}
+            className={`call-line ${l.who}${(l.delivery ?? (l.unheard ? 'dropped' : '')) === 'dropped' ? ' unheard' : ''}${at < lines.length - 1 ? ' old' : ''}`}
             title={l.at ? msgTimeTitle(l.at) : undefined}
           >
             {sameAsPrev ? null : <span className="call-who">{label}</span>}
             <span className="call-text">
               <CallTalkParas text={l.text} />
-              {l.unheard ? <span className="call-unheard-tag">{t('沒有說出來')}</span> : null}
+              {tag ? <span className="call-unheard-tag">{tag}</span> : null}
+              {action?.(l)}
             </span>
           </p>
         )

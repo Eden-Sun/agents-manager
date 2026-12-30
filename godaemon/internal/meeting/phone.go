@@ -145,6 +145,9 @@ func (c *engineCall) Steps() []any                           { return c.call.Ste
 func (c *engineCall) SpeakerStart(name string, at time.Time) { c.call.SpeakerStart(name, at) }
 func (c *engineCall) SpeakerStop(name string, at time.Time)  { c.call.SpeakerStop(name, at) }
 func (c *engineCall) SpeakerReset(at time.Time)              { c.call.SpeakerReset(at) }
+func (c *engineCall) Delivered(seq uint64, text string, at time.Time, delivery, reason string) {
+	c.call.Delivered(seq, text, at, delivery, reason)
+}
 
 func (c *engineCall) HangUp(ctx context.Context) error {
 	c.call.End(voicecall.EndHangup, "")

@@ -1,3 +1,5 @@
+import { callDelivery, type CallDelivery } from '../lib/callTalk'
+
 export type MeetingState = 'joining' | 'in_meeting' | 'leaving' | 'ended' | 'failed'
 export type MeetingSpeakMode = 'off' | 'called' | 'free'
 export type MeetingRoleId = 'a' | 'b'
@@ -49,6 +51,8 @@ export interface MeetingCaption {
   at: string
   unheard?: boolean
   speaker?: string
+  delivery?: CallDelivery
+  delivery_reason?: string
 }
 
 const VALID_STATES = new Set<MeetingState>(['joining', 'in_meeting', 'leaving', 'ended', 'failed'])
@@ -134,7 +138,18 @@ export function normalizeCaption(raw: unknown): MeetingCaption | null {
   const unheard = raw.unheard === true
   const speaker = who === 'user' && typeof raw.speaker === 'string' && raw.speaker.trim() ? raw.speaker.trim() : undefined
   if (seq === null || who === null || !text) return null
-  return { seq, who, text, at, ...(unheard ? { unheard: true } : {}), ...(speaker ? { speaker } : {}) }
+  const delivery = who === 'claude' ? callDelivery(raw.delivery) : undefined
+  const reason = delivery && typeof raw.delivery_reason === 'string' && raw.delivery_reason ? raw.delivery_reason : undefined
+  return {
+    seq,
+    who,
+    text,
+    at,
+    ...(unheard ? { unheard: true } : {}),
+    ...(speaker ? { speaker } : {}),
+    ...(delivery ? { delivery } : {}),
+    ...(reason ? { delivery_reason: reason } : {}),
+  }
 }
 
 export function isMeetingLive(state: MeetingState | null | undefined): boolean {
