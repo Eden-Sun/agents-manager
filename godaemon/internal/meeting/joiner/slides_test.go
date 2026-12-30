@@ -1358,4 +1358,3 @@ func TestSlidesPinnedNodeReusedAsRecordingOrLeave(t *testing.T) {
 		t.Fatalf("reused recording/leave node must get 0 further clicks, got %d", n)
 	}
 }
-
