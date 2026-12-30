@@ -1148,8 +1148,32 @@ func TestSlidesSwapStopCloneWithinTickKeepsSharing(t *testing.T) {
 	if !hasSlideEvent(got, "clone_stopped") {
 		t.Fatalf("swap within one tick must resolve as clone_stopped: %v", got)
 	}
+	out := slideCmd(t, s, "stop")
+	if out != true {
+		t.Fatalf("stop cmd: %v", out)
+	}
+	waitFor(t, 10*time.Second, "swap clone ended by stop", func() bool {
+		var st string
+		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st == "ended"
+	})
+	got = drainSlideEvents(events, 1*time.Second)
+	ends := 0
+	for _, e := range got {
+		for _, code := range []string{"stopped_by_page", "stopped_by_user", "ended_other", "lost"} {
+			if strings.Contains(e, `"code":"`+code+`"`) {
+				ends++
+			}
+		}
+	}
+	if ends != 1 || !hasSlideEvent(got, "stopped_by_user") {
+		t.Fatalf("user stop after the swap must write exactly one end line (stopped_by_user), got %d ends in %v", ends, got)
+	}
+	shareBlue(t, s)
 	var ignored any
-	if err := s.eval("__cloneTrack.stop(); true", &ignored); err != nil {
+	if err := s.eval("__remoteStop(); true", &ignored); err != nil {
 		t.Fatal(err)
 	}
 	got = drainSlideEvents(events, 1*time.Second)
@@ -1162,17 +1186,6 @@ func TestSlidesSwapStopCloneWithinTickKeepsSharing(t *testing.T) {
 	if stoppedByPage != 1 {
 		t.Fatalf("a real page stop must send stopped_by_page once, got %d in %v", stoppedByPage, got)
 	}
-	out := slideCmd(t, s, "stop")
-	if out != true {
-		t.Fatalf("stop cmd: %v", out)
-	}
-	waitFor(t, 10*time.Second, "swap clone ended by stop", func() bool {
-		var st string
-		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
-			t.Fatal(err)
-		}
-		return st == "ended"
-	})
 }
 
 func TestSlidesEndedFirstSenderLiveCloneSecondShares(t *testing.T) {
