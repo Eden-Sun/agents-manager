@@ -114,21 +114,3 @@ func TestPlanStartRefusal(t *testing.T) {
 		t.Fatalf("missing cached default stays permitted: %q", msg)
 	}
 }
-
-func TestQuotaFromUsageStampsPlanObservation(t *testing.T) {
-	text := `{"allowance":{"tier":"Muse Code Everyday Usage","window":{"usedPercent":10},"asOfMs":1767225600000}}`
-	q := QuotaFromUsage(text)
-	if q == nil || q.Plan == nil {
-		t.Fatal("usage with a tier must carry the plan")
-	}
-	if q.PlanObservedAt == nil || *q.PlanObservedAt != q.UpdatedAt {
-		t.Fatalf("plan observation must be stamped with the usage time: %v vs %q", q.PlanObservedAt, q.UpdatedAt)
-	}
-	q2 := QuotaFromUsage(`{"allowance":{"window":{"usedPercent":10}}}`)
-	if q2 == nil {
-		t.Fatal("usage without a tier still parses")
-	}
-	if q2.PlanObservedAt != nil {
-		t.Fatal("no tier means no plan observation stamp")
-	}
-}

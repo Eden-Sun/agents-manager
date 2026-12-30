@@ -224,9 +224,5 @@ func QuotaFromUsage(text string) *quota.Quota {
 	} else {
 		q.UpdatedAt = quota.NowString()
 	}
-	if q.Plan != nil {
-		stamp := q.UpdatedAt
-		q.PlanObservedAt = &stamp
-	}
 	return q
 }
