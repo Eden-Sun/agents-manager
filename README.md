@@ -42,8 +42,14 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - Tap the phone button and talk. AG Man starts Claude Code's own `/voice call` in the bot's running chat and connects your microphone and speaker. The bot keeps its context, its permission mode, and any work in progress.
 - Works with Claude bots on the Linux machine running AG Man, or on a connected Mac host (Apple chip, macOS 14.2 or newer). Remote Linux hosts, a Mac calling its own bots, child agents, shared bots, and bots with an API key or custom API address are not supported.
 - Calls on Linux need glibc 2.17 or newer and the system ALSA library with its configuration files (`/usr/share/alsa`). A Mac host needs BlackHole 2ch (`brew install --cask blackhole-2ch`, then `sudo killall coreaudiod`) and microphone and system audio recording permission; BlackHole is its default input during the call.
-- You need HTTPS (or `localhost`) for the microphone, and the bot's own Claude login; Claude Code decides whether that account can call. One call at a time, up to 30 minutes. Permission prompts still have to be answered on the screen.
+- You need HTTPS (or `localhost`) for the microphone, and the bot's own Claude login; Claude Code decides whether that account can call. Each host carries one call at a time, up to 30 minutes. Permission prompts still have to be answered on the screen.
 - What you and Claude say appears as text in the chat and the call bar. While the bot is working, lines can arrive minutes late.
+- A call is held for up to 10 minutes while the page is in the background, and the bot greets you when it connects (the greeting sound needs a connected Mac; without one you hear a tone).
+
+**Let a bot join a voice meeting**
+- At present it works with ONE web meeting service only, the one AG Man was adapted to; Google Meet, Zoom and Microsoft Teams do not work. Joining accepts the meeting page's recording and transcript terms for the bot, so ask the others in the meeting first.
+- You pick a meeting from the list your own calendar script supplies. By default the bot listens and speaks when called by name; you can have it join muted instead. Answers that were not played are marked, and you can ask for the latest one again.
+- Also needs a bot that can take calls, Chrome for Testing on the AG Man machine (`agent-browser install`), a meeting that admits guests, and a connected Mac to make the spoken name and repeat request. One meeting at a time. Everyone in the meeting is heard by the bot.
 
 **Chat with agents like a messaging app**
 - Every CLI session becomes a chat grouped by project, with clear status (working, done, or waiting on you).
@@ -64,6 +70,7 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - **Team roles (Expert mode)**: put a manager bot in charge of a project to dispatch tasks to workers and consult advisors.
 - Managers can answer multiple-choice prompts on behalf of project executors, so work keeps moving without waiting for you. They can also fork a Codex or Claude member to reuse its context.
 - **Clusters**: group identical workers so tasks automatically go to whichever one is free.
+- **Work mode**: switch it on for a project to keep its idle advisors warm while you work; it turns off after two hours without a message from you.
 - **Child agents & supervisor**: child agents appear nested under their parent with completion alerts; an optional supervisor bot patrols the fleet and sleeps idle bots.
 - Managers see their active workers above the composer; experts see the work they dispatched to executors.
 
@@ -76,7 +83,7 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - Project schedules (one-off, interval, daily, weekly, multi-slot) with a run history; daily and weekly ones can skip Taiwan's national holidays.
 - One-click updates for herdr and each agent CLI.
 - Idle bots sleep automatically and resume with context; host memory and CPU usage are always visible in the sidebar.
-- Primary Claude and Antigravity bots are kept warm and compacted when their context grows large, with a hint at 300K tokens.
+- Primary Claude, Codex, and Antigravity bots are kept warm and compacted when their context grows large, with a hint at 300K tokens.
 - A built-in guard blocks broad `pkill`/`killall` commands that could take down other agents.
 
 **Workspace extras**
@@ -103,7 +110,7 @@ The Settings page checks each host and suggests optional helpers (`rtk`, `zsh`, 
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**Upgrading from v0.4.0, v0.3.3 or v0.3.2?** Start v0.5.0 with the same data directory. It backs up the database first, then upgrades it from schema 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 129. Older versions cannot open the upgraded database, so going back needs that backup. See the [v0.5.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md).
+**Upgrading from v0.5.0, v0.4.0, v0.3.3 or v0.3.2?** Start v0.6.0 with the same data directory. It backs up the database first, then upgrades it from schema 129 (v0.5.0), 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 133. Older versions cannot open the upgraded database, so going back needs that backup. See the [v0.6.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.6.0/docs/releases/v0.6.0.md).
 
 **Option 1: Homebrew** (macOS and Linux — installs `herdr` automatically)
 
@@ -117,7 +124,7 @@ The service starts at login. It only sees Homebrew's `bin` and `~/.local/bin`; i
 **Option 2: Prebuilt binary** (web UI embedded; the release archive contains `agents-managerd`, the README, `LICENSE`, and `THIRD_PARTY_NOTICES.md`, but not `herdr` — install [herdr](https://herdr.dev) first and make sure it is in `PATH`). The Linux binary needs glibc 2.34 or newer. Download the latest archive from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest):
 
 ```bash
-VERSION=v0.5.0          # replace with the latest tag on Releases
+VERSION=v0.6.0          # replace with the latest tag on Releases
 ASSET=linux-x86_64      # or linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -141,13 +148,13 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 
 ## Windows
 
-**The Go daemon runs natively on Windows 11 x64 and serves the web UI.** The v0.5.0 zip contains an unsigned executable. CI smoke-tests it before packaging. Testing on physical Windows machines is limited.
+**The Go daemon runs natively on Windows 11 x64 and serves the web UI.** The v0.6.0 zip contains an unsigned executable. CI smoke-tests it before packaging. Testing on physical Windows machines is limited.
 
 1. Install [herdr for Windows](https://herdr.dev/docs/windows-beta/) 0.9.5 or newer with `winget install --id Herdr.Herdr -e`, plus at least one agent CLI.
-2. Download `agents-managerd-v0.5.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
+2. Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases) and extract it.
 3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
 
-Previews, SSH remote hosts, remote builds, one-click updates, shared folders and managed child agents are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
+Previews, SSH remote hosts, remote builds, one-click updates, shared folders, managed child agents, phone calls to bots and voice meetings are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
 ## Data and security
 
