@@ -429,6 +429,57 @@ test('rate_limit 維持可點擊再試且首次回覆帶 rate_limit 仍會自動
   assert.equal(document.querySelector<HTMLButtonElement>('.stale-bundle-translate')!.disabled, true)
 })
 
+test('busy 不顯示上限文字、靜默重問至多 3 次，之後仍可手動翻譯', async () => {
+  serve('/assets/index-NEW.js')
+  const calls: Array<{ retry: boolean }> = []
+  const busy: DeployWhatsNew = {
+    from: 'a1b2c3d4e',
+    to: 'f5e6d7c8b',
+    lang: 'zh-TW',
+    source: 'fallback',
+    items: ['raw english change'],
+    total: 1,
+    more: 0,
+    retryRefused: 'busy',
+  }
+  const fetcher = (_from: string | null, _lang: string, opts?: { retry?: boolean }) => {
+    calls.push({ retry: Boolean(opts?.retry) })
+    if (calls.length <= 3) return Promise.resolve<DeployWhatsNew>(busy)
+    return Promise.resolve<DeployWhatsNew>({
+      from: 'a1b2c3d4e',
+      to: 'f5e6d7c8b',
+      lang: 'zh-TW',
+      source: 'summary',
+      items: ['忙碌後重問成功的中文摘要'],
+      total: 1,
+      more: 0,
+    })
+  }
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={fetcher} autoRetryDelayMs={25} />)
+  await openSocket()
+  await until(() => document.querySelector('.stale-bundle-list li')?.textContent === '忙碌後重問成功的中文摘要')
+  assert.equal(calls.length, 4)
+  assert.equal(calls.every((c) => !c.retry), true)
+  assert.equal(document.querySelector('.stale-bundle-translate'), null)
+
+  await unmountAll()
+  resetStaleBundleForTest()
+  const alwaysBusyCalls: Array<{ retry: boolean }> = []
+  const alwaysBusy = (_from: string | null, _lang: string, opts?: { retry?: boolean }) => {
+    alwaysBusyCalls.push({ retry: Boolean(opts?.retry) })
+    return Promise.resolve<DeployWhatsNew>(busy)
+  }
+  await mount(<StaleBundleBanner loaded="/assets/index-OLD.js" loadedSha="a1b2c3d4e" fetchWhatsNew={alwaysBusy} autoRetryDelayMs={25} />)
+  await openSocket()
+  await until(() => alwaysBusyCalls.length === 4)
+  await act(() => new Promise((r) => setTimeout(r, 80)))
+  assert.equal(alwaysBusyCalls.length, 4)
+  const btn = document.querySelector<HTMLButtonElement>('.stale-bundle-translate')!
+  assert.equal(btn.textContent, '翻譯')
+  assert.equal(btn.disabled, false)
+  assert.equal(document.body.textContent?.includes('上限'), false)
+})
+
 async function until(pred: () => boolean, ms = 2000) {
   const start = Date.now()
   while (!pred()) {

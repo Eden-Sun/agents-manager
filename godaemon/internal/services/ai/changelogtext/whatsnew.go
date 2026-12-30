@@ -28,6 +28,7 @@ const (
 
 	WhatsNewRefusedAttemptsCap = "attempts_cap"
 	WhatsNewRefusedRateLimit   = "rate_limit"
+	WhatsNewRefusedBusy        = "busy"
 	WhatsNewRefusedDisabled    = "disabled"
 )
 
@@ -372,7 +373,7 @@ func (s *Service) SummarizeWhatsNew(ctx context.Context, fromFull, toFull, lang 
 		}
 		if busy >= lim.maxInFlight {
 			s.gate.Unlock()
-			return nil, WhatsNewRefusedRateLimit, false
+			return nil, WhatsNewRefusedBusy, false
 		}
 		key, err := s.Keys.ReadKey(ctx, lim.keyFile)
 		if err != nil {
