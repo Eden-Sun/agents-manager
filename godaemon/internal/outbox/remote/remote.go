@@ -147,9 +147,26 @@ const expiredPurgeShell = `if [ ! -L "$EB" ] && [ ! -L "$ED" ] && [ -d "$ED" ]; 
 fi
 `
 
+const blockedShell = `am_blocked() {
+  am_low=$(printf '/%s/' "$1" | LC_ALL=C tr 'A-Z' 'a-z')
+  case "$am_low" in
+    */.*|*.sqlite*|*.db/*|*.db-*|*.db.*) return 0 ;;
+    *.pem/*|*.key/*|*.p12/*|*.pfx/*|*.jks/*|*.keystore/*|*.ppk/*|*.kdbx/*|*.env/*|*.token/*|*.keychain/*|*.keychain-db/*) return 0 ;;
+    */auth.json/*|*/credentials.json/*|*/application_default_credentials.json/*|*/hosts.yml/*|*/ui-token/*) return 0 ;;
+    */id_rsa*|*/id_ed25519*|*/id_ecdsa*|*/id_dsa*) return 0 ;;
+  esac
+  am_head=$(head -c 64 < "$2" 2>/dev/null | od -An -v -tx1 | tr -s ' \n' ' ')
+  case "$am_head" in
+    " 53 51 4c 69 74 65 20 66 6f 72 6d 61 74 20 33 00 "*) return 0 ;;
+    " 2d 2d 2d 2d 2d 42 45 47 49 4e"*" 50 52 49 56 41 54 45 20 4b 45 59 "*) return 0 ;;
+  esac
+  return 1
+}
+`
+
 func moveExpiredPreamble(ttlMin, keepDays int) string {
 	keepMin := outbox.ExpiredKeepDaysOrDefault(keepDays) * 1440
-	return fmt.Sprintf(`umask 077
+	return blockedShell + fmt.Sprintf(`umask 077
 EB=${D%%/*/*}/outbox-expired
 ED=$EB/${D##*/}
 am_prepare_expired() {
@@ -191,18 +208,23 @@ am_move_one() {
   chmod 600 "$dst" 2>/dev/null
   touch "$dst" 2>/dev/null
 }
-if am_prepare_expired; then
-  am_old=$(mktemp 2>/dev/null) || { printf 'AM_OUTBOX_UNTRUSTED\n'; exit 0; }
-  if ! find . -mindepth 1 -type f -mmin +%d -cmin +%d -print > "$am_old" 2>/dev/null; then
-    rm -f "$am_old"
-    printf 'AM_OUTBOX_UNTRUSTED\n'
-    exit 0
-  fi
-  while IFS= read -r f; do am_move_one "$f"; done < "$am_old"
+am_ready=
+if am_prepare_expired; then am_ready=1; fi
+am_nl='
+'
+find . -mindepth 1 -type f -mmin +%d -cmin +%d -path "*$am_nl*" -delete 2>/dev/null
+am_old=$(mktemp 2>/dev/null) || { printf 'AM_OUTBOX_UNTRUSTED\n'; exit 0; }
+if ! find . -mindepth 1 -type f -mmin +%d -cmin +%d -print > "$am_old" 2>/dev/null; then
   rm -f "$am_old"
+  printf 'AM_OUTBOX_UNTRUSTED\n'
+  exit 0
 fi
+while IFS= read -r f; do
+  if am_blocked "${f#./}" "$f"; then rm -f -- "$f"; elif [ -n "$am_ready" ]; then am_move_one "$f"; fi
+done < "$am_old"
+rm -f "$am_old"
 find . -mindepth 1 -type d -empty -delete 2>/dev/null
-`+fmt.Sprintf(expiredPurgeShell, keepMin, keepMin), ttlMin, ttlMin)
+`+fmt.Sprintf(expiredPurgeShell, keepMin, keepMin), ttlMin, ttlMin, ttlMin, ttlMin)
 }
 
 func purgeExpiredPreamble(keepDays int) string {

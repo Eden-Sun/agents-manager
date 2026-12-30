@@ -308,3 +308,60 @@ func TestRemoteExpireListAndRestoreShareTheRemoteDirs(t *testing.T) {
 		t.Fatalf("restored %q body %q", restored, body)
 	}
 }
+
+func TestRemoteListDeletesBlockedFilesAtExpiryInsteadOfKeepingThem(t *testing.T) {
+	blocked := map[string]string{
+		"key.pem":         "x",
+		"KEY.PEM":         "x",
+		".env":            "x",
+		"copy.db":         "x",
+		"app.db-wal":      "x",
+		"auth.json":       "x",
+		"id_ed25519.pub":  "x",
+		".hidden/a.txt":   "x",
+		"x.db/note.txt":   "x",
+		"notes.txt":       "-----BEGIN PRIVATE KEY-----\nabc\n",
+		"ssh.txt":         "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n",
+		"sqlite-copy.txt": "SQLite format 3\x00rest",
+	}
+	kept := map[string]string{
+		"report.txt": "plain",
+		"cert.txt":   "-----BEGIN CERTIFICATE-----\nabc\n",
+	}
+	for _, symlinkedRoot := range []bool{false, true} {
+		home, err := filepath.EvalSymlinks(t.TempDir())
+		must(t, err)
+		dir, _ := RemoteDir(home, "", false, botID)
+		expiredDir, _ := RemoteExpiredDir(home, "", false, botID)
+		var old []string
+		for _, set := range []map[string]string{blocked, kept} {
+			for name, body := range set {
+				p := filepath.Join(dir, filepath.FromSlash(name))
+				must(t, os.MkdirAll(filepath.Dir(p), 0o700))
+				must(t, os.WriteFile(p, []byte(body), 0o600))
+				old = append(old, "./"+name)
+			}
+		}
+		if symlinkedRoot {
+			must(t, os.Symlink(t.TempDir(), filepath.Dir(expiredDir)))
+		}
+		_, env := fakeFindEnv(t, strings.Join(old, "\n"), refAt(t, home, time.Now().Add(-30*24*time.Hour)))
+		shOut(t, ListScript(dir, 7), env...)
+		for name := range blocked {
+			for _, root := range []string{dir, expiredDir} {
+				if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); !os.IsNotExist(err) {
+					t.Fatalf("symlinkedRoot=%v: blocked %s survived under %s (err=%v)", symlinkedRoot, name, root, err)
+				}
+			}
+		}
+		for name := range kept {
+			root := expiredDir
+			if symlinkedRoot {
+				root = dir
+			}
+			if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+				t.Fatalf("symlinkedRoot=%v: %s should be under %s: %v", symlinkedRoot, name, root, err)
+			}
+		}
+	}
+}

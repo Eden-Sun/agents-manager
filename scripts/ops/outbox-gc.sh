@@ -118,6 +118,7 @@ SHARE_IDS=$(sqlite3 -cmd '.timeout 5000' -batch -readonly "$SHARE_DB" "$SHARE_SQ
   || { echo "$(date '+%F %T') 拒絕整輪清理：讀分享名單失敗（sqlite3），什麼都不刪" >> "$LOG"; exit 1; }
 SHARE_LIST=("${(@f)SHARE_IDS}")
 expired_moved=0
+expired_blocked=0
 expired_skipped=0
 expired_ready=0
 expired_ensure() {
@@ -136,8 +137,27 @@ expired_ensure() {
     if [ ! -d "$cur" ]; then mkdir -m 0700 "$cur" 2>/dev/null || return 1; fi
   done
 }
+am_blocked() {
+  am_low=$(printf '/%s/' "$1" | LC_ALL=C tr 'A-Z' 'a-z')
+  case "$am_low" in
+    */.*|*.sqlite*|*.db/*|*.db-*|*.db.*) return 0 ;;
+    *.pem/*|*.key/*|*.p12/*|*.pfx/*|*.jks/*|*.keystore/*|*.ppk/*|*.kdbx/*|*.env/*|*.token/*|*.keychain/*|*.keychain-db/*) return 0 ;;
+    */auth.json/*|*/credentials.json/*|*/application_default_credentials.json/*|*/hosts.yml/*|*/ui-token/*) return 0 ;;
+    */id_rsa*|*/id_ed25519*|*/id_ecdsa*|*/id_dsa*) return 0 ;;
+  esac
+  am_head=$(head -c 64 < "$2" 2>/dev/null | od -An -v -tx1 | tr -s ' \n' ' ')
+  case "$am_head" in
+    " 53 51 4c 69 74 65 20 66 6f 72 6d 61 74 20 33 00 "*) return 0 ;;
+    " 2d 2d 2d 2d 2d 42 45 47 49 4e"*" 50 52 49 56 41 54 45 20 4b 45 59 "*) return 0 ;;
+  esac
+  return 1
+}
 expired_move_one() {
   local f=$1 rel=${f#./} destdir dest base stem ext n
+  if am_blocked "$rel" "$f"; then
+    rm -f -- "$f" && expired_blocked=$((expired_blocked + 1))
+    return 0
+  fi
   if [ "${rel%/*}" = "$rel" ]; then destdir=$EXPIRED_ABS; else destdir=$EXPIRED_ABS/${rel%/*}; fi
   expired_ensure "$destdir" || { expired_skipped=$((expired_skipped + 1)); return 0; }
   base=${rel:t}
@@ -163,6 +183,7 @@ for d in "$OUTBOX"/*(N/); do
     removed_share=$((removed_share + ${n:-0}))
     continue
   fi
+  find "$d" -type f ! -newer "$REF" ! -newercm "$REF" -path $'*\n*' -delete 2>/dev/null
   while IFS= read -r f; do expired_move_one "$f"; done < <(find "$d" -type f ! -newer "$REF" ! -newercm "$REF" -print 2>/dev/null)
 done
 find "$OUTBOX" -mindepth 1 -type d -empty -delete 2>/dev/null
@@ -172,6 +193,7 @@ if [ -d "$EXPIRED_ABS" ] && [ ! -L "$EXPIRED_ABS" ]; then
   find "$EXPIRED_ABS" -mindepth 1 -type d -empty -delete 2>/dev/null
 fi
 [ "$expired_moved" != "0" ] && echo "$(date '+%F %T') 移到過期保留區 $expired_moved 個超過 ${MAX_AGE_MIN} 分鐘的檔案" >> "$LOG"
+[ "$expired_blocked" != "0" ] && echo "$(date '+%F %T') 直接刪掉 $expired_blocked 個超過 ${MAX_AGE_MIN} 分鐘、依規則不可叫回的檔案" >> "$LOG"
 [ "$expired_skipped" != "0" ] && echo "$(date '+%F %T') 移到過期保留區時跳過 $expired_skipped 個路徑有問題的檔案" >> "$LOG"
 [ "$expired_purged" != "0" ] && echo "$(date '+%F %T') 清掉 $expired_purged 個超過 ${EXPIRED_KEEP_DAYS} 天保留期的過期檔案" >> "$LOG"
 [ "$removed_share" != "0" ] && echo "$(date '+%F %T') 分享保留政策清掉 $removed_share 個檔案（${SHARE_KEEP_DAYS} 天／${SHARE_CAP_FILES} 檔／${SHARE_CAP_BYTES} 位元組）" >> "$LOG"

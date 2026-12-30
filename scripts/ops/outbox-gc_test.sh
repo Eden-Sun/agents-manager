@@ -517,6 +517,27 @@ exists "live symlink 子目錄裡的檔不被移" "$ROOT/outside/old.txt"
 gone   "保留區沒有從 symlink 搬來的檔" "$HOME/.config/agents-manager/outbox-expired/botA/linkdir/old.txt"
 teardown
 
+setup
+mkdir -p "$OB/botA/.hidden" "$OB/botA/x.db"
+EXPIRED="$HOME/.config/agents-manager/outbox-expired"
+BLOCKED_NAMES="key.pem KEY.PEM .env prod.env copy.db app.sqlite3 app.db-wal auth.json ui-token id_ed25519.pub .hidden/note.txt x.db/note.txt"
+for n in $BLOCKED_NAMES; do echo x > "$OB/botA/$n"; old "$OB/botA/$n"; done
+printf -- '-----BEGIN PRIVATE KEY-----\nabc\n' > "$OB/botA/notes.txt"
+printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n' > "$OB/botA/ssh.txt"
+printf 'SQLite format 3\000rest' > "$OB/botA/data.txt"
+printf -- '-----BEGIN CERTIFICATE-----\nabc\n' > "$OB/botA/cert.txt"
+echo x > "$OB/botA/report.txt"
+old "$OB/botA/notes.txt" "$OB/botA/ssh.txt" "$OB/botA/data.txt" "$OB/botA/cert.txt" "$OB/botA/report.txt"
+equals "有不可叫回的檔案時照跑 exit 0" "$(run)" "0"
+for n in $BLOCKED_NAMES notes.txt ssh.txt data.txt; do
+  gone "到期直接刪：$n" "$OB/botA/$n"
+  gone "不進保留區：$n" "$EXPIRED/botA/$n"
+done
+exists "憑證不是私鑰，照常進保留區" "$EXPIRED/botA/cert.txt"
+exists "一般檔照常進保留區" "$EXPIRED/botA/report.txt"
+check "直接刪有記 log" "直接刪掉 15 個" "$LOG"
+teardown
+
 fi
 
 echo "$PASS passed, $FAIL failed"
