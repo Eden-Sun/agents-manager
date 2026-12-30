@@ -43,21 +43,21 @@ func postSlides(t *testing.T, s *Service, body string) *httptest.ResponseRecorde
 
 func TestSlidesRouteOffIs404(t *testing.T) {
 	s, f := slidesService(t, false)
-	w := postSlides(t, s, `{"command":"arm"}`)
+	w := postSlides(t, s, `{"command":"state"}`)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("trial off: status %d body %s", w.Code, w.Body.String())
 	}
 	if len(f.slideCmds) != 0 {
 		t.Fatalf("trial off must not reach the joiner: %v", f.slideCmds)
 	}
-	if _, err := s.Slides(t.Context(), "arm", ""); err == nil {
+	if _, err := s.Slides(t.Context(), "state", ""); err == nil {
 		t.Fatal("service Slides must refuse with the trial off")
 	}
 }
 
 func TestSlidesRouteOnValidatesCommands(t *testing.T) {
 	s, f := slidesService(t, true)
-	if w := postSlides(t, s, `{"command":"arm"}`); w.Code != http.StatusConflict {
+	if w := postSlides(t, s, `{"command":"state"}`); w.Code != http.StatusConflict {
 		t.Fatalf("no live session: status %d body %s", w.Code, w.Body.String())
 	}
 	s.mu.Lock()
@@ -65,6 +65,9 @@ func TestSlidesRouteOnValidatesCommands(t *testing.T) {
 	s.mu.Unlock()
 	if w := postSlides(t, s, `{"command":"bogus"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad command: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postSlides(t, s, `{"command":"arm"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("arm command must not exist: status %d body %s", w.Code, w.Body.String())
 	}
 	if w := postSlides(t, s, `{}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("empty command: status %d body %s", w.Code, w.Body.String())

@@ -1825,6 +1825,10 @@ test('slide trial buttons appear only when the meeting carries slide_trial', asy
 
   await show(base)
   assert.equal(trial(), null)
+  await show({ ...base, slide_trial: true, state: 'joining' })
+  assert.equal(trial(), null)
+  await show({ ...base, slide_trial: true, ready: false })
+  assert.equal(trial(), null)
 
   await show({ ...base, slide_trial: true })
   assert.ok(trial())

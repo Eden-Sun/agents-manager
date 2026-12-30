@@ -471,7 +471,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string) (any, er
 		return nil, ErrInvalid
 	}
 	switch cmd {
-	case "arm", "next", "previous", "stop", "buttons", "state":
+	case "next", "previous", "stop", "buttons", "state":
 	case "share":
 		if label == "" || utf8.RuneCountInString(label) > 200 {
 			return nil, ErrInvalid

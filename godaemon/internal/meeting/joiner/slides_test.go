@@ -104,7 +104,7 @@ func TestSlidesTrialOffStaysDenied(t *testing.T) {
 	if err := s.eval("document.querySelectorAll('canvas').length", &canvases); err != nil || canvases != 0 {
 		t.Fatalf("trial off must not create a canvas: %d %v", canvases, err)
 	}
-	if _, err := s.Slides(context.Background(), "arm", ""); err == nil {
+	if _, err := s.Slides(context.Background(), "state", ""); err == nil {
 		t.Fatal("slides commands must fail with the trial off")
 	}
 }
@@ -117,8 +117,8 @@ func TestSlidesShareFlow(t *testing.T) {
 		t.Fatalf("unarmed getDisplayMedia must be denied: %q %v", res, err)
 	}
 	var wrong any
-	if err := s.eval("__am.slides('arm','wrong-token')", &wrong); err != nil || wrong != false {
-		t.Fatalf("the page must not arm sharing without the daemon token: %v %v", wrong, err)
+	if err := s.eval("__am.slides('state','wrong-token')", &wrong); err != nil || wrong != false {
+		t.Fatalf("the page must not answer slides without the daemon token: %v %v", wrong, err)
 	}
 	v := talk(t, s)
 	v.freq.Store(660)
@@ -138,9 +138,6 @@ func TestSlidesShareFlow(t *testing.T) {
 		t.Fatalf("buttons must list the share control before pressing it: %v", labels)
 	}
 
-	if out := slideCmd(t, s, "arm"); out != true {
-		t.Fatalf("arm: %v", out)
-	}
 	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
 		t.Fatalf("share button press by label: reason=%q", reason)
 	}
@@ -226,28 +223,41 @@ func TestSlidesShareFlow(t *testing.T) {
 
 }
 
-func TestSlidesArmExpires(t *testing.T) {
+func TestSlidesPressArmExpires(t *testing.T) {
 	_, s, _ := joinedSlides(t, true)
-	if out := slideCmd(t, s, "arm"); out != true {
-		t.Fatalf("arm: %v", out)
-	}
 	var res string
-	if err := s.eval("window.__realNow = performance.now.bind(performance); performance.now = () => window.__realNow() + 31000; 'patched'", &res); err != nil {
+	if err := s.eval("window.__realNow = performance.now.bind(performance); window.__off = 0; performance.now = () => window.__realNow() + window.__off; 'patched'", &res); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.eval("(() => { const b = document.createElement('button'); b.type = 'button'; b.textContent = '分享選單'; b.onclick = () => {}; document.body.appendChild(b); return 'added' })()", &res); err != nil {
+		t.Fatal(err)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, "分享選單")); !ok {
+		t.Fatalf("menu press must succeed: reason=%q", reason)
+	}
+	if err := s.eval("window.__off = 31000; 'ok'", &res); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.eval("__tryShare()", &res); err != nil || res != "err:NotAllowedError" {
-		t.Fatalf("an arm older than 30s must not share: %q %v", res, err)
+		t.Fatalf("a press arm older than 30s must not share: %q %v", res, err)
 	}
 }
 
-func TestSlidesAudioAskAndDoubleArm(t *testing.T) {
+func TestSlidesAudioAskAndDoubleCall(t *testing.T) {
 	_, s, _ := joinedSlides(t, true)
-	slideCmd(t, s, "arm")
 	var res string
+	if err := s.eval("(() => { const b = document.createElement('button'); b.type = 'button'; b.textContent = '分享選單'; b.onclick = () => {}; document.body.appendChild(b); return 'added' })()", &res); err != nil {
+		t.Fatal(err)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, "分享選單")); !ok {
+		t.Fatalf("menu press must succeed: reason=%q", reason)
+	}
 	if err := s.eval("__tryShareAudio()", &res); err != nil || res != "ok:1:0" {
 		t.Fatalf("asking for audio must still yield no audio track: %q %v", res, err)
 	}
-	slideCmd(t, s, "arm")
+	if ok, reason := shareResult(t, slideShare(t, s, "分享選單")); !ok {
+		t.Fatalf("second menu press must succeed: reason=%q", reason)
+	}
 	if err := s.eval("Promise.allSettled([navigator.mediaDevices.getDisplayMedia({ video: true }), navigator.mediaDevices.getDisplayMedia({ video: true })]).then(rs => rs.map(r => r.status + ':' + (r.status === 'fulfilled' ? r.value.getVideoTracks().length + '/' + r.value.getAudioTracks().length : r.reason.name)).join(' '))", &res); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +271,7 @@ func TestSlidesAudioAskAndDoubleArm(t *testing.T) {
 		}
 	}
 	if ok != 1 || denied != 1 {
-		t.Fatalf("two armed calls must give exactly one share: %q", res)
+		t.Fatalf("two calls in one press window must give exactly one share: %q", res)
 	}
 }
 
@@ -403,8 +413,11 @@ func TestSlidesRefusedPressDoesNotArm(t *testing.T) {
 	if err := s.eval("__tryShare()", &res); err != nil || res != "err:NotAllowedError" {
 		t.Fatalf("a refused press must not arm sharing: %q %v", res, err)
 	}
-	if out := slideCmd(t, s, "arm"); out != true {
-		t.Fatalf("arm: %v", out)
+	if err := s.eval("(() => { const b = document.createElement('button'); b.type = 'button'; b.textContent = '分享選單'; b.onclick = () => {}; document.body.appendChild(b); return 'added' })()", &res); err != nil {
+		t.Fatal(err)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, "分享選單")); !ok {
+		t.Fatalf("menu press must succeed: reason=%q", reason)
 	}
 	if err := s.eval("window.__off = 20000; 'ok'", &res); err != nil {
 		t.Fatal(err)
@@ -414,7 +427,7 @@ func TestSlidesRefusedPressDoesNotArm(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.eval("__tryShare()", &res); err != nil || res != "err:NotAllowedError" {
-		t.Fatalf("a refused press must not lengthen the arm: %q %v", res, err)
+		t.Fatalf("a refused press must not lengthen the press window: %q %v", res, err)
 	}
 }
 

@@ -284,6 +284,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         slideStream = new MediaStream([slideTrack]);
         const freshTrack = slideTrack;
         slideTrack.addEventListener('ended', () => { if (slideTrack === freshTrack) stopSlides(); });
+        slideNo = 1;
         drawSlide();
         void pumpFrame();
         slideTimer = setInterval(() => {
@@ -312,13 +313,12 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     };
     slides = (cmd, token, label) => {
       if (token !== p.slideToken || expired) return false;
-      if (cmd === 'arm') { armedUntil = performance.now() + 30000; return true }
       if (cmd === 'stop') { armedUntil = 0; stopSlides(); return true }
       if (cmd === 'next') { if (slideNo < 2) slideNo++; drawSlide(); return true }
       if (cmd === 'previous') { if (slideNo > 1) slideNo--; drawSlide(); return true }
       if (cmd === 'share') return sharePress(label);
       if (cmd === 'buttons') return shareCandidates().map(labelOf);
-      if (cmd === 'state') return { sharing: !!slideTrack && slideTrack.readyState !== 'ended', slide: slideNo };
+      if (cmd === 'state') return { sharing: !!slideTrack && slideTrack.readyState !== 'ended' && pcs.some(pc => { try { return pc.getSenders().some(x => x.track === slideTrack) } catch { return false } }), slide: slideNo };
       return false;
     };
   }

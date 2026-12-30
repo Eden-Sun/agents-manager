@@ -452,7 +452,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           </div>
         ) : null}
 
-        {meeting.slide_trial ? <SlideTrialControls /> : null}
+        {meeting.slide_trial && meeting.state === 'in_meeting' && meeting.ready ? <SlideTrialControls /> : null}
 
         <div className="mtg-controls">
           <SlideToEnd className="vc-ctrl-btn hangup mtg-leave-btn" meeting data-k="meeting-leave" disabled={leaveDisabled} onConfirm={leaveMeetingAction} icon={LEAVE_ICON} />
