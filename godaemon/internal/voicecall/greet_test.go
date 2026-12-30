@@ -986,3 +986,14 @@ func TestOnlyAFreshComposerReadCanFindItHidden(t *testing.T) {
 	b.set(func(b *fakeBots) { b.line = "✔ Call · listening" })
 	waitState(t, l, listening)
 }
+
+func TestALineOnTheScreenBeforeTheCueStartsIsNotItsCaption(t *testing.T) {
+	const said = "User (voice): 請跟使用者打個招呼。"
+	w := watchCue("")
+	if w.heard(said, false) || w.heard(said, true) {
+		t.Fatal("an earlier line was taken for the cue")
+	}
+	if !w.heard(said+"\n\n⏺ hello\n\n"+said, true) {
+		t.Fatal("the cue's own line was missed")
+	}
+}

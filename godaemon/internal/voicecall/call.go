@@ -783,6 +783,7 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 			c.sendLocked(Notice{Type: "notice", Code: "ending_soon", Seconds: int(left.Round(time.Second).Seconds())})
 			c.mu.Unlock()
 		}
+		sent := c.trace.marked(stepCueStart)
 		screen, _, end, ok := c.look(ctx)
 		if !ok {
 			return end
@@ -792,7 +793,7 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 			missing = 0
 			c.show(call)
 		}
-		c.noteCue(screen)
+		c.noteCue(screen, sent)
 		if call.shown {
 			continue
 		}

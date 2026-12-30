@@ -78,21 +78,27 @@ func watchCue(screen string) *cueWatch {
 	return w
 }
 
-func (w *cueWatch) heard(screen string) bool {
+func (w *cueWatch) heard(screen string, sent bool) bool {
 	w.talk.next(readTalk(screen))
+	if !sent {
+		for _, r := range w.talk.shown {
+			w.old[r.line] = true
+		}
+		return false
+	}
 	return slices.ContainsFunc(w.talk.shown, func(r talkRow) bool {
 		return r.line != nil && !w.old[r.line] && r.Who == WhoUser && introline.IsCue(r.Text)
 	})
 }
 
-func (c *Call) noteCue(screen string) {
+func (c *Call) noteCue(screen string, sent bool) {
 	c.mu.Lock()
 	over, due := c.result == "" || c.timing.cueDropped, c.timing.logDue
 	c.mu.Unlock()
 	if over {
 		c.cue = nil
 	}
-	if c.cue != nil && screen != "" && c.cue.heard(screen) {
+	if c.cue != nil && screen != "" && c.cue.heard(screen, sent) {
 		c.trace.mark(stepCueCaption)
 		c.cue = nil
 	}
