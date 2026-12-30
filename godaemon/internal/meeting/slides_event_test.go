@@ -235,3 +235,140 @@ func TestSlidesEventEnqueueNeverBlocks(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func captureSlideLogs(t *testing.T) *lockedBuffer {
+	t.Helper()
+	out := &lockedBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(out, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return out
+}
+
+func waitForSlideLog(t *testing.T, out *lockedBuffer, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(out.String(), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("log does not contain %q:\n%s", want, out.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func startRealSlidesMeeting(t *testing.T, s *Service) Meeting {
+	t.Helper()
+	if _, err := s.Start(t.Context(), "bot", testLink, marker); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v := s.Current()
+		if v != nil && v.State == InMeeting && v.Ready {
+			return *v
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("meeting never became ready: %+v", v)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func waitForMeetingState(t *testing.T, s *Service, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v := s.Current()
+		if v != nil && v.State == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("meeting never reached %s: %+v", want, v)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestSlidesEventsFromRealBeginReachTheLog(t *testing.T) {
+	s, _ := slidesService(t, true)
+	out := captureSlideLogs(t)
+	startRealSlidesMeeting(t, s)
+
+	s.SlidesEvent(`{"code":"asked","result":"granted"}`)
+	s.SlidesEvent(`{"code":"attached","connections":1}`)
+	s.SlidesEvent(`{"code":"after_press","asked":true,"controlExists":true,"pressed":true}`)
+	s.SlidesEvent(`{"code":"sending","frames":11,"width":1280,"height":720,"connections":1}`)
+
+	for _, want := range []string{"event=asked", "event=attached", "event=after_press", "event=sending", "frames=11"} {
+		waitForSlideLog(t, out, want)
+	}
+	s.SlidesEvent(`{"code":"stopped_by_user","connections":1}`)
+	waitForSlideLog(t, out, "action=end")
+	waitForSlideLog(t, out, "result=stopped_by_user")
+
+	if _, err := s.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	waitForMeetingState(t, s, Ended)
+	if n := strings.Count(out.String(), "action=end"); n != 1 {
+		t.Fatalf("closing line must appear exactly once, got %d:\n%s", n, out.String())
+	}
+}
+
+func TestSlidesLeaveDuringShareDrainsQueuedEvents(t *testing.T) {
+	s, _ := slidesService(t, true)
+	out := captureSlideLogs(t)
+	startRealSlidesMeeting(t, s)
+
+	s.SlidesEvent(`{"code":"attached","connections":1}`)
+	waitForSlideLog(t, out, "event=attached")
+	s.SlidesEvent(`{"code":"sending","frames":7,"width":1280,"height":720,"connections":1}`)
+
+	if _, err := s.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	waitForMeetingState(t, s, Ended)
+	waitForSlideLog(t, out, "frames=7")
+	waitForSlideLog(t, out, "result=meeting_ended")
+	if n := strings.Count(out.String(), "action=end"); n != 1 {
+		t.Fatalf("closing line must appear exactly once, got %d:\n%s", n, out.String())
+	}
+}
+
+func TestSlidesSecondMeetingGetsItsOwnEvents(t *testing.T) {
+	s, _ := slidesService(t, true)
+	out := captureSlideLogs(t)
+	first := startRealSlidesMeeting(t, s)
+	s.SlidesEvent(`{"code":"attached","connections":1}`)
+	waitForSlideLog(t, out, "meeting="+first.ID)
+	if _, err := s.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	waitForMeetingState(t, s, Ended)
+
+	second := startRealSlidesMeeting(t, s)
+	if second.ID == first.ID {
+		t.Fatal("second meeting reused the first meeting id")
+	}
+	s.SlidesEvent(`{"code":"attached","connections":1}`)
+	waitForSlideLog(t, out, "meeting="+second.ID)
+	if _, err := s.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	waitForMeetingState(t, s, Ended)
+}
+
+func TestSlidesOffNeverLogsEvents(t *testing.T) {
+	s, _ := slidesService(t, false)
+	out := captureSlideLogs(t)
+	startRealSlidesMeeting(t, s)
+	s.SlidesEvent(`{"code":"attached","connections":1}`)
+	time.Sleep(150 * time.Millisecond)
+	if strings.Contains(out.String(), "event=attached") {
+		t.Fatalf("slides off must not log slides events:\n%s", out.String())
+	}
+	if _, err := s.Leave(); err != nil {
+		t.Fatal(err)
+	}
+	waitForMeetingState(t, s, Ended)
+}

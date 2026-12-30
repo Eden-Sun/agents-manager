@@ -215,11 +215,23 @@ func (s *Service) pumpSlidesEvents(q *slideEventQueue, r *session) {
 	for {
 		select {
 		case payload := <-q.ch:
-			s.handleSlidesEvent(r, payload)
+			s.handleSlidesEventSafely(r, payload, false)
 		case <-done:
-			return
+			for {
+				select {
+				case payload := <-q.ch:
+					s.handleSlidesEventSafely(r, payload, true)
+				default:
+					return
+				}
+			}
 		}
 	}
+}
+
+func (s *Service) handleSlidesEventSafely(r *session, payload string, drain bool) {
+	defer gosafe.Recover("meeting slides events")
+	s.handleSlidesEventMode(r, payload, drain)
 }
 
 func (s *Service) slidesSession(forState bool) (*session, error) {
@@ -722,13 +734,17 @@ func (s *Service) SlidesEvent(payload string) {
 }
 
 func (s *Service) handleSlidesEvent(r *session, payload string) {
+	s.handleSlidesEventMode(r, payload, false)
+}
+
+func (s *Service) handleSlidesEventMode(r *session, payload string, drain bool) {
 	if len(payload) > 512 || r == nil || r.slides == nil {
 		return
 	}
 	s.mu.Lock()
 	ended := r.view.State == Ended || r.view.State == Failed
 	s.mu.Unlock()
-	if ended {
+	if ended && !drain {
 		return
 	}
 	var ev slideEventPayload
@@ -814,6 +830,9 @@ func (s *Service) handleSlidesEvent(r *session, payload string) {
 		attrs = append(attrs, "asked", slideBool(ev.Asked), "control_exists", slideBool(ev.ControlExists), "pressed", slideBool(ev.Pressed), "pressed_before", slideBool(ev.PressedBefore), "toolbar_exists", slideBool(ev.ToolbarExists))
 	}
 	slog.Info("meeting: slides", attrs...)
+	if ended {
+		return
+	}
 
 	p.mu.Lock()
 	switch ev.Code {
