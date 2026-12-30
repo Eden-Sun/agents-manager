@@ -12,6 +12,7 @@ export interface MeetingApiClient {
   setPresentation: (action: MeetingPresentationAction, qaSeconds?: number) => Promise<Meeting | null>
   captions: (after: number) => Promise<MeetingCaption[]>
   slides: (command: string, label?: string) => Promise<unknown>
+  repeat: (seen: Pick<Meeting, 'id'>, seq: number) => Promise<Meeting | null>
 }
 
 function extractMeeting(res: unknown): Meeting | null {
@@ -44,6 +45,10 @@ const httpMeetingClient: MeetingApiClient = {
   },
   async setPresentation(action, qaSeconds) {
     const res = await rawTransport.request('POST', '/meeting/presentation', qaSeconds === undefined ? { action } : { action, qa_seconds: qaSeconds })
+    return extractMeeting(res)
+  },
+  async repeat(seen, seq) {
+    const res = await rawTransport.request('POST', '/meeting/repeat', { meeting_id: seen.id, seq })
     return extractMeeting(res)
   },
   async leave() {

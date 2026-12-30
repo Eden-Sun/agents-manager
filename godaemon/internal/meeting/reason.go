@@ -3,6 +3,13 @@ package meeting
 import "errors"
 
 var messages = map[string]string{
+	"repeat_speak_off":        "發言是關的，沒有請它重說 / Speaking is off, nothing was asked",
+	"repeat_waiting":          "已經在等它重說 / A repeat is already waiting",
+	"repeat_not_latest":       "只能重說最新的一句 / Only the latest answer can be repeated",
+	"repeat_not_needed":       "這一句已經播出 / That answer was played",
+	"repeat_speaking":         "它正在說話，請等一下再按 / The bot is speaking, try again in a moment",
+	"repeat_reconnecting":     "聲音正在重新接上，請稍後再按 / Audio is reconnecting, try again shortly",
+	"repeat_unavailable":      "請它重說的聲音還沒準備好 / The repeat request sound is not ready",
 	"meeting_not_due":         "會議未核准或未到加入時間 / Meeting not approved or not due",
 	"meeting_turn_timeout":    "Bot 的回合在 90 秒內未結束 / The bot was still working after 90 seconds",
 	"bad_link":                "會議連結無效 / Invalid meeting link",

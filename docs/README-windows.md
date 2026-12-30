@@ -2,7 +2,7 @@
 
 `agents-managerd.exe` is the Go daemon built natively for Windows. It stores its data in `%APPDATA%\agents-manager`, serves the web UI on `127.0.0.1:7788` and talks to herdr over a named pipe. The executable is unsigned. Physical Windows verification is limited; the `windows-preview` workflow builds the daemon and runs the Windows tests, the herdr tests with a real herdr, and smoke tests on a GitHub-hosted runner.
 
-**Where to get the Windows build.** Download `agents-managerd-v0.5.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide, `LICENSE` and `THIRD_PARTY_NOTICES.md`. The release workflow smoke-tests `serve` without herdr before packaging.
+**Where to get the Windows build.** Download `agents-managerd-v0.6.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide, `LICENSE` and `THIRD_PARTY_NOTICES.md`. The release workflow smoke-tests `serve` without herdr before packaging.
 
 ## Install
 
@@ -65,7 +65,7 @@ Only this computer (`127.0.0.1`) can open the page by default.
 
 ## Updating on Windows
 
-**Upgrading from v0.4.0, v0.3.3 or v0.3.2?** Follow the steps below. On first startup the daemon backs up the database before upgrading it from schema 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 129. Older versions cannot open the upgraded database, so keep the backup and the old executable to go back. See the [v0.5.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.5.0/docs/releases/v0.5.0.md).
+**Upgrading from v0.5.0, v0.4.0, v0.3.3 or v0.3.2?** Follow the steps below. On first startup the daemon backs up the database before upgrading it from schema 129 (v0.5.0), 126 (v0.4.0), 122 (v0.3.3) or 118 (v0.3.2) to 133. Older versions cannot open the upgraded database, so keep the backup and the old executable to go back. See the [v0.6.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.6.0/docs/releases/v0.6.0.md).
 
 One-click updates of Agents Manager, herdr and the agent CLIs are not supported on Windows. To update manually:
 
@@ -117,6 +117,12 @@ The web UI shows "Not supported on Windows yet" for these, and the API answers `
 - Shared folders.
 - Trusted transcript promotion.
 - Running POSIX shell commands on the local host.
+
+Phone calls and voice meetings do not work on a Windows daemon either, without that error code:
+
+- A bot running on this computer cannot take a call: only Linux builds carry the audio plugin, and the call button explains that it is unavailable.
+- Calls through a Mac host are not available, because SSH remote hosts are not supported.
+- A bot cannot join a voice meeting: that needs a bot that can take calls, and the meeting browser is driven over a Unix pipe.
 
 Also different on Windows:
 

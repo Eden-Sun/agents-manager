@@ -30,6 +30,7 @@ func init() {
 		"/api/meeting/leave",
 		"/api/meeting/slides",
 		"/api/meeting/presentation",
+		"/api/meeting/repeat",
 	} {
 		deps.RouteWrite(http.MethodPost, path, group, deps.UserOnly, handler)
 	}

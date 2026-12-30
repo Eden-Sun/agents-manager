@@ -33,6 +33,10 @@ type speakerSource interface {
 	Speakers() <-chan SpeakerEvent
 }
 
+type repeater interface {
+	Repeat() (<-chan struct{}, bool)
+}
+
 type deliverySink interface {
 	Delivered(seq uint64, text string, at time.Time, delivery, reason string)
 }

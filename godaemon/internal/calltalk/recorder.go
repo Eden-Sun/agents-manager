@@ -77,6 +77,7 @@ type session struct {
 	gone     bool
 	intros   []span
 	cues     []span
+	repeats  []span
 	speakers *SpeakerTimeline
 
 	marksMu sync.Mutex
@@ -140,6 +141,19 @@ func (r *Recorder) Introduced(callID, name, style string, from, to time.Time) {
 	defer s.mu.Unlock()
 	s.intros = append(s.intros, span{name: name, style: style, from: from, to: to})
 	s.unsaved = s.rec.markIntros(s.intros) || s.unsaved
+}
+
+func (r *Recorder) Repeated(callID string, from, to time.Time) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.repeats = append(s.repeats, span{from: from, to: to})
+	s.unsaved = s.rec.markRepeats(s.repeats) || s.unsaved
 }
 
 func (r *Recorder) Cued(callID string, from, to time.Time, userAt func() time.Time) {
@@ -377,8 +391,9 @@ func (s *session) apply(lines []Line, skew time.Duration) {
 	added := s.rec.add(lines, s.until, skew)
 	introsChanged := s.rec.markIntros(s.intros)
 	speakersChanged := s.rec.markSpeakers(s.speakers)
-	marksChanged := s.join(added || introsChanged || speakersChanged)
-	if introsChanged || speakersChanged || marksChanged || added {
+	repeatsChanged := s.rec.markRepeats(s.repeats)
+	marksChanged := s.join(added || introsChanged || speakersChanged || repeatsChanged)
+	if introsChanged || speakersChanged || repeatsChanged || marksChanged || added {
 		s.unsaved = true
 		if s.rec.Interrupted {
 			s.rec.endCut()

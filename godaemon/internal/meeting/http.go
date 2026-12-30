@@ -143,6 +143,16 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		v, err = s.Presentation(b.Action, b.QASeconds)
+	case "POST /api/meeting/repeat":
+		var b struct {
+			MeetingID string `json:"meeting_id"`
+			Seq       uint64 `json:"seq"`
+		}
+		if !decode(w, r, &b) || b.MeetingID == "" || b.Seq == 0 {
+			err = ErrInvalid
+			break
+		}
+		v, err = s.Repeat(b.MeetingID, b.Seq)
 	case "POST /api/meeting/leave":
 		v, err = s.Leave()
 	default:

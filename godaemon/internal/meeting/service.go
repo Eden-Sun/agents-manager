@@ -41,6 +41,14 @@ var (
 	ErrState       = errors.New("meeting_state")
 	ErrChanged     = errors.New("meeting_changed")
 	ErrCleanup     = errors.New("meeting_cleanup")
+
+	ErrRepeatOff          = errors.New("repeat_speak_off")
+	ErrRepeatWaiting      = errors.New("repeat_waiting")
+	ErrRepeatStale        = errors.New("repeat_not_latest")
+	ErrRepeatHeard        = errors.New("repeat_not_needed")
+	ErrRepeatSpeaking     = errors.New("repeat_speaking")
+	ErrRepeatReconnecting = errors.New("repeat_reconnecting")
+	ErrRepeatUnavailable  = errors.New("repeat_unavailable")
 )
 
 type Problem struct {
@@ -70,6 +78,7 @@ type Meeting struct {
 	Presentation  string     `json:"presentation,omitempty"`
 	QAUntil       *time.Time `json:"qa_until,omitempty"`
 	FollowUpUntil *time.Time `json:"follow_up_until,omitempty"`
+	RepeatSeq     uint64     `json:"repeat_seq,omitempty"`
 }
 
 type MeetingSlots interface {
@@ -142,6 +151,10 @@ type session struct {
 	followTimer *time.Timer
 
 	marks []marked
+
+	repeatTurn  uint64
+	repeatTimer *time.Timer
+	repeatStop  chan struct{}
 }
 
 func (s *Service) gainDB() int {

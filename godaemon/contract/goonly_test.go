@@ -28,6 +28,7 @@ var goOnlyRoutes = map[string]bool{
 	"PUT /api/settings/meeting":                       true,
 	"POST /api/meeting/leave":                         true,
 	"POST /api/meeting/presentation":                  true,
+	"POST /api/meeting/repeat":                        true,
 	"GET /api/settings/turbo":                         true,
 	"GET /api/hosts/lost-bots":                        true,
 	"PUT /api/settings/turbo":                         true,

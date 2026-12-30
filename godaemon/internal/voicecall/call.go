@@ -98,6 +98,9 @@ type Call struct {
 	endedAs     string
 	intro       [][]byte
 	introUntil  time.Time
+	introDone   chan struct{}
+	repeatUntil time.Time
+	repeatFrom  time.Time
 	gate        greetGate
 	cue         *cueWatch
 	timing      greetTiming

@@ -19,6 +19,7 @@ import {
 import {
   leaveMeetingAction,
   minimizeMeetingSheet,
+  requestMeetingRepeat,
   setMeetingSpeakMode,
   setPresentation,
   toggleMeetingListen,
@@ -236,6 +237,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const pendingGate = useMeetingStore((s) => s.pendingGate)
   const statusError = useMeetingStore((s) => s.statusError)
   const busy = useMeetingStore((s) => s.busy)
+  const repeating = useMeetingStore((s) => s.repeating)
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -292,6 +294,16 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
   const presenting = inMeeting && meeting.presentation === 'presenting'
   const canPresent = !gatesLocked && speakMode === 'called' && !meeting.presentation
 
+  const latest = captions.findLast((c) => c.who === 'claude')
+  const repeatable = !gatesLocked && latest && (latest.delivery === 'dropped' || latest.delivery === 'partly') ? latest : null
+  const repeatWaiting = repeating || Boolean(meeting.repeat_seq)
+  const repeatAction = (line: CallTalkLine) =>
+    repeatable && line.id === `mc-${repeatable.seq}` ? (
+      <button type="button" className="btn mtg-repeat" data-k="meeting-repeat" disabled={repeatWaiting} onClick={() => void requestMeetingRepeat(repeatable.seq)}>
+        {repeatWaiting ? t('等它重說…') : t('請再說一次')}
+      </button>
+    ) : null
+
   const statusParts = !waitingForVoice && !reconnecting ? meetingStateParts(meeting.state, meeting.participants, t, meeting.title) : null
 
   return (
@@ -304,7 +316,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
 
       <div className="mtg-captions-wrap">
         {lines.length > 0 ? (
-          <CallTalkLines key={meeting.id} lines={lines} className="mtg-captions" speaker={assistantName} />
+          <CallTalkLines key={meeting.id} lines={lines} className="mtg-captions" speaker={assistantName} action={repeatAction} />
         ) : (
           <div className="mtg-captions-empty" role="status">
             {preparing ? (
