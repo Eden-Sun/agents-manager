@@ -163,6 +163,7 @@ func readVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Ca
 func writeVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Call, link *voicecall.Link, stillOK func() bool) (ended bool) {
 	check := time.NewTicker(voiceCallAccessCheck)
 	defer check.Stop()
+	inLine := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -179,9 +180,19 @@ func writeVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.C
 			}
 		case <-call.SpeakerReady():
 			for {
-				frame, ok := call.Speaker()
+				frame, line, ok := call.SpeakerTagged()
 				if !ok {
 					break
+				}
+				if line != inLine {
+					code := voicecall.NoticeLineStart
+					if !line {
+						code = voicecall.NoticeLineEnd
+					}
+					if !sendVoiceCallJSON(ctx, conn, voicecall.Notice{Type: "notice", Code: code}) {
+						return false
+					}
+					inLine = line
 				}
 				if !sendVoiceCall(ctx, conn, websocket.MessageBinary, frame) {
 					return false

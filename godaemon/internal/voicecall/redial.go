@@ -31,7 +31,6 @@ func (c *Call) setRedialling(on bool, code string) {
 	defer c.mu.Unlock()
 	c.redialling = on
 	if on {
-		c.cancelGreetingLocked()
 		c.intro, c.introDone = nil, nil
 	}
 	c.mic.clear()
@@ -49,7 +48,6 @@ func (c *Call) redial(ctx context.Context, dev Device, why string) (ending, bool
 	if stop, stopped := c.stopped(ctx, dev); stopped {
 		return stop, false
 	}
-	c.cue = nil
 	c.setRedialling(true, NoticeRedial)
 	wait := c.s.Timing.Redial
 	if !strings.HasPrefix(why, silenceText) {

@@ -107,13 +107,6 @@ func (d *macDevice) WriteMic(frame []byte) error {
 	return nil
 }
 
-func (d *macDevice) WriteMicProven(frame []byte) (bool, error) {
-	if err := d.WriteMic(frame); err != nil {
-		return false, err
-	}
-	return d.InUse(context.Background())
-}
-
 func (d *macDevice) ReadSpeaker(frame []byte) error {
 	for {
 		if got, ok := d.in.pop(); ok {

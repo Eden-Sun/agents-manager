@@ -33,11 +33,6 @@ const (
 	lastTry  = 10 * time.Minute
 )
 
-const (
-	nameRate = 210
-	CueRate  = 315
-)
-
 const Script = `set -u
 v=$(say -v '?' | awk '
   { sub(/#.*/, ""); at = match($0, / (zh_TW|zh_CN) /); if (!at) next; name = substr($0, 1, at - 1); sub(/ +$/, "", name); tw = substr($0, at + 1, 5) == "zh_TW" }
@@ -57,7 +52,6 @@ type Maker struct {
 	Dir    string
 	Prefix string
 	Min    int
-	Rate   int
 	Tight  bool
 	Say    func(ctx context.Context, script string, text []byte) (string, error)
 
@@ -70,22 +64,11 @@ type Maker struct {
 
 func (m *Maker) path(sentence string) string {
 	key := version + "\n" + sentence
-	if m.Rate != 0 || m.Tight {
-		key = fmt.Sprintf("%s\nrate=%d tight=%t\n%s", version, m.rate(), m.Tight, sentence)
+	if m.Tight {
+		key = fmt.Sprintf("%s\nrate=210 tight=true\n%s", version, sentence)
 	}
 	sum := sha256.Sum256([]byte(key))
 	return filepath.Join(m.Dir, m.prefix()+hex.EncodeToString(sum[:8])+suffix)
-}
-
-func (m *Maker) rate() int {
-	if m.Rate != 0 {
-		return m.Rate
-	}
-	return nameRate
-}
-
-func (m *Maker) script() string {
-	return strings.Replace(Script, fmt.Sprintf(" -r %d ", nameRate), fmt.Sprintf(" -r %d ", m.rate()), 1)
 }
 
 func (m *Maker) pad() int {
@@ -215,7 +198,7 @@ func (m *Maker) prune(keep map[string]bool) {
 }
 
 func (m *Maker) create(ctx context.Context, sentence, path string) error {
-	out, err := m.Say(ctx, m.script(), []byte(sentence))
+	out, err := m.Say(ctx, Script, []byte(sentence))
 	if err != nil {
 		return err
 	}

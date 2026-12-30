@@ -112,6 +112,7 @@ const greeting = createCallGreeting(
     if (useVoiceCallStore.getState().greetHint !== greetHint) useVoiceCallStore.setState({ greetHint })
   },
 )
+let lineAudio = false
 let pendingBackgroundHold = false
 let resumeBusy = false
 let statusBusy = false
@@ -152,6 +153,7 @@ export function isVoiceCallLive(phase: VoiceCallPhase): boolean {
 }
 
 function dropMedia(): void {
+  lineAudio = false
   greeting.reset()
   activeAudio = null
   releaseCallMic()
@@ -389,7 +391,9 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
     },
     onNotice(msg) {
       if (activeGen !== gen) return
-      if (msg.code === 'ending_soon') {
+      if (msg.code === 'line_start' || msg.code === 'line_end') {
+        lineAudio = msg.code === 'line_start'
+      } else if (msg.code === 'ending_soon') {
         useVoiceCallStore.setState({ endingSoonSecs: msg.seconds ?? 60 })
       } else if (msg.code === 'tools_blocked') {
         useVoiceCallStore.setState({ toolsBlocked: true })
@@ -409,7 +413,7 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
     onAudio(frame) {
       if (activeGen !== gen) return
       activeAudio?.play(frame)
-      greeting.audio(frame)
+      if (!lineAudio) greeting.audio(frame)
     },
     onEnded(msg) {
       if (activeGen !== gen) return

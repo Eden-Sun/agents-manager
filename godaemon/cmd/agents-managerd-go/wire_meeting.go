@@ -36,7 +36,7 @@ type meetings struct {
 	macs *macHosts
 	mac  *voicecall.Mac
 	say  *intro.Maker
-	cue  *intro.Maker
+	line *intro.Maker
 
 	again *intro.Maker
 
@@ -48,7 +48,7 @@ type meetings struct {
 func (c *core) newMeetings(dataDir string, macs *macHosts, mac *voicecall.Mac) *meetings {
 	m := &meetings{c: c, dir: filepath.Join(dataDir, meetingFolder), macs: macs, mac: mac}
 	m.say = &intro.Maker{Dir: m.dir, Say: m.speak}
-	m.cue = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "cue-", Min: voicecall.SampleRate / 2, Rate: intro.CueRate, Tight: true}
+	m.line = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "line-", Min: voicecall.SampleRate / 2, Tight: true}
 	m.again = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "again-", Min: voicecall.SampleRate / 2}
 	return m
 }
@@ -214,12 +214,12 @@ func (m *meetings) greeting() [][]byte {
 	if m == nil || !m.greets() {
 		return nil
 	}
-	return m.cue.Text(introline.Cue)
+	return m.line.Text(introline.Opening)
 }
 
-func (m *meetings) prepareCue(ctx context.Context) {
+func (m *meetings) prepareLine(ctx context.Context) {
 	if m.greets() {
-		m.cue.PrepareText(ctx, introline.Cue)
+		m.line.PrepareText(ctx, introline.Opening)
 	}
 }
 
