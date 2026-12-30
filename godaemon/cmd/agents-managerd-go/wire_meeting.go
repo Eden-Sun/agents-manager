@@ -38,6 +38,8 @@ type meetings struct {
 	say  *intro.Maker
 	cue  *intro.Maker
 
+	again *intro.Maker
+
 	mu     sync.Mutex
 	svc    *meeting.Service
 	closed bool
@@ -47,6 +49,7 @@ func (c *core) newMeetings(dataDir string, macs *macHosts, mac *voicecall.Mac) *
 	m := &meetings{c: c, dir: filepath.Join(dataDir, meetingFolder), macs: macs, mac: mac}
 	m.say = &intro.Maker{Dir: m.dir, Say: m.speak}
 	m.cue = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "cue-", Min: voicecall.SampleRate / 2, Rate: intro.CueRate, Tight: true}
+	m.again = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "again-", Min: voicecall.SampleRate / 2}
 	return m
 }
 
@@ -83,7 +86,7 @@ func (m *meetings) open(ctx context.Context) {
 
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
-		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
+		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames, Again: func() [][]byte { return m.again.Text(introline.Repeat) }}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
 		GainDB: m.gainDB, Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m},
 		LeadMinutes: m.leadMinutes, NotifyGuest: m.notifyGuest,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
@@ -199,6 +202,7 @@ func (m *meetings) prepareName(ctx context.Context) {
 		targets = append(targets, intro.Target{Name: r.Name, Style: r.Style})
 	}
 	m.say.Prepare(ctx, targets...)
+	m.again.PrepareText(ctx, introline.Repeat)
 }
 
 func (m *meetings) greets() bool {

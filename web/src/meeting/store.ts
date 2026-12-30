@@ -30,6 +30,7 @@ export interface MeetingStoreState {
   setupBotName: string | null
   pendingGate: { listen?: boolean; speak?: MeetingSpeakMode } | null
   busy: boolean
+  repeating: boolean
   statusError: MeetingStoreError | null
 }
 
@@ -46,6 +47,7 @@ const INITIAL: MeetingStoreState = {
   setupBotName: null,
   pendingGate: null,
   busy: false,
+  repeating: false,
   statusError: null,
 }
 
@@ -248,6 +250,20 @@ export async function setPresentation(action: MeetingPresentationAction, qaSecon
   } catch (e) {
     useMeetingStore.setState({ statusError: errorOf(e, 'meeting_state') })
     return null
+  }
+}
+
+export async function requestMeetingRepeat(seq: number): Promise<void> {
+  const m = useMeetingStore.getState().meeting
+  if (!canToggleGates(m)) return
+  useMeetingStore.setState({ statusError: null, repeating: true })
+  try {
+    const updated = await getMeetingApi().repeat(m, seq)
+    if (updated) applyServerMeeting(updated)
+  } catch (e) {
+    useMeetingStore.setState({ statusError: errorOf(e, 'meeting_state') })
+  } finally {
+    useMeetingStore.setState({ repeating: false })
   }
 }
 

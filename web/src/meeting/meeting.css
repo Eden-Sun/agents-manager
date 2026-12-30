@@ -148,7 +148,7 @@
   background: var(--bg-panel);
 }
 
-.mtg-captions .call-line.unheard {
+.mtg-captions .call-line.unheard :is(.call-who, .call-para, .call-unheard-tag) {
   opacity: 0.55;
 }
 
@@ -924,4 +924,10 @@
   gap: 8px;
   min-height: 36px;
   margin: 4px 0;
+}
+
+.mtg-repeat {
+  display: block;
+  min-height: 44px;
+  margin-top: 4px;
 }

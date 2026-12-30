@@ -30,6 +30,7 @@ func (s *Service) closeTalk(r *session) {
 		r.followTimer.Stop()
 		r.followTimer = nil
 	}
+	s.endRepeat(r, "cleared")
 	r.voice.present("")
 	r.voice.clearFollowUp()
 	r.view.Presentation, r.view.QAUntil, r.view.FollowUpUntil = "", nil, nil

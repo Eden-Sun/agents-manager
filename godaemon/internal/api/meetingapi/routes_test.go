@@ -40,7 +40,7 @@ func TestMeetingRoutesLimitBots(t *testing.T) {
 			t.Errorf("%s %s = %d", r.Method, r.Pattern, w.Code)
 		}
 	}
-	if n != 10 {
+	if n != 11 {
 		t.Fatalf("got %d routes", n)
 	}
 }

@@ -17,6 +17,7 @@ const captionRoom = 64
 
 type EnginePhone struct {
 	Intro func(name, style string) [][]byte
+	Again func() [][]byte
 }
 
 var _ Phone = EnginePhone{}
@@ -32,6 +33,7 @@ type engineCall struct {
 	captions chan Caption
 	redials  chan bool
 	done     chan error
+	again    func() [][]byte
 }
 
 func introCache(load func(name, style string) [][]byte, name, style string) func() [][]byte {
@@ -56,7 +58,7 @@ func (p EnginePhone) Dial(ctx context.Context, slot *voicecall.MeetingReservatio
 	if no != nil {
 		return nil, coded{no.Reason}
 	}
-	c := &engineCall{call: call, link: link, captions: make(chan Caption, captionRoom), redials: make(chan bool, 1), done: make(chan error, 1)}
+	c := &engineCall{call: call, link: link, captions: make(chan Caption, captionRoom), redials: make(chan bool, 1), done: make(chan error, 1), again: p.Again}
 	ready := make(chan struct{})
 	go c.watch(ready)
 	select {
@@ -137,6 +139,12 @@ func (c *engineCall) WriteFrame(ctx context.Context, src *Frame) error {
 	return nil
 }
 
+func (c *engineCall) Repeat() (<-chan struct{}, bool) {
+	if c.again == nil {
+		return nil, false
+	}
+	return c.call.Repeat(c.again())
+}
 func (c *engineCall) Listen(on bool)                         { c.call.Listen(on) }
 func (c *engineCall) Captions() <-chan Caption               { return c.captions }
 func (c *engineCall) Redials() <-chan bool                   { return c.redials }

@@ -42,6 +42,7 @@ export interface Meeting {
   presentation?: 'presenting' | 'qa'
   qa_until?: string | null
   follow_up_until?: string | null
+  repeat_seq?: number
 }
 
 export interface MeetingCaption {
@@ -97,6 +98,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
   const presentation = raw.presentation === 'presenting' || raw.presentation === 'qa' ? raw.presentation : undefined
   const qaUntil = typeof raw.qa_until === 'string' && raw.qa_until ? raw.qa_until : null
   const followUpUntil = typeof raw.follow_up_until === 'string' && raw.follow_up_until ? raw.follow_up_until : null
+  const repeatSeq = typeof raw.repeat_seq === 'number' && raw.repeat_seq > 0 ? raw.repeat_seq : undefined
   let error: MeetingError | null | undefined
   if (isRec(raw.error)) {
     error = {
@@ -122,6 +124,7 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     ...(presentation ? { presentation } : {}),
     ...(qaUntil ? { qa_until: qaUntil } : {}),
     ...(followUpUntil ? { follow_up_until: followUpUntil } : {}),
+    ...(repeatSeq ? { repeat_seq: repeatSeq } : {}),
     joined_at: joinedAt,
     alone_until: aloneUntil,
     ...(error !== undefined ? { error } : {}),
