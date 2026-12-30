@@ -118,6 +118,12 @@ function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClien
     setPresentation: async () => null,
     captions: async () => [],
     slides: async () => null,
+    slidesPagesBegin: async () => true,
+    slidesPagesPut: async () => true,
+    slidesPagesFinish: async () => 0,
+    convertSlides: async () => [],
+    outboxFiles: async () => [],
+    outboxFileBlob: async () => new Blob([], { type: 'image/png' }),
     repeat: async () => null,
     ...overrides,
   }
@@ -1825,18 +1831,51 @@ test('a ticked meeting closed to guests warns once, an unticked one only asks to
   check(document.querySelector('[data-k="meeting-pick-row-on"]')!, document.querySelector('[data-k="meeting-pick-row-off"]')!)
 })
 
-test('slide trial buttons appear only when the meeting carries slide_trial', async () => {
+test('slides panel appears only in a ready in-meeting meeting and uploads pages before sharing', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const calls: string[] = []
-  let shareReply: unknown = { ok: true }
+  const slideState = { sharing: false, page: 1, pages: 0, error: false }
   setMeetingApiForTest(makeFakeApi({
     slides: async (cmd, label) => {
       calls.push(label ? `${cmd}:${label}` : cmd)
-      if (cmd === 'state') return { sharing: false, slide: 1 }
-      if (cmd === 'buttons') return ['分享畫面']
-      if (cmd === 'share') return shareReply
+      if (cmd === 'state') return { ...slideState }
+      if (cmd === 'buttons') return ['分享畫面', '其他分享']
+      if (cmd === 'share') {
+        slideState.sharing = true
+        slideState.page = 1
+        return { ok: true }
+      }
+      if (cmd === 'next') {
+        slideState.page = Math.min(slideState.pages, slideState.page + 1)
+        return true
+      }
+      if (cmd === 'previous') {
+        slideState.page = Math.max(1, slideState.page - 1)
+        return true
+      }
+      if (cmd === 'stop') {
+        slideState.sharing = false
+        return true
+      }
       return true
     },
+    slidesPagesBegin: async () => {
+      calls.push('begin')
+      return true
+    },
+    slidesPagesPut: async (n) => {
+      calls.push(`put:${n}`)
+      return true
+    },
+    slidesPagesFinish: async () => {
+      calls.push('finish')
+      slideState.pages = 2
+      slideState.page = 1
+      return 2
+    },
+    convertSlides: async () => [new Blob(['a'], { type: 'image/jpeg' }), new Blob(['b'], { type: 'image/jpeg' })],
+    outboxFiles: async () => [{ name: '簡報.pdf', size: 2048 }],
+    outboxFileBlob: async () => new Blob(['pdf'], { type: 'application/pdf' }),
   }))
   await mount(<MeetingOverlay />)
   const base: Meeting = {
@@ -1858,33 +1897,46 @@ test('slide trial buttons appear only when the meeting carries slide_trial', asy
     })
     await settle()
   }
-  const trial = () => document.querySelector('[data-k="meeting-slide-trial"]')
+  const panel = () => document.querySelector('[data-k="meeting-slides"]')
+  const status = () => document.querySelector('[data-k="meeting-slide-state"]')?.textContent ?? ''
 
   await show(base)
-  assert.equal(trial(), null)
-  await show({ ...base, slide_trial: true, state: 'joining' })
-  assert.equal(trial(), null)
-  await show({ ...base, slide_trial: true, ready: false })
-  assert.equal(trial(), null)
+  assert.equal(panel(), null)
+  await show({ ...base, slides: true, state: 'joining' })
+  assert.equal(panel(), null)
+  await show({ ...base, slides: true, ready: false })
+  assert.equal(panel(), null)
 
-  await show({ ...base, slide_trial: true })
-  assert.ok(trial())
-  assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('尚未分享'))
-  const labelBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-slide-label"]')!
-  assert.ok(labelBtn)
-  assert.equal(labelBtn.textContent, '分享畫面')
-  await click(labelBtn)
+  await show({ ...base, slides: true })
+  assert.ok(panel())
+  assert.ok(status().includes('尚未分享'))
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-slides-open"]')!)
   await settle()
-  assert.deepEqual(calls, ['state', 'buttons', 'share:分享畫面', 'buttons', 'state'])
+  const outboxBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-slide-outbox"]')!
+  assert.ok(outboxBtn)
+  assert.equal(outboxBtn.textContent, '簡報.pdf')
+  await click(outboxBtn)
+  await settle()
+  const joined = calls.join(',')
+  assert.ok(joined.includes('begin,put:1,put:2,finish'), joined)
+  assert.ok(status().includes('共 2 頁'), status())
 
-  shareReply = { ok: false, reason: 'not_unique' }
-  await click(labelBtn)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-share-start"]')!)
   await settle()
-  assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('分享按鈕不只一個'))
+  assert.ok(status().includes('第 1 / 2 頁'), status())
+  assert.ok(document.querySelector('[data-k="meeting-slide-thumb"]'))
+  const prev = document.querySelector<HTMLButtonElement>('[data-k="meeting-slide-prev"]')!
+  assert.equal(prev.disabled, true)
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-slide-next"]')!)
+  await settle()
+  assert.ok(status().includes('第 2 / 2 頁'), status())
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-slide-stop"]')!)
+  await settle()
+  assert.ok(status().includes('共 2 頁'), status())
 })
 
 
-test('slide trial row polls state every 2s without overlapping requests', async () => {
+test('slides row polls state every 2s without overlapping requests', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const ticks = new Map<number, () => void>()
   const cleared: unknown[] = []
@@ -1911,7 +1963,6 @@ test('slide trial row polls state every 2s without overlapping requests', async 
             pending.resolve = res
           })
         }
-        if (cmd === 'buttons') return ['分享畫面']
         return true
       },
     }))
@@ -1927,7 +1978,7 @@ test('slide trial row polls state every 2s without overlapping requests', async 
       joined_at: new Date().toISOString(),
       alone_until: null,
       met: true,
-      slide_trial: true,
+      slides: true,
     }
     await act(async () => {
       handleMeetingFrame({ type: 'meeting', data: base })
@@ -1940,15 +1991,73 @@ test('slide trial row polls state every 2s without overlapping requests', async 
     assert.ok(mountCalls >= 1)
     tick()
     assert.equal(stateCalls, mountCalls, 'a tick during a pending request must not overlap')
-    pending.resolve?.({ sharing: true, slide: 2 })
+    pending.resolve?.({ sharing: true, page: 2, pages: 2, error: false })
     await settle()
     tick()
     assert.equal(stateCalls, mountCalls + 1)
-    pending.resolve?.({ sharing: true, slide: 2 })
+    pending.resolve?.({ sharing: true, page: 2, pages: 2, error: false })
     await settle()
-    assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('第 2 頁'))
+    assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('第 2 / 2 頁'))
     await unmountAll()
     assert.ok(cleared.length >= 1, 'interval must be cleared on unmount')
+  } finally {
+    window.setInterval = realSetInterval
+    window.clearInterval = realClearInterval
+  }
+})
+
+
+test('a share press that never starts sharing is reported after 10 seconds', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const ticks = new Map<number, () => void>()
+  let nextId = 1
+  const realSetInterval = window.setInterval
+  const realClearInterval = window.clearInterval
+  window.setInterval = ((fn: () => void, ms?: number) => {
+    const id = nextId++
+    if (ms === 2000) ticks.set(id, fn)
+    return id
+  }) as typeof window.setInterval
+  window.clearInterval = ((id: number) => {
+    ticks.delete(id)
+  }) as typeof window.clearInterval
+  try {
+    setMeetingApiForTest(makeFakeApi({
+      slides: async (cmd) => {
+        if (cmd === 'state') return { sharing: false, page: 1, pages: 2, error: false }
+        if (cmd === 'share') return { ok: true }
+        return true
+      },
+    }))
+    await mount(<MeetingOverlay />)
+    const base: Meeting = {
+      id: 'm-never',
+      bot_id: 'b1',
+      state: 'in_meeting',
+      ready: true,
+      participants: 2,
+      listen: false,
+      speak: 'off',
+      joined_at: new Date().toISOString(),
+      alone_until: null,
+      met: true,
+      slides: true,
+    }
+    await act(async () => {
+      handleMeetingFrame({ type: 'meeting', data: base })
+      useMeetingStore.setState({ sheetOpen: true })
+    })
+    await settle()
+    assert.ok(document.querySelector('[data-k="meeting-share-start"]'))
+    await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-share-start"]')!)
+    await settle()
+    const tick: () => void = [...ticks.values()][0] ?? (() => {})
+    for (let i = 0; i < 5; i++) {
+      tick()
+      await settle()
+    }
+    assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('會議沒有開始分享'))
+    await unmountAll()
   } finally {
     window.setInterval = realSetInterval
     window.clearInterval = realClearInterval

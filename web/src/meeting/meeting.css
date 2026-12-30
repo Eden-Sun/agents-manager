@@ -358,9 +358,43 @@
   gap: 6px;
 }
 
-.mtg-slide-trial {
+.mtg-slides {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mtg-slides-row {
+  display: flex;
   align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
+}
+
+.mtg-slides-row .btn,
+.mtg-slides-panel .btn {
+  min-height: 44px;
+}
+
+.mtg-slide-thumb {
+  width: 96px;
+  height: 54px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 6px;
+}
+
+.mtg-slides-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mtg-slides-file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .mtg-slide-state {

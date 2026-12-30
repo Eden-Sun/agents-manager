@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { SlidesPanel } from './SlidesPanel'
 import { SlideToEnd } from '../components/SlideToEnd'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
 import { CallTalkLines } from '../components/CallTalkLines'
 import { formatCallClock } from '../components/voiceCallCopy'
-import { getMeetingApi } from './api'
 import type { CallTalkLine } from '../lib/callTalk'
 import { formatAloneCountdown, meetingCodeMessage, meetingStateLabel, meetingStateParts } from './copy'
 import {
@@ -106,128 +106,6 @@ function SpeakGateButton({
   )
 }
 
-
-function SlideTrialControls() {
-  const t = useT()
-  const [state, setState] = useState<{ sharing: boolean; slide: number } | null>(null)
-  const [labels, setLabels] = useState<string[]>([])
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState<string | null>(null)
-
-  const polling = useRef(false)
-  const refreshState = async (quiet = false) => {
-    if (polling.current) return
-    polling.current = true
-    try {
-      const r = await getMeetingApi().slides('state')
-      if (r && typeof r === 'object') {
-        const m = r as { sharing?: unknown; slide?: unknown }
-        setState({ sharing: m.sharing === true, slide: typeof m.slide === 'number' ? m.slide : 1 })
-      }
-    } catch {
-      if (!quiet) setFailed('failed')
-    } finally {
-      polling.current = false
-    }
-  }
-
-  const refreshLabels = async () => {
-    try {
-      const r = await getMeetingApi().slides('buttons')
-      if (Array.isArray(r)) {
-        setLabels(r.filter((x): x is string => typeof x === 'string'))
-      }
-    } catch {
-      setFailed('failed')
-    }
-  }
-
-  useEffect(() => {
-    void refreshState()
-    void refreshLabels()
-  }, [])
-
-  useEffect(() => {
-    const tick = () => {
-      if (document.hidden) return
-      void refreshState(true)
-    }
-    const id = setInterval(tick, 2000)
-    return () => clearInterval(id)
-  }, [])
-
-  const pressLabel = async (label: string) => {
-    setBusy(true)
-    setFailed(null)
-    try {
-      const r = await getMeetingApi().slides('share', label)
-      const m = r && typeof r === 'object' ? (r as { ok?: unknown; reason?: unknown }) : null
-      if (!m || m.ok !== true) {
-        setFailed(typeof m?.reason === 'string' ? m.reason : 'failed')
-      }
-      await refreshLabels()
-      await refreshState()
-    } catch {
-      setFailed('failed')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const run = async (cmd: string) => {
-    setBusy(true)
-    setFailed(null)
-    try {
-      await getMeetingApi().slides(cmd)
-      await refreshState()
-    } catch {
-      setFailed('failed')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const sharing = state?.sharing === true
-  const failText =
-    failed === 'not_found'
-      ? t('找不到分享按鈕')
-      : failed === 'not_unique'
-        ? t('分享按鈕不只一個')
-        : failed === 'disabled'
-          ? t('分享按鈕已停用')
-          : t('投影片試驗操作失敗')
-  return (
-    <div className="mtg-speak-choices mtg-slide-trial" role="group" aria-label={t('投影片試驗')} data-k="meeting-slide-trial">
-      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-refresh" disabled={busy} onClick={() => void refreshLabels()}>
-        {t('重新整理')}
-      </button>
-      {labels.map((label, i) => (
-        <button
-          key={i}
-          type="button"
-          className="btn mtg-speak-opt"
-          data-k="meeting-slide-label"
-          disabled={busy || sharing}
-          onClick={() => void pressLabel(label)}
-        >
-          {label}
-        </button>
-      ))}
-      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-prev" disabled={busy || !sharing} onClick={() => void run('previous')}>
-        {t('上一頁')}
-      </button>
-      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-next" disabled={busy || !sharing} onClick={() => void run('next')}>
-        {t('下一頁')}
-      </button>
-      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-stop" disabled={busy || !sharing} onClick={() => void run('stop')}>
-        {t('停止分享')}
-      </button>
-      <span className="mtg-slide-state" role="status" data-k="meeting-slide-state">
-        {failed ? failText : sharing ? t('第 {n} 頁', { n: state?.slide ?? 1 }) : t('尚未分享')}
-      </span>
-    </div>
-  )
-}
 
 export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botName: string }) {
   const t = useT()
@@ -464,7 +342,7 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           </div>
         ) : null}
 
-        {meeting.slide_trial && meeting.state === 'in_meeting' && meeting.ready ? <SlideTrialControls /> : null}
+        {meeting.slides && meeting.state === 'in_meeting' && meeting.ready ? <SlidesPanel meeting={meeting} /> : null}
 
         <div className="mtg-controls">
           <SlideToEnd className="vc-ctrl-btn hangup mtg-leave-btn" meeting data-k="meeting-leave" disabled={leaveDisabled} onConfirm={leaveMeetingAction} icon={LEAVE_ICON} />
