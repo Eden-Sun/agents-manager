@@ -57,7 +57,7 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
   const t = useT()
   useUserTimeZone()
   const { botId, botName, files, kept, fetchedAt, now, loadedFor, busy, refresh, openPreview, remove } = useOutboxFiles()
-  const expired = useOutboxExpired()
+  const expired = useOutboxExpired({ after: fetchedAt })
   const notify = useStore((s) => s.notify)
   const [view, setView] = useState<'live' | 'expired'>('live')
   const [viewBot, setViewBot] = useState(botId)
@@ -135,6 +135,14 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
     writeOpen(next)
     if (!next) setConfirmImageKey(null)
   }
+  const showExpired = () => {
+    if (open) {
+      setView(view === 'expired' ? 'live' : 'expired')
+      return
+    }
+    toggle()
+    setView('expired')
+  }
 
   const openViewerFor = (target: OutboxRow) => {
     const loaded: (Picture & { key?: string })[] = []
@@ -188,7 +196,7 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
             className={`outbox-expired-pill${view === 'expired' ? ' on' : ''}`}
             aria-pressed={view === 'expired'}
             aria-label={t('看已過期檔案')}
-            onClick={() => setView(view === 'expired' ? 'live' : 'expired')}
+            onClick={showExpired}
           >
             {t('已過期 {n}', { n: expired.files.length })}
           </button>

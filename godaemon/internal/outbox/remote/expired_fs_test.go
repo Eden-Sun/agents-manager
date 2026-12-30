@@ -52,14 +52,14 @@ func refAt(t *testing.T, dir string, when time.Time) string {
 
 func TestRemoteListMovesExpiredFilesToKeptArea(t *testing.T) {
 	base, _ := box(t)
-	liveDir := filepath.Join(base, "outbox")
+	liveDir := filepath.Join(base, "outbox", "01BOT")
 	must(t, os.MkdirAll(filepath.Join(liveDir, "sub"), 0o755))
 	must(t, os.WriteFile(filepath.Join(liveDir, "old.txt"), []byte("old-body"), 0o644))
 	must(t, os.WriteFile(filepath.Join(liveDir, "sub", "deep.txt"), []byte("deep-body"), 0o644))
 	must(t, os.WriteFile(filepath.Join(liveDir, "fresh.txt"), []byte("fresh"), 0o644))
 	_, env := fakeFindEnv(t, "./old.txt\n./sub/deep.txt", refAt(t, base, time.Now()))
 	out := shOut(t, ListScript(physical(t, liveDir), 0), env...)
-	expiredDir := filepath.Join(base, "outbox-expired", "outbox")
+	expiredDir := filepath.Join(base, "outbox-expired", "01BOT")
 	for _, rel := range []string{"old.txt", filepath.Join("sub", "deep.txt")} {
 		if _, err := os.Stat(filepath.Join(liveDir, rel)); !os.IsNotExist(err) {
 			t.Fatalf("%s still in live dir (err=%v)", rel, err)
@@ -132,7 +132,7 @@ func TestRemoteListExpiredScriptPurgesPastKeepDays(t *testing.T) {
 
 func TestRemoteListDoesNotMoveThroughSymlinkedExpiredRoot(t *testing.T) {
 	base, _ := box(t)
-	liveDir := filepath.Join(base, "outbox")
+	liveDir := filepath.Join(base, "outbox", "01BOT")
 	must(t, os.MkdirAll(liveDir, 0o755))
 	must(t, os.WriteFile(filepath.Join(liveDir, "old.txt"), []byte("old"), 0o644))
 	outside := filepath.Join(base, "outside")
@@ -269,5 +269,42 @@ func TestRestoreExpiredRemoteEndToEnd(t *testing.T) {
 	}
 	if got := dirmode(dir); got != 0o700 {
 		t.Fatalf("created live dir mode = %o, want 700", got)
+	}
+}
+
+func TestRemoteExpireListAndRestoreShareTheRemoteDirs(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 missing")
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	dir, _ := RemoteDir(home, "", false, botID)
+	expiredDir, _ := RemoteExpiredDir(home, "", false, botID)
+	must(t, os.MkdirAll(filepath.Join(dir, "sub"), 0o700))
+	must(t, os.WriteFile(filepath.Join(dir, "sub", "old.txt"), []byte("old-body"), 0o644))
+	_, env := fakeFindEnv(t, "./sub/old.txt", refAt(t, home, time.Now().Add(-30*24*time.Hour)))
+
+	live, ok := ParseList(shOut(t, ListScript(dir, 7), env...), uint64(time.Now().Unix()))
+	if !ok || len(live) != 0 {
+		t.Fatalf("live list = %+v ok=%v", live, ok)
+	}
+	expired, ok := ParseExpiredList(shOut(t, ListExpiredScript(expiredDir, 7), env...), 7)
+	if !ok || len(expired) != 1 || expired[0].Name != "sub/old.txt" {
+		t.Fatalf("expired list = %+v ok=%v", expired, ok)
+	}
+
+	conn := &fakeConn{name: "outbox-roundtrip-box", home: home}
+	conn.connected.Store(true)
+	conn.stdin = func(script string, data []byte) ([]byte, error) {
+		cmd := exec.Command("/bin/sh", "-c", script)
+		cmd.Stdin = bytes.NewReader(data)
+		return cmd.Output()
+	}
+	restored, err := RestoreExpired(context.Background(), &Target{Conn: conn, Dir: dir, ExpiredDir: expiredDir}, expired[0].Name)
+	must(t, err)
+	body, err := os.ReadFile(filepath.Join(dir, "sub", "old.txt"))
+	must(t, err)
+	if restored != "sub/old.txt" || string(body) != "old-body" {
+		t.Fatalf("restored %q body %q", restored, body)
 	}
 }

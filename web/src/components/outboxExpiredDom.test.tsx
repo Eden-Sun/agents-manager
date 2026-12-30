@@ -20,6 +20,7 @@ let kept = false
 let liveFetches = 0
 let restoredBodies: string[] = []
 let restoreName = 'report (2).pdf'
+let onLiveFetch = () => {}
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 const nowSec = () => Math.floor(Date.now() / 1000)
@@ -60,6 +61,7 @@ before(async () => {
     if (url.includes('/outbox/expired')) return json({ files: expiredFiles, keep_days: 7 })
     if (url.includes('/outbox')) {
       liveFetches += 1
+      onLiveFetch()
       return json({ dir: '/tmp/outbox-a', reason: null, ttl_secs: 3600, kept, files: liveFiles })
     }
     return json({})
@@ -83,6 +85,7 @@ afterEach(async () => {
   liveFetches = 0
   restoredBodies = []
   restoreName = 'report (2).pdf'
+  onLiveFetch = () => {}
 })
 
 after(async () => {
@@ -211,6 +214,39 @@ test('手機：live 0 個但有過期檔時收合列照樣出現，pill 可切�
   await click(rowBtn)
   await until(() => useStore.getState().notices.some((n) => n.text === '已叫回：benchmark-summary.md'), '手機已叫回 toast')
   assert.equal(restoredBodies.length, 1)
+})
+
+test('手機：收合時點已過期 pill 會直接展開並列出過期檔', async () => {
+  width = 390
+  installMatchMedia()
+  liveFiles = [liveFile('a.txt')]
+  expiredFiles = [expiredFile('old.pdf', 100, 7_200)]
+  seedBot()
+  await mount(<PhoneOutboxTray />)
+  await until(() => pill() !== null, '手機已過期 pill')
+  const bar = document.querySelector<HTMLButtonElement>('.phone-outbox-bar')!
+  assert.equal(bar.getAttribute('aria-expanded'), 'false')
+  await click(pill()!)
+  assert.equal(bar.getAttribute('aria-expanded'), 'true')
+  assert.ok(document.querySelector('.phone-outbox-item.outbox-expired-item'), '展開後立即看得到過期列')
+  assert.equal(pill()!.getAttribute('aria-pressed'), 'true')
+  await click(pill()!)
+  assert.equal(bar.getAttribute('aria-expanded'), 'true')
+  assert.equal(document.querySelector('.outbox-expired-item'), null)
+})
+
+test('按 ↻ 時在 live 清單讀完後重讀過期清單，剛過期的檔案立即出現', async () => {
+  liveFiles = [liveFile('a.txt'), liveFile('b.txt')]
+  seedBot()
+  await mount(<OutboxFiles />)
+  await until(() => document.querySelector('.outbox-item') !== null, 'live 列')
+  liveFiles = [liveFile('a.txt')]
+  onLiveFetch = () => {
+    expiredFiles = [expiredFile('b.txt', 100, 1)]
+  }
+  await click(document.querySelector<HTMLButtonElement>('.outbox-refresh')!)
+  await until(() => pill() !== null, '已過期 pill')
+  assert.match(pill()!.textContent ?? '', /已過期 1/)
 })
 
 test('防溢：outboxFiles.css 的檔名夾限兩行、meta 文字可省略', () => {

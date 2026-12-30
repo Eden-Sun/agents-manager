@@ -294,17 +294,17 @@ export function useOutboxFiles(options?: { botId?: string | null; pollMs?: numbe
   return { botId, botName, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove }
 }
 
-export function useOutboxExpired(options?: { botId?: string | null }) {
+export function useOutboxExpired(options?: { botId?: string | null; after?: number }) {
   const selectedBotId = useStore((s) => s.selectedBotId)
   const explicitBot = Boolean(options && 'botId' in options)
   const botId = explicitBot ? options?.botId ?? null : selectedBotId
+  const after = options?.after
   const [files, setFiles] = useState<OutboxExpiredFile[]>([])
   const [keepDays, setKeepDays] = useState(7)
   const [reason, setReason] = useState<string | null>(null)
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
   const [busyName, setBusyName] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now())
-  const [nonce, setNonce] = useState(0)
   const botRef = useRef(botId)
   useEffect(() => {
     botRef.current = botId
@@ -324,7 +324,7 @@ export function useOutboxExpired(options?: { botId?: string | null }) {
   }, [])
 
   useEffect(() => {
-    if (!botId) return
+    if (!botId || after === 0) return
     let alive = true
     void (async () => {
       try {
@@ -345,13 +345,7 @@ export function useOutboxExpired(options?: { botId?: string | null }) {
     return () => {
       alive = false
     }
-  }, [botId, nonce])
-
-  const refresh = () => {
-    if (!botId) return
-    setLoadedFor(null)
-    setNonce((n) => n + 1)
-  }
+  }, [botId, after])
 
   const restore = async (name: string): Promise<string> => {
     const forBot = botRef.current
@@ -368,7 +362,7 @@ export function useOutboxExpired(options?: { botId?: string | null }) {
     }
   }
 
-  return { botId, files, keepDays, reason, loadedFor, busyName, now, refresh, restore }
+  return { botId, files, keepDays, reason, loadedFor, busyName, now, restore }
 }
 
 export function useOutboxImageUrl(botId: string | null, row: OutboxRow | null): { ready: boolean; url: string | null } {

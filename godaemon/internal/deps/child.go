@@ -59,6 +59,7 @@ var childRules = map[string]childRule{
 	"GET /api/bots/{id}/local-image":                  childRefused,
 	"GET /api/bots/{id}/meeting/upcoming":             childRefused,
 	"GET /api/bots/{id}/outbox":                       childRefused,
+	"GET /api/bots/{id}/outbox/expired":               childRefused,
 	"GET /api/bots/{id}/outbox/file":                  childRefused,
 	"POST /api/bots/{id}/outbox/ticket":               childRefused,
 	"POST /api/bots/{id}/outbox/file-page":            childRefused,

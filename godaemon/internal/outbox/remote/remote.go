@@ -150,7 +150,7 @@ fi
 func moveExpiredPreamble(ttlMin, keepDays int) string {
 	keepMin := outbox.ExpiredKeepDaysOrDefault(keepDays) * 1440
 	return fmt.Sprintf(`umask 077
-EB=${D%%/*}/outbox-expired
+EB=${D%%/*/*}/outbox-expired
 ED=$EB/${D##*/}
 am_prepare_expired() {
   if [ -L "$EB" ] || [ -L "$ED" ]; then return 1; fi

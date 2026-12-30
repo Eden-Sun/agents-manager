@@ -23,7 +23,7 @@ export function OutboxFiles({
   const t = useT()
   useUserTimeZone()
   const { botId, botName, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove } = useOutboxFiles()
-  const expired = useOutboxExpired()
+  const expired = useOutboxExpired({ after: fetchedAt })
   const notify = useStore((s) => s.notify)
   const settled = !botId || loadedFor === botId
   useEffect(() => {
@@ -87,10 +87,6 @@ export function OutboxFiles({
   const quietEmpty = files.length === 0 && !loading && Boolean(botId) && reason === null
   const headTip = quietEmpty ? (dir ? `${emptyReason(null, true, kept)}\n${dir}` : emptyReason(null, true, kept)) : dir || undefined
   const showExpiredPill = !kept && Boolean(botId) && expired.loadedFor === botId && expired.files.length > 0
-  const refreshAll = () => {
-    refresh()
-    expired.refresh()
-  }
   const headLabel =
     view === 'expired' ? null : (
       <span className="outbox-title" title={headTip}>
@@ -110,7 +106,7 @@ export function OutboxFiles({
       disabled={!botId || loadedFor !== botId}
       aria-label={t("重新讀取 bot 給你的檔案")}
       title={t("重新讀取（bot 剛放進去的檔案按這裡才會出現）")}
-      onClick={refreshAll}
+      onClick={refresh}
     >
       ↻
     </button>

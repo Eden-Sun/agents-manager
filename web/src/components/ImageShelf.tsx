@@ -345,8 +345,8 @@ export function ImageShelf() {
 }
 
 function OutboxProbe({ onCount, onExpiredCount }: { onCount: (n: number) => void; onExpiredCount: (n: number) => void }) {
-  const { botId, files, loadedFor } = useOutboxFiles()
-  const expired = useOutboxExpired()
+  const { botId, files, fetchedAt, loadedFor } = useOutboxFiles()
+  const expired = useOutboxExpired({ after: fetchedAt })
   const settled = !botId || loadedFor === botId
   const expiredSettled = !botId || expired.loadedFor === botId
   useEffect(() => {
