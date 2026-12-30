@@ -228,6 +228,28 @@ func TestVoiceCallSession(t *testing.T) {
 	r.send(conn, websocket.MessageText, []byte(`{"type":"mute","on":true}`))
 	r.until(conn, func(m map[string]any, _ []byte) bool { return m["muted"] == true })
 	_ = conn.CloseNow()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := http.Get(r.srv.URL + "/api/bots/b1/voice/call/call-1")
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		var st struct {
+			Held bool `json:"held"`
+		}
+		err = json.NewDecoder(resp.Body).Decode(&st)
+		resp.Body.Close()
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		if st.Held {
+			break
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatal("the server never detached the closed connection")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	r.ended(r.open(`{"type":"resume","call_id":"other"}`), voicecall.RefuseGone)
 	conn = r.open(`{"type":"resume","call_id":"call-1"}`)
 	r.until(conn, func(m map[string]any, a []byte) bool { return isListening(m, a) && m["muted"] == true })
