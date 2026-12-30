@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { SlidesPanel } from './SlidesPanel'
 import { SlideToEnd } from '../components/SlideToEnd'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
@@ -104,6 +105,7 @@ function SpeakGateButton({
     </button>
   )
 }
+
 
 export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botName: string }) {
   const t = useT()
@@ -339,6 +341,8 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
             </button>
           </div>
         ) : null}
+
+        {meeting.slides && meeting.state === 'in_meeting' && meeting.ready ? <SlidesPanel meeting={meeting} /> : null}
 
         <div className="mtg-controls">
           <SlideToEnd className="vc-ctrl-btn hangup mtg-leave-btn" meeting data-k="meeting-leave" disabled={leaveDisabled} onConfirm={leaveMeetingAction} icon={LEAVE_ICON} />

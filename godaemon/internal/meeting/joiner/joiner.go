@@ -2,6 +2,8 @@ package joiner
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"log/slog"
 	"os"
 	"strings"
@@ -102,6 +104,7 @@ type Config struct {
 	Dir    string
 	Chrome string
 	Name   func() string
+	Slides bool
 }
 
 type timing struct {
@@ -137,6 +140,14 @@ func New(cfg Config) (*Joiner, error) {
 	p, err := loadProfile(profileJSON)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Slides {
+		token := make([]byte, 16)
+		if _, err := rand.Read(token); err != nil {
+			return nil, err
+		}
+		p.Slides = true
+		p.SlidesToken = hex.EncodeToString(token)
 	}
 	return &Joiner{cfg: cfg, profile: p, timing: defaultTiming}, nil
 }

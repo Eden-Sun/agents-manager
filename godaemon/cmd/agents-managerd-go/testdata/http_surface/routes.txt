@@ -217,6 +217,10 @@ POST /api/meeting/gates access=user child=refused group=ai-text bot=user_only
 POST /api/meeting/leave access=user child=refused group=ai-text bot=user_only
 POST /api/meeting/presentation access=user child=refused group=ai-text bot=user_only
 POST /api/meeting/repeat access=user child=refused group=ai-text bot=user_only
+POST /api/meeting/slides access=user child=refused group=ai-text bot=user_only
+POST /api/meeting/slides/pages/begin access=user child=refused group=ai-text bot=user_only
+POST /api/meeting/slides/pages/finish access=user child=refused group=ai-text bot=user_only
+POST /api/meeting/slides/pages/{n} access=user child=refused group=ai-text bot=user_only
 POST /api/mem/processes/kill access=user+bot child=refused group=misc-writes bot=user_or_agm
 POST /api/messages/{id}/translate access=user+bot child=refused group=ai-text bot=user_only
 POST /api/messages/{id}/translate-report access=user+bot child=refused group=ai-text bot=user_only

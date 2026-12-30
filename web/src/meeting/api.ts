@@ -1,6 +1,7 @@
-import { MOCK_MODE, rawTransport } from '../api'
+import { fetchOutbox, MOCK_MODE, outboxFileUrl, rawTransport } from '../api'
 import { mockMeetingClient } from './mock'
 import { normalizeCaption, normalizeMeeting, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
+import type { SlidesCancel, SlidesProgress } from './slides'
 
 export type MeetingPresentationAction = 'start' | 'qa' | 'end'
 
@@ -11,6 +12,13 @@ export interface MeetingApiClient {
   leave: () => Promise<Meeting | null>
   setPresentation: (action: MeetingPresentationAction, qaSeconds?: number) => Promise<Meeting | null>
   captions: (after: number) => Promise<MeetingCaption[]>
+  slides: (command: string, label?: string) => Promise<unknown>
+  slidesPagesBegin: () => Promise<unknown>
+  slidesPagesPut: (n: number, jpeg: Blob) => Promise<unknown>
+  slidesPagesFinish: () => Promise<number>
+  convertSlides: (files: File[], onProgress: SlidesProgress, cancel: SlidesCancel) => Promise<Blob[]>
+  outboxFiles: (botId: string) => Promise<{ name: string; size: number }[]>
+  outboxFileBlob: (botId: string, name: string) => Promise<Blob>
   repeat: (seen: Pick<Meeting, 'id'>, seq: number) => Promise<Meeting | null>
 }
 
@@ -57,6 +65,37 @@ const httpMeetingClient: MeetingApiClient = {
   async captions(after) {
     const res = await rawTransport.request('GET', `/meeting/captions?after=${Math.max(0, Math.floor(after))}`)
     return extractCaptions(res)
+  },
+  async slides(command, label) {
+    const res = await rawTransport.request('POST', '/meeting/slides', { command, label: label ?? '' })
+    return res && typeof res === 'object' && 'result' in res ? (res as { result: unknown }).result : null
+  },
+  async slidesPagesBegin() {
+    return rawTransport.request('POST', '/meeting/slides/pages/begin', {})
+  },
+  async slidesPagesPut(n, jpeg) {
+    await rawTransport.upload(`/meeting/slides/pages/${n}`, jpeg)
+  },
+  async slidesPagesFinish() {
+    const res = await rawTransport.request('POST', '/meeting/slides/pages/finish', {})
+    const pages = res && typeof res === 'object' ? (res as { pages?: unknown }).pages : null
+    return typeof pages === 'number' ? pages : 0
+  },
+  async convertSlides(files, onProgress, cancel) {
+    const { convertFilesToSlides } = await import('./slides')
+    return convertFilesToSlides(files, onProgress, cancel)
+  },
+  async outboxFiles(botId) {
+    const { files } = await fetchOutbox(botId)
+    return files
+      .filter((f) => /\.(pdf|png|jpe?g|webp)$/i.test(f.name))
+      .map((f) => ({ name: f.name, size: f.size }))
+  },
+  async outboxFileBlob(botId, name) {
+    const url = await outboxFileUrl(botId, name)
+    const res = await fetch(url)
+    if (!res.ok) throw Object.assign(new Error('outbox file'), { status: res.status })
+    return res.blob()
   },
 }
 

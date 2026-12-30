@@ -156,3 +156,13 @@ func TestOnlyFilesInTheEmbeddedTreeAreServed(t *testing.T) {
 		}
 	}
 }
+
+func TestThePDFWorkerIsServedAsAScript(t *testing.T) {
+	files := fstest.MapFS{"assets/w.mjs": {Data: []byte("x")}, "pdfjs/wasm/w.wasm": {Data: []byte("x")}}
+	for name, want := range map[string]string{"assets/w.mjs": "text/javascript", "pdfjs/wasm/w.wasm": "application/wasm"} {
+		rec, _ := serveOne(t, files, name, nil)
+		if got := rec.Header().Get("Content-Type"); got != want {
+			t.Errorf("%s served as %q, want %q: browsers refuse a module worker of another type", name, got, want)
+		}
+	}
+}
