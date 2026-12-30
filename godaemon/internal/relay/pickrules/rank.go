@@ -84,6 +84,10 @@ func PoolFor(kind, model string) string {
 	return config.PoolMain
 }
 
+func weeklyAtZero(w *qm.Window, now time.Time) bool {
+	return w != nil && !w.ResetPassed(now) && !math.IsNaN(w.UsedPct) && w.UsedPct >= 100
+}
+
 func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now time.Time) Reading {
 	if q == nil {
 		return Reading{}
@@ -93,27 +97,28 @@ func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now tim
 		m = &model
 	}
 	view := qm.PoolView(kind, m, q)
+	lower := strings.ToLower(model)
+	weekly := []*qm.Window{view.SevenDay}
+	if kind == "claude" && strings.Contains(lower, "fable") {
+		weekly = append(weekly, view.Fable)
+	}
+	if strings.Contains(lower, "argon") {
+		weekly = append(weekly, view.ArgonWeekly)
+	}
 	var blocked string
 	switch {
 	case q.LimitHit != nil && !qm.LimitHitExpired(q.LimitHit, now) && qm.LimitHitBlocksModel(q.LimitHit, m):
 		blocked = DropLimitHit
 	case !noFiveHour && view.Exhausted(qm.FiveHour, now):
 		blocked = DropFiveHour
-	case view.Exhausted(qm.SevenDay, now):
+	case slices.ContainsFunc(weekly, func(w *qm.Window) bool { return weeklyAtZero(w, now) }):
 		blocked = DropSevenDay
 	}
 	out := Reading{Blocked: blocked}
 	if qm.ReadingIsStale(q, stale, now) {
 		return out
 	}
-	windows := []*qm.Window{view.SevenDay}
-	lower := strings.ToLower(model)
-	if kind == "claude" && strings.Contains(lower, "fable") {
-		windows = append(windows, view.Fable)
-	}
-	if strings.Contains(lower, "argon") {
-		windows = append(windows, view.ArgonWeekly)
-	}
+	windows := slices.Clone(weekly)
 	if view.SevenDay == nil && !noFiveHour {
 		windows = append(windows, view.FiveHour)
 	}
@@ -225,12 +230,13 @@ func Rank(inputs []Input, rules []config.ExecutorRuleCfg, size string, saved []s
 	}
 	for i := range out {
 		n, r := fields[i].NearReset, inputs[i].Reading
-		if n == nil || out[i].Drop != "" || !r.Known || r.HoursToReset == nil ||
+		if n == nil || out[i].Drop != "" || !r.Known || r.LeftPct <= 0 || r.HoursToReset == nil ||
 			*r.HoursToReset > float64(n.Hours) || r.LeftPct < float64(n.MinLeftPct) {
 			continue
 		}
 		sibling := slices.ContainsFunc(out, func(o Eval) bool {
-			return o.Drop == "" && o.Key == out[i].Key && o.Pool == out[i].Pool && sameModel(o.Model, n.Model)
+			return o.Drop == "" && o.Key == out[i].Key && o.Pool == out[i].Pool && sameModel(o.Model, n.Model) &&
+				(out[i].State == StateBusy || o.State != StateBusy)
 		})
 		if !sibling || sameModel(out[i].Model, n.Model) {
 			if lift {

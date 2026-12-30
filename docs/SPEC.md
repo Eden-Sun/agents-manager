@@ -3352,8 +3352,8 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 轉換（`[claude_api]` 用途 `executor_rules`，§4.3d，預設關，每小時 20 次，預設 `claude-sonnet-5-6`／`low`）：只在原文改變時呼叫一次，原文只進這次呼叫，不進任何 bot 的 prompt。回覆必須是固定欄位的 JSON；模型名稱要出現在該主機、CLI、身份的模型清單（完整 id 或名稱片段如 `opus`、`luna`），不在清單的拿掉並列進 `not_understood`（`near_reset.model` 不認得時整個 `near_reset` 拿掉）。失敗、超過上限或回覆不合法時保留舊欄位、標「未轉換」；派工不等 API。手動改過的欄位重新轉換不覆蓋。
 
 排序（`internal/relay/pickrules`，純函式）。欄位只能刪掉或重排今天就可派的候選，不能新增：
-1. 剔除今天就不可派的（停用、額度封鎖、relay policy 拒絕），再剔除 `never`、被拒模型、剩餘百分比小於等於 `reserve_pct` 的；5 小時視窗用完（`five_hour_exhausted`）、7 天視窗用完（`seven_day_exhausted`，重置時刻未到才算；影子規則同樣剔除）或撞到上限且未到期（`limit_hit`）的也剔除，讀數過期照樣適用。
-2. 類別：`first`（或 `near_reset` 生效）→ `normal` → `sparing`。`near_reset` 在距重置不超過 `hours` 且剩餘不少於 `min_left_pct` 時生效；指定 `model` 且同帳號同池有該模型的候選時，只提升那些成員，否則提升整個帳號。
+1. 剔除今天就不可派的（停用、額度封鎖、relay policy 拒絕），再剔除 `never`、被拒模型、剩餘百分比小於等於 `reserve_pct` 的；5 小時視窗用完（`five_hour_exhausted`）、7 天週窗（含 Fable、Argon 週窗，依模型套用）剩餘 0%（已用 100%、重置時刻未到）才剔除（`seven_day_exhausted`；5% 的餘量留給 `reserve_pct`，不在這裡剔除），影子規則同樣剔除或撞到上限且未到期（`limit_hit`）的也剔除，讀數過期照樣適用。
+2. 類別：`first`（或 `near_reset` 生效）→ `normal` → `sparing`。`near_reset` 在距重置不超過 `hours` 且剩餘不少於 `min_left_pct` 時生效（剩餘必須大於 0，`min_left_pct = 0` 也不提升剩餘 0% 的候選）；指定 `model` 且同帳號同池有該模型的候選時，只提升那些成員，否則提升整個帳號。忙碌中的該模型候選不擋住閒置或停止的同帳號候選。
 3. 同類別先閒置、再未啟動、最後忙碌（派給忙碌的只會排隊，分數再高也不越過同類別的閒置者；類別仍優先於閒置）；狀態相同再依「剩餘百分比 ÷ 距重置小時（下限 0.5）」由大到小；算不出的排在後面。
 4. 同分時 `prefer_model` 優先，再依今天的順序（同 `pickBestCmp`）。
 

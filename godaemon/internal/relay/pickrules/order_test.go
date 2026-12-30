@@ -2,6 +2,7 @@ package pickrules
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -90,6 +91,55 @@ func TestAnExhaustedSevenDayWindowDropsTheCandidateEvenWhenFirst(t *testing.T) {
 	q = quota(past)
 	if r := ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now); r.Blocked == DropSevenDay {
 		t.Fatalf("reset passed: %+v", r)
+	}
+}
+
+func TestAWeeklyWindowDropsOnlyAtZeroRemaining(t *testing.T) {
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	later := now.Add(time.Hour).Format(time.RFC3339)
+	quota := func(weekly float64) qm.Quota {
+		return qm.Quota{UpdatedAt: now.Format(time.RFC3339), FiveHour: &qm.Window{UsedPct: 10, ResetsAt: &later}, SevenDay: &qm.Window{UsedPct: weekly, ResetsAt: &later}}
+	}
+	q := quota(96)
+	if r := ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now); r.Blocked != "" || !r.Known || r.LeftPct != 4 {
+		t.Fatalf("96%% used must stay pickable with 4%% left: %+v", r)
+	}
+	q = quota(100)
+	if r := ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now); r.Blocked != DropSevenDay || r.LeftPct != 0 {
+		t.Fatalf("100%% used must drop: %+v", r)
+	}
+	q = quota(100)
+	if r := ReadingFor("claude", "claude-sonnet-5-6", &q, true, false, now); r.Blocked != DropSevenDay {
+		t.Fatalf("stale 100%% must still drop: %+v", r)
+	}
+	q = quota(100)
+	q.SevenDay.UsedPct = math.NaN()
+	if r := ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now); r.Blocked != "" {
+		t.Fatalf("NaN must not drop: %+v", r)
+	}
+}
+
+func TestAFableOrArgonWeeklyWindowDropsOnlyItsOwnModel(t *testing.T) {
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	later := now.Add(time.Hour).Format(time.RFC3339)
+	q := qm.Quota{
+		UpdatedAt:   now.Format(time.RFC3339),
+		FiveHour:    &qm.Window{UsedPct: 10, ResetsAt: &later},
+		SevenDay:    &qm.Window{UsedPct: 10, ResetsAt: &later},
+		Fable:       &qm.Window{UsedPct: 100, ResetsAt: &later},
+		ArgonWeekly: &qm.Window{UsedPct: 100, ResetsAt: &later},
+	}
+	if r := ReadingFor("claude", "claude-fable-5-2", &q, false, false, now); r.Blocked != DropSevenDay {
+		t.Fatalf("fable at 100%% must drop the fable model: %+v", r)
+	}
+	if r := ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now); r.Blocked != "" {
+		t.Fatalf("fable window must not touch sonnet: %+v", r)
+	}
+	if r := ReadingFor("agy", "argon-3", &q, false, false, now); r.Blocked != DropSevenDay {
+		t.Fatalf("argon at 100%% must drop the argon model: %+v", r)
+	}
+	if r := ReadingFor("agy", "gemini-3.8-flash", &q, false, false, now); r.Blocked != "" {
+		t.Fatalf("argon window must not touch gemini: %+v", r)
 	}
 }
 
