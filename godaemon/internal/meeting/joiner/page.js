@@ -264,7 +264,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const pumpBusy = new N.WeakSet();
       let grantedAt = 0, endedSinceGrant = false, lastEnd = null, wasAttached = false, seenAttached = false;
       let lastSentFrames = 0, lastSendAt = 0, lastSentBytes = 0;
-      let lastPressAt = 0, lastPressLabel = '', grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
+      let lastPressAt = 0, grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
       let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
       let pendingEnd = null, pendingStopByPage = false, pendingStopAt = 0;
       const slideEvent = (code, extra) => { try { send('slides:' + JSON.stringify(Object.assign({ code }, extra || {}))) } catch {} };
@@ -504,60 +504,55 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         }
         return slideStream;
       };
-      const shareRe = /share|screen|present|slides?|簡報|分享|螢幕|畫面/i;
-      const badRe = /全螢幕|full\s*screen|fullscreen|連結|link|copy|複製|停止|stop/i;
-      const labelOf = e => norm(e.getAttribute('aria-label') || e.textContent || e.title || '');
       const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
-      const shareCandidates = () => buttons().filter(e => !isRec(e) && !badRe.test(labelOf(e)) && shareRe.test(labelOf(e)));
-      const menuGuard = e => !!(lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000 && labelOf(e) === lastPressLabel);
-      const menuButtons = list => list.filter(e => labelOf(e) !== lastPressLabel);
+      let pinnedControl = null;
+      const toolbarEl = () => [...document.querySelectorAll('[role="group"]')].find(g => g.getAttribute('aria-label') === p.controls) || null;
+      const shareControls = () => {
+        if (pinnedControl && pinnedControl.isConnected) return [pinnedControl];
+        const group = toolbarEl();
+        if (!group) return [];
+        return [...group.querySelectorAll('button')].filter(e => shown(e) && e.getAttribute('aria-label') === p.share && !isRec(e));
+      };
       const termExtra = () => {
-        const c = shareCandidates();
+        const c = shareControls();
         if (!c.length) return { connections: connCount(), controlExists: false, controlDisabled: false, controlPressed: false };
         const e = c[0];
         return { connections: connCount(), controlExists: true, controlDisabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true', controlPressed: e.getAttribute('aria-pressed') === 'true' };
       };
-      const pressEl = e => {
+      const sharePress = () => {
+        if (runningShare()) return { ok: true, already: true, candidates: 0 };
+        const controls = shareControls();
+        if (!controls.length) return { ok: false, reason: 'not_found', buttons: [], candidates: 0 };
+        if (controls.length > 1) return { ok: false, reason: 'not_unique', buttons: [], candidates: controls.length };
+        const e = controls[0];
+        if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: [], candidates: 1 };
         const nowMs = N.now();
-        if (runningShare()) return { ok: true, already: true, candidates: shareCandidates().length };
+        if (lastPressAt && !grantedSincePress && nowMs - lastPressAt < 5000) return { ok: false, reason: 'wait', buttons: [], candidates: 1 };
+        const pressedBefore = e.getAttribute('aria-pressed') === 'true';
+        pinnedControl = e;
         armedUntil = nowMs + 30000;
         lastPressAt = nowMs;
-        lastPressLabel = labelOf(e);
         grantedSincePress = false;
         e.click();
-        return { ok: true, candidates: shareCandidates().length };
-      };
-      const sharePress = label => {
-        if (runningShare()) return { ok: true, already: true, candidates: 0 };
-        const want = norm(label || '');
-        const all = shareCandidates();
-        if (!want) {
-          if (!all.length) return { ok: false, reason: 'not_found', buttons: [], candidates: 0 };
-          if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
-          if (all.length > 1) return { ok: false, reason: 'multiple', buttons: all.map(labelOf), candidates: all.length };
-          const e = all[0];
-          if (!/share|present|分享|簡報/i.test(labelOf(e))) return { ok: false, reason: 'multiple', buttons: all.map(labelOf), candidates: 1 };
-          if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
-          if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
-          return pressEl(e);
-        }
-        const found = all.filter(e => labelOf(e) === want);
-        if (!found.length) return { ok: false, reason: 'not_found', buttons: all.map(labelOf), candidates: all.length };
-        if (found.length > 1) return { ok: false, reason: 'not_unique', buttons: all.map(labelOf), candidates: all.length };
-        const e = found[0];
-        if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
-        if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
-        return pressEl(e);
+        setTimeout(() => {
+          if (expired) return;
+          const c = shareControls()[0];
+          slideEvent('after_press', {
+            asked: grantedSincePress,
+            controlExists: !!c,
+            pressed: c ? c.getAttribute('aria-pressed') === 'true' : false,
+            pressed_before: pressedBefore,
+            toolbar_exists: !!toolbarEl(),
+          });
+        }, 1000);
+        if (pressedBefore) return { ok: false, reason: 'page_reset', buttons: [], candidates: 1 };
+        return { ok: true, candidates: 1 };
       };
       return (cmd, token, label) => {
         if (token !== p.slidesToken || expired) return false;
         if (cmd === 'stop') { armedUntil = 0; stopCause = 'user'; slideEvent('stopped_by_user', termExtra()); markEnded('stopped_by_user'); stopSlides(); stopCause = ''; return true }
         if (cmd === 'share') return sharePress(label);
-        if (cmd === 'buttons') {
-          if (runningShare()) return [];
-          if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 3000) return [];
-          return shareCandidates().filter(e => !(lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000 && labelOf(e) === lastPressLabel)).map(labelOf);
-        }
+        if (cmd === 'buttons') return [];
         if (cmd === 'page') {
           let parsed = null;
           try { parsed = N.ParseJSON(label || ''); } catch { return false }

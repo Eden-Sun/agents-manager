@@ -340,7 +340,7 @@ func slideShareResult(out any, err error) (string, int, bool) {
 		return "ok", candidates, already
 	}
 	switch reason, _ := m["reason"].(string); reason {
-	case "not_found", "not_unique", "disabled", "multiple", "load_failed", "menu_open":
+	case "not_found", "not_unique", "disabled", "wait", "page_reset", "load_failed":
 		return reason, candidates, already
 	}
 	return "other", candidates, already
@@ -352,7 +352,7 @@ func slideLogLine(id, action, result string, page, pages, attempt int, candidate
 		attrs = append(attrs, "candidates", *candidates)
 	}
 	if action == "share" {
-		attrs = append(attrs, "already", already, "label_code", slideLabelCode(label), "label_len", utf8.RuneCountInString(label))
+		attrs = append(attrs, "already", already)
 	}
 	attrs = append(attrs, extra...)
 	slog.Info("meeting: slides", attrs...)
@@ -640,7 +640,7 @@ var slideEventCodes = map[string]bool{
 	"asked": true, "attached": true, "detached": true, "replaced": true,
 	"stopped_by_page": true, "stopped_by_user": true, "ended_other": true,
 	"muted": true, "unmuted": true, "constraints_failed": true,
-	"page_error": true, "sending": true, "conn": true, "clone_stopped": true, "lost": true, "reattached": true,
+	"page_error": true, "sending": true, "conn": true, "clone_stopped": true, "lost": true, "reattached": true, "after_press": true,
 }
 
 var slideRateLimitedCodes = map[string]bool{
@@ -673,6 +673,10 @@ type slideEventPayload struct {
 	Visible         *bool  `json:"visible"`
 	State           string `json:"state"`
 	Reason          string `json:"reason"`
+	Asked           *bool  `json:"asked"`
+	Pressed         *bool  `json:"pressed"`
+	PressedBefore   *bool  `json:"pressed_before"`
+	ToolbarExists   *bool  `json:"toolbar_exists"`
 }
 
 type slideControl struct {
@@ -824,6 +828,8 @@ func (s *Service) handleSlidesEvent(r *session, payload string) {
 		attrs = append(attrs, "state", connState, "connections", conns)
 	case "attached":
 		attrs = append(attrs, "connections", conns)
+	case "after_press":
+		attrs = append(attrs, "asked", slideBool(ev.Asked), "control_exists", slideBool(ev.ControlExists), "pressed", slideBool(ev.Pressed), "pressed_before", slideBool(ev.PressedBefore), "toolbar_exists", slideBool(ev.ToolbarExists))
 	}
 	slog.Info("meeting: slides", attrs...)
 
