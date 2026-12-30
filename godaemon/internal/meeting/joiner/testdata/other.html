@@ -56,6 +56,12 @@ window.__sampleRow = y => {
   return row;
 };
 window.__frames = () => window.__video ? window.__video.getVideoPlaybackQuality().totalVideoFrames : 0;
+window.__framesDecoded = async () => {
+  let n = 0;
+  const st = await pc.getStats();
+  st.forEach(r => { if (r.type === 'inbound-rtp' && r.kind === 'video') n += r.framesDecoded || 0 });
+  return n;
+};
 window.__trackInfo = () => (window.__vtracks || []).map(t => ({ kind: t.kind, label: t.label, readyState: t.readyState, muted: t.muted, contentHint: t.contentHint, settings: t.getSettings() }));
 const tone = f => { osc.frequency.value = f || 440; gain.gain.value = f ? 0.5 : 0; return true };
 const level = (f, ms) => {

@@ -16,6 +16,7 @@ const dict: Dict = {
   '共 {m} 頁': '{m} pages',
   '處理中 {done}/{total}': 'Processing {done}/{total}',
   '會議沒有開始分享': 'The meeting did not start sharing',
+  '會議頁面停止了分享': 'The meeting page stopped sharing',
   '畫面更新失敗，仍顯示上一頁': 'Could not update the slide; the previous page stays',
   '請先選擇簡報檔案': 'Choose slides first',
   '畫面有多個分享按鈕，請點一個': 'Several share buttons are on screen. Tap one.',

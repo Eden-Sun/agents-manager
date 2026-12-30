@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -284,8 +285,19 @@ func TestSlidesAudioAskAndDoubleCall(t *testing.T) {
 	if err := s.eval("__tryShareAudio()", &res); err != nil || res != "ok:1:0" {
 		t.Fatalf("asking for audio must still yield no audio track: %q %v", res, err)
 	}
+	out := slideShare(t, s, "分享選單")
+	m, _ := out.(map[string]any)
+	if m["already"] != true {
+		t.Fatalf("second press while granted-not-ended must return already: %v", out)
+	}
+	if err := s.eval("__tryShare()", &res); err != nil || res != "err:NotAllowedError" {
+		t.Fatalf("already must not arm a screen request: %q %v", res, err)
+	}
+	if stopped := slideCmd(t, s, "stop"); stopped != true {
+		t.Fatalf("stop cmd: %v", stopped)
+	}
 	if ok, reason := shareResult(t, slideShare(t, s, "分享選單")); !ok {
-		t.Fatalf("second menu press must succeed: reason=%q", reason)
+		t.Fatalf("press after stop must succeed: reason=%q", reason)
 	}
 	if err := s.eval("Promise.allSettled([navigator.mediaDevices.getDisplayMedia({ video: true }), navigator.mediaDevices.getDisplayMedia({ video: true })]).then(rs => rs.map(r => r.status + ':' + (r.status === 'fulfilled' ? r.value.getVideoTracks().length + '/' + r.value.getAudioTracks().length : r.reason.name)).join(' '))", &res); err != nil {
 		t.Fatal(err)
@@ -363,6 +375,11 @@ func TestSlidesFreshPcReconnect(t *testing.T) {
 	if err := s.eval("__freshPc()", &fresh); err != nil || !fresh {
 		t.Fatalf("fresh pc: %v %v", fresh, err)
 	}
+	var ignored any
+	if err := s.eval("__shareTrack.stop(); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, "loss confirmed", func() bool { return slideEnded(t, s) == "stopped_by_page" })
 	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
 		t.Fatalf("share on fresh pc: %q", reason)
 	}
@@ -584,4 +601,547 @@ func TestSlidesExcludedCandidatesNeverPress(t *testing.T) {
 	if err := s.eval("__tryShare()", &res); err != nil || res != "err:NotAllowedError" {
 		t.Fatalf("excluded presses must not arm sharing: %q %v", res, err)
 	}
+}
+
+func slideEnded(t *testing.T, s *session) string {
+	t.Helper()
+	out := slideCmd(t, s, "state")
+	m, _ := out.(map[string]any)
+	ended, _ := m["ended"].(string)
+	return ended
+}
+
+func awaitSharing(t *testing.T, s *session, want bool) {
+	t.Helper()
+	waitFor(t, 15*time.Second, "sharing state", func() bool {
+		sharing, _ := slideState(t, s)
+		return sharing == want
+	})
+}
+
+func shareBlue(t *testing.T, s *session) {
+	t.Helper()
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
+		t.Fatalf("share: reason=%q", reason)
+	}
+	awaitSharing(t, s, true)
+}
+
+func TestSlidesCloneKeepsSharing(t *testing.T) {
+	_, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	var cloned bool
+	if err := s.eval("__shareClone()", &cloned); err != nil || !cloned {
+		t.Fatalf("clone replace: %v %v", cloned, err)
+	}
+	awaitSharing(t, s, true)
+	var cloneState string
+	if err := s.eval("__cloneTrack.readyState", &cloneState); err != nil || cloneState != "live" {
+		t.Fatalf("clone must be live: %q %v", cloneState, err)
+	}
+	out := slideCmd(t, s, "stop")
+	if out != true {
+		t.Fatalf("stop cmd: %v", out)
+	}
+	waitFor(t, 10*time.Second, "clone stopped by stop cmd", func() bool {
+		var st string
+		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st == "ended"
+	})
+	awaitSharing(t, s, false)
+}
+
+func TestSlidesCloneOnlyStopEndsFrames(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	var cloned bool
+	if err := s.eval("__shareClone()", &cloned); err != nil || !cloned {
+		t.Fatalf("clone replace: %v %v", cloned, err)
+	}
+	awaitSharing(t, s, true)
+	out := slideCmd(t, s, "stop")
+	if out != true {
+		t.Fatalf("stop cmd: %v", out)
+	}
+	waitFor(t, 10*time.Second, "clone ended", func() bool {
+		var st string
+		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st == "ended"
+	})
+	before := framesDecoded(t, r)
+	time.Sleep(1500 * time.Millisecond)
+	after := framesDecoded(t, r)
+	if after-before > 15 {
+		t.Fatalf("frames must stop after stop ends the clone: before=%d after=%d", before, after)
+	}
+}
+
+func TestSlidesPageStopEndsAndReshare(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+	showSlide(t, s, 2, slideJPEG(t, slideOrange))
+	waitFor(t, 20*time.Second, "orange page 2 visible", func() bool { return near(sampleAt(t, r, 20, 20), 180, 83, 9) })
+	var ignored any
+	if err := s.eval("__remoteStop(); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, "page stop ends sharing", func() bool {
+		sharing, _ := slideState(t, s)
+		return !sharing && slideEnded(t, s) == "stopped_by_page"
+	})
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
+		t.Fatalf("reshare after page stop: reason=%q", reason)
+	}
+	awaitSharing(t, s, true)
+	if _, slide := slideState(t, s); slide != 2 {
+		t.Fatalf("re-share after page-caused loss must stay on page 2, got %v", slide)
+	}
+	waitFor(t, 20*time.Second, "orange after reshare", func() bool { return near(sampleAt(t, r, 20, 20), 180, 83, 9) })
+}
+
+func TestSlidesToggleSecondPressKeepsShare(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; document.getElementById('sharetoggle').hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	errs := make(chan error, 5)
+	for range 5 {
+		go func() {
+			_, err := s.Slides(context.Background(), "share", "")
+			errs <- err
+		}()
+	}
+	for range 5 {
+		if err := <-errs; err != nil {
+			t.Fatalf("parallel share: %v", err)
+		}
+	}
+	out := slideShare(t, s, "分享開關")
+	m, _ := out.(map[string]any)
+	if m["already"] != true {
+		t.Fatalf("late label press while live must return already: %v", out)
+	}
+	var clicks int
+	if err := s.eval("window.__clicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 1 {
+		t.Fatalf("toggle page must be clicked exactly once, got %d", clicks)
+	}
+	awaitSharing(t, s, true)
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+	var trackState string
+	if err := s.eval("__shareTrack.readyState", &trackState); err != nil || trackState != "live" {
+		t.Fatalf("track must stay live after repeated presses: %q %v", trackState, err)
+	}
+}
+
+func TestSlidesReplaceEndsSharing(t *testing.T) {
+	_, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	time.Sleep(700 * time.Millisecond)
+	var replaced bool
+	if err := s.eval("__shareReplaceOther()", &replaced); err != nil || !replaced {
+		t.Fatalf("replace track: %v %v", replaced, err)
+	}
+	waitFor(t, 15*time.Second, "replaced ends sharing", func() bool {
+		sharing, _ := slideState(t, s)
+		return !sharing && slideEnded(t, s) == "replaced"
+	})
+}
+
+func framesDecoded(t *testing.T, r *room) int {
+	t.Helper()
+	var n int
+	if err := r.other.eval("__framesDecoded()", &n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestSlidesPresentationKeepsFrames(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+	before := framesDecoded(t, r)
+	for range 3 {
+		var ignored any
+		if err := s.eval("window.__pres = !window.__pres", &ignored); err != nil {
+			t.Fatal(err)
+		}
+		slideCmd(t, s, "state")
+		time.Sleep(1200 * time.Millisecond)
+	}
+	after := framesDecoded(t, r)
+	if after <= before {
+		t.Fatalf("frames must keep rising while presentation flags toggle: before=%d after=%d", before, after)
+	}
+	if sharing, _ := slideState(t, s); !sharing {
+		t.Fatal("share must survive presentation toggling")
+	}
+}
+
+func TestSlidesStillPageLong(t *testing.T) {
+	if os.Getenv("AGM_MEETING_MEASURE") != "slides-long" {
+		t.Skip("set AGM_MEETING_MEASURE=slides-long to run the 10-minute still-page measurement")
+	}
+	r, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+	prev := framesDecoded(t, r)
+	first := prev
+	t.Logf("still-page minute 0 framesDecoded=%d", prev)
+	for minute := 1; minute <= 10; minute++ {
+		time.Sleep(time.Minute)
+		cur := framesDecoded(t, r)
+		t.Logf("still-page minute %d framesDecoded=%d delta=%d", minute, cur, cur-prev)
+		if cur < prev {
+			t.Fatalf("framesDecoded went backwards at minute %d: %d -> %d", minute, prev, cur)
+		}
+		prev = cur
+	}
+	if prev <= first {
+		t.Fatalf("still page must keep sending frames for 10 minutes: first=%d last=%d", first, prev)
+	}
+	if sharing, _ := slideState(t, s); !sharing {
+		t.Fatal("still page share must still be live after 10 minutes")
+	}
+}
+
+func joinedSlidesCapture(t *testing.T) (*room, *session, chan string) {
+	t.Helper()
+	r := newRoom(t)
+	events := make(chan string, 512)
+	j, err := New(Config{Dir: filepath.Join(t.TempDir(), "meeting"), Slides: true, SlidesEvent: func(p string) {
+		select {
+		case events <- p:
+		default:
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loopback(j)
+	r.join2(t)
+	s, err := j.open(context.Background(), r.link("slides"), testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Leave)
+	waitFor(t, 10*time.Second, "open gates", func() bool {
+		return s.SetGates(context.Background(), true, true, s.State().Closings) == nil
+	})
+	profile, _ := record(t, j.cfg.Dir)
+	profiles.Store(s, profile)
+	return r, s, events
+}
+
+func drainSlideEvents(events chan string, wait time.Duration) []string {
+	time.Sleep(wait)
+	var out []string
+	for {
+		select {
+		case e := <-events:
+			out = append(out, e)
+		default:
+			return out
+		}
+	}
+}
+
+func hasSlideEvent(list []string, code string) bool {
+	for _, e := range list {
+		if strings.Contains(e, `"code":"`+code+`"`) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSlidesLeaveNeverLogsStoppedByPage(t *testing.T) {
+	_, s, events := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	s.Leave()
+	got := drainSlideEvents(events, 2*time.Second)
+	if hasSlideEvent(got, "stopped_by_page") {
+		t.Fatalf("leave while sharing must never log stopped_by_page: %v", got)
+	}
+}
+
+func TestSlidesRemoteStopNotEndedOther(t *testing.T) {
+	_, s, events := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	var ignored any
+	if err := s.eval("__remoteStop(); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, "stopped_by_page", func() bool { return slideEnded(t, s) == "stopped_by_page" })
+	got := drainSlideEvents(events, 1*time.Second)
+	if !hasSlideEvent(got, "stopped_by_page") {
+		t.Fatalf("page stop must log stopped_by_page: %v", got)
+	}
+	if hasSlideEvent(got, "ended_other") {
+		t.Fatalf("stopped_by_page must not be followed by ended_other: %v", got)
+	}
+}
+
+func TestSlidesCloneStoppedWhileMainLive(t *testing.T) {
+	_, s, events := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	var made bool
+	if err := s.eval("__makeClone()", &made); err != nil || !made {
+		t.Fatalf("make clone: %v %v", made, err)
+	}
+	var ignored any
+	if err := s.eval("__cloneTrack.stop(); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	got := drainSlideEvents(events, 1*time.Second)
+	if !hasSlideEvent(got, "clone_stopped") {
+		t.Fatalf("stopping one clone while the main track is sent must log clone_stopped: %v", got)
+	}
+	if hasSlideEvent(got, "stopped_by_page") {
+		t.Fatalf("clone stop must not log stopped_by_page: %v", got)
+	}
+	if sharing, _ := slideState(t, s); !sharing {
+		t.Fatal("share must continue after a clone stops")
+	}
+	if ended := slideEnded(t, s); ended != "" {
+		t.Fatalf("clone stop must not mark the share ended, got %q", ended)
+	}
+}
+
+func TestSlidesDetachReattachClearsEnded(t *testing.T) {
+	_, s, _ := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	time.Sleep(700 * time.Millisecond)
+	var ignored any
+	if err := s.eval("__shareSender.replaceTrack(null); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, "detached", func() bool { return slideEnded(t, s) == "detached" })
+	var reshared bool
+	if err := s.eval("__reshare()", &reshared); err != nil || !reshared {
+		t.Fatalf("reshare: %v %v", reshared, err)
+	}
+	waitFor(t, 15*time.Second, "sharing again with ended cleared", func() bool {
+		sharing, _ := slideState(t, s)
+		return sharing && slideEnded(t, s) == ""
+	})
+	if err := s.eval("__shareSender.replaceTrack(null); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, "detached again", func() bool { return slideEnded(t, s) == "detached" })
+}
+
+func TestSlidesClosedProbeThenQuickSecondShare(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("const p = new RTCPeerConnection(); p.close(); document.getElementById('share').hidden = true; document.getElementById('sharetoggle').hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "")); !ok {
+		t.Fatalf("first toggle share: reason=%q", reason)
+	}
+	slideShare(t, s, "")
+	var clicks int
+	if err := s.eval("window.__clicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 1 {
+		t.Fatalf("a closed probe connection must not re-arm the toggle guard: clicks=%d", clicks)
+	}
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+}
+
+func TestSlidesDetachReattachWithinGraceSameShare(t *testing.T) {
+	r, s, events := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+	var ignored any
+	if err := s.eval("__shareSender.replaceTrack(null); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(3 * time.Second)
+	var reshared bool
+	if err := s.eval("__reshare()", &reshared); err != nil || !reshared {
+		t.Fatalf("re-add track: %v %v", reshared, err)
+	}
+	awaitSharing(t, s, true)
+	got := drainSlideEvents(events, 500*time.Millisecond)
+	if hasSlideEvent(got, "lost") {
+		t.Fatalf("re-attach within grace must not log lost: %v", got)
+	}
+	if ended := slideEnded(t, s); ended != "" {
+		t.Fatalf("ended must stay empty within grace, got %q", ended)
+	}
+	out := slideShare(t, s, "")
+	m, _ := out.(map[string]any)
+	if m["already"] != true {
+		t.Fatalf("share press after in-grace re-attach must be already: %v", out)
+	}
+	waitFor(t, 20*time.Second, "blue continues", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+}
+
+func TestSlidesLabelTurnsToStopShareAlready(t *testing.T) {
+	_, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	var ignored any
+	if err := s.eval("document.getElementById('share').textContent = '停止分享'; true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	out := slideShare(t, s, "")
+	m, _ := out.(map[string]any)
+	if m["already"] != true {
+		t.Fatalf("share while the label reads stop must answer already: %v", out)
+	}
+	if sharing, _ := slideState(t, s); !sharing {
+		t.Fatal("share must still be live")
+	}
+}
+
+func TestSlidesOldShareSenderGapKeepsGuard(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; document.getElementById('sharetoggle').hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "")); !ok {
+		t.Fatalf("toggle share: reason=%q", reason)
+	}
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+	time.Sleep(16 * time.Second)
+	var ignored any
+	if err := s.eval("__shareSender.replaceTrack(null); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	out := slideShare(t, s, "")
+	m, _ := out.(map[string]any)
+	if m["already"] != true {
+		t.Fatalf("press during a sender gap of an old share must be already: %v", out)
+	}
+	var clicks int
+	if err := s.eval("window.__clicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 1 {
+		t.Fatalf("press during sender gap must not click: clicks=%d", clicks)
+	}
+	buttons := slideCmd(t, s, "buttons")
+	if list, _ := buttons.([]any); len(list) != 0 {
+		t.Fatalf("buttons must be empty while the share runs: %v", buttons)
+	}
+	var reshared bool
+	if err := s.eval("__reshare()", &reshared); err != nil || !reshared {
+		t.Fatalf("re-add track: %v %v", reshared, err)
+	}
+	waitFor(t, 15*time.Second, "same share after re-add", func() bool {
+		sharing, _ := slideState(t, s)
+		return sharing && slideEnded(t, s) == ""
+	})
+	if err := s.eval("__shareSender.replaceTrack(null); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 25*time.Second, "lost after grace", func() bool { return slideEnded(t, s) == "detached" })
+	slideShare(t, s, "")
+	if err := s.eval("window.__clicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 2 {
+		t.Fatalf("press after confirmed loss must click exactly once more: clicks=%d", clicks)
+	}
+}
+
+func TestSlidesStreamCloneStopEndsFrames(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	var cloned bool
+	if err := s.eval("__shareStreamClone()", &cloned); err != nil || !cloned {
+		t.Fatalf("stream clone replace: %v %v", cloned, err)
+	}
+	awaitSharing(t, s, true)
+	out := slideCmd(t, s, "stop")
+	if out != true {
+		t.Fatalf("stop cmd: %v", out)
+	}
+	waitFor(t, 10*time.Second, "stream clone ended", func() bool {
+		var st string
+		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st == "ended"
+	})
+	awaitSharing(t, s, false)
+	before := framesDecoded(t, r)
+	time.Sleep(1500 * time.Millisecond)
+	after := framesDecoded(t, r)
+	if after-before > 15 {
+		t.Fatalf("frames must stop after stop ends the stream clone: before=%d after=%d", before, after)
+	}
+}
+
+func TestSlidesSameLabelTwiceBeforeGrantOneClick(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; (() => { const b = document.createElement('button'); b.type = 'button'; b.textContent = '開始分享'; b.onclick = () => { window.__clicks = (window.__clicks || 0) + 1; setTimeout(() => { window.__share().catch(() => {}) }, 5000) }; document.body.appendChild(b); return 'added' })()", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "開始分享")); !ok {
+		t.Fatalf("first press on delayed-ask control: reason=%q", reason)
+	}
+	for range 2 {
+		out := slideShare(t, s, "開始分享")
+		m, _ := out.(map[string]any)
+		if m["reason"] != "menu_open" {
+			t.Fatalf("same label before grant must answer menu_open: %v", out)
+		}
+		for _, b := range m["buttons"].([]any) {
+			if b == "開始分享" {
+				t.Fatalf("menu_open answer must leave out the label just pressed: %v", out)
+			}
+		}
+	}
+	var clicks int
+	if err := s.eval("window.__clicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 1 {
+		t.Fatalf("same control before grant must be clicked once: clicks=%d", clicks)
+	}
+	waitFor(t, 25*time.Second, "blue visible after delayed ask", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+}
+
+func TestSlidesMenuControlThenItemTwoClicks(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; document.getElementById('sharemenu').hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "選單分享")); !ok {
+		t.Fatalf("menu control press: reason=%q", reason)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, "選單裡的分享")); !ok {
+		t.Fatalf("menu item press: reason=%q", reason)
+	}
+	var clicks int
+	if err := s.eval("window.__menuClicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 2 {
+		t.Fatalf("menu control then item must click twice: clicks=%d", clicks)
+	}
+	awaitSharing(t, s, true)
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
 }

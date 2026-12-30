@@ -67,7 +67,11 @@ func (m *meetings) open(ctx context.Context) {
 	j, err := joiner.New(joiner.Config{Dir: filepath.Join(m.dir, "browser"), Name: func() string {
 		name, _ := m.name()
 		return name
-	}, Slides: m.slides()})
+	}, Slides: m.slides(), SlidesEvent: func(payload string) {
+		if m.svc != nil {
+			m.svc.SlidesEvent(payload)
+		}
+	}})
 	if err == nil {
 		m.svc, err = meeting.New(ctx, m.config(loggedJoiner{j}))
 	}

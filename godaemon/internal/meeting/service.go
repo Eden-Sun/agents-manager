@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/calltalk"
@@ -114,6 +115,8 @@ type Service struct {
 	agenda      agenda
 	cfg         Config
 	mu          sync.Mutex
+	slideMu     sync.Mutex
+	slideQueue  atomic.Pointer[slideEventQueue]
 	current     *session
 	closed      bool
 	retryDone   chan struct{}
@@ -190,6 +193,7 @@ func (s *Service) leadTime() time.Duration {
 
 func (s *Service) publish(r *session) {
 	if r.slides != nil && (r.view.State == Ended || r.view.State == Failed) {
+		s.closeSlideShare(r, "meeting_ended", 0, slideControl{}, r.view.Presentation != "", r.view.Reconnecting)
 		r.slides.clear()
 	}
 	_ = s.cfg.Emit(context.Background(), "meeting", r.view)

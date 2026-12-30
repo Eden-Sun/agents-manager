@@ -28,6 +28,7 @@
   <button type="button" id="rec2">恢復錄音</button>
   <button type="button" id="people"></button>
   <button type="button" id="share" hidden>分享畫面</button>
+  <button type="button" id="sharetoggle" hidden>分享開關</button>
   <button type="button" id="recaria" aria-label="停止錄音" hidden>分享畫面</button>
   <button type="button" id="rectitle" aria-label="分享畫面" title="停止錄音" hidden>●</button>
   <button type="button" id="sharetitle" title="分享畫面" style="width:10px;height:10px" hidden></button>
@@ -53,8 +54,8 @@ if (mode === 'slides') {
   $('rectitle').onclick = () => { window.__recPressed = 'title' };
   $('sharetitle').onclick = () => { window.__share().catch(() => {}) };
   $('sharelate').onclick = () => { setTimeout(() => { window.__share().catch(() => {}) }, 1500) };
-  $('sharemenu').onclick = () => { $('sharemenuitem').hidden = false };
-  $('sharemenuitem').onclick = () => { window.__share().catch(() => {}) };
+  $('sharemenu').onclick = () => { window.__menuClicks = (window.__menuClicks || 0) + 1; $('sharemenuitem').hidden = false };
+  $('sharemenuitem').onclick = () => { window.__menuClicks = (window.__menuClicks || 0) + 1; window.__share().catch(() => {}) };
   window.__freshPc = async () => {
     try { pc && pc.close() } catch {}
     pc = new RTCPeerConnection();
@@ -62,6 +63,8 @@ if (mode === 'slides') {
     pc.ontrack = e => { $('a').srcObject = new MediaStream([e.track]) };
     const st = await navigator.mediaDevices.getUserMedia({ audio: true });
     pc.addTrack(st.getAudioTracks()[0], st);
+    const o = await pc.createOffer(); await pc.setLocalDescription(o);
+    post('send?to=other', { offer: { type: o.type, sdp: o.sdp } });
     return true;
   };
   window.__share = async () => {
@@ -83,6 +86,33 @@ if (mode === 'slides') {
     return true;
   };
   window.__remoteStop = () => { window.__shareTrack.stop() };
+  $('sharetoggle').onclick = () => {
+    window.__clicks = (window.__clicks || 0) + 1;
+    window.__tog = !window.__tog;
+    if (window.__tog) window.__share().catch(() => {});
+    else if (window.__shareTrack) window.__shareTrack.stop();
+  };
+  window.__makeClone = () => { window.__cloneTrack = window.__shareTrack.clone(); return true };
+  window.__shareStreamClone = async () => {
+    const st2 = window.__shareStream.clone();
+    const t = st2.getVideoTracks()[0];
+    window.__cloneTrack = t;
+    await window.__shareSender.replaceTrack(t);
+    return true;
+  };
+  window.__shareClone = async () => {
+    const c = window.__shareTrack.clone();
+    window.__cloneTrack = c;
+    await window.__shareSender.replaceTrack(c);
+    return true;
+  };
+  window.__shareReplaceOther = async () => {
+    const cv = document.createElement('canvas');
+    cv.width = 64; cv.height = 64;
+    const t = cv.captureStream().getVideoTracks()[0];
+    await window.__shareSender.replaceTrack(t);
+    return true;
+  };
   window.__tryShare = async () => {
     try {
       const st = await navigator.mediaDevices.getDisplayMedia({ video: true });

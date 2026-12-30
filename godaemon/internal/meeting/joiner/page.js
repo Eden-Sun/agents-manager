@@ -133,9 +133,11 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const dropped = () => pcs.some(c => c.amUp && c.connectionState !== 'connected');
   const quit = () => { gates(0, 0); return press('leave') };
   let stopSlides = null;
-  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()); if (stopSlides) stopSlides() };
+  let stopCause = '';
+  let dropCause = 'leave';
+  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()); if (stopSlides) { stopCause = dropCause; stopSlides(); stopCause = '' } };
 
-  const goodbye = () => { quit(); expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
+  const goodbye = () => { quit(); dropCause = 'expired'; expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
   const spkOn = new Set(), spkPend = new Map(), spkAt = new Map();
   let spkSeen = false, spkNoneAt = 0, spkNoneSent = false, spkTick = 0, spkLater = 0;
   const spkDebounce = p.speakerDebounce > 0 ? p.speakerDebounce : 200;
@@ -248,14 +250,117 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         ParseJSON: JSON.parse.bind(JSON),
         Uint8ArrayFrom: Uint8Array.from.bind(Uint8Array),
         Event: window.Event,
+        Set: window.Set,
+        WeakSet: window.WeakSet,
         setInterval: window.setInterval.bind(window),
         clearInterval: window.clearInterval.bind(window),
         now: performance.now.bind(performance),
       };
       let slideCanvas = null, sg = null;
       let slideNo = 1, armedUntil = 0, slideStream = null, slideTrack = null, slideTimer = null;
-      let slideWriter = null, slideTs = 0, pumping = false;
+      let slideWriter = null, slideTs = 0;
       let slideBitmap = null, slideLoadError = false;
+      const slideTracks = new N.Set();
+      const pumpBusy = new N.WeakSet();
+      let grantedAt = 0, endedSinceGrant = false, lastEnd = null, wasAttached = false, seenAttached = false;
+      let lastSentFrames = 0, lastSendAt = 0, lastSentBytes = 0;
+      let lastPressAt = 0, lastPressLabel = '', grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
+      let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
+      let pendingEnd = null;
+      const slideEvent = (code, extra) => { try { send('slides:' + JSON.stringify(Object.assign({ code }, extra || {}))) } catch {} };
+      const markEnded = reason => { lastEnd = reason; endedSinceGrant = true };
+      const errName = err => String(err && err.name ? err.name : 'Error').slice(0, 40);
+      const senderOf = () => { for (const pc of pcs) { try { if (pc.signalingState === 'closed') continue; const s = pc.getSenders().find(x => x.track && slideTracks.has(x.track)); if (s) return { pc, sender: s } } catch {} } return null };
+      const attachedNow = () => { const a = senderOf(); return !!a && a.sender.track.readyState !== 'ended' };
+      const anyVideoSender = () => pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && x.track.kind === 'video') } catch { return false } });
+      const connCount = () => pcs.filter(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && slideTracks.has(x.track)) } catch { return false } }).length;
+      const runningShare = () => {
+        const nowMs = N.now();
+        return attachedNow() || (grantedAt > 0 && !endedSinceGrant && (nowMs - grantedAt < 15000 || (lastAttachedAt >= grantedAt && nowMs - lastAttachedAt <= 10000)));
+      };
+      const registerTrack = t => {
+        if (slideTracks.has(t)) return t;
+        slideTracks.add(t);
+        const origStop = t.stop.bind(t);
+        t.stop = () => {
+          if (!stopCause) {
+            const othersLive = [...slideTracks].some(x => x !== t && x.readyState !== 'ended');
+            const mine = senderOf();
+            const wasSending = !!mine && mine.sender.track === t;
+            const othersSending = [...slideTracks].some(x => x !== t && x.readyState !== 'ended' && pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(sd => sd.track === x) } catch { return false } }));
+            if ((!othersLive || (wasSending && !othersSending)) && lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
+            else if (othersLive) slideEvent('clone_stopped', { connections: connCount() });
+          }
+          t.__amStopLogged = true;
+          origStop();
+        };
+        const origClone = t.clone.bind(t);
+        t.clone = () => registerTrack(origClone());
+        const origAC = t.applyConstraints.bind(t);
+        t.applyConstraints = c => window.Promise.resolve(origAC(c)).catch(err => { slideEvent('constraints_failed', { name: errName(err) }); throw err });
+        t.addEventListener('ended', () => {
+          if (t.__amStopLogged || stopCause) return;
+          if (wasAttached && lastEnd !== 'stopped_by_page' && lastEnd !== 'ended_other') {
+            const othersLive = [...slideTracks].some(x => x !== t && x.readyState !== 'ended');
+            if (othersLive && attachedNow()) slideEvent('clone_stopped', { connections: connCount() });
+            else { slideEvent('ended_other', termExtra()); markEnded('ended_other') }
+          }
+        });
+        t.addEventListener('mute', () => slideEvent('muted', {}));
+        t.addEventListener('unmute', () => slideEvent('unmuted', {}));
+        return t;
+      };
+      const collectStats = async () => {
+        const a = senderOf();
+        if (!a) return null;
+        try {
+          const stats = await a.pc.getStats();
+          let frames = 0, bytes = 0, w = 0, h = 0;
+          stats.forEach(r => { if (r.type === 'outbound-rtp' && r.kind === 'video') { frames += r.framesSent || 0; bytes += r.bytesSent || 0; w = Math.max(w, r.frameWidth || 0); h = Math.max(h, r.frameHeight || 0) } });
+          return { frames, bytes, w, h };
+        } catch { return null }
+      };
+      const noteStats = (st, nowMs) => { if (st && st.frames > lastSentFrames) lastRiseAt = nowMs };
+      const sendStats = async () => {
+        const nowMs = N.now();
+        if (nowMs - lastSendAt < 10000) return;
+        lastSendAt = nowMs;
+        const st = await collectStats();
+        if (!st) return;
+        noteStats(st, nowMs);
+        const delta = Math.max(0, st.frames - lastSentFrames);
+        const deltaBytes = Math.max(0, st.bytes - lastSentBytes);
+        lastSentFrames = st.frames;
+        lastSentBytes = st.bytes;
+        slideEvent('sending', { frames: delta, bytes: deltaBytes, width: st.w, height: st.h, connections: connCount(), written: writesOk, writeFailures: writesFail, writeError: writesFail ? lastWriteErr : '', visible: document.visibilityState === 'visible' });
+        writesOk = 0;
+        writesFail = 0;
+        lastWriteErr = '';
+      };
+      const confirmLost = () => {
+        if (!pendingEnd || endedSinceGrant || attachedNow()) return;
+        if (lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) { const reason = pendingEnd; pendingEnd = null; markEnded(reason); slideEvent('lost', Object.assign({ reason }, termExtra())) }
+      };
+      const computePhase = () => {
+        confirmLost();
+        const a = senderOf();
+        const attached = !!a && a.sender.track.readyState !== 'ended';
+        if (attached) { lastAttachedAt = N.now(); seenAttached = true }
+        const connected = !!a && a.pc.connectionState === 'connected';
+        const rising = lastRiseAt > 0 && N.now() - lastRiseAt <= 10000;
+        if (attached && connected && rising) return 'sharing';
+        if (slideTracks.size > 0 && [...slideTracks].every(t => t.readyState === 'ended')) return 'lost';
+        if (!attached && (lastEnd === 'detached' || lastEnd === 'replaced' || lastEnd === 'stopped_by_page')) return 'lost';
+        if (seenAttached && !attached && lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) return 'lost';
+        if (endedSinceGrant) return 'idle';
+        const startRef = grantedAt || lastPressAt;
+        if (startRef && lastRiseAt === 0 && N.now() - startRef <= 30000) return 'starting';
+        if (seenAttached || grantedAt) return 'unknown';
+        return 'idle';
+      };
+      window.addEventListener('unhandledrejection', e => {
+        if (grantedAt && !endedSinceGrant && N.now() - grantedAt < 15000) slideEvent('page_error', { name: errName(e.reason) });
+      });
       const ensureCanvas = () => {
         if (!slideCanvas) {
           slideCanvas = new N.OffCanvas(1280, 720);
@@ -273,42 +378,77 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         }
       };
       const pumpFrame = async () => {
-        if (!slideWriter || pumping || !slideCanvas) return;
-        pumping = true;
+        if (!slideWriter || pumpBusy.has(slideWriter) || !slideCanvas) return;
+        const writer = slideWriter;
+        pumpBusy.add(writer);
         const vf = new N.VFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
         slideTs += 200000;
         try {
-          await slideWriter.write(vf);
-        } catch {} finally {
+          await writer.write(vf);
+          writesOk++;
+        } catch (err) { writesFail++; lastWriteErr = errName(err) } finally {
           vf.close();
-          pumping = false;
+          pumpBusy.delete(writer);
         }
       };
       stopSlides = () => {
         if (slideTimer) { N.clearInterval(slideTimer); slideTimer = null }
         if (slideWriter) { const w = slideWriter; slideWriter = null; try { w.releaseLock() } catch {} }
-        if (slideTrack) { const t = slideTrack; slideTrack = null; try { t.stop() } catch {} try { t.dispatchEvent(new N.Event('ended')) } catch {} }
+        for (const t of [...slideTracks]) { try { t.stop() } catch {} try { t.dispatchEvent(new N.Event('ended')) } catch {} }
+        slideTracks.clear();
+        slideTrack = null;
         slideStream = null;
         slideTs = 0;
+        wasAttached = false;
+        seenAttached = false;
+        pendingEnd = null;
+        endedSinceGrant = true;
+        lastSentFrames = 0;
+        lastSentBytes = 0;
+        lastRiseAt = 0;
+        lastSendAt = 0;
         if (sg) sg.clearRect(0, 0, 1280, 720);
       };
+      const wrapStreamClone = st => {
+        if (!st || st.__amWrapped) return st;
+        st.__amWrapped = true;
+        const origClone = st.clone.bind(st);
+        st.clone = () => { const c = origClone(); wrapStreamClone(c); c.getVideoTracks().forEach(registerTrack); return c };
+        return st;
+      };
       media.getDisplayMedia = async () => {
-        if (expired || !armedUntil || N.now() > armedUntil) return denied();
+        if (expired) { slideEvent('asked', { result: 'refused', why: 'expired' }); return denied() }
+        if (!armedUntil || N.now() > armedUntil) { slideEvent('asked', { result: 'refused', why: 'not_armed' }); return denied() }
         armedUntil = 0;
-        if (slideStream && slideTrack && slideTrack.readyState === 'ended') stopSlides();
+        if (typeof N.Generator === 'undefined') { slideEvent('asked', { result: 'refused', why: 'no_generator' }); return denied() }
+        if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) { stopCause = 'cleanup'; stopSlides(); stopCause = '' }
+        grantedAt = N.now();
+        grantedSincePress = true;
+        endedSinceGrant = false;
+        seenAttached = false;
+        lastEnd = null;
+        slideEvent('asked', { result: 'granted' });
         if (!slideStream) {
-          if (typeof N.Generator === 'undefined') return denied();
-          slideTrack = new N.Generator({ kind: 'video' });
+          slideTrack = registerTrack(new N.Generator({ kind: 'video' }));
           slideWriter = slideTrack.writable.getWriter();
           try { slideTrack.contentHint = 'detail' } catch {}
-          slideStream = new N.Stream([slideTrack]);
-          const freshTrack = slideTrack;
-          slideTrack.addEventListener('ended', () => { if (slideTrack === freshTrack) stopSlides(); });
-          slideNo = 1;
+          slideStream = wrapStreamClone(new N.Stream([slideTrack]));
           drawSlide();
           void pumpFrame();
           slideTimer = N.setInterval(() => {
-            if (slideTrack && slideTrack.readyState === 'ended') { stopSlides(); return }
+            const cur = attachedNow();
+            if (cur) { seenAttached = true; lastAttachedAt = N.now() }
+            const aNow = senderOf();
+            if (aNow && aNow.pc.connectionState !== lastConnState) { lastConnState = aNow.pc.connectionState; slideEvent('conn', { state: lastConnState, connections: connCount() }) }
+            if (!cur && (wasAttached || seenAttached) && grantedAt && !endedSinceGrant) {
+              if (anyVideoSender()) { if (pendingEnd !== 'replaced') { slideEvent('replaced', termExtra()); pendingEnd = 'replaced' } }
+              else if ([...slideTracks].some(t => t.readyState !== 'ended')) { if (pendingEnd !== 'detached') { slideEvent('detached', termExtra()); pendingEnd = 'detached' } }
+            }
+            if (!wasAttached && cur) { const reattached = pendingEnd !== null; pendingEnd = null; lastEnd = null; endedSinceGrant = false; slideEvent(reattached ? 'reattached' : 'attached', { connections: connCount() }) }
+            confirmLost();
+            wasAttached = cur;
+            if (cur) void sendStats();
+            if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) { stopCause = 'cleanup'; stopSlides(); stopCause = ''; return }
             drawSlide();
             void pumpFrame();
           }, 200);
@@ -320,33 +460,55 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const labelOf = e => norm(e.getAttribute('aria-label') || e.textContent || e.title || '');
       const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
       const shareCandidates = () => buttons().filter(e => !isRec(e) && !badRe.test(labelOf(e)) && shareRe.test(labelOf(e)));
+      const menuGuard = e => !!(lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000 && labelOf(e) === lastPressLabel);
+      const menuButtons = list => list.filter(e => labelOf(e) !== lastPressLabel);
+      const termExtra = () => {
+        const c = shareCandidates();
+        if (!c.length) return { connections: connCount(), controlExists: false, controlDisabled: false, controlPressed: false };
+        const e = c[0];
+        return { connections: connCount(), controlExists: true, controlDisabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true', controlPressed: e.getAttribute('aria-pressed') === 'true' };
+      };
       const pressEl = e => {
-        armedUntil = N.now() + 30000;
+        const nowMs = N.now();
+        if (runningShare()) return { ok: true, already: true, candidates: shareCandidates().length };
+        armedUntil = nowMs + 30000;
+        lastPressAt = nowMs;
+        lastPressLabel = labelOf(e);
+        grantedSincePress = false;
         e.click();
-        return { ok: true };
+        return { ok: true, candidates: shareCandidates().length };
       };
       const sharePress = label => {
+        if (runningShare()) return { ok: true, already: true, candidates: 0 };
         const want = norm(label || '');
         const all = shareCandidates();
         if (!want) {
-          if (!all.length) return { ok: false, reason: 'not_found', buttons: [] };
-          if (all.length > 1) return { ok: false, reason: 'multiple', buttons: all.map(labelOf) };
+          if (!all.length) return { ok: false, reason: 'not_found', buttons: [], candidates: 0 };
+          if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
+          if (all.length > 1) return { ok: false, reason: 'multiple', buttons: all.map(labelOf), candidates: all.length };
           const e = all[0];
-          if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf) };
+          if (!/share|present|分享|簡報/i.test(labelOf(e))) return { ok: false, reason: 'multiple', buttons: all.map(labelOf), candidates: 1 };
+          if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
+          if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
           return pressEl(e);
         }
         const found = all.filter(e => labelOf(e) === want);
-        if (!found.length) return { ok: false, reason: 'not_found', buttons: all.map(labelOf) };
-        if (found.length > 1) return { ok: false, reason: 'not_unique', buttons: all.map(labelOf) };
+        if (!found.length) return { ok: false, reason: 'not_found', buttons: all.map(labelOf), candidates: all.length };
+        if (found.length > 1) return { ok: false, reason: 'not_unique', buttons: all.map(labelOf), candidates: all.length };
         const e = found[0];
-        if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf) };
+        if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
+        if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
         return pressEl(e);
       };
       return (cmd, token, label) => {
         if (token !== p.slidesToken || expired) return false;
-        if (cmd === 'stop') { armedUntil = 0; stopSlides(); return true }
+        if (cmd === 'stop') { armedUntil = 0; stopCause = 'user'; slideEvent('stopped_by_user', termExtra()); markEnded('stopped_by_user'); stopSlides(); stopCause = ''; return true }
         if (cmd === 'share') return sharePress(label);
-        if (cmd === 'buttons') return shareCandidates().map(labelOf);
+        if (cmd === 'buttons') {
+          if (runningShare()) return [];
+          if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 3000) return [];
+          return shareCandidates().filter(e => !(lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000 && labelOf(e) === lastPressLabel)).map(labelOf);
+        }
         if (cmd === 'page') {
           let parsed = null;
           try { parsed = N.ParseJSON(label || ''); } catch { return false }
@@ -360,7 +522,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
             return true;
           }).catch(() => { slideLoadError = true; return false });
         }
-        if (cmd === 'state') return { sharing: !!slideTrack && slideTrack.readyState !== 'ended' && pcs.some(pc => { try { return pc.getSenders().some(x => x.track === slideTrack) } catch { return false } }), slide: slideNo, error: slideLoadError };
+        if (cmd === 'state') return (async () => { noteStats(await collectStats(), N.now()); const phase = computePhase(); return { sharing: phase === 'sharing' || phase === 'unknown', phase, slide: slideNo, error: slideLoadError, ended: lastEnd } })();
         return false;
       };
     })();

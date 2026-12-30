@@ -101,10 +101,11 @@ func (j *Joiner) Timing() JoinTiming {
 }
 
 type Config struct {
-	Dir    string
-	Chrome string
-	Name   func() string
-	Slides bool
+	Dir         string
+	Chrome      string
+	Name        func() string
+	Slides      bool
+	SlidesEvent func(payload string)
 }
 
 type timing struct {

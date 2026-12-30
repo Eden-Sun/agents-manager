@@ -83,6 +83,9 @@ type fake struct {
 	gates            [2]bool
 	slideCmds        []string
 	slideSharing     bool
+	slidePhase       string
+	slideEnded       string
+	slideShowFail    bool
 	alone            time.Time
 	reading, setting atomic.Pointer[func()]
 	closings         atomic.Uint64
@@ -141,7 +144,14 @@ func (f *fake) Slides(_ context.Context, cmd string, label string) (any, error) 
 		f.slideCmds = append(f.slideCmds, cmd)
 	}
 	if cmd == "state" {
-		return map[string]any{"sharing": f.slideSharing, "slide": 1}, nil
+		m := map[string]any{"sharing": f.slideSharing, "slide": 1}
+		if f.slidePhase != "" {
+			m["phase"] = f.slidePhase
+		}
+		if f.slideEnded != "" {
+			m["ended"] = f.slideEnded
+		}
+		return m, nil
 	}
 	if cmd == "share" {
 		return map[string]any{"ok": true}, nil
@@ -150,6 +160,9 @@ func (f *fake) Slides(_ context.Context, cmd string, label string) (any, error) 
 }
 func (f *fake) ShowSlide(_ context.Context, page int, jpeg []byte) (bool, error) {
 	f.slideCmds = append(f.slideCmds, "page:"+strconv.Itoa(page))
+	if f.slideShowFail {
+		return false, nil
+	}
 	f.slideSharing = true
 	return true, nil
 }
