@@ -48,6 +48,7 @@ func (c *Call) redial(ctx context.Context, dev Device, why string) (ending, bool
 	if stop, stopped := c.stopped(ctx, dev); stopped {
 		return stop, false
 	}
+	c.cue = nil
 	c.setRedialling(true, NoticeRedial)
 	wait := c.s.Timing.Redial
 	if !strings.HasPrefix(why, silenceText) {

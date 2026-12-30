@@ -556,16 +556,17 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 		if answer != "" && echo != c.before {
 			return ending{reason: EndRefused, detail: answer}, false
 		}
-		if now := time.Now(); !now.Before(next) {
-			next = now.Add(c.s.Timing.Dial)
+		fresh := !time.Now().Before(next)
+		if fresh {
+			next = time.Now().Add(c.s.Timing.Dial)
 			state, unread = c.s.Bots.Composer(ctx, c.BotID, c.runID)
+			if unread != nil || state != "unready" {
+				hidden = time.Time{}
+			} else if hidden.IsZero() {
+				hidden = time.Now()
+			}
 		}
-		if unread != nil || state != "unready" {
-			hidden = time.Time{}
-		} else if hidden.IsZero() {
-			hidden = time.Now()
-		}
-		if blocked || (unread == nil && state == "dialog") || (!hidden.IsZero() && time.Since(hidden) >= c.s.Timing.Hidden) {
+		if blocked || (unread == nil && state == "dialog") || (fresh && !hidden.IsZero() && time.Since(hidden) >= c.s.Timing.Hidden) {
 			return ending{reason: EndScreenAsks}, false
 		}
 	}

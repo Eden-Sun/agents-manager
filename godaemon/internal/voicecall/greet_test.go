@@ -761,6 +761,7 @@ func answer(a *fakeAudio) {
 func TestTheConnectLineCarriesTheCueCaptionAndSpeaking(t *testing.T) {
 	got := connectLine(t, 3, false, func(b *fakeBots, a *fakeAudio, c *Call, l *Link) {
 		decided(t, l)
+		time.Sleep(10 * frameTime)
 		b.set(func(b *fakeBots) {
 			b.page += "\n⏺ hello\n\nUser (voice): 請跟使用者打個招呼。\n"
 			b.line = "✔ Call · speaking"
@@ -882,4 +883,106 @@ func TestTheComposerIsNotReadFasterThanBefore(t *testing.T) {
 	if got := counted.composers.Load(); got > 10 {
 		t.Fatal("composer reads", got)
 	}
+}
+
+type speaksAfterListening struct {
+	*fakeBots
+	listened *atomic.Int64
+}
+
+func (b speaksAfterListening) Screen(ctx context.Context, id, run string) (string, error) {
+	screen, err := b.fakeBots.Screen(ctx, id, run)
+	if strings.Contains(screen, "Call · listening") && b.listened.Add(1) > 1 {
+		screen = strings.Replace(screen, "Call · listening", "Call · speaking", 1)
+	}
+	return screen, err
+}
+
+func TestSpeakingAtTheLastLookBeforeTheCueIsInTheLine(t *testing.T) {
+	logged := &logBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	b := newBots()
+	s, _, _ := greeter(b, 3)
+	s.Bots = speaksAfterListening{b, &atomic.Int64{}}
+	s.NewID = func() string { return t.Name() }
+	_, l := dial(t, s)
+	if got := decided(t, l); got == GreetSent {
+		t.Fatal(got)
+	}
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(time.Millisecond) {
+		logged.mu.Lock()
+		text := logged.b.String()
+		logged.mu.Unlock()
+		if i := strings.Index(text, "call="+t.Name()+" "); i >= 0 {
+			if line, _, _ := strings.Cut(text[i:], "\n"); !strings.Contains(line, "speaking_ms=") {
+				t.Fatal(line)
+			}
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("no line")
+		}
+	}
+}
+
+func TestALaterIdenticalSentenceIsNotTheCue(t *testing.T) {
+	const said = "\n⏺ hello\n\nUser (voice): 請跟使用者打個招呼。\n"
+	for name, c := range map[string]struct {
+		frames int
+		end    func(b *fakeBots, a *fakeAudio)
+	}{
+		"logged":    {frames: 3, end: func(_ *fakeBots, a *fakeAudio) { answer(a) }},
+		"cancelled": {frames: 200, end: func(b *fakeBots, _ *fakeAudio) { b.set(func(b *fakeBots) { b.line = "✔ Call · speaking" }) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBots()
+			s, a, _ := greeter(b, c.frames)
+			call, l := dial(t, s)
+			decided(t, l)
+			time.Sleep(3 * frameTime)
+			c.end(b, a)
+			time.Sleep(100 * time.Millisecond)
+			b.set(func(b *fakeBots) { b.page += said })
+			time.Sleep(100 * time.Millisecond)
+			call.End(EndHangup, "")
+			<-call.done
+			if call.trace.marked(stepCueCaption) {
+				t.Fatal("counted as the cue")
+			}
+		})
+	}
+}
+
+type unreadyOnce struct {
+	*fakeBots
+	after *atomic.Int64
+}
+
+func (b unreadyOnce) Composer(ctx context.Context, id, run string) (string, error) {
+	if len(b.sent()) == 0 {
+		return b.fakeBots.Composer(ctx, id, run)
+	}
+	if b.after.Add(1) == 1 {
+		return "unready", nil
+	}
+	return "empty", nil
+}
+
+func TestOnlyAFreshComposerReadCanFindItHidden(t *testing.T) {
+	b := newBots()
+	b.onEnter = func(*fakeBots) {}
+	s, _ := newService(b)
+	after := &atomic.Int64{}
+	s.Bots = unreadyOnce{b, after}
+	s.Timing.Dial, s.Timing.Connect, s.Timing.Hidden, s.Timing.Start = 200*time.Millisecond, 10*time.Millisecond, 50*time.Millisecond, 5*time.Second
+	_, l := dial(t, s)
+	for end := time.Now().Add(3 * time.Second); after.Load() < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the composer was not read again")
+		}
+	}
+	b.set(func(b *fakeBots) { b.line = "✔ Call · listening" })
+	waitState(t, l, listening)
 }
