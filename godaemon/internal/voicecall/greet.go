@@ -28,9 +28,10 @@ type Liner interface {
 }
 
 type openingLine struct {
-	frames [][]byte
-	next   int
-	over   bool
+	frames  [][]byte
+	next    int
+	over    bool
+	started bool
 }
 
 func (o *openingLine) label() string {
@@ -78,18 +79,35 @@ func (c *Call) prepareGreeting() {
 
 func (c *Call) greet(ctx context.Context) {
 	c.mu.Lock()
+	if c.line.started {
+		c.mu.Unlock()
+		return
+	}
 	link := c.link
-	start := len(c.line.frames) > 0 && !c.line.over && link != nil && !c.held && c.awayAt.IsZero() &&
-		!c.timing.botHeard && c.view.State == StateListening
-	if !start {
+	can := len(c.line.frames) > 0 && !c.line.over && link != nil && !c.held && c.awayAt.IsZero() && !c.timing.botHeard
+	start := can && c.view.State == StateListening
+	wait := can && !start && time.Since(c.timing.listenedAt) < c.s.Timing.Line
+	if start {
+		c.line.started = true
+	} else if !wait {
 		c.stopLineLocked()
 	}
 	c.mu.Unlock()
-	if !start {
+	switch {
+	case start:
+		spawn("voice call opening line", func() { c.playLine(ctx, link) })
+	case !wait:
 		c.logConnect()
-		return
 	}
-	spawn("voice call opening line", func() { c.playLine(ctx, link) })
+}
+
+func (c *Call) greetLater(ctx context.Context) {
+	c.mu.Lock()
+	waiting := c.meeting == nil && !c.line.started && !c.line.over
+	c.mu.Unlock()
+	if waiting {
+		c.greet(ctx)
+	}
 }
 
 func (c *Call) playLine(ctx context.Context, link *Link) {

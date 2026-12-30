@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/coder/websocket"
@@ -36,6 +37,8 @@ type voiceCallMessage struct {
 	Socket    *int64 `json:"socket"`
 	Confirm   bool   `json:"confirm"`
 	Heartbeat bool   `json:"heartbeat"`
+
+	PlayedMs json.RawMessage `json:"played_ms"`
 }
 
 func voiceCall(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +152,9 @@ func readVoiceCall(ctx context.Context, conn *websocket.Conn, call *voicecall.Ca
 			call.Mute(ctx, link, *m.On)
 		case err == nil && m.Type == "heartbeat":
 			call.Alive(link)
+			if ms, err := strconv.ParseInt(string(m.PlayedMs), 10, 64); err == nil {
+				call.Played(link, ms)
+			}
 		case err == nil && m.Type == "hold":
 			call.Hold(link)
 			return

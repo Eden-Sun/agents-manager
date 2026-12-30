@@ -104,6 +104,7 @@ type Call struct {
 	repeatFrom  time.Time
 	line        openingLine
 	hungUp      atomic.Bool
+	played      bool
 	timing      greetTiming
 	result      string
 	trace       trace
@@ -791,6 +792,7 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 			c.show(call)
 		}
 		c.logLate()
+		c.greetLater(ctx)
 		if call.shown {
 			continue
 		}

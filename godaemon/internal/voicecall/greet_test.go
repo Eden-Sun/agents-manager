@@ -313,3 +313,36 @@ func TestTheConnectLineTimesTheOpeningLine(t *testing.T) {
 	}
 	_ = l
 }
+
+func TestTheLineStartsWhenListeningComesShortlyAfterTheDial(t *testing.T) {
+	for name, c := range map[string]struct {
+		after time.Duration
+		want  int
+	}{"shortly": {0, 6}, "too late": {200 * time.Millisecond, 0}} {
+		t.Run(name, func(t *testing.T) {
+			b := newBots()
+			b.onEnter = func(b *fakeBots) { b.line = "✔ Call · thinking" }
+			s, _, _ := opening(b, 6)
+			s.Timing.Line = 150 * time.Millisecond
+			if name == "shortly" {
+				s.Timing.Line = 3 * time.Second
+			}
+			call, _, phone := ringing(t, s)
+			eventually(t, "not connected", func() bool {
+				call.mu.Lock()
+				defer call.mu.Unlock()
+				return !call.timing.listenedAt.IsZero()
+			})
+			time.Sleep(c.after)
+			b.set(func(b *fakeBots) { b.line = "✔ Call · listening" })
+			time.Sleep(200 * time.Millisecond)
+			b.set(func(b *fakeBots) { b.line = "✔ Call · thinking" })
+			time.Sleep(20 * time.Millisecond)
+			b.set(func(b *fakeBots) { b.line = "✔ Call · listening" })
+			time.Sleep(200 * time.Millisecond)
+			if got := len(phone.played()); got != c.want {
+				t.Fatal("frames of the line", got)
+			}
+		})
+	}
+}
