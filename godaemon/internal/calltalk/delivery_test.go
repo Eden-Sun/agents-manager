@@ -35,3 +35,14 @@ func TestDeliveryMarksJoinClaudeLinesInOrder(t *testing.T) {
 		t.Fatal("a far line took a mark")
 	}
 }
+
+func TestTheRepeatCueIsRecordedAsOurs(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	r := &Record{Lines: []Line{
+		{ID: "1", At: stamp(base.Add(time.Second)), Who: WhoUser, Text: "请把你刚才的回答再说一次", Speaker: "x"},
+		{ID: "2", At: stamp(base.Add(2 * time.Second)), Who: WhoUser, Text: "請把你剛才的回答再說一次。"},
+	}}
+	if !r.markRepeats([]span{{from: base, to: base.Add(2 * time.Second)}}) || r.Lines[0].Who != WhoAGM || r.Lines[0].Speaker != "" || r.Lines[1].Who != WhoUser {
+		t.Fatalf("%+v", r.Lines)
+	}
+}

@@ -117,6 +117,7 @@ function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClien
     leave: async () => null,
     setPresentation: async () => null,
     captions: async () => [],
+    repeat: async () => null,
     ...overrides,
   }
 }
@@ -1691,4 +1692,40 @@ test('a caption marked later by the same seq shows what was played, and why not'
     assert.equal(tag(), want)
     assert.equal(document.querySelectorAll('.call-line').length, 1)
   }
+})
+
+test('only the latest unplayed answer offers a repeat, which waits and reports a refusal', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const asked: number[] = []
+  let refuse = false
+  setMeetingApiForTest(
+    makeFakeApi({
+      repeat: async (_seen, seq) => {
+        asked.push(seq)
+        if (refuse) throw new ApiError(409, { error: 'repeat_speaking' }, '409')
+        return liveMeeting({ repeat_seq: seq })
+      },
+    }),
+  )
+  await mount(<MeetingOverlay />)
+  const at = new Date().toISOString()
+  const caption = (seq: number, delivery: string) => ({ type: 'meeting_caption', data: { seq, who: 'claude', text: `answer ${seq}`, at, delivery, delivery_reason: 'not_called' } })
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: liveMeeting() })
+    handleMeetingFrame(caption(1, 'dropped'))
+    handleMeetingFrame(caption(2, 'partly'))
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  assert.equal(document.querySelectorAll('[data-k="meeting-repeat"]').length, 1)
+  await click(k('meeting-repeat')!)
+  await settle()
+  assert.deepEqual(asked, [2])
+  assert.equal(k('meeting-repeat')!.disabled, true)
+  refuse = true
+  await act(async () => handleMeetingFrame({ type: 'meeting', data: liveMeeting() }))
+  await click(k('meeting-repeat')!)
+  await settle()
+  assert.match(k('meeting-status-error')!.textContent ?? '', /正在說話/)
+  await act(async () => handleMeetingFrame(caption(3, 'played')))
+  assert.equal(k('meeting-repeat'), null)
 })

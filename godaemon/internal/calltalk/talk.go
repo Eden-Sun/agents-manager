@@ -178,6 +178,22 @@ func (r *Record) markIntros(intros []span) (changed bool) {
 	return changed
 }
 
+func (r *Record) markRepeats(repeats []span) (changed bool) {
+	for _, c := range repeats {
+		for n, l := range r.Lines {
+			at, ok := parseTime(l.At)
+			if !ok || l.Who == WhoClaude || at.Before(c.from.Add(-edge)) || at.After(c.to.Add(introline.Late)) || !introline.IsRepeat(l.Text) {
+				continue
+			}
+			changed = changed || l.Who != WhoAGM || l.Speaker != ""
+			r.Lines[n].Who = WhoAGM
+			r.Lines[n].Speaker = ""
+			break
+		}
+	}
+	return changed
+}
+
 func (r *Record) markCues(cues []span, now time.Time, ended bool) (changed bool) {
 	for _, c := range cues {
 		if n := r.cueLine(c, now, ended); n >= 0 {

@@ -25,6 +25,7 @@ const (
 
 	followUpWindow = 15 * time.Second
 	followUpCap    = 60 * time.Second
+	passWindow     = 15 * time.Second
 
 	frameTime    = 20 * time.Millisecond
 	heldFrames   = 100
@@ -57,6 +58,7 @@ const (
 	whyFollowUpWindow = "follow_up_window"
 	whyPresentation   = "presentation"
 	whyQA             = "qa"
+	whyRepeat         = "repeat"
 )
 
 const (
@@ -154,6 +156,8 @@ type voice struct {
 	admitted     time.Time
 	gen          int
 	filled       bool
+	passUntil    time.Time
+	passed       bool
 }
 
 func newVoice(name nameMatcher) *voice { return &voice{name: name, mode: SpeakOff, fresh: true} }
@@ -172,6 +176,7 @@ func (v *voice) set(mode string, now time.Time) {
 		return
 	}
 	v.mode = mode
+	v.passUntil = time.Time{}
 	v.clearFollowUp()
 	switch mode {
 	case SpeakOff:
@@ -259,6 +264,11 @@ func (v *voice) end(now time.Time) {
 	v.state, v.held, v.sure = dropping, nil, 0
 }
 
+func (v *voice) busy(now time.Time) bool {
+	return now.Sub(v.lastLoud) < restPause || v.state == holding || len(v.waiting) > 0 ||
+		slices.ContainsFunc(v.held, func(p piece) bool { return audible(&p.frame) })
+}
+
 func (v *voice) followOpen(now time.Time) bool {
 	return !v.followUntil.IsZero() && now.Before(v.followUntil)
 }
@@ -339,6 +349,9 @@ func (v *voice) begin(now time.Time) {
 		v.truncate()
 	case v.mode == SpeakCalled && v.presentation != "" && !v.fresh:
 		v.play(v.presented())
+	case v.mode == SpeakCalled && now.Before(v.passUntil):
+		v.passUntil, v.passed = time.Time{}, true
+		v.play(whyRepeat)
 	case v.named:
 		v.play(whyCalled)
 	case now.Before(v.admitted):
@@ -371,7 +384,7 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 	if v.state == holding && !now.Before(v.until) {
 		if v.rest {
 			why := v.why
-			if v.late {
+			if v.late && why != whyRepeat {
 				why = whyFollowUp
 			}
 			v.play(why)
@@ -521,7 +534,7 @@ func (v *voice) report(t *take) {
 		return
 	}
 	why := t.why
-	played := slices.Contains([]string{whyCalled, whyFollowUp, whyFree, whyFollowUpWindow, whyPresentation, whyQA}, why)
+	played := slices.Contains([]string{whyCalled, whyFollowUp, whyFree, whyFollowUpWindow, whyPresentation, whyQA, whyRepeat}, why)
 	if why == "" {
 		why = whyUncalled
 	}

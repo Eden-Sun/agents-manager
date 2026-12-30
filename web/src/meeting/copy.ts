@@ -66,6 +66,20 @@ export function meetingCodeMessage(
   serverMessage?: string | null,
 ): string {
   switch (code ?? '') {
+    case 'repeat_speak_off':
+      return t('發言是關的，沒有請它重說。')
+    case 'repeat_waiting':
+      return t('已經在等它重說。')
+    case 'repeat_not_latest':
+      return t('只能重說最新的一句。')
+    case 'repeat_not_needed':
+      return t('這一句已經播出。')
+    case 'repeat_speaking':
+      return t('它正在說話，請等一下再按。')
+    case 'repeat_reconnecting':
+      return t('聲音正在重新接上，請稍後再按。')
+    case 'repeat_unavailable':
+      return t('請它重說的聲音還沒準備好。')
     case 'meeting_turn_timeout':
       return t('Bot 在 90 秒後仍忙碌，無法接通語音。')
     case 'forbidden':

@@ -41,6 +41,10 @@ type SpeakerTracker interface {
 	SpeakerReset(callID string, at time.Time)
 }
 
+type RepeatTracker interface {
+	Repeated(callID string, from, to time.Time)
+}
+
 type DeliveryTracker interface {
 	Delivered(callID string, key uint64, text string, at time.Time, delivery, reason string)
 }
@@ -148,13 +152,39 @@ func (c *Call) introduce(ctx context.Context, dev Device) (ending, bool) {
 	return ending{}, false
 }
 
-func (c *Call) introFrame() ([]byte, bool) {
+func (c *Call) Repeat(frames [][]byte) (<-chan struct{}, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.over || c.redialling || len(c.intro) > 0 || len(frames) == 0 {
+		return nil, false
+	}
+	length := time.Duration(len(frames)) * frameTime
+	c.intro, c.introDone = slices.Clone(frames), make(chan struct{})
+	c.repeatUntil = time.Now().Add(length + introline.Late)
+	return c.introDone, true
+}
+
+func (c *Call) introFrame() ([]byte, bool) {
+	c.mu.Lock()
 	if len(c.intro) == 0 {
+		c.mu.Unlock()
 		return nil, false
 	}
 	f := c.intro[0]
 	c.intro = c.intro[1:]
+	var done chan struct{}
+	var from time.Time
+	if len(c.intro) == 0 && c.introDone != nil {
+		done, c.introDone = c.introDone, nil
+		from = c.repeatUntil.Add(-introline.Late)
+	}
+	c.mu.Unlock()
+	if done != nil {
+		if t, ok := c.s.Talk.(RepeatTracker); ok {
+			now := time.Now()
+			t.Repeated(c.ID, from.Add(-time.Second), now)
+		}
+		close(done)
+	}
 	return f, true
 }
