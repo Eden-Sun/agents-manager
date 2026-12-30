@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall/introline"
 )
 
 func wav(rate uint32, parts ...[2]int) string {
@@ -158,5 +159,15 @@ func TestTheCueIsItsOwnShortFile(t *testing.T) {
 	wait(t, names.idle)
 	if len(cue.Text("請只說嗨。")) == 0 || names.Frames("a", "") == nil {
 		t.Fatal("one removed the other")
+	}
+}
+
+func TestANewCueSentenceNeverPlaysTheOldFile(t *testing.T) {
+	m := &Maker{Dir: t.TempDir(), Prefix: "cue-", Min: 1}
+	if err := os.WriteFile(m.path("舊的一句。"), make([]byte, voicecall.FrameBytes), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if m.Text("舊的一句。") == nil || m.Text(introline.Cue) != nil {
+		t.Fatal("the file of another sentence was used")
 	}
 }
