@@ -198,7 +198,7 @@ func TestTheCueIsFasterAndTighterAndNamesAreUnchanged(t *testing.T) {
 	wait(t, cue.idle)
 	names.PrepareText(t.Context(), "a name")
 	wait(t, names.idle)
-	if !strings.Contains(scripts["cue"], " -r 262 ") || scripts["name"] != Script || !strings.Contains(Script, " -r 210 ") {
+	if !strings.Contains(scripts["cue"], " -r 315 ") || scripts["name"] != Script || !strings.Contains(Script, " -r 210 ") {
 		t.Fatal(scripts)
 	}
 	sound := func(m *Maker, sentence string) int {

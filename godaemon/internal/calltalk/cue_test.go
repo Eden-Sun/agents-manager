@@ -18,11 +18,11 @@ func TestOnlyTheCueLineInItsWindowIsAGMs(t *testing.T) {
 		lines []Line
 		want  []string
 	}{
-		"the cue and the answer":   {[]Line{line(time.Second, WhoUser, "请打个招呼。"), line(2*time.Second, WhoClaude, "嗨！")}, []string{WhoAGM, WhoClaude}},
+		"the cue and the answer":   {[]Line{line(time.Second, WhoUser, "请跟使用者打个招呼。"), line(2*time.Second, WhoClaude, "嗨！")}, []string{WhoAGM, WhoClaude}},
 		"other words, silent user": {[]Line{line(time.Second, WhoUser, "幫我看一下部署狀態")}, []string{WhoAGM}},
-		"said before the cue":      {[]Line{line(-500*time.Millisecond, WhoUser, "請打個招呼")}, []string{WhoUser}},
-		"said much later":          {[]Line{line(time.Minute, WhoUser, "請打個招呼")}, []string{WhoUser}},
-		"said again":               {[]Line{line(time.Second, WhoUser, "請打個招呼"), line(3*time.Second, WhoUser, "請打個招呼")}, []string{WhoAGM, WhoUser}},
+		"said before the cue":      {[]Line{line(-500*time.Millisecond, WhoUser, "請跟使用者打個招呼")}, []string{WhoUser}},
+		"said much later":          {[]Line{line(time.Minute, WhoUser, "請跟使用者打個招呼")}, []string{WhoUser}},
+		"said again":               {[]Line{line(time.Second, WhoUser, "請跟使用者打個招呼"), line(3*time.Second, WhoUser, "請跟使用者打個招呼")}, []string{WhoAGM, WhoUser}},
 	} {
 		r := Record{Lines: c.lines}
 		cues := []span{{from: from, to: from.Add(time.Second)}}
@@ -55,15 +55,15 @@ func TestTheFirstLineIsTheCueByTimingUnlessTheUserMadeASound(t *testing.T) {
 		"misheard, user spoke after":          {[]Line{line(at, "请指说开。")}, 2100 * time.Millisecond, []string{WhoUser}},
 		"misheard, user spoke much later":     {[]Line{line(at, "请指说开。")}, 5 * time.Second, []string{WhoAGM}},
 		"no cue line, the user's first one":   {[]Line{line(4*time.Second, "幫我看部署")}, 3 * time.Second, []string{WhoUser}},
-		"cue and more words":                  {[]Line{line(at, "请打个招呼，顺便看部署")}, 0, []string{WhoUser}},
-		"known spelling after the user spoke": {[]Line{line(at, "請打個招呼。")}, 2100 * time.Millisecond, []string{WhoAGM}},
+		"cue and more words":                  {[]Line{line(at, "请跟使用者打个招呼，顺便看部署")}, 0, []string{WhoUser}},
+		"known spelling after the user spoke": {[]Line{line(at, "請跟使用者打個招呼。")}, 2100 * time.Millisecond, []string{WhoAGM}},
 		"user spoke just before the cue":      {[]Line{line(at, "喂")}, -time.Second, []string{WhoUser}},
-		"words beat timing":                   {[]Line{line(at, "请指说开。"), line(3*time.Second, "請打個招呼")}, 0, []string{WhoUser, WhoAGM}},
+		"words beat timing":                   {[]Line{line(at, "请指说开。"), line(3*time.Second, "請跟使用者打個招呼")}, 0, []string{WhoUser, WhoAGM}},
 		"later than 2 s after the cue":        {[]Line{line(4100*time.Millisecond, "请指说开。")}, 0, []string{WhoUser}},
 		"just within 2 s of the cue":          {[]Line{line(4*time.Second, "请指说开。")}, 0, []string{WhoAGM}},
-		"spelled cue after the 2 s":           {[]Line{line(5*time.Second, "請打個招呼")}, 0, []string{WhoAGM}},
-		"twice the length of the cue":         {[]Line{line(at, strings.Repeat("啊", 10))}, 0, []string{WhoAGM}},
-		"longer than twice the cue":           {[]Line{line(at, strings.Repeat("啊", 11)+"。")}, 0, []string{WhoUser}},
+		"spelled cue after the 2 s":           {[]Line{line(5*time.Second, "請跟使用者打個招呼")}, 0, []string{WhoAGM}},
+		"twice the length of the cue":         {[]Line{line(at, strings.Repeat("啊", 18))}, 0, []string{WhoAGM}},
+		"longer than twice the cue":           {[]Line{line(at, strings.Repeat("啊", 19)+"。")}, 0, []string{WhoUser}},
 	} {
 		r := Record{Lines: c.lines}
 		var heard time.Time
@@ -114,7 +114,7 @@ func TestTimingWaitsForTheSlackAndClaimsOneLineWhateverTheOrder(t *testing.T) {
 	if !r.markCues(cues, at, true) {
 		t.Fatal("not decided at the end of the call")
 	}
-	r.Lines = append([]Line{line(2200*time.Millisecond, "请指说开。"), line(2300*time.Millisecond, "請打個招呼")}, r.Lines...)
+	r.Lines = append([]Line{line(2200*time.Millisecond, "请指说开。"), line(2300*time.Millisecond, "請跟使用者打個招呼")}, r.Lines...)
 	if r.markCues(cues, at.Add(time.Hour), false) || r.Lines[0].Who != WhoUser || r.Lines[1].Who != WhoUser || r.Lines[2].Who != WhoAGM {
 		t.Fatalf("a second line was claimed: %+v", r.Lines)
 	}

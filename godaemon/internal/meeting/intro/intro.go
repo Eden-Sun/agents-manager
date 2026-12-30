@@ -35,7 +35,7 @@ const (
 
 const (
 	nameRate = 210
-	CueRate  = 262
+	CueRate  = 315
 )
 
 const Script = `set -u
