@@ -130,7 +130,7 @@ func getMeetingSettings(ctx context.Context, q request) (any, error) {
 	} else if !live {
 		project = ""
 	}
-	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project, "roles": cfg.Meeting.Roles}}, nil
+	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project, "output_gain_db": cfg.Meeting.OutputGainDB, "roles": cfg.Meeting.Roles}}, nil
 }
 
 func liveProject(ctx context.Context, rt *Runtime, id string) (bool, error) {
@@ -155,24 +155,29 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 	}
 	var input struct {
 		Meeting *struct {
-			Name    *string                  `json:"name"`
-			Project *string                  `json:"project"`
-			Roles   *[]config.MeetingRoleCfg `json:"roles"`
+			Name         *string                  `json:"name"`
+			Project      *string                  `json:"project"`
+			OutputGainDB *int                     `json:"output_gain_db"`
+			Roles        *[]config.MeetingRoleCfg `json:"roles"`
 		} `json:"meeting"`
 	}
 	if err := axumjson.Body(q.Request, &input); err != nil {
 		return nil, err
 	}
 	var name, project *string
+	var gainDB *int
 	var roles *[]config.MeetingRoleCfg
 	if input.Meeting != nil {
-		name, project, roles = input.Meeting.Name, input.Meeting.Project, input.Meeting.Roles
+		name, project, gainDB, roles = input.Meeting.Name, input.Meeting.Project, input.Meeting.OutputGainDB, input.Meeting.Roles
 	}
 	if name != nil {
 		plain := strings.TrimSpace(*name)
 		name = &plain
 	}
-	if (name == nil && project == nil && roles == nil) || (name != nil && !config.ValidMeetingName(*name)) {
+	if gainDB != nil && !config.ValidMeetingGainDB(*gainDB) {
+		return nil, badValue(map[string]any{"error": "bad_meeting_gain", "message": "說話音量只能選原音、+3 dB 或 +6 dB"})
+	}
+	if (name == nil && project == nil && gainDB == nil && roles == nil) || (name != nil && !config.ValidMeetingName(*name)) {
 		return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
 	}
 	var nextRoles []config.MeetingRoleCfg
@@ -250,6 +255,9 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 		}
 		if project != nil {
 			cfg.Meeting.Project = *project
+		}
+		if gainDB != nil {
+			cfg.Meeting.OutputGainDB = *gainDB
 		}
 		return nil
 	}); err != nil {

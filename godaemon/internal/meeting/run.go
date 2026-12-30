@@ -463,6 +463,9 @@ func (s *Service) speak(r *session, from, to Audio) {
 			return
 		}
 		frame = r.voice.next(&frame, time.Now())
+		if r.outGain != nil {
+			r.outGain.process(frame[:])
+		}
 		s.tellJudged(r, false)
 		s.syncFollow(r)
 		s.mu.Unlock()
@@ -488,6 +491,9 @@ func (s *Service) redials(r *session, call Call) {
 				before := r.view
 				s.closeTalk(r)
 				r.voice.restart(time.Now())
+				if r.outGain != nil {
+					r.outGain.reset()
+				}
 				r.cut()
 				logGate(r, before, "redial", false)
 				changed := before.Presentation != "" || before.FollowUpUntil != nil
