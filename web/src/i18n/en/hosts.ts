@@ -862,6 +862,7 @@ export default {
   '規則': 'Rules',
   '試跑紀錄': 'Trial log',
   '5 小時額度用完': '5-hour quota used up',
+  '7 天額度用完': '7-day quota used up',
   '已撞到用量上限': 'Usage limit hit',
   '已停用派工': 'Assignment disabled',
   '額度用盡': 'Quota exhausted',
