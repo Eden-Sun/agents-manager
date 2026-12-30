@@ -79,9 +79,29 @@ test('一次性跑完：沒有下一次；Bot 不可用維持原本的重新指�
 })
 
 test('日期格式：今天、明天、昨天、7 天內帶星期、跨年加年；列的 title 放完整時區', async () => {
-  const [row] = await rows([{ ...base, id: 'x', code: 'S9', name: '日期', next_due: '2027-01-05T09:30:00Z', last: null }])
-  assert.match(row.textContent ?? '', /下次2027\/01\/05 09:30/)
-  assert.ok(row.querySelector('.project-schedule-fact[title]')?.getAttribute('title')?.includes('2027'), 'tooltip 放完整日期時間')
+  const RealDate = Date
+  const fixed = RealDate.parse('2026-12-20T00:00:00Z')
+  class FrozenDate extends RealDate {
+    constructor()
+    constructor(value: string | number | Date)
+    constructor(year: number, month: number, date?: number, hours?: number, minutes?: number, seconds?: number, ms?: number)
+    constructor(...args: any[]) {
+      if (args.length === 0) super(fixed)
+      else if (args.length === 1) super(args[0])
+      else super(args[0], args[1], args[2], args[3], args[4], args[5], args[6])
+    }
+    static now(): number {
+      return fixed
+    }
+  }
+  globalThis.Date = FrozenDate as unknown as DateConstructor
+  try {
+    const [row] = await rows([{ ...base, id: 'x', code: 'S9', name: '日期', next_due: '2027-01-05T09:30:00Z', last: null }])
+    assert.match(row.textContent ?? '', /下次2027\/01\/05 09:30/)
+    assert.ok(row.querySelector('.project-schedule-fact[title]')?.getAttribute('title')?.includes('2027'), 'tooltip 放完整日期時間')
+  } finally {
+    globalThis.Date = RealDate
+  }
 })
 
 test('排程標題不被右側 Bot 連結擠壓：Bot 移到獨立列、標題只預留選單寬度', async () => {
