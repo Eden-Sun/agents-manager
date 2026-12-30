@@ -99,6 +99,7 @@ type Call struct {
 	intro       [][]byte
 	introUntil  time.Time
 	gate        greetGate
+	cue         *cueWatch
 	timing      greetTiming
 	result      string
 	trace       trace
@@ -700,6 +701,9 @@ func (c *Call) show(call screenCall) {
 	defer c.mu.Unlock()
 	if call.shown {
 		c.screenMuted = call.muted
+		if call.state == StateSpeaking {
+			c.trace.mark(stepSpeaking)
+		}
 		if call.muted || call.state == StateSpeaking {
 			c.cancelGreetingLocked()
 		}
@@ -774,6 +778,9 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 		if call.shown {
 			missing = 0
 			c.show(call)
+		}
+		c.noteCue(screen)
+		if call.shown {
 			continue
 		}
 		if missing++; missing < c.s.Timing.LostChecks {

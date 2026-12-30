@@ -714,3 +714,93 @@ func TestTheConnectLineSaysWhyACueWasNotClean(t *testing.T) {
 		})
 	}
 }
+
+func connectLine(t *testing.T, frames int, deaf bool, edit func(b *fakeBots, a *fakeAudio, c *Call, l *Link)) string {
+	t.Helper()
+	logged := &logBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	b := newBots()
+	b.page = "User (voice): 請跟使用者打個招呼。\n"
+	s, a, _ := greeter(b, frames)
+	s.NewID = func() string { return t.Name() }
+	call, l := dial(t, s)
+	waitState(t, l, func(v View) bool { return v.State == StateListening })
+	edit(b, a, call, l)
+	find := func() string {
+		logged.mu.Lock()
+		defer logged.mu.Unlock()
+		for _, line := range strings.Split(logged.b.String(), "\n") {
+			if strings.Contains(line, "voice call connect") && strings.Contains(line, "call="+t.Name()+" ") {
+				return line
+			}
+		}
+		return ""
+	}
+	for end := time.Now().Add(3 * time.Second); find() == ""; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			call.End(EndHangup, "")
+			break
+		}
+	}
+	for find() == "" {
+		time.Sleep(time.Millisecond)
+	}
+	return find()
+}
+
+func answer(a *fakeAudio) {
+	a.dev.mu.Lock()
+	a.dev.voice = true
+	a.dev.mu.Unlock()
+}
+
+func TestTheConnectLineCarriesTheCueCaptionAndSpeaking(t *testing.T) {
+	got := connectLine(t, 3, false, func(b *fakeBots, a *fakeAudio, c *Call, l *Link) {
+		decided(t, l)
+		b.set(func(b *fakeBots) {
+			b.page += "\n⏺ hello\n\nUser (voice): 請跟使用者打個招呼。\n"
+			b.line = "✔ Call · speaking"
+		})
+		waitState(t, l, func(v View) bool { return v.State == StateSpeaking })
+		time.Sleep(20 * time.Millisecond)
+		answer(a)
+	})
+	for _, want := range []string{"cue_caption_ms=", "speaking_ms=", "first_bot_sound_ms="} {
+		if !strings.Contains(got, want) {
+			t.Fatal(want, got)
+		}
+	}
+	if strings.Contains(got, "招呼") {
+		t.Fatal("text in the log")
+	}
+}
+
+func TestAnEarlierCueOnTheScreenIsNotThisCallsCaption(t *testing.T) {
+	got := connectLine(t, 3, false, func(_ *fakeBots, a *fakeAudio, _ *Call, l *Link) {
+		decided(t, l)
+		answer(a)
+	})
+	if strings.Contains(got, "cue_caption_ms") || !strings.Contains(got, "first_bot_sound_ms=") {
+		t.Fatal(got)
+	}
+}
+
+func TestTheConnectLineWithoutACueOrWithACancelledOne(t *testing.T) {
+	for name, c := range map[string]struct {
+		frames int
+		screen string
+	}{"no cue file": {frames: 0}, "cancelled": {frames: 3, screen: "◯ Call muted · listening"}} {
+		t.Run(name, func(t *testing.T) {
+			got := connectLine(t, c.frames, false, func(b *fakeBots, _ *fakeAudio, _ *Call, _ *Link) {
+				if c.screen != "" {
+					b.set(func(b *fakeBots) { b.line = c.screen })
+				}
+			})
+			if strings.Contains(got, "cue_caption_ms") || strings.Contains(got, "cue_start_ms") || !strings.Contains(got, "listening_ms=") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
