@@ -28,11 +28,11 @@ func TestTheLastBoundaryAndItsIdleNoticeAreReadFromTheTranscript(t *testing.T) {
 	if info == nil || info.Trigger != want.Trigger || info.Idle != want.Idle || *info.PreTokens != *want.PreTokens || *info.PostTokens != *want.PostTokens {
 		t.Fatalf("info = %+v, want %+v", info, want)
 	}
-	if got := NoteText(info); got != "Claude 閒置壓縮：286K tokens → 摘要 11K tokens" {
+	if got := NoteText(info); got != "Claude 閒置壓縮 · 已壓縮 28.6 萬 → 1.1 萬" {
 		t.Errorf("note = %q", got)
 	}
 	notIdle := strings.Join(strings.Split(compactTail, "\n")[:3], "\n")
-	if got := NoteText(FromTranscriptTail(notIdle)); got != "Claude 自動壓縮（context 快滿）：286K tokens → 摘要 11K tokens" {
+	if got := NoteText(FromTranscriptTail(notIdle)); got != "Claude 自動壓縮（context 快滿） · 已壓縮 28.6 萬 → 1.1 萬" {
 		t.Errorf("not-idle note = %q", got)
 	}
 	if FromTranscriptTail(`{"type":"user"}`) != nil {
@@ -42,14 +42,14 @@ func TestTheLastBoundaryAndItsIdleNoticeAreReadFromTheTranscript(t *testing.T) {
 
 func TestAnIdleNoticeBeforeTheLastBoundaryDoesNotCount(t *testing.T) {
 	text := compactTail + "\n" + `{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual","preTokens":900}}`
-	if got := NoteText(FromTranscriptTail(text)); got != "手動 /compact：900 tokens → 摘要" {
+	if got := NoteText(FromTranscriptTail(text)); got != "手動 /compact · 已壓縮 900 →" {
 		t.Errorf("note = %q", got)
 	}
 }
 
 func TestTheCarriedFormFromARemoteHostReadsTheSame(t *testing.T) {
 	carried := Carried(decodeFixture(t, `{"agm_compact": {"trigger": "auto", "idle": true, "pre_tokens": 286047}}`))
-	if got := NoteText(carried); got != "Claude 閒置壓縮：286K tokens → 摘要" {
+	if got := NoteText(carried); got != "Claude 閒置壓縮 · 已壓縮 28.6 萬 →" {
 		t.Errorf("carried note = %q", got)
 	}
 	if Carried(decodeFixture(t, `{}`)) != nil {

@@ -1,11 +1,10 @@
 package classify
 
 import (
-	"fmt"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/compactnote"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
@@ -66,13 +65,6 @@ func FromTranscriptTail(text string) *CompactInfo {
 	return found
 }
 
-func tokens(n int64) string {
-	if n >= 1000 {
-		return fmt.Sprintf("%dK", (n+500)/1000)
-	}
-	return strconv.FormatInt(n, 10)
-}
-
 func NoteText(info *CompactInfo) string {
 	if info == nil {
 		return unknownNote + "。"
@@ -86,13 +78,17 @@ func NoteText(info *CompactInfo) string {
 	case info.Trigger == "auto":
 		head = autoNote
 	}
-	switch {
-	case info.PreTokens != nil && info.PostTokens != nil:
-		return head + "：" + tokens(*info.PreTokens) + " tokens → 摘要 " + tokens(*info.PostTokens) + " tokens"
-	case info.PreTokens != nil:
-		return head + "：" + tokens(*info.PreTokens) + " tokens → 摘要"
+	if info.PreTokens == nil || *info.PreTokens <= 0 {
+		return head + "。"
 	}
-	return head + "。"
+	return compactnote.WithSize(head, *info.PreTokens, deref(info.PostTokens))
+}
+
+func deref(n *int64) int64 {
+	if n == nil {
+		return 0
+	}
+	return *n
 }
 
 func IsScreenNotice(text string) bool {

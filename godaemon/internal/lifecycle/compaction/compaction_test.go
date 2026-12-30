@@ -99,7 +99,7 @@ func (e env) want(status string, notes []string, events ...string) {
 }
 
 const auto = `{"agm_compact":{"trigger":"auto","pre_tokens":286047,"post_tokens":11362}}`
-const autoNote = "Claude 自動壓縮（context 快滿）：286K tokens → 摘要 11K tokens"
+const autoNote = "Claude 自動壓縮（context 快滿） · 已壓縮 28.6 萬 → 1.1 萬"
 
 func TestAnEmptyExternalTurnIsClosedWithTheNoteAndAReplayAddsNothing(t *testing.T) {
 	e := setup(t, turn("external", "NULL"))
@@ -128,7 +128,7 @@ func TestAWarmCompactAlreadyHasItsNoteButTheTurnStillCloses(t *testing.T) {
 	e.host.warm = &at
 	e.record(`{}`)
 	e.want("completed", nil, "turn", "flush", "status")
-	if _, ok, err := e.CodexScreenNote(ctx, "b", "c", "3s"); err != nil || ok {
+	if _, ok, err := e.CodexScreenNote(ctx, "b", "c", "3s", 0); err != nil || ok {
 		t.Fatal(ok, err)
 	}
 }
@@ -136,14 +136,14 @@ func TestAWarmCompactAlreadyHasItsNoteButTheTurnStillCloses(t *testing.T) {
 func TestTheCodexScreenNoteIsWrittenOncePerWindow(t *testing.T) {
 	e := setup(t, "")
 	for duration, want := range map[string]string{"": "Codex 已壓縮對話。", "3s": "Codex 已壓縮 · 3s"} {
-		if got, ok, err := e.CodexScreenNote(ctx, "b", "c", duration); err != nil || !ok || got != want {
+		if got, ok, err := e.CodexScreenNote(ctx, "b", "c", duration, 0); err != nil || !ok || got != want {
 			t.Fatal(got, ok, err)
 		}
 	}
 	if _, err := e.raw.Exec("INSERT INTO messages (id, conversation_id, role, content, source, created_at) VALUES ('m','c','system','Codex 已壓縮 · 3s','system',?)", db.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := e.CodexScreenNote(ctx, "b", "c", "3s"); err != nil || ok {
+	if _, ok, err := e.CodexScreenNote(ctx, "b", "c", "3s", 0); err != nil || ok {
 		t.Fatal(ok, err)
 	}
 }

@@ -1691,12 +1691,12 @@ func TestACompactSessionStartNotesTheCompactionAndClosesTheEmptyTurn(t *testing.
 	if e.status("ext") != "completed" {
 		t.Fatal("the empty external turn closes", e.status("ext"))
 	}
-	if got := e.one("SELECT group_concat(content, '|') FROM (SELECT content FROM messages WHERE turn_id='ext' AND role='system' ORDER BY rowid)"); got != "Claude 閒置壓縮：286K tokens → 摘要 11K tokens" {
+	if got := e.one("SELECT group_concat(content, '|') FROM (SELECT content FROM messages WHERE turn_id='ext' AND role='system' ORDER BY rowid)"); got != "Claude 閒置壓縮 · 已壓縮 28.6 萬 → 1.1 萬" {
 		t.Fatal("one compaction note, idempotent", got)
 	}
 	e.sql("UPDATE messages SET created_at='2026-01-01T00:00:00.000Z' WHERE conversation_id='cc'")
 	e.send("c", "claude", `{"hook_event_name":"SessionStart","source":"compact","session_id":"s-cmp","transcript_path":"/Users/me/.claude/projects/x/s.jsonl","agm_compact":{"trigger":"manual","idle":false,"pre_tokens":900}}`)
-	if got := e.one("SELECT content FROM messages WHERE conversation_id='cc' ORDER BY created_at DESC, rowid DESC LIMIT 1"); got != "手動 /compact：900 tokens → 摘要" {
+	if got := e.one("SELECT content FROM messages WHERE conversation_id='cc' ORDER BY created_at DESC, rowid DESC LIMIT 1"); got != "手動 /compact · 已壓縮 900 →" {
 		t.Fatal("remote agm_compact is noted", got)
 	}
 }
