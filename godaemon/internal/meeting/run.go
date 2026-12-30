@@ -454,6 +454,10 @@ func (s *Service) speak(r *session, from, to Audio) {
 			return
 		}
 		frame = r.voice.next(&frame, time.Now())
+		if r.outGain == nil {
+			r.outGain = newGainStage(s.gainDB())
+		}
+		r.outGain.process(frame[:])
 		s.tellJudged(r, false)
 		s.mu.Unlock()
 		if to.WriteFrame(r.ctx, &frame) != nil {
@@ -476,6 +480,9 @@ func (s *Service) redials(r *session, call Call) {
 			s.mu.Lock()
 			if r.ctx.Err() == nil {
 				r.voice.restart(time.Now())
+				if r.outGain != nil {
+					r.outGain.reset()
+				}
 				r.cut()
 				if r.view.Reconnecting != on {
 					r.view.Reconnecting = on

@@ -80,6 +80,7 @@ type Config struct {
 	Joiner   Joiner
 	Calls    MeetingSlots
 	Dir      string
+	GainDB   func() int
 	Entry    func(context.Context, string) bool
 	Lead     func(context.Context, string) bool
 	Eligible func(context.Context, string) bool
@@ -122,6 +123,14 @@ type session struct {
 	spkSink    speakerSink
 	lastUserAt time.Time
 	spkNoTiles bool
+	outGain    *gainStage
+}
+
+func (s *Service) gainDB() int {
+	if s.cfg.GainDB != nil {
+		return s.cfg.GainDB()
+	}
+	return 0
 }
 
 func (s *Service) isLead(ctx context.Context, bot string) bool {

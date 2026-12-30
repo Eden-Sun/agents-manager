@@ -5,6 +5,7 @@ import (
 	"math"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ type phone struct {
 	mu    sync.Mutex
 	heard [][]byte
 	n     int
+	amp   atomic.Int32
 	done  chan error
 	caps  chan meeting.Caption
 	tick  *time.Ticker
@@ -39,8 +41,12 @@ func (g *phone) ReadFrame(ctx context.Context, f *meeting.Frame) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	amp := g.amp.Load()
+	if amp == 0 {
+		amp = 16000
+	}
 	for i := 0; i < len(f); i += 2 {
-		x := int16(16000 * math.Sin(2*math.Pi*660*float64(g.n)/24000))
+		x := int16(float64(amp) * math.Sin(2*math.Pi*660*float64(g.n)/24000))
 		f[i], f[i+1] = byte(x), byte(uint16(x)>>8)
 		g.n++
 	}
