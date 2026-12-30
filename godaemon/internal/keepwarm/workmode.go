@@ -222,7 +222,7 @@ WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"
 			cacheAge = lineAge
 		}
 	}
-	if ttl < KeepWarmAfterSecs || cacheAge < KeepWarmAfterSecs || cacheAge >= ttl {
+	if ttl < KeepWarmAfterSecs || cacheAge >= ttl {
 		return true, nil, nil
 	}
 	var over bool
@@ -261,6 +261,9 @@ WHERE c.bot_id = ? AND `+db.KeepWarmCridSQL("t.client_request_id"), bot.ID)
 	ageSecs := int64(now.Sub(anchorT) / time.Second)
 	if compactReady {
 		return true, &Plan{Step: StepWarmCompact, Anchor: *anchor, AgeSecs: ageSecs, Text: WorkModeKeepWarmText}, nil
+	}
+	if cacheAge < KeepWarmAfterSecs {
+		return true, nil, nil
 	}
 	var round int64
 	if err := s.db.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM turns t JOIN conversations c ON c.id = t.conversation_id

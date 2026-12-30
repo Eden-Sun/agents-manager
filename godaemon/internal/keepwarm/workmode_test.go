@@ -504,3 +504,14 @@ func TestWorkModeCycleRestartsAfterNewActivity(t *testing.T) {
 	e.kept(bot, "k2", plus(258), "completed")
 	e.wantStep(bot, run, plus(316), StepWarmCompact)
 }
+
+func TestWorkModeCompactWindowOpensTwoMinutesBeforeTheSlot(t *testing.T) {
+	e := newEnv(t)
+	bot, run := e.advisor("a", "claude")
+	run = e.status(run, tokens(500_000))
+	e.workMode(1)
+	e.wantRound(bot, run, 58, 0)
+	e.kept(bot, "k1", plus(58), "completed")
+	e.wantStep(bot, run, plus(115), StepWarmCompact)
+	e.wantStep(bot, run, plus(116).Add(time.Second), StepKeepWarm)
+}
