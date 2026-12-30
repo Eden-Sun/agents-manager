@@ -134,6 +134,19 @@ if (mode === 'slides') {
     await window.__shareSender.replaceTrack(window.__cloneTrack);
     return true;
   };
+  window.__swapLateReplace = async () => {
+    const c = window.__shareTrack.clone();
+    window.__cloneTrack = c;
+    window.__swapSender = window.__shareSender;
+    window.__shareSender = null;
+    window.__shareTrack.stop();
+    return true;
+  };
+  window.__finishSwap = async () => {
+    await window.__swapSender.replaceTrack(window.__cloneTrack);
+    window.__shareSender = window.__swapSender;
+    return true;
+  };
   window.__swapStopClone = async () => {
     const c = window.__shareTrack.clone();
     window.__cloneTrack = c;

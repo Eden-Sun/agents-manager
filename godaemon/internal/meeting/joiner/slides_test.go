@@ -1188,6 +1188,64 @@ func TestSlidesSwapStopCloneWithinTickKeepsSharing(t *testing.T) {
 	}
 }
 
+func TestSlidesPendingPageStopStateShareThenReplace(t *testing.T) {
+	_, s, events := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	var stopped bool
+	if err := s.eval("__swapLateReplace()", &stopped); err != nil || !stopped {
+		t.Fatalf("stop sending track: %v %v", stopped, err)
+	}
+	out := slideCmd(t, s, "state")
+	m, _ := out.(map[string]any)
+	if sharing, _ := m["sharing"].(bool); !sharing {
+		t.Fatalf("state while a page stop is pending must answer sharing: %v", out)
+	}
+	if phase, _ := m["phase"].(string); phase != "unknown" {
+		t.Fatalf("state while a page stop is pending must answer phase unknown: %v", out)
+	}
+	shareOut := slideShare(t, s, slideShareLabel)
+	sm, _ := shareOut.(map[string]any)
+	if ok, _ := sm["ok"].(bool); !ok {
+		t.Fatalf("share while a page stop is pending must answer ok: %v", shareOut)
+	}
+	if already, _ := sm["already"].(bool); !already {
+		t.Fatalf("share while a page stop is pending must answer already without a click: %v", shareOut)
+	}
+	var replaced bool
+	if err := s.eval("__finishSwap()", &replaced); err != nil || !replaced {
+		t.Fatalf("late replace: %v %v", replaced, err)
+	}
+	awaitSharing(t, s, true)
+	time.Sleep(700 * time.Millisecond)
+	got := drainSlideEvents(events, 100*time.Millisecond)
+	if hasSlideEvent(got, "stopped_by_page") {
+		t.Fatalf("pending page stop replaced within 200 ms must not send stopped_by_page: %v", got)
+	}
+	out = slideCmd(t, s, "stop")
+	if out != true {
+		t.Fatalf("stop cmd: %v", out)
+	}
+	waitFor(t, 10*time.Second, "late swap clone ended by stop", func() bool {
+		var st string
+		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st == "ended"
+	})
+	got = drainSlideEvents(events, 1*time.Second)
+	ends := 0
+	for _, e := range got {
+		for _, code := range []string{"stopped_by_page", "stopped_by_user", "ended_other", "lost"} {
+			if strings.Contains(e, `"code":"`+code+`"`) {
+				ends++
+			}
+		}
+	}
+	if ends != 1 || !hasSlideEvent(got, "stopped_by_user") {
+		t.Fatalf("user stop after the late replace must write exactly one end line (stopped_by_user), got %d ends in %v", ends, got)
+	}
+}
+
 func TestSlidesEndedFirstSenderLiveCloneSecondShares(t *testing.T) {
 	_, s, _ := joinedSlidesCapture(t)
 	shareBlue(t, s)

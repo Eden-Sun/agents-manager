@@ -266,7 +266,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       let lastSentFrames = 0, lastSendAt = 0, lastSentBytes = 0;
       let lastPressAt = 0, lastPressLabel = '', grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
       let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
-      let pendingEnd = null, pendingStopByPage = false;
+      let pendingEnd = null, pendingStopByPage = false, pendingStopAt = 0;
       const slideEvent = (code, extra) => { try { send('slides:' + JSON.stringify(Object.assign({ code }, extra || {}))) } catch {} };
       const markEnded = reason => { lastEnd = reason; endedSinceGrant = true };
       const errName = err => String(err && err.name ? err.name : 'Error').slice(0, 40);
@@ -291,13 +291,15 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const connCount = () => pcs.filter(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && slideTracks.has(x.track)) } catch { return false } }).length;
       const resolvePendingStop = () => {
         if (!pendingStopByPage) return;
+        if (N.now() - pendingStopAt < 200) return;
         pendingStopByPage = false;
+        pendingStopAt = 0;
         if (stopCause) return;
         if (attachedNow()) { slideEvent('clone_stopped', { connections: connCount() }); return }
         if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
       };
       const runningShare = () => {
-        resolvePendingStop();
+        if (pendingStopByPage) return true;
         const nowMs = N.now();
         return attachedNow() || (grantedAt > 0 && !endedSinceGrant && (nowMs - grantedAt < 15000 || (lastAttachedAt >= grantedAt && nowMs - lastAttachedAt <= 10000)));
       };
@@ -312,7 +314,10 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
             const wasSending = !!mine && mine.sender.track === t;
             const othersSending = [...slideTracks].some(x => x !== t && x.readyState !== 'ended' && pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(sd => sd.track === x) } catch { return false } }));
             if (!othersLive) { pendingStopByPage = false; if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
-            else if (wasSending && !othersSending) pendingStopByPage = true;
+            else if (wasSending && !othersSending) {
+              if (!slideTimer) { if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
+              else { pendingStopByPage = true; pendingStopAt = N.now() }
+            }
             else slideEvent('clone_stopped', { connections: connCount() });
           }
           t.__amStopLogged = true;
@@ -366,7 +371,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) { const reason = pendingEnd; pendingEnd = null; markEnded(reason); slideEvent('lost', Object.assign({ reason }, termExtra())) }
       };
       const computePhase = () => {
-        resolvePendingStop();
+        if (pendingStopByPage) return 'unknown';
         confirmLost();
         const a = senderOf();
         const attached = !!a && a.sender.track.readyState !== 'ended';
@@ -428,6 +433,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         seenAttached = false;
         pendingEnd = null;
         pendingStopByPage = false;
+        pendingStopAt = 0;
         endedSinceGrant = true;
         lastSentFrames = 0;
         lastSentBytes = 0;
