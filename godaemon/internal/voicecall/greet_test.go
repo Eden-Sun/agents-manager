@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -604,6 +605,7 @@ func TestSoundJustBeforeTheCueCountsForItsLine(t *testing.T) {
 	c, l := dial(t, s)
 	before := time.Now()
 	say(c, l, userMaybePeak)
+	time.Sleep(duckHold)
 	close(s.Audio.(slowAudio).open)
 	if got := decided(t, l); got != GreetSent {
 		t.Fatal(got)
@@ -712,5 +714,297 @@ func TestTheConnectLineSaysWhyACueWasNotClean(t *testing.T) {
 				t.Fatal(got)
 			}
 		})
+	}
+}
+
+func connectLine(t *testing.T, frames int, deaf bool, edit func(b *fakeBots, a *fakeAudio, c *Call, l *Link)) string {
+	t.Helper()
+	logged := &logBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	b := newBots()
+	b.page = "User (voice): 請跟使用者打個招呼。\n"
+	s, a, _ := greeter(b, frames)
+	s.NewID = func() string { return t.Name() }
+	call, l := dial(t, s)
+	waitState(t, l, func(v View) bool { return v.State == StateListening })
+	edit(b, a, call, l)
+	find := func() string {
+		logged.mu.Lock()
+		defer logged.mu.Unlock()
+		for _, line := range strings.Split(logged.b.String(), "\n") {
+			if strings.Contains(line, "voice call connect") && strings.Contains(line, "call="+t.Name()+" ") {
+				return line
+			}
+		}
+		return ""
+	}
+	for end := time.Now().Add(3 * time.Second); find() == ""; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			call.End(EndHangup, "")
+			break
+		}
+	}
+	for find() == "" {
+		time.Sleep(time.Millisecond)
+	}
+	return find()
+}
+
+func answer(a *fakeAudio) {
+	a.dev.mu.Lock()
+	a.dev.voice = true
+	a.dev.mu.Unlock()
+}
+
+func TestTheConnectLineCarriesTheCueCaptionAndSpeaking(t *testing.T) {
+	got := connectLine(t, 3, false, func(b *fakeBots, a *fakeAudio, c *Call, l *Link) {
+		decided(t, l)
+		time.Sleep(10 * frameTime)
+		b.set(func(b *fakeBots) {
+			b.page += "\n⏺ hello\n\nUser (voice): 請跟使用者打個招呼。\n"
+			b.line = "✔ Call · speaking"
+		})
+		waitState(t, l, func(v View) bool { return v.State == StateSpeaking })
+		time.Sleep(20 * time.Millisecond)
+		answer(a)
+	})
+	for _, want := range []string{"cue_caption_ms=", "speaking_ms=", "first_bot_sound_ms="} {
+		if !strings.Contains(got, want) {
+			t.Fatal(want, got)
+		}
+	}
+	if strings.Contains(got, "招呼") {
+		t.Fatal("text in the log")
+	}
+}
+
+func TestAnEarlierCueOnTheScreenIsNotThisCallsCaption(t *testing.T) {
+	got := connectLine(t, 3, false, func(_ *fakeBots, a *fakeAudio, _ *Call, l *Link) {
+		decided(t, l)
+		answer(a)
+	})
+	if strings.Contains(got, "cue_caption_ms") || !strings.Contains(got, "first_bot_sound_ms=") {
+		t.Fatal(got)
+	}
+}
+
+func TestTheConnectLineWithoutACueOrWithACancelledOne(t *testing.T) {
+	for name, c := range map[string]struct {
+		frames int
+		screen string
+	}{"no cue file": {frames: 0}, "cancelled": {frames: 3, screen: "◯ Call muted · listening"}} {
+		t.Run(name, func(t *testing.T) {
+			got := connectLine(t, c.frames, false, func(b *fakeBots, _ *fakeAudio, _ *Call, _ *Link) {
+				if c.screen != "" {
+					b.set(func(b *fakeBots) { b.line = c.screen })
+				}
+			})
+			if strings.Contains(got, "cue_caption_ms") || strings.Contains(got, "cue_start_ms") || !strings.Contains(got, "listening_ms=") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+type countingBots struct {
+	*fakeBots
+	screens, composers *atomic.Int64
+}
+
+func (b countingBots) Screen(ctx context.Context, id, run string) (string, error) {
+	b.screens.Add(1)
+	return b.fakeBots.Screen(ctx, id, run)
+}
+
+func (b countingBots) Composer(ctx context.Context, id, run string) (string, error) {
+	b.composers.Add(1)
+	return b.fakeBots.Composer(ctx, id, run)
+}
+
+func TestOnlyTheDialAfterTypingPollsFaster(t *testing.T) {
+	for name, meeting := range map[string]bool{"phone call": false, "meeting": true} {
+		t.Run(name, func(t *testing.T) {
+			b := newBots()
+			b.onEnter = func(b *fakeBots) { b.line = "✔ Call · connecting" }
+			counted := countingBots{b, &atomic.Int64{}, &atomic.Int64{}}
+			s, _ := newService(b)
+			s.Bots = counted
+			s.Timing.Dial, s.Timing.Connect, s.Timing.Poll, s.Timing.Start = 100*time.Millisecond, 10*time.Millisecond, 200*time.Millisecond, 5*time.Second
+			s.Timing.Talk = time.Hour
+			var l *Link
+			var c *Call
+			if meeting {
+				slot, ok := s.ReserveMeeting()
+				if !ok {
+					t.Fatal("no slot")
+				}
+				defer slot.Release()
+				c, l, _ = slot.Start(t.Context(), "b1", MeetingCall{Name: "x"})
+			} else {
+				c, l = dial(t, s)
+			}
+			for len(b.sent()) == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			before := counted.screens.Load()
+			time.Sleep(500 * time.Millisecond)
+			dialling := counted.screens.Load() - before
+			if meeting && dialling > 16 || !meeting && dialling < 25 {
+				t.Fatal("screen reads while connecting", dialling)
+			}
+			b.set(func(b *fakeBots) { b.line = "✔ Call · listening" })
+			waitState(t, l, func(v View) bool { return v.State == StateListening })
+			if meeting {
+				c.End(EndHangup, "")
+				<-c.done
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+			before = counted.screens.Load()
+			time.Sleep(600 * time.Millisecond)
+			if got := counted.screens.Load() - before; got > 4 {
+				t.Fatal("screen reads once connected", got)
+			}
+		})
+	}
+}
+
+func TestTheComposerIsNotReadFasterThanBefore(t *testing.T) {
+	b := newBots()
+	b.onEnter = func(*fakeBots) {}
+	counted := countingBots{b, &atomic.Int64{}, &atomic.Int64{}}
+	s, _ := newService(b)
+	s.Bots = counted
+	s.Timing.Dial, s.Timing.Connect, s.Timing.Start = 100*time.Millisecond, 10*time.Millisecond, 600*time.Millisecond
+	_, l := dial(t, s)
+	waitEnd(t, l)
+	if got := counted.composers.Load(); got > 10 {
+		t.Fatal("composer reads", got)
+	}
+}
+
+type speaksAfterListening struct {
+	*fakeBots
+	listened *atomic.Int64
+}
+
+func (b speaksAfterListening) Screen(ctx context.Context, id, run string) (string, error) {
+	screen, err := b.fakeBots.Screen(ctx, id, run)
+	if strings.Contains(screen, "Call · listening") && b.listened.Add(1) > 1 {
+		screen = strings.Replace(screen, "Call · listening", "Call · speaking", 1)
+	}
+	return screen, err
+}
+
+func TestSpeakingAtTheLastLookBeforeTheCueIsInTheLine(t *testing.T) {
+	logged := &logBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	b := newBots()
+	s, _, _ := greeter(b, 3)
+	s.Bots = speaksAfterListening{b, &atomic.Int64{}}
+	s.NewID = func() string { return t.Name() }
+	_, l := dial(t, s)
+	if got := decided(t, l); got == GreetSent {
+		t.Fatal(got)
+	}
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(time.Millisecond) {
+		logged.mu.Lock()
+		text := logged.b.String()
+		logged.mu.Unlock()
+		if i := strings.Index(text, "call="+t.Name()+" "); i >= 0 {
+			if line, _, _ := strings.Cut(text[i:], "\n"); !strings.Contains(line, "speaking_ms=") {
+				t.Fatal(line)
+			}
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("no line")
+		}
+	}
+}
+
+func TestALaterIdenticalSentenceIsNotTheCue(t *testing.T) {
+	const said = "\n⏺ hello\n\nUser (voice): 請跟使用者打個招呼。\n"
+	for name, c := range map[string]struct {
+		frames int
+		end    func(b *fakeBots, a *fakeAudio, c *Call, l *Link)
+	}{
+		"logged": {frames: 3, end: func(_ *fakeBots, a *fakeAudio, _ *Call, _ *Link) { answer(a) }},
+		"cancelled": {frames: 200, end: func(b *fakeBots, _ *fakeAudio, _ *Call, _ *Link) {
+			b.set(func(b *fakeBots) { b.line = "✔ Call · speaking" })
+		}},
+		"spoken over": {frames: 200, end: func(_ *fakeBots, _ *fakeAudio, c *Call, l *Link) {
+			say(c, l, userVoicePeak, userVoicePeak, userVoicePeak)
+			c.mu.Lock()
+			proven, dropped := c.gate.proven, c.gate.dropped
+			c.mu.Unlock()
+			if proven == 0 || !dropped {
+				t.Error("the user did not interrupt the cue", proven, dropped)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBots()
+			s, a, _ := greeter(b, c.frames)
+			call, l := dial(t, s)
+			decided(t, l)
+			time.Sleep(3 * frameTime)
+			c.end(b, a, call, l)
+			time.Sleep(100 * time.Millisecond)
+			b.set(func(b *fakeBots) { b.page += said })
+			time.Sleep(100 * time.Millisecond)
+			call.End(EndHangup, "")
+			<-call.done
+			if call.trace.marked(stepCueCaption) {
+				t.Fatal("counted as the cue")
+			}
+		})
+	}
+}
+
+type unreadyOnce struct {
+	*fakeBots
+	after *atomic.Int64
+}
+
+func (b unreadyOnce) Composer(ctx context.Context, id, run string) (string, error) {
+	if len(b.sent()) == 0 {
+		return b.fakeBots.Composer(ctx, id, run)
+	}
+	if b.after.Add(1) == 1 {
+		return "unready", nil
+	}
+	return "empty", nil
+}
+
+func TestOnlyAFreshComposerReadCanFindItHidden(t *testing.T) {
+	b := newBots()
+	b.onEnter = func(*fakeBots) {}
+	s, _ := newService(b)
+	after := &atomic.Int64{}
+	s.Bots = unreadyOnce{b, after}
+	s.Timing.Dial, s.Timing.Connect, s.Timing.Hidden, s.Timing.Start = 200*time.Millisecond, 10*time.Millisecond, 50*time.Millisecond, 5*time.Second
+	_, l := dial(t, s)
+	for end := time.Now().Add(3 * time.Second); after.Load() < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the composer was not read again")
+		}
+	}
+	b.set(func(b *fakeBots) { b.line = "✔ Call · listening" })
+	waitState(t, l, listening)
+}
+
+func TestALineOnTheScreenBeforeTheCueStartsIsNotItsCaption(t *testing.T) {
+	const said = "User (voice): 請跟使用者打個招呼。"
+	w := watchCue("")
+	if w.heard(said, false) || w.heard(said, true) {
+		t.Fatal("an earlier line was taken for the cue")
+	}
+	if !w.heard(said+"\n\n⏺ hello\n\n"+said, true) {
+		t.Fatal("the cue's own line was missed")
 	}
 }
