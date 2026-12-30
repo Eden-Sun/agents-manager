@@ -138,7 +138,8 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
                 const itemRoleName = (roles.find((r) => r.id === itemRoleId) ?? roles[0]).name
                 const selectable = !item.auto
                 const isSelected = selectedItem?.id === item.id
-                const reason = item.failure && meetingCodeMessage(item.failure, t, itemRoleName, true)
+                const guestBlocked = item.auto && !item.guest
+                const reason = item.failure && !(guestBlocked && item.failure === 'guest_disabled') && meetingCodeMessage(item.failure, t, itemRoleName, true)
                 return (
                   <div
                     key={item.id}
@@ -179,7 +180,12 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
                         {t('目前由 {name} 自動加入，勾選會改由此 Bot', { name: otherBotName(item.auto_bot_id) })}
                       </small>
                     ) : null}
-                    {!item.guest ? <small className="mtg-pick-warn">{t('訪客連結還沒開，請先到會議裡打開')}</small> : null}
+                    {guestBlocked ? (
+                      <small className="mtg-pick-warn upcoming-guest-warn" data-k={`meeting-pick-guest-warn-${item.id}`} role="alert">
+                        {t('訪客無法加入，請開放訪客或手動處理')}
+                      </small>
+                    ) : null}
+                    {!item.auto && !item.guest ? <small className="mtg-pick-warn">{t('訪客連結還沒開，請先到會議裡打開')}</small> : null}
                     {reason ? <small className="mtg-pick-warn">{reason}</small> : null}
                   </div>
                 )

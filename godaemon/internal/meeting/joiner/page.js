@@ -205,7 +205,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     if (expired) return n;
     if (n >= 2) met = true;
     if (n === 1) {
-      if (alone === null) alone = now + (met ? p.alone : p.initialWait);
+      if (alone === null) alone = now + Math.max(0, (p.startAt || 0) - Date.now()) + (met ? p.alone : p.initialWait);
       if (now >= alone) { send('alone'); goodbye() }
     } else alone = null;
     return n;

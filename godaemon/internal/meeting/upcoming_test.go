@@ -3,9 +3,11 @@ package meeting
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -30,7 +32,7 @@ func TestUpcomingApproval(t *testing.T) {
 		notices := 0
 		s.cfg.Notify = func(string, string) { notices++ }
 		guest := false
-		v := appointment{ID: "m", Title: "private title", Start: time.Now().Add(3 * time.Minute), End: time.Now().Add(time.Hour), Guest: &guest}
+		v := appointment{ID: "m", Title: "private title", Start: time.Now().Add(9 * time.Minute), End: time.Now().Add(time.Hour), Guest: &guest}
 		syncList := func(delay int, due bool) {
 			t.Helper()
 			got, err := s.replaceUpcoming(t.Context(), "bot", []appointment{v})
@@ -45,7 +47,7 @@ func TestUpcomingApproval(t *testing.T) {
 		}
 		toggleApproval(t, s)
 		syncList(300, false)
-		v.Start = time.Now().Add(90 * time.Second)
+		v.Start = time.Now().Add(5*time.Minute + 30*time.Second)
 		syncList(20, false)
 		advance(31 * time.Second)
 		syncList(20, false)
@@ -54,7 +56,7 @@ func TestUpcomingApproval(t *testing.T) {
 		if notices != 1 {
 			t.Fatal(notices)
 		}
-		if s.agenda.due("other", "m", time.Now()) || s.agenda.due("bot", "m", time.Now().Add(freshFor)) {
+		if s.agenda.due("other", "m", time.Now(), s.leadTime()) || s.agenda.due("bot", "m", time.Now().Add(freshFor), s.leadTime()) {
 			t.Fatal("approval escaped scope")
 		}
 		raw, err := os.ReadFile(s.tickPath())
@@ -71,7 +73,7 @@ func TestUpcomingApproval(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.agenda.due("bot", "m", time.Now()) {
+		if s.agenda.due("bot", "m", time.Now(), s.leadTime()) {
 			t.Fatal("stale after restart")
 		}
 		syncList(20, true)
@@ -134,7 +136,7 @@ func TestUpcomingTurnTimeoutAndCancel(t *testing.T) {
 				s.Leave()
 			}
 			advance(91 * time.Second)
-			if f.dialled != "" || s.agenda.due("bot", "m", time.Now()) == cancel {
+			if f.dialled != "" || s.agenda.due("bot", "m", time.Now(), s.leadTime()) == cancel {
 				t.Fatal("wrong retry")
 			}
 			if !cancel && s.Current().EndReason != "meeting_turn_timeout" {
@@ -393,7 +395,7 @@ func TestSpecialistCalendarTickAndLeadJoinsIt(t *testing.T) {
 				t.Fatalf("joined meeting still listed for %s: %v", bot, items)
 			}
 		}
-		if s.agenda.due("spec", "m", time.Now()) || s.agenda.due("lead", "m", time.Now()) {
+		if s.agenda.due("spec", "m", time.Now(), s.leadTime()) || s.agenda.due("lead", "m", time.Now(), s.leadTime()) {
 			t.Fatal("joined meeting is due again")
 		}
 		if _, err := tickUpcoming(t, s, "spec", `{"auto":true}`); err != ErrState {
@@ -537,6 +539,106 @@ func TestTickingAutoClearsStaleAndSpecialistTicks(t *testing.T) {
 		}
 		if item := upcomingItem(t, readUpcoming(t, s, "spec"), "m"); item["auto"] != false || item["auto_bot_id"] != "lead" {
 			t.Fatal("specialist does not see the lead tick:", item)
+		}
+	})
+}
+
+func TestUpcomingLeadTimeFollowsSetting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := setup(t)
+		lead := 0
+		s.cfg.LeadMinutes = func() int { return lead }
+		guest := true
+		v := appointment{ID: "m", Title: "test", Start: time.Now().Add(30 * time.Minute), End: time.Now().Add(2 * time.Hour), Guest: &guest}
+		poll := func(until time.Duration, delay int, due bool) {
+			t.Helper()
+			v.Start = time.Now().Add(until)
+			got, err := s.replaceUpcoming(t.Context(), "bot", []appointment{v})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := json.Marshal(got)
+			if got.(map[string]any)["next_seconds"] != delay || strings.Contains(string(data), `"join":["m"]`) != due || s.agenda.due("bot", "m", time.Now(), s.leadTime()) != due {
+				t.Fatal(until, lead, string(data))
+			}
+		}
+		poll(30*time.Minute, 300, false)
+		toggleApproval(t, s)
+		poll(11*time.Minute, 300, false)
+		poll(10*time.Minute, 60, false)
+		poll(6*time.Minute+time.Second, 60, false)
+		poll(6*time.Minute, 20, false)
+		poll(5*time.Minute+time.Second, 20, false)
+		poll(5*time.Minute, 20, true)
+		lead = 10
+		poll(15*time.Minute+time.Second, 300, false)
+		poll(15*time.Minute, 60, false)
+		poll(11*time.Minute, 20, false)
+		poll(10*time.Minute, 20, true)
+		lead = 1
+		poll(2*time.Minute, 20, false)
+		poll(time.Minute, 20, true)
+	})
+}
+
+func TestUpcomingGuestClosedWarnsOnceAndRecovers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := setup(t)
+		var plain, guestPush []string
+		watch := func() {
+			s.cfg.Notify = func(string, string) { plain = append(plain, "plain") }
+			s.cfg.NotifyGuest = func(bot, id string, atLead bool) {
+				guestPush = append(guestPush, fmt.Sprint(bot, "/", id, "/", atLead))
+			}
+		}
+		watch()
+		guest := false
+		v := appointment{ID: "m", Title: "test", Start: time.Now().Add(40 * time.Minute), End: time.Now().Add(2 * time.Hour), Guest: &guest}
+		sync := func() (string, string) {
+			t.Helper()
+			got, err := s.replaceUpcoming(t.Context(), "bot", []appointment{v})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := json.Marshal(got)
+			return string(data), s.agenda.failures["bot/m"]
+		}
+		sync()
+		toggleApproval(t, s)
+		advance(10 * time.Minute)
+		sync()
+		sync()
+		if len(plain) != 0 || !slices.Equal(guestPush, []string{"bot/m/false"}) {
+			t.Fatal(plain, guestPush)
+		}
+		advance(25 * time.Minute)
+		if out, why := sync(); strings.Contains(out, `"join":["m"]`) || why != "guest_disabled" {
+			t.Fatal(out, why)
+		}
+		sync()
+		if err := s.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		restarted, err := New(t.Context(), s.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = restarted
+		watch()
+		if _, why := sync(); why != "guest_disabled" || !slices.Equal(guestPush, []string{"bot/m/false", "bot/m/true"}) {
+			t.Fatal(why, guestPush)
+		}
+		guest = true
+		if out, why := sync(); !strings.Contains(out, `"join":["m"]`) || why != "" || len(guestPush) != 2 {
+			t.Fatal(out, why, guestPush)
+		}
+		guest, guestPush = false, nil
+		s.agenda.ticks["bot/late"] = tick{Auto: true, End: v.End}
+		v.ID, v.Start = "late", time.Now().Add(2*time.Minute)
+		sync()
+		sync()
+		if !slices.Equal(guestPush, []string{"bot/late/true"}) || !s.agenda.ticks["bot/late"].Notified || len(plain) != 0 {
+			t.Fatal(guestPush, plain)
 		}
 	})
 }

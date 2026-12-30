@@ -8,6 +8,7 @@ export interface MeetingSettingsValue {
   project: string
   roles: [MeetingRole, MeetingRole]
   output_gain_db?: number
+  lead_minutes: number
 }
 
 export type MeetingSettingsChange = {
@@ -15,6 +16,7 @@ export type MeetingSettingsChange = {
   project?: string
   roles?: [MeetingRole, MeetingRole]
   output_gain_db?: number
+  lead_minutes?: number
 }
 
 export interface MeetingSettingsApi {
@@ -22,12 +24,14 @@ export interface MeetingSettingsApi {
   save: (change: MeetingSettingsChange) => Promise<{ ok: true; settings: MeetingSettingsValue } | { ok: false; message: string }>
 }
 
+const DEFAULT_LEAD_MINUTES = 5
+
 function defaultRoles(): [MeetingRole, MeetingRole] {
   return [{ ...DEFAULT_MEETING_ROLES[0] }, { ...DEFAULT_MEETING_ROLES[1] }]
 }
 
 function cloneSettings(s: MeetingSettingsValue): MeetingSettingsValue {
-  return { ...s, name: s.name, project: s.project, roles: [{ ...s.roles[0] }, { ...s.roles[1] }] }
+  return { ...s, roles: [{ ...s.roles[0] }, { ...s.roles[1] }] }
 }
 
 function parseSettings(raw: unknown): MeetingSettingsValue {
@@ -49,18 +53,19 @@ function parseSettings(raw: unknown): MeetingSettingsValue {
   }
   const name = roles[0].name || DEFAULT_MEETING_NAME
   const gain = inner?.output_gain_db
-  return { name, project: typeof inner?.project === 'string' ? inner.project : '', roles, output_gain_db: gain === 3 || gain === 6 ? gain : 0 }
+  const lead = typeof inner?.lead_minutes === 'number' ? inner.lead_minutes : DEFAULT_LEAD_MINUTES
+  return { name, project: typeof inner?.project === 'string' ? inner.project : '', roles, output_gain_db: gain === 3 || gain === 6 ? gain : 0, lead_minutes: lead }
 }
 
 let mockSettings: MeetingSettingsValue | undefined
 
 const mockClient: MeetingSettingsApi = {
   async get() {
-    mockSettings ??= { name: DEFAULT_MEETING_NAME, project: useStore.getState().projects[0]?.id ?? '', roles: defaultRoles() }
+    mockSettings ??= { name: DEFAULT_MEETING_NAME, project: useStore.getState().projects[0]?.id ?? '', roles: defaultRoles(), lead_minutes: DEFAULT_LEAD_MINUTES }
     return cloneSettings(mockSettings)
   },
   async save(change) {
-    const cur = mockSettings ?? { name: DEFAULT_MEETING_NAME, project: '', roles: defaultRoles() }
+    const cur = mockSettings ?? { name: DEFAULT_MEETING_NAME, project: '', roles: defaultRoles(), lead_minutes: DEFAULT_LEAD_MINUTES }
     const roles: [MeetingRole, MeetingRole] = change.roles
       ? [{ ...change.roles[0] }, { ...change.roles[1] }]
       : [{ ...cur.roles[0], ...(change.name ? { name: change.name } : {}) }, { ...cur.roles[1] }]
@@ -69,6 +74,7 @@ const mockClient: MeetingSettingsApi = {
       project: change.project !== undefined ? change.project : cur.project,
       roles,
       output_gain_db: change.output_gain_db !== undefined ? change.output_gain_db : (cur.output_gain_db ?? 0),
+      lead_minutes: change.lead_minutes ?? cur.lead_minutes,
     }
     return { ok: true, settings: cloneSettings(mockSettings) }
   },
@@ -110,5 +116,5 @@ export function setMeetingSettingsApiForTest(client: MeetingSettingsApi | null):
 }
 
 export function resetMockMeetingSettingsForTest(): void {
-  mockSettings = { name: DEFAULT_MEETING_NAME, project: '', roles: defaultRoles() }
+  mockSettings = { name: DEFAULT_MEETING_NAME, project: '', roles: defaultRoles(), lead_minutes: DEFAULT_LEAD_MINUTES }
 }
