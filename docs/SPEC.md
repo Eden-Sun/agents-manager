@@ -5429,7 +5429,7 @@ At the end both gates close, then the call is hung up and the page left at the s
   - Starting: 「正在分享簡報…」. 「取消」 only while the browser is still downloading, converting or uploading; after the press the start button stays disabled until `state` confirms.
   - Sharing: thumbnail, 「分享中 · n/m」, previous, stop, primary next.
   - Uncertain (`phase` `unknown`): 「正在確認分享狀態…」 with the sharing controls and a disabled retry.
-  - Lost (`phase` `lost`, or `ended` `stopped_by_page` or `detached`; not after the user's own stop): the reason and page, primary 「恢復分享」, small 「更換」 to pick another deck.
+  - Lost (`phase` `lost`, or `ended` `stopped_by_page`, `detached`, `replaced` or `ended_other`; not after the user's own stop): the reason and page, primary 「恢復分享」, small 「更換」 to pick another deck.
 - The meeting page's own buttons are listed only when the press answered `multiple` or `menu_open` with candidates, or nothing started (5 state reads outside `starting`, at most 20 in all). While waiting, the panel asks for the buttons once, on the first state read at least 3.5 s after the press: the page answers empty until it has waited 3 s for a screen request and while one is granted, so a non-empty list means the press only opened a menu, and the panel leaves Starting with those choices. A failed download, conversion or upload opens the picker again. The deck is read when the controls appear, when the meeting changes and when the picker opens.
 - The file is never served when the deck's project is not the chosen one, or while a meeting of another project is running.
 - It is deleted after 24 hours (at the next read, stage or daemon start), when the user removes it, and when a meeting of its project that got into the room ends. A failed join keeps it.

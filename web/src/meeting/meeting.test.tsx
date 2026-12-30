@@ -2282,9 +2282,9 @@ for (const [offered, menu] of [[['選單裡的分享'], true], [[], false]] as c
   })
 }
 
-for (const [ended, message] of [['replaced', '分享已中斷（畫面被其他分享取代）· 第 2 頁'], ['ended_other', '分享已中斷 · 第 2 頁']] as const) {
-  test(`phase lost with ${ended} shows lost with resume and a way to change the deck`, async () => {
-    const { q, press, status, primaries } = await slidesRig({ state: { pages: 3, page: 2, phase: 'lost', ended } })
+for (const [phase, ended, message] of [['lost', 'replaced', '分享已中斷（畫面被其他分享取代）· 第 2 頁'], ['idle', 'ended_other', '分享已中斷 · 第 2 頁']] as const) {
+  test(`phase ${phase} with ${ended} shows lost with resume and a way to change the deck`, async () => {
+    const { q, press, status, primaries } = await slidesRig({ state: { pages: 3, page: 2, phase, ended } })
     assert.equal(status(), message)
     assert.deepEqual(primaries(), ['恢復分享'])
     assert.equal(q('meeting-slide-file'), null)

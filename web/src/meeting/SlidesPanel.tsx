@@ -222,7 +222,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
             ? 'sharing'
             : pending || (phase === 'starting' && !menuHint)
               ? 'starting'
-              : (phase === 'lost' || state?.ended === 'stopped_by_page' || state?.ended === 'detached') && state?.ended !== 'stopped_by_user' && loadedPages > 0
+              : (phase === 'lost' || state?.ended === 'stopped_by_page' || state?.ended === 'detached' || state?.ended === 'replaced' || state?.ended === 'ended_other') && state?.ended !== 'stopped_by_user' && loadedPages > 0
                 ? 'lost'
                 : stagedDeck || loadedPages > 0
                   ? 'prepared'
