@@ -75,3 +75,18 @@ func TestAGrownLineStillTakesItsMark(t *testing.T) {
 		t.Fatal("a short text matched by its beginning")
 	}
 }
+
+func TestAnUnchangedReadDoesNotMarkAgain(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	line := Line{ID: "1", At: stamp(base.Add(time.Second)), Who: WhoClaude, Text: "好的"}
+	s := &session{rec: Record{StartedAt: stamp(base)}, marks: map[uint64]delivery{1: {text: "好的", at: base, state: "dropped"}}}
+	s.apply([]Line{line}, 0)
+	if s.rec.Lines[0].Delivery != "dropped" {
+		t.Fatalf("%+v", s.rec.Lines)
+	}
+	s.rec.Lines[0].Delivery = "untouched"
+	s.apply([]Line{line}, 0)
+	if s.rec.Lines[0].Delivery != "untouched" {
+		t.Fatal("marked again without a change")
+	}
+}
