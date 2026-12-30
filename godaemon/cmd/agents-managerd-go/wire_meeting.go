@@ -88,6 +88,7 @@ func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
 		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames, Again: func() [][]byte { return m.again.Text(introline.Repeat) }}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
 		GainDB: m.gainDB, Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m},
+		LeadMinutes: m.leadMinutes, NotifyGuest: m.notifyGuest,
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
 }
@@ -405,6 +406,20 @@ func (j loggedJoiner) JoinAs(ctx context.Context, id, name, link, password strin
 	return err
 }
 
+func (j loggedJoiner) JoinAt(ctx context.Context, id, name, link, password string, startAt time.Time) error {
+	aj, ok := j.Joiner.(interface {
+		JoinAt(context.Context, string, string, string, string, time.Time) error
+	})
+	if !ok {
+		return j.JoinAs(ctx, id, name, link, password)
+	}
+	err := aj.JoinAt(ctx, id, name, link, password, startAt)
+	if err != nil {
+		logMeetingEnd("join", err)
+	}
+	return err
+}
+
 func (j loggedJoiner) Done() <-chan error {
 	from := j.Joiner.Done()
 	if from == nil {
@@ -448,5 +463,19 @@ func (m *meetings) working(ctx context.Context, id string) bool {
 func (m *meetings) notifyUpcoming(bot, id string) {
 	if push := m.c.misc.push; push != nil {
 		push.SpawnMeetingPush(context.Background(), bot, id)
+	}
+}
+
+func (m *meetings) leadMinutes() int {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return config.MeetingLeadMinutesDefault
+	}
+	return cfg.Meeting.LeadMinutes
+}
+
+func (m *meetings) notifyGuest(bot, id string, atLead bool) {
+	if push := m.c.misc.push; push != nil {
+		push.SpawnMeetingGuestPush(context.Background(), bot, id, atLead)
 	}
 }

@@ -1192,3 +1192,14 @@ func (s *Service) SpawnMeetingPush(ctx context.Context, bot, id string) {
 		s.spawnBroadcast(ctx, PlainPayload("即將開會", "到專案總管的對話中選擇是否自動加入", "meeting-"+bot+"-"+id, "/bots/"+bot))
 	}
 }
+
+func (s *Service) SpawnMeetingGuestPush(ctx context.Context, bot, id string, atLead bool) {
+	if !s.SettingEnabled(ctx, "schedules") {
+		return
+	}
+	title, body, tag := "即將開會（訪客未開放）", "已勾選自動加入，但訪客無法加入，請開放訪客或手動處理", "meeting-"+bot+"-"+id
+	if atLead {
+		title, body, tag = "無法自動加入會議", "訪客無法加入，請開放訪客或手動處理", "meeting-guest-"+bot+"-"+id
+	}
+	s.spawnBroadcast(ctx, PlainPayload(title, body, tag, "/bots/"+bot))
+}

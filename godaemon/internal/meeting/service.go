@@ -99,6 +99,9 @@ type Config struct {
 	Lead     func(context.Context, string) bool
 	Eligible func(context.Context, string) bool
 	Emit     func(context.Context, string, any) error
+
+	LeadMinutes func() int
+	NotifyGuest func(bot, id string, atLead bool)
 }
 
 type Service struct {
@@ -117,6 +120,7 @@ type Service struct {
 
 type session struct {
 	upcoming    string
+	startAt     time.Time
 	style       string
 	view        Meeting
 	ctx         context.Context
@@ -165,6 +169,15 @@ func (s *Service) isLead(ctx context.Context, bot string) bool {
 		return s.cfg.Entry(ctx, bot)
 	}
 	return false
+}
+
+func (s *Service) leadTime() time.Duration {
+	if s.cfg.LeadMinutes != nil {
+		if n := s.cfg.LeadMinutes(); n >= 1 && n <= 15 {
+			return time.Duration(n) * time.Minute
+		}
+	}
+	return 5 * time.Minute
 }
 
 func (s *Service) publish(r *session) {
@@ -327,6 +340,7 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 	}
 	c := credentials{link, password}
 	targetBot := bot
+	lead := s.leadTime()
 	if upcoming == "" {
 		if !s.cfg.Eligible(ctx, bot) {
 			return Meeting{}, ErrUnsupported
@@ -341,7 +355,7 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 		}
 		now := time.Now()
 		s.mu.Lock()
-		if s.agenda.due(bot, upcoming, now) {
+		if s.agenda.due(bot, upcoming, now, lead) {
 			targetBot = bot
 			s.mu.Unlock()
 		} else if callerIsLead {
@@ -354,7 +368,7 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 			var others []string
 			for _, k := range keys {
 				other := strings.TrimSuffix(k, suffix)
-				if other != k && other != "" && other != bot && s.agenda.due(other, upcoming, now) {
+				if other != k && other != "" && other != bot && s.agenda.due(other, upcoming, now, lead) {
 					others = append(others, other)
 				}
 			}
@@ -389,16 +403,17 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	title := ""
+	var startAt time.Time
 	if upcoming != "" {
 		now := time.Now()
-		if !s.agenda.due(targetBot, upcoming, now) {
+		if !s.agenda.due(targetBot, upcoming, now, lead) {
 			return Meeting{}, errNotDue
 		}
 		v := s.agenda.find(upcoming, now)
 		if v == nil {
 			return Meeting{}, errNotDue
 		}
-		title = v.Title
+		title, startAt = v.Title, v.Start
 		roleID = s.agenda.ticks[targetBot+"/"+upcoming].roleID()
 	}
 	name, style, sounds, ok := s.resolveRole(roleID)
@@ -420,7 +435,7 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 		return busy()
 	}
 	r := s.begin(targetBot, name, style, sounds)
-	r.upcoming, r.view.Title = upcoming, title
+	r.upcoming, r.startAt, r.view.Title = upcoming, startAt, title
 	r.startCalled = upcoming == "" && slices.Contains(called, true)
 	r.timer = time.AfterFunc(longest, func() {
 		s.mu.Lock()

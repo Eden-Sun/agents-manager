@@ -176,7 +176,7 @@ func TestShippedAloneAndInitialWaitDeadlines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if script := j.profile.script(j.timing); !strings.Contains(script, `"silence":5000,"alone":180000,"initialWait":600000}`) {
+	if script := j.profile.script(j.timing, time.Time{}); !strings.Contains(script, `"silence":5000,"alone":180000,"initialWait":600000}`) {
 		t.Error(script[len(script)-200:])
 	}
 }
@@ -321,5 +321,22 @@ if(performance.now()-at<500)setTimeout(go,1);else{delete b.getClientRects;d.remo
 	t.Logf("%+v", got)
 	if limit := got.Took*60/1000 + 12; got.Changes < 200 || got.Looks < 5 || got.Looks > limit {
 		t.Errorf("%+v, want at most %d looks", got, limit)
+	}
+}
+
+func TestEarlyArrivalCountsFromTheStart(t *testing.T) {
+	r := newRoom(t)
+	r.solo, r.people = true, 1
+	j := newJoiner(t)
+	j.timing.alone, j.timing.initialWait = 3*time.Second, 3*time.Second
+	r.join2(t)
+	start := time.Now().Add(6 * time.Second)
+	s, err := j.openAs(context.Background(), "", r.link(""), testPassword, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Leave)
+	if d := aloneAt(t, s).Sub(start.Add(3 * time.Second)).Abs(); d > time.Second {
+		t.Fatalf("deadline is %v away from the start plus the wait", d)
 	}
 }

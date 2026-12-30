@@ -38,6 +38,8 @@ type tick struct {
 	Silent   bool      `json:"silent,omitempty"`
 	Joined   bool      `json:"joined"`
 	Notified bool      `json:"notified"`
+
+	GuestWarned bool `json:"guest_warned,omitempty"`
 }
 
 func (t tick) roleID() string {
@@ -150,10 +152,14 @@ func joinedIn(ticks map[string]tick, id string) bool {
 
 func (a *agenda) anyJoined(id string) bool { return joinedIn(a.ticks, id) }
 
-func (a *agenda) due(bot, id string, now time.Time) bool {
+func (a *agenda) due(bot, id string, now time.Time, lead time.Duration) bool {
 	v := a.find(id, now)
 	t := a.ticks[bot+"/"+id]
-	return v != nil && !a.anyJoined(id) && *v.Guest && t.Auto && !t.Joined && !now.Before(v.Start.Add(-time.Minute))
+	return v != nil && !a.anyJoined(id) && *v.Guest && t.Auto && !t.Joined && !now.Before(v.Start.Add(-lead))
+}
+
+func guestWarned(ticks map[string]tick, id string) bool {
+	return slices.ContainsFunc(tickBots(ticks, id), func(b string) bool { return ticks[b+"/"+id].GuestWarned })
 }
 
 func tickBots(ticks map[string]tick, id string) []string {
@@ -199,6 +205,7 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 	for b := range candidates {
 		allowed[b] = s.cfg.Entry(ctx, b)
 	}
+	lead := s.leadTime()
 	s.mu.Lock()
 	now := time.Now()
 	next := maps.Clone(a.ticks)
@@ -207,6 +214,12 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 	delay := 300
 	failures := map[string]string{}
 	var notices []string
+	type guestNotice struct {
+		bot, id string
+		atLead  bool
+	}
+	var guestNotices []guestNotice
+	closed := []string{}
 	for _, v := range list {
 		suffix := "/" + v.ID
 		if !now.Before(v.End) {
@@ -226,14 +239,30 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 		k := bot + suffix
 		t := next[k]
 		if !t.Joined && !t.Notified && v.Start.Sub(now) <= 30*time.Minute && s.cfg.Notify != nil {
-			notices = append(notices, v.ID)
+			warn := ""
+			due := !now.Before(v.Start.Add(-lead))
+			if !*v.Guest && s.cfg.NotifyGuest != nil {
+				for _, b := range tickBots(next, v.ID) {
+					if allowed[b] && next[b+suffix].Auto {
+						warn = b
+						break
+					}
+				}
+			}
+			if warn != "" {
+				if !due {
+					guestNotices = append(guestNotices, guestNotice{warn, v.ID, false})
+				}
+			} else {
+				notices = append(notices, v.ID)
+			}
 			t.Notified = true
 		}
 		if t.Auto || t.Notified || t.Joined || t.Role == "b" {
 			next[k] = t
 		}
 		if !joinedIn(next, v.ID) {
-			if *v.Guest && v.Start.Sub(now) <= 10*time.Minute {
+			if *v.Guest && v.Start.Sub(now) <= max(10*time.Minute, lead+5*time.Minute) {
 				delay = min(delay, 60)
 			}
 			for _, b := range tickBots(next, v.ID) {
@@ -242,11 +271,22 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 				}
 				bt := next[b+suffix]
 				if bt.Auto && !bt.Joined {
-					if v.Start.Sub(now) <= 2*time.Minute {
+					if v.Start.Sub(now) <= lead+time.Minute {
 						delay = 20
 					}
-					if *v.Guest && !now.Before(v.Start.Add(-time.Minute)) && !slices.Contains(join, v.ID) {
-						join = append(join, v.ID)
+					switch {
+					case now.Before(v.Start.Add(-lead)):
+					case *v.Guest:
+						if !slices.Contains(join, v.ID) {
+							join = append(join, v.ID)
+						}
+					default:
+						closed = append(closed, b+suffix)
+						if !guestWarned(next, v.ID) && s.cfg.NotifyGuest != nil {
+							bt.GuestWarned = true
+							next[b+suffix] = bt
+							guestNotices = append(guestNotices, guestNotice{b, v.ID, true})
+						}
 					}
 				}
 			}
@@ -254,10 +294,13 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 	}
 	for key, why := range a.failures {
 		for _, v := range list {
-			if now.Before(v.End) && strings.HasSuffix(key, "/"+v.ID) {
+			if why != "guest_disabled" && now.Before(v.End) && strings.HasSuffix(key, "/"+v.ID) {
 				failures[key] = why
 			}
 		}
+	}
+	for _, key := range closed {
+		failures[key] = "guest_disabled"
 	}
 	if err := s.saveTicks(next); err != nil {
 		s.mu.Unlock()
@@ -268,6 +311,9 @@ func (s *Service) replaceUpcoming(ctx context.Context, bot string, list []appoin
 	s.mu.Unlock()
 	for _, id := range notices {
 		s.cfg.Notify(bot, id)
+	}
+	for _, n := range guestNotices {
+		s.cfg.NotifyGuest(n.bot, n.id, n.atLead)
 	}
 	return map[string]any{"join": join, "next_seconds": delay}, nil
 }
@@ -470,8 +516,9 @@ func (s *Service) waitTurn(r *session) bool {
 func (s *Service) openApproved(r *session, call Call) error {
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
+	lead := s.leadTime()
 	s.mu.Lock()
-	approved := s.agenda.due(r.view.BotID, r.upcoming, time.Now())
+	approved := s.agenda.due(r.view.BotID, r.upcoming, time.Now(), lead)
 	silent := s.agenda.ticks[r.view.BotID+"/"+r.upcoming].Silent
 	s.mu.Unlock()
 	if !approved || !s.cfg.Entry(r.ctx, r.view.BotID) {
@@ -489,7 +536,7 @@ func (s *Service) openApproved(r *session, call Call) error {
 		}
 	}
 	s.mu.Lock()
-	if r.ctx.Err() != nil || !s.agenda.due(r.view.BotID, r.upcoming, time.Now()) {
+	if r.ctx.Err() != nil || !s.agenda.due(r.view.BotID, r.upcoming, time.Now(), lead) {
 		s.mu.Unlock()
 		return coded{"meeting_not_due"}
 	}
