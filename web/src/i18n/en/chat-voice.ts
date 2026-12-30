@@ -49,6 +49,7 @@ export default {
   '去看畫面': 'View screen',
   '取消靜音': 'Unmute',
   '靜音': 'Mute',
+  '掛斷': 'End call',
   '滑動掛斷': 'Slide to end',
   '向左滑到底掛斷': '← Slide to end',
   '滑到底掛斷': 'Slide to end →',

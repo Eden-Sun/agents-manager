@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useT } from '../lib/i18n'
+import { DESKTOP_POINTER_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 
 interface Props {
   className: string
@@ -17,6 +18,15 @@ type Track = {
   width: number
   height: number
   mode: 'drag' | 'hint' | 'return' | 'keyboard'
+}
+
+function suppressClicksBriefly() {
+  const block = (e: MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  window.addEventListener('click', block, true)
+  setTimeout(() => window.removeEventListener('click', block, true), 500)
 }
 
 function suppressReleaseClick() {
@@ -41,7 +51,10 @@ function suppressReleaseClick() {
 
 export function SlideToEnd({ className, icon, meeting, bar, disabled, onConfirm, ...attrs }: Props) {
   const t = useT()
-  const label = meeting ? t('滑動離開') : t('滑動掛斷')
+  const desktop = useMediaQuery(DESKTOP_POINTER_QUERY)
+  const label = desktop
+    ? (meeting ? t('離開') : t('掛斷'))
+    : (meeting ? t('滑動離開') : t('滑動掛斷'))
   const [leftward, setLeftward] = useState(false)
   const hint = meeting ? t('滑到底離開') : leftward ? t('向左滑到底掛斷') : t('滑到底掛斷')
   const confirm = meeting ? t('確定離開') : t('確定掛斷')
@@ -88,7 +101,7 @@ export function SlideToEnd({ className, icon, meeting, bar, disabled, onConfirm,
     setTrack(prev => prev?.mode === 'drag' ? { ...prev, mode: 'return' } : null)
   }
 
-  if (disabled && track) setTrack(null)
+  if ((disabled || desktop) && track) setTrack(null)
 
   useEffect(() => {
     if (!track) {
@@ -128,7 +141,7 @@ export function SlideToEnd({ className, icon, meeting, bar, disabled, onConfirm,
   }, [track])
 
   function start(e: PointerEvent<HTMLElement>) {
-    if (disabled || e.button !== 0 || (!e.isPrimary && e.pointerType === 'touch')) return
+    if (disabled || desktop || e.button !== 0 || (!e.isPrimary && e.pointerType === 'touch')) return
     if (track?.mode === 'hint') {
       const rect = button.current!.getBoundingClientRect()
       if (e.clientX < rect.left || e.clientX > rect.right) return
@@ -169,8 +182,14 @@ export function SlideToEnd({ className, icon, meeting, bar, disabled, onConfirm,
       onPointerDown={start} onPointerMove={slide} onPointerUp={slide}
       onPointerCancel={cancel} onLostPointerCapture={() => { if (drag.current) cancel() }}
       onContextMenu={e => e.preventDefault()}
-      onClick={e => { if (e.detail === 0 && !disabled) open('keyboard') }}>
-      <span className="slide-icon" aria-hidden="true">{leftward && '«'}{icon}{!leftward && '»'}</span>
+      onClick={e => {
+        if (disabled) return
+        if (desktop) {
+          suppressClicksBriefly()
+          onConfirm()
+        } else if (e.detail === 0) open('keyboard')
+      }}>
+      <span className="slide-icon" aria-hidden="true">{!desktop && leftward && '«'}{icon}{!desktop && !leftward && '»'}</span>
       {!bar && <span className={meeting ? 'mtg-ctrl-label' : 'slide-label'}>{label}</span>}
     </button>
     {track && !disabled && <div className="slide-track" data-mode={mode} data-leftward={leftward} style={style} onPointerDown={mode === 'hint' ? start : undefined}>

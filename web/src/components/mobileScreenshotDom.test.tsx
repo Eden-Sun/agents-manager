@@ -9,6 +9,7 @@ import { useDismiss } from '../lib/useDismiss'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import type { CropRect, RectBox } from '../lib/mobileScreenshot'
 import { useShelf } from '../store/shelf'
+import { DESKTOP_POINTER_QUERY } from '../hooks/useMediaQuery'
 
 let origMatchMedia: typeof window.matchMedia | undefined
 
@@ -27,7 +28,7 @@ after(teardownDom)
 
 function mockMedia(matches: boolean) {
   window.matchMedia = ((query: string) => ({
-    matches,
+    matches: query === DESKTOP_POINTER_QUERY ? false : matches,
     media: query,
     onchange: null,
     addEventListener: () => {},
