@@ -464,6 +464,7 @@ func (s *Service) speak(r *session, from, to Audio) {
 		}
 		frame = r.voice.next(&frame, time.Now())
 		s.tellJudged(r, false)
+		s.tellMarks(r)
 		s.syncFollow(r)
 		s.mu.Unlock()
 		if to.WriteFrame(r.ctx, &frame) != nil {
@@ -573,7 +574,11 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 
 func (s *Service) tellJudged(r *session, all bool) {
 	for _, c := range r.voice.judged(time.Now(), all) {
-		s.tell(r, c)
+		s.tell(r, c.Caption)
+		if c.answer != nil {
+			r.marks = append(r.marks, marked{s.seq, c.answer})
+			s.deliver(r, r.captions[len(r.captions)-1])
+		}
 	}
 }
 
@@ -594,6 +599,7 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 		r.gateMu.Unlock()
 		s.mu.Lock()
 		r.voice.finish()
+		s.tellMarks(r)
 		s.mu.Unlock()
 		var both sync.WaitGroup
 		if call != nil {

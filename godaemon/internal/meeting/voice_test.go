@@ -9,11 +9,12 @@ import (
 )
 
 type scene struct {
-	t    *testing.T
-	v    *voice
-	now  time.Time
-	out  []byte
-	seen []Caption
+	t       *testing.T
+	v       *voice
+	now     time.Time
+	out     []byte
+	seen    []Caption
+	records []*answer
 }
 
 func newScene(t *testing.T, mode string) *scene {
@@ -31,7 +32,7 @@ func (s *scene) sound(mark byte, d time.Duration) {
 		}
 		s.now = s.now.Add(20 * time.Millisecond)
 		out := s.v.next(&f, s.now)
-		s.seen = append(s.seen, s.v.judged(s.now, false)...)
+		s.take()
 		if out[1] != 0 {
 			s.out = append(s.out, out[0])
 		}
@@ -45,7 +46,7 @@ func (s *scene) quiet(d time.Duration) { s.sound(0, d) }
 func (s *scene) user(text string)      { s.v.user(text, s.now) }
 func (s *scene) claude(text string) {
 	s.v.claude(Caption{Who: "claude", Text: text}, s.now)
-	s.seen = append(s.seen, s.v.judged(s.now, false)...)
+	s.take()
 }
 
 func (s *scene) heard(want map[byte]time.Duration, unheard ...string) {
@@ -431,4 +432,11 @@ func TestTheServiceJudgesClaudesSound(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+}
+
+func (s *scene) take() {
+	for _, c := range s.v.judged(s.now, false) {
+		s.seen = append(s.seen, c.Caption)
+		s.records = append(s.records, c.answer)
+	}
 }

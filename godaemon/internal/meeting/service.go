@@ -132,6 +132,8 @@ type session struct {
 	pressed     bool
 	qaTimer     *time.Timer
 	followTimer *time.Timer
+
+	marks []marked
 }
 
 func (s *Service) isLead(ctx context.Context, bot string) bool {

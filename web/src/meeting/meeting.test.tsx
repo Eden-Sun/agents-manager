@@ -217,7 +217,7 @@ test('gates start off, flip on only after server confirmation, speak supports 3-
   const actsNote = document.querySelector('[data-k="meeting-acts-note"]')
   assert.ok(actsNote?.textContent?.includes('弱雞 聽到的要求會真的去做'))
   assert.deepEqual([...document.querySelectorAll('.call-who')].map((e) => e.textContent), ['你', '弱雞'])
-  assert.ok(document.querySelector('.call-line.unheard')?.textContent?.includes('沒有說出來'))
+  assert.ok(document.querySelector('.call-line.unheard')?.textContent?.includes('未播出'))
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'false')
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
   assert.ok(listenBtn.textContent?.includes('已關閉'))
@@ -1666,4 +1666,29 @@ test('the join sheet offers joining to listen, or muted', async () => {
   await click(k('meeting-submit')!)
   await settle()
   assert.deepEqual(bodies, [{ auto: true, role: 'a', silent: true }])
+})
+
+test('a caption marked later by the same seq shows what was played, and why not', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  await mount(<MeetingOverlay />)
+  const line = { seq: 1, who: 'claude', text: 'answer', at: new Date().toISOString() }
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: liveMeeting() })
+    handleMeetingFrame({ type: 'meeting_caption', data: line })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  const tag = () => document.querySelector('.call-unheard-tag')?.textContent ?? null
+  assert.equal(tag(), null)
+  for (const [delivery, reason, want] of [
+    ['dropped', 'not_called', '未播出 · 沒有點名'],
+    ['dropped', 'off', '未播出 · 發言已關閉'],
+    ['partly', 'called', '只播出一部分'],
+    ['played', 'called', null],
+  ] as const) {
+    await act(async () => {
+      handleMeetingFrame({ type: 'meeting_caption', data: { ...line, delivery, delivery_reason: reason } })
+    })
+    assert.equal(tag(), want)
+    assert.equal(document.querySelectorAll('.call-line').length, 1)
+  }
 })

@@ -1,6 +1,7 @@
 package calltalk
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,7 +28,9 @@ const (
 	edge         = time.Second
 	cueSlack     = 500 * time.Millisecond
 	cueLatest    = 2 * time.Second
-	isoMillis    = "2006-01-02T15:04:05.000Z"
+
+	deliveryReach = time.Minute
+	isoMillis     = "2006-01-02T15:04:05.000Z"
 )
 
 type Line struct {
@@ -36,6 +39,9 @@ type Line struct {
 	Who     string `json:"who"`
 	Text    string `json:"text"`
 	Speaker string `json:"speaker,omitempty"`
+
+	Delivery       string `json:"delivery,omitempty"`
+	DeliveryReason string `json:"delivery_reason,omitempty"`
 }
 
 type Record struct {
@@ -241,6 +247,45 @@ func (r *Record) markSpeakers(tl *SpeakerTimeline) (changed bool) {
 		}
 		prevUserAt = at
 	}
+	return changed
+}
+
+type delivery struct {
+	text          string
+	at            time.Time
+	state, reason string
+}
+
+func squeeze(s string) string { return strings.Join(strings.Fields(s), "") }
+
+func (r *Record) markDeliveries(marks map[uint64]delivery) (changed bool) {
+	if len(marks) == 0 {
+		return false
+	}
+	next := slices.Clone(r.Lines)
+	for n := range next {
+		next[n].Delivery, next[n].DeliveryReason = "", ""
+	}
+	from := 0
+	for _, key := range slices.Sorted(maps.Keys(marks)) {
+		m := marks[key]
+		best, gap := -1, deliveryReach
+		for n := from; n < len(next); n++ {
+			at, ok := parseTime(next[n].At)
+			if !ok || next[n].Who != WhoClaude || squeeze(next[n].Text) != m.text {
+				continue
+			}
+			if d := at.Sub(m.at).Abs(); d < gap {
+				best, gap = n, d
+			}
+		}
+		if best >= 0 {
+			next[best].Delivery, next[best].DeliveryReason = m.state, m.reason
+			from = best + 1
+		}
+	}
+	changed = !slices.Equal(next, r.Lines)
+	r.Lines = next
 	return changed
 }
 

@@ -60,6 +60,7 @@ type Recorder struct {
 
 	mu    sync.Mutex
 	calls map[string]*session
+	over  map[string]*session
 }
 
 type session struct {
@@ -76,6 +77,7 @@ type session struct {
 	intros   []span
 	cues     []span
 	speakers *SpeakerTimeline
+	marks    map[uint64]delivery
 }
 
 func (r *Recorder) Started(ctx context.Context, botID, runID, callID string, at time.Time) {
@@ -100,6 +102,12 @@ func (r *Recorder) Ended(callID string, at time.Time) {
 	r.mu.Lock()
 	s := r.calls[callID]
 	delete(r.calls, callID)
+	if s != nil {
+		if r.over == nil {
+			r.over = map[string]*session{}
+		}
+		r.over[callID] = s
+	}
 	r.mu.Unlock()
 	if s == nil {
 		return
@@ -141,6 +149,29 @@ func (r *Recorder) Cued(callID string, from, to time.Time, userAt func() time.Ti
 	defer s.mu.Unlock()
 	s.cues = append(s.cues, span{from: from, to: to, userAt: userAt})
 	s.markCuesLocked()
+}
+
+func (r *Recorder) Delivered(callID string, key uint64, text string, at time.Time, state, reason string) {
+	r.mu.Lock()
+	s := r.calls[callID]
+	if s == nil {
+		s = r.over[callID]
+	}
+	r.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.marks == nil {
+		s.marks = map[uint64]delivery{}
+	}
+	s.marks[key] = delivery{text: squeeze(text), at: at, state: state, reason: reason}
+	s.unsaved = s.rec.markDeliveries(s.marks) || s.unsaved
+	ended := !s.until.IsZero()
+	s.mu.Unlock()
+	if ended {
+		s.save(context.Background())
+	}
 }
 
 func (r *Recorder) SpeakerStart(callID, name string, at time.Time) {
@@ -257,6 +288,7 @@ func (s *session) follow(ctx context.Context) {
 			if idle >= idleReads || !s.r.Now().Before(giveUp) {
 				s.markCues()
 				s.settle(ctx)
+				s.r.drop(s)
 				return
 			}
 		}
@@ -279,6 +311,12 @@ func (s *session) follow(ctx context.Context) {
 		case <-t.C:
 		}
 	}
+}
+
+func (r *Recorder) drop(s *session) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.over, s.rec.CallID)
 }
 
 func (s *session) markCues() {
@@ -319,7 +357,8 @@ func (s *session) read(ctx context.Context, cur *Cursor) (*db.Run, error) {
 	added := s.rec.add(lines, s.until, got.Skew)
 	introsChanged := s.rec.markIntros(s.intros)
 	speakersChanged := s.rec.markSpeakers(s.speakers)
-	if introsChanged || speakersChanged || added {
+	marksChanged := s.rec.markDeliveries(s.marks)
+	if introsChanged || speakersChanged || marksChanged || added {
 		s.unsaved = true
 		if s.rec.Interrupted {
 			s.rec.endCut()
