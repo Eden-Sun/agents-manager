@@ -62,12 +62,12 @@ func TestThereIsOneWayToClickAndNoRawInput(t *testing.T) {
 		t.Errorf("%d clicks in the page script, want the fixed-list one plus the slide-trial share press", n)
 	}
 	if !strings.Contains(pageJS, "if (cmd === 'share')") {
-		t.Error("the second click is not the slide-trial share press")
+		t.Error("the second click is not the slides share press")
 	}
 	if !strings.Contains(pageJS, "['consent', 'join', 'leave'].includes(what)") {
 		t.Error("the fixed list of clicks changed")
 	}
-	if strings.Contains(pageJS, "dispatchEvent") || strings.Contains(pageJS, ".submit(") {
+	if strings.Count(pageJS, "dispatchEvent(new N.Event('ended'))") != 1 || strings.Count(pageJS, "dispatchEvent") != 1 || strings.Contains(pageJS, ".submit(") {
 		t.Error("the page script has another way to act")
 	}
 	files, _ := filepath.Glob("*.go")
