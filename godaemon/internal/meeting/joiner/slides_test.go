@@ -566,3 +566,25 @@ func TestSlidesStopFiresEnded(t *testing.T) {
 	}
 	waitFor(t, 20*time.Second, "second video track after stop", func() bool { return videoTracks(t, r) >= 2 })
 }
+
+func TestSlidesExcludedCandidatesNeverPress(t *testing.T) {
+	_, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; for (const id of ['sharefs', 'sharelink', 'sharestop']) document.getElementById(id).hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	out := slideCmd(t, s, "share")
+	m, _ := out.(map[string]any)
+	if m["ok"] != false || m["reason"] != "not_found" {
+		t.Fatalf("excluded-only candidates must not auto-press: %v", out)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, "停止分享")); ok || reason != "not_found" {
+		t.Fatalf("pressing an excluded label must refuse: ok=%v reason=%q", ok, reason)
+	}
+	if sharing, _ := slideState(t, s); sharing {
+		t.Fatal("nothing may be sharing after excluded presses")
+	}
+	if err := s.eval("__tryShare()", &res); err != nil || res != "err:NotAllowedError" {
+		t.Fatalf("excluded presses must not arm sharing: %q %v", res, err)
+	}
+}

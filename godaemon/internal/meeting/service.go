@@ -184,6 +184,9 @@ func (s *Service) leadTime() time.Duration {
 }
 
 func (s *Service) publish(r *session) {
+	if r.slides != nil && (r.view.State == Ended || r.view.State == Failed) {
+		r.slides.clear()
+	}
 	_ = s.cfg.Emit(context.Background(), "meeting", r.view)
 }
 

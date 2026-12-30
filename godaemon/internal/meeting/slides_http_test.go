@@ -101,7 +101,7 @@ func liveSlides(t *testing.T) (*Service, *fake) {
 	t.Helper()
 	s, f := slidesService(t, true)
 	s.mu.Lock()
-	s.current = &session{view: Meeting{State: Joining, Slides: true}, slides: newSlidePages()}
+	s.current = &session{view: Meeting{State: InMeeting, Ready: true, Slides: true}, slides: newSlidePages()}
 	s.mu.Unlock()
 	return s, f
 }
@@ -112,8 +112,26 @@ func TestSlidesRouteOnValidatesCommands(t *testing.T) {
 		t.Fatalf("no live session: status %d body %s", w.Code, w.Body.String())
 	}
 	s.mu.Lock()
-	s.current = &session{view: Meeting{State: Joining, Slides: true}, slides: newSlidePages()}
+	s.current = &session{view: Meeting{State: InMeeting, Ready: true, Slides: true}, slides: newSlidePages()}
 	s.mu.Unlock()
+	s.mu.Lock()
+	s.current.view.State = Joining
+	s.current.view.Ready = false
+	s.mu.Unlock()
+	if w := postSlides(t, s, `{"command":"state"}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"sharing":false`) || !strings.Contains(w.Body.String(), `"pages":0`) {
+		t.Fatalf("state while joining must still answer: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postSlides(t, s, `{"command":"share","label":"`+slideLabel+`"}`); w.Code != http.StatusConflict {
+		t.Fatalf("share while joining: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/begin", nil); w.Code != http.StatusConflict {
+		t.Fatalf("begin while joining: status %d body %s", w.Code, w.Body.String())
+	}
+	s.mu.Lock()
+	s.current.view.State = InMeeting
+	s.current.view.Ready = true
+	s.mu.Unlock()
+	f.slideCmds = nil
 	if w := postSlides(t, s, `{"command":"bogus"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad command: status %d body %s", w.Code, w.Body.String())
 	}
@@ -268,5 +286,41 @@ func TestSlidesPagesStayOutOfLogsAndEvents(t *testing.T) {
 		if strings.Contains(buf.String(), leaked) || strings.Contains(joinedEvents, leaked) {
 			t.Fatalf("page content leaked into logs or events (%q)", leaked)
 		}
+	}
+}
+
+func TestSlidesPagesClearedWhenMeetingEnds(t *testing.T) {
+	s, _ := liveSlides(t)
+	good := slideJPEGBytes(t, 320, 180)
+	if err := s.BeginSlidesPages(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSlidesPage(1, good); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinishSlidesPages(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BeginSlidesPages(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSlidesPage(1, good); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	r := s.current
+	r.view.State = Ended
+	s.publish(r)
+	s.mu.Unlock()
+	shown, _ := r.slides.snapshot()
+	if len(shown) != 0 {
+		t.Fatalf("shown set must be dropped when the meeting ends, still has %d pages", len(shown))
+	}
+	s.mu.Lock()
+	r.view.State = InMeeting
+	r.view.Ready = true
+	s.mu.Unlock()
+	if _, err := s.FinishSlidesPages(t.Context()); err == nil {
+		t.Fatal("pending set must be dropped when the meeting ends")
 	}
 }

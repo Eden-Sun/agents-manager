@@ -141,6 +141,15 @@ func (p *slidePages) counts() (pages int, current int) {
 	return len(p.shown), p.current
 }
 
+func (p *slidePages) clear() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pending = nil
+	p.pendingBytes = 0
+	p.shown = nil
+	p.current = 0
+}
+
 func (p *slidePages) resetToFirst() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -149,7 +158,7 @@ func (p *slidePages) resetToFirst() {
 	}
 }
 
-func (s *Service) slidesSession() (*session, error) {
+func (s *Service) slidesSession(forState bool) (*session, error) {
 	if !s.cfg.Slides {
 		return nil, ErrInvalid
 	}
@@ -159,6 +168,9 @@ func (s *Service) slidesSession() (*session, error) {
 	if r == nil || r.view.State == Ended || r.view.State == Failed {
 		return nil, ErrState
 	}
+	if !forState && (r.view.State != InMeeting || !r.view.Ready) {
+		return nil, ErrState
+	}
 	if r.slides == nil {
 		r.slides = newSlidePages()
 	}
@@ -166,7 +178,7 @@ func (s *Service) slidesSession() (*session, error) {
 }
 
 func (s *Service) BeginSlidesPages() error {
-	r, err := s.slidesSession()
+	r, err := s.slidesSession(false)
 	if err != nil {
 		return err
 	}
@@ -175,7 +187,7 @@ func (s *Service) BeginSlidesPages() error {
 }
 
 func (s *Service) PutSlidesPage(n int, jpeg []byte) error {
-	r, err := s.slidesSession()
+	r, err := s.slidesSession(false)
 	if err != nil {
 		return err
 	}
@@ -183,7 +195,7 @@ func (s *Service) PutSlidesPage(n int, jpeg []byte) error {
 }
 
 func (s *Service) FinishSlidesPages(ctx context.Context) (int, error) {
-	r, err := s.slidesSession()
+	r, err := s.slidesSession(false)
 	if err != nil {
 		return 0, err
 	}
@@ -222,7 +234,7 @@ func (s *Service) slidesSharing(ctx context.Context) (bool, error) {
 }
 
 func (s *Service) Slides(ctx context.Context, cmd string, label string) (any, error) {
-	r, err := s.slidesSession()
+	r, err := s.slidesSession(cmd == "state")
 	if err != nil {
 		return nil, err
 	}
