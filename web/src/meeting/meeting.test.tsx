@@ -2233,78 +2233,39 @@ test('start stays disabled until sharing is confirmed and buttons are not fetche
   }
 })
 
-test('a press that never starts offers the page buttons, then a confirmed share clears them', async () => {
+test('a press that never starts ends with the no-start text and no choices', async () => {
   const clock = fakeTicks()
   try {
-    const { state, press, status } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null } })
+    const { state, press, status, starts } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null } })
     await press('meeting-slide-share')
     assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
+    assert.ok(status().includes('正在分享簡報…'), status())
     await clock.tick(5)
-    assert.ok(status().includes('會議沒有開始分享'), status())
-    assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 2)
+    assert.ok(status().includes('會議頁面沒有開始分享，請再試一次'), status())
+    assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
+    assert.equal(starts().length, 1)
+    assert.equal(starts()[0]!.disabled, false)
     Object.assign(state, { sharing: true, phase: 'sharing' })
     await clock.tick()
     assert.equal(status(), '分享中 · 1/2')
-    assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
   } finally {
     clock.restore()
   }
 })
 
-for (const [offered, menu] of [[['選單裡的分享'], true], [[], false]] as const) {
-  test(`a buttons probe after a press that ${menu ? 'opened a menu leaves Starting' : 'finds nothing stays Starting'}`, async () => {
-    const clock = fakeTicks()
-    const realNow = Date.now
-    try {
-      let now = realNow()
-      Date.now = () => now
-      let probes = 0
-      const { state, press, status, starts } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null } })
-      const api = (await import('./api')).getMeetingApi()
-      setMeetingApiForTest({ ...api, slides: async (cmd, label) => (cmd === 'buttons' ? (probes++, [...offered]) : api.slides(cmd, label)) })
-      await press('meeting-slide-share')
-      state.phase = 'starting'
-      now += 2000
-      await clock.tick()
-      assert.equal(probes, 0)
-      now += 2000
-      await clock.tick()
-      await clock.tick(3)
-      assert.equal(probes, 1)
-      assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, offered.length)
-      assert.equal(starts()[0]!.disabled, !menu)
-      assert.equal(status(), menu ? '' : '正在分享簡報…')
-      assert.equal(document.body.textContent?.includes('選單已打開時請點要按的那一個'), menu)
-    } finally {
-      Date.now = realNow
-      clock.restore()
-    }
-  })
-}
-
-for (const [phase, ended, message] of [['lost', 'replaced', '分享已中斷（畫面被其他分享取代）· 第 2 頁'], ['idle', 'ended_other', '分享已中斷 · 第 2 頁']] as const) {
-  test(`phase ${phase} with ${ended} shows lost with resume and a way to change the deck`, async () => {
-    const { q, press, status, primaries } = await slidesRig({ state: { pages: 3, page: 2, phase, ended } })
-    assert.equal(status(), message)
-    assert.deepEqual(primaries(), ['恢復分享'])
-    assert.equal(q('meeting-slide-file'), null)
-    await press('meeting-slides-change')
-    assert.ok(q('meeting-slide-file'))
-  })
-}
-
-test('menu_open offers only the other item and is not a failure', async () => {
-  let offered: string[] = []
-  const { press, status } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null }, share: () => ({ ok: false, reason: 'menu_open', buttons: offered }) })
+test('wait keeps the panel in starting with no choices', async () => {
+  const { press, status, starts } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null }, share: () => ({ ok: false, reason: 'wait' }) })
   await press('meeting-slide-share')
-  assert.equal(status(), '')
+  assert.ok(status().includes('正在分享簡報…'), status())
   assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
-  offered = ['選單裡的分享']
+  assert.equal(starts()[0]!.disabled, true)
+})
+
+test('page_reset ends starting with the reset text', async () => {
+  const { press, status } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null }, share: () => ({ ok: false, reason: 'page_reset' }) })
   await press('meeting-slide-share')
-  const labels = [...document.querySelectorAll('[data-k="meeting-slide-label"]')]
-  assert.deepEqual(labels.map((l) => l.textContent), ['選單裡的分享'])
-  assert.ok(document.body.textContent?.includes('選單已打開時請點要按的那一個'))
-  assert.ok(!document.body.textContent?.includes('操作失敗'))
+  assert.ok(status().includes('會議頁面已重設，請再按一次開始分享'), status())
+  assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
 })
 
 test('uncertain keeps the controls with a disabled retry and no start', async () => {

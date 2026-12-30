@@ -23,7 +23,6 @@ interface Deck {
 
 const SHARE_POLLS = 5
 const SHARE_POLLS_MAX = 20
-const MENU_PROBE_MS = 3500
 
 const ERROR_CODES = new Set([
   'file_too_large',
@@ -38,6 +37,7 @@ const ERROR_CODES = new Set([
   'no_share',
   'load_failed',
   'not_found',
+  'page_reset',
   'not_unique',
   'disabled',
   'gone',
@@ -66,9 +66,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   const [loadedStagedId, setLoadedStagedId] = useState<string | null>(null)
   const [discarded, setDiscarded] = useState(false)
   const [outbox, setOutbox] = useState<{ name: string; size: number }[]>([])
-  const [candidates, setCandidates] = useState<string[] | null>(null)
   const [downloading, setDownloading] = useState(false)
-  const [menuHint, setMenuHint] = useState(false)
   const [staged, setStaged] = useState<StagedSlides | null>(null)
   const polling = useRef(false)
   const cancelRef = useRef<SlidesCancel>({ cancelled: false })
@@ -76,7 +74,6 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   const pendingPolls = useRef(0)
   const totalPolls = useRef(0)
   const pressedAt = useRef(0)
-  const menuProbed = useRef(false)
   const workRef = useRef<Work | null>(null)
   const failedRef = useRef<string | null>(null)
 
@@ -89,7 +86,6 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     pendingPolls.current = 0
     totalPolls.current = 0
     pressedAt.current = Date.now()
-    menuProbed.current = false
     setPendingState(value)
   }
   useEffect(() => {
@@ -97,20 +93,6 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   }, [failed])
 
   const api = () => getMeetingApi()
-
-  const offerCandidates = async () => {
-    try {
-      const offered = await api().slides('buttons')
-      if (!Array.isArray(offered)) return false
-      const list = offered.filter((x): x is string => typeof x === 'string')
-      if (list.length === 0) return false
-      setCandidates(list)
-      setMenuHint(true)
-      return true
-    } catch {
-      return false
-    }
-  }
 
   const refreshState = async (quiet = false) => {
     if (polling.current) return
@@ -130,23 +112,13 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
         setState(next)
         if (next.sharing || next.phase === 'sharing' || next.phase === 'unknown') {
           if (pendingShare.current) setPending(false)
-          setCandidates(null)
-          setMenuHint(false)
           if (failedRef.current === 'no_share') setFailed(null)
         } else if (pendingShare.current) {
           totalPolls.current++
           if (next.phase !== 'starting') pendingPolls.current++
-          if (!menuProbed.current && Date.now() - pressedAt.current >= MENU_PROBE_MS) {
-            menuProbed.current = true
-            if (await offerCandidates()) {
-              setPending(false)
-              return
-            }
-          }
-          if (pendingPolls.current >= SHARE_POLLS || totalPolls.current >= SHARE_POLLS_MAX) {
+          if (pendingPolls.current >= SHARE_POLLS || totalPolls.current >= SHARE_POLLS_MAX || Date.now() - pressedAt.current >= 10000) {
             setPending(false)
             setFailed('no_share')
-            await offerCandidates()
           }
         }
       }
@@ -184,7 +156,6 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       setLocalName(null)
       setLoadedStagedId(null)
       setDiscarded(false)
-      setCandidates(null)
       setFailed(null)
       setPanelOpen(false)
     }
@@ -220,7 +191,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
           ? 'uncertain'
           : sharing
             ? 'sharing'
-            : pending || (phase === 'starting' && !menuHint)
+            : pending || phase === 'starting'
               ? 'starting'
               : (phase === 'lost' || state?.ended === 'stopped_by_page' || state?.ended === 'detached' || state?.ended === 'replaced' || state?.ended === 'ended_other') && state?.ended !== 'stopped_by_user' && loadedPages > 0
                 ? 'lost'
@@ -241,20 +212,16 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   const press = async (label?: string) => {
     setWorkBoth('share')
     setFailed(null)
-    setCandidates(null)
-    setMenuHint(false)
     try {
       const r = await api().slides('share', label)
-      const m = r && typeof r === 'object' ? (r as { ok?: unknown; reason?: unknown; buttons?: unknown }) : null
-      const offered = Array.isArray(m?.buttons) ? m.buttons.filter((x): x is string => typeof x === 'string') : []
+      const m = r && typeof r === 'object' ? (r as { ok?: unknown; reason?: unknown }) : null
       if (m?.ok === true) {
         setPending(true)
       } else {
         const reason = typeof m?.reason === 'string' ? m.reason : 'failed'
-        if ((reason === 'menu_open' || reason === 'multiple') && offered.length > 0) {
-          setCandidates(offered)
-          setMenuHint(reason === 'menu_open')
-        } else if (reason !== 'menu_open') {
+        if (reason === 'wait') {
+          setPending(true)
+        } else {
           setFailed(reason === 'no_pages' && loadedPages > 0 ? 'failed' : reason)
         }
       }
@@ -279,7 +246,6 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     setWorkBoth('prepare')
     setPanelOpen(false)
     setFailed(null)
-    setCandidates(null)
     let ready = false
     try {
       setDownloading(true)
@@ -377,18 +343,6 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     }
   }
 
-  const refreshCandidates = async () => {
-    try {
-      const r = await api().slides('buttons')
-      if (Array.isArray(r)) {
-        const list = r.filter((x): x is string => typeof x === 'string')
-        setCandidates(list.length > 0 ? list : null)
-      }
-    } catch {
-      setFailed('failed')
-    }
-  }
-
   const run = async (cmd: string) => {
     if (workRef.current) return
     setWorkBoth('command')
@@ -407,14 +361,16 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   }
 
   const failText = (code: string) =>
-    code === 'not_found'
-      ? t('找不到分享按鈕')
+    code === 'page_reset'
+      ? t('會議頁面已重設，請再按一次開始分享')
+      : code === 'not_found'
+        ? t('找不到會議的分享按鈕，請確認會議畫面沒有縮小')
       : code === 'not_unique'
         ? t('分享按鈕不只一個')
         : code === 'disabled'
           ? t('分享按鈕已停用')
           : code === 'no_share'
-            ? t('會議沒有開始分享')
+            ? t('會議頁面沒有開始分享，請再試一次')
             : code === 'load_failed'
               ? t('畫面更新失敗，仍顯示上一頁')
               : code === 'no_pages'
@@ -605,34 +561,6 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
               {f.name}
             </button>
           ))}
-        </div>
-      ) : null}
-      {candidates && candidates.length > 0 && (view === 'prepared' || view === 'lost' || view === 'empty') ? (
-        <div className="mtg-slides-panel">
-          <span className="mtg-slide-state">
-            {menuHint ? t('選單已打開時請點要按的那一個') : t('畫面有多個分享按鈕，請點一個')}
-          </span>
-          {candidates.map((label, i) => (
-            <button
-              key={i}
-              type="button"
-              className="btn mtg-speak-opt"
-              data-k="meeting-slide-label"
-              disabled={busy}
-              onClick={() => void startShare(label)}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="btn mtg-speak-opt"
-            data-k="meeting-slide-refresh"
-            disabled={busy}
-            onClick={() => void refreshCandidates()}
-          >
-            {t('重新整理')}
-          </button>
         </div>
       ) : null}
     </div>
