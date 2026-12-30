@@ -42,6 +42,26 @@ export function remainingLabelShort(secs: number): string {
   return t('{n} 天', { n: Math.ceil(secs / 86400) })
 }
 
+export function expiredAgoLabel(expiredAt: number, now = Date.now()): string {
+  const secs = Math.floor(now / 1000) - expiredAt
+  if (!Number.isFinite(secs) || secs < 60) return t('剛剛過期')
+  const mins = Math.floor(secs / 60)
+  if (mins < 60) return t('{n} 分鐘前過期', { n: mins })
+  const hours = Math.floor(secs / 3600)
+  if (hours < 48) return t('{n} 小時前過期', { n: hours })
+  return t('{n} 天前過期', { n: Math.floor(secs / 86400) })
+}
+
+export function deleteInLabel(deleteAt: number, now = Date.now()): string {
+  const secs = deleteAt - Math.floor(now / 1000)
+  if (!Number.isFinite(secs) || secs <= 0) return t('即將刪除')
+  const mins = Math.ceil(secs / 60)
+  if (mins <= 60) return t('{n} 分鐘後刪除', { n: mins })
+  const hours = Math.ceil(secs / 3600)
+  if (hours < 48) return t('{n} 小時後刪除', { n: hours })
+  return t('{n} 天後刪除', { n: Math.ceil(secs / 86400) })
+}
+
 export function downloadFailure(name: string, e: unknown, kept = false): { text: string; gone: boolean } {
   const plain = (text: string) => ({ text, gone: false })
   if (!(e instanceof ApiError)) return plain(t('下載「{name}」失敗：{reason}', { name, reason: e instanceof Error ? e.message : String(e) }))
@@ -49,7 +69,7 @@ export function downloadFailure(name: string, e: unknown, kept = false): { text:
     return {
       text: kept
         ? t('「{name}」已經不在了：分享用 bot 的檔案保留 14 天，總量太大時會從最舊的清掉。', { name })
-        : t('「{name}」已經不在了：outbox 的檔案放進去一小時後會自動清掉。', { name }),
+        : t('「{name}」已經不在了：它已移進過期保留區，可以在「已過期」叫回。', { name }),
       gone: true,
     }
   }

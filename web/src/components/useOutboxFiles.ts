@@ -1,7 +1,7 @@
 import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
-import type { OutboxFile } from '../api'
+import type { OutboxExpiredFile, OutboxFile } from '../api'
 import { ApiError } from '../api/types'
 import { previewReasonText } from '../api/preview'
 import {
@@ -292,6 +292,83 @@ export function useOutboxFiles(options?: { botId?: string | null; pollMs?: numbe
   }
 
   return { botId, botName, files, reason, dir, kept, fetchedAt, now, loadedFor, busy, refresh, download, openPreview, remove }
+}
+
+export function useOutboxExpired(options?: { botId?: string | null }) {
+  const selectedBotId = useStore((s) => s.selectedBotId)
+  const explicitBot = Boolean(options && 'botId' in options)
+  const botId = explicitBot ? options?.botId ?? null : selectedBotId
+  const [files, setFiles] = useState<OutboxExpiredFile[]>([])
+  const [keepDays, setKeepDays] = useState(7)
+  const [reason, setReason] = useState<string | null>(null)
+  const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const [busyName, setBusyName] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const [nonce, setNonce] = useState(0)
+  const botRef = useRef(botId)
+  useEffect(() => {
+    botRef.current = botId
+  }, [botId])
+  const [lastBot, setLastBot] = useState(botId)
+  if (lastBot !== botId) {
+    setLastBot(botId)
+    setFiles([])
+    setReason(null)
+    setLoadedFor(null)
+    setBusyName(null)
+  }
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(t)
+  }, [])
+
+  useEffect(() => {
+    if (!botId) return
+    let alive = true
+    void (async () => {
+      try {
+        const out = await api.fetchOutboxExpired(botId)
+        if (!alive) return
+        setFiles(out.files)
+        setKeepDays(out.keepDays)
+        setReason(out.reason)
+        setNow(Date.now())
+        setLoadedFor(botId)
+      } catch {
+        if (!alive) return
+        setFiles([])
+        setReason(LOAD_FAILED)
+        setLoadedFor(botId)
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [botId, nonce])
+
+  const refresh = () => {
+    if (!botId) return
+    setLoadedFor(null)
+    setNonce((n) => n + 1)
+  }
+
+  const restore = async (name: string): Promise<string> => {
+    const forBot = botRef.current
+    if (!forBot) throw new Error('no bot selected')
+    setBusyName(name)
+    try {
+      const restored = await api.restoreOutboxExpired(forBot, name)
+      if (botRef.current === forBot) {
+        setFiles((current) => current.filter((f) => f.name !== name))
+      }
+      return restored
+    } finally {
+      if (botRef.current === forBot) setBusyName((current) => (current === name ? null : current))
+    }
+  }
+
+  return { botId, files, keepDays, reason, loadedFor, busyName, now, refresh, restore }
 }
 
 export function useOutboxImageUrl(botId: string | null, row: OutboxRow | null): { ready: boolean; url: string | null } {

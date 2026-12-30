@@ -1532,6 +1532,12 @@ export class MockTransport implements Transport {
     if (method === 'GET' && seg[0] === 'bots' && seg[2] === 'outbox' && seg.length === 3) {
       return this.outbox(decodeURIComponent(seg[1]))
     }
+    if (method === 'GET' && seg[0] === 'bots' && seg[2] === 'outbox' && seg[3] === 'expired' && seg.length === 4) {
+      return this.outboxExpired(decodeURIComponent(seg[1]))
+    }
+    if (method === 'POST' && seg[0] === 'bots' && seg[2] === 'outbox' && seg[3] === 'expired' && seg[4] === 'restore' && seg.length === 5) {
+      return this.restoreOutboxExpired(decodeURIComponent(seg[1]), String(b.name ?? ''))
+    }
     if (method === 'GET' && seg[0] === 'identity-prefs') return { disabled: this.disabledIdentities, agy_kickstart_disabled: [] }
     if (method === 'PUT' && seg[0] === 'identities' && seg[2] === 'disabled') {
       return this.setIdentityDisabled(decodeURIComponent(seg[1]), String(b.kind ?? ''), Boolean(b.disabled), String(b.host ?? 'local'))
@@ -2361,6 +2367,59 @@ export class MockTransport implements Transport {
 
   private outboxDeleted = new Map<string, Set<string>>()
   private outboxAdded = new Map<string, Array<{ name: string; modified: number }>>()
+  private outboxExpiredRestored = new Map<string, Set<string>>()
+
+  private outboxExpiredSeeds() {
+    return [
+      { name: 'Q4-專案進度簡報.pdf', size: 2_457_000, age: 7_200 },
+      { name: 'architecture-diagram-v3.png', size: 845_000, age: 90_000 },
+      { name: 'benchmark-summary.md', size: 12_300, age: 259_200 },
+    ]
+  }
+
+  private outboxExpired(botId: string) {
+    const bot = this.bot(botId)
+    const keepDays = 7
+    if (bot.kind === 'grok' || bot.share_profile != null) return { files: [], keep_days: keepDays }
+    const now = Math.floor(Date.now() / 1000)
+    const restored = this.outboxExpiredRestored.get(botId)
+    return {
+      keep_days: keepDays,
+      files: this.outboxExpiredSeeds()
+        .filter((s) => !restored?.has(s.name))
+        .map((s) => ({
+          name: s.name,
+          size: s.size,
+          expired_at: now - s.age,
+          delete_at: now - s.age + keepDays * 86400,
+        })),
+    }
+  }
+
+  private restoreOutboxExpired(botId: string, name: string) {
+    const bot = this.bot(botId)
+    const seed = this.outboxExpiredSeeds().find((s) => s.name === name)
+    if (bot.kind === 'grok' || bot.share_profile != null || !seed || this.outboxExpiredRestored.get(botId)?.has(name)) {
+      throw new ApiError(404, { error: 'not_found', what: 'file' }, 'File is already gone')
+    }
+    let restoredSet = this.outboxExpiredRestored.get(botId)
+    if (!restoredSet) this.outboxExpiredRestored.set(botId, (restoredSet = new Set()))
+    restoredSet.add(name)
+    const taken = new Set(this.outbox(botId).files.map((f) => f.name))
+    let restoredName = name
+    if (taken.has(restoredName)) {
+      const i = name.lastIndexOf('.')
+      const stem = i > 0 ? name.slice(0, i) : name
+      const ext = i > 0 ? name.slice(i) : ''
+      let n = 2
+      while (taken.has(`${stem} (${n})${ext}`)) n += 1
+      restoredName = `${stem} (${n})${ext}`
+    }
+    const added = this.outboxAdded.get(botId) ?? []
+    added.push({ name: restoredName, modified: Math.floor(Date.now() / 1000) })
+    this.outboxAdded.set(botId, added)
+    return { restored_name: restoredName }
+  }
 
   private outbox(botId: string) {
     const bot = this.bot(botId)

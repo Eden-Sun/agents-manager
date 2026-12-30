@@ -126,7 +126,7 @@ export default {
   '剩 {n} 天': { one: '{n} day left', other: '{n} days left' },
   '下載「{name}」失敗：{reason}': 'Could not download “{name}”: {reason}',
   '「{name}」已經不在了：分享用 bot 的檔案保留 14 天，總量太大時會從最舊的清掉。': '“{name}” is no longer available. Files from shared bots are kept for 14 days and the oldest files are removed when the total is too large.',
-  '「{name}」已經不在了：outbox 的檔案放進去一小時後會自動清掉。': '“{name}” is no longer available. Outbox files are removed one hour after they are added.',
+  '「{name}」已經不在了：它已移進過期保留區，可以在「已過期」叫回。': '“{name}” is no longer available. It moved to the expired area and can be brought back from “Expired”.',
   '（{size}）': ' ({size})',
   '下載上限': 'download limit',
   '「{name}」太大{size}，超過 {max}，這裡下載不了——請 bot 換個小一點的，或到那台機器上拿。': '“{name}” is too large{size} and exceeds {max}. It cannot be downloaded here — ask the bot for a smaller file or get it from that machine.',

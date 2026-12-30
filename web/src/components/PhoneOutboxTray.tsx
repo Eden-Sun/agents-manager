@@ -2,14 +2,19 @@ import { useEffect, useId, useReducer, useRef, useState } from 'react'
 import { usePhoneChat } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
 import {
+  deleteInLabel,
+  expiredAgoLabel,
   fileSize,
   isPlayableAudio,
   isPreviewableImage,
   isPreviewableVideo,
+  LOAD_FAILED,
+  outboxExtTone,
   outboxFileVersion,
   outboxLandedLabel,
   remainingLabel,
   remainingNow,
+  splitOutboxExt,
   splitOutboxName,
   type OutboxRow,
 } from '../lib/outboxList'
@@ -20,7 +25,7 @@ import { useStore } from '../store/store'
 import type { Picture } from './ImageViewer'
 import { ImageViewerDeferred } from './deferred'
 import { OutboxDeleteAction, OutboxDeleteConfirm, OutboxDeleteTrigger } from './OutboxDeleteAction'
-import { useOutboxFiles } from './useOutboxFiles'
+import { useOutboxExpired, useOutboxFiles } from './useOutboxFiles'
 import { NewWindowIcon, VideoViewer } from './VideoViewer'
 import './phoneOutboxTray.css'
 
@@ -51,8 +56,27 @@ export function PhoneOutboxTray({ short = false }: { short?: boolean }) {
 function PhoneOutboxTrayInner({ short }: { short: boolean }) {
   const t = useT()
   useUserTimeZone()
-  const { botId, botName, files, fetchedAt, now, loadedFor, busy, openPreview, remove } = useOutboxFiles()
+  const { botId, botName, files, kept, fetchedAt, now, loadedFor, busy, refresh, openPreview, remove } = useOutboxFiles()
+  const expired = useOutboxExpired()
   const notify = useStore((s) => s.notify)
+  const [view, setView] = useState<'live' | 'expired'>('live')
+  const [viewBot, setViewBot] = useState(botId)
+  if (viewBot !== botId) {
+    setViewBot(botId)
+    setView('live')
+  }
+  useEffect(() => {
+    if (view === 'expired' && botId && expired.loadedFor === botId && expired.files.length === 0) setView('live')
+  }, [view, botId, expired.loadedFor, expired.files.length])
+  const restoreOne = async (name: string) => {
+    try {
+      const restored = await expired.restore(name)
+      notify('info', t('已叫回：{name}', { name: restored }))
+      refresh()
+    } catch (e) {
+      notify('error', t('叫回「{name}」失敗：{reason}', { name, reason: e instanceof Error ? e.message : String(e) }))
+    }
+  }
   const [open, setOpen] = useState(readOpen)
   const [peek, setPeek] = useState<OutboxRow | null>(null)
   const [confirmImageKey, setConfirmImageKey] = useState<string | null>(null)
@@ -95,7 +119,9 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
     [],
   )
 
-  if (!botId || files.length === 0) return null
+  if (!botId) return null
+  if (files.length === 0 && !(expired.loadedFor === botId && expired.files.length > 0)) return null
+  const showExpiredPill = !kept && expired.loadedFor === botId && expired.files.length > 0
 
   const fresh = open || seen.count === null ? 0 : files.length - seen.count
   const images = files.filter((f) => isPreviewableImage(f.name))
@@ -140,24 +166,77 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
 
   return (
     <section className={`phone-outbox${open ? ' open' : ''}`} aria-label={t('這顆 bot 交給你的檔案')}>
-      <button type="button" className="phone-outbox-bar" aria-expanded={open} onClick={toggle}>
-        <span aria-hidden="true">📎</span>
-        <span className="phone-outbox-title">{t('bot 給的檔案（{n}）', { n: files.length })}</span>
-        {short && !open ? <span className="phone-outbox-n" aria-hidden="true">{files.length}</span> : null}
-        {fresh > 0 ? (
-          <span className="phone-outbox-new" title={t('收合後新進來的檔案')}>
-            {t('+{n} 新', { n: fresh })}
+      <div className="phone-outbox-row">
+        <button type="button" className="phone-outbox-bar" aria-expanded={open} onClick={toggle}>
+          <span aria-hidden="true">📎</span>
+          <span className="phone-outbox-title">{t('bot 給的檔案（{n}）', { n: files.length })}</span>
+          {short && !open ? <span className="phone-outbox-n" aria-hidden="true">{files.length}</span> : null}
+          {fresh > 0 ? (
+            <span className="phone-outbox-new" title={t('收合後新進來的檔案')}>
+              {t('+{n} 新', { n: fresh })}
+            </span>
+          ) : null}
+          <span className="spacer" />
+          {open && images.length > 0 ? <span className="phone-outbox-hint">{t('點放大 · 按住滑')}</span> : null}
+          <span className="phone-outbox-caret" aria-hidden="true">
+            {open ? '▾' : '▸'}
           </span>
+        </button>
+        {showExpiredPill ? (
+          <button
+            type="button"
+            className={`outbox-expired-pill${view === 'expired' ? ' on' : ''}`}
+            aria-pressed={view === 'expired'}
+            aria-label={t('看已過期檔案')}
+            onClick={() => setView(view === 'expired' ? 'live' : 'expired')}
+          >
+            {t('已過期 {n}', { n: expired.files.length })}
+          </button>
         ) : null}
-        <span className="spacer" />
-        {open && images.length > 0 ? <span className="phone-outbox-hint">{t('點放大 · 按住滑')}</span> : null}
-        <span className="phone-outbox-caret" aria-hidden="true">
-          {open ? '▾' : '▸'}
-        </span>
-      </button>
+      </div>
       {open ? (
         <div className="phone-outbox-body">
-          {images.length > 0 ? (
+          {view === 'expired' ? (
+            <>
+              <div className="outbox-expired-hint">{t('已過期檔案保留 {days} 天，點一下叫回（重計 1 小時）', { days: expired.keepDays })}</div>
+              {expired.files.length === 0 ? (
+                <p className="outbox-empty">{expired.reason === LOAD_FAILED ? t('讀不到過期檔案，請按重新讀取') : t('沒有過期檔案')}</p>
+              ) : (
+                <ul className="phone-outbox-list" role="list">
+                  {expired.files.map((f) => {
+                    const { dir: folder, base } = splitOutboxName(f.name)
+                    const { stem, ext } = splitOutboxExt(base)
+                    const restoring = expired.busyName === f.name
+                    return (
+                      <li key={f.name} className="phone-outbox-item outbox-expired-item">
+                        <button
+                          type="button"
+                          className="outbox-file"
+                          disabled={restoring}
+                          title={t('叫回 {name}', { name: f.name })}
+                          aria-label={t('叫回 {name}', { name: f.name })}
+                          onClick={() => void restoreOne(f.name)}
+                        >
+                          <span className="outbox-name">
+                            {folder ? <span className="outbox-dir">{folder}</span> : null}
+                            {stem}
+                          </span>
+                          <span className="outbox-meta">
+                            {ext ? <span className={`outbox-ext outbox-ext-${outboxExtTone(ext)}`}>{ext.toUpperCase()}</span> : null}
+                            <span className="outbox-meta-text">{fileSize(f.size)}</span>
+                            <span className="outbox-meta-time">{expiredAgoLabel(f.expiredAt, expired.now)}</span>
+                            <span className="outbox-meta-ttl">{deleteInLabel(f.deleteAt, expired.now)}</span>
+                          </span>
+                          <span className="outbox-restore-btn">{restoring ? t('叫回中…') : t('叫回')}</span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </>
+          ) : null}
+          {view === 'live' && images.length > 0 ? (
             <>
               <ul ref={thumbsRef} className={`phone-outbox-thumbs${peek ? ' peeking' : ''}`} role="list">
                 {images.map((f) => {
@@ -279,7 +358,7 @@ function PhoneOutboxTrayInner({ short }: { short: boolean }) {
             </>
           ) : null}
           {}
-          {others.length > 0 ? (
+          {view === 'live' && others.length > 0 ? (
           <ul className="phone-outbox-list" role="list">
             {others.map((f) => {
               const left = remainingNow(f, fetchedAt, now)
