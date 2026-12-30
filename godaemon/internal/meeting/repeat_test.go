@@ -299,3 +299,55 @@ func TestARedialDuringTheCueEndsTheWait(t *testing.T) {
 		s.hangUp(t)
 	})
 }
+
+func TestTwoClicksDoNotAddUpToUseThePass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := passed(t)
+		got := countLoud(f, 2, 3) + countLoud(f, 0, 20) + countLoud(f, 2, 3) + countLoud(f, 0, 80)
+		if got != 0 || s.Current().RepeatSeq == 0 {
+			t.Fatal("the clicks took the pass", got)
+		}
+		if got := countLoud(f, 3, 50) + countLoud(f, 0, 100); got != 50 || s.Current().RepeatSeq != 0 {
+			t.Fatal("answer", got)
+		}
+		s.hangUp(t)
+	})
+}
+
+func TestAHeldSoundPlayedForTheNameSpendsThePass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := passed(t)
+		countLoud(f, 2, 3)
+		f.captions <- Caption{Who: "user", Text: "弱雞"}
+		synctest.Wait()
+		if got := countLoud(f, 2, 3); got == 0 {
+			t.Fatal("not played for the name")
+		}
+		if s.Current().RepeatSeq != 0 || !s.current.voice.passUntil.IsZero() {
+			t.Fatal("the pass stayed open")
+		}
+		s.hangUp(t)
+	})
+}
+
+func TestANameCalledBeforeTheSoundStillUsesThePass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := passed(t)
+		f.captions <- Caption{Who: "user", Text: "弱雞"}
+		synctest.Wait()
+		if got := countLoud(f, 2, 50) + countLoud(f, 0, 10); got != 50 || s.Current().RepeatSeq != 0 {
+			t.Fatal(got, s.Current().RepeatSeq)
+		}
+		s.hangUp(t)
+	})
+}
+
+func TestAHeldSoundPlayedForQuestionsSpendsThePass(t *testing.T) {
+	s := newScene(t, SpeakCalled)
+	s.v.passUntil = s.now.Add(passWindow)
+	s.sound(1, 60*time.Millisecond)
+	s.v.present(qaPhase)
+	if !s.v.passed || !s.v.passUntil.IsZero() || s.v.state != playing {
+		t.Fatal(s.v.state, s.v.passed)
+	}
+}

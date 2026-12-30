@@ -159,6 +159,7 @@ type voice struct {
 	passUntil    time.Time
 	passed       bool
 	passing      bool
+	loudRun      int
 }
 
 func newVoice(name nameMatcher) *voice { return &voice{name: name, mode: SpeakOff, fresh: true} }
@@ -206,6 +207,10 @@ func (v *voice) restart(now time.Time) {
 }
 
 func (v *voice) play(why string) {
+	if v.passing && !v.passUntil.IsZero() {
+		v.passed, v.passUntil = true, time.Time{}
+	}
+	v.passing = false
 	v.state, v.why, v.named, v.turnAt, v.admitted = playing, why, false, v.turn, time.Time{}
 }
 
@@ -382,9 +387,11 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 		}
 		v.current.end = now
 		v.current.in++
+		v.loudRun++
+	} else {
+		v.loudRun = 0
 	}
-	if v.passing && v.state == holding && v.loud >= loudFrames && !v.passUntil.IsZero() {
-		v.passing, v.passed, v.passUntil = false, true, time.Time{}
+	if v.passing && v.state == holding && v.loudRun >= loudFrames && !v.passUntil.IsZero() {
 		v.play(whyRepeat)
 	}
 	if v.state == holding && !now.Before(v.until) {
