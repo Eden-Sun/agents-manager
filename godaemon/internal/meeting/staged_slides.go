@@ -209,14 +209,23 @@ func (s *Service) writeSlide(key, name string, data []byte) error {
 	return os.Rename(f.Name(), s.slidePath(key, name))
 }
 
-func (s *Service) stageSlides(ctx context.Context, bot, filename, contentType string, data []byte) (StagedSlides, error) {
+func (s *Service) mayStage(ctx context.Context, bot string) (project, name string, err error) {
 	if !s.cfg.Slides {
-		return StagedSlides{}, errSlideDisabled
+		return "", "", errSlideDisabled
 	}
-	project, botName := s.member(ctx, bot)
+	project, name = s.member(ctx, bot)
 	if project == "" || project != s.chosenProject() || !s.cfg.Entry(ctx, bot) {
-		return StagedSlides{}, ErrNotEntry
+		return "", "", ErrNotEntry
 	}
+	return project, name, nil
+}
+
+func (s *Service) stageSlides(ctx context.Context, bot, filename, contentType string, data []byte) (StagedSlides, error) {
+	project, botName, err := s.mayStage(ctx, bot)
+	if err != nil {
+		return StagedSlides{}, err
+	}
+	s.sweepSlides()
 	pages, err := checkSlides(contentType, data)
 	if err != nil {
 		return StagedSlides{}, err
@@ -253,6 +262,7 @@ func (s *Service) stageSlides(ctx context.Context, bot, filename, contentType st
 }
 
 func (s *Service) stagedSlides() *StagedSlides {
+	s.sweepSlides()
 	project := s.chosenProject()
 	if !s.cfg.Slides || project == "" {
 		return nil

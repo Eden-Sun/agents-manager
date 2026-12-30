@@ -69,6 +69,7 @@ func TestStagedSlideRoutesWhoMayDoWhat(t *testing.T) {
 		{"for another bot", put("lead", "expert", picture.Bytes()), 403},
 		{"the user", put("lead", "", picture.Bytes()), 403},
 		{"over 50 MiB", put("lead", "lead", make([]byte, 50<<20+1)), 413},
+		{"over 50 MiB from a bot that may not stage", put("worker", "worker", make([]byte, 50<<20+1)), 403},
 		{"bot reads", call("GET", list, "lead", nil), 403},
 		{"bot downloads", call("GET", file, "lead", nil), 403},
 		{"bot removes", call("DELETE", list, "lead", nil), 403},

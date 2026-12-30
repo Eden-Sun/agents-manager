@@ -39,8 +39,8 @@ func (s *Service) serveSlides(w http.ResponseWriter, r *http.Request, bot string
 			respond(w, 403, map[string]string{"error": "forbidden"})
 			return true
 		}
-		if !s.cfg.Slides {
-			refuseSlides(w, errSlideDisabled)
+		if _, _, err := s.mayStage(r.Context(), bot); err != nil {
+			refuseSlides(w, err)
 			return true
 		}
 		rc := http.NewResponseController(w)

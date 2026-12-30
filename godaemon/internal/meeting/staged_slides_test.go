@@ -314,3 +314,33 @@ func TestWithSlidesOffNothingIsStagedListedOrServed(t *testing.T) {
 		t.Fatal("the deck was lost")
 	}
 }
+
+func TestAHostilePDFIsScannedInLinearTime(t *testing.T) {
+	for _, unit := range []string{"1 0 obj\n", "trailer\n"} {
+		data := append([]byte("%PDF-1.4\n"), bytes.Repeat([]byte(unit), 1<<16)...)
+		start := time.Now()
+		if _, err := checkSlides("application/pdf", data); err != errSlidePDF {
+			t.Fatal(unit, err)
+		}
+		if took := time.Since(start); took > 10*time.Second {
+			t.Fatal(unit, took)
+		}
+	}
+}
+
+func TestAnExpiredDeckOfAnotherProjectIsSwept(t *testing.T) {
+	for name, touch := range map[string]func(*deckRig){
+		"list":  func(r *deckRig) { r.s.stagedSlides() },
+		"stage": func(r *deckRig) { _, _ = r.stage("elsewhere", classicPDF(1, "")) },
+	} {
+		r := decks(t)
+		if _, err := r.stage("bot", classicPDF(1, "")); err != nil {
+			t.Fatal(err)
+		}
+		r.project, r.at = "q", r.at.Add(24*time.Hour)
+		touch(r)
+		if _, err := os.Stat(r.s.slidePath(deckKey("p"))); !os.IsNotExist(err) {
+			t.Fatal(name, "kept", err)
+		}
+	}
+}

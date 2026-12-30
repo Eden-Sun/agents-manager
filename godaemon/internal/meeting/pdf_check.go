@@ -88,14 +88,11 @@ func (d *pdfDoc) trailer(dict []byte) {
 }
 
 func (d *pdfDoc) segment(segment, stream []byte) {
-	for rest := segment; ; {
-		at := bytes.Index(rest, []byte("trailer"))
-		if at < 0 {
-			break
+	for i, part := range bytes.Split(segment, []byte("trailer")) {
+		if i > 0 {
+			dict, _, _ := bytes.Cut(part, []byte("startxref"))
+			d.trailer(dict)
 		}
-		rest = rest[at+len("trailer"):]
-		dict, _, _ := bytes.Cut(rest, []byte("startxref"))
-		d.trailer(dict)
 	}
 	found := pdfObject.FindAllSubmatchIndex(segment, -1)
 	for i, m := range found {
@@ -103,7 +100,11 @@ func (d *pdfDoc) segment(segment, stream []byte) {
 		if err != nil {
 			continue
 		}
-		body, _, closed := bytes.Cut(segment[m[1]:], []byte("endobj"))
+		end := len(segment)
+		if i+1 < len(found) {
+			end = found[i+1][0]
+		}
+		body, _, closed := bytes.Cut(segment[m[1]:end], []byte("endobj"))
 		d.objects[id] = body
 		if closed || stream == nil || i != len(found)-1 {
 			continue
@@ -128,6 +129,7 @@ func (d *pdfDoc) objectStream(dict, stream []byte) {
 		if err != nil {
 			return
 		}
+		defer z.Close()
 		stream, err = io.ReadAll(io.LimitReader(z, int64(maxInflated-d.inflated)))
 		if err != nil {
 			return
