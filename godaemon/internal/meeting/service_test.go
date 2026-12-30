@@ -132,8 +132,12 @@ func (f *fake) SetGates(_ context.Context, l, s bool, seen uint64) error {
 	f.gates = [2]bool{l, s}
 	return nil
 }
-func (f *fake) Slides(_ context.Context, cmd string) (any, error) {
-	f.slideCmds = append(f.slideCmds, cmd)
+func (f *fake) Slides(_ context.Context, cmd string, label string) (any, error) {
+	if cmd == "share" {
+		f.slideCmds = append(f.slideCmds, cmd+":"+label)
+	} else {
+		f.slideCmds = append(f.slideCmds, cmd)
+	}
 	return true, nil
 }
 func (f *fake) Participants() <-chan PageState { return f.changes }

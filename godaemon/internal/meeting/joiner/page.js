@@ -132,7 +132,8 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   };
   const dropped = () => pcs.some(c => c.amUp && c.connectionState !== 'connected');
   const quit = () => { gates(0, 0); return press('leave') };
-  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()); if (p.slideTrial) stopSlides() };
+  let stopSlides = null;
+  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()); if (stopSlides) stopSlides() };
 
   const goodbye = () => { quit(); expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
   const spkOn = new Set(), spkPend = new Map(), spkAt = new Map();
@@ -234,11 +235,10 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
 
   let slides = null;
   if (p.slideTrial) {
-    const slideCanvas = document.createElement('canvas');
-    slideCanvas.width = 1280;
-    slideCanvas.height = 720;
+    const slideCanvas = new OffscreenCanvas(1280, 720);
     const sg = slideCanvas.getContext('2d');
     let slideNo = 1, slideFrames = 0, armedUntil = 0, slideStream = null, slideTrack = null, slideTimer = null;
+    let slideWriter = null, slideTs = 0, pumping = false;
     const drawSlide = () => {
       sg.fillStyle = slideNo === 1 ? '#1d4ed8' : '#b45309';
       sg.fillRect(0, 0, 1280, 720);
@@ -252,52 +252,78 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       sg.fillText('frame ' + slideFrames, 640, 672);
     };
     drawSlide();
-    const stopSlides = () => {
+    const pumpFrame = async () => {
+      if (!slideWriter || pumping) return;
+      pumping = true;
+      try {
+        const vf = new VideoFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
+        slideTs += 200000;
+        await slideWriter.write(vf);
+        vf.close();
+      } catch {}
+      pumping = false;
+    };
+    stopSlides = () => {
       if (slideTimer) { clearInterval(slideTimer); slideTimer = null }
+      if (slideWriter) { const w = slideWriter; slideWriter = null; try { w.releaseLock() } catch {} }
       if (slideTrack) { const t = slideTrack; slideTrack = null; try { t.stop() } catch {} }
       slideStream = null;
+      slideTs = 0;
       sg.clearRect(0, 0, 1280, 720);
-      slideCanvas.remove();
     };
     media.getDisplayMedia = async () => {
       if (expired || !armedUntil || performance.now() > armedUntil) return denied();
       armedUntil = 0;
       if (slideStream && slideTrack && slideTrack.readyState === 'ended') stopSlides();
       if (!slideStream) {
-        if (!slideCanvas.isConnected) {
-          slideCanvas.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none';
-          document.body.appendChild(slideCanvas);
-        }
-        drawSlide();
-        slideStream = slideCanvas.captureStream(5);
-        slideTrack = slideStream.getVideoTracks()[0];
+        if (typeof MediaStreamTrackGenerator === 'undefined') return denied();
+        slideTrack = new MediaStreamTrackGenerator({ kind: 'video' });
+        slideWriter = slideTrack.writable.getWriter();
         try { slideTrack.contentHint = 'detail' } catch {}
+        slideStream = new MediaStream([slideTrack]);
         const freshTrack = slideTrack;
         slideTrack.addEventListener('ended', () => { if (slideTrack === freshTrack) stopSlides(); });
+        drawSlide();
+        void pumpFrame();
         slideTimer = setInterval(() => {
           if (slideTrack && slideTrack.readyState === 'ended') { stopSlides(); return }
           drawSlide();
+          void pumpFrame();
         }, 200);
       }
       return slideStream;
     };
-    const shareLabels = () => buttons()
-      .map(e => norm(e.getAttribute('aria-label') || e.textContent || e.title || ''))
-      .filter(l => /share|screen|present|slides?|簡報|分享|螢幕|畫面/i.test(l) && !recording.test(l));
-    slides = (cmd, token) => {
+    const origGetUserMedia = media.getUserMedia;
+    media.getUserMedia = async constraints => {
+      if (constraints && constraints.video) return denied();
+      return origGetUserMedia.call(media, constraints);
+    };
+    const shareRe = /share|screen|present|slides?|簡報|分享|螢幕|畫面/i;
+    const labelOf = e => norm(e.getAttribute('aria-label') || e.textContent || e.title || '');
+    const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
+    const shareCandidates = () => buttons().filter(e => !isRec(e) && shareRe.test(labelOf(e)));
+    const sharePress = label => {
+      const want = norm(label || '');
+      if (!want) return { ok: false, reason: 'not_found' };
+      const found = shareCandidates().filter(e => labelOf(e) === want);
+      if (!found.length) return { ok: false, reason: 'not_found' };
+      if (found.length > 1) return { ok: false, reason: 'not_unique' };
+      const e = found[0];
+      if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled' };
+      e.click();
+      return { ok: true };
+    };
+    slides = (cmd, token, label) => {
       if (token !== p.slideToken || expired) return false;
       if (cmd === 'arm') { armedUntil = performance.now() + 30000; return true }
       if (cmd === 'stop') { armedUntil = 0; stopSlides(); return true }
       if (cmd === 'next') { if (slideNo < 2) slideNo++; drawSlide(); return true }
       if (cmd === 'previous') { if (slideNo > 1) slideNo--; drawSlide(); return true }
       if (cmd === 'share') {
-        if (!p.share) return false;
-        const e = only(button(p.share));
-        if (!e || e.disabled || e.getAttribute('aria-disabled') === 'true') return false;
-        e.click();
-        return true;
+        if (!armedUntil || performance.now() > armedUntil) armedUntil = performance.now() + 30000;
+        return sharePress(label);
       }
-      if (cmd === 'buttons') return shareLabels();
+      if (cmd === 'buttons') return shareCandidates().map(labelOf);
       if (cmd === 'state') return { sharing: !!slideTrack && slideTrack.readyState !== 'ended', slide: slideNo };
       return false;
     };

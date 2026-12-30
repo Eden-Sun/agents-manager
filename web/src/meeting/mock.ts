@@ -112,7 +112,7 @@ export const mockMeetingClient: MeetingApiClient = {
   async captions(after) {
     return captions.filter((c) => c.seq > after)
   },
-  async slides(command) {
+  async slides(command, label) {
     if (!current?.slide_trial) {
       throw new ApiError(404, { error: 'not_found' }, '404')
     }
@@ -121,10 +121,10 @@ export const mockMeetingClient: MeetingApiClient = {
         slideMock.armed = true
         return true
       case 'share':
-        if (!slideMock.armed) return false
+        if (label !== '分享畫面') return { ok: false, reason: 'not_found' }
         slideMock.armed = false
         slideMock.sharing = true
-        return true
+        return { ok: true }
       case 'next':
         if (slideMock.slide < 2) slideMock.slide++
         return true

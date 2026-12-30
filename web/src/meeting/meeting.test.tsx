@@ -1579,10 +1579,14 @@ test('the join sheet shows the conflict hint and the replacement notice', async 
 test('slide trial buttons appear only when the meeting carries slide_trial', async () => {
   seedBot('b1', 'Lead', READY_PHONE)
   const calls: string[] = []
+  let shareReply: unknown = { ok: true }
   setMeetingApiForTest(makeFakeApi({
-    slides: async (cmd) => {
-      calls.push(cmd)
-      return cmd === 'state' ? { sharing: false, slide: 1 } : true
+    slides: async (cmd, label) => {
+      calls.push(label ? `${cmd}:${label}` : cmd)
+      if (cmd === 'state') return { sharing: false, slide: 1 }
+      if (cmd === 'buttons') return ['分享畫面']
+      if (cmd === 'share') return shareReply
+      return true
     },
   }))
   await mount(<MeetingOverlay />)
@@ -1613,7 +1617,16 @@ test('slide trial buttons appear only when the meeting carries slide_trial', asy
   await show({ ...base, slide_trial: true })
   assert.ok(trial())
   assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('尚未分享'))
-  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-slide-start"]')!)
+  const labelBtn = document.querySelector<HTMLButtonElement>('[data-k="meeting-slide-label"]')!
+  assert.ok(labelBtn)
+  assert.equal(labelBtn.textContent, '分享畫面')
+  await click(labelBtn)
   await settle()
-  assert.deepEqual(calls, ['state', 'arm', 'share', 'state'])
+  assert.deepEqual(calls, ['state', 'buttons', 'share:分享畫面', 'buttons', 'state'])
+
+  shareReply = { ok: false, reason: 'not_unique' }
+  await click(labelBtn)
+  await settle()
+  assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('分享按鈕不只一個'))
 })
+

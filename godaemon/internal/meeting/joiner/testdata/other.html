@@ -33,7 +33,7 @@ async function start() {
     if (m.offer) { await pc.setRemoteDescription(m.offer); for (const c of early.splice(0)) await pc.addIceCandidate(c); const an = await pc.createAnswer(); await pc.setLocalDescription(an); post('send?to=meet', { answer: { type: an.type, sdp: an.sdp } }) }
     if (m.answer) { await pc.setRemoteDescription(m.answer); for (const c of early.splice(0)) await pc.addIceCandidate(c) }
     if (m.ice) pc.remoteDescription ? await pc.addIceCandidate(m.ice) : early.push(m.ice);
-  }) };
+  }).catch(() => {}) };
   const o = await pc.createOffer(); await pc.setLocalDescription(o);
   await post('send?to=meet', { offer: { type: o.type, sdp: o.sdp } });
   return true;

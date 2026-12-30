@@ -426,22 +426,30 @@ func (s *Service) leave(r *session, reason string, problem *Problem) {
 	s.publish(r)
 }
 
-func (s *Service) Slides(ctx context.Context, cmd string) (any, error) {
+func (s *Service) Slides(ctx context.Context, cmd string, label string) (any, error) {
 	if !s.cfg.SlideTrial {
 		return nil, ErrInvalid
 	}
 	switch cmd {
-	case "arm", "next", "previous", "stop", "share", "buttons", "state":
+	case "arm", "next", "previous", "stop", "buttons", "state":
+	case "share":
+		if label == "" {
+			return nil, ErrInvalid
+		}
 	default:
 		return nil, ErrInvalid
 	}
 	s.mu.Lock()
 	r := s.current
+	state := ""
+	if r != nil {
+		state = r.view.State
+	}
 	s.mu.Unlock()
-	if r == nil || r.view.State == Ended || r.view.State == Failed {
+	if r == nil || state == Ended || state == Failed {
 		return nil, ErrState
 	}
-	return s.cfg.Joiner.Slides(ctx, cmd)
+	return s.cfg.Joiner.Slides(ctx, cmd, label)
 }
 
 func (s *Service) Leave() (Meeting, error) {

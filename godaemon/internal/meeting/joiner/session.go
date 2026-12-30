@@ -69,25 +69,24 @@ type session struct {
 	over     chan error
 	sending  sync.Mutex
 
-	mu         sync.Mutex
-	page       *cdp
-	tab        string
-	target     string
-	joined     bool
-	reason     string
-	people     int
-	met        bool
-	alone      time.Time
-	blocked    bool
-	epoch      int64
-	closings   uint64
-	screencast bool
-	listen     int64
-	speak      int64
-	silentAt   time.Time
-	in         [][]byte
-	out        [][]byte
-	told       State
+	mu       sync.Mutex
+	page     *cdp
+	tab      string
+	target   string
+	joined   bool
+	reason   string
+	people   int
+	met      bool
+	alone    time.Time
+	blocked  bool
+	epoch    int64
+	closings uint64
+	listen   int64
+	speak    int64
+	silentAt time.Time
+	in       [][]byte
+	out      [][]byte
+	told     State
 }
 
 func newSession(j *Joiner) *session {
@@ -249,21 +248,6 @@ func (s *session) event(session, method string, raw json.RawMessage) {
 		}
 		if json.Unmarshal(raw, &p) == nil && p.Frame.ParentID == "" {
 			s.navigated(p.Frame.URL)
-		}
-	case "Page.screencastFrame":
-		var p struct {
-			SessionID int64 `json:"sessionId"`
-		}
-		if json.Unmarshal(raw, &p) != nil {
-			return
-		}
-		s.mu.Lock()
-		on := s.screencast
-		s.mu.Unlock()
-		if on {
-			if id, _, err := page.post(target, "Page.screencastFrameAck", map[string]any{"sessionId": p.SessionID}); err == nil {
-				page.forget(id)
-			}
 		}
 	case "Page.javascriptDialogOpening":
 		var p struct {
@@ -504,7 +488,7 @@ func (s *session) SetGates(ctx context.Context, listen, speak bool, seen uint64)
 	return nil
 }
 
-func (s *session) Slides(ctx context.Context, cmd string) (any, error) {
+func (s *session) Slides(ctx context.Context, cmd string, label string) (any, error) {
 	s.mu.Lock()
 	reason := s.reason
 	s.mu.Unlock()
@@ -512,7 +496,7 @@ func (s *session) Slides(ctx context.Context, cmd string) (any, error) {
 		return nil, ErrEnded
 	}
 	var raw json.RawMessage
-	js := fmt.Sprintf("__am.slides(%q,%q)", cmd, s.j.profile.SlideToken)
+	js := fmt.Sprintf("__am.slides(%q,%q,%q)", cmd, s.j.profile.SlideToken, label)
 	if err := s.eval(js, &raw); err != nil {
 		return nil, err
 	}
@@ -520,35 +504,7 @@ func (s *session) Slides(ctx context.Context, cmd string) (any, error) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, err
 	}
-	if out == true {
-		if cmd == "arm" {
-			s.setScreencast(ctx, true)
-		} else if cmd == "stop" {
-			s.setScreencast(ctx, false)
-		}
-	}
 	return out, nil
-}
-
-func (s *session) setScreencast(ctx context.Context, on bool) {
-	s.mu.Lock()
-	if s.screencast == on {
-		s.mu.Unlock()
-		return
-	}
-	s.screencast = on
-	page, target := s.page, s.target
-	s.mu.Unlock()
-	if page == nil || target == "" {
-		return
-	}
-	method, params := "Page.stopScreencast", map[string]any(nil)
-	if on {
-		method = "Page.startScreencast"
-		params = map[string]any{"format": "jpeg", "quality": 30, "maxWidth": 1280, "maxHeight": 720, "everyNthFrame": 1}
-	}
-	var out any
-	_ = page.call(ctx, target, method, params, &out)
 }
 
 func (s *session) closeGates() {

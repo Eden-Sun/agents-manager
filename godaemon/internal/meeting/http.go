@@ -121,11 +121,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var body struct {
 			Command string `json:"command"`
+			Label   string `json:"label"`
 		}
 		if !decode(w, r, &body) {
 			return
 		}
-		result, slideErr := s.Slides(r.Context(), body.Command)
+		result, slideErr := s.Slides(r.Context(), body.Command, body.Label)
 		if slideErr != nil {
 			err = slideErr
 			break

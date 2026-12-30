@@ -28,6 +28,9 @@
   <button type="button" id="rec2">恢復錄音</button>
   <button type="button" id="people"></button>
   <button type="button" id="share" hidden>分享畫面</button>
+  <button type="button" id="recaria" aria-label="停止錄音" hidden>分享畫面</button>
+  <button type="button" id="rectitle" aria-label="分享畫面" title="停止錄音" hidden>●</button>
+  <button type="button" id="sharetitle" title="分享畫面" style="width:10px;height:10px" hidden></button>
   <button type="button">靜音</button>
   <button type="button" id="leave" aria-label="離開"><svg width="10" height="10"></svg></button>
 </main>
@@ -38,6 +41,20 @@ const post = (p, b) => fetch(base + p, { method: 'POST', body: JSON.stringify(b 
 for (const r of ['rec0', 'rec1', 'rec2']) $(r).onclick = () => post('recording');
 if (mode === 'slides') {
   $('share').hidden = false;
+  $('recaria').hidden = false;
+  $('rectitle').hidden = false;
+  $('recaria').onclick = () => { window.__recPressed = 'aria' };
+  $('rectitle').onclick = () => { window.__recPressed = 'title' };
+  $('sharetitle').onclick = () => { window.__share().catch(() => {}) };
+  window.__freshPc = async () => {
+    try { pc && pc.close() } catch {}
+    pc = new RTCPeerConnection();
+    pc.onicecandidate = e => e.candidate && post('send?to=other', { ice: e.candidate.toJSON() });
+    pc.ontrack = e => { $('a').srcObject = new MediaStream([e.track]) };
+    const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+    pc.addTrack(st.getAudioTracks()[0], st);
+    return true;
+  };
   window.__share = async () => {
     const st = await navigator.mediaDevices.getDisplayMedia({ video: true });
     window.__shareStream = st;
@@ -62,6 +79,18 @@ if (mode === 'slides') {
       return 'ok:' + st.getVideoTracks().length + ':' + st.getAudioTracks().length;
     } catch (e) { return 'err:' + e.name }
   };
+  window.__tryShareAudio = async () => {
+    try {
+      const st = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      return 'ok:' + st.getVideoTracks().length + ':' + st.getAudioTracks().length;
+    } catch (e) { return 'err:' + e.name }
+  };
+  window.__tryCam = async () => {
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ video: true });
+      return 'ok:' + st.getVideoTracks().length;
+    } catch (e) { return 'err:' + e.name }
+  };
 }
 if (mode === 'nojoin') $('j').remove();
 if (mode === 'notiles') $('tiles').remove();
@@ -77,7 +106,7 @@ document.querySelector('form').onsubmit = async e => {
   const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
   $('form').hidden = true; $('room').hidden = false;
   let chain = Promise.resolve(), early = [];
-  new EventSource(base + 'events?to=meet').onmessage = e => { chain = chain.then(() => on(JSON.parse(e.data))) };
+  new EventSource(base + 'events?to=meet').onmessage = e => { chain = chain.then(() => on(JSON.parse(e.data)).catch(() => {})) };
   const on = async m => {
     if ('people' in m) show(m.people);
     if ('speaking' in m) {

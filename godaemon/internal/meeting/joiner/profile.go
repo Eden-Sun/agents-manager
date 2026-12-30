@@ -28,7 +28,6 @@ type pageProfile struct {
 	SpeakerSelf     string `json:"speakerSelf"`
 	SpeakerDebounce int64  `json:"speakerDebounce"`
 	SpeakerGrace    int64  `json:"speakerGrace"`
-	Share           string `json:"share"`
 	SlideTrial      bool   `json:"slideTrial"`
 	SlideToken      string `json:"slideToken,omitempty"`
 	Silence         int64  `json:"silence"`
@@ -49,9 +48,6 @@ func loadProfile(raw []byte) (pageProfile, error) {
 	recording, err := regexp.Compile("(?i)" + p.Recording)
 	if err != nil {
 		return p, fmt.Errorf("meeting page profile: %w", err)
-	}
-	if p.Share != "" && recording.MatchString(p.Share) {
-		return p, fmt.Errorf("meeting page profile: the share button text is a recording control")
 	}
 	if recording.MatchString(p.Join) || recording.MatchString(p.Leave) {
 		return p, fmt.Errorf("meeting page profile: a button to click is a recording control")

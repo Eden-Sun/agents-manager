@@ -106,10 +106,11 @@ function SpeakGateButton({
 function SlideTrialControls() {
   const t = useT()
   const [state, setState] = useState<{ sharing: boolean; slide: number } | null>(null)
+  const [labels, setLabels] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
 
-  const refresh = async () => {
+  const refreshState = async () => {
     try {
       const r = await getMeetingApi().slides('state')
       if (r && typeof r === 'object') {
@@ -117,38 +118,83 @@ function SlideTrialControls() {
         setState({ sharing: m.sharing === true, slide: typeof m.slide === 'number' ? m.slide : 1 })
       }
     } catch {
-      setFailed(true)
+      setFailed('failed')
+    }
+  }
+
+  const refreshLabels = async () => {
+    try {
+      const r = await getMeetingApi().slides('buttons')
+      if (Array.isArray(r)) {
+        setLabels(r.filter((x): x is string => typeof x === 'string'))
+      }
+    } catch {
+      setFailed('failed')
     }
   }
 
   useEffect(() => {
-    void refresh()
+    void refreshState()
+    void refreshLabels()
   }, [])
+
+  const pressLabel = async (label: string) => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      const r = await getMeetingApi().slides('share', label)
+      const m = r && typeof r === 'object' ? (r as { ok?: unknown; reason?: unknown }) : null
+      if (!m || m.ok !== true) {
+        setFailed(typeof m?.reason === 'string' ? m.reason : 'failed')
+      }
+      await refreshLabels()
+      await refreshState()
+    } catch {
+      setFailed('failed')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const run = async (cmd: string) => {
     setBusy(true)
-    setFailed(false)
+    setFailed(null)
     try {
-      if (cmd === 'start') {
-        await getMeetingApi().slides('arm')
-        await getMeetingApi().slides('share')
-      } else {
-        await getMeetingApi().slides(cmd)
-      }
-      await refresh()
+      await getMeetingApi().slides(cmd)
+      await refreshState()
     } catch {
-      setFailed(true)
+      setFailed('failed')
     } finally {
       setBusy(false)
     }
   }
 
   const sharing = state?.sharing === true
+  const failText =
+    failed === 'not_found'
+      ? t('找不到分享按鈕')
+      : failed === 'not_unique'
+        ? t('分享按鈕不只一個')
+        : failed === 'disabled'
+          ? t('分享按鈕已停用')
+          : t('投影片試驗操作失敗')
   return (
     <div className="mtg-speak-choices mtg-slide-trial" role="group" aria-label={t('投影片試驗')} data-k="meeting-slide-trial">
-      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-start" disabled={busy || sharing} onClick={() => void run('start')}>
-        {t('開始分享試驗投影片')}
+      <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-refresh" disabled={busy} onClick={() => void refreshLabels()}>
+        {t('重新整理')}
       </button>
+      {labels.map((label, i) => (
+        <button
+          key={i}
+          type="button"
+          className="btn mtg-speak-opt"
+          data-k="meeting-slide-label"
+          disabled={busy || sharing}
+          onClick={() => void pressLabel(label)}
+        >
+          {label}
+        </button>
+      ))}
       <button type="button" className="btn mtg-speak-opt" data-k="meeting-slide-prev" disabled={busy || !sharing} onClick={() => void run('previous')}>
         {t('上一頁')}
       </button>
@@ -159,7 +205,7 @@ function SlideTrialControls() {
         {t('停止分享')}
       </button>
       <span className="mtg-slide-state" role="status" data-k="meeting-slide-state">
-        {failed ? t('投影片試驗操作失敗') : sharing ? t('第 {n} 頁', { n: state?.slide ?? 1 }) : t('尚未分享')}
+        {failed ? failText : sharing ? t('第 {n} 頁', { n: state?.slide ?? 1 }) : t('尚未分享')}
       </span>
     </div>
   )

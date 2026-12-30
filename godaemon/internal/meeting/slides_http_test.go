@@ -11,6 +11,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
+const slideLabel = "分享畫面"
+
 func slidesService(t *testing.T, trial bool) (*Service, *fake) {
 	t.Helper()
 	f := &fake{changes: make(chan PageState, 1), fakeAudio: audio(), captions: make(chan Caption), redials: make(chan bool)}
@@ -48,7 +50,7 @@ func TestSlidesRouteOffIs404(t *testing.T) {
 	if len(f.slideCmds) != 0 {
 		t.Fatalf("trial off must not reach the joiner: %v", f.slideCmds)
 	}
-	if _, err := s.Slides(t.Context(), "arm"); err == nil {
+	if _, err := s.Slides(t.Context(), "arm", ""); err == nil {
 		t.Fatal("service Slides must refuse with the trial off")
 	}
 }
@@ -70,11 +72,24 @@ func TestSlidesRouteOnValidatesCommands(t *testing.T) {
 	if len(f.slideCmds) != 0 {
 		t.Fatalf("invalid commands must not reach the joiner: %v", f.slideCmds)
 	}
+	if w := postSlides(t, s, `{"command":"share"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("share without label: status %d body %s", w.Code, w.Body.String())
+	}
+	if len(f.slideCmds) != 0 {
+		t.Fatalf("share without label must not reach the joiner: %v", f.slideCmds)
+	}
 	w := postSlides(t, s, `{"command":"next"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"result":true`) {
 		t.Fatalf("next: status %d body %s", w.Code, w.Body.String())
 	}
 	if len(f.slideCmds) != 1 || f.slideCmds[0] != "next" {
 		t.Fatalf("joiner commands: %v", f.slideCmds)
+	}
+	w = postSlides(t, s, `{"command":"share","label":"`+slideLabel+`"}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"result":true`) {
+		t.Fatalf("share with label: status %d body %s", w.Code, w.Body.String())
+	}
+	if len(f.slideCmds) != 2 || f.slideCmds[1] != "share:"+slideLabel {
+		t.Fatalf("joiner commands after share: %v", f.slideCmds)
 	}
 }
