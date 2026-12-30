@@ -986,8 +986,7 @@
 }
 
 :is(.vc-controls, .mtg-controls):has(> .slide-track) > button,
-.vc-bar-actions:has(> .slide-track) > .vc-bar-icon-btn,
-.mtg-bar:has(> .slide-track) > :is(.leave, .vc-bar-main) {
+.vc-bar-actions:has(> .slide-track) > .vc-bar-icon-btn {
   opacity: 0;
   pointer-events: none;
 }
