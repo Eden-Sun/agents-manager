@@ -46,7 +46,7 @@ type meetings struct {
 func (c *core) newMeetings(dataDir string, macs *macHosts, mac *voicecall.Mac) *meetings {
 	m := &meetings{c: c, dir: filepath.Join(dataDir, meetingFolder), macs: macs, mac: mac}
 	m.say = &intro.Maker{Dir: m.dir, Say: m.speak}
-	m.cue = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "cue-", Min: voicecall.SampleRate / 2}
+	m.cue = &intro.Maker{Dir: m.dir, Say: m.speak, Prefix: "cue-", Min: voicecall.SampleRate / 2, Rate: intro.CueRate, Tight: true}
 	return m
 }
 

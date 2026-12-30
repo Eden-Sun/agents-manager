@@ -3,6 +3,8 @@ import { fetchDeployWhatsNew, type DeployWhatsNew, type WhatsNewRetryRefused } f
 import { useT, type Lang } from '../lib/i18n'
 
 export const AUTO_REASK_DELAY_MS = 10_000
+export const BUSY_REASK_DELAY_MS = 3_000
+export const BUSY_REASK_MAX = 3
 
 export type WhatsNewFetcher = (
   from: string | null,
@@ -45,7 +47,7 @@ export function useWhatsNew({
   const [outcome, setOutcome] = useState<FetchOutcome | null>(null)
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const [translateState, setTranslateState] = useState<TranslateState | null>(null)
-  const autoReaskedKeyRef = useRef<string | null>(null)
+  const autoReaskRef = useRef<{ key: string; count: number } | null>(null)
 
   const fetchKey = enabled ? `${scopeKey ?? ''}|${from ?? ''}|${to ?? ''}|${lang}` : null
 
@@ -74,14 +76,17 @@ export function useWhatsNew({
   const data = currentOutcome?.data && currentOutcome.data.items.length > 0 ? currentOutcome.data : null
 
   const permanentRefusal = data?.retryRefused === 'attempts_cap' || data?.retryRefused === 'disabled'
+  const busyRefusal = data?.retryRefused === 'busy'
 
   useEffect(() => {
     if (!fetchKey || data?.source !== 'fallback' || permanentRefusal) return
-    if (autoReaskedKeyRef.current === fetchKey) return
+    const reasks = autoReaskRef.current?.key === fetchKey ? autoReaskRef.current.count : 0
+    if (reasks >= (busyRefusal ? BUSY_REASK_MAX : 1)) return
     let alive = true
     const opts = to ? { to } : undefined
+    const delay = busyRefusal ? Math.min(autoRetryDelayMs, BUSY_REASK_DELAY_MS) : autoRetryDelayMs
     const id = setTimeout(() => {
-      autoReaskedKeyRef.current = fetchKey
+      autoReaskRef.current = { key: fetchKey, count: reasks + 1 }
       void fetchWhatsNew(from, lang, opts).then(
         (res) => {
           if (!alive || !res || res.items.length === 0) return
@@ -92,12 +97,12 @@ export function useWhatsNew({
         },
         () => {},
       )
-    }, autoRetryDelayMs)
+    }, delay)
     return () => {
       alive = false
       clearTimeout(id)
     }
-  }, [fetchKey, from, to, lang, fetchWhatsNew, data?.source, permanentRefusal, autoRetryDelayMs])
+  }, [fetchKey, from, to, lang, fetchWhatsNew, currentOutcome, data?.source, permanentRefusal, busyRefusal, autoRetryDelayMs])
 
   const activeTranslate = translateState && translateState.key === fetchKey ? translateState : null
   const showTranslate = data?.source === 'fallback' && lang !== 'en'
@@ -121,6 +126,10 @@ export function useWhatsNew({
           setTranslateState(null)
           return
         }
+        if (res?.retryRefused === 'busy') {
+          setTranslateState(null)
+          return
+        }
         if (res?.retryRefused) {
           setTranslateState({ key: fetchKey, status: 'refused', refused: res.retryRefused })
           return
@@ -134,7 +143,8 @@ export function useWhatsNew({
   }
 
   const translateBusy = activeTranslate?.status === 'busy'
-  const translateRefused = activeTranslate?.status === 'refused' ? activeTranslate.refused : data?.retryRefused
+  const rawRefused = activeTranslate?.status === 'refused' ? activeTranslate.refused : data?.retryRefused
+  const translateRefused = rawRefused === 'busy' ? undefined : rawRefused
   const translateDisabled = translateBusy || translateRefused === 'attempts_cap' || translateRefused === 'disabled'
   const translateLabel = translateBusy
     ? t('翻譯中…')
