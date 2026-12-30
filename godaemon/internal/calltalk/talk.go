@@ -269,13 +269,14 @@ func (r *Record) markDeliveries(marks map[uint64]delivery) (changed bool) {
 	for n := range next {
 		next[n].Delivery, next[n].DeliveryReason = "", ""
 	}
-	taken := map[uint64]int{}
+	spoken := claudeLines(next)
+	taken, used := map[uint64]int{}, map[int]bool{}
 	for _, grown := range []bool{false, true} {
-		for _, p := range pairs(next, marks, grown) {
-			if !fits(taken, p.key, p.line) {
+		for _, p := range pairs(spoken, marks, grown) {
+			if _, done := taken[p.key]; done || used[p.line] || !fits(taken, p.key, p.line) {
 				continue
 			}
-			taken[p.key] = p.line
+			taken[p.key], used[p.line] = p.line, true
 			next[p.line].Delivery, next[p.line].DeliveryReason = marks[p.key].state, marks[p.key].reason
 		}
 	}
@@ -290,21 +291,36 @@ type pair struct {
 	gap  time.Duration
 }
 
-func pairs(lines []Line, marks map[uint64]delivery, grown bool) (out []pair) {
+type spokenLine struct {
+	n    int
+	at   time.Time
+	text string
+}
+
+func claudeLines(lines []Line) (out []spokenLine) {
+	for n, l := range lines {
+		if l.Who != WhoClaude {
+			continue
+		}
+		if at, ok := parseTime(l.At); ok {
+			out = append(out, spokenLine{n, at, squeeze(l.Text)})
+		}
+	}
+	return out
+}
+
+func pairs(lines []spokenLine, marks map[uint64]delivery, grown bool) (out []pair) {
 	for _, key := range slices.Sorted(maps.Keys(marks)) {
 		m := marks[key]
 		if grown && utf8.RuneCountInString(m.text) < grownRunes {
 			continue
 		}
-		for n, l := range lines {
-			at, ok := parseTime(l.At)
-			text := squeeze(l.Text)
-			if !ok || l.Who != WhoClaude || text != m.text && !(grown && strings.HasPrefix(text, m.text)) {
+		for _, l := range lines {
+			gap := l.at.Sub(m.at).Abs()
+			if gap >= deliveryReach || l.text != m.text && !(grown && strings.HasPrefix(l.text, m.text)) {
 				continue
 			}
-			if gap := at.Sub(m.at).Abs(); gap < deliveryReach {
-				out = append(out, pair{key, n, gap})
-			}
+			out = append(out, pair{key, l.n, gap})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b pair) int { return cmp.Compare(a.gap, b.gap) })
@@ -313,7 +329,7 @@ func pairs(lines []Line, marks map[uint64]delivery, grown bool) (out []pair) {
 
 func fits(taken map[uint64]int, key uint64, line int) bool {
 	for k, n := range taken {
-		if k == key || n == line || (k < key) != (n < line) {
+		if (k < key) != (n < line) {
 			return false
 		}
 	}

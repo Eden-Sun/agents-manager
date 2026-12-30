@@ -165,7 +165,12 @@ func (r *Recorder) Delivered(callID string, key uint64, text string, at time.Tim
 	if s.marks == nil {
 		s.marks = map[uint64]delivery{}
 	}
-	s.marks[key] = delivery{text: squeeze(text), at: at, state: state, reason: reason}
+	mark := delivery{text: squeeze(text), at: at, state: state, reason: reason}
+	if s.marks[key] == mark {
+		s.mu.Unlock()
+		return
+	}
+	s.marks[key] = mark
 	s.unsaved = s.rec.markDeliveries(s.marks) || s.unsaved
 	ended := !s.until.IsZero()
 	s.mu.Unlock()
@@ -352,19 +357,25 @@ func (s *session) read(ctx context.Context, cur *Cursor) (*db.Run, error) {
 	for _, row := range got.Rows {
 		lines = append(lines, Parse(row)...)
 	}
+	s.apply(lines, got.Skew)
+	return run, nil
+}
+
+func (s *session) apply(lines []Line, skew time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	added := s.rec.add(lines, s.until, got.Skew)
+	added := s.rec.add(lines, s.until, skew)
 	introsChanged := s.rec.markIntros(s.intros)
 	speakersChanged := s.rec.markSpeakers(s.speakers)
-	marksChanged := s.rec.markDeliveries(s.marks)
-	if introsChanged || speakersChanged || marksChanged || added {
+	if added || introsChanged || speakersChanged {
+		s.rec.markDeliveries(s.marks)
+	}
+	if introsChanged || speakersChanged || added {
 		s.unsaved = true
 		if s.rec.Interrupted {
 			s.rec.endCut()
 		}
 	}
-	return run, nil
 }
 
 func (s *session) settle(ctx context.Context) {
