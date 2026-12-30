@@ -23,6 +23,7 @@ const (
 	DropUnderReserve = "under_reserve"
 	DropSmallOnly    = "small_tasks_only"
 	DropFiveHour     = "five_hour_exhausted"
+	DropSevenDay     = "seven_day_exhausted"
 	DropLimitHit     = "limit_hit"
 
 	ExcludedDisabled    = "disabled"
@@ -98,6 +99,8 @@ func ReadingFor(kind, model string, q *qm.Quota, stale, noFiveHour bool, now tim
 		blocked = DropLimitHit
 	case !noFiveHour && view.Exhausted(qm.FiveHour, now):
 		blocked = DropFiveHour
+	case view.Exhausted(qm.SevenDay, now):
+		blocked = DropSevenDay
 	}
 	out := Reading{Blocked: blocked}
 	if qm.ReadingIsStale(q, stale, now) {

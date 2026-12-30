@@ -67,6 +67,60 @@ func TestAnExhaustedFiveHourWindowOrALimitHitDropsTheCandidate(t *testing.T) {
 	}
 }
 
+func TestAnExhaustedSevenDayWindowDropsTheCandidateEvenWhenFirst(t *testing.T) {
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	later := now.Add(time.Hour).Format(time.RFC3339)
+	past := now.Add(-time.Hour).Format(time.RFC3339)
+	quota := func(resets string) qm.Quota {
+		return qm.Quota{UpdatedAt: now.Format(time.RFC3339), FiveHour: &qm.Window{UsedPct: 10, ResetsAt: &later}, SevenDay: &qm.Window{UsedPct: 100, ResetsAt: &resets}}
+	}
+	first := []config.ExecutorRuleCfg{{Key: "a", Pool: "main", Fields: config.ExecutorRuleFields{Use: config.RuleUseFirst}}}
+	q := quota(later)
+	r := ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now)
+	if r.Blocked != DropSevenDay || !r.Known || r.LeftPct != 0 {
+		t.Fatalf("%+v", r)
+	}
+	if ranked := Rank([]Input{{ID: "x", Key: "a", Pool: "main", Reading: r}}, first, "", nil); ranked[0].Drop != "seven_day_exhausted" {
+		t.Fatal(ranked[0].Drop)
+	}
+	stale := ReadingFor("claude", "claude-sonnet-5-6", &q, true, false, now)
+	if stale.Blocked != DropSevenDay || stale.Known {
+		t.Fatalf("stale: %+v", stale)
+	}
+	q = quota(past)
+	if r := ReadingFor("claude", "claude-sonnet-5-6", &q, false, false, now); r.Blocked == DropSevenDay {
+		t.Fatalf("reset passed: %+v", r)
+	}
+}
+
+func TestAgyClaudeGPTWeeklyExhaustionDropsOnlyThatPool(t *testing.T) {
+	now := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	later := now.Add(time.Hour).Format(time.RFC3339)
+	q := qm.Quota{
+		UpdatedAt:         now.Format(time.RFC3339),
+		FiveHour:          &qm.Window{UsedPct: 10, ResetsAt: &later},
+		SevenDay:          &qm.Window{UsedPct: 10, ResetsAt: &later},
+		ClaudeGPTFiveHour: &qm.Window{UsedPct: 10, ResetsAt: &later},
+		ClaudeGPTWeekly:   &qm.Window{UsedPct: 100, ResetsAt: &later},
+	}
+	claude := ReadingFor("agy", "claude-sonnet-5-6", &q, false, false, now)
+	gemini := ReadingFor("agy", "gemini-3.8-flash", &q, false, false, now)
+	ranked := Rank([]Input{
+		{ID: "agy-sonnet", Key: "agy", Pool: PoolFor("agy", "claude-sonnet-5-6"), Model: "claude-sonnet-5-6", Reading: claude},
+		{ID: "agy-gemini", Key: "agy", Pool: PoolFor("agy", "gemini-3.8-flash"), Model: "gemini-3.8-flash", Reading: gemini},
+	}, nil, "", nil)
+	byID := map[string]Eval{}
+	for _, e := range ranked {
+		byID[e.ID] = e
+	}
+	if byID["agy-sonnet"].Drop != DropSevenDay || byID["agy-sonnet"].Pool != config.PoolClaudeGPT {
+		t.Fatalf("%+v", byID["agy-sonnet"])
+	}
+	if byID["agy-gemini"].Drop != "" || gemini.Blocked != "" {
+		t.Fatalf("%+v", byID["agy-gemini"])
+	}
+}
+
 func TestIdleComesFirstWhateverTheBusyOnesReading(t *testing.T) {
 	ten, fifty := 10.0, 50.0
 	busy := Input{ID: "busy", Key: "a", Pool: "main", State: StateBusy, Reading: Reading{Known: true, LeftPct: 50, HoursToReset: &ten}}
