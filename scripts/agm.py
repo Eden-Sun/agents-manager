@@ -214,11 +214,14 @@ class Client:
             self._token = tok
         return self._token
 
-    def _raw(self, method: str, path: str, body: object, auth: bool = True, allow_text: bool = False) -> object:
+    def _raw(self, method: str, path: str, body: object, auth: bool = True, allow_text: bool = False, extra: dict | None = None) -> object:
         url = self.base + path
         data = None
         headers = {"Accept": "application/json"}
-        if body is not None:
+        if isinstance(body, bytes):
+            data = body
+            headers.update(extra or {})
+        elif body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
         if auth:
@@ -1555,8 +1558,35 @@ def cmd_handoff(client: Client, cfg: dict, args) -> object:
 
 QUOTA_PROBE_TIMEOUT = 300.0
 
+SLIDE_MAX_BYTES = 50 << 20
+SLIDE_TYPES = {".pdf": ("application/pdf", b"%PDF-"), ".png": ("image/png", b"\x89PNG\r\n\x1a\n"), ".jpg": ("image/jpeg", b"\xff\xd8\xff"), ".jpeg": ("image/jpeg", b"\xff\xd8\xff")}
+SLIDE_TIMEOUT = 300.0
+
+def _stage_slides(client: Client, path: str, file: str | None) -> object:
+    if not file:
+        raise AgmError("bad_args", "Use agm meeting slides <file>", 2)
+    kind = SLIDE_TYPES.get(os.path.splitext(file)[1].lower())
+    try:
+        if not stat.S_ISREG(os.stat(file).st_mode):
+            raise AgmError("bad_file", "Not a regular file", 2)
+        with open(file, "rb") as handle:
+            data = handle.read(SLIDE_MAX_BYTES + 1)
+    except OSError as e:
+        raise AgmError("bad_file", f"Cannot read the file: {e.strerror}", 2) from None
+    if len(data) > SLIDE_MAX_BYTES:
+        raise AgmError("file_too_large", "The file is over 50 MB", 2)
+    if kind is None or not data.startswith(kind[1]):
+        raise AgmError("unsupported_type", "Only PDF, PNG or JPEG, with a matching extension", 2)
+    client.timeout = max(client.timeout, SLIDE_TIMEOUT)
+    name = urllib.parse.quote(os.path.basename(file), safe="", errors="replace")
+    return client._raw("PUT", path + "/slides", data, extra={"Content-Type": kind[0], "X-Slide-Filename": name})
+
 def cmd_meeting(client: Client, cfg: dict, args) -> object:
     path = "/api/bots/" + path_segment(os.environ["AM_BOT_ID"]) + "/meeting"
+    if args.op == "slides":
+        return _stage_slides(client, path, args.file)
+    if args.file:
+        raise AgmError("bad_args", "Use agm meeting upcoming or join with JSON on stdin", 2)
     try:
         raw = sys.stdin.read(262145)
         if len(raw) > 262144:
@@ -3498,8 +3528,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--summary-file")
     s.set_defaults(func=cmd_handoff)
 
-    s = sub.add_parser("meeting", help="Supply upcoming meetings or join an approved one using JSON from stdin")
-    s.add_argument("op", choices=("upcoming", "join"))
+    s = sub.add_parser("meeting", help="Supply upcoming meetings or join an approved one using JSON from stdin, or stage a slide deck")
+    s.add_argument("op", choices=("upcoming", "join", "slides"))
+    s.add_argument("file", nargs="?", help="slides only: a PDF, PNG or JPEG, at most 50 MB")
     s.set_defaults(func=cmd_meeting)
 
     s = sub.add_parser("peers", help="列出同專案 bot 與觀察狀態")

@@ -5414,6 +5414,13 @@ The wiring lives in `cmd/agents-managerd-go/wire_meeting.go`. The voice-call loo
 
 At the end both gates close, then the call is hung up and the page left at the same time. Terminal states are `ended` and `failed`. A page that could not be closed ends the meeting with `cleanup_failed`. Captions stay in memory for one hour after the end and are gone after a restart of the daemon; the record in the bot's conversation stays.
 
+**Staged slide deck** (user, 2026-12-30). An entry bot of the chosen meeting project can prepare one deck for its next meeting with `agm meeting slides <file>` (PDF, PNG or JPEG; 50 MB; 100 pages; no password). It works from a remote host: the CLI sends the bytes to the daemon with the bot's own credentials. The bot only stages; showing and sharing stay with the user. Rules:
+
+- One deck at a time, in `meeting/staged/` of the data directory (directory 0700, files 0600). The file name is stored there and returned to the user; the log gets only the first 12 hex digits of its SHA-256, its length, the size, the pages and the bot ID.
+- The same bot may replace its deck. Another bot of the same project is refused while it is there. A deck of a project that is no longer the chosen one is replaced by the next one staged.
+- The file is never served when the deck's project is not the chosen one, or while a meeting of another project is running.
+- It is deleted after 24 hours (at the next read, stage or daemon start), when the user removes it, and when a meeting of its project that got into the room ends. A failed join keeps it.
+
 ## 17. claude 的 `--effort`
 
 claude 有 `--effort <low|medium|high|xhigh|max>`：

@@ -8,6 +8,7 @@ DELETE /api/hosts/{name} access=user child=refused group=hostcrud bot=user_only
 DELETE /api/hosts/{name}/shell-identities/{identity} access=user child=refused group=cclass bot=user_only
 DELETE /api/hosts/{name}/shells/{pane_id} access=user child=refused group=cclass bot=user_only
 DELETE /api/identities/{name} access=user+bot child=refused group=hostidentity bot=user_or_agm
+DELETE /api/meeting/staged-slides access=user child=refused group=ai-text bot=user_only
 DELETE /api/projects/{id} access=user+bot child=refused group=core bot=user_or_agm
 DELETE /api/push/subscriptions access=user child=refused group=misc-writes bot=user_only
 DELETE /api/quota/reset-credit/snooze access=user child=refused group=quota bot=user_only
@@ -71,6 +72,8 @@ GET /api/judge/shadow access=user+bot child=to_rust group=misc-reads bot=user_or
 GET /api/kind-prefs access=user+bot child=served bot=any_bot
 GET /api/meeting access=user child=to_rust group=ai-text bot=user_only
 GET /api/meeting/captions access=user child=to_rust group=ai-text bot=user_only
+GET /api/meeting/staged-slides access=user child=to_rust group=ai-text bot=user_only
+GET /api/meeting/staged-slides/file access=user child=to_rust group=ai-text bot=user_only
 GET /api/mem access=user child=to_rust group=misc-reads bot=user_only
 GET /api/mem/processes access=user child=to_rust group=misc-reads bot=user_only
 GET /api/mem/processes/pane access=user child=refused group=misc-writes bot=user_only
@@ -295,6 +298,7 @@ POST /relay/spawn/begin access=self child=served group=core
 POST /relay/spawn/claim access=self child=to_rust group=core
 POST /relay/spawn/finish access=self child=served group=core
 PUT /api/bots/{id}/base-snapshot access=user+bot child=refused group=schedules bot=user_only
+PUT /api/bots/{id}/meeting/slides access=user+bot child=refused group=ai-text bot=any_bot
 PUT /api/bots/{id}/meeting/upcoming access=user+bot child=refused group=ai-text bot=any_bot
 PUT /api/bots/{id}/meeting/upcoming/{meeting} access=user child=refused group=ai-text bot=user_only
 PUT /api/bots/{id}/role access=user+bot child=refused group=bot-ops bot=any_bot

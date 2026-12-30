@@ -35,6 +35,9 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, 503, map[string]string{"error": "meeting_unavailable"})
 		return
 	}
+	if s.serveSlides(w, r, bot, machine) {
+		return
+	}
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && bot == "" {
 		if pattern == "GET /api/meeting/captions" {
 			var after uint64

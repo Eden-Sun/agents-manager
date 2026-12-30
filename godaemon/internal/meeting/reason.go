@@ -3,6 +3,15 @@ package meeting
 import "errors"
 
 var messages = map[string]string{
+	"unsupported_type":        "只收 PDF、PNG、JPEG / Only PDF, PNG or JPEG",
+	"decode_failed":           "圖片檔壞了，讀不出來 / The image cannot be read",
+	"pdf_password":            "PDF 有密碼，請先移除 / The PDF is password protected",
+	"pdf_broken":              "PDF 讀不出頁數 / The PDF cannot be read",
+	"too_many_pages":          "超過 100 頁 / More than 100 pages",
+	"file_too_large":          "檔案超過 50 MB / The file is over 50 MB",
+	"slides_staged_by_other":  "另一顆 bot 已經備好簡報 / Another bot has a deck staged",
+	"slides_none":             "沒有備好的簡報 / No deck is staged",
+	"slides_other_project":    "這份簡報屬於另一個專案 / The deck belongs to another project",
 	"repeat_speak_off":        "發言是關的，沒有請它重說 / Speaking is off, nothing was asked",
 	"repeat_waiting":          "已經在等它重說 / A repeat is already waiting",
 	"repeat_not_latest":       "只能重說最新的一句 / Only the latest answer can be repeated",

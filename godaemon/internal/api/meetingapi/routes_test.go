@@ -26,7 +26,7 @@ func TestMeetingRoutesLimitBots(t *testing.T) {
 		}
 		n++
 		want := 403
-		if r.Pattern == "/api/bots/{id}/meeting" || r.Method == "PUT" && r.Pattern == "/api/bots/{id}/meeting/upcoming" {
+		if r.Pattern == "/api/bots/{id}/meeting" || r.Method == "PUT" && (r.Pattern == "/api/bots/{id}/meeting/upcoming" || r.Pattern == "/api/bots/{id}/meeting/slides") {
 			want = 503
 		} else if auth.BotRoutePolicy(r.Method, r.Pattern) != "user_only" || r.Access != deps.UserOnly {
 			t.Fatal(r)
@@ -40,7 +40,7 @@ func TestMeetingRoutesLimitBots(t *testing.T) {
 			t.Errorf("%s %s = %d", r.Method, r.Pattern, w.Code)
 		}
 	}
-	if n != 11 {
+	if n != 15 {
 		t.Fatalf("got %d routes", n)
 	}
 }
