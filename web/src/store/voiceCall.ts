@@ -7,6 +7,7 @@ import { clearCallIntent, readCallIntent, writeCallIntent } from '../lib/voiceCa
 import { currentVoiceSupport } from '../lib/voiceRecorder'
 import { micFailure, type VoiceSupport } from '../lib/voiceInput'
 import { createCallGreeting } from './voiceCallGreet'
+import { createPlayedReport } from './voiceCallPlayed'
 import { MOCK_MODE } from '../api'
 
 export type VoiceCallPhase = 'idle' | VoiceCallServerState | 'held' | 'ending' | 'ended'
@@ -112,6 +113,12 @@ const greeting = createCallGreeting(
     if (useVoiceCallStore.getState().greetHint !== greetHint) useVoiceCallStore.setState({ greetHint })
   },
 )
+const played = createPlayedReport(
+  () => runtimeDeps.now(),
+  (ms) => {
+    if (runtimeDeps.foreground() && !useVoiceCallStore.getState().muted) activeConn?.played?.(ms)
+  },
+)
 let pendingBackgroundHold = false
 let resumeBusy = false
 let statusBusy = false
@@ -152,6 +159,7 @@ export function isVoiceCallLive(phase: VoiceCallPhase): boolean {
 }
 
 function dropMedia(): void {
+  played.forget()
   greeting.reset()
   activeAudio = null
   releaseCallMic()
@@ -408,7 +416,7 @@ function callbacksFor(gen: number, botId: string, botName: string): VoiceCallCal
     },
     onAudio(frame) {
       if (activeGen !== gen) return
-      activeAudio?.play(frame)
+      played.frame(frame, activeAudio?.play(frame), runtimeDeps.foreground())
       greeting.audio(frame)
     },
     onEnded(msg) {
@@ -550,6 +558,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
 
   failPendingStart()
   const pressedAt = runtimeDeps.now()
+  played.begin(pressedAt)
   const micReady = new Promise<number>((resolve, reject) => {
     pendingStart = { gen, pressedAt, resolve, reject: () => reject(new Error('microphone')) }
   })
@@ -729,6 +738,7 @@ export function toggleVoiceCallMute(): void {
   const cur = useVoiceCallStore.getState()
   if (!isVoiceCallLive(cur.phase) || cur.phase === 'ending') return
   const next = !cur.muted
+  played.forget()
   unmuteUnconfirmed = !next
   if (cur.botId && cur.callId) writeCallIntent({ bot_id: cur.botId, call_id: cur.callId, muted: next, ending: false })
   useVoiceCallStore.setState({ muted: next })

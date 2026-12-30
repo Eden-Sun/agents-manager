@@ -1,6 +1,7 @@
 package voicecall
 
 import (
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -54,6 +55,19 @@ func (t *trace) marked(s step) bool {
 	return t.seen[s]
 }
 
+func (t *trace) tapToSoundLocked() (int64, bool) {
+	if !t.told || !t.seen[stepBotSound] {
+		return 0, false
+	}
+	return max(t.client[0], t.client[2]) + t.before + t.at[stepBotSound], true
+}
+
+func (t *trace) tapToSound() (int64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.tapToSoundLocked()
+}
+
 func (t *trace) phone(received time.Time, waited time.Duration, mic, ticket, socket *int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -76,8 +90,8 @@ func (t *trace) attrs() []any {
 	}
 	if t.told {
 		out = append(out, "phone_mic_ms", t.client[0], "phone_ticket_ms", t.client[1], "phone_socket_ms", t.client[2])
-		if t.seen[stepBotSound] {
-			out = append(out, "tap_to_sound_ms", max(t.client[0], t.client[2])+t.before+t.at[stepBotSound])
+		if ms, ok := t.tapToSoundLocked(); ok {
+			out = append(out, "tap_to_sound_ms", ms)
 		}
 	}
 	return out
@@ -85,6 +99,22 @@ func (t *trace) attrs() []any {
 
 func (c *Call) Phone(received time.Time, waited time.Duration, mic, ticket, socket *int64) {
 	c.trace.phone(received, waited, mic, ticket, socket)
+}
+
+const playedMax = 10 * time.Minute
+
+func (c *Call) Played(l *Link, ms int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.link != l || c.meeting != nil || c.played || ms < 0 || ms > playedMax.Milliseconds() {
+		return
+	}
+	c.played = true
+	attrs := []any{"call", c.ID, "played_ms", ms}
+	if sound, ok := c.trace.tapToSound(); ok {
+		attrs = append(attrs, "after_tap_to_sound_ms", ms-sound)
+	}
+	slog.Info("voice call played", attrs...)
 }
 
 func (c *Call) Steps() []any { return c.trace.attrs() }

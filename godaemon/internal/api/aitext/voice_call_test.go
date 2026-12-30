@@ -283,3 +283,26 @@ func TestVoiceCallEndsOnAnythingUnexpected(t *testing.T) {
 		r.ended(conn, c.want)
 	}
 }
+
+func TestAHeartbeatsPlayedValueNeverEndsTheCall(t *testing.T) {
+	r := newCallRig(t)
+	conn := r.open(`{"type":"start"}`)
+	for _, v := range []string{`1200`, `-1`, `1.5`, `1e9`, `"soon"`, `null`, `{}`, `99999999999999999999`} {
+		r.send(conn, websocket.MessageText, []byte(`{"type":"heartbeat","played_ms":`+v+`}`))
+	}
+	r.send(conn, websocket.MessageText, []byte(`{"type":"hangup"}`))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		typ, data, err := conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if typ == websocket.MessageText && strings.Contains(string(data), `"ended"`) {
+			if !strings.Contains(string(data), `"hangup"`) {
+				t.Fatal(string(data))
+			}
+			return
+		}
+	}
+}

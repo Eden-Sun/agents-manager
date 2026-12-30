@@ -69,8 +69,13 @@ export class FrameChunker {
   }
 }
 
+export interface VoiceScheduled {
+  inMs: number
+  dropped: () => boolean
+}
+
 export interface VoiceCallAudio {
-  play: (frame: ArrayBuffer) => void
+  play: (frame: ArrayBuffer) => VoiceScheduled | void
   connected?: () => void
   ready?: () => Promise<boolean>
   stop: () => void
@@ -90,6 +95,7 @@ interface ScheduledNode {
   node: AudioBufferSourceNode
   start: number
   end: number
+  dropped?: boolean
 }
 
 export function createCallPlayer(ctx: AudioContext): VoiceCallAudio {
@@ -107,6 +113,7 @@ export function createCallPlayer(ctx: AudioContext): VoiceCallAudio {
       if (item.start <= now && item.end > now && !playing) {
         playing = item
       } else {
+        item.dropped = item.start > now
         try {
           item.node.stop()
         } catch {
@@ -145,11 +152,15 @@ export function createCallPlayer(ctx: AudioContext): VoiceCallAudio {
       queued.push(entry)
       node.start(start)
       nextPlayAt = end
+      if (ctx.state !== 'running') return
+      const delay = Number.isFinite(ctx.outputLatency) && ctx.outputLatency > 0 ? ctx.outputLatency : 0
+      return { inMs: (start - ctx.currentTime + delay) * 1000, dropped: () => entry.dropped === true }
     },
     stop() {
       if (closed) return
       closed = true
       for (const item of queued.splice(0)) {
+        item.dropped = item.start > ctx.currentTime
         try {
           item.node.stop()
         } catch {

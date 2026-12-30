@@ -100,6 +100,7 @@ type Call struct {
 	introUntil  time.Time
 	gate        greetGate
 	cue         *cueWatch
+	played      bool
 	timing      greetTiming
 	result      string
 	trace       trace
