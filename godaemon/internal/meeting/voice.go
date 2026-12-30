@@ -229,6 +229,29 @@ func (v *voice) clearFollowUp() {
 	v.gen++
 }
 
+func (v *voice) end(now time.Time) {
+	open := v.followOpen(now) || v.presentation != ""
+	continuing := v.rest
+	v.turn++
+	v.rest, v.named = false, false
+	switch v.why {
+	case whyFollowUpWindow, whyPresentation, whyQA:
+	case whyFollowUp:
+		if !open {
+			return
+		}
+	default:
+		return
+	}
+	if v.state == holding && !continuing {
+		v.discard(v.held[:v.sure])
+		v.held, v.sure = v.held[v.sure:], 0
+		return
+	}
+	v.discard(v.held)
+	v.state, v.held, v.sure = dropping, nil, 0
+}
+
 func (v *voice) followOpen(now time.Time) bool {
 	return !v.followUntil.IsZero() && now.Before(v.followUntil)
 }

@@ -344,3 +344,83 @@ func TestASilentTickJoinsWithBothGatesClosed(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+func TestEndCutsTheAnswerAndItsContinuation(t *testing.T) {
+	const ms = time.Millisecond
+	for name, play := range map[string]func(*scene){
+		"a follow-up answer": func(s *scene) {
+			called(s)
+			s.user("然後呢")
+			s.sound(2, second)
+			s.v.end(s.now)
+			s.v.clearFollowUp()
+			s.sound(2, second)
+			s.quiet(1500 * ms)
+			s.sound(3, second)
+			s.heard(lengths{1: second, 2: second})
+		},
+		"the continuation of a follow-up answer": func(s *scene) {
+			called(s)
+			s.user("然後呢")
+			s.sound(2, second)
+			s.quiet(1500 * ms)
+			s.sound(3, second)
+			s.v.end(s.now)
+			s.v.clearFollowUp()
+			s.sound(3, second)
+			s.heard(lengths{1: second, 2: second})
+		},
+		"a presentation": func(s *scene) {
+			s.v.present(presentingPhase)
+			s.sound(1, second)
+			s.v.end(s.now)
+			s.v.present("")
+			s.sound(1, second)
+			s.quiet(1500 * ms)
+			s.sound(2, second)
+			s.heard(lengths{1: second})
+		},
+		"a called answer finishes but does not continue": func(s *scene) {
+			s.user("弱雞")
+			s.sound(1, second)
+			s.v.end(s.now)
+			s.v.clearFollowUp()
+			s.sound(1, second)
+			s.quiet(1500 * ms)
+			s.sound(2, second)
+			s.heard(lengths{1: 2 * second})
+		},
+		"expiry of the questions lets the sentence finish": func(s *scene) {
+			s.v.present(qaPhase)
+			s.sound(1, second)
+			s.v.present("")
+			s.sound(1, second)
+			s.quiet(1500 * ms)
+			s.sound(2, second)
+			s.heard(lengths{1: 2 * second})
+		},
+	} {
+		t.Run(name, func(t *testing.T) { play(newScene(t, SpeakCalled)) })
+	}
+}
+
+func TestPresentationWhileJoiningChangesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f := setup(t)
+		f.joining = 4 * time.Second
+		if _, err := s.Start(t.Context(), "bot", testLink, marker); err != nil {
+			t.Fatal(err)
+		}
+		advance(time.Second)
+		for _, action := range []string{"start", "qa", "end"} {
+			if _, err := s.Presentation(action, nil); err != ErrState {
+				t.Fatal(action, err)
+			}
+		}
+		if v := s.Current(); v.State != Joining || v.JoinedAt != nil {
+			t.Fatal(v)
+		}
+		s.Leave()
+		synctest.Wait()
+	})
+}

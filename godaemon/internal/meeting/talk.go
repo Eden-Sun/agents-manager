@@ -86,10 +86,11 @@ func (s *Service) Presentation(action string, qaSeconds *int) (Meeting, error) {
 	}
 	s.mu.Lock()
 	r := s.current
-	s.mu.Unlock()
-	if r == nil || r.ctx.Err() != nil {
+	if r == nil || r.ctx.Err() != nil || r.view.State != InMeeting || !r.view.Ready {
+		s.mu.Unlock()
 		return Meeting{}, ErrState
 	}
+	s.mu.Unlock()
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
 	s.applyPage(r, s.cfg.Joiner.State(), nil)
@@ -99,6 +100,9 @@ func (s *Service) Presentation(action string, qaSeconds *int) (Meeting, error) {
 		return Meeting{}, ErrState
 	}
 	before := r.view
+	if action == "end" {
+		r.voice.end(time.Now())
+	}
 	s.closeTalk(r)
 	switch action {
 	case "start":
