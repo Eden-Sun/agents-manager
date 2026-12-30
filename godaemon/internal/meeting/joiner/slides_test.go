@@ -1106,6 +1106,11 @@ func TestSlidesSameLabelTwiceBeforeGrantOneClick(t *testing.T) {
 		if m["reason"] != "menu_open" {
 			t.Fatalf("same label before grant must answer menu_open: %v", out)
 		}
+		for _, b := range m["buttons"].([]any) {
+			if b == "開始分享" {
+				t.Fatalf("menu_open answer must leave out the label just pressed: %v", out)
+			}
+		}
 	}
 	var clicks int
 	if err := s.eval("window.__clicks || 0", &clicks); err != nil {

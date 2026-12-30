@@ -231,8 +231,18 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
         setMenuHint(false)
       } else {
         const reason = typeof m?.reason === 'string' ? m.reason : 'failed'
-        if (offered.length > 0) setCandidates(offered)
-        if (reason !== 'multiple') setFailed(reason)
+        if (reason === 'menu_open') {
+          if (offered.length > 0) {
+            setCandidates(offered)
+            setMenuHint(true)
+          } else {
+            setCandidates(null)
+            setMenuHint(false)
+          }
+        } else {
+          if (offered.length > 0) setCandidates(offered)
+          if (reason !== 'multiple') setFailed(reason)
+        }
       }
       await refreshState(true)
     } catch (e) {

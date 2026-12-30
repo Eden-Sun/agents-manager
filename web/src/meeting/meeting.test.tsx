@@ -2167,3 +2167,56 @@ test('a share press that opens a menu shows the choices, fails after 10 seconds,
     window.clearInterval = realClearInterval
   }
 })
+
+test('a double tap while starting shows no failure; menu_open with another item offers only it', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  let shareCalls = 0
+  let menuOpenButtons: string[] = []
+  setMeetingApiForTest(makeFakeApi({
+    slides: async (cmd) => {
+      if (cmd === 'state') return { sharing: false, page: 1, pages: 2, error: false }
+      if (cmd === 'buttons') return []
+      if (cmd === 'share') {
+        shareCalls++
+        if (shareCalls === 1) return { ok: true }
+        return { ok: false, reason: 'menu_open', buttons: menuOpenButtons }
+      }
+      return true
+    },
+  }))
+  await mount(<MeetingOverlay />)
+  const base: Meeting = {
+    id: 'm-double',
+    bot_id: 'b1',
+    state: 'in_meeting',
+    ready: true,
+    participants: 2,
+    listen: false,
+    speak: 'off',
+    joined_at: new Date().toISOString(),
+    alone_until: null,
+    met: true,
+    slides: true,
+  }
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: base })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  await settle()
+  const start = () => document.querySelector<HTMLButtonElement>('[data-k="meeting-share-start"]')!
+  assert.ok(start())
+  await click(start())
+  await settle()
+  await click(start())
+  await settle()
+  assert.ok(!document.body.textContent?.includes('操作失敗'), document.body.textContent)
+  assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, 0)
+  menuOpenButtons = ['選單裡的分享']
+  await click(start())
+  await settle()
+  assert.ok(!document.body.textContent?.includes('操作失敗'), document.body.textContent)
+  const labels = [...document.querySelectorAll('[data-k="meeting-slide-label"]')]
+  assert.equal(labels.length, 1)
+  assert.equal(labels[0]?.textContent, '選單裡的分享')
+  assert.ok(document.body.textContent?.includes('選單已打開時請點要按的那一個'))
+})

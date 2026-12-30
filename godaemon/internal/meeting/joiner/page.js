@@ -461,6 +461,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
       const shareCandidates = () => buttons().filter(e => !isRec(e) && !badRe.test(labelOf(e)) && shareRe.test(labelOf(e)));
       const menuGuard = e => !!(lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000 && labelOf(e) === lastPressLabel);
+      const menuButtons = list => list.filter(e => labelOf(e) !== lastPressLabel);
       const termExtra = () => {
         const c = shareCandidates();
         if (!c.length) return { connections: connCount(), controlExists: false, controlDisabled: false, controlPressed: false };
@@ -483,12 +484,12 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         const all = shareCandidates();
         if (!want) {
           if (!all.length) return { ok: false, reason: 'not_found', buttons: [], candidates: 0 };
-          if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000) return { ok: false, reason: 'menu_open', buttons: all.map(labelOf), candidates: all.length };
+          if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
           if (all.length > 1) return { ok: false, reason: 'multiple', buttons: all.map(labelOf), candidates: all.length };
           const e = all[0];
           if (!/share|present|分享|簡報/i.test(labelOf(e))) return { ok: false, reason: 'multiple', buttons: all.map(labelOf), candidates: 1 };
           if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
-          if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: all.map(labelOf), candidates: all.length };
+          if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
           return pressEl(e);
         }
         const found = all.filter(e => labelOf(e) === want);
@@ -496,7 +497,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (found.length > 1) return { ok: false, reason: 'not_unique', buttons: all.map(labelOf), candidates: all.length };
         const e = found[0];
         if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
-        if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: all.map(labelOf), candidates: all.length };
+        if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
         return pressEl(e);
       };
       return (cmd, token, label) => {
