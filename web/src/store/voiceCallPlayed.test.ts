@@ -7,8 +7,8 @@ const frame = (level: number) => {
   new DataView(buf).setInt16(0, level, true)
   return buf
 }
-const at = (inMs: number, dropped = () => false) => ({ inMs, dropped })
-const wait = () => new Promise((r) => setTimeout(r, 30))
+const at = (inMs: number, dropped = () => false, started = () => true) => ({ inMs, dropped, started })
+const wait = () => new Promise((r) => setTimeout(r, 100))
 
 async function run(steps: (p: ReturnType<typeof createPlayedReport>, clock: { now: number }) => void) {
   const clock = { now: 1000 }
@@ -46,4 +46,12 @@ test('nothing is guessed: no running player, a page in the background, or a call
   assert.deepEqual(await run((p) => { p.frame(frame(3000), at(1), false); p.frame(frame(3000), at(1), true) }), [])
   assert.deepEqual(await run((p) => { p.frame(frame(3000), at(5), true); p.forget() }), [])
   assert.deepEqual(await run((p) => { p.forget(); p.frame(frame(3000), at(1), true) }), [])
+})
+
+test('nothing is sent when the player has not reached the buffer by then', async () => {
+  let running = true
+  assert.deepEqual(await run((p) => {
+    p.frame(frame(3000), at(5, () => false, () => running), true)
+    running = false
+  }), [])
 })

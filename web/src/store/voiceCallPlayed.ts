@@ -1,6 +1,8 @@
 import type { VoiceScheduled } from '../lib/voiceCallAudio'
 import { audible } from './voiceCallGreet'
 
+export const PLAYED_CHECK_AFTER_MS = 50
+
 export function createPlayedReport(now: () => number, report: (ms: number) => void) {
   let pressedAt: number | null = null
   let found: VoiceScheduled | null = null
@@ -32,8 +34,8 @@ export function createPlayedReport(now: () => number, report: (ms: number) => vo
         timer = null
         if (scheduled.dropped()) return
         forget()
-        report(ms)
-      }, scheduled.inMs)
+        if (scheduled.started()) report(ms)
+      }, scheduled.inMs + PLAYED_CHECK_AFTER_MS)
     },
   }
 }

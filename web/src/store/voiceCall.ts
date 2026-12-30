@@ -78,6 +78,7 @@ export interface VoiceCallRuntimeDeps {
   startAudio: StartCallAudio
   connect: typeof connectVoiceCall
   now: () => number
+  monotonic: () => number
   foreground: () => boolean
   holdStatus: (botId: string, callId: string) => Promise<VoiceCallHoldStatus | 'gone'>
   hangupById: (botId: string, callId: string) => Promise<'ok' | 'gone'>
@@ -95,6 +96,7 @@ const DEFAULT_RUNTIME: VoiceCallRuntimeDeps = {
   startAudio: MOCK_MODE ? startMockAudio : startBrowserCallAudio,
   connect: connectVoiceCall,
   now: () => Date.now(),
+  monotonic: () => performance.now(),
   foreground: () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
   holdStatus: fetchVoiceCallHold,
   hangupById: hangupVoiceCallById,
@@ -114,7 +116,7 @@ const greeting = createCallGreeting(
   },
 )
 const played = createPlayedReport(
-  () => runtimeDeps.now(),
+  () => runtimeDeps.monotonic(),
   (ms) => {
     if (runtimeDeps.foreground() && !useVoiceCallStore.getState().muted) activeConn?.played?.(ms)
   },
@@ -558,7 +560,7 @@ export async function startVoiceCall(botId: string, botName: string): Promise<vo
 
   failPendingStart()
   const pressedAt = runtimeDeps.now()
-  played.begin(pressedAt)
+  played.begin(runtimeDeps.monotonic())
   const micReady = new Promise<number>((resolve, reject) => {
     pendingStart = { gen, pressedAt, resolve, reject: () => reject(new Error('microphone')) }
   })

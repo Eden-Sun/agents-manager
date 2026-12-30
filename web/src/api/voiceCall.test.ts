@@ -900,4 +900,11 @@ test('the player says when a buffer is heard, output delay included, and when it
   assert.equal(first.dropped(), false)
   for (let i = 0; i < 30; i++) player.play(frame)
   assert.equal(first.dropped(), true)
+  const ctx = { state: 'running', currentTime: 0, createBuffer: (_c: number, len: number, sr: number) => ({ duration: len / sr, copyToChannel: () => {} }), createBufferSource: () => ({ connect: () => {}, start: () => {}, stop: () => {} }), destination: {} }
+  const scheduled = createCallPlayer(ctx as unknown as AudioContext).play(frame) as { started: () => boolean }
+  assert.equal(scheduled.started(), false)
+  ctx.currentTime = VOICE_CALL_START_BUFFER_SECS
+  assert.equal(scheduled.started(), true)
+  ctx.state = 'suspended'
+  assert.equal(scheduled.started(), false)
 })

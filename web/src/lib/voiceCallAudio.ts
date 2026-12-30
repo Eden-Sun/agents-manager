@@ -72,6 +72,7 @@ export class FrameChunker {
 export interface VoiceScheduled {
   inMs: number
   dropped: () => boolean
+  started: () => boolean
 }
 
 export interface VoiceCallAudio {
@@ -154,7 +155,7 @@ export function createCallPlayer(ctx: AudioContext): VoiceCallAudio {
       nextPlayAt = end
       if (ctx.state !== 'running') return
       const delay = Number.isFinite(ctx.outputLatency) && ctx.outputLatency > 0 ? ctx.outputLatency : 0
-      return { inMs: (start - ctx.currentTime + delay) * 1000, dropped: () => entry.dropped === true }
+      return { inMs: (start - ctx.currentTime + delay) * 1000, dropped: () => entry.dropped === true, started: () => ctx.state === 'running' && ctx.currentTime >= start }
     },
     stop() {
       if (closed) return

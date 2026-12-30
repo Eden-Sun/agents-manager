@@ -105,11 +105,12 @@ const playedMax = 10 * time.Minute
 
 func (c *Call) Played(l *Link, ms int64) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.link != l || c.meeting != nil || c.played || ms < 0 || ms > playedMax.Milliseconds() {
+	accept := c.link == l && c.meeting == nil && !c.played && ms >= 0 && ms <= playedMax.Milliseconds()
+	c.played = c.played || accept
+	c.mu.Unlock()
+	if !accept {
 		return
 	}
-	c.played = true
 	attrs := []any{"call", c.ID, "played_ms", ms}
 	if sound, ok := c.trace.tapToSound(); ok {
 		attrs = append(attrs, "after_tap_to_sound_ms", ms-sound)
