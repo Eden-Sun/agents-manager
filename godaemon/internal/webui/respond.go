@@ -22,6 +22,8 @@ const (
 var mimeTypes = map[string]string{
 	".html":        "text/html",
 	".js":          "text/javascript",
+	".mjs":         "text/javascript",
+	".wasm":        "application/wasm",
 	".css":         "text/css",
 	".woff2":       "font/woff2",
 	".woff":        "application/font-woff",
