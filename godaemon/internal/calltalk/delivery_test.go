@@ -46,3 +46,32 @@ func TestTheRepeatCueIsRecordedAsOurs(t *testing.T) {
 		t.Fatalf("%+v", r.Lines)
 	}
 }
+
+func TestAGrownLineStillTakesItsMark(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	line := func(id string, n int, text string) Line {
+		return Line{ID: id, At: stamp(base.Add(time.Duration(n) * time.Second)), Who: WhoClaude, Text: text}
+	}
+	mark := func(n int, text string) delivery {
+		return delivery{text: text, at: base.Add(time.Duration(n) * time.Second), state: "dropped"}
+	}
+	grown := &Record{Lines: []Line{line("1", 1, "今天先把進度說完，然後再看下一步")}}
+	grown.markDeliveries(map[uint64]delivery{1: mark(1, "今天先把進度說完")})
+	if grown.Lines[0].Delivery == "" {
+		t.Fatal("grown line")
+	}
+	two := &Record{Lines: []Line{line("1", 1, "今天先把進度說完，然後"), line("2", 5, "今天先把進度說完")}}
+	two.markDeliveries(map[uint64]delivery{1: mark(1, "今天先把進度說完")})
+	if two.Lines[0].Delivery != "" || two.Lines[1].Delivery == "" {
+		t.Fatalf("equal wins: %+v", two.Lines)
+	}
+	two.markDeliveries(map[uint64]delivery{1: mark(1, "今天先把進度說完"), 2: mark(5, "今天先把進度說完")})
+	if two.Lines[0].Delivery == "" || two.Lines[1].Delivery == "" {
+		t.Fatalf("one each: %+v", two.Lines)
+	}
+	short := &Record{Lines: []Line{line("1", 1, "今天先這樣，明天再說")}}
+	short.markDeliveries(map[uint64]delivery{1: mark(1, "今天先這樣")})
+	if short.Lines[0].Delivery != "" {
+		t.Fatal("a short text matched by its beginning")
+	}
+}

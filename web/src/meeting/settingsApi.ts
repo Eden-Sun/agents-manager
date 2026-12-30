@@ -7,12 +7,14 @@ export interface MeetingSettingsValue {
   name: string
   project: string
   roles: [MeetingRole, MeetingRole]
+  output_gain_db?: number
 }
 
 export type MeetingSettingsChange = {
   name?: string
   project?: string
   roles?: [MeetingRole, MeetingRole]
+  output_gain_db?: number
 }
 
 export interface MeetingSettingsApi {
@@ -25,7 +27,7 @@ function defaultRoles(): [MeetingRole, MeetingRole] {
 }
 
 function cloneSettings(s: MeetingSettingsValue): MeetingSettingsValue {
-  return { name: s.name, project: s.project, roles: [{ ...s.roles[0] }, { ...s.roles[1] }] }
+  return { ...s, name: s.name, project: s.project, roles: [{ ...s.roles[0] }, { ...s.roles[1] }] }
 }
 
 function parseSettings(raw: unknown): MeetingSettingsValue {
@@ -46,7 +48,8 @@ function parseSettings(raw: unknown): MeetingSettingsValue {
     roles[0].name = inner.name.trim()
   }
   const name = roles[0].name || DEFAULT_MEETING_NAME
-  return { name, project: typeof inner?.project === 'string' ? inner.project : '', roles }
+  const gain = inner?.output_gain_db
+  return { name, project: typeof inner?.project === 'string' ? inner.project : '', roles, output_gain_db: gain === 3 || gain === 6 ? gain : 0 }
 }
 
 let mockSettings: MeetingSettingsValue | undefined
@@ -65,6 +68,7 @@ const mockClient: MeetingSettingsApi = {
       name: roles[0].name,
       project: change.project !== undefined ? change.project : cur.project,
       roles,
+      output_gain_db: change.output_gain_db !== undefined ? change.output_gain_db : (cur.output_gain_db ?? 0),
     }
     return { ok: true, settings: cloneSettings(mockSettings) }
   },

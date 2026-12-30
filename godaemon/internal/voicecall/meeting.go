@@ -160,7 +160,8 @@ func (c *Call) Repeat(frames [][]byte) (<-chan struct{}, bool) {
 	}
 	length := time.Duration(len(frames)) * frameTime
 	c.intro, c.introDone = slices.Clone(frames), make(chan struct{})
-	c.repeatUntil = time.Now().Add(length + introline.Late)
+	c.repeatFrom = time.Now()
+	c.repeatUntil = c.repeatFrom.Add(length + introline.Late)
 	return c.introDone, true
 }
 
@@ -176,13 +177,13 @@ func (c *Call) introFrame() ([]byte, bool) {
 	var from time.Time
 	if len(c.intro) == 0 && c.introDone != nil {
 		done, c.introDone = c.introDone, nil
-		from = c.repeatUntil.Add(-introline.Late)
+		from = c.repeatFrom
 	}
 	c.mu.Unlock()
 	if done != nil {
 		if t, ok := c.s.Talk.(RepeatTracker); ok {
 			now := time.Now()
-			t.Repeated(c.ID, from.Add(-time.Second), now)
+			t.Repeated(c.ID, from, now)
 		}
 		close(done)
 	}

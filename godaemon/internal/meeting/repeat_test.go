@@ -204,3 +204,23 @@ func TestRepeatRefusals(t *testing.T) {
 		}
 	})
 }
+
+func TestASoundGoingOnAfterAShortPauseDoesNotTakeThePass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f, call, seq := repeatable(t)
+		if err := s.again(seq); err != nil {
+			t.Fatal(err)
+		}
+		countLoud(f, 2, 10)
+		finishCue(call)
+		countLoud(f, 0, 20)
+		if got := countLoud(f, 2, 90) + countLoud(f, 0, 10); got != 0 || s.Current().RepeatSeq != seq {
+			t.Fatal("took the pass mid sentence", got)
+		}
+		countLoud(f, 0, 75)
+		if got := countLoud(f, 3, 50) + countLoud(f, 0, 10); got != 50 || s.Current().RepeatSeq != 0 {
+			t.Fatal("not let through after quiet", got)
+		}
+		s.hangUp(t)
+	})
+}

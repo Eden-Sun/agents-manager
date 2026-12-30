@@ -1,11 +1,13 @@
 package calltalk
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -30,6 +32,7 @@ const (
 	cueLatest    = 2 * time.Second
 
 	deliveryReach = time.Minute
+	grownRunes    = 8
 	isoMillis     = "2006-01-02T15:04:05.000Z"
 )
 
@@ -282,27 +285,55 @@ func (r *Record) markDeliveries(marks map[uint64]delivery) (changed bool) {
 	for n := range next {
 		next[n].Delivery, next[n].DeliveryReason = "", ""
 	}
-	from := 0
-	for _, key := range slices.Sorted(maps.Keys(marks)) {
-		m := marks[key]
-		best, gap := -1, deliveryReach
-		for n := from; n < len(next); n++ {
-			at, ok := parseTime(next[n].At)
-			if !ok || next[n].Who != WhoClaude || squeeze(next[n].Text) != m.text {
+	taken := map[uint64]int{}
+	for _, grown := range []bool{false, true} {
+		for _, p := range pairs(next, marks, grown) {
+			if !fits(taken, p.key, p.line) {
 				continue
 			}
-			if d := at.Sub(m.at).Abs(); d < gap {
-				best, gap = n, d
-			}
-		}
-		if best >= 0 {
-			next[best].Delivery, next[best].DeliveryReason = m.state, m.reason
-			from = best + 1
+			taken[p.key] = p.line
+			next[p.line].Delivery, next[p.line].DeliveryReason = marks[p.key].state, marks[p.key].reason
 		}
 	}
 	changed = !slices.Equal(next, r.Lines)
 	r.Lines = next
 	return changed
+}
+
+type pair struct {
+	key  uint64
+	line int
+	gap  time.Duration
+}
+
+func pairs(lines []Line, marks map[uint64]delivery, grown bool) (out []pair) {
+	for _, key := range slices.Sorted(maps.Keys(marks)) {
+		m := marks[key]
+		if grown && utf8.RuneCountInString(m.text) < grownRunes {
+			continue
+		}
+		for n, l := range lines {
+			at, ok := parseTime(l.At)
+			text := squeeze(l.Text)
+			if !ok || l.Who != WhoClaude || text != m.text && !(grown && strings.HasPrefix(text, m.text)) {
+				continue
+			}
+			if gap := at.Sub(m.at).Abs(); gap < deliveryReach {
+				out = append(out, pair{key, n, gap})
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b pair) int { return cmp.Compare(a.gap, b.gap) })
+	return out
+}
+
+func fits(taken map[uint64]int, key uint64, line int) bool {
+	for k, n := range taken {
+		if k == key || n == line || (k < key) != (n < line) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Record) endCut() {

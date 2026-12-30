@@ -349,7 +349,7 @@ func (v *voice) begin(now time.Time) {
 		v.truncate()
 	case v.mode == SpeakCalled && v.presentation != "" && !v.fresh:
 		v.play(v.presented())
-	case v.mode == SpeakCalled && now.Before(v.passUntil):
+	case v.mode == SpeakCalled && now.Before(v.passUntil) && now.Sub(v.lastLoud) >= restPause:
 		v.passUntil, v.passed = time.Time{}, true
 		v.play(whyRepeat)
 	case v.named:

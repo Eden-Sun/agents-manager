@@ -100,6 +100,7 @@ type Call struct {
 	introUntil  time.Time
 	introDone   chan struct{}
 	repeatUntil time.Time
+	repeatFrom  time.Time
 	gate        greetGate
 	timing      greetTiming
 	result      string

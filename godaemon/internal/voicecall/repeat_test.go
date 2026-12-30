@@ -35,3 +35,27 @@ func TestTheRepeatCueIsPlayedOnceAndRecognisedOnce(t *testing.T) {
 		t.Fatal("not exactly once")
 	}
 }
+
+type repeatTalk struct {
+	Talk
+	from, to time.Time
+}
+
+func (r *repeatTalk) Repeated(_ string, from, to time.Time) { r.from, r.to = from, to }
+
+func TestTheCueWindowStartsWhenItStartedEvenIfRecognisedEarly(t *testing.T) {
+	talk := &repeatTalk{}
+	c := &Call{s: &Service{Talk: talk}, meeting: &MeetingCall{Name: "x"}}
+	before := time.Now()
+	if _, ok := c.Repeat([][]byte{{1}, {2}}); !ok {
+		t.Fatal("refused")
+	}
+	c.introFrame()
+	if !c.takeRepeatLocked(introline.Repeat) {
+		t.Fatal("not recognised")
+	}
+	c.introFrame()
+	if talk.from.Before(before) || talk.from.After(talk.to) {
+		t.Fatal(talk.from, talk.to)
+	}
+}
