@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { MOCK_MODE } from '../api'
 import { useDialogFocus } from '../hooks/useDialogFocus'
-import { SlideToEnd } from '../components/SlideToEnd'
+import { MeetingLeaveButton } from './MeetingLeaveButton'
 import { useT } from '../lib/i18n'
 import { withProjectInitial } from '../lib/projectLabel'
 import { useStore } from '../store/store'
@@ -14,7 +14,6 @@ import { MeetingEndedCard } from './MeetingEndedCard'
 import { MeetingJoinSheet } from './MeetingJoinSheet'
 import { pushMockMeetingState, resetMockMeeting, setMockMeetingReconnecting } from './mock'
 import {
-  leaveMeetingAction,
   openMeetingSetup,
   openMeetingSheet,
   resetMeetingStoreForTest,
@@ -137,7 +136,7 @@ export function MeetingOverlay() {
     <>
       {live && meeting ? inVoiceCallBarSlot(barSlot,
         <div className="vc-bar mtg-bar" role="status" aria-live="polite" data-k="meeting-bar">
-          <SlideToEnd className="mtg-bar-icon-btn leave" bar meeting data-k="meeting-bar-leave" disabled={leaveDisabled} onConfirm={leaveMeetingAction} icon={LEAVE_ICON} />
+          <MeetingLeaveButton name={assistantName} dataK="meeting-bar-leave" className="mtg-bar-icon-btn leave mtg-bar-leave-btn" icon={LEAVE_ICON} label={t('離開')} labelClass="mtg-bar-leave-label" disabled={leaveDisabled} />
           <button type="button" className="vc-bar-main" onClick={openMeetingSheet}>
             <span className="vc-bar-dot" aria-hidden="true">●</span>
             <span className="vc-bar-name">{resolvedBotName}</span>

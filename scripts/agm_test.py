@@ -55,13 +55,16 @@ class FakeDaemon(BaseHTTPRequestHandler):
 
     def _run(self, method: str) -> None:
         length = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(length) or b"null") if length else None
+        raw = self.rfile.read(length) if length else b""
+        is_json = self.headers.get("Content-Type", "application/json").startswith("application/json")
+        body = (json.loads(raw or b"null") if is_json else raw) if length else None
         path = self.path
         type(self).seen.append({
             "method": method, "path": path, "token": self.headers.get("X-AM-Token"), "body": body,
             "bot_id": self.headers.get("X-AM-Bot-Id"), "bot_token": self.headers.get("X-AM-Bot-Token"),
             "service_id": self.headers.get("X-AM-Service-Id"), "service_token": self.headers.get("X-AM-Service-Token"),
             "caller": self.headers.get("X-AM-Caller"),
+            "content_type": self.headers.get("Content-Type"), "slide_name": self.headers.get("X-Slide-Filename"),
         })
         if path in type(self).slow:
             type(self).release.wait(1.5)
@@ -2058,6 +2061,25 @@ print(json.dumps({{'type': 'turn.completed', 'usage': {{'input_tokens': 145000, 
         self.assertEqual(len(FakeDaemon.seen), 3)
         for req in FakeDaemon.seen:
             self.assertEqual((req["bot_id"], req["bot_token"], req["token"]), ("bot-a", "bot-secret", None))
+
+    def test_meeting_slides_uploads_the_bytes_with_bot_proof(self):
+        route = "PUT /api/bots/bot-a/meeting/slides"
+        FakeDaemon.routes[route] = (200, {"staged": {"pages": 1}})
+        env = {"AM_BOT_ID": "bot-a", "AM_BOT_TOKEN": "bot-secret", "AM_DAEMON_URL": f"http://127.0.0.1:{self.port}", "AGM_RUNTIME_DIR": "/nonexistent"}
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, env):
+            deck = Path(d) / "季 報.png"
+            deck.write_bytes(b"\x89PNG\r\n\x1a\nrest")
+            code, out, err = self.run_cli("meeting", "slides", str(deck))
+            self.assertEqual((code, json.loads(out), err), (0, {"staged": {"pages": 1}}, ""))
+            wrong = Path(d) / "deck.pdf"
+            wrong.write_bytes(b"not a pdf")
+            self.assertEqual(self.bad("meeting", "slides", str(wrong))["error"], "unsupported_type")
+            self.assertEqual(self.bad("meeting", "slides", str(Path(d) / "none.pdf"))["error"], "bad_file")
+            self.assertEqual(self.bad("meeting", "slides")["error"], "bad_args")
+        self.assertEqual(len(FakeDaemon.seen), 1)
+        sent = FakeDaemon.seen[0]
+        self.assertEqual((sent["content_type"], sent["slide_name"], sent["body"]), ("image/png", urllib.parse.quote("季 報.png", safe=""), b"\x89PNG\r\n\x1a\nrest"))
+        self.assertEqual((FakeDaemon.seen[0]["bot_id"], FakeDaemon.seen[0]["bot_token"], FakeDaemon.seen[0]["token"]), ("bot-a", "bot-secret", None))
 
     def test_peers_and_requests_use_only_bot_proof_without_runtime(self):
         FakeDaemon.routes["GET /api/projects/p1/peers"] = (200, {"peers": []})

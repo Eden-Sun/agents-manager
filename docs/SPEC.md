@@ -5287,7 +5287,7 @@ issue #2724 起，Gemini 供應商另有即時串流路徑：瀏覽器在錄音�
 - **怎麼連**：小程式只聽一個自己家目錄裡 0700 目錄的 0600 Unix socket，Mac 上沒有開任何 port，也不存任何登入或金鑰。daemon 另開一條只給這通電話用的 `ssh -N -L`（不共用主機的 master）接過去，本機這端也是 0600 socket。每通電話一把 32 bytes 隨機 token，經 ssh 的 stdin 寫進 0600 檔，小程式讀完就刪；token 不出現在命令列、環境變數或 log。
 - **小程式從哪來**：執行檔內嵌在 daemon 裡，第一次撥號時經 ssh stdin 傳到 `~/.config/agents-manager/voice-call/bin/agm-call-<雜湊>`（先寫暫存檔、比對 SHA-256、再 rename）；每通電話前都重算雜湊，不同就重裝。只有 Apple 晶片版。它在那台主機 herdr 的一個隱藏 workspace 裡執行，這樣才拿得到使用者在桌面給終端機的麥克風與錄音權限。
 - **協定**：8 bytes 標頭（型別、旗標、長度、序號，big-endian），型別 1 是 960 bytes 音訊、型別 2 是最多 4 KB 的 JSON（`hello`→`ready`→`open`→`opened`／`failed`，之後 `state`、`stop`、`bye`）。雙方各 50 格／秒，安靜時送靜音，同時當心跳；各方向最多留 200 ms，丟最舊的。版本不同就不撥。`ready.checks` 的 `audio_capture` 永遠是 `unknown`（macOS 沒有查詢的方法），`microphone` 只有在 herdr 裡執行時才準；`missing` 才擋。`failed` 的代碼：`claude_not_found`、`macos_too_old`、`blackhole_missing`、`call_running`、`input_busy`、`input_refused`、`feed_failed`。聲音在 `opened` 之後才開始送。
-- **撥號前先檢查，`opened` 之後才打 `/voice call`**：Mac 沒連線、不是 Apple 晶片、小程式起不來、沒裝 BlackHole、沒給權限、macOS 低於 14.2、別的程式正在用麥克風，各有自己的原因，都在打任何字之前回報。連線中隨時可以掛斷。通話掛斷與會議離開在大頁面及縮小列都向右滑動，達軌道行程 80% 後放開才執行；輕點只顯示兩秒提示。鍵盤或輔助科技啟動時先聚焦確認鈕，Esc 取消。
+- **撥號前先檢查，`opened` 之後才打 `/voice call`**：Mac 沒連線、不是 Apple 晶片、小程式起不來、沒裝 BlackHole、沒給權限、macOS 低於 14.2、別的程式正在用麥克風，各有自己的原因，都在打任何字之前回報。連線中隨時可以掛斷。通話掛斷在大頁面及縮小列向右滑動，達軌道行程 80% 後放開才執行；輕點只顯示兩秒提示。會議離開在大頁面與縮小列都是「離開會議」按鈕（縮小列顯示「離開」，aria-label 為「離開會議」）：手機、觸控平板與窄視窗點下先跳確認「讓 {name} 離開會議？」，按「離開會議」才離開，「取消」或 Esc 留下；桌機精細指標一按（或 Enter／Space）直接離開、不跳確認，之後 500 毫秒吞掉點擊防雙擊，確認對話開著時變成桌機就關掉它。鍵盤或輔助科技啟動通話掛斷滑動時先聚焦確認鈕，Esc 取消。
 - **通話中**：有人在 Mac 換了預設麥克風就立刻結束並保留他的選擇（`mac_input_changed`）；BlackHole 不見（`mac_device_lost`）；5 秒沒收到小程式的聲音（`mac_link_lost`）。
 - **結束的順序**：先在 bot 畫面掛斷 Claude，再請小程式停；它等 Claude 真的停止錄音才把麥克風換回去（否則 Claude 會改錄真的麥克風），回 `bye` 後 daemon 才關隱藏 workspace、ssh 與通話目錄。3 秒後 Claude 還在錄，`ended` 帶 `still_recording: true`，畫面請使用者到 bot 畫面掛斷或停止 bot。
 - **沒收乾淨時**：`<資料目錄>/voice-call/mac-call.json` 記著那通電話的主機、run、workspace 與目錄，收完才刪。daemon 每 10 秒（含剛開機、Mac 重新連上之後）檢查一次：先掛斷那個 run，再跑 `agm-call restore`，成功才收掉其餘部分；這段期間新的撥號回 `call_ending`。Mac 失聯超過 10 秒時，小程式自己在同一個 Claude 行程上按掛斷。daemon 被強制結束時，那通電話的音訊 ssh 通道（`ControlPath=none`，新 daemon 找不到它的控制檔）會留在本機：daemon 開機與每次開新通道前，會找出本機通道目錄裡留下的 `call-*.sock`，只停掉指令列 `-L` 正好指向該 socket 的 `ssh`，再刪掉 socket。
@@ -5416,6 +5416,14 @@ Only a whole user caption can trigger spoken leave: `離開會議`, `請離開�
 The wiring lives in `cmd/agents-managerd-go/wire_meeting.go`. The voice-call loop builds the service at the start of the daemon and tries again every ten seconds; it needs no Mac. A bot is eligible when it could be called by phone and is running. A meeting that is joining, running or leaving counts as an active call for the deployment window. What the page reports at its end is logged with its code and detail, never with the link or page content. The files `meeting.host` and `meeting.wishes` of the previous version are deleted.
 
 At the end both gates close, then the call is hung up and the page left at the same time. Terminal states are `ended` and `failed`. A page that could not be closed ends the meeting with `cleanup_failed`. Captions stay in memory for one hour after the end and are gone after a restart of the daemon; the record in the bot's conversation stays.
+
+**Staged slide deck** (user, 2026-12-30). An entry bot of the chosen meeting project can prepare one deck for its next meeting with `agm meeting slides <file>` (PDF, PNG or JPEG; 50 MB; 100 pages; no password). It works from a remote host: the CLI sends the bytes to the daemon with the bot's own credentials. The bot only stages; showing and sharing stay with the user. Rules:
+
+- It needs `[meeting] slides = true` (the switch of slide sharing, read when the meeting service starts). Off: staging is refused (`slides_disabled`), nothing is listed and nothing is served.
+- One deck per meeting project, under `meeting/staged/` of the data directory (directories 0700, files 0600). The user sees and removes only the chosen project's deck. The file name is stored there and returned to the user; the log gets only the first 12 hex digits of its SHA-256, its length, the size, the pages and the bot ID.
+- The same bot may replace its deck. Another entry bot of the same project is refused until the deck is removed, expires or goes with a meeting. Projects never block or replace each other.
+- The file is never served when the deck's project is not the chosen one, or while a meeting of another project is running.
+- It is deleted after 24 hours (at the next read, stage or daemon start), when the user removes it, and when a meeting of its project that got into the room ends. A failed join keeps it.
 
 ## 17. claude 的 `--effort`
 

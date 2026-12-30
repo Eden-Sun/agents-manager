@@ -105,6 +105,10 @@ type Config struct {
 
 	LeadMinutes func() int
 	NotifyGuest func(bot, id string, atLead bool)
+
+	Project func() string
+	Member  func(context.Context, string) (project, name string, err error)
+	Now     func() time.Time
 }
 
 type Service struct {
@@ -121,6 +125,7 @@ type Service struct {
 	warming     *warming
 
 	notices *courier
+	deckMu  sync.Mutex
 }
 
 type session struct {

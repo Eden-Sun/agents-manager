@@ -2,7 +2,7 @@ import test, { after, afterEach, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { act, click, fakeApi, mount, settle, setupDom, teardownDom, typeInto, unmountAll } from '../testing/domHarness'
+import { act, click, fakeApi, mount, setDesktopPointerForTest, settle, setupDom, teardownDom, typeInto, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { ApiError } from '../api/types'
 import { resetVoiceCallForTest, useVoiceCallStore } from '../store/voiceCall'
@@ -306,9 +306,9 @@ test('minimised bar uses round icon buttons', async () => {
   const leaveBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-leave"]')!
   const listenBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-listen"]')!
   const speakBtn = bar.querySelector<HTMLButtonElement>('[data-k="meeting-bar-speak"]')!
-  assert.equal(bar.firstElementChild, leaveBtn, 'leave round icon must be at the left')
-  assert.equal(leaveBtn.getAttribute('aria-label'), '滑動離開')
-  assert.equal(leaveBtn.title, '滑動離開')
+  assert.equal(bar.firstElementChild, leaveBtn, 'leave button must be at the left')
+  assert.equal(leaveBtn.getAttribute('aria-label'), '離開會議')
+  assert.ok(leaveBtn.textContent?.includes('離開'))
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'true')
   assert.equal(listenBtn.getAttribute('aria-label'), '聽取會議：已開啟')
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
@@ -358,14 +358,33 @@ test('both meeting controls require confirmation', async () => {
   })
   await settle()
 
+  const confirmBtn = () => [...document.querySelectorAll<HTMLButtonElement>('.confirm-dialog button')].find((b) => b.textContent === '離開會議')
+  const cancelBtn = () => [...document.querySelectorAll<HTMLButtonElement>('.confirm-dialog button')].find((b) => b.textContent === '取消')
   const bar = document.querySelector<HTMLButtonElement>('[data-k="meeting-bar-leave"]')!
-  assert.equal(bar.getAttribute('aria-label'), '滑動離開')
+  assert.equal(bar.getAttribute('aria-label'), '離開會議')
+  await click(bar)
+  await settle()
+  assert.ok(document.querySelector('.confirm-dialog')?.textContent?.includes('離開會議？'), 'bar tap asks first')
+  assert.equal(leaveCalls, 0)
+  await click(cancelBtn()!)
+  await settle()
+  assert.equal(leaveCalls, 0)
+  assert.equal(document.querySelector('.confirm-dialog'), null)
+  assert.ok(document.querySelector('[data-k="meeting-bar"]'), 'cancel keeps the meeting on the bar')
   await act(async () => { useMeetingStore.setState({ sheetOpen: true }) })
   const sheet = document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')!
-  const ptr = (type: string, clientX: number) => new PointerEvent(type, { bubbles: true, clientX, pointerType: 'touch', isPrimary: true, pointerId: 13, button: 0 })
-  await act(async () => { sheet.dispatchEvent(ptr('pointerdown', 20)) })
+  assert.ok(sheet.textContent?.includes('離開會議'), 'big view leave button shows its label')
+  await click(sheet)
+  await settle()
+  assert.equal(leaveCalls, 0, 'tap alone does not leave')
+  assert.ok(document.querySelector('.confirm-dialog')?.textContent?.includes('離開會議？'))
+  await click(cancelBtn()!)
+  await settle()
   assert.equal(leaveCalls, 0)
-  await act(async () => { sheet.dispatchEvent(ptr('pointerup', 320)) })
+  assert.ok(document.querySelector('[data-k="meeting-sheet"]'), 'cancel keeps the sheet open')
+  await click(sheet)
+  await settle()
+  await click(confirmBtn()!)
   await settle()
   assert.equal(leaveCalls, 1)
   assert.equal(useMeetingStore.getState().sheetOpen, false, 'user leave closes meeting sheet at once')
@@ -387,7 +406,73 @@ test('both meeting controls require confirmation', async () => {
   assert.ok(dismiss, 'non-user ending still shows ended card')
   assert.equal(document.querySelector('[data-k="meeting-transcript-note"]')?.textContent, '對話紀錄在這個 Bot 的對話裡')
   await act(async () => { dismiss.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
-  assert.equal(useMeetingStore.getState().sheetOpen, true)
+  assert.equal(useMeetingStore.getState().sheetOpen, false)
+  assert.equal(useMeetingStore.getState().meeting, null)
+  assert.equal(document.querySelector('[data-k="meeting-dismiss"]'), null)
+})
+
+test('desktop meeting leave leaves at once once, and becoming desktop closes the dialog', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  let leaveCalls = 0
+  const endedMeeting: Meeting = {
+    id: 'm-desk',
+    bot_id: 'b1',
+    state: 'ended',
+    ready: false,
+    participants: null,
+    listen: false,
+    speak: 'off',
+    joined_at: null,
+    alone_until: null,
+    end_reason: 'left_by_user',
+  }
+  setMeetingApiForTest(
+    makeFakeApi({
+      leave: async () => {
+        leaveCalls += 1
+        return endedMeeting
+      },
+    }),
+  )
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({
+      type: 'meeting',
+      data: {
+        id: 'm-desk',
+        bot_id: 'b1',
+        state: 'in_meeting',
+        ready: true,
+        participants: 2,
+        listen: false,
+        speak: 'off',
+        alone_until: null,
+      },
+    })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  await settle()
+  try {
+    const sheet = document.querySelector<HTMLButtonElement>('[data-k="meeting-leave"]')!
+    await click(sheet)
+    await settle()
+    assert.ok(document.querySelector('.confirm-dialog'), 'phone-sized pointer asks first')
+    assert.equal(leaveCalls, 0)
+    setDesktopPointerForTest(true)
+    await settle()
+    assert.equal(document.querySelector('.confirm-dialog'), null, 'becoming desktop closes the dialog')
+    assert.equal(leaveCalls, 0)
+    await act(async () => {
+      sheet.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+      sheet.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+    })
+    await settle()
+    assert.equal(leaveCalls, 1, 'desktop click leaves once even when clicked twice')
+    assert.equal(document.querySelector('.confirm-dialog'), null, 'desktop leaves without a dialog')
+    await new Promise((resolve) => setTimeout(resolve, 600))
+  } finally {
+    setDesktopPointerForTest(false)
+  }
 })
 
 test('retry after failure and joining again after the end open the join sheet, and an old meeting never replaces it', async () => {

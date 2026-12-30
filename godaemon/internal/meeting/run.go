@@ -628,6 +628,12 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 	}
 	slot.Release()
 	s.mu.Lock()
+	joined := r.view.JoinedAt != nil
+	s.mu.Unlock()
+	if joined {
+		s.meetingOver(ctx, r.view.BotID)
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer close(r.done)
 	if r.speakers != nil {
