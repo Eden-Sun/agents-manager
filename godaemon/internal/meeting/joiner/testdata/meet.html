@@ -113,6 +113,27 @@ if (mode === 'slides') {
     window.__foreignCloneTrack = c.getVideoTracks()[0];
     return true;
   };
+  window.__swapTwoSenders = async () => {
+    const c = window.__shareTrack.clone();
+    window.__cloneTrack = c;
+    window.__shareSender2 = pc.addTrack(c, window.__shareStream);
+    window.__shareTrack.stop();
+    const o = await pc.createOffer(); await pc.setLocalDescription(o);
+    post('send?to=other', { offer: { type: o.type, sdp: o.sdp } });
+    return true;
+  };
+  window.__shareMixedClone = async () => {
+    const cv = document.createElement('canvas');
+    cv.width = 64; cv.height = 64;
+    const foreign = cv.captureStream().getVideoTracks()[0];
+    window.__foreignTrack = foreign;
+    const mixed = new MediaStream([window.__shareTrack, foreign]);
+    const c = mixed.clone();
+    window.__cloneTrack = c.getTracks()[0];
+    window.__foreignCloneTrack = c.getTracks()[1];
+    await window.__shareSender.replaceTrack(window.__cloneTrack);
+    return true;
+  };
   window.__swapStopClone = async () => {
     const c = window.__shareTrack.clone();
     window.__cloneTrack = c;

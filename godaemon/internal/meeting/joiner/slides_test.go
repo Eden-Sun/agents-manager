@@ -1142,6 +1142,26 @@ func TestSlidesSwapStopCloneWithinTickKeepsSharing(t *testing.T) {
 	if hasSlideEvent(got, "lost") {
 		t.Fatalf("swap within one tick must not log lost: %v", got)
 	}
+	if hasSlideEvent(got, "stopped_by_page") {
+		t.Fatalf("swap within one tick must not send stopped_by_page: %v", got)
+	}
+	if !hasSlideEvent(got, "clone_stopped") {
+		t.Fatalf("swap within one tick must resolve as clone_stopped: %v", got)
+	}
+	var ignored any
+	if err := s.eval("__cloneTrack.stop(); true", &ignored); err != nil {
+		t.Fatal(err)
+	}
+	got = drainSlideEvents(events, 1*time.Second)
+	stoppedByPage := 0
+	for _, e := range got {
+		if strings.Contains(e, `"code":"stopped_by_page"`) {
+			stoppedByPage++
+		}
+	}
+	if stoppedByPage != 1 {
+		t.Fatalf("a real page stop must send stopped_by_page once, got %d in %v", stoppedByPage, got)
+	}
 	out := slideCmd(t, s, "stop")
 	if out != true {
 		t.Fatalf("stop cmd: %v", out)
@@ -1153,6 +1173,56 @@ func TestSlidesSwapStopCloneWithinTickKeepsSharing(t *testing.T) {
 		}
 		return st == "ended"
 	})
+}
+
+func TestSlidesEndedFirstSenderLiveCloneSecondShares(t *testing.T) {
+	_, s, _ := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	var swapped bool
+	if err := s.eval("__swapTwoSenders()", &swapped); err != nil || !swapped {
+		t.Fatalf("two senders swap: %v %v", swapped, err)
+	}
+	waitFor(t, 15*time.Second, "phase sharing via the live clone sender", func() bool {
+		out := slideCmd(t, s, "state")
+		m, _ := out.(map[string]any)
+		phase, _ := m["phase"].(string)
+		return phase == "sharing"
+	})
+	out := slideShare(t, s, slideShareLabel)
+	m, _ := out.(map[string]any)
+	if ok, _ := m["ok"].(bool); !ok {
+		t.Fatalf("share again must answer ok: %v", out)
+	}
+	if already, _ := m["already"].(bool); !already {
+		t.Fatalf("share again must answer already: %v", out)
+	}
+}
+
+func TestSlidesMixedStreamCloneLeavesForeignRunning(t *testing.T) {
+	_, s, _ := joinedSlidesCapture(t)
+	shareBlue(t, s)
+	var cloned bool
+	if err := s.eval("__shareMixedClone()", &cloned); err != nil || !cloned {
+		t.Fatalf("mixed clone: %v %v", cloned, err)
+	}
+	awaitSharing(t, s, true)
+	out := slideCmd(t, s, "stop")
+	if out != true {
+		t.Fatalf("stop cmd: %v", out)
+	}
+	waitFor(t, 10*time.Second, "our mixed clone ended", func() bool {
+		var st string
+		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st == "ended"
+	})
+	for _, expr := range []string{"__foreignCloneTrack.readyState", "__foreignTrack.readyState"} {
+		var st string
+		if err := s.eval(expr, &st); err != nil || st != "live" {
+			t.Fatalf("foreign track must stay live after stop: %s=%q %v", expr, st, err)
+		}
+	}
 }
 
 func TestSlidesSameLabelTwiceBeforeGrantOneClick(t *testing.T) {

@@ -266,15 +266,38 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       let lastSentFrames = 0, lastSendAt = 0, lastSentBytes = 0;
       let lastPressAt = 0, lastPressLabel = '', grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
       let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
-      let pendingEnd = null;
+      let pendingEnd = null, pendingStopByPage = false;
       const slideEvent = (code, extra) => { try { send('slides:' + JSON.stringify(Object.assign({ code }, extra || {}))) } catch {} };
       const markEnded = reason => { lastEnd = reason; endedSinceGrant = true };
       const errName = err => String(err && err.name ? err.name : 'Error').slice(0, 40);
-      const senderOf = () => { for (const pc of pcs) { try { if (pc.signalingState === 'closed') continue; const s = pc.getSenders().find(x => x.track && slideTracks.has(x.track)); if (s) return { pc, sender: s } } catch {} } return null };
+      const senderOf = () => {
+        let best = null, bestScore = -1;
+        for (const pc of pcs) {
+          try {
+            if (pc.signalingState === 'closed') continue;
+            for (const s of pc.getSenders()) {
+              if (!s.track || !slideTracks.has(s.track)) continue;
+              const live = s.track.readyState !== 'ended';
+              const connected = pc.connectionState === 'connected';
+              const score = live ? (connected ? 3 : 2) : (connected ? 1 : 0);
+              if (score > bestScore) { bestScore = score; best = { pc, sender: s } }
+            }
+          } catch {}
+        }
+        return best;
+      };
       const attachedNow = () => { const a = senderOf(); return !!a && a.sender.track.readyState !== 'ended' };
       const anyVideoSender = () => pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && x.track.kind === 'video') } catch { return false } });
       const connCount = () => pcs.filter(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && slideTracks.has(x.track)) } catch { return false } }).length;
+      const resolvePendingStop = () => {
+        if (!pendingStopByPage) return;
+        pendingStopByPage = false;
+        if (stopCause) return;
+        if (attachedNow()) { slideEvent('clone_stopped', { connections: connCount() }); return }
+        if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
+      };
       const runningShare = () => {
+        resolvePendingStop();
         const nowMs = N.now();
         return attachedNow() || (grantedAt > 0 && !endedSinceGrant && (nowMs - grantedAt < 15000 || (lastAttachedAt >= grantedAt && nowMs - lastAttachedAt <= 10000)));
       };
@@ -288,8 +311,9 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
             const mine = senderOf();
             const wasSending = !!mine && mine.sender.track === t;
             const othersSending = [...slideTracks].some(x => x !== t && x.readyState !== 'ended' && pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(sd => sd.track === x) } catch { return false } }));
-            if ((!othersLive || (wasSending && !othersSending)) && lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
-            else if (othersLive) slideEvent('clone_stopped', { connections: connCount() });
+            if (!othersLive) { pendingStopByPage = false; if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
+            else if (wasSending && !othersSending) pendingStopByPage = true;
+            else slideEvent('clone_stopped', { connections: connCount() });
           }
           t.__amStopLogged = true;
           origStop();
@@ -342,6 +366,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) { const reason = pendingEnd; pendingEnd = null; markEnded(reason); slideEvent('lost', Object.assign({ reason }, termExtra())) }
       };
       const computePhase = () => {
+        resolvePendingStop();
         confirmLost();
         const a = senderOf();
         const attached = !!a && a.sender.track.readyState !== 'ended';
@@ -402,6 +427,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         wasAttached = false;
         seenAttached = false;
         pendingEnd = null;
+        pendingStopByPage = false;
         endedSinceGrant = true;
         lastSentFrames = 0;
         lastSentBytes = 0;
@@ -409,11 +435,15 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         lastSendAt = 0;
         if (sg) sg.clearRect(0, 0, 1280, 720);
       };
+      const registerOurClones = (before, c) => {
+        const after = c.getTracks();
+        before.forEach((t, i) => { if (slideTracks.has(t) && after[i]) registerTrack(after[i]) });
+      };
       const wrapStreamClone = st => {
         if (!st || st.__amWrapped) return st;
         st.__amWrapped = true;
         const origClone = st.clone.bind(st);
-        st.clone = () => { const c = origClone(); wrapStreamClone(c); c.getVideoTracks().forEach(registerTrack); return c };
+        st.clone = () => { const before = st.getTracks(); const c = origClone(); wrapStreamClone(c); registerOurClones(before, c); return c };
         return st;
       };
       try {
@@ -421,8 +451,9 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           N.Stream.prototype.__amCloneWrapped = true;
           const origStreamClone = N.Stream.prototype.clone;
           N.Stream.prototype.clone = function () {
+            const before = this.getTracks();
             const c = origStreamClone.call(this);
-            if (this.getTracks().some(t => slideTracks.has(t))) { wrapStreamClone(c); c.getVideoTracks().forEach(registerTrack) }
+            if (before.some(t => slideTracks.has(t))) { wrapStreamClone(c); registerOurClones(before, c) }
             return c;
           };
         }
@@ -447,6 +478,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           drawSlide();
           void pumpFrame();
           slideTimer = N.setInterval(() => {
+            resolvePendingStop();
             const cur = attachedNow();
             if (cur) { seenAttached = true; lastAttachedAt = N.now(); lastEnd = null; endedSinceGrant = false }
             const aNow = senderOf();
