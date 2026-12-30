@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { getMeetingApi } from './api'
-import type { Meeting } from './types'
+import type { Meeting, StagedSlides } from './types'
 import type { SlidesCancel } from './slides'
 
 interface SlideState {
@@ -10,7 +10,19 @@ interface SlideState {
   pages: number
   error: boolean
   ended: string | null
+  phase: string | null
 }
+
+type Work = 'prepare' | 'share' | 'command'
+
+interface Deck {
+  file: File
+  name: string
+  stagedId: string | null
+}
+
+const SHARE_POLLS = 5
+const SHARE_POLLS_MAX = 20
 
 const ERROR_CODES = new Set([
   'file_too_large',
@@ -28,13 +40,13 @@ const ERROR_CODES = new Set([
   'not_unique',
   'disabled',
   'gone',
+  'other_project',
 ])
 
 function errorCode(e: unknown): string {
   if (e && typeof e === 'object') {
     const code = (e as { code?: unknown }).code
     if (typeof code === 'string' && ERROR_CODES.has(code)) return code
-    if ((e as { status?: unknown }).status === 400) return 'no_pages'
   }
   return 'failed'
 }
@@ -43,26 +55,37 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   const t = useT()
   const [state, setState] = useState<SlideState | null>(null)
   const [panelOpen, setPanelOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [work, setWork] = useState<Work | null>(null)
+  const [pending, setPendingState] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [blobs, setBlobs] = useState<Blob[]>([])
   const [localPages, setLocalPages] = useState(0)
+  const [localName, setLocalName] = useState<string | null>(null)
+  const [loadedStagedId, setLoadedStagedId] = useState<string | null>(null)
+  const [discarded, setDiscarded] = useState(false)
   const [outbox, setOutbox] = useState<{ name: string; size: number }[]>([])
   const [candidates, setCandidates] = useState<string[] | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [menuHint, setMenuHint] = useState(false)
+  const [staged, setStaged] = useState<StagedSlides | null>(null)
   const polling = useRef(false)
   const cancelRef = useRef<SlidesCancel>({ cancelled: false })
   const pendingShare = useRef(false)
   const pendingPolls = useRef(0)
-  const pendingMenuFetched = useRef(false)
-  const busyRef = useRef(false)
+  const totalPolls = useRef(0)
+  const workRef = useRef<Work | null>(null)
   const failedRef = useRef<string | null>(null)
 
-  const setBusyBoth = (value: boolean) => {
-    busyRef.current = value
-    setBusy(value)
+  const setWorkBoth = (value: Work | null) => {
+    workRef.current = value
+    setWork(value)
+  }
+  const setPending = (value: boolean) => {
+    pendingShare.current = value
+    pendingPolls.current = 0
+    totalPolls.current = 0
+    setPendingState(value)
   }
   useEffect(() => {
     failedRef.current = failed
@@ -70,48 +93,46 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
 
   const api = () => getMeetingApi()
 
+  const offerCandidates = async () => {
+    try {
+      const offered = await api().slides('buttons')
+      if (!Array.isArray(offered)) return
+      const list = offered.filter((x): x is string => typeof x === 'string')
+      if (list.length === 0) return
+      setCandidates(list)
+      setMenuHint(true)
+    } catch {}
+  }
+
   const refreshState = async (quiet = false) => {
     if (polling.current) return
     polling.current = true
     try {
       const r = await api().slides('state')
       if (r && typeof r === 'object') {
-        const m = r as { sharing?: unknown; page?: unknown; pages?: unknown; error?: unknown; ended?: unknown }
+        const m = r as { sharing?: unknown; page?: unknown; pages?: unknown; error?: unknown; ended?: unknown; phase?: unknown }
         const next: SlideState = {
           sharing: m.sharing === true,
           page: typeof m.page === 'number' && m.page > 0 ? m.page : 1,
           pages: typeof m.pages === 'number' ? m.pages : 0,
           error: m.error === true,
           ended: typeof m.ended === 'string' ? m.ended : null,
+          phase: typeof m.phase === 'string' ? m.phase : null,
         }
         setState(next)
-        if (pendingShare.current && !next.sharing) {
-          pendingPolls.current++
-          if (pendingPolls.current >= 1 && !pendingMenuFetched.current) {
-            pendingMenuFetched.current = true
-            try {
-              const offered = await api().slides('buttons')
-              if (Array.isArray(offered)) {
-                const list = offered.filter((x): x is string => typeof x === 'string')
-                if (list.length > 0) {
-                  setCandidates(list)
-                  setMenuHint(true)
-                }
-              }
-            } catch {}
-          }
-          if (pendingPolls.current >= 5) {
-            pendingShare.current = false
-            pendingPolls.current = 0
-            setFailed('no_share')
-          }
-        } else if (next.sharing) {
-          pendingShare.current = false
-          pendingPolls.current = 0
-          pendingMenuFetched.current = false
+        if (next.sharing || next.phase === 'sharing' || next.phase === 'unknown') {
+          if (pendingShare.current) setPending(false)
           setCandidates(null)
           setMenuHint(false)
           if (failedRef.current === 'no_share') setFailed(null)
+        } else if (pendingShare.current) {
+          totalPolls.current++
+          if (next.phase !== 'starting') pendingPolls.current++
+          if (pendingPolls.current >= SHARE_POLLS || totalPolls.current >= SHARE_POLLS_MAX) {
+            setPending(false)
+            setFailed('no_share')
+            await offerCandidates()
+          }
         }
       }
     } catch {
@@ -130,6 +151,30 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     return () => clearInterval(id)
   }, [])
 
+  const loadStaged = async () => {
+    try {
+      setStaged(await api().stagedSlides())
+    } catch {
+      setStaged(null)
+    }
+  }
+
+  useEffect(() => {
+    void loadStaged()
+    return () => {
+      cancelRef.current.cancelled = true
+      setPending(false)
+      setBlobs([])
+      setLocalPages(0)
+      setLocalName(null)
+      setLoadedStagedId(null)
+      setDiscarded(false)
+      setCandidates(null)
+      setFailed(null)
+      setPanelOpen(false)
+    }
+  }, [meeting.id])
+
   const loadOutbox = async () => {
     try {
       setOutbox(await api().outboxFiles(meeting.bot_id))
@@ -141,32 +186,94 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   useEffect(() => {
     if (!panelOpen) return
     void loadOutbox()
+    void loadStaged()
   }, [panelOpen, meeting.bot_id])
 
-  const sharing = state?.sharing === true
-  const pages = (state?.pages ?? 0) > 0 ? (state?.pages ?? 0) : localPages
+  const phase = state?.phase ?? null
+  const sharing = phase === 'sharing' || (state?.sharing === true && phase !== 'unknown')
+  const loadedPages = discarded ? 0 : (state?.pages ?? 0) > 0 ? (state?.pages ?? 0) : localPages
   const page = state?.page ?? 1
+  const stagedDeck = localName === null ? staged : null
+  const stagedLoaded = stagedDeck !== null && stagedDeck.id === loadedStagedId && loadedPages > 0
 
-  const thumbUrl = useMemo(() => {
-    const blob = blobs[page - 1]
-    return blob ? URL.createObjectURL(blob) : null
-  }, [blobs, page])
+  const view: 'preparing' | 'uncertain' | 'sharing' | 'starting' | 'lost' | 'prepared' | 'empty' =
+    work === 'prepare'
+      ? 'preparing'
+      : work === 'share'
+        ? 'starting'
+        : phase === 'unknown'
+          ? 'uncertain'
+          : sharing
+            ? 'sharing'
+            : pending || phase === 'starting'
+              ? 'starting'
+              : (state?.ended === 'stopped_by_page' || state?.ended === 'detached') && loadedPages > 0
+                ? 'lost'
+                : stagedDeck || loadedPages > 0
+                  ? 'prepared'
+                  : 'empty'
+  const live = view === 'sharing' || view === 'uncertain'
+  const busy = work !== null || state === null
+
+  const thumbBlob = live ? blobs[page - 1] : view === 'prepared' && (!stagedDeck || stagedLoaded) ? blobs[0] : undefined
+  const thumbUrl = useMemo(() => (thumbBlob ? URL.createObjectURL(thumbBlob) : null), [thumbBlob])
   useEffect(() => {
     return () => {
       if (thumbUrl) URL.revokeObjectURL(thumbUrl)
     }
   }, [thumbUrl])
 
-  const uploadFiles = async (files: File[], internal = false) => {
-    if (!files.length || (!internal && busyRef.current)) return
+  const press = async (label?: string) => {
+    setWorkBoth('share')
+    setFailed(null)
+    setCandidates(null)
+    setMenuHint(false)
+    try {
+      const r = await api().slides('share', label)
+      const m = r && typeof r === 'object' ? (r as { ok?: unknown; reason?: unknown; buttons?: unknown }) : null
+      const offered = Array.isArray(m?.buttons) ? m.buttons.filter((x): x is string => typeof x === 'string') : []
+      if (m?.ok === true) {
+        setPending(true)
+      } else {
+        const reason = typeof m?.reason === 'string' ? m.reason : 'failed'
+        if ((reason === 'menu_open' || reason === 'multiple') && offered.length > 0) {
+          setCandidates(offered)
+          setMenuHint(reason === 'menu_open')
+        } else if (reason !== 'menu_open') {
+          setFailed(reason === 'no_pages' && loadedPages > 0 ? 'failed' : reason)
+        }
+      }
+      await refreshState(true)
+    } catch (e) {
+      const code = errorCode(e)
+      setFailed(code === 'no_pages' && loadedPages > 0 ? 'failed' : code)
+    } finally {
+      setWorkBoth(null)
+    }
+  }
+
+  const startShare = async (label?: string) => {
+    if (workRef.current) return
+    await press(label)
+  }
+
+  const oneTap = async (load: () => Promise<Deck[]>) => {
+    if (workRef.current) return
     const cancel: SlidesCancel = { cancelled: false }
     cancelRef.current = cancel
-    setBusyBoth(true)
+    setWorkBoth('prepare')
+    setPanelOpen(false)
     setFailed(null)
-    setProgress({ done: 0, total: 0 })
+    setCandidates(null)
+    let ready = false
     try {
+      setDownloading(true)
+      const decks = await load()
+      setDownloading(false)
+      if (cancel.cancelled) return
+      setProgress({ done: 0, total: 0 })
       const converted = await api().convertSlides(
-        files,
+        decks.map((d) => d.file),
         (done, total) => {
           if (!cancel.cancelled) setProgress({ done, total })
         },
@@ -180,75 +287,78 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
         await api().slidesPagesPut(i + 1, converted[i])
       }
       const count = await api().slidesPagesFinish()
+      const [first] = decks
       setBlobs(converted)
       setLocalPages(count)
-      setCandidates(null)
-      await refreshState(true)
+      setLocalName(first.stagedId === null ? first.name : null)
+      setLoadedStagedId(first.stagedId)
+      setDiscarded(false)
+      setState((s) => (s ? { ...s, pages: count, page: 1, ended: null } : s))
+      ready = !cancel.cancelled
     } catch (e) {
-      if (!cancel.cancelled) setFailed(errorCode(e))
-    } finally {
-      setBusyBoth(false)
-      setProgress(null)
-    }
-  }
-
-  const pickOutbox = async (name: string) => {
-    if (busyRef.current) return
-    setBusyBoth(true)
-    setDownloading(true)
-    setFailed(null)
-    let file: File
-    try {
-      const blob = await api().outboxFileBlob(meeting.bot_id, name)
-      file = new File([blob], name, { type: blob.type || 'application/octet-stream' })
-    } catch (e) {
-      setDownloading(false)
-      setBusyBoth(false)
-      if ((e as { status?: unknown })?.status === 404) {
-        setFailed('gone')
-        void loadOutbox()
-      } else {
+      if (!cancel.cancelled) {
         setFailed(errorCode(e))
+        setPanelOpen(true)
       }
-      return
+    } finally {
+      setDownloading(false)
+      setProgress(null)
+      if (!ready) setWorkBoth(null)
     }
-    setDownloading(false)
-    await uploadFiles([file], true)
+    if (ready) await press()
   }
 
-  const startShare = async (label?: string) => {
-    setBusyBoth(true)
+  const chooseFiles = (files: File[]) => {
+    if (!files.length) return
+    void oneTap(async () => files.map((file) => ({ file, name: file.name, stagedId: null })))
+  }
+
+  const pickOutbox = (name: string) =>
+    oneTap(async () => {
+      try {
+        const blob = await api().outboxFileBlob(meeting.bot_id, name)
+        return [{ file: new File([blob], name, { type: blob.type || 'application/octet-stream' }), name, stagedId: null }]
+      } catch (e) {
+        if ((e as { status?: unknown })?.status !== 404) throw e
+        void loadOutbox()
+        throw Object.assign(new Error('gone'), { code: 'gone' })
+      }
+    })
+
+  const shareStaged = (deck: StagedSlides) => {
+    if (stagedLoaded) return startShare()
+    return oneTap(async () => {
+      try {
+        const blob = await api().stagedSlidesFile()
+        const file = new File([blob], deck.filename, { type: deck.content_type || blob.type || 'application/octet-stream' })
+        return [{ file, name: deck.filename, stagedId: deck.id }]
+      } catch (e) {
+        void loadStaged()
+        const status = (e as { status?: unknown })?.status
+        if (status === 404) throw Object.assign(new Error('gone'), { code: 'gone' })
+        if (status === 409) throw Object.assign(new Error('other'), { code: 'other_project' })
+        throw e
+      }
+    })
+  }
+
+  const removeStaged = async () => {
+    if (workRef.current) return
+    setWorkBoth('command')
     setFailed(null)
     try {
-      const r = await api().slides('share', label)
-      const m = r && typeof r === 'object' ? (r as { ok?: unknown; reason?: unknown; buttons?: unknown }) : null
-      const offered = Array.isArray(m?.buttons) ? m.buttons.filter((x): x is string => typeof x === 'string') : []
-      if (m?.ok === true) {
-        pendingShare.current = true
-        pendingPolls.current = 0
-        pendingMenuFetched.current = false
-        setCandidates(null)
-        setMenuHint(false)
-      } else {
-        const reason = typeof m?.reason === 'string' ? m.reason : 'failed'
-        if (reason === 'menu_open') {
-          if (offered.length > 0) {
-            setCandidates(offered)
-            setMenuHint(true)
-          } else {
-            setCandidates(null)
-            setMenuHint(false)
-          }
-        } else {
-          if (offered.length > 0) setCandidates(offered)
-          if (reason !== 'multiple') setFailed(reason)
-        }
+      await api().deleteStagedSlides()
+      setStaged(null)
+      if (stagedLoaded) {
+        setBlobs([])
+        setLocalPages(0)
+        setLoadedStagedId(null)
+        setDiscarded(true)
       }
-      await refreshState(true)
     } catch (e) {
       setFailed(errorCode(e))
     } finally {
-      setBusyBoth(false)
+      setWorkBoth(null)
     }
   }
 
@@ -265,17 +375,19 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   }
 
   const run = async (cmd: string) => {
-    setBusyBoth(true)
+    if (workRef.current) return
+    setWorkBoth('command')
     setFailed(null)
     try {
       const r = await api().slides(cmd)
       const m = r && typeof r === 'object' ? (r as { ok?: unknown; reason?: unknown }) : null
       if (m && m.ok === false) setFailed(typeof m.reason === 'string' ? m.reason : 'failed')
+      else if (cmd === 'stop') setPending(false)
       await refreshState(true)
     } catch (e) {
       setFailed(errorCode(e))
     } finally {
-      setBusyBoth(false)
+      setWorkBoth(null)
     }
   }
 
@@ -310,80 +422,124 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
                                 ? t('檔案無法轉成圖片')
                                 : code === 'gone'
                                   ? t('檔案已過期或不存在')
+                                  : code === 'other_project'
+                                    ? t('這份投影片屬於另一個專案')
                                   : t('操作失敗')
 
-  const statusText = failed
-    ? failText(failed)
-    : state?.error && sharing
-      ? failText('load_failed')
-      : sharing
-        ? t('第 {n} / {m} 頁', { n: page, m: pages })
-        : state?.ended === 'stopped_by_page' || state?.ended === 'detached'
-          ? t('會議頁面停止了分享')
-          : pages > 0
-            ? t('共 {m} 頁', { m: pages })
-            : t('尚未分享')
+  const viewText =
+    view === 'preparing' || view === 'starting'
+      ? t('正在分享簡報…')
+      : view === 'uncertain'
+        ? t('正在確認分享狀態…')
+        : view === 'sharing'
+          ? t('分享中 · {page}/{pages}', { page, pages: loadedPages })
+          : view === 'lost'
+            ? t('分享已中斷（會議頁面停止了分享）· 第 {page} 頁', { page })
+            : view === 'empty'
+              ? t('尚未準備簡報')
+              : ''
+  const errorText = failed ? failText(failed) : state?.error && sharing ? failText('load_failed') : ''
+
+  const deckName = stagedDeck ? stagedDeck.filename : localName
+  const deckPages = stagedDeck ? stagedDeck.pages : loadedPages
+  const thumb = thumbUrl ? <img className="mtg-slide-thumb" src={thumbUrl} alt="" data-k="meeting-slide-thumb" /> : null
+
+  const action = (key: string, label: string, onClick: () => void, disabled = busy, primary = false) => (
+    <button type="button" className={`btn mtg-speak-opt${primary ? ' primary' : ''}`} data-k={key} disabled={disabled} onClick={onClick}>
+      {label}
+    </button>
+  )
 
   return (
     <div className="mtg-slides" data-k="meeting-slides">
-      <div className="mtg-slides-row">
-        <button
-          type="button"
-          className="btn mtg-speak-opt"
-          data-k="meeting-slides-open"
-          aria-expanded={panelOpen}
-          onClick={() => setPanelOpen((open) => !open)}
-        >
-          {t('分享簡報')}
-        </button>
-        {!sharing && pages > 0 ? (
+      {view === 'prepared' ? (
+        <div className="mtg-deck" data-k={stagedDeck ? 'meeting-staged' : 'meeting-deck'}>
+          {thumb}
+          <div className="mtg-deck-info">
+            {deckName ? (
+              <span className="mtg-deck-name" title={deckName}>
+                {deckName}
+              </span>
+            ) : null}
+            <span className="mtg-slide-state">
+              {stagedDeck ? `${stagedDeck.bot_name} · ` : ''}
+              {t('{pages} 頁', { pages: deckPages })}
+            </span>
+          </div>
+          <div className="mtg-deck-actions">
+            <button
+              type="button"
+              className="btn"
+              data-k="meeting-slides-change"
+              aria-expanded={panelOpen}
+              disabled={busy}
+              onClick={() => setPanelOpen((open) => !open)}
+            >
+              {t('更換')}
+            </button>
+            {stagedDeck ? (
+              <button type="button" className="btn" data-k="meeting-staged-remove" disabled={busy} onClick={() => void removeStaged()}>
+                {t('移除')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+      {live && thumb ? <div className="mtg-slides-row">{thumb}</div> : null}
+      <span className="mtg-slide-state" role="status" data-k="meeting-slide-state">
+        {[errorText, viewText].filter(Boolean).join(' · ')}
+      </span>
+      {view === 'preparing' ? (
+        <div className="mtg-slides-row">
+          <span className="mtg-slide-state" role="status">
+            {downloading ? t('下載檔案中') : progress ? t('處理中 {done}/{total}', { done: progress.done, total: progress.total }) : ''}
+          </span>
           <button
             type="button"
             className="btn mtg-speak-opt"
-            data-k="meeting-share-start"
-            disabled={busy}
-            onClick={() => void startShare()}
+            data-k="meeting-slide-cancel"
+            onClick={() => {
+              cancelRef.current.cancelled = true
+            }}
           >
-            {t('開始分享')}
+            {t('取消')}
+          </button>
+        </div>
+      ) : null}
+      <div className="mtg-slides-row">
+        {view === 'empty' ? (
+          <button
+            type="button"
+            className="btn mtg-speak-opt primary"
+            data-k="meeting-slides-open"
+            aria-expanded={panelOpen}
+            disabled={busy}
+            onClick={() => setPanelOpen((open) => !open)}
+          >
+            {t('選擇簡報')}
           </button>
         ) : null}
-        {sharing ? (
+        {view === 'prepared'
+          ? action(
+              stagedDeck ? 'meeting-staged-share' : 'meeting-slide-share',
+              t('開始分享'),
+              () => void (stagedDeck ? shareStaged(stagedDeck) : startShare()),
+              busy,
+              true,
+            )
+          : null}
+        {view === 'starting' ? action('meeting-slide-share', t('開始分享'), () => {}, true, true) : null}
+        {view === 'lost' ? action('meeting-slide-resume', t('恢復分享'), () => void startShare(), busy, true) : null}
+        {live ? (
           <>
-            {thumbUrl ? <img className="mtg-slide-thumb" src={thumbUrl} alt="" data-k="meeting-slide-thumb" /> : null}
-            <button
-              type="button"
-              className="btn mtg-speak-opt"
-              data-k="meeting-slide-prev"
-              disabled={busy || page <= 1}
-              onClick={() => void run('previous')}
-            >
-              {t('上一頁')}
-            </button>
-            <button
-              type="button"
-              className="btn mtg-speak-opt"
-              data-k="meeting-slide-next"
-              disabled={busy || page >= pages}
-              onClick={() => void run('next')}
-            >
-              {t('下一頁')}
-            </button>
-            <button
-              type="button"
-              className="btn mtg-speak-opt"
-              data-k="meeting-slide-stop"
-              disabled={busy}
-              onClick={() => void run('stop')}
-            >
-              {t('停止分享')}
-            </button>
+            {action('meeting-slide-prev', t('上一頁'), () => void run('previous'), busy || page <= 1)}
+            {action('meeting-slide-next', t('下一頁'), () => void run('next'), busy || page >= loadedPages, view === 'sharing')}
+            {view === 'uncertain' ? action('meeting-slide-retry', t('重試'), () => {}, true, true) : null}
+            {action('meeting-slide-stop', t('停止分享'), () => void run('stop'))}
           </>
         ) : null}
-        <span className="mtg-slide-state" role="status" data-k="meeting-slide-state">
-          {statusText}
-        </span>
       </div>
-      {panelOpen ? (
+      {panelOpen && (view === 'empty' || view === 'prepared') ? (
         <div className="mtg-slides-panel">
           <label className="btn mtg-speak-opt mtg-slides-file">
             {t('從這台裝置選檔')}
@@ -397,16 +553,11 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
               onChange={(e) => {
                 const files = [...(e.target.files ?? [])]
                 e.target.value = ''
-                void uploadFiles(files)
+                chooseFiles(files)
               }}
             />
           </label>
           <div className="mtg-slide-state">{t('暫存檔案')}</div>
-          {downloading ? (
-            <span className="mtg-slide-state" role="status">
-              {t('下載檔案中')}
-            </span>
-          ) : null}
           {outbox.map((f) => (
             <button
               key={f.name}
@@ -419,26 +570,9 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
               {f.name}
             </button>
           ))}
-          {progress ? (
-            <div className="mtg-slides-row">
-              <span className="mtg-slide-state" role="status">
-                {t('處理中 {done}/{total}', { done: progress.done, total: progress.total })}
-              </span>
-              <button
-                type="button"
-                className="btn mtg-speak-opt"
-                data-k="meeting-slide-cancel"
-                onClick={() => {
-                  cancelRef.current.cancelled = true
-                }}
-              >
-                {t('取消')}
-              </button>
-            </div>
-          ) : null}
         </div>
       ) : null}
-      {candidates && candidates.length > 0 && !sharing ? (
+      {candidates && candidates.length > 0 && (view === 'prepared' || view === 'lost' || view === 'empty') ? (
         <div className="mtg-slides-panel">
           <span className="mtg-slide-state">
             {menuHint ? t('選單已打開時請點要按的那一個') : t('畫面有多個分享按鈕，請點一個')}

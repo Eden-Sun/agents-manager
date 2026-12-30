@@ -379,6 +379,45 @@
 
 .mtg-slides-panel .btn {
   min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.mtg-deck {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.mtg-deck-info {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mtg-deck-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+
+.mtg-deck-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.mtg-deck-actions .btn {
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: 12.5px;
 }
 
 .mtg-slide-thumb {

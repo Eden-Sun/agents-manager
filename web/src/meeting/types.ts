@@ -1,5 +1,18 @@
 import { callDelivery, type CallDelivery } from '../lib/callTalk'
 
+export interface StagedSlides {
+  id: string
+  bot_id: string
+  bot_name: string
+  project_id: string
+  filename: string
+  content_type: string
+  size_bytes: number
+  pages: number
+  staged_at: string
+  expires_at: string
+}
+
 export type MeetingState = 'joining' | 'in_meeting' | 'leaving' | 'ended' | 'failed'
 export type MeetingSpeakMode = 'off' | 'called' | 'free'
 export type MeetingRoleId = 'a' | 'b'
