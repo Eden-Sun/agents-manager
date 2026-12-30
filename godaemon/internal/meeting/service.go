@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/calltalk"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -433,7 +434,7 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string) (any, er
 	switch cmd {
 	case "arm", "next", "previous", "stop", "buttons", "state":
 	case "share":
-		if label == "" {
+		if label == "" || utf8.RuneCountInString(label) > 200 {
 			return nil, ErrInvalid
 		}
 	default:

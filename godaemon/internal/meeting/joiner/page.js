@@ -255,13 +255,14 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
     const pumpFrame = async () => {
       if (!slideWriter || pumping) return;
       pumping = true;
+      const vf = new VideoFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
+      slideTs += 200000;
       try {
-        const vf = new VideoFrame(slideCanvas, { timestamp: slideTs, duration: 200000 });
-        slideTs += 200000;
         await slideWriter.write(vf);
+      } catch {} finally {
         vf.close();
-      } catch {}
-      pumping = false;
+        pumping = false;
+      }
     };
     stopSlides = () => {
       if (slideTimer) { clearInterval(slideTimer); slideTimer = null }
@@ -293,11 +294,6 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       }
       return slideStream;
     };
-    const origGetUserMedia = media.getUserMedia;
-    media.getUserMedia = async constraints => {
-      if (constraints && constraints.video) return denied();
-      return origGetUserMedia.call(media, constraints);
-    };
     const shareRe = /share|screen|present|slides?|簡報|分享|螢幕|畫面/i;
     const labelOf = e => norm(e.getAttribute('aria-label') || e.textContent || e.title || '');
     const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
@@ -310,6 +306,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       if (found.length > 1) return { ok: false, reason: 'not_unique' };
       const e = found[0];
       if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled' };
+      armedUntil = performance.now() + 30000;
       e.click();
       return { ok: true };
     };
@@ -319,10 +316,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       if (cmd === 'stop') { armedUntil = 0; stopSlides(); return true }
       if (cmd === 'next') { if (slideNo < 2) slideNo++; drawSlide(); return true }
       if (cmd === 'previous') { if (slideNo > 1) slideNo--; drawSlide(); return true }
-      if (cmd === 'share') {
-        if (!armedUntil || performance.now() > armedUntil) armedUntil = performance.now() + 30000;
-        return sharePress(label);
-      }
+      if (cmd === 'share') return sharePress(label);
       if (cmd === 'buttons') return shareCandidates().map(labelOf);
       if (cmd === 'state') return { sharing: !!slideTrack && slideTrack.readyState !== 'ended', slide: slideNo };
       return false;

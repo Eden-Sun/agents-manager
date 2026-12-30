@@ -1630,3 +1630,74 @@ test('slide trial buttons appear only when the meeting carries slide_trial', asy
   assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('分享按鈕不只一個'))
 })
 
+
+test('slide trial row polls state every 2s without overlapping requests', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const ticks = new Map<number, () => void>()
+  const cleared: unknown[] = []
+  let nextId = 1
+  const realSetInterval = window.setInterval
+  const realClearInterval = window.clearInterval
+  window.setInterval = ((fn: () => void, ms?: number) => {
+    const id = nextId++
+    if (ms === 2000) ticks.set(id, fn)
+    return id
+  }) as typeof window.setInterval
+  window.clearInterval = ((id: number) => {
+    cleared.push(id)
+    ticks.delete(id)
+  }) as typeof window.clearInterval
+  try {
+    let stateCalls = 0
+    const pending: { resolve: ((v: unknown) => void) | null } = { resolve: null }
+    setMeetingApiForTest(makeFakeApi({
+      slides: async (cmd) => {
+        if (cmd === 'state') {
+          stateCalls++
+          return new Promise((res) => {
+            pending.resolve = res
+          })
+        }
+        if (cmd === 'buttons') return ['分享畫面']
+        return true
+      },
+    }))
+    await mount(<MeetingOverlay />)
+    const base: Meeting = {
+      id: 'm-poll',
+      bot_id: 'b1',
+      state: 'in_meeting',
+      ready: true,
+      participants: 2,
+      listen: false,
+      speak: 'off',
+      joined_at: new Date().toISOString(),
+      alone_until: null,
+      met: true,
+      slide_trial: true,
+    }
+    await act(async () => {
+      handleMeetingFrame({ type: 'meeting', data: base })
+      useMeetingStore.setState({ sheetOpen: true })
+    })
+    await settle()
+    assert.equal(ticks.size, 1)
+    const tick: () => void = [...ticks.values()][0] ?? (() => {})
+    const mountCalls = stateCalls
+    assert.ok(mountCalls >= 1)
+    tick()
+    assert.equal(stateCalls, mountCalls, 'a tick during a pending request must not overlap')
+    pending.resolve?.({ sharing: true, slide: 2 })
+    await settle()
+    tick()
+    assert.equal(stateCalls, mountCalls + 1)
+    pending.resolve?.({ sharing: true, slide: 2 })
+    await settle()
+    assert.ok(document.querySelector('[data-k="meeting-slide-state"]')?.textContent?.includes('第 2 頁'))
+    await unmountAll()
+    assert.ok(cleared.length >= 1, 'interval must be cleared on unmount')
+  } finally {
+    window.setInterval = realSetInterval
+    window.clearInterval = realClearInterval
+  }
+})

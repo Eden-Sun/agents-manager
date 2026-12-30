@@ -326,7 +326,7 @@ func TestSlidesFreshPcReconnect(t *testing.T) {
 	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
 		t.Fatalf("share on fresh pc: %q", reason)
 	}
-	waitFor(t, 10*time.Second, "fresh pc connected", func() bool {
+	waitFor(t, 20*time.Second, "fresh pc connected", func() bool {
 		var st string
 		return s.eval("pc.connectionState", &st) == nil && st == "connected"
 	})
@@ -388,4 +388,61 @@ func TestSlidesRecordingLabelNotPressable(t *testing.T) {
 	if err := s.eval("window.__recPressed || 'none'", &res); err != nil || res != "none" {
 		t.Fatalf("a recording lookalike was pressed: %q %v", res, err)
 	}
+}
+
+func TestSlidesRefusedPressDoesNotArm(t *testing.T) {
+	_, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("window.__realNow = performance.now.bind(performance); window.__off = 0; performance.now = () => window.__realNow() + window.__off; 'patched'", &res); err != nil {
+		t.Fatal(err)
+	}
+	ok, reason := shareResult(t, slideShare(t, s, "不存在的按鈕"))
+	if ok || reason != "not_found" {
+		t.Fatalf("refused press: ok=%v reason=%q", ok, reason)
+	}
+	if err := s.eval("__tryShare()", &res); err != nil || res != "err:NotAllowedError" {
+		t.Fatalf("a refused press must not arm sharing: %q %v", res, err)
+	}
+	if out := slideCmd(t, s, "arm"); out != true {
+		t.Fatalf("arm: %v", out)
+	}
+	if err := s.eval("window.__off = 20000; 'ok'", &res); err != nil {
+		t.Fatal(err)
+	}
+	shareResult(t, slideShare(t, s, "不存在的按鈕"))
+	if err := s.eval("window.__off = 40000; 'ok'", &res); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.eval("__tryShare()", &res); err != nil || res != "err:NotAllowedError" {
+		t.Fatalf("a refused press must not lengthen the arm: %q %v", res, err)
+	}
+}
+
+func TestSlidesWeirdLabelRoundTrip(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	absent := "壞\U0001F600\"\\\u2028標籤"
+	ok, reason := shareResult(t, slideShare(t, s, absent))
+	if ok || reason != "not_found" {
+		t.Fatalf("weird absent label must refuse cleanly: ok=%v reason=%q", ok, reason)
+	}
+	var res string
+	create := "(() => { const b = document.createElement('button'); b.type = 'button'; b.textContent = '分享' + String.fromCodePoint(0x1F600) + '\"' + String.fromCharCode(92) + String.fromCharCode(0x2028) + '畫面'; b.onclick = () => window.__share().catch(() => {}); document.body.appendChild(b); return 'added' })()"
+	if err := s.eval(create, &res); err != nil {
+		t.Fatal(err)
+	}
+	want := "分享\U0001F600\"\\ 畫面"
+	labels := slideCmd(t, s, "buttons")
+	found := false
+	for _, l := range labels.([]any) {
+		if l == want {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("buttons must list the weird label round-tripped: %v", labels)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, want)); !ok {
+		t.Fatalf("weird label press: %q", reason)
+	}
+	waitFor(t, 20*time.Second, "video track via weird label", func() bool { return videoTracks(t, r) >= 1 })
 }

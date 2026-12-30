@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SlideToEnd } from '../components/SlideToEnd'
 import { useT } from '../lib/i18n'
 import { isImeEnter } from '../lib/ime'
@@ -110,7 +110,10 @@ function SlideTrialControls() {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
 
-  const refreshState = async () => {
+  const polling = useRef(false)
+  const refreshState = async (quiet = false) => {
+    if (polling.current) return
+    polling.current = true
     try {
       const r = await getMeetingApi().slides('state')
       if (r && typeof r === 'object') {
@@ -118,7 +121,9 @@ function SlideTrialControls() {
         setState({ sharing: m.sharing === true, slide: typeof m.slide === 'number' ? m.slide : 1 })
       }
     } catch {
-      setFailed('failed')
+      if (!quiet) setFailed('failed')
+    } finally {
+      polling.current = false
     }
   }
 
@@ -136,6 +141,15 @@ function SlideTrialControls() {
   useEffect(() => {
     void refreshState()
     void refreshLabels()
+  }, [])
+
+  useEffect(() => {
+    const tick = () => {
+      if (document.hidden) return
+      void refreshState(true)
+    }
+    const id = setInterval(tick, 2000)
+    return () => clearInterval(id)
   }, [])
 
   const pressLabel = async (label: string) => {

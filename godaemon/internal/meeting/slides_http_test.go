@@ -85,11 +85,25 @@ func TestSlidesRouteOnValidatesCommands(t *testing.T) {
 	if len(f.slideCmds) != 1 || f.slideCmds[0] != "next" {
 		t.Fatalf("joiner commands: %v", f.slideCmds)
 	}
+	long := strings.Repeat("x", 201)
+	if w := postSlides(t, s, `{"command":"share","label":"`+long+`"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("label over 200 chars: status %d body %s", w.Code, w.Body.String())
+	}
+	if len(f.slideCmds) != 1 {
+		t.Fatalf("overlong label must not reach the joiner: %v", f.slideCmds)
+	}
+	exact := strings.Repeat("x", 200)
+	if w := postSlides(t, s, `{"command":"share","label":"`+exact+`"}`); w.Code != http.StatusOK {
+		t.Fatalf("label of exactly 200 chars: status %d body %s", w.Code, w.Body.String())
+	}
+	if len(f.slideCmds) != 2 || f.slideCmds[1] != "share:"+exact {
+		t.Fatalf("joiner commands after exact-limit share: %v", f.slideCmds)
+	}
 	w = postSlides(t, s, `{"command":"share","label":"`+slideLabel+`"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"result":true`) {
 		t.Fatalf("share with label: status %d body %s", w.Code, w.Body.String())
 	}
-	if len(f.slideCmds) != 2 || f.slideCmds[1] != "share:"+slideLabel {
+	if len(f.slideCmds) != 3 || f.slideCmds[2] != "share:"+slideLabel {
 		t.Fatalf("joiner commands after share: %v", f.slideCmds)
 	}
 }

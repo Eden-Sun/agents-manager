@@ -496,7 +496,10 @@ func (s *session) Slides(ctx context.Context, cmd string, label string) (any, er
 		return nil, ErrEnded
 	}
 	var raw json.RawMessage
-	js := fmt.Sprintf("__am.slides(%q,%q,%q)", cmd, s.j.profile.SlideToken, label)
+	cmdJSON, _ := json.Marshal(cmd)
+	tokenJSON, _ := json.Marshal(s.j.profile.SlideToken)
+	labelJSON, _ := json.Marshal(label)
+	js := fmt.Sprintf("__am.slides(%s,%s,%s)", cmdJSON, tokenJSON, labelJSON)
 	if err := s.eval(js, &raw); err != nil {
 		return nil, err
 	}
