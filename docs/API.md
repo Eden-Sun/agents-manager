@@ -195,7 +195,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/push/test` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/spawn-authority` | 僅限 Bot，按目前角色核對 |
 | GET | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| GET | `/api/settings/meeting` | User-only；會議助理的專案與兩個角色設定，回 `{"meeting":{"name":"弱雞","project":"<專案 id>","roles":[{"id":"a","name":"弱雞","style":"請用台灣的說法"},{"id":"b","name":"若姬","style":"請用柔和的女聲，用台灣的說法"}]}}`。`name` 等於角色 `a` 的名字（保留給舊前端）；`project` 空字串＝誰都不能加入（預設）；`style` 空字串＝不指定聲音與說法 |
+| GET | `/api/settings/meeting` | User-only；會議助理的專案與兩個角色設定，回 `{"meeting":{"name":"弱雞","project":"<專案 id>","output_gain_db":0,"roles":[{"id":"a","name":"弱雞","style":"請用台灣的說法"},{"id":"b","name":"若姬","style":"請用柔和的女聲，用台灣的說法"}]}}`。`name` 等於角色 `a` 的名字（保留給舊前端）；`project` 空字串＝誰都不能加入（預設）；`style` 空字串＝不指定聲音與說法；`output_gain_db` 為會議送出音量（`0`／`3`／`6`，預設 `0`） |
 | GET | `/api/settings/time-zone` | Bot 與 User 皆可讀；回 `{"time_zone","utc_offset"}`（如 `Asia/Taipei`、`+8`） |
 | HEAD | `/api/settings/time-zone` | 同 GET |
 | GET | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"claude":false,"codex":false,"agy":false,"grok":false}` |
@@ -536,7 +536,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/relay/spawn/claim` | Bot per-bot `X-AM-Bot-Token`；body `bot_id` 需和驗證憑證一致 |
 | POST | `/relay/spawn/finish` | Bot per-bot `X-AM-Bot-Token`；body 身份／permit 需和驗證憑證一致 |
 | PUT | `/api/model-mode` | User-only；Bot 與 AGM role 均 403 `user_only` |
-| PUT | `/api/settings/meeting` | User-only；body 與回應同 GET，寫入 `[meeting] project`、`roles`（固定兩個角色 `a`、`b`）或舊欄 `name`（寫入角色 `a`）；各欄都可省略（至少一欄），省略的不變。`project` 送空字串＝都不要；不存在或已刪除的專案 400 `unknown_meeting_project` 加中文 `message`，整個請求都不寫入。送了 `project` 就推 `project_changed` `{"reason":"meeting"}`，立即生效、不用重啟，進行中的會議不受影響。角色名字去頭尾空白後 1–20 字，不能有換行／控制字元、`@` 或雙引號，且兩個角色名字不可相同，否則 400 `bad_meeting_name` 加中文 `message`；角色 `a` 改名時清掉舊名字的 `name_sounds`。`style` 去頭尾空白後最多 60 字，不能有換行／控制字元或引號，空字串＝不指定，否則 400 `bad_meeting_style` 加中文 `message`。角色變更下一場會議生效，進行中的不變 |
+| PUT | `/api/settings/meeting` | User-only；body 與回應同 GET，寫入 `[meeting] project`、`roles`（固定兩個角色 `a`、`b`）或舊欄 `name`（寫入角色 `a`）；各欄都可省略（至少一欄），省略的不變。`project` 送空字串＝都不要；不存在或已刪除的專案 400 `unknown_meeting_project` 加中文 `message`，整個請求都不寫入。送了 `project` 就推 `project_changed` `{"reason":"meeting"}`，立即生效、不用重啟，進行中的會議不受影響。角色名字去頭尾空白後 1–20 字，不能有換行／控制字元、`@` 或雙引號，且兩個角色名字不可相同，否則 400 `bad_meeting_name` 加中文 `message`；角色 `a` 改名時清掉舊名字的 `name_sounds`。`style` 去頭尾空白後最多 60 字，不能有換行／控制字元或引號，空字串＝不指定，否則 400 `bad_meeting_style` 加中文 `message`。角色變更下一場會議生效，進行中的不變；`output_gain_db` 只能是 `0`、`3` 或 `6`（會議送出音量，預設 `0`），省略時保留原值，其他值回 400 `bad_meeting_gain` 加中文 `message`，下一場會議生效 |
 | PUT | `/api/settings/time-zone` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"time_zone":"America/New_York"}`，寫入 `[agents] user_time_zone`；不合法的 IANA 名稱回 400 `{"error":"bad_time_zone"}`；回同 GET 形狀。新啟動的 bot 套用 |
 | PUT | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"codex":true}`（部分欄位可），更新 `[updates] auto`；回同 GET 形狀 |
 | PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；body `{"enabled":true}` 或 `{"enabled":false}`，開啟限本機 |

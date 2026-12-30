@@ -84,7 +84,7 @@ func (m *meetings) open(ctx context.Context) {
 func (m *meetings) config(j meeting.Joiner) meeting.Config {
 	return meeting.Config{
 		Name: m.name, Style: m.style, Role: m.role, Phone: meeting.EnginePhone{Intro: m.say.Frames}, Joiner: j, Calls: m.c.calls, Dir: m.dir,
-		Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m},
+		GainDB: m.gainDB, Entry: m.entry, Lead: m.lead, Eligible: m.eligible, Working: m.working, Notify: m.notifyUpcoming, Notices: meetingNotices{m},
 		Emit: func(ctx context.Context, kind string, v any) error { return m.c.bus.Emit(ctx, kind, v) },
 	}
 }
@@ -270,6 +270,14 @@ func (m *meetings) role(id string) (string, string, []string, bool) {
 		sounds = cfg.Meeting.NameSounds
 	}
 	return r.Name, r.Style, sounds, true
+}
+
+func (m *meetings) gainDB() int {
+	cfg, err := m.c.hosts.cfg.Get()
+	if err != nil {
+		return 0
+	}
+	return cfg.Meeting.OutputGainDB
 }
 
 func (m *meetings) entry(ctx context.Context, bot string) bool {

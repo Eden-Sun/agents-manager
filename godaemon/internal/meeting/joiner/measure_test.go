@@ -7,12 +7,16 @@ import (
 	"bytes"
 	"context"
 	"flag"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
 func usage(profile string) (pssKB, ticks int) {
@@ -92,4 +96,44 @@ func TestMeasureEmptyJoin(t *testing.T) {
 		t.Fatal(m)
 	}
 	t.Logf("ms %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f", m.Browser.Seconds()*1000, m.Tab.Seconds()*1000, m.Load.Seconds()*1000, m.Form.Seconds()*1000, m.Consent.Seconds()*1000, m.Join.Seconds()*1000, m.FirstCount.Seconds()*1000, m.AloneGrace.Seconds()*1000, m.Total.Seconds()*1000)
+}
+
+func TestMeasureMeetingGain(t *testing.T) {
+	if os.Getenv("AGM_MEETING_GAIN_MEASURE") == "" {
+		t.Skip("set AGM_MEETING_GAIN_MEASURE=1 to measure the output gain in the room")
+	}
+	for _, amp := range []int32{8000, 30000} {
+		for _, db := range []int{0, 3, 6} {
+			r := newRoom(t)
+			r.join2(t)
+			j := newJoiner(t)
+			g := &phone{done: make(chan error), caps: make(chan meeting.Caption)}
+			g.amp.Store(amp)
+			s, err := meeting.New(context.Background(), meeting.Config{Phone: g, Joiner: j, Calls: &voicecall.Service{}, Dir: filepath.Dir(j.cfg.Dir),
+				GainDB:   func() int { return db },
+				Entry:    func(context.Context, string) bool { return true },
+				Eligible: func(context.Context, string) bool { return true },
+				Emit:     func(context.Context, string, any) error { return nil }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Start(context.Background(), "bot", r.link(""), testPassword); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, 15*time.Second, "in the meeting", func() bool { return s.Current().State == meeting.InMeeting })
+			r.say(440)
+			time.Sleep(700 * time.Millisecond)
+			g.take()
+			time.Sleep(time.Second)
+			if _, err := openAll(s); err != nil {
+				t.Fatal(err)
+			}
+			g.caps <- meeting.Caption{Who: "user", Text: "hello"}
+			time.Sleep(1500 * time.Millisecond)
+			lvl := r.heardByOther(660, 400)
+			t.Logf("amp %d gain +%d dB: other hears %.3f (%.1f dBFS)", amp, db, lvl, 20*math.Log10(lvl))
+			s.Leave()
+			waitFor(t, 15*time.Second, "end", func() bool { return over(s) })
+		}
+	}
 }

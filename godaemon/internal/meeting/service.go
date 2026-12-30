@@ -85,6 +85,7 @@ type Config struct {
 	Joiner   Joiner
 	Calls    MeetingSlots
 	Dir      string
+	GainDB   func() int
 	Entry    func(context.Context, string) bool
 	Lead     func(context.Context, string) bool
 	Eligible func(context.Context, string) bool
@@ -106,32 +107,39 @@ type Service struct {
 }
 
 type session struct {
-	upcoming   string
-	style      string
-	view       Meeting
-	ctx        context.Context
-	cancel     context.CancelFunc
-	done       chan struct{}
-	timer      *time.Timer
-	captions   []Caption
-	epoch      uint64
-	call       Call
-	heard      []heard
-	closings   uint64
-	voice      *voice
-	gateMu     sync.Mutex
-	names      nameMatcher
-	speakers   *calltalk.SpeakerTimeline
-	spkMu      sync.Mutex
-	pendingSpk []SpeakerEvent
-	spkSink    speakerSink
-	lastUserAt time.Time
-	spkNoTiles bool
-
+	upcoming    string
+	style       string
+	view        Meeting
+	ctx         context.Context
+	cancel      context.CancelFunc
+	done        chan struct{}
+	timer       *time.Timer
+	captions    []Caption
+	epoch       uint64
+	call        Call
+	heard       []heard
+	closings    uint64
+	voice       *voice
+	gateMu      sync.Mutex
+	names       nameMatcher
+	speakers    *calltalk.SpeakerTimeline
+	spkMu       sync.Mutex
+	pendingSpk  []SpeakerEvent
+	spkSink     speakerSink
+	lastUserAt  time.Time
+	spkNoTiles  bool
+	outGain     *gainStage
 	startCalled bool
 	pressed     bool
 	qaTimer     *time.Timer
 	followTimer *time.Timer
+}
+
+func (s *Service) gainDB() int {
+	if s.cfg.GainDB != nil {
+		return s.cfg.GainDB()
+	}
+	return 0
 }
 
 func (s *Service) isLead(ctx context.Context, bot string) bool {
@@ -225,7 +233,7 @@ func (s *Service) resolveRole(roleID string) (string, string, []string, bool) {
 func (s *Service) begin(bot, name, style string, sounds []string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
 	names := newNameMatcher(name, sounds)
-	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), outGain: newGainStage(s.gainDB())}
 	s.current = r
 	return r
 }
