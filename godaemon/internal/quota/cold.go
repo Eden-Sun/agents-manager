@@ -94,7 +94,10 @@ func (s *Store) ColdRate(key, model string) (ColdRate, bool) {
 		window = sevenDayCold
 	}
 	s.mu.Lock()
-	samples, _ := s.coldSamplesLocked(key, model, window)
+	samples, hasWindow := s.coldSamplesLocked(key, model, window)
+	if hasWindow && len(samples) < coldMinSamples && !claudeKey(key) {
+		samples = s.kindColdSamplesLocked(key, model, window)
+	}
 	s.mu.Unlock()
 	pooled := claudeKey(key)
 	need := coldMinSamples
@@ -160,6 +163,36 @@ func (s *Store) coldSamplesLocked(key, model, window string) ([]ColdSample, bool
 		}
 	}
 	return out, true
+}
+
+func (s *Store) kindColdSamplesLocked(key, model, window string) []ColdSample {
+	plan := ""
+	if q, ok := s.quotas[key]; ok && q.Plan != nil {
+		plan = *q.Plan
+	}
+	kind := kindOfKey(key)
+	now := clock()
+	var out []ColdSample
+	for id, list := range s.cold {
+		if id.model != model || id.plan != plan || id.window != window || kindOfKey(id.key) != kind {
+			continue
+		}
+		for _, x := range list {
+			if now.Sub(x.At) <= ColdKeep {
+				out = append(out, x)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b ColdSample) int { return a.At.Compare(b.At) })
+	return out[max(0, len(out)-coldLatest):]
+}
+
+func kindOfKey(key string) string {
+	if _, base, ok := strings.Cut(key, "/"); ok {
+		key = base
+	}
+	kind, _, _ := strings.Cut(key, ":")
+	return kind
 }
 
 func (s *Store) loadCold(ctx context.Context) {

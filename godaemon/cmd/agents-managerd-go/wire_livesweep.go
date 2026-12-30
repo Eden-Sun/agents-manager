@@ -305,13 +305,26 @@ func (c *core) refreshClaudeColdCost(ctx context.Context, run db.Run) {
 	}
 }
 
+func (c *core) codexRunUp(next func(string, string)) func(string, string) {
+	if next == nil {
+		return nil
+	}
+	return func(botID, runID string) {
+		c.rt.BgTasks.Go(c.lifetime(), "codex rollout at run start", func(context.Context) { c.readCodexRollout(c.lifetime(), runID) })
+		next(botID, runID)
+	}
+}
+
 func (c *core) readCodexRollout(ctx context.Context, runID string) {
 	var run *db.Run
 	err := c.store.Read(func(q db.CoreConn) (err error) {
 		run, err = db.Fetch[db.Run](ctx, q, runID)
 		return err
 	})
-	if err != nil || run == nil || run.PaneID == nil || run.NativeSessionID == nil {
+	if err != nil || run == nil || run.PaneID == nil {
+		return
+	}
+	if _, resuming := run.UnconfirmedResume(); run.NativeSessionID == nil && !resuming {
 		return
 	}
 	c.refreshCodexCache(ctx, *run, *run.PaneID)

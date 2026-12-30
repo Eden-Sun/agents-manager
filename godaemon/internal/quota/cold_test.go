@@ -43,7 +43,7 @@ func TestTheColdRateIsTheMedianPerAccountAndModel(t *testing.T) {
 	wantRate(t, e.s, "codex", "a", 20_000)
 	wantRate(t, e.s, "codex", "b", 50_000)
 	wantRate(t, e.s, "codex:co1", "a", 10_000)
-	wantRate(t, e.s, "codex:co1", "b", 0)
+	wantRate(t, e.s, "codex:co1", "b", 50_000)
 	wantRate(t, e.s, "codex", "", 0)
 }
 
@@ -116,4 +116,27 @@ func TestOnlyTheLatestTwentySamplesCount(t *testing.T) {
 		e.s.AddColdSample("codex", e.coldSample(time.Duration(i+1)*time.Hour, "a", 100_000, pct))
 	}
 	wantRate(t, e.s, "codex", "a", 20_000)
+}
+
+func TestACodexKeyShortOfSamplesBorrowsFromOtherHostsOfTheSameKind(t *testing.T) {
+	e := newRatioEnv(t)
+	for _, k := range []string{"codex", "codex:co1"} {
+		e.s.Set(LocalHost, k, e.read("codex", "codex-app-server", 10, 20))
+	}
+	e.s.Set("m4p", "codex", e.read("codex", "codex-app-server", 10, 20))
+	add := func(key string, n int, pct float64) {
+		for i := range n {
+			e.s.AddColdSample(key, e.coldSample(time.Duration(i+1)*time.Hour, "a", 100_000, pct))
+		}
+	}
+	add("m4p/codex", 1, 5)
+	wantRate(t, e.s, "m4p/codex", "a", 0)
+	add("grok", 3, 1)
+	wantRate(t, e.s, "m4p/codex", "a", 0)
+	add("codex", 3, 10)
+	wantRate(t, e.s, "m4p/codex", "a", 10_000)
+	wantRate(t, e.s, "codex:co1", "a", 10_000)
+	wantRate(t, e.s, "m4p/codex", "b", 0)
+	add("m4p/codex", 3, 5)
+	wantRate(t, e.s, "m4p/codex", "a", 20_000)
 }

@@ -62,7 +62,7 @@ func wireLifecycleRunStart(c *core, run *runwire.Run) error {
 		BootVersionRead: func(ctx context.Context, fence *ports.HostFence, kind, botID, runID, paneID string) {
 			c.lcSend.send.SpawnBootVersionRead(ctx, fence, kind, botID, runID, paneID)
 		},
-		NoticeCapture: func() func(string, string) { return peers.ScheduleCodexNoticeCapture },
+		NoticeCapture: func() func(string, string) { return c.codexRunUp(peers.ScheduleCodexNoticeCapture) },
 		AgyCopies:     copies,
 	}
 	children := runwire.ChildOps{

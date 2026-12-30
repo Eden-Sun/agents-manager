@@ -305,3 +305,30 @@ func TestARemoteCodexRunLearnsWhatAColdStartCosts(t *testing.T) {
 		t.Fatal("a model without samples shows a number", pct)
 	}
 }
+
+func TestAResumedRemoteCodexRunShowsItsLastUsageAsSoonAsItIsUp(t *testing.T) {
+	c, _, e := cacheLiveCore(t)
+	close(e.release)
+	client, err := (pollFallback{c}).CodexClient(t.Context(), db.Run{ID: "cache-r", BotID: "cache-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch, ok := (pollFallback{c}).TargetEpoch(client.Fence())
+	if !ok {
+		t.Fatal("no target epoch for the remote host")
+	}
+	c.rt.HerdrPort.(modeTestHerdr).SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Kind: "codex"})
+	wireExec(t, c, `UPDATE runs SET native_session_id=NULL, resume_session_id='session-1', herdr_session='fake-session', host='test-host', host_generation=? WHERE id='cache-r'`, epoch)
+	var called string
+	c.codexRunUp(func(_, run string) { called = run })("cache-b", "cache-r")
+	c.rt.BgTasks.Wait()
+	if called != "cache-r" {
+		t.Fatalf("notice capture run = %q", called)
+	}
+	run := map[string]any{"id": "cache-r", "resume_session_id": "session-1"}
+	c.lcTurn.ledger.PromptCache().Annotate(run, "codex", time.Now(), nil)
+	pc, ok := run["prompt_cache"].(map[string]any)
+	if !ok || pc["context_used_tokens"] != int64(30000) {
+		t.Fatalf("prompt_cache = %v", run["prompt_cache"])
+	}
+}
