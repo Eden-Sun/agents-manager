@@ -9,6 +9,7 @@ const DROP_LABELS: Record<string, string> = {
   under_reserve: msg('低於保留量'),
   small_tasks_only: msg('只接小任務'),
   five_hour_exhausted: msg('5 小時額度用完'),
+  seven_day_exhausted: msg('7 天額度用完'),
   limit_hit: msg('已撞到用量上限'),
   disabled: msg('已停用派工'),
   quota_blocked: msg('額度用盡'),

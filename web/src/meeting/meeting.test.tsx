@@ -23,7 +23,7 @@ import {
 import { meetingCodeMessage } from './copy'
 import enMeeting from '../i18n/en/chat-meeting'
 import type { Bot, BotVoiceCall } from '../api/types'
-import type { Meeting, MeetingCaption, MeetingSpeakMode } from './types'
+import type { Meeting, MeetingCaption, MeetingRole, MeetingSpeakMode } from './types'
 import type { TFn } from '../lib/i18n'
 
 let MeetingButton: typeof import('./MeetingAction').MeetingButton
@@ -1574,6 +1574,36 @@ test('the join sheet shows the conflict hint and the replacement notice', async 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
   await settle()
   assert.ok(document.querySelector('[data-k="meeting-replaced-notice"]')?.textContent?.includes('已改由此 Bot 自動加入，並取消 Lead 的設定'))
+})
+
+test('meeting settings speaking volume offers the three choices and saves output_gain_db', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const saved: MeetingSettingsChange[] = []
+  const roles: [MeetingRole, MeetingRole] = [
+    { id: 'a', name: '弱雞', style: '請用台灣的說法' },
+    { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+  ]
+  setMeetingSettingsApiForTest({
+    get: async () => ({ name: '弱雞', project: 'p1', output_gain_db: 3, roles }),
+    save: async (change) => {
+      saved.push(change)
+      return { ok: true, settings: { name: '弱雞', project: 'p1', output_gain_db: change.output_gain_db ?? 3, roles } }
+    },
+  })
+  await mount(<MeetingSettings />)
+  await settle()
+  assert.ok(document.body.textContent?.includes('說話音量'))
+  const sel = document.querySelector<HTMLSelectElement>('[data-testid="meeting-gain"]')!
+  assert.deepEqual([...sel.options].map((o) => [o.value, o.textContent]), [['0', '原音'], ['3', '+3 dB'], ['6', '+6 dB']])
+  assert.equal(sel.value, '3')
+  await act(async () => {
+    sel.value = '6'
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('[data-testid="meeting-name-save"]')!)
+  await settle()
+  assert.deepEqual(saved, [{ output_gain_db: 6 }])
 })
 
 function liveMeeting(extra: Partial<Meeting> = {}): Meeting {

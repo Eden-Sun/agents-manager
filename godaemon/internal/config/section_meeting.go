@@ -24,10 +24,15 @@ type MeetingRoleCfg struct {
 }
 
 type MeetingCfg struct {
-	Name       string           `toml:"name,omitempty"`
-	NameSounds []string         `toml:"name_sounds,omitempty"`
-	Project    string           `toml:"project,omitempty"`
-	Roles      []MeetingRoleCfg `toml:"roles,omitempty"`
+	Name         string           `toml:"name,omitempty"`
+	NameSounds   []string         `toml:"name_sounds,omitempty"`
+	Project      string           `toml:"project,omitempty"`
+	OutputGainDB int              `toml:"output_gain_db,omitempty"`
+	Roles        []MeetingRoleCfg `toml:"roles,omitempty"`
+}
+
+func ValidMeetingGainDB(db int) bool {
+	return db == 0 || db == 3 || db == 6
 }
 
 func DefaultMeetingRoles() []MeetingRoleCfg {
@@ -56,6 +61,9 @@ func (m MeetingCfg) Role(id string) (MeetingRoleCfg, bool) {
 
 func (m *MeetingCfg) clamp() {
 	m.Project = strings.TrimSpace(m.Project)
+	if !ValidMeetingGainDB(m.OutputGainDB) {
+		m.OutputGainDB = 0
+	}
 	a := MeetingRoleCfg{ID: MeetingRoleA, Name: MeetingNameDefault, Style: MeetingStyleDefault}
 	b := MeetingRoleCfg{ID: MeetingRoleB, Name: MeetingNameBDefault, Style: MeetingStyleBDefault}
 	if len(m.Roles) == 0 {
