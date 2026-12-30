@@ -516,8 +516,15 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 	c.trace.mark(stepTyped)
 	seen, answer, hidden := "", "", time.Time{}
 	deadline := time.Now().Add(c.s.Timing.Start)
+	every := c.s.Timing.Dial
+	if c.meeting == nil && c.s.Timing.Connect > 0 {
+		every = c.s.Timing.Connect
+	}
+	var state string
+	var unread error
+	var next time.Time
 	for time.Now().Before(deadline) {
-		if end, stop := c.pause(ctx, dev, c.s.Timing.Dial); stop {
+		if end, stop := c.pause(ctx, dev, every); stop {
 			c.unseen = seen == ""
 			return end, false
 		}
@@ -525,8 +532,10 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 		if !ok {
 			return end, false
 		}
-		if used, err := dev.InUse(ctx); err == nil && used {
-			c.trace.mark(stepOpened)
+		if !c.trace.marked(stepOpened) {
+			if used, err := dev.InUse(ctx); err == nil && used {
+				c.trace.mark(stepOpened)
+			}
 		}
 		if call := readCall(screen); call.shown {
 			c.trace.mark(stepFooter)
@@ -547,13 +556,16 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 		if answer != "" && echo != c.before {
 			return ending{reason: EndRefused, detail: answer}, false
 		}
-		state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
-		if err != nil || state != "unready" {
+		if now := time.Now(); !now.Before(next) {
+			next = now.Add(c.s.Timing.Dial)
+			state, unread = c.s.Bots.Composer(ctx, c.BotID, c.runID)
+		}
+		if unread != nil || state != "unready" {
 			hidden = time.Time{}
 		} else if hidden.IsZero() {
 			hidden = time.Now()
 		}
-		if blocked || (err == nil && state == "dialog") || (!hidden.IsZero() && time.Since(hidden) >= c.s.Timing.Hidden) {
+		if blocked || (unread == nil && state == "dialog") || (!hidden.IsZero() && time.Since(hidden) >= c.s.Timing.Hidden) {
 			return ending{reason: EndScreenAsks}, false
 		}
 	}

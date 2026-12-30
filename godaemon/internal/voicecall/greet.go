@@ -14,7 +14,7 @@ const (
 	GreetSent    = "sent"
 	GreetSkipped = "skipped"
 
-	greetLead    = 200 * time.Millisecond
+	greetLead    = 50 * time.Millisecond
 	greetLogWait = 8 * time.Second
 
 	botSoundPeak = 200

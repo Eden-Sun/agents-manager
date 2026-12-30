@@ -48,6 +48,12 @@ func (t *trace) mark(s step) {
 	}
 }
 
+func (t *trace) marked(s step) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.seen[s]
+}
+
 func (t *trace) phone(received time.Time, waited time.Duration, mic, ticket, socket *int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -604,6 +605,7 @@ func TestSoundJustBeforeTheCueCountsForItsLine(t *testing.T) {
 	c, l := dial(t, s)
 	before := time.Now()
 	say(c, l, userMaybePeak)
+	time.Sleep(duckHold)
 	close(s.Audio.(slowAudio).open)
 	if got := decided(t, l); got != GreetSent {
 		t.Fatal(got)
@@ -802,5 +804,82 @@ func TestTheConnectLineWithoutACueOrWithACancelledOne(t *testing.T) {
 				t.Fatal(got)
 			}
 		})
+	}
+}
+
+type countingBots struct {
+	*fakeBots
+	screens, composers *atomic.Int64
+}
+
+func (b countingBots) Screen(ctx context.Context, id, run string) (string, error) {
+	b.screens.Add(1)
+	return b.fakeBots.Screen(ctx, id, run)
+}
+
+func (b countingBots) Composer(ctx context.Context, id, run string) (string, error) {
+	b.composers.Add(1)
+	return b.fakeBots.Composer(ctx, id, run)
+}
+
+func TestOnlyTheDialAfterTypingPollsFaster(t *testing.T) {
+	for name, meeting := range map[string]bool{"phone call": false, "meeting": true} {
+		t.Run(name, func(t *testing.T) {
+			b := newBots()
+			b.onEnter = func(b *fakeBots) { b.line = "✔ Call · connecting" }
+			counted := countingBots{b, &atomic.Int64{}, &atomic.Int64{}}
+			s, _ := newService(b)
+			s.Bots = counted
+			s.Timing.Dial, s.Timing.Connect, s.Timing.Poll, s.Timing.Start = 100*time.Millisecond, 10*time.Millisecond, 200*time.Millisecond, 5*time.Second
+			s.Timing.Talk = time.Hour
+			var l *Link
+			var c *Call
+			if meeting {
+				slot, ok := s.ReserveMeeting()
+				if !ok {
+					t.Fatal("no slot")
+				}
+				defer slot.Release()
+				c, l, _ = slot.Start(t.Context(), "b1", MeetingCall{Name: "x"})
+			} else {
+				c, l = dial(t, s)
+			}
+			for len(b.sent()) == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			before := counted.screens.Load()
+			time.Sleep(500 * time.Millisecond)
+			dialling := counted.screens.Load() - before
+			if meeting && dialling > 16 || !meeting && dialling < 25 {
+				t.Fatal("screen reads while connecting", dialling)
+			}
+			b.set(func(b *fakeBots) { b.line = "✔ Call · listening" })
+			waitState(t, l, func(v View) bool { return v.State == StateListening })
+			if meeting {
+				c.End(EndHangup, "")
+				<-c.done
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+			before = counted.screens.Load()
+			time.Sleep(600 * time.Millisecond)
+			if got := counted.screens.Load() - before; got > 4 {
+				t.Fatal("screen reads once connected", got)
+			}
+		})
+	}
+}
+
+func TestTheComposerIsNotReadFasterThanBefore(t *testing.T) {
+	b := newBots()
+	b.onEnter = func(*fakeBots) {}
+	counted := countingBots{b, &atomic.Int64{}, &atomic.Int64{}}
+	s, _ := newService(b)
+	s.Bots = counted
+	s.Timing.Dial, s.Timing.Connect, s.Timing.Start = 100*time.Millisecond, 10*time.Millisecond, 600*time.Millisecond
+	_, l := dial(t, s)
+	waitEnd(t, l)
+	if got := counted.composers.Load(); got > 10 {
+		t.Fatal("composer reads", got)
 	}
 }
