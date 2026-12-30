@@ -1061,3 +1061,82 @@ func TestSlidesOldShareSenderGapKeepsGuard(t *testing.T) {
 		t.Fatalf("press after confirmed loss must click exactly once more: clicks=%d", clicks)
 	}
 }
+
+func TestSlidesStreamCloneStopEndsFrames(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	shareBlue(t, s)
+	var cloned bool
+	if err := s.eval("__shareStreamClone()", &cloned); err != nil || !cloned {
+		t.Fatalf("stream clone replace: %v %v", cloned, err)
+	}
+	awaitSharing(t, s, true)
+	out := slideCmd(t, s, "stop")
+	if out != true {
+		t.Fatalf("stop cmd: %v", out)
+	}
+	waitFor(t, 10*time.Second, "stream clone ended", func() bool {
+		var st string
+		if err := s.eval("__cloneTrack.readyState", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st == "ended"
+	})
+	awaitSharing(t, s, false)
+	before := framesDecoded(t, r)
+	time.Sleep(1500 * time.Millisecond)
+	after := framesDecoded(t, r)
+	if after-before > 15 {
+		t.Fatalf("frames must stop after stop ends the stream clone: before=%d after=%d", before, after)
+	}
+}
+
+func TestSlidesSameLabelTwiceBeforeGrantOneClick(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; (() => { const b = document.createElement('button'); b.type = 'button'; b.textContent = '開始分享'; b.onclick = () => { window.__clicks = (window.__clicks || 0) + 1; setTimeout(() => { window.__share().catch(() => {}) }, 5000) }; document.body.appendChild(b); return 'added' })()", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "開始分享")); !ok {
+		t.Fatalf("first press on delayed-ask control: reason=%q", reason)
+	}
+	for range 2 {
+		out := slideShare(t, s, "開始分享")
+		m, _ := out.(map[string]any)
+		if m["reason"] != "menu_open" {
+			t.Fatalf("same label before grant must answer menu_open: %v", out)
+		}
+	}
+	var clicks int
+	if err := s.eval("window.__clicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 1 {
+		t.Fatalf("same control before grant must be clicked once: clicks=%d", clicks)
+	}
+	waitFor(t, 25*time.Second, "blue visible after delayed ask", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+}
+
+func TestSlidesMenuControlThenItemTwoClicks(t *testing.T) {
+	r, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("document.getElementById('share').hidden = true; document.getElementById('sharemenu').hidden = false; 'shown'", &res); err != nil {
+		t.Fatal(err)
+	}
+	showSlide(t, s, 1, slideJPEG(t, slideBlue))
+	if ok, reason := shareResult(t, slideShare(t, s, "選單分享")); !ok {
+		t.Fatalf("menu control press: reason=%q", reason)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, "選單裡的分享")); !ok {
+		t.Fatalf("menu item press: reason=%q", reason)
+	}
+	var clicks int
+	if err := s.eval("window.__menuClicks || 0", &clicks); err != nil {
+		t.Fatal(err)
+	}
+	if clicks != 2 {
+		t.Fatalf("menu control then item must click twice: clicks=%d", clicks)
+	}
+	awaitSharing(t, s, true)
+	waitFor(t, 20*time.Second, "blue visible", func() bool { return near(sampleAt(t, r, 20, 20), 29, 78, 216) })
+}

@@ -264,7 +264,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const pumpBusy = new N.WeakSet();
       let grantedAt = 0, endedSinceGrant = false, lastEnd = null, wasAttached = false, seenAttached = false;
       let lastSentFrames = 0, lastSendAt = 0, lastSentBytes = 0;
-      let lastPressAt = 0, grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
+      let lastPressAt = 0, lastPressLabel = '', grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
       let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
       let pendingEnd = null;
       const slideEvent = (code, extra) => { try { send('slides:' + JSON.stringify(Object.assign({ code }, extra || {}))) } catch {} };
@@ -285,8 +285,11 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         t.stop = () => {
           if (!stopCause) {
             const othersLive = [...slideTracks].some(x => x !== t && x.readyState !== 'ended');
-            if (othersLive) slideEvent('clone_stopped', { connections: connCount() });
-            else if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
+            const mine = senderOf();
+            const wasSending = !!mine && mine.sender.track === t;
+            const othersSending = [...slideTracks].some(x => x !== t && x.readyState !== 'ended' && pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(sd => sd.track === x) } catch { return false } }));
+            if ((!othersLive || (wasSending && !othersSending)) && lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
+            else if (othersLive) slideEvent('clone_stopped', { connections: connCount() });
           }
           t.__amStopLogged = true;
           origStop();
@@ -406,6 +409,13 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         lastSendAt = 0;
         if (sg) sg.clearRect(0, 0, 1280, 720);
       };
+      const wrapStreamClone = st => {
+        if (!st || st.__amWrapped) return st;
+        st.__amWrapped = true;
+        const origClone = st.clone.bind(st);
+        st.clone = () => { const c = origClone(); wrapStreamClone(c); c.getVideoTracks().forEach(registerTrack); return c };
+        return st;
+      };
       media.getDisplayMedia = async () => {
         if (expired) { slideEvent('asked', { result: 'refused', why: 'expired' }); return denied() }
         if (!armedUntil || N.now() > armedUntil) { slideEvent('asked', { result: 'refused', why: 'not_armed' }); return denied() }
@@ -422,7 +432,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           slideTrack = registerTrack(new N.Generator({ kind: 'video' }));
           slideWriter = slideTrack.writable.getWriter();
           try { slideTrack.contentHint = 'detail' } catch {}
-          slideStream = new N.Stream([slideTrack]);
+          slideStream = wrapStreamClone(new N.Stream([slideTrack]));
           drawSlide();
           void pumpFrame();
           slideTimer = N.setInterval(() => {
@@ -450,6 +460,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const labelOf = e => norm(e.getAttribute('aria-label') || e.textContent || e.title || '');
       const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
       const shareCandidates = () => buttons().filter(e => !isRec(e) && !badRe.test(labelOf(e)) && shareRe.test(labelOf(e)));
+      const menuGuard = e => !!(lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000 && labelOf(e) === lastPressLabel);
       const termExtra = () => {
         const c = shareCandidates();
         if (!c.length) return { connections: connCount(), controlExists: false, controlDisabled: false, controlPressed: false };
@@ -461,6 +472,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (runningShare()) return { ok: true, already: true, candidates: shareCandidates().length };
         armedUntil = nowMs + 30000;
         lastPressAt = nowMs;
+        lastPressLabel = labelOf(e);
         grantedSincePress = false;
         e.click();
         return { ok: true, candidates: shareCandidates().length };
@@ -476,6 +488,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           const e = all[0];
           if (!/share|present|分享|簡報/i.test(labelOf(e))) return { ok: false, reason: 'multiple', buttons: all.map(labelOf), candidates: 1 };
           if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
+          if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: all.map(labelOf), candidates: all.length };
           return pressEl(e);
         }
         const found = all.filter(e => labelOf(e) === want);
@@ -483,6 +496,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (found.length > 1) return { ok: false, reason: 'not_unique', buttons: all.map(labelOf), candidates: all.length };
         const e = found[0];
         if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
+        if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: all.map(labelOf), candidates: all.length };
         return pressEl(e);
       };
       return (cmd, token, label) => {
@@ -492,7 +506,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (cmd === 'buttons') {
           if (runningShare()) return [];
           if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 3000) return [];
-          return shareCandidates().map(labelOf);
+          return shareCandidates().filter(e => !(lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000 && labelOf(e) === lastPressLabel)).map(labelOf);
         }
         if (cmd === 'page') {
           let parsed = null;

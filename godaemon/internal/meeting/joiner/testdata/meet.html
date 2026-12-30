@@ -54,8 +54,8 @@ if (mode === 'slides') {
   $('rectitle').onclick = () => { window.__recPressed = 'title' };
   $('sharetitle').onclick = () => { window.__share().catch(() => {}) };
   $('sharelate').onclick = () => { setTimeout(() => { window.__share().catch(() => {}) }, 1500) };
-  $('sharemenu').onclick = () => { $('sharemenuitem').hidden = false };
-  $('sharemenuitem').onclick = () => { window.__share().catch(() => {}) };
+  $('sharemenu').onclick = () => { window.__menuClicks = (window.__menuClicks || 0) + 1; $('sharemenuitem').hidden = false };
+  $('sharemenuitem').onclick = () => { window.__menuClicks = (window.__menuClicks || 0) + 1; window.__share().catch(() => {}) };
   window.__freshPc = async () => {
     try { pc && pc.close() } catch {}
     pc = new RTCPeerConnection();
@@ -93,6 +93,13 @@ if (mode === 'slides') {
     else if (window.__shareTrack) window.__shareTrack.stop();
   };
   window.__makeClone = () => { window.__cloneTrack = window.__shareTrack.clone(); return true };
+  window.__shareStreamClone = async () => {
+    const st2 = window.__shareStream.clone();
+    const t = st2.getVideoTracks()[0];
+    window.__cloneTrack = t;
+    await window.__shareSender.replaceTrack(t);
+    return true;
+  };
   window.__shareClone = async () => {
     const c = window.__shareTrack.clone();
     window.__cloneTrack = c;
