@@ -1313,10 +1313,49 @@ func TestSlidesStuckPressedPageReset(t *testing.T) {
 	if n := evalCount(t, s, "window.__clicks || 0"); n != 1 {
 		t.Fatalf("page_reset press must click exactly once, got %d", n)
 	}
-	time.Sleep(5200 * time.Millisecond)
+	time.Sleep(1000 * time.Millisecond)
 	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
 		t.Fatalf("next tap after page_reset must share: reason=%q", reason)
 	}
 	awaitSharing(t, s, true)
+}
+
+func TestSlidesPinnedNodeReusedAsRecordingOrLeave(t *testing.T) {
+	_, s, _ := joinedSlides(t, true)
+	var res string
+	if err := s.eval("$('share').onclick = () => { window.__clicks = (window.__clicks || 0) + 1 }; 'countonly'", &res); err != nil {
+		t.Fatal(err)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
+		t.Fatalf("first tap: reason=%q", reason)
+	}
+	if n := evalCount(t, s, "window.__clicks || 0"); n != 1 {
+		t.Fatalf("first tap must click once, got %d", n)
+	}
+	if err := s.eval("$('share').setAttribute('aria-label', '停止分享'); 'relabeled'", &res); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5200 * time.Millisecond)
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); !ok {
+		t.Fatalf("a label change still containing 分享 must keep counting as the control: reason=%q", reason)
+	}
+	if n := evalCount(t, s, "window.__clicks || 0"); n != 2 {
+		t.Fatalf("the relabelled share control must be clicked again, got %d", n)
+	}
+	if err := s.eval("$('share').setAttribute('aria-label', '暫停錄音'); 'rec'", &res); err != nil {
+		t.Fatal(err)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); ok || reason != "not_found" {
+		t.Fatalf("a reused node becomes the recording control must never be pressed: ok=%v reason=%q", ok, reason)
+	}
+	if err := s.eval("$('share').setAttribute('aria-label', '離開'); 'leave'", &res); err != nil {
+		t.Fatal(err)
+	}
+	if ok, reason := shareResult(t, slideShare(t, s, slideShareLabel)); ok || reason != "not_found" {
+		t.Fatalf("a reused node becomes leave must never be pressed: ok=%v reason=%q", ok, reason)
+	}
+	if n := evalCount(t, s, "window.__clicks || 0"); n != 2 {
+		t.Fatalf("reused recording/leave node must get 0 further clicks, got %d", n)
+	}
 }
 

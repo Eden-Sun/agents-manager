@@ -505,10 +505,16 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         return slideStream;
       };
       const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
-      let pinnedControl = null;
+      let pinnedControl = null, lastWasPageReset = false;
       const toolbarEl = () => [...document.querySelectorAll('[role="group"]')].find(g => g.getAttribute('aria-label') === p.controls) || null;
       const shareControls = () => {
-        if (pinnedControl && pinnedControl.isConnected) return [pinnedControl];
+        if (pinnedControl) {
+          const e = pinnedControl;
+          const lab = e.getAttribute('aria-label') || '';
+          const group = toolbarEl();
+          if (e.isConnected && shown(e) && group && group.contains(e) && !isRec(e) && (lab === p.share || (lab.includes('分享') && lab !== p.leave))) return [e];
+          pinnedControl = null;
+        }
         const group = toolbarEl();
         if (!group) return [];
         return [...group.querySelectorAll('button')].filter(e => shown(e) && e.getAttribute('aria-label') === p.share && !isRec(e));
@@ -527,7 +533,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         const e = controls[0];
         if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: [], candidates: 1 };
         const nowMs = N.now();
-        if (lastPressAt && !grantedSincePress && nowMs - lastPressAt < 5000) return { ok: false, reason: 'wait', buttons: [], candidates: 1 };
+        if (!lastWasPageReset && lastPressAt && !grantedSincePress && nowMs - lastPressAt < 5000) return { ok: false, reason: 'wait', buttons: [], candidates: 1 };
         const pressedBefore = e.getAttribute('aria-pressed') === 'true';
         pinnedControl = e;
         armedUntil = nowMs + 30000;
@@ -545,7 +551,8 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
             toolbar_exists: !!toolbarEl(),
           });
         }, 1000);
-        if (pressedBefore) return { ok: false, reason: 'page_reset', buttons: [], candidates: 1 };
+        if (pressedBefore) { lastWasPageReset = true; return { ok: false, reason: 'page_reset', buttons: [], candidates: 1 } }
+        lastWasPageReset = false;
         return { ok: true, candidates: 1 };
       };
       return (cmd, token, label) => {
