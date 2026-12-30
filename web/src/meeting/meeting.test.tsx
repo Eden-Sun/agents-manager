@@ -115,6 +115,7 @@ function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClien
     get: async () => null,
     setGates: async () => null,
     leave: async () => null,
+    setPresentation: async () => null,
     captions: async () => [],
     ...overrides,
   }
@@ -1238,7 +1239,7 @@ test('join sheet lists upcoming meetings, chooses with role including guest=fals
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-run"] button')!)
   await settle()
   assert.deepEqual(prepares, [true], 'choosing a running guest=true meeting warms browser')
-  assert.equal(document.querySelector('[data-k="meeting-submit"]')?.textContent, '加入')
+  assert.equal(document.querySelector('[data-k="meeting-submit"]')?.textContent, '加入並聆聽，點名才發言')
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
   await settle()
   assert.deepEqual(updates[3], { id: 'run', auto: true, role: 'b' })
@@ -1573,4 +1574,96 @@ test('the join sheet shows the conflict hint and the replacement notice', async 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
   await settle()
   assert.ok(document.querySelector('[data-k="meeting-replaced-notice"]')?.textContent?.includes('已改由此 Bot 自動加入，並取消 Lead 的設定'))
+})
+
+function liveMeeting(extra: Partial<Meeting> = {}): Meeting {
+  return {
+    id: 'pm1',
+    bot_id: 'b1',
+    state: 'in_meeting',
+    ready: true,
+    participants: 2,
+    listen: true,
+    speak: 'called',
+    joined_at: new Date().toISOString(),
+    alone_until: null,
+    ...extra,
+  }
+}
+
+const k = (name: string) => document.querySelector<HTMLButtonElement>(`[data-k="${name}"]`)
+
+test('presentation mode goes from report to questions and back, with a countdown that can be closed', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const actions: string[] = []
+  setMeetingApiForTest(
+    makeFakeApi({
+      setPresentation: async (action) => {
+        actions.push(action)
+        return liveMeeting(
+          action === 'start'
+            ? { presentation: 'presenting' }
+            : action === 'qa'
+              ? { presentation: 'qa', qa_until: new Date(Date.now() + 180000).toISOString() }
+              : {},
+        )
+      },
+    }),
+  )
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: liveMeeting() })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  assert.equal(k('meeting-qa-banner'), null)
+  await click(k('meeting-presentation-start')!)
+  await settle()
+  assert.ok(k('meeting-presenting-banner'))
+  assert.equal(k('meeting-presentation-start'), null)
+  await click(k('meeting-presentation-qa')!)
+  await settle()
+  assert.match(k('meeting-qa-banner')!.textContent ?? '', /問答中 · 1(79|80) 秒/)
+  assert.match(k('meeting-bar-qa')!.textContent ?? '', /問答中/)
+  await click(k('meeting-qa-close')!)
+  await settle()
+  assert.equal(k('meeting-qa-banner'), null)
+  assert.ok(k('meeting-presentation-start'))
+  assert.deepEqual(actions, ['start', 'qa', 'end'])
+})
+
+test('an open follow-up window is shown with its countdown, and presentation mode needs the called gate', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: liveMeeting({ follow_up_until: new Date(Date.now() + 12000).toISOString() }) })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  assert.match(k('meeting-qa-banner')!.textContent ?? '', /問答中 · 1[12] 秒/)
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: liveMeeting({ speak: 'off' }) })
+  })
+  assert.equal(k('meeting-qa-banner'), null)
+  assert.equal(k('meeting-presentation-start'), null)
+})
+
+test('the join sheet offers joining to listen, or muted', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
+  const bodies: unknown[] = []
+  setUpcomingApiForTest({
+    get: async () => ({ meetings: [{ id: 'run', title: 'Now', start: at(-5), end: at(60), guest: true, auto: false, role: 'a' }] }),
+    update: async (_bot, _id, body) => {
+      bodies.push(body)
+    },
+  })
+  await mount(<MeetingOverlay />)
+  await act(async () => openMeetingSetup('b1', 'Lead'))
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-run"] button')!)
+  assert.equal(k('meeting-submit')!.textContent, '加入並聆聽，點名才發言')
+  await click(k('meeting-join-silent')!)
+  assert.equal(k('meeting-submit')!.textContent, '靜音加入')
+  await click(k('meeting-submit')!)
+  await settle()
+  assert.deepEqual(bodies, [{ auto: true, role: 'a', silent: true }])
 })

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { MOCK_MODE } from '../api'
 import { ApiError } from '../api/types'
-import { getMeetingApi } from './api'
+import { getMeetingApi, type MeetingPresentationAction } from './api'
 import { subscribeMockMeeting } from './mock'
 import {
   isMeetingLive,
@@ -236,6 +236,19 @@ export async function setMeetingGates(nextListen: boolean, nextSpeak: MeetingSpe
     const error = errorOf(e, 'meeting_state')
     const opens = (nextListen && !m.listen) || speakModes.indexOf(nextSpeak) > speakModes.indexOf(m.speak)
     useMeetingStore.setState({ pendingGate: null, statusError: present && !opens ? null : error })
+  }
+}
+
+export async function setPresentation(action: MeetingPresentationAction, qaSeconds?: number): Promise<Meeting | null> {
+  if (!canToggleGates(useMeetingStore.getState().meeting)) return null
+  useMeetingStore.setState({ statusError: null })
+  try {
+    const updated = await getMeetingApi().setPresentation(action, qaSeconds)
+    if (updated) applyServerMeeting(updated)
+    return updated
+  } catch (e) {
+    useMeetingStore.setState({ statusError: errorOf(e, 'meeting_state') })
+    return null
   }
 }
 

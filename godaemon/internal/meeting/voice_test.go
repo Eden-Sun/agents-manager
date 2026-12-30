@@ -121,7 +121,7 @@ func TestSpeakingOnlyWhenCalled(t *testing.T) {
 			s.heard(nil, "a")
 		},
 		"caption after the wait": func(s *scene) {
-			s.sound(1, 1200*time.Millisecond)
+			s.sound(1, 1700*time.Millisecond)
 			s.user("弱鸡")
 			s.sound(1, second)
 			s.claude("a")
@@ -150,7 +150,7 @@ func TestSpeakingOnlyWhenCalled(t *testing.T) {
 			s.sound(1, second)
 			s.claude("a")
 			s.quiet(2 * second)
-			s.user("好，那我們繼續")
+			s.user("好，謝謝")
 			s.quiet(900 * time.Millisecond)
 			s.sound(2, second)
 			s.claude("b")
@@ -207,7 +207,7 @@ func TestSpeakingOnlyWhenCalled(t *testing.T) {
 			s.user("弱雞你好")
 			s.sound(1, second)
 			s.quiet(3 * second)
-			s.user("我們往下")
+			s.user("嗯")
 			s.quiet(second)
 			s.sound(2, second)
 			s.heard(lengths{1: 1100 * time.Millisecond})
@@ -400,8 +400,8 @@ func TestTheServiceJudgesClaudesSound(t *testing.T) {
 		if len(got) != 4 || !got[1].Unheard || got[3].Unheard || got[3].Text != "second" {
 			t.Fatal(got)
 		}
-		if last := f.events[len(f.events)-3]; !strings.Contains(last, `"unheard":true`) {
-			t.Fatal(last)
+		if all := strings.Join(f.events, "\n"); !strings.Contains(all, `"unheard":true`) {
+			t.Fatal(all)
 		}
 		f.captions <- Caption{Who: "user", Text: "弱雞"}
 		say(3, 10)

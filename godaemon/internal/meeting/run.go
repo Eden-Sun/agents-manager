@@ -100,6 +100,8 @@ func (s *Service) run(r *session, c credentials, slot *voicecall.MeetingReservat
 				s.fail(r, err)
 				return
 			}
+		} else if r.startCalled {
+			s.openInitialCalled(r)
 		}
 		slog.Info("meeting: joined", append([]any{"meeting", r.view.ID, "seen_ms", joined.Milliseconds(), "answering_ms", max(dialled, joined).Milliseconds(), "call_ms", dialled.Milliseconds()}, slices.Concat(call.Steps(), s.cfg.Joiner.Steps())...)...)
 		stream := func(fn func()) {
@@ -278,7 +280,9 @@ func (s *Service) applyPage(r *session, p PageState, want *Press) Meeting {
 	}
 	v, before := &r.view, r.view
 	listen, mode := v.Listen, v.Speak
+	source, closings := "page", p.Closings != r.closings
 	if want != nil {
+		source = "press"
 		listen, mode = want.Listen, want.Speak
 	}
 	closed := listen && !p.Listen || mode != SpeakOff && !p.Speak || p.Closings != r.closings
@@ -295,7 +299,11 @@ func (s *Service) applyPage(r *session, p PageState, want *Press) Meeting {
 		r.hear(p.Listen)
 	}
 	v.Listen, v.Speak = p.Listen, mode
+	if before.Listen && !v.Listen || before.Speak != v.Speak || closings {
+		s.closeTalk(r)
+	}
 	r.voice.set(mode, time.Now())
+	logGate(r, before, source, closings)
 	if p.Participants < 0 {
 		v.Participants = nil
 	} else {
@@ -368,6 +376,7 @@ func (s *Service) Gates(asked Press) (Meeting, error) {
 		return Meeting{}, ErrState
 	}
 	s.mu.Lock()
+	r.pressed = true
 	if press.Speak == SpeakOff {
 		r.voice.set(SpeakOff, time.Now())
 	}
@@ -455,6 +464,7 @@ func (s *Service) speak(r *session, from, to Audio) {
 		}
 		frame = r.voice.next(&frame, time.Now())
 		s.tellJudged(r, false)
+		s.syncFollow(r)
 		s.mu.Unlock()
 		if to.WriteFrame(r.ctx, &frame) != nil {
 			return
@@ -475,9 +485,13 @@ func (s *Service) redials(r *session, call Call) {
 			}
 			s.mu.Lock()
 			if r.ctx.Err() == nil {
+				before := r.view
+				s.closeTalk(r)
 				r.voice.restart(time.Now())
 				r.cut()
-				if r.view.Reconnecting != on {
+				logGate(r, before, "redial", false)
+				changed := before.Presentation != "" || before.FollowUpUntil != nil
+				if r.view.Reconnecting != on || changed {
 					r.view.Reconnecting = on
 					s.publish(r)
 				}
@@ -533,13 +547,19 @@ func (s *Service) caption(r *session, c credentials, cap Caption) {
 		})
 		return
 	}
-	if !r.hears(cap.At) {
+	heard := r.hears(cap.At)
+	if r.voice.name.in(said) && !(cap.Echo && !calledBesideIntro(r.voice.name, r.view.Name, said)) {
+		slog.Info("meeting: name_match", "meeting", r.view.ID, "caption_delay_ms", max(0, now.Sub(cap.At).Milliseconds()), "speak_mode", r.voice.mode,
+			"voice_state", r.voice.state.String(), "follow_up_open", r.voice.followOpen(now), "discarded", r.voice.mode == SpeakOff || !heard)
+	}
+	if !heard {
 		return
 	}
 	if cap.Echo && !calledBesideIntro(r.voice.name, r.view.Name, said) {
 		r.voice.echo()
 	} else {
 		r.voice.user(said, now)
+		s.syncFollow(r)
 		if r.speakers != nil {
 			cap.Speaker = r.speakers.AttributeAt(cap.At, r.lastUserAt)
 		}
@@ -573,7 +593,7 @@ func (s *Service) finish(r *session, call Call, slot *voicecall.MeetingReservati
 		bounded(ctx, time.Second, func(ctx context.Context) error { return s.cfg.Joiner.SetGates(ctx, false, false, 0) })
 		r.gateMu.Unlock()
 		s.mu.Lock()
-		r.voice.flush()
+		r.voice.finish()
 		s.mu.Unlock()
 		var both sync.WaitGroup
 		if call != nil {
