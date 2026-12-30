@@ -84,6 +84,8 @@ export function meetingCodeMessage(
       return t('Bot 在 90 秒後仍忙碌，無法接通語音。')
     case 'forbidden':
       return t('沒有權限執行這項會議操作。')
+    case 'not_found':
+      return t('找不到這項會議操作。')
     case 'meeting_not_due':
       return t('尚未核准或未到加入時間。')
     case 'bad_link':

@@ -11,6 +11,7 @@ var messages = map[string]string{
 	"file_too_large":          "檔案超過 50 MB / The file is over 50 MB",
 	"slides_staged_by_other":  "另一顆 bot 已經備好簡報 / Another bot has a deck staged",
 	"slides_none":             "沒有備好的簡報 / No deck is staged",
+	"slides_disabled":         "簡報分享沒有開啟 / Slide sharing is turned off",
 	"slides_other_project":    "這份簡報屬於另一個專案 / The deck belongs to another project",
 	"repeat_speak_off":        "發言是關的，沒有請它重說 / Speaking is off, nothing was asked",
 	"repeat_waiting":          "已經在等它重說 / A repeat is already waiting",

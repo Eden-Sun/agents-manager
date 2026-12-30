@@ -9,10 +9,12 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -93,11 +95,12 @@ type deckRig struct {
 
 func decks(t *testing.T) *deckRig {
 	s, f := setup(t)
+	s.cfg.Slides = true
 	r := &deckRig{s: s, f: f, project: "p", at: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
 	s.cfg.Project = func() string { return r.project }
 	s.cfg.Now = func() time.Time { return r.at }
 	s.cfg.Member = func(_ context.Context, bot string) (string, string, error) {
-		if bot == "elsewhere" {
+		if bot == "elsewhere" || bot == "their second" {
 			return "q", bot, nil
 		}
 		return "p", "name of " + bot, nil
@@ -110,17 +113,28 @@ func (r *deckRig) stage(bot string, data []byte) (StagedSlides, error) {
 }
 
 func (r *deckRig) files(t *testing.T) []string {
-	found, err := os.ReadDir(r.s.slidePath(""))
+	var names []string
+	err := filepath.WalkDir(r.s.slidePath(), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		want := fs.FileMode(0o600)
+		if d.IsDir() {
+			want = 0o700
+		} else {
+			names = append(names, d.Name())
+		}
+		if info.Mode().Perm() != want {
+			t.Error(path, info.Mode())
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	var names []string
-	for _, f := range found {
-		info, _ := f.Info()
-		if info.Mode().Perm() != 0o600 {
-			t.Error(f.Name(), info.Mode())
-		}
-		names = append(names, f.Name())
 	}
 	return names
 }
@@ -139,9 +153,6 @@ func TestAStagedDeckIsReplacedOnlyByItsBotAndKeptPrivate(t *testing.T) {
 	first, err := r.stage("bot", classicPDF(2, ""))
 	if err != nil || first.Pages != 2 || first.BotName != "name of bot" || first.ProjectID != "p" || !first.ExpiresAt.Equal(r.at.Add(24*time.Hour)) {
 		t.Fatal(first, err)
-	}
-	if info, err := os.Stat(r.s.slidePath("")); err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatal(err)
 	}
 	if _, err := r.stage("specialist", classicPDF(1, "")); err != errSlideOther {
 		t.Fatal(err)
@@ -169,7 +180,7 @@ func TestAStagedDeckExpiresAndOrphansAreSwept(t *testing.T) {
 	if _, err := r.stage("bot", classicPDF(1, "")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(r.s.slidePath(".tmp-left"), nil, 0o600); err != nil {
+	if err := os.WriteFile(r.s.slidePath(deckKey("p"), ".tmp-left"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r.s.sweepSlides()
@@ -206,7 +217,7 @@ func TestADeckIsNeverServedForAnotherProjectAndGoesWithItsMeeting(t *testing.T) 
 		t.Fatal(w.Code, w.Header())
 	}
 	r.project = "q"
-	if w := get("GET", slidesRoute+"/file"); w.Code != 409 {
+	if w := get("GET", slidesRoute+"/file"); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
 	if w := get("GET", slidesRoute); w.Body.String() != "{\"staged\":null}\n" {
@@ -251,5 +262,55 @@ func TestADeckIsNeverServedForAnotherProjectAndGoesWithItsMeeting(t *testing.T) 
 	}
 	if w := get("DELETE", slidesRoute); w.Body.String() != "{\"removed\":false}\n" {
 		t.Fatal(w.Body.String())
+	}
+}
+
+func TestEachProjectHasItsOwnDeck(t *testing.T) {
+	r := decks(t)
+	ours, err := r.stage("bot", classicPDF(2, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.project = "q"
+	if r.s.stagedSlides() != nil || r.s.removeSlides() {
+		t.Fatal("the other project's deck is visible")
+	}
+	if _, _, err := r.s.openSlides(context.Background()); err != errSlideNone {
+		t.Fatal(err)
+	}
+	theirs, err := r.stage("elsewhere", classicPDF(3, ""))
+	if err != nil || r.s.stagedSlides().ID != theirs.ID {
+		t.Fatal(err)
+	}
+	if _, err := r.stage("their second", classicPDF(1, "")); err != errSlideOther {
+		t.Fatal(err)
+	}
+	r.project = "p"
+	if v := r.s.stagedSlides(); v == nil || v.ID != ours.ID || len(r.files(t)) != 4 {
+		t.Fatal(v, r.files(t))
+	}
+}
+
+func TestWithSlidesOffNothingIsStagedListedOrServed(t *testing.T) {
+	r := decks(t)
+	if _, err := r.stage("bot", classicPDF(1, "")); err != nil {
+		t.Fatal(err)
+	}
+	r.s.cfg.Slides = false
+	if _, err := r.stage("bot", classicPDF(1, "")); err != errSlideDisabled {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET "+slidesRoute, r.s)
+	mux.Handle("GET "+slidesRoute+"/file", r.s)
+	list, file := httptest.NewRecorder(), httptest.NewRecorder()
+	mux.ServeHTTP(list, httptest.NewRequest("GET", slidesRoute, nil))
+	mux.ServeHTTP(file, httptest.NewRequest("GET", slidesRoute+"/file", nil))
+	if list.Body.String() != "{\"staged\":null}\n" || file.Code != 403 || !strings.Contains(file.Body.String(), "slides_disabled") {
+		t.Fatal(list.Body.String(), file.Code, file.Body.String())
+	}
+	r.s.cfg.Slides = true
+	if r.s.stagedSlides() == nil {
+		t.Fatal("the deck was lost")
 	}
 }

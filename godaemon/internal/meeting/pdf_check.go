@@ -9,8 +9,7 @@ import (
 )
 
 const (
-	maxSlidePages = 100
-	maxInflated   = 64 << 20
+	maxInflated = 64 << 20
 )
 
 var (

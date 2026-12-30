@@ -12,6 +12,7 @@ type MeetingListener = (frame: { type: 'meeting'; data: Meeting } | { type: 'mee
 const listeners = new Set<MeetingListener>()
 let current: Meeting | null = null
 let captions: MeetingCaption[] = []
+const slideMock = { sharing: false, slide: 1, pages: 0, pending: 0 }
 const timers = new Set<ReturnType<typeof setTimeout>>()
 
 function clearTimers(): void {
@@ -43,6 +44,10 @@ export function resetMockMeeting(): void {
   clearTimers()
   current = null
   captions = []
+  slideMock.sharing = false
+  slideMock.slide = 1
+  slideMock.pages = 0
+  slideMock.pending = 0
 }
 
 export function pushMockMeetingState(m: Meeting | null, nextCaptions?: MeetingCaption[]): void {
@@ -140,5 +145,80 @@ export const mockMeetingClient: MeetingApiClient = {
 
   async captions(after) {
     return captions.filter((c) => c.seq > after)
+  },
+  async slides(command, label) {
+    if (!current?.slides) {
+      throw new ApiError(404, { error: 'not_found' }, '404')
+    }
+    switch (command) {
+      case 'share':
+        if (slideMock.pages === 0) throw new ApiError(400, { error: 'invalid_meeting' }, '400')
+        if (label) {
+          if (label !== '分享畫面') return { ok: false, reason: 'not_found', buttons: ['分享畫面'] }
+        }
+        slideMock.sharing = true
+        slideMock.slide = 1
+        return { ok: true }
+      case 'next':
+        if (slideMock.pages === 0) throw new ApiError(400, { error: 'invalid_meeting' }, '400')
+        if (slideMock.slide < slideMock.pages) slideMock.slide++
+        return true
+      case 'previous':
+        if (slideMock.pages === 0) throw new ApiError(400, { error: 'invalid_meeting' }, '400')
+        if (slideMock.slide > 1) slideMock.slide--
+        return true
+      case 'stop':
+        slideMock.sharing = false
+        return true
+      case 'state':
+        return { sharing: slideMock.sharing, slide: slideMock.slide, page: slideMock.slide, pages: slideMock.pages, error: false }
+      case 'buttons':
+        return ['分享畫面']
+      default:
+        return false
+    }
+  },
+  async slidesPagesBegin() {
+    if (!current?.slides) throw new ApiError(404, { error: 'not_found' }, '404')
+    slideMock.pending = 0
+    return true
+  },
+  async slidesPagesPut() {
+    if (!current?.slides) throw new ApiError(404, { error: 'not_found' }, '404')
+    slideMock.pending++
+    return true
+  },
+  async slidesPagesFinish() {
+    if (!current?.slides) throw new ApiError(404, { error: 'not_found' }, '404')
+    if (slideMock.pending === 0) throw new ApiError(400, { error: 'invalid_meeting' }, '400')
+    slideMock.pages = slideMock.pending
+    slideMock.pending = 0
+    slideMock.slide = 1
+    return slideMock.pages
+  },
+  async convertSlides(files, onProgress, cancel) {
+    const { convertFilesToSlides } = await import('./slides')
+    return convertFilesToSlides(files, onProgress, cancel)
+  },
+  async outboxFiles() {
+    return [{ name: '會議截圖.png', size: 204800 }]
+  },
+  async outboxFileBlob() {
+    const canvas = document.createElement('canvas')
+    canvas.width = 640
+    canvas.height = 360
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      ctx.fillStyle = '#1d4ed8'
+      ctx.fillRect(0, 0, 640, 360)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = '700 120px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('1', 320, 180)
+    }
+    return new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('mock blob'))), 'image/png')
+    })
   },
 }

@@ -71,6 +71,7 @@ type Meeting struct {
 	JoinedAt     *time.Time `json:"joined_at"`
 	AloneUntil   *time.Time `json:"alone_until"`
 	Reconnecting bool       `json:"reconnecting"`
+	Slides       bool       `json:"slides,omitempty"`
 	Error        *Problem   `json:"error,omitempty"`
 
 	Presentation  string     `json:"presentation,omitempty"`
@@ -99,6 +100,7 @@ type Config struct {
 	Lead     func(context.Context, string) bool
 	Eligible func(context.Context, string) bool
 	Emit     func(context.Context, string, any) error
+	Slides   bool
 
 	LeadMinutes func() int
 	NotifyGuest func(bot, id string, atLead bool)
@@ -152,7 +154,8 @@ type session struct {
 	qaTimer     *time.Timer
 	followTimer *time.Timer
 
-	marks []marked
+	marks  []marked
+	slides *slidePages
 
 	repeatTurn  uint64
 	repeatTimer *time.Timer
@@ -186,6 +189,9 @@ func (s *Service) leadTime() time.Duration {
 }
 
 func (s *Service) publish(r *session) {
+	if r.slides != nil && (r.view.State == Ended || r.view.State == Failed) {
+		r.slides.clear()
+	}
 	_ = s.cfg.Emit(context.Background(), "meeting", r.view)
 }
 
@@ -266,7 +272,7 @@ func (s *Service) resolveRole(roleID string) (string, string, []string, bool) {
 func (s *Service) begin(bot, name, style string, sounds []string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
 	names := newNameMatcher(name, sounds)
-	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), outGain: newGainStage(s.gainDB())}
+	r := &session{style: style, view: Meeting{ID: db.NewULID(), BotID: bot, State: Joining, Speak: SpeakOff, Name: name, Slides: s.cfg.Slides}, names: names, voice: newVoice(names), speakers: &calltalk.SpeakerTimeline{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), outGain: newGainStage(s.gainDB()), slides: newSlidePages()}
 	s.current = r
 	return r
 }

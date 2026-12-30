@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -80,6 +81,8 @@ type fake struct {
 	changes          chan PageState
 	leaves, bad      atomic.Int32
 	gates            [2]bool
+	slideCmds        []string
+	slideSharing     bool
 	alone            time.Time
 	reading, setting atomic.Pointer[func()]
 	closings         atomic.Uint64
@@ -130,6 +133,25 @@ func (f *fake) SetGates(_ context.Context, l, s bool, seen uint64) error {
 	}
 	f.gates = [2]bool{l, s}
 	return nil
+}
+func (f *fake) Slides(_ context.Context, cmd string, label string) (any, error) {
+	if cmd == "share" {
+		f.slideCmds = append(f.slideCmds, cmd+":"+label)
+	} else {
+		f.slideCmds = append(f.slideCmds, cmd)
+	}
+	if cmd == "state" {
+		return map[string]any{"sharing": f.slideSharing, "slide": 1}, nil
+	}
+	if cmd == "share" {
+		return map[string]any{"ok": true}, nil
+	}
+	return true, nil
+}
+func (f *fake) ShowSlide(_ context.Context, page int, jpeg []byte) (bool, error) {
+	f.slideCmds = append(f.slideCmds, "page:"+strconv.Itoa(page))
+	f.slideSharing = true
+	return true, nil
 }
 func (f *fake) Participants() <-chan PageState { return f.changes }
 func (f *fake) State() PageState {

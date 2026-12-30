@@ -15,7 +15,7 @@ const (
 )
 
 var slideStatus = map[error]int{
-	ErrNotEntry: 403, errSlideLarge: 413, errSlideOther: 409, errSlideProject: 409, errSlideNone: 404,
+	ErrNotEntry: 403, errSlideDisabled: 403, errSlideLarge: 413, errSlideOther: 409, errSlideProject: 409, errSlideNone: 404,
 	errSlideType: 400, errSlideDecode: 400, errSlidePassword: 400, errSlidePDF: 400, errSlidePages: 400,
 }
 
@@ -37,6 +37,10 @@ func (s *Service) serveSlides(w http.ResponseWriter, r *http.Request, bot string
 	case "PUT /api/bots/{id}/meeting/slides":
 		if !machine {
 			respond(w, 403, map[string]string{"error": "forbidden"})
+			return true
+		}
+		if !s.cfg.Slides {
+			refuseSlides(w, errSlideDisabled)
 			return true
 		}
 		rc := http.NewResponseController(w)

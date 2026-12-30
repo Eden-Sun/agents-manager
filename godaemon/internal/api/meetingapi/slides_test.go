@@ -27,7 +27,7 @@ func TestStagedSlideRoutesWhoMayDoWhat(t *testing.T) {
  INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('expert','p','expert','claude','token-expert',CURRENT_TIMESTAMP);
  INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('worker','p','worker','claude','token-worker',CURRENT_TIMESTAMP);`)
 	deps.Configure(deps.Deps{DB: ro, Live: true, Upstream: http.NotFoundHandler(), UIToken: auth.Fixed("test-user")})
-	s, err := meeting.New(t.Context(), meeting.Config{Phone: noPhone{}, Joiner: noJoiner{}, Calls: &voicecall.Service{}, Dir: t.TempDir(),
+	s, err := meeting.New(t.Context(), meeting.Config{Phone: noPhone{}, Joiner: noJoiner{}, Calls: &voicecall.Service{}, Dir: t.TempDir(), Slides: true,
 		Entry:    func(_ context.Context, bot string) bool { return bot == "lead" || bot == "expert" },
 		Eligible: func(context.Context, string) bool { return true },
 		Emit:     func(context.Context, string, any) error { return nil },

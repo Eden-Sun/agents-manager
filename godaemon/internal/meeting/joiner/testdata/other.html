@@ -11,8 +11,18 @@ async function start() {
   const code = "registerProcessor('r',class extends AudioWorkletProcessor{process(i){const c=i[0][0];this.port.postMessage(c?c.slice():new Float32Array(128));return true}})";
   await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
   pc = new RTCPeerConnection();
+  window.__vtracks = [];
   pc.onicecandidate = e => e.candidate && post('send?to=meet', { ice: e.candidate.toJSON() });
   pc.ontrack = e => {
+    if (e.track.kind === 'video') {
+      window.__vtracks.push(e.track);
+      const v = document.createElement('video');
+      v.autoplay = true; v.muted = true; v.playsInline = true;
+      v.srcObject = new MediaStream([e.track]);
+      document.body.appendChild(v);
+      window.__video = v;
+      return;
+    }
     const st = new MediaStream([e.track]), a = window.keep = new Audio(); a.muted = true; a.srcObject = st; a.play();
     const n = new AudioWorkletNode(ctx, 'r'); ctx.createMediaStreamSource(st).connect(n); n.connect(ctx.destination);
     n.port.onmessage = e => { const o = new Float32Array(Math.min(last.length + 128, RATE * 2)); o.set(last.slice(last.length + 128 - o.length)); o.set(e.data, o.length - 128); last = o };
@@ -20,13 +30,33 @@ async function start() {
   pc.addTrack(dest.stream.getAudioTracks()[0], dest.stream);
   let chain = Promise.resolve(), early = [];
   new EventSource(base + 'events?to=other').onmessage = e => { const m = JSON.parse(e.data); chain = chain.then(async () => {
+    if (m.offer) { await pc.setRemoteDescription(m.offer); for (const c of early.splice(0)) await pc.addIceCandidate(c); const an = await pc.createAnswer(); await pc.setLocalDescription(an); post('send?to=meet', { answer: { type: an.type, sdp: an.sdp } }) }
     if (m.answer) { await pc.setRemoteDescription(m.answer); for (const c of early.splice(0)) await pc.addIceCandidate(c) }
-    if (m.ice) pc.remoteDescription ? await pc.addIceCandidate(m.ice) : early.push(m.ice);
-  }) };
+    if (m.ice) { if (!pc.remoteDescription) early.push(m.ice); else await pc.addIceCandidate(m.ice).catch(() => early.push(m.ice)) }
+  }).catch(() => {}) };
   const o = await pc.createOffer(); await pc.setLocalDescription(o);
   await post('send?to=meet', { offer: { type: o.type, sdp: o.sdp } });
   return true;
 }
+window.__sample = (x, y) => {
+  const v = window.__video;
+  if (!v || !v.videoWidth) return null;
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  const g = c.getContext('2d'); g.drawImage(v, 0, 0);
+  const d = g.getImageData(x, y, 1, 1).data;
+  return [d[0], d[1], d[2]];
+};
+window.__sampleRow = y => {
+  const v = window.__video;
+  if (!v || !v.videoWidth) return null;
+  const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+  const g = c.getContext('2d'); g.drawImage(v, 0, 0);
+  const row = [], img = g.getImageData(0, y, c.width, 1).data;
+  for (let x = 0; x < c.width; x += 16) row.push(img[x * 4]);
+  return row;
+};
+window.__frames = () => window.__video ? window.__video.getVideoPlaybackQuality().totalVideoFrames : 0;
+window.__trackInfo = () => (window.__vtracks || []).map(t => ({ kind: t.kind, label: t.label, readyState: t.readyState, muted: t.muted, contentHint: t.contentHint, settings: t.getSettings() }));
 const tone = f => { osc.frequency.value = f || 440; gain.gain.value = f ? 0.5 : 0; return true };
 const level = (f, ms) => {
   const x = last.slice(-RATE * ms / 1000); let a = 0, b = 0;

@@ -41,6 +41,7 @@ var (
 	errSlideOther    = errors.New("slides_staged_by_other")
 	errSlideNone     = errors.New("slides_none")
 	errSlideProject  = errors.New("slides_other_project")
+	errSlideDisabled = errors.New("slides_disabled")
 )
 
 type StagedSlides struct {
@@ -135,58 +136,68 @@ func (s *Service) member(ctx context.Context, bot string) (project, name string)
 	return project, name
 }
 
-func (s *Service) slidePath(name string) string { return filepath.Join(s.cfg.Dir, slideFolder, name) }
+func (s *Service) slidePath(names ...string) string {
+	return filepath.Join(append([]string{s.cfg.Dir, slideFolder}, names...)...)
+}
 
-func (s *Service) deckLocked() *StagedSlides {
-	raw, err := os.ReadFile(s.slidePath(slideMeta))
+func deckKey(project string) string {
+	sum := sha256.Sum256([]byte(project))
+	return hex.EncodeToString(sum[:16])
+}
+
+func (s *Service) deckLocked(key string) *StagedSlides {
+	raw, err := os.ReadFile(s.slidePath(key, slideMeta))
 	if err != nil {
 		return nil
 	}
 	var v StagedSlides
-	if json.Unmarshal(raw, &v) != nil || !recordID.MatchString(v.ID) || !s.now().Before(v.ExpiresAt) {
-		s.dropLocked()
+	if json.Unmarshal(raw, &v) != nil || !recordID.MatchString(v.ID) || deckKey(v.ProjectID) != key || !s.now().Before(v.ExpiresAt) {
+		s.dropLocked(key)
 		return nil
 	}
-	if _, err := os.Stat(s.slidePath(v.ID)); err != nil {
-		s.dropLocked()
+	if _, err := os.Stat(s.slidePath(key, v.ID)); err != nil {
+		s.dropLocked(key)
 		return nil
 	}
 	return &v
 }
 
-func (s *Service) dropLocked() bool {
-	found, err := os.ReadDir(s.slidePath(""))
+func (s *Service) dropLocked(key string) bool {
+	found, err := os.ReadDir(s.slidePath(key))
 	if err != nil {
 		return false
 	}
-	removed := false
-	for _, f := range found {
-		if err := os.Remove(s.slidePath(f.Name())); err != nil {
-			slog.Warn("meeting: a staged slide file could not be removed", "error", err)
-			continue
-		}
-		removed = true
+	if err := os.RemoveAll(s.slidePath(key)); err != nil {
+		slog.Warn("meeting: a staged slide deck could not be removed", "error", err)
+		return false
 	}
-	return removed
+	return len(found) > 0
 }
 
 func (s *Service) sweepSlides() {
 	s.deckMu.Lock()
 	defer s.deckMu.Unlock()
-	v := s.deckLocked()
-	found, err := os.ReadDir(s.slidePath(""))
+	decks, err := os.ReadDir(s.slidePath())
 	if err != nil {
 		return
 	}
-	for _, f := range found {
-		if v == nil || f.Name() != slideMeta && f.Name() != v.ID {
-			_ = os.Remove(s.slidePath(f.Name()))
+	for _, d := range decks {
+		v := s.deckLocked(d.Name())
+		if v == nil {
+			_ = os.RemoveAll(s.slidePath(d.Name()))
+			continue
+		}
+		found, _ := os.ReadDir(s.slidePath(d.Name()))
+		for _, f := range found {
+			if f.Name() != slideMeta && f.Name() != v.ID {
+				_ = os.Remove(s.slidePath(d.Name(), f.Name()))
+			}
 		}
 	}
 }
 
-func (s *Service) writeSlide(name string, data []byte) error {
-	f, err := os.CreateTemp(s.slidePath(""), ".tmp-*")
+func (s *Service) writeSlide(key, name string, data []byte) error {
+	f, err := os.CreateTemp(s.slidePath(key), ".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -195,10 +206,13 @@ func (s *Service) writeSlide(name string, data []byte) error {
 	if err = errors.Join(err, f.Chmod(0o600), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), s.slidePath(name))
+	return os.Rename(f.Name(), s.slidePath(key, name))
 }
 
 func (s *Service) stageSlides(ctx context.Context, bot, filename, contentType string, data []byte) (StagedSlides, error) {
+	if !s.cfg.Slides {
+		return StagedSlides{}, errSlideDisabled
+	}
 	project, botName := s.member(ctx, bot)
 	if project == "" || project != s.chosenProject() || !s.cfg.Entry(ctx, bot) {
 		return StagedSlides{}, ErrNotEntry
@@ -209,11 +223,12 @@ func (s *Service) stageSlides(ctx context.Context, bot, filename, contentType st
 	}
 	s.deckMu.Lock()
 	defer s.deckMu.Unlock()
-	old := s.deckLocked()
-	if old != nil && old.ProjectID == project && old.BotID != bot {
+	key := deckKey(project)
+	old := s.deckLocked(key)
+	if old != nil && old.BotID != bot {
 		return StagedSlides{}, errSlideOther
 	}
-	if err := errors.Join(os.MkdirAll(s.slidePath(""), 0o700), os.Chmod(s.slidePath(""), 0o700)); err != nil {
+	if err := errors.Join(os.MkdirAll(s.slidePath(key), 0o700), os.Chmod(s.slidePath(), 0o700), os.Chmod(s.slidePath(key), 0o700)); err != nil {
 		return StagedSlides{}, err
 	}
 	now := s.now()
@@ -222,15 +237,15 @@ func (s *Service) stageSlides(ctx context.Context, bot, filename, contentType st
 	if err != nil {
 		return StagedSlides{}, err
 	}
-	if err := s.writeSlide(v.ID, data); err != nil {
+	if err := s.writeSlide(key, v.ID, data); err != nil {
 		return StagedSlides{}, err
 	}
-	if err := s.writeSlide(slideMeta, meta); err != nil {
-		_ = os.Remove(s.slidePath(v.ID))
+	if err := s.writeSlide(key, slideMeta, meta); err != nil {
+		_ = os.Remove(s.slidePath(key, v.ID))
 		return StagedSlides{}, err
 	}
 	if old != nil {
-		_ = os.Remove(s.slidePath(old.ID))
+		_ = os.Remove(s.slidePath(key, old.ID))
 	}
 	sum := sha256.Sum256([]byte(v.Filename))
 	slog.Info("meeting: slides staged", "bot_id", bot, "filename_sha256", hex.EncodeToString(sum[:])[:12], "filename_len", len(v.Filename), "size_bytes", v.SizeBytes, "pages", v.Pages)
@@ -238,33 +253,32 @@ func (s *Service) stageSlides(ctx context.Context, bot, filename, contentType st
 }
 
 func (s *Service) stagedSlides() *StagedSlides {
-	s.deckMu.Lock()
-	defer s.deckMu.Unlock()
-	v := s.deckLocked()
-	if v == nil || v.ProjectID != s.chosenProject() {
+	project := s.chosenProject()
+	if !s.cfg.Slides || project == "" {
 		return nil
 	}
-	return v
+	s.deckMu.Lock()
+	defer s.deckMu.Unlock()
+	return s.deckLocked(deckKey(project))
 }
 
 func (s *Service) openSlides(ctx context.Context) (*StagedSlides, *os.File, error) {
-	live := ""
+	if !s.cfg.Slides {
+		return nil, nil, errSlideDisabled
+	}
+	project := s.chosenProject()
 	if m := s.Current(); m != nil && m.State != Ended && m.State != Failed {
-		live, _ = s.member(ctx, m.BotID)
-		if live == "" {
+		if live, _ := s.member(ctx, m.BotID); live == "" || live != project {
 			return nil, nil, errSlideProject
 		}
 	}
 	s.deckMu.Lock()
 	defer s.deckMu.Unlock()
-	v := s.deckLocked()
-	switch {
-	case v == nil:
+	v := s.deckLocked(deckKey(project))
+	if v == nil || project == "" {
 		return nil, nil, errSlideNone
-	case v.ProjectID != s.chosenProject() || live != "" && v.ProjectID != live:
-		return nil, nil, errSlideProject
 	}
-	f, err := os.Open(s.slidePath(v.ID))
+	f, err := os.Open(s.slidePath(deckKey(project), v.ID))
 	if err != nil {
 		return nil, nil, errSlideNone
 	}
@@ -272,16 +286,21 @@ func (s *Service) openSlides(ctx context.Context) (*StagedSlides, *os.File, erro
 }
 
 func (s *Service) removeSlides() bool {
+	project := s.chosenProject()
+	if project == "" {
+		return false
+	}
 	s.deckMu.Lock()
 	defer s.deckMu.Unlock()
-	return s.dropLocked()
+	return s.dropLocked(deckKey(project))
 }
 
 func (s *Service) meetingOver(ctx context.Context, bot string) {
 	project, _ := s.member(ctx, bot)
+	if project == "" {
+		return
+	}
 	s.deckMu.Lock()
 	defer s.deckMu.Unlock()
-	if v := s.deckLocked(); v != nil && v.ProjectID == project {
-		s.dropLocked()
-	}
+	s.dropLocked(deckKey(project))
 }
