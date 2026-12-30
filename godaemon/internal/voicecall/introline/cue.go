@@ -7,11 +7,11 @@ import (
 )
 
 const (
-	Cue     = "請跟使用者打個招呼。"
+	Cue     = "請打個招呼。"
 	CueLate = 4 * time.Second
 )
 
-var cueHeard = []string{"请跟使用者打个招呼"}
+var cueHeard = []string{"请打个招呼", "请答个招呼", "请答格招呼"}
 
 func IsCue(text string) bool {
 	return slices.Contains(cueHeard, string(plain(text)))

@@ -3,8 +3,10 @@ package intro
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -169,5 +171,47 @@ func TestANewCueSentenceNeverPlaysTheOldFile(t *testing.T) {
 	}
 	if m.Text("舊的一句。") == nil || m.Text(introline.Cue) != nil {
 		t.Fatal("the file of another sentence was used")
+	}
+}
+
+func TestTheCueIsFasterAndTighterAndNamesAreUnchanged(t *testing.T) {
+	const rate = voicecall.SampleRate
+	scripts := map[string]string{}
+	say := func(kind string) func(context.Context, string, []byte) (string, error) {
+		return func(_ context.Context, script string, _ []byte) (string, error) {
+			scripts[kind] = script
+			return wav(rate, [2]int{0, rate}, [2]int{3000, rate}, [2]int{0, rate}), nil
+		}
+	}
+	dir := t.TempDir()
+	cue := &Maker{Dir: dir, Say: say("cue"), Prefix: "cue-", Min: rate / 2, Rate: CueRate, Tight: true}
+	old := &Maker{Dir: dir, Prefix: "cue-", Min: rate / 2}
+	names := &Maker{Dir: dir, Say: say("name")}
+	if cue.path(introline.Cue) == old.path(introline.Cue) {
+		t.Fatal("a sound made at another rate or trim would be reused")
+	}
+	sum := sha256.Sum256([]byte("1\nx"))
+	if filepath.Base(names.path("x")) != "name-"+hex.EncodeToString(sum[:8])+".pcm" {
+		t.Fatal("the name sentences changed their file")
+	}
+	cue.PrepareText(t.Context(), introline.Cue)
+	wait(t, cue.idle)
+	names.PrepareText(t.Context(), "a name")
+	wait(t, names.idle)
+	if !strings.Contains(scripts["cue"], " -r 262 ") || scripts["name"] != Script || !strings.Contains(Script, " -r 210 ") {
+		t.Fatal(scripts)
+	}
+	sound := func(m *Maker, sentence string) int {
+		pcm, err := os.ReadFile(m.path(sentence))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(pcm) / 2
+	}
+	if n := sound(cue, introline.Cue); n != rate {
+		t.Fatalf("the cue keeps silence: %d samples", n)
+	}
+	if n := sound(names, "a name"); n != rate+2*calm {
+		t.Fatalf("the name sentence changed its trim: %d samples", n)
 	}
 }
