@@ -7,11 +7,7 @@ import {
   type RuntimeSettings,
 } from '../api/types'
 import { useT } from '../lib/i18n'
-import {
-  cleanSettings,
-  formatContext,
-  firstRangeError,
-} from '../lib/runtimePolicy'
+import { cleanSettings, firstRangeError } from '../lib/runtimePolicy'
 import { BOT_NAME_HINT, isValidBotName } from '../lib/botName'
 import { modelMatches } from '../lib/modelMatches'
 import { projectHostName, toolsOfHost, useStore } from '../store/store'
@@ -25,6 +21,7 @@ import { KindTag } from './KindTag'
 import { KIND_LABEL, isApiKind } from './kindMeta'
 import { fetchOpenAiApiSettings } from '../api/openaiApi'
 import { EMPTY_SHARE_FOLDER, shareCreateFields, shareFolderInput, shareProfileBlocked, type ShareFolderDraft } from '../lib/shareProfile'
+import { tokenCountLabel } from '../lib/contextSize'
 
 export type ExpertRoleChoice = 'manager' | 'advisor' | 'executor' | 'specialist'
 
@@ -444,7 +441,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
               })}
             </span>
             <span className="expert-runtime-vals">
-              context: {rolePolicy.context_tokens ? formatContext(rolePolicy.context_tokens) : t('跟預設')}
+              context: {rolePolicy.context_tokens ? tokenCountLabel(rolePolicy.context_tokens) : t('跟預設')}
               {' · '}
               {kind === 'codex' ? t('到期前壓縮一次') : (
                 rolePolicy.keep_warm === true ? t('保溫開') : rolePolicy.keep_warm === false ? t('保溫關') : t('保溫跟預設')

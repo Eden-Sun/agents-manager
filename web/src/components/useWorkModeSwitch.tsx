@@ -2,13 +2,13 @@ import { useCallback, useState } from 'react'
 import * as api from '../api'
 import { ApiError } from '../api/types'
 import { useStore } from '../store/store'
-import { tokenAmountLabel } from '../lib/compactHint'
 import { compactRefusal } from '../lib/compactRefusal'
 import { workModeOffCompactTargets } from '../lib/keepWarmCompactAsk'
 import type { WorkModeCompactTarget } from '../lib/keepWarmCompactAsk'
-import { useLang, useT } from '../lib/i18n'
+import { useT } from '../lib/i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import './workModeCompactList.css'
+import { tokenCountLabel } from '../lib/contextSize'
 
 export function useProjectWorkMode(projectId: string) {
   const t = useT()
@@ -74,7 +74,6 @@ export function WorkModeCompactAskDialog({
   onConfirm: (targets: WorkModeCompactTarget[]) => void
 }) {
   const t = useT()
-  const lang = useLang()
   return (
     <ConfirmDialog
       open
@@ -86,7 +85,7 @@ export function WorkModeCompactAskDialog({
             {targets.map((item) => (
               <li key={item.botId}>
                 <span className="work-mode-compact-name">{item.name}</span>
-                <span className="work-mode-compact-tokens">{tokenAmountLabel(item.usedTokens, lang)}</span>
+                <span className="work-mode-compact-tokens">{tokenCountLabel(item.usedTokens)}</span>
               </li>
             ))}
           </ul>

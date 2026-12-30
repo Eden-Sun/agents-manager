@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/compactnote"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -356,14 +357,14 @@ func (s *Service) SkipRoute(ctx context.Context, botID string, skip bool) (bool,
 	return skip, nil
 }
 
-func (s *Service) writeNote(ctx context.Context, bot db.Bot, anchor string, ageMin int64) {
+func (s *Service) writeNote(ctx context.Context, bot db.Bot, anchor string, ageMin, before int64) {
 	exists, err := s.hasWarmCompactNote(ctx, bot, anchor, ageMin)
 	if err != nil {
 		slog.Warn("primary keep-warm: could not check if compaction note exists; proceeding to write", "bot", bot.Name, "error", err)
 	}
 	if !exists || err != nil {
 		key := WarmCompactNoteID(bot.ID, anchor)
-		if err := s.messages.AppendSystemMessageIdempotent(ctx, ports.BotID(bot.ID), noteFor(bot, ageMin), &key); err != nil {
+		if err := s.messages.AppendSystemMessageIdempotent(ctx, ports.BotID(bot.ID), compactnote.WithSize(noteFor(bot, ageMin), before, 0), &key); err != nil {
 			slog.Warn("primary keep-warm: compaction note still not written; will retry", "bot", bot.Name, "error", err)
 			return
 		}
@@ -380,7 +381,7 @@ func (s *Service) retryPendingNotes(ctx context.Context, bot db.Bot) {
 		return
 	}
 	for _, p := range pending {
-		s.writeNote(ctx, bot, p.anchor, p.ageMin)
+		s.writeNote(ctx, bot, p.anchor, p.ageMin, 0)
 	}
 }
 
@@ -439,6 +440,10 @@ func (s *Service) sendWarmCompact(ctx context.Context, bot db.Bot, run db.Run, p
 			slog.Warn("primary cache compaction: could not mark the note as not needed", "bot", bot.Name, "error", err)
 		}
 	}
+	var before int64
+	if tokens, ok := contextTokens(s.ledger.PromptCache(), bot.Kind, run.ID, run.StatusJSON); ok && tokens >= 1 {
+		before = int64(tokens)
+	}
 	s.windows.Open(run.ID)
 	runID := ports.RunID(run.ID)
 	if err := s.turns.CompactBot(ctx, ports.BotID(bot.ID), &runID); err != nil {
@@ -458,7 +463,7 @@ func (s *Service) sendWarmCompact(ctx context.Context, bot db.Bot, run db.Run, p
 		slog.Warn("could not settle the compaction receipt; the claim still blocks a resend", "bot", bot.Name, "error", err)
 	}
 	if writeNote {
-		s.writeNote(ctx, bot, plan.Anchor, ageMin)
+		s.writeNote(ctx, bot, plan.Anchor, ageMin, before)
 	}
 }
 

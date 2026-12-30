@@ -4,6 +4,7 @@ import { solWindowApplies } from './codexContextWindow'
 import type { PromptCacheInfo, ResumeCacheInfo } from '../api/types'
 import { isClaudeHarness, type BotKind } from '../api/types'
 import { t } from './i18n'
+import { contextFigures, contextText, tokenCountLabel } from './contextSize'
 
 export interface CostStatus {
   context_used_pct: number | null
@@ -46,33 +47,6 @@ export interface CacheView {
   contextUnknown?: boolean
 }
 
-export function tokensK(n: number): string {
-  if (n >= 999_500) {
-    const m = Math.round(n / 100_000) / 10
-    return `${m >= 10 || Number.isInteger(m) ? Math.round(m) : m.toFixed(1)}M`
-  }
-  if (n >= 1000) return `${Math.round(n / 1000)}K`
-  return String(Math.round(n))
-}
-
-export function tokensLower(n: number): string {
-  return tokensK(n).replace('K', 'k')
-}
-
-export function compactTokens(n: number): string {
-  if (n >= 999_500) {
-    const m = Math.round(n / 100_000) / 10
-    return `${m >= 10 || Number.isInteger(m) ? Math.round(m) : m.toFixed(1)}M`
-  }
-  if (n >= 1000) return `${Math.round(n / 1000)}k`
-  return String(n)
-}
-
-function pctText(n: number): string {
-  const r = Math.round(n * 10) / 10
-  return `${Number.isInteger(r) ? r : r.toFixed(1)}%`
-}
-
 export function contextTokens(s: CostStatus | null | undefined, pc?: PromptCacheInfo | null): number | null {
   if (pc?.context_used_tokens != null && pc.context_used_tokens > 0) return pc.context_used_tokens
   const size = pc?.context_size ?? s?.context_size ?? null
@@ -85,15 +59,16 @@ export function contextTokens(s: CostStatus | null | undefined, pc?: PromptCache
   return null
 }
 
-export function contextFallback(input: CacheInput): { pct: string; detail: string | null } | null {
+export function contextFallback(input: CacheInput): { text: string; title: string | null } | null {
   if (!isClaudeHarness(input.kind as BotKind) && input.kind !== 'codex') return null
   if (input.status?.context_used_pct != null) return null
   const pc = input.promptCache ?? input.status?.prompt_cache ?? null
   if (solWindowApplies(input.kind, input.model)) return null
   if (pc?.context_used_pct == null) return null
-  const used = contextTokens(input.status, pc)
-  const detail = used !== null && pc.context_size ? `${tokensLower(used)}/${tokensLower(pc.context_size)}` : null
-  return { pct: pctText(pc.context_used_pct), detail }
+  const figures = contextFigures({ tokens: contextTokens(input.status, pc), pct: pc.context_used_pct, size: pc.context_size ?? null })
+  const text = contextText(figures)
+  if (text === null) return null
+  return { text, title: figures.tokens !== null && pc.context_size ? `${tokenCountLabel(figures.tokens)} / ${tokenCountLabel(pc.context_size)}` : null }
 }
 
 function fromPromptCache(pc: PromptCacheInfo, input: CacheInput, fallbackTokens: number | null): CacheView | undefined {
@@ -201,7 +176,7 @@ function chipFiveHour(text: string, v: CacheView): string {
 
 export function coldChipText(v: CacheView | null): string | null {
   if (!v || v.working || v.state !== 'cold' || v.rewriteTokens === null) return null
-  return chipUsd(chipFiveHour(t('快取冷 · 重寫 {tokens}', { tokens: tokensK(v.rewriteTokens) }), v), v)
+  return chipUsd(chipFiveHour(t('快取冷 · 重寫 {tokens}', { tokens: tokenCountLabel(v.rewriteTokens) }), v), v)
 }
 
 export function coldChipShort(v: CacheView | null): string | null {
@@ -209,8 +184,8 @@ export function coldChipShort(v: CacheView | null): string | null {
   if (v.state === 'hot' && v.mins !== null && v.mins <= 2) return t('快取將過期')
   if (v.state !== 'cold') return null
   if (v.rewriteTokens === null) return t('快取冷')
-  if (v.coldUsd == null || fiveHourShort(v) !== null) return chipFiveHour(t('快取冷 · {tokens}', { tokens: tokensK(v.rewriteTokens) }), v)
-  const size = v.fiveHourPct == null ? tokensK(v.rewriteTokens) : `${costWindow(v)} ${costPct(v)}`
+  if (v.coldUsd == null || fiveHourShort(v) !== null) return chipFiveHour(t('快取冷 · {tokens}', { tokens: tokenCountLabel(v.rewriteTokens) }), v)
+  const size = v.fiveHourPct == null ? tokenCountLabel(v.rewriteTokens) : `${costWindow(v)} ${costPct(v)}`
   return chipUsd(t('冷快取 · {size}', { size }), v)
 }
 
@@ -243,7 +218,7 @@ export function coldWarning(v: CacheView | null): string | null {
   }
   if (v.state !== 'cold') return null
   return v.rewriteTokens !== null
-    ? withUsd(withFiveHour(t('快取已過期，送出這則會重寫約 {tokens}', { tokens: tokensK(v.rewriteTokens) }), v), v)
+    ? withUsd(withFiveHour(t('快取已過期，送出這則會重寫約 {tokens}', { tokens: tokenCountLabel(v.rewriteTokens) }), v), v)
     : v.contextUnknown
       ? t('快取已過期；剛壓縮或接回過，context 大小下一回合才知道')
       : t('快取已過期，送出這則會重寫整段 context')
@@ -294,7 +269,7 @@ export function apiColdWarning(v: CacheView | null, model: string | null | undef
   const tokens = v.rewriteTokens ?? lastTokens ?? null
   const lead = cold ? t('快取已冷') : t('快取快過期，繼續工作就送出／可先壓縮')
   if (tokens === null) return t('{lead}：下一則會重寫整段 context', { lead })
-  if (!rate) return t('{lead}：下一則約重寫 {tokens} token', { lead, tokens: tokensK(tokens) })
+  if (!rate) return t('{lead}：下一則約重寫 {tokens} token', { lead, tokens: tokenCountLabel(tokens) })
   const usd = apiRewriteUsd(tokens, model, ttlSecs, fast)!
-  return t('{lead}：下一則約重寫 {tokens} token（約 ${cost}）', { lead, tokens: tokensK(tokens), cost: usd.toFixed(2) })
+  return t('{lead}：下一則約重寫 {tokens} token（約 ${cost}）', { lead, tokens: tokenCountLabel(tokens), cost: usd.toFixed(2) })
 }

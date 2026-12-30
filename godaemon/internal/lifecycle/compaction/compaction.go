@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/compactnote"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/classify"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
@@ -67,7 +68,7 @@ func column(ctx context.Context, q db.CoreConn, query string, args ...any) ([]st
 	return out, rows.Err()
 }
 
-func (r Recorder) CodexScreenNote(ctx context.Context, bot ports.BotID, conversation, duration string) (string, bool, error) {
+func (r Recorder) CodexScreenNote(ctx context.Context, bot ports.BotID, conversation, duration string, before int64) (string, bool, error) {
 	warm, err := r.warmCompacted(ctx, bot)
 	if err != nil || warm {
 		return "", false, err
@@ -80,10 +81,17 @@ func (r Recorder) CodexScreenNote(ctx context.Context, bot ports.BotID, conversa
 	}); err != nil || len(recent) > 0 {
 		return "", false, err
 	}
-	if duration == "" {
+	note := db.CodexCompactNotePrefix
+	if duration != "" {
+		note += " · " + duration
+	}
+	if size := compactnote.Range(before, 0); size != "" {
+		note += " · " + size
+	}
+	if note == db.CodexCompactNotePrefix {
 		return "Codex 已壓縮對話。", true, nil
 	}
-	return "Codex 已壓縮 · " + duration, true, nil
+	return note, true, nil
 }
 
 func isCompactCommand(prompt string) bool {
@@ -186,6 +194,11 @@ func (r Recorder) Record(ctx context.Context, bot db.Bot, run db.Run, payload an
 		return err
 	}); err != nil {
 		return err
+	}
+	if warm && info != nil && info.PostTokens != nil {
+		if err := r.SettleAfter(ctx, bot.ID, *info.PostTokens, StatuslineSizeWindow); err != nil {
+			return err
+		}
 	}
 	slog.Info("claude compacted its conversation", "bot", bot.Name, "info", info, "warm", warm, "closed", closed, "noted", message != nil)
 	if message != nil {

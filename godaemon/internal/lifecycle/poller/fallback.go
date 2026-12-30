@@ -44,7 +44,7 @@ type FallbackHost interface {
 	FallbackPane(ctx context.Context, run db.Run) (FallbackPane, error)
 	AgyShouldHold(ctx context.Context, run db.Run, turn ports.TurnID, screen string) bool
 	AgyTranscript(ctx context.Context, run db.Run) (string, bool)
-	CodexScreenNote(ctx context.Context, bot ports.BotID, conversation, duration string) (string, bool, error)
+	CodexScreenNote(ctx context.Context, bot ports.BotID, conversation, runID, duration string) (string, bool, error)
 	MarkCodexLimitHit(ctx context.Context, bot db.Bot, line string) error
 	MarkAgyLimitHit(ctx context.Context, bot db.Bot, line string) error
 	ShadowLimitHit(ctx context.Context, bot db.Bot, run ports.RunID, line, screen string)
@@ -348,7 +348,7 @@ func (f *Fallbacker) fromPane(ctx context.Context, bot db.Bot, run db.Run, turn 
 	var compactNote *string
 	if compactTurn {
 		duration, _ := screen.CodexCompactionDuration(fresh)
-		note, ok, err := f.d.Host.CodexScreenNote(ctx, ports.BotID(bot.ID), turn.ConversationID, duration)
+		note, ok, err := f.d.Host.CodexScreenNote(ctx, ports.BotID(bot.ID), turn.ConversationID, run.ID, duration)
 		if err != nil {
 			return false, err
 		}

@@ -94,8 +94,8 @@ func (h *fbHost) AgyTranscript(_ context.Context, run db.Run) (string, bool) {
 	return t, ok
 }
 
-func (h *fbHost) CodexScreenNote(ctx context.Context, bot ports.BotID, conversation, duration string) (string, bool, error) {
-	return h.recorder.CodexScreenNote(ctx, bot, conversation, duration)
+func (h *fbHost) CodexScreenNote(ctx context.Context, bot ports.BotID, conversation, runID, duration string) (string, bool, error) {
+	return h.recorder.CodexScreenNote(ctx, bot, conversation, duration, 0)
 }
 
 type recorderHost struct{ h *fbHost }

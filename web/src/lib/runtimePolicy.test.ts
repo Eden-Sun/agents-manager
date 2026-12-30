@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanSettings, firstRangeError, formatContext, nearestTickIndex, sameSettings } from './runtimePolicy'
+import { cleanSettings, firstRangeError, nearestTickIndex, sameSettings } from './runtimePolicy'
+import { tokenCountLabel } from './contextSize'
 
 test('cleanSettings 去掉 null，只送有值的欄位', () => {
   assert.deepEqual(cleanSettings({ context_tokens: null, keep_warm: false, keep_warm_after_min: 30 }), { keep_warm: false, keep_warm_after_min: 30 })
@@ -11,8 +12,8 @@ test('nearestTickIndex 取最近的刻度；缺值＝第 0 格', () => {
   assert.equal(nearestTickIndex(null), 0)
   assert.equal(nearestTickIndex(512_000), 3)
   assert.equal(nearestTickIndex(780_000), 5)
-  assert.equal(formatContext(1_000_000), '1M')
-  assert.equal(formatContext(128_000), '128k')
+  assert.equal(tokenCountLabel(1_000_000), '1.0M')
+  assert.equal(tokenCountLabel(128_000), '128k')
 })
 
 test('firstRangeError：分鐘範圍與熱壓＞保溫', () => {

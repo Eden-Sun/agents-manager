@@ -48,7 +48,7 @@ test('輸入框：冷了出警示（警示色 class、寫重寫量、沒有按�
   seed({ pc: cold, status: claudeStatus })
   await mount(<ComposerCostHint botId="b1" />)
   assert.ok(warn()!.classList.contains('cold'))
-  assert.equal(warn()!.textContent, '快取已過期，送出這則會重寫約 811K')
+  assert.equal(warn()!.textContent, '快取已過期，送出這則會重寫約 811k')
   assert.equal(warn()!.querySelectorAll('button').length, 0)
   await unmountAll()
   seed({ pc: cold, status: claudeStatus, agent: 'working' })
@@ -59,7 +59,7 @@ test('輸入框：冷了出警示（警示色 class、寫重寫量、沒有按�
 test('輸入框：退回推算（沒有 prompt_cache）冷了也警示；grok 不出', async () => {
   seed({ last: minAgo(125), status: claudeStatus })
   await mount(<ComposerCostHint botId="b1" />)
-  assert.match(warn()!.textContent!, /^快取已過期，送出這則會重寫約 450K$/)
+  assert.match(warn()!.textContent!, /^快取已過期，送出這則會重寫約 450k$/)
   await unmountAll()
   seed({ kind: 'grok', last: minAgo(125), ttl: null })
   await mount(<ComposerCostHint botId="b1" />)
@@ -84,7 +84,7 @@ test('狀態列：codex 補 context 並照剩餘時間倒數', async () => {
     pc: { source: 'rollout_estimate', warm: true, expires_at: nowS() + 1200, recache_tokens_if_cold: 17_667, context_used_pct: 6.8, context_used_tokens: 17_667, context_size: 258_400 },
   })
   await mount(<StatusCache botId="b1" status={toStatusInfo({})} />)
-  assert.equal(document.querySelector('.sl-item[data-k="context"]')!.textContent, 'context6.8% · 18k/258k')
+  assert.equal(document.querySelector('.sl-item[data-k="context"]')!.textContent, 'context18k · 7%')
   assert.equal(cacheItem()!.textContent, '快取熱（約剩 20 分）')
   assert.match(cacheItem()!.title, /rollout 推估/)
 })
@@ -97,7 +97,7 @@ test('狀態列：grok 什麼都不加', async () => {
 
 test('Codex 閒置過 60 分：標已冷並提示會重寫；工作中是熱的、不警示', async () => {
   const cold = { source: 'rollout_estimate', warm: false, expires_at: nowS() - 7200, recache_tokens_if_cold: 150_000, context_used_tokens: 150_000, context_size: 400_000, context_used_pct: 37.5 }
-  for (const [pc, label, hint] of [[null, '快取已冷', /快取已過期/], [cold, '快取已冷（約）', /會重寫約 150K/]] as const) {
+  for (const [pc, label, hint] of [[null, '快取已冷', /快取已過期/], [cold, '快取已冷（約）', /會重寫約 150k/]] as const) {
     seed({ kind: 'codex', last: minAgo(180), ttl: 3600, agent: 'idle', pc })
     await mount(<><StatusCache botId="b1" status={null} /><ComposerCostHint botId="b1" /></>)
     assert.equal(cacheItem()!.textContent, label)
