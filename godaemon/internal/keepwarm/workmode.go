@@ -12,7 +12,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 )
 
-const WorkModeIdleOffSecs = 7200
+const (
+	WorkModeIdleOffSecs            = 7200
+	WorkModeCodexSlotCompactTokens = float64(250_000)
+	WorkModeCodexHardCompactTokens = float64(270_000)
+)
 
 var sqlLastUserActivity = `SELECT MAX(m.created_at) FROM messages m
 JOIN conversations c ON c.id = m.conversation_id
@@ -150,7 +154,7 @@ func (s *Service) workModeAdvisor(ctx context.Context, bot db.Bot) (bool, error)
 	return effective.KeepWarm == nil || *effective.KeepWarm, nil
 }
 
-func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFlight, queued bool, now time.Time) (bool, *Plan, error) {
+func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFlight, queued bool, now time.Time, tuning runtimepolicy.KeepWarmTuning) (bool, *Plan, error) {
 	if on, err := s.workModeAdvisor(ctx, bot); err != nil || !on {
 		return false, nil, err
 	}
@@ -180,21 +184,35 @@ func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFl
 	if !ok || !Eligible(bot.Kind, true, run.State, run.AgentStatus, inFlight, queued) {
 		return true, nil, nil
 	}
-	if cacheclock.CompactedSince(anchor, last) || (bot.Kind == "codex" && last != nil && last.CompactCommand) {
-		return true, nil, nil
-	}
-	compactedAt, err := s.LastWarmCompactAt(ctx, bot.ID)
+	compactedAt, err := s.latest(ctx, `SELECT MAX(m.created_at) FROM messages m JOIN conversations c ON c.id = m.conversation_id
+WHERE c.bot_id = ? AND m.role = 'system' AND `+db.WarmCompactNoteSQL("m.content"), bot.ID)
 	if err != nil {
 		return false, nil, err
 	}
-	if IsWarmCompactEcho(anchorT, compactedAt) || (compactedAt != nil && compactedAt.After(anchorT)) {
+	if receipt, err := s.LastWarmCompactAt(ctx, bot.ID); err != nil {
+		return false, nil, err
+	} else if receipt != nil && (compactedAt == nil || receipt.After(*compactedAt)) {
+		compactedAt = receipt
+	}
+	if cacheclock.CompactedSince(anchor, last) || cacheclock.AutoCompactedWithoutLaterCall(last) ||
+		(bot.Kind == "codex" && last != nil && last.CompactCommand) ||
+		(compactedAt != nil && compactedAt.After(anchorT)) {
 		return true, nil, nil
+	}
+	if IsWarmCompactEcho(anchorT, compactedAt) {
+		called, err := s.exists(ctx, `SELECT EXISTS(SELECT 1 FROM turns t JOIN conversations c ON c.id = t.conversation_id
+WHERE c.bot_id = ? AND t.status IN ('completed','completed_fallback') AND t.created_at > ?
+AND COALESCE(t.prompt_text, '') <> '' AND t.prompt_text NOT LIKE '/compact%'
+AND (t.client_request_id IS NULL OR NOT `+db.KeepWarmCridSQL("t.client_request_id")+`))`, bot.ID, isoAt(*compactedAt))
+		if err != nil || !called {
+			return true, nil, err
+		}
 	}
 	ttl, _ := cacheclock.TTLSecs(bot.Kind)
 	warmAt := anchorT
 	if last != nil && last.KeptWarmAt != nil {
-		if kept, ok := parseTS(*last.KeptWarmAt); ok && kept.After(warmAt) {
-			warmAt = kept
+		if t, parsed := parseTS(*last.KeptWarmAt); parsed && t.After(warmAt) {
+			warmAt = t
 		}
 	}
 	cacheAge := int64(now.Sub(warmAt) / time.Second)
@@ -206,12 +224,36 @@ func (s *Service) planWorkMode(ctx context.Context, bot db.Bot, run db.Run, inFl
 			cacheAge = lineAge
 		}
 	}
-	if ttl < KeepWarmAfterSecs || cacheAge < KeepWarmAfterSecs || cacheAge >= ttl {
+	if ttl < KeepWarmAfterSecs || cacheAge >= ttl {
+		return true, nil, nil
+	}
+	due := min(KeepWarmAfterSecs, ttl-warmCompactTTLMarginSecs)
+	afterReached := tuning.CompactAfterSecs != nil && int64(now.Sub(anchorT)/time.Second) >= *tuning.CompactAfterSecs &&
+		cacheAge <= ttl-warmCompactTTLMarginSecs
+	compactReady := false
+	if bot.Kind == "codex" {
+		tokens, tokOK := contextTokens(s.ledger.PromptCache(), bot.Kind, run.ID, run.StatusJSON)
+		slot := afterReached
+		if tuning.CompactAfterSecs == nil {
+			slot = cacheAge >= due-warmCompactTTLMarginSecs
+		}
+		compactReady = tokOK && (tokens >= WorkModeCodexHardCompactTokens || (tokens >= WorkModeCodexSlotCompactTokens && slot))
+	} else {
+		compactReady, err = s.claudeAdvisorCompactDue(ctx, bot, run, last, anchorT, now, tuning, due, cacheAge, ttl, afterReached)
+		if err != nil {
+			return false, nil, err
+		}
+	}
+	if !compactReady && cacheAge < KeepWarmAfterSecs {
 		return true, nil, nil
 	}
 	usedUp, err := s.quotaUsedUp(ctx, bot, run)
 	if err != nil || usedUp {
 		return true, nil, err
+	}
+	ageSecs := int64(now.Sub(anchorT) / time.Second)
+	if compactReady {
+		return true, &Plan{Step: StepWarmCompact, Anchor: *anchor, AgeSecs: ageSecs, Text: WorkModeKeepWarmText}, nil
 	}
 	var round int64
 	if err := s.db.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM turns t JOIN conversations c ON c.id = t.conversation_id
@@ -219,5 +261,34 @@ WHERE c.bot_id = ? AND t.status IN ('completed','completed_fallback') AND t.crea
 		bot.ID, *anchor).Scan(db.StrictDests(&round)...); err != nil {
 		return false, nil, err
 	}
-	return true, &Plan{Step: StepKeepWarm, Anchor: *anchor, AgeSecs: int64(now.Sub(anchorT) / time.Second), Round: round, Text: WorkModeKeepWarmText}, nil
+	return true, &Plan{Step: StepKeepWarm, Anchor: *anchor, AgeSecs: ageSecs, Round: round, Text: WorkModeKeepWarmText}, nil
+}
+
+func (s *Service) claudeAdvisorCompactDue(ctx context.Context, bot db.Bot, run db.Run, last *cacheclock.LastTurn, anchorT, now time.Time,
+	tuning runtimepolicy.KeepWarmTuning, due, cacheAge, ttl int64, afterReached bool) (bool, error) {
+	var over bool
+	if tuning.MinContextPct != nil {
+		pct := contextUsedPct(s.ledger.PromptCache(), bot.Kind, run.ID, run.StatusJSON)
+		over = pct != nil && *pct > *tuning.MinContextPct
+	} else {
+		tokens, tokOK := contextTokens(s.ledger.PromptCache(), bot.Kind, run.ID, run.StatusJSON)
+		over = tokOK && tokens >= HotCompactMinTokens
+	}
+	if !over || cacheAge > ttl-warmCompactTTLMarginSecs {
+		return false, nil
+	}
+	if tuning.CompactAfterSecs != nil {
+		return afterReached, nil
+	}
+	keptAt, err := s.latest(ctx, `SELECT MAX(t.created_at) FROM turns t JOIN conversations c ON c.id = t.conversation_id
+WHERE c.bot_id = ? AND `+db.KeepWarmCridSQL("t.client_request_id"), bot.ID)
+	if err != nil || keptAt == nil || !keptAt.After(anchorT) || last == nil || last.KeptWarmAt == nil {
+		return false, err
+	}
+	kept, parsed := parseTS(*last.KeptWarmAt)
+	if !parsed {
+		return false, nil
+	}
+	age := int64(now.Sub(kept) / time.Second)
+	return age >= due-warmCompactTTLMarginSecs && age <= due, nil
 }
