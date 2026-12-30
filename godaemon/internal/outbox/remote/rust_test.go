@@ -103,7 +103,7 @@ func TestDownloadsTakeOnePlainNameInsideTheOutbox(t *testing.T) {
 }
 
 func TestTheScriptsQuoteTheirPathsAndSayWhenTheyAreDone(t *testing.T) {
-	s := ListScript("/U/m x/outbox/01A")
+	s := ListScript("/U/m x/outbox/01A", 7)
 	if !strings.Contains(s, "D='/U/m x/outbox/01A'") || !strings.Contains(s, "-mmin +60") || !strings.Contains(s, "-cmin +60") || !strings.Contains(s, `printf '%s\t%s\t%s\n'`) {
 		t.Fatal(s)
 	}
@@ -140,12 +140,12 @@ func TestRemoteListScriptDoesNotClaimSuccessForAnUnreadableOutbox(t *testing.T) 
 	dir := filepath.Join(base, "outbox")
 	os.WriteFile(filepath.Join(dir, "report.txt"), []byte("report"), 0o600)
 	os.Chmod(dir, 0)
-	out := runSh(t, ListScript(dir))
+	out := runSh(t, ListScript(dir, 0))
 	os.Chmod(dir, 0o700)
 	if _, ok := ParseList(out, 1000); ok {
 		t.Fatalf("unreadable outbox listed: %q", out)
 	}
-	missing, ok := ParseList(runSh(t, ListScript(filepath.Join(base, "not-created"))), 1000)
+	missing, ok := ParseList(runSh(t, ListScript(filepath.Join(base, "not-created"), 0)), 1000)
 	if !ok || len(missing) != 0 {
 		t.Fatal("missing path must be an empty list")
 	}
@@ -155,7 +155,7 @@ func TestRemoteListScriptCannotTurnAControlFilenameIntoExtraRecords(t *testing.T
 	dir := filepath.Join(sandbox(t), "outbox")
 	os.WriteFile(filepath.Join(dir, "noise.txt\n10 1000 1000\t00\tspoofed.txt"), []byte("x"), 0o600)
 	os.WriteFile(filepath.Join(dir, "ok.txt"), []byte("hello"), 0o600)
-	out := runSh(t, ListScript(dir))
+	out := runSh(t, ListScript(dir, 0))
 	files, ok := ParseList(out, 1000)
 	if !ok || strings.Join(names(files), ",") != "ok.txt" {
 		t.Fatalf("%q %v", out, names(files))

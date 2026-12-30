@@ -90,11 +90,21 @@ type HostCfg struct {
 }
 
 type ServerCfg struct {
-	Listen         string  `toml:"listen"`
-	ExternalAccess *bool   `toml:"external_access"`
-	HerdrSession   string  `toml:"herdr_session"`
-	DataDir        *string `toml:"data_dir"`
-	PushSubject    *string `toml:"push_subject"`
+	Listen                string  `toml:"listen"`
+	ExternalAccess        *bool   `toml:"external_access"`
+	HerdrSession          string  `toml:"herdr_session"`
+	DataDir               *string `toml:"data_dir"`
+	PushSubject           *string `toml:"push_subject"`
+	OutboxExpiredKeepDays *int    `toml:"outbox_expired_keep_days,omitempty"`
+}
+
+const DefaultOutboxExpiredKeepDays = 7
+
+func (s ServerCfg) OutboxExpiredKeepDaysOrDefault() int {
+	if s.OutboxExpiredKeepDays == nil || *s.OutboxExpiredKeepDays < 1 {
+		return DefaultOutboxExpiredKeepDays
+	}
+	return *s.OutboxExpiredKeepDays
 }
 
 type ReleaseTriageCfg struct {

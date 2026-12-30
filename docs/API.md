@@ -176,6 +176,8 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/outbox/ticket` | User-only；Bot 與 AGM role 均 → 403 `user_only`；mint 短期 inline ticket（見下「outbox ticket」） |
 | GET | `/api/outbox-ticket/{ticket}/{name}` | 自我認證：ticket 為 HMAC 簽章的短期憑證，URL 不帶 UI token 也可讀；無效／過期 → 403 `invalid_ticket` |
 | POST | `/api/bots/{id}/outbox/file-page` | User-only；Bot 與 AGM role 均 → 403 `user_only`；mint 遠端預覽代理上的一次性檔案頁 ticket（見下「outbox 檔案頁」） |
+| GET | `/api/bots/{id}/outbox/expired` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）；列保留區裡的過期檔（見下「outbox 過期保留區」） |
+| POST | `/api/bots/{id}/outbox/expired/restore` | User-only；Bot 與 AGM role 均 → 403 `user_only`；body `{"name":"<相對路徑>"}` 把過期檔以全新 1 小時搬回 outbox（見下「outbox 過期保留區」） |
 | GET | `/api/bots/{id}/pending-question` | User 或 Bot principal；Service 僅可走其明列 method/path scope；子 agent 憑證在 live 模式不開（503 `live_not_wired`，子 agent 讀不到別人的輸入框草稿與待答問題） |
 | GET | `/api/bots/{id}/preview` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/share` | User-only；Bot／Service principal（含 AGM role Bot）→ 403 `user_only` |
@@ -1394,8 +1396,15 @@ bot 或 active Run 不存在 404。
 - `landed` = mtime 與 ctime（檔案搬進或覆寫到 outbox 的時間）較晚的那個（列表排序與前端顯示時間一律以此為準，舊 daemon 沒送時前端退回 `modified`）；`expires_at` = `landed` + `ttl_secs`（`modified` 仍是 mtime）；`remaining_secs` 是回應當下還剩幾秒，到期是 0（AGM 的 `com.agm.outbox-gc` 每 10 分鐘才清一次，0 的檔案還會出現一下）。前端從回應那一刻往下扣，不拿瀏覽器時鐘比 `expires_at`。
 - **一律不列**：隱藏檔、資料庫與旁檔（檔名含 `.sqlite`，或 `.db` 結尾／`.db-`／`.db.`）、金鑰與憑證（`.pem` `.key` `.p12` `.pfx` `.jks` `.keystore` `.ppk` `.kdbx` `.env` `.token` `.keychain`、`id_rsa*` 等，以及 `auth.json`、`credentials.json`、`application_default_credentials.json`、`hosts.yml`、`ui-token`），以及檔頭是 `SQLite format 3` 或 PEM 私鑰的檔案。規則本來就禁止放這些，這是第二道。
 - 目錄不存在（還沒寫過、被清理收掉）→ `200` 空清單。bot 不存在 404。
-- **遠端主機的 bot**：outbox 在那台機器上（`~/<remote root>/outbox/<bot_id>/`），daemon 走 ssh 列，回應多一個 `host`；列一般檔（含子資料夾裡的：`name` 為相對路徑，深度上限同本機，不進符號連結目錄），symlink／hardlink 與私鑰／憑證／DB 一樣不列；列表與下載都從已驗證的 fd 讀，硬連結要求 link count 為 1；macOS 的 `lsof` 驗證使用實際開啟 fd 的 shell PID（含管線子 shell）；列表時順手刪掉超過 `ttl_secs` 的檔（遠端沒有 AGM 的 gc）。outbox 是符號連結 → `reason:"outbox_untrusted"`；連不上那台 → `200 {"files":[],"ttl_secs":3600,"reason":"outbox_remote_unreachable","host":…}`。舊版 daemon 回的 `reason:"outbox_remote"` 已不再出現。
+- **遠端主機的 bot**：outbox 在那台機器上（`~/<remote root>/outbox/<bot_id>/`），daemon 走 ssh 列，回應多一個 `host`；列一般檔（含子資料夾裡的：`name` 為相對路徑，深度上限同本機，不進符號連結目錄），symlink／hardlink 與私鑰／憑證／DB 一樣不列；列表與下載都從已驗證的 fd 讀，硬連結要求 link count 為 1；macOS 的 `lsof` 驗證使用實際開啟 fd 的 shell PID（含管線子 shell）；列表時順手把超過 `ttl_secs` 的檔移到那台的保留區（`~/<remote root>/outbox-expired/<bot_id>/`，0700／0600、同名不覆蓋），並清掉保留區裡超過保留天數（`[server] outbox_expired_keep_days`，預設 7 天）的檔（遠端沒有 AGM 的 gc）。outbox 是符號連結 → `reason:"outbox_untrusted"`；連不上那台 → `200 {"files":[],"ttl_secs":3600,"reason":"outbox_remote_unreachable","host":…}`。舊版 daemon 回的 `reason:"outbox_remote"` 已不再出現。
 - 本機的 `outbox` 或 `<bot_id>` 是符號連結、擁有者跟資料目錄不同，或遠端 outbox 路徑任一元件是符號連結、無法列舉或清單回應缺少完整協定標記 → `200 {"files":[],"ttl_secs":3600,"reason":"outbox_untrusted"}`，下載 404：界線不能跟著連結搬到別處（例如 `~/.codex`），也不把遠端讀取失敗或截斷輸出當成空清單。
+
+### outbox 過期保留區：`GET /api/bots/{id}/outbox/expired`、`POST /api/bots/{id}/outbox/expired/restore`
+
+超過 1 小時的檔不再直接刪：一般 bot 的檔被移到保留區（本機 `<data_dir>/outbox-expired/<bot_id>/`、遠端 `~/<remote root>/outbox-expired/<bot_id>/`，目錄 0700、檔案 0600），留 `[server] outbox_expired_keep_days` 天（預設 7 天）後才真的刪（SPEC §6.5f）。分享用 bot 不進保留區，照 §20.5 政策。
+
+- `GET .../expired`（僅 User）回 `{"files":[{"name":"<相對路徑>","size":123,"expired_at":<unix 秒>,"delete_at":<unix 秒>}],"keep_days":7}`，`expired_at` 是搬進保留區的時間（搬移當下更新的 mtime／ctime 較晚者）、`delete_at = expired_at + keep_days*86400`，新的排前面、最多 300 筆。列的規則與一般清單相同：隱藏檔／被擋名字（資料夾名也算）／內容是 SQLite 或 PEM 私鑰的檔、symlink 與硬連結都不列；保留區不存在回空清單；bot 不存在 404。遠端 bot 走 ssh 列（列表時順手清掉超過保留天數的檔），連不上 → `200 {"files":[],"keep_days":7,"reason":"outbox_remote_unreachable","host":…}`，目錄不可信 → `200 {"files":[],"keep_days":7,"reason":"outbox_untrusted"}`。
+- `POST .../expired/restore`（僅 User）body `{"name":"<相對路徑>"}`：把保留區的檔搬回 outbox，mtime／ctime 都設成現在（全新 1 小時）、權限 0600、目錄 0700，搬移與叫回都重跑同一套擋名／內容／symlink 檢查。回 `{"restored_name":"<搬回後的相對路徑>"}`；同名已在 outbox 時不覆蓋，改名加 ` (2)`、` (3)`…後綴（副檔名前，如 `report (2).pdf`）。錯誤：缺 `name` 400 `bad_request`；被擋的名字／內容、symlink、路徑不合法 → 400 `{"error":"bad_request","reason":"outbox_untrusted"}`；保留區沒有這個檔 → 404 `{"error":"not_found","what":"file"}`；bot 不存在 → 404 `{"error":"not_found","what":"bot"}`；遠端連不上 → 409 `outbox_remote_unreachable`。一顆 bot 的保留檔只能由 User 對那顆 bot 叫回，Bot principal 一律 403 `user_only`，也讀不到別顆的保留區。
 
 ### `GET /api/bots/{id}/outbox/file?path=<相對路徑>`
 下載 outbox 裡的一個檔案。`path` 是清單裡的 `name`（可含子資料夾，如 `報價_Q-1/報價單.pdf`；要 URL-encode），逐段驗證（不准 `..`、空段、隱藏段、被擋的名字，最多 33 段）後從 outbox 起逐層 `openat(O_NOFOLLOW)` 打開；路徑上任何一層是符號連結、最後不是一般檔案，或是上面「一律不列」的那幾類，都是 `404 {"what":"file"}`（指到 scratchpad 的絕對路徑或符號連結一樣 404）；缺 `path` 400；bot 不存在 404；遠端主機的 bot 走 ssh 取檔（同樣逐段驗證、逐層確認不是符號連結），連不上那台 409 `outbox_remote_unreachable`；大於 64 MiB，或檢查大小後又長大的檔案，409 `file_too_large`。 回應是串流：`Content-Length` 為驗證當下量到的大小；大小超過 64 MiB 在回 200 之前就 `409 file_too_large`；送到一半失敗（檔案被截短、遠端斷線、遠端 60 秒沒有資料）時連線中斷，不會當成完整的 200。

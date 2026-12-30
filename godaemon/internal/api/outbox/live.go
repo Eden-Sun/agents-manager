@@ -72,7 +72,7 @@ func listLive(w http.ResponseWriter, r *http.Request, d deps.Deps, env outboxrem
 }
 
 func listFiles(ctx context.Context, d deps.Deps, env outboxremote.Env, id string, now int64) (map[string]any, error) {
-	body, handled, err := outboxremote.ListFor(ctx, env, id, uint64(max(now, 0)))
+	body, handled, err := outboxremote.ListFor(ctx, env, id, uint64(max(now, 0)), d.OutboxExpiredKeepDays)
 	if err != nil {
 		return nil, err
 	}

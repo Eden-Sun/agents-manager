@@ -133,7 +133,7 @@ func TestARemoteBotsOutboxIsListedAndDownloadedOverSSH(t *testing.T) {
 		return io.NopCloser(bytes.NewReader(append([]byte(fmt.Sprintf("AM_OUTBOX_FILE %d\n", len(png))), png...))), nil
 	}
 	env := &fakeEnv{host: host, conn: conn}
-	v, handled, err := ListFor(context.Background(), env, botID, 0)
+	v, handled, err := ListFor(context.Background(), env, botID, 0, 0)
 	if err != nil || !handled || v["host"] != host || v["files"].([]Entry)[0].Name != "shot.png" {
 		t.Fatalf("%v %v %v", v, handled, err)
 	}
@@ -210,7 +210,7 @@ func TestAKnownDownHostAnswersUnreachableWithoutDialingSSH(t *testing.T) {
 	conn.exec = func(string) ([]byte, error) { return []byte("AM_OUTBOX_OK\n"), nil }
 	conn.stream = replyStream(nil)
 	env := &fakeEnv{host: host, conn: conn}
-	v, handled, err := ListFor(context.Background(), env, botID, 0)
+	v, handled, err := ListFor(context.Background(), env, botID, 0, 0)
 	if err != nil || !handled || v["reason"] != "outbox_remote_unreachable" || v["host"] != host {
 		t.Fatalf("%v %v", v, err)
 	}
@@ -246,28 +246,28 @@ func TestARemoteShareBotsOutboxListingIsKeptAndNeverGarbageCollected(t *testing.
 		return []byte("AM_OUTBOX_OK\n7 2000 2100\t00\tshot.png\nAM_OUTBOX_DONE\n"), nil
 	}
 	env := &fakeEnv{host: host, conn: conn, share: map[string]bool{"01SHARED": true}}
-	v, _, _ := ListFor(context.Background(), env, "01SHARED", 0)
+	v, _, _ := ListFor(context.Background(), env, "01SHARED", 0, 0)
 	f := v["files"].([]Entry)
 	if v["kept"] != true || v["keep_days"] != shareKeepDays || v["ttl_secs"] != nil || f[0].ExpiresAt != nil || f[0].Name != "shot.png" || strings.Contains(conn.lastScript(), "rm -f") {
 		t.Fatalf("%v", v)
 	}
-	v, _, _ = ListFor(context.Background(), env, "01PLAIN", 0)
-	if v["ttl_secs"] != uint64(outbox.TTLSecs) || v["kept"] != nil || v["files"].([]Entry)[0].ExpiresAt == nil || !strings.Contains(conn.lastScript(), "-exec rm -f") {
+	v, _, _ = ListFor(context.Background(), env, "01PLAIN", 0, 0)
+	if v["ttl_secs"] != uint64(outbox.TTLSecs) || v["kept"] != nil || v["files"].([]Entry)[0].ExpiresAt == nil || !strings.Contains(conn.lastScript(), "-mmin +60") || !strings.Contains(conn.lastScript(), "outbox-expired") || strings.Contains(conn.lastScript(), "-exec rm -f") {
 		t.Fatalf("%v", v)
 	}
 	env.shareErr = errors.New("shared_bots unreadable")
-	v, _, _ = ListFor(context.Background(), env, "01PLAIN", 0)
+	v, _, _ = ListFor(context.Background(), env, "01PLAIN", 0, 0)
 	if v["kept"] != true || strings.Contains(conn.lastScript(), "rm -f") {
 		t.Fatalf("unreadable share flag must not delete: %v", v)
 	}
 }
 
 func TestALocalBotIsNotHandledRemotely(t *testing.T) {
-	v, handled, err := ListFor(context.Background(), &fakeEnv{host: LocalHost}, botID, 0)
+	v, handled, err := ListFor(context.Background(), &fakeEnv{host: LocalHost}, botID, 0, 0)
 	if v != nil || handled || err != nil {
 		t.Fatal(v, handled, err)
 	}
-	if _, _, err := ListFor(context.Background(), &fakeEnv{host: "h"}, "", 0); lcOf(t, err).Kind != ports.LcNotFound {
+	if _, _, err := ListFor(context.Background(), &fakeEnv{host: "h"}, "", 0, 0); lcOf(t, err).Kind != ports.LcNotFound {
 		t.Fatal(err)
 	}
 }

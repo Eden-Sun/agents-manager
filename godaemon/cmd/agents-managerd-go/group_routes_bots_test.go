@@ -48,6 +48,8 @@ var botsGroupRoutes = map[string][]string{
 		"GET /api/bots/{id}/outbox/file",
 		"DELETE /api/bots/{id}/outbox/file",
 		"POST /api/bots/{id}/outbox/ticket",
+		"GET /api/bots/{id}/outbox/expired",
+		"POST /api/bots/{id}/outbox/expired/restore",
 		"GET /api/bots/{id}/local-image",
 	},
 }

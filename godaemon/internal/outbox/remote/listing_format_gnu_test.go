@@ -27,7 +27,7 @@ case "$*" in
 esac
 exec /usr/bin/stat "$@"
 `, fractional, failMeta))
-	out = shOut(t, ListScript(physical(t, dir)), "PATH="+bin+":"+os.Getenv("PATH"), "AM_TEST_STAT_LOG="+logPath)
+	out = shOut(t, ListScript(physical(t, dir), 0), "PATH="+bin+":"+os.Getenv("PATH"), "AM_TEST_STAT_LOG="+logPath)
 	raw, err := os.ReadFile(logPath)
 	must(t, err)
 	return out, string(raw)

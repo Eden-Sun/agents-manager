@@ -24,6 +24,7 @@ GET /api/bots/{id}/local-image access=user child=refused group=outbox bot=user_o
 GET /api/bots/{id}/meeting/upcoming access=user child=refused group=ai-text bot=user_only
 GET /api/bots/{id}/messages access=user+bot child=to_rust bot=any_bot
 GET /api/bots/{id}/outbox access=user child=refused group=outbox bot=user_only
+GET /api/bots/{id}/outbox/expired access=user child=to_rust group=outbox bot=user_only
 GET /api/bots/{id}/outbox/file access=user child=refused group=outbox bot=user_only
 GET /api/bots/{id}/pending-question access=user child=to_rust group=core
 GET /api/bots/{id}/preview access=user+bot child=served group=preview bot=any_bot
@@ -162,6 +163,7 @@ POST /api/bots/{id}/login access=user+bot child=refused group=core bot=user_or_a
 POST /api/bots/{id}/meeting access=user+bot child=refused group=ai-text bot=any_bot
 POST /api/bots/{id}/meeting/prepare access=user child=refused group=ai-text bot=user_only
 POST /api/bots/{id}/member access=user+bot child=refused group=core bot=any_bot
+POST /api/bots/{id}/outbox/expired/restore access=user child=refused group=outbox bot=user_only
 POST /api/bots/{id}/outbox/file-page access=user child=refused group=preview bot=user_only
 POST /api/bots/{id}/outbox/ticket access=user child=refused group=outbox bot=user_only
 POST /api/bots/{id}/pane/move-to-tab access=user+bot child=refused group=bot-ops bot=user_or_agm

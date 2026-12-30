@@ -16,17 +16,18 @@ import (
 )
 
 type Deps struct {
-	DB             *sql.DB
-	LiveStore      *db.CoreStore
-	DataDir        string
-	UIToken        auth.Token
-	ServiceTokens  map[string]auth.Token
-	FleetOperators func(ctx context.Context) []string
-	Upstream       http.Handler
-	Gate           Gate
-	Live           bool
-	Refuse         func(method, pattern string) http.Handler
-	WSTickets      *wsticket.Store
+	DB                    *sql.DB
+	LiveStore             *db.CoreStore
+	DataDir               string
+	OutboxExpiredKeepDays int
+	UIToken               auth.Token
+	ServiceTokens         map[string]auth.Token
+	FleetOperators        func(ctx context.Context) []string
+	Upstream              http.Handler
+	Gate                  Gate
+	Live                  bool
+	Refuse                func(method, pattern string) http.Handler
+	WSTickets             *wsticket.Store
 }
 
 type Access int
