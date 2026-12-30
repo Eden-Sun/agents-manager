@@ -40,6 +40,7 @@ var (
 	ErrNotEntry    = errors.New("meeting_other_bot")
 	ErrState       = errors.New("meeting_state")
 	ErrChanged     = errors.New("meeting_changed")
+	ErrDeckChanged = errors.New("deck_changed")
 	ErrCleanup     = errors.New("meeting_cleanup")
 
 	ErrRepeatOff          = errors.New("repeat_speak_off")

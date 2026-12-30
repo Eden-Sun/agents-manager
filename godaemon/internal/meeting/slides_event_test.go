@@ -90,7 +90,7 @@ func installSlidesSession(s *Service, pages int) {
 
 func sharePage(t *testing.T, s *Service) int {
 	t.Helper()
-	out, err := s.Slides(t.Context(), "state", "")
+	out, err := s.Slides(t.Context(), "state", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,10 +103,10 @@ func TestSlidesShareContinueAfterPageLoss(t *testing.T) {
 	s, f := slidesService(t, true)
 	installSlidesSession(s, 2)
 	ctx := t.Context()
-	if _, err := s.Slides(ctx, "share", ""); err != nil {
+	if _, err := s.Slides(ctx, "share", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Slides(ctx, "next", ""); err != nil {
+	if _, err := s.Slides(ctx, "next", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := sharePage(t, s); got != 2 {
@@ -116,7 +116,7 @@ func TestSlidesShareContinueAfterPageLoss(t *testing.T) {
 	f.slidePhase = "lost"
 	f.slideEnded = "stopped_by_page"
 	f.slideCmds = nil
-	if _, err := s.Slides(ctx, "share", ""); err != nil {
+	if _, err := s.Slides(ctx, "share", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := sharePage(t, s); got != 2 {
@@ -136,7 +136,7 @@ func TestSlidesShareContinueAfterPageLoss(t *testing.T) {
 	f.slidePhase = "idle"
 	f.slideEnded = "stopped_by_user"
 	f.slideCmds = nil
-	if _, err := s.Slides(ctx, "share", ""); err != nil {
+	if _, err := s.Slides(ctx, "share", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := sharePage(t, s); got != 1 {
@@ -148,14 +148,14 @@ func TestSlidesIgnoredShareChangesNothing(t *testing.T) {
 	s, f := slidesService(t, true)
 	installSlidesSession(s, 2)
 	ctx := t.Context()
-	if _, err := s.Slides(ctx, "share", ""); err != nil {
+	if _, err := s.Slides(ctx, "share", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Slides(ctx, "next", ""); err != nil {
+	if _, err := s.Slides(ctx, "next", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.slideCmds = nil
-	out, err := s.Slides(ctx, "share", "")
+	out, err := s.Slides(ctx, "share", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestSlidesTurnDuringUnknown(t *testing.T) {
 	ctx := t.Context()
 	f.slideSharing = true
 	f.slidePhase = "unknown"
-	if _, err := s.Slides(ctx, "next", ""); err != nil {
+	if _, err := s.Slides(ctx, "next", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := sharePage(t, s); got != 2 {
@@ -194,7 +194,7 @@ func TestSlidesTurnDuringUnknown(t *testing.T) {
 		t.Fatalf("turn during unknown must send the picture, cmds=%v", f.slideCmds)
 	}
 	f.slideShowFail = true
-	_, _ = s.Slides(ctx, "previous", "")
+	_, _ = s.Slides(ctx, "previous", "", "")
 	f.slideShowFail = false
 	if got := sharePage(t, s); got != 2 {
 		t.Fatalf("failed send during unknown must not move the counter, got %d", got)

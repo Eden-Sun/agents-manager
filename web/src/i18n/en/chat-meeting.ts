@@ -11,6 +11,7 @@ const dict: Dict = {
   '另一顆 Bot 已經備好簡報。': 'Another bot already has slides prepared.',
   '簡報分享沒有開啟。': 'Slide sharing is turned off.',
   '這份投影片屬於另一個專案': 'These slides belong to another project',
+  '簡報已換過一組，請重新上傳': 'The slide set was replaced; please upload again',
   '尚未分享': 'Not sharing yet',
   '第 {n} / {m} 頁': 'Page {n} / {m}',
   '共 {m} 頁': '{m} pages',

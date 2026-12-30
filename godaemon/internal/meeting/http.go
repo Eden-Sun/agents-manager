@@ -15,6 +15,27 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return d.Decode(v) == nil && d.Decode(new(any)) == io.EOF
 }
 
+func slidesQuery(r *http.Request) (string, int, bool) {
+	q := r.URL.Query()
+	deck := 0
+	if q.Has("deck") {
+		n, err := strconv.Atoi(q.Get("deck"))
+		if err != nil || n < 0 {
+			return "", 0, false
+		}
+		deck = n
+	}
+	return q.Get("meeting_id"), deck, true
+}
+
+func slidesRefused(w http.ResponseWriter, err error) bool {
+	if err == ErrChanged || err == ErrDeckChanged {
+		respond(w, http.StatusConflict, map[string]string{"error": err.Error(), "message": messages[err.Error()]})
+		return true
+	}
+	return false
+}
+
 func respond(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -130,8 +151,16 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !decode(w, r, &body) {
 			return
 		}
-		result, slideErr := s.Slides(r.Context(), body.Command, body.Label)
+		meetingID, _, ok := slidesQuery(r)
+		if !ok {
+			err = ErrInvalid
+			break
+		}
+		result, slideErr := s.Slides(r.Context(), body.Command, body.Label, meetingID)
 		if slideErr != nil {
+			if slidesRefused(w, slideErr) {
+				return
+			}
 			err = slideErr
 			break
 		}
@@ -142,19 +171,36 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respond(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 			return
 		}
-		if slideErr := s.BeginSlidesPages(); slideErr != nil {
+		meetingID, _, ok := slidesQuery(r)
+		if !ok {
+			err = ErrInvalid
+			break
+		}
+		deck, slideErr := s.BeginSlidesPages(meetingID)
+		if slideErr != nil {
+			if slidesRefused(w, slideErr) {
+				return
+			}
 			err = slideErr
 			break
 		}
-		respond(w, http.StatusOK, map[string]any{"result": true})
+		respond(w, http.StatusOK, map[string]any{"result": true, "deck": deck})
 		return
 	case "POST /api/meeting/slides/pages/finish":
 		if !s.cfg.Slides {
 			respond(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 			return
 		}
-		count, slideErr := s.FinishSlidesPages(r.Context())
+		meetingID, deck, ok := slidesQuery(r)
+		if !ok {
+			err = ErrInvalid
+			break
+		}
+		count, slideErr := s.FinishSlidesPages(r.Context(), meetingID, deck)
 		if slideErr != nil {
+			if slidesRefused(w, slideErr) {
+				return
+			}
 			err = slideErr
 			break
 		}
@@ -165,13 +211,21 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respond(w, http.StatusNotFound, map[string]string{"error": "not_found"})
 			return
 		}
+		meetingID, deck, ok := slidesQuery(r)
+		if !ok {
+			err = ErrInvalid
+			break
+		}
 		body, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSlidePageBytes+4096))
 		n, convErr := strconv.Atoi(r.PathValue("n"))
 		if readErr != nil || convErr != nil {
 			err = ErrInvalid
 			break
 		}
-		if slideErr := s.PutSlidesPage(n, body); slideErr != nil {
+		if slideErr := s.PutSlidesPage(n, body, meetingID, deck); slideErr != nil {
+			if slidesRefused(w, slideErr) {
+				return
+			}
 			err = slideErr
 			break
 		}

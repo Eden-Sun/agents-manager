@@ -26,6 +26,7 @@ const (
 
 type slidePages struct {
 	mu             sync.Mutex
+	deck           int
 	pending        [][]byte
 	pendingBytes   int
 	shown          [][]byte
@@ -65,16 +66,28 @@ func validSlideJPEG(jpeg []byte) bool {
 	return cfg.Width > 0 && cfg.Width <= maxSlideWidth && cfg.Height > 0 && cfg.Height <= maxSlideHeight
 }
 
-func (p *slidePages) begin() {
+func (p *slidePages) begin() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.pending = nil
 	p.pendingBytes = 0
+	p.deck++
+	return p.deck
 }
 
-func (p *slidePages) put(n int, jpeg []byte) error {
+func (p *slidePages) deckErr(deck int) error {
+	if deck > 0 && deck != p.deck {
+		return ErrDeckChanged
+	}
+	return nil
+}
+
+func (p *slidePages) put(n int, jpeg []byte, deck int) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if err := p.deckErr(deck); err != nil {
+		return err
+	}
 	if n != len(p.pending)+1 || n > maxSlidePages || !validSlideJPEG(jpeg) {
 		return ErrInvalid
 	}
@@ -88,9 +101,12 @@ func (p *slidePages) put(n int, jpeg []byte) error {
 	return nil
 }
 
-func (p *slidePages) finish() (int, error) {
+func (p *slidePages) finish(deck int) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if err := p.deckErr(deck); err != nil {
+		return 0, err
+	}
 	if len(p.pending) == 0 {
 		return 0, ErrInvalid
 	}
@@ -166,6 +182,7 @@ func (p *slidePages) counts() (pages int, current int) {
 func (p *slidePages) clear() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.deck = 0
 	p.pending = nil
 	p.pendingBytes = 0
 	p.shown = nil
@@ -267,7 +284,20 @@ func slideErrResult(err error) string {
 	if errors.Is(err, ErrState) {
 		return "state"
 	}
+	if errors.Is(err, ErrChanged) {
+		return "meeting_changed"
+	}
+	if errors.Is(err, ErrDeckChanged) {
+		return "deck_changed"
+	}
 	return "other"
+}
+
+func slidesMeetingErr(r *session, meetingID string) error {
+	if meetingID != "" && meetingID != r.view.ID {
+		return ErrChanged
+	}
+	return nil
 }
 
 func slideNum(m map[string]any, key string) int {
@@ -331,7 +361,7 @@ func (s *Service) slideLog(r *session, action, result string, candidates *int, a
 	slideLogLine(r.view.ID, action, result, current, count, attempt, candidates, already, labelled, label, extra)
 }
 
-func (s *Service) BeginSlidesPages() error {
+func (s *Service) BeginSlidesPages(meetingID string) (int, error) {
 	unlock := s.lockSlides(false)
 	defer unlock()
 	r, err := s.slidesSession(false)
@@ -343,22 +373,29 @@ func (s *Service) BeginSlidesPages() error {
 		}
 		s.mu.Unlock()
 		slideLogLine(id, "begin", slideErrResult(err), 0, 0, 0, nil, false, false, "", nil)
-		return err
+		return 0, err
 	}
-	r.slides.begin()
+	if err := slidesMeetingErr(r, meetingID); err != nil {
+		s.slideLog(r, "begin", slideErrResult(err), nil, false, false)
+		return 0, err
+	}
+	deck := r.slides.begin()
 	s.slideLog(r, "begin", "ok", nil, false, false)
-	return nil
+	return deck, nil
 }
 
-func (s *Service) PutSlidesPage(n int, jpeg []byte) error {
+func (s *Service) PutSlidesPage(n int, jpeg []byte, meetingID string, deck int) error {
 	r, err := s.slidesSession(false)
 	if err != nil {
 		return err
 	}
-	return r.slides.put(n, jpeg)
+	if err := slidesMeetingErr(r, meetingID); err != nil {
+		return err
+	}
+	return r.slides.put(n, jpeg, deck)
 }
 
-func (s *Service) FinishSlidesPages(ctx context.Context) (int, error) {
+func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck int) (int, error) {
 	unlock := s.lockSlides(false)
 	defer unlock()
 	r, err := s.slidesSession(false)
@@ -372,8 +409,12 @@ func (s *Service) FinishSlidesPages(ctx context.Context) (int, error) {
 		slideLogLine(id, "finish", slideErrResult(err), 0, 0, 0, nil, false, false, "", nil)
 		return 0, err
 	}
+	if err := slidesMeetingErr(r, meetingID); err != nil {
+		s.slideLog(r, "finish", slideErrResult(err), nil, false, false)
+		return 0, err
+	}
 	prevShown, prevCurrent := r.slides.snapshot()
-	n, err := r.slides.finish()
+	n, err := r.slides.finish(deck)
 	if err != nil {
 		s.slideLog(r, "finish", slideErrResult(err), nil, false, false)
 		return 0, err
@@ -417,7 +458,7 @@ func (s *Service) slidesSharing(ctx context.Context) (bool, error) {
 	return sharing, err
 }
 
-func (s *Service) Slides(ctx context.Context, cmd string, label string) (any, error) {
+func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingID string) (any, error) {
 	switch cmd {
 	case "share", "next", "previous":
 		unlock := s.lockSlides(false)
@@ -428,6 +469,9 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string) (any, er
 	}
 	r, err := s.slidesSession(cmd == "state")
 	if err != nil {
+		return nil, err
+	}
+	if err := slidesMeetingErr(r, meetingID); err != nil {
 		return nil, err
 	}
 	pages := r.slides
