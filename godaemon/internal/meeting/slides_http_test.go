@@ -57,7 +57,7 @@ func TestSlidesRouteOffIs404(t *testing.T) {
 	if len(f.slideCmds) != 0 {
 		t.Fatalf("trial off must not reach the joiner: %v", f.slideCmds)
 	}
-	if _, err := s.Slides(t.Context(), "state", ""); err == nil {
+	if _, err := s.Slides(t.Context(), "state", "", ""); err == nil {
 		t.Fatal("service Slides must refuse with the trial off")
 	}
 }
@@ -262,23 +262,23 @@ func TestSlidesPagesStayOutOfLogsAndEvents(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
 	defer slog.SetDefault(previous)
 	const secretLabel = "SECRET-LABEL-XYZ"
-	if err := s.BeginSlidesPages(); err != nil {
+	if _, err := s.BeginSlidesPages(""); err != nil {
 		t.Fatal(err)
 	}
 	bad := []byte("not a jpeg")
-	if err := s.PutSlidesPage(1, bad); err == nil || strings.Contains(err.Error(), "not a jpeg") {
+	if err := s.PutSlidesPage(1, bad, "", 0); err == nil || strings.Contains(err.Error(), "not a jpeg") {
 		t.Fatalf("bad page error must stay generic: %v", err)
 	}
-	if err := s.PutSlidesPage(1, slideJPEGBytes(t, 320, 180)); err != nil {
+	if err := s.PutSlidesPage(1, slideJPEGBytes(t, 320, 180), "", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.FinishSlidesPages(t.Context()); err != nil {
+	if _, err := s.FinishSlidesPages(t.Context(), "", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Slides(t.Context(), "share", secretLabel); err != nil {
+	if _, err := s.Slides(t.Context(), "share", secretLabel, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Slides(t.Context(), "next", ""); err != nil {
+	if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	joinedEvents := strings.Join(f.events, "\n")
@@ -292,19 +292,19 @@ func TestSlidesPagesStayOutOfLogsAndEvents(t *testing.T) {
 func TestSlidesPagesClearedWhenMeetingEnds(t *testing.T) {
 	s, _ := liveSlides(t)
 	good := slideJPEGBytes(t, 320, 180)
-	if err := s.BeginSlidesPages(); err != nil {
+	if _, err := s.BeginSlidesPages(""); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutSlidesPage(1, good); err != nil {
+	if err := s.PutSlidesPage(1, good, "", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.FinishSlidesPages(t.Context()); err != nil {
+	if _, err := s.FinishSlidesPages(t.Context(), "", 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginSlidesPages(); err != nil {
+	if _, err := s.BeginSlidesPages(""); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.PutSlidesPage(1, good); err != nil {
+	if err := s.PutSlidesPage(1, good, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	s.mu.Lock()
@@ -320,7 +320,124 @@ func TestSlidesPagesClearedWhenMeetingEnds(t *testing.T) {
 	r.view.State = InMeeting
 	r.view.Ready = true
 	s.mu.Unlock()
-	if _, err := s.FinishSlidesPages(t.Context()); err == nil {
+	if _, err := s.FinishSlidesPages(t.Context(), "", 0); err == nil {
 		t.Fatal("pending set must be dropped when the meeting ends")
+	}
+}
+
+func TestSlidesJoinerMeetingMismatch(t *testing.T) {
+	s, f := liveSlides(t)
+	s.mu.Lock()
+	s.current.view.ID = "m1"
+	s.mu.Unlock()
+	f.joinerMeeting = "other"
+	if w := postSlides(t, s, `{"command":"state"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "meeting_changed") {
+		t.Fatalf("joiner on another meeting must refuse as meeting_changed: status %d body %s", w.Code, w.Body.String())
+	}
+	if len(f.slideCmds) != 0 {
+		t.Fatalf("nothing may reach another meeting's joiner, got %v", f.slideCmds)
+	}
+	f.joinerMeeting = "m1"
+	if w := postSlides(t, s, `{"command":"state"}`); w.Code != http.StatusOK {
+		t.Fatalf("joiner on the validated meeting: status %d body %s", w.Code, w.Body.String())
+	}
+	if f.slideMeetingID != "m1" {
+		t.Fatalf("service must pass its own meeting to the joiner even without a client meeting_id, got %q", f.slideMeetingID)
+	}
+}
+
+func TestSlidesWaitOrAlreadyDoesNotResetPage(t *testing.T) {
+	s, f := liveSlides(t)
+	if _, err := s.BeginSlidesPages(""); err != nil {
+		t.Fatal(err)
+	}
+	good := slideJPEGBytes(t, 320, 180)
+	if err := s.PutSlidesPage(1, good, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutSlidesPage(2, good, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinishSlidesPages(t.Context(), "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Slides(t.Context(), "share", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Slides(t.Context(), "next", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, reply := range []any{
+		map[string]any{"ok": false, "reason": "wait"},
+		map[string]any{"ok": true, "already": true},
+	} {
+		f.slideShareReply = reply
+		if _, err := s.Slides(t.Context(), "share", "", ""); err != nil {
+			t.Fatal(err)
+		}
+		out, err := s.Slides(t.Context(), "state", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := out.(map[string]any)
+		if m["page"] != 2 {
+			t.Fatalf("a wait/already answer must not reset to page 1: %v", out)
+		}
+	}
+}
+
+func TestSlidesMeetingAndDeckGuards(t *testing.T) {
+	s, _ := liveSlides(t)
+	s.mu.Lock()
+	s.current.view.ID = "m1"
+	s.mu.Unlock()
+	good := slideJPEGBytes(t, 320, 180)
+	if w := postPage(t, s, "/api/meeting/slides/pages/begin?meeting_id=other", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "meeting_changed") {
+		t.Fatalf("begin for another meeting: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/begin?meeting_id=m1", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"deck":1`) {
+		t.Fatalf("begin must return deck 1: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/1?meeting_id=other", good); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "meeting_changed") {
+		t.Fatalf("page for another meeting: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/1?deck=1", good); w.Code != http.StatusOK {
+		t.Fatalf("page with the newest deck: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/begin", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"deck":2`) {
+		t.Fatalf("second begin must return deck 2: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/1?deck=1", good); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "deck_changed") {
+		t.Fatalf("page with a superseded deck: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/1?deck=2", good); w.Code != http.StatusOK {
+		t.Fatalf("page with deck 2: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/2?deck=abc", good); w.Code != http.StatusBadRequest {
+		t.Fatalf("unreadable deck: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/2?deck=0", good); w.Code != http.StatusOK {
+		t.Fatalf("deck 0 must stay unchecked: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/finish?deck=1", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "deck_changed") {
+		t.Fatalf("finish with a superseded deck: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/finish?meeting_id=other", nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "meeting_changed") {
+		t.Fatalf("finish for another meeting: status %d body %s", w.Code, w.Body.String())
+	}
+	if w := postPage(t, s, "/api/meeting/slides/pages/finish?deck=2&meeting_id=m1", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"pages":2`) {
+		t.Fatalf("finish with deck 2: status %d body %s", w.Code, w.Body.String())
+	}
+	mux := http.NewServeMux()
+	mux.Handle("POST /api/meeting/slides", s)
+	for path, want := range map[string]int{"/api/meeting/slides?meeting_id=other": http.StatusConflict, "/api/meeting/slides?meeting_id=m1": http.StatusOK, "/api/meeting/slides": http.StatusOK} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(`{"command":"state"}`)))
+		if w.Code != want {
+			t.Fatalf("slides command %s: status %d body %s", path, w.Code, w.Body.String())
+		}
+		if want == http.StatusConflict && !strings.Contains(w.Body.String(), "meeting_changed") {
+			t.Fatalf("slides command %s must refuse as meeting_changed: %s", path, w.Body.String())
+		}
 	}
 }

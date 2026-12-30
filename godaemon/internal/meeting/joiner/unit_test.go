@@ -278,3 +278,29 @@ func TestAnUnreadableRecordBlocksNothingAndKillsNothingUnknown(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+func TestJoinerSlidesRefusesAnotherMeeting(t *testing.T) {
+	j := &Joiner{cfg: Config{Slides: true}}
+	j.id = "B"
+	j.now = &session{}
+	_, err := j.Slides(context.Background(), "A", "state", "")
+	var coded interface{ Problem() (string, string) }
+	if !errors.As(err, &coded) {
+		t.Fatalf("Slides for meeting A against joiner meeting B: err = %v, want coded meeting_changed", err)
+	}
+	if code, _ := coded.Problem(); code != CodeMeetingChanged {
+		t.Fatalf("Slides for meeting A against joiner meeting B: code = %q, want %q", code, CodeMeetingChanged)
+	}
+	_, err = j.ShowSlide(context.Background(), "A", 1, []byte{0xFF, 0xD8, 0xFF})
+	if !errors.As(err, &coded) {
+		t.Fatalf("ShowSlide for meeting A against joiner meeting B: err = %v, want coded meeting_changed", err)
+	}
+	if code, _ := coded.Problem(); code != CodeMeetingChanged {
+		t.Fatalf("ShowSlide for meeting A against joiner meeting B: code = %q, want %q", code, CodeMeetingChanged)
+	}
+	empty := &Joiner{cfg: Config{Slides: true}}
+	empty.id = "B"
+	if _, err := empty.Slides(context.Background(), "A", "state", ""); !errors.Is(err, ErrEnded) {
+		t.Fatalf("Slides with no session: err = %v, want ErrEnded", err)
+	}
+}

@@ -211,6 +211,8 @@ export function meetingCodeMessage(
       return t('簡報分享沒有開啟。')
     case 'slides_other_project':
       return t('這份投影片屬於另一個專案')
+    case 'deck_changed':
+      return t('簡報已換過一組，請重新上傳')
     case 'meeting_changed':
       return t('會議的情況剛剛變了，這次沒有打開任何開關。請看現在的狀態再按一次。')
     case 'meeting_state':

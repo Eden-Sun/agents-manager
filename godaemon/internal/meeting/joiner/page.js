@@ -264,17 +264,42 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const pumpBusy = new N.WeakSet();
       let grantedAt = 0, endedSinceGrant = false, lastEnd = null, wasAttached = false, seenAttached = false;
       let lastSentFrames = 0, lastSendAt = 0, lastSentBytes = 0;
-      let lastPressAt = 0, lastPressLabel = '', grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
+      let lastPressAt = 0, grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
       let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
-      let pendingEnd = null;
+      let pendingEnd = null, pendingStopByPage = false, pendingStopAt = 0;
       const slideEvent = (code, extra) => { try { send('slides:' + JSON.stringify(Object.assign({ code }, extra || {}))) } catch {} };
       const markEnded = reason => { lastEnd = reason; endedSinceGrant = true };
       const errName = err => String(err && err.name ? err.name : 'Error').slice(0, 40);
-      const senderOf = () => { for (const pc of pcs) { try { if (pc.signalingState === 'closed') continue; const s = pc.getSenders().find(x => x.track && slideTracks.has(x.track)); if (s) return { pc, sender: s } } catch {} } return null };
+      const senderOf = () => {
+        let best = null, bestScore = -1;
+        for (const pc of pcs) {
+          try {
+            if (pc.signalingState === 'closed') continue;
+            for (const s of pc.getSenders()) {
+              if (!s.track || !slideTracks.has(s.track)) continue;
+              const live = s.track.readyState !== 'ended';
+              const connected = pc.connectionState === 'connected';
+              const score = live ? (connected ? 3 : 2) : (connected ? 1 : 0);
+              if (score > bestScore) { bestScore = score; best = { pc, sender: s } }
+            }
+          } catch {}
+        }
+        return best;
+      };
       const attachedNow = () => { const a = senderOf(); return !!a && a.sender.track.readyState !== 'ended' };
       const anyVideoSender = () => pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && x.track.kind === 'video') } catch { return false } });
       const connCount = () => pcs.filter(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(x => x.track && slideTracks.has(x.track)) } catch { return false } }).length;
+      const resolvePendingStop = () => {
+        if (!pendingStopByPage) return;
+        if (N.now() - pendingStopAt < 200) return;
+        pendingStopByPage = false;
+        pendingStopAt = 0;
+        if (stopCause) return;
+        if (attachedNow()) { slideEvent('clone_stopped', { connections: connCount() }); return }
+        if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
+      };
       const runningShare = () => {
+        if (pendingStopByPage) return true;
         const nowMs = N.now();
         return attachedNow() || (grantedAt > 0 && !endedSinceGrant && (nowMs - grantedAt < 15000 || (lastAttachedAt >= grantedAt && nowMs - lastAttachedAt <= 10000)));
       };
@@ -288,8 +313,12 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
             const mine = senderOf();
             const wasSending = !!mine && mine.sender.track === t;
             const othersSending = [...slideTracks].some(x => x !== t && x.readyState !== 'ended' && pcs.some(pc => { try { return pc.signalingState !== 'closed' && pc.getSenders().some(sd => sd.track === x) } catch { return false } }));
-            if ((!othersLive || (wasSending && !othersSending)) && lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
-            else if (othersLive) slideEvent('clone_stopped', { connections: connCount() });
+            if (!othersLive) { pendingStopByPage = false; if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
+            else if (wasSending && !othersSending) {
+              if (!slideTimer) { if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } }
+              else { pendingStopByPage = true; pendingStopAt = N.now() }
+            }
+            else slideEvent('clone_stopped', { connections: connCount() });
           }
           t.__amStopLogged = true;
           origStop();
@@ -342,6 +371,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) { const reason = pendingEnd; pendingEnd = null; markEnded(reason); slideEvent('lost', Object.assign({ reason }, termExtra())) }
       };
       const computePhase = () => {
+        if (pendingStopByPage) return 'unknown';
         confirmLost();
         const a = senderOf();
         const attached = !!a && a.sender.track.readyState !== 'ended';
@@ -354,7 +384,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (seenAttached && !attached && lastAttachedAt > 0 && N.now() - lastAttachedAt > 10000) return 'lost';
         if (endedSinceGrant) return 'idle';
         const startRef = grantedAt || lastPressAt;
-        if (startRef && lastRiseAt === 0 && N.now() - startRef <= 30000) return 'starting';
+        if (startRef && lastRiseAt === 0 && N.now() - startRef <= (grantedAt ? 30000 : 10000)) return 'starting';
         if (seenAttached || grantedAt) return 'unknown';
         return 'idle';
       };
@@ -402,6 +432,8 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         wasAttached = false;
         seenAttached = false;
         pendingEnd = null;
+        pendingStopByPage = false;
+        pendingStopAt = 0;
         endedSinceGrant = true;
         lastSentFrames = 0;
         lastSentBytes = 0;
@@ -409,13 +441,29 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         lastSendAt = 0;
         if (sg) sg.clearRect(0, 0, 1280, 720);
       };
+      const registerOurClones = (before, c) => {
+        const after = c.getTracks();
+        before.forEach((t, i) => { if (slideTracks.has(t) && t.kind === 'video' && after[i] && after[i].kind === t.kind) registerTrack(after[i]) });
+      };
       const wrapStreamClone = st => {
         if (!st || st.__amWrapped) return st;
         st.__amWrapped = true;
         const origClone = st.clone.bind(st);
-        st.clone = () => { const c = origClone(); wrapStreamClone(c); c.getVideoTracks().forEach(registerTrack); return c };
+        st.clone = () => { const before = st.getTracks(); const c = origClone(); wrapStreamClone(c); registerOurClones(before, c); return c };
         return st;
       };
+      try {
+        if (N.Stream && N.Stream.prototype && !N.Stream.prototype.__amCloneWrapped) {
+          N.Stream.prototype.__amCloneWrapped = true;
+          const origStreamClone = N.Stream.prototype.clone;
+          N.Stream.prototype.clone = function () {
+            const before = this.getTracks();
+            const c = origStreamClone.call(this);
+            if (before.some(t => slideTracks.has(t))) { wrapStreamClone(c); registerOurClones(before, c) }
+            return c;
+          };
+        }
+      } catch {}
       media.getDisplayMedia = async () => {
         if (expired) { slideEvent('asked', { result: 'refused', why: 'expired' }); return denied() }
         if (!armedUntil || N.now() > armedUntil) { slideEvent('asked', { result: 'refused', why: 'not_armed' }); return denied() }
@@ -436,8 +484,9 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
           drawSlide();
           void pumpFrame();
           slideTimer = N.setInterval(() => {
+            resolvePendingStop();
             const cur = attachedNow();
-            if (cur) { seenAttached = true; lastAttachedAt = N.now() }
+            if (cur) { seenAttached = true; lastAttachedAt = N.now(); lastEnd = null; endedSinceGrant = false }
             const aNow = senderOf();
             if (aNow && aNow.pc.connectionState !== lastConnState) { lastConnState = aNow.pc.connectionState; slideEvent('conn', { state: lastConnState, connections: connCount() }) }
             if (!cur && (wasAttached || seenAttached) && grantedAt && !endedSinceGrant) {
@@ -455,60 +504,62 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         }
         return slideStream;
       };
-      const shareRe = /share|screen|present|slides?|簡報|分享|螢幕|畫面/i;
-      const badRe = /全螢幕|full\s*screen|fullscreen|連結|link|copy|複製|停止|stop/i;
-      const labelOf = e => norm(e.getAttribute('aria-label') || e.textContent || e.title || '');
       const isRec = e => [e.getAttribute('aria-label'), e.textContent, e.title].some(v => recording.test(norm(v || '')));
-      const shareCandidates = () => buttons().filter(e => !isRec(e) && !badRe.test(labelOf(e)) && shareRe.test(labelOf(e)));
-      const menuGuard = e => !!(lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000 && labelOf(e) === lastPressLabel);
-      const menuButtons = list => list.filter(e => labelOf(e) !== lastPressLabel);
+      let pinnedControl = null, lastWasPageReset = false;
+      const toolbarEl = () => [...document.querySelectorAll('[role="group"]')].find(g => g.getAttribute('aria-label') === p.controls) || null;
+      const shareControls = () => {
+        if (pinnedControl) {
+          const e = pinnedControl;
+          const lab = e.getAttribute('aria-label') || '';
+          const group = toolbarEl();
+          if (e.isConnected && shown(e) && group && group.contains(e) && !isRec(e) && (lab.trim() === p.share.trim() || (lab.trim().includes('分享') && lab.trim() !== p.leave.trim()))) return [e];
+          pinnedControl = null;
+        }
+        const group = toolbarEl();
+        if (!group) return [];
+        return [...group.querySelectorAll('button')].filter(e => shown(e) && (e.getAttribute('aria-label') || '').trim() === p.share.trim() && !isRec(e));
+      };
       const termExtra = () => {
-        const c = shareCandidates();
+        const c = shareControls();
         if (!c.length) return { connections: connCount(), controlExists: false, controlDisabled: false, controlPressed: false };
         const e = c[0];
         return { connections: connCount(), controlExists: true, controlDisabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true', controlPressed: e.getAttribute('aria-pressed') === 'true' };
       };
-      const pressEl = e => {
+      const sharePress = () => {
+        if (runningShare()) return { ok: true, already: true, candidates: 0 };
+        const controls = shareControls();
+        if (!controls.length) return { ok: false, reason: 'not_found', buttons: [], candidates: 0 };
+        if (controls.length > 1) return { ok: false, reason: 'not_unique', buttons: [], candidates: controls.length };
+        const e = controls[0];
+        if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: [], candidates: 1 };
         const nowMs = N.now();
-        if (runningShare()) return { ok: true, already: true, candidates: shareCandidates().length };
-        armedUntil = nowMs + 30000;
+        if (!lastWasPageReset && lastPressAt && !grantedSincePress && nowMs - lastPressAt < 5000) return { ok: false, reason: 'wait', buttons: [], candidates: 1 };
+        const pressedBefore = e.getAttribute('aria-pressed') === 'true';
+        pinnedControl = e;
+        armedUntil = nowMs + 10000;
         lastPressAt = nowMs;
-        lastPressLabel = labelOf(e);
         grantedSincePress = false;
         e.click();
-        return { ok: true, candidates: shareCandidates().length };
-      };
-      const sharePress = label => {
-        if (runningShare()) return { ok: true, already: true, candidates: 0 };
-        const want = norm(label || '');
-        const all = shareCandidates();
-        if (!want) {
-          if (!all.length) return { ok: false, reason: 'not_found', buttons: [], candidates: 0 };
-          if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
-          if (all.length > 1) return { ok: false, reason: 'multiple', buttons: all.map(labelOf), candidates: all.length };
-          const e = all[0];
-          if (!/share|present|分享|簡報/i.test(labelOf(e))) return { ok: false, reason: 'multiple', buttons: all.map(labelOf), candidates: 1 };
-          if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
-          if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
-          return pressEl(e);
-        }
-        const found = all.filter(e => labelOf(e) === want);
-        if (!found.length) return { ok: false, reason: 'not_found', buttons: all.map(labelOf), candidates: all.length };
-        if (found.length > 1) return { ok: false, reason: 'not_unique', buttons: all.map(labelOf), candidates: all.length };
-        const e = found[0];
-        if (e.disabled || e.getAttribute('aria-disabled') === 'true') return { ok: false, reason: 'disabled', buttons: all.map(labelOf), candidates: all.length };
-        if (menuGuard(e)) return { ok: false, reason: 'menu_open', buttons: menuButtons(all).map(labelOf), candidates: menuButtons(all).length };
-        return pressEl(e);
+        setTimeout(() => {
+          if (expired) return;
+          const c = shareControls()[0];
+          slideEvent('after_press', {
+            asked: grantedSincePress,
+            controlExists: !!c,
+            pressed: c ? c.getAttribute('aria-pressed') === 'true' : false,
+            pressed_before: pressedBefore,
+            toolbar_exists: !!toolbarEl(),
+          });
+        }, 1000);
+        if (pressedBefore) { lastWasPageReset = true; lastPressAt = 0; armedUntil = 0; return { ok: false, reason: 'page_reset', buttons: [], candidates: 1 } }
+        lastWasPageReset = false;
+        return { ok: true, candidates: 1 };
       };
       return (cmd, token, label) => {
         if (token !== p.slidesToken || expired) return false;
         if (cmd === 'stop') { armedUntil = 0; stopCause = 'user'; slideEvent('stopped_by_user', termExtra()); markEnded('stopped_by_user'); stopSlides(); stopCause = ''; return true }
         if (cmd === 'share') return sharePress(label);
-        if (cmd === 'buttons') {
-          if (runningShare()) return [];
-          if (lastPressAt && !grantedSincePress && N.now() - lastPressAt < 3000) return [];
-          return shareCandidates().filter(e => !(lastPressAt && !grantedSincePress && N.now() - lastPressAt < 10000 && labelOf(e) === lastPressLabel)).map(labelOf);
-        }
+        if (cmd === 'buttons') return [];
         if (cmd === 'page') {
           let parsed = null;
           try { parsed = N.ParseJSON(label || ''); } catch { return false }

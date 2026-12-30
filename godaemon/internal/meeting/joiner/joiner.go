@@ -33,6 +33,7 @@ const (
 	CodeBrowserGone    = "browser_gone"
 	CodeWatchdog       = "watchdog"
 	CodeLeft           = "left"
+	CodeMeetingChanged = "meeting_changed"
 )
 
 var messages = map[string]string{
@@ -54,6 +55,7 @@ var messages = map[string]string{
 	CodeBrowserGone:    "會議瀏覽器已結束 / The meeting browser ended",
 	CodeWatchdog:       "daemon 沒有回應，頁面已離開 / The page left because the daemon did not answer",
 	CodeLeft:           "已離開會議 / Left the meeting",
+	CodeMeetingChanged: "會議已換成另一場 / The meeting was replaced by another one",
 }
 
 type Error struct {
