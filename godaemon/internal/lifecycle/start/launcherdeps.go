@@ -5,6 +5,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -69,4 +70,19 @@ func (d SetupLauncherDeps) ModelsList(ctx context.Context, host, kind string, id
 
 func (d SetupLauncherDeps) EffortChecked(ctx context.Context, bot db.Bot, host string) db.Bot {
 	return setup.EffortChecked(ctx, defaultIdentityModels{d.Extras}, bot, host)
+}
+
+func (d SetupLauncherDeps) MuseArgsRefusal(bot db.Bot, host string, extraArgs []string) string {
+	if bot.Kind != muse.Kind || d.PlanFor == nil {
+		return ""
+	}
+	plan, ok := d.PlanFor(host, bot.Kind, bot.Identity)
+	if !ok {
+		return ""
+	}
+	configured := ""
+	if bot.Model != nil {
+		configured = *bot.Model
+	}
+	return muse.ArgsOverrideRefusal(plan, configured, extraArgs)
 }

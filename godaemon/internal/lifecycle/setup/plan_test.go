@@ -53,3 +53,28 @@ func TestMuseNoModelRefusedAtPaneBuildWhenCachedDefaultBlocked(t *testing.T) {
 		t.Fatalf("no default row must start as today: %v", err)
 	}
 }
+
+func TestMuseArgsModelOverrideCheckedAtPaneBuild(t *testing.T) {
+	h := newHarness(t, "")
+	h.PlanFor = func(host, kind string, identity *string) (string, bool) {
+		return "Muse Code Everyday Usage", true
+	}
+	h.CachedModels = func(string, string, *string) (any, bool) {
+		return map[string]any{"models": []map[string]any{{"id": "muse-wonder-1.0", "is_default": true}}}, true
+	}
+	bot := testBot("muse")
+	bot.Model = nil
+	bot.ArgsJSON = `["--model","muse-wonder-1.0"]`
+	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run-1", "proj-alfa", nil); err == nil || !strings.Contains(err.Error(), "不能用 muse-wonder-1.0") {
+		t.Fatalf("a blocked --model in args must be refused at pane build: %v", err)
+	}
+	bot.ArgsJSON = `["--model=muse-ember-1.1"]`
+	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run-1", "proj-alfa", nil); err != nil {
+		t.Fatalf("an allowed --model in args wins over the blocked cached default: %v", err)
+	}
+	bot.Model = ptr("muse-ember-1.1")
+	bot.ArgsJSON = `["-m","muse-wonder-1.0"]`
+	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run-1", "proj-alfa", nil); err == nil || !strings.Contains(err.Error(), "不能用 muse-wonder-1.0") {
+		t.Fatalf("a blocked --model in args must be refused even with an allowed configured model: %v", err)
+	}
+}

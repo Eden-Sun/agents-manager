@@ -465,13 +465,21 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 		identityNow = *b.identity
 		identityChanging = strings.TrimSpace(strOr(identityNow)) != strings.TrimSpace(strOr(cur.Identity))
 	}
-	if cur.Kind == muse.Kind && (modelChanging || identityChanging) {
+	if cur.Kind == muse.Kind && (modelChanging || identityChanging || in.Args != nil) {
 		host, err := botHost(ctx, rt.Store, id)
 		if err != nil {
 			release()
 			return nil, up(err)
 		}
 		if msg := musePlanBlockedMessage(rt, host, cur.Kind, identityNow, modelNow); msg != "" {
+			release()
+			return nil, bad(msg)
+		}
+		effectiveArgs := storedBotArgs(cur.ArgsJSON)
+		if in.Args != nil {
+			effectiveArgs = *in.Args
+		}
+		if msg := musePlanArgsRefusal(rt, host, cur.Kind, identityNow, modelNow, effectiveArgs); msg != "" {
 			release()
 			return nil, bad(msg)
 		}
@@ -682,4 +690,12 @@ func execCount(ctx context.Context, s *db.CoreStore, stmt string, args ...any) (
 		return err
 	})
 	return n, err
+}
+
+func storedBotArgs(argsJSON string) []string {
+	var args []string
+	if err := serdejson.UnmarshalString(argsJSON, &args); err != nil {
+		return nil
+	}
+	return args
 }

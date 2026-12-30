@@ -104,3 +104,33 @@ func TestPatchToDefaultIdentityChecksPlanForBlockedModel(t *testing.T) {
 		t.Fatalf("going back to the unrestricted default account must pass: %v", err)
 	}
 }
+
+func TestCreateAndPatchRefuseBlockedModelInArgs(t *testing.T) {
+	e := newCoreEnv(t)
+	e.rt.Quotas = fakePlanReader{plan: restrictedMusePlan}
+	_, err := e.add(`{"name":"a1","kind":"muse","args":["--model","muse-wonder-1.0"]}`)
+	lc := wantLc(t, err, ports.LcBad, "")
+	if !strings.Contains(lc.Message, "目前方案（Muse Code Everyday Usage）不能用 muse-wonder-1.0") {
+		t.Fatalf("create with a blocked --model in args must be refused: %q", lc.Message)
+	}
+	if _, err := e.add(`{"name":"a2","kind":"muse","args":["--model=muse-ember-1.1"]}`); err != nil {
+		t.Fatalf("create with an allowed --model in args must pass: %v", err)
+	}
+	e.exec("INSERT INTO bots (id,project_id,name,kind,model,args_json,hook_token,created_at) VALUES ('bmuse','p1','m1','muse',NULL,'[]','tok',?)", db.Now())
+	patch := func(body string) error {
+		_, err := e.call(user, patchBotRoute, "PATCH", "/api/bots/bmuse", body)
+		return err
+	}
+	lc = wantLc(t, patch(`{"args":["-m","muse-wonder-1.0"]}`), ports.LcBad, "")
+	if !strings.Contains(lc.Message, "不能用 muse-wonder-1.0") {
+		t.Fatalf("patch setting a blocked --model in args must be refused: %q", lc.Message)
+	}
+	if err := patch(`{"args":["--model","muse-ember-1.1"]}`); err != nil {
+		t.Fatalf("patch setting an allowed --model in args must pass: %v", err)
+	}
+	e.rt.Quotas = fakePlanReader{plan: restrictedMusePlan}
+	e.exec("UPDATE bots SET args_json=? WHERE id='bmuse'", `["--model","muse-wonder-1.0"]`)
+	if err := patch(`{"name":"renamed2"}`); err != nil {
+		t.Fatalf("an unrelated patch must pass even with blocked stored args: %v", err)
+	}
+}

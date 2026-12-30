@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -252,6 +253,51 @@ func (s *Service) settleRestartIntent(ctx context.Context, intent string, res er
 
 func debugError(err error) string { return err.Error() }
 
+func (s *Service) musePlanPreflight(ctx context.Context, botID ports.BotID) error {
+	if s.d.PlanFor == nil {
+		return nil
+	}
+	bot, err := fetchBot(ctx, s, botID)
+	if err != nil {
+		return up(err)
+	}
+	if bot == nil || bot.Kind != muse.Kind {
+		return nil
+	}
+	host, err := botHost(ctx, s, botID)
+	if err != nil {
+		return up(err)
+	}
+	plan, ok := s.d.PlanFor(host, bot.Kind, bot.Identity)
+	if !ok {
+		return nil
+	}
+	configured := ""
+	if bot.Model != nil {
+		configured = strings.TrimSpace(*bot.Model)
+	}
+	extraArgs := append(append([]string{}, IdentityArgs(ctx, s.d.Identities, *bot, host)...), botArgs(*bot)...)
+	if msg := muse.ArgsOverrideRefusal(plan, configured, extraArgs); msg != "" {
+		return &ports.LcError{Kind: ports.LcBad, Message: msg}
+	}
+	effective := configured
+	if effective == "" {
+		if overrides := muse.ModelArgsValues(extraArgs); len(overrides) > 0 {
+			effective = overrides[0]
+		}
+	}
+	cachedDefault := ""
+	if effective == "" && s.d.CachedModels != nil {
+		if list, found := s.d.CachedModels(host, bot.Kind, bot.Identity); found {
+			cachedDefault = muse.DefaultModelOf(list)
+		}
+	}
+	if msg := muse.PlanStartRefusal(plan, true, effective, cachedDefault); msg != "" {
+		return &ports.LcError{Kind: ports.LcBad, Message: msg}
+	}
+	return nil
+}
+
 func (s *Service) restartStopAndStart(ctx context.Context, guard ports.BotLockGuard, botID ports.BotID, opts ports.StartOpts, stopping *string, fence *ports.HostFence) (ports.RunID, error) {
 	release := s.d.Holds.BeginHold(botID)
 	held := true
@@ -261,6 +307,9 @@ func (s *Service) restartStopAndStart(ctx context.Context, guard ports.BotLockGu
 		}
 	}()
 	if err := s.checkFence(ctx, botID, fence); err != nil {
+		return "", err
+	}
+	if err := s.musePlanPreflight(ctx, botID); err != nil {
 		return "", err
 	}
 	var stopped bool

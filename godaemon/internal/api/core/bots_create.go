@@ -217,6 +217,17 @@ func musePlanBlockedMessage(rt *Runtime, host, kind string, identity *string, mo
 	return muse.PlanBlockedMessage(plan, model)
 }
 
+func musePlanArgsRefusal(rt *Runtime, host, kind string, identity *string, configured string, args []string) string {
+	if kind != muse.Kind || rt.Quotas == nil {
+		return ""
+	}
+	plan, ok := rt.Quotas.PlanForAccount(rt.Identities, host, kind, identity)
+	if !ok {
+		return ""
+	}
+	return muse.ArgsOverrideRefusal(plan, configured, args)
+}
+
 func postBot(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
 	if rt.Store == nil || rt.Emit == nil || rt.Config == nil || rt.Creation == nil {
 		return nil, notWired("bots")
@@ -307,6 +318,9 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 		return nil, err
 	}
 	if msg := musePlanBlockedMessage(rt, host, b.Kind, identity, strOr(b.Model)); msg != "" {
+		return nil, bad(msg)
+	}
+	if msg := musePlanArgsRefusal(rt, host, b.Kind, identity, strOr(b.Model), b.Args); msg != "" {
 		return nil, bad(msg)
 	}
 	hostKnown := host == localHost || rt.Creation.HostKnown(ctx, host)
