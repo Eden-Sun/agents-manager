@@ -341,6 +341,7 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 				t.Role = ""
 			}
 		}
+		var cleared []string
 		if body.Auto != nil && *body.Auto {
 			for _, b := range tickBots(next, id) {
 				if b == bot {
@@ -357,12 +358,10 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 				} else {
 					next[otherKey] = ot
 				}
-				delete(a.failures, otherKey)
-				replacedBot = b
-				if cur := s.current; cur != nil && cur.view.BotID == b && cur.upcoming == id && !cur.view.Ready {
-					s.leave(cur, "cancelled", nil)
+				cleared = append(cleared, b)
+				if allowed[b] && replacedBot == "" {
+					replacedBot = b
 				}
-				break
 			}
 		}
 		if !t.Auto && !t.Notified && t.Role == "" {
@@ -373,6 +372,13 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 		if err := s.saveTicks(next); err != nil {
 			return nil, err
 		}
+		for _, b := range cleared {
+			delete(a.failures, b+"/"+id)
+			if cur := s.current; cur != nil && cur.view.BotID == b && cur.upcoming == id && !cur.view.Ready {
+				s.leave(cur, "cancelled", nil)
+			}
+			s.changedUpcoming(b)
+		}
 		delete(a.failures, k)
 		if !t.Auto {
 			if cur := s.current; cur != nil && cur.view.BotID == bot && cur.upcoming == id && !cur.view.Ready {
@@ -380,9 +386,6 @@ func (s *Service) upcoming(r *http.Request, w http.ResponseWriter, bot string) (
 			}
 		}
 		s.changedUpcoming(bot)
-		if replacedBot != "" {
-			s.changedUpcoming(replacedBot)
-		}
 	}
 	items := []any{}
 	for _, v := range a.items {

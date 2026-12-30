@@ -310,6 +310,7 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 		s.mu.Lock()
 		if s.agenda.due(bot, upcoming, now) {
 			targetBot = bot
+			s.mu.Unlock()
 		} else if callerIsLead {
 			keys := make([]string, 0, len(s.agenda.ticks))
 			for k := range s.agenda.ticks {
@@ -317,22 +318,28 @@ func (s *Service) start(ctx context.Context, bot, link, password, upcoming, role
 			}
 			sort.Strings(keys)
 			suffix := "/" + upcoming
+			var others []string
 			for _, k := range keys {
 				other := strings.TrimSuffix(k, suffix)
 				if other != k && other != "" && other != bot && s.agenda.due(other, upcoming, now) {
+					others = append(others, other)
+				}
+			}
+			s.mu.Unlock()
+			targetBot = ""
+			for _, other := range others {
+				if s.cfg.Entry(ctx, other) {
 					targetBot = other
 					break
 				}
 			}
-			if targetBot == bot && !s.agenda.due(bot, upcoming, now) {
-				s.mu.Unlock()
+			if targetBot == "" {
 				return Meeting{}, errNotDue
 			}
 		} else {
 			s.mu.Unlock()
 			return Meeting{}, errNotDue
 		}
-		s.mu.Unlock()
 		if !s.cfg.Entry(ctx, targetBot) {
 			return Meeting{}, errNotDue
 		}

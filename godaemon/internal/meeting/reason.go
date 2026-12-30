@@ -25,7 +25,7 @@ var messages = map[string]string{
 	"watchdog":                "會議頁面失去回應 / Meeting heartbeat lost",
 	"left":                    "已離開會議 / Left meeting",
 	"meeting_changed":         "會議的情況剛剛變了，這次沒有打開任何開關，請看現在的狀態再按一次 / The meeting has just changed, nothing was turned on; check the present state and press again",
-	"meeting_other_bot":       "只有設定裡選定的專案的總管可以加入會議 / Only the lead of the project chosen in the settings can join a meeting",
+	"meeting_other_bot":       "只有這個專案的總管或專家可以加入會議 / Only the manager or specialists of this project can join a meeting",
 	"call_busy":               "通話忙碌中 / Call busy",
 	"call_lost":               "與 Bot 的通話中斷 / The call to the bot was lost",
 	"call_not_connected":      "Bot 的通話無法連線 / The call to the bot did not connect",

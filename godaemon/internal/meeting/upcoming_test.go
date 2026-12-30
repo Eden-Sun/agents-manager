@@ -473,3 +473,69 @@ func TestLeadChangeInvalidatesUploadedCalendar(t *testing.T) {
 		}
 	})
 }
+
+func insertStaleTick(s *Service, bot string, v appointment) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.agenda.ticks == nil {
+		s.agenda.ticks = map[string]tick{}
+	}
+	s.agenda.ticks[bot+"/"+v.ID] = tick{Start: v.Start, End: v.End, Auto: true}
+}
+
+func TestLeadJoinsSpecialistPastStaleEntryTick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := setupEntryRoles(t, "lead", []string{"lead", "spec"}, []string{"lead", "spec"})
+		guest := true
+		v := appointment{ID: "m", Title: "standup", Start: time.Now(), End: time.Now().Add(time.Hour), Guest: &guest}
+		if _, err := s.replaceUpcoming(t.Context(), "lead", []appointment{v}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tickUpcoming(t, s, "spec", `{"auto":true,"role":"a"}`); err != nil {
+			t.Fatal(err)
+		}
+		insertStaleTick(s, "aaa", v)
+		joined, err := s.start(t.Context(), "lead", testLink, marker, "m", "")
+		if err != nil || joined.BotID != "spec" {
+			t.Fatal("lead did not join the specialist past the stale tick:", joined, err)
+		}
+		advance(5 * time.Second)
+		if !s.Current().Ready {
+			t.Fatal("the specialist session is not ready:", s.Current())
+		}
+		s.Leave()
+		synctest.Wait()
+	})
+}
+
+func TestTickingAutoClearsStaleAndSpecialistTicks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := setupEntryRoles(t, "lead", []string{"lead", "spec"}, []string{"lead", "spec"})
+		guest := true
+		v := appointment{ID: "m", Title: "standup", Start: time.Now(), End: time.Now().Add(time.Hour), Guest: &guest}
+		if _, err := s.replaceUpcoming(t.Context(), "lead", []appointment{v}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tickUpcoming(t, s, "spec", `{"auto":true,"role":"a"}`); err != nil {
+			t.Fatal(err)
+		}
+		insertStaleTick(s, "aaa", v)
+		out, err := tickUpcoming(t, s, "lead", `{"auto":true,"role":"a"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if upcomingList(t, out)["replaced_bot_id"] != "spec" {
+			t.Fatal("the stale tick was reported as replaced:", out)
+		}
+		s.mu.Lock()
+		staleAuto := s.agenda.ticks["aaa/m"].Auto
+		specAuto := s.agenda.ticks["spec/m"].Auto
+		s.mu.Unlock()
+		if staleAuto || specAuto {
+			t.Fatal("not all other ticks were cleared")
+		}
+		if item := upcomingItem(t, readUpcoming(t, s, "spec"), "m"); item["auto"] != false || item["auto_bot_id"] != "lead" {
+			t.Fatal("specialist does not see the lead tick:", item)
+		}
+	})
+}

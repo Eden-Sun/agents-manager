@@ -115,6 +115,11 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
 
         <div className="mtg-field" data-k="meeting-pick-section">
           <span className="mtg-label">{t('接下來的會議')}</span>
+          {replacedBotId ? (
+            <div className="mtg-inline-note" role="status" data-k="meeting-replaced-notice">
+              {t('已改由此 Bot 自動加入，並取消 {name} 的設定', { name: otherBotName(replacedBotId) })}
+            </div>
+          ) : null}
           {!loaded ? (
             <p className="mtg-pick-empty">{t('讀取中…')}</p>
           ) : items === null ? (
@@ -178,11 +183,6 @@ export function MeetingJoinSheet({ botId, botName }: { botId: string; botName: s
               })}
             </div>
           )}
-          {replacedBotId ? (
-            <div className="mtg-inline-note" role="status" data-k="meeting-replaced-notice">
-              {t('已改由此 Bot 自動加入，並取消 {name} 的設定', { name: otherBotName(replacedBotId) })}
-            </div>
-          ) : null}
           {upcomingError ? (
             <div className="mtg-inline-error" role="alert">
               <span>{t('無法更新自動加入設定')}</span>
