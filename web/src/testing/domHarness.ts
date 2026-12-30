@@ -6,6 +6,7 @@ import { resetGeminiApiBalanceForTest } from '../hooks/useGeminiApiBalance'
 import { resetMuseApiSettingsForTest } from '../lib/museChip'
 import { resetBlockedPrefetch } from '../lib/blockedPrefetch'
 import { resetPreloads } from '../lib/draftPreload'
+import { DESKTOP_POINTER_QUERY } from '../hooks/useMediaQuery'
 import { currentTestScope, endCurrentTest, endedTestScope } from './testScope'
 import type { TestScope } from './testScope'
 import type { ReactElement } from 'react'
@@ -141,6 +142,36 @@ export function pendingDomTimers(): PendingDomTimer[] {
   return pendingTimers()
 }
 
+const desktopStubs = new WeakSet<object>()
+const desktopListeners = new Set<() => void>()
+let desktopPointer = false
+
+export function setDesktopPointerForTest(value: boolean): void {
+  desktopPointer = value
+  for (const fn of [...desktopListeners]) fn()
+}
+
+function installDesktopPointerStub(): void {
+  const base = window.matchMedia
+  setDesktopPointerForTest(false)
+  if (!base || desktopStubs.has(base)) return
+  const stub = ((query: string) => {
+    if (query !== DESKTOP_POINTER_QUERY) return base.call(window, query)
+    return {
+      get matches() { return desktopPointer },
+      media: query,
+      onchange: null,
+      addEventListener: (_: string, fn: () => void) => { desktopListeners.add(fn) },
+      removeEventListener: (_: string, fn: () => void) => { desktopListeners.delete(fn) },
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }
+  }) as typeof window.matchMedia
+  desktopStubs.add(stub)
+  window.matchMedia = stub
+}
+
 function registerDom(): void {
   if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register({ url: 'http://localhost:5173' })
   Object.assign(globalThis, {
@@ -171,6 +202,7 @@ function registerDom(): void {
   })
   globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  installDesktopPointerStub()
 }
 
 export async function setupDom(): Promise<void> {
