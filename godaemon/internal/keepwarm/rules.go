@@ -20,6 +20,7 @@ const (
 	WarmCompactMinContextPctClaude = float64(30)
 	FrozenCompactLeadSecs          = int64(6 * 60)
 	KeepWarmText                   = "any updates"
+	WorkModeKeepWarmText           = "keep-warm ping: reply with only \"ok\". Do not run tools or check anything."
 	WarmCompactEchoSecs            = int64(10 * 60)
 	warmCompactTTLMarginSecs       = int64(2 * 60)
 	agyCtxAnchorPrefix             = "agy-ctx:"

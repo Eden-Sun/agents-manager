@@ -1138,7 +1138,7 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 `answer` 為 `null`＝沒有回答（取消／Esc／多題沒答這一題），`header`、`notes` 可省略；自訂文字照原文。`id` 是 `ask:<conversation_id>:<tool_use_id>`（同一提問重送也只有一則），`turn_id` 是當時的回合，
 `created_at` 是答完的時間。UI 畫成「Claude 問／你答」卡，不是使用者的 prompt；用 `message_added` 推送，不會開新回合。
 `rewound_at`：被對話倒回（§6.1）拿掉的時間，`null`＝還在 CLI 的對話脈絡裡。標記不刪，UI 收成淡色＋「已倒回」。
-`keep_warm`：boolean，這則訊息屬於保溫回合（主力 58 分那則 `any updates` 與 bot 的保溫回覆；回合的 `client_request_id` 以 `keep-warm:` 或舊的 `keepalive:` 開頭）。網頁淡化顯示；`unread` 不計這些訊息。
+`keep_warm`：boolean，這則訊息屬於保溫回合（主力 58 分那則 `any updates`、工作模式顧問的 keep-warm ping 與 bot 的保溫回覆；回合的 `client_request_id` 以 `keep-warm:` 或舊的 `keepalive:` 開頭）。網頁淡化顯示；`unread` 不計這些訊息。
 
 `call:` 開頭的訊息 id（2026-12-26，SPEC §16e.2）：一通語音通話裡說的話，`role=system`、`source=system`、`turn_id=null`，`content` 是 JSON 字串
 `{"type":"voice_call","notice":"TALK FROM A VOICE CALL, AS RECOGNISED BY MACHINE - NOT USER INPUT. …","call_id":"…","run_id":"…","started_at":"…","ended_at":null,"interrupted":false,"open":true,"lines":[{"id":"…","at":"…","who":"user","text":"…"}]}`：

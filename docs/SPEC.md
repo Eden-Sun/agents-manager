@@ -3234,7 +3234,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
 
 ### 6.5k 主力 bot 的 prompt cache 保溫與熱壓（`godaemon/internal/keepwarm`，使用者 2026-10-04）
 
-名詞：58 分那則 `any updates` 叫**保溫**（keep-warm），bot 對它的回覆叫**保溫回覆**，壓縮叫**熱壓**（warm compact；2026-12-05 #2324 改為保溫之後再 58 分，見下），過了 TTL 叫**涼掉**（cold）。
+名詞：58 分那則 `any updates`（工作模式的顧問改送 keep-warm ping）叫**保溫**（keep-warm），bot 對它的回覆叫**保溫回覆**，壓縮叫**熱壓**（warm compact；2026-12-05 #2324 改為保溫之後再 58 分，見下），過了 TTL 叫**涼掉**（cold）。
 
 使用者原話：「主力的規則如下：當 cache 至 58 分鐘時，下一個 prompt "any updates"，來讓 cache 延長，且 cache 時間照樣上數，達 110 分鐘時，強制做壓縮」；2026-12-05 #2324 裁示：「那我要 58 分鐘做保溫，之後重置，58 後才對 200K 做壓縮」。
 
@@ -3260,7 +3260,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   **備援**（沿用上面的推算）：沒有 `prompt_cache`（舊版、剛開的 session、壓縮後欄位為 null）、解析不出 TTL 或 `expires_at`、run 有還原／失效標記，或 statusLine 最後送進 daemon 的時間（`cache_clock::on_statusline_received`，不論指紋變不變）比錨點還早（遠端晚到）時，不採信。
   錨點**不因此改變**：保溫回合會刷新 `expires_at`，但錨點仍只看真的活動；保溫後不再續，110 分後照常判熱壓或涼掉（`a_keep_warm_refreshing_the_statusline_does_not_move_the_anchor`）。
   TTL 短於 58 分（例如 5 分的 cache）時整顆不保溫、不熱壓，即使 statusLine 還說熱（`a_five_minute_cache_never_gets_keep_warm_or_warm_compact`）。
-- **工作模式（issue #2859，2026-12-28）**：專案開關 `work_mode`（預設關；`PUT /api/projects/{id}/work-mode`，API.md）。開著時，該專案 `running`、`idle`、沒有在飛或排隊回合的非主力顧問（`role=advisor`，claude 與 codex；同時是主力的照主力規則）改走這條規則：cache 年齡（距最後一次真的活動或最後一次成功保溫，取較晚者；statusLine 可用時照下面的優先序）≥ 58 分（固定值，不看 `keep_warm_after_min`）且 < TTL 就送一次 `any updates`，之後每 58 分再一次，沒有次數上限。bot 覆寫或角色政策設 `keep_warm: false` 的顧問不送。
+- **工作模式（issue #2859，2026-12-28）**：專案開關 `work_mode`（預設關；`PUT /api/projects/{id}/work-mode`，API.md）。開著時，該專案 `running`、`idle`、沒有在飛或排隊回合的非主力顧問（`role=advisor`，claude 與 codex；同時是主力的照主力規則）改走這條規則：cache 年齡（距最後一次真的活動或最後一次成功保溫，取較晚者；statusLine 可用時照下面的優先序）≥ 58 分（固定值，不看 `keep_warm_after_min`）且 < TTL 就送一次 keep-warm ping（`WorkModeKeepWarmText`，只回 `ok`、不跑工具），之後每 58 分再一次，沒有次數上限。bot 覆寫或角色政策設 `keep_warm: false` 的顧問不送。
   不做熱壓，codex 非主力原本的閒置壓縮在工作模式下也不做（壓了就不再保溫）。cache 已涼、TTL 短於 58 分、最後一次活動之後壓縮過、按了「不用保溫」、或該帳號 5h／週額度用完（或撞限）時不送；錯過到期就停到下一次真的活動。
   **閒置 2 小時自動關**（使用者 2026-12-29）：開啟時記進 `projects.work_mode_since`（關閉時清掉；既有開著的專案取升級時間）。活動時間＝`work_mode_since` 與該專案任一 bot 最新一則「使用者自己從網頁送出」的訊息（`role=user`、`source=web`、非 `relay_from`、非 `keep_warm`、所屬回合 `queue_class=user` 且不是保溫回合）兩者取較晚；保溫 ping、排程、bot 之間的派工、hook／系統備註都不算，終端機直接打的字也不算。保溫掃描每一輪逐專案檢查（不需要有在跑的顧問），`now − 活動時間 ≥ WorkModeIdleOffSecs`（7200 秒）就走和 PUT 路由同一條路徑（`core.SetWorkMode`，config 投影與 `project_changed` 相同）關掉、記一行 log、不送這一次 ping。關之前在寫設定的同一個臨界區裡重讀一次專案：已經關掉、不再過期或 `work_mode_since` 換過就不關。關不掉時每一輪照樣重試，同一專案的警告一小時最多一行（關成功後重新計）。
   每輪的 `client_request_id`：第一輪 `keep-warm:<錨點>`，之後 `keep-warm:<錨點>:<n>`（n＝錨點之後成功的保溫回合數，從回合紀錄算，重啟不重送）；失敗的回合不換 id。
@@ -3298,7 +3298,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   - **不把自己當活動**：最近一筆回合是 `/compact`（不論完成或失敗）就不保溫、不壓縮，也不清掉「不用保溫」，直到有別的回合；daemon 重啟後同樣成立（看回合紀錄與收據，不靠記憶體）。child 的壓縮回合不算完成一件工作，不會通知 parent。
   - **送出前看畫面**：codex 的 `/compact`（自動與手動按鈕同一支）先讀畫面，有對話框（審核、更新、換模型、權限、cwd…）回 409 `dialog_open`，輸入框有字或有排隊的補充回 `composer_busy`，讀不出輸入框回 `composer_unreadable`，一個鍵都不打；自動壓縮撤回 claim，在視窗內下一輪再試。
   - **收尾**：Codex CLI 0.180.0 的 `/compact` 自成一個回合，畫面以 `• Context compacted · <時間>` 結束，rollout 依序寫 `compacted`、`input_tokens` 為 0 的 `token_count`、`task_complete`；daemon 沿用「Codex 已壓縮」把回合收成完成。
-- **保溫回覆與未讀**：保溫回合的訊息（`any updates` 與 bot 的回覆）帶 `messages.keep_warm = 1`（trigger `messages_keep_warm_mark` 在寫入時蓋，舊列開 DB 時回填），訊息 JSON 的 `keep_warm`；
+- **保溫回覆與未讀**：保溫回合的訊息（`any updates`、工作模式的 keep-warm ping 與 bot 的回覆）帶 `messages.keep_warm = 1`（trigger `messages_keep_warm_mark` 在寫入時蓋，舊列開 DB 時回填），訊息 JSON 的 `keep_warm`；
   daemon 算的未讀（`read_marks` 的 `unread`）一律不計這些回合。run JSON 的 `keep_warm_replied_at`＝最近一次保溫回覆完成時間，從回合紀錄推算：保溫回合完成後、還沒有任何非保溫回合才有值，
   使用者送出新的 prompt（新回合出現）就是 `null`（「之後」以寫入順序 `rowid` 判，同一毫秒也分得出先後；保溫在飛時排進來的使用者回合也算在保溫之後；「最近回合」的第二鍵同樣用 `rowid`，#867），隨 `bot_status` 廣播；網頁據此把主力晶片框上色。
 - **Claude 原生閒置壓縮只留給 child（使用者 2026-10-14）**：claude 2.1.299 起內建閒置壓縮（對話 ≥ 200K tokens、閒置約 54 分就自己 `/compact`，比 58 分的保溫早）。

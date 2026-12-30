@@ -149,7 +149,7 @@ export default {
   '沒有切換：{reason}': 'Not toggled: {reason}',
   '已設定不用保溫：這一輪閒置不保溫、也不熱壓；有新活動就自動恢復。點一下取消': 'Set to Frozen: no keep warm or auto-compress this cycle; resumes on new activity. Click to cancel',
   '保溫回覆已到、快取仍熱；點一下停止這一輪閒置保溫，有新活動就自動恢復': 'Keep warm response arrived and cache is warm; click to stop keep warm for this idle cycle, resumes on new activity',
-  '這一輪閒置不要保溫（58 分的 any updates）與熱壓；有新活動就自動恢復': 'Do not keep warm (58m any updates) or auto-compress this idle cycle; resumes on new activity',
+  '這一輪閒置不要保溫與熱壓；有新活動就自動恢復': 'Do not keep warm or auto-compress this idle cycle; resumes on new activity',
   '不保溫中・取消': 'Frozen · Cancel',
   '保溫中・停止保溫': 'Keeping warm · Stop',
   '不用保溫': 'Frozen',

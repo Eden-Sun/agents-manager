@@ -219,5 +219,5 @@ WHERE c.bot_id = ? AND t.status IN ('completed','completed_fallback') AND t.crea
 		bot.ID, *anchor).Scan(db.StrictDests(&round)...); err != nil {
 		return false, nil, err
 	}
-	return true, &Plan{Step: StepKeepWarm, Anchor: *anchor, AgeSecs: int64(now.Sub(anchorT) / time.Second), Round: round}, nil
+	return true, &Plan{Step: StepKeepWarm, Anchor: *anchor, AgeSecs: int64(now.Sub(anchorT) / time.Second), Round: round, Text: WorkModeKeepWarmText}, nil
 }

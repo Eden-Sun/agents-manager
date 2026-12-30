@@ -94,7 +94,7 @@ export function KeepWarmSkipButton({ botId, touch = false }: { botId: string; to
           ? t('已設定不用保溫：這一輪閒置不保溫、也不熱壓；有新活動就自動恢復。點一下取消')
           : warmed
             ? t('保溫回覆已到、快取仍熱；點一下停止這一輪閒置保溫，有新活動就自動恢復')
-            : t('這一輪閒置不要保溫（58 分的 any updates）與熱壓；有新活動就自動恢復')
+            : t('這一輪閒置不要保溫與熱壓；有新活動就自動恢復')
       }
       onClick={(e) => {
         e.stopPropagation()
