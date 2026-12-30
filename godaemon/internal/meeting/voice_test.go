@@ -9,11 +9,12 @@ import (
 )
 
 type scene struct {
-	t    *testing.T
-	v    *voice
-	now  time.Time
-	out  []byte
-	seen []Caption
+	t       *testing.T
+	v       *voice
+	now     time.Time
+	out     []byte
+	seen    []Caption
+	records []*answer
 }
 
 func newScene(t *testing.T, mode string) *scene {
@@ -31,7 +32,7 @@ func (s *scene) sound(mark byte, d time.Duration) {
 		}
 		s.now = s.now.Add(20 * time.Millisecond)
 		out := s.v.next(&f, s.now)
-		s.seen = append(s.seen, s.v.judged(s.now, false)...)
+		s.take()
 		if out[1] != 0 {
 			s.out = append(s.out, out[0])
 		}
@@ -45,7 +46,7 @@ func (s *scene) quiet(d time.Duration) { s.sound(0, d) }
 func (s *scene) user(text string)      { s.v.user(text, s.now) }
 func (s *scene) claude(text string) {
 	s.v.claude(Caption{Who: "claude", Text: text}, s.now)
-	s.seen = append(s.seen, s.v.judged(s.now, false)...)
+	s.take()
 }
 
 func (s *scene) heard(want map[byte]time.Duration, unheard ...string) {
@@ -121,7 +122,7 @@ func TestSpeakingOnlyWhenCalled(t *testing.T) {
 			s.heard(nil, "a")
 		},
 		"caption after the wait": func(s *scene) {
-			s.sound(1, 1200*time.Millisecond)
+			s.sound(1, 1700*time.Millisecond)
 			s.user("弱鸡")
 			s.sound(1, second)
 			s.claude("a")
@@ -150,7 +151,7 @@ func TestSpeakingOnlyWhenCalled(t *testing.T) {
 			s.sound(1, second)
 			s.claude("a")
 			s.quiet(2 * second)
-			s.user("好，那我們繼續")
+			s.user("好，謝謝")
 			s.quiet(900 * time.Millisecond)
 			s.sound(2, second)
 			s.claude("b")
@@ -207,7 +208,7 @@ func TestSpeakingOnlyWhenCalled(t *testing.T) {
 			s.user("弱雞你好")
 			s.sound(1, second)
 			s.quiet(3 * second)
-			s.user("我們往下")
+			s.user("嗯")
 			s.quiet(second)
 			s.sound(2, second)
 			s.heard(lengths{1: 1100 * time.Millisecond})
@@ -400,8 +401,8 @@ func TestTheServiceJudgesClaudesSound(t *testing.T) {
 		if len(got) != 4 || !got[1].Unheard || got[3].Unheard || got[3].Text != "second" {
 			t.Fatal(got)
 		}
-		if last := f.events[len(f.events)-3]; !strings.Contains(last, `"unheard":true`) {
-			t.Fatal(last)
+		if all := strings.Join(f.events, "\n"); !strings.Contains(all, `"unheard":true`) {
+			t.Fatal(all)
 		}
 		f.captions <- Caption{Who: "user", Text: "弱雞"}
 		say(3, 10)
@@ -431,4 +432,11 @@ func TestTheServiceJudgesClaudesSound(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+}
+
+func (s *scene) take() {
+	for _, c := range s.v.judged(s.now, false) {
+		s.seen = append(s.seen, c.Caption)
+		s.records = append(s.records, c.answer)
+	}
 }

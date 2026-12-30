@@ -14,7 +14,8 @@ const (
 	sqlIngestInsert = `INSERT INTO ledger_items (id, project_id, code_no, source_message_id, source_turn_id, ordinal, title, status, accountable_role, owner_bot_id, version, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 0, ?, 'untriaged', ?, ?, 1, ?, ?)
          ON CONFLICT(project_id, source_message_id, ordinal) WHERE source_message_id IS NOT NULL DO NOTHING`
-	sqlLiveBotProject = "SELECT project_id FROM bots WHERE id = ? AND deleted_at IS NULL"
+	sqlLiveBotProject      = "SELECT project_id FROM bots WHERE id = ? AND deleted_at IS NULL"
+	sqlTurnClientRequestID = "SELECT client_request_id FROM turns WHERE id = ?"
 )
 
 var errAlreadyIngested = errors.New("ledger: the message is already in the ledger")
@@ -60,14 +61,25 @@ func IngestIfManagementMessage(ctx context.Context, s *db.CoreStore, botID, mess
 	}
 	var projectID string
 	var entry bool
+	var keepWarmTurn bool
 	if err := s.Read(func(q db.CoreConn) error {
+		if turnID != nil {
+			var crid *string
+			if _, err := queryOne(ctx, q, sqlTurnClientRequestID, []any{*turnID}, db.StrictDests(&crid)...); err != nil {
+				return err
+			}
+			keepWarmTurn = crid != nil && db.IsKeepWarmCrid(*crid)
+		}
+		if keepWarmTurn {
+			return nil
+		}
 		found, err := queryOne(ctx, q, sqlLiveBotProject, []any{botID}, db.StrictDests(&projectID)...)
 		if err != nil || !found {
 			return err
 		}
 		entry, err = IsProjectManagementActor(ctx, q, projectID, botID)
 		return err
-	}); err != nil || !entry {
+	}); err != nil || keepWarmTurn || !entry {
 		return nil, err
 	}
 	return IngestUserMessage(ctx, s, projectID, botID, messageID, turnID, text)

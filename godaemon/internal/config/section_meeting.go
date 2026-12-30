@@ -15,6 +15,10 @@ const (
 	MeetingStyleDefault  = "請用台灣的說法"
 	MeetingStyleBDefault = "請用柔和的女聲，用台灣的說法"
 	meetingStyleMaxRunes = 60
+
+	MeetingLeadMinutesDefault = 5
+	MeetingLeadMinutesMin     = 1
+	MeetingLeadMinutesMax     = 15
 )
 
 type MeetingRoleCfg struct {
@@ -24,11 +28,17 @@ type MeetingRoleCfg struct {
 }
 
 type MeetingCfg struct {
-	Name       string           `toml:"name,omitempty"`
-	NameSounds []string         `toml:"name_sounds,omitempty"`
-	Project    string           `toml:"project,omitempty"`
-	SlideTrial bool             `toml:"slide_trial,omitempty"`
-	Roles      []MeetingRoleCfg `toml:"roles,omitempty"`
+	Name         string           `toml:"name,omitempty"`
+	NameSounds   []string         `toml:"name_sounds,omitempty"`
+	Project      string           `toml:"project,omitempty"`
+	SlideTrial   bool             `toml:"slide_trial,omitempty"`
+	LeadMinutes  int              `toml:"lead_minutes,omitempty"`
+	OutputGainDB int              `toml:"output_gain_db,omitempty"`
+	Roles        []MeetingRoleCfg `toml:"roles,omitempty"`
+}
+
+func ValidMeetingGainDB(db int) bool {
+	return db == 0 || db == 3 || db == 6
 }
 
 func DefaultMeetingRoles() []MeetingRoleCfg {
@@ -39,7 +49,11 @@ func DefaultMeetingRoles() []MeetingRoleCfg {
 }
 
 func DefaultMeetingCfg() MeetingCfg {
-	return MeetingCfg{Name: MeetingNameDefault, Roles: DefaultMeetingRoles()}
+	return MeetingCfg{Name: MeetingNameDefault, Roles: DefaultMeetingRoles(), LeadMinutes: MeetingLeadMinutesDefault}
+}
+
+func ValidMeetingLeadMinutes(n int) bool {
+	return n >= MeetingLeadMinutesMin && n <= MeetingLeadMinutesMax
 }
 
 func ValidMeetingRoleID(id string) bool {
@@ -57,6 +71,13 @@ func (m MeetingCfg) Role(id string) (MeetingRoleCfg, bool) {
 
 func (m *MeetingCfg) clamp() {
 	m.Project = strings.TrimSpace(m.Project)
+	if !ValidMeetingGainDB(m.OutputGainDB) {
+		m.OutputGainDB = 0
+	}
+	if m.LeadMinutes == 0 {
+		m.LeadMinutes = MeetingLeadMinutesDefault
+	}
+	m.LeadMinutes = min(max(m.LeadMinutes, MeetingLeadMinutesMin), MeetingLeadMinutesMax)
 	a := MeetingRoleCfg{ID: MeetingRoleA, Name: MeetingNameDefault, Style: MeetingStyleDefault}
 	b := MeetingRoleCfg{ID: MeetingRoleB, Name: MeetingNameBDefault, Style: MeetingStyleBDefault}
 	if len(m.Roles) == 0 {

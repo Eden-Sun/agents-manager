@@ -2,11 +2,14 @@ import { MOCK_MODE, rawTransport } from '../api'
 import { mockMeetingClient } from './mock'
 import { normalizeCaption, normalizeMeeting, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
 
+export type MeetingPresentationAction = 'start' | 'qa' | 'end'
+
 export interface MeetingApiClient {
   prepare: (botId: string, open: boolean) => Promise<void>
   get: () => Promise<Meeting | null>
   setGates: (listen: boolean, speak: MeetingSpeakMode, seen: Pick<Meeting, 'id' | 'gate'>) => Promise<Meeting | null>
   leave: () => Promise<Meeting | null>
+  setPresentation: (action: MeetingPresentationAction, qaSeconds?: number) => Promise<Meeting | null>
   captions: (after: number) => Promise<MeetingCaption[]>
   slides: (command: string, label?: string) => Promise<unknown>
 }
@@ -37,6 +40,10 @@ const httpMeetingClient: MeetingApiClient = {
   },
   async setGates(listen, speak, seen) {
     const res = await rawTransport.request('POST', '/meeting/gates', { meeting_id: seen.id, gate: seen.gate ?? 0, listen, speak })
+    return extractMeeting(res)
+  },
+  async setPresentation(action, qaSeconds) {
+    const res = await rawTransport.request('POST', '/meeting/presentation', qaSeconds === undefined ? { action } : { action, qa_seconds: qaSeconds })
     return extractMeeting(res)
   },
   async leave() {

@@ -19,11 +19,13 @@ const (
 	stepIntroduced
 	stepCueStart
 	stepCueEnd
+	stepCueCaption
+	stepSpeaking
 	stepBotSound
 	stepCount
 )
 
-var stepNames = [stepCount]string{"checks_ms", "audio_ms", "composer_ms", "lock_ms", "typed_ms", "footer_ms", "opened_ms", "listening_ms", "introduced_ms", "cue_start_ms", "cue_end_ms", "first_bot_sound_ms"}
+var stepNames = [stepCount]string{"checks_ms", "audio_ms", "composer_ms", "lock_ms", "typed_ms", "footer_ms", "opened_ms", "listening_ms", "introduced_ms", "cue_start_ms", "cue_end_ms", "cue_caption_ms", "speaking_ms", "first_bot_sound_ms"}
 
 const maxClientMillis = 10 * 60 * 1000
 
@@ -35,6 +37,7 @@ type trace struct {
 	client [3]int64
 	told   bool
 	waited int64
+	before int64
 }
 
 func (t *trace) mark(s step) {
@@ -45,10 +48,17 @@ func (t *trace) mark(s step) {
 	}
 }
 
-func (t *trace) phone(waited time.Duration, mic, ticket, socket *int64) {
+func (t *trace) marked(s step) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.seen[s]
+}
+
+func (t *trace) phone(received time.Time, waited time.Duration, mic, ticket, socket *int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.waited = waited.Milliseconds()
+	t.before = max(0, t.start.Sub(received).Milliseconds())
 	ok := func(v *int64) bool { return v != nil && *v >= 0 && *v <= maxClientMillis }
 	if ok(mic) && ok(ticket) && ok(socket) {
 		t.client, t.told = [3]int64{*mic, *ticket, *socket}, true
@@ -66,12 +76,15 @@ func (t *trace) attrs() []any {
 	}
 	if t.told {
 		out = append(out, "phone_mic_ms", t.client[0], "phone_ticket_ms", t.client[1], "phone_socket_ms", t.client[2])
+		if t.seen[stepBotSound] {
+			out = append(out, "tap_to_sound_ms", max(t.client[0], t.client[2])+t.before+t.at[stepBotSound])
+		}
 	}
 	return out
 }
 
-func (c *Call) Phone(waited time.Duration, mic, ticket, socket *int64) {
-	c.trace.phone(waited, mic, ticket, socket)
+func (c *Call) Phone(received time.Time, waited time.Duration, mic, ticket, socket *int64) {
+	c.trace.phone(received, waited, mic, ticket, socket)
 }
 
 func (c *Call) Steps() []any { return c.trace.attrs() }

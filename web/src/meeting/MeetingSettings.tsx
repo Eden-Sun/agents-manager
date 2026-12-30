@@ -19,6 +19,8 @@ export function MeetingSettings() {
   const [settings, setSettings] = useState<MeetingSettingsValue | null | undefined>(undefined)
   const [roles, setRoles] = useState<[MeetingRole, MeetingRole]>(() => cloneRoles(DEFAULT_MEETING_ROLES))
   const [project, setProject] = useState('')
+  const [gainDB, setGainDB] = useState(0)
+  const [lead, setLead] = useState('5')
   const projects = useStore((s) => s.projects)
   const bots = useStore((s) => s.bots)
   const [busy, setBusy] = useState(false)
@@ -34,6 +36,8 @@ export function MeetingSettings() {
         if (s) {
           setRoles(cloneRoles(s.roles))
           setProject(s.project)
+          setGainDB(s.output_gain_db ?? 0)
+          setLead(String(s.lead_minutes))
         }
       })
       .catch(() => {
@@ -63,7 +67,9 @@ export function MeetingSettings() {
   })
   const styleValid = trimmed.map((r) => Array.from(r.style).length <= MAX_STYLE_LEN && !BAD_STYLE_RE.test(r.style))
   const duplicateNames = trimmed[0].name !== '' && trimmed[0].name === trimmed[1].name
-  const valid = nameValid[0] && nameValid[1] && styleValid[0] && styleValid[1] && !duplicateNames
+  const leadValue = Number(lead)
+  const leadValid = /^\d+$/.test(lead.trim()) && leadValue >= 1 && leadValue <= 15
+  const valid = nameValid[0] && nameValid[1] && styleValid[0] && styleValid[1] && !duplicateNames && leadValid
   const rolesChanged =
     trimmed[0].name !== settings.roles[0].name ||
     trimmed[0].style !== settings.roles[0].style ||
@@ -72,6 +78,8 @@ export function MeetingSettings() {
   const change: MeetingSettingsChange = {
     ...(rolesChanged ? { roles: trimmed } : {}),
     ...(project !== settings.project ? { project } : {}),
+    ...(gainDB !== (settings.output_gain_db ?? 0) ? { output_gain_db: gainDB } : {}),
+    ...(leadValid && leadValue !== settings.lead_minutes ? { lead_minutes: leadValue } : {}),
   }
   const dirty = Object.keys(change).length > 0
   const choices = projects
@@ -102,6 +110,8 @@ export function MeetingSettings() {
           setSettings(r.settings)
           setRoles(cloneRoles(r.settings.roles))
           setProject(r.settings.project)
+          setGainDB(r.settings.output_gain_db ?? 0)
+          setLead(String(r.settings.lead_minutes))
           setMeetingEntry(r.settings.project, r.settings.name, r.settings.roles)
           setNote({ ok: true, text: change.project === undefined ? t('已儲存，下一場會議生效。') : t('已儲存。') })
         } else {
@@ -138,6 +148,40 @@ export function MeetingSettings() {
           ))}
         </select>
         <span className="hint">{t('只有這個專案的總管或專家會出現「加入會議」')}</span>
+      </label>
+      <label className="field">
+        <span>{t('說話音量')}</span>
+        <select
+          data-testid="meeting-gain"
+          value={gainDB}
+          onChange={(e) => {
+            setGainDB(Number(e.target.value))
+            if (note) setNote(null)
+          }}
+        >
+          <option value={0}>{t('原音')}</option>
+          <option value={3}>{t('+3 dB')}</option>
+          <option value={6}>{t('+6 dB')}</option>
+        </select>
+        <span className="hint">{t('改了從下一場會議開始生效')}</span>
+      </label>
+      <label className="field">
+        <span>{t('提前幾分鐘自動加入')}</span>
+        <input
+          type="number"
+          data-testid="meeting-lead-minutes"
+          min={1}
+          max={15}
+          step={1}
+          inputMode="numeric"
+          value={lead}
+          onChange={(e) => {
+            setLead(e.target.value)
+            if (note) setNote(null)
+          }}
+        />
+        <span className="hint">{t('1 到 15 分鐘，預設 5 分鐘')}</span>
+        {!leadValid ? <span className="hint" role="alert">{t('請填 1 到 15 的整數。')}</span> : null}
       </label>
       {([0, 1] as const).map((idx) => (
         <fieldset key={roles[idx].id} className="meeting-role-block" data-testid={`meeting-role-${roles[idx].id}`}>

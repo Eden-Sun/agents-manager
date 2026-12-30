@@ -11,12 +11,13 @@ import (
 )
 
 type View struct {
-	Type      string `json:"type"`
-	CallID    string `json:"call_id"`
-	State     string `json:"state"`
-	Muted     bool   `json:"muted"`
-	Attention bool   `json:"attention"`
-	Greeting  string `json:"greeting,omitempty"`
+	Type       string `json:"type"`
+	CallID     string `json:"call_id"`
+	State      string `json:"state"`
+	Muted      bool   `json:"muted"`
+	Attention  bool   `json:"attention"`
+	Greeting   string `json:"greeting,omitempty"`
+	GreetingMS int64  `json:"greeting_ms,omitempty"`
 }
 
 type Notice struct {
@@ -98,6 +99,7 @@ type Call struct {
 	intro       [][]byte
 	introUntil  time.Time
 	gate        greetGate
+	cue         *cueWatch
 	timing      greetTiming
 	result      string
 	trace       trace
@@ -439,7 +441,7 @@ func (c *Call) connected(end ending, ok bool) {
 		c.timing.listenedAt = time.Now()
 	}
 	if later {
-		c.timing.logTimer = time.AfterFunc(greetLogWait, c.logConnect)
+		c.timing.logTimer = time.AfterFunc(greetLogWait+time.Duration(len(c.gate.frames))*frameTime, c.logConnect)
 	}
 	c.mu.Unlock()
 	if !later {
@@ -514,8 +516,15 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 	c.trace.mark(stepTyped)
 	seen, answer, hidden := "", "", time.Time{}
 	deadline := time.Now().Add(c.s.Timing.Start)
+	every := c.s.Timing.Dial
+	if c.meeting == nil && c.s.Timing.Connect > 0 {
+		every = c.s.Timing.Connect
+	}
+	var state string
+	var unread error
+	var next time.Time
 	for time.Now().Before(deadline) {
-		if end, stop := c.pause(ctx, dev, c.s.Timing.Dial); stop {
+		if end, stop := c.pause(ctx, dev, every); stop {
 			c.unseen = seen == ""
 			return end, false
 		}
@@ -523,8 +532,10 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 		if !ok {
 			return end, false
 		}
-		if used, err := dev.InUse(ctx); err == nil && used {
-			c.trace.mark(stepOpened)
+		if !c.trace.marked(stepOpened) {
+			if used, err := dev.InUse(ctx); err == nil && used {
+				c.trace.mark(stepOpened)
+			}
 		}
 		if call := readCall(screen); call.shown {
 			c.trace.mark(stepFooter)
@@ -545,13 +556,17 @@ func (c *Call) dial(ctx context.Context, dev Device) (ending, bool) {
 		if answer != "" && echo != c.before {
 			return ending{reason: EndRefused, detail: answer}, false
 		}
-		state, err := c.s.Bots.Composer(ctx, c.BotID, c.runID)
-		if err != nil || state != "unready" {
-			hidden = time.Time{}
-		} else if hidden.IsZero() {
-			hidden = time.Now()
+		fresh := !time.Now().Before(next)
+		if fresh {
+			next = time.Now().Add(c.s.Timing.Dial)
+			state, unread = c.s.Bots.Composer(ctx, c.BotID, c.runID)
+			if unread != nil || state != "unready" {
+				hidden = time.Time{}
+			} else if hidden.IsZero() {
+				hidden = time.Now()
+			}
 		}
-		if blocked || (err == nil && state == "dialog") || (!hidden.IsZero() && time.Since(hidden) >= c.s.Timing.Hidden) {
+		if blocked || (unread == nil && state == "dialog") || (fresh && !hidden.IsZero() && time.Since(hidden) >= c.s.Timing.Hidden) {
 			return ending{reason: EndScreenAsks}, false
 		}
 	}
@@ -699,6 +714,9 @@ func (c *Call) show(call screenCall) {
 	defer c.mu.Unlock()
 	if call.shown {
 		c.screenMuted = call.muted
+		if call.state == StateSpeaking {
+			c.trace.mark(stepSpeaking)
+		}
 		if call.muted || call.state == StateSpeaking {
 			c.cancelGreetingLocked()
 		}
@@ -765,6 +783,7 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 			c.sendLocked(Notice{Type: "notice", Code: "ending_soon", Seconds: int(left.Round(time.Second).Seconds())})
 			c.mu.Unlock()
 		}
+		sent := c.trace.marked(stepCueStart)
 		screen, _, end, ok := c.look(ctx)
 		if !ok {
 			return end
@@ -773,6 +792,9 @@ func (c *Call) watch(ctx context.Context, dev Device) ending {
 		if call.shown {
 			missing = 0
 			c.show(call)
+		}
+		c.noteCue(screen, sent)
+		if call.shown {
 			continue
 		}
 		if missing++; missing < c.s.Timing.LostChecks {

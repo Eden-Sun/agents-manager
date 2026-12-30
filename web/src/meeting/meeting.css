@@ -776,6 +776,8 @@
 .upcoming-meetings time { color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .upcoming-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .upcoming-meetings small { grid-column: 1 / -1; color: var(--warn); font-size: 12px; padding-bottom: 4px; }
+.upcoming-meetings small.upcoming-guest-warn,
+.mtg-pick-warn.upcoming-guest-warn { font-weight: 600; font-size: 13px; }
 .upcoming-meetings small.upcoming-conflict { color: var(--warn); }
 .upcoming-meetings small.upcoming-replaced { color: var(--accent-ink, var(--accent)); }
 .upcoming-actions {
@@ -906,4 +908,30 @@
     min-height: 36px;
     padding-block: 6px;
   }
+}
+
+.mtg-talk-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.mtg-talk-btn,
+.mtg-present-start {
+  min-height: 36px;
+}
+
+.mtg-present-start {
+  align-self: center;
+}
+
+.mtg-silent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  margin: 4px 0;
 }

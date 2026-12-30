@@ -24,7 +24,7 @@ func TestMeetingHTTP(t *testing.T) {
 		const secret = "other-marker-635"
 		check := func(text string) bool { return strings.Contains(text, marker) || strings.Contains(text, secret) }
 		mux := http.NewServeMux()
-		for _, p := range []string{"POST /api/bots/{id}/meeting", "POST /api/bots/{id}/meeting/prepare", "GET /api/meeting", "GET /api/meeting/captions", "POST /api/meeting/gates", "POST /api/meeting/leave"} {
+		for _, p := range []string{"POST /api/bots/{id}/meeting", "POST /api/bots/{id}/meeting/prepare", "GET /api/meeting", "GET /api/meeting/captions", "POST /api/meeting/gates", "POST /api/meeting/presentation", "POST /api/meeting/leave"} {
 			mux.Handle(p, s)
 		}
 		do := func(method, path, body string, status int) string {
@@ -91,6 +91,13 @@ func TestMeetingHTTP(t *testing.T) {
 		if !strings.Contains(do("POST", "/api/meeting/gates", fmt.Sprintf(`{"meeting_id":%q,"gate":%d,"listen":true,"speak":"called"}`, s.Current().ID, s.Current().Gate), 200), `"speak":"called","gate":0,"name":"弱雞"`) {
 			t.Fatal("speak and name missing")
 		}
+		for _, body := range []string{`{}`, `{"action":"stop"}`, `{"action":"qa","qa_seconds":901}`, `{"action":"end","more":1}`} {
+			do("POST", "/api/meeting/presentation", body, 400)
+		}
+		if got := do("POST", "/api/meeting/presentation", `{"action":"qa","qa_seconds":30}`, 200); !strings.Contains(got, `"presentation":"qa"`) || !strings.Contains(got, `"qa_until"`) {
+			t.Fatal(got)
+		}
+		do("POST", "/api/meeting/presentation", `{"action":"end"}`, 200)
 		do("POST", "/api/meeting/limit", `{"minutes":120}`, 404)
 		do("GET", "/api/meeting", "", 200)
 		if !s.Current().Listen {

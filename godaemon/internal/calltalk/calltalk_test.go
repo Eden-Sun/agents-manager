@@ -489,3 +489,80 @@ func TestParseTakesOnlyTalkRows(t *testing.T) {
 		t.Errorf("two speakers %+v", got)
 	}
 }
+
+func TestATimingClaimIsSavedWithoutANewLineAndAtHangUp(t *testing.T) {
+	for _, hangUp := range []bool{false, true} {
+		g := newRig(t, false)
+		g.heard = "请指说开。"
+		g.restart(false, 0)
+		g.clock = at("09:00:03")
+		g.rec.Started(context.Background(), "b1", "r1", "c1", at("09:00:02"))
+		g.append("call-live.jsonl")
+		first := g.until("the live lines", "c1", lines(3)).Lines[0]
+		spoken, err := time.Parse(time.RFC3339Nano, first.At)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.mu.Lock()
+		g.clock = spoken
+		g.mu.Unlock()
+		g.rec.Cued("c1", spoken.Add(-2500*time.Millisecond), spoken.Add(-500*time.Millisecond), func() time.Time { return time.Time{} })
+		time.Sleep(50 * time.Millisecond)
+		if rec, _ := g.block("c1"); rec.Lines[0].Who != calltalk.WhoUser {
+			t.Fatal("claimed before the slack passed")
+		}
+		if hangUp {
+			g.rec.Ended("c1", spoken)
+			if rec, _ := g.block("c1"); rec.Lines[0].Who != calltalk.WhoAGM {
+				t.Fatalf("hang-up did not decide: %+v", rec.Lines[0])
+			}
+			continue
+		}
+		g.mu.Lock()
+		g.clock = spoken.Add(time.Second)
+		g.mu.Unlock()
+		g.until("the claim", "c1", func(r calltalk.Record) bool { return r.Lines[0].Who == calltalk.WhoAGM })
+	}
+}
+
+func TestAMarkAfterTheEndReachesTheSavedRecord(t *testing.T) {
+	g := newRig(t, false)
+	g.append("call-live.jsonl")
+	g.rec.Started(context.Background(), "b1", "r1", "c1", at("09:00:02"))
+	heard := g.until("the live lines", "c1", lines(3)).Lines[1]
+	spoken, err := time.Parse(time.RFC3339Nano, heard.At)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.rec.Ended("c1", at("09:00:30"))
+	g.rec.Delivered("c1", 1, heard.Text, spoken, "dropped", "off")
+	g.until("the late mark", "c1", func(r calltalk.Record) bool { return r.Lines[1].Delivery == "dropped" })
+	g.mu.Lock()
+	g.clock = at("11:00:00")
+	g.mu.Unlock()
+	g.wg.Wait()
+	if rec, _ := g.block("c1"); rec.Open || rec.Lines[1].Delivery != "dropped" {
+		t.Fatalf("%+v", rec)
+	}
+	if g.rec.Held() != 0 {
+		t.Fatal("the session is still held")
+	}
+}
+
+func TestASessionThatCannotBeSavedIsNotHeld(t *testing.T) {
+	for _, ended := range []bool{false, true} {
+		g := newRig(t, false)
+		g.rec.Started(context.Background(), "b1", "r1", "c1", at("09:00:02"))
+		g.exec("DELETE FROM messages WHERE id='call:c1'")
+		if ended {
+			g.rec.Ended("c1", at("09:00:30"))
+		} else {
+			g.append("call-live.jsonl")
+		}
+		g.wg.Wait()
+		g.rec.Ended("c1", at("09:00:30"))
+		if n := g.rec.Held(); n != 0 {
+			t.Fatal("held", n, ended)
+		}
+	}
+}

@@ -483,6 +483,7 @@ POST /api/identities user=400:011c42be self=403:1cca58b7 other=403:1cca58b7 chil
 POST /api/judge/collision-check user=503:bd6f9cd7 self=503:bd6f9cd7 other=503:bd6f9cd7 child=503:d9dcc14e executor=503:bd6f9cd7 manager=503:bd6f9cd7 deputy=503:bd6f9cd7 specialist=503:bd6f9cd7 advisor=503:bd6f9cd7 agm=503:bd6f9cd7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=503:bd6f9cd7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 POST /api/meeting/gates user=503:55fd0adf self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 POST /api/meeting/leave user=503:55fd0adf self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
+POST /api/meeting/presentation user=503:55fd0adf self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 POST /api/meeting/slides user=503:55fd0adf self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 POST /api/mem/processes/kill user=503:592fda95 self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=503:592fda95 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 POST /api/messages/foreign/translate user=404:350919eb self=403:1cca58b7 other=403:1cca58b7 child=503:d9dcc14e executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
@@ -807,6 +808,7 @@ body 621a1214 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_n
 body 62528ad5 application/json "{\"error\":\"model_cache_miss\",\"host\":\"local\",\"identity\":null,\"kind\":\"codex\",\"message\":\"一般 Bot 只能讀取 10 分鐘內的模型快取；daemon 已排程背景刷新，請稍後重試（見 refresh）\",\"refresh\":{\"error\":null,\"host\":\"local\",\"identity\":null,\"kind\":\"codex\",\"retry_after_secs\":\"N\",\"state\":\"queued\"},\"retry_after_secs\":\"N\"}"
 body 62580c03 application/json "{\"error\":\"not_found\",\"what\":\"inbox event\"}"
 body 62ff8501 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `names` at line 1 column 2\"}"
+body 64aa69cb application/json object{accounts,compiler,order,order_effective,order_names,rules}
 body 6503a74c application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/relay/kids\",\"registered\":true}"
 body 655a7619 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `expected_version` at line 1 column 2\"}"
 body 656cb108 application/json object{intents}
@@ -887,6 +889,7 @@ body 9c7b257a application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_n
 body 9cc30ee2 application/json "{\"bot_id\":\"zr-exe\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 9cf46c3b application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/api/projects/{id}/git/commit\",\"registered\":true}"
 body a1090535 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"GET\",\"route\":\"/api/bots/{id}/pending-question\",\"registered\":true}"
+body a26de6b0 application/json object{hard,order,small}
 body a3ef284a application/json "{\"bot_id\":\"zr-agm\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\"}"
 body a3f2ed54 application/json "{\"bot_id\":\"zr-stp\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
 body a40af7c9 application/json "{\"bot_id\":\"zr-dep\",\"error\":\"forbidden\",\"reason\":\"bot_resource_scope\",\"resource\":\"bot\"}"
@@ -937,7 +940,6 @@ body d93a173f application/json object{by_use,provider,rows,since,totals}
 body d9dcc14e - ""
 body d9e77c95 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/build-slots/acquire\",\"registered\":true}"
 body dc583809 application/json object{capabilities}
-body 64aa69cb application/json object{accounts,compiler,order,order_effective,order_names,rules}
 body e033f198 application/json "{\"error\":\"forbidden\",\"reason\":\"relay participant or project unavailable\"}"
 body e0ea289f application/json object{deprecated,effective,message}
 body e14a601d application/json object{}
@@ -953,7 +955,6 @@ body eacab414 application/json "{\"error\":\"not_found\",\"what\":\"run\"}"
 body eb368106 application/json "{\"error\":\"unavailable\",\"reason\":\"shadow_no_upstream\",\"method\":\"POST\",\"route\":\"/api/projects/{id}/git/pull\",\"registered\":true}"
 body ed3bdbff application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `plan_rev` at line 1 column 2\"}"
 body ede9cde5 application/json "{\"error\":\"bad_request\",\"message\":\"kind 目前只收 claude、codex 或 muse，收到 ``\"}"
-body a26de6b0 application/json object{hard,order,small}
 body f0ffece0 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2\"}"
 body f2e0d25e application/json object{as_of,configured,console}
 body f36723b1 application/json object{enabled,model,projects,rows,source_label,suggested_by,suggestion_only}

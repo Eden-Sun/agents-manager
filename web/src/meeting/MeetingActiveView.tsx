@@ -20,10 +20,11 @@ import {
   leaveMeetingAction,
   minimizeMeetingSheet,
   setMeetingSpeakMode,
+  setPresentation,
   toggleMeetingListen,
   useMeetingStore,
 } from './store'
-import { isMeetingPreparing, meetingAssistantName, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
+import { isMeetingPreparing, meetingAnswerSeconds, meetingAssistantName, type Meeting, type MeetingCaption, type MeetingSpeakMode } from './types'
 
 function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
   return captions.map((c) => ({
@@ -33,6 +34,8 @@ function toTalkLines(captions: MeetingCaption[]): CallTalkLine[] {
     at: c.at,
     ...(c.unheard ? { unheard: true } : {}),
     ...(c.speaker ? { speaker: c.speaker } : {}),
+    ...(c.delivery ? { delivery: c.delivery } : {}),
+    ...(c.delivery_reason ? { deliveryReason: c.delivery_reason } : {}),
   }))
 }
 
@@ -285,6 +288,10 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
     }
   }
 
+  const answerSeconds = inMeeting ? meetingAnswerSeconds(meeting, now) : 0
+  const presenting = inMeeting && meeting.presentation === 'presenting'
+  const canPresent = !gatesLocked && speakMode === 'called' && !meeting.presentation
+
   const statusParts = !waitingForVoice && !reconnecting ? meetingStateParts(meeting.state, meeting.participants, t, meeting.title) : null
 
   return (
@@ -355,6 +362,33 @@ export function MeetingActiveView({ meeting, botName }: { meeting: Meeting; botN
           <p className="mtg-status-error" role="alert" data-k="meeting-status-error">
             {meetingCodeMessage(statusError.code, t, assistantName, true, statusError.message)}
           </p>
+        ) : null}
+
+        {answerSeconds > 0 ? (
+          <div className="vc-banner warn mtg-talk-banner" role="status" data-k="meeting-qa-banner">
+            <span>{t('問答中 · {n} 秒', { n: answerSeconds })}</span>
+            <button type="button" className="btn mtg-talk-btn" data-k="meeting-qa-close" onClick={() => void setPresentation('end')}>
+              {t('結束問答')}
+            </button>
+          </div>
+        ) : null}
+
+        {presenting ? (
+          <div className="vc-banner warn mtg-talk-banner" role="status" data-k="meeting-presenting-banner">
+            <span>{t('簡報模式中 · 可直接發言')}</span>
+            <button type="button" className="btn mtg-talk-btn" data-k="meeting-presentation-qa" onClick={() => void setPresentation('qa')}>
+              {t('進入問答（3 分鐘）')}
+            </button>
+            <button type="button" className="btn mtg-talk-btn" data-k="meeting-presentation-end" onClick={() => void setPresentation('end')}>
+              {t('結束簡報')}
+            </button>
+          </div>
+        ) : null}
+
+        {canPresent ? (
+          <button type="button" className="btn mtg-present-start" data-k="meeting-presentation-start" onClick={() => void setPresentation('start')}>
+            {t('簡報模式')}
+          </button>
         ) : null}
 
         <div className="mtg-status-line" role="status" aria-live="polite" data-k="meeting-status-line">

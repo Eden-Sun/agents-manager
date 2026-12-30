@@ -86,6 +86,7 @@ func openVoiceCall(ctx context.Context, calls VoiceCalls, conn *websocket.Conn, 
 	if err != nil {
 		return nil, nil, false, &bad
 	}
+	received := time.Now()
 	var first voiceCallMessage
 	if typ != websocket.MessageText || json.Unmarshal(data, &first) != nil {
 		return nil, nil, false, &bad
@@ -96,7 +97,7 @@ func openVoiceCall(ctx context.Context, calls VoiceCalls, conn *websocket.Conn, 
 	switch first.Type {
 	case "start":
 		if call, link, no = calls.Start(ctx, botID); call != nil {
-			call.Phone(time.Since(opened), first.Mic, first.Ticket, first.Socket)
+			call.Phone(received, received.Sub(opened), first.Mic, first.Ticket, first.Socket)
 		}
 	case "resume":
 		call, link, no = calls.Resume(botID, first.CallID, first.Confirm)

@@ -30,6 +30,7 @@ function later(fn: () => void, ms: number): void {
 
 function emitMeeting(m: Meeting): void {
   current = { ...m }
+  if (!current.presentation) delete current.presentation
   for (const fn of listeners) fn({ type: 'meeting', data: current })
 }
 
@@ -83,16 +84,34 @@ export const mockMeetingClient: MeetingApiClient = {
     const id = current.id
     later(() => {
       if (!current || current.id !== id || current.state !== 'in_meeting') return
-      emitMeeting({ ...current, listen, speak })
+      const closes = (current.listen && !listen) || current.speak !== speak
+      emitMeeting({ ...current, listen, speak, ...(closes ? { presentation: undefined, qa_until: null, follow_up_until: null } : {}) })
     }, 120)
     return current
+  },
+
+  async setPresentation(action, qaSeconds = 180) {
+    if (!current || current.state !== 'in_meeting' || !current.ready || (action !== 'end' && current.speak === 'off')) {
+      throw new ApiError(409, { error: 'meeting_state' }, '409')
+    }
+    const id = current.id
+    const qaUntil = action === 'qa' ? new Date(Date.now() + qaSeconds * 1000).toISOString() : null
+    const presentation = action === 'start' ? 'presenting' : action === 'qa' ? 'qa' : undefined
+    emitMeeting({ ...current, presentation, qa_until: qaUntil, follow_up_until: null })
+    if (qaUntil) {
+      later(() => {
+        if (!current || current.id !== id || current.qa_until !== qaUntil) return
+        emitMeeting({ ...current, presentation: undefined, qa_until: null })
+      }, qaSeconds * 1000)
+    }
+    return current ? { ...current } : null
   },
 
   async leave() {
     if (!current) return null
     clearTimers()
     const id = current.id
-    const leaving: Meeting = { ...current, state: 'leaving', ready: false, listen: false, speak: 'off', alone_until: null, reconnecting: false }
+    const leaving: Meeting = { ...current, state: 'leaving', ready: false, listen: false, speak: 'off', alone_until: null, reconnecting: false, presentation: undefined, qa_until: null, follow_up_until: null }
     emitMeeting(leaving)
     later(() => {
       if (!current || current.id !== id) return

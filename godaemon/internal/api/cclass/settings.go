@@ -130,7 +130,7 @@ func getMeetingSettings(ctx context.Context, q request) (any, error) {
 	} else if !live {
 		project = ""
 	}
-	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project, "roles": cfg.Meeting.Roles}}, nil
+	return map[string]any{"meeting": map[string]any{"name": cfg.Meeting.Name, "project": project, "output_gain_db": cfg.Meeting.OutputGainDB, "roles": cfg.Meeting.Roles, "lead_minutes": cfg.Meeting.LeadMinutes}}, nil
 }
 
 func liveProject(ctx context.Context, rt *Runtime, id string) (bool, error) {
@@ -155,24 +155,34 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 	}
 	var input struct {
 		Meeting *struct {
-			Name    *string                  `json:"name"`
-			Project *string                  `json:"project"`
-			Roles   *[]config.MeetingRoleCfg `json:"roles"`
+			Name         *string                  `json:"name"`
+			Project      *string                  `json:"project"`
+			OutputGainDB *int                     `json:"output_gain_db"`
+			Roles        *[]config.MeetingRoleCfg `json:"roles"`
+			Lead         *int                     `json:"lead_minutes"`
 		} `json:"meeting"`
 	}
 	if err := axumjson.Body(q.Request, &input); err != nil {
 		return nil, err
 	}
 	var name, project *string
+	var gainDB *int
 	var roles *[]config.MeetingRoleCfg
+	var lead *int
 	if input.Meeting != nil {
-		name, project, roles = input.Meeting.Name, input.Meeting.Project, input.Meeting.Roles
+		name, project, gainDB, roles, lead = input.Meeting.Name, input.Meeting.Project, input.Meeting.OutputGainDB, input.Meeting.Roles, input.Meeting.Lead
 	}
 	if name != nil {
 		plain := strings.TrimSpace(*name)
 		name = &plain
 	}
-	if (name == nil && project == nil && roles == nil) || (name != nil && !config.ValidMeetingName(*name)) {
+	if gainDB != nil && !config.ValidMeetingGainDB(*gainDB) {
+		return nil, badValue(map[string]any{"error": "bad_meeting_gain", "message": "說話音量只能選原音、+3 dB 或 +6 dB"})
+	}
+	if lead != nil && !config.ValidMeetingLeadMinutes(*lead) {
+		return nil, badValue(map[string]any{"error": "bad_meeting_lead_minutes", "message": "提前加入的分鐘數要在 1 到 15 之間"})
+	}
+	if (name == nil && project == nil && gainDB == nil && roles == nil && lead == nil) || (name != nil && !config.ValidMeetingName(*name)) {
 		return nil, badValue(map[string]any{"error": "bad_meeting_name", "message": "名字要 1 到 20 個字，不能有換行、@ 或雙引號"})
 	}
 	var nextRoles []config.MeetingRoleCfg
@@ -229,6 +239,9 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 		if len(cur) != 2 {
 			cur = config.DefaultMeetingRoles()
 		}
+		if lead != nil {
+			cfg.Meeting.LeadMinutes = *lead
+		}
 		if nextRoles != nil {
 			oldA := cur[0].Name
 			cfg.Meeting.Roles = nextRoles
@@ -251,6 +264,9 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 		if project != nil {
 			cfg.Meeting.Project = *project
 		}
+		if gainDB != nil {
+			cfg.Meeting.OutputGainDB = *gainDB
+		}
 		return nil
 	}); err != nil {
 		return nil, err
@@ -258,7 +274,7 @@ func putMeetingSettings(ctx context.Context, q request) (any, error) {
 	if dupErr != nil {
 		return nil, dupErr
 	}
-	if project != nil {
+	if project != nil || lead != nil {
 		q.rt.emit("project_changed", map[string]any{"reason": "meeting"})
 	}
 	return getMeetingSettings(ctx, q)

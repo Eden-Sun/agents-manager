@@ -1,10 +1,13 @@
 package calltalk
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -25,7 +28,12 @@ const (
 	maxLineRunes = 4000
 	maxLines     = 3000
 	edge         = time.Second
-	isoMillis    = "2006-01-02T15:04:05.000Z"
+	cueSlack     = 500 * time.Millisecond
+	cueLatest    = 2 * time.Second
+
+	deliveryReach = time.Minute
+	grownRunes    = 8
+	isoMillis     = "2006-01-02T15:04:05.000Z"
 )
 
 type Line struct {
@@ -34,6 +42,9 @@ type Line struct {
 	Who     string `json:"who"`
 	Text    string `json:"text"`
 	Speaker string `json:"speaker,omitempty"`
+
+	Delivery       string `json:"delivery,omitempty"`
+	DeliveryReason string `json:"delivery_reason,omitempty"`
 }
 
 type Record struct {
@@ -152,6 +163,7 @@ func (r *Record) add(lines []Line, until time.Time, skew time.Duration) bool {
 type span struct {
 	name, style string
 	from, to    time.Time
+	userAt      func() time.Time
 }
 
 func (r *Record) markIntros(intros []span) (changed bool) {
@@ -169,20 +181,48 @@ func (r *Record) markIntros(intros []span) (changed bool) {
 	return changed
 }
 
-func (r *Record) markCues(cues []span) (changed bool) {
+func (r *Record) markCues(cues []span, now time.Time, ended bool) (changed bool) {
 	for _, c := range cues {
-		for n, l := range r.Lines {
-			at, ok := parseTime(l.At)
-			if !ok || l.Who == WhoClaude || at.Before(c.from) || at.After(c.to.Add(introline.CueLate)) || !introline.IsCue(l.Text) {
-				continue
-			}
-			changed = changed || l.Who != WhoAGM || l.Speaker != ""
+		if n := r.cueLine(c, now, ended); n >= 0 {
+			changed = changed || r.Lines[n].Who != WhoAGM || r.Lines[n].Speaker != ""
 			r.Lines[n].Who = WhoAGM
 			r.Lines[n].Speaker = ""
-			break
 		}
 	}
 	return changed
+}
+
+func (r *Record) cueLine(c span, now time.Time, ended bool) int {
+	first, worded := -1, -1
+	var firstAt time.Time
+	for n, l := range r.Lines {
+		at, ok := parseTime(l.At)
+		if !ok || l.Who == WhoClaude || at.Before(c.from) || at.After(c.to.Add(introline.CueLate)) {
+			continue
+		}
+		if l.Who == WhoAGM {
+			return n
+		}
+		if first < 0 {
+			first, firstAt = n, at
+		}
+		if worded < 0 && introline.IsCue(l.Text) {
+			worded = n
+		}
+	}
+	if worded >= 0 || first < 0 {
+		return worded
+	}
+	text := r.Lines[first].Text
+	if firstAt.After(c.to.Add(cueLatest)) || !introline.Short(text) || introline.HoldsMore(text) || !ended && now.Before(firstAt.Add(cueSlack)) {
+		return -1
+	}
+	if c.userAt != nil {
+		if user := c.userAt(); !user.IsZero() && !user.After(firstAt.Add(cueSlack)) {
+			return -1
+		}
+	}
+	return first
 }
 
 func (r *Record) markSpeakers(tl *SpeakerTimeline) (changed bool) {
@@ -211,6 +251,89 @@ func (r *Record) markSpeakers(tl *SpeakerTimeline) (changed bool) {
 		prevUserAt = at
 	}
 	return changed
+}
+
+type delivery struct {
+	text          string
+	at            time.Time
+	state, reason string
+}
+
+func squeeze(s string) string { return strings.Join(strings.Fields(s), "") }
+
+func (r *Record) markDeliveries(marks map[uint64]delivery) (changed bool) {
+	if len(marks) == 0 {
+		return false
+	}
+	next := slices.Clone(r.Lines)
+	for n := range next {
+		next[n].Delivery, next[n].DeliveryReason = "", ""
+	}
+	spoken := claudeLines(next)
+	taken, used := map[uint64]int{}, map[int]bool{}
+	for _, grown := range []bool{false, true} {
+		for _, p := range pairs(spoken, marks, grown) {
+			if _, done := taken[p.key]; done || used[p.line] || !fits(taken, p.key, p.line) {
+				continue
+			}
+			taken[p.key], used[p.line] = p.line, true
+			next[p.line].Delivery, next[p.line].DeliveryReason = marks[p.key].state, marks[p.key].reason
+		}
+	}
+	changed = !slices.Equal(next, r.Lines)
+	r.Lines = next
+	return changed
+}
+
+type pair struct {
+	key  uint64
+	line int
+	gap  time.Duration
+}
+
+type spokenLine struct {
+	n    int
+	at   time.Time
+	text string
+}
+
+func claudeLines(lines []Line) (out []spokenLine) {
+	for n, l := range lines {
+		if l.Who != WhoClaude {
+			continue
+		}
+		if at, ok := parseTime(l.At); ok {
+			out = append(out, spokenLine{n, at, squeeze(l.Text)})
+		}
+	}
+	return out
+}
+
+func pairs(lines []spokenLine, marks map[uint64]delivery, grown bool) (out []pair) {
+	for _, key := range slices.Sorted(maps.Keys(marks)) {
+		m := marks[key]
+		if grown && utf8.RuneCountInString(m.text) < grownRunes {
+			continue
+		}
+		for _, l := range lines {
+			gap := l.at.Sub(m.at).Abs()
+			if gap >= deliveryReach || l.text != m.text && !(grown && strings.HasPrefix(l.text, m.text)) {
+				continue
+			}
+			out = append(out, pair{key, l.n, gap})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b pair) int { return cmp.Compare(a.gap, b.gap) })
+	return out
+}
+
+func fits(taken map[uint64]int, key uint64, line int) bool {
+	for k, n := range taken {
+		if (k < key) != (n < line) {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Record) endCut() {

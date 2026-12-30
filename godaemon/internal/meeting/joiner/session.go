@@ -78,6 +78,7 @@ type session struct {
 	people   int
 	met      bool
 	alone    time.Time
+	startAt  time.Time
 	blocked  bool
 	epoch    int64
 	closings uint64
@@ -794,7 +795,7 @@ func (s *session) open(ctx context.Context, link string) *Error {
 	do("Page.setBypassCSP", args{"enabled": true}, nil)
 	do("Emulation.setFocusEmulationEnabled", args{"enabled": true}, nil)
 	do("Runtime.addBinding", args{"name": "amSend"}, nil)
-	do("Page.addScriptToEvaluateOnNewDocument", args{"source": s.j.profile.script(s.j.timing)}, nil)
+	do("Page.addScriptToEvaluateOnNewDocument", args{"source": s.j.profile.script(s.j.timing, s.startAt)}, nil)
 	if err != nil {
 		if ctx.Err() != nil {
 			return failure(CodeCancelled, "")

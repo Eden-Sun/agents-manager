@@ -1,6 +1,9 @@
 package joiner
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 const (
 	mark      = " (AI)"
@@ -18,7 +21,11 @@ func (j *Joiner) Join(ctx context.Context, meetingID, link, password string) err
 }
 
 func (j *Joiner) JoinAs(ctx context.Context, meetingID, name, link, password string) error {
-	s, err := j.openAs(ctx, name, link, password)
+	return j.JoinAt(ctx, meetingID, name, link, password, time.Time{})
+}
+
+func (j *Joiner) JoinAt(ctx context.Context, meetingID, name, link, password string, startAt time.Time) error {
+	s, err := j.openAs(ctx, name, link, password, startAt)
 	if err != nil {
 		return err
 	}

@@ -36,7 +36,8 @@ function Card({ botId }: { botId: string }) {
     const time = fmtTime(new Date(item.start), { hour: '2-digit', minute: '2-digit', hour12: false })
     const roleId: MeetingRoleId = item.role === 'b' ? 'b' : 'a'
     const roleName = (roles.find(r => r.id === roleId) ?? roles[0]).name
-    const reason = item.failure && meetingCodeMessage(item.failure, t, roleName, true)
+    const guestBlocked = item.auto && !item.guest
+    const reason = item.failure && !(guestBlocked && item.failure === 'guest_disabled') && meetingCodeMessage(item.failure, t, roleName, true)
     return <div key={item.id} className="upcoming-row">
       <time dateTime={item.start}>{time}</time>
       <span className="upcoming-title" title={item.title}>{item.title}</span>
@@ -57,7 +58,12 @@ function Card({ botId }: { botId: string }) {
           <span>{item.auto ? t('{time} 自動加入', { time }) : t('自動加入')}</span>
         </label>
       </div>
-      {!item.guest && <small>{t('訪客連結還沒開，請先到會議裡打開')}</small>}
+      {guestBlocked && (
+        <small className="upcoming-guest-warn" data-k={`upcoming-guest-warn-${item.id}`} role="alert">
+          {t('訪客無法加入，請開放訪客或手動處理')}
+        </small>
+      )}
+      {!item.auto && !item.guest && <small>{t('訪客連結還沒開，請先到會議裡打開')}</small>}
       {!item.auto && item.auto_bot_id && (
         <small className="upcoming-conflict" data-k={`upcoming-conflict-${item.id}`}>
           {t('目前由 {name} 自動加入，勾選會改由此 Bot', { name: botName(item.auto_bot_id) })}

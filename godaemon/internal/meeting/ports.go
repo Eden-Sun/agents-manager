@@ -12,13 +12,15 @@ const FrameBytes = 960
 type Frame = [FrameBytes]byte
 
 type Caption struct {
-	Seq     uint64    `json:"seq"`
-	Who     string    `json:"who"`
-	Text    string    `json:"text"`
-	At      time.Time `json:"at"`
-	Unheard bool      `json:"unheard,omitempty"`
-	Speaker string    `json:"speaker,omitempty"`
-	Echo    bool      `json:"-"`
+	Seq            uint64    `json:"seq"`
+	Who            string    `json:"who"`
+	Text           string    `json:"text"`
+	At             time.Time `json:"at"`
+	Unheard        bool      `json:"unheard,omitempty"`
+	Speaker        string    `json:"speaker,omitempty"`
+	Delivery       string    `json:"delivery,omitempty"`
+	DeliveryReason string    `json:"delivery_reason,omitempty"`
+	Echo           bool      `json:"-"`
 }
 
 type SpeakerEvent = struct {
@@ -29,6 +31,10 @@ type SpeakerEvent = struct {
 
 type speakerSource interface {
 	Speakers() <-chan SpeakerEvent
+}
+
+type deliverySink interface {
+	Delivered(seq uint64, text string, at time.Time, delivery, reason string)
 }
 
 type speakerSink interface {

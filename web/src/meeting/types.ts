@@ -1,3 +1,5 @@
+import { callDelivery, type CallDelivery } from '../lib/callTalk'
+
 export type MeetingState = 'joining' | 'in_meeting' | 'leaving' | 'ended' | 'failed'
 export type MeetingSpeakMode = 'off' | 'called' | 'free'
 export type MeetingRoleId = 'a' | 'b'
@@ -38,6 +40,9 @@ export interface Meeting {
   alone_until: string | null
   error?: MeetingError | null
   end_reason?: string | null
+  presentation?: 'presenting' | 'qa'
+  qa_until?: string | null
+  follow_up_until?: string | null
 }
 
 export interface MeetingCaption {
@@ -47,6 +52,8 @@ export interface MeetingCaption {
   at: string
   unheard?: boolean
   speaker?: string
+  delivery?: CallDelivery
+  delivery_reason?: string
 }
 
 const VALID_STATES = new Set<MeetingState>(['joining', 'in_meeting', 'leaving', 'ended', 'failed'])
@@ -89,6 +96,9 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
       : typeof raw.leave_reason === 'string' && raw.leave_reason
         ? raw.leave_reason
         : null
+  const presentation = raw.presentation === 'presenting' || raw.presentation === 'qa' ? raw.presentation : undefined
+  const qaUntil = typeof raw.qa_until === 'string' && raw.qa_until ? raw.qa_until : null
+  const followUpUntil = typeof raw.follow_up_until === 'string' && raw.follow_up_until ? raw.follow_up_until : null
   let error: MeetingError | null | undefined
   if (isRec(raw.error)) {
     error = {
@@ -112,6 +122,9 @@ export function normalizeMeeting(raw: unknown): Meeting | null {
     ...(met !== undefined ? { met } : {}),
     ...(reconnecting ? { reconnecting: true } : {}),
     ...(slideTrial ? { slide_trial: true } : {}),
+    ...(presentation ? { presentation } : {}),
+    ...(qaUntil ? { qa_until: qaUntil } : {}),
+    ...(followUpUntil ? { follow_up_until: followUpUntil } : {}),
     joined_at: joinedAt,
     alone_until: aloneUntil,
     ...(error !== undefined ? { error } : {}),
@@ -128,7 +141,18 @@ export function normalizeCaption(raw: unknown): MeetingCaption | null {
   const unheard = raw.unheard === true
   const speaker = who === 'user' && typeof raw.speaker === 'string' && raw.speaker.trim() ? raw.speaker.trim() : undefined
   if (seq === null || who === null || !text) return null
-  return { seq, who, text, at, ...(unheard ? { unheard: true } : {}), ...(speaker ? { speaker } : {}) }
+  const delivery = who === 'claude' ? callDelivery(raw.delivery) : undefined
+  const reason = delivery && typeof raw.delivery_reason === 'string' && raw.delivery_reason ? raw.delivery_reason : undefined
+  return {
+    seq,
+    who,
+    text,
+    at,
+    ...(unheard ? { unheard: true } : {}),
+    ...(speaker ? { speaker } : {}),
+    ...(delivery ? { delivery } : {}),
+    ...(reason ? { delivery_reason: reason } : {}),
+  }
 }
 
 export function isMeetingLive(state: MeetingState | null | undefined): boolean {
@@ -137,6 +161,11 @@ export function isMeetingLive(state: MeetingState | null | undefined): boolean {
 
 export function isMeetingPreparing(meeting: Meeting | null | undefined): boolean {
   return meeting?.state === 'joining' || (meeting?.state === 'in_meeting' && !meeting.ready)
+}
+
+export function meetingAnswerSeconds(meeting: Pick<Meeting, 'qa_until' | 'follow_up_until'> | null | undefined, now: number): number {
+  const until = Math.max(Date.parse(meeting?.qa_until ?? '') || 0, Date.parse(meeting?.follow_up_until ?? '') || 0)
+  return until > now ? Math.max(1, Math.round((until - now) / 1000)) : 0
 }
 
 export function meetingHadJoined(meeting: Meeting | null | undefined, captionCount = 0, joinedInSession = false): boolean {

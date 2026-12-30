@@ -96,7 +96,9 @@ export function meetingCodeMessage(
     case 'form_changed':
       return t('會議頁面的加入表單與預期不同，目前無法自動填入。')
     case 'refused':
-      return t('加入遭拒，請確認會議密碼是否正確。')
+      return t('加入遭拒，請確認會議是否開放訪客、密碼是否正確，或是否卡在等候室。')
+    case 'guest_disabled':
+      return t('訪客無法加入，請開放訪客或手動處理')
     case 'no_audio':
       return t('會議頁面沒有建立語音連線，請稍後再試。')
     case 'cancelled':

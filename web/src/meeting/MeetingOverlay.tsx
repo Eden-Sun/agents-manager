@@ -22,7 +22,7 @@ import {
   toggleMeetingSpeakDefault,
   useMeetingStore,
 } from './store'
-import { isMeetingLive, isMeetingPreparing, meetingAssistantName, type Meeting, type MeetingCaption } from './types'
+import { isMeetingLive, isMeetingPreparing, meetingAnswerSeconds, meetingAssistantName, type Meeting, type MeetingCaption } from './types'
 import './meeting.css'
 
 declare global {
@@ -109,6 +109,7 @@ export function MeetingOverlay() {
   const joinedAtMs = live && meeting?.joined_at ? Date.parse(meeting.joined_at) : NaN
   const elapsed = !Number.isNaN(joinedAtMs) ? formatCallClock(Math.max(0, now - joinedAtMs)) : null
   const assistantName = meetingAssistantName(meeting)
+  const answerSeconds = meeting?.state === 'in_meeting' ? meetingAnswerSeconds(meeting, now) : 0
   const barStateParts =
     !waitingForVoice && !(alone && aloneClock) && !(meeting?.state === 'in_meeting' && meeting.reconnecting === true) && meeting
       ? meetingStateParts(meeting.state, meeting.participants, t, meeting.title)
@@ -141,7 +142,9 @@ export function MeetingOverlay() {
             <span className="vc-bar-dot" aria-hidden="true">●</span>
             <span className="vc-bar-name">{resolvedBotName}</span>
             <span className="vc-bar-state" data-k="meeting-bar-state">
-              {waitingForVoice
+              {answerSeconds > 0
+                ? <span data-k="meeting-bar-qa">{t('問答中 · {n} 秒', { n: answerSeconds })}</span>
+                : waitingForVoice
                 ? t('準備中')
                 : alone && aloneClock
                   ? met

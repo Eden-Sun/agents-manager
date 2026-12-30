@@ -41,6 +41,10 @@ type SpeakerTracker interface {
 	SpeakerReset(callID string, at time.Time)
 }
 
+type DeliveryTracker interface {
+	Delivered(callID string, key uint64, text string, at time.Time, delivery, reason string)
+}
+
 type MeetingReservation struct {
 	svc      *Service
 	botID    string
@@ -102,6 +106,12 @@ func (c *Call) SpeakerStop(name string, at time.Time) {
 func (c *Call) SpeakerReset(at time.Time) {
 	if t, ok := c.s.Talk.(SpeakerTracker); ok {
 		t.SpeakerReset(c.ID, at)
+	}
+}
+
+func (c *Call) Delivered(key uint64, text string, at time.Time, delivery, reason string) {
+	if t, ok := c.s.Talk.(DeliveryTracker); ok {
+		t.Delivered(c.ID, key, text, at, delivery, reason)
 	}
 }
 

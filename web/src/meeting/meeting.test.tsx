@@ -23,7 +23,7 @@ import {
 import { meetingCodeMessage } from './copy'
 import enMeeting from '../i18n/en/chat-meeting'
 import type { Bot, BotVoiceCall } from '../api/types'
-import type { Meeting, MeetingCaption, MeetingSpeakMode } from './types'
+import type { Meeting, MeetingCaption, MeetingRole, MeetingSpeakMode } from './types'
 import type { TFn } from '../lib/i18n'
 
 let MeetingButton: typeof import('./MeetingAction').MeetingButton
@@ -115,6 +115,7 @@ function makeFakeApi(overrides: Partial<MeetingApiClient> = {}): MeetingApiClien
     get: async () => null,
     setGates: async () => null,
     leave: async () => null,
+    setPresentation: async () => null,
     captions: async () => [],
     slides: async () => null,
     ...overrides,
@@ -217,7 +218,7 @@ test('gates start off, flip on only after server confirmation, speak supports 3-
   const actsNote = document.querySelector('[data-k="meeting-acts-note"]')
   assert.ok(actsNote?.textContent?.includes('弱雞 聽到的要求會真的去做'))
   assert.deepEqual([...document.querySelectorAll('.call-who')].map((e) => e.textContent), ['你', '弱雞'])
-  assert.ok(document.querySelector('.call-line.unheard')?.textContent?.includes('沒有說出來'))
+  assert.ok(document.querySelector('.call-line.unheard')?.textContent?.includes('未播出'))
   assert.equal(listenBtn.getAttribute('aria-pressed'), 'false')
   assert.equal(speakBtn.getAttribute('aria-pressed'), 'false')
   assert.ok(listenBtn.textContent?.includes('已關閉'))
@@ -729,6 +730,7 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
         { id: 'a', name: '弱雞', style: '請用台灣的說法' },
         { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
       ],
+      lead_minutes: 5,
     }),
     save: async (change) => {
       savedChanges.push(change)
@@ -736,7 +738,7 @@ test('return notice, listen-off hint while speaking, direct called->free switch,
         { id: 'a', name: change.name ?? '弱雞', style: '請用台灣的說法' },
         { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
       ]
-      return { ok: true, settings: { name: roles[0].name, project: change.project ?? '', roles } }
+      return { ok: true, settings: { name: roles[0].name, project: change.project ?? '', roles, lead_minutes: change.lead_minutes ?? 5 } }
     },
   })
   await mount(<MeetingSettings />)
@@ -1044,6 +1046,7 @@ test('settings offer the projects whose lead can take a call, and saving takes e
         { id: 'a', name: '弱雞', style: '請用台灣的說法' },
         { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
       ],
+      lead_minutes: 5,
     }),
     save: async (change) => {
       saved.push(change)
@@ -1054,6 +1057,7 @@ test('settings offer the projects whose lead can take a call, and saving takes e
             settings: {
               name: '弱雞',
               project: change.project ?? '',
+              lead_minutes: 5,
               roles: change.roles ?? [
                 { id: 'a', name: '弱雞', style: '請用台灣的說法' },
                 { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
@@ -1094,18 +1098,18 @@ test('the entry follows the server, keeps the last answer when it cannot be read
     { id: 'a', name: 'x', style: '' },
     { id: 'b', name: 'y', style: '' },
   ]
-  let answer: () => Promise<{ name: string; project: string; roles: typeof defRoles } | null> = async () => ({ name: 'x', project: 'p1', roles: defRoles })
+  let answer: () => Promise<{ name: string; project: string; roles: typeof defRoles; lead_minutes: number } | null> = async () => ({ name: 'x', project: 'p1', roles: defRoles, lead_minutes: 5 })
   setMeetingSettingsApiForTest({ get: () => answer(), save: async () => ({ ok: false, message: '' }) })
   await syncMeetingEntry()
   assert.equal(useMeetingEntry.getState().project, 'p1')
   answer = async () => { throw new Error('offline') }
   await syncMeetingEntry()
   assert.equal(useMeetingEntry.getState().project, 'p1')
-  let late!: (v: { name: string; project: string; roles: typeof defRoles }) => void
+  let late!: (v: { name: string; project: string; roles: typeof defRoles; lead_minutes: number }) => void
   answer = () => new Promise((r) => { late = r })
   const pending = syncMeetingEntry()
   setMeetingEntry('p2')
-  late({ name: 'x', project: 'p1', roles: defRoles })
+  late({ name: 'x', project: 'p1', roles: defRoles, lead_minutes: 5 })
   await pending
   assert.equal(useMeetingEntry.getState().project, 'p2')
 })
@@ -1121,11 +1125,11 @@ test('meeting settings render two role blocks, reject duplicate names and quotes
     ],
   }
   setMeetingSettingsApiForTest({
-    get: async () => ({ name: current.name, project: current.project, roles: [{ ...current.roles[0] }, { ...current.roles[1] }] }),
+    get: async () => ({ name: current.name, project: current.project, roles: [{ ...current.roles[0] }, { ...current.roles[1] }], lead_minutes: 5 }),
     save: async (change) => {
       saved.push(change)
       if (change.roles) current = { ...current, name: change.roles[0].name, roles: [{ ...change.roles[0] }, { ...change.roles[1] }] }
-      return { ok: true, settings: { name: current.name, project: current.project, roles: [{ ...current.roles[0] }, { ...current.roles[1] }] } }
+      return { ok: true, settings: { name: current.name, project: current.project, roles: [{ ...current.roles[0] }, { ...current.roles[1] }], lead_minutes: 5 } }
     },
   })
   await mount(<MeetingSettings />)
@@ -1211,7 +1215,7 @@ test('join sheet lists upcoming meetings, chooses with role including guest=fals
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
   await settle()
   assert.deepEqual(updates[0], { id: 'noguest', auto: true, role: 'a' })
-  assert.ok(document.querySelector('[data-k="meeting-pick-row-noguest"]')?.textContent?.includes('訪客連結還沒開'), 'warning stays after ticking')
+  assert.ok(document.querySelector('[data-k="meeting-pick-row-noguest"]')?.textContent?.includes('訪客無法加入，請開放訪客或手動處理'), 'ticked guest=false warns')
   assert.ok(document.querySelector('[data-k="meeting-pick-status-noguest"]')?.textContent?.includes('自動加入'))
 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-role-b"]')!)
@@ -1222,7 +1226,7 @@ test('join sheet lists upcoming meetings, chooses with role including guest=fals
   await settle()
   assert.deepEqual(updates[1], { id: 'runNoGuest', auto: true, role: 'b' })
   const runNoGuestRow = document.querySelector('[data-k="meeting-pick-row-runNoGuest"]')!
-  assert.ok(runNoGuestRow.textContent?.includes('訪客連結還沒開'))
+  assert.ok(runNoGuestRow.textContent?.includes('訪客無法加入，請開放訪客或手動處理'))
   assert.ok(runNoGuestRow.textContent?.includes('若姬'))
   assert.ok(runNoGuestRow.querySelector('[data-k="meeting-pick-cancel-runNoGuest"]'))
   assert.equal(runNoGuestRow.textContent?.includes('等它加入'), false, 'running guest=false does not show waiting-to-join text')
@@ -1239,7 +1243,7 @@ test('join sheet lists upcoming meetings, chooses with role including guest=fals
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-run"] button')!)
   await settle()
   assert.deepEqual(prepares, [true], 'choosing a running guest=true meeting warms browser')
-  assert.equal(document.querySelector('[data-k="meeting-submit"]')?.textContent, '加入')
+  assert.equal(document.querySelector('[data-k="meeting-submit"]')?.textContent, '加入並聆聽，點名才發言')
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
   await settle()
   assert.deepEqual(updates[3], { id: 'run', auto: true, role: 'b' })
@@ -1574,6 +1578,214 @@ test('the join sheet shows the conflict hint and the replacement notice', async 
   await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-submit"]')!)
   await settle()
   assert.ok(document.querySelector('[data-k="meeting-replaced-notice"]')?.textContent?.includes('已改由此 Bot 自動加入，並取消 Lead 的設定'))
+})
+
+test('meeting settings speaking volume offers the three choices and saves output_gain_db', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const saved: MeetingSettingsChange[] = []
+  const roles: [MeetingRole, MeetingRole] = [
+    { id: 'a', name: '弱雞', style: '請用台灣的說法' },
+    { id: 'b', name: '若姬', style: '請用柔和的女聲，用台灣的說法' },
+  ]
+  setMeetingSettingsApiForTest({
+    get: async () => ({ name: '弱雞', project: 'p1', output_gain_db: 3, lead_minutes: 5, roles }),
+    save: async (change) => {
+      saved.push(change)
+      return { ok: true, settings: { name: '弱雞', project: 'p1', output_gain_db: change.output_gain_db ?? 3, lead_minutes: 5, roles } }
+    },
+  })
+  await mount(<MeetingSettings />)
+  await settle()
+  assert.ok(document.body.textContent?.includes('說話音量'))
+  const sel = document.querySelector<HTMLSelectElement>('[data-testid="meeting-gain"]')!
+  assert.deepEqual([...sel.options].map((o) => [o.value, o.textContent]), [['0', '原音'], ['3', '+3 dB'], ['6', '+6 dB']])
+  assert.equal(sel.value, '3')
+  await act(async () => {
+    sel.value = '6'
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('[data-testid="meeting-name-save"]')!)
+  await settle()
+  assert.deepEqual(saved, [{ output_gain_db: 6 }])
+})
+
+function liveMeeting(extra: Partial<Meeting> = {}): Meeting {
+  return {
+    id: 'pm1',
+    bot_id: 'b1',
+    state: 'in_meeting',
+    ready: true,
+    participants: 2,
+    listen: true,
+    speak: 'called',
+    joined_at: new Date().toISOString(),
+    alone_until: null,
+    ...extra,
+  }
+}
+
+const k = (name: string) => document.querySelector<HTMLButtonElement>(`[data-k="${name}"]`)
+
+test('presentation mode goes from report to questions and back, with a countdown that can be closed', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const actions: string[] = []
+  setMeetingApiForTest(
+    makeFakeApi({
+      setPresentation: async (action) => {
+        actions.push(action)
+        return liveMeeting(
+          action === 'start'
+            ? { presentation: 'presenting' }
+            : action === 'qa'
+              ? { presentation: 'qa', qa_until: new Date(Date.now() + 180000).toISOString() }
+              : {},
+        )
+      },
+    }),
+  )
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: liveMeeting() })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  assert.equal(k('meeting-qa-banner'), null)
+  await click(k('meeting-presentation-start')!)
+  await settle()
+  assert.ok(k('meeting-presenting-banner'))
+  assert.equal(k('meeting-presentation-start'), null)
+  await click(k('meeting-presentation-qa')!)
+  await settle()
+  assert.match(k('meeting-qa-banner')!.textContent ?? '', /問答中 · 1(79|80) 秒/)
+  assert.match(k('meeting-bar-qa')!.textContent ?? '', /問答中/)
+  await click(k('meeting-qa-close')!)
+  await settle()
+  assert.equal(k('meeting-qa-banner'), null)
+  assert.ok(k('meeting-presentation-start'))
+  assert.deepEqual(actions, ['start', 'qa', 'end'])
+})
+
+test('an open follow-up window is shown with its countdown, and presentation mode needs the called gate', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  await mount(<MeetingOverlay />)
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: liveMeeting({ follow_up_until: new Date(Date.now() + 12000).toISOString() }) })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  assert.match(k('meeting-qa-banner')!.textContent ?? '', /問答中 · 1[12] 秒/)
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: liveMeeting({ speak: 'off' }) })
+  })
+  assert.equal(k('meeting-qa-banner'), null)
+  assert.equal(k('meeting-presentation-start'), null)
+})
+
+test('the join sheet offers joining to listen, or muted', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
+  const bodies: unknown[] = []
+  setUpcomingApiForTest({
+    get: async () => ({ meetings: [{ id: 'run', title: 'Now', start: at(-5), end: at(60), guest: true, auto: false, role: 'a' }] }),
+    update: async (_bot, _id, body) => {
+      bodies.push(body)
+    },
+  })
+  await mount(<MeetingOverlay />)
+  await act(async () => openMeetingSetup('b1', 'Lead'))
+  await settle()
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-pick-row-run"] button')!)
+  assert.equal(k('meeting-submit')!.textContent, '加入並聆聽，點名才發言')
+  await click(k('meeting-join-silent')!)
+  assert.equal(k('meeting-submit')!.textContent, '靜音加入')
+  await click(k('meeting-submit')!)
+  await settle()
+  assert.deepEqual(bodies, [{ auto: true, role: 'a', silent: true }])
+})
+
+test('a caption marked later by the same seq shows what was played, and why not', async () => {
+  seedBot('b1', 'Lead', READY_PHONE)
+  await mount(<MeetingOverlay />)
+  const line = { seq: 1, who: 'claude', text: 'answer', at: new Date().toISOString() }
+  await act(async () => {
+    handleMeetingFrame({ type: 'meeting', data: liveMeeting() })
+    handleMeetingFrame({ type: 'meeting_caption', data: line })
+    useMeetingStore.setState({ sheetOpen: true })
+  })
+  const tag = () => document.querySelector('.call-unheard-tag')?.textContent ?? null
+  assert.equal(tag(), null)
+  for (const [delivery, reason, want] of [
+    ['dropped', 'not_called', '未播出 · 沒有點名'],
+    ['dropped', 'off', '未播出 · 發言已關閉'],
+    ['partly', 'called', '只播出一部分'],
+    ['played', 'called', null],
+  ] as const) {
+    await act(async () => {
+      handleMeetingFrame({ type: 'meeting_caption', data: { ...line, delivery, delivery_reason: reason } })
+    })
+    assert.equal(tag(), want)
+    assert.equal(document.querySelectorAll('.call-line').length, 1)
+  }
+})
+
+test('meeting lead minutes accept 1 to 15 and are saved alone', async () => {
+  const saved: MeetingSettingsChange[] = []
+  const roles = [
+    { id: 'a' as const, name: '弱雞', style: '' },
+    { id: 'b' as const, name: '若姬', style: '' },
+  ] as const
+  setMeetingSettingsApiForTest({
+    get: async () => ({ name: '弱雞', project: '', roles: [{ ...roles[0] }, { ...roles[1] }], lead_minutes: 5 }),
+    save: async (change) => {
+      saved.push(change)
+      return { ok: true, settings: { name: '弱雞', project: '', roles: [{ ...roles[0] }, { ...roles[1] }], lead_minutes: change.lead_minutes ?? 5 } }
+    },
+  })
+  await mount(<MeetingSettings />)
+  await settle()
+  const input = document.querySelector<HTMLInputElement>('[data-testid="meeting-lead-minutes"]')!
+  const save = document.querySelector<HTMLButtonElement>('[data-testid="meeting-name-save"]')!
+  assert.equal(input.value, '5')
+  for (const bad of ['0', '16', '2.5', '']) {
+    await typeInto(input, bad)
+    assert.equal(save.disabled, true, bad)
+    assert.ok(document.body.textContent?.includes('請填 1 到 15 的整數'), bad)
+  }
+  for (const good of ['1', '15']) {
+    await typeInto(input, good)
+    assert.equal(save.disabled, false, good)
+  }
+  await click(save)
+  await settle()
+  assert.deepEqual(saved, [{ lead_minutes: 15 }])
+})
+
+test('a ticked meeting closed to guests warns once, an unticked one only asks to open the link', async () => {
+  pinNow('2026-12-25T04:00:00Z')
+  seedBot('b1', 'Lead', READY_PHONE)
+  const at = (m: number) => new Date(Date.now() + m * 60000).toISOString()
+  setUpcomingApiForTest({
+    get: async () => ({
+      meetings: [
+        { id: 'on', title: 'Ticked', start: at(3), end: at(40), guest: false, auto: true, role: 'a', failure: 'guest_disabled' },
+        { id: 'off', title: 'Unticked', start: at(10), end: at(45), guest: false, auto: false, role: 'a' },
+      ],
+    }),
+    update: async () => {},
+  })
+  const { UpcomingMeetings } = await import('./UpcomingMeetings')
+  const check = (on: Element, off: Element) => {
+    assert.equal(on.textContent?.split('訪客無法加入，請開放訪客或手動處理').length, 2)
+    assert.ok(!on.textContent?.includes('訪客連結還沒開'))
+    assert.ok(off.textContent?.includes('訪客連結還沒開，請先到會議裡打開'))
+    assert.ok(!off.textContent?.includes('訪客無法加入'))
+  }
+  await mount(<><UpcomingMeetings botId="b1" /><MeetingButton botId="b1" /><MeetingOverlay /></>)
+  await settle()
+  const rows = document.querySelectorAll('.upcoming-meetings .upcoming-row')
+  check(rows[0], rows[1])
+  await click(document.querySelector<HTMLButtonElement>('[data-k="meeting-join"]')!)
+  await settle()
+  check(document.querySelector('[data-k="meeting-pick-row-on"]')!, document.querySelector('[data-k="meeting-pick-row-off"]')!)
 })
 
 test('slide trial buttons appear only when the meeting carries slide_trial', async () => {

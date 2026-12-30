@@ -107,6 +107,7 @@ func TestEachAnswerIsLoggedWithWhy(t *testing.T) {
 	var got []string
 	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		_, rest, _ := strings.Cut(l, `msg="meeting: answer" `)
+		rest, _, _ = strings.Cut(rest, " in_frames=")
 		got = append(got, rest)
 	}
 	want := []string{

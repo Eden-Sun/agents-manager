@@ -33,6 +33,11 @@ const (
 	lastTry  = 10 * time.Minute
 )
 
+const (
+	nameRate = 210
+	CueRate  = 315
+)
+
 const Script = `set -u
 v=$(say -v '?' | awk '
   { sub(/#.*/, ""); at = match($0, / (zh_TW|zh_CN) /); if (!at) next; name = substr($0, 1, at - 1); sub(/ +$/, "", name); tw = substr($0, at + 1, 5) == "zh_TW" }
@@ -52,6 +57,8 @@ type Maker struct {
 	Dir    string
 	Prefix string
 	Min    int
+	Rate   int
+	Tight  bool
 	Say    func(ctx context.Context, script string, text []byte) (string, error)
 
 	mu    sync.Mutex
@@ -62,8 +69,30 @@ type Maker struct {
 }
 
 func (m *Maker) path(sentence string) string {
-	sum := sha256.Sum256([]byte(version + "\n" + sentence))
+	key := version + "\n" + sentence
+	if m.Rate != 0 || m.Tight {
+		key = fmt.Sprintf("%s\nrate=%d tight=%t\n%s", version, m.rate(), m.Tight, sentence)
+	}
+	sum := sha256.Sum256([]byte(key))
 	return filepath.Join(m.Dir, m.prefix()+hex.EncodeToString(sum[:8])+suffix)
+}
+
+func (m *Maker) rate() int {
+	if m.Rate != 0 {
+		return m.Rate
+	}
+	return nameRate
+}
+
+func (m *Maker) script() string {
+	return strings.Replace(Script, fmt.Sprintf(" -r %d ", nameRate), fmt.Sprintf(" -r %d ", m.rate()), 1)
+}
+
+func (m *Maker) pad() int {
+	if m.Tight {
+		return 0
+	}
+	return 2 * calm
 }
 
 func (m *Maker) prefix() string {
@@ -186,7 +215,7 @@ func (m *Maker) prune(keep map[string]bool) {
 }
 
 func (m *Maker) create(ctx context.Context, sentence, path string) error {
-	out, err := m.Say(ctx, Script, []byte(sentence))
+	out, err := m.Say(ctx, m.script(), []byte(sentence))
 	if err != nil {
 		return err
 	}
@@ -194,7 +223,7 @@ func (m *Maker) create(ctx context.Context, sentence, path string) error {
 	if err != nil {
 		return err
 	}
-	pcm, err := speech(wav, m.min())
+	pcm, err := speech(wav, m.min(), m.pad())
 	if err != nil {
 		return err
 	}
@@ -211,7 +240,7 @@ func (m *Maker) create(ctx context.Context, sentence, path string) error {
 	return nil
 }
 
-func speech(wav []byte, least int) ([]byte, error) {
+func speech(wav []byte, least, pad int) ([]byte, error) {
 	if len(wav) < 12 || string(wav[:4]) != "RIFF" || string(wav[8:12]) != "WAVE" {
 		return nil, errors.New("not a WAVE file")
 	}
@@ -223,7 +252,7 @@ func speech(wav []byte, least int) ([]byte, error) {
 			if !known {
 				return nil, errors.New("sound of an unknown format")
 			}
-			return trim(body[:min(size, len(body))&^1], least)
+			return trim(body[:min(size, len(body))&^1], least, pad)
 		}
 		if size > len(body) {
 			break
@@ -236,7 +265,7 @@ func speech(wav []byte, least int) ([]byte, error) {
 	return nil, errors.New("a WAVE file without sound")
 }
 
-func trim(pcm []byte, least int) ([]byte, error) {
+func trim(pcm []byte, least, pad int) ([]byte, error) {
 	first, last := -1, -1
 	for i := 0; i < len(pcm); i += 2 {
 		if x := int16(binary.LittleEndian.Uint16(pcm[i:])); x > loud || x < -loud {
@@ -249,7 +278,7 @@ func trim(pcm []byte, least int) ([]byte, error) {
 	if first < 0 {
 		return nil, errors.New("the sound is silent")
 	}
-	pcm = pcm[max(0, first-2*calm):min(len(pcm), last+2+2*calm)]
+	pcm = pcm[max(0, first-pad):min(len(pcm), last+2+pad)]
 	if n := len(pcm) / 2; n < least || n > longest {
 		return nil, fmt.Errorf("the sound has %d samples", n)
 	}

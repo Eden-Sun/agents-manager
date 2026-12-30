@@ -63,6 +63,50 @@ func TestAnIdleBotOnANormalAccountBeatsAStoppedOneOnAFirstAccountWhenNearResetCo
 	}
 }
 
+func TestNearResetNeverPromotesAZeroRemainingCandidate(t *testing.T) {
+	rules := []config.ExecutorRuleCfg{rule("claude", config.ExecutorRuleFields{NearReset: &config.ExecutorNearReset{Hours: 24, MinLeftPct: 0}})}
+	inputs := []Input{
+		{ID: "empty", Key: "claude", Pool: config.PoolMain, Model: "claude-sonnet-5", State: StateIdle, Reading: known(0, 4)},
+		{ID: "some", Key: "claude", Pool: config.PoolMain, Model: "claude-sonnet-5", State: StateIdle, Tie: 1, Reading: known(3, 4)},
+	}
+	ranked := Rank(inputs, rules, "", nil)
+	for _, e := range ranked {
+		if e.ID == "empty" && e.NearReset {
+			t.Fatalf("zero remaining promoted: %+v", e)
+		}
+		if e.ID == "some" && !e.NearReset {
+			t.Fatalf("positive remaining not promoted: %+v", e)
+		}
+	}
+}
+
+func TestABusyPreferredSiblingDoesNotBlockAnIdleOneFromNearReset(t *testing.T) {
+	rules := []config.ExecutorRuleCfg{rule("claude", config.ExecutorRuleFields{NearReset: &config.ExecutorNearReset{Hours: 24, MinLeftPct: 5, Model: "opus"}})}
+	busyOpus := Input{ID: "busy-opus", Key: "claude", Pool: config.PoolMain, Model: "claude-opus-5", State: StateBusy, Reading: known(50, 10)}
+	idleSonnet := Input{ID: "idle-sonnet", Key: "claude", Pool: config.PoolMain, Model: "claude-sonnet-5", State: StateIdle, Tie: 1, Reading: known(50, 10)}
+	stoppedSonnet := Input{ID: "stopped-sonnet", Key: "claude", Pool: config.PoolMain, Model: "claude-sonnet-5", State: StateStopped, Tie: 2, Reading: known(50, 10)}
+	ranked := Rank([]Input{busyOpus, idleSonnet, stoppedSonnet}, rules, "", nil)
+	byID := map[string]Eval{}
+	for _, e := range ranked {
+		byID[e.ID] = e
+	}
+	if !byID["idle-sonnet"].NearReset || !byID["stopped-sonnet"].NearReset {
+		t.Fatalf("busy preferred sibling must not block idle or stopped: %+v", ranked)
+	}
+	idleOpus := Input{ID: "idle-opus", Key: "claude", Pool: config.PoolMain, Model: "claude-opus-5", State: StateIdle, Reading: known(50, 10)}
+	ranked = Rank([]Input{idleOpus, idleSonnet}, rules, "", nil)
+	byID = map[string]Eval{}
+	for _, e := range ranked {
+		byID[e.ID] = e
+	}
+	if byID["idle-sonnet"].NearReset {
+		t.Fatalf("idle preferred sibling must still suppress: %+v", ranked)
+	}
+	if !byID["idle-opus"].NearReset {
+		t.Fatalf("preferred candidate itself must still promote: %+v", ranked)
+	}
+}
+
 func TestTheQueueStepIsSkippedWhenAnyCandidateHasNoQueue(t *testing.T) {
 	queued := func(id string, state string, tie int, q *int) Input {
 		return Input{ID: id, Key: "claude", Pool: config.PoolMain, Model: "claude-sonnet-5", State: state, Tie: tie, Queue: q}

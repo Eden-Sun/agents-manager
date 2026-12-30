@@ -10,6 +10,8 @@ export const PHONE_CHAT_QUERY = `${PHONE_QUERY}, ${PHONE_LANDSCAPE_QUERY}`
 
 export const TABLET_QUERY = '(min-width: 641px) and (max-width: 1366px)'
 
+export const DESKTOP_POINTER_QUERY = '(min-width: 721px) and (pointer: fine)'
+
 export const VIEWPORT_PIN_QUERY = '(max-width: 1366px)'
 
 export function usePhoneChat(): boolean {

@@ -68,12 +68,13 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Link, Password string
 			Upcoming       string `json:"upcoming_id"`
 			Role           string `json:"role"`
+			StartCalled    bool   `json:"start_called"`
 		}
 		if !decode(w, r, &b) {
 			err = ErrInvalid
 			break
 		}
-		if machine && b.Role != "" {
+		if machine && (b.Role != "" || b.StartCalled) {
 			respond(w, 403, map[string]string{"error": "forbidden"})
 			return
 		}
@@ -85,7 +86,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !machine {
 			b.Upcoming = ""
 		}
-		v, err = s.start(r.Context(), bot, b.Link, b.Password, b.Upcoming, b.Role)
+		v, err = s.start(r.Context(), bot, b.Link, b.Password, b.Upcoming, b.Role, b.StartCalled)
 	case "POST /api/bots/{id}/meeting/prepare":
 		var b struct{ Open *bool }
 		if !decode(w, r, &b) || b.Open == nil {
@@ -132,6 +133,16 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		respond(w, http.StatusOK, map[string]any{"result": result})
+	case "POST /api/meeting/presentation":
+		var b struct {
+			Action    string `json:"action"`
+			QASeconds *int   `json:"qa_seconds"`
+		}
+		if !decode(w, r, &b) {
+			err = ErrInvalid
+			break
+		}
+		v, err = s.Presentation(b.Action, b.QASeconds)
 	case "POST /api/meeting/leave":
 		v, err = s.Leave()
 	default:
