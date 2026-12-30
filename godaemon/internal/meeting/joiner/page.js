@@ -133,9 +133,11 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
   const dropped = () => pcs.some(c => c.amUp && c.connectionState !== 'connected');
   const quit = () => { gates(0, 0); return press('leave') };
   let stopSlides = null;
-  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()); if (stopSlides) stopSlides() };
+  let stopCause = '';
+  let dropCause = 'leave';
+  const drop = () => { mine.forEach(t => t.stop()); pcs.forEach(c => c.close()); if (stopSlides) { stopCause = dropCause; stopSlides(); stopCause = '' } };
 
-  const goodbye = () => { quit(); expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
+  const goodbye = () => { quit(); dropCause = 'expired'; expired = true; try { clearSpeakers() } catch {} setTimeout(drop, 500) };
   const spkOn = new Set(), spkPend = new Map(), spkAt = new Map();
   let spkSeen = false, spkNoneAt = 0, spkNoneSent = false, spkTick = 0, spkLater = 0;
   const spkDebounce = p.speakerDebounce > 0 ? p.speakerDebounce : 200;
@@ -260,7 +262,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       let slideBitmap = null, slideLoadError = false;
       const slideTracks = new N.Set();
       const pumpBusy = new N.WeakSet();
-      let grantedAt = 0, endedSinceGrant = false, lastEnd = null, wasAttached = false, seenAttached = false, stoppingByUser = false;
+      let grantedAt = 0, endedSinceGrant = false, lastEnd = null, wasAttached = false, seenAttached = false;
       let lastSentFrames = 0, lastSendAt = 0, lastSentBytes = 0;
       let lastPressAt = 0, grantedSincePress = false, lastAttachedAt = 0, lastRiseAt = 0;
       let writesOk = 0, writesFail = 0, lastWriteErr = '', lastConnState = '';
@@ -275,12 +277,27 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (slideTracks.has(t)) return t;
         slideTracks.add(t);
         const origStop = t.stop.bind(t);
-        t.stop = () => { if (!stoppingByUser && lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') } origStop() };
+        t.stop = () => {
+          if (!stopCause) {
+            const othersLive = [...slideTracks].some(x => x !== t && x.readyState !== 'ended');
+            if (othersLive) slideEvent('clone_stopped', { connections: connCount() });
+            else if (lastEnd !== 'stopped_by_page') { slideEvent('stopped_by_page', termExtra()); markEnded('stopped_by_page') }
+          }
+          t.__amStopLogged = true;
+          origStop();
+        };
         const origClone = t.clone.bind(t);
         t.clone = () => registerTrack(origClone());
         const origAC = t.applyConstraints.bind(t);
         t.applyConstraints = c => window.Promise.resolve(origAC(c)).catch(err => { slideEvent('constraints_failed', { name: errName(err) }); throw err });
-        t.addEventListener('ended', () => { if (wasAttached && !stoppingByUser && lastEnd !== 'stopped_by_page' && lastEnd !== 'ended_other') { slideEvent('ended_other', termExtra()); markEnded('ended_other') } });
+        t.addEventListener('ended', () => {
+          if (t.__amStopLogged || stopCause) return;
+          if (wasAttached && lastEnd !== 'stopped_by_page' && lastEnd !== 'ended_other') {
+            const othersLive = [...slideTracks].some(x => x !== t && x.readyState !== 'ended');
+            if (othersLive && attachedNow()) slideEvent('clone_stopped', { connections: connCount() });
+            else { slideEvent('ended_other', termExtra()); markEnded('ended_other') }
+          }
+        });
         t.addEventListener('mute', () => slideEvent('muted', {}));
         t.addEventListener('unmute', () => slideEvent('unmuted', {}));
         return t;
@@ -383,7 +400,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
         if (!armedUntil || N.now() > armedUntil) { slideEvent('asked', { result: 'refused', why: 'not_armed' }); return denied() }
         armedUntil = 0;
         if (typeof N.Generator === 'undefined') { slideEvent('asked', { result: 'refused', why: 'no_generator' }); return denied() }
-        if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) stopSlides();
+        if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) { stopCause = 'cleanup'; stopSlides(); stopCause = '' }
         grantedAt = N.now();
         grantedSincePress = true;
         endedSinceGrant = false;
@@ -406,10 +423,10 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
               if (anyVideoSender()) { slideEvent('replaced', termExtra()); markEnded('replaced') }
               else if ([...slideTracks].some(t => t.readyState !== 'ended')) { slideEvent('detached', termExtra()); markEnded('detached') }
             }
-            if (!wasAttached && cur) slideEvent('attached', { connections: connCount() });
+            if (!wasAttached && cur) { lastEnd = null; endedSinceGrant = false; slideEvent('attached', { connections: connCount() }) }
             wasAttached = cur;
             if (cur) void sendStats();
-            if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) { stopSlides(); return }
+            if (slideStream && [...slideTracks].every(t => t.readyState === 'ended')) { stopCause = 'cleanup'; stopSlides(); stopCause = ''; return }
             drawSlide();
             void pumpFrame();
           }, 200);
@@ -430,7 +447,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       const pressEl = e => {
         const nowMs = N.now();
         const churned = pcs.some(pc => { try { return pc.signalingState === 'closed' } catch { return false } });
-        if (attachedNow() || (grantedAt && !endedSinceGrant && nowMs - grantedAt < 15000 && !churned)) { armedUntil = nowMs + 30000; return { ok: true, already: true, candidates: shareCandidates().length } }
+        if (attachedNow() || (grantedAt && !endedSinceGrant && nowMs - grantedAt < 15000 && !churned)) return { ok: true, already: true, candidates: shareCandidates().length };
         armedUntil = nowMs + 30000;
         lastPressAt = nowMs;
         grantedSincePress = false;
@@ -458,7 +475,7 @@ registerProcessor('am-cap',Cap);registerProcessor('am-play',Play)`;
       };
       return (cmd, token, label) => {
         if (token !== p.slidesToken || expired) return false;
-        if (cmd === 'stop') { armedUntil = 0; stoppingByUser = true; slideEvent('stopped_by_user', termExtra()); markEnded('stopped_by_user'); stopSlides(); stoppingByUser = false; return true }
+        if (cmd === 'stop') { armedUntil = 0; stopCause = 'user'; slideEvent('stopped_by_user', termExtra()); markEnded('stopped_by_user'); stopSlides(); stopCause = ''; return true }
         if (cmd === 'share') return sharePress(label);
         if (cmd === 'buttons') {
           if (attachedNow() || (grantedAt && !endedSinceGrant && N.now() - grantedAt < 15000)) return [];

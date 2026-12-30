@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/calltalk"
@@ -111,6 +112,7 @@ type Service struct {
 	cfg         Config
 	mu          sync.Mutex
 	slideMu     sync.Mutex
+	slideQueue  atomic.Pointer[slideEventQueue]
 	current     *session
 	closed      bool
 	retryDone   chan struct{}

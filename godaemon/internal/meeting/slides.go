@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -37,6 +38,12 @@ type slidePages struct {
 	dropped        int64
 	attempts       int
 	currentAttempt int
+	queue          *slideEventQueue
+}
+
+type slideEventQueue struct {
+	ch       chan string
+	overflow atomic.Int64
 }
 
 func newSlidePages() *slidePages {
@@ -172,6 +179,31 @@ func (p *slidePages) resetToFirst() {
 	}
 }
 
+func (s *Service) startSlidesQueue(r *session) {
+	if r.slides.queue != nil {
+		return
+	}
+	q := &slideEventQueue{ch: make(chan string, 256)}
+	r.slides.queue = q
+	s.slideQueue.Store(q)
+	go s.pumpSlidesEvents(q, r)
+}
+
+func (s *Service) pumpSlidesEvents(q *slideEventQueue, r *session) {
+	var done <-chan struct{}
+	if r.ctx != nil {
+		done = r.ctx.Done()
+	}
+	for {
+		select {
+		case payload := <-q.ch:
+			s.handleSlidesEvent(r, payload)
+		case <-done:
+			return
+		}
+	}
+}
+
 func (s *Service) slidesSession(forState bool) (*session, error) {
 	if !s.cfg.Slides {
 		return nil, ErrInvalid
@@ -187,6 +219,7 @@ func (s *Service) slidesSession(forState bool) (*session, error) {
 	}
 	if r.slides == nil {
 		r.slides = newSlidePages()
+		s.startSlidesQueue(r)
 	}
 	return r, nil
 }
@@ -514,7 +547,7 @@ var slideEventCodes = map[string]bool{
 	"asked": true, "attached": true, "detached": true, "replaced": true,
 	"stopped_by_page": true, "stopped_by_user": true, "ended_other": true,
 	"muted": true, "unmuted": true, "constraints_failed": true,
-	"page_error": true, "sending": true, "conn": true,
+	"page_error": true, "sending": true, "conn": true, "clone_stopped": true,
 }
 
 var slideErrNames = map[string]bool{
@@ -577,6 +610,9 @@ func (s *Service) closeSlideShare(r *session, reason string, conns int64, ctrl s
 		shown = time.Since(p.sharingSince).Milliseconds()
 	}
 	frames, turns, dropped, attempt := p.framesSent, p.turns, p.dropped, p.currentAttempt
+	if p.queue != nil {
+		dropped += p.queue.overflow.Load()
+	}
 	p.mu.Unlock()
 	slog.Info("meeting: slides", "meeting", r.view.ID, "attempt", attempt, "action", "end", "result", reason,
 		"shown_ms", shown, "frames_sent", frames, "turns", turns,
@@ -589,12 +625,29 @@ func (s *Service) SlidesEvent(payload string) {
 	if len(payload) > 512 {
 		return
 	}
-	var ev slideEventPayload
-	if json.Unmarshal([]byte(payload), &ev) != nil || !slideEventCodes[ev.Code] {
+	q := s.slideQueue.Load()
+	if q == nil {
 		return
 	}
-	r, err := s.slidesSession(true)
-	if err != nil || r == nil || r.slides == nil {
+	select {
+	case q.ch <- payload:
+	default:
+		q.overflow.Add(1)
+	}
+}
+
+func (s *Service) handleSlidesEvent(r *session, payload string) {
+	if len(payload) > 512 || r == nil || r.slides == nil {
+		return
+	}
+	s.mu.Lock()
+	ended := r.view.State == Ended || r.view.State == Failed
+	s.mu.Unlock()
+	if ended {
+		return
+	}
+	var ev slideEventPayload
+	if json.Unmarshal([]byte(payload), &ev) != nil || !slideEventCodes[ev.Code] {
 		return
 	}
 	p := r.slides

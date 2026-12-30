@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type lockedBuffer struct {
@@ -37,16 +38,16 @@ func TestSlidesEventLogSafetyAndRateLimit(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(out, nil)))
 	defer slog.SetDefault(old)
 
-	s.SlidesEvent(`{"code":"attached","connections":1}`)
-	s.SlidesEvent(`{"code":"sending","frames":42,"width":1280,"height":720,"connections":1}`)
-	s.SlidesEvent(`{"code":"constraints_failed","name":"SECRET_TOKEN_VALUE"}`)
-	s.SlidesEvent(`{"code":"bogus_code","name":"SECRET_TOKEN_VALUE"}`)
-	s.SlidesEvent(`not json SECRET_TOKEN_VALUE`)
-	s.SlidesEvent(`{"code":"sending","frames":999999999999,"width":-5,"height":720}`)
+	s.handleSlidesEvent(r, `{"code":"attached","connections":1}`)
+	s.handleSlidesEvent(r, `{"code":"sending","frames":42,"width":1280,"height":720,"connections":1}`)
+	s.handleSlidesEvent(r, `{"code":"constraints_failed","name":"SECRET_TOKEN_VALUE"}`)
+	s.handleSlidesEvent(r, `{"code":"bogus_code","name":"SECRET_TOKEN_VALUE"}`)
+	s.handleSlidesEvent(r, `not json SECRET_TOKEN_VALUE`)
+	s.handleSlidesEvent(r, `{"code":"sending","frames":999999999999,"width":-5,"height":720}`)
 	for range 70 {
-		s.SlidesEvent(`{"code":"muted"}`)
+		s.handleSlidesEvent(r, `{"code":"muted"}`)
 	}
-	s.SlidesEvent(`{"code":"stopped_by_page","connections":1,"controlExists":true,"controlDisabled":false,"controlPressed":true}`)
+	s.handleSlidesEvent(r, `{"code":"stopped_by_page","connections":1,"controlExists":true,"controlDisabled":false,"controlPressed":true}`)
 
 	log := out.String()
 	for _, forbidden := range []string{"SECRET_TOKEN_VALUE", "999999999999"} {
@@ -201,5 +202,40 @@ func TestSlidesTurnDuringUnknown(t *testing.T) {
 	f.slideShowFail = false
 	if got := sharePage(t, s); got != 2 {
 		t.Fatalf("failed send during unknown must not move the counter, got %d", got)
+	}
+}
+
+func TestSlidesEventEnqueueNeverBlocks(t *testing.T) {
+	s, _ := slidesService(t, true)
+	s.mu.Lock()
+	r := &session{view: Meeting{ID: "m-lock", State: InMeeting, Ready: true}, slides: newSlidePages()}
+	s.current = r
+	s.startSlidesQueue(r)
+	s.mu.Unlock()
+
+	out := &lockedBuffer{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(out, nil)))
+	defer slog.SetDefault(old)
+
+	s.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		s.SlidesEvent(`{"code":"attached","connections":1}`)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("SlidesEvent blocked while the service lock was held")
+	}
+	s.mu.Unlock()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for !strings.Contains(out.String(), "event=attached") {
+		if time.Now().After(deadline) {
+			t.Fatalf("queued event was never handled:\n%s", out.String())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

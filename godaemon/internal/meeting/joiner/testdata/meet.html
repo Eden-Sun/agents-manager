@@ -90,6 +90,7 @@ if (mode === 'slides') {
     if (window.__tog) window.__share().catch(() => {});
     else if (window.__shareTrack) window.__shareTrack.stop();
   };
+  window.__makeClone = () => { window.__cloneTrack = window.__shareTrack.clone(); return true };
   window.__shareClone = async () => {
     const c = window.__shareTrack.clone();
     window.__cloneTrack = c;
