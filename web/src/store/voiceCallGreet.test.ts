@@ -86,3 +86,10 @@ test('audio that beats the first state still silences the tone and the hint', as
 test('after a reset the next call is heard afresh', async () => {
   assert.equal((await run((g) => { g.audio(frame(3000)); g.reset(); g.established(msg('listening')) })).tones, 1)
 })
+
+test('the hint waits for the cue length on top of the wait', async () => {
+  for (const [greeting_ms, hint] of [[0, true], [20, true], [5000, false]] as const) {
+    const got = await run((g) => { g.established({ ...msg('listening', 'sent'), greeting_ms }) })
+    assert.equal(got.hint, hint, String(greeting_ms))
+  }
+})
