@@ -17,6 +17,10 @@ func (s *Service) endRepeat(r *session, event string) bool {
 		r.repeatTimer.Stop()
 		r.repeatTimer = nil
 	}
+	if r.repeatStop != nil {
+		close(r.repeatStop)
+		r.repeatStop = nil
+	}
 	r.repeatTurn++
 	r.voice.passUntil = time.Time{}
 	r.view.RepeatSeq = 0
@@ -89,16 +93,19 @@ func (s *Service) Repeat(meetingID string, seq uint64) (Meeting, error) {
 	}
 	r.repeatTurn++
 	r.view.RepeatSeq = seq
+	r.repeatStop = make(chan struct{})
 	logRepeat(r, "requested")
 	s.publish(r)
-	go s.awaitCue(r, r.repeatTurn, done)
+	go s.awaitCue(r, r.repeatTurn, done, r.repeatStop)
 	return r.view, nil
 }
 
-func (s *Service) awaitCue(r *session, turn uint64, done <-chan struct{}) {
+func (s *Service) awaitCue(r *session, turn uint64, done, stop <-chan struct{}) {
 	defer s.failOnPanic(r)
 	select {
 	case <-done:
+	case <-stop:
+		return
 	case <-r.ctx.Done():
 		return
 	}

@@ -90,3 +90,19 @@ func TestAnUnchangedReadDoesNotMarkAgain(t *testing.T) {
 		t.Fatal("marked again without a change")
 	}
 }
+
+func TestDeliveredOnlyStoresTheMark(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s := &session{rec: Record{StartedAt: stamp(base), Lines: []Line{{ID: "1", At: stamp(base), Who: WhoClaude, Text: "好的"}}}}
+	r := &Recorder{calls: map[string]*session{"c": s}}
+	s.mu.Lock()
+	r.Delivered("c", 1, "好的", base, "dropped", "off")
+	s.mu.Unlock()
+	if s.rec.Lines[0].Delivery != "" || !s.dirty {
+		t.Fatalf("%+v", s.rec.Lines[0])
+	}
+	s.apply(nil, 0)
+	if s.rec.Lines[0].Delivery != "dropped" || !s.unsaved || s.dirty {
+		t.Fatalf("%+v", s.rec.Lines[0])
+	}
+}

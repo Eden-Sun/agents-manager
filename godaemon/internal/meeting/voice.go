@@ -158,6 +158,7 @@ type voice struct {
 	filled       bool
 	passUntil    time.Time
 	passed       bool
+	passing      bool
 }
 
 func newVoice(name nameMatcher) *voice { return &voice{name: name, mode: SpeakOff, fresh: true} }
@@ -329,7 +330,8 @@ func (v *voice) begin(now time.Time) {
 		}
 		return
 	}
-	rest := v.state == playing && v.turn == v.turnAt && pause < restLongest
+	rest := v.state == playing && v.turn == v.turnAt && pause < restLongest && !(v.why == whyRepeat && pause >= restPause)
+	v.passing = false
 	v.flush()
 	v.onset, v.loud, v.noted = now, 0, false
 	v.current = &take{onset: now, gen: v.gen}
@@ -349,9 +351,9 @@ func (v *voice) begin(now time.Time) {
 		v.truncate()
 	case v.mode == SpeakCalled && v.presentation != "" && !v.fresh:
 		v.play(v.presented())
-	case v.mode == SpeakCalled && now.Before(v.passUntil) && now.Sub(v.lastLoud) >= restPause:
-		v.passUntil, v.passed = time.Time{}, true
-		v.play(whyRepeat)
+	case v.mode == SpeakCalled && now.Before(v.passUntil) && pause >= restPause:
+		v.passing = true
+		v.state, v.rest, v.late, v.until = holding, false, true, now.Add(callWait)
 	case v.named:
 		v.play(whyCalled)
 	case now.Before(v.admitted):
@@ -380,6 +382,10 @@ func (v *voice) next(in *Frame, now time.Time) (out Frame) {
 		}
 		v.current.end = now
 		v.current.in++
+	}
+	if v.passing && v.state == holding && v.loud >= loudFrames && !v.passUntil.IsZero() {
+		v.passing, v.passed, v.passUntil = false, true, time.Time{}
+		v.play(whyRepeat)
 	}
 	if v.state == holding && !now.Before(v.until) {
 		if v.rest {

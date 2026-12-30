@@ -147,6 +147,7 @@ type session struct {
 
 	repeatTurn  uint64
 	repeatTimer *time.Timer
+	repeatStop  chan struct{}
 }
 
 func (s *Service) gainDB() int {

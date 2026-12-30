@@ -1,6 +1,7 @@
 package meeting
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -221,6 +222,80 @@ func TestASoundGoingOnAfterAShortPauseDoesNotTakeThePass(t *testing.T) {
 		if got := countLoud(f, 3, 50) + countLoud(f, 0, 10); got != 50 || s.Current().RepeatSeq != 0 {
 			t.Fatal("not let through after quiet", got)
 		}
+		s.hangUp(t)
+	})
+}
+
+func passed(t *testing.T) (*Service, *fake) {
+	t.Helper()
+	s, f, call, seq := repeatable(t)
+	if err := s.again(seq); err != nil {
+		t.Fatal(err)
+	}
+	finishCue(call)
+	return s, f
+}
+
+func TestARepeatAnswerStartsNoContinuation(t *testing.T) {
+	for _, quiet := range []int{75, 250, 1000} {
+		synctest.Test(t, func(t *testing.T) {
+			s, f := passed(t)
+			countLoud(f, 2, 50)
+			countLoud(f, 0, quiet)
+			if got := countLoud(f, 3, 50) + countLoud(f, 0, 100); got != 0 {
+				t.Fatal("heard again after", quiet, got)
+			}
+			s.hangUp(t)
+		})
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s, f := passed(t)
+		got := countLoud(f, 2, 30) + countLoud(f, 0, 25) + countLoud(f, 2, 30) + countLoud(f, 0, 60)
+		if got != 60 {
+			t.Fatal("its own short pause", got)
+		}
+		s.hangUp(t)
+	})
+}
+
+func TestAClickDoesNotUseThePass(t *testing.T) {
+	for _, quiet := range []int{15, 100} {
+		synctest.Test(t, func(t *testing.T) {
+			s, f := passed(t)
+			countLoud(f, 2, 3)
+			if got := countLoud(f, 0, quiet); got != 0 || s.Current().RepeatSeq == 0 {
+				t.Fatal("the click took the pass", got)
+			}
+			got := countLoud(f, 3, 50) + countLoud(f, 0, 100)
+			if got < 50 || got > 53 || s.Current().RepeatSeq != 0 {
+				t.Fatal("answer after", quiet, got)
+			}
+			s.hangUp(t)
+		})
+	}
+}
+
+func TestARedialDuringTheCueEndsTheWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, f, _, seq := repeatable(t)
+		waiting := func() bool {
+			buf := make([]byte, 1<<20)
+			return strings.Contains(string(buf[:runtime.Stack(buf, true)]), ".(*Service).awaitCue(")
+		}
+		if err := s.again(seq); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if !waiting() {
+			t.Fatal("not waiting")
+		}
+		f.redials <- true
+		synctest.Wait()
+		if waiting() {
+			t.Fatal("still waiting")
+		}
+		f.redials <- false
+		synctest.Wait()
 		s.hangUp(t)
 	})
 }
