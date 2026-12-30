@@ -325,6 +325,27 @@ func TestSlidesPagesClearedWhenMeetingEnds(t *testing.T) {
 	}
 }
 
+func TestSlidesJoinerMeetingMismatch(t *testing.T) {
+	s, f := liveSlides(t)
+	s.mu.Lock()
+	s.current.view.ID = "m1"
+	s.mu.Unlock()
+	f.joinerMeeting = "other"
+	if w := postSlides(t, s, `{"command":"state"}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "meeting_changed") {
+		t.Fatalf("joiner on another meeting must refuse as meeting_changed: status %d body %s", w.Code, w.Body.String())
+	}
+	if len(f.slideCmds) != 0 {
+		t.Fatalf("nothing may reach another meeting's joiner, got %v", f.slideCmds)
+	}
+	f.joinerMeeting = "m1"
+	if w := postSlides(t, s, `{"command":"state"}`); w.Code != http.StatusOK {
+		t.Fatalf("joiner on the validated meeting: status %d body %s", w.Code, w.Body.String())
+	}
+	if f.slideMeetingID != "m1" {
+		t.Fatalf("service must pass its own meeting to the joiner even without a client meeting_id, got %q", f.slideMeetingID)
+	}
+}
+
 func TestSlidesMeetingAndDeckGuards(t *testing.T) {
 	s, _ := liveSlides(t)
 	s.mu.Lock()

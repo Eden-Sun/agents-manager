@@ -300,6 +300,19 @@ func slidesMeetingErr(r *session, meetingID string) error {
 	return nil
 }
 
+func slidesJoinerErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var coded interface{ Problem() (string, string) }
+	if errors.As(err, &coded) {
+		if code, _ := coded.Problem(); code == ErrChanged.Error() {
+			return ErrChanged
+		}
+	}
+	return err
+}
+
 func slideNum(m map[string]any, key string) int {
 	if f, ok := m[key].(float64); ok {
 		return int(f)
@@ -419,20 +432,29 @@ func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck 
 		s.slideLog(r, "finish", slideErrResult(err), nil, false, false)
 		return 0, err
 	}
-	sharing, serr := s.slidesSharing(ctx)
+	sharing, serr := s.slidesSharing(ctx, r.view.ID)
 	if serr != nil {
 		r.slides.restore(prevShown, prevCurrent)
-		s.slideLog(r, "finish", "invalid", nil, false, false)
+		serr = slidesJoinerErr(serr)
+		s.slideLog(r, "finish", slideErrResult(serr), nil, false, false)
+		if serr == ErrChanged {
+			return 0, ErrChanged
+		}
 		return 0, ErrInvalid
 	}
 	if sharing {
 		jpeg, cur, ok := r.slides.page()
 		loaded, loadErr := false, error(nil)
 		if ok {
-			loaded, loadErr = s.cfg.Joiner.ShowSlide(ctx, cur, jpeg)
+			loaded, loadErr = s.cfg.Joiner.ShowSlide(ctx, r.view.ID, cur, jpeg)
+			loadErr = slidesJoinerErr(loadErr)
 		}
 		if !ok || loadErr != nil || !loaded {
 			r.slides.restore(prevShown, prevCurrent)
+			if loadErr == ErrChanged {
+				s.slideLog(r, "finish", "meeting_changed", nil, false, false)
+				return 0, ErrChanged
+			}
 			s.slideLog(r, "finish", "invalid", nil, false, false)
 			return 0, ErrInvalid
 		}
@@ -441,10 +463,10 @@ func (s *Service) FinishSlidesPages(ctx context.Context, meetingID string, deck 
 	return n, nil
 }
 
-func (s *Service) slideStateInfo(ctx context.Context) (bool, string, string, error) {
-	out, err := s.cfg.Joiner.Slides(ctx, "state", "")
+func (s *Service) slideStateInfo(ctx context.Context, meetingID string) (bool, string, string, error) {
+	out, err := s.cfg.Joiner.Slides(ctx, meetingID, "state", "")
 	if err != nil {
-		return false, "", "", err
+		return false, "", "", slidesJoinerErr(err)
 	}
 	m, _ := out.(map[string]any)
 	sharing, _ := m["sharing"].(bool)
@@ -453,8 +475,8 @@ func (s *Service) slideStateInfo(ctx context.Context) (bool, string, string, err
 	return sharing, phase, ended, nil
 }
 
-func (s *Service) slidesSharing(ctx context.Context) (bool, error) {
-	sharing, _, _, err := s.slideStateInfo(ctx)
+func (s *Service) slidesSharing(ctx context.Context, meetingID string) (bool, error) {
+	sharing, _, _, err := s.slideStateInfo(ctx, meetingID)
 	return sharing, err
 }
 
@@ -488,13 +510,24 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 			return nil, terr
 		}
 		if moved {
-			sharingNow, phase, _, serr := s.slideStateInfo(ctx)
+			sharingNow, phase, _, serr := s.slideStateInfo(ctx, r.view.ID)
+			if serr == ErrChanged {
+				pages.revert(current)
+				s.slideLog(r, cmd, "meeting_changed", nil, false, false)
+				return nil, ErrChanged
+			}
 			sendPic := serr == nil && (sharingNow || phase == "starting" || phase == "sharing" || phase == "unknown")
 			turnAttrs := []any{"bytes", len(jpeg), "decode_ms", int64(0), "ok", true}
 			if sendPic {
 				started := time.Now()
-				loaded, serr := s.cfg.Joiner.ShowSlide(ctx, cur, jpeg)
+				loaded, serr := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, cur, jpeg)
+				serr = slidesJoinerErr(serr)
 				decodeMs := time.Since(started).Milliseconds()
+				if serr == ErrChanged {
+					pages.revert(current)
+					s.slideLog(r, cmd, "meeting_changed", nil, false, false, "", []any{"bytes", len(jpeg), "decode_ms", decodeMs, "ok", false})
+					return nil, ErrChanged
+				}
 				if serr != nil || !loaded {
 					pages.revert(current)
 					s.slideLog(r, cmd, "load_failed", nil, false, false, "", []any{"bytes", len(jpeg), "decode_ms", decodeMs, "ok", false})
@@ -520,7 +553,11 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 			s.slideLog(r, "share", "invalid", nil, false, labelled, label)
 			return nil, ErrInvalid
 		}
-		sharingNow, phase, ended, serr := s.slideStateInfo(ctx)
+		sharingNow, phase, ended, serr := s.slideStateInfo(ctx, r.view.ID)
+		if serr == ErrChanged {
+			s.slideLog(r, "share", "meeting_changed", nil, false, labelled, label)
+			return nil, ErrChanged
+		}
 		bumpAttempt := func(result string, already bool) {
 			if result == "ok" && !already {
 				pages.mu.Lock()
@@ -530,7 +567,8 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 			}
 		}
 		if serr == nil && (sharingNow || phase == "starting" || phase == "sharing" || phase == "unknown") {
-			out, serr := s.cfg.Joiner.Slides(ctx, "share", label)
+			out, serr := s.cfg.Joiner.Slides(ctx, r.view.ID, "share", label)
+			serr = slidesJoinerErr(serr)
 			result, candidates, already := slideShareResult(out, serr)
 			bumpAttempt(result, already)
 			s.slideLog(r, "share", result, &candidates, already, labelled, label)
@@ -546,18 +584,25 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 			s.slideLog(r, "share", "invalid", nil, false, labelled, label)
 			return nil, ErrInvalid
 		}
-		loaded, serr := s.cfg.Joiner.ShowSlide(ctx, cur, jpeg)
+		loaded, serr := s.cfg.Joiner.ShowSlide(ctx, r.view.ID, cur, jpeg)
+		serr = slidesJoinerErr(serr)
+		if serr == ErrChanged {
+			s.slideLog(r, "share", "meeting_changed", nil, false, labelled, label)
+			return nil, ErrChanged
+		}
 		if serr != nil || !loaded {
 			s.slideLog(r, "share", "load_failed", nil, false, labelled, label)
 			return map[string]any{"ok": false, "reason": "load_failed"}, nil
 		}
-		out, serr := s.cfg.Joiner.Slides(ctx, "share", label)
+		out, serr := s.cfg.Joiner.Slides(ctx, r.view.ID, "share", label)
+		serr = slidesJoinerErr(serr)
 		result, candidates, already := slideShareResult(out, serr)
 		bumpAttempt(result, already)
 		s.slideLog(r, "share", result, &candidates, already, labelled, label)
 		return out, serr
 	case "stop":
-		out, serr := s.cfg.Joiner.Slides(ctx, cmd, label)
+		out, serr := s.cfg.Joiner.Slides(ctx, r.view.ID, cmd, label)
+		serr = slidesJoinerErr(serr)
 		result := "ok"
 		if serr != nil {
 			result = "other"
@@ -565,11 +610,12 @@ func (s *Service) Slides(ctx context.Context, cmd string, label string, meetingI
 		s.slideLog(r, "stop", result, nil, false, false)
 		return out, serr
 	case "buttons":
-		return s.cfg.Joiner.Slides(ctx, cmd, label)
+		out, serr := s.cfg.Joiner.Slides(ctx, r.view.ID, cmd, label)
+		return out, slidesJoinerErr(serr)
 	case "state":
-		out, serr := s.cfg.Joiner.Slides(ctx, "state", "")
+		out, serr := s.cfg.Joiner.Slides(ctx, r.view.ID, "state", "")
 		if serr != nil {
-			return nil, serr
+			return nil, slidesJoinerErr(serr)
 		}
 		m, _ := out.(map[string]any)
 		if m == nil {

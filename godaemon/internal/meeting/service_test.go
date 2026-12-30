@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/meeting/joiner"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/voicecall"
 )
 
@@ -82,6 +83,8 @@ type fake struct {
 	leaves, bad      atomic.Int32
 	gates            [2]bool
 	slideCmds        []string
+	joinerMeeting    string
+	slideMeetingID   string
 	slideSharing     bool
 	slidePhase       string
 	slideEnded       string
@@ -137,7 +140,11 @@ func (f *fake) SetGates(_ context.Context, l, s bool, seen uint64) error {
 	f.gates = [2]bool{l, s}
 	return nil
 }
-func (f *fake) Slides(_ context.Context, cmd string, label string) (any, error) {
+func (f *fake) Slides(_ context.Context, meetingID, cmd string, label string) (any, error) {
+	f.slideMeetingID = meetingID
+	if f.joinerMeeting != "" && f.joinerMeeting != meetingID {
+		return nil, &joiner.Error{Code: joiner.CodeMeetingChanged, Message: "meeting changed"}
+	}
 	if cmd == "share" {
 		f.slideCmds = append(f.slideCmds, cmd+":"+label)
 	} else {
@@ -158,7 +165,11 @@ func (f *fake) Slides(_ context.Context, cmd string, label string) (any, error) 
 	}
 	return true, nil
 }
-func (f *fake) ShowSlide(_ context.Context, page int, jpeg []byte) (bool, error) {
+func (f *fake) ShowSlide(_ context.Context, meetingID string, page int, jpeg []byte) (bool, error) {
+	f.slideMeetingID = meetingID
+	if f.joinerMeeting != "" && f.joinerMeeting != meetingID {
+		return false, &joiner.Error{Code: joiner.CodeMeetingChanged, Message: "meeting changed"}
+	}
 	f.slideCmds = append(f.slideCmds, "page:"+strconv.Itoa(page))
 	if f.slideShowFail {
 		return false, nil
