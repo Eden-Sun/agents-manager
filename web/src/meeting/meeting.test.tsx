@@ -2251,6 +2251,48 @@ test('a press that never starts offers the page buttons, then a confirmed share 
   }
 })
 
+for (const [offered, menu] of [[['選單裡的分享'], true], [[], false]] as const) {
+  test(`a buttons probe after a press that ${menu ? 'opened a menu leaves Starting' : 'finds nothing stays Starting'}`, async () => {
+    const clock = fakeTicks()
+    const realNow = Date.now
+    try {
+      let now = realNow()
+      Date.now = () => now
+      let probes = 0
+      const { state, press, status, starts } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null } })
+      const api = (await import('./api')).getMeetingApi()
+      setMeetingApiForTest({ ...api, slides: async (cmd, label) => (cmd === 'buttons' ? (probes++, [...offered]) : api.slides(cmd, label)) })
+      await press('meeting-slide-share')
+      state.phase = 'starting'
+      now += 2000
+      await clock.tick()
+      assert.equal(probes, 0)
+      now += 2000
+      await clock.tick()
+      await clock.tick(3)
+      assert.equal(probes, 1)
+      assert.equal(document.querySelectorAll('[data-k="meeting-slide-label"]').length, offered.length)
+      assert.equal(starts()[0]!.disabled, !menu)
+      assert.equal(status(), menu ? '' : '正在分享簡報…')
+      assert.equal(document.body.textContent?.includes('選單已打開時請點要按的那一個'), menu)
+    } finally {
+      Date.now = realNow
+      clock.restore()
+    }
+  })
+}
+
+for (const [ended, message] of [['replaced', '分享已中斷（畫面被其他分享取代）· 第 2 頁'], ['ended_other', '分享已中斷 · 第 2 頁']] as const) {
+  test(`phase lost with ${ended} shows lost with resume and a way to change the deck`, async () => {
+    const { q, press, status, primaries } = await slidesRig({ state: { pages: 3, page: 2, phase: 'lost', ended } })
+    assert.equal(status(), message)
+    assert.deepEqual(primaries(), ['恢復分享'])
+    assert.equal(q('meeting-slide-file'), null)
+    await press('meeting-slides-change')
+    assert.ok(q('meeting-slide-file'))
+  })
+}
+
 test('menu_open offers only the other item and is not a failure', async () => {
   let offered: string[] = []
   const { press, status } = await slidesRig({ state: { pages: 2 }, api: { stagedSlides: async () => null }, share: () => ({ ok: false, reason: 'menu_open', buttons: offered }) })

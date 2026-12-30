@@ -23,6 +23,7 @@ interface Deck {
 
 const SHARE_POLLS = 5
 const SHARE_POLLS_MAX = 20
+const MENU_PROBE_MS = 3500
 
 const ERROR_CODES = new Set([
   'file_too_large',
@@ -74,6 +75,8 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   const pendingShare = useRef(false)
   const pendingPolls = useRef(0)
   const totalPolls = useRef(0)
+  const pressedAt = useRef(0)
+  const menuProbed = useRef(false)
   const workRef = useRef<Work | null>(null)
   const failedRef = useRef<string | null>(null)
 
@@ -85,6 +88,8 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
     pendingShare.current = value
     pendingPolls.current = 0
     totalPolls.current = 0
+    pressedAt.current = Date.now()
+    menuProbed.current = false
     setPendingState(value)
   }
   useEffect(() => {
@@ -96,12 +101,15 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
   const offerCandidates = async () => {
     try {
       const offered = await api().slides('buttons')
-      if (!Array.isArray(offered)) return
+      if (!Array.isArray(offered)) return false
       const list = offered.filter((x): x is string => typeof x === 'string')
-      if (list.length === 0) return
+      if (list.length === 0) return false
       setCandidates(list)
       setMenuHint(true)
-    } catch {}
+      return true
+    } catch {
+      return false
+    }
   }
 
   const refreshState = async (quiet = false) => {
@@ -128,6 +136,13 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
         } else if (pendingShare.current) {
           totalPolls.current++
           if (next.phase !== 'starting') pendingPolls.current++
+          if (!menuProbed.current && Date.now() - pressedAt.current >= MENU_PROBE_MS) {
+            menuProbed.current = true
+            if (await offerCandidates()) {
+              setPending(false)
+              return
+            }
+          }
           if (pendingPolls.current >= SHARE_POLLS || totalPolls.current >= SHARE_POLLS_MAX) {
             setPending(false)
             setFailed('no_share')
@@ -205,9 +220,9 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
           ? 'uncertain'
           : sharing
             ? 'sharing'
-            : pending || phase === 'starting'
+            : pending || (phase === 'starting' && !menuHint)
               ? 'starting'
-              : (state?.ended === 'stopped_by_page' || state?.ended === 'detached') && loadedPages > 0
+              : (phase === 'lost' || state?.ended === 'stopped_by_page' || state?.ended === 'detached') && state?.ended !== 'stopped_by_user' && loadedPages > 0
                 ? 'lost'
                 : stagedDeck || loadedPages > 0
                   ? 'prepared'
@@ -293,7 +308,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
       setLocalName(first.stagedId === null ? first.name : null)
       setLoadedStagedId(first.stagedId)
       setDiscarded(false)
-      setState((s) => (s ? { ...s, pages: count, page: 1, ended: null } : s))
+      setState((s) => (s ? { ...s, pages: count, page: 1, ended: null, phase: null } : s))
       ready = !cancel.cancelled
     } catch (e) {
       if (!cancel.cancelled) {
@@ -426,6 +441,12 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
                                     ? t('這份投影片屬於另一個專案')
                                   : t('操作失敗')
 
+  const lostText =
+    state?.ended === 'stopped_by_page' || state?.ended === 'detached'
+      ? t('分享已中斷（會議頁面停止了分享）· 第 {page} 頁', { page })
+      : state?.ended === 'replaced'
+        ? t('分享已中斷（畫面被其他分享取代）· 第 {page} 頁', { page })
+        : t('分享已中斷 · 第 {page} 頁', { page })
   const viewText =
     view === 'preparing' || view === 'starting'
       ? t('正在分享簡報…')
@@ -434,7 +455,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
         : view === 'sharing'
           ? t('分享中 · {page}/{pages}', { page, pages: loadedPages })
           : view === 'lost'
-            ? t('分享已中斷（會議頁面停止了分享）· 第 {page} 頁', { page })
+            ? lostText
             : view === 'empty'
               ? t('尚未準備簡報')
               : ''
@@ -529,7 +550,21 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
             )
           : null}
         {view === 'starting' ? action('meeting-slide-share', t('開始分享'), () => {}, true, true) : null}
-        {view === 'lost' ? action('meeting-slide-resume', t('恢復分享'), () => void startShare(), busy, true) : null}
+        {view === 'lost' ? (
+          <>
+            {action('meeting-slide-resume', t('恢復分享'), () => void startShare(), busy, true)}
+            <button
+              type="button"
+              className="btn"
+              data-k="meeting-slides-change"
+              aria-expanded={panelOpen}
+              disabled={busy}
+              onClick={() => setPanelOpen((open) => !open)}
+            >
+              {t('更換')}
+            </button>
+          </>
+        ) : null}
         {live ? (
           <>
             {action('meeting-slide-prev', t('上一頁'), () => void run('previous'), busy || page <= 1)}
@@ -539,7 +574,7 @@ export function SlidesPanel({ meeting }: { meeting: Meeting }) {
           </>
         ) : null}
       </div>
-      {panelOpen && (view === 'empty' || view === 'prepared') ? (
+      {panelOpen && (view === 'empty' || view === 'prepared' || view === 'lost') ? (
         <div className="mtg-slides-panel">
           <label className="btn mtg-speak-opt mtg-slides-file">
             {t('從這台裝置選檔')}

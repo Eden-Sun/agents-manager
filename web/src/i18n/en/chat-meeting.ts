@@ -18,6 +18,8 @@ const dict: Dict = {
   '正在確認分享狀態…': 'Checking the share status…',
   '分享已中斷（會議頁面停止了分享）· 第 {page} 頁': 'Share interrupted (the meeting page stopped sharing) · page {page}',
   '恢復分享': 'Resume sharing',
+  '分享已中斷（畫面被其他分享取代）· 第 {page} 頁': 'Share interrupted (another share replaced it) · page {page}',
+  '分享已中斷 · 第 {page} 頁': 'Share interrupted · page {page}',
   '這份投影片屬於另一個專案': 'These slides belong to another project',
   '處理中 {done}/{total}': 'Processing {done}/{total}',
   '會議沒有開始分享': 'The meeting did not start sharing',
