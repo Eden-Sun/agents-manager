@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"log/slog"
 	"math"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -637,15 +636,40 @@ func (l *logBuffer) line() string {
 	return ""
 }
 
+type hookedAudio struct {
+	*fakeAudio
+	wrote func()
+}
+
+func (a hookedAudio) Open(ctx context.Context, o Owner, pid int) (Device, error) {
+	if _, err := a.fakeAudio.Open(ctx, o, pid); err != nil {
+		return nil, err
+	}
+	return hookedDevice{a.dev, a.wrote}, nil
+}
+
+type hookedDevice struct {
+	*fakeDevice
+	wrote func()
+}
+
+func (d hookedDevice) WriteMicProven(f []byte) (bool, error) {
+	if v := sample(f, cueAt); v == cueMixed || v == cueLow {
+		d.wrote()
+	}
+	return d.fakeDevice.WriteMicProven(f)
+}
+
 func TestTheConnectLineSaysWhyACueWasNotClean(t *testing.T) {
 	for name, c := range map[string]struct {
-		deaf  bool
-		sound int
-		want  *regexp.Regexp
+		deaf   bool
+		during []int
+		want   string
 	}{
-		"clean":      {want: regexp.MustCompile(`cue_frames=20 cue_proven=20 cue_overlap=0\b`)},
-		"overlapped": {sound: userMaybePeak, want: regexp.MustCompile(`cue_frames=20 cue_proven=20 cue_overlap=[1-9]`)},
-		"not proven": {deaf: true, want: regexp.MustCompile(`cue_frames=20 cue_proven=0 cue_overlap=0\b`)},
+		"clean":                                {want: "cue_proven=20 cue_overlap=0"},
+		"the last frame ducked and heard on":   {during: []int{19, 20}, want: "cue_proven=20 cue_overlap=1"},
+		"heard only while the last is written": {during: []int{20}, want: "cue_proven=20 cue_overlap=1"},
+		"not proven":                           {deaf: true, want: "cue_proven=0 cue_overlap=0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			logged := &logBuffer{}
@@ -653,15 +677,24 @@ func TestTheConnectLineSaysWhyACueWasNotClean(t *testing.T) {
 			slog.SetDefault(slog.New(slog.NewTextHandler(logged, nil)))
 			defer slog.SetDefault(old)
 			s, a, _ := greeter(newBots(), 20)
-			call, l := dial(t, s)
+			var call *Call
+			var l *Link
+			ready, written := make(chan struct{}), 0
+			s.Audio = hookedAudio{a, func() {
+				<-ready
+				written++
+				if slices.Contains(c.during, written) {
+					for range 3 {
+						call.Mic(l, userFrame(1, userMaybePeak), time.Now())
+					}
+				}
+			}}
+			call, l = dial(t, s)
+			close(ready)
 			waitState(t, l, func(v View) bool { return v.State == StateListening })
 			a.dev.mu.Lock()
 			a.dev.deafMic = c.deaf
 			a.dev.mu.Unlock()
-			if c.sound != 0 {
-				waitCue(t, a.dev)
-				say(call, l, c.sound)
-			}
 			for end := time.Now().Add(3 * time.Second); cues(a.dev) < 20; time.Sleep(time.Millisecond) {
 				if time.Now().After(end) {
 					t.Fatal("the cue did not finish")
@@ -675,7 +708,7 @@ func TestTheConnectLineSaysWhyACueWasNotClean(t *testing.T) {
 					t.Fatal("no connect line")
 				}
 			}
-			if got := logged.line(); !c.want.MatchString(got) {
+			if got := logged.line(); !strings.HasSuffix(got, c.want) {
 				t.Fatal(got)
 			}
 		})
