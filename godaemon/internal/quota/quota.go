@@ -118,7 +118,6 @@ type Quota struct {
 	ResetCredits      *ResetCredits
 	LimitHit          *LimitHit
 	Plan              *string
-	PlanObservedAt    *string
 	UpdatedAt         string
 	Source            string
 	Account           *string
@@ -138,7 +137,6 @@ type quotaJSON struct {
 	ResetCredits      *ResetCredits `json:"reset_credits"`
 	LimitHit          *LimitHit     `json:"limit_hit"`
 	Plan              *string       `json:"plan"`
-	PlanObservedAt    *string       `json:"plan_observed_at,omitempty"`
 	UpdatedAt         string        `json:"updated_at"`
 	Source            string        `json:"source"`
 	Account           *string       `json:"account"`
@@ -166,7 +164,6 @@ func (q Quota) MarshalJSON() ([]byte, error) {
 		ResetCredits:      q.ResetCredits,
 		LimitHit:          q.LimitHit,
 		Plan:              q.Plan,
-		PlanObservedAt:    q.PlanObservedAt,
 		UpdatedAt:         q.UpdatedAt,
 		Source:            q.Source,
 		Account:           q.Account,
@@ -191,7 +188,6 @@ type quotaIn struct {
 	ResetCredits      *ResetCredits `json:"reset_credits"`
 	LimitHit          *LimitHit     `json:"limit_hit"`
 	Plan              *string       `json:"plan"`
-	PlanObservedAt    *string       `json:"plan_observed_at"`
 	UpdatedAt         *string       `json:"updated_at"`
 	Source            *string       `json:"source"`
 	Account           *string       `json:"account"`
@@ -217,7 +213,6 @@ func (q *Quota) UnmarshalJSON(raw []byte) error {
 		ResetCredits:      in.ResetCredits,
 		LimitHit:          in.LimitHit,
 		Plan:              in.Plan,
-		PlanObservedAt:    in.PlanObservedAt,
 		UpdatedAt:         *in.UpdatedAt,
 		Source:            *in.Source,
 		Account:           in.Account,
@@ -268,7 +263,6 @@ func (q Quota) Clone() Quota {
 		r := *q.ErrorReason
 		q.ErrorReason = &r
 	}
-	q.PlanObservedAt = copyStr(q.PlanObservedAt)
 	return q
 }
 

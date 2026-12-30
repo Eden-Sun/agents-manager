@@ -277,7 +277,6 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 	}
 	if q.Plan == nil && hasPrev {
 		q.Plan = copyStr(prev.Plan)
-		q.PlanObservedAt = copyStr(prev.PlanObservedAt)
 	}
 	s.applyClaudeQuotaRules(key, &q)
 	s.quotas[key] = q.Clone()
