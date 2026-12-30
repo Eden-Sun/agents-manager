@@ -11,6 +11,7 @@ const (
 	userVoicePeak   = 1200
 	userMaybePeak   = userVoicePeak / 2
 	userVoiceWithin = 100 * time.Millisecond
+	cueBefore       = 2 * time.Second
 	duckHold        = 200 * time.Millisecond
 
 	cueGain  = 0.75
@@ -35,6 +36,8 @@ type greetGate struct {
 	ambiguous bool
 	duckUntil time.Time
 	loud      [2]time.Time
+	before    time.Time
+	after     time.Time
 }
 
 func (g *greetGate) load(frames [][]byte) { g.frames = frames }
@@ -55,8 +58,16 @@ func (g *greetGate) heard(frame []byte, now time.Time) {
 		return
 	}
 	g.duckUntil = now.Add(duckHold)
-	if g.phase == greetPlaying {
+	switch g.phase {
+	case greetEligible:
+		g.before = now
+	case greetPlaying:
 		g.ambiguous = true
+	case greetFinished:
+		if g.after.IsZero() {
+			g.after = now
+		}
+	case greetCancelled:
 	}
 	if peak < userVoicePeak {
 		return

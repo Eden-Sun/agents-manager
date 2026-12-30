@@ -125,11 +125,11 @@ func (r *Recorder) Introduced(callID, name, style string, from, to time.Time) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.intros = append(s.intros, span{name, style, from, to})
+	s.intros = append(s.intros, span{name: name, style: style, from: from, to: to})
 	s.unsaved = s.rec.markIntros(s.intros) || s.unsaved
 }
 
-func (r *Recorder) Cued(callID string, from, to time.Time) {
+func (r *Recorder) Cued(callID string, from, to time.Time, userAt func() time.Time) {
 	r.mu.Lock()
 	s := r.calls[callID]
 	r.mu.Unlock()
@@ -138,7 +138,7 @@ func (r *Recorder) Cued(callID string, from, to time.Time) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cues = append(s.cues, span{from: from, to: to})
+	s.cues = append(s.cues, span{from: from, to: to, userAt: userAt})
 	s.unsaved = s.rec.markCues(s.cues) || s.unsaved
 }
 

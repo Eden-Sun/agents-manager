@@ -23,10 +23,14 @@ func put(f []byte, i, v int) { binary.LittleEndian.PutUint16(f[2*i:], uint16(int
 
 type cuedTalk struct {
 	fakeTalk
-	cued chan time.Duration
+	cued   chan time.Duration
+	userAt func() time.Time
 }
 
-func (c *cuedTalk) Cued(_ string, from, to time.Time) { c.cued <- to.Sub(from) }
+func (c *cuedTalk) Cued(_ string, from, to time.Time, userAt func() time.Time) {
+	c.userAt = userAt
+	c.cued <- to.Sub(from)
+}
 
 func cueFrames(n int) func() [][]byte {
 	return func() [][]byte {
@@ -565,5 +569,45 @@ func TestAReplacingCallHasItsOwnGreetingAndTheHeldOneNeverGreetsAgain(t *testing
 				}
 			})
 		}
+	}
+}
+
+func TestTheCueLengthReachesThePageAndTheUsersFirstSoundAfterItIsKept(t *testing.T) {
+	for _, frames := range []int{5, 100} {
+		s, _, talk := greeter(newBots(), frames)
+		c, l := dial(t, s)
+		var ms int64
+		waitState(t, l, func(v View) bool { ms = v.GreetingMS; return v.State == StateListening })
+		if ms != int64(frames)*20 {
+			t.Fatalf("greeting_ms %d for %d frames", ms, frames)
+		}
+		if got := decided(t, l); got != GreetSent {
+			t.Fatal(got)
+		}
+		<-talk.cued
+		if !talk.userAt().IsZero() {
+			t.Fatal("nobody spoke")
+		}
+		before := time.Now()
+		say(c, l, 0, userMaybePeak, userMaybePeak)
+		if at := talk.userAt(); at.Before(before) || at.After(before.Add(3*frameTime)) {
+			t.Fatal(at.Sub(before))
+		}
+	}
+}
+
+func TestSoundJustBeforeTheCueCountsForItsLine(t *testing.T) {
+	s, a, talk := greeter(newBots(), 5)
+	s.Audio = slowAudio{a, make(chan struct{})}
+	c, l := dial(t, s)
+	before := time.Now()
+	say(c, l, userMaybePeak)
+	close(s.Audio.(slowAudio).open)
+	if got := decided(t, l); got != GreetSent {
+		t.Fatal(got)
+	}
+	<-talk.cued
+	if at := talk.userAt(); at.Before(before) || at.After(before.Add(frameTime)) {
+		t.Fatal(at)
 	}
 }

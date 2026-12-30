@@ -4,10 +4,18 @@ import "testing"
 
 func TestOnlyTheCueAndItsKnownMishearingsAreTheCue(t *testing.T) {
 	for text, want := range map[string]bool{
-		"請只說嗨。": true, "请只说嗨。": true, `请只说"嗨"，`: true, "请指出“嗨”，": true, "請指出嗨": true, "请直说嗨。": true,
-		"嗨": false, "只說嗨": false, "請只說嗨就好": false, "你可以請他說嗨嗎？": false, "幫我指出嗨這個字在哪裡": false, "": false,
+		"請跟使用者打個招呼。": true, "请跟使用者打个招呼，": true,
+		"打個招呼": false, "請跟使用者打個招呼就好": false, "你可以跟使用者打個招呼嗎？": false, "请只说嗨。": false, "": false,
 	} {
 		if IsCue(text) != want {
+			t.Errorf("%q: want %v", text, want)
+		}
+	}
+}
+
+func TestALineWithTheCueAndMoreWordsIsKnown(t *testing.T) {
+	for text, want := range map[string]bool{"請跟使用者打個招呼。": false, "請跟使用者打個招呼，再看部署": true, "看部署": false} {
+		if HoldsMore(text) != want {
 			t.Errorf("%q: want %v", text, want)
 		}
 	}
